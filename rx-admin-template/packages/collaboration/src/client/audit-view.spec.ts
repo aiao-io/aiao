@@ -14,6 +14,7 @@ import { rolePresets } from '../roles.js';
 import { assetLabels, assetSchema } from '../schema.testing.js';
 import type { AuditFeedFilter, AuditFeedView } from './audit-timeline.js';
 import { auditFilterOf, auditPath, auditQueryKeys, auditView, type AuditViewSource } from './audit-view.js';
+import { setBasePath } from './base-path.js';
 import type { Disclosures } from './disclosure.js';
 import type { Perform, SelectControl } from './elements.js';
 import { historyPath } from './history-view.js';
@@ -149,6 +150,38 @@ function setup(
   const part = (root: Element, testid: string) => root.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
   return { controller, draw, entries, part, open, reveal, calls, failures, state, navigate, mobile, mobileListeners };
 }
+
+/** 点一下链接；返回浏览器的跳转有没有被拦下。 */
+function press(link: Element, init: MouseEventInit = {}): boolean {
+  const click = new window.MouseEvent('click', { bubbles: true, cancelable: true, ...init } as never);
+  link.dispatchEvent(click as unknown as Event);
+  return click.defaultPrevented;
+}
+
+describe('审计页的链接与标题（ADMIN-US-291 AC#20、AC#24）', () => {
+  it('按着修饰键点类别、清除筛选时交给浏览器开新标签页，页面不跳转；离线时停用的类别仍拦下', () => {
+    const { draw, part, navigate } = setup({ search: '?category=nonsense' });
+    const root = draw();
+    const links = [root.querySelector('[data-testid="audit-category-tab"]')!, part(root, 'audit-filter-reset')!];
+    for (const link of links)
+      for (const key of ['ctrlKey', 'metaKey', 'shiftKey']) expect(press(link, { [key]: true })).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    for (const link of links) expect(press(link)).toBe(true);
+    expect(navigate).toHaveBeenCalledTimes(2);
+
+    const offline = setup({ online: false, earlier: true });
+    const disabled = offline
+      .draw()
+      .querySelector('[data-testid="audit-category-tab"][data-disabled-reason="offline"]')!;
+    expect(press(disabled, { ctrlKey: true })).toBe(true);
+    expect(offline.navigate).not.toHaveBeenCalled();
+  });
+  it('页内标题是二级：一级标题由外壳给出', () => {
+    const root = setup().draw();
+    expect(root.querySelector('h1')).toBeNull();
+    expect(root.querySelector('h2')?.textContent).toBe('审计');
+  });
+});
 
 describe('审计页（ADMIN-US-259 步骤一）', () => {
   it('一页条目，新的在上：每条带动作、类别、是否已登记与事件标识；操作者带状态；时间是相对时间、悬停给出完整时间', () => {
@@ -504,8 +537,7 @@ describe('审计页的呈现：照 GitHub 拉取请求的列表与对话时间�
     const current = root.querySelectorAll('[data-testid="audit-category-tab"][aria-current]');
     expect(current).toHaveLength(1);
     expect((current[0] as HTMLElement).dataset['category']).toBe('');
-    expect(root.querySelectorAll('h1')).toHaveLength(1);
-    expect(root.querySelector('h1')!.textContent).toBe('审计');
+    expect([...root.querySelectorAll('h2')].filter(title => title.textContent === '审计')).toHaveLength(1);
     const box = part(root, 'audit-box')!;
     expect(box.contains(part(root, 'audit-filters'))).toBe(true);
     expect(box.contains(root.querySelector('ol'))).toBe(true);
@@ -678,7 +710,7 @@ describe('审计页的筛选（ADMIN-US-259 AC#4、AC#6）', () => {
     const filtered = setup({ search: '?category=members&actor=u-yi', earlier: true });
     const root = filtered.draw();
     const wanted = {
-      actions: ['invite', 'revoke_invite', 'accept_invite', 'decline_invite', 'member', 'leave'],
+      actions: ['invite', 'revoke_invite', 'accept_invite', 'decline_invite', 'member', 'leave', 'add_member'],
       actorId: 'u-yi',
       prId: null
     };
@@ -739,6 +771,13 @@ describe('审计页的筛选（ADMIN-US-259 AC#4、AC#6）', () => {
     expect(reset.textContent).toBe('清除筛选，查看全部事件');
     expect(reset.getAttribute('href')).toBe('/audit');
     reset.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event);
+    expect(navigate).toHaveBeenLastCalledWith('/audit');
+    // 应用在子路径下：链接带上子路径（新标签页打开也到得了），交给路由的仍是路由路径
+    setBasePath('/admin/');
+    const nested = part(draw(), 'audit-filter-reset') as HTMLAnchorElement;
+    setBasePath('/');
+    expect(nested.getAttribute('href')).toBe('/admin/audit');
+    nested.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event);
     expect(navigate).toHaveBeenLastCalledWith('/audit');
     // 认得出的部分留在筛选条上；重新选择即换成干净的地址
     const actor = part(root, 'audit-filter-actor') as SelectControl;
@@ -1035,7 +1074,7 @@ describe('合并追溯（ADMIN-US-259 AC#5）', () => {
     const link = version.querySelector('a')!;
     const inHistory = historyPath({ version: 'main-1' });
     expect(link.getAttribute('href')).toBe(inHistory);
-    link.dispatchEvent(new Event('click', { cancelable: true }));
+    press(link);
     expect(navigate).toHaveBeenCalledWith(inHistory);
     const branch = row(trace, 'audit-trace-branch-versions');
     expect([...branch.querySelectorAll('li')].map(item => item.textContent)).toEqual([
@@ -1079,9 +1118,12 @@ describe('合并追溯（ADMIN-US-259 AC#5）', () => {
     const links = [...row(card, 'audit-trace-links').querySelectorAll('a')];
     expect(links.map(item => item.textContent)).toEqual(['打开变更请求', '在历史里查看这个主干版本']);
     expect(links.map(item => item.getAttribute('href'))).toEqual(['/pull/pr-1', historyPath({ version: 'main-1' })]);
-    links[0].dispatchEvent(new Event('click', { cancelable: true }));
+    navigate.mockClear();
+    expect(press(links[0], { ctrlKey: true })).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    press(links[0]);
     expect(navigate).toHaveBeenLastCalledWith('/pull/pr-1');
-    links[1].dispatchEvent(new Event('click', { cancelable: true }));
+    press(links[1]);
     expect(navigate).toHaveBeenLastCalledWith(historyPath({ version: 'main-1' }));
   });
 

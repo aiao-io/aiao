@@ -571,11 +571,13 @@ const NAMING = {
     'AiaoRxReadOnlyError',
     // US-035 本地库与身份的绑定（`AiaoRxOptions.identity`）。身份是实例层的属性，与同族的
     // `AiaoRxReadOnlyError` 等并列；叫 `Commit*` / `WorkingTree*` 等于宣称本地库绑定身份是提交能力的一部分。
-    // 只登记应用必须用到的四个：声明身份的类型、未登录的身份值、按身份算库名、身份对不上时抛的错。
+    // 只登记应用必须用到的五个：声明身份的类型、未登录的身份值、按身份算库名（现行与 0.0.29 各一个，后者只用来
+    // 找到那个版本建的库）、身份对不上时抛的错。
     // 键的算法、水位行名与两处核对是核心与同步插件之间的内部约定，不进公开面。
     'AiaoRxIdentity',
     'RX_ANONYMOUS_SUBJECT',
     'getAiaoRxIdentityDatabaseName',
+    'getLegacyAiaoRxIdentityDatabaseName',
     'AiaoRxIdentityMismatchError',
     // US-226 待推数的计数口径：同一事务的变更算一条记录，不在事务里的各算一条。数的是核心的变更日志
     // （`transactionId` 是 `AiaoRxChange` 的核心列），分组计数走适配器契约的 `count({ groupBy })`。

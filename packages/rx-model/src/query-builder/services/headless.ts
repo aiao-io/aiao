@@ -99,6 +99,12 @@ export class QueryBuilderController<T = Record<string, unknown>> {
     this.#service.setMaxNestingLevel(level);
   }
 
+  /** 开关平铺条件：打开后「或」、分组以及同一字段的同一操作符重复时校验不通过。 */
+  setFlat(flat: boolean): void {
+    this.#assertActive();
+    this.#service.setFlat(flat);
+  }
+
   /** 在目标组中新增规则，返回规则 ID。 */
   addRule(parentGroupId?: string | null, rule?: Partial<Omit<QueryBuilderRule<T>, 'id'>>): string {
     this.#assertWritable();

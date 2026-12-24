@@ -3426,6 +3426,9 @@ importers:
         specifier: ^7.8.2
         version: 7.8.2
     devDependencies:
+      '@aiao/rx-adapter-electron':
+        specifier: workspace:*
+        version: link:../../../packages/rx-adapter-electron
       '@aiao/rx-adapter-pglite':
         specifier: workspace:*
         version: link:../../../packages/rx-adapter-pglite

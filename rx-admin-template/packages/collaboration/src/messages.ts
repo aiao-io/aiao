@@ -68,8 +68,6 @@ export const collaborationEnglish: Record<string, string> = {
   '其他页面已改动这条分支，请保留输入后重新打开': 'Another page changed this branch. Preserve your input and reopen it',
   分叉回执缺少版本: 'The fork receipt is missing its version',
   初始化参数与已有工作台归属不一致: 'Bootstrap settings do not match the existing workbench',
-  初始管理员必须是认证提供方确认的已验证用户:
-    'The initial administrator must be verified by the authentication provider',
   初始管理员必须有已验证邮箱: 'The initial administrator must have a verified email',
   前置审批阶段尚未完成: 'Prerequisite approval stages are incomplete',
   只有分支所有者可以编辑这条分支: 'Only the branch owner can edit this branch',
@@ -106,6 +104,10 @@ export const collaborationEnglish: Record<string, string> = {
   无法确认分叉起点: 'The fork ancestor could not be verified',
   最终结果检查未通过: 'The final result did not pass checks',
   有效成员必须有查看权限: 'Active members must have read permission',
+  '找不到这个账号，或者它的邮箱还没有确认': 'No such account, or its email is not confirmed yet',
+  '此账号已经是别的角色的成员，请到成员页调整':
+    'This account is already a member with another role. Change it on the members page',
+  此账号不能使用管理后台: 'This account cannot use the admin console',
   '服务暂时不可用，请稍后按原请求重试': 'The service is unavailable. Retry the original request later',
   服务端回执与版本不一致: 'The server receipt does not match the version',
   本地上下文不匹配: 'The local context does not match',
@@ -192,6 +194,7 @@ export const collaborationEnglish: Record<string, string> = {
   数值小于允许的最小值: 'The number is below the allowed minimum',
   数值大于允许的最大值: 'The number is above the allowed maximum',
   数值不在允许的刻度上: 'The number is not on an allowed step',
+  数值超出允许的范围: 'The number is outside the allowed range',
   取值不在允许范围内: 'The value is not one of the allowed options',
   电话号码格式无效: 'Invalid phone number',
   链接格式无效: 'Invalid URL',
@@ -316,6 +319,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The workbench data schema is waiting for an upgrade, so you can only browse for now. It resumes automatically once the deployer finishes the upgrade; your unpushed changes are kept',
   '工作台的数据模式已升级，这个页面载入的还是旧版应用：刷新页面后可以拉取，未推送的修改会保留':
     'The workbench data schema has been upgraded but this page is still running the old app. Reload the page to pull; your unpushed changes are kept',
+  '新版应用已打开过此设备上的工作台副本，这个页面还是旧版应用，只能浏览和推送：刷新页面后继续编辑，未推送的修改会保留':
+    'A newer version of the app has opened the workbench copy on this device, and this page is still running the old one, so you can only browse and push. Reload the page to continue editing; your unpushed changes are kept',
   '另一个标签页已载入新版应用：请先刷新本页再继续编辑':
     'Another tab has loaded a newer version of the app. Reload this page before you continue editing',
   刷新页面: 'Reload page',
@@ -356,6 +361,8 @@ export const collaborationEnglish: Record<string, string> = {
   显示更多: 'Show more',
   推送后云端不留这条记录: 'The cloud keeps no copy of this record after pushing',
   没有字段差异: 'No field differences',
+  字段差异: 'Field differences',
+  '{v0} 的字段差异': 'Field differences of {v0}',
   '、': ', ',
   '；': '; ',
   '{v0}（{v1}）': '{v0} ({v1})',
@@ -1065,8 +1072,8 @@ export const collaborationEnglish: Record<string, string> = {
   需要联网: 'Online connection required',
   '这个页面的内容从云端读取，离线时不发请求；恢复联网后即可查看。实体页离线照常可用。':
     'This page is read from the cloud, so no requests are sent while offline; it is available again once you are back online. Entity pages keep working offline.',
-  '离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响':
-    'Pages could not be saved for offline use: while offline, pages you have not visited may not open. Online use is not affected',
+  '离线页面缓存失败：离线时可能打不开页面，在线使用不受影响':
+    'Pages could not be saved for offline use: pages may not open while offline. Online use is not affected',
   '恢复联网后点「重试」，从已载入的版本继续':
     'Once you are back online, select Retry to continue from the versions already loaded',
   另一个标签页的首次载入已中断: 'The first load in another tab was interrupted',
@@ -1318,6 +1325,10 @@ export const collaborationEnglish: Record<string, string> = {
     'The result of updating this branch is not confirmed yet. First confirm the result or retry it under Needs attention on the My changes page',
   '当前离线：联网后再试，离线时不会发出请求':
     'You are offline. Try again once you are online; nothing is sent while offline',
+  '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求':
+    'Saved as a new branch. The change request still points to the original branch, which can pull from the cloud once the app is updated. Next: create a change request for the new branch',
+  '已另存为新分支；下一步是为新分支创建变更请求':
+    'Saved as a new branch. Next: create a change request for the new branch',
   '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求':
     'Saved as a new branch. The original branch now matches the cloud and its change request still points to it. Next: create a change request for the new branch',
   '已放弃本机修改，这条分支已跟上云端': 'Local changes discarded. This branch now matches the cloud',
@@ -1337,6 +1348,14 @@ export const collaborationEnglish: Record<string, string> = {
   '{v0}没有送达：退出后不会再发出': 'The {v0} was not delivered: it will not be sent again after you leave',
   '此浏览器有 {v0} 个标签页开着工作台，确认后都会离开':
     '{v0} tabs in this browser have the workbench open; all of them will leave once you confirm',
+  '这里是成员共享的工作台，此账号还不在成员名单里：请联系工作台的管理员把它加为成员。登录不会自动成为管理员。':
+    'This is a workbench shared by its members, and this account is not on the member list yet: ask a workbench administrator to add it. Signing in does not make you an administrator.',
+  '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要管理员把你加为成员。':
+    'After leaving you are no longer a member of this workbench and stay signed in; to rejoin, an administrator has to add you as a member.',
+  '工作台里只剩你一名成员，没有可接任的成员，不能退出：先加入另一名成员并让他接任管理员。':
+    'You are the only member left in the workbench and nobody can take over, so you cannot leave: add another member first and make them the admin.',
+  '重新成为成员后，这些修改解锁、可以继续：请联系工作台的管理员。':
+    'Once you are a member again, these changes unlock and you can continue: contact a workbench administrator.',
   '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要新的邀请。':
     'After leaving you are no longer a member of this workbench and stay signed in; rejoining needs a new invitation.',
   先选择接任管理员的成员: 'Choose the member who takes over as admin first',
@@ -1511,6 +1530,10 @@ export const collaborationEnglish: Record<string, string> = {
   '这条分支在本机已有变化，无法按原请求重试':
     'This branch has changed on this device, so the original request cannot be retried',
   还没进入工作台: 'You have not entered the workbench yet',
+  '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求':
+    'Saved as new branch "{v0}". The change request still points to the original branch, which can pull from the cloud once the app is updated. Next: create a change request for the new branch',
+  '已另存为新分支「{v0}」。下一步：为新分支创建变更请求':
+    'Saved as new branch "{v0}". Next: create a change request for the new branch',
   '已另存为新分支「{v0}」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求':
     'Saved as new branch "{v0}". The original branch now matches the cloud and its change request still points to it. Next: create a change request for the new branch',
   '已放弃本机修改，分支「{v0}」已跟上云端': 'Local changes discarded. Branch "{v0}" now matches the cloud',
@@ -2177,6 +2200,8 @@ export const collaborationEnglish: Record<string, string> = {
   '正在读取用量…': 'Reading usage…',
   用量与配额: 'Usage and quota',
   用量接近上限: 'Usage near limit',
+  '把 {v0} 加为成员': 'Added {v0} as a member',
+  '把 {v0} 加为成员，角色为 {v1}': 'Added {v0} as a member with the {v1} role',
   设置了工作台的配额: 'Set the workbench quota',
   '设置了工作台的配额：版本数 {v0} → {v1}，存储配额 {v2} → {v3}':
     'Set the workbench quota: versions {v0} → {v1}, storage {v2} → {v3}',

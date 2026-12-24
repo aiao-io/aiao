@@ -31,6 +31,7 @@ import { roleLabel } from '../roles.js';
 import { systemFieldOf } from '../schema.js';
 import { attentionCard } from './attention-card.js';
 import type { AttentionAction, AttentionItem } from './attention.js';
+import { routerPath, siteHref, trimTrailingSlashes } from './base-path.js';
 import { changeRequestPath, changeRequestsPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
 import {
@@ -38,10 +39,13 @@ import {
   button,
   checkControl,
   element,
+  focusKeyIn,
   input,
   loading,
   modal,
   modalActions,
+  plainClick,
+  refocus,
   sameChildren,
   tabList,
   tabPanel,
@@ -88,8 +92,6 @@ import {
   changesListHandlers,
   changesListState,
   changesViewToggle,
-  focusKeyIn,
-  refocus,
   type ChangesList,
   type ChangesListState
 } from './my-changes-list.js';
@@ -101,7 +103,7 @@ import { pushSummary } from './push-records.js';
 import { recordListSearch } from './record-filter.js';
 import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-dialog.js';
 import { takeGotoPush } from './sign-out-confirm.js';
-import { trimTrailingSlashes, workbenchPath } from './space-directory.js';
+import { workbenchPath } from './space-directory.js';
 import { focusOpenForm } from './space-leave.js';
 import { staleReminder } from './stale-reminder.js';
 import { syncActionName, type MobileSignal } from './sync-group.js';
@@ -281,7 +283,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   if (!embedded) followGotoPush(controller);
   const id = `my-changes-${++pageSequence}`;
   const view: PageView = {
-    tab: embedded ? 'changes' : (options.tab ?? myChangesTabOf(window.location.pathname)),
+    tab: embedded ? 'changes' : (options.tab ?? myChangesTabOf(routerPath(window.location.pathname))),
     changes: null,
     changesRead: false,
     incoming: null,
@@ -398,7 +400,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     list = null;
     if (view.tab === 'changes') renderChanges(state);
     else renderHistory(state);
-    refocus(root, focus);
+    // 重绘不是使用者移动焦点：不把页面滚回有焦点的那一处
+    refocus(root, focus, { preventScroll: true });
   };
 
   // —— 需要处理（ADMIN-US-232）——
@@ -1132,13 +1135,12 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     }
     const path = recordPath(row);
     const link = userElement('a', name, 'link link-primary break-all');
-    link.href = path;
+    link.href = siteHref(path);
     link.title = tx('打开这条记录所在的实体页，只看这一条');
     link.dataset['testid'] = 'my-changes-open';
     link.dataset['focusKey'] = 'open';
     link.addEventListener('click', event => {
-      event.preventDefault();
-      options.navigate(path);
+      if (plainClick(event)) options.navigate(path);
     });
     heading.append(link);
     return heading;
@@ -1541,7 +1543,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     if (now?.section === 'my-changes' || now?.section === 'history')
       followAddress(now.section === 'history' ? 'history' : 'changes', now.search);
   };
-  const followHistory = () => followAddress(myChangesTabOf(window.location.pathname), window.location.search);
+  const followHistory = () =>
+    followAddress(myChangesTabOf(routerPath(window.location.pathname)), window.location.search);
   const unsubscribeAddress = address?.subscribe(followRoute);
   if (!address && !embedded) window.addEventListener('popstate', followHistory);
 

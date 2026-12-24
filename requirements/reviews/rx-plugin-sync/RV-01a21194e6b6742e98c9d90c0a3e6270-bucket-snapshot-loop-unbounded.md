@@ -2,7 +2,7 @@
 id: RV-01a21194e6b6742e98c9d90c0a3e6270
 title: '分桶快照循环不受 fetchAll 与中断约束，limit=0 会死循环'
 project: 'rx-plugin-sync'
-status: Fixed
+status: Resolved
 severity: 'P2'
 anchors: ['packages/rx-plugin-sync/src/bucketed-pull.ts#pullBucketScope']
 affected_projects: []
@@ -13,7 +13,7 @@ found_snapshot: 'b739b164a7dec9093c2e27c124563fd99a250400'
 found_range: project
 found_base: null
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-24
 pr: null
 ---
 
@@ -74,3 +74,15 @@ pr: null
   - 修复后：同命令 3 个文件 62 条通过；`pnpm nx run-many -t test --projects=rxdb,rx-plugin-sync --parallel=1`：rxdb 180 个文件 2923 条通过、1 条跳过（覆盖率 95.88 / 92.68 / 96.14 / 96.55），rx-plugin-sync 39 个文件 619 条通过（覆盖率 93.87 / 86.85 / 94.52 / 95.19）；`pnpm nx run-many -t lint typecheck --projects=rxdb,rx-plugin-sync,rx-adapter-supabase --parallel=1` 通过（lint `--max-warnings=0`）；`node scripts/audit/api-surface.mjs --check` 63 个包表面无变化、命名合规；改动文件 prettier 通过；
   - 未跑：`rx-adapter-supabase` 真栈测试（共享栈会清空 dev demo 数据）与 `pnpm test-all`。静态排查：真栈用例里没有以小于数据量的 `limit` 且不带 `fetchAll` 拉分区实体的调用，demo 的分区面板本就传 `fetchAll: true`（`apps/dev-rx-supabase/src/app/catalog/catalog-synced-panel.ts:131`）。
 - 剩余事项：复核（verify）。
+
+### EV-01a2a710840c793998b18f8c9b4dcd2c：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：修复有效。快照一页一停，与增量循环一样受 `fetchAll` 约束（`packages/rx-plugin-sync/src/bucketed-pull.ts:471`）；`limit` 不是正整数时两个公开入口都先拒绝（`packages/rx-plugin-sync/src/sync-manager.utils.ts:87`），没有绕过的路径。没有取消通道，修复方向写的是二选一。
+- 验证：CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：`bucketed-pull.spec.ts` 38 条、`pull-repository.spec.ts` 44 条、`pull.spec.ts` 13 条两次都通过，没有跳过（任务 159249146487、158736731909）。`1c865503` 到输入快照之间，这条涉及的源码与用例没有改动；输入快照自身没有 CI 运行。
+- 剩余事项：无。

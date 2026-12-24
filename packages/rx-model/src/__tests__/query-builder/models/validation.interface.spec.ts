@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_VALIDATION_RULES,
+  countInvalidRules,
+  describeInvalidRules,
   type ValidationContext
 } from '../../../query-builder/models/validation.interface.js';
 
@@ -137,5 +139,28 @@ describe('patternType rule', () => {
   it('treats an invalid regex as a pass', () => {
     const validate = rule('patternType').validate;
     expect(validate(ctx({ value: 'x', pattern: '[' }))).toBe(true);
+  });
+});
+
+describe('countInvalidRules', () => {
+  it('一条规则报几个错误也只算一处，没有规则标识的各算一处', () => {
+    const error = (ruleId?: string) => ({ field: 'status', rule: 'valueType', message: '', ruleId });
+    expect(countInvalidRules({ valid: true })).toBe(0);
+    expect(countInvalidRules({ valid: false, errors: [error('a'), error('a'), error('b')] })).toBe(2);
+    expect(countInvalidRules({ valid: false, errors: [error(), error()] })).toBe(2);
+  });
+});
+
+describe('describeInvalidRules', () => {
+  const error = (rule: string, message: string, ruleId: string) => ({ field: 'name', rule, message, ruleId });
+
+  it('没填完整时写还有几处；条件的组合方式不被接受时写明原因', () => {
+    const required = error('required', '不能为空', 'a');
+    expect(describeInvalidRules({ valid: true })).toBe('');
+    expect(describeInvalidRules({ valid: false, errors: [required, { ...required, ruleId: 'b' }] })).toBe(
+      '还有 2 处条件未填完整'
+    );
+    for (const rule of ['duplicate', 'flatCombinator', 'flatGroup'])
+      expect(describeInvalidRules({ valid: false, errors: [required, error(rule, '原因', 'b')] })).toBe('原因');
   });
 });

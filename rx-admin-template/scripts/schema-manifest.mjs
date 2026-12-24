@@ -7,11 +7,13 @@
  * `schema/collaboration-schema.lock.json` 只追加，每个编号记内容指纹与「实体 → 记录字段 → 取值类型」。
  *
  * - 生成：三端各按自己的注册清单生成（esbuild 把注册清单与协作包的生成函数打成一份 Node 模块；导入时跑一遍三端的启动期校验），
- *   三份必须逐字相同；再对照指纹表：编号已登记且内容相同只写出清单，新编号且相对最高的编号只是新增实体或收紧约束时写出清单并
- *   追加一行，其余（内容变了而编号没提高、本轮不支持的变更等）不写出清单、不追加指纹，退出状态非零。还没有指纹表时，先把现有
+ *   三份必须逐字相同；再对照指纹表：编号已登记且内容相同只写出清单，新编号且相对最高的编号只是新增实体、给已有实体加可空字段或
+ *   收紧约束时写出清单并追加一行，其余（内容变了而编号没提高、本轮不支持的变更等）不写出清单、不追加指纹，退出状态非零。还没有指纹表时，先把现有
  *   清单登记为第一行。
  * - 门禁（`--check`）：清单就是生成的结果、指纹表有内置编号的那一行且内容相同、没有更高的编号、相对前一个编号没有本轮不支持的
  *   变更；不一致时逐条指出差异，退出状态非零，不写任何文件。
+ *
+ * 默认值与存储约束不进清单，三份清单相同不代表它们也相同：生成与门禁都对每一端的注册清单各判一次，只有某一端有问题时写明是哪一端。
  *
  * 判定都在协作包的纯函数里（`channel-entities.ts`、`schema-lock.ts`），这里只做打包、读写文件与输出。测试用 `--entities`
  * （可多次）、`--manifest`、`--lock` 指向夹具（`schema-manifest.spec.mjs`）。
@@ -128,7 +130,21 @@ async function generate(entries, outDir) {
         ...first.module.manifestDifferences(first.manifest, item.manifest).map(line => `  ${line}`)
       ]
   );
-  return { tools: first.module, manifest: first.manifest, problems };
+  return { tools: first.module, manifest: first.manifest, declarations: generated, problems };
+}
+
+/**
+ * 各端分别判定的问题合成一份：各端都有的只列一次，只有某几端有的逐端列出，前面写明是哪一份注册清单。
+ *
+ * @param declarations - 各端的注册清单（{@link generate}）
+ * @param problems - 与 `declarations` 逐项对应，每一端判出的各行
+ */
+function mergedProblems(declarations, problems) {
+  const shared = line => problems.every(lines => lines.includes(line));
+  const own = declarations.flatMap(({ entry }, index) =>
+    problems[index].filter(line => !shared(line)).map(line => `${path.relative(productRoot, entry)}: ${line}`)
+  );
+  return [...problems[0].filter(shared), ...own];
 }
 
 /**
@@ -143,23 +159,33 @@ export async function runSchemaManifest(options = {}) {
   const lockFile = options.lock ?? defaultPaths.lock;
   const outDir = await mkdtemp(path.join(tmpdir(), 'schema-manifest-'));
   try {
-    const { tools, manifest, problems } = await generate(entries, outDir);
+    const { tools, manifest, declarations, problems } = await generate(entries, outDir);
     if (problems.length) return { ok: false, lines: problems, wrote: [] };
+    // 实体元数据登记在各端自己打出的那份模块里：判定要用那一份的函数与 ENTITIES
+    const eachDeclaration = judge => Promise.all(declarations.map(({ module }) => judge(module)));
     const committed = await readJson(manifestFile);
     const lockValue = await readJson(lockFile);
     if (options.check) {
       if (lockValue === undefined)
         return { ok: false, lines: [`${path.basename(lockFile)} is missing; run the generator`], wrote: [] };
-      const found = await tools.checkSchemaManifest(manifest, committed, tools.parseSchemaLock(lockValue));
-      return { ok: !found.length, lines: found, wrote: [] };
+      const locked = tools.parseSchemaLock(lockValue);
+      const found = await eachDeclaration(module =>
+        module.checkSchemaManifest(manifest, committed, locked, module.ENTITIES)
+      );
+      const lines = mergedProblems(declarations, found);
+      return { ok: !lines.length, lines, wrote: [] };
     }
     // 还没有指纹表：把现有的清单登记为第一行（它就是已发布、已登记的那一份）
     const lock =
       lockValue !== undefined ? tools.parseSchemaLock(lockValue)
       : committed !== undefined ? { versions: [await tools.schemaLockEntry(tools.parseSchemaManifest(committed))] }
       : { versions: [] };
-    const plan = await tools.planSchemaGeneration(manifest, lock);
-    if (plan.kind === 'rejected') return { ok: false, lines: plan.problems, wrote: [] };
+    const plans = await eachDeclaration(module => module.planSchemaGeneration(manifest, lock, module.ENTITIES));
+    const rejected = plans.map(item => (item.kind === 'rejected' ? item.problems : []));
+    const lines = mergedProblems(declarations, rejected);
+    if (lines.length) return { ok: false, lines, wrote: [] };
+    // 各端都通过：清单与指纹表是同一份，结果也相同
+    const [plan] = plans;
     const wrote = [];
     if (serialize(plan.manifest) !== (committed === undefined ? undefined : serialize(committed))) {
       await writeFile(manifestFile, await printable(plan.manifest, manifestFile));

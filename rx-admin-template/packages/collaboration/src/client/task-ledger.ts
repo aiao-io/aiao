@@ -453,6 +453,18 @@ export class TaskLedger {
     this.storage.setItem(schemaVersionKey(scope), String(version));
   }
   /**
+   * 以可写方式打开过这份工作台副本的应用里最高的内置编号（ADMIN-US-292 AC#8）；没记过或读不懂时为 null。比它旧的应用不认识表里的新字段，
+   * 不能再改这份副本。
+   */
+  copySchemaVersion(scope: SpaceScope): number | null {
+    const value = Number(this.storage.getItem(copySchemaKey(scope)));
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+  /** 记下以可写方式打开副本的应用的内置编号：只升不降。 */
+  setCopySchemaVersion(scope: SpaceScope, version: number): void {
+    if (version > (this.copySchemaVersion(scope) ?? 0)) this.storage.setItem(copySchemaKey(scope), String(version));
+  }
+  /**
    * 拉取进行中的标记（ADMIN-US-250 AC#4、AC#6）：要停到主干镜像上之前记下发起时所在的平台分支，回到原位置之后清除。拉取落地不切到
    * 镜像（US-332），只有发现镜像上有误写时停过去（交给 mirror-dirty 遮罩，搬完回到这条分支）；更新分支的第一段读主干一侧时也停在镜像上。
    * 期间被打断（标签页被关）时库停在主干镜像上，下次进入据它回到之前的那条分支，而不是「主干」位置。
@@ -681,6 +693,7 @@ export class TaskLedger {
       loadOriginKey(scope),
       mainHeadKey(scope),
       schemaVersionKey(scope),
+      copySchemaKey(scope),
       pullOriginKey(scope),
       restoringKey(scope),
       protectionKey(scope),
@@ -974,6 +987,23 @@ const schemaKey = (scope: SpaceScope, version: number) =>
 /** 当前数据模式版本的存储键。 */
 const schemaVersionKey = (scope: SpaceScope) =>
   `admin-collaboration-schema-version-v1:${JSON.stringify([scope.userId, scope.teamId, scope.appId])}`;
+/** 可写地打开过副本的应用编号的键前缀（ADMIN-US-292 AC#8）。 */
+const copySchemaPrefix = 'admin-collaboration-copy-schema-v1:';
+/**
+ * 可写地打开过副本的应用编号的存储键。
+ *
+ * @param scope - 用户 × 工作台
+ * @returns 存储键
+ */
+export const copySchemaKey = (scope: SpaceScope): string =>
+  `${copySchemaPrefix}${JSON.stringify([scope.userId, scope.teamId, scope.appId])}`;
+/**
+ * 是不是 {@link copySchemaKey}：另一个标签页写下它时，本页经 `storage` 事件得知副本换了应用。
+ *
+ * @param key - `storage` 事件的键
+ * @returns 是它时为 true
+ */
+export const isCopySchemaKey = (key: string): boolean => key.startsWith(copySchemaPrefix);
 /** 空间级首次载入标记的存储键。 */
 const spaceKey = (scope: SpaceScope) =>
   `admin-collaboration-space-loaded-v1:${JSON.stringify([scope.userId, scope.teamId, scope.appId])}`;

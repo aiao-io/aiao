@@ -19,6 +19,7 @@ import { firstValueFrom, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { HistoryManager } from '../HistoryManager.js';
 import { VersionManager } from '../VersionManager.js';
+import { durabilityLost } from './fixtures/durability-lost.js';
 import {
   createSwitchBranchStub,
   createTransactionExecutorStub,
@@ -835,6 +836,25 @@ describe('VersionManager', () => {
           error: failure
         });
         expect(mockAdapter.switchBranch).not.toHaveBeenCalled();
+      });
+
+      it('接管已提交、只是没落盘：照常记账并派 COMMIT，不落失败诊断', async () => {
+        const [contribution] = contributeTakeover('switched');
+        stubMainToFeature();
+        const setUndoBranch = vi.spyOn(historyManagerForTest, 'setUndoBranch');
+        const lost = durabilityLost();
+        contribution.takeOverBranchSwitch.mockRejectedValue(lost);
+
+        await expect(versionManager.switchBranch('feature')).rejects.toBe(lost);
+
+        expect(setUndoBranch).toHaveBeenCalledWith('feature');
+        expect(mockAiaoRx.dispatchEvent).toHaveBeenLastCalledWith(
+          expect.objectContaining({ type: 'SWITCH_BRANCH_COMMIT' })
+        );
+        expect(contribution.settleBranchSwitchFailure).not.toHaveBeenCalled();
+        expect(mockAdapter.switchBranch).not.toHaveBeenCalled();
+
+        setUndoBranch.mockRestore();
       });
 
       it('切换已经成立之后的失败不算没切成——不落失败诊断', async () => {

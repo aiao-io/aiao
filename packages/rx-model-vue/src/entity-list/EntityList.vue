@@ -34,6 +34,7 @@ import {
   buildListViewRecords,
   buildListViewTableOptions,
   createEntityDirtyTracker,
+  createEntityListSourceFetcher,
   createListViewState,
   createRepositoryListController,
   decorateEntityRows,
@@ -41,9 +42,11 @@ import {
   localizeEntityMetadata,
   type ListViewState,
   deriveEntityCapabilities,
+  deriveEntityListSourceState,
   deriveRowCapabilities,
   deriveWriteBlockedReason,
   describeHistoryBarrier,
+  describeInvalidRules,
   extractFieldsFromMetadata,
   organizeFields,
   parsePropertyColumnValue,
@@ -54,10 +57,12 @@ import {
   type EntityTableRecord,
   type EntityListDataSource,
   projectEntityList,
-  readOnlyEntityListSource,
+  resolveEntityListSource,
+  sameSourceColumns,
   sourceListColumns,
   structuralEqual,
   updateSourceRows,
+  viewSourceRow,
   withRowDecorationColumn,
   type EntityRowDecorator,
   type FieldMetadata,
@@ -72,10 +77,16 @@ import {
 } from '@aiao/rx-model';
 import type { VersionManager } from '@aiao/rx-plugin-history';
 import { useInfiniteScroll, useAiaoRx, type InfiniteScrollResource } from '@aiao/rx-vue';
-import { Funnel as FunnelIcon, Redo2 as Redo2Icon, Undo2 as Undo2Icon, X as XIcon } from '@lucide/vue';
+import {
+  Funnel as FunnelIcon,
+  Redo2 as Redo2Icon,
+  RefreshCw as RefreshIcon,
+  Undo2 as Undo2Icon,
+  X as XIcon
+} from '@lucide/vue';
 import type { ColumnsDefine, ListTableConstructorOptions } from '@visactor/vtable';
 import { of, type Observable } from 'rxjs';
-import { computed, onBeforeUnmount, ref, shallowRef, toRaw, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch, watchEffect } from 'vue';
 import DialogPortal from '../entity-dialog/DialogPortal.vue';
 import EntityDialog from '../entity-dialog/EntityDialog.vue';
 import EntityCreateDialog from '../entity-detail/EntityCreateDialog.vue';
@@ -194,7 +205,11 @@ const props = withDefaults(
     name: string;
     /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
     actionsMaxWidth?: number | string;
-    /** 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId） */
+    /**
+     * 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId）
+     *
+     * `dataSource` 带 `remote` 时不能给非空的固定条件，否则抛错：数据的固定范围由宿主写进自己的 `load`
+     */
     // eslint-disable-next-line vue/require-default-prop -- 对象类型 props 的 undefined 默认与 withDefaults 类型推断不兼容（语义与 Angular 的 input<T | undefined>() 一致）
     fixedQuery?: FilterQuery | undefined;
     /** 外部导航传入的初始筛选条件（JSON 字符串） */
@@ -251,10 +266,17 @@ const props = withDefaults(
   }
 );
 
-/** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）。 */
+/** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）；与固定条件冲突时在这里抛错（US-551）。 */
 const listSource = computed(() =>
-  props.dataSource && props.readOnly ? readOnlyEntityListSource(props.dataSource) : props.dataSource
+  resolveEntityListSource(props.dataSource, { readOnly: props.readOnly, fixedQuery: props.fixedQuery })
 );
+/** 列只随列用到的部分变：取下一页时宿主会发布新快照，列定义沿用原来的（US-551）。 */
+const columnSource = computed<EntityListDataSource | undefined>(previous =>
+  sameSourceColumns(previous, listSource.value) ? previous : listSource.value
+);
+/** 由服务端查询和分页的数据源（US-551）。 */
+const remote = computed(() => listSource.value?.remote);
+const isRemote = computed(() => remote.value !== undefined);
 
 const emit = defineEmits<{
   /** 点击「查看」按钮时触发，携带对应行记录；组件同时打开内置编辑对话框 */
@@ -326,11 +348,14 @@ const scrollListMap = new Map<string, InfiniteScrollResource<InstanceType<Entity
 const entityKey = computed(() => `${props.namespace}:${props.name}`);
 
 // ── Reactive state ────────────────────────────────────────────────────
-const filterQuery = ref<FilterQuery>({ ...EMPTY_FILTER });
-const pendingQuery = ref<FilterQuery>({ ...EMPTY_FILTER });
-const pendingQueryValid = ref(true);
-/** 未填完整的条件处数（「确定」不可用时在按钮栏说明原因）。 */
-const pendingErrorCount = ref(0);
+// shallowRef：条件总是整份替换，而且要原样交给宿主的 load，嵌套的 rules 也不能是响应式代理（US-551）
+const filterQuery = shallowRef<FilterQuery>({ ...EMPTY_FILTER });
+const pendingQuery = shallowRef<FilterQuery>({ ...EMPTY_FILTER });
+/** 查询构造器最近一次的校验结果。 */
+const pendingValidation = shallowRef<ValidationResult>({ valid: true });
+const pendingQueryValid = computed(() => pendingValidation.value.valid);
+/** 「确定」不可用时按钮栏的说明。 */
+const pendingHint = computed(() => describeInvalidRules(pendingValidation.value, modelI18n));
 const showFilterPopover = ref(false);
 const viewState = ref(createListViewState());
 
@@ -416,6 +441,31 @@ const vHistory =
     redo: async () => undefined
   } satisfies HistoryLike);
 
+// ── 换实体与初始条件 ──────────────────────────────────────────────────
+
+/** 换实体时重置只属于旧实体的交互状态。 */
+const resetEntityState = (): void => {
+  filterQuery.value = { ...EMPTY_FILTER };
+  pendingQuery.value = { ...EMPTY_FILTER };
+  pendingValidation.value = { valid: true };
+  viewState.value = createListViewState();
+  localDraftItems.value = [];
+  showFilterPopover.value = false;
+  deleteConfirmRecord.value = null;
+  m2mDialogOpen.value = false;
+  deleteError.value = null;
+  reorderError.value = null;
+};
+
+/** 载入外部导航传入的初始条件；没有或格式非法时不动现有条件。 */
+const loadInitialFilter = (raw: string | undefined): void => {
+  const parsed = parseInitialFilter(raw);
+  if (!parsed) return;
+  pendingQuery.value = parsed;
+  filterQuery.value = parsed;
+};
+loadInitialFilter(props.initialFilter);
+
 // ── 当前实体的列表控制器（US-403 AC#14）：实体类或固定条件一换就换一个，旧的在 watchEffect 清理时释放 ──
 const listIdentity = computed<ListIdentity>(previous => {
   const next = { cls: entityCls.value, fixedQuery: props.fixedQuery };
@@ -428,7 +478,7 @@ const createList = ({ cls, fixedQuery }: ListIdentity): RepositoryListController
     entity: cls,
     fixedQuery: toRaw(fixedQuery),
     history: vHistory,
-    query: toRaw(filterQuery.value),
+    query: filterQuery.value,
     sorts: toRaw(viewState.value.sorts),
     groupBy: viewState.value.groupBy,
     capabilityContext: capabilityContext.value,
@@ -436,7 +486,17 @@ const createList = ({ cls, fixedQuery }: ListIdentity): RepositoryListController
     onUpdateError: handleError
   });
 const list = shallowRef(createList(listIdentity.value));
-watch(listIdentity, identity => (list.value = createList(identity)));
+// 实体、初始条件与控制器在一处处理，结果与模板里入参的先后无关（US-551）：先重置，再载入初始条件（换实体时它没变也要重新载入），
+// 最后才建控制器，新列表直接按新条件查，不会先拿旧条件查一次
+watch(
+  [entityKey, () => props.initialFilter, listIdentity] as const,
+  ([key, raw, identity], [previousKey, previousRaw, previousIdentity]) => {
+    const switched = key !== previousKey;
+    if (switched) resetEntityState();
+    if (switched || raw !== previousRaw) loadInitialFilter(raw);
+    if (identity !== previousIdentity) list.value = createList(identity);
+  }
+);
 const listSnapshot = shallowRef(list.value.snapshot);
 // 订阅当前的列表控制器：有订阅者它才订阅活查询；换了控制器或卸载时退订并释放旧的
 watchEffect(onCleanup => {
@@ -449,7 +509,7 @@ watchEffect(onCleanup => {
   });
 });
 // 输入同步给控制器：查询、排序与分组变化时它按新条件重新订阅；能力上下文（授权快照、外部只读）变了就重读按行能力
-watchEffect(() => list.value.setQuery(toRaw(filterQuery.value)));
+watchEffect(() => list.value.setQuery(filterQuery.value));
 watchEffect(() => list.value.setSorts(toRaw(viewState.value.sorts)));
 watchEffect(() => list.value.setGroupBy(viewState.value.groupBy));
 watchEffect(() => list.value.setCapabilityContext(capabilityContext.value, capabilities.value));
@@ -516,7 +576,13 @@ const columnsCache = computed(() => {
 });
 
 // ── View bindings ─────────────────────────────────────────────────────
+const sourceFetcher = createEntityListSourceFetcher();
+/** 取数、刷新、续取与重试：按最新的数据源快照和已应用的条件发出（US-551）。 */
+const fetchSource = (command: 'load' | 'loadMore' | 'retry'): void => {
+  if (listSource.value) sourceFetcher[command](listSource.value, filterQuery.value);
+};
 const loadMore = computed(() => {
+  if (isRemote.value) return () => fetchSource('loadMore');
   const current = list.value;
   return entityCls.value ? () => current.loadMore() : undefined;
 });
@@ -527,11 +593,20 @@ const filteredCount = computed(() =>
   listSource.value ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
 );
 
+/** 独立数据源的取数状态（US-551）：错误说明、计数、「加载更多」与空态都从它取。 */
+const sourceState = computed(() =>
+  deriveEntityListSourceState(listSource.value, filterQuery.value, filteredCount.value, modelI18n)
+);
+/** 当前条件能不能交给服务端：单独派生，取数状态每来一份新快照都是新对象，直接依赖它会重取（US-551）。 */
+const canLoad = computed(() => sourceState.value.canLoad);
+
 const isInitialLoading = computed(() =>
-  listSource.value ? !!listSource.value.loading : listSnapshot.value.loading && instances.value.length === 0
+  listSource.value ? sourceState.value.loading : listSnapshot.value.loading && instances.value.length === 0
 );
 
-const isLoadingMore = computed(() => !listSource.value && listSnapshot.value.loading && instances.value.length > 0);
+const isLoadingMore = computed(() =>
+  listSource.value ? !!remote.value?.loadingMore : listSnapshot.value.loading && instances.value.length > 0
+);
 
 const displayName = computed(() => {
   if (listSource.value) return listSource.value.displayName;
@@ -549,7 +624,7 @@ const isCreateBlocked = computed(() =>
 );
 
 const queryBuilderFields = computed<FieldMetadata[]>(() => {
-  if (listSource.value) return [...listSource.value.fields];
+  if (listSource.value) return [...(listSource.value.filterFields ?? listSource.value.fields)];
   const cls = entityCls.value;
   if (!cls) return [];
   return organizeFields(
@@ -607,7 +682,7 @@ const sourceTableRecords = computed<EntityTableRecord[]>(() => {
 });
 
 const baseTableColumns = computed<ColumnsDefine>(() => {
-  if (listSource.value) return sourceListColumns(listSource.value, modelI18n);
+  if (columnSource.value) return sourceListColumns(columnSource.value, modelI18n);
   // 未注册实体无元数据可派生，不给删除
   const base = columnsCache.value.get(entityKey.value) ?? [
     actionsColumn(t('common.actions'), t('common.delete'), () => false, t('common.view'))
@@ -660,17 +735,38 @@ const createDialogData = shallowRef<EntityDetailDialogData | null>(null);
 const viewDialogData = shallowRef<EntityDetailDialogData | null>(null);
 const m2mDialogOpen = ref(false);
 
-// ── initialFilter effect ──────────────────────────────────────────────
+/** 待确认删除的行；非空即弹层打开。 */
+const deleteConfirmRecord = ref<EntityTableRecord | null>(null);
+
+// ── 服务端数据源的取数与焦点（US-551）────────────────────────────────
+
+// 弹层开着时筛选入口没了：一起收回打开状态，字段再出现时不自己弹开（US-552）
+const canFilter = computed(() => listSource.value?.filterFields?.length !== 0);
+watch(canFilter, available => {
+  if (!available) showFilterPopover.value = false;
+});
+
+// 条件交给服务端：只随条件与它能不能交出去重取，宿主发布新快照不触发（US-551）；挂载时在初始条件载入之后取一次，
+// 更新时等这一轮入参都处理完再取（post），同时换数据源与条件也只取一次
 watch(
-  () => props.initialFilter,
-  raw => {
-    const parsed = parseInitialFilter(raw);
-    if (!parsed) return;
-    pendingQuery.value = parsed;
-    filterQuery.value = parsed;
+  [canLoad, filterQuery],
+  () => {
+    if (canLoad.value) fetchSource('load');
   },
-  { immediate: true }
+  { immediate: true, flush: 'post' }
 );
+
+/** 「加载更多」与「重试」按钮：前者从页面移除时要交出焦点（US-551）。 */
+const loadMoreButton = ref<InstanceType<typeof Button> | null>(null);
+const retryButton = ref<InstanceType<typeof Button> | null>(null);
+// 默认的 pre 时机里按钮还在页面上，更新之后就看不出焦点在不在它上面了
+watch(sourceState, async ({ loadMore: state, loadMoreFallback }) => {
+  const button = loadMoreButton.value?.$el;
+  if (state !== 'hidden' || !button || document.activeElement !== button) return;
+  await nextTick();
+  if (loadMoreFallback === 'retry') retryButton.value?.$el.focus();
+  else queryTableRef.value?.restoreRowFocus({ current: true });
+});
 
 // ── Event handlers ────────────────────────────────────────────────────
 
@@ -726,8 +822,7 @@ const onQueryChange = (query: { combinator: 'and' | 'or'; rules: unknown[] } | u
 };
 
 const onValidationChange = (result: ValidationResult): void => {
-  pendingQueryValid.value = result.valid;
-  pendingErrorCount.value = result.valid ? 0 : Math.max(1, result.errors?.length ?? 0);
+  pendingValidation.value = result;
 };
 
 const onCellChanged = (event: CellChangeEvent): void => {
@@ -763,33 +858,16 @@ const redo = (): void => {
 const onIconClicked = async (event: { name: string; record: EntityTableRecord }): Promise<void> => {
   if (event.name === 'view-action') {
     emit('viewEntity', event.record);
-    if (listSource.value) return listSource.value.view(String(event.record['id']));
-    openViewDialog(event.record);
+    if (!listSource.value) return openViewDialog(event.record);
+    if (await viewSourceRow(listSource.value, String(event.record['id']))) queryTableRef.value?.restoreRowFocus();
     return;
   }
   if (event.name !== 'delete-action') return;
   deleteConfirmRecord.value = event.record;
 };
 
-/** 待确认删除的行；非空即弹层打开。 */
-const deleteConfirmRecord = ref<EntityTableRecord | null>(null);
 /** 给读屏的行级播报（删除成功，US-546）。 */
 const rowAnnouncement = ref('');
-
-// 切实体时重置只属于旧实体的交互状态。
-watch(entityKey, () => {
-  filterQuery.value = { ...EMPTY_FILTER };
-  pendingQuery.value = { ...EMPTY_FILTER };
-  pendingQueryValid.value = true;
-  pendingErrorCount.value = 0;
-  viewState.value = createListViewState();
-  localDraftItems.value = [];
-  showFilterPopover.value = false;
-  deleteConfirmRecord.value = null;
-  m2mDialogOpen.value = false;
-  deleteError.value = null;
-  reorderError.value = null;
-});
 
 /** 确认弹层里的删除执行（与删除图标同一条路径）。 */
 const confirmDelete = async (): Promise<void> => {
@@ -1127,7 +1205,7 @@ defineExpose({
   filterQuery,
   pendingQuery,
   pendingQueryValid,
-  pendingErrorCount,
+  pendingHint,
   showFilterPopover,
   selectedIds,
   selectedCount,
@@ -1194,7 +1272,27 @@ defineExpose({
       <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <span class="font-medium">{{ displayName }}</span>
         <span
-          v-if="$isFilterQuery"
+          v-if="isRemote"
+          class="text-base-content/70 text-xs"
+          data-testid="entity-list-count"
+          role="status"
+          >{{ sourceState.countText }}</span
+        >
+        <Button
+          v-if="sourceState.loadMore !== 'hidden'"
+          ref="loadMoreButton"
+          class="btn btn-ghost btn-xs"
+          :class="{ 'btn-disabled': sourceState.loadMore === 'busy' }"
+          data-testid="entity-list-load-more"
+          :disabled="sourceState.loadMore === 'busy'"
+          focusable-when-disabled
+          type="button"
+          @click="fetchSource('loadMore')"
+        >
+          {{ t('list.remote.loadMore') }}
+        </Button>
+        <span
+          v-if="!isRemote && $isFilterQuery"
           class="badge badge-ghost badge-sm"
           >{{ t('text.3a517ca2dd', { p0: filteredCount }) }}</span
         >
@@ -1243,12 +1341,27 @@ defineExpose({
           </Button>
           <div class="divider divider-horizontal mx-0.5 h-5 self-center" />
         </template>
+        <Button
+          v-if="sourceState.canRefresh"
+          class="btn btn-ghost btn-sm btn-square"
+          :aria-label="t('list.remote.refresh')"
+          :title="t('list.remote.refresh')"
+          type="button"
+          @click="fetchSource('load')"
+        >
+          <RefreshIcon
+            class="h-3.5 w-3.5"
+            :size="14"
+          />
+        </Button>
         <ListViewSettings
           :fields="viewFields"
           :value="viewState"
           @change="onViewSettingsChange"
         />
+        <!-- 数据源明确给出空的筛选字段时没有能查的，不出筛选入口（US-552） -->
         <Popover
+          v-if="canFilter"
           v-model:open="showFilterPopover"
           :modal="true"
         >
@@ -1282,6 +1395,7 @@ defineExpose({
               <QueryBuilder
                 v-if="queryBuilderFields.length > 0"
                 :fields="queryBuilderFields"
+                :flat="!!listSource?.flatFilter"
                 :initial-query="filterQuery as AiaoRxQueryOutput<Record<string, unknown>>"
                 @query-change="onQueryChange"
                 @validation-change="onValidationChange"
@@ -1297,7 +1411,7 @@ defineExpose({
                 role="status"
                 data-rx-filter-hint
               >
-                {{ t('filter.incomplete', { count: pendingErrorCount }) }}
+                {{ pendingHint }}
               </span>
               <Button
                 class="btn btn-primary btn-sm"
@@ -1382,6 +1496,25 @@ defineExpose({
       {{ t('text.9619d77cba', { p0: deleteError }) }}
     </div>
 
+    <!-- 数据源取数失败，或条件交不出去（US-551） -->
+    <div
+      v-if="sourceState.error"
+      class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm"
+      data-testid="entity-list-error"
+      role="alert"
+    >
+      <span>{{ sourceState.error }}</span>
+      <Button
+        v-if="sourceState.canRefresh"
+        ref="retryButton"
+        class="btn btn-sm"
+        type="button"
+        @click="fetchSource('retry')"
+      >
+        {{ t('list.remote.retry') }}
+      </Button>
+    </div>
+
     <!-- 表格主体 -->
     <div class="min-h-0 flex-1">
       <QueryTable
@@ -1408,9 +1541,14 @@ defineExpose({
             class="flex flex-col items-center gap-1 py-10"
             data-testid="entity-empty-state"
           >
-            <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
+            <!-- 取数失败或还有下一页时不知道有没有数据，说明与「加载更多」在上方 -->
             <span
-              v-if="!isSelectMode && !isCreateBlocked"
+              v-if="sourceState.knownEmpty"
+              class="text-base-content/40 text-sm"
+              >{{ t('common.noData') }}</span
+            >
+            <span
+              v-if="sourceState.knownEmpty && !isSelectMode && !isCreateBlocked"
               class="text-base-content/40 text-sm"
             >
               {{ t('text.0d4d0cde26', { p0: displayName }) }}

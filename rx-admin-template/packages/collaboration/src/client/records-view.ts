@@ -8,8 +8,8 @@ import {
   type RecordField,
   type SchemaModel
 } from '../schema.js';
-import { badge, element, userElement } from './elements.js';
-import { datePart, entityText, fieldText, isDateOnly, nameText } from './labels.js';
+import { badge, element, scopedKey, tableFrame, userElement } from './elements.js';
+import { datePart, entityText, fieldText, isDateOnly, nameText, optionText } from './labels.js';
 import { tx } from './translate.js';
 
 /**
@@ -41,10 +41,7 @@ function propertyText(field: RecordField, value: Value): string {
     if (typeof decoded === 'boolean') return tx(decoded ? '是' : '否');
   }
   if (descriptor.valueType === 'date' && typeof value === 'string' && isDateOnly(field)) return datePart(value);
-  if (descriptor.valueType === 'enum') {
-    const label = descriptor.options?.[String(value)]?.label;
-    return label === undefined ? String(value) : tx(label);
-  }
+  if (descriptor.valueType === 'enum') return optionText(field, value) ?? String(value);
   if (['date', 'number', 'integer'].includes(descriptor.valueType))
     return formatEntityFieldValue(descriptor.valueType, value, descriptor.format) || String(value);
   return String(value);
@@ -88,7 +85,8 @@ function entityTable(
   model: SchemaModel,
   records: Records,
   entity: string,
-  rows: readonly [string, DataRow][]
+  rows: readonly [string, DataRow][],
+  scope: string | undefined
 ): HTMLElement {
   const entityModel = model.entity(entity);
   const fields = columns(
@@ -99,7 +97,6 @@ function entityTable(
   group.dataset['entity'] = entity;
   const heading = element('h3', '', 'flex items-center gap-2 text-sm font-semibold');
   heading.append(element('span', entityText(entity)), badge(String(rows.length), 'ghost', true));
-  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
   const table = element('table', '', 'table table-sm');
   const head = element('thead');
   const header = element('tr');
@@ -119,16 +116,16 @@ function entityTable(
     body.append(line);
   }
   table.append(head, body);
-  frame.append(table);
-  group.append(heading, frame);
+  group.append(heading, tableFrame(table, tx(entityText(entity)), scopedKey(entity, scope)));
   return group;
 }
 
 /**
  * 只读记录表（共享数据、提交与候选的内容）：按实体分组，实体按数据模式清单的顺序，每个实体一张表，
  * 字段成列、标签按清单与宿主应用的标签显示，用户数据原样显示。团队任务的编辑不在这里——由应用的模型驱动界面渲染。
+ * 同一页放几份时给各自的 `scope`，表格的焦点键才不重复（{@link tableFrame}）。
  */
-export function readOnlyRecords(records: Records, schema: SchemaManifest): HTMLElement {
+export function readOnlyRecords(records: Records, schema: SchemaManifest, scope?: string): HTMLElement {
   const entries = Object.entries(records);
   if (!entries.length) {
     const empty = element(
@@ -151,7 +148,7 @@ export function readOnlyRecords(records: Records, schema: SchemaManifest): HTMLE
   const container = element('div', '', 'space-y-4');
   for (const entity of order) {
     const rows = groups.get(entity);
-    if (rows) container.append(entityTable(schema, model, records, entity, rows));
+    if (rows) container.append(entityTable(schema, model, records, entity, rows, scope));
   }
   return container;
 }

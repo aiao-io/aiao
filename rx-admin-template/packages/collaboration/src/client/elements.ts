@@ -23,6 +23,17 @@ export function element<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
+ * 链接上的普通点击（左键、没有按修饰键）：拦下浏览器的跳转，交给页面内导航；按着修饰键（新窗口、新标签页打开）时照浏览器的做法。
+ *
+ * @returns 是普通点击、已拦下
+ */
+export function plainClick(event: MouseEvent): boolean {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+  event.preventDefault();
+  return true;
+}
+
+/**
  * 容器里现有的子元素是否就是这些元素、顺序也相同。相同就不必摘下再插回：摘下再插回会让其中带焦点的元素丢掉焦点
  * （输入框每输入一个字重绘一次时，焦点、光标与输入法的组字都会断）。
  *
@@ -549,6 +560,54 @@ export function statusDot(tone: keyof typeof dotTones): HTMLElement {
   dot.setAttribute('aria-hidden', 'true');
   return dot;
 }
+
+/**
+ * 放表格的外框：列多时自己左右滚动。它可聚焦并带名称——键盘停在上面用方向键滚动，读屏读得出是哪张表；重绘之后按键找回焦点。
+ *
+ * @param table - 表格
+ * @param label - 名称（已是界面文字）
+ * @param key - 焦点键，同一页里各表不同
+ * @returns 装着表格的外框
+ */
+export function tableFrame(table: HTMLElement, label: string, key: string): HTMLElement {
+  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
+  frame.tabIndex = 0;
+  frame.setAttribute('role', 'group');
+  frame.setAttribute('aria-label', label);
+  frame.dataset['testid'] = `table-frame-${key}`;
+  frame.dataset['focusKey'] = `table:${key}`;
+  frame.append(table);
+  return frame;
+}
+
+/**
+ * 重绘前有焦点的元素的焦点键。
+ *
+ * @param root - 页面的根元素
+ * @returns 焦点键；焦点不在页面里或元素没有焦点键时为 undefined
+ */
+export function focusKeyIn(root: HTMLElement): string | undefined {
+  const active = root.ownerDocument.activeElement;
+  return active instanceof HTMLElement && root.contains(active) ? active.dataset['focusKey'] : undefined;
+}
+
+/**
+ * 把焦点还给同一焦点键的新元素（键盘操作不因重绘丢焦点）。
+ *
+ * @param root - 页面的根元素
+ * @param key - 焦点键
+ * @param options - 重绘时传 `preventScroll`，页面不因还焦点而滚动；键盘移动时不传，让目标滚进可见范围
+ */
+export function refocus(root: HTMLElement, key: string | undefined, options?: FocusOptions): void {
+  if (!key) return;
+  [...root.querySelectorAll<HTMLElement>('[data-focus-key]')]
+    .find(node => node.dataset['focusKey'] === key)
+    ?.focus(options);
+}
+
+/** 同一页有几份表格时，在实体名前加上各自的范围。 */
+export const scopedKey = (entity: string, scope: string | undefined): string =>
+  scope === undefined ? entity : `${scope}:${entity}`;
 
 /** 下拉面板与 summary 的对齐：左对齐向右展开，或右对齐向左展开。 */
 const dropdownAlign = { start: 'start-0', end: 'end-0' } as const;

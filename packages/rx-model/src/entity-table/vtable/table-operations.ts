@@ -96,12 +96,16 @@ export function collectReorderedIds(table: VTable.ListTable, idField: string): s
  * @param records 更新后的行数据
  * @param prevColumns 更新前的列定义，用于读取旧列宽
  * @param newColumns 更新后的列定义
+ * @param tableOptions 与新列配套的表格选项；给了 `rightFrozenColCount` 时右侧冻结列数随列一起换
+ *
+ * @remarks VTable 换列、换行时都按自己的 `options` 重设右侧冻结列数，所以改的是选项，不是表格上的同名属性。
  */
 export function updateTableRecords(
   table: VTable.ListTable,
   records: EntityTableRecord[],
   prevColumns: ListTableConstructorOptions['columns'],
-  newColumns: ListTableConstructorOptions['columns']
+  newColumns: ListTableConstructorOptions['columns'],
+  tableOptions?: Partial<ListTableConstructorOptions>
 ): void {
   const prevCols = prevColumns as { field?: string }[];
   const newColDefs = newColumns as { field?: string }[] | undefined;
@@ -115,6 +119,8 @@ export function updateTableRecords(
     if (field && field !== 'actions') widthByField.set(field, table.getColWidth(col));
   }
   table.setRecords(records);
+  const rightFrozenColCount = tableOptions?.rightFrozenColCount;
+  if (rightFrozenColCount !== undefined) table.options.rightFrozenColCount = rightFrozenColCount;
   if (newColumns) table.updateColumns(newColumns as never);
   if (!widthByField.size) return;
   const newColCount = table.colCount;

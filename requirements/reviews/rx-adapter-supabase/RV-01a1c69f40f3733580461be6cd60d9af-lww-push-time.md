@@ -2,7 +2,7 @@
 id: RV-01a1c69f40f3733580461be6cd60d9af
 title: '推送把日志 createdAt 改写成推送时刻，LWW 拿它比本机编辑时刻，离线晚推送的一方压过别人更晚的编辑'
 project: 'rx-adapter-supabase'
-status: Fixed
+status: Resolved
 severity: 'P1'
 anchors:
   [
@@ -18,7 +18,7 @@ found_snapshot: '6e03381dea405b988f09cf5ca2769e016b196707'
 found_range: project
 found_base: null
 created: 2026-11-10
-updated: 2026-11-11
+updated: 2026-12-24
 pr: null
 ---
 
@@ -93,3 +93,15 @@ A 编辑 `14:21:53.544Z`、B 编辑 `53.597Z`、A 推送 `53.648Z`，远端日�
   - 复核（verify）；
   - 新旧客户端混用期间，旧客户端推送的日志仍是推送时刻；
   - 跨设备时钟漂移仍会影响 LWW，冲突中心按调研文档的 P1 立项。
+
+### EV-01a2a7108269751cbc732172983b55f9：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：修复有效。推送载荷保留编辑时刻，推送时刻只记在 `updatedAt`（`packages/rx-adapter-supabase/src/supabase.merge-changes.ts:102`），`docker/sql/04-rx-utils-functions.sql:922` 原样落库，日志同步两侧比较的都是编辑时刻。
+- 验证：CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：真栈用例 `packages/rx-adapter-supabase/src/__tests__/conflict-time-semantics.spec.ts:106` 就是原复现场景，两次都真的执行（任务 159249219161、158736731209），`review-regressions` 165 条通过。`1c865503` 到输入快照之间，这条涉及的源码与用例没有改动；输入快照自身没有 CI 运行。本次没有另跑测试。
+- 剩余事项：无。新旧客户端混用与设备时钟漂移是已写明的限制。QueryCache 离线重放用远端行的 `updatedAt` 当编辑时刻，路径不同，另行登记。

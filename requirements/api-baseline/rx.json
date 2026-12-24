@@ -438,6 +438,10 @@
         "kind": "type"
       },
       {
+        "name": "DURABILITY_LOST_ERROR_CODE",
+        "kind": "value"
+      },
+      {
         "name": "DurationFormat",
         "kind": "type"
       },
@@ -1018,6 +1022,10 @@
         "kind": "value"
       },
       {
+        "name": "getLegacyAiaoRxIdentityDatabaseName",
+        "kind": "value"
+      },
+      {
         "name": "getLocalSystemRepositories",
         "kind": "value"
       },
@@ -1203,6 +1211,10 @@
       },
       {
         "name": "isCurrentAiaoRxSystemVersion",
+        "kind": "value"
+      },
+      {
+        "name": "isDurabilityLostError",
         "kind": "value"
       },
       {
@@ -2520,6 +2532,10 @@
       {
         "name": "SchemaManager",
         "kind": "type"
+      },
+      {
+        "name": "settleCommitted",
+        "kind": "value"
       },
       {
         "name": "Sha256Hasher",

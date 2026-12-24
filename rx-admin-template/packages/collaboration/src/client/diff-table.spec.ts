@@ -74,6 +74,17 @@ describe('差异表（ADMIN-US-255 AC#1）', () => {
     ]);
   });
 
+  it('每个实体的表都能用键盘停上去左右滚动，名称是实体显示名（ADMIN-US-291 AC#23）', () => {
+    const frames = [...diffTable(before, after, assetSchema).querySelectorAll<HTMLElement>('.overflow-x-auto')];
+    expect(frames.map(frame => [frame.tabIndex, frame.getAttribute('aria-label')])).toEqual([
+      [0, '分类'],
+      [0, '资产']
+    ]);
+    const keyed = diffTable(before, after, assetSchema, { key: 'candidate:c1' });
+    expect(
+      [...keyed.querySelectorAll<HTMLElement>('.overflow-x-auto')].map(frame => frame.dataset['focusKey'])
+    ).toEqual(['table:candidate:c1:AssetCategory', 'table:candidate:c1:Asset']);
+  });
   it('顶部写明新增、修改、删除各几条，与各组之和相等；只有系统字段变化的记录不列出、不计数', () => {
     const touched: Records = { ...after, office: category('办公', { updatedAt: '2026-03-01T00:00:00.000Z' }) };
     const table = diffTable(before, touched, assetSchema);

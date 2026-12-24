@@ -282,6 +282,7 @@ export {
   AiaoRxIdentityMismatchError,
   RX_ANONYMOUS_SUBJECT,
   getAiaoRxIdentityDatabaseName,
+  getLegacyAiaoRxIdentityDatabaseName,
   type AiaoRxIdentity
 } from './system/identity-binding.js';
 // US-042 从此设备移除此账户数据：按身份移除本机的全部库，先让各上下文放开连接、核对待推送内容
@@ -309,6 +310,7 @@ export * from './system/types.js';
 export * from './system/types.local.js';
 export * from './system/types.remote.js';
 export * from './system/worktree-table-set.js';
+export * from './transaction/durability.js';
 export * from './transaction/transaction-executor.interface.js';
 // 受信写声明通道（epic-006「受信调用点登记表」）。**整条留在核心**：`declareTrustedWrite` 对未登记的
 // 三段身份当场抛错，这道 fail-closed 门必须对所有用户无条件生效，不能变成「装了插件才有」。

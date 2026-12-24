@@ -38,6 +38,9 @@ The auto-increment `id` is assigned at write time and only visible to other sess
 `rx_change_serialize_append` to `rx_change`: every log-writing transaction first takes the same transaction-level advisory lock and holds it until commit, so a later-committed change is guaranteed a larger `id`.
 Without this lock, a transaction that took its `id` first but committed later would be permanently skipped by pullers that already passed it — silently.
 
+Send sync reads to the primary database, not to read replicas. Pulling on a branch takes several reads, one for the branch and one for each ancestor,
+and a later read must see every commit that an earlier read saw. With a lagging replica, the cursor can pass changes on an ancestor branch, again silently.
+
 The cost is that log-writing transactions queue from the first log write to commit:
 
 - Push writes its logs only after the business write completes, so only the tail end queues;

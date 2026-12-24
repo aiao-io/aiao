@@ -16,6 +16,7 @@
  */
 import { demand } from '../model.js';
 import { roleLabel, type Role } from '../roles.js';
+import { staleAppMessage } from './schema-gate.js';
 import { tx } from './translate.js';
 
 /** 受停用原因约束的命令：推送、拉取与检查更新（检查更新与拉取同一组原因）。 */
@@ -168,7 +169,7 @@ const table = [
       (command !== 'push' && state.schema === 'app-older'),
     text: (_command, state) =>
       state.schema === 'app-older' ?
-        { reason: tx('应用版本比工作台的数据旧'), next: tx('应用有更新，刷新页面后可用') }
+        { reason: tx('应用版本比工作台的数据旧'), next: tx(staleAppMessage) }
       : { reason: tx('工作台的数据还没升级到应用的版本'), next: tx('等部署方升级工作台，完成后自动恢复') }
   },
   {

@@ -581,6 +581,45 @@ describe('六段流水线各自的事务边界（FR-044）', () => {
     expect(targetFootprintOf(scene)).toEqual(untouchedTarget);
   });
 
+  describe('已提交、只是没落盘', () => {
+    const LOST = Object.assign(new Error('not durable'), { code: 'DURABILITY_LOST' });
+
+    /** 第 n 笔事务照常跑完，再报没落盘 */
+    const loseCommitAt = (scene: WorkingTreeScene, n: number): void => {
+      const { transaction } = scene.adapter;
+      const commit = transaction.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+      transaction.mockImplementation((async (...args: unknown[]) => {
+        const at = transaction.mock.calls.length;
+        const result = await commit(...args);
+        if (at === n) throw LOST;
+        return result;
+      }) as never);
+    };
+
+    // 1 只读前奏、2 开头行、3–5 三页、6 封口：都在切换之前。带着原错误码抛出去，调用方会当成已经切过去了
+    it.each([1, 2, 3, 6])('第 %i 笔（切换之前）：换成「没有切换」的错误，原始错误挂在 cause 上', async n => {
+      const scene = createTakeoverScene();
+      loseCommitAt(scene, n);
+
+      const error = await captureRejection(takeOver(scene, createSource(scene)));
+
+      expect(error).toBeInstanceOf(AiaoRxError);
+      expect((error as { code?: unknown }).code).toBeUndefined();
+      expect((error as Error).cause).toBe(LOST);
+      expect(scene.adapter.switchBranch).not.toHaveBeenCalled();
+      expect(targetFootprintOf(scene)).toEqual(untouchedTarget);
+    });
+
+    it('切换那一笔：原样抛出，表示已经切过去了', async () => {
+      const scene = createTakeoverScene();
+      loseCommitAt(scene, 7);
+
+      expect(await captureRejection(takeOver(scene, createSource(scene)))).toBe(LOST);
+
+      expect(targetFootprintOf(scene).ref?.branchId).toBe(TARGET_BRANCH_ID);
+    });
+  });
+
   it('拉页期间别的连接切了分支：屏障的 token 复核落空，staging 原样留着', async () => {
     const scene = createTakeoverScene();
     const source = createSource(scene, {

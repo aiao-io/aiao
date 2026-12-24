@@ -134,11 +134,12 @@ async function dragRow(page: Page, from: number, to: number): Promise<void> {
  * @remarks
  * 刚进页面时活查询还在回灌、手柄还在开合，这时松手的拖放会被吞掉（表格停在 `before`）；
  * 只在顺序仍是 `before` 时重拖，已经换过位就不再动，避免叠加两次换位。
+ * 松手后留 5 秒等新顺序：要等落库、活查询回来才算换位完成，过早重拖会写两次。
  */
 async function dragRowUntil(page: Page, from: number, to: number, before: string[], expected: string[]): Promise<void> {
   await expect(async () => {
     if ((await readTitles(page)).join() === before.join()) await dragRow(page, from, to);
-    expect(await readTitles(page)).toEqual(expected);
+    await expect.poll(() => readTitles(page), { timeout: 5_000 }).toEqual(expected);
   }).toPass({ timeout: 30_000 });
 }
 

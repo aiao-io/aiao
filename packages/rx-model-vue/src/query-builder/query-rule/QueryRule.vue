@@ -113,6 +113,7 @@ const valueInputInputs = computed(() => ({
   operator: props.rule.operator,
   value: props.rule.value,
   enumOptions: currentEnumOptions.value,
+  enumLabels: currentField.value?.enumLabels,
   relationFields: currentRelationFields.value,
   where: ruleWhere.value,
   errorMessage: errorTooltip.value,

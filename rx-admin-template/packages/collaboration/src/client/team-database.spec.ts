@@ -101,17 +101,19 @@ function factory(change: {
 // 每个用例都要起 PGlite（WASM）：全量并行跑时冷启动会超过默认的 5 秒
 vi.setConfig({ testTimeout: 30000 });
 describe('工作台副本的打开选项（ADMIN-US-246）', () => {
-  it('只读开关与迁移脚本原样交给 AiaoRxOptions；不给时是可写、没有迁移，与此前的配置相同', () => {
+  it('只读开关原样交给 AiaoRxOptions；接入方迁移之后总带着补列的那一条（ADMIN-US-292），不给时是可写、只有这一条', () => {
     const migrations = [{ name: 'noop', up: async () => undefined, down: async () => undefined }];
     const plain = teamDatabaseOptions('admin-workbench', scope, identity, assetEntities, 'pglite');
     expect(plain.readOnly).toBeUndefined();
-    expect(plain.migrations).toBeUndefined();
+    const addedColumns = expect.objectContaining({ name: expect.stringMatching(/^admin-added-columns-[0-9a-f]{20}$/) });
+    expect(plain.migrations).toEqual([addedColumns]);
     const readOnly = teamDatabaseOptions('admin-workbench', scope, identity, assetEntities, 'pglite', {
       readOnly: true,
       migrations
     });
     expect(readOnly.readOnly).toBe(true);
-    expect(readOnly.migrations).toBe(migrations);
+    expect(readOnly.migrations).toEqual([migrations[0], addedColumns]);
+    expect(readOnly.migrations?.[1].name).toBe(plain.migrations?.[0].name);
     expect({ ...readOnly, readOnly: undefined, migrations: undefined, entities: [], syncOverrides: [] }).toEqual({
       ...plain,
       readOnly: undefined,
@@ -735,6 +737,22 @@ describe('另一条连接持有写锁时重试（ADMIN-US-250）', () => {
     const locked = vi.fn(() => Promise.reject(new Error('SQLITE_BUSY')));
     await expect(retryBusy(locked, wait)).rejects.toThrow('SQLITE_BUSY');
     expect(locked).toHaveBeenCalledTimes(8);
+  });
+  it('平台自己退避过一轮（约 5 秒）仍撞锁：不再整体重来，直接报错；没到时长上限的照旧重来', async () => {
+    let clock = 0;
+    const wait = async (ms: number) => void (clock += ms);
+    /** 每次都撞锁、各花 `cost` 毫秒的写。 */
+    const lockedFor = (cost: number) =>
+      vi.fn(async () => {
+        clock += cost;
+        throw new Error('database is locked');
+      });
+    const exhausted = lockedFor(4_775);
+    await expect(retryBusy(exhausted, wait, () => clock)).rejects.toThrow('database is locked');
+    expect(exhausted).toHaveBeenCalledTimes(1);
+    const immediate = lockedFor(250);
+    await expect(retryBusy(immediate, wait, () => clock)).rejects.toThrow('database is locked');
+    expect(immediate).toHaveBeenCalledTimes(8);
   });
   it('第二个标签页打开时撞上另一条连接的写锁（连接时建触发器、或系统表迁移拿不到独占锁）：稍后整体重来，每次由工厂新建实例，撞锁的那次已关闭', async () => {
     const create = vi.fn(pgliteTeamFactory(assetEntities));

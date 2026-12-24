@@ -133,7 +133,7 @@ describe('健康检查', () => {
   it('Auth 探针带公开 key 访问 GoTrue 的健康接口，2xx 即可用', async () => {
     const requests: Request[] = [];
     const probe = authProbe({
-      url: 'http://kong:8000/',
+      url: 'http://kong:8000//',
       key: 'anon-key',
       fetch: async (input, init) => {
         requests.push(new Request(input, init));

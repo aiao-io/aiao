@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-004
 created: 2026-12-11
-updated: 2026-12-13
+updated: 2026-12-24
 tags: [admin, security, permission, supabase, collaboration]
 dependsOn: [ADMIN-US-224]
 capabilities: []
@@ -61,6 +61,10 @@ capabilities: []
 | 8   | [ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) AC#1 的目标规模工作台                                                                                | 改动前后各运行一次它的规模基准，取拉取与首次载入两项                                                                                                                                                                        | 两项的实测值仍在 248 登记的预算内                                                                                                                                                                                                          | ✅   |
 | 9   | 三端；两名成员邮箱已验证并已登录：一人打开过工作台，此设备有副本与未推送修改；另一人还没有进入过工作台。夹具随后把两人的邮箱改成未验证，会话仍有效、尚未重新确认 | 运行同一份用例：两人都不刷新，各触发一次工作台的读取（拉取，或打开实体页的地址）；查看页面与「此设备上的数据」；再刷新页面                                                                                                  | 读取被服务端按无权拒绝。打开过工作台的一人按失去查看权处理（契约 C12）：显示无权访问页，副本锁定，未推送修改保留；另一人停在「还不是成员」页。两人都看不到、导不出任何工作台数据；刷新之后按 AC#6 回到登录页；三端结果、文案与 testid 一致 | ✅   |
 | 10  | 已装过本故事迁移的库；邮箱未验证的成员与邮箱已验证的只读成员；另开一条数据库连接                                                                                 | 全量重跑产品迁移：在每个定义或改写过读取判定的旧迁移文件提交之后暂停，由另一条连接以两人的身份各读一次主干记录、邀请记录与每个 `admin_*` 投影，并求私有频道的读取判定；另一轮在其中一个文件之后注入失败让重跑中止，再读一次 | 每个暂停点上与中止之后，邮箱未验证的成员都读不到、频道判定为拒绝；只读成员读到的内容与频道判定前后不变；中止之后库里的读取判定仍是加固后的版本                                                                                             | ✅   |
+| 11  | 工作台里每个只读投影都有多行；宿主的准入函数换成会计数的版本                                                                                                     | 成员与登录的非成员各读一遍每个投影，以及带行级策略的产品表                                                                                                                                                                  | 问宿主的次数与行数无关：投影每被读一次就问一次，不论是谁、读到几行（带总数的读取与审核收件箱各两次）；带行级策略的产品表读得到行才问，也只问一次。读得到的行与改动前逐项相同                                                               | ✅   |
+| 12  | 宿主的准入函数答 `NULL`（例如宿主的账号表里没有这一行），或者抛错                                                                                                | 成员读每个投影、调用每个读取函数                                                                                                                                                                                            | 与答 `false` 相同：什么都读不到，也不报错；个人分区不受影响，错误写进数据库日志                                                                                                                                                            | ✅   |
+| 13  | 登录的非成员                                                                                                                                                     | 读每个投影时带上会报错的筛选（以反斜杠结尾的 `LIKE`），试探别人的数据里有没有某段文字                                                                                                                                       | 命中与不命中都只得到空，报错与否不透露有没有这样的行；审计投影由热表与归档表合成，同样如此                                                                                                                                                 | ✅   |
+| 14  | 只在别的工作台里的成员、登录的非成员、被宿主拒绝的成员；宿主的准入函数会抛错                                                                                     | 读每个投影、带行级策略的产品表与平台的引用视图，也把它们嵌在一起读，用筛选试探有没有某一行                                                                                                                                  | 命中与不命中都得到空，不报错；用哪一列筛选、规划器选哪种扫描与联接都一样。只读一个投影时，问宿主的次数也相同。读产品表或嵌在一起读时次数可能不同，宿主很慢就能从用时看出来，README 要求它要快                                              | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -86,6 +90,9 @@ capabilities: []
   - e2e 是 [`unverified-email.spec.ts`](../../../packages/collaboration/e2e/shell/unverified-email.spec.ts) 的「邮箱在登录之后被改成未验证：联网刷新与重开浏览器都回到登录页、不恢复会话、不显示工作台数据，副本锁定；用验证码重新登录即重新验证，回到工作台，副本解锁、未推送的修改仍在，成员行与权限不变（ADMIN-US-280 AC#6）」（Playwright 项目 react / angular / vue，不带 `@local-fixture`，已部署目标上也跑；三端结果由 PR CI 的 gate 按 `framework-parity.mjs` 比对）。「重开浏览器」是关掉持久化的浏览器资料目录、再用同一个目录启动。刷新与重开之后核对登录页、本机没有会话与离线身份、此设备上仍有 1 项未推送的修改、这个账号的本机分支记录全部锁定（登录页上没有账号菜单，读的是「此设备上的数据」那一行所依据的本机分支记录）；验证码登录之后先扣住读工作台清单的那一读，「此设备上的数据」里这一行为 `data-state=locked`、未推送 1 项；放行之后进入工作台，核对 ↑1、记录列表、这一行为 `data-state=normal` 且未推送 1 项、成员行与权限不变。
   - 夹具 `/__email-confirmed` 由 [`e2e-fixtures.mjs`](../../../packages/collaboration/scripts/e2e-fixtures.mjs) 的 `emailConfirmation(pool)` 经迁移所有者改认证服务的用户表，本机一次性栈与 [`deployed-fixtures.mjs`](../../../packages/collaboration/scripts/deployed-fixtures.mjs) 都提供；单元 [`e2e-fixtures.spec.ts`](../../../packages/collaboration/tests/e2e-fixtures.spec.ts) 的「emailConfirmation：经迁移所有者改认证服务的用户表（GoTrue 的管理接口不能撤销确认）」。
 - AC#9 ✅（三端用例在运行 49127494951 里通过，gate 的三端比对通过）：e2e 是同一文件的「会话仍有效时两人的邮箱被改成未验证：还没进入过工作台的一人打开实体页地址停在「还不是成员」页；打开过工作台的一人检查更新被服务端按无权拒绝，进入无权访问页，副本锁定、未推送的修改保留、导不出；两人都看不到工作台数据，刷新之后都回到登录页（ADMIN-US-280 AC#9）」（Playwright 项目 react / angular / vue，不带 `@local-fixture`）。还没进入过工作台的一人登录之后读工作台清单的那一读扣到邮箱改成未验证之后，此设备上没有他的副本，断言只认「还不是成员」页、「此设备上的数据」没有行；打开过工作台的一人检查更新之后进入无权访问页，「此设备上的数据」里这一行为 `data-state=locked` 且未推送 1 项，导出修改清单被挡；刷新之后两人都回到登录页。读取被拒之后的锁定走的是失去查看权的既有路径（契约 C12），不经 AC#6 的冷启动锁定。
+- AC#11～AC#14 ✅（集成与单元，来自 aiao-media 把协作包装进自己的库之后的实测，AC#12～AC#14 来自设计与实现的三轮独立评审）：
+  - 集成 `read-policy.integration.spec.ts` 的「宿主的准入函数在一条语句里最多被问一次，与行数无关：读视图不论是谁、读到几行都恰好一次；读带策略的表，读得到行才问」「装好的视图与策略里没有逐行调用的 can_read() / can_manage()；视图把核对调用者写成与行无关的条件，策略先看这一行的工作台」「视图：核对调用者排在整个执行计划的最前面，联接的哪一侧先扫描都轮不到它前面」「只写了成员资格那一半的视图与策略，核对函数报出它们」（AC#11），「答 false、答 NULL（例如宿主的账号表里没有这一行）与抛错：成员的整个读面与登录的非成员相同，读取函数也不交出数据，个人分区不受影响」（AC#12），「非成员用会报错的筛选试探每个投影与产品表，命中与不命中都只得到空；审计投影由两张表合成，同样如此」（AC#13），「用任何一列筛选，命中这里的行与谁也不命中，问宿主的次数都相同：宿主抛错或很慢，也看不出这里有没有这样的行」「宿主抛错时，命中与不命中都得到空，不报错：被宿主拒绝的成员读带策略的产品表，非成员读平台的引用视图、读嵌入在一起的两个投影（AC#14）」。AC#3 的八类人用例另比对整表写法与 `can_read()`、`can_manage()` 逐项一致，并多一个只有 `manage`、没有 `read` 的成员行。
+  - 单元 `read-policy-migrations.spec.ts` 的「视图与行级策略只用整表写法，每条语句判一次；视图用 AND、策略用 CASE 连接两半：直接写 can_read() / can_manage() 会逐行去问宿主（AC#11、AC#14）」。
 - 复验（集成用例需要 Docker）：
   - `cd rx-admin-template/packages/collaboration && pnpm exec vitest run --config vitest.integration.config.mts src/server/read-policy.integration.spec.ts`
   - `cd rx-admin-template/packages/collaboration && pnpm exec vitest run tests/read-policy-migrations.spec.ts tests/e2e-fixtures.spec.ts src/client/session.spec.ts src/client/controller.spec.ts src/client/task-ledger.spec.ts src/client/team-tasks.spec.ts`
@@ -101,6 +108,19 @@ capabilities: []
 - 要逐处处置的清单，以实现时对迁移的全文检索为准：`can_read()`、`can_manage()`、`can_read_topic()`、`admin_workspaces` 视图、邀请预览与拒绝的函数。它们有的经 `can_read()` 判定，有的直接读成员行的 `can_read` 列。
 - 全量重跑不回退的做法：加固后的定义要成为每一处的唯一定义。函数与视图在旧迁移里被别的对象引用（首个迁移里的策略就引用 `can_read()`），不能只从旧文件里删掉，两种改法都可以：把旧文件里的定义直接改成加固后的版本，或把旧文件里的定义改成「不存在才创建」，由新迁移替换。`admin_workspaces` 在 202611180002、202612070248、202612090264 三个迁移里各定义或改写一次，同样处置。仓库里有先例：热表 `admin_audit` 的读策略从首个迁移移到了 `202612100259_audit_hot_read_policy.sql`，原处留了注释写明原因。不要在 `applyMigrations()` 外面再包一层事务：每个文件里都有自己的 `BEGIN` 与 `COMMIT`，外层事务会被第一个 `COMMIT` 提交掉。AC#7、AC#10 把关。
 - 性能：读取判定写在行级策略与视图条件里，可能逐行执行。改动之后按 AC#8 复测；超出预算时把判定收进每条语句只算一次的写法。
+- 每条语句只算一次的写法（AC#11、AC#14，2026-12-24 落地）分两半：工作台是 `('team:' || x.team_id || ':app:' || x.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])`，调用者是 `(SELECT admin_private.caller_verified())`。两个子查询都与行无关，一条语句各算至多一次；调用方按索引的排序与筛选不受影响。邀请记录用 `caller_can_manage()`。
+  - `caller_can_read()` 与 `caller_can_manage()` 只看成员资格，不能单独用来放行；只写了这一半的函数、视图与策略由 `unverified_read_paths()` 报出。
+  - 问不问宿主不能取决于筛选命中了什么：宿主抛错或很慢时，别人就能逐段猜出邮箱、分支名与评论。第一版把核对放进 `caller_can_read()`，第一轮评审发现调用方的文字比较会先求值，命中别的团队的行时才去问宿主。
+  - 视图用 `AND` 连接两半。与行无关的条件在视图里排在整个执行计划的最前面，每次读恰好问一次。不能用 `CASE`：联接的视图里工作台在一张表上，筛选可能在另一张表上，另一侧筛空时整个扫描被跳过。第二轮评审在五万条分支的库上照此猜出了别的团队的分支名；改动之前逐行调用 `can_read()` 的写法同样有这个问题，`admin_invitations` 的邮箱也在内。
+  - 行级策略用 `CASE WHEN 工作台 THEN 调用者 ELSE false END`。策略的条件总在逐行的过滤里，用 `AND` 时走索引照样泄露；`CASE` 保证先看工作台，别人的行到不了宿主。
+  - 只靠次序关不住。第三轮评审又找到几条路：PostgREST 把产品表与投影嵌在一起读时，先扫描哪一边由规划器按统计信息定；被宿主拒绝的成员读产品表，命中才轮到策略；平台的引用视图 `rx_team_refs` 经 `rx_caller_grants()` 问到宿主，命中才求值。三条都靠「宿主抛错」才看得出来。所以从根上关掉：宿主的函数只经 `admin_private.admitted_by_host()` 调用，抛错按不放行处理。`rx_caller_grants()` 也因此不再跟着报错，宿主自己读它的行级权限不受影响。
+  - 没有收回产品表给登录账号的读权限，也没有把宿主的答案记在事务里。前者会改掉现有的读取范围，后者能被直连数据库的会话预先写入；剩下的只有用时差别，规划器跳过一次扫描本来就有这样的差别。
+  - PostgreSQL 17.6、五万行、宿主会抛错，九个投影与产品表各取一列，三类人、两种计划模式、四种扫描与联接方式、带不带分页，共 432 组命中与不命中：`CASE` 写法有 16 组不同，现在的写法 0 组。读一页 1000 行两种写法一样快。
+  - 没有改用平台的 `rx_caller_scopes('read')`：宿主重放平台 SQL 会把授权函数换回默认，投影会因此读空，直到再装一次。
+  - `can_read()`、`can_manage()` 留给只判一个工作区的读取函数，那里每次调用判一次（审核收件箱另在联接里核对一次，共两次）。两种写法的条件必须相同，由 AC#3 的用例比对。
+  - 函数名保留 `can_read(`、`can_manage(` 的字样，上一版的核对函数也认得：升级停在任何一个文件之后，或者换回上一版重跑，核对都通过。
+- 宿主模式下 `unverified_read_paths()` 只核对协作包自己的对象（[ADMIN-US-291](ADMIN-US-291-collaboration-in-other-repositories.md) AC#28），名单是 `admin_private.own_read_paths()` 与 `own_projections()`：宿主自己直接读 `rx_team` 的函数原先会让安装停在这一步。独占一个库时照旧核对全部。`own_read_paths()` 的正文里不出现上一版核对要找的文字（成员视图的全名分成两段写），装过这一版的库还能装回上一版。宿主的准入函数单独核对，规则与别的函数相反：读成员视图，或调用 `can_read()`、`caller_verified()`、`rx_caller_grants()` 这些会回头问它的判定，就停下并给出它自己的说明；直接读 `rx_team.members` 是对的，注释里提到那些名字不算。
+- 审计投影为什么要包一层查询（AC#13）：直接由 `UNION ALL` 组成的视图，PostgreSQL 会把调用方的筛选放进两支、排在读取判定之前，`security_barrier` 不起作用。判定写在外面那一层就没有这个问题。
 - 夹具：[`caller-grants.integration.spec.ts`](../../../packages/collaboration/src/server/caller-grants.integration.spec.ts) 已有八类人，它自己给裸镜像的用户表补了邮箱验证列并登记了每个人，AC#3 在它上面扩展。其余直接调用 `applyMigrations()` 的集成用例（协作包服务端另外 10 个文件、客户端 2 个文件与契约栈夹具）的成员在临时库里没有用户行；读取判定查邮箱验证之后，这些成员会全部读不到数据。补用户行与验证列的步骤收进共用的夹具，各用例不各写一遍。
 - 三端用例的账号都由全栈基座的夹具服务在登录之后把邮箱改成未验证得到：真实的验证码登录会把邮箱重新标为已验证，造不出「未验证而刚登录进来」的账号。AC#9 验的是会话尚未重新确认的这一段，AC#6 验的是重新确认之后回到登录页、重新登录即恢复，两条不能互相替代。
 - 界面不加新页面：会话层拒绝之后回到登录页是现有行为；仍持有效会话的成员读不到自己的成员行，三端按现有逻辑进入无权访问页或「还不是成员」页。
@@ -111,6 +131,7 @@ capabilities: []
   - 三端共用协作包的客户端，锁定与解锁不分端实现；三端用例核对的是同一组 `data-state` 与 testid。
 - 落地记录：
   - 性能：按 AC#8 复测，拉取与首次载入的实测值都不比改动之前高，读取块数只多 1 个，不需要改成每条语句只算一次的写法。
+  - 2026-12-24 改成了每条语句只算一次：那次复测走的是读取函数，投影逐行判定的开销没有量到。临时的 PostgreSQL 17.6 上每个投影一页读 1000 行，用默认的准入函数，新旧两个库交替各读 25 次、取最快一次：改前 62～133 毫秒，改后 7～22 毫秒；宿主的准入函数要查表时，改前会按行数再乘上去。
   - 接受的保留：已部署目标上，邮箱由迁移所有者直接改认证服务的用户表变成未验证（`emailConfirmation(pool)`；GoTrue 的管理接口不能撤销确认）。托管的 Supabase 是否允许 `postgres` 角色这样改还没核实；不允许时 AC#6、AC#9 的两条用例在托管目标上会报夹具错误，届时给它们加 `@local-fixture`。托管目标上第一次跑三端 e2e 是 [ADMIN-US-270](ADMIN-US-270-hosted-supabase-reverification.md) AC#6，在那里见分晓。
   - AC#9「还没进入过工作台」的造法：登录之后外壳要先读到工作台清单才进入工作台，用例用 `page.route` 把这一读扣到两人的邮箱都改成未验证之后才放行，所以此设备上没有他的副本。AC#6 用同一个办法把验证码登录之后的那一读扣住，核对确认仍有权限之前副本仍是已锁定。
   - 网关用例 AC#1 比对的读取函数是写死的 `admin_*` 函数清单（都带 `p_team_id` 与 `p_app_id`），以后新增读取函数要手工加进清单。
@@ -120,8 +141,8 @@ capabilities: []
 - `rx-admin-template/supabase/migrations/202612130280_read_policy_verified.sql`（登记进 `deploy/migrations.json`）— 只做核对：`admin_private.unverified_read_paths()`，有遗漏时迁移失败
 - `rx-admin-template/supabase/migrations/` 的六个旧迁移 — 加固版本直接写在定义处：`202611160001`（`caller_verified()` 与 `can_read()`）、`202611170004`（`can_manage()`、`can_read_topic()`）、`202611180002`、`202612070248`、`202612090264`（`admin_workspaces` 的三处定义）、`202612080265`（`admin_review_inbox()`）
 - `rx-admin-template/deploy/scripts/migration-check.mjs` — `readChecksVerifyEmail`
-- `rx-admin-template/packages/collaboration/src/server/read-policy.integration.spec.ts` — AC#1～AC#5、AC#7、AC#10 的数据库层
-- `rx-admin-template/packages/collaboration/tests/read-policy-migrations.spec.ts` — AC#7、AC#10 的静态一半
+- `rx-admin-template/packages/collaboration/src/server/read-policy.integration.spec.ts` — AC#1～AC#5、AC#7、AC#10～AC#14 的数据库层
+- `rx-admin-template/packages/collaboration/tests/read-policy-migrations.spec.ts` — AC#7、AC#10、AC#11、AC#14 的静态一半
 - `rx-admin-template/packages/collaboration/src/server/test-database.testing.ts` — 共用夹具：临时库补邮箱验证列，`registerUsers()` 登记已验证的用户行（`caller-grants.integration.spec.ts` 等改用它）
 - `rx-admin-template/packages/collaboration/src/client/session.ts` — 冷启动没有确认出本机记下的账号时锁定它在此设备上的分支记录（AC#6）；单元用例 `session.spec.ts`
 - `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` — `lock()` 加锁定戳，`lockStamp()`、按工作台解锁的 `unlock()` 与带戳写分支记录的 `confirm()`；单元用例 `task-ledger.spec.ts`

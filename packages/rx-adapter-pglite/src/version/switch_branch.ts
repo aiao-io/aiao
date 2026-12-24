@@ -7,6 +7,8 @@ import {
   EntityMetadata,
   EntityType,
   getEntityMetadata,
+  isDurabilityLostError,
+  settleCommitted,
   SwitchBranchOptions,
   WorktreeBranchHeldError,
   WorktreeTableSet
@@ -18,7 +20,7 @@ import { AiaoRxAdapterPGliteError } from '../pglite.utils.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
 import remove_all_triggers_sql from '../table/remove_trigger_sql.js';
 import generate_trigger_sql, { hasChangeTriggerInTableSet } from '../table/trigger_sql.js';
-import { isDurabilityLost, settleCommitted } from '../transaction/durability.js';
+import { isStorageNotWritableError } from '../transaction/durability.js';
 import type { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
 import { PGliteExecuteResult, transaction_pglite_result } from '../transaction_pglite_result.js';
 import { applySwitchActions, dispatch_switch_events } from './execute_switch_actions.js';
@@ -365,7 +367,9 @@ export const switch_branch = async (
     // 这类判断随之全部失效——而这条路径上一行都没动过，本来就不是适配器的故障。
     // 目标分支被可写检出位持有同理。
     // 落盘失败也原样抛：分支已经切过去了，包成「switch branch failed」会丢掉错误码、把它说成没切成。
-    if (preflightRejected || cause instanceof WorktreeBranchHeldError || isDurabilityLost(cause)) throw cause;
+    // 写不进去被拒绝同理：调用方靠错误码知道腾出空间再切一次就行。
+    if (preflightRejected || cause instanceof WorktreeBranchHeldError) throw cause;
+    if (isDurabilityLostError(cause) || isStorageNotWritableError(cause)) throw cause;
     const message = cause instanceof Error ? cause.message : String(cause);
     const originalError = cause instanceof Error ? cause : new Error(message, { cause });
     throw new AiaoRxAdapterPGliteError(

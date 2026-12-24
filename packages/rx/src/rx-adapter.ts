@@ -589,6 +589,21 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   isEncryptedAtRest?(value: unknown): boolean;
 
   /**
+   * 确认本地此刻写得进持久存储：先改远端、再把结果记到本地的流程，在改远端之前调用。
+   *
+   * @throws 还写不进去；什么都没执行，腾出空间之后重做
+   *
+   * @remarks
+   * 提交与落盘分两步的后端才实现它（PGlite 的 IndexedDB 存储）：上一次没写进去时，它只许读、拒绝写。
+   * 不先问一句，远端已经收下、本地却记不住，每次重试都会再发一遍。缺席表示提交即落盘，没有这种状态。
+   *
+   * 只说此刻：通过之后仍可能写不进去，那一次由写入自己的错误码说明。
+   *
+   * @internal
+   */
+  assertStorageWritable?(): Promise<void>;
+
+  /**
    * 本实例换挂表集之后调用（US-314 B1.4）：清掉本适配器按物理表记的缓存。默认无事可做。
    *
    * @remarks
@@ -666,6 +681,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * @param fun - 持有本事务执行器的回调
    * @param transactionLog - 是否记录事务日志
    * @returns 回调结果
+   * @throws 回调或提交的错误，事务已回滚；只有错误码是 {@link DURABILITY_LOST_ERROR_CODE} 时已经提交，见 {@link isDurabilityLostError}
    *
    * @remarks
    * 未持有执行器的 `entity.save()` 会重新排队。事务回调里等待它会等待自己，事务无法结束。
@@ -699,6 +715,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * @param fun - 持有本事务执行器的回调
    * @param transactionLog - 是否记录事务日志
    * @returns 回调结果
+   * @throws 回调或提交的错误，事务已回滚；只有错误码是 {@link DURABILITY_LOST_ERROR_CODE} 时已经提交，见 {@link isDurabilityLostError}
    *
    * @remarks
    * 未持有执行器的 `entity.save()` 会重新排队。事务回调里等待它会等待自己，事务无法结束。
@@ -959,6 +976,12 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    */
   listWorktreeTableSetSuffixes?(executor: TransactionExecutor): Promise<readonly string[]>;
 
+  /**
+   * 在一笔事务里切换激活分支，并套用一批版本动作。
+   *
+   * @param options - 目标分支、版本动作与事务内的前置钩子
+   * @throws 切换已回滚；只有错误码是 {@link DURABILITY_LOST_ERROR_CODE} 时已经切过去，适配器不得把它包成别的错误
+   */
   abstract switchBranch(options: SwitchBranchOptions): Promise<void>;
 
   abstract getAiaoRxChangeSequence(): Promise<number>;
@@ -1261,6 +1284,10 @@ export abstract class AiaoRxAdapterRemoteBase extends AiaoRxAdapterBase {
    * @param limit - 最大拉取数量
    * @param branchIds - 分支 ID 列表（支持包含祖先分支）
    * @returns 变更记录数组，按 id ASC 排序
+   *
+   * @remarks
+   * 一个仓库的各条分支共用一条水位线：结果里某个仓库的最大 id 之前，它在 `branchIds` 上已提交的变更必须都在结果里，
+   * 缺了的会被水位线跨过去、再也拉不到。用一次查询读全部分支就满足；按分支拆成几次请求的实现，要自己补上几次读取之间的提交。
    */
   pullChangesBatch?(requests: PullBatchRequest[], limit: number, branchIds?: string[]): Promise<RemoteChange[]>;
 

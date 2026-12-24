@@ -308,8 +308,10 @@ export async function failGrants(page: Page): Promise<() => Promise<void>> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   let failing = true;
   cdp.on('Fetch.requestPaused', event => {
+    // 已放开：Fetch.disable 会放行还停着的请求，此时再发命令只会报「Fetch domain is not enabled」
+    if (!failing) return;
     const request = event.request as { method: string };
-    if (failing && request.method === 'POST')
+    if (request.method === 'POST')
       void cdp.send('Fetch.fulfillRequest', {
         requestId: event.requestId,
         responseCode: 503,

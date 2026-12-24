@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyMigrations, migrationsDirectory, readMigrations } from './migrate.js';
+import { applyMigrations, exampleMigrations, migrationsDirectory, readMigrations } from './migrate.js';
 
 const created: string[] = [];
 /** 临时目录，用例结束后删除。 */
@@ -25,17 +25,6 @@ afterEach(async () => {
 });
 
 describe('迁移目录', () => {
-  it('从起点逐级向上找 supabase/migrations：源码与编译产物的位置都能找到同一个目录', async () => {
-    const { root, directory } = await migrations({});
-    const nested = path.join(root, 'packages', 'collaboration', 'dist', 'server', 'server');
-    await mkdir(nested, { recursive: true });
-    expect(await migrationsDirectory(nested)).toBe(directory);
-    expect(await migrationsDirectory(root)).toBe(directory);
-  });
-  it('一直找到文件系统根也没有时抛错，错误里带着起点，便于部署排障', async () => {
-    const lonely = await scratch();
-    await expect(migrationsDirectory(lonely)).rejects.toThrow(`Cannot find supabase/migrations above ${lonely}`);
-  });
   it('不带参数时找到产品自己的迁移目录', async () => {
     const product = fileURLToPath(new URL('../../../../supabase/migrations', import.meta.url));
     expect(await migrationsDirectory()).toBe(path.normalize(product));
@@ -58,6 +47,22 @@ describe('读取与执行迁移', () => {
       { name: '202611180002_b.sql', sql: 'SELECT 2;' },
       { name: '9_short.sql', sql: 'SELECT 9;' }
     ]);
+  });
+  it('跳过给出的文件：不执行，也不出现在返回的文件名里', async () => {
+    const { directory } = await migrations({ '1_a.sql': 'A', '2_b.sql': 'B', '3_c.sql': 'C' });
+    const executed: string[] = [];
+    const database = { query: async (sql: string) => void executed.push(sql) };
+    expect(await applyMigrations(database, directory, ['2_b.sql'])).toEqual(['1_a.sql', '3_c.sql']);
+    expect(executed).toEqual(['A', 'C']);
+  });
+  it('示例业务的迁移都在产品的迁移目录里；其余迁移不建也不读示例业务的表', async () => {
+    const all = await readMigrations();
+    const names = all.map(migration => migration.name);
+    expect(exampleMigrations.filter(name => !names.includes(name))).toEqual([]);
+    const statements = (sql: string) => sql.replaceAll(/^\s*--.*$/gm, '');
+    const example =
+      /public\.(admin_orders|admin_order_items|published_catalog_items|storefront_cart_items|storefront_my_orders)|ensure_sync_registration/;
+    for (const { name, sql } of all) expect(example.test(statements(sql)), name).toBe(exampleMigrations.includes(name));
   });
   it('按顺序逐个执行，返回执行过的文件名；某个迁移失败时不再执行后面的', async () => {
     const { directory } = await migrations({ '2_b.sql': 'B', '1_a.sql': 'A', '3_c.sql': 'C' });

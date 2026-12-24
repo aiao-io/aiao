@@ -159,6 +159,8 @@ export interface QueryGroupProps {
   dragDropHandler?: QueryDragDropHandler;
   /** 是否允许展开/收起组，缺省 `true`。 */
   allowCollapse?: boolean;
+  /** 平铺条件：只用「且」连接、不分组，不显示且 / 或切换与添加分组，缺省 `false`。 */
+  flat?: boolean;
   /** 添加规则。 */
   onAddRule?: (event: { parentId: string; rule: Omit<UIRule, 'id'> }) => void;
   /** 添加子组。 */
@@ -182,6 +184,7 @@ export function QueryGroup({
   maxDepth = 5,
   dragDropHandler,
   allowCollapse = true,
+  flat = false,
   onAddRule,
   onAddGroup,
   onRemoveItem,
@@ -387,26 +390,28 @@ export function QueryGroup({
         )}
         data-rx-group-toolbar
       >
-        <div className='join'>
-          <Button
-            className={cn('btn btn-xs join-item', group.combinator === 'and' ? 'btn-primary' : 'btn-ghost')}
-            onClick={() => {
-              if (group.combinator !== 'and') onUpdateCombinator?.({ id: group.id, combinator: 'and' });
-            }}
-            type='button'
-          >
-            AND
-          </Button>
-          <Button
-            className={cn('btn btn-xs join-item', group.combinator === 'or' ? 'btn-primary' : 'btn-ghost')}
-            onClick={() => {
-              if (group.combinator !== 'or') onUpdateCombinator?.({ id: group.id, combinator: 'or' });
-            }}
-            type='button'
-          >
-            OR
-          </Button>
-        </div>
+        {!flat && (
+          <div className='join'>
+            <Button
+              className={cn('btn btn-xs join-item', group.combinator === 'and' ? 'btn-primary' : 'btn-ghost')}
+              onClick={() => {
+                if (group.combinator !== 'and') onUpdateCombinator?.({ id: group.id, combinator: 'and' });
+              }}
+              type='button'
+            >
+              AND
+            </Button>
+            <Button
+              className={cn('btn btn-xs join-item', group.combinator === 'or' ? 'btn-primary' : 'btn-ghost')}
+              onClick={() => {
+                if (group.combinator !== 'or') onUpdateCombinator?.({ id: group.id, combinator: 'or' });
+              }}
+              type='button'
+            >
+              OR
+            </Button>
+          </div>
+        )}
 
         {allowCollapse && (
           <Button
@@ -437,16 +442,18 @@ export function QueryGroup({
               {t('text.85bdca3be7')}
             </Button>
 
-            <Button
-              className='btn btn-ghost btn-xs'
-              title={canAddGroup ? undefined : nestingLimitHint}
-              disabled={!canAddGroup}
-              onClick={handleAddGroup}
-              type='button'
-            >
-              {t('text.4431aae209')}
-            </Button>
-            {!canAddGroup && (
+            {!flat && (
+              <Button
+                className='btn btn-ghost btn-xs'
+                title={canAddGroup ? undefined : nestingLimitHint}
+                disabled={!canAddGroup}
+                onClick={handleAddGroup}
+                type='button'
+              >
+                {t('text.4431aae209')}
+              </Button>
+            )}
+            {!flat && !canAddGroup && (
               <span className='text-base-content/50 text-xs' role='status'>
                 {nestingLimitHint}
               </span>

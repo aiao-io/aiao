@@ -106,6 +106,7 @@ export class QueryBuilderService<T = Record<string, unknown>> {
    * 它不进 state$——查询本身没变，rootGroup$ / query$ 不该因此发射
    */
   private readonly fieldsSubject: BehaviorSubject<Map<string, FieldMetadata>>;
+  private readonly flatSubject = new BehaviorSubject(false);
   private readonly config: QueryBuilderConfig<T>;
   private readonly operatorRegistry: OperatorRegistry;
   private readonly validationService: ValidationService;
@@ -174,10 +175,8 @@ export class QueryBuilderService<T = Record<string, unknown>> {
       distinctUntilChanged()
     );
 
-    this.validation$ = combineLatest([this.state$, this.fieldsSubject]).pipe(
-      map(([state, fields]) =>
-        this.validationService.validateGroup(state.rootGroup as unknown as ValidationGroupInput, fields)
-      ),
+    this.validation$ = combineLatest([this.state$, this.fieldsSubject, this.flatSubject]).pipe(
+      map(() => this.validate()),
       distinctUntilChanged((a, b) => a.valid === b.valid && structuralEqual(a.errors, b.errors))
     );
 
@@ -213,6 +212,13 @@ export class QueryBuilderService<T = Record<string, unknown>> {
    */
   setMaxNestingLevel(level: number): void {
     this.currentMaxNestingLevel = level;
+  }
+
+  /**
+   * 开关平铺条件：打开后「或」、分组以及同一字段的同一操作符重复时校验不通过
+   */
+  setFlat(flat: boolean): void {
+    if (this.flatSubject.getValue() !== flat) this.flatSubject.next(flat);
   }
 
   /**
@@ -381,6 +387,7 @@ export class QueryBuilderService<T = Record<string, unknown>> {
   destroy(): void {
     this.stateSubject.complete();
     this.fieldsSubject.complete();
+    this.flatSubject.complete();
   }
 
   // ==================== 转换方法 ====================
@@ -409,10 +416,12 @@ export class QueryBuilderService<T = Record<string, unknown>> {
    * 执行校验并返回结果
    */
   validate(): ValidationResult {
-    return this.validationService.validateGroup(
-      this.getState().rootGroup as unknown as ValidationGroupInput,
-      this.fieldsSubject.getValue()
-    );
+    const group = this.getState().rootGroup as unknown as ValidationGroupInput;
+    const fields = this.fieldsSubject.getValue();
+    const result = this.validationService.validateGroup(group, fields);
+    if (!this.flatSubject.getValue()) return result;
+    const errors = [...(result.errors ?? []), ...(this.validationService.validateFlat(group, fields).errors ?? [])];
+    return { valid: errors.length === 0, errors: errors.length > 0 ? errors : undefined };
   }
 
   /**

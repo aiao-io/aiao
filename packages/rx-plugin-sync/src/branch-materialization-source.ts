@@ -299,7 +299,7 @@ const resumePointOf = (
 };
 
 /**
- * 向远端要一页：同一个水位对整条血缘各拉一次，合并排序后截到 cutoff。
+ * 向远端要一页：从同一个水位起拉整条血缘（{@link pullAncestorBranchChanges}），截到 cutoff。
  *
  * @remarks
  * 空页也照交：它把「这张表拉完了」落进 staging，续拉时不必再为同一张表白跑一趟。

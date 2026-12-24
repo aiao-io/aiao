@@ -91,6 +91,7 @@ function controllerWith(
     archiveLocal: vi.fn((context: { taskId: string }, archived: boolean) =>
       ledger.write(contextOf(context.taskId), value => ({ ...value!, archivedAt: archived ? 5 : undefined }))
     ),
+    waitTurn: vi.fn(async (): Promise<void> => undefined),
     removeLocal: vi.fn(async (context: { taskId: string }) => {
       ledger.remove(contextOf(context.taskId));
       return 'removed' as const;
@@ -127,6 +128,7 @@ function controllerWith(
     switchBranch: vi.fn(async () => undefined),
     createBranch: vi.fn(async () => undefined),
     ensureSaved: vi.fn(),
+    assertCopyCurrent: vi.fn(),
     carryBlocker: vi.fn((): string | null => null),
     fork: vi.fn(async () => undefined),
     discardUnpushed: vi.fn(async () => undefined),
@@ -287,6 +289,50 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     const cur = management.rows().mine.find(row => row.id === 'cur')!;
     await expect(management.archive(cur)).rejects.toMatchObject({ code: 'state' });
     await expect(management.remove(cur)).rejects.toMatchObject({ code: 'state' });
+  });
+
+  it('副本已由更新的应用打开过：还有未推送修改的分支不能删，云端也不动；没有修改的照删（ADMIN-US-292 AC#8）', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('b', { registered: true, unpushed: 2 }), entry('c', { registered: true })],
+      tasks: [task('b'), task('c')]
+    });
+    const refused = new CollaborationError('schema-mismatch', '应用有更新，刷新页面后可用');
+    controller.assertCopyCurrent.mockImplementation(() => {
+      throw refused;
+    });
+    const row = (id: string) => management.rows().mine.find(item => item.id === id)!;
+    await expect(management.remove(row('b'))).rejects.toBe(refused);
+    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    await management.remove(row('c'));
+    expect(controller.tasks.removeLocal).toHaveBeenCalledExactlyOnceWith(contextOf('c'));
+  });
+
+  it('云端已删掉、本机副本同时被别的一段清理删掉（失效通知触发的，或另一个标签页的）：删除照样算成功（ADMIN-US-253 AC#4）', async () => {
+    const { management, controller } = controllerWith({
+      entries: ['b', 'c', 'd'].map(id => entry(id, { registered: true })),
+      tasks: [task('b'), task('c'), task('d')]
+    });
+    const row = (id: string) => management.rows().mine.find(item => item.id === id)!;
+    const gone = (id: string) => controller.tasks.ledger.remove(contextOf(id));
+    // 命令还没返回，本机副本就已不在
+    controller.run.mockImplementationOnce(async () => {
+      gone('b');
+      return { ok: true };
+    });
+    await management.remove(row('b'));
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    // 那一段正占着：等它做完，已删掉的不再删
+    const busy = new CollaborationError('running', '另一个标签页正在删除分支', { operation: 'remove' });
+    controller.tasks.removeLocal.mockRejectedValueOnce(busy);
+    controller.tasks.waitTurn.mockImplementationOnce(async () => gone('c'));
+    await management.remove(row('c'));
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
+    // 占着的是别的动作：等它结束再删一次
+    controller.tasks.removeLocal.mockRejectedValueOnce(busy);
+    await management.remove(row('d'));
+    expect(controller.tasks.waitTurn).toHaveBeenCalledTimes(2);
+    expect(controller.tasks.ledger.read(contextOf('d'))).toBeUndefined();
   });
 
   it('AC#4、AC#13：仅在此设备的分支归档、恢复与删除只在本机，不发命令（离线照常）', async () => {
@@ -451,6 +497,20 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     expect(controller.switchBranch).toHaveBeenLastCalledWith(null);
     expect(controller.tasks.removeLocal).toHaveBeenCalledWith(contextOf('b'));
     await expect(management.attend('b', 'move')).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('副本已由更新的应用打开过：条目上的「放弃修改」拒绝，不是当前分支时也一样，本机副本留着（ADMIN-US-292 AC#8）', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('g', { registered: true, unpushed: 1 })],
+      tasks: [task('g', { deletedAt: 1 })]
+    });
+    const refused = new CollaborationError('schema-mismatch', '应用有更新，刷新页面后可用');
+    controller.assertCopyCurrent.mockImplementation(() => {
+      throw refused;
+    });
+    await expect(management.attend('g', 'discard')).rejects.toBe(refused);
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    expect(controller.tasks.ledger.read(contextOf('g'))).toMatchObject({ unpushed: 1 });
   });
 });
 

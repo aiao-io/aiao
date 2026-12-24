@@ -1,4 +1,5 @@
 import {
+  AiaoRxBranch,
   AiaoRxChange,
   AiaoRxSync,
   Entity,
@@ -15,7 +16,7 @@ import {
   type RuleGroup,
   type SwitchVersionActions
 } from '@aiao/rx';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { AiaoRxBucketCleanupBlockedError } from '../bucket-cleanup-blocked-error.js';
 import { prefetchBuckets } from '../bucket-exchange.js';
 import { pullBucketedRepositoryIfSupported } from '../bucketed-pull.js';
@@ -23,6 +24,7 @@ import { RemoteBackendMismatchError } from '../remote-backend.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from '../scoped-sync.entity.js';
 import { filterFingerprint } from '../scoped-sync.js';
 import type { SyncManager } from '../SyncManager.js';
+import { createRacingBranchLog } from './fixtures/racing-branch-log.js';
 
 @Entity({
   name: 'BucketPullItem',
@@ -88,6 +90,7 @@ interface BucketHarness {
   changes: AiaoRxChange[];
   localAdapter: {
     executor: { tableSet: WorktreeTableSet };
+    transaction: Mock<(callback: (executor: unknown) => Promise<unknown>) => Promise<unknown>>;
   };
 }
 
@@ -153,11 +156,16 @@ const createHarness = (options: HarnessOptions): BucketHarness => {
   const changes = [...(options.localChanges ?? [])];
   const entities = [...(options.entities ?? [])];
   const children: Record<string, unknown>[] = [];
+  const branches = [
+    { id: 'feature', parentId: 'main' },
+    { id: 'main', parentId: null }
+  ];
   const allRows = (EntityType: unknown): unknown[] => {
     if (EntityType === AiaoRxSyncBucketProgress) return progress;
     if (EntityType === AiaoRxSyncBucketRow) return mappings;
     if (EntityType === AiaoRxChange) return changes;
     if (EntityType === AiaoRxSync) return [repoSync];
+    if (EntityType === AiaoRxBranch) return branches;
     if (EntityType === BucketPullItem) return entities;
     if (EntityType === BucketPullChild) return children;
     throw new Error('Unexpected repository request');
@@ -312,7 +320,8 @@ const pull = (
   filter?: RuleGroup,
   limit = 2,
   fetchAll = true,
-  syncInfo?: { bucketed: boolean; bucketScope?: 'public' | 'user' }
+  syncInfo?: { bucketed: boolean; bucketScope?: 'public' | 'user' },
+  branchId = 'main'
 ) =>
   pullBucketedRepositoryIfSupported(
     harness.sm,
@@ -322,7 +331,7 @@ const pull = (
     harness.repoSync,
     'public',
     'BucketPullItem',
-    'main',
+    branchId,
     { limit, fetchAll, includeRelated: false },
     filter,
     syncInfo
@@ -667,6 +676,26 @@ describe('bucketed pull', () => {
     expect(harness.adapter.getBucketSnapshotPoint).toHaveBeenCalledWith('public', 'BucketPullItem', 'public', ['main']);
   });
 
+  // 增量按分支各发一次请求，各自一个快照：main 读完之后、feature 取快照之前别人先后提交了 11 与 12
+  it('两条分支的增量读取之间有人提交：分区游标推过去的变更一条都不漏', async () => {
+    const late = (id: number, branchId: string): RemoteChange => {
+      const data = row(`item-${id}`);
+      return { ...createChange(id, `item-${id}`, 'INSERT', data, null, data), branchId };
+    };
+    const { read } = createRacingBranchLog({ firstBranch: 'main', late: [late(11, 'main'), late(12, 'feature')] });
+    const harness = createHarness({ buckets: ['public'], snapshotRows: {}, changes: {}, snapshotPoint: 10 });
+    harness.adapter.pullBucketChanges.mockImplementation(
+      (sinceId: number, limit: number, _namespace, _entity, _bucket, _filter, branchId?: string) =>
+        read(sinceId, limit, branchId)
+    );
+
+    await pull(harness, undefined, 10, true, undefined, 'feature');
+    await pull(harness, undefined, 10, true, undefined, 'feature');
+
+    expect(harness.entities.map(item => item['id']).sort()).toEqual(['item-11', 'item-12']);
+    expect(harness.progress.map(item => item.cursor)).toEqual([12]);
+  });
+
   it('退出分区时保留还没推送的离线编辑', async () => {
     const harness = createHarness({
       buckets: ['public', 'tenant:1'],
@@ -938,6 +967,167 @@ describe('bucketed pull', () => {
       expect(revoked).toMatchObject({ applied: 1, historyInvalidated: true });
       expect(revoked?.failures.map(item => item.error)).toEqual([expect.any(AiaoRxBucketCleanupBlockedError)]);
       expect(harness.entities.map(item => item['id']).sort()).toEqual(['p', 't1']);
+    });
+  });
+
+  describe('一批提交了，却没写进持久存储', () => {
+    const quotaError = (code: string): Error => Object.assign(new Error(code), { code });
+
+    /** 第 `nth` 笔（从 1 数）事务提交之后报没落盘；之后的事务全部被拒，直到 `recover()` */
+    const failToPersist = (harness: BucketHarness, nth: number): { recover(): void } => {
+      const { transaction } = harness.localAdapter;
+      const run = transaction.getMockImplementation()!;
+      let count = 0;
+      transaction.mockImplementation(async callback => {
+        count += 1;
+        if (count > nth) throw quotaError('STORAGE_NOT_WRITABLE');
+        const result = await run(callback);
+        if (count === nth) throw quotaError('DURABILITY_LOST');
+        return result;
+      });
+      return { recover: () => void transaction.mockImplementation(run) };
+    };
+
+    const codesOf = (result: Awaited<ReturnType<typeof pull>>): unknown[] =>
+      (result?.failures ?? []).map(({ error }) => (error as { code?: string }).code);
+
+    it('快照这一页照样计入、作废撤销边界；重试从下一页接着拉', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('one'), row('two')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      // 第 1 笔建进度行，第 2 笔落第一页
+      const storage = failToPersist(harness, 2);
+
+      const lost = await pull(harness, undefined, 1);
+
+      expect(lost).toMatchObject({ pulled: 1, applied: 1, historyInvalidated: true, hasMore: true });
+      expect(codesOf(lost)).toEqual(['DURABILITY_LOST', 'STORAGE_NOT_WRITABLE']);
+      storage.recover();
+      expect(await pull(harness, undefined, 1)).toMatchObject({ applied: 1, hasMore: false, failures: [] });
+      expect(harness.entities.map(item => item['id'])).toEqual(['one', 'two']);
+    });
+
+    it('增量这一页照样计入，压缩掉的条数也算', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('one')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      await pull(harness);
+      harness.adapter.pullBucketChanges.mockResolvedValueOnce([
+        createChange(2, 'one', 'UPDATE', { value: 'v2' }, row('one'), row('one')),
+        createChange(3, 'one', 'UPDATE', { value: 'v3' }, row('one'), row('one'))
+      ]);
+      failToPersist(harness, 1);
+
+      const lost = await pull(harness, undefined, 10);
+
+      expect(lost).toMatchObject({ pulled: 2, applied: 1, compacted: 1, historyInvalidated: true });
+      expect(harness.progress[0]).toMatchObject({ cursor: 3 });
+    });
+
+    it('撤销的分区清掉的行照样算作改写', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('p')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      await pull(harness);
+      harness.adapter.getCallerBuckets.mockResolvedValue([]);
+      failToPersist(harness, 1);
+
+      const lost = await pull(harness);
+
+      expect(lost).toMatchObject({ applied: 1, historyInvalidated: true });
+      expect(harness.entities).toEqual([]);
+    });
+
+    it('最后记拉取时间的那一笔没落盘：前面的照样交回', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('p')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      failToPersist(harness, 3);
+
+      const lost = await pull(harness);
+
+      expect(lost).toMatchObject({ applied: 1, historyInvalidated: true });
+      expect(codesOf(lost)).toEqual(['DURABILITY_LOST']);
+    });
+
+    it('最后那一笔被拒绝，前面没有哪一批报没落盘：已提交的照样交回', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('p')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      const { transaction } = harness.localAdapter;
+      const run = transaction.getMockImplementation()!;
+      transaction
+        .mockImplementationOnce(run)
+        .mockImplementationOnce(run)
+        .mockRejectedValueOnce(quotaError('STORAGE_NOT_WRITABLE'));
+
+      const refused = await pull(harness);
+
+      expect(refused).toMatchObject({ applied: 1, historyInvalidated: true });
+      expect(codesOf(refused)).toEqual(['STORAGE_NOT_WRITABLE']);
+    });
+
+    it('一批都没提交就被拒绝：抛出错误码', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('p')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      failToPersist(harness, 0);
+
+      await expect(pull(harness)).rejects.toMatchObject({ code: 'STORAGE_NOT_WRITABLE' });
+    });
+
+    it('撤销的分区有行删不掉，这一笔又没落盘：删不掉的原因照样报', async () => {
+      const harness = createHarness({
+        buckets: ['tenant:1'],
+        snapshotRows: { 'tenant:1': [row('t1'), row('t2')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      await pull(harness);
+      harness.children.push({ id: 'c1', note: 'order line', itemId: 't1' });
+      harness.adapter.getCallerBuckets.mockResolvedValue([]);
+      failToPersist(harness, 1);
+
+      const lost = await pull(harness);
+
+      expect(lost).toMatchObject({ applied: 1, historyInvalidated: true });
+      expect(lost?.failures[0].error).toBeInstanceOf(AiaoRxBucketCleanupBlockedError);
+      expect(codesOf(lost).slice(1)).toEqual(['DURABILITY_LOST', 'STORAGE_NOT_WRITABLE']);
+    });
+
+    it('别的错误让最后那一笔失败：照旧抛出', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [row('p')] },
+        changes: {},
+        snapshotPoint: 1
+      });
+      const { transaction } = harness.localAdapter;
+      const run = transaction.getMockImplementation()!;
+      transaction
+        .mockImplementationOnce(run)
+        .mockImplementationOnce(run)
+        .mockRejectedValueOnce(new Error('disk I/O error'));
+
+      await expect(pull(harness)).rejects.toThrow('disk I/O error');
     });
   });
 

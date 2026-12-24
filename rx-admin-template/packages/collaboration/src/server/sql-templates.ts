@@ -1,4 +1,10 @@
-import { auditArchiveSql, invitationsSql, quotaSql, type MembersTable } from '@aiao/supabase-sql';
+import {
+  auditArchiveSql,
+  invitationsSql,
+  quotaSql,
+  type InvitationsOptions,
+  type MembersTable
+} from '@aiao/supabase-sql';
 import { roleIds, rolePresets } from '../roles.js';
 
 /**
@@ -14,8 +20,10 @@ import { roleIds, rolePresets } from '../roles.js';
  *   `202611290001_rx_caller_grants.sql` 删掉，全量重跑时不再有少了团队作用域的空窗；
  * - 挂在平台成员表与邀请表上的规则与事件触发器（ADMIN-US-290 阶段 M）→ 紧随 `role_of()` 的 `202612190290_team_member_events.sql`。
  * 阶段 M 起成员与邀请的命令是平台的 `rx_team_*` RPC（团队 SQL 03、04），邀请模板只取预览：按团队读平台的成员、邀请与团队表，令牌入参
- * 取摘要（原始令牌只出现在接受与拒绝的请求体里，ADMIN-US-245）。成员表变成兼容视图之后，配额的成员份额改在 `admin_private.member_usage`；
- * 配额用量的存量回填随阶段 C 删掉（从空库重建，D-31），工作区投影在 `202612200290_team_storage.sql`。
+ * 取摘要（原始令牌只出现在接受与拒绝的请求体里，ADMIN-US-245）。平台自己的预览（`rx_team_invitation_preview()`）客户端也能调，团队 SQL
+ * 每次安装又把它建回没有准入的版本，所以同一份迁移以平台的参数再写它一次，加上同一个准入函数（ADMIN-US-291）。成员表变成兼容视图之后，
+ * 配额的成员份额改在 `admin_private.member_usage`；配额用量的存量回填随阶段 C 删掉（从空库重建，D-31），工作区投影在
+ * `202612200290_team_storage.sql`。
  */
 
 /** 生成文件开头的说明（英文：协作包源码里的汉字字面量都要进界面词条目录，这两行不是界面文字）：来源模板与重新生成的命令。 */
@@ -29,6 +37,51 @@ const members: MembersTable = { table: 'admin_private.memberships', partition: [
 /** 平台的成员表（团队 SQL 02 建）：按团队分区，邀请预览读它。 */
 const teamMembers: MembersTable = { table: 'rx_team.members', partition: ['team_id'] };
 const workspaces = 'admin_private.workspaces';
+/** 两个邀请预览共用的参数：读平台的成员、邀请与团队表。 */
+const invitationPreview = {
+  parts: ['preview'],
+  members: teamMembers,
+  invitationsTable: 'rx_team.invitations',
+  transaction: false
+} as const satisfies Partial<InvitationsOptions>;
+/** 邀请预览的准入（`202611160001_collaboration.sql`）：邮箱已确认并得到宿主应用放行；宿主自己的团队照平台的规则。 */
+const previewGate = 'admin_private.invitation_preview_admitted';
+
+/**
+ * 平台的邀请预览 `public.rx_team_invitation_preview()`：参数与 `@aiao/rx-plugin-team` 的 `scripts/team-sql.mjs` 相同，不给准入函数时与
+ * 团队 SQL 03 里的那一个逐字相同（`sql-templates.spec.ts` 核对）。
+ *
+ * @param gate - 准入函数；不给就是平台默认的版本
+ * @returns 建出并授权这个函数的 SQL，不带事务
+ */
+export function platformPreviewSql(gate?: string): string {
+  return invitationsSql({
+    ...invitationPreview,
+    partitionTable: { table: 'rx_team.teams', titleColumn: 'name', titleKey: 'team' },
+    functions: { preview: 'public.rx_team_invitation_preview' },
+    ...(gate === undefined ? {} : { previewGate: gate })
+  });
+}
+
+/** 两个邀请预览的迁移：在一个事务里换掉，不会一个有准入、一个没有。 */
+function previewsSql(): string {
+  return [
+    ...generated('invitations', 'ADMIN-US-245, ADMIN-US-290 phase M, ADMIN-US-291').map(line => `-- ${line}`),
+    '-- Two previews behind the same gate: the Admin one (takes the token hash) and the platform one (takes the raw token), which team SQL 03',
+    '-- recreates without a gate on every install. Apart from the gate it must equal team SQL 03: sql-templates.spec.ts compares them.',
+    'BEGIN;',
+    invitationsSql({
+      ...invitationPreview,
+      partitionTable: { table: 'rx_team.teams', titleColumn: 'name', titleKey: 'workbench' },
+      tokenArgument: 'hash',
+      functions: { preview: 'public.admin_invitation_preview' },
+      previewGate
+    }),
+    platformPreviewSql(previewGate),
+    'COMMIT;',
+    ''
+  ].join('\n');
+}
 
 /** 一份生成的迁移：文件名、渲染函数，以及语义比对（`scripts/sql-templates-parity.mjs`）的原版。 */
 export interface GeneratedMigration {
@@ -109,16 +162,7 @@ export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze(
   },
   {
     file: '202612020245_invitation_preview_decline.sql',
-    render: () =>
-      invitationsSql({
-        header: generated('invitations', 'ADMIN-US-245, ADMIN-US-290 phase M'),
-        parts: ['preview'],
-        members: teamMembers,
-        invitationsTable: 'rx_team.invitations',
-        partitionTable: { table: 'rx_team.teams', titleColumn: 'name', titleKey: 'workbench' },
-        tokenArgument: 'hash',
-        functions: { preview: 'public.admin_invitation_preview' }
-      }),
+    render: previewsSql,
     original: 'none'
   },
   {

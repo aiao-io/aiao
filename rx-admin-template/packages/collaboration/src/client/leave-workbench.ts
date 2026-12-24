@@ -18,6 +18,7 @@
  * 后一条失败时写明已设好接任者、可以重试退出，重试不再发前一条。只剩本人一名成员时没有确认按钮：写明没有可接任的成员，给出前往
  * 「邀请成员」的入口，没有改为归档的出路（D-25）。
  */
+import { invitationsEnabled } from '../invitations-switch.js';
 import type { Member } from '../model.js';
 import { dropsLastFullMember, roleLabel, roleOf, rolePresets } from '../roles.js';
 import { askTabs, pageId, type AccountChannel } from './account-channel.js';
@@ -203,7 +204,10 @@ export function openLeaveConfirm(input: LeaveConfirmInput, actions: LeaveConfirm
   const rule = successorRule(input.members, input.userId);
   const { dialog, box, close } = modal('退出工作台', {
     icon: 'log-out',
-    description: '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要新的邀请。'
+    description:
+      invitationsEnabled() ?
+        '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要新的邀请。'
+      : '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要管理员把你加为成员。'
   });
   dialog.dataset['testid'] = 'leave-confirm';
   if (!rule.candidates.length) {
@@ -301,16 +305,23 @@ function successorPicker(box: HTMLElement, candidates: readonly Member[]) {
   };
 }
 
-/** 只剩本人一名成员：不能退出，写明没有可接任的成员，给出前往「邀请成员」的入口；没有确认按钮，也没有改为归档的出路。 */
+/** 只剩本人一名成员：不能退出，写明没有可接任的成员，给出前往「邀请成员」的入口（不用邀请的部署没有）；没有确认按钮，也没有改为归档的出路。 */
 function alone(box: HTMLElement, close: () => void, actions: LeaveConfirmActions): void {
   const note = element(
     'p',
-    '工作台里只剩你一名成员，没有可接任的成员，不能退出：先邀请一名成员并让他接任管理员。',
+    invitationsEnabled() ?
+      '工作台里只剩你一名成员，没有可接任的成员，不能退出：先邀请一名成员并让他接任管理员。'
+    : '工作台里只剩你一名成员，没有可接任的成员，不能退出：先加入另一名成员并让他接任管理员。',
     'text-sm'
   );
   note.setAttribute('role', 'status');
   note.dataset['testid'] = 'leave-no-successor';
   box.append(note);
+  const cancel = button('关闭', close, false, { tone: 'ghost', testid: 'leave-confirm-cancel' });
+  if (!invitationsEnabled()) {
+    box.append(modalActions(cancel));
+    return;
+  }
   const invite = button(
     '邀请成员',
     () => {
@@ -320,7 +331,6 @@ function alone(box: HTMLElement, close: () => void, actions: LeaveConfirmActions
     false,
     { tone: 'primary', icon: 'user-plus', testid: 'leave-invite' }
   );
-  const cancel = button('关闭', close, false, { tone: 'ghost', testid: 'leave-confirm-cancel' });
   box.append(modalActions(cancel, invite));
 }
 

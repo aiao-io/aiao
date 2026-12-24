@@ -171,6 +171,7 @@ export class QueryRuleComponent {
     operator: this.rule().operator,
     value: this.rule().value,
     enumOptions: this.currentEnumOptions(),
+    enumLabels: this.currentField()?.enumLabels ?? {},
     relationFields: this.currentRelationFields(),
     where: this.ruleWhere(),
     errorMessage: this.errorTooltip(),

@@ -38,6 +38,9 @@ npm install @aiao/rx @aiao/rx-adapter-supabase @supabase/supabase-js
 `rx_change_serialize_append`：每个写日志的事务先取同一把事务级咨询锁，持有到提交，于是后提交的变更一定拿到更大的 `id`。
 没有这把锁时，先拿到 `id` 却晚提交的事务，会被已经越过它的拉取方永久漏掉，而且不报错。
 
+同步的读请求要走主库，不要分到只读副本。在分支上拉取时，要分几次读当前分支与它的祖先分支，并要求后发的读取看得到先前读取看到过的提交；
+读到落后的副本时，祖先分支上的变更可能被游标越过，同样不报错。
+
 代价是写日志的事务从写第一条日志到提交这一段要排队：
 
 - 推送在业务写完成之后才写日志，排队的只是尾段；
@@ -329,13 +332,14 @@ class TeamNote extends EntityBase {}
 
 const rx = new AiaoRx({
   dbName,
-  identity: { scope: supabaseUrl, subject: userId },
+  identity: { scope: new URL(supabaseUrl).origin, subject: userId },
   access: { scope: `team:${teamId}` },
   entities: [TeamNote],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
 });
 ```
 
+- **身份的 `scope` 写项目 URL 的 origin**：它要与适配器报告的值逐字相同，带尾斜杠或路径段会被判成另一个身份，连接被拒。
 - **整库一个作用域**：上例的实体取库级作用域，写判定按实例的 `access.scope` 查快照、不读前像，三端 `EntityList` 同样按它显隐入口，见[整库一个作用域](/model-definition/permissions.md#database-scope)。服务端的 `rx_caller_grants()` 对团队成员返回 `team:<teamId>` 那一行即可。
 - **连接只调授权函数**：实例里没有实体经 Supabase 同步时，`connect()` 只调 `rx_caller_grants()`，不做 [RLS 自检](#rls-自检)、不订阅变更频道、不调 `rx_caller_buckets()`；之后的登录事件与令牌换人也不补订阅。身份核对、离线沿用快照与上一节一致。
 - **什么算经 Supabase 同步**：生效配置带远端，同步类型会从远端拉取（`Full`、`Filter`、`QueryCache` 或只读远程）。实例里有一个这样的实体，就按完整的日志同步连接。只存本地、两端都写却是 `SyncType.None` 的实体不算。实体上写的远端名不作数：日志同步一律经实例的远端（`sync.remote`）走。

@@ -5,7 +5,6 @@ import type {
   AiaoRxEvent,
   AiaoRxMutationsMap,
   AiaoRxStorageState,
-  EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
   IRepository,
@@ -29,11 +28,9 @@ import {
   gateRawWrite,
   getEntityMetadata,
   getEntityMutations,
-  getEntityStatus,
   getEntityStorageMetadata,
   MAIN_BRANCH_ID,
-  orderExclusionUpdates,
-  ordersWritesForExclusion,
+  settleCommitted,
   TransactionFun,
   WorktreeTableSet
 } from '@aiao/rx';
@@ -64,7 +61,6 @@ import {
   trackChangeHandler
 } from './change-pipeline.js';
 import generate_entity_deletes_sql from './entity/deletes_sql.js';
-import { generate_entity_upserts_sql } from './entity/inserts_sql.js';
 import { PgliteKeyringStorage } from './keyring/pglite-keyring-storage.js';
 import {
   ADAPTER_NAME,
@@ -90,7 +86,6 @@ import { resolveQueryCacheTarget, resolveUpdatedAtColumn } from './query-cache/q
 import { buildQueryCacheUpsertStatements } from './query-cache/upsert_many_sql.js';
 import { PGliteRepository } from './repository/PGliteRepository.js';
 import { PGliteTreeRepository } from './repository/PGliteTreeRepository.js';
-import { toWriteViolationError } from './repository/unique-violation.js';
 import { migrateSystemSchema, type SystemSchemaMigrationHost } from './system/migrate_system_schema.js';
 import { upgradeLegacySystemNames } from './system/upgrade_legacy_system_names.js';
 import { getSchemaName, getTableNameByMetadata } from './table-name-resolver.js';
@@ -98,7 +93,6 @@ import { check_entity_constraints_pglite } from './table/check-entity-constraint
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
-import { settleCommitted } from './transaction/durability.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -133,28 +127,6 @@ const DATABASE_SIZE_SQL = 'SELECT pg_database_size(current_database()) AS "size"
  */
 const isDroppableDataDir = (dataDir: string | undefined): boolean =>
   dataDir === undefined || dataDir === 'memory://' || dataDir.startsWith('idb://');
-
-/**
- * 一组同类型实体在 {@link AiaoRxAdapterPGlite.saveMany} 那条多行 UPSERT 里的行序。
- *
- * @remarks
- * 区间排他按行即时检查，多行 UPSERT 按 VALUES 顺序逐行写。声明了区间排他的实体，已在库里的行
- * 排在新行之前、其中收窄类最前——与 `mutations` 的「更新先于插入」同一口径（US-030 AC#14，
- * 见核心 `planMutationWrites`），「截旧 + 新开」一起保存才不经过重叠的中间态。其余实体保持传入顺序。
- */
-const upsertRowsOf = <T extends EntityType>(
-  metadata: EntityMetadata,
-  entities: InstanceType<T>[]
-): InstanceType<T>[] => {
-  if (!ordersWritesForExclusion(metadata)) return entities;
-  const stored = entities.filter(entity => getEntityStatus(entity).local);
-  const created = entities.filter(entity => !getEntityStatus(entity).local);
-  const updates = orderExclusionUpdates(metadata, stored, entity => {
-    const status = getEntityStatus(entity);
-    return { patch: status.patch, inversePatch: status.inversePatch };
-  });
-  return [...updates, ...created];
-};
 
 export {
   AiaoRxChangePipelineTimeoutError,
@@ -627,49 +599,10 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     this.rx.dispatchEvent(event);
   }
 
-  /** 按类型分组 UPSERT，再更新实体状态。 */
+  /** 在一个事务里保存多个实体：新实体插入，已有实体更新，主键重复时报错。 */
   async saveMany<T extends EntityType>(entities: InstanceType<T>[]): Promise<InstanceType<T>[]> {
-    if (!entities || entities.length === 0) return Promise.resolve([]);
-
-    // 按实体类型分组，避免混合不同表的数据
-    const groups = new Map<EntityType, InstanceType<T>[]>();
-    for (const e of entities) {
-      const type = e.constructor as EntityType;
-      if (!groups.has(type)) groups.set(type, []);
-      groups.get(type)!.push(e);
-    }
-
-    // 为每个实体类型依次执行批量插入；仅在尚未处于事务中时包装事务
-    const mutations = getEntityMutations({ needSaveEntities: entities, needRemoveEntities: [] });
-    const committing = this.transaction(async executor => {
-      assertMutationsTableSet(this.rx, mutations);
-      for (const [EntityType, list] of groups.entries()) {
-        const metadata = getEntityMetadata(EntityType);
-        const rows = upsertRowsOf(metadata, list);
-        // 生成批量插入 SQL（使用 ON CONFLICT DO UPDATE 实现 UPSERT）
-        const sql = await generate_entity_upserts_sql(
-          metadata,
-          this.tableSet,
-          rows,
-          this.rx.context,
-          this.encryptionContext
-        );
-        try {
-          await executor.query(sql);
-        } catch (error) {
-          // 写入违约归一（US-030 / US-105），与仓储、mutations 路径同一个函数
-          throw toWriteViolationError(error, metadata, rows);
-        }
-      }
-    });
-    await settleCommitted(committing, () => {
-      for (const entity of entities) {
-        const status = getEntityStatus(entity);
-        status.local = true;
-        status.modified = false;
-      }
-    });
-    return entities;
+    if (!entities || entities.length === 0) return [];
+    return this.mutations(getEntityMutations({ needSaveEntities: entities, needRemoveEntities: [] }));
   }
 
   /**
@@ -967,6 +900,18 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     this.#assertWritable();
     await this.ready(); // 与 query() 同口径：就绪等待必须在入队之前
     return this.#queue.addTask(() => this.#run_transaction(transactionFun, transactionLog));
+  }
+
+  /**
+   * 确认现在写得进持久存储；只有 IndexedDB 存储会失败。
+   *
+   * @throws {@link AiaoRxAdapterPGliteError} `STORAGE_NOT_WRITABLE`：还写不进去
+   *
+   * @internal
+   */
+  override async assertStorageWritable(): Promise<void> {
+    await this.ready();
+    await (await this.#getClient()).assertStorageWritable?.();
   }
 
   /**

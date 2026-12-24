@@ -14,6 +14,7 @@ import {
   type FieldLine
 } from './my-changes-detail.js';
 import type { PendingRow } from './pending-rows.js';
+import { recordName } from './pending-text.js';
 import { useTranslation } from './translate.js';
 
 let window: Window;
@@ -82,6 +83,20 @@ describe('改动的详情（修改页签与历史页签共用，2026-12-11）', 
     const [, before, after] = [...line.querySelectorAll('td')];
     expect(before.className).toContain('bg-error/10');
     expect(after.className).toContain('bg-success/10');
+  });
+
+  it('字段表与完整数据的表都能用键盘停上去左右滚动（ADMIN-US-291 AC#23）', () => {
+    const frames = (node: HTMLElement) =>
+      [...node.querySelectorAll<HTMLElement>('.overflow-x-auto')].map(frame => [
+        frame.tabIndex,
+        frame.getAttribute('aria-label')
+      ]);
+    const holder = document.createElement('div');
+    holder.append(pendingFieldChanges(row(), assetSchema));
+    expect(frames(holder)).toEqual([[0, `${recordName(row(), assetSchema)} 的字段差异`]]);
+    expect(frames(fullDataView({ a2: { entity: 'Asset', fields: { name: '显示器' } } }, assetSchema))).toEqual([
+      [0, '资产']
+    ]);
   });
 
   it('没改的字段作上下文（历史页签）：排在改动的字段之后、颜色淡一些、两边相同、不标红绿', () => {

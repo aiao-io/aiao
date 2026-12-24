@@ -17,7 +17,7 @@ found_snapshot: 'b739b164a7dec9093c2e27c124563fd99a250400'
 found_range: project
 found_base: null
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-24
 pr: null
 ---
 
@@ -92,4 +92,29 @@ URL 带尾斜杠、路径段、显式端口或大小写差异时，同一个后�
 - 状态：Fixed（不变）
 - 结论：上一修复事件写着「未跑真栈 `identity-guard.spec.ts`」，现已跑过：声明的 scope 与适配器报告值相同的各条照常通过，scope 相同、只有 subject 不同的远端拒绝走的是不变的分支；`caller-identity.spec.ts`「身份的 scope」两条（客户端报得出项目 URL 时以它为准、按 origin 归一；配置的 `supabaseUrl` 与客户端项目不一致时构造即拒绝）通过，适配器报告 origin 的口径没变。
 - 验证：`pnpm nx test rx-adapter-supabase --skip-nx-cache -- src/__tests__/identity-guard.spec.ts src/__tests__/caller-identity.spec.ts --coverage.enabled=false`，2 个文件 27 条通过。
+- 剩余事项：复核（verify）。
+
+### EV-01a2a71087597a19b8b4ec77b10aad76：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Open
+- 结论：代码部分有效：报错写出两边的 scope 原文，核心示例已改成 origin。但本条的定性是「误导性示例让调用方传错参数」，网站文档还有两处同样的示例：`website/docs/adapters/supabase.md:332` 与 `website/docs/migration/supabase-member-permissions.md:136` 仍写 `scope: supabaseUrl`。`supabaseUrl` 带尾斜杠、路径段或大写主机名时，照抄这两段，连接远端会抛 `AiaoRxIdentityMismatchError`。修复事件说网站文档本来就写对了，只对同一篇的另一处成立。
+- 验证：顺代码核对，没有实跑这两段示例。CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：`identity-binding.spec.ts` 39 条、`caller-identity.spec.ts` 17 条通过。
+- 剩余事项：两处文档示例改成 origin。
+
+### EV-01a2a710880a71568c0eebca8714d41d：修复
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：fix
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`05cabef0c4894c6571679909689de996e350aad7`（提交视图）
+- 输出快照：含本事件的提交
+- 状态：Open → Fixed
+- 结论：两处示例改为 `scope: new URL(supabaseUrl).origin`。核心比较逻辑不变。
+- 改动：`website/docs/adapters/supabase.md`、`website/docs/migration/supabase-member-permissions.md` 各一行示例与一句说明。
+- 验证：`grep -rnE "scope: *supabaseUrl" website packages apps` 不再命中；改动文件 prettier 通过。没有另跑测试，只改了文档。
 - 剩余事项：复核（verify）。

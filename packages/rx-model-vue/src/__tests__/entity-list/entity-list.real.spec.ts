@@ -336,7 +336,7 @@ describe('EntityList（真实组件）', () => {
     expect(isRowDragEnabled(tableOf(child) as never)).toBe(false);
     await pick('分组字段', '不分组');
     await FLUSH();
-    expect(tableOf(child).options['groupBy']).toEqual([]);
+    expect(tableOf(child).options['groupBy']).toBeUndefined();
     await open('排序');
     await click(button('清除排序'));
     await FLUSH();
@@ -354,7 +354,7 @@ describe('EntityList（真实组件）', () => {
     await pick('分组字段', completedTitle);
     await wrapper.setProps({ name: 'Task' });
     await FLUSH();
-    expect(tableOf(child).options['groupBy']).toEqual([]);
+    expect(tableOf(child).options['groupBy']).toBeUndefined();
     await wrapper.setProps({ name: 'Todo' });
     await FLUSH();
     expect(tableOf(child).columns.map(column => column['field'])).toEqual(originalFields);
@@ -2047,6 +2047,30 @@ describe('EntityList（真实组件）', () => {
     await vi.waitFor(() => {
       expect(badComponent.tableRecords).toHaveLength(2);
     });
+  });
+
+  it('换实体而初始条件没变时仍按初始条件查询，每次换只查一次', async () => {
+    await seedTodo('keep-a');
+    await seedTodo('other');
+    const where = { combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: 'keep' }] };
+    const { wrapper, child } = mountWithAiaoRx(EntityList, rx, {
+      props: { namespace: 'public', name: 'Todo', initialFilter: JSON.stringify(where) }
+    });
+    mounted.push(wrapper);
+    const component = child.vm as unknown as ListVM;
+    await vi.waitFor(() => expect(component.tableRecords).toHaveLength(1));
+    await wrapper.get('[data-testid="clear-filter"]').trigger('click');
+    await vi.waitFor(() => expect(component.tableRecords).toHaveLength(2));
+
+    for (const [name, entity] of Object.entries({ Task, Todo })) {
+      const queries = vi.spyOn(rx.entityManager.getRepository(entity as unknown as EntityType), 'findByCursor');
+      await wrapper.setProps({ name });
+      await FLUSH();
+      expect(queries.mock.calls.map(([options]) => options.where)).toEqual([where]);
+      expect(wrapper.get('.badge-primary').text()).toBe('1');
+      queries.mockRestore();
+    }
+    await vi.waitFor(() => expect(component.tableRecords.map(record => record['title'])).toEqual(['keep-a']));
   });
 
   it('fixedQuery 单独生效，与用户筛选 AND 合并', async () => {

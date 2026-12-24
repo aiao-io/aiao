@@ -12,5 +12,7 @@ BEGIN;
 
 DROP POLICY IF EXISTS admin_audit_read ON public.admin_audit;
 CREATE POLICY admin_audit_read ON public.admin_audit FOR SELECT TO authenticated
-  USING (admin_private.can_read(team_id, app_id) AND action NOT IN ('subscribe', 'read_notice'));
+  USING (CASE WHEN ('team:' || team_id || ':app:' || app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END
+    AND action NOT IN ('subscribe', 'read_notice'));
 COMMIT;

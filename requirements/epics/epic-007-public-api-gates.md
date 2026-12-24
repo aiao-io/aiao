@@ -32,7 +32,7 @@ epic-001～006 都以**产品能力**分组（核心引擎、同步、UI、平�
       全部公开包的全部入口都进基线（`requirements/api-baseline/`，`node scripts/audit/api-surface.mjs` 复验）；
       `rx-test` 非产品 API 整包不扫；无导出表面的资产入口（小程序 Worker 脚本与 model 绑定包的 CSS）
       由 `ASSET_SUBPATHS` 白名单显式跳过
-- [x] 迁移发布门禁的四个 git 钩子（`bridgeTagExists` / `bridgeTagIsAncestor` / `bridgeTagSupportsProtocol` /
+- [x] 迁移发布门禁的四个 git 钩子（`bridgeTagExists` / `bridgeTagIsInHistory` / `bridgeTagSupportsProtocol` /
       `bridgeTagVersionConstants`）进入 PR CI，而不只在打 tag 时跑——已挂进 `ci-template.yml` 的 `setup` job（不带 `--release-tag`，
       配 `fetch-tags: true` 与按 `GITHUB_REF_TYPE` 解析 tag），未单开故事，落点见
       [release-plan 的执行顺序第 0 步](../release-plan.md#执行顺序)

@@ -47,7 +47,11 @@ try {
 
 这时事务已经提交，只是还没写进 IndexedDB，刷新后会丢失。不要再保存一次：腾出空间后，这个库的下一次读写或断开连接会把它补写进去。
 
-空间没有腾出来之前，这个库后面的读写都不会执行，抛出的 `AiaoRxAdapterPGliteError` 的 `code` 是 `STORAGE_NOT_WRITABLE`。这样失败的保存没有写进数据库，腾出空间后需要重做。
+切换分支、合并、撤销与重做抛出这个错误时也一样：操作已经生效，不要再做一次。只想判断是不是这种情况时，用 `@aiao/rx` 导出的 `isDurabilityLostError(error)`。
+
+空间没有腾出来之前，这个库照常能读，读到的包含还没写进 IndexedDB 的那次提交，活查询与撤销列表也照常更新。写入则不会执行，抛出的 `AiaoRxAdapterPGliteError` 的 `code` 是 `STORAGE_NOT_WRITABLE`。这样失败的保存没有写进数据库，腾出空间后需要重做。
+
+同步也会遇到这两个错误码，有的直接抛出，有的列在结果的 `failures` 里。`DURABILITY_LOST` 表示这一批在本地已经提交，腾出空间后再同步一次，接着往下做。`STORAGE_NOT_WRITABLE` 表示这一步没有写进本地：推送之前就写不进去时，什么都不会发往远端；推送途中才写满时，远端可能已经收到，再同步会重新发送这一批。
 
 如果更看重写入速度，可以接受丢失最后几次写入，就显式打开 `relaxedDurability`：
 

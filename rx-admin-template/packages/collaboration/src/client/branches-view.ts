@@ -227,7 +227,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   }
   /** 页头：标题与「新建分支」（功能权限表放行时才有）。 */
   function paintHeading(): void {
-    titleHost.replaceChildren(element('h1', '分支', 'font-medium whitespace-nowrap'));
+    titleHost.replaceChildren(element('h2', '分支', 'font-medium whitespace-nowrap'));
     const nodes: HTMLElement[] = [];
     if (source.newBranch()) {
       const create = button('新建分支', () => void newBranch(), false, {

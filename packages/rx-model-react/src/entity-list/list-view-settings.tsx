@@ -112,108 +112,112 @@ export function ListViewSettings({ fields, value, onChange }: Props) {
           </Button>
         </PopoverContent>
       </Popover>
-      <Popover>
-        <PopoverTrigger type='button' className={`btn btn-ghost btn-sm ${value.sorts.length ? 'btn-active' : ''}`}>
-          <ArrowDownUp size={15} aria-hidden='true' />
-          {t('text.a96c9a8541')}
-          {value.sorts.length ? ` ${value.sorts.length}` : ''}
-        </PopoverTrigger>
-        <PopoverContent className={PANEL} sideOffset={4} data-list-view-popover aria-label={t('text.71b3e13c24')}>
-          <p className='mb-2 text-xs opacity-60'>{t('text.4562165f63')}</p>
-          {value.sorts.map((sort, index) => {
-            const title = fields.find(field => field.field === sort.field)?.title ?? sort.field;
-            return (
-              <div
-                className='border-base-300 bg-base-200/45 mb-2 flex items-center gap-1 rounded-lg border p-1.5 ps-2.5'
-                key={sort.field}
+      {fieldOptions.length > 0 && (
+        <>
+          <Popover>
+            <PopoverTrigger type='button' className={`btn btn-ghost btn-sm ${value.sorts.length ? 'btn-active' : ''}`}>
+              <ArrowDownUp size={15} aria-hidden='true' />
+              {t('text.a96c9a8541')}
+              {value.sorts.length ? ` ${value.sorts.length}` : ''}
+            </PopoverTrigger>
+            <PopoverContent className={PANEL} sideOffset={4} data-list-view-popover aria-label={t('text.71b3e13c24')}>
+              <p className='mb-2 text-xs opacity-60'>{t('text.4562165f63')}</p>
+              {value.sorts.map((sort, index) => {
+                const title = fields.find(field => field.field === sort.field)?.title ?? sort.field;
+                return (
+                  <div
+                    className='border-base-300 bg-base-200/45 mb-2 flex items-center gap-1 rounded-lg border p-1.5 ps-2.5'
+                    key={sort.field}
+                  >
+                    <span className='min-w-0 flex-1 truncate text-sm'>
+                      {index + 1}. {title}
+                    </span>
+                    <FormSelect
+                      label={t('text.826e3ac40e', { p0: title })}
+                      options={directions}
+                      placeholder={t('text.ca715c0d8d')}
+                      triggerClass='select select-sm w-24 shrink-0 text-start'
+                      value={sort.sort}
+                      onChange={direction =>
+                        change({
+                          sorts: value.sorts.map(item =>
+                            item.field === sort.field ? { ...item, sort: direction as 'asc' | 'desc' } : item
+                          )
+                        })
+                      }
+                    />
+                    <Button
+                      type='button'
+                      className='btn btn-ghost btn-xs btn-square'
+                      aria-label={t('text.64105f43ad', { p0: title })}
+                      disabled={index === 0}
+                      onClick={() => change({ sorts: moveListViewItem(value.sorts, index, -1) })}
+                    >
+                      <ArrowUp size={14} aria-hidden='true' />
+                    </Button>
+                    <Button
+                      type='button'
+                      className='btn btn-ghost btn-xs btn-square'
+                      aria-label={t('text.30fdff6ce3', { p0: title })}
+                      disabled={index === value.sorts.length - 1}
+                      onClick={() => change({ sorts: moveListViewItem(value.sorts, index, 1) })}
+                    >
+                      <ArrowDown size={14} aria-hidden='true' />
+                    </Button>
+                    <Button
+                      type='button'
+                      className='btn btn-ghost btn-xs btn-square'
+                      aria-label={t('text.400dd902e6', { p0: title })}
+                      onClick={() => change({ sorts: value.sorts.filter(item => item.field !== sort.field) })}
+                    >
+                      <X size={14} aria-hidden='true' />
+                    </Button>
+                  </div>
+                );
+              })}
+              <FormSelect
+                disabled={!available.length}
+                label={t('text.e14e86ebc3')}
+                options={available}
+                placeholder={t('text.e14e86ebc3')}
+                triggerClass='select select-sm w-full min-w-0 text-start'
+                value=''
+                onChange={field => change({ sorts: [...value.sorts, { field, sort: 'asc' }] })}
+              />
+              <Button
+                type='button'
+                className='btn btn-ghost btn-sm mt-2'
+                disabled={!value.sorts.length}
+                onClick={() => change({ sorts: [] })}
               >
-                <span className='min-w-0 flex-1 truncate text-sm'>
-                  {index + 1}. {title}
-                </span>
+                {t('text.cdf8bcd4bf')}
+              </Button>
+            </PopoverContent>
+          </Popover>
+          <Popover>
+            <PopoverTrigger type='button' className={`btn btn-ghost btn-sm ${value.groupBy ? 'btn-active' : ''}`}>
+              <Layers size={15} aria-hidden='true' />
+              {t('text.399ee69347')}
+              {value.groupBy ? ' 1' : ''}
+            </PopoverTrigger>
+            <PopoverContent className={PANEL} sideOffset={4} data-list-view-popover aria-label={t('text.0dbd9be387')}>
+              <div className='border-base-300 bg-base-200/45 mb-2 rounded-lg border p-2.5 text-sm font-medium'>
+                {t('text.d9c96ad4bd')}
                 <FormSelect
-                  label={t('text.826e3ac40e', { p0: title })}
-                  options={directions}
-                  placeholder={t('text.ca715c0d8d')}
-                  triggerClass='select select-sm w-24 shrink-0 text-start'
-                  value={sort.sort}
-                  onChange={direction =>
-                    change({
-                      sorts: value.sorts.map(item =>
-                        item.field === sort.field ? { ...item, sort: direction as 'asc' | 'desc' } : item
-                      )
-                    })
-                  }
+                  allowEmpty
+                  label={t('text.d9c96ad4bd')}
+                  options={fieldOptions}
+                  placeholder={t('text.fcd40ee3f0')}
+                  triggerClass='select select-sm mt-2 w-full min-w-0 text-start'
+                  value={value.groupBy ?? ''}
+                  onChange={field => change({ groupBy: field || null })}
                 />
-                <Button
-                  type='button'
-                  className='btn btn-ghost btn-xs btn-square'
-                  aria-label={t('text.64105f43ad', { p0: title })}
-                  disabled={index === 0}
-                  onClick={() => change({ sorts: moveListViewItem(value.sorts, index, -1) })}
-                >
-                  <ArrowUp size={14} aria-hidden='true' />
-                </Button>
-                <Button
-                  type='button'
-                  className='btn btn-ghost btn-xs btn-square'
-                  aria-label={t('text.30fdff6ce3', { p0: title })}
-                  disabled={index === value.sorts.length - 1}
-                  onClick={() => change({ sorts: moveListViewItem(value.sorts, index, 1) })}
-                >
-                  <ArrowDown size={14} aria-hidden='true' />
-                </Button>
-                <Button
-                  type='button'
-                  className='btn btn-ghost btn-xs btn-square'
-                  aria-label={t('text.400dd902e6', { p0: title })}
-                  onClick={() => change({ sorts: value.sorts.filter(item => item.field !== sort.field) })}
-                >
-                  <X size={14} aria-hidden='true' />
-                </Button>
               </div>
-            );
-          })}
-          <FormSelect
-            disabled={!available.length}
-            label={t('text.e14e86ebc3')}
-            options={available}
-            placeholder={t('text.e14e86ebc3')}
-            triggerClass='select select-sm w-full min-w-0 text-start'
-            value=''
-            onChange={field => change({ sorts: [...value.sorts, { field, sort: 'asc' }] })}
-          />
-          <Button
-            type='button'
-            className='btn btn-ghost btn-sm mt-2'
-            disabled={!value.sorts.length}
-            onClick={() => change({ sorts: [] })}
-          >
-            {t('text.cdf8bcd4bf')}
-          </Button>
-        </PopoverContent>
-      </Popover>
-      <Popover>
-        <PopoverTrigger type='button' className={`btn btn-ghost btn-sm ${value.groupBy ? 'btn-active' : ''}`}>
-          <Layers size={15} aria-hidden='true' />
-          {t('text.399ee69347')}
-          {value.groupBy ? ' 1' : ''}
-        </PopoverTrigger>
-        <PopoverContent className={PANEL} sideOffset={4} data-list-view-popover aria-label={t('text.0dbd9be387')}>
-          <div className='border-base-300 bg-base-200/45 mb-2 rounded-lg border p-2.5 text-sm font-medium'>
-            {t('text.d9c96ad4bd')}
-            <FormSelect
-              allowEmpty
-              label={t('text.d9c96ad4bd')}
-              options={fieldOptions}
-              placeholder={t('text.fcd40ee3f0')}
-              triggerClass='select select-sm mt-2 w-full min-w-0 text-start'
-              value={value.groupBy ?? ''}
-              onChange={field => change({ groupBy: field || null })}
-            />
-          </div>
-          <p className='text-xs opacity-60'>{t('text.02e429a961')}</p>
-        </PopoverContent>
-      </Popover>
+              <p className='text-xs opacity-60'>{t('text.02e429a961')}</p>
+            </PopoverContent>
+          </Popover>
+        </>
+      )}
     </div>
   );
 }

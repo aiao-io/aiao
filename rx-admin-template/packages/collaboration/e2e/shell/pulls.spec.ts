@@ -89,7 +89,7 @@ test(
     await openView(page, '变更请求');
     await expect(page).toHaveURL(/\/pulls$/);
     const list = page.getByTestId('pulls-page');
-    await expect(list.getByRole('heading', { level: 1, name: t('变更请求'), exact: true })).toBeVisible();
+    await expect(list.getByRole('heading', { level: 2, name: t('变更请求'), exact: true })).toBeVisible();
     await expect(page.getByTestId('pulls-new')).toHaveText(t('新建变更请求'));
     await expect(page.getByTestId('pulls-search')).toBeVisible();
     await expect(page.getByTestId('change-request-group')).toHaveCount(3);
@@ -144,7 +144,7 @@ test(
     await expect(shellTabs).toContainText(t('变更请求'));
     // 页头：标题、状态胶囊与「谁请求把哪条分支合并进主干」
     const header = page.getByTestId('pr-header');
-    await expect(header.getByRole('heading', { level: 1, name: '页签的调价', exact: true })).toBeVisible();
+    await expect(header.getByRole('heading', { level: 2, name: '页签的调价', exact: true })).toBeVisible();
     await expect(header.getByTestId('pr-state')).toHaveAttribute('data-status', 'review');
     await expect(header.getByTestId('pr-state-line')).toContainText(fixture.accounts.merger.email);
     await expect(header.getByTestId('pr-state-line')).toContainText('页签的调价');

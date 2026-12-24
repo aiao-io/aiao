@@ -270,6 +270,40 @@ describe('合并条件没满足（blocked）', () => {
     });
   });
 
+  it('登记数据模式时平台拒绝的记录：逐处写明是哪一种问题，总数取平台的（明细至多 100 条）', () => {
+    const problems = {
+      unknown_entity: '实体不受支持',
+      unknown_field: '字段不受支持',
+      required: '必填项不能为空',
+      unique: '取值必须唯一',
+      reference: '关联记录不存在',
+      value: '取值不在允许范围内',
+      type: '字段值格式错误',
+      format: '字段值格式错误',
+      range: '数值超出允许的范围'
+    };
+    const violations = Object.keys(problems).map((problem, index) => ({
+      namespace: 'assets',
+      entity: 'Asset',
+      entityId: `a${index}`,
+      problem,
+      field: problem === 'unknown_entity' ? null : 'price'
+    }));
+    const refused = platform('invalid', { problem: 'schema_violations', total: 120, violations });
+    expect(mapped(refused, facts('schema'))).toEqual({
+      code: 'checks',
+      message: '主干数据不符合新的数据模式',
+      details: {
+        checks: Object.values(problems).map((message, index) => ({
+          recordId: `a${index}`,
+          field: index === 0 ? '$record' : 'price',
+          message
+        })),
+        total: 120
+      }
+    });
+  });
+
   it('来源链过长、检查（平台的或 Admin 补上的）、冲突、预览过期与状态', () => {
     const lineage = platform('blocked', {
       reasons: ['extension'],

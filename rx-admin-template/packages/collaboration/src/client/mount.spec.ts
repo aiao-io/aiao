@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setInvitationsEnabled } from '../invitations-switch.js';
 import { CollaborationError, type Identity, type InvitationPreview } from '../model.js';
 import { snapshotGrants, spaceFeatureState } from '../space-features.js';
 import type { SpaceLoadState, WorkspaceEntry } from './controller.js';
@@ -183,6 +184,8 @@ const h = vi.hoisted(() => {
     direction: 'ok' | 'app-newer' | 'app-older' = 'ok';
     /** 内核交进来的应用内置编号 */
     appSchemaVersion: number | null = null;
+    /** 副本已由更新的应用打开过（ADMIN-US-292 AC#8）：缺省没有 */
+    superseded = false;
     reopenSpace = vi.fn(async () => undefined);
     /** 部署级的配额设置（ADMIN-US-248）：缺省还没读到 */
     quotaSettings = vi.fn(() => null);
@@ -192,6 +195,12 @@ const h = vi.hoisted(() => {
     }
     schemaDirection() {
       return this.direction;
+    }
+    copySuperseded() {
+      return this.superseded;
+    }
+    copyReadOnly() {
+      return this.superseded || this.direction === 'app-newer';
     }
     changed() {
       this.dispatchEvent(new Event('change'));
@@ -927,6 +936,29 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     // 两种页面都不出现回到空间列表的入口（D-25 没有空间列表）
     expect(page.host.querySelector('[data-testid="space-unavailable-to-spaces"]')).toBeNull();
   });
+  it('不用邀请的部署：「还不是成员」与无权访问页都没有粘贴框与落地卡片', async () => {
+    setInvitationsEnabled(false);
+    try {
+      const page = setup(controller => {
+        controller.user = alice;
+        controller.directoryLoaded = true;
+      }, '/pulls');
+      await settle();
+      const reason = () => page.host.querySelector<HTMLElement>('[data-testid="space-unavailable"]')?.dataset['reason'];
+      for (const [expected, copy] of [
+        ['not-member', false],
+        ['no-access', true]
+      ] as const) {
+        page.controller.hasDeviceCopy.mockReturnValue(copy);
+        page.controller.changed();
+        expect(reason()).toBe(expected);
+        expect(page.host.querySelector('[data-view="invitation"]'), expected).toBeNull();
+        expect(page.host.querySelector('[data-testid="invite-card"]'), expected).toBeNull();
+      }
+    } finally {
+      setInvitationsEnabled(true);
+    }
+  });
   it('刚才还在的工作台不可访问了（被移出、失去查看权）：离开工作台，此设备留有副本时显示无权访问页', async () => {
     const { controller, host } = setup(member, '/entities');
     await settle();
@@ -995,7 +1027,7 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     await settle();
     const failed = () => again.host.querySelector<HTMLElement>('[data-testid="offline-status"]');
     await vi.waitFor(() => expect(failed()?.dataset['state']).toBe('failed'));
-    expect(failed()?.textContent).toContain('离线时可能打不开没访问过的页面');
+    expect(failed()?.textContent).toContain('离线时可能打不开页面');
     again.dispose();
     // 离线或不支持 Service Worker（跳过缓存）：不记就绪
     offline.ready.clear();
@@ -1007,6 +1039,24 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     expect(skipped.host.dataset['offlineReady']).toBe('false');
     expect(skipped.host.querySelector('[data-testid="offline-status"]')).toBeNull();
     skipped.dispose();
+  });
+  it('offlineShell：给 false 时不注册离线外壳、不预取、不报失败；给了脚本与范围时照用', async () => {
+    const { prepareOfflineShell } = await import('./offline-shell.js');
+    const prepare = vi.mocked(prepareOfflineShell);
+    prepare.mockClear();
+    offline.result = 'failed';
+    const prefetch = vi.fn(async () => undefined);
+    const off = setup(member, '/my-changes', { prefetch, offlineShell: false });
+    await settle();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(prefetch).not.toHaveBeenCalled();
+    expect(off.host.querySelector('[data-testid="offline-status"]')).toBeNull();
+    off.dispose();
+    offline.result = 'cached';
+    const location = { script: '/admin/sw.js', scope: '/admin/' };
+    const own = setup(member, '/my-changes', { offlineShell: location });
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith('v1', location));
+    own.dispose();
   });
   it('实体页有未保存的输入时，去本机数据、工作台里的另一个菜单与后退都被拦下并提示；只换查询参数放行；输入保存或取消后放行；卸载后不再拦（ADMIN-US-237 AC#8、ADMIN-US-238 AC#4）', async () => {
     const entity = '/entities/assets/Asset';
@@ -1525,6 +1575,40 @@ describe('空间的遮罩与跟随提示（ADMIN-US-250）', () => {
     expect(document.activeElement).toBe(redrawn);
     redrawn.remove();
   });
+  it('moved：副本已由更新的应用打开过时切不回去，只给「放弃输入并跟随」（ADMIN-US-292 AC#8）', async () => {
+    window.HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    const page = setup(member);
+    await settle();
+    page.controller.superseded = true;
+    page.controller.gate = { reason: 'moved', from: '调价', to: '补货' };
+    page.controller.changed();
+    await settle();
+    const actions = [...document.querySelectorAll<HTMLElement>('[data-testid="space-gate-action"]')];
+    expect(actions.map(node => node.dataset['action'])).toEqual(['discard-follow']);
+  });
+
+  it('moved：遮罩开着的时候副本换了更新的应用，「切回」随即撤下（ADMIN-US-292 AC#8）', async () => {
+    window.HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    const page = setup(member);
+    await settle();
+    const offered = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-testid="space-gate-action"]')].map(
+        node => node.dataset['action']
+      );
+    page.controller.gate = { reason: 'moved', from: '调价', to: '补货' };
+    page.controller.changed();
+    await settle();
+    expect(offered()).toEqual(['switch-back', 'discard-follow']);
+    page.controller.superseded = true;
+    page.controller.changed();
+    await settle();
+    expect(offered()).toEqual(['discard-follow']);
+  });
+
   it('moved：给出切回与放弃输入并跟随；跟随后的常驻提示可以点「知道了」', async () => {
     window.HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
       this.setAttribute('open', '');
@@ -2245,6 +2329,22 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）'
     other.postMessage({ type: 'schema-version', version: 3 });
     await vi.waitFor(() => expect(host.querySelector('[data-testid="schema-reload-prompt"]')).not.toBeNull());
     other.close();
+  });
+
+  it('副本已由新版应用打开过：只留一条说明，写明只能浏览和推送，带「刷新页面」；另一条刷新提示不再重复（ADMIN-US-292 AC#8）', async () => {
+    const { host, controller } = await entered('app-older');
+    const other = new BroadcastChannel(schemaTabChannelName);
+    other.postMessage({ type: 'schema-version', version: 3 });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="schema-reload-prompt"]')).not.toBeNull());
+    other.close();
+    controller.superseded = true;
+    controller.changed();
+    await settle();
+    const notices = host.querySelectorAll<HTMLElement>('[data-testid="workbench-schema-notice"]');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].textContent).toContain('只能浏览和推送');
+    expect(notices[0].querySelector('[data-testid="schema-reload"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="schema-reload-prompt"]')).toBeNull();
   });
 });
 

@@ -232,7 +232,7 @@ describe('EntityList（真实组件）', () => {
     await waitFor(() => expect(tableOf().records).toHaveLength(2));
     expect(isRowDragEnabled(tableOf() as never)).toBe(false);
     pick('分组字段', '不分组');
-    await waitFor(() => expect(tableOf().options['groupBy']).toEqual([]));
+    await waitFor(() => expect(tableOf().options['groupBy']).toBeUndefined());
     open(/^排序(?: \d+)?$/);
     fireEvent.click(ui.getByText('清除排序', { exact: true }));
     await waitFor(() => expect(tableOf().records.map(record => record['id'])).toEqual(defaultIds));
@@ -250,7 +250,7 @@ describe('EntityList（真实组件）', () => {
         <EntityList namespace='public' name='Task' />
       </AiaoRxProvider>
     );
-    await waitFor(() => expect(tableOf().options['groupBy']).toEqual([]));
+    await waitFor(() => expect(tableOf().options['groupBy']).toBeUndefined());
     ui.rerender(
       <AiaoRxProvider db={rx}>
         <EntityList namespace='public' name='Todo' />
@@ -1733,6 +1733,30 @@ describe('EntityList（真实组件）', () => {
     });
     expect(bad.container.querySelector('.badge-primary')).toBeNull();
     bad.unmount();
+  });
+
+  it('换实体而初始条件没变时仍按初始条件查询，每次换只查一次', async () => {
+    await seedTodo('keep-a');
+    await seedTodo('other');
+    const where = { combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: 'keep' }] };
+    const ui = await renderList({ initialFilter: JSON.stringify(where) });
+    await waitFor(() => expect(tableOf().records).toHaveLength(1));
+    fireEvent.click(ui.getByTestId('clear-filter'));
+    await waitFor(() => expect(tableOf().records).toHaveLength(2));
+
+    for (const [name, entity] of Object.entries({ Task, Todo })) {
+      const queries = vi.spyOn(rx.entityManager.getRepository(entity as unknown as EntityType), 'findByCursor');
+      ui.rerender(
+        <AiaoRxProvider db={rx}>
+          <EntityList namespace='public' name={name} initialFilter={JSON.stringify(where)} />
+        </AiaoRxProvider>
+      );
+      await FLUSH();
+      expect(queries.mock.calls.map(([options]) => options.where)).toEqual([where]);
+      expect(ui.container.querySelector('.badge-primary')?.textContent?.trim()).toBe('1');
+      queries.mockRestore();
+    }
+    await waitFor(() => expect(tableOf().records.map(record => record['title'])).toEqual(['keep-a']));
   });
 
   it('fixedQuery 单独生效，与用户筛选 AND 合并', async () => {

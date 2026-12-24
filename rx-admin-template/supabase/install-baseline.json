@@ -1,5 +1,5 @@
 {
-  "$comment": "ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义与它们调用的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
+  "$comment": "ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，四个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
   "functions": {
     "admin_audit_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text, p_thread_id text, p_actions text[], p_actor_id text)": {
       "executableBy": ["authenticated"],
@@ -377,15 +377,15 @@
   "memberGuards": {
     "rx_team.invitations.admin_invitations_decline_usable": {
       "definition": "CREATE TRIGGER admin_invitations_decline_usable BEFORE UPDATE OF state ON rx_team.invitations FOR EACH ROW WHEN (((old.state = 'pending'::text) AND (new.state = 'declined'::text))) EXECUTE FUNCTION admin_private.invitation_decline_usable()",
-      "functionDigest": "611b6c30f72adab821b18b6234b66a39"
+      "functionDigest": "9dcaef77f75fb7d2c86734e9d70fb6d7"
     },
     "rx_team.invitations.admin_invitations_events": {
       "definition": "CREATE TRIGGER admin_invitations_events AFTER INSERT OR UPDATE ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_events()",
-      "functionDigest": "7f8862d5b36047c4b4fde4f99247a988"
+      "functionDigest": "c0823580b7f99d7073722329b3292c4b"
     },
     "rx_team.invitations.admin_invitations_order": {
       "definition": "CREATE TRIGGER admin_invitations_order BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_order()",
-      "functionDigest": "b173a2377bf6c6c51aaee94c47c3c7bc"
+      "functionDigest": "d0813a87215ed703ca694f9bbdd679e0"
     },
     "rx_team.invitations.invitations_permission_sets": {
       "definition": "CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed()",
@@ -393,23 +393,78 @@
     },
     "rx_team.members.admin_members_events": {
       "definition": "CREATE TRIGGER admin_members_events AFTER UPDATE ON rx_team.members FOR EACH ROW WHEN ((old.generation IS DISTINCT FROM new.generation)) EXECUTE FUNCTION admin_private.member_events()",
-      "functionDigest": "a57933b89287c870026efe9c8e5e1eed"
+      "functionDigest": "b7da4c229be4b5123b0c3e62dfacaa5f"
     },
     "rx_team.members.admin_members_leave_verified": {
       "definition": "CREATE TRIGGER admin_members_leave_verified BEFORE UPDATE OF active ON rx_team.members FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION admin_private.member_leave_verified()",
-      "functionDigest": "7d975e695d6c190beafae7bee9c78e06"
+      "functionDigest": "57f02cf20454e47630b5cb698e9496da"
+    },
+    "admin_private.admitted_by_host()": {
+      "definition": "FUNCTION admin_private.admitted_by_host() RETURNS boolean",
+      "functionDigest": "7ea3939b1ed98a27d49d25bb6d4be621"
+    },
+    "admin_private.broadcast(text,text,jsonb)": {
+      "definition": "FUNCTION admin_private.broadcast(p_team_id text, p_app_id text, p_payload jsonb) RETURNS void",
+      "functionDigest": "70a971269dab0f83ae66d58373f79fc6"
+    },
+    "admin_private.host_owned_team(text)": {
+      "definition": "FUNCTION admin_private.host_owned_team(p_team_id text) RETURNS boolean",
+      "functionDigest": "191b63bed4c55f486ea026aa76c1b96f"
+    },
+    "admin_private.installed_in_host_mode()": {
+      "definition": "FUNCTION admin_private.installed_in_host_mode() RETURNS boolean",
+      "functionDigest": "bf97848f36205321624294c59b7aa696"
+    },
+    "admin_private.mask_email(text)": {
+      "definition": "FUNCTION admin_private.mask_email(p_email text) RETURNS text",
+      "functionDigest": "e0ee21e4fbc6dc8dfe9622e8ee611ae3"
+    },
+    "admin_private.member_email(text,text)": {
+      "definition": "FUNCTION admin_private.member_email(p_team_id text, p_user_id text) RETURNS text",
+      "functionDigest": "2f31fd94c83197d36898d3ada2f93c31"
+    },
+    "admin_private.owned_work(text,text,text)": {
+      "definition": "FUNCTION admin_private.owned_work(p_team_id text, p_app_id text, p_user_id text) RETURNS TABLE(branches bigint, requests bigint)",
+      "functionDigest": "dc69bac9e53a0a2103e3894a55be570c"
+    },
+    "admin_private.publish_team_event(text,text,text,text,jsonb,jsonb)": {
+      "definition": "FUNCTION admin_private.publish_team_event(p_team_id text, p_app_id text, p_actor text, p_action text, p_details jsonb, p_notices jsonb) RETURNS void",
+      "functionDigest": "dda76f84fbdeaf4314a83ffaa94b1618"
+    },
+    "admin_private.require_admitted()": {
+      "definition": "FUNCTION admin_private.require_admitted() RETURNS void",
+      "functionDigest": "3db3a829e5c76c50204dc81f9ce19012"
+    },
+    "admin_private.role_of(text[])": {
+      "definition": "FUNCTION admin_private.role_of(p_permissions text[]) RETURNS text",
+      "functionDigest": "fdca12b2ae6aa792e4037b62ca6263b6"
+    },
+    "admin_private.team_managers(text)": {
+      "definition": "FUNCTION admin_private.team_managers(p_team_id text) RETURNS text[]",
+      "functionDigest": "28508c286ab0d6c39f12b30b288306ed"
+    },
+    "admin_private.team_operation()": {
+      "definition": "FUNCTION admin_private.team_operation() RETURNS text",
+      "functionDigest": "2fd85db660c7c8e57b3ff7ddc9d52203"
+    },
+    "admin_private.team_workspaces(text)": {
+      "definition": "FUNCTION admin_private.team_workspaces(p_team_id text) RETURNS SETOF text",
+      "functionDigest": "1fa68daaa5bf578e77f15165b0ea89ca"
     }
   },
   "overrides": {
+    "admin_private.caller_verified()": "0fee7929cf1591bcd8297b17daf63dd0",
+    "admin_private.invitation_preview_admitted(p_team_id text)": "5a47775a003bc063df0545d85ab810d3",
     "rx_caller_buckets()": "d32c35f57b9c66c404de47a9038ac16e",
     "rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)": "c26d6bae27813d3e5d5831ed3299528a",
-    "rx_caller_grants()": "b7fa76cf2727ed03541b20de413e9b6a"
+    "rx_caller_grants()": "0cbe75e19691618f10995edfdc0735cf",
+    "rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)": "8f3a4ce17797a19be44455a913b06483"
   },
   "policies": {
     "public.admin_audit:admin_audit_read": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "47d6ed161a8a9677d12055ae787d401b",
+      "using": "eb3524e62850e3fbfd0aa3a0b203be62",
       "check": null
     },
     "public.admin_audit:admin_collaboration_service": {
@@ -421,7 +476,7 @@
     "public.admin_changes:admin_changes_read": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "using": "b02f7eed5676796cc96dbfcd2aa0c689",
       "check": null
     },
     "public.admin_changes:admin_collaboration_service": {
@@ -451,7 +506,7 @@
     "public.admin_workspace_versions:admin_workspace_versions_read": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "using": "b02f7eed5676796cc96dbfcd2aa0c689",
       "check": null
     },
     "public.published_catalog_items:published_catalog_items_read": {
@@ -655,8 +710,8 @@
       "kind": "S",
       "rls": false,
       "privileges": {
-        "authenticated": ["USAGE", "SELECT", "UPDATE"],
-        "anon": ["USAGE", "SELECT", "UPDATE"],
+        "authenticated": [],
+        "anon": [],
         "rx_team_commands": [],
         "admin_collaboration": []
       }

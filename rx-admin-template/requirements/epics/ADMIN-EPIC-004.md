@@ -27,6 +27,7 @@ owner: jimmy
 - [x] 读策略与授权函数同口径：授权函数不认的成员经只读投影也读不到（[ADMIN-US-280](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md)）。
 - [x] 上线复验：部署手册里本地能验证的事项在 CI 的全新预演栈上逐项复验并留证据，只有托管环境才有的事项留作上线清单（[ADMIN-US-270](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)，D-39）。
 - [x] 协作服务端迁到平台：成员与邀请、提交交换、数据 PR 与工作台改由 `@aiao/rx-plugin-team` 承担，协作包只留产品扩展，删掉上移的引擎、命令入口与迁移（[ADMIN-US-290](../stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)，[D-41](../decisions.md#d-41协作服务端迁到平台)、[D-42](../decisions.md#d-42协作服务端迁到平台的做法)）。
+- [x] 协作包以文件装进别的仓库：子路径、登录方式与令牌校验可换，与已有业务共用一个数据库（[ADMIN-US-291](../stories/collaboration/ADMIN-US-291-collaboration-in-other-repositories.md)）。
 
 ## 故事
 
@@ -41,6 +42,7 @@ owner: jimmy
 - [ADMIN-US-279 只读投影结构上只读：误授权之后登录账号也改不了成员与审核数据](../stories/collaboration/ADMIN-US-279-read-only-projection-views.md) (High)
 - [ADMIN-US-280 读策略与授权函数同口径：邮箱未验证的成员读不到工作台数据](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md) (Medium)
 - [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](../stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) (High)
+- [ADMIN-US-291 协作包以文件装进别的仓库，与已有业务共用一个数据库](../stories/collaboration/ADMIN-US-291-collaboration-in-other-repositories.md) (High)
 
 实施顺序与平台缺口见 [协作后端收敛实施计划](../plans/collaboration-convergence-tasks.md)。迁到平台的阶段、平台前置（根 US-334～US-343）与顺序见 ADMIN-US-290 的「交付阶段」与 [D-42](../decisions.md#d-42协作服务端迁到平台的做法)；按 D-42 第 8 项，本 Epic 为它重开，随它交付再次关闭。
 

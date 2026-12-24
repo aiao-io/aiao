@@ -309,6 +309,9 @@ describe('整条记录的冲突（AC#5）', () => {
     const deleted = item('cat/$record');
     expect(deleted.querySelector('h3')?.textContent).toBe('旧分类（改名） · 整条记录');
     expect(inItem('cat/$record', 'conflict-record-summary')?.textContent).toBe('我删除了这条记录，主干改了下列字段');
+    // 表的外框可以用键盘停上去左右滚动，名称是哪条记录（ADMIN-US-291 AC#23）
+    const frame = deleted.querySelector<HTMLElement>('[data-testid^="table-frame-"]')!;
+    expect([frame.tabIndex, frame.getAttribute('aria-label')]).toEqual([0, '旧分类（改名） 的字段差异']);
     expect(
       [...deleted.querySelectorAll('[data-testid="conflict-record-fields"] tbody tr')].map(row =>
         [...row.children].map(cell => cell.textContent)
@@ -529,6 +532,12 @@ describe('对话框与英文界面', () => {
     const second = document.querySelector<ModalDialog>('[data-testid="conflict-dialog"]')!;
     await pressEscape(second);
     expect(cancelled).toHaveBeenCalledTimes(2);
+    // 标题栏的「关闭」与取消一样通知；调用方确认之后自己关闭，不算取消
+    openConflictDialog(inputOf({ scene: 'update' }), confirm, undefined, cancelled);
+    document.querySelector<HTMLElement>('[data-testid="conflict-dialog"] [data-testid="dialog-close"]')!.click();
+    expect(cancelled).toHaveBeenCalledTimes(3);
+    openConflictDialog(inputOf({ scene: 'update' }), confirm, undefined, cancelled).close();
+    expect(cancelled).toHaveBeenCalledTimes(3);
     // 缺省是变更请求的写法
     openConflictDialog(inputOf(), confirm);
     expect(

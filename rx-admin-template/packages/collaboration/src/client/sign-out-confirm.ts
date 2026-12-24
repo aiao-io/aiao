@@ -68,7 +68,7 @@ export type SignOutChoice = 'cancel' | 'push' | 'anyway' | 'device-data';
 
 /**
  * 弹出退出确认：逐行列出有未推送修改的分支与项数；离线时写明不能推送、未推送修改会随退出清除，「先去推送」停用并读出
- * 原因。按 Esc 与「取消」一样，会话与数据不变。
+ * 原因。按 Esc、点标题栏的「关闭」与「取消」一样，会话与数据不变。
  *
  * 订单库里未推送的订单操作另起一行写明条数（ADMIN-US-284 AC#12）：它们不属于任何分支，同样只保存在此设备。
  *
@@ -120,9 +120,10 @@ export function confirmSignOut(
       offline.id = reasonId;
       box.append(offline);
     }
+    // 先定下选择再关：关闭本身算取消
     const settle = (choice: SignOutChoice) => {
-      close();
       resolve(choice);
+      close();
     };
     const cancel = button('取消', () => settle('cancel'), false, { tone: 'ghost', testid: 'sign-out-cancel' });
     // 离线时停用但可聚焦并读出原因（同同步按钮的停用写法）
@@ -156,7 +157,7 @@ export function confirmSignOut(
     // 导出修改清单：一个文件覆盖这些分支（AC#1、AC#4），导出不改变任何修改
     const exported = unpushedExportButton(message => box.append(alert(message, 'error')));
     box.append(modalActions(cancel, exported, ...extra, push, anyway));
-    dialog.addEventListener('cancel', () => resolve('cancel'));
+    dialog.addEventListener('close', () => resolve('cancel'));
     dialog.showModal();
     cancel.focus();
   });

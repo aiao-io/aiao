@@ -205,13 +205,14 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 **引擎与适配器**
 
 - [`AiaoRxCheckViolationError`](../../../packages/rx/src/AiaoRxError.ts#L323)（AiaoRxError.ts:323，AC 6）：约束名与物理列
-- [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368)（AiaoRxError.ts:368，AC 3、4、6）：`fields` 是冲突的全部字段，`field` 是第一项
+- [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368)（AiaoRxError.ts:368，AC 3、4、6）：`fields` 列出约束的全部字段，`field` 是第一个
 - [`AiaoRxExclusionViolationError`](../../../packages/rx/src/AiaoRxError.ts#L440)（AiaoRxError.ts:440，AC 6）：约束名与双方区间
 - [`save`](../../../packages/rx/src/entity/entity-manager.ts#L453)（entity-manager.ts:453，AC 3）：单条走仓储，带关联草稿走 `mutations`
-- [`toUniqueViolationError`](../../../packages/rx-adapter-sqlite-core/src/repository/unique-violation.ts#L48)（unique-violation.ts:48，AC 3、4、16）：SQLite 按报错里的列集合或索引名认约束
-- [`toWriteViolationError`](../../../packages/rx-adapter-sqlite-core/src/rx_adapter_mutations.ts#L154)（rx_adapter_mutations.ts:154，AC 3）：批量写入与仓储用同一个归一函数
-- [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L65)（unique-violation.ts:65，AC 4、16）：PGlite 按约束名认约束
-- [`toWriteViolationError`](../../../packages/rx-adapter-pglite/src/rx_adapter_mutations.ts#L147)（rx_adapter_mutations.ts:147，AC 3）：批量写入与仓储用同一个归一函数
+- [`uniqueConstraintsOf`](../../../packages/rx/src/system/unique-violation.ts#L84)（unique-violation.ts:84，AC 3、4、6）：实体的唯一约束清单，不含主键与高级索引
+- [`toUniqueViolationError`](../../../packages/rx-adapter-sqlite-core/src/repository/unique-violation.ts#L48)（unique-violation.ts:48，AC 3、4、16）：SQLite 归一
+- [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L65)（unique-violation.ts:65，AC 4、16）：PGlite 归一
+- [`toWriteViolationError`](../../../packages/rx-adapter-sqlite-core/src/rx_adapter_mutations.ts#L154)（rx_adapter_mutations.ts:154，AC 3）：SQLite 批量写入，与仓储同一个函数
+- [`toWriteViolationError`](../../../packages/rx-adapter-pglite/src/rx_adapter_mutations.ts#L147)（rx_adapter_mutations.ts:147，AC 3）：PGlite 批量写入，与仓储同一个函数
 
 用户现场只证明具体症状，不替代 AC 验收。
 

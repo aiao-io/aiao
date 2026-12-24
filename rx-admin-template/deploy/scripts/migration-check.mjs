@@ -18,8 +18,8 @@
  *   没有平台默认的授权函数；结构导出与数据摘要都含 `rx_team`，两次安装同样逐字节相同、数据不变；
  * - 初始管理员的授权快照同时含 `team:<团队>` 与 `team:<团队>:app:<应用>`，读得到自己的订单与购物车、团队的成员列表与引用投影；
  * - 第二次安装（升级）期间以初始管理员身份不停读那张订单：没有一次被拒或读到空（读的一方不等锁，撞上迁移的锁时那一次不算）；
- * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变、安装集核对没有任何偏差；再装平台默认的授权函数（08），核对指出授权函数不是产品的
- *   版本，重走安装步骤恢复成 Admin 的版本。
+ * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变，安装集核对只指出一处：平台的邀请预览回到了不问准入的版本；再装平台默认的授权函数
+ *   （08），核对另指出授权函数不是产品的版本，重走安装步骤两个都恢复成 Admin 的版本。
  * 成员与邀请改走平台 SQL（ADMIN-US-290 阶段 M，AC#3、AC#4）：
  * - 客户端能执行的 `public.rx_team_*` 函数恰好是允许名单：六个成员与邀请命令与四个读取函数，都只给登录账号，访客一个都不能执行；
  * - 部署的工作台所在的团队，团队行上存的是 Admin 的成员规则（最后一名管理员持六项权限，邀请只能授予五个角色预设）；
@@ -99,7 +99,10 @@ const catalogQueries = {
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal
       AND (c.relname LIKE 'admin\\_%' OR c.relname LIKE 'storefront\\_%'
         OR c.relname IN ('rx_team_refs', 'published_catalog_items', 'rx_change')) ORDER BY 1, 2`,
-  /** 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。 */
+  /**
+   * 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。这里的库只装 Admin，名单
+   * own_projections() 之外的 admin_* 视图也报出。
+   */
   unguardedProjections: `SELECT name FROM admin_private.unguarded_projections() AS name`,
   /** 读成员行却没有核对邮箱验证的函数与视图（ADMIN-US-280 AC#7，迁移 202612130280 的核对函数）：返回空才算通过。 */
   unverifiedReadPaths: `SELECT path FROM admin_private.unverified_read_paths() AS path`,
@@ -593,7 +596,8 @@ async function memberCommandsAudited(owner, secrets, ownerEmail, ownerId) {
 
 /**
  * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数不变；阶段 M 起六个成员与邀请命令本来就开着、Admin 的触发器不被团队 SQL
- * 删掉，核对没有任何偏差），再装平台默认的授权函数 08（核对指出授权函数不是产品的版本），重走安装步骤恢复（授权函数回到 Admin 的版本）。
+ * 删掉；03 把邀请预览建回平台默认的版本，核对恰好指出这一处，ADMIN-US-291），再装平台默认的授权函数 08（核对指出授权函数不是产品的版本），
+ * 重走安装步骤恢复（两者都回到 Admin 的版本）。
  */
 async function teamSqlDrill(owner, ownerEnv, installer) {
   const before = await grantsDefinition(owner);
@@ -605,7 +609,11 @@ async function teamSqlDrill(owner, ownerEnv, installer) {
   const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
   return {
     rerunKeepsAdminGrants:
-      JSON.stringify(afterRerun.definition) === JSON.stringify(before) && afterRerun.deviations.length === 0,
+      JSON.stringify(afterRerun.definition) === JSON.stringify(before) &&
+      JSON.stringify(afterRerun.deviations) ===
+        JSON.stringify([
+          'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text) is not the product migration version (platform SQL ran again without the product migrations?)'
+        ]),
     tamperDetected: tampered.includes(
       'rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)'
     ),
@@ -689,8 +697,6 @@ async function main() {
     const stack = JSON.parse(await readFile(stackFile, 'utf8'));
     await nx(['run', 'admin-collaboration:bootstrap'], {
       ...ownerEnv,
-      SUPABASE_URL: local.supabaseUrl,
-      SUPABASE_SERVICE_ROLE_KEY: secrets.SERVICE_ROLE_KEY,
       ADMIN_INITIAL_USER_ID: stack.ownerId,
       ADMIN_TEAM_ID: deployedWorkspace.teamId,
       ADMIN_APP_ID: deployedWorkspace.appId,
@@ -770,7 +776,7 @@ async function main() {
       ordersAndCartReadable: access.ordersReadable && access.cartReadable,
       teamReadsReadable: access.teamRefsReadable && access.teamMembersListed,
       noOrderDenialDuringUpgrade: upgradeReads.denials.length === 0 && upgradeReads.completed > 10,
-      // 直接重跑团队 SQL：授权函数不变，安装集核对没有任何偏差（阶段 M 起六个成员与邀请命令本来就开着）
+      // 直接重跑团队 SQL：授权函数不变，安装集核对只指出邀请预览又没有准入了（阶段 M 起六个成员与邀请命令本来就开着）
       teamSqlRerunKeepsAdminGrants: teamDrill.rerunKeepsAdminGrants,
       teamTamperDetectedAndRestored: teamDrill.tamperDetected && teamDrill.restoredToAdminGrants,
       // ADMIN-US-290 阶段 M：客户端能执行的团队函数恰好是允许名单（六个成员与邀请命令开着，只给登录账号），两次安装之后都是

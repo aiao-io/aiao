@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-007
 created: 2026-11-29
-updated: 2026-12-06
+updated: 2026-12-24
 tags: [admin, workbench, schema, customization, deployment, collaboration]
 dependsOn: [ADMIN-US-217, ADMIN-US-218, ADMIN-US-227, ADMIN-US-238, ADMIN-US-239, ADMIN-US-242, ADMIN-US-250]
 capabilities: [rx:US-012, rx:US-319, rx:US-313]
@@ -36,8 +36,8 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 
 - 实体声明：三端的注册清单就是工作台实体的唯一声明，注册即进工作台，没有「仅本机」；工作台副本注册的实体、数据模式清单与侧栏的实体菜单都从它派生，不再手工维护第二份清单。
 - 三端启动期校验：注册的实体含提交通道不支持的字段类型或加密字段、单值关联指向不在注册清单里的实体，启动即报配置错误并指出实体与字段，不静默降级为只在本机。
-- 本轮支持的数据模式变更只有两类：新增工作台实体；收紧已有字段的约束（必填、唯一等，按文档分两次发布）。
-- 清单的生成命令与门禁：内容与声明不一致、内容变了而编号没提高，门禁失败；相对上一编号删了实体或字段、给已有实体加了字段、改了字段的取值类型，同样失败并写明这类变更本轮不支持。
+- 本轮支持的数据模式变更只有两类：新增工作台实体；收紧已有字段的约束（必填、唯一等，按文档分两次发布）。第三类「给已有实体加可空字段」由 [ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) 补上。
+- 清单的生成命令与门禁：内容与声明不一致、内容变了而编号没提高，门禁失败；相对上一编号删了实体或字段、给已有实体加了不可空或必填的字段、改了字段的取值类型，同样失败并写明这类变更不支持。
 - 部署命令：演练（只读预检工作台）与登记（升级工作台、留审计），接入发布流水线与回滚手册。
 - 服务端收紧：清单拒绝加密字段；成员发起的 `schema` 命令一律拒绝，数据模式只由部署登记。
 - 客户端与工作台数据模式不一致的双向处置：应用较新时只能浏览并说明工作台待升级；应用较旧时停拉取并提示刷新。
@@ -49,7 +49,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - JSON、数组、键值、大整数、二进制与加密字段进入提交通道：不在本轮，列在[后续需求](../../future-requirements.md)的候选。含这些字段的实体不能进工作台，启动期校验直接报错；没有「仅本机」的出路（本机工作台库下线之后也不再有仅本机的实体，ADMIN-US-267）。
 - 由实体定义自动推导或迁移云端结构：不做。云端只存清单与记录，结构由清单驱动。
 - 成员登记数据模式：不提供。升级只由部署命令执行；命令入口的 `schema` 命令对任何成员（含管理员）一律拒绝，界面也没有入口。
-- 给已有的工作台实体加字段：不在本轮。平台不会自动加列，启用版本能力的库加列之后切分支与导入也没有验收；平台的加列能力验证通过后另立故事。清单门禁在此之前拦下这类变更。
+- 给已有的工作台实体加字段：不在本轮。平台不会自动加列，启用版本能力的库加列之后切分支与导入也没有验收。可空、非必填的字段已由 [ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) 交付，旧副本的列由协作包补；不可空或必填的字段仍由清单门禁拦下。
 - 删除工作台实体或字段（含把实体移出注册清单、换命名空间）、改字段的取值类型：不在本轮。新清单里没有的实体与字段会让主干上已有的记录全部成为结构违规、演练必然不通过，所以清单门禁直接拦下；确需下线某个实体时另立故事设计数据的去向。
 - 替工作台修数据（回填必填值、去重等）：不做。收紧约束按文档分两次发布。
 - 实体菜单与自定义页面的「所需权限」声明：[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)。
@@ -76,7 +76,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 | 7   | 应用的数据模式比工作台旧（工作台已登记新数据模式，页面还是旧应用）；成员有未推送的修改，主干有含新实体的新版本；同一浏览器另开着一个旧应用的标签页                                          | 点同步按钮拉取；然后刷新页面载入新应用，再拉取一次                                                                                   | 刷新前：同步按钮的「拉取」保留、可聚焦并读出停用原因表里 `schema-mismatch` 的「应用有更新，刷新页面后可用」，不发请求、不导入任何版本，本机修改与 ↑N 不变，另一个标签页不刷新即出现同样的提示；刷新后：拉取成功，新实体出现在侧栏，未推送的修改仍在原分支上                                                                                                                              | ✅   |
 | 8   | 按更新后的文档把 planning 夹具（项目、里程碑）接入工作台，生成清单并登记；账号甲的设备在升级前已有工作台的本机副本，账号乙首次进入                                                          | 甲新建一个项目与一个引用它的里程碑，推送并按工作台的主干保护进入主干；乙拉取；甲再新建一个同名项目，推送并尝试让它进入主干           | 乙的侧栏有项目与里程碑，列表里有甲的两条记录，按所属项目筛选得到该里程碑；同名项目被数据模式的唯一约束检查拦下并定位到记录与字段，不进入主干；本机工作台库（下线之前）里 planning 与资产样例的既有用例照常通过；文档的步骤与实际改动逐条对应                                                                                                                                             | ✅   |
 | 9   | 三端                                                                                                                                                                                        | 以 Angular、React、Vue 三个应用为目标运行同一份浏览器用例；三端各运行同名的启动校验用例                                              | 提示文案、停用原因、testid 与结果一致；任一端缺启动校验或缺提示即失败                                                                                                                                                                                                                                                                                                                    | ✅   |
-| 10  | 已登记编号 2 的清单含资产与项目两个工作台实体；四份改动各一份夹具：删掉项目实体；删掉资产的一个字段；给资产加一个字段；把项目的一个字段改成另一种取值类型                                   | 对每份改动提高编号后运行清单生成命令与清单门禁；另把项目实体换一个命名空间后再运行一次                                               | 五次都被判为失败，指出实体与字段，并写明这类数据模式变更本轮不支持；生成命令不写出新清单，指纹表不追加                                                                                                                                                                                                                                                                                   | ✅   |
+| 10  | 已登记编号 2 的清单含资产与项目两个工作台实体；四份改动各一份夹具：删掉项目实体；删掉资产的一个字段；给资产加一个不可空的字段；把项目的一个字段改成另一种取值类型                           | 对每份改动提高编号后运行清单生成命令与清单门禁；另把项目实体换一个命名空间后再运行一次                                               | 五次都被判为失败，指出实体与字段，并写明这类数据模式变更本轮不支持；生成命令不写出新清单，指纹表不追加                                                                                                                                                                                                                                                                                   | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -87,7 +87,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - 步骤二的开工验证（通过，PGlite）：本机库可写、工作台副本以 `AiaoRxOptions.readOnly: true` 同时打开时，副本上导入、切分支与挂上已有的可写检出位都能执行，实体的写入口以 `AiaoRxReadOnlyError` 拒绝，本机库的分支与版本不受影响：`packages/collaboration/src/client/read-only-copy.spec.ts` 的「导入、切分支与挂上已有的可写检出位都能执行……」。
 - 步骤二的接线：内置编号经 `CollaborationOptions.schemaVersion` 交给协作界面（三端 `pages/space-page.*` 传 `WORKBENCH_SCHEMA_VERSION`，三端 `space-page.spec.*` 的「把应用内置的数据模式编号交给协作界面（ADMIN-US-246 步骤二，三端同名用例）」），内核 `registerAppSchemaVersion()` 交给控制器；比对在 `src/client/schema-gate.ts` 的 `schemaDirection()`，控制器 `schemaDirection()` 取内置编号对工作台当前编号（离线时取上次在线读到的），内核的停用原因现场改读它（`schema` 不再写死 `ok`）。打开工作台副本时内核按比对结果交出只读开关（`openTeamDatabase()` 原样交给工厂），只读与比对不符时 `reopenSpace()` 重开一次。`teamDatabaseOptions()` 与三端工厂接收只读开关——协作包 `src/client/team-database.spec.ts` 的「工作台副本的打开选项（ADMIN-US-246）」一组，三端 `rx/team-database.spec.ts` 的「协作包给的打开选项原样交给配置……」。只比编号：编号相同而清单内容不同（绕过清单门禁）时的指纹比对未做。
 - AC#6 ✅（浏览器层按 D-30 只在 React 上验收）：单测——协作包 `src/client/sync-workbench.spec.ts` 的「应用与工作台的数据模式比对接入内核（ADMIN-US-246 步骤二，AC#6、AC#7）」一组（推送停用并写明 `schema-mismatch` 的下一步、↑N 不变、登记完成后恢复、只读与比对不符时重开一次、打开时按比对交出只读开关），`src/client/controller.spec.ts` 的「应用与工作台的数据模式比对（ADMIN-US-246 步骤二）」一组（比对、重开之后回到原分支且修改都在），`src/client/schema-gate.spec.ts`（说明条的文案、方向与中英文），`src/client/mount.spec.ts` 的「应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）」一组（工作台布局里的 `workbench-schema-notice`）。浏览器用例 `packages/collaboration/e2e/shell/schema-rollout.spec.ts` 的「应用比工作台新……（AC#6，按 D-30 只在 React 上验收）」在 GitHub Actions「Admin React e2e」上 `react`、`react-en` 两个项目通过（夹具让工作台落后一个编号、`/__schema-register` 模拟部署方登记）：只能浏览、常驻说明、「我的修改」页底部推送读出 `schema-mismatch` 的下一步、离线重开不变、登记之后不刷新即恢复新增入口。升级前就有 2 条未推送修改的设备：同一份构建里换不了内置编号，内核新增测试时限 `app-schema-version`（`src/client/schema-gate.ts` 的 `appSchemaVersion()`，生产页面不挂即取应用声明的编号；单测 `src/client/schema-gate.spec.ts` 的「应用内置编号的测试替身……」），用例先以旧应用（编号与工作台相同）保存 2 条，再刷新载入新应用：`e2e/shell/schema-rollout.spec.ts` 的「升级前就有 2 条未推送修改的设备载入新应用（AC#6 的前置）……」断言只能浏览、2 条仍在且 ↑N 为 2、「我的修改」页底部推送读出 `schema-mismatch`、离线重开不变、登记之后不刷新即恢复写入口与推送且 ↑N 仍是 2；在运行 47688127448 的 `react`、`react-en` 两个项目通过。
-- AC#7 ✅（浏览器层按 D-30 只在 React 上验收）：单测——同上 `sync-workbench.spec.ts` 一组（拉取停用并写明「应用有更新，刷新页面后可用」，推送不停）、`controller.spec.ts` 一组（应用较旧时首次载入停下、不导入任何版本）、`schema-gate.spec.ts` 的「标签页之间广播内置编号……」一组与 `mount.spec.ts` 里旧标签页的刷新提示（`schema-reload-prompt`）。浏览器用例 `e2e/shell/schema-rollout.spec.ts` 的「应用比工作台旧……（AC#7……）」与「旧标签页的刷新提示……（AC#7……）」在同一次 CI 运行里 `react`、`react-en` 通过（另一个标签页不刷新即出现同样的说明、「检查更新」停用并读出原因、推送照常、↑N 不变；刷新提示由另一个标签页在同一通道上广播更高的编号触发）。「刷新后载入新应用再拉取」一段借同一个测试时限：`e2e/shell/schema-rollout.spec.ts` 的「旧应用的页面在工作台登记新数据模式后拉取停用，刷新载入新应用再拉取……」——旧应用的页面在部署方登记之后出现 `app-older` 说明，主干随即多出一个含项目的版本；刷新载入新应用后说明消失，拉取成功，分支仍停在原分支、1 项未推送修改原样留着，切到「主干」后项目出现在列表里；在运行 47692659198 的 `react`、`react-en` 两个项目通过。新实体的侧栏项来自注册清单（AC#1），同一份构建里新旧应用都有它，「刷新后新实体出现在侧栏」按刷新后侧栏有项目、主干上有它的记录断言。`importPage()` 里 `unsupported_entity` 的报错文案未改（应用较旧时拉取先被 `schema-mismatch` 停用，走不到导入）。
+- AC#7 ✅（浏览器层按 D-30 只在 React 上验收）：单测——同上 `sync-workbench.spec.ts` 一组（拉取停用并写明「应用有更新，刷新页面后可用」，推送不停；云端又有待拉取的版本时同步按钮停在推送）、`controller.spec.ts` 一组（应用较旧时首次载入停下、不导入任何版本）、`schema-gate.spec.ts` 的「标签页之间广播内置编号……」一组与 `mount.spec.ts` 里旧标签页的刷新提示（`schema-reload-prompt`）。浏览器用例 `e2e/shell/schema-rollout.spec.ts` 的「应用比工作台旧……（AC#7……）」与「旧标签页的刷新提示……（AC#7……）」在同一次 CI 运行里 `react`、`react-en` 通过（另一个标签页不刷新即出现同样的说明、「检查更新」停用并读出原因、推送照常、↑N 不变；刷新提示由另一个标签页在同一通道上广播更高的编号触发）。「刷新后载入新应用再拉取」一段借同一个测试时限：`e2e/shell/schema-rollout.spec.ts` 的「旧应用的页面在工作台登记新数据模式后拉取停用，刷新载入新应用再拉取……」——旧应用的页面在部署方登记之后出现 `app-older` 说明，主干随即多出一个含项目的版本；刷新载入新应用后说明消失，拉取成功，分支仍停在原分支、1 项未推送修改原样留着，切到「主干」后项目出现在列表里；在运行 47692659198 的 `react`、`react-en` 两个项目通过。新实体的侧栏项来自注册清单（AC#1），同一份构建里新旧应用都有它，「刷新后新实体出现在侧栏」按刷新后侧栏有项目、主干上有它的记录断言。`importPage()` 里 `unsupported_entity` 的报错文案未改（应用较旧时拉取先被 `schema-mismatch` 停用，走不到导入）。
 - AC#1 ✅（浏览器层按 D-30 只在 React 上验收）：三端 `entities/workbench-entities.ts` 只剩注册清单 `ENTITIES`（`COLLABORATION_ENTITIES` 删去），工作台副本（`rx/team-database.ts`）、侧栏「数据」组（`shell/workbench-menu.*`）与所需权限声明的目标都从它派生；三端 `rx/team-database.spec.ts` 的「实体是业务实体的克隆……」、`shell/workbench-menu.spec.*` 的「工作台菜单：「数据」组是工作台库里的实体……」、`entities/schema-manifest.spec.ts` 的「注册清单就是工作台实体的唯一声明……」「注册的每个实体在协作界面都有标签……」。全栈 `e2e/shell/schema-rollout.spec.ts` 的「注册的实体就是工作台实体……（AC#1）」在运行 47692659198 的 `react`、`react-en` 两个项目通过；按 D-30 Angular、Vue 不作放行条件。
 - AC#2 ✅：前三种——协作包 `src/channel-entities.spec.ts` 的「注册实体进提交通道的启动期校验（ADMIN-US-246 AC#2）」一组；三端同名用例 `app-config.spec.ts` 的「注册实体进工作台的启动期校验（ADMIN-US-246 AC#2，三端同名用例）」一组，其中「注册清单有误时本机库与工作台副本的模块一导入就失败……」断言错误在创建任何数据库实例之前抛出；声明校验只有一个入口 `validateWorkbenchDeclarations()`（`src/space-features.ts`，`src/space-features.spec.ts` 的「工作台声明的启动期校验入口……」）。第四种与「内容改了、编号不变」——产品根 `scripts/schema-manifest.spec.mjs` 的「AC#2 第四种……」、协作包 `src/schema-lock.spec.ts` 的「门禁：清单与按注册清单生成的结果不同时失败并指出差异……」。服务端清单拒绝加密字段：`src/schema.spec.ts` 的「拒绝加密的记录字段与单值关联……」。
 - AC#3 ✅：演练整笔回滚、不写工作台：`src/server/repository.ts` 的 `registerSchema()`（`dryRun` 时在事务里执行后抛出回滚）；主干不满足时报出不能升级、前 100 条违规与总数、工作台保持原编号、不写审计：真实 PostgreSQL 上 `src/server/repository.integration.spec.ts` 的「主干有记录不满足新数据模式时（ADMIN-US-246 AC#3、AC#4 的不满足情形）……」（101 个项目缺必填的编码，报告 100 条、总数 101，演练与登记各一次）；退出状态非零：`src/server/bootstrap-task.ts` 的 `schemaExitCode()`（单测 `src/server/bootstrap-task.spec.ts` 的「数据模式演练与登记的退出状态……」），`bootstrap.ts --schema-dry-run` 以它设退出状态；流水线停在这一步：发布流水线第 4 步先跑 `schema-dry-run` 再跑 `schema-register`（`deploy/scripts/deploy-local.mjs`），非零退出即第 4 步失败、按补偿换回函数。GitHub Actions「Admin deploy acceptance」运行 47688155534 的第 2 步里部署的第 4 步演练与登记都跑通（报告为已是最新），失败即停演练在第 4 步注入失败时 current、函数链接与三端页面都仍是上一个发布。集成用例在本机 Docker 上的 PostgreSQL 运行（`npx vitest run -c vitest.integration.config.mts src/server/repository.integration.spec.ts -t "ADMIN-US-246"`）。
@@ -95,7 +95,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - AC#5 ✅（按 D-30 只在 React 上验收）：`e2e/shell/schema-rollout.spec.ts` 的「绕过界面登记数据模式：只读成员与管理员各发一次部署清单本身、管理员再发一份编号更高的不同清单……（AC#5……）」——三次都以 403 `forbidden`「数据模式只由部署登记」拒绝，工作台的数据模式编号与 `spaceSnapshot()`（主干头、分支、版本与进行中变更请求的合并预览）都不变；在运行 47688127448 的 `react` 项目通过（用例不带 `@bilingual`）。键索引是私有表、浏览器读不到：服务端在守卫处先拒绝、不进重建（`src/server/schemas.ts` 的 `schemaGuards()`，单测 `src/server/schema-flow.spec.ts`）。
 - AC#8 ✅（浏览器层按 D-30 只在 React 上验收）：planning 夹具已随注册清单进工作台，清单升到编号 2（`schema/collaboration-schema.json`，指纹表 `schema/collaboration-schema.lock.json` 记编号 1 与 2），三端协作标签补了项目与里程碑；产品 README「接入一组新业务」第 7、8 步写明部署登记、两种比对方向与协作用例的位置，三端 `planning-entities.ts` 的说明改为注册即进工作台。同名项目被唯一约束拦下的浏览器用例 `e2e/shell/schema-rollout.spec.ts` 的「planning 的项目名受数据模式的唯一约束……（AC#8……）」与推送进入主干、其他成员看得到的 AC#1 用例在同一次 CI 运行里 `react`、`react-en` 通过。「升级前已有本机副本的设备」：AC#7 的刷新用例里同一台设备在旧应用下已有工作台副本与分支，登记带 planning 的数据模式、刷新载入新应用后拉取到含项目的主干版本，项目出现在列表里（运行 47692659198）。「本机工作台库（下线之前）里 planning 与资产样例的既有用例照常通过」一句随 ADMIN-US-267 本机工作台库下线不再适用，三端应用的既有用例已搬进全栈基座。
 - AC#9 ✅（按 D-30 只在 React 上验收）：步骤一的三端同名单测齐（`app-config.spec.ts`、`entities/schema-manifest.spec.ts`、`rx/team-database.spec.ts`、`shell/workbench-menu.spec.*`）；浏览器用例 `e2e/shell/schema-rollout.spec.ts` 带 `@bilingual`，在运行 47692659198 的 `react`、`react-en` 两个项目整份通过；Angular、Vue 的浏览器用例按 D-30 不作放行条件，三端同名的启动校验单测照常在三端运行。
-- AC#10 ✅：产品根 `scripts/schema-manifest.spec.mjs` 的「AC#10：删实体、删字段、给已有实体加字段、改取值类型、换命名空间……」（生成与门禁各一次，清单与指纹表逐字节不变）；协作包 `src/schema-lock.spec.ts` 的「本轮不支持的数据模式变更（ADMIN-US-246 AC#10）」一组。
+- AC#10 ✅：产品根 `scripts/schema-manifest.spec.mjs` 的「AC#10：删实体、删字段、给已有实体加不可空的字段、改取值类型、换命名空间……」（生成与门禁各一次，清单与指纹表逐字节不变）；协作包 `src/schema-lock.spec.ts` 的「本轮不支持的数据模式变更（ADMIN-US-246 AC#10）」一组。
 - 实现说明：内置编号是三端 `entities/workbench-entities.ts` 的 `WORKBENCH_SCHEMA_VERSION`（三端文件逐字相同），生成命令以它为清单编号；指纹是 `entities` 规范化 JSON 的 SHA-256，形状只记记录字段（普通属性与单值关联的外键，关联记作「外键取值类型 -> 目标实体」），一对多关联与计算属性不计，新增实体带来的反向关联因此不算给已有实体加字段。
 
 ## 交付阶段
@@ -125,7 +125,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 
 - 今天清单靠手工生成。新增一条生成命令（挂在产品根 `project.json`），输出与三端 `schema-manifest.spec.ts` 的断言同源；实现方式自定，要求三端生成结果逐字相同。
 - 清单旁新增一份只追加的指纹表（建议 `schema/collaboration-schema.lock.json`，每个编号记内容指纹，以及工作台实体清单与各实体的字段名与取值类型，不记约束）。内容变了而编号没提高时，生成命令与三端一致性用例都失败。
-- 本轮不支持的变更由生成命令对照指纹表里最高的那个编号拦下（AC#10）：少了实体（含移出注册清单、换命名空间）、已有实体少了或多了字段、字段的取值类型变了，都报错并指出实体与字段，不写出新清单、不追加指纹。只改约束（必填、唯一、枚举取值等）与新增实体通过，由演练判定存量数据满不满足。
+- 本轮不支持的变更由生成命令对照指纹表里最高的那个编号拦下（AC#10）：少了实体（含移出注册清单、换命名空间）、已有实体少了字段、多了不可空或必填的字段、字段的取值类型变了，都报错并指出实体与字段，不写出新清单、不追加指纹。只改约束（必填、唯一、枚举取值等）与新增实体通过，由演练判定存量数据满不满足。
 - 三端把清单的编号打进产物（只读 `schemaVersion`，不带实体全文），供运行时比较。
 
 **部署命令**
@@ -158,27 +158,35 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - 比较的两边：应用内置的编号，与工作台当前编号（`admin_workspaces.schema_version`，即团队页摘要的 `schemaVersion`，`CollaborationController` 已在读）。内置大于工作台为应用较新，小于为应用较旧；相等时再比对内容指纹（工作台的清单经 `CollaborationReader.schema()` 读 `admin_schemas`），不同按应用较旧处理（停拉取，停用原因仍是 `schema-mismatch`），并在控制台报配置错误。这种情形刷新解除不了：刷新载入的仍是同一份内置编号与指纹，真实原因是部署方发布的清单内容变了而编号没提高（绕过了清单门禁）。所以常驻说明不写「刷新页面后可用」，改写「工作台的数据模式与应用内置的不一致，请联系部署方核对」。
 - 工作台编号的上次已知值随本机副本保存，离线沿用：ADMIN-US-239 已让数据模式清单随本机副本落盘（按编号存），当前编号与它存在一起。`schema` 类别的实时通知到达、重连、回到前台时重读（属元数据自动刷新，C07）。
 - 接入 ADMIN-US-227 的停用原因 `schema-mismatch`：应用较新时停推送，较旧时停拉取，优先级按该故事的停用原因表。应用较旧时首次载入工作台同样被拦下，不导入部分版本；`importPage()` 里 `unsupported_entity` 的报错文案同步改为刷新提示。
-- 应用较旧时不停推送：服务端按工作台的数据模式校验上传，不通过时照常返回原因。
+- 应用较旧时不停推送：服务端按工作台的数据模式校验上传，不通过时照常返回原因。云端同时有待拉取的版本时，同步按钮与「我的修改」页底部停在推送，不停在用不了的拉取上（D-26 先拉取的次序在这里让位，做法同 [ADMIN-US-236](ADMIN-US-236-local-copy-self-check-repair.md) 的本机副本需要修复）；推送也因没有编辑权、分支已合并等停用时不让位，读出「应用有更新，刷新页面后可用」。理由：两处用同一个判定，停在拉取上等于把推送也藏起来。
 - 应用较新时停写入口：EntityList 没有外部只读入参。平台交付之前的做法是把工作台副本以 `AiaoRxOptions.readOnly: true` 打开——三端 EntityList 已识别它（`packages/rx-model/src/entity-capabilities.ts` 的 `read-only-instance`）；工作台升级后以可写方式重开。只读实例上 `importCommits()` 与切分支能否执行没有核对过；另外 `AiaoRxOptions.readOnly` 的说明写明，同一个类同时登记在只读实例与可写实例上时（核心系统实体每个实例都登记），`AiaoRxBranch.find()` 这类静态调用落到可写的那个，而本机工作台库下线之前页面上可能同时开着本机库，history 与 working-tree 里经静态调用读写系统实体的路径可能落到本机库。按 ADMIN-US-226 的划分，这两点由本故事在步骤二开工前验证（本机库与只读工作台副本同时打开）；不能执行时改为「应用较新时拉取也停用」并在提示里写明。
 - 常驻说明由内核状态驱动，三端工作台布局各用原生组件渲染同一个 testid；不依赖 EntityList 自带的只读文案。文案进协作词条表，中英文各一份。
-- 旧标签页：在 [ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的跨标签页通道上广播本页的内置编号，编号较低的一方显示刷新提示。新旧两个应用同时连着同一个本机库时旧页是否安全没有验证，提示要求先刷新再继续编辑。
+- 旧标签页：在 [ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的跨标签页通道上广播本页的内置编号，编号较低的一方显示刷新提示。新旧两个应用同时连着同一个本机库时，旧应用改数据不安全，由 [ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) AC#8 把旧页转为只读：新应用以可写方式打开过这份副本之后才转，在那之前只提示先刷新。推送不受影响，仍按上面「应用较旧时不停推送」。
 
 **本机库的结构升级**
 
 - 新增实体：平台在连接已有库时补建缺失的实体表，AC#8 里甲的设备走这条路径。
-- 给已有实体加字段不在本轮：平台不会自动加列，要靠 `AiaoRxOptions.migrations`，`teamDatabaseOptions()` 今天不接收迁移脚本，本机库（`setup_rx.ts`）也没有传，启用版本能力的库加列之后切分支与导入也没有验收。清单门禁拦下这类变更；平台的加列能力验证通过后另立故事。
+- 给已有实体加字段不在本轮：平台不会自动加列，要靠 `AiaoRxOptions.migrations`，启用版本能力的库加列之后切分支与导入也没有验收。可空字段后来由 [ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) 用这条路交付（`teamDatabaseOptions()` 自带补列的迁移），其余仍由清单门禁拦下。
 - 启用了版本能力的库在加表之后切分支、导入、放弃修改是否正常，没有验收；ADMIN-US-226 不在十项验证里做，划给本故事。本故事开工的第一步先验证「加表」，通过才继续。
 
 **工作树（[ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)，已随 D-38 撤回）**
 
 - 可写检出位的登记行记着开它时那套表的指纹：成员实体的结构并上各插件建表集钩子的指纹（`packages/rx/src/AiaoRx.ts` 的 `worktreeTableSetFingerprint()`）。新增实体后指纹不符，工作树下次挂上时 `mount()` 在同一笔事务里按新结构整套重建，分支上的修改从变更日志重放回来（`packages/rx-plugin-working-tree/src/checkout/worktree-manager.ts` 的 `#rebuild`）。步骤一的开工验证同时覆盖：一个带未推送修改的工作树在加表之后挂上成功、修改逐条不变。
 - 工作树标签页在应用较新时的浏览限制与打不开页随 ADMIN-US-260 撤回（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)）取消。
-- 叠不上新结构的增量（新加没有默认值的必填列、列改名）让重建失败，报 `schema_rebuild_failed`，检出位原样，主工作树切到这条分支同样会失败。本轮只承诺新增实体，走不到这一步；将来放开「加列」时，文档要求新字段先以可空字段发布，与「收紧约束分两次发布」同一条规则。
+- 叠不上新结构的增量（新加没有默认值的必填列、列改名）让重建失败，报 `schema_rebuild_failed`，检出位原样，主工作树切到这条分支同样会失败。本轮只承诺新增实体，走不到这一步；[ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) 放开加列时只收可空字段，与「收紧约束分两次发布」同一条规则。
 
 **三端对称**
 
 - 注册清单（`entities/workbench-entities.ts`）、启动校验的调用点、内置编号三处，三端文件同名、内容相同。判定与停用原因在内核里只有一份，经 ADMIN-US-227 的三端同名绑定取用。说明条是各端原生组件，testid 相同。浏览器用例一份，跑三端。
 - testid（登记进 ADMIN-US-227 的契约）：工作台布局里的常驻说明条 `workbench-schema-notice`，带 `data-direction`（`app-newer`、`app-older`）；旧标签页的刷新提示 `schema-reload-prompt`。停用原因沿用同步按钮上已登记的原因码 `schema-mismatch`。
+
+### 没有覆盖的
+
+清单门禁放行下面三种改动，但升级之前就有的本机副本会出问题。新设备从头建表、一切正常，所以发布前不容易发现。模板自己的实体没有这样的声明，写实体时怎么避开见[协作包说明的「数据模式清单」](../../../packages/collaboration/README.md#数据模式清单)。
+
+- **后加的字段用在高级索引或生成列里**：`src/schema-lock.ts` 的 `constrainedFields()` 只看检查、按字段声明的唯一索引、组合外键与排他，不看非唯一的高级索引（声明了 `method`、`dialects` 或 `expression`）、按表达式建的唯一索引与生成列。补列（ADMIN-US-292）只加列，不建它们；平台打开旧副本时核对出缺了，抛 `AiaoRxConstraintDriftError`，副本打不开，没推送的修改也看不到。撤掉这条声明再发布一版，副本照常打开，修改都在；这期间新建的副本带着这条约束，撤掉之后轮到它们打不开（多出一条），要先把修改推送上去。
+- **放宽已有的字段**（枚举加选项、不可空改成可空）：门禁只比取值类型。旧副本的表在建表时写下的 CHECK 与 NOT NULL 不会跟着改，新值在本机保存时被拒，拉取带新值的版本也失败、停在原来的版本，重新载入本机副本之后恢复。补出来的枚举列同样带着补列那时的 CHECK，之后再加选项也是如此。
+- **给从一开始就有的字段加检查、高级索引、条件唯一索引（带 `where`）、区间排他**：清单里看不出，编号不提高门禁也通过；旧副本缺这条约束，与第一条一样打不开。普通的组合唯一索引不影响打开，但旧副本里没有它。
 
 ## 实现文件
 

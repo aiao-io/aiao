@@ -7,7 +7,7 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import generate_entity_insert_sql from '../../entity/insert_sql.js';
-import generate_entity_inserts_sql, { generate_entity_upserts_sql } from '../../entity/inserts_sql.js';
+import generate_entity_inserts_sql from '../../entity/inserts_sql.js';
 
 const createMetadata = (properties: Array<[string, PropertyType]>): EntityMetadata =>
   transitionMetadata({
@@ -39,7 +39,7 @@ describe('insert/inserts residual primaryKey null', () => {
       ['age', PropertyType.integer]
     ]);
 
-    const sql = await generate_entity_upserts_sql(metadata, WorktreeTableSet.MAIN, [
+    const sql = await generate_entity_inserts_sql(metadata, WorktreeTableSet.MAIN, [
       { id: null, name: 'a' } as never,
       { id: 'id-2', name: 'b', age: 3 } as never
     ]);
@@ -49,9 +49,7 @@ describe('insert/inserts residual primaryKey null', () => {
     expect(sql).toContain('DEFAULT');
     expect(sql).toContain("'a'");
     expect(sql).toContain("'b'");
-    expect(sql).toContain('ON CONFLICT ("id") DO UPDATE SET');
-    expect(sql).toContain('"name" = EXCLUDED."name"');
-    expect(sql).not.toContain('"id" = EXCLUDED."id"');
+    expect(sql).not.toContain('ON CONFLICT');
   });
 
   it('inserts_sql sets createdBy/updatedBy from context when present', async () => {
@@ -74,37 +72,6 @@ describe('insert/inserts residual primaryKey null', () => {
     expect(sql).toContain('"createdBy"');
     expect(sql).toContain('"updatedBy"');
     expect(sql).toContain("'user-residual'");
-  });
-
-  it('upserts_sql preserves creation fields while updating mutable fields', async () => {
-    const metadata = createMetadata([
-      ['id', PropertyType.uuid],
-      ['name', PropertyType.string],
-      ['createdAt', PropertyType.date],
-      ['updatedAt', PropertyType.date],
-      ['createdBy', PropertyType.uuid],
-      ['updatedBy', PropertyType.uuid]
-    ]);
-
-    const sql = await generate_entity_upserts_sql(
-      metadata,
-      WorktreeTableSet.MAIN,
-      [
-        {
-          id: '00000000-0000-4000-8000-000000000015',
-          name: 'upsert',
-          createdAt: new Date('2026-01-01T00:00:00.000Z'),
-          updatedAt: new Date('2026-01-02T00:00:00.000Z')
-        } as never
-      ],
-      { userId: 'audit-user' }
-    );
-
-    expect(sql).not.toContain('"createdAt" = EXCLUDED."createdAt"');
-    expect(sql).not.toContain('"createdBy" = EXCLUDED."createdBy"');
-    expect(sql).toContain('"updatedAt" = EXCLUDED."updatedAt"');
-    expect(sql).toContain('"updatedBy" = EXCLUDED."updatedBy"');
-    expect(sql).toContain('"name" = EXCLUDED."name"');
   });
 
   it('inserts_sql omits null sequence primary keys and uses DEFAULT in mixed batches', async () => {

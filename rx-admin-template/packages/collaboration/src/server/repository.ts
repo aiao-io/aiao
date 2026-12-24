@@ -13,7 +13,7 @@ import {
   type Workspace
 } from '../model.js';
 import { nearLimitRatio, quotaLimits } from '../quota-limits.js';
-import { roleIds, rolePresets } from '../roles.js';
+import { roleIds, rolePresets, type RoleId } from '../roles.js';
 import type { AdminCommand } from '../team-commands/families.js';
 import { unavailable, unavailableReason } from './availability.js';
 import { bootstrap, type EngineOptions } from './engine.js';
@@ -49,6 +49,43 @@ export const adminTrunk = 'shared';
  * @returns `deploy:bootstrap:<团队>`
  */
 export const bootstrapDeployId = (teamId: string) => `deploy:bootstrap:${teamId}`;
+
+/** 账号不存在与邮箱没有确认是同一句说明。 */
+const noConfirmedAccount = '找不到这个账号，或者它的邮箱还没有确认';
+
+/** `admin_private.add_member()` 的拒绝换成协作错误：它的 `DETAIL` 说明是哪一种，别的错误原样交出。 */
+function memberRefusal(error: unknown): unknown {
+  const { message, detail } = error as { readonly message?: unknown; readonly detail?: unknown };
+  if (message === 'not_found' && detail === 'no such team') return new CollaborationError('not_found', '工作台不存在');
+  if (message === 'not_found') return new CollaborationError('not_found', noConfirmedAccount);
+  if (message === 'state') return new CollaborationError('exists', '此账号已经是别的角色的成员，请到成员页调整');
+  return error;
+}
+
+/** 能带参数查询的连接：`pg` 的连接或连接池。 */
+export interface AccountSource {
+  query: (sql: string, values: string[]) => Promise<{ rows: Record<string, unknown>[] }>;
+}
+
+/**
+ * 按标识取认证服务里邮箱已确认的账号：初始化首名管理员之前核对（`bootstrap.ts` 不带参数）。规则同 `admin_private.add_member()`，读
+ * `auth.users`，不经认证服务的管理接口，不要它的密钥。
+ *
+ * @param db - 迁移所有者的连接：与安装用同一个角色，协作包自己的函数也以它读 `auth.users`
+ * @param userId - 账号标识，大小写不论
+ * @returns 账号；标识是库里的写法，邮箱去掉首尾空白、小写
+ * @throws CollaborationError 没有这个账号，或它的邮箱没有确认（`not_found`）；读不到 `auth.users` 时原样抛出数据库的错误
+ */
+export async function confirmedAccount(db: AccountSource, userId: string): Promise<Identity> {
+  const { rows } = await db.query(
+    `SELECT u.id::text AS id, pg_catalog.lower(pg_catalog.btrim(u.email)) AS email FROM auth.users u
+      WHERE u.id::text = pg_catalog.lower($1) AND u.email_confirmed_at IS NOT NULL AND pg_catalog.btrim(u.email) <> ''`,
+    [userId]
+  );
+  const found = rows[0] as { id: string; email: string } | undefined;
+  demand(found, 'not_found', noConfirmedAccount);
+  return { ...found, verified: true };
+}
 
 /** 服务端生成的标识（审计事件、候选、合并提交等）一律用 UUIDv7，按生成时间有序。 */
 const newId = () => uuidv7();
@@ -300,6 +337,31 @@ export class CollaborationRepository {
       );
       return { before, after };
     });
+  }
+  /**
+   * 把认证服务里已有的账号直接加为团队成员，不经邀请（`bootstrap.ts --add-member`）：以迁移所有者的连接调用
+   * `admin_private.add_member()`（规则、审计与广播都在那里）。执行者是部署身份 `deploy:<运行标识>`。
+   *
+   * @returns 加进来或重新启用时为 true；已经是同一个角色的成员时为 false，什么都不写
+   * @throws CollaborationError 没有这个团队、没有这个账号或它的邮箱没有确认（`not_found`），已经是别的角色的成员（`exists`）
+   */
+  async addMember(input: {
+    readonly teamId: string;
+    readonly userId: string;
+    readonly role: RoleId;
+    readonly runId: string;
+  }): Promise<boolean> {
+    const { rows } = await this.pool
+      .query<{ added: boolean }>('SELECT admin_private.add_member($1, $2, $3, $4) AS added', [
+        input.teamId,
+        input.userId,
+        rolePresets[input.role],
+        input.runId
+      ])
+      .catch((error: unknown) => {
+        throw memberRefusal(error);
+      });
+    return rows[0].added;
   }
   /**
    * 执行一条 Admin 专属命令：命令只锁它涉及的行；遇到需要重来的并发情形时整体回滚并重试（最多 {@link attempts} 次）。

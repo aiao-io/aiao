@@ -25,6 +25,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { pullBatch } from '../pull-batch.js';
 import { RemoteBackendMismatchError } from '../remote-backend.js';
 import type { SyncManager } from '../SyncManager.js';
+import { createRacingBranchLog } from './fixtures/racing-branch-log.js';
 import { createTransactionExecutorStub } from './fixtures/transaction-executor-stub.js';
 
 const FULL_SYNC: SyncOptions = {
@@ -158,7 +159,7 @@ interface HarnessOptions {
   branches?: AiaoRxBranch[];
   clientId?: string;
   batchChanges?: RemoteChange[];
-  fallbackChanges?: (...args: Parameters<PullChanges>) => RemoteChange[];
+  fallbackChanges?: (...args: Parameters<PullChanges>) => RemoteChange[] | Promise<RemoteChange[]>;
   useBatch?: boolean;
   /** 应用事务落在哪一套业务表上，不给就是主表集 */
   tableSet?: WorktreeTableSet;
@@ -687,6 +688,30 @@ describe('pullBatch 生产路径', () => {
 
     // 只能消费全局排序后的前 limit 条（main 的 1/2），水位不得跳到 feature 的 101
     expect(harness.syncRecords[0]?.lastPullRemoteChangeId).toBe(2);
+  });
+
+  // 降级路径上每条分支一次请求，各自一个快照：main 读完之后、feature 取快照之前别人先后提交了 101 与 102
+  it('降级路径：两条分支的读取之间有人提交，水位线推过去的变更一条都不漏', async () => {
+    const late = (id: number, branchId: string) =>
+      createRemoteChange({ id, entity: 'PullBatchParent', entityId: `p-${id}`, branchId });
+    const { read } = createRacingBranchLog({
+      firstBranch: 'main',
+      late: [late(101, 'main'), late(102, 'feature')]
+    });
+    const harness = createHarness({
+      entities: [PullBatchParent],
+      syncRecords: [createSyncRecord('PullBatchParent', 'feature', 100)],
+      branchId: 'feature',
+      branches: [createBranch('feature', 'main'), createBranch('main', null)],
+      useBatch: false,
+      fallbackChanges: (sinceId, limit, _entities, _filter, ancestorBranchId) => read(sinceId, limit, ancestorBranchId)
+    });
+
+    const first = await pullBatch(harness.vm, { limit: 10 });
+    const second = await pullBatch(harness.vm, { limit: 10 });
+
+    expect(first.pulled + second.pulled).toBe(2);
+    expect(harness.syncRecords[0]?.lastPullRemoteChangeId).toBe(102);
   });
 
   it('falls back to every repository and ancestor branch when batch pull is unavailable', async () => {

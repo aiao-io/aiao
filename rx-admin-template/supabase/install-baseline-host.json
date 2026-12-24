@@ -1,0 +1,919 @@
+{
+  "$comment": "宿主模式（装进已有业务的库）安装集核对的基线：协作包装上之后，public 与 rx_team 里多出来或改掉的函数、表与视图、触发器、策略与角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。由 install-host.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
+  "functions": {
+    "admin_audit_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text, p_thread_id text, p_actions text[], p_actor_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_branch_overview(p_team_id text, p_app_id text, p_task_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_change_counts(p_team_id text, p_app_id text, p_commit_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_changes(p_team_id text, p_app_id text, p_commit_ids text[], p_record_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_history(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_lineage(p_team_id text, p_app_id text, p_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_path_page(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_invitation_preview(p_team_id text, p_invitation_id text, p_token_hash text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_notice_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_pr_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_review_inbox(p_team_id text, p_app_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_shared_records(p_team_id text, p_app_id text, p_record_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_task_page(p_team_id text, p_app_id text, p_owner_id text, p_before bigint, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_caller_grants()": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team.commit_event(p_team_id text, p_ref text)": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_team.commit_writer(p_team_id text, p_user_id text)": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team.ensure_team(p_team_id text, p_name text, p_admin_user_id text, p_admin_email text)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_team.invitation_permissions_allowed()": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_team.members_changed()": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_team.pull_event(p_team_id text, p_kinds text[], p_ids text[])": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team.pull_lock(p_team_id text)": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team.pull_members(p_team_id text, p_user_ids text[])": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team.send(p_team_id text, p_event text, p_payload jsonb)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_team.set_member_rules(p_team_id text, p_last_admin_permissions text[], p_invitation_permission_sets jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_team.trunk_page(p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb)": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team_commit_page(p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_invitations(p_team_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_leave(p_team_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_members(p_team_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    }
+  },
+  "memberGuards": {
+    "rx_team.invitations.admin_invitations_decline_usable": {
+      "definition": "CREATE TRIGGER admin_invitations_decline_usable BEFORE UPDATE OF state ON rx_team.invitations FOR EACH ROW WHEN (((old.state = 'pending'::text) AND (new.state = 'declined'::text))) EXECUTE FUNCTION admin_private.invitation_decline_usable()",
+      "functionDigest": "9dcaef77f75fb7d2c86734e9d70fb6d7"
+    },
+    "rx_team.invitations.admin_invitations_events": {
+      "definition": "CREATE TRIGGER admin_invitations_events AFTER INSERT OR UPDATE ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_events()",
+      "functionDigest": "c0823580b7f99d7073722329b3292c4b"
+    },
+    "rx_team.invitations.admin_invitations_order": {
+      "definition": "CREATE TRIGGER admin_invitations_order BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_order()",
+      "functionDigest": "d0813a87215ed703ca694f9bbdd679e0"
+    },
+    "rx_team.invitations.invitations_permission_sets": {
+      "definition": "CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed()",
+      "functionDigest": "c95d66cdafaf74f9d82c5dd16a4cd513"
+    },
+    "rx_team.members.admin_members_events": {
+      "definition": "CREATE TRIGGER admin_members_events AFTER UPDATE ON rx_team.members FOR EACH ROW WHEN ((old.generation IS DISTINCT FROM new.generation)) EXECUTE FUNCTION admin_private.member_events()",
+      "functionDigest": "b7da4c229be4b5123b0c3e62dfacaa5f"
+    },
+    "rx_team.members.admin_members_leave_verified": {
+      "definition": "CREATE TRIGGER admin_members_leave_verified BEFORE UPDATE OF active ON rx_team.members FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION admin_private.member_leave_verified()",
+      "functionDigest": "57f02cf20454e47630b5cb698e9496da"
+    },
+    "admin_private.admitted_by_host()": {
+      "definition": "FUNCTION admin_private.admitted_by_host() RETURNS boolean",
+      "functionDigest": "7ea3939b1ed98a27d49d25bb6d4be621"
+    },
+    "admin_private.broadcast(text,text,jsonb)": {
+      "definition": "FUNCTION admin_private.broadcast(p_team_id text, p_app_id text, p_payload jsonb) RETURNS void",
+      "functionDigest": "70a971269dab0f83ae66d58373f79fc6"
+    },
+    "admin_private.host_owned_team(text)": {
+      "definition": "FUNCTION admin_private.host_owned_team(p_team_id text) RETURNS boolean",
+      "functionDigest": "191b63bed4c55f486ea026aa76c1b96f"
+    },
+    "admin_private.installed_in_host_mode()": {
+      "definition": "FUNCTION admin_private.installed_in_host_mode() RETURNS boolean",
+      "functionDigest": "bf97848f36205321624294c59b7aa696"
+    },
+    "admin_private.mask_email(text)": {
+      "definition": "FUNCTION admin_private.mask_email(p_email text) RETURNS text",
+      "functionDigest": "e0ee21e4fbc6dc8dfe9622e8ee611ae3"
+    },
+    "admin_private.member_email(text,text)": {
+      "definition": "FUNCTION admin_private.member_email(p_team_id text, p_user_id text) RETURNS text",
+      "functionDigest": "2f31fd94c83197d36898d3ada2f93c31"
+    },
+    "admin_private.owned_work(text,text,text)": {
+      "definition": "FUNCTION admin_private.owned_work(p_team_id text, p_app_id text, p_user_id text) RETURNS TABLE(branches bigint, requests bigint)",
+      "functionDigest": "dc69bac9e53a0a2103e3894a55be570c"
+    },
+    "admin_private.publish_team_event(text,text,text,text,jsonb,jsonb)": {
+      "definition": "FUNCTION admin_private.publish_team_event(p_team_id text, p_app_id text, p_actor text, p_action text, p_details jsonb, p_notices jsonb) RETURNS void",
+      "functionDigest": "dda76f84fbdeaf4314a83ffaa94b1618"
+    },
+    "admin_private.require_admitted()": {
+      "definition": "FUNCTION admin_private.require_admitted() RETURNS void",
+      "functionDigest": "3db3a829e5c76c50204dc81f9ce19012"
+    },
+    "admin_private.role_of(text[])": {
+      "definition": "FUNCTION admin_private.role_of(p_permissions text[]) RETURNS text",
+      "functionDigest": "fdca12b2ae6aa792e4037b62ca6263b6"
+    },
+    "admin_private.team_managers(text)": {
+      "definition": "FUNCTION admin_private.team_managers(p_team_id text) RETURNS text[]",
+      "functionDigest": "28508c286ab0d6c39f12b30b288306ed"
+    },
+    "admin_private.team_operation()": {
+      "definition": "FUNCTION admin_private.team_operation() RETURNS text",
+      "functionDigest": "2fd85db660c7c8e57b3ff7ddc9d52203"
+    },
+    "admin_private.team_workspaces(text)": {
+      "definition": "FUNCTION admin_private.team_workspaces(p_team_id text) RETURNS SETOF text",
+      "functionDigest": "1fa68daaa5bf578e77f15165b0ea89ca"
+    }
+  },
+  "overrides": {
+    "admin_private.caller_verified()": "0fee7929cf1591bcd8297b17daf63dd0",
+    "admin_private.invitation_preview_admitted(p_team_id text)": "5a47775a003bc063df0545d85ab810d3",
+    "rx_caller_grants()": "0cbe75e19691618f10995edfdc0735cf",
+    "rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)": "8f3a4ce17797a19be44455a913b06483"
+  },
+  "policies": {
+    "public.admin_audit:admin_audit_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "eb3524e62850e3fbfd0aa3a0b203be62",
+      "check": null
+    },
+    "public.admin_audit:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_changes:admin_changes_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "b02f7eed5676796cc96dbfcd2aa0c689",
+      "check": null
+    },
+    "public.admin_changes:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_workspace_versions:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_workspace_versions:admin_workspace_versions_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "b02f7eed5676796cc96dbfcd2aa0c689",
+      "check": null
+    },
+    "realtime.messages:rx_team_presence": {
+      "command": "INSERT",
+      "roles": ["authenticated"],
+      "using": null,
+      "check": "62012de4e3d35a354d604ea691508209"
+    },
+    "realtime.messages:rx_team_receive": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "03b58f4e78f8a3d250215258c7ac8ae3",
+      "check": null
+    },
+    "rx_team.audit:audit_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.candidates:candidates_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.commit_changes:commit_changes_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.commit_operations:commit_operations_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.commits:commits_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.pull_operations:pull_operations_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.pulls:pulls_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.records:records_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.refs:refs_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.reviews:reviews_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.schema_versions:schema_versions_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.trunk_commits:trunk_commits_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "rx_team.workbenches:workbenches_commands": {
+      "command": "ALL",
+      "roles": ["rx_team_commands"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    }
+  },
+  "registrations": {},
+  "relations": {
+    "admin_audit": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": ["INSERT"]
+      }
+    },
+    "admin_audit_events": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_audit_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_candidates": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_changes": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": ["INSERT"]
+      }
+    },
+    "admin_comments": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_commits": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_invitations": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_members": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_notifications": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_prs": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_receipts": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_reviews": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_schemas": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_task_comparisons": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_tasks": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_threads": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_workspace_versions": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": ["SELECT"]
+      }
+    },
+    "admin_workspaces": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.audit": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.audit_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.candidates": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.commit_changes": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.commit_operations": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT", "UPDATE", "DELETE"],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE", "DELETE"]
+      }
+    },
+    "rx_team.commits": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.commits_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.invitations": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.invitations_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.members": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.members_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.pull_operations": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT", "UPDATE", "DELETE"],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE", "DELETE"]
+      }
+    },
+    "rx_team.pulls": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT", "UPDATE"],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE"]
+      }
+    },
+    "rx_team.pulls_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.records": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT", "UPDATE", "DELETE"],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE", "DELETE"]
+      }
+    },
+    "rx_team.refs": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT", "UPDATE"],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE"]
+      }
+    },
+    "rx_team.reviews": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.reviews_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.schema_versions": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.teams": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_team.trunk_commits": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT"],
+        "admin_collaboration": ["SELECT", "INSERT"]
+      }
+    },
+    "rx_team.workbenches": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": ["SELECT", "INSERT", "UPDATE"],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE"]
+      }
+    },
+    "rx_team_refs": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    }
+  },
+  "roles": {
+    "admin_collaboration": {
+      "inherit": false,
+      "bypassRls": false,
+      "superuser": false,
+      "memberOf": ["rx_team_commands (inherit)"]
+    },
+    "rx_team_commands": {
+      "inherit": true,
+      "bypassRls": false,
+      "superuser": false,
+      "memberOf": []
+    }
+  },
+  "triggers": {
+    "admin_audit_events.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_candidates.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_comments.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_commits.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_invitations.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_members.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_notifications.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_prs.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_receipts.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_reviews.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_schemas.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_task_comparisons.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_tasks.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_threads.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_workspaces.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "rx_team.invitations.admin_invitations_decline_usable": {
+      "function": "admin_private.invitation_decline_usable()",
+      "type": 19,
+      "enabled": true
+    },
+    "rx_team.invitations.admin_invitations_events": {
+      "function": "admin_private.invitation_events()",
+      "type": 21,
+      "enabled": true
+    },
+    "rx_team.invitations.admin_invitations_order": {
+      "function": "admin_private.invitation_order()",
+      "type": 23,
+      "enabled": true
+    },
+    "rx_team.invitations.invitations_permission_sets": {
+      "function": "rx_team.invitation_permissions_allowed()",
+      "type": 23,
+      "enabled": true
+    },
+    "rx_team.members.admin_members_events": {
+      "function": "admin_private.member_events()",
+      "type": 17,
+      "enabled": true
+    },
+    "rx_team.members.admin_members_leave_verified": {
+      "function": "admin_private.member_leave_verified()",
+      "type": 19,
+      "enabled": true
+    },
+    "rx_team.members.members_broadcast": {
+      "function": "rx_team.members_changed()",
+      "type": 29,
+      "enabled": true
+    },
+    "rx_team_refs.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    }
+  }
+}

@@ -4,7 +4,8 @@
  * @remarks
  * 判定只比编号：应用内置的编号（三端 `entities/workbench-entities.ts` 的 `WORKBENCH_SCHEMA_VERSION`，挂载时经
  * `CollaborationOptions.schemaVersion` 交进来）与工作台登记的编号（团队页的 `schemaVersion`，离线时取上次在线读到的）。
- * 应用较新时停推送、工作台副本以只读打开（写入口停用）；应用较旧时停拉取、首次载入同样停下。停用原因在停用原因表的
+ * 应用较新时停推送、工作台副本以只读打开（写入口停用）；应用较旧时停拉取、首次载入同样停下；更新的应用可写地打开过同一份副本时，旧应用也
+ * 以只读打开（ADMIN-US-292 AC#8）。停用原因在停用原因表的
  * `schema-mismatch` 一行（`sync-reasons.ts`），这里只给方向与两处说明。
  */
 import { alert, button, element } from './elements.js';
@@ -36,6 +37,9 @@ export function schemaDirection(app: number | null, workbench: number | null): S
   return app > workbench ? 'app-newer' : 'app-older';
 }
 
+/** 旧应用要导入新版本时的说明（中文原文）：拉取的停用原因、首次载入、打开分支、重新载入与导入都用它。 */
+export const staleAppMessage = '应用有更新，刷新页面后可用';
+
 /** 常驻说明条的文案（中文原文，经 `tx()` 翻译）。 */
 const noticeTexts: Readonly<Record<Exclude<SchemaDirection, 'ok'>, string>> = {
   'app-newer': '工作台的数据模式待升级，暂时只能浏览：部署方升级完成后自动恢复，未推送的修改会保留',
@@ -56,20 +60,44 @@ export function schemaNotice(direction: SchemaDirection): HTMLElement | null {
   return node;
 }
 
+/** 「刷新页面」按钮。 */
+const reloadButton = (reload: () => void): HTMLElement =>
+  button('刷新页面', reload, false, { tone: 'primary', size: 'xs', testid: 'schema-reload' });
+
+/** 一句说明加「刷新页面」按钮的提示条。 */
+function reloadAlert(text: string, reload: () => void): HTMLElement {
+  const content = element('div', '', 'flex flex-wrap items-center gap-3');
+  content.append(element('p', text, 'min-w-0 flex-1'), reloadButton(reload));
+  return alert(content, 'warning');
+}
+
 /**
- * 旧标签页的刷新提示（`schema-reload-prompt`）：同一浏览器里另一个标签页载入了内置编号更高的应用。新旧两个应用同时连着同一份本机副本时
- * 旧页是否安全没有验证，提示要求先刷新再继续编辑。
+ * 副本已由更新的应用打开过时的常驻说明条（ADMIN-US-292 AC#8）：接替 {@link schemaNotice} 与 {@link schemaReloadPrompt}，testid 与方向同
+ * 前者，另带 `data-superseded`。
+ *
+ * @param reload - 「刷新页面」按钮的动作
+ * @returns 说明条
+ */
+export function supersededNotice(reload: () => void): HTMLElement {
+  const node = reloadAlert(
+    '新版应用已打开过此设备上的工作台副本，这个页面还是旧版应用，只能浏览和推送：刷新页面后继续编辑，未推送的修改会保留',
+    reload
+  );
+  node.dataset['testid'] = 'workbench-schema-notice';
+  node.dataset['direction'] = 'app-older';
+  node.dataset['superseded'] = 'true';
+  return node;
+}
+
+/**
+ * 旧标签页的刷新提示（`schema-reload-prompt`）：同一浏览器里另一个标签页载入了内置编号更高的应用。它可写地打开同一份副本之后，本页转为
+ * 只读（{@link supersededNotice}）；在那之前只提示先刷新。
  *
  * @param reload - 「刷新页面」按钮的动作
  * @returns 提示条
  */
 export function schemaReloadPrompt(reload: () => void): HTMLElement {
-  const content = element('div', '', 'flex flex-wrap items-center gap-3');
-  content.append(
-    element('p', '另一个标签页已载入新版应用：请先刷新本页再继续编辑', 'min-w-0 flex-1'),
-    button('刷新页面', reload, false, { tone: 'primary', size: 'xs', testid: 'schema-reload' })
-  );
-  const node = alert(content, 'warning');
+  const node = reloadAlert('另一个标签页已载入新版应用：请先刷新本页再继续编辑', reload);
   node.dataset['testid'] = 'schema-reload-prompt';
   return node;
 }

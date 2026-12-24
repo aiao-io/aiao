@@ -1,3 +1,4 @@
+import { TeamCommitError, type TeamCommitVerifier } from '@aiao/rx-plugin-team/server';
 import {
   createSupabaseJwtVerifier,
   SupabaseJwtError,
@@ -102,6 +103,68 @@ export function createIdentities(options: {
         throw collaborationError(error);
       });
       return { id: session.sub, email: session.email ?? '', verified: true };
+    }
+  };
+}
+
+/**
+ * 宿主自己的令牌校验（{@link RuntimeOptions.verifier}）：服务不能持有签名密钥、令牌交给别处验（例如 PostgREST）时给出它。
+ *
+ * @remarks
+ * 两侧命令入口的每个请求都调用一次。校验通过时交回会话身份；不通过时抛出 {@link TokenRejection}（同步抛出或拒绝都可以），由入口换成对应的状态。
+ * 抛出别的错误是校验自己出了问题：入口按 500 回应并上报，不当成令牌无效。
+ */
+export interface HostVerifier {
+  verify(token: string): Promise<{ readonly sub: string; readonly email?: string }>;
+}
+/** 宿主拒绝一个令牌的原因：令牌无效（401）、令牌有效但账号不能用这个应用（403）、暂时无法判定（503，客户端按原请求重试）。 */
+export type TokenRejectionReason = 'invalid' | 'forbidden' | 'unavailable';
+/** {@link HostVerifier} 拒绝一个令牌时抛出。 */
+export class TokenRejection extends Error {
+  constructor(readonly reason: TokenRejectionReason) {
+    super(`Token rejected: ${reason}`);
+    this.name = 'TokenRejection';
+  }
+}
+const rejections = {
+  invalid: { code: 'unauthenticated', message: '会话已失效，请重新登录' },
+  forbidden: { code: 'forbidden', message: '此账号不能使用管理后台' },
+  unavailable: { code: 'unavailable', message: '服务暂时不可用，请稍后按原请求重试' }
+} as const;
+
+/**
+ * 调用宿主的校验，把 {@link TokenRejection} 换成 `refusal` 建出的错误，别的错误原样上抛。
+ * 用 `await` 而不是 `.catch()`：`verify` 可以不是 async 函数，那时拒绝是同步抛出的。
+ */
+async function verifyByHost(
+  verifier: HostVerifier,
+  token: string,
+  refusal: (rejection: (typeof rejections)[TokenRejectionReason]) => Error
+): ReturnType<HostVerifier['verify']> {
+  try {
+    return await verifier.verify(token);
+  } catch (error) {
+    if (!(error instanceof TokenRejection)) throw error;
+    throw refusal(rejections[error.reason]);
+  }
+}
+
+/** 宿主的令牌校验换成 Admin 命令入口用的身份校验。 */
+export function hostIdentities(verifier: HostVerifier): Identities {
+  return {
+    async verify(token) {
+      const session = await verifyByHost(verifier, token, ({ code, message }) => new CollaborationError(code, message));
+      return { id: session.sub, email: session.email ?? '', verified: true };
+    }
+  };
+}
+
+/** 宿主的令牌校验换成平台命令入口（`teamCommitHandler()`）用的那一种。 */
+export function hostTeamVerifier(verifier: HostVerifier): TeamCommitVerifier {
+  return {
+    async verify(token) {
+      const session = await verifyByHost(verifier, token, ({ code, message }) => new TeamCommitError(code, message));
+      return { sub: session.sub };
     }
   };
 }

@@ -2,7 +2,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
 import { workbenchCopy } from './device-copy.js';
-import { AuthSession, authSession } from './session.js';
+import { AuthSession, authSession, registerAuthSession } from './session.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
 import { memoryStorage } from './team.testing.js';
 
@@ -49,7 +49,7 @@ function create(
   base = '/test',
   config = vi.fn(async () => ({ supabaseUrl: 'http://auth.test', supabaseKey: 'public' }))
 ) {
-  const session = new AuthSession(base, config);
+  const session = new AuthSession(base, { loadConfig: config });
   sessions.push(session);
   const events: string[] = [];
   session.addEventListener('identity', () => events.push(session.user?.id ?? 'none'));
@@ -129,6 +129,51 @@ describe('全局登录会话', () => {
       code: 'invalid',
       message: '验证码已过期或无效，请重新获取'
     });
+  });
+  it('任意登录方式：signIn() 等平台会话层确认身份之后才返回，成功后清掉提示', async () => {
+    const { auth, session: supabaseSession } = authClient();
+    auth.getSession.mockResolvedValueOnce({ data: { session: null as unknown as Session }, error: null });
+    const { session } = create();
+    await session.initialize();
+    expect(session.user).toBeNull();
+    session.notify('上一次的提示', 'error');
+    const signInWithPassword = vi.fn(async () => ({ data: { session: supabaseSession }, error: null }));
+    await session.signIn(signInWithPassword);
+    expect(signInWithPassword).toHaveBeenCalledWith(auth);
+    expect(session.user?.id).toBe('alice');
+    expect(session.message).toBe('');
+  });
+  it('signIn() 失败时原样抛出登录方式的错误，不建立身份；初始化之前调用按未配置拒绝', async () => {
+    const { auth } = authClient();
+    auth.getSession.mockResolvedValueOnce({ data: { session: null as unknown as Session }, error: null });
+    const { session } = create();
+    await expect(session.signIn(vi.fn())).rejects.toMatchObject({ code: 'configuration' });
+    await session.initialize();
+    const refused = Object.assign(new Error('Invalid login credentials'), { code: 'invalid_credentials' });
+    await expect(session.signIn(async () => ({ data: { session: null }, error: refused }))).rejects.toThrow(
+      'Invalid login credentials'
+    );
+    expect(session.user).toBeNull();
+  });
+  it('可以传入建客户端的函数：平台统一登录的 SDK 建的客户端由会话层持有，不再另建一个', async () => {
+    const { auth } = authClient();
+    const createClientOf = vi.fn(() => ({ auth }) as unknown as ReturnType<typeof createClient>);
+    const session = new AuthSession('/test', {
+      loadConfig: async () => ({ supabaseUrl: 'http://auth.test', supabaseKey: 'public' }),
+      createClient: createClientOf
+    });
+    sessions.push(session);
+    await session.initialize();
+    expect(createClientOf).toHaveBeenCalledWith('http://auth.test', 'public', expect.anything());
+    expect(createClient).not.toHaveBeenCalled();
+    expect(session.user?.id).toBe('alice');
+  });
+  it('应用启动时登记自己建的会话，authSession() 之后都取到它；已经有了再登记就报错，不会出现两个会话', () => {
+    const session = new AuthSession('/registered');
+    sessions.push(session);
+    registerAuthSession(session);
+    expect(authSession('/registered')).toBe(session);
+    expect(() => registerAuthSession(new AuthSession('/registered'))).toThrow(/already/);
   });
   it('清理设备数据前可先运行退出检查，拒绝时不触碰数据', async () => {
     authClient();
@@ -469,6 +514,69 @@ describe('缓存的公开配置', () => {
       .fn()
       .mockRejectedValue(new CollaborationError('configuration', '协作服务尚未配置或响应格式不正确'));
     await expect(create('/test', misconfigured).session.initialize()).rejects.toMatchObject({ code: 'configuration' });
+  });
+
+  /** 用宿主自己的 `loadConfig` 冷启动一次；此设备已缓存过公开配置，alice 的本机身份没过期，Auth 也连不上。 */
+  async function coldStart(loadConfig: () => Promise<never>) {
+    authClient('alice');
+    await create().session.initialize();
+    const { auth } = authClient('alice');
+    auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 })
+    } as never);
+    const session = new AuthSession('/test', { loadConfig });
+    sessions.push(session);
+    return session;
+  }
+  // 各浏览器断网、超时与中止时 fetch 实际抛出的错误；Safari 对 AbortSignal.timeout() 也抛 AbortError
+  it.each([
+    ['Chromium 断网', new TypeError('Failed to fetch')],
+    ['Firefox 断网', new TypeError('NetworkError when attempting to fetch resource.')],
+    ['Safari 断网', new TypeError('Load failed')],
+    ['AbortSignal.timeout() 到时', new DOMException('signal timed out', 'TimeoutError')],
+    ['Safari 的超时与 AbortController 中止', new DOMException('Fetch is aborted', 'AbortError')]
+  ])('宿主自己的 loadConfig 直接用 fetch，连不上时同样沿用缓存的公开配置：%s', async (_name, error) => {
+    const session = await coldStart(() => Promise.reject(error));
+    await session.initialize();
+    expect([session.user?.id, session.online]).toEqual(['alice', false]);
+  });
+  it('宿主自己的 loadConfig 不是 async、同步抛出 unavailable 时也沿用缓存', async () => {
+    const session = await coldStart(() => {
+      throw new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试');
+    });
+    await session.initialize();
+    expect([session.user?.id, session.online]).toEqual(['alice', false]);
+  });
+  it.each([
+    ['宿主代码的错误', new TypeError("Cannot read properties of undefined (reading 'supabaseUrl')")],
+    ['地址写错', new TypeError("Failed to execute 'fetch' on 'Window': Failed to parse URL from http://")],
+    ['答复不是 JSON', new SyntaxError('Unexpected token \'<\', "<!doctype "... is not valid JSON')],
+    ['带 HTTP 状态的答复', Object.assign(new Error('Forbidden'), { status: 403 })]
+  ])('有缓存也不掩盖别的错误，原样抛出：%s', async (_name, error) => {
+    const session = await coldStart(() => Promise.reject(error));
+    await expect(session.initialize()).rejects.toBe(error);
+  });
+  // 配置接口答复 JSON `null`，或实现里漏了 return：连得上，不能当成连不上
+  describe.each([
+    ['null', null],
+    ['undefined', undefined]
+  ])('宿主自己的 loadConfig 交回 %s', (_name, value) => {
+    const empty = async () => value as never;
+    it('有缓存也按「未配置」拒绝，不改用缓存', async () => {
+      const session = await coldStart(empty);
+      await expect(session.initialize()).rejects.toMatchObject({ code: 'configuration' });
+    });
+    it('没有缓存时按「未配置」拒绝，不报「首次使用需要联网登录」', async () => {
+      const session = new AuthSession('/test', { loadConfig: empty });
+      sessions.push(session);
+      await expect(session.initialize()).rejects.toMatchObject({ code: 'configuration' });
+      expect(localStorage.getItem(CONFIG_KEY)).toBeNull();
+    });
+  });
+  it('连不上而此设备没有缓存的公开配置：原样抛出 loadConfig 的错误', async () => {
+    const error = new TypeError('Failed to fetch');
+    await expect(create('/test', vi.fn().mockRejectedValue(error)).session.initialize()).rejects.toBe(error);
   });
 });
 

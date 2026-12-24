@@ -5,6 +5,7 @@ import {
   compactChanges,
   declareTrustedWrite,
   getAiaoRxChangeKey,
+  isDurabilityLostError,
   isEntityMatchWhere,
   LWWConflictResolver,
   MAIN_BRANCH_ID,
@@ -32,6 +33,8 @@ import {
   type BucketScope
 } from './bucketed-scope-cleanup.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
+import { commitAndRecord, isStorageNotWritableError } from './committed-transaction.js';
+import { pullLineagePage } from './pull-ancestor-changes.js';
 import {
   countActions,
   createConflictActionEntries,
@@ -80,6 +83,8 @@ interface BucketScopeTally {
 interface ScopedBatchResult {
   progress: AiaoRxSyncBucketProgress;
   applied: number;
+  /** 压缩掉的条数；快照不计 */
+  compacted: number;
   conflictsResolved: number;
   blocked: AiaoRxBucketCleanupBlockedError | undefined;
 }
@@ -212,7 +217,7 @@ async function pullBucketedRepository(
   // 入口已核对身份，快照和增量各在落库前复核。授权查询若导致删除，也必须在删除前复核。
   if (revoked.length) await sm.verifyRemoteBackend();
   for (const progress of revoked) {
-    totals.applied += await removeRetiredScope(retired, progress, failures);
+    await removeRetiredScope(retired, progress, totals, failures);
   }
 
   // 一个分区失败不挡其他分区；失败之前已提交的那些照样计入
@@ -255,18 +260,26 @@ async function pullBucketedRepository(
   );
   if (outdated.length) await sm.verifyRemoteBackend();
   for (const progress of outdated) {
-    totals.applied += await removeRetiredScope(retired, progress, failures);
+    await removeRetiredScope(retired, progress, totals, failures);
   }
 
   // 每次都记下拉取时间，进度总有落库
   const now = new Date();
-  await localAdapter.transaction(async executor => {
-    const repository = executor.getRepository(AiaoRxSync);
-    await repository.update(repoSync, {
-      lastPulledAt: now,
-      updatedAt: now
+  try {
+    await localAdapter.transaction(async executor => {
+      const repository = executor.getRepository(AiaoRxSync);
+      await repository.update(repoSync, {
+        lastPulledAt: now,
+        updatedAt: now
+      });
     });
-  });
+  } catch (error) {
+    // 写不进持久存储、前面又有提交了的：抛出去就把已提交的那些一起丢了，只记成失败
+    const lost = [error, ...failures.map(failure => failure.error)].some(isDurabilityLostError);
+    const refusedAfterCommit = isStorageNotWritableError(error) && totals.applied > 0;
+    if (!lost && !refusedAfterCommit) throw error;
+    failures.push({ repository, error: toError(error) });
+  }
 
   return {
     repository,
@@ -284,9 +297,7 @@ async function pullBucketedRepository(
 }
 
 /**
- * 清掉一个不再拉取的作用域（分区被撤销，或换了同步规则）
- *
- * @returns 从本机删掉了几行
+ * 清掉一个不再拉取的作用域（分区被撤销，或换了同步规则），从本机删掉的行计进 `totals`
  *
  * @remarks
  * 还被本地别的行引用的行留下，连同作用域的进度行：下一次拉取再清。留下的原因与清理时的其他错误都只记进
@@ -296,8 +307,9 @@ async function pullBucketedRepository(
 async function removeRetiredScope(
   context: RetiredScopeContext,
   progress: AiaoRxSyncBucketProgress,
+  totals: BucketScopeTally,
   failures: PullFailure[]
-): Promise<number> {
+): Promise<void> {
   const { namespace, entity } = context.repository;
   const scope: BucketScope = {
     namespace,
@@ -307,29 +319,30 @@ async function removeRetiredScope(
     filterFingerprint: progress.filterFingerprint
   };
   try {
-    const removal = await removeBucketScope(
+    await removeBucketScope(
       context.localAdapter,
       context.entities,
       context.EntityType,
       context.repoSync,
       scope,
-      progress
+      progress,
+      ({ removed, blocked }) => {
+        totals.applied += removed;
+        if (blocked) failures.push({ repository: context.repository, error: blocked });
+      }
     );
-    if (removal.blocked) failures.push({ repository: context.repository, error: removal.blocked });
-    return removal.removed;
   } catch (error) {
     failures.push({ repository: context.repository, error: toError(error) });
-    return 0;
   }
 }
 
-/** 记下提交了的一批，交回落库之后的进度 */
-function recordBatch(tally: BucketScopeTally, result: ScopedBatchResult): AiaoRxSyncBucketProgress {
+/** 记下提交了的一批 */
+function recordBatch(tally: BucketScopeTally, result: ScopedBatchResult): void {
   tally.applied += result.applied;
+  tally.compacted += result.compacted;
   tally.conflictsResolved += result.conflictsResolved;
   if (result.blocked) tally.blocked.push(result.blocked);
   tally.snapshotComplete = result.progress.snapshotComplete;
-  return result.progress;
 }
 
 /**
@@ -368,8 +381,15 @@ async function pullBucketScope(
     current: AiaoRxSyncBucketProgress
   ): Promise<AiaoRxBucketCleanupBlockedError | undefined> => {
     tally.snapshotComplete = false;
-    const removal = await removeBucketScope(localAdapter, entities, EntityType, repoSync, scope, current);
-    tally.applied += removal.removed;
+    const removal = await removeBucketScope(
+      localAdapter,
+      entities,
+      EntityType,
+      repoSync,
+      scope,
+      current,
+      ({ removed }) => (tally.applied += removed)
+    );
     return removal.blocked;
   };
 
@@ -419,20 +439,18 @@ async function pullBucketScope(
   if (snapshot) {
     tally.pulled += snapshot.rows.length;
     tally.records.addStandalone(snapshot.rows.length);
-    progress = recordBatch(
+    progress = await applyScopedSnapshot(
       tally,
-      await applyScopedSnapshot(
-        sm,
-        localAdapter,
-        EntityType,
-        repoSync,
-        scope,
-        progress,
-        snapshot.rows,
-        !snapshot.hasMore,
-        filter,
-        conflictResolver
-      )
+      sm,
+      localAdapter,
+      EntityType,
+      repoSync,
+      scope,
+      progress,
+      snapshot.rows,
+      !snapshot.hasMore,
+      filter,
+      conflictResolver
     );
     if (!snapshot.hasMore || !options.fetchAll) {
       tally.hasMore = snapshot.hasMore;
@@ -454,7 +472,8 @@ async function pullBucketScope(
       tally.pulled += rows.length;
       tally.records.addStandalone(rows.length);
       const snapshotComplete = rows.length < (options.limit ?? 1000);
-      const result = await applyScopedSnapshot(
+      progress = await applyScopedSnapshot(
+        tally,
         sm,
         localAdapter,
         EntityType,
@@ -466,7 +485,6 @@ async function pullBucketScope(
         filter,
         conflictResolver
       );
-      progress = recordBatch(tally, result);
       // 与增量同口径：没要 fetchAll 就只拉这一页、以 hasMore 告知。进度已随这一页落库，下一次从这页最后一个 id 接着拉
       if (!snapshotComplete && !options.fetchAll) {
         tally.hasMore = true;
@@ -491,7 +509,8 @@ async function pullBucketScope(
 
       if (!prefetched) await sm.verifyRemoteBackend();
       prefetched = undefined;
-      const result = await applyScopedChanges(
+      progress = await applyScopedChanges(
+        tally,
         sm,
         localAdapter,
         EntityType,
@@ -502,8 +521,6 @@ async function pullBucketScope(
         filter,
         conflictResolver
       );
-      tally.compacted += result.compacted;
-      progress = recordBatch(tally, result);
       cursor = progress.cursor;
     } while (tally.hasMore && options.fetchAll);
   } catch (error) {
@@ -512,7 +529,8 @@ async function pullBucketScope(
   }
 }
 
-async function pullScopedAncestorChanges(
+/** 拉一个分区在游标之后的下一页增量：血缘上每条分支各读，共用一个游标（{@link pullLineagePage}） */
+function pullScopedAncestorChanges(
   remoteAdapter: BucketedRemoteAdapter,
   sinceId: number,
   limit: number,
@@ -520,18 +538,17 @@ async function pullScopedAncestorChanges(
   branchIds: readonly string[],
   filter: RuleGroup | undefined
 ): Promise<RemoteChange[]> {
-  const changes = await Promise.all(
-    branchIds.map(branchId =>
-      remoteAdapter.pullBucketChanges(sinceId, limit, scope.namespace, scope.entity, scope.bucket, filter, branchId)
-    )
+  return pullLineagePage(
+    (branchId, afterId) =>
+      remoteAdapter.pullBucketChanges(afterId, limit, scope.namespace, scope.entity, scope.bucket, filter, branchId),
+    sinceId,
+    limit,
+    branchIds
   );
-  return changes
-    .flat()
-    .sort((left, right) => left.id - right.id)
-    .slice(0, limit);
 }
 
 async function applyScopedSnapshot(
+  tally: BucketScopeTally,
   sm: SyncManager,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
@@ -542,10 +559,11 @@ async function applyScopedSnapshot(
   snapshotComplete: boolean,
   filter: RuleGroup | undefined,
   conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>
-): Promise<ScopedBatchResult> {
+): Promise<AiaoRxSyncBucketProgress> {
   const changes = rows.map(row => snapshotRowToChange(scope, row, progress.snapshotPoint));
   const lastRow = changes.at(-1);
   return applyScopedBatch(
+    tally,
     sm,
     localAdapter,
     EntityType,
@@ -565,6 +583,7 @@ async function applyScopedSnapshot(
 }
 
 async function applyScopedChanges(
+  tally: BucketScopeTally,
   sm: SyncManager,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
@@ -574,8 +593,9 @@ async function applyScopedChanges(
   changes: RemoteChange[],
   filter: RuleGroup | undefined,
   conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>
-): Promise<ScopedBatchResult & { compacted: number }> {
+): Promise<AiaoRxSyncBucketProgress> {
   return applyScopedBatch(
+    tally,
     sm,
     localAdapter,
     EntityType,
@@ -593,7 +613,13 @@ async function applyScopedChanges(
   );
 }
 
+/**
+ * 落库一批，提交之后记进 `tally`
+ *
+ * @returns 落库之后的进度
+ */
 async function applyScopedBatch(
+  tally: BucketScopeTally,
   sm: SyncManager,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
@@ -609,142 +635,147 @@ async function applyScopedBatch(
     isSnapshot: boolean;
   },
   conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>
-) {
+): Promise<AiaoRxSyncBucketProgress> {
   const normalizedChanges = normalizeScopedChanges(changes, filter);
-  return localAdapter.transaction(async executor => {
-    // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，游标也不动（US-314 B1.4）
-    assertSyncOnMainCheckout(executor.tableSet, 'pullRepository');
-    const changeRepository = executor.getRepository(AiaoRxChange);
-    const progressRepository = executor.getRepository(AiaoRxSyncBucketProgress);
-    const rowRepository = executor.getRepository(AiaoRxSyncBucketRow);
-    // 另一标签页可能在远端读取期间推进同一分区，不能用旧页覆盖较新的本地行。
-    const current = await findProgress(progressRepository, scope);
-    if (
-      !current ||
-      current.cursor !== progress.cursor ||
-      current.snapshotRunId !== progress.snapshotRunId ||
-      current.snapshotAfterId !== progress.snapshotAfterId ||
-      current.snapshotComplete !== progress.snapshotComplete ||
-      current.remoteBackendId !== progress.remoteBackendId
-    )
-      throw new AiaoRxError('Stale bucket page');
+  const applied = await commitAndRecord<ScopedBatchResult>(
+    localAdapter,
+    async executor => {
+      // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，游标也不动（US-314 B1.4）
+      assertSyncOnMainCheckout(executor.tableSet, 'pullRepository');
+      const changeRepository = executor.getRepository(AiaoRxChange);
+      const progressRepository = executor.getRepository(AiaoRxSyncBucketProgress);
+      const rowRepository = executor.getRepository(AiaoRxSyncBucketRow);
+      // 另一标签页可能在远端读取期间推进同一分区，不能用旧页覆盖较新的本地行。
+      const current = await findProgress(progressRepository, scope);
+      if (
+        !current ||
+        current.cursor !== progress.cursor ||
+        current.snapshotRunId !== progress.snapshotRunId ||
+        current.snapshotAfterId !== progress.snapshotAfterId ||
+        current.snapshotComplete !== progress.snapshotComplete ||
+        current.remoteBackendId !== progress.remoteBackendId
+      )
+        throw new AiaoRxError('Stale bucket page');
 
-    const pending = await queryPendingLocalChanges(
-      changeRepository,
-      scope.namespace,
-      scope.entity,
-      scope.branchId,
-      repoSync.lastPushedChangeId,
-      normalizedChanges.flatMap(change => localIdCandidates(change.entityId))
-    );
-    const safeChanges = normalizedChanges.filter(
-      change => change.type !== 'DELETE' || !pending.has(getAiaoRxChangeKey(change))
-    );
-    // 一个分区的 DELETE 只说明行离开了这个分区：只删映射，本地行删不删由下面的
-    // planRowCleanup 按全部分区的映射、待推变更与本地引用决定。直接删会把刚换进另一个已授权分区的行一起删掉
-    const upserts = safeChanges.filter(change => change.type !== 'DELETE');
-    const actions = compactChanges(upserts, createEmptyActions());
-    const actionEntries = createConflictActionEntries(upserts, actions);
-    const resolved = await resolveConflictsAndBuildActions(actionEntries, pending, {
-      changeRepo: changeRepository,
-      conflictResolver:
-        state.isSnapshot ? { resolve: async () => ({ type: 'KEEP_LOCAL' as const }) } : conflictResolver,
-      dispatchEvent: event => sm.rx.dispatchEvent(event),
-      repoLabel: `${scope.namespace}:${scope.entity}:${scope.bucket}`,
-      deferLocalChangeSupersession: true,
-      localClientId: sm.rx.context.clientId
-    });
-
-    // 离开这个作用域的行与它们在这里的映射（没有映射的为 undefined）：先定下删哪些、留哪些，再动映射
-    const leaving = new Map<string, AiaoRxSyncBucketRow | undefined>();
-    const snapshotRunId = progress.snapshotRunId;
-    for (const [entityId, change] of latestChangesByEntityId(safeChanges)) {
-      const rowId = rowIdentity(scope, entityId);
-      const row = await findBucketRow(rowRepository, rowId);
-      if (change.type === 'DELETE') {
-        leaving.set(entityId, row);
-        continue;
-      }
-
-      if (row) {
-        if (state.isSnapshot) await rowRepository.update(row, { snapshotRunId });
-      } else {
-        const mapping = Object.assign(sm.rx.entityManager.instantiate(AiaoRxSyncBucketRow), {
-          id: rowId,
-          namespace: scope.namespace,
-          entity: scope.entity,
-          branchId: scope.branchId,
-          bucket: scope.bucket,
-          filterFingerprint: scope.filterFingerprint,
-          entityId,
-          snapshotRunId: state.isSnapshot ? snapshotRunId : null
-        });
-        await rowRepository.create(mapping);
-      }
-    }
-
-    if (state.cleanupStaleSnapshotRows) {
-      const stale = await findBucketRows(rowRepository, scope);
-      for (const row of stale.filter(row => row.snapshotRunId !== snapshotRunId)) leaving.set(row.entityId, row);
-    }
-
-    // 还被本地别的行引用的行留在本机、映射也留着，等这个分区下一次整体清理；其余照常删
-    const cleanup = await planRowCleanup(
-      executor,
-      sm.rx.config.entities,
-      EntityType,
-      scope,
-      leaving.keys(),
-      repoSync.lastPushedChangeId
-    );
-    for (const [entityId, row] of leaving) {
-      if (row && !cleanup.retained.has(entityId)) await rowRepository.remove(row);
-    }
-    for (const entityId of cleanup.deletable) {
-      const key = scopedEntityKey(scope, entityId);
-      resolved.applyActions.inserts.delete(key);
-      resolved.applyActions.updates.delete(key);
-      resolved.applyActions.deletes.set(key, { patch: null, inversePatch: null });
-    }
-
-    let applied = 0;
-    const actionCount = countActions(resolved.applyActions);
-    if (actionCount > 0) {
-      declareTrustedWrite(executor, {
-        file: 'bucketed-pull.ts',
-        symbol: 'applyScopedBatch',
-        intent: TrustedWriteIntent.remote_sync
+      const pending = await queryPendingLocalChanges(
+        changeRepository,
+        scope.namespace,
+        scope.entity,
+        scope.branchId,
+        repoSync.lastPushedChangeId,
+        normalizedChanges.flatMap(change => localIdCandidates(change.entityId))
+      );
+      const safeChanges = normalizedChanges.filter(
+        change => change.type !== 'DELETE' || !pending.has(getAiaoRxChangeKey(change))
+      );
+      // 一个分区的 DELETE 只说明行离开了这个分区：只删映射，本地行删不删由下面的
+      // planRowCleanup 按全部分区的映射、待推变更与本地引用决定。直接删会把刚换进另一个已授权分区的行一起删掉
+      const upserts = safeChanges.filter(change => change.type !== 'DELETE');
+      const actions = compactChanges(upserts, createEmptyActions());
+      const actionEntries = createConflictActionEntries(upserts, actions);
+      const resolved = await resolveConflictsAndBuildActions(actionEntries, pending, {
+        changeRepo: changeRepository,
+        conflictResolver:
+          state.isSnapshot ? { resolve: async () => ({ type: 'KEEP_LOCAL' as const }) } : conflictResolver,
+        dispatchEvent: event => sm.rx.dispatchEvent(event),
+        repoLabel: `${scope.namespace}:${scope.entity}:${scope.bucket}`,
+        deferLocalChangeSupersession: true,
+        localClientId: sm.rx.context.clientId
       });
-      await executor.mergeChanges(resolved.applyActions, undefined, true);
-      for (const supersession of resolved.localChangeSupersessions) {
-        await markLocalChangesSuperseded(changeRepository, supersession.localChanges, supersession.remoteId);
-      }
-      applied = actionCount;
-    }
 
-    const lastChange = changes.at(-1);
-    const nextCursor =
-      state.isSnapshot ?
-        state.snapshotComplete ?
-          progress.snapshotPoint
-        : progress.cursor
-      : lastChange ? lastChange.id
-      : progress.cursor;
-    const nextProgress = await progressRepository.update(progress, {
-      cursor: Math.max(progress.cursor, nextCursor),
-      snapshotAfterId: state.snapshotAfterId,
-      snapshotComplete: progress.snapshotComplete || state.snapshotComplete,
-      lastPulledAt: new Date(),
-      updatedAt: new Date()
-    });
-    return {
-      progress: nextProgress,
-      applied,
-      compacted: Math.max(0, safeChanges.length - actionCount),
-      conflictsResolved: resolved.conflictsResolved,
-      blocked: cleanup.blocked
-    };
-  });
+      // 离开这个作用域的行与它们在这里的映射（没有映射的为 undefined）：先定下删哪些、留哪些，再动映射
+      const leaving = new Map<string, AiaoRxSyncBucketRow | undefined>();
+      const snapshotRunId = progress.snapshotRunId;
+      for (const [entityId, change] of latestChangesByEntityId(safeChanges)) {
+        const rowId = rowIdentity(scope, entityId);
+        const row = await findBucketRow(rowRepository, rowId);
+        if (change.type === 'DELETE') {
+          leaving.set(entityId, row);
+          continue;
+        }
+
+        if (row) {
+          if (state.isSnapshot) await rowRepository.update(row, { snapshotRunId });
+        } else {
+          const mapping = Object.assign(sm.rx.entityManager.instantiate(AiaoRxSyncBucketRow), {
+            id: rowId,
+            namespace: scope.namespace,
+            entity: scope.entity,
+            branchId: scope.branchId,
+            bucket: scope.bucket,
+            filterFingerprint: scope.filterFingerprint,
+            entityId,
+            snapshotRunId: state.isSnapshot ? snapshotRunId : null
+          });
+          await rowRepository.create(mapping);
+        }
+      }
+
+      if (state.cleanupStaleSnapshotRows) {
+        const stale = await findBucketRows(rowRepository, scope);
+        for (const row of stale.filter(row => row.snapshotRunId !== snapshotRunId)) leaving.set(row.entityId, row);
+      }
+
+      // 还被本地别的行引用的行留在本机、映射也留着，等这个分区下一次整体清理；其余照常删
+      const cleanup = await planRowCleanup(
+        executor,
+        sm.rx.config.entities,
+        EntityType,
+        scope,
+        leaving.keys(),
+        repoSync.lastPushedChangeId
+      );
+      for (const [entityId, row] of leaving) {
+        if (row && !cleanup.retained.has(entityId)) await rowRepository.remove(row);
+      }
+      for (const entityId of cleanup.deletable) {
+        const key = scopedEntityKey(scope, entityId);
+        resolved.applyActions.inserts.delete(key);
+        resolved.applyActions.updates.delete(key);
+        resolved.applyActions.deletes.set(key, { patch: null, inversePatch: null });
+      }
+
+      let applied = 0;
+      const actionCount = countActions(resolved.applyActions);
+      if (actionCount > 0) {
+        declareTrustedWrite(executor, {
+          file: 'bucketed-pull.ts',
+          symbol: 'applyScopedBatch',
+          intent: TrustedWriteIntent.remote_sync
+        });
+        await executor.mergeChanges(resolved.applyActions, undefined, true);
+        for (const supersession of resolved.localChangeSupersessions) {
+          await markLocalChangesSuperseded(changeRepository, supersession.localChanges, supersession.remoteId);
+        }
+        applied = actionCount;
+      }
+
+      const lastChange = changes.at(-1);
+      const nextCursor =
+        state.isSnapshot ?
+          state.snapshotComplete ?
+            progress.snapshotPoint
+          : progress.cursor
+        : lastChange ? lastChange.id
+        : progress.cursor;
+      const nextProgress = await progressRepository.update(progress, {
+        cursor: Math.max(progress.cursor, nextCursor),
+        snapshotAfterId: state.snapshotAfterId,
+        snapshotComplete: progress.snapshotComplete || state.snapshotComplete,
+        lastPulledAt: new Date(),
+        updatedAt: new Date()
+      });
+      return {
+        progress: nextProgress,
+        applied,
+        compacted: state.isSnapshot ? 0 : Math.max(0, safeChanges.length - actionCount),
+        conflictsResolved: resolved.conflictsResolved,
+        blocked: cleanup.blocked
+      };
+    },
+    result => recordBatch(tally, result)
+  );
+  return applied.progress;
 }
 
 function normalizeScopedChanges(changes: RemoteChange[], filter: RuleGroup | undefined): RemoteChange[] {

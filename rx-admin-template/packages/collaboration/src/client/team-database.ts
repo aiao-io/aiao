@@ -44,10 +44,14 @@ import {
   type WorkingTreeRestoreTarget,
   type WorkingTreeStatus
 } from '@aiao/rx-plugin-working-tree';
-import { firstValueFrom } from 'rxjs';
+import { EMPTY, firstValueFrom, type Observable } from 'rxjs';
 import { CollaborationError, demand, teamAccessScope, type Permission, type Records, type Value } from '../model.js';
 import { readUnavailableMessage } from '../read-source.js';
+import { addedColumnsMigration } from './added-columns.js';
+import { guardCopy, type NewerApp } from './copy-guard.js';
+import { staleAppMessage } from './schema-gate.js';
 import type { AuthSession } from './session.js';
+import { shortHash } from './short-hash.js';
 import { hasTestPoint, offerSaveBoundary, reachTestPoint, type CommitGraphTestDetail } from './test-points.js';
 
 /** 团队库的作用域：用户 × 团队 × 应用。不同作用域绝不共用一个库（ADMIN-US-204 的本机隔离）。 */
@@ -116,7 +120,10 @@ export interface TeamDatabaseOpenOptions {
    * 删除；导入、切分支与挂可写检出位照常（`read-only-copy.spec.ts` 核对）。工作台升级之后以可写方式重开。
    */
   readonly readOnly?: boolean;
-  /** 接入方迁移（`AiaoRxOptions.migrations`）：给已有工作台实体加字段时用；本轮不支持这类变更，清单门禁拦下，留给平台加列能力验证之后。 */
+  /**
+   * 接入方自己的迁移（`AiaoRxOptions.migrations`）。给已有实体加可空字段不用写：旧副本缺的列由 {@link addedColumnsMigration} 补上
+   * （ADMIN-US-292），{@link teamDatabaseOptions} 总会带上它。
+   */
   readonly migrations?: AiaoRxOptions['migrations'];
   /**
    * 为 false 时工厂不装全文搜索插件（ADMIN-US-247 AC#6）：带搜索打开时搜索的安装失败，{@link openTeamDatabase} 以它不带搜索重开。
@@ -178,8 +185,8 @@ export const teamSearchIndexing = new TeamSearchIndexing();
  * @param scope - 用户 × 团队 × 应用
  * @param identity - 交给工厂的本机库身份，原样绑定
  * @param entities - 应用的业务实体（原类）；每次调用都克隆一份新的
- * @param localAdapter - 本地适配器名，与匿名工作台相同
- * @param options - 只读开关与迁移脚本（ADMIN-US-246），见 {@link TeamDatabaseOpenOptions}；不给时可写、没有迁移
+ * @param localAdapter - 本地适配器名，与匿名工作台相同；要是 SQLite 系的，旧副本补列按 SQLite 的语句写（ADMIN-US-292）
+ * @param options - 只读开关与接入方迁移（ADMIN-US-246），见 {@link TeamDatabaseOpenOptions}；不给时可写，只有补列那一条迁移
  * @returns 尚未构造实例的配置：`new AiaoRx(...)` 之后装 history 插件、登记本地适配器
  *
  * @example
@@ -209,7 +216,7 @@ export function teamDatabaseOptions(
     sync: { type: SyncType.None, local, remote: { adapter: TEAM_GRANTS_ADAPTER } },
     syncOverrides: clones.map(entity => ({ entity, sync: { type: SyncType.None, local } })),
     ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }),
-    ...(options.migrations === undefined ? {} : { migrations: options.migrations })
+    migrations: [...(options.migrations ?? []), addedColumnsMigration(clones)]
   };
 }
 
@@ -254,39 +261,13 @@ export const teamStorageGeneration = 2;
 export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: 'orders'): string {
   // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），订单库照旧带它的种类、不换代
   const parts = [scope.userId, scope.teamId, scope.appId, kind ?? `generation:${teamStorageGeneration}`];
-  const name = `${prefix}-${scopeHash(JSON.stringify(parts))}`;
+  const name = `${prefix}-${shortHash(JSON.stringify(parts))}`;
   demand(
     utf8.encode(name).length <= teamDatabaseNameLimit && !prefix.includes(':'),
     'configuration',
     '工作台副本配置不正确'
   );
   return name;
-}
-
-/**
- * 字符串的 80 位散列（20 位十六进制）：cyrb128（四路 `Math.imul` 混合，逐个 UTF-16 码元输入）的前 80 位，同步计算，
- * 浏览器与 Node 结果相同。只用来把作用域压成短库名，不是密码学散列。
- */
-function scopeHash(text: string): string {
-  let [h1, h2, h3, h4] = [1779033703, 3144134277, 1013904242, 2773480762];
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    h1 = h2 ^ Math.imul(h1 ^ code, 597399067);
-    h2 = h3 ^ Math.imul(h2 ^ code, 2869860233);
-    h3 = h4 ^ Math.imul(h3 ^ code, 951274213);
-    h4 = h1 ^ Math.imul(h4 ^ code, 2716044179);
-  }
-  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
-  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
-  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
-  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
-  h1 ^= h2 ^ h3 ^ h4;
-  h2 ^= h1;
-  h3 ^= h1;
-  return [h1, h2, h3]
-    .map(word => (word >>> 0).toString(16).padStart(8, '0'))
-    .join('')
-    .slice(0, 20);
 }
 
 /** 协作读的工作树摘要：当前分支、未提交条目数、恢复会话与三个捕获位。 */
@@ -468,13 +449,17 @@ export interface TeamDatabase {
  * @param identity 本机库的身份（ADMIN-US-222），主体必须是 `scope.userId`。
  * @param session 全局会话：交出 Supabase 客户端与在线状态（见 {@link TeamGrantsSession}）。
  * @param options 只读开关与迁移脚本（ADMIN-US-246），原样交给工厂；内核按应用与工作台的数据模式比对给出只读开关。
+ * @param superseded 更新的应用可写地打开过这份副本没有（ADMIN-US-292 AC#8），每次写之前现问；内核按台账判定，不给时按没有
+ * @param changes 上面那个答案可能变了的时候发一次，开着的列表随即没有可撤销的；不给时只在订阅那一刻问
  */
 export async function openTeamDatabase(
   factory: TeamDatabaseFactory,
   scope: TeamScope,
   identity: AiaoRxIdentity,
   session: TeamGrantsSession,
-  options: TeamDatabaseOpenOptions = {}
+  options: TeamDatabaseOpenOptions = {},
+  superseded: () => boolean = () => false,
+  changes: Observable<unknown> = EMPTY
 ): Promise<TeamDatabase> {
   demand(identity.subject === scope.userId, 'configuration', '工作台副本配置不正确');
   const client = session.auth;
@@ -482,7 +467,7 @@ export async function openTeamDatabase(
   // 另一个标签页的连接正在写（同一个工作台库两条连接，ADMIN-US-250）：连接时迁移系统表、按当前分支重建捕获触发器都要写锁，
   // 撞上就稍后整体重来；每次由工厂新建实例，撞锁的那次已在 openOnce 里关闭
   const open = (failed: string | null) =>
-    retryBusy(() => openOnce(factory, scope, identity, session, client, options, failed));
+    retryBusy(() => openOnce(factory, scope, identity, session, client, options, { superseded, changes }, failed));
   try {
     return await open(null);
   } catch (error) {
@@ -515,6 +500,7 @@ async function openOnce(
   session: TeamGrantsSession,
   client: NonNullable<TeamGrantsSession['auth']>,
   options: TeamDatabaseOpenOptions,
+  newer: NewerApp,
   searchFailed: string | null
 ): Promise<TeamDatabase> {
   const search = searchFailed === null;
@@ -535,7 +521,9 @@ async function openOnce(
     const status: TeamSearchStatus = searching ? { state: 'ready' } : { state: 'unavailable', reason: searchFailed };
     // 测试注入点：浏览器用例把表单的保存停在落库边界（ADMIN-US-250 AC#8）；生产页面不动
     offerSaveBoundary(rx.entityManager);
-    return rxTeamDatabase(rx, scope, session, connected, status);
+    const assertCurrent = () => demand(!newer.superseded(), 'schema-mismatch', staleAppMessage);
+    guardCopy(rx, versions, newer, assertCurrent);
+    return rxTeamDatabase(rx, scope, session, connected, status, assertCurrent);
   } catch (error) {
     await rx.destroy();
     throw error;
@@ -643,12 +631,40 @@ async function commitGraphPoint(
 }
 
 /**
- * 交给内核的工作树：存版本、放弃与导出版本之前先走版本图损坏的测试注入点（{@link commitGraphPoint}），其余原样是平台的工作树。
+ * 这批版本里有没有应用不认识的内容（ADMIN-US-292 AC#5）：实体没有注册，或修改里带着实体没有的字段。有就说明写下它的应用更新，
+ * 页面要刷新才能导入。
+ *
+ * @remarks
+ * 平台导入时只拒绝没注册的实体，没有的字段会静默丢掉：副本从此缺这些值，以后导入对它们的修改核对不上。控制器在下载之前已经按编号比对过
+ * （`CollaborationController.download`），这里按内容再核对一次，编号读到之后工作台才升级的也拦得住。
+ */
+function assertKnownContent(rx: AiaoRx, commits: readonly CommitExchangeRecord[]): void {
+  const fields = new Map(
+    rx.config.entities
+      .map(entity => getEntityMetadata(entity))
+      .map(metadata => [
+        `${metadata.namespace}/${metadata.name}`,
+        new Set([...metadata.propertyMap.keys(), ...metadata.foreignKeyNames])
+      ])
+  );
+  const known = commits
+    .flatMap(commit => commit.units)
+    .every(({ namespace, entity, patch, inversePatch }) => {
+      const names = fields.get(`${namespace}/${entity}`);
+      return names && Object.keys({ ...patch, ...inversePatch }).every(name => names.has(name));
+    });
+  demand(known, 'schema-mismatch', staleAppMessage);
+}
+
+/**
+ * 交给内核的工作树：存版本、放弃与导出版本之前先走版本图损坏的测试注入点（{@link commitGraphPoint}），导入之前先核对内容应用认不认识
+ * （{@link assertKnownContent}），放弃与恢复之前先核对副本没有换过更新的应用，其余原样是平台的工作树。
  *
  * @param rx - 工作台副本
+ * @param assertCurrent - 更新的应用可写地打开过这份副本时抛出（见 {@link rxTeamDatabase}）
  * @returns 工作树
  */
-function guardedTree(rx: AiaoRx): TeamWorkingTree {
+function guardedTree(rx: AiaoRx, assertCurrent: () => void): TeamWorkingTree {
   const tree = rx.workingTree;
   const current = async () => (await tree.status()).branchId;
   return {
@@ -659,12 +675,22 @@ function guardedTree(rx: AiaoRx): TeamWorkingTree {
       return tree.commit(message, options);
     },
     discard: async options => {
+      assertCurrent();
       await commitGraphPoint('discard', current);
       return tree.discard(options);
     },
-    restore: (target, options) => tree.restore(target, options),
-    importCommits: (commits, options) => tree.importCommits(commits, options),
-    importCommitsToBranch: (branchId, commits, options) => tree.importCommitsToBranch(branchId, commits, options),
+    restore: async (target, options) => {
+      assertCurrent();
+      return tree.restore(target, options);
+    },
+    importCommits: async (commits, options) => {
+      assertKnownContent(rx, commits);
+      return tree.importCommits(commits, options);
+    },
+    importCommitsToBranch: async (branchId, commits, options) => {
+      assertKnownContent(rx, commits);
+      return tree.importCommitsToBranch(branchId, commits, options);
+    },
     exportCommits: async options => {
       await commitGraphPoint('export', current);
       return tree.exportCommits(options);
@@ -678,13 +704,17 @@ function guardedTree(rx: AiaoRx): TeamWorkingTree {
 /**
  * 已连接、已启用 working-tree 的 AiaoRx 包装成 {@link TeamDatabase}。
  * @param remoteConnected 打开时是否已连上授权来源；没连上时第一次在线刷新先连上它。
+ * @param assertCurrent 更新的应用可写地打开过这份副本时抛出（ADMIN-US-292 AC#8）。本应用按自己的实体定义读写业务表，不认识新加的字段：
+ *   删除时前值里缺它，推送会整批被拒；放弃、恢复与切分支时写不回它，别的取值留在表里。所以这几样之前都先问。存版本与导出原样搬运已记下的
+ *   修改，新字段还在，推送因此照常。
  */
 function rxTeamDatabase(
   rx: AiaoRx,
   scope: TeamScope,
   session: TeamGrantsSession,
   remoteConnected: boolean,
-  search: TeamSearchStatus
+  search: TeamSearchStatus,
+  assertCurrent: () => void
 ): TeamDatabase {
   const accessScope = teamAccessScope(scope);
   let connected = remoteConnected;
@@ -708,7 +738,7 @@ function rxTeamDatabase(
   return {
     scope,
     rx,
-    tree: guardedTree(rx),
+    tree: guardedTree(rx, assertCurrent),
     search,
     // 位置读库里的真实值（工作树摘要），不读本连接的分支缓存：另一个标签页切走之后，这条连接缓存的当前分支可能还是旧值
     // （ADMIN-US-250 AC#2，V3 的补充观测）
@@ -719,6 +749,7 @@ function rxTeamDatabase(
         // 见平台的 switch-actions-freshness），再切到目标
         await commitGraphPoint('switch', async () => branchId);
         const actual = (await rx.workingTree.status()).branchId;
+        if (actual !== branchId) assertCurrent();
         if ((await rx.versionManager.getCurrentBranch())?.id !== actual) await rx.versionManager.switchBranch(actual);
         await rx.versionManager.switchBranch(branchId);
       }),
@@ -730,6 +761,7 @@ function rxTeamDatabase(
       return asRecords(entity, await findByIds(rx, entityType(rx, entity), ids), fields);
     },
     async writeChanges(changes, order, expected) {
+      if (changes.length) assertCurrent();
       demand(
         changes.every(change => order.includes(change.entity)),
         'invalid',
@@ -861,22 +893,36 @@ async function stageChanges(
 const busyBackoff = [50, 100, 200, 300, 500, 800, 1200] as const;
 
 /**
+ * 从第一次算起，超过这么久（毫秒）仍撞锁就放弃，不论间隔用没用完。
+ *
+ * @remarks
+ * 平台自己也退避（写事务与提交；0.0.31 之后的版本连开库途中的语句也是），一轮约 5 秒。锁一直不放时，外面再整体重来 7 次
+ * 就要约 41 秒才报错。平台退避过一轮就已超过这个上限，不再重来；平台当场报忙时（0.0.31 的开库、事务之外的读）照旧按间隔重来。
+ */
+const busyBudget = 4_000;
+
+/**
  * 另一个标签页的连接正在写（同一个空间库两条连接，ADMIN-US-250）：`idb` VFS 拿不到写锁时立即报「database is locked」，
  * 不排队。切换与删除分支在平台的事务里执行，失败即整体回滚，稍后重试是安全的；其余错误原样抛出。
  *
+ * 间隔用完，或从第一次算起超过 {@link busyBudget}，就抛出最后一次的错误。
+ *
  * @param work - 一次写
  * @param wait - 等待（单测替身）
+ * @param now - 当前时刻，毫秒（单测替身）
  * @returns 写的结果
  */
 export async function retryBusy<T>(
   work: () => Promise<T>,
-  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now: () => number = () => performance.now()
 ): Promise<T> {
+  const deadline = now() + busyBudget;
   for (const delay of busyBackoff) {
     try {
       return await work();
     } catch (error) {
-      if (!isBusy(error)) throw error;
+      if (!isBusy(error) || now() >= deadline) throw error;
       await wait(delay);
     }
   }
@@ -885,7 +931,7 @@ export async function retryBusy<T>(
 
 /**
  * 另一条连接持有写锁时的报错：SQLite 的「database is locked」，或连接开头系统表迁移拿不到独占锁（核心的
- * `AiaoRxSystemMigrationLockError`，核心按设计不重试，由打开工作台库的这一层稍后重来）。
+ * `AiaoRxSystemMigrationLockError`：0.0.31 当场抛出，之后的版本退避用尽才抛）。
  */
 function isBusy(error: unknown): boolean {
   if (error instanceof Error && error.name === 'AiaoRxSystemMigrationLockError') return true;

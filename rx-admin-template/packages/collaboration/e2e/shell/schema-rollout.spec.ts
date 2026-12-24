@@ -433,6 +433,20 @@ test(
         () => 'planning'
       )
     );
+    // 另一个标签页载入新应用、打开同一份副本：本页不刷新即转为只读，只留推送与「刷新页面」（ADMIN-US-292 AC#8）
+    await expect(addButton(page)).toBeVisible();
+    const fresh = await secondTab(page);
+    await enterWorkbench(fresh);
+    await expect(schemaNotice(page)).toHaveAttribute('data-superseded', 'true', { timeout: 30_000 });
+    await expect(schemaNotice(page).getByTestId('schema-reload')).toBeVisible();
+    // 说明先出现，副本随后才以只读重开：先等「+ 新增」消失，再等推送可点（重开期间它是停用的）
+    await expect(addButton(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(syncAction(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
+    // 主干多了一个版本、旧应用拉取不了：按钮停在推送，不停在用不了的拉取上
+    await expect(syncAction(page)).toHaveAttribute('data-action', 'push');
+    await expect(badge(page)).toHaveText('1', { timeout: 20_000 });
+    await expect(schemaNotice(fresh)).toHaveCount(0);
+    await fresh.close();
     // 刷新载入新应用：拉取成功，项目出现在列表里；未推送的修改仍在原分支上
     await reloadAsNewApp(page);
     await expect(schemaNotice(page)).toHaveCount(0, { timeout: 30_000 });

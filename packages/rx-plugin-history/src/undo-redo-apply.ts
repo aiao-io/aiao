@@ -17,6 +17,7 @@ import {
   isAdapterShutdownError,
   type LocalAiaoRxBranchRepository,
   type RuleGroup,
+  settleCommitted,
   type SwitchBranchPrepareContext,
   type TransactionExecutor,
   TrustedWriteIntent
@@ -272,31 +273,36 @@ export async function applyUndoRedoHistories(
     // `targetBranchId` 就是当前分支（见 staleReasonOf）。
     // 回滚靠抛错，判没判中靠标志：适配器的事务包装层可能改写异常身份，不拿错误对象做比较。
     let stale = false;
+    const applying = adapter.switchBranch({
+      actions,
+      prepare: async context => {
+        const reason = await staleReasonOf(host, operation, changes, undoSession, context);
+        if (reason === null) return;
+        stale = true;
+        throw new AiaoRxError(`${operation} aborted: ${reason}`);
+      }
+    });
+    const settle = (): void => {
+      if (redoInvalidationFloor !== null) host.redoInvalidationFloor = redoInvalidationFloor;
+      host.pushableCountTrigger$.next(Date.now());
+      host.setRevertStateWatermarks(changes, operation === 'undo', stateUpdatedAt);
+
+      if (operation === 'redo') {
+        host.removeFromRedoStack(histories);
+        return;
+      }
+      if (
+        tableSet === host.rx.worktreeTableSet &&
+        undoSession !== undefined &&
+        host.isUndoSessionCurrent(undoSession)
+      ) {
+        host.pushToRedoStack(histories);
+      }
+    };
     try {
-      await adapter.switchBranch({
-        actions,
-        prepare: async context => {
-          const reason = await staleReasonOf(host, operation, changes, undoSession, context);
-          if (reason === null) return;
-          stale = true;
-          throw new AiaoRxError(`${operation} aborted: ${reason}`);
-        }
-      });
+      await settleCommitted(applying, settle);
     } catch (error) {
-      if (stale) return;
-      throw error;
-    }
-
-    if (redoInvalidationFloor !== null) host.redoInvalidationFloor = redoInvalidationFloor;
-    host.pushableCountTrigger$.next(Date.now());
-    host.setRevertStateWatermarks(changes, operation === 'undo', stateUpdatedAt);
-
-    if (operation === 'redo') {
-      host.removeFromRedoStack(histories);
-      return;
-    }
-    if (tableSet === host.rx.worktreeTableSet && undoSession !== undefined && host.isUndoSessionCurrent(undoSession)) {
-      host.pushToRedoStack(histories);
+      if (!stale) throw error;
     }
   } finally {
     host.isUndoRedoInProgress = false;

@@ -3,6 +3,7 @@ import {
   EntityLocalRemovedEvent,
   EntityLocalUpdatedEvent,
   getEntityType,
+  settleCommitted,
   toStorageConstraintViolationError,
   type AiaoRxChange,
   type AiaoRxEntityId,
@@ -18,7 +19,6 @@ import type { PGliteTransactionExecutor } from '../transaction/PGliteTransaction
 
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { getEntityObjectFromResult } from '../pglite.utils.js';
-import { settleCommitted } from '../transaction/durability.js';
 import { remove_entity_ids_from_cache, transaction_pglite_result } from '../transaction_pglite_result.js';
 import { executeSwitchStatements } from './execute_switch_statements.js';
 import { SwitchVersionSqlItem, SwitchVersionSqlResult } from './switch-result.interface.js';

@@ -160,6 +160,16 @@ export interface FieldMetadata {
   enum?: unknown[];
 
   /**
+   * 枚举值的显示名，键是 `String(值)`；没有列出的值照原样显示
+   */
+  enumLabels?: Readonly<Record<string, string>>;
+
+  /**
+   * 限定可用的操作符，按给出的顺序列出，新规则从第一个起步；缺省按字段类型决定
+   */
+  operators?: readonly OperatorName[];
+
+  /**
    * 正则验证（字符串类型）
    */
   pattern?: string;

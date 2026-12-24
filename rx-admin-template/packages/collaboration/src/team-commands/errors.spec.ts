@@ -399,10 +399,11 @@ describe('合并条件没满足（blocked）', () => {
       message: '必须处理的讨论尚未解决',
       details: { reviews: [], threads: ['t1'] }
     });
-    expect(replied(extended('ext:checks', { count: 2 }), 'merge')).toEqual({
+    const found = { count: 2, checks: [{ recordId: 'r1', field: 'link', message: '网址要用 https' }] };
+    expect(replied(extended('ext:checks', found), 'merge')).toEqual({
       code: 'checks',
       message: '最终结果检查未通过',
-      details: { count: 2 }
+      details: found
     });
     expect(() => replied(extended('ext:made_up', {}), 'merge')).toThrow(/made_up/);
   });
@@ -468,15 +469,44 @@ describe('合并条件没满足（blocked）', () => {
     });
     // 取值本身过得了 Admin 的规则：读到的不是平台判的那一份，不猜
     expect(() => checked('weight', 'range', 5)).toThrow(/weight/);
+  });
 
-    const counted = platform('blocked', {
-      reasons: ['extension'],
-      changesRequestedBy: [],
-      stages: [],
-      extension: [{ reason: 'ext:checks', details: { count: 2 } }]
+  it('一键合并只被扩展补上的检查拦下：逐处写明，记录显示名按先读好的记录写；读不到的记录只有标识；条数是全部的', () => {
+    const at = (recordId: string, field: string) => ({ recordId, field, message: '网址要用 https' });
+    const refused = (blockers: readonly Record<string, unknown>[]) =>
+      platform('blocked', { reasons: ['extension'], changesRequestedBy: [], stages: [], extension: blockers });
+    const checks = [at('m1', 'link'), at('m1', '$record'), at('gone', 'link')];
+    const blocker = { reason: 'ext:checks', details: { count: 30, checks } };
+    const only = refused([blocker]);
+    expect(reportedRecords(only, 'merge_branch')).toEqual(['m1', 'gone']);
+    expect(replyFactsNeeded(only, 'merge_branch')).toEqual(['schema', 'records']);
+    const records = { m1: { entity: 'Milestone', fields: { name: '发布' } }, gone: null };
+    expect(replied(only, 'merge_branch', { schema: planningSchema, records })).toEqual({
+      code: 'checks',
+      message: '合并之后有检查不通过：修改后再推送，或先更新分支',
+      details: {
+        checkCount: 30,
+        checks: [
+          { ...at('m1', 'link'), entity: 'Milestone', title: '发布' },
+          { ...at('m1', '$record'), entity: 'Milestone', title: '发布' },
+          { ...at('gone', 'link'), entity: null, title: null }
+        ]
+      }
     });
+    expect(() => replied(only, 'merge_branch', { schema: planningSchema, records: { m1: null } })).toThrow(/gone/);
+    // 页面比命令入口新（部署先换了页面，或入口换回了上一版）：回应里只有条数，没有要读的记录
+    const counted = refused([{ reason: 'ext:checks', details: { count: 2 } }]);
     expect(replyFactsNeeded(counted, 'merge_branch')).toEqual([]);
     expect(replied(counted, 'merge_branch').details).toEqual({ checkCount: 2, checks: [] });
+    // 合并一条变更请求时平台的回应已经够用；先报别的拦截项时检查不写，也就不用读
+    expect(replyFactsNeeded(only, 'merge')).toEqual([]);
+    const waiting = platform('blocked', {
+      reasons: ['stage_waiting', 'extension'],
+      waiting: ['s1'],
+      extension: [blocker]
+    });
+    expect(replied(waiting, 'merge_branch').code).toBe('stage');
+    expect(replyFactsNeeded(waiting, 'merge_branch')).toEqual([]);
   });
 
   it('一键合并的几处按 Admin 的次序列出，排好再取前 100 处：平台先按实体分，Admin 只按记录标识；同一条记录先必填、再唯一、关联、取值', () => {

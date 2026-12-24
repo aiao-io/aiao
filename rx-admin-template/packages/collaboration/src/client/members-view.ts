@@ -42,6 +42,7 @@ import {
   section,
   select,
   selectFocusKey,
+  tableFrame,
   userElement,
   withUserContent,
   type ModalDialog,
@@ -264,7 +265,6 @@ export function membersView(
     actor: data.members.find(member => member.id === controller.user?.id)?.permissions ?? [],
     states: rowStates(controller, data)
   };
-  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
   const table = element('table', '', 'table table-sm');
   const head = element('thead');
   const header = element('tr');
@@ -273,8 +273,7 @@ export function membersView(
   const body = element('tbody');
   for (const member of data.members) body.append(memberRow(ctx, member));
   table.append(head, body);
-  frame.append(table);
-  view.append(frame);
+  view.append(tableFrame(table, tx('成员与权限'), 'members'));
   return view;
 }
 

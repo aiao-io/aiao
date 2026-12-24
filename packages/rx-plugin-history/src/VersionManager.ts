@@ -10,12 +10,14 @@ import {
   getLocalSystemRepositories,
   getRemoteSystemRepositories,
   HistoryScopeAPI,
+  isDurabilityLostError,
   MergeBranchBeginEvent,
   MergeBranchCommitEvent,
   MergeBranchFailedEvent,
   MergeBranchOptions,
   MergeBranchResult,
   RestoreEntityOptions,
+  settleCommitted,
   SwitchBranchBeginEvent,
   SwitchBranchCommitEvent,
   SwitchBranchRollbackEvent,
@@ -312,9 +314,7 @@ export class VersionManager {
    * @param fromChangeId 从哪个 changeId 创建新分支
    */
   async createBranch(branchId: string, fromChangeId?: number): Promise<InstanceType<typeof AiaoRxBranch>> {
-    const branch = await create_branch(this, branchId, fromChangeId);
-    this.refreshChildForks();
-    return branch;
+    return settleCommitted(create_branch(this, branchId, fromChangeId), () => this.refreshChildForks());
   }
 
   /**
@@ -352,9 +352,8 @@ export class VersionManager {
    * @param branchId 分支 id
    */
   async removeBranch(branchId: string): Promise<void> {
-    await remove_branch(this, branchId);
     // 被它继承的变更重新可撤销；分叉点不订阅分支表的活查询（见 HistoryManager），得显式重查
-    this.refreshChildForks();
+    await settleCommitted(remove_branch(this, branchId), () => this.refreshChildForks());
   }
 
   /**
@@ -383,6 +382,10 @@ export class VersionManager {
       return;
     }
     let switchCommitted = false;
+    const settleSwitched = (): void => {
+      switchCommitted = true;
+      this.#settle_switched(branchId);
+    };
     // 声明挂在**适配器实例**上、取用即清除；下面的 catch 要靠它原路清掉。
     let declaredAdapter: AiaoRxAdapterLocalBase | undefined;
     try {
@@ -390,10 +393,7 @@ export class VersionManager {
       // 问一句这次切换要不要整个交给某个能力贡献方（见 AiaoRxSystemContribution.takeOverBranchSwitch）。
       // 排在 `getLocalRepositories()` **之前**：接管方自己解析适配器、自己开事务，这里先取一个
       // 出来只是让它在接管路径上白白闲置一个纪元引用。
-      if (await this.#take_over_branch_switch(currentBranch?.id ?? null, branchId, preconditions)) {
-        // 接管方已经把 active 切过去了（它自己的事务已提交），此后与普通路径同一个状态。
-        switchCommitted = true;
-        this.#settle_switched(branchId);
+      if (await this.#take_over_branch_switch(currentBranch?.id ?? null, branchId, preconditions, settleSwitched)) {
         return;
       }
       const { adapter } = await this.getLocalRepositories();
@@ -409,7 +409,7 @@ export class VersionManager {
       // 适配器是否真的调了 prepare。见下方「没调用就抛」那一段。
       const probe = { prepared: false };
       // 增量是在事务外算的，切换事务里会再核对一次、对不上就按事务里算出的新增量重来（见 switch-actions-freshness.ts）
-      const result = await this.#switch_with_fresh_actions(adapter, planned, {
+      const switching = this.#switch_with_fresh_actions(adapter, planned, {
         branchId,
         fromBranchId,
         tableSet,
@@ -418,10 +418,8 @@ export class VersionManager {
         probe
       });
       // 适配器的 switchBranch 内部包了事务（见各适配器 version/switch_branch.ts），
-      // 走到这里说明已提交。此后任何失败都不该再发 Rollback —— 分支确实切过去了。
-      switchCommitted = true;
-
-      this.#settle_switched(branchId);
+      // 收尾跑起来说明已提交。此后任何失败都不该再发 Rollback —— 分支确实切过去了。
+      await settleCommitted(switching, settleSwitched);
       // 适配器吞掉 `prepare` 不会以任何别的方式显形：分支照切、actions 照套、事件照发，
       // 只是这一次切换没验过目标分支的提交图、没判过调用方提的条件、也没推进激活代际。
       // 上面那几步记账照做完 —— 分支确实切过去了，把内存视图留在旧分支只是再坏一件事；
@@ -433,7 +431,6 @@ export class VersionManager {
             '适配器必须在解析出目标分支之后、动第一行之前 await 它（见 rx-adapter.ts › SwitchBranchOptions.prepare）。'
         );
       }
-      return result;
     } catch (error) {
       // 前置校验现在在事务内判，被拒是一条**日常**路径（工作树不干净就该拒），而那条路径上
       // 一个写原语都没跑过——声明还原封不动挂在适配器上。留着的话，这个适配器的下一次
@@ -468,6 +465,9 @@ export class VersionManager {
    * 合并后会清空 undo/redo 历史，因为合并操作不可逆。
    * 可选通过 `deleteSource: true` 在合并后删除源分支。
    *
+   * 合并写入没写进持久存储时（见 {@link isDurabilityLostError}）变更已经合进去，不要再合一次；
+   * 这时不会接着删源分支，要删就在腾出空间之后调 {@link VersionManager.removeBranch}。
+   *
    * @example
    * ```typescript
    * // 压缩合并（默认）
@@ -491,6 +491,12 @@ export class VersionManager {
       throw new AiaoRxError('No active branch found');
     }
     const targetBranchId = currentBranch.id;
+    let applied = false;
+    let settled = false;
+    const settle = (changed: boolean): void => {
+      settled = true;
+      this.#settle_merged(sourceBranchId, targetBranchId, changed);
+    };
     try {
       this.rx.dispatchEvent(new MergeBranchBeginEvent(sourceBranchId, targetBranchId));
 
@@ -500,20 +506,18 @@ export class VersionManager {
         sourceBranchId,
         targetBranchId,
         options,
-        table_set_scope(this.rx, this.rx.worktreeTableSet)
+        table_set_scope(this.rx, this.rx.worktreeTableSet),
+        () => {
+          applied = true;
+        }
       );
-
-      // 合并有变更时清空 undo/redo 历史
-      if (result.merged > 0) {
-        this.historyManager.clearUndoHistory();
-      }
-      // 合并可能顺手删了源分支（`deleteSource`），它是当前分支的子分支时分叉点跟着变
-      this.refreshChildForks();
-
-      this.rx.dispatchEvent(new MergeBranchCommitEvent(sourceBranchId, targetBranchId));
+      settle(result.merged > 0);
       return result;
     } catch (error) {
-      this.rx.dispatchEvent(new MergeBranchFailedEvent(sourceBranchId, targetBranchId));
+      // 已经合进去、只是没落盘：照成功记账，错误照抛
+      if (applied && !settled) return settleCommitted(Promise.reject(error), () => settle(true));
+      // 记过账之后的失败是监听器抛的，合并没有失败
+      if (!settled) this.rx.dispatchEvent(new MergeBranchFailedEvent(sourceBranchId, targetBranchId));
       throw error;
     }
   }
@@ -795,12 +799,27 @@ export class VersionManager {
   }
 
   /**
+   * 合并落库之后的记账。
+   *
+   * @param sourceBranchId - 源分支
+   * @param targetBranchId - 目标分支
+   * @param changed - 有没有合进变更；没有就保留 undo/redo 历史
+   */
+  #settle_merged(sourceBranchId: string, targetBranchId: string, changed: boolean): void {
+    if (changed) this.historyManager.clearUndoHistory();
+    // 合并可能顺手删了源分支（`deleteSource`），它是当前分支的子分支时分叉点跟着变
+    this.refreshChildForks();
+    this.rx.dispatchEvent(new MergeBranchCommitEvent(sourceBranchId, targetBranchId));
+  }
+
+  /**
    * 问各贡献方要不要接管这次切换，第一个答应的就停。
    *
    * @param currentBranchId - 当前分支 id
    * @param targetBranchId - 目标分支 id
    * @param preconditions - 调用方提出的前置条件
-   * @returns 有人接管了就是 `true`，此时 active 已经切过去了
+   * @param settleSwitched - 接管方已经切过去时跑的记账；切过去了但没落盘也算
+   * @returns 有人接管了就是 `true`，此时 active 已经切过去、账也记完了
    *
    * @remarks
    * 问到第一个 `'switched'` 为止：两个贡献方都接管等于 active 被切两次，而第二次看到的
@@ -809,11 +828,19 @@ export class VersionManager {
   async #take_over_branch_switch(
     currentBranchId: string | null,
     targetBranchId: string,
-    preconditions: AiaoRxBranchSwitchPreconditions | undefined
+    preconditions: AiaoRxBranchSwitchPreconditions | undefined,
+    settleSwitched: () => void
   ): Promise<boolean> {
     for (const contribution of this.rx.systemContributions) {
-      const verdict = await contribution.takeOverBranchSwitch({ currentBranchId, targetBranchId, preconditions });
-      if (verdict === 'switched') return true;
+      const takingOver = contribution.takeOverBranchSwitch({ currentBranchId, targetBranchId, preconditions });
+      const verdict = await takingOver.catch((error: unknown) => {
+        if (!isDurabilityLostError(error)) throw error;
+        // 契约规定这个错误码只表示已经切过去了，见 AiaoRxSystemContribution.takeOverBranchSwitch
+        return 'switched' as const;
+      });
+      if (verdict !== 'switched') continue;
+      await settleCommitted(takingOver, settleSwitched);
+      return true;
     }
     return false;
   }

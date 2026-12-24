@@ -8,6 +8,7 @@ import {
   autoRetryWindowMs,
   contextKey,
   followedEntry,
+  isCopySchemaKey,
   pendingPrefix,
   retryWindowPassed,
   successorEntry,
@@ -453,8 +454,10 @@ describe('工作台级记录：上次打开时间与按工作台删除（ADMIN-U
     ledger.markSpaceLoaded({ ...scope, userId: 'bob' });
     ledger.setSchemaVersion(scope, 1);
     ledger.setSchemaManifest(scope, 1, assetSchema);
+    ledger.setCopySchemaVersion(scope, 1);
     ledger.removeWorkbench(scope);
     expect(ledger.schemaVersion(scope)).toBeNull();
+    expect(ledger.copySchemaVersion(scope)).toBeNull();
     expect(ledger.schemaManifest(scope, 1)).toBeNull();
     expect(ledger.list('alice').map(item => item.context.taskId)).toEqual(['o']);
     expect(ledger.spaceLoaded(scope)).toBe(false);
@@ -489,6 +492,24 @@ describe('数据模式清单随本机副本落盘（ADMIN-US-239）', () => {
     }
     expect(ledger.schemaManifest(scope, 1)).toBeNull();
     expect(ledger.schemaVersion(scope)).toBeNull();
+  });
+});
+
+describe('可写地打开过副本的应用编号（ADMIN-US-292 AC#8）', () => {
+  it('按账号与工作台分键，只升不降；没记过或读不懂时为 null；键能从 storage 事件里认出来', () => {
+    const scope = { userId: 'alice', teamId: 'team', appId: 'app' };
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    expect(ledger.copySchemaVersion(scope)).toBeNull();
+    ledger.setCopySchemaVersion(scope, 3);
+    ledger.setCopySchemaVersion(scope, 2);
+    expect(ledger.copySchemaVersion(scope)).toBe(3);
+    expect(ledger.copySchemaVersion({ ...scope, userId: 'bob' })).toBeNull();
+    const key = storage.key(0)!;
+    expect(isCopySchemaKey(key)).toBe(true);
+    expect(isCopySchemaKey('admin-collaboration-schema-version-v1:x')).toBe(false);
+    storage.setItem(key, '坏了');
+    expect(ledger.copySchemaVersion(scope)).toBeNull();
   });
 });
 

@@ -11,6 +11,7 @@ import {
   HistoryScopeAPI,
   isAdapterShutdownError,
   REPOSITORY_SYNC_COMPLETE_EVENT,
+  settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
   TrustedWriteIntent,
   type EntityMetadata,
@@ -96,6 +97,15 @@ const minChangeId = (changeIds: readonly number[]): number =>
   changeIds.reduce((min, changeId) => (changeId < min ? changeId : min), Number.POSITIVE_INFINITY);
 
 /**
+ * 是不是「存储还写不进去，这次写入没有执行」。
+ *
+ * @remarks
+ * PGlite 用 IndexedDB 存储、配额用满时抛这个码。插件不依赖适配器包，与 `DURABILITY_LOST` 一样按错误码认。
+ */
+const isStorageNotWritableError = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'STORAGE_NOT_WRITABLE';
+
+/**
  * 历史记录管理器：变更历史、内存 redo 栈、多作用域 undo/redo API。
  *
  * 数据流：`AiaoRxChange[] → #all_changes$ → histories$ → undoHistories$ / redoHistories$`
@@ -140,6 +150,17 @@ export class HistoryManager {
 
   /** redo 失效判定水位：id ≤ 该值视为 undo 前迟到通知，不清栈 */
   #redoInvalidationFloor = 0;
+
+  /**
+   * 已经出栈、作废标记还没写进库的变更：变更号 → 作废时间。
+   *
+   * @remarks
+   * 触发作废的那次保存已提交，写标记却因存储写满被拒，就留在这里等 {@link invalidateRedoStack} 补写。
+   * 变更表整个库只有一张，切了分支、换了表集，按变更号补写的仍是原来那几行，所以那时不用丢。
+   * 断开连接（库可能被删掉重建，变更号从头编）、换了数据库或销毁时整个换成新的一份：在途的那次写入手里还拿着旧的，
+   * 它的结果不会混进来。
+   */
+  #unwrittenRedoInvalidations = new Map<number, Date>();
 
   /** 当前分支 session 内变更流 */
   #all_changes$!: Observable<AiaoRxChange[]>;
@@ -260,6 +281,12 @@ export class HistoryManager {
         next: branch => this.#switchUndoSessionBranch(branch?.id ?? null),
         error: error => this.#reportStreamError('undo session 分支跟随的活跃分支流已中断', error)
       })
+    );
+
+    this.#subscriptions.push(
+      this.rx.connected$
+        .pipe(filter(connected => !connected))
+        .subscribe(() => (this.#unwrittenRedoInvalidations = new Map()))
     );
 
     // 当前分支的子分支分叉点：不晚于它的变更已被子分支继承，撤销 / 重做都停在这里（US-315）。
@@ -473,6 +500,7 @@ export class HistoryManager {
     this.#subscriptions.length = 0;
     this.rx.removeEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#revertStateWatermarks.clear();
+    this.#unwrittenRedoInvalidations = new Map();
     this.#pushableRefresh$.complete();
     this.errors$.complete();
   }
@@ -640,6 +668,7 @@ export class HistoryManager {
     const current = this.#currentUndoBranchId === null ? undefined : this.#undoSessions.get(this.#currentUndoBranchId);
     this.#undoSession$.next(current ?? this.#undoSessionFloor);
     this.clearRedoStack();
+    this.#unwrittenRedoInvalidations = new Map();
   }
 
   /** 用属于当前 clear session 的本地写入事件恢复 undo */
@@ -719,36 +748,40 @@ export class HistoryManager {
    * 真正生效的守卫在调用方 `VersionManager` 的 `if (!historyManager.isExecutingUndoRedo())`，
    * 它连 `syncDepth` 一起看，覆盖比这里严。
    *
+   * 存储写满、标记写不进库时照样清栈，不抛错：触发作废的写入已经提交，旧的重做项不能再点。标记记在
+   * {@link HistoryManager.#unwrittenRedoInvalidations}，之后每次调用先补写，迟到通知那一支也补。
+   *
    * @internal
    */
   async invalidateRedoStack(triggerChangeIds?: readonly number[]): Promise<void> {
     return this.#runSerialized(async () => {
-      if (triggerChangeIds?.length && triggerChangeIds.every(id => id <= this.#redoInvalidationFloor)) {
-        return;
-      }
+      const late = !!triggerChangeIds?.length && triggerChangeIds.every(id => id <= this.#redoInvalidationFloor);
+      // 读原始栈而不是 `redoHistories$`：后者截掉了被子分支分叉点拦住的项，可它们一样要作废
+      const staleHistories = (): readonly HistoryItem[] => (late ? [] : this.redoStack.value);
+      if (staleHistories().length === 0 && this.#unwrittenRedoInvalidations.size === 0) return;
 
-      this.isInvalidatingRedo = true;
+      // 只补写时不置起：期间到达的新写入照样要作废重做栈
+      this.isInvalidatingRedo = staleHistories().length > 0;
       try {
-        // 读原始栈而不是 `redoHistories$`：后者截掉了被子分支分叉点拦住的项，可它们一样要作废
-        const redoHistories = this.redoStack.value;
-        if (redoHistories.length === 0) return;
-
-        const redoableChanges = redoHistories.flatMap(h => h.changes);
-        const now = new Date();
-        const actions = get_switch_version_actions([], false);
         const { adapter } = await this.rx.versionManager.getLocalRepositories();
 
-        redoableChanges.forEach(change => {
-          const changeKey = `rx:AiaoRxChange:${change.id}`;
-          actions.updates.set(changeKey, {
-            patch: {
-              redoInvalidatedAt: now
-            },
-            inversePatch: {
-              redoInvalidatedAt: null
-            }
+        // 拿到适配器之后才取：等它的时候换了数据库，旧库的变更号就不能再写
+        const now = new Date();
+        const stale = staleHistories().flatMap(h => h.changes.map(({ id }) => [id, now] as const));
+        const clearStale = (): void => {
+          if (stale.length > 0) this.clearRedoStack();
+        };
+        const unwritten = this.#unwrittenRedoInvalidations;
+        const marks = new Map([...unwritten, ...stale]);
+        if (marks.size === 0) return;
+
+        const actions = get_switch_version_actions([], false);
+        for (const [changeId, redoInvalidatedAt] of marks) {
+          actions.updates.set(`rx:AiaoRxChange:${changeId}`, {
+            patch: { redoInvalidatedAt },
+            inversePatch: { redoInvalidatedAt: null }
           });
-        });
+        }
 
         // 作废 redo 栈同样只重写投影（行 4）。这里与下面 undo-redo-apply 调的是同一个原语，
         // 两者的结论相反，区别只在这条声明里。
@@ -761,9 +794,15 @@ export class HistoryManager {
         // 采样窗口——本方法是 detached 任务（变更通知还会被批处理 / 跨进程延迟），窗口内的一次
         // 真实 switchBranch 会让这条调用把 activated 与全部触发器倒回旧分支。
         // 同上：分支不换，没有前置条件可校验。
-        await adapter.switchBranch({ actions, prepare: SKIP_BRANCH_SWITCH_PREPARE });
-
-        this.clearRedoStack();
+        const invalidating = adapter.switchBranch({ actions, prepare: SKIP_BRANCH_SWITCH_PREPARE });
+        await settleCommitted(invalidating, () => {
+          unwritten.clear();
+          clearStale();
+        }).catch((error: unknown) => {
+          if (!isStorageNotWritableError(error)) throw error;
+          for (const [changeId, invalidatedAt] of stale) unwritten.set(changeId, invalidatedAt);
+          clearStale();
+        });
       } catch (error) {
         console.error('[HistoryManager] Failed to invalidate redo stack:', error);
         throw error;
@@ -993,6 +1032,17 @@ export class HistoryManager {
     return convertChangesToHistories(changes);
   }
 
+  /**
+   * 撤销 / 重做做完之后，补写上次没写进库的作废标记。
+   *
+   * @remarks
+   * 触发号给水位本身，按迟到通知处理：只补写，不动重做栈。补写失败已经打到控制台，不算撤销 / 重做失败。
+   */
+  async #writeRedoInvalidations(): Promise<void> {
+    if (this.#unwrittenRedoInvalidations.size === 0) return;
+    await this.invalidateRedoStack([this.#redoInvalidationFloor]).catch(() => undefined);
+  }
+
   #createScopeHost(): HistoryScopeApiHost {
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- 宿主 getter 需捕获 HistoryManager 私有字段
     const manager = this;
@@ -1016,7 +1066,11 @@ export class HistoryManager {
         return manager.#undoSession$;
       },
       redoStackSnapshot: () => manager.redoStack.value,
-      runSerialized: task => manager.#runSerialized(task),
+      runSerialized: async task => {
+        const result = await manager.#runSerialized(task);
+        await manager.#writeRedoInvalidations();
+        return result;
+      },
       fetchLatestHistories: boundary => manager.#fetch_latest_histories(boundary),
       fetchChildForks: () => manager.#fetch_child_forks(),
       isUndoSessionCurrent: session => manager.#isUndoSessionCurrent(session),

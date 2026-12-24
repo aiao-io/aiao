@@ -66,9 +66,9 @@ export const isTeamCommandType = (type: string): type is TeamCommandType =>
 export const unauditedCommands: readonly Command['type'][] = Object.freeze(['subscribe', 'read_notice'] as const);
 /**
  * 不经命令产生的审计动作（ADMIN-US-259）：可信初始化（`engine.ts` 的 `bootstrap()`）。之后不经命令产生的新动作由产生它的故事追加
- * （ADMIN-US-248 的设置配额）。
+ * （ADMIN-US-248 的设置配额、部署方把已有账号加为成员）。
  */
-export const systemAuditActions: readonly string[] = Object.freeze(['bootstrap', 'set_quota']);
+export const systemAuditActions: readonly string[] = Object.freeze(['bootstrap', 'set_quota', 'add_member']);
 /**
  * 写审计的全部动作（X26）：Admin 命令入口的命令（不含不写审计的两种）、走平台的命令、成员与邀请动作，以及不经命令产生的动作。审计文案
  * 登记表的完备性以它为全集，不随命令入口收下哪几种命令而变。

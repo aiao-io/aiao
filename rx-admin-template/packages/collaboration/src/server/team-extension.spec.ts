@@ -589,6 +589,16 @@ describe('mapError 与 mergeMessage（T12）', () => {
     ).toBe('商品的记录标识已被别的工作台占用');
   });
 
+  it('宿主应用在合并事务里的检查（ZA001）：ext:invalid，说明与原因是宿主写的；说明为空时不认', () => {
+    const host = (fields: Record<string, unknown>, message = '商品「台灯」缺少封面') =>
+      Object.assign(new Error(message), { code: 'ZA001', ...fields });
+    const mapped = extension.mapError?.(host({ detail: 'missing-cover' })) as TeamCommitError;
+    expect(refusal(mapped)).toEqual({ code: 'invalid', problem: 'ext:invalid', message: '商品「台灯」缺少封面' });
+    expect(mapped.details['reason']).toBe('missing-cover');
+    expect((extension.mapError?.(host({})) as TeamCommitError).details).not.toHaveProperty('reason');
+    expect(extension.mapError?.(host({}, ' '))).toBeNull();
+  });
+
   it('跨工作台的商品标识唯一冲突（admin_private.catalog_item_ids）是 transient；别的错误不认', () => {
     expect(extension.mapError?.(pgError({ code: '23505', schema: 'admin_private', table: 'catalog_item_ids' }))).toBe(
       'transient'

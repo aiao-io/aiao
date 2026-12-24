@@ -7,7 +7,7 @@
 阅读顺序建议：先看 [§1 一览表](#1-一览表) 找到目标脚本，再跳到对应小节看使用细节。
 
 本目录下的 `*.spec.mjs` 由 `pnpm test-scripts`（= `node --test "scripts/**/*.spec.mjs"`）统一跑，
-CI 的 `setup` job 每轮都会执行。表格里各 spec 那一行写的 `node --test <单个文件>` 是本地调试用的窄入口。
+CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行写的 `node --test <单个文件>` 是本地调试用的窄入口。
 新增 spec 只要放在 `scripts/` 下并以 `.spec.mjs` 结尾就会被自动纳入，不需要改 workflow。
 
 ---

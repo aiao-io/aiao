@@ -41,6 +41,9 @@
       "path": "../../../packages/rx-adapter-pglite/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rx-adapter-electron/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
     },
     {

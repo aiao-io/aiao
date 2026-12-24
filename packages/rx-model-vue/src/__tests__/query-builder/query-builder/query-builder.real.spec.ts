@@ -67,6 +67,28 @@ describe('QueryBuilder（真实组件）', () => {
     expect(text).toContain('添加第一个条件');
   });
 
+  it('平铺条件：没有且 / 或切换、分组、收起与拖动，重复的条件不通过（US-551）', async () => {
+    const { wrapper, vm } = render({
+      initialQuery: {
+        combinator: 'and',
+        rules: [
+          { field: 'title', operator: '=', value: 'a' },
+          { field: 'title', operator: '=', value: 'b' }
+        ]
+      }
+    });
+    await nextTick();
+    const buttons = () => wrapper.findAll('[data-rx-group-toolbar] button').map(button => button.text());
+    expect(buttons()).toEqual(['AND', 'OR', '', '+ 条件', '+ 分组']);
+    expect(wrapper.findAll('[draggable="true"]')).toHaveLength(2);
+    expect(vm.validationErrors).toEqual([]);
+
+    await wrapper.setProps({ flat: true });
+    expect(buttons()).toEqual(['+ 条件']);
+    expect(wrapper.findAll('[draggable="true"]')).toHaveLength(0);
+    expect(vm.validationErrors).toEqual([expect.objectContaining({ rule: 'duplicate', field: 'title' })]);
+  });
+
   it('fields 优先于 schema', () => {
     const wrapper = mount(QueryBuilder, {
       props: {

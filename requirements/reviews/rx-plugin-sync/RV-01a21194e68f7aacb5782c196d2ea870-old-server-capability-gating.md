@@ -2,7 +2,7 @@
 id: RV-01a21194e68f7aacb5782c196d2ea870
 title: '状态查询的分区分支没有逐分区的错误处理，撤销分区的竞态下 checkRepositoryUpdates 整体抛错'
 project: 'rx-plugin-sync'
-status: Fixed
+status: Resolved
 severity: 'P3'
 anchors: ['packages/rx-plugin-sync/src/check-repository-updates.ts#checkRepositoryUpdates']
 affected_projects: ['rx-adapter-supabase']
@@ -13,7 +13,7 @@ found_snapshot: 'b739b164a7dec9093c2e27c124563fd99a250400'
 found_range: project
 found_base: null
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-24
 pr: null
 ---
 
@@ -109,3 +109,15 @@ pr: null
   - 修复前红：`pnpm nx test rx-plugin-sync -- src/__tests__/check-repository-updates.spec.ts --coverage.enabled=false`，新增「问快照点时分区已被撤销」下的「重读可读分区确认它已不在：跳过它，其他分区照常计数」失败（整个查询 reject）；两条守卫「分区仍在可读列表里却失败：原样抛出，不当作撤销吞掉」「重读可读分区也失败：确认不了撤销，抛原来那个错误」为绿；
   - 修复后：同文件 18 条通过；`pnpm nx test rx-plugin-sync` 39 个文件 622 条通过（覆盖率 93.9 / 86.9 / 94.57 / 95.21）；`pnpm nx run-many -t lint typecheck --projects=rx-plugin-sync,rx-adapter-supabase --parallel=1` 通过；改动文件 prettier 通过。
 - 剩余事项：复核（verify）。
+
+### EV-01a2a710838d7736bf96b93d3517d415：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：修复有效。可读分区随后被撤销、问快照点抛 42501 时，`packages/rx-plugin-sync/src/check-repository-updates.ts:382` 的 `unlessBucketRevoked` 重读可读分区，确认不在才跳过；其他错误原样抛出，查询不再整体 reject。
+- 验证：CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：`check-repository-updates.spec.ts` 27 条通过（任务 159249146487、158736731909），第 698 行的用例就是原触发路径。`1c865503` 到输入快照之间，这条涉及的源码与用例没有改动；输入快照自身没有 CI 运行。「数条数时被撤销」没有单仓用例，也没有真栈撤销用例，评审没有要求。
+- 剩余事项：无。

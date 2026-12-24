@@ -95,6 +95,8 @@ WHERE n.nspname = 'public' AND p.proname = 'rxdb_mutations';
 -- p_upserts jsonb, p_deletes jsonb, p_changes jsonb, p_skip_sync boolean, p_updates jsonb, p_receipts boolean, p_deferred_columns jsonb
 ```
 
+现在的 04 在末尾还多一个 `p_backend_id uuid`（见 [Supabase 远端身份与远端重置](/migration/supabase-remote-backend.md)），`production/rx-change-grants.sql` 授权的也是这个签名。
+
 查出两行说明旧签名还在，PostgREST 会报 `PGRST203`（选不出唯一的函数）：重新执行步骤 1。
 
 再以一个已登录身份在本地同一个事务里新建互相引用的一对（`entityManager.saveMany([user, card])`）并推送。推送结果里 `rejected` 与 `failed` 都应为 0，远端两行互相引用。

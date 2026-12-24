@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { merge_branch, squash_source_changes } from '../merge-branch.js';
 import { VersionManager } from '../VersionManager.js';
+import { durabilityLost } from './fixtures/durability-lost.js';
 import { createTransactionExecutorStub } from './fixtures/transaction-executor-stub.js';
 
 type FindRepositoryMock = { find: ReturnType<typeof vi.fn<(options: unknown) => Promise<object[]>>> };
@@ -672,6 +673,72 @@ describe('merge_branch', () => {
     // 删除失败如实标记，并把原因交给调用方
     expect(result.sourceDeleted).toBe(false);
     expect(result.sourceDeleteError).toBeInstanceOf(Error);
+  });
+
+  describe('已提交、只是没落盘', () => {
+    const sourceChange = {
+      id: 6,
+      branchId: 'feature',
+      type: 'INSERT',
+      namespace: 'public',
+      entity: 'Todo',
+      entityId: 'todo-1',
+      patch: { title: 'Test' },
+      inversePatch: null,
+      revertChangeId: null
+    };
+    const source = { id: 'feature', fromChangeId: 5, parentId: 'main', activated: false };
+
+    /** 事务照常跑完，再报没落盘 */
+    const loseNextCommit = (lost: Error) => {
+      const commit = mockAdapter.transaction.getMockImplementation() as (fun: unknown) => Promise<unknown>;
+      mockAdapter.transaction.mockImplementationOnce(async (fun: unknown) => {
+        await commit(fun);
+        throw lost;
+      });
+    };
+
+    it.each(['squash', 'normal'] as const)('%s 合并：先告诉调用方已经合进去了，再抛错', async strategy => {
+      mockBranchRepository.find.mockResolvedValue([source]);
+      mockChangeRepository.find.mockResolvedValue([sourceChange]);
+      const lost = durabilityLost();
+      loseNextCommit(lost);
+      const onApplied = vi.fn();
+
+      await expect(merge_branch(mockVersion, 'feature', 'main', { strategy }, undefined, onApplied)).rejects.toBe(lost);
+
+      expect(onApplied).toHaveBeenCalledOnce();
+    });
+
+    it('合并失败回滚时不说已经合进去了', async () => {
+      mockBranchRepository.find.mockResolvedValue([source]);
+      mockChangeRepository.find.mockResolvedValue([sourceChange]);
+      mockAdapter.transaction.mockRejectedValueOnce(new Error('rolled back'));
+      const onApplied = vi.fn();
+
+      await expect(merge_branch(mockVersion, 'feature', 'main', {}, undefined, onApplied)).rejects.toThrow(
+        'rolled back'
+      );
+
+      expect(onApplied).not.toHaveBeenCalled();
+    });
+
+    it('删源分支：如实报告已删，并带上没落盘的错误', async () => {
+      // 空分支：没有合并要写，唯一的写入就是删除
+      mockBranchRepository.find
+        .mockResolvedValueOnce([source])
+        .mockResolvedValueOnce([source])
+        .mockResolvedValueOnce([]);
+      mockChangeRepository.find.mockResolvedValue([]);
+      const lost = durabilityLost();
+      loseNextCommit(lost);
+
+      const result = await merge_branch(mockVersion, 'feature', 'main', { deleteSource: true });
+
+      expect(mockAdapter.removeMany).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ merged: 0, sourceDeleted: true });
+      expect(result.sourceDeleteError).toBe(lost);
+    });
   });
 
   it('should not delete source branch by default', async () => {

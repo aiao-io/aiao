@@ -2,7 +2,7 @@
 id: RV-01a1c49dee517814adf2e68788ad084e
 title: '拉取以 serial id 为游标，晚提交的日志行被已越过它的拉取方永久漏掉'
 project: 'rx-adapter-supabase'
-status: Fixed
+status: Resolved
 severity: 'P1'
 anchors:
   [
@@ -18,7 +18,7 @@ found_snapshot: 'db7434c46bf0fd65bf7e28423b410453fbeaa47e'
 found_range: project
 found_base: null
 created: 2026-11-10
-updated: 2026-11-10
+updated: 2026-12-24
 pr: null
 ---
 
@@ -99,3 +99,15 @@ pr: null
   - 复核（verify）；
   - 已有部署按迁移说明重跑 02，升级前已漏掉的变更不会自动补回；
   - RLS 下日志的可见性与空窗口游标，见调研文档的 P1，未立项。
+
+### EV-01a2a71081ef754fbfa1385b80a1edcb：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：修复有效。写 `rx_change` 的六处都是普通 INSERT，都经过 `docker/sql/02-rx-sync-functions.sql:294` 的语句级触发器：先取事务级咨询锁，持有到提交，日志 id 的顺序等于提交顺序，「先拿 id、晚提交」不再成立。死锁 40P01 列为可重试（`packages/rx-adapter-supabase/src/supabase.helpers.ts:51`、`:686`）。正文里的 `rxdb_*` 是改名前的名字，现名是 `rx_*`。
+- 验证：CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：真栈用例 `packages/rx-adapter-supabase/src/__tests__/pull-commit-order.spec.ts:80` 通过、没有跳过（任务 159249219161、158736731209），`transient-write-retry.spec.ts` 38 条通过。`1c865503` 到输入快照之间，这条涉及的源码与用例没有改动；输入快照自身没有 CI 运行。本次没有另跑测试。
+- 剩余事项：无。已有部署仍要按迁移说明重跑 02，这是运维步骤。逐祖先分支拉取共用一个水位线可能造成同样的漏拉，根因不同，另行登记。

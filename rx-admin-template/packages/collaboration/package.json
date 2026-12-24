@@ -21,6 +21,16 @@
       "import": "./src/client/offline-shell.ts",
       "default": "./src/client/offline-shell.ts"
     },
+    "./schema": {
+      "types": "./src/schema-tools.ts",
+      "import": "./src/schema-tools.ts",
+      "default": "./src/schema-tools.ts"
+    },
+    "./server": {
+      "types": "./src/server/index.ts",
+      "import": "./src/server/index.ts",
+      "default": "./src/server/index.ts"
+    },
     "./testing": {
       "types": "./src/testing.ts",
       "import": "./src/testing.ts",
@@ -53,6 +63,7 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@aiao/rx-adapter-electron": "workspace:*",
     "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
     "@aiao/rx-plugin-search": "workspace:*"

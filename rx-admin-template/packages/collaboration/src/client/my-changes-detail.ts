@@ -9,10 +9,10 @@
  */
 import type { Records, SchemaManifest } from '../model.js';
 import { systemFieldOf } from '../schema.js';
-import { badge, button, element, userElement, type BadgeTone } from './elements.js';
+import { badge, button, element, tableFrame, userElement, type BadgeTone } from './elements.js';
 import { fieldText } from './labels.js';
 import { listedFields, type PendingOperation, type PendingRow } from './pending-rows.js';
-import { operationLabels, shownValue } from './pending-text.js';
+import { operationLabels, recordName, shownValue } from './pending-text.js';
 import { readOnlyRecords } from './records-view.js';
 import { tx } from './translate.js';
 
@@ -116,7 +116,10 @@ export function recordDetail(options: RecordDetailOptions): HTMLElement {
     options.tools
   );
   const body = element('div', '', 'flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-4');
-  body.append(...(options.notes ?? []), options.fields.length ? fieldTable(options.fields) : detailNote(options.empty));
+  body.append(
+    ...(options.notes ?? []),
+    options.fields.length ? fieldTable(options.fields, tx('字段差异'), 'fields') : detailNote(options.empty)
+  );
   node.append(head, body);
   return node;
 }
@@ -131,12 +134,13 @@ export function recordDetail(options: RecordDetailOptions): HTMLElement {
 export function pendingFieldChanges(row: PendingRow, schema: SchemaManifest | undefined): HTMLElement {
   if (row.operation === 'insert-delete') return detailNote('推送后云端不留这条记录');
   const fields = pendingFieldLines(row, schema);
-  return fields.length ? fieldTable(fields) : detailNote('没有字段差异');
+  return fields.length ?
+      fieldTable(fields, tx('{v0} 的字段差异', { v0: recordName(row, schema) }), row.key)
+    : detailNote('没有字段差异');
 }
 
 /** 字段表：字段、改前、改后三列，没改的字段（上下文）颜色淡一些、不标红绿。 */
-function fieldTable(fields: readonly FieldLine[]): HTMLElement {
-  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
+function fieldTable(fields: readonly FieldLine[], label: string, key: string): HTMLElement {
   const table = element('table', '', 'table table-sm');
   const head = element('thead');
   const labels = element('tr');
@@ -145,8 +149,7 @@ function fieldTable(fields: readonly FieldLine[]): HTMLElement {
   const body = element('tbody');
   for (const line of fields) body.append(fieldLine(line));
   table.append(head, body);
-  frame.append(table);
-  return frame;
+  return tableFrame(table, label, key);
 }
 
 function fieldLine(line: FieldLine): HTMLElement {

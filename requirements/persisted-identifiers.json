@@ -299,6 +299,22 @@
       "canonicalFiles": ["docker/sql/02-rx-sync-functions.sql"]
     },
     {
+      "id": "identity.hash-domain",
+      "level": "D",
+      "state": "frozen",
+      "old": "'rx-identity'",
+      "canonicalFiles": ["packages/rx/src/system/identity-binding.ts", "packages/rx-plugin-sync/src/scoped-sync.ts"],
+      "note": "身份摘要的域串：摘要落在核心与同步插件的身份绑定行，也进按身份算的库名；改了，既有库的主人会被判成别的身份，库名也找不回来"
+    },
+    {
+      "id": "identity.hash-domain.v0-0-29",
+      "level": "D",
+      "state": "frozen",
+      "old": "'rxdb-identity'",
+      "canonicalFiles": ["packages/rx/src/system/identity-binding.ts", "packages/rx-plugin-sync/src/scoped-sync.ts"],
+      "note": "0.0.29 的身份摘要域串：只用来认已经落盘的旧绑定行、算出那个版本的库名，新写入不用它"
+    },
+    {
       "id": "entity.junction-id-prefix",
       "level": "D",
       "state": "frozen",

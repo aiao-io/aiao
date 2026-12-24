@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type CDPSession, type Locator, type Page, type Request } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page, type Request } from '@playwright/test';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
@@ -14,6 +14,7 @@ import {
   entityTab,
   expectForbidden,
   expectList,
+  failGrants,
   field,
   fillField,
   freshOtp,
@@ -146,35 +147,6 @@ async function expectViewMode(page: Page) {
   await expect(page.getByRole('dialog').getByRole('button', { name: t('保存'), exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-}
-
-/**
- * 让授权函数答 503（ADMIN-US-238 AC#9）：页面由离线外壳的 Service Worker 控制，Playwright 的 route 拦不到回落到网络的请求，
- * 改在浏览器的网络层拦下授权函数的 POST。返回放开拦截的函数。
- */
-async function failGrants(page: Page): Promise<() => Promise<void>> {
-  const cdp: CDPSession = await page.context().newCDPSession(page);
-  let failing = true;
-  cdp.on('Fetch.requestPaused', event => {
-    const request = event.request as { method: string };
-    if (failing && request.method === 'POST')
-      void cdp.send('Fetch.fulfillRequest', {
-        requestId: event.requestId,
-        responseCode: 503,
-        responseHeaders: [
-          { name: 'Content-Type', value: 'application/json' },
-          { name: 'Access-Control-Allow-Origin', value: '*' }
-        ],
-        body: Buffer.from(JSON.stringify({ message: 'Service Unavailable' })).toString('base64')
-      });
-    else void cdp.send('Fetch.continueRequest', { requestId: event.requestId });
-  });
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/rest/v1/rpc/rx_caller_grants*' }] });
-  return async () => {
-    failing = false;
-    await cdp.send('Fetch.disable');
-    await cdp.detach();
-  };
 }
 
 test(

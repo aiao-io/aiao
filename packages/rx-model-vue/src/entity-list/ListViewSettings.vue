@@ -123,103 +123,105 @@ const group = (field: string) => change({ groupBy: field || null });
         >
       </PopoverContent>
     </Popover>
-    <Popover>
-      <PopoverTrigger
-        type="button"
-        class="btn btn-ghost btn-sm"
-        :class="{ 'btn-active': value.sorts.length }"
-        >{{ t('text.5a02694e20', { p0: value.sorts.length ? ` ${value.sorts.length}` : '' }) }}</PopoverTrigger
-      >
-      <PopoverContent
-        :class="panel"
-        :side-offset="4"
-        data-list-view-popover
-        :aria-label="t('text.71b3e13c24')"
-      >
-        <p class="mb-2 text-xs opacity-60">{{ t('text.4562165f63') }}</p>
-        <div
-          v-for="(sort, index) in value.sorts"
-          :key="sort.field"
-          class="mb-2 flex items-center gap-1"
-        >
-          <span class="min-w-0 flex-1 truncate text-sm">{{ index + 1 }}. {{ titleOf(sort.field) }}</span>
-          <FormSelect
-            :label="t('text.826e3ac40e', { p0: titleOf(sort.field) })"
-            :options="directions"
-            :placeholder="t('text.ca715c0d8d')"
-            :value="sort.sort"
-            trigger-class="select select-xs w-20 shrink-0 text-start"
-            @value-change="sortDirection(sort.field, $event)"
-          />
-          <Button
-            type="button"
-            class="btn btn-ghost btn-xs"
-            :aria-label="t('text.64105f43ad', { p0: titleOf(sort.field) })"
-            :disabled="index === 0"
-            @click="moveSort(index, -1)"
-            >↑</Button
-          >
-          <Button
-            type="button"
-            class="btn btn-ghost btn-xs"
-            :aria-label="t('text.30fdff6ce3', { p0: titleOf(sort.field) })"
-            :disabled="index === value.sorts.length - 1"
-            @click="moveSort(index, 1)"
-            >↓</Button
-          >
-          <Button
-            type="button"
-            class="btn btn-ghost btn-xs"
-            :aria-label="t('text.400dd902e6', { p0: titleOf(sort.field) })"
-            @click="removeSort(sort.field)"
-            >×</Button
-          >
-        </div>
-        <FormSelect
-          :disabled="!available.length"
-          :label="t('text.e14e86ebc3')"
-          :options="available"
-          :placeholder="t('text.e14e86ebc3')"
-          trigger-class="select select-sm w-full min-w-0 text-start"
-          value=""
-          @value-change="addSort"
-        />
-        <Button
+    <template v-if="fieldOptions.length > 0">
+      <Popover>
+        <PopoverTrigger
           type="button"
-          class="btn btn-ghost btn-sm mt-2"
-          :disabled="!value.sorts.length"
-          @click="change({ sorts: [] })"
-          >{{ t('text.cdf8bcd4bf') }}</Button
+          class="btn btn-ghost btn-sm"
+          :class="{ 'btn-active': value.sorts.length }"
+          >{{ t('text.5a02694e20', { p0: value.sorts.length ? ` ${value.sorts.length}` : '' }) }}</PopoverTrigger
         >
-      </PopoverContent>
-    </Popover>
-    <Popover>
-      <PopoverTrigger
-        type="button"
-        class="btn btn-ghost btn-sm"
-        :class="{ 'btn-active': value.groupBy }"
-        >{{ t('text.51cbff10d1', { p0: value.groupBy ? ' 1' : '' }) }}</PopoverTrigger
-      >
-      <PopoverContent
-        :class="panel"
-        :side-offset="4"
-        data-list-view-popover
-        :aria-label="t('text.0dbd9be387')"
-      >
-        <div class="mb-2 text-sm">
-          {{ t('text.d9c96ad4bd') }}
+        <PopoverContent
+          :class="panel"
+          :side-offset="4"
+          data-list-view-popover
+          :aria-label="t('text.71b3e13c24')"
+        >
+          <p class="mb-2 text-xs opacity-60">{{ t('text.4562165f63') }}</p>
+          <div
+            v-for="(sort, index) in value.sorts"
+            :key="sort.field"
+            class="mb-2 flex items-center gap-1"
+          >
+            <span class="min-w-0 flex-1 truncate text-sm">{{ index + 1 }}. {{ titleOf(sort.field) }}</span>
+            <FormSelect
+              :label="t('text.826e3ac40e', { p0: titleOf(sort.field) })"
+              :options="directions"
+              :placeholder="t('text.ca715c0d8d')"
+              :value="sort.sort"
+              trigger-class="select select-xs w-20 shrink-0 text-start"
+              @value-change="sortDirection(sort.field, $event)"
+            />
+            <Button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              :aria-label="t('text.64105f43ad', { p0: titleOf(sort.field) })"
+              :disabled="index === 0"
+              @click="moveSort(index, -1)"
+              >↑</Button
+            >
+            <Button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              :aria-label="t('text.30fdff6ce3', { p0: titleOf(sort.field) })"
+              :disabled="index === value.sorts.length - 1"
+              @click="moveSort(index, 1)"
+              >↓</Button
+            >
+            <Button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              :aria-label="t('text.400dd902e6', { p0: titleOf(sort.field) })"
+              @click="removeSort(sort.field)"
+              >×</Button
+            >
+          </div>
           <FormSelect
-            :label="t('text.d9c96ad4bd')"
-            :options="fieldOptions"
-            :placeholder="t('text.fcd40ee3f0')"
-            :value="value.groupBy ?? ''"
-            allow-empty
-            trigger-class="select select-sm mt-2 w-full min-w-0 text-start"
-            @value-change="group"
+            :disabled="!available.length"
+            :label="t('text.e14e86ebc3')"
+            :options="available"
+            :placeholder="t('text.e14e86ebc3')"
+            trigger-class="select select-sm w-full min-w-0 text-start"
+            value=""
+            @value-change="addSort"
           />
-        </div>
-        <p class="text-xs opacity-60">{{ t('text.02e429a961') }}</p>
-      </PopoverContent>
-    </Popover>
+          <Button
+            type="button"
+            class="btn btn-ghost btn-sm mt-2"
+            :disabled="!value.sorts.length"
+            @click="change({ sorts: [] })"
+            >{{ t('text.cdf8bcd4bf') }}</Button
+          >
+        </PopoverContent>
+      </Popover>
+      <Popover>
+        <PopoverTrigger
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :class="{ 'btn-active': value.groupBy }"
+          >{{ t('text.51cbff10d1', { p0: value.groupBy ? ' 1' : '' }) }}</PopoverTrigger
+        >
+        <PopoverContent
+          :class="panel"
+          :side-offset="4"
+          data-list-view-popover
+          :aria-label="t('text.0dbd9be387')"
+        >
+          <div class="mb-2 text-sm">
+            {{ t('text.d9c96ad4bd') }}
+            <FormSelect
+              :label="t('text.d9c96ad4bd')"
+              :options="fieldOptions"
+              :placeholder="t('text.fcd40ee3f0')"
+              :value="value.groupBy ?? ''"
+              allow-empty
+              trigger-class="select select-sm mt-2 w-full min-w-0 text-start"
+              @value-change="group"
+            />
+          </div>
+          <p class="text-xs opacity-60">{{ t('text.02e429a961') }}</p>
+        </PopoverContent>
+      </Popover>
+    </template>
   </div>
 </template>

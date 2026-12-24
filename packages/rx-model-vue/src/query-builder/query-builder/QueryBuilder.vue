@@ -46,8 +46,14 @@ const props = withDefaults(
     enableDrag?: boolean;
     /** 是否开启分组展开/收起功能 */
     enableCollapse?: boolean;
+    /**
+     * 平铺条件：只用「且」连接、不分组；载入的条件带「或」或分组、同一字段的同一操作符重复时校验不通过
+     *
+     * 用于服务端以具名参数接收条件的场合，保证给出的条件都表达得出来
+     */
+    flat?: boolean;
   }>(),
-  { fields: () => [], maxDepth: 5, height: '80vh', enableDrag: true, enableCollapse: true }
+  { fields: () => [], maxDepth: 5, height: '80vh', enableDrag: true, enableCollapse: true, flat: false }
 );
 
 const emit = defineEmits<{
@@ -110,6 +116,12 @@ const ruleCount = computed(() => (rootGroup.value ? countRules(rootGroup.value) 
 // 监听字段变化并同步到控制器：空列表同样同步——字段被撤下后，既有规则要立即按「字段不存在」校验，
 // 不能让控制器留着界面上已经选不到的旧字段
 watch(fieldsComputed, fields => controller.setFields(fields), { immediate: true });
+
+watch(
+  () => props.flat,
+  flat => controller.setFlat(flat),
+  { immediate: true }
+);
 
 // 监听初始查询并加载（引用变化时重新加载，用户修改不影响此 prop 故不会覆盖）
 watch(
@@ -316,11 +328,12 @@ defineExpose({
       <!-- 根规则组 -->
       <QueryGroup
         v-else
-        :allow-collapse="enableCollapse"
+        :allow-collapse="enableCollapse && !flat"
         :depth="0"
-        :drag-drop-handler="enableDrag ? dragDropHandler : undefined"
+        :drag-drop-handler="enableDrag && !flat ? dragDropHandler : undefined"
         :errors="validationErrors"
         :fields="fieldsComputed"
+        :flat="flat"
         :group="rootGroup!"
         :max-depth="maxDepth"
         role="region"

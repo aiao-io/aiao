@@ -256,6 +256,29 @@ export class ValidationService {
   }
 
   /**
+   * 校验平铺条件：只用「且」连接、没有分组，同一字段的同一操作符只能出现一次，不合要求的各条分别报错（US-551）
+   *
+   * @remarks 不到两项时用什么连接结果都一样，不报错；空分组没有条件可指，错误的 `field` 为空字符串。
+   */
+  validateFlat(group: ValidationGroupInput, fields: Map<string, FieldMetadata>): ValidationResult {
+    const seen = new Set<string>();
+    const joinedByOr = group.combinator !== 'and' && group.rules.length > 1;
+    const errors = group.rules.flatMap((item): ValidationError[] => {
+      if (isValidationGroup(item)) return this.flatGroupErrors(item);
+      if (joinedByOr) return [this.flatError(item, 'flatCombinator')];
+      const condition = `${item.field as string} ${item.operator}`;
+      if (!seen.has(condition)) {
+        seen.add(condition);
+        return [];
+      }
+      const name = fields.get(item.field as string)?.displayName ?? (item.field as string);
+      const message = modelText('filter.duplicate', { p0: name }, this.i18n);
+      return [{ field: item.field as string, rule: 'duplicate', message, ruleId: item.id }];
+    });
+    return { valid: errors.length === 0, errors: errors.length > 0 ? errors : undefined };
+  }
+
+  /**
    * 注册自定义校验规则
    */
   registerRule(rule: ValidationRule): void {
@@ -274,6 +297,22 @@ export class ValidationService {
    */
   getRules(): ValidationRule[] {
     return Array.from(this.rules.values());
+  }
+
+  /** 平铺条件里的分组：分组（含更深的分组）里的每条条件各报一处，空分组自己报一处 */
+  private flatGroupErrors(group: ValidationGroupInput): ValidationError[] {
+    if (group.rules.length === 0) return [this.flatError(group, 'flatGroup')];
+    return group.rules.flatMap(item =>
+      isValidationGroup(item) ? this.flatGroupErrors(item) : [this.flatError(item, 'flatGroup')]
+    );
+  }
+
+  private flatError(
+    item: ValidationRuleInput | ValidationGroupInput,
+    rule: 'flatCombinator' | 'flatGroup'
+  ): ValidationError {
+    const field = isValidationRule(item) ? (item.field as string) : '';
+    return { field, rule, message: modelText(`filter.${rule}`, undefined, this.i18n), ruleId: item.id };
   }
 
   /**

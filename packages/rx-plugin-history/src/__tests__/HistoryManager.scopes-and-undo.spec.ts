@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertChangesToHistories } from '../history-item-builder.js';
 import { filterUndoableHistories, HistoryManager } from '../HistoryManager.js';
 import { AiaoRxCrossScopeTransactionError } from '../scope-selection.js';
+import { durabilityLost } from './fixtures/durability-lost.js';
 import { emptyPushInFlight } from './fixtures/push-inflight.js';
 import { Post, Tag, User } from './fixtures/test-entities.js';
 
@@ -62,7 +63,7 @@ type Harness = {
   changeFind: ReturnType<typeof vi.fn>;
   connected$: BehaviorSubject<boolean>;
   getCurrentBranch: ReturnType<typeof vi.fn>;
-  getLocalRepositories: ReturnType<typeof vi.fn>;
+  getLocalRepositories: ReturnType<typeof vi.fn<() => Promise<unknown>>>;
   getRepository: ReturnType<typeof vi.fn>;
   getAiaoRxChangeSequence: ReturnType<typeof vi.fn>;
   historyManager: HistoryManager;
@@ -184,7 +185,9 @@ const createHarness = (
   const branchRepository = { find: branchFind, findOne: branchFindOne, findAll: vi.fn(() => of([])) };
   const changeRepository = { count: countMock, find: changeFind, findAll: findAllMock };
   const adapter = { getAiaoRxChangeSequence, switchBranch };
-  const getLocalRepositories = vi.fn().mockResolvedValue({ adapter, branchRepository, changeRepository });
+  const getLocalRepositories = vi
+    .fn<() => Promise<unknown>>()
+    .mockResolvedValue({ adapter, branchRepository, changeRepository });
   const syncRepository = { find: syncFind };
   const localAdapterGetRepository = vi.fn((entity: unknown) => (entity === AiaoRxSync ? syncRepository : null));
   const localAdapter = { getRepository: localAdapterGetRepository };
@@ -667,6 +670,21 @@ describe('历史流、作用域与撤销重做执行', () => {
       await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
     });
 
+    it('撤销 / 重做已提交、只是没落盘：照常入栈出栈，错误原样交给调用方', async () => {
+      const harness = createHarness({ firstConnectedAt });
+      harness.changeFind.mockResolvedValue([createChange(1)]);
+      const api = harness.historyManager.history();
+      const lost = durabilityLost();
+
+      harness.switchBranch.mockRejectedValueOnce(lost);
+      await expect(api.undo()).rejects.toBe(lost);
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(1);
+
+      harness.switchBranch.mockRejectedValueOnce(lost);
+      await expect(api.redo()).rejects.toBe(lost);
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+    });
+
     it('uses the default single step and skips zero-step or empty operations', async () => {
       const harness = createHarness({ firstConnectedAt });
       harness.changeFind.mockResolvedValue([createChange(2), createChange(1)]);
@@ -987,6 +1005,189 @@ describe('历史流、作用域与撤销重做执行', () => {
       harness.switchBranch.mockResolvedValue(undefined);
       await harness.historyManager.invalidateRedoStack();
       expect(harness.switchBranch).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  // PGlite 用 IndexedDB 存储、配额用满：触发作废的那次保存已经提交，写作废标记却被拒绝
+  describe('作废标记写不进库（STORAGE_NOT_WRITABLE）', () => {
+    const refused = (): Error => Object.assign(new Error('storage full'), { code: 'STORAGE_NOT_WRITABLE' });
+    /** 第 n 次写带的作废时间，按变更 id 列出 */
+    const marksOf = (harness: Harness, call: number): Record<string, unknown> => {
+      const { actions } = harness.switchBranch.mock.calls[call][0] as SwitchBranchInput;
+      return Object.fromEntries([...actions.updates].map(([key, { patch }]) => [key, patch?.redoInvalidatedAt]));
+    };
+    /** 栈里有一项（变更 1、2 同一个事务），作废它时写入被拒 */
+    const refuseOnce = async () => {
+      const harness = createHarness();
+      const transactionId = 'transaction-refused' as UUID;
+      harness.historyManager.pushToRedoStack([
+        createHistory(createChange(2, { transactionId }), createChange(1, { transactionId }))
+      ]);
+      harness.switchBranch.mockRejectedValueOnce(refused());
+      await harness.historyManager.invalidateRedoStack([3]);
+      return harness;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date('2026-07-10T09:00:00.000Z'), toFake: ['Date'] });
+    });
+
+    it('重做栈照样清空，不再列出做不得的重做', async () => {
+      const harness = await refuseOnce();
+
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+      expect(harness.historyManager.isExecutingUndoRedo()).toBe(false);
+    });
+
+    it('下一次写入时补写，用当时的时间；补上之后不再写', async () => {
+      const harness = await refuseOnce();
+      const invalidatedAt = new Date();
+      vi.setSystemTime(new Date('2026-07-10T10:00:00.000Z'));
+
+      await harness.historyManager.invalidateRedoStack([4]);
+      await harness.historyManager.invalidateRedoStack([5]);
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(2);
+      expect(marksOf(harness, 1)).toEqual({
+        'rx:AiaoRxChange:1': invalidatedAt,
+        'rx:AiaoRxChange:2': invalidatedAt
+      });
+    });
+
+    it('补写与新的作废一起写，各用各的时间', async () => {
+      const harness = await refuseOnce();
+      const invalidatedAt = new Date();
+      vi.setSystemTime(new Date('2026-07-10T10:00:00.000Z'));
+      harness.historyManager.pushToRedoStack([createHistory(createChange(7))]);
+
+      await harness.historyManager.invalidateRedoStack([8]);
+
+      expect(marksOf(harness, 1)).toEqual({
+        'rx:AiaoRxChange:1': invalidatedAt,
+        'rx:AiaoRxChange:2': invalidatedAt,
+        'rx:AiaoRxChange:7': new Date()
+      });
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+    });
+
+    it('补写又被拒：继续留着，下一次再补', async () => {
+      const harness = await refuseOnce();
+      harness.switchBranch.mockRejectedValueOnce(refused());
+
+      await harness.historyManager.invalidateRedoStack([4]);
+      await harness.historyManager.invalidateRedoStack([5]);
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(3);
+      expect(marksOf(harness, 2)).toEqual(marksOf(harness, 1));
+    });
+
+    it('补写已提交、只是没写进持久存储：算补上了，错误照抛', async () => {
+      const harness = await refuseOnce();
+      const lost = durabilityLost();
+      harness.switchBranch.mockRejectedValueOnce(lost);
+
+      await expect(harness.historyManager.invalidateRedoStack([4])).rejects.toBe(lost);
+      await harness.historyManager.invalidateRedoStack([5]);
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['undo', 'redo'] as const)('%s 之后补写，不清重做栈；补写失败也不算它失败', async operation => {
+      const harness = await refuseOnce();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      harness.historyManager.pushToRedoStack([createHistory(createChange(7))]);
+      harness.changeFind.mockResolvedValue([]);
+      const scope = harness.historyManager.history();
+      harness.switchBranch.mockRejectedValue(new Error('switch failed'));
+
+      // 这个作用域里没有可做的，只剩补写会调 switchBranch
+      await harness.historyManager.history({ type: 'repository', namespace: 'public', entity: 'Post' })[operation]();
+      expect(marksOf(harness, 1)).toEqual(marksOf(harness, 0));
+      expect(error).toHaveBeenCalledTimes(1);
+
+      harness.switchBranch.mockResolvedValue(undefined);
+      await scope.undo();
+      expect(marksOf(harness, 2)).toEqual(marksOf(harness, 0));
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(1);
+    });
+
+    it('撤销自己被拒：抛的是撤销的错误，不去补写', async () => {
+      const harness = await refuseOnce();
+      const failure = refused();
+      harness.changeFind.mockResolvedValue([createChange(9)]);
+      harness.switchBranch.mockRejectedValueOnce(failure);
+
+      await expect(harness.historyManager.history().undo()).rejects.toBe(failure);
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(2);
+    });
+
+    it('中途切了分支、清空了当前分支的撤销历史：照样补写原来那几行', async () => {
+      const harness = await refuseOnce();
+      harness.historyManager.setUndoBranch('feature');
+      harness.historyManager.clearUndoHistory();
+
+      await harness.historyManager.invalidateRedoStack([4]);
+
+      expect(marksOf(harness, 1)).toEqual(marksOf(harness, 0));
+      expect(harness.switchBranch.mock.calls[1][0]).not.toHaveProperty('branchId');
+    });
+
+    it.each([
+      ['换了数据库', (manager: HistoryManager) => manager.clearAllUndoHistory()],
+      ['销毁', (manager: HistoryManager) => manager.destroy()],
+      // 断开之后库可能被删掉重建，变更号从头编
+      ['断开连接', (_manager: HistoryManager, { connected$ }: Harness) => connected$.next(false)]
+    ])('%s：丢掉没补上的，不写到别的库里', async (_name, reset) => {
+      const harness = await refuseOnce();
+
+      reset(harness.historyManager, harness);
+      await harness.historyManager.invalidateRedoStack([4]);
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['没补上的', refuseOnce],
+      [
+        '重做栈里的',
+        async () => {
+          const harness = createHarness();
+          harness.historyManager.pushToRedoStack([createHistory(createChange(1))]);
+          return harness;
+        }
+      ]
+    ])('等适配器期间换了数据库：%s变更号属于旧库，不写', async (_name, prepare) => {
+      const harness = await prepare();
+      const written = harness.switchBranch.mock.calls.length;
+      const repositories = await harness.getLocalRepositories();
+      harness.getLocalRepositories.mockClear();
+      const resolving = deferred<unknown>();
+      harness.getLocalRepositories.mockReturnValueOnce(resolving.promise);
+
+      const invalidating = harness.historyManager.invalidateRedoStack([4]);
+      await vi.waitFor(() => expect(harness.getLocalRepositories).toHaveBeenCalledTimes(1));
+      harness.historyManager.clearAllUndoHistory();
+      resolving.resolve(repositories);
+      await invalidating;
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(written);
+    });
+
+    it('写入期间换了数据库才被拒：旧库的变更号不留到新库', async () => {
+      const harness = createHarness();
+      harness.historyManager.pushToRedoStack([createHistory(createChange(1))]);
+      const writing = deferred<void>();
+      harness.switchBranch.mockReturnValueOnce(writing.promise);
+
+      const invalidating = harness.historyManager.invalidateRedoStack([3]);
+      await vi.waitFor(() => expect(harness.switchBranch).toHaveBeenCalledTimes(1));
+      harness.historyManager.clearAllUndoHistory();
+      writing.reject(refused());
+      await invalidating;
+      await harness.historyManager.invalidateRedoStack([4]);
+
+      expect(harness.switchBranch).toHaveBeenCalledTimes(1);
     });
   });
 

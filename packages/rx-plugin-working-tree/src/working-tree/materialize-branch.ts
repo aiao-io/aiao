@@ -47,6 +47,7 @@ import {
   AiaoRxChange,
   AiaoRxError,
   declareTrustedWrite,
+  isDurabilityLostError,
   takeDeclaredWrite,
   TrustedWriteIntent,
   uuid
@@ -401,6 +402,51 @@ const materializePages = async (
   await source.settle({ ...target, executor });
 };
 
+/** 切换之前那几段做完之后的现场：staging 已封口，只差切换那一笔。 */
+interface StagedMaterialization {
+  /** 只读事务交出来的现场 */
+  readonly prelude: MaterializationReady;
+
+  /** 用的是哪条 attempt、哪份意图 */
+  readonly cursor: StagingCursor;
+}
+
+/**
+ * 切换之前的那几段：只读现场、开头行、逐页落库、封口。
+ *
+ * @returns 封好口的 staging；这次切换与本条路径无关时为 `null`
+ * @throws AiaoRxError 某一笔已经提交、只是没写进持久存储时（原始错误挂在 `cause` 上）
+ *
+ * @remarks
+ * 那个错误码从接管里抛出去就表示「active 已经切过去了」（见 {@link AiaoRxSystemContribution.takeOverBranchSwitch}），
+ * 而这几段一笔都没动 active，所以换掉。已提交的 staging 留着，下一次切换照常续用。
+ */
+const stageMaterialization = async (
+  rx: AiaoRx,
+  adapter: LocalAiaoRxAdapter,
+  context: AiaoRxBranchSwitchTakeoverContext
+): Promise<StagedMaterialization | null> => {
+  const { targetBranchId } = context;
+  const source = rx.getBranchMaterializationSource();
+  try {
+    const prelude = await adapter.transaction(executor => readPrelude(executor, context, source));
+    if (prelude.kind === 'skip') return null;
+    const cursor = await openStaging(rx, adapter, targetBranchId, prelude);
+    if (cursor.sealed) return { prelude, cursor };
+    await pullPages(rx, adapter, prelude.source, targetBranchId, cursor);
+    await adapter.transaction(executor =>
+      sealBranchMaterializationStage(executor, { attemptId: cursor.attemptId, targetBranchId })
+    );
+    return { prelude, cursor };
+  } catch (error) {
+    if (!isDurabilityLostError(error)) throw error;
+    throw new AiaoRxError(
+      `没有切到 ${targetBranchId}：切换之前的物化写不进持久存储（原始错误见 cause）。腾出空间后再切一次。`,
+      { cause: error }
+    );
+  }
+};
+
 /**
  * 接管一次切到 metadata-only 分支的切换（FR-044/049）。
  *
@@ -431,19 +477,11 @@ export const takeOverBranchSwitchWithMaterialization = async (
   context: AiaoRxBranchSwitchTakeoverContext
 ): Promise<AiaoRxBranchSwitchTakeover> => {
   const adapter = await firstValueFrom(rx.localAdapter$);
-  const source = rx.getBranchMaterializationSource();
-  const prelude = await adapter.transaction(executor => readPrelude(executor, context, source));
-  if (prelude.kind === 'skip') return 'not_applicable';
+  const staged = await stageMaterialization(rx, adapter, context);
+  if (!staged) return 'not_applicable';
 
+  const { prelude, cursor } = staged;
   const targetBranchId = context.targetBranchId;
-  const cursor = await openStaging(rx, adapter, targetBranchId, prelude);
-  if (!cursor.sealed) {
-    await pullPages(rx, adapter, prelude.source, targetBranchId, cursor);
-    await adapter.transaction(executor =>
-      sealBranchMaterializationStage(executor, { attemptId: cursor.attemptId, targetBranchId })
-    );
-  }
-
   const target = { targetBranchId, intent: cursor.intent };
   await switchWithMaterialization(adapter, targetBranchId, async executor => {
     await assertSwitchBranchPreconditions(executor, context.preconditions);

@@ -19,6 +19,8 @@ import {
 } from './install-check.js';
 import {
   detectStartPoint,
+  gatedPreviewSql,
+  hostInstallMarker,
   InjectedInstallFailure,
   installAdmin,
   InstallRefused,
@@ -33,6 +35,7 @@ import {
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
+import { readMigrations } from './migrate.js';
 import { topLevelStatements } from './sql-statements.js';
 import { installOn, rerunProductMigrationsOn } from './test-database.testing.js';
 
@@ -49,6 +52,8 @@ afterEach(async () => {
 function inventoryRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     admin: false,
+    host: false,
+    workspaces: false,
     tables: [...platformTables],
     functions: [
       'rx_caller_scopes',
@@ -108,13 +113,16 @@ const framed = (body: string) => {
   const last = statements[statements.length - 1];
   return [body.slice(0, statements[1].start), body.slice(statements[1].start, last.start).replace(/\n$/, '')];
 };
-/** 每个团队 SQL 文件在安装里的语句数：复位会话的 search_path、文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、原文其余部分、核对、提交。 */
-const stepsPerFile = 7;
+/**
+ * 每个团队 SQL 文件在安装里的语句数：复位会话的 search_path、文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、读带准入的邀请预览、原文其余部分、
+ * 核对、提交（库里没有带准入的预览时不必换回来）。
+ */
+const stepsPerFile = 8;
 /** 核对在每个文件的语句里的位置（从 0 起）。 */
-const guardStep = 5;
+const guardStep = 6;
 /**
  * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M 与复核）：每个文件先执行到它自己的 `BEGIN;`，在这个事务里读一次守卫触发器与 `public` 的
- * 对象，再执行其余部分（去掉末尾的 `COMMIT;`，事务开着），同一个事务里核对客户端能执行的团队函数、客户端对 rx_team 的访问、守卫触发器
+ * 对象、带准入的邀请预览，再执行其余部分（去掉末尾的 `COMMIT;`，事务开着），同一个事务里核对客户端能执行的团队函数、客户端对 rx_team 的访问、守卫触发器
  * （按登记的基线核对定义）与这个文件在 public 里建出或改动的客户端能访问的对象（{@link teamClientGuardSql}，最后一个文件之后另要求允许的
  * 函数都在），再提交。
  */
@@ -128,6 +136,7 @@ const teamSteps = async () => {
       begin,
       memberGuardTriggersSql,
       publicObjectsSnapshotSql,
+      gatedPreviewSql,
       rest,
       teamClientGuardSql({
         complete: index === bodies.length - 1,
@@ -187,6 +196,37 @@ describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（AD
     };
     expect(await stack.teamSqlFiles()).toEqual(teamScripts);
     expect(paths.teamSqlRoot).toBe(await teamSqlDirectory());
+  });
+});
+
+describe('宿主模式的标记（ADMIN-US-291）', () => {
+  it('迁移按同一句注释认安装方式：写法不同时，宿主的库会悄悄按独占一个库的规则走', async () => {
+    const compared = (await readMigrations()).flatMap(({ name, sql }) =>
+      [
+        ...sql.matchAll(
+          /obj_description\([^;]*?'pg_namespace'\)\s+(?:=|IS NOT DISTINCT FROM|IS DISTINCT FROM) '([^']*)'/g
+        )
+      ].map(([, marker]) => [name, marker])
+    );
+    // 判断写在 installed_in_host_mode() 里，授权函数照旧自己读一遍
+    expect(compared).toEqual([
+      ['202611160001_collaboration.sql', hostInstallMarker],
+      ['202611290001_team_grants.sql', hostInstallMarker],
+      ['202611290001_team_grants.sql', hostInstallMarker]
+    ]);
+  });
+
+  it('平台 SQL 还没装时的提示写明：01 会放开业务表的授权，先记下、装完恢复，照包里的 README 做', async () => {
+    const { connection } = fakeConnection(inventoryRow({ tables: [], functions: [], bucket_policy: false, team: [] }));
+    const refused = await installAdmin(connection, { mode: 'host' }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InstallRefused);
+    for (const advice of [
+      '01 grants every table and sequence in public to anon and authenticated',
+      'record the grants of your own tables and sequences before 01, restore them after the four scripts',
+      'README',
+      'website/docs/adapters/supabase.md'
+    ])
+      expect((refused as Error).message).toContain(advice);
   });
 });
 
@@ -279,6 +319,49 @@ describe('阶段 C 之前装的库（ADMIN-US-290 阶段 C，C16）', () => {
     'admin_private.record_keys',
     'public.shared_records'
   ];
+
+  it('宿主模式：平台 SQL 没装齐、可以装、已装好；宿主自己的表与函数不影响判定', async () => {
+    const at = (row: Record<string, unknown>) => detectStartPoint(fakeConnection(inventoryRow(row)).connection, 'host');
+    const mine = { others: ['works', 'publish_work()'] };
+    const missing = await at({ ...mine, tables: [], functions: [], unguarded: [], bucket_policy: false, team: [] });
+    expect(missing.kind).toBe('host-no-platform');
+    expect(missing.evidence.join('; ')).toContain('missing platform tables: ');
+    expect((await at({ ...mine, unguarded: ['rx_change'] })).kind).toBe('host-no-platform');
+    expect((await at({ ...mine, team: [] })).kind).toBe('host-ready');
+    // 装过标记、产品迁移还没有建出工作区表：接着装
+    expect((await at({ ...mine, admin: true, host: true })).kind).toBe('host-ready');
+    expect((await at({ ...mine, admin: true, host: true, workspaces: true })).kind).toBe('installed');
+    expect((await at({ ...mine, admin: true, host: true, workspaces: true, team: teamScripts.slice(0, 3) })).kind).toBe(
+      'host-ready'
+    );
+  });
+
+  it('宿主模式首次安装：public 里已有协作包要用的名字（表、视图或函数）时停止，写明是哪几个，不执行任何语句；装过之后这些名字是自己的，不再拦', async () => {
+    const taken = { others: ['admin_notifications', 'admin_review_inbox()', 'admin_users', 'works'], team: [] };
+    const { connection, executed } = fakeConnection(inventoryRow(taken));
+    const point = await detectStartPoint(connection, 'host');
+    expect(point.kind).toBe('host-occupied');
+    // admin_ 开头但协作包不用的名字（admin_users）不算
+    expect(point.evidence.at(-1)).toBe(
+      'public already has objects under names this package creates: admin_notifications, admin_review_inbox()'
+    );
+    await expect(installAdmin(connection, { mode: 'host' })).rejects.toThrow('Rename or move them');
+    expect(executed).toEqual([]);
+    const own = inventoryRow({ ...taken, admin: true, host: true });
+    expect((await detectStartPoint(fakeConnection(own).connection, 'host')).kind).toBe('host-ready');
+  });
+
+  it('安装方式与库里记着的不同：两个方向都停止，不执行任何语句', async () => {
+    for (const [mode, host] of [
+      ['host', false],
+      ['standalone', true]
+    ] as const) {
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true, workspaces: true, host }));
+      expect((await detectStartPoint(connection, mode)).kind, mode).toBe('other-mode');
+      await expect(installAdmin(connection, { mode }), mode).rejects.toThrow('ADMIN_INSTALL_MODE');
+      expect(executed, mode).toEqual([]);
+    }
+  });
 
   it('还有任何一张搬进 rx_team 的存储表：起点 pre-team-storage，逐个列出依据', async () => {
     for (const table of legacyStorage) {
@@ -594,7 +677,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const bodies = await teamBodies();
     const steps = await teamSteps();
     for (const [index, body] of bodies.entries()) {
-      const [reset, begin, triggers, objects, rest, guard, commit] = executed.slice(
+      const [reset, begin, triggers, objects, preview, rest, guard, commit] = executed.slice(
         index * stepsPerFile,
         (index + 1) * stepsPerFile
       );
@@ -603,13 +686,40 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
         topLevelStatements(begin).map(statement => statement.text),
         teamScripts[index]
       ).toEqual(['BEGIN']);
-      expect([triggers, objects], teamScripts[index]).toEqual([memberGuardTriggersSql, publicObjectsSnapshotSql]);
+      expect([triggers, objects, preview], teamScripts[index]).toEqual([
+        memberGuardTriggersSql,
+        publicObjectsSnapshotSql,
+        gatedPreviewSql
+      ]);
       expect(`${begin}${rest}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
       expect(rest, teamScripts[index]).not.toMatch(/^(BEGIN|COMMIT);$/m);
       expect([guard, commit], teamScripts[index]).toEqual(
         steps.slice(index * stepsPerFile + guardStep, (index + 1) * stepsPerFile)
       );
     }
+  });
+
+  // ADMIN-US-291：03 把平台的邀请预览建回没有准入的版本，等产品迁移再写就有一段时间是放开的
+  it('库里的邀请预览带着准入：每个文件在自己的事务里、核对与提交之前按原样换回来', async () => {
+    const definition = 'CREATE OR REPLACE FUNCTION public.rx_team_invitation_preview() …';
+    const executed: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        executed.push(sql);
+        return { rows: sql === gatedPreviewSql ? [{ definition }] : [] };
+      }
+    };
+    const { directory, sql } = await productMigrations();
+    await rerunProductMigrations(connection, directory);
+    const steps = (await teamSteps()).flatMap((step, index) =>
+      index % stepsPerFile === guardStep ? [definition, step] : [step]
+    );
+    expect(executed).toEqual([...steps, sql]);
+    // 认的是产品迁移写下的准入函数
+    const gated = (await readMigrations()).find(({ name }) => name === '202612020245_invitation_preview_decline.sql');
+    const [, marker] = /strpos\(p\.prosrc, '([^']+)'\)/.exec(gatedPreviewSql) ?? [];
+    expect(gated?.sql.split('FUNCTION public.rx_team_invitation_preview(')[1]).toContain(marker);
   });
 
   it.each([

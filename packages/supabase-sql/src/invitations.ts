@@ -30,6 +30,12 @@ export interface InvitationsOptions {
   tokenArgument?: InvitationTokenArgument;
   /** 函数名（带 schema）；默认都在 `public`：`rx_invitation_preview` 等。 */
   functions?: Partial<Record<'preview' | 'invite' | 'revoke' | 'accept' | 'decline', string>>;
+  /**
+   * 预览的准入函数（带 schema，按顺序收成员表的各个分区列（text）、返回 boolean），例如应用判断账号有没有停用的那一个：答 `true` 才往下，
+   * 否则与身份不满足一样返回空。和「已登录」一起先问，每次预览都问一次，问没问到与邀请存不存在无关。默认没有。只管预览，命令的准入由
+   * 应用自己加。预览以定义者的权限执行，这个函数不必授给客户端。
+   */
+  previewGate?: string;
   /** 邀请的最长有效期（毫秒），默认七天。 */
   maxLifetimeMs?: number;
   /** 能执行预览与命令的角色，默认 `['authenticated']`。 */
@@ -66,6 +72,7 @@ export function invitationsSql(options: InvitationsOptions): string {
   const lifetime = options.maxLifetimeMs ?? 7 * 86_400_000;
   if (!Number.isInteger(lifetime) || lifetime < 1)
     throw new SqlTemplateError('maxLifetimeMs must be a positive integer');
+  const partitionArgs = partition.map(column => `p_${column}`).join(', ');
   const fn = (name: 'preview' | 'invite' | 'revoke' | 'accept' | 'decline') =>
     qualifiedName(options.functions?.[name] ?? `public.rx_invitation_${name}`, `functions.${name}`).qualified;
   return renderTemplate(readTemplate('invitations'), {
@@ -85,7 +92,7 @@ export function invitationsSql(options: InvitationsOptions): string {
     partition_list: partition.join(', '),
     partition_params: partition.map(column => `p_${column} text`).join(', '),
     partition_types: partition.map(() => 'text').join(', '),
-    partition_args: partition.map(column => `p_${column}`).join(', '),
+    partition_args: partitionArgs,
     partition_result: partition.map(column => `${sqlLiteral(camelKey(column))}, p_${column}`).join(', '),
     match_i_params: matchParams(partition, 'i'),
     match_m_params: matchParams(partition, 'm'),
@@ -97,6 +104,10 @@ export function invitationsSql(options: InvitationsOptions): string {
     title_variable: `v_${titleKey}`,
     max_lifetime_ms: String(lifetime),
     preview_function: fn('preview'),
+    preview_gate:
+      options.previewGate === undefined ?
+        ''
+      : ` OR ${qualifiedName(options.previewGate, 'previewGate').qualified}(${partitionArgs}) IS NOT TRUE`,
     invite_function: fn('invite'),
     revoke_function: fn('revoke'),
     accept_function: fn('accept'),

@@ -191,4 +191,49 @@ describe('QueryBuilderController 字段联动、子查询与校验（US-403 AC#8
     drop(c, a, 'before');
     expect(shape(controller.snapshot.state.rootGroup)).toEqual([root, c, a, [group, b]]);
   });
+
+  it('平铺条件：同一字段的同一操作符重复时不通过，关掉后恢复（US-551）', () => {
+    const controller = createQueryBuilderController({ fields });
+    const rule = { ...defaultQueryRule(fields[0]!), value: 'x' };
+    controller.addRule(undefined, rule);
+    const second = controller.addRule(undefined, rule);
+    controller.addRule(undefined, { ...rule, operator: '!=' });
+    expect(controller.validate().valid).toBe(true);
+    const events: boolean[] = [];
+    controller.subscribe((snapshot, event) => event.type === 'validationChanged' && events.push(snapshot.valid));
+
+    controller.setFlat(true);
+    expect(controller.validate().errors).toEqual([expect.objectContaining({ ruleId: second, rule: 'duplicate' })]);
+    controller.setFlat(false);
+    expect(controller.validate().valid).toBe(true);
+    expect(events).toEqual([false, true]);
+  });
+
+  it('平铺条件：「或」与分组都不通过，各条都说明原因；不到两项条件时「或」没有意义（US-551）', () => {
+    const controller = createQueryBuilderController({ fields });
+    const field = fields[0]!.name;
+    const rule = (value: string, operator = '=') => ({ field, operator, value });
+    controller.setFlat(true);
+    const load = (query: unknown) => {
+      controller.fromAiaoRxQuery(query as never);
+      return controller.validate().errors?.map(error => [error.rule, error.field]);
+    };
+    expect(load({ combinator: 'or', rules: [rule('a'), rule('b', '!=')] })).toEqual([
+      ['flatCombinator', field],
+      ['flatCombinator', field]
+    ]);
+    expect(load({ combinator: 'and', rules: [rule('a'), { combinator: 'and', rules: [rule('b', '!=')] }] })).toEqual([
+      ['flatGroup', field]
+    ]);
+    expect(load({ combinator: 'and', rules: [{ combinator: 'and', rules: [] }] })).toEqual([['flatGroup', '']]);
+    expect(
+      load({ combinator: 'and', rules: [{ combinator: 'or', rules: [{ combinator: 'and', rules: [rule('c')] }] }] })
+    ).toEqual([['flatGroup', field]]);
+    expect(load({ combinator: 'or', rules: [] })).toBeUndefined();
+    expect(load({ combinator: 'or', rules: [rule('a')] })).toBeUndefined();
+    expect(load({ combinator: 'or', rules: [{ combinator: 'or', rules: [rule('a')] }] })).toEqual([
+      ['flatGroup', field]
+    ]);
+    expect(load({ combinator: 'and', rules: [rule('a'), rule('b', '!=')] })).toBeUndefined();
+  });
 });

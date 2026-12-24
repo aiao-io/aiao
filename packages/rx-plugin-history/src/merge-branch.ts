@@ -4,8 +4,10 @@ import {
   AiaoRxError,
   declareTrustedWrite,
   getAiaoRxChangeKey,
+  isDurabilityLostError,
   MergeBranchOptions,
   MergeBranchResult,
+  settleCommitted,
   SwitchVersionActions,
   TrustedWriteIntent,
   type TransactionExecutor
@@ -125,6 +127,7 @@ const createdInSource = (sourceChanges: readonly AiaoRxChange[]): Set<string> =>
  * @param currentBranchId - 当前激活分支 ID（由调用方提供，避免重复查询）
  * @param options - 合并选项
  * @param inTableSet - 只合落在目标那套表里的变更，缺省全合；见 {@link find_source_changes}
+ * @param onApplied - 变更合进目标分支之后跑一次。合进去了但没落盘时也跑，随后才抛错；没有变更要合时不跑
  * @returns 合并结果
  */
 export const merge_branch = async (
@@ -132,7 +135,8 @@ export const merge_branch = async (
   sourceBranchId: string,
   currentBranchId: string,
   options?: MergeBranchOptions,
-  inTableSet?: ChangeInTableSet
+  inTableSet?: ChangeInTableSet,
+  onApplied: () => void = () => undefined
 ): Promise<MergeBranchResult> => {
   const strategy = options?.strategy ?? 'squash';
   const deleteSource = options?.deleteSource ?? false;
@@ -184,7 +188,7 @@ export const merge_branch = async (
    * 删源分支：合并落库之后的收尾动作。
    *
    * 失败不上抛 —— 合并已经落库且触发器已生成目标分支的变更记录，把它判成整体失败会让
-   * 调用方重试，normal 策略下就是二次合并。这里只如实返回「没删成」与原因。
+   * 调用方重试，normal 策略下就是二次合并。这里只如实返回删没删成与错误：没落盘的那一种是删成了的。
    */
   const doDeleteSource = async (): Promise<{ deleted: boolean; error?: Error }> => {
     if (!deleteSource) return { deleted: false };
@@ -192,7 +196,10 @@ export const merge_branch = async (
       await remove_branch(version, sourceBranchId);
       return { deleted: true };
     } catch (error) {
-      return { deleted: false, error: error instanceof Error ? error : new Error(String(error)) };
+      return {
+        deleted: isDurabilityLostError(error),
+        error: error instanceof Error ? error : new Error(String(error))
+      };
     }
   };
 
@@ -220,7 +227,7 @@ export const merge_branch = async (
     // 循环内必须调 `executor.mergeChanges` 而非 `adapter.mergeChanges`：持有 executor 才算
     // 在本事务内。旧写法靠适配器的环境态推断「已在事务中就复用」，那正是 C2 要拆掉的东西 ——
     // 翻转后它会从「复用当前事务」变成「重新排队」，排在自己身后直接自锁。
-    await adapter.transaction(async executor => {
+    const applying = adapter.transaction(async executor => {
       await assertMergeTarget(executor);
       for (const change of sourceChanges) {
         const singleActions: SwitchVersionActions = {
@@ -245,6 +252,7 @@ export const merge_branch = async (
         await executor.mergeChanges(singleActions, undefined, false);
       }
     });
+    await settleCommitted(applying, onApplied);
     merged = sourceChanges.length;
   } else {
     // squash 策略：压缩为目标分支最终状态的最小操作集（已滤掉幽灵删除）
@@ -276,7 +284,7 @@ export const merge_branch = async (
     // 随即把 squash 产生的多条 change 折叠成一条 `'TRANSACTION'`——undo 粒度从「按实体」
     // 变成「整次合并一起撤销」。传 false，历史记账与不包这层事务时一致（调用契约锁在
     // `__tests__/merge-branch.spec.ts`，分组结果锁在 pglite 的 `version/merge_branch.spec.ts`）。
-    await adapter.transaction(async executor => {
+    const applying = adapter.transaction(async executor => {
       await assertMergeTarget(executor);
       declareTrustedWrite(executor, {
         file: 'merge-branch.ts',
@@ -285,6 +293,7 @@ export const merge_branch = async (
       });
       await executor.mergeChanges(actions, undefined, false);
     }, false);
+    await settleCommitted(applying, onApplied);
   }
 
   return toResult(merged, await doDeleteSource());

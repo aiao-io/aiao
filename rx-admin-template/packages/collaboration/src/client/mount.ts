@@ -1,4 +1,5 @@
 import { bindPersistentLayer } from '@ui-sdk/core';
+import { invitationsEnabled } from '../invitations-switch.js';
 import { CollaborationError, demand } from '../model.js';
 import { quotaLimits } from '../quota-limits.js';
 import { noSpaceAccess } from '../space-features.js';
@@ -44,12 +45,18 @@ import { useLabels, type CollaborationLabels } from './labels.js';
 import { mountMainAction } from './main-action.js';
 import { membersView } from './members-view.js';
 import { mountMyChanges, myChangesPath } from './my-changes.js';
-import { appVersion, markOfflineReady, offlineReadyFor, prepareOfflineShell } from './offline-shell.js';
+import {
+  appVersion,
+  markOfflineReady,
+  offlineReadyFor,
+  prepareOfflineShell,
+  type OfflineShellLocation
+} from './offline-shell.js';
 import { PullRequestView } from './pr-view.js';
 import { protectionView } from './protection-view.js';
 import { openPushDialog } from './push-dialog.js';
 import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-dialog.js';
-import { appSchemaVersion, reloadPage, schemaNotice, schemaReloadPrompt } from './schema-gate.js';
+import { appSchemaVersion, reloadPage, schemaNotice, schemaReloadPrompt, supersededNotice } from './schema-gate.js';
 import { authSession, type AuthSession } from './session.js';
 import { unpushedBranches } from './sign-out-confirm.js';
 import { encodeSpaceId, sameSpace, spaceRouteGate, workbenchPath, type SpaceSection } from './space-directory.js';
@@ -67,10 +74,10 @@ import { UnsavedInput } from './unsaved-input.js';
 import { usagePage, type UsageInput } from './usage-view.js';
 import type { WorkbenchEntityVisibility } from './workbench-overview.js';
 import { workbenchPages, type WorkbenchPageSettings } from './workbench-pages.js';
-/** 挂载协作界面时的选项；三端应用传入的内容对称。 */
 /** 本页自己的独占段：遮罩立即挡住，过这么久才显出来（ADMIN-US-250）。 */
 const ownGateRevealMs = 400;
 
+/** 挂载协作界面时的选项；三端应用传入的内容对称。 */
 export interface CollaborationOptions {
   /** 协作 HTTP 接口的路径前缀，默认 `/collaboration-api`（开发与预览服务器把它代理到真实服务端）。 */
   apiBase?: string;
@@ -106,6 +113,11 @@ export interface CollaborationOptions {
    * 联网时没打开过的页面离线也打得开。三端各自列出自己的懒加载路由；不给时只缓存已加载的资源。
    */
   prefetch?: () => Promise<unknown>;
+  /**
+   * 离线外壳：不给时注册包自带的脚本 `/collaboration-sw.js`，它占用站点根。同一来源下还有别的应用（例如用户端占着站点根、管理端在
+   * `/admin/`）时，给出自己的脚本地址与范围，或给 `false` 完全不注册——管理端因此不能离线冷启动，其余离线能力不受影响。
+   */
+  offlineShell?: OfflineShellLocation | false;
   /**
    * 概览、搜索与命令面板里实体的可见范围（ADMIN-US-247）：侧栏列出的命名空间与所需权限的声明，与侧栏同一口径。不给时工作台副本注册的
    * 实体都出现。
@@ -272,7 +284,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   offlineWarning.dataset['state'] = 'failed';
   const offlineWarnings = () => {
     if (!offlineFailed) return [];
-    offlineWarning.textContent = tx('离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响');
+    offlineWarning.textContent = tx('离线页面缓存失败：离线时可能打不开页面，在线使用不受影响');
     return [offlineWarning];
   };
   /** 当前地址与它对应的分区（ADMIN-US-237：空间与分区来自地址）。 */
@@ -287,7 +299,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
    */
   const unsaved = new UnsavedInput(window, dirty => {
     controller.unsavedInput = dirty;
-    render();
+    // 旧应用的副本等输入保存或取消之后才转为只读（ADMIN-US-292 AC#8）：内核按控制器的变化重开
+    if (!dirty && workbench.schema.superseded) controller.changed();
+    else render();
   });
   const unregisterUnsaved = registerSpaceUnsavedSink(unsaved.open());
   /** 打开着的分支与所在空间的标识：比较一次操作前后有没有换分支、换空间。 */
@@ -547,8 +561,8 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     unavailable?.dispose();
     const node = element('div');
     // 「还不是成员」与无权访问（曾是成员、此设备留有锁定副本）两页都给出从邀请链接加入的路径（ADMIN-US-240）：落地卡片在说明之上，
-    // 粘贴邀请链接的框在说明之下（ADMIN-US-245）；离线时同样给，卡片写明需要联网
-    const joinable = reason === 'not-member' || reason === 'no-access';
+    // 粘贴邀请链接的框在说明之下（ADMIN-US-245）；离线时同样给，卡片写明需要联网。不用邀请的部署两样都没有
+    const joinable = invitationsEnabled() && (reason === 'not-member' || reason === 'no-access');
     const user = controller.user;
     const dispose = mountSpaceUnavailable(node, {
       reason,
@@ -1122,9 +1136,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     const list: HTMLElement[] = [];
     // 数据模式比对（ADMIN-US-246 AC#6、AC#7）：工作台布局里的常驻说明条与旧标签页的刷新提示
     const schema = workbench.schema;
-    const notice = schemaNotice(schema.direction);
+    const notice = schema.superseded ? supersededNotice(reloadPage) : schemaNotice(schema.direction);
     if (notice) list.push(notice);
-    if (schema.newer !== null) list.push(schemaReloadPrompt(reloadPage));
+    if (schema.newer !== null && !schema.superseded) list.push(schemaReloadPrompt(reloadPage));
     if (controller.followed !== null) list.push(followedNotice(controller.followed));
     if (controller.messageDisplay === 'toast') {
       const { message, messageTone } = controller;
@@ -1169,12 +1183,13 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   function renderGate(): void {
     const current = controller.gate;
     const gate = current?.reason === 'busy' && current.operation === 'enter' && !current.remote ? null : current;
-    // 「搬到新分支」停用与否（ADMIN-US-236）也写在遮罩上：它变了要重绘
+    // 「搬到新分支」停用与否（ADMIN-US-236）、切不切得回去（ADMIN-US-292 AC#8）也写在遮罩上：它们变了要重绘
     const base =
       gate ?
         JSON.stringify(
           gate.reason === 'mirror-dirty' ? { ...gate, blocked: controller.mirrorMoveBlocked }
           : gate.reason === 'repairing' ? { ...gate, blocked: controller.reloadBlocked, online: controller.online }
+          : gate.reason === 'moved' ? { ...gate, superseded: controller.copySuperseded() }
           : gate
         )
       : '';
@@ -1275,7 +1290,8 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     else if (back?.testid) document.querySelector<HTMLElement>(`[data-testid="${back.testid}"]`)?.focus();
   }
   /**
-   * `moved` 遮罩的出路：切回原分支，或放弃输入并跟随；放弃要二次确认（ADMIN-US-250 AC#2），确认之前「返回」回到两个出路。
+   * `moved` 遮罩的出路：切回原分支，或放弃输入并跟随；放弃要二次确认（ADMIN-US-250 AC#2），确认之前「返回」回到两个出路。副本已由更新的
+   * 应用打开过时切不了分支，不给「切回」（ADMIN-US-292 AC#8）。
    */
   function movedActions(gate: Extract<SpaceGate, { reason: 'moved' }>) {
     const redraw = (next: boolean) => async () => {
@@ -1285,7 +1301,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     if (!discarding)
       return [
         modalActions(
-          gateAction(tx('切回「{v0}」', { v0: gate.from }), 'switch-back', () => controller.resolveMoved('back')),
+          ...(controller.copySuperseded() ?
+            []
+          : [gateAction(tx('切回「{v0}」', { v0: gate.from }), 'switch-back', () => controller.resolveMoved('back'))]),
           gateAction(tx('放弃输入并跟随'), 'discard-follow', redraw(true))
         )
       ];
@@ -1494,13 +1512,15 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
    * 宿主的 `data-offline-ready` 表示本版应用已完成预取和缓存。
    */
   function refreshOfflineShell(full: boolean) {
+    const shell = options.offlineShell;
+    if (shell === false) return;
     const version = appVersion();
     host.dataset['offlineReady'] = String(offlineReadyFor(version));
     void (async () => {
       // 首次载入尚未完成时也要缓存账号菜单的设备数据对话框。先等这次导入完成，资源清单才能包含它。
       if (navigator.onLine) await import('./device-data.js');
       if (full) await options.prefetch?.();
-      const cached = await prepareOfflineShell(version);
+      const cached = await prepareOfflineShell(version, shell);
       if (full && cached) markOfflineReady(version);
     })()
       .then(() => (offlineFailed = false))

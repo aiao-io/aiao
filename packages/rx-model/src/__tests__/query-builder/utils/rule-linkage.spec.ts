@@ -120,4 +120,10 @@ describe('resolveQueryDrop：拖放落点换算成目标分组与插入位置', 
     expect(resolveQueryDrop(tree, 'a', 'b', 'into')).toBeUndefined();
     expect(resolveQueryDrop(tree, 'a', 'a', 'after')).toBeUndefined();
   });
+
+  it('字段限定了操作符时，新规则与换字段都从第一个限定的操作符起步（US-551）', () => {
+    const email: FieldMetadata = { name: 'email', displayName: '邮箱', type: 'string', operators: ['contains'] };
+    expect(defaultQueryRule(email)).toEqual({ field: 'email', operator: 'contains', value: '' });
+    expect(queryRuleFieldChange([email], 'email').operator).toBe('contains');
+  });
 });

@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { roleIds, rolePresets } from '../roles.js';
+import { teamSqlDirectory } from './install.js';
 import { migrationsDirectory, readMigrations } from './migrate.js';
-import { generatedMigrations } from './sql-templates.js';
+import { generatedMigrations, platformPreviewSql } from './sql-templates.js';
 
 /**
  * US-915 AC#6 的静态一半：授权快照、审计归档、邀请预览与配额四份迁移是 `@aiao/supabase-sql` 模板按 Admin 参数生成的（ADMIN-US-290 阶段 M 另有由角色预设生成的 `role_of()`），
@@ -40,6 +41,14 @@ describe('模板生成的迁移（US-915）', () => {
   });
 });
 
+/** 一段 SQL 里一个函数的定义，连同它的收权与授权。 */
+function functionText(sql: string, name: string): string {
+  const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  const grant = sql.indexOf(`GRANT EXECUTE ON FUNCTION ${name}(`, start);
+  if (start < 0 || grant < 0) throw new Error(`${name} is not defined and granted`);
+  return sql.slice(start, sql.indexOf(';', grant) + 1);
+}
+
 describe('阶段 M 的生成参数（ADMIN-US-290）', () => {
   const sql = (file: string) => {
     const migration = generatedMigrations.find(item => item.file === file);
@@ -68,6 +77,26 @@ describe('阶段 M 的生成参数（ADMIN-US-290）', () => {
     expect(preview).not.toContain('invitations_state_check');
     expect(preview).toContain(
       'GRANT EXECUTE ON FUNCTION public.admin_invitation_preview(text, text, text) TO authenticated'
+    );
+  });
+
+  it('两个邀请预览都先问同一个准入函数（ADMIN-US-291），在一个事务里换掉：平台那一个由团队 SQL 03 每次安装先建回默认的版本', () => {
+    const file = sql('202612020245_invitation_preview_decline.sql');
+    const gate = 'IF auth.uid() IS NULL OR admin_private.invitation_preview_admitted(p_team_id) IS NOT TRUE THEN';
+    expect(file.split(gate)).toHaveLength(3);
+    for (const name of ['admin_invitation_preview', 'rx_team_invitation_preview'])
+      expect(functionText(file, `public.${name}`), name).toContain(gate);
+    expect(file.match(/^(?:BEGIN|COMMIT);$/gm)).toEqual(['BEGIN;', 'COMMIT;']);
+  });
+
+  it('平台的预览去掉准入之后，与团队 SQL 03 里的那一个逐字相同：平台改了它而这里没跟着改，重装会把旧的换回去', async () => {
+    const platform = await readFile(path.join(await teamSqlDirectory(), 'sql/03-invitations.sql'), 'utf8');
+    const name = 'public.rx_team_invitation_preview';
+    expect(functionText(platformPreviewSql(), name)).toBe(functionText(platform, name));
+    // 准入只多出这一处
+    const gated = functionText(sql('202612020245_invitation_preview_decline.sql'), name);
+    expect(gated.replace(' OR admin_private.invitation_preview_admitted(p_team_id) IS NOT TRUE', '')).toBe(
+      functionText(platform, name)
     );
   });
 

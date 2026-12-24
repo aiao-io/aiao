@@ -155,7 +155,7 @@ test('确认条按实体分组列出每条记录与字段的改前改后，取�
   await expect(listedDetail(page)).not.toContainText('updatedAt');
   await expect(pushBox(page)).toHaveValue('资产：新增 1；分类：修改 1、删除 1');
   // 关掉弹窗（右上角关闭）：不产生版本、不发请求，↑3 与轮次号不变，地址不变，焦点回到顶栏的同步按钮
-  await dialog.getByTestId('push-dialog-close').click();
+  await dialog.getByTestId('dialog-close').click();
   await expect(dialog).toHaveCount(0);
   expect(page.url()).toBe(address);
   await expect(pushButton(page)).toBeFocused();

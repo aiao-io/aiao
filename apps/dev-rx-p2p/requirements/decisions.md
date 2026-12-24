@@ -20,4 +20,4 @@
 - 首次上线要做的事（secret、数据库升级、域名、发布、复验、清理测试账号）都在[上线清单](plans/launch-checklist.md)，由 owner 执行，还没有执行。
 - US-713 管理后台：11 条 AC 已全部关闭，AC#11 由 `main` 的 CI 确认；正式环境还没有启用。
 - 测试账号待清理；桌面端（rx:US-714）尚未开工。
-- 回退内容加密（[POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)）与速率限制/举报（[POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)）已实现并合入（aiao-io/rxdb#196）：101 的 AC 已全部关闭，剩阶段 D 正式环境复验；断点续传（[POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)）已实现并验收，还没部署到正式环境，上线由 owner 决定；102 剩 AC9（只有单元证据）。
+- 回退内容加密（[POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)）与速率限制/举报（[POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)）已实现并合入（aiao-io/rxdb#196）：101 的 AC 已全部关闭，剩阶段 D 正式环境复验；断点续传（[POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)）已实现并验收，还没部署到正式环境，上线由 owner 决定；102 的九条 AC 已全部关闭，也还没部署。

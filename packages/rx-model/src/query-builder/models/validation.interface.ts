@@ -1,5 +1,5 @@
 import type { OperatorName } from '@aiao/rx';
-import { modelText } from '../../i18n.js';
+import { modelText, type ModelI18n } from '../../i18n.js';
 import type { PropertyType } from './query-builder-state.js';
 
 /**
@@ -198,3 +198,24 @@ export const BUILTIN_VALIDATION_RULES: ValidationRule[] = [
     }
   }
 ];
+
+/** 没填对的条件数：一条规则可能同时报几个错误，按规则算一处。 */
+export function countInvalidRules(result: ValidationResult): number {
+  return new Set(result.errors?.map(error => error.ruleId ?? error)).size;
+}
+
+/** 平铺条件的校验规则：条件填完整了也不被接受，要说明的是原因而不是还差几处。 */
+const FLAT_RULES: ReadonlySet<string> = new Set(['duplicate', 'flatCombinator', 'flatGroup']);
+
+/**
+ * 校验不通过时按钮栏的说明。
+ *
+ * @param result 查询构造器最近一次的校验结果
+ * @param i18n 翻译运行时；缺省用内置中文目录
+ * @returns 条件的组合方式不被接受时是第一处的原因，否则写还有几处没填完整；校验通过时为空字符串
+ */
+export function describeInvalidRules(result: ValidationResult, i18n?: ModelI18n): string {
+  if (result.valid) return '';
+  const flat = result.errors?.find(error => FLAT_RULES.has(error.rule));
+  return flat?.message ?? modelText('filter.incomplete', { count: countInvalidRules(result) }, i18n);
+}

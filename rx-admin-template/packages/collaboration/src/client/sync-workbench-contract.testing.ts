@@ -114,6 +114,9 @@ export function installSpaceAccessFixture(granted: readonly Permission[]): SyncW
     localMainHead: () => null,
     // 数据模式比对（ADMIN-US-246）：夹具的应用与工作台一致
     schemaDirection: () => 'ok' as const,
+    // 本机副本没有被更新的应用打开过（ADMIN-US-292 AC#8）
+    copySuperseded: () => false,
+    copyReadOnly: () => false,
     // 配额设置（ADMIN-US-248）：夹具不涉及，还没读到
     quotaSettings: () => null,
     pendingPull: async () => null,

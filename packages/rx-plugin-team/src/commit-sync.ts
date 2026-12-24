@@ -18,7 +18,7 @@ import {
   teamCommitPageLimit,
   type TeamCommitPartition
 } from './commit-protocol.js';
-import type { TeamCommitClient } from './commits.js';
+import type { TeamCommitClient, TeamCommitPage } from './commits.js';
 import type { TeamSquashMerge } from './pull-protocol.js';
 
 /**
@@ -122,13 +122,18 @@ export type TeamCommitPushResult =
 export interface TeamCommitPullOptions {
   /** 引用 */
   readonly ref: string;
-  /** 本机已有的、这条引用上的最后一个提交；第一次拉取为 `null`（从根开始） */
+  /**
+   * 本机已有的、这条引用上的最后一个提交；第一次拉取为 `null`（从根开始）。
+   *
+   * 带 `landing` 时给应用自己保存的「上一次成功落地的拉取的 `head`」（只在结果 `ok` 时更新），不要用本机主干头，也不要用失败
+   * 结果的 `head`：失败的拉取可能已经导入了几页，从那里接着拉就不再报出这几页里的压缩合并。已导入的提交再拉一次不重复写入
+   */
   readonly afterCommitId: string | null;
   /** 一页几个提交（1～100），默认 100 */
   readonly pageSize?: number;
   /**
-   * 落地压缩合并（US-336，拉工作台的主干时给）：主干的提交导入本机的主干分支（当前分支不是它时导入非激活分支、拉取全程不切换），
-   * 页里的压缩合并对上本机分支时据它落地，结果带 `landing`；不给时导入当前分支，与之前相同
+   * 落地压缩合并（US-336，拉工作台的主干时给）：主干的提交导入本机的主干分支（当前分支不是它时导入非激活分支，下载与导入期间
+   * 不切换），拉取结束时把已导入各页的压缩合并对上本机分支、落地一次，成功的结果带 `landing`；不给时导入当前分支，与之前相同
    */
   readonly landing?: TeamCommitLandingOptions;
 }
@@ -214,7 +219,7 @@ export type TeamCommitPullResult =
       readonly reason: 'import_rejected';
       /** 被拒的那一页 `importCommits()` 的结果 */
       readonly rejection: Exclude<CommitImportResult, { ok: true }>;
-      /** 被拒之前已经导入到的头 */
+      /** 被拒之前已经导入到的头；带 `landing` 时不要当成下一次的 `afterCommitId`，见 {@link TeamCommitPullOptions.afterCommitId} */
       readonly head: string | null;
       readonly imported: number;
     };
@@ -316,11 +321,14 @@ function assertTrunkSeed(options: TeamCommitPushOptions, commits: readonly Commi
  *   但回执丢了）时，从它之后接着传；是别的提交时交回 `diverged`。
  * - **拉取**按页下载、逐页 `importCommits()`，每页导入之前读一次 `status()` 取三个捕获位；下一页从上一页的最后一个提交之后。
  *   带 `landing`（US-336）时导入本机的主干分支（不是当前分支即 `importCommitsToBranch()`），页里的压缩合并对上本机分支的，
- *   这条分支标为已合并；它是当前分支、没有未推送修改时切回主干分支，有未推送修改时留在分支上、修改不丢。
+ *   这条分支标为已合并；它是当前分支、没有未推送修改时切回主干分支，有未推送修改时留在分支上、修改不丢。落地只在拉取结束时做一次，
+ *   下载期间保存的修改因此仍在来源分支上；某页被拒或抛错时，先落地已经导入的各页再交回失败。没有成功的拉取不交 `landing`，从原来的
+ *   `afterCommitId` 再拉一次即可拿到全部已合并的分支（已导入的提交不重复写入，已经切回时不再切换）。
  * - 推送与拉取排队执行，{@link TeamCommitSync.state$} 交出进行中的操作与上一次的结果，Angular / React / Vue 的
  *   `useTeamCommitSync` 只订阅它。
  *
- * 远端的头由调用方记着（推送的回执、拉取的结果都带着它），本对象不持久化任何东西。
+ * 远端的头由调用方记着（推送的回执、拉取的结果都带着它；带 `landing` 的拉取从哪里开始见
+ * {@link TeamCommitPullOptions.afterCommitId}），本对象不持久化任何东西。
  *
  * @example
  * ```ts
@@ -467,7 +475,18 @@ export class TeamCommitSync {
 
   async #pull(options: TeamCommitPullOptions): Promise<TeamCommitPullResult> {
     if (options.landing !== undefined) return this.#land(options, options.landing);
-    const { client, partition, workingTree } = this.#options;
+    const { workingTree } = this.#options;
+    return this.#importPages(options, async page =>
+      workingTree.importCommits(page.commits, credentialsOf(await workingTree.status()))
+    );
+  }
+
+  /** 按页下载、逐页交给 `importPage`，直到没有下一页或某页被拒。 */
+  async #importPages(
+    options: TeamCommitPullOptions,
+    importPage: (page: TeamCommitPage) => Promise<CommitImportResult>
+  ): Promise<TeamCommitPullResult> {
+    const { client, partition } = this.#options;
     let after = options.afterCommitId;
     let imported = 0;
     for (;;) {
@@ -477,7 +496,7 @@ export class TeamCommitSync {
         limit: options.pageSize ?? teamCommitPageLimit
       });
       if (page.commits.length === 0) return { ok: true, head: page.head, imported };
-      const result = await workingTree.importCommits(page.commits, credentialsOf(await workingTree.status()));
+      const result = await importPage(page);
       if (!result.ok) return { ok: false, reason: 'import_rejected', rejection: result, head: after, imported };
       imported += result.importedCount;
       after = page.commits[page.commits.length - 1].commitId;
@@ -492,30 +511,35 @@ export class TeamCommitSync {
     return checkout;
   }
 
-  /** 拉主干、导入本机的主干分支，收集页里的压缩合并，最后落地（US-336）。 */
+  /**
+   * 拉主干、导入本机的主干分支，已导入各页的压缩合并先收着，拉取结束时落地一次（US-336）：切换分支只发生在这时，下载期间保存的
+   * 修改仍在来源分支上。某页被拒或抛错时先落地再交回失败；落地又抛错时交回的仍是原来的失败，落地的错误打到控制台。
+   */
   async #land(options: TeamCommitPullOptions, landing: TeamCommitLandingOptions): Promise<TeamCommitPullResult> {
     const checkout = this.#checkout();
-    const { client, partition } = this.#options;
     const squashes: TeamSquashMerge[] = [];
-    let after = options.afterCommitId;
-    let head: string | null = after;
-    let imported = 0;
-    for (let more = true; more;) {
-      const page = await client.download(partition, {
-        ref: options.ref,
-        afterCommitId: after,
-        limit: options.pageSize ?? teamCommitPageLimit
+    const settleFailed = () =>
+      this.#settle(checkout, landing, squashes).catch((settleError: unknown) =>
+        console.error('[TeamCommitSync] 拉取没有成功，落地已导入的压缩合并又失败:', settleError)
+      );
+    let pulled: TeamCommitPullResult;
+    try {
+      pulled = await this.#importPages(options, async page => {
+        const result = await this.#importInto(checkout, landing.trunkBranch, page.commits);
+        if (result.ok) squashes.push(...(page.squashes ?? []));
+        return result;
       });
-      head = page.commits.length === 0 ? page.head : page.commits[page.commits.length - 1].commitId;
-      if (page.commits.length === 0) break;
-      const result = await this.#importInto(checkout, landing.trunkBranch, page.commits);
-      if (!result.ok) return { ok: false, reason: 'import_rejected', rejection: result, head: after, imported };
-      imported += result.importedCount;
-      squashes.push(...(page.squashes ?? []));
-      after = head;
-      more = page.more;
+    } catch (error) {
+      await settleFailed();
+      throw error;
     }
-    return { ok: true, head, imported, landing: await this.#settle(checkout, landing, squashes) };
+    if (!pulled.ok) {
+      await settleFailed();
+      return pulled;
+    }
+    const merged = await this.#settle(checkout, landing, squashes);
+    const { branchId } = await this.#options.workingTree.status();
+    return { ...pulled, landing: { branchId, merged } };
   }
 
   /** 一页导入一条分支：它是当前分支时经 `importCommits()`，否则经 `importCommitsToBranch()`（激活分支不动）。 */
@@ -532,30 +556,28 @@ export class TeamCommitSync {
   }
 
   /**
-   * 压缩合并对上的本机分支标为已合并：未提交的条目或分支头不是服务端的头即还有未推送修改；被合并的是当前分支且没有未推送修改时
-   * 切回主干分支（主干分支已经快进到这次合并）。
+   * 已导入各页的压缩合并对上的本机分支标为已合并：未提交的条目或分支头不是服务端的头即还有未推送修改；被合并的是当前分支且没有
+   * 未推送修改时切回主干分支（主干分支已经快进到这次合并）。一条都对不上时什么都不读。
    */
   async #settle(
     checkout: TeamCommitCheckout,
     landing: TeamCommitLandingOptions,
     squashes: readonly TeamSquashMerge[]
-  ): Promise<TeamCommitLanding> {
-    const status = await this.#options.workingTree.status();
+  ): Promise<readonly TeamCommitMergedBranch[]> {
     const tracked = new Map(landing.branches.map(branch => [branch.ref, branch] as const));
     const hits = squashes.flatMap(squash => {
       const branch = tracked.get(squash.sourceRef);
       return branch === undefined ? [] : [{ squash, branch }];
     });
-    if (hits.length === 0) return { branchId: status.branchId, merged: [] };
+    if (hits.length === 0) return [];
     const summary = await checkout.branchSummary(landing.trunkBranch);
     const states = hits.map(({ squash, branch }) => {
       const local = branchIn(summary, branch.branchId);
       const unpushed = local.entryCount > 0 || local.headCommitId !== branch.remoteHead;
       return { squash, branch, unpushed, back: local.activated && !unpushed };
     });
-    const returning = states.some(state => state.back);
-    if (returning) await checkout.switchBranch(landing.trunkBranch);
-    const merged = states.map(({ squash, branch, unpushed, back }) => ({
+    if (states.some(state => state.back)) await checkout.switchBranch(landing.trunkBranch);
+    return states.map(({ squash, branch, unpushed, back }) => ({
       branchId: branch.branchId,
       ref: branch.ref,
       pullId: squash.pullId,
@@ -565,6 +587,5 @@ export class TeamCommitSync {
       unpushed,
       returned: back
     }));
-    return { branchId: returning ? landing.trunkBranch : status.branchId, merged };
   }
 }

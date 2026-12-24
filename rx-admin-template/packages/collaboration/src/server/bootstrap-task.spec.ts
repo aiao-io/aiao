@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bootstrapTask, schemaExitCode } from './bootstrap-task.js';
+import { bootstrapTask, installMode, memberRole, schemaExitCode } from './bootstrap-task.js';
 
 describe('部署命令行的任务分发', () => {
   it('每个任务旗标对应一个任务，不带参数才是初始化工作区', () => {
@@ -10,6 +10,7 @@ describe('部署命令行的任务分发', () => {
     expect(bootstrapTask(['--archive-audit'])).toBe('archive-audit');
     expect(bootstrapTask(['--schema-dry-run'])).toBe('schema-dry-run');
     expect(bootstrapTask(['--schema-register'])).toBe('schema-register');
+    expect(bootstrapTask(['--add-member'])).toBe('add-member');
     expect(() => bootstrapTask(['--schema-dry-run', '--schema-register'])).toThrow('Choose one bootstrap task');
     expect(bootstrapTask(['--install', '--install'])).toBe('install');
   });
@@ -20,6 +21,23 @@ describe('部署命令行的任务分发', () => {
   });
   it('同时给出两个任务旗标时报错，而不是按先后静默只执行其中一个', () => {
     expect(() => bootstrapTask(['--archive-audit', '--install'])).toThrow(/one bootstrap task/);
+  });
+});
+
+describe('安装方式与成员角色的环境变量', () => {
+  it('ADMIN_INSTALL_MODE：不给或给空串是独占一个库，host 是装进已有业务的库，其余取值报错', () => {
+    expect([installMode(undefined), installMode(''), installMode('standalone'), installMode('host')]).toEqual([
+      'standalone',
+      'standalone',
+      'standalone',
+      'host'
+    ]);
+    for (const value of ['Host', 'embedded']) expect(() => installMode(value)).toThrow(/ADMIN_INSTALL_MODE/);
+  });
+  it('ADMIN_MEMBER_ROLE：五个角色预设之一，缺少或拼错都报错', () => {
+    expect(memberRole('editor')).toBe('editor');
+    for (const value of [undefined, '', 'owner', 'custom'])
+      expect(() => memberRole(value)).toThrow(/ADMIN_MEMBER_ROLE/);
   });
 });
 

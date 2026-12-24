@@ -446,7 +446,7 @@ describe('同步插件的分支物化来源', () => {
 
     // 分支是 patch 模型：feature 上可见的数据 = 父分支的变更 + feature 自己的变更，
     // 父分支那些记录物理上仍归属 main。只拉 feature 会物化出一个缺了半截的快照。
-    it('同一个水位对整条血缘各拉一次，合并后按 id 交', async () => {
+    it('从同一个水位起拉整条血缘，合并后按 id 交', async () => {
       const { source, calls } = createSource([changeOf(User, 1, 'main'), changeOf(User, 2, 'feature')]);
 
       const pages = await collect(
@@ -458,7 +458,12 @@ describe('同步插件的分支物化来源', () => {
         })
       );
 
-      expect(calls.map(call => call.branchId).sort()).toEqual(['feature', 'main']);
+      // main 只读到 1、页尾是 2：从 1 补读一次（见 pullLineagePage）
+      expect(calls.map(call => [call.branchId, call.sinceId])).toEqual([
+        ['feature', 0],
+        ['main', 0],
+        ['main', 1]
+      ]);
       expect(pages.flatMap(idsOf)).toEqual([1, 2]);
     });
 

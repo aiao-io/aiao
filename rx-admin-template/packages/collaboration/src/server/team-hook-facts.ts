@@ -8,7 +8,7 @@
  */
 import type { TeamPull, TeamReview } from '@aiao/rx-plugin-team';
 import type { TeamPullHookContext } from '@aiao/rx-plugin-team/server';
-import type { SchemaManifest, Thread, Workspace } from '../model.js';
+import type { Check, SchemaManifest, Thread, Workspace } from '../model.js';
 import {
   blockingReviewOf,
   type AdminAppStore,
@@ -40,8 +40,8 @@ export interface HookFacts {
    * 命令里刚写的
    */
   lineage(pull: Pick<TeamPull, 'pullId' | 'sourceRef'>, reviews: readonly TeamReview[]): Promise<LineageFacts>;
-  /** 一份预览存下的检查有几条；附表还没写（同一条组合命令里刚生成）为 `null` */
-  checks(candidateId: string): Promise<number | null>;
+  /** 一份预览存下的全部检查；附表还没写（同一条组合命令里刚生成）为 `null` */
+  checks(candidateId: string): Promise<readonly Check[] | null>;
 }
 
 /** 读这些事实用到的上下文：各个钩子的上下文都满足它。 */
@@ -67,7 +67,7 @@ export function storedFacts({ app, reads, partition }: FactsContext): HookFacts 
     lineage: ({ sourceRef }) => app.lineage(partition, branchOf(sourceRef)),
     checks: async candidateId => {
       const meta = (await app.candidateMeta(partition, [candidateId]))[candidateId];
-      return meta === undefined ? null : meta.checks.length;
+      return meta === undefined ? null : meta.checks;
     }
   };
 }
@@ -110,8 +110,6 @@ export function guardedFacts(context: FactsContext, { before, lineage }: TxScrat
       return lineageIn(before, fresh);
     },
     checks: async candidateId =>
-      Object.hasOwn(before.candidates, candidateId) ?
-        before.candidates[candidateId].checks.length
-      : stored.checks(candidateId)
+      Object.hasOwn(before.candidates, candidateId) ? before.candidates[candidateId].checks : stored.checks(candidateId)
   };
 }

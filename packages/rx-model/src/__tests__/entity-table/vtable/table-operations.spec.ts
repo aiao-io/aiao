@@ -266,6 +266,29 @@ describe('updateTableRecords', () => {
     expect(setColWidth).toHaveBeenCalledExactlyOnceWith(1, 150);
   });
 
+  it('给了表格选项时先换右侧冻结列数再换列：VTable 换列与换行时都按选项重设它', () => {
+    const table = {
+      colCount: 2,
+      options: { rightFrozenColCount: 1 },
+      getColWidth: vi.fn().mockReturnValue(100),
+      setRecords: vi.fn(),
+      updateColumns: vi.fn(),
+      setColWidth: vi.fn()
+    };
+    const seen: number[] = [];
+    table.updateColumns.mockImplementation(() => seen.push(table.options.rightFrozenColCount));
+    const withActions = [{ field: 'name' }, { field: 'actions' }] as TableColumns;
+    const data = [{ field: 'name' }] as TableColumns;
+    const update = (previous: TableColumns, next: TableColumns, options?: Partial<ListTableConstructorOptions>) =>
+      updateTableRecords(table as unknown as VTable.ListTable, [], previous, next, options);
+
+    update(withActions, data, { rightFrozenColCount: 0 });
+    update(data, withActions, { rightFrozenColCount: 1 });
+    update(withActions, data);
+    update(withActions, data, {});
+    expect(seen).toEqual([0, 1, 1, 1]);
+  });
+
   it('handles missing field gracefully', () => {
     const table = {
       colCount: 2,

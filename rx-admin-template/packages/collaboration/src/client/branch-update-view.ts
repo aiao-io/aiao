@@ -12,7 +12,7 @@
 import type { Task } from '../model.js';
 import type { CollaborationController } from './controller.js';
 import type { Disclosures } from './disclosure.js';
-import { button, element, loading, modal, modalActions, withUserContent } from './elements.js';
+import { button, element, focusKeyIn, loading, modal, modalActions, refocus, withUserContent } from './elements.js';
 import { versionRow, type HistoryRowSource } from './history-view.js';
 
 /** 「更新前的历史」用到的控制器成员。 */
@@ -56,12 +56,14 @@ export function priorHistoryDialog(source: PriorHistorySource, taskId: string): 
   const body = element('div', '', 'space-y-3');
   const render = () => {
     dialog.dataset['taskId'] = shown;
+    const focus = focusKeyIn(body);
     body.replaceChildren(
       ...content(source, shown, disclosures, earlier => {
         shown = earlier;
         render();
       })
     );
+    refocus(body, focus, { preventScroll: true });
   };
   const disclosures: Disclosures = { isOpen: key => opened.has(key), reveal: () => queueMicrotask(render) };
   // 展开与收起在捕获阶段记下：行自己的「首次展开」通知会在目标之后的监听之前就重绘（同「我的修改」页的历史页签）

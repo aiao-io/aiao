@@ -2,7 +2,7 @@
 id: RV-01a1c69f412774fdb9f96a5ea8b44419
 title: '远端重建后拉取游标越过新库的全部 id，旧客户端静默拉空、推送照常'
 project: 'rx-plugin-sync'
-status: Fixed
+status: Resolved
 severity: 'P1'
 anchors:
   [
@@ -21,7 +21,7 @@ found_snapshot: '6e03381dea405b988f09cf5ca2769e016b196707'
 found_range: project
 found_base: null
 created: 2026-11-10
-updated: 2026-11-25
+updated: 2026-12-24
 pr: null
 ---
 
@@ -182,3 +182,15 @@ pr: null
 - 结论：上一事件的核验属实。推送入口 `packages/rx-plugin-sync/src/SyncManager.ts:433` 的 `verifyRemoteBackend()` 与回执落库前 `packages/rx-plugin-sync/src/push-repository.ts:1176` 的再核对都在。服务端 `rxdb_mutations` 内原子比对远端身份仍未实现，保留为已知后续是合理的：窗口只在运维重建与推送 RPC 之间的竞态里；「远端地址配错到别的项目」由入口核对挡住；被写进新库的那一批本地不记账，改绑后幂等重推。本会话对同步插件的改动（`RV-01a21194e6b6742e98c9d90c0a3e6270`、`RV-01a2118227d9715ab33e8ef2556bb4b6` 的修复）不碰这两处核对。
 - 验证：静态阅读上述行号；`pnpm nx run-many -t test --projects=rxdb,rx-plugin-sync --skip-nx-cache --parallel=1` 通过（rx-plugin-sync 39 个文件 619 条，含 `remote-backend.spec.ts`、`push-pull-protocol.integration.spec.ts` 的远端重建用例）。未跑 `rx-adapter-supabase` 真栈 `remote-reset.spec.ts` 与 `pnpm test-all`，所以不转 Resolved。
 - 剩余事项：不变：需要 Resolved 时按全量门禁复核；服务端原子比对需要时另立故事。
+
+### EV-01a2a71082dd77ec8c3ffde79b2a898f：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：修复有效。入口、多轮拉取、推送回执、分支物化、状态查询五条路径在远端重建后都报 `RemoteBackendMismatchError`，不再静默拉空；服务端原子比对在 `docker/sql/04-rx-utils-functions.sql:1444`、`:1788`。上次没有改 Resolved 的两个理由是真栈用例与全量门禁没跑，现在都有 CI 结果。`pnpm test-all` 本身是 affected 口径，这里以同口径的完整 CI 代替本机运行。
+- 验证：CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：真栈 `remote-reset.spec.ts` 4 条两次都通过，没有跳过；SQL 回归 `backend-identity`、`push-backend-check` 两次都通过；`rx-plugin-sync` 在任务 158736731909 里 844 条通过。rust 任务在前一次运行里跳过、在后一次通过。`1c865503` 到输入快照之间，这条涉及的源码与用例没有改动；输入快照自身没有 CI 运行。
+- 剩余事项：无。手工 `ALTER SEQUENCE … RESTART` 不换身份、升级之前发生的重置认不出来，是文档写明的限制。

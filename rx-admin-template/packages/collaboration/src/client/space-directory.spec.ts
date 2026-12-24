@@ -20,7 +20,6 @@ import {
   spaceRouteOf,
   spaceRoutes,
   spaceTabKey,
-  trimTrailingSlashes,
   validateWorkbenchPages,
   workbenchPath
 } from './space-directory.js';
@@ -501,15 +500,6 @@ describe('外壳页签栏里的页签键（2026-12-11：「我的修改」页的
 describe('去末尾斜杠不回溯（CodeQL js/polynomial-redos：地址来自浏览器，长串斜杠不能拖慢页面）', () => {
   // 回溯式正则（`/\/+$/`）在三万个斜杠后跟一个别的字符上要一秒多；循环是线性的，几毫秒
   const slashes = '/'.repeat(30_000);
-
-  it('trimTrailingSlashes 去掉全部末尾斜杠，中间与开头的不动', () => {
-    expect(trimTrailingSlashes('/pulls///')).toBe('/pulls');
-    expect(trimTrailingSlashes('/a//b/')).toBe('/a//b');
-    expect(trimTrailingSlashes('/')).toBe('');
-    expect(trimTrailingSlashes('')).toBe('');
-    expect(trimTrailingSlashes(`${slashes}x`)).toBe(`${slashes}x`);
-    expect(trimTrailingSlashes(`x${slashes}`)).toBe('x');
-  });
 
   it('页签键与清理备份页签的路径处理在长串斜杠上线性返回', () => {
     const close = vi.fn();

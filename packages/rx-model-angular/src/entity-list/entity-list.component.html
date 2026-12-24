@@ -11,7 +11,26 @@
 >
   <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
     <span class="font-medium">{{ displayName() }}</span>
-    @if ($isFilterQuery()) {
+    @if (isRemote()) {
+      <span class="text-base-content/70 text-xs" data-testid="entity-list-count" role="status">
+        {{ sourceState().countText }}
+      </span>
+      @if (sourceState().loadMore !== 'hidden') {
+        <button
+          class="btn btn-ghost btn-xs"
+          #loadMoreButton
+          [class.btn-disabled]="sourceState().loadMore === 'busy'"
+          [disabled]="sourceState().loadMore === 'busy'"
+          [focusableWhenDisabled]="true"
+          (action)="fetchSource('loadMore')"
+          data-testid="entity-list-load-more"
+          type="button"
+          uiButton
+        >
+          {{ t('list.remote.loadMore') }}
+        </button>
+      }
+    } @else if ($isFilterQuery()) {
       <span class="badge badge-ghost badge-sm">{{ t('text.3a517ca2dd', { p0: filteredCount() }) }}</span>
     }
     <ng-content select="[toolbarStart]" />
@@ -49,55 +68,70 @@
       </button>
       <div class="divider divider-horizontal mx-0.5 h-5 self-center"></div>
     }
-    <rx-list-view-settings [fields]="viewFields()" [value]="viewState()" (valueChange)="onViewSettingsChange($event)" />
-    <div [modal]="true" [open]="showFilterPopover()" (openChange)="showFilterPopover.set($event)" uiPopover>
-      <button class="btn btn-ghost btn-sm gap-1" [class.btn-active]="isQueryActive()" type="button" uiPopoverTrigger>
-        <svg class="h-4 w-4" [lucideIcon]="Funnel"></svg>
-        {{ t('text.b5f15473fd') }}
-        @if (isQueryActive()) {
-          <span class="badge badge-primary badge-xs">{{ filterQuery().rules.length }}</span>
-        }
+    @if (sourceState().canRefresh) {
+      <button
+        class="btn btn-ghost btn-sm btn-square"
+        [attr.aria-label]="t('list.remote.refresh')"
+        [title]="t('list.remote.refresh')"
+        (action)="fetchSource('load')"
+        type="button"
+        uiButton
+      >
+        <svg class="h-3.5 w-3.5" [lucideIcon]="Refresh"></svg>
       </button>
-      @if (queryBuilderFields().length > 0) {
-        <div
-          class="border-base-300 bg-base-100 flex max-h-[min(70dvh,var(--available-height))] w-[min(48rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl border p-3 shadow-xl"
-          *uiPopoverContent="{ align: 'end', sideOffset: 4 }"
-          [attr.aria-label]="t('text.b5f15473fd')"
-          (keydown)="onFilterKeydown($event)"
-        >
-          <!-- QueryBuilder 自己分标题栏与滚动的条件区；「重置 / 确定」按钮栏固定在底部 -->
-          <div class="flex min-h-0 flex-1 flex-col" data-rx-filter-body>
-            <rx-query-builder
-              [fields]="queryBuilderFields()"
-              [initialQuery]="queryBuilderInitialQuery()"
-              (queryChange)="onQueryChange($event)"
-              (validationChange)="onValidationChange($event)"
-            />
-          </div>
+    }
+    <rx-list-view-settings [fields]="viewFields()" [value]="viewState()" (valueChange)="onViewSettingsChange($event)" />
+    @if (canFilter()) {
+      <div [modal]="true" [open]="showFilterPopover()" (openChange)="showFilterPopover.set($event)" uiPopover>
+        <button class="btn btn-ghost btn-sm gap-1" [class.btn-active]="isQueryActive()" type="button" uiPopoverTrigger>
+          <svg class="h-4 w-4" [lucideIcon]="Funnel"></svg>
+          {{ t('text.b5f15473fd') }}
+          @if (isQueryActive()) {
+            <span class="badge badge-primary badge-xs">{{ filterQuery().rules.length }}</span>
+          }
+        </button>
+        @if (queryBuilderFields().length > 0) {
           <div
-            class="border-base-300 mt-3 flex shrink-0 items-center justify-end gap-2 border-t pt-3"
-            data-rx-filter-footer
+            class="border-base-300 bg-base-100 flex max-h-[min(70dvh,var(--available-height))] w-[min(48rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl border p-3 shadow-xl"
+            *uiPopoverContent="{ align: 'end', sideOffset: 4 }"
+            [attr.aria-label]="t('text.b5f15473fd')"
+            (keydown)="onFilterKeydown($event)"
           >
-            @if (!pendingQueryValid()) {
-              <span class="text-error mr-auto text-xs" data-rx-filter-hint role="status">
-                {{ t('filter.incomplete', { count: pendingErrorCount() }) }}
-              </span>
-            }
-            <button
-              class="btn btn-primary btn-sm"
-              [disabled]="!pendingQueryValid()"
-              (action)="applyFilter()"
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-              title="Ctrl / ⌘ + Enter"
-              type="button"
-              uiButton
+            <!-- QueryBuilder 自己分标题栏与滚动的条件区；「重置 / 确定」按钮栏固定在底部 -->
+            <div class="flex min-h-0 flex-1 flex-col" data-rx-filter-body>
+              <rx-query-builder
+                [fields]="queryBuilderFields()"
+                [flat]="isFilterFlat()"
+                [initialQuery]="queryBuilderInitialQuery()"
+                (queryChange)="onQueryChange($event)"
+                (validationChange)="onValidationChange($event)"
+              />
+            </div>
+            <div
+              class="border-base-300 mt-3 flex shrink-0 items-center justify-end gap-2 border-t pt-3"
+              data-rx-filter-footer
             >
-              {{ t('text.fac2a67ad8') }}
-            </button>
+              @if (!pendingQueryValid()) {
+                <span class="text-error mr-auto text-xs" data-rx-filter-hint role="status">
+                  {{ pendingHint() }}
+                </span>
+              }
+              <button
+                class="btn btn-primary btn-sm"
+                [disabled]="!pendingQueryValid()"
+                (action)="applyFilter()"
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                title="Ctrl / ⌘ + Enter"
+                type="button"
+                uiButton
+              >
+                {{ t('text.fac2a67ad8') }}
+              </button>
+            </div>
           </div>
-        </div>
-      }
-    </div>
+        }
+      </div>
+    }
     <!-- 快捷清除筛选：有筛选时工具栏一键还原 -->
     @if (isQueryActive() && !isSelectMode()) {
       <button
@@ -150,6 +184,18 @@
   </div>
 }
 
+<!-- 数据源取数失败，或条件交不出去（US-551） -->
+@if (sourceState().error; as error) {
+  <div class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm" data-testid="entity-list-error" role="alert">
+    <span>{{ error }}</span>
+    @if (sourceState().canRefresh) {
+      <button class="btn btn-sm" #retryButton (action)="fetchSource('retry')" type="button" uiButton>
+        {{ t('list.remote.retry') }}
+      </button>
+    }
+  </div>
+}
+
 <!-- 表格主体 -->
 <div class="min-h-0 flex-1">
   @if (isBrowser) {
@@ -172,9 +218,12 @@
         (sortClicked)="onSortClicked($event)"
       >
         <div class="flex flex-col items-center gap-1 py-10" data-testid="entity-empty-state" emptyState>
-          <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
-          @if (!isSelectMode() && !isCreateBlocked()) {
-            <span class="text-base-content/40 text-sm">{{ t('text.0d4d0cde26', { p0: displayName() }) }}</span>
+          <!-- 取数失败或还有下一页时不知道有没有数据，说明与「加载更多」在上方 -->
+          @if (sourceState().knownEmpty) {
+            <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
+            @if (!isSelectMode() && !isCreateBlocked()) {
+              <span class="text-base-content/40 text-sm">{{ t('text.0d4d0cde26', { p0: displayName() }) }}</span>
+            }
           }
         </div>
       </rx-query-table>

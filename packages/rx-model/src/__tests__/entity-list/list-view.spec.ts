@@ -1,5 +1,5 @@
 import type { ColumnDefine } from '@visactor/vtable/es/ts-types/index.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type ListViewState,
   applyListViewColumns,
@@ -29,7 +29,8 @@ describe('列表视图配置', () => {
     const state: ListViewState = createListViewState();
     expect(applyListViewColumns(columns, state)).toEqual(columns);
     expect(buildListViewOrderBy(state, undefined)).toEqual([{ field: 'id', sort: 'desc' }]);
-    expect(buildListViewTableOptions(state, columns).groupBy).toEqual([]);
+    // 空数组也会被 VTable 当成在分组，行序号全部变成 0，所以不分组时连键都不给
+    expect(buildListViewTableOptions(state, columns)).not.toHaveProperty('groupBy');
   });
 
   it('配置字段显隐与顺序，选择列保持最前、操作列保持最后', () => {
@@ -137,6 +138,21 @@ describe('列表视图配置', () => {
     );
   });
 
+  it('同组各行的显示文字不一致时，分组标题用原值，不拿其中一行代表全组（US-552）', () => {
+    const fieldFormat = vi.fn((record: Record<string, unknown>) => `${record['currency']} ${record['amount']}`);
+    const { groupTitleFieldFormat: title } = buildListViewTableOptions(
+      { ...createListViewState(), groupBy: 'amount' },
+      [{ field: 'amount', title: '金额', fieldFormat }]
+    );
+    const rows = (...currencies: string[]) => ({ children: currencies.map(currency => ({ amount: 1200, currency })) });
+    expect(title?.(rows('JPY', 'USD'))).toBe('金额：1200（已加载 2 条）');
+    const group = rows('JPY', 'JPY');
+    expect(title?.(group)).toBe('金额：JPY 1200（已加载 2 条）');
+    fieldFormat.mockClear();
+    expect(title?.(group)).toBe('金额：JPY 1200（已加载 2 条）');
+    expect(fieldFormat).not.toHaveBeenCalled();
+  });
+
   it('移动优先级不修改输入，边界保持不变', () => {
     const items = ['a', 'b', 'c'];
     expect(moveListViewItem(items, 1, -1)).toEqual(['b', 'a', 'c']);
@@ -144,5 +160,14 @@ describe('列表视图配置', () => {
     expect(moveListViewItem(items, 0, -1)).toEqual(items);
     expect(moveListViewItem(items, 2, 1)).toEqual(items);
     expect(items).toEqual(['a', 'b', 'c']);
+  });
+
+  it('右侧只冻结操作列，没有操作列时不冻结（US-551）', () => {
+    const data = [{ field: 'title', title: '标题' }] as ColumnDefine[];
+    const withActions = [...data, { field: 'actions', title: '操作' }] as ColumnDefine[];
+    const grouped = { ...createListViewState(), groupBy: 'title' };
+    expect(buildListViewTableOptions(createListViewState(), data).rightFrozenColCount).toBe(0);
+    expect(buildListViewTableOptions(createListViewState(), withActions).rightFrozenColCount).toBe(1);
+    expect(buildListViewTableOptions(grouped, withActions).rightFrozenColCount).toBe(1);
   });
 });

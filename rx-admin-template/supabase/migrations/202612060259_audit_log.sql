@@ -35,16 +35,22 @@ CREATE INDEX IF NOT EXISTS audit_archive_actor_action ON admin_private.audit_arc
 CREATE INDEX IF NOT EXISTS audit_archive_visible ON admin_private.audit_archive (team_id, app_id, seq)
   WHERE action NOT IN ('subscribe', 'read_notice');
 
--- 2. 只读投影：热表与归档表合在一起，两支各自按 can_read() 判定成员资格并排除订阅与已读；security_barrier 保证调用方的筛选不会先于
--- 这些条件求值。一个事件同一时刻只在其中一张表里（归档在同一条语句里删除再插入），按 seq 排序、按 seq 游标翻页与归档前完全相同。
+-- 2. 只读投影：热表与归档表合在一起，两支各自排除订阅与已读，成员资格写在外面这一层；security_barrier 保证调用方的筛选不会先于
+-- 这些条件求值。外面这一层不能省：直接由 UNION ALL 组成的视图，PostgreSQL 会把调用方的筛选放进两支、排在判定之前，security_barrier 不起作用，
+-- 非成员用一个会报错的筛选（例如以反斜杠结尾的 LIKE）就能试出别人的审计内容。一个事件同一时刻只在其中一张表里（归档在同一条语句里删除再插入），按 seq 排序、按 seq 游标翻页与归档前完全相同。
 CREATE OR REPLACE VIEW public.admin_audit_events WITH (security_barrier = true) AS
-  SELECT a.team_id, a.app_id, a.id, a.actor_id, a.action, a.details, a.created_at, a.seq, a.pr_id, a.thread_id
-  FROM public.admin_audit a
-  WHERE admin_private.can_read(a.team_id, a.app_id) AND a.action NOT IN ('subscribe', 'read_notice')
-  UNION ALL
-  SELECT r.team_id, r.app_id, r.id, r.actor_id, r.action, r.details, r.created_at, r.seq, r.pr_id, r.thread_id
-  FROM admin_private.audit_archive r
-  WHERE admin_private.can_read(r.team_id, r.app_id) AND r.action NOT IN ('subscribe', 'read_notice');
+  SELECT e.team_id, e.app_id, e.id, e.actor_id, e.action, e.details, e.created_at, e.seq, e.pr_id, e.thread_id
+  FROM (
+    SELECT a.team_id, a.app_id, a.id, a.actor_id, a.action, a.details, a.created_at, a.seq, a.pr_id, a.thread_id
+    FROM public.admin_audit a
+    WHERE a.action NOT IN ('subscribe', 'read_notice')
+    UNION ALL
+    SELECT r.team_id, r.app_id, r.id, r.actor_id, r.action, r.details, r.created_at, r.seq, r.pr_id, r.thread_id
+    FROM admin_private.audit_archive r
+    WHERE r.action NOT IN ('subscribe', 'read_notice')
+  ) e
+  WHERE ('team:' || e.team_id || ':app:' || e.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    AND (SELECT admin_private.caller_verified());
 -- 授权：Supabase 给 public 下新建的视图默认授予 anon / authenticated 全部权限，这里收回，只给登录用户读；协作专用角色不读审计
 REVOKE ALL ON public.admin_audit_events FROM PUBLIC, anon, authenticated, admin_collaboration;
 GRANT SELECT ON public.admin_audit_events TO authenticated;

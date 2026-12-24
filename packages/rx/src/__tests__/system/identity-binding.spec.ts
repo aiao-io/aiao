@@ -5,7 +5,7 @@
  * 这一层防的事故没有编译期形态：同一个本地库换了登录身份，上一个身份同步下来的行仍在库里，
  * 下一个身份离线打开就读得到。所以断言集中在三件事上：
  *
- * 1. **身份键与库名**：确定、互不相撞、不泄露用户 id 原文；
+ * 1. **身份键与库名**：确定、互不相撞、不泄露用户 id 原文；键的值按常量钉死，不拿同一份代码算期望；
  * 2. **库内绑定的核对**：对不上就抛，且「带前缀但读不懂」不能被当成「没绑定」；
  * 3. **与远端交换数据前的核对**：每次都问当前调用者，不缓存，对不上就抛。
  */
@@ -21,8 +21,11 @@ import {
   createIdentityGuardedQueryCacheRemote,
   getAiaoRxIdentityDatabaseName,
   getAiaoRxIdentityKey,
+  getAiaoRxIdentityKeys,
+  getLegacyAiaoRxIdentityDatabaseName,
   identityWatermarkName,
   RX_ANONYMOUS_SUBJECT,
+  RX_IDENTITY_CLAIM_NAME,
   RX_IDENTITY_WATERMARK_PREFIX,
   type AiaoRxIdentity
 } from '../../system/identity-binding.js';
@@ -34,11 +37,47 @@ const USER_B = '00000000-0000-4000-8000-0000000000b2';
 const identityOf = (subject: string, scope = SCOPE): AiaoRxIdentity => ({ scope, subject });
 const remoteIdentity = (subject: string, scope = SCOPE): AiaoRxIdentity => identityOf(subject, scope);
 
+/**
+ * 后端 {@link SCOPE} 上三个身份的两种身份键，写死的真实值。
+ *
+ * @remarks
+ * `legacy` 是 npm 上 0.0.29 的 `identityFingerprint()` 对同一身份的返回值，`current` 是 0.0.30 起落盘的值。
+ * 两种都已经写在用户的库里，**对不上时改代码，不改常量**。
+ */
+const GOLDEN_KEYS = [
+  [
+    USER_A,
+    {
+      current: 'd2ca0db4dc4d48b9eb4f4cc47f89006803e3fc076cf44ae49ebd1b7201d8f9a2',
+      legacy: '41385d3f0508c41725702dbfd21e08cd2447086ae7ccfec97fb458be78486db6'
+    }
+  ],
+  [
+    USER_B,
+    {
+      current: 'fb5beedf16b776be9dbae5e3e996d2d74bd4e667b300c5a8987f576f2dbbe610',
+      legacy: 'c50024a6042d316ceeedaac0c2087f7f27bfeea50265cd408c93ed0363e73f30'
+    }
+  ],
+  [
+    RX_ANONYMOUS_SUBJECT,
+    {
+      current: '56bb131dee78b7e096bd7fc98e9d444e93078fc4e63fb0f47646e7c49c912405',
+      legacy: '6791e2aaa131a05097df6b017573bb771f0a73dd06561ad28a3e4d376725b57d'
+    }
+  ]
+] as const;
+
 describe('身份键', () => {
   it('同一组输入得到同一个键，是 64 位小写十六进制', () => {
     const key = getAiaoRxIdentityKey(identityOf(USER_A));
     expect(key).toMatch(/^[0-9a-f]{64}$/);
     expect(getAiaoRxIdentityKey(identityOf(USER_A))).toBe(key);
+  });
+
+  it.each(GOLDEN_KEYS)('%s 的现行键与 0.0.29 的旧键都是写死的值', (subject, keys) => {
+    expect(getAiaoRxIdentityKeys(identityOf(subject))).toEqual(keys);
+    expect(getAiaoRxIdentityKey(identityOf(subject))).toBe(keys.current);
   });
 
   it('身份不同、后端不同，键都不同', () => {
@@ -106,6 +145,25 @@ describe('按身份算库名', () => {
   });
 });
 
+describe('按身份算 0.0.29 的旧库名', () => {
+  it.each([
+    [USER_A, 'todo-41385d3f0508c417', 'todo-d2ca0db4dc4d48b9'],
+    [USER_B, 'todo-c50024a6042d316c', 'todo-fb5beedf16b776be'],
+    [RX_ANONYMOUS_SUBJECT, 'todo-6791e2aaa131a050', 'todo-56bb131dee78b7e0']
+  ])('%s：旧库名与现行库名都是写死的值', (subject, legacyName, currentName) => {
+    expect(getLegacyAiaoRxIdentityDatabaseName('todo', identityOf(subject))).toBe(legacyName);
+    expect(getAiaoRxIdentityDatabaseName('todo', identityOf(subject))).toBe(currentName);
+  });
+
+  it('基础名为空、身份不合法、超出后端上限：与现行库名一样拒绝', () => {
+    expect(() => getLegacyAiaoRxIdentityDatabaseName('', identityOf(USER_A))).toThrow(AiaoRxError);
+    expect(() => getLegacyAiaoRxIdentityDatabaseName('todo', identityOf(''))).toThrow(AiaoRxError);
+    expect(() => getLegacyAiaoRxIdentityDatabaseName('a'.repeat(29), identityOf(USER_A), { maxBytes: 49 })).toThrow(
+      /50 bytes.*at most 49 bytes.*at most 28 bytes/
+    );
+  });
+});
+
 describe('身份声明的形状', () => {
   it.each([
     ['缺后端标识', { scope: '', subject: USER_A }],
@@ -123,8 +181,10 @@ describe('身份声明的形状', () => {
 });
 
 describe('库内绑定的核对', () => {
-  const keyA = getAiaoRxIdentityKey(identityOf(USER_A));
-  const keyB = getAiaoRxIdentityKey(identityOf(USER_B));
+  const keysA = getAiaoRxIdentityKeys(identityOf(USER_A));
+  const keysB = getAiaoRxIdentityKeys(identityOf(USER_B));
+  const keyA = keysA.current;
+  const keyB = keysB.current;
 
   it('行名带前缀，能原样读回身份键', () => {
     expect(identityWatermarkName(keyA)).toBe(`${RX_IDENTITY_WATERMARK_PREFIX}${keyA}`);
@@ -135,17 +195,17 @@ describe('库内绑定的核对', () => {
   });
 
   it('库里没有绑定行：放行，返回 false（调用方据此决定要不要绑定）', () => {
-    expect(assertIdentityBinding(['0001-init', '__rx_system_schema__:9'], keyA)).toBe(false);
+    expect(assertIdentityBinding(['0001-init', '__rx_system_schema__:9'], keysA)).toBe(false);
   });
 
   it('库已绑定的就是本身份：放行，返回 true', () => {
-    expect(assertIdentityBinding(['0001-init', identityWatermarkName(keyA)], keyA)).toBe(true);
+    expect(assertIdentityBinding(['0001-init', identityWatermarkName(keyA)], keysA)).toBe(true);
   });
 
   it('库已绑定别的身份：抛身份不匹配，带上两边的键', () => {
     let thrown: unknown;
     try {
-      assertIdentityBinding([identityWatermarkName(keyA)], keyB);
+      assertIdentityBinding([identityWatermarkName(keyA)], keysB);
     } catch (error) {
       thrown = error;
     }
@@ -155,15 +215,46 @@ describe('库内绑定的核对', () => {
   });
 
   it('库里同时有本身份与别的身份的行：同样拒绝（不能因为「也有我的」就放行）', () => {
-    expect(() => assertIdentityBinding([identityWatermarkName(keyA), identityWatermarkName(keyB)], keyB)).toThrow(
+    expect(() => assertIdentityBinding([identityWatermarkName(keyA), identityWatermarkName(keyB)], keysB)).toThrow(
       AiaoRxIdentityMismatchError
     );
+  });
+
+  it('库绑定的是本身份 0.0.29 的旧键：认作本人，返回 false（调用方据此改写成现行键）', () => {
+    expect(assertIdentityBinding([RX_IDENTITY_CLAIM_NAME, identityWatermarkName(keysA.legacy)], keysA)).toBe(false);
+  });
+
+  it('本身份的旧键与现行键同时在：认作本人，返回 false（调用方据此收敛成一行）', () => {
+    expect(assertIdentityBinding([identityWatermarkName(keysA.legacy), identityWatermarkName(keyA)], keysA)).toBe(
+      false
+    );
+  });
+
+  it.each([
+    ['只有别人的旧键', [keysB.legacy]],
+    ['本身份的旧键与别人的旧键', [keysA.legacy, keysB.legacy]],
+    ['本身份的旧键与别人的现行键', [keysA.legacy, keysB.current]],
+    ['本身份的两种键与别人的旧键', [keysA.legacy, keysA.current, keysB.legacy]]
+  ])('%s：拒绝，foundKeys 只列别人的键', (_label, bound) => {
+    const thrown = (() => {
+      try {
+        return assertIdentityBinding(bound.map(identityWatermarkName), keysA);
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(thrown).toBeInstanceOf(AiaoRxIdentityMismatchError);
+    expect(thrown).toMatchObject({
+      source: 'database',
+      clientKey: keysA.current,
+      foundKeys: bound.filter(key => key === keysB.legacy || key === keysB.current)
+    });
   });
 
   it('报错文案不含用户 id 原文，并指向按身份算库名的工具', () => {
     const error = (() => {
       try {
-        assertIdentityBinding([identityWatermarkName(keyA)], keyB);
+        assertIdentityBinding([identityWatermarkName(keyA)], keysB);
       } catch (thrown) {
         return thrown as Error;
       }

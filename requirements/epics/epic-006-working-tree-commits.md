@@ -385,18 +385,18 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | --- | --------------------------- | -------------------------------- | --------------------------------- | ---- | ------------- | -------------- |
 | 1   | `VersionManager.ts`         | `#switch_once`                   | `adapter.switchBranch`            | 733  | 分支物化      | **不产生**     |
 | 2   | `restore-entity.ts`         | `restore_entity`                 | `executor.mergeChanges(…, false)` | 99   | 实体恢复      | **必须产生**   |
-| 3   | `HistoryManager.ts`         | `invalidateRedoStack`            | `adapter.switchBranch`            | 726  | redo 失效标记 | **不产生**     |
+| 3   | `HistoryManager.ts`         | `invalidateRedoStack`            | `adapter.switchBranch`            | 788  | redo 失效标记 | **不产生**     |
 | 4   | `undo-redo-apply.ts`        | `applyUndoRedoHistories`         | `adapter.switchBranch`            | 264  | 撤销 / 重做   | **必须产生**   |
 | 5   | `merge-branch.ts`           | `merge_branch`（逐条分支）       | `executor.mergeChanges(…, false)` | 239  | 逐条合并      | **必须产生**   |
 | 6   | `merge-branch.ts`           | `merge_branch`（压缩分支）       | `executor.mergeChanges(…, false)` | 280  | 压缩合并      | **必须产生**   |
-| 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 407  | `remote_sync` | **必须产生**   |
-| 8   | `pull-repository.ts`        | `pullSingleRepository`           | `executor.mergeChanges(…, true)`  | 811  | `remote_sync` | **必须产生**   |
+| 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 415  | `remote_sync` | **必须产生**   |
+| 8   | `pull-repository.ts`        | `pullSingleRepository`           | `executor.mergeChanges(…, true)`  | 828  | `remote_sync` | **必须产生**   |
 | 9   | `cleanup-expired.ts`        | `cleanupExpired`                 | `executor.mergeChanges(…, true)`  | 217  | `remote_sync` | **必须产生**   |
 | 10  | `materialize-branch.ts`     | `switchWithMaterialization`      | `adapter.switchBranch`            | 322  | 分支物化      | **不产生**     |
 | 11  | `materialize-branch.ts`     | `applyMaterializedActions`       | `executor.mergeChanges(…, true)`  | 369  | 分支物化      | **不产生**     |
-| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 1820 | `remote_sync` | **必须产生**   |
-| 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 699  | `remote_sync` | **必须产生**   |
-| 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 87   | `remote_sync` | **必须产生**   |
+| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 1840 | `remote_sync` | **必须产生**   |
+| 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 741  | `remote_sync` | **必须产生**   |
+| 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 104  | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |
 | 16  | `restore-command.ts`        | `rewriteProjectionToTarget`      | `executor.mergeChanges(…, false)` | 415  | 工作树投影    | **不产生**     |
 | 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 693  | 远端提交导入  | **不产生**     |
@@ -461,7 +461,7 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
 与本表的「行」一起刷新。40 行够一次重构在函数内挪位置，不够它挪出一个函数。
 
 **静态扫描跑在 `pnpm audit:callsite-drift`（[working-tree-callsite-drift.mjs](../../scripts/audit/working-tree-callsite-drift.mjs)）里**，
-扫的是整个 `packages/`——15 处声明与 8 处 QueryCache 批量写分散在 rx / rx-plugin-history / rx-plugin-sync /
+扫的是整个 `packages/`——17 处声明与 8 处 QueryCache 批量写分散在 rx / rx-plugin-history / rx-plugin-sync /
 rx-plugin-working-tree / rx-plugin-querycache 五个包里，只扫单个包的门禁会全绿地什么都看不见。本表前 6 列由
 [trusted-callsite-registry.spec.ts](../../packages/rx/src/__tests__/trusted-write/trusted-callsite-registry.spec.ts) 与登记表逐格比对
 （它另外断言核心自身零受信写、零批量写），第 7 列由 [trusted-callsite-capture.spec.ts](../../packages/rx-plugin-working-tree/src/__tests__/working-tree/trusted-callsite-capture.spec.ts)
@@ -760,7 +760,7 @@ owner 2026-12-21 决定撤回两条并归档，编号不再复用，正文保留
   与相对门禁同批签入，不在此凭空指定
 
 > **当前 reference 状态**：reference 按比值画像分份，已签入的画像以 `benchmarks/reports/working-tree-reference/` 为准
-> （CI 托管 runner 的 AMD EPYC 7763 / 9V45 / 9V74、Intel Xeon 6973P-C / Platinum 8573C，与 Apple M1 Max），`ci / benchmarks` 在其上转绿。读项 status / diff 的比值是
+> （CI 托管 runner 的 AMD EPYC 7763 / 9V45 / 9V74、Intel Xeon 6973P-C / 6975P-C / Platinum 8370C / Platinum 8573C，与 Apple M1 Max），`ci / benchmarks` 在其上转绿。读项 status / diff 的比值是
 > 「几毫秒 ÷ 几毫秒」，同画像十轮里就高出 median 近 +20%，容差因此按读写分档（读 130%、写 110%，依据见下文
 > 「reference 的冻结与复冻」）。M1 那份按「已知带负载的基线复冻」冻结：旧基线冻结时 1 分钟负载 44，复冻起跑时 9.31，
 > `frozenAbsolute.commit` 为 393.53 ms，理由与旧基线上的相对门禁结果记在该 JSON 的 `regeneratedBecause` 里。
@@ -841,14 +841,14 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
      未声明升级则必须完全相等。它挡的是「悄悄抬了 schema 却把升级位写成 `false`」——那会让发布整体绕开
      `oldBundlePolicy` 分支。
      ⚠️ **它挡不住 `v0.0.24`**：实测 `v0.0.24` 与 `v0.0.25` 的常量都是 `{systemSchemaVersion: 3, changeCodecVersion: 1}`，
-     都比 HEAD 的 `RX_SYSTEM_SCHEMA_VERSION`（8）更旧，所以在声明 `systemSchemaUpgrade: true` 的迁移发布里「严格更旧」对空桥恒真
+     都比 HEAD 的 `RX_SYSTEM_SCHEMA_VERSION`（10）更旧，所以在声明 `systemSchemaUpgrade: true` 的迁移发布里「严格更旧」对空桥恒真
      两条判据（以及四条 tag 钩子）**只在 `release.kind === "migration"` 分支内执行**；桥接发布自己
      （`kind=bridge`）走不到它们，别把它们当成桥接发布当下的防线；normal / bridge 的候选发布（`v<release.version>` 还没有 tag）另有一条：
      版本常量必须与上一个已发布 tag 完全相等，见 [release-plan 门禁 tag 钩子的状态](../release-plan.md#门禁-tag-钩子的状态)
 
    本条的真实 tag 验收（US-305 AC US2-14 的绿半边）由
    [release-plan「迁移发布的关闭条件」](../release-plan.md#迁移发布的关闭条件)承接，US-305 按代码 AC 关闭、不再承载它。
-   `main` 自 #55 起系统 schema 已高于桥接树的 3（现值 8），`main` 上没有提交能同时满足祖先性、版本号与常量三条；
+   `main` 自 #55 起系统 schema 已高于桥接树的 3（现值 10），`main` 上没有提交能同时满足祖先性、版本号与常量三条；
    因此桥接锚点取 `de70a1a9`，`v0.0.26` 打在其发布分支上并以真 merge 并回 `main`，见
    [桥接锚点定案](../release-plan.md#桥接锚点定案)。
 
@@ -893,6 +893,26 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
     该分支进入 `corrupted_read_only`，`commit()` / `restore()` / switch-to **三条入口各自**返回
     `commit_graph_corrupted` 且不改指针、不删记录，禁止静默回退到空库或内存模式
 
+### 门禁现状
+
+以代码快照 `892c8a67` 与 CI 运行 51514695151（提交 `1c865503`）、51376704295（`main` 的 `595bb8c7`）、51532508524（提交 `326469b6`，只取其中六后端套件与基准的任务）为准。
+「满足」的条目在发布提交上仍要有一次全绿。有一条不满足，本 Epic 就不关闭。
+
+| 门禁 | 结论     | 已有证据                                                                                                                                                                      | 还缺什么                                                                                                                                                                                                                                                                                                                  |
+| ---- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 部分满足 | 两条判据、上一 tag 比对与 CI 接线都在，用例逐条通过；0.0.29 对真实 `v0.0.28` 走通迁移门禁（改名前仓库的运行 49292828620）。清单为 `normal` 时 `bridge.tag` 为 null 是规则本身 | [迁移发布的关闭条件](../release-plan.md#迁移发布的关闭条件)里旧 bundle 策略、真实旧库升级两行没有验收记录；0.0.30 的 9→10 没有单独的验收记录                                                                                                                                                                              |
+| 2    | 部分满足 | 四个故事都是 Done，边界表逐条有归属，三端 API 对称、双标签页用例通过                                                                                                          | US-308 US1-AC12「拉取 → 刷新 → 切走再切回 → `status()` / `diff()`」全链路用例；US1-AC5 两条分支都有改动的 A→B→A→B；US-305 US2-AC6 草稿隔离用例；纯键盘恢复、冲突与分支过期的读屏播报、放弃（discard）菜单项的键盘走查                                                                                                     |
+| 3    | 部分满足 | 六个后端都有回滚用例，半个 commit、半个事务、半清空的工作树都不出现；刷新后未提交修改与历史仍在                                                                               | commit 途中真的关页或杀进程再重开的用例（现在用抛异常模拟）；US-307 要求的「恢复 → 刷新 → 仍标记为恢复后未提交 → commit」                                                                                                                                                                                                 |
+| 4    | 满足     | 六个后端的两个套件在两个提交上都全过、没有跳过（capture 45 条、commit 93 条）                                                                                                 | 无                                                                                                                                                                                                                                                                                                                        |
+| 5    | 部分满足 | 点名的用例在 `commit.suite.ts`，返回 `CommitConflict` 且零落地；双页面切换竞争在 Web Locks 协调下 200 次切换、200 次保存无写错                                                | `CommitConflict` 只在同一实例里用第二个事务模拟，没有两个真实连接或两个页面的用例；`enable()` 返回到另一连接装上钩子之间的写入不会被捕获，是已知窗口                                                                                                                                                                      |
+| 6    | 不满足   | 单元测试与「加密列出现明文就拒绝提交」的运行时断言。没有发现泄漏                                                                                                              | 在真实加密后端上导出 commit、working-tree、restore 三处的系统表并扫描明文哨兵；`scanForPlaintext()` 目前没有工作树用例调用，`commit-encryption.spec.ts` 与 `entry-encryption.spec.ts` 文件头写的「由它做」与代码不符                                                                                                      |
+| 7    | 不满足   | 相对回归在普通 CI 通过                                                                                                                                                        | 绝对 p95 从没有评估过：CI 固定带 `--no-gate`，没有任何入口传 `--release`，没有指定固定性能机，`evaluateAbsoluteGate` 没有单测                                                                                                                                                                                             |
+| 8    | 不满足   | 框架包负向规则、不复活旧导出、没有 `Index*` 都成立，`audit:api-surface` 每轮 CI 都跑                                                                                          | 插件包主入口 237 个导出里 136 个没有 `Commit*` / `WorkingTree*` 前缀，门禁脚本也明确不管插件包；核心的 `TrustedWriteIntent`、`TRUSTED_CALLSITE_REGISTRY`、`declareTrustedWrite`、`installWorkingTreeCapture` 等既无前缀也没登记例外。条文与现状二选一，待 owner 定，见[路线图](../roadmap.md#epic-006-发布门禁还缺的证据) |
+| 9    | 满足     | 中文六项与 `origin=remote_sync` 齐全；英文工作树指南与中文对齐，写明恢复与放弃会改写业务表、`target.entities` 的现行含义与全部拒绝原因；33 篇迁移页都有英文版                 | 无                                                                                                                                                                                                                                                                                                                        |
+| 10   | 部分满足 | 登记表 17 行与代码一致，漂移扫描与六后端套件通过                                                                                                                              | 启用工作树后调用真实的 `pull()`、autoSync、`pullRepository()`、`bulkSync()`、`cleanupExpired()` 再核对条目与重放的用例；现有用例只声明意图、直接调写原语                                                                                                                                                                  |
+| 11   | 满足     | 分支基数、首次物化、恢复预检的用例在两个提交上都通过                                                                                                                          | 无                                                                                                                                                                                                                                                                                                                        |
+| 12   | 部分满足 | 三条入口都有用例，HEAD 损坏在六个后端都拒绝，不改指针、不删记录；孤立损坏能单独隔离                                                                                           | `restore()` 缺两条：祖先损坏时返回 `commit_graph_corrupted` 且不建恢复会话（US-307 明确要求），失败后分支进入 `corrupted_read_only`                                                                                                                                                                                       |
+
 ## 与既有 Epic 的边界
 
 | 相邻 Epic                                                  | 边界                                                                                                                                                                                                                              |
@@ -908,8 +928,7 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
 
 - **门禁逻辑归 US-305**（FR-030 / AC US2-14），但它**已经存在**：
   [check-migration-release-gate.mjs](../../scripts/check-migration-release-gate.mjs) 已实现
-  `bridgeTagExists` / `bridgeTagIsAncestor` / `bridgeTagSupportsProtocol`、真实的
-  `git merge-base --is-ancestor`、锚点版本下限与 `bridgeTagVersionConstants`（从 tag 上读真实的
+  `bridgeTagExists` / `bridgeTagIsInHistory`（tag 的整棵树出现在发布提交的历史里） / `bridgeTagSupportsProtocol`、锚点版本下限与 `bridgeTagVersionConstants`（从 tag 上读真实的
   `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 并与升级位比对），并有对应单测。
   **US-305 MUST NOT 重写这个脚本**；它在本门禁上的交付物是「manifest 从 `kind=bridge` 翻成 `kind=migration`
   之后，这些判据真实生效」的复验与 fixture

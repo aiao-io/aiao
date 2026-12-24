@@ -20,7 +20,7 @@ found_snapshot: 'f291a9f5978706ad18a54c3488e35c8df93b8057'
 found_range: branch
 found_base: '04f53175653a98918b585e2093b3fa13c2744880'
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-24
 pr: https://github.com/aiao-io/aiao/pull/275
 ---
 
@@ -100,3 +100,15 @@ PGlite 实体属性声明 `unique: true` 时，重复写入会返回 PGlite 原�
 - 改动：`packages/rxdb-adapter-pglite/src/repository/unique-violation.ts` 的 `violatedUniqueConstraint()`；`unique-violation.unit.spec.ts` 新增「再包装后 `code` 换成转发方错误码」用例，原先人为拼的「`23514` 配唯一冲突消息」换成真实的 CHECK 违约消息。
 - 验证：`unique-violation.unit.spec.ts` 7/7、`PGliteRepository.unique-violation.spec.ts` 3/3 通过；改动文件的 eslint、prettier 通过。新用例在上一事件的实现上会失败（`code` 不为空即返回原错误）。
 - 剩余事项：无。
+
+### EV-01a2a710889a74d59f50a4d6ab02bb3e：复核（未完成）
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed（不变）
+- 结论：顺读新代码，原问题不再成立：单条、批量与适配器自己的写入都走同一个归一函数。但归一实现在 US-105 第 1 步里重写过（`packages/rx-adapter-pglite/src/repository/unique-violation.ts` 与核心的 `packages/rx/src/system/unique-violation.ts`），重写之后还没有 CI 结果，旧实现的通过不能替它作证。口径也变了：联合唯一、条件唯一与关系外键现在同样归一。
+- 验证：没有可用的 CI：输入快照的工作流运行数为 0。
+- 剩余事项：含 US-105 第 1 步的 CI 通过，日志里 `PGliteRepository.unique-violation.spec.ts`、`unique-violation.unit.spec.ts`、`unique-violation-contract.spec.ts` 都绿之后改 Resolved；三端表单验收在 US-105 AC#16。
