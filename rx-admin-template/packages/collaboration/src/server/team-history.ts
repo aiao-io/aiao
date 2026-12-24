@@ -2,8 +2,9 @@
  * @fileoverview 新预览要读历史的部分（ADMIN-US-290 阶段 E2，构建计划 X9、T20）：接替过的分支「覆盖了主干的更新」的标注（ADMIN-US-257），与
  * 锚定的记录在新结果里变了而重新打开的必须处理讨论。
  *
- * {@link previewHistoryOf} 在平台的 `afterCommand` 里算：版本、主干内容与候选的增量都从 `TeamHookReads` 读，在命令的同一个事务里。只读分支改到的记录与锚定的记录，成本与原起点（或讨论解决时的预览）以来的主干版本数和
- * 改动量有关，与共享记录总数无关。
+ * {@link previewHistoryOf} 在平台的 `afterCommand` 里算：版本与主干内容从 `TeamHookReads` 读，讨论对着看的那份预览的修改从 `candidate_meta`
+ * 读，都在命令的同一个事务里。只读分支改到的记录与锚定的记录，成本与原起点（或讨论解决时的预览）以来的主干版本数和改动量有关，与共享记录
+ * 总数无关。
  *
  * {@link traceOf} 是接替登记那一侧的读法：从引擎的提交存储读同一段主干历史。
  */
@@ -16,7 +17,7 @@ import { canonical, rowAt } from '../records.js';
 import { systemFieldOf } from '../schema.js';
 import type { OverrideTrace } from './plan.js';
 import type { CommitStore } from './store.js';
-import type { TeamTaskRow } from './team-app-store.js';
+import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import type { TeamCandidateMade } from './team-events.js';
 import { adminRecordsOf } from './team-keys.js';
 
@@ -78,14 +79,15 @@ export async function traceOf(
 
 // ———————————————————————————————————————— 平台的钩子里 ————————————————————————————————————————
 
-/** 历史部分用到的钩子读法（`readCandidateDelta` 是一个候选的结果相对它绑定的主干头的增量，确定的重算）；钩子的 `reads` 就满足它。 */
+/** 历史部分用到的钩子读法；钩子的 `reads` 就满足它。 */
 export type HistoryReads = Pick<
   TeamHookReads,
-  'readCandidateDelta' | 'readCandidates' | 'readCommitRecords' | 'readMainlineAfter' | 'readRecords' | 'readTaskChain'
+  'readCandidates' | 'readCommitRecords' | 'readMainlineAfter' | 'readRecords' | 'readTaskChain'
 >;
 
 /** {@link previewHistoryOf} 读的范围：钩子的上下文就满足它。 */
 export interface HistoryScope {
+  readonly app: Pick<AdminAppStore, 'candidateMeta'>;
   readonly reads: HistoryReads;
   readonly partition: TeamCommitPartition;
 }
@@ -253,21 +255,34 @@ function anchoredValue(rows: Records, thread: AnchoredThread) {
   return thread.field === null ? row : row?.fields[thread.field];
 }
 
-/** 锚定同一份预览的讨论里，锚定处的取值在新结果里变了的。 */
+/** 讨论对着看的那份预览：平台的候选，与它生成时存下的修改（`candidate_meta.changes`，相对它绑定的主干头）。 */
+interface AnchoredPreview {
+  readonly candidate: TeamCandidate;
+  readonly changes: readonly ChangeSet[];
+}
+
+/**
+ * 锚定同一份预览的讨论里，锚定处的取值在新结果里变了的。
+ *
+ * @remarks
+ * 那份预览的结果从它存下的修改得出，不让平台重算增量（`readCandidateDelta()`）：重算先把主干倒回它绑定的头，加字段之前的记录当时没有这个
+ * 键，后来的合并填过值之后倒回来的是空值，算出的删除与存下的摘要对不上，整条命令就失败（ADMIN-US-292）。
+ */
 async function changedThreads(
   scope: HistoryScope,
   made: TeamCandidateMade,
-  previous: TeamCandidate,
+  { candidate, changes }: AnchoredPreview,
   threads: readonly AnchoredThread[]
 ): Promise<string[]> {
   const ids = new Set(threads.map(thread => thread.recordId));
-  const delta = await scope.reads.readCandidateDelta(scope.partition, made.pullId, previous.candidateId);
-  const then = await boundSeq(scope, previous.target);
+  const then = await boundSeq(scope, candidate.target);
   const now = await boundSeq(scope, made.candidate.target);
-  const units = [...deltaRecords(delta), ...deltaRecords(made.delta)];
-  // 两份预览的增量与其间的主干版本都没碰到的记录不在其中：两边都没有取值，算没有变
-  const trunk = await trunkRecords(scope, Math.min(then, now), units, ids);
-  const before = resultRows(trunk.at(then), delta, ids);
+  // 两份预览的修改与其间的主干版本都没碰到的记录不在其中：两边都没有取值，算没有变
+  const trunk = await trunkRecords(scope, Math.min(then, now), [...changes, ...deltaRecords(made.delta)], ids);
+  const before = applyChanges(
+    trunk.at(then),
+    changes.filter(change => ids.has(change.entityId))
+  );
   const after = resultRows(trunk.at(now), made.delta, ids);
   return threads
     .filter(thread => canonical(anchoredValue(before, thread)) !== canonical(anchoredValue(after, thread)))
@@ -281,13 +296,19 @@ async function reopenedThreads(scope: HistoryScope, source: HistorySource, made:
   const anchored = source.threads.filter(isAnchored);
   if (!anchored.length) return [];
   const byPreview = Map.groupBy(anchored, thread => thread.resolvedCandidateId ?? thread.candidateId);
-  const stored = await scope.reads.readCandidates(scope.partition, [...byPreview.keys()]);
+  const candidateIds = [...byPreview.keys()];
+  const [stored, metas] = await Promise.all([
+    scope.reads.readCandidates(scope.partition, candidateIds),
+    scope.app.candidateMeta(scope.partition, candidateIds)
+  ]);
   const previews = new Map(stored.map(candidate => [candidate.candidateId, candidate]));
   const changed = new Set<string>();
   for (const [candidateId, threads] of byPreview) {
-    const previous = previews.get(candidateId);
-    if (previous === undefined) throw new Error(`The preview ${candidateId} anchored on ${made.pullId} was not found`);
-    for (const id of await changedThreads(scope, made, previous, threads)) changed.add(id);
+    const candidate = previews.get(candidateId);
+    const changes = metas[candidateId]?.changes;
+    if (candidate === undefined || changes === undefined)
+      throw new Error(`The preview ${candidateId} anchored on ${made.pullId} was not found`);
+    for (const id of await changedThreads(scope, made, { candidate, changes }, threads)) changed.add(id);
   }
   return anchored.map(thread => thread.id).filter(id => changed.has(id));
 }

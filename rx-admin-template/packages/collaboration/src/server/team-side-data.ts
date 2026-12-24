@@ -226,14 +226,18 @@ function previewsIn(step: TeamStepEvent): PreviewMade[] {
  * @returns 要写的一行，与新预览让重新打开的讨论
  */
 async function candidateMetaOf(
-  { options, context: { reads, partition }, facts }: SideDataScope,
+  { options, context: { app, reads, partition }, facts }: SideDataScope,
   { sourceRef, made }: PreviewMade,
   landed: boolean
 ): Promise<{ readonly meta: CandidateMeta; readonly reopenedThreads: readonly string[] }> {
   const task = await facts.task(branchOf(sourceRef));
   const threads = await facts.threads(made.pullId);
   const schema = await facts.schema(made.candidate.schemaVersion);
-  const { overrides, reopenedThreads } = await previewHistoryOf({ reads, partition }, { task, threads, schema }, made);
+  const { overrides, reopenedThreads } = await previewHistoryOf(
+    { app, reads, partition },
+    { task, threads, schema },
+    made
+  );
   const meta = {
     resolutions: made.candidate.resolutions.map(adminResolutionOf),
     conflicts: made.candidate.conflicts.map(adminConflictOf),

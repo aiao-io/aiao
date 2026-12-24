@@ -81,7 +81,7 @@ export function historyExtension(steps: HistorySteps) {
       const pull = await reads.readPull(partition, item.pullId);
       const [task] = await app.tasks(partition, [pull?.sourceRef.slice('tasks/'.length) ?? '']);
       const threads = await app.threads(partition, [item.pullId]);
-      const history = await previewHistoryOf({ reads, partition }, { task, threads, schema: assetSchema }, item);
+      const history = await previewHistoryOf({ app, reads, partition }, { task, threads, schema: assetSchema }, item);
       histories.set(item.pullId, history);
       made.set(item.candidate.candidateId, history);
     }
