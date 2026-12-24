@@ -205,6 +205,24 @@ export const runUniqueViolationSuite = ({ factory }: { readonly factory: UniqueV
       expect(await countRows(rx, UniqueViolationItem, {})).toBe(0);
     });
 
+    describe('适配器直调 saveMany', () => {
+      /** 不经 `entityManager`：各适配器的 `saveMany` 可以有自己的写入语句，归一不能漏在那里。 */
+      const adapterSaveMany = async (entities: UniqueViolationItem[]): Promise<unknown> => {
+        const local = await rx.getAdapter(rx.config.sync.local!.adapter);
+        return local.saveMany(entities);
+      };
+
+      it.each([
+        { name: '唯一属性', fields: ['label'], taken: { label: '办公设备' } },
+        { name: '联合唯一索引', fields: ['category', 'code'], taken: { category: 'A', code: '01' } }
+      ])('$name：归一到全部字段，整批被拒', async ({ fields, taken }) => {
+        await seed(taken);
+
+        expectUniqueViolation(await rejectionOf(adapterSaveMany([item(), item(taken)])), fields);
+        expect(await countRows(rx, UniqueViolationItem, {})).toBe(1);
+      });
+    });
+
     describe('原样抛出', () => {
       const withId = (id: string): UniqueViolationItem => {
         const entity = item();
