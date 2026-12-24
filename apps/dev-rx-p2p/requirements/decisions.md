@@ -15,7 +15,9 @@
 
 ## 当前执行条件
 
-- 线上正式环境为 aiao-rx-p2p.aiao.workers.dev，当前版本 aa0962b2（源 6f1dfcbf，2026-11-05 发布），8/8 线上验收通过；发布配方与回滚点见[验收记录](verification-report.md)。
-- US-713 管理后台：管理接口、信令踢下线与管理页已在隔离 Supabase 栈与真 Worker 上验收 AC#1～#10；AC#11 待首次 CI 运行确认；上线需的 secret 与 SQL 尚未在正式环境执行。
+- 线上正式环境为 aiao-rxdb-p2p.aiao.workers.dev（改名前的 Worker），当前版本 aa0962b2（源 6f1dfcbf，2026-11-05 发布），8/8 线上验收通过；发布配方与回滚点见[验收记录](verification-report.md#发布配方)。
+- **待 owner 决定：上线用哪个 Worker 名字。** 仓库里的 `aiao-rx-p2p` 从没发布过，直接发布会另建一个没有 secret 与副本的 Worker。建议先改回线上的名字，三种选法见[更名切换清单](plans/worker-rename-checklist.md)。
+- 首次上线要做的事（secret、数据库升级、域名、发布、复验、清理测试账号）都在[上线清单](plans/launch-checklist.md)，由 owner 执行，还没有执行。
+- US-713 管理后台：11 条 AC 已全部关闭，AC#11 由 `main` 的 CI 确认；正式环境还没有启用。
 - 测试账号待清理；桌面端（rx:US-714）尚未开工。
-- 回退内容加密（[POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)）与速率限制/举报（[POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)）已实现并合入（PR #196）：101 的 AC 已全部关闭，剩阶段 D 正式环境复验；断点续传（[POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)）已实现并验收，还没部署到正式环境，上线由 owner 决定；102 剩 AC9（只有单元证据）。
+- 回退内容加密（[POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)）与速率限制/举报（[POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)）已实现并合入（aiao-io/rxdb#196）：101 的 AC 已全部关闭，剩阶段 D 正式环境复验；断点续传（[POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)）已实现并验收，还没部署到正式环境，上线由 owner 决定；102 剩 AC9（只有单元证据）。

@@ -1,10 +1,15 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   // 一个 Worker 承载整套服务端：静态资源（Angular 构建产物）、信令 Durable Object、R2 服务器回退。
+  // 线上正在服务的 Worker 叫什么以 requirements/evidence/releases.json 最近一条为准；与这里不同时，发布脚本拒绝正式发布
+  // （直接 `wrangler deploy` 会另建一个没有 secret 的 Worker）。改名步骤见 requirements/plans/worker-rename-checklist.md。
   "name": "aiao-rx-p2p",
   "main": "server/index.ts",
   // 不早于 2026-04-07：休眠 WebSocket 由运行时自动应答关闭帧（web_socket_auto_reply_to_close）。
   "compatibility_date": "2026-10-23",
+  // 自定义域名由 wrangler 建 DNS 记录与证书；workers.dev 地址同时保留。
+  // 有了 routes，`wrangler dev` 会把请求的主机名改写成它，所以本地启动命令都带 `--host` 指回本机地址。
+  "routes": [{ "pattern": "pool.aiao.io", "custom_domain": true }],
   "workers_dev": true,
   "assets": {
     "directory": "../../dist/apps/dev-rx-p2p/browser",
@@ -17,7 +22,11 @@
       { "name": "LIMITER", "class_name": "PoolLimiter" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SignalingRoom", "PoolLimiter"] }],
+  // 标签按「应用过没有」去重：已经上线的标签不能再加类（加了也不会建），新类用新标签。
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SignalingRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["PoolLimiter"] }
+  ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "aiao-rx-p2p-files" }],
   // SUPABASE_URL / SUPABASE_ANON_KEY / TICKET_PRIVATE_JWK 都是 Worker secret，不进这个文件，重新部署也不会清掉：
   // 线上用 scripts/deploy-secrets.mjs | wrangler secret bulk 写入，本地开发由 scripts/dev-vars.mjs 生成 .dev.vars。

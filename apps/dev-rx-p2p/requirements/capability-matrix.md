@@ -9,12 +9,12 @@
 | WebRTC 直传 / 多源 / 校验 | ✅ 已上线；分块校验、坏源隔离、会话层（一对设备一条认证会话、多协议复用）                                      | rx:US-705 / rx:US-708                                                         |
 | 服务器回退（R2）          | ✅ 已上线；单次 ≤100MB，字节对照 contentHash 复核后落盘                                                        | rx:US-706                                                                     |
 | 本机管理页                | ✅ 已上线；本机副本、连接与下载状态、清理（「未完成的下载」随断点续传，还没部署）                              | rx:US-707                                                                     |
-| 管理后台                  | ⚠️ AC#1～#10 已在隔离 Supabase 栈与真 Worker 验收；AC#11 待首次 CI，正式环境上线待执行                         | rx:US-713                                                                     |
+| 管理后台                  | ⚠️ 11 条 AC 已在隔离 Supabase 栈、真 Worker 与 CI 验收；正式环境上线待执行                                     | rx:US-713                                                                     |
 | 断点续传                  | ✅ 已实现并在真实浏览器 e2e 验收；下载失败或重开页面后只拉没完成的块，P2P 与服务器回退两条路线都支持；还没部署 | rx:US-705 / [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) |
 | 桌面端（Electron/Tauri）  | 📋 计划中；1 GiB、断外网传输、离线 TTL 按 rx:US-714 验收口径，M2 交付（D-05）                                  | rx:US-714                                                                     |
 | 回退内容加密              | ⚠️ 已实现并合入；客户端加密后上传、Worker 不可读，AC1～AC10 已关闭，阶段 D 正式环境复验待补                    | [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)         |
 | 速率限制 + 举报 + 邀请制  | ⚠️ 已实现并合入；服务端限流、举报处置闭环与滥用演练已在本地真栈验收，AC9 待补                                  | [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)            |
-| 自定义域名 + 独立部署线   | 📋 计划中；工程项，wrangler 绑定 pool.aiao.io（D-02）                                                          | 见[路线图 M1](roadmap.md#m1-当前任务顺序)                                     |
+| 自定义域名 + 独立部署线   | ⚠️ 域名配置、发布脚本与回滚点记录已就绪，CI 每次跑 dry-run；还没发布，pool.aiao.io 还不能访问（D-02）          | 见[路线图 M1](roadmap.md#m1-当前任务顺序)                                     |
 | 局域网发现增强 / 枢纽     | 立项池；桌面端局域网发现进 M2，rx:US-712 价值待证                                                              | rx:US-712                                                                     |
 | 整库克隆 / 实时信号       | 立项池；以 rx:US-708 会话层为共同前置，owner 已定先做 US-709                                                   | rx:US-709～US-711                                                             |
 

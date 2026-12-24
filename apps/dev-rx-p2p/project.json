@@ -84,7 +84,7 @@
       "dependsOn": ["dev-vars"],
       "options": {
         "cwd": "apps/dev-rx-p2p",
-        "command": "mkdir -p ../../dist/apps/dev-rx-p2p/browser && wrangler dev --port 8787 --ip 127.0.0.1 --show-interactive-dev-session=false"
+        "command": "mkdir -p ../../dist/apps/dev-rx-p2p/browser && wrangler dev --port 8787 --ip 127.0.0.1 --host 127.0.0.1:8787 --show-interactive-dev-session=false"
       }
     },
     "serve": {
@@ -108,21 +108,32 @@
       "dependsOn": ["build", "dev-vars"],
       "options": {
         "cwd": "apps/dev-rx-p2p",
-        "command": "wrangler dev --port 4381 --ip 127.0.0.1 --show-interactive-dev-session=false --persist-to ../../tmp/dev-rx-p2p-preview"
+        "command": "wrangler dev --port 4381 --ip 127.0.0.1 --host 127.0.0.1:4381 --show-interactive-dev-session=false --persist-to ../../tmp/dev-rx-p2p-preview"
       },
       "metadata": {
         "description": "Serve the production build through the Worker exactly as Cloudflare would (static assets + signaling Durable Object + local R2)."
       }
     },
-    "deploy": {
+    "deploy-check": {
       "executor": "nx:run-commands",
+      "cache": false,
       "dependsOn": ["build"],
       "options": {
-        "cwd": "apps/dev-rx-p2p",
-        "command": "wrangler deploy"
+        "command": "node apps/dev-rx-p2p/scripts/release.mjs --dry-run"
       },
       "metadata": {
-        "description": "Deploy to Cloudflare. Needs `wrangler login`, the R2 bucket, SUPABASE_URL / SUPABASE_ANON_KEY vars and the TICKET_PRIVATE_JWK secret; the admin console also needs SUPABASE_SERVICE_ROLE_KEY and ADMIN_USER_IDS. See README."
+        "description": "Offline release check: config, build output and a wrangler dry run. Needs no Cloudflare login and changes nothing online."
+      }
+    },
+    "deploy": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build"],
+      "options": {
+        "command": "node apps/dev-rx-p2p/scripts/release.mjs"
+      },
+      "metadata": {
+        "description": "Release the Worker and the web app together, verify them online and record the rollback point. Needs `wrangler login`; follow requirements/plans/launch-checklist.md."
       }
     }
   }
