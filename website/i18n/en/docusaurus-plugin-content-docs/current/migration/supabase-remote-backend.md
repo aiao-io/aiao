@@ -101,7 +101,7 @@ System schema goes from 8 to 9; the column is added automatically at connect, an
 
 ## Resets that happened before the upgrade
 
-On the first sync after the client upgrade, existing sync records bind to the remote's current identity. If the remote was already rebuilt before the upgrade, that rebuild is not recognizable, and the cursor skips past the new database's `id`s as before; calling `rebindRemoteBackend()` afterwards also does not clear cursors, because the records already belong to the current identity. When you suspect a client's cursor is still on the old database, first confirm its local changes are all pushed, then delete its local database and re-sync from scratch.
+On the first sync after the client upgrade, existing sync records bind to the remote's current identity. If the remote was already rebuilt before the upgrade, that rebuild is not recognizable, and the cursor skips past the new database's `id`s as before; calling `rebindRemoteBackend()` afterwards also does not clear cursors, because the records already belong to the current identity. When you suspect a client's cursor is still on the old database, first confirm its local changes are all pushed, then delete its local database and re-sync from scratch. In 0.0.31 and earlier, reload the page after deleting the database and before connecting again; later versions can reconnect in the same page. If your app sets its own `clientId`, change it to an unused one before reconnecting; see [clientId conflicts](../adapters/supabase.md#clientid-conflicts).
 
 ## Checking the identity inside the request
 

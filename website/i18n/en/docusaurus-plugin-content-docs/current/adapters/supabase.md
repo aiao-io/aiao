@@ -519,6 +519,8 @@ If the startup log says `RLS self-check skipped because RPC "rx_check_rls" is no
 
 If multiple tabs use the same `clientId`, changes get wrongly filtered. Make sure each client instance has a unique `clientId`.
 
+When you do not set `clientId`, `AiaoRx` generates one and replaces it every time the local database is reconnected, so read `rx.context.clientId` when you need it instead of storing it. A `clientId` set by your app is never changed: after you delete the local database or restore it from a backup, local change numbers are counted again, so assign an unused value to `rx.context.clientId` before reconnecting. Otherwise new writes are treated as already pushed, and records pushed earlier are not pulled back.
+
 ## Known limitations
 
 - **Existence probe**: `rx_existing_ids` bypasses row-level permissions to answer whether certain ids exist in synced tables. In the reference deployment `rx_change` itself is readable by `anon`, so the probe strictly leaks less than that; but if you tightened `rx_change`'s read permission yourself, the probe is the remaining existence channel. ids should not carry sensitive information: UUID primary keys are unenumerable, while auto-increment or business primary keys can be probed one by one. Non-synced tables (such as `auth.users`) always refuse probing.
