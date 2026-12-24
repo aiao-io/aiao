@@ -774,6 +774,10 @@
         "kind": "type"
       },
       {
+        "name": "EntityUniqueConstraint",
+        "kind": "type"
+      },
+      {
         "name": "EntityUpdateData",
         "kind": "type"
       },
@@ -2790,6 +2794,10 @@
         "kind": "value"
       },
       {
+        "name": "toEntityUniqueViolationError",
+        "kind": "value"
+      },
+      {
         "name": "toExclusionViolationError",
         "kind": "value"
       },
@@ -2895,6 +2903,14 @@
       },
       {
         "name": "UNIQUE_INDEX_NAME_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "UniqueConstraintKind",
+        "kind": "type"
+      },
+      {
+        "name": "uniqueConstraintsOf",
         "kind": "value"
       },
       {
