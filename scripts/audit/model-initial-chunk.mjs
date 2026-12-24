@@ -1,5 +1,5 @@
 /**
- * `@aiao/rx-model` 与 `-react` 根入口的**产物**门禁：应用首屏从根入口取轻量符号时，不带上 VTable，也不带上用不到的模块。
+ * `@aiao/rx-model` 与 `-react`、`-vue` 根入口的**产物**门禁：应用首屏从根入口取轻量符号时，不带上 VTable，也不带上用不到的模块。
  *
  * @remarks
  * esbuild（Angular 的生产构建）按文件分包。根入口的产物只要有自己的内容，例如「导入再具名导出」，
@@ -15,7 +15,7 @@
  * 懒加载的分包必须引用 VTable：表格换了实现时会判红，不会变成一条永远通过的空断言。
  * 懒加载页面取全部导出还有一层用处：根入口全是 `export *`，两个来源公开了同名的不同符号时，esbuild 报歧义。
  *
- * 前置：`pnpm nx run-many -t build -p rx-model rx-model-react`。
+ * 前置：`pnpm nx run-many -t build -p rx-model rx-model-react rx-model-vue`。
  * 产物不在时报错退出，不跳过。
  *
  * @example
@@ -46,6 +46,11 @@ export const MODEL_PACKAGES = [
     name: 'rx-model-react',
     entry: 'packages/rx-model-react/dist/index.js',
     headlessEntry: 'packages/rx-model-react/dist/headless.js'
+  },
+  {
+    name: 'rx-model-vue',
+    entry: 'packages/rx-model-vue/dist/index.js',
+    headlessEntry: 'packages/rx-model-vue/dist/headless.js'
   }
 ];
 
