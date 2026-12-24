@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-013-p2p-file-share
 created: 2026-10-26
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [p2p, webrtc, tcp, chunking, integrity]
 ---
 
@@ -69,10 +69,10 @@ AC#7 只验通道合同（AC#1～#4 在 TCP 上）。拆分前它还要求 AC#5�
 - **AC#2**：同文件「AC#2」。供块端把第 7 块的首字节取反一次：接收端校验不过、丢弃后向同一对端重拉，供块端比块数多读一次，落盘仍是每块一次，结果一致，会话照常。把每块的尝试次数改成 1 时传输在第 7 块失败。
 - **AC#3**：同文件「AC#3」。供块端每块读盘前停 100 毫秒，接收端落盘过半时关掉供块端的页面（掉线，不是会话层的正常结束），拉取失败；同一台设备重新上线后接收端重新拨号续传：已落盘的块按清单复核后跳过，新的供块端只被问到没落盘的块，结果一致。续传忽略已完成块时这条用例失败。
 - **AC#4**：同文件「AC#4」。carol 同时从 alice 与 bob 拉同一个文件，bob 每块读盘前停 200 毫秒：两边都送达过有效块，两边读块次数之和等于块数（没有块被要两次），慢的 bob 只分到少数块、其余由 alice 供出；耗时记进用例注解，不参与判定。选源不看在途请求数时 bob 一块也分不到，这条用例失败。持续发坏块的来源被隔离见 [US-706](US-706-p2p-fallback-auth.md) AC#3。
-- **AC#5**：参考宿主 dev-rx-p2p 上的 [byte-transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/byte-transfer.spec.ts)「AC#5」两个用例，复验：`pnpm nx run dev-rx-p2p-e2e:e2e-remote`（运行方式见 [US-707 验收证据](US-707-p2p-cross-runtime-e2e.md#验收证据)）。宿主的本地库装了 storage 插件，持有文件落在插件目录 `held/` 下、以 `contentHash` 命名（[held-files.ts](../../../apps/dev-rx-p2p/src/app/p2p/held-files.ts)）：乱序到达的块先写宿主自己的 OPFS 交换文件，传完整文件复核、提交之后经插件的 `upload` 落盘、删掉交换文件，然后才登记持有；交给插件失败时下载按失败结束，插件里没有半个文件，也不登记持有。
-  - 传输完成：1 MiB 文件经 P2P 下载完成，下载方 OPFS 里插件目录下的文件 SHA-256 等于清单 `contentHash`，交换文件目录为空；「保存到下载目录」经插件读回的字节同样一致。清单更新为持有：下载方这一行可以撤回，原持有者经同步看到它是持有者；原持有者下线后，第三台设备只从它这里 P2P 拉到同一份字节（本机成为新种子）。
+- **AC#5**：参考宿主 dev-rx-p2p 上的 [byte-transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/byte-transfer.spec.ts)「AC#5」两个用例，复验：`pnpm nx run dev-rx-p2p-e2e:e2e-remote`（运行方式见 [US-707 验收证据](US-707-p2p-cross-runtime-e2e.md#验收证据)）。宿主的本地库装了 storage 插件，持有文件落在插件目录 `held/` 下、以 `contentHash` 命名（[held-files.ts](../../../apps/dev-rx-p2p/src/app/p2p/held-files.ts)）：乱序到达的块先各自写进宿主自己的 OPFS 目录 `p2p-incoming/`（[partial-downloads.ts](../../../apps/dev-rx-p2p/src/app/p2p/partial-downloads.ts)），整文件复核之后经插件的 `upload` 落盘，再登记持有，登记成功才删掉这些块；交给插件失败时下载按失败结束，插件里没有半个文件，也不登记持有，块留在 `p2p-incoming/` 供续传（见 [POOL-US-501](../../../apps/dev-rx-p2p/requirements/stories/transfer/POOL-US-501-resumable-download.md)）。
+  - 传输完成：1 MiB 文件经 P2P 下载完成，下载方 OPFS 里插件目录下的文件 SHA-256 等于清单 `contentHash`，`p2p-incoming/` 为空；「保存到下载目录」经插件读回的字节同样一致。清单更新为持有：下载方这一行可以撤回，原持有者经同步看到它是持有者；原持有者下线后，第三台设备只从它这里 P2P 拉到同一份字节（本机成为新种子）。
   - 升级前持有的文件：旧版本把字节直接存在 OPFS 的 `p2p-files/<contentHash>`。用例把一台持有设备退回旧版本的盘面（字节只在旧目录，本地库与插件目录清空，持有记录在远端），重开应用后文件已迁进插件、旧目录删掉，另一台设备照样从它 P2P 拉到同一份字节。迁移排在上线供块之前，同源几个标签页经 Web Locks 只由一个来迁；逐个文件先进插件再删旧文件，中途失败时旧文件留着、启动报错，下次启动重迁（覆盖成同一份，不重复登记）。
-  - 单元测试，复验：`pnpm nx test dev-rx-p2p`。[held-files.spec.ts](../../../apps/dev-rx-p2p/src/app/p2p/held-files.spec.ts) 在真实的 storage 服务（内存 OPFS、内存 metadata 仓储）上验落盘与读回、提交前不进插件、放弃与写失败不留文件、交给插件失败时没有半个文件、记录在而字节不在读作本机没有，以及迁移的原样搬运、重入与失败不丢；[p2p-database.spec.ts](../../../apps/dev-rx-p2p/src/app/db/p2p-database.spec.ts) 验插件的 metadata 在本应用的同步配置下不推不拉；[p2p-workspace.service.spec.ts](../../../apps/dev-rx-p2p/src/app/p2p/p2p-workspace.service.spec.ts) 验迁移完成之前不上线、迁移失败不上线、交给插件失败时不登记持有。
+  - 单元测试，复验：`pnpm nx test dev-rx-p2p`。[held-files.spec.ts](../../../apps/dev-rx-p2p/src/app/p2p/held-files.spec.ts) 在真实的 storage 服务（内存 OPFS、内存 metadata 仓储）上验落盘与读回、交给插件失败时没有半个文件、记录在而字节不在读作本机没有，以及迁移的原样搬运、重入与失败不丢；[partial-downloads.spec.ts](../../../apps/dev-rx-p2p/src/app/p2p/partial-downloads.spec.ts) 验块的按块落盘、放弃后不留文件、写失败时已写的块还在；[p2p-database.spec.ts](../../../apps/dev-rx-p2p/src/app/db/p2p-database.spec.ts) 验插件的 metadata 在本应用的同步配置下不推不拉；[p2p-workspace.service.spec.ts](../../../apps/dev-rx-p2p/src/app/p2p/p2p-workspace.service.spec.ts) 验迁移完成之前不上线、迁移失败不上线、交给插件失败时不登记持有。
 - **AC#6**：参考宿主 dev-rx-p2p 上的 [byte-transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/byte-transfer.spec.ts)「AC#6」，运行方式见 [US-707 验收证据](US-707-p2p-cross-runtime-e2e.md#验收证据)。1 MiB 文件按 48 KiB 分块经 P2P 下载，整次下载期间下载方经同步适配器发出的写入（`rx_mutations`）只有一行新增：完成后登记本机持有的那条 `p2p_file_manifest`，没有修改也没有删除；逐块推进的进度不进同步实体，经 storage 插件落盘写下的 metadata（`SyncType.None`）也不进。
 - **AC#8（浏览器半边）**：[browser-webrtc.spec.ts](../../../apps/dev-rx-p2p-e2e/src/browser-webrtc.spec.ts)「US-705 AC#8 浏览器半边」四个用例，复验：`pnpm nx e2e dev-rx-p2p-e2e -- --project=browser-webrtc -g "US-705 AC#8"`。文件 256 MiB、按默认 48 KiB 分块；供块端按种子随取随算内容，不把整份文件放进内存；接收端把块写进 IndexedDB 块存储，夹具扮演宿主：传完并整文件复核之后才登记发布。
   - 完成传输：接收端每块落盘前停 1 毫秒、请求并发开到 8，第 2000 块晚到 1.5 秒；传到一半时还没发布，传完整文件哈希等于清单。接收端在途与到了等着按序写入的块合计至多 8 块；供块端每块只读一次，已读出、尚未交给 DataChannel 的块至多 8 块，交出之后还在排队的应答受接收端的在途上限约束；两端强制回收之后的存活内存（JS 堆加 ArrayBuffer 底层存储）比开始时多出的峰值低于 32 MiB，即文件的八分之一。
@@ -88,7 +88,7 @@ AC#7 只验通道合同（AC#1～#4 在 TCP 上）。拆分前它还要求 AC#5�
 - 内容校验以可信清单为基准；清单本身的来源与访问授权由认证宿主保证。块 hash 拦截传输损坏，不能代替清单授权或 peer 身份校验
 - 进度语义：进度走 RxJS Subject / 本地事件，**不进同步实体**（**推断**：没有读者依赖「传输中 63%」的历史值，同步进度只会写放大）
 - **推断**（未实测）：WebRTC DataChannel 的大消息由实现内部分段，块大小需要按浏览器实测；TCP 无此约束，两者取交集写进清单
-- 落盘接口（owner 定：宿主改接 storage 插件，AC#5 原文不变）：storage 插件的写入只能顺序追加，下载按块乱序、多源写入，宿主先写自己的交换文件，整文件复核、提交之后再经 `upload` 整份交给插件；插件不为此新增随机写或续传接口。代价是完成时多一次本地拷贝、峰值多占一份文件大小的空间
+- 落盘接口（owner 定：宿主改接 storage 插件，AC#5 原文不变）：storage 插件的写入只能顺序追加，下载按块乱序、多源写入，宿主先把块写进自己的目录，整文件复核之后再经 `upload` 整份交给插件；插件不为此新增随机写或续传接口。代价是完成时多一次本地拷贝、峰值多占一份文件大小的空间
 
 ## 实现文件
 
@@ -97,4 +97,4 @@ AC#7 只验通道合同（AC#1～#4 在 TCP 上）。拆分前它还要求 AC#5�
   - `transfer.ts` / `files-protocol.ts` — 续传、多源调度，以及会话上的双向块请求（files 协议，会话层见 [US-708](US-708-p2p-peer-session.md)）
   - `session/webrtc-transport.ts` — 浏览器 DataChannel 通道与分片重组（阶段 A）
   - `session/tcp-transport.ts` — 桌面 TLS TCP 通道（阶段 B）
-- `apps/dev-rx-p2p/src/app/p2p/held-files.ts` — 参考宿主的落盘：经 storage 插件存取持有文件、下载交换文件、旧目录 `p2p-files/` 的一次性迁移（AC#5）
+- `apps/dev-rx-p2p/src/app/p2p/held-files.ts` — 参考宿主的落盘：经 storage 插件存取持有文件、旧目录 `p2p-files/` 的一次性迁移（AC#5）；下载中的块由同目录的 `partial-downloads.ts` 落盘

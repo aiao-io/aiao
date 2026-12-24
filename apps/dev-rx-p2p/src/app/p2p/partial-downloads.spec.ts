@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createP2PFileManifest, type P2PFileManifest } from '@aiao/rx-plugin-p2p';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asOpfs, MemoryDirectoryHandle, MemoryLocks, type WriteFaults } from '../testing/memory-opfs';
 import { INCOMING_DIRECTORY, PartialDownloads } from './partial-downloads';
 
@@ -174,6 +174,24 @@ describe('PartialDownloads 列出与删除', () => {
   it('建了目录还没写成一块就关掉页面：不算未完成的下载', async () => {
     await root.put(`${directoryOf('alice')}/manifest.json`, new Uint8Array(0));
     expect(await partialsOf('alice').list()).toEqual([]);
+  });
+
+  it('列举途中别的下载刚好下完、目录被删掉：略过它，其余照列', async () => {
+    const mine = await (
+      await root.getDirectoryHandle(INCOMING_DIRECTORY, { create: true })
+    ).getDirectoryHandle('alice', { create: true });
+    await mine.put('gone/manifest.json', new TextEncoder().encode('{"fileName":"a","size":4,"chunkSize":4}'));
+    await mine.put('gone/0', chunk(0));
+    await partialsOf('alice').use(manifest, partial => partial.write(0, chunk(0)));
+    const entries = mine.entries.bind(mine);
+    vi.spyOn(mine, 'entries').mockImplementation(async function* () {
+      for await (const entry of entries()) {
+        if (entry[0] === 'gone') await mine.removeEntry('gone', { recursive: true });
+        yield entry;
+      }
+    });
+
+    expect(await partialsOf('alice').list()).toMatchObject([{ contentHash: manifest.contentHash, completed: [0] }]);
   });
 
   it('删除后盘上不留它的文件，之后从头下载；重复删除不报错', async () => {

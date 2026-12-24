@@ -1,6 +1,7 @@
 /**
  * 单元测试用的内存 OPFS 与 Web Locks：只实现本应用用到的句柄方法，语义照浏览器——
- * 可写流先写交换区，`close()` 才整体替换目标文件；`getFileHandle({ create })` 建出的空文件立刻可见。
+ * 可写流先写交换区，`close()` 才整体替换目标文件；`getFileHandle({ create })` 建出的空文件立刻可见；
+ * 目录被删之后，之前拿到的句柄再列举就抛 `NotFoundError`。
  */
 
 /** 写失败注入：下一次写入路径以 `prefix` 开头的文件时抛出。 */
@@ -67,6 +68,7 @@ export class MemoryFileHandle {
 
 /** 内存里的 OPFS 目录。 */
 export class MemoryDirectoryHandle {
+  #removed = false;
   readonly kind = 'directory' as const;
   readonly children = new Map<string, MemoryDirectoryHandle | MemoryFileHandle>();
 
@@ -102,9 +104,11 @@ export class MemoryDirectoryHandle {
       throw new DOMException(name, 'InvalidModificationError');
     }
     this.children.delete(name);
+    if (child instanceof MemoryDirectoryHandle) child.#removed = true;
   }
 
   async *entries(): AsyncIterableIterator<[string, MemoryDirectoryHandle | MemoryFileHandle]> {
+    if (this.#removed) throw new DOMException(this.path, 'NotFoundError');
     yield* [...this.children.entries()];
   }
 

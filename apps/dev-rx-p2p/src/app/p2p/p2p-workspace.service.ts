@@ -171,7 +171,10 @@ export class P2PWorkspace {
   readonly transfers = computed<readonly TransferView[]>(() => {
     const live = this.#liveTransfers();
     const listed = new Set(live.filter(view => view.state !== 'done').map(view => view.contentHash));
-    const waiting = this.partials().filter(partial => !listed.has(partial.contentHash));
+    // 本机已经持有的不用再续传：块可能是另一个标签页刚凑齐的，本页的列表还没更新
+    const waiting = this.partials().filter(
+      ({ contentHash }) => !listed.has(contentHash) && !this.#myRecordOf(contentHash)
+    );
     return [...live, ...waiting.map(interruptedView)];
   });
   readonly downloadingHashes = signal<ReadonlySet<string>>(new Set());
@@ -287,9 +290,7 @@ export class P2PWorkspace {
 
   /** 撤回本设备对某内容的持有声明，并删掉本机副本。 */
   async revoke(contentHash: string): Promise<void> {
-    const mine = this.#records().find(
-      record => record.contentHash === contentHash && record.holderId === this.myHolderId()
-    );
+    const mine = this.#myRecordOf(contentHash);
     const entity = mine ? this.#entities.get(mine.id) : undefined;
     if (!entity) throw new Error('this device does not hold the file');
     await entity.remove();
@@ -566,25 +567,62 @@ export class P2PWorkspace {
 
   /** 把一个文件下载到它的块目录里，凑齐后交给 storage 插件并登记本机持有。 */
   async #downloadInto(partial: PartialDownload, run: DownloadRun): Promise<void> {
-    const { file, progress, controller } = run;
+    const { file, progress } = run;
     progress.resumed(partial.completed);
+    if (!(await this.#holds(file.contentHash))) await this.#receive(partial, run);
+    // 字节已完整落盘并通过校验：从这里起取消不再生效，登记失败也不能当成下载失败
+    try {
+      await this.#claim(
+        file.manifest,
+        file.serverCopy ? (file.manifest.sourceUrl ?? fileUrl(file.contentHash)) : undefined
+      );
+    } catch (error) {
+      progress.finish('failed', `文件已下载并通过校验，但登记本机持有失败：${messageOf(error)}`);
+      return;
+    }
+    // 登记成功才删块：没登记上的副本不算持有，重试要靠这些块，不必重新下载
+    await partial.discard();
+    progress.finish('done');
+  }
+
+  /** 拉齐全部块并交给 storage 插件。失败只停下，已完成的块留给下一次；用户取消才删掉。 */
+  async #receive(partial: PartialDownload, run: DownloadRun): Promise<void> {
+    const { signal } = run.controller;
     try {
       await this.#fetchChunks(partial, run, await this.#connectSources(run));
-      await this.#requireHeld().store(file.contentHash, await partial.assemble());
+      // 协议层收齐之后还要整份读回复核，那期间不看取消信号
+      signal.throwIfAborted();
+      await this.#storeAssembled(partial, run);
     } catch (error) {
-      // 失败只停下：已完成的块留给下一次。用户取消才删掉
-      if (controller.signal.aborted) await partial.discard();
+      if (signal.aborted) await partial.discard();
       throw error;
     }
-    await partial.discard();
-    // 字节已完整落盘并通过校验：登记失败不能再当成下载失败；没登记上的副本不算持有，下次下载覆盖它
-    await this.#claim(
-      file.manifest,
-      file.serverCopy ? (file.manifest.sourceUrl ?? fileUrl(file.contentHash)) : undefined
-    ).then(
-      () => progress.finish('done'),
-      (error: unknown) => progress.finish('failed', `文件已下载并通过校验，但登记本机持有失败：${messageOf(error)}`)
-    );
+  }
+
+  /**
+   * 把凑齐的块交给 storage 插件。
+   *
+   * @remarks
+   * 插件不接取消信号，存完才能停：这时删掉刚存进去的那份。本机原来就有的不删——它可能是另一个标签页刚下完、
+   * 登记记录还没传到本页的。
+   */
+  async #storeAssembled(partial: PartialDownload, { file, controller }: DownloadRun): Promise<void> {
+    const held = this.#requireHeld();
+    const existing = await held.open(file.contentHash);
+    await held.store(file.contentHash, await partial.assemble());
+    if (controller.signal.aborted && !existing) await held.remove(file.contentHash);
+    controller.signal.throwIfAborted();
+  }
+
+  /** 本设备对某内容的持有记录。 */
+  #myRecordOf(contentHash: string): P2PManifestRecord | undefined {
+    const mine = this.myHolderId();
+    return this.#records().find(record => record.contentHash === contentHash && record.holderId === mine);
+  }
+
+  /** 本机已经登记持有、字节也在：没有什么要下载的。 */
+  async #holds(contentHash: string): Promise<boolean> {
+    return this.#myRecordOf(contentHash) !== undefined && (await this.#requireHeld().open(contentHash)) !== null;
   }
 
   /**

@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SignalingPeer } from '../../../shared/signaling-protocol';
 import { AuthService } from '../auth/auth.service';
 import type { envelopeFor, writeEnvelopes } from '../device/fallback-envelopes';
-import { MemoryDirectoryHandle, MemoryLocks, type WriteFaults } from '../testing/memory-opfs';
+import { MemoryDirectoryHandle, MemoryFileHandle, MemoryLocks, type WriteFaults } from '../testing/memory-opfs';
 import * as fallbackCrypto from './fallback-crypto';
 import { P2PWorkspace, type SharedFileView } from './p2p-workspace.service';
 import { INCOMING_DIRECTORY } from './partial-downloads';
@@ -483,6 +483,28 @@ describe('P2PWorkspace resumable downloads', () => {
     await vi.advanceTimersByTimeAsync(250);
   };
 
+  /** 下载一次，并在 `arm` 指定的时刻由用户取消。 */
+  const finishedAfterCancelling = async (contentHash: string, arm: (cancel: () => void) => void): Promise<void> => {
+    const session = await network.connect(peer.key);
+    let connected: (session: P2PPeerSession) => void = () => undefined;
+    network.connect.mockReturnValueOnce(new Promise(resolve => (connected = resolve)));
+    const active = workspace.download(contentHash);
+    // 停在连接上，等传输列表里有了这次下载、装好取消时机再放行
+    await vi.advanceTimersByTimeAsync(250);
+    const { id } = workspace.transfers()[0]!;
+    arm(() => workspace.cancel(id));
+    connected(session);
+    await active;
+    await vi.advanceTimersByTimeAsync(250);
+  };
+  /** 文件正交给 storage 插件时取消：插件不接取消信号，照样会存完。 */
+  const cancelWhileStoring = (cancel: () => void): void => {
+    storage.store.mockImplementationOnce(async (hash, file) => {
+      cancel();
+      held.set(hash, file);
+    });
+  };
+
   beforeEach(async () => {
     workspace = prepareWorkspace();
     await workspace.start();
@@ -595,6 +617,50 @@ describe('P2PWorkspace resumable downloads', () => {
     workspace.cancel(workspace.transfers()[0]!.id);
     await active;
     expect(opfs.files()).toEqual([]);
+  });
+
+  it('AC#6 cancels during the final re-read of the chunks: nothing is stored, shared or left on disk', async () => {
+    const record = await recordFor(content());
+    addRecord(record);
+    presence.next([peer]);
+    network.connect.mockResolvedValue(holderSession().session);
+    await finishedAfterCancelling(record.contentHash, cancel => {
+      // 从头下载时，第一次读回块就是收齐之后的整份复核
+      const getFile = MemoryFileHandle.prototype.getFile;
+      vi.spyOn(MemoryFileHandle.prototype, 'getFile').mockImplementation(function (this: MemoryFileHandle) {
+        cancel();
+        return getFile.call(this);
+      });
+    });
+    expect(storage.store).not.toHaveBeenCalled();
+    expect(persistence.save).not.toHaveBeenCalled();
+    expect(opfs.files()).toEqual([]);
+    expect(workspace.transfers()).toMatchObject([{ state: 'cancelled' }]);
+  });
+
+  it('AC#6 cancels while the file is handed to the storage plugin: the copy is removed again and not shared', async () => {
+    const record = await recordFor(content());
+    addRecord(record);
+    presence.next([peer]);
+    network.connect.mockResolvedValue(holderSession().session);
+    await finishedAfterCancelling(record.contentHash, cancelWhileStoring);
+    expect(storage.store).toHaveBeenCalledOnce();
+    expect(persistence.save).not.toHaveBeenCalled();
+    expect(held.has(record.contentHash)).toBe(false);
+    expect(opfs.files()).toEqual([]);
+    expect(workspace.transfers()).toMatchObject([{ state: 'cancelled' }]);
+  });
+
+  it('cancelling late never deletes a copy that was on this device before, e.g. from another tab', async () => {
+    const record = await recordFor(content());
+    addRecord(record);
+    presence.next([peer]);
+    // 另一个标签页刚下完，它登记的记录还没传到本页
+    held.set(record.contentHash, content());
+    network.connect.mockResolvedValue(holderSession().session);
+    await finishedAfterCancelling(record.contentHash, cancelWhileStoring);
+    expect(workspace.transfers()).toMatchObject([{ state: 'cancelled' }]);
+    expect(await bytesOf(held.get(record.contentHash))).toEqual([...bytes]);
   });
 
   it('keeps the finished chunks when this device runs out of space', async () => {
@@ -795,6 +861,34 @@ describe('P2PWorkspace unfinished downloads after a reload', () => {
     // 清理记录不删文件：留着的部分仍能从列表接着下载
     workspace.clearFinishedTransfers();
     expect(workspace.transfers()).toMatchObject([{ state: 'interrupted', bytes: 4 }]);
+  });
+
+  it('stops offering to resume a file another tab has finished, and a retry does not fetch it again', async () => {
+    await leaveHalf();
+    await open();
+    network.connect.mockRejectedValueOnce(new Error('连接超时'));
+    await settle(record.contentHash);
+    expect(workspace.transfers()).toMatchObject([{ state: 'failed' }]);
+
+    // 另一个标签页下完并登记了：块已删，字节在 storage 插件里，记录同步到本页
+    await opfs.removeEntry(INCOMING_DIRECTORY, { recursive: true });
+    held.set(record.contentHash, new File([bytes], record.contentHash));
+    addRecord(await recordFor(new File([bytes], '大文件.bin'), localPrincipal));
+    await settle(record.contentHash);
+    expect(requested).toEqual([]);
+    expect(storage.store).not.toHaveBeenCalled();
+    expect(workspace.transfers()).toMatchObject([{ state: 'done' }]);
+
+    workspace.clearFinishedTransfers();
+    expect(workspace.transfers()).toEqual([]);
+  });
+
+  it('no longer lists the kept part of a file this device holds by now', async () => {
+    await leaveHalf();
+    await open();
+    expect(workspace.transfers()).toMatchObject([{ state: 'interrupted' }]);
+    addRecord(await recordFor(new File([bytes], '大文件.bin'), localPrincipal));
+    expect(workspace.transfers()).toEqual([]);
   });
 
   it('AC#7 deleting the unfinished download removes its bytes and takes it off the transfer list', async () => {
@@ -1269,7 +1363,7 @@ describe('P2PWorkspace file lifecycle', () => {
     ]);
   });
 
-  it('keeps a verified download it could not register and says that registration failed', async () => {
+  it('keeps the chunks of a verified download it could not register, so the retry fetches nothing', async () => {
     await workspace.start();
     const record = await recordFor(content(), remotePrincipal, true);
     addRecord(record);
@@ -1277,12 +1371,20 @@ describe('P2PWorkspace file lifecycle', () => {
     persistence.save.mockRejectedValueOnce(new Error('本地库写入失败'));
     await workspace.download(record.contentHash);
     await vi.advanceTimersByTimeAsync(250);
-    expect(await bytesOf(held.get(record.contentHash))).toEqual([...bytes]);
-    expect(opfs.files()).toEqual([]);
+    expect(keptChunks(record.contentHash)).toEqual(['0', '1']);
     expect(workspace.files()[0]?.heldHere).toBe(false);
     expect(workspace.transfers()).toMatchObject([
       { state: 'failed', bytes: 4, error: '文件已下载并通过校验，但登记本机持有失败：本地库写入失败' }
     ]);
+
+    fetcher.mockClear();
+    await workspace.download(record.contentHash);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(workspace.files()[0]?.heldHere).toBe(true);
+    expect(workspace.transfers()).toMatchObject([{ state: 'done', bytes: 4, resumedBytes: 4 }]);
+    expect(await bytesOf(held.get(record.contentHash))).toEqual([...bytes]);
+    expect(opfs.files()).toEqual([]);
   });
 
   it('keeps the chunks a failed peer delivered and takes only the rest from the server', async () => {

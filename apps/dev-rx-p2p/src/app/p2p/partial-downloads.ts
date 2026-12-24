@@ -82,6 +82,8 @@ const readShape = async (directory: FileSystemDirectoryHandle): Promise<PartialS
   }
 };
 
+const ascending = (indexes: Iterable<number>): number[] => [...indexes].sort((left, right) => left - right);
+
 /** 目录里的块文件，键为块号。 */
 const readChunks = async (directory: FileSystemDirectoryHandle): Promise<Map<number, FileSystemFileHandle>> => {
   const chunks = new Map<number, FileSystemFileHandle>();
@@ -91,13 +93,22 @@ const readChunks = async (directory: FileSystemDirectoryHandle): Promise<Map<num
   return chunks;
 };
 
+/** 一个下载目录里记着什么；列举途中目录被删掉（别的下载刚好下完，或在别的标签页里删了）时为 null。 */
+const readDownload = async (directory: FileSystemDirectoryHandle): Promise<Omit<PartialFile, 'contentHash'> | null> => {
+  try {
+    const shape = await readShape(directory);
+    return shape && { ...shape, completed: ascending((await readChunks(directory)).keys()) };
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
+};
+
 /** 这些块一共多少字节；末块可能更短。 */
 export const chunkBytes = (
   { size, chunkSize }: Pick<P2PFileManifest, 'size' | 'chunkSize'>,
   indexes: readonly number[]
 ): number => indexes.reduce((total, index) => total + Math.min(chunkSize, size - index * chunkSize), 0);
-
-const ascending = (indexes: Iterable<number>): number[] => [...indexes].sort((left, right) => left - right);
 
 /** 打开着的一个下载：读写它的块。 */
 export class PartialDownload {
@@ -221,10 +232,8 @@ export class PartialDownloads {
     if (!mine) return files;
     for await (const [contentHash, handle] of mine.entries()) {
       if (handle.kind !== 'directory') continue;
-      const directory = handle as FileSystemDirectoryHandle;
-      const shape = await readShape(directory);
-      const completed = ascending((await readChunks(directory)).keys());
-      if (shape && completed.length > 0) files.push({ contentHash, ...shape, completed });
+      const download = await readDownload(handle as FileSystemDirectoryHandle);
+      if (download && download.completed.length > 0) files.push({ contentHash, ...download });
     }
     return files;
   }
