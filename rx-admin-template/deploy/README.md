@@ -181,14 +181,14 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 
 **装进已有业务的库**（宿主模式，`ADMIN_INSTALL_MODE=host`）：上表的判定只用于库归后台独用的安装。装进别的应用的库时平台的日志 SQL 由宿主自己装，只装 `rx_team` SQL 与通用迁移，核对用另一份基线 [`supabase/install-baseline-host.json`](../supabase/install-baseline-host.json)，步骤见[协作包 README](../packages/collaboration/README.md#装进已有业务的数据库)。它由 `install-host.integration.spec.ts` 带同一个变量生成；下面这份基线变了时两份一起重新生成。
 
-**安装集核对**（`pnpm nx run admin-collaboration:verify-install`，`install` 装完自动做一次）把库里的 `public` 与 `rx_team` SQL 的 `rx_team` 模式同登记的基线 [`supabase/install-baseline.json`](../supabase/install-baseline.json) 逐项比对，有偏差时逐表、逐函数、逐角色指出：平台对象与 `rx_team` SQL 的对象是否齐全、有没有多出来的表与函数（测试夹具、demo 的 SQL）；三个覆盖是不是产品迁移的版本（装了平台默认的授权函数 08 时指出授权函数不是产品的版本）；访客（`anon`）、登录账号（`authenticated`）、专用角色（`admin_collaboration`）与平台命令入口的角色（`rx_team_commands`）能执行的函数、对每张表与视图的权限（客户端能执行的 `rx_team_*` 函数按允许名单逐个报出多出来的、缺了的与访客能执行的；Admin 挂在平台成员表与邀请表上的五个触发器与平台的邀请组合触发器 `invitations_permission_sets` 缺了、调用的函数不对、不对普通会话生效，或定义（时机、事件、`WHEN` 条件）、调用的函数的定义与基线的 `memberGuards` 不同，访客或登录账号对 `rx_team` 模式与它的表有任何访问（模式的 USAGE、表与序列的权限、列权限），以及有工作台的 `team_id` 在 `rx_team.teams` 上存的成员规则不是 Admin 的版本，都逐条报出；六个成员与邀请命令开着而这些守卫有偏差时另报一条 `member commands open without Admin guards`）；安装集建的两个角色在不在、继承与绕过行级安全的属性、专用角色加入 `rx_team_commands` 的成员资格是否带继承；每张表与视图上的触发器在不在、是否生效、调用的函数与时机（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）；每张表的行级安全开关与策略（含 `realtime.messages` 上的频道策略）。基线随安装集变化（新增迁移、平台 SQL 升级），重新生成：
+**安装集核对**（`pnpm nx run admin-collaboration:verify-install`，`install` 装完自动做一次）把库里的 `public` 与 `rx_team` SQL 的 `rx_team` 模式同登记的基线 [`supabase/install-baseline.json`](../supabase/install-baseline.json) 逐项比对，有偏差时逐表、逐函数、逐角色指出：平台对象与 `rx_team` SQL 的对象是否齐全、有没有多出来的表与函数（测试夹具、demo 的 SQL）；四个覆盖是不是产品迁移的版本（装了平台默认的授权函数 08 时指出授权函数不是产品的版本，单独重跑 03 时指出平台的邀请预览又没有准入了）；访客（`anon`）、登录账号（`authenticated`）、专用角色（`admin_collaboration`）与平台命令入口的角色（`rx_team_commands`）能执行的函数、对每张表与视图的权限（客户端能执行的 `rx_team_*` 函数按允许名单逐个报出多出来的、缺了的与访客能执行的；Admin 挂在平台成员表与邀请表上的五个触发器与平台的邀请组合触发器 `invitations_permission_sets` 缺了、调用的函数不对、不对普通会话生效，或定义（时机、事件、`WHEN` 条件）、调用的函数的定义与基线的 `memberGuards` 不同，这些函数再依靠的协作包函数（例如 `admin_private.host_owned_team()`）缺了或定义不同，访客或登录账号对 `rx_team` 模式与它的表有任何访问（模式的 USAGE、表与序列的权限、列权限），以及有工作台的 `team_id` 在 `rx_team.teams` 上存的成员规则不是 Admin 的版本，都逐条报出；六个成员与邀请命令开着而这些守卫有偏差时另报一条 `member commands open without Admin guards`）；安装集建的两个角色在不在、继承与绕过行级安全的属性、专用角色加入 `rx_team_commands` 的成员资格是否带继承；每张表与视图上的触发器在不在、是否生效、调用的函数与时机（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）；每张表的行级安全开关与策略（含 `realtime.messages` 上的频道策略）。基线随安装集变化（新增迁移、平台 SQL 升级），重新生成：
 
 ```bash
 cd rx-admin-template/packages/collaboration
 ADMIN_UPDATE_INSTALL_BASELINE=1 pnpm exec vitest run --config vitest.integration.config.mts src/server/install.integration.spec.ts
 ```
 
-评审时逐行看基线的差异：多出来的执行权与表权限就是新开的口子，`memberGuards` 里触发器的定义或函数摘要变了就是成员命令守卫的含义变了。平台改了 04 的邀请组合触发器或它的函数时，安装在 04 的事务里按旧的基线报错；重新生成的那次运行先在一个回滚的事务里按 `rx_team` SQL 现在的样子读出平台建的触发器的定义，再安装、再写基线。
+评审时逐行看基线的差异：多出来的执行权与表权限就是新开的口子，`memberGuards` 里触发器的定义或函数摘要（含它们依靠的函数）变了就是成员命令守卫的含义变了。平台改了 04 的邀请组合触发器或它的函数时，安装在 04 的事务里按旧的基线报错；重新生成的那次运行先在一个回滚的事务里按 `rx_team` SQL 现在的样子读出平台建的触发器的定义，再安装、再写基线。
 
 **误跑系统表脚本之后的恢复顺序**（平台的升级指引要求升级时不重跑它）：系统表脚本末尾对 `public` 已有的表与视图整库 `GRANT ALL`，并关掉 `rx_change`、`rx_branch`、`rx_backend` 的行级安全。`admin_*` 投影有拒写触发器（ADMIN-US-279），产品表有行级安全，Admin 自己的数据守得住；平台的这三张表在这一段没有技术上的兜底：访客与任何登录账号读得到全部分区的日志元数据，能改日志、远端身份与日志登记表。恢复：
 

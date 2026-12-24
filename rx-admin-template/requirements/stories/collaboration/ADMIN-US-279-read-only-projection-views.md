@@ -69,7 +69,7 @@ capabilities: []
 [projection-schema]: ../../../deploy/evidence/local-preview-2026-12-12/ac1-product-schema.sql
 
 - 原型见[实施计划的附录](../../plans/mixed-write-tasks.md#附录sql-原型) D 段：一个只抛权限错误的触发器函数，加每个视图上 `INSTEAD OF INSERT OR UPDATE OR DELETE` 的行级触发器，遍历 `public` 里名字以 `admin_` 开头的视图。同前缀的四张表（`admin_shared`、`admin_changes`、`admin_audit`、`admin_workspace_versions`）不是视图，不挂，它们由 AC#3 的行级安全守住。
-- 装进已有业务的库之后（[ADMIN-US-291](ADMIN-US-291-collaboration-in-other-repositories.md) AC#27）不再按前缀遍历：宿主自己的 `admin_*` 视图也会被挂上，从此不能写。协作包自己的视图登记在 `admin_private.own_projections()`，迁移只给名单里的挂；新视图既要登记，也要在建它的迁移里调用 `guard_projection()`。独占一个库时，名单之外的 `admin_*` 视图仍由 `unguarded_projections()` 报出，AC#6 不变。
+- 装进已有业务的库之后（[ADMIN-US-291](ADMIN-US-291-collaboration-in-other-repositories.md) AC#27）不再按前缀遍历：宿主自己的 `admin_*` 视图也会被挂上，从此不能写。协作包自己的视图登记在 `admin_private.own_projections()`，迁移只给名单里的挂；新视图既要登记，也要在建它的迁移里调用 `guard_projection()`。早先挂到宿主视图上的由迁移摘掉；视图归别的角色所有、摘不掉时，一个都不动就停下，报错列出每个视图与它的所有者要执行的 `DROP TRIGGER` 语句。独占一个库时，名单之外的 `admin_*` 视图仍由 `unguarded_projections()` 报出，AC#6 不变。
 - 触发器按行触发：更新或删除没有命中任何行时不报错、返回 0 行。AC#2 的请求因此都指向存在的行。
 - 全量重跑的顺序：每次发布，流水线第 1 步都经 [`applyMigrations()`](../../../packages/collaboration/src/server/migrate.ts) 按文件名全量重跑迁移（部署期的一次性命令，命令入口自己不迁移；本地开发的准备脚本与全栈用例的测试服务起栈时同样全量重跑）。加固迁移遍历的是执行到那一刻已有的视图；文件名排在它后面的迁移新建的视图，要到下一次全量重跑才会被补上。所以新视图的迁移要自己挂触发器或调用同一个辅助函数，AC#6 的核对把关。`CREATE OR REPLACE VIEW` 不丢触发器；先删后建的视图会丢，要在同一个迁移里重新挂。
 - 核对的位置：产品已有迁移核对（Nx 目标 `rx-admin-template:migration-check`：干净栈上执行两次迁移、导出结构并核对目录）与结构基线，AC#5、AC#6 加在这一层。集成用例跑在没有 PostgREST 的临时 PostgreSQL 上，可以在数据库层切换到登录角色验证同样的拒绝，作为 AC#1～AC#3 的补充而不是替代。

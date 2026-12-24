@@ -1183,12 +1183,13 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   function renderGate(): void {
     const current = controller.gate;
     const gate = current?.reason === 'busy' && current.operation === 'enter' && !current.remote ? null : current;
-    // 「搬到新分支」停用与否（ADMIN-US-236）也写在遮罩上：它变了要重绘
+    // 「搬到新分支」停用与否（ADMIN-US-236）、切不切得回去（ADMIN-US-292 AC#8）也写在遮罩上：它们变了要重绘
     const base =
       gate ?
         JSON.stringify(
           gate.reason === 'mirror-dirty' ? { ...gate, blocked: controller.mirrorMoveBlocked }
           : gate.reason === 'repairing' ? { ...gate, blocked: controller.reloadBlocked, online: controller.online }
+          : gate.reason === 'moved' ? { ...gate, superseded: controller.copySuperseded() }
           : gate
         )
       : '';
@@ -1289,7 +1290,8 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     else if (back?.testid) document.querySelector<HTMLElement>(`[data-testid="${back.testid}"]`)?.focus();
   }
   /**
-   * `moved` 遮罩的出路：切回原分支，或放弃输入并跟随；放弃要二次确认（ADMIN-US-250 AC#2），确认之前「返回」回到两个出路。
+   * `moved` 遮罩的出路：切回原分支，或放弃输入并跟随；放弃要二次确认（ADMIN-US-250 AC#2），确认之前「返回」回到两个出路。副本已由更新的
+   * 应用打开过时切不了分支，不给「切回」（ADMIN-US-292 AC#8）。
    */
   function movedActions(gate: Extract<SpaceGate, { reason: 'moved' }>) {
     const redraw = (next: boolean) => async () => {
@@ -1299,7 +1301,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     if (!discarding)
       return [
         modalActions(
-          gateAction(tx('切回「{v0}」', { v0: gate.from }), 'switch-back', () => controller.resolveMoved('back')),
+          ...(controller.copySuperseded() ?
+            []
+          : [gateAction(tx('切回「{v0}」', { v0: gate.from }), 'switch-back', () => controller.resolveMoved('back'))]),
           gateAction(tx('放弃输入并跟随'), 'discard-follow', redraw(true))
         )
       ];

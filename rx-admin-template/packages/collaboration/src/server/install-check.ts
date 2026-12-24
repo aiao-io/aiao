@@ -11,12 +11,14 @@ import { packageFiles } from './package-files.js';
  * 把库里的 `public` 与团队 SQL 的 `rx_team` 模式同登记的基线（`supabase/install-baseline.json`，由一次干净的安装生成）逐项比对
  * （`public` 的对象照旧不带模式名，`rx_team` 的对象带 `rx_team.` 前缀）：
  * - 平台对象齐全、没有多出来的表与函数（测试夹具、demo 的 SQL 都会多出对象）；
- * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()` 与变更历史的编辑判定 `rx_caller_can_edit()` 是产品迁移的版本；
+ * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()`、变更历史的编辑判定 `rx_caller_can_edit()` 与平台的邀请预览
+ *   `rx_team_invitation_preview()` 是产品迁移的版本；
  * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；客户端能执行的 `public.rx_team_*` 函数恰好是允许名单
  *   （{@link clientTeamFunctions}，阶段 M 开放的六个成员与邀请命令加四个读取函数），多出来的、访客也能执行的、缺了的逐个报出；
  * - 成员命令的守卫（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表与邀请表上的五个触发器（{@link adminTeamTriggers}）与平台的邀请组合
  *   触发器（{@link platformTeamTriggers}）对普通会话生效，定义（时机、事件、WHEN 条件）与调用的函数的定义摘要是基线 `memberGuards` 一节
- *   的那一份（{@link compareTeamGuardTriggers}），访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
+ *   的那一份（{@link compareTeamGuardTriggers}），这些函数再依靠的、协作包自己的函数同样比对（{@link compareMemberGuardFunctions}），
+ *   访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
  *   有工作区的团队在团队行上存着 Admin 的成员规则（最后一名管理员持有六项权限、邀请只能授予五个角色预设）；成员命令开着而守卫有偏差时
  *   另报一条「成员命令开着却没有 Admin 的守卫」；
  * - 存储在 `rx_team`（ADMIN-US-290 阶段 C 的 AC#12）：退役的 Admin 表一张都不在，Admin 的表引用平台存储的外键齐全，`rx_team.records` 上
@@ -53,6 +55,13 @@ export const productOverrides = Object.freeze([
   'rx_caller_grants()',
   'rx_caller_buckets()',
   'rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)'
+]);
+/**
+ * 产品迁移覆盖的平台团队函数（ADMIN-US-291）：团队 SQL 03 每次执行都把邀请预览建回没有准入的版本，随后的 `202612020245` 再加上宿主应用的
+ * 准入。与 {@link productOverrides} 分开：那三个安装时要带着走过平台 SQL，这一个由紧跟着的迁移写回，只核对定义。
+ */
+export const teamOverrides = Object.freeze([
+  'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)'
 ]);
 
 /**
@@ -302,6 +311,36 @@ export const memberGuardTriggersSql = `
         OR t.tgname = ANY (ARRAY[${platformTeamTriggers.map(trigger => `'${trigger.key.slice(trigger.key.lastIndexOf('.') + 1)}'`).join(', ')}]::text[]))
     ORDER BY 1`;
 /**
+ * 守卫触发器的函数依靠的、协作包自己的函数（ADMIN-US-291），按名称排序：触发器函数调用的 `admin_private` 函数，连同它们再调用的
+ * （`install-check.spec.ts` 从迁移里推出来核对）。只核对触发器函数自己的定义时，把 `host_owned_team()` 换成恒真就能关掉全部五个守卫而看不
+ * 出来。宿主自己写的 `host_admits_caller()` 不在内：每个宿主的都不一样。
+ */
+export const memberGuardFunctions = Object.freeze([
+  'admin_private.admitted_by_host()',
+  'admin_private.broadcast(text,text,jsonb)',
+  'admin_private.host_owned_team(text)',
+  'admin_private.installed_in_host_mode()',
+  'admin_private.mask_email(text)',
+  'admin_private.member_email(text,text)',
+  'admin_private.owned_work(text,text,text)',
+  'admin_private.publish_team_event(text,text,text,text,jsonb,jsonb)',
+  'admin_private.require_admitted()',
+  'admin_private.role_of(text[])',
+  'admin_private.team_managers(text)',
+  'admin_private.team_operation()',
+  'admin_private.team_workspaces(text)'
+]);
+/** 读守卫触发器依靠的函数（{@link memberGuardFunctions}）：签名、写法（名称、参数与返回类型）与定义摘要；不在的没有行。 */
+export const memberGuardFunctionsSql = `
+    SELECT f.signature AS key,
+      pg_catalog.format('FUNCTION %s.%s(%s) RETURNS %s', n.nspname, p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid),
+        pg_catalog.pg_get_function_result(p.oid)) AS definition,
+      pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS function_digest
+    FROM pg_catalog.unnest(ARRAY[${memberGuardFunctions.map(signature => `'${signature}'`).join(', ')}]) WITH ORDINALITY AS f(signature, position)
+      JOIN pg_catalog.pg_proc p ON p.oid = pg_catalog.to_regprocedure(f.signature)
+      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    ORDER BY f.position`;
+/**
  * 访客与登录账号对 `rx_team` 的访问（ADMIN-US-290 阶段 M 评审，失败关闭）：模式的 USAGE、模式里每张表、视图与序列上的任何权限（含只授给
  * 某几列的列权限，`PUBLIC` 的授权两者都算有），一行一条偏差；没有偏差时没有行。平台的团队数据只经定义者函数读写，客户端碰到它的
  * 表就绕过了 Admin 的成员规则与审计。安装在团队 SQL 每个文件的事务里核对同一条查询（`install.ts` 的 `teamClientGuardSql`）。
@@ -374,12 +413,15 @@ export interface RegistrationEntry {
 }
 /**
  * 守着成员命令的一个触发器的含义（ADMIN-US-290 阶段 M 复核）：只核对在、函数名与 `tgenabled` 时，`CREATE OR REPLACE TRIGGER … WHEN (false)`
- * 或把触发器函数换成直接放行都看不出来，所以基线另记下这两项。
+ * 或把触发器函数换成直接放行都看不出来，所以基线另记下这两项。触发器依靠的函数（{@link memberGuardFunctions}）用同一个形状。
  */
 export interface MemberGuardEntry {
-  /** 触发器的定义（{@link memberGuardTriggersSql} 的 `definition`）：时机、事件、`UPDATE OF` 的列、FOR EACH、WHEN 条件与调用的函数。 */
+  /**
+   * 触发器的定义（{@link memberGuardTriggersSql} 的 `definition`）：时机、事件、`UPDATE OF` 的列、FOR EACH、WHEN 条件与调用的函数；依靠的
+   * 函数是它的名称、参数与返回类型。
+   */
   definition: string;
-  /** 调用的函数的定义摘要（`pg_get_functiondef()` 的 md5）。 */
+  /** 调用的函数（依靠的函数是它自己）的定义摘要（`pg_get_functiondef()` 的 md5）。 */
   functionDigest: string;
 }
 /** 安装集的快照（基线与实际用同一个形状）。 */
@@ -389,13 +431,16 @@ export interface InstallSnapshot {
   /** `public` 里表与视图上的触发器，键是「表.触发器」。 */
   triggers: Record<string, TriggerEntry>;
   policies: Record<string, PolicyEntry>;
-  /** 产品覆盖的三个函数的定义摘要（md5）。 */
+  /** 产品覆盖的四个函数（{@link productOverrides} 与 {@link teamOverrides}）的定义摘要（md5）。 */
   overrides: Record<string, string>;
   /** 平台登记表 `rx_sync_entity` 里的同步登记，键是「命名空间.实体」：安装集登记的就是产品迁移经辅助步骤登记的那几个实体。 */
   registrations: Record<string, RegistrationEntry>;
   /** 安装集建的角色（{@link installRoles}），键是角色名；不存在的角色不出现。 */
   roles: Record<string, RoleEntry>;
-  /** 守着成员命令的触发器（{@link memberGuardTriggers}）的含义，键是触发器的键；不存在的触发器不出现。 */
+  /**
+   * 守着成员命令的触发器（{@link memberGuardTriggers}）的含义，键是触发器的键；随后是它们依靠的函数（{@link memberGuardFunctions}），键是
+   * 函数的签名。不存在的不出现。
+   */
   memberGuards: Record<string, MemberGuardEntry>;
 }
 /**
@@ -499,7 +544,7 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
       pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS digest
     FROM pg_catalog.pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname IN ('rx_caller_grants', 'rx_caller_buckets', 'rx_caller_can_edit')`);
+      AND p.proname = ANY (ARRAY[${[...productOverrides, ...teamOverrides].map(signature => literal(signature.slice(0, signature.indexOf('(')))).join(', ')}])`);
   for (const row of overrideRows.rows) overrides[String(row['signature'])] = String(row['digest']);
   const registrations: Record<string, RegistrationEntry> = {};
   if (await platformTable(connection, 'rx_sync_entity')) {
@@ -522,13 +567,27 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     overrides,
     registrations: sortKeys(registrations),
     roles: await captureRoles(connection),
-    memberGuards: Object.fromEntries(
-      (await captureTeamGuardTriggers(connection)).map(row => [
-        row.key,
-        { definition: row.definition, functionDigest: row.functionDigest }
-      ])
-    )
+    memberGuards: {
+      ...Object.fromEntries(
+        (await captureTeamGuardTriggers(connection)).map(row => [
+          row.key,
+          { definition: row.definition, functionDigest: row.functionDigest }
+        ])
+      ),
+      ...(await captureMemberGuardFunctions(connection))
+    }
   };
+}
+
+/** 读守卫触发器依靠的函数（{@link memberGuardFunctionsSql}）。 */
+async function captureMemberGuardFunctions(connection: InstallConnection): Promise<Record<string, MemberGuardEntry>> {
+  const { rows } = await connection.query(memberGuardFunctionsSql);
+  return Object.fromEntries(
+    rows.map(row => [
+      String(row['key']),
+      { definition: String(row['definition']), functionDigest: String(row['function_digest']) }
+    ])
+  );
 }
 
 /** 读安装集建的角色（{@link installRoles}）：属性与直接加入的角色（成员资格的继承选项，PostgreSQL 16 起按成员资格记）。 */
@@ -615,7 +674,7 @@ function compareFunctions(baseline: InstallSnapshot, actual: InstallSnapshot, ou
   for (const signature of Object.keys(actual.functions))
     if (!baseline.functions[signature])
       out.push(`extra function ${signature} (not in the install set: test fixtures, demo SQL or made by hand)`);
-  for (const signature of productOverrides) {
+  for (const signature of [...productOverrides, ...teamOverrides]) {
     const expected = baseline.overrides[signature];
     if (expected !== undefined && actual.overrides[signature] !== expected)
       out.push(
@@ -823,6 +882,31 @@ function guardTriggerDeviations(
 }
 
 /**
+ * 守卫触发器依靠的函数（{@link memberGuardFunctions}）的定义是不是基线 `memberGuards` 一节的那一份（ADMIN-US-291）：缺了、改了都报出，
+ * 基线里没有某一个时同样报出（要重新生成基线），不当作一致。
+ *
+ * @param actual - 库里的 `memberGuards` 一节（{@link captureInstallSet}）
+ * @param pins - 基线记下的含义（{@link requireMemberGuards}）
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareMemberGuardFunctions(
+  actual: Readonly<Partial<Record<string, MemberGuardEntry>>>,
+  pins: Readonly<Partial<Record<string, MemberGuardEntry>>>
+): string[] {
+  return memberGuardFunctions.flatMap(signature => {
+    const name = `function ${signature}, which the member guards rely on`;
+    const found = actual[signature];
+    const pin = pins[signature];
+    if (!found) return [`missing ${name}`];
+    if (!pin) return [`${name}, has no entry in the install baseline (memberGuards): regenerate the baseline`];
+    if (found.functionDigest === pin.functionDigest) return [];
+    return [
+      `${name}, differs from the install baseline (md5 ${found.functionDigest} instead of ${pin.functionDigest})`
+    ];
+  });
+}
+
+/**
  * 基线里守着成员命令的触发器的含义（`memberGuards` 一节）。没有这一节的旧基线直接报错、要求重新生成：缺了它时核对与安装都无从比对
  * 触发器的定义，不能当作没有偏差。
  *
@@ -926,7 +1010,7 @@ async function captureTeamMemberRules(connection: InstallConnection): Promise<Te
 
 /**
  * 成员命令的守卫（ADMIN-US-290 阶段 M）：客户端能执行的团队函数与允许名单、守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器，
- * 含定义与调用的函数是不是基线的那一份）、客户端对 `rx_team` 模式与它的表的访问、团队行上的成员规则，以及命令开着而守卫有偏差时的那一条。
+ * 含定义与调用的函数是不是基线的那一份）、它们依靠的函数、客户端对 `rx_team` 模式与它的表的访问、团队行上的成员规则，以及命令开着而守卫有偏差时的那一条。
  *
  * @param connection - 迁移所有者的连接
  * @param actual - 库里的安装集快照
@@ -941,6 +1025,7 @@ export async function verifyTeamMemberGuards(
   const clients = compareTeamClientFunctions(actual);
   const guards = [
     ...compareTeamGuardTriggers(await captureTeamGuardTriggers(connection), pins),
+    ...compareMemberGuardFunctions(actual.memberGuards, pins),
     ...(await captureTeamClientAccess(connection)),
     ...compareTeamMemberRules(await captureTeamMemberRules(connection))
   ];
@@ -1044,7 +1129,7 @@ const pick = <T>(record: Record<string, T>, keep: (key: string) => boolean): Rec
  *
  * @param before - 装之前的快照（平台的日志同步 SQL 与宿主自己的对象都在）
  * @param after - 装之后的快照
- * @returns 只含差异的快照；守着成员命令的触发器原样全部带上
+ * @returns 只含差异的快照；守着成员命令的触发器与它们依靠的函数原样全部带上
  */
 export function snapshotDelta(before: InstallSnapshot, after: InstallSnapshot): InstallSnapshot {
   const delta: InstallSnapshot = { ...after };

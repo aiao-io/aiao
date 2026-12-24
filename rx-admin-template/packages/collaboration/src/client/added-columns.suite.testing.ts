@@ -6,7 +6,8 @@
  */
 import { PropertyType, RelationKind, type EntityMetadataOptions, type EntityType } from '@aiao/rx';
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { firstValueFrom, Subject } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commitAll, credentials, idOf, row, rowsOf, type CopyBench, type CopyDevice } from './copy-device.testing.js';
 import type { TeamDatabase } from './team-database.js';
 import { assetEntities, assetEntitiesWith, planningEntities } from './team-entities.testing.js';
@@ -265,6 +266,9 @@ export function addedColumnsSuite(createBench: () => Promise<CopyBench>): void {
       expect(imported).toMatchObject({ ok: true, headCommitId: head });
       expect(await rowsOf(readOnly, 'Asset', [a], 'name')).toEqual([{ id: a, name: '甲（远端）' }]);
       await readOnly.switchBranch('feature');
+      // 实体列表的撤销不经写入口：只读时同样没有可撤销的，直接调用也拒绝
+      await expect(readOnly.rx.versionManager.history().undo()).rejects.toMatchObject({ code: 'RX_READ_ONLY' });
+      expect(await rowsOf(readOnly, 'Asset', [a], 'name')).toEqual([{ id: a, name: '甲（改）' }]);
       await at.close(readOnly);
       const writable = await at.open(after);
       await updateAsset(writable, a, { note: '升级之后' });
@@ -308,6 +312,20 @@ export function addedColumnsSuite(createBench: () => Promise<CopyBench>): void {
       expect(await entriesOf(current)).toEqual([]);
     });
 
+    it('旧应用在实体列表里删除（不经写入口，单条与批量）：同样拒绝；新增与按字段修改照常，表单里的输入还存得下', async () => {
+      const { a, current, stale } = await shared('two6', true);
+      const { entityManager, schemaManager } = stale.rx;
+      const Asset = schemaManager.getEntityType('Asset', 'assets')!;
+      const asset = await firstValueFrom(entityManager.getRepository(Asset).get(a));
+      await expect(asset.remove()).rejects.toMatchObject(refused);
+      await expect(entityManager.removeMany([asset])).rejects.toMatchObject(refused);
+      expect(await entriesOf(current)).toEqual([]);
+      Object.assign(asset, { name: '甲（旧应用改）' });
+      await asset.save();
+      expect(await entriesOf(current)).toEqual([[a, 'update']]);
+      expect(await noteOf(current, a)).toBe('x');
+    });
+
     it('旧应用放弃修改或恢复旧版本：拒绝（否则修改没了、放弃的备注却留在表里），没推送的修改还在；新应用照常放弃', async () => {
       const { a, base, current, stale } = await shared('two2', false);
       await expect(stale.tree.discard(credentials(await stale.tree.status()))).rejects.toMatchObject(refused);
@@ -344,6 +362,44 @@ export function addedColumnsSuite(createBench: () => Promise<CopyBench>): void {
       ]);
       expect(await entriesOf(current)).toEqual([]);
     });
+
+    it.each([
+      ['还没重开（可写）', {}],
+      ['已转为只读', { readOnly: true }]
+    ] as const)(
+      '旧应用撤销、重做，%s：拒绝（否则撤掉的是新应用的修改，备注丢了或留错），只读时也没有可撤销的',
+      async (_, options) => {
+        const { a, current, stale } = await shared('two5', true);
+        const page = await bench.open('two5', stale.scope, before, options, () => true);
+        const history = page.rx.versionManager.history();
+        await updateAsset(current, a, { note: 'y' });
+        await expect(history.undo()).rejects.toMatchObject(refused);
+        await expect(history.redo()).rejects.toMatchObject(refused);
+        expect(await noteOf(current, a)).toBe('y');
+        expect(await current.tree.diff()).toMatchObject({
+          entries: [{ entityId: a, patch: { note: 'y' }, inversePatch: { note: 'x' } }]
+        });
+        if (!page.rx.readOnly) return;
+        expect(await firstValueFrom(history.undoCount$)).toBe(0);
+        expect(await firstValueFrom(history.undoHistories$)).toEqual([]);
+      }
+    );
+  });
+
+  it('ADMIN-US-292 AC#8：副本还没重开（可写）就换了更新的应用：开着的列表随即没有可撤销的，不会点了没反应', async () => {
+    const at = bench.device('undo');
+    const { a } = await upgradableCopy(at, before);
+    let superseded = false;
+    const changes = new Subject<void>();
+    const page = await at.open(before, { readOnly: false }, () => superseded, changes);
+    await updateAsset(page, a, { name: '甲（再改）' });
+    const counts: number[] = [];
+    const watching = page.rx.versionManager.history().undoCount$.subscribe(count => counts.push(count));
+    await vi.waitFor(() => expect(counts.at(-1)).toBe(1));
+    superseded = true;
+    changes.next();
+    expect(counts.at(-1)).toBe(0);
+    watching.unsubscribe();
   });
 
   describe('ADMIN-US-292：旧应用不导入新版本（AC#5）', () => {

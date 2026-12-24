@@ -100,7 +100,8 @@ export interface AuthSessionOptions {
    * - {@link CollaborationError} 且 `code` 是 `unavailable`：服务有答复但暂时不可用（503、504、维护页），由实现判断并抛出。
    *
    * 其余错误（未配置、无权、答复不是 JSON、代码写错）有缓存也原样抛出，{@link AuthSession.initialize} 随之失败。
-   * 没有缓存时一律原样抛出。要自己设时限：连着网络却到不了服务时，请求可能一直没有结果（默认的读取每次请求限 10 秒）。
+   * 没有缓存时一律原样抛出。交回的值不是公开配置（包括 `null` 与 `undefined`）时，有没有缓存都按未配置（`configuration`）失败。
+   * 要自己设时限：连着网络却到不了服务时，请求可能一直没有结果（默认的读取每次请求限 10 秒）。
    */
   readonly loadConfig?: () => Promise<AuthConfig>;
   /**
@@ -395,26 +396,23 @@ export class AuthSession extends EventTarget {
   /**
    * 在线时读公开配置并缓存；离线时只能用缓存的那份，首次使用必须联网。
    * 浏览器自认在线却连不上（{@link configUnreachable}：断网、超时、服务暂不可用）时与离线一样用缓存的那份，
-   * 身份随后由会话层按「连不上 Auth 按离线处理」判定；服务明确答复的失败照常抛出。
+   * 身份随后由会话层按「连不上 Auth 按离线处理」判定；没有缓存的那份、或服务明确答复的失败，原样抛出。
+   * 只有抛错才可能算连不上：`loadConfig` 交回的不论是什么都要通过形状检查。
    */
   private async resolveConfig(): Promise<AuthConfig> {
     if (!navigator.onLine) return this.cachedConfig();
-    const loaded = await this.loadOnline();
-    if (!loaded) return this.cachedConfig();
+    let loaded: unknown;
+    try {
+      loaded = await this.loadConfig();
+    } catch (error) {
+      const cached = configUnreachable(error) ? this.readConfig() : null;
+      if (cached) return cached;
+      throw error;
+    }
     const config = authConfigOf(loaded);
     demand(config, 'configuration', '协作服务尚未配置或响应格式不正确');
     localStorage.setItem(this.configKey(), JSON.stringify(config));
     return config;
-  }
-
-  /** 读公开配置；连不上且此设备有缓存的那份时为 null，没有缓存时原样抛出。`loadConfig` 不是 async、同步抛出时也一样。 */
-  private async loadOnline(): Promise<AuthConfig | null> {
-    try {
-      return await this.loadConfig();
-    } catch (error) {
-      if (configUnreachable(error) && this.readConfig()) return null;
-      throw error;
-    }
   }
 
   private cachedConfig(): AuthConfig {

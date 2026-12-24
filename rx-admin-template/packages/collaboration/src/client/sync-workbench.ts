@@ -6,6 +6,7 @@
  * 三端绑定（`useSyncWorkbench()` / `useSpaceAccess()`）与顶栏同步组只经这里取状态与命令；协作页改用这里持有的控制器，
  * 页面卸载只卸界面。快照不可变，变化时整体替换；键清单 {@link syncWorkbenchKeys} 是三端绑定与对称性测试的唯一来源。
  */
+import { fromEvent } from 'rxjs';
 import {
   CollaborationError,
   demand,
@@ -607,6 +608,8 @@ export class SyncWorkbench {
   #generation = 0;
   #recountQueued = false;
   #confirming = false;
+  /** 正在进行、握着打开着的副本的操作数（{@link SyncWorkbench.#holding}）：不为零时先不重开副本。 */
+  #held = 0;
   /** 页面宿主登记的推送弹窗打开函数（{@link SyncWorkbench.registerPushDialog}）。 */
   #pushDialog: PushDialogOpener | null = null;
   #attention: { store: AttentionStore; key: string; unsubscribe: () => void } | undefined;
@@ -787,9 +790,9 @@ export class SyncWorkbench {
       controller.claimCopy(scope);
       const readOnly = controller.copyReadOnly(scope);
       const identity = session.databaseIdentityFor(scope.userId);
-      return openTeamDatabase(factory, scope, identity, session, { ...options, readOnly }, () =>
-        controller.copySuperseded(scope)
-      );
+      const superseded = () => controller.copySuperseded(scope);
+      const changes = fromEvent(controller, 'change');
+      return openTeamDatabase(factory, scope, identity, session, { ...options, readOnly }, superseded, changes);
     });
     this.#controller = controller;
     controller.appSchemaVersion = this.#appSchema?.version ?? null;
@@ -888,7 +891,7 @@ export class SyncWorkbench {
     const controller = this.#controller;
     if (!controller) return { kind: 'failure', message: tx('还没进入工作台') };
     try {
-      const message = await this.#attend(controller, item, action, input);
+      const message = await this.#holding(() => this.#attend(controller, item, action, input));
       this.#publish();
       this.#queueRecount();
       return { kind: 'success', message };
@@ -932,11 +935,13 @@ export class SyncWorkbench {
     if (!(await this.#saved(controller))) return 'blocked';
     const database = controller.teamDatabase();
     if (!database || !controller.task) return 'blocked';
-    const rows = await this.#pushableRows(controller, database);
-    if (!rows) return 'done';
-    if (!rows.length) return 'blocked';
-    const message = request.message.trim() || pushSummary(rows);
-    return (await this.#pushRound(controller, database, rows.length, message, request.captured)) ? 'stale' : 'done';
+    return this.#holding(async () => {
+      const rows = await this.#pushableRows(controller, database);
+      if (!rows) return 'done';
+      if (!rows.length) return 'blocked';
+      const message = request.message.trim() || pushSummary(rows);
+      return (await this.#pushRound(controller, database, rows.length, message, request.captured)) ? 'stale' : 'done';
+    });
   }
 
   /**
@@ -949,17 +954,19 @@ export class SyncWorkbench {
     const task = controller.task;
     const database = controller.teamDatabase();
     if (!task?.unpushed || !database) return;
-    const { commits } = await database.tree.exportCommits({ afterCommitId: task.remoteHead });
-    const records = foldPending(commits.flatMap(commit => commit.units)).length;
-    await this.#run(
-      'push',
-      async () => {
-        await controller.uploadVersions(controller.uploadExpired());
-        database.resetSessionState();
-        return pushedOutcome(controller, records);
-      },
-      records
-    );
+    await this.#holding(async () => {
+      const { commits } = await database.tree.exportCommits({ afterCommitId: task.remoteHead });
+      const records = foldPending(commits.flatMap(commit => commit.units)).length;
+      await this.#run(
+        'push',
+        async () => {
+          await controller.uploadVersions(controller.uploadExpired());
+          database.resetSessionState();
+          return pushedOutcome(controller, records);
+        },
+        records
+      );
+    });
   }
 
   /**
@@ -975,9 +982,11 @@ export class SyncWorkbench {
     const controller = this.#controller;
     if (!controller || this.#confirming || !submittable(this.#state.mainAction)) return submitStopped;
     if (!(await this.#saved(controller))) return submitStopped;
-    let step = await this.#submitOnce(controller, null);
-    while (step.kind === 'again') step = await this.#submitOnce(controller, step.notice);
-    return step;
+    return this.#holding(async () => {
+      let step = await this.#submitOnce(controller, null);
+      while (step.kind === 'again') step = await this.#submitOnce(controller, step.notice);
+      return step;
+    });
   }
 
   /**
@@ -993,14 +1002,12 @@ export class SyncWorkbench {
     if (!(await this.#saved(controller))) return;
     this.#confirming = true;
     try {
-      const result = await this.#updateOnce(controller);
+      const result = await this.#holding(() => this.#noting(controller, () => this.#updateOnce(controller)));
       if (!result) return;
       this.#branchUpdate = result;
       this.#publish();
       this.#queueRecount();
     } catch (error) {
-      if (error instanceof CollaborationError && error.code === 'diverged')
-        await this.#registerDiverged(controller, remoteHeadOf(error));
       await controller.failure(error);
     } finally {
       this.#confirming = false;
@@ -1041,12 +1048,14 @@ export class SyncWorkbench {
     if (!open)
       throw new Error('The push dialog opener is not registered: the page host must call registerPushDialog() first');
     if (!(await this.#saved(controller))) return;
-    let again = true;
-    while (again) {
+    const once = async () => {
       this.#confirming = true;
       const request = await open({ restoreFocus }).finally(() => (this.#confirming = false));
-      again = !!request && (await this.pushWith(request)) === 'stale';
-    }
+      return !!request && (await this.pushWith(request)) === 'stale';
+    };
+    await this.#holding(async () => {
+      while (await once());
+    });
   };
 
   /** 一个动作本身；返回已翻译的结果说法。 */
@@ -1064,7 +1073,7 @@ export class SyncWorkbench {
       if (!name) throw new CollaborationError('invalid', '名称不能为空');
       await controller.fork(name);
       this.#attention?.store.remove(item.id);
-      return forkedMessage(name);
+      return forkedMessage(name, controller.schemaDirection() !== 'app-older');
     }
     if (action === 'discard-follow') {
       await controller.discardAndFollow();
@@ -1093,9 +1102,9 @@ export class SyncWorkbench {
     else if (action === 'resend') await this.#replay(request.type, () => controller.resendRequest(operationId));
     else throw new CollaborationError('invalid', '不支持的操作');
     if (request.type !== 'fork' || !request.branchId) return tx('{v0}已完成', { v0: name });
-    // 另存被确认或重试成功：原分支已跟上云端，它的分叉条目随之撤下；结果写明新分支名与下一步（AC#2）
+    // 另存被确认或重试成功：修改已另存走，原分支的分叉条目随之撤下；结果写明新分支名与下一步（AC#2）
     this.#attention?.store.remove(`diverged:${request.branchId}`);
-    return forkedMessage(String(request.command?.['name'] ?? ''));
+    return forkedMessage(String(request.command?.['name'] ?? ''), controller.schemaDirection() !== 'app-older');
   }
 
   /**
@@ -1474,7 +1483,7 @@ export class SyncWorkbench {
           await this.#registerDiverged(controller, null);
           throw new CollaborationError('diverged', '此分支已分叉，请另存为新分支');
         }
-        if ((await this.#upload(controller, () => controller.pushConfirmed(message, captured, expired))) === 'stale') {
+        if ((await this.#noting(controller, () => controller.pushConfirmed(message, captured, expired))) === 'stale') {
           restart = true;
           return 'restart';
         }
@@ -1487,18 +1496,17 @@ export class SyncWorkbench {
   }
 
   /**
-   * 执行一次上传本机未确认版本的动作；服务端以 `diverged` 拒绝时登记分叉条目（云端头取拒绝里带回的那个）再原样抛出（ADMIN-US-232 AC#1）。
-   * @param send - 上传（连同推送段里的存版本）
+   * 执行一次上传本机未确认版本或登记接替分支的动作；服务端以 `diverged` 拒绝时登记分叉条目（云端头取拒绝里带回的那个）再原样抛出
+   * （ADMIN-US-232 AC#1）。
+   * @param send - 上传（连同推送段里的存版本），或更新分支
    * @returns `send` 的结果
    */
-  async #upload<T>(controller: CollaborationController, send: () => Promise<T>): Promise<T> {
+  async #noting<T>(controller: CollaborationController, send: () => Promise<T>): Promise<T> {
     try {
       return await send();
     } catch (error) {
-      if (error instanceof CollaborationError && error.code === 'diverged') {
-        const remote = error.details['remoteHead'];
-        await this.#registerDiverged(controller, typeof remote === 'string' ? remote : null);
-      }
+      if (error instanceof CollaborationError && error.code === 'diverged')
+        await this.#registerDiverged(controller, remoteHeadOf(error));
       throw error;
     }
   }
@@ -1553,22 +1561,19 @@ export class SyncWorkbench {
   readonly #pull = async (): Promise<void> => {
     const controller = this.#controller;
     if (!controller || this.#state.pullDisabledReason || !(await this.#saved(controller))) return;
-    await this.#run(
-      'pull',
-      async controller => {
-        await controller.refresh(true);
-        const summary = await controller.pullMain();
-        await this.#followBranch(controller);
-        const landed = summary.versions.length;
-        const message = landed ? tx('已拉取 {v0} 个主干版本', { v0: landed }) : tx('已是最新');
-        const mainHead = controller.localMainHead();
-        this.#checkedAt = (this.#deps.now ?? Date.now)();
-        return landed ?
-            { message, branchHead: null, mainHead, pull: pullDetail(summary, controller), count: landed }
-          : { message, branchHead: null, mainHead, count: 0 };
-      },
-      this.#pullable
-    );
+    const work = async (): Promise<RoundOutcome> => {
+      await controller.refresh(true);
+      const summary = await controller.pullMain();
+      await this.#followBranch(controller);
+      const landed = summary.versions.length;
+      const message = landed ? tx('已拉取 {v0} 个主干版本', { v0: landed }) : tx('已是最新');
+      const mainHead = controller.localMainHead();
+      this.#checkedAt = (this.#deps.now ?? Date.now)();
+      return landed ?
+          { message, branchHead: null, mainHead, pull: pullDetail(summary, controller), count: landed }
+        : { message, branchHead: null, mainHead, count: 0 };
+    };
+    await this.#holding(() => this.#run('pull', work, this.#pullable));
   };
 
   /**
@@ -1726,14 +1731,35 @@ export class SyncWorkbench {
   }
 
   /**
+   * 做一件握着打开着的副本的事：从开始（含弹窗开着的时间）到结束不重开副本，结束后补上错过的那次。中途重开会关掉它手里的连接，已经送达
+   * 的推送会被报成没确认，后面的送审也不再发出。可以嵌套。
+   */
+  async #holding<T>(work: () => Promise<T>): Promise<T> {
+    const generation = this.#generation;
+    this.#held += 1;
+    try {
+      return await work();
+    } finally {
+      this.#release(generation);
+    }
+  }
+
+  /** {@link SyncWorkbench.#holding} 的结束；期间换过账号时计数已经归零，不再减。 */
+  #release(generation: number): void {
+    if (generation !== this.#generation) return;
+    this.#held -= 1;
+    if (this.#controller) this.#followSchema(this.#controller);
+  }
+
+  /**
    * 工作台副本的只读与数据模式比对不符时重开一次（ADMIN-US-246 AC#6）：应用较新时副本应是只读的，其余可写。部署方登记完成、团队页带来
    * 新编号之后不刷新即以可写方式重开，写入口随之恢复；离线进入之后才读到更高的工作台编号时反过来重开为只读。重开进行中不重复发起。
    * 副本换了更新的应用时同样重开为只读（ADMIN-US-292 AC#8）；表单里还有未保存的输入时先等它保存或取消，重开会丢掉它——旧应用的新增与
-   * 按字段修改不碰新字段，存下来没有问题。
+   * 按字段修改不碰新字段，存下来没有问题。推送、送审等正在进行（含开着的弹窗）时也先等它结束，见 {@link SyncWorkbench.#holding}。
    */
   #followSchema(controller: CollaborationController): void {
     const database = controller.teamDatabase();
-    if (!database || !controller.workspace || this.#reopening) return;
+    if (!database || !controller.workspace || this.#reopening || this.#held) return;
     if ((database.rx.readOnly === true) === controller.copyReadOnly()) return;
     if (controller.copySuperseded() && controller.unsavedInput) return;
     this.#reopening = true;
@@ -1914,6 +1940,8 @@ export class SyncWorkbench {
 
   #reset(lockTasks = false): void {
     this.#generation++;
+    // 上一个账号还没结束的操作不挡下一个账号的副本转为只读（ADMIN-US-292 AC#8）
+    this.#held = 0;
     this.#announced = false;
     this.#detach?.();
     this.#detach = undefined;
@@ -2660,8 +2688,16 @@ function reloadNeeded(error: unknown): boolean {
   return error instanceof CollaborationError && error.code === 'local-copy' && error.details['subkind'] === 'reload';
 }
 
-/** 另存为新分支成功的说法：新分支名、原变更请求仍对应原分支、下一步（ADMIN-US-232 AC#2）。 */
-function forkedMessage(name: string): string {
+/**
+ * 另存为新分支成功的说法：新分支名、原变更请求仍对应原分支、下一步（ADMIN-US-232 AC#2）。`followed` 为 false 时应用比工作台旧，原分支
+ * 还没跟上云端（ADMIN-US-292 AC#5）。
+ */
+function forkedMessage(name: string, followed = true): string {
+  if (!followed)
+    return tx(
+      '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',
+      { v0: name }
+    );
   return tx('已另存为新分支「{v0}」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求', {
     v0: name
   });

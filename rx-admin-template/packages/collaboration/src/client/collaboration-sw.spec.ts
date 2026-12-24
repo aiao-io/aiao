@@ -11,7 +11,8 @@ type Handler = (event: unknown) => void;
 
 function loadWorker() {
   const handlers = new Map<string, Handler>();
-  const fetcher = vi.fn();
+  /** 缺省是没有引用脚本的外壳文档。 */
+  const fetcher = vi.fn<typeof fetch>(async () => new Response('<html>shell</html>'));
   const cache = { addAll: vi.fn().mockResolvedValue(undefined), put: vi.fn(), match: vi.fn() };
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
@@ -24,7 +25,7 @@ function loadWorker() {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() }
   };
-  runInNewContext(script, { self: scope, caches, URL, fetch: fetcher });
+  runInNewContext(script, { self: scope, caches, URL, Response, fetch: fetcher });
   return { handlers, cache, caches, fetcher };
 }
 
@@ -73,7 +74,8 @@ describe('协作页面的离线 Service Worker', () => {
     const { event, port, settled } = cacheShell({ url: `${origin}/s/team~app/workspace` }, urls);
     handlers.get('message')!(event);
     await settled();
-    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/`, `${origin}/assets/app.js`, `${origin}/assets/app.css`]);
+    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/assets/app.js`, `${origin}/assets/app.css`]);
+    expect(cache.put).toHaveBeenCalledWith(`${origin}/`, expect.any(Response));
     expect(port.postMessage).toHaveBeenCalledWith({ ok: true });
   });
 
@@ -100,6 +102,28 @@ describe('协作页面的离线 Service Worker', () => {
     handlers.get('message')!(event);
     await settled();
     expect(caches.open).not.toHaveBeenCalled();
+  });
+
+  it('外壳文档每次都重新取，不用浏览器 HTTP 缓存里可能过期的；它引用的脚本都在这一代里才存', async () => {
+    const { handlers, cache, fetcher } = loadWorker();
+    const entry = '<script type="module" src="main-ABC.js"></script>';
+    const send = async () => {
+      fetcher.mockImplementationOnce(async () => new Response(entry));
+      const { event, port, settled } = cacheShell({ url: `${origin}/entities` });
+      handlers.get('message')!(event);
+      await settled();
+      return port.postMessage.mock.calls;
+    };
+    cache.match.mockResolvedValue(new Response('stored'));
+    expect(await send()).toEqual([[{ ok: true }]]);
+    expect(fetcher).toHaveBeenCalledWith(`${origin}/`, { cache: 'no-cache' });
+    expect(cache.match).toHaveBeenCalledWith(`${origin}/main-ABC.js`, { ignoreVary: true });
+    expect(cache.put).toHaveBeenCalledExactlyOnceWith(`${origin}/`, expect.any(Response));
+    // 引用的脚本不在这一代里、也没有存过文档：失败，不存
+    cache.put.mockClear();
+    cache.match.mockResolvedValue(undefined);
+    expect(await send()).toEqual([[{ ok: false }]]);
+    expect(cache.put).not.toHaveBeenCalled();
   });
 
   it('缓存失败时向页面应答失败而不是静默超时', async () => {
@@ -244,21 +268,21 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     const cached = request(spacePage, { mode: 'navigate' });
     handlers.get('fetch')!(cached.event);
     expect(await (await cached.answer())!.text()).toBe('<html>cached</html>');
-    expect(cache.match).toHaveBeenCalledWith(shell);
+    expect(cache.match).toHaveBeenCalledWith(shell, { ignoreVary: true });
     cache.match.mockResolvedValueOnce(undefined);
     const empty = request(spacePage, { mode: 'navigate' });
     handlers.get('fetch')!(empty.event);
     await expect(empty.answer()).rejects.toThrow('offline');
   });
 
-  it('同源静态资源以请求本身为键缓存，离线时回放', async () => {
+  it('同源静态资源与预取一样以地址为键缓存，离线时回放', async () => {
     const { handlers, cache, fetcher } = loadWorker();
     fetcher.mockResolvedValueOnce(new Response('script'));
     const online = request(`${origin}/assets/app.js`);
     handlers.get('fetch')!(online.event);
     await online.answer();
     await online.background();
-    expect(cache.put).toHaveBeenCalledWith(online.event.request, expect.any(Response));
+    expect(cache.put).toHaveBeenCalledWith(`${origin}/assets/app.js`, expect.any(Response));
     fetcher.mockRejectedValueOnce(new TypeError('offline'));
     cache.match.mockResolvedValueOnce(new Response('cached script'));
     const offline = request(`${origin}/assets/app.js`);
@@ -342,7 +366,7 @@ describe('协作页面的离线 Service Worker：同源部署的另一个应用�
     handlers.get('fetch')!(event);
     expect(await (await answer())!.text()).toBe('asset');
     await background();
-    expect(cache.put).toHaveBeenCalledWith(event.request, expect.any(Response));
+    expect(cache.put).toHaveBeenCalledWith(url, expect.any(Response));
   });
 
   it.each([
@@ -369,6 +393,6 @@ describe('协作页面的离线 Service Worker：同源部署的另一个应用�
     ]);
     handlers.get('message')!(event);
     await settled();
-    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/`, `${origin}/main-ABC.js`, `${origin}/assets/index-ABC.js`]);
+    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/main-ABC.js`, `${origin}/assets/index-ABC.js`]);
   });
 });

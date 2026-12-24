@@ -963,7 +963,8 @@ export interface ConflictDialog {
  *
  * @param confirm - 确认：交出全部选择；调用方发命令，成功后关闭并清除草稿，被以 stale 拒绝时调 `panel.markStale()`
  * @param focusKey - 打开后定位到的那一处
- * @param onCancel - 取消（含 Esc）之后通知调用方（更新分支据它零变化地结束）；确认不通知
+ * @param onCancel - 取消（含 Esc、标题栏的「关闭」与协作界面卸载）之后通知调用方一次（更新分支据它零变化地结束）；确认之后由调用方
+ *   经句柄关闭，不通知
  */
 export function openConflictDialog(
   input: ConflictPanelInput,
@@ -980,18 +981,24 @@ export function openConflictDialog(
   dialog.dataset['testid'] = 'conflict-dialog';
   dialog.dataset['scene'] = scene;
   dialog.dataset['target'] = input.target ?? 'main';
-  if (onCancel) dialog.addEventListener('cancel', onCancel);
-  const cancel = () => {
-    close();
+  let settled = false;
+  const cancelled = () => {
+    if (settled) return;
+    settled = true;
     onCancel?.();
   };
-  const panel = new ConflictPanel(input, { confirm, cancel });
+  dialog.addEventListener('cancel', cancelled);
+  dialog.addEventListener('close', cancelled);
+  const panel = new ConflictPanel(input, { confirm, cancel: close });
   box.append(panel.node);
   dialog.showModal();
   if (focusKey) panel.focusConflict(focusKey);
   return {
     panel,
-    close,
+    close: () => {
+      settled = true;
+      close();
+    },
     get closed() {
       return !dialog.isConnected;
     }

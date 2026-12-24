@@ -19,6 +19,7 @@ import {
 } from './install-check.js';
 import {
   detectStartPoint,
+  gatedPreviewSql,
   hostInstallMarker,
   InjectedInstallFailure,
   installAdmin,
@@ -112,13 +113,16 @@ const framed = (body: string) => {
   const last = statements[statements.length - 1];
   return [body.slice(0, statements[1].start), body.slice(statements[1].start, last.start).replace(/\n$/, '')];
 };
-/** 每个团队 SQL 文件在安装里的语句数：复位会话的 search_path、文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、原文其余部分、核对、提交。 */
-const stepsPerFile = 7;
+/**
+ * 每个团队 SQL 文件在安装里的语句数：复位会话的 search_path、文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、读带准入的邀请预览、原文其余部分、
+ * 核对、提交（库里没有带准入的预览时不必换回来）。
+ */
+const stepsPerFile = 8;
 /** 核对在每个文件的语句里的位置（从 0 起）。 */
-const guardStep = 5;
+const guardStep = 6;
 /**
  * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M 与复核）：每个文件先执行到它自己的 `BEGIN;`，在这个事务里读一次守卫触发器与 `public` 的
- * 对象，再执行其余部分（去掉末尾的 `COMMIT;`，事务开着），同一个事务里核对客户端能执行的团队函数、客户端对 rx_team 的访问、守卫触发器
+ * 对象、带准入的邀请预览，再执行其余部分（去掉末尾的 `COMMIT;`，事务开着），同一个事务里核对客户端能执行的团队函数、客户端对 rx_team 的访问、守卫触发器
  * （按登记的基线核对定义）与这个文件在 public 里建出或改动的客户端能访问的对象（{@link teamClientGuardSql}，最后一个文件之后另要求允许的
  * 函数都在），再提交。
  */
@@ -132,6 +136,7 @@ const teamSteps = async () => {
       begin,
       memberGuardTriggersSql,
       publicObjectsSnapshotSql,
+      gatedPreviewSql,
       rest,
       teamClientGuardSql({
         complete: index === bodies.length - 1,
@@ -672,7 +677,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const bodies = await teamBodies();
     const steps = await teamSteps();
     for (const [index, body] of bodies.entries()) {
-      const [reset, begin, triggers, objects, rest, guard, commit] = executed.slice(
+      const [reset, begin, triggers, objects, preview, rest, guard, commit] = executed.slice(
         index * stepsPerFile,
         (index + 1) * stepsPerFile
       );
@@ -681,13 +686,40 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
         topLevelStatements(begin).map(statement => statement.text),
         teamScripts[index]
       ).toEqual(['BEGIN']);
-      expect([triggers, objects], teamScripts[index]).toEqual([memberGuardTriggersSql, publicObjectsSnapshotSql]);
+      expect([triggers, objects, preview], teamScripts[index]).toEqual([
+        memberGuardTriggersSql,
+        publicObjectsSnapshotSql,
+        gatedPreviewSql
+      ]);
       expect(`${begin}${rest}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
       expect(rest, teamScripts[index]).not.toMatch(/^(BEGIN|COMMIT);$/m);
       expect([guard, commit], teamScripts[index]).toEqual(
         steps.slice(index * stepsPerFile + guardStep, (index + 1) * stepsPerFile)
       );
     }
+  });
+
+  // ADMIN-US-291：03 把平台的邀请预览建回没有准入的版本，等产品迁移再写就有一段时间是放开的
+  it('库里的邀请预览带着准入：每个文件在自己的事务里、核对与提交之前按原样换回来', async () => {
+    const definition = 'CREATE OR REPLACE FUNCTION public.rx_team_invitation_preview() …';
+    const executed: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        executed.push(sql);
+        return { rows: sql === gatedPreviewSql ? [{ definition }] : [] };
+      }
+    };
+    const { directory, sql } = await productMigrations();
+    await rerunProductMigrations(connection, directory);
+    const steps = (await teamSteps()).flatMap((step, index) =>
+      index % stepsPerFile === guardStep ? [definition, step] : [step]
+    );
+    expect(executed).toEqual([...steps, sql]);
+    // 认的是产品迁移写下的准入函数
+    const gated = (await readMigrations()).find(({ name }) => name === '202612020245_invitation_preview_decline.sql');
+    const [, marker] = /strpos\(p\.prosrc, '([^']+)'\)/.exec(gatedPreviewSql) ?? [];
+    expect(gated?.sql.split('FUNCTION public.rx_team_invitation_preview(')[1]).toContain(marker);
   });
 
   it.each([

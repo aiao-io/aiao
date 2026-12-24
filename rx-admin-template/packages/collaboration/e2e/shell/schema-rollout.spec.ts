@@ -439,9 +439,10 @@ test(
     await enterWorkbench(fresh);
     await expect(schemaNotice(page)).toHaveAttribute('data-superseded', 'true', { timeout: 30_000 });
     await expect(schemaNotice(page).getByTestId('schema-reload')).toBeVisible();
+    // 说明先出现，副本随后才以只读重开完：推送可点即重开完成
+    await expect(syncAction(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
+    await expect(badge(page)).toHaveText('1', { timeout: 20_000 });
     await expect(addButton(page)).toHaveCount(0);
-    await expect(badge(page)).toHaveText('1');
-    await expect(syncAction(page)).not.toHaveAttribute('aria-disabled', 'true');
     await expect(schemaNotice(fresh)).toHaveCount(0);
     await fresh.close();
     // 刷新载入新应用：拉取成功，项目出现在列表里；未推送的修改仍在原分支上

@@ -11,6 +11,8 @@ const PREFIX = 'admin-collaboration-shell-v4';
 /** 还没有页面交来版本时的一代。 */
 const INITIAL = `${PREFIX}:initial`;
 const shell = new URL('/', self.location.origin).href;
+/** 查缓存只比地址：服务器给资源加 `Vary: Origin` 时，预取的请求与页面加载模块脚本的请求对不上，离线就找不到。 */
+const byAddress = { ignoreVary: true };
 const generation = name => name.startsWith(`${PREFIX}:`);
 /** 已有的各代，从新到旧；一代都没有时是 {@link INITIAL}。 */
 async function generations() {
@@ -91,6 +93,28 @@ const fromOwnOrigin = source => {
     return false;
   }
 };
+/** 文档里的模块脚本，只取归本外壳缓存的；注释掉的不算。 */
+const moduleScripts = html =>
+  [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>/gi)]
+    .filter(([tag]) => /\stype=["']?module\b/i.test(tag))
+    .map(([tag]) => /\ssrc=["']?([^"'\s>]+)/i.exec(tag)?.[1])
+    .filter(Boolean)
+    .map(src => new URL(src, shell))
+    .filter(asset)
+    .map(url => url.href);
+/**
+ * 取外壳文档存进这一代。它引用的模块脚本都在这一代里才存：发布前后交错时（还开着的旧页面交来清单，或服务器还没全部换完）取到的是另一版
+ * 的文档，与这一代的脚本配不上，离线打开是空白的。配不上时留着已存的那份；一份都没有就报失败，别的各代也就不删。
+ */
+async function cacheDocument(cache) {
+  const response = await fetch(shell, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`${shell}: ${response.status}`);
+  const scripts = moduleScripts(await response.clone().text());
+  const found = await Promise.all(scripts.map(url => cache.match(url, byAddress)));
+  // 重新包一份再存：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
+  if (found.every(Boolean)) return cache.put(shell, new Response(response.body, response));
+  if (!(await cache.match(shell, byAddress))) throw new Error('The page document belongs to another release');
+}
 self.addEventListener('message', event => {
   if (event.origin !== self.location.origin || event.data?.type !== 'cache-shell' || !fromOwnOrigin(event.source))
     return;
@@ -108,7 +132,8 @@ self.addEventListener('message', event => {
           : [];
         const name = versionOf(event.data.version) ?? (await generations())[0];
         const cache = await caches.open(name);
-        await cache.addAll([...new Set([shell, ...urls])]);
+        await cache.addAll([...new Set(urls)]);
+        await cacheDocument(cache);
         // 新一代预取完成后删去其余各代，缓存不随发布无限增长
         const stale = (await caches.keys()).filter(other => generation(other) && other !== name);
         await Promise.all(stale.map(other => caches.delete(other)));
@@ -129,7 +154,7 @@ async function networkFirst(event, key) {
     response = await fetch(event.request);
   } catch (error) {
     for (const name of await generations()) {
-      const cached = await (await caches.open(name)).match(key);
+      const cached = await (await caches.open(name)).match(key, byAddress);
       if (cached) return cached;
     }
     throw error;
@@ -150,5 +175,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const navigation = event.request.mode === 'navigate' && url.origin === self.location.origin && navigable(url);
   if (!navigation && !asset(url)) return;
-  event.respondWith(networkFirst(event, navigation ? shell : event.request));
+  // 与预取一样以地址为键：以请求为键时，带 Vary 的资源会另存一份，离线回放的是预取的旧的那份
+  event.respondWith(networkFirst(event, navigation ? shell : url.href));
 });

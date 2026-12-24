@@ -1087,6 +1087,46 @@ describe('client concurrency and recovery', () => {
     expect(controller.task).toMatchObject({ context: { taskId: forkId }, localHead: head, remoteHead: head });
     expect(Object.values(space.state.tasks).filter(task => task.originTaskId === 'task')).toHaveLength(1);
   });
+  it('工作台已登记新的数据模式、应用还没发布：分叉的修改照样能另存到云端并切过去，不下载版本；原分支等应用更新后点「拉取」跟上（ADMIN-US-292）', async () => {
+    const { controller, space, database, ledger } = await setup();
+    database.edit('preserved');
+    const send = vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
+      const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
+      const head = fork.commits.at(-1)!.commitId;
+      space.state.tasks[fork.id] = { ...space.state.tasks['task'], ...fork, base: root, head, originTaskId: 'task' };
+      return { taskId: fork.id, head };
+    });
+    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+    const page = vi.mocked(controller.downloads.page).mockClear();
+    const version = controller.snapshot!.schemaVersion;
+    controller.appSchemaVersion = version - 1;
+    expect(controller.schemaDirection()).toBe('app-older');
+    expect(controller.copySuperseded()).toBe(false);
+    await controller.fork('Saved fork');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(page).not.toHaveBeenCalled();
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(controller.message).toContain('应用更新之后在原分支点「拉取」跟上云端');
+    expect(ledger.read(aliceTask)?.forkArchive).toBeDefined();
+    // 应用更新之后回到原分支：已另存走的版本不挡它跟上
+    controller.appSchemaVersion = version;
+    await controller.openTask('task');
+    await controller.fetchRemote();
+    expect(ledger.read(aliceTask)?.forkArchive).toBeUndefined();
+    expect(controller.task).toMatchObject({ localHead: root, unpushed: 0, saved: 0 });
+  });
+  it('另存的回执丢失之后副本换了更新的应用：重试在发出之前就拒绝，待确认的记录留着（ADMIN-US-292 AC#8）', async () => {
+    const { controller, ledger, database } = await setup();
+    database.edit('preserved');
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
+    await expect(controller.fork('Saved fork')).rejects.toThrow('network');
+    const [request] = controller.pendingRequests();
+    controller.appSchemaVersion = controller.snapshot!.schemaVersion;
+    vi.spyOn(ledger, 'copySchemaVersion').mockReturnValue(controller.appSchemaVersion + 1);
+    await expect(controller.retryRequest(request.operationId)).rejects.toMatchObject({ code: 'schema-mismatch' });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(controller.pendingRequests()).toHaveLength(1);
+  });
   it('另存落地时另一个标签页正跟随原分支跟上云端、重新进入工作台：切到新分支先等它那一段结束再切，不按「另一个标签页正在进入工作台」失败（ADMIN-US-232 AC#11）', async () => {
     const { controller, space, database } = await setup();
     database.edit('preserved');
@@ -2183,22 +2223,32 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
       return { ...fixture, version };
     }
 
-    it('记下编号：只在内置编号就是工作台当前的编号时记；工作台还没升级（只能浏览）、应用较旧或编号未知时不记，应用回退到旧版后照常可写', async () => {
+    it('记下编号：以可写方式打开就记；工作台还没升级（只能浏览）或没交内置编号时不记，应用回退到旧版后照常可写', async () => {
       const { controller, ledger } = await setup();
       const version = controller.snapshot!.schemaVersion;
       controller.claimCopy(scope);
-      for (const other of [version + 1, version - 1]) {
-        controller.appSchemaVersion = other;
-        controller.claimCopy(scope);
-      }
-      controller.appSchemaVersion = version;
-      controller.claimCopy({ ...scope, teamId: 'never' });
+      controller.appSchemaVersion = version + 1;
+      controller.claimCopy(scope);
       expect(ledger.copySchemaVersion(scope)).toBeNull();
-      expect(ledger.copySchemaVersion({ ...scope, teamId: 'never' })).toBeNull();
+      controller.appSchemaVersion = version;
       expect(controller.copySuperseded(scope)).toBe(false);
       controller.claimCopy(scope);
       expect(ledger.copySchemaVersion(scope)).toBe(version);
       expect(controller.copySuperseded(scope)).toBe(false);
+    });
+
+    it('同一台设备上有三个版本：比工作台旧、比别的标签页新的应用可写地打开过，也记；更旧的那页转为只读，记下的编号只升不降', async () => {
+      const { controller, ledger } = await setup();
+      const version = 5;
+      controller.snapshot = { ...controller.snapshot!, schemaVersion: version };
+      controller.appSchemaVersion = version - 1;
+      controller.claimCopy(scope);
+      expect(ledger.copySchemaVersion(scope)).toBe(version - 1);
+      expect(controller.copyReadOnly(scope)).toBe(false);
+      controller.appSchemaVersion = version - 2;
+      controller.claimCopy(scope);
+      expect(controller.copyReadOnly(scope)).toBe(true);
+      expect(ledger.copySchemaVersion(scope)).toBe(version - 1);
     });
 
     it('本页还没读到新的编号也按应用较旧处理，副本只读；没交内置编号时不判定', async () => {
@@ -2223,7 +2273,8 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
         () => controller.restoreVersion(root, '起点'),
         () => controller.switchBranch(null),
         () => controller.switchBranch('elsewhere'),
-        () => controller.createBranch('新分支', 'stay')
+        () => controller.createBranch('新分支', 'stay'),
+        () => controller.fork('另存的分支')
       ])
         await expect(attempt()).rejects.toMatchObject(refused);
       expect(controller.task).toMatchObject({ branchId: before.branchId, saved: 1 });
@@ -3349,6 +3400,14 @@ describe('已合并的分支：遮罩与拉取回到主干（ADMIN-US-235 步骤
     controller.dismissMerged('task');
     expect(ledger.read(context)?.mergedMove).toMatchObject({ dismissed: true });
     ledger.write(context, current => ({ ...current!, mergedMove: undefined, unpushed: 2, unpushedSince: 1 }));
+    // 副本已由更新的应用打开过：放弃之后回不到主干，整个拒绝，条目与「搬到新分支」的出路都留着（ADMIN-US-292 AC#8）
+    controller.appSchemaVersion = controller.snapshot!.schemaVersion;
+    const superseded = vi.spyOn(ledger, 'copySchemaVersion').mockReturnValue(controller.appSchemaVersion + 1);
+    await expect(controller.discardMerged('task')).rejects.toMatchObject({ code: 'schema-mismatch' });
+    expect(ledger.read(context)).toMatchObject({ unpushed: 2, unpushedSince: 1 });
+    expect(ledger.read(context)?.mergedMove).toBeUndefined();
+    superseded.mockRestore();
+    controller.appSchemaVersion = null;
     await controller.discardMerged('task');
     expect(ledger.read(context)).toMatchObject({ mergedMove: { state: 'discarded' }, unpushed: 0 });
     expect(ledger.read(context)?.unpushedSince).toBeUndefined();
@@ -4812,6 +4871,13 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     await a.switchBranch('task', 0);
     await vi.waitFor(() => expect(b.gate).toEqual({ reason: 'moved', from: '主干', to: 'Task' }));
     expect(b.task?.nameSource).toBe('unnamed');
+    // 副本已由更新的应用打开过：切不回去，拒绝时遮罩还在，剩下「放弃输入并跟随」这条出路（ADMIN-US-292 AC#8）
+    b.appSchemaVersion = b.snapshot!.schemaVersion;
+    const superseded = vi.spyOn(b.tasks.ledger, 'copySchemaVersion').mockReturnValue(b.appSchemaVersion + 1);
+    await expect(b.resolveMoved('back')).rejects.toMatchObject({ code: 'schema-mismatch' });
+    expect(b.gate).toEqual({ reason: 'moved', from: '主干', to: 'Task' });
+    superseded.mockRestore();
+    b.appSchemaVersion = null;
     // 切回：本页把库切回自己的位置，打开着的表单按切回之后的位置重新记下预期分支，另一个标签页随之跟随
     vi.mocked(renewEntityWriteExpectations).mockClear();
     await b.resolveMoved('back');

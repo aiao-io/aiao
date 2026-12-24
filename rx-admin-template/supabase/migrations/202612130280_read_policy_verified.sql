@@ -19,15 +19,19 @@
 -- rx_team（ADMIN-US-290，构建计划 §9）：Admin 建的、客户端（anon 或 authenticated）能执行或能读的函数与视图直接读 rx_team 的任何对象时
 -- 同样要核对邮箱验证；经授权快照的 rx_caller_scopes() 判定也算（团队的两种作用域只交给邮箱已验证的调用者）。读 rx_team 的读取路径大多建在本文件
 -- 之后（202612200290_team_storage.sql），那个文件末尾再跑一次同样的核对。
--- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责），只给专用角色或迁移所有者的（成员的兼容视图、遮掩邮箱、
+-- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责；202612020245 加上准入重写的 rx_team_invitation_preview() 列在名单里，
+-- 但同样不核对，它自己核对邮箱，定义由安装集核对比对），只给专用角色或迁移所有者的（成员的兼容视图、遮掩邮箱、
 -- 名下进行中的工作等内部函数）客户端调不到，同样不算。
 -- 宿主模式（ADMIN-US-291）只核对协作包自己的对象，按 admin_private.own_read_paths() 与 own_projections() 两份名单认：宿主自己的函数、视图与
--- 策略怎么读平台的表由宿主负责，它们也可能放在 admin_private 里，模式不能说明是谁的。宿主换掉的 host_admits_caller() 是协作包建的，照样核对。
+-- 策略怎么读平台的表由宿主负责，它们也可能放在 admin_private 里，模式不能说明是谁的。认的是名字、不看参数：宿主不要用协作包的函数名建重载。
+-- 宿主换掉的 host_admits_caller() 是协作包建的，照样核对，但另给一条说明：照别的函数那样改用 can_read() 或 caller_verified()，它们又会回头
+-- 问它，结果谁都不放行。
 -- 可重复执行。
 BEGIN;
 
 -- 协作包自己的函数、admin_* 投影之外的视图，与客户端的行级策略，按名字排：恰好是宿主模式装的迁移（不含示例业务）建出的那些
--- （tests/host-objects-migrations.spec.ts 核对）。admin_collaboration_service 只对命令服务的专用角色生效，不是客户端的读取路径，不列
+-- （tests/host-objects-migrations.spec.ts 核对）。admin_collaboration_service 只对命令服务的专用角色生效，不是客户端的读取路径，不列。
+-- 最后一项分成两段写：上一版的核对按函数正文里有没有成员视图的全名认读取路径，又不认得这个函数，写成一段会让装过这一版的库再也装不回上一版
 CREATE OR REPLACE FUNCTION admin_private.own_read_paths()
 RETURNS text[]
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
@@ -38,7 +42,8 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
     'function admin_private.guard_projection', 'function admin_private.host_admits_caller',
     'function admin_private.host_owned_team', 'function admin_private.installed_in_host_mode',
     'function admin_private.invitation_decline_usable', 'function admin_private.invitation_events',
-    'function admin_private.invitation_order', 'function admin_private.mask_email', 'function admin_private.member_email',
+    'function admin_private.invitation_order', 'function admin_private.invitation_preview_admitted',
+    'function admin_private.mask_email', 'function admin_private.member_email',
     'function admin_private.member_events', 'function admin_private.member_leave_verified',
     'function admin_private.own_projections', 'function admin_private.own_read_paths', 'function admin_private.owned_work',
     'function admin_private.publish_team_event', 'function admin_private.reject_projection_write',
@@ -52,8 +57,9 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
     'function public.admin_commit_path_page', 'function public.admin_invitation_preview',
     'function public.admin_notice_page', 'function public.admin_pr_page', 'function public.admin_review_inbox',
     'function public.admin_shared_records', 'function public.admin_task_page', 'function public.rx_caller_grants',
+    'function public.rx_team_invitation_preview',
     'policy public.admin_audit.admin_audit_read', 'policy public.admin_changes.admin_changes_read',
-    'policy public.admin_workspace_versions.admin_workspace_versions_read', 'view admin_private.memberships'
+    'policy public.admin_workspace_versions.admin_workspace_versions_read', 'view admin_private.' || 'memberships'
   ]
 $$;
 REVOKE ALL ON FUNCTION admin_private.own_read_paths() FROM PUBLIC, anon, authenticated;
@@ -117,12 +123,18 @@ REVOKE ALL ON FUNCTION admin_private.unverified_read_paths() FROM PUBLIC, anon, 
 
 DO $$
 DECLARE
+  v_admission constant text := 'function admin_private.host_admits_caller';
   v_paths text;
 BEGIN
-  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path
+    WHERE path <> v_admission INTO v_paths;
   IF v_paths IS NOT NULL THEN
     RAISE EXCEPTION 'read checks without email verification: %', v_paths
       USING ERRCODE = '55000', HINT = '函数经 admin_private.can_read() 判定，视图与策略经 admin_private.caller_can_read() 加 caller_verified()，或在条件里调用 admin_private.caller_verified()（ADMIN-US-280）';
+  END IF;
+  IF v_admission IN (SELECT admin_private.unverified_read_paths()) THEN
+    RAISE EXCEPTION 'the admission function admin_private.host_admits_caller must not read admin_private.memberships or the membership checks built on it'
+      USING ERRCODE = '55000', HINT = '准入函数要看成员就读 rx_team.members。不要调用 caller_verified()、can_read() 或 can_manage()：它们会回头问准入函数，结果谁都不放行（ADMIN-US-291）';
   END IF;
 END $$;
 

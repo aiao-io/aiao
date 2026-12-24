@@ -6,12 +6,15 @@ import {
   clientTeamFunctions,
   clientTeamPublicObjects,
   compareInstallSet,
+  compareMemberGuardFunctions,
   compareTeamClientFunctions,
   compareTeamGuardTriggers,
   compareTeamMemberRules,
   compareTeamStorage,
   installRoles,
   memberGuardDeviations,
+  memberGuardFunctions,
+  memberGuardFunctionsSql,
   memberGuardTriggers,
   memberGuardTriggersSql,
   openTeamCommands,
@@ -29,6 +32,7 @@ import {
   type RoleEntry,
   type TeamStorageFacts
 } from './install-check.js';
+import { readMigrations } from './migrate.js';
 
 /**
  * 安装集核对里不碰库的那一半（ADMIN-US-281 AC#2）：平台登记表里的同步登记与基线比对，没被安装集登记的实体在平台日志表与
@@ -332,10 +336,51 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
     );
   });
 
-  it('登记的基线记下六个守卫触发器的定义与函数的定义摘要：平台的邀请组合触发器是 04 建的那一份，Admin 的五个各带自己的时机、事件与 WHEN 条件', async () => {
-    const baseline = await readInstallBaseline();
-    const guards = requireMemberGuards(baseline);
-    expect(Object.keys(guards)).toEqual(memberGuardTriggers.map(trigger => trigger.key));
+  // 触发器函数自己的定义一字没改，它开头问的那个函数换成恒真，五个守卫同样全部关掉
+  it('守卫触发器依靠的函数：触发器函数调用的、协作包自己的 admin_private 函数，连同它们再调用的，一个不漏；宿主自己写的 host_admits_caller() 不在内', async () => {
+    const bodies = new Map<string, string>();
+    for (const { sql } of await readMigrations())
+      for (const [, name, body] of sql.matchAll(
+        /CREATE OR REPLACE FUNCTION admin_private\.(\w+)\([^$]*\$\$(.*?)\$\$/gs
+      ))
+        bodies.set(name, body.replaceAll(/--.*/g, ''));
+    const roots = adminTeamTriggers.map(trigger => /^admin_private\.(\w+)\(\)$/.exec(trigger.function)![1]);
+    const reached = new Set(roots);
+    for (const name of reached)
+      for (const [, called] of (bodies.get(name) ?? '').matchAll(/admin_private\.(\w+)\(/g)) reached.add(called);
+    const relied = [...reached].filter(name => !roots.includes(name) && name !== 'host_admits_caller');
+    expect(memberGuardFunctions.map(signature => /^admin_private\.(\w+)\(/.exec(signature)![1])).toEqual(relied.sort());
+  });
+
+  it('守卫触发器依靠的函数：缺了、定义与安装基线不同都报出，基线里没有这一项同样报出；宿主多出来的函数不看', () => {
+    const functionPins: Record<string, MemberGuardEntry> = Object.fromEntries(
+      memberGuardFunctions.map((signature, index) => [
+        signature,
+        { definition: `FUNCTION ${signature}`, functionDigest: index.toString(16).repeat(32) }
+      ])
+    );
+    const [first, second, third] = memberGuardFunctions;
+    expect(compareMemberGuardFunctions({ ...functionPins }, { ...pins, ...functionPins })).toEqual([]);
+    const actual: Record<string, MemberGuardEntry> = {
+      ...functionPins,
+      [first]: { ...functionPins[first], functionDigest: 'f'.repeat(32) }
+    };
+    delete actual[second];
+    const recorded = { ...pins, ...functionPins };
+    delete recorded[third];
+    expect(compareMemberGuardFunctions(actual, recorded)).toEqual([
+      `function ${first}, which the member guards rely on, differs from the install baseline (md5 ${'f'.repeat(32)} instead of ${functionPins[first].functionDigest})`,
+      `missing function ${second}, which the member guards rely on`,
+      `function ${third}, which the member guards rely on, has no entry in the install baseline (memberGuards): regenerate the baseline`
+    ]);
+    expect(memberGuardFunctionsSql).toContain(
+      'pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS function_digest'
+    );
+  });
+
+  it('登记的两份基线记下六个守卫触发器的定义与函数的定义摘要，以及它们依靠的函数：平台的邀请组合触发器是 04 建的那一份，Admin 的五个各带自己的时机、事件与 WHEN 条件', async () => {
+    const guards = requireMemberGuards(await readInstallBaseline());
+    expect(Object.keys(guards)).toEqual([...memberGuardTriggers.map(trigger => trigger.key), ...memberGuardFunctions]);
     for (const [key, entry] of Object.entries(guards)) expect(entry.functionDigest, key).toMatch(/^[0-9a-f]{32}$/);
     expect(guards['rx_team.invitations.invitations_permission_sets'].definition).toBe(
       'CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed()'
@@ -346,6 +391,25 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
     for (const trigger of memberGuardTriggers)
       expect(guards[trigger.key].definition, trigger.key).toContain(`EXECUTE FUNCTION ${trigger.function}`);
     expect(platformTeamTriggers.every(trigger => guards[trigger.key])).toBe(true);
+    expect(guards['admin_private.host_owned_team(text)'].definition).toBe(
+      'FUNCTION admin_private.host_owned_team(p_team_id text) RETURNS boolean'
+    );
+    // 两种安装方式装的是同一份定义
+    expect(requireMemberGuards(await readInstallBaseline(undefined, 'host'))).toEqual(guards);
+  });
+
+  // 团队 SQL 03 每次执行都把平台的预览建回没有准入的版本：宿主自己重放了它而没有再装一次，安装集核对要说出来
+  it('平台的邀请预览是产品迁移加上准入的那一份，两份基线都记下它的定义摘要；换回平台默认的版本就报出', async () => {
+    const preview = 'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)';
+    for (const mode of ['standalone', 'host'] as const) {
+      const { overrides } = await readInstallBaseline(undefined, mode);
+      expect(overrides[preview], mode).toMatch(/^[0-9a-f]{32}$/);
+      const expected = { ...snapshot({}), overrides: { [preview]: overrides[preview] } };
+      expect(compareInstallSet(expected, expected)).toEqual([]);
+      expect(compareInstallSet(expected, { ...snapshot({}), overrides: { [preview]: 'f'.repeat(32) } })).toEqual([
+        `${preview} is not the product migration version (platform SQL ran again without the product migrations?)`
+      ]);
+    }
   });
 
   it('没有 memberGuards 一节的旧基线：核对与安装都直接报错、要求重新生成，不当作没有偏差', () => {

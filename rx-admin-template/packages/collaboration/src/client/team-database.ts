@@ -44,10 +44,11 @@ import {
   type WorkingTreeRestoreTarget,
   type WorkingTreeStatus
 } from '@aiao/rx-plugin-working-tree';
-import { firstValueFrom } from 'rxjs';
+import { EMPTY, firstValueFrom, type Observable } from 'rxjs';
 import { CollaborationError, demand, teamAccessScope, type Permission, type Records, type Value } from '../model.js';
 import { readUnavailableMessage } from '../read-source.js';
 import { addedColumnsMigration } from './added-columns.js';
+import { guardCopy, type NewerApp } from './copy-guard.js';
 import { staleAppMessage } from './schema-gate.js';
 import type { AuthSession } from './session.js';
 import { shortHash } from './short-hash.js';
@@ -449,6 +450,7 @@ export interface TeamDatabase {
  * @param session 全局会话：交出 Supabase 客户端与在线状态（见 {@link TeamGrantsSession}）。
  * @param options 只读开关与迁移脚本（ADMIN-US-246），原样交给工厂；内核按应用与工作台的数据模式比对给出只读开关。
  * @param superseded 更新的应用可写地打开过这份副本没有（ADMIN-US-292 AC#8），每次写之前现问；内核按台账判定，不给时按没有
+ * @param changes 上面那个答案可能变了的时候发一次，开着的列表随即没有可撤销的；不给时只在订阅那一刻问
  */
 export async function openTeamDatabase(
   factory: TeamDatabaseFactory,
@@ -456,7 +458,8 @@ export async function openTeamDatabase(
   identity: AiaoRxIdentity,
   session: TeamGrantsSession,
   options: TeamDatabaseOpenOptions = {},
-  superseded: () => boolean = () => false
+  superseded: () => boolean = () => false,
+  changes: Observable<unknown> = EMPTY
 ): Promise<TeamDatabase> {
   demand(identity.subject === scope.userId, 'configuration', '工作台副本配置不正确');
   const client = session.auth;
@@ -464,7 +467,7 @@ export async function openTeamDatabase(
   // 另一个标签页的连接正在写（同一个工作台库两条连接，ADMIN-US-250）：连接时迁移系统表、按当前分支重建捕获触发器都要写锁，
   // 撞上就稍后整体重来；每次由工厂新建实例，撞锁的那次已在 openOnce 里关闭
   const open = (failed: string | null) =>
-    retryBusy(() => openOnce(factory, scope, identity, session, client, options, superseded, failed));
+    retryBusy(() => openOnce(factory, scope, identity, session, client, options, { superseded, changes }, failed));
   try {
     return await open(null);
   } catch (error) {
@@ -497,7 +500,7 @@ async function openOnce(
   session: TeamGrantsSession,
   client: NonNullable<TeamGrantsSession['auth']>,
   options: TeamDatabaseOpenOptions,
-  superseded: () => boolean,
+  newer: NewerApp,
   searchFailed: string | null
 ): Promise<TeamDatabase> {
   const search = searchFailed === null;
@@ -518,9 +521,9 @@ async function openOnce(
     const status: TeamSearchStatus = searching ? { state: 'ready' } : { state: 'unavailable', reason: searchFailed };
     // 测试注入点：浏览器用例把表单的保存停在落库边界（ADMIN-US-250 AC#8）；生产页面不动
     offerSaveBoundary(rx.entityManager);
-    return rxTeamDatabase(rx, scope, session, connected, status, () =>
-      demand(!superseded(), 'schema-mismatch', staleAppMessage)
-    );
+    const assertCurrent = () => demand(!newer.superseded(), 'schema-mismatch', staleAppMessage);
+    guardCopy(rx, versions, newer, assertCurrent);
+    return rxTeamDatabase(rx, scope, session, connected, status, assertCurrent);
   } catch (error) {
     await rx.destroy();
     throw error;

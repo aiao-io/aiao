@@ -1704,6 +1704,7 @@ export class CollaborationController extends EventTarget {
    */
   async discardMerged(branchId: string): Promise<void> {
     this.assertSaved();
+    this.assertCopyCurrent();
     const scope = this.pendingScope();
     demand(scope, 'locked', '先进入工作台');
     const context = { ...scope, taskId: branchId };
@@ -1799,6 +1800,8 @@ export class CollaborationController extends EventTarget {
    */
   async fork(name: string): Promise<void> {
     this.assertSaved();
+    // 副本已由更新的应用打开过：切不到新分支，先拒绝，不让云端多出一条
+    this.assertCopyCurrent();
     demand(this.task, 'missing', '先打开分支');
     const original = this.task;
     await this.current(this.tasks.commit(original.context, original.name));
@@ -2178,6 +2181,7 @@ export class CollaborationController extends EventTarget {
     const open = this.task;
     demand(this.gate?.reason === 'moved' && open && this.user && this.workspace, 'missing', '先打开分支');
     if (choice === 'back') {
+      this.assertCopyCurrent();
       this.gate = null;
       this.showTask(await this.current(this.tasks.resume(open.context, { renewForms: true })));
       return;
@@ -2577,15 +2581,14 @@ export class CollaborationController extends EventTarget {
     return this.copySuperseded(scope) || this.schemaDirectionFor(scope) === 'app-newer';
   }
   /**
-   * 打开副本之前记下本应用的编号（ADMIN-US-292 AC#8）：别的标签页里更旧的应用据它转为只读。只在内置编号就是工作台当前的编号时记——
-   * 工作台还没升级时本应用只能浏览，新字段不会有取值，旧应用（或回退之后的旧版）照常可写。
+   * 以可写方式打开副本之前记下本应用的编号（ADMIN-US-292 AC#8）：别的标签页里更旧的应用据它转为只读。只读打开时不记——工作台还没升级时
+   * 本应用只能浏览，新字段不会有取值，旧应用（或回退之后的旧版）照常可写。比工作台旧的应用也记：别的标签页可能还要旧。
    *
    * @param scope - 要打开的工作台副本
    */
   claimCopy(scope: SpaceScope): void {
     const version = this.appSchemaVersion;
-    if (version !== null && version === this.knownSchemaVersion(scope))
-      this.tasks.ledger.setCopySchemaVersion(scope, version);
+    if (version !== null && !this.copyReadOnly(scope)) this.tasks.ledger.setCopySchemaVersion(scope, version);
   }
   /**
    * 重开工作台副本（ADMIN-US-246 AC#6）：内核发现副本的只读与数据模式比对不符时调用——关掉打开着的分支与团队库，再按当前位置重新进入，
@@ -3428,6 +3431,8 @@ export class CollaborationController extends EventTarget {
       'stale',
       '这条分支在本机已有变化，无法按原请求重试'
     );
+    // 与 fork() 一样在发出之前拒绝；待确认的记录留着，刷新页面之后再重试
+    this.assertCopyCurrent();
     await this.enqueue({ ...command, commits: plan.commits }, request.operationId, confirmed);
     await this.landFork(original.context, command.id);
   }
@@ -4682,15 +4687,23 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 另存被接受、本机已落地之后（ADMIN-US-232 AC#2）：原分支在本机跟上云端分支头（原变更请求仍指向原分支），再切到新分支。
+   * 跟上要下载版本，应用比工作台旧时做不了（ADMIN-US-292 AC#5）：先登记、后发布应用的那段时间里跳过它，修改照样到了云端；原分支带着
+   * 另存标记，应用更新之后点「拉取」即跟上。
    * @param original 原分支
    * @param forkId 新分支的标识
    */
   private async landFork(original: Context, forkId: string): Promise<void> {
     demand(this.workspace, 'locked', '先进入工作台');
-    if (this.tasks.ledger.read(original)?.forkArchive)
+    const follows = this.schemaDirection() !== 'app-older';
+    if (follows && this.tasks.ledger.read(original)?.forkArchive)
       await this.current(this.tasks.follow(original, this.download(this.workspace)));
     await this.openAfterFollowers(forkId);
-    this.notify('已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求', 'success');
+    this.notify(
+      follows ?
+        '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求'
+      : '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求',
+      'success'
+    );
     this.changed();
   }
   /**

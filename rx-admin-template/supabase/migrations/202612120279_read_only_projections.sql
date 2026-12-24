@@ -15,7 +15,8 @@ BEGIN;
 --      Admin 时，名单之外的 admin_* 视图也报出（漏了登记或来历不明），宿主模式不看它们。
 --   5. 名单里已有的视图逐个挂上触发器。同前缀的三张表（admin_changes、admin_audit、admin_workspace_versions）不是视图，不挂：它们开着
 --      行级安全且只有读策略，表权限放开之后写入照样被拦下。
---   6. 宿主模式：早先的本文件给 public 里全部 admin_* 视图都挂了触发器，宿主自己的视图从此不能写；把那些视图上的摘掉。
+--   6. 宿主模式：早先的本文件给 public 里全部 admin_* 视图都挂了触发器，宿主自己的视图从此不能写；把那些视图上的摘掉。挂触发器只要
+--      TRIGGER 权限，摘掉要是视图的所有者：有一个摘不掉就一个都不动，报错列出每个视图与它的所有者要执行的语句。
 -- 引擎以专用角色直接写 admin_private 的表，不经投影，不受影响；读取函数、投影的读取与私有频道的授权都不变。
 -- 误授权之后的恢复办法是重跑产品迁移：各迁移对视图与产品表的 REVOKE 把表权限收回（部署手册）。
 -- 全部语句幂等，可重复执行。
@@ -96,17 +97,30 @@ END $$;
 --    202612200290_team_storage.sql 特意挂的那一个不在此列
 DO $$
 DECLARE
-  v_view regclass;
+  v_owned text[];
+  v_foreign text;
+  v_statement text;
 BEGIN
-  FOR v_view IN
-    SELECT c.oid::regclass FROM pg_catalog.pg_class c JOIN pg_catalog.pg_trigger t ON t.tgrelid = c.oid
+  SELECT pg_catalog.array_agg(g.statement ORDER BY g.view) FILTER (WHERE g.owned),
+      pg_catalog.string_agg(pg_catalog.format('%s (owner %s): %s;', g.view, g.owner, g.statement), ' ' ORDER BY g.view)
+        FILTER (WHERE NOT g.owned)
+    INTO v_owned, v_foreign
+  FROM (
+    SELECT n.view, pg_catalog.format('DROP TRIGGER reject_write ON %s', n.view) AS statement,
+      pg_catalog.pg_get_userbyid(c.relowner) AS owner, pg_catalog.pg_has_role(current_user, c.relowner, 'USAGE') AS owned
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_trigger t ON t.tgrelid = c.oid
+      CROSS JOIN LATERAL (SELECT pg_catalog.format('public.%I', c.relname) AS view) AS n
     WHERE admin_private.installed_in_host_mode()
       AND c.relnamespace = 'public'::regnamespace AND c.relkind = 'v' AND c.relname LIKE 'admin\_%'
       AND c.relname::text <> ALL (admin_private.own_projections())
       AND t.tgname = 'reject_write' AND t.tgfoid = 'admin_private.reject_projection_write()'::pg_catalog.regprocedure
-    ORDER BY c.relname
-  LOOP
-    EXECUTE pg_catalog.format('DROP TRIGGER reject_write ON %s', v_view);
+  ) AS g;
+  IF v_foreign IS NOT NULL THEN
+    RAISE EXCEPTION 'an earlier install put the reject_write trigger on views of the host application, and only their owners can drop it: %', v_foreign
+      USING ERRCODE = '42501', HINT = 'Run each DROP TRIGGER statement as the owner of that view, then install again';
+  END IF;
+  FOREACH v_statement IN ARRAY coalesce(v_owned, ARRAY[]::text[]) LOOP
+    EXECUTE v_statement;
   END LOOP;
 END $$;
 

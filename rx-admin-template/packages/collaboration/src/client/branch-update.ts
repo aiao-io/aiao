@@ -446,7 +446,7 @@ function historyLine(input: UpdateCopyInput): string {
  * 打开更新分支的确认框（`branch-update-confirm`，原生 `dialog` 的模态对话框）：逐行写明会发生什么，确认才更新，取消与 Esc 零变化。
  *
  * @param input - 确认框要写明的几项
- * @returns 确认为 true，取消或 Esc 为 false
+ * @returns 确认为 true，取消、Esc 或别的方式关闭为 false
  */
 export function confirmBranchUpdate(input: UpdateCopyInput): Promise<boolean> {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -470,6 +470,8 @@ export function confirmBranchUpdate(input: UpdateCopyInput): Promise<boolean> {
       resolve(answer);
     };
     dialog.addEventListener('cancel', () => finish(false));
+    // 标题栏的「关闭」与协作界面卸载时的 closeModals() 只有 close
+    dialog.addEventListener('close', () => finish(false));
     box.append(
       modalActions(
         button('取消', () => finish(false), false, { tone: 'ghost', testid: 'branch-update-cancel' }),
