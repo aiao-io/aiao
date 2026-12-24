@@ -86,7 +86,9 @@ export class ItemRevision extends EntityBase {}
 ```
 
 - `where` 与 CHECK 用同一套规则写法和同一组操作符；只能配 `unique: true`，普通索引带 `where` 在声明期报错。
-- 违约与普通唯一冲突是同一种错误（PG `23505` / SQLite `UNIQUE constraint failed`），不另起错误类。
+- 违约与普通唯一冲突是同一种错误：抛 `AiaoRxUniqueViolationError`，带命名空间、实体名和约束涉及的全部字段 `fields`（外键写作 `${关系名}Id`）。
+- 主键重复（含撞上包含主键的唯一索引），以及用表达式、生成列、`method` 或 `dialects` 声明的唯一索引，抛的仍是数据库的原始错误（PG `23505` / SQLite `UNIQUE constraint failed`）；直接执行 SQL 也一样。
+- 一次写入同时撞上多条约束时，数据库只报一条，先报哪条两个后端不同：例如把同一条记录原样再插一次，PG 报主键，SQLite 报它的唯一字段。
 
 ## 区间排他
 

@@ -69,7 +69,8 @@ export default defineConfig(({ command }) => ({
         'query-cache-contract/index': 'src/query-cache-contract/index.ts',
         'tree-unique/index': 'src/tree-unique/index.ts',
         'sortable/index': 'src/sortable/index.ts',
-        'check-constraint/index': 'src/check-constraint/index.ts'
+        'check-constraint/index': 'src/check-constraint/index.ts',
+        'unique-violation/index': 'src/unique-violation/index.ts'
       },
       name: '@aiao/rx-test',
       // 改成你需要支持的格式。

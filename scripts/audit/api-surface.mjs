@@ -631,10 +631,18 @@ const NAMING = {
     'EntityMetadataValidationInstance',
     'EntityPropertyAccessScope',
     'AiaoRxAccessOptions',
-    // 单条实体写入撞上属性唯一约束时，`SqliteRepository` 把原生错误归一成它，`rx-model` 的实体详情据此把冲突落到对应字段上。
+    // 实体写入撞上唯一约束时，本地适配器把原生错误归一成它，`rx-model` 的实体详情据此把冲突落到对应字段上。
     // 与同族的 `AiaoRxCheckViolationError` / `AiaoRxExclusionViolationError` 并列，是写入口的约束错误；
     // 叫 `Commit*` / `WorkingTree*` 等于宣称唯一约束是提交能力的一部分。
     'AiaoRxUniqueViolationError',
+    // US-105 唯一冲突归一的两半：`uniqueConstraintsOf` 从元数据列出实体的唯一约束，`toEntityUniqueViolationError` 用适配器
+    // 给的比对找出被违反的那条；`EntityUniqueConstraint` / `UniqueConstraintKind` 是清单项的形状，适配器按 `kind` 拼物理索引名。
+    // SQLite 与 PGlite 适配器共用它，各列一份清单就会对同一条约束给出两种字段。理由与上面的错误类同族：它们是实体声明与
+    // 写入口的契约，叫 `Commit*` / `WorkingTree*` 等于宣称唯一约束是提交能力的一部分。
+    'uniqueConstraintsOf',
+    'toEntityUniqueViolationError',
+    'EntityUniqueConstraint',
+    'UniqueConstraintKind',
     // ADMIN-US-288 主干单分区批读（Storefront 同步优化计划 P5，`bucketExchange`）。同步插件的 `prefetchBuckets`
     // 一次合并多仓首页的读取请求，Supabase 远端适配器的 `readBucketPages` 用一次 `rx_sync_exchange` 交出各仓首页；
     // 两者互不依赖，请求、逐仓页（快照 / 增量 / 撤权 / 单仓错误）与「远端身份不匹配」的结果形状只能住在核心——

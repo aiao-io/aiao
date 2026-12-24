@@ -7,7 +7,6 @@ import {
   getEntityMetadata,
   getEntityStatus,
   IRepository,
-  toStorageConstraintViolationError,
   tryGetEntityStatus
 } from '@aiao/rx';
 import generate_entity_delete_sql from '../entity/delete_sql.js';
@@ -17,7 +16,7 @@ import { AiaoRxAdapterPGliteError, getMonotonicUpdatedAt } from '../pglite.utils
 import { generate_count_sql, generate_find_sql } from '../query/query_sql.js';
 import { dispatchUnloggedRemovals } from '../unlogged-removal-events.js';
 import { PGliteRepositoryBase } from './PGliteRepositoryBase.js';
-import { toUniqueViolationError } from './unique-violation.js';
+import { toWriteViolationError } from './unique-violation.js';
 
 export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase<T> implements IRepository<T> {
   async get(id: EntityStaticType<T, 'idType'>): Promise<InstanceType<T>> {
@@ -69,7 +68,7 @@ export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase
     try {
       result = await this.adapter.writeQuery(sql, params);
     } catch (error) {
-      throw this.#normalizeWriteError(error, entity);
+      throw toWriteViolationError(error, this.metadata, [entity]);
     }
     await this.addQueryCache(result, true, mark === undefined ? undefined : new Map([[entity, { submitted, mark }]]));
     return entity;
@@ -87,7 +86,7 @@ export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase
       try {
         result = await this.adapter.writeQuery(sql, params);
       } catch (error) {
-        throw this.#normalizeWriteError(error, entity);
+        throw toWriteViolationError(error, this.metadata, [entity]);
       }
       await this.addQueryCache(result, true, pending?.apply);
       return entity;
@@ -113,15 +112,5 @@ export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase
     status.local = false;
 
     return entity;
-  }
-
-  /**
-   * 写入违约归一：唯一属性冲突（23505）→ AiaoRxUniqueViolationError，与 sqlite-core 仓储同一契约；
-   * 其余交给存储约束归一：CHECK（23514）→ AiaoRxCheckViolationError、区间排他（23P01）→ AiaoRxExclusionViolationError。
-   */
-  #normalizeWriteError(error: unknown, entity: InstanceType<T>): unknown {
-    const unique = toUniqueViolationError(error, this.metadata);
-    if (unique !== error) return unique;
-    return toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
   }
 }

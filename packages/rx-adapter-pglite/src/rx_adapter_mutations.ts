@@ -13,8 +13,7 @@ import {
   EntityType,
   getEntityStatus,
   getEntityStorageMetadata,
-  planMutationWrites,
-  toStorageConstraintViolationError
+  planMutationWrites
 } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from './AiaoRxAdapterPGlite.js';
 import generate_entity_deletes_sql from './entity/deletes_sql.js';
@@ -28,6 +27,7 @@ import {
 } from './pglite.utils.js';
 import { generate_find_sql } from './query/query_sql.js';
 import { PGliteRepository } from './repository/PGliteRepository.js';
+import { toWriteViolationError } from './repository/unique-violation.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
 
 /** 每个实体这次的提交记录（提交值 + 提交时的编辑序号）：回查回填按它收尾，执行期间的新输入留作未保存改动 */
@@ -142,13 +142,9 @@ export default async <T extends EntityType = EntityType>(
     try {
       await adapter.query(insertSql);
     } catch (error) {
-      // 存储约束违约归一（US-030）：CHECK 的冲突值——批量 INSERT 命中哪一行原生消息不说，
-      // 全部候选行的值并列；区间排他的双方区间来自 DETAIL
-      throw toStorageConstraintViolationError(
-        error,
-        meta,
-        entities as unknown as ReadonlyArray<Record<string, unknown>>
-      );
+      // 写入违约归一（US-030 / US-105），与仓储的单条写入同一个函数。CHECK 的冲突值：批量 INSERT
+      // 命中哪一行原生消息不说，全部候选行的值并列；区间排他的双方区间来自 DETAIL
+      throw toWriteViolationError(error, meta, entities);
     }
 
     // 查询刚插入的数据
@@ -189,7 +185,7 @@ export default async <T extends EntityType = EntityType>(
       try {
         await adapter.query(sql, params);
       } catch (error) {
-        throw toStorageConstraintViolationError(error, meta, [entity as unknown as Record<string, unknown>]);
+        throw toWriteViolationError(error, meta, [entity]);
       }
     }
 

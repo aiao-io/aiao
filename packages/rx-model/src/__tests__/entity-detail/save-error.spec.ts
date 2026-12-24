@@ -33,3 +33,12 @@ it('保留来自其它实体、不可编辑字段或未归一化的写入错误'
   expect(formatEntitySaveError(cause, metadata, [nameField])).toBe(original);
   expect(formatEntitySaveError('写入被拒', metadata, [nameField])).toBe('保存失败：写入被拒');
 });
+
+it('联合唯一冲突不归到第一个字段：单独说「分类名已存在」是错的，保留原始错误', () => {
+  const combined = new AiaoRxUniqueViolationError(metadata.namespace, metadata.name, nameField.field, cause, [
+    nameField.field,
+    'code'
+  ]);
+  const codeField: FormFieldConfig = { field: 'code', displayName: '编码', type: 'string' };
+  expect(formatEntitySaveError(combined, metadata, [nameField, codeField])).toBe(`保存失败：${cause.message}`);
+});

@@ -34,7 +34,6 @@ import {
   MAIN_BRANCH_ID,
   orderExclusionUpdates,
   ordersWritesForExclusion,
-  toStorageConstraintViolationError,
   TransactionFun,
   WorktreeTableSet
 } from '@aiao/rx';
@@ -91,6 +90,7 @@ import { resolveQueryCacheTarget, resolveUpdatedAtColumn } from './query-cache/q
 import { buildQueryCacheUpsertStatements } from './query-cache/upsert_many_sql.js';
 import { PGliteRepository } from './repository/PGliteRepository.js';
 import { PGliteTreeRepository } from './repository/PGliteTreeRepository.js';
+import { toWriteViolationError } from './repository/unique-violation.js';
 import { migrateSystemSchema, type SystemSchemaMigrationHost } from './system/migrate_system_schema.js';
 import { upgradeLegacySystemNames } from './system/upgrade_legacy_system_names.js';
 import { getSchemaName, getTableNameByMetadata } from './table-name-resolver.js';
@@ -657,12 +657,8 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
         try {
           await executor.query(sql);
         } catch (error) {
-          // 存储约束违约归一（US-030），与 mutations 路径同一口径
-          throw toStorageConstraintViolationError(
-            error,
-            metadata,
-            rows as unknown as ReadonlyArray<Record<string, unknown>>
-          );
+          // 写入违约归一（US-030 / US-105），与仓储、mutations 路径同一个函数
+          throw toWriteViolationError(error, metadata, rows);
         }
       }
     });
