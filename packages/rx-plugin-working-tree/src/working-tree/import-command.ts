@@ -80,7 +80,13 @@ import { CommitChangeSet } from '../commit/commit-change-set.entity.js';
 import { assertCommitUnitsEncryptedAtRest, decodeCommitChangeSetUnit } from '../commit/commit-codec.js';
 import type { CommitWriteContext } from '../commit/commit-context.js';
 import type { CommitExchangeRecord } from '../commit/commit-exchange.js';
-import { readCommitForkPoint, recordCommitForkPoint } from '../commit/commit-fork-point.js';
+import {
+  branchTipOf,
+  isForkPointDangling,
+  moveCommitForkPoint,
+  readCommitForkPoint,
+  recordCommitForkPoint
+} from '../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../commit/commit-graph-guard.js';
 import { deriveImportedCommitOperationId } from '../commit/commit-idempotency.js';
 import { addShallowCommits, readShallowCommitIds, removeShallowCommits } from '../commit/commit-shallow.js';
@@ -752,11 +758,12 @@ export const insertImportedCommits = async (
 };
 
 /**
- * 叠完一个提交之后记下它的分叉点；已经有了就不动。
+ * 叠完一个提交之后记下它的分叉点；已经有一条、它指的位置还在，就不动。
  *
  * @remarks
  * 分叉点让「从这个提交建分支」（US-314）读到它刚完成时的数据：它记的是此刻变更日志上本分支停在哪。在别的分支上提交过、
- * 被快进进本分支的提交已经有一条（主键是提交 id，表只追加），沿用那一条——它指的也是那个提交刚完成时的数据。
+ * 被快进进本分支的提交已经有一条（主键是提交 id），沿用那一条——它指的也是那个提交刚完成时的数据。
+ * 那条分支已经删掉、旧的一条指空了（{@link isForkPointDangling}），就改指到本分支此刻的位置。
  */
 export const recordForkPointOnce = async (
   executor: TransactionExecutor,
@@ -764,8 +771,11 @@ export const recordForkPointOnce = async (
   commitId: string,
   branchId: string
 ): Promise<void> => {
-  if (await readCommitForkPoint(executor, commitId)) return;
-  await recordCommitForkPoint(executor, context.entityManager, commitId, branchId);
+  const recorded = await readCommitForkPoint(executor, commitId);
+  if (!recorded) return recordCommitForkPoint(executor, context.entityManager, commitId, branchId);
+  if (await isForkPointDangling(executor, recorded)) {
+    await moveCommitForkPoint(executor, recorded, await branchTipOf(executor, branchId));
+  }
 };
 
 /** 把 HEAD 那条 CAS 的落空翻译成 {@link CommitConflict}；重读一次只为报出真实的当前值。 */
