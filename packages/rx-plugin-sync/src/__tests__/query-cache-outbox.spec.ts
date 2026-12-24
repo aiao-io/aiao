@@ -424,6 +424,21 @@ describe('flushQueryCacheOutbox', () => {
     });
   });
 
+  // 发出去再记不下水位线，每次重试都会把同一批重放一遍；新建走的是 REST POST，重放就是多出一行
+  it('本地还写不进持久存储：一个远端请求都不发，错误原样抛出', async () => {
+    const error = Object.assign(new Error('quota'), { code: 'STORAGE_NOT_WRITABLE' });
+    const ctx = setup({
+      changes: [change({ type: 'INSERT', entityId: 'r1', patch: { id: 'r1', title: '红烧肉' } })]
+    });
+    Object.assign(ctx.localAdapter, { assertStorageWritable: vi.fn().mockRejectedValue(error) });
+
+    await expect(flush(ctx)).rejects.toBe(error);
+
+    expect(ctx.remoteAdapter.fetchMetadata).not.toHaveBeenCalled();
+    expect(ctx.remoteAdapter.create).not.toHaveBeenCalled();
+    expect(ctx.syncRepo.update).not.toHaveBeenCalled();
+  });
+
   describe('重放净操作', () => {
     /**
      * 注意这条用例的 `patch` 里**没有** `id` —— 触发器产出的就是这个形状。

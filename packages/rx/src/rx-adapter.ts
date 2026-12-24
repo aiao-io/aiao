@@ -589,6 +589,21 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   isEncryptedAtRest?(value: unknown): boolean;
 
   /**
+   * 确认本地此刻写得进持久存储：先改远端、再把结果记到本地的流程，在改远端之前调用。
+   *
+   * @throws 还写不进去；什么都没执行，腾出空间之后重做
+   *
+   * @remarks
+   * 提交与落盘分两步的后端才实现它（PGlite 的 IndexedDB 存储）：上一次没写进去时，它只许读、拒绝写。
+   * 不先问一句，远端已经收下、本地却记不住，每次重试都会再发一遍。缺席表示提交即落盘，没有这种状态。
+   *
+   * 只说此刻：通过之后仍可能写不进去，那一次由写入自己的错误码说明。
+   *
+   * @internal
+   */
+  assertStorageWritable?(): Promise<void>;
+
+  /**
    * 本实例换挂表集之后调用（US-314 B1.4）：清掉本适配器按物理表记的缓存。默认无事可做。
    *
    * @remarks

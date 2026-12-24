@@ -31,6 +31,7 @@
 
 import {
   type AiaoRx,
+  type AiaoRxAdapterLocalBase,
   AiaoRxChange,
   type AiaoRxChangeRuleGroup,
   AiaoRxError,
@@ -67,7 +68,7 @@ type OutboxKind = 'INSERT' | 'UPDATE' | 'DELETE';
 type RemoteWriteVerb = 'create' | 'update' | 'delete';
 
 /** 本模块用到的本地适配器切面：系统表仓储 + 两条不入队的裸 SQL 出口 */
-interface OutboxLocalAdapter {
+interface OutboxLocalAdapter extends Pick<AiaoRxAdapterLocalBase, 'assertStorageWritable'> {
   getRepository<T extends EntityType, RT extends IRepository<T> = IRepository<T>>(EntityType: T): RT;
   upsertMany<T>(entityName: string, data: T[]): Observable<void>;
   deleteByIds(entityName: string, ids: string[]): Observable<void>;
@@ -312,6 +313,9 @@ async function runOutboxFlush(
     await repoSyncRepo.update(repoSync, { lastPushedChangeId: maxChangeId, updatedAt: new Date() });
     return { ...base, compacted: pending.length, watermark: maxChangeId };
   }
+
+  // 重放完要推进水位线：本地还写不进去就不发，否则每次重试都把同一批重放一遍
+  await localAdapter.assertStorageWritable?.();
 
   // 取适配器走 `remoteAdapter$` 而不是 `getRemoteSystemRepositories()`：后者除了给适配器，
   // 还会**急切**地建一对 changelog 仓储（`AiaoRxBranch` / `AiaoRxChange`），而这正是 QueryCache
