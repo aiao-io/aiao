@@ -16,7 +16,7 @@
 | 文件                                                     | 什么时候用                                                                             |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [launch-checklist.md](launch-checklist.md)               | M1 上线时按顺序执行：每一步的命令、检查与回退                                          |
-| [worker-rename-checklist.md](worker-rename-checklist.md) | 要给线上 Worker 换名字时：三种选法、影响与切换步骤                                     |
+| [worker-rename-checklist.md](worker-rename-checklist.md) | 这次上线不执行；以后要给线上 Worker 换名字时：影响与切换步骤                           |
 | [releases.json](../evidence/releases.json)               | 每次发布的回滚点，由发布脚本写入；格式见[验收记录](../verification-report.md#发布配方) |
 
 以后每次发布的常规配方与线上验收证据见[验收记录](../verification-report.md)。

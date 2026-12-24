@@ -54,7 +54,7 @@ M1 的首次上线按[上线清单](plans/launch-checklist.md)走；之后每次
 4. `pnpm nx run dev-rx-p2p:deploy`：在交互终端执行，要先 `wrangler login`。Worker 与网页是同一个版本，一起上线。脚本依次核对 secret 与数据库、发布、等每个地址都换成新版本、写回滚点。
 5. 把 `requirements/evidence/releases.json` 的新记录提交进仓库。
 
-线上现在是哪个 Worker、哪个版本，以 [releases.json](evidence/releases.json) 的第一条为准。2026-12-24 时它是改名前的 `aiao-rxdb-p2p`，与 `wrangler.jsonc` 的 `name` 不同，发布脚本会拒绝正式发布，直到 owner 按[上线清单](plans/launch-checklist.md)第 0 步定下名字。
+线上现在是哪个 Worker、哪个版本，以 [releases.json](evidence/releases.json) 的第一条为准。它是改名前的 `aiao-rxdb-p2p`，`wrangler.jsonc` 沿用这个名字（owner 2026-12-24 决定）；两边不同时，发布脚本拒绝正式发布，`release.spec.ts` 也会红。
 
 ### 回滚点记录
 

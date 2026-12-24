@@ -7,20 +7,15 @@
 - **第 5 步（升级数据库）到第 6 步（发布）之间不要停**：库一升级，线上旧网页的同步就停了，发布完才恢复。选没人用的时段。
 - **退路以第 6 步为界**：发布之前，恢复备份、删掉新 secret 就回到原样；发布之后只能往前修，原因见第 6 步。
 
-## 0. 定 Worker 的名字
+## 0. 确认发布的是线上那个 Worker
 
-仓库里的 `name` 与 R2 桶名在改名时一起换掉了，但线上从没用新名字发布过：正在服务的是 `aiao-rxdb-p2p` 与桶 `aiao-rxdb-p2p-files`（改名前的名字）。不先定下来，`wrangler secret` 和发布都会落到另一个空 Worker 上。
-
-- **建议：改回线上的名字。** 开一个 PR，把 `wrangler.jsonc` 的 `name` 与 `bucket_name` 改成上面两个（行尾注释写「改名前的名字」，旧名审计才放行）。地址、secret、副本都不动。
-- 要换新名字：先做[更名切换清单](worker-rename-checklist.md)，再回到第 1 步。
-
-检查：合并后在最新的 `main` 上运行，列出的「正式发布前还要解决」应为空。
+名字已定（2026-12-24）：沿用线上的旧名，`wrangler.jsonc` 已改回，地址、secret 与副本都不动。在最新的 `main` 上运行，不应出现「正式发布前还要解决」：
 
 ```bash
 pnpm nx run dev-rx-p2p:deploy-check
 ```
 
-回退：revert 这个 PR。
+它同时会构建好第 6 步要发布的产物。回退：不需要，不改线上。
 
 ## 1. 备份数据库
 
@@ -128,7 +123,7 @@ pnpm nx run dev-rx-p2p:deploy
    };
    ```
 
-3. **AC1**：在 B 的文件行上看 `data-source`，形如 `/api/files/enc/<哈希>`。直接从 R2 取这个对象，它的 SHA-256 应等于 `<哈希>`，且搜不到哨兵（输出 0）：
+3. **AC1**：在 B 的文件行上看 `data-source`，形如 `/api/files/enc/<哈希>`。直接从 R2 取这个对象（桶名是 `wrangler.jsonc` 的 `bucket_name`），它的 SHA-256 应等于 `<哈希>`，且搜不到哨兵（输出 0）：
 
    ```bash
    wrangler r2 object get '<桶名>/files/enc/<哈希>' --remote --file /tmp/pool-copy.bin

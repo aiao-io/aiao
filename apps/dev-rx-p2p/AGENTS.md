@@ -7,4 +7,4 @@
 - 运行任务用 pnpm nx run dev-rx-p2p:<target>；真实账号套件与常规浏览器套件顺序运行。
 - 三框架对称约束适用于共享能力；本应用保持 Angular 实现。
 - 不提交 API Key、账号会话、本地 .env、Supabase 管理凭据或生成的 Kong 配置。
-- 线上正式环境为 aiao-rxdb-p2p.aiao.workers.dev（改名前的 Worker 名，v1 交付时切 pool.aiao.io）；wrangler.jsonc 的 name 与它不同，不要直接跑 wrangler 的写操作。线上版本以 requirements/evidence/releases.json 第一条为准，发布配方见 requirements/verification-report.md，M1 上线见 requirements/plans/launch-checklist.md。
+- 线上正式环境为 aiao-rxdb-p2p.aiao.workers.dev（改名前的 Worker 名，v1 交付时切 pool.aiao.io）。wrangler.jsonc 的 name 与 bucket_name 沿用线上的旧名，批量改名时不要动。正式发布只走 `dev-rx-p2p:deploy`，不要直接跑 wrangler 的写操作。线上版本以 requirements/evidence/releases.json 第一条为准，发布配方见 requirements/verification-report.md，M1 上线见 requirements/plans/launch-checklist.md。

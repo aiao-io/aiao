@@ -23,8 +23,6 @@ const APP = new URL('../', import.meta.url);
 const textOf = (path: string): string => readFileSync(new URL(path, APP), 'utf8');
 const CONFIG = ts.parseConfigFileTextToJson('wrangler.jsonc', textOf('wrangler.jsonc')).config;
 const LIVE = JSON.parse(textOf('requirements/evidence/releases.json'))[0];
-/** 仓库配置改回线上 Worker 的名字与桶。 */
-const ALIGNED = { ...CONFIG, name: LIVE.worker, r2_buckets: [{ binding: 'FILES', bucket_name: LIVE.bucket }] };
 
 const INDEX = '<html><script src="main-ABC123.js" type="module"></script></html>';
 const DIST = { files: ['index.html', 'main-ABC123.js'], indexHtml: INDEX };
@@ -38,7 +36,7 @@ const scenario = (options: Record<string, unknown> = {}, online: Record<string, 
   const statusOf = (url: string, normal: number): number =>
     Object.entries(online).find(([part]) => url.includes(part))?.[1] ?? normal;
   const input = {
-    config: ALIGNED,
+    config: CONFIG,
     latest: LIVE,
     dist: DIST,
     git: { clean: true, onMain: true },
@@ -81,6 +79,10 @@ const scenario = (options: Record<string, unknown> = {}, online: Record<string, 
 describe('wrangler.jsonc', () => {
   it('meets the release requirements', () => {
     expect(configProblems(CONFIG, LIVE)).toEqual([]);
+  });
+
+  it('names the Worker and bucket that are live: only a planned rename may change them', () => {
+    expect(releaseBlockers({ config: CONFIG, latest: LIVE, git: { clean: true, onMain: true } })).toEqual([]);
   });
 
   it('is rejected when a class is added to a migration that is already live', () => {
@@ -150,7 +152,7 @@ describe('release', () => {
   });
 
   it('refuses to create a second Worker unless the rename is explicit', async () => {
-    const renamed = { ...ALIGNED, name: 'aiao-pool' };
+    const renamed = { ...CONFIG, name: 'aiao-pool' };
     const { run, calls } = scenario({ config: renamed });
     await expect(run()).rejects.toThrow('aiao-pool');
     expect(calls).toEqual(['dry-run']);

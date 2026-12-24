@@ -1,9 +1,9 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   // 一个 Worker 承载整套服务端：静态资源（Angular 构建产物）、信令 Durable Object、R2 服务器回退。
-  // 线上正在服务的 Worker 叫什么以 requirements/evidence/releases.json 最近一条为准；与这里不同时，发布脚本拒绝正式发布
-  // （直接 `wrangler deploy` 会另建一个没有 secret 的 Worker）。改名步骤见 requirements/plans/worker-rename-checklist.md。
-  "name": "aiao-rx-p2p",
+  // name 就是线上 Worker 的身份：改了它再发布，会另建一个没有 secret 的 Worker。所以沿用线上的旧名（owner 2026-12-24 决定），
+  // 批量改名时不要动它和 bucket_name；server/release.spec.ts 会拦。要更名见 requirements/plans/worker-rename-checklist.md。
+  "name": "aiao-rxdb-p2p", // 改名前的名字
   "main": "server/index.ts",
   // 不早于 2026-04-07：休眠 WebSocket 由运行时自动应答关闭帧（web_socket_auto_reply_to_close）。
   "compatibility_date": "2026-10-23",
@@ -27,7 +27,7 @@
     { "tag": "v1", "new_sqlite_classes": ["SignalingRoom"] },
     { "tag": "v2", "new_sqlite_classes": ["PoolLimiter"] }
   ],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "aiao-rx-p2p-files" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "aiao-rxdb-p2p-files" }], // 改名前的名字
   // SUPABASE_URL / SUPABASE_ANON_KEY / TICKET_PRIVATE_JWK 都是 Worker secret，不进这个文件，重新部署也不会清掉：
   // 线上用 scripts/deploy-secrets.mjs | wrangler secret bulk 写入，本地开发由 scripts/dev-vars.mjs 生成 .dev.vars。
   // 管理后台再多两个：SUPABASE_SERVICE_ROLE_KEY / ADMIN_USER_IDS，线上用 scripts/admin-secrets.mjs | wrangler secret bulk 写入；

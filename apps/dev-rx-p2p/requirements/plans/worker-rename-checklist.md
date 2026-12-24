@@ -1,24 +1,18 @@
 # Worker 更名切换清单
 
-`wrangler.jsonc` 的 `name` 就是线上 Worker 的身份。改了它再发布，Cloudflare 不会重命名，而是另建一个空的 Worker。所以更名是一次迁移，由 owner 决定时机并执行。写于 2026-12-24。
+> **这次上线不执行。** owner 2026-12-24 选了 A：沿用线上的旧名，`wrangler.jsonc` 已改回。本页留作以后真要更名时用。
 
-## 现在的状况
+`wrangler.jsonc` 的 `name` 就是线上 Worker 的身份。改了它再发布，Cloudflare 不会重命名，而是另建一个空的 Worker。所以更名是一次迁移，由 owner 决定时机并执行。
 
-| 项     | 线上正在用（改名前的名字）                 | 仓库里写的          |
-| ------ | ------------------------------------------ | ------------------- |
-| Worker | `aiao-rxdb-p2p`（改名前）                  | `aiao-rx-p2p`       |
-| R2 桶  | `aiao-rxdb-p2p-files`（改名前）            | `aiao-rx-p2p-files` |
-| 地址   | `aiao-rxdb-p2p.aiao.workers.dev`（改名前） | 还不存在（404）     |
+## 为什么会有这份清单
 
-仓库里的名字是 2026-12-15 批量改名时带过来的，没有用它发布过。
+线上的 Worker 是 `aiao-rxdb-p2p`，桶是 `aiao-rxdb-p2p-files`（都是改名前的名字）。2026-12-15 批量改名时，仓库里的两个名字跟着换成了 `aiao-rx-p2p` 与 `aiao-rx-p2p-files`，但从没用它们发布过。当时有三种选法：
 
-## 三种选法
-
-| 选法                   | 结果                                                                    | 建议                                                               |
-| ---------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| A 改回线上的名字       | 不迁移；地址、secret、副本都不动。用户看到的是 pool.aiao.io，与名字无关 | **推荐**，见[上线清单](launch-checklist.md)第 0 步                 |
-| B 用仓库里现在的名字   | 按下面的步骤迁移一次；以后按 D-02 更名 aiao-pool 时还要再迁移一次       | 不建议                                                             |
-| C 直接换成 `aiao-pool` | 按下面的步骤迁移一次，与 D-02 一致                                      | 想在 M1 就完成更名时选它。旧 Worker 原样留着，出问题能把域名指回去 |
+| 选法                   | 结果                                                                    | 结论                                                 |
+| ---------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------- |
+| A 改回线上的名字       | 不迁移；地址、secret、副本都不动。用户看到的是 pool.aiao.io，与名字无关 | **已采用**（2026-12-24）                             |
+| B 用批量改名后的名字   | 按下面的步骤迁移一次；以后要更名 aiao-pool 时还得再迁移一次             | 没有采用                                             |
+| C 直接换成 `aiao-pool` | 按下面的步骤迁移一次                                                    | 没有采用；以后要更名时走这一种，旧 Worker 留着当退路 |
 
 发布脚本在名字与线上不同时拒绝发布，除非明确带上 `--new-worker=<名字>`。
 
@@ -38,7 +32,7 @@
 
 命令在 `apps/dev-rx-p2p` 目录的交互终端里执行，先 `alias wrangler='pnpm exec wrangler'`。下面以 `aiao-pool` 为例。
 
-1. 开 PR：`wrangler.jsonc` 的 `name` 改成 `aiao-pool`，`bucket_name` 改成线上的桶（见上表，行尾注释写「改名前的名字」）。合并后在最新的 `main` 上跑 `pnpm nx run dev-rx-p2p:deploy-check`，只应剩下名字不同这一条。回退：revert。
+1. 开 PR：`wrangler.jsonc` 的 `name` 改成 `aiao-pool`，`bucket_name` 不动。`release.spec.ts` 里「names the Worker and bucket that are live」会红，这是防误改的，在同一个 PR 里给它带上 `newWorker`。合并后在最新的 `main` 上跑 `pnpm nx run dev-rx-p2p:deploy-check`，只应剩下名字不同这一条。回退：revert。
 2. 写 secret。Worker 还不存在，wrangler 会问要不要新建，答是。回退：`wrangler delete --name aiao-pool`，这时它还没有流量。
 
    ```bash
@@ -66,9 +60,9 @@
 
    回退：Workers → 旧 Worker → Settings → Domains & Routes 把 pool.aiao.io 加回去，再 revert 第 1 步的 PR。旧 Worker 要能用现在的库才行：它如果还是数据库升级之前的版本，退回去也同步不了。
 
-5. 按上线清单第 7、8 步核对，提交 `requirements/evidence/releases.json`，把 [AGENTS.md](../../AGENTS.md) 与[决策](../decisions.md)里的线上地址改成新的。
+5. 按上线清单第 7、8 步核对，提交 `requirements/evidence/releases.json`，把 [AGENTS.md](../../AGENTS.md) 与[决策](../decisions.md)里的线上地址改成新的，上一步的用例去掉 `newWorker`。
 6. 旧 Worker 至少留一周。确认没有访问后删除；删除会一起删掉它的 Durable Object 数据，**不可恢复**：
 
    ```bash
-   wrangler delete --name aiao-rxdb-p2p # 改名前的 Worker
+   wrangler delete --name '<旧 Worker 的名字>'
    ```
