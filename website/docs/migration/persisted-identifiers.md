@@ -34,6 +34,56 @@
 
 升级是单向的：升级过的库只能由 0.0.30 及之后的客户端打开。需要保留回到旧版本（0.0.29 或 0.0.28）的退路时，**升级前先用当时的旧版本导出一份备份**。
 
+## 按身份分开的本地库：身份摘要也变了
+
+[每个身份一个本地库](../collaboration/sync.md#每个身份一个本地库)用身份摘要认主人。0.0.29 取摘要时用的域字符串是 `'rxdb-identity'`，0.0.30 起是 `'rx-identity'`，同一个身份算出来的摘要因此不同。摘要写在两个地方：库里的身份绑定，和按身份算出的库名。前者升级后自动处理，**后者要应用自己处理**。
+
+**谁受影响**：在 0.0.29 上做过下面任何一件事的应用。从 0.0.30 起才开始用的不受影响；0.0.28 及更早没有这些功能，也不受影响。
+
+| 在 0.0.29 上                                                                          | 库里的绑定 | 库名       |
+| ------------------------------------------------------------------------------------- | ---------- | ---------- |
+| 声明了 `identity`                                                                     | 自动改写   | 看下面两行 |
+| 没声明 `identity`，但连着 Supabase 同步过（同步插件会把第一次同步的会话身份绑进库里） | 自动改写   | 不变       |
+| 用 `getRxDBIdentityDatabaseName()`、`scopedDatabaseName()` 等按身份算库名             | —          | 要应用处理 |
+
+### 库里的绑定：自动改写
+
+0.0.31 之后的版本认得 0.0.29 的摘要：原主人打开库（没声明 `identity` 的，是原会话第一次同步）时照常通过，并在一个事务里把绑定改写成现行摘要；中途失败整体回滚，下次再改。换一个身份打开或同步，仍然被拒，绑定不变。0.0.29 导出的归档按同样的规则核对：原主人能恢复，别人不能。
+
+0.0.30 与 0.0.31 不认旧摘要：原主人打开旧库得到 `AiaoRxIdentityMismatchError`，没声明 `identity` 的库同步时得到 `IdentityMismatchError`。库里的业务数据没有动，升级到之后的版本即可，不要因为这个报错删库。
+
+### 库名：先找旧库，再决定用哪个名字
+
+`getAiaoRxIdentityDatabaseName()` 对同一个身份给出的名字与 0.0.29 不同，它只算名字，不知道本机有没有旧库。`getLegacyAiaoRxIdentityDatabaseName()` 给出 0.0.29 用的名字。创建实例之前先看旧库在不在，在就继续用旧名字：
+
+```ts
+import {
+  cloneEntityClasses,
+  getAiaoRxIdentityDatabaseName,
+  getLegacyAiaoRxIdentityDatabaseName,
+  type AiaoRxIdentity,
+  type LocalAiaoRxAdapter
+} from '@aiao/rx';
+
+async function resolveDatabaseName(identity: AiaoRxIdentity): Promise<string> {
+  const legacyName = getLegacyAiaoRxIdentityDatabaseName('todo', identity);
+  // 只探测、不连接：createDatabase 是应用自己建 AiaoRx 实例并登记适配器的函数
+  const probe = createDatabase(legacyName, identity, cloneEntityClasses(entities));
+  const adapter = (await probe.getAdapter('wa-sqlite')) as LocalAiaoRxAdapter;
+  if (!adapter.inspectStorage) throw new Error('这个后端判断不了本机有没有旧库');
+  const hasLegacy = (await adapter.inspectStorage()) !== 'missing';
+  return hasLegacy ? legacyName : getAiaoRxIdentityDatabaseName('todo', identity);
+}
+```
+
+- **继续用旧名字没有期限**：名字里的 16 位只用来区分库，核对身份看的是库里的绑定。这段判断要一直留着，直到确定没有设备还存着旧库。
+- **基础名与当时逐字相同**。当时用 `scopedDatabaseName(base, identity)` 的，它会去掉 `base` 首尾的空白，这里传去掉之后的；用 `SupabaseSession` 的，身份取 `session.snapshot.identity`。
+- **`inspectStorage()` 不建库、不改库**。后端不提供它（例如库在 Electron、Tauri 宿主里）或对当前存储位置报错时，由应用用自己的办法确认旧库在不在，例如在宿主里看库文件；不要靠「连接一次」判断，那会建出一个空库。
+- **已经用 0.0.30 或 0.0.31 打开过、新名字的库里也有数据**：本机有两个库，平台不合并它们。先用新名字打开，把里面没推送的变更推完，再改用旧名字；两个库的待推送变更都推完之前，不要删任何一个。没有接远端的应用要自己把一边的数据读出来写进另一边。
+- **[从此设备移除此账户数据](../collaboration/sync.md#从此设备移除此账户数据)**：`removeAiaoRxIdentityData()` 只删列给它的库。旧名字的库也要列进去，否则它留在设备上。
+
+**不处理会怎样**：应用按新名字打开一个空库。推送过的数据会从远端重新拉下来；在旧库里还没推送的变更不会出现，看起来像丢了，其实还在旧名字的库里；没有接远端的应用则像是全部数据都没了。旧库不会被自动打开、搬走或删除。
+
 ## Supabase 服务端：先升级服务端，再升级客户端
 
 服务端不保留旧名兼容别名。新客户端连接时先问 `rx_server_protocol()`：服务端还没有它、却有改名前的 `rxdb_server_version()`，连接直接报
@@ -106,16 +156,17 @@ SET LOCAL rx.rename_upgrade_accept = 'rx_caller_can_edit';
 
 ## 冻结的名字
 
-下面这些值参与变更编码、内容寻址或派生 id，改名会让存量数据解不开、指纹对不上或 id 变了，所以刻意保留 `rxdb` 字样，不要在自己的代码里替换它们：
+下面这些值参与变更编码、内容寻址、身份摘要或派生 id，改名会让存量数据解不开、指纹对不上或 id 变了，所以刻意保留原样，不要在自己的代码里替换它们：
 
-| 值                                        | 作用                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------- |
-| `__rxdb_change_id__:`                     | 本地变更行 `entityId` 的编码前缀，触发器写入、适配器读出时解码                  |
-| `$rxdbChangeValue`                        | `patch` / `inversePatch` 里 bigint 与二进制值的信封键，落库形态参与提交内容指纹 |
-| `rxdb.commit.*.v1`、`rxdb.working-tree.*` | 提交与物化的哈希域；域串里的 `v1` 兼作算法版本，服务端也会复算                  |
-| `RXDBBAK`                                 | 备份归档文件头的魔数                                                            |
-| `rxdb-junction:v1:`                       | 多对多关联行确定性 id 的派生名字空间，id 已落在本地库与服务端表里               |
-| 业务表的 `rxdb_bucket` 列                 | 见[上文](#分区列-rxdb_bucket-不改名)：存量列名永久识别                          |
+| 值                                        | 作用                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `__rxdb_change_id__:`                     | 本地变更行 `entityId` 的编码前缀，触发器写入、适配器读出时解码                                |
+| `$rxdbChangeValue`                        | `patch` / `inversePatch` 里 bigint 与二进制值的信封键，落库形态参与提交内容指纹               |
+| `rxdb.commit.*.v1`、`rxdb.working-tree.*` | 提交与物化的哈希域；域串里的 `v1` 兼作算法版本，服务端也会复算                                |
+| `RXDBBAK`                                 | 备份归档文件头的魔数                                                                          |
+| `rxdb-junction:v1:`                       | 多对多关联行确定性 id 的派生名字空间，id 已落在本地库与服务端表里                             |
+| `'rxdb-identity'`、`'rx-identity'`        | 身份摘要的域串，前者只用来认 0.0.29 的绑定与库名，见[上文](#按身份分开的本地库身份摘要也变了) |
+| 业务表的 `rxdb_bucket` 列                 | 见[上文](#分区列-rxdb_bucket-不改名)：存量列名永久识别                                        |
 
 ## 备份兼容
 
