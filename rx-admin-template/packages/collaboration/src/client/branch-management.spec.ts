@@ -92,9 +92,8 @@ function controllerWith(
       ledger.write(contextOf(context.taskId), value => ({ ...value!, archivedAt: archived ? 5 : undefined }))
     ),
     waitTurn: vi.fn(async (): Promise<void> => undefined),
-    removeLocal: vi.fn(async (context: { taskId: string }) => {
+    removeLocal: vi.fn(async (context: { taskId: string }): Promise<void> => {
       ledger.remove(contextOf(context.taskId));
-      return 'removed' as const;
     })
   };
   const branchOverview = vi.fn(async () => options.overview ?? new Map<string, BranchOverview>());

@@ -19,22 +19,23 @@ import {
   buildRelationFixedQuery,
   createEntityDetailController,
   createEntityDirtyTracker,
+  EntityEditSession,
   entityToFormData,
   EntityWriteGuard,
-  formatEntitySaveError,
-  formDataToEntityChanges,
+  firstErrorField,
   localizeEntityFormFields,
   localizeEntityMetadata,
-  refreshFormValidationResult,
-  revalidateFormField,
   saveEntityDetail,
+  saveIssueFieldErrors,
   structuralEqual,
+  trackSubmitFocus,
   type EntityDetailController,
   type EntityFormController
 } from '@aiao/rx-model';
 import { Dialog, DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import type { TemplateRef } from '@angular/core';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -43,10 +44,12 @@ import {
   ErrorHandler,
   forwardRef,
   inject,
+  Injector,
   input,
   output,
   signal,
   untracked,
+  viewChild,
   type EffectCleanupRegisterFn,
   type InputSignal,
   type OnDestroy
@@ -58,6 +61,7 @@ import { EntityDialogComponent } from '../entity-dialog/entity-dialog.component'
 import { EntityFormComponent } from '../entity-form/rx-entity-form-angular';
 import { EntityListComponent } from '../entity-list/entity-list.component';
 import { useModelI18n } from '../i18n';
+import { EntityIssueSummaryComponent } from './entity-issue-summary';
 import { EntityWriteConflictComponent } from './entity-write-conflict';
 
 /** CDK Dialog 传入的数据结构 */
@@ -90,10 +94,15 @@ interface EditTarget {
   readonly mode: FormMode;
 }
 
-/** 编辑目标的加载结果：实例与失败原因都只属于 `target`，目标一换即失效。 */
+/** 编辑目标的加载结果：实例、它的编辑会话与失败原因都只属于 `target`，目标一换即失效。 */
 interface EditLoad {
   readonly target: EditTarget;
   readonly instance: EntityInstance | null;
+  /**
+   * 这条记录的编辑会话（US-105）：实例是共享的，宿主数据取打开时的快照，只写用户改过的字段，
+   * 换记录、取消与销毁时还原没有落库的写入。编辑的写入守卫也在里面。
+   */
+  readonly session: EntityEditSession | null;
   readonly error: string | null;
 }
 
@@ -107,7 +116,7 @@ const settleWrite = (outcome: EntityWriteOutcome): boolean => {
   return outcome.kind === 'saved';
 };
 
-/** 加载失败：可读原因进错误面板（与保存失败同形）。 */
+/** 加载失败：可读原因进错误摘要。 */
 const loadErrorMessage = (error: unknown): string =>
   `加载失败：${error instanceof Error ? error.message : String(error)}`;
 
@@ -118,7 +127,8 @@ const loadErrorMessage = (error: unknown): string =>
  * 关系 Tab 内嵌的实体列表可继续打开子实体详情对话框（套娃），由 `editChain` 阻断环。
  *
  * 页签、表单草稿与保存会话（保存中、失败原因、迟到结果作废）都在 `@aiao/rx-model` 的详情控制器里（US-403 AC#14），
- * 默认表单直接用它的 `form`，草稿只有一份；这里负责从库加载实例、草稿实体、写入守卫与冲突区。
+ * 默认表单直接用它的 `form`，草稿只有一份；字段错误、摘要与提交失败后的焦点也由它决定（US-105）。
+ * 这里负责从库加载实例、草稿实体、写入守卫与冲突区。
  */
 @Component({
   selector: 'rx-entity-detail',
@@ -128,6 +138,7 @@ const loadErrorMessage = (error: unknown): string =>
     // 实体列表静态引用本组件（打开详情与新建对话框），两者互相引用
     forwardRef(() => EntityListComponent),
     EntityDialogComponent,
+    EntityIssueSummaryComponent,
     EntityWriteConflictComponent,
     Tabs,
     TabsList,
@@ -145,6 +156,9 @@ export class EntityDetailComponent implements OnDestroy {
   readonly #dialogData = inject(DIALOG_DATA, { optional: true }) as EntityDetailDialogData | null;
   readonly #rx = inject(AiaoRx, { optional: true }) as AiaoRx | null;
   readonly #errorHandler = inject(ErrorHandler);
+  readonly #injector = inject(Injector);
+  /** 保存开始之后用户有没有把焦点移到别处；每次保存开始时重设 */
+  #submitFocusMoved!: () => boolean;
 
   /** 创建模式下的草稿实体实例（立即创建，不保存） */
   #draftEntity: EntityInstance | null = null;
@@ -222,34 +236,39 @@ export class EntityDetailComponent implements OnDestroy {
   });
 
   readonly #entityInstance = computed<EntityInstance | null>(() => this.#currentLoad()?.instance ?? null);
+  readonly #editSession = computed<EntityEditSession | null>(() => this.#currentLoad()?.session ?? null);
+  /** 编辑保存成功或取消后递增：宿主数据从编辑会话重取 */
+  readonly #hostRevision = signal(0);
 
   /**
    * 写入守卫（US-547）：实例加载出来、草稿建出来的那一刻记下预期分支与基线，保存一律经它带前置条件。
-   * 实例与草稿换了就换一个守卫，旧的冲突现场随之作废。
+   * 实例与草稿换了就换一个守卫，旧的冲突现场随之作废。编辑的守卫在编辑会话里。
    */
-  readonly #editGuard = computed(() => {
-    const inst = this.#entityInstance();
-    return this.#rx && inst ? new EntityWriteGuard(this.#rx, inst, 'edit') : null;
-  });
   readonly #draftGuard = computed(() => {
     const draft = this.draftEntitySignal();
     return this.#rx && draft ? new EntityWriteGuard(this.#rx, draft, 'create') : null;
   });
+  readonly #writeGuard = computed(() =>
+    this.isCreateMode() ? this.#draftGuard() : (this.#editSession()?.guard ?? null)
+  );
   /** 守卫是可变对象：选定、被拒之后递增，冲突区随之重算 */
   readonly #conflictRevision = signal(0);
 
   /**
    * 宿主给表单的数据：草稿在（create 模式，或临时切走模式而草稿还留着）时是建草稿那一刻的数据（委托保存时只有固定外键），
-   * edit 模式是已加载实例，其余透传。用户的输入在详情控制器的表单草稿里，宿主数据结构变了才重置它。
+   * edit 模式是已加载实例的快照，其余透传。用户的输入在详情控制器的表单草稿里，宿主数据结构变了才重置它。
    */
   readonly #hostFormData = computed<EntityFormData>(() => {
     const fixed = this.fixedFormDataValue;
-    const inst = this.#entityInstance();
+    const session = this.#editSession();
     const drafting = this.isCreateMode() || this.draftEntitySignal() !== null;
-    if (inst && !drafting) return entityToFormData(inst as Record<string, unknown>, this.formFieldsValue ?? []);
+    this.#hostRevision();
+    if (session && !drafting) return session.hostData(this.formFieldsValue);
     const base = drafting ? (this.#draftBaseline() ?? {}) : (this.formData() ?? this.#dialogData?.formData ?? {});
     return fixed ? { ...base, ...fixed } : base;
   });
+
+  private readonly summary = viewChild(EntityIssueSummaryComponent);
 
   /** 加载失败原因（编辑实体查询报错）：实体未就绪期间只剩取消可用，原因需可见。 */
   protected readonly loadError = computed<string | null>(() => this.#currentLoad()?.error ?? null);
@@ -265,14 +284,18 @@ export class EntityDetailComponent implements OnDestroy {
   /** 写入冲突区：没有冲突时为 `null` */
   protected readonly conflictView = computed(() => {
     this.#conflictRevision();
-    const guard = this.isCreateMode() ? this.#draftGuard() : this.#editGuard();
-    return guard?.view(this.formFieldsValue, this.modelI18n) ?? null;
+    return this.#writeGuard()?.view(this.formFieldsValue, this.modelI18n) ?? null;
   });
   /** 还有冲突字段待选：保存不可用 */
   protected readonly conflictPending = computed(() => {
     const view = this.conflictView();
     return view !== null && !view.canSave;
   });
+  /** 详情控制器的问题清单，摘要按它渲染 */
+  protected readonly issues = computed(() => this.#detailSnapshot().issues);
+  protected readonly summaryVisible = computed(() => this.#detailSnapshot().summaryVisible);
+  /** 存储约束的拒绝归到的字段，交给表单显示在控件旁；表单自己校验出的错误由它自己显示。 */
+  protected readonly saveFieldErrors = computed(() => saveIssueFieldErrors(this.issues()));
   /** 交给默认表单的控制器：草稿只有这一份 */
   protected readonly detailForm = computed<EntityFormController>(() => this.#detail.form);
 
@@ -326,7 +349,7 @@ export class EntityDetailComponent implements OnDestroy {
    *
    * @remarks
    * 未保存输入指表单里还没保存的取值（改回原值就不算），以及关系页签里嵌套列表报告的同类输入与本地草稿；
-   * 判定在 `@aiao/rx-model` 的 `EntityDirtyTracker`。表单在 `change`（失焦或回车）时才提交取值。
+   * 判定在 `@aiao/rx-model` 的 `EntityDirtyTracker`。输入即算，不等失焦。
    * 保存成功、把输入交给宿主（`formSubmitted`）、取消，以及编辑目标换了（旧目标上的输入随表单一起作废）都回到 `false`；
    * 销毁时仍是 `true` 就在 `ngOnDestroy` 里补发 `false`。实体列表据此汇总成自己的 `dirtyChange`。
    */
@@ -340,14 +363,6 @@ export class EntityDetailComponent implements OnDestroy {
 
   /** 暴露草稿实体给模板（关系 tab 的 entity-list 需要） */
   readonly draftEntitySignal = signal<EntityInstance | null>(null);
-
-  /** 校验错误面板：最近一次提交的校验结果（React/Vue 同语义，US-104）。 */
-  readonly formErrors = signal<FormValidationResult | null>(null);
-  /** 保存失败原因（校验错误以外的落库错误）：属于详情控制器的保存会话，草稿一变即作废。 */
-  readonly saveError = computed<string | null>(() => {
-    const error = this.#detailSnapshot().error;
-    return error === null ? null : this.#saveErrorMessage(error);
-  });
 
   /** 父实体（草稿或已保存实例），用于关系 tab 的 entity-list */
   readonly parentEntityForRelation = computed<EntityInstance | null>(() => {
@@ -416,11 +431,6 @@ export class EntityDetailComponent implements OnDestroy {
     return fields.map(f => (f.field in fixed ? { ...f, readonly: true } : f));
   }
 
-  get displayedFormErrors(): FormValidationResult | null {
-    const errors = this.formErrors();
-    return errors ? refreshFormValidationResult(errors, this.formFieldsValue, this.modelI18n) : null;
-  }
-
   /** 表单数据：create 模式是详情控制器里的草稿（含用户输入），其余是宿主数据（已加载实例或透传） */
   get formDataValue(): EntityFormData {
     return this.isCreateMode() ? this.#detailSnapshot().form.data : this.#hostFormData();
@@ -468,7 +478,15 @@ export class EntityDetailComponent implements OnDestroy {
       relatedEntityProvider: this.relatedEntityProviderValue,
       tabs: untracked(this.tabs)
     });
-    const stopDetail = this.#detail.subscribe(() => this.#detailVersion.update(version => version + 1));
+    const stopDetail = this.#detail.subscribe((snapshot, event) => {
+      this.#detailVersion.update(version => version + 1);
+      this.#dirty.setSource(
+        'unparsed',
+        snapshot.form.fieldStates.some(state => 'rawInput' in state)
+      );
+      if (event.type === 'submitRejected') this.#settleIssueFocus(() => false);
+      else if (event.type === 'saveFailed') this.#settleIssueFocus(this.#submitFocusMoved);
+    });
     inject(DestroyRef).onDestroy(() => {
       stopDetail();
       this.#detail.dispose();
@@ -480,7 +498,7 @@ export class EntityDetailComponent implements OnDestroy {
     effect(() => this.#detail.setTabs(this.tabs()));
     // 宿主数据结构相同时不重置已有输入
     effect(() => this.#detail.form.setData(this.#hostFormData()));
-    // 编辑目标或草稿换了：开一个新会话，进行中的保存迟到的结果不再关闭对话框、发事件或写错误面板
+    // 编辑目标或草稿换了：开一个新会话，进行中的保存迟到的结果不再关闭对话框、发事件或显示错误
     let sessionTarget = untracked(this.#editTarget);
     let sessionDraft = untracked(this.draftEntitySignal);
     effect(() => {
@@ -523,6 +541,8 @@ export class EntityDetailComponent implements OnDestroy {
       const result = this.#detail.validate();
       if (!result.valid) {
         this.onValidationErrors(result);
+        const errorField = firstErrorField(this.#detail.snapshot.form);
+        if (errorField !== undefined) this.focusField(errorField);
         return;
       }
       this.#syncDraftEntity();
@@ -539,24 +559,30 @@ export class EntityDetailComponent implements OnDestroy {
     // 表单内部动作已隐藏，回车仍会提交：目标未就绪时既不能写旧实例，也不能当成透传成功
     if (this.isEditPending()) return;
     // create 模式与无实例（纯表单数据透传）保持 delegate 语义：只 emit 由宿主处理；输入交给宿主即不再算未保存
-    const inst = this.#entityInstance();
-    const guard = this.#editGuard();
-    if (this.isCreateMode() || !inst || !guard) {
+    const session = this.#editSession();
+    if (this.isCreateMode() || !session) {
       this.#dirty.reset();
       this.formSubmitted.emit(data);
       return;
     }
     if (this.#detail.snapshot.saving) return;
     // edit 模式内部保存：变更应用到已加载实例并当即落库，经详情控制器收尾，成功后关闭对话框并通知宿主。
-    // 保存期间切了目标、取消、改了草稿、换了实例或销毁：迟到的结果属于旧视图，不再关闭对话框、发事件或写错误面板
-    Object.assign(inst as Record<string, unknown>, formDataToEntityChanges(inst, data, this.formFieldsValue));
-    const writing = guard.save();
-    void saveEntityDetail(this.#detail, async () => {
-      const outcome = await writing;
-      return this.#entityInstance() === inst && this.#settleGuard(outcome);
-    })
+    // 保存期间切了目标、取消、换了实例或销毁：迟到的结果属于旧视图，不再关闭对话框、发事件或显示错误；改了草稿也不关闭
+    this.#submitFocusMoved = trackSubmitFocus();
+    const writing = session.save(data, this.formFieldsValue);
+    void saveEntityDetail(
+      this.#detail,
+      async () => {
+        // 先交结局再看会话：视图已经换掉的，失败也要抛出去供诊断
+        const written = this.#settleGuard(await writing);
+        return written && this.#editSession() === session;
+      },
+      { metadata: this.metadataValue }
+    )
       .then(outcome => {
         if (outcome !== 'saved') return;
+        session.refresh();
+        this.#hostRevision.update(revision => revision + 1);
         this.#dirty.reset();
         // 先通知再关闭：CDK 对话框关闭即销毁组件，之后的 emit 落在已销毁的 OutputRef 上（NG0953）、宿主收不到。
         this.formSubmitted.emit(data);
@@ -567,13 +593,14 @@ export class EntityDetailComponent implements OnDestroy {
 
   /** 冲突区里选定一个字段 */
   chooseConflict(field: string, choice: EntityWriteConflictChoice): void {
-    const guard = this.isCreateMode() ? this.#draftGuard() : this.#editGuard();
-    guard?.choose(field, choice);
+    this.#writeGuard()?.choose(field, choice);
     this.#conflictRevision.update(revision => revision + 1);
   }
 
   onFormCancelled(): void {
     this.#detail.cancel();
+    this.#editSession()?.cancel();
+    this.#hostRevision.update(revision => revision + 1);
     this.#cleanupDraftEntity();
     this.#dirty.reset();
     this.formCancelled.emit();
@@ -586,39 +613,42 @@ export class EntityDetailComponent implements OnDestroy {
   onFieldChanged(event: FormFieldChangeEvent): void {
     if (!structuralEqual(this.#detail.snapshot.form.data[event.field], event.value))
       this.#detail.setField(event.field, event.value);
-    this.formErrors.update(errors => revalidateFormField(errors, this.formFieldsValue, event, this.modelI18n));
     this.#dirty.recordField(event);
     this.fieldChanged.emit(event);
   }
 
   onValidationErrors(result: FormValidationResult): void {
-    this.formErrors.set(result);
     this.validationErrors.emit(result);
   }
 
   /** 外部保存按钮（create 模式）：校验 → 经详情控制器把草稿落库（或 delegate emit）→ 关闭 */
   onSave(): void {
     if (this.#detail.snapshot.saving) return;
-    const result = this.#detail.validate();
+    const result = this.#detail.form.submit();
     if (!result.valid) {
-      this.onValidationErrors(result);
+      this.onValidationErrors(result.result);
       return;
     }
     const draft = this.#draftEntity;
     const draftGuard = this.#draftGuard();
     if (!draft || !draftGuard) {
       this.#dirty.reset();
-      this.formSubmitted.emit(this.formDataValue);
+      this.formSubmitted.emit(result.data);
       this.#dialogRef?.close();
       return;
     }
+    this.#submitFocusMoved = trackSubmitFocus();
     this.#syncDraftEntity();
     const writing = draftGuard.save();
-    // 保存期间取消、换了草稿、改了草稿或销毁：迟到的结果属于旧草稿，不再清草稿、关闭对话框或写错误面板
-    void saveEntityDetail(this.#detail, async () => {
-      const outcome = await writing;
-      return this.#draftEntity === draft && this.#settleGuard(outcome);
-    })
+    // 保存期间取消、换了草稿或销毁：迟到的结果属于旧草稿，不再清草稿、关闭对话框或显示错误；改了草稿也不关闭
+    void saveEntityDetail(
+      this.#detail,
+      async () => {
+        const written = this.#settleGuard(await writing);
+        return written && this.#draftEntity === draft;
+      },
+      { metadata: this.metadataValue }
+    )
       .then(outcome => {
         if (outcome !== 'saved') return;
         this.#draftEntity = null;
@@ -648,6 +678,11 @@ export class EntityDetailComponent implements OnDestroy {
   protected requestTab(change: TabsValueChange): void {
     if (change.value !== null) this.selectTab(change.value);
     if (change.value !== this.activeTabKey()) change.cancel();
+  }
+
+  /** 定位到一个字段：切到基础页签并聚焦它的控件 */
+  protected focusField(field: string): void {
+    this.#detail.focusField(field);
   }
 
   protected onRelationDirtyChange(tabKey: string, dirty: boolean): void {
@@ -681,7 +716,7 @@ export class EntityDetailComponent implements OnDestroy {
    *
    * @remarks 目标切换或组件销毁时由 effect 清理推进代次并退订；迟到的旧结果即便写回，
    * 也因目标身份不符不会显示或被保存。查询失败只记在本目标名下，已加载的实例保留（与 Vue 端一致），
-   * 原因进错误面板。
+   * 原因进错误摘要。
    */
   #loadEditTarget(target: EditTarget, onCleanup: EffectCleanupRegisterFn): void {
     // 目标换了（或销毁）：旧目标上的输入随表单一起作废，未保存状态跟着清空；进行中的保存由详情控制器的会话作废
@@ -689,21 +724,29 @@ export class EntityDetailComponent implements OnDestroy {
     const rx = this.#rx;
     const { cls, id } = target;
     if (!rx || !cls || !id) return;
+    let loaded: Pick<EditLoad, 'instance' | 'session'> = { instance: null, session: null };
     const subscription = rx.entityManager
       .getRepository(cls)
       .get(id)
       .subscribe({
-        next: instance => this.#editLoad.set({ target, instance: instance as EntityInstance, error: null }),
+        next: result => {
+          const instance = result as EntityInstance;
+          // 同一个实例再次发射（别处存了它）：编辑会话接着用
+          if (loaded.instance !== instance) {
+            loaded.session?.leave();
+            loaded = { instance, session: instance ? new EntityEditSession(rx, instance) : null };
+          }
+          this.#editLoad.set({ target, ...loaded, error: null });
+        },
         error: (error: unknown) => {
           this.#errorHandler.handleError(error);
-          this.#editLoad.update(load => ({
-            target,
-            instance: load?.target === target ? load.instance : null,
-            error: loadErrorMessage(error)
-          }));
+          this.#editLoad.set({ target, ...loaded, error: loadErrorMessage(error) });
         }
       });
-    onCleanup(() => subscription.unsubscribe());
+    onCleanup(() => {
+      subscription.unsubscribe();
+      loaded.session?.leave();
+    });
   }
 
   /** 将表单草稿同步到草稿实体（固定外键已在宿主数据里） */
@@ -726,9 +769,18 @@ export class EntityDetailComponent implements OnDestroy {
     return settleWrite(outcome);
   }
 
-  /** 落库失败：可读原因进错误面板（不再只进 ErrorHandler，US-104）。 */
-  #saveErrorMessage(error: unknown): string {
-    return formatEntitySaveError(error, this.metadataValue, this.formFieldsValue, this.modelI18n);
+  /** 提交失败、渲染完成之后：目标由详情控制器决定；用户已把焦点移到别处就不抢，由摘要的状态区播报 */
+  #settleIssueFocus(moved: () => boolean): void {
+    afterNextRender(
+      () => {
+        const summary = this.summary();
+        if (!summary) return;
+        const target = moved() ? null : this.#detail.focusIssues();
+        if (target === 'summary') summary.focus();
+        else if (target === null) summary.announce();
+      },
+      { injector: this.#injector }
+    );
   }
 }
 

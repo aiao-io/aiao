@@ -89,13 +89,36 @@ BEGIN
 END $$;
 -- 宿主删掉再建它时，新函数默认人人能执行：每次安装都收回。宿主另外授给登录账号的（自己的策略也调用它）不动
 REVOKE ALL ON FUNCTION admin_private.host_admits_caller() FROM PUBLIC;
+-- - 绕回来又问到自己（调用了 can_read()，或读了 public.admin_* 视图）也不放行。不管它的话，会一层层嵌套到栈用完，最里面那层算作不放行；宿主写成
+--   「没有被拦下的都放行」时，它到上一层就成了放行，最后放不放行只看栈有多深。所以问宿主只经下面的 ask_host()，它执行期间带着一项设置，
+--   admitted_by_host() 一进来就看到它，便是又问到了自己：以 assert_failure 抛出，由最外面那一层接住。宿主函数里的 EXCEPTION WHEN OTHERS
+--   接不住这一种。仍可能放行的有两种：宿主（或它调用的函数）指名接住 assert_failure、plpgsql_error，或在别的语言里接住一切错误，这里就看不见；
+--   经过的函数标成 IMMUTABLE，数据库会记住算过的答案。宿主自己的策略直接调用 host_admits_caller() 时不经过这里，绕没绕回来也就认不出。
+-- 用函数自己的 SET，不用 set_config()：并行查询里不能改设置，函数自己的 SET 可以，也会带进并行进程。不能靠自己起名的设置（建这样的函数要超级
+-- 用户），所以借用只有 VACUUM 才读的一项，VACUUM 不能在函数里执行，改了它没有别的作用。也不能在调用栈（PG_CONTEXT）里找文字：那里有调用方
+-- 写得进去的内容（pg_graphql 的字段别名、绑定的参数），写进去就能让错误交到他手里。这项设置只有直接连库的会话自己改得了；那样的会话用
+-- EXPLAIN ANALYZE 本来就看得出筛掉了几行，经接口来的请求改不了它。
+CREATE OR REPLACE FUNCTION admin_private.ask_host()
+RETURNS boolean LANGUAGE sql STABLE SET search_path = '' SET vacuum_multixact_freeze_table_age = 280012 AS $$
+  SELECT admin_private.host_admits_caller()
+$$;
+REVOKE ALL ON FUNCTION admin_private.ask_host() FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE FUNCTION admin_private.admitted_by_host()
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = '' AS $$
+DECLARE
+  v_admitted pg_catalog.bool;
 BEGIN
-  RETURN coalesce(admin_private.host_admits_caller(), false);
-EXCEPTION WHEN OTHERS OR assert_failure THEN
-  RAISE LOG 'admin_private.host_admits_caller failed, the caller is not admitted: % (%)', SQLERRM, SQLSTATE;
-  RETURN false;
+  -- 与 ask_host() 的 SET 是同一个数
+  IF pg_catalog.current_setting('vacuum_multixact_freeze_table_age') = '280012' THEN
+    RAISE EXCEPTION 'it leads back to itself, read rx_team.members instead of the collaboration checks and views'
+      USING ERRCODE = 'assert_failure';
+  END IF;
+  BEGIN
+    v_admitted := admin_private.ask_host();
+  EXCEPTION WHEN OTHERS OR assert_failure THEN
+    RAISE LOG 'admin_private.host_admits_caller failed, the caller is not admitted: % (%)', SQLERRM, SQLSTATE;
+  END;
+  RETURN coalesce(v_admitted, false);
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.admitted_by_host() FROM PUBLIC, anon, authenticated;

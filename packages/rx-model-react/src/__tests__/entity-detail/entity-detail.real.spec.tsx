@@ -258,7 +258,9 @@ describe('EntityDetail（真实组件）', () => {
       expect(input.getAttribute('aria-invalid')).toBe('true');
       expect(input.getAttribute('aria-describedby')).toBe(error?.id);
     }
-    expect(container.querySelector('[data-testid="entity-detail-errors"]')).toBeNull();
+    // 两项错误：字段旁各有提示，摘要列出同样两条（US-105 AC#5）
+    const summary = container.querySelector('[data-testid="entity-detail-errors"]')!;
+    expect(summary.querySelectorAll('button')).toHaveLength(2);
 
     fireEvent.change(title, { target: { value: '第一组' } });
     expect(title.closest('fieldset')?.querySelector('[role="alert"]')).toBeNull();
@@ -277,13 +279,13 @@ describe('EntityDetail（真实组件）', () => {
 
     await waitFor(() => {
       const panel = container.querySelector('[data-testid="entity-detail-errors"]');
-      expect(panel?.textContent).toContain('保存失败：写入被拒');
+      expect(panel?.textContent).toBe('保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。');
     });
     // 对话框未关闭
     expect(container.querySelector('[data-detail-save="true"]')).toBeTruthy();
   });
 
-  it('保存失败后切语言更新界面前缀，保留引擎错误原文', async () => {
+  it('保存失败后切语言更新整句提示，引擎错误原文不上界面', async () => {
     const runtime = new I18n({
       locale: 'zh-Hans',
       catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
@@ -298,10 +300,14 @@ describe('EntityDetail（真实组件）', () => {
     vi.spyOn(repoOf(), 'create').mockRejectedValueOnce(new Error('写入被拒'));
     fireEvent.click(view.getByRole('button', { name: '保存' }));
     // ui-sdk 会在 body 注入 role="alert" 的读屏播报容器，错误区须按 testid 定位
-    await waitFor(() => expect(view.getByTestId('entity-detail-errors').textContent).toContain('保存失败：写入被拒'));
+    await waitFor(() =>
+      expect(view.getByTestId('entity-detail-errors').textContent).toBe(
+        '保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。'
+      )
+    );
     await act(() => runtime.setLocale('en'));
-    expect(view.getByTestId('entity-detail-errors').textContent).toContain('Save failed: 写入被拒');
-    expect(view.getByTestId('entity-detail-errors').textContent).not.toContain('保存失败');
+    expect(view.getByTestId('entity-detail-errors').textContent).toContain('Save failed. Try again.');
+    expect(view.getByTestId('entity-detail-errors').textContent).not.toContain('写入被拒');
     view.unmount();
     runtime.destroy();
   });

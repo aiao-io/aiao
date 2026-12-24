@@ -106,7 +106,7 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 |                                 5000 | 161 ms |       383 ms |  650 ms |                  13 MB |
 | 10000（全部主干记录，请求 1.44 MiB） | 453 ms |       859 ms | 1423 ms |                  48 MB |
 
-上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（工作树一次把整棵工作树形成一个版本，客户端无法拆分）。交换格式下的复测（2026-11-18，[结果](../../requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
+上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（当时整棵工作树总是形成一个版本，客户端不拆分）。交换格式下的复测（2026-11-18，[结果](../../requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
 
 ## 装进别的仓库
 
@@ -158,6 +158,8 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 从早先的版本升级：那时给宿主的 `admin_*` 视图也挂了拒写触发器，重装时摘掉。视图归别的角色所有、安装的连接摘不掉时，安装停下并列出每个视图要由所有者执行的 `DROP TRIGGER` 语句，执行之后再装一次。
 
+装回早先的版本：0.0.31 之前的文件还没有收回审计表序列的权限，先执行 `GRANT USAGE, SELECT, UPDATE ON SEQUENCE public.admin_audit_seq_seq TO anon, authenticated;` 再装，否则核对报 `lost USAGE, SELECT, UPDATE on admin_audit_seq_seq` 并停下。之后再升级时会重新收回。
+
 宿主自己的行级权限也读 `rx_caller_grants()`，所以宿主模式照平台默认：登录就有自己的个人分区，不论邮箱有没有确认；访客能执行、得到空。协作包的两种作用域（`team:<团队>` 与 `team:<团队>:app:<应用>`）仍只交给邮箱已确认的成员。独占一个库时更严：邮箱没确认的账号什么都得不到，访客不能执行。
 
 **准入**：除了是成员，还要看账号有没有停用、令牌是不是给本应用的，就把默认放行的 `admin_private.host_admits_caller()` 换成自己的判断。不放行的账号读不到工作台，看不到发给他的邀请（协作包的与平台的 `rx_team_invitation_preview()` 都一样），也不能动成员与邀请；个人分区不受影响。重装保留宿主的版本：
@@ -169,11 +171,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 ```
 
-这个函数要遵守五条：
+这个函数要遵守八条：
 
 - 只有答 `true` 才放行，`false`、`NULL` 与抛错都不放行。
 - 不放行就答 `false`，不要抛错：错误不会交给调用者，只写进数据库日志（`admin_private.host_admits_caller failed`）。成员突然什么都读不到时，先查这条日志。
-- 要看成员就读 `rx_team.members`，不要读 `admin_private.memberships`，也不要调用 `caller_verified()`、`can_read()`、`can_manage()` 与 `rx_caller_grants()`：它们会回头问这个函数，结果谁都不放行。
+- 要看成员就读 `rx_team.members`。不要调用 `caller_verified()`、`can_read()`、`can_manage()` 与 `rx_caller_grants()`，也不要读协作包的 `public.admin_*` 视图，经自己的函数或视图转到它们也不行：它们会回头问这个函数，结果谁都不放行。`admin_private.memberships`、`caller_can_read()` 与 `caller_can_manage()` 不会回头问，但它们是协作包内部的，也不要直接用。安装会照各自的定义逐层查，查到就停下，并写出是准入函数里的哪一个名字。它只看提到的名字：你自己的别名、列或变量恰好与协作包的视图或函数同名而被拦下时，换个名字即可。
+- 查不出来的要自己留意，例如：用 `EXECUTE` 拼出来执行的 SQL、`U&"…"` 写法的名字、有几个同名重载的函数、函数体里自己改 `search_path` 之后没写模式的名字、经运算符或参数默认值调用的函数、SQL 与 plpgsql 之外的语言写的函数，以及表上的行级策略。这些装得上，读取时一绕回来就报错、按不放行处理，原因写在同一条数据库日志里。
+- 不要把这个错误接住：准入函数和它调用的函数里不要写 `EXCEPTION WHEN assert_failure`、`WHEN plpgsql_error`，也不要用别的语言接住一切错误（`WHEN OTHERS` 接不住它，可以写）。接住之后协作包就不知道绕回来过，该拦下的人可能被放行。自己的函数只要用到协作包的函数或视图，也不要标成 `IMMUTABLE` 或 `PARALLEL SAFE`：标成 `IMMUTABLE` 时数据库会记住算过的答案，同样可能放行。
+- 你自己的表也要按准入挡人时，策略里调用 `admin_private.caller_verified()`（它另要邮箱已确认，登录账号都能执行），不要直接调用这个函数：绕回来时不放行，只在经协作包问它的时候有效。
 - 声明为 `STABLE`。读一次投影问它一次，不随行数增加；带总数的读取（`Prefer: count=exact`）与审核收件箱问两次。
 - 要快，并认得任何登录账号，不只是成员：登录但不是成员的人读投影时也会问到它。一个请求把几个投影嵌在一起读时，问它几次由数据库的执行计划定；它很慢的话，别人能从用时猜出有没有某一行。
 
@@ -311,14 +316,20 @@ setBasePath('/admin/');
 
 脚本激活之后，协作页面把已加载的资源交给它缓存，并等它应答：
 
-- **消息**：`{ type: 'cache-shell', urls, version }`。`urls` 是资源的完整地址，没有筛过，接口请求与别的来源也在其中，只挑自己的静态资源；页面文档不在其中，要自己加上。`version` 是应用版本，按页面上 `<script type="module" src>` 的地址算，发布后入口脚本换了文件名它就变；入口不是这种脚本时它一直不变，要自己区分版本。
-- **应答**：都写进缓存之后发 `event.ports[0].postMessage({ ok: true })`，取不到或写不进时发 `{ ok: false }`。
-- **时限**：每条消息 30 秒。自己取资源也要设时限，短于 30 秒：消息是一条接一条做的，一个没有答复的请求会挡住后面所有的。
-- **次数**：打开一次协作页面会收到不止一条，版本相同，有的只带后来加载的脚本。往这一版的缓存里加，不要先清空它。
+- **消息**：`{ type: 'cache-shell', urls, version }`。`urls` 是资源的完整地址，没有筛过，接口请求与别的来源也在其中，只挑自己的静态资源；页面文档不在其中，要自己加上。`version` 是应用版本，按页面上 `<script type="module" src>` 的地址算，发布后入口脚本换了文件名它就变；页面上没有这种脚本时它一直是 `app-811c9dc5`，要自己区分版本。
+- **应答**：页面文档、脚本、样式与 wasm 都写进缓存之后发 `event.ports[0].postMessage({ ok: true })`，取不到或写不进时发 `{ ok: false }`。
+- **时限**：页面等应答 30 秒，到时提示失败；脚本可以接着做完，下次打开就能离线。自己取资源也要设时限，按「多久没有进展」算、短于 30 秒（示例是 25 秒没有新的答复或内容）：消息是一条接一条做的，一个没有答复的请求会挡住后面所有的；按总时长算，连接慢的设备每次都做不完。
+- **次数**：打开一次协作页面会收到不止一条，版本相同，有的只带后来加载的脚本、样式与 wasm。往这一版的缓存里加，不要先清空它。
 - **先后**：一条做完再做下一条。发布之后新旧两个版本的页面会同时发来，交错着做会互相删掉对方的缓存，两边却都应答成功。
-- **资源**：都取到了才写。不少服务器对不存在的文件答 200 和页面文档，`content-type` 是 `text/html` 的不能当脚本存，按取不到处理。图标与字体取不到的跳过，不算失败：浏览器会自己请求 `/favicon.ico`，它也在 `urls` 里，应用未必有这个文件。
-- **页面文档**：每次都取，它引用的模块脚本都在这一版的缓存里才存，脚本的相对地址按文档的 `<base href>` 解析。发布前后取到的可能是另一版的文档，与这一版的脚本配不上，离线打开是空白的。一份都没存下时应答失败，也不要删别的版本。平时打开页面取到的文档不要存，它的脚本可能还没取到。一个模块脚本都没有的多半是维护页，不要拿它换掉已存的。
-- **样式表**：只改了样式的发布，脚本与版本都没变。新文档引用的样式表不在缓存里就一起取下来，取不到就留着已存的文档。
+- **资源**：都取到了才写。不少服务器对不存在的文件答 200 和页面文档，`content-type` 是 `text/html` 的不能当脚本存，按取不到处理。图标与字体不能影响结果：先存完别的、应答之后再一个一个补，取不到、没有答复或写不进都不管；一起取时，几个没有答复的会占满连接，后面的消息取不到东西。浏览器会自己请求 `/favicon.ico`，它也在 `urls` 里，应用未必有这个文件。
+- **页面文档**：每次都取，它引用的脚本与样式表都在这一版的缓存里才存，相对地址按文档的 `<base href>` 解析。配不上时留着这一版已存的那份；一份都没有时应答失败，只删这条消息新建的那一版，别的版本留着。平时打开页面取到的文档不要存，它的脚本可能还没取到。
+  - 缺模块脚本：发布前后取到的可能是另一版的文档，与这一版的脚本配不上，离线打开是空白的。
+  - 没有 `<script type="module" src>`，而 `version` 不是 `app-811c9dc5`：交来清单的页面有这种脚本，取到的却没有，是另一版的文档或维护页，算配不上，新版本第一次来缓存时也一样。
+  - 没有，`version` 也是 `app-811c9dc5`：应用的入口就不是这种脚本，版本一直不变，每次都要换上新的文档。这样的应用分不出维护页，维护时答 503，不要答 200。发布之后还开着的旧页面也会换上新的文档，新版本按需加载的脚本要等打开一次新页面才缓存。入口写在页面里的（内联的模块脚本，或内联的 `import()`），脚本地址查不出来：这时应答照样成功，离线打开却是空白的，直到联网打开一次新版；用下面的示例还要再进一次协作页面。
+  - 文档里没有，运行时才插入 `<script type="module" src>` 的（加载器、统计、小组件）：`version` 按插入之后的页面算，取到的文档总是配不上，每次都应答失败。要离线可用，就把模块入口直接写进文档。
+  - 缺普通脚本或样式表：只改了它们的发布，版本没变。随文档一起取下来，取不到就算配不上。
+  - 写在 `<script>` 正文里的标签（例如 `document.write` 要写的）与注释掉的都不算引用。
+- **按请求存的资源**：示例只存 `urls` 里的。自己的脚本还按请求存时，写进最新的、已经有页面文档的那一版，不要写进正在存的那一版：它没存成被删掉时，别的标签页刚存的会一起丢。
 - **查找**：离线时查缓存带上 `ignoreVary`，否则服务器给脚本加了 `Vary: Origin` 时找不到，页面打开是空白的。
 
 脚本不应答或应答失败时，协作页面显示「离线页面缓存失败：离线时可能打不开页面，在线使用不受影响」，下次打开协作页面再试。已有的脚本（例如 Workbox 生成的）自己缓存了全部产物时，加上消息处理、确认缓存完成后应答即可；不想接这条消息就给 `offlineShell: false`，自己注册脚本。
@@ -334,41 +345,84 @@ const byAddress = { ignoreVary: true };
 // 图标与字体缺了页面照样能用
 const optional = url => /\.(woff2?|ico)$/.test(url);
 
-// 都取到了才写；不存在的文件，服务器可能答 200 和页面文档
-async function cacheAssets(cache, urls, signal) {
-  const answers = await Promise.all(
-    urls.map(async url => {
-      try {
-        const response = await fetch(url, { signal });
-        const page = /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
-        if (!response.ok || page) throw new Error(`${url}: ${response.status} is not the asset`);
-        return [url, new Response(await response.blob(), response)];
-      } catch (error) {
-        if (optional(url)) return null;
-        throw error;
-      }
-    })
-  );
-  await Promise.all(answers.filter(Boolean).map(([url, response]) => cache.put(url, response)));
+// 交给 work 一个取地址的函数。来一个答复、来一段内容都重新计时，连续 25 秒没有进展就全部中止；不按总时长算，连接慢的也存得完
+async function download(work) {
+  const controller = new AbortController();
+  let timer;
+  const progress = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), 25_000);
+  };
+  const transform = (chunk, stream) => {
+    progress();
+    stream.enqueue(chunk);
+  };
+  const get = async (url, init) => {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    progress();
+    const content = await new Response(response.body?.pipeThrough(new TransformStream({ transform }))).blob();
+    // 重新包一份：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
+    return new Response(content, response);
+  };
+  progress();
+  try {
+    return await work(get);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 
-// 页面文档引用的、归自己缓存的模块脚本与样式表，地址按 <base href> 解析，注释掉的不算
+// 不存在的文件，服务器可能答 200 和页面文档
+async function load(get, url) {
+  const response = await get(url);
+  const page = /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+  if (!response.ok || page) throw new Error(`${url}: ${response.status} is not the asset`);
+  return response;
+}
+
+// 都取到了才写
+async function cacheAssets(cache, urls) {
+  const answers = await download(get => Promise.all(urls.map(async url => [url, await load(get, url)])));
+  await Promise.all(answers.map(([url, response]) => cache.put(url, response)));
+}
+
+// 取到一个存一个，取不到、没有答复或写不进的都不管；一个做完再取下一个，没有答复的不会占满连接
+async function cacheOptional(cache, urls) {
+  for (const url of urls) {
+    await download(async get => cache.put(url, await load(get, url))).catch(() => undefined);
+  }
+}
+
+const isModule = tag => /^<script\b.*\stype=["']?module\b/is.test(tag);
+const isClassic = tag =>
+  /^<script\b/i.test(tag) &&
+  !/\snomodule\b/i.test(tag) &&
+  !/\stype=["']?(?!(text|application)\/javascript\b)[^"'\s>]/i.test(tag);
+const isStylesheet = tag => /^<link\b.*\srel=["']?stylesheet\b/is.test(tag);
+
+// 页面文档引用的、归自己缓存的脚本与样式表，地址按 <base href> 解析；modular 是有没有 <script type="module" src>，不论归谁缓存
 const references = html => {
-  // 注释整段匹配掉，里面的标签就不会再单独匹配到
-  const tags = [...html.matchAll(/<!--[\s\S]*?--!?>|<(?:base|script|link)\b[^>]*>/gi)].map(([tag]) => tag);
+  // 注释与脚本的正文整段匹配掉，里面的标签（例如 document.write 要写的）就不会再单独匹配到；只留开头的标签
+  const elements = /<!--[\s\S]*?--!?>|<script\b[^>]*>(?:[\s\S]*?<\/script\b[^>]*>)?|<(?:base|link)\b[^>]*>/gi;
+  const tags = [...html.matchAll(elements)].map(([element]) => element.slice(0, element.indexOf('>') + 1));
   const values = (kind, address) =>
     tags
-      .filter(tag => kind.test(tag))
+      .filter(tag => kind(tag))
       .map(tag => address.exec(tag)?.[1])
       .filter(Boolean);
-  const base = new URL(values(/^<base\b/i, /\shref=["']?([^"'\s>]+)/i)[0] ?? '', shell);
+  const source = /\ssrc=["']?([^"'\s>]+)/i;
+  const target = /\shref=["']?([^"'\s>]+)/i;
+  const base = new URL(values(tag => /^<base\b/i.test(tag), target)[0] ?? '', shell);
   const addresses = (kind, address) =>
     values(kind, address)
+      .filter(value => URL.canParse(value, base))
       .map(value => new URL(value, base).href)
       .filter(cacheable);
   return {
-    scripts: addresses(/^<script\b.*\stype=["']?module\b/is, /\ssrc=["']?([^"'\s>]+)/i),
-    styles: addresses(/^<link\b.*\srel=["']?stylesheet\b/is, /\shref=["']?([^"'\s>]+)/i)
+    modular: values(isModule, source).length > 0,
+    modules: addresses(isModule, source),
+    others: [...addresses(isClassic, source), ...addresses(isStylesheet, target)]
   };
 };
 
@@ -377,37 +431,50 @@ async function missingFrom(cache, urls) {
   return urls.filter((_, index) => !found[index]);
 }
 
-async function cacheDocument(cache, signal) {
-  const response = await fetch(shell, { cache: 'no-cache', signal });
+const versions = async () => (await caches.keys()).filter(name => name.startsWith(PREFIX));
+
+// 页面上没有 <script type="module" src> 时交来的版本
+const UNVERSIONED = 'app-811c9dc5';
+
+async function cacheDocument(cache, version) {
+  const response = await download(get => get(shell, { cache: 'no-cache' }));
   if (!response.ok) throw new Error(`${shell}: ${response.status}`);
-  const { scripts, styles } = references(await response.clone().text());
-  const stored = await cache.match(shell, byAddress);
+  const { modular, modules, others } = references(await response.clone().text());
   try {
     // 另一版的文档，或者不是应用的页面（例如维护页）
-    if ((await missingFrom(cache, scripts)).length || (stored && !scripts.length))
+    if ((await missingFrom(cache, modules)).length || (!modular && version !== UNVERSIONED))
       throw new Error('The page document belongs to another release');
-    await cacheAssets(cache, await missingFrom(cache, styles), signal);
+    await cacheAssets(cache, await missingFrom(cache, others));
   } catch (error) {
     // 留着已存的那份，一份都没有才算失败
-    if (stored) return;
+    if (await cache.match(shell, byAddress)) return;
     throw error;
   }
-  // 重新包一份再存：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
-  await cache.put(shell, new Response(response.body, response));
+  await cache.put(shell, response);
 }
 
 async function cacheShell({ urls, version }) {
   const current = PREFIX + version;
+  const existed = (await versions()).includes(current);
   const cache = await caches.open(current);
-  // 到时就算失败，早于页面等应答的 30 秒
-  const signal = AbortSignal.timeout(25_000);
-  await cacheAssets(cache, urls.filter(cacheable), signal);
-  await cacheDocument(cache, signal);
-  const stale = (await caches.keys()).filter(name => name.startsWith(PREFIX) && name !== current);
+  const wanted = urls.filter(cacheable);
+  try {
+    await cacheAssets(
+      cache,
+      wanted.filter(url => !optional(url))
+    );
+    await cacheDocument(cache, version);
+  } catch (error) {
+    // 只删这条消息新建的，别的版本留着
+    if (!existed) await caches.delete(current);
+    throw error;
+  }
+  const stale = (await versions()).filter(name => name !== current);
   await Promise.all(stale.map(name => caches.delete(name)));
+  return () => cacheOptional(cache, wanted.filter(optional));
 }
 
-// 一条做完再做下一条
+// 一条做完再做下一条；图标与字体在应答之后补，不排在队里
 let turn = Promise.resolve();
 self.addEventListener('message', event => {
   if (event.data?.type !== 'cache-shell') return;
@@ -415,7 +482,10 @@ self.addEventListener('message', event => {
   turn = turn
     .then(() => cacheShell(event.data))
     .then(
-      () => answer(true),
+      addOptional => {
+        answer(true);
+        event.waitUntil(addOptional());
+      },
       error => {
         console.error(error);
         answer(false);

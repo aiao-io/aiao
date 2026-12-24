@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { closeMobileDrawer, openSearch } from '../support/collaboration.js';
 import { enterWorkbench } from '../support/index.js';
 import {
@@ -8,13 +9,27 @@ import {
   expectFilteredCount,
   expectListEmpty,
   expectListHasRows,
+  expectListValues,
   fillField,
   gotoWorkbench,
   openApp,
   openCreateDialog,
+  openRecord,
   selectRelationOption,
   test
 } from './app-support.js';
+
+const NAME_TAKEN = '分类名已存在，请使用其他分类名。';
+
+/** 重名被拒：提示关联在「分类名」控件上，控件带出错标记并获得焦点，输入保留；只有这一项，不另出摘要。 */
+async function expectNameTaken(page: Page, value: string): Promise<void> {
+  const name = page.getByRole('group', { name: '分类名' }).getByRole('textbox');
+  await expect(name).toHaveAccessibleDescription(NAME_TAKEN);
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue(value);
+  await expect(page.getByTestId('entity-detail-errors')).toHaveCount(0);
+}
 
 /**
  * US-526 工作台闭环的组合验收（domain/ 目录硬约束的领域测试应用）：
@@ -102,27 +117,123 @@ test.describe('模型驱动数据工作台', () => {
     await expectListEmpty(page);
   });
 
-  test('资产分类重名时保留输入，改名后可以保存', async ({ page, workbench }) => {
+  test('资产分类重名：提示在「分类名」下并获得焦点，输入保留，改名后保存（US-105）', async ({ page, workbench }) => {
     await openApp(page, workbench, '/entities/assets/AssetCategory');
     await createCategory(page, '办公设备');
     await openCreateDialog(page);
     const name = await fillField(page, '分类名', '办公设备');
     const description = await fillField(page, '说明', '补充说明');
     const save = page.getByRole('button', { name: '保存', exact: true });
-    const error = page.getByTestId('entity-detail-errors');
-
     await save.click();
-
-    await expect(error).toHaveText('保存失败：分类名已存在，请修改后重试。');
-    await expect(name).toHaveValue('办公设备');
+    await expectNameTaken(page, '办公设备');
     await expect(description).toHaveValue('补充说明');
 
+    await description.fill('改了别的字段');
+    await expect(name, '改无关字段不清除').toHaveAccessibleDescription(NAME_TAKEN);
     await name.fill('网络设备');
-    await expect(error).toHaveCount(0);
+    await expect(name).not.toHaveAttribute('aria-invalid', 'true');
     await save.click();
     await expect(page.getByRole('tab', { name: '基本信息' })).toHaveCount(0);
-    await expectListHasRows(page, { name: '办公设备' });
-    await expectListHasRows(page, { name: '网络设备', description: '补充说明' });
+    await expectListHasRows(page, { name: '网络设备', description: '改了别的字段' });
+    await expectListValues(page, 'name', ['办公设备', '网络设备']);
+  });
+
+  test('带新资产一起新增的分类重名：停在关系页签保存也回到「分类名」，改名后一起保存（US-105）', async ({
+    page,
+    workbench
+  }) => {
+    await openApp(page, workbench, '/entities/assets/AssetCategory');
+    await createCategory(page, '办公设备');
+    await openCreateDialog(page);
+    await fillField(page, '分类名', '办公设备');
+    const dialogs = page.locator('.entity-detail-dialog');
+    const category = dialogs.first();
+    await category.getByRole('tab', { name: '资产', exact: true }).click();
+    await category.getByRole('button', { name: '+ 新增', exact: true }).click();
+    await expect(dialogs).toHaveCount(2);
+    await dialogs.last().getByRole('group', { name: '名称' }).getByRole('textbox').fill('笔记本');
+    await dialogs.last().getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialogs).toHaveCount(1);
+
+    await category.getByRole('button', { name: '保存', exact: true }).click();
+    await expectNameTaken(page, '办公设备');
+    await fillField(page, '分类名', '网络设备');
+    await category.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialogs).toHaveCount(0);
+    await expectListValues(page, 'name', ['办公设备', '网络设备']);
+    await gotoWorkbench(page, '/entities/assets/Asset');
+    await expectListValues(page, 'name', ['笔记本']);
+  });
+
+  test('编辑时改成已有的分类名：提示在「分类名」下，取消后两条记录都不变，换个名称可以保存（US-105）', async ({
+    page,
+    workbench
+  }) => {
+    await openApp(page, workbench, '/entities/assets/AssetCategory');
+    await createCategory(page, '办公设备');
+    await createCategory(page, '家具');
+    await openRecord(page, 'name', '分类名', '家具');
+    const save = page.getByRole('button', { name: '保存', exact: true });
+    await fillField(page, '分类名', '办公设备');
+    await save.click();
+    await expectNameTaken(page, '办公设备');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.getByRole('tab', { name: '基本信息' })).toHaveCount(0);
+    await expectListValues(page, 'name', ['办公设备', '家具']);
+
+    await openRecord(page, 'name', '分类名', '家具');
+    await fillField(page, '分类名', '办公家具');
+    await save.click();
+    await expect(page.getByRole('tab', { name: '基本信息' })).toHaveCount(0);
+    await expectListValues(page, 'name', ['办公设备', '办公家具']);
+  });
+
+  test('两个标签页先后保存同一个分类名：后保存的在字段旁提示，列表里只有一条（US-105）', async ({
+    page,
+    workbench
+  }) => {
+    await openApp(page, workbench, '/entities/assets/AssetCategory');
+    const other = await page.context().newPage();
+    await gotoWorkbench(other, '/entities/assets/AssetCategory');
+    for (const tab of [page, other]) {
+      await openCreateDialog(tab);
+      await fillField(tab, '分类名', '办公设备');
+    }
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(page.getByRole('tab', { name: '基本信息' })).toHaveCount(0);
+    await other.getByRole('button', { name: '保存', exact: true }).click();
+    await expectNameTaken(other, '办公设备');
+    await expectListValues(other, 'name', ['办公设备']);
+
+    await fillField(other, '分类名', '网络设备');
+    await other.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(other.getByRole('tab', { name: '基本信息' })).toHaveCount(0);
+    for (const tab of [page, other]) await expectListValues(tab, 'name', ['办公设备', '网络设备']);
+    await other.close();
+  });
+
+  test('离开字段引出的错误不会让「保存」点空：一次点击就提交，修正后一次点击就保存（US-105）', async ({
+    page,
+    workbench
+  }) => {
+    await openApp(page, workbench, '/entities/assets/AssetCategory');
+    await openCreateDialog(page);
+    const name = page.getByRole('group', { name: '分类名' }).getByRole('textbox');
+    const save = page.getByRole('button', { name: '保存', exact: true });
+    // 按下时「分类名」失去焦点；错误要等松开才揭示，否则撑开的布局会把按钮从指针下挪走
+    await name.focus();
+    await save.hover();
+    await page.mouse.down();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(name).not.toHaveAttribute('aria-invalid', 'true');
+    await page.mouse.up();
+    await expect(name).toHaveAccessibleDescription('分类名 是必填项');
+    await expect(name).toBeFocused();
+
+    await name.fill('办公设备');
+    await save.click();
+    await expect(page.getByRole('tab', { name: '基本信息' })).toHaveCount(0);
+    await expectListValues(page, 'name', ['办公设备']);
   });
 
   test('AC#2/#5 录入关联实体、详情显示关联字段、编辑与删除', async ({ page, workbench }) => {
@@ -291,7 +402,7 @@ test.describe('模型驱动数据工作台', () => {
     await create.click();
     await categoryName.fill('打印设备');
     await saveCategory.click();
-    await expect(categoryDialog.getByText(/保存失败/)).toBeVisible();
+    await expect(categoryName).toHaveAccessibleDescription(NAME_TAKEN);
     await expect(categoryName).toHaveValue('打印设备');
     await categoryDialog.getByRole('button', { name: '取消', exact: true }).click();
     await expect(categoryDialog).toBeHidden();

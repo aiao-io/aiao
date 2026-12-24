@@ -1,14 +1,19 @@
+import { I18n } from '@aiao/rx-i18n';
+import { provideI18n } from '@aiao/rx-i18n-vue';
 import {
   createEntityFormController,
+  modelEnMessages,
+  modelMessages,
   type EntityFormData,
   type FormFieldChangeEvent,
   type FormFieldConfig,
+  type FormFieldValidationError,
   type FormValidationResult,
   type RelatedEntityItem
 } from '@aiao/rx-model';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { nextTick, ref } from 'vue';
+import { defineComponent, h, nextTick, ref, shallowRef } from 'vue';
 import EntityForm from '../../entity-form/EntityForm.vue';
 
 /**
@@ -345,7 +350,7 @@ describe('EntityForm（真实组件）', () => {
     expect(vm.formData['tags']).toEqual(['a', 'b']);
   });
 
-  it('解析失败的输入作废，提交仍按最近合法值进行', () => {
+  it('解析失败的输入留在控件里，提交被挡住', () => {
     const { vm, formSubmitted, validationErrors } = render();
 
     vm.onFieldChange(
@@ -354,8 +359,8 @@ describe('EntityForm（真实组件）', () => {
     );
     vm.onSubmit();
 
-    expect(validationErrors()).toHaveLength(1);
-    expect(formSubmitted()).toEqual([DATA]);
+    expect(validationErrors()).toHaveLength(2);
+    expect(formSubmitted()).toEqual([]);
   });
 });
 
@@ -790,5 +795,189 @@ describe('EntityForm 接宿主的表单控制器（US-403 AC#14）', () => {
 
     wrapper.unmount();
     expect(() => controller.setField('name', 'after')).not.toThrow();
+  });
+});
+
+// ── 字段错误（US-105） ─────────────────────────────────────────────────────
+
+describe('EntityForm 字段错误（US-105）', () => {
+  const ERROR_FIELDS: FormFieldConfig[] = [
+    { field: 'name', displayName: '名称', type: 'string', required: true },
+    { field: 'code', displayName: '编码', type: 'string', required: true },
+    { field: 'tags', displayName: '标签', type: 'stringArray' },
+    { field: 'meta', displayName: '元数据', type: 'json' },
+    { field: 'count', displayName: '数量', type: 'integer' }
+  ];
+
+  // ── 端内装配：以下几个函数之后的用例三端逐字相同 ─────────────────────────────
+
+  const mountForm = (data: EntityFormData, options: { fieldErrors?: FormFieldValidationError[]; i18n?: I18n } = {}) => {
+    const validationErrors: FormValidationResult[] = [];
+    const formSubmitted: EntityFormData[] = [];
+    const fieldChanged: FormFieldChangeEvent[] = [];
+    const fieldErrors = shallowRef(options.fieldErrors);
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          if (options.i18n) provideI18n(options.i18n);
+          return () =>
+            h(EntityForm, {
+              fields: ERROR_FIELDS,
+              data,
+              mode: 'create',
+              fieldErrors: fieldErrors.value,
+              onFieldChanged: (event: FormFieldChangeEvent) => fieldChanged.push(event),
+              onFormSubmitted: (value: EntityFormData) => formSubmitted.push(value),
+              onValidationErrors: (result: FormValidationResult) => validationErrors.push(result)
+            });
+        }
+      }),
+      { attachTo: document.body }
+    );
+    return {
+      host: wrapper.element.parentElement!,
+      validationErrors,
+      formSubmitted,
+      fieldChanged,
+      setFieldErrors: async (next: FormFieldValidationError[]) => {
+        fieldErrors.value = next;
+        await settle();
+      }
+    };
+  };
+
+  const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
+  const switchToEnglish = (i18n: I18n): Promise<void> => i18n.setLocale('en');
+
+  const type = async (target: HTMLInputElement, value: string): Promise<void> => {
+    target.value = value;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+  };
+
+  const submit = async (host: HTMLElement): Promise<void> => {
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+  };
+
+  // ── 用例 ─────────────────────────────────────────────────────────────────
+
+  const control = (host: HTMLElement, field: string): HTMLInputElement =>
+    host.querySelector<HTMLInputElement>(`[data-field="${field}"] :is(input, textarea)`)!;
+  const hints = (host: HTMLElement, field: string): string[] => [
+    ...[...host.querySelectorAll<HTMLElement>(`[data-field="${field}"] [role="alert"] > *`)].map(
+      item => item.textContent?.trim() ?? ''
+    )
+  ];
+
+  it('AC#15 不传 fieldErrors 也显示自己的校验错误，提交失败聚焦第一个出错字段', async () => {
+    const { host, formSubmitted, validationErrors } = mountForm({ name: '', code: '' });
+    expect(hints(host, 'name')).toEqual([]);
+    await submit(host);
+
+    expect(hints(host, 'name')).toEqual(['名称 是必填项']);
+    expect(hints(host, 'code')).toEqual(['编码 是必填项']);
+    expect(control(host, 'name').getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(control(host, 'name'));
+    expect(formSubmitted).toEqual([]);
+    expect(validationErrors).toHaveLength(1);
+
+    await type(control(host, 'name'), '甲');
+    expect(hints(host, 'name')).toEqual([]);
+    expect(hints(host, 'code')).toEqual(['编码 是必填项']);
+  });
+
+  it('AC#15 宿主传入的与自己校验出的合并：同一字段多条全显示，文案相同只留一条', async () => {
+    const { host } = mountForm(
+      { name: '', code: '01' },
+      {
+        fieldErrors: [
+          { field: 'name', message: '名称 是必填项' },
+          { field: 'name', message: '名称不能用旧编号' },
+          { field: 'code', message: '编码已停用' }
+        ]
+      }
+    );
+    expect(hints(host, 'name')).toEqual(['名称 是必填项', '名称不能用旧编号']);
+    await submit(host);
+    expect(hints(host, 'name')).toEqual(['名称 是必填项', '名称不能用旧编号']);
+    expect(hints(host, 'code')).toEqual(['编码已停用']);
+  });
+
+  it('AC#14 宿主把旧校验结果传回来，切换语言后不出现两条', async () => {
+    const i18n = new I18n({
+      locale: 'zh-Hans',
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
+    });
+    const { host, validationErrors, setFieldErrors } = mountForm({ name: '', code: '01' }, { i18n });
+    await submit(host);
+    await setFieldErrors(validationErrors[0]!.errors);
+    expect(hints(host, 'name')).toEqual(['名称 是必填项']);
+    await switchToEnglish(i18n);
+    await settle();
+    expect(hints(host, 'name')).toEqual(['名称 is required']);
+    i18n.destroy();
+  });
+
+  it('文本控件逐键解析，回显用户打的原文', async () => {
+    const { host, fieldChanged } = mountForm({ name: '甲', code: '01', tags: ['a'] });
+    await type(control(host, 'tags'), 'a,');
+    expect(control(host, 'tags').value, '逗号被吞掉就输不进第二项').toBe('a,');
+    await type(control(host, 'tags'), 'a, b');
+    expect(control(host, 'tags').value).toBe('a, b');
+    expect(fieldChanged.at(-1)).toMatchObject({ field: 'tags', value: ['a', 'b'] });
+  });
+
+  it('没通过解析的输入留在控件里并挡住提交，改对后照常提交', async () => {
+    const { host, formSubmitted } = mountForm({ name: '甲', code: '01', meta: { theme: 'dark' } });
+    await type(control(host, 'meta'), '{"bad');
+    expect(control(host, 'meta').value).toBe('{"bad');
+    expect(hints(host, 'meta'), '还在输入时不提示').toEqual([]);
+    await submit(host);
+    expect(hints(host, 'meta')).toEqual(['元数据 JSON 格式不正确']);
+    expect(formSubmitted).toEqual([]);
+    expect(document.activeElement).toBe(control(host, 'meta'));
+
+    await type(control(host, 'meta'), '{"ok":1}');
+    expect(hints(host, 'meta')).toEqual([]);
+    await submit(host);
+    expect(formSubmitted).toEqual([{ name: '甲', code: '01', meta: { ok: 1 } }]);
+  });
+
+  it('整数框输入小数后离开：吸附成整数，错误清掉，照常保存', async () => {
+    const { host, formSubmitted } = mountForm({ name: '甲', code: '01', count: 5 });
+    control(host, 'count').focus();
+    await type(control(host, 'count'), '5.2');
+    expect(control(host, 'count').value, '还在输入时不改写文字').toBe('5.2');
+    control(host, 'code').focus();
+    await settle();
+    expect(control(host, 'count').value).toBe('5');
+    expect(hints(host, 'count'), '框里已经是整数，还在报错').toEqual([]);
+    await submit(host);
+    expect(formSubmitted).toEqual([{ name: '甲', code: '01', count: 5 }]);
+  });
+
+  it('整数框输入小数后只删掉小数部分：错误清掉，照常保存', async () => {
+    const { host, formSubmitted } = mountForm({ name: '甲', code: '01', count: 5 });
+    control(host, 'count').focus();
+    await type(control(host, 'count'), '5.2');
+    await submit(host);
+    expect(hints(host, 'count')).toHaveLength(1);
+    expect(formSubmitted).toEqual([]);
+    await type(control(host, 'count'), '5');
+    expect(hints(host, 'count')).toEqual([]);
+    await submit(host);
+    expect(formSubmitted).toEqual([{ name: '甲', code: '01', count: 5 }]);
+  });
+
+  it('AC#2 失焦揭示该字段的错误，但不发 validationErrors', async () => {
+    const { host, validationErrors } = mountForm({ name: '', code: '' });
+    control(host, 'name').focus();
+    await settle();
+    control(host, 'code').focus();
+    await settle();
+    expect(hints(host, 'name')).toEqual(['名称 是必填项']);
+    expect(hints(host, 'code')).toEqual([]);
+    expect(validationErrors).toEqual([]);
   });
 });

@@ -22,8 +22,15 @@ import type {
   RelatedEntityProvider,
   RelationFieldActionContext
 } from '@aiao/rx-model';
-import { dateFieldDisplay } from '@aiao/rx-model';
-import { computed, toRaw, useId } from 'vue';
+import {
+  dateFieldDisplay,
+  displayedFieldErrors,
+  firstErrorField,
+  focusFormField,
+  FormInputEcho,
+  trackFieldBlur
+} from '@aiao/rx-model';
+import { computed, nextTick, onBeforeUnmount, onMounted, toRaw, useId, useTemplateRef } from 'vue';
 import { Check } from '@lucide/vue';
 import { Button } from '@ui-sdk/vue/button';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/vue/checkbox';
@@ -42,7 +49,10 @@ const props = withDefaults(
     fields: FormFieldConfig[];
     /** 表单数据 */
     data: EntityFormData;
-    /** 要在对应控件旁显示的字段错误。 */
+    /**
+     * 宿主要在对应控件旁显示的字段错误（如存储约束的拒绝）。
+     * 表单自己校验出的错误不用传，离开字段或提交不通过时自动显示；两者合并，文案相同的只留一条。
+     */
     fieldErrors?: readonly FormFieldValidationError[];
     /** 表单模式 */
     mode?: FormMode;
@@ -73,12 +83,9 @@ const formId = useId();
 const fieldErrorsByName = computed(
   () =>
     new Map(
-      props.fieldErrors?.map(({ field, message }) => [
+      [...displayedFieldErrors(snapshot.value.visibleErrors, props.fieldErrors)].map(([field, messages]) => [
         field,
-        {
-          id: `${formId}-error-${field}`,
-          message
-        }
+        { id: `${formId}-error-${field}`, messages }
       ])
     )
 );
@@ -94,7 +101,7 @@ const emit = defineEmits<{
   formSubmitted: [data: EntityFormData];
   /** 表单取消 */
   formCancelled: [];
-  /** 校验错误 */
+  /** 校验失败（解析失败或提交校验失败）；离开字段时揭示错误不触发 */
   validationErrors: [result: FormValidationResult];
 }>();
 
@@ -128,6 +135,26 @@ const { controller, snapshot } =
       },
       i18n: modelI18n
     });
+
+// 揭示离开的字段、定位字段、回显原文：判断都在共享助手里，这里只接上
+const formElement = useTemplateRef<HTMLFormElement>('formElement');
+const echo = new FormInputEcho();
+const focusField = async (field: string): Promise<void> => {
+  await nextTick();
+  if (formElement.value) focusFormField(formElement.value, field);
+};
+onBeforeUnmount(
+  controller.subscribe((_snapshot, event) => {
+    echo.observe(event);
+    if (event.type === 'focusRequested') void focusField(event.field);
+  })
+);
+let stopTracking = (): void => undefined;
+onMounted(() => {
+  stopTracking = trackFieldBlur(formElement.value!, field => controller.touchField(field));
+});
+onBeforeUnmount(() => stopTracking());
+
 /** 控制器快照中的当前值；默认模板继续使用原有 `formData.value` 形态。 */
 const formData = computed(() => snapshot.value.data);
 /** 控制器快照中的取消基线。 */
@@ -162,26 +189,29 @@ const displayValueMap = computed(() => {
   );
 });
 
-/**
- * 字段变更：统一解析链路（解析失败 emit validationErrors 且不更新数据）。
- * 解析失败的输入随即作废，提交仍按最近合法值校验（已发布语义）。
- */
+/** 字段变更：没通过解析的输入留在控件里并挡住提交，不更新表单数据，emit validationErrors（三端同语义）。 */
 const onFieldChange = (field: FormFieldConfig, rawValue: unknown): void => {
   const result = controller.setField(field.field, rawValue);
-  if (result.ok) {
-    emit('fieldChanged', result.event);
+  if (!result.ok) {
+    emit('validationErrors', result.result);
     return;
   }
-  controller.discardInput(field.field);
-  emit('validationErrors', result.result);
+  echo.record(field.field, rawValue, result.event.value);
+  emit('fieldChanged', result.event);
 };
 
 /** 表单提交：校验通过才 emit formSubmitted */
 const onSubmit = (): void => {
   if (props.submitDisabled) return;
   const result = controller.submit();
-  if (!result.valid) emit('validationErrors', result.result);
-  else emit('formSubmitted', result.data);
+  if (result.valid) {
+    emit('formSubmitted', result.data);
+    return;
+  }
+  emit('validationErrors', result.result);
+  // 用宿主的控制器时，焦点去哪由宿主决定（详情可能要聚焦摘要）
+  const errorField = firstErrorField(controller.snapshot);
+  if (!props.controller && errorField !== undefined) controller.requestFocus(errorField);
 };
 
 /** 取消：重置为初始数据并 emit formCancelled */
@@ -308,13 +338,22 @@ const onMultiSelectChange = (field: FormFieldConfig, value: string, checked: boo
 /** 数组类字段的输入回显（数组 → 逗号分隔字符串） */
 const arrayJoin = (value: unknown): string => (Array.isArray(value) ? value : []).join(', ');
 
-/** JSON 类字段的输入回显（null → 空串） */
-const jsonOrEmpty = (value: unknown): string => (value !== null ? JSON.stringify(value) : '');
+/** JSON 类字段的输入回显（无值 → 空串） */
+const jsonOrEmpty = (value: unknown): string => (value === null || value === undefined ? '' : JSON.stringify(value));
 
-/** 数字控件的回显值（非数字为 null） */
+/** 纯文本字段的输入回显（无值 → 空串） */
+const plainText = (value: unknown): string => String(value ?? '');
+
+/** 文本控件回显的文字：用户打的原文优先，没有时按值格式化 */
+const inputText = (field: FormFieldConfig, format: (value: unknown) => string): string => {
+  const state = snapshot.value.fieldStates.find(({ config }) => config.field === field.field);
+  return state ? echo.text(state, format) : '';
+};
+
+/** 数字控件的回显值：没通过解析的数字优先，非数字为 null */
 const numberValue = (field: FormFieldConfig): number | null => {
-  const v = formData.value[field.field];
-  return typeof v === 'number' ? v : null;
+  const state = snapshot.value.fieldStates.find(({ config }) => config.field === field.field);
+  return state ? echo.number(state) : null;
 };
 
 /** 输入控件的回显值（string / number 原样；null / undefined 回退空串；其余 String 化） */
@@ -352,6 +391,7 @@ defineExpose({
 
 <template>
   <form
+    ref="formElement"
     class="grid grid-cols-1 gap-4 md:grid-cols-2"
     @submit.prevent="onSubmit"
   >
@@ -459,18 +499,18 @@ defineExpose({
           v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? ''"
-          :value="String(displayInputValue(field))"
+          :value="inputText(field, plainText)"
           inputmode="numeric"
           type="text"
-          @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+          @value-change="value => onFieldChange(field, value)"
         />
         <Textarea
           v-else-if="field.type === 'binary'"
           v-bind="inputAttributes(field)"
           class="textarea min-h-16 font-mono"
           :placeholder="field.placeholder ?? t('text.0f4507b76e')"
-          :value="binaryToHex(formData[field.field])"
-          @change="onFieldChange(field, ($event.target as HTMLTextAreaElement).value)"
+          :value="inputText(field, binaryToHex)"
+          @value-change="value => onFieldChange(field, value)"
         />
         <div
           v-else-if="field.type === 'stringArray' && field.enumValues && field.enumValues.length > 0"
@@ -508,34 +548,34 @@ defineExpose({
           v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? t('text.07a7f1dd37')"
-          :value="arrayJoin(formData[field.field] ?? [])"
+          :value="inputText(field, arrayJoin)"
           type="text"
-          @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+          @value-change="value => onFieldChange(field, value)"
         />
         <Input
           v-else-if="field.type === 'numberArray'"
           v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? t('text.65c1f50349')"
-          :value="arrayJoin(formData[field.field] ?? [])"
+          :value="inputText(field, arrayJoin)"
           type="text"
-          @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+          @value-change="value => onFieldChange(field, value)"
         />
         <Textarea
           v-else-if="field.type === 'json'"
           v-bind="inputAttributes(field)"
           class="textarea min-h-24"
           :placeholder="field.placeholder ?? 'JSON'"
-          :value="jsonOrEmpty(formData[field.field])"
-          @change="onFieldChange(field, ($event.target as HTMLTextAreaElement).value)"
+          :value="inputText(field, jsonOrEmpty)"
+          @value-change="value => onFieldChange(field, value)"
         />
         <Textarea
           v-else-if="field.type === 'keyValue'"
           v-bind="inputAttributes(field)"
           class="textarea min-h-24"
           :placeholder="field.placeholder ?? 'JSON'"
-          :value="jsonOrEmpty(formData[field.field])"
-          @change="onFieldChange(field, ($event.target as HTMLTextAreaElement).value)"
+          :value="inputText(field, jsonOrEmpty)"
+          @value-change="value => onFieldChange(field, value)"
         />
         <template v-else-if="field.type === 'oneToOne' || field.type === 'manyToOne'">
           <div class="flex items-center gap-2">
@@ -579,7 +619,7 @@ defineExpose({
           v-bind="inputAttributes(field)"
           class="textarea min-h-16"
           :placeholder="field.placeholder ?? ''"
-          :value="String(displayInputValue(field))"
+          :value="inputText(field, plainText)"
           @value-change="value => onFieldChange(field, value)"
         />
         <Input
@@ -588,17 +628,21 @@ defineExpose({
           class="input"
           :placeholder="field.placeholder ?? ''"
           :type="textInputType(field)"
-          :value="String(displayInputValue(field))"
+          :value="inputText(field, plainText)"
           @value-change="value => onFieldChange(field, value)"
         />
       </template>
       <p
         v-if="fieldErrorsByName.has(field.field)"
         :id="fieldErrorsByName.get(field.field)?.id"
-        class="text-error text-sm"
+        class="text-error flex flex-col text-sm"
         role="alert"
       >
-        {{ fieldErrorsByName.get(field.field)?.message }}
+        <span
+          v-for="message in fieldErrorsByName.get(field.field)?.messages"
+          :key="message"
+          >{{ message }}</span
+        >
       </p>
       <p
         v-if="field.helpText"

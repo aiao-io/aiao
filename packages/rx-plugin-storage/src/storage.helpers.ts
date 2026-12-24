@@ -1,4 +1,4 @@
-import type { AiaoRx } from '@aiao/rx';
+import { isDurabilityLostError, settleCommitted, type AiaoRx } from '@aiao/rx';
 import { StorageFileMeta } from './file-meta.entity.js';
 import type { StorageFilesystemFactory } from './filesystem/storage-filesystem.js';
 
@@ -19,6 +19,17 @@ export type StorageFindOptions = {
 };
 export type LocalAdapterName = Parameters<AiaoRx['connect']>[0];
 export type StorageMetaPatch = Pick<StorageFileMeta, 'name' | 'mimeType' | 'size' | 'opfsPath' | 'contentVersion'>;
+/**
+ * 一笔事务里的元数据改动。
+ *
+ * @remarks
+ * 按 `removed` → `updated` → `created` 的顺序写：`opfsPath` 有唯一约束，让位的行要先走。
+ */
+export interface StorageMetaChanges {
+  readonly removed?: readonly StorageFileMeta[];
+  readonly updated?: ReadonlyArray<{ readonly meta: StorageFileMeta; readonly patch: StorageMetaPatch }>;
+  readonly created?: readonly StorageFileMeta[];
+}
 export type StorageFileState = { readonly backupPath: string } | null;
 export type DirectoryCopyJournal = {
   files: Array<{ opfsPath: string; previous: StorageFileState }>;
@@ -216,7 +227,71 @@ export const RELOCK = Symbol('relock');
 
 export const metaNotFoundError = (fileId: string): Error => new Error(`Storage file meta not found: ${fileId}`);
 
+/**
+ * 元数据还没提交就报没落盘时换成的错误：不带那个错误码，调用方才不会当成「已经生效」。
+ *
+ * @param cause - 原来的错误，放在 `cause` 里
+ * @returns 要抛出的错误
+ */
+export const notCommittedError = (cause: unknown): Error =>
+  new Error('Storage metadata was not committed: the local database could not persist earlier writes', { cause });
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** 撤回没做成时，各份内容现在留在哪；没有的那份不给 */
+export interface StrandedContent {
+  /** 源的完整内容 */
+  readonly source?: string;
+  /** 被覆盖的旧内容的备份 */
+  readonly backup?: string | null;
+}
+
+/**
+ * 撤回没做成的错误：写明各份内容现在留在哪，调用方才取得回来。撤回里凡是要点名位置的，都用它。
+ *
+ * @param failure - 哪一步没做成
+ * @param stranded - 各份内容现在的路径
+ * @param cause - 原来的错误：放在 `cause` 里，消息也接在后面
+ * @returns 要抛出的错误
+ */
+export const strandedContentError = (failure: string, { source, backup }: StrandedContent, cause: unknown): Error => {
+  const located = [failure];
+  if (source) located.push(`the source content is at ${source}`);
+  if (backup) located.push(`the overwritten content is kept at ${backup}`);
+  return new Error([...located, messageOf(cause)].join('; '), { cause });
+};
+
+/**
+ * 从备份还原被覆盖的旧内容。
+ *
+ * @param path - 要还原的文件或目录
+ * @param backup - 备份的路径
+ * @param restore - 怎么还原
+ * @throws 还原不了时抛 {@link strandedContentError}：备份是旧内容唯一的一份，调用方不能删
+ */
+export async function restoreFromBackup(path: string, backup: string, restore: () => Promise<unknown>): Promise<void> {
+  try {
+    await restore();
+  } catch (error) {
+    throw strandedContentError(`Could not restore ${path}`, { backup }, error);
+  }
+}
+
+/**
+ * 撤回已经做过的步骤，再抛出原始错误；撤回又失败时抛 `AggregateError`，第一个仍是原始错误，消息里带上每一个。
+ *
+ * @param error - 让操作做不下去的错误
+ * @param rollbacks - 按顺序执行的撤回步骤，前一步失败不影响后一步
+ *
+ * @remarks
+ * 元数据已经提交、只是没写进持久存储时（{@link isDurabilityLostError}）不撤回，直接抛出：
+ * 元数据已经指向新的文件体，把文件体删掉或还原，它指向的就是不存在的或旧的内容。
+ * 一次操作只提交一次元数据（见 {@link StorageMetaChanges}），所以这个错误说明整次操作都已生效。
+ * 提交之前的连接与查询也会报没落盘，服务已经换成不带这个错误码的错误，见 {@link notCommittedError}。
+ */
 export async function throwAfterRollback(error: unknown, ...rollbacks: Array<() => Promise<void>>): Promise<never> {
+  if (isDurabilityLostError(error)) throw error;
+
   const rollbackErrors: unknown[] = [];
   for (const rollback of rollbacks) {
     try {
@@ -227,11 +302,67 @@ export async function throwAfterRollback(error: unknown, ...rollbacks: Array<() 
   }
 
   if (rollbackErrors.length > 0) {
-    const message = error instanceof Error ? error.message : 'Storage operation failed';
-    throw new AggregateError([error, ...rollbackErrors], message);
+    const errors = [error, ...rollbackErrors];
+    throw new AggregateError(errors, errors.map(messageOf).join('; '));
   }
 
   throw error;
+}
+
+/**
+ * 元数据提交之后再做一步文件操作；这一步失败就撤回整次操作。
+ *
+ * @param committing - 提交元数据；没提交时要撤回什么，由调用方接在它后面
+ * @param finish - 提交之后的那一步文件操作
+ * @param undo - `finish` 失败时撤回整次操作，并抛出错误
+ * @returns `committing` 的结果
+ *
+ * @remarks
+ * 元数据没写进持久存储时照样执行 `finish`，但它失败也不撤回：元数据这时多半写不回去，
+ * 而它指向的文件体已经就位。抛出的仍是没落盘的错误，`finish` 的错误打到控制台。
+ */
+export async function finishCommitted<T>(
+  committing: Promise<T>,
+  finish: () => Promise<void>,
+  undo: (error: unknown) => Promise<never>
+): Promise<T> {
+  try {
+    await committing;
+  } catch {
+    return settleCommitted(committing, finish);
+  }
+
+  try {
+    await finish();
+  } catch (error) {
+    return undo(error);
+  }
+  return committing;
+}
+
+/**
+ * 等一步操作结束，成败都清理它用过的临时文件。
+ *
+ * @param operation - 用到临时文件的操作
+ * @param cleanup - 清理临时文件
+ * @returns `operation` 的结果
+ * @throws `operation` 自己的错误；它成功、只有清理失败时，抛清理的错误
+ *
+ * @remarks
+ * 操作失败、清理又失败时，抛的仍是操作的错误，清理的错误打到控制台：调用方按错误类型与错误码决定怎么办，
+ * 尤其是 `DURABILITY_LOST` 说明不必重做。
+ */
+export async function cleanupAfter<T>(operation: Promise<T>, cleanup: () => Promise<void>): Promise<T> {
+  try {
+    await operation;
+  } catch (error) {
+    await Promise.resolve()
+      .then(cleanup)
+      .catch((cleanupError: unknown) => console.error('[cleanupAfter] 操作失败，临时文件也没删掉:', cleanupError));
+    throw error;
+  }
+  await cleanup();
+  return operation;
 }
 
 /**

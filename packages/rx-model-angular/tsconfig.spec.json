@@ -2,7 +2,7 @@
   "compilerOptions": {
     "emitDeclarationOnly": false,
     "outDir": "../../dist/out-tsc/rx-model-angular/spec",
-    "types": ["vitest/globals"],
+    "types": ["vitest/globals", "node"],
     "rootDir": "."
   },
   "extends": "./tsconfig.json",

@@ -59,7 +59,7 @@ describe('isEqual', () => {
     expect(isEqual(new Map(), new Map())).toEqual(true);
   });
   it('16', () => {
-    expect(isEqual(new RegExp(/a*s/), new RegExp(/a*s/))).toEqual(true);
+    expect(isEqual(new RegExp(/^as$/), new RegExp(/^as$/))).toEqual(true);
   });
   it('17', () => {
     const now = new Date();

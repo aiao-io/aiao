@@ -1,6 +1,9 @@
 /**
  * @packageDocumentation
  * AiaoRX 的实体模型工具，供各框架共用。
+ *
+ * 这里只写 `export *`。多一条具名转出，esbuild 分包时就把本文件当成有内容的模块，
+ * 应用首屏只要引用一个文案或校验函数，也会带上整个包与 VTable。不公开的函数放进单独的文件。
  * @module @aiao/rx-model
  */
 export * from './entity-date.utils.js';
@@ -17,9 +20,11 @@ export * from './cn.js';
 
 // Entity Detail
 export * from './entity-detail/detail-tabs.js';
+export * from './entity-detail/edit-session.js';
 export * from './entity-detail/headless.js';
 export * from './entity-detail/interfaces.js';
 export * from './entity-detail/save-error.js';
+export * from './entity-detail/save-failure.js';
 export * from './entity-detail/write-conflict.js';
 export * from './entity-dialog/headless.js';
 export * from './entity-table/headless.js';
@@ -42,8 +47,11 @@ export * from './entity-list/types.js';
 export * from './entity-form/dirty-tracker.js';
 export * from './entity-form/form-data.js';
 export * from './entity-form/form-fields.js';
+export * from './entity-form/form-focus.js';
+export * from './entity-form/form-issues.js';
 export * from './entity-form/form-validation.js';
 export * from './entity-form/headless.js';
+export * from './entity-form/input-echo.js';
 export * from './entity-form/interfaces.js';
 
 // Entity Table

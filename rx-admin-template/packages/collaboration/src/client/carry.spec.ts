@@ -215,6 +215,12 @@ describe('带不走时的错误与停用原因（ADMIN-US-273 AC#2～#5）', () 
     expect(carryBlocker({ registered: true, unpushed: 0, uploads: [{}] })).toBe(reason);
     expect(carryBlocker({ registered: true, unpushed: 1, uploads: [] })).toBe(reason);
     expect(carryBlocker({ registered: true, unpushed: 0, uploads: [] })).toBeNull();
+    // 本机版本都已随另存出的新分支到了云端：只剩工作树里的修改，可以带走
+    const archived = { taskId: 'f', head: 'h1' };
+    const forked = { registered: true, unpushed: 1, uploads: [], forkArchive: archived };
+    expect(carryBlocker({ ...forked, localHead: 'h1' })).toBeNull();
+    expect(carryBlocker({ ...forked, localHead: 'h2' })).toBe(reason);
+    expect(carryBlocker({ ...forked, localHead: 'h1', uploads: [{}] })).toBe(reason);
     expect(carryBlocker({ registered: false, unpushed: 1, uploads: [{}] })).toBeNull();
   });
 });

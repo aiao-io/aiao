@@ -518,6 +518,43 @@ describe('安装、核对与重装', () => {
   });
 });
 
+describe('装回上一版', () => {
+  it('照 deploy/migrations.json 的回滚说明先授回审计表序列的权限：上一版的安装集核对不再报它；再升回来时重新收回', async () => {
+    const file = new URL('../../../../deploy/migrations.json', import.meta.url);
+    const { migrations } = JSON.parse(await readFile(file, 'utf8')) as {
+      migrations: { name: string; rollback: string }[];
+    };
+    const note = migrations.find(({ name }) => name === '202611170002_workspace_tables.sql')?.rollback ?? '';
+    const [grant = ''] = note.match(/GRANT [^`]+(?=`)/) ?? [];
+    expect(grant).toContain('ON SEQUENCE public.admin_audit_seq_seq');
+    // 上一版的基线在这个序列上记着 Supabase 默认给两个角色的权限
+    const current = await readInstallBaseline(undefined, 'host');
+    const key = 'admin_audit_seq_seq';
+    const privileges = { anon: ['USAGE', 'SELECT', 'UPDATE'], authenticated: ['USAGE', 'SELECT', 'UPDATE'] };
+    const previous: InstallBaseline = {
+      ...current,
+      relations: { ...current.relations, [key]: { ...current.relations[key], privileges } }
+    };
+    const client = await host.connect();
+    try {
+      await client.query('BEGIN');
+      expect((await verifyInstallSet(client, { mode: 'host', baseline: previous })).sort()).toEqual([
+        `anon lost USAGE, SELECT, UPDATE on ${key}`,
+        `authenticated lost USAGE, SELECT, UPDATE on ${key}`
+      ]);
+      await client.query(grant);
+      expect(await verifyInstallSet(client, { mode: 'host', baseline: previous })).toEqual([]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    await host.query(grant);
+    expect(await verifyInstallSet(host, { mode: 'host' })).not.toEqual([]);
+    await install();
+    expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
+  });
+});
+
 describe('在宿主的库上用起来', () => {
   it('初始化工作台；把已有账号直接加为成员：写审计、不经邀请，重复执行什么都不做，换角色与未确认的账号都拒绝', async () => {
     await new CollaborationRepository(host).initialize({
@@ -700,20 +737,23 @@ describe('在宿主的库上用起来', () => {
     const reading = (source: string) =>
       `EXISTS (SELECT 1 FROM ${source} m WHERE m.user_id = auth.uid()::text AND m.can_read)`;
     try {
-      for (const condition of [
-        reading('admin_private.memberships'),
-        'admin_private.caller_verified()',
-        "admin_private.can_read('team', 'assets')",
-        'EXISTS (SELECT 1 FROM public.rx_caller_grants())'
+      for (const [condition, name] of [
+        [reading('admin_private.memberships'), 'admin_private.memberships'],
+        ['admin_private.caller_verified()', 'admin_private.caller_verified()'],
+        ["admin_private.can_read('team', 'assets')", 'admin_private.can_read(text,text)'],
+        ['EXISTS (SELECT 1 FROM public.rx_caller_grants())', 'public.rx_caller_grants()'],
+        ['EXISTS (SELECT 1 FROM public.admin_members)', 'public.admin_members']
       ]) {
         await host.query(answering(condition));
         const refused = (await install().catch((error: unknown) => error)) as pg.DatabaseError;
         expect(refused, condition).toMatchObject({
           code: '55000',
-          message: expect.stringContaining('admin_private.host_admits_caller must not read admin_private.memberships')
+          message: expect.stringMatching(/admin_private\.host_admits_caller must not read admin_private\.memberships/)
         });
+        expect(refused.message.endsWith(`: ${name}`), refused.message).toBe(true);
         expect(refused.hint).toContain('rx_team.members');
         expect(refused.hint).toContain('不要调用 caller_verified()、can_read()、can_manage() 或 rx_caller_grants()');
+        expect(refused.hint).toContain('不要读 public.admin_* 视图');
       }
       await host.query(
         `${answering(`/* 不读 admin_private.memberships */ ${reading('rx_team.members')}
@@ -726,6 +766,208 @@ describe('在宿主的库上用起来', () => {
     } finally {
       await host.query(`${current}; REVOKE ALL ON FUNCTION ${signature} FROM authenticated`);
     }
+  });
+});
+
+describe('准入函数的核对认得各种写法', () => {
+  /** 宿主自己的对象：名字与协作包的相同但在别的模式里，以及自己不判断、转去问协作包的函数与视图。 */
+  const ownObjects = `
+    CREATE SCHEMA IF NOT EXISTS host_private;
+    CREATE FUNCTION host_private.rx_caller_grants() RETURNS boolean LANGUAGE sql AS 'SELECT true';
+    CREATE FUNCTION host_private.rx_caller_scopes(p text) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+    CREATE FUNCTION public."RX_CALLER_GRANTS"() RETURNS boolean LANGUAGE sql AS 'SELECT true';
+    CREATE FUNCTION host_private.is_member() RETURNS boolean LANGUAGE sql AS 'SELECT admin_private.caller_verified()';
+    CREATE VIEW host_private.colleagues AS SELECT m.user_id FROM public.admin_members m;
+    CREATE FUNCTION host_private.是成员() RETURNS boolean LANGUAGE sql AS 'SELECT admin_private.caller_verified()';
+    CREATE FUNCTION host_private.${'很长的名字'.repeat(5)}() RETURNS boolean LANGUAGE sql AS
+      'SELECT admin_private.caller_verified()';
+    CREATE FUNCTION host_private.member_count() RETURNS integer LANGUAGE sql AS
+      'SELECT CASE WHEN admin_private.caller_verified() THEN 1 ELSE 0 END';
+    CREATE FUNCTION host_private.unqualified() RETURNS boolean LANGUAGE sql AS
+      'SELECT EXISTS (SELECT 1 FROM rx_caller_grants())';
+    CREATE FUNCTION host_private.with_public() RETURNS boolean LANGUAGE sql SET search_path = public AS
+      'SELECT host_private.unqualified()';
+    CREATE FUNCTION host_private.allowed() RETURNS boolean LANGUAGE sql AS 'SELECT true';
+    CREATE FUNCTION host_private.allowed(p text) RETURNS boolean LANGUAGE sql AS 'SELECT admin_private.caller_verified()';
+    CREATE SCHEMA "My App";
+    CREATE VIEW "My App".admin_members AS SELECT m.user_id FROM rx_team.members m;
+    DO $own$ BEGIN
+      EXECUTE format('CREATE SCHEMA %1$I CREATE VIEW admin_members AS SELECT m.user_id FROM rx_team.members m', current_user);
+    END $own$;
+    CREATE FUNCTION public.is_colleague(p text) RETURNS boolean LANGUAGE sql AS 'SELECT admin_private.caller_verified()';
+    CREATE FUNCTION host_private.is_colleague(p uuid) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+    CREATE FUNCTION host_private.granted() RETURNS boolean LANGUAGE sql SET search_path = public
+      BEGIN ATOMIC SELECT EXISTS (SELECT 1 FROM public.rx_caller_grants()); END;
+    CREATE FUNCTION host_private.admin_members() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+    CREATE MATERIALIZED VIEW host_private.member_ids AS SELECT m.user_id FROM public.admin_members m WITH NO DATA;`;
+  const answering = (condition: string, searchPath = "''") =>
+    `LANGUAGE sql SET search_path = ${searchPath} AS $host$ SELECT ${condition} $host$`;
+  /** 准入函数依次写成这几种，安装里的核对各报不报它：在一个回滚的事务里逐个换上去，返回被报出的那几种的名字。 */
+  async function reported(forms: Readonly<Record<string, string>>, setting = ''): Promise<string[]> {
+    const client = await host.connect();
+    const found: string[] = [];
+    try {
+      await client.query(`SET check_function_bodies = off; BEGIN; ${ownObjects}; ${setting}`);
+      for (const [name, form] of Object.entries(forms)) {
+        await client.query(
+          `CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean STABLE SECURITY DEFINER ${form}`
+        );
+        const { rows } = await client.query<{ path: string }>('SELECT admin_private.unverified_read_paths() AS path');
+        if (rows.some(row => row.path === 'function admin_private.host_admits_caller')) found.push(name);
+      }
+      return found;
+    } finally {
+      await client.query('ROLLBACK; RESET check_function_bodies');
+      client.release();
+    }
+  }
+  /** 会问到准入函数的函数，直接问或经 `caller_verified()`、`rx_caller_grants()` 等转一道：按装好的库里各自的定义逐层找出来的。 */
+  const askingFunctions = [
+    ...['admitted_by_host', 'ask_host', 'caller_verified', 'require_admitted', 'can_read', 'can_manage'],
+    'invitation_preview_admitted'
+  ]
+    .map(name => `admin_private.${name}`)
+    .concat(
+      [
+        ...['rx_caller_grants', 'rx_caller_scopes', 'rx_sync_exchange'],
+        ...['rx_team_members', 'rx_team_invitations', 'rx_team_commit_page', 'rx_team_invitation_preview'],
+        ...['admin_audit_page', 'admin_branch_overview', 'admin_commit_change_counts', 'admin_commit_changes'],
+        ...['admin_commit_history', 'admin_commit_lineage', 'admin_commit_path_page', 'admin_invitation_preview'],
+        ...['admin_notice_page', 'admin_pr_page', 'admin_review_inbox', 'admin_shared_records', 'admin_task_page']
+      ].map(name => `public.${name}`)
+    );
+
+  it('问到它的每个函数与每个投影都报出，平台的分支头投影也在内', async () => {
+    const { rows: calls } = await host.query<{ name: string; call: string }>(
+      `SELECT f AS name, format('%s(%s)', f, (SELECT string_agg('NULL::' || format_type(a.type, NULL), ', ' ORDER BY a.at)
+         FROM unnest(p.proargtypes) WITH ORDINALITY AS a(type, at))) AS call
+       FROM unnest($1::text[]) f JOIN pg_proc p ON p.oid = f::regproc`,
+      [askingFunctions]
+    );
+    expect(calls.map(({ name }) => name)).toEqual(askingFunctions);
+    const { rows: views } = await host.query<{ name: string }>(
+      "SELECT 'public.' || v AS name FROM unnest(admin_private.own_projections() || 'rx_team_refs'::text) v"
+    );
+    expect(views.length).toBeGreaterThan(10);
+    const forms = Object.fromEntries(
+      [...calls.map(({ name, call }) => [name, call]), ...views.map(({ name }) => [name, name])].map(
+        ([name, source]) => [name, answering(`EXISTS (SELECT 1 FROM ${source})`)]
+      )
+    );
+    const found = await reported(forms);
+    expect(Object.keys(forms).filter(name => !found.includes(name))).toEqual([]);
+  });
+
+  it('大写、加引号、省掉模式、点号两边有空白、写在字符串或注释之后、标准写法的函数体、经宿主自己的函数与视图转一道：都报出', async () => {
+    const forms = {
+      大写: answering('ADMIN_PRIVATE.CALLER_VERIFIED()'),
+      加引号: answering('"admin_private"."caller_verified"()'),
+      加引号的视图: answering('EXISTS (SELECT 1 FROM "public"."admin_members")'),
+      点号两边有空白: answering('admin_private /* 模式 */ . caller_verified ()'),
+      'search_path 里有 admin_private': answering('caller_verified()', 'admin_private, public'),
+      省掉模式的成员视图: answering('EXISTS (SELECT 1 FROM memberships)', 'pg_catalog, "admin_private"'),
+      省掉模式的投影: answering('EXISTS (SELECT 1 FROM Admin_Workspaces)', 'public'),
+      省掉模式的授权函数: answering('EXISTS (SELECT 1 FROM rx_caller_grants())', 'pg_catalog, public'),
+      '省掉模式的 rx_caller_scopes': answering("cardinality(rx_caller_scopes('read')) > 0", 'public'),
+      '没有设 search_path 的函数，沿用调用它的那一个的': answering('host_private.with_public()'),
+      字符串里有两个减号: answering("'--' <> '' AND admin_private.caller_verified()"),
+      字符串里有注释的开头: answering("'/*' <> '' AND admin_private.caller_verified() AND '*/' <> ''"),
+      字符串里有成对的单引号: answering("'it''s --' <> '' AND admin_private.caller_verified()"),
+      'E 字符串里有转义的单引号': answering("E'\\'--' <> '' AND admin_private.caller_verified()"),
+      'E 字符串接到下一行': answering("E'x'\n'\\'--' <> '' AND admin_private.caller_verified()"),
+      美元引号里有两个减号: answering('$note$--$note$ <> $x$/*$x$ AND admin_private.caller_verified()'),
+      美元引号的标记是中文: answering("$说明$--$说明$ <> '' AND admin_private.caller_verified()"),
+      美元引号里有别的标记与空的美元引号: answering('$a$ $b$a$ <> $c$$c$ AND admin_private.caller_verified()'),
+      乘号后面紧跟着块注释: answering("(3 */* don't */ 2) = 6 AND admin_private.caller_verified()"),
+      引号里的名字带两个减号: answering('q."--" FROM (SELECT admin_private.caller_verified() AS "--") q'),
+      块注释里有单引号: answering("/* don't */ admin_private.caller_verified() /* don't */"),
+      行注释里有单引号: answering("true -- don't\n AND admin_private.caller_verified() -- don't\n"),
+      嵌套的块注释之后: answering('/* 外 /* 内 */ 外 */ admin_private.caller_verified()'),
+      标准写法的函数体: "LANGUAGE sql SET search_path = '' RETURN admin_private.caller_verified()",
+      plpgsql: "LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN Admin_Private.caller_verified(); END $$",
+      循环范围的两个点之后:
+        "LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN FOR i IN 1..host_private.member_count() LOOP RETURN true; END LOOP; RETURN false; END $$",
+      后面的模式里有同名函数: answering('EXISTS (SELECT 1 FROM rx_caller_grants())', 'public, host_private'),
+      经宿主自己的函数: answering('host_private.is_member()'),
+      经宿主自己标准写法的函数: answering('host_private.granted()', 'public'),
+      '经宿主自己名字超过 63 字节的函数': answering(`host_private.${'很长的名字'.repeat(5)}()`),
+      经宿主自己名字是中文的函数: answering('host_private.是成员()'),
+      经宿主自己的视图: answering('EXISTS (SELECT 1 FROM host_private.colleagues)')
+    };
+    const found = await reported(forms);
+    expect(Object.keys(forms).filter(name => !found.includes(name))).toEqual([]);
+  });
+
+  it('不会问到它的都不报：名字只写在字符串或注释里、宿主自己模式里的同名函数、宿主换成固定答案的平台函数、名字相同的别名', async () => {
+    const members = (alias: string) =>
+      `EXISTS (SELECT 1 FROM rx_team.members ${alias} WHERE ${alias}.user_id = auth.uid()::text)`;
+    expect(
+      await reported({
+        '读 rx_team.members': answering(members('m')),
+        只在字符串里: answering("'admin_private.caller_verified() public.admin_members rx_caller_grants()' <> ''"),
+        '只在 E 字符串里': answering("E'\\' admin_private.caller_verified()' <> ''"),
+        '只在接到下一行的 E 字符串里': answering("E'x'\n'\\' admin_private.caller_verified()' <> ''"),
+        只在美元引号里: answering('$note$ admin_private.caller_verified() $note$ <> $x$ $x$'),
+        只在引号里的名字里: answering(
+          'q."admin_private.caller_verified()" FROM (SELECT true) q ("admin_private.caller_verified()")'
+        ),
+        只在乘号后面的块注释里: answering(
+          '(3 */* admin_private.can_read() */ 2) = 6 AND (5 */*/ admin_private.can_read() */ 2) = 10'
+        ),
+        只在嵌套的块注释里: answering('/* 外 /* 内 */ admin_private.can_read() */ true'),
+        '注释里有单引号，名字也在注释里': answering("true -- don't call admin_private.caller_verified()\n"),
+        宿主自己的同名函数: answering("host_private.rx_caller_grants() AND host_private.rx_caller_scopes('read')"),
+        宿主自己的同名函数省掉模式: answering(
+          "rx_caller_grants() AND rx_caller_scopes('read')",
+          'host_private, public'
+        ),
+        只差大小写的另一个函数: answering('public."RX_CALLER_GRANTS"()'),
+        宿主换成固定答案的分区函数: answering("'works' = ANY (public.rx_caller_buckets())"),
+        与成员视图同名的别名: answering(members('memberships')),
+        'WITH 里起的名字与投影相同': `LANGUAGE sql SET search_path = public AS $$
+          WITH admin_members AS (SELECT m.user_id FROM rx_team.members m), admin_workspaces AS MATERIALIZED (SELECT 1)
+          SELECT EXISTS (SELECT 1 FROM admin_members, admin_workspaces) $$`,
+        'WITH 里起的名字带着列名': `LANGUAGE sql SET search_path = public AS $$
+          WITH RECURSIVE admin_members(user_id) AS (SELECT m.user_id FROM rx_team.members m),
+            admin_workspaces (n) AS NOT MATERIALIZED (SELECT 1)
+          SELECT EXISTS (SELECT 1 FROM admin_members, admin_workspaces) $$`,
+        'WITH 里起的名字带着的列名里有括号': `LANGUAGE sql SET search_path = public AS $$
+          WITH admin_members("n (total)") AS (SELECT count(*) FROM rx_team.members m)
+          SELECT "n (total)" > 0 FROM admin_members $$`,
+        美元引号的标记在基本平面之外: answering('$𠮷$ admin_private.caller_verified() $𠮷$ <> $x$ $x$'),
+        '别名以基本平面之外的字开头，后面与投影同名': answering(
+          'q.n > 0 FROM (SELECT 1 AS n) AS 𠮷admin_members, (SELECT 1 AS n) q',
+          'public'
+        ),
+        '参数不同的同名函数在前面的模式里，调用的是后面的那个': answering(
+          'is_colleague(auth.uid())',
+          'public, host_private'
+        ),
+        标准写法的函数体里由数据库补上的别名: `LANGUAGE sql SET search_path = public
+          BEGIN ATOMIC SELECT x.n > 0 FROM (SELECT host_private.admin_members()) AS x(n); END`,
+        标准写法的函数体里调用宿主自己的同名函数: `LANGUAGE sql SET search_path = public
+          BEGIN ATOMIC SELECT EXISTS (SELECT 1 FROM host_private.rx_caller_grants()); END`,
+        '同名的视图在 search_path 靠前的、名字带空格的模式里': answering(
+          'EXISTS (SELECT 1 FROM admin_members)',
+          '"My App", public'
+        ),
+        同名的视图在与当前账号同名的模式里: answering('EXISTS (SELECT 1 FROM admin_members)', '"$user", public'),
+        '没有设 search_path，运行时找不到': 'LANGUAGE sql AS $$ SELECT host_private.unqualified() $$',
+        同名的重载里只有另一个会问: answering('host_private.allowed()'),
+        读物化视图: answering('EXISTS (SELECT 1 FROM host_private.member_ids)')
+      })
+    ).toEqual([]);
+  });
+
+  it('函数再长也很快核对完；库里关掉 standard_conforming_strings 时结果不变', async () => {
+    const literals = Array.from({ length: 4000 }, (_, at) => `'it''s ${at}'`).join(', ');
+    const forms = {
+      会问: answering(`'' NOT IN (${literals}) AND admin_private.caller_verified()`),
+      不问: answering(`'' NOT IN (${literals})`)
+    };
+    // 原先每个记号都从头扫一遍剩下的正文，这样的函数要几十秒
+    expect(await reported(forms, "SET LOCAL statement_timeout = '15s'")).toEqual(['会问']);
+    expect(await reported(forms, 'SET LOCAL standard_conforming_strings = off')).toEqual(['会问']);
   });
 });
 

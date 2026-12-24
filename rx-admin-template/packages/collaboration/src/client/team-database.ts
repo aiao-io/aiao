@@ -292,6 +292,8 @@ export interface TeamWorkingTree {
    * 当前分支工作树的全部条目。「我的修改」页的推送框可以同时拿到整棵工作树按上限提交的批数。
    */
   diff(options?: Pick<WorkingTreeDiffOptions, 'commitLimit'>): Promise<{
+    /** 读的是哪条平台分支：读的那一刻库所在的分支 */
+    readonly branchId: string;
     readonly entries: readonly Pick<
       WorkingTreeDiffEntry,
       'namespace' | 'entity' | 'entityId' | 'operation' | 'patch' | 'inversePatch' | 'unitId'

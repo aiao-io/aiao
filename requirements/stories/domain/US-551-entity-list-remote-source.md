@@ -83,7 +83,7 @@ AC#8 目前用本仓库构建的包以 `file:` 方式安装验证，发版后换
 - 每取一页宿主都会发布新快照。`sameSourceColumns()` 按引用比较列用到的成员，没变就沿用原来的列定义，表格不重建列，手动调过的列宽与滚动位置都保留。所以宿主要让 `fields` 与各个回调保持同一引用。
 - VTable 换列、换行时都按自己的 `options.rightFrozenColCount` 重设冻结列数，只改表格上的同名属性会在下一次换行时变回去；`updateTableRecords()` 在换列之前改选项。
 - 不分组时不给 VTable `groupBy`：它把空数组也当成在分组，行序号会全部变成 0，这在既有的实体列表上同样发生。右侧只冻结操作列，没有操作列时不冻结。
-- `packages/rx-model/vite.config.mts` 不改短顶层名字。Angular 的开发构建不压缩，esbuild 为 `@ui-sdk/core` 顶层的对象剩余语法生成 `_a` 时不查重名，`rx-model` 产物里若也有顶层的 `_a`，用到 `EntityList` 的页面就报「已声明」而白屏。`rx-plugin-sync` 与 `rx-plugin-team` 的产物里也有这个名字，和它们一起用的 Angular 应用在开发构建里会碰到同一个问题。
+- `packages/rx-model/vite.config.mts` 不改短顶层名字。Angular 的开发构建不压缩，esbuild 为 `@ui-sdk/core` 顶层的对象剩余语法生成 `_a` 时不查重名，`rx-model` 产物里若也有顶层的 `_a`，用到 `EntityList` 的页面就报「已声明」而白屏。`rx-plugin-sync` 与 `rx-plugin-team` 的产物也有同样的问题，2026-12-24 起同样不改短。
 - `flatFilter` 与 `remote` 分开：服务端能接收完整 `RuleGroup` 时只用 `remote`。
 
 ## 实现文件

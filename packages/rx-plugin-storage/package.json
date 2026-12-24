@@ -91,9 +91,11 @@
   },
   "devDependencies": {
     "@aiao/rx-adapter-electron": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-adapter-sqlite-core": "workspace:*",
     "@aiao/rx-adapter-wa-sqlite": "workspace:*",
     "@aiao/rx-devtools": "workspace:*",
+    "@electric-sql/pglite": "0.5.12",
     "vitest": "4.1.11"
   }
 }

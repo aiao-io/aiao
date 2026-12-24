@@ -120,6 +120,8 @@ const h = vi.hoisted(() => {
     pendingPull = vi.fn(async (): Promise<number | null> => null);
     cloudBehind = vi.fn(async (): Promise<{ taskId: string; behind: number } | null> => null);
     settleName = vi.fn(async () => undefined);
+    /** 重算 ↑N 读完时核对读数作不作数：替身的分支不换 */
+    stillAt = vi.fn(() => true);
     gate: unknown = null;
     followed: string | null = null;
     resolveMoved = vi.fn(async () => undefined);
