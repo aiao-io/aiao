@@ -34,7 +34,7 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
   [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25) 按
   [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368) 的 `field` 取显示名，三端共用。
 - 迟到的保存结果不进新会话：
-  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L201) 用会话计数作废旧结果。
+  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L202) 用会话计数作废旧结果。
 
 **还缺的能力**
 
@@ -134,10 +134,10 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 | #   | 证据                                                                                                                   | 还差什么                                                        |
 | --- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | 1   | T7 新增与编辑表单打开时没有错误、焦点不在出错控件上；T1 打开时 `visibleErrors` 为空                                    | —                                                               |
-| 2   | T7 失焦揭示、提交被挡、切关系页签被挡；T8 没通过解析的输入留在控件里并挡住提交                                         | —                                                               |
+| 2   | T7 失焦揭示、提交被挡、切关系页签被挡；T8 没通过解析的输入留在控件里并挡住提交，整数框吸附后不再报错；T7 算未保存      | —                                                               |
 | 3   | T7 字段旁提示与聚焦；T9 真实 PGlite 上的新增重名与带关联草稿的新增重名                                                 | T10：三端在真实 SQLite WASM 上的新增重名、带关联草稿的新增重名  |
 | 4   | T9 不改名保存成功、改名撞上另一条时两条记录都不变                                                                      | T10：三端在真实 SQLite WASM 上的改名重名                        |
-| 5   | T7 摘要获得焦点、按表单顺序列出、点一条切回表单页签并聚焦控件                                                          | T11：只用键盘走完摘要。当前表单没有可折叠分组，只有页签需要切换 |
+| 5   | T7 摘要获得焦点、按表单顺序列出、点一条切回表单页签并聚焦控件；停在关系页签时单条也出摘要                              | T11：只用键盘走完摘要。当前表单没有可折叠分组，只有页签需要切换 |
 | 6   | T7 联合唯一两个字段旁都有提示、摘要一条；T3 归因表覆盖 CHECK 与区间排他；T6 两个后端的联合、条件与外键唯一             | —                                                               |
 | 7   | T7 隐藏字段上的约束只在摘要里、没有可点的条目；T2、T3 隐藏与只读字段不进文案                                           | —                                                               |
 | 8   | T7 权限、连接与未知原因的受控文案，草稿保留；T3 `cause` 是原对象，三端另交给 `console.error` 或 Angular `ErrorHandler` | —                                                               |
@@ -164,10 +164,10 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`discardInput`](../../../packages/rx-model/src/entity-form/headless.ts#L361)（headless.ts:361，AC 2）：作废没通过解析的输入
 - [`touchField`](../../../packages/rx-model/src/entity-form/headless.ts#L313)（headless.ts:313，AC 1、2、12）：失焦时揭示出错的字段，结果在快照的 `visibleErrors`
 - [`submit`](../../../packages/rx-model/src/entity-form/headless.ts#L371)（headless.ts:371，AC 2、5）：不通过时揭示全部出错字段并发 `submitRejected`
-- [`#onFormEvent`](../../../packages/rx-model/src/entity-detail/headless.ts#L283)（headless.ts:283，AC 9、11、14）：按下文的事件表区分换会话与改草稿
-- [`focusIssues`](../../../packages/rx-model/src/entity-detail/headless.ts#L179)（headless.ts:179，AC 5、13）：提交失败后定位唯一出错的字段，或交给摘要
+- [`#onFormEvent`](../../../packages/rx-model/src/entity-detail/headless.ts#L284)（headless.ts:284，AC 9、11、14）：按下文的事件表区分换会话与改草稿
+- [`focusIssues`](../../../packages/rx-model/src/entity-detail/headless.ts#L180)（headless.ts:180，AC 5、13）：提交失败后定位唯一出错的字段，或交给摘要
 - [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L202)（headless.ts:202，AC 12、14）：内容相同时返回 `false`，否则重置表单并返回 `true`
-- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L201)（headless.ts:201，AC 8、10、11）：重入保护与迟到结果作废
+- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L202)（headless.ts:202，AC 8、10、11）：重入保护与迟到结果作废
 - [`attributeEntitySaveFailure`](../../../packages/rx-model/src/entity-detail/save-failure.ts#L102)（save-failure.ts:102，AC 3、6～8）：把保存异常归到种类与字段
 - [`saveFailureIssue`](../../../packages/rx-model/src/entity-detail/save-issue.ts#L92)（save-issue.ts:92，AC 3、6～8）：由归因生成受控文案与问题
 - [`issueFocusField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L59)（form-issues.ts:59，AC 5、13）：唯一出错的字段
@@ -186,13 +186,13 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`errorMessages`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L366)（rx-entity-form-angular.ts:366，AC 13、15）：宿主传入的与控制器揭示的合并，同一字段多条都显示
 - [`trackFieldBlur`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L461)（rx-entity-form-angular.ts:461，AC 2）：表单元素装上后接 `trackFieldBlur`，离开字段时调 `touchField`
 - [`onFieldChange`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L466)（rx-entity-form-angular.ts:466，AC 2）：逐键解析；没通过解析的输入留在控件里并挡住提交
-- [`#loadEditTarget`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L717)（entity-detail.ts:717，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
+- [`#loadEditTarget`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L721)（entity-detail.ts:721，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
 - [`#hostFormData`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L261)（entity-detail.ts:261，AC 14）：编辑时取会话的快照，不现读实例
-- [`selectTab`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L534)（entity-detail.ts:534，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
-- [`onFormSubmitted`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L554)（entity-detail.ts:554，AC 4）：编辑保存
-- [`onFormCancelled`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L596)（entity-detail.ts:596，AC 12）：取消
-- [`onSave`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L621)（entity-detail.ts:621，AC 2、3）：新增保存
-- [`#settleIssueFocus`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L769)（entity-detail.ts:769，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
+- [`selectTab`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L538)（entity-detail.ts:538，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
+- [`onFormSubmitted`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L558)（entity-detail.ts:558，AC 4）：编辑保存
+- [`onFormCancelled`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L600)（entity-detail.ts:600，AC 12）：取消
+- [`onSave`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L625)（entity-detail.ts:625，AC 2、3）：新增保存
+- [`#settleIssueFocus`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L773)（entity-detail.ts:773，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
 - [`EntityIssueSummaryComponent`](../../../packages/rx-model-angular/src/entity-detail/entity-issue-summary.ts#L62)（entity-issue-summary.ts:62，AC 5、7、8、13）：错误摘要与常驻的状态区
 
 **React**
@@ -200,13 +200,13 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`errorMessages`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L216)（entity-form.tsx:216，AC 13、15）：宿主传入的与控制器揭示的合并，同一字段多条都显示
 - [`trackFieldBlur`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L224)（entity-form.tsx:224，AC 2）：表单元素装上后接 `trackFieldBlur`，离开字段时调 `touchField`
 - [`onFieldChange`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L250)（entity-form.tsx:250，AC 2）：逐键解析；没通过解析的输入留在控件里并挡住提交
-- [`editSession`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L343)（entity-detail.tsx:343，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
-- [`hostFormData`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L388)（entity-detail.tsx:388，AC 14）：编辑时取会话的快照，不现读实例
-- [`selectTab`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L508)（entity-detail.tsx:508，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
-- [`handleFormSubmitted`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L535)（entity-detail.tsx:535，AC 4）：编辑保存
-- [`handleFormCancelled`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L575)（entity-detail.tsx:575，AC 12）：取消
-- [`handleSave`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L593)（entity-detail.tsx:593，AC 2、3）：新增保存
-- [`focusIssues`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L449)（entity-detail.tsx:449，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
+- [`editSession`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L348)（entity-detail.tsx:348，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
+- [`hostFormData`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L393)（entity-detail.tsx:393，AC 14）：编辑时取会话的快照，不现读实例
+- [`selectTab`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L525)（entity-detail.tsx:525，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
+- [`handleFormSubmitted`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L552)（entity-detail.tsx:552，AC 4）：编辑保存
+- [`handleFormCancelled`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L592)（entity-detail.tsx:592，AC 12）：取消
+- [`handleSave`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L611)（entity-detail.tsx:611，AC 2、3）：新增保存
+- [`focusIssues`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L466)（entity-detail.tsx:466，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
 - [`EntityIssueSummary`](../../../packages/rx-model-react/src/entity-detail/entity-issue-summary.tsx#L34)（entity-issue-summary.tsx:34，AC 5、7、8、13）：错误摘要与常驻的状态区
 
 **Vue**
@@ -214,12 +214,12 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`fieldErrorsByName`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L83)（EntityForm.vue:83，AC 13、15）：宿主传入的与控制器揭示的合并，同一字段多条都显示
 - [`trackFieldBlur`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L154)（EntityForm.vue:154，AC 2）：表单元素装上后接 `trackFieldBlur`，离开字段时调 `touchField`
 - [`onFieldChange`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L193)（EntityForm.vue:193，AC 2）：逐键解析；没通过解析的输入留在控件里并挡住提交
-- [`editSession`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L256)（EntityDetail.vue:256，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
-- [`hostFormData`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L391)（EntityDetail.vue:391，AC 14）：编辑时取会话的快照，不现读实例
-- [`selectTab`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L474)（EntityDetail.vue:474，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
-- [`onFormSubmitted`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L499)（EntityDetail.vue:499，AC 4）：编辑保存
-- [`onFormCancelled`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L535)（EntityDetail.vue:535，AC 12）：取消
-- [`onSave`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L557)（EntityDetail.vue:557，AC 2、3）：新增保存
+- [`editSession`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L260)（EntityDetail.vue:260，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
+- [`hostFormData`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L395)（EntityDetail.vue:395，AC 14）：编辑时取会话的快照，不现读实例
+- [`selectTab`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L486)（EntityDetail.vue:486，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
+- [`onFormSubmitted`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L511)（EntityDetail.vue:511，AC 4）：编辑保存
+- [`onFormCancelled`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L547)（EntityDetail.vue:547，AC 12）：取消
+- [`onSave`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L569)（EntityDetail.vue:569，AC 2、3）：新增保存
 - [`settleIssueFocus`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L147)（EntityDetail.vue:147，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
 - [`summaryVisible`](../../../packages/rx-model-vue/src/entity-detail/EntityIssueSummary.vue#L16)（EntityIssueSummary.vue:16，AC 5、7、8、13）：错误摘要与常驻的状态区
 
@@ -312,6 +312,8 @@ export interface FormIssue {
 三端各自的 `formErrors` 状态随之删除。解析失败覆盖其他字段、换记录与取消后残留、重验后乱序，都因为只剩一份状态而消失。
 
 **没通过解析的输入**：按 AC 2 阻止保存（决定 1）。三端不再调用 `discardInput`，`EntityFormFieldSnapshot` 增加 `rawInput`，控件优先回显它。
+数字控件只在没通过解析的输入本身是数字时回显它，如整数框里的 `5.2`；离开输入框后控件吸附成整数，照常发出变化，错误随之清掉。
+没通过解析的输入算未保存：三端详情组件把「有没有 `rawInput`」作为一个来源报给 `EntityDirtyTracker`。
 这也是删除 `formErrors` 的前提：继续作废的话，解析错误不在 `errors` 里，会完全不显示。
 隐藏字段的解析失败只在 `setField` 的返回值里报告，字段后来变成只读或隐藏时也丢弃它：用户改不了的输入不能一直挡住提交。
 三端的文本控件统一为逐键解析。Angular 与 Vue 的长整数、二进制、数组、JSON、键值控件现在在 `change` 时解析，它们的 `fieldChanged` 会因此提前；
@@ -336,6 +338,7 @@ export interface FormIssue {
 
 控制器按这张表正向列出要处理的事件。现在是反向排除，新增的定位事件会顺带清掉保存失败。
 `setData` 改为返回是否真的重置了；Vue 在宿主数据更新后会重放已有输入，没有重置时不重放，否则内容相同的更新也会被当成改草稿。重放包含 `rawInput`。
+React 建草稿时带上已有的取值，只在新增表单等到数据库、刚建出草稿时重放 `rawInput`；其他情况不重放，否则换记录会带上旧记录的输入。
 
 | 发生了什么                              | 保存失败的提示                                                  |
 | --------------------------------------- | --------------------------------------------------------------- |
@@ -389,7 +392,8 @@ export interface FormIssue {
 
 - **摘要何时出现**：只在提交失败（`submitRejected` 或保存失败）那一刻出现，条件是问题不为空且 `issueFocusField` 返回 `undefined`。
   条目与数量随问题同步；减到只剩一条单字段问题或清零时收起，下次提交失败才可能再出现。提交失败时没出摘要的，之后因失焦多出错误也不出。
-  例外：相关字段后来变成只读或隐藏，保存失败只剩表单级提示时，摘要也出现，否则这条失败没有地方显示。
+  例外一：相关字段后来变成只读或隐藏，保存失败只剩表单级提示时，摘要也出现，否则这条失败没有地方显示。
+  例外二：提交失败时停在关系页签上，只有一个字段出错也出摘要，因为字段旁的提示在另一个页签里。没移过焦点的随即切回表单、聚焦该字段，摘要收起；移过焦点的留在原处，由状态区播报。
 - **焦点**：同一时刻，返回了字段就聚焦该控件，否则聚焦摘要；问题为空时不动。保存期间用户改过草稿或移动过焦点，就不移焦点。
   三端在详情控制器的 `submitRejected`、`saveFailed` 之后、界面渲染完成时调用 `focusIssues()`：目标是字段时它自己发出定位请求并返回 `'field'`；返回 `'summary'` 时组件聚焦摘要；返回 `null` 时不动。
   独立使用的 `EntityForm` 没有摘要，提交失败时聚焦第一个出错字段（决定 8）；传入了 `controller` 的由宿主决定。

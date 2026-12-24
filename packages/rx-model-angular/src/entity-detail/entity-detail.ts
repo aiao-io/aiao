@@ -478,8 +478,12 @@ export class EntityDetailComponent implements OnDestroy {
       relatedEntityProvider: this.relatedEntityProviderValue,
       tabs: untracked(this.tabs)
     });
-    const stopDetail = this.#detail.subscribe((_snapshot, event) => {
+    const stopDetail = this.#detail.subscribe((snapshot, event) => {
       this.#detailVersion.update(version => version + 1);
+      this.#dirty.setSource(
+        'unparsed',
+        snapshot.form.fieldStates.some(state => 'rawInput' in state)
+      );
       if (event.type === 'submitRejected') this.#settleIssueFocus(() => false);
       else if (event.type === 'saveFailed') this.#settleIssueFocus(this.#submitFocusMoved);
     });

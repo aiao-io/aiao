@@ -68,8 +68,8 @@ export async function settleAnimations(page: Page) {
   });
 }
 /**
- * 在模型驱动对话框里给一个字段填值并让它失焦：三端表单都在失焦（`change`）时提交取值，Vue 的表单只在 `change` 时提交，
- * 填完直接点保存时最后一个字段可能还没提交。真实用户点保存之前同样会离开输入框。
+ * 在模型驱动对话框里给一个字段填值并让它失焦：三端表单的文本控件逐键收值，日期框仍在回车或失焦时才提交，
+ * 填完直接点保存时日期可能还没提交。真实用户点保存之前同样会离开输入框。
  */
 export async function fillField(page: Page, label: string, value: string) {
   const input = fieldInput(page, label);

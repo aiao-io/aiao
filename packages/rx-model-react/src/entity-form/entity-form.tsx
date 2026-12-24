@@ -263,6 +263,12 @@ function EntityFormView({
     return state ? echo.text(state, format) : '';
   };
 
+  /** 数字控件的回显值：没通过解析的数字优先，非数字为 null */
+  const inputNumber = (field: FormFieldConfig): number | null => {
+    const state = fieldStates.get(field.field);
+    return state ? echo.number(state) : null;
+  };
+
   const onSubmit = (): void => {
     if (submitDisabled) return;
     const result = formController.submit();
@@ -368,7 +374,7 @@ function EntityFormView({
               min={bounds.min}
               placeholder={field.placeholder ?? ''}
               step={bounds.step ?? (field.type === 'integer' ? 1 : undefined)}
-              value={typeof formData[field.field] === 'number' ? (formData[field.field] as number) : null}
+              value={inputNumber(field)}
               onChange={value => onFieldChange(field, value)}
             />
             {numericUnitLabel(field) && <span className='label w-10 shrink-0'>{numericUnitLabel(field)}</span>}

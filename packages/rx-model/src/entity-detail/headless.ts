@@ -35,7 +35,8 @@ export interface EntityDetailSnapshot {
   /**
    * 是否显示错误摘要。
    * @remarks 只在提交失败那一刻出现，条件是问题不止一条单字段问题；修到只剩一条单字段问题或清零时收起，下次提交失败才可能再出现。
-   * 例外：相关字段后来变成只读或隐藏，保存失败只剩表单级提示时也会出现，因为字段旁已经没有地方显示它。
+   * 有两个例外，都是因为字段旁的提示看不见：提交失败时停在关系页签上，单字段问题也出现；
+   * 相关字段后来变成只读或隐藏，保存失败只剩表单级提示时也会出现。
    */
   readonly summaryVisible: boolean;
   readonly open: boolean;
@@ -351,6 +352,16 @@ export class EntityDetailController {
     if (tab) this.selectTab(tab.key);
   }
 
+  /** 停在关系页签上，看不到字段旁的提示；没有页签时就是停在表单上 */
+  #formCovered(): boolean {
+    return this.#tabs.some(tab => tab.key === this.#activeTab && tab.type !== 'form');
+  }
+
+  /** 提交失败后要不要摘要：不能直接定位到唯一字段，或者字段旁的提示此刻看不见 */
+  #wantsSummary(issues: readonly FormIssue[]): boolean {
+    return needsSummary(issues) || (issues.length > 0 && this.#formCovered());
+  }
+
   #buildSnapshot(): EntityDetailSnapshot {
     const form = this.form.snapshot;
     const issues = buildFormIssues(form.fields, form.visibleErrors, this.#saveIssue());
@@ -363,7 +374,7 @@ export class EntityDetailController {
       error: this.#failure ? this.#failure.cause : null,
       saveFailure: this.#failure,
       issues,
-      summaryVisible: hasFormLevelIssue(issues) || (this.#summary && needsSummary(issues)),
+      summaryVisible: hasFormLevelIssue(issues) || (this.#summary && this.#wantsSummary(issues)),
       open: this.#open
     };
   }

@@ -571,10 +571,10 @@ export class EntityFormComponent {
     }
   }
 
-  /** 数字控件的回显值（非数字为 null） */
+  /** 数字控件的回显值：没通过解析的数字优先，非数字为 null */
   numberValue(field: FormFieldConfig): number | null {
-    const value = this.formData()[field.field];
-    return typeof value === 'number' ? value : null;
+    const state = this.#snapshot().fieldStates.find(({ config }) => config.field === field.field);
+    return state ? this.#echo.number(state) : null;
   }
 
   /** 取色器回显值：非法或空值退回黑色 */

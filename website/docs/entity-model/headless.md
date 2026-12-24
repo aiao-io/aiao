@@ -184,7 +184,7 @@ const besideFields = [...detail.snapshot.form.visibleErrors, ...saveIssueFieldEr
 ```
 
 - `issues` 是还没解决的问题：已揭示的校验错误与保存失败合成一份，按表单顺序排列。一条约束涉及几个字段也只有一条，`fields` 列出其中能在表单里改的；`fields` 为空的是表单级问题（没有权限、连接中断、原因不明，或只涉及隐藏、只读字段），只能放进摘要。`saveIssueFieldErrors(issues)` 把保存问题按字段展开。
-- `summaryVisible` 表示该不该显示摘要：只在提交失败那一刻出现，条件是问题不止一条单字段问题；修到只剩一条单字段问题或清零时收起。
+- `summaryVisible` 表示该不该显示摘要：只在提交失败那一刻出现，条件是问题不止一条单字段问题；修到只剩一条单字段问题或清零时收起。有两个例外：提交失败时停在关系页签上，单字段问题也出摘要；相关字段后来变成只读或隐藏，保存失败没有字段可放时，摘要也会出现。所以要随快照更新，不要只在提交失败时读一次。
 - `focusIssues()` 在 `submitRejected`、`saveFailed` 之后、界面渲染完成时调用。返回 `'field'` 表示已请求聚焦唯一出错的字段，`'summary'` 表示应由你聚焦摘要，`null` 表示不要动焦点。点摘要里的一条时调用 `focusField(field)`，它会先切回表单页签。
 - `saveFailure` 是归因（`kind`、`fields`、提交时的值与原始异常 `cause`），`error` 是原始异常。不用详情控制器、自己保存时，用 `attributeEntitySaveFailure(error, data, metadata)` 得到同一份归因。
 
@@ -238,7 +238,7 @@ stop();
 ```
 
 - `recordField(event)` 记下表单的字段变化：每个字段在一次编辑里第一次变化时的 `previousValue` 是基线，之后取值与基线结构相同就不算未保存；`null`、`undefined` 与空串都算空值、彼此相等（表单把清空的输入解析成 `null`）。它不读表单控制器的 `dirty`：默认详情把用户输入回灌成表单的 `data`，每次回灌都把表单基线挪到最新输入。
-- `setSource(key, dirty)` 报告具名子来源（对话框里的详情、关系 Tab 里的嵌套列表、随父实体保存的本地草稿），任一来源为 `true` 即为 `true`；`reset()` 结束一次编辑，字段与子来源一起清空。
+- `setSource(key, dirty)` 报告具名子来源（对话框里的详情、关系 Tab 里的嵌套列表、随父实体保存的本地草稿），任一来源为 `true` 即为 `true`；没通过解析的输入不产生字段变化，默认详情按表单快照里有没有 `rawInput` 报成一个来源；`reset()` 结束一次编辑，字段与子来源一起清空。
 - 只在状态真正变化时通知。订阅即对齐：订阅时已有未保存输入立即通知 `true`；取消订阅时这个监听最近收到的是 `true`，就补发 `false`。每个监听看到的都是从 `false` 开始、以 `false` 收尾的交替序列，组件卸载时取消订阅，宿主就不会停在 `true`。
 
 ## 接入真实应用

@@ -389,6 +389,22 @@ describe('摘要', () => {
     expect(single.snapshot.summaryVisible).toBe(false);
   });
 
+  it('停在关系页签时，只有一个字段出错也出摘要；切回表单即收起，再切走不再出现', async () => {
+    const detail = create();
+    const saving = await startSave(detail);
+    detail.selectTab('related');
+    await saving.fail(conflictOn('name'));
+    expect(detail.snapshot).toMatchObject({ summaryVisible: true, issues: [{ fields: ['name'] }] });
+    detail.selectTab('basic');
+    expect(detail.snapshot).toMatchObject({ summaryVisible: false, issues: [{}] });
+    detail.selectTab('related');
+    expect(detail.snapshot.summaryVisible).toBe(false);
+
+    const untabbed = create({ tabs: [], activeTab: 'basic' });
+    await failSave(untabbed, conflictOn('name'));
+    expect(untabbed.snapshot.summaryVisible, '没有页签就是停在表单上').toBe(false);
+  });
+
   it('修到只剩一条单字段问题时收起，之后失焦多出错误也不再出现', () => {
     const detail = create({ data: twoInvalid });
     detail.form.submit();

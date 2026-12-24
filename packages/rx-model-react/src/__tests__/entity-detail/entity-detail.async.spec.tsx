@@ -657,6 +657,42 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     expect(detail.submitted).toEqual([]);
   });
 
+  it('有 Provider 但库未到：没写完的 JSON 留到到货之后，一直算未保存并挡住保存，写完才落库', async () => {
+    const { rx, adapter } = await createDatabase();
+    let settle!: (database: AiaoRx) => void;
+    const pending = new Promise<AiaoRx>(resolve => (settle = resolve));
+    const fields: FormFieldConfig[] = [ITEM_FIELDS[0]!, { field: 'count', displayName: '数量', type: 'json' }];
+    const dirty: boolean[] = [];
+    const detail = renderDetail(
+      pending,
+      createProps({ formFields: fields, onDirtyChange: value => dirty.push(value) })
+    );
+    const json = (): HTMLTextAreaElement => pane().querySelector('[data-field="count"] textarea')!;
+
+    fireEvent.change(json(), { target: { value: '[1' } });
+    await act(async () => {
+      settle(rx);
+      await flush();
+    });
+    await waitFor(() => expect(footerSave().disabled).toBe(false));
+    expect(json().value).toBe('[1');
+    expect(dirty, '重建表单时不该先报一次没有未保存输入').toEqual([true]);
+    typeTitle('到货后填写');
+    fireEvent.click(footerSave());
+    await act(flush);
+    expect(detail.closed).not.toHaveBeenCalled();
+    expect(adapter.tableFor(ITEM).size).toBe(0);
+
+    fireEvent.change(json(), { target: { value: '1' } });
+    detail.rerender({ mode: 'hidden' });
+    detail.rerender({ mode: 'visible' });
+    expect(json().value, '重显时又带回了改掉的旧输入').toBe('1');
+    fireEvent.click(footerSave());
+    await waitFor(() => expect(detail.closed).toHaveBeenCalledExactlyOnceWith('saved'));
+    expect(dirty.at(-1)).toBe(false);
+    expect([...adapter.tableFor(ITEM).values()].map(row => [row['title'], row['count']])).toEqual([['到货后填写', 1]]);
+  });
+
   it('没有 Provider：带 entityId 的编辑照常透传表单数据，表单动作可用', async () => {
     const detail = renderDetail(null, {
       entityId: 'host-owned-id',
