@@ -30,11 +30,15 @@
  * {@link awaitCaptureInstalled} 就是这段时间差，**它是被测语义的一部分，不是测试的脚手架**：
  * 删掉它这两条用例仍然能绿一阵子，然后在别人的机器上开始闪——而那时它们看起来会像
  * 「捕获偶尔丢单元」，不像「通知还在路上」。
+ *
+ * **第二组：提交冲突（epic-006 发布门禁 5）。** 同样要两条真实连接。一致性套件 §2.3 在同一个实例里用第二个事务
+ * 模拟「另一个 Tab」，那里两边共用一份实体缓存与内存里的分支行、状态行；这里 A 手里的那几行是它自己读的，
+ * B 改了库它并不知道——提交要是信了内存里的值，只有在这里才看得出来。
  */
 
 import { AiaoRx, SyncType, uuid, type TransactionExecutor } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
+import { aiaoRxPluginWorkingTree, type CommitResult, type WorkingTreeStatus } from '@aiao/rx-plugin-working-tree';
 import { ConformanceNote, WORKING_TREE_CONFORMANCE_USER_ID } from '@aiao/rx-plugin-working-tree/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -144,9 +148,23 @@ const writeNote = async (database: AiaoRx, title: string): Promise<void> => {
   });
 };
 
-describe('能力启用跨连接接通捕获（顺延 1 / FR-037，两个真实实例共享持久库）', () => {
-  const freshDbName = (): string => `wt-cross-conn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const freshDbName = (): string => `wt-cross-conn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+/** 拿某一次 `status()` 读到的三个捕获位提交 */
+const commitAs = (database: AiaoRx, seen: WorkingTreeStatus, message: string): Promise<CommitResult> =>
+  database.workingTree.commit(message, {
+    expectedBranch: { branchId: seen.branchId, activationRevision: seen.activationRevision },
+    expectedHeadRevision: seen.headRevision,
+    expectedWorkingTreeRevision: seen.workingTreeRevision,
+    authorId: 'cross-connection',
+    operationId: uuid()
+  });
+
+/** 当前分支历史里各提交的消息，HEAD 在前 */
+const messagesOf = async (database: AiaoRx): Promise<string[]> =>
+  (await database.workingTree.listCommits()).entries.map(entry => entry.message);
+
+describe('能力启用跨连接接通捕获（顺延 1 / FR-037，两个真实实例共享持久库）', () => {
   it('B 先连上、A 后启用——通知送达后 B 的写入照样进工作树', async () => {
     const dbName = freshDbName();
     const a = await openConnection(dbName);
@@ -214,5 +232,79 @@ describe('能力启用跨连接接通捕获（顺延 1 / FR-037，两个真实�
 
     await writeNote(b, '自愈之后 B 写的');
     expect((await a.workingTree.status()).entryCount, '自愈之后 B 的写入仍然没留下单元').toBe(1);
+  });
+});
+
+describe('另一条连接在 status() 与 commit() 之间写入（门禁 5，两个真实实例共享持久库）', () => {
+  /** A、B 两条连接连着同一个已启用的库；A 写了一条草稿，并读过一次 `status()` */
+  const openPair = async (): Promise<{ a: AiaoRx; b: AiaoRx; seen: WorkingTreeStatus; base: string[] }> => {
+    const dbName = freshDbName();
+    const a = await openConnection(dbName);
+    const b = await openConnection(dbName);
+    await a.workingTree.enable();
+    await awaitCaptureInstalled(b, 'B');
+    const base = await messagesOf(a);
+    await writeNote(a, 'A 的草稿');
+    const seen = await a.workingTree.status();
+    expect(seen.entryCount).toBe(1);
+    return { a, b, seen, base };
+  };
+
+  it('B 只保存：A 的提交返回 CommitConflict、什么都没落库；重读之后两条改动一起提交', async () => {
+    const { a, b, seen, base } = await openPair();
+    await writeNote(b, 'B 后来保存的');
+
+    const rejected = await commitAs(a, seen, 'A 拿旧凭据提交');
+
+    // 静默放行的话，A 提交的就是一条它没看过的改动
+    expect(rejected).toEqual({
+      ok: false,
+      conflict: {
+        kind: 'working_tree_revision',
+        expected: seen.workingTreeRevision,
+        actual: seen.workingTreeRevision + 1,
+        branchId: seen.branchId
+      }
+    });
+    expect(await messagesOf(b)).toEqual(base);
+    expect(await b.workingTree.status()).toMatchObject({ entryCount: 2, headRevision: seen.headRevision });
+
+    const retried = await commitAs(a, await a.workingTree.status(), 'A 重读之后提交');
+
+    expect(retried).toMatchObject({ ok: true, changeSetCount: 2 });
+    expect(await messagesOf(b)).toEqual(['A 重读之后提交', ...base]);
+    expect(await b.workingTree.status()).toMatchObject({ clean: true, entryCount: 0 });
+  });
+
+  it('B 保存并提交：A 的提交返回 CommitConflict，HEAD 停在 B 的提交上；重读之后 A 能接着提交', async () => {
+    const { a, b, seen, base } = await openPair();
+    await writeNote(b, 'B 后来保存的');
+    // 工作树是两条连接共用的，B 提交的是整棵：A 那条草稿也在里面
+    const byB = await commitAs(b, await b.workingTree.status(), 'B 的提交');
+    expect(byB).toMatchObject({ ok: true, changeSetCount: 2 });
+
+    const rejected = await commitAs(a, seen, 'A 拿旧凭据提交');
+
+    expect(rejected).toEqual({
+      ok: false,
+      conflict: {
+        kind: 'head_revision',
+        expected: seen.headRevision,
+        actual: seen.headRevision + 1,
+        branchId: seen.branchId
+      }
+    });
+    expect(await messagesOf(b)).toEqual(['B 的提交', ...base]);
+
+    const reread = await a.workingTree.status();
+    expect(reread).toMatchObject({ clean: true, headRevision: seen.headRevision + 1 });
+    await writeNote(a, 'A 重读之后写的');
+    const retried = await commitAs(a, await a.workingTree.status(), 'A 重读之后提交');
+
+    expect(retried).toMatchObject({ ok: true, changeSetCount: 1, headRevision: seen.headRevision + 2 });
+    const { entries } = await b.workingTree.listCommits();
+    expect(entries.map(entry => entry.message)).toEqual(['A 重读之后提交', 'B 的提交', ...base]);
+    expect(entries[0].firstParentId).toBe(entries[1].commitId);
+    expect(await b.workingTree.status()).toMatchObject({ clean: true, entryCount: 0 });
   });
 });

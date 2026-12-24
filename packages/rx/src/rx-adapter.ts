@@ -791,6 +791,27 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   }
 
   /**
+   * 在一个只读的事务里跑一段查询，**或者**复用调用方已经在的那个事务。
+   *
+   * @param fun - 只发读语句的工作，参数是本次事务的 executor
+   * @returns `fun` 的返回值
+   *
+   * @remarks
+   * 「只读」由调用方保证：适配器不看语句。仓库的读方法都走这里，写用 {@link runInTransaction}。
+   * 排队、就绪门、断连报错和多条查询共用一份快照，都与 {@link runInTransaction} 相同；
+   * 差别只在开事务的方式——SQLite 系不拿写锁，存储允许边写边读时，不必等另一条正在写的连接。
+   * 没有这种区别的适配器用这里的默认实现：等同于不记日志的 {@link runInTransaction}。
+   *
+   * @example
+   * ```ts
+   * const rows = await adapter.runInReadTransaction(async executor => executor.getRepository(Todo).find(options));
+   * ```
+   */
+  runInReadTransaction<T extends TransactionFun>(fun: T): Promise<Awaited<ReturnType<T>>> {
+    return this.runInTransaction(fun, false);
+  }
+
+  /**
    * 关闭**引导窗**：`AiaoRx.connect()` 完成建表后调用一次。
    *
    * @remarks

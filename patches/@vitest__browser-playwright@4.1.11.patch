@@ -1,0 +1,55 @@
+diff --git a/dist/index.js b/dist/index.js
+index f690b4d092a93d8a5fc5da4450eb24135a73c929..28e979b85432bb19d7cdb4ed2e8a7248bb3045bf 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -948,6 +948,29 @@ class PlaywrightBrowserProvider {
+ 	createMocker() {
+ 		const idPredicates = new Map();
+ 		const sessionIds = new Map();
++		// aiao 补丁：Chromium 应答 Fetch.enable 时，页面可能还没换上拦截通道，紧跟着的第一个 import 会漏过拦截、
++		// 拿到真模块。注册替身前先从测试 iframe 里 import 一个只有拦截才答得出的地址，答对了才算注册完。
++		// 路径带 __vitest_browser__：覆盖率收集会跳过它
++		const probePath = "/__vitest_browser__/mock-interception.js";
++		const isProbe = (url) => url.pathname === probePath;
++		const interceptions = new Map();
++		const waitForInterception = async (sessionId) => {
++			const { page, frame } = this.getCommandsContext(sessionId);
++			await page.context().route(isProbe, (route) => route.fulfill({
++				body: "export default true;",
++				headers: getHeaders(this.project.browser.vite.config)
++			}));
++			const tester = await frame();
++			const deadline = Date.now() + 1e4;
++			for (let attempt = 0; Date.now() < deadline; attempt++) {
++				const url = new URL(`${probePath}?attempt=${attempt}`, tester.url()).href;
++				const intercepted = await tester.evaluate((probe) => import(probe).then((module) => module.default === true, () => false), url);
++				if (intercepted) {
++					return;
++				}
++			}
++			throw new Error("[vitest] The tester page did not pick up request interception within 10s, vi.mock() would load the original modules.");
++		};
+ 		function createPredicate(url) {
+ 			const moduleUrl = new URL(url, "http://localhost");
+ 			const predicate = (url) => {
+@@ -1044,6 +1067,10 @@ class PlaywrightBrowserProvider {
+ 						});
+ 					} else ;
+ 				});
++				if (!interceptions.has(sessionId)) {
++					interceptions.set(sessionId, waitForInterception(sessionId));
++				}
++				await interceptions.get(sessionId);
+ 			},
+ 			delete: async (sessionId, id) => {
+ 				const page = this.getPage(sessionId);
+@@ -1064,6 +1091,9 @@ class PlaywrightBrowserProvider {
+ 					}
+ 					return null;
+ 				});
++				if (interceptions.delete(sessionId)) {
++					promises.push(page.context().unroute(isProbe));
++				}
+ 				await Promise.all(promises).finally(() => sessionIds.delete(sessionId));
+ 			}
+ 		};

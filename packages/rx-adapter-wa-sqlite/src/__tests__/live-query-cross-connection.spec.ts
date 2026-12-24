@@ -1,12 +1,15 @@
 import {
   AiaoRx,
   ENTITY_LOCAL_UPDATE_EVENT,
+  getEntityMetadata,
   SyncType,
   uuid,
+  WorktreeTableSet,
   type AiaoRxEntityLocalUpdatedEventData,
   type RuleGroup,
   type TransactionExecutor
 } from '@aiao/rx';
+import { get_table_name_by_metadata } from '@aiao/rx-adapter-sqlite-core';
 import { ConformanceNote } from '@aiao/rx-plugin-working-tree/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -102,6 +105,19 @@ const expectIncrementalUpdate = (event: AiaoRxEntityLocalUpdatedEventData, title
   expect(event.inversePatch).not.toHaveProperty('body');
 };
 
+/** 超过 3 秒还没读完就算在等写锁。 */
+const beforeDeadline = async <T>(reading: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('读等在写锁后面')), 3_000);
+  });
+  try {
+    return await Promise.race([reading, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 describe('真实双连接的跨 Tab 增量 UPDATE 与未缓存实体的活查询', () => {
   it.each([false, true])('接收端只有 count，复合筛选跨界后自动重数（先收到未匹配更新：%s）', async primeCache => {
     const { a, b, id } = await openPair();
@@ -152,7 +168,7 @@ describe('真实双连接的跨 Tab 增量 UPDATE 与未缓存实体的活查询
     await expect.poll(() => counts.at(-1), POLL).toBe(1);
     expect(b.entityManager.hasEntityRef(ConformanceNote, id)).toBe(false);
     const adapter = await b.getAdapter('wa-sqlite');
-    const queries = vi.spyOn(adapter, 'transaction');
+    const queries = vi.spyOn(adapter, 'runInReadTransaction');
     cleanups.push(() => queries.mockRestore());
     const updates = receivedUpdates(b, id);
 
@@ -219,7 +235,7 @@ describe('真实双连接的跨 Tab 增量 UPDATE 与未缓存实体的活查询
     cleanups.push(() => subscription.unsubscribe());
     await expect.poll(() => results.at(-1), POLL).toEqual([{ id, title: 'draft', body: 'shared' }]);
     const adapter = await b.getAdapter('wa-sqlite');
-    const queries = vi.spyOn(adapter, 'transaction');
+    const queries = vi.spyOn(adapter, 'runInReadTransaction');
     cleanups.push(() => queries.mockRestore());
     const updates = receivedUpdates(b, id);
 
@@ -228,5 +244,40 @@ describe('真实双连接的跨 Tab 增量 UPDATE 与未缓存实体的活查询
     expectIncrementalUpdate(updates[0], 'ready');
     await expect.poll(() => results.at(-1), POLL).toEqual([{ id, title: 'ready', body: 'shared' }]);
     expect(queries).not.toHaveBeenCalled();
+  });
+});
+
+describe('另一条连接的写事务进行中', () => {
+  it('仓库读不等它，读到已提交的数据；它提交之后读到新值', async () => {
+    const { a, b, id } = await openPair();
+    const writer = await a.getAdapter('wa-sqlite');
+    const reader = await b.getAdapter('wa-sqlite');
+    const table = get_table_name_by_metadata(getEntityMetadata(ConformanceNote), WorktreeTableSet.MAIN);
+    const readTitles = async (): Promise<string[]> => {
+      const { results } = await reader.readQuery(`SELECT title FROM "${table}"`);
+      return results[0].rows.map(row => String(row[0]));
+    };
+    const written = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writing = writer.transaction(async (executor: TransactionExecutor) => {
+      const repository = executor.getRepository(ConformanceNote);
+      const [note] = await repository.find({
+        where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id }] }
+      });
+      await repository.update(note, { title: 'ready' });
+      written.resolve();
+      await release.promise;
+    });
+    await written.promise;
+
+    try {
+      // 两种读都在对方提交之前返回；还要等写锁的话，这里等到超时
+      expect(await beforeDeadline(readTitles())).toEqual(['draft']);
+      expect(await beforeDeadline(reader.getRepository(ConformanceNote).count({ where }))).toBe(0);
+    } finally {
+      release.resolve();
+      await writing;
+    }
+    expect(await readTitles()).toEqual(['ready']);
   });
 });

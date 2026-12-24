@@ -8,7 +8,6 @@ import { EventDispatcher, nextMicroTask } from '@aiao/utils';
 import { DescribeQueryResult, PGlite, protocol, QueryOptions, Results, Transaction } from '@electric-sql/pglite';
 import type { LiveQuery } from '@electric-sql/pglite/live';
 import { live, LiveNamespace } from '@electric-sql/pglite/live';
-import { PGliteWorker } from '@electric-sql/pglite/worker';
 import { pgliteBackupExtensions } from './backup/pglite-backup-compat.js';
 import { walkEmscriptenDataDir, type PGliteDataDirItem } from './backup/pglite-data-dir.js';
 import { requirePGliteExclusiveInternals } from './backup/pglite-exclusive.js';
@@ -27,6 +26,7 @@ import {
   pgliteServerExtensions,
   type PGliteServerExtensionRequirements
 } from './pglite-server-extensions.js';
+import { openPGliteWorker } from './pglite-worker-runtime.js';
 import { PGliteChangeEvent, PGliteChangeType, PGliteClientOptions } from './pglite.interface.js';
 import { AiaoRxAdapterPGliteError } from './pglite.utils.js';
 import { durabilityLost, storageNotWritable } from './transaction/durability.js';
@@ -48,7 +48,10 @@ interface PGliteRuntime {
 /** 在本线程里跑的运行时：Worker 代理没有协议级入口。 */
 type InThreadPGliteRuntime = PGliteRuntime & Pick<PGlite, 'execProtocol' | 'isInTransaction'>;
 
-type ResolvedPGliteClientOptions = Omit<PGliteClientOptions, 'store' | 'restoredDatabase'> & {
+/** 只给客户端用的选项，不是 PGlite 的构造参数；其中的函数与类也发不进 Worker */
+type ClientOnlyOption = 'store' | 'restoredDatabase' | 'repositories' | 'worker';
+
+type ResolvedPGliteClientOptions = Omit<PGliteClientOptions, ClientOnlyOption> & {
   dataDir?: string;
   relaxedDurability: boolean;
   extensions: NonNullable<PGliteClientOptions['extensions']>;
@@ -145,8 +148,9 @@ export function resolvePGliteInitOptions(
   serverExtensions: PGliteServerExtensionRequirements = NO_PGLITE_SERVER_EXTENSIONS
 ): ResolvedPGliteClientOptions {
   const { store, dataDir, relaxedDurability, extensions, ...restOptions } = options;
-  // restoredDatabase 是交给客户端的句柄，不是 PGlite 构造参数。
   delete restOptions.restoredDatabase;
+  delete restOptions.repositories;
+  delete restOptions.worker;
 
   return {
     ...restOptions,
@@ -195,29 +199,23 @@ async function createPGliteRuntime(
       throw new Error('OPFS-backed PGlite requires Web Worker support');
     }
 
-    const worker = new Worker(new URL('./pglite.browser.worker.ts', import.meta.url), {
-      type: 'module',
-      name: `pglite-${dbName}`
-    });
-
-    try {
-      // 服务端扩展在 worker 客户端侧装不上（PGliteWorker 只在主线程执行 extensions），
-      // 改以标记字段带给 worker 入口自己装，见 pglite.browser.worker.ts
-      const workerOptions = {
-        ...resolvePGliteInitOptions(dbName, options),
-        [PGLITE_WORKER_BTREE_GIST_OPTION]: serverExtensions.btreeGist
-      };
-      const runtime = (await PGliteWorker.create(worker, workerOptions)) as unknown as PGliteRuntime;
-      runtimeWorkers.set(runtime, worker);
-      return runtime;
-    } catch (error) {
-      try {
-        worker.terminate();
-      } catch {
-        // Worker 创建错误是根因，terminate 失败不能覆盖它。
-      }
-      throw error;
-    }
+    // `new Worker(new URL(...))` 要原样写成一句，打包工具才认得出 Worker 入口；构建时只换掉扩展名，见 vite.config.mts
+    const worker =
+      options.worker ?
+        options.worker()
+      : new Worker(new URL('./pglite.browser.worker.ts', import.meta.url), {
+          type: 'module',
+          name: `pglite-${dbName}`
+        });
+    // 服务端扩展在 worker 客户端侧装不上（PGliteWorker 只在主线程执行 extensions），
+    // 改以标记字段带给 worker 入口自己装，见 pglite.browser.worker.ts
+    const workerOptions = {
+      ...resolvePGliteInitOptions(dbName, options),
+      [PGLITE_WORKER_BTREE_GIST_OPTION]: serverExtensions.btreeGist
+    };
+    const runtime = (await openPGliteWorker(worker, workerOptions)) as unknown as PGliteRuntime;
+    runtimeWorkers.set(runtime, worker);
+    return runtime;
   }
 
   const runtime = new PGlite(initOptions) as unknown as PGliteRuntime;

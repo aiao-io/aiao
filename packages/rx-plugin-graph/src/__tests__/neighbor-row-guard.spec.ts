@@ -59,11 +59,11 @@ describe('findNeighbors 结果行守卫（GRAPH-009）', () => {
 
   /**
    * 只拦截邻居递归 CTE，其余查询（连接、sync 元数据等）仍走真实实现，
-   * 避免把整个 adapter.query 换掉造成无关告警、也避免掩盖真实调用路径。
+   * 避免把整个 adapter.readQuery 换掉造成无关告警、也避免掩盖真实调用路径。
    */
   const stubQuery = (columns: string[], rows: unknown[][]): void => {
-    const original = adapter.query.bind(adapter);
-    vi.spyOn(adapter, 'query').mockImplementation((async (sql: string, params?: unknown[]) => {
+    const original = adapter.readQuery.bind(adapter);
+    vi.spyOn(adapter, 'readQuery').mockImplementation((async (sql: string, params?: unknown[]) => {
       if (!sql.includes('WITH RECURSIVE neighbors')) return original(sql, params as never);
       return { sql, rowsAffected: 0, elapsed: 0, results: [{ columns, rows: rows as never }] };
     }) as never);

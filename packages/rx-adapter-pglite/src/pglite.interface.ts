@@ -80,6 +80,18 @@ export interface PGliteClientOptions extends PGliteOptions {
   restoredDatabase?: PGliteRestoredDatabase;
 
   /**
+   * 应用自己创建的 Worker，只在 `dataDir` 以 `opfs-ahp://` 开头时使用；不给就用适配器自带的。
+   *
+   * @remarks
+   * 打包工具不处理 `node_modules` 里的 `new Worker(new URL(...))` 时要给，例如 Angular CLI。
+   * 应用的 Worker 文件只需一行 `import '@aiao/rx-adapter-pglite/worker';`。
+   *
+   * SQLite 系适配器的 `workerInstance` 收建好的 Worker，这里收函数：PGlite 的 Worker 断开后不能再用，
+   * 所以每次连接调用一次，每次都要返回新建的 Worker。断开或连接失败时由适配器结束它，应用不要自己 `terminate()`。
+   */
+  worker?: () => Worker;
+
+  /**
    * 追加的适配器仓储（插件轴）：`CustomRepository` 等自定义仓储名 → 构造器。
    * 与 SQLite 适配器的同名字段同口径（main 双轴注册：门面轴决定公开面、适配器轴执行 SQL）。
    */
