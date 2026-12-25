@@ -1535,10 +1535,10 @@ async function commitPushPlans(
   const accepted = known.filter(plan => plan.pushed > 0);
   const answered = known.filter(plan => plan.pushed > 0 || plan.rejectedEntries.length > 0);
   const settled = new Map<RepositoryPushPlan, readonly RejectedPushEntry[]>();
-  const save = await savePushState(answered, () => persistReceipts(sm, answered, refused, pushedAt, settled));
+  const save = await savePushState(answered, () => persistPushReceipts(sm, answered, refused, pushedAt, settled));
   const acceptedSave =
     save.rolledBack && refused.length > 0 ?
-      await savePushState(accepted, () => persistReceipts(sm, accepted, [], pushedAt, settled))
+      await savePushState(accepted, () => persistPushReceipts(sm, accepted, [], pushedAt, settled))
     : save;
 
   const results = new Map<RepositoryPushPlan, PushRepositoryResult>();
@@ -1627,7 +1627,7 @@ function pushRepositoryResult(
  *
  * @internal
  */
-async function persistReceipts(
+async function persistPushReceipts(
   sm: SyncManager,
   plans: readonly RepositoryPushPlan[],
   refused: readonly RepositoryPushPlan[],
@@ -1857,7 +1857,7 @@ function rejectedRowKey(rejection: RemoteChangeRejection): string {
 }
 
 /**
- * 一个仓库被拒实体的本地对齐动作，按方向拆开：移除与恢复要分处两段执行，见 {@link persistReceipts}。
+ * 一个仓库被拒实体的本地对齐动作，按方向拆开：移除与恢复要分处两段执行，见 {@link persistPushReceipts}。
  *
  * @internal
  */
