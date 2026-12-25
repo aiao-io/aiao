@@ -240,17 +240,25 @@ export async function fixMediaFileInternalLinks(apiDir, docsDir) {
   }
 }
 
-async function postProcessRootDocs() {
+/** 读出文本；文件不存在时返回 `null`，其余错误照抛。 */
+async function readTextIfExists(path) {
+  try {
+    return await readFile(path, 'utf-8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export async function postProcessRootDocs(apiDir) {
   const candidates = ['README.md', 'index.md'];
 
   for (const candidate of candidates) {
     const docPath = join(apiDir, candidate);
-    if (!existsSync(docPath)) continue;
+    const originalContent = await readTextIfExists(docPath);
+    if (originalContent === null) continue;
 
-    let content = await readFile(docPath, 'utf-8');
-    const originalContent = content;
-
-    content = content.replace(/@aiao\//g, '');
+    let content = originalContent.replace(/@aiao\//g, '');
     content = content.replace(/^# Aiao API Documentation$/m, '# API 文档');
     content = content.replace(/^## Packages$/m, '## 包列表');
     content = content.replace(/^\| Package \| Description \|$/m, '| 包 | 说明 |');
@@ -305,7 +313,7 @@ async function flattenApiDocs() {
   }
 
   console.log('📝 修复 API 首页链接与文案...');
-  await postProcessRootDocs();
+  await postProcessRootDocs(apiDir);
 
   // 为每个包目录添加 _category_.json 文件（设置默认折叠）
   console.log('📝 生成 _category_.json 文件...');
