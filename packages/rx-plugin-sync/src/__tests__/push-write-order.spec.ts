@@ -175,6 +175,28 @@ class OrderPage extends EntityBase {}
 })
 class OrderTag extends EntityBase {}
 
+/** 删上级时外键改成空或默认值；没有上级的几张也不能重名、一人名下只能有一张没有上级的 */
+@Entity({
+  name: 'OrderCard',
+  properties: [title, { name: 'owner', type: PropertyType.string, nullable: true }],
+  indexes: [
+    { name: 'order_card_title', properties: ['folderId', 'title'], unique: true, normalized: true },
+    { name: 'order_card_origin', properties: ['originId', 'title'], unique: true },
+    { name: 'order_card_source', properties: ['sourceId', 'title'], unique: true },
+    {
+      ...{ name: 'order_card_owner', properties: ['owner'], unique: true },
+      where: { combinator: 'and', rules: [{ field: 'boxId', operator: '=', value: null }] }
+    }
+  ],
+  relations: [
+    parentOf('folder', 'OrderFolder', OnDeleteAction.SET_NULL),
+    parentOf('origin', 'OrderFolder', OnDeleteAction.SET_DEFAULT),
+    parentOf('source', 'OrderFolder', OnDeleteAction.SET_NULL),
+    parentOf('box', 'OrderFolder', OnDeleteAction.SET_NULL)
+  ]
+})
+class OrderCard extends EntityBase {}
+
 type Row = Record<string, unknown>;
 interface ChangeOptions {
   readonly branchId?: string;
@@ -287,6 +309,26 @@ describe('先删还是后删', () => {
       .edit(OrderNote, '便签', { folderId: '旧', originId: '旧' }, { folderId: '新', originId: '新' })
       .remove(OrderFolder, '旧');
     expect(arrange(log, OrderFolder, OrderNote)).toEqual([['删 旧'], ['改 便签']]);
+  });
+
+  it.each([
+    ['空值也算重复的唯一索引里有它', 'folderId'],
+    ['改成默认值，唯一索引里有它', 'originId'],
+    ['唯一索引的条件看它', 'boxId']
+  ])('外键是 SET NULL、SET DEFAULT，但%s：先删上级会撞名，等它离开再删', (_, field) => {
+    const log = new Log()
+      .now('卡片', { title: '说明', owner: '甲' })
+      .edit(OrderCard, '卡片', { [field]: '旧' }, { [field]: '新' })
+      .remove(OrderFolder, '旧');
+    expect(arrange(log, OrderFolder, OrderCard)).toEqual([['改 卡片'], ['删 旧']]);
+  });
+
+  it('外键是 SET NULL，唯一索引里有它、空值不算重复：不用等', () => {
+    const log = new Log()
+      .now('卡片', { title: '说明' })
+      .edit(OrderCard, '卡片', { sourceId: '旧' }, { sourceId: '新' })
+      .remove(OrderFolder, '旧');
+    expect(arrange(log, OrderFolder, OrderCard)).toEqual([['删 旧'], ['改 卡片']]);
   });
 
   it('几列的外键一起置空，会连累共用的那一列：和 CASCADE 一样等到最后', () => {
@@ -799,6 +841,45 @@ describe('变更很多时不逐行比', () => {
         .edit(OrderShelf, `原有${index}`, { parentId: null }, { parentId: `新${index}` });
     }
     expect(arrange(log, OrderShelf).length).toBe(COUNT + 1);
+  });
+
+  it('一个新书架下面有十五万本新书，又有一处换名：排得完', { timeout: 60_000 }, () => {
+    const log = new Log()
+      .edit(OrderShelf, '旧', { title: '历史' }, { title: '旧历史' })
+      .create(OrderShelf, '新', { title: '历史' });
+    for (let index = 0; index < 150_000; index += 1) log.create(OrderBook, `书${index}`, { shelfId: '新' });
+    const [writes, ...rest] = arrange(log, OrderShelf, OrderBook);
+    expect(writes.slice(0, 3)).toEqual(['改 旧', '建 新', '建 书0']);
+    expect([writes.length, rest]).toEqual([150_002, []]);
+  });
+
+  it('一个事务里很多处顶替：看变更的次数随行数增长，不随行数的平方', { timeout: 60_000 }, () => {
+    /** 排一次，编号被读了多少次 */
+    const readsOf = (count: number): number => {
+      const log = new Log();
+      const options = { transactionId: '一起' };
+      for (let index = 0; index < count; index += 1) {
+        const [old, fresh] = [`旧${index}`, `新${index}`];
+        log
+          .edit(OrderBook, `书${index}`, { shelfId: old }, { shelfId: fresh }, options)
+          .remove(OrderShelf, old, { title: `名${index}` }, options)
+          .create(OrderShelf, fresh, { title: `名${index}` }, options);
+      }
+      const tables = log.tables(OrderShelf, OrderBook);
+      let reads = 0;
+      for (const change of tables.flatMap(({ localChanges }) => localChanges)) {
+        const { id } = change;
+        Object.defineProperty(change, 'id', {
+          get: () => {
+            reads += 1;
+            return id;
+          }
+        });
+      }
+      expect(outlineOf(arrangePushSteps(tables, ['main'])).map(({ length }) => length)).toEqual([count * 2, count]);
+      return reads;
+    };
+    expect(readsOf(2000) / readsOf(500)).toBeLessThan(6);
   });
 
   it('同一个名字接连换手：对半切，不是一次只切下一小段', () => {
