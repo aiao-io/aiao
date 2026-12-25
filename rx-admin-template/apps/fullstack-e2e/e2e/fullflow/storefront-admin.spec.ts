@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
+import { exclusive, roleFixture, type RoleFixture } from '../fixtures.js';
 import { cell, newOrderButton, openDetail, row as orderRow } from '../shell/orders-support.js';
 import {
   addToCart,
@@ -49,6 +49,8 @@ import {
   type ProductDraft
 } from './support.js';
 
+const title = 'ADMIN-US-286 AC#18：管理端配用户端的全流程——上架、加购、结算、处理、改价、撤下、取消、删除、隔离';
+
 /**
  * ADMIN-US-286 AC#18：管理端三端各配同一个用户端，跑同一份全流程（步骤见故事的技术笔记与实施计划「串联用例」）。三个 Playwright 项目
  * `fullflow-react`、`fullflow-angular`、`fullflow-vue` 各跑一遍：管理员、编辑者、只读成员各用一个管理端的浏览器上下文，用户的两台设备与
@@ -58,7 +60,7 @@ import {
  * 商品只经管理端的分支、推送与合并进主干（不用夹具直写主干）；订单只经用户端的结算与取消、管理端订单页的处理与删除（不用夹具写订单）。
  * 夹具只提供账号、部署的那一个工作台（`roleFixture(…, true)`：商品只发布它的，用户下的订单落进它）与服务端状态的只读核对。
  */
-test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上架、加购、结算、处理、改价、撤下、取消、删除、隔离', () => {
+test.describe(title, { tag: exclusive }, () => {
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   const sessions = new Sessions();

@@ -230,14 +230,16 @@ const step = (name, marker) => {
   return found;
 };
 
-test('接线：两种 e2e 步骤都附加报告器，三遍各写各的目录，次数不变', () => {
+test('接线：两种 e2e 步骤都附加报告器，都只跑一遍', () => {
   for (const name of ['Run E2E', 'Run admin fullstack E2E shard']) {
     const block = step('e2e', name);
     assert.match(block, /PW_TEST_REPORTER: \$\{\{ github\.workspace \}\}\/scripts\/ci\/flaky-reporter\.mjs/);
+    assert.match(block, /^ {10}E2E_REPORT_DIR: .*\/e2e-reports\/round-1$/m);
+    // 失败就判红，不在外面再套一层重跑：那会把用例的毛病盖住，还要多花一整遍的时间
+    assert.equal(block.match(/^ +pnpm .*$/gm).length, 1, name);
+    assert.doesNotMatch(block, /\|\|\s*(?:pnpm|round)|\b(?:for|while|until)\b.*;\s*do\b/, name);
   }
-  assert.match(step('e2e', 'Run E2E'), /^ {10}round 1 \|\| round 2 \|\| round 3$/m);
-  assert.match(step('e2e', 'Run E2E'), /E2E_REPORT_DIR="\$REPORTS\/round-\$1"/);
-  assert.match(step('e2e', 'Run admin fullstack E2E shard'), /E2E_REPORT_DIR: .*\/e2e-reports\/round-1$/m);
+  assert.match(step('e2e', 'Run E2E'), /^ {10}pnpm "\$\{args\[@\]\}"$/m);
 });
 
 test('接线：列出与上传都不影响红绿，整轮汇总放在 gate 最后，不新增任务', () => {

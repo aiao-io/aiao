@@ -533,7 +533,7 @@ export function fixtureService(options) {
   }
   /**
    * 订单命令的上限（`/__order-limits?items=…&quantity=…`，ADMIN-US-284 AC#23）：一张订单至多几条订单项、单行数量的上限。没给的一项取默认值，
-   * 不带参数即恢复默认。整个栈共用一份：用例串行运行（`workers: 1`），调低的用例在结束时恢复默认。
+   * 不带参数即恢复默认。整个栈共用一份：调低的用例独占一个栈（`@exclusive`，单个 worker），在结束时恢复默认。
    * @param {string} url 请求路径（带查询串）
    */
   async function orderLimits(url) {

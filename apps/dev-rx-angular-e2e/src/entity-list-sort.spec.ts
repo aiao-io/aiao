@@ -134,7 +134,8 @@ async function dragRow(page: Page, from: number, to: number): Promise<void> {
  * @remarks
  * 刚进页面时活查询还在回灌、手柄还在开合，这时松手的拖放会被吞掉（表格停在 `before`）；
  * 只在顺序仍是 `before` 时重拖，已经换过位就不再动，避免叠加两次换位。
- * 松手后留 5 秒等新顺序：要等落库、活查询回来才算换位完成，过早重拖会写两次。
+ * 没被吞掉的拖放，松手时表格就是新顺序，落库期间也不退回 `before`（写入失败才退回）；
+ * 5 秒内没等到新顺序，才当作被吞掉。落库期间手柄收起，刷新页面前要等它恢复，那时才写完。
  */
 async function dragRowUntil(page: Page, from: number, to: number, before: string[], expected: string[]): Promise<void> {
   await expect(async () => {
