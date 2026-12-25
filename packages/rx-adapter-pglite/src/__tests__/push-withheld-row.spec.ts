@@ -271,3 +271,66 @@ describe('接手旧名的新行挂在别人已删的上级下面：旧名已经�
     await expectSettled(mine);
   });
 });
+
+describe('同一张表里还有几条先不发，别的被拒照样结清：下次不再原样重发', { timeout: 60_000 }, () => {
+  /** 同一个名字让出来又绕回来：K 改名，新书架接手 K，K 再挪进它；日志每次都要在 K 那里切开 */
+  const swallow = async (mine: PushOrderDevice, k: string, fresh: string): Promise<void> => {
+    await mine.rename('Shelf', fresh, 'K');
+    await mine.move('Shelf', fresh, null);
+    await mine.move('Shelf', k, fresh);
+  };
+
+  it.each(BATCHES)('一批 %s 条：接手 K 的新书架推两次就上去，K 从本机移除', async batchSize => {
+    const { mine, k, l } = await openShelves(batchSize);
+    await mine.rename('Shelf', k, 'K（旧）');
+    const fresh = await mine.create('Shelf', '新书架', k);
+    const book = await mine.create('Book', '书', fresh);
+    await swallow(mine, k, fresh);
+    await mine.rename('Shelf', l, 'L（改）');
+    const { failures, rejected } = await mine.push();
+    expect(failures).toEqual([]);
+    expect(new Set(rejected)).toEqual(
+      new Set([`Shelf#${k} gone`, `Shelf#${fresh} dependency`, `Book#${book} dependency`])
+    );
+    expect((await mine.rows()).filter(row => row.includes(`Shelf ${k} `))).toEqual([]);
+    expect(await mine.push()).toEqual(DONE);
+    expect(await serverRows(server)).toEqual(
+      expect.arrayContaining([`Shelf ${fresh} K < -`, `Book ${book} 书 < ${fresh}`, `Shelf ${l} L（改） < -`])
+    );
+    await expectSettled(mine);
+  });
+
+  it.each(BATCHES)('一批 %s 条：被拒之后又删掉的不再建回来，它的名字别的新书架用得上', async batchSize => {
+    const { mine, k, l, handOver } = await openShelves(batchSize);
+    const fresh = await mine.create('Shelf', '新书架', k);
+    const dropped = await mine.create('Shelf', '草稿', k);
+    await handOver();
+    await mine.remove('Shelf', dropped);
+    const again = await mine.create('Shelf', '草稿');
+    await mine.move('Shelf', fresh, l);
+    await expectPushedInTwo(mine, [`Shelf#${fresh} dependency`, `Shelf#${dropped} dependency`]);
+    expect(await serverRows(server)).toEqual(
+      expect.arrayContaining([`Shelf ${fresh} 新书架 < ${l}`, `Shelf ${again} 草稿 < -`])
+    );
+  });
+
+  it.each(BATCHES)('一批 %s 条：先不发的最后也挂在 K 下面：跟着 K 一起退回，三次之内推完', async batchSize => {
+    const { mine, k } = await openShelves(batchSize);
+    const gone = await mine.create('Shelf', '别处');
+    await mine.push();
+    const theirs = devices[1];
+    await theirs.pull();
+    await theirs.remove('Shelf', gone);
+    expect(await theirs.push()).toEqual(DONE);
+    await mine.rename('Shelf', k, 'K（旧）');
+    const fresh = await mine.create('Shelf', '新书架', k);
+    const under = await mine.create('Shelf', '里层', gone);
+    const book = await mine.create('Book', '书', gone);
+    await swallow(mine, k, fresh);
+    await mine.move('Shelf', under, k);
+    await mine.move('Book', book, k);
+    for (let round = 0; round < 3; round++) expect((await mine.push()).failures).toEqual([]);
+    expect(await serverRows(server)).toContain(`Shelf ${fresh} K < -`);
+    await expectSettled(mine);
+  });
+});

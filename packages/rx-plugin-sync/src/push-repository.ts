@@ -1797,8 +1797,10 @@ async function prepareRejections(
     const isRemoval = ({ entry, rejection }: RejectedPushEntry): boolean =>
       entry.actionKind !== 'deletes' && !remoteRows.has(rejectedRowKey(rejection));
     const laterOf = laterEntriesOf(plan);
+    // 先不发的那几条也算有了交代：没有别的要等，被拒的再留着，日志下次还在同一处切开，每次都原样重发
+    const isAnswered = plan.pushed + plan.rejectedEntries.length + plan.withheld.size === plan.effectiveCount;
     const isKept = (item: RejectedPushEntry): boolean =>
-      (pending.has(item.entry.key) && !isSuperseded(plan, item, laterOf)) || (isRemoval(item) && !isFullyPushed(plan));
+      (pending.has(item.entry.key) && !isSuperseded(plan, item, laterOf)) || (isRemoval(item) && !isAnswered);
     for (const item of plan.rejectedEntries.filter(isKept)) kept.add(item);
     const touchedElsewhere = new Set(
       others.filter(change => !isOurs(change)).map(change => getAiaoRxChangeKey(change))
