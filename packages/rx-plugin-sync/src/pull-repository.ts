@@ -42,6 +42,7 @@ import { findBlockingDependency } from './cascade-blocking.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph, type DependencyCycle, type DependencyGraph } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
+import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import { pullBatch } from './pull-batch.js';
 import {
@@ -604,6 +605,7 @@ async function pullSingleRepository(
 
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
   const { adapter: localAdapter } = await sm.getLocalRepositories();
+  await adoptOldForks(sm);
 
   // 获取当前分支。水位线记录仍按当前分支存（`${ns}:${entity}:${branch.id}`），
   // 但拉取范围要覆盖整条祖先链 —— 两者是不同的东西，不能混为一谈。
@@ -638,6 +640,7 @@ async function pullSingleRepository(
   );
   if (bucketedResult) return bucketedResult;
 
+  [repoSync] = await settleInheritedWatermarks(remoteAdapter, repoSyncRepo, branch.id, [repoSync]);
   const lastPullRemoteChangeId: number | null = repoSync.lastPullRemoteChangeId;
 
   // 汇总结果

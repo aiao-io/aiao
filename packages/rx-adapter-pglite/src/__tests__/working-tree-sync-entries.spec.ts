@@ -7,6 +7,7 @@
  */
 import {
   AiaoRx,
+  AiaoRxSync,
   Entity,
   EntityBase,
   EntityRemoteUpdatedEvent,
@@ -281,16 +282,16 @@ describe('同步入口写下的变化都进工作树', () => {
   });
 });
 
-// 已知问题：新分支第一次拉取从头拉起，HEAD 里已有的行又以 INSERT 到来；先加后删的压缩后抵消，删除也就到不了。
-// 修好之后这两条会报「预期失败却通过」，把 `.fails` 摘掉。
 describe('从已提交的分支分出来、第一次在上面拉取', () => {
-  const forked = async () => {
+  /** 拉了两行、提交、分出 `forked` 并切过去；`before` 在分出来之前跑 */
+  const forked = async (before?: (rx: AiaoRx, script: RemoteScript, changed: string) => Promise<void>) => {
     const script = newScript();
     const [changed, removed] = [uuid(), uuid()];
     const rx = await open(script);
     remoteWrite(script, 'INSERT', EntryDoc, changed, { title: '旧' });
     remoteWrite(script, 'INSERT', EntryDoc, removed, { title: '要删' });
     await rx.syncManager.pull();
+    await before?.(rx, script, changed);
     await commitAll(rx);
     const head = await tablesOf(rx);
     await rx.versionManager.createBranch('forked');
@@ -299,21 +300,72 @@ describe('从已提交的分支分出来、第一次在上面拉取', () => {
     return { rx, script, head, changed, removed };
   };
 
-  it.fails('远端没有新变更：工作树还是干净的', async () => {
+  const pulls: [string, Entry][] = [
+    ['pull()', rx => rx.syncManager.pull()],
+    ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryDoc')]
+  ];
+
+  it.each(pulls)('%s：远端没有新变更，一条不拉，工作树还是干净的', async (_name, pull) => {
     const { rx, head } = await forked();
-    await rx.syncManager.pull();
+    expect(await pull(rx)).toMatchObject({ pulled: 0 });
     await expectWorkingTree(rx, head, []);
   });
 
-  it.fails('远端改了一行、删了一行：记成修改与删除', async () => {
+  it.each(pulls)('%s：远端改了一行、删了一行，记成修改与删除', async (_name, pull) => {
     const { rx, script, head, changed, removed } = await forked();
     remoteWrite(script, 'UPDATE', EntryDoc, changed, { title: '新' }, { title: '旧' });
     remoteWrite(script, 'DELETE', EntryDoc, removed, null, { title: '要删' });
-    await rx.syncManager.pull();
+    expect(await pull(rx)).toMatchObject({ pulled: 2 });
     await expectWorkingTree(rx, head, [
       ['EntryDoc', changed, 'update', 'remote_sync', '新'],
       ['EntryDoc', removed, 'delete', 'remote_sync', undefined]
     ]);
+  });
+
+  it('本机改过、已经推上去的值不被远端更早的值盖回去', async () => {
+    const { rx, head, changed } = await forked(async (opened, script, id) => {
+      const doc = (await firstValueFrom(EntryDoc.get(id as never))) as EntryDoc;
+      doc.title = '我改的';
+      await doc.save();
+      script.receipt = change => {
+        const remoteId = script.log.length + 1;
+        script.log.push({ ...change, id: remoteId, localId: change.id, clientId: 'me', branchId: 'main' } as never);
+        return { localId: change.id, status: 'applied', remoteId };
+      };
+      await opened.syncManager.push();
+    });
+    await rx.syncManager.pull();
+    await expectWorkingTree(rx, head, []);
+    expect(head.find(row => row.entityId === changed)?.fields['title']).toBe('我改的');
+  });
+
+  it('旧版本建的分支没有接过进度：第一次拉取之前补上', async () => {
+    const { rx, script, head, changed } = await forked();
+    const adapter = await rx.getAdapter('pglite');
+    await adapter.transaction(async executor => {
+      const repository = executor.getRepository(AiaoRxSync);
+      await executor.removeMany(
+        await repository.find({
+          where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: 'forked' }] }
+        })
+      );
+    });
+    remoteWrite(script, 'UPDATE', EntryDoc, changed, { title: '新' }, { title: '旧' });
+    await rx.syncManager.pull();
+    await expectWorkingTree(rx, head, [['EntryDoc', changed, 'update', 'remote_sync', '新']]);
+  });
+
+  it('远端早就有同名分支：它更早的变更照样拉得到', async () => {
+    const theirs = uuid();
+    const { rx } = await forked(async (opened, script) => {
+      remoteWrite(script, 'INSERT', EntryDoc, theirs, { title: '别人在同名分支上写的' });
+      Object.assign(script.log.at(-1)!, { branchId: 'forked' });
+      remoteWrite(script, 'INSERT', EntryMemo, uuid(), { title: '主干上更晚的一条' });
+      remoteWrite(script, 'INSERT', EntryDoc, uuid(), { title: '主干上更晚的一条' });
+      await opened.syncManager.pull();
+    });
+    await rx.syncManager.pull();
+    expect((await tablesOf(rx)).map(row => row.entityId)).toContain(theirs);
   });
 });
 

@@ -42,6 +42,7 @@ import {
 import { getAncestorBranchIds } from './branch-utils.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
+import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import {
   appendActions,
@@ -216,6 +217,7 @@ async function pullBatchOnce(
   const { adapter: localAdapter } = await sm.getLocalRepositories();
   // 批量日志拉取不在请求里核对远端身份：入口推迟的核对在拉之前补上（US-245；调用方通常已补过，这里不再问）
   await settleRemoteBackend(sm);
+  await adoptOldForks(sm);
   const branch = await sm.getCurrentBranch();
   const branchId = branch.id;
 
@@ -280,6 +282,17 @@ async function pullBatchOnce(
       historyInvalidated: false,
       failures: []
     };
+  }
+
+  const settled = await settleInheritedWatermarks(
+    remoteAdapter,
+    repoSyncRepo,
+    branchId,
+    allRepos.map(repo => repo.repoSync)
+  );
+  for (const [index, repo] of allRepos.entries()) {
+    repo.repoSync = settled[index];
+    repo.lastPullRemoteChangeId = settled[index].lastPullRemoteChangeId ?? 0;
   }
 
   // 2. 构建依赖图获取拓扑排序（父→子）
@@ -411,7 +424,16 @@ async function pullBatchOnce(
       // 过滤已处理的变更（按实体水位线过滤）
       const filteredChanges = entityChanges.filter(c => c.id > repo.lastPullRemoteChangeId);
 
-      if (filteredChanges.length === 0) continue;
+      if (filteredChanges.length === 0) {
+        // 新分支接过来的进度在这条分支上核对过了：记下拉取时间，下一次不再核对
+        if (!repo.repoSync.lastPulledAt && repo.lastPullRemoteChangeId > 0) {
+          repo.repoSync = await txRepoSyncRepo.update(repo.repoSync, {
+            lastPulledAt: new Date(),
+            updatedAt: new Date()
+          });
+        }
+        continue;
+      }
 
       totalPulled += filteredChanges.length;
       pulledRecords.add(filteredChanges);
@@ -537,11 +559,14 @@ async function openJoiningRepository(
   if ((await resolvePullIneligibility(sm.rx, namespace, entity, syncType)) !== undefined) return undefined;
   const scoped = context.remoteAdapter as unknown as Partial<ScopedSyncAdapter>;
   if ((await scoped.getEntitySyncInfo?.(namespace, entity))?.bucketed) return undefined;
-  const repoSync = await getOrCreateSyncRecord(
+  const opened = await getOrCreateSyncRecord(
     context.repoSyncRepo,
     { namespace, entity, branchId: context.branchId, syncType },
     () => instantiateSyncRecord(sm)
   );
+  const [repoSync] = await settleInheritedWatermarks(context.remoteAdapter, context.repoSyncRepo, context.branchId, [
+    opened
+  ]);
   return {
     namespace,
     entity,

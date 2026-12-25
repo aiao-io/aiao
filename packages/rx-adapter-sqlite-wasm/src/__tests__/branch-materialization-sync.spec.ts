@@ -812,3 +812,84 @@ describe('拉取 → 刷新 → 切走 → 切回：拉取记下的工作树条�
     CASE_TIMEOUT
   );
 });
+
+describe('从 main 分出来、第一次在新分支上拉取：接着分出来时的进度拉，不从头重拉', () => {
+  const FORK_BRANCH_ID = 'forked';
+
+  afterEach(async () => {
+    for (const rx of [...openDatabases]) await closeDatabase(rx);
+  });
+
+  /** `main` 拉了两条笔记（启用了工作树就提交）、分出 `forked`；远端随后改、删、加各一条，还没拉 */
+  const forkedThenChanged = async (enable: boolean) => {
+    const updated = remoteInsert(1, MAIN_BRANCH_ID, MaterializedNote, { title: '改之前' });
+    const removed = remoteInsert(2, MAIN_BRANCH_ID, MaterializedNote, { title: '要删' });
+    const state: RemoteState = { ...createRemoteState(), changes: [updated, removed] };
+    const rx = await openDatabase({ dbName: uniqueDbName(), state, enable });
+    await rx.syncManager.pull();
+    if (enable) await commitAll(rx);
+    await rx.versionManager.createBranch(FORK_BRANCH_ID);
+    const later = [
+      remoteChangeOf(3, 'UPDATE', updated, { title: '改之后' }),
+      remoteChangeOf(4, 'DELETE', removed, null),
+      remoteInsert(5, MAIN_BRANCH_ID, MaterializedNote, { title: '新加' })
+    ];
+    return { rx, state, later };
+  };
+
+  const operationsOf = async (rx: AiaoRx) => (await workingTreeOf(rx)).entries.map(({ operation }) => operation).sort();
+
+  it(
+    '远端没有新变更：一条不拉，工作树还是干净的',
+    async () => {
+      const { rx } = await forkedThenChanged(true);
+      await rx.versionManager.switchBranch(FORK_BRANCH_ID);
+      expect(await rx.syncManager.pull()).toMatchObject({ pulled: 0 });
+      expect(await workingTreeOf(rx)).toMatchObject({ entries: [], notes: ['改之前', '要删'].sort() });
+    },
+    CASE_TIMEOUT
+  );
+
+  it.each([
+    ['父分支没拉过', false],
+    ['父分支先拉过', true]
+  ])(
+    '远端改、删、加各一条，%s：工作树记成修改、删除与新增',
+    async (_name, parentFirst) => {
+      const { rx, state, later } = await forkedThenChanged(true);
+      state.changes.push(...later);
+      if (parentFirst) await rx.syncManager.pull();
+      await rx.versionManager.switchBranch(FORK_BRANCH_ID);
+      expect(await rx.syncManager.pull()).toMatchObject({ pulled: 3 });
+      expect(await operationsOf(rx)).toEqual(['delete', 'insert', 'update']);
+      expect(await noteTitlesOf(rx)).toEqual(['改之后', '新加'].sort());
+    },
+    CASE_TIMEOUT
+  );
+
+  it(
+    '没启用工作树：远端已删的行不留在本地',
+    async () => {
+      const { rx, state, later } = await forkedThenChanged(false);
+      state.changes.push(...later);
+      await rx.versionManager.switchBranch(FORK_BRANCH_ID);
+      expect(await rx.syncManager.pull()).toMatchObject({ pulled: 3 });
+      expect(await noteTitlesOf(rx)).toEqual(['改之后', '新加'].sort());
+    },
+    CASE_TIMEOUT
+  );
+
+  it(
+    '分支的分支也接得上',
+    async () => {
+      const { rx, state, later } = await forkedThenChanged(true);
+      await rx.versionManager.switchBranch(FORK_BRANCH_ID);
+      await rx.versionManager.createBranch('forked-again');
+      await rx.versionManager.switchBranch('forked-again');
+      state.changes.push(...later);
+      expect(await rx.syncManager.pull()).toMatchObject({ pulled: 3 });
+      expect(await operationsOf(rx)).toEqual(['delete', 'insert', 'update']);
+    },
+    CASE_TIMEOUT
+  );
+});
