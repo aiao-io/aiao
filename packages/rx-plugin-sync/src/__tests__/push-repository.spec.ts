@@ -2112,6 +2112,32 @@ describe('pushRepository 对齐被拒实体', () => {
     expect(harness.currentSync.lastPushedChangeId).toBe(2);
   });
 
+  // 本地的行是子分支的样子：照 `main` 那条被拒的去对齐，会删掉或盖掉子分支上刚推成的改动
+  it('同一批里子分支也写了这一行：`main` 那条被拒不对齐，子分支那条被拒才对齐', async () => {
+    const changesOf = () => [
+      createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'main' } }),
+      createChange({ id: 2, entityId: ENTITY_B, branchId: 'feature', type: 'UPDATE', patch: { name: 'feature' } })
+    ];
+    const pushRejecting = async (localIds: readonly number[]) => {
+      const changes = changesOf();
+      const harness = createHarness({
+        changes,
+        currentBranchId: 'feature',
+        branchParents: { feature: 'main', main: null },
+        mergeChanges: mergeWithRejections(localIds),
+        findByIds: () => of([])
+      });
+      await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+      expect(changes.map(({ rejectedAt }) => rejectedAt instanceof Date)).toEqual(
+        changes.map(({ id }) => localIds.includes(id))
+      );
+      return harness.localMergeChanges.mock.calls.map(([actions]) => [...actions.deletes.keys()]);
+    };
+
+    expect(await pushRejecting([1])).toEqual([]);
+    expect(await pushRejecting([1, 2])).toEqual([[getAiaoRxChangeKey(changesOf()[0])]]);
+  });
+
   it('被拒实体在本批之外还有更新的待推变更 → 不对齐它', async () => {
     const changes = [createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'mine' } })];
     const reject = mergeWithRejections([1]);
