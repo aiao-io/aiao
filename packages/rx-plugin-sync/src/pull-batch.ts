@@ -38,6 +38,7 @@ import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import {
+  appendActions,
   countActions,
   createConflictActionEntries,
   createEmptyActions,
@@ -362,6 +363,9 @@ async function pullBatchOnce(
     // 其读写会重新排队并排在自己这个事务后面（队列并发度 1）—— 翻转后即永久挂起。
     const changeRepo = executor.getRepository(AiaoRxChange);
     const txRepoSyncRepo = executor.getRepository(AiaoRxSync);
+    // 各仓库要落库的改动合成一次写入：父表与子表分两次写的话，删除旧父行会先把还没挪走的子行级联带走，
+    // 随后子表的更新落空、不报错。合在一起，由重放次序保证子行先离开、父行再删
+    const applyTogether = createEmptyActions();
 
     for (const repo of orderedRepos) {
       const entityChanges = changesByEntity.get(`${repo.namespace}:${repo.entity}`) ?? [];
@@ -407,19 +411,7 @@ async function pullBatchOnce(
         );
         totalConflictsResolved += conflictsResolved;
 
-        const applyCount = countActions(applyActions);
-        if (applyCount > 0) {
-          // disableTriggers=true 确保不生成本地 AiaoRxChange 记录
-          // disableTriggers=true 压掉的是变更日志行，不是工作树单元：FR-046 要求拉取
-          // 照样落一个 origin='remote_sync' 的单元，所以挂载点 2 从 actions 派生，不看日志。
-          declareTrustedWrite(executor, {
-            file: 'pull-batch.ts',
-            symbol: 'pullBatchOnce',
-            intent: TrustedWriteIntent.remote_sync
-          });
-          await executor.mergeChanges(applyActions, undefined, true);
-          totalApplied += applyCount;
-        }
+        appendActions(applyTogether, applyActions);
       }
 
       // 更新水位线（reduce 求最大值，避免 Math.max(...arr) 在超大数组上栈溢出）
@@ -432,6 +424,19 @@ async function pullBatchOnce(
 
       // 判断该实体是否还有更多数据：使用每个实体的 limit 而非全量
       if (filteredChanges.length >= limit) hasMore = true;
+    }
+
+    totalApplied = countActions(applyTogether);
+    if (totalApplied > 0) {
+      // disableTriggers=true 确保不生成本地 AiaoRxChange 记录
+      // disableTriggers=true 压掉的是变更日志行，不是工作树单元：FR-046 要求拉取
+      // 照样落一个 origin='remote_sync' 的单元，所以挂载点 2 从 actions 派生，不看日志。
+      declareTrustedWrite(executor, {
+        file: 'pull-batch.ts',
+        symbol: 'pullBatchOnce',
+        intent: TrustedWriteIntent.remote_sync
+      });
+      await executor.mergeChanges(applyTogether, undefined, true);
     }
   });
   const summarize = (): PullResult => ({

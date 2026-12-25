@@ -37,6 +37,13 @@ export function countActions(actions: SwitchVersionActions): number {
   return actions.inserts.size + actions.updates.size + actions.deletes.size;
 }
 
+/** 把一个仓库的改动并进整批：键带命名空间与实体名，不同仓库不会撞上 */
+export function appendActions(target: SwitchVersionActions, source: SwitchVersionActions): void {
+  source.deletes.forEach((change, key) => target.deletes.set(key, change));
+  source.updates.forEach((change, key) => target.updates.set(key, change));
+  source.inserts.forEach((change, key) => target.inserts.set(key, change));
+}
+
 export function setAction(actions: SwitchVersionActions, entry: ConflictActionEntry): void {
   if (entry.type === 'INSERT') {
     actions.inserts.set(entry.key, entry.change);

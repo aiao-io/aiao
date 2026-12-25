@@ -604,8 +604,7 @@ describe('pullBatch 生产路径', () => {
       'tenant:PullBatchParent:main'
     ]);
     expect(harness.mergeChanges.mock.calls.map(([actions]) => [...actions.updates.keys()])).toEqual([
-      [getAiaoRxChangeKey(batchChanges[0]!)],
-      [getAiaoRxChangeKey(batchChanges[1]!)]
+      [getAiaoRxChangeKey(batchChanges[0]!), getAiaoRxChangeKey(batchChanges[1]!)]
     ]);
   });
 
@@ -976,8 +975,33 @@ describe('pullBatch 生产路径', () => {
       await pullBatch(harness.vm, { limit: 10 });
 
       expect(harness.transaction).toHaveBeenCalledTimes(1);
-      expect(depthAtEachMerge.length).toBeGreaterThan(1);
-      expect(depthAtEachMerge.every(d => d === 1)).toBe(true);
+      expect(depthAtEachMerge).toEqual([1]);
+    });
+
+    /** 父表与子表分两次写，删旧父行会把还没挪走的子行级联带走；交给适配器的必须是一整批 */
+    it('旧父行的删除与子行的改挂一次交给适配器', async () => {
+      const removed = createRemoteChange({
+        id: 1,
+        entity: 'PullBatchParent',
+        entityId: 'parent-old',
+        type: 'DELETE',
+        patch: null
+      });
+      const moved = createRemoteChange({ id: 2, entity: 'PullBatchChild', entityId: 'child-1' });
+      const harness = createHarness({
+        entities: [PullBatchParent, PullBatchChild],
+        syncRecords: [createSyncRecord('PullBatchParent', 'main', 0), createSyncRecord('PullBatchChild', 'main', 0)],
+        branches: [createBranch('main', null)],
+        batchChanges: [removed, moved]
+      });
+
+      const result = await pullBatch(harness.vm, { limit: 10 });
+
+      expect(result.applied).toBe(2);
+      expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+      const [actions] = harness.mergeChanges.mock.calls[0];
+      expect([...actions.deletes.keys()]).toEqual([getAiaoRxChangeKey(removed)]);
+      expect([...actions.updates.keys()]).toEqual([getAiaoRxChangeKey(moved)]);
     });
 
     it('远端拉取发生在事务之外，不把网络往返圈进事务窗口', async () => {
