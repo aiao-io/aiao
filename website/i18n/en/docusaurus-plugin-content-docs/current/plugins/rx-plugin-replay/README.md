@@ -14,7 +14,7 @@ Its purpose is issue reproduction: when a user hits an error, bring back that re
 - **Commit markers**: when `@aiao/rx-plugin-working-tree` is installed, every commit made while recording writes one marker, and replay can restore to it in one click.
 - **Replay components for all three frameworks**: Angular `ao-replayer` / React `Replayer` / Vue `Replayer`, with matching inputs, events, and commands.
 
-rrweb is pinned to an exact version (see the plugin's `package.json`). The recording side loads with the plugin; the replay side loads `import('rrweb')` on demand the first time a replay view opens.
+rrweb is pinned to an exact version (see the plugin's `package.json`). Both sides load rrweb on demand through `import('rrweb')`: the recording side on `start()` or when a session resumes after a reload, the replay side the first time a replay view opens. Installing the plugin alone does not load rrweb.
 
 ## Installation
 
