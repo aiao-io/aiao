@@ -586,7 +586,9 @@ export const workingTreeCommitBatchesConformanceSuite = (context: WorktreeConfor
         EntityClass: T,
         fields: readonly (keyof InstanceType<T>)[]
       ): Promise<unknown[][]> => {
-        const rows = await (await localAdapterOf(rx))
+        const rows = await (
+          await localAdapterOf(rx)
+        )
           .getRepository(EntityClass)
           .find({ where: { combinator: 'and', rules: [] } });
         return (rows as InstanceType<T>[])
