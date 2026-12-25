@@ -271,22 +271,32 @@ export async function chooseLocale(page: Page, locale: 'zh-Hans' | 'en'): Promis
  * ui-sdk 弹层先带着 `data-starting-style` 挂进页面，过一帧再移除它，入场过渡这时才开始：属性还在时 `getAnimations()`
  * 里没有这段过渡，只看「此刻在跑的动画」会立刻放行，axe 扫到透明度近 0 的弹层（React 端打开命令面板后偶发）。
  * 所以先等属性移除；`getAnimations()` 会先刷新样式，属性一移除，过渡就在列表里。
+ * 页面切换的淡入（`data-entering`）也比内容晚：Angular 端先画出新页面，导航结束后的下一次变更检测才开始淡入，夹在中间看一次
+ * 同样会放行（设置里的「用量与配额」页偶发）。所以连续两帧都没有动画才算结束。
  */
 export async function settleAnimations(page: Page): Promise<void> {
   await expect(page.locator('[data-starting-style]')).toHaveCount(0);
   await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter(
-        animation =>
-          animation.playState === 'running' &&
-          animation.timeline instanceof DocumentTimeline &&
-          animation.effect?.getComputedTiming().iterations !== Infinity
-      );
-    await Promise.race([
-      Promise.all(finite.map(animation => animation.finished.catch(() => undefined))),
-      new Promise(resolve => setTimeout(resolve, 750))
-    ]);
+    const running = () =>
+      document
+        .getAnimations()
+        .filter(
+          animation =>
+            animation.playState === 'running' &&
+            animation.timeline instanceof DocumentTimeline &&
+            animation.effect?.getComputedTiming().iterations !== Infinity
+        );
+    let expired = false;
+    const settled = async () => {
+      for (let quiet = 0; quiet < 2 && !expired;) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const finite = running();
+        quiet = finite.length ? 0 : quiet + 1;
+        await Promise.all(finite.map(animation => animation.finished.catch(() => undefined)));
+      }
+    };
+    await Promise.race([settled(), new Promise(resolve => setTimeout(resolve, 750))]);
+    expired = true;
   });
 }
 
