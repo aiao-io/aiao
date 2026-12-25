@@ -302,7 +302,10 @@ const constraintToLift = (
   if (free || constraints.length === 0) return free;
   const [pinned] = constraints;
   const { namespace, name } = pinned.metadata;
-  const rows = cycle.map(({ claimant }) => writes[claimant]!).filter(({ metadata }) => metadata === pinned.metadata);
+  // 圈里可能夹着没有唯一约束的实体的删除，它没有对应的写入
+  const rows = cycle
+    .flatMap(({ claimant }) => writes[claimant] ?? [])
+    .filter(({ metadata }) => metadata === pinned.metadata);
   throw new AiaoRxUniqueHandoverError(
     namespace,
     name,
