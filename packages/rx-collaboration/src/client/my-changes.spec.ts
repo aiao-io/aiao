@@ -413,6 +413,18 @@ function setup(
   };
 }
 
+/** 存成版本之后、上传确认之前读到的「上次未完成上传的版本」（里面是这几个条目）。 */
+const unsentCommit = (units: Unit[]) =>
+  ({
+    commitId: 'v-unsent',
+    parentIds: ['remote-head'],
+    kind: 'normal',
+    message: '调整报价',
+    authorId: 'u1',
+    createdAt: new Date(Date.UTC(2026, 11, 2, 7, 30)),
+    units
+  }) as unknown as CommitExchangeRecord;
+
 /** 当前分支的分叉条目（ADMIN-US-232 的形状）。 */
 function divergedItem(overrides: Partial<AttentionItem> = {}): AttentionItem {
   return {
@@ -549,6 +561,70 @@ describe('「我的修改」页的结构（ADMIN-US-231）', () => {
   });
 });
 
+describe('标题逐级往下：外壳给页面一级标题，页里的区块从二级开始（弹窗里的提交视图在对话框的二级标题之下，从三级开始）', () => {
+  /** 页里跳了级的标题；`above` 是这块内容之上那个标题的级别。 */
+  const skipped = (host: HTMLElement, above: number) => {
+    const headings = [...host.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')];
+    const levels = [above, ...headings.map(node => Number(node.tagName.slice(1)))];
+    return headings.filter((_, index) => levels[index + 1] > levels[index] + 1).map(node => node.outerHTML);
+  };
+
+  it('修改页签：需要处理、上次未完成上传的版本与记录详情', async () => {
+    const { host, q, settle } = setup({
+      scene: { attention: [divergedItem()] },
+      controller: controller => {
+        vi.spyOn(controller.database.tree, 'exportCommits').mockResolvedValue({
+          branchId: 'main',
+          headCommitId: 'v-unsent',
+          commits: [unsentCommit(threeChanges())]
+        });
+        controller.task = { ...controller.task!, saved: 0, unpushed: 1 };
+      }
+    });
+    await settle();
+    await vi.waitFor(() => expect(q('my-changes-unfinished')).not.toBeNull());
+    expect(q('my-changes-attention')).not.toBeNull();
+    expect(q('my-changes-open')).not.toBeNull();
+    expect(skipped(host, 1)).toEqual([]);
+    for (const testid of ['my-changes-attention', 'my-changes-unfinished'])
+      expect(q(testid)?.querySelector('h2'), testid).not.toBeNull();
+    expect(q('my-changes-open')?.closest('h2')).not.toBeNull();
+  });
+
+  it('没有修改时的空态', async () => {
+    const { host, settle } = setup({ entries: [] });
+    await settle();
+    expect(skipped(host, 1)).toEqual([]);
+  });
+
+  it('历史页签：待拉取一组与版本详情', async () => {
+    const { host, q, all, settle } = setup({
+      tab: 'history',
+      scene: { pullable: 1, pushable: 0 },
+      entries: [],
+      controller: controller => {
+        controller.mainHead = 'local-main';
+        controller.versions.set('main-head..local-main', [version('m1', 'merge', 'Merge 新增分类')]);
+      }
+    });
+    await vi.waitFor(() => expect(all('my-changes-incoming-row')).toHaveLength(1));
+    await settle();
+    all('my-changes-incoming-row')[0].click();
+    expect(q('my-changes-incoming')?.querySelector('h2')).not.toBeNull();
+    expect(q('history-detail')?.querySelector('h2')).not.toBeNull();
+    // 右栏本身就是名为「版本详情」的区域：里面的版本不再是同名的第二个（axe 的 landmark-unique）
+    expect([...host.querySelectorAll<HTMLElement>('[aria-label="版本详情"]')]).toEqual([q('my-changes-detail')]);
+    expect(skipped(host, 1)).toEqual([]);
+  });
+
+  it('弹窗里的提交视图：记录详情仍是三级', async () => {
+    const { host, q, settle } = setup({ embedded: { submit: vi.fn() } });
+    await settle();
+    expect(q('my-changes-open')?.closest('h3')).not.toBeNull();
+    expect(skipped(host, 2)).toEqual([]);
+  });
+});
+
 describe('左列表右详情（AC#11、AC#12）', () => {
   it('点修改那一行：右侧列出两个字段的标签与改前→改后，这一行标为选中，不跳转；点删除那一行：列出删除前的值，显示名不是链接（AC#11）', async () => {
     const { q, all, navigate, settle } = setup();
@@ -620,7 +696,8 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     expect(q('my-changes-pullable-count')?.textContent).toBe('1');
     // 拉取按钮上也没有 ↑N：条数看页签、顶栏与侧栏上的徽标；读屏读出的名称仍带着两个数
     expect(q('my-changes-pushable-count')).toBeNull();
-    expect(action.getAttribute('aria-label')).toBe('拉取：待推送 2 条记录，待拉取 1 个版本');
+    // 读屏名称里先写要拉取的数：按钮上看得见的「拉取 ↓1」要按原来的顺序出现在名称里（WCAG 2.5.3）
+    expect(action.getAttribute('aria-label')).toBe('拉取：待拉取 1 个版本，待推送 2 条记录');
     action.click();
     await vi.waitFor(() => expect(commands.pull).toHaveBeenCalledOnce());
     set({ pullable: 0, round: 1 });
@@ -700,18 +777,6 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     expect(q('my-changes-action-reason')?.dataset['code']).toBe('nothing-to-push');
     expect((q('my-changes-message') as HTMLTextAreaElement).value).toBe('');
   });
-
-  /** 存成版本之后、上传确认之前读到的「上次未完成上传的版本」（里面是这几个条目）。 */
-  const unsentCommit = (units: Unit[]) =>
-    ({
-      commitId: 'v-unsent',
-      parentIds: ['remote-head'],
-      kind: 'normal',
-      message: '调整报价',
-      authorId: 'u1',
-      createdAt: new Date(Date.UTC(2026, 11, 2, 7, 30)),
-      units
-    }) as unknown as CommitExchangeRecord;
 
   it('推送进行中清单停在推送前的样子：存成版本、上传与确认之间读到的中间状态（空清单、上次未完成上传的版本）不采用；这一轮结束时一次换成最终的，不先退回「推送完了、清单还是旧的」一帧（2026-12-11 推送时界面闪烁）', async () => {
     const { q, all, controller, set, settle } = setup();
