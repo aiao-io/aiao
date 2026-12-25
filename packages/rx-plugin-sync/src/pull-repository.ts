@@ -640,7 +640,7 @@ async function pullSingleRepository(
   );
   if (bucketedResult) return bucketedResult;
 
-  [repoSync] = await settleInheritedWatermarks(remoteAdapter, repoSyncRepo, branch.id, [repoSync]);
+  [repoSync] = await settleInheritedWatermarks(sm, remoteAdapter, branch.id, [repoSync]);
   const lastPullRemoteChangeId: number | null = repoSync.lastPullRemoteChangeId;
 
   // 汇总结果

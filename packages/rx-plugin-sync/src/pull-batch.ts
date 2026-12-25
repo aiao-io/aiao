@@ -43,7 +43,7 @@ import { getAncestorBranchIds } from './branch-utils.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
-import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
+import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
 import {
   appendActions,
   countActions,
@@ -285,8 +285,8 @@ async function pullBatchOnce(
   }
 
   const settled = await settleInheritedWatermarks(
+    sm,
     remoteAdapter,
-    repoSyncRepo,
     branchId,
     allRepos.map(repo => repo.repoSync)
   );
@@ -518,22 +518,6 @@ async function pullBatchOnce(
   return summarize();
 }
 
-/** 从 `sinceId` 之后逐页拉到 `throughId` 为止（含） */
-async function pullThrough(
-  pullPage: (afterId: number) => Promise<RemoteChange[]>,
-  range: { readonly sinceId: number; readonly throughId: number; readonly limit: number }
-): Promise<RemoteChange[]> {
-  const collected: RemoteChange[] = [];
-  let afterId = range.sinceId;
-  for (;;) {
-    const page = await pullPage(afterId);
-    collected.push(...page.filter(change => change.id <= range.throughId));
-    const last = page.at(-1)?.id;
-    if (last === undefined || page.length < range.limit || last >= range.throughId) return collected;
-    afterId = last;
-  }
-}
-
 /**
  * 打开一个本来不在这一轮里、要跟着一起落库的仓库
  *
@@ -564,9 +548,7 @@ async function openJoiningRepository(
     { namespace, entity, branchId: context.branchId, syncType },
     () => instantiateSyncRecord(sm)
   );
-  const [repoSync] = await settleInheritedWatermarks(context.remoteAdapter, context.repoSyncRepo, context.branchId, [
-    opened
-  ]);
+  const [repoSync] = await settleInheritedWatermarks(sm, context.remoteAdapter, context.branchId, [opened]);
   return {
     namespace,
     entity,

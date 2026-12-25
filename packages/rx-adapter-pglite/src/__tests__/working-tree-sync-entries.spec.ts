@@ -355,6 +355,65 @@ describe('从已提交的分支分出来、第一次在上面拉取', () => {
     await expectWorkingTree(rx, head, [['EntryDoc', changed, 'update', 'remote_sync', '新']]);
   });
 
+  /** 旧版本留下的样子：`work` 上推过、从没拉过，`main` 后来又往前拉；`onWork` 是别的设备接着往 `work` 推的 */
+  const oldForkPushed = async (onWork?: (script: RemoteScript) => void) => {
+    const script = newScript();
+    const mine = uuid();
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryDoc, mine, { title: '旧' });
+    await rx.syncManager.pull();
+    await commitAll(rx);
+    await rx.versionManager.createBranch('work');
+    await rx.versionManager.switchBranch('work');
+    const doc = (await firstValueFrom(EntryDoc.get(mine as never))) as EntryDoc;
+    doc.title = '我改的';
+    await doc.save();
+    script.receipt = change => {
+      const remoteId = script.log.length + 1;
+      script.log.push({ ...change, id: remoteId, localId: change.id, clientId: '刷新前的我' } as never);
+      return { localId: change.id, status: 'applied', remoteId };
+    };
+    await rx.syncManager.push();
+    expect(script.log.at(-1)).toMatchObject({ branchId: 'work', type: 'UPDATE' });
+    await commitAll(rx);
+    onWork?.(script);
+    await rx.versionManager.switchBranch('main');
+    remoteWrite(script, 'INSERT', EntryDoc, uuid(), { title: '主干上更晚的一条' });
+    await rx.syncManager.pull();
+    const adapter = await rx.getAdapter('pglite');
+    await adapter.transaction(async executor => {
+      const repository = executor.getRepository(AiaoRxSync);
+      const records = await repository.find({
+        where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: 'work' }] }
+      });
+      for (const record of records) {
+        await repository.update(record, { lastPullRemoteChangeId: null, lastPulledAt: null });
+      }
+    });
+    await rx.versionManager.switchBranch('work');
+    return { rx, mine };
+  };
+
+  const titleOf = async (rx: AiaoRx, id: string) =>
+    (await tablesOf(rx)).find(row => row.entityId === id)?.fields['title'];
+
+  it('旧版本建的分支上自己推过：不当成别人的变更，推过的值不被盖回去', async () => {
+    const { rx, mine } = await oldForkPushed();
+    expect(await rx.syncManager.pull()).toMatchObject({ pulled: 0 });
+    expect(await titleOf(rx, mine)).toBe('我改的');
+  });
+
+  it('旧版本建的分支上自己推过、别的设备也推过：拉得到别人的，推过的值也还在', async () => {
+    const theirs = uuid();
+    const { rx, mine } = await oldForkPushed(script => {
+      remoteWrite(script, 'INSERT', EntryDoc, theirs, { title: '别的设备推到 work 的' });
+      Object.assign(script.log.at(-1)!, { branchId: 'work' });
+    });
+    await rx.syncManager.pull();
+    expect(await titleOf(rx, theirs)).toBe('别的设备推到 work 的');
+    expect(await titleOf(rx, mine)).toBe('我改的');
+  });
+
   it('远端早就有同名分支：它更早的变更照样拉得到', async () => {
     const theirs = uuid();
     const { rx } = await forked(async (opened, script) => {

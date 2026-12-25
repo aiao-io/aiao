@@ -13,6 +13,7 @@ import {
   type AiaoRx,
   type AiaoRxAdapterRemoteBase,
   AiaoRxBranch,
+  AiaoRxChange,
   AiaoRxSync,
   getEntityMetadata,
   getSyncCapability,
@@ -23,6 +24,8 @@ import {
   repositoryKey,
   type TransactionExecutor
 } from '@aiao/rx';
+import { pullThrough } from './pull-ancestor-changes.js';
+import { selectForeignChanges } from './pull-round.js';
 import type { SyncManager } from './SyncManager.js';
 
 /** 一条分支在这个应用里要拉的仓库：批量与逐仓拉取认的是同一份口径 */
@@ -169,35 +172,73 @@ export async function adoptOldForks(sm: SyncManager): Promise<void> {
   });
 }
 
+/** 逐页核对时一页取多少条 */
+const SCAN_PAGE_SIZE = 1000;
+
+/** 远端这条分支上、水位以内、不是本机推的变更：每个仓库最早的一条 */
+async function earliestForeignIds(
+  sm: SyncManager,
+  remote: AiaoRxAdapterRemoteBase,
+  branchId: string,
+  inherited: readonly AiaoRxSync[]
+): Promise<ReadonlyMap<string, number>> {
+  const repositories = inherited.map(repositoryKey);
+  const readPage = (sinceId: number, limit: number) =>
+    remote.pullChanges(sinceId, limit, repositories, undefined, branchId);
+  const throughId = Math.max(...inherited.map(record => record.lastPullRemoteChangeId ?? 0));
+  // 新版本建的分支几乎都停在这里：一条都没有，或者只有分出来之后推的
+  const [first] = await readPage(0, 1);
+  if (!first || first.id > throughId) return new Map();
+  const changes = await pullThrough(sinceId => readPage(sinceId, SCAN_PAGE_SIZE), {
+    sinceId: first.id - 1,
+    throughId,
+    limit: SCAN_PAGE_SIZE
+  });
+  const { adapter } = await sm.getLocalRepositories();
+  const foreign = await selectForeignChanges(adapter.getRepository(AiaoRxChange), changes, sm.rx.context.clientId);
+  // id 递增，从后往前写，留下的是每个仓库最早的一条
+  return new Map(foreign.reverse().map(change => [repositoryKey(change), change.id]));
+}
+
 /**
- * 第一次在一条分支上拉取之前，核对远端有没有同名分支更早的变更；有就把进度清掉，从头拉。
+ * 第一次在一条分支上拉取之前，核对远端同名分支在水位以内有没有别人的变更；有就把水位退到最早那条之前。
  *
+ * @param sm - 同步管理器
  * @param remote - 远端适配器
- * @param repository - 同步记录仓库
  * @param branchId - 当前分支
  * @param records - 这一次要拉的仓库的同步记录
- * @returns 顺序与入参相同；进度被清掉的是更新之后的那一条
+ * @returns 顺序与入参相同；水位退过的是更新之后的那一条
  *
  * @remarks
- * 离线建分支时查不了远端重名。别的设备已经往同名分支推过的变更，id 可能比接过来的水位小，照着水位拉就永远拿不到。
- * 自己往这条分支推的都在分出来之后，远端 id 按提交顺序递增，一定比水位大，不会误判。
+ * 水位以内会有别人变更的两种情形：离线建分支时查不了远端重名，别的设备早就往同名分支推过；
+ * 旧版本建的分支补的是父分支现在的进度（{@link adoptOldForks}），别的设备在那之前也往这条分支推过。照着水位拉就永远拿不到。
+ *
+ * 自己推的不算。新版本建的分支上，自己推的一定比水位大；旧版本建的分支不一定：推完之后父分支又往前拉过，补上的水位就盖过了它。
+ *
+ * 只退到那条变更之前，不清空：更早的变更本机都有，从头重放会拿别人更早的值盖回自己推过的值。
  *
  * @internal
  */
 export async function settleInheritedWatermarks(
+  sm: SyncManager,
   remote: AiaoRxAdapterRemoteBase,
-  repository: IRepository<typeof AiaoRxSync>,
   branchId: string,
   records: readonly AiaoRxSync[]
 ): Promise<AiaoRxSync[]> {
   const inherited = branchId === MAIN_BRANCH_ID ? [] : records.filter(isInherited);
   if (inherited.length === 0) return [...records];
-  const [earliest] = await remote.pullChanges(0, 1, inherited.map(repositoryKey), undefined, branchId);
-  const watermark = Math.max(...inherited.map(record => record.lastPullRemoteChangeId ?? 0));
-  if (!earliest || earliest.id > watermark) return [...records];
+  const foreignIds = await earliestForeignIds(sm, remote, branchId, inherited);
+  if (foreignIds.size === 0) return [...records];
+  const { adapter } = await sm.getLocalRepositories();
+  const repository = adapter.getRepository(AiaoRxSync);
   return Promise.all(
-    records.map(record =>
-      isInherited(record) ? repository.update(record, { lastPullRemoteChangeId: null, updatedAt: new Date() }) : record
-    )
+    records.map(record => {
+      const foreignId = foreignIds.get(repositoryKey(record));
+      const missed =
+        foreignId !== undefined && isInherited(record) && foreignId <= (record.lastPullRemoteChangeId ?? 0);
+      return missed ?
+          repository.update(record, { lastPullRemoteChangeId: foreignId - 1, updatedAt: new Date() })
+        : record;
+    })
   );
 }
