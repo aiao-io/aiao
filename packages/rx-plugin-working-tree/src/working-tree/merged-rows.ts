@@ -18,7 +18,6 @@
 
 import type { EntityMetadata, EntityType, TransactionExecutor } from '@aiao/rx';
 import { OnDeleteAction, sqlStringLiteral } from '@aiao/rx';
-import { isEqual } from '@aiao/utils';
 import { chunksOf } from '../commit/list-commits.js';
 import { rowKeyOf as keyOf, type BranchRows } from './branch-rows.js';
 import type { ChangeCaptureSource } from './capture-runtime.js';
@@ -189,7 +188,10 @@ class MergedRowWatch {
       ([source, metadata]) => !this.#agrees(metadata, source, local.get(keyOf(source)))
     );
     if (doubtful.length === 0) return local;
-    const recorded = await branch.read(doubtful.map(([source]) => source));
+    const recorded = await branch.read(
+      doubtful.map(([source]) => source),
+      local
+    );
     const rows = new Map(local);
     for (const [source, metadata] of doubtful) {
       const key = keyOf(source);
@@ -273,7 +275,7 @@ class MergedRowWatch {
     if (!after) return [{ ...source, type: 'DELETE', patch: null, inversePatch: before }];
     const written = this.#written.get(keyOf(source)) ?? {};
     const changed = [...fields].filter(
-      field => !Object.hasOwn(written, field) && !isEqual(before[field], after[field])
+      field => !Object.hasOwn(written, field) && !this.#reader.isSame(metadata, field, before[field], after[field])
     );
     if (changed.length === 0) return [];
     return [{ ...source, type: 'UPDATE', patch: pick(after, changed), inversePatch: pick(before, changed) }];

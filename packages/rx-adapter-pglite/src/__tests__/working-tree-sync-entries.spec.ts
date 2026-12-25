@@ -51,6 +51,15 @@ class EntryCard extends EntityBase {
   declare note: string;
 }
 
+/** 整数主键：变更日志里存的写法与字符串主键不同 */
+@Entity({
+  name: 'EntryNumbered',
+  properties: [{ name: 'id', type: PropertyType.integer, primary: true }, title]
+})
+class EntryNumbered extends EntityBase {
+  declare title: string;
+}
+
 /** 按条件同步；`cleanupExpired()` 删掉的是不再满足这个条件的行 */
 @Entity({
   name: 'EntryMemo',
@@ -117,7 +126,7 @@ class EntryPart extends EntityBase {
   declare folderId: string;
 }
 
-const ENTITIES = [EntryDoc, EntryCard, EntryMemo, EntryFolder, EntryFile, EntryPart];
+const ENTITIES = [EntryDoc, EntryCard, EntryNumbered, EntryMemo, EntryFolder, EntryFile, EntryPart];
 const instances: AiaoRx[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -827,6 +836,72 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
       const entry = (await entriesOf(rx)).find(({ entityId }) => entityId === id);
       expect(entry).toMatchObject({ operation: 'update', inversePatch: { title: '我的标题' } });
     });
+
+    it.each([
+      ['改了它', 'UPDATE'],
+      ['删了它', 'DELETE']
+    ] as const)('在子分支上放弃过的新建，别人后来%s：提交里没有这一行，不记', async (_name, type) => {
+      const { rx, script, pullOn } = await committedCard();
+      const created = (await Object.assign(new EntryCard(), { title: '没提交的', note: '' }).save()).id;
+      echoPushes(script);
+      await rx.syncManager.push();
+      await rx.versionManager.createBranch('child');
+      await rx.versionManager.switchBranch('child');
+      await discardAll(rx);
+      expect(await entriesOf(rx)).toEqual([]);
+      remoteWrite(script, type, EntryCard, created, type === 'UPDATE' ? { title: '别人的' } : null, {
+        title: '没提交的',
+        note: ''
+      });
+      await pullOn('child');
+      expect(await entriesOf(rx)).toEqual([]);
+    });
+
+    it.each([
+      ['字符串', EntryCard, { note: '' }],
+      ['整数', EntryNumbered, { id: 7 }]
+    ])(
+      '在子分支上放弃过的新建，main 先拉到别人删了它：子分支再拉到，也不记（%s主键）',
+      async (_name, EntityClass, own) => {
+        const { rx, script, pullOn } = await committedCard();
+        const row: EntityBase = Object.assign(new EntityClass(), { title: '没提交的', ...own });
+        const created = String((await row.save()).id);
+        echoPushes(script);
+        await rx.syncManager.push();
+        await rx.versionManager.createBranch('child');
+        await rx.versionManager.switchBranch('child');
+        await discardAll(rx);
+        remoteWrite(script, 'DELETE', EntityClass, created, null, { title: '没提交的', ...own });
+        await pullOn('main');
+        expect(await entriesOf(rx)).toEqual([]);
+        await pullOn('child');
+        expect(await entriesOf(rx)).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['还在', false],
+      ['移除了', true]
+    ])(
+      '启用提交能力之前就有的行，先在别的分支上拉到它的删除，那条分支%s：切过来再拉，照样记成删除',
+      async (_name, isRemoved) => {
+        const script = newScript();
+        const known = uuid();
+        remoteWrite(script, 'INSERT', EntryCard, known, { title: '早就有', note: '备注' });
+        const rx = await open(script, db => db.syncManager.pull());
+        await rx.versionManager.createBranch('work');
+        await rx.versionManager.switchBranch('work');
+        remoteWrite(script, 'DELETE', EntryCard, known, null, { title: '早就有', note: '备注' });
+        await rx.syncManager.pull();
+        await rx.versionManager.switchBranch('main');
+        if (isRemoved) await rx.versionManager.removeBranch('work');
+        await rx.syncManager.pull();
+        const entries = await entriesOf(rx);
+        expect(entries.map(({ entityId, operation }) => [entityId, operation])).toEqual([[known, 'delete']]);
+        await discardAll(rx);
+        expect(titlesOf(await tablesOf(rx))).toEqual([['早就有', '备注']]);
+      }
+    );
 
     /** 整张扫过几遍提交单元表 */
     const countScans = () => {

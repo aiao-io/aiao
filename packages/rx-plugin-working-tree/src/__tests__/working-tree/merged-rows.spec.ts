@@ -300,6 +300,16 @@ describe('watchMergedRows：切过分支的库', () => {
     expect(sources[0]).toMatchObject({ entityId: 's1', inversePatch: { region: 'us', code: '日志里的' } });
   });
 
+  it('删掉又重建成原样：提交里的时间写法不同，不算改过', async () => {
+    const createdAt = '2026-01-01T00:00:00+00:00';
+    const { branch } = branchWith({ s1: { exists: true, values: { region: 'eu', code: '原样', createdAt } } });
+    const row = { ...site('s1', '原样'), createdAt: '2026-01-01T00:00:00.000Z' };
+    const rebuilt = { ...source('RewriteSite', 's1', 'INSERT', row), inversePatch: { region: 'eu', code: '对不上' } };
+    const { sources, rewritten } = await captured({ RewriteSite: [row] }, { RewriteSite: [row] }, [rebuilt], branch);
+    expect(sources).toEqual([]);
+    expect(rewritten).toEqual([]);
+  });
+
   it('删掉又重建、带过来的行里已经是新值：照这条分支的样子记成修改', async () => {
     const { branch } = branchWith({ s1: { exists: true, values: { region: 'eu', code: '提交过的' } } });
     const tables = { RewriteSite: [site('s1', '重建的')] };
