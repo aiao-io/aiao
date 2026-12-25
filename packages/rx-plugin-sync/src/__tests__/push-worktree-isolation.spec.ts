@@ -228,7 +228,7 @@ it('始终挂在主检出位时照常推送并清理历史', async () => {
   expect(clearUndoHistory).toHaveBeenCalledWith('main');
 });
 
-it('首批已上传后换挂阻止第二批：失效来源 main 历史，回执尚未落库也不能撤销', async () => {
+it('首批已上传后换挂阻止第二批：首批只记回执，来源 main 的历史失效、不能再撤销', async () => {
   const { manager, shadow, change, mergeChanges, mount, clearUndoHistory } = createHarness(2);
   mergeChanges.mockImplementationOnce(async (_actions, _branchId, changes) => {
     mount(shadow);
@@ -241,6 +241,6 @@ it('首批已上传后换挂阻止第二批：失效来源 main 历史，回执�
     }
   );
   expect(mergeChanges).toHaveBeenCalledOnce();
-  expect(change.remoteId).toBeNull();
+  expect(change.remoteId).toBe(101);
   expect(clearUndoHistory).toHaveBeenCalledWith('main');
 });
