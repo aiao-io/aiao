@@ -6,6 +6,7 @@ import type { BranchRow } from './branch-list.js';
 import type { BranchCreation, BranchesSource } from './branch-management.js';
 import { mountBranches } from './branches-view.js';
 import { dangerIconClass, type ModalDialog } from './elements.js';
+import { press } from './press.testing.js';
 import { disposeUiSdkDom, installUiSdkDom, selectOptions } from './ui-sdk-dom.testing.js';
 
 let window: Window;
@@ -957,6 +958,20 @@ describe('页签与搜索（照 GitHub 的 branches 页）', () => {
     ]);
     expect(tabs.map(item => item.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false']);
     expect(node.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby')).toBe(tabs[0]!.id);
+  });
+
+  it('清单刷新落在按下与松开之间不吞掉点击：页签仍是原来的元素，只更新选中状态', () => {
+    const { source, set } = sample();
+    const node = attached();
+    mountBranches(node, { source, navigate: () => undefined });
+    const before = testids(node, 'branches-tab');
+    const archived = () => testids(node, 'branches-tab').find(tab => tab.dataset['tab'] === 'archived');
+    press(archived, '已归档页签', () =>
+      set({ mine: [row({ id: 'm3', name: '新来的' })], archived: [], team: [], teamArchived: [] })
+    );
+    expect(testids(node, 'branches-tab')).toEqual(before);
+    expect(before.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false', 'true', 'false']);
+    expect(node.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby')).toBe(archived()?.id);
   });
 
   it('概览依次是主干、我的分支、团队分支、已归档四个 Box，各分区照旧全部列出；其余页签只显示对应的那一个，「全部」是我的、团队与全部成员的已归档', () => {
