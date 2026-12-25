@@ -124,42 +124,93 @@ After the migrations finish, the connection rebuilds the change triggers for the
 
 The rebuild does not cover three cases:
 
-- **Values backfilled into a new column inside a migration do not go into the change log and do not sync.** If the remote and other devices need those values, wait for `connect()` to finish, then backfill row by row with `save()`.
+- **Values backfilled into a new column inside a migration do not go into the change log.** The remote and other devices never receive them. An application that stays on one device but uses branches loses them too: for rows created after a branch was made, the backfilled value is empty after you switch away and back. In both cases, only add the column in the migration and backfill after connecting, as the [next section](#backfilling-a-new-column-after-connecting) shows.
 - **Missed changes are not added later.** Set the column to a different value and save, then set it back and save. The next push includes it. Saving the same value again does not count as a change.
 - **Do not open the same database with an old version again.** When an old version opens the database, switches branches, or pulls a change (or, on the SQLite family, writes in bulk), it rewrites the triggers for the old structure. After that, changes to the new column do not go into the change log, and switching back and forth between branches loses the new column's values. Once the old version is closed, the new version rebuilds the triggers the next time it opens the database. There is one exception: an old tab stays open and rewrites the triggers after the new version has opened. Reopening the new version then does not rebuild them; they are restored when the new version itself switches branches or pulls a change (on the SQLite family, a bulk write also works). So make old tabs exit first when you release; see the old bundle gate in [Release order](#release-order).
 
+## Backfilling a new column after connecting
+
+Wait for `connect()` to finish, then backfill row by row with `save()`. Only then do the values go into the change log. `save()` records the change on the current branch only, so switch to every branch and backfill each one. For example, after adding a nullable `heading` to `Note`, fill it from the existing `title`:
+
+```typescript
+import { firstValueFrom } from 'rxjs';
+
+const { versionManager } = db;
+const current = await versionManager.getCurrentBranch();
+for (const { id, local } of await versionManager.listBranches()) {
+  if (!local) continue; // a branch that exists only on the remote
+  await versionManager.switchBranch(id);
+  const notes = await firstValueFrom(Note.findAll({ where: { combinator: 'and', rules: [] } }));
+  for (const note of notes) {
+    if (note.heading !== null) continue; // already filled
+    note.heading = note.title;
+    await note.save();
+  }
+}
+await versionManager.switchBranch(current.id);
+```
+
+This switches between branches, so run it before the application shows any data. If it is interrupted, run it again the next time the database is opened. An application without the history plugin has no branches and no `versionManager`; it only needs the inner part of the loop.
+
+If the migration already filled in the same value, saving that value again does not count as a change and does not go into the change log. Set a different value and save, then set it back and save, again once on every branch.
+
 ## Renaming or dropping a column in a migration
 
-While migrations run, the change triggers generated for the old structure are still on the table. The connection rebuilds them only after all migrations have finished. They reference the renamed or dropped column, which blocks two things:
+**Renaming a column in place only suits a database that has no branches and does not sync.** Changes already in the change log still use the old column name:
+
+- With branches, rows created after a branch was made get no value for the new column when you switch away and back. If the column is required, you cannot switch back; if it is nullable, the value becomes empty.
+- With sync, changes that have not been pushed yet are still pushed under the old column name.
+
+In both cases, do not rename the column. Take three steps instead:
+
+1. Add a nullable new column. Keep the old column, and keep the old field on the entity. If the old field is required, set both fields when you create a row.
+2. [Backfill the new column after connecting](#backfilling-a-new-column-after-connecting), once on every branch.
+3. The old column can stay for good. Before you drop it, make sure no user will upgrade directly from a version older than step 1: the column would be added and the old one dropped in a single connection, and the old values would be gone before they could be copied. Drop the old column on the remote later still, because old changes that have not been pushed yet carry it.
+
+Both a rename and a drop require dropping the change triggers first. While migrations run, the triggers generated for the old structure are still on the table; the connection rebuilds them only after all migrations have finished. They reference the renamed or dropped column, which blocks two things:
 
 - **PGlite**: after a rename or a drop, any later write to that table during the same `connect()` fails, whether it is in the same migration or in a later one.
 - **SQLite family**: the `ALTER TABLE … DROP COLUMN` statement itself fails.
 
-Drop the triggers first, then change the table. PGlite has one per table, named `<table>_change_trigger`:
+The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:
 
 ```typescript
 {
-  name: '0003-rename-note-title',
+  name: '0003-drop-note-title',
   async up(executor) {
-    const table = executor.tableRef(Note); // "app"."note"
-    const { rows } = await executor.query(
-      `SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass($1) AND attname = 'title' AND NOT attisdropped`,
-      [table]
-    );
-    if (rows.length === 0) return; // the table does not exist yet, or the column is already renamed
-    await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
-    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
-    await executor.query(`UPDATE ${table} SET "heading" = trim("heading")`);
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (!rows.some(([name]) => name === 'title')) return; // the table does not exist yet, or the column is already gone
+    for (const event of ['insert', 'update', 'delete']) {
+      await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+    }
+    await executor.query(`ALTER TABLE ${table} DROP COLUMN "title"`);
   },
   async down() {}
 }
 ```
 
-The SQLite family has three per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`, for example `DROP TRIGGER IF EXISTS "app$note_update"`.
+PGlite has one per table, named `<table>_change_trigger`:
 
-Once the triggers are dropped, writes to that table during the same migration run do not go into the change log. Handle them the same way as backfilled values in the previous section.
+```typescript
+{
+  name: '0003-drop-note-title',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app"."note"
+    await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
+    await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+  },
+  async down() {}
+}
+```
 
-> Upgrading one version at a time does not reveal this problem: every time the database is opened, the triggers are rebuilt for the structure at that point. Users who skip versions run all migrations in one `connect()`, and only they hit it. Before a release, create a database with the oldest version still in use and open it directly with the new version.
+To rename the column in place, replace the `DROP COLUMN` statement with `RENAME COLUMN "title" TO "heading"` and leave the rest as it is. PGlite has no `IF EXISTS` for renaming a column, so check whether the column is there first, as the SQLite example does.
+
+**A trigger is named after the table as it was called when the trigger was created.** If a migration renamed the table and the database has not been opened with 0.0.32 or later since, the triggers still carry the old table name. Run `DROP TRIGGER IF EXISTS` for both the old and the new name. If you only drop the new name, the upgrade fails, and so does every retry.
+
+Once the triggers are dropped, writes to that table during the same migration run do not go into the change log. Handle them the same way as values backfilled in a migration.
+
+> Upgrading one version at a time does not reveal the trigger problem: every time the database is opened, the triggers are rebuilt for the structure at that point. Users who skip versions run all migrations in one `connect()`, and only they hit it. Before a release, create a database with the oldest version still in use and open it directly with the new version. If you use branches, also switch away and back, and check that the values are still there.
 
 ## Naming and ordering advice
 
@@ -171,7 +222,7 @@ Once the triggers are dropped, writes to that table during the same migration ru
 
 1. While migrations run, the database only has the tables and columns left by the old version. A table that does not exist yet cannot be read or written, and a new field's column has to be added before you write it or filter by it through `executor.getRepository(X)`.
 2. Migration records persist in the local database; uninstalling or wiping the database resets migration history.
-3. For complex structural changes (field renames, table splits), the recommended approach is: add fields → backfill → retire old fields gradually, across multiple migrations.
+3. For complex structural changes (field renames, table splits), the recommended approach is: add fields → backfill → retire old fields gradually, across several releases. The steps are in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
 
 ## See also
 

@@ -126,42 +126,93 @@ PGlite：
 
 有三件事重建管不到：
 
-- **迁移里给新列回填的值不进变更日志，也不会同步。** 要让远端和其他设备拿到这些值，等 `connect()` 完成后，再用 `save()` 逐条回填。
+- **迁移里给新列回填的值不进变更日志。** 远端和其他设备拿不到这些值。只在本机用、但用了分支的应用也会丢值：建分支之后新建的行，切走再切回来，回填的值就空了。这两种应用在迁移里只加列，回填放到连接之后，见[下一节](#连接之后给新列回填)。
 - **漏记的改动不会自己补上。** 把那一列改成别的值保存，再改回来保存，下一次推送就会带上它。原值再保存一遍不算改动。
 - **不要再用旧版本打开同一个库。** 旧版本打开库、切换分支、拉取到改动时（SQLite 系还包括批量写入），会按旧结构改写触发器。改写之后，新列的改动不进变更日志；停在分支上来回切换，新列的值还会丢。旧版本关掉之后，新版本下一次打开会重建。有一种情况例外：旧标签页一直开着，在新版本打开之后才改写，这时新版本重新打开也不重建，要等它自己切换一次分支，或拉取到一次改动（SQLite 系批量写入一次也行）。所以发版时要让旧标签页先退出，见[发布顺序](#发布顺序)里的旧 bundle 门禁。
 
+## 连接之后给新列回填
+
+等 `connect()` 完成后用 `save()` 逐条回填，值才会进变更日志。`save()` 只记在当前分支上，所以每条分支都要切过去各写一次。例如给 `Note` 加了可空的 `heading`，用原来的 `title` 填上：
+
+```typescript
+import { firstValueFrom } from 'rxjs';
+
+const { versionManager } = db;
+const current = await versionManager.getCurrentBranch();
+for (const { id, local } of await versionManager.listBranches()) {
+  if (!local) continue; // 只在远端的分支
+  await versionManager.switchBranch(id);
+  const notes = await firstValueFrom(Note.findAll({ where: { combinator: 'and', rules: [] } }));
+  for (const note of notes) {
+    if (note.heading !== null) continue; // 已经填过
+    note.heading = note.title;
+    await note.save();
+  }
+}
+await versionManager.switchBranch(current.id);
+```
+
+它会来回切分支，放在应用显示数据之前跑。中途关掉了，下次打开再跑一遍就行。没装历史插件的应用没有分支，也没有 `versionManager`，只要中间那段循环。
+
+迁移里已经填成同一个值的，再存原值不算改动，不会进变更日志：先改成别的值保存，再改回来保存，同样每条分支各做一次。
+
 ## 在迁移里改名、删列
 
-迁移运行时，表上还挂着按旧结构生成的变更触发器，连接要等全部迁移跑完才重建。它引用着被改名、删掉的列，会挡住两种写法：
+**直接改列名只适合没有分支、也不同步的库。** 已经记下的变更日志仍用旧列名：
+
+- 用了分支的，切走再切回来，建分支之后新建的行拿不到新列的值。列必填时切不回来，列可空时值变空。
+- 要同步的，还没推送的改动推出去仍是旧列名。
+
+这两种应用不要改列名，分三步走：
+
+1. 加一个可空的新列，旧列和实体上的旧字段都留着。旧字段必填的，新建时两个都要写。
+2. [连接之后给新列回填](#连接之后给新列回填)，每条分支各写一次。
+3. 旧列可以一直留着。要删，先确认没有用户会从第 1 步之前的版本直接升上来：那样加列和删列在一次连接里跑完，旧值来不及写进新列就没了。远端的旧列再晚一步删，还没推送的旧改动仍带着它。
+
+改名和删列都要先删变更触发器。迁移运行时，表上还挂着按旧结构生成的触发器，连接要等全部迁移跑完才重建。它引用着被改名、删掉的列，会挡住两种写法：
 
 - **PGlite**：改名或删列之后，同一次 `connect()` 里再写这张表就会失败，写在同一条迁移里、写在后面的迁移里都一样。
 - **SQLite 系列**：删列那一句 `ALTER TABLE … DROP COLUMN` 自己就会失败。
 
-先删触发器，再改表。PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
+SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：
 
 ```typescript
 {
-  name: '0003-rename-note-title',
+  name: '0003-drop-note-title',
   async up(executor) {
-    const table = executor.tableRef(Note); // "app"."note"
-    const { rows } = await executor.query(
-      `SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass($1) AND attname = 'title' AND NOT attisdropped`,
-      [table]
-    );
-    if (rows.length === 0) return; // 表还没有，或者已经改过名
-    await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
-    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
-    await executor.query(`UPDATE ${table} SET "heading" = trim("heading")`);
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (!rows.some(([name]) => name === 'title')) return; // 表还没有，或者已经删过
+    for (const event of ['insert', 'update', 'delete']) {
+      await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+    }
+    await executor.query(`ALTER TABLE ${table} DROP COLUMN "title"`);
   },
   async down() {}
 }
 ```
 
-SQLite 系列上每张表三个，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`，例如 `DROP TRIGGER IF EXISTS "app$note_update"`。
+PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 
-删掉触发器之后，这次迁移里对这张表的写入不进变更日志，与上一节回填新列一样处理。
+```typescript
+{
+  name: '0003-drop-note-title',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app"."note"
+    await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
+    await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+  },
+  async down() {}
+}
+```
 
-> 逐版升级测不出这个问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次。
+直接改列名时，把 `DROP COLUMN` 那一句换成 `RENAME COLUMN "title" TO "heading"`，其余一样。PGlite 的改名不支持 `IF EXISTS`，要像 SQLite 那段一样先查列在不在。
+
+**触发器用的是建它时的表名。** 表在迁移里改过名、之后还没有用 0.0.32 或更新的版本打开过的，触发器仍叫旧表名。这时新旧两个名字都要 `DROP TRIGGER IF EXISTS`，只删新名字的，这次升级会失败，重试也一样。
+
+删掉触发器之后，这次迁移里对这张表的写入不进变更日志，与迁移里回填新列一样处理。
+
+> 逐版升级测不出触发器的问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次；用了分支的，再切走、切回来看一遍值在不在。
 
 ## 命名与顺序建议
 
@@ -173,7 +224,7 @@ SQLite 系列上每张表三个，名字是 `<物理表名>_insert`、`<物理�
 
 1. 迁移运行时，库里只有旧版本留下的表和列。还没有的表不能读写；新字段的列先补上，才能经 `executor.getRepository(X)` 写它或按它筛选。
 2. 迁移记录持久化在本地库中，卸载/清空数据库会重置迁移历史。
-3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分多条迁移完成。
+3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分几个版本完成，步骤见[在迁移里改名、删列](#在迁移里改名删列)。
 
 ## 参考
 
