@@ -218,8 +218,8 @@ const neverWrites = (): Promise<never> => Promise.reject(new Error('远端只经
 
 /** 一台设备看到的远端 */
 class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdapter {
-  readonly name = REMOTE;
   readonly #server: Server;
+  readonly name = REMOTE;
   saveMany = neverWrites;
   removeMany = neverWrites;
   mutations = neverWrites;
