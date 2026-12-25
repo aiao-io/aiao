@@ -93,6 +93,7 @@ const changeRow = (
   patch,
   inversePatch,
   revertChangeId: null,
+  rejectedAt: null,
   transactionId: null
 });
 
@@ -211,7 +212,8 @@ const materializeChangeInsert = (sql: string, rowsOf: (EntityClass: typeof AiaoR
     ...{ type, namespace, entity, branchId, tableSetSuffix, transactionId, entityId },
     inversePatch: patchOf(inversePatch),
     patch: patchOf(patch),
-    revertChangeId: null
+    revertChangeId: null,
+    rejectedAt: null
   } as { id: number });
   return [];
 };
@@ -547,7 +549,7 @@ describe('快进链落在本库已有的提交上：在激活分支上提交过�
     scene.probe.seed(CommitForkPoint, [forkPoint]);
     // 分叉点指着的那条变更还在激活分支名下：记录没指空，沿用
     const change = scene.database.entityManager.instantiate(AiaoRxChange);
-    Object.assign(change, { id: 7, branchId: SCENE_BRANCH_ID, revertChangeId: null });
+    Object.assign(change, { id: 7, branchId: SCENE_BRANCH_ID, revertChangeId: null, rejectedAt: null });
     scene.probe.seed(AiaoRxChange, [change]);
     return scene;
   };

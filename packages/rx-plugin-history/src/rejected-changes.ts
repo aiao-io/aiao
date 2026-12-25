@@ -19,7 +19,11 @@ import type { BranchChangeReader } from './switch-branch-actions.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
-/** 谱系上的一段：一条分支，与从这一段继承的最大变更 id（含）。 */
+/**
+ * 谱系上的一段：一条分支，与从这一段继承的最大变更 id（含）。
+ *
+ * @internal
+ */
 export interface LineageSegment {
   /** 分支 id */
   readonly branchId: string;

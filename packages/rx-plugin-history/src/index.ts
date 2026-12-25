@@ -59,7 +59,7 @@ export type { PushInFlightSession } from './push-inflight.js';
 export type { SyncHistoryBridge } from './sync-history-bridge.js';
 
 // ---------------------------------------------------------------------------
-// 以下十二项只为 `@aiao/rx-plugin-working-tree` 而导出，全部标了 `@internal`：
+// 以下十三项只为 `@aiao/rx-plugin-working-tree` 而导出，全部标了 `@internal`：
 // 工作树插件的 commit 迁移（`commit/enable-migration.ts`）要在放行一条分支之前，
 // 先按 `switchBranch` 的同一口径问两件事——「父链自不自洽」与「这条分支现在停在哪」；
 // 它的物化屏障（`working-tree/materialize-branch.ts`）要在切换事务里按同一口径撤掉
@@ -69,13 +69,16 @@ export type { SyncHistoryBridge } from './sync-history-bridge.js';
 // （research.md R11），或物化后留下一截来源分支的数据。从提交建分支（US-314）要在自己的受管事务里
 // 写分支行、按那个提交记下的分叉点写，于是建分支的事务体与远端查重也从这里出；核对分叉点之前那段谱系
 // 没被撤销改过时，「分叉于根记 0」的约定也得是同一个函数。可写检出位播种时只留那套表的成员，
-// 与本包里检出位上的切分支、合并用同一份判定（`keep_table_set_actions`）。
+// 与本包里检出位上的切分支、合并用同一份判定（`keep_table_set_actions`）。按提交找位置时，被远端拒绝的变更
+// 怎样跳过、后来的改动怎样退，也得与切分支同一份（`read_rejected_lineage`）。
 // 两包之间只有 `dist` 一条路，没有深路径可走，所以从桶里出。应用代码不该引用它们。
 // ---------------------------------------------------------------------------
 export { assert_branch_id_free_on_remote, write_new_branch } from './create-branch.js';
 export type { NewBranchRowInput } from './create-branch.js';
 export { find_branch_path_to_root, find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
 export type { SwitchBranchStep } from './find-switch-branch-step.js';
+export { read_rejected_lineage } from './rejected-changes.js';
+export type { LineageSegment, RejectedLineage } from './rejected-changes.js';
 export {
   compute_switch_branch_actions,
   get_branch_max_change,

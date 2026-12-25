@@ -42,7 +42,7 @@ const UNAVAILABLE_REASONS: Readonly<Record<WorkingTreeBranchFromCommitRejection,
   fork_point_unknown: () =>
     "This commit was made before branch points were recorded, so a branch can't be based on it.",
   history_rewritten: () =>
-    'Changes in this commit were undone or redone after it was made, so a branch based on it would not match it.'
+    'Changes in this commit were undone, redone or rejected by the server after it was made, so a branch based on it would not match it.'
 };
 
 /** 说明文字：基于哪个提交，或基于当前分支（在默认分支上补一句它是默认分支，同 GitHub Desktop） */
