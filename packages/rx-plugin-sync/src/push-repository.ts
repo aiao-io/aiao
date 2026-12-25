@@ -1805,12 +1805,13 @@ interface RejectionAlignment {
 const emptyActions = (): SwitchVersionActions => ({ deletes: new Map(), updates: new Map(), inserts: new Map() });
 
 /**
- * 算出被拒实体的本地对齐动作：远端有行就覆盖（被拒的删除即恢复），远端无行就移除。
+ * 算出被拒实体的本地对齐动作：远端有行就覆盖（被拒的删除即恢复），远端无行就移除；本地也已经没有的，无事可做。
  *
  * @remarks
  * 被拒实体在本批之外还有更新的待推变更（远端往返期间用户又改过）时**不对齐它**：
  * 覆盖掉会吞掉用户那次还没推的改动；它的下一轮推送会拿到自己的回执。这里不按分支过滤，
  * 任一分支上有更新的待推变更都算——宁可少对齐一次，也不覆盖用户改动。
+ * 同一批里子分支也写了这一行时同理：本地的行是子分支的样子，祖先分支那条被拒不去动它。
  *
  * @internal
  */
@@ -1844,11 +1845,39 @@ async function collectRejectionAlignment(
     } as never
   });
   const skipped = new Set(newerPending.map(change => getAiaoRxChangeKey(change)));
+  // 条目按祖先在前排，同一行留下的是最靠后那条分支的
+  const latest = new Map(plan.entries.map(entry => [entry.key, entry]));
+  const rejected = plan.rejectedEntries.filter(
+    ({ entry }) => !skipped.has(entry.key) && latest.get(entry.key) === entry
+  );
+  const removable = await localRowIds(executor, plan.entityType, rejected);
 
-  for (const { entry, rejection } of plan.rejectedEntries) {
-    if (!skipped.has(entry.key)) addAlignmentAction(alignment, entry, remoteRows.get(rejectedRowKey(rejection)));
+  for (const { entry, rejection } of rejected) {
+    const remoteRow = remoteRows.get(rejectedRowKey(rejection));
+    if (remoteRow || removable.has(rejection.entity.entityId)) addAlignmentAction(alignment, entry, remoteRow);
   }
   return alignment;
+}
+
+/**
+ * 被拒的实体里，本地业务表还有哪些行。
+ *
+ * @remarks
+ * 被拒的修改，本地的行不一定还在：在 `main` 上改了没推、分出子分支，子分支又拉到别人的删除，之后才一起推。
+ *
+ * @internal
+ */
+async function localRowIds(
+  executor: TransactionExecutor,
+  EntityType: EntityType,
+  rejected: readonly RejectedPushEntry[]
+): Promise<ReadonlySet<string>> {
+  if (rejected.length === 0) return new Set();
+  const ids = rejected.map(({ rejection }) => rejection.entity.entityId);
+  const rows = await executor.getRepository(EntityType).find({
+    where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value: ids }] }
+  } as never);
+  return new Set(rows.map(row => String((row as { id: unknown }).id)));
 }
 
 /**

@@ -11,6 +11,8 @@ import {
   RelationKind,
   WorktreeTableSet,
   type BucketReadPage,
+  type Conflict,
+  type ConflictResolver,
   type EntityType,
   type RemoteChange,
   type RuleGroup,
@@ -89,7 +91,10 @@ interface BucketHarness {
   children: Record<string, unknown>[];
   changes: AiaoRxChange[];
   localAdapter: {
-    executor: { tableSet: WorktreeTableSet };
+    executor: {
+      tableSet: WorktreeTableSet;
+      mergeChanges: Mock<(actions: SwitchVersionActions) => Promise<void>>;
+    };
     transaction: Mock<(callback: (executor: unknown) => Promise<unknown>) => Promise<unknown>>;
   };
 }
@@ -157,7 +162,7 @@ const createHarness = (options: HarnessOptions): BucketHarness => {
   const entities = [...(options.entities ?? [])];
   const children: Record<string, unknown>[] = [];
   const branches = [
-    { id: 'feature', parentId: 'main' },
+    { id: 'feature', parentId: 'main', fromChangeId: 100 },
     { id: 'main', parentId: null }
   ];
   const allRows = (EntityType: unknown): unknown[] => {
@@ -321,7 +326,8 @@ const pull = (
   limit = 2,
   fetchAll = true,
   syncInfo?: { bucketed: boolean; bucketScope?: 'public' | 'user' },
-  branchId = 'main'
+  branchId = 'main',
+  conflictResolver?: ConflictResolver
 ) =>
   pullBucketedRepositoryIfSupported(
     harness.sm,
@@ -332,7 +338,7 @@ const pull = (
     'public',
     'BucketPullItem',
     branchId,
-    { limit, fetchAll, includeRelated: false },
+    { limit, fetchAll, includeRelated: false, conflictResolver },
     filter,
     syncInfo
   );
@@ -694,6 +700,135 @@ describe('bucketed pull', () => {
 
     expect(harness.entities.map(item => item['id']).sort()).toEqual(['item-11', 'item-12']);
     expect(harness.progress.map(item => item.cursor)).toEqual([12]);
+  });
+
+  describe('分区日志不存正文：每条都交回这一行现在的整行', () => {
+    const before = { ...row('item-1'), note: '旧备注', listId: 'list-1' };
+    const local = (id: number, patch: Record<string, unknown>, remoteId: number | null): AiaoRxChange =>
+      ({
+        ...createChange(id, 'item-1', 'UPDATE', patch),
+        createdAt: new Date('2026-02-01T00:00:00.000Z'),
+        remoteId,
+        rejectedAt: null,
+        revertChangeId: null
+      }) as never;
+    const others = (id: number): Partial<RemoteChange> => ({ id });
+    const mine = (id: number, localId: number): Partial<RemoteChange> => ({ id, localId, clientId: 'client-test' });
+
+    /** 快照拉完，本机改成 `values`；之后远端这一行变成 `current`，日志与 `rx_pull_bucket_changes` 同形 */
+    const pulledOnce = async (scene: {
+      log: Partial<RemoteChange>[];
+      current: Record<string, unknown>;
+      values: Record<string, unknown>;
+      localChanges: AiaoRxChange[];
+      branchId?: string;
+    }) => {
+      const harness = createHarness({ buckets: ['public'], snapshotRows: { public: [before] }, changes: {} });
+      await pull(harness, undefined, 10, true, undefined, scene.branchId);
+      Object.assign(harness.entities[0], scene.values);
+      harness.changes.push(...scene.localChanges);
+      harness.adapter.pullBucketChanges.mockImplementation(
+        async (sinceId: number, limit: number, _namespace, _entity, _bucket, _filter?: unknown, branch?: string) =>
+          scene.log
+            .filter(({ id }) => id! > sinceId && branch === 'main')
+            .slice(0, limit)
+            .map(entry => ({
+              ...createChange(entry.id!, 'item-1', 'UPDATE', { ...scene.current }, null, { ...scene.current }),
+              inversePatch: null,
+              ...entry
+            }))
+      );
+      harness.adapter.pullBucketChanges.mockClear();
+      return harness;
+    };
+
+    it('先推后拉，一页一条：不用再去核对，也不会退回别人的旧值', async () => {
+      const current = { ...before, value: '我的', note: '别人的' };
+      const harness = await pulledOnce({
+        log: [others(2), mine(3, 50)],
+        current,
+        values: { value: '我的' },
+        localChanges: [local(50, { value: '我的' }, 3)]
+      });
+      await pull(harness, undefined, 1);
+      expect(harness.entities).toEqual([current]);
+      expect(harness.adapter.pullBucketChanges.mock.calls.map(([sinceId]) => sinceId)).toEqual([1, 2, 3]);
+    });
+
+    it.each([
+      ['同一页', 10],
+      ['跨页', 1]
+    ])('子分支，%s：祖先分支上还没推的留下，别人改的别的字段落下来', async (_name, limit) => {
+      const harness = await pulledOnce({
+        log: [others(2), mine(3, 50)],
+        current: { ...before, value: '推过的', note: '别人的' },
+        values: { value: '还没推的' },
+        localChanges: [local(50, { value: '推过的' }, 3), local(51, { value: '还没推的' }, null)],
+        branchId: 'feature'
+      });
+      await pull(harness, undefined, limit, true, undefined, 'feature');
+      expect(harness.entities).toEqual([{ ...before, value: '还没推的', note: '别人的' }]);
+    });
+
+    it('子分支：祖先分支上没推的外键，父行已经删掉、本地置空了的，不写回去', async () => {
+      const harness = await pulledOnce({
+        log: [others(2)],
+        current: { ...before, note: '别人的' },
+        values: { listId: null },
+        localChanges: [local(51, { listId: 'list-2' }, null)],
+        branchId: 'feature'
+      });
+      await pull(harness, undefined, 10, true, undefined, 'feature');
+      expect(harness.entities).toEqual([{ ...before, listId: null, note: '别人的' }]);
+    });
+
+    it('子分支第一次拉快照：祖先分支上还没推的留下，本地已有的行记成修改', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [before, row('item-2')] },
+        changes: {},
+        entities: [{ ...before, value: '还没推的' }],
+        localChanges: [local(51, { value: '还没推的' }, null)]
+      });
+      await pull(harness, undefined, 10, true, undefined, 'feature');
+      expect(harness.entities).toEqual([{ ...before, value: '还没推的' }, row('item-2')]);
+      const [actions] = harness.localAdapter.executor.mergeChanges.mock.calls[0];
+      const idsOf = (written: ReadonlyMap<string, unknown>) =>
+        [...written.keys()].map(key => parseAiaoRxChangeKey(key)[2]);
+      expect([idsOf(actions.inserts), idsOf(actions.updates)]).toEqual([['item-2'], ['item-1']]);
+    });
+
+    it('整数主键：离开分区时，还有没推的改动就留下', async () => {
+      const seven = { ...row('item-1'), id: 7 };
+      const harness = createHarness({ buckets: ['public'], snapshotRows: { public: [seven] }, changes: {} });
+      await pull(harness, undefined, 10);
+      harness.entities[0]['value'] = '还没推的';
+      harness.changes.push({ ...local(51, { value: '还没推的' }, null), entityId: 7 } as never);
+      harness.adapter.pullBucketChanges.mockImplementation(async (sinceId: number) =>
+        sinceId < 2 ? [createChange(2, '7', 'DELETE', null)] : []
+      );
+      await pull(harness, undefined, 10);
+      expect(harness.entities).toEqual([{ ...seven, value: '还没推的' }]);
+    });
+
+    it('只有自己推过的行不算冲突；别人也改过的才裁决', async () => {
+      const conflicts: Conflict[] = [];
+      const conflictResolver: ConflictResolver = {
+        resolve: async conflict => (conflicts.push(conflict), { type: 'KEEP_LOCAL' })
+      };
+      const pushedThenEdited = {
+        current: { ...before, value: '推过的' },
+        values: { value: '还没推的' },
+        localChanges: [local(50, { value: '推过的' }, 3), local(51, { value: '还没推的' }, null)]
+      };
+      const onlyMine = await pulledOnce({ ...pushedThenEdited, log: [mine(3, 50)] });
+      await pull(onlyMine, undefined, 10, true, undefined, 'main', conflictResolver);
+      expect(conflicts).toHaveLength(0);
+      const foreignToo = await pulledOnce({ ...pushedThenEdited, log: [others(2), mine(3, 50)] });
+      await pull(foreignToo, undefined, 10, true, undefined, 'main', conflictResolver);
+      expect(conflicts).toHaveLength(1);
+      for (const harness of [onlyMine, foreignToo]) expect(harness.entities[0]['value']).toBe('还没推的');
+    });
   });
 
   it('退出分区时保留还没推送的离线编辑', async () => {

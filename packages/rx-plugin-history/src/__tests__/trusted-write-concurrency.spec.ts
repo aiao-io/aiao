@@ -4,7 +4,7 @@
  * `declareTrustedWrite()` 的作用域是一个 WeakMap 的键，**每个作用域只存一条声明**
  * （`trusted-write-scope.ts`）。而声明与取用之间隔着一次排队：工作树的
  * `interceptMergeChanges()` 先 `host.runInTransaction(...)` 拿到事务，**之后**才
- * `#requireEntrance()` 取声明（`capture-hook.ts`）。于是把声明挂在**适配器实例**上时，
+ * `#requireDeclaration()` 取声明（`capture-hook.ts`）。于是把声明挂在**适配器实例**上时，
  * 两个并发调用会互相覆盖——先执行的那个取到后声明者的意图（判定按错误的行走），
  * 后执行的那个取不到声明，被 `WorkingTreeWriteRejectedError` 当作未知入口拒绝。
  *

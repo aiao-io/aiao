@@ -126,6 +126,8 @@ type HarnessOptions = {
   entities?: EntityType[];
   /** 回执事务落在哪一套业务表上，不给就是主表集 */
   tableSet?: WorktreeTableSet;
+  /** 本地业务表里没有的行；不给就是都在 */
+  missingRows?: readonly string[];
   /** 远端能否先写空、再补写外键（US-038），默认不能 */
   supportsDeferredForeignKeys?: boolean;
   /** 远端在写入事务里核对身份（US-245）：本地同步记录绑定的远端身份；不给就是不支持 */
@@ -377,8 +379,14 @@ function createHarness(options: HarnessOptions = {}) {
     if (EntityClass === AiaoRxSync) return syncRepo;
     if (EntityClass === AiaoRxChange) return changeRepo;
     if (EntityClass === AiaoRxBranch) return branchRepo;
+    if (EntityClass === User) return rowRepo;
     throw new Error(`Unexpected repository: ${EntityClass.name}`);
   });
+  const rowFind = vi.fn(async (findOptions: { where: unknown }): Promise<{ id: string }[]> => {
+    const ids = ruleValue(findOptions.where, 'id') as string[];
+    return ids.filter(id => !options.missingRows?.includes(id)).map(id => ({ id }));
+  });
+  const rowRepo = { find: rowFind };
   const localAdapter = { getRepository, saveMany };
   // 被拒实体的本地对齐只能走事务内的 `executor.mergeChanges`（关触发器）
   const localMergeChanges = vi.fn<LocalMergeChanges>(async () => undefined);
@@ -2080,6 +2088,54 @@ describe('pushRepository 对齐被拒实体', () => {
     expect([...(actions?.deletes.keys() ?? [])].sort()).toEqual(changes.map(getAiaoRxChangeKey).sort());
     expect(actions?.inserts.size).toBe(0);
     expect(actions?.updates.size).toBe(0);
+  });
+
+  // 拉取已经把远端的删除落到本地：再删一次，PGlite 会报错，回执存不下，之后每次推送都失败
+  it('远端无行，本地也已经没有这一行：不再移除，回执照存', async () => {
+    const changes = [
+      createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'gone' } }),
+      createChange({ id: 2, entityId: ENTITY_C, type: 'UPDATE', patch: { name: 'here' } })
+    ];
+    const harness = createHarness({
+      changes,
+      mergeChanges: mergeWithRejections([1, 2]),
+      findByIds: () => of([]),
+      missingRows: [ENTITY_B]
+    });
+
+    await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+
+    expect(harness.localMergeChanges).toHaveBeenCalledTimes(1);
+    const actions = harness.localMergeChanges.mock.calls[0]?.[0];
+    expect([...(actions?.deletes.keys() ?? [])]).toEqual([getAiaoRxChangeKey(changes[1])]);
+    expect(changes.every(change => change.rejectedAt instanceof Date)).toBe(true);
+    expect(harness.currentSync.lastPushedChangeId).toBe(2);
+  });
+
+  // 本地的行是子分支的样子：照 `main` 那条被拒的去对齐，会删掉或盖掉子分支上刚推成的改动
+  it('同一批里子分支也写了这一行：`main` 那条被拒不对齐，子分支那条被拒才对齐', async () => {
+    const changesOf = () => [
+      createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'main' } }),
+      createChange({ id: 2, entityId: ENTITY_B, branchId: 'feature', type: 'UPDATE', patch: { name: 'feature' } })
+    ];
+    const pushRejecting = async (localIds: readonly number[]) => {
+      const changes = changesOf();
+      const harness = createHarness({
+        changes,
+        currentBranchId: 'feature',
+        branchParents: { feature: 'main', main: null },
+        mergeChanges: mergeWithRejections(localIds),
+        findByIds: () => of([])
+      });
+      await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+      expect(changes.map(({ rejectedAt }) => rejectedAt instanceof Date)).toEqual(
+        changes.map(({ id }) => localIds.includes(id))
+      );
+      return harness.localMergeChanges.mock.calls.map(([actions]) => [...actions.deletes.keys()]);
+    };
+
+    expect(await pushRejecting([1])).toEqual([]);
+    expect(await pushRejecting([1, 2])).toEqual([[getAiaoRxChangeKey(changesOf()[0])]]);
   });
 
   it('被拒实体在本批之外还有更新的待推变更 → 不对齐它', async () => {

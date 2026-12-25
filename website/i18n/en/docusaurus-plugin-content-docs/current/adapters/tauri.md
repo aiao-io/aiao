@@ -66,7 +66,7 @@ tauri::Builder::default()
     });
 ```
 
-Before opening any database, `DesktopHost::new` renames the pre-rename `rxdb-data/` and `rxdb-files/` directories to `rx-data/` and `rx-files/` in place. If both generations hold data it returns `Err`, `setup` fails and the app does not start, so a person can sort it out.
+Before opening any database, `DesktopHost::new` renames the pre-rename `rxdb-data/` and `rxdb-files/` directories to `rx-data/` and `rx-files/` in place. If both generations hold data it returns `Err`, `setup` fails and the app does not start, so a person can sort it out. A regular file at an old name was not written by the platform: it is left as is and the app starts normally.
 
 Key points:
 

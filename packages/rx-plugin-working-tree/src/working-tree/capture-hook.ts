@@ -51,6 +51,8 @@ import {
   type ResolvedTrustedWrite
 } from '@aiao/rx';
 import type { Observable } from 'rxjs';
+import { CommittedUnitIndex } from '../commit/committed-unit-index.js';
+import { BranchRows } from './branch-rows.js';
 import { gateBulkWrite } from './bulk-write-gate.js';
 import {
   captureChanges,
@@ -60,6 +62,7 @@ import {
 } from './capture-runtime.js';
 import { buildDatabaseVersionedDomain, type PhysicalTableNameSource } from './database-versioned-domain.js';
 import { gateExternalNotify } from './external-notify-gate.js';
+import { watchMergedRows, type MergedRows } from './merged-rows.js';
 import { applyRawWriteJudgment } from './raw-write-judgment.js';
 import type { VersionedDomain } from './versioned-domain.js';
 import {
@@ -324,6 +327,9 @@ const splitQualifiedEntityName = (entityName: string): { readonly name: string; 
   return { name: entityName.slice(separatorIndex + 1), namespace: entityName.slice(0, separatorIndex) };
 };
 
+/** 按分区拉取的调用点，见核心包 `TRUSTED_CALLSITE_REGISTRY`；只有它会把早就有的行当成新建再给一遍 */
+const BUCKETED_PULL_FILE = 'bucketed-pull.ts';
+
 /**
  * 捕获运行时
  *
@@ -338,6 +344,7 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
   readonly #systemEntityNames: ReadonlySet<string>;
   readonly #systemEntityIdentities: ReadonlySet<string>;
   readonly #newUnitId: () => string;
+  readonly #committedUnits = new CommittedUnitIndex();
   #target: WorkingTreeCaptureMountTarget | undefined;
 
   /**
@@ -435,6 +442,9 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
    * 本次写产生的变更行要登记进 {@link CONSUMED_CHANGE_IDS}：嵌在挂载点 1 的事务体里时
    * （`merge_branch` 的 normal 策略就是这个形状），外层的增量读否则会把同一批写再判一遍。
    * 不在嵌套形态下时格子不存在，`has()` 为假，连那次水位线读都不发。
+   *
+   * 条目照本地的行记，不照 `actions` 抄：旧值取写之前的，重建的行与外键连带改写的行写完再比一遍
+   * （`merged-rows.ts`）。
    */
   async interceptMergeChanges(
     host: WorkingTreeWriteHost,
@@ -445,11 +455,13 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
   ): Promise<number | void> {
     return host.runInTransaction(
       markCaptureOwned(async (executor: TransactionExecutor) => {
-        const entrance = this.#requireEntrance(executor, 'mergeChanges');
+        const declared = this.#requireDeclaration(executor, 'mergeChanges');
+        const { entrance } = declared;
+        const merged = await this.#watchRows(executor, sourcesOfActions(actions), declared);
         const watermark = CONSUMED_CHANGE_IDS.has(executor) ? await readChangeWatermark(executor) : 0;
         const result = await next(executorHostOf(executor), actions, localChanges, disableTriggers);
         await recordConsumedChanges(executor, watermark);
-        await this.#capture(executor, sourcesOfActions(actions), entrance);
+        await this.#capture(executor, [...merged.sources, ...(await merged.rewritten())], entrance);
         return result;
       }),
       false
@@ -469,7 +481,7 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
     next: RawWritePrimitives['switchBranch'],
     options: SwitchBranchOptions
   ): Promise<void> {
-    const entrance = this.#requireEntrance(undefined, 'switchBranch');
+    const { entrance } = this.#requireDeclaration(undefined, 'switchBranch');
     const sources = sourcesOfActions(options.actions);
     await next(options);
     await host.runInTransaction(
@@ -574,11 +586,11 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
   }
 
   /**
-   * 取出本次写的入口，没有声明就拒绝
+   * 取出本次写的声明，没有声明就拒绝
    *
    * @param executor - 事务内调用时的作用域键；适配器级调用传 `undefined`
    * @param method - 出现在拒绝信息里的原语名
-   * @returns 登记表解析出的写入口
+   * @returns 登记表解析过的声明
    * @throws {@link WorkingTreeWriteRejectedError} 两个作用域上都没有声明时
    *
    * @remarks
@@ -588,15 +600,42 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
    * 接管路径的物化正是两者叠在一起的那一处：#10 由挂载点 3 在调 `prepare` **之前**同步取走，
    * 屏障里的每一批 #11 再由挂载点 2 各自当场取走，两张声明互不相碰。
    */
-  #requireEntrance(executor: TransactionExecutor | undefined, method: string): WriteEntrance {
+  #requireDeclaration(executor: TransactionExecutor | undefined, method: string): ResolvedTrustedWrite {
     const declared = this.#takeDeclaration(executor);
-    if (declared) return declared.entrance;
+    if (declared) return declared;
     throw new WorkingTreeWriteRejectedError({
       entrance: 'raw_write',
       message:
         `${method}() 没有声明受信写意图：工作树无法判断这次批量重写该不该产生单元。` +
         '在调用点先调 declareTrustedWrite()，并把它加进 TRUSTED_CALLSITE_REGISTRY（epic-006「受信调用点登记表」）。'
     });
+  }
+
+  /** 写之前读一遍要捕获的行；没有要捕获的（投影重写也在其中）什么都不读。 */
+  async #watchRows(
+    executor: TransactionExecutor,
+    sources: readonly ChangeCaptureSource[],
+    declared: ResolvedTrustedWrite
+  ): Promise<MergedRows> {
+    const { entrance } = declared;
+    const isCaptured = (source: ChangeCaptureSource): boolean => this.#classify(source, entrance).kind === 'capture';
+    const captured = sources.filter(isCaptured);
+    if (captured.length === 0) return { sources, rewritten: async () => [] };
+    const { entities } = this.#host.entityManager.rx.config;
+    const merged = await watchMergedRows(executor, entities, captured, await this.#branchRows(executor, declared));
+    return { ...merged, sources: [...sources.filter(source => !isCaptured(source)), ...merged.sources] };
+  }
+
+  /**
+   * 这条分支自己的记录；只有拉取用得到，启用提交能力之后从没切过分支的库也用不到，本地的行就是对的。
+   * 令牌登记给本事务，{@link #capture} 不再读第二次。
+   */
+  async #branchRows(executor: TransactionExecutor, declared: ResolvedTrustedWrite): Promise<BranchRows | undefined> {
+    if (declared.entrance !== 'remote_entity_apply') return undefined;
+    const token = CHECKED_BRANCH_TOKENS.get(executor) ?? (await readActiveBranchToken(executor));
+    CHECKED_BRANCH_TOKENS.set(executor, token);
+    if (token.activationRevision === 0) return undefined;
+    return new BranchRows(executor, token.branchId, this.#committedUnits, declared.file === BUCKETED_PULL_FILE);
   }
 
   /** 按「事务作用域优先」取用一次声明；取用即清除。 */

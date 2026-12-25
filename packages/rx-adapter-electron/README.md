@@ -213,7 +213,7 @@ SQLite 那支是**兜底分支**（「不是 handshake/open/version/close/mute �
 
 在 Electron 的 `userData` 下选子目录名时，**避开 `databases`**：那是 Chromium 自己的 WebSQL 目录，它的存储层启动时会把目录里没有登记过的文件全部删掉——你的库文件正是「没登记过的」。
 
-> 目录名由宿主应用自己决定，本包不读也不迁移它。0.0.29 及更早的示例用的是 `rxdb-data`：已经照它上线的应用要么保留原目录名，要么在**打开任何库之前**把它同级改名成新名——新名不存在时 `rename`，两者都在且旧目录非空时拒绝启动、交人工，不择一。demo 的做法见 `apps/dev-rx-electron/src-electron/desktop-legacy-directories.ts`（与 Tauri 宿主 `aiao-rx-tauri` 的 `upgrade_legacy_directories` 同一规则）。只改示例里的字符串而不迁移，旧库会整个「看不见」，且不报任何错。
+> 目录名由宿主应用自己决定，本包不读也不迁移它。0.0.29 及更早的示例用的是 `rxdb-data`：已经照它上线的应用要么保留原目录名，要么在**打开任何库之前**把它同级改名成新名——新名不存在时 `rename`，两者都在且旧目录非空时拒绝启动、交人工，不择一；旧名处是普通文件时不动它，当作没有旧目录。demo 的做法见 `apps/dev-rx-electron/src-electron/desktop-legacy-directories.ts`（与 Tauri 宿主 `aiao-rx-tauri` 的 `upgrade_legacy_directories` 同一规则）。只改示例里的字符串而不迁移，旧库会整个「看不见」，且不报任何错。
 
 实测（打包产物，macOS，同一个 `--user-data-dir` 连开两次）：第一次启动写入的数据在第二次启动时被整体清空，全程**没有任何报错**，应用照常显示已连接、照常写入，只是上一次的数据没了。同一层级另建的 `rx-data/` 毫发无损。
 

@@ -242,9 +242,12 @@ test('会话仍有效时两人的邮箱被改成未验证：还没进入过工�
   await expect(deviceData(viewer).getByTestId('device-data-row')).toHaveCount(0);
   await closeDeviceData(viewer);
 
-  // 打开过工作台的一人：检查一次更新（读工作台的只读投影），服务端按无权拒绝，按失去查看权处理（契约 C12）
-  expect(await runSyncCheck(page)).toBe(true);
-  await expect(noAccess(page)).toBeVisible({ timeout: 30_000 });
+  // 打开过工作台的一人：检查一次更新（读工作台的只读投影），服务端按无权拒绝，按失去查看权处理（契约 C12）。
+  // 工作台自己的定时核对可能抢先发现无权并离开，同步组随之消失；还在工作台时才手动检查
+  await expect(async () => {
+    if (await syncGroup(page).isVisible()) await runSyncCheck(page);
+    await expect(noAccess(page)).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
   await expect(notMember(page)).toHaveCount(0);
   await expect(page.getByTestId('space-entities')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('未验证之前');

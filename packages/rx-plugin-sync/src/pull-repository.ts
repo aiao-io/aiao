@@ -13,7 +13,6 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
-  compactChanges,
   declareTrustedWrite,
   type EntityType,
   getEntityMetadata,
@@ -43,17 +42,18 @@ import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph, type DependencyCycle, type DependencyGraph } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
+import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import { pullBatch } from './pull-batch.js';
 import {
   countActions,
-  createConflictActionEntries,
-  createEmptyActions,
   markLocalChangesSuperseded,
   queryPendingLocalChanges,
-  resolveConflictsAndBuildActions
+  resolveConflictsAndBuildActions,
+  writesNothing
 } from './pull-conflict-utils.js';
 import { cycleMemberPullDetail } from './pull-cycle.js';
+import { deletedParentSource, settleDeletedParents } from './pull-deleted-parents.js';
 import { findEndangeredRows } from './pull-departures.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
@@ -658,10 +658,17 @@ async function pullSingleRepository(
   let lastRemoteChange: RemoteChange | undefined;
   const conflictResolver = options.conflictResolver ?? new LWWConflictResolver();
 
+  const reach = await ownChangeReach(sm, branchIds);
+  const ownLookup = new OwnChangeLookup({
+    changeRepo: localAdapter.getRepository(AiaoRxChange),
+    clientId: rx.context.clientId,
+    branchIds,
+    readAfter: afterId =>
+      pullAncestorBranchChanges(remoteAdapter, { namespace, entity, sinceId: afterId, limit: options.limit }, branchIds)
+  });
+
   // 使用最新值确定起始 ID
   let sinceId = lastPullRemoteChangeId ?? 0;
-
-  let localActions = createEmptyActions();
 
   try {
     do {
@@ -669,7 +676,7 @@ async function pullSingleRepository(
       // 分支范围取整条祖先链，与 pullBatch / pushRepository 同口径：只传当前分支
       // 会让父分支上的变更永远拉不到（分支是 patch 模型，父分支的记录物理上仍归属父分支）。
       // 详见 pullAncestorBranchChanges 的 @remarks。
-      const remoteChanges = await pullAncestorBranchChanges(
+      const pulledChanges = await pullAncestorBranchChanges(
         remoteAdapter,
         { namespace, entity, sinceId, limit: options.limit, filter: options.filter },
         branchIds
@@ -677,7 +684,7 @@ async function pullSingleRepository(
 
       // 这一页要删的父行下面，本地还挂着别的行：它们可能在这条删除之前就挪走了，只是那个仓库还没拉到。
       // 单独删父行会把它们级联带走，或者被外键挡住；这一轮改走批量拉取，由它把要离开的行带进同一个事务
-      if (await endangersLocalRows(rx, localAdapter, remoteChanges)) {
+      if (await endangersLocalRows(rx, localAdapter, pulledChanges)) {
         const round = await pullWithDepartures(sm, { namespace, entity }, options, progress => {
           persistedProgress ||= progress.persistedProgress;
           totalPulled += progress.pulled;
@@ -692,10 +699,10 @@ async function pullSingleRepository(
         continue;
       }
 
-      totalPulled += remoteChanges.length;
-      pulledRecords.add(remoteChanges);
-      hasMore = remoteChanges.length >= options.limit;
-      if (remoteChanges.length === 0) {
+      totalPulled += pulledChanges.length;
+      pulledRecords.add(pulledChanges);
+      hasMore = pulledChanges.length >= options.limit;
+      if (pulledChanges.length === 0) {
         // 即使没有拉取到变更，也要更新 lastPulledAt 时间戳
         // 这样可以正确记录同步尝试的时间
         await repoSyncRepo.update(repoSync, {
@@ -704,6 +711,16 @@ async function pullSingleRepository(
         });
         break;
       }
+
+      // 本机对这一页里的行推过、而这一页里没有的变更：别人更早的值不能盖掉它们
+      const missing = await ownLookup.missingFrom(pulledChanges);
+      // 外键指向的父行已经删掉、远端把外键置空了的，照着置空（日志里没有这一笔）
+      const settled = await settleDeletedParents(deletedParentSource(sm, localAdapter, remoteAdapter), [
+        ...pulledChanges,
+        ...missing
+      ]);
+      const remoteChanges = pulledChanges.map(settled);
+      const missingOwn = missing.map(settled);
 
       // 入口那次核对之后可能已经隔了好几轮、好几个仓库：远端在这期间被重建，这一轮拉到的就是新库的一段，
       // 游标却按旧库的 id 往前推。落库之前再核对一次，对不上就停，这一轮一行不写、游标不动。
@@ -732,12 +749,18 @@ async function pullSingleRepository(
 
         // 只对他人的变更执行压缩和应用
         if (otherChanges.length > 0) {
-          compactChanges(otherChanges, localActions);
+          const actionEntries = await entriesOverOwn({
+            changeRepo: txChangeRepo,
+            EntityType: EntityType!,
+            rows: () => executor.getRepository(EntityType!),
+            changes: otherChanges,
+            foreign: otherChanges,
+            own: [...ownAmong(remoteChanges, otherChanges), ...missingOwn],
+            reach,
+            lastPushedChangeId: repoSync.lastPushedChangeId ?? null
+          });
+          totalCompacted += otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
-          const effectiveCount = countActions(localActions);
-          totalCompacted += otherChanges.length - effectiveCount;
-
-          const actionEntries = createConflictActionEntries(otherChanges, localActions);
           const pendingLocalChanges = await queryPendingLocalChanges(
             txChangeRepo,
             namespace,
@@ -784,9 +807,6 @@ async function pullSingleRepository(
             }
             roundApplied = applyCount;
           }
-
-          // 清除操作以便下一次迭代使用
-          localActions = createEmptyActions();
         }
 
         // 使用直接 SQL 更新 AiaoRxSync（避免实体缓存问题）
