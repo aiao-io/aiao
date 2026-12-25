@@ -835,9 +835,12 @@ A batch in which a unique value changes hands can be written (since 0.0.32, afte
 
 A batch that cannot be ordered fails as a whole with `23505`. Nothing is written, and the changes stay local, waiting to be pushed:
 
-- Two rows swap unique values, or there is a real duplicate. Push one of them with a temporary value first, then change it to the final value.
-- A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it. Push in two steps.
+- Several rows swap unique values.
+- A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it.
 - With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name.
+- There is a real duplicate.
+
+For the first three, give every row that takes over a unique value (the rows being swapped, the new parent, the row waiting for the old name) a temporary value and push, then set the final values and push again. A push only looks at the final state of each record, so setting the final values before that first push changes nothing. For a real duplicate, change the duplicated value and push again.
 
 These are not reported as per-entity rejections: a rejected change is aligned to the remote row locally and is not pushed again.
 

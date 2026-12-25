@@ -42,6 +42,7 @@ import {
   element,
   focusKeyIn,
   input,
+  linkClass,
   loading,
   modal,
   modalActions,
@@ -1138,7 +1139,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       return heading;
     }
     const path = recordPath(row);
-    const link = userElement('a', name, 'link link-primary break-all');
+    const link = userElement('a', name, `${linkClass} break-all`);
     link.href = siteHref(path);
     link.title = tx('打开这条记录所在的实体页，只看这一条');
     link.dataset['testid'] = 'my-changes-open';

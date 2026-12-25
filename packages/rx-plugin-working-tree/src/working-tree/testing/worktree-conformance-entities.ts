@@ -6,10 +6,11 @@
  * {@link WorktreeConformanceTask} 覆盖各种列类型的逐行比对（布尔、整数、可空时间、JSON），
  * 它与 {@link WorktreeConformanceLabel} 的多对多覆盖生成的中间表（快照实例自己再生成一份，数据按名字对上），
  * {@link WorktreeConformanceSecret} 覆盖加密列的信封直通。
+ * {@link WorktreeConformanceFolder} 只给超限拆分用：名称唯一、删掉上级时跟着删的树。
  */
 
 import type { EntityType, RelationEntitiesObservable } from '@aiao/rx';
-import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rx';
+import { Entity, EntityBase, OnDeleteAction, PropertyType, RelationKind } from '@aiao/rx';
 
 /** 各种列类型都有一列的业务表。 */
 @Entity({
@@ -106,11 +107,41 @@ export class WorktreeConformanceSecret extends EntityBase {
   note!: string;
 }
 
+/** 名称唯一的文件夹，挂在上级下面；删掉上级时跟着删。 */
+@Entity({
+  name: 'WorktreeConformanceFolder',
+  tableName: 'worktree_conformance_folders',
+  properties: [{ name: 'title', type: PropertyType.string, unique: true }],
+  relations: [
+    {
+      name: 'parent',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'WorktreeConformanceFolder',
+      mappedProperty: 'children',
+      nullable: true,
+      onDelete: OnDeleteAction.CASCADE
+    },
+    {
+      name: 'children',
+      kind: RelationKind.ONE_TO_MANY,
+      mappedEntity: 'WorktreeConformanceFolder',
+      mappedProperty: 'parent'
+    }
+  ]
+})
+export class WorktreeConformanceFolder extends EntityBase {
+  /** 名称 */
+  title!: string;
+  /** 上级文件夹 */
+  parentId!: string | null;
+}
+
 /** 检出位套件调用点要注册的全部业务实体。 */
 export const WORKTREE_CONFORMANCE_ENTITIES: readonly EntityType[] = [
   WorktreeConformanceTask,
   WorktreeConformanceLabel,
-  WorktreeConformanceSecret
+  WorktreeConformanceSecret,
+  WorktreeConformanceFolder
 ];
 
 /** 套件给密钥环解锁用的 32 字节密钥。 */

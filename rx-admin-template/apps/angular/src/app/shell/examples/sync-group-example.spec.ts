@@ -105,6 +105,19 @@ describe('Angular 同步组替换示例（ADMIN-US-227 AC#6）', () => {
     expect(button.textContent?.replace(/\s+/g, '')).toBe('↑3');
   });
 
+  it('待推送与待拉取都有时，可访问名称以看得见的「拉取 ↓2 ↑3」开头，再带单位读出两个数；只有待拉取时先读要拉取的数', async () => {
+    const fixture = installSyncGroupFixture();
+    const component = await renderExample();
+    const host: HTMLElement = component.nativeElement;
+    const name = () => host.querySelector('[data-testid="sync-action"]')?.getAttribute('aria-label');
+    fixture.set({ pullable: 2, pushable: 3 });
+    await settle(component);
+    expect(name()).toBe('拉取 ↓2 ↑3：待拉取 2 个版本，待推送 3 条记录');
+    fixture.set({ pullable: 2, pushable: 0 });
+    await settle(component);
+    expect(name()).toBe('拉取：待拉取 2 个版本，待推送 0 条记录');
+  });
+
   it('示例不被任何路由或根组件引用：src 下除示例自身与本单测外没有文件提到它', () => {
     const referrers = readdirSync(srcRoot, { recursive: true, encoding: 'utf8' })
       .map(path => path.split(sep).join('/'))

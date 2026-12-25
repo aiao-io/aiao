@@ -708,6 +708,18 @@ export function emptyState(
   return node;
 }
 
+/**
+ * 行文里的链接：正文颜色加下划线，悬停时下划线加粗。不用主色：好几个主题的主色在自己的底色上不到 4.5:1，用户还能在外观设置里把主色
+ * 改成任意颜色；链接靠下划线认出来，不靠颜色。
+ */
+export const linkClass = 'link text-base-content hover:decoration-2';
+
+/**
+ * 危险操作的图标按钮（删除）里图标的颜色：错误色掺一半正文色。单用错误色在多数浅色主题与 business 里不到图标要的 3:1（最低
+ * 1.7）；掺一半之后每个主题、悬停与聚焦的底色上都够。
+ */
+export const dangerIconClass = 'text-[color-mix(in_oklab,var(--color-error),var(--color-base-content)_50%)]';
+
 /** 提示条的语气。 */
 export type AlertTone = 'info' | 'success' | 'warning' | 'error';
 const alertTones: Record<AlertTone, { box: string; icon: IconName; color: string }> = {

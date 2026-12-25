@@ -3,7 +3,7 @@
  * Supabase 参考 SQL 的 `rx_mutations`：一次推送里唯一值换了手（改名后或删掉后用旧名新建、接力改名）也写得进去。
  *
  * 推送交来的是折叠后的净变更，按 新增 → 修改 → 删除 执行，而唯一索引逐行即时检查：占用旧值的新增先于让出旧值的修改与删除。
- * 撞上的那几条要往后放，等别的写完再试；始终排不开的（互换、真有重复）整批报 `23505`。
+ * 撞上的那几条要往后放，等别的写完再试；始终排不开的（互换、真有重复）整批报 `23505`，照文档说的分两次推就写得进去。
  *
  * 在 PGlite 上装真实的参考 SQL，以 `authenticated` 身份调用；Supabase 托管对象用最小桩代替。生产权限下的回归在
  * `rx-adapter-supabase` 的 `supabase-sql-security-regressions.sql`。
@@ -115,7 +115,7 @@ const groupsOf = (writes: readonly Write[], op: Write[1]) => {
 };
 
 /** 推送要带的源变更日志，次序就是用户当初操作的次序 */
-const changesOf = (writes: readonly Write[]) =>
+const changesOf = (writes: readonly Write[], firstLocalId: number) =>
   writes.map((write, index) => {
     const [table, type, target] = write;
     return {
@@ -129,7 +129,7 @@ const changesOf = (writes: readonly Write[]) =>
       inversePatch: type === 'DELETE' ? { title: null } : null,
       branchId: 'main',
       clientId: 'device-1',
-      localId: index + 1
+      localId: firstLocalId + index
     };
   });
 
@@ -140,6 +140,8 @@ interface CallOptions {
   readonly deferred?: readonly { schema: string; table: string; column: string }[];
   /** 同一批连推几次 */
   readonly times?: number;
+  /** 这一批写成之后，接着推的几批 */
+  readonly next?: readonly (readonly Write[])[];
 }
 
 const readRows = async (): Promise<Outcome['rows']> => {
@@ -150,16 +152,21 @@ const readRows = async (): Promise<Outcome['rows']> => {
   return Object.fromEntries(entries) as Outcome['rows'];
 };
 
-/** 铺好起始行，以登录用户身份推一批，读出写完的样子，再整个回滚 */
+/** 铺好起始行，以登录用户身份推一批（或接连几批），读出写完的样子，再整个回滚 */
 const push = async (seed: readonly Write[], writes: readonly Write[], options: CallOptions = {}): Promise<Outcome> => {
-  const { receipts = true, direct = false, deferred = [], times = 1 } = options;
-  const payload = [
-    groupsOf(writes, 'INSERT'),
-    groupsOf(writes, 'UPDATE'),
-    groupsOf(writes, 'DELETE'),
-    direct ? [] : changesOf(writes),
-    deferred
-  ].map(value => JSON.stringify(value));
+  const { receipts = true, direct = false, deferred = [], times = 1, next = [] } = options;
+  const payloadOf = (batch: readonly Write[], firstLocalId: number) =>
+    [
+      groupsOf(batch, 'INSERT'),
+      groupsOf(batch, 'UPDATE'),
+      groupsOf(batch, 'DELETE'),
+      direct ? [] : changesOf(batch, firstLocalId),
+      deferred
+    ].map(value => JSON.stringify(value));
+  const payloads = Array.from({ length: times }, () => payloadOf(writes, 1));
+  for (const [index, batch] of next.entries()) {
+    payloads.push(payloadOf(batch, [writes, ...next.slice(0, index)].flat().length + 1));
+  }
   const call = `
     SELECT public.rx_mutations(
       p_upserts => $1::jsonb, p_updates => $2::jsonb, p_deletes => $3::jsonb, p_changes => $4::jsonb,
@@ -181,7 +188,7 @@ const push = async (seed: readonly Write[], writes: readonly Write[], options: C
       SET LOCAL ROLE authenticated;
     `);
     let result = {} as Outcome['result'];
-    for (let time = 0; time < times; time++) {
+    for (const payload of payloads) {
       ({ result } = (await db.query<{ result: Outcome['result'] }>(call, payload)).rows[0]);
     }
     await db.exec('RESET ROLE');
@@ -238,6 +245,76 @@ const HANDOVERS: readonly [title: string, seed: Write[], writes: Write[], folder
   ]
 ];
 
+const PERSON_CARD = { schema: 'public', table: 'people', column: 'cardId' } as const;
+
+/** 排不开的几种：起始行、一批净变更、同一批把接手唯一值的几条都换成临时值、最后改成最终的值、写完的样子 */
+const REFUSED: readonly {
+  readonly title: string;
+  readonly seed: Write[];
+  readonly writes: Write[];
+  readonly temporary: Write[];
+  readonly final: Write[];
+  readonly rows: Partial<Outcome['rows']>;
+  readonly deferred?: CallOptions['deferred'];
+}[] = [
+  {
+    title: '三条轮换',
+    seed: [folder('a', 'A'), folder('b', 'B'), folder('c', 'C')],
+    writes: [
+      change('folders', 'a', { title: 'B' }),
+      change('folders', 'b', { title: 'C' }),
+      change('folders', 'c', { title: 'A' })
+    ],
+    temporary: ['a', 'b', 'c'].map(id => change('folders', id, { title: `临时 ${id}` })),
+    final: [
+      change('folders', 'a', { title: 'B' }),
+      change('folders', 'b', { title: 'C' }),
+      change('folders', 'c', { title: 'A' })
+    ],
+    rows: {
+      folders: [
+        { id: 'a', title: 'B', locked: false },
+        { id: 'b', title: 'C', locked: false },
+        { id: 'c', title: 'A', locked: false }
+      ]
+    }
+  },
+  {
+    title: '子行改挂到接手旧名的新父行，旧父行同批删除',
+    seed: [folder('a', '办公'), file('f', '文件', 'a')],
+    writes: [folder('c', '办公'), change('files', 'f', { folderId: 'c' }), remove('folders', 'a')],
+    temporary: [folder('c', '临时'), change('files', 'f', { folderId: 'c' }), remove('folders', 'a')],
+    final: [change('folders', 'c', { title: '办公' })],
+    rows: {
+      folders: [{ id: 'c', title: '办公', locked: false }],
+      files: [{ id: 'f', title: '文件', folderId: 'c' }]
+    }
+  },
+  {
+    title: '外键成环时补写的列指着还在等旧名的行',
+    seed: [
+      ['people', 'INSERT', { id: 'p', title: '张三' }],
+      ['cards', 'INSERT', { id: 'k', title: '证一', ownerId: 'p' }]
+    ],
+    writes: [
+      remove('cards', 'k'),
+      ['cards', 'INSERT', { id: 'm', title: '证一', ownerId: 'p' }],
+      change('people', 'p', { cardId: 'm' })
+    ],
+    temporary: [
+      remove('cards', 'k'),
+      ['cards', 'INSERT', { id: 'm', title: '临时', ownerId: 'p' }],
+      change('people', 'p', { cardId: 'm' })
+    ],
+    final: [change('cards', 'm', { title: '证一' })],
+    rows: {
+      people: [{ id: 'p', title: '张三', cardId: 'm' }],
+      cards: [{ id: 'm', title: '证一', ownerId: 'p' }]
+    },
+    deferred: [PERSON_CARD]
+  }
+];
+
 describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_000 }, () => {
   for (const receipts of [true, false]) {
     describe(`p_receipts = ${receipts}`, () => {
@@ -267,9 +344,13 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
         expect(error).toMatchObject({ code: '23505', message: expect.stringContaining('folders_title_key') });
       });
 
-      it('真有重复：整批报 23505', async () => {
-        const { error } = await push([folder('a', '办公')], [folder('c', '办公'), folder('d', '别的')], { receipts });
+      it('真有重复：整批报 23505，改掉重复的值就写得进去', async () => {
+        const seed = [folder('a', '办公')];
+        const { error } = await push(seed, [folder('c', '办公'), folder('d', '别的')], { receipts });
         expect(error).toMatchObject({ code: '23505' });
+        const outcome = await push(seed, [folder('c', '办公（二）'), folder('d', '别的')], { receipts });
+        expect(outcome.error).toBeUndefined();
+        expect(titlesOf(outcome.rows.folders)).toEqual(['a=办公', 'c=办公（二）', 'd=别的']);
       });
 
       it('新文件夹接手旧名，同批的文件放在它下面：文件跟着等', async () => {
@@ -331,7 +412,7 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
             ['people', 'INSERT', { id: 'q', title: '张三', cardId: 'm' }],
             ['cards', 'INSERT', { id: 'm', title: '证二', ownerId: 'q' }]
           ],
-          { receipts, deferred: [{ schema: 'public', table: 'people', column: 'cardId' }] }
+          { receipts, deferred: [PERSON_CARD] }
         );
         expect(outcome.error).toBeUndefined();
         expect(outcome.rows.people).toEqual([
@@ -352,7 +433,7 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
             ['people', 'INSERT', { id: 'q', title: '张三', cardId: 'm' }],
             ['cards', 'INSERT', { id: 'm', title: '证二', ownerId: 'q' }]
           ],
-          { receipts, deferred: [{ schema: 'public', table: 'people', column: 'cardId' }] }
+          { receipts, deferred: [PERSON_CARD] }
         );
         expect(outcome.error).toBeUndefined();
         expect(outcome.rows.people).toEqual([{ id: 'q', title: '张三', cardId: 'm' }]);
@@ -426,6 +507,17 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
     });
   });
 
+  describe('排不开时照文档说的做', () => {
+    for (const { title, seed, writes, temporary, final, rows, deferred } of REFUSED) {
+      it(`${title}：接手的几条都改成临时值推送一次，再改成最终的值`, async () => {
+        expect((await push(seed, writes, { deferred })).error).toMatchObject({ code: '23505' });
+        const outcome = await push(seed, temporary, { deferred, next: [final] });
+        expect(outcome.error).toBeUndefined();
+        expect(outcome.rows).toMatchObject(rows);
+      });
+    }
+  });
+
   it('外键成环时，等到旧名的那条补写失败：只拒它和引用它的，其余照常写入', async () => {
     const outcome = await push(
       [['people', 'INSERT', { id: 'p', title: '张三' }]],
@@ -435,7 +527,7 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
         ['cards', 'INSERT', { id: 'm', title: '证一', ownerId: 'q' }],
         ['cards', 'INSERT', { id: 'n', title: '证二', ownerId: 'p' }]
       ],
-      { deferred: [{ schema: 'public', table: 'people', column: 'cardId' }] }
+      { deferred: [PERSON_CARD] }
     );
     expect(outcome.error).toBeUndefined();
     expect(statusesOf(outcome)).toEqual({ p: 'applied', q: 'dependency', m: 'dependency', n: 'applied' });
@@ -467,7 +559,7 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
         ['cards', 'INSERT', { id: 'm', title: '证一', ownerId: 'p' }],
         change('people', 'p', { cardId: 'm' })
       ],
-      { deferred: [{ schema: 'public', table: 'people', column: 'cardId' }] }
+      { deferred: [PERSON_CARD] }
     );
     expect(error).toMatchObject({ code: '23505', message: expect.stringContaining('cards_title_key') });
   });

@@ -50,6 +50,7 @@ import { changeRequestPath } from './change-request-path.js';
 import {
   alert,
   button,
+  dangerIconClass,
   element,
   input,
   modal,
@@ -127,7 +128,7 @@ const actionLooks: Readonly<
   rename: { icon: 'pencil', tone: 'ghost' },
   archive: { icon: 'archive', tone: 'ghost' },
   restore: { icon: 'archive-restore', tone: 'ghost' },
-  delete: { icon: 'trash-2', tone: 'ghost', className: 'text-error' },
+  delete: { icon: 'trash-2', tone: 'ghost', className: dangerIconClass },
   changes: { icon: 'file-diff', tone: 'ghost' },
   transfer: { icon: 'user-round-plus', tone: 'ghost' },
   'transfer-cancel': { icon: 'undo-2', tone: 'ghost' },
