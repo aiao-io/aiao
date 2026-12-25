@@ -119,6 +119,24 @@ export class UniqueOrderBadge extends EntityBase {
   ext!: { code: string };
 }
 
+/** 列都是普通列，只是索引写明了 `method` 或 `dialects`：平台同样不按它排次序。 */
+@Entity({
+  name: 'UniqueOrderSerial',
+  namespace: 'check-constraint-fixtures',
+  properties: [
+    { name: 'serial', type: PropertyType.string },
+    { name: 'seal', type: PropertyType.string }
+  ],
+  indexes: [
+    { name: 'serial_method', properties: ['serial'], unique: true, method: 'btree' },
+    { name: 'seal_dialects', properties: ['seal'], unique: true, dialects: ['sqlite', 'postgres'] }
+  ]
+})
+export class UniqueOrderSerial extends EntityBase {
+  serial!: string;
+  seal!: string;
+}
+
 /** 建库清单。 */
 export const uniqueOrderFixtures = [
   UniqueOrderTag,
@@ -126,7 +144,8 @@ export const uniqueOrderFixtures = [
   UniqueOrderDevice,
   UniqueOrderPlace,
   UniqueOrderBooking,
-  UniqueOrderBadge
+  UniqueOrderBadge,
+  UniqueOrderSerial
 ] as const;
 
 /** 名称唯一的文件夹，挂在上级文件夹下面；删掉上级时跟着删。 */

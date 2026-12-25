@@ -205,6 +205,8 @@ interface DependencyNode {
   readonly prerequisites: Set<DependencyNode>;
   readonly dependents: Set<DependencyNode>;
   readonly previousBatch: Set<WorkingTreeEntry>;
+  /** 它要接手的唯一值，现在被哪几条占着 */
+  readonly claimedFrom: Set<WorkingTreeEntry>;
 }
 
 const addPrerequisite = (
@@ -299,7 +301,7 @@ const groupNodes = (nodes: readonly DependencyNode[]): Map<DependencyNode, Commi
   return groupOf;
 };
 
-const orderNodes = (nodes: readonly DependencyNode[]): WorkingTreeEntry[][] => {
+const orderNodes = (nodes: readonly DependencyNode[]): DependencyNode[][] => {
   const groupOf = groupNodes(nodes);
   const ready: Record<Operation, CommitGroup[]> = { insert: [], update: [], delete: [] };
   const next: Record<Operation, number> = { insert: 0, update: 0, delete: 0 };
@@ -307,12 +309,12 @@ const orderNodes = (nodes: readonly DependencyNode[]): WorkingTreeEntry[][] => {
     ready[group.members[0].entry.operation].push(group);
   };
   for (const group of new Set(nodes.map(node => groupOf.get(node)!))) if (group.remaining === 0) enqueue(group);
-  const ordered: WorkingTreeEntry[][] = [];
+  const ordered: DependencyNode[][] = [];
   for (;;) {
     const operation = operationOrder.find(key => next[key] < ready[key].length);
     if (!operation) return ordered;
     const group = ready[operation][next[operation]++];
-    ordered.push(group.members.map(node => node.entry));
+    ordered.push(group.members);
     for (const dependent of group.members.flatMap(node => [...node.dependents])) {
       const waiting = groupOf.get(dependent)!;
       if (waiting !== group && --waiting.remaining === 0) enqueue(waiting);
@@ -332,17 +334,21 @@ const describeGroup = (group: readonly WorkingTreeEntry[]): string =>
  * 提交会到还没升级的设备上重放。`0.0.31` 及以前先执行删除：那时子行还挂在父行下面，外键级联会把它一起删掉，
  * 后面的修改落空而且不报错。
  */
-const assertNoCascadeLoss = (
-  group: readonly WorkingTreeEntry[],
-  previousBatch: ReadonlyMap<WorkingTreeEntry, ReadonlySet<WorkingTreeEntry>>
-): void => {
-  for (const entry of group) {
+const assertNoCascadeLoss = (group: readonly DependencyNode[]): void => {
+  const entries = group.map(node => node.entry);
+  for (const { entry, previousBatch } of group) {
     if (entry.operation !== 'delete') continue;
-    const moved = group.find(member => previousBatch.get(entry)?.has(member));
+    const moved = entries.find(member => previousBatch.has(member));
     if (!moved) continue;
+    // 要改的是接手唯一值的那几条，不一定是挪走的这一条：它可能只是挪到了接手旧名称的新父行下面
+    const claimants = group.filter(({ claimedFrom }) => entries.some(member => claimedFrom.has(member)));
+    const advice =
+      claimants.length > 0 ?
+        `先把 ${describeGroup(claimants.map(node => node.entry))} 的唯一值改成临时值提交一次，再改成最终的值`
+      : '先只做这两步提交一次，再做别的修改';
     throw new AiaoRxError(
       `无法拆分提交：${describeEntry(moved)} 要先从 ${describeEntry(entry)} 下面挪走，${describeEntry(entry)} 才能删除，` +
-        '可它又在等这条删除让出唯一值。先把它的值改成临时值提交一次，再改成最终的值'
+        `可它又要等这条删除之后才写得进去。${advice}`
     );
   }
 };
@@ -376,7 +382,8 @@ export const planCommitBatches = (
     entry,
     prerequisites: new Set(),
     dependents: new Set(),
-    previousBatch: new Set()
+    previousBatch: new Set(),
+    claimedFrom: new Set()
   }));
   const referencesByMetadata = new Map<EntityMetadata, Reference[]>();
   const known = nodes.flatMap(node => {
@@ -415,17 +422,18 @@ export const planCommitBatches = (
   }
   for (const [key, node] of claims) {
     for (const release of releases.get(key) ?? []) {
+      if (release !== node) node.claimedFrom.add(release.entry);
       addPrerequisite(node, release, release.entry.operation === 'update' && node.entry.operation === 'insert');
     }
   }
   const groups = orderNodes(nodes);
-  const previousBatch = new Map(nodes.map(node => [node.entry, node.previousBatch]));
   const cycles = groups.filter(group => group.length > 1);
-  for (const cycle of cycles) assertNoCascadeLoss(cycle, previousBatch);
+  for (const cycle of cycles) assertNoCascadeLoss(cycle);
+  const together = cycles.map(cycle => cycle.map(node => node.entry));
   return {
-    ordered: groups.flat(),
-    previousBatch,
-    together: new Map(cycles.flatMap(cycle => cycle.map(entry => [entry, cycle] as const)))
+    ordered: groups.flat().map(node => node.entry),
+    previousBatch: new Map(nodes.map(node => [node.entry, node.previousBatch])),
+    together: new Map(together.flatMap(cycle => cycle.map(entry => [entry, cycle] as const)))
   };
 };
 
@@ -457,7 +465,7 @@ const groupBytes = (
     throw new AiaoRxError(
       `${describeGroup(group)} 互相占着对方要的唯一值，或者互相引用，只能放进同一个提交，却超过了单个提交的上限` +
         `（${maxEntries} 条${maxBytes === undefined ? '' : `、${maxBytes} 字节`}）。` +
-        '调大上限；互换唯一值的，也可以先把其中一条改成临时值提交一次，再改成最终的值'
+        '调大上限；互换唯一值的，也可以先把这几条的唯一值都改成临时值提交一次，再改成最终的值'
     );
   }
   return total;
