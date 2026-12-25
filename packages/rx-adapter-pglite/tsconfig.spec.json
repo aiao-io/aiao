@@ -22,6 +22,7 @@
     "src/**/*.d.ts",
     "src/__tests__/backup/backup-interrupt.worker.ts",
     "src/__tests__/backup/backup-test-fixture.ts",
+    "src/__tests__/convergent-remote-fixture.ts",
     "src/__tests__/encrypted-test-fixture.ts",
     "src/__tests__/legacy-pglite-fixture.ts",
     "src/__tests__/quota-fixture.ts",
