@@ -37,7 +37,7 @@ import { type Observable, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bulkSync, type BulkSyncOptions, type BulkSyncResult } from '../bulk-sync.js';
 import { AiaoRxForeignKeyCycleError } from '../foreign-key-cycle-error.js';
-import { pushRepository, type PushRepositoryResult } from '../push-repository.js';
+import { pushRepositories, pushRepository, type PushRepositoryResult } from '../push-repository.js';
 import { push } from '../push.js';
 import { RemoteBackendMismatchError } from '../remote-backend.js';
 import { AiaoRxSyncBucketProgress } from '../scoped-sync.entity.js';
@@ -1599,6 +1599,36 @@ describe('pushRepository 级联依赖闸门按相位翻转', () => {
     expect(thrown.cause).toBe(deleteError);
     // 关键断言：User 的 DELETE 一条都没发出去
     expect(mergeTrace(harness.mergeChanges)).toEqual(['Post:DELETE']);
+  });
+
+  /** 被连带挡下的仓库照样报出它有几条没推；没有待推变更的不算失败，也不往后传。 */
+  it('子仓删除失败时，被挡下的父仓计入自己的条数，没有变更的仓库不受影响', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const mergeChanges: MergeChanges = async () => {
+      throw new Error('post delete failed');
+    };
+    const blocked = createCascadeHarness(
+      [
+        createChange({ id: 1, entity: 'User', type: 'DELETE' }),
+        createChange({ id: 2, entity: 'Post', type: 'DELETE' })
+      ],
+      { mergeChanges }
+    );
+    const idle = createCascadeHarness([createChange({ id: 1, entity: 'Post', type: 'DELETE' })], { mergeChanges });
+
+    const outline = async ({ vm }: typeof blocked) => {
+      const results = await pushRepositories(vm, [{ namespace: 'public', entity: 'User' }], undefined, []);
+      return results.map(result => [result.repository.entity, result.success, result.failed, result.originalCount]);
+    };
+
+    expect(await outline(blocked)).toEqual([
+      ['User', false, 1, 1],
+      ['Post', false, 1, 1]
+    ]);
+    expect(await outline(idle)).toEqual([
+      ['User', true, 0, 0],
+      ['Post', false, 1, 1]
+    ]);
   });
 
   /** 闸门只在该挡的时候挡：子仓删除成功时，父仓照常删。 */

@@ -4,6 +4,8 @@
  * @remarks
  * 分区只在服务器那一侧：表上有一列生成的 `rx_bucket`，推送走的还是同一条路。这里只看推上去的结果，不看拉取：有分区的表
  * 按区拉取时移动会丢行，是拉取那一半的事。
+ *
+ * 平常的改动，请求的先后、条数、内容与改次序之前一样；要先挪走再删旧上级时才不一样。两种都在这里钉住。
  */
 import {
   AiaoRx,
@@ -208,5 +210,42 @@ describe.each(KINDS)('$kind', { timeout: 60_000 }, ({ folder, file, target: area
       { id: inner, parentId: outer, area: '甲区' },
       { id: outer, parentId: null, area: '甲区' }
     ]);
+  });
+
+  it('平常的新建、修改、删除，请求和以前一样：先删，再上级，再下级', async () => {
+    const database = await openDevice();
+    const [kept, other] = [await create(folder, { title: '甲' }), await create(folder, { title: '乙' })];
+    const [edited, removed] = [
+      await create(file, { title: '一', parentId: kept }),
+      await create(file, { title: '二', parentId: other })
+    ];
+    await push(database, 1000);
+    server.requests.length = 0;
+
+    const added = await create(file, { title: '新的', parentId: kept });
+    await edit(file, edited, { title: '改过' });
+    await edit(folder, kept, { title: '改过' });
+    await (await find(file, removed)).remove();
+    await push(database, 1000);
+
+    expect(server.requests).toEqual([
+      [`删 ${file}#${removed}`],
+      [`改 ${folder}#${kept}`],
+      [`建 ${file}#${added}`, `改 ${file}#${edited}`]
+    ]);
+  });
+
+  it('文件移走、旧文件夹删掉时才不一样：旧文件夹放到最后删', async () => {
+    const database = await openDevice();
+    const [old, target] = [await create(folder, { title: '旧' }), await create(folder, { title: '新' })];
+    const moved = await create(file, { title: '一', parentId: old });
+    await push(database, 1000);
+    server.requests.length = 0;
+
+    await edit(file, moved, { parentId: target });
+    await (await find(folder, old)).remove();
+    await push(database, 1000);
+
+    expect(server.requests).toEqual([[`改 ${file}#${moved}`], [`删 ${folder}#${old}`]]);
   });
 });
