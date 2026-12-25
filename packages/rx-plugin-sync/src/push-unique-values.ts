@@ -181,11 +181,12 @@ export class UniqueValues {
     return this.#keys.flatMap((_, key) => {
       const holders = new Map<string, { holder: CompactedPushEntry; released: number }[]>();
       for (const holder of entries) {
-        for (const { value, released } of this.#releasedBy(holder, key)) {
-          const sharing = holders.get(folded(value));
-          if (sharing) sharing.push({ holder, released });
-          else holders.set(folded(value), [{ holder, released }]);
-        }
+        const release = this.#releasedBy(holder, key);
+        if (!release) continue;
+        const { value, released } = release;
+        const sharing = holders.get(folded(value));
+        if (sharing) sharing.push({ holder, released });
+        else holders.set(folded(value), [{ holder, released }]);
       }
       if (holders.size === 0) return [];
       return entries.flatMap(claimant => {
@@ -227,25 +228,20 @@ export class UniqueValues {
     this.#occupancies.get(sourceChanges.at(-1)!)!.after;
 
   /**
-   * 段首占着、段末不占了的值，与最后一次让出的变更号
+   * 段首占着、段末不占了的值，与最后一次让出的变更号；没有让出时为 `undefined`
    *
    * @remarks
-   * 从新建开始的行，中途占过的都算：推过一次、回执丢了的，本机看着像没推过，远端却已经有了。
+   * 从新建开始的行没有让出过什么：中途用过的值远端没见过。推过一次、回执丢了的看着也像没推过，远端其实占着那个值，
+   * 认不出来；这时最坏是远端报唯一冲突，本机的改动都留着。
    */
-  #releasedBy(entry: CompactedPushEntry, key: number): { value: string; released: number }[] {
-    const { sourceChanges } = entry;
-    const last = this.#after(entry)[key];
-    const released = new Map<string, number>();
-    for (const change of sourceChanges) {
+  #releasedBy(entry: CompactedPushEntry, key: number): { value: string; released: number } | undefined {
+    const value = this.#before(entry)[key];
+    if (value === undefined || value === this.#after(entry)[key]) return undefined;
+    const released = entry.sourceChanges.findLast(change => {
       const { before, after } = this.#occupancies.get(change)!;
-      const value = before[key];
-      if (value !== undefined && value !== after[key] && value !== last) released.set(value, change.id);
-    }
-    if (sourceChanges[0].type !== 'INSERT') {
-      const held = this.#before(entry)[key];
-      return held !== undefined && released.has(held) ? [{ value: held, released: released.get(held)! }] : [];
-    }
-    return [...released].map(([value, id]) => ({ value, released: id }));
+      return before[key] === value && after[key] !== value;
+    })!;
+    return { value, released: released.id };
   }
 
   /** 段末占着、段首不占的值，与最后一次用上的变更号 */

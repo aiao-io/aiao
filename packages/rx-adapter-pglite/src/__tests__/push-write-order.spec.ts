@@ -619,6 +619,86 @@ describe('在 main 上改了没推，分出子分支接着改，一起推送', {
   });
 });
 
+describe('没推送过的新行之间换名字：远端还没见过这些名字，上级照样在前', { timeout: 60_000 }, () => {
+  it.each(BATCHES)('一批 %s 条：三层书架「1、2、3」，一次保存改成「2、3、4」', async batchSize => {
+    const mine = await open('甲', { batchSize });
+    const outer = await mine.create('Shelf', '1');
+    const middle = await mine.create('Shelf', '2', outer);
+    const inner = await mine.create('Shelf', '3', middle);
+    const book = await mine.create('Book', '书', inner);
+    await mine.together([
+      ['update', 'Shelf', inner, { title: '4' }],
+      ['update', 'Shelf', middle, { title: '3' }],
+      ['update', 'Shelf', outer, { title: '2' }]
+    ]);
+    await pushAndAgree(mine);
+    expect(server.requests.flat()).toEqual([
+      ...[outer, middle, inner].map(shelf => `建 Shelf#${shelf}`),
+      `建 Book#${book}`
+    ]);
+    expect(await serverRows(server)).toEqual(
+      [
+        `Book ${book} 书 < ${inner}`,
+        `Shelf ${inner} 4 < ${middle}`,
+        `Shelf ${middle} 3 < ${outer}`,
+        `Shelf ${outer} 2 < -`
+      ].sort()
+    );
+  });
+
+  it.each(BATCHES)('一批 %s 条：里层改名、挪进外层，外层接手里层的名字，写在一个事务里', async batchSize => {
+    const mine = await open('甲', { batchSize });
+    const [outer, inner] = [await mine.create('Shelf', '新书架'), await mine.create('Shelf', '小说')];
+    const book = await mine.create('Book', '书', inner);
+    await mine.together([
+      ['update', 'Shelf', inner, { title: '科幻', parentId: outer }],
+      ['update', 'Shelf', outer, { title: '小说' }]
+    ]);
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toEqual(
+      [`Book ${book} 书 < ${inner}`, `Shelf ${inner} 科幻 < ${outer}`, `Shelf ${outer} 小说 < -`].sort()
+    );
+  });
+
+  it('同一个上级下面不能重名的，也一样', async () => {
+    const mine = await open('甲');
+    const root = await mine.create('Tree', '根');
+    await mine.push();
+    const [outer, inner] = [await mine.create('Tree', '临时', root), await mine.create('Tree', '资料', root)];
+    await mine.together([
+      ['update', 'Tree', inner, { parentId: outer }],
+      ['update', 'Tree', outer, { title: '资料' }]
+    ]);
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toContain(`Tree ${inner} 资料 < ${outer}`);
+  });
+
+  it('改过两次名，两个旧名字在一个事务里都被别的新行接手：一次推完，中间的名字不写到远端', async () => {
+    const mine = await open('甲');
+    const inner = await mine.create('Shelf', '无题');
+    await mine.rename('Shelf', inner, '草稿');
+    const [outer, middle] = [crypto.randomUUID(), crypto.randomUUID()];
+    await mine.together([
+      ['update', 'Shelf', inner, { title: '定稿' }],
+      ['create', 'Shelf', outer, { title: '无题' }],
+      ['create', 'Shelf', middle, { title: '草稿', parentId: outer }],
+      ['update', 'Shelf', inner, { parentId: middle }]
+    ]);
+    await pushAndAgree(mine);
+    expect(server.requests).toEqual([[outer, middle, inner].map(shelf => `建 Shelf#${shelf}`)]);
+  });
+
+  it('改名、再建一个用它原来名字的、挪进去，各存各的：请求不会多', async () => {
+    const mine = await open('甲');
+    const inner = await mine.create('Shelf', '无题');
+    await mine.rename('Shelf', inner, '小说');
+    const outer = await mine.create('Shelf', '无题');
+    await mine.move('Shelf', inner, outer);
+    await pushAndAgree(mine);
+    expect(server.requests).toEqual([[outer, inner].map(shelf => `建 Shelf#${shelf}`)]);
+  });
+});
+
 describe('生效的才不能重名', { timeout: 60_000 }, () => {
   /** 旧方案生效着，下面有一条；推上去 */
   const start = async (batchSize: number) => {
