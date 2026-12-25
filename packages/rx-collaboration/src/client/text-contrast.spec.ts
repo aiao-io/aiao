@@ -19,7 +19,7 @@ const softStyle = /(?<![\w-])(?:badge|alert)-soft(?![\w-])/;
 const primaryText =
   /(?<![\w-])(?:text-primary(?![\w-])|link-(?:primary|secondary|accent|neutral|info|success|warning|error)(?![\w-])|text-\[color-mix\([^\]]*--color-primary)/;
 
-/** daisyUI 菜单的标题行默认是 40% 的正文色（浅色主题里 2.7），要一并写上够深的正文色。 */
+/** daisyUI 菜单的标题行默认是 40% 的正文色（light 主题里 2.5），要一并写上够深的正文色。 */
 const menuTitle = /(?<![\w-])menu-title(?![\w-])/;
 
 /** 一段类名写的文字对比度不够的原因；够时没有。 */
