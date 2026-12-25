@@ -3344,6 +3344,25 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
     expect(controller.task).toMatchObject({ branchId, saved: 1 });
     expect(exchange).not.toHaveBeenCalled();
   });
+  it('重开工作台副本、关库之前还在数条数时团队页重读：不去连马上要关掉的那个库，重读不报错，重开之后停回原来的分支（ADMIN-US-246 AC#6，ADMIN-US-234）', async () => {
+    const { controller, database, ledger } = await setup();
+    ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
+    database.edit('one');
+    const { diff } = database.tree;
+    const counting = Promise.withResolvers<void>();
+    const reading = vi
+      .spyOn(database.tree, 'diff')
+      .mockImplementationOnce(options => counting.promise.then(() => diff(options)));
+    const grants = vi.spyOn(database, 'refreshGrants');
+    const reopened = controller.reopenSpace();
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+    await controller.refresh(true);
+    expect(grants).not.toHaveBeenCalled();
+    counting.resolve();
+    await reopened;
+    expect(controller.task).toMatchObject({ name: 'Task' });
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 1 });
+  });
 
   describe('此设备上的副本由更新的应用可写地打开过（ADMIN-US-292 AC#8）', () => {
     const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };

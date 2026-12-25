@@ -2756,14 +2756,18 @@ export class TeamTasks {
    * 关闭当前团队库、放开「库开着」锁：离开工作台、换工作台、锁定与退出账号都经这里，关之前同切换分支一样记下正停着的分支此刻的条数
    * （{@link TeamTasks.settleCount}）。库里的内容读不出来时照样关掉，本机记录留着先前记下的数。
    */
-  private async closeCurrent(): Promise<void> {
-    if (this.current) await this.settleCount(this.current.scope).catch(() => undefined);
-    await this.closeLibrary();
+  private closeCurrent(): Promise<void> {
+    return this.closeLibrary(database => this.settleCount(database).catch(() => undefined));
   }
-  /** {@link TeamTasks.closeCurrent} 的关库部分，不记条数。 */
-  private async closeLibrary(): Promise<void> {
+  /**
+   * {@link TeamTasks.closeCurrent} 的关库部分。先不再把它当作当前的库、再做收尾：收尾要读几次库，这期间别处拿到它只会去连一个马上要关的库
+   * （团队页重读时重读授权就会报错）。
+   * @param settle - 关之前在这个库上做的收尾；不给时直接关
+   */
+  private async closeLibrary(settle?: (database: TeamDatabase) => Promise<void>): Promise<void> {
     const database = this.current;
     this.current = undefined;
+    if (database) await settle?.(database);
     await database?.close();
     this.releaseOpenLock();
   }
@@ -2953,7 +2957,7 @@ export class TeamTasks {
     const bounded = async () => {
       try {
         return await this.exclusive(async () => {
-          if (operation === 'switch') await this.settleCount(scope);
+          if (operation === 'switch' && this.current) await this.settleCount(this.current);
           return work();
         });
       } finally {
@@ -2975,11 +2979,9 @@ export class TeamTasks {
    * 停在主干镜像上、或本机记录里没有这条分支时没有可记的。版本图损坏时没传上去的版本读不出来，照样要让用户离开去修复
    * （ADMIN-US-236）：先前记下的与工作树里的取多的那个，修改还在的分支不会记成 0。
    */
-  private async settleCount(scope: TeamScope): Promise<void> {
-    const database = this.current;
-    if (!database) return;
+  private async settleCount(database: TeamDatabase): Promise<void> {
     const position = await database.currentBranch();
-    const entry = this.entriesOf(scope).find(item => item.branchId === position);
+    const entry = this.entriesOf(database.scope).find(item => item.branchId === position);
     if (!entry) return;
     const { branchId, commits, entries } = await readCountedParts(database.tree, entry.remoteHead);
     if (branchId !== position) return;
