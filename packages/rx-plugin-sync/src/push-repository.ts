@@ -1506,15 +1506,12 @@ function splitPushBatches(entries: readonly CompactedPushEntry[], batchSize: num
  * 排除，没推的一条不漏。不落的话，本机忘了远端已经写过什么：用户接着改，旧的和新的压在一起再推，会把别人后来的值盖回去，
  * 或者认不出一行已经在远端，先删了它的上级。
  *
- * 分两个本地事务，共用同一个时刻：
+ * 各仓库**共用**一个本地事务：被拒新建要在本地删除（子先父后），被拒删除要在本地恢复（父先子后），两个方向相反，逐仓各开
+ * 一个事务必然有一个方向先撞上本地外键；挪动退回去、旧上级也留下，更不能只落一半。被拒是回执的一种，不是失败：照样越过
+ * 水位线，标记为终态，不再重发（data-model §7）。
  *
- * 1. **被接受的**：写 `remoteId`；没有被拒、又推完了的仓库顺带推进水位线。没有被拒时只有这一个。
- * 2. **被拒的**：标记、本地对齐、为它们留下的上级，全有或全无。被拒是回执的一种，不是失败：照样越过水位线，标记为终态，
- *    不再重发（data-model §7）。
- *
- * 各仓库**共用**第二个事务：被拒新建要在本地删除（子先父后），被拒删除要在本地恢复（父先子后），两个方向相反，逐仓各开
- * 一个事务必然有一个方向先撞上本地外键；挪动退回去、旧上级也留下，更不能只落一半。它失败时，被接受的那些已经记下了，
- * 被拒的下一轮重推、再拿一次回执。
+ * 被拒的要先读远端的当前行，还要改业务表，可能落不下去（读不到、切了分支、与本机别的改动冲突）。这时整个事务没有提交，
+ * 被接受的单独再落一次：它们只写回执，不该跟着作废。被拒的留着待推，下一轮重推、再拿一次回执。
  *
  * 落库成功后把被拒清单追加进 `rejections`，由调用方在整次推送结束时统一上报：
  * `reportRejections` 是整体替换语义，逐仓上报只会留下最后一个仓库的清单。
@@ -1536,23 +1533,21 @@ async function commitPushPlans(
   const known = plans.filter(plan => isFullyPushed(plan) || plan.source.clientId === sm.rx.context.clientId);
   const refused = known.filter(plan => plan.rejectedEntries.length > 0);
   const accepted = known.filter(plan => plan.pushed > 0);
-  const acceptedSave = await savePushState(accepted, () => persistAcceptedReceipts(sm, accepted, pushedAt));
+  const answered = known.filter(plan => plan.pushed > 0 || plan.rejectedEntries.length > 0);
   const settled = new Map<RepositoryPushPlan, readonly RejectedPushEntry[]>();
-  const refusedSave =
-    acceptedSave.rolledBack ? acceptedSave : (
-      await savePushState(refused, () => persistRejections(sm, refused, pushedAt, settled))
-    );
+  const save = await savePushState(answered, () => persistReceipts(sm, answered, refused, pushedAt, settled));
+  const acceptedSave =
+    save.rolledBack && refused.length > 0 ?
+      await savePushState(accepted, () => persistReceipts(sm, accepted, [], pushedAt, settled))
+    : save;
 
   const results = new Map<RepositoryPushPlan, PushRepositoryResult>();
   for (const plan of plans) {
     // 没落库的被拒不算被拒，算进 failed；远端已 applied 的条数是事实，本地没记下也照报
-    const entries = refusedSave.rolledBack ? [] : (settled.get(plan) ?? []);
+    const entries = save.rolledBack ? [] : (settled.get(plan) ?? []);
     for (const rejection of toSyncRejections(entries, pushedAt)) rejections.push(rejection);
-    const saves = [
-      ...(accepted.includes(plan) ? [acceptedSave] : []),
-      ...(refused.includes(plan) ? [refusedSave] : [])
-    ];
-    const error = plan.error ?? saves.find(save => save.error)?.error;
+    const saves = [...(refused.includes(plan) ? [save] : []), ...(accepted.includes(plan) ? [acceptedSave] : [])];
+    const error = plan.error ?? saves.find(({ error }) => error)?.error;
     results.set(plan, pushRepositoryResult(plan, plan.pushed, entries.length, error));
   }
   return results;
@@ -1614,78 +1609,72 @@ function pushRepositoryResult(
 }
 
 /**
- * 写下被接受的回执：`remoteId`，以及没有被拒、又推完了的仓库的水位线——同一个本地事务。
- *
- * @throws 没有提交；没写进持久存储时也抛，那时已经提交，见 {@link savePushState}
- *
- * @internal
- */
-async function persistAcceptedReceipts(
-  sm: SyncManager,
-  plans: readonly RepositoryPushPlan[],
-  pushedAt: Date
-): Promise<void> {
-  // 回执与水位记的是「这些变更已经在这个远端上」。入口那次核对之后可能隔着整趟拉取与前面的批次，
-  // 远端在这期间被重建，这一批就写进了新库：此时记账，这些变更就再也不会推给用户最终认定的那个远端。
-  // 远端往返全部结束之后再核对一次，对不上就整轮不落，水位不动，下一次同步按同一水位重推。
-  // 每一批都在写入事务里核对过远端身份（US-245）时，回执本身就是证明，不再单独问
-  if (plans.some(plan => plan.backendUnverified)) await sm.verifyRemoteBackend();
-  // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
-  await plans[0].source.localAdapter.transaction(async executor => {
-    for (const plan of plans) {
-      for (const [change, remoteId] of plan.remoteIdsByChange) change.remoteId = remoteId;
-      await executor.saveMany([...plan.remoteIdsByChange.keys()]);
-      if (plan.rejectedEntries.length === 0 && isFullyPushed(plan)) await advanceWatermark(executor, plan, pushedAt);
-    }
-  });
-}
-
-/**
- * 写下被拒的回执：标记 `rejectedAt` / `rejection`，对齐被拒实体，推完了的仓库推进水位线——同一个本地事务。
+ * 写下回执：被接受的写 `remoteId`，被拒的标记 `rejectedAt` / `rejection` 并对齐本地，推完了的仓库推进水位线——同一个本地事务。
  *
  * @remarks
- * 被拒实体的远端当前行在**事务外**先取齐（远端往返不能夹在本地事务里）；取不到就整轮不提交，
- * 与提交失败同一个出口：内存里的标记回滚，水位线不动，下一轮重推会再拿一次回执。
- * 那次读取不在写入请求里核对远端身份，落库之前一律再核对一次。
+ * 被拒实体的远端当前行在**事务外**先取齐（远端往返不能夹在本地事务里）；取不到就不提交，与提交失败同一个出口。
  *
  * 对齐分两段：本地删除按计划逆序（子先父后），本地恢复按计划顺序（父先子后）。父行先删会撞上
  * RESTRICT，或经 CASCADE 带走子行、让子仓的删除拿不到前像（删除事件的前像取自删除时返回的本地行）。
  * 同一仓库内的自引用外键不在此列，仍按单次 `mergeChanges` 的顺序执行。
  *
  * @param sm - SyncManager 实例
- * @param plans - 有被拒的推送计划，按 INSERT 拓扑序（父先子后）
+ * @param plans - 有回执的推送计划，按 INSERT 拓扑序（父先子后）
+ * @param refused - 其中要连被拒一起落的；有被拒、却不在里面的只落被接受的那些，水位线不动
  * @param pushedAt - 这一轮落库的时刻
  * @param settled - 收下每个计划实际落库的被拒条目；抛错且没有提交时不算数
  * @throws 没有提交；没写进持久存储时也抛，那时已经提交，见 {@link savePushState}
  *
  * @internal
  */
-async function persistRejections(
+async function persistReceipts(
   sm: SyncManager,
   plans: readonly RepositoryPushPlan[],
+  refused: readonly RepositoryPushPlan[],
   pushedAt: Date,
   settled: Map<RepositoryPushPlan, readonly RejectedPushEntry[]>
 ): Promise<void> {
   const prepared: PreparedRejections[] = [];
-  for (const plan of plans) {
+  for (const plan of refused) {
     const remoteRows = await fetchRejectedRemoteRows(plan);
     const entries = rejectionsToSettle(plan, remoteRows);
     settled.set(plan, entries);
     prepared.push({ plan, remoteRows, entries });
   }
-  await sm.verifyRemoteBackend();
+  // 回执与水位记的是「这些变更已经在这个远端上」。入口那次核对之后可能隔着整趟拉取与前面的批次，
+  // 远端在这期间被重建，这一批就写进了新库：此时记账，这些变更就再也不会推给用户最终认定的那个远端。
+  // 远端往返全部结束之后再核对一次，对不上就整轮不落，水位不动，下一次同步按同一水位重推。
+  // 每一批都在写入事务里核对过远端身份（US-245）时，回执本身就是证明，不再单独问；上面取当前行的那次读取没有核对，要再问
+  if (refused.length > 0 || plans.some(plan => plan.backendUnverified)) await sm.verifyRemoteBackend();
 
+  // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
   await plans[0].source.localAdapter.transaction(async executor => {
-    await assertPlansOnActiveBranch(sm, executor, plans);
-    const alignments: RejectionAlignment[] = [];
-    for (const item of prepared) {
-      await markRejected(executor, item.entries, pushedAt);
-      alignments.push(await collectRejectionAlignment(executor, item));
+    if (refused.length > 0) await assertPlansOnActiveBranch(sm, executor, refused);
+    for (const { remoteIdsByChange } of plans) {
+      for (const [change, remoteId] of remoteIdsByChange) change.remoteId = remoteId;
+      if (remoteIdsByChange.size > 0) await executor.saveMany([...remoteIdsByChange.keys()]);
     }
-    for (const { removals } of [...alignments].reverse()) await alignRejectedEntities(executor, removals);
-    for (const { restores } of alignments) await alignRejectedEntities(executor, restores);
-    for (const plan of plans) if (isFullyPushed(plan)) await advanceWatermark(executor, plan, pushedAt);
+    await settleRejections(executor, prepared, pushedAt);
+    for (const plan of plans) {
+      const hasPending = plan.rejectedEntries.length > 0 && !refused.includes(plan);
+      if (isFullyPushed(plan) && !hasPending) await advanceWatermark(executor, plan, pushedAt);
+    }
   });
+}
+
+/** 在事务内标记被拒、对齐本地 */
+async function settleRejections(
+  executor: TransactionExecutor,
+  prepared: readonly PreparedRejections[],
+  pushedAt: Date
+): Promise<void> {
+  const alignments: RejectionAlignment[] = [];
+  for (const item of prepared) {
+    await markRejected(executor, item.entries, pushedAt);
+    alignments.push(await collectRejectionAlignment(executor, item));
+  }
+  for (const { removals } of [...alignments].reverse()) await alignRejectedEntities(executor, removals);
+  for (const { restores } of alignments) await alignRejectedEntities(executor, restores);
 }
 
 /** 一个计划要落库的被拒，和它们在远端的当前行 */
@@ -1811,7 +1800,7 @@ async function markRejected(
  * 远端往返期间实例换挂到了可写检出位（US-314 B1.4）同样整轮失败：换挂不动 active 分支，上面两项都对得上，
  * 但本事务落在检出位那套表上，被拒对齐会把远端值写进检出位的表。
  *
- * 只在落被拒的那个事务里校验：被接受的只写回执与水位线、不碰业务投影，不值得为一次分支切换让正常推送整轮重推。
+ * 只在有被拒要落时校验：被接受的只写回执与水位线、不碰业务投影，不值得为一次分支切换让正常推送整轮重推。
  *
  * @internal
  */
@@ -1868,7 +1857,7 @@ function rejectedRowKey(rejection: RemoteChangeRejection): string {
 }
 
 /**
- * 一个仓库被拒实体的本地对齐动作，按方向拆开：移除与恢复要分处两段执行，见 {@link persistRejections}。
+ * 一个仓库被拒实体的本地对齐动作，按方向拆开：移除与恢复要分处两段执行，见 {@link persistReceipts}。
  *
  * @internal
  */

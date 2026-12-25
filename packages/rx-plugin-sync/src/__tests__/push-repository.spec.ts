@@ -2142,9 +2142,9 @@ describe('pushRepository 的被拒标记', () => {
         entity: { namespace: 'public', entity: 'User', entityId: ENTITY_B }
       });
     }
-    // 被接受的先记下；被拒的与水位线在后一个事务里
-    expect(harness.transaction).toHaveBeenCalledTimes(2);
-    expect(harness.saveMany.mock.calls.map(([saved]) => saved.map(change => change.id))).toEqual([[1], [2, 3]]);
+    // 三条一并落库，且与水位线同一个事务
+    expect(harness.transaction).toHaveBeenCalledTimes(1);
+    expect(harness.saveMany.mock.calls.flatMap(([saved]) => saved.map(change => change.id)).sort()).toEqual([1, 2, 3]);
     expect(harness.currentSync.lastPushedChangeId).toBe(3);
     // pushed / rejected 与压缩后条目同口径：originalCount = pushed + failed + rejected + compacted
     expect(result).toMatchObject({ success: true, pushed: 1, rejected: 1, failed: 0, compacted: 1, originalCount: 3 });
