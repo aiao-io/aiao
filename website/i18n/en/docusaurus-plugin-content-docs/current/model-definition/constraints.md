@@ -108,6 +108,8 @@ When you switch branches, both branches also have to end up with the final value
 
 If the two branches need to keep different values, create another branch and change these records to temporary values on it. From then on, switch to that branch first, then to the one you want.
 
+If importing commits fails this way, setting temporary values on the importing device does not help. See [Commits that swap unique values cannot be imported](../plugins/rx-plugin-working-tree/README.md#commits-that-swap-unique-values-cannot-be-imported).
+
 ## Range exclusion
 
 "Equality columns + range dimensions": two rows exclude each other when all equality columns are equal and the ranges intersect in **every dimension**. This fits invariants such as "the effective periods of occurrences on the same line must not overlap":
