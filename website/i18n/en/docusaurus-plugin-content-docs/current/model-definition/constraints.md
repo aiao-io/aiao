@@ -92,10 +92,13 @@ export class ItemRevision extends EntityBase {}
 
 ### Handing over a unique value
 
-A handover is when records pass the same unique value between them: renaming a record and creating a new one with the old name, renaming several records in a chain, or swapping the values of two records. Switching branches, merging, undo and redo, importing and restoring commits, and pulling all write the record that gives up a value before the one that takes it, so the batch goes in as long as the final state has no duplicates. For a swap, that one unique index is dropped and then rebuilt from its original definition in the same transaction.
+A handover is when records pass the same unique value between them: renaming a record and creating a new one with the old name, renaming several records in a chain, or swapping the values of two records. Switching branches, merging, undo and redo, importing and restoring commits, and pulling all write the record that gives up a value before the one that takes it, so the batch goes in as long as the final state has no duplicates. For a swap, that one unique index is dropped and then rebuilt from its original definition in the same transaction. The exceptions are:
 
-- An index that a composite foreign key references, or one declared with an expression or a generated column, cannot be dropped, so a swap on it throws `AiaoRxUniqueHandoverError`. Change one of the records to a temporary value and commit, then set the final values.
-- `saveMany()` only changes the order and never drops an index. Swapping values in one batch, or deleting a record and reusing its name in the same batch, still throws `AiaoRxUniqueViolationError`; save in two steps.
+- **A swap on an index that a composite foreign key references:** the index cannot be dropped. Nothing in the batch is written, and `AiaoRxUniqueHandoverError` is thrown with the table, index and records in its message.
+- **Unique indexes declared with an expression, a generated column, `method` or `dialects`:** AiaoRX cannot work out which value each record holds, so it neither orders writes by such an index nor drops it. Creating a record with the old name after a rename or a delete still works. A swap fails. Renaming several records in a chain depends on the order: it fails when the record that takes a value is written before the one that gives it up. On a conflict nothing in the batch is written and `AiaoRxUniqueHandoverError` is thrown. A real duplicate throws the same error, so check for one yourself; the original database error is in `cause`.
+- **`saveMany()`:** it only changes the order and never drops an index. Swapping values in one batch, or deleting a record and reusing its name in the same batch, still throws `AiaoRxUniqueViolationError`. To reuse a deleted name, save in two steps. To swap, save one record with a temporary value first, then save the final values.
+
+To get around the first two, change all the records involved to temporary values and save them. Switch, merge or push at that point, and set the final values only after that has gone through. If you push, wait until the other devices have pulled the temporary values before you push the final ones. Setting the final values before you switch does not help: replay only looks at how each record ends up, so the step in between does not count.
 
 ## Range exclusion
 
