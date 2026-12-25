@@ -47,7 +47,7 @@ INVEST 检查清单:
 
 3. 远端按外键违例拒绝这一条：Supabase 的 [`rx_mutations_replay_group`](../../../docker/sql/04-rx-utils-functions.sql) 把 23503 记成 `'reason', 'dependency'` 并附上 `dependsOn`。
 
-4. 客户端把被拒当成终态。被拒的源变更写上 `rejectedAt`，[`queryUnpushedChanges`](../../../packages/rx-plugin-sync/src/push-repository.ts) 不再把它当待推变更（`{ field: 'rejectedAt', operator: '=', value: null }`）；远端没有这一行时，[`addAlignmentAction`](../../../packages/rx-plugin-sync/src/push-repository.ts) 删掉本地行：
+4. 客户端把被拒当成终态。被拒的源变更写上 `rejectedAt`，[`queryUnpushedChanges`](../../../packages/rx-plugin-sync/src/push-repository.ts) 不再把它当待推变更（`{ field: 'rejectedAt', operator: '=', value: null }`）；远端没有这一行时，[`addAlignment`](../../../packages/rx-plugin-sync/src/rejected-alignment.ts) 删掉本地行：
 
    ```ts
    if (entry.actionKind !== 'deletes') {
