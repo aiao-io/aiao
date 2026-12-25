@@ -2,11 +2,11 @@ import { Results } from '@electric-sql/pglite';
 
 import { AiaoRxEntityId, EntityData, EntityMetadata, type WorktreeTableSet } from '@aiao/rx';
 
-/** 一条插入 / 更新写的是哪一行，以及写下去的、唯一约束相关的字段（JS 形态）；排唯一值换手用。 */
+/** 一条插入 / 更新写的是哪一行，以及写下去的、排次序要看的字段（JS 形态）。 */
 export interface SwitchWriteRow {
   /** 行的主键 */
   readonly id: AiaoRxEntityId;
-  /** 字段名 → 值；没有唯一约束的实体为空对象 */
+  /** 字段名 → 值，见核心 `uniqueWriteFieldsOf` */
   readonly values: Readonly<Record<string, unknown>>;
 }
 

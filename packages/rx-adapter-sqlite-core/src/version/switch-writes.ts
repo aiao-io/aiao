@@ -1,5 +1,5 @@
 /**
- * @fileoverview 重放里的插入与更新：按「先让出、后接手」的次序逐条执行，排不开时暂时拆掉唯一索引。
+ * @fileoverview 重放里的删除、插入与更新：唯一值先让出、后接手，子行先离开、父行再删；排不开时暂时拆掉唯一索引。
  *
  * 次序由核心 `unique-write-order` 排，这里给它库里现在的值，再按排好的次序写。对照的是
  * `packages/rx-adapter-pglite/src/version/switch-writes.ts`：那边建索引要先结清外键，两份各写。
@@ -24,12 +24,18 @@ import {
   transformValueSqliteToJs
 } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
-import { executeSqliteSelectStatements, type SqlStatementSink } from './execute-sql-statements.js';
-import type {
-  SqliteStatement,
-  SwitchVersionSqlItem,
-  SwitchWriteRow,
-  SwitchWriteTarget
+import {
+  executeSqliteSelectStatements,
+  executeSqliteStatements,
+  type SqlStatementSink
+} from './execute-sql-statements.js';
+import {
+  buildDeleteStatements,
+  buildSelectStatements,
+  type SqliteStatement,
+  type SwitchVersionSqlItem,
+  type SwitchWriteRow,
+  type SwitchWriteTarget
 } from './switch-result.utils.js';
 
 /** 拆索引前后套的保存点：写到一半失败、调用方又接住错误继续提交时，索引也已经回来了 */
@@ -56,7 +62,7 @@ const fromStorage = (metadata: EntityMetadata, field: string, value: unknown): u
 };
 
 /**
- * 一行写下去的、唯一约束相关的字段，变成从库里读出来的样子，才好和库里现在的值比。
+ * 一行写下去的、排次序要看的字段，变成从库里读出来的样子，才好和库里现在的值比。
  *
  * @param metadata - 实体元数据
  * @param entity - 要写的字段
@@ -121,6 +127,32 @@ const runStep = async (tx: SqlStatementSink, step: SwitchStep, tableSet: Worktre
   }
 };
 
+/**
+ * 删掉一项里的几行。
+ *
+ * 删除事件要用删除时行的真实状态（见 `dispatch_switch_events`）：在 DELETE 之前读回行。
+ */
+const runRemoval = async (
+  tx: SqlStatementSink,
+  item: SwitchVersionSqlItem,
+  ids: readonly AiaoRxEntityId[],
+  tableSet: WorktreeTableSet
+): Promise<void> => {
+  // 整项一起删的用现成的语句；有几行要等子行先离开时才拆开另拼
+  const { statements, selectStatements } =
+    ids.length === item.ids.size ?
+      item
+    : {
+        statements: buildDeleteStatements(item.metadata, tableSet, ids),
+        selectStatements: buildSelectStatements(item.metadata, tableSet, ids)
+      };
+  const captured = await executeSqliteSelectStatements(tx, selectStatements);
+  const previous = item.successResults;
+  item.successResults =
+    previous && captured ? { ...captured, results: [...previous.results, ...captured.results] } : captured;
+  await executeSqliteStatements(tx, statements);
+};
+
 /** 读出要拆的索引；库里没有的不列，没有就无从拆起 */
 const readLiftedIndexes = async (
   tx: SqlStatementSink,
@@ -173,23 +205,34 @@ const withIndexesLifted = async (
 };
 
 /**
- * 执行重放里的插入与更新，并回填各项的 SELECT 结果；违约归一后上抛。
+ * 执行重放里的删除、插入与更新，并回填各项的 SELECT 结果；插入与更新的违约归一后上抛。
  *
  * @param tx - 当前事务的执行器
+ * @param removals - 按原次序排列的删除项；`successResults` 就地写回
  * @param items - 按原次序排列的插入项与更新项；`successResults` 就地写回
  * @param target - 写到哪一套表上、库里还有哪些实体
  *
  * @remarks
- * 没有唯一值换手时逐条照原次序执行，只比从前多一次按主键的读取；没有唯一约束的实体连这次读取也没有。
+ * 没有先后要求时，先删除、再逐条照原次序写入，删除仍按绑定上限分段。为此按主键多读一两次：
+ * 有唯一约束的实体读一次；这一批删了父行、又改了子行的外键时，再读子行原来挂在谁下面。
  */
 export const applySwitchWrites = async (
   tx: SqlStatementSink,
+  removals: readonly SwitchVersionSqlItem[],
   items: readonly SwitchVersionSqlItem[],
   { tableSet, schema }: SwitchWriteTarget
 ): Promise<void> => {
-  const { order, lifted } = await orderUniqueWrites(items.flatMap(stepsOf), currentRowsReader(tx, tableSet), schema);
+  const { order, lifted } = await orderUniqueWrites(
+    removals,
+    items.flatMap(stepsOf),
+    currentRowsReader(tx, tableSet),
+    schema
+  );
   const indexes = await readLiftedIndexes(tx, lifted, tableSet);
   await withIndexesLifted(tx, indexes, tableSet, async () => {
-    for (const step of order) await runStep(tx, step, tableSet);
+    for (const step of order) {
+      if ('write' in step) await runStep(tx, step.write, tableSet);
+      else await runRemoval(tx, step.removal, step.ids, tableSet);
+    }
   });
 };

@@ -59,6 +59,7 @@ describe('applySwitchWrites：语句数与次序', () => {
     const { sink, statements } = recordingSink();
     await applySwitchWrites(
       sink,
+      [],
       [itemOf(SwitchPlain, { a: '甲', b: '乙' }), itemOf(SwitchPlain, { c: '丙' })],
       target
     );
@@ -69,6 +70,7 @@ describe('applySwitchWrites：语句数与次序', () => {
     const { sink, query, statements } = recordingSink({ b: '旧乙', c: '旧丙' });
     await applySwitchWrites(
       sink,
+      [],
       [itemOf(SwitchNamed, { a: '甲' }), itemOf(SwitchNamed, { b: '乙', c: '丙' })],
       target
     );
@@ -79,9 +81,18 @@ describe('applySwitchWrites：语句数与次序', () => {
   it('改名后新建同名：只换先后，不拆索引；每项的结果仍归各项', async () => {
     const { sink, statements } = recordingSink({ b: '甲' });
     const [inserts, updates] = [itemOf(SwitchNamed, { a: '甲' }), itemOf(SwitchNamed, { b: '旧甲' })];
-    await applySwitchWrites(sink, [inserts, updates], target);
+    await applySwitchWrites(sink, [], [inserts, updates], target);
     expect(statements()).toEqual(['READ', 'WRITE b', 'WRITE a']);
     expect(inserts.successResults?.rows).toEqual([{ sql: 'WRITE a' }]);
     expect(updates.successResults?.rows).toEqual([{ sql: 'WRITE b' }]);
+  });
+
+  it('没有子行离开要删的父行：先删除再写入，每一项删除仍是一条语句，不多读', async () => {
+    const { sink, query, statements } = recordingSink();
+    const removal = { ...itemOf(SwitchPlain, { x: '子', y: '丑' }), sql: 'DELETE', rows: undefined };
+    await applySwitchWrites(sink, [removal], [itemOf(SwitchPlain, { a: '甲' })], target);
+    expect(statements()).toEqual(['DELETE', 'WRITE a']);
+    expect(query.mock.calls[0][1]).toEqual([['x', 'y']]);
+    expect(removal.successResults?.rows).toEqual([{ sql: 'DELETE' }]);
   });
 });

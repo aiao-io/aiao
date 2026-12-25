@@ -1,5 +1,5 @@
 /**
- * @fileoverview 一批写入里唯一值换手时的执行次序。
+ * @fileoverview 一批写入的执行次序：唯一值换手，以及改挂与删除的先后。
  *
  * 切分支、撤销重做、合并、导入、恢复与拉取交给适配器的是**折叠后的净变更**：每行只剩最后的样子，当初按什么先后改成
  * 这样已经看不出来；`saveMany()` 交来的一批也不带先后。两个后端的唯一索引都逐行即时检查，次序不对就会撞上：
@@ -13,6 +13,9 @@
  * 会重新校验整张表，真重复照样报出来。
  *
  * 「谁占着什么」看的是**写入前库里的值**，不看变更自带的前像：拉取交来的变更没有前像，合并的前像属于源分支。
+ *
+ * 删除通常最先执行，它们让出的值谁都能接手。例外是下面有子行要挪走的那几行：子行先离开，它们再删（见
+ * `reparent-write-order.ts`）。两种先后关系会互相等——节点挪出旧上级、又接手它的名字——所以排在同一张图里。
  */
 
 import { AiaoRxUniqueHandoverError } from '../AiaoRxError.js';
@@ -20,20 +23,20 @@ import type { CheckRule, CheckRuleGroup } from '../entity/check-constraint.js';
 import { matchCheckRuleGroup } from '../entity/check-rule-match.js';
 import type { AiaoRxEntityId } from '../entity/entity.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
+import { comparable, groupByEntity, readRowsById, type CurrentRowsReader, type RowValues } from './current-rows.js';
+import { collectDepartures, parentFieldsOf } from './reparent-write-order.js';
 import { uniqueConstraintsOf, type EntityUniqueConstraint } from './unique-violation.js';
 
-type Row = Readonly<Record<string, unknown>>;
-
-/** 一条写入在唯一约束眼里的样子；字段按 {@link uniqueWriteFieldsOf} 取，值是 JS 形态。 */
+/** 一条写入在唯一约束眼里的样子；字段按 {@link uniqueFieldsOf} 取，值是 JS 形态。 */
 export interface UniqueWrite {
   /** 写入的实体 */
   readonly metadata: EntityMetadata;
   /** 写入的行 */
   readonly id: AiaoRxEntityId;
   /** 写入前库里的那一行；库里没有时不给 */
-  readonly before?: Row;
-  /** 写下去的字段；没列出的沿用 `before` */
-  readonly values: Row;
+  readonly before?: RowValues;
+  /** 写下去的字段；没列出的沿用 `before`。删掉这一行时为 `null` */
+  readonly values: RowValues | null;
 }
 
 /** 写入期间要暂时拆掉索引的一条唯一约束。 */
@@ -44,9 +47,9 @@ export interface LiftedUniqueConstraint {
   readonly constraint: EntityUniqueConstraint;
 }
 
-/** {@link planUniqueWrites} 排出来的次序。 */
+/** 排出来的次序。 */
 export interface UniqueWritePlan<T> {
-  /** 依次执行的写入；没有换手的保持原来的相对次序 */
+  /** 依次执行的写入；没有先后要求的保持原来的相对次序 */
   readonly order: readonly T[];
   /** 排不开、要在写入期间拆掉索引的约束；通常为空 */
   readonly lifted: readonly LiftedUniqueConstraint[];
@@ -62,18 +65,28 @@ const conditionOf = (metadata: EntityMetadata, constraint: EntityUniqueConstrain
   constraint.kind === 'conditional' ? metadata.indexMap.get(constraint.name)?.where : undefined;
 
 /**
- * 排次序要看的字段：全部唯一约束的列，加上条件唯一索引 `where` 里的列。
+ * 唯一值换手要看的字段：全部唯一约束的列，加上条件唯一索引 `where` 里的列。
  *
  * @param metadata - 实体元数据
  * @returns 字段名，外键是 `${关系名}Id`；没有唯一约束时为空
  */
-export const uniqueWriteFieldsOf = (metadata: EntityMetadata): string[] => {
+export const uniqueFieldsOf = (metadata: EntityMetadata): string[] => {
   const constraints = uniqueConstraintsOf(metadata);
   const conditions = constraints
     .map(constraint => conditionOf(metadata, constraint))
     .filter(rule => rule !== undefined);
   return [...new Set([...constraints.flatMap(constraint => constraint.fields), ...conditions.flatMap(ruleFieldsOf)])];
 };
+
+/**
+ * 排次序要看的字段：唯一约束相关的列，加上删父行会连累这一行的外键列。
+ *
+ * @param metadata - 实体元数据
+ * @returns 字段名，外键是 `${关系名}Id`；两样都没有时为空
+ */
+export const uniqueWriteFieldsOf = (metadata: EntityMetadata): string[] => [
+  ...new Set([...uniqueFieldsOf(metadata), ...parentFieldsOf(metadata)])
+];
 
 /** 主键之外、又不在 {@link uniqueConstraintsOf} 清单里的唯一索引：表达式、生成列这类，算不出一行的索引值。 */
 const hasOpaqueUniqueIndex = (metadata: EntityMetadata): boolean => {
@@ -92,13 +105,6 @@ const hasOpaqueUniqueIndex = (metadata: EntityMetadata): boolean => {
  */
 export const writesUpdatesBeforeInserts = (metadata: EntityMetadata): boolean =>
   metadata.exclusionMap.size > 0 || hasOpaqueUniqueIndex(metadata);
-
-/** 把一个值变成可以比较的文本 */
-const comparable = (value: unknown): string => {
-  if (value instanceof Date) return String(value.getTime());
-  if (value instanceof Uint8Array) return Array.from(value).join(',');
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-};
 
 /**
  * 逐字转小写，与 PG 的 `lower()` 一致；SQLite 的 `lower()` 只管 ASCII，分得更细。
@@ -121,7 +127,7 @@ interface OccupiedKey {
 
 /** 编译好的约束：给一行，算出它在索引里占的值；不占（含 NULL、`where` 不命中）时为 `undefined` */
 interface CompiledConstraint extends LiftedUniqueConstraint {
-  readonly keyOf: (row: Row) => OccupiedKey | undefined;
+  readonly keyOf: (row: RowValues) => OccupiedKey | undefined;
 }
 
 const compileConstraint = (metadata: EntityMetadata, constraint: EntityUniqueConstraint): CompiledConstraint => {
@@ -147,9 +153,13 @@ const compileConstraint = (metadata: EntityMetadata, constraint: EntityUniqueCon
   };
 };
 
-/** 一条先后要求：`holder` 占着 `claimant` 要的值，得先写 */
+/**
+ * 一条先后要求：`holder` 得在 `claimant` 之前写。
+ *
+ * 带 `constraint` 的是唯一值换手，`holder` 占着 `claimant` 要的值；不带的来自外键与区间排他，拆索引也绕不开。
+ */
 interface Handover {
-  readonly constraint: CompiledConstraint;
+  readonly constraint?: CompiledConstraint;
   readonly holder: number;
   readonly claimant: number;
 }
@@ -162,7 +172,7 @@ const handoversOf = (
   const slots = writes.map(([index, { before, values }]) => ({
     index,
     held: before && constraint.keyOf(before),
-    next: constraint.keyOf({ ...before, ...values })
+    next: values === null ? undefined : constraint.keyOf({ ...before, ...values })
   }));
   // 写完仍占着原值的不算让出：别人也要这个值就是真的重复，留给数据库报
   const releasing = new Map<string, number[]>();
@@ -272,22 +282,33 @@ const foreignKeyOn = (
   return undefined;
 };
 
-/** 从一圈换手里挑一条能拆的约束 */
+/** 一圈里的改挂，说给使用者听；没有时为空 */
+const describeDepartures = (cycle: readonly Handover[], writes: ReadonlyArray<UniqueWrite | undefined>): string => {
+  const departures = cycle.flatMap(({ constraint, holder, claimant }) => {
+    const parent = writes[claimant];
+    return constraint === undefined && parent?.values === null ? [`${writes[holder]?.id} 从 ${parent.id}`] : [];
+  });
+  return departures.length === 0 ? '' : `（其中要先挪走才能删旧上级的：${departures.join('、')} 下面）`;
+};
+
+/** 从一圈换手里挑一条能拆的约束；圈里没有唯一值换手时为 `undefined` */
 const constraintToLift = (
   cycle: readonly Handover[],
   writes: ReadonlyArray<UniqueWrite | undefined>,
   schema: readonly EntityMetadata[]
-): CompiledConstraint => {
-  const free = cycle.find(({ constraint }) => foreignKeyOn(constraint, schema) === undefined);
-  if (free) return free.constraint;
-  const [{ constraint: pinned }] = cycle;
+): CompiledConstraint | undefined => {
+  const constraints = cycle.flatMap(({ constraint }) => constraint ?? []);
+  const free = constraints.find(constraint => foreignKeyOn(constraint, schema) === undefined);
+  if (free || constraints.length === 0) return free;
+  const [pinned] = constraints;
   const { namespace, name } = pinned.metadata;
+  const rows = cycle.map(({ claimant }) => writes[claimant]!).filter(({ metadata }) => metadata === pinned.metadata);
   throw new AiaoRxUniqueHandoverError(
     namespace,
     name,
     pinned.constraint.name,
-    cycle.map(({ claimant }) => writes[claimant]!.id),
-    `它们互相占着对方要的值，而${foreignKeyOn(pinned, schema)} 引用着这条索引，不能暂时拆开`
+    rows.map(({ id }) => id),
+    `它们互相占着对方要的值${describeDepartures(cycle, writes)}，而${foreignKeyOn(pinned, schema)} 引用着这条索引，不能暂时拆开`
   );
 };
 
@@ -297,6 +318,7 @@ const constraintToLift = (
  * @param items - 按原次序排列的写入
  * @param writeOf - 取一条写入前后的值；与唯一约束无关的写入交回 `undefined`，它留在原来的相对位置
  * @param schema - 全部实体的元数据，只在有换手绕成一圈时才取：被外键引用的索引拆不得，要避开
+ * @param required - 唯一值以外的先后要求，按 `items` 的下标
  * @returns 排好的次序，以及排不开时要在写入期间拆掉索引的约束
  * @throws {@link AiaoRxUniqueHandoverError} 绕成一圈的约束都被外键引用着、一条也拆不了时
  *
@@ -306,18 +328,20 @@ const constraintToLift = (
 export const planUniqueWrites = <T>(
   items: readonly T[],
   writeOf: (item: T) => UniqueWrite | undefined,
-  schema: () => readonly EntityMetadata[]
+  schema: () => readonly EntityMetadata[],
+  required: readonly Handover[] = []
 ): UniqueWritePlan<T> => {
   const writes = items.map(writeOf);
-  const handovers = collectHandovers(writes);
+  let handovers = [...required, ...collectHandovers(writes)];
   const lifted = new Set<CompiledConstraint>();
   let walk = walkInOrder(items.length, handovers);
   while ('cycle' in walk) {
-    lifted.add(constraintToLift(walk.cycle, writes, schema()));
-    walk = walkInOrder(
-      items.length,
-      handovers.filter(({ constraint }) => !lifted.has(constraint))
-    );
+    const [first] = walk.cycle;
+    const lift = constraintToLift(walk.cycle, writes, schema());
+    if (lift) lifted.add(lift);
+    // 没有唯一值可拆的圈，只会是几行互相引用、又都要删：谁先谁后都一样，去掉一条要求，由数据库判断删不删得掉
+    handovers = handovers.filter(handover => (lift ? handover.constraint !== lift : handover !== first));
+    walk = walkInOrder(items.length, handovers);
   }
   return {
     order: walk.order.map(index => items[index]),
@@ -325,68 +349,133 @@ export const planUniqueWrites = <T>(
   };
 };
 
-/** 重放里的一步；读回结果之类不写行的步骤不给 `row`，它留在原来的相对位置。 */
+/** 重放里的一步插入或更新；读回结果之类不写行的步骤不给 `row`，它留在原来的相对位置。 */
 export interface UniqueWriteStep {
   /** 写入的实体 */
   readonly metadata: EntityMetadata;
-  /** 写的是哪一行，以及写下去的、唯一约束相关的字段（{@link uniqueWriteFieldsOf}，JS 形态） */
-  readonly row?: { readonly id: AiaoRxEntityId; readonly values: Row };
+  /** 写的是哪一行，以及写下去的、排次序要看的字段（{@link uniqueWriteFieldsOf}，JS 形态） */
+  readonly row?: { readonly id: AiaoRxEntityId; readonly values: RowValues };
 }
 
-/**
- * 按主键读几行现在的值。
- *
- * @param metadata - 实体元数据
- * @param ids - 要读的主键
- * @param fields - 要读的字段，外键是 `${关系名}Id`
- * @returns 主键与各字段的 JS 形态；库里没有的行不列出
- */
-export type CurrentRowsReader = (
-  metadata: EntityMetadata,
-  ids: readonly AiaoRxEntityId[],
-  fields: readonly string[]
-) => Promise<ReadonlyArray<readonly [id: unknown, row: Row]>>;
+/** 重放里的一组删除：同一个实体的若干行。 */
+export interface UniqueWriteRemoval {
+  /** 删除的实体 */
+  readonly metadata: EntityMetadata;
+  /** 要删的行 */
+  readonly ids: ReadonlySet<AiaoRxEntityId>;
+}
 
-/** 按实体把写行的步骤归到一起；没有唯一约束的实体不列 */
-const groupStepsByEntity = <T extends UniqueWriteStep>(steps: readonly T[]): Map<EntityMetadata, T[]> => {
-  const groups = new Map<EntityMetadata, T[]>();
-  for (const step of steps) {
-    if (!step.row) continue;
-    const group = groups.get(step.metadata);
-    if (group) group.push(step);
-    else groups.set(step.metadata, [step]);
+/** 排好的一步：执行一条写入，或者删掉某一组里的几行。 */
+export type OrderedWrite<R, T> =
+  { readonly write: T } | { readonly removal: R; readonly ids: readonly AiaoRxEntityId[] };
+
+/** 排次序时的一格：一条写入，或者要等子行先离开的一行删除 */
+type Slot<R, T> = { readonly write: T } | { readonly removal: R; readonly id: AiaoRxEntityId };
+
+/** 每一格在唯一约束眼里的样子；占着什么值从库里读 */
+const readUniqueWrites = async <R extends UniqueWriteRemoval, T extends UniqueWriteStep>(
+  slots: readonly Slot<R, T>[],
+  read: CurrentRowsReader
+): Promise<Map<Slot<R, T>, UniqueWrite>> => {
+  type SlotRow = Pick<UniqueWrite, 'metadata' | 'id' | 'values'> & { readonly slot: Slot<R, T> };
+  const rows = slots.flatMap((slot): SlotRow[] => {
+    if ('removal' in slot) return [{ slot, metadata: slot.removal.metadata, id: slot.id, values: null }];
+    const { metadata, row } = slot.write;
+    return row ? [{ slot, metadata, ...row }] : [];
+  });
+  const writes = new Map<Slot<R, T>, UniqueWrite>();
+  for (const [metadata, group] of groupByEntity(rows)) {
+    const fields = uniqueFieldsOf(metadata);
+    if (fields.length === 0 || group.length < 2) continue;
+    const current = await readRowsById(
+      read,
+      metadata,
+      group.map(({ id }) => id),
+      fields
+    );
+    for (const { slot, id, values } of group) {
+      writes.set(slot, { metadata, id, values, before: current.get(String(id)) });
+    }
   }
-  return groups;
+  return writes;
 };
 
 /**
- * 给一次重放的写入排次序，占着什么值从库里读。
+ * 有区间排他、或有算不出索引值的唯一索引的实体，提前一条写入，就把同实体里排在它前面的一起提前。
  *
- * @param steps - 按原次序排列的步骤，删除已经执行完
- * @param readCurrentRows - 读库里现在的值；每个实体至多调一次
- * @param schema - 全部实体的元数据，只在有换手绕成一圈时才取
+ * 这类实体原有的次序（收窄的更新在前）本身就是要求，又没法逐条算出谁让出了什么。
+ */
+const keepOrderBefore = <T extends UniqueWriteStep>(steps: readonly T[], moved: ReadonlySet<number>): Handover[] => {
+  const indexed = steps.flatMap((step, index) => (step.row ? [{ metadata: step.metadata, index }] : []));
+  return [...groupByEntity(indexed)].flatMap(([metadata, group]) => {
+    if (!writesUpdatesBeforeInserts(metadata)) return [];
+    const last = group.findLastIndex(({ index }) => moved.has(index));
+    return group.slice(0, last + 1).flatMap(({ index }, position) => {
+      return position === 0 ? [] : [{ holder: group[position - 1].index, claimant: index }];
+    });
+  });
+};
+
+/** 排在一起的同一组删除并回一步，仍是一条语句 */
+const joinRemovals = <R, T>(slots: readonly Slot<R, T>[]): OrderedWrite<R, T>[] => {
+  const order: OrderedWrite<R, T>[] = [];
+  let joined: { readonly removal: R; readonly ids: AiaoRxEntityId[] } | undefined;
+  for (const slot of slots) {
+    if ('write' in slot) {
+      joined = undefined;
+      order.push(slot);
+      continue;
+    }
+    if (joined?.removal !== slot.removal) {
+      joined = { removal: slot.removal, ids: [] };
+      order.push(joined);
+    }
+    joined.ids.push(slot.id);
+  }
+  return order;
+};
+
+/**
+ * 给一次重放排次序：唯一值先让出、后接手，子行先离开、父行再删。占着什么值、挂在谁下面都从库里读。
+ *
+ * @param removals - 按原次序排列的删除
+ * @param steps - 按原次序排列的插入与更新
+ * @param read - 读库里现在的值；调用时这一批还一行没动
+ * @param schema - 全部实体的元数据，只在既有删除又有写入、或换手绕成一圈时才取
  * @returns 排好的次序，以及要在写入期间拆掉索引的约束
  * @throws {@link AiaoRxUniqueHandoverError} 换手绕成一圈、又一条约束也拆不了时
  *
  * @remarks
- * 没有唯一约束的实体、只写一行的实体都不读库：一条写入不会和自己换手。
+ * 删除照旧最先执行；只有下面有子行要在这一批里挪走的，才推迟到它们离开之后。
+ * 没有唯一约束的实体、只写一行的实体都不为换手读库；没有子行可能离开要删的父行时，也不为改挂读库。
  */
-export const orderUniqueWrites = async <T extends UniqueWriteStep>(
+export const orderUniqueWrites = async <R extends UniqueWriteRemoval, T extends UniqueWriteStep>(
+  removals: readonly R[],
   steps: readonly T[],
-  readCurrentRows: CurrentRowsReader,
+  read: CurrentRowsReader,
   schema: () => readonly EntityMetadata[]
-): Promise<UniqueWritePlan<T>> => {
-  const writes = new Map<T, UniqueWrite>();
-  for (const [metadata, group] of groupStepsByEntity(steps)) {
-    const fields = uniqueWriteFieldsOf(metadata);
-    if (fields.length === 0 || group.length < 2) continue;
-    const ids = group.map(step => step.row!.id);
-    // 主键按文本比：同一个整数主键，变更里可能是 number，库里读出来是 bigint
-    const current = new Map((await readCurrentRows(metadata, ids, fields)).map(([id, row]) => [String(id), row]));
-    for (const step of group) {
-      writes.set(step, { metadata, ...step.row!, before: current.get(String(step.row!.id)) });
-    }
-  }
-  if (writes.size === 0) return { order: steps, lifted: [] };
-  return planUniqueWrites(steps, step => writes.get(step), schema);
+): Promise<UniqueWritePlan<OrderedWrite<R, T>>> => {
+  const removed = removals.flatMap(removal => Array.from(removal.ids, id => ({ removal, id })));
+  const { leaves, blocks } = await collectDepartures(
+    removed.map(({ removal, id }) => ({ metadata: removal.metadata, id })),
+    steps.map(({ metadata, row }) => row && { metadata, ...row }),
+    read,
+    schema
+  );
+  const held = [...new Set(leaves.map(([, index]) => index))].sort((left, right) => left - right);
+  const heldSlot = new Map(held.map((index, slot) => [index, slot]));
+  const isHeld = (_: unknown, index: number): boolean => heldSlot.has(index);
+
+  const slots: Slot<R, T>[] = [...removed.filter(isHeld), ...steps.map(write => ({ write }))];
+  const writes = await readUniqueWrites(slots, read);
+  const required = [
+    ...leaves.map(([write, index]) => ({ holder: held.length + write, claimant: heldSlot.get(index)! })),
+    ...blocks.map(([child, parent]) => ({ holder: heldSlot.get(child)!, claimant: heldSlot.get(parent)! })),
+    ...keepOrderBefore(steps, new Set(leaves.map(([write]) => write))).map(({ holder, claimant }) => ({
+      holder: held.length + holder,
+      claimant: held.length + claimant
+    }))
+  ];
+  const { order, lifted } = planUniqueWrites(slots, slot => writes.get(slot), schema, required);
+  return { order: joinRemovals([...removed.filter((_, index) => !heldSlot.has(index)), ...order]), lifted };
 };

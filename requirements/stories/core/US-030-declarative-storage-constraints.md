@@ -228,7 +228,8 @@ indexes: [
   逐行插回去的每一步仍是终态的子集。外键不受影响——两后端都在提交时检查外键（SQLite 事务内 `defer_foreign_keys`、PG 外键 `DEFERRABLE INITIALLY DEFERRED`）。
   批量写入（`saveMany` / `mutations`）原本按 插入 → 更新 → 删除 执行，同一批「截旧 + 新开」「删旧 + 新增」同样经过重叠，同样改为删除与更新先于插入；
   同一批里既被创建又被更新 / 删除的实例不提前（提前会改写它的语义）。没有区间排他的实体两条路径的顺序都不变，只有唯一值换手的几条例外：让出旧值的更新先于接手它的写入
-  （核心 `unique-write-order.ts`，条件唯一索引同样适用；带表达式、生成列唯一索引的实体，重放时更新整组先于插入）。
+  （核心 `unique-write-order.ts`，条件唯一索引同样适用；带表达式、生成列唯一索引的实体，重放时更新整组先于插入）；
+  重放时下面有子行要在同一批里挪走的父行，等子行离开之后再删（`reparent-write-order.ts`）。
   适配器直调的 `saveMany` 两后端都走 `mutations`，顺序与违约归一同上。
   两行**互换**区间这类终态合法、却无论顺序都经过重叠的操作不支持，调用方经中间值分两步写。
 - **集合维不支持**：PG GiST 对 `int[]` / `text[]` 无默认运算符类（探针确认），NULL 在 `EXCLUDE` 里又永不冲突，表达不了「NULL = 全部批次」。
@@ -296,7 +297,7 @@ owner 确认的约束仍有效：同步拉取遇本地约束拒绝不做隔离�
   `exclusion-constraint.ts`、`constraint-name.ts`（三类共用的确定性命名）；`metadata-transition.ts` 的继承合并、`metadata-validate.ts` 的
   `invalidCheck` / `invalidIndexWhere` / `invalidExclusion`
 - `packages/rx/src/system/` — `check-violation.ts` / `exclusion-violation.ts`（违约归一化）、`constraint-drift.ts`（漂移比对共享核心）、
-  `exclusion-write-order.ts`（AC#14 的执行顺序）、`unique-write-order.ts`（唯一值换手的先后）
+  `exclusion-write-order.ts`（AC#14 的执行顺序）、`unique-write-order.ts`（唯一值换手的先后）、`reparent-write-order.ts`（改挂与删除的先后）
 - `packages/rx/src/AiaoRx.ts` — AC#6 的能力判定与 `init()` 漂移检查的调用点（与 `reconcileEntityIndexes` 同一时机）
 - `packages/rx/src/entity/` — 阶段D的`generated-column.ts`、`storage-expression.ts`、`advanced-index.ts`、`storage-override.ts`、`storage-catalog.ts`与`storage-ddl.ts`；生成列/索引声明、实例冻结计划、目录定义与双端DDL编译
 - `packages/rx-adapter-sqlite-core/` — SQLite family 的 DDL（`table/create_table_sql.ts`、`table/exclusion_trigger_sql.ts`）、漂移检查、

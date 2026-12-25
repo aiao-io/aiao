@@ -132,12 +132,12 @@ export * from './system/exclusion-violation.js';
 export * from './system/unique-violation.js';
 // 声明了区间排他的实体在批量写入与切换重放里的执行顺序（删除 → 更新 → 插入，AC#14）。
 export * from './system/exclusion-write-order.js';
-// 唯一值换手时的重放次序（先让出、后接手）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
+// 重放次序（唯一值先让出、后接手；子行先离开、父行再删）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
+export { type CurrentRowsReader } from './system/current-rows.js';
 export {
   orderUniqueWrites,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
-  type CurrentRowsReader,
   type LiftedUniqueConstraint,
   type UniqueWritePlan,
   type UniqueWriteStep

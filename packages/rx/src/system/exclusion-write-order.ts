@@ -23,7 +23,7 @@ import { compileExclusionConstraint, type CompiledExclusionConstraint } from '..
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { AiaoRxMutationsMap } from '../rx-adapter.js';
 import { getEntityMetadata, getEntityStatus } from '../rx-utils.js';
-import { planUniqueWrites, uniqueWriteFieldsOf, type UniqueWrite } from './unique-write-order.js';
+import { planUniqueWrites, uniqueFieldsOf, type UniqueWrite } from './unique-write-order.js';
 
 /**
  * 实体的写入是否按「删除 → 更新 → 插入」排（声明了区间排他即是）。
@@ -182,7 +182,7 @@ const orderUniqueHandovers = <T extends EntityType>(steps: EntityWriteStep<T>[])
   const writeOf = ({ step, entity }: PlannedWrite<T>): UniqueWrite | undefined => {
     if (step.kind === 'remove' || (step.kind === 'update' && created.has(entity))) return undefined;
     const metadata = getEntityMetadata(step.EntityType);
-    const fields = uniqueWriteFieldsOf(metadata);
+    const fields = uniqueFieldsOf(metadata);
     if (fields.length === 0) return undefined;
     if (step.kind === 'create') return { metadata, id: entity.id, values: pickFields(entity, fields) };
     const { origin, patch } = getEntityStatus<T>(entity);

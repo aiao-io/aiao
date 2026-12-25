@@ -57,6 +57,7 @@ describe('applySwitchWrites：语句数与次序', () => {
     const { sink, statements } = recordingSink();
     await applySwitchWrites(
       sink,
+      [],
       [itemOf(SwitchPlain, { a: '甲', b: '乙' }), itemOf(SwitchPlain, { c: '丙' })],
       target
     );
@@ -67,6 +68,7 @@ describe('applySwitchWrites：语句数与次序', () => {
     const { sink, execute, statements } = recordingSink({ b: '旧乙', c: '旧丙' });
     await applySwitchWrites(
       sink,
+      [],
       [itemOf(SwitchNamed, { a: '甲' }), itemOf(SwitchNamed, { b: '乙', c: '丙' })],
       target
     );
@@ -76,8 +78,21 @@ describe('applySwitchWrites：语句数与次序', () => {
 
   it('改名后新建同名：只换先后，不拆索引', async () => {
     const { sink, statements } = recordingSink({ b: '甲' });
-    await applySwitchWrites(sink, [itemOf(SwitchNamed, { a: '甲' }), itemOf(SwitchNamed, { b: '旧甲' })], target);
+    await applySwitchWrites(sink, [], [itemOf(SwitchNamed, { a: '甲' }), itemOf(SwitchNamed, { b: '旧甲' })], target);
     expect(statements().filter(sql => !sql.startsWith('BACK'))).toEqual(['READ', 'WRITE b', 'WRITE a']);
+  });
+
+  it('没有子行离开要删的父行：先删除再写入，每一项删除仍是现成的一条，不多读', async () => {
+    const { sink, statements } = recordingSink();
+    const removal = {
+      metadata: getEntityMetadata(SwitchPlain),
+      ids: new Set(['x', 'y']),
+      changes: new Map(),
+      statements: [{ sql: 'DELETE x y', params: [] }],
+      selectStatements: [{ sql: 'BACK x', params: [] }]
+    } as unknown as SwitchVersionSqlItem;
+    await applySwitchWrites(sink, [removal], [itemOf(SwitchPlain, { a: '甲' })], target);
+    expect(statements()).toEqual(['BACK x', 'DELETE x y', 'WRITE a', 'BACK a']);
   });
 
   it('退回保存点也失败：两个错误都报出来', async () => {
@@ -95,7 +110,7 @@ describe('applySwitchWrites：语句数与次序', () => {
           ];
       return { sql, rowsAffected: 0, elapsed: 0, results: [{ columns: [], rows }] };
     });
-    const failure = await applySwitchWrites(sink, [itemOf(SwitchNamed, { a: '乙', b: '甲' })], target).catch(
+    const failure = await applySwitchWrites(sink, [], [itemOf(SwitchNamed, { a: '乙', b: '甲' })], target).catch(
       (error: unknown) => error
     );
     expect(failure).toBeInstanceOf(AggregateError);

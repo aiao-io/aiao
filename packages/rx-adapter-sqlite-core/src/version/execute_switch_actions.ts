@@ -17,17 +17,13 @@ import { get_sql_value, getEntityObjectFromResult, quote_sql_identifier } from '
 import { envelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from '../transaction_sqlite_result.js';
-import {
-  executeSqliteSelectStatements,
-  executeSqliteStatements,
-  type SqlStatementSink
-} from './execute-sql-statements.js';
+import type { SqlStatementSink } from './execute-sql-statements.js';
 import type { SwitchVersionSqlResult } from './switch-result.utils.js';
 import { applySwitchWrites } from './switch-writes.js';
 import { withTriggersDisabled } from './with_triggers_disabled.js';
 
 /**
- * 按 删除 → 插入 → 更新 的顺序应用一组 SQL 操作，并回填各自的 SELECT 结果。
+ * 按 删除 → 插入 → 更新 的顺序应用一组 SQL 操作，并回填各自的 SELECT 结果；有先后要求的几条另排。
  *
  * @param tx - 当前事务的执行器
  * @param switchAction - 已转换的 SQL 操作集合；`successResults` 就地写回
@@ -35,7 +31,7 @@ import { withTriggersDisabled } from './with_triggers_disabled.js';
  * @remarks
  * 声明了区间排他的实体，其更新项（`beforeInserts`）提到全部插入之前：「截止旧行 + 新开一行」
  * 一起重放时，先插新行就会经过重叠的中间态（US-030 AC#14，见核心 `exclusion-write-order`）。
- * 唯一值换手的几条再单独排先后，见 {@link applySwitchWrites}。
+ * 唯一值换手的几条、以及下面有子行要挪走的删除，再单独排先后，见 {@link applySwitchWrites}。
  *
  * 同步拉取遇本地约束拒绝远端行时，归一后的错误（唯一、CHECK、区间排他）不被吞，消息点名实体与约束。
  *
@@ -43,15 +39,10 @@ import { withTriggersDisabled } from './with_triggers_disabled.js';
  * 内联在事务回调里会把嵌套顶到四层；切分支（`switch_branch`）也走这一份，顺序只写一次。
  */
 export async function applySwitchActions(tx: SqlStatementSink, switchAction: SwitchVersionSqlResult): Promise<void> {
-  for (const deleteAction of switchAction.deletes) {
-    // 删除事件要用删除时行的真实状态（见 dispatch_switch_events）：在 DELETE 之前读回行。
-    deleteAction.successResults = await executeSqliteSelectStatements(tx, deleteAction.selectStatements);
-    await executeSqliteStatements(tx, deleteAction.statements);
-  }
-  const { inserts, updates, target } = switchAction;
+  const { deletes, inserts, updates, target } = switchAction;
   const early = updates.filter(action => action.beforeInserts);
   const late = updates.filter(action => !action.beforeInserts);
-  await applySwitchWrites(tx, [...early, ...inserts, ...late], target);
+  await applySwitchWrites(tx, deletes, [...early, ...inserts, ...late], target);
 }
 
 /**

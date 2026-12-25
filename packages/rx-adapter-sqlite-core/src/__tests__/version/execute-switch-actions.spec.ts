@@ -96,7 +96,7 @@ describe('execute_switch_actions', () => {
     };
     const switchAction = {
       target,
-      deletes: [{ ...itemBase }],
+      deletes: [{ ...itemBase, ids: new Set(['one', 'two']) }],
       inserts: [],
       updates: [updateItem]
     } as unknown as SwitchVersionSqlResult;

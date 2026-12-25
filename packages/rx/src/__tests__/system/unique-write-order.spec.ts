@@ -330,7 +330,10 @@ describe('orderUniqueWrites：占着什么值从库里读', () => {
       reads.push(metadata.name);
       return [];
     };
-    expect(await orderUniqueWrites(steps, read, () => [])).toEqual({ order: steps, lifted: [] });
+    expect(await orderUniqueWrites([], steps, read, () => [])).toEqual({
+      order: steps.map(step => ({ write: step })),
+      lifted: []
+    });
     expect(reads).toEqual([]);
   });
 
@@ -341,8 +344,8 @@ describe('orderUniqueWrites：占着什么值从库里读', () => {
       reads.push([metadata.name, ids, fields]);
       return [[7n, { name: 'A' }]] as const;
     };
-    const { order } = await orderUniqueWrites(steps, read, () => []);
-    expect(order.map(({ row }) => row!.id)).toEqual([7, 9, 'f1']);
+    const { order } = await orderUniqueWrites([], steps, read, () => []);
+    expect(order.map(step => 'write' in step && step.write.row!.id)).toEqual([7, 9, 'f1']);
     expect(reads).toEqual([['OrderTag', [9, 7], ['name', 'list', 'position']]]);
   });
 });

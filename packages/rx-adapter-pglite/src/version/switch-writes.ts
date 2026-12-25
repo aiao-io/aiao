@@ -1,9 +1,11 @@
 /**
- * @fileoverview 重放里的插入与更新：按「先让出、后接手」的次序逐条执行，排不开时暂时拆掉唯一索引。
+ * @fileoverview 重放里的删除、插入与更新：唯一值先让出、后接手，子行先离开、父行再删；排不开时暂时拆掉唯一索引。
  *
  * 次序由核心 `unique-write-order` 排，这里给它库里现在的值，再按排好的次序写。对照的是
  * `packages/rx-adapter-sqlite-core/src/version/switch-writes.ts`：那边没有「建索引要先结清外键」这回事，两份各写。
  */
+
+import type { Results } from '@electric-sql/pglite';
 
 import {
   type AiaoRxEntityId,
@@ -19,7 +21,7 @@ import { quoteIdentifier, transformValueJsToPGlite, transformValuePGliteToJs } f
 import { primaryKeyColumnSql, primaryKeyInArraySql } from '../primary-key-column.js';
 import { storedUniqueIndexNameOf, toReplayWriteError, toUniqueViolationError } from '../repository/unique-violation.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
-import { splitSwitchStatements } from './execute_switch_statements.js';
+import { executeSwitchStatements, splitSwitchStatements } from './execute_switch_statements.js';
 import type { SwitchVersionSqlItem, SwitchWriteRow, SwitchWriteTarget } from './switch-result.interface.js';
 
 const FOREIGN_KEYS_SAVEPOINT = '"rx_unique_handover"';
@@ -46,7 +48,7 @@ const fromStorage = (metadata: EntityMetadata, field: string, value: unknown): u
 };
 
 /**
- * 一行写下去的、唯一约束相关的字段，变成从库里读出来的样子，才好和库里现在的值比。
+ * 一行写下去的、排次序要看的字段，变成从库里读出来的样子，才好和库里现在的值比。
  *
  * @param metadata - 实体元数据
  * @param entity - 要写的字段
@@ -92,13 +94,17 @@ const stepsOf = (item: SwitchVersionSqlItem): SwitchStep[] =>
     row: item.rows?.[index]
   }));
 
+/** 把一段结果接到这一项已有的结果后面 */
+const appendResults = (item: SwitchVersionSqlItem, result: Results<Record<string, unknown>>): void => {
+  const combined = item.successResults!;
+  combined.rows.push(...result.rows);
+  combined.affectedRows = (combined.affectedRows ?? 0) + (result.affectedRows ?? result.rows.length);
+  combined.fields = result.fields;
+};
+
 const runStep = async (sink: AiaoRxAdapterPGlite, { metadata, item, statement, row }: SwitchStep): Promise<void> => {
   try {
-    const result = await sink.query<Record<string, unknown>>(statement);
-    const combined = item.successResults!;
-    combined.rows.push(...result.rows);
-    combined.affectedRows = (combined.affectedRows ?? 0) + (result.affectedRows ?? result.rows.length);
-    combined.fields = result.fields;
+    appendResults(item, await sink.query<Record<string, unknown>>(statement));
   } catch (error) {
     const patches = Array.from(item.changes.values()).map(change => change.patch ?? {});
     const ids: AiaoRxEntityId[] = row ? [row.id] : [...item.ids];
@@ -179,28 +185,35 @@ const withIndexesLifted = async (
 };
 
 /**
- * 执行重放里的插入与更新，并回填各项的结果；违约归一后上抛。
+ * 执行重放里的删除、插入与更新，并回填各项的结果；插入与更新的违约归一后上抛。
  *
  * @param sink - 当前事务的门面
+ * @param removals - 按原次序排列的删除项；`successResults` 就地写回
  * @param items - 按原次序排列的插入项与更新项；`successResults` 就地写回
  * @param target - 写到哪一套表上、库里还有哪些实体
  *
  * @remarks
- * 没有唯一值换手时逐条照原次序执行，只比从前多一次按主键的读取；没有唯一约束的实体连这次读取也没有。
+ * 没有先后要求时，先删除、再逐条照原次序写入，每一项删除仍是一条语句。为此按主键多读一两次：
+ * 有唯一约束的实体读一次；这一批删了父行、又改了子行的外键时，再读子行原来挂在谁下面。
  */
 export const applySwitchWrites = async (
   sink: AiaoRxAdapterPGlite,
+  removals: readonly SwitchVersionSqlItem[],
   items: readonly SwitchVersionSqlItem[],
   target: SwitchWriteTarget
 ): Promise<void> => {
-  for (const item of items) item.successResults = { rows: [], affectedRows: 0, fields: [] };
+  for (const item of [...removals, ...items]) item.successResults = { rows: [], affectedRows: 0, fields: [] };
   const { order, lifted } = await orderUniqueWrites(
+    removals,
     items.flatMap(stepsOf),
     currentRowsReader(sink, target),
     target.schema
   );
   const indexes = await readLiftedIndexes(sink, lifted, target);
   await withIndexesLifted(sink, indexes, async () => {
-    for (const step of order) await runStep(sink, step);
+    for (const step of order) {
+      if ('write' in step) await runStep(sink, step.write);
+      else appendResults(step.removal, await executeSwitchStatements(sink, step.removal.sql, [step.ids]));
+    }
   });
 };

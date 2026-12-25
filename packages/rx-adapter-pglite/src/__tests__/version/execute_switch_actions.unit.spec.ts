@@ -196,7 +196,7 @@ describe('execute_switch_actions unit edges', () => {
 
     const switchAction = {
       target,
-      deletes: [baseAction({ sql: 'DELETE FROM t', params: ['t1'] })],
+      deletes: [baseAction({ sql: 'DELETE FROM t', params: [['t1']] })],
       inserts: [baseAction({ sql: 'INSERT INTO t' })],
       updates: [baseAction({ sql: 'UPDATE t' })]
     };
@@ -205,7 +205,7 @@ describe('execute_switch_actions unit edges', () => {
 
     // 走 runInTransaction：调用方已开事务时复用当前事务，否则它内部再开
     expect(adapter.runInTransaction).toHaveBeenCalled();
-    expect(adapter.query).toHaveBeenCalledWith('DELETE FROM t', ['t1']);
+    expect(adapter.query).toHaveBeenCalledWith('DELETE FROM t', [['t1']]);
     expect(adapter.query).toHaveBeenCalledWith('INSERT INTO t');
     expect(adapter.query).toHaveBeenCalledWith('UPDATE t');
     expect(adapter.rx.dispatchEvent).toHaveBeenCalledWith(expect.any(EntityLocalRemovedEvent));

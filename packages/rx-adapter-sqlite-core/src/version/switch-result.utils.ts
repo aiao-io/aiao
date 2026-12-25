@@ -79,11 +79,11 @@ export interface SwitchVersionChangeData {
   inversePatch: Record<string, unknown> | null;
 }
 
-/** 一条插入 / 更新写的是哪一行，以及写下去的、唯一约束相关的字段（JS 形态）；排唯一值换手用。 */
+/** 一条插入 / 更新写的是哪一行，以及写下去的、排次序要看的字段（JS 形态）。 */
 export interface SwitchWriteRow {
   /** 行的主键 */
   readonly id: AiaoRxEntityId;
-  /** 字段名 → 值；没有唯一约束的实体为空对象 */
+  /** 字段名 → 值，见核心 `uniqueWriteFieldsOf` */
   readonly values: Readonly<Record<string, unknown>>;
 }
 
@@ -144,10 +144,24 @@ const toSqliteStatement = (statement: { sql: string; params?: SQLiteCompatibleTy
 
 const placeholders = (count: number): string => Array.from({ length: count }, () => '?').join(',');
 
-const buildSelectStatements = (
+/** 按主键删几行；超过绑定上限时分成几条 */
+export const buildDeleteStatements = (
   metadata: EntityMetadata,
   tableSet: WorktreeTableSet,
-  ids: Set<AiaoRxEntityId>
+  ids: Iterable<AiaoRxEntityId>
+): SqliteStatement[] => {
+  const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
+  return chunkBySqliteBindLimit(Array.from(ids)).map(params => ({
+    sql: `DELETE FROM ${tableName} WHERE ${quote_sql_identifier(get_primary_key_column(metadata))} in (${placeholders(params.length)});`,
+    params
+  }));
+};
+
+/** 按主键读几行；超过绑定上限时分成几条，一行也没有时不给 */
+export const buildSelectStatements = (
+  metadata: EntityMetadata,
+  tableSet: WorktreeTableSet,
+  ids: Iterable<AiaoRxEntityId>
 ): SqliteStatement[] | undefined => {
   const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
   const statements = chunkBySqliteBindLimit(Array.from(ids)).map(params => ({
@@ -228,15 +242,10 @@ export const convertSwitchResultToSql = async (
 
   for (const [key, ids] of deleteIdsByEntity) {
     const metadata = getMetadata(adapter, key);
-    const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
-    const statements = chunkBySqliteBindLimit(Array.from(ids)).map(params => ({
-      sql: `DELETE FROM ${tableName} WHERE ${quote_sql_identifier(get_primary_key_column(metadata))} in (${placeholders(params.length)});`,
-      params
-    }));
     result.deletes.push({
       metadata,
       ids,
-      statements,
+      statements: buildDeleteStatements(metadata, tableSet, ids),
       // 删除前读回行（applySwitchActions 在 DELETE 之前执行）：删除事件要用删除时行的真实状态
       // 做 inversePatch，而不是历史的陈旧折叠快照——switch 重写不回写历史（getSwitchUpdatedAt），
       // 历史里的 updatedAt 可能早于实际行，核心的陈旧守卫会因此把新鲜删除误拦。
