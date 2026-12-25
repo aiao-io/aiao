@@ -174,7 +174,7 @@ describe('applyUndoRedoHistories 对被拒变更', () => {
     expect(changeUpdate?.patch).toMatchObject({ revertChangeId: null });
     expect(changeUpdate?.patch.updatedAt).toBe(stateUpdatedAt);
     // redo 把变更恢复到「已应用且未回滚」，但 rejectedAt / rejection 一步都没动：
-    // 所有待推查询（push 规划、HistoryManager 触发查询）都按 rejectedAt = null 过滤，
+    // 推送规划的待推查询按 rejectedAt = null 过滤，
     // 这条恢复出来的本地编辑从此没有任何推送机会。
     expect(changeUpdate?.patch).not.toHaveProperty('rejectedAt');
     expect(changeUpdate?.patch).not.toHaveProperty('rejection');
@@ -207,8 +207,7 @@ describe('filterUndoableHistories 对被拒变更的判定', () => {
  * updatePushableCount 的计数查询 harness：count 走 spy，其余与 HistoryManager 的真实 host 同口径。
  */
 const createCountHarness = (lastPushedChangeId: number | null) => {
-  const count = vi.fn();
-  count.mockImplementation(() => of(0));
+  const count = vi.fn(async () => 0);
   const syncFind = vi
     .fn()
     .mockResolvedValue([{ namespace: 'public', entity: 'User', branchId: 'main', lastPushedChangeId }]);
@@ -227,14 +226,17 @@ const createCountHarness = (lastPushedChangeId: number | null) => {
     worktreeTableSet: WorktreeTableSet.MAIN,
     worktreeTableSet$: of(WorktreeTableSet.MAIN),
     localAdapter$: of({
-      getRepository: vi.fn((entity: unknown) => (entity === AiaoRxSync ? { find: syncFind } : null))
+      getRepository: vi.fn((entity: unknown) => {
+        if (entity === AiaoRxSync) return { find: syncFind };
+        if (entity === AiaoRxChange) return { count };
+        return null;
+      })
     }),
     entityManager: {
       getRepository: vi.fn((entity: unknown) => {
         if (entity === AiaoRxBranch) {
           return { findOne: vi.fn(() => of({ id: 'main', activated: true })), findAll: vi.fn(() => of([])) };
         }
-        if (entity === AiaoRxChange) return { count };
         return null;
       })
     }
@@ -340,7 +342,11 @@ describe('HistoryManager.history().undo() 对被拒变更（公开入口）', ()
       worktreeTableSet$: of(WorktreeTableSet.MAIN),
       firstConnectedAt,
       localAdapter$: of({
-        getRepository: vi.fn((entity: unknown) => (entity === AiaoRxSync ? { find: syncFind } : null))
+        getRepository: vi.fn((entity: unknown) => {
+          if (entity === AiaoRxSync) return { find: syncFind };
+          if (entity === AiaoRxChange) return { count: vi.fn(async () => 0), find: vi.fn(async () => []) };
+          return null;
+        })
       }),
       entityManager: {
         getRepository: vi.fn((entity: unknown) => {

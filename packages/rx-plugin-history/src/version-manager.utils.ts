@@ -9,6 +9,8 @@
  * `SyncRepositoryResult`，留在这里会让历史包反向依赖同步包。
  */
 
+import { ENTITY_LOCAL_CREATE_EVENT } from '@aiao/rx';
+
 const getPositiveSafeInteger = (value: unknown): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
 
@@ -34,6 +36,32 @@ export const getAiaoRxChangeEventId = (change: { id: unknown; patch?: unknown })
 export const getAiaoRxChangeEventBranchId = (change: { patch?: unknown }): string | null => {
   if (typeof change.patch !== 'object' || change.patch === null || !('branchId' in change.patch)) return null;
   return typeof change.patch.branchId === 'string' ? change.patch.branchId : null;
+};
+
+const hasRemoteId = (patch: unknown): boolean =>
+  typeof patch === 'object' &&
+  patch !== null &&
+  'remoteId' in patch &&
+  patch.remoteId !== null &&
+  patch.remoteId !== undefined;
+
+/**
+ * 一条本地实体事件会不会改变待推数：是变更元事件，且不是新建一行自带远端 id 的变更。
+ *
+ * @param eventType - 事件类型
+ * @param change - 事件里的一条负载
+ * @returns 会改变时为 `true`
+ *
+ * @remarks
+ * 拉取写进来的变更新建时就带着远端 id，从来不待推；大批拉取时不为它们一遍遍重算。
+ * 更新成带远端 id 的是推送回执，要重算。
+ */
+export const isPushableCountAffected = (
+  eventType: string,
+  change: { namespace: string; entity: string; patch?: unknown }
+): boolean => {
+  if (change.namespace !== 'rx' || change.entity !== 'AiaoRxChange') return false;
+  return eventType !== ENTITY_LOCAL_CREATE_EVENT || !hasRemoteId(change.patch);
 };
 
 /**
