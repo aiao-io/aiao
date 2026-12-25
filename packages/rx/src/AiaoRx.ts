@@ -75,7 +75,9 @@ import { SyncStateHub } from './sync-state.js';
 import { ACTIVE_BRANCH_KEY, MAIN_BRANCH_ID } from './system/active-branch-guard.js';
 import {
   bootstrapFingerprintName,
+  clearBootstrapFingerprintsSql,
   computeBootstrapFingerprint,
+  isBootstrapComplete,
   readBootstrapFingerprints
 } from './system/bootstrap-fingerprint.js';
 import { AiaoRxBranch } from './system/branch.js';
@@ -1282,7 +1284,7 @@ export class AiaoRx {
           identityBound = await this.#refuseOnIdentityFailure(adapterName, () =>
             assertIdentityBinding(state.claimedNames, identityKeys)
           );
-          const bootstrapComplete = state.bootstrapFingerprints.has(bootstrapFingerprint);
+          const bootstrapComplete = isBootstrapComplete(state.bootstrapFingerprints, bootstrapFingerprint);
           // 指纹只证明迁移链执行过；物理表与约束仍须每次连接检查。
           await this.#ensureSystemTables(localAdapter);
           if (bootstrapComplete) {
@@ -1307,11 +1309,9 @@ export class AiaoRx {
             // 漂移检查（只读）排在索引收敛之前：不一致时 fail-fast，不先做任何写入。
             // 与 reconcileEntityIndexes 同一时机——用户迁移与缺表补建之后（US-030 AC#10）。
             await localAdapter.checkEntityConstraints?.(this.#config.entities);
-            // 每次完整引导都做，不看这次有没有跑迁移：迁移提交之后进程就没了的库，下次打开也得补上。
-            await localAdapter.rebuildChangeTriggers?.(this.#config.entities);
             await localAdapter.reconcileEntityIndexes?.(this.#config.entities);
             // 完整引导收尾才写指纹：半途失败（水位线停旧值）下次启动重跑整段。
-            await this.#recordBootstrapFingerprint(localAdapter, bootstrapFingerprint);
+            await this.#finishFullBootstrap(localAdapter, bootstrapFingerprint);
           }
         } else {
           // 创建表结构
@@ -2566,23 +2566,30 @@ export class AiaoRx {
   }
 
   /**
-   * 把引导指纹写进 `rx_migration`。
+   * 完整引导收尾：按实体现在的结构重建变更触发器，并把 `rx_migration` 里的引导指纹换成这一条。
    *
    * @param adapter - 本地适配器
    * @param fingerprint - {@link AiaoRx.#bootstrapFingerprint} 的结果
    *
    * @remarks
-   * 并发实例写下同一指纹时唯一索引挡下后者——行里的值正是它要写的（指纹确定性），当作已写入。
+   * 每次完整引导都重建，不看这次有没有跑迁移：迁移提交之后进程就没了的库，下次打开也得补上。
+   *
+   * 两件事在同一个事务里，指纹说的才是库里现在这套触发器。分成两个事务的话，两个结构不同的标签页交错收尾，
+   * 会留下一个的触发器和另一个的指纹，后者从此走快速路径，一直用着不认得新列的触发器。
+   *
+   * 先删指纹再重建：第一句就是写，延迟事务拿到写锁之后才去读表结构。
+   * 并发实例写下同一指纹时唯一索引挡下后者、整笔回滚：对方已经按同一结构重建过，当作已写入。
    */
-  async #recordBootstrapFingerprint(adapter: AiaoRxAdapterLocalBase, fingerprint: string): Promise<void> {
-    const record = this.#bootstrapFingerprintRow(fingerprint);
-    await adapter.bootstrapTransaction(async executor => {
-      try {
-        await executor.getRepository(AiaoRxMigration).create(record);
-      } catch (error) {
-        if (!isUniqueConstraintViolation(error)) throw error;
-      }
-    }, false);
+  async #finishFullBootstrap(adapter: AiaoRxAdapterLocalBase, fingerprint: string): Promise<void> {
+    try {
+      await adapter.bootstrapTransaction(async executor => {
+        await executor.query(clearBootstrapFingerprintsSql(executor.tableRef(AiaoRxMigration)));
+        await adapter.rebuildChangeTriggers?.(this.#config.entities, executor);
+        await executor.getRepository(AiaoRxMigration).create(this.#bootstrapFingerprintRow(fingerprint));
+      }, false);
+    } catch (error) {
+      if (!isUniqueConstraintViolation(error)) throw error;
+    }
   }
 
   /**
