@@ -81,13 +81,14 @@ const open = async (script: RemoteScript): Promise<AiaoRx> => {
   return rx;
 };
 
-/** 别的客户端推到远端的一条变更；INSERT 与真实远端一样带整行 */
+/** 别的客户端推到远端的一条变更；与真实远端一样，INSERT 带整行，UPDATE 与 DELETE 带改之前的值 */
 const remoteWrite = (
   script: RemoteScript,
   type: RemoteChange['type'],
   EntityClass: EntityType,
   entityId: string,
-  values: Record<string, unknown> | null
+  values: Record<string, unknown> | null,
+  before: Record<string, unknown> | null = null
 ): void => {
   const { namespace, name } = getEntityMetadata(EntityClass);
   const id = script.log.length + 1;
@@ -108,7 +109,7 @@ const remoteWrite = (
       type === 'INSERT' ?
         { id: entityId, ...values, createdAt: now, updatedAt: now, createdBy: null, updatedBy: null }
       : values,
-    inversePatch: null
+    inversePatch: before
   } as unknown as RemoteChange);
 };
 
@@ -178,8 +179,8 @@ const scene = async () => {
   expect(head).toHaveLength(4);
   expect(await entriesOf(rx)).toEqual([]);
   for (const [EntityClass, { changed, removed, added }] of seeds) {
-    remoteWrite(script, 'UPDATE', EntityClass, changed, { title: '新' });
-    remoteWrite(script, 'DELETE', EntityClass, removed, null);
+    remoteWrite(script, 'UPDATE', EntityClass, changed, { title: '新' }, { title: '旧' });
+    remoteWrite(script, 'DELETE', EntityClass, removed, null, { title: '要删' });
     remoteWrite(script, 'INSERT', EntityClass, added, { title: '加' });
   }
   return { rx, script, head, docs, memos };
@@ -249,7 +250,7 @@ describe('同步入口写下的变化都进工作树', () => {
 
   it('pullRepository() 一条一条地分页拉：同一行折叠成一条', async () => {
     const { rx, script, head, docs } = await scene();
-    remoteWrite(script, 'UPDATE', EntryDoc, docs.added, { title: '加了又改' });
+    remoteWrite(script, 'UPDATE', EntryDoc, docs.added, { title: '加了又改' }, { title: '加' });
     await rx.syncManager.pullRepository('public', 'EntryDoc', { limit: 1, fetchAll: true });
     const [changed, removed] = expectedOf('EntryDoc', docs);
     await expectWorkingTree(rx, head, [
@@ -280,11 +281,47 @@ describe('同步入口写下的变化都进工作树', () => {
   });
 });
 
+// 已知问题：新分支第一次拉取从头拉起，HEAD 里已有的行又以 INSERT 到来；先加后删的压缩后抵消，删除也就到不了。
+// 修好之后这两条会报「预期失败却通过」，把 `.fails` 摘掉。
+describe('从已提交的分支分出来、第一次在上面拉取', () => {
+  const forked = async () => {
+    const script = newScript();
+    const [changed, removed] = [uuid(), uuid()];
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryDoc, changed, { title: '旧' });
+    remoteWrite(script, 'INSERT', EntryDoc, removed, { title: '要删' });
+    await rx.syncManager.pull();
+    await commitAll(rx);
+    const head = await tablesOf(rx);
+    await rx.versionManager.createBranch('forked');
+    await rx.versionManager.switchBranch('forked');
+    await expectWorkingTree(rx, head, []);
+    return { rx, script, head, changed, removed };
+  };
+
+  it.fails('远端没有新变更：工作树还是干净的', async () => {
+    const { rx, head } = await forked();
+    await rx.syncManager.pull();
+    await expectWorkingTree(rx, head, []);
+  });
+
+  it.fails('远端改了一行、删了一行：记成修改与删除', async () => {
+    const { rx, script, head, changed, removed } = await forked();
+    remoteWrite(script, 'UPDATE', EntryDoc, changed, { title: '新' }, { title: '旧' });
+    remoteWrite(script, 'DELETE', EntryDoc, removed, null, { title: '要删' });
+    await rx.syncManager.pull();
+    await expectWorkingTree(rx, head, [
+      ['EntryDoc', changed, 'update', 'remote_sync', '新'],
+      ['EntryDoc', removed, 'delete', 'remote_sync', undefined]
+    ]);
+  });
+});
+
 describe('cleanupExpired()', () => {
   /** 已提交的一行远端改成了「过期」并拉了下来，再提交一次：此时它在 HEAD 里，但不再满足条件 */
   const expired = async () => {
     const { rx, script, memos } = await scene();
-    remoteWrite(script, 'UPDATE', EntryMemo, memos.changed, { title: '过期' });
+    remoteWrite(script, 'UPDATE', EntryMemo, memos.changed, { title: '过期' }, { title: '新' });
     await rx.syncManager.pull();
     await commitAll(rx);
     return { rx, head: await tablesOf(rx), id: memos.changed };

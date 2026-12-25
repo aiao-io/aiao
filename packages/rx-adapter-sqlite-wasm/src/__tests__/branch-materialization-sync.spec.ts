@@ -9,6 +9,8 @@
  * 3. 中断之后重试（同进程，或重启之后换一个 AiaoRx 实例）从 durable staging 续传：
  *    冻结的水位不重算，已经落盘的页不重拉。
  *
+ * 末尾一组走同一套装配，验证拉取下来的工作树条目经过「刷新 → 切走 → 切回」原样不变（US-308 US1-AC12）。
+ *
  * 替身只在**远端**这一侧：本地 sqlite-wasm、工作树屏障、同步插件提供的来源全是真的。
  * 本文件不 import 任何「物化来源」相关的接口——在这里登记一个来源，等于在断言替身自己。
  */
@@ -715,4 +717,98 @@ describe('metadata-only 远端分支的首次物化（官方 sync + working-tree
       CASE_TIMEOUT
     );
   });
+});
+
+/** 远端在 `main` 上改一行或删一行 */
+const remoteChangeOf = (
+  id: number,
+  type: 'UPDATE' | 'DELETE',
+  target: RemoteChange,
+  patch: Record<string, unknown> | null
+): RemoteChange => ({ ...target, id, type, patch, inversePatch: null });
+
+/** 切走再切回会推进激活修订号，其余都不该变 */
+const workingTreeOf = async (rx: AiaoRx) => {
+  const status = { ...(await rx.workingTree.status()), activationRevision: undefined };
+  const { entries } = await rx.workingTree.diff();
+  return {
+    status,
+    entries: [...entries].sort((left, right) => left.entityId.localeCompare(right.entityId)),
+    notes: await noteTitlesOf(rx),
+    memos: await memoBodiesOf(rx)
+  };
+};
+
+const commitAll = async (rx: AiaoRx): Promise<void> => {
+  const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+  const result = await rx.workingTree.commit('拉取之前', {
+    expectedBranch: { branchId, activationRevision },
+    expectedHeadRevision: headRevision,
+    expectedWorkingTreeRevision: workingTreeRevision,
+    authorId: 'userId',
+    operationId: uuid()
+  });
+  expect(result.ok).toBe(true);
+};
+
+describe('拉取 → 刷新 → 切走 → 切回：拉取记下的工作树条目原样不变（US-308 US1-AC12）', () => {
+  const OTHER_BRANCH_ID = 'other';
+
+  afterEach(async () => {
+    for (const rx of [...openDatabases]) await closeDatabase(rx);
+  });
+
+  /** `main` 提交过两条笔记、分出 `other`，再拉到改、删、加各一条笔记与一条备忘；交回刷新之后的库 */
+  const pulledThenReopened = async () => {
+    const updated = remoteInsert(1, MAIN_BRANCH_ID, MaterializedNote, { title: '改之前' });
+    const removed = remoteInsert(2, MAIN_BRANCH_ID, MaterializedNote, { title: '要删' });
+    const state: RemoteState = { ...createRemoteState(), changes: [updated, removed] };
+    const dbName = uniqueDbName();
+    const first = await openDatabase({ dbName, state, persistent: true });
+    await first.syncManager.pull();
+    await commitAll(first);
+    await first.versionManager.createBranch(OTHER_BRANCH_ID);
+    state.changes.push(
+      remoteChangeOf(3, 'UPDATE', updated, { title: '改之后' }),
+      remoteChangeOf(4, 'DELETE', removed, null),
+      remoteInsert(5, MAIN_BRANCH_ID, MaterializedNote, { title: '新加' }),
+      remoteInsert(6, MAIN_BRANCH_ID, FilteredMemo, { body: 'visible' })
+    );
+    await first.syncManager.pull();
+    const pulled = await workingTreeOf(first);
+    await closeDatabase(first);
+    return { rx: await openDatabase({ dbName, state, persistent: true, enable: false }), pulled };
+  };
+
+  it(
+    '切回来：条目、来源、修订号与业务行都和拉取后一致，再拉一次也不重复记账',
+    async () => {
+      const { rx, pulled } = await pulledThenReopened();
+      expect(pulled.status).toMatchObject({ entryCount: 4, byOrigin: { local: 0, remote_sync: 4 } });
+      expect(pulled.entries.map(({ operation }) => operation).sort()).toEqual(['delete', 'insert', 'insert', 'update']);
+      expect(pulled).toMatchObject({ notes: ['改之后', '新加'].sort(), memos: ['visible'] });
+      expect(await workingTreeOf(rx)).toEqual(pulled);
+
+      await rx.versionManager.switchBranch(OTHER_BRANCH_ID);
+      expect((await workingTreeOf(rx)).status).toMatchObject({ branchId: OTHER_BRANCH_ID, entryCount: 0, clean: true });
+      await rx.versionManager.switchBranch(MAIN_BRANCH_ID);
+      expect(await workingTreeOf(rx)).toEqual(pulled);
+
+      await rx.syncManager.pull();
+      expect(await workingTreeOf(rx)).toEqual(pulled);
+    },
+    CASE_TIMEOUT
+  );
+
+  // 已知问题：切换只按变更日志算增量，拉取落下的行不进日志，于是原样带到另一条分支上，那边的工作树却是干净的。
+  // 修好之后这条会报「预期失败却通过」，把 `.fails` 摘掉。
+  it.fails(
+    '切走之后：另一条分支的业务行还是它自己提交里的样子',
+    async () => {
+      const { rx } = await pulledThenReopened();
+      await rx.versionManager.switchBranch(OTHER_BRANCH_ID);
+      expect(await workingTreeOf(rx)).toMatchObject({ entries: [], notes: ['改之前', '要删'].sort(), memos: [] });
+    },
+    CASE_TIMEOUT
+  );
 });
