@@ -44,11 +44,16 @@ export function SyncGroupExample() {
     label('{v0}。{v1}', { v0: reason.reason, v1: reason.next });
   const reason = syncActionReason(sync);
   const face = faces[sync.action];
-  const counts =
-    sync.pullable === null ?
-      label('待推送 {v0} 条记录，待拉取尚未检查', { v0: sync.pushable })
-    : label('待推送 {v0} 条记录，待拉取 {v1} 个版本', { v0: sync.pushable, v1: sync.pullable });
-  const name = label('{v0}：{v1}', { v0: label(face.text), v1: counts });
+  /** 带单位的待推送与待拉取：拉取时先写待拉取的数。 */
+  const counts = (): string => {
+    const { action, pushable, pullable } = sync;
+    if (pullable === null) return label('待推送 {v0} 条记录，待拉取尚未检查', { v0: pushable });
+    if (action === 'pull') return label('待拉取 {v1} 个版本，待推送 {v0} 条记录', { v0: pushable, v1: pullable });
+    return label('待推送 {v0} 条记录，待拉取 {v1} 个版本', { v0: pushable, v1: pullable });
+  };
+  /** 两个徽标都在时，看得见的「拉取 ↓M ↑N」整段写在名称开头（WCAG 2.5.3 标签在名称里）。 */
+  const badges = sync.pullable && sync.pushable ? ` ↓${sync.pullable} ↑${sync.pushable}` : '';
+  const name = label('{v0}：{v1}', { v0: `${label(face.text)}${badges}`, v1: counts() });
   /** 点击时再按停用原因判一次：被拦下不调用命令。 */
   const run = (): void => {
     if (!reason) void sync[sync.action]();

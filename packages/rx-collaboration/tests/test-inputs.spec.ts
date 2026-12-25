@@ -60,6 +60,14 @@ const crossProjectReads: [string, string[]][] = [
   [
     '隔离栈的身份脚本（isolated-stack 与 docker/supabase-ci-identity.sh 的推导逐字比对）',
     ['{workspaceRoot}/docker/supabase-ci-identity.sh']
+  ],
+  [
+    '外壳自带主题的色值（theme-contrast 按每个主题算对比度；三端应用的 styles.css 已在上面）',
+    ['{workspaceRoot}/packages/rx-admin/admin.css']
+  ],
+  [
+    '读发布标签的脚本（released-platform 导入 scripts/released-platform.mjs，它再导入这一份）',
+    ['{workspaceRoot}/scripts/audit/lib/package-discovery.mjs']
   ]
 ];
 

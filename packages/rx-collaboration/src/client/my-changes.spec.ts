@@ -19,6 +19,7 @@ import {
 } from './my-changes.js';
 import type { PendingRequest } from './pending-requests.js';
 import type { PendingRow } from './pending-rows.js';
+import { press as pressAcross, pressDown } from './press.testing.js';
 import { syncDisabledReason, type SyncReasonState } from './sync-reasons.js';
 import {
   syncActionOf,
@@ -413,6 +414,18 @@ function setup(
   };
 }
 
+/** 存成版本之后、上传确认之前读到的「上次未完成上传的版本」（里面是这几个条目）。 */
+const unsentCommit = (units: Unit[]) =>
+  ({
+    commitId: 'v-unsent',
+    parentIds: ['remote-head'],
+    kind: 'normal',
+    message: '调整报价',
+    authorId: 'u1',
+    createdAt: new Date(Date.UTC(2026, 11, 2, 7, 30)),
+    units
+  }) as unknown as CommitExchangeRecord;
+
 /** 当前分支的分叉条目（ADMIN-US-232 的形状）。 */
 function divergedItem(overrides: Partial<AttentionItem> = {}): AttentionItem {
   return {
@@ -549,6 +562,70 @@ describe('「我的修改」页的结构（ADMIN-US-231）', () => {
   });
 });
 
+describe('标题逐级往下：外壳给页面一级标题，页里的区块从二级开始（弹窗里的提交视图在对话框的二级标题之下，从三级开始）', () => {
+  /** 页里跳了级的标题；`above` 是这块内容之上那个标题的级别。 */
+  const skipped = (host: HTMLElement, above: number) => {
+    const headings = [...host.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')];
+    const levels = [above, ...headings.map(node => Number(node.tagName.slice(1)))];
+    return headings.filter((_, index) => levels[index + 1] > levels[index] + 1).map(node => node.outerHTML);
+  };
+
+  it('修改页签：需要处理、上次未完成上传的版本与记录详情', async () => {
+    const { host, q, settle } = setup({
+      scene: { attention: [divergedItem()] },
+      controller: controller => {
+        vi.spyOn(controller.database.tree, 'exportCommits').mockResolvedValue({
+          branchId: 'main',
+          headCommitId: 'v-unsent',
+          commits: [unsentCommit(threeChanges())]
+        });
+        controller.task = { ...controller.task!, saved: 0, unpushed: 1 };
+      }
+    });
+    await settle();
+    await vi.waitFor(() => expect(q('my-changes-unfinished')).not.toBeNull());
+    expect(q('my-changes-attention')).not.toBeNull();
+    expect(q('my-changes-open')).not.toBeNull();
+    expect(skipped(host, 1)).toEqual([]);
+    for (const testid of ['my-changes-attention', 'my-changes-unfinished'])
+      expect(q(testid)?.querySelector('h2'), testid).not.toBeNull();
+    expect(q('my-changes-open')?.closest('h2')).not.toBeNull();
+  });
+
+  it('没有修改时的空态', async () => {
+    const { host, settle } = setup({ entries: [] });
+    await settle();
+    expect(skipped(host, 1)).toEqual([]);
+  });
+
+  it('历史页签：待拉取一组与版本详情', async () => {
+    const { host, q, all, settle } = setup({
+      tab: 'history',
+      scene: { pullable: 1, pushable: 0 },
+      entries: [],
+      controller: controller => {
+        controller.mainHead = 'local-main';
+        controller.versions.set('main-head..local-main', [version('m1', 'merge', 'Merge 新增分类')]);
+      }
+    });
+    await vi.waitFor(() => expect(all('my-changes-incoming-row')).toHaveLength(1));
+    await settle();
+    all('my-changes-incoming-row')[0].click();
+    expect(q('my-changes-incoming')?.querySelector('h2')).not.toBeNull();
+    expect(q('history-detail')?.querySelector('h2')).not.toBeNull();
+    // 右栏本身就是名为「版本详情」的区域：里面的版本不再是同名的第二个（axe 的 landmark-unique）
+    expect([...host.querySelectorAll<HTMLElement>('[aria-label="版本详情"]')]).toEqual([q('my-changes-detail')]);
+    expect(skipped(host, 1)).toEqual([]);
+  });
+
+  it('弹窗里的提交视图：记录详情仍是三级', async () => {
+    const { host, q, settle } = setup({ embedded: { submit: vi.fn() } });
+    await settle();
+    expect(q('my-changes-open')?.closest('h3')).not.toBeNull();
+    expect(skipped(host, 2)).toEqual([]);
+  });
+});
+
 describe('左列表右详情（AC#11、AC#12）', () => {
   it('点修改那一行：右侧列出两个字段的标签与改前→改后，这一行标为选中，不跳转；点删除那一行：列出删除前的值，显示名不是链接（AC#11）', async () => {
     const { q, all, navigate, settle } = setup();
@@ -620,7 +697,8 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     expect(q('my-changes-pullable-count')?.textContent).toBe('1');
     // 拉取按钮上也没有 ↑N：条数看页签、顶栏与侧栏上的徽标；读屏读出的名称仍带着两个数
     expect(q('my-changes-pushable-count')).toBeNull();
-    expect(action.getAttribute('aria-label')).toBe('拉取：待推送 2 条记录，待拉取 1 个版本');
+    // 读屏名称里先写要拉取的数：按钮上看得见的「拉取 ↓1」要按原来的顺序出现在名称里（WCAG 2.5.3）
+    expect(action.getAttribute('aria-label')).toBe('拉取：待拉取 1 个版本，待推送 2 条记录');
     action.click();
     await vi.waitFor(() => expect(commands.pull).toHaveBeenCalledOnce());
     set({ pullable: 0, round: 1 });
@@ -650,6 +728,74 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     expect(workbench.pushWith).not.toHaveBeenCalled();
     expect(q('my-changes-empty')?.textContent).toContain('没有未推送的修改');
     expect(q('my-changes-discard')).toBeNull();
+  });
+
+  it('状态刷新落在按下与松开之间不吞掉点击：推送按钮仍是原来的元素，样子照新的更新，只推送一次', async () => {
+    const { q, workbench, set, settle } = setup();
+    await settle();
+    const action = q('my-changes-action');
+    set({ running: 'check' });
+    expect(q('my-changes-action')).toBe(action);
+    expect(action?.getAttribute('aria-busy')).toBe('true');
+    set({ running: null });
+    expect(action?.hasAttribute('aria-busy')).toBe(false);
+    expect(action?.querySelector('.loading')).toBeNull();
+    pressAcross(q, 'my-changes-action', () => set({ checkedAt: 1 }));
+    await vi.waitFor(() => expect(workbench.pushWith).toHaveBeenCalledOnce());
+    expect(action?.classList.contains('[&>*]:pointer-events-none')).toBe(true);
+  });
+
+  it('按下时是「拉取」、松开时已变成「推送」（反过来也一样）：不执行没有按过的那个动作', async () => {
+    const { q, workbench, commands, set, settle } = setup({ scene: { pullable: 1, pushable: 2 } });
+    await settle();
+    pressAcross(q, 'my-changes-action', () => set({ pullable: 0 }));
+    expect(q('my-changes-action')?.dataset['action']).toBe('push');
+    pressAcross(q, 'my-changes-action', () => set({ pullable: 1 }));
+    expect(q('my-changes-action')?.dataset['action']).toBe('pull');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+    expect(commands.pull).not.toHaveBeenCalled();
+  });
+
+  it('按下之后清单换成了新的（另一个标签页刚保存了一条）：松开时不推送没核对过的清单，再点一次才推送', async () => {
+    const { q, all, workbench, controller, settle } = setup();
+    await settle();
+    const release = pressDown(q, 'my-changes-action');
+    controller.database.branches.get('main')!.entries.push(entry('Asset', 'a3', 'insert', { name: '键盘' }, null));
+    controller.task = { ...controller.task!, saved: 4 };
+    controller.changed();
+    await vi.waitFor(() => expect(all('my-changes-row')).toHaveLength(4));
+    release();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+    q('my-changes-action')!.click();
+    await vi.waitFor(() => expect(workbench.pushWith).toHaveBeenCalledOnce());
+    expect(workbench.pushWith.mock.calls[0][0].captured).toMatchObject({ entryCount: 4 });
+  });
+
+  it('按下时清单还没读出来：松开时才读到的清单不推送', async () => {
+    const { q, workbench, settle } = setup();
+    const release = pressDown(q, 'my-changes-action');
+    await settle();
+    release();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+  });
+
+  it('按下之后断网：按钮就地停用并读出原因，这次点击不推送；联网后停用原因撤掉', async () => {
+    const { q, workbench, set, settle } = setup();
+    await settle();
+    const action = q('my-changes-action');
+    pressAcross(q, 'my-changes-action', () => set({ online: false }));
+    expect(q('my-changes-action')).toBe(action);
+    expect(action?.getAttribute('aria-disabled')).toBe('true');
+    expect(action?.getAttribute('aria-describedby')).toBe(q('my-changes-action-reason')?.id);
+    set({ online: true });
+    expect(q('my-changes-action')).toBe(action);
+    expect(q('my-changes-action-reason')).toBeNull();
+    for (const name of ['aria-disabled', 'aria-describedby', 'title']) expect(action?.hasAttribute(name)).toBe(false);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
   });
 
   it('用说明框里的说明与渲染清单时的捕获位推送；推送框只有说明框、推送按钮与停用原因，没有推送前的提示与目的地说明（AC#17，2026-12-10 简化）', async () => {
@@ -700,18 +846,6 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     expect(q('my-changes-action-reason')?.dataset['code']).toBe('nothing-to-push');
     expect((q('my-changes-message') as HTMLTextAreaElement).value).toBe('');
   });
-
-  /** 存成版本之后、上传确认之前读到的「上次未完成上传的版本」（里面是这几个条目）。 */
-  const unsentCommit = (units: Unit[]) =>
-    ({
-      commitId: 'v-unsent',
-      parentIds: ['remote-head'],
-      kind: 'normal',
-      message: '调整报价',
-      authorId: 'u1',
-      createdAt: new Date(Date.UTC(2026, 11, 2, 7, 30)),
-      units
-    }) as unknown as CommitExchangeRecord;
 
   it('推送进行中清单停在推送前的样子：存成版本、上传与确认之间读到的中间状态（空清单、上次未完成上传的版本）不采用；这一轮结束时一次换成最终的，不先退回「推送完了、清单还是旧的」一帧（2026-12-11 推送时界面闪烁）', async () => {
     const { q, all, controller, set, settle } = setup();
@@ -981,6 +1115,33 @@ describe('页签（AC#2）', () => {
     window.history.replaceState(null, '', '/my-changes/history');
     const reopened = setup();
     expect(reopened.q('my-changes')?.dataset['tab']).toBe('history');
+  });
+  it('状态刷新落在按下与松开之间不吞掉点击：页签仍是原来的元素，只更新计数与选中状态（merge-to-main.spec.ts react-en：合并后点「历史」地址没变）', async () => {
+    const { q, all, set, selectTab, settle } = setup();
+    await settle();
+    const before = all('my-changes-tab');
+    const historyTab = () => all('my-changes-tab').find(tab => tab.dataset['tab'] === 'history');
+    pressAcross(historyTab, '历史页签', () => set({ online: false, pullable: 3 }));
+    expect(selectTab.mock.calls).toEqual([['history']]);
+    expect(q('my-changes')?.dataset['tab']).toBe('history');
+    expect(all('my-changes-tab')).toEqual(before);
+    expect(before.map(tab => [tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([
+      ['false', -1],
+      ['true', 0]
+    ]);
+    expect(historyTab()?.querySelector('.badge')?.textContent).toBe('3');
+    expect(before.every(tab => tab.classList.contains('[&>*]:pointer-events-none'))).toBe(true);
+  });
+  it('有焦点的页签在状态刷新之后仍有焦点，中途不失去', async () => {
+    const { all, set, settle } = setup();
+    await settle();
+    const changes = all('my-changes-tab')[0];
+    changes.focus();
+    const blurred = vi.fn();
+    changes.addEventListener('blur', blurred);
+    set({ online: false, pullable: 2 });
+    expect(document.activeElement).toBe(changes);
+    expect(blurred).not.toHaveBeenCalled();
   });
 });
 

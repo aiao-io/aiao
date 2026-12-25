@@ -18,6 +18,7 @@ import {
   getEntityMetadata,
   MAIN_BRANCH_ID,
   type AiaoRx,
+  type EntityBase,
   type EntityType,
   type IAiaoRxChange,
   type LocalAiaoRxAdapter,
@@ -34,6 +35,7 @@ import {
   uniqueOrderFixtures,
   UniqueOrderNode,
   UniqueOrderPlace,
+  UniqueOrderSerial,
   UniqueOrderTag
 } from './unique-write-order.fixtures.js';
 
@@ -236,6 +238,45 @@ const netActionsOf = ({ net }: Scenario, rows: readonly UniqueOrderTag[]): Switc
   }
   return actions;
 };
+
+/** 平台拆不开、也排不了次序的唯一索引，几条记录在上面轮换取值 */
+interface PinnedRotation {
+  readonly title: string;
+  readonly EntityType: EntityType;
+  readonly index: string;
+  /** 第几条记录占着第几个值时的那几列 */
+  readonly valuesAt: (row: number, value: string) => Values;
+}
+
+const PINNED_ROTATIONS: readonly PinnedRotation[] = [
+  {
+    title: '被外键引用着的索引',
+    EntityType: UniqueOrderPlace,
+    index: 'site_slot',
+    valuesAt: (_row, value) => ({ site: 'S', slot: value })
+  },
+  {
+    title: '表达式索引',
+    EntityType: UniqueOrderBadge,
+    index: 'ext_code',
+    valuesAt: (_row, value) => ({ ext: { code: value } })
+  },
+  {
+    title: '写明 method 的索引',
+    EntityType: UniqueOrderSerial,
+    index: 'serial_method',
+    valuesAt: (row, value) => ({ serial: value, seal: `不变 ${row}` })
+  },
+  {
+    title: '写明 dialects 的索引',
+    EntityType: UniqueOrderSerial,
+    index: 'seal_dialects',
+    valuesAt: (row, value) => ({ serial: `不变 ${row}`, seal: value })
+  }
+];
+
+/** 起始、轮换之后与临时的取值，按记录的下标 */
+const STAGES = { initial: ['A', 'B', 'C'], rotated: ['B', 'C', 'A'], temporary: ['临时 1', '临时 2', '临时 3'] };
 
 /**
  * 唯一约束的重放次序契约。
@@ -673,7 +714,7 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
           )
         );
         expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
-        for (const part of ['UniqueOrderPlace', 'site_slot', a.id, b.id, 'booking_place', '临时值']) {
+        for (const part of ['UniqueOrderPlace', 'site_slot', a.id, b.id, 'booking_place', '都改成临时值']) {
           expect(String(failure)).toContain(part);
         }
       }));
@@ -701,10 +742,159 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
           )
         );
         expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
-        for (const part of ['UniqueOrderBadge', 'ext_code', a.id, '临时值']) expect(String(failure)).toContain(part);
+        for (const part of ['UniqueOrderBadge', 'ext_code', a.id, '都改成临时值'])
+          expect(String(failure)).toContain(part);
       }));
 
-    it('saveMany：改名后新建同名与接力改名落得下去，互换仍报唯一冲突', () =>
+    describe('排不开时照报错说的做，就写得进去', () => {
+      /** 库里现在的几行，按给出的主键排 */
+      const rowsAt = async (rx: AiaoRx, EntityType: EntityType, ids: readonly string[]): Promise<EntityBase[]> => {
+        const adapter = await localAdapterOf(rx);
+        const rows = await adapter.getRepository(EntityType).find({ where: { combinator: 'and', rules: [] } });
+        return ids.map(id => (rows as EntityBase[]).find(row => row.id === id)!);
+      };
+
+      /** 铺好三条记录，交回读写它们取值的办法 */
+      const seedRotation = async (rx: AiaoRx, { EntityType, valuesAt, index }: PinnedRotation) => {
+        const valuesOf = (stage: keyof typeof STAGES) => STAGES[stage].map((value, row) => valuesAt(row, value));
+        const ids = (await seed(rx, EntityType, valuesOf('initial'))).map(row => (row as EntityBase).id as string);
+        const assign = async (stage: keyof typeof STAGES): Promise<void> => {
+          const rows = await rowsAt(rx, EntityType, ids);
+          for (const [row, values] of valuesOf(stage).entries()) {
+            await rx.entityManager.save(Object.assign(rows[row], values));
+          }
+        };
+        const expectStage = async (stage: keyof typeof STAGES): Promise<void> => {
+          const rows = await rowsAt(rx, EntityType, ids);
+          for (const [row, values] of valuesOf(stage).entries()) expect(rows[row]).toMatchObject(values);
+        };
+        const pull = (stage: keyof typeof STAGES) =>
+          pullInto(rx, batchOf(EntityType, { updates: valuesOf(stage).map((values, row) => [ids[row], values]) }));
+        const expectRefused = async (work: Promise<unknown>): Promise<void> => {
+          const failure = await errorOf(work);
+          expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
+          expect(failure).toMatchObject({ index });
+          expect(String(failure)).toContain('把涉及的几条都改成临时值并保存，停在这一步');
+        };
+        return { ids, assign, expectStage, pull, expectRefused };
+      };
+
+      for (const rotation of PINNED_ROTATIONS) {
+        it(`切换：${rotation.title}`, () =>
+          withEmptyDatabase(async (rx, versionManager) => {
+            const { assign, expectStage, expectRefused } = await seedRotation(rx, rotation);
+            await versionManager.createBranch('advice');
+            await versionManager.switchBranch('advice');
+            await assign('temporary');
+            await assign('rotated');
+            await expectRefused(versionManager.switchBranch(MAIN_BRANCH_ID));
+            await expectStage('rotated');
+
+            await assign('temporary');
+            await versionManager.switchBranch(MAIN_BRANCH_ID);
+            await expectStage('initial');
+            await versionManager.switchBranch('advice');
+            await expectStage('temporary');
+            await assign('rotated');
+            await expectStage('rotated');
+          }));
+
+        for (const merges of [false, true]) {
+          it(`两个分支都改成最终的值，就能来回切${merges ? '，再合并也不变' : ''}：${rotation.title}`, () =>
+            withEmptyDatabase(async (rx, versionManager) => {
+              const { assign, expectStage, expectRefused } = await seedRotation(rx, rotation);
+              await versionManager.createBranch('advice');
+              await versionManager.switchBranch('advice');
+              await assign('temporary');
+              await versionManager.switchBranch(MAIN_BRANCH_ID);
+              await versionManager.switchBranch('advice');
+              // 只在这个分支上改成最终的值：和 main 仍是互换的，切过一次也还会撞
+              await assign('rotated');
+              await expectRefused(versionManager.switchBranch(MAIN_BRANCH_ID));
+
+              await assign('temporary');
+              await versionManager.switchBranch(MAIN_BRANCH_ID);
+              if (merges) await versionManager.mergeBranch('advice', { strategy: 'squash' });
+              else await assign('temporary');
+              await assign('rotated');
+              await versionManager.switchBranch('advice');
+              await expectStage('temporary');
+              await assign('rotated');
+              for (const branchId of [MAIN_BRANCH_ID, 'advice', MAIN_BRANCH_ID]) {
+                await versionManager.switchBranch(branchId);
+                await expectStage('rotated');
+              }
+              if (merges) await versionManager.mergeBranch('advice', { strategy: 'squash' });
+              await expectStage('rotated');
+            }));
+        }
+
+        it(`两个分支各留各的取值，经过一条取临时值的分支切换：${rotation.title}`, () =>
+          withEmptyDatabase(async (rx, versionManager) => {
+            const { assign, expectStage } = await seedRotation(rx, rotation);
+            for (const branchId of ['between', 'advice']) await versionManager.createBranch(branchId);
+            await versionManager.switchBranch('between');
+            await assign('temporary');
+            await versionManager.switchBranch('advice');
+            await assign('temporary');
+            await assign('rotated');
+            for (const [branchId, stage] of [
+              [MAIN_BRANCH_ID, 'initial'],
+              ['advice', 'rotated']
+            ] as const) {
+              await versionManager.switchBranch('between');
+              await versionManager.switchBranch(branchId);
+              await expectStage(stage);
+            }
+          }));
+
+        for (const strategy of ['squash', 'normal'] as const) {
+          it(`合并（${strategy}）：${rotation.title}`, () =>
+            withEmptyDatabase(async (rx, versionManager) => {
+              const { assign, expectStage } = await seedRotation(rx, rotation);
+              await versionManager.createBranch('advice');
+              await versionManager.switchBranch('advice');
+              await assign('temporary');
+              await versionManager.switchBranch(MAIN_BRANCH_ID);
+
+              await versionManager.mergeBranch('advice', { strategy });
+              await expectStage('temporary');
+              await assign('rotated');
+              await expectStage('rotated');
+            }));
+        }
+
+        it(`拉取：${rotation.title}`, () =>
+          withEmptyDatabase(async rx => {
+            const { pull, expectStage, expectRefused } = await seedRotation(rx, rotation);
+            await expectRefused(pull('rotated'));
+            await expectStage('initial');
+
+            await pull('temporary');
+            await pull('rotated');
+            await expectStage('rotated');
+          }));
+      }
+
+      it('真有重复：抛的也是它，原始错误在 cause 里；改掉重复的值就写得进去', () =>
+        withEmptyDatabase(async rx => {
+          const [mine] = await seed(rx, UniqueOrderSerial, [{ serial: 'A', seal: '1' }]);
+          const theirs = new UniqueOrderSerial({ serial: 'A', seal: '2' });
+          const pullTheirs = () =>
+            pullInto(rx, batchOf(UniqueOrderSerial, { inserts: [{ id: theirs.id, serial: 'A', seal: '2' }] }));
+          const failure = await errorOf(pullTheirs());
+          expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
+          expect(failure).toMatchObject({ index: 'serial_method', cause: expect.any(Error) });
+          expect(String(failure)).toContain('如果真有重复，改掉重复的值');
+
+          mine.serial = 'A（二）';
+          await rx.entityManager.save(mine);
+          await pullTheirs();
+          expect((await readRows(rx, UniqueOrderSerial, ['serial'])).flat().sort()).toEqual(['A', 'A（二）']);
+        }));
+    });
+
+    it('saveMany：改名后新建同名与接力改名落得下去，互换仍报唯一冲突，分两次就存得下', () =>
       withEmptyDatabase(async rx => {
         const adapter = await localAdapterOf(rx);
         const [office, store] = await seed(rx, UniqueOrderTag, [tag('办公', 1), tag('仓储', 2)]);
@@ -724,6 +914,13 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
         const failure = await errorOf(adapter.saveMany([office, store]));
         expect(failure).toBeInstanceOf(AiaoRxUniqueViolationError);
         expect(failure).toMatchObject({ entity: 'UniqueOrderTag', fields: ['name'] });
+
+        office.name = '临时';
+        await adapter.saveMany([office, store]);
+        office.name = '库房';
+        await adapter.saveMany([office, store]);
+        const saved = new Map((await readRows(rx, UniqueOrderTag, ['id', 'name'])) as [string, string][]);
+        expect([saved.get(office.id), saved.get(store.id)]).toEqual(['库房', '仓储']);
       }));
   });
 };

@@ -10,6 +10,7 @@ import {
   input,
   isChecked,
   keepChildren,
+  keepTabs,
   modal,
   modalActions,
   select,
@@ -153,6 +154,46 @@ describe('页签组', () => {
       ['a', true],
       ['c', true]
     ]);
+  });
+  it('页签里的图标、文字与计数不接指针事件：按下与松开都落在页签本身，重绘换掉里面的文字也不丢点击', () => {
+    for (const vertical of [false, true])
+      for (const tab of tabList('分区', 'demo', items, 'a', vi.fn(), vertical).children)
+        expect(tab.classList.contains('[&>*]:pointer-events-none')).toBe(true);
+  });
+  it('keepTabs：同一组页签再画一次仍是原来的元素，选中、计数与名称照新画的更新；点击与方向键照常', () => {
+    const choose = vi.fn();
+    const host = element('div');
+    keepTabs(host, tabList('分区', 'demo', items, 'a', choose));
+    const list = host.firstElementChild;
+    const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const next = tabList('分区', 'demo', [items[0], { id: 'b', label: '乙', count: 12 }, items[2]], 'b', choose);
+    const looks = next.outerHTML;
+    keepTabs(host, next);
+    expect(host.childElementCount).toBe(1);
+    expect(host.firstElementChild).toBe(list);
+    expect([...host.querySelectorAll('[role="tab"]')]).toEqual(tabs);
+    expect(list?.outerHTML).toBe(looks);
+    tabs[2].click();
+    tabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(choose.mock.calls).toEqual([
+      ['c', false],
+      ['c', true]
+    ]);
+  });
+  it('keepTabs：横排改成竖排后方向键随之改成上下；页签换了一组时整组换新', () => {
+    const choose = vi.fn();
+    const host = element('div');
+    keepTabs(host, tabList('分区', 'demo', items, 'a', choose));
+    const first = host.querySelector<HTMLElement>('[role="tab"]');
+    keepTabs(host, tabList('分区', 'demo', items, 'a', choose, true));
+    expect(host.querySelector('[role="tab"]')).toBe(first);
+    first?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(choose).not.toHaveBeenCalled();
+    first?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(choose).toHaveBeenCalledWith('b', true);
+    keepTabs(host, tabList('分区', 'demo', items.slice(1), 'b', choose, true));
+    expect(host.querySelector('[role="tab"]')).not.toBe(first);
+    expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
   });
 });
 

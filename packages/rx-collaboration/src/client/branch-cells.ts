@@ -15,7 +15,7 @@ import {
   type BranchRow,
   type BranchRowState
 } from './branch-list.js';
-import { avatar, button, element, userElement } from './elements.js';
+import { avatar, button, dangerIconClass, element, userElement } from './elements.js';
 import { dateTime, timeElement } from './format.js';
 import { icon, type IconName } from './icons.js';
 import type { NewRequestEntry } from './new-request.js';
@@ -60,9 +60,9 @@ export const tableColumns = '@4xl:grid @4xl:grid-cols-[minmax(0,1fr)_7rem_15.5re
 /** 宽屏里留空位、窄屏里不占位的列（这一行没有这项内容时）。 */
 const emptyColumn = 'hidden @4xl:block';
 
-/** 名称胶囊的样式：浅底、链接色、等宽字体（GitHub 的分支名）。主干一行的名称沿用它。 */
+/** 名称胶囊的样式：主色的浅底、正文色、等宽字体（GitHub 的分支名）。主干一行的名称沿用它。 */
 export const pillClass =
-  'group/pill inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-primary/10 py-0.5 ps-2.5 pe-1.5 font-mono text-xs text-[color-mix(in_oklab,var(--color-primary),var(--color-base-content)_40%)]';
+  'group/pill inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-primary/10 py-0.5 ps-2.5 pe-1.5 font-mono text-xs text-base-content';
 
 /**
  * 小号圆形头像：首字母与配色取自 `avatar()`，只改尺寸，用在行里。
@@ -265,7 +265,8 @@ function requestContent(status: keyof typeof requestLooks): Node[] {
 
 /**
  * 停用但保留焦点的按钮（ADMIN-US-227 的写法）：返回的副本保留、可聚焦，`aria-disabled` 加读得出的原因与出路（`aria-description` 与悬停提示），
- * 点了不执行（克隆不带事件监听）；指针事件放开，鼠标悬停也能读到原因。
+ * 点了不执行（克隆不带事件监听）；指针事件放开，鼠标悬停也能读到原因。它还能聚焦、要让人找得到原因，所以文字与图标用 70% 的正文色：
+ * daisyUI 停用按钮的 20% 只有 1.4～1.9，看不清是哪个操作。
  *
  * @param node - 可用状态的按钮（testid、`data-*` 与焦点标识已写好，克隆时一并带上）
  * @param blocked - 停用原因（中文原文，写明原因与出路，显示前经 `tx()`）
@@ -277,8 +278,8 @@ export function keepFocusDisabled(node: HTMLButtonElement, blocked: string): HTM
   copy.setAttribute('aria-disabled', 'true');
   copy.setAttribute('aria-description', reason);
   copy.title = reason;
-  copy.classList.remove('text-error');
-  copy.classList.add('btn-disabled', 'pointer-events-auto', 'cursor-not-allowed');
+  copy.classList.remove(dangerIconClass);
+  copy.classList.add('btn-disabled', 'text-base-content/70', 'pointer-events-auto', 'cursor-not-allowed');
   return copy;
 }
 

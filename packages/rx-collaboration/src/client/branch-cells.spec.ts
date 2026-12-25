@@ -12,6 +12,7 @@ import {
   updatedCell
 } from './branch-cells.js';
 import type { BranchRow } from './branch-list.js';
+import { dangerIconClass } from './elements.js';
 
 let window: Window;
 beforeEach(() => {
@@ -253,14 +254,14 @@ describe('变更请求一列里的「新建变更请求」（D-33，照 GitHub �
 
   it('保留焦点的停用副本：读出原因、不带事件监听、去掉危险色', () => {
     const control = document.createElement('button');
-    control.className = 'btn text-error';
+    control.className = `btn ${dangerIconClass}`;
     const clicks = vi.fn();
     control.addEventListener('click', clicks);
     const copy = keepFocusDisabled(control, '这是当前所在的分支：先切到别的分支');
     expect(copy).not.toBe(control);
     expect(copy.getAttribute('aria-disabled')).toBe('true');
     expect(copy.getAttribute('aria-description')).toBe('这是当前所在的分支：先切到别的分支');
-    expect(copy.className).not.toContain('text-error');
+    expect(copy.classList.contains(dangerIconClass)).toBe(false);
     copy.click();
     expect(clicks).not.toHaveBeenCalled();
   });
