@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { twinSchema } from './client/team-entities.testing.js';
 import type { ChangeSet, Records, SchemaManifest } from './model.js';
 import { planningSchema, uniqueFormsSchema } from './planning.testing.js';
 import { assertChangesFit, namespaceOf, parseSchemaManifest, schemaModel, systemFieldOf } from './schema.js';
@@ -190,6 +191,12 @@ describe('数据模式清单', () => {
       { kind: 'unique', entity: 'Asset', field: 'name', value: '"工作站"' },
       { kind: 'reference', entity: 'Asset', field: 'categoryId', value: 'c1' }
     ]);
+  });
+
+  it('字段是否唯一：照描述里声明的；一对一关联描述里没有声明，照关联种类算唯一；多对一不算', () => {
+    const asset = schemaModel(twinSchema).entity('Asset');
+    expect(asset?.field('twinId')?.descriptor).toMatchObject({ unique: false, relation: { kind: '1:1' } });
+    expect(asset?.fields.filter(field => field.unique).map(field => field.name)).toEqual(['name', 'twinId']);
   });
 
   it('键索引收唯一字段的非缺失取值与单值关联指向的标识', () => {

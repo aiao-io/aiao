@@ -1,3 +1,4 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import type { CommitChangeUnitContent } from '@aiao/rx-plugin-working-tree';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
@@ -2218,11 +2219,14 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     const [item] = workbench.state.attention;
     expect(item).toMatchObject({ kind: 'merged', subkind: 'pending', relatesTo: 'pr-1', values: { v0: 2 } });
     expect([...controller.heldNotices]).toEqual(['n1']);
+    // 搬的时候要切到已合并的分支再切回来：做完之前不自动清理已在别处删除的分支
+    const uninterrupted = vi.spyOn(workbench.branchManagement(), 'uninterrupted');
     expect(await workbench.attend(item, 'move')).toEqual({
       kind: 'success',
       message: '已把 2 项修改搬到分支「调价（合并后的修改）」'
     });
     expect(controller.moveMerged).toHaveBeenCalledWith('task-1');
+    expect(uninterrupted).toHaveBeenCalledOnce();
     const moved = {
       ...entry,
       mergedMove: { state: 'moved' as const, taskId: 't2', name: '调价（合并后的修改）', count: 2 }
@@ -2798,12 +2802,15 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     ...patch
   });
   /** 点「导出修改清单」：入口按钮是原生 DOM，给它一个文档。 */
-  async function clickExport(download: ReturnType<typeof vi.fn>): Promise<{ name: string; rows: unknown[] }[]> {
+  async function clickExport(
+    download: ReturnType<typeof vi.fn>,
+    failed: (message: string) => void = vi.fn()
+  ): Promise<{ name: string; rows: unknown[] }[]> {
     const { Window } = await import('happy-dom');
     const window = new Window();
     for (const name of ['document', 'HTMLElement', 'Node'] as const) vi.stubGlobal(name, window[name]);
     const { unpushedExportButton } = await import('./unpushed-exporter.js');
-    const button = unpushedExportButton(vi.fn()) as HTMLButtonElement;
+    const button = unpushedExportButton(failed) as HTMLButtonElement;
     button.click();
     await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
     vi.unstubAllGlobals();
@@ -2826,8 +2833,8 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     await vi.waitFor(() => expect(workbench.state.pushable).toBe(2));
     const branches = await clickExport(download);
     expect(branches.map(branch => [branch.name, branch.rows.length])).toEqual([
-      ['分支task-2', 1],
-      ['调价', 2]
+      ['调价', 2],
+      ['分支task-2', 1]
     ]);
     expect(controller.task?.context.taskId).toBe('task-1');
     expect(controller.database!.active).toBe('main');
@@ -2854,6 +2861,54 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     expect(branches.map(branch => branch.name)).toEqual(['分支task-2']);
     expect(controller.task?.context.taskId).toBe('task-1');
     expect(removeLocal).not.toHaveBeenCalled();
+  });
+
+  it('导出修改清单：有一条分支的版本图损坏、切不过去，别的照样导出，并写明哪一条没有导出、登记需要修复（ADMIN-US-234 AC#4、ADMIN-US-236）', async () => {
+    const storage = memoryStorage();
+    const download = vi.fn();
+    const { workbench, controllers } = setup({ storage, download });
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    const ledger = new TaskLedger(storage);
+    const damaged = notedBranch('task-0', { unpushed: 1, name: '损坏的' });
+    ledger.write(damaged.context, () => damaged);
+    const switching = controller.switchBranch.getMockImplementation()!;
+    controller.switchBranch.mockImplementation(async id => {
+      if (id === 'task-0') throw Object.assign(new Error('graph'), { code: 'commit_graph_corrupted' });
+      await switching(id);
+    });
+    await vi.waitFor(() => expect(workbench.state.pushable).toBe(1));
+    controller.notify.mockClear();
+    const branches = await clickExport(download);
+    expect(branches.map(branch => branch.name)).toEqual(['调价']);
+    expect(controller.notify).toHaveBeenCalledExactlyOnceWith(
+      '分支「损坏的」没有导出：它的本机副本已损坏，读不出来。先修复本机副本，再导出一次',
+      'warning'
+    );
+    expect(controller.failure).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ code: 'commit_graph_corrupted' })
+    );
+    expect(controller.task?.context.taskId).toBe('task-1');
+  });
+
+  it('导出修改清单：当前分支自己的版本图损坏时整次失败、写明原因，不切走——切走就回不来了（ADMIN-US-234 AC#4、ADMIN-US-236）', async () => {
+    const storage = memoryStorage();
+    const failed = vi.fn();
+    const { workbench, controllers } = setup({ storage, download: vi.fn() });
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    const other = notedBranch('task-2', { unpushed: 1 });
+    new TaskLedger(storage).write(other.context, () => other);
+    await vi.waitFor(() => expect(workbench.state.pushable).toBe(1));
+    controller.task = { ...controller.task!, unpushed: 1 };
+    vi.spyOn(controller.database!.tree, 'exportCommits').mockRejectedValue(
+      Object.assign(new Error('graph'), { code: 'commit_graph_corrupted', branchId: 'main', commitId: null })
+    );
+    await clickExport(failed, failed);
+    expect(failed).toHaveBeenCalledExactlyOnceWith('本机副本与云端对不上，需要重新载入');
+    expect(controller.switchBranch).not.toHaveBeenCalled();
   });
 
   it('库已打开、位置还没确定（载入结束到打开分支之间）时拉取按进行中停用：没有位置可以落回（ADMIN-US-230，pull.spec 刷新后立即拉取的竞态）', async () => {
@@ -3486,6 +3541,19 @@ describe('本机副本需要修复（ADMIN-US-236）', () => {
     expect(workbench.state.lastResult?.message).toBe(
       '拉取没有完成：本机副本与云端对不上，需要重新载入。可以再拉取一次'
     );
+  });
+
+  it('拉取的内容里有两条记录在唯一字段上重复：写明是哪种记录的哪个字段、修改还在与下一步，不说可以再拉取一次（ADMIN-US-232）', async () => {
+    const { workbench, controller } = await entered(['a'], 1);
+    await vi.waitFor(() => expect(workbench.state.action).toBe('pull'));
+    controller.pullMain.mockRejectedValueOnce(
+      new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key value'))
+    );
+    await workbench.state.pull();
+    const message = workbench.state.lastResult?.message;
+    expect(message).toMatch(/^拉取没有完成：有两条「.+」的「.+」重复，没有写进此设备，再试一次也没有用/);
+    expect(message).toMatch(/此设备上的修改都还在$/);
+    expect(message).not.toContain('duplicate key');
   });
 
   it('版本图损坏的就是当前分支：推送也停用并读出同一条原因，点了不推送；之后一次不拦分支的登记合并进来仍拦；切到别的分支推送不受它拦（AC#3 第三种）', async () => {

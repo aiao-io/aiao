@@ -44,6 +44,7 @@ import {
   type SchemaManifest,
   type Workspace
 } from '../model.js';
+import { schemaModel, type EntityModel } from '../schema.js';
 import { editTask } from './access.js';
 import { demandUploadFields } from './input.js';
 import { quotaGuard } from './quota.js';
@@ -488,19 +489,25 @@ async function mergeBlockers(
   return found;
 }
 
+/** 实体有一对一关联：它的外键描述里没有声明唯一，照关联种类算唯一（{@link RecordField.unique}）。 */
+const hasOneToOne = (entity: EntityModel): boolean =>
+  entity.fields.some(field => field.unique && !field.descriptor.unique);
+
 /**
- * 当前预览的 Admin 检查：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。两种情形照写附表的同一份算法
+ * 当前预览的 Admin 检查：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。三种情形照写附表的同一份算法
  * 当场算：
  * - 同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并，X9）；
- * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算。
+ * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算；
+ * - 清单里有一对一关联：早先的版本不查它的唯一，升级之前生成、还是当前的预览存着的「通过」不作数。
  */
 async function adminChecksNow(
   { options, context: { reads, partition }, facts }: BlockerScope,
   { pullId, candidateId, schemaVersion }: TeamCandidate
 ): Promise<readonly Check[]> {
-  const stored = options.checks === undefined ? await facts.checks(candidateId) : null;
-  if (stored !== null) return stored;
   const schema = await facts.schema(schemaVersion);
+  const settled = options.checks === undefined && !schemaModel(schema).entities.some(hasOneToOne);
+  const stored = settled ? await facts.checks(candidateId) : null;
+  if (stored !== null) return stored;
   const delta = await reads.readCandidateDelta(partition, pullId, candidateId);
   return adminChecksOf(reads, partition, schema, delta, options.checks);
 }

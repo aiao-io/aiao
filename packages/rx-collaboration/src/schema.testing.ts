@@ -63,7 +63,7 @@ export function recordKeys(manifest: SchemaManifest, row: DataRow): RecordKey[] 
   for (const field of entity.fields) {
     const value = row.fields[field.name];
     if (isMissing(value)) continue;
-    if (field.descriptor.unique)
+    if (field.unique)
       keys.push({
         kind: 'unique',
         entity: entity.entity,
