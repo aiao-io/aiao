@@ -599,6 +599,23 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     this.rx.dispatchEvent(event);
   }
 
+  /**
+   * 在当前事务提交之前再跑一步（重放时推迟重建的唯一索引）。
+   *
+   * @param step - 要执行的一步
+   * @throws {@link AiaoRxAdapterPGliteError} 在适配器自身上调用时
+   *
+   * @remarks
+   * 只在事务门面（{@link PGliteTransactionExecutor.adapter}）上有意义，门面把它登记到所属事务；
+   * 适配器自身没有「当前事务」可言。
+   *
+   * @internal
+   */
+  runBeforeCommit(step: () => Promise<void>): void {
+    void step;
+    throw new AiaoRxAdapterPGliteError('runBeforeCommit 只能在事务门面上调用');
+  }
+
   /** 在一个事务里保存多个实体：新实体插入，已有实体更新，主键重复时报错。 */
   async saveMany<T extends EntityType>(entities: InstanceType<T>[]): Promise<InstanceType<T>[]> {
     if (!entities || entities.length === 0) return [];
@@ -1183,6 +1200,7 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
         // 执行事务函数
         // 传 executor：持有它才算「在本事务内」。既有的零参回调不受影响。
         const res = await transactionFun(executor);
+        await executor.settleBeforeCommit();
 
         return res as Awaited<ReturnType<T>>;
       });

@@ -11,10 +11,13 @@ import { AiaoRx, AiaoRxBranch, AiaoRxChange, SyncType } from '@aiao/rx';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
 import {
+  isForkPointDangling,
   isForkPointLineageRewritten,
+  moveCommitForkPoint,
   readCommitForkPoint,
   recordCommitForkPoint
 } from '../../commit/commit-fork-point.js';
+import { Commit } from '../../commit/commit.entity.js';
 import { aiaoRxPluginWorkingTree } from '../../plugin.js';
 import { createMockAdapter } from '../fixtures/test-db-setup.js';
 import { createCommitGraphProbe, type CommitGraphProbe } from './fixtures/commit-graph-probe.js';
@@ -209,5 +212,71 @@ describe('isForkPointLineageRewritten', () => {
     changeOf(6).revertChangeId = null;
 
     await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
+  });
+});
+
+describe('isForkPointDangling', () => {
+  const forkPointOf = (branchId: string, changeId: number | null): CommitForkPoint => {
+    const row = entityManager.instantiate(CommitForkPoint);
+    Object.assign(row, { id: 'commit-1', branchId, changeId, revertedCount: 0, maxRevertChangeId: null });
+    return row;
+  };
+
+  it('分支与它名下的那条变更都在：没指空；那条变更后来被回滚也不算', async () => {
+    seedLineage();
+
+    await expect(isForkPointDangling(probe.executor, forkPointOf('feature', 7))).resolves.toBe(false);
+    await expect(isForkPointDangling(probe.executor, forkPointOf('feature', 8))).resolves.toBe(false);
+  });
+
+  it('分支不在库里：指空', async () => {
+    seedLineage();
+
+    await expect(isForkPointDangling(probe.executor, forkPointOf('gone', 7))).resolves.toBe(true);
+    await expect(isForkPointDangling(probe.executor, forkPointOf('gone', null))).resolves.toBe(true);
+  });
+
+  it('同名分支重建过，那条变更已经不在它名下：指空', async () => {
+    seedLineage();
+
+    await expect(isForkPointDangling(probe.executor, forkPointOf('feature', 5))).resolves.toBe(true);
+    // 编号还在、但属于别的分支，同样不是原来那一条
+    await expect(isForkPointDangling(probe.executor, forkPointOf('feature', 6))).resolves.toBe(true);
+  });
+
+  it('没有变更可查：分支建得比提交还晚就是重建的那一条', async () => {
+    seedLineage();
+    const commit = entityManager.instantiate(Commit);
+    Object.assign(commit, { id: 'commit-1', createdAt: new Date(Date.UTC(2026, 5, 2)) });
+    probe.seed(Commit, [commit]);
+    const feature = (probe.rowsOf(AiaoRxBranch) as AiaoRxBranch[])[1];
+
+    Object.assign(feature, { createdAt: new Date(Date.UTC(2026, 5, 1)) });
+    await expect(isForkPointDangling(probe.executor, forkPointOf('feature', null))).resolves.toBe(false);
+    Object.assign(feature, { createdAt: new Date(Date.UTC(2026, 5, 3)) });
+    await expect(isForkPointDangling(probe.executor, forkPointOf('feature', null))).resolves.toBe(true);
+  });
+});
+
+describe('moveCommitForkPoint', () => {
+  it('改的是原来那一行，回滚状态按新位置的谱系重算', async () => {
+    seedLineage();
+    const row = entityManager.instantiate(CommitForkPoint);
+    Object.assign(row, { id: 'commit-1', branchId: 'gone', changeId: 99, revertedCount: 5, maxRevertChangeId: 98 });
+    probe.seed(CommitForkPoint, [row]);
+
+    await moveCommitForkPoint(probe.executor, row, { branchId: 'feature', changeId: 7 });
+
+    expect(probe.rowsOf(CommitForkPoint)).toEqual([
+      expect.objectContaining({
+        id: 'commit-1',
+        branchId: 'feature',
+        changeId: 7,
+        revertedCount: 1,
+        maxRevertChangeId: 20
+      })
+    ]);
+    await expect(isForkPointLineageRewritten(probe.executor, row)).resolves.toBe(false);
+    await expect(isForkPointDangling(probe.executor, row)).resolves.toBe(false);
   });
 });

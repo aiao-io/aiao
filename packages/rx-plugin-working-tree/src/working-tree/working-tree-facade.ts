@@ -57,6 +57,7 @@ import {
   type CommitExportOptions,
   type CommitExportPage
 } from '../commit/commit-exchange.js';
+import { moveCommitForkPoint } from '../commit/commit-fork-point.js';
 import { assertCommitGraphIntact, latchBranchCorruption } from '../commit/commit-graph-guard.js';
 import { readCommitLogPage, type CommitLogOptions, type CommitLogPage } from '../commit/commit-log.js';
 import { ENABLE_MIGRATION_OPERATION_ID, runEnableMigration } from '../commit/enable-migration.js';
@@ -78,6 +79,7 @@ import {
   type CommitOptions,
   type CommitResult
 } from './commit-command.js';
+import type { CommitPositionScope } from './commit-position.js';
 import { buildDatabaseVersionedDomain, businessEntitiesOf } from './database-versioned-domain.js';
 import { readWorkingTreeDiff, type WorkingTreeDiff, type WorkingTreeDiffOptions } from './diff.js';
 import {
@@ -155,6 +157,18 @@ const importEnvironmentOf = (rx: AiaoRx, adapter: LocalAiaoRxAdapter): CommitImp
   domain: buildDatabaseVersionedDomain(adapter, rx.config.entities, rx.entitySync),
   businessEntities: businessEntitiesOf(rx.config.entities),
   entitySync: rx.entitySync
+});
+
+/**
+ * 在变更日志上按数据找一个提交的位置时要用的两份清单；版本化域与导入同一个构造函数，理由见 {@link importEnvironmentOf}。
+ *
+ * @param rx - 宿主实例
+ * @param adapter - 这一笔受管事务用的那个适配器
+ * @returns 见 {@link CommitPositionScope}
+ */
+const commitPositionScopeOf = (rx: AiaoRx, adapter: LocalAiaoRxAdapter): CommitPositionScope => ({
+  domain: buildDatabaseVersionedDomain(adapter, rx.config.entities, rx.entitySync),
+  codec: createCommitWriteContext(adapter).codec
 });
 
 /**
@@ -694,8 +708,8 @@ export class WorkingTreeManager {
     commitId: string,
     options?: WorkingTreeBranchFromCommitOptions
   ): Promise<WorkingTreeBranchFromCommitCheck> {
-    return this.runEnabled(async executor => {
-      const plan = await planBranchFromCommit(executor, commitId, options);
+    return this.runEnabled(async (executor, adapter) => {
+      const plan = await planBranchFromCommit(executor, commitPositionScopeOf(this.#rx, adapter), commitId, options);
       return plan.ok ? { ok: true } : plan;
     });
   }
@@ -729,21 +743,22 @@ export class WorkingTreeManager {
     commitId: string,
     options?: WorkingTreeBranchFromCommitOptions
   ): Promise<WorkingTreeCreateBranchFromCommitResult> {
-    const precheck = await this.runEnabled(async executor => {
+    const precheck = await this.runEnabled(async (executor, adapter) => {
       assertUsableBranchId(branchId);
       await assertBranchIdFreeLocally(executor, branchId);
-      return planBranchFromCommit(executor, commitId, options);
+      return planBranchFromCommit(executor, commitPositionScopeOf(this.#rx, adapter), commitId, options);
     });
     if (!precheck.ok) return precheck;
     await assert_branch_id_free_on_remote(this.#rx.versionManager, branchId);
-    const result = await this.runEnabled(async executor => {
+    const result = await this.runEnabled(async (executor, adapter) => {
       await assertBranchIdFreeLocally(executor, branchId);
-      const plan = await planBranchFromCommit(executor, commitId, options);
+      const plan = await planBranchFromCommit(executor, commitPositionScopeOf(this.#rx, adapter), commitId, options);
       if (!plan.ok) return plan;
+      if (plan.dangling) await moveCommitForkPoint(executor, plan.dangling, plan.position);
       const branch = await write_new_branch(this.#rx, executor, {
         branchId,
-        parentId: plan.forkPoint.branchId,
-        fromChangeId: plan.forkPoint.changeId,
+        parentId: plan.position.branchId,
+        fromChangeId: plan.position.changeId,
         fromCommitId: commitId
       });
       return { ok: true as const, branch };

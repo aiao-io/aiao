@@ -90,6 +90,13 @@ export class ItemRevision extends EntityBase {}
 - A duplicate primary key (including one that also hits a unique index containing the primary key), or a violation of a unique index declared with an expression, a generated column, `method` or `dialects`, still throws the raw database error (PG `23505` / SQLite `UNIQUE constraint failed`). So does running SQL directly.
 - When one write violates several constraints at once, the database reports only one, and the two backends pick differently. For example, inserting the same record twice reports the primary key on PG and the unique field on SQLite.
 
+### Handing over a unique value
+
+A handover is when records pass the same unique value between them: renaming a record and creating a new one with the old name, renaming several records in a chain, or swapping the values of two records. Switching branches, merging, undo and redo, importing and restoring commits, and pulling all write the record that gives up a value before the one that takes it, so the batch goes in as long as the final state has no duplicates. For a swap, that one unique index is dropped and then rebuilt from its original definition in the same transaction.
+
+- An index that a composite foreign key references, or one declared with an expression or a generated column, cannot be dropped, so a swap on it throws `AiaoRxUniqueHandoverError`. Change one of the records to a temporary value and commit, then set the final values.
+- `saveMany()` only changes the order and never drops an index. Swapping values in one batch, or deleting a record and reusing its name in the same batch, still throws `AiaoRxUniqueViolationError`; save in two steps.
+
 ## Range exclusion
 
 "Equality columns + range dimensions": two rows exclude each other when all equality columns are equal and the ranges intersect in **every dimension**. This fits invariants such as "the effective periods of occurrences on the same line must not overlap":

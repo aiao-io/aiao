@@ -100,7 +100,7 @@ rx.adapter(
 
 ### 主线程 IndexedDB 的多连接写入
 
-使用 `vfs: 'idb'` 的主线程连接时，VFS 单次等待默认 250 毫秒，可用 `idbLockTimeout` 调整；到点时先向浏览器的锁管理器确认锁真被占着才放弃，主线程自己卡过这么久不算。写事务序幕遇到 `SQLITE_BUSY` 会依次退避 25、50、100、200、400、800、1200 毫秒，总退避上限 2775 毫秒。达到上限会抛出 `AiaoRxAdapterSqliteError`，`code` 为 `lock_timeout`，此时业务事务回调还没执行。`COMMIT` 遇到 `SQLITE_BUSY` 时事务仍开着，按同一组退避只重发 `COMMIT`，回调不重跑；用尽同样抛出 `lock_timeout`，整笔事务回滚。wa-sqlite 还会在 SQLite 执行层有限次重试 `SQLITE_BUSY`。
+使用 `vfs: 'idb'` 的主线程连接时，VFS 单次等待默认 250 毫秒，可用 `idbLockTimeout` 调整；到点时先向浏览器的锁管理器确认锁真被占着才放弃，主线程自己卡过这么久不算。写事务序幕遇到 `SQLITE_BUSY` 会依次退避 25、50、100、200、400、800、1200 毫秒，总退避上限 2775 毫秒；连同每次等锁的时间，整个过程超过 8 秒也不再重试。达到上限会抛出 `AiaoRxAdapterSqliteError`，`code` 为 `lock_timeout`，此时业务事务回调还没执行。`COMMIT` 遇到 `SQLITE_BUSY` 时事务仍开着，按同一组退避只重发 `COMMIT`，回调不重跑；用尽同样抛出 `lock_timeout`，整笔事务回滚。wa-sqlite 还会在 SQLite 执行层有限次重试 `SQLITE_BUSY`。
 
 仓库的读方法、`readQuery()` 与 `runInReadTransaction()` 不拿写锁：另一条连接的写事务进行中照样能读，读到的是已提交的数据（`idbLockPolicy: 'exclusive'` 除外，那时读写互斥）。只有对方正在提交的那一刻会撞锁，按同一组退避重来。
 

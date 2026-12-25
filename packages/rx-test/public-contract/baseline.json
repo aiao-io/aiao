@@ -52,7 +52,8 @@
     "exclusionFixtures": "array",
     "runCheckConstraintWriteBehaviorSuite": "function",
     "runConditionalUniqueWriteBehaviorSuite": "function",
-    "runExclusionWriteBehaviorSuite": "function"
+    "runExclusionWriteBehaviorSuite": "function",
+    "runUniqueWriteOrderSuite": "function"
   },
   "./encrypted": {
     "ENCRYPTED_SENTINELS": "array",

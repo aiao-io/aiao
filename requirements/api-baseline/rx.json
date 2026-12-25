@@ -386,6 +386,10 @@
         "kind": "type"
       },
       {
+        "name": "CurrentRowsReader",
+        "kind": "type"
+      },
+      {
         "name": "DateProperty",
         "kind": "type"
       },
@@ -1358,6 +1362,10 @@
         "kind": "type"
       },
       {
+        "name": "LiftedUniqueConstraint",
+        "kind": "type"
+      },
+      {
         "name": "LocalAiaoRxAdapter",
         "kind": "type"
       },
@@ -1523,6 +1531,10 @@
       },
       {
         "name": "ordersWritesForExclusion",
+        "kind": "value"
+      },
+      {
+        "name": "orderUniqueWrites",
         "kind": "value"
       },
       {
@@ -2526,6 +2538,10 @@
         "kind": "type"
       },
       {
+        "name": "AiaoRxUniqueHandoverError",
+        "kind": "both"
+      },
+      {
         "name": "AiaoRxUniqueViolationError",
         "kind": "both"
       },
@@ -2930,6 +2946,18 @@
         "kind": "value"
       },
       {
+        "name": "uniqueWriteFieldsOf",
+        "kind": "value"
+      },
+      {
+        "name": "UniqueWritePlan",
+        "kind": "type"
+      },
+      {
+        "name": "UniqueWriteStep",
+        "kind": "type"
+      },
+      {
         "name": "UnsupportedAiaoRxChangeVersionError",
         "kind": "both"
       },
@@ -3088,6 +3116,10 @@
       {
         "name": "WriteEntrance",
         "kind": "type"
+      },
+      {
+        "name": "writesUpdatesBeforeInserts",
+        "kind": "value"
       }
     ],
     "./testing": [

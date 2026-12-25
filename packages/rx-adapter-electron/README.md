@@ -270,7 +270,7 @@ SQLite 那支是**兜底分支**（「不是 handshake/open/version/close/mute �
 
 事务用 `BEGIN IMMEDIATE` 而非裸 `BEGIN`：后者延迟取锁，写锁要等到事务里第一条写语句才拿，撞锁于是发生在**事务中途**——那时已经读过一份快照，SQLite 要求整个事务回滚重来。`IMMEDIATE` 把取锁挪到起点，撞锁时事务还没开，重试就是无副作用地再发一次。
 
-撞锁后按指数退避重试，默认总预算 5 秒（盖住「另一个窗口正在跑一次系统 schema 迁移」这段最长持锁时间），超时报 `database_busy`。可用 host 的 `busyRetryBudgetMs` 调整。
+撞锁后按指数退避重试，默认总预算 5 秒（盖住「另一个窗口正在跑一次系统 schema 迁移」这段最长持锁时间），超时报 `database_busy`。可用 host 的 `busyRetryBudgetMs` 调整。适配器把 host 等过的时间算进自己的重试时限（8 秒），装不下再等一遍就直接交回 `database_busy`，默认配置下约 5 秒。
 
 读不抢写锁：仓库的读方法、`adapter.readQuery()` 与 `adapter.runInReadTransaction()` 开的是延迟事务，另一个窗口正在写时马上返回，读到的是已提交的数据。`adapter.query()`、`rawQuery()` 与 `transaction()` 收到什么语句都可能，不看语句，一律按写处理。
 

@@ -95,7 +95,7 @@ import { generate_sql } from './query/query_sql.js';
 import { SqliteRepository } from './repository/SqliteRepository.js';
 import { SqliteTreeRepository } from './repository/SqliteTreeRepository.js';
 import { SQLiteChangeType } from './sqlite-backend.interface.js';
-import { isSqliteBusy, openingReader, PRELUDE_BUSY_BACKOFF_MS, retryWhileSqliteBusy } from './sqlite-busy.js';
+import { isSqliteBusy, openingReader, retryWhileSqliteBusy, SqliteBusyBackoff } from './sqlite-busy.js';
 import type {
   RowId,
   SqliteChangeErrorEvent,
@@ -2217,7 +2217,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    *
    * @param client - 当前客户端
    * @param work - 事务里要做的事
-   * @throws {@link AiaoRxSystemMigrationLockError} 退避用尽仍拿不到独占锁时（一行未动）
+   * @throws {@link AiaoRxSystemMigrationLockError} 退避用尽或到总时限仍拿不到独占锁时（一行未动）
    *
    * @remarks
    * 每次开库都要走这里，开事务撞上别的连接占着的锁时退避重来（US-249）：`BEGIN EXCLUSIVE` 没拿到锁就没有事务，重发即可。
@@ -2344,8 +2344,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       // 只读的事务与封成只读之后（只读检出位，US-313）开延迟事务：`BEGIN IMMEDIATE` 要拿写锁，`query_only` 下连读事务都开不了
       const deferred = readOnly || this.#read_only_sealed;
       const beginSql = deferred ? 'BEGIN;' : ((await client.beginTransactionSql?.()) ?? 'BEGIN;');
-      // 序幕撞上同一个库文件另一条连接的写锁时回滚、退避重来（见 PRELUDE_BUSY_BACKOFF_MS）：此刻事务体还没执行、一行没写
-      for (let attempt = 0; ; attempt++) {
+      // 序幕撞上同一个库文件另一条连接的写锁时回滚、退避重来（见 SqliteBusyBackoff）：此刻事务体还没执行、一行没写
+      const backoff = new SqliteBusyBackoff();
+      for (;;) {
+        backoff.begin();
         try {
           await client.execute(beginSql);
           transactionMayBeActive = true;
@@ -2355,8 +2357,8 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           if (triggers.log_begin) await client.execute(triggers.log_begin);
           break;
         } catch (error: unknown) {
-          const delay = PRELUDE_BUSY_BACKOFF_MS[attempt];
           if (!isSqliteBusy(error)) throw error;
+          const delay = backoff.next(error);
           if (delay === undefined) throw this.transactionBusyError(error);
           if (transactionMayBeActive) await client.execute('ROLLBACK');
           transactionMayBeActive = false;
@@ -2434,10 +2436,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
   }
 
   /**
-   * 提交写事务；撞上写锁（`SQLITE_BUSY`）时按 {@link PRELUDE_BUSY_BACKOFF_MS} 退避，只重发 `COMMIT`（US-249）。
+   * 提交写事务；撞上写锁（`SQLITE_BUSY`）时用 {@link retryWhileSqliteBusy} 退避，只重发 `COMMIT`（US-249）。
    *
    * @param client - 事务所在的客户端（事务已开、事务体与收尾触发器都已执行）
-   * @throws 退避用尽时抛 {@link AiaoRxAdapterSqliteBase.transactionBusyError} 交回的错误；不是忙的错误原样抛出
+   * @throws 退避用尽或到总时限时抛 {@link AiaoRxAdapterSqliteBase.transactionBusyError} 交回的错误；不是忙的错误原样抛出
    *
    * @remarks
    * SQLite 的 `COMMIT` 报 `SQLITE_BUSY` 时事务仍开着，重发 `COMMIT` 即可，事务体不重跑。

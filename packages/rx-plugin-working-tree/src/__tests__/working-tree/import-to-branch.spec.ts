@@ -545,6 +545,10 @@ describe('快进链落在本库已有的提交上：在激活分支上提交过�
       maxRevertChangeId: null
     });
     scene.probe.seed(CommitForkPoint, [forkPoint]);
+    // 分叉点指着的那条变更还在激活分支名下：记录没指空，沿用
+    const change = scene.database.entityManager.instantiate(AiaoRxChange);
+    Object.assign(change, { id: 7, branchId: SCENE_BRANCH_ID, revertChangeId: null });
+    scene.probe.seed(AiaoRxChange, [change]);
     return scene;
   };
 
@@ -573,6 +577,20 @@ describe('快进链落在本库已有的提交上：在激活分支上提交过�
       (scene.probe.rowsOf(CommitForkPoint) as CommitForkPoint[]).map(row => ({ id: row.id, branchId: row.branchId }))
     ).toEqual([
       { id: L1, branchId: SCENE_BRANCH_ID },
+      { id: R2, branchId: TRUNK }
+    ]);
+  });
+
+  it('它已有的分叉点指空了（提交时所在的分支删掉过）：改指到目标分支上，不沿用', async () => {
+    const scene = sceneWithLocalL1(L1_UNITS);
+    scene.probe.rowsOf(AiaoRxChange).splice(0);
+
+    await importToTrunk(scene, [recordOf({ commitId: R2, parentIds: [L1] })]);
+
+    expect(
+      (scene.probe.rowsOf(CommitForkPoint) as CommitForkPoint[]).map(row => ({ id: row.id, branchId: row.branchId }))
+    ).toEqual([
+      { id: L1, branchId: TRUNK },
       { id: R2, branchId: TRUNK }
     ]);
   });

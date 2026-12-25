@@ -22,7 +22,7 @@
  * 而它在主线上的子 A 要到第三层才出现。不修正的话祖先排在了它的子前面。
  */
 
-import { getEntityMetadata } from '@aiao/rx';
+import { AiaoRxBranch, getEntityMetadata } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import type { CommitChangeUnitContent } from '../../commit/change-unit.js';
 import { resolveFirstParentReplayPath } from '../../commit/commit-ancestry.js';
@@ -34,6 +34,8 @@ import { Commit } from '../../commit/commit.entity.js';
 import { listCommits, loadCommitsByIds } from '../../commit/list-commits.js';
 import { buildCommitRows } from '../../commit/write-commit.js';
 import { planBranchFromCommit } from '../../working-tree/branch-from-commit.js';
+import type { CommitPositionScope } from '../../working-tree/commit-position.js';
+import { buildDatabaseVersionedDomain } from '../../working-tree/database-versioned-domain.js';
 import { restoreWorkingTree, type WorkingTreeRestoreResult } from '../../working-tree/restore-command.js';
 import { selectRestoreReplayPath } from '../../working-tree/restore-precheck.js';
 import {
@@ -94,6 +96,12 @@ const mergedScene = (): WorkingTreeScene => {
   seed(scene, 'M', ['C', 'S1'], 5);
   return scene;
 };
+
+/** 分叉点没指空时用不到；形状照真实的给 */
+const positionScopeOf = (scene: WorkingTreeScene): CommitPositionScope => ({
+  domain: buildDatabaseVersionedDomain(scene.adapter, scene.database.config.entities, scene.database.entitySync),
+  codec: scene.context.codec
+});
 
 const idsOf = (commits: readonly { readonly id: string }[]): string[] => commits.map(commit => commit.id);
 
@@ -243,15 +251,20 @@ describe('从提交建分支：可达性走全部父链，数据由分叉点给�
       maxRevertChangeId: null
     });
     scene.probe.seed(CommitForkPoint, [forkPoint]);
+    // 分支先于提交建立；布景默认的建立时间是此刻，比手写的提交时间还晚，会被认成删掉之后重建的同名分支
+    Object.assign(scene.probe.rowsOf(AiaoRxBranch)[0], { createdAt: new Date(Date.UTC(2026, 9, 1)) });
 
-    expect(await planBranchFromCommit(scene.probe.executor, 'S1')).toMatchObject({ ok: true });
+    expect(await planBranchFromCommit(scene.probe.executor, positionScopeOf(scene), 'S1')).toMatchObject({ ok: true });
   });
 
   it('导入进来、只作为侧枝入库的提交没有分叉点：fork_point_unknown，而不是 unreachable_target', async () => {
     const scene = mergedScene();
 
-    expect(await planBranchFromCommit(scene.probe.executor, 'S1')).toEqual({ ok: false, reason: 'fork_point_unknown' });
-    expect(await planBranchFromCommit(scene.probe.executor, 'nowhere')).toEqual({
+    expect(await planBranchFromCommit(scene.probe.executor, positionScopeOf(scene), 'S1')).toEqual({
+      ok: false,
+      reason: 'fork_point_unknown'
+    });
+    expect(await planBranchFromCommit(scene.probe.executor, positionScopeOf(scene), 'nowhere')).toEqual({
       ok: false,
       reason: 'unreachable_target'
     });

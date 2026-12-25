@@ -8,4 +8,5 @@ export { runConditionalUniqueWriteBehaviorSuite } from './conditional-unique.sui
 export { runExclusionWriteBehaviorSuite } from './exclusion.suite.js';
 export * from './fixtures.js';
 export * from './types.js';
+export { runUniqueWriteOrderSuite } from './unique-write-order.suite.js';
 export { runCheckConstraintWriteBehaviorSuite } from './write-behavior.suite.js';
