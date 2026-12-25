@@ -1,5 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["rx-model-angular-tools"],
   "name": "rx-model-angular",
   "prefix": "rx",
   "projectType": "library",
