@@ -172,6 +172,32 @@ describe('新建之后挪走，原来的上级已被别人删掉，中间夹着�
     await expectSettled(mine);
   });
 
+  it('两张表互相引用的新成员：一样', async () => {
+    const { mine, handOver } = await openShelves();
+    const [gone, team] = [await mine.create('Team', '甲组'), await mine.create('Team', '乙组')];
+    await mine.push();
+    const theirs = devices[1];
+    await theirs.pull();
+    await theirs.remove('Team', gone);
+    expect(await theirs.push()).toEqual(DONE);
+    const member = await mine.create('Member', '新成员', gone);
+    await handOver();
+    await mine.move('Member', member, team);
+    await expectPushedInTwo(mine, [`Member#${member} dependency`]);
+    expect(await serverRows(server)).toContain(`Member ${member} 新成员 < ${team}`);
+  });
+
+  it('删掉之后又用原来的 id 建在别处：不用留，一次就推完', async () => {
+    const { mine, k, l, handOver } = await openShelves();
+    const fresh = await mine.create('Book', '新书', k);
+    await handOver();
+    await mine.remove('Book', fresh);
+    await mine.create('Book', '新书', l, fresh);
+    expect(await mine.push()).toEqual({ failures: [], rejected: [`Book#${fresh} dependency`] });
+    expect(await serverRows(server)).toContain(`Book ${fresh} 新书 < ${l}`);
+    await expectSettled(mine);
+  });
+
   it('后来又删掉了它：什么都不用再发', async () => {
     const { mine, k, handOver } = await openShelves();
     const fresh = await mine.create('Shelf', '新书架', k);
