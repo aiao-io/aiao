@@ -450,7 +450,7 @@ function conflictNote(state: RowState): HTMLElement {
     state.draft ?
       '已被其他管理员修改，显示的是最新角色，你的操作没有生效；你的选择还在，核对后可以重新保存'
     : '已被其他管理员修改，显示的是最新角色，你的操作没有生效',
-    'text-xs text-warning-content bg-warning/20 rounded-field px-2 py-1'
+    'text-xs text-base-content bg-warning/20 rounded-field px-2 py-1'
   );
   note.setAttribute('role', 'status');
   note.dataset['testid'] = 'member-stale';

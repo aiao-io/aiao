@@ -184,7 +184,11 @@ export function mountWorkbenchSearch(host: HTMLElement, options: WorkbenchSearch
     if (availability.state === 'opening') return [line('search-opening', '正在打开工作台副本…')];
     if (availability.state === 'indexing') return [line('search-indexing', '正在为搜索建立索引，完成后即可搜索')];
     if (availability.state !== 'unavailable') return [];
-    const box = element('div', '', 'alert alert-warning alert-soft flex flex-wrap items-center gap-2 text-sm');
+    const box = element(
+      'div',
+      '',
+      'alert alert-warning alert-soft text-base-content flex flex-wrap items-center gap-2 text-sm'
+    );
     box.dataset['testid'] = 'search-unavailable';
     box.setAttribute('role', 'alert');
     const reason =

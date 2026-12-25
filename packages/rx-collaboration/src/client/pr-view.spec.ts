@@ -608,6 +608,12 @@ describe('提交历史按展开按需渲染', () => {
     expect(historyReads(requested)).toEqual([]);
     expect(reveal).not.toHaveBeenCalled();
   });
+  it('标题逐级往下：变更请求标题是二级，「版本历史」是三级，读屏按标题跳转时不缺一级', () => {
+    const root = expanded(setup()).draw();
+    const levels = [...root.querySelectorAll('h2, h3, h4')].map(node => [node.tagName, node.textContent]);
+    expect(levels[0]?.[0]).toBe('H2');
+    expect(levels).toContainEqual(['H3', '版本历史']);
+  });
   it('用户首次展开时通知重绘；已经展开或重复触发不会再通知', () => {
     const { draw, reveal } = expanded(setup());
     const item = details(draw(), key);

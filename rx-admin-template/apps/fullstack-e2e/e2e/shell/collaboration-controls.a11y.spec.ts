@@ -1,7 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { settleAnimations } from '../app/app-support.js';
+import { expect, test } from '@playwright/test';
 import { roleFixture } from '../fixtures.js';
+import { violations } from '../support/a11y.js';
 import {
   act,
   bilingual,
@@ -19,15 +18,6 @@ import { chooseItem, selectTrigger } from '../support/ui-sdk.js';
  * 协作界面的控件换成 ui-sdk 之后的 axe 走查（ADMIN-US-278 AC#8）：展开的下拉、模态对话框、开关与复选框各在真实的协作页面上扫一遍，
  * 零违规。三个 Playwright 项目跑同一份文件，带 `@bilingual` 标签的在英文项目里再跑一遍。
  */
-
-/** 扫描 `selector` 范围内的 axe 违规，读成「规则：元素」；先等弹层的入场动画结束，免得动画途中混灰的前景色报假的对比度违规。 */
-async function violations(page: Page, selector: string): Promise<string[]> {
-  await settleAnimations(page);
-  const results = await new AxeBuilder({ page }).include(selector).analyze();
-  return results.violations.map(
-    violation => `${violation.id}: ${violation.nodes.map(node => node.target.join(' ')).join(', ')}`
-  );
-}
 
 /** 成员表里一名成员的那一行（选择器，axe 的扫描范围用）。 */
 const memberRow = (id: string) => `[data-testid="member-row"][data-member-id="${id}"]`;

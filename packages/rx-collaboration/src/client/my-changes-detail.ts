@@ -153,7 +153,7 @@ function fieldTable(fields: readonly FieldLine[], label: string, key: string): H
 }
 
 function fieldLine(line: FieldLine): HTMLElement {
-  const tr = element('tr', '', line.changed ? '' : 'text-base-content/60');
+  const tr = element('tr', '', line.changed ? '' : 'text-base-content/70');
   tr.dataset['testid'] = 'my-changes-field';
   tr.dataset['field'] = line.name;
   tr.dataset['changed'] = String(line.changed);

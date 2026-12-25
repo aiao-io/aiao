@@ -267,7 +267,7 @@ function incomingGroup(tab: HistoryTab, group: IncomingGroup): HTMLElement {
   node.setAttribute('role', 'group');
   node.setAttribute('aria-label', heading);
   node.dataset['group'] = group.kind;
-  node.append(element('div', heading, 'px-3 pt-1 text-[11px] font-medium text-base-content/60', true));
+  node.append(element('div', heading, 'px-3 pt-1 text-[11px] font-medium text-base-content/70', true));
   const list = element('ul', '', 'flex min-w-0 flex-col');
   list.append(...entries.map(entry => incomingRow(tab, entry, group.kind)));
   node.append(list);
@@ -535,7 +535,7 @@ function detailHeader(tab: HistoryTab, entry: Entry, content: CommitContent | un
     meta.append(mark);
   }
   if (!tab.timeline.loading && !tab.timeline.earlier && tab.incomingRead && !tab.timeline.entries.has(entry.id)) {
-    const outside = element('span', '这个版本不在当前分支的历史里', 'text-base-content/60');
+    const outside = element('span', '这个版本不在当前分支的历史里', 'text-base-content/70');
     outside.dataset['testid'] = 'history-outside';
     meta.append(outside);
   }

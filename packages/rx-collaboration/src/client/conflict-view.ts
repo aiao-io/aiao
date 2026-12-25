@@ -35,7 +35,9 @@ import {
   checkbox,
   element,
   modal,
+  showToned,
   tableFrame,
+  toned,
   userElement,
   withUserContent,
   type BadgeTone
@@ -419,7 +421,7 @@ export class ConflictPanel {
     part.stateBadge.replaceWith(next);
     part.stateBadge = next;
     if (part.error) {
-      part.error.textContent = error === undefined ? '' : tx(error);
+      showToned(part.error, 'error', error === undefined ? '' : tx(error));
       part.error.hidden = error === undefined;
     }
     if (part.control && error !== undefined) part.control.setAttribute('aria-invalid', 'true');
@@ -674,11 +676,11 @@ export class ConflictPanel {
     const { total, rows } = relationImpact(this.input.schema, this.input.records, item.conflict.recordId);
     if (!total) return null;
     const model = schemaModel(this.input.schema);
-    const box = element('div', '', 'ms-6 space-y-1 text-xs text-warning');
+    const box = element('div', '', 'ms-6 space-y-1 text-xs');
     box.dataset['testid'] = 'conflict-impact';
     const list = element('ul', '', 'list-disc ps-4');
     for (const [id, row] of rows) list.append(userElement('li', titleOf(model.entity(row.entity), id, row)));
-    box.append(element('p', tx('删除后仍有 {v0} 条记录关联到它：', { v0: total }), '', true), list);
+    box.append(toned('p', tx('删除后仍有 {v0} 条记录关联到它：', { v0: total }), 'warning'), list);
     return box;
   }
 
@@ -688,7 +690,7 @@ export class ConflictPanel {
     if (!target) return null;
     const key = item.conflict.key;
     const box = element('div', '', 'ms-6 space-y-1.5');
-    const errorNode = element('p', error ?? '', 'text-xs text-error');
+    const errorNode = toned('p', error === undefined ? '' : tx(error), 'error', 'text-xs');
     errorNode.id = `${this.prefix}-error-${this.items.indexOf(item)}`;
     errorNode.dataset['testid'] = 'conflict-custom-error';
     errorNode.setAttribute('aria-live', 'polite');
