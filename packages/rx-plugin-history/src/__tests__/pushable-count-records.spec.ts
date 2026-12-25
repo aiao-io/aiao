@@ -24,9 +24,7 @@ type ChangeCountOptions = CountOptions<typeof AiaoRxChange, AiaoRxChangeRuleGrou
 
 /** 计数查询按 `groupBy` 区分：分组计数给事务数，普通计数给不在事务里的变更数 */
 const createHost = (counts: { standalone: number; transactions: number }) => {
-  const count = vi.fn(async (options: ChangeCountOptions) =>
-    options.groupBy ? counts.transactions : counts.standalone
-  );
+  const count = vi.fn((options: ChangeCountOptions) => of(options.groupBy ? counts.transactions : counts.standalone));
   const rx = {
     config: { entities: [User] },
     entitySync: createEntitySyncResolver({
@@ -37,15 +35,12 @@ const createHost = (counts: { standalone: number; transactions: number }) => {
     connected$: of(true),
     worktreeTableSet: WorktreeTableSet.MAIN,
     localAdapter$: of({
-      getRepository: vi.fn((entity: unknown) => {
-        if (entity === AiaoRxSync) return { find: vi.fn(async () => []) };
-        if (entity === AiaoRxChange) return { count };
-        return null;
-      })
+      getRepository: vi.fn((entity: unknown) => (entity === AiaoRxSync ? { find: vi.fn(async () => []) } : null))
     }),
     entityManager: {
       getRepository: vi.fn((entity: unknown) => {
         if (entity === AiaoRxBranch) return { findOne: vi.fn(() => of({ id: 'main', activated: true })) };
+        if (entity === AiaoRxChange) return { count };
         return null;
       })
     }

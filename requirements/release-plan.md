@@ -135,7 +135,6 @@ done
 - `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：撤销之后再保存、这次保存没写进持久存储时，重做栈照样清空；库里的作废标记等能写入之后再补。
 - `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：`mergeBranch({ deleteSource: true })` 已经删掉源分支、只是没写进持久存储时，结果是 `sourceDeleted: true` 并带着 `sourceDeleteError`。以前有 `sourceDeleteError` 就表示没删成；现在删没删成只看 `sourceDeleted`。
 - `@aiao/rx-plugin-history`：合并成功之后，`MergeBranchCommitEvent` 的监听器抛错时，不再补派 `MergeBranchFailedEvent`。错误仍从 `mergeBranch()` 抛出，但合并已经生效，不要再合一次。各后端都一样。
-- `@aiao/rx-plugin-history`：推送刚完成就又改一条时，待推数 `pushableCount$` 与待推清单 `pushableHistories$` 会及时刷新；以前会停在旧值，靠它们启用的推送按钮一直禁用，修改本身没有丢。
 - `@aiao/rx-plugin-sync`：在分支上拉取时，两次读取之间提交的祖先分支变更不再漏掉。`0.0.30`、`0.0.31` 有这个问题，已经漏掉的变更升级后不会自动补回。请求数的变化只涉及逐分支读取的拉取：`pullRepository()`、按条件同步的实体、按分区增量拉取、装了工作树插件时第一次切到只拉过元数据的远端分支，以及没有实现 `pullChangesBatch()` 的自定义适配器。它们在分支上拉到新变更时，每个仓库（或分区）每取一页至多发 `2 × 分支数 - 1` 个请求，以前是分支数，分支数含当前分支与它的各级上级分支；在 `main` 上，或没有新变更时不变。用 Supabase 适配器整库 `pull()` 时，其余实体仍合在批量请求里，不受影响。自定义远端适配器的 `pullChangesBatch` 如果按分支拆成几次请求，要自己补上几次读取之间的提交；同步的读请求要走主库（[评审记录](reviews/rx-plugin-sync/RV-01a2a71c4c817766920574732d952511-ancestor-pull-snapshot.md)）。
 - `@aiao/rx-plugin-sync`（修复本地数据出错）：在新建的分支上第一次拉取，接着父分支当时的进度拉，不再把全部变更从头重拉。以前重拉会造成三种错，`0.0.30`、`0.0.31` 都有，没启用工作树的项目也会遇到前两种：本机改过、已经推送的值，被别人更早的值盖回去；远端已经删掉的记录留在本地；启用了工作树的，已提交的记录又记成新增，之后重放报 `WorkingTreeReplayCorruptionError`。错的只是这台设备的数据，不会推送到远端。
 - 同上，升级之后：旧版本建好、还没拉取过的分支，下一次拉取时自动接上进度，在上面推送过的也一样。已经在新分支上拉取过、数据已经错了的，不会自动恢复，在那条分支上也不要提交或放弃那些多出来的「新增」：放弃会删掉本来就有的记录。先推送没推的改动，再换一个新库重新拉取；本地的提交历史不会带过去。
