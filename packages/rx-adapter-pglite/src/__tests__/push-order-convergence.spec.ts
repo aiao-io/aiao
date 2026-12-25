@@ -29,7 +29,7 @@ import {
 } from './push-order-fixture.js';
 import type { ReferenceServer } from './reference-sql-remote-fixture.js';
 
-type EntityName = Exclude<AnyEntityName, 'Card' | 'Plan' | 'Item'>;
+type EntityName = Exclude<AnyEntityName, 'Card' | 'Album' | 'Plan' | 'Item'>;
 
 /** 上级是哪张表；删上级时这一行怎么办 */
 const PARENTS = {

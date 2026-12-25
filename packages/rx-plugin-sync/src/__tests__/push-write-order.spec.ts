@@ -311,22 +311,16 @@ describe('先删还是后删', () => {
     expect(arrange(log, OrderFolder, OrderNote)).toEqual([['删 旧'], ['改 便签']]);
   });
 
+  // 等它离开再删，会让「删掉照片、里面也有一个照片」每次都停在唯一冲突：里层要用的名字正占在外层身上
   it.each([
     ['空值也算重复的唯一索引里有它', 'folderId'],
+    ['空值不算重复的唯一索引里有它', 'sourceId'],
     ['改成默认值，唯一索引里有它', 'originId'],
     ['唯一索引的条件看它', 'boxId']
-  ])('外键是 SET NULL、SET DEFAULT，但%s：先删上级会撞名，等它离开再删', (_, field) => {
+  ])('外键是 SET NULL、SET DEFAULT，%s：一样不用等', (_, field) => {
     const log = new Log()
       .now('卡片', { title: '说明', owner: '甲' })
       .edit(OrderCard, '卡片', { [field]: '旧' }, { [field]: '新' })
-      .remove(OrderFolder, '旧');
-    expect(arrange(log, OrderFolder, OrderCard)).toEqual([['改 卡片'], ['删 旧']]);
-  });
-
-  it('外键是 SET NULL，唯一索引里有它、空值不算重复：不用等', () => {
-    const log = new Log()
-      .now('卡片', { title: '说明' })
-      .edit(OrderCard, '卡片', { sourceId: '旧' }, { sourceId: '新' })
       .remove(OrderFolder, '旧');
     expect(arrange(log, OrderFolder, OrderCard)).toEqual([['删 旧'], ['改 卡片']]);
   });
@@ -880,6 +874,16 @@ describe('变更很多时不逐行比', () => {
       return reads;
     };
     expect(readsOf(2000) / readsOf(500)).toBeLessThan(6);
+  });
+
+  it('有唯一字段的表，同一行攒了二十万次改动：排得完，还是一条', { timeout: 60_000 }, () => {
+    const log = new Log();
+    for (let index = 0; index < 200_000; index += 1) log.edit(OrderShelf, '甲', { note: index }, { note: index + 1 });
+    const steps = arrangePushSteps(log.tables(OrderShelf), ['main']);
+    const entries = steps.flatMap(step => [...step.entries.values()].flat());
+    expect(entries.map(({ actionKind, action }) => [actionKind, action.patch])).toEqual([
+      ['updates', { note: 200_000 }]
+    ]);
   });
 
   it('同一个名字接连换手：对半切，不是一次只切下一小段', () => {

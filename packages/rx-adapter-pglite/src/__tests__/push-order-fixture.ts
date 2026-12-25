@@ -2,13 +2,14 @@
  * @fileoverview 推送次序的用例共用的实体与设备：每台设备一个真实的 PGlite 库，远端是装了参考 SQL 的另一个 PGlite 库。
  *
  * @remarks
- * 六组实体，外键动作与唯一约束各不相同：
+ * 七组实体，外键动作与唯一约束各不相同：
  *
  * - 文件夹自己套自己（`CASCADE`），下面挂文件（`CASCADE`）、任务（`RESTRICT`）、便签（`SET NULL`），
  *   还有卡片（`SET NULL`，同一个文件夹下不能重名，不在文件夹里的几张也不能）；
  * - 小组与成员互相引用：小组有组长（可空），成员属于小组（`CASCADE`）；
  * - 书架名字唯一，可以套书架，下面放书（都是 `CASCADE`）；
  * - 目录同一个上级下面不能重名，可以套目录（`CASCADE`）；
+ * - 相册同一个上级下面不能重名，最外层的也不能，可以套相册（`SET NULL`）；
  * - 方案生效的不能重名、没生效的随意，下面有条目（`CASCADE`）。
  */
 import {
@@ -132,6 +133,17 @@ class Book extends EntityBase {}
 class Tree extends EntityBase {}
 
 @Entity({
+  name: 'Album',
+  properties: [title],
+  indexes: [{ name: 'album_title', properties: ['parentId', 'title'], unique: true, normalized: true }],
+  relations: [
+    parentOf('parent', 'Album', 'children', OnDeleteAction.SET_NULL),
+    childrenOf('children', 'Album', 'parent')
+  ]
+})
+class Album extends EntityBase {}
+
+@Entity({
   name: 'Plan',
   properties: [title, { name: 'active', type: PropertyType.boolean, nullable: true }],
   indexes: [
@@ -168,6 +180,10 @@ const TABLES: readonly ReferenceTable[] = [
   { entity: 'Shelf', columns: `title text UNIQUE, ${reference('parentId', 'Shelf', 'CASCADE')}` },
   { entity: 'Book', columns: `title text, ${reference('shelfId', 'Shelf', 'CASCADE')}` },
   { entity: 'Tree', columns: `title text, ${reference('parentId', 'Tree', 'CASCADE')}, UNIQUE ("parentId", title)` },
+  {
+    entity: 'Album',
+    columns: `title text, ${reference('parentId', 'Album', 'SET NULL')}, UNIQUE NULLS NOT DISTINCT ("parentId", title)`
+  },
   { entity: 'Plan', columns: 'title text, active boolean' },
   { entity: 'Item', columns: `title text, ${reference('planId', 'Plan', 'CASCADE')}` }
 ];
@@ -180,11 +196,11 @@ const CONSTRAINTS = `
 const PARENT_FIELD = {
   ...{ Folder: 'parentId', File: 'folderId', Task: 'folderId', Note: 'folderId', Card: 'folderId' },
   ...{ Team: 'leadId', Member: 'teamId', Shelf: 'parentId', Book: 'shelfId' },
-  ...{ Tree: 'parentId', Plan: 'active', Item: 'planId' }
+  ...{ Tree: 'parentId', Album: 'parentId', Plan: 'active', Item: 'planId' }
 } as const;
 export type EntityName = keyof typeof PARENT_FIELD;
 export const ENTITY_NAMES = Object.keys(PARENT_FIELD) as EntityName[];
-const ENTITIES = [Folder, File, Task, Note, Card, Team, Member, Shelf, Book, Tree, Plan, Item];
+const ENTITIES = [Folder, File, Task, Note, Card, Team, Member, Shelf, Book, Tree, Album, Plan, Item];
 
 /** 上级的 id；方案是生效没有 */
 type Parent = string | boolean | null;
