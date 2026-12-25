@@ -4422,12 +4422,16 @@ export class CollaborationController extends EventTarget {
     return !!snapshot.members.find(m => m.id === userId)?.permissions.includes('edit');
   }
   /**
-   * 跟随时重新定位置（ADMIN-US-250 的跟随方）：同 {@link locateOrGate} 的位置自检，主干镜像上有本机修改时起遮罩并交回 null（不停到任何
-   * 分支上），其余错误照常抛出。
+   * 跟随时关库重开、重新定位置（ADMIN-US-250 的跟随方）：同 {@link locateOrGate} 的位置自检，主干镜像上有本机修改时起遮罩并交回 null
+   * （不停到任何分支上），其余错误照常抛出。
    */
   private async locateOrStrand(scope: SpaceScope, editable: boolean): Promise<TaskView | null> {
     try {
-      return await this.locateResolvingMirror(scope, { editable, lockStamp: this.confirmedStamp(scope) });
+      return await this.locateResolvingMirror(scope, {
+        editable,
+        lockStamp: this.confirmedStamp(scope),
+        reopen: true
+      });
     } catch (error) {
       if (!(error instanceof CollaborationError && error.code === 'mirror-dirty')) throw error;
       await this.strandOnMirror('mirror-write');
@@ -4468,7 +4472,6 @@ export class CollaborationController extends EventTarget {
     if (!user || !workspace) return this.changed();
     this.closeTask();
     this.changed();
-    await this.tasks.detach();
     const editable = this.editableIn(user.id);
     const epoch = ++this.generation;
     const view = await this.current(this.locateOrStrand({ userId: user.id, ...pick(workspace) }, editable), epoch);
@@ -4794,7 +4797,6 @@ export class CollaborationController extends EventTarget {
     // 平台不通知别的连接「当前分支已变」：本连接内存里的缓存与撤销会话仍是旧位置的，关库重开
     this.closeTask();
     this.changed();
-    await this.tasks.detach();
     const editable = this.editableIn(user.id);
     const epoch = ++this.generation;
     // 位置自检拦在主干镜像上时起遮罩、不停到任何分支上（ADMIN-US-236）

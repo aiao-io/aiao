@@ -566,6 +566,9 @@ export class TeamTasks {
    * @param options.editable 有编辑权（默认）；没有时只停在未命名的「主干」位置，不停在自己以前的分支上（ADMIN-US-249 AC#11）。
    * @param options.remote 云端登记的、我的分支（空间页投影）：找回的分支是其中一条时记为已登记（ADMIN-US-249）；默认没有。
    * @param options.localFirst 只打开已载入的本机副本，按缓存权限定位到已验证的分支。
+   * @param options.reopen 先关掉开着的团队库再打开（跟随另一个标签页、重新定位置，ADMIN-US-250）：本连接内存里的缓存与撤销会话还是旧位置的。
+   *   关库也在这一段独占段里，一轮到本页就占住锁、发出 `begin`：先关库再来拿锁，中间别的标签页没有遮罩，用户在那里点的下一步轮到拿锁时
+   *   却被这一段拒绝。不记条数：切走的那一页离开时已在它的独占段里记下（{@link TeamTasks.settleCount}）。
    */
   locate(
     scope: TeamScope,
@@ -575,9 +578,10 @@ export class TeamTasks {
       readonly editable?: boolean;
       readonly remote?: readonly RemoteTask[];
       readonly localFirst?: boolean;
+      readonly reopen?: boolean;
     } = {}
   ): Promise<TaskView> {
-    const { verified = true, editable = true, remote = [], localFirst = false } = options;
+    const { verified = true, editable = true, remote = [], localFirst = false, reopen = false } = options;
     demand(scope.userId === this.userId, 'locked', '账号不匹配');
     const stamp = verified ? (options.lockStamp ?? this.stamp(scope.userId)) : null;
     // 进入时排队、不按 `running` 拒绝（ADMIN-US-250 AC#14）：另一个标签页正在建工作分支时等它，随后停到同一个位置
@@ -586,6 +590,7 @@ export class TeamTasks {
       'enter',
       async () => {
         if (localFirst) demand(this.ledger.spaceLoaded(scope), 'offline', '首次进入需要联网');
+        if (reopen) await this.closeLibrary();
         const database = await this.attach(scope, localFirst);
         const canEdit = localFirst ? snapshotGrants(database).permissions.includes('edit') : editable;
         // 轻修复在中途被打断（ADMIN-US-236）：先做完或撤回，再照常定位置；做完了就记下（之后这次定位置出错也不丢），由控制器取走
@@ -2746,8 +2751,12 @@ export class TeamTasks {
    * （{@link TeamTasks.settleCount}）。库里的内容读不出来时照样关掉，本机记录留着先前记下的数。
    */
   private async closeCurrent(): Promise<void> {
+    if (this.current) await this.settleCount(this.current.scope).catch(() => undefined);
+    await this.closeLibrary();
+  }
+  /** {@link TeamTasks.closeCurrent} 的关库部分，不记条数。 */
+  private async closeLibrary(): Promise<void> {
     const database = this.current;
-    if (database) await this.settleCount(database.scope).catch(() => undefined);
     this.current = undefined;
     await database?.close();
     this.releaseOpenLock();

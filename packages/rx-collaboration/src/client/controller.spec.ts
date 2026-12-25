@@ -6009,10 +6009,12 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     // 切回：本页把库切回自己的位置，打开着的表单按切回之后的位置重新记下预期分支，另一个标签页随之跟随
     vi.mocked(renewEntityWriteExpectations).mockClear();
     await b.resolveMoved('back');
-    expect(b.gate).toBeNull();
+    // `moved` 遮罩撤了；另一个标签页随即占住锁跟随，中间不留空当，所以这时本页已是它的 busy 遮罩，跟随完才撤
+    expect(b.gate).toMatchObject({ reason: 'busy', operation: 'enter', remote: true });
     expect(await databases.of().currentBranch()).toBe(b.task!.branchId);
     expect(renewEntityWriteExpectations).toHaveBeenCalledExactlyOnceWith(b.tasks.database!.rx, { anyBranch: true });
     await vi.waitFor(() => expect(a.task?.nameSource).toBe('unnamed'));
+    await vi.waitFor(() => expect(b.gate).toBeNull());
   });
   it('本页已起 misplaced 遮罩时另一个标签页开始独占段：遮罩不被 busy 盖掉，跟随完之后放回，写明哪条记录存到了哪条分支（ADMIN-US-250 AC#9）', async () => {
     const locks = new MemoryLocks();
@@ -6047,6 +6049,39 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     );
     expect(restock).not.toBe(own);
   });
+  it.each([
+    ['切回原来的分支', (tab: CollaborationController) => tab.switchBranch('task')],
+    [
+      '拉取',
+      async (tab: CollaborationController) => {
+        await tab.refresh(true);
+        await tab.pullMain();
+      }
+    ]
+  ])(
+    '本页切走分支之后马上「%s」：另一个标签页跟随时不先读一遍库再起遮罩，本页要么被遮罩挡住、要么拿得到锁，不会点得到却按「另一个标签页正在进入工作台」失败（ADMIN-US-250 AC#1、AC#10）',
+    async (_step, next) => {
+      const { a, b, space, database, workbench } = await twoTabs();
+      await settled();
+      // 库的每次读取都要一点时间：数条数、定位置都是
+      const { diff, status } = database.tree;
+      const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+      vi.spyOn(database.tree, 'diff').mockImplementation(options => pause().then(() => diff(options)));
+      vi.spyOn(database.tree, 'status').mockImplementation(() => pause().then(() => status()));
+      // 点下之后先读团队页、再拿锁：点的时候没有遮罩，拿锁时另一页可能已经占着
+      vi.mocked(a.reader.team).mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 75));
+        return teamPageOf(teamSummary(space.state, alice));
+      });
+      await a.switchBranch(null);
+      // 用户点得到才点：等遮罩（有的话）撤掉
+      await settled();
+      await vi.waitFor(() => expect(a.gate).toBeNull());
+      await expect(next(a)).resolves.toBeUndefined();
+      await vi.waitFor(() => expect(b.task?.branchId).toBe(a.task!.branchId));
+      workbench.dispose();
+    }
+  );
   it('另一个标签页切走、本页有未保存的输入而没跟过去：不把那边的修改数记成这条分支的，退出确认照样列出它；切回之后照常重算（ADMIN-US-250，ADMIN-US-234）', async () => {
     const { a, b, database, ledger, storage, workbench } = await twoTabs();
     database.edit('one');
