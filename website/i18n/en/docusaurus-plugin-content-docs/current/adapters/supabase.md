@@ -832,7 +832,7 @@ const { data } = await client.rpc('rx_mutations', {
 
 Entity tables execute in the order `p_upserts` → `p_updates` → `p_deletes`. The returned object's `upserted` array contains the inserted rows; direct-write transactions (`p_skip_sync = false`) additionally contain the modified server rows, while push does not return modified rows. `updated` / `deleted` are counts; push also returns the change-id mapping, and with push receipts enabled additionally per-entity results.
 
-A batch in which a unique value changes hands can be written (since 0.0.32, after re-running `04-rx-utils-functions.sql`): creating a row under the old name after a rename or a delete, or a chain of renames. Rows that hit the unique constraint are set aside and retried once the rest of the batch is written, together with the rows that reference them. A push without such a handover takes no extra pass. The order of the change log is not affected.
+A batch in which a unique value changes hands can be written (since 0.0.32, after re-running `04-rx-utils-functions.sql`): creating a row under the old name after a rename or a delete, or a chain of renames. Rows that hit the unique constraint are set aside and retried once the rest of the batch is written, together with the rows that reference them. A push without such a handover takes no extra pass. If the old name has been released but the row that takes it over references a parent that is gone, only that row (and the rows that reference it) is rejected with `dependency`; the rest is written. The order of the change log is not affected.
 
 A batch that cannot be ordered fails as a whole with `23505`. Nothing is written, and the changes stay local, waiting to be pushed:
 
