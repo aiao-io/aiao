@@ -43,6 +43,7 @@ import { getAncestorBranchIds } from './branch-utils.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
+import { findOwnAhead, keepOwnLater, ownAmong, ownChangeReach } from './own-later-changes.js';
 import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
 import {
   appendActions,
@@ -370,10 +371,6 @@ async function pullBatchOnce(
   );
   allRemoteChanges = departures.changes;
 
-  // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
-  // 对不上就停，这一轮一行不写、水位线不动。什么都没交回时没有要证明出处的数据，不多打这一次远端。
-  if (allRemoteChanges.length > 0) await sm.verifyRemoteBackend();
-
   // 4. 按实体分组
   const changesByEntity = new Map<string, RemoteChange[]>();
   for (const change of allRemoteChanges) {
@@ -381,6 +378,24 @@ async function pullBatchOnce(
     if (!changesByEntity.has(key)) changesByEntity.set(key, []);
     changesByEntity.get(key)!.push(change);
   }
+
+  // 这一页之后本机对同一批行推过的变更：别人更早的值不能盖掉它们
+  const reach = await ownChangeReach(sm, branchIds);
+  const ownAhead = new Map<string, RemoteChange[]>();
+  for (const repo of [...orderedRepos, ...departures.joined]) {
+    const key = `${repo.namespace}:${repo.entity}`;
+    const request = {
+      changeRepo: localAdapter.getRepository(AiaoRxChange),
+      clientId: rx.context.clientId,
+      branchIds,
+      readAfter: (sinceId: number) => pullPage(repo, sinceId)
+    };
+    ownAhead.set(key, await findOwnAhead(request, changesByEntity.get(key) ?? []));
+  }
+
+  // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
+  // 对不上就停，这一轮一行不写、水位线不动。什么都没交回时没有要证明出处的数据，不多打这一次远端。
+  if (allRemoteChanges.length > 0) await sm.verifyRemoteBackend();
 
   // 5. 按拓扑顺序处理每个实体的变更
   let totalPulled = 0;
@@ -443,12 +458,15 @@ async function pullBatchOnce(
       // 压缩并应用他人的变更
       if (otherChanges.length > 0) {
         const localActions = createEmptyActions();
-        compactChanges(otherChanges, localActions);
+        const ahead = ownAhead.get(`${repo.namespace}:${repo.entity}`) ?? [];
+        const own = [...ownAmong(filteredChanges, otherChanges), ...ahead];
+        const replayed = keepOwnLater(otherChanges, own, reach);
+        compactChanges(replayed, localActions);
 
         const effectiveCount = countActions(localActions);
         totalCompacted += otherChanges.length - effectiveCount;
 
-        const actionEntries = createConflictActionEntries(otherChanges, localActions);
+        const actionEntries = createConflictActionEntries(replayed, localActions);
         const pendingLocalChanges = await queryPendingLocalChanges(
           changeRepo,
           repo.namespace,

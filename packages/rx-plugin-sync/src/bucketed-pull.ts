@@ -34,6 +34,7 @@ import {
 } from './bucketed-scope-cleanup.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { commitAndRecord, isStorageNotWritableError } from './committed-transaction.js';
+import { findOwnAhead, overlayOwnUpdates, ownChangeReach } from './own-later-changes.js';
 import { pullLineagePage } from './pull-ancestor-changes.js';
 import {
   countActions,
@@ -496,6 +497,7 @@ async function pullBucketScope(
     }
   }
 
+  const reach = await ownChangeReach(sm, branchIds);
   let cursor = progress.cursor;
   try {
     do {
@@ -507,7 +509,18 @@ async function pullBucketScope(
       tally.hasMore = prefetched?.hasMore ?? changes.length >= (options.limit ?? 1000);
       if (changes.length === 0) break;
 
-      if (!prefetched) await sm.verifyRemoteBackend();
+      // 这一页之后本机对同一批行推过的变更：别人更早的值不能盖掉它们。同一页里的不用管，这条路径连自己推的一起重放
+      const ownAhead = await findOwnAhead(
+        {
+          changeRepo: localAdapter.getRepository(AiaoRxChange),
+          clientId: sm.rx.context.clientId,
+          branchIds,
+          readAfter: sinceId =>
+            pullScopedAncestorChanges(remoteAdapter, sinceId, options.limit ?? 1000, scope, branchIds, filter)
+        },
+        changes
+      );
+      if (!prefetched || ownAhead.length > 0) await sm.verifyRemoteBackend();
       prefetched = undefined;
       progress = await applyScopedChanges(
         tally,
@@ -517,7 +530,7 @@ async function pullBucketScope(
         repoSync,
         scope,
         progress,
-        changes,
+        overlayOwnUpdates(changes, ownAhead, reach),
         filter,
         conflictResolver
       );

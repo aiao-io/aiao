@@ -43,6 +43,7 @@ import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph, type DependencyCycle, type DependencyGraph } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
+import { findOwnAhead, keepOwnLater, ownAmong, ownChangeReach } from './own-later-changes.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import { pullBatch } from './pull-batch.js';
 import {
@@ -658,6 +659,8 @@ async function pullSingleRepository(
   let lastRemoteChange: RemoteChange | undefined;
   const conflictResolver = options.conflictResolver ?? new LWWConflictResolver();
 
+  const reach = await ownChangeReach(sm, branchIds);
+
   // 使用最新值确定起始 ID
   let sinceId = lastPullRemoteChangeId ?? 0;
 
@@ -705,6 +708,22 @@ async function pullSingleRepository(
         break;
       }
 
+      // 这一页之后本机对同一批行推过的变更：别人更早的值不能盖掉它们
+      const ownAhead = await findOwnAhead(
+        {
+          changeRepo: localAdapter.getRepository(AiaoRxChange),
+          clientId: rx.context.clientId,
+          branchIds,
+          readAfter: afterId =>
+            pullAncestorBranchChanges(
+              remoteAdapter,
+              { namespace, entity, sinceId: afterId, limit: options.limit, filter: options.filter },
+              branchIds
+            )
+        },
+        remoteChanges
+      );
+
       // 入口那次核对之后可能已经隔了好几轮、好几个仓库：远端在这期间被重建，这一轮拉到的就是新库的一段，
       // 游标却按旧库的 id 往前推。落库之前再核对一次，对不上就停，这一轮一行不写、游标不动。
       await sm.verifyRemoteBackend();
@@ -732,12 +751,14 @@ async function pullSingleRepository(
 
         // 只对他人的变更执行压缩和应用
         if (otherChanges.length > 0) {
-          compactChanges(otherChanges, localActions);
+          const own = [...ownAmong(remoteChanges, otherChanges), ...ownAhead];
+          const replayed = keepOwnLater(otherChanges, own, reach);
+          compactChanges(replayed, localActions);
 
           const effectiveCount = countActions(localActions);
           totalCompacted += otherChanges.length - effectiveCount;
 
-          const actionEntries = createConflictActionEntries(otherChanges, localActions);
+          const actionEntries = createConflictActionEntries(replayed, localActions);
           const pendingLocalChanges = await queryPendingLocalChanges(
             txChangeRepo,
             namespace,

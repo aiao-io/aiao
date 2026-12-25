@@ -696,6 +696,41 @@ describe('bucketed pull', () => {
     expect(harness.progress.map(item => item.cursor)).toEqual([12]);
   });
 
+  it.each([
+    ['一页一条，只拉一页', 1, false],
+    ['一页一条，拉完', 1, true],
+    ['落在同一页', 10, true]
+  ])('先推后拉，%s：别人更早的值不盖掉本机后推的', async (_name, limit, fetchAll) => {
+    const before = row('item-1');
+    const theirs = { ...before, value: '别人的' };
+    const mine = { ...before, value: '我的' };
+    const harness = createHarness({
+      buckets: ['public'],
+      snapshotRows: { public: [before] },
+      snapshotPoint: 1,
+      changes: {}
+    });
+    await pull(harness, undefined, 10);
+    harness.entities[0]['value'] = '我的';
+    harness.changes.push({
+      ...createChange(50, 'item-1', 'UPDATE', { value: '我的' }),
+      remoteId: 3
+    } as never);
+    harness.repoSync.lastPushedChangeId = 50;
+    const log = [
+      createChange(2, 'item-1', 'UPDATE', { value: '别人的' }, before, theirs),
+      { ...createChange(3, 'item-1', 'UPDATE', { value: '我的' }, theirs, mine), localId: 50, clientId: 'client-test' }
+    ];
+    harness.adapter.pullBucketChanges.mockImplementation(async (sinceId: number, size: number) =>
+      log.filter(change => change.id > sinceId).slice(0, size)
+    );
+
+    await pull(harness, undefined, limit, fetchAll);
+
+    expect(harness.entities).toEqual([mine]);
+    expect(harness.progress.map(item => item.cursor)).toEqual([fetchAll ? 3 : 2]);
+  });
+
   it('退出分区时保留还没推送的离线编辑', async () => {
     const harness = createHarness({
       buckets: ['public', 'tenant:1'],

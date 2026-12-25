@@ -39,6 +39,13 @@ class EntryDoc extends EntityBase {
   declare title: string;
 }
 
+/** 两个字段：别人和自己改的不是同一个 */
+@Entity({ name: 'EntryCard', properties: [title, { name: 'note', type: PropertyType.string }] })
+class EntryCard extends EntityBase {
+  declare title: string;
+  declare note: string;
+}
+
 /** 按条件同步；`cleanupExpired()` 删掉的是不再满足这个条件的行 */
 @Entity({
   name: 'EntryMemo',
@@ -56,7 +63,7 @@ class EntryMemo extends EntityBase {
   declare title: string;
 }
 
-const ENTITIES = [EntryDoc, EntryMemo];
+const ENTITIES = [EntryDoc, EntryCard, EntryMemo];
 const instances: AiaoRx[] = [];
 afterEach(async () => {
   for (const rx of instances.splice(0)) await rx.disconnectAll();
@@ -425,6 +432,176 @@ describe('从已提交的分支分出来、第一次在上面拉取', () => {
     });
     await rx.syncManager.pull();
     expect((await tablesOf(rx)).map(row => row.entityId)).toContain(theirs);
+  });
+});
+
+describe('先推送、后拉取：落库后就是远端日志放完的结果', () => {
+  /** 推上去的变更照真实远端记进日志 */
+  const echoPushes = (script: RemoteScript): void => {
+    script.receipt = change => {
+      const remoteId = script.log.length + 1;
+      script.log.push({ ...change, id: remoteId, localId: change.id, clientId: 'me' } as never);
+      return { localId: change.id, status: 'applied', remoteId };
+    };
+  };
+
+  /** 一张卡片拉下来、提交；别人先改一次，自己没拉就改同一行并推上去 */
+  const pushedOver = async (
+    theirs: (script: RemoteScript, id: string) => void,
+    mine: (card: EntryCard) => Promise<unknown>
+  ) => {
+    const script = newScript();
+    const id = uuid();
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryCard, id, { title: '旧标题', note: '旧备注' });
+    await rx.syncManager.pull();
+    await commitAll(rx);
+    const head = await tablesOf(rx);
+    theirs(script, id);
+    const card = (await firstValueFrom(EntryCard.get(id as never))) as EntryCard;
+    await mine(card);
+    echoPushes(script);
+    await rx.syncManager.push();
+    return { rx, script, id, head, card };
+  };
+
+  const theirTitle = (script: RemoteScript, id: string): void =>
+    remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人的标题' }, { title: '旧标题' });
+  const myTitle = (card: EntryCard): Promise<unknown> => Object.assign(card, { title: '我的标题' }).save();
+
+  /** 卡片的行，与 HEAD 加条目重放的结果逐列相等 */
+  const cardsOf = async (rx: AiaoRx, head: ColdReplaySnapshot) => {
+    const actual = await tablesOf(rx);
+    const entries = await entriesOf(rx);
+    assertColdReplayInvariant({ head, entries: entries as never, actual });
+    return actual.map(({ fields }) => ({ title: fields['title'], note: fields['note'] }));
+  };
+
+  const pulls: [string, Entry][] = [
+    ['pull()', rx => rx.syncManager.pull()],
+    ['pull() 一页一条，只拉一页', rx => rx.syncManager.pull({ limit: 1 })],
+    ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryCard')],
+    [
+      'pullRepository() 一页一条',
+      rx => rx.syncManager.pullRepository('public', 'EntryCard', { limit: 1, fetchAll: true })
+    ]
+  ];
+
+  it.each(pulls)('%s：同一个字段，留自己后推的', async (_name, pull) => {
+    const { rx, head } = await pushedOver(theirTitle, myTitle);
+    await pull(rx);
+    expect(await cardsOf(rx, head)).toEqual([{ title: '我的标题', note: '旧备注' }]);
+  });
+
+  it.each(pulls)('%s：不同字段，两边的都在', async (_name, pull) => {
+    const { rx, head } = await pushedOver(
+      (script, id) => remoteWrite(script, 'UPDATE', EntryCard, id, { note: '别人的备注' }, { note: '旧备注' }),
+      myTitle
+    );
+    await pull(rx);
+    expect(await cardsOf(rx, head)).toEqual([{ title: '我的标题', note: '别人的备注' }]);
+  });
+
+  it.each(pulls)('%s：推完又改了还没推，没推的值不丢', async (_name, pull) => {
+    const { rx, head, card, script } = await pushedOver(theirTitle, myTitle);
+    await Object.assign(card, { title: '还没推的' }).save();
+    await pull(rx);
+    expect(await cardsOf(rx, head)).toEqual([{ title: '还没推的', note: '旧备注' }]);
+    await rx.syncManager.push();
+    expect(script.log.at(-1)?.patch).toMatchObject({ title: '还没推的' });
+  });
+
+  it.each(pulls)('%s：别人先删、自己后推修改，行没了', async (_name, pull) => {
+    const { rx, head } = await pushedOver(
+      (script, id) => remoteWrite(script, 'DELETE', EntryCard, id, null, { title: '旧标题', note: '旧备注' }),
+      myTitle
+    );
+    await pull(rx);
+    expect(await cardsOf(rx, head)).toEqual([]);
+  });
+
+  it.each(pulls)('%s：别人先改、自己后推删除，行没了', async (_name, pull) => {
+    const { rx, head } = await pushedOver(theirTitle, card => card.remove());
+    await pull(rx);
+    expect(await cardsOf(rx, head)).toEqual([]);
+  });
+
+  it('自己推完别人又改：留别人后改的', async () => {
+    const { rx, head, script, id } = await pushedOver(theirTitle, myTitle);
+    remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人又改的' }, { title: '我的标题' });
+    await rx.syncManager.pull();
+    expect(await cardsOf(rx, head)).toEqual([{ title: '别人又改的', note: '旧备注' }]);
+  });
+
+  it('sync()：先拉后推，本机没推的改动照冲突规则留下，再推上去', async () => {
+    const script = newScript();
+    const id = uuid();
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryCard, id, { title: '旧标题', note: '旧备注' });
+    await rx.syncManager.pull();
+    theirTitle(script, id);
+    echoPushes(script);
+    await myTitle((await firstValueFrom(EntryCard.get(id as never))) as EntryCard);
+    await rx.syncManager.sync();
+    await rx.syncManager.pull();
+    expect(await cardsOf(rx, [])).toEqual([{ title: '我的标题', note: '旧备注' }]);
+    expect(script.log.at(-1)?.patch).toMatchObject({ title: '我的标题' });
+  });
+
+  it('没推的改动输给别人（别人的时钟更快）：落成远端最后的样子', async () => {
+    const { rx, head, script, card } = await pushedOver(theirTitle, myTitle);
+    script.log[1].createdAt = new Date(Date.now() + 3_600_000);
+    await Object.assign(card, { title: '还没推的' }).save();
+    await rx.syncManager.pull();
+    expect(await cardsOf(rx, head)).toEqual([{ title: '我的标题', note: '旧备注' }]);
+  });
+
+  it.each(pulls)('%s：别人先删、自己后推重建，留重建的行', async (_name, pull) => {
+    const { rx, id } = await pushedOver(
+      (script, id) => remoteWrite(script, 'DELETE', EntryCard, id, null, { title: '旧标题', note: '旧备注' }),
+      async card => {
+        await card.remove();
+        await Object.assign(new EntryCard(), { id: card.id, title: '重建的', note: '新备注' }).save();
+      }
+    );
+    await pull(rx);
+    expect((await tablesOf(rx)).map(row => [row.entityId, row.fields['title']])).toEqual([[id, '重建的']]);
+  });
+
+  it('子分支上：分出来之后在 main 上推的不在这条分支里，不拿来盖', async () => {
+    const script = newScript();
+    const id = uuid();
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryCard, id, { title: '旧标题', note: '旧备注' });
+    await rx.syncManager.pull();
+    await commitAll(rx);
+    await rx.versionManager.createBranch('work');
+    theirTitle(script, id);
+    echoPushes(script);
+    await Object.assign((await firstValueFrom(EntryCard.get(id as never))) as EntryCard, {
+      title: 'main 上后推的',
+      note: 'main 上的备注'
+    }).save();
+    await rx.syncManager.push();
+    await commitAll(rx);
+    await rx.versionManager.switchBranch('work');
+    await rx.syncManager.pull();
+    expect((await tablesOf(rx)).map(({ fields }) => [fields['title'], fields['note']])).toEqual([
+      ['别人的标题', '旧备注']
+    ]);
+  });
+
+  it('回执对不上远端日志（远端重建过）：不挡别人的变更', async () => {
+    const { rx, head, script, id } = await pushedOver(theirTitle, myTitle);
+    const { changeRepository } = await rx.versionManager.getLocalRepositories();
+    const pushed = await changeRepository.find({
+      where: { combinator: 'and', rules: [{ field: 'remoteId', operator: '!=', value: null }] }
+    });
+    for (const change of pushed) await changeRepository.update(change, { remoteId: 5000 });
+    script.log.splice(1);
+    theirTitle(script, id);
+    await rx.syncManager.pull();
+    expect(await cardsOf(rx, head)).toEqual([{ title: '别人的标题', note: '旧备注' }]);
   });
 });
 
