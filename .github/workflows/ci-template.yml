@@ -1023,6 +1023,11 @@ jobs:
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:
+      # 自有 Mac 多是笔记本，没人用时会睡着：run 51724976782 里两台各停了 7～8 分钟，用例超时，其中一台随后掉线。
+      # 只在这个 job 期间挡住闲置睡眠（上限等于最长的 job 时限），job 结束时由 runner 收掉；合盖睡眠挡不住。
+      - name: Keep the Mac awake (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && runner.os == 'macOS' }}
+        run: nohup caffeinate -is -t 9000 > /dev/null 2>&1 &
       # 自有 Mac 有时几分钟连不上 github.com（run 51668181862：checkout 自带的 3 次重试在 4 分钟内全失败，用例没跑就判红），
       # 所以第一次失败先不判红，隔 2 分钟再拉一次；再失败才算失败。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
