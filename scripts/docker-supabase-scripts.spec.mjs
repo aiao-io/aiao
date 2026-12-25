@@ -309,18 +309,24 @@ test('supabase-ci-up.sh 在 Kong 一直不健康时报错退出，不把端口�
 });
 
 // Kong 复用到 PostgREST 的连接，自己空闲 60 秒才丢；PostgREST 空闲 30 秒起就会关。关的那一刻正好有 POST 走这条连接时，Kong 不能重发
-// （POST 不是幂等的），浏览器与夹具收到 502「An invalid response was received from the upstream server」。Kong 必须先丢。
+// （POST 不是幂等的），浏览器与夹具收到 502「An invalid response was received from the upstream server」。
+const kongService = async file => {
+  const compose = await readFile(join(repoRoot, file), 'utf8');
+  return compose.split(/^(?= {2}[\w-]+:$)/m).find(service => service.startsWith('  kong:\n'));
+};
+
+// CI 栈把空闲超时设成 20 秒后，自有 Mac 上仍在 16 秒内断过两次，所以干脆不复用：每个请求新开连接。
+test('docker/docker-compose.ci.yml 的 Kong 不复用到上游的连接，POST 不会撞上正在关闭的连接', async () => {
+  const kong = await kongService('docker/docker-compose.ci.yml');
+  const [, size] = kong.match(/^ {6}KONG_UPSTREAM_KEEPALIVE_POOL_SIZE: (\d+)$/m) ?? [];
+  assert.equal(size, '0', 'Kong 仍会复用到上游的连接');
+});
+
 const POSTGREST_IDLE_SECONDS = 30;
-for (const file of ['docker/docker-compose.ci.yml', 'rx-admin-template/deploy/local/docker-compose.yml']) {
-  test(`${file} 的 Kong 先于 PostgREST 丢掉空闲连接，POST 不会撞上正在关闭的连接`, async () => {
-    const compose = await readFile(join(repoRoot, file), 'utf8');
-    const kong = compose.split(/^(?= {2}[\w-]+:$)/m).find(service => service.startsWith('  kong:\n'));
-    const [, seconds] = kong.match(/^ {6}KONG_UPSTREAM_KEEPALIVE_IDLE_TIMEOUT: (\d+)$/m) ?? [];
-    assert.ok(seconds, 'Kong 没有设空闲超时，沿用默认的 60 秒');
-    assert.ok(Number(seconds) > 0, '0 表示永不丢弃');
-    assert.ok(
-      Number(seconds) < POSTGREST_IDLE_SECONDS,
-      `${seconds} 秒不早于 PostgREST 的 ${POSTGREST_IDLE_SECONDS} 秒`
-    );
-  });
-}
+test('rx-admin-template/deploy/local/docker-compose.yml 的 Kong 先于 PostgREST 丢掉空闲连接', async () => {
+  const kong = await kongService('rx-admin-template/deploy/local/docker-compose.yml');
+  const [, seconds] = kong.match(/^ {6}KONG_UPSTREAM_KEEPALIVE_IDLE_TIMEOUT: (\d+)$/m) ?? [];
+  assert.ok(seconds, 'Kong 没有设空闲超时，沿用默认的 60 秒');
+  assert.ok(Number(seconds) > 0, '0 表示永不丢弃');
+  assert.ok(Number(seconds) < POSTGREST_IDLE_SECONDS, `${seconds} 秒不早于 PostgREST 的 ${POSTGREST_IDLE_SECONDS} 秒`);
+});
