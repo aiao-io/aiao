@@ -329,7 +329,8 @@ const describeGroup = (group: readonly WorkingTreeEntry[]): string =>
 /**
  * 一组里既要删父行、又要先把子行挪走的，不能放进同一个提交。
  *
- * 重放先执行删除：那时子行还挂在父行下面，外键级联会把它一起删掉，后面的修改落空而且不报错。
+ * 提交会到还没升级的设备上重放。`0.0.31` 及以前先执行删除：那时子行还挂在父行下面，外键级联会把它一起删掉，
+ * 后面的修改落空而且不报错。
  */
 const assertNoCascadeLoss = (
   group: readonly WorkingTreeEntry[],
