@@ -591,10 +591,35 @@ export class AiaoRxConstraintDriftError extends AiaoRxError {
   }
 }
 
+/**
+ * 缺的列为什么不能自动补。
+ *
+ * @remarks
+ * - `required`：非空，没有常量默认值
+ * - `function-default`：非空，默认值是函数或二进制，写不进建表语句
+ * - `current-time-default`：默认值是当前时间；SQLite 加不了这种列，PGlite 会把升级时刻填给旧行
+ * - `encrypted-required`：非空的加密字段；默认值写进建表语句会留下明文
+ * - `unique-default`：唯一又有默认值，旧行会得到同一个值
+ * - `relation-default`：有默认值的关系；SQLite 加外键列时默认值必须为空
+ * - `composite-foreign-key`：属于一条复合外键；SQLite 不能给已有的表加表级约束
+ * - `primary-key`：主键列
+ */
+export type AiaoRxColumnDriftReason =
+  | 'required'
+  | 'function-default'
+  | 'current-time-default'
+  | 'encrypted-required'
+  | 'unique-default'
+  | 'relation-default'
+  | 'composite-foreign-key'
+  | 'primary-key';
+
 /** 一列与实体声明对不上，以及在迁移里怎么处理。 */
 export interface AiaoRxColumnDriftColumn {
   /** 库里的列名 */
   readonly column: string;
+  /** 不能自动补的原因；没有这一项的缺列会自动补，不用写进迁移 */
+  readonly reason?: AiaoRxColumnDriftReason;
   /** 本后端可以直接放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写 */
   readonly statements: readonly string[];
 }
@@ -613,24 +638,40 @@ export interface AiaoRxColumnDrift {
   readonly extra: readonly AiaoRxColumnDriftColumn[];
 }
 
-const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumnDrift): string => {
-  const lines = [
-    ...missing.map(({ column, statements }) => [`missing column "${column}"`, statements] as const),
-    ...extra.map(
-      ({ column, statements }) => [`undeclared column "${column}" is NOT NULL without a default`, statements] as const
-    )
-  ];
-  return lines
-    .map(([problem, statements]) => [`- ${namespace}/${entity}: ${problem}`, ...statements].join('\n    '))
-    .join('\n');
+const COLUMN_DRIFT_REASONS: Readonly<Record<AiaoRxColumnDriftReason, string>> = {
+  required: 'required, without a constant default',
+  'function-default': 'required, and its default cannot be written into the table definition',
+  'current-time-default': 'defaults to the current time',
+  'encrypted-required': 'required and encrypted',
+  'unique-default': 'unique with a default, so existing rows would collide',
+  'relation-default': 'a relation with a default',
+  'composite-foreign-key': 'part of a composite foreign key',
+  'primary-key': 'part of the primary key'
 };
+
+const describeMissingColumn = ({ column, reason, statements }: AiaoRxColumnDriftColumn): readonly string[] =>
+  reason === undefined ?
+    [`missing column "${column}" (added automatically once the others are resolved)`]
+  : [`missing column "${column}" (${COLUMN_DRIFT_REASONS[reason]})`, ...statements];
+
+const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumnDrift): string =>
+  [
+    ...missing.map(describeMissingColumn),
+    ...extra.map(({ column, statements }) => [
+      `undeclared column "${column}" is NOT NULL without a default`,
+      ...statements
+    ])
+  ]
+    .map(([problem, ...statements]) => [`- ${namespace}/${entity}: ${problem}`, ...statements].join('\n    '))
+    .join('\n');
 
 /**
  * 已有表的列与实体声明对不上，平台不能替应用处理（US-045，`connect()` 时抛出）。
  *
  * @remarks
- * 一次列出全部实体与列。抛出时整个升级已经回滚，库停在升级之前，旧数据原样可读；
- * 把要写的语句放进 `migrations` 再连接即可。只比列在不在，不比类型与可空性。
+ * 缺的列能安全补的自动补，不会抛；只要有一列补不了，就一次列出全部实体与列，能补的那些没有 `reason`。
+ * 抛出时整个升级已经回滚，库停在升级之前，旧数据原样可读；把要写的语句放进 `migrations` 再连接即可。
+ * 只比列在不在，不比类型与可空性。
  *
  * @example
  * ```typescript
@@ -639,7 +680,8 @@ const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumn
  * } catch (error) {
  *   if (error instanceof AiaoRxColumnDriftError) {
  *     for (const { entity, missing } of error.drifts) {
- *       console.error(entity, missing.map(({ column }) => column));
+ *       const blocked = missing.filter(({ reason }) => reason !== undefined);
+ *       console.error(entity, blocked.map(({ column, reason }) => `${column}: ${reason}`));
  *     }
  *   } else {
  *     throw error;

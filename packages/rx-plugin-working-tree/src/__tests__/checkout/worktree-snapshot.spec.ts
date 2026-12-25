@@ -10,6 +10,7 @@ import type {
   AiaoRx,
   EntityType,
   LocalAiaoRxAdapter,
+  MigrationExecutor,
   Plugin,
   SwitchVersionActions,
   TransactionExecutor,
@@ -132,7 +133,7 @@ describe('createSnapshotDatabase', () => {
     opened.push(snapshot);
     const [marker] = snapshot.config.migrations ?? [];
 
-    expect(await reasonOf(marker.up({} as TransactionExecutor))).toBe('adapter_mismatch');
+    expect(await reasonOf(marker.up({} as MigrationExecutor))).toBe('adapter_mismatch');
     await expect(marker.down()).resolves.toBeUndefined();
   });
 

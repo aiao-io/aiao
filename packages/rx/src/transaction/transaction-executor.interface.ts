@@ -172,6 +172,44 @@ export interface TransactionExecutor {
 }
 
 /**
+ * 应用迁移的执行器：在 {@link TransactionExecutor} 之外，还能把实体的表补到现在的结构。
+ *
+ * @remarks
+ * 只有 `migrations` 里的 `up()` 拿得到它。普通事务不该改表结构，所以 {@link TransactionExecutor} 上没有这个方法。
+ */
+export interface MigrationExecutor extends TransactionExecutor {
+  /**
+   * 立刻补上这些实体缺的列与表，并按新结构重建它们的变更触发器。
+   *
+   * @param EntityTypes - 本实例注册的业务实体；外键引用到、表还没建的实体会一起建表
+   *
+   * @remarks
+   * 应用迁移跑完之后，平台本来就会补上全部实体能安全补的列与表。迁移要给新字段回填、
+   * 给新实体写数据时先调用它，后面的写入照常进变更日志。
+   *
+   * 改名写在它之前：先把旧列改成新名字，否则会另外补出一个空列。它不管多出来的列，那些由随后的列比对检查。
+   *
+   * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
+   *
+   * @throws AiaoRxColumnDriftError 有不能自动补的缺列，例如非空又没有常量默认值；先在迁移里手写加上它
+   * @throws AiaoRxError 实体没有在本实例注册，或者适配器不支持
+   *
+   * @example
+   * ```typescript
+   * const migration: MigrationType = {
+   *   name: '0002-todo-priority',
+   *   async up(executor) {
+   *     await executor.ensureSchema([Todo]);
+   *     await executor.query(`UPDATE ${executor.tableRef(Todo)} SET "priority" = 'low'`);
+   *   },
+   *   async down() {}
+   * };
+   * ```
+   */
+  ensureSchema(EntityTypes: EntityType[]): Promise<void>;
+}
+
+/**
  * 事务回调：参数是本次事务的 executor。
  */
 export type TransactionExecutorFun<T = unknown> = (executor: TransactionExecutor) => Promise<T>;

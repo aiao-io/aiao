@@ -4,6 +4,7 @@ import {
   compileConditionalUniqueIndex,
   compileExclusionConstraint,
   conditionalUniqueIndexesOf,
+  type EntityIndexMetadataOptions,
   EntityMetadata,
   type EntityPropertyMetadata,
   type EntityRelationMetadata,
@@ -11,6 +12,7 @@ import {
   getEntityColumnName,
   isAdvancedIndex,
   isConditionalUniqueIndex,
+  plainIndexesUsing,
   PropertyType,
   RelationKind,
   type WorktreeTableSet
@@ -183,6 +185,18 @@ const column_unique_index_sql = (
   return `CREATE UNIQUE INDEX ${indexName} on ${tableName}(${quote_sql_identifier(declaration.columnName)});`;
 };
 
+/** 物理列名对应的声明：外键列找关系，其余找属性。 */
+const column_declaration = (
+  metadata: EntityMetadata,
+  columnName: string
+): EntityPropertyMetadata | ForeignKeyRelation => {
+  const declaration = [...foreign_key_relations(metadata), ...metadata.propertyMap.values()].find(
+    candidate => candidate.columnName === columnName
+  );
+  if (!declaration) throw new AiaoRxAdapterSqliteError(`实体 ${metadata.name} 没有声明列 ${columnName}`);
+  return declaration;
+};
+
 /**
  * 把一列补成可空列的语句：没有默认值，取值检查、外键引用与唯一索引和新建的表一样。
  *
@@ -199,21 +213,80 @@ export const add_nullable_column_statements = (
   tableSet: WorktreeTableSet
 ): string[] => {
   const alter = `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN`;
-  const withUniqueIndex = (sql: string, declaration: EntityPropertyMetadata | ForeignKeyRelation): string[] => {
-    const index = column_unique_index_sql(metadata, declaration, tableSet);
-    return index ? [sql, index.replace(/;$/, '')] : [sql];
-  };
-  const relation = foreign_key_relations(metadata).find(candidate => candidate.columnName === columnName);
-  if (relation) {
-    const { type, references } = relation_target_sql(adapter, metadata, relation, tableSet);
-    return withUniqueIndex(`${alter} ${quote_sql_identifier(columnName)} ${type}${references}`, relation);
+  const declaration = column_declaration(metadata, columnName);
+  const index = column_unique_index_sql(metadata, declaration, tableSet)?.replace(/;$/, '');
+  const withUniqueIndex = (sql: string): string[] => (index ? [sql, index] : [sql]);
+  if ('kind' in declaration) {
+    const { type, references } = relation_target_sql(adapter, metadata, declaration, tableSet);
+    return withUniqueIndex(`${alter} ${quote_sql_identifier(columnName)} ${type}${references}`);
   }
-  const property = Array.from(metadata.propertyMap.values()).find(candidate => candidate.columnName === columnName);
-  if (!property) throw new AiaoRxAdapterSqliteError(`实体 ${metadata.name} 没有声明列 ${columnName}`);
-  const check = property_check_sql({ ...property, nullable: true } as EntityPropertyMetadata);
-  const definition = `${quote_sql_identifier(columnName)} ${aiaoRxColumnTypeToSqliteType(property)}`;
-  return withUniqueIndex(`${alter} ${definition}${check ? ` ${check}` : ''}`, property);
+  const check = property_check_sql({ ...declaration, nullable: true } as EntityPropertyMetadata);
+  const definition = `${quote_sql_identifier(columnName)} ${aiaoRxColumnTypeToSqliteType(declaration)}`;
+  return withUniqueIndex(`${alter} ${definition}${check ? ` ${check}` : ''}`);
 };
+
+/** 实体声明的一个普通索引（含组合索引）。 */
+const entity_index_sql = (
+  metadata: EntityMetadata,
+  index: EntityIndexMetadataOptions,
+  tableSet: WorktreeTableSet
+): string => {
+  const columns =
+    index.properties
+      ?.map(name =>
+        normalize_index_column(quote_sql_identifier(getEntityColumnName(metadata, name) ?? name), index.normalized)
+      )
+      .join(', ') || quote_sql_identifier(index.name);
+  const indexName = quote_sql_identifier(get_entity_index_name(metadata, index.name, tableSet));
+  const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
+  return `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${indexName} ON ${tableName}(${columns});`;
+};
+
+/**
+ * 把一列按声明补进已有的表：默认值、非空、取值检查与外键引用都和新建的表一样。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param columnName - 声明里的列名；必须是能自动补的（核心的 `columnDriftReason` 说了算）
+ * @param tableSet - 补在哪一套业务表上
+ * @returns 一条语句，带分号；索引另见 {@link added_column_index_sql}
+ */
+export const add_column_sql = (
+  adapter: AiaoRxAdapterSqliteBase,
+  metadata: EntityMetadata,
+  columnName: string,
+  tableSet: WorktreeTableSet
+): string => {
+  const alter = `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN`;
+  const declaration = column_declaration(metadata, columnName);
+  if ('kind' in declaration) return `${alter} ${relation_column_sql(adapter, metadata, declaration, tableSet)};`;
+  const check = property_check_sql(declaration);
+  return `${alter} ${property_column_sql(declaration)}${check ? ` ${check}` : ''};`;
+};
+
+/**
+ * 补完列之后要建的索引：新列自己的唯一索引，以及用到新列的普通索引。
+ *
+ * @param metadata - 实体元数据
+ * @param columns - 刚补上的列
+ * @param tableSet - 建在哪一套业务表上
+ *
+ * @remarks
+ * 同名的旧索引先删掉：新列刚补上，库里同名的那个一定是不含新列的旧定义。
+ */
+export const added_column_index_sql = (
+  metadata: EntityMetadata,
+  columns: readonly string[],
+  tableSet: WorktreeTableSet
+): string[] => [
+  ...columns
+    .map(column => column_unique_index_sql(metadata, column_declaration(metadata, column), tableSet))
+    .filter(sql => sql !== undefined),
+  ...plainIndexesUsing(metadata, columns).flatMap(index => [
+    `DROP INDEX IF EXISTS ${quote_sql_identifier(get_entity_index_name(metadata, index.name, tableSet))};`,
+    entity_index_sql(metadata, index, tableSet)
+  ])
+];
 
 /**
  * 创建表的列的 SQL（包含外键约束）
@@ -294,33 +367,14 @@ const create_table_column_sql = (
 
   // 添加实体定义的索引（包括组合索引）
   //
-  // 读 `indexMap` 而不是 `metadata.indexes`：与同文件对属性的处理保持一致（:28 读的是
+  // 读 `indexMap` 而不是 `metadata.indexes`：与同文件对属性的处理保持一致（列读的是
   // `propertyMap`）。`metadata.indexes` 是「仅本类定义」语义，父类索引只进 `indexMap`
   // （见 `metadata-transition.ts`），照 `indexes` 建表会**静默丢掉全部继承索引** ——
   // 查询照常能跑，只是退化成全表扫描，大数据集上才暴露。
-  if (metadata.indexMap && metadata.indexMap.size > 0) {
-    metadata.indexMap.forEach(index => {
-      // 带 where 的条件唯一索引是存储约束，走下方确定性命名的 uq_ 分支，不进 idx_
-      if (isConditionalUniqueIndex(index) || isAdvancedIndex(metadata, index)) return;
-      const indexName = get_entity_index_name(metadata, index.name, tableSet);
-      const columns =
-        index.properties
-          ?.map(prop => {
-            const property = metadata.propertyMap.get(prop);
-            if (property) return normalize_index_column(quote_sql_identifier(property.columnName), index.normalized);
-            const fkNames = metadata.foreignKeyNames;
-            const fkColumnNames = metadata.foreignKeyColumnNames;
-            if (fkNames && fkColumnNames) {
-              const fkIdx = fkNames.indexOf(prop);
-              if (fkIdx >= 0)
-                return normalize_index_column(quote_sql_identifier(fkColumnNames[fkIdx]), index.normalized);
-            }
-            return normalize_index_column(quote_sql_identifier(prop), index.normalized);
-          })
-          .join(', ') || quote_sql_identifier(index.name);
-      const uniqueKeyword = index.unique ? 'UNIQUE ' : '';
-      runSQL += `\nCREATE ${uniqueKeyword}INDEX ${quote_sql_identifier(indexName)} ON ${quote_sql_identifier(tableName)}(${columns});`;
-    });
+  for (const index of metadata.indexMap?.values() ?? []) {
+    // 带 where 的条件唯一索引是存储约束，走下方确定性命名的 uq_ 分支，不进 idx_
+    if (isConditionalUniqueIndex(index) || isAdvancedIndex(metadata, index)) continue;
+    runSQL += `\n${entity_index_sql(metadata, index, tableSet)}`;
   }
 
   runSQL +=

@@ -167,11 +167,24 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
       const { drifts, message } = await driftOf(open(dbName, [NoteAfter, FolderAfter]));
 
-      expect(drifts.map(({ entity, missing, extra }) => [entity, missing.map(({ column }) => column), extra])).toEqual([
-        ['Note', ['level', 'body', 'folderId'], []],
-        ['Folder', ['color'], []]
+      const missing = drifts.map(drift => [
+        drift.entity,
+        drift.missing.map(({ column, reason }) => [column, reason]),
+        drift.extra
       ]);
-      expect(message).toContain('app/Note: missing column "level"');
+      expect(missing).toEqual([
+        [
+          'Note',
+          [
+            ['level', 'required'],
+            ['body', undefined],
+            ['folderId', 'required']
+          ],
+          []
+        ],
+        ['Folder', [['color', 'required']], []]
+      ]);
+      expect(message).toContain('app/Note: missing column "level" (required, without a constant default)');
       await expectUntouched(dbName);
     });
 

@@ -4,6 +4,7 @@ import {
   compileConditionalUniqueIndex,
   compileExclusionConstraint,
   conditionalUniqueIndexesOf,
+  EntityIndexMetadataOptions,
   EntityMetadata,
   EntityPropertyMetadata,
   EntityRelationManyToOneMetadata,
@@ -14,6 +15,7 @@ import {
   getEntityColumnName,
   isAdvancedIndex,
   isConditionalUniqueIndex,
+  plainIndexesUsing,
   PropertyType,
   RelationKind,
   UUIDProperty,
@@ -32,7 +34,7 @@ import {
   quoteLiteral,
   transformValueJsToPGlite
 } from '../pglite.utils.js';
-import { getTableNameByMetadata } from '../table-name-resolver.js';
+import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 
 const getPropertyDefaultSql = (property: EntityPropertyMetadata): string | undefined => {
   const defaultValue = property.default;
@@ -169,6 +171,21 @@ export const entityIndexName = (
   index: { readonly name: string }
 ): string => `idx_${metadata.tableName}_${index.name}`;
 
+/** 一个普通索引的建索引语句。 */
+const getEntityIndexSql = (
+  metadata: EntityMetadata,
+  index: EntityIndexMetadataOptions,
+  tableName: string,
+  ifNotExists: boolean
+): string => {
+  const columns =
+    index.properties?.map(prop => getIndexColumnSql(metadata, prop, index.normalized)).join(', ') ||
+    getIndexColumnSql(metadata, index.name, index.normalized);
+  const uniqueKeyword = index.unique ? 'UNIQUE ' : '';
+  const existenceKeyword = ifNotExists ? 'IF NOT EXISTS ' : '';
+  return `CREATE ${uniqueKeyword}INDEX ${existenceKeyword}${quoteIdentifier(entityIndexName(metadata, index))} ON ${tableName}(${columns});`;
+};
+
 /**
  * 实体声明的普通索引（含组合索引），`idx_` 前缀。
  *
@@ -188,13 +205,7 @@ export const create_table_indexes_sql = (
   if (metadata.indexMap && metadata.indexMap.size > 0) {
     metadata.indexMap.forEach(index => {
       if (isConditionalUniqueIndex(index) || isAdvancedIndex(metadata, index)) return;
-      const indexName = entityIndexName(metadata, index);
-      const columns =
-        index.properties?.map(prop => getIndexColumnSql(metadata, prop, index.normalized)).join(', ') ||
-        getIndexColumnSql(metadata, index.name, index.normalized);
-      const uniqueKeyword = index.unique ? 'UNIQUE ' : '';
-      const existenceKeyword = ifNotExists ? 'IF NOT EXISTS ' : '';
-      indexSql += `\nCREATE ${uniqueKeyword}INDEX ${existenceKeyword}${quoteIdentifier(indexName)} ON ${tableName}(${columns});`;
+      indexSql += `\n${getEntityIndexSql(metadata, index, tableName, ifNotExists)}`;
     });
   }
   return indexSql;
@@ -319,6 +330,18 @@ const _create_table_relations_sql = (
     .map(sql => `\n${sql}`)
     .join('');
 
+/** 物理列名对应的声明：外键列找关系，其余找属性。 */
+const getColumnDeclaration = (
+  metadata: EntityMetadata,
+  columnName: string
+): EntityPropertyMetadata | ForeignKeyRelation => {
+  const declaration = [...getForeignKeyRelations(metadata), ...metadata.propertyMap.values()].find(
+    candidate => candidate.columnName === columnName
+  );
+  if (!declaration) throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 没有声明列 ${columnName}`);
+  return declaration;
+};
+
 /**
  * 把一列补成可空列的语句：没有默认值，取值检查、外键约束与唯一索引和新建的表一样。
  *
@@ -338,19 +361,69 @@ export const addNullableColumnStatements = (
   const statementsOf = (...statements: (string | undefined)[]): string[] =>
     statements.filter(sql => sql !== undefined).map(sql => sql.replace(/;$/, ''));
 
-  const relation = getForeignKeyRelations(metadata).find(candidate => candidate.columnName === columnName);
-  if (relation) {
-    const { nullableColumn, constraint, uniqueIndex } = getRelationSql(adapter, metadata, relation, tableSet);
+  const declaration = getColumnDeclaration(metadata, columnName);
+  if ('kind' in declaration) {
+    const { nullableColumn, constraint, uniqueIndex } = getRelationSql(adapter, metadata, declaration, tableSet);
     return statementsOf(nullableColumn, constraint, uniqueIndex);
   }
-  const property = Array.from(metadata.propertyMap.values()).find(candidate => candidate.columnName === columnName);
-  if (!property) throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 没有声明列 ${columnName}`);
-  const check = getPropertyCheckSql(property);
-  const definition = `${quoteIdentifier(columnName)} ${aiaoRxColumnTypeToPGliteType(property)}${check ? ` ${check}` : ''}`;
+  const check = getPropertyCheckSql(declaration);
+  const definition = `${quoteIdentifier(columnName)} ${aiaoRxColumnTypeToPGliteType(declaration)}${check ? ` ${check}` : ''}`;
   return statementsOf(
     `ALTER TABLE ${tableName} ADD COLUMN ${definition}`,
-    getPropertyUniqueIndexSql(metadata, property, tableName)
+    getPropertyUniqueIndexSql(metadata, declaration, tableName)
   );
+};
+
+/** 补一批列要执行的语句，分成建表之前与之后两段。 */
+export interface AddedColumnStatements {
+  /** 加列；排在建缺的表之前 */
+  readonly columns: readonly string[];
+  /** 外键约束与索引；外键引用的表可能这一次才建，所以排在建表之后 */
+  readonly constraints: readonly string[];
+}
+
+/**
+ * 把一批列按声明补进已有的表：默认值、非空、取值检查、外键约束与索引都和新建的表一样。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param columnNames - 声明里的列名；必须是能自动补的（核心的 `columnDriftReason` 说了算）
+ * @param tableSet - 补在哪一套业务表上
+ *
+ * @remarks
+ * 用到新列的普通索引一起建，同名的旧索引先删掉：新列刚补上，库里同名的那个一定是不含新列的旧定义。
+ */
+export const addColumnStatements = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  columnNames: readonly string[],
+  tableSet: WorktreeTableSet
+): AddedColumnStatements => {
+  const tableName = getTableNameByMetadata(metadata, tableSet);
+  const columns: string[] = [];
+  const constraints: (string | undefined)[] = [];
+  for (const columnName of columnNames) {
+    const declaration = getColumnDeclaration(metadata, columnName);
+    if ('kind' in declaration) {
+      const { column, constraint, uniqueIndex } = getRelationSql(adapter, metadata, declaration, tableSet);
+      columns.push(column);
+      constraints.push(constraint, uniqueIndex);
+      continue;
+    }
+    const check = getPropertyCheckSql(declaration);
+    columns.push(
+      `ALTER TABLE ${tableName} ADD COLUMN ${getPropertyColumnSql(declaration)}${check ? ` ${check}` : ''};`
+    );
+    constraints.push(getPropertyUniqueIndexSql(metadata, declaration, tableName));
+  }
+  const schema = quoteIdentifier(getSchemaName(metadata, tableSet));
+  for (const index of plainIndexesUsing(metadata, columnNames)) {
+    constraints.push(
+      `DROP INDEX IF EXISTS ${schema}.${quoteIdentifier(entityIndexName(metadata, index))};`,
+      getEntityIndexSql(metadata, index, tableName, false)
+    );
+  }
+  return { columns, constraints: constraints.filter(sql => sql !== undefined) };
 };
 
 const _create_table_foreign_keys_sql = (

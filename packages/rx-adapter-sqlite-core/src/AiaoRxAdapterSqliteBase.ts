@@ -9,6 +9,7 @@ import type {
   IAiaoRxAdapter,
   IRepository,
   LocalAiaoRxAdapter,
+  MigrationExecutor,
   TransactionExecutor,
   WorktreeSnapshotCursor,
   WorktreeSnapshotImport,
@@ -131,7 +132,7 @@ import { create_tables_sql } from './table/create_tables_sql.js';
 import { find_change_triggers } from './table/find-change-triggers.js';
 import { remove_all_triggers_sql } from './table/remove_trigger_sql.js';
 import { generate_table_set_trigger_sql, generate_table_trigger_sql } from './table/trigger_sql.js';
-import { upgrade_entity_tables } from './table/upgrade-entity-tables.js';
+import { ensure_entity_tables, upgrade_entity_tables } from './table/upgrade-entity-tables.js';
 import { SqliteTransactionExecutor } from './transaction/SqliteTransactionExecutor.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from './transaction_sqlite_result.js';
 import { applySwitchActions, execute_switch_actions } from './version/execute_switch_actions.js';
@@ -900,7 +901,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    */
   override async upgradeEntityTables(
     EntityTypes: EntityType[],
-    migrate: (executor: TransactionExecutor) => Promise<void>
+    migrate: (executor: MigrationExecutor) => Promise<void>
   ): Promise<void> {
     if (this.#is_disconnected) {
       throw new AiaoRxAdapterSqliteError('Adapter is disconnected', { code: 'adapter_disconnected' });
@@ -908,9 +909,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     await this.#enqueue(() =>
       this.#run_transaction(
         async (executor: SqliteTransactionExecutor) => {
-          await migrate(executor);
-          const branchId = await readActiveBranchIdOrMain(executor);
-          await upgrade_entity_tables(this, executor, EntityTypes, branchId);
+          const ensureSchema = (requested: EntityType[]) =>
+            ensure_entity_tables(this, executor, requested, EntityTypes);
+          await migrate(Object.assign(executor, { ensureSchema }));
+          await upgrade_entity_tables(this, executor, EntityTypes);
         },
         false,
         'upgrade'

@@ -9,6 +9,7 @@ import type {
   IAiaoRxAdapter,
   IRepository,
   LocalAiaoRxAdapter,
+  MigrationExecutor,
   RawQueryResult,
   RestoreEntityOptions,
   SwitchBranchOptions,
@@ -94,7 +95,7 @@ import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
 import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
-import { upgradeEntityTables } from './table/upgrade-entity-tables.js';
+import { ensureEntityTables, upgradeEntityTables } from './table/upgrade-entity-tables.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -861,11 +862,13 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
   /** 打开旧库时，把业务表升级到实体现在的结构（契约见 {@link AiaoRxAdapterLocalBase.upgradeEntityTables}）。 */
   override async upgradeEntityTables(
     EntityTypes: EntityType[],
-    migrate: (executor: TransactionExecutor) => Promise<void>
+    migrate: (executor: MigrationExecutor) => Promise<void>
   ): Promise<void> {
-    await this.bootstrapTransaction(async executor => {
-      await migrate(executor);
-      await upgradeEntityTables(this, executor as PGliteTransactionExecutor, EntityTypes);
+    await this.bootstrapTransaction(async transaction => {
+      const executor = transaction as PGliteTransactionExecutor;
+      const ensureSchema = (requested: EntityType[]) => ensureEntityTables(this, executor, requested, EntityTypes);
+      await migrate(Object.assign(executor, { ensureSchema }));
+      await upgradeEntityTables(this, executor, EntityTypes);
     }, false);
   }
 

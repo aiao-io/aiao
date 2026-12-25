@@ -1,7 +1,8 @@
 import { EntityManager } from '../entity/entity-manager.js';
 import { AiaoRxAdapterLocalBase } from '../rx-adapter.js';
 import { MigrationType } from '../rx.interface.js';
-import type { TransactionExecutor } from '../transaction/transaction-executor.interface.js';
+import { withoutEnsureSchema } from '../transaction/migration-executor.js';
+import type { MigrationExecutor } from '../transaction/transaction-executor.interface.js';
 import { AiaoRxMigration, AiaoRxMigrationClaimConflictError, isUniqueConstraintViolation } from './migration.js';
 
 /**
@@ -40,7 +41,7 @@ export async function retryMigrationClaims(transact: () => Promise<void>): Promi
 }
 
 /**
- * 在一个事务里执行待处理的迁移
+ * 在一个事务里执行待处理的系统迁移；应用迁移跟着升级业务表的事务走，见 {@link applyMigrations}
  *
  * @param migrations - 待执行的迁移列表，空或未配置时为空操作
  * @param adapter - 本地适配器（引导期事务在它上面跑）
@@ -64,7 +65,15 @@ export async function runMigrations(
 ): Promise<void> {
   if (!migrations || migrations.length === 0) return;
   await retryMigrationClaims(() =>
-    adapter.bootstrapTransaction(executor => applyMigrations(migrations, executor, entityManager), false)
+    adapter.bootstrapTransaction(
+      executor =>
+        applyMigrations(
+          migrations,
+          withoutEnsureSchema(executor, 'ensureSchema 只能在应用的 migrations 里用，系统迁移自己建表'),
+          entityManager
+        ),
+      false
+    )
   );
 }
 
@@ -78,7 +87,7 @@ export async function runMigrations(
  */
 export async function applyMigrations(
   migrations: MigrationType[] | undefined,
-  executor: TransactionExecutor,
+  executor: MigrationExecutor,
   entityManager: EntityManager
 ): Promise<void> {
   if (!migrations || migrations.length === 0) return;

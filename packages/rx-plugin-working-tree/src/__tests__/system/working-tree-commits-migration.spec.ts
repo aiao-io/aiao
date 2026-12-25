@@ -32,7 +32,7 @@
  *    那边不认识本包的类；载荷长什么样只有这里知道。
  */
 
-import type { EntityManager, EntityType, IRepository, TransactionExecutor } from '@aiao/rx';
+import type { EntityManager, EntityType, IRepository, MigrationExecutor } from '@aiao/rx';
 import { AiaoRx, AiaoRxBranch, SyncType, WorktreeTableSet } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import { CommitBranchRef } from '../../commit/commit-branch-ref.entity.js';
@@ -69,12 +69,12 @@ function createEntityManager(): EntityManager {
 }
 
 interface ExecutorProbe {
-  readonly executor: TransactionExecutor;
+  readonly executor: MigrationExecutor;
   readonly saved: InstanceType<EntityType>[];
 }
 
 /**
- * 最小 {@link TransactionExecutor} 替身：`AiaoRxBranch` 仓库返回给定分支，写入全部落进 `saved`。
+ * 最小 {@link MigrationExecutor} 替身：`AiaoRxBranch` 仓库返回给定分支，写入全部落进 `saved`。
  *
  * @param branches - 迁移应当看见的既有分支
  * @param saveManyImpl - 覆盖写入行为（用于「某个分支初始化失败」这一支）
@@ -97,7 +97,8 @@ function createExecutorProbe(
       saved.push(...entities);
       return entities;
     });
-  const executor: TransactionExecutor = {
+  const executor: MigrationExecutor = {
+    ensureSchema: () => Promise.reject(new Error('系统迁移不能用 ensureSchema')),
     id: 'probe-executor',
     state: 'active',
     tableSet: WorktreeTableSet.MAIN,
@@ -105,7 +106,7 @@ function createExecutorProbe(
     tableRef: fakeTableRef,
     mutations: vi.fn(async () => []),
     getRepository: () => repository,
-    saveMany: saveMany as TransactionExecutor['saveMany'],
+    saveMany: saveMany as MigrationExecutor['saveMany'],
     removeMany: vi.fn(async entities => entities),
     mergeChanges: vi.fn(async () => undefined),
     run: fn => fn(executor)

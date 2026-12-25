@@ -9,14 +9,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 184    |
-| 🚧 In Progress | 2      |
+| ✅ Done        | 185    |
+| 🚧 In Progress | 1      |
 | 👀 In Review   | 3      |
 | 📝 Backlog     | 16     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **21** |
+| **未完成合计** | **20** |
 
-仓库还剩 **21 条**未关闭故事（2 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
+仓库还剩 **20 条**未关闭故事（1 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -32,7 +32,6 @@
 | 1    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md)        | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装） | 真机与人工走查；owner 已定暂不安排       |
 | 2    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                     | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                             | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后） |
 | 3    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md) | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                               |
-| 4    | [US-045](stories/core/US-045-add-columns-to-existing-tables.md)                                                          | 🚧 In Progress                | 旧库缺列时自动补能安全补的列，补不了的在连接时报错；进 0.0.33                                                                                                                                       |                                          |
 
 ### 立项池（待 owner 决策，未进任何批次）
 

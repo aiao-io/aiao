@@ -2,10 +2,12 @@
  * @fileoverview 能关掉再打开的两种本地库：库都落盘，跑「旧版本写下的库由新版本打开」一类用例。
  */
 import type { AiaoRx, LocalAiaoRxAdapter, MigrationType, TransactionExecutor } from '@aiao/rx';
+import type { DesktopHostTransport } from '@aiao/rx-adapter-sqlite-core/desktop-host';
 import { PGlite } from '@electric-sql/pglite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AiaoRxAdapterElectron } from '../AiaoRxAdapterElectron.js';
 import { ADAPTER_NAME as SQLITE } from '../electron-adapter.interface.js';
 import { createElectronPgliteHost, type ElectronPgliteHost } from '../pglite-host/electron-pglite-host.js';
 import { AiaoRxAdapterElectronPGlite } from '../pglite/AiaoRxAdapterElectronPGlite.js';
@@ -14,7 +16,8 @@ import { createElectronWorktreeAdapter, stopElectronTestHost } from './electron-
 
 export interface ReopenableLocal {
   readonly adapter: string;
-  readonly create: (rx: AiaoRx) => LocalAiaoRxAdapter;
+  /** `observe` 收到发给宿主的每个请求 */
+  readonly create: (rx: AiaoRx, observe?: (payload: unknown) => void) => LocalAiaoRxAdapter;
 }
 
 const workspace = mkdtempSync(join(tmpdir(), 'rx-reopenable-'));
@@ -32,13 +35,34 @@ const pgliteHostOf = (dbName: string): ElectronPgliteHost => {
 };
 
 export const REOPENABLE_LOCALS: Readonly<Record<'SQLite' | 'PGlite', ReopenableLocal>> = {
-  SQLite: { adapter: SQLITE, create: rx => createElectronWorktreeAdapter(rx) as unknown as LocalAiaoRxAdapter },
+  SQLite: {
+    adapter: SQLITE,
+    create: (rx, observe) => {
+      const adapter = createElectronWorktreeAdapter(rx);
+      if (!observe) return adapter as unknown as LocalAiaoRxAdapter;
+      const { transport } = adapter.options;
+      const observed = {
+        subscribe: listener => transport!.subscribe(listener),
+        request: payload => {
+          observe(payload);
+          return transport!.request(payload);
+        }
+      } satisfies DesktopHostTransport;
+      return new AiaoRxAdapterElectron(rx, { transport: observed }) as unknown as LocalAiaoRxAdapter;
+    }
+  },
   PGlite: {
     adapter: PGLITE,
-    create: rx => {
+    create: (rx, observe) => {
       const host = pgliteHostOf(rx.config.dbName);
       return new AiaoRxAdapterElectronPGlite(rx, {
-        transport: { request: payload => host.handle(payload, 1), subscribe: () => () => undefined }
+        transport: {
+          request: payload => {
+            observe?.(payload);
+            return host.handle(payload, 1);
+          },
+          subscribe: () => () => undefined
+        }
       }) as unknown as LocalAiaoRxAdapter;
     }
   }
