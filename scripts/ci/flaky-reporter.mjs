@@ -5,8 +5,8 @@
  * 由 `flaky-tests.mjs` 汇总出靠重试才通过的用例。失败只留脱敏后的第一行与位置。
  *
  * CI 用环境变量 `PW_TEST_REPORTER` 把它附加到各项目自己的报告器后面，不写进 `playwright.config.ts`：
- * `@nx/playwright/plugin` 会把配置里报告的输出路径记进任务的 outputs，而这里的路径每遍都不同，
- * 会让整组重跑时已经通过的项目命不中 Nx 缓存、跟着再跑一遍。
+ * `@nx/playwright/plugin` 会把配置里报告的输出路径记进任务的 outputs，而这里的路径由 CI 在运行时给出，
+ * 不该影响任务的缓存。
  * 这个变量没有写进 Playwright 的文档，`flaky-reporter.spec.mjs` 真跑一遍来钉住它。
  *
  * 不用内置的 `json` 报告器：它只认一个固定文件名，同一个 Nx 目标里连着起几次 Playwright 时后一次会盖掉前一次；

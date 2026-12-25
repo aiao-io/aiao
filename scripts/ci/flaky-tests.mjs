@@ -3,10 +3,8 @@
  *
  * 列出 e2e 里靠重试才通过的用例。只是列出来：不改重试次数，也不影响红绿。
  *
- * 重试有两层，都会把不稳定的用例盖成绿的：
- *   - Playwright 的 `retries: 2`：一条用例最多跑 3 次；
- *   - `Run E2E` 失败后整组再跑，最多 3 遍。第二遍才绿时，Playwright 自己的报告里它是一次通过。
- * 所以报告按遍存放（`round-<n>/`，由 `flaky-reporter.mjs` 写），次数跨遍累计。
+ * Playwright 的 `retries: 2` 让一条用例最多跑 3 次，会把不稳定的用例盖成绿的。
+ * 报告按遍存放（`round-<n>/`，由 `flaky-reporter.mjs` 写），有多遍时次数跨遍累计；CI 现在只跑一遍，只有 `round-1/`。
  *
  * 用法：
  *   node scripts/ci/flaky-tests.mjs job --key=light --label='light: a, b' --projects=a-e2e,b-e2e --outcome=success \
