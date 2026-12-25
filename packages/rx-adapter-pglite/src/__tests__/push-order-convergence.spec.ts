@@ -7,7 +7,8 @@
  *
  * 有的几步写在一个事务里。唯一值的让出与用上全在一个事务里、排不出先后的会停下：本机一条不少，照文档说的先换个名字就推得完。
  *
- * 两台设备轮流改，改之前都拉齐了：几台同时改、同时推归 `push-order-concurrent.spec.ts` 管。
+ * 两台设备轮流改，改之前都拉齐了：几台同时改、同时推归 `push-order-concurrent.spec.ts` 管。这里只有一种不轮流的：
+ * 一台改完还没推，另一台先删掉一行。中途待过的上级没了不要紧，看的是最后的样子：最后的上级都在的行一条不少、一处不差。
  *
  * **多跑**：见 `dice-fixture.ts`。失败时打出这个种子做过的每一步；查实是缺陷的，在 `push-write-order.spec.ts` 里写成固定用例。
  *
@@ -28,7 +29,7 @@ import {
 } from './push-order-fixture.js';
 import type { ReferenceServer } from './reference-sql-remote-fixture.js';
 
-type EntityName = Exclude<AnyEntityName, 'Plan' | 'Item'>;
+type EntityName = Exclude<AnyEntityName, 'Card' | 'Plan' | 'Item'>;
 
 /** 上级是哪张表；删上级时这一行怎么办 */
 const PARENTS = {
@@ -56,6 +57,17 @@ interface Item {
 const itemOf = (line: string): [id: string, Item] => {
   const [entity, id, title, , parent] = line.split(' ');
   return [id, { entity: entity as EntityName, title, parent: parent === '-' ? null : parent }];
+};
+
+/** 删掉它会一起没的行，含它自己 */
+const subtreeOf = (items: ReadonlyMap<string, Item>, id: string): Set<string> => {
+  const doomed = new Set([id]);
+  for (const parent of doomed) {
+    for (const [child, item] of items) {
+      if (item.parent === parent && PARENTS[item.entity][1] === 'cascade') doomed.add(child);
+    }
+  }
+  return doomed;
 };
 
 /** 改一步用得到的那几样 */
@@ -93,6 +105,9 @@ afterEach(async () => {
   await server.reset();
 });
 
+/** 推送时会碰上什么：什么都没有、服务器锁住几行、另一台先删掉一行 */
+type Obstacle = '没有' | '锁住几行' | '另一台先删一行';
+
 /** 一个种子：应该剩下什么、做过哪几步 */
 class Run {
   readonly #dice: Dice;
@@ -108,7 +123,7 @@ class Run {
   }
 
   /** 两台设备轮流改几轮，每轮推完三方一致 */
-  async play(refuses: boolean): Promise<void> {
+  async play(obstacle: Obstacle): Promise<void> {
     for (const name of ['甲', '乙']) devices.push(await PushOrderDevice.open(name, server));
     for (let round = 0; round < 5; round += 1) {
       const device = this.#dice.pick(devices);
@@ -117,7 +132,8 @@ class Run {
       this.#hasTogether = false;
       const count = 2 + Math.floor(this.#dice.next() * 10);
       for (let step = 0; step < count; step += 1) await this.#act(device);
-      if (refuses && round > 0) await this.#pushRefused(device, batchSize);
+      if (obstacle === '锁住几行' && round > 0) await this.#pushRefused(device, batchSize);
+      else if (obstacle === '另一台先删一行' && round > 0) await this.#pushAfterRemoval(device, batchSize);
       else await this.#pushAll(device, batchSize);
       await expectAllAgree(server, devices);
     }
@@ -189,6 +205,75 @@ class Run {
     expect((await device.rows()).filter(ofStopped)).toEqual(this.outline().filter(ofStopped));
     const rows = await device.rows();
     await this.#pushThrough(device, batchSize, () => rows);
+  }
+
+  /** 另一台先删掉一行、推上去，这一台再推到推完：最后的上级都在的行都在，值也对 */
+  async #pushAfterRemoval(device: PushOrderDevice, batchSize: number): Promise<void> {
+    const before = new Map((await serverRows(server)).map(itemOf));
+    await this.#removeElsewhere(
+      devices.find(other => other !== device)!,
+      before
+    );
+    const remaining = new Set((await serverRows(server)).map(line => itemOf(line)[0]));
+    const expected = this.#expectedAfter(before, remaining);
+    const isUntouched = await this.#pushUntilDone(device, batchSize);
+    const after = new Map((await serverRows(server)).map(itemOf));
+    expect([...expected.keys()].filter(id => !after.has(id)).map(id => this.#nameOf(id))).toEqual([]);
+    const exact = [...expected].filter(([, isExact]) => isExact && isUntouched).map(([id]) => id);
+    expect(exact.map(id => [this.#nameOf(id), after.get(id)])).toEqual(
+      exact.map(id => [this.#nameOf(id), this.#items.get(id)])
+    );
+    this.#items.clear();
+    for (const [id, item] of after) this.#items.set(id, item);
+  }
+
+  /** 下面挂着任务的不许删，不挑 */
+  async #removeElsewhere(other: PushOrderDevice, rows: ReadonlyMap<string, Item>): Promise<void> {
+    const removable = [...rows.keys()].filter(id => {
+      const doomed = subtreeOf(rows, id);
+      return ![...rows.values()].some(({ entity, parent }) => entity === 'Task' && doomed.has(parent!));
+    });
+    if (removable.length === 0) return;
+    const id = this.#dice.pick(removable);
+    this.steps.push(`${other.name} 先删掉 ${this.#nameOf(id)}，推上去`);
+    await other.remove(rows.get(id)!.entity, id);
+    expect(await other.push()).toEqual({ failures: [], rejected: [] });
+  }
+
+  /**
+   * 推完应该在服务器上的行 → 值是不是也该和本机一样
+   *
+   * @remarks
+   * 原来就有、没被删的都该在，新的要一路往上的上级都在。上级没了的那次挪动会被拒，那一行停在原处，值就不核对了。
+   */
+  #expectedAfter(before: ReadonlyMap<string, Item>, remaining: ReadonlySet<string>): Map<string, boolean> {
+    const gone = new Set([...this.#items.keys()].filter(id => before.has(id) && !remaining.has(id)));
+    for (const parent of before.keys()) if (!remaining.has(parent)) gone.add(parent);
+    for (const parent of gone) {
+      for (const [id, item] of this.#items) if (item.parent === parent && !before.has(id)) gone.add(id);
+    }
+    const kept = [...this.#items].filter(([id]) => !gone.has(id));
+    return new Map(kept.map(([id, { parent }]) => [id, parent === null || !gone.has(parent)]));
+  }
+
+  /** 推到什么都不用发为止；停在唯一冲突就照文档说的换个名字，换过了交回假 */
+  async #pushUntilDone(device: PushOrderDevice, batchSize: number): Promise<boolean> {
+    let isUntouched = true;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const sent = server.requests.length;
+      const { failures, rejected } = await device.push(batchSize);
+      if (rejected.length > 0) this.steps.push(`被拒：${rejected.join('；')}`);
+      if (failures.length === 0 && server.requests.length === sent) return isUntouched;
+      if (failures.length === 0) continue;
+      this.steps.push(`停下：${failures.join('；')}`);
+      expect(failures.filter(failure => !/unique|dependency/i.test(failure))).toEqual([]);
+      isUntouched = false;
+      const named = (await device.rows())
+        .map(itemOf)
+        .filter(([, { entity }]) => entity === 'Shelf' || entity === 'Tree');
+      for (const [id, { entity }] of named) await device.rename(entity, id, `换${this.#dice.uuid().slice(0, 6)}`);
+    }
+    throw new Error('推了五次还没推完');
   }
 
   /** 不许删上级的那种下级，连同上级一起删掉的不锁，见文件头「绕开的」 */
@@ -342,29 +427,24 @@ class Run {
     return new Set([...this.#items.values()].filter(isRival).map(({ title }) => title));
   }
 
-  /** 删掉它会一起没的行，含它自己 */
   #subtree(id: string): Set<string> {
-    const doomed = new Set([id]);
-    for (const parent of doomed) {
-      for (const [child, item] of this.#items) {
-        if (item.parent === parent && PARENTS[item.entity][1] === 'cascade') doomed.add(child);
-      }
-    }
-    return doomed;
+    return subtreeOf(this.#items, id);
   }
 }
 
-const converges = async (seed: number, refuses: boolean): Promise<void> => {
+const converges = async (seed: number, obstacle: Obstacle): Promise<void> => {
   const run = new Run(seed);
   try {
-    await run.play(refuses);
+    await run.play(obstacle);
   } catch (error) {
     throw new Error(`种子 ${seed}：${String(error)}\n${run.steps.join('\n')}`, { cause: error });
   }
 };
 
 describe('随便攒几步再推，服务器、推的那台、另一台设备三方一致', { timeout: 120_000 }, () => {
-  it.each(SEEDS)('种子 %s：都推得上去，一条不差', seed => converges(seed, false));
+  it.each(SEEDS)('种子 %s：都推得上去，一条不差', seed => converges(seed, '没有'));
 
-  it.each(SEEDS)('种子 %s：有的行改不动、删不掉，没删过的一条不少', seed => converges(seed, true));
+  it.each(SEEDS)('种子 %s：有的行改不动、删不掉，没删过的一条不少', seed => converges(seed, '锁住几行'));
+
+  it.each(SEEDS)('种子 %s：另一台先删掉一行，最后的上级都在的一条不少', seed => converges(seed, '另一台先删一行'));
 });
