@@ -257,11 +257,11 @@ test('一台机器同时跑几条，单条就慢几倍：默认时限按 worker 
     new URL('../../rx-admin-template/apps/fullstack-e2e/playwright.config.ts', import.meta.url),
     'utf8'
   );
-  assert.match(config, /\n  workers: configuredWorkers,/);
-  assert.match(config, /\n  timeout: 90000 \* configuredWorkers,/);
-  assert.match(config, /\n  expect: \{ timeout: 5000 \* configuredWorkers \},/);
-  assert.match(config, /\n    actionTimeout: 10000 \* configuredWorkers,/);
-  assert.match(config, /\n    navigationTimeout: 20000 \* configuredWorkers,/);
+  assert.match(config, /\n {2}workers: configuredWorkers,/);
+  assert.match(config, /\n {2}timeout: 90000 \* configuredWorkers,/);
+  assert.match(config, /\n {2}expect: \{ timeout: 5000 \* configuredWorkers \},/);
+  assert.match(config, /\n {4}actionTimeout: 10000 \* configuredWorkers,/);
+  assert.match(config, /\n {4}navigationTimeout: 20000 \* configuredWorkers,/);
 });
 
 test('仅用户端受影响时仍排齐中英文五片和三端全流程，其他 E2E 照常跑', () => {
