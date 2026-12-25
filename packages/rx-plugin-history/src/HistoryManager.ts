@@ -4,9 +4,6 @@ import {
   AiaoRxChange,
   buildPushableRepositoryRules,
   declareTrustedWrite,
-  ENTITY_LOCAL_CREATE_EVENT,
-  ENTITY_LOCAL_REMOVE_EVENT,
-  ENTITY_LOCAL_UPDATE_EVENT,
   EntityType,
   getEntityMetadata,
   HistoryItem,
@@ -17,9 +14,6 @@ import {
   settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
   TrustedWriteIntent,
-  type EntityLocalCreatedEvent,
-  type EntityLocalRemovedEvent,
-  type EntityLocalUpdatedEvent,
   type EntityMetadata,
   type RepositoryIdentifier
 } from '@aiao/rx';
@@ -75,18 +69,9 @@ import {
   fetchChildForks,
   fetchLatestHistories,
   getLocalAiaoRxSyncRepository,
-  getPendingPushRepository,
   updatePushableCount,
   type UndoRedoApplyHost
 } from './undo-redo-apply.js';
-import { isPushableCountAffected } from './version-manager.utils.js';
-
-/** 变更表有写入时，本地适配器派的三种元事件 */
-const CHANGE_LOG_EVENT_TYPES = [
-  ENTITY_LOCAL_CREATE_EVENT,
-  ENTITY_LOCAL_UPDATE_EVENT,
-  ENTITY_LOCAL_REMOVE_EVENT
-] as const;
 
 /** 实体元数据 → 仓库标识 */
 const repositoryOf = ({ namespace, name }: Pick<EntityMetadata, 'namespace' | 'name'>): RepositoryIdentifier => ({
@@ -156,11 +141,6 @@ export class HistoryManager {
 
   /** pushable 刷新代次：只让最新那次刷新改写计数 */
   #pushableGeneration = 0;
-
-  /** 变更表有写入还没算进待推数 */
-  #changeLogDirty = false;
-  /** 正在为变更表的写入重算待推数 */
-  #recountingChangeLog = false;
 
   /** push/pull 完成后强制刷新 undoHistories$ */
   #pushableCountTrigger$ = new BehaviorSubject<number>(0);
@@ -470,7 +450,34 @@ export class HistoryManager {
       connected: this.rx.connected$,
       branch: current_branch$
     })
-      .pipe(filter(({ connected, branch }) => connected && !!branch && hasPushableRepositories))
+      .pipe(
+        filter(({ connected, branch }) => connected && !!branch && hasPushableRepositories),
+        switchMap(({ branch }) => {
+          const baseRules = [
+            { field: 'branchId' as const, operator: '=' as const, value: branch!.id },
+            { field: 'revertChangeId' as const, operator: '=' as const, value: null },
+            { field: 'remoteId' as const, operator: '=' as const, value: null },
+            // 被拒变更（rejectedAt 非空）的 remoteId 也一直是 null，但它永远不会再被
+            // 推送，必须和 remoteId = null 一起排除，否则无关的被拒变更一有风吹草动
+            // 就会白触发一次 pushableCount 重算
+            { field: 'rejectedAt' as const, operator: '=' as const, value: null }
+          ];
+          return changeRepository
+            .count({
+              where: { combinator: 'and', rules: baseRules }
+            })
+            .pipe(
+              // 降级而不终结：一次计数查询失败不该让整条 pushableCount 流停摆，
+              // 所以这里仍然返回 EMPTY。但**必须报出去** —— 从前是裸的
+              // `catchError(() => EMPTY)`，外层 subscribe 的 error 回调永远等不到，
+              // 计数悄悄停在旧值，UI 上「有 N 条待推送」再也不动，没有任何人知道。
+              catchError((error: unknown) => {
+                this.#reportStreamError('pushableCount 的变更计数查询', error);
+                return EMPTY;
+              })
+            );
+        })
+      )
       .subscribe({
         next: () => {
           this.#updatePushableCount();
@@ -479,9 +486,6 @@ export class HistoryManager {
       });
     this.#subscriptions.push(pushableCountSub);
 
-    if (hasPushableRepositories) {
-      for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.addEventListener(type, this.#onChangeLogWritten);
-    }
     this.rx.addEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#updatePushableCount();
   }
@@ -494,7 +498,6 @@ export class HistoryManager {
       sub.unsubscribe();
     }
     this.#subscriptions.length = 0;
-    for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.removeEventListener(type, this.#onChangeLogWritten);
     this.rx.removeEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#revertStateWatermarks.clear();
     this.#unwrittenRedoInvalidations = new Map();
@@ -1003,30 +1006,6 @@ export class HistoryManager {
     this.#pushableCountTrigger$.next(Date.now());
   };
 
-  /**
-   * 变更表一有写入就重算待推数。
-   *
-   * @remarks
-   * 只看「有没有写入」，不看「计数变没变」：推送让计数减一、紧接着的写入又加一，数值没变，待推的却已经是另一条。
-   * 重算途中再来的写入不各算一遍，等这一遍结束后补一遍：补的那遍晚于全部写入，读得到它们。
-   */
-  readonly #onChangeLogWritten = (
-    event: EntityLocalCreatedEvent | EntityLocalUpdatedEvent | EntityLocalRemovedEvent
-  ): void => {
-    if (!event.entities.some(change => isPushableCountAffected(event.type, change))) return;
-    this.#changeLogDirty = true;
-    if (!this.#recountingChangeLog) void this.#recountChangeLog();
-  };
-
-  async #recountChangeLog(): Promise<void> {
-    this.#recountingChangeLog = true;
-    while (this.#changeLogDirty && !this.#destroyed) {
-      this.#changeLogDirty = false;
-      await this.#updatePushableCount();
-    }
-    this.#recountingChangeLog = false;
-  }
-
   async #apply_undo_redo_histories(
     operation: 'undo' | 'redo',
     histories: HistoryItem[],
@@ -1044,10 +1023,10 @@ export class HistoryManager {
   async #fetchPushableHistories(): Promise<HistoryItem[]> {
     const where = await buildPendingPushWhere(this.rx);
     if (!where) return [];
-    // 与计数同一个仓库、同一个条件（见 `updatePushableCount`），只是取行而不是数。
-    // 直接查本地库，不传 limit 就是全部行；按 100 行截断的是核心仓储的 find，不走那条
-    const changeRepository = await getPendingPushRepository(this.rx);
-    const changes = await changeRepository.find({ where, orderBy: [{ field: 'id', sort: 'desc' }] });
+    // 与计数同一个仓库、同一个条件（见 `updatePushableCount`），只是取行而不是数。用 findAll：find 不传 limit 时
+    // 核心仓储按 100 截断，待推超过 100 项时清单就只剩最新的 100 项，与待推数对不上
+    const changeRepository = this.rx.entityManager.getRepository(AiaoRxChange);
+    const changes = await firstValueFrom(changeRepository.findAll({ where, orderBy: [{ field: 'id', sort: 'desc' }] }));
     // 计数按 transactionId 分组，这里只合并相邻的同事务行：两边一致的前提是同一事务的行 id 连号。
     // 本地写入一次一个事务、自增 id，一个事务的变更一次写完，倒序读出来同一事务的行必然挨在一起
     return convertChangesToHistories(changes);

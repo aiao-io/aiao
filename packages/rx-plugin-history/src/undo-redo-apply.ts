@@ -3,7 +3,6 @@ import {
   type AiaoRxAdapterLocalBase,
   AiaoRxBranch,
   AiaoRxChange,
-  type AiaoRxChangeOrderByField,
   type AiaoRxChangeRuleGroup,
   AiaoRxError,
   AiaoRxSync,
@@ -11,7 +10,6 @@ import {
   type AiaoRxSyncRuleGroup,
   buildPushableRepositoryRules,
   countAiaoRxChangeRecords,
-  type CountOptions,
   declareTrustedWrite,
   type FindOptions,
   type HistoryItem,
@@ -41,26 +39,6 @@ type LocalAiaoRxSyncRepository = IRepository<typeof AiaoRxSync> & {
 
 export const getLocalAiaoRxSyncRepository = (adapter: AiaoRxAdapterLocalBase): LocalAiaoRxSyncRepository =>
   adapter.getRepository<typeof AiaoRxSync, LocalAiaoRxSyncRepository>(AiaoRxSync);
-
-/** 待推条件由核心按仓库拼出来，类型是 `RuleGroup<AiaoRxChange>` */
-type PendingPushRepository = IRepository<typeof AiaoRxChange> & {
-  count(options: CountOptions<typeof AiaoRxChange, RuleGroup<AiaoRxChange>>): Promise<number>;
-  find(
-    options: FindOptions<typeof AiaoRxChange, RuleGroup<AiaoRxChange>, AiaoRxChangeOrderByField>
-  ): Promise<AiaoRxChange[]>;
-};
-
-/**
- * 本地库的变更表仓库，待推数与待推清单都从这里读。
- *
- * @remarks
- * 不经 `entityManager` 的活查询：同条件的活查询共用一次在途的 SQL，新写入之后的重算会搭上写入之前发出的
- * 那条，又读到旧值。这里每次都单独查一遍，晚于写入发起的就读得到写入。
- */
-export const getPendingPushRepository = async (rx: AiaoRx): Promise<PendingPushRepository> => {
-  const adapter = await firstValueFrom(rx.localAdapter$);
-  return adapter.getRepository<typeof AiaoRxChange, PendingPushRepository>(AiaoRxChange);
-};
 
 /**
  * undo / redo / pushableCount 所需的可变状态。
@@ -393,8 +371,8 @@ export async function updatePushableCount(host: UndoRedoApplyHost): Promise<void
       publish(0);
       return;
     }
-    const changeRepository = await getPendingPushRepository(host.rx);
-    const count = await countAiaoRxChangeRecords(options => changeRepository.count(options), pending);
+    const changeRepository = host.rx.entityManager.getRepository(AiaoRxChange);
+    const count = await countAiaoRxChangeRecords(options => firstValueFrom(changeRepository.count(options)), pending);
 
     publish(count);
   } catch (error) {
