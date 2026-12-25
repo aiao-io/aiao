@@ -7,7 +7,7 @@
  *
  * - **删除分两头**：通常先删，让出唯一值；有行刚从下面离开的上级放到最后，等那些行到了新位置再删。先删的话 `CASCADE`
  *   会把还没挪走的行一起删掉，`RESTRICT` 会报错。推迟会往上传：里层推迟了，外层也得等。外键是 `SET NULL`、`SET DEFAULT`
- *   的不用等，先删也不丢行。
+ *   的不用等，先删也不丢行；外键改掉之后会占上别的唯一值的除外。
  * - **新建的上级在前**：同一张表里，被引用的新行排在引用它的写入前面，修改排在它要挪进去的新行后面。跨表的先后由依赖图定。
  * - **先推完一条分支再推下一条**，祖先在前：子分支上的变更建立在祖先之上，远端日志里也要先见到祖先那一段。
  * - **唯一值先让出后用上**：一次请求里让出的写入排在前面。
@@ -27,7 +27,7 @@ import {
   writesUpdatesBeforeInserts
 } from '@aiao/rx';
 import { type CompactedPushEntry, compactPushEntries, entryIdOf } from './push-entries.js';
-import { type Row, rowBefore, type UniqueHandover, UniqueValues } from './push-unique-values.js';
+import { claimsWhenReleased, type Row, rowBefore, type UniqueHandover, UniqueValues } from './push-unique-values.js';
 import type { SortActionKind } from './topological-sort.js';
 
 /** 一张表这一轮待推的变更 */
@@ -70,7 +70,12 @@ interface Reference {
   readonly fields: readonly string[];
   /** 被引用的字段，与 `fields` 按位置对应 */
   readonly parentFields: readonly string[];
-  /** 删上级时只把这一列外键置空或改成默认值，别的都不动。几列的外键不算：共用的那一列（租户）会一起被改掉 */
+  /**
+   * 删上级时只把这一列外键置空或改成默认值，别的都不动
+   *
+   * @remarks
+   * 几列的外键不算：共用的那一列（租户）会一起被改掉。改掉之后可能和别的行撞上唯一值的也不算，见 {@link claimsWhenReleased}。
+   */
   readonly releases: boolean;
   /** 删上级时连这一行一起删 */
   readonly cascades: boolean;
@@ -96,7 +101,8 @@ const referencesOf = (metadata: EntityMetadata): Reference[] =>
     ...reference,
     releases:
       reference.fields.length === 1 &&
-      (onDelete === OnDeleteAction.SET_NULL || onDelete === OnDeleteAction.SET_DEFAULT),
+      (onDelete === OnDeleteAction.SET_NULL || onDelete === OnDeleteAction.SET_DEFAULT) &&
+      !claimsWhenReleased(metadata, reference.fields[0], onDelete === OnDeleteAction.SET_NULL),
     cascades: onDelete === OnDeleteAction.CASCADE
   }));
 
@@ -182,8 +188,8 @@ const joinWaits = (...all: readonly Waits[]): Waits => {
   const joined = new Map<CompactedPushEntry, CompactedPushEntry[]>();
   for (const [entry, waits] of all.flatMap(each => [...each])) {
     const known = joined.get(entry);
-    if (known) known.push(...waits);
-    else joined.set(entry, [...waits]);
+    if (!known) joined.set(entry, [...waits]);
+    else for (const next of waits) known.push(next);
   }
   return joined;
 };
@@ -421,7 +427,8 @@ const circlesOf = (waits: Waits): ReadonlyMap<CompactedPushEntry, number> => {
     for (const entry of reached) {
       if (circles.has(entry)) continue;
       circles.set(entry, circle);
-      reached.push(...(awaited.get(entry) ?? []));
+      // 逐个加：一个上级下面可以有十几万行，展开成参数会撑破调用栈
+      for (const next of awaited.get(entry) ?? []) reached.push(next);
     }
   }
   return circles;
@@ -485,12 +492,27 @@ const cutBetween = ({ startOf }: Log, target: number, intervals: readonly Interv
     .sort((left, right) => Math.abs(left.start - target) - Math.abs(right.start - target))
     .slice(0, 1);
 
+/** 每条变更 → 它之后第一个新开始的事务从哪个变更号开始；后面没有了的不在里面 */
+const nextStartsOf = ({ all, startOf }: Log): ReadonlyMap<number, number> => {
+  const nextStarts = new Map<number, number>();
+  let next: number | undefined;
+  for (const { id } of all.toReversed()) {
+    if (next !== undefined) nextStarts.set(id, next);
+    if (startOf(id) === id) next = id;
+  }
+  return nextStarts;
+};
+
 /** 让出与用上在同一个事务里：整个事务归后一段；它前面没有别的变更时归前一段，后面也没有就切不了 */
-const cutBeside = ({ all, startOf }: Log, [{ claimed }]: readonly Interval[]): Cut[] => {
+const cutBeside = (
+  { all, startOf }: Log,
+  nextStarts: ReadonlyMap<number, number>,
+  [{ claimed }]: readonly Interval[]
+): Cut[] => {
   const start = startOf(claimed);
   if (start > all[0].id) return [{ released: start - 1, start }];
-  const next = all.find(({ id }) => startOf(id) > claimed);
-  return next ? [{ released: claimed, start: next.id }] : [];
+  const next = nextStarts.get(claimed);
+  return next === undefined ? [] : [{ released: claimed, start: next }];
 };
 
 /**
@@ -607,7 +629,9 @@ const settlePart = <T extends PushTable>(
   const part = releaseHeld(strict, log.startOf);
   const between = cutsOf(deadlocksOf(part, log.startOf), intervals => cutBetween(log, target, intervals));
   if (between.length > 0) return { part, cuts: between };
-  return { part, cuts: cutsOf(deadlocksOf(part, log.startOf, isNewRow), intervals => cutBeside(log, intervals)) };
+  const nextStarts = nextStartsOf(log);
+  const beside = cutsOf(deadlocksOf(part, log.startOf, isNewRow), intervals => cutBeside(log, nextStarts, intervals));
+  return { part, cuts: beside };
 };
 
 /** 一条分支的变更切成几段；通常只有一段 */
@@ -626,8 +650,9 @@ const splitBranch = <T extends PushTable>(
     const target = rest === changes ? 0 : log.startOf(all[Math.floor(all.length / 2)].id);
     const { part, cuts } = settlePart({ entries, held: heldOf(entries), handovers }, log, target);
     // 切开之后各段要重新看：压缩的范围小了，原来抵消掉的会露出来
-    if (cuts.length > 0) waiting.push(...cutChanges(rest, cuts).reverse());
-    else if ([...entries.values()].some(({ length }) => length > 0)) parts.push(part);
+    if (cuts.length > 0) {
+      for (const piece of cutChanges(rest, cuts).reverse()) waiting.push(piece);
+    } else if ([...entries.values()].some(({ length }) => length > 0)) parts.push(part);
   }
   return parts;
 };

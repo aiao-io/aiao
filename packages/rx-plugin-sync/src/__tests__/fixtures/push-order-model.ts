@@ -3,7 +3,7 @@
  *
  * @remarks
  * 远端照参考 SQL 的 `rx_mutations` 写：一次请求里先新建、再修改、后删除；撞上唯一值的往后放，等同一次请求里别的写完再试；
- * 一轮下来一条都没写进去，整次请求作废。真库上的结果由 `rx-adapter-pglite` 的 `push-order-convergence.spec.ts` 检验，
+ * 一轮下来一条都没写进去、还有真撞上的，整次请求作废。真库上的结果由 `rx-adapter-pglite` 的 `push-order-convergence.spec.ts` 检验，
  * 这里不开库，一秒能跑几千串，专门找「先推什么后推什么」排错的情形。
  */
 import {
@@ -328,16 +328,22 @@ class MergeRequest {
     );
   }
 
-  /** 写到没有要等的为止，交回被拒的；一轮下来没有进展就整次作废 */
+  /** 写到没有要等的为止，交回被拒的；一轮下来没有进展、还有真撞上唯一值的，整次作废 */
   run(): readonly string[] {
     let left = this.#groups.flat().length;
     for (;;) {
-      this.#blocked = [...this.#waiting.values()].find(({ isChained }) => !isChained)?.conflict;
+      this.#blocked = this.#firstBlocked();
       for (const group of this.#groups) this.#write(group.filter(item => !this.#settled.has(item)));
       if (this.#waiting.size === 0) return this.#refused;
-      if (this.#waiting.size === left) throw [...this.#waiting.values()][0].conflict;
+      const blocked = this.#waiting.size === left ? this.#firstBlocked() : undefined;
+      if (blocked) throw blocked;
       left = this.#waiting.size;
     }
+  }
+
+  /** 第一条自己撞上唯一值的 */
+  #firstBlocked(): ModelConflict | undefined {
+    return [...this.#waiting.values()].find(({ isChained }) => !isChained)?.conflict;
   }
 
   /** 先一起写，写不进去再逐条写 */
