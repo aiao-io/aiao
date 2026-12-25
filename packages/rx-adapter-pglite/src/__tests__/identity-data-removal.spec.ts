@@ -9,6 +9,7 @@
 
 import {
   AiaoRx,
+  AiaoRxChange,
   cloneEntityClasses,
   getAiaoRxIdentityDatabaseName,
   removeAiaoRxIdentityData,
@@ -130,6 +131,20 @@ describe('removeAiaoRxIdentityData（PGlite，US-042）', () => {
     expect(await firstValueFrom(otherTab.rx.connected$)).toBe(true);
     expect(await present(freeName)).toBe(true);
     expect(await present(name)).toBe(true);
+  });
+
+  it('AC#4：远端拒绝过的变更不算待推送，推送水位线还没越过它也一样', async () => {
+    const refused = database(nameOf('refused', A), A, { synced: true });
+    await save(refused, '被拒的');
+    const adapter = (await refused.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
+    await adapter.transaction(executor =>
+      executor.query(`UPDATE ${executor.tableRef(AiaoRxChange)} SET "rejectedAt" = now()`)
+    );
+    await refused.rx.disconnectAll();
+
+    const result = await removeAiaoRxIdentityData({ identity: A, databases: [refused.rx] });
+
+    expect(result.status).toBe('removed');
   });
 
   it('AC#4：有待推送内容时不带确认返回结果并列出那个库，不删；带确认再调用才删', async () => {

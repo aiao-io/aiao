@@ -702,3 +702,82 @@ describe('同一个上级下面不能重名', { timeout: 60_000 }, () => {
     expect(await serverRows(server)).toContain(`Tree ${pairs[0].file} 子目录0 < ${project}`);
   });
 });
+
+describe('只在本机中途经过的文件夹', { timeout: 60_000 }, () => {
+  it('挪动被拒时也留下：看不出远端到过没有，宁可多留；说明里只说可能还在它下面', async () => {
+    const mine = await open('甲');
+    const [a, b, c] = [
+      await mine.create('Folder', 'A'),
+      await mine.create('Folder', 'B'),
+      await mine.create('Folder', 'C')
+    ];
+    const x = await mine.create('File', 'x', a);
+    await mine.push();
+    await server.lock(x);
+    await mine.move('File', x, b);
+    await mine.move('File', x, c);
+    await mine.remove('Folder', b);
+    expect((await mine.push()).rejected.sort()).toEqual([`File#${x} denied`, `Folder#${b} dependency`]);
+    const { lastRejections } = mine.rx.syncState.snapshot;
+    expect(lastRejections.find(({ entityId }) => entityId === b)?.message).toContain('may still be under it');
+    expect(await serverRows(server)).toContain(`Folder ${b} B < -`);
+    await expectAllAgree(server, [mine]);
+  });
+});
+
+// 都不是先推什么后推什么的事，这一版不改；改好了这里会红，连同 `website/docs/collaboration/sync.md` 的「已知限制」一起改
+describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
+  it('同一行别人也挪了、拉取时留下本机的，再删掉远端所在的那个文件夹：文件一起没了', async () => {
+    const [mine, theirs] = [await open('甲'), await open('乙')];
+    const [h, n, k] = [
+      await mine.create('Folder', 'H'),
+      await mine.create('Folder', 'N'),
+      await mine.create('Folder', 'K')
+    ];
+    const x = await mine.create('File', 'x', h);
+    await mine.push();
+    await theirs.pull();
+    await theirs.move('File', x, k);
+    await theirs.push();
+    await mine.move('File', x, n);
+    await mine.pull();
+    expect(await mine.rows()).toContain(`File ${x} x < ${n}`);
+    await mine.remove('Folder', k);
+    expect((await mine.push()).rejected).toEqual([`File#${x} gone`]);
+    expect(await serverRows(server)).toEqual([`Folder ${h} H < -`, `Folder ${n} N < -`].sort());
+    await expectAllAgree(server, [mine, theirs]);
+  });
+
+  it('同一张表里两条新行互相引用：都被拒，本机都删掉', async () => {
+    const mine = await open('甲');
+    const one = await mine.create('Folder', '一');
+    const two = await mine.create('Folder', '二', one);
+    await mine.move('Folder', one, two);
+    expect((await mine.push()).rejected.sort()).toEqual(
+      [`Folder#${one} dependency`, `Folder#${two} dependency`].sort()
+    );
+    expect(await mine.rows()).toEqual([]);
+    await expectAllAgree(server, [mine]);
+  });
+
+  it('挪动已经写进远端、响应没收到，撤销这次挪动再删掉目标文件夹：文件一起没了', async () => {
+    const mine = await open('甲');
+    const [p, q] = [await mine.create('Folder', 'P'), await mine.create('Folder', 'Q')];
+    const c = await mine.create('File', 'C', p);
+    await mine.push();
+    await mine.move('File', c, q);
+    const remote = await mine.remote();
+    remote.afterMerge = async () => {
+      throw new Error('回执丢了');
+    };
+    expect((await mine.push()).failures).toHaveLength(1);
+    remote.afterMerge = undefined;
+    await expect.poll(() => mine.undoableCount()).toBe(1);
+    await mine.undo();
+    expect(await mine.rows()).toContain(`File ${c} C < ${p}`);
+    await mine.remove('Folder', q);
+    expect(await mine.push()).toEqual({ failures: [], rejected: [] });
+    expect(await serverRows(server)).toEqual([`Folder ${p} P < -`]);
+    await expectAllAgree(server, [mine]);
+  });
+});
