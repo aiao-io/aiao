@@ -88,7 +88,7 @@ export const describeReplayedRemoval = (factory: CheckConstraintSuiteFactory): v
         withDatabase(async rx => {
           const present = await create(rx, ReparentFolder, { title: '还在的' });
           const changes = (await localAdapterOf(rx)).getRepository(AiaoRxChange);
-          const everything = { where: { combinator: 'and', rules: [] } } as const;
+          const everything = { where: { combinator: 'and' as const, rules: [] } };
           const before = await changes.count(everything);
 
           expect(await pullRemovals(rx, [[ReparentFile, ABSENT_ID, listed]])).toEqual([]);
