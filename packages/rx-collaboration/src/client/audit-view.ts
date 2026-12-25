@@ -41,6 +41,7 @@ import {
   button,
   element,
   emptyState,
+  linkClass,
   loading,
   plainClick,
   select,
@@ -451,7 +452,7 @@ function unknownNote(unknown: readonly AuditUnknownFilter[], options: AuditViewO
     withUserContent('地址里有认不出的筛选条件：{v0}', { v0: items }, 'v0', 'block'),
     element('p', '为免显示与地址不符的结果，列表暂不显示：可以在上面重新选择，或清除筛选')
   );
-  const reset = element('a', '清除筛选，查看全部事件', 'link link-primary text-sm');
+  const reset = element('a', '清除筛选，查看全部事件', `${linkClass} text-sm`);
   const all = auditPath({ category: null, actor: null });
   reset.href = siteHref(all);
   reset.dataset['testid'] = 'audit-filter-reset';
@@ -861,7 +862,7 @@ const userKeys = (people: Readonly<Record<string, AuditPerson>>) =>
     .map(([key]) => key);
 /** 站内链接：普通点击经路由跳转，按着修饰键时由浏览器打开。 */
 function link(content: Node | string, path: string, view: EntryView): HTMLAnchorElement {
-  const anchor = element('a', '', 'link link-primary', true);
+  const anchor = element('a', '', linkClass, true);
   anchor.setAttribute('href', siteHref(path));
   anchor.append(content);
   anchor.addEventListener('click', event => {

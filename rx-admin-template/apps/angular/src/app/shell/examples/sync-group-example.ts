@@ -122,15 +122,25 @@ export class SyncGroupExample {
     })
   );
 
-  /** 同步按钮的可访问名称：动作名加带单位的待推送与待拉取。 */
+  /** 带单位的待推送与待拉取：拉取时先写待拉取的数。 */
+  protected readonly counts = computed(() => {
+    const pullable = this.sync.pullable();
+    const pushable = this.sync.pushable();
+    if (pullable === null) return this.label('待推送 {v0} 条记录，待拉取尚未检查', { v0: pushable });
+    if (this.sync.action() === 'pull')
+      return this.label('待拉取 {v1} 个版本，待推送 {v0} 条记录', { v0: pushable, v1: pullable });
+    return this.label('待推送 {v0} 条记录，待拉取 {v1} 个版本', { v0: pushable, v1: pullable });
+  });
+
+  /**
+   * 同步按钮的可访问名称：动作名加带单位的待推送与待拉取。两个徽标都在时，看得见的「拉取 ↓M ↑N」整段写在开头
+   * （WCAG 2.5.3 标签在名称里）。
+   */
   protected readonly name = computed(() => {
     const pullable = this.sync.pullable();
     const pushable = this.sync.pushable();
-    const counts =
-      pullable === null ?
-        this.label('待推送 {v0} 条记录，待拉取尚未检查', { v0: pushable })
-      : this.label('待推送 {v0} 条记录，待拉取 {v1} 个版本', { v0: pushable, v1: pullable });
-    return this.label('{v0}：{v1}', { v0: this.label(this.face().text), v1: counts });
+    const badges = pullable && pushable ? ` ↓${pullable} ↑${pushable}` : '';
+    return this.label('{v0}：{v1}', { v0: `${this.label(this.face().text)}${badges}`, v1: this.counts() });
   });
 
   /** 本轮的结果提示：保留到下一轮开始或被关闭。 */

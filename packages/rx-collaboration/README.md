@@ -814,6 +814,9 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 轮次、紧凑形态、键盘可达）。停用的按钮保留焦点（`aria-disabled="true"`，`aria-describedby` 指向原因文本），点击时再看一次
 `pushDisabledReason` / `pullDisabledReason`，被拦下不调用命令。
 
+按钮的 `aria-label` 以看得见的文字开头，再带单位写出待推送与待拉取，拉取时待拉取在前。两个徽标都在时整段照写，例如
+「拉取 ↓2 ↑3：待拉取 2 个版本，待推送 3 条记录」：单位把两个数隔开之后，语音控制按看到的「拉取 ↓2 ↑3」对不上名称（WCAG 2.5.3）。
+
 ### testid 契约
 
 | 标识                                                                   | 元素                                                            | 说明                                                                                                                                                                                |
