@@ -204,8 +204,7 @@ const PRESENT_REMOTE_VERB: Readonly<Record<OutboxKind, RemoteWriteVerb>> = {
  * 重放相位。
  *
  * @remarks
- * 与 `push-repository.ts` 的 `PUSH_PHASES` 同一个理由：DELETE 必须整体先于
- * INSERT/UPDATE，否则「删掉旧行 + 新建复用同一 id 的行」这种批次会在中途把刚建好的行删掉。
+ * DELETE 必须整体先于 INSERT/UPDATE，否则「删掉旧行 + 新建复用同一 id 的行」这种批次会在中途把刚建好的行删掉。
  */
 const REPLAY_PHASES: readonly ReadonlySet<OutboxKind>[] = [
   new Set<OutboxKind>(['DELETE']),
