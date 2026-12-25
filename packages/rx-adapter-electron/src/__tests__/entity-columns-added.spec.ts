@@ -24,7 +24,7 @@ import { migration, REOPENABLE_LOCALS, stopReopenableLocals } from './reopenable
 
 const NOTE = { name: 'Note', namespace: 'app', tableName: 'note' } as const;
 const TITLE = { name: 'title', type: PropertyType.string } as const;
-const BY_TITLE = { name: 'by_title', properties: ['title'] };
+const BY_TITLE = { name: 'by_title' as const, properties: ['title'] };
 
 @Entity({ ...NOTE, properties: [TITLE], indexes: [BY_TITLE] })
 class NoteBefore extends EntityBase {}

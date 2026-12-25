@@ -1,7 +1,7 @@
 /**
  * @fileoverview 能关掉再打开的两种本地库：库都落盘，跑「旧版本写下的库由新版本打开」一类用例。
  */
-import type { AiaoRx, LocalAiaoRxAdapter, MigrationType, TransactionExecutor } from '@aiao/rx';
+import type { AiaoRx, LocalAiaoRxAdapter, MigrationExecutor, MigrationType } from '@aiao/rx';
 import type { DesktopHostTransport } from '@aiao/rx-adapter-sqlite-core/desktop-host';
 import { PGlite } from '@electric-sql/pglite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -77,13 +77,10 @@ export const stopReopenableLocals = async (): Promise<void> => {
 };
 
 /** 一条不回退的迁移。 */
-export const migration = <Executor extends TransactionExecutor>(
-  name: string,
-  up: (executor: Executor) => Promise<unknown>
-): MigrationType => ({
+export const migration = (name: string, up: (executor: MigrationExecutor) => Promise<unknown>): MigrationType => ({
   name,
   up: async executor => {
-    await up(executor as Executor);
+    await up(executor);
   },
   down: () => Promise.reject(new Error('用例不回退迁移'))
 });
