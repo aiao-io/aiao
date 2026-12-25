@@ -1,0 +1,462 @@
+/**
+ * @fileoverview 启用工作树之后调真实的同步入口：远端改了什么，工作树里就有什么（epic-006 发布门禁 10）。
+ *
+ * @remarks
+ * 捕获套件只声明意图、直接调写原语；这里从 `syncManager` 的公开入口进去，走同步插件自己的分页、压缩、事务与声明。
+ * 每条用例都核对三件事：条目与来源、`status()` 的计数、HEAD 加条目重放出来的行与业务表逐列相等。
+ */
+import {
+  AiaoRx,
+  AiaoRxSync,
+  Entity,
+  EntityBase,
+  EntityRemoteUpdatedEvent,
+  getEntityMetadata,
+  PropertyType,
+  SyncType,
+  uuid,
+  type EntityType,
+  type RemoteChange
+} from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import {
+  aiaoRxPluginWorkingTree,
+  assertColdReplayInvariant,
+  UNTRACKED_BOOKKEEPING_FIELDS,
+  type ColdReplaySnapshot,
+  type WorkingTreeDiffEntry
+} from '@aiao/rx-plugin-working-tree';
+import { firstValueFrom } from 'rxjs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
+import { newScript, SCRIPTED_REMOTE_ADAPTER, ScriptedRemote, type RemoteScript } from './scripted-remote-fixture.js';
+
+const title = { name: 'title', type: PropertyType.string } as const;
+
+@Entity({ name: 'EntryDoc', properties: [title] })
+class EntryDoc extends EntityBase {
+  declare title: string;
+}
+
+/** 按条件同步；`cleanupExpired()` 删掉的是不再满足这个条件的行 */
+@Entity({
+  name: 'EntryMemo',
+  properties: [title],
+  sync: {
+    type: SyncType.Filter,
+    local: { adapter: 'pglite' },
+    remote: {
+      adapter: SCRIPTED_REMOTE_ADAPTER,
+      filter: () => ({ combinator: 'and', rules: [{ field: 'title', operator: '!=', value: '过期' }] })
+    }
+  } as never
+})
+class EntryMemo extends EntityBase {
+  declare title: string;
+}
+
+const ENTITIES = [EntryDoc, EntryMemo];
+const instances: AiaoRx[] = [];
+afterEach(async () => {
+  for (const rx of instances.splice(0)) await rx.disconnectAll();
+});
+
+const open = async (script: RemoteScript): Promise<AiaoRx> => {
+  const rx = new AiaoRx({
+    dbName: `working-tree-sync-entries-${crypto.randomUUID()}`,
+    context: { userId: 'tester', clientId: 'me' },
+    entities: ENTITIES,
+    sync: { type: SyncType.Full, local: { adapter: 'pglite' }, remote: { adapter: SCRIPTED_REMOTE_ADAPTER } }
+  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
+  rx.adapter(SCRIPTED_REMOTE_ADAPTER, db => new ScriptedRemote(db, script));
+  rx.use(aiaoRxPluginHistory);
+  rx.use(aiaoRxPluginSync);
+  rx.use(aiaoRxPluginWorkingTree);
+  instances.push(rx);
+  await rx.connect('pglite');
+  await rx.connect(SCRIPTED_REMOTE_ADAPTER);
+  await rx.versionManager.getCurrentBranch();
+  await rx.workingTree.enable();
+  return rx;
+};
+
+/** 别的客户端推到远端的一条变更；与真实远端一样，INSERT 带整行，UPDATE 与 DELETE 带改之前的值 */
+const remoteWrite = (
+  script: RemoteScript,
+  type: RemoteChange['type'],
+  EntityClass: EntityType,
+  entityId: string,
+  values: Record<string, unknown> | null,
+  before: Record<string, unknown> | null = null
+): void => {
+  const { namespace, name } = getEntityMetadata(EntityClass);
+  const id = script.log.length + 1;
+  const now = new Date();
+  script.log.push({
+    id,
+    namespace,
+    entity: name,
+    entityId,
+    branchId: 'main',
+    type,
+    clientId: 'other',
+    createdAt: now,
+    updatedAt: now,
+    transactionId: null,
+    localId: id,
+    patch:
+      type === 'INSERT' ?
+        { id: entityId, ...values, createdAt: now, updatedAt: now, createdBy: null, updatedBy: null }
+      : values,
+    inversePatch: before
+  } as unknown as RemoteChange);
+};
+
+const excluded = new Set<string>(['id', ...UNTRACKED_BOOKKEEPING_FIELDS]);
+const tracked = (fields: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(fields).filter(([column]) => !excluded.has(column)));
+
+/** 两张业务表现在的行；工作树干净时它就是 HEAD */
+const tablesOf = async (rx: AiaoRx): Promise<ColdReplaySnapshot> => {
+  const adapter = await rx.getAdapter('pglite');
+  return adapter.transaction(async executor => {
+    const snapshot: ColdReplaySnapshot[number][] = [];
+    for (const EntityClass of ENTITIES) {
+      const { namespace, name } = getEntityMetadata(EntityClass);
+      const { columns, rows } = await executor.query(`SELECT * FROM ${executor.tableRef(EntityClass)}`);
+      for (const row of rows) {
+        const fields = Object.fromEntries(columns.map((column, index) => [column, row[index]]));
+        snapshot.push({ namespace, entity: name, entityId: String(fields['id']), fields: tracked(fields) });
+      }
+    }
+    return snapshot;
+  });
+};
+
+const entriesOf = async (rx: AiaoRx): Promise<WorkingTreeDiffEntry[]> => {
+  const { entries } = await rx.workingTree.diff();
+  return entries.map(entry => ({ ...entry, patch: entry.patch && tracked(entry.patch) }));
+};
+
+const commitAll = async (rx: AiaoRx): Promise<void> => {
+  const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+  const result = await rx.workingTree.commit('同步之前', {
+    expectedBranch: { branchId, activationRevision },
+    expectedHeadRevision: headRevision,
+    expectedWorkingTreeRevision: workingTreeRevision,
+    authorId: 'tester',
+    operationId: uuid()
+  });
+  expect(result.ok).toBe(true);
+};
+
+interface Rows {
+  readonly changed: string;
+  readonly removed: string;
+  readonly added: string;
+}
+
+const rowsFor = (): Rows => ({ changed: uuid(), removed: uuid(), added: uuid() });
+
+/** 两张表各有两行、已经提交、工作树干净；然后远端各改一行、删一行、加一行，还没拉 */
+const scene = async () => {
+  const script = newScript();
+  const docs = rowsFor();
+  const memos = rowsFor();
+  const seeds = [
+    [EntryDoc, docs],
+    [EntryMemo, memos]
+  ] as const;
+  const rx = await open(script);
+  for (const [EntityClass, { changed, removed }] of seeds) {
+    remoteWrite(script, 'INSERT', EntityClass, changed, { title: '旧' });
+    remoteWrite(script, 'INSERT', EntityClass, removed, { title: '要删' });
+  }
+  await rx.syncManager.pull();
+  await commitAll(rx);
+  const head = await tablesOf(rx);
+  expect(head).toHaveLength(4);
+  expect(await entriesOf(rx)).toEqual([]);
+  for (const [EntityClass, { changed, removed, added }] of seeds) {
+    remoteWrite(script, 'UPDATE', EntityClass, changed, { title: '新' }, { title: '旧' });
+    remoteWrite(script, 'DELETE', EntityClass, removed, null, { title: '要删' });
+    remoteWrite(script, 'INSERT', EntityClass, added, { title: '加' });
+  }
+  return { rx, script, head, docs, memos };
+};
+
+type Expected = readonly [entity: string, id: string, operation: string, origin: string, title: unknown];
+
+const expectedOf = (entity: string, { changed, removed, added }: Rows): Expected[] => [
+  [entity, changed, 'update', 'remote_sync', '新'],
+  [entity, removed, 'delete', 'remote_sync', undefined],
+  [entity, added, 'insert', 'remote_sync', '加']
+];
+
+/** 工作树恰好是这几条，计数对得上，HEAD 加条目重放出来就是业务表 */
+const expectWorkingTree = async (rx: AiaoRx, head: ColdReplaySnapshot, expected: readonly Expected[]) => {
+  const entries = await entriesOf(rx);
+  const seen = entries.map(entry => [
+    entry.entity,
+    entry.entityId,
+    entry.operation,
+    entry.origin,
+    entry.patch?.['title']
+  ]);
+  expect(seen.sort()).toEqual([...expected].sort());
+  const local = expected.filter(([, , , origin]) => origin === 'local').length;
+  expect(await rx.workingTree.status()).toMatchObject({
+    entryCount: expected.length,
+    clean: expected.length === 0,
+    byOrigin: { local, remote_sync: expected.length - local }
+  });
+  assertColdReplayInvariant({ head, entries: entries as never, actual: await tablesOf(rx) });
+};
+
+type Entry = (rx: AiaoRx) => Promise<unknown>;
+
+describe('同步入口写下的变化都进工作树', () => {
+  const both: [string, Entry][] = [
+    ['pull()', rx => rx.syncManager.pull()],
+    ['sync()', rx => rx.syncManager.sync()],
+    ["bulkSync({ operation: 'pull' })", rx => rx.syncManager.bulkSync({ operation: 'pull' })]
+  ];
+  it.each(both)('%s：全量与按条件同步的表都有条目', async (_name, sync) => {
+    const { rx, head, docs, memos } = await scene();
+    await sync(rx);
+    await expectWorkingTree(rx, head, [...expectedOf('EntryDoc', docs), ...expectedOf('EntryMemo', memos)]);
+  });
+
+  const single: [string, Entry][] = [
+    ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryDoc')],
+    ['syncRepository()', rx => rx.syncManager.syncRepository('public', 'EntryDoc')],
+    [
+      'pull({ repositoryFilter })',
+      rx => rx.syncManager.pull({ repositoryFilter: [{ namespace: 'public', entity: 'EntryDoc' }] })
+    ]
+  ];
+  it.each(single)('%s：只有点名的表有条目', async (_name, sync) => {
+    const { rx, head, docs } = await scene();
+    await sync(rx);
+    await expectWorkingTree(rx, head, expectedOf('EntryDoc', docs));
+  });
+
+  it('pullRepository()：按条件同步的表', async () => {
+    const { rx, head, memos } = await scene();
+    await rx.syncManager.pullRepository('public', 'EntryMemo');
+    await expectWorkingTree(rx, head, expectedOf('EntryMemo', memos));
+  });
+
+  it('pullRepository() 一条一条地分页拉：同一行折叠成一条', async () => {
+    const { rx, script, head, docs } = await scene();
+    remoteWrite(script, 'UPDATE', EntryDoc, docs.added, { title: '加了又改' }, { title: '加' });
+    await rx.syncManager.pullRepository('public', 'EntryDoc', { limit: 1, fetchAll: true });
+    const [changed, removed] = expectedOf('EntryDoc', docs);
+    await expectWorkingTree(rx, head, [
+      changed,
+      removed,
+      ['EntryDoc', docs.added, 'insert', 'remote_sync', '加了又改']
+    ]);
+  });
+
+  it('本地没提交的改动还在，来源分得开', async () => {
+    const { rx, head, docs } = await scene();
+    const mine = rx.entityManager.instantiate(EntryDoc, { title: '我写的' });
+    await mine.save();
+    await rx.syncManager.pullRepository('public', 'EntryDoc');
+    await expectWorkingTree(rx, head, [
+      ...expectedOf('EntryDoc', docs),
+      ['EntryDoc', String(mine.id), 'insert', 'local', '我写的']
+    ]);
+  });
+
+  it('再拉一次没有新变更：条目与修订号都不动', async () => {
+    const { rx, head, docs, memos } = await scene();
+    await rx.syncManager.pull();
+    const before = await rx.workingTree.status();
+    await rx.syncManager.pull();
+    expect(await rx.workingTree.status()).toEqual(before);
+    await expectWorkingTree(rx, head, [...expectedOf('EntryDoc', docs), ...expectedOf('EntryMemo', memos)]);
+  });
+});
+
+describe('从已提交的分支分出来、第一次在上面拉取', () => {
+  /** 拉了两行、提交、分出 `forked` 并切过去；`before` 在分出来之前跑 */
+  const forked = async (before?: (rx: AiaoRx, script: RemoteScript, changed: string) => Promise<void>) => {
+    const script = newScript();
+    const [changed, removed] = [uuid(), uuid()];
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryDoc, changed, { title: '旧' });
+    remoteWrite(script, 'INSERT', EntryDoc, removed, { title: '要删' });
+    await rx.syncManager.pull();
+    await before?.(rx, script, changed);
+    await commitAll(rx);
+    const head = await tablesOf(rx);
+    await rx.versionManager.createBranch('forked');
+    await rx.versionManager.switchBranch('forked');
+    await expectWorkingTree(rx, head, []);
+    return { rx, script, head, changed, removed };
+  };
+
+  const pulls: [string, Entry][] = [
+    ['pull()', rx => rx.syncManager.pull()],
+    ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryDoc')]
+  ];
+
+  it.each(pulls)('%s：远端没有新变更，一条不拉，工作树还是干净的', async (_name, pull) => {
+    const { rx, head } = await forked();
+    expect(await pull(rx)).toMatchObject({ pulled: 0 });
+    await expectWorkingTree(rx, head, []);
+  });
+
+  it.each(pulls)('%s：远端改了一行、删了一行，记成修改与删除', async (_name, pull) => {
+    const { rx, script, head, changed, removed } = await forked();
+    remoteWrite(script, 'UPDATE', EntryDoc, changed, { title: '新' }, { title: '旧' });
+    remoteWrite(script, 'DELETE', EntryDoc, removed, null, { title: '要删' });
+    expect(await pull(rx)).toMatchObject({ pulled: 2 });
+    await expectWorkingTree(rx, head, [
+      ['EntryDoc', changed, 'update', 'remote_sync', '新'],
+      ['EntryDoc', removed, 'delete', 'remote_sync', undefined]
+    ]);
+  });
+
+  it('本机改过、已经推上去的值不被远端更早的值盖回去', async () => {
+    const { rx, head, changed } = await forked(async (opened, script, id) => {
+      const doc = (await firstValueFrom(EntryDoc.get(id as never))) as EntryDoc;
+      doc.title = '我改的';
+      await doc.save();
+      script.receipt = change => {
+        const remoteId = script.log.length + 1;
+        script.log.push({ ...change, id: remoteId, localId: change.id, clientId: 'me', branchId: 'main' } as never);
+        return { localId: change.id, status: 'applied', remoteId };
+      };
+      await opened.syncManager.push();
+    });
+    await rx.syncManager.pull();
+    await expectWorkingTree(rx, head, []);
+    expect(head.find(row => row.entityId === changed)?.fields['title']).toBe('我改的');
+  });
+
+  it('旧版本建的分支没有接过进度：第一次拉取之前补上', async () => {
+    const { rx, script, head, changed } = await forked();
+    const adapter = await rx.getAdapter('pglite');
+    await adapter.transaction(async executor => {
+      const repository = executor.getRepository(AiaoRxSync);
+      await executor.removeMany(
+        await repository.find({
+          where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: 'forked' }] }
+        })
+      );
+    });
+    remoteWrite(script, 'UPDATE', EntryDoc, changed, { title: '新' }, { title: '旧' });
+    await rx.syncManager.pull();
+    await expectWorkingTree(rx, head, [['EntryDoc', changed, 'update', 'remote_sync', '新']]);
+  });
+
+  /** 旧版本留下的样子：`work` 上推过、从没拉过，`main` 后来又往前拉；`onWork` 是别的设备接着往 `work` 推的 */
+  const oldForkPushed = async (onWork?: (script: RemoteScript) => void) => {
+    const script = newScript();
+    const mine = uuid();
+    const rx = await open(script);
+    remoteWrite(script, 'INSERT', EntryDoc, mine, { title: '旧' });
+    await rx.syncManager.pull();
+    await commitAll(rx);
+    await rx.versionManager.createBranch('work');
+    await rx.versionManager.switchBranch('work');
+    const doc = (await firstValueFrom(EntryDoc.get(mine as never))) as EntryDoc;
+    doc.title = '我改的';
+    await doc.save();
+    script.receipt = change => {
+      const remoteId = script.log.length + 1;
+      script.log.push({ ...change, id: remoteId, localId: change.id, clientId: '刷新前的我' } as never);
+      return { localId: change.id, status: 'applied', remoteId };
+    };
+    await rx.syncManager.push();
+    expect(script.log.at(-1)).toMatchObject({ branchId: 'work', type: 'UPDATE' });
+    await commitAll(rx);
+    onWork?.(script);
+    await rx.versionManager.switchBranch('main');
+    remoteWrite(script, 'INSERT', EntryDoc, uuid(), { title: '主干上更晚的一条' });
+    await rx.syncManager.pull();
+    const adapter = await rx.getAdapter('pglite');
+    await adapter.transaction(async executor => {
+      const repository = executor.getRepository(AiaoRxSync);
+      const records = await repository.find({
+        where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: 'work' }] }
+      });
+      for (const record of records) {
+        await repository.update(record, { lastPullRemoteChangeId: null, lastPulledAt: null });
+      }
+    });
+    await rx.versionManager.switchBranch('work');
+    return { rx, mine };
+  };
+
+  const titleOf = async (rx: AiaoRx, id: string) =>
+    (await tablesOf(rx)).find(row => row.entityId === id)?.fields['title'];
+
+  it('旧版本建的分支上自己推过：不当成别人的变更，推过的值不被盖回去', async () => {
+    const { rx, mine } = await oldForkPushed();
+    expect(await rx.syncManager.pull()).toMatchObject({ pulled: 0 });
+    expect(await titleOf(rx, mine)).toBe('我改的');
+  });
+
+  it('旧版本建的分支上自己推过、别的设备也推过：拉得到别人的，推过的值也还在', async () => {
+    const theirs = uuid();
+    const { rx, mine } = await oldForkPushed(script => {
+      remoteWrite(script, 'INSERT', EntryDoc, theirs, { title: '别的设备推到 work 的' });
+      Object.assign(script.log.at(-1)!, { branchId: 'work' });
+    });
+    await rx.syncManager.pull();
+    expect(await titleOf(rx, theirs)).toBe('别的设备推到 work 的');
+    expect(await titleOf(rx, mine)).toBe('我改的');
+  });
+
+  it('远端早就有同名分支：它更早的变更照样拉得到', async () => {
+    const theirs = uuid();
+    const { rx } = await forked(async (opened, script) => {
+      remoteWrite(script, 'INSERT', EntryDoc, theirs, { title: '别人在同名分支上写的' });
+      Object.assign(script.log.at(-1)!, { branchId: 'forked' });
+      remoteWrite(script, 'INSERT', EntryMemo, uuid(), { title: '主干上更晚的一条' });
+      remoteWrite(script, 'INSERT', EntryDoc, uuid(), { title: '主干上更晚的一条' });
+      await opened.syncManager.pull();
+    });
+    await rx.syncManager.pull();
+    expect((await tablesOf(rx)).map(row => row.entityId)).toContain(theirs);
+  });
+});
+
+describe('cleanupExpired()', () => {
+  /** 已提交的一行远端改成了「过期」并拉了下来，再提交一次：此时它在 HEAD 里，但不再满足条件 */
+  const expired = async () => {
+    const { rx, script, memos } = await scene();
+    remoteWrite(script, 'UPDATE', EntryMemo, memos.changed, { title: '过期' }, { title: '新' });
+    await rx.syncManager.pull();
+    await commitAll(rx);
+    return { rx, head: await tablesOf(rx), id: memos.changed };
+  };
+
+  it('清掉的行记成来自同步的删除', async () => {
+    const { rx, head, id } = await expired();
+    expect(await rx.syncManager.cleanupExpired('public', 'EntryMemo')).toMatchObject({ removed: 1 });
+    await expectWorkingTree(rx, head, [['EntryMemo', id, 'delete', 'remote_sync', undefined]]);
+  });
+
+  it('只预览不删：工作树不动', async () => {
+    const { rx, head } = await expired();
+    expect(await rx.syncManager.cleanupExpired('public', 'EntryMemo', { dryRun: true })).toMatchObject({ removed: 1 });
+    await expectWorkingTree(rx, head, []);
+  });
+});
+
+it('远端实时事件只提示有新变更：不写业务表，也不记条目，拉取之后才记', async () => {
+  const { rx, script, head, docs, memos } = await scene();
+  const change = script.log.find(({ entityId, type }) => entityId === docs.changed && type === 'UPDATE');
+  rx.dispatchEvent(new EntityRemoteUpdatedEvent([change] as never));
+  await expect.poll(() => firstValueFrom(rx.versionManager.pullableCount$)).toBe(1);
+  await expectWorkingTree(rx, head, []);
+  await rx.syncManager.pull();
+  await expectWorkingTree(rx, head, [...expectedOf('EntryDoc', docs), ...expectedOf('EntryMemo', memos)]);
+});

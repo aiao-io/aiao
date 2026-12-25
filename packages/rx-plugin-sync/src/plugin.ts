@@ -15,6 +15,7 @@ import {
 } from '@aiao/rx';
 import type { LifecycleScope } from '@aiao/utils';
 import { createSyncBranchMaterializationSource } from './branch-materialization-source.js';
+import { inheritWatermarks } from './fork-watermark.js';
 import { pendingQueryCacheWriteIds } from './query-cache-outbox.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow, AiaoRxSyncIdentityBinding } from './scoped-sync.entity.js';
 import { SyncManager } from './SyncManager.js';
@@ -28,7 +29,7 @@ const SYNC_SYSTEM_ENTITIES: readonly EntityType[] = [
   AiaoRxSyncIdentityBinding
 ];
 
-const SYNC_SYSTEM_CONTRIBUTION: AiaoRxSystemContribution = {
+const createSystemContribution = (rx: AiaoRx): AiaoRxSystemContribution => ({
   capability: 'sync',
   version: 1,
   packageSpecifier: '@aiao/rx-plugin-sync',
@@ -36,12 +37,13 @@ const SYNC_SYSTEM_CONTRIBUTION: AiaoRxSystemContribution = {
   createInitialRows: () => [],
   createMigrations: () => [],
   bootstrapExisting: async () => undefined,
-  writeBranchRows: async () => undefined,
+  // 新分支接着父分支的进度拉，不从头重拉（见 `fork-watermark.ts`）
+  writeBranchRows: (_entityManager, { executor, branchId }) => inheritWatermarks(rx, executor, branchId),
   removeBranchRows: async () => undefined,
   prepareBranchSwitch: async () => undefined,
   takeOverBranchSwitch: async () => 'not_applicable',
   settleBranchSwitchFailure: async () => undefined
-};
+});
 
 /**
  * 推拉同步 / 冲突 / 仓库依赖序插件。
@@ -81,7 +83,7 @@ export class AiaoRxPluginSync extends AiaoRxPluginBase implements IAiaoRxPlugin 
   readonly lifecycle = 'scoped' as const;
   readonly inject = ['plugin:history'] as const;
   name: Uncapitalize<string> = 'sync';
-  readonly system = SYNC_SYSTEM_CONTRIBUTION;
+  readonly system = createSystemContribution(this.rx);
 
   install(scope: LifecycleScope) {
     // `inject` 已经保证历史插件先装完，`versionManager` 槽位此刻一定在。

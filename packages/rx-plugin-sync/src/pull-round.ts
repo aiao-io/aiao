@@ -113,8 +113,25 @@ export async function preparePulledChanges(
   changes: RemoteChange[],
   clientId: string | undefined
 ): Promise<RemoteChange[]> {
-  const { ownChanges, otherChanges } = splitRemoteChangesByOrigin(changes, clientId);
+  const { ownChanges } = splitRemoteChangesByOrigin(changes, clientId);
   await backfillOwnChangeRemoteIds(changeRepo, ownChanges);
+  return selectForeignChanges(changeRepo, changes, clientId);
+}
+
+/**
+ * 挑出不是本机推上去的变更，只读不写。
+ *
+ * @param changeRepo - 变更表仓库
+ * @param changes - 远端变更
+ * @param clientId - 本客户端 id
+ * @returns 别人的变更，顺序与入参一致；认自推的口径见 {@link preparePulledChanges}
+ */
+export async function selectForeignChanges(
+  changeRepo: IRepository<typeof AiaoRxChange>,
+  changes: RemoteChange[],
+  clientId: string | undefined
+): Promise<RemoteChange[]> {
+  const { otherChanges } = splitRemoteChangesByOrigin(changes, clientId);
   const localIds = otherChanges.flatMap(change => (change.localId == null ? [] : [change.localId]));
   if (!localIds.length) return otherChanges;
   const rows = await changeRepo.find({

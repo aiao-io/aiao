@@ -204,7 +204,8 @@ function createSyncRecord(entity: string, lastPullRemoteChangeId: number | null 
   record.syncType = 'full';
   record.lastPushedChangeId = null;
   record.lastPushedAt = null;
-  record.lastPulledAt = null;
+  // 子分支上有水位、没有拉取时间，说的是「分出来时接过来的、自己还没拉过」；这里要的是拉过的分支
+  record.lastPulledAt = branchId === 'main' || lastPullRemoteChangeId === null ? null : new Date(0);
   record.lastPullRemoteChangeId = lastPullRemoteChangeId;
   record.enabled = true;
   record.createdAt = new Date('2026-01-01T00:00:00.000Z');
