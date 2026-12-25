@@ -13,6 +13,7 @@ import { EntityBase } from '../entity/entity-base.js';
 import { Entity } from '../entity/entity.decorator.js';
 import { PropertyType, SyncType } from '../entity/metadata-options.interface.js';
 import type { EntityStorageOverride } from '../entity/storage-override.js';
+import { AiaoRxTabsGateway } from '../gateway/AiaoRxTabsGateway.js';
 import { getEntityMetadata } from '../rx-utils.js';
 import type { AiaoRxOptions } from '../rx.interface.js';
 import {
@@ -180,6 +181,64 @@ describe('引导指纹', () => {
     await database.disconnectAll();
     await database.connect('local');
     expect(upgrade).toHaveBeenCalledOnce();
+  });
+
+  describe('会话起点（撤销只看它之后的改动）', () => {
+    const EARLIER = new Date('2026-01-02T03:04:05.000Z');
+    const connectedAt = (value: Date | undefined) =>
+      vi.spyOn(AiaoRxTabsGateway.prototype, 'firstConnectedAt', 'get').mockReturnValue(value);
+    const fingerprintTime = (stored: { name: string }[]) =>
+      (stored.find(isBootstrapFingerprintRow) as AiaoRxMigration | undefined)?.executedAt;
+
+    it.each([
+      ['网关给了更早的连接时刻', EARLIER],
+      ['网关还没给', undefined]
+    ])('这次打开升级了库：取升级收尾的时刻（%s）', async (_case, value) => {
+      connectedAt(value);
+      const { database, stored } = createExistingDatabase();
+
+      await database.connect('local');
+
+      expect(fingerprintTime(stored)).toBeInstanceOf(Date);
+      expect(database.firstConnectedAt).toBe(fingerprintTime(stored));
+    });
+
+    it('没有升级的普通打开：起点还是连接时刻，不会往前也不会往后挪', async () => {
+      const { database, stored } = createExistingDatabase();
+      await database.connect('local');
+      await database.disconnectAll();
+      expect(database.firstConnectedAt).toBeUndefined();
+      const upgradedAt = fingerprintTime(stored)!;
+
+      const later = new Date(upgradedAt.getTime() + 60_000);
+      const gateway = connectedAt(later);
+      await database.connect('local');
+      expect(database.firstConnectedAt).toBe(later);
+
+      // 网关没给时刻：交给撤销自己的起点，不能退回到上次升级，那会把以前会话的改动也算进来
+      gateway.mockReturnValue(undefined);
+      const { database: reopened } = createExistingDatabase([], {}, [
+        Object.assign(new AiaoRxMigration(), {
+          name: stored.find(isBootstrapFingerprintRow)!.name,
+          executedAt: EARLIER
+        })
+      ]);
+      await reopened.connect('local');
+      expect(reopened.firstConnectedAt).toBeUndefined();
+    });
+
+    it('先开的标签页升级了库：后开的沿用它的连接时刻，但不早于升级收尾', async () => {
+      const first = createExistingDatabase();
+      await first.database.connect('local');
+      const upgradedAt = fingerprintTime(first.stored)!;
+
+      connectedAt(EARLIER);
+      const second = createExistingDatabase([], {}, first.stored);
+      await second.database.connect('local');
+
+      expect(second.database.firstConnectedAt).toBe(upgradedAt);
+      expect(fingerprintTime(first.stored), '走快速路径，不改写').toBe(upgradedAt);
+    });
   });
 
   it('完整引导收尾：约束检查与索引收敛之后，在同一个事务里重建变更触发器、写指纹；指纹命中时不重建', async () => {

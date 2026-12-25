@@ -74,6 +74,7 @@ import { createEntitySyncResolver, type EntitySyncResolver } from './sync-contra
 import { SyncStateHub } from './sync-state.js';
 import { ACTIVE_BRANCH_KEY, MAIN_BRANCH_ID } from './system/active-branch-guard.js';
 import {
+  BOOTSTRAP_FINGERPRINT_PREFIX,
   bootstrapFingerprintName,
   clearBootstrapFingerprintsSql,
   computeBootstrapFingerprint,
@@ -292,6 +293,12 @@ export class AiaoRx {
    * 也不能被重连复用（其 `LeaderElection` 已 dispose，再次 `elect()` 会抛错）。
    */
   #gateway?: AiaoRxTabsGateway;
+
+  /** 本实例的创建时刻：还没有网关给出会话起点时拿它当起点 */
+  readonly #created_at = new Date();
+
+  /** 库最近一次完整引导收尾的时刻，取自引导指纹那一行；应用迁移的写入都在它之前 */
+  #bootstrapped_at?: Date;
 
   /**
    * 事件系统初始化状态标记
@@ -567,8 +574,17 @@ export class AiaoRx {
     this.#context = { ...context, clientId: this.#context.clientId ?? context.clientId };
   }
 
+  /**
+   * 这次会话从什么时候算起，撤销只看这之后的改动；还不知道时为 `undefined`。
+   *
+   * @remarks
+   * 多个标签页共用最早那一个的连接时刻。库在那之后升级过的话，改取升级收尾的时刻：
+   * 应用迁移写的值不是用户的操作，撤销不该碰到。升级时刻记在库里，后打开的标签页读到的是同一个。
+   */
   get firstConnectedAt(): Date | undefined {
-    return this.#gateway?.firstConnectedAt;
+    const connectedAt = this.#gateway?.firstConnectedAt;
+    const upgradedAt = this.#bootstrapped_at;
+    return upgradedAt && upgradedAt >= (connectedAt ?? this.#created_at) ? upgradedAt : connectedAt;
   }
 
   get version() {
@@ -1293,6 +1309,7 @@ export class AiaoRx {
           // 指纹只证明迁移链执行过；物理表与约束仍须每次连接检查。
           await this.#ensureSystemTables(localAdapter);
           if (bootstrapComplete) {
+            this.#bootstrapped_at = state.bootstrappedAt;
             // 指纹命中只跳过迁移事务，不能把历史成功当成当前物理结构有效。
             await localAdapter.migrateSystemSchema();
             localAdapter.completeBootstrap();
@@ -2144,7 +2161,9 @@ export class AiaoRx {
       return () => {
         instance.destroy();
         // 只在自己还挂在字段上时才清：重连已写进新实例时，清空会把新纪元的网关抹掉。
-        if (this.#gateway === instance) this.#gateway = undefined;
+        if (this.#gateway !== instance) return;
+        this.#gateway = undefined;
+        this.#bootstrapped_at = undefined;
       };
     }, 'rx:gateway');
 
@@ -2461,12 +2480,20 @@ export class AiaoRx {
   async #readBootstrapState(adapter: AiaoRxAdapterLocalBase): Promise<{
     readonly claimedNames: readonly string[];
     readonly bootstrapFingerprints: ReadonlySet<string>;
+    /** 指纹写下的时刻；没有指纹就是 `undefined` */
+    readonly bootstrappedAt: Date | undefined;
   }> {
-    const names = await adapter.bootstrapTransaction(async executor => {
-      const records = await executor.getRepository(AiaoRxMigration).find({ where: { combinator: 'and', rules: [] } });
-      return records.map(record => record.name);
-    }, false);
-    return { claimedNames: names, bootstrapFingerprints: readBootstrapFingerprints(names) };
+    const records = await adapter.bootstrapTransaction(
+      executor => executor.getRepository(AiaoRxMigration).find({ where: { combinator: 'and', rules: [] } }),
+      false
+    );
+    const names = records.map(({ name }) => name);
+    const fingerprint = records.find(({ name }) => name.startsWith(BOOTSTRAP_FINGERPRINT_PREFIX));
+    return {
+      claimedNames: names,
+      bootstrapFingerprints: readBootstrapFingerprints(names),
+      bootstrappedAt: fingerprint?.executedAt
+    };
   }
 
   /**
@@ -2590,15 +2617,17 @@ export class AiaoRx {
    * 并发实例写下同一指纹时唯一索引挡下后者、整笔回滚：对方已经按同一结构重建过，当作已写入。
    */
   async #finishFullBootstrap(adapter: AiaoRxAdapterLocalBase, fingerprint: string): Promise<void> {
+    const row = this.#bootstrapFingerprintRow(fingerprint);
     try {
       await adapter.bootstrapTransaction(async executor => {
         await executor.query(clearBootstrapFingerprintsSql(executor.tableRef(AiaoRxMigration)));
         await adapter.rebuildChangeTriggers?.(this.#config.entities, executor);
-        await executor.getRepository(AiaoRxMigration).create(this.#bootstrapFingerprintRow(fingerprint));
+        await executor.getRepository(AiaoRxMigration).create(row);
       }, false);
     } catch (error) {
       if (!isUniqueConstraintViolation(error)) throw error;
     }
+    this.#bootstrapped_at = row.executedAt;
   }
 
   /**

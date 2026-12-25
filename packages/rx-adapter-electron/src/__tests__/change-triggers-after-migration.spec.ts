@@ -86,6 +86,29 @@ const LEVEL_ADDED: readonly (readonly [string, Migrate | undefined])[] = [
   ['自动补列', undefined]
 ];
 
+const BACKFILL_LEVEL = `SET "level" = 'normal' WHERE "level" IS NULL`;
+
+/** 迁移里回填：列早就在，或者就在这条迁移里补上 */
+const BACKFILLS: readonly (readonly [string, EntityType, Migrate])[] = [
+  [
+    '回填已有的列',
+    NoteAfter,
+    Note => [
+      migration('0001-backfill', executor => executor.query(`UPDATE ${executor.tableRef(Note)} ${BACKFILL_LEVEL}`))
+    ]
+  ],
+  [
+    '补列再回填',
+    NoteBefore,
+    Note => [
+      migration('0001-backfill', async executor => {
+        await executor.ensureSchema([Note]);
+        await executor.query(`UPDATE ${executor.tableRef(Note)} ${BACKFILL_LEVEL}`);
+      })
+    ]
+  ]
+];
+
 const moveTable: Migrate = Note => [
   migration('0001-rename-table', executor => {
     // 迁移拿到的是新表名，旧表名只能自己写
@@ -310,9 +333,9 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
     };
 
     /** 上一版的应用留下的库：一条笔记；接了远端的已经推上去 */
-    const previousVersion = async (options?: OpenOptions): Promise<string> => {
+    const previousVersion = async (options?: OpenOptions, Version: EntityType = NoteBefore): Promise<string> => {
       const dbName = `change-triggers-${crypto.randomUUID()}`;
-      const library = await open(dbName, NoteBefore, options);
+      const library = await open(dbName, Version, options);
       await library.create({ title: '旧行' });
       if (options?.pushed) await library.rx.syncManager.push();
       await close(library);
@@ -343,6 +366,49 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await library.update(await library.first(), { level: 'high' });
 
       await history.undo();
+
+      expect((await library.first())['level']).toBeNull();
+    });
+
+    it.each(BACKFILLS)('%s：迁移里写的值撤销不掉，之后自己改的能撤销', async (_how, Before, migrate) => {
+      const dbName = await previousVersion(undefined, Before);
+      const library = await open(dbName, NoteAfter, { migrate });
+      // 同一个库再开一份，相当于另一个标签页：它沿用前一份的会话起点
+      const other = await open(dbName, NoteAfter, { migrate });
+      const levelOf = async (opened: Library) => (await opened.first())['level'];
+
+      await library.rx.versionManager.history().undo();
+      await other.rx.versionManager.history().undo();
+      expect(await levelOf(library)).toBe('normal');
+
+      await library.update(await library.first(), { level: 'high' });
+      await library.rx.versionManager.history().undo();
+      expect(await levelOf(library)).toBe('normal');
+    });
+
+    it('没有升级的普通打开：这次的改动能撤销，上次打开时的改动撤销不到', async () => {
+      const dbName = await previousVersion();
+      const upgraded = await open(dbName, NoteAfter);
+      await upgraded.update(await upgraded.first(), { level: 'high' });
+      await close(upgraded);
+
+      const library = await open(dbName, NoteAfter);
+      await library.update(await library.first(), { title: '改过' });
+      const history = library.rx.versionManager.history();
+      await history.undo();
+      await history.undo();
+
+      const row = await library.first();
+      expect([row['title'], row['level']]).toEqual(['旧行', 'high']);
+    });
+
+    it('后开的标签页不截掉先开那个的撤销范围', async () => {
+      const dbName = await previousVersion();
+      const library = await open(dbName, NoteAfter);
+      await library.update(await library.first(), { level: 'high' });
+
+      await open(dbName, NoteAfter);
+      await library.rx.versionManager.history().undo();
 
       expect((await library.first())['level']).toBeNull();
     });
