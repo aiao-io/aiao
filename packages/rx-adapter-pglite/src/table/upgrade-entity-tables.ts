@@ -9,9 +9,6 @@ import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier } from '../pglite.utils.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
 import type { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
-import { executeSwitchStatements } from '../version/execute_switch_statements.js';
-import { readBranchIdForNewTables } from '../version/read_current_branch_id.js';
-import { generateBranchTriggerSqlFor } from '../version/switch_branch.js';
 import { check_entity_constraints_pglite } from './check-entity-constraints.js';
 import { addNullableColumnStatements } from './create_table_sql.js';
 import { create_tables_statements } from './create_tables_sql.js';
@@ -56,9 +53,4 @@ export const upgradeEntityTables = async (
     }
   }
   await check_entity_constraints_pglite(executor, tableSet, [...EntityTypes], storageOf);
-
-  // 必须用执行器的门面读写：队列只有一个槽位，正被本事务占着
-  const branchId = await readBranchIdForNewTables(executor.adapter);
-  const triggers = generateBranchTriggerSqlFor(adapter, tableSet, branchId, [...EntityTypes]);
-  await executeSwitchStatements(executor.adapter, triggers);
 };

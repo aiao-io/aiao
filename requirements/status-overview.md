@@ -20,7 +20,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ## 进行中（2 条）
 
-- [US-045 给已有实体加字段：旧库自动补列，补不了的在连接时报错](stories/core/US-045-add-columns-to-existing-tables.md)：未通过 AC#1～#14（14/14）
+- [US-045 给已有实体加字段：旧库自动补列，补不了的在连接时报错](stories/core/US-045-add-columns-to-existing-tables.md)：未通过 AC#4～#8、#10～#12、#14（9/14）
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 
 ## 待评审（3 条）

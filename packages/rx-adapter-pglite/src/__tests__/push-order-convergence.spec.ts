@@ -5,6 +5,8 @@
  * 每个种子是一串固定的操作。远端是装了参考 SQL 的真库（`reference-sql-remote-fixture.ts`），先写什么后写什么由它检验。
  * 用例自己记一份「应该剩下什么」：没有行被锁住时，推完必须一条不差；有行被锁住、移动或删除被拒时，没删过的行一条都不能少。
  *
+ * 有的几步写在一个事务里。唯一值的让出与用上全在一个事务里、排不出先后的会停下：本机一条不少，照文档说的先换个名字就推得完。
+ *
  * 两台设备轮流改，改之前都拉齐了：几台同时改、同时推归 `push-order-concurrent.spec.ts` 管。
  *
  * **多跑**：见 `dice-fixture.ts`。失败时打出这个种子做过的每一步；查实是缺陷的，在 `push-write-order.spec.ts` 里写成固定用例。
@@ -21,7 +23,8 @@ import {
   expectAllAgree,
   openPushOrderServer,
   PushOrderDevice,
-  serverRows
+  serverRows,
+  type TogetherStep
 } from './push-order-fixture.js';
 import type { ReferenceServer } from './reference-sql-remote-fixture.js';
 
@@ -55,6 +58,31 @@ const itemOf = (line: string): [id: string, Item] => {
   return [id, { entity: entity as EntityName, title, parent: parent === '-' ? null : parent }];
 };
 
+/** 改一步用得到的那几样 */
+type Editor = Pick<PushOrderDevice, 'create' | 'move' | 'rename' | 'remove'>;
+
+/** 先记着，一个事务里一起写 */
+class TogetherEditor implements Editor {
+  readonly steps: TogetherStep[] = [];
+
+  async create(entity: AnyEntityName, title: string, parentId: string | null = null, id: string): Promise<string> {
+    this.steps.push(['create', entity, id, { title, parentId }]);
+    return id;
+  }
+
+  async move(entity: AnyEntityName, id: string, parentId: string | null): Promise<void> {
+    this.steps.push(['update', entity, id, { parentId }]);
+  }
+
+  async rename(entity: AnyEntityName, id: string, title: string): Promise<void> {
+    this.steps.push(['update', entity, id, { title }]);
+  }
+
+  async remove(entity: AnyEntityName, id: string): Promise<void> {
+    this.steps.push(['remove', entity, id, {}]);
+  }
+}
+
 let server: ReferenceServer;
 beforeAll(async () => void (server = await openPushOrderServer()), 60_000);
 afterAll(() => server?.close());
@@ -71,6 +99,8 @@ class Run {
   /** 应该剩下的行 */
   readonly #items = new Map<string, Item>();
   readonly #names = new Map<string, string>();
+  /** 这一轮有几步写在一个事务里 */
+  #hasTogether = false;
   readonly steps: string[] = [];
 
   constructor(seed: number) {
@@ -84,6 +114,7 @@ class Run {
       const device = this.#dice.pick(devices);
       const batchSize = this.#dice.pick([1, 2, 3, 1000]);
       this.steps.push(`—— 第 ${round + 1} 轮，${device.name}，一批 ${batchSize} 条`);
+      this.#hasTogether = false;
       const count = 2 + Math.floor(this.#dice.next() * 10);
       for (let step = 0; step < count; step += 1) await this.#act(device);
       if (refuses && round > 0) await this.#pushRefused(device, batchSize);
@@ -109,13 +140,26 @@ class Run {
       this.steps.push(`推到第 ${requests} 次请求，又改`);
       for (let step = 0; step < 3; step += 1) await this.#act(device);
     };
-    expect(await device.push(batchSize)).toEqual({ failures: [], rejected: [] });
+    await this.#pushThrough(device, batchSize);
     remote.beforeMerge = undefined;
     if (interruptAt > 0 && requests >= interruptAt) {
       this.steps.push('再推');
-      expect(await device.push(batchSize)).toEqual({ failures: [], rejected: [] });
+      await this.#pushThrough(device, batchSize);
     }
     expect(await serverRows(server)).toEqual(this.outline());
+  }
+
+  /** 推完为止；有几步写在一个事务里的才许停下，停下时本机一条不少，换个名字再推 */
+  async #pushThrough(device: PushOrderDevice, batchSize: number, kept = () => this.outline()): Promise<void> {
+    const { failures, rejected } = await device.push(batchSize);
+    expect(rejected).toEqual([]);
+    if (failures.length === 0) return;
+    this.steps.push(`停下：${failures.join('；')}`);
+    expect(this.#hasTogether).toBe(true);
+    expect(failures.filter(failure => !/unique|dependency/i.test(failure))).toEqual([]);
+    expect(await device.rows()).toEqual(kept());
+    for (const id of this.#idsOf('Shelf', 'Tree')) await this.#rename(device, id, `换${this.#dice.uuid().slice(0, 6)}`);
+    expect(await device.push(batchSize)).toEqual({ failures: [], rejected: [] });
   }
 
   /** 服务器锁住几行，它们的修改与删除被拒：没删过的行都还在 */
@@ -143,7 +187,8 @@ class Run {
     const stopped = new Set(failures.map(failure => failure.split(':')[0]));
     const ofStopped = (line: string): boolean => stopped.has(line.split(' ')[0]);
     expect((await device.rows()).filter(ofStopped)).toEqual(this.outline().filter(ofStopped));
-    expect(await device.push(batchSize)).toEqual({ failures: [], rejected: [] });
+    const rows = await device.rows();
+    await this.#pushThrough(device, batchSize, () => rows);
   }
 
   /** 不许删上级的那种下级，连同上级一起删掉的不锁，见文件头「绕开的」 */
@@ -152,19 +197,35 @@ class Run {
   }
 
   async #act(device: PushOrderDevice): Promise<void> {
-    const act = this.#dice.weighted<(device: PushOrderDevice) => Promise<unknown>>([
+    if (this.#dice.chance(0.2)) await this.#actTogether(device);
+    else if (this.#dice.chance(0.06)) await this.#createTeam(device);
+    else await this.#edit(device);
+  }
+
+  /** 两三步写在一个事务里 */
+  async #actTogether(device: PushOrderDevice): Promise<void> {
+    const editor = new TogetherEditor();
+    this.steps.push('一个事务开始');
+    const count = 2 + Math.floor(this.#dice.next() * 2);
+    for (let step = 0; step < count; step += 1) await this.#edit(editor);
+    this.steps.push('一个事务结束');
+    this.#hasTogether = true;
+    await device.together(editor.steps);
+  }
+
+  async #edit(editor: Editor): Promise<void> {
+    const edit = this.#dice.weighted<(editor: Editor) => Promise<unknown>>([
       [5, target => this.#create(target)],
       [4, target => this.#move(target)],
       [2, target => this.#rename(target)],
       [1, target => this.#remove(target)],
       [3, target => this.#emptyAndRemove(target)],
-      [2, target => this.#replaceShelf(target)],
-      [1, target => this.#createTeam(target)]
+      [2, target => this.#replaceShelf(target)]
     ]);
-    await act(device);
+    await edit(editor);
   }
 
-  async #create(device: PushOrderDevice, entity = this.#dice.pick(ENTITY_NAMES)): Promise<string> {
+  async #create(device: Editor, entity = this.#dice.pick(ENTITY_NAMES)): Promise<string> {
     const id = this.#dice.uuid();
     const parent = this.#parentFor(entity, id);
     const item = { entity, title: this.#titleFor(entity, parent), parent };
@@ -175,7 +236,7 @@ class Run {
     return id;
   }
 
-  async #move(device: PushOrderDevice, id = this.#pick(), to?: string | null): Promise<void> {
+  async #move(device: Editor, id = this.#pick(), to?: string | null): Promise<void> {
     if (id === undefined) return;
     const item = this.#items.get(id)!;
     const parent = to === undefined ? this.#parentFor(item.entity, id, item.title) : to;
@@ -185,7 +246,7 @@ class Run {
     await device.move(item.entity, id, parent);
   }
 
-  async #rename(device: PushOrderDevice, id = this.#pick(), to?: string): Promise<void> {
+  async #rename(device: Editor, id = this.#pick(), to?: string): Promise<void> {
     if (id === undefined) return;
     const item = this.#items.get(id)!;
     const title = to ?? this.#titleFor(item.entity, item.parent);
@@ -196,7 +257,7 @@ class Run {
   }
 
   /** 连同下面的一起删；挂在里面的任务不许删上级，先挪走 */
-  async #remove(device: PushOrderDevice, id = this.#pick()): Promise<void> {
+  async #remove(device: Editor, id = this.#pick()): Promise<void> {
     if (id === undefined) return;
     const doomed = this.#subtree(id);
     const tasks = [...this.#items].filter(([, { entity, parent }]) => entity === 'Task' && doomed.has(parent!));
@@ -209,7 +270,7 @@ class Run {
   }
 
   /** 把里面的一部分移走，再删掉这个上级 */
-  async #emptyAndRemove(device: PushOrderDevice): Promise<void> {
+  async #emptyAndRemove(device: Editor): Promise<void> {
     const old = this.#pick(['Folder', 'Folder', 'Shelf', 'Team', 'Tree', 'Tree']);
     if (old === undefined) return;
     if (this.#dice.chance(0.3)) await this.#create(device, this.#items.get(old)!.entity);
@@ -219,7 +280,7 @@ class Run {
   }
 
   /** 新书架顶替旧书架：里面的搬过去，删掉旧的，再改成旧名字 */
-  async #replaceShelf(device: PushOrderDevice): Promise<void> {
+  async #replaceShelf(device: Editor): Promise<void> {
     const old = this.#pick(['Shelf']);
     if (old === undefined) return;
     const { title } = this.#items.get(old)!;

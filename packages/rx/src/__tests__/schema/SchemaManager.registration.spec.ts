@@ -36,6 +36,7 @@ import type { MigrationType } from '../../rx.interface.js';
 import { AiaoRxBranch } from '../../system/branch.js';
 import { capabilityWatermarkName } from '../../system/capability-watermark.js';
 import { AiaoRxMigration } from '../../system/migration.js';
+import { fakeTableRef } from '../fixtures/fake-table-ref.js';
 
 interface CreateTablesCall {
   entityTypes: EntityType[];
@@ -208,6 +209,7 @@ class TestLocalAdapter implements IAiaoRxAdapter {
       id: 'schema-manager-registration-bootstrap',
       state: 'active',
       query: async () => ({ rowsAffected: 0, rows: [], columns: [] }),
+      tableRef: fakeTableRef,
       mutations: async () => [],
       getRepository: () => createRepository(),
       saveMany: async (entities: InstanceType<EntityType>[]) => entities,

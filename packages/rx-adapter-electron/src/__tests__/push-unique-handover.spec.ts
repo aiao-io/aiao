@@ -1,7 +1,7 @@
 /**
  * @fileoverview 唯一值换手推不上去、拉不下来时，照文档与报错说的做，就真的写得进去。
  *
- * 推送：互换唯一值的，折叠之后整批报 `23505`，一行不写，修改留在本地。
+ * 推送：在一个事务里互换唯一值的，折叠之后整批报 `23505`，一行不写，修改留在本地。
  * 拉取：互换的值所在的唯一索引被外键引用着，本地拆不开，报 `AiaoRxUniqueHandoverError`。
  * 两边的办法相同：把涉及的几条都改成临时值，停在这一步推送、拉取，成功后再改成最终的值。
  *
@@ -13,39 +13,29 @@
  */
 import {
   AiaoRx,
-  AiaoRxAdapterRemoteBase,
   AiaoRxUniqueHandoverError,
   cloneEntityClasses,
   Entity,
   EntityBase,
   type EntityType,
   getEntityMetadata,
-  type IAiaoRxAdapter,
-  type IAiaoRxChange,
-  type IRepository,
   type LocalAiaoRxAdapter,
-  parseAiaoRxChangeKey,
   PropertyType,
-  type QueryCacheEntityMetadata,
-  type RemoteChange,
-  type RemoteMergeResult,
-  type SwitchVersionActions,
   SyncType
 } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
-import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
-import { from, type Observable, of } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ADAPTER_NAME as SQLITE } from '../electron-adapter.interface.js';
-import { createElectronPgliteHost } from '../pglite-host/electron-pglite-host.js';
-import { AiaoRxAdapterElectronPGlite } from '../pglite/AiaoRxAdapterElectronPGlite.js';
-import { ADAPTER_NAME as PGLITE } from '../pglite/pglite-adapter.interface.js';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
-import { createElectronWorktreeAdapter, stopElectronTestHost } from './electron-adapter-factory.js';
-
-const REMOTE = 'reference-sql';
+import {
+  LOCAL_DATABASES,
+  type LocalDatabase,
+  ReferenceServer,
+  REMOTE,
+  type Row,
+  ServerRemote,
+  stopLocalDatabases
+} from './reference-server-fixture.js';
 
 /** 名称唯一的文件夹 */
 @Entity({ name: 'HandoverFolder', properties: [{ name: 'title', type: PropertyType.string, unique: true }] })
@@ -81,235 +71,15 @@ class HandoverBooking extends EntityBase {}
 
 const ENTITIES = [HandoverFolder, HandoverPlace, HandoverBooking];
 type Table = 'HandoverFolder' | 'HandoverPlace';
-type Row = Record<string, unknown>;
 
-/** Supabase 托管的对象用最小的桩代替 */
-const SERVER_STUBS = `
-  CREATE ROLE anon;
-  CREATE ROLE authenticated;
-  CREATE ROLE service_role BYPASSRLS;
-  CREATE SCHEMA auth;
-  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
-    AS $$ SELECT '00000000-0000-4000-8000-0000000000a1'::uuid $$;
-  CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'authenticated' $$;
-  GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
-  CREATE SCHEMA realtime;
-  CREATE TABLE realtime.messages (topic text, extension text, payload jsonb);
-  ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
-`;
-
-const BASE_COLUMNS = `
-  id uuid PRIMARY KEY,
-  "createdAt" timestamptz(3) DEFAULT now(), "updatedAt" timestamptz(3) DEFAULT now(),
-  "createdBy" varchar, "updatedBy" varchar
-`;
-
-const BUSINESS_TABLES = `
-  CREATE TABLE public."HandoverFolder" (${BASE_COLUMNS}, title text UNIQUE);
-  CREATE TABLE public."HandoverPlace" (${BASE_COLUMNS}, site text, slot text, UNIQUE (site, slot));
-  CREATE TABLE public."HandoverBooking" (
-    ${BASE_COLUMNS}, site text, slot text,
-    FOREIGN KEY (site, slot) REFERENCES public."HandoverPlace" (site, slot)
-  );
-`;
-
-const TABLES = ENTITIES.map(EntityClass => getEntityMetadata(EntityClass).name);
-
-const registerTable = (table: string): string => `
-  SELECT public.rx_enable_sync_for_table('${table}', 'public', '${table}');
-  GRANT SELECT, INSERT, UPDATE, DELETE ON public."${table}" TO authenticated;
-`;
-
-/** 载荷按表分组，与 `rx-adapter-supabase` 的 `build_merge_changes_payload` 同形 */
-const groupByTable = (actions: SwitchVersionActions['inserts'], items: 'data' | 'ids') => {
-  const rows = [...actions].map(([key, { patch }]) => {
-    const [, table, id] = parseAiaoRxChangeKey(key);
-    return { table, item: items === 'ids' ? id : { id, ...patch } };
-  });
-  return [...Map.groupBy(rows, ({ table }) => table)].map(([table, group]) => ({
-    schema: 'public',
-    table,
-    [items]: group.map(({ item }) => item)
-  }));
-};
-
-const logRow = (change: IAiaoRxChange, clientId: string): Row => ({
-  namespace: change.namespace,
-  entity: change.entity,
-  schema: 'public',
-  table: change.entity,
-  entityId: change.entityId,
-  type: change.type,
-  branchId: change.branchId,
-  clientId,
-  localId: change.id,
-  patch: change.patch ?? null,
-  inversePatch: change.inversePatch ?? null,
-  transactionId: change.transactionId ?? null,
-  createdAt: change.createdAt.toISOString(),
-  updatedAt: change.createdAt.toISOString()
-});
-
-/** 几台设备共用的远端 */
-class Server {
-  readonly #db = new PGlite();
-
-  async start(): Promise<void> {
-    const files = ['01-rx-system-tables.sql', '02-rx-sync-functions.sql', '04-rx-utils-functions.sql'].map(name =>
-      readFileSync(new URL(`../../../../docker/sql/${name}`, import.meta.url), 'utf8')
-    );
-    for (const script of [SERVER_STUBS, ...files, BUSINESS_TABLES, ...TABLES.map(registerTable)]) {
-      await this.#db.exec(script);
-    }
+const TABLES = [
+  { table: 'HandoverFolder', columns: 'title text UNIQUE' },
+  { table: 'HandoverPlace', columns: 'site text, slot text, UNIQUE (site, slot)' },
+  {
+    table: 'HandoverBooking',
+    columns: `site text, slot text, FOREIGN KEY (site, slot) REFERENCES public."HandoverPlace" (site, slot)`
   }
-
-  close(): Promise<void> {
-    return this.#db.close();
-  }
-
-  /** 清空业务数据与日志，换下一个用例 */
-  async reset(): Promise<void> {
-    await this.#db.exec(`TRUNCATE ${TABLES.map(table => `public."${table}"`).join(', ')}, public.rx_change CASCADE`);
-  }
-
-  async rows(table: string, ids?: readonly string[]): Promise<Row[]> {
-    const where = ids ? 'WHERE id = ANY($1::uuid[])' : '';
-    return (await this.#db.query<Row>(`SELECT * FROM public."${table}" ${where} ORDER BY id`, ids ? [ids] : [])).rows;
-  }
-
-  async log(sinceId: number): Promise<RemoteChange[]> {
-    const sql = 'SELECT * FROM public.rx_change WHERE id > $1 ORDER BY id';
-    return (await this.#db.query<RemoteChange>(sql, [sinceId])).rows;
-  }
-
-  async merge(
-    { inserts, updates, deletes }: SwitchVersionActions,
-    changes: readonly IAiaoRxChange[],
-    clientId: string
-  ): Promise<RemoteMergeResult> {
-    const payload = [
-      groupByTable(inserts, 'data'),
-      groupByTable(updates, 'data'),
-      groupByTable(deletes, 'ids'),
-      changes.map(change => logRow(change, clientId))
-    ].map(value => JSON.stringify(value));
-    const { rows } = await this.#db.transaction(async tx => {
-      await tx.exec('SET LOCAL ROLE authenticated');
-      return tx.query<{ result: { change_id_mapping: { localId: number; remoteId: number }[] } }>(
-        `SELECT public.rx_mutations(
-           p_upserts => $1::jsonb, p_updates => $2::jsonb, p_deletes => $3::jsonb, p_changes => $4::jsonb,
-           p_skip_sync => true, p_receipts => true
-         ) AS result`,
-        payload
-      );
-    });
-    // 这里没有权限可拒：每条源变更要么写入成功，要么整批抛错
-    const remoteIds = new Map(rows[0].result.change_id_mapping.map(({ localId, remoteId }) => [localId, remoteId]));
-    return {
-      results: changes.map(({ id: localId }) => {
-        const remoteId = remoteIds.get(localId);
-        if (remoteId === undefined) throw new Error(`本地变更 ${localId} 没有写入`);
-        return { localId, status: 'applied', remoteId };
-      })
-    };
-  }
-}
-
-const neverWrites = (): Promise<never> => Promise.reject(new Error('远端只经 mergeChanges 写入'));
-
-/** 一台设备看到的远端 */
-class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdapter {
-  readonly #server: Server;
-  readonly name = REMOTE;
-  saveMany = neverWrites;
-  removeMany = neverWrites;
-  mutations = neverWrites;
-
-  constructor(rx: AiaoRx, server: Server) {
-    super(rx);
-    this.#server = server;
-  }
-
-  connect(): Promise<IAiaoRxAdapter> {
-    return Promise.resolve(this);
-  }
-
-  disconnect(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  version(): Promise<string> {
-    return Promise.resolve(REMOTE);
-  }
-
-  backendId(): Promise<string> {
-    return Promise.resolve(REMOTE);
-  }
-
-  isTableExisted(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  /** 同步插件会顺手取远端系统表仓库，给一个永远为空的只读句柄 */
-  getRepository<T extends EntityType, RT extends IRepository<T> = IRepository<T>>(): RT {
-    return { find: () => Promise.resolve([]), count: () => Promise.resolve(0) } as unknown as RT;
-  }
-
-  mergeChanges(
-    actions: SwitchVersionActions,
-    _branchId?: string,
-    changes: IAiaoRxChange[] = []
-  ): Promise<RemoteMergeResult> {
-    return this.#server.merge(actions, changes, this.rx.context.clientId!);
-  }
-
-  async pullChanges(sinceId: number, limit?: number, repositoryFilter?: string[]): Promise<RemoteChange[]> {
-    return (await this.#logAfter(sinceId, repositoryFilter)).slice(0, limit);
-  }
-
-  async getChangeCount(sinceId: number, repositoryFilter?: string[]) {
-    const matched = await this.#logAfter(sinceId, repositoryFilter);
-    return { count: matched.length, latestChangeId: matched.at(-1)?.id ?? sinceId };
-  }
-
-  fetchMetadata(): Observable<QueryCacheEntityMetadata[]> {
-    return of([]);
-  }
-
-  findByIds<T>(entityName: string, ids: string[]): Observable<T[]> {
-    return from(this.#server.rows(entityName.split(':')[1], ids) as Promise<T[]>);
-  }
-
-  override pushBranches(branches: Record<string, unknown>[]): Promise<{ synced: number; skipped: string[] }> {
-    return Promise.resolve({ synced: branches.length, skipped: [] });
-  }
-
-  async #logAfter(sinceId: number, repositoryFilter: readonly string[] | undefined): Promise<RemoteChange[]> {
-    return (await this.#server.log(sinceId)).filter(
-      ({ namespace, entity }) => repositoryFilter?.includes(`${namespace}:${entity}`) ?? true
-    );
-  }
-}
-
-interface Local {
-  readonly adapter: string;
-  readonly create: (rx: AiaoRx) => IAiaoRxAdapter;
-}
-
-/** 这里只看推送与拉取，不看落盘：PGlite 的库开在内存里 */
-const pgliteHost = createElectronPgliteHost({ createRuntime: async () => new PGlite(), postNotify: () => undefined });
-
-/** 两种本地库 */
-const LOCALS: Readonly<Record<string, Local>> = {
-  SQLite: { adapter: SQLITE, create: createElectronWorktreeAdapter },
-  PGlite: {
-    adapter: PGLITE,
-    create: rx =>
-      new AiaoRxAdapterElectronPGlite(rx, {
-        transport: { request: payload => pgliteHost.handle(payload, 1), subscribe: () => () => undefined }
-      })
-  }
-};
+];
 
 /** 一台设备：自己的库，和别人共用一个远端 */
 class Device {
@@ -323,7 +93,7 @@ class Device {
     this.#entities = new Map(entities.map(EntityClass => [getEntityMetadata(EntityClass).name, EntityClass]));
   }
 
-  static async open(clientId: string, server: Server, { adapter, create }: Local): Promise<Device> {
+  static async open(clientId: string, server: ReferenceServer, { adapter, create }: LocalDatabase): Promise<Device> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
       dbName: `push-handover-${crypto.randomUUID()}`,
@@ -345,6 +115,15 @@ class Device {
     const row = Object.assign(new (this.#entities.get(table)!)() as EntityBase, values);
     await row.save();
     return row;
+  }
+
+  /** 几步修改放在一个本地事务里：推送时不拆成两段 */
+  async updateTogether(table: Table, steps: readonly (readonly [EntityBase, Row])[]): Promise<void> {
+    const adapter = (await this.rx.getAdapter(this.#local)) as unknown as LocalAiaoRxAdapter;
+    await adapter.transaction(async executor => {
+      const repository = executor.getRepository(this.#entities.get(table)!);
+      for (const [row, values] of steps) await repository.update(row, values as never);
+    });
   }
 
   /** 推送；整批失败时交回错误 */
@@ -374,11 +153,11 @@ const update = async (row: EntityBase, values: Row): Promise<void> => {
   await row.save();
 };
 
-describe.each(Object.entries(LOCALS))(
+describe.each(Object.entries(LOCAL_DATABASES))(
   '唯一值换手推不上去、拉不下来：照说的做（本地 %s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
-    const server = new Server();
+    const server = new ReferenceServer(TABLES);
     const devices: Device[] = [];
 
     const open = async (name: string): Promise<Device> => {
@@ -415,20 +194,21 @@ describe.each(Object.entries(LOCALS))(
     });
     afterAll(async () => {
       await server.close();
-      await pgliteHost.closeAll();
-      stopElectronTestHost();
+      await stopLocalDatabases();
     });
 
-    it('推送，三条轮换名称：都改成临时值推送一次，再改成最终的值', async () => {
+    it('推送，三条在一个事务里轮换名称：都改成临时值推送一次，再改成最终的值', async () => {
       const mine = await open('甲');
       const rows: EntityBase[] = [];
       for (const name of ['A', 'B', 'C']) rows.push(await mine.create('HandoverFolder', { title: name }));
       expect(await mine.push()).toBeUndefined();
       const [a, b, c] = rows;
-      await update(a, { title: '腾一下' });
-      await update(c, { title: 'A' });
-      await update(b, { title: 'C' });
-      await update(a, { title: 'B' });
+      await mine.updateTogether('HandoverFolder', [
+        [a, { title: '腾一下' }],
+        [c, { title: 'A' }],
+        [b, { title: 'C' }],
+        [a, { title: 'B' }]
+      ]);
       await expectRefused(mine);
 
       for (const [index, row] of rows.entries()) await update(row, { title: `临时 ${index}` });

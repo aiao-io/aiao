@@ -58,12 +58,29 @@ class NoteAfter extends EntityBase {}
 @Entity({ ...NOTE, properties: [{ name: 'heading', type: PropertyType.string }] })
 class NoteRenamed extends EntityBase {}
 
+/** 表改名成 `memo` */
+@Entity({ ...NOTE, tableName: 'memo', properties: [TITLE] })
+class NoteMoved extends EntityBase {}
+
+/** 关掉变更日志，同时去掉 `level` */
+@Entity({ ...NOTE, log: false, properties: [TITLE] })
+class NoteUnlogged extends EntityBase {}
+
 type Row = Record<string, unknown>;
 type Migrate = (Note: EntityType) => MigrationType[];
 
 const ADD_LEVEL = '0001-add-level';
 const addLevel: Migrate = Note => [
   migration(ADD_LEVEL, executor => executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "level" TEXT`))
+];
+
+const moveTable: Migrate = Note => [
+  migration('0001-rename-table', executor => {
+    // 迁移拿到的是新表名，旧表名只能自己写
+    const table = executor.tableRef(Note);
+    const [previous, next] = table.includes('$') ? ['"app$note"', table] : ['"app"."note"', '"memo"'];
+    return executor.query(`ALTER TABLE ${previous} RENAME TO ${next}`);
+  })
 ];
 
 const neverWrites = (): Promise<never> => Promise.reject(new Error('远端只经 mergeChanges 写入'));
@@ -212,6 +229,17 @@ class Library {
   /** 不记日志、也不重挂触发器的事务 */
   unlogged<T>(work: (executor: TransactionExecutor, Note: EntityType) => Promise<T>): Promise<T> {
     return this.#adapter.transaction(executor => work(executor, this.#Note), false) as Promise<T>;
+  }
+
+  /** 拉取到别的设备新建的一条笔记；与同步插件同一个写入口 */
+  pulled(patch: Row): Promise<void> {
+    const id = crypto.randomUUID();
+    const inserts: SwitchVersionActions['inserts'] = new Map([
+      [`app:Note:${id}`, { patch: { id, ...patch }, inversePatch: null }]
+    ]);
+    return this.unlogged(executor =>
+      executor.mergeChanges({ inserts, updates: new Map(), deletes: new Map() }, undefined, true)
+    );
   }
 
   /** 库里第一条笔记 */
@@ -409,6 +437,127 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await library.update(await library.first(), { level: 'high' });
 
       expect((await library.changes('level')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'high' } });
+    });
+
+    it('只在完整引导里重建：第二次打开不再重建', async () => {
+      const dbName = await previousVersion();
+      const rebuilds: unknown[][] = [];
+      const prepare = (adapter: LocalAiaoRxAdapter) => {
+        const spy = vi.spyOn(
+          adapter as Required<Pick<LocalAiaoRxAdapter, 'rebuildChangeTriggers'>>,
+          'rebuildChangeTriggers'
+        );
+        rebuilds.push(spy.mock.calls);
+      };
+      for (let round = 0; round < 2; round++) {
+        await close(await open(dbName, NoteAfter, { migrate: addLevel, prepare }));
+      }
+
+      expect(rebuilds.map(calls => calls.length)).toEqual([1, 0]);
+    });
+
+    describe('先后用两种结构打开过同一个库', () => {
+      it('换回来再打开：新列的改动进日志', async () => {
+        const dbName = `change-triggers-${crypto.randomUUID()}`;
+        const first = await open(dbName, NoteAfter);
+        await first.create({ title: '旧行', level: 'low' });
+        await close(first);
+        await close(await open(dbName, NoteBefore));
+
+        const library = await open(dbName, NoteAfter);
+        await library.update(await library.first(), { level: 'high' });
+
+        expect((await library.changes('level')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'high' } });
+      });
+
+      it('应用回滚一次再升回来：推送里有新列', async () => {
+        const dbName = `change-triggers-${crypto.randomUUID()}`;
+        const first = await open(dbName, NoteAfter, { migrate: addLevel, pushed: [] });
+        await first.create({ title: '旧行' });
+        await first.rx.syncManager.push();
+        await close(first);
+        await close(await open(dbName, NoteBefore, { pushed: [] }));
+
+        const pushed: Row[] = [];
+        const library = await open(dbName, NoteAfter, { migrate: addLevel, pushed });
+        await library.update(await library.first(), { level: 'high' });
+        await library.rx.syncManager.push();
+
+        expect(pushed).toEqual([expect.objectContaining({ level: 'high' })]);
+      });
+
+      it('停在分支上来回切：新列的值不丢', async () => {
+        const dbName = `change-triggers-${crypto.randomUUID()}`;
+        const first = await open(dbName, NoteAfter);
+        await first.rx.versionManager.createBranch('feature');
+        await first.rx.versionManager.switchBranch('feature');
+        await close(first);
+        await close(await open(dbName, NoteBefore));
+
+        const library = await open(dbName, NoteAfter);
+        await library.create({ title: '新行', level: 'keep-me' });
+        await library.rx.versionManager.switchBranch('main');
+        await library.rx.versionManager.switchBranch('feature');
+
+        expect((await library.first())['level']).toBe('keep-me');
+      });
+    });
+
+    it('改表名：每次写入只记一条，表上只剩一套触发器', async () => {
+      const library = await open(await previousVersion(), NoteMoved, { migrate: moveTable });
+
+      await library.update(await library.first(), { title: '改过' });
+      await library.create({ title: '新行' });
+
+      expect((await library.changes('title')).map(({ type, patch }) => [type, patch])).toEqual([
+        ['INSERT', { title: '旧行' }],
+        ['UPDATE', { title: '改过' }],
+        ['INSERT', { title: '新行' }]
+      ]);
+    });
+
+    it('关掉变更日志，再删掉旧触发器引用着的列：照常增删改，不再记日志', async () => {
+      const dbName = `change-triggers-${crypto.randomUUID()}`;
+      const before = await open(dbName, NoteAfter);
+      await before.create({ title: '旧行', level: 'high' });
+      await close(before);
+      const library = await open(dbName, NoteUnlogged, {
+        // SQLite 不许删触发器还引用着的列，那边只关日志
+        migrate: Note =>
+          local.adapter === SQLITE ?
+            []
+          : [
+              migration('0001-drop-level', executor =>
+                executor.query(`ALTER TABLE ${executor.tableRef(Note)} DROP COLUMN "level"`)
+              )
+            ]
+      });
+
+      await library.create({ title: '新行' });
+      const row = await library.first();
+      await library.update(row, { title: '改过' });
+      await row.remove();
+
+      expect(await library.changes('title')).toHaveLength(1);
+    });
+
+    it('旧标签页在新版本打开之后才拉取到改动：重新打开也不重建，新版本自己拉取到一次才恢复', async () => {
+      const dbName = await previousVersion();
+      const stale = await open(dbName, NoteBefore);
+      const current = await open(dbName, NoteAfter, { migrate: addLevel });
+      await stale.pulled({ title: '别的设备写的' });
+      await close(stale);
+      await close(current);
+
+      const library = await open(dbName, NoteAfter, { migrate: addLevel });
+      const row = await library.first();
+      const newestPatch = async () => (await library.changes('level')).at(-1)?.patch ?? {};
+      await library.update(row, { level: 'missed' });
+      expect(await newestPatch()).toEqual({});
+
+      await library.pulled({ title: '又一条' });
+      await library.update(row, { level: 'high' });
+      expect(await newestPatch()).toEqual({ level: 'high' });
     });
 
     it('推送：请求里有新列', async () => {

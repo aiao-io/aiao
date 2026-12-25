@@ -1,7 +1,8 @@
 /**
  * @fileoverview 实体结构变了之后打开旧库（US-045）：对不上的列在连接时报清楚，失败时库停在升级之前。
  *
- * SQLite 与 PGlite 跑同一组用例（AC#14）。变更触发器跟着新结构走的用例见 `change-triggers-after-migration.spec.ts`。
+ * SQLite 与 PGlite 跑同一组用例（AC#14）。变更触发器跟着新结构走的用例见 `change-triggers-after-migration.spec.ts`，
+ * 公开文档的示例原样执行见 `migration-docs.spec.ts`（AC#2）。
  */
 import {
   AiaoRx,
@@ -20,10 +21,6 @@ import {
   SyncType,
   type TransactionExecutor
 } from '@aiao/rx';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
 import { migration, REOPENABLE_LOCALS, stopReopenableLocals } from './reopenable-locals.js';
@@ -47,7 +44,15 @@ class FolderBefore extends EntityBase {}
     { name: 'level', type: PropertyType.string },
     { name: 'body', type: PropertyType.string, nullable: true }
   ],
-  relations: [{ name: 'folder', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Folder', mappedNamespace: 'app' }]
+  relations: [
+    {
+      name: 'folder',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'Folder',
+      mappedNamespace: 'app',
+      mappedProperty: 'id'
+    }
+  ]
 })
 class NoteAfter extends EntityBase {}
 
@@ -71,41 +76,6 @@ const migrateBy =
       await backfill?.(executor, entities);
     })
   ];
-
-/** 文档「声明迁移」一节的示例代码，原样执行，拿到它声明的迁移 */
-const migrationsInDocs = async (path: string, heading: string, Todo: EntityType): Promise<MigrationType[]> => {
-  const markdown = readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8');
-  const section = markdown.slice(markdown.indexOf(`\n## ${heading}\n`));
-  const [, code] = /```typescript\n([\s\S]*?)```/.exec(section) ?? [];
-  if (!code) throw new Error(`${path} 的「${heading}」里没有示例代码`);
-  const directory = mkdtempSync(join(tmpdir(), 'rx-docs-'));
-  const file = join(directory, 'example.mjs');
-  try {
-    writeFileSync(file, `export default async (AiaoRx, Todo) => {${code.replace(/^import .*$/gm, '')}\n};`);
-    let declared: MigrationType[] = [];
-    class RecordingAiaoRx {
-      constructor(options: { migrations: MigrationType[] }) {
-        declared = options.migrations;
-      }
-
-      connect(): Promise<void> {
-        return Promise.resolve();
-      }
-    }
-    const { default: run } = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as {
-      default: (...args: unknown[]) => Promise<void>;
-    };
-    await run(RecordingAiaoRx, Todo);
-    return declared;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-};
-
-const DOCS = [
-  ['website/docs/migration/schema.md', '声明迁移'],
-  ['website/i18n/en/docusaurus-plugin-content-docs/current/migration/schema.md', 'Declaring migrations']
-] as const;
 
 describe.each(Object.entries(REOPENABLE_LOCALS))(
   '实体结构变了之后打开旧库（%s）',
@@ -276,26 +246,6 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const { entities, rows } = await open(dbName, [NoteAfter, FolderBefore], () => [byHand]);
 
       expect(await rows(entities[0])).toHaveLength(1);
-    });
-
-    describe.each(DOCS)('AC#2 公开文档的示例 %s', (path, heading) => {
-      it('原样放进应用，给旧库加上字段并回填', async () => {
-        const TODO = { name: 'Todo', namespace: 'app', tableName: 'todo' } as const;
-        @Entity({ ...TODO, properties: [TITLE] })
-        class TodoBefore extends EntityBase {}
-        @Entity({ ...TODO, properties: [TITLE, { name: 'priority', type: PropertyType.string }] })
-        class TodoAfter extends EntityBase {}
-        const dbName = `entity-columns-${crypto.randomUUID()}`;
-        const before = await open(dbName, [TodoBefore]);
-        await save(before.entities[0], { title: '旧待办' });
-        await closeAll();
-
-        const declared = await migrationsInDocs(path, heading, TodoAfter);
-        const { entities, rows } = await open(dbName, [TodoAfter], () => declared);
-
-        expect(declared.length).toBeGreaterThan(0);
-        expect(await rows(entities[0])).toMatchObject([{ title: '旧待办', priority: 'normal' }]);
-      });
     });
   }
 );

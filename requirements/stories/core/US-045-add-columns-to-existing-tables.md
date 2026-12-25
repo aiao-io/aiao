@@ -24,27 +24,22 @@ tags: [core, schema, migration, sqlite, pglite]
 
 ## 现状
 
+下面是 0.0.31 的情况。第 1～3 条由阶段 A 解决，第 5 条已随指纹一起改好，第 4 条等阶段 B。
+
 1. **缺列时连接照常成功，写入才失败。** 旧库里有 `Note { title }`，新版本给它加 `level`，不写迁移：能打开，能读旧行；修改报 `no such column: level`，新增报 `table app$note has no column named level`。
 
-   原因：[`AiaoRx.#ensureEntityTables()`](../../../packages/rx/src/AiaoRx.ts) 只补建缺的表；[`check_entity_constraints_sqlite`](../../../packages/rx-adapter-sqlite-core/src/table/check-entity-constraints.ts) 只比对 `ck_`、`uq_`、`ex_` 三类约束，不看列。
+   原因：`connect()` 只补建缺的表；约束检查只比对 `ck_`、`uq_`、`ex_` 三类约束，不看列。
 
 2. **照公开文档写，库会打不开。** [Schema 迁移](../../../website/docs/migration/schema.md)把「新增字段」列为迁移的用途，示例却是「查出来、补默认值、再更新」，没有加列这一步。原样照抄，示例里的 `find({})` 先报 `Invalid find query rule group`；把查询改对，`UPDATE` 又报 `no such column`。两种情况 `connect()` 都失败，应用整个用不了。旧数据没有丢：换上正确的加列迁移后能重新打开。
 
-3. **文档写的执行时机与代码相反。** 文档说迁移在「建表之后」运行。旧库升级时，应用迁移排在 `#ensureEntityTables()` 之前：
-
-   ```ts
-   await runMigrations(this.#config.migrations, localAdapter, this.entityManager);
-   await this.#ensureEntityTables(localAdapter);
-   ```
-
-   于是在迁移里给新实体写第一行数据，会报 `no such table`，库同样打不开。
+3. **文档写的执行时机与代码相反。** 文档说迁移在「建表之后」运行。旧库升级时，应用迁移其实排在补建缺表之前，于是在迁移里给新实体写第一行数据，会报 `no such table`，库同样打不开。
 
 4. **两个产品已经各写了一套加列代码。**
 
    - [aiao-media](https://github.com/aiao-io/aiao-media) 的 `templateAttributionMigration`（`packages/domain/src/config-sync.ts`）为 SQLite 和 Postgres 各写一段。
    - [aiao-desktop](https://github.com/aiao-io/aiao-desktop) 的 `SCHEMA_STEPS`（`apps/web/src/app/data/schema-version.ts`）为 `original_path`、`flagged` 各写一段，表名写死成 `"desktop$desktop_file"` 这样的物理名。
 
-5. **引导指纹看不见基类新加的字段。** [`FINGERPRINT_KEYS`](../../../packages/rx/src/backup/schema-fingerprint-encoding.ts) 取实体的 `properties`，那只是本类声明的字段。只给基类加字段时指纹不变，旧库一直走快速路径，可写检出位的第二套表也不会重建。
+5. **引导指纹看不见基类新加的字段。** 指纹取的是实体的 `properties`，那只是本类声明的字段。只给基类加字段时指纹不变，旧库一直走快速路径，可写检出位的第二套表也不会重建。
 
 **怎么复验**：建一个只有 `Note { title }` 的库并写入一行；给实体加上 `level` 后用同一个库重新打开，分别试不写迁移、照抄文档示例、在迁移里给新实体写数据、手写 `ALTER TABLE … ADD COLUMN` 四种写法。只有最后一种正常。第 1～3 条在 SQLite 系列与 PGlite 上结论相同，只是报错文字不同：照抄示例时 PGlite 报 `Cannot convert undefined or null to object`。
 
@@ -57,7 +52,9 @@ tags: [core, schema, migration, sqlite, pglite]
 1. 执行应用迁移。迁移里可以先调用 `executor.ensureSchema([Todo])`，把这些实体缺的列和表补上、变更触发器按新结构重建，再回填数据。
 2. 比对列。有平台补不了的缺列，或多出来的非空无默认值列，就抛 `AiaoRxColumnDriftError`，一次列出全部实体与列。
 3. 补上缺的列，补建缺的表，再建新列上的外键约束与索引。先补列再建表、最后加约束，新列才能引用这次新建的表。
-4. 按 US-030 检查约束，重建变更触发器。
+4. 按 US-030 检查约束。
+
+之后收敛索引，再在收尾的事务里重建变更触发器、换上新的引导指纹，两者一起提交。进程停在两个事务之间时，库里还是旧指纹，下次打开会重做收尾；这时 `connect()` 还没完成，应用写不了数据，不会漏记改动。
 
 - 适配器提供 `upgradeEntityTables(EntityTypes, migrate)`，核心把「执行应用迁移」交给它在事务里先跑。基类有默认实现，按原来的顺序分步做，不补列；自定义适配器不改也能用，只是在它上面调 `ensureSchema` 会报不支持。
 - `ensureSchema` 只在迁移的执行器 `MigrationExecutor` 上，普通事务的 `TransactionExecutor` 没有它：普通事务里不该改表结构。
@@ -135,7 +132,7 @@ A 可以单独发布：它不改用户的库，只把「保存时才失败」提
 | 13  | 旧库已由手写迁移补过同一列                                | `connect()`                                | 不重复补，不报错                                                      | ✅   |
 | 14  | AC#1、#3～#13                                             | 在 SQLite 系列与 PGlite 上跑同一组用例     | 结果一致                                                              | ⬜   |
 
-验收证据：AC#1、#2、#3、#9、#13 见 [`entity-columns-upgrade.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-upgrade.spec.ts)，SQLite 与 PGlite 跑同一组；AC#2 直接执行中英两份文档里的示例代码。升级一开始就拿写锁见 [`upgrade-write-lock.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/upgrade-write-lock.spec.ts)。其余待实现。
+验收证据：AC#1、#3、#9、#13 见 [`entity-columns-upgrade.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-upgrade.spec.ts)；AC#2 见 [`migration-docs.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/migration-docs.spec.ts)，直接执行中英两份文档里的示例代码。两份都在 SQLite 与 PGlite 上跑同一组。升级一开始就拿写锁见 [`upgrade-write-lock.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/upgrade-write-lock.spec.ts)。其余待实现。
 
 ## 实现文件
 

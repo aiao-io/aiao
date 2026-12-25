@@ -486,6 +486,47 @@ describe('名字唯一，又把旧名字用回来', { timeout: 60_000 }, () => {
     );
   });
 
+  it('书先搬走，删旧书架与建同名书架在一个事务里：搬书单独推在前面', async () => {
+    const mine = await open('甲');
+    const [old, other] = [await mine.create('Shelf', '历史'), await mine.create('Shelf', '别处')];
+    const book = await mine.create('Book', '书', old);
+    await mine.push();
+    await mine.move('Book', book, other);
+    const next = crypto.randomUUID();
+    await mine.replaceTogether('Shelf', old, { id: next, title: '历史' }, []);
+    server.requests.length = 0;
+    expect(await mine.push()).toEqual({ failures: [], rejected: [] });
+    expect(server.requests).toEqual([[`改 Book#${book}`], [`删 Shelf#${old}`], [`建 Shelf#${next}`]]);
+    await expectAllAgree(server, [mine]);
+  });
+
+  it.each([true, false])('一个事务里全部删掉、再照原样建回来（沿用原来的 id：%s）：推得完', async isSameId => {
+    const mine = await open('甲');
+    const [outer, inner] = [await mine.create('Shelf', '外'), await mine.create('Shelf', '里')];
+    await mine.move('Shelf', inner, outer);
+    const book = await mine.create('Book', '书', inner);
+    await mine.push();
+    const [newOuter, newInner, newBook] =
+      isSameId ? [outer, inner, book] : [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await mine.together([
+      ['remove', 'Book', book, {}],
+      ['remove', 'Shelf', inner, {}],
+      ['remove', 'Shelf', outer, {}],
+      ['create', 'Shelf', newOuter, { title: '外' }],
+      ['create', 'Shelf', newInner, { title: '里', parentId: newOuter }],
+      ['create', 'Book', newBook, { title: '书（新）', parentId: newInner }]
+    ]);
+    expect(await mine.push()).toEqual({ failures: [], rejected: [] });
+    expect(await serverRows(server)).toEqual(
+      [
+        `Book ${newBook} 书（新） < ${newInner}`,
+        `Shelf ${newInner} 里 < ${newOuter}`,
+        `Shelf ${newOuter} 外 < -`
+      ].sort()
+    );
+    await expectAllAgree(server, [mine]);
+  });
+
   it('搬书、删旧书架、建新书架在一个事务里，之后才改成旧名字：切在改名之前', async () => {
     const mine = await open('甲');
     const old = await mine.create('Shelf', '历史');
@@ -619,6 +660,86 @@ describe('在 main 上改了没推，分出子分支接着改，一起推送', {
   });
 });
 
+describe('没推送过的新行之间换名字：远端还没见过这些名字，上级照样在前', { timeout: 60_000 }, () => {
+  it.each(BATCHES)('一批 %s 条：三层书架「1、2、3」，一次保存改成「2、3、4」', async batchSize => {
+    const mine = await open('甲', { batchSize });
+    const outer = await mine.create('Shelf', '1');
+    const middle = await mine.create('Shelf', '2', outer);
+    const inner = await mine.create('Shelf', '3', middle);
+    const book = await mine.create('Book', '书', inner);
+    await mine.together([
+      ['update', 'Shelf', inner, { title: '4' }],
+      ['update', 'Shelf', middle, { title: '3' }],
+      ['update', 'Shelf', outer, { title: '2' }]
+    ]);
+    await pushAndAgree(mine);
+    expect(server.requests.flat()).toEqual([
+      ...[outer, middle, inner].map(shelf => `建 Shelf#${shelf}`),
+      `建 Book#${book}`
+    ]);
+    expect(await serverRows(server)).toEqual(
+      [
+        `Book ${book} 书 < ${inner}`,
+        `Shelf ${inner} 4 < ${middle}`,
+        `Shelf ${middle} 3 < ${outer}`,
+        `Shelf ${outer} 2 < -`
+      ].sort()
+    );
+  });
+
+  it.each(BATCHES)('一批 %s 条：里层改名、挪进外层，外层接手里层的名字，写在一个事务里', async batchSize => {
+    const mine = await open('甲', { batchSize });
+    const [outer, inner] = [await mine.create('Shelf', '新书架'), await mine.create('Shelf', '小说')];
+    const book = await mine.create('Book', '书', inner);
+    await mine.together([
+      ['update', 'Shelf', inner, { title: '科幻', parentId: outer }],
+      ['update', 'Shelf', outer, { title: '小说' }]
+    ]);
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toEqual(
+      [`Book ${book} 书 < ${inner}`, `Shelf ${inner} 科幻 < ${outer}`, `Shelf ${outer} 小说 < -`].sort()
+    );
+  });
+
+  it('同一个上级下面不能重名的，也一样', async () => {
+    const mine = await open('甲');
+    const root = await mine.create('Tree', '根');
+    await mine.push();
+    const [outer, inner] = [await mine.create('Tree', '临时', root), await mine.create('Tree', '资料', root)];
+    await mine.together([
+      ['update', 'Tree', inner, { parentId: outer }],
+      ['update', 'Tree', outer, { title: '资料' }]
+    ]);
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toContain(`Tree ${inner} 资料 < ${outer}`);
+  });
+
+  it('改过两次名，两个旧名字在一个事务里都被别的新行接手：一次推完，中间的名字不写到远端', async () => {
+    const mine = await open('甲');
+    const inner = await mine.create('Shelf', '无题');
+    await mine.rename('Shelf', inner, '草稿');
+    const [outer, middle] = [crypto.randomUUID(), crypto.randomUUID()];
+    await mine.together([
+      ['update', 'Shelf', inner, { title: '定稿' }],
+      ['create', 'Shelf', outer, { title: '无题' }],
+      ['create', 'Shelf', middle, { title: '草稿', parentId: outer }],
+      ['update', 'Shelf', inner, { parentId: middle }]
+    ]);
+    await pushAndAgree(mine);
+    expect(server.requests).toEqual([[outer, middle, inner].map(shelf => `建 Shelf#${shelf}`)]);
+  });
+
+  it('改名、再建一个用它原来名字的、挪进去，各存各的：请求不会多', async () => {
+    const mine = await open('甲');
+    const inner = await mine.create('Shelf', '无题');
+    await mine.rename('Shelf', inner, '小说');
+    const outer = await mine.create('Shelf', '无题');
+    await mine.move('Shelf', inner, outer);
+    await pushAndAgree(mine);
+    expect(server.requests).toEqual([[outer, inner].map(shelf => `建 Shelf#${shelf}`)]);
+  });
+});
+
 describe('生效的才不能重名', { timeout: 60_000 }, () => {
   /** 旧方案生效着，下面有一条；推上去 */
   const start = async (batchSize: number) => {
@@ -727,26 +848,29 @@ describe('只在本机中途经过的文件夹', { timeout: 60_000 }, () => {
 
 // 都不是先推什么后推什么的事，这一版不改；改好了这里会红，连同 `website/docs/collaboration/sync.md` 的「已知限制」一起改
 describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
-  it('同一行别人也挪了、拉取时留下本机的，再删掉远端所在的那个文件夹：文件一起没了', async () => {
-    const [mine, theirs] = [await open('甲'), await open('乙')];
-    const [h, n, k] = [
-      await mine.create('Folder', 'H'),
-      await mine.create('Folder', 'N'),
-      await mine.create('Folder', 'K')
-    ];
-    const x = await mine.create('File', 'x', h);
-    await mine.push();
-    await theirs.pull();
-    await theirs.move('File', x, k);
-    await theirs.push();
-    await mine.move('File', x, n);
-    await mine.pull();
-    expect(await mine.rows()).toContain(`File ${x} x < ${n}`);
-    await mine.remove('Folder', k);
-    expect((await mine.push()).rejected).toEqual([`File#${x} gone`]);
-    expect(await serverRows(server)).toEqual([`Folder ${h} H < -`, `Folder ${n} N < -`].sort());
-    await expectAllAgree(server, [mine, theirs]);
-  });
+  it.each([true, false])(
+    '同一行别人也挪了（本机拉到了没有：%s），再删掉远端所在的那个文件夹：文件一起没了',
+    async isPulled => {
+      const [mine, theirs] = [await open('甲'), await open('乙')];
+      const [h, n, k] = [
+        await mine.create('Folder', 'H'),
+        await mine.create('Folder', 'N'),
+        await mine.create('Folder', 'K')
+      ];
+      const x = await mine.create('File', 'x', h);
+      await mine.push();
+      await theirs.pull();
+      await theirs.move('File', x, k);
+      await theirs.push();
+      await mine.move('File', x, n);
+      if (isPulled) await mine.pull();
+      expect(await mine.rows()).toContain(`File ${x} x < ${n}`);
+      await mine.remove('Folder', k);
+      expect((await mine.push()).rejected).toEqual([`File#${x} gone`]);
+      expect(await serverRows(server)).toEqual([`Folder ${h} H < -`, `Folder ${n} N < -`].sort());
+      await expectAllAgree(server, [mine, theirs]);
+    }
+  );
 
   it('同一张表里两条新行互相引用：都被拒，本机都删掉', async () => {
     const mine = await open('甲');
@@ -757,6 +881,27 @@ describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
       [`Folder#${one} dependency`, `Folder#${two} dependency`].sort()
     );
     expect(await mine.rows()).toEqual([]);
+    await expectAllAgree(server, [mine]);
+  });
+
+  it('新建已经写进远端、响应没收到，改名后旧名字给了要挪进去的新书架：唯一冲突停下，拉取一次再推就推完', async () => {
+    const mine = await open('甲');
+    const inner = await mine.create('Shelf', '里');
+    const remote = await mine.remote();
+    remote.afterMerge = async () => {
+      throw new Error('回执丢了');
+    };
+    expect((await mine.push()).failures).toHaveLength(1);
+    remote.afterMerge = undefined;
+    await mine.rename('Shelf', inner, '里（旧）');
+    const outer = await mine.create('Shelf', '里');
+    await mine.move('Shelf', inner, outer);
+    const kept = [`Shelf ${inner} 里（旧） < ${outer}`, `Shelf ${outer} 里 < -`].sort();
+    expect((await mine.push()).failures.join()).toContain('Shelf_title_key');
+    expect(await mine.rows()).toEqual(kept);
+    await mine.pull();
+    expect(await mine.push()).toEqual({ failures: [], rejected: [] });
+    expect(await serverRows(server)).toEqual(kept);
     await expectAllAgree(server, [mine]);
   });
 

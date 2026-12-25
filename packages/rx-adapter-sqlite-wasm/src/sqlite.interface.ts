@@ -27,6 +27,10 @@ interface SqliteOptionsBase extends IAiaoRxAdapterOptions {
 
   /**
    * 只读打开（`SQLITE_OPEN_READONLY`）
+   *
+   * @remarks
+   * 只读连接做不了升级。升级本库、改了实体或迁移之后，以及别的版本打开过这个库之后，先用读写方式打开一次；
+   * 直接只读打开的话 `connect()` 会失败，报 `attempt to write a readonly database`，库里的数据不受影响。
    */
   readonly?: boolean;
 

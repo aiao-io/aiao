@@ -22,6 +22,7 @@ class DriftFolder extends EntityBase {}
       name: 'folder',
       kind: RelationKind.MANY_TO_ONE,
       mappedEntity: 'DriftFolder',
+      mappedProperty: 'notes',
       columnName: 'folder_id',
       nullable: true
     }

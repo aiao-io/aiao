@@ -93,6 +93,7 @@ import { check_entity_constraints_pglite } from './table/check-entity-constraint
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
 import { upgradeEntityTables } from './table/upgrade-entity-tables.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
@@ -866,6 +867,29 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
       await migrate(executor);
       await upgradeEntityTables(this, executor as PGliteTransactionExecutor, EntityTypes);
     }, false);
+  }
+
+  /**
+   * 按实体现在的结构重建主表集的变更触发器（契约见 {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers}）。
+   *
+   * @remarks
+   * 这个后端没有每事务自愈：迁移改完表之后，旧触发器一直用到下一次切分支或拉取。引用着改名、删掉的列时，
+   * 这张表的每次写入都会报错。
+   */
+  override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
+    const executor = transaction as PGliteTransactionExecutor;
+    const isLogged = (EntityType: EntityType) => getEntityMetadata(EntityType).log !== false;
+    const logged = EntityTypes.filter(isLogged);
+    const unlogged = EntityTypes.filter(EntityType => !isLogged(EntityType));
+    await dropStaleChangeTriggers(
+      executor,
+      WorktreeTableSet.MAIN,
+      logged.map(EntityType => getEntityMetadata(EntityType)),
+      unlogged.map(EntityType => getEntityMetadata(EntityType))
+    );
+    const branchId = await readBranchIdForNewTables(executor.adapter);
+    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, logged);
+    await executeSwitchStatements(executor.adapter, triggers);
   }
 
   override async migrateSystemSchema(): Promise<void> {

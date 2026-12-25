@@ -75,27 +75,8 @@ describe('PGlite 升级业务表', () => {
   const tableOf = (EntityType: EntityType) =>
     getTableNameByMetadata(getEntityMetadata(EntityType), WorktreeTableSet.MAIN);
 
-  /** 每张业务表的触发器；重建就是删了再建，`oid` 会变。 */
-  const triggers = async (EntityType: EntityType): Promise<string[]> => {
-    const { rows } = await adapter.query<{ trigger: string }>(
-      `SELECT tgname || ':' || oid AS "trigger" FROM pg_trigger
-       WHERE tgrelid = $1::regclass AND NOT tgisinternal ORDER BY tgname`,
-      [tableOf(EntityType)]
-    );
-    return rows.map(row => row.trigger);
-  };
-
-  it('结构没变：列名超长被截短的也认得；触发器重建，不记变更日志的不动', async () => {
-    const before = await Promise.all(ENTITIES.map(triggers));
-
-    await adapter.upgradeEntityTables(ENTITIES, noMigrations);
-
-    const [shelf, book, quiet] = await Promise.all(ENTITIES.map(triggers));
-    expect(shelf).toHaveLength(before[0].length);
-    expect(shelf).not.toEqual(before[0]);
-    expect(book).toHaveLength(before[1].length);
-    expect(book).not.toEqual(before[1]);
-    expect(quiet).toEqual(before[2]);
+  it('结构没变：不报错；列名超长被截短的也认得', async () => {
+    await expect(adapter.upgradeEntityTables(ENTITIES, noMigrations)).resolves.toBeUndefined();
   });
 
   it('多出来的列只点名非空又没有默认值的；生成列、自增列不算', async () => {

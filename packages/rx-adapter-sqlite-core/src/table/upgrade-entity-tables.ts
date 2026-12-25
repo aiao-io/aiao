@@ -15,7 +15,6 @@ import { add_nullable_column_statements } from './create_table_sql.js';
 import { create_tables_sql } from './create_tables_sql.js';
 import { read_entity_columns } from './read-entity-columns.js';
 import { remove_trigger_sql } from './remove_trigger_sql.js';
-import { generate_table_trigger_sql } from './trigger_sql.js';
 
 /** 引导只动主表集：可写检出位的第二套表在挂上时整套重建。 */
 const tableSet = WorktreeTableSet.MAIN;
@@ -61,16 +60,4 @@ export const upgrade_entity_tables = async (
     await executor.execute(await create_tables_sql(adapter, tableSet, missingTables, branchId));
   }
   await check_entity_constraints_sqlite(executor, tableSet, EntityTypes, storageOf);
-
-  const triggers = EntityTypes.filter((_, index) => columns[index] !== undefined)
-    .map(storageOf)
-    .filter(({ log }) => log !== false)
-    .map(metadata =>
-      generate_table_trigger_sql(metadata, {
-        branchId,
-        tableSet,
-        resolveEntityMetadata: adapter.encryptionContext.resolveEntityMetadata
-      })
-    );
-  if (triggers.length > 0) await executor.execute(triggers.join('\n'));
 };

@@ -41,6 +41,8 @@
 
 - **推送之前，先看有没有不该有的删除:** 用过 `squash` 合并、导入或恢复提交的，本机可能多记了一条删除，推送后远端和其他设备也会删掉那条记录。连接之后订阅 `rx.versionManager.pushableHistories$`，在每一项的 `changes` 里找 `type` 为 `DELETE` 的。这份清单只含当前分支，推送却会带上它的每一级上级分支，所以要从当前分支一直查到 `main`，逐个切过去看。不是自己删的，先不要推送：切到这条删除所在的分支，照它的 `inversePatch`（删除之前的内容）用原来的 id 把记录建回来，再推送。里面的外键还是原来的父记录，父记录换过的要改成现在的；加密字段在里面是密文，要先解开。查法与解法的代码见[迁移指南](https://docs.aiao.io/docs/migration/v1)的第 6 步。
 - **启用了工作树提交的（调用过 `rx.workingTree.enable()`）:** 本来就有、却在工作树里显示为「新增」的记录，不要提交，也不要放弃：放弃会把它从本机删掉，之后还会推送出去。拿不准旧值对不对的修改，先提交，不要放弃。
+- **在迁移里手写加过列的:** 用 0.0.31 或更早的版本加列之后，对新列的改动可能只写进了本机，没有推送，升级后不会自己补上。要让远端拿到，把那一列改成别的值保存，再改回来保存，然后推送；原值再存一遍不算改动。升级之后也不要再用旧版本打开同一个库，它会把触发器改回旧结构。→ [在迁移里手写加列](https://docs.aiao.io/docs/migration/schema#在迁移里手写加列)
+- **sqlite-wasm 用 `readonly: true` 打开库的:** 升级后先用读写方式打开一次，否则 `connect()` 报 `attempt to write a readonly database`，数据不受影响。以后改了实体或迁移、或者别的版本打开过这个库，也要这样做一次。
 - **一直卡住的，再试一次:** 拉取、推送或切换分支每次都报同样的外键、唯一冲突或 `Missing DELETE inverse patch` 错误的，升级后多半再试一次就好，不用清库，没推送的修改还在。推送改名、接力改名报 `23505` 的，要先做完第 1 步。仍然报错的，对照下面的 Known Issues。
 - **数据已经不对的，换一个新库重新拉取:** 常见的样子是远端已经是新值、本机还显示旧值，远端删掉的记录还在本机，或者早就有的记录在工作树里显示为「新增」。先把没推送的改动推上去，再换库；本机的提交历史不会带过去。换库是指改一个 `dbName`，或者用本地适配器的 `dropStorage()` 删掉旧库再重新连接（PGlite 的 OPFS 模式不支持删库，只能改名）。PGlite 自己写了 `dataDir` 的，要改的是 `dataDir`：写死的路径不随 `dbName` 变。应用自己指定了 `clientId` 的，重新连接之前换一个没用过的。
 
@@ -133,7 +135,7 @@
 - **rx-adapter-pglite（OPFS 模式）:** 安装版的 `opfs-ahp://` 能用了。Worker 由使用方的打包工具带进产物，不用再手工复制到 `/assets/`；新增子路径 `./worker` 与选项 `worker`，Angular CLI 要由应用自己创建 Worker。Worker 起不来或打不开库时，`connect()` 抛错误码 `WORKER_START_FAILED`，以前一直等待。包里不再带约 51 MB 的 Worker 文件。→ [OPFS 模式](https://docs.aiao.io/docs/adapters/pglite#opfs-模式实验性)
 - **rx-plugin-working-tree（按上限拆分提交）:** `commit(message, { limit })` 与 `diff({ commitLimit })` 遇到互换唯一值、互相引用的几条，放进同一个提交，别的照旧拆；以前报「工作树存在循环引用或唯一键循环转让」，一条也提交不了。
 - **supabase-sql:** `invitationsSql()` 多一个可选参数 `previewGate`，不给时生成的 SQL 不变。
-- **自己写适配器的:** `@aiao/rx` 新增 `orderUniqueWrites()`、`uniqueWriteFieldsOf()`、`writesUpdatesBeforeInserts()`，给重放的删除、插入与更新排先后：唯一值先让出、后接手，子记录先离开、父记录再删。新增 `uniqueConstraintsOf()` 与 `toEntityUniqueViolationError()`，把数据库的唯一冲突换成 `AiaoRxUniqueViolationError`；新增常量 `DURABILITY_LOST_ERROR_CODE`。`@aiao/rx-adapter-sqlite-core` 新增 `retryWhileSqliteBusy()`，撞锁时按平台同一组间隔重试。
+- **自己写适配器的:** `@aiao/rx` 新增 `orderUniqueWrites()`、`uniqueWriteFieldsOf()`、`writesUpdatesBeforeInserts()`，给重放的删除、插入与更新排先后：唯一值先让出、后接手，子记录先离开、父记录再删。新增 `uniqueConstraintsOf()` 与 `toEntityUniqueViolationError()`，把数据库的唯一冲突换成 `AiaoRxUniqueViolationError`；新增常量 `DURABILITY_LOST_ERROR_CODE`。`@aiao/rx-adapter-sqlite-core` 新增 `retryWhileSqliteBusy()`，撞锁时按平台同一组间隔重试。用触发器记变更日志的本地适配器，可以实现新增的可选方法 `rebuildChangeTriggers()`，在迁移改表之后按新结构重建触发器，并删掉表改名后留下的旧触发器；它与引导指纹在同一个事务里，事务由第二个参数传入。不实现也照常能用。
 
 ### 🩹 Fixes
 
@@ -156,6 +158,11 @@
 - **rx-plugin-sync（挪进后来才新建的父记录）:** 先建的文件夹挪进后建的文件夹，以及两张表互相引用、先写了引用方的，一起推送时不再被远端以外键不存在拒绝；以前被拒之后，本机会把这些记录和它们下面的内容一起删掉。
 - **rx-plugin-sync（推送到一半断开）:** 一次推送分成几次请求、中途断开时，已经收到的回执照样记下，再推只发剩下的。以前同一个仓库的回执整批作废，接着在本机改了再推，可能把还在用的记录连带删掉，或者把远端退回旧值。
 - **rx-plugin-sync（推送时唯一值换手）:** 删掉旧记录后用它的名字新建、几条接力改名、两条经过临时值互换，以及旧记录的名字被新的父记录接手、子记录又要挪过去的，分几次保存之后推得完了；以前有几种会停在 `23505`，每次重推都一样。→ [推送顺序](https://docs.aiao.io/docs/collaboration/sync#推送顺序)
+- **rx / 本地适配器（在迁移里手写改表）:** 用 `ALTER TABLE` 加列之后，新列的改动照常进变更日志，能同步，也能撤销。以前不进日志，也不报错：SQLite 系要到下一次批量写入或切换分支才恢复，PGlite 要到下一次拉取或切换分支。在 PGlite 上改名或删列之后，这张表原有的行也不再改不了、删不掉。
+  - 用旧版本改过表的库，升级后第一次打开时一起修好。每个库的这一次打开会慢一点，表越多越明显，100 张表约多 0.2～0.4 秒；之后不变。
+  - 迁移里给表改过名的，重挂触发器之后每次保存不再记两条变更，撤销的步数也不再翻倍。实体改成 `log: false`、又删了列的，PGlite 上这张表不再写不进去。
+  - 换过结构再换回来的库（应用回滚过一次，或者某一版删了字段、后来又加回来），打开时也会重建。
+  - 迁移里回填的值仍不进变更日志，不会同步。要让别的设备拿到，等 `connect()` 完成后再用 `save()` 回填。
 - **rx-plugin-sync（整数主键）:** 主键是整数的实体，本机还没推送的改动照样参加冲突裁决；以前会直接被别人的变更盖掉，冲突数是 0。
 - **rx-plugin-sync（在 `main` 和子分支上改了同一行）:** 一起推送、`main` 那条被远端拒绝时，不再动子分支上的这一行。以前会照远端把它删掉或整行盖掉，而子分支那条已经推送成功，只有这台设备显示错。在 `main` 上新建、没推送就分出子分支，又在子分支上删掉的，一起推送后，别的设备打开这条子分支不再多出这条记录；以前已经推上去的不会改。
 - **rx-plugin-sync（撤销历史）:** 带条件的 `pushRepository()` 途中拉取改写了本地数据、随后又失败时，撤销历史照样清空，不会再撤销到合并之前。
@@ -196,6 +203,7 @@
 
 ### 🚧 Known Issues
 
+- **rx（在迁移里改名、删列）:** 触发器要等全部迁移跑完才重建。PGlite 上改名或删列之后，同一次打开里再写这张表会失败；SQLite 系上 `DROP COLUMN` 那一句自己就会失败。两种都要先删触发器再改表。逐版升级测不出来，跳过几版的用户才会碰到。→ [在迁移里改名、删列](https://docs.aiao.io/docs/migration/schema#在迁移里改名删列)
 - **rx / 本地适配器（唯一值换手，排不开的几种）:** 下面几种仍写不进去，整笔撤回，抛新增的 `AiaoRxUniqueHandoverError` 或 `AiaoRxUniqueViolationError`。
   - 互换取值的那条唯一索引被复合外键引用：拆不了，抛 `AiaoRxUniqueHandoverError`，消息写明表、索引和记录。
   - 用表达式、生成列、`method` 或 `dialects` 声明的唯一索引：平台算不出每条记录占着什么值。改名后或删掉后用旧名新建，写得进去；互换写不进去；几条接力改名，接手的那条排在让出的前面就会撞上。撞上时抛 `AiaoRxUniqueHandoverError`，真有重复时抛的也是它，原始错误在 `cause` 里。

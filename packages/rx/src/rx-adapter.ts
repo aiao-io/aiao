@@ -853,9 +853,10 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * @param migrate - 执行应用迁移；必须最先跑，且只跑一次
    *
    * @remarks
-   * SQLite 系列与 PGlite 在**一个事务**里依次执行应用迁移、比对列、补建缺的表、检查存储约束、按现在的结构重建变更触发器：
-   * 任何一步失败都整体回滚，库停在升级之前。变更触发器按列清单生成，改了表不重建它，新列的改动就不进变更日志，
-   * 同步与撤销都看不见，也不报错。可写检出位的第二套表不归这里：实体结构一变，挂上检出位时整套表按新结构重建。
+   * SQLite 系列与 PGlite 在**一个事务**里依次执行应用迁移、比对列、补建缺的表、检查存储约束：
+   * 任何一步失败都整体回滚，库停在升级之前。变更触发器不在这里重建，由引导收尾的
+   * {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers} 负责，与引导指纹一起提交。
+   * 可写检出位的第二套表不归这里：实体结构一变，挂上检出位时整套表按新结构重建。
    *
    * 这里的默认实现给没有覆写它的适配器用：分步执行，不比对列。
    *
@@ -872,6 +873,27 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
     }
     if (missing.length > 0) await this.createTables(missing);
   }
+
+  /**
+   * 按实体现在的结构重建主表集的变更触发器，仍记到库此刻停着的分支。
+   *
+   * @param EntityTypes - 全部注册实体；表里的列必须已经齐全；不记变更日志的只删掉以前留下的触发器
+   * @param executor - 所在的事务。引导指纹在同一个事务里写下，两者一起提交
+   *
+   * @remarks
+   * 变更触发器按列清单生成。应用在 `migrations` 里手写改表之后，旧触发器不认得新列（这一列的改动不进变更日志，
+   * 同步与撤销都看不见，也不报错），或者还引用着改名、删掉的列。`AiaoRx.connect()` 在完整引导里调用一次：
+   * 排在应用迁移、缺表补建、约束检查与索引收敛之后，引导指纹命中时不调用。
+   *
+   * 旧触发器按它挂在哪张表上找，不按名字：表改过名之后，触发器还叫原来的名字，只按现在的表名删会留下它，
+   * 每次写入就记两条。应用自己建的、全文检索与区间排他的触发器都不动。
+   *
+   * 可写检出位的表集不归这里：实体结构一变，挂上检出位时整套表连同触发器按新结构重建。
+   *
+   * 缺席是契约允许的形态（与 {@link AiaoRxAdapterLocalBase.reconcileEntityIndexes} 一致）：不用触发器记变更日志的
+   * 适配器没有东西可重建。
+   */
+  rebuildChangeTriggers?(EntityTypes: EntityType[], executor: TransactionExecutor): Promise<void>;
 
   /**
    * 读一页实体表的存储形态（只读检出位建快照，US-313）。
