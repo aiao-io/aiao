@@ -12,11 +12,11 @@
 | ✅ Done        | 182    |
 | 🚧 In Progress | 1      |
 | 👀 In Review   | 4      |
-| 📝 Backlog     | 15     |
+| 📝 Backlog     | 18     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **20** |
+| **未完成合计** | **23** |
 
-仓库还剩 **20 条**未关闭故事（1 In Progress + 4 In Review + 15 Backlog + 0 Blocked）。
+仓库还剩 **23 条**未关闭故事（1 In Progress + 4 In Review + 18 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -49,6 +49,9 @@
 | [US-709](stories/future/US-709-p2p-database-clone.md) / [US-710](stories/future/US-710-p2p-live-signals.md) / [US-711](stories/future/US-711-p2p-remote-devtools.md) / [US-712](stories/future/US-712-p2p-lan-hub.md) | 📝 Backlog | [epic-012](epics/epic-012-p2p-lan-collaboration.md) 立项。owner 已定先做 US-709，信号是具名使用方的首次同步耗时或流量超出可接受范围（附实测），或离线环境有设备迁移需求；其余三条见各故事 |
 | [US-910](stories/future/US-910-data-i18n.md)                                                                                                                                                                          | 📝 Backlog | 立项授权阶段 0：先验证同步启停、删除证据与合并扩展点（S1～S3），再谈试点                                                                                                                  |
 | [US-912](stories/future/US-912-rx-signaling-package.md)                                                                                                                                                               | 📝 Backlog | owner 对信令服务开源化与发布的拍板                                                                                                                                                        |
+| [US-045](stories/core/US-045-add-columns-to-existing-tables.md)                                                                                                                                                       | 📝 Backlog | owner 排期，并定下能安全补的列是自动补还是只报错。症状已能在发布版上复现：旧库缺列时保存失败，照公开文档的迁移示例写会让库打不开                                                          |
+| [US-046](stories/core/US-046-app-write-rules.md)                                                                                                                                                                      | 📝 Backlog | 某个产品因为规则被批量写入绕过、或派生写入只成功一半而留下错误数据，或第二个应用需要跨记录的写入规则                                                                                      |
+| [US-917](stories/future/US-917-row-write-policy-template.md)                                                                                                                                                          | 📝 Backlog | 第二个产品使用规则形式的权限，或出现一次本机与服务端判定不一致造成的推送被拒或越权                                                                                                        |
 
 已撤回并归档的故事不在立项池，见 [epic-006](epics/epic-006-working-tree-commits.md#撤回的故事)与 [epic-014](epics/epic-014-commit-graph-remote-exchange.md#撤回的故事)。
 

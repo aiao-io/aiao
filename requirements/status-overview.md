@@ -11,9 +11,9 @@
 | ✅ Done        | 182  |
 | 🚧 In Progress | 1    |
 | 👀 In Review   | 4    |
-| 📝 Backlog     | 15   |
+| 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 202  |
+| **合计**       | 205  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -91,6 +91,8 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-032 跨 Tab 增量 UPDATE 的活查询刷新](stories/core/US-032-cross-tab-update-live-query.md)
 - ✅ [US-037 全量推送按外键依赖排序：子实体声明在前时不再被拒并删掉本地行](stories/core/US-037-push-order-by-foreign-key.md)
 - ✅ [US-038 双向一对一的实体能开同步：同步层按可空外键断环](stories/core/US-038-bidirectional-one-to-one-sync.md)
+- ⬜ [US-045 给已有实体加字段：旧库自动补列，补不了的在连接时报错](stories/core/US-045-add-columns-to-existing-tables.md)
+- ⬜ [US-046 应用级写入规则：一处声明，单条、批量、界面写入同口径，和派生写入同一个事务](stories/core/US-046-app-write-rules.md)
 - ✅ [US-104 rx-model 表单校验反馈与保存失败的展示（三端对称）](stories/framework/US-104-validation-feedback.md)
 - 👀 [US-105 rx-model 表单字段错误提示与保存失败归因（三端对称）](stories/framework/US-105-form-field-error-feedback.md)
 - ✅ [US-207 Electron 连接本地 SQLite 文件](stories/adapter/US-207-desktop-local-database.md)
@@ -297,6 +299,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)
 - ✅ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
 - ✅ [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)
+- ⬜ [US-917 行级写策略：SQL 模板加行为核对，确认服务端与实体声明一致](stories/future/US-917-row-write-policy-template.md)
 
 ## 前置阻塞（不体现在 Blocked 计数里）
 
