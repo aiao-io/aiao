@@ -203,7 +203,7 @@
 
 ### 🚧 Known Issues
 
-- **rx（在迁移里改名、删列）:** 触发器要等全部迁移跑完才重建。PGlite 上改名或删列之后，同一次打开里再写这张表会失败；SQLite 系上 `DROP COLUMN` 那一句自己就会失败。两种都要先删触发器再改表。逐版升级测不出来，跳过几版的用户才会碰到。→ [在迁移里改名、删列](https://docs.aiao.io/docs/migration/schema#)
+- **rx（在迁移里改名、删列）:** 触发器要等全部迁移跑完才重建。PGlite 上改名或删列之后，同一次打开里再写这张表会失败；SQLite 系上 `DROP COLUMN` 那一句自己就会失败。两种都要先删触发器再改表。逐版升级测不出来，跳过几版的用户才会碰到。→ [在迁移里改名、删列](https://docs.aiao.io/docs/migration/schema#在迁移里改名删列)
 - **rx / 本地适配器（唯一值换手，排不开的几种）:** 下面几种仍写不进去，整笔撤回，抛新增的 `AiaoRxUniqueHandoverError` 或 `AiaoRxUniqueViolationError`。
   - 互换取值的那条唯一索引被复合外键引用：拆不了，抛 `AiaoRxUniqueHandoverError`，消息写明表、索引和记录。
   - 用表达式、生成列、`method` 或 `dialects` 声明的唯一索引：平台算不出每条记录占着什么值。改名后或删掉后用旧名新建，写得进去；互换写不进去；几条接力改名，接手的那条排在让出的前面就会撞上。撞上时抛 `AiaoRxUniqueHandoverError`，真有重复时抛的也是它，原始错误在 `cause` 里。
