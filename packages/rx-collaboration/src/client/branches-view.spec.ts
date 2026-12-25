@@ -5,7 +5,7 @@ import { CollaborationError } from '../model.js';
 import type { BranchRow } from './branch-list.js';
 import type { BranchCreation, BranchesSource } from './branch-management.js';
 import { mountBranches } from './branches-view.js';
-import type { ModalDialog } from './elements.js';
+import { dangerIconClass, type ModalDialog } from './elements.js';
 import { disposeUiSdkDom, installUiSdkDom, selectOptions } from './ui-sdk-dom.testing.js';
 
 let window: Window;
@@ -514,6 +514,8 @@ describe('分支页（ADMIN-US-253）', () => {
     expect(action(node, 'a', 'rename').title).toBe('改名…');
     expect(action(node, 'a', 'rename').querySelector('svg')).not.toBeNull();
     expect(action(node, 'a', 'rename').textContent).toBe('');
+    // 删除的颜色在每个主题里的对比度由 theme-contrast.spec.ts 按同一个常量算
+    expect(action(node, 'a', 'delete').className).toContain(dangerIconClass);
     expect([label('g', 'restore'), label('g', 'transfer-cancel')]).toEqual(['恢复', '撤回移交']);
     // 接收与拒绝需要显眼：保留文字按钮
     for (const [name, text] of [

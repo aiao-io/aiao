@@ -12,10 +12,18 @@ const pairedText = /(?<![\w:-])text-(warning|info|success|error)-content(?![\w-]
 /** daisyUI 的浅底样式默认拿语气色写字，要一并写上正文色。 */
 const softStyle = /(?<![\w-])(?:badge|alert)-soft(?![\w-])/;
 
+/**
+ * 主色写字（含悬停时变主色、掺了主色的混色与 daisyUI 的 `link-*`）：cupcake、emerald、retro 等主题的主色在自己的底色上只有 1.2～3.4，
+ * 用户还能在外观设置里把主色改成任意颜色。
+ */
+const primaryText =
+  /(?<![\w-])(?:text-primary(?![\w-])|link-(?:primary|secondary|accent|neutral|info|success|warning|error)(?![\w-])|text-\[color-mix\([^\]]*--color-primary)/;
+
 /** 一段类名写的文字对比度不够的原因；够时没有。 */
 function problemOf(classes: string): string | null {
   if (toneText.test(classes)) return '语气色写字';
   if (faintText.test(classes)) return '正文色太淡';
+  if (primaryText.test(classes)) return '主色写字';
   const paired = pairedText.exec(classes)?.[1];
   if (paired && !new RegExp(`(?<![\\w-])(?:bg|badge|btn|alert)-${paired}(?![\\w/-])`).test(classes))
     return '前景色没有配套的底色';
@@ -63,8 +71,8 @@ function problemsIn(file: string): string[] {
   return found;
 }
 
-describe('文字的对比度：语气只体现在图标、边框与底色上，文字保持正文颜色', () => {
-  it('客户端源码里写文字的地方不用语气色、不用比 70% 更淡的正文色', () => {
+describe('文字的对比度：语气与主色只体现在图标、边框与底色上，文字保持正文颜色', () => {
+  it('客户端源码里写文字的地方不用语气色、不用主色、不用比 70% 更淡的正文色', () => {
     const files = readdirSync(import.meta.dirname).filter(name => /(?<!\.spec|\.testing)\.ts$/.test(name));
     expect(files.length).toBeGreaterThan(50);
     expect(files.flatMap(problemsIn).join('\n')).toBe('');
