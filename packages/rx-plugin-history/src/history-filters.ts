@@ -249,7 +249,7 @@ export function partitionUndoableHistories(
   for (const history of histories) {
     if (history.reverted) continue;
     const otherwiseUndoable = history.changes.every(change => {
-      const isLocal = change.remoteId == null;
+      const isLocal = change.remoteId == null && change.rejectedAt == null;
       const notPushed = !isChangePushed(change, lastPushedMap);
       const afterUndoBoundary = change.id > undoBoundaryChangeId;
       const afterUndoTimeBoundary =
@@ -276,7 +276,8 @@ export function partitionUndoableHistories(
  * undoHistories$（UI 展示）与 undo()（实际执行）共用同一套规则，
  * 保证 UI 上看不到的历史不会被 undo() 撤销：
  * 1. history.reverted == false（按 updatedAt 水位合并持久态与本地态，未被撤销）
- * 2. remoteId == null（只有本地创建的变更才能撤销）
+ * 2. remoteId == null 且 rejectedAt == null（只有本地创建、还没拿到推送回执的变更才能撤销；推到一半停下时，
+ *    收下回执的变更仍在水位线之后，要单独看。被拒的本地已经退回远端的样子，撤销再重做会写回远端拒绝过的值，又不会再推）
  * 3. id > 该 repository 的 lastPushedChangeId（未推送到远程；按 repository 独立判断）
  * 4. id > undoBoundaryChangeId（同步清空前的历史永久不可撤销）
  * 5. createdAt > undoBoundaryCreatedAfter（无数字 id 时保守隔离旧 session）
