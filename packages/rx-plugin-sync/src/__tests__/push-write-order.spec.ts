@@ -69,6 +69,14 @@ class OrderShelf extends EntityBase {}
 })
 class OrderBook extends EntityBase {}
 
+/** 还有借条就不许删书架 */
+@Entity({
+  name: 'OrderLoan',
+  properties: [title],
+  relations: [parentOf('shelf', 'OrderShelf', OnDeleteAction.RESTRICT)]
+})
+class OrderLoan extends EntityBase {}
+
 /** 用租户加编号两列引用书架，不引用它的 id */
 @Entity({
   name: 'OrderLabel',
@@ -374,6 +382,35 @@ describe('写入的先后', () => {
     expect(arrange(reversed, OrderShelf)).toEqual([['改 一', '改 二']]);
   });
 
+  it('新行中途用过的名字远端没见过：别的新行接手它，不算换手，上级照样在前', () => {
+    const together = { transactionId: '一' };
+    const log = new Log()
+      .create(OrderShelf, '外', { title: '1' })
+      .create(OrderShelf, '中', { title: '2', parentId: '外' })
+      .create(OrderShelf, '里', { title: '3', parentId: '中' })
+      .edit(OrderShelf, '里', { title: '3' }, { title: '4' }, together)
+      .edit(OrderShelf, '中', { title: '2' }, { title: '3' }, together)
+      .edit(OrderShelf, '外', { title: '1' }, { title: '2' }, together);
+    expect(arrange(log, OrderShelf)).toEqual([['建 外', '建 中', '建 里']]);
+    const separate = new Log()
+      .create(OrderShelf, '里', { title: '无题' })
+      .edit(OrderShelf, '里', { title: '无题' }, { title: '小说' })
+      .create(OrderShelf, '外', { title: '无题' })
+      .edit(OrderShelf, '里', { parentId: null }, { parentId: '外' });
+    expect(arrange(separate, OrderShelf)).toEqual([['建 外', '建 里']]);
+  });
+
+  it('换手与外键绕成一圈又切不开：圈里照外键的先后，圈外的换手照旧', () => {
+    const together = { transactionId: '一' };
+    const log = new Log()
+      .edit(OrderShelf, '接力二', { title: 'C' }, { title: 'D' }, together)
+      .edit(OrderShelf, '接力一', { title: 'B' }, { title: 'C' }, together)
+      .edit(OrderShelf, '原有的', { title: 'A' }, { title: 'A2' }, together)
+      .create(OrderShelf, '新', { title: 'A' }, together)
+      .edit(OrderShelf, '原有的', { parentId: null }, { parentId: '新' }, together);
+    expect(arrange(log, OrderShelf)).toEqual([['改 接力二', '改 接力一', '建 新', '改 原有的']]);
+  });
+
   it('新行互相引用：都排得进去，不会转圈', () => {
     const log = new Log().create(OrderFolder, '一', { parentId: '二' }).create(OrderFolder, '二', { parentId: '一' });
     expect(arrange(log, OrderFolder)[0].toSorted()).toEqual(['建 一', '建 二']);
@@ -448,6 +485,78 @@ describe('唯一值要等最后才删的行让出来', () => {
       .create(OrderBook, '新书', { shelfId: '新' }, { transactionId: '二' })
       .create(OrderShelf, '新', { title: '历史' }, { transactionId: '二' });
     expect(arrange(log, OrderShelf, OrderBook)).toEqual([['改 书'], ['删 旧'], ['建 新', '建 新书']]);
+  });
+
+  describe('让出与用上在同一个事务里，别的步骤在事务外面：事务不拆开，整个放进后一段或前一段', () => {
+    const together = { transactionId: '一' };
+
+    it('书先搬走：前面的先推，事务里再先删后建', () => {
+      const log = new Log()
+        .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '别处' })
+        .remove(OrderShelf, '旧', { title: '历史' }, together)
+        .create(OrderShelf, '新', { title: '历史' }, together);
+      expect(arrange(log, OrderShelf, OrderBook)).toEqual([['改 书'], ['删 旧'], ['建 新']]);
+    });
+
+    it('先换名，后来才搬书、删旧的：先推换名', () => {
+      const log = new Log()
+        .edit(OrderShelf, '旧', { title: '历史' }, { title: '历史-旧' }, together)
+        .create(OrderShelf, '新', { title: '历史' }, together)
+        .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' })
+        .remove(OrderShelf, '旧', { title: '历史-旧' });
+      expect(arrange(log, OrderShelf, OrderBook)).toEqual([['改 旧', '建 新'], ['改 书'], ['删 旧']]);
+    });
+
+    it('先换名，后来才挪进去', () => {
+      const log = new Log()
+        .edit(OrderShelf, '旧', { title: '历史' }, { title: '历史-旧' }, together)
+        .create(OrderShelf, '新', { title: '历史' }, together)
+        .edit(OrderShelf, '旧', { parentId: null }, { parentId: '新' });
+      expect(arrange(log, OrderShelf)).toEqual([['改 旧', '建 新'], ['改 旧']]);
+    });
+  });
+
+  describe('切不开时，只等着整行重写的行离开的上级先删', () => {
+    const together = { transactionId: '一' };
+    /** 一个事务里连上级带下级一起删掉，用原来的 id 重建下级，新的上级用旧名字 */
+    const reimport = (EntityClass: EntityType): Log =>
+      new Log()
+        .remove(EntityClass, '下级', { shelfId: '旧' }, together)
+        .remove(OrderShelf, '旧', { title: '历史' }, together)
+        .create(OrderShelf, '新', { title: '历史' }, together)
+        .create(EntityClass, '下级', { shelfId: '新' }, together);
+
+    it('删掉重建的下级：先删上级，再整行写回来', () => {
+      expect(arrange(reimport(OrderBook), OrderShelf, OrderBook)).toEqual([['删 旧'], ['建 新', '建 下级']]);
+    });
+
+    it('没有别的行接手名字：照旧等下级离开，它万一被拒，和上级都还在', () => {
+      const log = new Log()
+        .remove(OrderBook, '下级', { shelfId: '旧' }, together)
+        .remove(OrderShelf, '旧', { title: '历史' }, together)
+        .create(OrderBook, '下级', { shelfId: '别处' }, together);
+      expect(arrange(log, OrderShelf, OrderBook)).toEqual([['建 下级'], ['删 旧']]);
+    });
+
+    it('外键是 RESTRICT：下级在，上级就删不掉，不先删；从没推送过的下级，远端没有它', () => {
+      expect(arrange(reimport(OrderLoan), OrderShelf, OrderLoan)).toEqual([['建 新', '建 下级'], ['删 旧']]);
+      const created = new Log()
+        .create(OrderLoan, '下级', { shelfId: '旧' }, together)
+        .edit(OrderLoan, '下级', { shelfId: '旧' }, { shelfId: '新' }, together)
+        .remove(OrderShelf, '旧', { title: '历史' }, together)
+        .create(OrderShelf, '新', { title: '历史' }, together);
+      expect(arrange(created, OrderShelf, OrderLoan)).toEqual([['删 旧'], ['建 新', '建 下级']]);
+    });
+
+    it('有别的行从重建的那一行下面挪走：先删会把它一起带走，照旧等', () => {
+      const log = new Log()
+        .edit(OrderBook, '书', { shelfId: '里' }, { shelfId: '别处' }, together)
+        .remove(OrderShelf, '里', { title: 'D', parentId: '外' }, together)
+        .remove(OrderShelf, '外', { title: '历史', parentId: null }, together)
+        .create(OrderShelf, '新', { title: '历史', parentId: null }, together)
+        .create(OrderShelf, '里', { title: 'E', parentId: '新' }, together);
+      expect(arrange(log, OrderShelf, OrderBook)).toEqual([['建 新', '建 里', '改 书'], ['删 外']]);
+    });
   });
 
   it('多列一起唯一：每一列都对得上才算撞', () => {

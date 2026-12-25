@@ -108,10 +108,11 @@ export interface PushResult {
   pushed: number;
 
   /**
-   * 被远端拒绝并已在本地落标记的变更数量（压缩后，与 `pushed` 同口径）
+   * 被远端拒绝的变更数量（压缩后，与 `pushed` 同口径）
    *
    * @remarks
-   * 被拒是终态：这些变更越过了水位线，不会再推；详情见 `SyncState.lastRejections`。
+   * 多数是终态：已在本地落标记、越过了水位线，不会再推。推送途中同一行又改过的、因为引用那一行而被拒的，以及推到一半停下时
+   * 退回本机就要删掉的，这次先不标记，下一次推送再推一遍，仍被拒才是终态。详情见 `SyncState.lastRejections`。
    */
   rejected: number;
 
@@ -617,10 +618,10 @@ export interface PushRepositoryResult {
   pushed: number;
 
   /**
-   * 被远端拒绝并已在本地落标记的变更数量（压缩后，与 `pushed` 同口径）
+   * 被远端拒绝的变更数量（压缩后，与 `pushed` 同口径）
    *
    * @remarks
-   * 只在回执与水位线一起落库成功时计入；未落库（某批失败、本地提交失败、被依赖阻断）时为 0，
+   * 含这次先不落标记、下次再推的（见 {@link PushResult.rejected}）。只在回执与水位线一起落库成功时计入；未落库（某批失败、本地提交失败、被依赖阻断）时为 0，
    * 那些条目算进 `failed`，下一轮会原样重推。
    */
   rejected: number;

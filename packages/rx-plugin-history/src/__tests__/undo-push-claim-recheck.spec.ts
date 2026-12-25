@@ -57,9 +57,9 @@ interface HarnessOptions {
   /** 写事务里读到的 `AiaoRxSync.lastPushedChangeId` */
   readonly lastPushedChangeId?: number | null;
   /** 选取之后、写事务之前插进来的动作（读 change sequence 的那一拍） */
+  readonly beforeWrite?: (registry: PushInFlightRegistry) => void;
   /** 写事务里已经带着回执的变更 */
   readonly answered?: readonly number[];
-  readonly beforeWrite?: (registry: PushInFlightRegistry) => void;
 }
 
 /**

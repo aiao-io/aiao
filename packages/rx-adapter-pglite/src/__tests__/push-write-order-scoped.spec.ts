@@ -203,6 +203,13 @@ class Device {
     await (await this.#find(entity, id)).remove();
   }
 
+  /** 撤销这一行最近一次改动 */
+  async undo(entity: string, id: string): Promise<void> {
+    const history = this.rx.versionManager.history({ type: 'entity', namespace: 'public', entity, entityId: id });
+    await expect.poll(() => firstValueFrom(history.undoCount$)).toBe(1);
+    await history.undo();
+  }
+
   /** 推一次，交回没推成的原因 */
   async tryPush(batchSize = 1000): Promise<string[]> {
     const { failures } = await this.rx.syncManager.push({ batchSize });
@@ -383,16 +390,22 @@ describe.each(KINDS)('$kind', { timeout: 60_000 }, ({ folder, file, target: area
     await expectRows(theirs, file, []);
   });
 
-  it.runIf(isZoned(file))('两台设备都删了同一行：后推的那台停在这一条，和以前一样，本机的改动都留着', async () => {
-    const { mine, theirs, row } = await openWithSameRow(file);
-    await mine.remove(file, row);
-    await mine.push();
-    await theirs.remove(file, row);
-    const added = await theirs.create(file, { title: '新的' });
-    for (let time = 0; time < 2; time += 1) expect((await theirs.tryPush()).join()).toContain('has no bucket');
-    expect(await server.rows(file)).toEqual([]);
-    expect(await theirs.pending()).toEqual([`删 ${file}#${row}`, `建 ${file}#${added}`]);
-  });
+  it.runIf(isZoned(file))(
+    '两台设备都删了同一行：后推的那台停在这一条，本机的改动都留着；撤销这次删除就解开',
+    async () => {
+      const { mine, theirs, row } = await openWithSameRow(file);
+      await mine.remove(file, row);
+      await mine.push();
+      await theirs.remove(file, row);
+      const added = await theirs.create(file, { title: '新的' });
+      for (let time = 0; time < 2; time += 1) expect((await theirs.tryPush()).join()).toContain('has no bucket');
+      expect(await server.rows(file)).toEqual([]);
+      expect(await theirs.pending()).toEqual([`删 ${file}#${row}`, `建 ${file}#${added}`]);
+      await theirs.undo(file, row);
+      await theirs.push();
+      expect((await server.rows(file)).map(({ id }) => id)).toEqual([added]);
+    }
+  );
 
   it.runIf(isZoned(folder))(
     '两台设备都移走再删掉同一个旧文件夹：后推的那台只剩这一条推不掉，别的都推上去',

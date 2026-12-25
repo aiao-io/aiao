@@ -214,6 +214,14 @@ export interface DeviceOptions {
   readonly dbName?: string;
 }
 
+/** 一个本地事务里的一步；删除不看值 */
+export type TogetherStep = readonly [
+  kind: 'create' | 'update' | 'remove',
+  entity: EntityName,
+  id: string,
+  values: { readonly title?: string; readonly parentId?: Parent }
+];
+
 /** 一台设备：自己的库，和别人共用一个远端 */
 export class PushOrderDevice {
   readonly #batchSize: number;
@@ -292,26 +300,43 @@ export class PushOrderDevice {
     await this.rx.entityManager.saveMany(instances);
   }
 
+  /** 几步写在一个本地事务里，按给的先后 */
+  async together(steps: readonly TogetherStep[]): Promise<void> {
+    const rows = new Map<string, EntityBase>();
+    const created = new Set<string>();
+    for (const [kind, entity, id] of steps) {
+      if (kind === 'create') created.add(id);
+      else if (!created.has(id) && !rows.has(id)) rows.set(id, await this.#find(entity, id));
+    }
+    const adapter = (await this.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
+    await adapter.transaction(async executor => {
+      for (const [kind, entity, id, { title: name, parentId }] of steps) {
+        const EntityClass = this.#entities.get(entity)!;
+        const repository = executor.getRepository(EntityClass);
+        const values = {
+          ...(name !== undefined && { title: name }),
+          ...(parentId !== undefined && { [PARENT_FIELD[entity]]: parentId })
+        };
+        if (kind === 'create') {
+          rows.set(id, await repository.create(Object.assign(new EntityClass() as EntityBase, { id, ...values })));
+        } else if (kind === 'update') await repository.update(rows.get(id)!, values as never);
+        else await repository.remove(rows.get(id)!);
+      }
+    });
+  }
+
   /** 新建一行、把别的行移到它下面、删掉旧的，全在一个本地事务里 */
-  async replaceTogether(
+  replaceTogether(
     entity: EntityName,
     old: string,
     fresh: { readonly id: string; readonly title: string },
     moved: readonly (readonly [EntityName, id: string])[]
   ): Promise<void> {
-    const EntityClass = this.#entities.get(entity)!;
-    const holder = await this.#find(entity, old);
-    const rows = await Promise.all(moved.map(async ([name, id]) => [name, await this.#find(name, id)] as const));
-    const adapter = (await this.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
-    await adapter.transaction(async executor => {
-      for (const [name, row] of rows) {
-        await executor
-          .getRepository(this.#entities.get(name)!)
-          .update(row, { [PARENT_FIELD[name]]: fresh.id } as never);
-      }
-      await executor.getRepository(EntityClass).remove(holder);
-      await executor.getRepository(EntityClass).create(Object.assign(new EntityClass() as EntityBase, fresh));
-    });
+    return this.together([
+      ...moved.map(([name, id]) => ['update', name, id, { parentId: fresh.id }] as const),
+      ['remove', entity, old, {}],
+      ['create', entity, fresh.id, { title: fresh.title }]
+    ]);
   }
 
   /** @param batchSize - 一批几条；不给就用打开时定的 */

@@ -6,7 +6,8 @@ import {
   getAiaoRxChangeKey,
   SwitchVersionActions
 } from '@aiao/rx';
-import { find_switch_branch_step } from './find-switch-branch-step.js';
+import { find_branch_path_to_root, find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
+import { is_rejected_change, type LineageSegment, read_rejected_lineage } from './rejected-changes.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -82,11 +83,14 @@ export const compute_switch_branch_actions = async (
     throw new AiaoRxError('Cannot switch to the same branch');
   }
 
+  // 起点取日志的末尾，不是 tip：排在 tip 之后的只剩被拒的，其中本机没有对齐的那些要在离开时撤掉
+  const logEnd = await find_last_change(changeRepository, current_branch.id, []);
   return compute_branch_transition_actions(
     changeRepository,
     all_branches,
-    await branch_tip_point(changeRepository, current_branch),
-    await branch_tip_point(changeRepository, next_branch)
+    { branch: current_branch, changeId: logEnd?.id ?? null },
+    await branch_tip_point(changeRepository, next_branch),
+    { clearLeftovers: true }
   );
 };
 
@@ -139,12 +143,26 @@ export const branch_tip_point = async (
 });
 
 /**
+ * {@link compute_branch_transition_actions} 的选项
+ *
+ * @internal
+ */
+export interface BranchTransitionOptions {
+  /**
+   * 起点的数据就是业务表现在的样子（切分支）：推送被拒、本机却没有对齐的那些改动，退回去时一并撤掉。
+   * 对比与预览不看业务表，缺省不撤
+   */
+  readonly clearLeftovers?: boolean;
+}
+
+/**
  * 从一个变更点走到另一个变更点要落的增删改。
  *
  * @param changeRepository - 见 {@link BranchChangeReader}
  * @param branches - **全量**分支行（父链要能走到根）
  * @param from - 起点
  * @param to - 终点
+ * @param options - 见 {@link BranchTransitionOptions}
  * @returns 把起点的数据变成终点的数据要落的操作；`patch` 是终点上的值
  *
  * @remarks
@@ -156,13 +174,16 @@ export const branch_tip_point = async (
  * 要起点上的值，就反过来再算一次，取那一次的 `patch`。逆向段（撤回来源分支上的变更）折叠出的 `inversePatch`
  * 是起点上的值：撤销插入得到的删除带着删除前的整行，与 DELETE 事件「删除前的完整快照」的契约一致。
  *
+ * 被远端拒绝的变更两个方向都跳过，后来的改动记下的被拒的值也不写回去，见 `rejected-changes.ts`。
+ *
  * @internal
  */
 export const compute_branch_transition_actions = async (
   changeRepository: BranchChangeReader,
   branches: AiaoRxBranch[],
   from: BranchPoint,
-  to: BranchPoint
+  to: BranchPoint,
+  { clearLeftovers = false }: BranchTransitionOptions = {}
 ): Promise<SwitchVersionActions> => {
   const steps = find_switch_branch_step({
     branches,
@@ -214,12 +235,45 @@ export const compute_branch_transition_actions = async (
     }
     const changes = await changeRepository.find(options);
     if (is_inverse_patch) {
-      inverse_patch_all(changes, actions);
+      const lineage = lineage_segments(branches, branch, maxId);
+      inverse_patch_all(await changes_to_undo(changeRepository, lineage, changes, clearLeftovers), actions);
     } else if (is_patch) {
-      patch_all(changes, actions);
+      patch_all(
+        changes.filter(change => !is_rejected_change(change)),
+        actions
+      );
     }
   }
   return actions;
+};
+
+/** 停在 `branch` 的 `changeId` 上时，数据由哪几段变更叠出来：自己这一段在前，往根走 */
+const lineage_segments = (branches: AiaoRxBranch[], branch: AiaoRxBranch, changeId: number): LineageSegment[] => {
+  const path = find_branch_path_to_root(branch, new Map(branches.map(candidate => [candidate.id, candidate])));
+  return path.map(({ id }, index) => ({
+    branchId: id,
+    upTo: index === 0 ? changeId : forkPointOf(path[index - 1])
+  }));
+};
+
+/**
+ * 逆向一段时真正要退的变更：被拒的不退，留下的不把被拒的值写回去。
+ *
+ * @param changeRepository - 见 {@link BranchChangeReader}
+ * @param lineage - 这一段所在的谱系
+ * @param changes - 这一段的变更
+ * @param clearLeftovers - 见 {@link BranchTransitionOptions.clearLeftovers}
+ */
+const changes_to_undo = async (
+  changeRepository: BranchChangeReader,
+  lineage: readonly LineageSegment[],
+  changes: AiaoRxChange[],
+  clearLeftovers: boolean
+): Promise<AiaoRxChange[]> => {
+  const undoable = clearLeftovers ? changes : changes.filter(change => !is_rejected_change(change));
+  if (undoable.length === 0) return [];
+  const keys = new Set(undoable.map(change => getAiaoRxChangeKey(change)));
+  return (await read_rejected_lineage(changeRepository, lineage, keys)).undoing(undoable, clearLeftovers);
 };
 
 /**
@@ -350,6 +404,8 @@ export const get_switch_version_actions = (
             patch: { ...change.inversePatch! },
             inversePatch: null
           });
+          // 重建被改写成修改时（删除被拒，见 `rejected-changes.ts`）已经落了一条 updates：整行都在这里了，不留两份
+          actions.updates.delete(changeKey);
           break;
       }
     }
@@ -377,33 +433,46 @@ export interface BranchChangeReader {
 }
 
 /**
- * 读一条分支当前的 tip：它自己那些未被回滚的变更里 id 最大的那条。
+ * 读一条分支当前的 tip：它自己那些算数的变更里 id 最大的那条。撤销了的、被远端拒绝的都不算。
  *
  * @param changeRepository - 见 {@link BranchChangeReader}
  * @param branchId - 分支 id
- * @returns tip 变更行；该分支一条自有变更都没有时为 `undefined`（调用方据此退回分叉点）
+ * @returns tip 变更行；该分支一条算数的自有变更都没有时为 `undefined`（调用方据此退回分叉点）
  *
  * @remarks
  * 导出是给 `enable-migration.ts` 复用的：「一条分支现在停在哪」这一问必须全局只有一个
  * 答案（research.md R11）。迁移期另写一条同义查询，迟早会在「回滚标记算不算」
  * 或「排序列是哪一个」上与切换路径分叉，表现为迁移放行了一条 `switchBranch` 走不通的分支。
  *
+ * 新分支的分叉点也取它：被拒的那条永远没有远端 id，拿它当分叉点，别的设备看到的就是一条从根上分出来的分支。
+ *
  * @internal
  */
 export const get_branch_max_change = async (
   changeRepository: BranchChangeReader,
   branchId: string
+): Promise<AiaoRxChange | undefined> =>
+  find_last_change(changeRepository, branchId, [{ field: 'rejectedAt', operator: '=', value: null }]);
+
+type ChangeRules = EntityStaticType<typeof AiaoRxChange, 'findOptions'>['where']['rules'];
+
+/** 一条分支没撤销的自有变更里最后一条；`rules` 是另加的条件 */
+const find_last_change = async (
+  changeRepository: BranchChangeReader,
+  branchId: string,
+  rules: ChangeRules
 ): Promise<AiaoRxChange | undefined> => {
-  const changes = await changeRepository.find({
+  const [last] = await changeRepository.find({
     where: {
       combinator: 'and',
       rules: [
         { field: 'branchId', operator: '=', value: branchId },
-        { field: 'revertChangeId', operator: '=', value: null }
+        { field: 'revertChangeId', operator: '=', value: null },
+        ...rules
       ]
     },
     orderBy: [{ field: 'id', sort: 'desc' }],
     limit: 1
   });
-  return changes[0];
+  return last;
 };
