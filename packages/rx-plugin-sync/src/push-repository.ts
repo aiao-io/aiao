@@ -271,8 +271,8 @@ export async function pushRepository(
   // 本次调用已落库的被拒；先于完成/错误事件交出去，监听者看到事件时清单已是最新
   const rejections: SyncRejection[] = [];
   const settleRejections = (): void => {
-    if (rejectionSink) rejectionSink.push(...rejections);
-    else reportPushRejections(sm, rejections);
+    if (!rejectionSink) reportPushRejections(sm, rejections);
+    else for (const rejection of rejections) rejectionSink.push(rejection);
   };
 
   try {
@@ -689,11 +689,11 @@ async function pushUnit(
   const active = openNodes(run, unit, step.action);
   if (active.length === 0) return;
   if (unit.cycle) {
-    const entries = new Map(active.map(node => [node.plan!, unsettledEntries(node.plan!, entriesOf(node))]));
+    const entries = new Map(active.map(node => [node.plan!, takeSendable(node.plan!, entriesOf(node))]));
     await pushCyclePlans(run, unit.cycle, entries);
   } else {
     const [{ plan }] = active;
-    await pushPlanEntries(run.sm, plan!, unsettledEntries(plan!, entriesOf(active[0])), run.options.batchSize);
+    await pushPlanEntries(run.sm, plan!, takeSendable(plan!, entriesOf(active[0])), run.options.batchSize);
   }
   for (const node of active) settleFailedPlan(node, run.failedRepos);
 }
@@ -704,13 +704,41 @@ const receiptChecker = (plan: RepositoryPushPlan): ((entry: CompactedPushEntry) 
   return entry => rejected.has(entry) || plan.remoteIdsByChange.has(entry.sourceChanges[0]);
 };
 
-/** 去掉已经有结论的：上级不能删的那几条在推送之前就判成了被拒 */
+/** 去掉已经有结论的（上级不能删的那几条在推送之前就判成了被拒），和这一次先不发的 */
 const unsettledEntries = (
   plan: RepositoryPushPlan,
   entries: readonly CompactedPushEntry[]
 ): readonly CompactedPushEntry[] => {
   const hasReceipt = receiptChecker(plan);
-  return entries.filter(entry => !hasReceipt(entry));
+  return entries.filter(entry => !hasReceipt(entry) && !plan.withheld.has(entry));
+};
+
+/**
+ * 这一步要发的条目；整行写下时被拒的，同一行后面的修改先不发
+ *
+ * @remarks
+ * 日志切成几段推时，前一段带的是中途的样子：新建的行可能还挂在别人已经删掉的上级下面，后一段才挪走。新建被拒，那次修改也
+ * 写不进去，两条都定案就是把这一行从本机删掉。所以整行留到下一次：换手已经推完，几条合成一条新建，带的是最后的上级。
+ *
+ * 又一次整行写下的和删除不靠远端有没有这一行，照常发。留了一条，同一行后面的都留着，子分支上的也是：远端日志里先后不能颠倒。
+ */
+const takeSendable = (
+  plan: RepositoryPushPlan,
+  entries: readonly CompactedPushEntry[]
+): readonly CompactedPushEntry[] => {
+  const unsettled = unsettledEntries(plan, entries);
+  const refused = plan.rejectedEntries.filter(({ entry }) => entry.actionKind === 'inserts');
+  if (refused.length === 0) return unsettled;
+  const laterOf = laterEntriesOf(plan);
+  const branchOf = new Map(
+    refused.filter(item => !isSuperseded(plan, item, laterOf)).map(({ entry }) => [entry.key, entry.branchId])
+  );
+  const withheldRows = new Set([...plan.withheld].map(({ key }) => key));
+  for (const entry of unsettled) {
+    const isUnwritable = entry.actionKind === 'updates' && branchOf.get(entry.key) === entry.branchId;
+    if (isUnwritable || withheldRows.has(entry.key)) plan.withheld.add(entry);
+  }
+  return unsettled.filter(entry => !plan.withheld.has(entry));
 };
 
 /**
@@ -1199,6 +1227,8 @@ interface RepositoryPushPlan {
   readonly remoteIdsByChange: Map<AiaoRxChange, number>;
   /** 各步累积被远端拒绝的条目，最终与远端 id 同一个事务落库。 */
   readonly rejectedEntries: RejectedPushEntry[];
+  /** 这一次先不发的条目，见 {@link takeSendable}；没有回执，水位线因此不动，下一次连同被拒的那条一起再推 */
+  readonly withheld: Set<CompactedPushEntry>;
   /** 有一批写入没在请求里核对远端身份（US-245）：回执落库之前要单独问 */
   backendUnverified: boolean;
   /** 条件推送的第一批没有写（US-247）：远端在本机游标之后有别的客户端的改动，这一次一行没写 */
@@ -1413,6 +1443,7 @@ async function planRepositoryPush(
     pushed: 0,
     remoteIdsByChange: new Map<AiaoRxChange, number>(),
     rejectedEntries: [],
+    withheld: new Set(),
     backendUnverified: false
   };
 }
@@ -1583,13 +1614,15 @@ async function commitPushPlans(
   const results = new Map<RepositoryPushPlan, PushRepositoryResult>();
   for (const plan of plans) {
     // 没落库的被拒不算被拒，算进 failed；远端已 applied 的条数是事实，本地没记下也照报。
-    // 都推完了、只是有几条留到下一轮再对齐的，远端确实拒绝了，照报
-    const reported = isFullyPushed(plan) ? plan.rejectedEntries : (settled.get(plan) ?? []);
+    // 都推完了、只是有几条留到下一轮再对齐的，远端确实拒绝了，照报；因此没有发的那几条跟着算作被拒，不进清单
+    const isComplete = plan.pushed + plan.rejectedEntries.length + plan.withheld.size === plan.effectiveCount;
+    const reported = isComplete ? plan.rejectedEntries : (settled.get(plan) ?? []);
     const entries = save.rolledBack ? [] : reported;
+    const withheld = isComplete && !save.rolledBack ? plan.withheld.size : 0;
     for (const rejection of toSyncRejections(entries, pushedAt)) rejections.push(rejection);
     const saves = [...(refused.includes(plan) ? [save] : []), ...(accepted.includes(plan) ? [acceptedSave] : [])];
     const error = plan.error ?? saves.find(({ error }) => error)?.error;
-    results.set(plan, pushRepositoryResult(plan, plan.pushed, entries.length, error));
+    results.set(plan, pushRepositoryResult(plan, plan.pushed, entries.length + withheld, error));
   }
   return results;
 }
@@ -2229,7 +2262,7 @@ async function pushSingleRepository(
   if (options.conditional && !reconcile) return unwritten(planned.repository, 'ineligible');
   for (const [index, round] of singleRepositoryRounds(steps).entries()) {
     for (const step of round) keepParentsOfRefused([planned], step);
-    const entries = unsettledEntries(
+    const entries = takeSendable(
       planned,
       round.flatMap(step => step.entries.get(source) ?? [])
     );

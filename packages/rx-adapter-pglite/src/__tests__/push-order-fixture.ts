@@ -4,7 +4,8 @@
  * @remarks
  * 六组实体，外键动作与唯一约束各不相同：
  *
- * - 文件夹自己套自己（`CASCADE`），下面挂文件（`CASCADE`）、任务（`RESTRICT`）、便签（`SET NULL`）；
+ * - 文件夹自己套自己（`CASCADE`），下面挂文件（`CASCADE`）、任务（`RESTRICT`）、便签（`SET NULL`），
+ *   还有卡片（`SET NULL`，同一个文件夹下不能重名，不在文件夹里的几张也不能）；
  * - 小组与成员互相引用：小组有组长（可空），成员属于小组（`CASCADE`）；
  * - 书架名字唯一，可以套书架，下面放书（都是 `CASCADE`）；
  * - 目录同一个上级下面不能重名，可以套目录（`CASCADE`）；
@@ -55,7 +56,8 @@ const parentOf = (
     childrenOf('children', 'Folder', 'parent'),
     childrenOf('files', 'File', 'folder'),
     childrenOf('tasks', 'Task', 'folder'),
-    childrenOf('notes', 'Note', 'folder')
+    childrenOf('notes', 'Note', 'folder'),
+    childrenOf('cards', 'Card', 'folder')
   ]
 })
 class Folder extends EntityBase {}
@@ -80,6 +82,14 @@ class Task extends EntityBase {}
   relations: [parentOf('folder', 'Folder', 'notes', OnDeleteAction.SET_NULL)]
 })
 class Note extends EntityBase {}
+
+@Entity({
+  name: 'Card',
+  properties: [title],
+  indexes: [{ name: 'card_title', properties: ['folderId', 'title'], unique: true, normalized: true }],
+  relations: [parentOf('folder', 'Folder', 'cards', OnDeleteAction.SET_NULL)]
+})
+class Card extends EntityBase {}
 
 @Entity({
   name: 'Team',
@@ -149,6 +159,10 @@ const TABLES: readonly ReferenceTable[] = [
   { entity: 'File', columns: `title text, ${reference('folderId', 'Folder', 'CASCADE')}` },
   { entity: 'Task', columns: `title text, ${reference('folderId', 'Folder', 'RESTRICT')}` },
   { entity: 'Note', columns: `title text, ${reference('folderId', 'Folder', 'SET NULL')}` },
+  {
+    entity: 'Card',
+    columns: `title text, ${reference('folderId', 'Folder', 'SET NULL')}, UNIQUE NULLS NOT DISTINCT ("folderId", title)`
+  },
   { entity: 'Team', columns: 'title text, "leadId" uuid' },
   { entity: 'Member', columns: `title text, ${reference('teamId', 'Team', 'CASCADE')}` },
   { entity: 'Shelf', columns: `title text UNIQUE, ${reference('parentId', 'Shelf', 'CASCADE')}` },
@@ -164,13 +178,13 @@ const CONSTRAINTS = `
 
 /** 实体名 → 标题之外还要比的那一个字段：指向上级的外键；方案没有上级，比的是生效没有 */
 const PARENT_FIELD = {
-  ...{ Folder: 'parentId', File: 'folderId', Task: 'folderId', Note: 'folderId' },
+  ...{ Folder: 'parentId', File: 'folderId', Task: 'folderId', Note: 'folderId', Card: 'folderId' },
   ...{ Team: 'leadId', Member: 'teamId', Shelf: 'parentId', Book: 'shelfId' },
   ...{ Tree: 'parentId', Plan: 'active', Item: 'planId' }
 } as const;
 export type EntityName = keyof typeof PARENT_FIELD;
 export const ENTITY_NAMES = Object.keys(PARENT_FIELD) as EntityName[];
-const ENTITIES = [Folder, File, Task, Note, Team, Member, Shelf, Book, Tree, Plan, Item];
+const ENTITIES = [Folder, File, Task, Note, Card, Team, Member, Shelf, Book, Tree, Plan, Item];
 
 /** 上级的 id；方案是生效没有 */
 type Parent = string | boolean | null;
@@ -408,6 +422,8 @@ export class PushOrderDevice {
   async #pushWith(run: () => Promise<readonly SyncFailure[]>): Promise<PushOutcome> {
     const seen = this.rx.syncState.snapshot.lastRejections;
     const failures = await run();
+    // 推送清空撤销历史，之后只认时刻比清空更晚的改动：等时钟走过这一毫秒，紧接着写的才都能撤销
+    await new Promise(resolve => setTimeout(resolve, 2));
     const { lastRejections } = this.rx.syncState.snapshot;
     return {
       failures: failures.map(({ repository, error }) => `${repository?.entity}: ${String(error)}`),

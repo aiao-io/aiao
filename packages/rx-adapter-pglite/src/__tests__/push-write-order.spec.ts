@@ -139,6 +139,23 @@ describe('移走之后删掉旧的上级', { timeout: 60_000 }, () => {
   });
 });
 
+describe('删上级时置空的外键，空值也算重复', { timeout: 60_000 }, () => {
+  it.each(['挪走', '改名'])('文件夹外面已经有一张同名的，里面那张%s之后才删文件夹：先推这一张，再删', async kind => {
+    const mine = await open('甲');
+    const [old, target] = [await mine.create('Folder', '旧'), await mine.create('Folder', '新')];
+    await mine.create('Card', '说明');
+    const card = await mine.create('Card', '说明', old);
+    await mine.push();
+    if (kind === '挪走') await mine.move('Card', card, target);
+    else await mine.rename('Card', card, '说明二');
+    await mine.remove('Folder', old);
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toContain(
+      kind === '挪走' ? `Card ${card} 说明 < ${target}` : `Card ${card} 说明二 < -`
+    );
+  });
+});
+
 describe('移进新建的上级', { timeout: 60_000 }, () => {
   it.each(BATCHES)('一批 %s 条：先建甲（里面有文件），再建乙，把甲移进乙', async batchSize => {
     const mine = await open('甲', { batchSize });
