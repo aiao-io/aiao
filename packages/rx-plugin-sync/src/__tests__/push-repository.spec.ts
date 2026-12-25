@@ -2371,25 +2371,41 @@ describe('pushRepository 对齐被拒实体', () => {
     expect(await pushRejecting([1, 2])).toEqual([[getAiaoRxChangeKey(changesOf()[0])]]);
   });
 
-  it('被拒实体在本批之外还有更新的待推变更 → 不对齐它', async () => {
-    const changes = [createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'mine' } })];
-    const reject = mergeWithRejections([1]);
-    const harness = createHarness({
-      changes,
-      // 远端往返期间用户又改了一次：这条不在本批里
-      mergeChanges: async (actions, branchId, sourceChanges) => {
-        changes.push(createChange({ id: 2, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'newer' } }));
-        return reject(actions, branchId, sourceChanges);
-      },
-      findByIds: () => of([{ id: ENTITY_B, name: 'theirs' }])
+  describe('远端往返期间又改了被拒的那一行', () => {
+    /** 第一次推送的请求发出之后，又在 `branchId` 上写进一条变更 */
+    const pushWhileEditing = async (branchId: string) => {
+      const changes = [createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'mine' } })];
+      const newer = createChange({ id: 2, branchId, entityId: ENTITY_B, type: 'UPDATE', patch: { age: 3 } });
+      const sent: number[][] = [];
+      const harness = createHarness({
+        changes,
+        mergeChanges: async (actions, target, sourceChanges) => {
+          sent.push(sourceChanges!.map(({ id }) => id));
+          if (sent.length === 1) changes.push(newer);
+          return mergeWithRejections(sent.length === 1 ? [1] : [])(actions, target, sourceChanges);
+        },
+        findByIds: () => of([{ id: ENTITY_B, name: 'theirs' }])
+      });
+      const push = () => pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+      expect(await push()).toMatchObject({ success: true, pushed: 0, rejected: 1, failed: 0 });
+      expect(harness.localMergeChanges).not.toHaveBeenCalled();
+      return { changes, harness, push, sent };
+    };
+
+    it('不标记、不对齐、水位线不动；下一次连同后来的改动一起再推', async () => {
+      const { changes, harness, push, sent } = await pushWhileEditing('main');
+      expect(changes[0].rejectedAt).toBeNull();
+      expect(harness.currentSync.lastPushedChangeId).toBeNull();
+      await push();
+      expect(sent[1]).toEqual([1, 2]);
+      expect(harness.currentSync.lastPushedChangeId).toBe(2);
     });
 
-    await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
-
-    expect(harness.localMergeChanges).not.toHaveBeenCalled();
-    // 标记照写：被拒本身与对齐无关
-    expect(changes[0]?.rejectedAt).toBeInstanceOf(Date);
-    expect(harness.currentSync.lastPushedChangeId).toBe(1);
+    it('是在别的分支上改的：照样标记、推进水位线，只是不动本地的行', async () => {
+      const { changes, harness } = await pushWhileEditing('elsewhere');
+      expect(changes[0].rejectedAt).toBeInstanceOf(Date);
+      expect(harness.currentSync.lastPushedChangeId).toBe(1);
+    });
   });
 
   it('远端 findByIds 失败 → 被拒的不落：无被拒标记、水位线不动；被接受的照样记下', async () => {

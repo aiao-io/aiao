@@ -2,11 +2,13 @@
  * @fileoverview 推送次序的用例共用的实体与设备：每台设备一个真实的 PGlite 库，远端是装了参考 SQL 的另一个 PGlite 库。
  *
  * @remarks
- * 四组实体，外键动作各不相同：
+ * 六组实体，外键动作与唯一约束各不相同：
  *
  * - 文件夹自己套自己（`CASCADE`），下面挂文件（`CASCADE`）、任务（`RESTRICT`）、便签（`SET NULL`）；
  * - 小组与成员互相引用：小组有组长（可空），成员属于小组（`CASCADE`）；
- * - 书架名字唯一，可以套书架，下面放书（都是 `CASCADE`）。
+ * - 书架名字唯一，可以套书架，下面放书（都是 `CASCADE`）；
+ * - 目录同一个上级下面不能重名，可以套目录（`CASCADE`）；
+ * - 方案生效的不能重名、没生效的随意，下面有条目（`CASCADE`）。
  */
 import {
   AiaoRx,
@@ -24,7 +26,7 @@ import {
 } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 import { expect } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { ReferenceServer, ReferenceSqlRemote, type ReferenceTable } from './reference-sql-remote-fixture.js';
@@ -111,6 +113,34 @@ class Shelf extends EntityBase {}
 })
 class Book extends EntityBase {}
 
+@Entity({
+  name: 'Tree',
+  properties: [title],
+  indexes: [{ name: 'tree_title', properties: ['parentId', 'title'], unique: true }],
+  relations: [parentOf('parent', 'Tree', 'children', OnDeleteAction.CASCADE), childrenOf('children', 'Tree', 'parent')]
+})
+class Tree extends EntityBase {}
+
+@Entity({
+  name: 'Plan',
+  properties: [title, { name: 'active', type: PropertyType.boolean, nullable: true }],
+  indexes: [
+    {
+      ...{ name: 'plan_active_title', properties: ['title'], unique: true },
+      where: { combinator: 'and', rules: [{ field: 'active', operator: '=', value: true }] }
+    }
+  ],
+  relations: [childrenOf('items', 'Item', 'plan')]
+})
+class Plan extends EntityBase {}
+
+@Entity({
+  name: 'Item',
+  properties: [title],
+  relations: [parentOf('plan', 'Plan', 'items', OnDeleteAction.CASCADE)]
+})
+class Item extends EntityBase {}
+
 const reference = (column: string, table: string, action: string): string =>
   `"${column}" uuid REFERENCES public."${table}" ON DELETE ${action}`;
 
@@ -122,20 +152,28 @@ const TABLES: readonly ReferenceTable[] = [
   { entity: 'Team', columns: 'title text, "leadId" uuid' },
   { entity: 'Member', columns: `title text, ${reference('teamId', 'Team', 'CASCADE')}` },
   { entity: 'Shelf', columns: `title text UNIQUE, ${reference('parentId', 'Shelf', 'CASCADE')}` },
-  { entity: 'Book', columns: `title text, ${reference('shelfId', 'Shelf', 'CASCADE')}` }
+  { entity: 'Book', columns: `title text, ${reference('shelfId', 'Shelf', 'CASCADE')}` },
+  { entity: 'Tree', columns: `title text, ${reference('parentId', 'Tree', 'CASCADE')}, UNIQUE ("parentId", title)` },
+  { entity: 'Plan', columns: 'title text, active boolean' },
+  { entity: 'Item', columns: `title text, ${reference('planId', 'Plan', 'CASCADE')}` }
 ];
 
-const LEAD_REFERENCE =
-  'ALTER TABLE public."Team" ADD FOREIGN KEY ("leadId") REFERENCES public."Member" ON DELETE SET NULL';
+const CONSTRAINTS = `
+  ALTER TABLE public."Team" ADD FOREIGN KEY ("leadId") REFERENCES public."Member" ON DELETE SET NULL;
+  CREATE UNIQUE INDEX plan_active_title ON public."Plan" (title) WHERE active = true;`;
 
-/** 实体名 → 指向上级的外键 */
+/** 实体名 → 标题之外还要比的那一个字段：指向上级的外键；方案没有上级，比的是生效没有 */
 const PARENT_FIELD = {
   ...{ Folder: 'parentId', File: 'folderId', Task: 'folderId', Note: 'folderId' },
-  ...{ Team: 'leadId', Member: 'teamId', Shelf: 'parentId', Book: 'shelfId' }
+  ...{ Team: 'leadId', Member: 'teamId', Shelf: 'parentId', Book: 'shelfId' },
+  ...{ Tree: 'parentId', Plan: 'active', Item: 'planId' }
 } as const;
 export type EntityName = keyof typeof PARENT_FIELD;
 export const ENTITY_NAMES = Object.keys(PARENT_FIELD) as EntityName[];
-const ENTITIES = [Folder, File, Task, Note, Team, Member, Shelf, Book];
+const ENTITIES = [Folder, File, Task, Note, Team, Member, Shelf, Book, Tree, Plan, Item];
+
+/** 上级的 id；方案是生效没有 */
+type Parent = string | boolean | null;
 
 /** `实体 标题 < 上级的标题`；上级没有就只有前半截 */
 type Outline = string[];
@@ -151,7 +189,7 @@ const summarize = (tables: ReadonlyMap<EntityName, readonly Row[]>): Outline =>
     )
     .sort();
 
-export const openPushOrderServer = (): Promise<ReferenceServer> => ReferenceServer.open(TABLES, LEAD_REFERENCE);
+export const openPushOrderServer = (): Promise<ReferenceServer> => ReferenceServer.open(TABLES, CONSTRAINTS);
 
 export const serverRows = async (server: ReferenceServer): Promise<Outline> => {
   const tables = new Map<EntityName, readonly Row[]>();
@@ -219,14 +257,14 @@ export class PushOrderDevice {
   }
 
   /** 新建一行，交回它的 id */
-  async create(entity: EntityName, title: string, parentId: string | null = null, id: string = crypto.randomUUID()) {
+  async create(entity: EntityName, title: string, parentId: Parent = null, id: string = crypto.randomUUID()) {
     const EntityClass = this.#entities.get(entity)!;
     const values = { id, title, [PARENT_FIELD[entity]]: parentId };
     await Object.assign(new EntityClass() as EntityBase, values).save();
     return id;
   }
 
-  async move(entity: EntityName, id: string, parentId: string | null): Promise<void> {
+  async move(entity: EntityName, id: string, parentId: Parent): Promise<void> {
     await Object.assign(await this.#find(entity, id), { [PARENT_FIELD[entity]]: parentId }).save();
   }
 
@@ -315,6 +353,26 @@ export class PushOrderDevice {
 
   async switchTo(branchId: string): Promise<void> {
     await this.rx.versionManager.switchBranch(branchId);
+  }
+
+  /** 撤销最近一步 */
+  undo(): Promise<void> {
+    return this.rx.versionManager.history().undo();
+  }
+
+  /** 重做最近撤销的一步 */
+  redo(): Promise<void> {
+    return this.rx.versionManager.history().redo();
+  }
+
+  /** 能撤销几步；推送之后要等下一次写入的事件到了才重新算 */
+  undoableCount(): Promise<number> {
+    return firstValueFrom(this.rx.versionManager.history().undoCount$);
+  }
+
+  /** 还有几条没推上去：与界面上的待推数同一个来源 */
+  pendingCount(): Promise<number> {
+    return firstValueFrom(this.rx.versionManager.pushableHistories$.pipe(map(({ length }) => length)));
   }
 
   async #find(entity: EntityName, id: string): Promise<EntityBase> {

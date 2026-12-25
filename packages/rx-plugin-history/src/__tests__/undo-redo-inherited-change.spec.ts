@@ -7,7 +7,7 @@
  * 真后端上的端到端判定在适配器的分支套件里（PGlite `undo_inherited_change.spec.ts`、SQLite 共享分支套件）；
  * 这里钉住纯函数的口径，以及「选候选之后才建出子分支」那个只能在写事务里判的竞态。
  */
-import { AiaoRxBranch, AiaoRxSync, type AiaoRx, type AiaoRxChange, type UUID } from '@aiao/rx';
+import { AiaoRxBranch, AiaoRxChange, AiaoRxSync, type AiaoRx, type UUID } from '@aiao/rx';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -141,14 +141,14 @@ describe('写事务里复核分叉点（选候选之后才建出子分支）', (
 
   /**
    * switchBranch 照适配器的义务在事务里调 prepare；事务内读到的子分支由 `children` 给出。
-   * undo 另在事务里读一次推送水位线（这里没有任何仓库推过），见 `undo-push-claim-recheck.spec.ts`。
+   * undo 另在事务里读一次推送水位线与这批变更的回执（这里没有任何仓库推过），见 `undo-push-claim-recheck.spec.ts`。
    */
   const createHarness = (children: Array<{ id: string; fromChangeId: number | null }>, targetBranchId = 'main') => {
     const find = vi.fn().mockResolvedValue(children);
     const executor = {
       getRepository: (entity: unknown) => {
-        if (entity === AiaoRxSync) return { find: vi.fn().mockResolvedValue([]) };
-        if (entity !== AiaoRxBranch) throw new Error('只该查分支表与推送水位线');
+        if (entity === AiaoRxSync || entity === AiaoRxChange) return { find: vi.fn().mockResolvedValue([]) };
+        if (entity !== AiaoRxBranch) throw new Error('只该查分支表、推送水位线与这批变更的回执');
         return { find };
       }
     };

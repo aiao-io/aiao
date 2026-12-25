@@ -79,15 +79,15 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 
 ## 被拒的推送
 
-远端按实体合并后整体落库或整体被拒。被拒的实体不会让整轮推送失败：本地提交照常完成，该实体的全部源变更写上 `rejectedAt` 与 `rejection`、`remoteId` 留空，此后不再重推；本轮有被拒时，本包调一次 `syncState.reportRejections()`。
+远端按实体合并后整体落库或整体被拒。被拒的实体不会让整轮推送失败：本地提交照常完成，该实体的全部源变更写上 `rejectedAt` 与 `rejection`、`remoteId` 留空，此后不再重推；本轮有被拒时，本包调一次 `syncState.reportRejections()`。推送途中又改过被拒的那一行时例外：这次先不标记，下一次推送连同后来的改动一起再推。
 
 `SyncState.lastRejections` 是最近一轮有被拒的推送里的 `SyncRejection` 列表，每条带实体（`namespace` / `entity` / `entityId`）、合并后的远端操作 `op`、SQLSTATE `code`、归类 `reason`、远端原始 `message`、提交时刻 `at` 与源变更 `changeIds`：
 
-| `reason`     | 含义                 | 典型 `code` |
-| ------------ | -------------------- | ----------- |
-| `denied`     | 被 RLS 拒绝          | `42501`     |
-| `gone`       | 远端行已不存在       | `RX001`     |
-| `dependency` | 依赖的父实体推送失败 | `23503`     |
+| `reason`     | 含义                                                 | 典型 `code` |
+| ------------ | ---------------------------------------------------- | ----------- |
+| `denied`     | 被 RLS 拒绝                                          | `42501`     |
+| `gone`       | 远端行已不存在                                       | `RX001`     |
+| `dependency` | 依赖的父实体推送失败，或要删的父行下面还有没挪走的行 | `23503`     |
 
 两条语义：
 

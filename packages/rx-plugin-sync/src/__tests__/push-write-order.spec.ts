@@ -109,6 +109,63 @@ class OrderSlot extends EntityBase {}
 })
 class OrderTicket extends EntityBase {}
 
+/** 同一个上级下面不能重名 */
+@Entity({
+  name: 'OrderTree',
+  properties: [title],
+  indexes: [{ name: 'order_tree_title', properties: ['parentId', 'title'], unique: true }],
+  relations: [parentOf('parent', 'OrderTree', OnDeleteAction.CASCADE)]
+})
+class OrderTree extends EntityBase {}
+
+/** 已发布的不能重名，草稿随意 */
+@Entity({
+  name: 'OrderDoc',
+  properties: [
+    title,
+    { name: 'state', type: PropertyType.string },
+    { name: 'reviewer', type: PropertyType.string, nullable: true },
+    { name: 'author', type: PropertyType.string, nullable: true }
+  ],
+  indexes: [
+    {
+      ...{ name: 'order_doc_released', properties: ['title'], unique: true },
+      where: { combinator: 'and', rules: [{ field: 'state', operator: '=', value: 'released' }] }
+    },
+    {
+      ...{ name: 'order_doc_own', properties: ['reviewer'], unique: true },
+      where: { combinator: 'or', rules: [{ field: 'reviewer', operator: '=', ref: 'author' }] }
+    }
+  ]
+})
+class OrderDoc extends EntityBase {}
+
+@Entity({
+  name: 'OrderPage',
+  properties: [title],
+  relations: [parentOf('doc', 'OrderDoc', OnDeleteAction.CASCADE)]
+})
+class OrderPage extends EntityBase {}
+
+/** 两列外键，删上级时一起置空 */
+@Entity({
+  name: 'OrderTag',
+  properties: [
+    { name: 'tenant', type: PropertyType.string, nullable: true },
+    { name: 'shelfCode', type: PropertyType.string, nullable: true }
+  ],
+  foreignKeys: [
+    {
+      name: 'order_tag_shelf',
+      properties: ['tenant', 'shelfCode'],
+      mappedEntity: 'OrderShelf',
+      mappedProperties: ['tenant', 'code'],
+      onDelete: OnDeleteAction.SET_NULL
+    }
+  ]
+})
+class OrderTag extends EntityBase {}
+
 type Row = Record<string, unknown>;
 interface ChangeOptions {
   readonly branchId?: string;
@@ -118,6 +175,13 @@ interface ChangeOptions {
 /** 一串按先后发生的变更；编号就是次序，从 1 起 */
 class Log {
   readonly #changes: AiaoRxChange[] = [];
+  readonly #rows = new Map<string, Row>();
+
+  /** 本机现在的一行：日志里没写到的字段从这里看 */
+  now(id: string, values: Row): this {
+    this.#rows.set(id, values);
+    return this;
+  }
 
   create(EntityClass: EntityType, id: string, values: Row = {}, options?: ChangeOptions): this {
     return this.#add(EntityClass, 'INSERT', id, { id, ...values }, null, options);
@@ -135,7 +199,8 @@ class Log {
   tables(...classes: readonly EntityType[]): PushTable[] {
     return classes.map(getEntityMetadata).map(metadata => ({
       metadata,
-      localChanges: this.#changes.filter(({ entity }) => entity === metadata.name)
+      localChanges: this.#changes.filter(({ entity }) => entity === metadata.name),
+      currentRows: this.#rows
     }));
   }
 
@@ -215,6 +280,13 @@ describe('先删还是后删', () => {
     expect(arrange(log, OrderFolder, OrderNote)).toEqual([['删 旧'], ['改 便签']]);
   });
 
+  it('几列的外键一起置空，会连累共用的那一列：和 CASCADE 一样等到最后', () => {
+    const log = new Log()
+      .edit(OrderTag, '标签', { shelfCode: 'A1' }, { shelfCode: 'B2' })
+      .remove(OrderShelf, '旧书架', { title: '旧', tenant: '甲', code: 'A1' });
+    expect(arrange(log, OrderShelf, OrderTag)).toEqual([['改 标签'], ['删 旧书架']]);
+  });
+
   it('新建的行推过没推过认不出来（回执可能丢了）：它原来的位置照样算，旧上级后删', () => {
     const log = new Log()
       .create(OrderFile, '文件', { folderId: '旧' })
@@ -275,6 +347,30 @@ describe('写入的先后', () => {
       .edit(OrderFolder, '原有的', { parentId: null }, { parentId: '里' })
       .edit(OrderFolder, '只改名', { title: '旧' }, { title: '新' });
     expect(arrange(log, OrderFolder)).toEqual([['改 只改名', '建 外', '建 里', '改 原有的']]);
+  });
+
+  it('要挪进新行的修改紧跟着那一行，它让出的名字后面的新建才用得上', () => {
+    const log = new Log()
+      .create(OrderShelf, '外层', { title: 'X' })
+      .edit(OrderShelf, '原有的', { title: 'A' }, { title: 'B' })
+      .edit(OrderShelf, '原有的', { parentId: null }, { parentId: '外层' })
+      .create(OrderShelf, '接手', { title: 'A' })
+      .create(OrderShelf, '别的', { title: 'K' });
+    expect(arrange(log, OrderShelf)).toEqual([['建 外层', '改 原有的', '建 接手', '建 别的']]);
+  });
+
+  it('修改之间接连换名字：先让出的在前', () => {
+    const log = new Log()
+      .edit(OrderShelf, '三', { title: 'C' }, { title: 'D' })
+      .edit(OrderShelf, '二', { title: 'B' }, { title: 'C' })
+      .edit(OrderShelf, '一', { title: 'A' }, { title: 'B' })
+      .create(OrderShelf, '新', { title: 'A' });
+    const reversed = new Log()
+      .edit(OrderShelf, '一', { title: 'A' }, { title: '临时' })
+      .edit(OrderShelf, '二', { title: 'B' }, { title: 'A' })
+      .edit(OrderShelf, '一', { title: '临时' }, { title: 'B2' });
+    expect(arrange(log, OrderShelf)).toEqual([['改 三', '改 二', '改 一', '建 新']]);
+    expect(arrange(reversed, OrderShelf)).toEqual([['改 一', '改 二']]);
   });
 
   it('新行互相引用：都排得进去，不会转圈', () => {
@@ -377,6 +473,138 @@ describe('唯一值要等最后才删的行让出来', () => {
     expect(arrange(emptied(OrderSlot, { place: null }), OrderSlot)).toEqual([['改 下级'], ['删 旧'], ['建 新']]);
   });
 
+  it('旧的删掉之后，同一个事务里先用别的名字，另一个事务里才改成旧名字：切在改名之前', () => {
+    const log = new Log()
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' }, { transactionId: '一' })
+      .remove(OrderShelf, '旧', { title: '历史' }, { transactionId: '一' })
+      .create(OrderShelf, '新', { title: '历史（新）' }, { transactionId: '一' })
+      .edit(OrderShelf, '新', { title: '历史（新）' }, { title: '历史' });
+    expect(arrange(log, OrderShelf, OrderBook)).toEqual([['建 新', '改 书'], ['删 旧'], ['改 新']]);
+  });
+
+  it('算不出占着什么值的，同一个事务里写过别的，后面单独写的照样看', () => {
+    const log = new Log()
+      .edit(OrderTicket, '下级', { parentId: '旧' }, { parentId: null }, { transactionId: '一' })
+      .remove(OrderTicket, '旧', { extra: { code: 'A1' } }, { transactionId: '一' })
+      .create(OrderTicket, '新', { extra: { code: 'B1' } }, { transactionId: '一' })
+      .edit(OrderTicket, '新', { extra: { code: 'B1' } }, { extra: { code: 'A1' } });
+    expect(arrange(log, OrderTicket)).toEqual([['改 下级', '建 新'], ['删 旧'], ['改 新']]);
+  });
+
+  it('要用的名字占在「删掉后用原来的 id 重建」的行身上：在删掉之后切开', () => {
+    const underNew = new Log()
+      .remove(OrderShelf, '里', { title: 'D', parentId: '外' }, { transactionId: '一' })
+      .remove(OrderShelf, '外', { title: 'H', parentId: null }, { transactionId: '一' })
+      .create(OrderShelf, '接手', { title: 'D', parentId: null })
+      .create(OrderShelf, '里', { title: 'E', parentId: '接手' });
+    expect(arrange(underNew, OrderShelf)).toEqual([
+      ['删 里', '删 外'],
+      ['建 接手', '建 里']
+    ]);
+    const swapped = new Log()
+      .remove(OrderShelf, '里', { title: 'D', parentId: '外' }, { transactionId: '一' })
+      .remove(OrderShelf, '外', { title: 'H', parentId: null }, { transactionId: '一' })
+      .edit(OrderShelf, '别的', { title: 'Y' }, { title: 'D' })
+      .create(OrderShelf, '里', { title: 'Y', parentId: null });
+    expect(arrange(swapped, OrderShelf)).toEqual([
+      ['删 里', '删 外'],
+      ['改 别的', '建 里']
+    ]);
+  });
+
+  it('算不出占着什么值的，用原来的 id 重建过也算让出过', () => {
+    const log = new Log()
+      .remove(OrderTicket, '里', { extra: { code: 'D' }, parentId: '外' }, { transactionId: '一' })
+      .remove(OrderTicket, '外', { extra: { code: 'H' }, parentId: null }, { transactionId: '一' })
+      .create(OrderTicket, '接手', { extra: { code: 'D' }, parentId: null })
+      .create(OrderTicket, '里', { extra: { code: 'E' }, parentId: '接手' });
+    expect(arrange(log, OrderTicket)).toEqual([
+      ['删 里', '删 外'],
+      ['建 接手', '建 里']
+    ]);
+  });
+
+  it('原有的行改名让出，再挪进占了旧名字的新行：两条互相等，在新建之前切开', () => {
+    const log = new Log()
+      .edit(OrderShelf, '原有的', { title: '历史' }, { title: '历史-旧' })
+      .create(OrderShelf, '新', { title: '历史' })
+      .edit(OrderShelf, '原有的', { parentId: null }, { parentId: '新' });
+    expect(arrange(log, OrderShelf)).toEqual([['改 原有的'], ['建 新', '改 原有的']]);
+  });
+
+  it('经过临时名字互换：切一刀就推得完', () => {
+    const log = new Log()
+      .edit(OrderShelf, '一', { title: 'A' }, { title: '临时' })
+      .edit(OrderShelf, '二', { title: 'B' }, { title: 'A' })
+      .edit(OrderShelf, '一', { title: '临时' }, { title: 'B' });
+    expect(arrange(log, OrderShelf)).toEqual([['改 一'], ['改 二', '改 一']]);
+  });
+
+  it('多列一起唯一、只写了其中几列：没写到的看本机现在的行，真重名才切', () => {
+    const moveBack = (title: string): Log =>
+      new Log()
+        .now('文件', { title, parentId: '项目' })
+        .edit(OrderTree, '文件', { parentId: '子目录' }, { parentId: '项目' })
+        .remove(OrderTree, '子目录', { title: '资料', parentId: '项目' });
+    expect(arrange(moveBack('别的'), OrderTree)).toEqual([['改 文件'], ['删 子目录']]);
+
+    const replaced = (title: string): Log =>
+      new Log()
+        .now('顶替', { title, parentId: '项目' })
+        .edit(OrderTree, '下级', { parentId: '子目录' }, { parentId: '别处' })
+        .remove(OrderTree, '子目录', { title: '资料', parentId: '项目' })
+        .edit(OrderTree, '顶替', { parentId: '别处' }, { parentId: '项目' });
+    expect(arrange(replaced('资料'), OrderTree)).toEqual([['改 下级'], ['删 子目录'], ['改 顶替']]);
+    expect(arrange(replaced('别的'), OrderTree)).toEqual([['改 下级', '改 顶替'], ['删 子目录']]);
+  });
+
+  describe('只在满足条件时才唯一', () => {
+    const page = [{ docId: '旧' }, { docId: '新' }] as const;
+    const released = { title: '甲', state: 'released' };
+
+    it('旧的删掉之后，新的才改成满足条件', () => {
+      const edited = new Log()
+        .now('新', { title: '甲', state: 'released' })
+        .edit(OrderPage, '页', ...page)
+        .remove(OrderDoc, '旧', released)
+        .edit(OrderDoc, '新', { state: 'draft' }, { state: 'released' });
+      expect(arrange(edited, OrderDoc, OrderPage)).toEqual([['改 页'], ['删 旧'], ['改 新']]);
+      const created = new Log()
+        .create(OrderDoc, '新', { title: '甲', state: 'draft' })
+        .edit(OrderPage, '页', ...page)
+        .remove(OrderDoc, '旧', released)
+        .edit(OrderDoc, '新', { state: 'draft' }, { state: 'released' });
+      expect(arrange(created, OrderDoc, OrderPage)).toEqual([['建 新', '改 页'], ['删 旧'], ['改 新']]);
+    });
+
+    it('旧的先改成不满足条件：让出发生在那一条，切在新建之前', () => {
+      const log = new Log()
+        .edit(OrderDoc, '旧', { state: 'released' }, { state: 'archived' })
+        .create(OrderDoc, '新', released)
+        .edit(OrderPage, '页', ...page)
+        .remove(OrderDoc, '旧', { title: '甲', state: 'archived' });
+      expect(arrange(log, OrderDoc, OrderPage)).toEqual([['改 旧'], ['建 新', '改 页'], ['删 旧']]);
+    });
+
+    it('两边不同时满足条件：同名也不切', () => {
+      const log = new Log()
+        .edit(OrderPage, '页', ...page)
+        .remove(OrderDoc, '旧', { title: '甲', state: 'draft' })
+        .create(OrderDoc, '新', released);
+      expect(arrange(log, OrderDoc, OrderPage)).toEqual([['建 新', '改 页'], ['删 旧']]);
+    });
+
+    it('条件拿两列互相比：有一列是空的就不满足', () => {
+      const replaced = (author: string | null): Log =>
+        new Log()
+          .edit(OrderPage, '页', ...page)
+          .remove(OrderDoc, '旧', { title: '一', state: 'draft', reviewer: '王', author })
+          .create(OrderDoc, '新', { title: '二', state: 'draft', reviewer: '王', author: '王' });
+      expect(arrange(replaced('王'), OrderDoc, OrderPage)).toEqual([['改 页'], ['删 旧'], ['建 新']]);
+      expect(arrange(replaced(null), OrderDoc, OrderPage)).toEqual([['建 新', '改 页'], ['删 旧']]);
+    });
+  });
+
   it('移动在前一段、删除在后一段：后一段仍然知道谁离开了它', () => {
     const log = new Log()
       .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '别处' })
@@ -435,6 +663,32 @@ describe('变更很多时不逐行比', () => {
     const [writes, removals] = arrange(log, OrderShelf, OrderBook);
     expect([writes.length, removals.length]).toEqual([COUNT * 2, COUNT]);
     expect(values.compared()).toBeLessThan(COUNT * 50);
+  });
+
+  it('同一个上级下面挪回很多行、又删掉很多行，名字各不相同：不切，也不逐对比', () => {
+    const values = countedValues();
+    const log = new Log();
+    for (let index = 0; index < COUNT; index += 1) {
+      const name = values.of(`文件${index}`);
+      log
+        .now(`文件${index}`, { title: name, parentId: '项目' })
+        .edit(OrderTree, `文件${index}`, { parentId: `子${index}` }, { parentId: '项目' })
+        .remove(OrderTree, `子${index}`, { title: values.of(`子${index}`), parentId: '项目' });
+    }
+    const steps = arrange(log, OrderTree);
+    expect(steps.map(({ length }) => length)).toEqual([COUNT, COUNT]);
+    expect(values.compared()).toBeLessThan(COUNT * 50);
+  });
+
+  it('很多行各自和另一行绕成一圈：每一对只切一刀', () => {
+    const log = new Log();
+    for (let index = 0; index < COUNT; index += 1) {
+      log
+        .edit(OrderShelf, `原有${index}`, { title: `名${index}` }, { title: `旧${index}` })
+        .create(OrderShelf, `新${index}`, { title: `名${index}` })
+        .edit(OrderShelf, `原有${index}`, { parentId: null }, { parentId: `新${index}` });
+    }
+    expect(arrange(log, OrderShelf).length).toBe(COUNT + 1);
   });
 
   it('同一个名字接连换手：对半切，不是一次只切下一小段', () => {

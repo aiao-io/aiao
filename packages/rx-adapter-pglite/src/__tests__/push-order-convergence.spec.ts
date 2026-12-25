@@ -9,22 +9,23 @@
  *
  * **多跑**：见 `dice-fixture.ts`。失败时打出这个种子做过的每一步；查实是缺陷的，在 `push-write-order.spec.ts` 里写成固定用例。
  *
- * **绕开的**，都是原有的问题，与先推什么后推什么无关：
+ * 方案与它的条目不在里面：方案没有上级，带条件的唯一由 `push-write-order.spec.ts` 的固定用例管。
  *
- * - 两个原有的书架互换名字（中间经过一个临时名）。压缩之后两边互相占着对方要的值，服务器报唯一冲突，推送停住、不丢数据。
- * - 上级和下级一起删，下级的删除被拒，外键是 `RESTRICT` 的：PostgreSQL 18 报 23001，参考 SQL 不把它归成拒绝，推送停住。
+ * **绕开的**，是原有的问题，与先推什么后推什么无关：上级和下级一起删，下级的删除被拒，外键是 `RESTRICT` 的，
+ * PostgreSQL 18 报 23001，参考 SQL 不把它归成拒绝，推送停住。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Dice, SEEDS } from './dice-fixture.js';
 import {
-  ENTITY_NAMES,
-  type EntityName,
+  type EntityName as AnyEntityName,
   expectAllAgree,
   openPushOrderServer,
   PushOrderDevice,
   serverRows
 } from './push-order-fixture.js';
 import type { ReferenceServer } from './reference-sql-remote-fixture.js';
+
+type EntityName = Exclude<AnyEntityName, 'Plan' | 'Item'>;
 
 /** 上级是哪张表；删上级时这一行怎么办 */
 const PARENTS = {
@@ -35,8 +36,10 @@ const PARENTS = {
   Team: ['Member', 'release'],
   Member: ['Team', 'cascade'],
   Shelf: ['Shelf', 'cascade'],
-  Book: ['Shelf', 'cascade']
+  Book: ['Shelf', 'cascade'],
+  Tree: ['Tree', 'cascade']
 } as const satisfies Record<EntityName, readonly [EntityName, 'cascade' | 'restrict' | 'release']>;
+const ENTITY_NAMES = Object.keys(PARENTS) as EntityName[];
 
 const TITLES = ['甲', '乙', '丙', '丁'];
 
@@ -67,8 +70,6 @@ class Run {
   readonly #dice: Dice;
   /** 应该剩下的行 */
   readonly #items = new Map<string, Item>();
-  /** 这一轮开始时，服务器上哪个书架叫什么 */
-  readonly #shelved = new Map<string, string>();
   readonly #names = new Map<string, string>();
   readonly steps: string[] = [];
 
@@ -83,7 +84,6 @@ class Run {
       const device = this.#dice.pick(devices);
       const batchSize = this.#dice.pick([1, 2, 3, 1000]);
       this.steps.push(`—— 第 ${round + 1} 轮，${device.name}，一批 ${batchSize} 条`);
-      this.#startRound();
       const count = 2 + Math.floor(this.#dice.next() * 10);
       for (let step = 0; step < count; step += 1) await this.#act(device);
       if (refuses && round > 0) await this.#pushRefused(device, batchSize);
@@ -96,11 +96,6 @@ class Run {
     return [...this.#items]
       .map(([id, { entity, title, parent }]) => `${entity} ${id} ${title} < ${parent ?? '-'}`)
       .sort();
-  }
-
-  #startRound(): void {
-    this.#shelved.clear();
-    for (const [id, { entity, title }] of this.#items) if (entity === 'Shelf') this.#shelved.set(title, id);
   }
 
   /** 推完一条不差；有时同步途中又改几步，再推一次 */
@@ -171,7 +166,8 @@ class Run {
 
   async #create(device: PushOrderDevice, entity = this.#dice.pick(ENTITY_NAMES)): Promise<string> {
     const id = this.#dice.uuid();
-    const item = { entity, title: this.#titleFor(entity, id), parent: this.#parentFor(entity, id) };
+    const parent = this.#parentFor(entity, id);
+    const item = { entity, title: this.#titleFor(entity, parent), parent };
     this.#items.set(id, item);
     this.#names.set(id, `${entity}${this.#names.size}`);
     this.steps.push(`建 ${this.#nameOf(id)}「${item.title}」在 ${this.#nameOf(item.parent)}`);
@@ -182,7 +178,7 @@ class Run {
   async #move(device: PushOrderDevice, id = this.#pick(), to?: string | null): Promise<void> {
     if (id === undefined) return;
     const item = this.#items.get(id)!;
-    const parent = to === undefined ? this.#parentFor(item.entity, id) : to;
+    const parent = to === undefined ? this.#parentFor(item.entity, id, item.title) : to;
     if (parent === item.parent) return;
     item.parent = parent;
     this.steps.push(`移 ${this.#nameOf(id)} 到 ${this.#nameOf(parent)}`);
@@ -192,7 +188,7 @@ class Run {
   async #rename(device: PushOrderDevice, id = this.#pick(), to?: string): Promise<void> {
     if (id === undefined) return;
     const item = this.#items.get(id)!;
-    const title = to ?? this.#titleFor(item.entity, id);
+    const title = to ?? this.#titleFor(item.entity, item.parent);
     if (title === item.title) return;
     item.title = title;
     this.steps.push(`改名 ${this.#nameOf(id)}「${title}」`);
@@ -214,7 +210,7 @@ class Run {
 
   /** 把里面的一部分移走，再删掉这个上级 */
   async #emptyAndRemove(device: PushOrderDevice): Promise<void> {
-    const old = this.#pick(['Folder', 'Folder', 'Shelf', 'Team']);
+    const old = this.#pick(['Folder', 'Folder', 'Shelf', 'Team', 'Tree', 'Tree']);
     if (old === undefined) return;
     if (this.#dice.chance(0.3)) await this.#create(device, this.#items.get(old)!.entity);
     const inside = [...this.#subtree(old)].filter(id => id !== old);
@@ -261,24 +257,28 @@ class Run {
     return ids.length > 0 ? this.#dice.pick(ids) : undefined;
   }
 
-  /** 挑一个上级，不挑自己下面的 */
-  #parentFor(entity: EntityName, id: string): string | null {
+  /** 挑一个上级：不挑自己下面的，也不挑下面已经有这个名字的 */
+  #parentFor(entity: EntityName, id: string, title?: string): string | null {
     const [parentEntity] = PARENTS[entity];
     const own = parentEntity === entity ? this.#subtree(id) : new Set<string>();
-    const candidates = this.#idsOf(parentEntity).filter(candidate => !own.has(candidate));
+    const candidates = this.#idsOf(parentEntity).filter(
+      candidate => !own.has(candidate) && (title === undefined || !this.#takenTitles(entity, candidate).has(title))
+    );
     return candidates.length > 0 && this.#dice.chance(0.8) ? this.#dice.pick(candidates) : null;
   }
 
-  /** 书架名字唯一：原有的书架不去接手另一个还在的书架这一轮让出的名字，见文件头「绕开的」 */
-  #titleFor(entity: EntityName, id: string): string {
-    if (entity !== 'Shelf') return this.#dice.pick(TITLES);
-    const used = new Set(this.#idsOf('Shelf').map(shelf => this.#items.get(shelf)!.title));
-    const isOld = [...this.#shelved.values()].includes(id);
-    const free = TITLES.filter(title => {
-      const holder = this.#shelved.get(title);
-      return !used.has(title) && !(isOld && holder && holder !== id && this.#items.has(holder));
-    });
+  #titleFor(entity: EntityName, parent: string | null): string {
+    const used = this.#takenTitles(entity, parent);
+    const free = TITLES.filter(title => !used.has(title));
     return free.length > 0 && this.#dice.chance(0.7) ? this.#dice.pick(free) : `名${this.#dice.uuid().slice(0, 6)}`;
+  }
+
+  /** 已经有主的名字：书架全表唯一，目录在同一个上级下面唯一（没有上级的不管） */
+  #takenTitles(entity: EntityName, parent: string | null): ReadonlySet<string> {
+    const isRival = (item: Item): boolean =>
+      item.entity === entity &&
+      (entity === 'Shelf' || (entity === 'Tree' && parent !== null && item.parent === parent));
+    return new Set([...this.#items.values()].filter(isRival).map(({ title }) => title));
   }
 
   /** 删掉它会一起没的行，含它自己 */
