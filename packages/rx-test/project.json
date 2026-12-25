@@ -29,7 +29,14 @@
       }
     },
     "test": {
-      "inputs": ["default", "^production", "{workspaceRoot}/docker/sql/03-business-tables.sql"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
+        "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
+        "{workspaceRoot}/docker/sql/03-business-tables.sql",
+        "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql"
+      ],
       "outputs": ["{workspaceRoot}/coverage/packages/rx-test"]
     },
     "coverage-acceptance": {

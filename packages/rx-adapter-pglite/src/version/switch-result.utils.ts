@@ -29,12 +29,13 @@ import {
   AiaoRxEntityId,
   EntityData,
   EntityMetadata,
+  getEntityMetadata,
   orderExclusionUpdates,
-  ordersWritesForExclusion,
   parseAiaoRxChangeKey,
   PropertyType,
   SwitchVersionActions,
-  type WorktreeTableSet
+  type WorktreeTableSet,
+  writesUpdatesBeforeInserts
 } from '@aiao/rx';
 
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
@@ -46,10 +47,11 @@ import {
   normalizeUpdateEntity,
   transformValuePGliteToJs
 } from '../pglite.utils.js';
-import { primaryKeyColumnSql, requireIdProperty } from '../primary-key-column.js';
+import { primaryKeyColumnSql, primaryKeyInArraySql, requireIdProperty } from '../primary-key-column.js';
 import { unenvelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
-import { SwitchVersionSqlResult } from './switch-result.interface.js';
+import { type SwitchVersionSqlResult, type SwitchWriteRow } from './switch-result.interface.js';
+import { uniqueWriteValuesOf } from './switch-writes.js';
 
 /**
  * FR-006 undo/redo 应用桥接：历史行对加密列存的是信封字符串，
@@ -186,7 +188,8 @@ export const convertSwitchResultToSql = async (
   const prepareEntityData = async (metadata: EntityMetadata, entityData: EntityData): Promise<EntityData> =>
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
   const { deletes, inserts, updates } = actions;
-  const result: SwitchVersionSqlResult = { deletes: [], inserts: [], updates: [] };
+  const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
+  const result: SwitchVersionSqlResult = { target: { tableSet, schema }, deletes: [], inserts: [], updates: [] };
 
   /*
    * 处理删除操作
@@ -218,15 +221,10 @@ export const convertSwitchResultToSql = async (
   for (const [key, idSet] of needDeleteEntitiesMap) {
     const metadata = getGroupedMetadata(adapter, key);
     const tableName = getTableNameByMetadata(metadata, tableSet);
-    const idType = requireIdProperty(metadata).type;
-    const idColumn = primaryKeyColumnSql(metadata);
 
     // PostgreSQL 使用 = ANY($1) 语法，支持参数化数组
     const ids = Array.from(idSet);
-    const deleteSql =
-      idType === PropertyType.integer ? `DELETE FROM ${tableName} WHERE ${idColumn} = ANY($1::integer[]) RETURNING *;`
-      : idType === PropertyType.bigint ? `DELETE FROM ${tableName} WHERE ${idColumn} = ANY($1::bigint[]) RETURNING *;`
-      : `DELETE FROM ${tableName} WHERE ${idColumn} = ANY($1) RETURNING *;`;
+    const deleteSql = `DELETE FROM ${tableName} WHERE ${primaryKeyInArraySql(metadata)} RETURNING *;`;
 
     result.deletes.push({
       metadata,
@@ -271,6 +269,7 @@ export const convertSwitchResultToSql = async (
     // PostgreSQL 使用 INSERT ... ON CONFLICT DO UPDATE 替代 INSERT OR REPLACE
     // 为了批量处理，合并所有 INSERT 语句，用 ---STATEMENT_SEPARATOR--- 分隔
     const sqlStatements: string[] = [];
+    const rows: SwitchWriteRow[] = [];
     for (const entityDataRaw of entityDataArray) {
       // FR-006：写入钩子会再次加密，这里先把历史行里的信封字符串解回明文。
       const entityData = await prepareEntityData(metadata, entityDataRaw);
@@ -294,6 +293,7 @@ export const convertSwitchResultToSql = async (
       });
       const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns)} RETURNING *;`;
       sqlStatements.push(getSqlWithParams(upsertSql, insertParams));
+      rows.push({ id: entityDataRaw['id'] as EntityId, values: uniqueWriteValuesOf(metadata, entityData) });
     }
     const combinedSql = sqlStatements.join('---STATEMENT_SEPARATOR---');
 
@@ -302,6 +302,7 @@ export const convertSwitchResultToSql = async (
       ids: new Set(entityDataArray.map(data => data['id']).filter(isEntityId)),
       sql: combinedSql,
       params: [], // 已经内联到 SQL 中
+      rows,
       changes: insertChangesMap.get(key)!
     });
   }
@@ -340,6 +341,7 @@ export const convertSwitchResultToSql = async (
     const metadata = getGroupedMetadata(adapter, key);
     const changesMap = updateChangesMap.get(key)!;
     const sqlStatements: string[] = [];
+    const rows: SwitchWriteRow[] = [];
     // 只收真正写过的 id：被跳过的行没落过写，它的 RETURNING 行自然也不存在，
     // 不该被当成「更新过」再发事件、再回填身份缓存。
     const writtenIds = new Set<AiaoRxEntityId>();
@@ -372,6 +374,7 @@ export const convertSwitchResultToSql = async (
       );
       sqlStatements.push(getSqlWithParams(updateSql, updateParams));
       writtenIds.add(id);
+      rows.push({ id, values: uniqueWriteValuesOf(metadata, updateData) });
     }
     if (sqlStatements.length === 0) continue;
 
@@ -380,8 +383,9 @@ export const convertSwitchResultToSql = async (
       ids: writtenIds,
       sql: sqlStatements.join('---STATEMENT_SEPARATOR---'),
       params: [], // 已经内联到 SQL 中
+      rows,
       changes: changesMap,
-      beforeInserts: ordersWritesForExclusion(metadata)
+      beforeInserts: writesUpdatesBeforeInserts(metadata)
     });
   }
 

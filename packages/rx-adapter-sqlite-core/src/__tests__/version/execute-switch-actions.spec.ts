@@ -23,7 +23,9 @@ const successResult = (
   results: SqliteSuccessResult['results'] = []
 ): SqliteSuccessResult => ({ sql, rowsAffected, elapsed: 1, results });
 
-const emptySwitchAction = (): SwitchVersionSqlResult => ({ deletes: [], inserts: [], updates: [] });
+const target: SwitchVersionSqlResult['target'] = { tableSet: WorktreeTableSet.MAIN, schema: () => [] };
+
+const emptySwitchAction = (): SwitchVersionSqlResult => ({ target, deletes: [], inserts: [], updates: [] });
 
 type LocalChange = Omit<AiaoRxChange, 'id'>;
 
@@ -93,7 +95,8 @@ describe('execute_switch_actions', () => {
       ]
     };
     const switchAction = {
-      deletes: [{ ...itemBase }],
+      target,
+      deletes: [{ ...itemBase, ids: new Set(['one', 'two']) }],
       inserts: [],
       updates: [updateItem]
     } as unknown as SwitchVersionSqlResult;
@@ -135,6 +138,7 @@ describe('execute_switch_actions', () => {
 
     const id = 'todo-event';
     const switchAction = {
+      target,
       deletes: [],
       inserts: [],
       updates: [
@@ -207,6 +211,7 @@ describe('execute_switch_actions', () => {
     status.local = false;
 
     const switchAction = {
+      target,
       deletes: [],
       inserts: [
         {
@@ -253,6 +258,7 @@ describe('execute_switch_actions', () => {
     } as unknown as AiaoRxAdapterSqliteBase;
     const id = 9_007_199_254_740_993n;
     const switchAction = {
+      target,
       deletes: [
         {
           metadata,
@@ -434,6 +440,7 @@ describe('execute_switch_actions', () => {
       }
     } as unknown as AiaoRxAdapterSqliteBase;
     const switchAction = {
+      target,
       deletes: [
         {
           metadata,

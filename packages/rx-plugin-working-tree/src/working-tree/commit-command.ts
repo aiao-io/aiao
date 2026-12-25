@@ -391,13 +391,13 @@ export async function readCommitBatches(
   const entries = await readBranchEntries(executor, branchId);
   const currentRows = await readCommitBatchRows(executor, schema, entries);
   const memberships = await readConditionalUniqueMemberships(executor, schema, entries, currentRows);
-  const { ordered, previousBatch } = planCommitBatches(
+  const plan = planCommitBatches(
     entries,
     (namespace, entity) => schema.getEntityMetadata(entity, namespace),
     entry => currentRows.get(entry),
     memberships
   );
-  return splitCommitBatches(ordered, limit, toChangeUnit, previousBatch);
+  return splitCommitBatches(plan.ordered, limit, toChangeUnit, plan);
 }
 
 /**

@@ -23,6 +23,7 @@ import { compileExclusionConstraint, type CompiledExclusionConstraint } from '..
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { AiaoRxMutationsMap } from '../rx-adapter.js';
 import { getEntityMetadata, getEntityStatus } from '../rx-utils.js';
+import { planUniqueWrites, uniqueFieldsOf, type UniqueWrite } from './unique-write-order.js';
 
 /**
  * 实体的写入是否按「删除 → 更新 → 插入」排（声明了区间排他即是）。
@@ -144,6 +145,62 @@ const hasEntity = <T extends EntityType>(
   entity: InstanceType<T>
 ): boolean => map.get(EntityType)?.has(entity) === true;
 
+/** 只取 `fields` 里在实体上有的那几个 */
+const pickFields = (source: object, fields: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(fields.filter(field => field in source).map(field => [field, Reflect.get(source, field)]));
+
+/** 一条写入，连同它原来所在的那一步 */
+interface PlannedWrite<T extends EntityType> {
+  readonly step: EntityWriteStep<T>;
+  readonly entity: InstanceType<T>;
+}
+
+/** 相邻的同种写入并回一步 */
+const regroup = <T extends EntityType>(writes: readonly PlannedWrite<T>[]): EntityWriteStep<T>[] => {
+  const steps: EntityWriteStep<T>[] = [];
+  let source: EntityWriteStep<T> | undefined;
+  for (const { step, entity } of writes) {
+    if (step !== source) steps.push({ ...step, entities: [] });
+    source = step;
+    steps[steps.length - 1].entities.push(entity);
+  }
+  return steps;
+};
+
+/**
+ * 唯一值换手：让出旧值的更新提到接手它的写入之前（见 `unique-write-order.ts`）。
+ *
+ * @remarks
+ * 只调次序，不拆索引：这一批可能跑在调用方自己的事务里，索引拆掉之后同一事务里别的写入就没人查唯一了。
+ * 互换因此仍由数据库报唯一冲突。写入前的值取实体上记着的基线，不为排次序多读一次库。
+ *
+ * 删除不提前：删父行会按外键级联删掉同一批里正要改挂到别处的子行，而且不报错。
+ */
+const orderUniqueHandovers = <T extends EntityType>(steps: EntityWriteStep<T>[]): EntityWriteStep<T>[] => {
+  // 只有更新会让出旧值；新建的行同时又在更新里的，插入时写的就是最后的样子
+  const created = new Set(steps.filter(step => step.kind === 'create').flatMap(step => step.entities));
+  const writeOf = ({ step, entity }: PlannedWrite<T>): UniqueWrite | undefined => {
+    if (step.kind === 'remove' || (step.kind === 'update' && created.has(entity))) return undefined;
+    const metadata = getEntityMetadata(step.EntityType);
+    const fields = uniqueFieldsOf(metadata);
+    if (fields.length === 0) return undefined;
+    if (step.kind === 'create') return { metadata, id: entity.id, values: pickFields(entity, fields) };
+    const { origin, patch } = getEntityStatus<T>(entity);
+    return { metadata, id: entity.id, before: pickFields(origin, fields), values: pickFields(patch, fields) };
+  };
+  const writes = steps.flatMap(step => step.entities.map(entity => ({ step, entity })));
+  const { order } = planUniqueWrites(writes, writeOf, () => []);
+  // 插入不占任何旧值，没有谁要等它：整组留在一起，批量 INSERT 不被拆散
+  const isCreate = ({ step }: PlannedWrite<T>): boolean => step.kind === 'create';
+  const lastCreate = order.findLastIndex(isCreate);
+  const untilLastCreate = order.slice(0, lastCreate + 1);
+  return regroup([
+    ...untilLastCreate.filter(write => !isCreate(write)),
+    ...writes.filter(isCreate),
+    ...order.slice(lastCreate + 1)
+  ]);
+};
+
 /**
  * 给一次批量写入（`mutations`）排执行顺序。
  *
@@ -153,6 +210,8 @@ const hasEntity = <T extends EntityType>(
  * @remarks
  * 没有区间排他的实体维持原顺序：插入 → 更新 → 删除。声明了区间排他的实体，删除与更新提到
  * 全部插入之前（删除 → 更新 → 插入），更新内部收窄类在前（见本文件 @fileoverview）。
+ *
+ * 唯一值换手（改名后把旧名给另一条）时，让出旧值的更新再提到接手它的写入之前；互换排不出次序，由数据库报唯一冲突。
  *
  * 同一批里**既被创建、又被更新 / 删除**的同一个实例不提前——提前会改写它的语义
  * （先更新一行还不存在的行、再插入，终态就丢了那次更新）；它们留在原来的位置。
@@ -207,5 +266,6 @@ export const planMutationWrites = <T extends EntityType>(mutations: AiaoRxMutati
     EntityType,
     entities: Array.from(set)
   }));
-  return [...early, ...creates, ...lateUpdates, ...lateRemoves];
+  const steps = [...early, ...creates, ...lateUpdates, ...lateRemoves];
+  return mutations.update.size > 0 ? orderUniqueHandovers(steps) : steps;
 };

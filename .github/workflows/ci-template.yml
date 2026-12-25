@@ -1163,11 +1163,17 @@ jobs:
       # 一个 `&` 都没有，非交互 bash 的 job control 默认也是关的 —— 每次都输出空。
       # 真正的清理由 Playwright 的 webServer 生命周期负责（进程组随 nx 退出一起收），
       # 而且 step 结束后整个 runner 就销毁了。留着只会让人以为这里有防线。
+      #
+      # `PW_TEST_REPORTER` 给每次 Playwright 运行附加一个报告器，记下每条用例的每次尝试，供后面列出靠重试才通过的用例。
+      # 三遍各写各的目录：第二遍才绿的用例，只看最后一份报告是一次通过。
       - name: Run E2E
         if: matrix.playwrightProject == ''
+        id: run_e2e
         env:
           PROJECTS: ${{ matrix.projects }}
           TARGET: ${{ matrix.target }}
+          PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
+          REPORTS: ${{ runner.temp }}/e2e-reports
           # dev-rx-electron-e2e 的 21 个依赖任务已在上面全部建完，这里必须排除任务依赖：
           # 不排除的话 electron-package-dir 会重跑，把刚配好的 SUID 助手连同整个
           # linux-unpacked/ 一起覆盖（见上面 Build E2E dependencies 的注释）。
@@ -1180,16 +1186,23 @@ jobs:
           if [ -n "$EXCLUDE_DEPS" ]; then
             args+=("$EXCLUDE_DEPS")
           fi
-          pnpm "${args[@]}" || pnpm "${args[@]}" || pnpm "${args[@]}"
+          round() {
+            mkdir -p "$REPORTS/round-$1"
+            E2E_REPORT_DIR="$REPORTS/round-$1" pnpm "${args[@]}"
+          }
+          round 1 || round 2 || round 3
 
       - name: Run admin fullstack E2E shard
         if: matrix.playwrightProject != ''
+        id: run_admin
         env:
           PROJECT: ${{ matrix.projects }}
           PLAYWRIGHT_PROJECT: ${{ matrix.playwrightProject }}
           SHARD: ${{ matrix.shard }}
           ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
           ADMIN_E2E_WORKERS: ${{ matrix.workers }}
+          PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
+          E2E_REPORT_DIR: ${{ runner.temp }}/e2e-reports/round-1
         run: |
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
           pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
@@ -1209,6 +1222,32 @@ jobs:
             awk '/^# Test source/ || lines == 300 { exit } lines || /^# Page snapshot/ { lines++; print "| " $0 }' "$file"
             echo '::endgroup::'
           done < <(find test-results -name error-context.md | sort)
+
+      # 只列出来，不影响红绿：脚本跑不起来（代码没拉下来、依赖没装上）时也写一句，不判红。
+      - name: List tests that passed only on retry
+        if: ${{ !cancelled() }}
+        env:
+          KEY: ${{ matrix.key }}
+          LABEL: ${{ matrix.label }}
+          PROJECTS: ${{ matrix.projects }}
+          OUTCOME: ${{ matrix.playwrightProject != '' && steps.run_admin.outcome || steps.run_e2e.outcome }}
+          REPORTS: ${{ runner.temp }}/e2e-reports
+          OUT: ${{ runner.temp }}/e2e-retries/${{ matrix.key }}.json
+        run: |
+          node scripts/ci/flaky-tests.mjs job --key="$KEY" --label="$LABEL" --projects="$PROJECTS" --outcome="$OUTCOME" \
+            --reports="$REPORTS" --out="$OUT" --summary="$GITHUB_STEP_SUMMARY" ||
+            printf '%s\n\n%s\n' '### 靠重试才通过的用例' '没有报告：任务断得太早，或统计脚本自己出错（见这一步的日志）。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload retry summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: retries-${{ matrix.key }}
+          path: ${{ runner.temp }}/e2e-retries/${{ matrix.key }}.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
       - name: Upload admin fullstack E2E result
         if: ${{ !cancelled() && matrix.playwrightProject != '' }}
@@ -1825,3 +1864,28 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+
+      # 整轮一处看完靠重试才通过的 e2e 用例。放在最后、出错不判红：只是列出来，不参与上面的把关。
+      # 单独拉一份脚本到子目录，不碰上面三端比对用的检出；`!cancelled()` 让前面判红时也照样列。
+      - name: Check out the summary script
+        if: ${{ !cancelled() && needs.setup.outputs.has_e2e == 'true' }}
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: retry-summary
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Download retry summaries
+        if: ${{ !cancelled() && needs.setup.outputs.has_e2e == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: retries-*
+          path: ${{ runner.temp }}/e2e-retries
+          merge-multiple: true
+      - name: List tests that passed only on retry
+        if: ${{ !cancelled() && needs.setup.outputs.has_e2e == 'true' }}
+        continue-on-error: true
+        env:
+          E2E_MATRIX: ${{ needs.setup.outputs.e2e_matrix }}
+        run: node retry-summary/scripts/ci/flaky-tests.mjs run --dir="$RUNNER_TEMP/e2e-retries" --summary="$GITHUB_STEP_SUMMARY"

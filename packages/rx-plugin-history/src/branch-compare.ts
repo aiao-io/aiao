@@ -80,7 +80,7 @@ export interface BranchComparison {
  * 一次合并撞上目标分支分叉以来改动的四种情形。
  *
  * @remarks
- * 合并是单向覆盖：UPDATE 只写补丁里的字段、INSERT 走 `INSERT OR REPLACE`、DELETE 按主键删。
+ * 合并是单向覆盖：UPDATE 只写补丁里的字段、INSERT 遇到同主键的行就改写它、DELETE 按主键删。
  * 「分叉以来」指两条线分开以来：基准是源 tip 与目标 tip 的最近公共祖先点（merge base），不是源分支自己的
  * 分叉点——目标是源的后代、比源分叉得更早、或与源隔着中间分支时，两者不是同一点。
  *

@@ -6,7 +6,10 @@
  * 再按上限切段，最后一个提交之后工作树为空。
  *
  * 外键决定引用何时可以建立或移除。唯一键转让时，先提交释放旧值的修改或删除，再提交接手该值的行。
- * 没有依赖的条目仍按新建、修改、删除分组。若没有可以先写的条目，拒绝拆分以免写出不成立的中间提交。
+ * 没有依赖的条目仍按新建、修改、删除分组。
+ *
+ * **成环的放进同一个提交。** 互换唯一值、互相引用的几条，谁先提交都会留下不成立的中间版本，只能一起提交；重放一个提交时
+ * 会自己排好先后（见核心 `unique-write-order`）。这一组超过上限，或者放在一起重放会丢行的，在写入第一批之前拒绝。
  *
  * **中断可续。** 每一段是独立的一个事务：拆到第 k 段中断，前 k-1 段已落库，剩余条目仍在工作树里，
  * 调用方重读状态拿到新凭据后再拆，接着拆完。每段的操作 id 由调用方的操作 id 加本段第一条条目的 id 派生，
@@ -158,11 +161,22 @@ const uniqueKeysOf = (metadata: EntityMetadata): UniqueKey[] => [
     }))
 ];
 
-const uniqueValueOf = (row: RowValues | null, key: UniqueKey): string | undefined => {
+/** 一行占着的唯一值：有没有让出看 `exact`，要的是不是它看 `folded`；理由见核心 `unique-write-order.ts` 的 `OccupiedKey` */
+interface UniqueValue {
+  readonly exact: string;
+  readonly folded: string;
+}
+
+/** 逐字转小写，与 PG 的 `lower()` 一致；和核心 `unique-write-order.ts` 的 `foldCase` 是同一口径 */
+const foldCase = (text: string): string =>
+  Array.from(text, char => String.fromCodePoint(char.toLowerCase().codePointAt(0)!)).join('');
+
+const uniqueValueOf = (row: RowValues | null, key: UniqueKey): UniqueValue | undefined => {
   if (!row || key.fields.some(field => !Object.hasOwn(row, field))) return undefined;
   const values = key.fields.map(field => row[field]);
   if (!key.normalized && values.some(value => value == null)) return undefined;
-  return deterministicStringify(key.normalized ? values.map(value => String(value ?? '').toLowerCase()) : values);
+  const exact = deterministicStringify(key.normalized ? values.map(value => String(value ?? '')) : values);
+  return { exact, folded: key.normalized ? foldCase(exact) : exact };
 };
 
 export interface ConditionalUniqueMembership {
@@ -176,21 +190,21 @@ const keyTransitions = (row: BatchRow, keys: readonly UniqueKey[], membership?: 
       key.condition === undefined || membership?.before.has(key.condition) ? uniqueValueOf(row.before, key) : undefined;
     const after =
       key.condition === undefined || membership?.after.has(key.condition) ? uniqueValueOf(row.after, key) : undefined;
-    if (before === after) return [];
+    if (before?.exact === after?.exact) return [];
     const identity = [row.entry.namespace, row.entry.entity, key.fields, key.normalized, key.condition];
     return [
       {
-        released: before === undefined ? undefined : JSON.stringify([...identity, before]),
-        claimed: after === undefined ? undefined : JSON.stringify([...identity, after])
+        released: before && JSON.stringify([...identity, before.folded]),
+        claimed: after && JSON.stringify([...identity, after.folded])
       }
     ];
   });
 
 interface DependencyNode {
   readonly entry: WorkingTreeEntry;
+  readonly prerequisites: Set<DependencyNode>;
   readonly dependents: Set<DependencyNode>;
   readonly previousBatch: Set<WorkingTreeEntry>;
-  remaining: number;
 }
 
 const addPrerequisite = (
@@ -200,9 +214,8 @@ const addPrerequisite = (
 ): void => {
   if (!node || !prerequisite || node === prerequisite) return;
   if (separate) node.previousBatch.add(prerequisite.entry);
-  if (prerequisite.dependents.has(node)) return;
   prerequisite.dependents.add(node);
-  node.remaining++;
+  node.prerequisites.add(prerequisite);
 };
 
 export const batchRowOf = (
@@ -237,25 +250,111 @@ const indexTargets = (
   }
 };
 
-const orderNodes = (nodes: readonly DependencyNode[]): WorkingTreeEntry[] => {
-  const ready: Record<Operation, DependencyNode[]> = { insert: [], update: [], delete: [] };
-  const next: Record<Operation, number> = { insert: 0, update: 0, delete: 0 };
-  for (const node of nodes) if (node.remaining === 0) ready[node.entry.operation].push(node);
-  const ordered: WorkingTreeEntry[] = [];
-  for (;;) {
-    const operation = operationOrder.find(key => next[key] < ready[key].length);
-    if (!operation) break;
-    const node = ready[operation][next[operation]++];
-    ordered.push(node.entry);
-    for (const dependent of node.dependents) {
-      if (--dependent.remaining === 0) ready[dependent.entry.operation].push(dependent);
+/** 从一个节点出发，走过的节点按「走完」的先后排列；用显式的栈而不是递归，接力有整批那么长 */
+const finishOrder = (
+  start: DependencyNode,
+  nextOf: (node: DependencyNode) => Iterable<DependencyNode>,
+  seen: Set<DependencyNode>
+): DependencyNode[] => {
+  const finished: DependencyNode[] = [];
+  const stack = [{ node: start, next: nextOf(start)[Symbol.iterator]() }];
+  seen.add(start);
+  while (stack.length > 0) {
+    const { node, next } = stack[stack.length - 1];
+    const step = next.next();
+    if (step.done) {
+      finished.push(node);
+      stack.pop();
+    } else if (!seen.has(step.value)) {
+      seen.add(step.value);
+      stack.push({ node: step.value, next: nextOf(step.value)[Symbol.iterator]() });
     }
   }
-  if (ordered.length !== nodes.length) {
-    throw new AiaoRxError('工作树存在循环引用或唯一键循环转让，无法拆成依赖顺序有效的提交');
-  }
-  return ordered;
+  return finished;
 };
+
+/** 只能放进同一个提交的一组条目；绝大多数只有一条 */
+interface CommitGroup {
+  readonly members: DependencyNode[];
+  /** 组外还没排好的先后要求 */
+  remaining: number;
+}
+
+/** 把互相等着对方的条目归成一组（强连通分量，Kosaraju 算法）；组与组内都保持捕获顺序 */
+const groupNodes = (nodes: readonly DependencyNode[]): Map<DependencyNode, CommitGroup> => {
+  const seen = new Set<DependencyNode>();
+  const finished = nodes.flatMap(node => (seen.has(node) ? [] : finishOrder(node, item => item.dependents, seen)));
+  const grouped = new Set<DependencyNode>();
+  const groupOf = new Map<DependencyNode, CommitGroup>();
+  for (const node of finished.reverse()) {
+    if (grouped.has(node)) continue;
+    const group: CommitGroup = { members: [], remaining: 0 };
+    for (const member of finishOrder(node, item => item.prerequisites, grouped)) groupOf.set(member, group);
+  }
+  for (const node of nodes) {
+    const group = groupOf.get(node)!;
+    group.members.push(node);
+    for (const prerequisite of node.prerequisites) if (groupOf.get(prerequisite) !== group) group.remaining++;
+  }
+  return groupOf;
+};
+
+const orderNodes = (nodes: readonly DependencyNode[]): WorkingTreeEntry[][] => {
+  const groupOf = groupNodes(nodes);
+  const ready: Record<Operation, CommitGroup[]> = { insert: [], update: [], delete: [] };
+  const next: Record<Operation, number> = { insert: 0, update: 0, delete: 0 };
+  const enqueue = (group: CommitGroup): void => {
+    ready[group.members[0].entry.operation].push(group);
+  };
+  for (const group of new Set(nodes.map(node => groupOf.get(node)!))) if (group.remaining === 0) enqueue(group);
+  const ordered: WorkingTreeEntry[][] = [];
+  for (;;) {
+    const operation = operationOrder.find(key => next[key] < ready[key].length);
+    if (!operation) return ordered;
+    const group = ready[operation][next[operation]++];
+    ordered.push(group.members.map(node => node.entry));
+    for (const dependent of group.members.flatMap(node => [...node.dependents])) {
+      const waiting = groupOf.get(dependent)!;
+      if (waiting !== group && --waiting.remaining === 0) enqueue(waiting);
+    }
+  }
+};
+
+const describeEntry = ({ namespace, entity, entityId }: WorkingTreeEntry): string =>
+  `${namespace}:${entity}#${entityId}`;
+
+const describeGroup = (group: readonly WorkingTreeEntry[]): string =>
+  group.slice(0, 5).map(describeEntry).join('、') + (group.length > 5 ? ` 等 ${group.length} 条` : '');
+
+/**
+ * 一组里既要删父行、又要先把子行挪走的，不能放进同一个提交。
+ *
+ * 提交会到还没升级的设备上重放。`0.0.31` 及以前先执行删除：那时子行还挂在父行下面，外键级联会把它一起删掉，
+ * 后面的修改落空而且不报错。
+ */
+const assertNoCascadeLoss = (
+  group: readonly WorkingTreeEntry[],
+  previousBatch: ReadonlyMap<WorkingTreeEntry, ReadonlySet<WorkingTreeEntry>>
+): void => {
+  for (const entry of group) {
+    if (entry.operation !== 'delete') continue;
+    const moved = group.find(member => previousBatch.get(entry)?.has(member));
+    if (!moved) continue;
+    throw new AiaoRxError(
+      `无法拆分提交：${describeEntry(moved)} 要先从 ${describeEntry(entry)} 下面挪走，${describeEntry(entry)} 才能删除，` +
+        '可它又在等这条删除让出唯一值。先把它的值改成临时值提交一次，再改成最终的值'
+    );
+  }
+};
+
+/** 切段时要守的约束，由 {@link planCommitBatches} 算出。 */
+export interface CommitBatchConstraints {
+  /** 每一条必须在自己这一批之前已经提交的条目 */
+  readonly previousBatch: ReadonlyMap<WorkingTreeEntry, ReadonlySet<WorkingTreeEntry>>;
+
+  /** 只能放进同一个提交的条目 → 它所在的整组；没有成环的不列 */
+  readonly together: ReadonlyMap<WorkingTreeEntry, readonly WorkingTreeEntry[]>;
+}
 
 /**
  * 按外键和唯一键的行级依赖排列工作树条目。
@@ -264,20 +363,20 @@ const orderNodes = (nodes: readonly DependencyNode[]): WorkingTreeEntry[] => {
  * @param metadataOf - 按命名空间与实体名取元数据
  * @param currentOf - 需要补齐复合键或索引条件时已读出的当前行
  * @param memberships - 改动前后落入的各个条件唯一索引
- * @returns 依赖排在接手其数据的条目前的顺序
- * @throws {@link AiaoRxError} 条目的依赖成环
+ * @returns 依赖排在接手其数据的条目前的顺序，以及切段时要守的约束
+ * @throws {@link AiaoRxError} 成环的几条放进同一个提交会在重放时丢行
  */
 export const planCommitBatches = (
   entries: readonly WorkingTreeEntry[],
   metadataOf: WorkingTreeEntityMetadataSource,
   currentOf: (entry: WorkingTreeEntry) => RowValues | undefined = () => undefined,
   memberships?: ReadonlyMap<WorkingTreeEntry, ConditionalUniqueMembership>
-) => {
+): CommitBatchConstraints & { readonly ordered: WorkingTreeEntry[] } => {
   const nodes: DependencyNode[] = entries.map(entry => ({
     entry,
+    prerequisites: new Set(),
     dependents: new Set(),
-    previousBatch: new Set(),
-    remaining: 0
+    previousBatch: new Set()
   }));
   const referencesByMetadata = new Map<EntityMetadata, Reference[]>();
   const known = nodes.flatMap(node => {
@@ -294,7 +393,8 @@ export const planCommitBatches = (
   for (const { node, row } of known) {
     indexTargets(row, node, targets.get(entityKey(row.entry))?.values() ?? [], added, removed);
   }
-  const releases = new Map<string, DependencyNode>();
+  // 同一个折叠后的值可以有几条占着：SQLite 里 É 与 é 是两个值
+  const releases = new Map<string, DependencyNode[]>();
   const claims: [string, DependencyNode][] = [];
   const keysByMetadata = new Map<EntityMetadata, UniqueKey[]>();
   for (const { node, metadata, references, row } of known) {
@@ -309,17 +409,23 @@ export const planCommitBatches = (
     const uniqueKeys = keysByMetadata.get(metadata) ?? uniqueKeysOf(metadata);
     keysByMetadata.set(metadata, uniqueKeys);
     for (const { released, claimed } of keyTransitions(row, uniqueKeys, memberships?.get(row.entry))) {
-      if (released !== undefined) releases.set(released, node);
+      if (released !== undefined) releases.set(released, [...(releases.get(released) ?? []), node]);
       if (claimed !== undefined) claims.push([claimed, node]);
     }
   }
   for (const [key, node] of claims) {
-    const release = releases.get(key);
-    addPrerequisite(node, release, release?.entry.operation === 'update' && node.entry.operation === 'insert');
+    for (const release of releases.get(key) ?? []) {
+      addPrerequisite(node, release, release.entry.operation === 'update' && node.entry.operation === 'insert');
+    }
   }
+  const groups = orderNodes(nodes);
+  const previousBatch = new Map(nodes.map(node => [node.entry, node.previousBatch]));
+  const cycles = groups.filter(group => group.length > 1);
+  for (const cycle of cycles) assertNoCascadeLoss(cycle, previousBatch);
   return {
-    ordered: orderNodes(nodes),
-    previousBatch: new Map(nodes.map(node => [node.entry, node.previousBatch]))
+    ordered: groups.flat(),
+    previousBatch,
+    together: new Map(cycles.flatMap(cycle => cycle.map(entry => [entry, cycle] as const)))
   };
 };
 
@@ -333,49 +439,75 @@ export const orderEntriesForCommitBatches = (
 export const estimateChangeUnitBytes = (unit: CommitChangeUnitContent): number =>
   new TextEncoder().encode(JSON.stringify(unit)).length;
 
+/** 一组条目的估算字节数，没给字节上限时不算；放不进单个提交时拒绝 */
+const groupBytes = (
+  group: readonly WorkingTreeEntry[],
+  { maxEntries, maxBytes }: WorkingTreeCommitLimit,
+  unitOf: (entry: WorkingTreeEntry) => CommitChangeUnitContent
+): number => {
+  const sizes = maxBytes === undefined ? [] : group.map(entry => estimateChangeUnitBytes(unitOf(entry)));
+  const oversized = maxBytes === undefined ? -1 : sizes.findIndex(size => size > maxBytes);
+  if (oversized !== -1) {
+    throw new AiaoRxError(
+      `变更单元 ${describeEntry(group[oversized])} 自己就超过了单个提交的字节上限 ${maxBytes}，无法拆分`
+    );
+  }
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  if (group.length > maxEntries || (maxBytes !== undefined && total > maxBytes)) {
+    throw new AiaoRxError(
+      `${describeGroup(group)} 互相占着对方要的唯一值，或者互相引用，只能放进同一个提交，却超过了单个提交的上限` +
+        `（${maxEntries} 条${maxBytes === undefined ? '' : `、${maxBytes} 字节`}）。` +
+        '调大上限；互换唯一值的，也可以先把其中一条改成临时值提交一次，再改成最终的值'
+    );
+  }
+  return total;
+};
+
 /** 已按依赖与上限拆好的连续提交。 */
 export type CommitBatchPlan = readonly (readonly WorkingTreeEntry[])[];
 
 /**
- * 从排好序的工作树切出全部连续批次。任一条目超限时在写入第一批之前拒绝。
+ * 从排好序的工作树切出全部连续批次。任一条目、或只能放在一起的一组超限时，在写入第一批之前拒绝。
  *
  * @param ordered - 排好依赖顺序的条目
  * @param limit - 单个提交的上限
  * @param unitOf - 条目对应的变更单元（估算字节用）
- * @param previousBatch - 必须在本批之前已经提交的条目
+ * @param constraints - 哪些条目要在本批之前提交、哪些只能放进同一批
  * @returns 要写入的各批
  */
 export const splitCommitBatches = (
   ordered: readonly WorkingTreeEntry[],
   limit: WorkingTreeCommitLimit,
   unitOf: (entry: WorkingTreeEntry) => CommitChangeUnitContent,
-  previousBatch?: ReadonlyMap<WorkingTreeEntry, ReadonlySet<WorkingTreeEntry>>
+  constraints?: CommitBatchConstraints
 ): CommitBatchPlan => {
   const batches: WorkingTreeEntry[][] = [];
   const included = new Set<WorkingTreeEntry>();
-  const byteLimit = limit.maxBytes;
+  const { maxEntries, maxBytes } = limit;
   let batch: WorkingTreeEntry[] = [];
   let bytes = 0;
   for (const entry of ordered) {
-    const size = byteLimit === undefined ? 0 : estimateChangeUnitBytes(unitOf(entry));
-    if (byteLimit !== undefined && size > byteLimit) {
-      throw new AiaoRxError(
-        `变更单元 ${entry.namespace}:${entry.entity}#${entry.entityId} 自己就超过了单个提交的字节上限 ${byteLimit}，无法拆分`
-      );
-    }
-    const needsEarlierBatch = [...(previousBatch?.get(entry) ?? [])].some(dependency => included.has(dependency));
+    const group = constraints?.together.get(entry) ?? [entry];
+    // 一组在排好的次序里连在一起，由第一条带着整组走
+    if (group[0] !== entry) continue;
+    const size = groupBytes(group, limit, unitOf);
+    const needsEarlierBatch = group.some(member =>
+      [...(constraints?.previousBatch.get(member) ?? [])].some(dependency => included.has(dependency))
+    );
     if (
       needsEarlierBatch ||
-      batch.length === limit.maxEntries ||
-      (byteLimit !== undefined && bytes + size > byteLimit)
+      batch.length + group.length > maxEntries ||
+      (maxBytes !== undefined && bytes + size > maxBytes)
     ) {
-      batches.push(batch);
+      if (batch.length > 0) batches.push(batch);
       batch = [];
       included.clear();
       bytes = 0;
     }
-    batch.push(entry);
-    included.add(entry);
+    for (const member of group) {
+      batch.push(member);
+      included.add(member);
+    }
     bytes += size;
   }
   if (batch.length > 0) batches.push(batch);

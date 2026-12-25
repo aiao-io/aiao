@@ -538,6 +538,12 @@ if (result.ok) {
 
 On a branch whose history was imported shallowly there is one more cause, `beyond_shallow_boundary`, with the same name and meaning as in `restore()` (see [Shallow import](#shallow-import-load-only-recent-history-first)).
 
+**When the branch the commit was made on has been deleted**: as long as the commit is still in the history of the source branch (the current branch by default), for example because it was imported with `importCommits()`, you can still create a branch from it. The plugin looks through the source branch's change log for the point where the data is identical to that commit, and the new branch forks there. If there is no such point the call is rejected, so you never get a branch whose data does not match the commit:
+
+- If the imported changes were undone, the reason is `history_rewritten`; after a redo the branch can be created again.
+- If the commit is reachable only through the side branch of a merge, the reason is `fork_point_unknown`.
+- If a commit **imported** after it changed an encrypted column, the reason is also `fork_point_unknown`: importing produces new ciphertext, and without decrypting it there is no way to tell whether the value is the same.
+
 When the capability is not enabled, the commit graph is corrupted, the branch id is unavailable, or a branch with that name already exists locally / remotely, it **throws** — same wording as `createBranch()`.
 
 **Branching from a commit on an inactive branch**: `options.sourceBranchId` names the branch reachability is judged against (default: the active branch). The commit must be reachable from that branch's HEAD along all parent chains, and the corruption guard and shallow boundary are judged on it too; a missing source branch throws. After a pull imports remote commits into the inactive main-line mirror (see [import into an inactive branch](#importcommitstobranchbranchid-commits-options-import-into-an-inactive-branch)), a working branch can be created from its new head without switching there first (US-332):

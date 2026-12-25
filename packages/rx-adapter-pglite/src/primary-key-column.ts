@@ -8,7 +8,7 @@
  *
  * 系统表（变更日志、分支、迁移）的主键列就叫 `id`，它们的 SQL 不经这里。
  */
-import type { EntityMetadata, EntityPropertyMetadata } from '@aiao/rx';
+import { type EntityMetadata, type EntityPropertyMetadata, PropertyType } from '@aiao/rx';
 import { quoteIdentifier } from './pglite.utils.js';
 
 /**
@@ -36,3 +36,22 @@ export const requireIdProperty = (metadata: EntityMetadata): EntityPropertyMetad
  */
 export const primaryKeyColumnSql = (metadata: EntityMetadata): string =>
   quoteIdentifier(requireIdProperty(metadata).columnName);
+
+/**
+ * 「主键在第一个参数那组值里」的条件：`"id" = ANY($1)`，整数主键带数组类型转换。
+ *
+ * @param metadata - 实体元数据
+ * @returns 可直接放进 `WHERE` 的条件
+ * @throws TypeError 同 {@link requireIdProperty}
+ */
+export const primaryKeyInArraySql = (metadata: EntityMetadata): string => {
+  const column = primaryKeyColumnSql(metadata);
+  switch (requireIdProperty(metadata).type) {
+    case PropertyType.integer:
+      return `${column} = ANY($1::integer[])`;
+    case PropertyType.bigint:
+      return `${column} = ANY($1::bigint[])`;
+    default:
+      return `${column} = ANY($1)`;
+  }
+};
