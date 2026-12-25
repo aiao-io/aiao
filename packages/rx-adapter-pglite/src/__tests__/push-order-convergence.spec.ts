@@ -5,15 +5,14 @@
  * 每个种子是一串固定的操作。远端是装了参考 SQL 的真库（`reference-sql-remote-fixture.ts`），先写什么后写什么由它检验。
  * 用例自己记一份「应该剩下什么」：没有行被锁住时，推完必须一条不差；有行被锁住、移动或删除被拒时，没删过的行一条都不能少。
  *
- * 两台设备轮流改，改之前都拉齐了：两边同时改同一行归 `sync-convergence.spec.ts` 管。
+ * 两台设备轮流改，改之前都拉齐了：几台同时改、同时推归 `push-order-concurrent.spec.ts` 管。
  *
  * **多跑**：见 `dice-fixture.ts`。失败时打出这个种子做过的每一步；查实是缺陷的，在 `push-write-order.spec.ts` 里写成固定用例。
  *
  * **绕开的**，都是原有的问题，与先推什么后推什么无关：
  *
  * - 两个原有的书架互换名字（中间经过一个临时名）。压缩之后两边互相占着对方要的值，服务器报唯一冲突，推送停住、不丢数据。
- * - 上级和下级一起删，下级的删除被拒。外键是 `CASCADE` 的，服务器删上级时把它也删了，记下的那条删除不带前像，而本机已经
- *   没有这一行，PGlite 上拉取会一直报错；是 `RESTRICT` 的，PostgreSQL 18 报 23001，参考 SQL 不把它归成拒绝，推送停住。
+ * - 上级和下级一起删，下级的删除被拒，外键是 `RESTRICT` 的：PostgreSQL 18 报 23001，参考 SQL 不把它归成拒绝，推送停住。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Dice, SEEDS } from './dice-fixture.js';
@@ -152,9 +151,9 @@ class Run {
     expect(await device.push(batchSize)).toEqual({ failures: [], rejected: [] });
   }
 
-  /** 连同上级一起删掉的不锁，见文件头「绕开的」 */
+  /** 不许删上级的那种下级，连同上级一起删掉的不锁，见文件头「绕开的」 */
   #isLockable(id: string, { entity, parent }: Item): boolean {
-    return this.#items.has(id) || PARENTS[entity][1] === 'release' || parent === null || this.#items.has(parent);
+    return this.#items.has(id) || PARENTS[entity][1] !== 'restrict' || parent === null || this.#items.has(parent);
   }
 
   async #act(device: PushOrderDevice): Promise<void> {
