@@ -1,12 +1,12 @@
 /**
- * 把库的根入口产物改写成只有 `export *` 的转出。
+ * 把库的入口产物改写成只有 `export *` 的转出。
  *
  * @remarks
  * esbuild（Angular 的生产构建）按文件分包。入口只有 `export *` 时不算有内容，引用直接落到源模块；
  * 打包器保留模块结构后，给入口生成的却是「导入再具名导出」。入口因此有了内容，应用首屏只引用一个符号，
  * 也会沿它的每条导入带上整个包。
  *
- * 新入口按原入口的导出表生成，公开的名字一个不多、一个不少：
+ * 新入口按原入口的导出表生成，公开的名字一个不多、一个不少，模块的求值顺序也不变：
  *
  * - 模块的导出全部公开，直接 `export *`；
  * - 只公开一部分或改了名（Vue 组件的 `default as X`），先写进一个只含转出的小文件，入口再 `export *` 它。
@@ -90,11 +90,13 @@ const isWholeModule = (names, moduleExports) =>
     .toSorted()
     .join() === moduleExports?.toSorted().join();
 
-/** 转出文件的位置：包内模块放在它旁边，包外模块放在入口旁边。 */
-const reexportFileOf = (source, extension) =>
-  source.startsWith('.') ?
-    `${source.slice(0, -extension.length)}.exports${extension}`
-  : `./${source.replace(/^@/, '').replaceAll('/', '-')}.exports${extension}`;
+/** 转出文件的位置：包内模块放在它旁边，包外模块放在入口旁边。文件名带上入口名，几个入口各写各的。 */
+const reexportFileOf = (source, file) => {
+  const { ext, name } = path.posix.parse(file);
+  const target =
+    source.startsWith('.') ? source.slice(0, -ext.length) : `./${source.replace(/^@/, '').replaceAll('/', '-')}`;
+  return `${target}.${name}-exports${ext}`;
+};
 
 /**
  * 生成新入口与它需要的转出文件。
@@ -107,29 +109,33 @@ const reexportFileOf = (source, extension) =>
  */
 export function splitRootEntry({ program, file, exportsOf, isBarrel }) {
   const { named, stars } = readReexports({ program, file, isBarrel });
-  const extension = path.extname(file);
   const files = new Map();
-  const targets = [...named].map(([source, names]) => {
+  const targetOf = (source, names) => {
     if (isWholeModule(names, exportsOf(source))) return source;
-    const target = reexportFileOf(source, extension);
+    const target = reexportFileOf(source, file);
     const from = source.startsWith('.') ? `./${path.posix.basename(source)}` : source;
     files.set(target, `export { ${renderNames(names)} } from '${from}';\n`);
     return target;
-  });
-  const entry = [...targets, ...stars].map(source => `export * from '${source}';\n`).join('');
+  };
+  const sources = new Set(program.body.filter(node => node.source).map(node => node.source.value));
+  const targets = [...sources].flatMap(source => [
+    ...(named.has(source) ? [targetOf(source, named.get(source))] : []),
+    ...(stars.includes(source) ? [source] : [])
+  ]);
+  const entry = targets.map(target => `export * from '${target}';\n`).join('');
   return { entry, files };
 }
 
 /**
- * 打包插件：配合 `preserveModules` 使用，改写 `file` 这个入口产物。
+ * 打包插件：配合 `preserveModules` 使用，改写 `file` 这个入口产物。有几个入口要改写就用几次。
  *
- * @param file - 根入口的产物文件名，如 `index.js`
+ * @param file - 入口的产物文件名，如 `index.js`
  */
 export const rootEntryReexports = file => ({
   name: 'root-entry-reexports',
   generateBundle(_options, bundle) {
     const entry = bundle[file];
-    if (entry?.type !== 'chunk') throw new Error(`没有根入口产物 ${file}`);
+    if (entry?.type !== 'chunk') throw new Error(`没有入口产物 ${file}`);
     const resolve = source => path.posix.join(path.posix.dirname(file), source);
     const chunkOf = source => (source.startsWith('.') ? bundle[resolve(source)] : undefined);
     const { entry: code, files } = splitRootEntry({

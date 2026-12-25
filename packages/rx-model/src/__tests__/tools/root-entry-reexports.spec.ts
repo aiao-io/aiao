@@ -26,22 +26,30 @@ describe('根入口产物的转出', () => {
     const { entry, files } = split("import { a } from './dir/m.js';\nexport { a };\n", {
       './dir/m.js': ['a', 'secret']
     });
-    expect(entry).toBe("export * from './dir/m.exports.js';\n");
-    expect([...files]).toEqual([['./dir/m.exports.js', "export { a } from './m.js';\n"]]);
+    expect(entry).toBe("export * from './dir/m.index-exports.js';\n");
+    expect([...files]).toEqual([['./dir/m.index-exports.js', "export { a } from './m.js';\n"]]);
   });
 
   it('默认导出改名后公开（Vue 组件）经转出文件', () => {
     const { entry, files } = split("import t from './Table.vue.js';\nexport { t as Table };\n", {
       './Table.vue.js': ['default']
     });
-    expect(entry).toBe("export * from './Table.vue.exports.js';\n");
+    expect(entry).toBe("export * from './Table.vue.index-exports.js';\n");
     expect([...files.values()]).toEqual(["export { default as Table } from './Table.vue.js';\n"]);
   });
 
   it('包外模块的具名转出放在入口旁边，export * 原样保留', () => {
     const { entry, files } = split("import { cn } from '@scope/core';\nexport * from '@scope/core';\nexport { cn };\n");
-    expect(entry).toBe("export * from './scope-core.exports.js';\nexport * from '@scope/core';\n");
-    expect([...files]).toEqual([['./scope-core.exports.js', "export { cn } from '@scope/core';\n"]]);
+    expect(entry).toBe("export * from './scope-core.index-exports.js';\nexport * from '@scope/core';\n");
+    expect([...files]).toEqual([['./scope-core.index-exports.js', "export { cn } from '@scope/core';\n"]]);
+  });
+
+  it('按原入口的导入顺序转出，模块的求值顺序不变', () => {
+    const { entry } = split(
+      "import { z } from './first.js';\nexport * from 'external';\nimport { a } from './second.js';\nexport { a, z };\n",
+      { './first.js': ['z'], './second.js': ['a'] }
+    );
+    expect(entry).toBe("export * from './first.js';\nexport * from 'external';\nexport * from './second.js';\n");
   });
 
   it('对只有转出的模块，裸导入直接去掉', () => {
@@ -64,7 +72,7 @@ describe('根入口产物的转出', () => {
   });
 
   /** 用真实的 vite 库构建打包一组源码，返回读取产物的函数。 */
-  const buildSources = async (sources: Record<string, string>, treeshake: boolean) => {
+  const buildSources = async (sources: Record<string, string>, treeshake: boolean, entries = ['index.js']) => {
     const root = await mkdtemp(path.join(tmpdir(), 'root-entry-reexports-'));
     onTestFinished(() => rm(root, { force: true, recursive: true }));
     await mkdir(path.join(root, 'src'));
@@ -73,7 +81,7 @@ describe('根入口产物的转出', () => {
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [rootEntryReexports('index.js')],
+      plugins: entries.map(rootEntryReexports),
       build: {
         lib: { entry: { index: 'src/index.js', extra: 'src/extra.js' }, formats: ['es'] },
         rolldownOptions: {
@@ -98,11 +106,19 @@ describe('根入口产物的转出', () => {
   it.each([true, false])('接进真实构建后，入口只剩 export *，公开的名字不变（treeshake: %s）', async treeshake => {
     const read = await buildSources(SOURCES, treeshake);
     expect((await read('index.js')).trim().split('\n').toSorted()).toEqual([
-      "export * from './a.exports.js';",
+      "export * from './a.index-exports.js';",
       "export * from './b.js';",
       "export * from 'external';"
     ]);
-    expect(await read('a.exports.js')).toBe("export { a } from './a.js';\n");
+    expect(await read('a.index-exports.js')).toBe("export { a } from './a.js';\n");
+  });
+
+  it('两个入口各公开同一个模块的一部分时，转出文件互不覆盖', async () => {
+    const read = await buildSources(SOURCES, true, ['index.js', 'extra.js']);
+    expect(await read('index.js')).toContain("export * from './a.index-exports.js';");
+    expect(await read('a.index-exports.js')).toBe("export { a } from './a.js';\n");
+    expect(await read('extra.js')).toBe("export * from './a.extra-exports.js';\n");
+    expect(await read('a.extra-exports.js')).toBe("export { hidden } from './a.js';\n");
   });
 
   it('入口裸导入的模块有自己的代码时让构建失败', async () => {

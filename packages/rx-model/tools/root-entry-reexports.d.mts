@@ -12,5 +12,5 @@ export declare function splitRootEntry(options: {
   readonly isBarrel: (source: string) => boolean;
 }): { readonly entry: string; readonly files: ReadonlyMap<string, string> };
 
-/** 打包插件：配合 `preserveModules` 使用，把根入口产物 `file` 改写成只有 `export *` 的转出。 */
+/** 打包插件：配合 `preserveModules` 使用，把入口产物 `file` 改写成只有 `export *` 的转出；有几个入口要改写就用几次。 */
 export declare const rootEntryReexports: (file: string) => Plugin;

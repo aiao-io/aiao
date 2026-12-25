@@ -168,7 +168,7 @@ done
 - `@aiao/rx-model` 的 `EntityFormController`：`setData()` 与 `setEntity()` 改为返回是否真的重置了，以前没有返回值。在 React 里写成 `useEffect(() => form.setData(data), [data])` 的，要给函数体加花括号，否则类型检查不通过，布尔返回值还会被当成清理函数。
 - `@aiao/rx-model`：`EntityFormSnapshot` 多了必填的 `visibleErrors`，`EntityDetailSnapshot` 多了必填的 `saveFailure`、`issues`、`summaryVisible`；`EntityFormEvent` 多了 `visibilityChanged`、`focusRequested`、`submitRejected` 三种，`reset` 的 `reason` 是必填。自己构造这些对象的测试替身要补上，穷举事件类型的代码要补分支。
 - `@aiao/rx-model`：新增 20 条文案（保存失败、平铺筛选、列表取数），`detail.uniqueFieldConflict` 的措辞也改了。自己提供翻译目录的应用要补上，没补的显示中文。自己实现 `ModelI18n` 的，`resolve()` 请一并返回命中目录的 `locale`，否则一句话里的多个字段名按中文连接。
-- `@aiao/rx-model`：用 esbuild 分包的应用（如 Angular 生产构建），首屏从根入口只取文案等轻量符号时，不再带上 VTable 与表格编辑器；`0.0.31` 及之前会把整个包并进首屏。产物改为每个源模块一个文件，`@aiao/utils`、`clsx`、`uuid` 不再打进产物，由包管理器按已有的依赖声明安装；公开导出与类型不变。不要引用 `dist/` 里的文件路径，它们不是公开入口。
+- `@aiao/rx-model`：用 esbuild 分包的应用（如 Angular 生产构建），首屏从根入口只取文案等轻量符号时，不再带上 VTable 与表格编辑器；`0.0.31` 及之前会把整个包并进首屏。`/headless` 入口也只带用到的模块。产物改为每个源模块一个文件，`@aiao/utils`、`clsx`、`uuid` 不再打进产物，由包管理器按已有的依赖声明安装；公开导出与类型不变。不要引用 `dist/` 里的文件路径，它们不是公开入口。
 - `@aiao/rx-model-angular`、`@aiao/rx-model-react`、`@aiao/rx-model-vue`：同样改为每个源模块一个文件，首屏从根入口只取 `cn` 等轻量符号时，不再带上整个包与 VTable，不必为此改从 `/headless` 引用；`0.0.31` 及之前会带上。公开导出、类型与入口路径不变。Tailwind 只引入包里的 `tailwind.css` 的不用改；自己写 `@source` 扫描 `rx-model-angular/fesm2022/*.mjs` 的，要改成 `fesm2022/**/*.mjs`，否则会漏掉组件的样式。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。

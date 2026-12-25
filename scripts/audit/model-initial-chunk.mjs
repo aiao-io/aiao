@@ -6,11 +6,11 @@
  * 首屏与懒加载页面共用它时，整个包连同 VTable 就会并进首屏。源码写成 `export *` 不够，
  * 打包器会改写它，所以这里拿构建产物真实打一次包再看结果。
  *
- * 懒加载页面取根入口自有的全部导出，首屏分两种情形：
+ * 懒加载页面取根入口自有的全部导出，首屏分两种情形：只取 `cn`，取 `/headless` 公开的全部符号。
+ * 两种都要求：
  *
- * - 只取 `cn`：首屏静态可达的分包不引用 `@visactor/*`；首屏里的模块与「没有懒加载页面、只打包首屏」时
- *   相同，多出来的都是被误带进来的；
- * - 取 `/headless` 公开的全部符号：同样不引用 `@visactor/*`。
+ * - 首屏静态可达的分包不引用 `@visactor/*`；
+ * - 首屏里的模块与「没有懒加载页面、只打包首屏」时相同，多出来的都是被误带进来的。
  *
  * 懒加载的分包必须引用 VTable：表格换了实现时会判红，不会变成一条永远通过的空断言。
  * 懒加载页面取全部导出还有一层用处：根入口全是 `export *`，两个来源公开了同名的不同符号时，esbuild 报歧义。
@@ -147,7 +147,7 @@ export async function analyzeInitialChunk({ entry, eager, core }) {
   }
 }
 
-const HINT = '根入口的产物必须只有 `export *`，见 packages/rx-model/tools/root-entry-reexports.mjs';
+const HINT = '入口的产物必须只有 `export *`，见 packages/rx-model/tools/root-entry-reexports.mjs';
 
 /** 断言 VTable 只在懒加载的分包里；`name` 用在报错里。 */
 export function assertVtableStaysLazy(name, { initialVtable, lazyVtable }) {
@@ -166,9 +166,11 @@ export async function auditModelPackage({ name, entry, headlessEntry, core }) {
     assert.ok(existsSync(file), `${name}：找不到构建产物 ${file}，请先构建四个模型包（pnpm nx build <包名>）`);
   }
   const single = await analyzeInitialChunk({ entry, core, eager: ['cn'] });
-  assertVtableStaysLazy(name, single);
-  assertNothingUnneeded(name, single);
-  assertVtableStaysLazy(name, await analyzeInitialChunk({ entry, core, eager: await exportsOf(core, headlessEntry) }));
+  const headless = await analyzeInitialChunk({ entry, core, eager: await exportsOf(core, headlessEntry) });
+  for (const result of [single, headless]) {
+    assertVtableStaysLazy(name, result);
+    assertNothingUnneeded(name, result);
+  }
   return single.initialBytes;
 }
 
