@@ -36,18 +36,11 @@ import {
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
-import { PGlite } from '@electric-sql/pglite';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { type Observable, of } from 'rxjs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ADAPTER_NAME as SQLITE } from '../electron-adapter.interface.js';
-import { createElectronPgliteHost, type ElectronPgliteHost } from '../pglite-host/electron-pglite-host.js';
-import { AiaoRxAdapterElectronPGlite } from '../pglite/AiaoRxAdapterElectronPGlite.js';
-import { ADAPTER_NAME as PGLITE } from '../pglite/pglite-adapter.interface.js';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
-import { createElectronWorktreeAdapter, stopElectronTestHost } from './electron-adapter-factory.js';
+import { migration, REOPENABLE_LOCALS, type ReopenableLocal, stopReopenableLocals } from './reopenable-locals.js';
 
 const REMOTE = 'recording-remote';
 const NOTE = { name: 'Note', namespace: 'app', tableName: 'note' } as const;
@@ -65,53 +58,30 @@ class NoteAfter extends EntityBase {}
 @Entity({ ...NOTE, properties: [{ name: 'heading', type: PropertyType.string }] })
 class NoteRenamed extends EntityBase {}
 
+/** 表改名成 `memo` */
+@Entity({ ...NOTE, tableName: 'memo', properties: [TITLE] })
+class NoteMoved extends EntityBase {}
+
+/** 关掉变更日志，同时去掉 `level` */
+@Entity({ ...NOTE, log: false, properties: [TITLE] })
+class NoteUnlogged extends EntityBase {}
+
 type Row = Record<string, unknown>;
 type Migrate = (Note: EntityType) => MigrationType[];
-
-const migration = (name: string, up: (executor: TransactionExecutor) => Promise<unknown>): MigrationType => ({
-  name,
-  up: async executor => {
-    await up(executor);
-  },
-  down: () => Promise.reject(new Error('用例不回退迁移'))
-});
 
 const ADD_LEVEL = '0001-add-level';
 const addLevel: Migrate = Note => [
   migration(ADD_LEVEL, executor => executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "level" TEXT`))
 ];
 
-interface Local {
-  readonly adapter: string;
-  readonly create: (rx: AiaoRx) => LocalAiaoRxAdapter;
-}
-
-const workspace = mkdtempSync(join(tmpdir(), 'rx-change-triggers-'));
-const pgliteHosts = new Map<string, ElectronPgliteHost>();
-
-const pgliteHostOf = (dbName: string): ElectronPgliteHost => {
-  const known = pgliteHosts.get(dbName);
-  if (known) return known;
-  const host = createElectronPgliteHost({
-    createRuntime: async () => new PGlite(join(workspace, dbName)),
-    postNotify: () => undefined
-  });
-  pgliteHosts.set(dbName, host);
-  return host;
-};
-
-const LOCALS: Readonly<Record<string, Local>> = {
-  SQLite: { adapter: SQLITE, create: rx => createElectronWorktreeAdapter(rx) as unknown as LocalAiaoRxAdapter },
-  PGlite: {
-    adapter: PGLITE,
-    create: rx => {
-      const host = pgliteHostOf(rx.config.dbName);
-      return new AiaoRxAdapterElectronPGlite(rx, {
-        transport: { request: payload => host.handle(payload, 1), subscribe: () => () => undefined }
-      }) as unknown as LocalAiaoRxAdapter;
-    }
-  }
-};
+const moveTable: Migrate = Note => [
+  migration('0001-rename-table', executor => {
+    // 迁移拿到的是新表名，旧表名只能自己写
+    const table = executor.tableRef(Note);
+    const [previous, next] = table.includes('$') ? ['"app$note"', table] : ['"app"."note"', '"memo"'];
+    return executor.query(`ALTER TABLE ${previous} RENAME TO ${next}`);
+  })
+];
 
 const neverWrites = (): Promise<never> => Promise.reject(new Error('远端只经 mergeChanges 写入'));
 
@@ -205,7 +175,12 @@ class Library {
     this.#Note = Note;
   }
 
-  static async open(local: Local, dbName: string, Version: EntityType, options: OpenOptions = {}): Promise<Library> {
+  static async open(
+    local: ReopenableLocal,
+    dbName: string,
+    Version: EntityType,
+    options: OpenOptions = {}
+  ): Promise<Library> {
     const { migrate = () => [], plugins = [], pushed, prepare } = options;
     const [Note] = cloneEntityClasses([Version]);
     const sync: AiaoRxOptions['sync'] =
@@ -256,6 +231,17 @@ class Library {
     return this.#adapter.transaction(executor => work(executor, this.#Note), false) as Promise<T>;
   }
 
+  /** 拉取到别的设备新建的一条笔记；与同步插件同一个写入口 */
+  pulled(patch: Row): Promise<void> {
+    const id = crypto.randomUUID();
+    const inserts: SwitchVersionActions['inserts'] = new Map([
+      [`app:Note:${id}`, { patch: { id, ...patch }, inversePatch: null }]
+    ]);
+    return this.unlogged(executor =>
+      executor.mergeChanges({ inserts, updates: new Map(), deletes: new Map() }, undefined, true)
+    );
+  }
+
   /** 库里第一条笔记 */
   async first(): Promise<EntityBase & Row> {
     const [row] = await this.unlogged((executor, Note) =>
@@ -283,7 +269,7 @@ class Library {
   }
 }
 
-describe.each(Object.entries(LOCALS))(
+describe.each(Object.entries(REOPENABLE_LOCALS))(
   '迁移手写改表之后，变更日志记的是新结构（%s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
@@ -312,11 +298,6 @@ describe.each(Object.entries(LOCALS))(
     afterEach(async () => {
       vi.restoreAllMocks();
       for (const { rx } of opened.splice(0)) await rx.disconnectAll();
-    });
-    afterAll(async () => {
-      for (const host of pgliteHosts.values()) await host.closeAll();
-      pgliteHosts.clear();
-      stopElectronTestHost();
     });
 
     it('加列：打开后第一次单独保存就带新列，修改与新增都是', async () => {
@@ -488,6 +469,110 @@ describe.each(Object.entries(LOCALS))(
       ]);
     });
 
+    describe('先后用两种结构打开过同一个库', () => {
+      it('换回来再打开：新列的改动进日志', async () => {
+        const dbName = `change-triggers-${crypto.randomUUID()}`;
+        const first = await open(dbName, NoteAfter);
+        await first.create({ title: '旧行', level: 'low' });
+        await close(first);
+        await close(await open(dbName, NoteBefore));
+
+        const library = await open(dbName, NoteAfter);
+        await library.update(await library.first(), { level: 'high' });
+
+        expect((await library.changes('level')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'high' } });
+      });
+
+      it('应用回滚一次再升回来：推送里有新列', async () => {
+        const dbName = `change-triggers-${crypto.randomUUID()}`;
+        const first = await open(dbName, NoteAfter, { migrate: addLevel, pushed: [] });
+        await first.create({ title: '旧行' });
+        await first.rx.syncManager.push();
+        await close(first);
+        await close(await open(dbName, NoteBefore, { pushed: [] }));
+
+        const pushed: Row[] = [];
+        const library = await open(dbName, NoteAfter, { migrate: addLevel, pushed });
+        await library.update(await library.first(), { level: 'high' });
+        await library.rx.syncManager.push();
+
+        expect(pushed).toEqual([expect.objectContaining({ level: 'high' })]);
+      });
+
+      it('停在分支上来回切：新列的值不丢', async () => {
+        const dbName = `change-triggers-${crypto.randomUUID()}`;
+        const first = await open(dbName, NoteAfter);
+        await first.rx.versionManager.createBranch('feature');
+        await first.rx.versionManager.switchBranch('feature');
+        await close(first);
+        await close(await open(dbName, NoteBefore));
+
+        const library = await open(dbName, NoteAfter);
+        await library.create({ title: '新行', level: 'keep-me' });
+        await library.rx.versionManager.switchBranch('main');
+        await library.rx.versionManager.switchBranch('feature');
+
+        expect((await library.first())['level']).toBe('keep-me');
+      });
+    });
+
+    it('改表名：每次写入只记一条，表上只剩一套触发器', async () => {
+      const library = await open(await previousVersion(), NoteMoved, { migrate: moveTable });
+
+      await library.update(await library.first(), { title: '改过' });
+      await library.create({ title: '新行' });
+
+      expect((await library.changes('title')).map(({ type, patch }) => [type, patch])).toEqual([
+        ['INSERT', { title: '旧行' }],
+        ['UPDATE', { title: '改过' }],
+        ['INSERT', { title: '新行' }]
+      ]);
+    });
+
+    it('关掉变更日志，再删掉旧触发器引用着的列：照常增删改，不再记日志', async () => {
+      const dbName = `change-triggers-${crypto.randomUUID()}`;
+      const before = await open(dbName, NoteAfter);
+      await before.create({ title: '旧行', level: 'high' });
+      await close(before);
+      const library = await open(dbName, NoteUnlogged, {
+        // SQLite 不许删触发器还引用着的列，那边只关日志
+        migrate: Note =>
+          local.adapter === SQLITE ?
+            []
+          : [
+              migration('0001-drop-level', executor =>
+                executor.query(`ALTER TABLE ${executor.tableRef(Note)} DROP COLUMN "level"`)
+              )
+            ]
+      });
+
+      await library.create({ title: '新行' });
+      const row = await library.first();
+      await library.update(row, { title: '改过' });
+      await row.remove();
+
+      expect(await library.changes('title')).toHaveLength(1);
+    });
+
+    it('旧标签页在新版本打开之后才拉取到改动：重新打开也不重建，新版本自己拉取到一次才恢复', async () => {
+      const dbName = await previousVersion();
+      const stale = await open(dbName, NoteBefore);
+      const current = await open(dbName, NoteAfter, { migrate: addLevel });
+      await stale.pulled({ title: '别的设备写的' });
+      await close(stale);
+      await close(current);
+
+      const library = await open(dbName, NoteAfter, { migrate: addLevel });
+      const row = await library.first();
+      const newestPatch = async () => (await library.changes('level')).at(-1)?.patch ?? {};
+      await library.update(row, { level: 'missed' });
+      expect(await newestPatch()).toEqual({});
+
+      await library.pulled({ title: '又一条' });
+      await library.update(row, { level: 'high' });
+      expect(await newestPatch()).toEqual({ level: 'high' });
+    });
+
     it('推送：请求里有新列', async () => {
       const dbName = await previousVersion({ pushed: [] });
       const pushed: Row[] = [];
@@ -502,4 +587,4 @@ describe.each(Object.entries(LOCALS))(
   }
 );
 
-afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+afterAll(stopReopenableLocals);

@@ -31,6 +31,7 @@ import type { MigrationType } from '../../rx.interface.js';
 import { capabilityWatermarkName, UnclaimedAiaoRxCapabilityError } from '../../system/capability-watermark.js';
 import { AiaoRxMigration } from '../../system/migration.js';
 import { getSystemEntityNames, isSystemEntity, SYSTEM_ENTITIES } from '../../system/system-entities.js';
+import { fakeTableRef } from '../fixtures/fake-table-ref.js';
 
 @Entity({
   namespace: 'rx',
@@ -201,6 +202,7 @@ class TestLocalAdapter implements IAiaoRxAdapter {
       id: 'plugin-system-contribution-bootstrap',
       state: 'active',
       query: async () => ({ rowsAffected: 0, rows: [], columns: [] }),
+      tableRef: fakeTableRef,
       mutations: async () => [],
       getRepository: (EntityType: unknown) => this.#repositoryFor(EntityType),
       saveMany: async (entities: InstanceType<EntityType>[]) => entities,

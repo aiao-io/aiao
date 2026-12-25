@@ -94,6 +94,7 @@ import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { entitiesWithAllColumns } from './table/entities-with-all-columns.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -864,16 +865,20 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
    * 这个后端没有每事务自愈：迁移改完表之后，旧触发器一直用到下一次切分支或拉取。引用着改名、删掉的列时，
    * 这张表的每次写入都会报错。
    */
-  override async rebuildChangeTriggers(EntityTypes: EntityType[]): Promise<void> {
-    await this.bootstrapTransaction(async tx => {
-      const executor = tx as PGliteTransactionExecutor;
-      const logged = EntityTypes.filter(EntityType => getEntityMetadata(EntityType).log !== false);
-      const ready = await entitiesWithAllColumns(executor, WorktreeTableSet.MAIN, logged);
-      if (ready.length === 0) return;
-      const branchId = await readBranchIdForNewTables(executor.adapter);
-      const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, ready);
-      await executeSwitchStatements(executor.adapter, triggers);
-    }, false);
+  override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
+    const executor = transaction as PGliteTransactionExecutor;
+    const isLogged = (EntityType: EntityType) => getEntityMetadata(EntityType).log !== false;
+    const ready = await entitiesWithAllColumns(executor, WorktreeTableSet.MAIN, EntityTypes.filter(isLogged));
+    const unlogged = EntityTypes.filter(EntityType => !isLogged(EntityType));
+    await dropStaleChangeTriggers(
+      executor,
+      WorktreeTableSet.MAIN,
+      ready.map(EntityType => getEntityMetadata(EntityType)),
+      unlogged.map(EntityType => getEntityMetadata(EntityType))
+    );
+    const branchId = await readBranchIdForNewTables(executor.adapter);
+    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, ready);
+    await executeSwitchStatements(executor.adapter, triggers);
   }
 
   override async migrateSystemSchema(): Promise<void> {
