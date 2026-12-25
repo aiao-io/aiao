@@ -541,8 +541,147 @@ rx.adapter('supabase', db => {
 ```
 
 :::tip Client first
-When `client` is passed, `supabaseUrl` and `supabaseKey` are ignored. Recommended for projects that already have a Supabase client, to avoid creating multiple instances.
+When you pass `client`, it is the one that counts and `supabaseKey` is not used. `supabaseUrl` is optional. If you give it, it must point to the same project as the client (compared by the origin of the URL); otherwise constructing the adapter throws `SupabaseConfigError`. The `scope` of the caller identity comes from the client's project URL, and the adapter does not guess the project when the two disagree. Recommended for projects that already have a Supabase client, to avoid creating multiple instances.
 :::
+
+:::caution Log sync is authorized by identity and bucket
+After you deploy with the [production permission script](#log-sync-only-for-signed-in-users), `anon` can read the `public` bucket of the bucketed log, and `authenticated` can read the buckets returned by `rx_caller_buckets()`. General log pulls, pushes, branch registration and realtime notifications are still open to `authenticated` only. A client that only has the anon key cannot call the general log protocol and does not subscribe to realtime notifications.
+
+To sync by authorized buckets, hand the adapter the Supabase client that is already signed in to your app. A client created by option 1 has no app session and only suits the read-only RPCs of the public bucket or QueryCache. With a static `accessToken` configuration, the adapter binds the local identity from the `sub` of the JWT.
+:::
+
+### Option 3: use the session layer (recommended)
+
+`SupabaseSession` holds the only supabase-js client on the page and gives you the database name and `identity` of the current identity; see [Session layer](#session-layer) below:
+
+```typescript
+import { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
+
+const session = new SupabaseSession({ url: 'https://your-project.supabase.co', key: 'your-anon-key', visitor: true });
+await session.start();
+
+rx.adapter('supabase', db => new AiaoRxAdapterSupabase(db, { client: session.client }));
+```
+
+## Session layer
+
+`SupabaseSession` from `@aiao/rx-adapter-supabase/session` is the standard way for an app to connect to Supabase. There is one supabase-js client per page. The session layer confirms sign-ins, restores sessions, keeps an offline identity, handles sign-out and account changes across tabs, can block a sign-out, and gives you the local database name of the current identity. The adapter and your app's own REST and RPC calls use the same client. The identity's `scope` comes from the project URL through the same function as the adapter's `callerIdentity()`, so the two are equal character by character, and a database named by it passes the check of the [identity binding](#create-a-local-database-per-identity).
+
+```typescript
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+import { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
+import { AiaoRxAdapterWaSqlite, WA_SQLITE_MAX_DATABASE_NAME_BYTES } from '@aiao/rx-adapter-wa-sqlite';
+
+// visitor: without a session, access public data as anon. When it is off, no session means signed out and no identity
+const session = new SupabaseSession({ url: 'https://your-project.supabase.co', key: 'your-anon-key', visitor: true });
+const { identity } = await session.start();
+if (!identity) throw new Error('visitor mode always has an identity after start()');
+
+const rx = new AiaoRx({
+  dbName: session.databaseName('notes', { maxBytes: WA_SQLITE_MAX_DATABASE_NAME_BYTES }),
+  identity,
+  entities: [Note],
+  sync: { type: SyncType.Full, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db));
+rx.adapter('supabase', db => new AiaoRxAdapterSupabase(db, { client: session.client }));
+
+// Account change: when the identity changes, reload the page and open the new identity's own database
+session.identityChange$.subscribe(() => location.reload());
+```
+
+### Signing in
+
+Your app chooses the sign-in method. `signIn()` passes you `auth` to call a supabase-js sign-in method, takes its result as is, and then waits for Auth to confirm the identity. Calls that create no session, such as sending a one-time code, go through `session.client.auth` directly:
+
+```typescript
+await session.client.auth.signInWithOtp({ email });
+await session.signIn(auth => auth.verifyOtp({ email, token, type: 'email' }));
+await session.signIn(auth => auth.signInWithPassword({ email, password }));
+await session.signIn(auth => auth.signInAnonymously());
+```
+
+With `requireConfirmedEmail: true`, a sign-in only counts once the email is confirmed. An unconfirmed account (and an anonymous user) gets `email_not_confirmed`, and the session layer also clears the local session, so no half-finished sign-in is left behind. Errors returned by the sign-in method are thrown as they are. The session layer's own errors are `SupabaseSessionError`; branch on `code`:
+
+| code                  | Meaning                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `not_started`         | the client, a sign-in or a sign-out was requested before `start()`                                                    |
+| `no_identity`         | a database name was requested while signed out, with visitor access off                                               |
+| `no_session`          | the sign-in method returned no session (for example, a sign-up in a project that requires confirming the email first) |
+| `email_not_confirmed` | a confirmed email is required and this account has none                                                               |
+| `rejected`            | Auth refused this session (the token is invalid, or the user no longer exists)                                        |
+| `unreachable`         | the sign-in returned a session, but Auth could not be reached to confirm the identity                                 |
+| `superseded`          | the identity changed again during confirmation (another sign-in or sign-out finished first)                           |
+
+### State and offline identity
+
+`session.snapshot` (and `snapshot$`, which emits the current one on subscription) contains:
+
+- `status`: `starting` (`start()` has not finished), `signed-in`, `visitor` or `signed-out`;
+- `identity`: the identity of the local database. For a signed-in user, `subject` is the user id; for a visitor it is `RX_ANONYMOUS_SUBJECT`; when signed out, `identity` is `null`;
+- `user`: the signed-in user's id, email and whether the user is anonymous;
+- `online`: whether a successful exchange with Auth confirmed the current identity; `false` when offline or when the local record is used;
+- `expiresAt`: when the signed-in identity's session expires, in milliseconds. Online it comes from the session, offline from the local record, and it follows token refreshes. It is `null` without a signed-in user. Your app can use it to decide how long local data stays unlocked offline;
+- `generation`: the generation of the identity, which goes up by one whenever `identity` changes.
+
+Online, the user confirmed by Auth's `getUser` counts, and the user id, email, anonymous flag and session expiry are recorded locally, without any token. An offline cold start only uses that record while it has not expired, and sends no network request; when it is expired or missing, the state is signed out (or visitor, when visitor access is on). Before `start()`, the snapshot already contains the last recorded identity (`status` is `starting`), so your app can create the database synchronously before the first paint. If starting confirms someone else, an identity change is emitted.
+
+Failing to reach Auth (an aborted request, no network, a gateway 5xx) does not mean that the session is invalid. The session layer treats it as offline, keeps using the local record and does not clear it; only an explicit refusal by Auth signs the user out. After the network is back, call `session.reconnect()` to refresh the session and confirm the identity again. The session layer only reports the identity and the online state. Your app decides by its own rules which local data to unlock.
+
+### Account changes and multiple tabs
+
+Whenever the identity changes (a sign-in, an account change, a sign-out, or a start that confirms someone other than the local record), `generation` goes up by one and `identityChange$` emits once. Going online or offline and repeated confirmations do not count. After an account change, reload the page and open the new identity's own database; the session layer does not replace an Aiao instance that your app has already injected. When an async callback returns, compare with `session.isCurrent(generation)` and drop the results of an old identity. The identity binding guarantees that sync responses in flight never end up in another identity's database.
+
+Within one browser, when a user signs out in one tab, the other tabs sign out as well through a cross-tab channel, even offline. When a tab signs in or changes the account, supabase-js broadcasts it to the other tabs, and each of them emits the same identity change after confirming it with Auth. The databases open in the tabs stay as they are; the session layer does not manage local data.
+
+### Blocking a sign-out
+
+If a guard throws, the user is not signed out, and the identity and the local session stay the same. After the guard is released, signing out works as usual:
+
+```typescript
+const release = session.guardSignOut(() => {
+  if (form.dirty) throw new Error('There is unsaved input');
+});
+await session.signOut(); // only clears the local session (scope: 'local'); sign-ins of the account on other devices are not revoked
+release();
+```
+
+When your own backend refuses the current session (for example, the command entry answers this token with 401), call `session.invalidate()`. It runs no guards, clears the local identity and the local session, and notifies the other tabs.
+
+### Database name limits
+
+`databaseName(baseName, { maxBytes })` checks the limit of the local backend while it computes the name. If the name is too long, the error states the limit, the actual length and the longest possible base name, instead of an opaque failure when the database is opened. The name is 17 bytes longer than the base name, and the database name the backend sees (`rx.config.dbName`) has another 4 bytes for `@0_1`:
+
+| Local backend                    | Name limit (including `@0_1`) | Longest base name | Constant                                  |
+| -------------------------------- | ----------------------------- | ----------------- | ----------------------------------------- |
+| wa-sqlite built-in VFS           | 49 bytes                      | 28 bytes          | `WA_SQLITE_MAX_DATABASE_NAME_BYTES`       |
+| sqlite-wasm idb / idb-memory VFS | 46 bytes                      | 25 bytes          | `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES` |
+
+Both adapters also check the same limit when they connect.
+
+### Subscribing in the three frameworks
+
+The session layer is a framework-independent RxJS interface without framework bindings. Each framework subscribes to the same state and events in its usual way:
+
+```typescript
+// Angular
+const snapshot = toSignal(session.snapshot$, { initialValue: session.snapshot });
+
+// React
+const snapshot = useSyncExternalStore(
+  onChange => {
+    const subscription = session.snapshot$.subscribe(onChange);
+    return () => subscription.unsubscribe();
+  },
+  () => session.snapshot
+);
+
+// Vue
+const snapshot = shallowRef(session.snapshot);
+const subscription = session.snapshot$.subscribe(value => (snapshot.value = value));
+onScopeDispose(() => subscription.unsubscribe());
+```
 
 ## Configuration options
 
@@ -554,8 +693,14 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
   /** Supabase API key (usually the anon key) */
   supabaseKey?: string;
 
-  /** An existing Supabase client instance (takes priority over URL + key) */
+  /** An existing Supabase client instance (takes priority over URL + key; if supabaseUrl is given too, it must point to the same project) */
   client?: SupabaseClient;
+
+  /** Enable trunk batch reads (`rx_sync_exchange`) when every pullable entity of the database is registered with the same kind of single bucket */
+  bucketExchange?: 'public' | 'user';
+
+  /** Version manifest and shared snapshots of the public bucket: only used with `bucketExchange: 'public'` and an anonymous caller, see below */
+  publicSnapshot?: SupabasePublicSnapshotSource;
 
   /**
    * Run the RLS self-check on connect.
@@ -575,13 +720,38 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
 
 `connect()` by default tries to call the `rx_check_rls` RPC, checking whether the current Aiao business tables have Row Level Security enabled.
 
-When no entity of the instance syncs through Supabase, there is nothing to check and the RPC is not called; see [Identity and grants only](#identity-and-grants-only).
+By default it checks the change log `rx_change`, the branch table `rx_branch`, and the tables or views of the business entities that sync through the remote. System tables contributed by the sync plugin and others (`rx_migration`, `rx_sync`, `rx_sync_bucket_progress` and so on) only exist locally, and local-only business entities (including those that declare both sides with `SyncType.None`) have no remote table either, so none of these are checked. When no entity of the instance syncs through the remote ([Identity and grants only](#identity-and-grants-only)), nothing is checked and the RPC is not called. Tables given in `rlsCheck.tables` are checked exactly as listed.
+
+A view has no RLS of its own. A normal view runs with the privileges of its owner, so anyone with `SELECT` on it bypasses the RLS of the underlying tables, and it is reported just like a table without RLS. Only a `security_invoker` view uses the caller's privileges and RLS and is not reported (for example `catalog_items_public`, which the [browsing entity for public data](#public-data-outside-the-rules-online-browsing) maps to). `rx_check_rls` returns an extra `securityInvoker` for this. A server whose reference SQL has not been upgraded does not return it, and every entity mapped to a view is then reported. Rebuild a normal view with `CREATE OR REPLACE VIEW … WITH (security_invoker = true)`.
 
 - If the RPC is installed and finds a table without RLS enabled, it logs a warning.
 - To block misconfiguration outright in development or CI, set `rlsCheck: { failureMode: 'throw' }`.
 - If your environment guarantees RLS itself, set `rlsCheck: false` to skip this step.
 
 The SQL install scripts in the repository already include `rx_check_rls(jsonb)`; it takes effect after the database initialization script is synced.
+
+### Version manifest and shared snapshots of the public bucket
+
+When a visitor's database only reads the public bucket (`bucketExchange: 'public'`), you can give the adapter a `publicSnapshot`: a version manifest and snapshots by version, usually two addresses on a same-origin service that a CDN can cache (US-248).
+
+```typescript
+interface SupabasePublicSnapshotSource {
+  /** { backendId, versions: { 'namespace:entity': version } } */
+  manifest(): Promise<SupabasePublicSnapshotManifest>;
+  /** request is { namespace, entity, version, backendId, limit }; the answer is { backendId, version, page }, where page is a snapshot page of the batch read */
+  snapshot(request: SupabasePublicSnapshotRequest): Promise<SupabasePublicSnapshot>;
+}
+```
+
+The version is the log watermark of an entity in the public bucket (`rx_bucket_snapshot_point`, on the trunk). The adapter fetches the manifest before a batch read:
+
+- The local cursor is not below the manifest version: it returns an empty `changes` page and sends no request.
+- There is no local snapshot yet: it fetches the snapshot of the manifest version, checks it by the rules of the batch read and returns it, without a batch read. The request carries the remote identity and the page size of this batch read. Use both in the cache key of the address, so that after the remote is rebuilt, the same version number does not return a snapshot of the old remote. If the snapshot has a different remote identity or the wrong shape, it throws `SupabaseDataError`.
+- The local cursor is behind the manifest, the manifest does not list the entity, or the manifest's remote identity is not the one bound locally: the batch read runs as usual.
+- The manifest has the wrong shape (no remote identity or no version table, or a version that is not a non-negative integer): it throws `SupabaseDataError` and does not treat this as "nothing changed".
+- The manifest or the snapshot cannot be fetched: the error is thrown as is, and this round is handled as temporarily unreachable. It does not switch to another way of reading.
+
+A shared snapshot is what an anonymous caller sees; signed-in callers still use batch reads under their own identity. The two addresses must read through PostgREST with the public key (the same rows and columns that visitors can read themselves). Do not generate them with a server key. When a snapshot has more than one page, the following pages are pulled through `rx_pull_bucket_snapshot` as usual. The collaboration service of the Admin template provides both addresses (`GET /catalog/manifest` and `GET /catalog/snapshot?backend=&version=&limit=`).
 
 ## Realtime sync
 
@@ -593,7 +763,7 @@ The adapter subscribes to private channels of Supabase Realtime. The old unbucke
 - When no entity of the instance syncs through Supabase, the adapter subscribes to nothing: connecting, sign-in events and token changes create no channel and never call `rx_caller_buckets()`; see [Identity and grants only](#identity-and-grants-only).
 - A token that claims a signed-in role (such as `authenticated`) but has no `sub` is not subscribed either. The adapter cannot tell whose buckets to use, so it logs a warning and skips the subscription. `callerIdentity()` refuses to answer for such a token too, so an instance that declares `identity` does not exchange data with the remote.
 - When the account changes, the channels are rebuilt for the new identity. Clients that sign in with a session are notified by the auth event. Clients that use the `accessToken` callback have no auth event; the adapter notices the new owner of the token the next time sync asks for the caller identity, or when you call `rx.connect('supabase')` again.
-- When the buckets of the same identity change (added to or removed from a tenant), the channels are rebuilt too: each bucketed pull and each pending count reads `rx_caller_buckets()`, and a different result triggers a new subscription.
+- When the buckets of the same identity change (added to or removed from a tenant), the channels are rebuilt too: each bucketed pull and each pending count reads `rx_caller_buckets()`, and when the result differs from the one at subscription time, the adapter subscribes again with the new buckets. Notifications for a new bucket do not have to wait for a reconnect, and the channels of a revoked bucket are left at the same time. If the buckets could not be read when subscribing, so that only the channel of the old log was joined, the next successful read adds the missing channels in the same way.
 - When the database has no `realtime.send` (a deployment without the Realtime service), the notification trigger sends nothing, and pushes and business writes commit as usual.
 - The `data` of a dispatched Remote event contains only `id`, not the row. The sync plugin only uses it to add up the pullable count (filtered by the current branch); live queries do not listen to remote events.
 - When the subscription state becomes `CHANNEL_ERROR`, `TIMED_OUT`, or `CLOSED`, the adapter reconnects automatically with exponential backoff. After a successful resubscription, the backoff counter resets and the pullable count is recomputed from each repository's watermark.
