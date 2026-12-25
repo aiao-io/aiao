@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createHash, randomUUID } from 'node:crypto';
 import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
 import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
-import { fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
+import { exclusive, fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import { exchangeCommit } from '../support/api.js';
 import { bearerFetch, memberCall } from '../support/members.js';
 import { isTeamCommand, teamCall, tokenCaller } from '../support/team-commands.js';
@@ -20,7 +20,7 @@ import type { StackKeys } from '../support/types.js';
  * - 邮箱未验证的账号先以验证码登录，再由夹具改成未验证（`/__email-confirmed`），会话仍然有效。
  * - 「得到空或被拒」：200 与空数组，或 401（访客）/ 403（登录角色）与错误码 42501。每组负例都配一个读得到的正例（本人、成员或访客），
  *   证明请求本身的形状没错；每个用例最后核对数据没有变化。
- * 夹具路由只在本机拓扑提供，用例带 `@local-fixture`。
+ * 夹具路由只在本机拓扑提供，用例带 `@local-fixture`；多数用例接管部署的工作台，整个文件独占一个栈（`@exclusive`）。
  */
 interface Account {
   id: string;
@@ -47,7 +47,7 @@ interface Product {
 type Gateway = ReturnType<typeof gatewayOf>;
 
 const visitor = 'visitor' as const;
-const local = { tag: '@local-fixture' };
+const local = { tag: ['@local-fixture', exclusive] };
 
 function parse(text: string): unknown {
   try {

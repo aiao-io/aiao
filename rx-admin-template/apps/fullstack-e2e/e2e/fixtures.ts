@@ -11,6 +11,20 @@ function fixturesUrl(): string {
 }
 export const fixtures = fixturesUrl();
 
+/**
+ * 独占用例的标签：会改整个栈共用的状态（接管部署的工作台、调低订单上限），同一个栈上不能有别的用例同时在跑。
+ * CI 里带它的用例与三端全流程排在同一个任务、单个 worker 跑，其余的三端用例用两个 worker（`scripts/ci/plan-e2e-jobs.mjs`）；
+ * 本机默认就是单个 worker，不受影响。
+ */
+export const exclusive = '@exclusive';
+/** 改全栈状态之前先确认是单个 worker：漏标 {@link exclusive} 的用例在两个 worker 的任务里当场报错，不去干扰别的用例。 */
+function requireSingleWorker(what: string): void {
+  if (test.info().config.workers !== 1)
+    throw new Error(
+      `${what} changes state shared by the whole stack: tag the test ${exclusive} and run it with workers: 1`
+    );
+}
+
 /** 五个角色（计划「角色与显隐」）：管理员、合并者、编辑者、审核者、只读成员。 */
 export type Role = 'admin' | 'merger' | 'editor' | 'reviewer' | 'viewer';
 /** 角色夹具里的工作台（服务端的一个工作区）。 */
@@ -60,12 +74,12 @@ export async function roleFixture(
   /**
    * 这个工作台成为栈上部署的那一个（商品只发布它的，用户下的订单落进它，ADMIN-US-282、ADMIN-US-286）。只有本机一次性栈提供：
    * 已部署目标上夹具拒绝，不接管真实部署的工作台，三端用例里用到它的带 `@local-fixture`（用户端的项目本来只在本机拓扑）。整个栈只有
-   * 一个部署的工作台，同一轮里的用例必须串行（单个 worker），否则后建的会抢走先建的；夹具服务另以咨询锁挡住同一个栈上的另一轮用例。
+   * 一个部署的工作台，同一轮里的用例必须串行（单个 worker），否则后建的会抢走先建的：三端用例里用到它的带 {@link exclusive}。
+   * 夹具服务另以咨询锁挡住同一个栈上的另一轮用例。
    */
   deployed = false
 ): Promise<RoleFixture> {
-  if (deployed && test.info().config.workers !== 1)
-    throw new Error('Specs that take over the deployed workbench must run with a single worker (workers: 1)');
+  if (deployed) requireSingleWorker('Taking over the deployed workbench');
   // 五个账号、一个工作台与四次邀请和接受是一串串行的命令，整轮负载下会超过请求的默认时限
   const response = await request.get(
     `${fixtures}/__roles?extra=${extra}&protection=${protection}&schema=${schema}${deployed ? '&deployed=1' : ''}`,
@@ -149,9 +163,10 @@ export interface OrderLimits {
 
 /**
  * 调整订单命令的上限（`/__order-limits`，ADMIN-US-284 AC#23 的夹具）：没给的一项取默认值，不给参数即恢复默认（一张订单至多 20 条订单项、
- * 单行数量至多 999）。整个栈共用一份，调低的用例在 `finally` 里恢复默认。只有本机隔离栈提供。
+ * 单行数量至多 999）。整个栈共用一份，调低的用例带 {@link exclusive}、在 `finally` 里恢复默认。只有本机隔离栈提供。
  */
 export async function orderLimits(request: FixtureRequest, limits: OrderLimits = {}): Promise<void> {
+  requireSingleWorker('Changing the order limits');
   const query = new URLSearchParams(
     Object.entries(limits).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
   );

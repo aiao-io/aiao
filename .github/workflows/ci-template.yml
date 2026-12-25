@@ -1201,11 +1201,19 @@ jobs:
           SHARD: ${{ matrix.shard }}
           ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
           ADMIN_E2E_WORKERS: ${{ matrix.workers }}
+          TESTS: ${{ matrix.tests }}
           PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
           E2E_REPORT_DIR: ${{ runner.temp }}/e2e-reports/round-1
         run: |
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
-          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
+          IFS=, read -r -a projects <<< "$PLAYWRIGHT_PROJECT"
+          args=(--shard="$SHARD" "${projects[@]/#/--project=}")
+          # 改整个栈共用状态的用例带 @exclusive，只在一个 worker 的任务里跑（见 plan-e2e-jobs.mjs）。
+          case "$TESTS" in
+            parallel) args+=(--grep-invert=@exclusive) ;;
+            exclusive) args+=(--grep=@exclusive) ;;
+          esac
+          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- "${args[@]}"
 
       # 失败那一刻的页面内容打进日志，不下载报告也能看出停在哪一屏；内容与报告里的 error-context.md 相同。
       # 行首加 `| `：页面文字里碰巧有 `::` 开头的行，不会被当成工作流命令。
