@@ -31,7 +31,6 @@ import {
 } from './execute-sql-statements.js';
 import {
   buildDeleteStatements,
-  buildSelectStatements,
   type SqliteStatement,
   type SwitchVersionSqlItem,
   type SwitchWriteRow,
@@ -127,11 +126,7 @@ const runStep = async (tx: SqlStatementSink, step: SwitchStep, tableSet: Worktre
   }
 };
 
-/**
- * 删掉一项里的几行。
- *
- * 删除事件要用删除时行的真实状态（见 `dispatch_switch_events`）：在 DELETE 之前读回行。
- */
+/** 删掉一项里的几行 */
 const runRemoval = async (
   tx: SqlStatementSink,
   item: SwitchVersionSqlItem,
@@ -139,18 +134,8 @@ const runRemoval = async (
   tableSet: WorktreeTableSet
 ): Promise<void> => {
   // 整项一起删的用现成的语句；有几行要等子行先离开时才拆开另拼
-  const { statements, selectStatements } =
-    ids.length === item.ids.size ?
-      item
-    : {
-        statements: buildDeleteStatements(item.metadata, tableSet, ids),
-        selectStatements: buildSelectStatements(item.metadata, tableSet, ids)
-      };
-  const captured = await executeSqliteSelectStatements(tx, selectStatements);
-  const previous = item.successResults;
-  item.successResults =
-    previous && captured ? { ...captured, results: [...previous.results, ...captured.results] } : captured;
-  await executeSqliteStatements(tx, statements);
+  const whole = ids.length === item.ids.size;
+  await executeSqliteStatements(tx, whole ? item.statements : buildDeleteStatements(item.metadata, tableSet, ids));
 };
 
 /** 读出要拆的索引；库里没有的不列，没有就无从拆起 */
@@ -208,12 +193,12 @@ const withIndexesLifted = async (
  * 执行重放里的删除、插入与更新，并回填各项的 SELECT 结果；插入与更新的违约归一后上抛。
  *
  * @param tx - 当前事务的执行器
- * @param removals - 按原次序排列的删除项；`successResults` 就地写回
+ * @param removals - 按原次序排列的删除项；`successResults` 就地写回这一批落库之前库里有的那几行
  * @param items - 按原次序排列的插入项与更新项；`successResults` 就地写回
  * @param target - 写到哪一套表上、库里还有哪些实体
  *
  * @remarks
- * 没有先后要求时，先删除、再逐条照原次序写入，删除仍按绑定上限分段。为此按主键多读一两次：
+ * 没有先后要求时，先删除、再逐条照原次序写入，删除仍按绑定上限分段。为排次序按主键多读一两次：
  * 有唯一约束的实体读一次；这一批删了父行、又改了子行的外键时，再读子行原来挂在谁下面。
  */
 export const applySwitchWrites = async (
@@ -222,6 +207,11 @@ export const applySwitchWrites = async (
   items: readonly SwitchVersionSqlItem[],
   { tableSet, schema }: SwitchWriteTarget
 ): Promise<void> => {
+  // 删除事件只发给库里真有的行，并带上它们删之前的样子（见 `dispatch_switch_events`）。在这一批落库之前就读：
+  // 同一批里父行先删、子行被级联带走时，轮到子行已经读不到它，和本来就没有这一行分不开
+  for (const removal of removals) {
+    removal.successResults = await executeSqliteSelectStatements(tx, removal.selectStatements);
+  }
   const { order, lifted } = await orderUniqueWrites(
     removals,
     items.flatMap(stepsOf),

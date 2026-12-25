@@ -95,6 +95,22 @@ describe('applySwitchWrites：语句数与次序', () => {
     expect(statements()).toEqual(['BACK x', 'DELETE x y', 'WRITE a', 'BACK a']);
   });
 
+  it('几项删除：全部读完才开始删，前一项的级联带不走后一项的行', async () => {
+    const { sink, statements } = recordingSink();
+    const removals = ['父', '子'].map(
+      name =>
+        ({
+          metadata: getEntityMetadata(SwitchPlain),
+          ids: new Set([name]),
+          changes: new Map(),
+          statements: [{ sql: `DELETE ${name}`, params: [] }],
+          selectStatements: [{ sql: `BACK ${name}`, params: [] }]
+        }) as unknown as SwitchVersionSqlItem
+    );
+    await applySwitchWrites(sink, removals, [], target);
+    expect(statements()).toEqual(['BACK 父', 'BACK 子', 'DELETE 父', 'DELETE 子']);
+  });
+
   it('退回保存点也失败：两个错误都报出来', async () => {
     const { sink, execute } = recordingSink({ a: '甲', b: '乙' });
     const [writeError, rollbackError] = [new Error('写入失败'), new Error('连接已断')];

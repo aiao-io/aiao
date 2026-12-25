@@ -104,6 +104,7 @@ export interface SwitchVersionSqlItem {
   statements: SqliteStatement[];
   /** 与 `statements` 按下标对应的行；删除项不给 */
   rows?: SwitchWriteRow[];
+  /** 读行的语句：插入与更新写完之后执行，删除在这一批落库之前执行 */
   selectStatements?: SqliteStatement[];
   successResults?: SqliteSuccessResult;
   changes: Map<AiaoRxEntityId, SwitchVersionChangeData>;
@@ -158,7 +159,7 @@ export const buildDeleteStatements = (
 };
 
 /** 按主键读几行；超过绑定上限时分成几条，一行也没有时不给 */
-export const buildSelectStatements = (
+const buildSelectStatements = (
   metadata: EntityMetadata,
   tableSet: WorktreeTableSet,
   ids: Iterable<AiaoRxEntityId>
@@ -246,9 +247,7 @@ export const convertSwitchResultToSql = async (
       metadata,
       ids,
       statements: buildDeleteStatements(metadata, tableSet, ids),
-      // 删除前读回行（applySwitchActions 在 DELETE 之前执行）：删除事件要用删除时行的真实状态
-      // 做 inversePatch，而不是历史的陈旧折叠快照——switch 重写不回写历史（getSwitchUpdatedAt），
-      // 历史里的 updatedAt 可能早于实际行，核心的陈旧守卫会因此把新鲜删除误拦。
+      // 这一批落库之前读出要删的行（见 applySwitchWrites）：删除事件只发给库里真有的行，带上它们删之前的样子
       selectStatements: buildSelectStatements(metadata, tableSet, ids),
       changes: deleteChangesByEntity.get(key)!
     });
