@@ -903,6 +903,55 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
       }
     );
 
+    describe('改绑远端之后从头重拉：早就有的行又以新建的样子来一遍', () => {
+      const KEPT = { title: '早就有', note: '备注' };
+
+      const reboundCard = async (isSwitched: boolean, isCommitted: boolean) => {
+        const script = newScript();
+        remoteWrite(script, 'INSERT', EntryCard, uuid(), KEPT);
+        const pull = (db: AiaoRx) => db.syncManager.pull();
+        const rx = await open(script, isCommitted ? undefined : pull);
+        if (isCommitted) {
+          await pull(rx);
+          await commitAll(rx);
+        }
+        if (isSwitched) {
+          await rx.versionManager.createBranch('work');
+          await rx.versionManager.switchBranch('work');
+          await rx.versionManager.switchBranch('main');
+        }
+        vi.spyOn(ScriptedRemote.prototype, 'backendId').mockResolvedValue('rebuilt');
+        await rx.syncManager.rebindRemoteBackend();
+        await pull(rx);
+        return rx;
+      };
+
+      const expectKept = async (rx: AiaoRx) => {
+        expect(await entriesOf(rx)).toEqual([]);
+        await discardAll(rx);
+        expect(titlesOf(await tablesOf(rx))).toEqual([[KEPT.title, KEPT.note]]);
+      };
+
+      it('从没切过分支：不算新增，放弃不会删掉它', async () => {
+        await expectKept(await reboundCard(false, false));
+      });
+
+      it('切过分支、提交过的：不算新增，放弃不会删掉它', async () => {
+        await expectKept(await reboundCard(true, true));
+      });
+
+      // 已知限制，写在发布说明里：重拉的几页和平常拉取分不开，库里也没有留下记号，要分开得加一列
+      it.fails('切过分支、启用提交能力之前就有的：不算新增，放弃不会删掉它', async () => {
+        await expectKept(await reboundCard(true, false));
+      });
+
+      it('切过分支、启用提交能力之前就有的：先提交一次再放弃，不会删掉它', async () => {
+        const rx = await reboundCard(true, false);
+        await commitAll(rx);
+        await expectKept(rx);
+      });
+    });
+
     /** 整张扫过几遍提交单元表 */
     const countScans = () => {
       const queries = vi.spyOn(PGliteTransactionExecutor.prototype, 'query');
