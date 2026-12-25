@@ -1,4 +1,4 @@
-import { authSession, loginUrl } from '@rx-admin-template/collaboration/auth';
+import { authSession, loginUrl } from '@aiao/rx-collaboration/auth';
 import { redirect } from 'react-router-dom';
 
 /** 登录页地址：三端门禁与账号菜单共用协作包的同一条拼法（ADMIN-US-245，邀请片段不进查询参数）。 */

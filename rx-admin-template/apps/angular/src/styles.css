@@ -2,7 +2,11 @@
 @import '@aiao/rx-model-angular/tailwind.css';
 @import '@aiao/rx-admin-angular/tailwind.css';
 @import '@aiao/rx-admin/admin.css';
-@import '@rx-admin-template/collaboration/tailwind.css';
+@import '@aiao/rx-collaboration/tailwind.css';
+
+/* 本应用经 PostCSS 编译，Tailwind 的自动内容检测从仓库根扫起，会扫到全栈用例。用例里的 Playwright 选择器（如 `[role="dialog"]:visible`）
+   会被当成任意变体类名，编出非法 CSS（`:is(role="dialog")`）并在 esbuild 报 css-syntax-error，因此整体排除 */
+@source not '../../fullstack-e2e/**';
 
 @plugin 'daisyui/index.js' {
   themes:

@@ -1,4 +1,4 @@
-import type { WorkbenchPageSettings } from '@rx-admin-template/collaboration';
+import type { WorkbenchPageSettings } from '@aiao/rx-collaboration';
 import { normalizeSearchPageSize, SEARCH_PAGE_SIZE_KEY, workbenchShell } from './workbench-shell';
 
 /**

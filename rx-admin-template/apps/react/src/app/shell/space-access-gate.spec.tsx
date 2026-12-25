@@ -1,4 +1,4 @@
-import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@rx-admin-template/collaboration/testing';
+import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@aiao/rx-collaboration/testing';
 import { act, cleanup, render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

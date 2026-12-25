@@ -10,7 +10,7 @@ import {
   type SpaceAccessState,
   type SyncWorkbench,
   type SyncWorkbenchState
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
 import { useCallback, useSyncExternalStore } from 'react';
 
 /** 订阅内核的变化，并取当前值；`subscribe` 按工作台实例固定，避免每次渲染重新订阅。 */

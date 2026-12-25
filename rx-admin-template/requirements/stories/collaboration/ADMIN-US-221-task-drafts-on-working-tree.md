@@ -61,7 +61,7 @@ capabilities: [rx:US-319, rx:US-320]
 - AC#4 ✅：`domain-free.spec.ts` 断言协作包非测试源码不含资产的实体名、字段名与命名空间；`team-tasks.spec.ts` 用项目 / 里程碑两种实体（含布尔、整数、日期）走完提交、上传、服务端检查、合并与另一台设备导入；三端 `team-editor.spec` 断言编辑区的实体清单完全来自库的元数据。本条的证据在协作包单元与集成层；应用换一套实体后在团队空间里编辑、推送与合并的浏览器级验收由 [ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md) AC#8 承担。
 - AC#5 ✅：e2e「恢复历史版本：形成未提交改动，同步、审批后合并，共享头只前进、历史保留（AC#5、ADMIN-US-213）」；只在合并带进来的侧枝上的版本被平台以 `side_branch_target` 拒绝并给出提示。
 - AC#6 ✅：同一套协作 e2e 在三端、两种模式下全部通过，覆盖 ADMIN-US-204 / 205 / 206 / 213 的场景，三端应用 e2e 同轮通过。e2e 改写只换了操作路径（对话框录入、按引用顺序逐条删除等），原有断言保留或收紧。
-- 复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge`。
+- 复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge`。
 
 ## 技术笔记
 
@@ -73,8 +73,8 @@ capabilities: [rx:US-319, rx:US-320]
 
 ## 实现文件
 
-- 协作包客户端：`packages/collaboration/src/client/team-database.ts`（团队库约定与打开）、`team-tasks.ts`（团队库上的全部本机动作）、`task-ledger.ts`（本机任务账本，只存元数据）、`task-view.ts`、`team-editor.ts`（编辑区回调约定）、`controller.ts`、`mount.ts`；删除了 `local.ts`、`editor.ts`。
-- 提交协议与存储：`rx-admin-template/supabase/migrations/202611180002_exchange_commits.sql`，`src/commit.ts`、`src/server/` 下的命令与存储，下发函数 `admin_commit_exchange()`。
+- 协作包客户端：`packages/rx-collaboration/src/client/team-database.ts`（团队库约定与打开）、`team-tasks.ts`（团队库上的全部本机动作）、`task-ledger.ts`（本机任务账本，只存元数据）、`task-view.ts`、`team-editor.ts`（编辑区回调约定）、`controller.ts`、`mount.ts`；删除了 `local.ts`、`editor.ts`。
+- 提交协议与存储：`packages/rx-collaboration/supabase/migrations/202611180002_exchange_commits.sql`，`src/commit.ts`、`src/server/` 下的命令与存储，下发函数 `admin_commit_exchange()`。
 - 三端：`apps/{react,angular,vue}/src/app/rx/team-database.ts`、`pages/team-editor.*`、`pages/team-editor-renderer.*`、`pages/collaboration-page.*`。
 
 ## References

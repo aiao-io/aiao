@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 外壳顶栏右侧的全局账号菜单（只显示头像，D-26）：邮箱与登录状态、「此设备上的数据」（ADMIN-US-234）与退出账号；本机工作台库已下线，没有本机数据的入口（ADMIN-US-267）。 */
-import { mountAccount } from '@rx-admin-template/collaboration/auth';
+import { mountAccount } from '@aiao/rx-collaboration/auth';
 import { onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import { appConfig } from '../app-config';
 import { workbenchShell } from './workbench-shell';

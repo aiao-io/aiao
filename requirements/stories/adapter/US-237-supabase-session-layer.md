@@ -45,7 +45,7 @@ INVEST 检查清单:
 
    登录方式在 [`supabase-session.ts`](../../../apps/dev-rx-supabase/src/app/supabase-session.ts)（访客、匿名登录、前端写死密码的演示账号）；换号由 [`switchIdentity()`](../../../apps/dev-rx-supabase/src/app/identity-switch.ts) 断开远端、登录或退出之后**整页刷新**，靠刷新打开另一个库。
 
-3. **Admin 协作包另写了一套。** [`AuthSession`](../../../rx-admin-template/packages/collaboration/src/client/session.ts) 做邮箱验证码登录、要求邮箱已验证、离线时只信上次在线确认过且未过期的本机缓存身份（`restoreGrant()`）、经 `BroadcastChannel` 把退出广播给其他标签页、`guardLogout()` 让未保存的输入拦住退出。它不碰 AiaoRX：团队库名由协作包自己散列（[`teamDatabaseName()`](../../../rx-admin-template/packages/collaboration/src/client/team-database.ts)），本机工作台库干脆不按账号分（Admin D-10 第 4 条）。
+3. **Admin 协作包另写了一套。** [`AuthSession`](../../../packages/rx-collaboration/src/client/session.ts) 做邮箱验证码登录、要求邮箱已验证、离线时只信上次在线确认过且未过期的本机缓存身份（`restoreGrant()`）、经 `BroadcastChannel` 把退出广播给其他标签页、`guardLogout()` 让未保存的输入拦住退出。它不碰 AiaoRX：团队库名由协作包自己散列（[`teamDatabaseName()`](../../../packages/rx-collaboration/src/client/team-database.ts)），本机工作台库干脆不按账号分（Admin D-10 第 4 条）。
 4. **口径容易对错。** `AiaoRxIdentity.scope` 必须与适配器报告的值逐字相同（`new URL(supabaseUrl).origin`），尾斜杠、路径段不同都算另一个后端。库名上限随本地后端而变：`getAiaoRxIdentityDatabaseName()` 的说明只按 wa-sqlite 的 49 字节要求基础名留在 28 字节以内，sqlite-wasm 的 idb VFS 更紧，超限时 `sqlite3_open_v2` 报不透明的失败（[roadmap](../../roadmap.md)「零散收尾项」第 6 条）。
 
 ## 范围边界

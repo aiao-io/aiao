@@ -7,7 +7,7 @@
 import type { EntityType } from '@aiao/rx';
 import { useI18n } from '@aiao/rx-i18n-vue';
 import { useCount } from '@aiao/rx-vue';
-import { locationGrants, spaceEmptyState, type ShellLocation } from '@rx-admin-template/collaboration/auth';
+import { locationGrants, spaceEmptyState, type ShellLocation } from '@aiao/rx-collaboration/auth';
 import { computed } from 'vue';
 
 const props = defineProps<{

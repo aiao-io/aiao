@@ -27,7 +27,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 - **D-25、D-26 改写（2026-12-01）**：拉取入口改为顶栏同步按钮的拉取态与下拉里的「检查更新」（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 3 项，ADMIN-US-227 的单按钮）：有待拉取的版本时按钮为「拉取 ↓M」，同时有未推送修改时一并显示 ↑N，拉取完成后才变为推送；都没有时为「已是最新」，点击执行一次检查；「检查更新」只检查、不导入。待拉取清单从同步中心移到「我的修改」页的历史页签（第 5 项，[ADMIN-US-231](ADMIN-US-231-sync-center.md)）。直接推送取消（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 第 3 项），常驻提示里直接推送主干位置的写法与直接推送版本的呈现随之删去，主干上的版本一律呈现为「合并：〈变更请求标题〉」；没有空间与切换器，AC#8 的跨空间账号改为非成员，AC#12 改为离开工作台去本机库再回来。AC#1、AC#6、AC#8、AC#12 按此改写，AC#4 里的「芯片下拉」改称分支菜单；规则见 [C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - **解除阻塞（2026-12-01）**：[ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 的 V4 首轮不通过（整段落在 `switchBranch()` 进行中的保存被平台静默丢失），本故事曾标 Blocked；平台按[根 US-323](../../../../requirements/stories/collaboration/US-323-switch-branch-writes-never-lost.md) 修复后同一用例复验 200 轮零丢失（[阶段 0 技术验证记录](../../plans/sync-workbench-validation-verification.md)），回到待办。V2 的结论是「只是重建与重放超时」：自动带入不交付，AC#3 已改按常驻提示、AC#10 已改按分叉条目验收（步骤四不在本轮）；按改写后的 AC 交付。拉取不切换（导入到非激活分支）留在根 US-332 立项池，不阻塞本故事。
 - 交付阶段：阶段 1，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。前置阶段 0 的 [ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V2、V4、V5 的结论）与同在阶段 1 的 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md)、[ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)；[ADMIN-US-229](ADMIN-US-229-explicit-push.md) 依赖本故事的落后数，在本故事之后标 Done。
-- 现状：主干的新版本到不了本机数据（协作包 `rx-admin-template/packages/collaboration/src/`，本节路径同此前缀）。团队库里的主干镜像分支（`client/team-tasks.ts` 的 `sharedBranchId`）只在首次打开某个任务时拉取一次（`createTaskBranch()`）；此后别人合并进主干的数据不会进入本机，任务里看到的一直是「任务起点加我的修改」。协作页的主干只读面板另走一条路，直读服务端（`client/controller.ts` 的 `sharedRecords()`）。
+- 现状：主干的新版本到不了本机数据（协作包 `packages/rx-collaboration/src/`，本节路径同此前缀）。团队库里的主干镜像分支（`client/team-tasks.ts` 的 `sharedBranchId`）只在首次打开某个任务时拉取一次（`createTaskBranch()`）；此后别人合并进主干的数据不会进入本机，任务里看到的一直是「任务起点加我的修改」。协作页的主干只读面板另走一条路，直读服务端（`client/controller.ts` 的 `sharedRecords()`）。
 - 现状：「拉取远端版本」（`client/controller.ts` 的 `fetchRemote()`、`client/team-tasks.ts` 的 `fastForward()`）只把同一账号在别的设备上传的版本快进到本机；按钮只在云端分支头与本机记录不同时出现，没有数字；本机有任何修改或未上传的版本时被拒。实时通知只刷新元数据：`client/controller.ts` 的 `applySignals()` 收到 `shared`、`tasks` 类通知后重读团队页，不导入版本；没有上次检查时间，也没有回到前台时的重算（`client/mount.ts` 只监听 `online` 与 `offline`）。
 - 平台约束：`importCommits()` 只写当前激活的分支，要求工作树干净，只沿第一父链快进，只在主检出位可用（`packages/rx-plugin-working-tree/src/working-tree/import-command.ts`）。拉取主干因此要把主检出位临时切到主干镜像；所有成员常驻主干头上的一条本机工作分支（D-16，[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md)），切换期间的写入由 [ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的锁与遮罩挡住。
 - 规则依据：[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-15（显式边界与 ↓N）、D-16（主干镜像与工作分支）、D-20（重放与共用的字段级合并）；[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中的 C07（↓N 定义、拉取的三种落地方式）、C03 修订的第 3 条（快进只在点拉取时发生）与 C02 修订保留的「拉取到的变化不能记成拉取者的版本」。
@@ -89,9 +89,9 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，下列 `e2e/shell/pull.spec.ts`、`e2e/shell/pull-landing.spec.ts`、`e2e/shell/pull-access.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47691314725（`react` 与 `react-en` 两个项目） 上通过；停在待评审是因为硬依赖 ADMIN-US-250 尚未 Done）。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，下列 `e2e/shell/pull.spec.ts`、`e2e/shell/pull-landing.spec.ts`、`e2e/shell/pull-access.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47691314725（`react` 与 `react-en` 两个项目） 上通过；停在待评审是因为硬依赖 ADMIN-US-250 尚未 Done）。路径相对协作包 `packages/rx-collaboration/`：
 
-- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/pull.spec.ts e2e/shell/pull-landing.spec.ts e2e/shell/pull-access.spec.ts"`；单测 `pnpm nx test admin-collaboration`。
+- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/pull.spec.ts e2e/shell/pull-landing.spec.ts e2e/shell/pull-access.spec.ts"`；单测 `pnpm nx test rx-collaboration`。
 - AC#1 ✅：`e2e/shell/pull.spec.ts` 的「另一账号合并之后不需操作「拉取」变为 ↓1、刷新后仍在……（AC#1、AC#2）」：↓1 出现时上次检查时间（`data-checked-at`）更新，列表、↑N 与芯片不变；刷新后列表仍是原来的数据、↓1 仍在。↓N 的计算 `src/client/controller.spec.ts`、`src/client/sync-workbench.spec.ts` 的「↓N」。
 - AC#2 ✅：`e2e/shell/pull.spec.ts` 的「↓2（两位同事各合并一个版本，带来新增、修改与删除）……（AC#2）」：不刷新即看到两个版本的数据；提示写明拉取了 2 个主干版本，逐个列出「合并：〈标题〉」、合并人与时间，没有 `Merge` 前缀，增删改各 1 条；↓ 归零，芯片仍为「主干」，没有 ↑N，轮次加一；「查看本次更新」后列表只剩本次新增或修改的两条。摘要 `src/client/pull-summary.spec.ts`，格式化 `src/client/format.spec.ts` 的「版本说明」。
 - AC#3 ✅：按常驻提示验收（ADMIN-US-226 V2 不通过，自动带入不交付）：`e2e/shell/pull.spec.ts` 的「分支上有修改时拉取：修改原样保留，芯片显示落后（D-35：菜单里没有落后说明……）（AC#3、AC#4）」：主干上一条记录我改了说明、同事改了名称；拉取后修改原样保留，列表仍是我分支上的数据（同事的名称不带进来，我的说明还在），↑2 与分支名不变，芯片显示落后 1；菜单里没有落后说明（D-35，单测 `src/client/branch-chip.spec.ts` 的「菜单里没有上下文条……也没有落后说明」）；刷新后相同；选「主干」看到最新主干，切回原分支落后数与修改都在。
@@ -115,15 +115,15 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task，主干仍叫 shared。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task，主干仍叫 shared。
 
 **↓N 的口径与来源（C07）**
 
 - 主干部分是云端主干头沿第一父链回到本机主干头经过的版本数（被合并进来的分支版本不单独计数）；分支部分只在当前分支已登记时有，是云端分支头回到本机记录的已确认头（`client/task-ledger.ts` 的 `TaskEntry.remoteHead`）经过的版本数。两部分相加，不按作者排除。主干镜像只经导入前进，本机主干头一定在云端主干的第一父链上（服务端合并版本以当时的主干头为第一父，见 `server/governance.ts` 的 `mergeCommit()`）。D-25 改为压缩合并之后，主干版本只以当时的主干头为唯一的父，「按第一父链计、一次合并计 1 个版本」的口径不变；↓N 与落后数是否依赖来源分支的可达性由 [ADMIN-US-275](ADMIN-US-275-squash-merge-single-parent-main.md) 先核实（C12「压缩合并」）。
 - 本机主干头记进本机记录（工作台级字段，按 ADMIN-US-249 的分键规则单独一个键，不与分支条目共用）。平台 `listCommits()` 只读当前激活的分支，读主干镜像的头要先切过去（今天 `client/team-tasks.ts` 的 `headOf()` 就是切到镜像后读），而 ↓N 在每轮命令后都要算，工作树标签页更是切不到主干镜像。记录点放在逐页导入的公共例程 `pull()` 里：主干每导入一页，就把这一页最后一个版本记下（分页只在第一父链的版本处断开，它就是导入后的镜像头）。ADMIN-US-237 的首次载入调用同一例程，因而同样记下；ADMIN-US-258 的「尚未拉取到此设备」读这个值。
-- 现有读取面能算出这些数，但不合用：`admin_commit_path()`（`rx-admin-template/supabase/migrations/202611180002_exchange_commits.sql`，`reader.ts` 里只在推导内容时调用）返回两个版本之间第一父链上的每一个版本，没有上限、不带元数据（它已在迁移 `rx-admin-template/supabase/migrations/202612100254_commit_path_retired.sql` 退役，浏览器读版本链现在一律按页读 `admin_commit_path_page()`）；主干新版本数、分支新版本数、分支落后数要各调一次，说明与合并人还要再调 `admin_commit_history()`（每次最多 100 个），四次读取不在同一份快照里。`reader.ts` 的 `version()` 只给主干头。
+- 现有读取面能算出这些数，但不合用：`admin_commit_path()`（`packages/rx-collaboration/supabase/migrations/202611180002_exchange_commits.sql`，`reader.ts` 里只在推导内容时调用）返回两个版本之间第一父链上的每一个版本，没有上限、不带元数据（它已在迁移 `packages/rx-collaboration/supabase/migrations/202612100254_commit_path_retired.sql` 退役，浏览器读版本链现在一律按页读 `admin_commit_path_page()`）；主干新版本数、分支新版本数、分支落后数要各调一次，说明与合并人还要再调 `admin_commit_history()`（每次最多 100 个），四次读取不在同一份快照里。`reader.ts` 的 `version()` 只给主干头。
 - 本故事新增一个只读读取函数（一份新迁移），一条语句、一份快照返回全部结果。写法与上述迁移文件里的 `admin_commit_exchange()` 相同：`STABLE`、`SECURITY DEFINER`、`admin_private.can_read()` 判定、不可读返回 NULL、只授权给 `authenticated`、只读不加锁。入参是工作台（服务端的工作区）、本机主干头、可选的分支标识与本机已知的云端分支头；返回云端主干头、主干新版本总数与最近至多 100 个版本的元数据（标识、种类、说明、合并人、时间），分支的云端头、新版本数与最近至多 100 个新版本的元数据（标识、说明、作者、时间），以及分支落后主干的版本数（云端主干头回到分支起点）。计数与逐行元数据出自同一份快照，ADMIN-US-231 的待拉取清单直接用它，徽标数与清单行数一致。本机主干头不在云端主干的第一父链上时主干计数返回空，客户端按本机数据与云端对不上处理：停止拉取并提示，修复归 ADMIN-US-236。ADMIN-US-256 在此基础上扩展：分支有接替者时返回接替分支的标识、头与版本数（C07：分支被接替后 ↓N 按接替分支计）。
-- 成本只与新版本数有关（沿用 ADMIN-US-218 的有界成本）：主干计数沿第一父链逐个回溯，离线很久、落后上千个版本的设备每次读取都要走完整段，所以读取只在头变化或显式触发时发起（见下文重算的调度）。[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 给主干版本加位置序号后，↓N 的主干部分与落后数改读序号差，成本与落后数无关，并在 5 万版本规模上复测。新迁移按 ADMIN-US-217 的要求登记进 `rx-admin-template/deploy/migrations.json`，并补进现有的三处读取函数清单：`server/read-projections.integration.spec.ts` 的函数表、`server/service-role.integration.spec.ts` 的专用角色拒绝清单、`rx-admin-template/packages/collaboration/e2e/deployed-rls.spec.ts` 的已部署目标清单。
+- 成本只与新版本数有关（沿用 ADMIN-US-218 的有界成本）：主干计数沿第一父链逐个回溯，离线很久、落后上千个版本的设备每次读取都要走完整段，所以读取只在头变化或显式触发时发起（见下文重算的调度）。[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 给主干版本加位置序号后，↓N 的主干部分与落后数改读序号差，成本与落后数无关，并在 5 万版本规模上复测。新迁移按 ADMIN-US-217 的要求登记进 `rx-admin-template/deploy/migrations.json`，并补进现有的三处读取函数清单：`server/read-projections.integration.spec.ts` 的函数表、`server/service-role.integration.spec.ts` 的专用角色拒绝清单、`rx-admin-template/apps/fullstack-e2e/e2e/deployed-rls.spec.ts` 的已部署目标清单。
 - 重算的调度在 ADMIN-US-227 的内核里（实时通知引起的 `change`、`online`、回到前台、每轮命令结束，同一帧合并为一次），本故事把读取函数接成它的 ↓N 来源，每次读取记下时间作为「上次检查时间」。读取函数只在团队页里的主干头或当前分支头与上次计算时不同、或显式触发（重连、回到前台、每轮命令结束、点拉取或检查更新）时调用；其余 `change` 事件沿用上次的结果，不发请求。离线时不调用，保留上次的数值与时间。
 - 落后数（C07）：已登记的分支取读取函数的返回值，供 ADMIN-US-249 的芯片与 ADMIN-US-229 AC#4 使用。仅在此设备的分支服务端不认识，没有领先；落后数在本机按分支起点与本机主干计算：每次拉取落地时，把这次落到本机主干的版本数累加到每一条没有跟上的未登记分支的落后数上（字段由 ADMIN-US-249 定义，见拉取第 4 步），不加 ↓N。跟上或自动带入的那条分支起点换成新的主干头，落后数清零。
 
@@ -202,29 +202,29 @@ ADMIN-US-227 交付时内核的 `pull` 执行今天的 `refresh(true)`，云端�
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 新增拉取主干与三种落地；复用 `pull()`、`importPage()`、`fastForward()`、`branchAt()`；`pull()` 交回本次导入的版本供摘要使用，并在主干每导入一页后记下本机主干头
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 删除 `fetchRemote()`；`realtimeUnavailable` 文案改指拉取；拉取命令的入口
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 接入 ↓N 的来源与上次检查时间；拉取命令进入独占段；经内核的登记与移除接口（ADMIN-US-227 的 `client/attention.ts`）登记、撤下分叉条目
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamDatabase` 增加按变更写入（新增、按字段修改、删除）的入口
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 本机记录增加工作台级的本机主干头（单独一个键）；未登记分支落后数的累加；自动带入后的分支改指
-- `rx-admin-template/packages/collaboration/src/client/format.ts` —— 新增 `versionLabel()`：合并版本写作「合并：〈变更请求标题〉」并标合并人，其余版本标作者
-- `rx-admin-template/packages/collaboration/src/client/chrome.ts` —— 删除「刷新团队状态」按钮
-- `rx-admin-template/packages/collaboration/src/client/pull-landing.ts`（新增）—— 三种落地方式的判定、三方取值与重放，纯逻辑可单测
-- `rx-admin-template/packages/collaboration/src/client/pull-view.ts`（新增）—— 拉取结果摘要（`pull-version` 行带版本标识、作者与第一父）、常驻提示与分叉说明的原生 DOM
-- `rx-admin-template/packages/collaboration/src/records.ts` —— `mergeRecords()` 原样复用，不改规则
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 新读取函数的调用与结果解析
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 待拉取计数与分支落后数的只读读取函数及授权
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 新增拉取主干与三种落地；复用 `pull()`、`importPage()`、`fastForward()`、`branchAt()`；`pull()` 交回本次导入的版本供摘要使用，并在主干每导入一页后记下本机主干头
+- `packages/rx-collaboration/src/client/controller.ts` —— 删除 `fetchRemote()`；`realtimeUnavailable` 文案改指拉取；拉取命令的入口
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 接入 ↓N 的来源与上次检查时间；拉取命令进入独占段；经内核的登记与移除接口（ADMIN-US-227 的 `client/attention.ts`）登记、撤下分叉条目
+- `packages/rx-collaboration/src/client/team-database.ts` —— `TeamDatabase` 增加按变更写入（新增、按字段修改、删除）的入口
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 本机记录增加工作台级的本机主干头（单独一个键）；未登记分支落后数的累加；自动带入后的分支改指
+- `packages/rx-collaboration/src/client/format.ts` —— 新增 `versionLabel()`：合并版本写作「合并：〈变更请求标题〉」并标合并人，其余版本标作者
+- `packages/rx-collaboration/src/client/chrome.ts` —— 删除「刷新团队状态」按钮
+- `packages/rx-collaboration/src/client/pull-landing.ts`（新增）—— 三种落地方式的判定、三方取值与重放，纯逻辑可单测
+- `packages/rx-collaboration/src/client/pull-view.ts`（新增）—— 拉取结果摘要（`pull-version` 行带版本标识、作者与第一父）、常驻提示与分叉说明的原生 DOM
+- `packages/rx-collaboration/src/records.ts` —— `mergeRecords()` 原样复用，不改规则
+- `packages/rx-collaboration/src/reader.ts` —— 新读取函数的调用与结果解析
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 待拉取计数与分支落后数的只读读取函数及授权
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/README.md` —— 读取函数表补上新函数
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 结果摘要、常驻提示、分叉说明、「已是最新」与停用原因的词条
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 新读取函数的可见性矩阵：成员、只读成员、被移出成员、非成员；计数与路径读取的结果一致
-- `rx-admin-template/packages/collaboration/src/server/service-role.integration.spec.ts` —— 专用角色不能调用新读取函数
-- `rx-admin-template/packages/collaboration/src/client/team-exchange.integration.spec.ts` —— 真实服务端上的拉取、三种落地与分叉
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 中途失败续拉、落地方式判定、重放失败回退、本机主干头与落后数的记录
-- `rx-admin-template/packages/collaboration/src/client/format.spec.ts` —— `versionLabel()` 对合并版本与普通版本的呈现
-- `rx-admin-template/packages/collaboration/e2e/deployed-rls.spec.ts` —— 已部署目标上新读取函数的可见范围
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 「跨设备续作」「Realtime 断开恢复」等用例改到顶栏拉取；跨设备续作改用 `pull-version` 的属性核对
-- `rx-admin-template/packages/collaboration/e2e/shell/`（ADMIN-US-225 新增）—— 两账号的拉取可见、三种落地、续拉与分叉的三端用例
+- `packages/rx-collaboration/README.md` —— 读取函数表补上新函数
+- `packages/rx-collaboration/src/messages.ts` —— 结果摘要、常驻提示、分叉说明、「已是最新」与停用原因的词条
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 新读取函数的可见性矩阵：成员、只读成员、被移出成员、非成员；计数与路径读取的结果一致
+- `packages/rx-collaboration/src/server/service-role.integration.spec.ts` —— 专用角色不能调用新读取函数
+- `packages/rx-collaboration/src/client/team-exchange.integration.spec.ts` —— 真实服务端上的拉取、三种落地与分叉
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 中途失败续拉、落地方式判定、重放失败回退、本机主干头与落后数的记录
+- `packages/rx-collaboration/src/client/format.spec.ts` —— `versionLabel()` 对合并版本与普通版本的呈现
+- `rx-admin-template/apps/fullstack-e2e/e2e/deployed-rls.spec.ts` —— 已部署目标上新读取函数的可见范围
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 「跨设备续作」「Realtime 断开恢复」等用例改到顶栏拉取；跨设备续作改用 `pull-version` 的属性核对
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（ADMIN-US-225 新增）—— 两账号的拉取可见、三种落地、续拉与分叉的三端用例
 
 ## References
 

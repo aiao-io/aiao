@@ -1,6 +1,6 @@
+import { legacyWorkbenchPath } from '@aiao/rx-collaboration/auth';
 import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { legacyWorkbenchPath } from '@rx-admin-template/collaboration/auth';
 
 /**
  * 旧地址的重定向：`/collaboration`、`/s` 与 `/s/:空间` 到站点根，`/s/:空间/<段>` 到工作台的同名段（ADMIN-US-237 AC#6）；已下线的

@@ -16,6 +16,8 @@ ignore:
   - 'scripts/**'
   - 'tools/**'
   - 'website/**'
+  # packages/ 里的私有包，不发布
+  - 'packages/rx-collaboration/**'
   # 测试相关文件（各包 vitest 配置之外的兜底守卫）
   - '**/__tests__/**'
   - '**/*.spec.*'

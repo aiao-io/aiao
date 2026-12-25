@@ -6,7 +6,6 @@
  * 每个状态键各是它上面的一个只读 `computed`，命令键是普通函数、转交内核当前快照的同名命令；注入上下文销毁时取消订阅。
  * 本文件静态导入内核，只能由懒加载的页面与示例引用，外壳根组件不导入它，以免协作代码进首屏。
  */
-import { computed, DestroyRef, inject, signal, type Signal } from '@angular/core';
 import {
   defaultSyncWorkbench,
   spaceAccessCommandKeys,
@@ -16,7 +15,8 @@ import {
   type SpaceAccessState,
   type SyncWorkbench,
   type SyncWorkbenchState
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
+import { computed, DestroyRef, inject, signal, type Signal } from '@angular/core';
 
 /** 状态键各是一个只读 Signal，命令键 `C` 是普通函数。 */
 type Bound<T, C extends keyof T> = { readonly [K in keyof T]: K extends C ? T[K] : Signal<T[K]> };

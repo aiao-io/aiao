@@ -22,7 +22,7 @@ capabilities: []
 ## 背景
 
 - 交付阶段：阶段 5，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md) 以本故事为前置。
-- 现状：变更请求固定指向创建时的分支（协作包 `rx-admin-template/packages/collaboration/src/`，本节路径同此前缀；`server/tasks.ts` 的 `pr` 命令写下 `taskId` 之后没有任何命令改它），另存为新分支也不改指（`fork()`，[ADMIN-US-207](ADMIN-US-207-data-pr-lifecycle.md) AC#7）。分支起点不变，主干前进后的冲突只能在变更请求里逐项处理（`server/governance.ts` 的 `makeCandidate()`）；想让分支重新建立在最新主干上，只能关掉变更请求、另开分支重做，讨论与审核历史留在旧的那条上。
+- 现状：变更请求固定指向创建时的分支（协作包 `packages/rx-collaboration/src/`，本节路径同此前缀；`server/tasks.ts` 的 `pr` 命令写下 `taskId` 之后没有任何命令改它），另存为新分支也不改指（`fork()`，[ADMIN-US-207](ADMIN-US-207-data-pr-lifecycle.md) AC#7）。分支起点不变，主干前进后的冲突只能在变更请求里逐项处理（`server/governance.ts` 的 `makeCandidate()`）；想让分支重新建立在最新主干上，只能关掉变更请求、另开分支重做，讨论与审核历史留在旧的那条上。
 - [ADMIN-US-256](ADMIN-US-256-update-branch-local-or-unreviewed.md) 交付后：接替登记已经存在，但拒绝有进行中变更请求的分支：审核中的分支与带升级前未送审变更请求的分支，常驻提示上的「更新分支」都停用。本故事放开这一条，并让变更请求跟到接替分支。
 - 为什么要留痕：更新分支把冲突裁决前移到作者一侧。接替分支以最新主干为起点，作者更新时保留的值在新的合并预览里只是一处普通修改，审核者看不出主干在这个字段上刚被别人改过；更新时一并推送的新修改也混在同一个版本里。所以由服务端按自己存下的版本算出两样东西并留审计：哪些修改「覆盖了主干的更新」，以及更新后的修改和更新前相比差在哪里。
 - 规则依据：[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中 C09 的接替各条、C03 修订的第 ④ 项、C04（任一输入变化即产生新的合并预览，新预览不自动解除退回修改与必须处理的讨论）、C05 修订的第 ① 项（审核资格包含被接替的各条原分支）；[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-19、D-20。
@@ -76,7 +76,7 @@ capabilities: []
 - 步骤一（审核资格名单并入，与 ADMIN-US-254 同一提交合入）：`server/tasks.ts` 的接替登记把被接替分支的历任所有者与版本作者并入接替分支，连同重放版本的作者；`server/branch-succession.spec.ts` 的 AC#8 用例断言移交来的分支更新之后，推送过版本的原所有者仍不能批准。
 - 步骤二：接替登记去掉「没有进行中的变更请求」的前置，进行中的那一条在同一事务里改指接替分支、修订号加一、合并预览清空，订阅者与给过结论的审核者各收到一条通知（`server/discussion.ts` 的 `notifySucceeded()`），审计按结果里的变更请求归属（`server/engine.ts` 的 `auditPr()`）；加载另读这条变更请求的审核记录（`server/scope.ts`）。客户端删去停用原因 `change-request-open`，确认框另写明变更请求会跟到更新后的分支、已有的批准需要重新给出，更新后没有修改时写明审核中的变更请求需要撤回（`client/branch-update.ts`）。
 - AC#1 ✅：服务端断言在 `server/branch-succession.spec.ts`（同一条变更请求改指、修订号、预览清空、审核记录不变、通知收件人、审计归属）与 `server/repository.integration.spec.ts`（接替与送审并发）；对已不是当前的合并预览的审核先以「合并预览已过期，请重新预览、检查和审核」拒绝（`server/governance.ts` 的 `recordReview()`，此前未刷新的页面带着原分支头会先撞上笼统的「版本已变化」；`branch-succession.spec.ts` 断言两种来源头都写明合并预览已过期）。浏览器用例两条（`e2e/shell/branch-update.spec.ts`）：「审核中的分支经界面更新」（需要审核的工作台，变更请求有 2 条讨论其一必须处理、审核者的批准与管理员的退回修改，主干经审核合并前进 2 个版本；确认框写明会跟到更新后的分支，完成后变更请求的标识、标题、说明、作者不变、改指接替分支、合并预览清空，原分支已被接替、没有变更请求指向它，讨论仍是 2 条；停在页面上的审核者不刷新：地址不变，合并预览一项写明还没有当前的合并预览，审批阶段不再显示已满足，讨论与退回修改不显示为已满足且库里仍未解决、未撤销，收到一条变更请求通知；他对原合并预览的批准 409 `stale` 写明合并预览已过期、审核记录不变）与「修改在主干新版本里已全部有相同取值」（确认框写明更新后没有修改、会跟到更新后的分支、审核中的变更请求需要撤回；变更请求改指以最新主干为起点、没有版本的接替分支，撤回后芯片回到已推送）；在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
-- 步骤三（留痕）：两端共用的纯函数 `overrides.ts`（`overridesOf()` 覆盖标注，`compareUpdate()` 与更新前相比的三类，`compareSummary()` 每类明细至多 500 处）与 `overrides.spec.ts`；迁移 `rx-admin-template/supabase/migrations/202612070257_succession_trace.sql`（合并预览表加 `overrides` 列、`admin_candidates` 末尾追加；只追加的比对表 `admin_private.task_comparisons`，专用角色只授 SELECT、INSERT，自建 `admin_collaboration_service` 策略，`202611180001_service_role.sql` 重跑时授回；只读投影 `admin_task_comparisons` 带 `can_read`），`deploy/migrations.json` 登记回滚说明；生成合并预览时 `server/merge-inputs.ts` 的 `traceOf()` 读主干「原起点 → 起点」那一段（只读改动到的记录），`server/governance.ts` 随预览存下标注；接替登记时 `server/content.ts` 的 `succeedTrace()` 预读 B、S、T′，`server/tasks.ts` 的 `traceSuccession()` 写比对行，处数进审计（`audit-details.ts` 的 `overrides`、`mismatches`）；`reader.ts` 的 `prDetail()` 带出比对；界面 `client/update-trace.ts`（标注文字、`diff-flag-filter`、`update-compare-summary` 与 `update-compare-missing`）接进 `client/diff-table.ts` 的行级标注与「只看带标注的」。服务端断言在 `server/succession-trace.spec.ts`；集成层：`service-role.integration.spec.ts` 的「接替比对表（ADMIN-US-257 步骤三）」、`repository.integration.spec.ts` 的结构签名带上新表与投影（本机 Docker 上通过，CI 的 e2e 工作流不跑集成层）。
+- 步骤三（留痕）：两端共用的纯函数 `overrides.ts`（`overridesOf()` 覆盖标注，`compareUpdate()` 与更新前相比的三类，`compareSummary()` 每类明细至多 500 处）与 `overrides.spec.ts`；迁移 `packages/rx-collaboration/supabase/migrations/202612070257_succession_trace.sql`（合并预览表加 `overrides` 列、`admin_candidates` 末尾追加；只追加的比对表 `admin_private.task_comparisons`，专用角色只授 SELECT、INSERT，自建 `admin_collaboration_service` 策略，`202611180001_service_role.sql` 重跑时授回；只读投影 `admin_task_comparisons` 带 `can_read`），`deploy/migrations.json` 登记回滚说明；生成合并预览时 `server/merge-inputs.ts` 的 `traceOf()` 读主干「原起点 → 起点」那一段（只读改动到的记录），`server/governance.ts` 随预览存下标注；接替登记时 `server/content.ts` 的 `succeedTrace()` 预读 B、S、T′，`server/tasks.ts` 的 `traceSuccession()` 写比对行，处数进审计（`audit-details.ts` 的 `overrides`、`mismatches`）；`reader.ts` 的 `prDetail()` 带出比对；界面 `client/update-trace.ts`（标注文字、`diff-flag-filter`、`update-compare-summary` 与 `update-compare-missing`）接进 `client/diff-table.ts` 的行级标注与「只看带标注的」。服务端断言在 `server/succession-trace.spec.ts`；集成层：`service-role.integration.spec.ts` 的「接替比对表（ADMIN-US-257 步骤三）」、`repository.integration.spec.ts` 的结构签名带上新表与投影（本机 Docker 上通过，CI 的 e2e 工作流不跑集成层）。
 - AC#2 ✅：服务端在 `server/succession-trace.spec.ts`（保留自己的值记一处覆盖，写明原起点的值、被覆盖的主干值与改它的主干版本；带声明的原起点或比对结果按多余属性以 invalid 拒绝），界面在 `client/pr-view.spec.ts` 的「接替留痕」与 `client/diff-table.spec.ts` 的「只看带标注的」。浏览器用例两条：`e2e/shell/branch-update.spec.ts`「审核中的分支与主干在 3 个字段上冲突……」经界面的冲突处理逐项选择（1 处用我的、1 处用主干的、1 处手动填写），确认框写明变更请求会跟到更新后的分支，重新生成合并预览后审核者看到恰好 2 处「覆盖了主干的更新」（用我的与手动填写那两处，写明被覆盖的主干值与「合并：〈标题〉」），用主干的与没动的那处不在改动里，只看带标注的只剩这 2 处，在 CI「Admin React e2e」运行 47682408657 的 `react`、`react-en` 两个项目通过；`e2e/shell/branch-succession.spec.ts`「接替留痕」（不出现英文前缀、带原起点的接替被拒）与审计页的接替条目（处数与逐处位置，`e2e/shell/audit-log.spec.ts`「移交、设置配额与接替（AC#2 收尾）」，处数与标注一致）在运行 47678695751 的两个项目通过。按 D-30 只在 React 上验收。
 - AC#3 ✅：接替结果与审计详情带覆盖处数与不一致处数（`branch-succession.spec.ts` 的审计用例），连续更新从最初的原起点累计算（`overrides.spec.ts` 的连续更新一条；接替分支沿用被接替分支的原起点）。变更请求的「版本与历史合并预览」里，来源分支是更新出来的时有「更新前的历史」（`pr-prior-history`，`client/pr-view.ts` 的 `commits()`，打开 ADMIN-US-256 的同一个只读对话框，经「更早」逐级回看），单测在 `pr-view.spec.ts`；审计页的接替条目写明变更请求改指、两个处数（`audit-entry-overrides`），技术详情带被接替分支与新旧起点（`audit-text.ts` 的对象标识加 `succeededFrom`、`previousBase`、`base`）。浏览器用例「连续两次更新」（变更请求指向最新的分支，第一次保留的那处在新的合并预览里仍标覆盖了主干的更新；审核者从变更请求打开更新前的历史，先列第一次更新出来的分支的版本，「更早」翻到最初的分支，版本带说明、作者与时间、没有任何编辑入口；管理员在审计里看到两条接替记录，各写明操作者、改指与两个处数，技术详情带原分支与新旧起点）在 CI「Admin React e2e」运行 47678695751 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 - AC#4 ✅：三类不一致在 `overrides.spec.ts`（一致、新增、消失、取值不同、冲突位置不计）与 `succession-trace.spec.ts`；摘要「与更新前的修改一致」与三类处数、消失的修改逐处列出在 `pr-view.spec.ts`。浏览器层：甲（经界面更新、此设备没有未推送修改）由 `branch-update.spec.ts` 的经界面逐项选择用例断言「与更新前的修改一致」（运行 47682408657）；丙的一半（消失 1 处、更新时新增 1 处，附带比对结果的接替以 invalid 被拒）由「接替留痕」断言（运行 47678695751）。 乙：「经界面更新时此设备另有 1 项未推送修改一并推送」（更新后 ↑0，审核者看到「更新时新增 1 处、消失 0 处、取值不同 0 处」，改动里只有那 1 条记录带「更新时新增」，其余 2 条不带比对标记）在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）；丙的取值不同：`branch-succession.spec.ts`「绕过界面上传的接替版本比更新前少 1 处修改、另有 1 处没有冲突的字段取值不同」（结果的不一致处数为 2，摘要写明消失 1 处、取值不同 1 处，消失的那处列出记录标题与更新前的值，取值不同的那处标「取值与更新前不同：更新前「…」」）在 CI「Admin React e2e」运行 47696029717 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
@@ -86,7 +86,7 @@ capabilities: []
 - AC#8 ✅：服务端断言在 `server/branch-succession.spec.ts`。浏览器用例两条（`branch-succession.spec.ts`）：「接替登记改指审核中的变更请求……」（合并者与管理员替所有者接替 403、被接替分支上不能再建变更请求、原所有者批准 403）与「接替没有让任何原本不能批准的人变得可以批准」（作者同时持有审核权；合并者、管理员与只有审核权的审核者在分支页的团队分支行上没有切换，也就到不了「更新分支」，各自的接替登记 403、变更请求的来源不变；作者接替并重新生成合并预览后批准自己的变更请求 403，重新打开原分支上已关闭的旧变更请求 409、原分支上没有审核中的变更请求；主干在同一字段又前进后，合并者带冲突选择生成合并预览成功；移交来的那条分支更新并重新生成合并预览后，原所有者页面上写明不能审核、没有批准入口，直接批准 403）；在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 - AC#9 ✅：按 D-30 只在 React 上验收。`branch-update.spec.ts` 的经界面逐项选择用例走完一遍：审核中的分支与主干有真实冲突，作者经界面更新并逐项选择，重新生成合并预览，审核者经界面批准，合并者经界面合并；变更请求自始至终是同一条、最后为已合并，主干得到合并预览的结果（三处说明分别是我的、主干的与手动填写的值），原分支为已被接替；只用键盘切换「只看带标注的」，标注带文字；运行 47682408657 的 `react`、`react-en` 两个项目通过。 补上英文项目里改动区（`pr-changes`）的未翻译文字扫描：差异表的记录显示名、消失修改里的记录与取值、记录定位下拉的选项与评论入口的无障碍名称标为用户内容（ADMIN-US-255），中文项目同一扫描查占位符与英文残句；「与更新前相比」的摘要不折叠（没有可展开的控件），键盘与读屏直接可达；在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 
-复验命令：协作包单测 `pnpm nx test admin-collaboration --parallel=1`；集成用例在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --config vitest.integration.config.mts src/server/repository.integration.spec.ts`；浏览器用例 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- branch-update.spec branch-succession.spec`。
+复验命令：协作包单测 `pnpm nx test rx-collaboration --parallel=1`；集成用例在 `packages/rx-collaboration` 下 `npx vitest run --config vitest.integration.config.mts src/server/repository.integration.spec.ts`；浏览器用例 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- branch-update.spec branch-succession.spec`。
 
 ## 交付阶段
 
@@ -98,7 +98,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task、变更请求仍叫 pr、合并预览仍叫 candidate，界面只出现用户词。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task、变更请求仍叫 pr、合并预览仍叫 candidate，界面只出现用户词。
 
 - **放开接替登记的前置**（`server/tasks.ts`）。ADMIN-US-256 的接替登记去掉「没有进行中的变更请求」这一条。被接替分支有进行中的变更请求时（至多一条，`pr` 命令保证），同一事务里把它的 `taskId` 改为接替分支、修订号加一、当前合并预览清空，写法与 `upload()` 让预览过期相同；ADMIN-US-262 交付后改为同一事务内重新生成。重放结果与最新主干相同时（ADMIN-US-256：版本链为空，接替分支的头等于新起点）照常登记接替、照常改指；确认框另写明更新后这条分支没有修改、审核中的变更请求需要撤回，变更请求页的来源分支随之显示没有修改，撤回入口照常。`admin_private.prs` 的 `task_id` 本来就可更新（专用角色对 `prs` 有 `UPDATE`，`server/pg-workspace.ts` 的 `prWrite` 已含它），授权不用改。加锁顺序沿用 ADMIN-US-256：它已经先锁被接替分支名下的变更请求。
 - **审计归属**。接替登记的结果带上变更请求标识、原分支与接替分支、原起点与新起点，以及下文两种标注的处数。`server/engine.ts` 的 `auditPr()` 今天按三样东西归属：审计详情顶层的 `prId`（取自命令）、`pr` 命令的 `id`、讨论线程所属的变更请求；接替命令三样都没有，变更请求标识只在结果里。增加一条，让接替记录归到它改指的那条变更请求名下，按变更请求分页的审计才读得到。`client/pr-view.ts` 的 `auditLabels` 补词条；可读文案归 ADMIN-US-259。
@@ -120,33 +120,33 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/server/tasks.ts` —— 接替登记放开进行中的变更请求：改指、修订号、清空预览；并入审核资格名单
-- `rx-admin-template/packages/collaboration/src/server/governance.ts` —— 生成合并预览时计算并保存覆盖标注；`governancePlan()` 增加预加载
-- `rx-admin-template/packages/collaboration/src/overrides.ts`（新增）—— 两端共用的纯函数：覆盖标注、与更新前相比的三类不一致
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— 接替后通知；`auditPr()` 把接替记录归到变更请求
-- `rx-admin-template/packages/collaboration/src/server/plan.ts` —— 接替登记与生成预览的预加载声明
-- `rx-admin-template/packages/collaboration/src/server/content.ts` —— 按声明读取 B、S、T′ 与原起点到起点之间的主干变更
-- `rx-admin-template/packages/collaboration/src/server/state-changes.ts` —— 接替比对记录作为只追加的行写回
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 合并预览的新列、接替比对表的写入；接替分支状态行上两份审核资格名单的并入
-- `rx-admin-template/packages/collaboration/src/server/memory.testing.ts` —— 内存存储同步支持新列与新表
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `StoredCandidate`、`CandidateSummary` 增加覆盖标注；接替比对的类型
-- `rx-admin-template/packages/collaboration/src/rows.ts` —— 合并预览行与接替比对行的映射
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 读取变更请求的接替比对；变更请求详情带出覆盖标注
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 合并预览加一列；接替比对表、授权、行级策略与只读投影；改写 `admin_candidates`
+- `packages/rx-collaboration/src/server/tasks.ts` —— 接替登记放开进行中的变更请求：改指、修订号、清空预览；并入审核资格名单
+- `packages/rx-collaboration/src/server/governance.ts` —— 生成合并预览时计算并保存覆盖标注；`governancePlan()` 增加预加载
+- `packages/rx-collaboration/src/overrides.ts`（新增）—— 两端共用的纯函数：覆盖标注、与更新前相比的三类不一致
+- `packages/rx-collaboration/src/server/engine.ts` —— 接替后通知；`auditPr()` 把接替记录归到变更请求
+- `packages/rx-collaboration/src/server/plan.ts` —— 接替登记与生成预览的预加载声明
+- `packages/rx-collaboration/src/server/content.ts` —— 按声明读取 B、S、T′ 与原起点到起点之间的主干变更
+- `packages/rx-collaboration/src/server/state-changes.ts` —— 接替比对记录作为只追加的行写回
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 合并预览的新列、接替比对表的写入；接替分支状态行上两份审核资格名单的并入
+- `packages/rx-collaboration/src/server/memory.testing.ts` —— 内存存储同步支持新列与新表
+- `packages/rx-collaboration/src/model.ts` —— `StoredCandidate`、`CandidateSummary` 增加覆盖标注；接替比对的类型
+- `packages/rx-collaboration/src/rows.ts` —— 合并预览行与接替比对行的映射
+- `packages/rx-collaboration/src/reader.ts` —— 读取变更请求的接替比对；变更请求详情带出覆盖标注
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 合并预览加一列；接替比对表、授权、行级策略与只读投影；改写 `admin_candidates`
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— 来源分支、差异表标注与筛选、与更新前相比的摘要、版本页签的「更新前的历史」、评论锚点的取值显示
-- `rx-admin-template/packages/collaboration/src/client/diff-table.ts` —— 行级标注的渲染与筛选（回调由 ADMIN-US-255 留出）
-- `rx-admin-template/packages/collaboration/src/client/branch-update.ts`（ADMIN-US-256 新增）—— 审核中的分支放开入口；确认框增加变更请求与批准的说明
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 删除 ADMIN-US-256 登记的原因码 `change-request-open`
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 标注、摘要、确认框与通知的词条
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 改指、预览与批准失效、阻塞保留、通知、授权与幂等
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 接替与审核、合并并发时的裁决；改指后的合并
-- `rx-admin-template/packages/collaboration/src/server/service-role.integration.spec.ts` —— 新表只追加；合并预览表仍只追加
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 接替比对投影与 `admin_candidates` 新列的可见性
-- `rx-admin-template/packages/collaboration/src/overrides.spec.ts`（新增）—— 覆盖标注与三类不一致的定向场景，含整条记录与连续更新
-- `rx-admin-template/packages/collaboration/src/client/pr-view.spec.ts` —— 标注、筛选、摘要与历史评论的呈现
-- `rx-admin-template/packages/collaboration/e2e/shell/branch-succession.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
-- `rx-admin-template/packages/collaboration/src/server/governance.ts` —— 对已不是当前的合并预览的审核先写明合并预览已过期（AC#1）
+- `packages/rx-collaboration/src/client/pr-view.ts` —— 来源分支、差异表标注与筛选、与更新前相比的摘要、版本页签的「更新前的历史」、评论锚点的取值显示
+- `packages/rx-collaboration/src/client/diff-table.ts` —— 行级标注的渲染与筛选（回调由 ADMIN-US-255 留出）
+- `packages/rx-collaboration/src/client/branch-update.ts`（ADMIN-US-256 新增）—— 审核中的分支放开入口；确认框增加变更请求与批准的说明
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 删除 ADMIN-US-256 登记的原因码 `change-request-open`
+- `packages/rx-collaboration/src/messages.ts` —— 标注、摘要、确认框与通知的词条
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 改指、预览与批准失效、阻塞保留、通知、授权与幂等
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 接替与审核、合并并发时的裁决；改指后的合并
+- `packages/rx-collaboration/src/server/service-role.integration.spec.ts` —— 新表只追加；合并预览表仍只追加
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 接替比对投影与 `admin_candidates` 新列的可见性
+- `packages/rx-collaboration/src/overrides.spec.ts`（新增）—— 覆盖标注与三类不一致的定向场景，含整条记录与连续更新
+- `packages/rx-collaboration/src/client/pr-view.spec.ts` —— 标注、筛选、摘要与历史评论的呈现
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/branch-succession.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
+- `packages/rx-collaboration/src/server/governance.ts` —— 对已不是当前的合并预览的审核先写明合并预览已过期（AC#1）
 
 ## References
 

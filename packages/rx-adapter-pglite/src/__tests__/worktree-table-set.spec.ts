@@ -214,7 +214,8 @@ describe('可写检出位的表集（US-314 B1.3）', () => {
   it('关触发器的写（拉取）不写分支表，也不动影子表的触发器', async () => {
     const versionsBefore = await branchRowVersions();
 
-    await execute_switch_actions(adapter, { deletes: [], inserts: [], updates: [] }, undefined, true);
+    const target = { tableSet: adapter.tableSet, schema: () => [] };
+    await execute_switch_actions(adapter, { target, deletes: [], inserts: [], updates: [] }, undefined, true);
 
     expect(await branchRowVersions()).toEqual(versionsBefore);
     expect(await branchesOfChanges(await rawInsert(tableSet, 'shadow'))).toEqual([heldBranch]);

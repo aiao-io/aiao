@@ -4,7 +4,7 @@ import {
   mountPresenceSlot,
   mountStatusSlot,
   mountSyncSlot
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { useEffect, useRef } from 'react';
 import { workbenchShell } from './workbench-shell';
 

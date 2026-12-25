@@ -1,0 +1,330 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-collaboration",
+  "projectType": "library",
+  "sourceRoot": "packages/rx-collaboration/src",
+  "tags": ["js-lib", "layer:domain", "scope:private"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "vitest run"
+      },
+      "cache": true,
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rx-admin-template/apps/react/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/angular/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/vue/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/react/app.config.json",
+        "{workspaceRoot}/rx-admin-template/apps/angular/app.config.json",
+        "{workspaceRoot}/rx-admin-template/apps/vue/app.config.json",
+        "{workspaceRoot}/rx-admin-template/apps/react/README.md",
+        "{workspaceRoot}/rx-admin-template/apps/angular/README.md",
+        "{workspaceRoot}/rx-admin-template/apps/vue/README.md",
+        "{workspaceRoot}/rx-admin-template/apps/storefront/README.md",
+        "{workspaceRoot}/rx-admin-template/README.md",
+        "{workspaceRoot}/rx-admin-template/deploy/README.md",
+        "{workspaceRoot}/rx-admin-template/scripts/dev/**/*",
+        "{workspaceRoot}/rx-admin-template/scripts/**/*",
+        "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs",
+        "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
+        "{workspaceRoot}/rx-admin-template/schema/**/*",
+        "{workspaceRoot}/packages/rx-model-react/src/**/*",
+        "{workspaceRoot}/packages/rx-model-angular/src/**/*",
+        "{workspaceRoot}/packages/rx-model-vue/src/**/*",
+        "{workspaceRoot}/docker/docker-compose.ci.yml",
+        "{workspaceRoot}/docker/supabase-ci-identity.sh"
+      ],
+      "dependsOn": ["build-server"]
+    },
+    "build-server": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "tsc -p tsconfig.server.json"
+      }
+    },
+    "build-edge": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "outputs": ["{projectRoot}/supabase/functions/admin-collaboration/dist"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/build-edge.mjs"
+      }
+    },
+    "pack": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": false,
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/pack.mjs"
+      },
+      "metadata": {
+        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用法见 README「装进别的仓库」"
+      }
+    },
+    "build-validation-page": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/validation/page/**/*"
+      ],
+      "outputs": ["{projectRoot}/dist/validation-page"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/build-validation-page.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-226 test-only page (esbuild): opens a space database on sqlite-wasm main thread + IndexedDB for the technical validations; served only by the validation entry, never part of the three app builds"
+      }
+    },
+    "serve-api": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/main.js"
+      },
+      "dependsOn": ["build-server"],
+      "continuous": true
+    },
+    "serve-edge": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/serve-edge.mjs"
+      },
+      "dependsOn": ["build-server", "build-edge"],
+      "continuous": true
+    },
+    "install": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --install"
+      },
+      "dependsOn": ["build-server"],
+      "metadata": {
+        "description": "ADMIN-US-281：按安装清单安装（平台的日志同步 SQL 同一个事务，再全量产品迁移）并做安装集核对；需要 ADMIN_OWNER_DATABASE_URL"
+      }
+    },
+    "verify-install": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --verify-install"
+      },
+      "dependsOn": ["build-server"],
+      "metadata": {
+        "description": "ADMIN-US-281：只做安装集核对，按 supabase/install-baseline.json 逐表、逐函数、逐角色列出偏差；需要 ADMIN_OWNER_DATABASE_URL"
+      }
+    },
+    "service-role": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --service-password"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "bootstrap": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "generate-sql": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/generate-sql.mjs"
+      },
+      "metadata": {
+        "description": "US-915, ADMIN-US-290 phases M and C: rewrite the four generated product migrations in src/server/sql-templates.ts (audit archive, invitation preview and quota from @aiao/supabase-sql templates with the Admin parameters; role_of() from rolePresets)"
+      }
+    },
+    "sql-templates-parity": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/sql-templates-parity.mjs"
+      },
+      "metadata": {
+        "description": "US-915 AC#6: on two throwaway supabase/postgres containers, install the Admin set once with the hand-written originals (git) of the generated migrations that still have one and once with the generated files, then compare the catalog of public, admin_private and the realtime channel policies"
+      }
+    },
+    "audit-archive": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --archive-audit"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "test-integration": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rx-admin-template/schema/**/*",
+        "{workspaceRoot}/docker/sql/**/*",
+        "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*",
+        "{workspaceRoot}/rx-admin-template/scripts/dev/**/*",
+        "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs"
+      ],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "vitest run --config vitest.integration.config.mts"
+      },
+      "dependsOn": ["build-edge", "build-server"]
+    },
+    "test-browser": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "vitest run --config vitest.browser.config.mts"
+      },
+      "metadata": {
+        "description": "ADMIN-US-292：真实 Chromium 里的 *.browser.spec.ts（本机副本落在 sqlite-wasm + IndexedDB）；test 不含它们"
+      }
+    },
+    "test-deno": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/deno-identity.mjs"
+      }
+    },
+    "benchmark-growth": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/workspace-growth-benchmark.mjs"
+      }
+    },
+    "benchmark-edge": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server", "build-edge"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/edge-resource-benchmark.mjs"
+      }
+    },
+    "benchmark-scale": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server", "build-edge"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/workbench-scale-benchmark.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-248 AC#1: target-scale re-measurement (50k mainline versions, 10k records) with every measured command through the Edge Function; CI entry is .github/workflows/admin-benchmark.yml"
+      }
+    },
+    "benchmark-direct-push": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/direct-push-benchmark.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-226 V6: direct-push composite command (branch, upload, change request, preview with checks, merge) inside one Edge Function request on 10k records / 1000 commits, measured with a measurement-only entry"
+      }
+    },
+    "benchmark-append-lock": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "vitest run --config vitest.bench.config.mts"
+      },
+      "metadata": {
+        "description": "根 roadmap 批次 23 副线「全库咨询锁的并发基准」：一次性库上并发跑购物车推送、结算与取消、成员建单与发布合并，按并发数逐档记吞吐、耗时分位与排日志锁（rx_change_serialize_append）的时间；参数见 bench/append-lock.bench.ts，不进 test / test-integration"
+      }
+    },
+    "schema-dry-run": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --schema-dry-run"
+      },
+      "metadata": {
+        "description": "ADMIN-US-246 步骤三：部署时演练（dry-run）或登记（register）数据模式，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_SCHEMA_FILE、ADMIN_TEAM_ID、ADMIN_APP_ID、ADMIN_RELEASE_ID"
+      }
+    },
+    "schema-register": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --schema-register"
+      },
+      "metadata": {
+        "description": "ADMIN-US-246 步骤三：部署时演练（dry-run）或登记（register）数据模式，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_SCHEMA_FILE、ADMIN_TEAM_ID、ADMIN_APP_ID、ADMIN_RELEASE_ID"
+      }
+    },
+    "set-quota": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --set-quota"
+      },
+      "metadata": {
+        "description": "ADMIN-US-248：部署方设置工作台的配额覆盖值，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_APP_ID，可选 ADMIN_QUOTA_MAIN_VERSIONS、ADMIN_QUOTA_STORAGE_BYTES（空即取部署级默认值）与 ADMIN_RELEASE_ID"
+      }
+    },
+    "add-member": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/server/bootstrap.js --add-member"
+      },
+      "metadata": {
+        "description": "部署方把认证服务里已有的账号直接加为成员，不经邀请，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_MEMBER_USER_ID、ADMIN_MEMBER_ROLE（admin、merger、editor、reviewer、viewer 之一），可选 ADMIN_RELEASE_ID"
+      }
+    }
+  }
+}

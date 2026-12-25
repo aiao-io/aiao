@@ -1,7 +1,7 @@
+import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@aiao/rx-collaboration/testing';
 import { Component, input, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@rx-admin-template/collaboration/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkbenchI18n } from '../i18n/workbench-i18n';
 import { SpaceAccessGate } from './space-access-gate';

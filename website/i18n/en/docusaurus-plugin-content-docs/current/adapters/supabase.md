@@ -216,6 +216,16 @@ const { data } = await client.rpc('rx_mutations', {
 
 Entity tables execute in the order `p_upserts` → `p_updates` → `p_deletes`. The returned object's `upserted` array contains the inserted rows; direct-write transactions (`p_skip_sync = false`) additionally contain the modified server rows, while push does not return modified rows. `updated` / `deleted` are counts; push also returns the change-id mapping, and with push receipts enabled additionally per-entity results.
 
+A batch in which a unique value changes hands can be written (since 0.0.32, after re-running `04-rx-utils-functions.sql`): creating a row under the old name after a rename or a delete, or a chain of renames. Rows that hit the unique constraint are set aside and retried once the rest of the batch is written, together with the rows that reference them. A push without such a handover takes no extra pass. The order of the change log is not affected.
+
+A batch that cannot be ordered fails as a whole with `23505`. Nothing is written, and the changes stay local, waiting to be pushed:
+
+- Two rows swap unique values, or there is a real duplicate. Push one of them with a temporary value first, then change it to the final value.
+- A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it. Push in two steps.
+- With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name.
+
+These are not reported as per-entity rejections: a rejected change is aligned to the remote row locally and is not pushed again.
+
 #### Update semantics
 
 Local modifications push as plain `UPDATE`: only the columns present in the payload change, others keep the remote values; they are constrained only by the target table's UPDATE and SELECT policies, not the INSERT policy. So under an owner-style policy, pushes need not carry the `owner` column, and rows created by others can be modified on a table open for shared editing.

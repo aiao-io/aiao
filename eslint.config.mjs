@@ -45,13 +45,21 @@ export default [
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/board-parity\\.mjs$',
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/ag-grid-locale\\.mjs$',
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/file-history-locale\\.mjs$',
-            '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/workspace-locale\\.mjs$'
+            '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/workspace-locale\\.mjs$',
+            // 模板的全栈用例用到协作包没有导出的内部模块（类型、权限预设、测试标识）：为它们加导出会改变包的 API，
+            // 所以以相对路径取源码，依赖边由 implicitDependencies 与这条 import 给出
+            '^(\\.\\./)+packages/rx-collaboration/src/'
           ],
           depConstraints: [
             {
               sourceTag: '*',
               onlyDependOnLibsWithTags: ['*']
             },
+            // packages/ 里的私有包（`private: true`，如 rx-collaboration）不发布：公开包依赖它，装的人就装不上
+            ...['js-lib', 'angular-lib', 'react-lib', 'vue-lib'].map(sourceTag => ({
+              sourceTag,
+              notDependOnLibsWithTags: ['scope:private']
+            })),
             {
               // 产品私有的领域包只放纯函数：不依赖界面、服务端入口或 AI SDK（requirements/application-governance.md）
               sourceTag: 'layer:domain',

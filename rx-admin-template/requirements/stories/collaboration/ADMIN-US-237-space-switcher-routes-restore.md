@@ -25,7 +25,7 @@ capabilities: [rx:US-035, rx:US-237]
 - **D-25、D-26 改写（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 废除空间，一个部署只有一个共享工作台。本故事由「空间切换器、空间路由与上下文恢复」改为「进入共享工作台、路由与上下文恢复」：空间切换器、空间列表页与 `/s/:空间` 子树下线，工作台占用站点根下的业务路由，`/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；进入即开库、首次载入、刷新与新标签页回到原页、离线进入保留；本机数据（未同步）移到 `/local/…` 子树，入口在账号菜单，页面顶部常驻横幅；[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 顶栏只留全局入口，位置标识 `shell-location` 取消；不是成员的账号登录后到「还不是成员」页（说明由 [ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md) 交付）。规则见 [C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「一个工作台」，路由照[改动清单](../../plans/unified-workbench-tasks.md)的「信息架构」，按它的实施顺序第 2 步交付。AC#1～AC#11 原位改写，AC#12 新增。
 - 交付阶段：阶段 1，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。可与 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md) 先行，[ADMIN-US-238](ADMIN-US-238-team-space-entity-pages.md)、[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md) 在它之上。
 - 承接的旧验收：ADMIN-US-202 AC#2、AC#3；ADMIN-US-204 AC#5；ADMIN-US-206 AC#7。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。部署里只有一个工作台，ADMIN-US-202 AC#3 与 ADMIN-US-206 AC#7 的多团队切换不再存在，上下文隔离由 AC#3 的工作台与本机数据之间的往返承接。
-- 现状：本故事按空间方向的三步都已有实现。三端有空间列表页 `/s` 与 `/s/:space` 子树（空间守卫、空间布局换库），路由清单与空间标识的编码在 `client/space-directory.ts`（`spaceRoutes`、`encodeSpaceId()`）；顶栏有位置标识与空间切换器（`client/shell-location.ts`、`client/space-switcher.ts`），空间清单、角色与上次位置缓存在 `localStorage`；不可进入页在 `client/space-unavailable.ts`；离开子树的未保存拦截在 `client/space-leave.ts`；换账号时关掉 `/s/` 开头的页签（`closeSpaceTabs()`）；离线外壳应答 `/s/…` 与本机数据的路由（`client/offline-shell.ts`、[collaboration-sw.js](../../../packages/collaboration/public/collaboration-sw.js)）；`/collaboration` 重定向到最近空间。本机数据仍占用 `/`、`/dashboard`、`/entities/…`、`/search`、`/backup`。
+- 现状：本故事按空间方向的三步都已有实现。三端有空间列表页 `/s` 与 `/s/:space` 子树（空间守卫、空间布局换库），路由清单与空间标识的编码在 `client/space-directory.ts`（`spaceRoutes`、`encodeSpaceId()`）；顶栏有位置标识与空间切换器（`client/shell-location.ts`、`client/space-switcher.ts`），空间清单、角色与上次位置缓存在 `localStorage`；不可进入页在 `client/space-unavailable.ts`；离开子树的未保存拦截在 `client/space-leave.ts`；换账号时关掉 `/s/` 开头的页签（`closeSpaceTabs()`）；离线外壳应答 `/s/…` 与本机数据的路由（`client/offline-shell.ts`、[collaboration-sw.js](../../../../packages/rx-collaboration/public/collaboration-sw.js)）；`/collaboration` 重定向到最近空间。本机数据仍占用 `/`、`/dashboard`、`/entities/…`、`/search`、`/backup`。
 - 现状：持有 `read` 的成员进入空间即开库，此设备首次进入时把主干载入本机（C07 的显式边界把它列为「进」的一种），载入状态与离线解锁按空间记在本机记录里（`client/task-ledger.ts`）。这一段在工作台下不变。
 - 规则依据：契约 C12「一个工作台」（路由、授权来源、不是成员时的页面）与 C08「本机库与空间上下文」（「空间」读作工作台，切换一条删去）、「界面层不是安全边界」，C01 的会话矩阵（不变），见[下一版规则](../../collaboration-contract.md#下一版规则)；D-17、D-18 里与空间有关的部分由 D-25 取代。
 
@@ -88,9 +88,9 @@ capabilities: [rx:US-035, rx:US-237]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（三端浏览器用例都在 `packages/collaboration/e2e/shell/` 下，带 bilingual 标签，react、angular、vue 与 react-en、angular-en、vue-en 六个项目跑同一份文件）：
+验收证据（三端浏览器用例都在 `apps/fullstack-e2e/e2e/shell/` 下，带 bilingual 标签，react、angular、vue 与 react-en、angular-en、vue-en 六个项目跑同一份文件）：
 
-- 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e --output-style=static -- space-routes space-session first-load`（三端各跑一遍并比对结果，ADMIN-US-225 AC#7）；单测 `pnpm nx test admin-collaboration`。
+- 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e --output-style=static -- space-routes space-session first-load`（三端各跑一遍并比对结果，ADMIN-US-225 AC#7）；单测 `pnpm nx test rx-collaboration`。
 - AC#1：`space-routes.spec.ts` 的「登录后直接进入工作台的首页……（AC#1）」，管理员与只读成员各一次，含旧地址 `/s`。
 - AC#2：`space-routes.spec.ts` 的「首次进入载入完成后经账号菜单去本机数据、再点横幅回到工作台……（AC#2）」（管理员与只读成员各一次，回到工作台不再载入、不再发下载主干版本的请求）与「侧栏是工作台的菜单……（AC#2、AC#11）」（菜单逐项与路由清单相同、成员页只在管理员的侧栏出现、没有团队切换与分区页签）；载入期间的载入中、没有记录与同步组、断网停在载入页并给出「重试」、恢复联网不触发下载，由 `first-load.spec.ts` 的「首次载入的进度……」「载入中断……」承担。
 - AC#3：`space-routes.spec.ts` 的「工作台与本机数据之间往返……（AC#3）」：推送在途时再存 2 条，经账号菜单进入本机数据，回执到达、另一名成员评论我的变更请求；本机数据的页面与记录不变、没有同步组与分支芯片；回到工作台后推送按原请求确认成功、只发出过一次上传、云端只多一个版本，2 条未推送的修改与新通知都在，另一个标签页始终停在工作台。
@@ -114,7 +114,7 @@ capabilities: [rx:US-035, rx:US-237]
 
 ## 技术笔记
 
-本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/collaboration/src/client/`。
+本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/rx-collaboration/src/client/`。
 
 **路由**
 
@@ -204,7 +204,7 @@ capabilities: [rx:US-035, rx:US-237]
 
 **用例迁移**
 
-- `packages/collaboration/e2e/shell/space-routes.spec.ts` 与 `e2e/shell/space-session.spec.ts` 改到站点根与 `/local/…` 的地址，切换器的用例改为 AC#1 的反向断言。`packages/collaboration/e2e/collaboration.spec.ts` 的「两个空间之间切换保留本机分支并隔离查询、通知与在线成员」改写为工作台与本机数据之间的往返（AC#3），「离线冷启动恢复有效授权；过期锁定副本，主动退出清理本机修改」迁到工作台地址（承载 ADMIN-US-202 AC#3、ADMIN-US-204 AC#5、ADMIN-US-206 AC#7 与 C01 矩阵），登记进 ADMIN-US-228 的迁移清单。用例里每次刷新后的「重新选团队、重新打开任务」两步删除，改为断言直接回到原位。
+- `apps/fullstack-e2e/e2e/shell/space-routes.spec.ts` 与 `e2e/shell/space-session.spec.ts` 改到站点根与 `/local/…` 的地址，切换器的用例改为 AC#1 的反向断言。`apps/fullstack-e2e/e2e/collaboration.spec.ts` 的「两个空间之间切换保留本机分支并隔离查询、通知与在线成员」改写为工作台与本机数据之间的往返（AC#3），「离线冷启动恢复有效授权；过期锁定副本，主动退出清理本机修改」迁到工作台地址（承载 ADMIN-US-202 AC#3、ADMIN-US-204 AC#5、ADMIN-US-206 AC#7 与 C01 矩阵），登记进 ADMIN-US-228 的迁移清单。用例里每次刷新后的「重新选团队、重新打开任务」两步删除，改为断言直接回到原位。
 - AC#7 的直接调用用 ADMIN-US-225 的共享助手（以页面里的会话调用命令入口与只读投影）。
 - ADMIN-US-225 的全栈基座与种子由两个空间改为一个工作台，需要覆盖两种进入主干的流程时切换主干保护（改动清单「开发与验收环境」）。
 - ADMIN-US-227 的 AC#1、AC#2 改经工作台路由与 `/local/…` 定位。227 AC#4 里「没有编辑权」一种的浏览器证据随本故事补上：只读成员进入工作台即开库，推送保留、停用并写明原因。
@@ -222,26 +222,26 @@ capabilities: [rx:US-035, rx:US-237]
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 工作台守卫与工作台布局（由空间守卫、空间布局改成：换库、以库实例为键重建页面出口、离开守卫）、`/local/…` 的布局与横幅宿主及其单测；位置标识宿主 `shell-location.*` 删除；身份变化时关掉工作台页面的页签；`/local/…` 在本机数据的库连接后调用离线外壳的准备函数。
 - `rx-admin-template/apps/react/src/app/pages/space-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/space-page.ts`、`rx-admin-template/apps/vue/src/app/pages/space-page.vue` —— 空间列表页下线，分区页改挂站点根；`pages/start-page.*` 移到 `/local`、链接加前缀；`pages/collaboration-redirect.*` 改为重定向到 `/` 并保留片段。
 - `rx-admin-template/apps/react/src/app/i18n/domain-messages.ts` 及 Angular、Vue 的同名文件 —— 去掉切换器、空间列表页与位置标识的词条，新增工作台菜单分组与本机数据菜单的词条。
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 按分区挂载；待确认请求的提示不再写所属空间。
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— 选中的变更请求与路由参数同步。
-- `rx-admin-template/packages/collaboration/src/client/space-switcher.ts` 及其单测 —— 删除。
-- `rx-admin-template/packages/collaboration/src/client/shell-location.ts` —— 位置标识部件与 `shell-location` 删除；位置信号保留，取值为工作台或本机数据。
-- `rx-admin-template/packages/collaboration/src/client/space-directory.ts` —— 路由清单与旧地址的解析保留；空间清单与角色的读取和缓存、上次位置删除；`closeSpaceTabs()` 改为关掉工作台路由的页签。
-- `rx-admin-template/packages/collaboration/src/client/team-picker.ts` —— 空间卡片与列表删除，接受邀请表单留给「还不是成员」页。
-- `rx-admin-template/packages/collaboration/src/client/space-unavailable.ts` —— 增加 `not-member`，`no-access` 改指曾是成员、此设备留有锁定副本的情形，去掉「回到空间列表」。
-- `rx-admin-template/packages/collaboration/src/client/local-data-banner.ts`（新增）—— 本机数据的横幅，随轻量入口导出。
-- `rx-admin-template/packages/collaboration/src/client/account-menu.ts` —— 新增「本机数据（未同步）」入口；没有「团队协作」入口。
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 进入工作台即开库与首次载入；进入与离开由路由驱动；`replayPending()` 经路由回到工作台再重放。
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 开库对外；主干镜像的载入单独调用。
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 工作台级的验证与锁定记录、首次载入标记。
-- `rx-admin-template/packages/collaboration/src/client/offline-shell.ts`、`rx-admin-template/packages/collaboration/public/collaboration-sw.js` —— 导航应答换成工作台路由与 `/local/…`，旧地址由客户端重定向；缓存名升版。
-- `rx-admin-template/packages/collaboration/src/client/offline-shell.spec.ts`、`rx-admin-template/packages/collaboration/src/client/collaboration-sw.spec.ts` —— 应答工作台路由、`/local/…` 与旧地址，不应答登录页、不缓存业务请求，以及旧缓存清理的单测。
-- `rx-admin-template/packages/collaboration/src/client/admin-view.ts` —— 邀请链接的基地址改为站点根。
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 读部署里唯一的工作区；不再读本人在各空间的成员行。
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 横幅、账号菜单入口与说明页的中英文词条；切换器与空间列表页的词条删除。
-- `rx-admin-template/packages/collaboration/e2e/shell/space-routes.spec.ts`、`rx-admin-template/packages/collaboration/e2e/shell/space-session.spec.ts`、`rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 用例改到站点根与 `/local/…`。
+- `packages/rx-collaboration/src/client/mount.ts` —— 按分区挂载；待确认请求的提示不再写所属空间。
+- `packages/rx-collaboration/src/client/pr-view.ts` —— 选中的变更请求与路由参数同步。
+- `packages/rx-collaboration/src/client/space-switcher.ts` 及其单测 —— 删除。
+- `packages/rx-collaboration/src/client/shell-location.ts` —— 位置标识部件与 `shell-location` 删除；位置信号保留，取值为工作台或本机数据。
+- `packages/rx-collaboration/src/client/space-directory.ts` —— 路由清单与旧地址的解析保留；空间清单与角色的读取和缓存、上次位置删除；`closeSpaceTabs()` 改为关掉工作台路由的页签。
+- `packages/rx-collaboration/src/client/team-picker.ts` —— 空间卡片与列表删除，接受邀请表单留给「还不是成员」页。
+- `packages/rx-collaboration/src/client/space-unavailable.ts` —— 增加 `not-member`，`no-access` 改指曾是成员、此设备留有锁定副本的情形，去掉「回到空间列表」。
+- `packages/rx-collaboration/src/client/local-data-banner.ts`（新增）—— 本机数据的横幅，随轻量入口导出。
+- `packages/rx-collaboration/src/client/account-menu.ts` —— 新增「本机数据（未同步）」入口；没有「团队协作」入口。
+- `packages/rx-collaboration/src/client/controller.ts` —— 进入工作台即开库与首次载入；进入与离开由路由驱动；`replayPending()` 经路由回到工作台再重放。
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 开库对外；主干镜像的载入单独调用。
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 工作台级的验证与锁定记录、首次载入标记。
+- `packages/rx-collaboration/src/client/offline-shell.ts`、`packages/rx-collaboration/public/collaboration-sw.js` —— 导航应答换成工作台路由与 `/local/…`，旧地址由客户端重定向；缓存名升版。
+- `packages/rx-collaboration/src/client/offline-shell.spec.ts`、`packages/rx-collaboration/src/client/collaboration-sw.spec.ts` —— 应答工作台路由、`/local/…` 与旧地址，不应答登录页、不缓存业务请求，以及旧缓存清理的单测。
+- `packages/rx-collaboration/src/client/admin-view.ts` —— 邀请链接的基地址改为站点根。
+- `packages/rx-collaboration/src/reader.ts` —— 读部署里唯一的工作区；不再读本人在各空间的成员行。
+- `packages/rx-collaboration/src/messages.ts` —— 横幅、账号菜单入口与说明页的中英文词条；切换器与空间列表页的词条删除。
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/space-routes.spec.ts`、`rx-admin-template/apps/fullstack-e2e/e2e/shell/space-session.spec.ts`、`rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 用例改到站点根与 `/local/…`。
 - `rx-admin-template/scripts/dev/prepare.mjs`、`rx-admin-template/scripts/dev/dashboard.mjs` —— 开发种子改为一个工作台（不再初始化 `directPushWorkspace`）；开发导航只列这一个工作台与它的主干保护。
-- `rx-admin-template/README.md`（「本地整套开发环境」「团队空间」两节）、`rx-admin-template/packages/collaboration/README.md` —— 改为一个工作台、站点根路由与本机数据子树。
+- `rx-admin-template/README.md`（「本地整套开发环境」「团队空间」两节）、`packages/rx-collaboration/README.md` —— 改为一个工作台、站点根路由与本机数据子树。
 
 ## References
 

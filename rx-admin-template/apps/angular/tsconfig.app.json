@@ -36,7 +36,7 @@
   "include": ["app.config.json", "src/e2e-fixture/space-access.json", "src/**/*.ts"],
   "references": [
     {
-      "path": "../../packages/collaboration/tsconfig.lib.json"
+      "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-test/tsconfig.lib.json"

@@ -41,6 +41,9 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [ci/plan-test-lanes.spec.mjs](#ciplan-test-lanesspecmjs)                    | 改分桶算法后                                 | Node test runner，覆盖不丢不重 / 可复现 / Supabase 独立 lane / 新包告警                                       | `node --test scripts/ci/plan-test-lanes.spec.mjs`                             |
 | [ci/plan-e2e-jobs.mjs](#ciplan-e2e-jobsmjs)                                 | CI `setup` job                               | 把 e2e / e2e-remote 任务分到 job：短任务按 `E2E_GROUPS` 合并，重任务独占，输出 `strategy.matrix` JSON         | `node scripts/ci/plan-e2e-jobs.mjs --local=a --remote=b --desktop=false`      |
 | [ci/plan-e2e-jobs.spec.mjs](#ciplan-e2e-jobsspecmjs)                        | 改 e2e 分组后                                | Node test runner，覆盖不丢不重 / 分组退化 / Electron 独占与桌面过滤 / CLI 参数校验                            | `node --test scripts/ci/plan-e2e-jobs.spec.mjs`                               |
+| [ci/flaky-tests.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)              | CI `e2e` 与 `gate` job                       | 在运行摘要里列出靠重试才通过的 e2e 用例，不影响红绿                                                           | 见脚本头注释                                                                  |
+| [ci/flaky-reporter.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)           | CI `e2e` job                                 | Playwright 报告器，记下每条用例的每次尝试，失败只留脱敏后的第一行                                             | 由 `PW_TEST_REPORTER` 附加                                                    |
+| [ci/flaky-*.spec.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)             | 改上面两个脚本、升级 Playwright 后           | Node test runner，真跑 Playwright（不开浏览器）/ 脱敏 / 跨遍累计次数 / 工作流接线                             | `node --test "scripts/ci/flaky-*.spec.mjs"`                                   |
 | [ci/probe-nx-cloud.mjs](#ciprobe-nx-cloudmjs)                               | 手动（CI 已下线，云关停中）                  | 探测 Nx Cloud `/nx-cloud/ping`，fail-closed 输出 `NX_NO_CLOUD`                                                | `node scripts/ci/probe-nx-cloud.mjs`                                          |
 | [ci/probe-nx-cloud.spec.mjs](#ciprobe-nx-cloudspecmjs)                      | 改 Cloud 探测分类后                          | Node test runner，覆盖 2xx / FREE plan / 401 / 超时 / 缺 id                                                   | `node --test scripts/ci/probe-nx-cloud.spec.mjs`                              |
 | [runner.mjs](#runnermjs)                                                    | 内部依赖                                     | `spawn` 封装：彩色错误打印、参数透传                                                                          | `import { run } from './runner.mjs'`                                          |
@@ -372,6 +375,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   `[{"runner":["self-hosted","macOS","X64"],"docker":true,"jobs":1},{"runner":["self-hosted","macOS","ARM64"],"docker":false,"jobs":3}]`。
   有 Docker 的池领最长的管理台分片，没有 Docker 的池领 angular / vue / react 的 e2e，每个池最多领 `jobs` 个；其余照旧用 GitHub 托管机器。
   - 只有本仓库自己的 PR 会用，fork、Dependabot 与 main 都不用。
+  - Mac 拉代码失败时，自己隔 2 分钟再试一次；再失败才判红。
   - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
   - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
 
@@ -381,6 +385,19 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 - **做什么**：覆盖「每个 (项目, target) 恰好一个 job」「组内只剩一个时退化成单独 job」「Electron 独占与桌面过滤」
   「同输入同输出」「key 文件名安全」「`--desktop` 只收 true / false」「自有 Mac 只改派机器、不增减 job」。
 - **何时手动跑**：改了分组表、label 规则或 CLI 参数。
+
+### `ci/flaky-tests.mjs` 与 `ci/flaky-reporter.mjs`
+
+- **触发**：`.github/workflows/ci-template.yml` 的 `e2e` job（每个任务一份）与 `gate` job（整轮一处）。
+- **做什么**：在运行摘要里列出靠重试才通过的 e2e 用例：文件与行号、哪一端、第几次通过、前几次失败的第一行。
+  只是列出来，不改重试次数，也不影响红绿；脚本自己出错或报告没上传时写明「没有报告」。
+- **看哪里**：运行页面的 `gate` 摘要，每轮都有一句；单个任务只在有内容时才写（一轮 30 多个 e2e 任务，全写会把汇总淹没）。
+- **重试有两层**：Playwright 的 `retries: 2`，以及 `Run E2E` 失败后整组再跑、最多 3 遍。第二遍才绿的用例，
+  Playwright 自己的报告里是一次通过，所以报告按遍存放，次数跨遍累计。
+- **为什么不写进 `playwright.config.ts`**：`@nx/playwright/plugin` 会把配置里报告的输出路径记进任务的 outputs，
+  而这里每遍的路径都不同，整组重跑时已经通过的项目会命不中 Nx 缓存、再跑一遍。`PW_TEST_REPORTER` 没有写进 Playwright 的文档，
+  由 `flaky-reporter.spec.mjs` 真跑一遍钉住，升级后失效会红在那里。
+- **脱敏**：仓库是公开的。报告器落盘之前就只留第一行、盖住口令、令牌、连接串与网址查询串，再截到 160 字。
 
 ### `ci/probe-nx-cloud.mjs`
 
@@ -541,7 +558,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 
 ```sh
 pnpm install          # 触发 preinstall（wa-sqlite integrity + 版本校验）+ check-workspace
-pnpm test-packages    # 跑 packages/* 的 lint/typecheck/test/test-memory/test-browser/build/e2e
+pnpm test-packages    # 跑 packages/* 的 lint/typecheck/test/test-memory/test-browser/build/e2e，不含不发布的 rx-collaboration（CI 单独分配）
 ```
 
 如果你想 **提交**，按 `pnpm commit` 走 czg 交互式流程，husky 的 `commit-msg` / `pre-push` 会调 `commit-lint.mjs`，但只在 `NEED_CHECK_COMMIT_BRANCH_NAMES` 列出的分支上校验（当前为空）；落 main 的文案由 CI 校验 PR 标题。

@@ -3,7 +3,7 @@
  * 工作台页面代码取不到时的说明页（ADMIN-US-237 AC#5）：离线时写明首次进入需要联网，联网时是载入失败并给出重试。
  * 只经 `orUnreachable()`（`./workbench-unreachable.ts`）出现，与 React、Angular 的同名组件对称。
  */
-import { mountWorkbenchUnreachable } from '@rx-admin-template/collaboration/auth';
+import { mountWorkbenchUnreachable } from '@aiao/rx-collaboration/auth';
 import { onMounted, onUnmounted, useTemplateRef } from 'vue';
 import { workbenchShell } from './workbench-shell';
 

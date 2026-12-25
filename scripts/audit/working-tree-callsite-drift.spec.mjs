@@ -741,6 +741,17 @@ test('collectSourceFiles 按同一套规则过滤真实目录树', async () => {
   });
 });
 
+test('私有包的源码不扫，公开包的照扫；没有清单的目录也照扫', async () => {
+  await withTempRoot(async root => {
+    await writeSourceFile(root, 'kept-private/package.json', JSON.stringify({ private: true }));
+    await writeSourceFile(root, 'kept-private/src/skip.ts', '');
+    await writeSourceFile(root, 'public/package.json', JSON.stringify({ name: '@aiao/public' }));
+    await writeSourceFile(root, 'public/src/keep.ts', '');
+    await writeSourceFile(root, 'bare/src/keep.ts', '');
+    assert.deepEqual(await collectSourceFiles(root), ['bare/src/keep.ts', 'public/src/keep.ts']);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 真实仓库
 // ---------------------------------------------------------------------------

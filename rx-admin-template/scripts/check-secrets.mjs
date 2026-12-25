@@ -7,7 +7,7 @@
  *   服务端才读的变量名也不许出现——变量名出现在前端包里，说明服务端模块被打进了客户端，
  *   即使这一版碰巧没带值，下一次改动就可能带上。
  * - **产品根里被 git 跟踪的文件**（`--tracked`）：代码与文档要写变量名（服务端从环境读它们），
- *   因此只查值。
+ *   因此只查值。产品的代码不全在产品根里时，用 `--tracked-dir <dir>` 加上别的目录（协作包在仓库根的 `packages/` 下）。
  *
  * 值规则：服务端角色 JWT、`sb_secret_` 密钥、带口令的数据库连接串、PEM 私钥，以及 JWK 形态的私钥（含 `d` 的 EC / RSA / OKP、
  * 含 `k` 的 `oct`；本产品的签名私钥 `JWT_KEYS` 就是 JWK JSON，只认 PEM 头会整个漏掉）。公钥 JWK 与公钥集不算。
@@ -188,33 +188,37 @@ function trackedFiles(cwd) {
     .filter(file => statSync(file, { throwIfNoEntry: false })?.isFile());
 }
 
-/** `--artifact` 后面必须跟一个目录；缺值或紧跟另一个参数时直接报错，不 push undefined、也不把下一个参数当目录。 */
-function artifactDir(value) {
-  if (!value || value.startsWith('--')) throw new Error('--artifact 需要一个目录：--artifact <dir>');
+/** `--artifact` 与 `--tracked-dir` 后面必须跟一个目录；缺值或紧跟另一个参数时直接报错，不 push undefined、也不把下一个参数当目录。 */
+function directoryOf(flag, value) {
+  if (!value || value.startsWith('--')) throw new Error(`${flag} 需要一个目录：${flag} <dir>`);
   return value;
 }
 
 /**
- * 解析命令行：`--tracked` 扫描仓库跟踪的文件，`--artifact <dir>` 可重复，扫描构建产物目录。
+ * 解析命令行：`--tracked` 扫描当前目录里仓库跟踪的文件，`--tracked-dir <dir>` 可重复，再加上别的目录里跟踪的文件；
+ * `--artifact <dir>` 可重复，扫描构建产物目录。
  * @param {string[]} argv - 去掉 node 与脚本路径后的参数
- * @returns {{ tracked: boolean, artifacts: string[] }} 扫描范围
+ * @returns {{ tracked: boolean, trackedDirs: string[], artifacts: string[] }} 扫描范围
  */
 export function parseArgs(argv) {
-  const options = { tracked: false, artifacts: [] };
+  const options = { tracked: false, trackedDirs: [], artifacts: [] };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--tracked') options.tracked = true;
-    else if (argv[i] === '--artifact') options.artifacts.push(artifactDir(argv[(i += 1)]));
+    else if (argv[i] === '--tracked-dir') options.trackedDirs.push(directoryOf('--tracked-dir', argv[(i += 1)]));
+    else if (argv[i] === '--artifact') options.artifacts.push(directoryOf('--artifact', argv[(i += 1)]));
     else throw new Error(`未知参数：${argv[i]}`);
   }
-  if (!options.tracked && options.artifacts.length === 0) throw new Error('至少指定 --tracked 或一个 --artifact <dir>');
+  if (!options.tracked && options.trackedDirs.length === 0 && options.artifacts.length === 0)
+    throw new Error('至少指定 --tracked、--tracked-dir <dir> 或 --artifact <dir>');
   return options;
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const cwd = process.cwd();
+  const roots = [...(options.tracked ? [cwd] : []), ...options.trackedDirs.map(dir => path.resolve(cwd, dir))];
   const findings = [
-    ...(options.tracked ? await scanFiles(trackedFiles(cwd)) : []),
+    ...(await scanFiles(roots.flatMap(trackedFiles))),
     ...(await scanArtifacts(options.artifacts.map(dir => path.resolve(cwd, dir))))
   ];
   for (const { file, line, rule, preview } of findings) {
@@ -225,7 +229,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log(`✅ 密钥扫描通过（${options.tracked ? '仓库文件 + ' : ''}${options.artifacts.length} 个产物目录）`);
+  console.log(`✅ 密钥扫描通过（${roots.length > 0 ? '仓库文件 + ' : ''}${options.artifacts.length} 个产物目录）`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

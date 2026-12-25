@@ -106,7 +106,7 @@
       ],
       "options": {
         "cwd": "rx-admin-template",
-        "command": "node scripts/check-secrets.mjs --tracked --artifact ../dist/apps/rx-admin-template-angular --artifact apps/react/dist --artifact apps/vue/dist"
+        "command": "node scripts/check-secrets.mjs --tracked --tracked-dir ../packages/rx-collaboration --artifact ../dist/apps/rx-admin-template-angular --artifact apps/react/dist --artifact apps/vue/dist"
       }
     },
     "secrets-check-tracked": {
@@ -114,10 +114,10 @@
       "cache": false,
       "options": {
         "cwd": "rx-admin-template",
-        "command": "node scripts/check-secrets.mjs --tracked"
+        "command": "node scripts/check-secrets.mjs --tracked --tracked-dir ../packages/rx-collaboration"
       },
       "metadata": {
-        "description": "ADMIN-US-217 AC#3 repository-side secret scan without the artifact half: secret values in the product root's git-tracked files. Needs no build, so it joins `test` and runs on every PR; `secrets-check` adds the three apps' build artifacts (server variable names, server modules bundled into the client) and needs the three builds first"
+        "description": "ADMIN-US-217 AC#3 repository-side secret scan without the artifact half: secret values in the git-tracked files of the product root and of the collaboration package (packages/rx-collaboration). Needs no build, so it joins `test` and runs on every PR; `secrets-check` adds the three apps' build artifacts (server variable names, server modules bundled into the client) and needs the three builds first"
       }
     },
     "local-up": {
@@ -217,7 +217,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ]
@@ -231,7 +231,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ]
@@ -245,7 +245,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ]
@@ -274,7 +274,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ],
@@ -303,7 +303,7 @@
       "dependsOn": [
         "dev-ports",
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ],
@@ -386,7 +386,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         },
         {

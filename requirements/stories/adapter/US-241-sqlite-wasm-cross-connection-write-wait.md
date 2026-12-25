@@ -86,7 +86,7 @@ VFS 的跨连接锁现由适配器实现，协议与锁名不变；等待超时�
 
 - `packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts` — 主线程 IndexedDB 的锁等待配置和类型化错误
 - `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts` — 事务序幕重试
-- `rx-admin-template/packages/collaboration/e2e/validation/v10-worktree.spec.ts` — 两页并发与超时的浏览器验证
+- `rx-admin-template/apps/fullstack-e2e/e2e/validation/v10-worktree.spec.ts` — 两页并发与超时的浏览器验证
 
 ## References
 

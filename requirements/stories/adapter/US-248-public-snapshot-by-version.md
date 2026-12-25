@@ -87,10 +87,10 @@ INVEST 检查清单:
 验收证据：
 
 - AC#1～AC#5、AC#11：`packages/rx-adapter-supabase/src/__tests__/public-snapshot.spec.ts`「公开分区按版本共享快照（US-248）」逐条对应。`pnpm nx run rx-adapter-supabase:test`。
-- AC#6～AC#8：`rx-admin-template/packages/collaboration/src/server/handler.spec.ts`「公开目录的版本清单与共享快照（US-248）」。`pnpm nx run admin-collaboration:test`。
+- AC#6～AC#8：`packages/rx-collaboration/src/server/handler.spec.ts`「公开目录的版本清单与共享快照（US-248）」。`pnpm nx run rx-collaboration:test`。
 - 用户端的读取来源：`rx-admin-template/apps/storefront/src/app/data/catalog-snapshot.spec.ts`；访客库配上它：`storefront.spec.ts`；离线外壳不接管：`offline-shell.spec.ts`。`pnpm nx run rx-admin-template-storefront:test`。
-- AC#9：`rx-admin-template/packages/collaboration/e2e/storefront/catalog.spec.ts`「同步请求预算 · 访客首次打开与重载」。
-- AC#10：`rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`「同步请求预算」。
+- AC#9：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`「同步请求预算 · 访客首次打开与重载」。
+- AC#10：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」。
 
 带日期的运行结果见[验收记录](US-247-evidence.md)。
 
@@ -103,9 +103,9 @@ INVEST 检查清单:
 ## 实现文件
 
 - `packages/rx-adapter-supabase/src/supabase.interface.ts`、`AiaoRxAdapterSupabase.ts` — 选项与读取前的分支
-- `rx-admin-template/packages/collaboration/src/server/catalog-snapshot.ts`、`handler.ts`、`runtime.ts`、`src/messages.ts` — 两个接口、装配与英文词条
+- `packages/rx-collaboration/src/server/catalog-snapshot.ts`、`handler.ts`、`runtime.ts`、`src/messages.ts` — 两个接口、装配与英文词条
 - `rx-admin-template/apps/storefront/src/app/data/catalog-snapshot.ts`、`databases.ts`、`storefront.ts`、`app.config.json`、`app-config.types.ts` — 用户端
-- `rx-admin-template/packages/collaboration/e2e/storefront/catalog.spec.ts`、`checkout.spec.ts` — 请求预算
+- `rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`、`checkout.spec.ts` — 请求预算
 
 ## References
 

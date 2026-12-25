@@ -110,7 +110,7 @@ Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLI
   按本条此前「没有清零」的口径，一轮干净不够：修复之前的完整运行里本就有一部分是干净的，要连续五轮完整运行（不算只重跑失败任务的那种）都没有开库撞锁才算通过：修复之前约四成的完整运行本就干净，连续五轮都干净靠运气的机会约为 0.4⁵，约百分之一；中间任何一轮出现开库撞锁就从零重数。
   提交 `b6434424` 上第五轮完整的 CI（[run 50530814774](https://github.com/aiao-io/aiao/actions/runs/50530814774)）各片全部通过、日志里没有开库撞锁、没有重试，门禁通过：修复之后连续五轮完整运行都没有开库撞锁，达到上面定下的口径。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
-  连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
+  连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
   跨连接的锁（`lock##<库文件>##<种类>`）批下之后没放开的就是漏放的那一把。
 - 第一例的锁记录（PR #11 [run 50280793342](https://github.com/aiao-io/aiao/actions/runs/50280793342) 的 vue-en 1/3，同一条 `conflict-merge.spec.ts:28`，
@@ -121,7 +121,7 @@ Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLI
     此后到中止没有任何一条 `gate` 被本页持有；之前每笔提交的独占 `gate` 都在 1～15 毫秒内批下。
   - 所以挡住它的是本页记录之外的客户端：同源里别的文档或 worker 持有、或排在它前面的 `gate` 请求。记录脚本在 `goto('/login')` 之后才装，
     登录之后又整页导航到 `/dashboard`，登录页那个文档的请求不在记录里；失败时的 `query()` 快照是一分钟之后取的，那时已经没有锁。
-  - 补的诊断：[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts) 在请求被中止的那一刻另抓一份 `navigator.locks.query()`，
+  - 补的诊断：[web-locks.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/support/web-locks.ts) 在请求被中止的那一刻另抓一份 `navigator.locks.query()`，
     把同名锁的持有者与排队者（含 clientId）和本页自己的 clientId 记在那条请求的 `blockers` 上；下一例出现时直接看出是哪个客户端。
 - 第二例（PR #12 [run 50345410942](https://github.com/aiao-io/aiao/actions/runs/50345410942) 的 angular-en 第三片，`terms-walkthrough.spec.ts:93` 开库等不到 `branch-chip`）带上了 `blockers`：
   - 被中止的同样是装触发器那一批 `COMMIT` 的独占 `gate`；本页仍只有一种 `##rx-private-` 后缀。
@@ -193,6 +193,10 @@ AC#6 通过之后，Admin 订单页开库时又报过一次 `database is locked`
   PRAGMA 在各客户端里就地重来，不重建客户端：初始化失败时 `workerOwnership: 'client'` 的 Worker 已被终止，重建会一直等不到答复。
   读恢复标记的错误会被包成 `AiaoRxBackupError`，包过之后消息里认不出是忙，所以不能在外层重试。
   系统迁移拿不到独占锁此前当场放弃，现在用尽退避才抛 `AiaoRxSystemMigrationLockError`。
+- **撞锁重试的总时限**：序幕、`COMMIT` 与开库共用的重试从头到尾最多 8 秒（`BUSY_RETRY_DEADLINE_MS`），每次尝试自己等锁的时间算在内；到时限照退避用尽处理，错误不变。
+  主线程 `idb` 用满 8 次约 4.8 秒，wa-sqlite 单次等 5 秒之后仍会再试一次，都不受影响。桌面宿主自己先等 5 秒（[US-207](US-207-desktop-local-database.md)、
+  [US-210](US-210-tauri-sqlite-local-database.md)），再等一遍装不进时限，约 5 秒就报 `database_busy`；此前 8 次叠加约 43 秒。
+  用例见 [`sqlite-busy.spec.ts`](../../../packages/rx-adapter-sqlite-core/src/__tests__/sqlite-busy.spec.ts)。
 - **复现手法**：用例把第一条匹配的锁请求推迟到等待上限之后再发、且不带请求方的中止信号，等同「请求方放弃之后锁又批下来」；
   门锁与写提示锁推迟到连接空闲之后，下一笔事务开头再取同一把锁，上游的状态覆盖就会把迟到的锁永远漏掉。
   提交时的独占门锁在事务体写完之后才开始推迟，事务串行，下一次独占门锁一定是这笔事务的 `COMMIT`。

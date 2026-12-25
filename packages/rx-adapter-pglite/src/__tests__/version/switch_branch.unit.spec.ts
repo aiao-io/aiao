@@ -30,7 +30,14 @@ vi.mock('../../transaction_pglite_result.js', async importOriginal => {
   };
 });
 
-import { AiaoRxBranch, WorktreeBranchHeldError, WorktreeTableSet, type SwitchBranchOptions } from '@aiao/rx';
+import {
+  AiaoRxBranch,
+  AiaoRxUniqueHandoverError,
+  AiaoRxUniqueViolationError,
+  WorktreeBranchHeldError,
+  WorktreeTableSet,
+  type SwitchBranchOptions
+} from '@aiao/rx';
 import { Todo } from '@aiao/rx-test/entities';
 import { User } from '@aiao/rx-test/shop';
 import { AiaoRxAdapterPGliteError } from '../../pglite.utils.js';
@@ -251,6 +258,15 @@ describe('switch_branch pure unit edges', () => {
       originalError: cause,
       cause
     });
+  });
+
+  it.each([
+    new AiaoRxUniqueViolationError('public', 'Todo', 'title', new Error('duplicate key')),
+    new AiaoRxUniqueHandoverError('public', 'Todo', 'title', ['a'], '表达式索引')
+  ])('唯一值的错误原样抛出，调用方才认得出实体与字段：$name', async rejection => {
+    const adapter = makeAdapter();
+    adapter.query.mockRejectedValue(rejection);
+    await expect(switch_branch(adapter as never, switchOptions('dup'))).rejects.toBe(rejection);
   });
 
   it('prepare 被拒时原样抛出，且一条写都没发过', async () => {

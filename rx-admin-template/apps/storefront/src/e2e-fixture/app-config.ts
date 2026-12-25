@@ -5,7 +5,7 @@ export type { StorefrontConfig, StorefrontLocaleConfig } from '../app/app-config
 
 /**
  * 用例构建里给单页换定时自动同步周期的开关（ADMIN-US-285 AC#3）：全栈用例在载入之前把正整数秒数写进 localStorage 的这个键
- * （`packages/collaboration/e2e/storefront/cart.spec.ts` 的实时通知用例把第二台设备调成 10 分钟，片刻之后出现的改动只能是实时通知
+ * （`apps/fullstack-e2e/e2e/storefront/cart.spec.ts` 的实时通知用例把第二台设备调成 10 分钟，片刻之后出现的改动只能是实时通知
  * 带来的）。页面载入时读一次；正式构建不含本目录。
  */
 export const E2E_SYNC_INTERVAL_KEY = 'storefront-e2e.sync-interval-seconds';

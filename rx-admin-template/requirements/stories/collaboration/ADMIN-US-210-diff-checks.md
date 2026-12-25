@@ -48,7 +48,7 @@ capabilities: [rx:US-312]
 | 7   | 来源提交合法但手工冲突值造成唯一性或引用违规  | 生成候选并重检       | 针对最终结果失败，旧来源检查和批准不能授权该结果               | ✅   |
 | 8   | 检查 C1 的请求迟到返回，PR 已切到 C2          | 接收结果             | 历史可记录 C1 结果，C2 不得被标绿；服务端只认当前候选的检查    | ✅   |
 
-验收证据：records/engine 验证字段差异、唯一性、引用、类型、手工最终结果检查和候选失效；三端浏览器覆盖跨实体级联删除的最终差异、候选检查，以及服务失败保持未通过、按原幂等键恢复检查。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：records/engine 验证字段差异、唯一性、引用、类型、手工最终结果检查和候选失效；三端浏览器覆盖跨实体级联删除的最终差异、候选检查，以及服务失败保持未通过、按原幂等键恢复检查。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -56,9 +56,9 @@ C04 的 candidateId 是最终检查身份；B/S/T 的初步差异只是输入。
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`rx-admin-template/packages/collaboration/src/records.ts`、`src/server/governance.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`packages/rx-collaboration/src/records.ts`、`src/server/governance.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

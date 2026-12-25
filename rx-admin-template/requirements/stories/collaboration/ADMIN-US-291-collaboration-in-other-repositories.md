@@ -74,7 +74,7 @@ capabilities: []
 验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
 
 - AC#1：仓库外空目录里的试装（npm 上的 `@aiao/*` 0.0.31、Node 26、TypeScript 6、vite 8），记录在 [PR #26](https://github.com/aiao-io/aiao/pull/26) 的描述里。没有在浏览器里接着后端运行，也没有在 Linux、Windows 上试装。
-- AC#2：`packages/collaboration/tests/package-manifest.spec.ts`。
+- AC#2：`packages/rx-collaboration/tests/package-manifest.spec.ts`。
 - AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`（README 的示例脚本与自带的脚本跑同一组用例：发布前后交错、脚本答成页面文档、两个版本的页面同时交来、`<base href>`）。
 - AC#4：`session.spec.ts`。
 - AC#5：`runtime.spec.ts`。
@@ -93,7 +93,7 @@ capabilities: []
 
 ## 技术笔记
 
-用法见[协作包 README「装进别的仓库」](../../../packages/collaboration/README.md#装进别的仓库)。
+用法见[协作包 README「装进别的仓库」](../../../../packages/rx-collaboration/README.md#装进别的仓库)。
 
 宿主模式不执行任何平台脚本：重放会把宿主改过的授权函数、分区函数换回平台默认。安装方式记在 `admin_private` 模式的注释里，忘了带 `ADMIN_INSTALL_MODE=host` 时安装会停止，而不是走另一条路径。宿主模式的核对基线是协作包装上之后多出来或改掉的对象，由安装前后两份快照相减得到，与独占一个库时的基线逐项相同。
 
@@ -111,9 +111,9 @@ capabilities: []
 
 ## 实现文件
 
-- `packages/collaboration/scripts/pack.mjs`、`package-manifest.mjs`
-- `packages/collaboration/src/server/install.ts`、`install-check.ts`、`identity.ts`、`runtime.ts`、`team-extension.ts`、`repository.ts`、`bootstrap.ts`、`team-hook-facts.ts`、`schemas.ts`
-- `packages/collaboration/src/team-commands/errors.ts`
-- `packages/collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`、`src/client/account-menu.ts`、`src/client/sign-out-confirm.ts`、`src/auth.ts`、`src/client/elements.ts`、`src/client/labels.ts`、`src/client/push-dialog.ts`、`src/client/audit-text.ts`、`src/client/branch-update-view.ts`
+- `packages/rx-collaboration/scripts/pack.mjs`、`package-manifest.mjs`
+- `packages/rx-collaboration/src/server/install.ts`、`install-check.ts`、`identity.ts`、`runtime.ts`、`team-extension.ts`、`repository.ts`、`bootstrap.ts`、`team-hook-facts.ts`、`schemas.ts`
+- `packages/rx-collaboration/src/team-commands/errors.ts`
+- `packages/rx-collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`、`src/client/account-menu.ts`、`src/client/sign-out-confirm.ts`、`src/auth.ts`、`src/client/elements.ts`、`src/client/labels.ts`、`src/client/push-dialog.ts`、`src/client/audit-text.ts`、`src/client/branch-update-view.ts`
 - `supabase/migrations/202611160001_collaboration.sql`、`202611290001_team_grants.sql`、`202612120279_read_only_projections.sql`、`202612130280_read_policy_verified.sql`、`202612190290_team_member_events.sql`
 - `supabase/install-baseline-host.json`

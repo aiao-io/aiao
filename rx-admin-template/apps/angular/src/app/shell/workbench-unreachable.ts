@@ -1,6 +1,6 @@
+import { mountWorkbenchUnreachable } from '@aiao/rx-collaboration/auth';
 import { afterNextRender, Component, DestroyRef, ElementRef, inject, viewChild, type Type } from '@angular/core';
 import type { DefaultExport } from '@angular/router';
-import { mountWorkbenchUnreachable } from '@rx-admin-template/collaboration/auth';
 import { workbenchShell } from './workbench-shell';
 
 /**

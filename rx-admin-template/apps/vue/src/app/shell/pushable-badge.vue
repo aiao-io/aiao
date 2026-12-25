@@ -4,7 +4,7 @@
  * 「用量与配额」入口上是接近上限的文字标记（ADMIN-US-248）。
  * 在工作台且首次载入完成时才动态挂上（写法同同步部件的宿主），外壳根组件因此不导入内核。与 React、Angular 的同名组件对称。
  */
-import { mountPushableBadge } from '@rx-admin-template/collaboration/auth';
+import { mountPushableBadge } from '@aiao/rx-collaboration/auth';
 import { onMounted, onUnmounted, useTemplateRef } from 'vue';
 import { workbenchShell } from './workbench-shell';
 

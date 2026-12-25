@@ -72,13 +72,13 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
   const data = commit('requirements/generated/package-knowledge.json');
   assert.equal(mode(newer, { NX_HEAD: data }), 'run-many');
   const storefront = commit('rx-admin-template/apps/storefront/src/app/storefront.ts');
-  const spec = commit('rx-admin-template/packages/collaboration/e2e/storefront/two-apps.spec.ts');
-  const flow = commit('rx-admin-template/packages/collaboration/e2e/fullflow/storefront-admin.spec.ts');
+  const spec = commit('rx-admin-template/apps/fullstack-e2e/e2e/storefront/two-apps.spec.ts');
+  const flow = commit('rx-admin-template/apps/fullstack-e2e/e2e/fullflow/storefront-admin.spec.ts');
   assert.deepEqual(scope(data, { NX_HEAD: flow }), { mode: 'affected', admin: 'storefront' });
   assert.equal(scope(storefront, { NX_HEAD: flow, IS_PR: 'true' }).admin, 'storefront');
   assert.equal(scope(spec, { NX_HEAD: flow, REQUESTED_MODE: 'run-many' }).admin, 'all');
   assert.equal(scope(data, { NX_HEAD: flow, NO_PREVIOUS_BUILD: 'true' }).admin, 'all');
-  const helper = commit('rx-admin-template/packages/collaboration/e2e/storefront/support.ts');
+  const helper = commit('rx-admin-template/apps/fullstack-e2e/e2e/storefront/support.ts');
   assert.equal(scope(data, { NX_HEAD: helper }).admin, 'all');
   assert.equal(scope(flow, { NX_HEAD: helper, IS_PR: 'true' }).admin, 'all');
   // 英文一组只在管理端产品源码、翻译资源或带文案的公共 UI 包变动时才跑；内核等改动由中文一组验证
@@ -94,13 +94,13 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
   assert.equal(admin('packages/rx/src/index.ts'), 'no-en');
   assert.equal(admin('rx-admin-template/requirements/roadmap.md'), 'no-en');
   assert.equal(admin('rx-admin-template/apps/react/src/app/app.tsx'), 'all');
-  assert.equal(admin('rx-admin-template/packages/collaboration/src/client/branch-chip.ts'), 'all');
-  assert.equal(admin('rx-admin-template/packages/collaboration/src/server/engine.ts'), 'no-en');
-  assert.equal(admin('rx-admin-template/packages/collaboration/e2e/shell/plain.spec.ts'), 'no-en');
-  assert.equal(admin('rx-admin-template/packages/collaboration/e2e/fullflow/support.ts'), 'no-en');
+  assert.equal(admin('packages/rx-collaboration/src/client/branch-chip.ts'), 'all');
+  assert.equal(admin('packages/rx-collaboration/src/server/engine.ts'), 'no-en');
+  assert.equal(admin('rx-admin-template/apps/fullstack-e2e/e2e/shell/plain.spec.ts'), 'no-en');
+  assert.equal(admin('rx-admin-template/apps/fullstack-e2e/e2e/fullflow/support.ts'), 'no-en');
   assert.equal(
     adminWithContent(
-      'rx-admin-template/packages/collaboration/e2e/shell/bilingual.spec.ts',
+      'rx-admin-template/apps/fullstack-e2e/e2e/shell/bilingual.spec.ts',
       "import { bilingual } from '../support/i18n.js';\ntest('双语', bilingual, async () => undefined);"
     ),
     'all'

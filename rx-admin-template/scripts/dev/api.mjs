@@ -3,7 +3,7 @@
  * 与部署时同一份装配（`collaborationService`），只是环境变量从本地栈的 `deploy/local/.env.local` 拼出：
  * 经网关取公开配置并按 JWKS 验签（与 GoTrue 的签发者一致），以协作专用角色经 transaction 模式的 PgBouncer 连库，
  * 未处理错误脱敏后另发本地错误收集器。只拿到 anon key 与专用角色口令，拿不到超级用户口令、service role key 与 JWT 密钥。
- * 改了协作包的服务端代码要重启 nx dev（命令服务跑的是 `admin-collaboration:build-server` 的产物）。
+ * 改了协作包的服务端代码要重启 nx dev（命令服务跑的是 `rx-collaboration:build-server` 的产物）。
  */
 import { untilStopped } from '@aiao/supabase-dev';
 import { resolve } from 'node:path';
@@ -31,7 +31,7 @@ export function apiEnvironment(secrets) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { collaborationService } = await import('../../packages/collaboration/dist/server/server/start.js');
+  const { collaborationService } = await import('../../../packages/rx-collaboration/dist/server/server/start.js');
   const { server, pool, rules } = collaborationService(apiEnvironment(await loadEnv()));
   untilStopped(() => {
     server.closeAllConnections();

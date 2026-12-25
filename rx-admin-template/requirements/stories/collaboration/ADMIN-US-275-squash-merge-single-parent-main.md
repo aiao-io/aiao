@@ -64,7 +64,7 @@ capabilities: [rx:US-305]
 
 验收证据：
 
-- 浏览器层：三端全栈用例 `packages/collaboration/e2e/shell/squash-merge.spec.ts`，react / angular / vue 三个项目跑同一份文件；带 `@bilingual` 的用例（AC#6、AC#7、AC#8 的用例）另在 react-en / angular-en / vue-en 各跑一遍。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- squash-merge --workers=2`（不带 `--project`，六个项目与三端比对一起跑）。
+- 浏览器层：三端全栈用例 `apps/fullstack-e2e/e2e/shell/squash-merge.spec.ts`，react / angular / vue 三个项目跑同一份文件；带 `@bilingual` 的用例（AC#6、AC#7、AC#8 的用例）另在 react-en / angular-en / vue-en 各跑一遍。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- squash-merge --workers=2`（不带 `--project`，六个项目与三端比对一起跑）。
 - AC#1～AC#5、AC#8、AC#9：同一文件里标题带对应 AC 编号的用例，在真栈上运行。
 - AC#6：用例「升级前写入的合并版本与压缩合并版本同在主干上……（AC#6）」。现行的合并命令只写压缩合并版本，所以用例先经真实的合并命令（一键合并）写出主干版本，再请夹具服务的 `/__legacy-merge`（`scripts/e2e-fixtures.mjs`，实现是 `src/server/legacy-shape-fixture.ts` 的 `rewriteAsLegacyMerge()`，只有本机隔离栈提供，已部署目标没有）把它改写成升级前的形状：种类改回 `merge`、来源分支头补成第二父、复算内容指纹，单元、作者、消息、时间、合并预览标识与它在主干上的位置都不动；随后第二个版本经真实的压缩合并写在它后面。用例核对云端的版本行两种形状并存，管理员的另一台设备首次载入时两者都落地，历史页、版本对比、从旧版本恢复、审计页的合并追溯在两种版本上都照常，停在更早主干头的设备拉取之后两个版本都落地且数据齐全，旧版本的标识、种类与父前后不变。旧形状是改写出来的，不是升级前的服务端写下的；服务端层另有 `src/server/squash-merge.spec.ts` 与 `src/server/read-projections.integration.spec.ts` 的同主题用例。
 - AC#7：用例「丁的分支以合并之前的主干头为起点、已推送，与合并内容有一处同字段修改……（AC#7）」。前置的合并经命令入口完成（送审、批准、合并，与界面同一组命令），丁在界面上建分支、改字段、推送、拉取、点「更新分支」，冲突处理、取消零变化、逐项选择、接替分支以最新主干为起点都走界面。服务端层是 `src/server/squash-merge.spec.ts` 的同主题用例。
@@ -73,7 +73,7 @@ capabilities: [rx:US-305]
 
 - **开工前提：先核实现状。** 2026-12-01 的评审只对照了需求文档：文档写合并版本「以当时主干头为第一父」（D-15），没有在代码里核实服务端现行合并版本是否带第二父，也没有核实哪些读面依赖来源分支从主干可达。开工第一步读协作服务端的合并命令与读取函数，逐项列出：合并版本的父、历史与审计的读取、接替（D-20，以分支起点为准）、↓N 与落后数（C07，按主干版本计）、客户端导入主干版本，结论与改动范围写回本节。
 - **现状核实（2026-12-02）。**
-  - 合并版本的父：服务端合成的合并版本（`packages/collaboration/src/server/governance.ts` 的 `mergeCommit()`）是 `kind: 'merge'`、`parentIds: [主干头, 来源分支头]`，单元是合并预览相对主干头的增量，`candidate_id` 记在版本行上。数据库约束（迁移 `202611180002_exchange_commits.sql`）要求 `merge` 正好两个不同的父、`normal` 正好一个父且 `candidate_id` 为空。
+  - 合并版本的父：服务端合成的合并版本（`packages/rx-collaboration/src/server/governance.ts` 的 `mergeCommit()`）是 `kind: 'merge'`、`parentIds: [主干头, 来源分支头]`，单元是合并预览相对主干头的增量，`candidate_id` 记在版本行上。数据库约束（迁移 `202611180002_exchange_commits.sql`）要求 `merge` 正好两个不同的父、`normal` 正好一个父且 `candidate_id` 为空。
   - 读面：历史、审计、↓N 与落后数都沿第一父（`first_parent` 列）回溯，去掉第二父不受影响。版本下发 `admin_commit_exchange()` 先沿第一父取主线，再经 `parent_ids[2:]` 带出合并进来的分支版本（`side`）；单父之后不再带出分支版本，客户端导入的只有主干上的版本。接替（D-20）使用分支起点。
   - 平台交换格式（`packages/rx-plugin-working-tree/src/working-tree/import-batch.ts` 的 `KIND_RULES`）：`merge` 至少两个父，`normal` 至多一个父、必须有作者与单元。单父的版本若仍标 `merge`，客户端拉取时平台判为 `invalid_parents`。
   - 客户端靠 `kind === 'merge'` 认出合并版本（`client/format.ts` 的 `versionLabel()` 写「合并：〈标题〉」与合并人，`client/history-view.ts` 的图标）。
@@ -90,10 +90,10 @@ capabilities: [rx:US-305]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/server/` —— 合并命令、读取函数（具体文件在核实现状时补齐）
-- `rx-admin-template/supabase/migrations/` —— 涉及数据库函数时新增迁移，不改已发布的迁移
-- `rx-admin-template/packages/collaboration/src/client/` —— 历史、审计与变更请求页的追溯入口，导入主干版本
-- `rx-admin-template/packages/collaboration/e2e/` —— 三端共用的全栈用例
+- `packages/rx-collaboration/src/server/` —— 合并命令、读取函数（具体文件在核实现状时补齐）
+- `packages/rx-collaboration/supabase/migrations/` —— 涉及数据库函数时新增迁移，不改已发布的迁移
+- `packages/rx-collaboration/src/client/` —— 历史、审计与变更请求页的追溯入口，导入主干版本
+- `rx-admin-template/apps/fullstack-e2e/e2e/` —— 三端共用的全栈用例
 
 ## References
 

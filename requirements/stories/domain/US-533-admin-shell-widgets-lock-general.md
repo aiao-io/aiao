@@ -38,7 +38,7 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
   2026-12-11 起关闭动画就是选「无动画」，不再有单独的「启用切换动画」开关，旧偏好里关闭的开关读出来是「无动画」）、顶部进度条、加载遮罩、动态标题；水印（默认取品牌名，可自定义文案）；
   版权信息（公司、链接、年份、ICP）与页脚；Logo（图片地址、是否显示文字）。
 - 全屏切换与刷新。
-- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/packages/collaboration/e2e/`（`app/`、`shell/`）完成组合验收。
+- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/apps/fullstack-e2e/e2e/`（`app/`、`shell/`）完成组合验收。
 
 ### Out of Scope
 
@@ -82,17 +82,17 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
 
 - `packages/rx-admin/src/widgets/`、`src/i18n/` — 锁屏、水印、时区、全屏、部件顺序与外壳文案目录。
 - `packages/rx-admin-{react,vue,angular}/src/widgets/`、`src/lock/`、`src/watermark.*`、`src/layout/footer.*` — 三端部件、锁屏、水印与页脚。
-- `rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts`、`e2e/shell/header-widgets.spec.ts`、`preferences-dock.spec.ts` — 部件、锁屏、语言、水印与页脚的组合验收。
+- `rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts`、`e2e/shell/header-widgets.spec.ts`、`preferences-dock.spec.ts` — 部件、锁屏、语言、水印与页脚的组合验收。
 
 ## 验收证据
 
 - 核心单测：[部件、锁屏、水印、时区](../../../packages/rx-admin/src/__tests__/widgets/widgets.spec.ts)、[外壳装配](../../../packages/rx-admin/src/__tests__/shell/shell.spec.ts)。
 - 三端组件单测：[React 部件与上下文](../../../packages/rx-admin-react/src/__tests__/widgets-context.spec.tsx)和[锁屏](../../../packages/rx-admin-react/src/__tests__/palette-lock.spec.tsx)，
   [Vue](../../../packages/rx-admin-vue/src/__tests__/widgets-context.spec.ts)，[Angular](../../../packages/rx-admin-angular/src/__tests__/widgets-context.spec.ts)。
-- 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（锁屏、忘记密码、语言、水印与页脚、切换动画）、[顶栏部件](../../../rx-admin-template/packages/collaboration/e2e/shell/header-widgets.spec.ts)（排序、隐藏、不可隐藏的部件）与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)。
-- AC#1 极简档：[偏好面板停靠](../../../rx-admin-template/packages/collaboration/e2e/shell/preferences-dock.spec.ts)打开全部平台部件后把窗口收到手机宽度，断言顶栏进入极简档、主题 / 语言 / 时区 / 全屏 / 刷新 / 锁屏收起、部件区不越出顶栏、设置入口能打开偏好。
+- 真实工作台：[外壳验收](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)（锁屏、忘记密码、语言、水印与页脚、切换动画）、[顶栏部件](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/header-widgets.spec.ts)（排序、隐藏、不可隐藏的部件）与 [a11y 走查](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.a11y.spec.ts)。
+- AC#1 极简档：[偏好面板停靠](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/preferences-dock.spec.ts)打开全部平台部件后把窗口收到手机宽度，断言顶栏进入极简档、主题 / 语言 / 时区 / 全屏 / 刷新 / 锁屏收起、部件区不越出顶栏、设置入口能打开偏好。
 - AC#1 拖动中抽屉自动滚动：三端偏好抽屉单测（[React](../../../packages/rx-admin-react/src/__tests__/preferences-drawer.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/preferences-drawer.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/preferences-drawer.spec.ts)）的「拖到第一行之上、指针越出部件区（落在本区块标题上）再放手，照样排到最前」在部件区之外、第一行上方的本区块标题上放下，断言被拖部件排到最前、排序预览收起；
-  [顶栏部件](../../../rx-admin-template/packages/collaboration/e2e/shell/header-widgets.spec.ts)的拖动用例停在第一行上半、中线之上 4px，不贴着行的顶边。
+  [顶栏部件](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/header-widgets.spec.ts)的拖动用例停在第一行上半、中线之上 4px，不贴着行的顶边。
 - AC#3 时区行：三端部件单测断言时区菜单每行写着当地时间与偏移（「09:00 · GMT+9」），并每 30 秒刷新。
 - AC#5 业务数据不受影响：核心 [部件单测](../../../packages/rx-admin/src/__tests__/widgets/widgets.spec.ts)断言忘记密码只删锁屏自己的两个存储键，同一存储里的偏好与应用数据原样保留。
 - AC#7：a11y 走查在开启水印、页脚与全部顶栏部件时扫外壳，另扫锁屏的设置密码与解锁界面、语言与时区菜单。

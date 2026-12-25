@@ -41,7 +41,7 @@ owner 于 2026-11-06 批准把 aiao-enterprise 偏好中心的外观、布局、
 - 偏好面板，五个页签（外观 / 布局 / 快捷键 / 通用 / 拓展）：桌面端宽度下停靠在右侧——外壳根下占据一列的非模态 `<aside>`，界面宽度随之变窄、页面保持可操作，
   这样调整顶栏部件时顶栏的变化实时可见（2026-12-10 产品负责人拍板，见 admin-template 的 D-26 修订）；打开时焦点移到标题，关闭按钮、顶栏偏好按钮（开关）或焦点在面板里按 Esc 关闭；
   移动端宽度下仍是覆盖页面的模态抽屉（ui-sdk 抽屉，`role="dialog"`），Esc、关闭按钮、点击背景关闭。
-- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/packages/collaboration/e2e/`（`app/`、`shell/`）完成组合验收。
+- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/apps/fullstack-e2e/e2e/`（`app/`、`shell/`）完成组合验收。
 
 ### Out of Scope
 
@@ -86,19 +86,19 @@ owner 于 2026-11-06 批准把 aiao-enterprise 偏好中心的外观、布局、
 - `packages/rx-admin/admin.css` — 三端共享的样式契约。
 - `packages/rx-admin-{react,vue,angular}/src/preferences/` — 三端偏好抽屉与控件。
 - `packages/rx-model/src/entity-table/vtable/table-theme.ts` 与 `packages/rx-model-{angular,react,vue}/src/entity-table/` — 表格随主题重绘。
-- `rx-admin-template/apps/{react,angular,vue}/` — 外壳接入、首屏脚本与旧键迁移，`src/styles.css` 启用工作台的主题（含 retro 正文色的对比度修正）；`rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` 与 `e2e/shell/preferences-dock.spec.ts` — 组合验收。
+- `rx-admin-template/apps/{react,angular,vue}/` — 外壳接入、首屏脚本与旧键迁移，`src/styles.css` 启用工作台的主题（含 retro 正文色的对比度修正）；`rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` 与 `e2e/shell/preferences-dock.spec.ts` — 组合验收。
 
 ## 验收证据
 
 - 核心单测：[偏好存储](../../../packages/rx-admin/src/__tests__/preferences/store.spec.ts)、[抽屉视图模型](../../../packages/rx-admin/src/__tests__/preferences/drawer-model.spec.ts)、[schema](../../../packages/rx-admin/src/__tests__/preferences/schema.spec.ts)。
 - 三端组件单测：[React](../../../packages/rx-admin-react/src/__tests__/preferences-drawer.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/preferences-drawer.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/preferences-drawer.spec.ts)，用例标题一一对应。
-- 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（抽屉、主题与 `color-scheme`、首屏内联脚本、跨标签同步、导入导出、外观写入根节点、旧键迁移、刷新保留）与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)（偏好面板的五个页签；工作台启用的每个主题下扫外壳与打开的偏好面板）。
+- 真实工作台：[外壳验收](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)（抽屉、主题与 `color-scheme`、首屏内联脚本、跨标签同步、导入导出、外观写入根节点、旧键迁移、刷新保留）与 [a11y 走查](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.a11y.spec.ts)（偏好面板的五个页签；工作台启用的每个主题下扫外壳与打开的偏好面板）。
 - AC#2 表格随主题重绘：三端实体表格的真实组件单测（[React](../../../packages/rx-model-react/src/__tests__/entity-table/entity-table.real.spec.tsx)、[Vue](../../../packages/rx-model-vue/src/__tests__/entity-table/entity-table.real.spec.ts)、[Angular](../../../packages/rx-model-angular/src/__tests__/entity-table/entity-table/entity-table.component.real.spec.ts)）把根节点切到深色主题后，断言 `updateTheme` 收到按新主题变量生成的深色配色（去掉主题订阅时这条用例失败）；明暗判断与配色换算见 [table-theme](../../../packages/rx-model/src/__tests__/entity-table/vtable/table-theme.spec.ts)。
 - AC#3 默认值变化被采纳：[偏好存储](../../../packages/rx-admin/src/__tests__/preferences/store.spec.ts)「应用调整默认值后重新加载」用例——用户没改过的项跟随新默认值，改过的项保持，存储里仍只有差异。
 - AC#5 半深色：三端布局单测（[React](../../../packages/rx-admin-react/src/__tests__/layout.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/layout.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/layout.spec.ts)）断言浅色主题下侧栏与顶栏带深色主题的 `data-theme`，切到深色主题或关掉开关后去掉。
 - AC#7 主题对比度：工作台启用的主题逐个扫外壳与打开的偏好面板时，retro 下的次要文字（正文色的 70%）对比度只有 3.7。三个工作台的样式（[React](../../../rx-admin-template/apps/react/src/styles.css)、[Angular](../../../rx-admin-template/apps/angular/src/styles.css)、[Vue](../../../rx-admin-template/apps/vue/src/styles.css)）按 daisyUI 的主题定制只压暗 retro 的 `base-content`，色相与彩度不变，次要文字在 base-100 / base-200 上达到 4.5:1 以上。
 - 复验：`pnpm nx run-many -t test --projects=rx-admin,rx-admin-react,rx-admin-vue,rx-admin-angular,rx-model-react,rx-model-vue,rx-model-angular`；完整栈 `ADMIN_E2E_PARITY_FULLFLOW=optional pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/app/admin-shell.spec.ts e2e/app/admin-shell.a11y.spec.ts e2e/shell/preferences-dock.spec.ts`。
-- 停靠面板与顶栏收紧：[偏好面板停靠](../../../rx-admin-template/packages/collaboration/e2e/shell/preferences-dock.spec.ts)（桌面端停靠几何、焦点与 Esc、移动端仍是模态、顶栏按宽度收紧、窄屏弹层不越界）；核心单测 [疏密档](../../../packages/rx-admin/src/__tests__/layout/header-density.spec.ts) 与 [停靠面板的焦点与 Esc](../../../packages/rx-admin/src/__tests__/layout/docked-panel.spec.ts)。
+- 停靠面板与顶栏收紧：[偏好面板停靠](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/preferences-dock.spec.ts)（桌面端停靠几何、焦点与 Esc、移动端仍是模态、顶栏按宽度收紧、窄屏弹层不越界）；核心单测 [疏密档](../../../packages/rx-admin/src/__tests__/layout/header-density.spec.ts) 与 [停靠面板的焦点与 Esc](../../../packages/rx-admin/src/__tests__/layout/docked-panel.spec.ts)。
 
 ## References
 

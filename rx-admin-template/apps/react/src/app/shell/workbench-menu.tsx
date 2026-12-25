@@ -1,6 +1,4 @@
 import type { MenuNode } from '@aiao/rx-admin';
-import type { I18n } from '@aiao/rx-i18n';
-import { useI18n } from '@aiao/rx-i18n-react';
 import {
   deliveredSpaceRoutes,
   filterSpaceMenu,
@@ -12,7 +10,9 @@ import {
   type ShellLocation,
   type SpaceGrants,
   type SpaceMenuGroup
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
+import type { I18n } from '@aiao/rx-i18n';
+import { useI18n } from '@aiao/rx-i18n-react';
 import {
   Bell,
   Boxes,

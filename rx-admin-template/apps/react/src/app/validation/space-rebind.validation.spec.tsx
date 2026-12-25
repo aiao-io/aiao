@@ -18,18 +18,18 @@ import {
   type AiaoRxIdentity,
   type EntityType
 } from '@aiao/rx';
-import { I18nProvider } from '@aiao/rx-i18n-react';
-import { EntityList } from '@aiao/rx-model-react';
-import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { AiaoRxProvider } from '@aiao/rx-react';
-import type { TeamScope } from '@rx-admin-template/collaboration';
+import type { TeamScope } from '@aiao/rx-collaboration';
 import {
   AiaoRxAdapterPGlite,
   grantsSession,
   openTeamDatabase,
   pgliteTeamFactory,
   type TeamDatabase
-} from '@rx-admin-template/collaboration/testing';
+} from '@aiao/rx-collaboration/testing';
+import { I18nProvider } from '@aiao/rx-i18n-react';
+import { EntityList } from '@aiao/rx-model-react';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { AiaoRxProvider } from '@aiao/rx-react';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

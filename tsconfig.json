@@ -325,7 +325,7 @@
       "path": "./rx-admin-template/apps/angular"
     },
     {
-      "path": "./rx-admin-template/packages/collaboration"
+      "path": "./packages/rx-collaboration"
     },
     {
       "path": "./rx-admin-template/apps/storefront"

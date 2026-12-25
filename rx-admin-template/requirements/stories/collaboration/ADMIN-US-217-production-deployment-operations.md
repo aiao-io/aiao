@@ -71,9 +71,9 @@ capabilities: []
 - 本故事排在协作后端收敛之后（[D-09](../../decisions.md#d-09协作后端收敛方向)）：差量提交、拆表与有界命令成本由 [ADMIN-US-218](ADMIN-US-218-delta-commits-bounded-cost.md) 交付，RLS 读取、Broadcast、Presence 与本地 JWT 校验由 [ADMIN-US-219](ADMIN-US-219-supabase-native-read-realtime.md) 交付，只部署 Supabase 的形态由 [ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) 交付。本故事在部署环境中验证它们的预算与保留策略（AC#6），不再在首版整行 JSONB 上治理状态增长。
 - 审计查询入口落地时，同步补 `(team_id, app_id, created_at)` 等对应索引，避免按时间范围全表扫描。
 - 命令入口已对请求头与请求体接收设置超时（10 秒 / 60 秒），慢速客户端无法长期占用连接；连接上限、限流与 TLS 由部署环境负责。
-- 协作 e2e 每次经 `packages/collaboration/scripts/e2e-own-stack.sh` 起一个一次性的隔离 Supabase 栈，`scripts/browser-server.mjs` 直连该栈的数据库（见[协作包 README](../../../packages/collaboration/README.md)）；正式部署必须让 `ADMIN_DATABASE_URL` 指向同一 Supabase 项目数据库。
+- 协作 e2e 每次经 `packages/rx-collaboration/scripts/e2e-own-stack.sh` 起一个一次性的隔离 Supabase 栈，`scripts/browser-server.mjs` 直连该栈的数据库（见[协作包 README](../../../../packages/rx-collaboration/README.md)）；正式部署必须让 `ADMIN_DATABASE_URL` 指向同一 Supabase 项目数据库。
 - 部署事项：
-  - 部署顺序见协作包 README「只部署 Supabase」：迁移 → 用 `nx run admin-collaboration:service-role` 设专用角色口令 → `build-edge` 后 `supabase functions deploy admin-collaboration --no-verify-jwt` → 设函数密钥（`ADMIN_DATABASE_URL` 经 Supavisor 6543 端口、`ADMIN_JWKS_URL`、`ADMIN_JWT_ISSUER`、`ADMIN_ALLOWED_ORIGINS`）→ `bootstrap`（读 `ADMIN_OWNER_DATABASE_URL`）→ 三端静态站点把 `/collaboration-api/*` 改写到函数地址。
+  - 部署顺序见协作包 README「只部署 Supabase」：迁移 → 用 `nx run rx-collaboration:service-role` 设专用角色口令 → `build-edge` 后 `supabase functions deploy admin-collaboration --no-verify-jwt` → 设函数密钥（`ADMIN_DATABASE_URL` 经 Supavisor 6543 端口、`ADMIN_JWKS_URL`、`ADMIN_JWT_ISSUER`、`ADMIN_ALLOWED_ORIGINS`）→ `bootstrap`（读 `ADMIN_OWNER_DATABASE_URL`）→ 三端静态站点把 `/collaboration-api/*` 改写到函数地址。
   - 身份：在项目上启用非对称 JWT 签名密钥；access token 有效期缩短到 10～15 分钟。
   - PostgREST `db-max-rows` 设为 ≥ 500；评估开启 Realtime「只允许私有频道」；监控 `realtime.send` 的 WARNING（它不抛错，靠跳号补齐兜底），确认 `realtime.messages` 的分区清理。
   - Supavisor 连接的 SSL 与 CA 配置；本地是用 PgBouncer 代测 transaction 模式的约束。托管环境的冷启动与 CPU 计量要复测。
@@ -83,7 +83,7 @@ capabilities: []
 
 - 密钥扫描：[check-secrets.mjs](../../../scripts/check-secrets.mjs)、[check-secrets.spec.mjs](../../../scripts/check-secrets.spec.mjs)，目标定义在 [project.json](../../../project.json)。
 - 本地预演：`rx-admin-template/deploy/`（本地栈 compose、发布 / 回滚 / 演练脚本、运维手册 `deploy/README.md`、迁移登记 `deploy/migrations.json`），Nx 目标见产品根 `project.json`（`local-up`、`deploy-local`、`rollback-local`、`e2e-local`、`migration-check`、`failure-drill` 等）。
-- 健康检查与监控：`packages/collaboration/src/server/health.ts`、`monitor.ts`；审计归档：`supabase/migrations/202611180003_audit_archive.sql`、`src/server/audit-archive.ts`；已部署目标的 e2e：`e2e/deployed-*.spec.ts`。
+- 健康检查与监控：`packages/rx-collaboration/src/server/health.ts`、`monitor.ts`；审计归档：`supabase/migrations/202611180003_audit_archive.sql`、`src/server/audit-archive.ts`；已部署目标的 e2e：`e2e/deployed-*.spec.ts`。
 
 ## References
 

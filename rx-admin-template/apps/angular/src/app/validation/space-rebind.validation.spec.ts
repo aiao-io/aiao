@@ -17,6 +17,14 @@ import {
   type AiaoRxIdentity,
   type EntityType
 } from '@aiao/rx';
+import type { TeamScope } from '@aiao/rx-collaboration';
+import {
+  AiaoRxAdapterPGlite,
+  grantsSession,
+  openTeamDatabase,
+  pgliteTeamFactory,
+  type TeamDatabase
+} from '@aiao/rx-collaboration/testing';
 import { provideI18n } from '@aiao/rx-i18n-angular';
 import { EntityListComponent } from '@aiao/rx-model-angular';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
@@ -34,14 +42,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter, RouterOutlet } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import type { TeamScope } from '@rx-admin-template/collaboration';
-import {
-  AiaoRxAdapterPGlite,
-  grantsSession,
-  openTeamDatabase,
-  pgliteTeamFactory,
-  type TeamDatabase
-} from '@rx-admin-template/collaboration/testing';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

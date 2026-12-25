@@ -151,11 +151,11 @@ Admin 模板通用能力：
 ### 2026-11-17 代码评审登记的工程收敛
 
 - 三端领域模块下沉产品私有包（2026-12-24 按代码复核）：登记时列的 `dashboard-model`、`dashboard-activity-query`、`dashboard-activity-source`、`record-search`、`backup-ops`、`workbench-activity-index` 已不在仓库里。`apps/{angular,react,vue}/src/app/` 下仍逐字节相同、同一修复要改三份的模块是：`entities/` 的 `asset-entities`、`catalog-entities`、`collaboration-labels`、`entity-labels`、`entity-registry`、`planning-entities`、`workbench-entities`，`i18n/` 的 `domain-messages`、`page-messages`、`workbench-i18n`，`shell/` 的 `workbench-page-settings`，以及用例替身 `validation/fake-vtable`、`validation/fake-vtable-editors`。`entity-registry`、`workbench-entities` 与 `workbench-i18n` 经各端的 `app-config.ts` 读取 `app.config.json`，下沉前需先设计配置注入，并评估对独立仓库启动模板导出的影响。
-- E2E 表格工具的稳定测试出口：三端共享的全栈用例（`packages/collaboration/e2e/app/app-support.ts` 与 `e2e/shell/`、`e2e/support/` 里的几个文件）读取 VTable 私有内部（`__vtable__`、scenegraph、内部 records），需由 `rx-model` 三端绑定提供公开、对称的测试出口后替换，表格实现重构才不会连带打碎 E2E。
+- E2E 表格工具的稳定测试出口：三端共享的全栈用例（`apps/fullstack-e2e/e2e/app/app-support.ts` 与 `e2e/shell/`、`e2e/support/` 里的几个文件）读取 VTable 私有内部（`__vtable__`、scenegraph、内部 records），需由 `rx-model` 三端绑定提供公开、对称的测试出口后替换，表格实现重构才不会连带打碎 E2E。
 
 ### 代码评审确认成立、待决策后再修的项
 
-以下问题经代码评审确认成立，但修法要先有产品或设计决定，或代价远超当前收益，现版本不修；均不参与当前故事关闭，立项时按 [CONVENTIONS](CONVENTIONS.md) 分配编号。每条写明现状、不修的原因、要先定的口径和必须处理的时机。协作包内的路径相对 `packages/collaboration/`。
+以下问题经代码评审确认成立，但修法要先有产品或设计决定，或代价远超当前收益，现版本不修；均不参与当前故事关闭，立项时按 [CONVENTIONS](CONVENTIONS.md) 分配编号。每条写明现状、不修的原因、要先定的口径和必须处理的时机。协作包内的路径相对 `packages/rx-collaboration/`。
 
 已有故事承接的两条在原处补充，不在这里重复：离线外壳的缓存不淘汰、按资源计时列表清理会误删，见 [ADMIN-US-239](stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md) 的离线资源一段；邀请令牌随待确认请求写进 `sessionStorage`，见 [ADMIN-US-245](stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)「令牌不进本机存储」。
 
@@ -165,7 +165,7 @@ Admin 模板通用能力：
 - **回执指纹含整份冲突选择**。现状：`src/server/engine.ts` 的 `requestFingerprint()` 对候选命令取规范化后的整个命令，冲突选择 `resolutions`（至多一万条，受单个请求体 4 MiB 约束）原样进入回执的指纹列；审计详情已只记条数（`auditDetails()` 的 `resolutionCount`）。回执在私有表、保留 30 天（`receiptRetentionMs`），不随审计发给成员。不修的原因：改存摘要要在引擎里求哈希，协作包的 `sha256Hex()`（`src/server/encoding.ts`）是异步的，而引擎是同步纯函数。先定：在引擎外先算好摘要再传入（改引擎入参），改用 `@aiao/rx` 的同步 `sha256Hex`（协作包已依赖该包），还是保持现状；改口径时保留期内的旧回执怎么比较（按旧口径兼容或一次性迁移），否则部署后重放会被当成换参数复用幂等键。必须处理：回执表在保留期内明显膨胀（大冲突候选被反复提交），或回执需要导出、复制到别处。
 - **数据 PR 视图的全量重绘**。现状：`src/client/pr-view.ts` 的 `recordPicker()` 在每次整块重绘时为目标版本与候选的全部共享记录重建下拉选项；成员上下线、内容加载完成、通知已读都会触发重绘，共享记录上万条时每次重建上万个节点。差异表 `diffTable()` 与三方合并预览同样无条件全量构建。不修的原因：记忆化只能缓解，根治要把下拉换成搜索型或虚拟化列表，属于界面改版；[ADMIN-US-255](stories/collaboration/ADMIN-US-255-readable-diff-conflict-resolution.md) 会改写这几个部件。先定：下拉是否改为搜索型或虚拟化；差异表与合并预览是否像记录表、提交内容一样按需展开。必须处理：团队共享记录到数千条、PR 视图出现可感知卡顿；ADMIN-US-255 改写这几个部件时是一并处理的时机。
 - **在线成员的身份由会话自报**。现状：在线状态是私有频道的 Realtime Presence，载荷由各会话自己上报；`src/client/workspace-feed.ts` 的 `sessionsOf()` 已对 `userId` 做标识字符集校验，但客户端无法核实上报者就是该成员，成员可以把自己显示成另一名成员。在线状态不授予任何权限（[ADMIN-US-215](stories/collaboration/ADMIN-US-215-presence.md) AC#5），界面只显示成员列表里的人。不修的原因：杜绝冒充要由服务端签发或校验在线身份，客户端做不到；目前没有任何决定依赖在线身份。先定：是否需要服务端签发或校验在线身份；需要时，由服务端代为上报，还是签发可在客户端验证的在线身份。必须处理：在线状态开始带问责或决策含义（例如「正在审核」占用、按在线分派），或 [ADMIN-US-265](stories/collaboration/ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) 把在线成员放进顶栏时复评。
-- **资产状态的默认值未本地化**。现状：三端 `apps/{angular,react,vue}/src/app/entities/asset-entities.ts` 中 `Asset.status` 的模型默认值是中文「在用」，英文界面新建资产时表单里显示未翻译的中文，`packages/collaboration/e2e/app/i18n.spec.ts` 断言了这个值。`status` 是自由文本，没有「取值 → 文案」的翻译机制；[ADMIN-US-003](stories/platform/ADMIN-US-003-client-i18n.md) 的边界是只翻译显示名，不改写字段默认值与业务值。不修的原因：本地化要改数据契约，不是界面文案改动。先定：默认值是否本地化；要本地化，就改为语言无关的代码值加展示层翻译（需要取值翻译机制），迁移已落库的「在用」，并同步协作包的 `src/client/team-entities.testing.ts` 与数据模式相关用例。必须处理：模板面向英文用户交付，或接入方反馈默认值语言不一致。
+- **资产状态的默认值未本地化**。现状：三端 `apps/{angular,react,vue}/src/app/entities/asset-entities.ts` 中 `Asset.status` 的模型默认值是中文「在用」，英文界面新建资产时表单里显示未翻译的中文，`apps/fullstack-e2e/e2e/app/i18n.spec.ts` 断言了这个值。`status` 是自由文本，没有「取值 → 文案」的翻译机制；[ADMIN-US-003](stories/platform/ADMIN-US-003-client-i18n.md) 的边界是只翻译显示名，不改写字段默认值与业务值。不修的原因：本地化要改数据契约，不是界面文案改动。先定：默认值是否本地化；要本地化，就改为语言无关的代码值加展示层翻译（需要取值翻译机制），迁移已落库的「在用」，并同步协作包的 `src/client/team-entities.testing.ts` 与数据模式相关用例。必须处理：模板面向英文用户交付，或接入方反馈默认值语言不一致。
 
 ## Angular 与 Vue 的三端补验（D-30）
 

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -103,6 +105,23 @@ test('指向构建产物 .js / .cjs 不报错', () => {
 
 test('没有 exports 字段的包不报错', () => {
   assert.deepEqual(findNonExecutableConditions({ name: '@aiao/demo' }), []);
+});
+
+test('私有包不发布，仓库里的清单不会被装出去：不检查；去掉 private 就照样检查', async () => {
+  const packagesRoot = mkdtempSync(path.join(tmpdir(), 'runtime-conditions-'));
+  try {
+    const write = (name, manifest) => {
+      mkdirSync(path.join(packagesRoot, name));
+      writeFileSync(path.join(packagesRoot, name, 'package.json'), JSON.stringify(manifest));
+    };
+    const exports = { '.': { import: './src/index.ts' } };
+    write('kept-private', { name: '@aiao/kept-private', private: true, exports });
+    write('public', { name: '@aiao/public', exports });
+
+    assert.deepEqual(await auditPackages(packagesRoot), ['@aiao/public:. > import -> ./src/index.ts']);
+  } finally {
+    rmSync(packagesRoot, { recursive: true, force: true });
+  }
 });
 
 test('仓库现状：packages/ 全量通过（回归护栏）', async () => {

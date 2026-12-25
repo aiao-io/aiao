@@ -12,7 +12,7 @@
 
 ## 方法
 
-- 脚本：`packages/collaboration/bench/append-lock.bench.ts`（`pnpm nx run admin-collaboration:benchmark-append-lock`，参数见文件头），负载在 `append-lock-workload.ts`，一次性库在 `append-lock-stack.ts`，统计在 `append-lock-stats.ts`。只由 `vitest.bench.config.mts` 运行，不进 `test` 与 `test-integration`。
+- 脚本：`packages/rx-collaboration/bench/append-lock.bench.ts`（`pnpm nx run rx-collaboration:benchmark-append-lock`，参数见文件头），负载在 `append-lock-workload.ts`，一次性库在 `append-lock-stack.ts`，统计在 `append-lock-stats.ts`。只由 `vitest.bench.config.mts` 运行，不进 `test` 与 `test-integration`。
 - 库：`startTestDatabase()` 起的 `supabase/postgres:17.6.1.136` 容器，经安装清单先装平台的日志同步 SQL、再装全部产品迁移（与集成用例相同）。平台 SQL 与产品迁移不改；为了让闭环客户端不被按账号的限流挡住，把购物车每分钟写入次数、待处理订单数与 24 小时下单次数的上限调到足够大（夹具同样会调）。
 - 被测的写入都走产品真实的入口，以 PostgREST 的事务形态扮演登录用户（开事务并写入令牌声明一次往返、执行一次、提交一次）：
   - `cart`：`rx_mutations(p_skip_sync => true, p_receipts => true)`，载荷同 `storefront-cart.integration.spec.ts`，改数量为主，每五次里删一行、下一次再加回来；
@@ -87,9 +87,9 @@
 ## 复验
 
 ```bash
-pnpm nx run admin-collaboration:benchmark-append-lock
+pnpm nx run rx-collaboration:benchmark-append-lock
 # 只跑部分档位、改采样间隔或发布节奏，例如：
-BENCH_LEVELS=4,16 BENCH_SOLO_MS=0 BENCH_SAMPLE_INTERVAL_MS=0 pnpm nx run admin-collaboration:benchmark-append-lock
+BENCH_LEVELS=4,16 BENCH_SOLO_MS=0 BENCH_SAMPLE_INTERVAL_MS=0 pnpm nx run rx-collaboration:benchmark-append-lock
 ```
 
 结果写在协作包的 `test-output/append-lock/`（`BENCH_OUT` 可改），每档一行总览与每类明细打印在输出里。要在空闲的机器上跑：别的进程占着 CPU 时，Docker 虚拟机分到的时间片不够，各档数字会成倍变差。

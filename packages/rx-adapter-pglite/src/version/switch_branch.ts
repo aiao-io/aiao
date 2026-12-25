@@ -3,6 +3,8 @@ import {
   AiaoRxBranch,
   AiaoRxEntityLocalUpdatedEventData,
   AiaoRxError,
+  AiaoRxUniqueHandoverError,
+  AiaoRxUniqueViolationError,
   EntityLocalUpdatedEvent,
   EntityMetadata,
   EntityType,
@@ -366,6 +368,8 @@ export const switch_branch = async (
     // 包进 AiaoRxAdapterPGliteError 会把类型抹平成「适配器出错」，`instanceof WorkingTreeDirtyError`
     // 这类判断随之全部失效——而这条路径上一行都没动过，本来就不是适配器的故障。
     // 目标分支被可写检出位持有同理。
+    // 唯一值真的重复、或换手排不开，说的是数据而不是适配器：调用方要按实体与字段提示用户。
+    if (cause instanceof AiaoRxUniqueViolationError || cause instanceof AiaoRxUniqueHandoverError) throw cause;
     // 落盘失败也原样抛：分支已经切过去了，包成「switch branch failed」会丢掉错误码、把它说成没切成。
     // 写不进去被拒绝同理：调用方靠错误码知道腾出空间再切一次就行。
     if (preflightRejected || cause instanceof WorktreeBranchHeldError) throw cause;

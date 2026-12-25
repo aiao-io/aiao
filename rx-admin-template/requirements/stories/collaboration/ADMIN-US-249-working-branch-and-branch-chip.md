@@ -27,7 +27,7 @@ capabilities: [rx:US-306, rx:US-308, rx:US-314, rx:US-545]
 - **D-25、D-26 改写（2026-12-01）**：分支芯片（`branch-chip`，不改名）在根 [US-545](../../../../requirements/stories/domain/US-545-admin-layout-status-bar-slot.md)（AdminLayout 底部状态栏插槽，[ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 缺口 23）交付之后改挂状态栏左侧；芯片、下拉与 testid 不变，只换挂载点，是阶段 D（AC#26）：状态栏插槽已随平台实现提供（根 US-545 仍在平台侧验收），芯片与状态标识已改挂，阶段 D 已准入，AC#26 是当前承诺。状态栏左侧是分支芯片（分支菜单）与「未推送 n 项，只存在于此设备」（ADMIN-US-234），右侧是数据库连接点与状态标识 `sync-status`（在线、离线、同步中、会话已过期），上次检查时间不常驻、悬停状态标识时才显示（连接点从左侧移来、上次检查时间改悬停显示，是 2026-12-10 拍板的 [D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 修订），由 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md) 同批改挂，AC#26 一并断言左右两部分。芯片的下拉即 D-26 所称的分支菜单，菜单里加入条件主动作的位置：送审、请求合并、合并到主干的入口、条件与命令由 [ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md) 交付并挂进来（与「我的修改」页同一判定）。删去「直接推送空间里有合并权的成员保存后停在主干位置」的例外：[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付，保存第一条修改一律得到分支，上下文条在主干位置不出现。没有空间切换器，进入工作台即确定位置；「空间」读作工作台。依据 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 1，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。与 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-238](ADMIN-US-238-team-space-entity-pages.md)、[ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)、[ADMIN-US-229](ADMIN-US-229-explicit-push.md)、[ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md) 同批交付。
 - 承接的旧验收：ADMIN-US-205 AC#2、AC#4、AC#7；ADMIN-US-221 AC#6。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
-- 现状：改数据之前必须先联网建任务（协作包 `rx-admin-template/packages/collaboration/src/`，本节路径同此前缀）。有编辑权的成员在工作区左栏「我的任务」里填「任务名称」、点「新建任务」（`client/workspace-view.ts` 的 `tasksPanel()`）；`client/controller.ts` 的 `createTask()` 先向服务端发 `task` 命令，服务端要求起点等于当时的主干头（`server/tasks.ts`），成功后 `openTask()` 才在本机库里建分支并切过去（`client/team-tasks.ts` 的 `prepare()`、`createTaskBranch()`）。没有打开任务时没有可写的位置；离线不能新建。
+- 现状：改数据之前必须先联网建任务（协作包 `packages/rx-collaboration/src/`，本节路径同此前缀）。有编辑权的成员在工作区左栏「我的任务」里填「任务名称」、点「新建任务」（`client/workspace-view.ts` 的 `tasksPanel()`）；`client/controller.ts` 的 `createTask()` 先向服务端发 `task` 命令，服务端要求起点等于当时的主干头（`server/tasks.ts`），成功后 `openTask()` 才在本机库里建分支并切过去（`client/team-tasks.ts` 的 `prepare()`、`createTaskBranch()`）。没有打开任务时没有可写的位置；离线不能新建。
 - 现状：只有协作页知道我在哪。位置写在任务状态条里（`client/task-view.ts`：「任务：名称」加三种状态之一），离开协作页后外壳上看不到；任务列表不带状态，已合并的任务仍排在列表里、仍可打开；刷新后回到团队选择页，要重新选团队、再点开任务（`controller.ts` 的 `adoptIdentity()` 只读出可访问的团队，不恢复上次的任务）。
 - 规则依据：[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-16（所有成员常驻主干头上的一条工作分支，保存第一条修改时得名；直接推送空间的例外由 D-25 删去）；[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中 C09 的「分支与所有者」「状态与转换」、C07 计量第 5 条（「未推送 n」「落后 n」的口径）与 C07 词汇末条（「仅在此设备」只作分支的状态词，有未推送修改的标识写「未推送 n 项，只存在于此设备」）。计划「体验原则」第 4 条要求位置用文字常驻标明，不只靠颜色。
 - 与相邻故事的分工：实体页与页面上方的上下文区由 ADMIN-US-238 交付，本故事用芯片取代其中的任务面板与任务状态条的状态行（上下文条不再交付，见 D-28、D-35）；云端登记推迟到第一次推送，由 ADMIN-US-229 交付；拉取之后工作分支怎样跟上由 ADMIN-US-230 交付；切换期间的跨标签页锁、遮罩与清撤销栈由 ADMIN-US-250 交付，跨标签页的行为由 250 的 AC 验收，本故事的 AC 只在单个标签页里断言；已登记分支上的「带到新分支」由 [ADMIN-US-273](ADMIN-US-273-carry-pushed-branch-changes-to-new-branch.md) 交付。
@@ -108,14 +108,14 @@ AC 按交付阶段排列：AC#1～AC#11 属阶段 A，AC#12～AC#19 属阶段 B�
 
 验收证据（全部 AC 的浏览器用例已在三端、中文与英文共六个项目运行通过）：
 
-- 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- working-branch.spec branch-menu.spec branch-guards.spec status-bar.spec`（不带 `--project` 即三端各中英文）；单测 `pnpm nx test admin-collaboration`。
+- 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- working-branch.spec branch-menu.spec branch-guards.spec status-bar.spec`（不带 `--project` 即三端各中英文）；单测 `pnpm nx test rx-collaboration`。
 - 位置模型与本机分支记录：`src/client/task-ledger.spec.ts`（每条分支一个键、两个标签页交错改写不互盖）；`src/client/team-tasks.spec.ts` 的「位置模型」一组（主干头上建未命名工作分支、保存即得名与重名加序号、新建本机分支、记录缺失时找回、未命名记录指向不存在的分支时删除、修改清零、未登记分支第一次推送带登记信息）；`src/client/controller.spec.ts`（进入空间停在位置上、保存即得名不发命令、新建分支只在本机、修改清零、没有编辑权只停在主干）。
 - 芯片：`src/client/branch-chip.spec.ts`、`src/client/sync-workbench.spec.ts` 的「快照的 branch」、`src/client/sync-slot.spec.ts`（芯片在同步组之前）。
 - 阶段 B、C 的单测（下拉、切换、改名、新建分支）：`src/client/branch-chip.spec.ts` 的「芯片下拉」一组；`src/client/team-tasks.spec.ts` 的改名、回到主干、带到新分支；`src/client/controller.spec.ts` 的「芯片下拉」「新建分支」。
-- 浏览器用例，位置：`packages/collaboration/e2e/shell/working-branch.spec.ts`（AC#1～AC#11、AC#20、AC#21、AC#22、AC#24、AC#25：窄屏 760 像素、改名的三种拦截、两种放弃修改、撤销、两个注入、三项修改的新建分支）；`packages/collaboration/e2e/shell/branch-menu.spec.ts`（AC#12、AC#13 四条分支与键盘切换，AC#14 取回要先拉取，AC#15 的两种情形，AC#16 五十一条分支，AC#18 推送进行中）；`packages/collaboration/e2e/shell/branch-guards.spec.ts`（AC#19 未保存输入拦截，AC#17）；`packages/collaboration/e2e/shell/status-bar.spec.ts`（AC#26 的芯片部分）。
+- 浏览器用例，位置：`apps/fullstack-e2e/e2e/shell/working-branch.spec.ts`（AC#1～AC#11、AC#20、AC#21、AC#22、AC#24、AC#25：窄屏 760 像素、改名的三种拦截、两种放弃修改、撤销、两个注入、三项修改的新建分支）；`apps/fullstack-e2e/e2e/shell/branch-menu.spec.ts`（AC#12、AC#13 四条分支与键盘切换，AC#14 取回要先拉取，AC#15 的两种情形，AC#16 五十一条分支，AC#18 推送进行中）；`apps/fullstack-e2e/e2e/shell/branch-guards.spec.ts`（AC#19 未保存输入拦截，AC#17）；`apps/fullstack-e2e/e2e/shell/status-bar.spec.ts`（AC#26 的芯片部分）。
 - 注入方式：AC#8 用内核的测试注入点 `save-written`（`src/client/test-points.ts`，单测在 `src/client/team-tasks.spec.ts`）；AC#9 在用例里直接删本机分支记录的键；AC#18 在页面上扣住上传命令的回应，不用内核注入点；AC#15 的第一种情形（取回途中断网）在页面上让下发的读取函数断线，第二种情形（切到乙时平台拒绝切换）用内核的测试注入点 `switch-branch`（`src/client/test-points.ts`，挂在 `src/client/team-tasks.ts` 的 `prepare()` 调平台切换分支之前，页面不挂就立即继续，与 `save-written` 同一机制；单测在 `src/client/team-tasks.spec.ts`），用例注入抛错后断言停在切换前的位置、列表是原位置的数据、页面写明可读原因、本机分支记录逐键不变，撤去注入后再选一次切换成功。放弃修改的入口已迁到「我的修改」页（ADMIN-US-231），AC#5、AC#6 的用例经该页操作，断言不变。
 - AC#15 的实现修正：取回此设备没有的分支时下载中断，原先编辑页被卸掉、位置丢失（芯片消失），现在重挂切换前的位置、本机记录不变（`src/client/controller.ts` 的 `openTask()` 与 `restorePosition()`，单测 `src/client/controller.spec.ts` 的「下发失败时回到取回之前的位置」）。
-- AC#23 由 [ADMIN-US-273](ADMIN-US-273-carry-pushed-branch-changes-to-new-branch.md) 接替：已推送分支上「把这些修改带到新分支」不再停用，内核先做三方判定，整组带得走才带，带不走时对话框逐项写明原因（`branch-carry-problem`）；只在有已存成、尚未确认上传的版本时停用并写明原因。249 的停用断言随之改写（`src/client/branch-chip.spec.ts`、`src/client/controller.spec.ts`），三端浏览器用例在 `packages/collaboration/e2e/shell/carry-branch.spec.ts`；本行预期结果已按 273 改写，证据即 `carry-branch.spec.ts`。
+- AC#23 由 [ADMIN-US-273](ADMIN-US-273-carry-pushed-branch-changes-to-new-branch.md) 接替：已推送分支上「把这些修改带到新分支」不再停用，内核先做三方判定，整组带得走才带，带不走时对话框逐项写明原因（`branch-carry-problem`）；只在有已存成、尚未确认上传的版本时停用并写明原因。249 的停用断言随之改写（`src/client/branch-chip.spec.ts`、`src/client/controller.spec.ts`），三端浏览器用例在 `apps/fullstack-e2e/e2e/shell/carry-branch.spec.ts`；本行预期结果已按 273 改写，证据即 `carry-branch.spec.ts`。
 - 拉取主干（ADMIN-US-230 的落地部分，阶段 1 出口依赖它）：`src/client/team-tasks.spec.ts` 的「拉取主干」、`src/client/sync-workbench.spec.ts` 的拉取结果。
 - AC#17：按 D-29 归属改写后（推送停用的原因与出路归 ADMIN-US-235 AC#8，拉取后的搬迁与去向归 AC#3、AC#4），`branch-guards.spec.ts` 的「分支的变更请求被别人合并……（AC#17……）」即为本条全部内容（芯片标已合并、分支菜单里的上下文说明、乙仍可切换并留着「另存为新分支…」、切到主干再切回修改仍在），三端中英文复跑通过，三端对照一致。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- shell/branch-guards.spec.ts`。AC#26 产品已定：「未推送 n 项，只存在于此设备」的标识归 ADMIN-US-234，本条不含它，状态标识 `sync-status` 的四种状态在状态栏里的断言在 `sync-group.spec.ts`，三种布局与两种宽度的状态栏在 `status-bar.spec.ts`。验证层级：全部 AC 都是三端浏览器用例，跑在 ADMIN-US-225 的全栈基座上；「没有向云端发出命令」由同一用例的网络断言给出；AC#11 的直接调用另有服务端集成用例（`server/engine.spec.ts`）。
 
@@ -132,7 +132,7 @@ A、B、C、D 四个阶段都是当前承诺，可以分开合入，每个阶段
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
 
 **位置模型（D-16、C09）**
 
@@ -141,7 +141,7 @@ A、B、C、D 四个阶段都是当前承诺，可以分开合入，每个阶段
 - 记录缺失时的找回（AC#9）：激活的是一条本机记录不认识的平台分支（记录被清掉或损坏、建分支中途被打断）时，读它的 `status()`。有工作树条目，就按平台分支 ID 补一条记录并留在这条分支上，不切走、不放弃、不推送：云端标识取自分支 ID（`taskBranchId()` 的形状是 `task/<云端标识>/<随机后缀>`）；在线读到的空间页投影里有这个标识的记为已登记，名称与状态取投影；没有的记为仅在此设备，名称「找回的修改」，来源为系统起名。离线时先按仅在此设备显示，联网读到投影后再按上一句改。没有工作树条目的不找回，原平台分支留在库里、不删除，按下一条新建工作分支。只有已存成、未上传的版本而没有工作树条目的平台分支，记录缺失后不再列出，版本仍在本机库里。
 - 仍没有位置的（此设备首次进入，或上一条没有找回），在本机主干头建一条未命名的工作分支并切过去。只读成员同样处理。
 - 建工作分支沿用今天打开任务的三步，只是不再先登记：`switchBranch(sharedBranchId)` → `tree.createBranchFromCommit(平台分支 ID, 本机主干头)` → `switchBranch(平台分支 ID)`。`createBranchFromCommit()` 只接受当前分支历史里的版本，所以必须先切到主干镜像。三步都在 ADMIN-US-250 的独占段内执行，本机记录先于三步写入（未命名、带平台分支 ID）：中途被打断时，下次进入发现记录指向的平台分支不存在，就删掉这条未命名记录；平台分支已建好、没有内容的，按下一条删除。平台分支 ID 沿用 `taskBranchId()` 的形状。
-- 回到「主干」位置时复用未命名分支（ADMIN-US-226 的 V2 不通过，见[阶段 0 技术验证记录](../../plans/sync-workbench-validation-verification.md)：万级数据下每次重建超出预算）：没有修改也没有版本的未命名分支留着复用，它的起点不是当前本机主干头时，在拉取时以新的本机主干头重建（建新的、切过去、旧的用 `versionManager.removeBranch()` 删除；它拒绝删除激活的、被工作树持有的、有子分支的分支）。已登记或带修改的分支不删。ADMIN-US-230「跟上」时的重建用同一个函数。
+- 回到「主干」位置时复用未命名分支（ADMIN-US-226 的 V2 不通过，见[阶段 0 技术验证记录](../../plans/sync-workbench-validation-verification.md)：万级数据下每次重建超出预算）：没有修改也没有版本的未命名分支留着复用，它的起点不是当前本机主干头时，在拉取时以新的本机主干头重建（建新的、切过去、旧的用 `versionManager.removeBranch()` 删除；它拒绝删除激活的、被工作树持有的、有子分支的分支）。已登记或带修改的分支不删：保存之后、得名之前就切走的未命名分支带着修改，回到「主干」时停回它上面、由界面补上名称，起点落后也不换掉（`src/client/controller.spec.ts` 的「在「主干」位置上保存之后、得名之前就切走……（ADMIN-US-249）」）。新建分支没有建成时停回原来的分支（同文件的「新建分支没有建成（另一个标签页占着、读库出错）：……（ADMIN-US-249、ADMIN-US-250 AC#5）」）。ADMIN-US-230「跟上」时的重建用同一个函数。
 
 **本机分支记录**
 
@@ -223,13 +223,13 @@ A、B、C、D 四个阶段都是当前承诺，可以分开合入，每个阶段
 
 1. 检查未保存输入，被拦下时调用 ADMIN-US-238 登记的定位函数（AC#19）。
 2. 进入 ADMIN-US-250 的独占段（跨标签页锁加遮罩）。
-3. 记下当前分支的未推送条数。
+3. 记下当前分支的未推送条数：在独占段里直接读库，不用界面手上的数（ADMIN-US-234）。
 4. 卸载实体页，`switchBranch(目标平台分支)`，再按新位置重挂。今天 `client/mount.ts` 的 `syncEditor()` 就是先卸载编辑界面、切好分支再渲染；空间布局以「库实例加当前平台分支」为键重建页面出口，筛选与排序状态不带过去。
 5. 清撤销栈（ADMIN-US-250），重算计数，通知其他标签页，退出独占段。
 
 - 切换不要求当前分支干净：工作树属于分支，切回来原样还在（`TeamDatabase.switchBranch()` 的现有约定）。
 - 本页有推送或拉取在进行时（内核的 `running`），切换、新建与改名停用并写明原因（AC#18）。
-- 切换或取回失败（平台拒绝、下载中断）：回到切换前的位置，重挂实体页，提示可读原因；本机记录不改（AC#15）。目标分支的版本图损坏时平台抛稳定错误码，处置归 ADMIN-US-236。
+- 切换或取回失败（平台拒绝、下载中断）：回到切换前的位置，重挂实体页，提示可读原因；本机记录除第 3 步记下的条数外不改（AC#15）。目标分支的版本图损坏时平台抛稳定错误码，处置归 ADMIN-US-236。
 - 取回此设备没有的分支：走今天跨设备续作的路径 `TeamTasks.prepare()` → `createTaskBranch()`（在起点建分支、导入云端版本，版本标识与作者与云端一致，承接 ADMIN-US-206 AC#2 的行为）。需要下载，离线时该项停用。
 - 取回不导入主干。今天 `createTaskBranch()` 先把主干镜像整个拉到云端头再建分支，这一步绕过了 ADMIN-US-230 的落地与计数（C07 显式边界），删除。改为在同一个独占段里切到主干镜像后，用平台已有的 `workingTree.checkBranchFromCommit(起点)` 判断起点在不在本机主干历史里（`TeamWorkingTree` 补上这个成员；平台的这类读取只看当前分支，所以只能在点选之后判断，不能在渲染下拉时判断）：在，就在起点建分支并导入该分支的云端版本；不在（分支是另一台设备从更新的主干建的），切回原位置、零变化，写明要先拉取几个主干版本（数字取 ADMIN-US-230 读取函数的主干部分）并给出拉取入口（AC#14）。
 
@@ -252,7 +252,7 @@ A、B、C、D 四个阶段都是当前承诺，可以分开合入，每个阶段
 
 **用例迁移**
 
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` 的 `createTask` 助手改为「直接保存，必要时改名」，`data-task-state` 的断言改到 `branch-chip`；登记进 ADMIN-US-228 的迁移清单。
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` 的 `createTask` 助手改为「直接保存，必要时改名」，`data-task-state` 的断言改到 `branch-chip`；登记进 ADMIN-US-228 的迁移清单。
 
 **需在 ADMIN-US-226 验证**
 
@@ -266,24 +266,24 @@ A、B、C、D 四个阶段都是当前承诺，可以分开合入，每个阶段
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 进入空间时确定位置、记录缺失时的找回并建工作分支；切换、新建、仅在此设备分支的带走与取回；`prepare()`、`createTaskBranch()` 改为「取回此设备没有的分支」
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 改为每条分支一个键；条目增加名称来源、建分支时间、未推送条数、落后数与最近一次的状态；允许未命名条目
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `createTask()` 不再先登记；`openTask()` 改为切换分支；交出分支列表与状态推导
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamDatabase` 增加删除平台分支的出口（`versionManager.removeBranch()`）与 `pushableCount$` 的订阅出口
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 填充快照的 `branch` 键；写入后回调与 `pushableCount$` 发出后做得名与清零的判定
-- `rx-admin-template/packages/collaboration/src/client/branch-chip.ts`（新增）—— `mountBranchChip`：芯片、下拉、新建与改名对话框
-- ~~`rx-admin-template/packages/collaboration/src/client/branch-context.ts`~~ —— 上下文条（D-35 删除）
-- `rx-admin-template/packages/collaboration/src/client/branch-state.ts`（新增）—— 状态推导、默认名称与下拉排序，纯函数
-- `rx-admin-template/packages/collaboration/src/client/workspace-view.ts` —— 删除 `tasksPanel()` 里的新建任务与任务列表
-- `rx-admin-template/packages/collaboration/src/client/task-view.ts` —— 删除状态行与 `data-task-state`
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 不再渲染任务面板；上下文区改由上下文条使用
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 芯片、下拉与对话框的中英文词条
-- `rx-admin-template/packages/collaboration/src/auth.ts` —— 轻量入口增加芯片宿主要用的登记点，不引入内核
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 进入空间时确定位置、记录缺失时的找回并建工作分支；切换、新建、仅在此设备分支的带走与取回；`prepare()`、`createTaskBranch()` 改为「取回此设备没有的分支」
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 改为每条分支一个键；条目增加名称来源、建分支时间、未推送条数、落后数与最近一次的状态；允许未命名条目
+- `packages/rx-collaboration/src/client/controller.ts` —— `createTask()` 不再先登记；`openTask()` 改为切换分支；交出分支列表与状态推导
+- `packages/rx-collaboration/src/client/team-database.ts` —— `TeamDatabase` 增加删除平台分支的出口（`versionManager.removeBranch()`）与 `pushableCount$` 的订阅出口
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 填充快照的 `branch` 键；写入后回调与 `pushableCount$` 发出后做得名与清零的判定
+- `packages/rx-collaboration/src/client/branch-chip.ts`（新增）—— `mountBranchChip`：芯片、下拉、新建与改名对话框
+- ~~`packages/rx-collaboration/src/client/branch-context.ts`~~ —— 上下文条（D-35 删除）
+- `packages/rx-collaboration/src/client/branch-state.ts`（新增）—— 状态推导、默认名称与下拉排序，纯函数
+- `packages/rx-collaboration/src/client/workspace-view.ts` —— 删除 `tasksPanel()` 里的新建任务与任务列表
+- `packages/rx-collaboration/src/client/task-view.ts` —— 删除状态行与 `data-task-state`
+- `packages/rx-collaboration/src/client/mount.ts` —— 不再渲染任务面板；上下文区改由上下文条使用
+- `packages/rx-collaboration/src/messages.ts` —— 芯片、下拉与对话框的中英文词条
+- `packages/rx-collaboration/src/auth.ts` —— 轻量入口增加芯片宿主要用的登记点，不引入内核
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 各新增芯片宿主组件；ADMIN-US-237 在这里新增的空间布局改为以「库实例加当前平台分支」为键重建页面出口
 - `rx-admin-template/apps/react/src/app/app.tsx`、`rx-admin-template/apps/angular/src/app/app.ts`、`rx-admin-template/apps/vue/src/app/app-layout.vue` —— 原把芯片挂到 `headerStart`，状态栏插槽提供之后已改挂状态栏左侧扩展位（阶段 D）
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 位置确定、找回、得名、清零（含撤销到 0）、切换、新建与带走
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.spec.ts` —— 新字段与未命名条目；两个页面交错写入不同分支的条目不丢
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— `createTask` 助手与状态断言迁移，补芯片与切换用例
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 位置确定、找回、得名、清零（含撤销到 0）、切换、新建与带走
+- `packages/rx-collaboration/src/client/task-ledger.spec.ts` —— 新字段与未命名条目；两个页面交错写入不同分支的条目不丢
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— `createTask` 助手与状态断言迁移，补芯片与切换用例
 
 ## References
 

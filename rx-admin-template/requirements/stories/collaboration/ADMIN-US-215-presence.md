@@ -46,7 +46,7 @@ capabilities: []
 
 接替注记（D-23，去向与证据入口以[旧 AC 连续性对照表](../../ac-continuity.md#admin-us-215-在线成员与当前查看状态)为准）：AC#1 的入口位置（变更请求页页眉，D-26）与在线人数、头像由 [ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) AC#5 接替，位置按路由上报；位置里的所在分支由 [ADMIN-US-254](ADMIN-US-254-team-branches-transfer.md) AC#2 承接。在线成员只对工作台成员可见、记录上下文照常显示保留。AC#2～AC#6 不变。
 
-验收证据：在线状态是私有频道的 Realtime Presence（ADMIN-US-219）：关闭页面或退出即时移除，网络中断时由 Realtime 空闲超时移除（自托管栈实测约 60 秒），撤权即时移除并锁定被撤成员；三端 e2e「Presence 显示在线成员…不写数据库」与撤权用例覆盖（#1～#5）。三端顺序审批场景验证实际在线成员，双团队场景验证旧团队在线信息不进入新团队；权限矩阵验证 Presence 不授予编辑或合并权限。复验：`pnpm nx run admin-collaboration:test` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：在线状态是私有频道的 Realtime Presence（ADMIN-US-219）：关闭页面或退出即时移除，网络中断时由 Realtime 空闲超时移除（自托管栈实测约 60 秒），撤权即时移除并锁定被撤成员；三端 e2e「Presence 显示在线成员…不写数据库」与撤权用例覆盖（#1～#5）。三端顺序审批场景验证实际在线成员，双团队场景验证旧团队在线信息不进入新团队；权限矩阵验证 Presence 不授予编辑或合并权限。复验：`pnpm nx run rx-collaboration:test` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -54,9 +54,9 @@ Presence 数据应使用短生命周期 Realtime channel 或等价临时存储�
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口（在线状态走私有频道的 Realtime Presence，见 ADMIN-US-219）：`rx-admin-template/packages/collaboration/src/client/workspace-feed.ts`（频道订阅与在线成员载荷 `sessionsOf()`）、`src/client/controller.ts`（`trackPresence()` 上报当前查看位置）、`src/client/mount.ts`（只在 PR 分区里按变化上报）、`src/client/chrome.ts`（在线成员下拉 `presence()`）。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口（在线状态走私有频道的 Realtime Presence，见 ADMIN-US-219）：`packages/rx-collaboration/src/client/workspace-feed.ts`（频道订阅与在线成员载荷 `sessionsOf()`）、`src/client/controller.ts`（`trackPresence()` 上报当前查看位置）、`src/client/mount.ts`（只在 PR 分区里按变化上报）、`src/client/chrome.ts`（在线成员下拉 `presence()`）。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

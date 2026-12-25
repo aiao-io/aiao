@@ -35,7 +35,7 @@ capabilities: [rx:US-306, rx:US-307, rx:US-308, rx:US-320, rx:US-314]
 - **D-25、D-26 改写（2026-12-01）**：删去直接推送版本的呈现（「〈推送说明〉 · 直接推送」、`implicit` 标记与待拉取读取函数的替换），主干上的版本一律写作「合并：〈变更请求标题〉」、只标合并人，无需审核时一键「合并到主干」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)）产生的版本同样如此；本故事另交付「我的修改」页（[ADMIN-US-231](ADMIN-US-231-sync-center.md)）的「历史」页签：待拉取的版本、本分支的版本与主干的版本，取代同步中心的待拉取清单（D-26 第 5 项，新增 AC#12）；[ADMIN-US-275](ADMIN-US-275-squash-merge-single-parent-main.md) 交付后每次合并在主干上只写一个单父版本，来源分支的版本不进入主干的祖先链，「来自哪条分支」与分支上的版本经变更请求记下的来源分支与合并时的来源头追溯，升级前的双父合并版本照常呈现；历史页地址为站点根下的 `/history`；「空间」读作工作台。依据 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 5，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。
 - 承接的旧验收：ADMIN-US-213 AC#7（时间线呈现）。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。[ADMIN-US-213](ADMIN-US-213-history-audit-restore.md) AC#4 的落点（恢复另开一条新分支）保留、只改称呼；AC#3（只有查看权不能恢复）、AC#5（恢复出来的内容重新推送、审核、合并）、AC#6（跨工作区隔离，服务端照旧按工作区校验）继续有效。合并版本的形状由 ADMIN-US-275 接替。
-- 现状（时间线）：「历史与审计」分区只列主干。协作包（`rx-admin-template/packages/collaboration/src/`，本节路径同此前缀）的 `client/history-view.ts` 的 `historyView()` 每行是版本说明（服务端合并时写成「Merge」加变更请求标题，`server/governance.ts` 的 `mergeCommit()`）、合并人、时间与短标识，看不出来自哪条分支、改了几条记录。分支上的版本只能进到某条变更请求里看（`client/commit-history.ts` 的 `HistoryBranch` 只有主干与某条变更请求两种）。没有任意两个版本的对比。
+- 现状（时间线）：「历史与审计」分区只列主干。协作包（`packages/rx-collaboration/src/`，本节路径同此前缀）的 `client/history-view.ts` 的 `historyView()` 每行是版本说明（服务端合并时写成「Merge」加变更请求标题，`server/governance.ts` 的 `mergeCommit()`）、合并人、时间与短标识，看不出来自哪条分支、改了几条记录。分支上的版本只能进到某条变更请求里看（`client/commit-history.ts` 的 `HistoryBranch` 只有主干与某条变更请求两种）。没有任意两个版本的对比。
 - 现状（恢复）：`client/controller.ts` 的 `restoreVersion()` 先向服务端登记一条新任务（`createTask()` 发 `task` 命令），再在它的本机分支上调用平台 `restore()`（`client/team-tasks.ts` 的 `restore()`）。所以恢复必须联网；目标与当前主干相同、或被平台拒绝时，云端也会留下一条空任务，而且今天删不掉。
 - 为什么要变：D-16 之后保存即有分支、首次推送才在云端登记，恢复因此可以是纯本机动作，结果是一条仅在此设备的新分支；C09 规定恢复旧版本只产生一条新分支上的未推送修改，不移动主干头、不删除历史；C08 的功能权限表规定浏览历史需要 read、恢复到某个版本需要 edit。规则见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)的 C08、C09 与 [D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-16。
 - 与相邻故事的分工：审计时间线从这一页拆出去归 [ADMIN-US-259](ADMIN-US-259-space-audit-log.md)。分支页上单条分支的「查看改动」归 [ADMIN-US-253](ADMIN-US-253-branch-management.md)、[ADMIN-US-254](ADMIN-US-254-team-branches-transfer.md)；本故事的历史页可以切到任一条已推送的分支看它的版本。「我的修改」页的页面框架、修改页签、需要处理与最近活动归 ADMIN-US-231、[ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)，本故事只交付它的历史页签。
@@ -95,7 +95,7 @@ capabilities: [rx:US-306, rx:US-307, rx:US-308, rx:US-320, rx:US-314]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（三步都已实现，单测与真库集成测试通过；三端浏览器用例 `e2e/shell/version-history.spec.ts` 已在真栈三端运行通过（react/angular/vue，中文与英文各一遍））：交付时按 AC 编号补测试文件与复验命令，三端各有同层证据。AC#8 的绕过界面调用与非成员读取在真栈（Supabase 加命令入口）上断言；AC#10 的中途关闭用浏览器层的注入点，不用单测代替。下文未带前缀的路径相对协作包 `rx-admin-template/packages/collaboration/`。
+验收证据（三步都已实现，单测与真库集成测试通过；三端浏览器用例 `e2e/shell/version-history.spec.ts` 已在真栈三端运行通过（react/angular/vue，中文与英文各一遍））：交付时按 AC 编号补测试文件与复验命令，三端各有同层证据。AC#8 的绕过界面调用与非成员读取在真栈（Supabase 加命令入口）上断言；AC#10 的中途关闭用浏览器层的注入点，不用单测代替。下文未带前缀的路径相对协作包 `packages/rx-collaboration/`。
 
 - AC#1 ✅：`src/client/history-view.spec.ts`「版本历史、对比与恢复（ADMIN-US-258）」的行内容（「合并：〈标题〉」、合并人、来自分支、时间、改了几条记录、尚未拉取标记与 `data-pulled`）、展开才生成改动表与可再展开的只读完整数据、可点到来源分支与变更请求；`src/client/version-facts.spec.ts`（记录数与来源按一批读、没有的按 0 与 null、失败不重试、重置）；`src/client/controller.spec.ts`「历史行的两项（ADMIN-US-258 AC#1）」；`src/reader.spec.ts`「版本历史的读取（ADMIN-US-258）」；读取函数 `admin_commit_change_counts`（迁移 `supabase/migrations/202612030258_commit_change_counts.sql`）在真库上 `src/server/read-projections.integration.spec.ts`「ADMIN-US-258 version history reads」（按记录去重计数、只读成员可读、被移出成员与非成员与另一应用拒绝、跨工作区为空、至多 100 个标识；来源经合并预览找回分支）。浏览器用例「只读成员看主干历史（AC#1、AC#8）」已写，三端运行通过（react/angular/vue，中文与英文各一遍）。
 - AC#2 ✅：`history-view.spec.ts` 的位置选择器（主干与全部已登记分支、换位置写进地址、分支位置只列它自己的版本、恢复入口停用并写明原因）；`src/client/commit-history.spec.ts` 按分支标识的缓存键；`controller.spec.ts`「历史页的读取（ADMIN-US-258 AC#2、AC#3）」（团队页之外的同事分支按读到的头与起点列版本）；`read-projections.integration.spec.ts` 的分支清单不按所有者过滤。浏览器用例「分支的版本（AC#2、AC#3）」已写，三端运行通过（react/angular/vue，中文与英文各一遍）。
@@ -136,7 +136,7 @@ D-32 之后历史并进「我的修改」页的历史页签（[ADMIN-US-276](ADM
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
 
 - **页面**。[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 把「历史与审计」分区搬到站点根下的 `/history`（旧的 `/s/:空间/history` 重定向过来）。本故事改 `client/history-view.ts` 的 `historyView()` 里主干历史那一段；同一文件里的 `auditTimeline()` 不动，拆到单独的审计页由 ADMIN-US-259 做。
 - **「我的修改」页的历史页签**。页面框架、页签切换与 `my-changes` 开头的页面标识由 ADMIN-US-231 交付，本故事交付「历史」页签的内容：待拉取一组读 ADMIN-US-230 的待拉取读取函数（取代同步中心的待拉取清单，行数等于 ↓N，C07「徽标数等于清单行数」），本分支一组读当前分支起点到分支头的版本（「仅在此设备」的分支没有云端版本，这一组为空并写明推送后才有），主干一组读主干时间线的第一页；三组的行都用历史页的同一个行渲染与 `versionLabel()`，「在历史页查看」带版本标识打开 `/history` 并定位到那一行。页签只读，没有对比与恢复入口；拉取、切换分支与更新分支之后按内核的 `round` 与 `branch` 重读。
@@ -164,27 +164,27 @@ D-32 之后历史并进「我的修改」页的历史页签（[ADMIN-US-276](ADM
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/history-view.ts` —— 主干时间线的行内容、位置选择器、两版本勾选、恢复确认框与停用原因；审计时间线一段不动
-- `rx-admin-template/packages/collaboration/src/client/commit-history.ts` —— `HistoryBranch` 增加按分支标识的一种
-- `rx-admin-template/packages/collaboration/src/client/version-compare.ts`（新增）—— 对比结果面板的原生 DOM
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `restoreVersion()` 改为纯本机恢复；`historyRange()` 支持任意已推送的分支；`restoreRejections` 换成新词汇
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 新增「在本机主干头建分支并恢复」及失败回退；现有 `restore()` 复用
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 登记恢复产生的仅在此设备的分支
-- `rx-admin-template/packages/collaboration/src/derive.ts` —— 两个版本之间的净差异
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 版本的来源分支与变更请求、各版本的记录数、两版本对比的读取
-- `rx-admin-template/packages/collaboration/src/client/diff-table.ts` —— 表头用「较早 / 较晚」
+- `packages/rx-collaboration/src/client/history-view.ts` —— 主干时间线的行内容、位置选择器、两版本勾选、恢复确认框与停用原因；审计时间线一段不动
+- `packages/rx-collaboration/src/client/commit-history.ts` —— `HistoryBranch` 增加按分支标识的一种
+- `packages/rx-collaboration/src/client/version-compare.ts`（新增）—— 对比结果面板的原生 DOM
+- `packages/rx-collaboration/src/client/controller.ts` —— `restoreVersion()` 改为纯本机恢复；`historyRange()` 支持任意已推送的分支；`restoreRejections` 换成新词汇
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 新增「在本机主干头建分支并恢复」及失败回退；现有 `restore()` 复用
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 登记恢复产生的仅在此设备的分支
+- `packages/rx-collaboration/src/derive.ts` —— 两个版本之间的净差异
+- `packages/rx-collaboration/src/reader.ts` —— 版本的来源分支与变更请求、各版本的记录数、两版本对比的读取
+- `packages/rx-collaboration/src/client/diff-table.ts` —— 表头用「较早 / 较晚」
 - ADMIN-US-231 新增的「我的修改」页（文件名以 231 为准）—— 「历史」页签：待拉取、本分支与主干三组，行渲染复用历史页，「在历史页查看」
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记历史页与恢复入口
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 按版本返回改动记录数的只读读取函数及授权
+- `packages/rx-collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记历史页与恢复入口
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 按版本返回改动记录数的只读读取函数及授权
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 行内容、对比、确认框、结果提示与停用原因的词条
-- `rx-admin-template/packages/collaboration/src/client/history-view.spec.ts` —— 行内容、未拉取标记、分支位置、恢复入口的显隐与停用原因
-- `rx-admin-template/packages/collaboration/src/client/commit-history.spec.ts` —— 按分支标识的缓存键
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 恢复的各步、无差异与被拒时不留下新分支、被打断后的清理、恢复分支重名时加序号
-- `rx-admin-template/packages/collaboration/src/reader.spec.ts` —— 两版本净差异（改了又改回、新增后删除）、来源分支的补读
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 记录数读取函数的可见性：成员、只读成员、被移出成员、跨工作区
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 「恢复历史版本」用例改到新入口与新落点
-- `rx-admin-template/packages/collaboration/e2e/shell/version-history.spec.ts`（新增）—— 三端同一份浏览器用例（含「我的修改」页的历史页签）；目录由 ADMIN-US-225 建立
+- `packages/rx-collaboration/src/messages.ts` —— 行内容、对比、确认框、结果提示与停用原因的词条
+- `packages/rx-collaboration/src/client/history-view.spec.ts` —— 行内容、未拉取标记、分支位置、恢复入口的显隐与停用原因
+- `packages/rx-collaboration/src/client/commit-history.spec.ts` —— 按分支标识的缓存键
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 恢复的各步、无差异与被拒时不留下新分支、被打断后的清理、恢复分支重名时加序号
+- `packages/rx-collaboration/src/reader.spec.ts` —— 两版本净差异（改了又改回、新增后删除）、来源分支的补读
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 记录数读取函数的可见性：成员、只读成员、被移出成员、跨工作区
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 「恢复历史版本」用例改到新入口与新落点
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/version-history.spec.ts`（新增）—— 三端同一份浏览器用例（含「我的修改」页的历史页签）；目录由 ADMIN-US-225 建立
 
 ## References
 

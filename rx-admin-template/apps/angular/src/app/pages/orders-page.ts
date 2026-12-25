@@ -1,8 +1,8 @@
+import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@aiao/rx-collaboration';
+import { authSession } from '@aiao/rx-collaboration/auth';
 import type { EntityListDataSource } from '@aiao/rx-model';
 import { EntityListComponent } from '@aiao/rx-model-angular';
 import { afterNextRender, Component, DestroyRef, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
-import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@rx-admin-template/collaboration';
-import { authSession } from '@rx-admin-template/collaboration/auth';
 import { createOrderDatabase } from '../rx/order-database';
 import { workbenchShell } from '../shell/workbench-shell';
 

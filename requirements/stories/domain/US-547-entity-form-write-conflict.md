@@ -82,7 +82,7 @@ AC#8 的「其余按原文」由 [US-105](../framework/US-105-form-field-error-f
 - AC#1～AC#9：三端同名同断言的真实组件用例 `rx-model-{react,angular,vue}/src/__tests__/entity-detail/entity-detail.write-conflict.real.spec.*`。库是内存适配器，写入前置条件能力由同目录 `testing/write-precondition-capability.ts` 装上：预期分支是一枚可切换的令牌，记录基线交给能力插件真实的 `assertWorkingTreeWritePreconditions` 判；「另一个标签页」直接改内存表里的那一行。真实后端上的落库核对由 US-333 的六后端一致性套件覆盖。复验：`pnpm nx test rx-model-react`、`pnpm nx test rx-model-angular`、`pnpm nx test rx-model-vue`
 - 判定与词条的无头层（带什么前置条件、拒绝怎么分流、冲突区呈现、选定后带新基线、再次被拒保留选择、分支不符的两种提示）：[`write-conflict.spec.ts`](../../../packages/rx-model/src/__tests__/entity-detail/write-conflict.spec.ts)，`pnpm nx test rx-model`
 - AC#10：判定只有 [`EntityWriteGuard`](../../../packages/rx-model/src/entity-detail/write-conflict.ts) 一份；三端冲突区组件结构、文案与 testid 一致（`entity-write-conflict.tsx`、`entity-write-conflict.ts`、`EntityWriteConflict.vue`），用例名与断言逐条相同。
-- AC#9、AC#11 另见 Admin 的 [multi-tab-preconditions.spec.ts](../../../rx-admin-template/packages/collaboration/e2e/shell/multi-tab-preconditions.spec.ts)。三端以中文和英文验证两个标签页的写入。冲突时核对输入保留、焦点、字段名和三个值的标签、保存按钮状态、键盘选择与实际落库值，并用 axe 扫描冲突区。复验命令为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/multi-tab-preconditions.spec.ts --grep 'AC#16'`。
+- AC#9、AC#11 另见 Admin 的 [multi-tab-preconditions.spec.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/multi-tab-preconditions.spec.ts)。三端以中文和英文验证两个标签页的写入。冲突时核对输入保留、焦点、字段名和三个值的标签、保存按钮状态、键盘选择与实际落库值，并用 axe 扫描冲突区。复验命令为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/multi-tab-preconditions.spec.ts --grep 'AC#16'`。
 
 ## 技术笔记
 

@@ -80,6 +80,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template
  * 2026-12-05 按 main run 47496181842 与全量 run 47485484393 的均值更新了耗时变化超过 20% 的项目。
  * PR #228 的 48989478463、48998849905 两轮实测：校准 Admin 三端、协作包与低估超过一分钟的长任务。
  * main 49443395856 补入管理台治理任务组与用户端的耗时。
+ * PR #44 的 51705503080 补入 rx-admin-template-fullstack-e2e 的用例脚本自测。
  * 只量 Test step 内相邻串行任务的起始时间差；最后一个量到 Nx 完成行。
  * 排除缓存回放与 build/typecheck，项目内 test-node/test-env 的实测时间合并进 test 权重。
  * 分片项目（{@link SHARD_PROJECTS}）的权重不参与常规装箱，只用于 summary 与估算。
@@ -87,7 +88,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template
  */
 export const WEIGHTS = {
   'rx-adapter-pglite': 996,
-  'admin-collaboration': 658,
+  'rx-collaboration': 658,
   'rx-adapter-electron': 481,
   'dev-rx-angular': 420,
   'rx-adapter-sqliteai': 125,
@@ -133,6 +134,7 @@ export const WEIGHTS = {
   'rx-plugin-workspace': 7,
   'rx-test': 7,
   benchmarks: 6,
+  'rx-admin-template-fullstack-e2e': 6,
   'code-editor-angular': 6,
   'dev-rx-miniprogram-douyin-spike': 6,
   'rx-plugin-storage': 6,

@@ -43,7 +43,7 @@ The direct dependencies are as listed in the template [package.json](https://git
 | `@aiao/rx-admin` / `@aiao/rx-admin-react`                 | Admin shell, layout, and preferences                                                             |
 | `@aiao/rx-plugin-history`                                 | Form history and undo / redo                                                                     |
 | `@aiao/rx-plugin-search` / `@aiao/rx-plugin-search-react` | Full-text search                                                                                 |
-| `@rx-admin-template/collaboration`                        | Shared workbench and collaboration code for the three apps; a private package in this repository |
+| `@aiao/rx-collaboration`                                  | Shared workbench and collaboration code for the three apps; a private package in this repository |
 | `@aiao/rx-plugin-sync`                                    | Sync                                                                                             |
 | `@aiao/rx-i18n` / `@aiao/rx-i18n-react`                   | Chinese and English text                                                                         |
 | `@aiao/rx-devtools`                                       | Debug entry for development mode                                                                 |

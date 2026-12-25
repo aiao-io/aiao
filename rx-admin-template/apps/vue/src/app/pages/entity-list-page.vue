@@ -20,7 +20,7 @@ import {
   roleLabel,
   shellLocation,
   spaceFeatureState
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { computed, onUnmounted, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { findWorkbenchEntity } from '../entities/entity-registry';

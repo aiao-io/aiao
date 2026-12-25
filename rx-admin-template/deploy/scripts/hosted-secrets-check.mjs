@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { scanArtifacts, scanFiles, SERVER_ONLY_VARIABLES } from '../../scripts/check-secrets.mjs';
-import { frameworks, productRoot } from './lib/paths.mjs';
+import { frameworks, productSources } from './lib/paths.mjs';
 
 const configFields = ['supabaseUrl', 'supabaseKey', 'quota'];
 const quotaFields = ['versions', 'storage', 'share', 'historyHint'];
@@ -92,17 +92,21 @@ async function artifactFindings(directory, secretValues) {
   }
 }
 
-async function repositoryFindings(root, secretValues) {
+function trackedFiles(root) {
+  const tracked = execFileSync('git', ['ls-files', '-z'], {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  return tracked
+    .split('\0')
+    .filter(Boolean)
+    .map(file => path.join(root, file));
+}
+
+async function repositoryFindings(roots, secretValues) {
   try {
-    const tracked = execFileSync('git', ['ls-files', '-z'], {
-      cwd: root,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-    const files = tracked
-      .split('\0')
-      .filter(Boolean)
-      .map(file => path.join(root, file));
+    const files = roots.flatMap(trackedFiles);
     return (await scanFiles(files)).length + (await countExactMatches(files, secretValues));
   } catch {
     return null;
@@ -112,7 +116,7 @@ async function repositoryFindings(root, secretValues) {
 /** 核对实际发布的三端静态产物与公开配置。只返回计数和固定的失败位置。 */
 export async function checkHostedSecrets(
   targets,
-  { repositoryRoot = productRoot, fetchImpl = fetch, knownSecretValues = [] } = {}
+  { repositoryRoots = productSources, fetchImpl = fetch, knownSecretValues = [] } = {}
 ) {
   const secretValues = [...new Set(knownSecretValues.filter(value => typeof value === 'string' && value.length >= 8))];
   const frontends = await Promise.all(
@@ -127,7 +131,7 @@ export async function checkHostedSecrets(
   );
   return {
     exactSecretValuesChecked: secretValues.length,
-    repositoryFindings: await repositoryFindings(repositoryRoot, secretValues),
+    repositoryFindings: await repositoryFindings(repositoryRoots, secretValues),
     frontends: Object.fromEntries(frontends)
   };
 }

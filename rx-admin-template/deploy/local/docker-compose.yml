@@ -228,7 +228,7 @@ services:
         condition: service_healthy
     environment: *function-env
     volumes:
-      - ../../packages/collaboration/scripts/edge-runtime/main:/home/deno/main:ro
+      - ../../../packages/rx-collaboration/scripts/edge-runtime/main:/home/deno/main:ro
       - ./.state/site/functions:/home/deno/functions:ro
     command: ['start', '--main-service', '/home/deno/main']
     healthcheck:

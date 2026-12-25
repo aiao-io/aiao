@@ -13,14 +13,17 @@ const offlineShell: Plugin = {
     this.emitFile({
       type: 'asset',
       fileName: 'collaboration-sw.js',
-      source: readFileSync(new URL('../../packages/collaboration/public/collaboration-sw.js', import.meta.url), 'utf8')
+      source: readFileSync(
+        new URL('../../../packages/rx-collaboration/public/collaboration-sw.js', import.meta.url),
+        'utf8'
+      )
     });
   },
   configureServer(server) {
     server.middlewares.use('/collaboration-sw.js', (_request, response) => {
       response.setHeader('Content-Type', 'application/javascript');
       response.end(
-        readFileSync(new URL('../../packages/collaboration/public/collaboration-sw.js', import.meta.url), 'utf8')
+        readFileSync(new URL('../../../packages/rx-collaboration/public/collaboration-sw.js', import.meta.url), 'utf8')
       );
     });
   }

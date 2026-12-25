@@ -23,7 +23,7 @@ tags: [collaboration, working-tree, commit, admin]
 
 ## Admin 踩到的症状
 
-- 单个版本的上限是 Admin 协作包的两条限制：[`maxChanges`](../../../rx-admin-template/packages/collaboration/src/records.ts)（10000 项变更）与 [`requestBodyLimit`](../../../rx-admin-template/packages/collaboration/src/commit.ts)（单个请求体 4 MiB）。超过任一条，这次推送被服务端拒绝。
+- 单个版本的上限是 Admin 协作包的两条限制：[`maxChanges`](../../../packages/rx-collaboration/src/records.ts)（10000 项变更）与 [`requestBodyLimit`](../../../packages/rx-collaboration/src/commit.ts)（单个请求体 4 MiB）。超过任一条，这次推送被服务端拒绝。
 - V6 实测（1 万条记录的资产样例）：每条改全部可编辑字段时约 3600 条就先撞 4 MiB，5000 条一档请求体 5.30 MiB 被拒。
 - 平台的 `commit(message)` 只能提交整棵工作树（epic-006「commit 取整棵工作树」），超限时没有出路。[ADMIN-US-229](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-229-explicit-push.md)（显式推送）、[ADMIN-US-239](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md)（导入本机数据）、[ADMIN-US-261](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-261-direct-push-to-main.md)（直接推送）、[ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)（迁入个人空间）都会碰到。
 
@@ -67,11 +67,13 @@ tags: [collaboration, working-tree, commit, admin]
 验收证据：
 
 - AC#1～AC#3 通过六个后端的 [`workingTreeCommitBatchesConformanceSuite`](../../../packages/rx-plugin-working-tree/src/working-tree/testing/commit-batches.suite.ts)。用同一套夹具检出关联记录与单列唯一值转让的中间提交，向新设备导入复合唯一键和条件唯一键的转让版本。后续单条超限时首批也未写入。第二段事务失败或两个批次之间出现另一个写入时，已落库的段与剩余修改都保留。每个后端的完整 `worktree-conformance.spec.ts` 各 71 项通过。
-- AC#4 的签名类型断言和复合外键改指、条数与 UTF-8 字节上限、依赖成环拒绝见 [`commit-batches.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/commit-batches.spec.ts)。条件唯一索引的前后值见 [`commit-batch-conditions.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/commit-batch-conditions.spec.ts)。工作树插件全量 1,578 项通过，四项覆盖率均超过 90%。
+- AC#4 的签名类型断言和复合外键改指、条数与 UTF-8 字节上限、成环的几条放进同一个提交（超过上限或重放会丢行的拒绝）见 [`commit-batches.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/commit-batches.spec.ts)。条件唯一索引的前后值见 [`commit-batch-conditions.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/commit-batch-conditions.spec.ts)。工作树插件全量 1,578 项通过，四项覆盖率均超过 90%。
 - AC#6：三端 `useWorkingTree().commit()` 原样带上 `limit`、原样交回 `batches`：`rx-plugin-working-tree-{react,angular,vue}/src/__tests__/use-working-tree.spec.*`
 
 ## 技术笔记
 
+- 互换唯一值、互相引用的几条排不出先后，单独提交哪一条都不成立，所以整组放进同一个提交，重放时由适配器排先后（核心 `unique-write-order.ts`）；
+  组外的条目次序不变。组里既有要删的父行、又有要先从它下面挪走的子行时拒绝：重放先执行删除，子行会被外键级联一起删掉。
 - 拆分顺序的判据与选择性提交相同（外键闭包），但不把「挑哪些」交给调用方：平台按依赖排好整棵工作树，再按上限切段。
 - 条数上限好算；字节上限依赖使用方的编码，只能给估算，先只承诺条数，字节估算作可选项。
 - 拆分前在一个事务快照内规划全部批次。复合键从业务行补足增量补丁省略的值，条件唯一键的改动前后分别按索引谓词判定。提供上限仍无法排出有效顺序，或有单条超过字节上限时，工作树保留原状。

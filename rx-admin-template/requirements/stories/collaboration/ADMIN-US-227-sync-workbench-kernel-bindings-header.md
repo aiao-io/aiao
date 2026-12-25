@@ -26,8 +26,8 @@ capabilities: [rx:US-306, rx:US-237, rx:US-029]
 - **D-32 改写（2026-12-08）**：顶栏同步按钮在「都没有」（没有待拉取、也没有未推送）时写「检查更新」（[D-32](../../decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches) 第 5 项），点击执行一次检查，对应 GitHub Desktop 此时的「Fetch origin」；「已是最新」只作检查之后的结果。AC#4、AC#7、AC#11 与「同步按钮的判定」里按钮的文字随之改写。另：按钮旁的下拉 `sync-action-menu` 已于 2026-12-07 取消（空闲时的按钮本身就是检查更新，用例断言它不存在），下文提到下拉之处不再适用。
 - **D-25、D-26 改写（2026-12-01）**：顶栏只留全局入口（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 1、2 项）：模板默认偏好收起语言、时区、主题、全屏、刷新、锁屏六个平台部件，账号只显示头像，邮箱在可访问名称、悬停提示与下拉里。「拉取」「推送」两个按钮与同步中心开关合成一个同步按钮 `sync-action`，照 GitHub Desktop 先拉取后推送（第 3 项）：进行中 → 离线或会话过期 → 当前分支分叉 → 有待拉取时「拉取 ↓M」（同时显示 ↑N）→ 只有未推送时「推送 ↑N」→ 都没有时「已是最新」，下拉里只有「检查更新」；折叠级别取消，窄屏只是按钮变紧凑。同步中心改为「我的修改」页（ADMIN-US-231），条件主动作放「我的修改」页与分支菜单，都不进顶栏。状态标识在平台状态栏插槽交付后移到底部状态栏，交付前留在顶栏。没有空间与切换器（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)），位置标识 `shell-location` 取消，本机库页面顶部的常驻横幅由 ADMIN-US-237 登记（暂定 `local-data-banner`）。AC#1～AC#4、AC#6～AC#10 按此改写，新增 AC#11（判定顺序）、AC#12（检查更新）；规则见 [C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，标识与顺序见[改动清单](../../plans/unified-workbench-tasks.md)。代码标识（`useSpaceAccess`、快照键 `space`、`enterSpace` 等）不随界面词改名，同 ADMIN-US-228 的口径。
 - 交付阶段：阶段 1，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。不承接旧验收；它是 ADMIN-US-229、ADMIN-US-230、ADMIN-US-231、ADMIN-US-232、ADMIN-US-237、ADMIN-US-249 的共同前置。
-- 现状：同步入口只在协作页里。[`mountCollaboration`](../../../packages/collaboration/src/client/mount.ts) 在页面挂载时新建 `CollaborationController`，页面卸载即释放；「同步」「拉取远端版本」在任务状态条（`task-view.ts`（D-28 随实体页上方的旧面板删除）），在线 / 离线标识与「刷新团队状态」在协作页页头（`chrome.ts`）。离开 `/collaboration` 后，外壳上看不到有没有未推送的修改、是否在线、上一次结果如何。
-- 外壳顶栏今天只挂了账号菜单一个产品部件：React `headerEnd={<AccountMenu />}`（[app.tsx](../../../apps/react/src/app/app.tsx)）、Angular `<app-account-menu headerEnd />`（[app.ts](../../../apps/angular/src/app/app.ts)）、Vue `#header-end`（[app-layout.vue](../../../apps/vue/src/app/app-layout.vue)），三端各放一个 `span` 宿主调用同一份原生 DOM 的 [`mountAccount`](../../../packages/collaboration/src/client/account-menu.ts)。三端 `AdminLayout` 都有顶栏扩展位 `headerStart` / `headerEnd`（Vue 为 `header-start` / `header-end` 插槽）：两者都排在弹性占位之后，`headerStart` 在平台部件区（搜索、主题等）之前，`headerEnd` 在其后（[header.tsx](../../../../packages/rx-admin-react/src/layout/header.tsx)）。
+- 现状：同步入口只在协作页里。[`mountCollaboration`](../../../../packages/rx-collaboration/src/client/mount.ts) 在页面挂载时新建 `CollaborationController`，页面卸载即释放；「同步」「拉取远端版本」在任务状态条（`task-view.ts`（D-28 随实体页上方的旧面板删除）），在线 / 离线标识与「刷新团队状态」在协作页页头（`chrome.ts`）。离开 `/collaboration` 后，外壳上看不到有没有未推送的修改、是否在线、上一次结果如何。
+- 外壳顶栏今天只挂了账号菜单一个产品部件：React `headerEnd={<AccountMenu />}`（[app.tsx](../../../apps/react/src/app/app.tsx)）、Angular `<app-account-menu headerEnd />`（[app.ts](../../../apps/angular/src/app/app.ts)）、Vue `#header-end`（[app-layout.vue](../../../apps/vue/src/app/app-layout.vue)），三端各放一个 `span` 宿主调用同一份原生 DOM 的 [`mountAccount`](../../../../packages/rx-collaboration/src/client/account-menu.ts)。三端 `AdminLayout` 都有顶栏扩展位 `headerStart` / `headerEnd`（Vue 为 `header-start` / `header-end` 插槽）：两者都排在弹性占位之后，`headerStart` 在平台部件区（搜索、主题等）之前，`headerEnd` 在其后（[header.tsx](../../../../packages/rx-admin-react/src/layout/header.tsx)）。
 - 交互形态参照 dev-rx-supabase 的顶栏同步组（[app-header.ts](../../../../apps/dev-rx-supabase/src/app/app-header.ts)）：沿用容器 `workbench-sync-group` 与 `data-sync-round`、徽标 `sync-pullable-count` / `sync-pushable-count`、不可用时用 `aria-disabled` 保留焦点并写明原因、每轮结束（成功或失败）轮次加一（[sync-commands.ts](../../../../apps/dev-rx-supabase/src/app/sync-commands.ts)）。demo 的 `sync-pull`、`sync-push`、`sync-center-toggle` 三个按钮由 D-26 合成一个 `sync-action`，不再与 demo 同名；判定顺序参照 GitHub Desktop。数据仍走提交交换一条通道（[D-14](../../decisions.md#d-14单一数据通道)）。demo 的同步组只有 Angular 一端，Admin 要三端。
 - 平台的三端绑定不够用：`useSyncState`（rx-angular / react / vue）是日志同步口径；`useWorkingTree`（rx-plugin-working-tree-angular / react / vue）是命令式入口，状态只在命令后更新，没有变更流，也没有全部分支的汇总。因此由产品内核统一封装，再给三端各一层薄绑定；这是计划「待产品负责人确认的决策」里「三端落地与验收证据」一组首行的推荐做法。
 - 规则来源：计量与显式边界见契约 C07，授权来源见 C08，工作台见 C12（[下一版规则](../../collaboration-contract.md#下一版规则)）；用户词汇见计划「用户词汇」，顶栏、状态栏与公开标识见[改动清单](../../plans/unified-workbench-tasks.md)「信息架构」；方向见 D-15、D-18、D-25、D-26（[决策](../../decisions.md)；D-17 由 D-25 取代）。
@@ -98,8 +98,8 @@ capabilities: [rx:US-306, rx:US-237, rx:US-029]
 
 验收证据（AC 全部 ✅，硬依赖都已 Done，故事 Done）：
 
-- 三端全栈用例（react、angular、vue 与各自的 -en 全部通过，三端用例文件、标题与结果的比对也通过）：`packages/collaboration/e2e/shell/sync-group.spec.ts`，状态标识与分支芯片的位置见 `packages/collaboration/e2e/shell/status-bar.spec.ts`。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e --output-style=static -- sync-group.spec.ts --workers=2`（不带 `--project` 即三端中英文六个项目并做三端比对；只验一端时加 `--project=react --project=react-en`，再用 `-g "<标题片段>"` 取单条）、`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- status-bar`。
-- 单测复验（均已实际跑过并通过）：`packages/collaboration` 下 `pnpm exec vitest run tests/sync-workbench-bindings.spec.ts src/client/sync-reasons.spec.ts src/client/sync-workbench-contract.spec.ts src/client/sync-workbench.spec.ts src/client/sync-group.spec.ts`；三端应用目录（`apps/react`、`apps/angular`、`apps/vue`）下 `pnpm exec vitest run src/app/shell/sync-workbench.spec.ts src/app/shell/examples`。
+- 三端全栈用例（react、angular、vue 与各自的 -en 全部通过，三端用例文件、标题与结果的比对也通过）：`apps/fullstack-e2e/e2e/shell/sync-group.spec.ts`，状态标识与分支芯片的位置见 `apps/fullstack-e2e/e2e/shell/status-bar.spec.ts`。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e --output-style=static -- sync-group.spec.ts --workers=2`（不带 `--project` 即三端中英文六个项目并做三端比对；只验一端时加 `--project=react --project=react-en`，再用 `-g "<标题片段>"` 取单条）、`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- status-bar`。
+- 单测复验（均已实际跑过并通过）：`packages/rx-collaboration` 下 `pnpm exec vitest run tests/sync-workbench-bindings.spec.ts src/client/sync-reasons.spec.ts src/client/sync-workbench-contract.spec.ts src/client/sync-workbench.spec.ts src/client/sync-group.spec.ts`；三端应用目录（`apps/react`、`apps/angular`、`apps/vue`）下 `pnpm exec vitest run src/app/shell/sync-workbench.spec.ts src/app/shell/examples`。
 - AC#1 ✅。`sync-group.spec.ts` 的「顶栏只留全局入口……」验证默认收起六个平台部件、同步组只有一个按钮、状态标识在状态栏、轮次跨页保持及断网恢复文字跟随。「每个页面的顶栏右侧都有搜索、偏好和同步组……」验证三端切页后这三个入口的顺序、侧栏底部显示账号，以及在「布局」里打开语言部件后顶栏的显示。`admin-shell.spec.ts` 验证从顶栏直接打开偏好抽屉，以及进入侧栏设置菜单后顶栏偏好入口仍可见。
 - AC#2 ✅：`sync-group.spec.ts`「本机库页面没有同步组，也没有请求内核与同步组所在的脚本……」：此设备完成首次载入后整页载入本机库的页面，同步组不在页面上、没有位置标识，本次载入请求过的同源脚本正文里没有同步组与内核的标识（分包文件名带散列，按正文里的标识判断）；经「回到工作台」进入后同步按钮出现，同样的检测在这时能找到它们（对照）；从账号菜单回到本机库后同步组移除。
 - AC#3 ✅：`sync-group.spec.ts`「三种视口宽……」三端全绿（1280、1000、760 三种宽度只有一个同步按钮、无折叠与合并按钮、760 时无文字、可访问名称带单位、按钮与下拉开关键盘可达、无横向滚动，浏览器里用 1 条记录），三端 `examples/sync-group-example.spec.*` 与 `src/client/sync-group.spec.ts` 用 3 条记录与「待拉取尚未检查」补齐。
@@ -211,10 +211,10 @@ capabilities: [rx:US-306, rx:US-237, rx:US-029]
 - 新增 `mountSyncGroup(host, options)`，约定同 `mountAccount`（`translate`、`subscribeLanguage`，返回卸载函数），另收一个 `mobile` 选项：读取并订阅外壳的移动端判定，三端宿主传 `workbenchShell.isMobile`。三端各一个薄宿主组件，与 `shell/account-menu.*` 同构。挂载：React `headerEnd={<><SyncGroup /><AccountMenu /></>}`；Angular 在 `<app-account-menu headerEnd />` 之前加 `<app-sync-group headerEnd />`；Vue 在 `#header-end` 里并排。不再挂位置标识（D-25 取消 `shell-location`，三端的 `shell/shell-location.*` 随之删去）。
 - 容器 `role="group"`，可访问名称为「推送与拉取」：「同步」只允许出现在「同步中」「未同步」里（ADMIN-US-228 的停用词门禁；D-26 之后没有同步中心）。
 - 同步按钮（D-26 第 3 项）：组里只有一个按钮 `sync-action`，按上文「同步按钮的判定」显示拉取态、推送态或「检查更新」，徽标沿用 `sync-pullable-count`（↓M）与 `sync-pushable-count`（↑N），为 0 或未知时不渲染；按钮旁是下拉开关 `sync-action-menu`。同步中心开关、面板登记点与条件主动作都不进顶栏：「我的修改」页由 ADMIN-US-231 交付、经侧栏进入；送审、请求合并与合并到主干放「我的修改」页与分支菜单（ADMIN-US-262、ADMIN-US-249）。
-- [`elements.ts`](../../../packages/collaboration/src/client/elements.ts) 的 `button()` 用原生 `disabled`，停用后不可聚焦。同步按钮与下拉开关改用 `aria-disabled="true"` + `aria-describedby` 指向原因文本，并同步 `title`；点击处理里再按原因表判一次（AC#8）。
+- [`elements.ts`](../../../../packages/rx-collaboration/src/client/elements.ts) 的 `button()` 用原生 `disabled`，停用后不可聚焦。同步按钮与下拉开关改用 `aria-disabled="true"` + `aria-describedby` 指向原因文本，并同步 `title`；点击处理里再按原因表判一次（AC#8）。
 - 状态标识 `role="status"`，用文字（在线 / 离线 / 同步中），不只靠颜色；只表达连接与会话。「会话已过期」由 ADMIN-US-232 接入状态标识，几项同时成立时按 232 的优先级表取一项作文字，其余写进读屏描述；需要处理数由 232 放在侧栏「我的修改」入口上（`sync-attention-count`），不进状态标识。协作页页头今天的在线 / 离线标识（`client/chrome.ts`）随本故事移除，连接状态只在状态标识显示一处。平台状态栏插槽交付之前状态标识排在同步按钮之前；插槽交付之后它连同上次检查时间移到底部状态栏右侧，与 ADMIN-US-249 把分支芯片移到左侧同批交付，标识不改名；插槽交付之前不做替代实现。
 - 结果提示：外壳没有通用的提示组件，由同步组自带一个活动区域，成功 `role="status"`、失败 `role="alert"`，文案由命令给出。提示保留到下一轮开始或被用户关闭，不按计时自动消失，用例不必抢在消失前读取。
-- 首屏：`@rx-admin-template/collaboration/auth` 是不带协作代码的轻量入口，外壳只能从它静态导入。轻量入口新增一个只有几行的位置信号：本机库，或工作台（工作台标识、我的角色；授权未知时角色为空）。工作台值另带一个「载入中」状态：此设备对工作台的首次载入完成之前由内核写入，写下「已载入完成」后清除，停在 `load-failed` 时保持；首次载入由 ADMIN-US-237 交付，本故事交付时这个状态不会出现，但状态位与宿主对它的判断随本故事交付。内核进入或离开工作台、首次载入的状态变化、授权快照变化时写它，宿主订阅它；ADMIN-US-241 的账号菜单角色行读同一个信号（切换器与已归档标记随 D-25 取消）。宿主的静态部分不渲染任何位置文字；信号是工作台且不带「载入中」时才动态导入协作包主入口并调用 `mountSyncGroup`，信号变回本机库或变为带「载入中」时卸载同步组。这样首次载入期间顶栏没有同步组（ADMIN-US-237 AC#2、ADMIN-US-239 AC#1）；本故事 AC#2 的「进入工作台后同步按钮出现」指不需要首次载入的进入。三端的绑定文件静态导入内核，只能被懒加载的页面与示例引用，外壳根组件与宿主不得导入它。首屏体积按 [bundle-size 验收](../../plans/bundle-size-verification.md)的口径复测（HTML 入口与递归静态导入的文件之和）；AC#2 的「脚本没有被请求」由两处断言：生产构建的静态图审计（同 bundle-size 验收的 source map 解析）确认 `sync-workbench.ts`、`sync-group.ts` 不在首屏静态图里，浏览器用例确认本机库页面下的网络请求里没有它们所在的分块。
+- 首屏：`@aiao/rx-collaboration/auth` 是不带协作代码的轻量入口，外壳只能从它静态导入。轻量入口新增一个只有几行的位置信号：本机库，或工作台（工作台标识、我的角色；授权未知时角色为空）。工作台值另带一个「载入中」状态：此设备对工作台的首次载入完成之前由内核写入，写下「已载入完成」后清除，停在 `load-failed` 时保持；首次载入由 ADMIN-US-237 交付，本故事交付时这个状态不会出现，但状态位与宿主对它的判断随本故事交付。内核进入或离开工作台、首次载入的状态变化、授权快照变化时写它，宿主订阅它；ADMIN-US-241 的账号菜单角色行读同一个信号（切换器与已归档标记随 D-25 取消）。宿主的静态部分不渲染任何位置文字；信号是工作台且不带「载入中」时才动态导入协作包主入口并调用 `mountSyncGroup`，信号变回本机库或变为带「载入中」时卸载同步组。这样首次载入期间顶栏没有同步组（ADMIN-US-237 AC#2、ADMIN-US-239 AC#1）；本故事 AC#2 的「进入工作台后同步按钮出现」指不需要首次载入的进入。三端的绑定文件静态导入内核，只能被懒加载的页面与示例引用，外壳根组件与宿主不得导入它。首屏体积按 [bundle-size 验收](../../plans/bundle-size-verification.md)的口径复测（HTML 入口与递归静态导入的文件之和）；AC#2 的「脚本没有被请求」由两处断言：生产构建的静态图审计（同 bundle-size 验收的 source map 解析）确认 `sync-workbench.ts`、`sync-group.ts` 不在首屏静态图里，浏览器用例确认本机库页面下的网络请求里没有它们所在的分块。
 - 文案走 `tx()` 与 `messages.ts` 词条目录，`messages.spec.ts` 的门禁照常生效；用词按计划「用户词汇」，ADMIN-US-228 的停用词门禁随后覆盖这些词条。
 
 **testid 契约**
@@ -321,29 +321,29 @@ capabilities: [rx:US-306, rx:US-237, rx:US-029]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（新增）—— 内核：单例、状态快照、命令状态机（推送、拉取、检查）、同步按钮的判定（`action`）、计数与重算、进入与离开工作台、联网监听与退出拦截、换账号时清空快照并丢弃迟到结果。
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（新增）—— 停用原因表与判定纯函数，留出之后的故事登记原因码、扩展已有原因码适用命令的入口；`branch-closed` 已合并一句先用阶段 1 的文案，由 ADMIN-US-235 交付时改写。
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（新增）—— 需要处理条目的最小形状、登记与移除；ADMIN-US-232 在此扩展形状并加条目卡片。
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 按 用户 × 工作台 存需要处理条目，每个条目单独成键（与 ADMIN-US-249 的按条目分键同一写法），刷新后仍在。
-- `rx-admin-template/packages/collaboration/src/client/sync-group.ts`（新增）—— `mountSyncGroup`：同步按钮与下拉的原生 DOM、紧凑形态、状态标识、结果提示；D-26 删去两个按钮、同步中心开关、面板登记点与折叠级别。同步按钮、停用原因文本与「前往需要处理」常驻，随内核的每次发布照新建的样子就地更新、不重建，按钮里的图标、徽标与进度不接指针事件；结果提示内容没变时也不重建。发布落在按下与松开之间时点击照常到达按钮（`e2e/shell/usage.spec.ts` 在 `react-en` 上点「拉取」时另一个标签页的进入片段刚好发布，按钮被换掉，没有开始一轮）。单测：`src/client/sync-group.spec.ts` 的「发布落在按下与松开之间不吞掉点击……」一组与「联网提示」里的「提示内容没变的发布不重建提示……」。
-- `rx-admin-template/packages/collaboration/src/client/sync-status.ts` —— 状态栏右侧的状态标识、「重新登录」与「推拉记录」：各部件常驻、随每次发布就地更新，一轮开始与结束时状态文字变了也不换掉按钮（`src/client/sync-status.spec.ts` 的「状态随一轮开始与结束变化时……仍是原来的元素……」）。
-- `rx-admin-template/packages/collaboration/src/client/sync-group.testing.ts`（新增）—— testid 契约用例，内置同步组与三端示例共用；沿用 `*.testing.ts` 的约定，不进词条门禁的扫描范围。
-- `rx-admin-template/packages/collaboration/src/roles.ts`（新增）—— 角色预设常量、显示名与 `roleOf`。
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 不再自建与释放 `CollaborationController`，改用内核持有的那一个；退出拦截、联网监听与初始化移交内核；选择团队与卸载时调用进入、离开工作台。
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 交出计数要用的读取（当前分支的工作树差异、云端分支头之后的本机版本）；增加离开当前团队的方法。
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamWorkingTree` 补 `diff()`；`TeamDatabase` 补授权快照状态与变化订阅。
-- `rx-admin-template/packages/collaboration/src/client/chrome.ts` —— 删去协作页页头的在线 / 离线标识。
-- `rx-admin-template/packages/collaboration/src/client/elements.ts` —— 增加保留焦点的停用按钮写法；常驻部件就地更新的写法：`steadyButton()`（只建一次、只挂一次监听器）、`adopt()`（照新建的元素增删改属性，子节点不同才换）、`keepChildren()`（按槽位增删子元素，留下的不离开文档）。
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 同步按钮各状态、检查更新、状态标识、八条停用原因（`pending-request` 随 D-29 取消）与角色显示名的中英文词条。
-- `rx-admin-template/packages/collaboration/src/client/account-menu.ts` —— 账号部件只显示头像，邮箱进可访问名称、悬停提示与下拉。
-- `rx-admin-template/packages/collaboration/src/auth.ts` —— 轻量入口增加位置信号（本机库，或工作台标识与我的角色，工作台值可带「载入中」状态），不引入内核。
-- `rx-admin-template/packages/collaboration/src/index.ts` —— 导出内核、`mountSyncGroup`、键清单与角色常量。
-- `rx-admin-template/packages/collaboration/package.json` —— 增加只给测试用的子入口，三端的绑定单测与示例单测从它取契约断言与契约用例。
-- `rx-admin-template/packages/collaboration/README.md` —— testid 契约（之后的故事在同一节登记）与替换同步组的步骤。
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（新增）—— 内核：单例、状态快照、命令状态机（推送、拉取、检查）、同步按钮的判定（`action`）、计数与重算、进入与离开工作台、联网监听与退出拦截、换账号时清空快照并丢弃迟到结果。
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（新增）—— 停用原因表与判定纯函数，留出之后的故事登记原因码、扩展已有原因码适用命令的入口；`branch-closed` 已合并一句先用阶段 1 的文案，由 ADMIN-US-235 交付时改写。
+- `packages/rx-collaboration/src/client/attention.ts`（新增）—— 需要处理条目的最小形状、登记与移除；ADMIN-US-232 在此扩展形状并加条目卡片。
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 按 用户 × 工作台 存需要处理条目，每个条目单独成键（与 ADMIN-US-249 的按条目分键同一写法），刷新后仍在。
+- `packages/rx-collaboration/src/client/sync-group.ts`（新增）—— `mountSyncGroup`：同步按钮与下拉的原生 DOM、紧凑形态、状态标识、结果提示；D-26 删去两个按钮、同步中心开关、面板登记点与折叠级别。同步按钮、停用原因文本与「前往需要处理」常驻，随内核的每次发布照新建的样子就地更新、不重建，按钮里的图标、徽标与进度不接指针事件；结果提示内容没变时也不重建。发布落在按下与松开之间时点击照常到达按钮（`e2e/shell/usage.spec.ts` 在 `react-en` 上点「拉取」时另一个标签页的进入片段刚好发布，按钮被换掉，没有开始一轮）。单测：`src/client/sync-group.spec.ts` 的「发布落在按下与松开之间不吞掉点击……」一组与「联网提示」里的「提示内容没变的发布不重建提示……」。
+- `packages/rx-collaboration/src/client/sync-status.ts` —— 状态栏右侧的状态标识、「重新登录」与「推拉记录」：各部件常驻、随每次发布就地更新，一轮开始与结束时状态文字变了也不换掉按钮（`src/client/sync-status.spec.ts` 的「状态随一轮开始与结束变化时……仍是原来的元素……」）。
+- `packages/rx-collaboration/src/client/sync-group.testing.ts`（新增）—— testid 契约用例，内置同步组与三端示例共用；沿用 `*.testing.ts` 的约定，不进词条门禁的扫描范围。
+- `packages/rx-collaboration/src/roles.ts`（新增）—— 角色预设常量、显示名与 `roleOf`。
+- `packages/rx-collaboration/src/client/mount.ts` —— 不再自建与释放 `CollaborationController`，改用内核持有的那一个；退出拦截、联网监听与初始化移交内核；选择团队与卸载时调用进入、离开工作台。
+- `packages/rx-collaboration/src/client/controller.ts` —— 交出计数要用的读取（当前分支的工作树差异、云端分支头之后的本机版本）；增加离开当前团队的方法。
+- `packages/rx-collaboration/src/client/team-database.ts` —— `TeamWorkingTree` 补 `diff()`；`TeamDatabase` 补授权快照状态与变化订阅。
+- `packages/rx-collaboration/src/client/chrome.ts` —— 删去协作页页头的在线 / 离线标识。
+- `packages/rx-collaboration/src/client/elements.ts` —— 增加保留焦点的停用按钮写法；常驻部件就地更新的写法：`steadyButton()`（只建一次、只挂一次监听器）、`adopt()`（照新建的元素增删改属性，子节点不同才换）、`keepChildren()`（按槽位增删子元素，留下的不离开文档）。
+- `packages/rx-collaboration/src/messages.ts` —— 同步按钮各状态、检查更新、状态标识、八条停用原因（`pending-request` 随 D-29 取消）与角色显示名的中英文词条。
+- `packages/rx-collaboration/src/client/account-menu.ts` —— 账号部件只显示头像，邮箱进可访问名称、悬停提示与下拉。
+- `packages/rx-collaboration/src/auth.ts` —— 轻量入口增加位置信号（本机库，或工作台标识与我的角色，工作台值可带「载入中」状态），不引入内核。
+- `packages/rx-collaboration/src/index.ts` —— 导出内核、`mountSyncGroup`、键清单与角色常量。
+- `packages/rx-collaboration/package.json` —— 增加只给测试用的子入口，三端的绑定单测与示例单测从它取契约断言与契约用例。
+- `packages/rx-collaboration/README.md` —— testid 契约（之后的故事在同一节登记）与替换同步组的步骤。
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 各新增绑定 `sync-workbench`、宿主 `sync-group`、替换示例及其单测；删去位置标识 `shell-location.*`；`workbench-shell.ts` 的默认偏好收起六个平台部件。
 - `rx-admin-template/apps/react/src/app/app.tsx`、`rx-admin-template/apps/angular/src/app/app.ts`、`rx-admin-template/apps/vue/src/app/app-layout.vue` —— 把同步组宿主挂到 `headerEnd`（账号菜单之前），`headerStart` 不再挂位置标识；不导入内核与团队库工厂。
 - `rx-admin-template/apps/react/src/app/pages/collaboration-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/collaboration-page.ts`、`rx-admin-template/apps/vue/src/app/pages/collaboration-page.vue` —— 挂载前把团队库工厂登记给内核。
-- `rx-admin-template/packages/collaboration/e2e/` —— 同步组的三端浏览器用例（新增），放 ADMIN-US-225 新增的外壳用例目录 `e2e/shell/`，由全栈用例项目 `rx-admin-template-fullstack-e2e` 的 `e2e` 运行（只改外壳源码时也被 affected 选中，接线属 ADMIN-US-225）；现有用例里按页头在线 / 离线文字断言的地方改读 `sync-status`。
+- `rx-admin-template/apps/fullstack-e2e/e2e/` —— 同步组的三端浏览器用例（新增），放 ADMIN-US-225 新增的外壳用例目录 `e2e/shell/`，由全栈用例项目 `rx-admin-template-fullstack-e2e` 的 `e2e` 运行（只改外壳源码时也被 affected 选中，接线属 ADMIN-US-225）；现有用例里按页头在线 / 离线文字断言的地方改读 `sync-status`。
 
 ## References
 

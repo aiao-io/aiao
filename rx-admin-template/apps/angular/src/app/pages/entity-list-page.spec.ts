@@ -1,3 +1,9 @@
+import {
+  recordIdsFilter,
+  recordListSearch,
+  registerSpaceUnsavedSink,
+  shellLocation
+} from '@aiao/rx-collaboration/auth';
 import type { RelationFieldActionContext } from '@aiao/rx-model';
 import { EntityListComponent } from '@aiao/rx-model-angular';
 import {
@@ -13,12 +19,6 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import {
-  recordIdsFilter,
-  recordListSearch,
-  registerSpaceUnsavedSink,
-  shellLocation
-} from '@rx-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EntityListPage from './entity-list-page';
 

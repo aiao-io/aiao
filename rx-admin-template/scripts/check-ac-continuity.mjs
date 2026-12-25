@@ -213,7 +213,11 @@ function declaredCases(file, text) {
 /** 产品内全部 Nx 项目：名称 → 目标名集合。 */
 async function loadProjects(productRoot) {
   const projects = new Map();
-  const candidates = [path.join(productRoot, 'project.json')];
+  // 协作包在仓库根的 packages/ 下，不在产品目录里
+  const candidates = [
+    path.join(productRoot, 'project.json'),
+    path.join(productRoot, '..', 'packages', 'rx-collaboration', 'project.json')
+  ];
   for (const folder of ['apps', 'packages']) {
     const entries = await readdir(path.join(productRoot, folder), { withFileTypes: true }).catch(() => []);
     for (const entry of entries)

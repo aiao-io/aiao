@@ -1,9 +1,9 @@
+import type { Permission } from '@aiao/rx-collaboration';
+import { deliveredSpaceRoutes, workbenchPath } from '@aiao/rx-collaboration/auth';
+import { collaborationEnMessages, collaborationZhMessages } from '@aiao/rx-collaboration/messages';
+import { assertSpaceMenuContract } from '@aiao/rx-collaboration/testing';
 import { I18n } from '@aiao/rx-i18n';
 import { Flag, FolderKanban, ShoppingBag } from '@lucide/vue';
-import type { Permission } from '@rx-admin-template/collaboration';
-import { deliveredSpaceRoutes, workbenchPath } from '@rx-admin-template/collaboration/auth';
-import { collaborationEnMessages, collaborationZhMessages } from '@rx-admin-template/collaboration/messages';
-import { assertSpaceMenuContract } from '@rx-admin-template/collaboration/testing';
 import { describe, expect, it } from 'vitest';
 import {
   domainEnMessages,

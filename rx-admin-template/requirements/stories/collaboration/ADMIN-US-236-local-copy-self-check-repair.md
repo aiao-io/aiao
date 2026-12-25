@@ -76,7 +76,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-320, rx:US-305, rx:US-313]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（按 D-30 只在 React 上验收：浏览器用例在 GitHub Actions `admin-react-e2e.yml` 的定向运行 47697452067 里于 `react`、`react-en` 项目上通过，`bilingual` 的用例中英文各一遍）。浏览器用例：`e2e/shell/local-copy-detect.spec.ts`（写脏、需要重新载入的检测、读不出的分支）与 `e2e/shell/local-copy-reload.spec.ts`（重新载入本机副本）。单测与集成测试是补充证据。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+验收证据（按 D-30 只在 React 上验收：浏览器用例在 GitHub Actions `admin-react-e2e.yml` 的定向运行 47697452067 里于 `react`、`react-en` 项目上通过，`bilingual` 的用例中英文各一遍）。浏览器用例：`e2e/shell/local-copy-detect.spec.ts`（写脏、需要重新载入的检测、读不出的分支）与 `e2e/shell/local-copy-reload.spec.ts`（重新载入本机副本）。单测与集成测试是补充证据。路径相对协作包 `packages/rx-collaboration/`：
 
 - AC#1 ✅：浏览器：local-copy-detect 的「拉取时主干镜像上有 2 条本机修改……（AC#1、AC#2）」（`bilingual`）：拉取停在落地注入点时经 `write-mirror` 注入点往主干镜像写进 2 条（拉取不切到镜像之后，根 US-332；原先是停在镜像上经直接写入注入点写），放行后这一轮拉取以失败结束、本机记下的主干头不变、没有发出命令；遮罩写明有 2 条修改存到了不该存的位置、修改没有丢并列出两条记录的显示名，不带成因码；只有「搬到新分支」，没有本机数据与「离开此空间」；需要处理存储里多出 `local-copy:mirror`；同步按钮停在拉取上、`aria-disabled` 并读出「本机副本需要修复」。跑这条时修了一处产品缺陷：库停在主干镜像上时内核把镜像上的误写算成当前分支的 ↑N，同步按钮因此停在可点的推送上；拉取进行中与 `mirror-dirty` 遮罩期间不再重算 ↑N（`src/client/sync-workbench.spec.ts` 的「库停在主干镜像上……」）。单测与集成测试：拉取时的检测点 `src/client/team-tasks.spec.ts` 的「拉取时主干镜像有本机修改：不导入、停在主干镜像、保留拉取前的位置」；原「主干镜像期间收到本机写入：本轮在下一页之前中止，登记误写」随拉取不切换（根 US-332）换成「拉取期间的保存留在工作分支上（US-332）……」（保存落在工作分支上、两页都落地、镜像没有条目）；遮罩与登记 `src/client/controller.spec.ts` 的「拉取时主干镜像有本机修改：起 mirror-dirty 遮罩，列出两条记录的显示名、不带错误码；失败处理登记误写条目」「本页的写入落在主干镜像上、进入时位置自检拦下：都起带记录名的 mirror-dirty 遮罩并登记误写条目」；遮罩的呈现 `src/client/mount.spec.ts` 的「mirror-dirty（ADMIN-US-236 AC#1、AC#2）：写明几条修改存到了不该存的位置并列出记录显示名，不带错误码；「搬到新分支」先在遮罩上确认，返回回到第一步，确认后以「找回」加日期时间的名称交给控制器」；条目与记录名 `src/client/local-copy-repair.spec.ts` 的「误写：一条 local-copy / mirror，写明条数与修改没有丢，动作是搬到新分支，详情只有成因码」「按记录折叠（同一条记录的多次改动只列一行），显示名取标题字段的改后值，删除取改前值；不列记录标识与错误码」；条目类型 `src/client/attention.spec.ts` 的「本机副本需要修复（ADMIN-US-236）：落盘的 local-copy 条目带子类，刷新后读回；三个动作与 ADMIN-US-235 的「搬到新分支」是不同的标识」；停用原因 `src/client/sync-reasons.spec.ts` 的「本机副本需要修复（ADMIN-US-236）：有条目时拉取与检查更新停用；损坏涉及当前分支时推送、送审与合并到主干也停用；文案写明去需要处理里修复」；内核接线 `src/client/sync-workbench.spec.ts` 的「控制器的登记随变化取走、写进需要处理一次：同一子类再登记时合并（产生时间不变、条数取新的）；有条目时拉取与检查更新停用，已解决的移除、拉取恢复；刷新后仍在（AC#1）」；「我的修改」页的条目 `src/client/my-changes.spec.ts` 的「「搬到新分支」先开确认框：写明搬几条、新分支名是「找回」加日期时间、搬完回到原来的位置；返回不执行；确认后带着确认框里的名称交给内核并写出结果」；动作图标 `src/client/attention-card.spec.ts` 的「本机副本需要修复（ADMIN-US-236）：搬到新分支、重新载入本机副本与继续修复各有自己的图标，不落到缺省的箭头」。遮罩上没有「离开此空间」：`src/client/mount.spec.ts` 的「mirror-dirty：写明本机副本需要修复、修改没有丢；没有「离开此空间」，出路是本机数据（ADMIN-US-250 AC#7，D-25）」。
 - AC#2 ✅：浏览器：local-copy-detect 的同一条（联网）与「设备离线时制造同样的情形……（AC#2 离线的那次）」：确认里新分支名是「找回」加日期时间；搬完遮罩消失、位置回到「调价」且它原有的 1 项修改不变，`local-copy:mirror` 条目消失，新分支出现在分支下拉里并带着 2 项未推送修改、取值与搬之前相同；搬动期间没有读下发接口（两次都不重新下载），离线那次照样完成；联网后再拉取成功、↓N 归零。单测与集成测试：`src/client/team-tasks.spec.ts` 的「搬到新分支：主干镜像上的新增、修改、删除成为新分支上的未推送修改，取值逐一相同，主干镜像干净，回到原分支」「中途被打断（新分支已写入、主干镜像尚未放弃）：下次进入续做，修改不丢也不重复」「中途被打断（新分支建了、还没写完）：下次进入撤回到误写之前——删掉新分支与它的记录，修改都还在主干镜像上」「期间主干镜像上又有写入（捕获之后、放弃之前）：撤掉新分支与它的记录，零变化，按其他页面改动过拒绝」「续做时主干镜像又有了别的写入、修复包的修改仍都在镜像上（没放弃过）：撤回新分支，修改都留在镜像上交给遮罩，不重复」「续做时主干镜像已放弃过、之后又写进一条：留下新分支（修改都在上面），停在镜像上交给遮罩，拉取前的位置留着」「续做时主干镜像已放弃过、之后同样两条记录又被写了一次：按捕获时的条目认出放弃过，留下新分支，不因记录相同撤掉它」「刷新后进入时被位置自检拦下（本会话没打开过「调价」）：身份联网确认过时搬完回到「调价」；离线进入时不停上去，停到「主干」位置」；续做完之后误写条目已解决（`TeamTasks.takeSettledMirrorMove()`，只在 `written` 修复包续做完、主干镜像放弃干净时记下，撤回与镜像上仍有别的写入时不记，上面撤回与「续做时」三条各自断言）`src/client/team-tasks.spec.ts` 的「进入时续做完中断的搬动（主干镜像放弃干净）：记下误写条目已解决，只对这个工作台、读一次即清，之后的定位不再记」「续做完之后这次定位置又出错：记下的不丢，下一次定位置之后照样读到」「进入时没续做成（读修复包出错）、随后「搬到新分支」自己续做完：主干镜像已干净按 stale 拒绝，同样记下误写条目已解决，读一次即清」，控制器在进入、离线进入、跟随与重新定位置之后登记已解决（四处经同一个定位置入口，成功与出错都取） `src/client/controller.spec.ts` 的「「搬到新分支」在刷新前被打断、进入时续做完：误写条目已解决的登记排上，回到拉取前的分支；再进入不再登记」「续做完之后这次定位置又出错：误写条目已解决的登记照样排上，不丢」「续做完时本页已换到别的工作台：登记不排到那个工作台上，留到下次进入这个工作台」「进入时没续做成（读修复包出错）、随后「搬到新分支」自己续做完而按主干镜像已干净拒绝：重新定位置回到拉取前的分支，误写条目已解决的登记排上」「离线进入时续做完中断的搬动、随后定位置出错（停到的「找回」离线打不开）：误写条目已解决的登记照样排上，不等之后联网进入或重新定位置」；`src/client/controller.spec.ts` 的「搬到新分支：遮罩撤掉、回到打开着的分支，新分支在本机记录里，登记条目已解决；没有修复包存储时停用并写明原因」「刷新后进入时被位置自检拦下的页面搬到新分支：回到拉取前的分支（身份已联网确认，不要求本会话打开过它）」「搬到新分支全程不下载：联网与离线各搬一次，都不读下发接口」；`src/client/local-copy-repair.spec.ts` 的「新增带整条记录字段、修改只带补丁里改到的记录字段（系统字段不带）、删除不带字段；取值来自读出的当前值而不是补丁原文」「补丁里只有系统字段的修改不写回；补丁里有清单不认识的字段、读不到当前值时整组拒绝，一条都不交出」「条目的身份按实体、记录与单元标识：同一条记录放弃之后再写（新的单元标识）是另一个条目」；修复包 `src/client/repair-store.spec.ts` 的「IndexedDB：第一次打开时建对象仓库；写入以 strict 持久性提交、等事务完成才兑现；每次存取用完即关库」「运行时没有 IndexedDB：不给存储（修复入口停用并写明原因），不退回 localStorage」；确认 `src/client/repair-dialog.spec.ts` 的「新分支的名称是「找回」加按界面语言写的日期与时间」「写明搬几条、搬到哪条新分支、搬完回到原来的位置、全程在此设备上完成；返回与确认搬走各调各的」，`src/client/mount.spec.ts` 的「mirror-dirty：修复停用（此浏览器不能保存修复进度、或没有编辑权）时「搬到新分支」停用并读出原因，点它不进确认」；需要处理条目上的同一个命令 `src/client/sync-workbench.spec.ts` 的「条目上的「搬到新分支」：名称取确认框里的交给控制器；搬完条目随控制器的已解决登记消失、拉取恢复，结果写明搬了几项与新分支；离线照样可做；名称为空或控制器拒绝时条目留着」「条目上的「搬到新分支」被拒、主干镜像上已没有要搬的修改（上次中断的搬动在进入时已续做完）：条目过时，撤下、拉取恢复；结果仍写明没有完成」（这条拒绝由 `src/client/team-tasks.spec.ts` 的「主干镜像已干净时（上次的搬动已做完）：按 stale 拒绝、写明主干镜像上已没有要搬的修改，不建新分支、不留修复包，库停回原来的位置」钉住）「条目上动作的停用原因：搬到新分支按控制器的判定（此浏览器不能保存修复进度、没有编辑权）；重新载入与继续修复写明尚未提供；被拦下的动作交给内核也不执行；其他类型的条目不经这里」，`src/client/my-changes.spec.ts` 的「有未保存的输入时「搬到新分支」被拦下、不开确认框，交给控制器提示」「动作的停用原因读内核给的：搬到新分支没有编辑权时停用并读出原因，重新载入写明尚未提供，点了都不执行；离线时内核的原因仍先读出、不写联网后可用，内核放行时重新载入写离线，搬到新分支不需要联网」，`src/client/attention-card.spec.ts` 的「本机副本需要修复（ADMIN-US-236）：调用方给的原因（尚未提供）联网之后照旧成立，离线时先读出它、不写「联网后可用」；调用方放行时需要联网的动作离线照常写离线」。
@@ -99,7 +99,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-320, rx:US-305, rx:US-313]
 
 ## 技术笔记
 
-未带前缀的 `.ts` 文件在协作包 `rx-admin-template/packages/collaboration/src/client/` 下；平台文件写出 `packages/` 开头的完整路径。
+未带前缀的 `.ts` 文件在协作包 `packages/rx-collaboration/src/client/` 下；平台文件写出 `packages/` 开头的完整路径。
 
 - **检测与归类。** 内核一个归类函数，四处调用。（1）进入空间与独占段结束时 ADMIN-US-250 的位置自检：停在主干镜像上且 `entryCount` 大于 0，即「主干镜像被写入」。（2）拉取：ADMIN-US-230 的读取函数对主干计数返回空（本机主干头不在云端主干的第一父链上）归「需要重新载入」；切到主干镜像之后、导入之前读 `status()`，`entryCount` 大于 0 或 `restoring` 为真即「主干镜像被写入」；向主干镜像导入时 `importCommits()` 返回 `dirty_working_tree` 同属此类，返回 `conflict`（捕获位对不上，说明导入期间有并发写入）时重读 `status()` 再按前两条判定；返回 `not_fast_forward`（主干镜像上有云端不认识的版本）归「需要重新载入」；向任何分支导入时返回 `precondition_mismatch`、`missing_parent`、`commit_id_conflict`、`fingerprint_mismatch` 也归「需要重新载入」。向当前分支导入时的 `not_fast_forward` 是分叉，归 ADMIN-US-232；`not_main_checkout` 只在工作树里出现（C11），不归本故事。（3）切换窗口内的写入：激活分支是主干镜像期间收到本机写入事件（`TeamDatabase.onWrite()`）时，立即中止本轮拉取并登记（D-29：根 US-333 交付后，正常保存被写入前置条件拒绝，到不了这里；这一点只处理既有异常与绕过前置条件的写入，属纵深防御，不是正常保存的成功路径）。（4）推送存版本、放弃、切入分支、导入或导出时平台抛出 `code` 为 `commit_graph_corrupted` 的异常（`CommitErrorCode`，用 `isCommitErrorCode()` 判；类 `CommitGraphCorruptedError` 不在平台公开导出里，带 `branchId` 与成因），归「需要重新载入」。平台此后把该分支标为 `corrupted_read_only`，同一类调用持续被拒。`invalid_batch`、`unsupported_entity` 是下发内容或数据模式的问题，不归本故事。
 - **今天的落点。** `team-tasks.ts` 的 `importPage()` 把 `dirty_working_tree` 映射成 `dirty`、其余映射成 `conflict`，改成把平台成因原样交给归类函数；`controller.ts` 的 `failure()` 不再直接显示平台异常的 `message`。条目经 ADMIN-US-227 内核的登记接口落盘（按 用户 × 空间，刷新后仍在），形状按 ADMIN-US-232 的扩展，`kind` 为 `local-copy`，登记进 232 的类型表；分「误写」与「重新载入」两个子类，同一空间同一子类只有一条。有条目时拉取停用：在 ADMIN-US-227 的可扩展停用原因表里登记原因码 `local-copy`（适用于拉取；损坏涉及当前分支时也适用于推送；位置在 `schema-mismatch` 之后、`running` 之前）。误写类条目存在期间库停在主干镜像上，ADMIN-US-250 的 `mirror-dirty` 遮罩挡住保存与命令，遮罩上的「搬到新分支」与条目上的是同一个命令，与 250 已有的「本机数据」并列（D-25 取消了「离开此空间」）；遮罩是模态的，打开着时到不了「我的修改」页，所以动作必须在遮罩上。
@@ -113,7 +113,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-320, rx:US-305, rx:US-313]
 - 已存成版本但云端未确认的本机版本，放回后变成普通修改，版本标识不保留，对应的待确认上传记录作废。
 - **按有没有未推送修改分支，不按角色。** 没有未推送修改的成员（例如从来没有编辑权的只读成员）只有移除与重新载入两步。降为只读成员或审核者的人可能还留着降权前的修改（ADMIN-US-233）：导出照常，但放回经实体写入口（「按变更写入」走 `entityManager.saveMany()`），没有 `edit` 时被平台拒绝，修改放不回原分支。所以没有编辑权、又有未推送修改时，重修复在导出之后、移除之前停下，写明这些修改放不回，出路是放弃这些修改后继续（核对清单把它们标为「已放弃」，下载的清单文件仍在），或取消、恢复编辑权后再修复（AC#10）；不移除就不会丢任何一条。
 - **重新载入不保留的本机状态。** 修复包除了有未推送内容的分支，还记下用户起过名、修改已清零的仅在此设备分支（只有名称与起点，ADMIN-US-249 规定它们保留），放回时在原起点重建（AC#11）。不保留的写在确认引导里：最近活动（ADMIN-US-231，随本机记录一并清掉）与额外工作树（见下文「工作树」）。
-- **损坏分支上的导出。** `exportCommits()` 先跑损坏守卫，在已损坏的分支上会抛错；`diff()`、`listCommits()`、`commitChanges()` 不跑守卫。切入损坏的分支同样被守卫拒绝（`packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts` 查的是目标分支），切离照常。所以只有当前所在的那条损坏分支能读：工作树条目走 `diff()`，云端未确认的本机版本先试 `exportCommits()`，被拒后改用 `listCommits()` 加逐个版本的 `commitChanges()`（`TeamWorkingTree` 今天没有 `commitChanges()`，补上）；不是当前分支的损坏分支读不出，走 AC#7。
+- **损坏分支上的导出。** `exportCommits()` 先跑损坏守卫，在已损坏的分支上会抛错；`diff()`、`listCommits()`、`commitChanges()` 不跑守卫。切入损坏的分支同样被守卫拒绝（`packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts` 查的是目标分支），切离照常。停在损坏的分支上时照样能保存，↑N 与本机记录取先前记下的与工作树里的取多的那个，单测：`src/client/controller.spec.ts` 的「当前分支的版本图损坏、没传完的版本读不出来：之后保存的照样计入 ↑N 与本机记录（%s，ADMIN-US-236）」。所以只有当前所在的那条损坏分支能读：工作树条目走 `diff()`，云端未确认的本机版本先试 `exportCommits()`，被拒后改用 `listCommits()` 加逐个版本的 `commitChanges()`（`TeamWorkingTree` 今天没有 `commitChanges()`，补上）；不是当前分支的损坏分支读不出，走 AC#7。
 - **工作树（C11）。** 原定 ADMIN-US-260 交付后的工作树内修复取舍随 260 撤回（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)）不适用：Admin 不提供工作树。
 - **ADMIN-US-226 的补充观测。** 已登记在 ADMIN-US-226：随 V4，已被标为只读的损坏分支上普通保存是否仍被接受（被拒时界面要给出可读原因并指向修复条目）；随 V3，sqlite-wasm 主线程加 IndexedDB 下，另一个标签页释放连接后 `dropStorage()` 是否立即可删；随 V2，轻修复在实体页常驻时切到主干镜像再切回的耗时（与拉取的切换步骤同一项数据）。
 - **测试注入。** 内核单测用 `team.testing.ts` 的团队库桩（今天模拟 `conflict`、`dirty_working_tree`、`not_fast_forward`、`commit_id_conflict`，要补 `precondition_mismatch` 与版本图损坏）；真实库上的前像不符在 `team-exchange.integration.spec.ts` 里用两份不同的数据制造；三端用例的写脏由 e2e 夹具在页面里切到主干镜像后，用测试注入点（250 的 `write`）绕过界面直接写入一条来制造（D-29 之后经界面的保存带着预期分支，会被写入前置条件拒绝，制造不出写脏），注入入口只在 e2e 构建里存在（形态由 ADMIN-US-225 的验收基座约定），生产构建不含任何绕过锁的开关。
@@ -155,24 +155,24 @@ capabilities: [rx:US-319, rx:US-306, rx:US-320, rx:US-305, rx:US-313]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— `importPage()` 交出平台成因；主干镜像自检；轻修复与放回
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamWorkingTree` 增加 `commitChanges()`（损坏分支上的导出用，`listCommits()` 已有）；移除本机副本的入口与 ADMIN-US-234 共用，增加保留项参数（修复包与修复条目）
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展形状与类型表）—— 登记 `local-copy` 条目类型、两个子类与它们的动作
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `failure()` 识别平台的版本图损坏等异常并登记条目
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 重新载入时清理并重建该空间的本机分支记录
-- `rx-admin-template/packages/collaboration/src/client/local-copy-repair.ts`（新增）—— 归类函数、修复包存取、两种修复流程
-- `rx-admin-template/packages/collaboration/src/client/repair-dialog.ts`（新增）—— 修复引导与核对清单
-- `rx-admin-template/packages/collaboration/src/client/space-gate.ts`（ADMIN-US-250 新增）—— `mirror-dirty` 遮罩接上「搬到新分支」；原因表新增 `repairing`（修复未完成，动作为继续修复与本机数据）
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 新增停用原因 `local-copy`
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 内核）—— 取走控制器的登记写进需要处理存储；停用原因的现场；拉取停用时同步按钮的动作；条目动作的执行与停用原因
-- `rx-admin-template/packages/collaboration/src/client/my-changes.ts`、`attention-card.ts` —— 「我的修改」页条目上的「搬到新分支」确认框与停用原因；三个动作的图标
-- `rx-admin-template/packages/collaboration/src/client/space-lock.ts`、`mount.ts`（ADMIN-US-250）—— 占用表登记 `repair`（「本机副本修复」）
-- `rx-admin-template/packages/collaboration/src/client/team.testing.ts` —— 团队库桩补前像不符与版本图损坏
-- `rx-admin-template/packages/collaboration/src/client/team-exchange.integration.spec.ts` —— 真实库上的前像不符与重新载入
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 新文案词条
-- `rx-admin-template/packages/collaboration/src/client/test-points.ts`、`team-database.ts` —— 版本图损坏的测试注入点 `commit-graph`（切入、存版本、放弃与导出之前，生产页面不挂、不为它多读库）
-- `rx-admin-template/packages/collaboration/src/client/local-copy-item.ts` —— 重新载入在中途被打断时条目标明修复未完成、动作是「继续修复」
-- `rx-admin-template/packages/collaboration/e2e/shell/local-copy-detect.spec.ts`（新增）、`local-copy-reload.spec.ts` —— React 上的注入与修复用例（按 D-30）
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— `importPage()` 交出平台成因；主干镜像自检；轻修复与放回
+- `packages/rx-collaboration/src/client/team-database.ts` —— `TeamWorkingTree` 增加 `commitChanges()`（损坏分支上的导出用，`listCommits()` 已有）；移除本机副本的入口与 ADMIN-US-234 共用，增加保留项参数（修复包与修复条目）
+- `packages/rx-collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展形状与类型表）—— 登记 `local-copy` 条目类型、两个子类与它们的动作
+- `packages/rx-collaboration/src/client/controller.ts` —— `failure()` 识别平台的版本图损坏等异常并登记条目
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 重新载入时清理并重建该空间的本机分支记录
+- `packages/rx-collaboration/src/client/local-copy-repair.ts`（新增）—— 归类函数、修复包存取、两种修复流程
+- `packages/rx-collaboration/src/client/repair-dialog.ts`（新增）—— 修复引导与核对清单
+- `packages/rx-collaboration/src/client/space-gate.ts`（ADMIN-US-250 新增）—— `mirror-dirty` 遮罩接上「搬到新分支」；原因表新增 `repairing`（修复未完成，动作为继续修复与本机数据）
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 新增停用原因 `local-copy`
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 内核）—— 取走控制器的登记写进需要处理存储；停用原因的现场；拉取停用时同步按钮的动作；条目动作的执行与停用原因
+- `packages/rx-collaboration/src/client/my-changes.ts`、`attention-card.ts` —— 「我的修改」页条目上的「搬到新分支」确认框与停用原因；三个动作的图标
+- `packages/rx-collaboration/src/client/space-lock.ts`、`mount.ts`（ADMIN-US-250）—— 占用表登记 `repair`（「本机副本修复」）
+- `packages/rx-collaboration/src/client/team.testing.ts` —— 团队库桩补前像不符与版本图损坏
+- `packages/rx-collaboration/src/client/team-exchange.integration.spec.ts` —— 真实库上的前像不符与重新载入
+- `packages/rx-collaboration/src/messages.ts` —— 新文案词条
+- `packages/rx-collaboration/src/client/test-points.ts`、`team-database.ts` —— 版本图损坏的测试注入点 `commit-graph`（切入、存版本、放弃与导出之前，生产页面不挂、不为它多读库）
+- `packages/rx-collaboration/src/client/local-copy-item.ts` —— 重新载入在中途被打断时条目标明修复未完成、动作是「继续修复」
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/local-copy-detect.spec.ts`（新增）、`local-copy-reload.spec.ts` —— React 上的注入与修复用例（按 D-30）
 
 ## References
 

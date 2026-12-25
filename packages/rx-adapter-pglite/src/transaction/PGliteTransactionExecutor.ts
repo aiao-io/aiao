@@ -57,6 +57,9 @@ const createExecutorAdapterFacade = (
         // 事务里派的事件挂到本事务上：提交后才派、回滚丢弃（INC-002）
         return (event: AiaoRxEvent): void => executor.dispatchAfterCommit(event);
       }
+      if (property === 'runBeforeCommit') {
+        return (step: () => Promise<void>): void => executor.runBeforeCommit(step);
+      }
       if (property === 'mergeChanges') {
         // `this` 必须绑到门面，否则内部 helper 的 query 走队列 —— 翻转后即自锁
         const mergeChanges = Reflect.get(target, property, target) as (...args: unknown[]) => unknown;
@@ -83,6 +86,7 @@ export class PGliteTransactionExecutor implements TransactionExecutor {
   readonly #facade: AiaoRxAdapterPGlite;
   readonly #repositories = new Map<EntityType, unknown>();
   readonly #committedEvents: AiaoRxEvent[] = [];
+  readonly #commitSteps: Array<() => Promise<void>> = [];
 
   readonly id: string;
 
@@ -205,6 +209,27 @@ export class PGliteTransactionExecutor implements TransactionExecutor {
    */
   takeCommittedEvents(): AiaoRxEvent[] {
     return this.#committedEvents.splice(0);
+  }
+
+  /**
+   * 在本事务上登记一步，事务函数返回之后、提交之前执行；抛错即整个事务回滚。
+   *
+   * @param step - 要执行的一步；经本事务的门面读写
+   *
+   * @internal
+   */
+  runBeforeCommit(step: () => Promise<void>): void {
+    this.#assertActive('runBeforeCommit');
+    this.#commitSteps.push(step);
+  }
+
+  /**
+   * 按登记的先后执行 {@link runBeforeCommit} 的各步。只允许适配器的事务执行体在提交之前调用。
+   *
+   * @internal
+   */
+  async settleBeforeCommit(): Promise<void> {
+    for (const step of this.#commitSteps.splice(0)) await step();
   }
 
   /**

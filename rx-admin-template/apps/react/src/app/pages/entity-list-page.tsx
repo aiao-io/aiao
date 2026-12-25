@@ -1,8 +1,4 @@
 import type { EntityType } from '@aiao/rx';
-import { useI18n } from '@aiao/rx-i18n-react';
-import type { RelationFieldActionContext } from '@aiao/rx-model';
-import { EntityList } from '@aiao/rx-model-react';
-import { useAiaoRx, useCount } from '@aiao/rx-react';
 import {
   locationGrants,
   recordFilterParam,
@@ -14,7 +10,11 @@ import {
   spaceEmptyState,
   spaceFeatureState,
   type ShellLocation
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
+import { useI18n } from '@aiao/rx-i18n-react';
+import type { RelationFieldActionContext } from '@aiao/rx-model';
+import { EntityList } from '@aiao/rx-model-react';
+import { useAiaoRx, useCount } from '@aiao/rx-react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { findWorkbenchEntity } from '../entities/entity-registry';

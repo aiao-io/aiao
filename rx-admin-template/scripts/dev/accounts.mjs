@@ -5,12 +5,12 @@
  * 审计里看得到这两条记录。
  */
 import { randomUUID } from 'node:crypto';
+import { permissions } from '../../../packages/rx-collaboration/dist/server/model.js';
+import { rolePresets as presets } from '../../../packages/rx-collaboration/dist/server/roles.js';
 import { ownerEmail } from '../../deploy/scripts/lib/paths.mjs';
-import { permissions } from '../../packages/collaboration/dist/server/model.js';
-import { rolePresets as presets } from '../../packages/collaboration/dist/server/roles.js';
 
 /**
- * 协作的全部权限：取自协作包服务端产物里 `model.ts` 的 `permissions`（ADMIN-US-241 AC#8，要先 `admin-collaboration:build-server`）。
+ * 协作的全部权限：取自协作包服务端产物里 `model.ts` 的 `permissions`（ADMIN-US-241 AC#8，要先 `rx-collaboration:build-server`）。
  */
 export const allPermissions = [...permissions];
 

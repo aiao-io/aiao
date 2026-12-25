@@ -1,6 +1,6 @@
+import { carriesInvitation, mountLogin, redirectTarget } from '@aiao/rx-collaboration/auth';
 import { afterNextRender, Component, DestroyRef, ElementRef, inject, viewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { carriesInvitation, mountLogin, redirectTarget } from '@rx-admin-template/collaboration/auth';
 import { returnTo } from '../shell/auth-gate';
 import { workbenchShell } from '../shell/workbench-shell';
 

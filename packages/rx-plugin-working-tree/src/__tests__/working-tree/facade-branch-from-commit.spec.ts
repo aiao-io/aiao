@@ -11,6 +11,7 @@ import { AiaoRxBranch, AiaoRxError, InvalidBranchIdError } from '@aiao/rx';
 import { assert_branch_id_free_on_remote, write_new_branch } from '@aiao/rx-plugin-history';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
+import { moveCommitForkPoint } from '../../commit/commit-fork-point.js';
 import { assertBranchIdFreeLocally, planBranchFromCommit } from '../../working-tree/branch-from-commit.js';
 import { createWorkingTreeScene, type WorkingTreeScene } from './fixtures/working-tree-scene.js';
 
@@ -19,13 +20,17 @@ vi.mock('../../working-tree/branch-from-commit.js', async importOriginal => ({
   planBranchFromCommit: vi.fn(),
   assertBranchIdFreeLocally: vi.fn()
 }));
+vi.mock('../../commit/commit-fork-point.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../commit/commit-fork-point.js')>()),
+  moveCommitForkPoint: vi.fn()
+}));
 vi.mock('@aiao/rx-plugin-history', async importOriginal => ({
   ...(await importOriginal<typeof import('@aiao/rx-plugin-history')>()),
   assert_branch_id_free_on_remote: vi.fn(),
   write_new_branch: vi.fn()
 }));
 
-const FORK_POINT = { id: 'c1', branchId: 'main', changeId: 7 } as unknown as CommitForkPoint;
+const POSITION = { branchId: 'main', changeId: 7 };
 
 let scene: WorkingTreeScene;
 let created: AiaoRxBranch;
@@ -37,7 +42,7 @@ beforeEach(() => {
   Object.defineProperty(scene.database, 'versionManager', { configurable: true, value: versionManager });
   created = scene.database.entityManager.instantiate(AiaoRxBranch);
   created.id = 'from-commit';
-  vi.mocked(planBranchFromCommit).mockResolvedValue({ ok: true, forkPoint: FORK_POINT });
+  vi.mocked(planBranchFromCommit).mockResolvedValue({ ok: true, position: POSITION });
   vi.mocked(assertBranchIdFreeLocally).mockResolvedValue(undefined);
   vi.mocked(assert_branch_id_free_on_remote).mockResolvedValue(undefined);
   vi.mocked(write_new_branch).mockResolvedValue(created);
@@ -54,7 +59,9 @@ describe('checkBranchFromCommit', () => {
   it('源分支（US-332）原样交给判定', async () => {
     await scene.manager.checkBranchFromCommit('c1', { sourceBranchId: 'mirror' });
 
-    expect(vi.mocked(planBranchFromCommit)).toHaveBeenCalledWith(expect.anything(), 'c1', { sourceBranchId: 'mirror' });
+    expect(vi.mocked(planBranchFromCommit)).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'c1', {
+      sourceBranchId: 'mirror'
+    });
   });
 
   it('被拒：原样交回成因', async () => {
@@ -90,12 +97,26 @@ describe('createBranchFromCommit', () => {
   it('源分支（US-332）原样交给两笔事务里的判定', async () => {
     await scene.manager.createBranchFromCommit('from-commit', 'c1', { sourceBranchId: 'mirror' });
 
-    expect(vi.mocked(planBranchFromCommit)).toHaveBeenNthCalledWith(1, expect.anything(), 'c1', {
+    expect(vi.mocked(planBranchFromCommit)).toHaveBeenNthCalledWith(1, expect.anything(), expect.anything(), 'c1', {
       sourceBranchId: 'mirror'
     });
-    expect(vi.mocked(planBranchFromCommit)).toHaveBeenNthCalledWith(2, expect.anything(), 'c1', {
+    expect(vi.mocked(planBranchFromCommit)).toHaveBeenNthCalledWith(2, expect.anything(), expect.anything(), 'c1', {
       sourceBranchId: 'mirror'
     });
+  });
+
+  it('记下的分叉点指空：在写分支行之前、同一笔事务里先把它改指到找回的位置', async () => {
+    const dangling = { id: 'c1', branchId: 'gone', changeId: 3 } as unknown as CommitForkPoint;
+    vi.mocked(planBranchFromCommit).mockResolvedValue({ ok: true, position: POSITION, dangling });
+
+    await scene.manager.createBranchFromCommit('from-commit', 'c1');
+
+    expect(vi.mocked(moveCommitForkPoint)).toHaveBeenCalledOnce();
+    expect(vi.mocked(moveCommitForkPoint)).toHaveBeenCalledWith(expect.anything(), dangling, POSITION);
+    expect(vi.mocked(moveCommitForkPoint).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(write_new_branch).mock.invocationCallOrder[0]
+    );
+    expect(vi.mocked(write_new_branch).mock.calls[0][2]).toMatchObject({ parentId: 'main', fromChangeId: 7 });
   });
 
   it('第一笔就被拒：交回成因，不发远端查重，不写', async () => {
@@ -112,7 +133,7 @@ describe('createBranchFromCommit', () => {
 
   it('远端查重之后库变了、第二笔重判被拒：交回新的成因，不写', async () => {
     vi.mocked(planBranchFromCommit)
-      .mockResolvedValueOnce({ ok: true, forkPoint: FORK_POINT })
+      .mockResolvedValueOnce({ ok: true, position: POSITION })
       .mockResolvedValueOnce({ ok: false, reason: 'history_rewritten' });
 
     await expect(scene.manager.createBranchFromCommit('from-commit', 'c1')).resolves.toEqual({

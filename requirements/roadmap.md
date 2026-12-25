@@ -9,14 +9,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 182    |
+| ✅ Done        | 183    |
 | 🚧 In Progress | 1      |
-| 👀 In Review   | 4      |
+| 👀 In Review   | 3      |
 | 📝 Backlog     | 18     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **23** |
+| **未完成合计** | **22** |
 
-仓库还剩 **23 条**未关闭故事（1 In Progress + 4 In Review + 18 Backlog + 0 Blocked）。
+仓库还剩 **22 条**未关闭故事（1 In Progress + 3 In Review + 18 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -29,11 +29,10 @@
 
 | 顺序 | Story                                                                                                                    | 状态                          | 还差什么                                                                                                                                                                                                                        | 前置                                                                                                                                                                                                               |
 | ---- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                          | 👀 In Review                  | AC#3、#4、#5、#13、#16：三端浏览器用例（工作台重名 T10、键盘与 axe T11）已写好，等 CI 跑通                                                                                                                                      | 无                                                                                                                                                                                                                 |
-| 2    | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                | 📝 Backlog                    | 当前承诺只有 AC#2：用模板做一件实际业务任务，记录新增代码行数、依赖与样式要求（成本记录里现在只有模板基线，没有实测）。AC#1 仓外安装发布产物、AC#3 试用者独立重搭是候选（`candidate_acs`）。epic-010 的价值假设只有这一条在验证 | AC#2 要先定一件具体的业务任务。候选 AC 的解锁条件是发布产物、业务任务、试用者与隔离环境四项：发布产物已具备（`@aiao/rx-admin`、`@aiao/rx-admin-react`、`@aiao/rx-model-react` 在 npm 0.0.31），其余三项等 owner 定 |
-| 3    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md)        | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装）                             | 真机与人工走查；owner 已定暂不安排                                                                                                                                                                                 |
-| 4    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                     | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                         | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                                                                                                                           |
-| 5    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md) | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                           |
+| 1    | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                | 📝 Backlog                    | 当前承诺只有 AC#2：用模板做一件实际业务任务，记录新增代码行数、依赖与样式要求（成本记录里现在只有模板基线，没有实测）。AC#1 仓外安装发布产物、AC#3 试用者独立重搭是候选（`candidate_acs`）。epic-010 的价值假设只有这一条在验证 | AC#2 要先定一件具体的业务任务。候选 AC 的解锁条件是发布产物、业务任务、试用者与隔离环境四项：发布产物已具备（`@aiao/rx-admin`、`@aiao/rx-admin-react`、`@aiao/rx-model-react` 在 npm 0.0.31），其余三项等 owner 定 |
+| 2    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md)        | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装）                             | 真机与人工走查；owner 已定暂不安排                                                                                                                                                                                 |
+| 3    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                     | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                         | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                                                                                                                           |
+| 4    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md) | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                           |
 
 ### 立项池（待 owner 决策，未进任何批次）
 
@@ -102,10 +101,8 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 
 1. **加密明文扫描（门禁 6）**：在真实加密后端上导出 commit、working-tree、restore 的系统表，扫描明文哨兵。两份单测文件头的说法一并改准。
 2. **真实同步链路（门禁 2、10）**：启用工作树后真的拉取、刷新、切走再切回，核对 `status()`、`diff()` 与重放；`pull()`、autoSync、`pullRepository()`、`bulkSync()`、`cleanupExpired()` 都从公开入口调。
-3. **恢复与崩溃（门禁 3、12）**：用例已补，差一次 CI 全绿。恢复后刷新再提交、commit 途中真的关页再重开在 `working-tree-closing-page.spec.ts`（只在 wa-sqlite 上）；`restore()` 遇到祖先损坏在 `worktree.suite.ts`，六个后端都跑。
-4. **两个连接的提交冲突（门禁 5）**：用例已补，差一次 CI 全绿。在 `working-tree-cross-connection.spec.ts`「另一条连接在 status() 与 commit() 之间写入」，两条真实连接，只保存与保存并提交各一条。
-5. **界面（门禁 2）**：纯键盘恢复、放弃菜单项的键盘走查、冲突与分支过期的读屏播报，三端一起。
-6. **绝对性能（门禁 7）**：要一台固定性能机。指定机器后加一个传 `--release` 的入口，跑一次并归档。
+3. **界面（门禁 2）**：纯键盘恢复、放弃菜单项的键盘走查、冲突与分支过期的读屏播报，三端一起。
+4. **绝对性能（门禁 7）**：要一台固定性能机。指定机器后加一个传 `--release` 的入口，跑一次并归档。
 
 待 owner 定：
 
@@ -120,7 +117,7 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 2. 23505 / 23502 / 23514 仍整批失败，不作为逐实体 rejected；只有真实部署反馈出现后才评估改判。
 3. `@aiao/rxdb-model@0.0.26`（改名前的包名）坏产物的处置与 GitHub Release 正文同步，见 [发布计划](release-plan.md#开项版本漂移)。
 4. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
-5. epic-006 不能关：十二条发布门禁里 2 条满足、7 条部分满足、3 条不满足，见[门禁现状](epics/epic-006-working-tree-commits.md#门禁现状)与下文[还缺的证据](#epic-006-发布门禁还缺的证据)。
+5. epic-006 不能关：十二条发布门禁里 6 条满足、3 条部分满足、3 条不满足，见[门禁现状](epics/epic-006-working-tree-commits.md#门禁现状)与下文[还缺的证据](#epic-006-发布门禁还缺的证据)。
 6. Admin 的合并预览命令有过一次原因不明的内部错误：只在 PR #12 评审的并发测试里出现过一次，十五万多次回答里没有再现，当时没有留下错误内容。错误报告现在带操作 ID 与原错误，再出现时按报告查。
 7. PGlite 用 IndexedDB 存储、写不进去（例如配额用满）时抛 `DURABILITY_LOST`，这时事务已经提交。历史插件与同步插件都按已提交处理；写不进去期间读照常、写入报 `STORAGE_NOT_WRITABLE`。还剩三处，都只在存储写满时出现，都是读代码所得、没有实测：存储插件上传文件时，元数据已提交却抛 `DURABILITY_LOST`，它会删掉或还原文件，元数据就指向不存在的或旧的文件；推送在路上时另一笔写入先把存储写满，回执就写不进本地，再同步会把这一批重新发一遍；加密库在写满期间首次解锁要建密钥表，会被拒绝。
 8. QueryCache 重放离线编辑时，拿远端的写入时刻当编辑时刻比先后，更晚的编辑可能被判负、丢掉，报成冲突（[评审记录](reviews/rx-plugin-sync/RV-01a2a71c54e7743db7e0cbe2a3e03c6f-querycache-lww-server-time.md)，P2，未修）。只影响远端有写动词的自定义适配器，仓库里的 Supabase 适配器走不到。先做不改协议的一步：比对编辑所基于的远端版本，去掉没有真冲突却判负的情况；要不要给远端另加编辑时刻，做完再定。

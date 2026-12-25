@@ -16,8 +16,8 @@ import {
   mountCollaboration,
   SpaceRouteBridge,
   type WorkbenchEntityVisibility
-} from '@rx-admin-template/collaboration';
-import { authSession, legacyWorkbenchPath, spaceRouteOf } from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration';
+import { authSession, legacyWorkbenchPath, spaceRouteOf } from '@aiao/rx-collaboration/auth';
 import { computed, onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { loginUrl } from '../shell/auth-gate';

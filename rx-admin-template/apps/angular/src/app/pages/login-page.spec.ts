@@ -1,8 +1,8 @@
+import { mountLogin, redirectTarget } from '@aiao/rx-collaboration/auth';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { mountLogin, redirectTarget } from '@rx-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LoginPage from './login-page';
 
@@ -12,7 +12,7 @@ vi.mock('../shell/workbench-shell', () => ({
   }
 }));
 
-vi.mock('@rx-admin-template/collaboration/auth', () => ({
+vi.mock('@aiao/rx-collaboration/auth', () => ({
   mountLogin: vi.fn(() => () => undefined),
   redirectTarget: vi.fn((raw: string | null) => raw ?? '/'),
   carriesInvitation: vi.fn(() => false),

@@ -1,4 +1,4 @@
-import { mountPushableBadge } from '@rx-admin-template/collaboration/auth';
+import { mountPushableBadge } from '@aiao/rx-collaboration/auth';
 import { useEffect, useRef } from 'react';
 import { workbenchShell } from './workbench-shell';
 

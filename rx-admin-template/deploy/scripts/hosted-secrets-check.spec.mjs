@@ -6,6 +6,7 @@ import path from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkHostedSecrets } from './hosted-secrets-check.mjs';
+import { productSources, workspaceRoot } from './lib/paths.mjs';
 
 const names = ['angular', 'react', 'vue'];
 const marker = 'only-for-this-test-do-not-report';
@@ -39,7 +40,7 @@ it('检查三端的产物与匿名 GET 配置，接受 publishable key 和旧式
   const { targets, repositoryRoot } = await fixture(t);
   const requests = [];
   const report = await checkHostedSecrets(targets, {
-    repositoryRoot,
+    repositoryRoots: [repositoryRoot],
     fetchImpl: async (url, options) => {
       assert.equal(options.method, 'GET');
       assert.equal(options.credentials, 'omit');
@@ -63,13 +64,32 @@ it('复用仓库值规则与产物变量名规则，结果只带命中计数', a
   execFileSync('git', ['add', 'tracked.txt'], { cwd: repositoryRoot });
   await writeFile(path.join(targets.angular.artifact, 'assets/app.js'), `const key = "${jwt('service_role')}";`);
   await writeFile(path.join(targets.react.artifact, 'assets/app.js'), 'const variable = "ADMIN_DATABASE_URL";');
-  const report = await checkHostedSecrets(targets, { repositoryRoot, fetchImpl: async () => Response.json(config) });
+  const report = await checkHostedSecrets(targets, {
+    repositoryRoots: [repositoryRoot],
+    fetchImpl: async () => Response.json(config)
+  });
   assert.equal(report.repositoryFindings, 1);
   assert.deepEqual(
     Object.values(report.frontends).map(result => result.artifactFindings),
     [1, 1, 0]
   );
   assert.doesNotMatch(JSON.stringify(report), /sb_secret_|only-for-this-test|ADMIN_DATABASE_URL|eyJ/);
+});
+
+it('仓库侧扫描全部源码目录，默认包含产品根与协作包', async t => {
+  const { targets, repositoryRoot } = await fixture(t);
+  const { repositoryRoot: other } = await fixture(t);
+  await writeFile(path.join(other, 'tracked.txt'), secret);
+  execFileSync('git', ['add', 'tracked.txt'], { cwd: other });
+  const report = await checkHostedSecrets(targets, {
+    repositoryRoots: [repositoryRoot, other],
+    fetchImpl: async () => Response.json(config)
+  });
+  assert.equal(report.repositoryFindings, 1);
+  assert.deepEqual(
+    productSources.map(root => path.relative(workspaceRoot, root)),
+    ['rx-admin-template', path.join('packages', 'rx-collaboration')]
+  );
 });
 
 it('检查部署环境给出的原值，在三种来源均只报告命中数或位置', async t => {
@@ -79,7 +99,7 @@ it('检查部署环境给出的原值，在三种来源均只报告命中数或�
   execFileSync('git', ['add', 'tracked.txt'], { cwd: repositoryRoot });
   await writeFile(path.join(targets.vue.artifact, 'assets/app.js'), `const text = "${raw}";`);
   const report = await checkHostedSecrets(targets, {
-    repositoryRoot,
+    repositoryRoots: [repositoryRoot],
     knownSecretValues: [raw],
     fetchImpl: async () => Response.json({ ...config, supabaseUrl: `https://${raw}.example.test` })
   });
@@ -105,7 +125,10 @@ it('拒绝服务端 key、意外字段和可夹带凭据的公开配置字段', 
     [null, 'fields']
   ];
   for (const [payload, issue] of cases) {
-    const report = await checkHostedSecrets(targets, { repositoryRoot, fetchImpl: async () => Response.json(payload) });
+    const report = await checkHostedSecrets(targets, {
+      repositoryRoots: [repositoryRoot],
+      fetchImpl: async () => Response.json(payload)
+    });
     assert.deepEqual(
       Object.values(report.frontends).map(result => result.configIssue),
       Array(3).fill(issue)
@@ -120,7 +143,7 @@ it('产物缺失或公开配置无法读取时给出失败位置且隐藏错误�
   await writeFile(path.join(targets.react.artifact, 'index.html'), '');
   await symlink('app.js', path.join(targets.vue.artifact, 'assets/link.js'));
   const report = await checkHostedSecrets(targets, {
-    repositoryRoot,
+    repositoryRoots: [repositoryRoot],
     fetchImpl: async url => {
       if (url.hostname.startsWith('angular.')) return new Response(marker, { status: 403 });
       if (url.hostname.startsWith('react.')) return new Response(marker);
@@ -138,7 +161,7 @@ it('拒绝带凭据的站点入参并跳过对应的网络请求', async t => {
   const { targets, repositoryRoot } = await fixture(t);
   targets.react.origin = `https://user:${marker}@react.example.test`;
   const report = await checkHostedSecrets(targets, {
-    repositoryRoot,
+    repositoryRoots: [repositoryRoot],
     fetchImpl: async url => {
       assert.notEqual(url.hostname, 'react.example.test');
       return Response.json(config);
@@ -154,7 +177,7 @@ it('允许已有回环预演的公开 GET，拒绝向其他 HTTP 站点发请求
   targets.vue.origin = 'http://vue.example.test';
   const requested = [];
   const report = await checkHostedSecrets(targets, {
-    repositoryRoot,
+    repositoryRoots: [repositoryRoot],
     fetchImpl: async url => {
       requested.push(url.origin);
       const supabaseUrl = url.protocol === 'http:' ? 'http://127.0.0.1:4500' : config.supabaseUrl;

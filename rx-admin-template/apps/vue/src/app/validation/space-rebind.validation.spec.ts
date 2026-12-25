@@ -18,18 +18,18 @@ import {
   type AiaoRxIdentity,
   type EntityType
 } from '@aiao/rx';
-import { provideI18n } from '@aiao/rx-i18n-vue';
-import { EntityList } from '@aiao/rx-model-vue';
-import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { provideAiaoRx } from '@aiao/rx-vue';
-import type { TeamScope } from '@rx-admin-template/collaboration';
+import type { TeamScope } from '@aiao/rx-collaboration';
 import {
   AiaoRxAdapterPGlite,
   grantsSession,
   openTeamDatabase,
   pgliteTeamFactory,
   type TeamDatabase
-} from '@rx-admin-template/collaboration/testing';
+} from '@aiao/rx-collaboration/testing';
+import { provideI18n } from '@aiao/rx-i18n-vue';
+import { EntityList } from '@aiao/rx-model-vue';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { provideAiaoRx } from '@aiao/rx-vue';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

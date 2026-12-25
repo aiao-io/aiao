@@ -19,7 +19,7 @@ tags: [supabase, jwt, auth, server, packaging]
 
 ## 解决的问题
 
-协作命令入口的 `identity.ts`（配合 `encoding.ts` 的验签部分）已交付生产级本地验签：按签名密钥验 Supabase access token，JWKS（生产）与 HS256 共享密钥（本地隔离栈）由部署环境显式二选一，都缺或都给时启动即失败，运行中不在两种方式之间回退；验签只用 WebCrypto。该实现目前在 Admin 的产品私有协作包里（`@rx-admin-template/collaboration`，`private: true`），闭源企业平台与未来产品无法依赖。
+协作命令入口的 `identity.ts`（配合 `encoding.ts` 的验签部分）已交付生产级本地验签：按签名密钥验 Supabase access token，JWKS（生产）与 HS256 共享密钥（本地隔离栈）由部署环境显式二选一，都缺或都给时启动即失败，运行中不在两种方式之间回退；验签只用 WebCrypto。该实现目前在 Admin 的产品私有协作包里（`@aiao/rx-collaboration`，`private: true`），闭源企业平台与未来产品无法依赖。
 
 ## 立项
 
@@ -64,13 +64,13 @@ tags: [supabase, jwt, auth, server, packaging]
 - AC#4 ✅：单测「公钥轮换」「刷新后仍未知的 kid」「并发的未命中只取一次」：缓存命中零网络调用；kid 未命中时 30 秒退避内不刷新、按 `unavailable` 拒绝，退避后刷新一次再验；刷新后仍未知按 `unavailable` 拒绝；JWKS 非 2xx、超时、非 JSON、公钥不可导入同样按 `unavailable`，失败冷却 5 秒。`test-gotrue` 在真 GoTrue 上换签名密钥（同一地址，旧公钥仍发布）复现：轮换前一次 JWKS 请求，新 kid 刷新后通过（共两次），伪造的 kid 刷新后按 `unavailable` 拒绝。
 - AC#5 ✅：`pnpm nx run supabase-jwt:test-runtimes` 把 `src/verifier.spec.ts` 原样打成一个产物（`vitest` 换成最小替身），在 Node、Supabase Edge Runtime v1.74（docker，内置 Deno 2.1.4，即 Edge Function 线上运行时）与 workerd（wrangler 本地运行时，`nodejs_compat`）里各跑一遍，三端全部通过且用例名单一致。用例只用 WebCrypto 签测试令牌，不用 `node:crypto` / Buffer。说明：本机没有独立的 Deno CLI，`--runtimes=deno`（`deno test`）未跑，Deno 一端是 Edge Runtime。
 - AC#6 ✅：`test-gotrue` 在库里删掉账号后，删除前签发、未过期的令牌仍通过本地验签；单测「残留窗口」同样钉住本包从不访问 Auth。语义写进包 README「公开语义：残留窗口」与 `createSupabaseJwtVerifier` 的 TSDoc。
-- AC#7 ✅：协作包 `identity.ts` 只剩接缝（Node / Edge 的变量名、把 `SupabaseJwtError` 换成协作错误码、`confirm` 向 Auth 确认邮箱），验签、JWKS 缓存与 base64url 解码都从本包导入；`encoding.ts` 删掉 `fromBase64Url` / `base64UrlJson`，`config.ts` 读 anon key 角色改用 `unverifiedClaims`。`pnpm nx run admin-collaboration:test` 全部通过；`identity.spec.ts`（`scripts/deno-identity.mjs` 的打包方式）在 Supabase Edge Runtime 里全部通过；`pnpm nx run admin-collaboration:test-integration`（一次性 PG 容器，命令入口的契约用例在 Node 与 Edge Runtime 各跑一遍）全部通过。`pnpm nx run admin-collaboration:test-deno`（本机 Deno 2.9.9 的 `deno test` 与 Edge Runtime v1.74 各跑一遍 `identity.spec.ts`）全部通过、用例名单一致。Admin 三端全栈 e2e 由 PR #12 的 CI 验证（提交 15c6cafe）：`ci / test (admin-collaboration +22)` 里 `admin-collaboration:test` 与 `supabase-jwt:test` 全部通过，`ci / test (integration)` 里 `admin-collaboration:test-integration` 全部通过；Admin 全栈 e2e 的 `ci / e2e (admin angular …)`、`(admin react …)`、`(admin vue …)` 各片、各自的 `-en` 分片、`ci / e2e (admin storefront …)` 与 `(admin storefront-en …)` 各片、`ci / e2e (admin fullflow-angular 1/1)`、`(admin fullflow-react 1/1)`、`(admin fullflow-vue 1/1)` 全部通过，Playwright 汇总只有 passed，没有 flaky 与重试（Admin 全栈配置不重试）。CI 的全栈 e2e 走 Node 命令入口（默认，按 `SUPABASE_JWT_SECRET` 经本包 HS256 验签）；Edge 一端由 `ci / test (integration)` 的 Edge Runtime 契约用例与上面本机 `test-deno` 覆盖，该证据之后 `identity.ts`、`identity.spec.ts`、`scripts/deno-identity.mjs` 与本包实现没有改动。按提交 15c6cafe 的树 grep，协作包里没有 `crypto.subtle.verify` / `importKey`、JWKS 取用与缓存、base64url 解码的实现，用例与脚本里只剩签测试令牌的辅助函数（签发，不是验签）。
+- AC#7 ✅：协作包 `identity.ts` 只剩接缝（Node / Edge 的变量名、把 `SupabaseJwtError` 换成协作错误码、`confirm` 向 Auth 确认邮箱），验签、JWKS 缓存与 base64url 解码都从本包导入；`encoding.ts` 删掉 `fromBase64Url` / `base64UrlJson`，`config.ts` 读 anon key 角色改用 `unverifiedClaims`。`pnpm nx run rx-collaboration:test` 全部通过；`identity.spec.ts`（`scripts/deno-identity.mjs` 的打包方式）在 Supabase Edge Runtime 里全部通过；`pnpm nx run rx-collaboration:test-integration`（一次性 PG 容器，命令入口的契约用例在 Node 与 Edge Runtime 各跑一遍）全部通过。`pnpm nx run rx-collaboration:test-deno`（本机 Deno 2.9.9 的 `deno test` 与 Edge Runtime v1.74 各跑一遍 `identity.spec.ts`）全部通过、用例名单一致。Admin 三端全栈 e2e 由 PR #12 的 CI 验证（提交 15c6cafe）：`ci / test (admin-collaboration +22)` 里 `rx-collaboration:test` 与 `supabase-jwt:test` 全部通过，`ci / test (integration)` 里 `rx-collaboration:test-integration` 全部通过；Admin 全栈 e2e 的 `ci / e2e (admin angular …)`、`(admin react …)`、`(admin vue …)` 各片、各自的 `-en` 分片、`ci / e2e (admin storefront …)` 与 `(admin storefront-en …)` 各片、`ci / e2e (admin fullflow-angular 1/1)`、`(admin fullflow-react 1/1)`、`(admin fullflow-vue 1/1)` 全部通过，Playwright 汇总只有 passed，没有 flaky 与重试（Admin 全栈配置不重试）。CI 的全栈 e2e 走 Node 命令入口（默认，按 `SUPABASE_JWT_SECRET` 经本包 HS256 验签）；Edge 一端由 `ci / test (integration)` 的 Edge Runtime 契约用例与上面本机 `test-deno` 覆盖，该证据之后 `identity.ts`、`identity.spec.ts`、`scripts/deno-identity.mjs` 与本包实现没有改动。按提交 15c6cafe 的树 grep，协作包里没有 `crypto.subtle.verify` / `importKey`、JWKS 取用与缓存、base64url 解码的实现，用例与脚本里只剩签测试令牌的辅助函数（签发，不是验签）。
 
 后续：公钥缓存有了有效期 `jwksMaxAgeMs`（默认 10 分钟）。到期后的下一次校验先重新取 JWKS，换成新公布的那一组公钥；取失败时继续用手上的公钥，从取到时算起最多两个有效期，再往后按 `unavailable` 拒绝；并发的校验只取一次。单测「公钥缓存的有效期」覆盖到期重取、撤下的公钥停用、取失败时的沿用与上限、并发、可配置与不合规的配置值；`src/verifier.spec.ts` 在 Node 与 workerd 上重跑通过，Edge Runtime 与 `test-gotrue`（都要 docker）没有随这次改动重跑，上面 AC#7 说的「没有改动」只到这次改动之前。
 
 ## 技术笔记
 
-- 来源：协作命令入口 `rx-admin-template/packages/collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分，已在 main；回归基线是同目录的 `identity.spec.ts` 与 `scripts/deno-identity.mjs`
+- 来源：协作命令入口 `packages/rx-collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分，已在 main；回归基线是同目录的 `identity.spec.ts` 与 `scripts/deno-identity.mjs`
 - 配置校验放工厂（启动路径），运行中零分支切换；错误码区分「验签不通过」与「验签不可用」（调用方可映射 401 / 503）
 - 行为变化（随本故事落到 Admin）：原实现把「刷新后仍找不到的 kid」与「退避期内的未知 kid」按 `unauthenticated`（401）拒绝，本包按 AC#4 改为「验签不可用」，协作入口随之回 503 `unavailable`；其余拒绝面不变
 - 接口：`createSupabaseJwtVerifier({ rules, jwksMaxAgeMs?, fetch?, timeoutMs?, now? })` → `verify(token)` 返回 `{ sub, email, claims }`；`supabaseJwtRulesFromEnv(env, variables)` 的变量名由调用方给（Edge Function 不能用 `SUPABASE_` 前缀）；`SupabaseJwtError` 的 `code` 为 `invalid` / `unavailable` / `configuration`，配置错误另带 `reason` 与 `variables`；`unverifiedClaims` 只解码不验签，供启动时检查 API key 角色
@@ -78,7 +78,7 @@ tags: [supabase, jwt, auth, server, packaging]
 ## 实现文件
 
 - `packages/supabase-jwt/` — 新包
-- `rx-admin-template/packages/collaboration/src/server/` — 抽出后删减，改从包导入
+- `packages/rx-collaboration/src/server/` — 抽出后删减，改从包导入
 
 ## References
 

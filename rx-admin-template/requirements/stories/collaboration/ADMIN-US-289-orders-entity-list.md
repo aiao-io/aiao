@@ -42,5 +42,5 @@ capabilities: [rx:US-550]
 ## 实现文件
 
 - `rx-admin-template/apps/{angular,react,vue}/src/app/pages/orders-page.*`
-- `rx-admin-template/packages/collaboration/src/client/order-view.ts` 与 `order-entities.ts`
-- `rx-admin-template/packages/collaboration/e2e/shell/orders-management.spec.ts`
+- `packages/rx-collaboration/src/client/order-view.ts` 与 `order-entities.ts`
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/orders-management.spec.ts`

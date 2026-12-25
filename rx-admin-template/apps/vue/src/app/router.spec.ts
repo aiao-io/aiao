@@ -1,9 +1,4 @@
-import {
-  deliveredSpaceRoutes,
-  retiredSpaceRoutes,
-  spaceRoutes,
-  workbenchPath
-} from '@rx-admin-template/collaboration/auth';
+import { deliveredSpaceRoutes, retiredSpaceRoutes, spaceRoutes, workbenchPath } from '@aiao/rx-collaboration/auth';
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type RouteRecordNormalized, type Router } from 'vue-router';
 import { routes } from './router';

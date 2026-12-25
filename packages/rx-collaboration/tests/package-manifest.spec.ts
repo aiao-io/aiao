@@ -1,0 +1,111 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { contentVersion, packageProblems, packedManifest } from '../scripts/package-manifest.mjs';
+
+const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const source = read('../package.json');
+const options = { version: '0.0.31-file.habc', platformVersion: '0.0.31' };
+const manifest = packedManifest(source, options);
+
+describe('打包后的 package.json', () => {
+  it('入口全部指向编译产物与类型声明，不再指向 .ts 源码', () => {
+    for (const [entry, target] of Object.entries(manifest.exports)) {
+      if (typeof target === 'string') continue;
+      const { types, import: module } = target as { types: string; import: string };
+      expect(types, entry).toMatch(/^\.\/dist\/.*\.d\.ts$/);
+      expect(module, entry).toMatch(/^\.\/dist\/.*\.js$/);
+    }
+    expect(manifest.main).toBe('./dist/index.js');
+    expect(manifest.types).toBe('./dist/index.d.ts');
+  });
+
+  it('带服务端入口与启动、安装两个命令，不带只给测试用的入口', () => {
+    expect(Object.keys(manifest.exports)).toEqual(
+      expect.arrayContaining(['.', './auth', './server', './schema', './offline-shell', './messages', './tailwind.css'])
+    );
+    expect(manifest.exports).not.toHaveProperty('./testing');
+    expect(manifest.bin).toEqual({
+      'rx-admin-collaboration': './dist/server/bootstrap.js',
+      'rx-admin-collaboration-serve': './dist/server/main.js'
+    });
+  });
+
+  it('@aiao/*、supabase-js 与 rxjs 是 peer，使用方不会装出两份；没有任何 workspace: 依赖', () => {
+    const platform = Object.keys(source.dependencies).filter(name => name.startsWith('@aiao/'));
+    for (const name of platform) expect(manifest.peerDependencies[name], name).toBe('0.0.31');
+    expect(manifest.peerDependencies).toHaveProperty('@supabase/supabase-js');
+    expect(manifest.peerDependencies).toHaveProperty('rxjs');
+    expect(Object.keys(manifest.dependencies)).toEqual(['@types/pg', '@ui-sdk/core', '@ui-sdk/web', 'pg', 'tslib']);
+    expect(JSON.stringify(manifest)).not.toContain('workspace:');
+    expect(manifest).not.toHaveProperty('devDependencies');
+  });
+
+  it('服务端入口的类型声明引用 pg 的类型：@types/pg 随包带上，版本与仓库根一致', () => {
+    const root = read('../../../package.json').devDependencies;
+    expect(manifest.dependencies['@types/pg']).toBe(root['@types/pg']);
+  });
+
+  it('声明 rx-model 包根要用的表格库', () => {
+    const model = read('../../rx-model/package.json').peerDependencies;
+    for (const name of ['@visactor/vtable', '@visactor/vtable-editors'])
+      expect(manifest.peerDependencies[name], name).toBe(model[name]);
+  });
+
+  it('不会被误发到 npm', () => {
+    expect(manifest.private).toBe(true);
+  });
+});
+
+describe('包内容核对', () => {
+  const migrations = readdirSync(fileURLToPath(new URL('../supabase/migrations', import.meta.url)));
+  const complete = [
+    'package.json',
+    'README.md',
+    'tailwind.css',
+    'public/collaboration-sw.js',
+    'supabase/install-baseline.json',
+    'supabase/install-baseline-host.json',
+    'docker/sql/01-rx-system-tables.sql',
+    'docker/sql/02-rx-sync-functions.sql',
+    'docker/sql/04-rx-utils-functions.sql',
+    'docker/sql/production/rx-change-grants.sql',
+    'docker/sql/production/rx-sync-access-upgrade.sql',
+    ...migrations.map(name => `supabase/migrations/${name}`),
+    ...Object.values(manifest.exports).flatMap(target =>
+      typeof target === 'string' ?
+        [target.slice(2)]
+      : Object.values(target as Record<string, string>).map(v => v.slice(2))
+    ),
+    ...Object.values(manifest.bin as Record<string, string>).map(value => value.slice(2))
+  ];
+  const problems = (files: string[]) => packageProblems(manifest, files, migrations);
+
+  it('齐全时没有问题', () => {
+    expect(problems(complete)).toEqual([]);
+  });
+  it('缺迁移、缺入口文件时逐个报出', () => {
+    const missing = [`supabase/migrations/${migrations[0]}`, 'dist/server/index.js'];
+    expect(problems(complete.filter(file => !missing.includes(file)))).toEqual(
+      expect.arrayContaining(missing.map(file => `missing ${file}`))
+    );
+  });
+  it('缺任何一份安装基线都报出', () => {
+    for (const file of ['supabase/install-baseline.json', 'supabase/install-baseline-host.json'])
+      expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
+  });
+  it('混进测试、夹具或 .ts 源码时报出', () => {
+    const extra = ['dist/client/x.spec.js', 'dist/server/y.testing.js', 'dist/server/edge-fixture.js', 'src/index.ts'];
+    expect(problems([...complete, ...extra])).toEqual(expect.arrayContaining(extra.map(file => `unexpected ${file}`)));
+  });
+});
+
+describe('版本号', () => {
+  it('随内容变化：内容相同版本相同，内容不同版本不同，且是合法的 semver', () => {
+    const one = contentVersion('0.0.31', [['a.js', 'one']]);
+    expect(contentVersion('0.0.31', [['a.js', 'one']])).toBe(one);
+    expect(contentVersion('0.0.31', [['a.js', 'two']])).not.toBe(one);
+    expect(contentVersion('0.0.31', [['b.js', 'one']])).not.toBe(one);
+    expect(one).toMatch(/^0\.0\.31-file\.h[0-9a-f]{10}$/);
+  });
+});

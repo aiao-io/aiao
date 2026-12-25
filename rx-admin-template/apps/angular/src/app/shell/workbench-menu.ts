@@ -1,5 +1,15 @@
 import type { MenuNode } from '@aiao/rx-admin';
 import type { AdminIcon } from '@aiao/rx-admin-angular';
+import {
+  deliveredSpaceRoutes,
+  filterSpaceMenu,
+  spaceEntityMenuPrefix,
+  spaceMenuGroupLabels,
+  spaceRoutes,
+  workbenchPath,
+  type SpaceGrants,
+  type SpaceMenuGroup
+} from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
 import {
   LucideBell as Bell,
@@ -24,16 +34,6 @@ import {
   LucideUsers as Users,
   LucideWrench as Wrench
 } from '@lucide/angular';
-import {
-  deliveredSpaceRoutes,
-  filterSpaceMenu,
-  spaceEntityMenuPrefix,
-  spaceMenuGroupLabels,
-  spaceRoutes,
-  workbenchPath,
-  type SpaceGrants,
-  type SpaceMenuGroup
-} from '@rx-admin-template/collaboration/auth';
 import { entityDisplayName } from '../entities/entity-labels';
 import { visibleEntityEntries } from '../entities/entity-registry';
 import { ENTITIES, SPACE_ACCESS } from '../entities/workbench-entities';

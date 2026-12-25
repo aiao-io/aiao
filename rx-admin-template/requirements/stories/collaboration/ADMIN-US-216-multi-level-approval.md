@@ -48,7 +48,7 @@ AC#3 的过期与沿用按每份预览统一裁决，各阶段使用同一组有
 | 6   | 任何阶段或最终检查未满足         | 尝试合并           | 服务端拒绝并说明原因，业务与 PR 不变                                            | ✅   |
 | 7   | 后续策略提供阶段聚合或免审批选项 | 对照基础单级规则   | 不得绕过 C04 的结果绑定或 C05 的阻塞保留/撤销审计；规则例外须另行修订故事和验收 | ✅   |
 
-验收证据：engine 与三端浏览器分别验证顺序前置阶段、并行两人门槛、指定审核人列表及伪造阶段请求拒绝、当前候选和策略版本绑定；阶段不足不能合并，旧批准不复活，免审批也不清除要求修改或线程阻塞。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：engine 与三端浏览器分别验证顺序前置阶段、并行两人门槛、指定审核人列表及伪造阶段请求拒绝、当前候选和策略版本绑定；阶段不足不能合并，旧批准不复活，免审批也不清除要求修改或线程阻塞。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -56,9 +56,9 @@ AC#3 的过期与沿用按每份预览统一裁决，各阶段使用同一组有
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`rx-admin-template/packages/collaboration/src/server/governance.ts`、`src/client/admin-view.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`packages/rx-collaboration/src/server/governance.ts`、`src/client/admin-view.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

@@ -1,6 +1,6 @@
 /**
  * 验收脚本向部署栈发命令（ADMIN-US-290 阶段 E2，T55）：走平台的命令各发到团队路由的哪个接口、请求体是什么，其余照旧发到命令入口；平台的结果与
- * 拒绝换回命令入口的写法。翻译来自协作包的服务端构建产物（`admin-collaboration:build-server`），部署栈由替身应答。
+ * 拒绝换回命令入口的写法。翻译来自协作包的服务端构建产物（`rx-collaboration:build-server`），部署栈由替身应答。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
