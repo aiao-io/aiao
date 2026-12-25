@@ -889,6 +889,45 @@ describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
     }
   );
 
+  it('挪动被拒，里层又随外层删掉、用原来的 id 重建，外层的名字给了新书架：外层照样先删，书跟着没了', async () => {
+    const mine = await open('甲');
+    const [outer, target] = [await mine.create('Shelf', '外'), await mine.create('Shelf', '别处')];
+    const inner = await mine.create('Shelf', '里', outer);
+    const book = await mine.create('Book', '书', inner);
+    await mine.push();
+    await mine.move('Book', book, target);
+    await mine.together([
+      ['remove', 'Shelf', inner, {}],
+      ['remove', 'Shelf', outer, {}],
+      ['create', 'Shelf', inner, { title: '里', parentId: null }],
+      ['create', 'Shelf', crypto.randomUUID(), { title: '外', parentId: null }]
+    ]);
+    await server.lock(book);
+    const { failures, rejected } = await mine.push();
+    await server.unlock(book);
+    expect({ failures, rejected }).toEqual({ failures: [], rejected: [`Book#${book} denied`] });
+    expect((await serverRows(server)).filter(row => row.startsWith('Book'))).toEqual([]);
+    await expectAllAgree(server, [mine, await open('乙')]);
+  });
+
+  it('书架和里层一起删掉、都用原来的 id 重建，外层接手里层的名字：一批装不下就停下，调大就推完', async () => {
+    const mine = await open('甲', { batchSize: 1 });
+    const outer = await mine.create('Shelf', '外');
+    const inner = await mine.create('Shelf', '里', outer);
+    await mine.push();
+    await mine.together([
+      ['remove', 'Shelf', inner, {}],
+      ['remove', 'Shelf', outer, {}],
+      ['create', 'Shelf', outer, { title: '里', parentId: null }]
+    ]);
+    await mine.create('Shelf', '新里', outer, inner);
+    const kept = await mine.rows();
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await mine.rows()).toEqual(kept);
+    expect(await mine.push(1000)).toEqual(DONE);
+    expect(await serverRows(server)).toEqual(kept);
+  });
+
   it('同一张表里两条新行互相引用：都被拒，本机都删掉', async () => {
     const mine = await open('甲');
     const one = await mine.create('Folder', '一');
