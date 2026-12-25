@@ -814,7 +814,7 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
 
               await assign('temporary');
               await versionManager.switchBranch(MAIN_BRANCH_ID);
-              if (merges) await versionManager.mergeBranch('advice');
+              if (merges) await versionManager.mergeBranch('advice', { strategy: 'squash' });
               else await assign('temporary');
               await assign('rotated');
               await versionManager.switchBranch('advice');
@@ -824,7 +824,7 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
                 await versionManager.switchBranch(branchId);
                 await expectStage('rotated');
               }
-              if (merges) await versionManager.mergeBranch('advice');
+              if (merges) await versionManager.mergeBranch('advice', { strategy: 'squash' });
               await expectStage('rotated');
             }));
         }
