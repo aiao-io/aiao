@@ -18,6 +18,7 @@ import {
   OnDeleteAction,
   PropertyType,
   RelationKind,
+  type SyncFailure,
   type SyncRejection,
   SyncType
 } from '@aiao/rx';
@@ -171,6 +172,8 @@ export interface DeviceOptions {
   readonly batchSize?: number;
   /** 本地变更号从几开始：带子分支的场景里各台设备要错开 */
   readonly firstChangeId?: number;
+  /** 库名；给了就存进 IndexedDB，关掉之后用同一个名字再打开，还是原来的库 */
+  readonly dbName?: string;
 }
 
 /** 一台设备：自己的库，和别人共用一个远端 */
@@ -190,12 +193,12 @@ export class PushOrderDevice {
   static async open(name: string, server: ReferenceServer, options: DeviceOptions = {}): Promise<PushOrderDevice> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
-      dbName: `push-order-${crypto.randomUUID()}`,
+      dbName: options.dbName ?? `push-order-${crypto.randomUUID()}`,
       context: { clientId: name },
       entities,
       sync: { type: SyncType.Full, local: { adapter: 'pglite' }, remote: { adapter: SCRIPTED_REMOTE_ADAPTER } }
     });
-    rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
+    rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: options.dbName ? 'idb' : 'memory' }));
     rx.adapter(SCRIPTED_REMOTE_ADAPTER, db => new ReferenceSqlRemote(db, server));
     rx.use(aiaoRxPluginHistory);
     rx.use(aiaoRxPluginSync);
@@ -251,15 +254,39 @@ export class PushOrderDevice {
     await this.rx.entityManager.saveMany(instances);
   }
 
+  /** 新建一行、把别的行移到它下面、删掉旧的，全在一个本地事务里 */
+  async replaceTogether(
+    entity: EntityName,
+    old: string,
+    fresh: { readonly id: string; readonly title: string },
+    moved: readonly (readonly [EntityName, id: string])[]
+  ): Promise<void> {
+    const EntityClass = this.#entities.get(entity)!;
+    const holder = await this.#find(entity, old);
+    const rows = await Promise.all(moved.map(async ([name, id]) => [name, await this.#find(name, id)] as const));
+    const adapter = (await this.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
+    await adapter.transaction(async executor => {
+      for (const [name, row] of rows) {
+        await executor
+          .getRepository(this.#entities.get(name)!)
+          .update(row, { [PARENT_FIELD[name]]: fresh.id } as never);
+      }
+      await executor.getRepository(EntityClass).remove(holder);
+      await executor.getRepository(EntityClass).create(Object.assign(new EntityClass() as EntityBase, fresh));
+    });
+  }
+
   /** @param batchSize - 一批几条；不给就用打开时定的 */
-  async push(batchSize = this.#batchSize): Promise<PushOutcome> {
-    const seen = this.rx.syncState.snapshot.lastRejections;
-    const { failures } = await this.rx.syncManager.push({ batchSize });
-    const { lastRejections } = this.rx.syncState.snapshot;
-    return {
-      failures: failures.map(({ repository, error }) => `${repository?.entity}: ${String(error)}`),
-      rejected: lastRejections === seen ? [] : lastRejections.map(describeRejection)
-    };
+  push(batchSize = this.#batchSize): Promise<PushOutcome> {
+    return this.#pushWith(async () => (await this.rx.syncManager.push({ batchSize })).failures);
+  }
+
+  /** 只推一张表，不带关联的表 */
+  pushOnly(entity: EntityName): Promise<PushOutcome> {
+    return this.#pushWith(async () => {
+      const options = { batchSize: this.#batchSize, includeRelated: false };
+      return (await this.rx.syncManager.pushRepository('public', entity, options)).failures;
+    });
   }
 
   async pull(): Promise<void> {
@@ -293,6 +320,16 @@ export class PushOrderDevice {
   async #find(entity: EntityName, id: string): Promise<EntityBase> {
     const EntityClass = this.#entities.get(entity)! as unknown as { get(id: string): never };
     return (await firstValueFrom(EntityClass.get(id))) as EntityBase;
+  }
+
+  async #pushWith(run: () => Promise<readonly SyncFailure[]>): Promise<PushOutcome> {
+    const seen = this.rx.syncState.snapshot.lastRejections;
+    const failures = await run();
+    const { lastRejections } = this.rx.syncState.snapshot;
+    return {
+      failures: failures.map(({ repository, error }) => `${repository?.entity}: ${String(error)}`),
+      rejected: lastRejections === seen ? [] : lastRejections.map(describeRejection)
+    };
   }
 
   async #startChangesAt(firstChangeId: number): Promise<void> {

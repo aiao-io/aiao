@@ -414,6 +414,52 @@ describe('名字唯一，又把旧名字用回来', { timeout: 60_000 }, () => {
     await expectAllAgree(server, [mine]);
   });
 
+  it('搬书、删旧书架、建同名书架在一个事务里：不拆成两半推，停下报错，什么都不丢；换个名字就推得完', async () => {
+    const mine = await open('甲');
+    const old = await mine.create('Shelf', '历史');
+    const book = await mine.create('Book', '书', old);
+    await mine.push();
+    const before = await serverRows(server);
+    const fresh = crypto.randomUUID();
+    await mine.replaceTogether('Shelf', old, { id: fresh, title: '历史' }, [['Book', book]]);
+    const kept = await mine.rows();
+    expect(kept).toEqual([`Book ${book} 书 < ${fresh}`, `Shelf ${fresh} 历史 < -`].sort());
+
+    const { failures } = await mine.push();
+    for (const part of [old, fresh, 'title', 'push again']) expect(failures.join('\n')).toContain(part);
+    expect(await mine.rows()).toEqual(kept);
+    expect(await serverRows(server)).toEqual(before);
+
+    await mine.rename('Shelf', fresh, '新历史');
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toEqual([`Book ${book} 书 < ${fresh}`, `Shelf ${fresh} 新历史 < -`].sort());
+  });
+
+  it('顶替写在一个事务里，之前已经让出过名字：切在这个事务前面，事务里的改动一起推', async () => {
+    const mine = await open('甲', { batchSize: 1000 });
+    const old = await mine.create('Shelf', '历史');
+    const middle = await mine.create('Shelf', '中间');
+    const [first, second] = [await mine.create('Book', '书一', old), await mine.create('Book', '书二', middle)];
+    await mine.push();
+    server.requests.length = 0;
+    await mine.move('Book', first, middle);
+    await mine.remove('Shelf', old);
+    const fresh = crypto.randomUUID();
+    await mine.replaceTogether('Shelf', middle, { id: fresh, title: '历史' }, [
+      ['Book', first],
+      ['Book', second]
+    ]);
+    expect(await mine.push()).toEqual(DONE);
+    expect(server.requests).toEqual([
+      [`改 Book#${first}`],
+      [`删 Shelf#${old}`],
+      [`建 Shelf#${fresh}`],
+      [`改 Book#${first}`, `改 Book#${second}`],
+      [`删 Shelf#${middle}`]
+    ]);
+    await expectAllAgree(server, [mine, await open('乙')]);
+  });
+
   // 修改之间排不出先后：两条都要对方现在的名字。日志里经过的临时名字压缩之后就没有了，这种不在这里解决
   it('原有的两个书架互换名字：停下报错，什么都不丢；其中一个先换成别的名字推一次，就换得过来', async () => {
     const mine = await open('甲');
@@ -462,6 +508,32 @@ describe('名字唯一，又把旧名字用回来', { timeout: 60_000 }, () => {
       ].sort()
     );
     await expectAllAgree(server, [mine]);
+  });
+});
+
+describe('先推再拉，拉回来的与刚推的对得上', { timeout: 60_000 }, () => {
+  it('推完没拉过的文件夹：移走文件再删它，里面有删不掉的文件，别人又往里加了便签', async () => {
+    const mine = await open('甲');
+    const [folder, target] = [await mine.create('Folder', '旧'), await mine.create('Folder', '新')];
+    const moved = await mine.create('File', '要留下的', folder);
+    const locked = await mine.create('File', '不许删的', folder);
+    await mine.push();
+    const theirs = await open('丁');
+    await theirs.pull();
+    const note = await theirs.create('Note', '别人加的', folder);
+    expect(await theirs.push()).toEqual(DONE);
+    await server.lock(locked);
+
+    await mine.move('File', moved, target);
+    await mine.remove('Folder', folder);
+    expect(await mine.push()).toEqual({ failures: [], rejected: [`File#${locked} denied`] });
+    // 删不掉的那个跟着文件夹被服务器级联带走；文件夹的新建、删除与指着它的便签在同一批里拉回来
+    expect(await serverRows(server)).toEqual(
+      [`File ${moved} 要留下的 < ${target}`, `Folder ${target} 新 < -`, `Note ${note} 别人加的 < -`].sort()
+    );
+    await expectAllAgree(server, [mine, theirs, await open('丙')]);
+    await mine.rename('File', moved, '还能接着改');
+    await pushAndAgree(mine);
   });
 });
 

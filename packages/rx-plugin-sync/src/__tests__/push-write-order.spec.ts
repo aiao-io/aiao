@@ -215,12 +215,12 @@ describe('先删还是后删', () => {
     expect(arrange(log, OrderFolder, OrderNote)).toEqual([['删 旧'], ['改 便签']]);
   });
 
-  it('远端从没见过的新行没有离开谁', () => {
+  it('新建的行推过没推过认不出来（回执可能丢了）：它原来的位置照样算，旧上级后删', () => {
     const log = new Log()
       .create(OrderFile, '文件', { folderId: '旧' })
       .edit(OrderFile, '文件', { folderId: '旧' }, { folderId: '新' })
       .remove(OrderFolder, '旧');
-    expect(arrange(log, OrderFolder, OrderFile)).toEqual([['删 旧'], ['建 文件']]);
+    expect(arrange(log, OrderFolder, OrderFile)).toEqual([['建 文件'], ['删 旧']]);
   });
 
   it('外键引用的不是 id：按写了的那几列认出上级', () => {
@@ -340,8 +340,8 @@ describe('唯一值要等最后才删的行让出来', () => {
     expect(arrange(log, OrderTicket)).toEqual([['改 下级'], ['删 旧'], ['建 新']]);
   });
 
-  it('让出与用上在同一个事务里，前面没有引用后面才建的行：切在事务中间', () => {
-    expect(arrange(takeOver('历史', ['一', '一', '一', '一']), OrderShelf, OrderBook)).toEqual(CUT);
+  it('让出与用上在同一个事务里：一个事务不拆到两段，不切', () => {
+    expect(arrange(takeOver('历史', ['一', '一', '一', '一']), OrderShelf, OrderBook)).toEqual(WHOLE);
   });
 
   it('用上名字的那个事务在让出之后才开始：切在事务开头，事务不拆开', () => {
@@ -351,24 +351,6 @@ describe('唯一值要等最后才删的行让出来', () => {
       .create(OrderBook, '新书', { shelfId: '新' }, { transactionId: '二' })
       .create(OrderShelf, '新', { title: '历史' }, { transactionId: '二' });
     expect(arrange(log, OrderShelf, OrderBook)).toEqual([['改 书'], ['删 旧'], ['建 新', '建 新书']]);
-  });
-
-  it('同一个事务里先引用、后新建，又要用刚删掉的名字：切不开，不切', () => {
-    const transactionId = '一';
-    const log = new Log()
-      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' }, { transactionId })
-      .remove(OrderShelf, '旧', { title: '历史' }, { transactionId })
-      .create(OrderShelf, '新', { title: '历史' }, { transactionId });
-    expect(arrange(log, OrderShelf, OrderBook)).toEqual(WHOLE);
-  });
-
-  it('同一个事务里先用编号引用、后新建：认不出引用的是不是它，不切', () => {
-    const transactionId = '一';
-    const log = new Log()
-      .edit(OrderLabel, '标签', { shelfCode: 'A1' }, { shelfCode: 'B2' }, { transactionId })
-      .remove(OrderShelf, '旧', { title: '历史', tenant: '甲', code: 'A1' }, { transactionId })
-      .create(OrderShelf, '新', { title: '历史', tenant: '甲', code: 'B2' }, { transactionId });
-    expect(arrange(log, OrderShelf, OrderLabel)).toEqual([['建 新', '改 标签'], ['删 旧']]);
   });
 
   it('多列一起唯一：每一列都对得上才算撞', () => {
@@ -407,6 +389,67 @@ describe('唯一值要等最后才删的行让出来', () => {
     expect([...removing.leaves!].map(([child, parents]) => [entryIdOf(child), parents.map(entryIdOf)])).toEqual([
       ['书', ['旧']]
     ]);
+  });
+});
+
+describe('变更很多时不逐行比', () => {
+  const COUNT = 1000;
+
+  /** 拿出来比一次就记一次的值 */
+  const countedValues = () => {
+    let compared = 0;
+    const of = (text: string) => ({
+      toJSON: () => {
+        compared += 1;
+        return text;
+      }
+    });
+    return { of, compared: () => compared };
+  };
+
+  it('外键引用的不是 id', () => {
+    const values = countedValues();
+    const tenant = values.of('甲');
+    const log = new Log();
+    for (let index = 0; index < COUNT; index += 1) {
+      const code = `${index}`;
+      log
+        .edit(OrderLabel, `标签${index}`, { tenant, shelfCode: values.of(code) }, { shelfCode: '别处' })
+        .remove(OrderShelf, `书架${index}`, { tenant, code: values.of(code) });
+    }
+    const [writes, removals] = arrange(log, OrderShelf, OrderLabel);
+    expect([writes.length, removals.length]).toEqual([COUNT, COUNT]);
+    expect(values.compared()).toBeLessThan(COUNT * 50);
+  });
+
+  it('唯一约束的头一列人人相同', () => {
+    const values = countedValues();
+    const tenant = values.of('甲');
+    const log = new Log();
+    for (let index = 0; index < COUNT; index += 1) {
+      log
+        .edit(OrderBook, `书${index}`, { shelfId: `旧${index}` }, { shelfId: '别处' })
+        .remove(OrderShelf, `旧${index}`, { tenant, code: values.of(`旧${index}`) })
+        .create(OrderShelf, `新${index}`, { tenant, code: values.of(`新${index}`) });
+    }
+    const [writes, removals] = arrange(log, OrderShelf, OrderBook);
+    expect([writes.length, removals.length]).toEqual([COUNT * 2, COUNT]);
+    expect(values.compared()).toBeLessThan(COUNT * 50);
+  });
+
+  it('同一个名字接连换手：对半切，不是一次只切下一小段', () => {
+    const log = new Log();
+    for (let index = 0; index < COUNT; index += 1) {
+      const [current, next] = [`书架${index}`, `书架${index + 1}`];
+      log
+        .create(OrderShelf, next, { title: `临时${index}` })
+        .edit(OrderBook, '书', { shelfId: current }, { shelfId: next })
+        .remove(OrderShelf, current, { title: '历史' })
+        .edit(OrderShelf, next, { title: `临时${index}` }, { title: '历史' });
+    }
+    const steps = arrange(log, OrderShelf, OrderBook);
+    expect(steps.at(-1)).toEqual([`改 书架${COUNT}`]);
+    expect(steps.length).toBeLessThan(50);
   });
 });
 

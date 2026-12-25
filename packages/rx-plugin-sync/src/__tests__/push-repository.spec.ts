@@ -1279,7 +1279,7 @@ describe('pushRepository', () => {
     expect(harness.currentSync.lastPushedChangeId).toBe(3);
   });
 
-  it('首个失败停止后续批次，保留远端计数且不提交本地推送状态', async () => {
+  it('首个失败停止后续批次：已经推上去的记下回执，水位线不动，下一轮只推剩下的', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const changes = [5, 6, 7, 8, 9].map(id => createChange({ id }));
     const batchError = new Error('second batch failed');
@@ -1318,11 +1318,15 @@ describe('pushRepository', () => {
       originalCount: 5
     });
     expect(harness.mergeChanges.mock.calls.map(([actions]) => actionCount(actions))).toEqual([2, 2]);
-    expect(changes.map(change => change.remoteId)).toEqual([null, null, null, null, null]);
-    expect(harness.saveMany).not.toHaveBeenCalled();
-    expect(harness.transaction).not.toHaveBeenCalled();
+    expect(changes.map(change => change.remoteId)).toEqual([105, 106, null, null, null]);
+    expect(harness.transaction).toHaveBeenCalledTimes(1);
     expect(harness.currentSync.lastPushedChangeId).toBe(4);
     expect(harness.syncUpdate).not.toHaveBeenCalled();
+
+    const retried = await pushRepository(harness.vm, 'public', 'User', { batchSize: 2, includeRelated: false });
+    expect(retried).toMatchObject({ success: true, pushed: 3, failed: 0, originalCount: 3 });
+    expect(changes.map(change => change.remoteId)).toEqual([105, 106, 107, 108, 109]);
+    expect(harness.currentSync.lastPushedChangeId).toBe(9);
   });
 
   // 变更编号只配规划时的客户端编号。本地库重新连过，两者都换了：剩下的批次再发，就占了新库还没写出来的变更编号
@@ -1821,7 +1825,6 @@ describe('照着排好的次序推送', () => {
       const harness = openHarness([PushShelf], replaced(title), { mergeChanges: conflicting(code) });
       const options = { includeRelated: false };
       const thrown = await pushRepository(harness.vm, 'public', 'PushShelf', options).catch((error: unknown) => error);
-      expect(harness.saveMany).not.toHaveBeenCalled();
       return thrown as Error;
     };
 
@@ -1830,12 +1833,14 @@ describe('照着排好的次序推送', () => {
       for (const part of [old, fresh, 'title', 'Nothing was lost locally', 'push again', 'remote says no']) {
         expect(error.message).toContain(part);
       }
-      expect(error.cause).toMatchObject({ code: '23505' });
+      expect(error).toMatchObject({ code: '23505', cause: { code: '23505' } });
     });
 
-    it('不是被等着删的行占着，或者不是唯一冲突：原样抛出', async () => {
-      expect((await failureOf('别的名字', '23505')).message).toBe('remote says no');
-      expect((await failureOf('历史', '40001')).message).toBe('remote says no');
+    it.each([
+      ['名字对不上', '别的名字', '23505'],
+      ['不是唯一冲突', '历史', '40001']
+    ])('说不准是不是被它占着就不点名，原样抛出：%s', async (_reason, title, code) => {
+      expect(await failureOf(title, code)).toMatchObject({ message: 'remote says no', code });
     });
   });
 });
@@ -2107,9 +2112,9 @@ describe('pushRepository 的被拒标记', () => {
         entity: { namespace: 'public', entity: 'User', entityId: ENTITY_B }
       });
     }
-    // 三条一并落库，且与水位线同一个事务
-    expect(harness.transaction).toHaveBeenCalledTimes(1);
-    expect(harness.saveMany.mock.calls.flatMap(([saved]) => saved.map(change => change.id)).sort()).toEqual([1, 2, 3]);
+    // 被接受的先记下；被拒的与水位线在后一个事务里
+    expect(harness.transaction).toHaveBeenCalledTimes(2);
+    expect(harness.saveMany.mock.calls.map(([saved]) => saved.map(change => change.id))).toEqual([[1], [2, 3]]);
     expect(harness.currentSync.lastPushedChangeId).toBe(3);
     // pushed / rejected 与压缩后条目同口径：originalCount = pushed + failed + rejected + compacted
     expect(result).toMatchObject({ success: true, pushed: 1, rejected: 1, failed: 0, compacted: 1, originalCount: 3 });
@@ -2357,7 +2362,7 @@ describe('pushRepository 对齐被拒实体', () => {
     expect(harness.currentSync.lastPushedChangeId).toBe(1);
   });
 
-  it('远端 findByIds 失败 → 本轮不提交：无 remoteId、无被拒标记、水位线不动', async () => {
+  it('远端 findByIds 失败 → 被拒的不落：无被拒标记、水位线不动；被接受的照样记下', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const changes = [
       createChange({ id: 1, entityId: ENTITY_A }),
@@ -2373,8 +2378,11 @@ describe('pushRepository 对齐被拒实体', () => {
 
     await expect(pushRepository(harness.vm, 'public', 'User', { includeRelated: false })).rejects.toThrow();
 
-    expect(harness.transaction).not.toHaveBeenCalled();
-    expect(changes.every(change => change.remoteId === null && change.rejectedAt === null)).toBe(true);
+    expect(harness.transaction).toHaveBeenCalledTimes(1);
+    expect(changes.map(({ remoteId, rejectedAt }) => ({ remoteId, rejectedAt }))).toEqual([
+      { remoteId: 101, rejectedAt: null },
+      { remoteId: null, rejectedAt: null }
+    ]);
     expect(harness.currentSync.lastPushedChangeId).toBeNull();
   });
 

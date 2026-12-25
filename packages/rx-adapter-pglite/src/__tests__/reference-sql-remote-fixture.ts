@@ -54,7 +54,8 @@ const stubs = `
   CREATE TABLE realtime.messages (topic text, extension text, payload jsonb);
   ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
   CREATE TABLE public.locked_rows (id uuid PRIMARY KEY);
-  GRANT SELECT ON public.locked_rows TO authenticated;
+  CREATE TABLE public.hidden_rows (id uuid PRIMARY KEY);
+  GRANT SELECT ON public.locked_rows, public.hidden_rows TO authenticated;
 `;
 
 /** 每张业务表都有的列 */
@@ -64,12 +65,12 @@ const BASE_COLUMNS = `
   "createdBy" varchar, "updatedBy" varchar
 `;
 
-/** 登记同步，开行级权限：锁住的行看得到，改不了也删不掉 */
+/** 登记同步，开行级权限：锁住的行看得到，改不了也删不掉；藏起的行连看也看不到 */
 const registerTable = (table: string, entity: string): string => `
   SELECT public.rx_enable_sync_for_table('${table}', 'public', '${entity}');
   GRANT SELECT, INSERT, UPDATE, DELETE ON public."${table}" TO authenticated;
   ALTER TABLE public."${table}" ENABLE ROW LEVEL SECURITY;
-  CREATE POLICY read ON public."${table}" FOR SELECT USING (true);
+  CREATE POLICY read ON public."${table}" FOR SELECT USING (id NOT IN (SELECT id FROM public.hidden_rows));
   CREATE POLICY add ON public."${table}" FOR INSERT WITH CHECK (true);
   CREATE POLICY edit ON public."${table}" FOR UPDATE USING (id NOT IN (SELECT id FROM public.locked_rows));
   CREATE POLICY remove ON public."${table}" FOR DELETE USING (id NOT IN (SELECT id FROM public.locked_rows));
@@ -136,7 +137,7 @@ export class ReferenceServer {
   /** 清空业务数据与日志，换下一个用例 */
   async reset(): Promise<void> {
     const names = this.#tables.map(({ entity }) => `public."${entity}"`).join(', ');
-    await this.#db.exec(`TRUNCATE ${names}, public.locked_rows, public.rx_change CASCADE`);
+    await this.#db.exec(`TRUNCATE ${names}, public.locked_rows, public.hidden_rows, public.rx_change CASCADE`);
     this.requests.length = 0;
     this.rejections.length = 0;
   }
@@ -144,6 +145,11 @@ export class ReferenceServer {
   /** 锁住这一行：推上来的修改与删除以 42501 被拒 */
   async lock(id: string): Promise<void> {
     await this.#db.query('INSERT INTO public.locked_rows VALUES ($1)', [id]);
+  }
+
+  /** 藏起这一行：行还在，用户看不到，改不了也删不掉 */
+  async hide(id: string): Promise<void> {
+    await this.#db.query('INSERT INTO public.hidden_rows VALUES ($1)', [id]);
   }
 
   async unlock(id: string): Promise<void> {
@@ -154,8 +160,12 @@ export class ReferenceServer {
     return (await this.#db.query<Row>(`SELECT * FROM public."${entity}" ORDER BY id`)).rows;
   }
 
+  /** 用户看得到的那几行 */
   async rowsByIds(entity: string, ids: readonly string[]): Promise<Row[]> {
-    return (await this.#db.query<Row>(`SELECT * FROM public."${entity}" WHERE id = ANY($1::uuid[])`, [ids])).rows;
+    return this.#db.transaction(async tx => {
+      await tx.exec('SET LOCAL ROLE authenticated');
+      return (await tx.query<Row>(`SELECT * FROM public."${entity}" WHERE id = ANY($1::uuid[])`, [ids])).rows;
+    });
   }
 
   async log(sinceId = 0): Promise<RemoteChange[]> {
@@ -253,8 +263,12 @@ const describeRequest = (actions: SwitchVersionActions): string[] =>
 /** 一台设备看到的远端 */
 export class ReferenceSqlRemote extends ScriptedRemote {
   readonly #server: ReferenceServer;
-  /** 推送请求发出之前的钩子：模拟同步途中本机还在改 */
+  /** 推送请求发出之前的钩子：模拟同步途中本机还在改；抛错就是请求没送到 */
   beforeMerge?: () => Promise<void>;
+  /** 远端写完、回执送到之前的钩子：抛错就是回执丢了 */
+  afterMerge?: () => Promise<void>;
+  /** 去远端读被拒的行之前的钩子：这时回执还没有落到本机 */
+  beforeFind?: () => Promise<void>;
 
   constructor(rx: AiaoRx, server: ReferenceServer) {
     super(rx, { ...newScript(), supportsDeferredForeignKeys: true });
@@ -269,9 +283,9 @@ export class ReferenceSqlRemote extends ScriptedRemote {
   ): Promise<RemoteMergeResult> {
     await this.beforeMerge?.();
     const { clientId } = this.rx.context;
-    return {
-      results: await this.#server.merge(actions as SwitchVersionActions, branchId, changes, clientId!, options)
-    };
+    const results = await this.#server.merge(actions as SwitchVersionActions, branchId, changes, clientId!, options);
+    await this.afterMerge?.();
+    return { results };
   }
 
   override async pullChanges(
@@ -291,7 +305,11 @@ export class ReferenceSqlRemote extends ScriptedRemote {
   }
 
   override findByIds<T>(entityName: string, ids: string[]): Observable<T[]> {
-    return from(this.#server.rowsByIds(entityName.split(':')[1], ids) as Promise<T[]>);
+    const read = async () => {
+      await this.beforeFind?.();
+      return (await this.#server.rowsByIds(entityName.split(':')[1], ids)) as T[];
+    };
+    return from(read());
   }
 
   async #logAfter(sinceId: number, repositoryFilter: readonly string[] | undefined, branchId: string | undefined) {

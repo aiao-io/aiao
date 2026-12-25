@@ -11,7 +11,8 @@
  * - **新建的上级在前**：同一张表里，被引用的新行排在引用它的写入前面，修改排在它要挪进去的新行后面。跨表的先后由依赖图定。
  * - **先推完一条分支再推下一条**，祖先在前：子分支上的变更建立在祖先之上，远端日志里也要先见到祖先那一段。
  * - **唯一值要等最后才删的那一行让出来**时排不出次序（新书架顶替旧书架的名字：新的等旧的删掉，旧的等书搬走，书等新的
- *   建好），就在变更日志上切一刀，前后两段分开推。本机走得到的中间状态，远端也走得到。
+ *   建好），就在变更日志上切一刀，前后两段分开推。只切在本地事务之间：本机走得到的中间状态，远端也走得到，一个事务不会只到
+ *   一半。让出与用上在同一个事务里的切不开，由远端报唯一冲突，本机的改动都留着。
  */
 import {
   type AiaoRxChange,
@@ -35,6 +36,8 @@ export interface PushTable {
 export interface PushStep<T extends PushTable> {
   /** 逐表的先后：`DELETE` 子在前，`INSERT` 父在前 */
   readonly action: SortActionKind;
+  /** 属于第几段；同一行在不同的段里可以各有一条，不能并进一次请求 */
+  readonly part: number;
   /** 每张表在这一步要推的条目，已排好次序 */
   readonly entries: ReadonlyMap<T, readonly CompactedPushEntry[]>;
   /**
@@ -42,7 +45,7 @@ export interface PushStep<T extends PushTable> {
    *
    * @remarks
    * 该离开的没有离开（被远端拒绝），它的上级就不能删。里层自己也要删的，同样算离开外层。
-   * 离开的那一条可能在同一条分支更早的一段里就推过了，所以前几段的条目也在里面。
+   * 离开的那一条可能在同一条分支更早的一段里就推过了，所以这条分支各段的条目都在里面。
    */
   readonly leaves?: Leaves;
 }
@@ -88,30 +91,63 @@ const referencesOf = (metadata: EntityMetadata): Reference[] =>
 
 const comparable = (value: unknown): string => (typeof value === 'object' ? JSON.stringify(value) : String(value));
 
-/** 一张表里的一组条目，按外键找被引用的是哪几条 */
+/** 按这几个字段的值分组；值相同的在一组 */
+const groupByValues = <E>(
+  entries: readonly E[],
+  rowOf: (entry: E) => Row,
+  fields: readonly string[],
+  keyOf: (value: unknown) => string
+): ReadonlyMap<string, readonly E[]> =>
+  Map.groupBy(entries, entry => {
+    const row = rowOf(entry);
+    return JSON.stringify(fields.map(field => keyOf(row[field])));
+  });
+
+/** 按字段的组合查条目；用到哪个组合才建哪个的索引，查一次是一次查表，不逐行比 */
+class ValueIndex<E> {
+  readonly #entries: readonly E[];
+  readonly #rowOf: (entry: E) => Row;
+  readonly #keyOf: (value: unknown) => string;
+  readonly #groups = new Map<string, ReadonlyMap<string, readonly E[]>>();
+
+  constructor(entries: readonly E[], rowOf: (entry: E) => Row, keyOf: (value: unknown) => string) {
+    this.#entries = entries;
+    this.#rowOf = rowOf;
+    this.#keyOf = keyOf;
+  }
+
+  /** 这几个字段的值与 `values` 逐一相同的条目 */
+  find(fields: readonly string[], values: readonly unknown[]): readonly E[] {
+    const name = JSON.stringify(fields);
+    let groups = this.#groups.get(name);
+    if (!groups) {
+      groups = groupByValues(this.#entries, this.#rowOf, fields, this.#keyOf);
+      this.#groups.set(name, groups);
+    }
+    return groups.get(JSON.stringify(values.map(this.#keyOf))) ?? [];
+  }
+}
+
+/** 一张表里的一组条目，按外键找被引用的是哪几条；分段之后一行可以有几条 */
 class ReferencedEntries {
-  readonly #byId: ReadonlyMap<string, CompactedPushEntry>;
-  readonly #rows: ReadonlyArray<readonly [CompactedPushEntry, Row]>;
+  readonly #index: ValueIndex<CompactedPushEntry>;
 
   constructor(entries: readonly CompactedPushEntry[], rowOf: (entry: CompactedPushEntry) => Row) {
-    this.#byId = new Map(entries.map(entry => [entryIdOf(entry), entry]));
-    this.#rows = entries.map(entry => [entry, rowOf(entry)]);
+    this.#index = new ValueIndex(entries, entry => ({ ...rowOf(entry), id: entryIdOf(entry) }), comparable);
   }
 
   /** @param values - 引用方的外键值；只写了其中几列时，按写了的那几列找 */
-  find({ fields, parentFields }: Reference, values: Row): CompactedPushEntry[] {
+  find({ fields, parentFields }: Reference, values: Row): readonly CompactedPushEntry[] {
     const known = fields.flatMap((field, index) =>
       values[field] === undefined ? [] : [[parentFields[index], values[field]] as const]
     );
     if (known.length === 0 || known.some(([, value]) => value === null)) return [];
-    const id = known.find(([field]) => field === 'id');
-    if (id) {
-      const entry = this.#byId.get(comparable(id[1]));
-      return entry ? [entry] : [];
-    }
-    return this.#rows
-      .filter(([, row]) => known.every(([field, value]) => comparable(row[field]) === comparable(value)))
-      .map(([entry]) => entry);
+    const byId = known.filter(([field]) => field === 'id');
+    const used = byId.length > 0 ? byId : known;
+    return this.#index.find(
+      used.map(([field]) => field),
+      used.map(([, value]) => value)
+    );
   }
 }
 
@@ -123,12 +159,11 @@ const remoteRowOf = (entry: CompactedPushEntry): Row =>
  * 这一行在远端可能还停在哪些旧值上
  *
  * @remarks
- * 逐条变更的旧值都算：中途拉取会改写本机的行，只看最早那条认不准远端停在哪一步。远端从没见过的新行没有旧值。
+ * 逐条变更的旧值都算：中途拉取会改写本机的行，只看最早那条认不准远端停在哪一步。新建的行也算：推过一次、回执丢了的，
+ * 本机看着像没推过，远端却已经有了。
  */
-const formerValuesOf = ({ actionKind, action, sourceChanges }: CompactedPushEntry): Row[] => {
-  if (actionKind === 'inserts' && !action.inversePatch) return [];
-  return sourceChanges.flatMap(({ inversePatch }) => (inversePatch ? [inversePatch as Row] : []));
-};
+const formerValuesOf = ({ sourceChanges }: CompactedPushEntry): Row[] =>
+  sourceChanges.flatMap(({ inversePatch }) => (inversePatch ? [inversePatch as Row] : []));
 
 /** 按原来的次序排，要等别人先推的，把那几条提到自己前面；绕成一圈的，圈里不分先后 */
 const orderAfter = (
@@ -221,8 +256,10 @@ const collectLeaves = <T extends PushTable>(entries: EntriesByTable<T>): Leaves 
 export interface UniqueClaim {
   readonly write: CompactedPushEntry;
   readonly holder: CompactedPushEntry;
-  /** 唯一约束的字段；约束算不出一行占着什么值（表达式索引、区间排他）时为空 */
+  /** 唯一约束的字段 */
   readonly fields: readonly string[];
+  /** 约束的每一列都逐字相同、约束又不带条件：远端必定会撞；否则只是可能 */
+  readonly isCertain: boolean;
 }
 
 /** 大小写不分：有的唯一索引不区分大小写，宁可多认。转大写而不转小写，词尾的 `ς` 与 `σ` 才认得出是同一个 */
@@ -234,43 +271,43 @@ const folded = (value: unknown): string => comparable(value ?? '').toUpperCase()
  * @param metadata - 这张表
  * @param holders - 还没从远端删掉的行
  * @param writes - 要推的新建与修改
- * @returns 宁可多认：条件唯一索引不看条件，没写到的字段当作可能相同
+ * @returns 宁可多认：条件唯一索引不看条件，没写到的字段当作可能相同；算不出一行占着什么值的约束（表达式索引、区间排他）不在里面
  */
 export const uniqueClaimsOf = (
   metadata: EntityMetadata,
   holders: readonly CompactedPushEntry[],
   writes: readonly CompactedPushEntry[]
 ): UniqueClaim[] => {
-  if (writesUpdatesBeforeInserts(metadata)) {
-    return holders.flatMap(holder => writes.map(write => ({ write, holder, fields: [] })));
-  }
   const rows = new Map(holders.map(holder => [holder, remoteRowOf(holder)]));
   return uniqueConstraintsOf(metadata).flatMap(({ fields, name }) => {
-    const countsNull = metadata.indexMap.get(name)?.normalized === true;
+    const index = metadata.indexMap.get(name);
+    const countsNull = index?.normalized === true;
     const isEmpty = (value: unknown): boolean => !countsNull && (value === null || value === undefined);
     const occupied = holders.filter(holder => !fields.some(field => isEmpty(rows.get(holder)![field])));
-    const byValue = new Map(
-      fields.map(field => [field, Map.groupBy(occupied, holder => folded(rows.get(holder)![field]))])
-    );
+    const taken = new ValueIndex(occupied, holder => rows.get(holder)!, folded);
     return writes.flatMap(write => {
       const patch = write.action.patch as Row;
       const written = fields.filter(field => patch[field] !== undefined);
       if (written.length === 0) return [];
-      return (byValue.get(written[0])!.get(folded(patch[written[0]])) ?? [])
-        .filter(holder => written.every(field => folded(patch[field]) === folded(rows.get(holder)![field])))
-        .map(holder => ({ write, holder, fields }));
+      const found = taken.find(
+        written,
+        written.map(field => patch[field])
+      );
+      const isSame = (holder: CompactedPushEntry): boolean =>
+        fields.every(field => patch[field] === rows.get(holder)![field]);
+      return found.map(holder => ({ write, holder, fields, isCertain: !index?.where && isSame(holder) }));
     });
   });
 };
 
-const touches = ({ type, patch }: AiaoRxChange, fields: readonly string[]): boolean =>
-  type !== 'UPDATE' || fields.length === 0 || fields.some(field => (patch as Row)[field] !== undefined);
-
-/** 在这两个变更号之间切：前一个让出唯一值，留在前一段；后一个可能就用上了它，归后一段 */
+/** 要在这两个变更号之间切：前一个让出唯一值，留在前一段；后一个可能就用上了它，归后一段 */
 interface Handover {
   readonly released: number;
   readonly claimed: number;
 }
+
+const touches = ({ type, patch }: AiaoRxChange, fields: readonly string[]): boolean =>
+  type !== 'UPDATE' || fields.some(field => (patch as Row)[field] !== undefined);
 
 const handoverOf = ({ write, holder, fields }: UniqueClaim): Handover[] => {
   const released = holder.sourceChanges.find(change => touches(change, fields))!.id;
@@ -279,68 +316,31 @@ const handoverOf = ({ write, holder, fields }: UniqueClaim): Handover[] => {
   return claimed === undefined ? [] : [{ released, claimed }];
 };
 
-/** `from` 起、`cut` 之前的变更，有没有引用 `cut` 及之后才新建的行：事务里外键到提交才检查，可以先引用、后新建 */
-const refersAcross = <T extends PushTable>(changes: ChangesByTable<T>, from: number, cut: number): boolean => {
-  const created = new Map(
-    [...changes].map(([{ metadata }, rows]) => {
-      const later = rows.filter(({ type, id }) => type === 'INSERT' && id >= cut);
-      return [tableKeyOf(metadata), new Set(later.map(({ entityId }) => String(entityId)))];
-    })
-  );
-  return [...changes].some(([{ metadata }, rows]) => {
-    const references = referencesOf(metadata).filter(({ parent }) => (created.get(parent)?.size ?? 0) > 0);
-    const earlier = rows.filter(({ id }) => id >= from && id < cut);
-    return earlier.some(({ patch }) =>
-      references.some(({ parent, fields, parentFields }) => {
-        const values = patch as Row | null;
-        const idField = fields[parentFields.indexOf('id')];
-        // 引用的不是主键：认不出是哪一行，写了就当是
-        if (idField === undefined) return fields.some(field => values?.[field] != null);
-        return created.get(parent)!.has(String(values?.[idField]));
-      })
-    );
+/** 算不出一行占着什么值的约束：旧行动过之后，最早写下的那一条就可能要用 */
+const opaqueHandoversOf = (
+  holders: readonly CompactedPushEntry[],
+  writes: readonly CompactedPushEntry[]
+): Handover[] => {
+  const written = writes
+    .flatMap(({ sourceChanges }) => sourceChanges)
+    .map(({ id }) => id)
+    .sort((left, right) => left - right);
+  const released = holders.map(({ sourceChanges }) => sourceChanges[0].id).sort((left, right) => left - right);
+  let next = 0;
+  return released.flatMap(id => {
+    while (next < written.length && written[next] <= id) next += 1;
+    return next < written.length ? [{ released: id, claimed: written[next] }] : [];
   });
 };
 
-/**
- * 有写入要用「最后才删」的行占着的唯一值：从哪个变更号切开
- *
- * @returns 这个变更号及之后的归后一段；不用切，或没有切得开的地方时为 `undefined`
- *
- * @remarks
- * 切在事务之间：一个事务里的几行可以互相引用，拆开推会引用到还没推的行。让出与用上在同一个事务里时，只能切在事务中间，
- * 前一段引用了后一段才新建的行就不切，由远端报唯一冲突，本机的修改留着。
- */
-const cutOf = <T extends PushTable>(
-  changes: ChangesByTable<T>,
-  entries: EntriesByTable<T>,
-  held: ReadonlySet<CompactedPushEntry>
-): number | undefined => {
-  if (held.size === 0) return undefined;
-  const claims = [...entries].flatMap(([{ metadata }, tableEntries]) => {
-    const holders = tableEntries.filter(entry => held.has(entry));
-    if (holders.length === 0) return [];
-    return uniqueClaimsOf(
-      metadata,
-      holders,
-      tableEntries.filter(({ actionKind }) => actionKind !== 'deletes')
-    );
-  });
-  if (claims.length === 0) return undefined;
-
-  const all = [...changes.values()].flat();
-  const transactionOf = new Map(all.map(({ id, transactionId }) => [id, transactionId]));
+/** 每条变更所在的本地事务从哪个变更号开始；不在事务里的自成一段 */
+const transactionStartsOf = (changes: readonly AiaoRxChange[]): ((id: number) => number) => {
+  const transactionOf = new Map(changes.map(({ id, transactionId }) => [id, transactionId]));
   const startOf = new Map<string, number>();
-  for (const { id, transactionId } of all) {
+  for (const { id, transactionId } of changes) {
     if (transactionId) startOf.set(transactionId, Math.min(id, startOf.get(transactionId) ?? id));
   }
-  const handovers = claims.flatMap(handoverOf).sort((left, right) => left.claimed - right.claimed);
-  for (const { released, claimed } of handovers) {
-    const start = startOf.get(transactionOf.get(claimed) ?? '') ?? claimed;
-    if (start > released) return start;
-    if (!refersAcross(changes, start, claimed)) return claimed;
-  }
-  return undefined;
+  return id => startOf.get(transactionOf.get(id) ?? '') ?? id;
 };
 
 /** 日志上连着的一段：一起压缩、一起推 */
@@ -351,20 +351,66 @@ interface Part<T> {
 }
 
 /**
+ * 有写入要用「最后才删」的行占着的唯一值：从哪几个变更号切开
+ *
+ * @param isPiece - 已经是切下来的一段
+ * @returns 递增的变更号，每个都是后一段的开头；不用切，或没有切得开的地方时为空
+ *
+ * @remarks
+ * 只切在事务之间。让出与用上在同一个事务里的切不开，由远端报唯一冲突，本机的改动留着。
+ *
+ * 通常切在用上之前。切下来的一段还要再切，多半是同一个值接连换手：压缩之后只看得见一头一尾，每次都切在尾巴上，剩下的
+ * 就一遍遍从头压缩。这时切在正中间，两头照样分得开。
+ */
+const cutsOf = <T extends PushTable>(
+  changes: ChangesByTable<T>,
+  { entries, held }: Part<T>,
+  isPiece: boolean
+): number[] => {
+  if (held.size === 0) return [];
+  const handovers = [...entries].flatMap(([{ metadata }, tableEntries]) => {
+    const holders = tableEntries.filter(entry => held.has(entry));
+    if (holders.length === 0) return [];
+    const writes = tableEntries.filter(({ actionKind }) => actionKind !== 'deletes');
+    if (writesUpdatesBeforeInserts(metadata)) return opaqueHandoversOf(holders, writes);
+    return uniqueClaimsOf(metadata, holders, writes).flatMap(handoverOf);
+  });
+  if (handovers.length === 0) return [];
+
+  const all = [...changes.values()].flat().sort((left, right) => left.id - right.id);
+  const startOf = transactionStartsOf(all);
+  const middle = isPiece ? startOf(all[Math.floor(all.length / 2)].id) : 0;
+  const cuts: number[] = [];
+  for (const { released, claimed } of handovers.sort((left, right) => left.claimed - right.claimed)) {
+    const isSeparated = (cuts.at(-1) ?? 0) > released;
+    const start = startOf(claimed);
+    if (!isSeparated && start > released) cuts.push(middle > released && middle < start ? middle : start);
+  }
+  return cuts;
+};
+
+/**
  * 一段变更推送的几步：先删、写入、最后才删；没有要最后才删的就只有前两步
  *
- * @param leaves - 到这一段为止，谁离开了哪些要删的上级
+ * @param part - 第几段
+ * @param leaves - 这条分支上谁离开了哪些要删的上级
+ * @param left - `leaves` 里的那些上级
  */
-const stepsOf = <T extends PushTable>({ entries, held }: Part<T>, leaves: Leaves): PushStep<T>[] => {
-  const left = new Set([...leaves.values()].flat());
+const stepsOf = <T extends PushTable>(
+  { entries, held }: Part<T>,
+  part: number,
+  leaves: Leaves,
+  left: ReadonlySet<CompactedPushEntry>
+): PushStep<T>[] => {
   const removing = (isIncluded: (entry: CompactedPushEntry) => boolean): PushStep<T> => {
     const selected = select(entries, orderRemovals, entry => entry.actionKind === 'deletes' && isIncluded(entry));
     const isLeft = [...selected.values()].some(items => items.some(entry => left.has(entry)));
-    return { action: 'DELETE', entries: selected, ...(isLeft && { leaves }) };
+    return { action: 'DELETE', part, entries: selected, ...(isLeft && { leaves }) };
   };
+  const writes = select(entries, orderWrites, ({ actionKind }) => actionKind !== 'deletes');
   return [
     removing(entry => !held.has(entry)),
-    { action: 'INSERT', entries: select(entries, orderWrites, ({ actionKind }) => actionKind !== 'deletes') },
+    { action: 'INSERT', part, entries: writes },
     ...(held.size > 0 ? [removing(entry => held.has(entry))] : [])
   ];
 };
@@ -377,30 +423,35 @@ const select = <T extends PushTable>(
   new Map([...entries].map(([table, items]) => [table, order(table.metadata, items.filter(isIncluded))]));
 
 /** 几段的条目并在一起，逐表按先后接起来 */
-const joinParts = <T extends PushTable>(parts: readonly Part<T>[]): EntriesByTable<T> =>
-  new Map([...parts[0].entries.keys()].map(table => [table, parts.flatMap(({ entries }) => entries.get(table) ?? [])]));
+const joinParts = <T extends PushTable>(tables: readonly T[], parts: readonly Part<T>[]): EntriesByTable<T> =>
+  new Map(tables.map(table => [table, parts.flatMap(({ entries }) => entries.get(table) ?? [])]));
 
-const mapChanges = <T extends PushTable>(
-  changes: ChangesByTable<T>,
-  isIncluded: (change: AiaoRxChange) => boolean
-): ChangesByTable<T> => new Map([...changes].map(([table, rows]) => [table, rows.filter(isIncluded)]));
+/** 从这几个变更号切开，按先后交回 */
+const cutChanges = <T extends PushTable>(changes: ChangesByTable<T>, cuts: readonly number[]): ChangesByTable<T>[] => {
+  const pieces = Array.from({ length: cuts.length + 1 }, () => new Map<T, AiaoRxChange[]>());
+  for (const [table, rows] of changes) {
+    let piece = 0;
+    for (const change of rows) {
+      while (piece < cuts.length && change.id >= cuts[piece]) piece += 1;
+      const piled = pieces[piece].get(table);
+      if (piled) piled.push(change);
+      else pieces[piece].set(table, [change]);
+    }
+  }
+  return pieces;
+};
 
-/** 一条分支的变更切成几段；通常只有一段，见 {@link cutOf} */
+/** 一条分支的变更切成几段；通常只有一段，见 {@link cutsOf} */
 const splitBranch = <T extends PushTable>(branchId: string, changes: ChangesByTable<T>): Part<T>[] => {
   const parts: Part<T>[] = [];
   const waiting = [changes];
-  for (let part = waiting.pop(); part !== undefined; part = waiting.pop()) {
-    const entries = new Map([...part].map(([table, rows]) => [table, compactPushEntries(branchId, rows)]));
-    const held = new Set([...collectLeaves(entries).values()].flat());
-    const cut = cutOf(part, entries, held);
-    if (cut === undefined) {
-      if ([...entries.values()].some(({ length }) => length > 0)) parts.push({ entries, held });
-      continue;
-    }
-    waiting.push(
-      mapChanges(part, ({ id }) => id >= cut),
-      mapChanges(part, ({ id }) => id < cut)
-    );
+  for (let rest = waiting.pop(); rest !== undefined; rest = waiting.pop()) {
+    const entries = new Map([...rest].map(([table, rows]) => [table, compactPushEntries(branchId, rows)]));
+    const part = { entries, held: new Set([...collectLeaves(entries).values()].flat()) };
+    const cuts = cutsOf(rest, part, rest !== changes);
+    // 切开之后各段要重新看：压缩的范围小了，原来抵消掉的会露出来
+    if (cuts.length > 0) waiting.push(...cutChanges(rest, cuts).reverse());
+    else if ([...entries.values()].some(({ length }) => length > 0)) parts.push(part);
   }
   return parts;
 };
@@ -422,15 +473,17 @@ export function arrangePushSteps<T extends PushTable>(
   branchIds: readonly string[]
 ): PushStep<T>[] {
   // 查询按分支过滤，别的分支的行进不来；走到这里说明查询与本函数的约定被打破
-  const stray = tables
-    .flatMap(({ localChanges }) => localChanges)
-    .find(change => !branchIds.includes(change.branchId!));
+  const known = new Set(branchIds);
+  const stray = tables.flatMap(({ localChanges }) => localChanges).find(change => !known.has(change.branchId!));
   if (stray) throw new AiaoRxError(`Internal error: unpushed change ${stray.id} is on branch ${stray.branchId}`);
+  let count = 0;
   return branchIds.toReversed().flatMap(branchId => {
     const changes = new Map(
       tables.map(table => [table, table.localChanges.filter(change => change.branchId === branchId)])
     );
     const parts = splitBranch(branchId, changes);
-    return parts.flatMap((part, index) => stepsOf(part, collectLeaves(joinParts(parts.slice(0, index + 1)))));
+    const leaves = collectLeaves(joinParts(tables, parts));
+    const left = new Set([...leaves.values()].flat());
+    return parts.flatMap(part => stepsOf(part, count++, leaves, left));
   });
 }
