@@ -13,6 +13,7 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { entryIdOf } from '../push-entries.js';
+import { rowsToRead } from '../push-unique-values.js';
 import { arrangePushSteps, type PushStep, type PushTable } from '../push-write-order.js';
 
 const parentOf = <N extends Uncapitalize<string>, E extends Capitalize<string>>(
@@ -704,6 +705,41 @@ describe('变更很多时不逐行比', () => {
     const steps = arrange(log, OrderShelf, OrderBook);
     expect(steps.at(-1)).toEqual([`改 书架${COUNT}`]);
     expect(steps.length).toBeLessThan(50);
+  });
+});
+
+describe('排次序之前要读哪几行', () => {
+  const read = (EntityClass: EntityType, log: Log): string[] => {
+    const [{ metadata, localChanges }] = log.tables(EntityClass);
+    return rowsToRead(metadata, localChanges).map(String);
+  };
+  const move = { from: { parentId: '甲' }, to: { parentId: '乙' } } as const;
+
+  it('几列一起唯一、只写了其中几列的才读；写全的、新建的、删除的日志里都看得到', () => {
+    const log = new Log()
+      .edit(OrderTree, '只挪了', move.from, move.to)
+      .edit(OrderTree, '挪了又改名', move.from, move.to)
+      .edit(OrderTree, '挪了又改名', { title: '旧' }, { title: '新' })
+      .create(OrderTree, '新建', { title: '新', parentId: '乙' })
+      .remove(OrderTree, '删除', { title: '旧', parentId: '甲' });
+    expect(read(OrderTree, log)).toEqual(['只挪了']);
+  });
+
+  it('只有一行碰到唯一的那几列：没有谁能接手，不读', () => {
+    expect(read(OrderTree, new Log().edit(OrderTree, '只挪了', move.from, move.to))).toEqual([]);
+  });
+
+  it('条件里用到的字段也要看得到；两行碰到的是不同的约束，不读', () => {
+    const renamed = new Log().edit(OrderDoc, '一', { title: '旧' }, { title: '新' });
+    expect(read(OrderDoc, renamed.edit(OrderDoc, '二', { author: '甲' }, { author: '乙' }))).toEqual([]);
+    expect(read(OrderDoc, renamed.edit(OrderDoc, '三', { title: '新' }, { title: '别的' }))).toEqual(['一', '三']);
+  });
+
+  it('只看一列的唯一约束，写了就看得到：不读', () => {
+    const log = new Log()
+      .edit(OrderSlot, '一', { place: '甲' }, { place: '乙' })
+      .edit(OrderSlot, '二', { place: '丙' }, { place: '甲' });
+    expect(read(OrderSlot, log)).toEqual([]);
   });
 });
 

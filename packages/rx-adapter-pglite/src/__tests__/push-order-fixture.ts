@@ -402,8 +402,15 @@ export class PushOrderDevice {
 
 const describeRejection = ({ entity, entityId, reason }: SyncRejection): string => `${entity}#${entityId} ${reason}`;
 
+/** 同一行在一次请求里只出现一次：出现两次的，服务器说不准先做哪样 */
+const expectOncePerRequest = ({ requests }: ReferenceServer): void => {
+  const repeated = requests.filter(request => new Set(request.map(write => write.split(' ')[1])).size < request.length);
+  expect(repeated, '同一行在一次请求里出现了两次').toEqual([]);
+};
+
 /** 服务器、推的那台、另一台刚拉完的设备，三方一致 */
 export const expectAllAgree = async (server: ReferenceServer, devices: readonly PushOrderDevice[]): Promise<void> => {
+  expectOncePerRequest(server);
   const expected = await serverRows(server);
   for (const device of devices) {
     await device.pull();
