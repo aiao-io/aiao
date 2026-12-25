@@ -247,6 +247,21 @@ describe('watchMergedRows：切过分支的库', () => {
     expect(asked).toEqual([]);
   });
 
+  it('长整数与字节列：和清单里的旧值一样就不去查，不一样才查', async () => {
+    const { branch, asked } = branchWith({ n2: { exists: true, values: {} } });
+    const node = (id: string, serial: string) => ({ id, serial, raw_stamp: Uint8Array.of(1, 2) });
+    const tables = { RewriteNode: [node('n1', '9007199254740993'), node('n2', '9007199254740995')] };
+    const listed = { serial: 9007199254740993n, stamp: Uint8Array.of(1, 2) };
+    const change = { serial: 1n, stamp: Uint8Array.of(3) };
+    await captured(
+      tables,
+      tables,
+      ['n1', 'n2'].map(id => ({ ...source('RewriteNode', id, 'UPDATE', change), inversePatch: listed })),
+      branch
+    );
+    expect(asked).toEqual([['n2']]);
+  });
+
   it('对不上的一次问完：值不一样、本地多一行、本地少一行、清单没给旧值', async () => {
     const { branch, asked } = branchWith({
       s1: { exists: true, values: { code: '提交过的' } },
