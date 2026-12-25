@@ -164,7 +164,7 @@ INVEST 检查清单:
 - **日志与业务写配对（AC#6）**：`p_changes` 每条都带 `schema` / `table` / `entityId`（`rx_mutations` 写日志前用 `op - 'schema' - 'table'` 剥掉前两者），
   配对键直接取自载荷。唯一的 TypeScript 调用方 `AiaoRxAdapterSupabase.mergeChanges()` 总是传 `p_skip_sync: true`，
   但 RPC 对 `anon` / `authenticated` 开放，`false` 的分支同样要覆盖。客户端发出的载荷天然按实体键配对。
-  [`buildCompactedPushEntries()`](../../../packages/rx-plugin-sync/src/push-repository.ts) 只为压缩后仍有效的实体收集源变更；
+  [`compactPushEntries()`](../../../packages/rx-plugin-sync/src/push-entries.ts) 只为压缩后仍有效的实体收集源变更；
   被 INSERT → DELETE 抵消的实体不进 `p_changes`。所以配对校验只拦伪造或残缺的调用，不影响正常推送。
   非 main 分支的变更本就没有业务写，不参与配对。
 - **非 main 分支**：[`build_merge_changes_payload()`](../../../packages/rx-adapter-supabase/src/supabase.merge-changes.ts)
@@ -178,7 +178,7 @@ INVEST 检查清单:
   对齐是「把该实体覆盖为远端当前值」，不是撤销：不生成反向变更、不进撤销栈、不产生新的待推变更。
   对齐由 [`push-repository.ts`](../../../packages/rx-plugin-sync/src/push-repository.ts) 在推送后执行，登记为受信写入意图 `alignRejectedEntities`（`remote_sync`）。
 - **阶段 B 的依赖级联**：被拒的父实体 INSERT 不存在于远端，同批引用它的子实体 INSERT 会以 23503 失败（AC#12）。
-  如果把 23503 当普通失败处理，就又回到毒批次。`PUSH_PHASES` 是先 DELETE 再 INSERT / UPDATE，依赖顺序由它决定；
+  如果把 23503 当普通失败处理，就又回到毒批次。依赖顺序由推送次序决定（见 [US-037](../core/US-037-push-order-by-foreign-key.md)）；
   级联由远端以 23503 回执（`dependency`）报出，客户端按 `dependsOn` 反查父实体。参考 schema 只有 `shop.*` 与 `menu_large` 带外键，`todos` 没有，
   AC#12 的用例须落在这两组表上。
 - **阶段 B 的错误分类**：[`AiaoRxAdapterSupabase.executeRetryableWrite()`](../../../packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts)

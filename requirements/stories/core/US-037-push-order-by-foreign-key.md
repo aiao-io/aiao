@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-004-future-features
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-25
 tags: [core, sync, push, relationship]
 ---
 
@@ -144,8 +144,20 @@ INVEST 检查清单:
 - 需要同步改的既有断言：`contracts/push-repository.spec.ts`（事件序列）、`sync-repository.boundaries.spec.ts`、`sync-entrypoints.spec.ts`（`PushResult` 的精确 `toEqual` 与 bulkSync 参数）、`push-filter.spec.ts`、`push-batch-size.spec.ts`、`contracts/sync-manager-api.spec.ts`。
 - 真栈用例读远端、做清理都用 `createAuthenticatedTestClient()`：service role 没有 shop schema 的权限。
 
+### 修订：删除分两头，同表也排序
+
+原来的「先推全部删除，再推新建与修改」在三种情况下丢数据：子行挪走之后删旧父行（`CASCADE` 把还没挪走的子行一起删掉）；同一张表里先建的行挪进后建的行；两张表互相引用、同一批里先写了引用方。改为：
+
+- 有行刚从下面离开的父行最后才删，其余删除照旧最先推；每一步里跨仓顺序仍由依赖图决定，本故事的 AC 不变。
+- 同一张表里也按外键排：被引用的新行在前，删除子在前。范围边界里「同一仓库内的自引用外键：沿用单次 `mergeChanges` 内的顺序」不再成立。
+- 挪动被拒时旧父行的删除不发，按 `dependency` 一起被拒。
+- 几条分支一起推时，先推完祖先分支再推子分支。
+
+次序由 `push-write-order.ts` 一处算出，`runCascade` 照着推；HTTP 接口（`SyncType.QueryCache`）的出站重放不走这里，仍是先删后写。证据：[push-write-order.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-write-order.spec.ts)、[push-order-convergence.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-order-convergence.spec.ts)（真实 PGlite 加参考 SQL）。
+
 ## 实现文件
 
+- `packages/rx-plugin-sync/src/push-write-order.ts`、`push-entries.ts` — 推送次序、逐行压缩
 - `packages/rx-plugin-sync/src/dependency-graph.ts` — 读 `relationMap` 与 `foreignKeys`
 - `packages/rx-plugin-sync/src/push-repository.ts` — `runCascade`、连通分量
 - `packages/rx-plugin-sync/src/bulk-sync.ts`、`push.ts` — 全量推送的跨仓顺序、系统表排除与汇总
