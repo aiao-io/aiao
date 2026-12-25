@@ -24,16 +24,18 @@
  * 而提交侧一条断言都用不到它。
  */
 
-import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRx, SyncType, type EntityType } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import {
   ConformanceNote,
+  WORKING_TREE_HANDOVER_ENTITIES,
   workingTreeBranchesConformanceSuite,
   workingTreeCommitConformanceSuite,
   workingTreeImportToBranchConformanceSuite,
   workingTreeShallowImportConformanceSuite,
   workingTreeSwitchWindowConformanceSuite,
+  workingTreeUniqueHandoverConformanceSuite,
   workingTreeWritePreconditionsConformanceSuite
 } from '@aiao/rx-plugin-working-tree/testing';
 import { afterEach } from 'vitest';
@@ -47,12 +49,12 @@ afterEach(async () => {
   for (const database of pending) await database.disconnectAll();
 });
 
-const context = {
+const contextWith = (entities: EntityType[]) => ({
   name: 'PGlite',
   createDatabase: async () => {
     const database = new AiaoRx({
       dbName: `working-tree-commit-conformance-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      entities: [ConformanceNote],
+      entities,
       sync: { local: { adapter: 'pglite' }, type: SyncType.None }
     });
     database.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
@@ -65,7 +67,9 @@ const context = {
     await database.workingTree.enable();
     return database;
   }
-};
+});
+
+const context = contextWith([ConformanceNote]);
 
 workingTreeCommitConformanceSuite(context);
 // 同一个库再问一件事：切分支算完增量之后、切换事务开始之前落进来的写入不丢、不串分支
@@ -78,3 +82,5 @@ workingTreeBranchesConformanceSuite(context);
 workingTreeImportToBranchConformanceSuite(context);
 // 同一个库再问：导入支持已知浅边界（US-329）
 workingTreeShallowImportConformanceSuite(context);
+// 换一组带唯一索引的实体再问：换手进了一个提交，别的设备照样导得进来
+workingTreeUniqueHandoverConformanceSuite(contextWith([...WORKING_TREE_HANDOVER_ENTITIES]));

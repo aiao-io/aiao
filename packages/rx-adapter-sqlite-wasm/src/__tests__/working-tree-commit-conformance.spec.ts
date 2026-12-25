@@ -30,17 +30,19 @@
  * 而提交侧一条断言都用不到它。
  */
 
-import type { AiaoRx } from '@aiao/rx';
+import type { AiaoRx, EntityType } from '@aiao/rx';
 import type { AdapterCleanupTarget } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import {
   ConformanceNote,
+  WORKING_TREE_HANDOVER_ENTITIES,
   workingTreeBranchesConformanceSuite,
   workingTreeCommitConformanceSuite,
   workingTreeImportToBranchConformanceSuite,
   workingTreeShallowImportConformanceSuite,
   workingTreeSwitchWindowConformanceSuite,
+  workingTreeUniqueHandoverConformanceSuite,
   workingTreeWritePreconditionsConformanceSuite
 } from '@aiao/rx-plugin-working-tree/testing';
 import { afterEach } from 'vitest';
@@ -57,18 +59,20 @@ afterEach(async () => {
   }
 });
 
-const context = {
+const contextWith = (entities: EntityType[]) => ({
   name: 'sqlite-wasm',
   createDatabase: async (): Promise<AiaoRx> => {
     const adapter = await sqliteWasmFactory.createAdapter<AdapterCleanupTarget>({
-      entities: [ConformanceNote],
+      entities,
       plugins: [aiaoRxPluginHistory, aiaoRxPluginWorkingTree]
     });
     opened.push(adapter);
     await adapter.rx.workingTree.enable();
     return adapter.rx;
   }
-};
+});
+
+const context = contextWith([ConformanceNote]);
 
 workingTreeCommitConformanceSuite(context);
 // 同一个库再问一件事：切分支算完增量之后、切换事务开始之前落进来的写入不丢、不串分支
@@ -81,3 +85,5 @@ workingTreeBranchesConformanceSuite(context);
 workingTreeImportToBranchConformanceSuite(context);
 // 同一个库再问：导入支持已知浅边界（US-329）
 workingTreeShallowImportConformanceSuite(context);
+// 换一组带唯一索引的实体再问：换手进了一个提交，别的设备照样导得进来
+workingTreeUniqueHandoverConformanceSuite(contextWith([...WORKING_TREE_HANDOVER_ENTITIES]));

@@ -135,10 +135,12 @@ export * from './system/exclusion-write-order.js';
 // 重放次序（唯一值先让出、后接手；子行先离开、父行再删）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
 export { type CurrentRowsReader } from './system/current-rows.js';
 export {
+  opaqueUniqueIndexesOf,
   orderUniqueWrites,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
   type LiftedUniqueConstraint,
+  type RowPatch,
   type UniqueWritePlan,
   type UniqueWriteStep
 } from './system/unique-write-order.js';
