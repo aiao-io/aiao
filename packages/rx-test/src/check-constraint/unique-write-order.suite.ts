@@ -799,6 +799,55 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
             await expectStage('rotated');
           }));
 
+        for (const merges of [false, true]) {
+          it(`两个分支都改成最终的值，就能来回切${merges ? '，再合并也不变' : ''}：${rotation.title}`, () =>
+            withEmptyDatabase(async (rx, versionManager) => {
+              const { assign, expectStage, expectRefused } = await seedRotation(rx, rotation);
+              await versionManager.createBranch('advice');
+              await versionManager.switchBranch('advice');
+              await assign('temporary');
+              await versionManager.switchBranch(MAIN_BRANCH_ID);
+              await versionManager.switchBranch('advice');
+              // 只在这个分支上改成最终的值：和 main 仍是互换的，切过一次也还会撞
+              await assign('rotated');
+              await expectRefused(versionManager.switchBranch(MAIN_BRANCH_ID));
+
+              await assign('temporary');
+              await versionManager.switchBranch(MAIN_BRANCH_ID);
+              if (merges) await versionManager.mergeBranch('advice');
+              else await assign('temporary');
+              await assign('rotated');
+              await versionManager.switchBranch('advice');
+              await expectStage('temporary');
+              await assign('rotated');
+              for (const branchId of [MAIN_BRANCH_ID, 'advice', MAIN_BRANCH_ID]) {
+                await versionManager.switchBranch(branchId);
+                await expectStage('rotated');
+              }
+              if (merges) await versionManager.mergeBranch('advice');
+              await expectStage('rotated');
+            }));
+        }
+
+        it(`两个分支各留各的取值，经过一条取临时值的分支切换：${rotation.title}`, () =>
+          withEmptyDatabase(async (rx, versionManager) => {
+            const { assign, expectStage } = await seedRotation(rx, rotation);
+            for (const branchId of ['between', 'advice']) await versionManager.createBranch(branchId);
+            await versionManager.switchBranch('between');
+            await assign('temporary');
+            await versionManager.switchBranch('advice');
+            await assign('temporary');
+            await assign('rotated');
+            for (const [branchId, stage] of [
+              [MAIN_BRANCH_ID, 'initial'],
+              ['advice', 'rotated']
+            ] as const) {
+              await versionManager.switchBranch('between');
+              await versionManager.switchBranch(branchId);
+              await expectStage(stage);
+            }
+          }));
+
         for (const strategy of ['squash', 'normal'] as const) {
           it(`合并（${strategy}）：${rotation.title}`, () =>
             withEmptyDatabase(async (rx, versionManager) => {
