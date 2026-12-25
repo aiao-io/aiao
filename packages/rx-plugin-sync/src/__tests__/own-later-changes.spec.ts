@@ -3,7 +3,15 @@
  *
  * 三条拉取路径共用这里的判断；整条链路的用例在 PGlite 的 `sync-own-later-changes.spec.ts`。
  */
-import { AiaoRxBranch, encodeAiaoRxChangeEntityId, getAiaoRxChangeKey, type RemoteChange } from '@aiao/rx';
+import {
+  AiaoRxBranch,
+  encodeAiaoRxChangeEntityId,
+  Entity,
+  EntityBase,
+  getAiaoRxChangeKey,
+  PropertyType,
+  type RemoteChange
+} from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import {
   entriesOverOwn,
@@ -81,7 +89,15 @@ describe('ownChangeReach', () => {
 });
 
 type Rule = { field: string; operator: string; value: unknown };
-type LocalChange = { id: number; remoteId: number | null; entityId?: unknown; branchId?: string; patch?: object };
+type LocalChange = {
+  id: number;
+  remoteId: number | null;
+  entityId?: unknown;
+  branchId?: string;
+  type?: RemoteChange['type'];
+  patch?: object | null;
+  inversePatch?: object | null;
+};
 
 const matches = (row: object, { field, operator, value }: Rule): boolean => {
   const actual = Reflect.get(row, field) as never;
@@ -107,6 +123,17 @@ const changeTable = (rows: LocalChange[]): OwnChangeLookupOptions['changeRepo'] 
   return { find } as never;
 };
 
+/** `code`、`stamp` 建好之后不能改 */
+@Entity({
+  name: 'Doc',
+  properties: [
+    { name: 'title', type: PropertyType.string },
+    { name: 'code', type: PropertyType.string, readonly: true, nullable: true },
+    { name: 'stamp', type: PropertyType.date, readonly: true, nullable: true }
+  ]
+})
+class Doc extends EntityBase {}
+
 describe('entriesOverOwn', () => {
   /** 本地已有的行 */
   const rowsWith =
@@ -119,6 +146,7 @@ describe('entriesOverOwn', () => {
   const entriesOf = (foreign: RemoteChange[], own: RemoteChange[], over: Partial<OwnLaterRequest> = {}) =>
     entriesOverOwn({
       changeRepo: changeTable([]),
+      EntityType: Doc,
       rows: rowsWith('a'),
       changes: foreign,
       foreign,
@@ -194,6 +222,81 @@ describe('entriesOverOwn', () => {
     expect(entry.whenRemoteWins?.patch).toMatchObject({ title: '还没推的' });
   });
 
+  describe('祖先分支上没推的，推送时自己抵消掉的不算', () => {
+    const inserted = { type: 'INSERT', remoteId: null, patch: { id: 'a', title: '我的' }, inversePatch: null } as const;
+    const removed = { type: 'DELETE', remoteId: null, patch: null, inversePatch: { title: '我的' } } as const;
+    const landed = async (rows: LocalChange[], reach = ON_LEAF) =>
+      (await entriesOf([change(1)], [], { reach, changeRepo: changeTable(rows) })).length;
+
+    it('新建又删除：远端永远收不到，别人的照落', async () => {
+      expect(
+        await landed([
+          { id: 5, ...inserted },
+          { id: 6, ...removed }
+        ])
+      ).toBe(1);
+    });
+
+    it('分出来之后才删的，推送时一样抵消', async () => {
+      expect(
+        await landed([
+          { id: 9, ...inserted },
+          { id: 12, ...removed }
+        ])
+      ).toBe(1);
+    });
+
+    it('远端有过的行：删除、删掉又重建再删，都要推，照样挡', async () => {
+      expect(await landed([{ id: 6, ...removed }])).toBe(0);
+      const rebuilt = [
+        { id: 5, ...removed },
+        { id: 6, ...inserted },
+        { id: 7, ...removed }
+      ];
+      expect(await landed(rebuilt)).toBe(0);
+    });
+
+    it('每条分支各推各的：不跨分支抵消', async () => {
+      const reach = new Map([
+        ['leaf', Infinity],
+        ['mid', 20],
+        ['main', 10]
+      ]);
+      expect(
+        await landed(
+          [
+            { id: 5, ...inserted },
+            { id: 15, ...removed, branchId: 'mid' }
+          ],
+          reach
+        )
+      ).toBe(0);
+    });
+  });
+
+  describe('重建的行带着只读字段，修改写不进去', () => {
+    const at = '2026-12-25T09:00:00.000Z';
+    const local = { id: 'a', code: 'X1', stamp: new Date(at), updatedBy: '我' };
+    const rows: OwnLaterRequest['rows'] = () => ({ find: async () => [local] }) as never;
+    const rebuilt = (values: object) =>
+      written(
+        [change(1, { type: 'INSERT', patch: { id: 'a', title: '别人的', updatedBy: '别人', ...values } as never })],
+        [change(2, { patch: { title: '我的' } })],
+        { rows }
+      );
+
+    it('和本地不同：保留整条新建，本机后来的值叠在上面', async () => {
+      const values = { code: 'X2', stamp: at };
+      expect(await rebuilt(values)).toEqual([['INSERT', { id: 'a', title: '我的', updatedBy: '别人', ...values }]]);
+      expect((await rebuilt({ code: 'X1', stamp: '2026-12-25T10:00:00.000Z' }))[0][0]).toBe('INSERT');
+    });
+
+    it('和本地一样，或只有簿记字段不同：照样只写没被改过的字段', async () => {
+      const values = { code: 'X1', stamp: at };
+      expect(await rebuilt(values)).toEqual([['UPDATE', { id: 'a', updatedBy: '别人', ...values }]]);
+    });
+  });
+
   it('整数主键：远端的行 id 是字符串，本地存的是数字或 bigint，照样认得', async () => {
     const changeRepo = changeTable([
       { id: 9, remoteId: null, entityId: 7, patch: { title: '数字主键' } },
@@ -215,6 +318,7 @@ describe('本机还有没推的改动', () => {
   const appliedWhen = async (type: 'KEEP_REMOTE' | 'KEEP_LOCAL') => {
     const [entry] = await entriesOverOwn({
       changeRepo: changeTable([]),
+      EntityType: Doc,
       rows: () => ({ find: async () => [] }) as never,
       changes: [change(1, { patch: { note: '别人的备注' } })],
       foreign: [change(1, { patch: { note: '别人的备注' } })],

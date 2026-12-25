@@ -16,6 +16,7 @@ import {
   RelationKind,
   SyncType,
   uuid,
+  type ConflictResolver,
   type EntityType,
   type RemoteChange
 } from '@aiao/rx';
@@ -195,6 +196,17 @@ const tablesOf = async (rx: AiaoRx): Promise<ColdReplaySnapshot> => {
 const entriesOf = async (rx: AiaoRx): Promise<WorkingTreeDiffEntry[]> => {
   const { entries } = await rx.workingTree.diff();
   return entries.map(entry => ({ ...entry, patch: entry.patch && tracked(entry.patch) }));
+};
+
+/** 放弃当前分支全部未提交的改动 */
+const discardAll = async (rx: AiaoRx): Promise<void> => {
+  const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+  const discarded = await rx.workingTree.discard({
+    expectedBranch: { branchId, activationRevision },
+    expectedHeadRevision: headRevision,
+    expectedWorkingTreeRevision: workingTreeRevision
+  });
+  expect(discarded.ok).toBe(true);
 };
 
 const commitAll = async (rx: AiaoRx): Promise<void> => {
@@ -595,15 +607,138 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
     expect(await cardsOf(rx, head)).toEqual([{ title: '我的标题', note: '别人的备注' }]);
     const [entry] = await entriesOf(rx);
     expect([entry.patch, entry.inversePatch]).toEqual([{ note: '别人的备注' }, { note: '旧备注' }]);
-    const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
-    const discarded = await rx.workingTree.discard({
-      expectedBranch: { branchId, activationRevision },
-      expectedHeadRevision: headRevision,
-      expectedWorkingTreeRevision: workingTreeRevision
-    });
-    expect(discarded.ok).toBe(true);
+    await discardAll(rx);
     expect(await tablesOf(rx)).toEqual(head);
     expect(script.log.filter(change => change.entityId === id)).toHaveLength(3);
+  });
+
+  describe('提交之后拉取、再放弃：回到提交时的样子，不看别人日志里记的旧值', () => {
+    const keepRemote: ConflictResolver = { resolve: async () => ({ type: 'KEEP_REMOTE' }) };
+    const scenes: [string, (script: RemoteScript, id: string) => void, Scene][] = [
+      [
+        '别人没拉到我的就改了同一个字段',
+        () => undefined,
+        {
+          later: (script, id) =>
+            remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人的标题' }, { title: '旧标题' }),
+          landed: [['别人的标题', '旧备注']]
+        }
+      ],
+      [
+        '别人没拉到我的就删了',
+        () => undefined,
+        {
+          later: (script, id) =>
+            remoteWrite(script, 'DELETE', EntryCard, id, null, { title: '旧标题', note: '旧备注' }),
+          landed: []
+        }
+      ],
+      [
+        '别人先删掉又重建，我后推了标题',
+        (script, id) => {
+          remoteWrite(script, 'DELETE', EntryCard, id, null, { title: '旧标题', note: '旧备注' });
+          remoteWrite(script, 'INSERT', EntryCard, id, { title: '重建的', note: '重建的备注' });
+        },
+        { landed: [['我的标题', '重建的备注']] }
+      ],
+      [
+        '我推完之后别人删掉又重建',
+        () => undefined,
+        {
+          later: (script, id) => {
+            remoteWrite(script, 'DELETE', EntryCard, id, null, { title: '旧标题', note: '旧备注' });
+            remoteWrite(script, 'INSERT', EntryCard, id, { title: '重建的', note: '重建的备注' });
+          },
+          landed: [['重建的', '重建的备注']]
+        }
+      ],
+      [
+        '没推的改动判给远端',
+        (script, id) => remoteWrite(script, 'UPDATE', EntryCard, id, { note: '别人的备注' }, { note: '很早的备注' }),
+        { unpushed: '还没推的', landed: [['我的标题', '别人的备注']] }
+      ]
+    ];
+
+    /** 自己推完之后的事 */
+    interface Scene {
+      readonly later?: (script: RemoteScript, id: string) => void;
+      /** 又改了标题，提交了、没推 */
+      readonly unpushed?: string;
+      /** 拉取之后的标题与备注 */
+      readonly landed: string[][];
+    }
+
+    /** `updatedBy` 是只读列，放弃时的修改写不回去（插件文档「簿记字段不跟着回写」） */
+    const withoutUpdatedBy = (rows: ColdReplaySnapshot) =>
+      rows.map(({ fields, ...row }) => ({
+        ...row,
+        fields: Object.fromEntries(Object.entries(fields).filter(([column]) => column !== 'updatedBy'))
+      }));
+
+    const options = { conflictResolver: keepRemote };
+    const entrances: [string, Entry][] = [
+      ['pull()', rx => rx.syncManager.pull(options)],
+      ['pull() 一页一条', rx => rx.syncManager.pull({ ...options, limit: 1, fetchAll: true })],
+      ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryCard', options)],
+      [
+        'pullRepository() 一页一条',
+        rx => rx.syncManager.pullRepository('public', 'EntryCard', { ...options, limit: 1, fetchAll: true })
+      ]
+    ];
+
+    it.each(
+      scenes.flatMap(([name, before, scene]) =>
+        entrances.map(([entrance, pull]) => [`${name}，${entrance}`, before, scene, pull] as const)
+      )
+    )('%s', async (_name, before, { later, unpushed, landed }, pull) => {
+      const { rx, script, id, card } = await pushedOver(before, myTitle);
+      if (unpushed) await Object.assign(card, { title: unpushed }).save();
+      await commitAll(rx);
+      const head = await tablesOf(rx);
+      later?.(script, id);
+      await pull(rx);
+      expect((await cardsOf(rx, head)).map(({ title, note }) => [title, note])).toEqual(landed);
+      await discardAll(rx);
+      expect(withoutUpdatedBy(await tablesOf(rx))).toEqual(withoutUpdatedBy(head));
+      expect(await entriesOf(rx)).toEqual([]);
+    });
+  });
+
+  describe('子分支：父分支已经先拉过，带过来的行里就是新值', () => {
+    it.each([
+      ['改了', [['UPDATE', { title: '别人的' }]], 'update'],
+      ['删了', [['DELETE', null]], 'delete'],
+      [
+        '删掉又重建',
+        [
+          ['DELETE', null],
+          ['INSERT', { title: '重建的', note: '重建的备注' }]
+        ],
+        'update'
+      ]
+    ] as const)('别人把它%s：照远端日志的旧值记，放弃退回提交时的样子', async (_name, writes, operation) => {
+      const script = newScript();
+      const id = uuid();
+      const rx = await open(script);
+      const old = { title: '旧标题', note: '旧备注' };
+      remoteWrite(script, 'INSERT', EntryCard, id, old);
+      await rx.syncManager.pull();
+      await commitAll(rx);
+      const head = await tablesOf(rx);
+      await rx.versionManager.createBranch('work');
+      for (const [type, values] of writes) {
+        remoteWrite(script, type, EntryCard, id, values, type === 'INSERT' ? null : old);
+      }
+      await rx.syncManager.pull();
+      await rx.versionManager.switchBranch('work');
+      await rx.syncManager.pull();
+      expect((await entriesOf(rx)).map(entry => entry.operation)).toEqual([operation]);
+      assertColdReplayInvariant({ head, entries: (await entriesOf(rx)) as never, actual: await tablesOf(rx) });
+      await discardAll(rx);
+      expect((await tablesOf(rx)).map(({ fields }) => [fields['title'], fields['note']])).toEqual([
+        ['旧标题', '旧备注']
+      ]);
+    });
   });
 
   it('自己推完别人又改：留别人后改的', async () => {
@@ -748,13 +883,7 @@ describe('父行在远端删掉，本地外键连带改掉的子行', () => {
       ['EntryPart', part, 'delete', 'remote_sync', undefined],
       ['EntryPart', mine.id, 'delete', 'remote_sync', undefined]
     ]);
-    const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
-    const discarded = await rx.workingTree.discard({
-      expectedBranch: { branchId, activationRevision },
-      expectedHeadRevision: headRevision,
-      expectedWorkingTreeRevision: workingTreeRevision
-    });
-    expect(discarded.ok).toBe(true);
+    await discardAll(rx);
     const byId = (rows: ColdReplaySnapshot) => [...rows].sort((a, b) => a.entityId.localeCompare(b.entityId));
     expect(byId(await tablesOf(rx))).toEqual(byId(head));
   });

@@ -751,6 +751,7 @@ async function pullSingleRepository(
         if (otherChanges.length > 0) {
           const actionEntries = await entriesOverOwn({
             changeRepo: txChangeRepo,
+            EntityType: EntityType!,
             rows: () => executor.getRepository(EntityType!),
             changes: otherChanges,
             foreign: otherChanges,

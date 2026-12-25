@@ -27,6 +27,32 @@ class GoneList extends EntityBase {}
 })
 class GoneItem extends EntityBase {}
 
+/** 按租户分开的清单与条目：外键连租户一起指过去 */
+@Entity({
+  name: 'GoneTenantList',
+  properties: [{ name: 'tenantId', type: PropertyType.string }],
+  indexes: [{ name: 'tenant_list', properties: ['id', 'tenantId'], unique: true }]
+})
+class GoneTenantList extends EntityBase {}
+
+@Entity({
+  name: 'GoneTenantItem',
+  properties: [
+    { name: 'tenantId', type: PropertyType.string },
+    { name: 'listId', type: PropertyType.uuid, nullable: true }
+  ],
+  foreignKeys: [
+    {
+      name: 'tenant_item_list',
+      properties: ['listId', 'tenantId'],
+      mappedEntity: 'GoneTenantList',
+      mappedProperties: ['id', 'tenantId'],
+      onDelete: 'SET NULL'
+    }
+  ]
+} as never)
+class GoneTenantItem extends EntityBase {}
+
 const log = (id: number, entity: string, entityId: string, over: Partial<RemoteChange> = {}): RemoteChange =>
   ({ id, namespace: 'public', entity, entityId, branchId: 'main', type: 'UPDATE', patch: {}, ...over }) as RemoteChange;
 const moved = (id: number, listId: string, over: Partial<RemoteChange> = {}): RemoteChange =>
@@ -36,23 +62,28 @@ const removed = (id: number, listId: string): RemoteChange =>
 
 const settle = async (
   changes: RemoteChange[],
-  { local = [] as string[], remote = [] as Record<string, unknown>[], mine = [] as number[] } = {}
+  { local = [] as string[], remote = [] as Record<string, unknown>[], mine = [] as number[], later = changes } = {}
 ) => {
   const remoteRows = vi.fn(async () => remote);
+  /** 一页一条 */
+  const logAfter = vi.fn(async ({ entity }: { entity: string }, sinceId: number) =>
+    later.filter(change => change.entity === entity && change.id > sinceId).slice(0, 1)
+  );
   const read = () => ({
     find: async ({ where }: { where: { rules: { value: unknown[] }[] } }) =>
       local.filter(id => where.rules[0].value.includes(id)).map(id => ({ id }))
   });
   const settled = await settleDeletedParents(
     {
-      entities: [GoneList, GoneItem],
+      entities: [GoneList, GoneItem, GoneTenantList, GoneTenantItem],
       read: read as unknown as DeletedParentSource['read'],
       selectForeign: async all => all.filter(({ id }) => !mine.includes(id)),
-      remoteRows
+      remoteRows,
+      logAfter
     },
     changes
   );
-  return { patches: changes.map(change => settled(change).patch), remoteRows };
+  return { patches: changes.map(change => settled(change).patch), remoteRows, logAfter };
 };
 
 describe('settleDeletedParents', () => {
@@ -70,7 +101,7 @@ describe('settleDeletedParents', () => {
     expect([patches[0], patches[3]]).toMatchObject([{ listId: null }, { listId: 'p2' }]);
   });
 
-  it('父行不在本地：远端的子行已经不指着它，或子行自己也没了，才置空', async () => {
+  it('父行不在本地：远端的子行已经不指着它，才置空', async () => {
     const changes = [moved(1, 'p2')];
     expect((await settle(changes, { remote: [{ id: 'item', listId: null }] })).patches[0]).toMatchObject({
       listId: null
@@ -78,12 +109,36 @@ describe('settleDeletedParents', () => {
     expect((await settle(changes, { remote: [{ id: 'item', listId: 'p3' }] })).patches[0]).toMatchObject({
       listId: null
     });
-    expect((await settle(changes)).patches[0]).toMatchObject({ listId: null });
     expect((await settle(changes, { remote: [{ id: 'item', listId: 'p2' }] })).patches[0]).toMatchObject({
       listId: 'p2'
     });
     // 没有读这一列的权限：判不了
     expect((await settle(changes, { remote: [{ id: 'item' }] })).patches[0]).toMatchObject({ listId: 'p2' });
+  });
+
+  it('远端读不到子行：日志后面看得到它自己的删除才置空；看不到可能是没有读权限，照旧交回', async () => {
+    const changes = [moved(1, 'p2'), log(2, 'GoneItem', 'other', { patch: { listId: 'p3' } })];
+    const gone = log(9, 'GoneItem', 'item', { type: 'DELETE', patch: null });
+    const elsewhere = [log(5, 'GoneItem', 'item'), log(6, 'GoneItem', 'third', { type: 'DELETE', patch: null })];
+
+    const seen = await settle(changes, { later: [...changes, ...elsewhere, gone] });
+    expect(seen.patches).toMatchObject([{ listId: null }, { listId: 'p3' }]);
+    // 两行一起找，日志只读一遍
+    expect(seen.logAfter.mock.calls.map(([, sinceId]) => sinceId)).toEqual([1, 2, 5, 6, 9]);
+
+    const unseen = await settle(changes, { later: [...changes, ...elsewhere] });
+    expect(unseen.patches).toMatchObject([{ listId: 'p2' }, { listId: 'p3' }]);
+  });
+
+  it('子行之前被删过、后来又有了：之前的删除不算', async () => {
+    const changes = [moved(5, 'p2')];
+    const before = log(3, 'GoneItem', 'item', { type: 'DELETE', patch: null });
+    expect((await settle(changes, { later: [before, ...changes] })).patches[0]).toMatchObject({ listId: 'p2' });
+  });
+
+  it('远端读得到子行，就不翻日志', async () => {
+    const { logAfter } = await settle([moved(1, 'p2')], { remote: [{ id: 'item', listId: 'p2' }] });
+    expect(logAfter).not.toHaveBeenCalled();
   });
 
   it('父行在本地、或在这一批里新来：不问远端', async () => {
@@ -104,6 +159,16 @@ describe('settleDeletedParents', () => {
   it('本机推的删除不算数：父行在当前分支里可能还在', async () => {
     const { patches } = await settle([moved(1, 'p2'), removed(2, 'p2')], { local: ['p2'], mine: [2] });
     expect(patches[0]).toMatchObject({ listId: 'p2' });
+  });
+
+  it('复合外键：不动，不把租户那一列也带空', async () => {
+    const change = log(1, 'GoneTenantItem', 'item', { patch: { tenantId: 't', listId: 'p2' } });
+    const { patches, remoteRows } = await settle([
+      change,
+      log(2, 'GoneTenantList', 'p2', { type: 'DELETE', patch: null })
+    ]);
+    expect(patches[0]).toEqual({ tenantId: 't', listId: 'p2' });
+    expect(remoteRows).not.toHaveBeenCalled();
   });
 
   it('外键不是 SET NULL：不动', async () => {

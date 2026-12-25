@@ -886,6 +886,55 @@ export const workingTreeCaptureConformanceSuite = (context: WorkingTreeConforman
           expect(await rowsNow()).toEqual(head);
         });
 
+        it('清单里的旧值不是本机的、新建的其实是本机已有的行：照本机写之前的记，discard 逐列退回 HEAD', async () => {
+          const { shelf, book, box, label } = await filledShelf();
+          await commitAll();
+          const head = await rowsNow();
+
+          const actions = updateActions(ConformanceShelf, shelf.id, { title: '别人的架子' }, { title: '很早的架子' });
+          actions.inserts.set(actionKeyOf(ConformanceBox, box.id), {
+            patch: {
+              id: box.id,
+              label: '重建的箱子',
+              sealed: false,
+              packedAt: '2026-12-25T09:00:00.000Z',
+              meta: { 层: 2 },
+              tags: [],
+              sizes: [3],
+              memo: '重建的',
+              shelfId: shelf.id,
+              createdBy: WORKING_TREE_CONFORMANCE_USER_ID,
+              updatedBy: WORKING_TREE_CONFORMANCE_USER_ID
+            },
+            inversePatch: { label: '很早的箱子' }
+          });
+          actions.deletes.set(actionKeyOf(ConformanceLabel, label.id), { patch: null, inversePatch: null });
+          // 本机没有的行：写不到，不落单元
+          actions.updates.set(actionKeyOf(ConformanceBook, uuid()), { patch: { title: '没有' }, inversePatch: null });
+          await applyRemotely(actions);
+
+          expect(await operationsNow()).toEqual([
+            ['ConformanceBox', 'update', 'remote_sync'],
+            ['ConformanceLabel', 'delete', 'remote_sync'],
+            ['ConformanceShelf', 'update', 'remote_sync']
+          ]);
+          const rebuilt = (await rowsNow()).find(({ entityId }) => entityId === box.id);
+          expect(rebuilt?.fields).toMatchObject({ box_label: '重建的箱子', memo: '重建的' });
+          const entries = await withTransaction(database, readEntries);
+          const inverses = Object.fromEntries(entries.map(({ entity, inversePatch }) => [entity, inversePatch]));
+          expect(inverses).toMatchObject({
+            ConformanceShelf: { title: '架子' },
+            ConformanceBox: { label: '箱子', sealed: true, tags: ['甲', 'b,c'], sizes: [1.5, 2], memo: null },
+            ConformanceLabel: { text: '标签', boxId: box.id }
+          });
+          // 重建时没改的列不记
+          expect(inverses['ConformanceBox']).not.toHaveProperty('shelfId');
+
+          expect((await database.workingTree.discard(await credentials())).ok).toBe(true);
+          expect(await rowsNow()).toEqual(head);
+          expect(await rowsNow()).toContainEqual(expect.objectContaining({ entityId: book.id }));
+        });
+
         it('还没提交的子行：新建的条目跟着消掉，不留一行已经不在的', async () => {
           const { shelf } = await filledShelf();
           await applyRemotely(removeShelf(shelf));

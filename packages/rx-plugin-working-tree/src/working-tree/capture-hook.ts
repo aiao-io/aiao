@@ -60,7 +60,8 @@ import {
 } from './capture-runtime.js';
 import { buildDatabaseVersionedDomain, type PhysicalTableNameSource } from './database-versioned-domain.js';
 import { gateExternalNotify } from './external-notify-gate.js';
-import { watchForeignKeyRewrites } from './foreign-key-rewrites.js';
+import { watchMergedRows, type MergedRows } from './merged-rows.js';
+import { repositoriesPulledFurtherElsewhere } from './pulled-elsewhere.js';
 import { applyRawWriteJudgment } from './raw-write-judgment.js';
 import type { VersionedDomain } from './versioned-domain.js';
 import {
@@ -437,8 +438,8 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
    * （`merge_branch` 的 normal 策略就是这个形状），外层的增量读否则会把同一批写再判一遍。
    * 不在嵌套形态下时格子不存在，`has()` 为假，连那次水位线读都不发。
    *
-   * 删父行时，外键的删除动作会连带改写子行，那些改写不在 `actions` 里：写之前记下、写之后比一遍，
-   * 一并捕获（`foreign-key-rewrites.ts`）。
+   * 条目照本地的行记，不照 `actions` 抄：旧值取写之前的，重建的行与外键连带改写的行写完再比一遍
+   * （`merged-rows.ts`）。
    */
   async interceptMergeChanges(
     host: WorkingTreeWriteHost,
@@ -450,12 +451,11 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
     return host.runInTransaction(
       markCaptureOwned(async (executor: TransactionExecutor) => {
         const entrance = this.#requireEntrance(executor, 'mergeChanges');
-        const sources = sourcesOfActions(actions);
+        const merged = await this.#watchRows(executor, sourcesOfActions(actions), entrance);
         const watermark = CONSUMED_CHANGE_IDS.has(executor) ? await readChangeWatermark(executor) : 0;
-        const rewritten = await this.#watchRewrites(executor, sources, entrance);
         const result = await next(executorHostOf(executor), actions, localChanges, disableTriggers);
         await recordConsumedChanges(executor, watermark);
-        await this.#capture(executor, [...sources, ...(await rewritten())], entrance);
+        await this.#capture(executor, [...merged.sources, ...(await merged.rewritten())], entrance);
         return result;
       }),
       false
@@ -605,17 +605,26 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
     });
   }
 
-  /** 记下外键会连带改写的子行；这一批没有要捕获的删除时（投影重写也在其中）什么都不读。 */
-  async #watchRewrites(
+  /** 写之前读一遍要捕获的行；没有要捕获的（投影重写也在其中）什么都不读。 */
+  async #watchRows(
     executor: TransactionExecutor,
     sources: readonly ChangeCaptureSource[],
     entrance: WriteEntrance
-  ): Promise<() => Promise<ChangeCaptureSource[]>> {
-    const removes = sources.some(
-      source => source.type === 'DELETE' && this.#classify(source, entrance).kind === 'capture'
-    );
-    if (!removes) return async () => [];
-    return watchForeignKeyRewrites(executor, this.#host.entityManager.rx.config.entities, sources);
+  ): Promise<MergedRows> {
+    const isCaptured = (source: ChangeCaptureSource): boolean => this.#classify(source, entrance).kind === 'capture';
+    const captured = sources.filter(isCaptured);
+    if (captured.length === 0) return { sources, rewritten: async () => [] };
+    const { entities } = this.#host.entityManager.rx.config;
+    const merged = await watchMergedRows(executor, entities, captured, await this.#carriedOver(executor, entrance));
+    return { ...merged, sources: [...sources.filter(source => !isCaptured(source)), ...merged.sources] };
+  }
+
+  /** 旧值要照远端日志记的仓库；只有拉取会碰到。令牌登记给本事务，{@link #capture} 不再读第二次。 */
+  async #carriedOver(executor: TransactionExecutor, entrance: WriteEntrance): Promise<ReadonlySet<string>> {
+    if (entrance !== 'remote_entity_apply') return new Set();
+    const token = CHECKED_BRANCH_TOKENS.get(executor) ?? (await readActiveBranchToken(executor));
+    CHECKED_BRANCH_TOKENS.set(executor, token);
+    return repositoriesPulledFurtherElsewhere(executor, token.branchId);
   }
 
   /** 按「事务作用域优先」取用一次声明；取用即清除。 */

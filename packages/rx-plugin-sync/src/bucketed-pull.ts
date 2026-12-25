@@ -682,6 +682,7 @@ async function applyScopedBatch(
       const mine = ownAmong(upserts, await selectForeignChanges(changeRepository, upserts, sm.rx.context.clientId));
       const entries = await entriesOverOwn({
         changeRepo: changeRepository,
+        EntityType,
         rows: () => executor.getRepository(EntityType),
         // 自己推的也写：行离开过这个分区再回来时，本地已经没有它了
         changes: upserts,

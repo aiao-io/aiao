@@ -10,8 +10,13 @@
  * 两处依据，都不猜：
  *
  * - 同一批里就有父行的删除，而且排在子行这条变更之后；
- * - 父行不在本地、也不在这一批里（删除在更早的一次拉取里已经落库）：读远端现在的子行，它确实不再指着这个父行。
- *   远端仍指着它，说明父行还在、只是本地没有，原样交回，让提交如实撞外键。
+ * - 父行不在本地、也不在这一批里（删除在更早的一次拉取里已经落库）：读远端现在的子行，它确实不再指着这个父行；
+ *   或者子行后来自己也删了，日志里看得到那条删除。
+ *
+ * 其余的原样交回，让提交如实撞外键：远端仍指着它，说明父行还在、只是本地没有；子行读不到、也看不到它的删除，
+ * 可能只是没有读权限。
+ *
+ * 只管单列外键。复合外键整组置空会把租户那样的列也带空，哪几列可空、远端实际置空了哪几列这里不知道，照旧交回。
  */
 import {
   AiaoRxChange,
@@ -44,7 +49,12 @@ export interface DeletedParentSource {
   readonly selectForeign: (changes: RemoteChange[]) => Promise<RemoteChange[]>;
   /** 远端业务表里这些行现在的样子；没有的不在结果里 */
   readonly remoteRows: (repository: RepositoryIdentifier, ids: string[]) => Promise<Row[]>;
+  /** 远端日志里这个仓库在 main 上、某个 id 之后的下一页，按 id 递增，不带行级过滤条件；到头了是空的 */
+  readonly logAfter: (repository: RepositoryIdentifier, sinceId: number) => Promise<RemoteChange[]>;
 }
+
+/** 往后翻日志时一页多少条 */
+const LOG_PAGE_SIZE = 1000;
 
 /** 一条删父行时会被置空的外键 */
 interface NullableReference {
@@ -53,10 +63,8 @@ interface NullableReference {
   readonly Parent: EntityType;
   /** 父行的仓库键 */
   readonly to: string;
-  /** 本侧的全部外键属性：复合外键整组一起置空 */
-  readonly properties: readonly string[];
-  /** 其中存着父行 id 的那个 */
-  readonly idProperty: string;
+  /** 本侧的外键属性 */
+  readonly property: string;
 }
 
 /** 一条变更里指着父行的一处 */
@@ -73,15 +81,14 @@ const repositoryOf = (EntityClass: EntityType): RepositoryIdentifier => {
 
 const rowKey = (repository: string, id: unknown): string => `${repository}#${String(id)}`;
 
-/** 引用了父行别的唯一列、没有引用 `id` 的复合外键认不出是哪一行，不在其中 */
+/** 只有单列、指着父行 `id` 的外键 */
 const nullableReferences = (entities: readonly EntityType[]): NullableReference[] =>
   entities.flatMap(Parent => {
     const target = repositoryOf(Parent);
     return foreignKeysTo(entities, target, action => action === OnDeleteAction.SET_NULL).flatMap(
       ({ repository, properties, mappedProperties }) => {
-        const idProperty = properties[mappedProperties.indexOf('id')];
-        if (idProperty === undefined) return [];
-        return [{ from: repositoryKey(repository), Parent, to: repositoryKey(target), properties, idProperty }];
+        if (properties.length !== 1 || mappedProperties[0] !== 'id') return [];
+        return [{ from: repositoryKey(repository), Parent, to: repositoryKey(target), property: properties[0] }];
       }
     );
   });
@@ -91,7 +98,7 @@ const pointersOf = (changes: readonly RemoteChange[], references: readonly Nulla
     if (change.type === 'DELETE') return [];
     const from = repositoryKey(change);
     return references.flatMap(reference => {
-      const parentId = (change.patch as Row | null)?.[reference.idProperty];
+      const parentId = (change.patch as Row | null)?.[reference.property];
       return reference.from === from && parentId != null ? [{ change, reference, parentId: String(parentId) }] : [];
     });
   });
@@ -119,20 +126,49 @@ async function withoutLocalParent(read: LocalRowReader, pointers: readonly Point
   return pointers.filter(pointer => !local.has(parentKey(pointer)));
 }
 
+/** 这些变更里，日志后面看得到那一行自己的删除的；都属于同一个仓库 */
+async function deletedAfterwards(
+  source: DeletedParentSource,
+  changes: readonly RemoteChange[]
+): Promise<ReadonlySet<RemoteChange>> {
+  const deleted = new Set<RemoteChange>();
+  const waiting = new Set(changes);
+  let sinceId = changes.reduce((min, { id }) => Math.min(min, id), Infinity);
+  while (waiting.size > 0) {
+    const page = await source.logAfter(changes[0], sinceId);
+    if (page.length === 0) break;
+    const deletedAt = new Map(
+      page.flatMap(({ type, entityId, id }) => (type === 'DELETE' ? [[String(entityId), id]] : []))
+    );
+    for (const change of waiting) {
+      if ((deletedAt.get(String(change.entityId)) ?? 0) <= change.id) continue;
+      deleted.add(change);
+      waiting.delete(change);
+    }
+    sinceId = page[page.length - 1].id;
+  }
+  return deleted;
+}
+
 /** 远端现在已经不指着这个父行的那些；远端业务表只有 main 的数据，别的分支上的变更不拿它判 */
 async function abandonedRemotely(source: DeletedParentSource, pointers: readonly Pointer[]): Promise<Pointer[]> {
   const onMain = pointers.filter(({ change }) => (change.branchId ?? MAIN_BRANCH_ID) === MAIN_BRANCH_ID);
   const children = new Map(onMain.map(({ change }) => [repositoryKey(change), change]));
   const current = new Map<string, Row>();
+  /** 子行自己后来也删了：这里的外键只是个中间值 */
+  const gone = new Set<RemoteChange>();
   for (const [from, { namespace, entity }] of children) {
-    const ids = onMain.flatMap(({ change }) => (repositoryKey(change) === from ? [String(change.entityId)] : []));
-    const rows = await source.remoteRows({ namespace, entity }, [...new Set(ids)]);
+    const changes = onMain.flatMap(({ change }) => (repositoryKey(change) === from ? [change] : []));
+    const ids = new Set(changes.map(({ entityId }) => String(entityId)));
+    const rows = await source.remoteRows({ namespace, entity }, [...ids]);
     for (const row of rows) current.set(rowKey(from, row['id']), row);
+    const unread = changes.filter(({ entityId }) => !current.has(rowKey(from, entityId)));
+    if (unread.length === 0) continue;
+    for (const change of await deletedAfterwards(source, unread)) gone.add(change);
   }
-  return onMain.filter(({ change, reference: { from, idProperty }, parentId }) => {
+  return onMain.filter(({ change, reference: { from, property }, parentId }) => {
     const row = current.get(rowKey(from, change.entityId));
-    // 子行自己也没了：它的删除在日志后面，这里的外键只是个中间值
-    return !row || (idProperty in row && String(row[idProperty]) !== parentId);
+    return row ? property in row && String(row[property]) !== parentId : gone.has(change);
   });
 }
 
@@ -171,7 +207,7 @@ export async function settleDeletedParents(
 
   const emptied = new Map<RemoteChange, string[]>();
   for (const { change, reference } of [...pointers.filter(deletedLater), ...abandoned]) {
-    emptied.set(change, [...(emptied.get(change) ?? []), ...reference.properties]);
+    emptied.set(change, [...(emptied.get(change) ?? []), reference.property]);
   }
   return change => {
     const properties = emptied.get(change);
@@ -198,5 +234,7 @@ export const deletedParentSource = (
   selectForeign: changes =>
     selectForeignChanges(localAdapter.getRepository(AiaoRxChange), changes, sm.rx.context.clientId),
   remoteRows: ({ namespace, entity }, ids) =>
-    firstValueFrom(remoteAdapter.findByIds<Row>(`${namespace}:${entity}`, ids))
+    firstValueFrom(remoteAdapter.findByIds<Row>(`${namespace}:${entity}`, ids)),
+  logAfter: ({ namespace, entity }, sinceId) =>
+    remoteAdapter.pullChanges(sinceId, LOG_PAGE_SIZE, [`${namespace}:${entity}`], undefined, MAIN_BRANCH_ID)
 });

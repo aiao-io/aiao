@@ -447,6 +447,7 @@ async function pullBatchOnce(
     // 各仓库要落库的改动合成一次写入：父表与子表分两次写的话，删除旧父行会先把还没挪走的子行级联带走，
     // 随后子表的更新落空、不报错。合在一起，由重放次序保证子行先离开、父行再删
     const applyTogether = createEmptyActions();
+    const reached: { readonly repo: RepoSyncInfo; readonly remoteId: number }[] = [];
 
     for (const repo of inPullOrder([...orderedRepos, ...departures.joined])) {
       const entityChanges = changesByEntity.get(`${repo.namespace}:${repo.entity}`) ?? [];
@@ -473,9 +474,11 @@ async function pullBatchOnce(
       // 压缩并应用他人的变更
       if (otherChanges.length > 0) {
         const missing = missingOwn.get(`${repo.namespace}:${repo.entity}`) ?? [];
+        const EntityClass = entityClassOf(sm, repo);
         const actionEntries = await entriesOverOwn({
           changeRepo,
-          rows: () => executor.getRepository(entityClassOf(sm, repo)),
+          EntityType: EntityClass,
+          rows: () => executor.getRepository(EntityClass),
           changes: otherChanges,
           foreign: otherChanges,
           own: [...ownAmong(filteredChanges, otherChanges), ...missing],
@@ -509,13 +512,9 @@ async function pullBatchOnce(
         appendActions(applyTogether, applyActions);
       }
 
-      // 更新水位线（reduce 求最大值，避免 Math.max(...arr) 在超大数组上栈溢出）
-      const maxRemoteId = filteredChanges.reduce((max, c) => (c.id > max ? c.id : max), filteredChanges[0].id);
-      repo.repoSync = await txRepoSyncRepo.update(repo.repoSync, {
-        lastPullRemoteChangeId: maxRemoteId,
-        lastPulledAt: new Date(),
-        updatedAt: new Date()
-      });
+      // reduce 求最大值，避免 Math.max(...arr) 在超大数组上栈溢出
+      const remoteId = filteredChanges.reduce((max, c) => (c.id > max ? c.id : max), filteredChanges[0].id);
+      reached.push({ repo, remoteId });
 
       // 判断该实体是否还有更多数据：使用每个实体的 limit 而非全量。临时带进来的仓库不算，它剩下的由它自己那次拉取管
       if (filteredChanges.length >= limit && !departures.joined.includes(repo)) hasMore = true;
@@ -532,6 +531,15 @@ async function pullBatchOnce(
         intent: TrustedWriteIntent.remote_sync
       });
       await executor.mergeChanges(applyTogether, undefined, true);
+    }
+
+    // 落库之后才推进水位线，与 pull-repository.ts 一致：工作树捕获落库时要看这一页之前拉到了哪里
+    for (const { repo, remoteId } of reached) {
+      repo.repoSync = await txRepoSyncRepo.update(repo.repoSync, {
+        lastPullRemoteChangeId: remoteId,
+        lastPulledAt: new Date(),
+        updatedAt: new Date()
+      });
     }
   });
   const summarize = (): PullResult => ({
