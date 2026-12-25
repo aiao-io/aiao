@@ -17,7 +17,6 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
-  compactChanges,
   type ConflictResolver,
   declareTrustedWrite,
   type EntityType,
@@ -43,16 +42,18 @@ import { getAncestorBranchIds } from './branch-utils.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
+import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
 import {
   appendActions,
   countActions,
-  createConflictActionEntries,
   createEmptyActions,
   queryPendingLocalChanges,
-  resolveConflictsAndBuildActions
+  resolveConflictsAndBuildActions,
+  writesNothing
 } from './pull-conflict-utils.js';
 import { closeCycleReferences } from './pull-cycle.js';
+import { deletedParentSource, settleDeletedParents } from './pull-deleted-parents.js';
 import { closeDepartures, commonPrefix, findEndangeredRows } from './pull-departures.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
@@ -137,11 +138,12 @@ export async function pullBatch(
     total.failures.push(...result.failures);
   };
 
+  const lookups = new Map<string, OwnChangeLookup>();
   const rounds = options?.fetchAll ? MAX_FETCH_ALL_ROUNDS : 1;
   for (let round = 0; round < rounds; round++) {
     let result: PullResult;
     try {
-      result = await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope, accumulate);
+      result = await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope, lookups, accumulate);
     } catch (error) {
       // 已经提交的轮次水位线也已推进，裸抛原始错误会让调用方以为什么都没发生：
       // 把已完成部分的统计连同原始错误一起交出去。
@@ -195,6 +197,7 @@ interface PullBatchScope {
 /**
  * 批量拉取所有实体的变更（单次 HTTP 请求）
  *
+ * @param lookups - 同一次拉取的各轮共用：向远端核对过的本机变更，键是分支加仓库
  * @param record - 这一轮提交之后收下它的结果；提交了、没写进持久存储时照样先交给它，再抛错
  * @returns 与交给 `record` 的是同一份；没有可拉的仓库时不调 `record`
  */
@@ -203,6 +206,7 @@ async function pullBatchOnce(
   limitOption: number | undefined,
   conflictResolverOption: ConflictResolver | undefined,
   scope: PullBatchScope,
+  lookups: Map<string, OwnChangeLookup>,
   record: (result: PullResult) => void
 ): Promise<PullResult> {
   const rx = sm.rx;
@@ -370,10 +374,6 @@ async function pullBatchOnce(
   );
   allRemoteChanges = departures.changes;
 
-  // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
-  // 对不上就停，这一轮一行不写、水位线不动。什么都没交回时没有要证明出处的数据，不多打这一次远端。
-  if (allRemoteChanges.length > 0) await sm.verifyRemoteBackend();
-
   // 4. 按实体分组
   const changesByEntity = new Map<string, RemoteChange[]>();
   for (const change of allRemoteChanges) {
@@ -381,6 +381,36 @@ async function pullBatchOnce(
     if (!changesByEntity.has(key)) changesByEntity.set(key, []);
     changesByEntity.get(key)!.push(change);
   }
+
+  // 本机对这一页里的行推过、而这一页里没有的变更：别人更早的值不能盖掉它们
+  const reach = await ownChangeReach(sm, branchIds);
+  const missingOwn = new Map<string, RemoteChange[]>();
+  for (const repo of [...orderedRepos, ...departures.joined]) {
+    const key = `${repo.namespace}:${repo.entity}`;
+    const { namespace, entity } = repo;
+    const lookup =
+      lookups.get(`${branchId}:${key}`) ??
+      new OwnChangeLookup({
+        changeRepo: localAdapter.getRepository(AiaoRxChange),
+        clientId: rx.context.clientId,
+        branchIds,
+        readAfter: sinceId => pullAncestorBranchChanges(remoteAdapter, { namespace, entity, sinceId, limit }, branchIds)
+      });
+    lookups.set(`${branchId}:${key}`, lookup);
+    missingOwn.set(key, await lookup.missingFrom(changesByEntity.get(key) ?? []));
+  }
+
+  // 外键指向的父行已经删掉、远端把外键置空了的，照着置空（日志里没有这一笔）
+  const withoutDeletedParents = await settleDeletedParents(deletedParentSource(sm, localAdapter, remoteAdapter), [
+    ...allRemoteChanges,
+    ...[...missingOwn.values()].flat()
+  ]);
+  for (const [key, changes] of changesByEntity) changesByEntity.set(key, changes.map(withoutDeletedParents));
+  for (const [key, changes] of missingOwn) missingOwn.set(key, changes.map(withoutDeletedParents));
+
+  // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
+  // 对不上就停，这一轮一行不写、水位线不动。什么都没交回时没有要证明出处的数据，不多打这一次远端。
+  if (allRemoteChanges.length > 0) await sm.verifyRemoteBackend();
 
   // 5. 按拓扑顺序处理每个实体的变更
   let totalPulled = 0;
@@ -442,13 +472,20 @@ async function pullBatchOnce(
 
       // 压缩并应用他人的变更
       if (otherChanges.length > 0) {
-        const localActions = createEmptyActions();
-        compactChanges(otherChanges, localActions);
+        const missing = missingOwn.get(`${repo.namespace}:${repo.entity}`) ?? [];
+        const EntityClass = entityClassOf(sm, repo);
+        const actionEntries = await entriesOverOwn({
+          changeRepo,
+          EntityType: EntityClass,
+          rows: () => executor.getRepository(EntityClass),
+          changes: otherChanges,
+          foreign: otherChanges,
+          own: [...ownAmong(filteredChanges, otherChanges), ...missing],
+          reach,
+          lastPushedChangeId: repo.repoSync.lastPushedChangeId ?? null
+        });
+        totalCompacted += otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
-        const effectiveCount = countActions(localActions);
-        totalCompacted += otherChanges.length - effectiveCount;
-
-        const actionEntries = createConflictActionEntries(otherChanges, localActions);
         const pendingLocalChanges = await queryPendingLocalChanges(
           changeRepo,
           repo.namespace,

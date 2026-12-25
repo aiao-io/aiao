@@ -98,7 +98,8 @@ This one surprises people often, so it gets its own callout: **changes pulled by
 - They count into `status().byOrigin` as `remote_sync` and are **not exempt**: `clean` becomes `false` and `entryCount` grows;
 - The next `commit()` commits them along — `commit()` commits **all** uncommitted units in the working tree; there is no subset;
 - The author is **this `commit()`'s `authorId`**, not the remote author. v1 deliberately does not forge the remote author's identity;
-- So "the working tree suddenly became dirty after a sync" is **normal behavior**, not a defect. To tell who wrote what, read each `diff()` entry's `origin`.
+- So "the working tree suddenly became dirty after a sync" is **normal behavior**, not a defect. To tell who wrote what, read each `diff()` entry's `origin`;
+- When the remote deletes a row, the child rows that local foreign keys set to null or delete along with it are included, each with its own entry. The exception is a deletion you first pulled on another branch before switching here: the child rows are then missing from the working tree.
 
 If your UI has an "uncommitted changes" indicator, remember that background sync can light it up.
 
@@ -438,7 +439,7 @@ The compatibility precheck runs **before any persistent write** and covers **eve
 - **The write-back enters the change log.** It is an ordinary write on the current branch. Switching branches undoes and replays by the change log, so if you switch away after a discard or restore and switch back, you still read the data after the write-back. The sync plugin pushes it to the remote. It is one step on the undo stack: undoing a discard brings the drafts back, and the changes brought back enter the working tree again. Like any new write, it also clears the redo stack.
 - **The write-back itself does not enter the working tree.** The command writes the entries itself and the write-back is not captured again, so `entryCount` and the revision only follow the command.
 - **Entries from remote sync are reverted too.** The working tree makes no exception by origin (changes with `origin = 'remote_sync'` are discarded as well). The revert is also pushed to the remote, which overwrites that remote change with the local HEAD value. If you do not want this, `commit()` before you discard.
-- **Bookkeeping fields are not written back.** `remoteId` and the audit times (`createdAt` / `updatedAt`) are not under version control. Rows that are changed back keep their current values, and `updatedAt` becomes the moment of the write-back. `createdBy` / `updatedBy` are read-only columns that an UPDATE cannot write back (the same holds for undo and branch switching). Rows that are inserted again are taken from HEAD as a whole.
+- **Bookkeeping fields are not written back.** `remoteId` and the audit times (`createdAt` / `updatedAt`) are not under version control. Rows that are changed back keep their current values, and `updatedAt` becomes the moment of the write-back. `createdBy` / `updatedBy` and fields declared read-only cannot be written back by an UPDATE (the same holds for undo and branch switching). Rows that are inserted again are taken from HEAD as a whole.
 
 Writable checkouts take the same path: the write-back lands in that set of shadow tables and is recorded under the branch it holds. No table of the main checkout is touched.
 

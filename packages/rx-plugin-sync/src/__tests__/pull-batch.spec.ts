@@ -736,8 +736,8 @@ describe('pullBatch 生产路径', () => {
       [7, 2, ['public:PullBatchChild'], undefined, 'feature'],
       [7, 2, ['public:PullBatchChild'], undefined, 'main']
     ]);
-    // 血缘逐级读两次，另有一次看有没有旧版本建的、没接过进度的分支
-    expect(harness.branchRepository.find).toHaveBeenCalledTimes(3);
+    // 血缘逐级读两次，一次看有没有旧版本建的、没接过进度的分支，一次读分叉点
+    expect(harness.branchRepository.find).toHaveBeenCalledTimes(4);
     expect(result).toEqual({
       pulled: 0,
       pulledRecords: 0,
