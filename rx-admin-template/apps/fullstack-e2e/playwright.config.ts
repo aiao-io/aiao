@@ -148,12 +148,14 @@ export default defineConfig<FullflowOptions>({
   outputDir: process.env['ADMIN_E2E_OUTPUT_DIR'] ?? 'test-results',
   fullyParallel: false,
   workers: configuredWorkers,
-  timeout: 90000,
+  // 几个 worker 同时跑，单条就慢下来（两个时实测 1.3～2 倍）：用例、断言与动作的默认时限按 worker 数放宽，一个 worker 时不变
+  timeout: 90000 * configuredWorkers,
+  expect: { timeout: 5000 * configuredWorkers },
   use: {
     headless: true,
     locale: 'zh-CN',
-    actionTimeout: 10000,
-    navigationTimeout: 20000,
+    actionTimeout: 10000 * configuredWorkers,
+    navigationTimeout: 20000 * configuredWorkers,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },

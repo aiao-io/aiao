@@ -252,6 +252,18 @@ test('工作流按 tests 字段筛用例，标签与用例里写的一致', () =
   assert.ok(ci.includes(`exclusive) args+=(--grep=${tag}) ;;`));
 });
 
+test('一台机器同时跑几条，单条就慢几倍：默认时限按 worker 数放宽', () => {
+  const config = readFileSync(
+    new URL('../../rx-admin-template/apps/fullstack-e2e/playwright.config.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(config, /\n  workers: configuredWorkers,/);
+  assert.match(config, /\n  timeout: 90000 \* configuredWorkers,/);
+  assert.match(config, /\n  expect: \{ timeout: 5000 \* configuredWorkers \},/);
+  assert.match(config, /\n    actionTimeout: 10000 \* configuredWorkers,/);
+  assert.match(config, /\n    navigationTimeout: 20000 \* configuredWorkers,/);
+});
+
 test('仅用户端受影响时仍排齐中英文五片和三端全流程，其他 E2E 照常跑', () => {
   const args = ['--local=rx-admin-template-fullstack-e2e,solo-e2e', '--remote=', '--desktop=false'];
   const result = runCli(...args, '--admin-scope=storefront');
