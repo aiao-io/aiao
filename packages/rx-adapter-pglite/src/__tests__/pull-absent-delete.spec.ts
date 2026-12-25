@@ -32,9 +32,11 @@ import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { PGlite } from '@electric-sql/pglite';
 import { firstValueFrom, from, type Observable } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+/* eslint-disable @nx/enforce-module-boundaries -- docker/sql 不是 Nx 项目，远端要装的就是这几份参考 SQL */
 import systemTables from '../../../../docker/sql/01-rx-system-tables.sql?raw';
 import syncFunctions from '../../../../docker/sql/02-rx-sync-functions.sql?raw';
 import utilsFunctions from '../../../../docker/sql/04-rx-utils-functions.sql?raw';
+/* eslint-enable @nx/enforce-module-boundaries */
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { newScript, SCRIPTED_REMOTE_ADAPTER, ScriptedRemote } from './scripted-remote-fixture.js';
 
@@ -262,10 +264,10 @@ type Removal = readonly [entity: string, id: unknown, title: unknown];
 
 /** 一台设备：自己的库，和别人共用一个远端 */
 class Device {
+  readonly #entities: Record<Table, EntityType>;
   readonly rx: AiaoRx;
   /** 开库以来发出的删除事件 */
   readonly removals: Removal[] = [];
-  readonly #entities: Record<Table, EntityType>;
 
   private constructor(rx: AiaoRx, [AbsentFolder, AbsentFile]: readonly EntityType[]) {
     this.rx = rx;
