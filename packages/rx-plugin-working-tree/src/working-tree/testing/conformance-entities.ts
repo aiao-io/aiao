@@ -19,7 +19,7 @@
  */
 
 import type { EntityType } from '@aiao/rx';
-import { Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { Entity, EntityBase, OnDeleteAction, PropertyType, RelationKind, SyncType } from '@aiao/rx';
 
 /**
  * 调用点必须在**库级** `sync` 上登记的远端适配器名。
@@ -129,6 +129,116 @@ export class ConformanceCache extends EntityBase {
 }
 
 /**
+ * 被引用的父行：删它时，数据库照外键的删除动作连带改写另外三张表。
+ *
+ * @remarks
+ * 这三张表的改写不在 `SwitchVersionActions` 里，只有数据库知道；捕获漏掉它们，冷重放当场对不上。
+ */
+@Entity({
+  name: 'ConformanceShelf',
+  tableName: 'conformance_shelves',
+  properties: [{ name: 'title', type: PropertyType.string }],
+  relations: [
+    { name: 'books', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ConformanceBook', mappedProperty: 'shelf' },
+    { name: 'boxes', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ConformanceBox', mappedProperty: 'shelf' }
+  ]
+})
+export class ConformanceShelf extends EntityBase {
+  /** 唯一的业务列 */
+  title!: string;
+}
+
+/** 父行删掉时外键被置空的子行 */
+@Entity({
+  name: 'ConformanceBook',
+  tableName: 'conformance_books',
+  properties: [{ name: 'title', type: PropertyType.string }],
+  relations: [
+    {
+      name: 'shelf',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'ConformanceShelf',
+      mappedProperty: 'books',
+      nullable: true,
+      onDelete: OnDeleteAction.SET_NULL
+    }
+  ]
+})
+export class ConformanceBook extends EntityBase {
+  /** 业务列 */
+  title!: string;
+
+  /** 外键 */
+  shelfId!: string | null;
+}
+
+/** 父行删掉时一起删掉的子行；列类型取齐，整行要从 `inversePatch` 原样插得回来 */
+@Entity({
+  name: 'ConformanceBox',
+  tableName: 'conformance_boxes',
+  properties: [
+    { name: 'label', type: PropertyType.string, columnName: 'box_label' },
+    { name: 'sealed', type: PropertyType.boolean },
+    { name: 'packedAt', type: PropertyType.date },
+    { name: 'meta', type: PropertyType.json },
+    { name: 'tags', type: PropertyType.stringArray },
+    { name: 'sizes', type: PropertyType.numberArray },
+    { name: 'memo', type: PropertyType.string, nullable: true }
+  ],
+  relations: [
+    {
+      name: 'shelf',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'ConformanceShelf',
+      mappedProperty: 'boxes',
+      onDelete: OnDeleteAction.CASCADE
+    },
+    { name: 'labels', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ConformanceLabel', mappedProperty: 'box' }
+  ]
+})
+export class ConformanceBox extends EntityBase {
+  /** 物理列名与属性名不同 */
+  label!: string;
+  /** 布尔 */
+  sealed!: boolean;
+  /** 时刻 */
+  packedAt!: Date;
+  /** JSON */
+  meta!: unknown;
+  /** 字符串数组 */
+  tags!: string[];
+  /** 数字数组 */
+  sizes!: number[];
+  /** 可空列 */
+  memo!: string | null;
+  /** 外键 */
+  shelfId!: string;
+}
+
+/** 第三层：上面那一行是被连带删掉的，它跟着再删 */
+@Entity({
+  name: 'ConformanceLabel',
+  tableName: 'conformance_labels',
+  properties: [{ name: 'text', type: PropertyType.string }],
+  relations: [
+    {
+      name: 'box',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'ConformanceBox',
+      mappedProperty: 'labels',
+      onDelete: OnDeleteAction.CASCADE
+    }
+  ]
+})
+export class ConformanceLabel extends EntityBase {
+  /** 业务列 */
+  text!: string;
+
+  /** 外键 */
+  boxId!: string;
+}
+
+/**
  * 捕获侧套件要求调用点注册的全部业务实体。
  *
  * @remarks
@@ -137,4 +247,11 @@ export class ConformanceCache extends EntityBase {
  *
  * @public
  */
-export const WORKING_TREE_CONFORMANCE_ENTITIES: readonly EntityType[] = [ConformanceNote, ConformanceCache];
+export const WORKING_TREE_CONFORMANCE_ENTITIES: readonly EntityType[] = [
+  ConformanceNote,
+  ConformanceCache,
+  ConformanceShelf,
+  ConformanceBook,
+  ConformanceBox,
+  ConformanceLabel
+];

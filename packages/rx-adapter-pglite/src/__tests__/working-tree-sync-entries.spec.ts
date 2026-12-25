@@ -13,6 +13,7 @@ import {
   EntityRemoteUpdatedEvent,
   getEntityMetadata,
   PropertyType,
+  RelationKind,
   SyncType,
   uuid,
   type EntityType,
@@ -63,7 +64,56 @@ class EntryMemo extends EntityBase {
   declare title: string;
 }
 
-const ENTITIES = [EntryDoc, EntryCard, EntryMemo];
+/** 删掉它时，文件的外键置空、附件一起删 */
+@Entity({
+  name: 'EntryFolder',
+  properties: [title],
+  relations: [
+    { name: 'files', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'EntryFile', mappedProperty: 'folder' },
+    { name: 'parts', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'EntryPart', mappedProperty: 'folder' }
+  ]
+})
+class EntryFolder extends EntityBase {
+  declare title: string;
+}
+
+@Entity({
+  name: 'EntryFile',
+  properties: [title],
+  relations: [
+    {
+      name: 'folder',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'EntryFolder',
+      mappedProperty: 'files',
+      nullable: true
+    }
+  ]
+})
+class EntryFile extends EntityBase {
+  declare title: string;
+  declare folderId: string | null;
+}
+
+@Entity({
+  name: 'EntryPart',
+  properties: [title],
+  relations: [
+    {
+      name: 'folder',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'EntryFolder',
+      mappedProperty: 'parts',
+      onDelete: 'CASCADE'
+    }
+  ]
+})
+class EntryPart extends EntityBase {
+  declare title: string;
+  declare folderId: string;
+}
+
+const ENTITIES = [EntryDoc, EntryCard, EntryMemo, EntryFolder, EntryFile, EntryPart];
 const instances: AiaoRx[] = [];
 afterEach(async () => {
   for (const rx of instances.splice(0)) await rx.disconnectAll();
@@ -666,4 +716,46 @@ it('远端实时事件只提示有新变更：不写业务表，也不记条目�
   await expectWorkingTree(rx, head, []);
   await rx.syncManager.pull();
   await expectWorkingTree(rx, head, [...expectedOf('EntryDoc', docs), ...expectedOf('EntryMemo', memos)]);
+});
+
+describe('父行在远端删掉，本地外键连带改掉的子行', () => {
+  const entrances: [string, Entry][] = [
+    ['pull()', rx => rx.syncManager.pull()],
+    ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryFolder')]
+  ];
+
+  it.each(entrances)('%s：都进工作树，放弃之后回到 HEAD', async (_name, pull) => {
+    const script = newScript();
+    const rx = await open(script);
+    const [folder, file, part] = [uuid(), uuid(), uuid()];
+    remoteWrite(script, 'INSERT', EntryFolder, folder, { title: '文件夹' });
+    remoteWrite(script, 'INSERT', EntryFile, file, { title: '文件', folderId: folder });
+    remoteWrite(script, 'INSERT', EntryPart, part, { title: '附件', folderId: folder });
+    await rx.syncManager.pull();
+    const mine = Object.assign(new EntryPart(), { title: '提交了、没推送', folderId: folder });
+    await mine.save();
+    await commitAll(rx);
+    const head = await tablesOf(rx);
+
+    // 级联删掉的，远端日志里只有远端自己那一条；置空的外键一条都没有
+    remoteWrite(script, 'DELETE', EntryPart, part, null, { title: '附件', folderId: folder });
+    remoteWrite(script, 'DELETE', EntryFolder, folder, null, { title: '文件夹' });
+    await pull(rx);
+
+    await expectWorkingTree(rx, head, [
+      ['EntryFolder', folder, 'delete', 'remote_sync', undefined],
+      ['EntryFile', file, 'update', 'remote_sync', undefined],
+      ['EntryPart', part, 'delete', 'remote_sync', undefined],
+      ['EntryPart', mine.id, 'delete', 'remote_sync', undefined]
+    ]);
+    const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+    const discarded = await rx.workingTree.discard({
+      expectedBranch: { branchId, activationRevision },
+      expectedHeadRevision: headRevision,
+      expectedWorkingTreeRevision: workingTreeRevision
+    });
+    expect(discarded.ok).toBe(true);
+    const byId = (rows: ColdReplaySnapshot) => [...rows].sort((a, b) => a.entityId.localeCompare(b.entityId));
+    expect(byId(await tablesOf(rx))).toEqual(byId(head));
+  });
 });

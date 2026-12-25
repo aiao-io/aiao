@@ -60,6 +60,7 @@ import {
 } from './capture-runtime.js';
 import { buildDatabaseVersionedDomain, type PhysicalTableNameSource } from './database-versioned-domain.js';
 import { gateExternalNotify } from './external-notify-gate.js';
+import { watchForeignKeyRewrites } from './foreign-key-rewrites.js';
 import { applyRawWriteJudgment } from './raw-write-judgment.js';
 import type { VersionedDomain } from './versioned-domain.js';
 import {
@@ -435,6 +436,9 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
    * 本次写产生的变更行要登记进 {@link CONSUMED_CHANGE_IDS}：嵌在挂载点 1 的事务体里时
    * （`merge_branch` 的 normal 策略就是这个形状），外层的增量读否则会把同一批写再判一遍。
    * 不在嵌套形态下时格子不存在，`has()` 为假，连那次水位线读都不发。
+   *
+   * 删父行时，外键的删除动作会连带改写子行，那些改写不在 `actions` 里：写之前记下、写之后比一遍，
+   * 一并捕获（`foreign-key-rewrites.ts`）。
    */
   async interceptMergeChanges(
     host: WorkingTreeWriteHost,
@@ -446,10 +450,12 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
     return host.runInTransaction(
       markCaptureOwned(async (executor: TransactionExecutor) => {
         const entrance = this.#requireEntrance(executor, 'mergeChanges');
+        const sources = sourcesOfActions(actions);
         const watermark = CONSUMED_CHANGE_IDS.has(executor) ? await readChangeWatermark(executor) : 0;
+        const rewritten = await this.#watchRewrites(executor, sources, entrance);
         const result = await next(executorHostOf(executor), actions, localChanges, disableTriggers);
         await recordConsumedChanges(executor, watermark);
-        await this.#capture(executor, sourcesOfActions(actions), entrance);
+        await this.#capture(executor, [...sources, ...(await rewritten())], entrance);
         return result;
       }),
       false
@@ -597,6 +603,19 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
         `${method}() 没有声明受信写意图：工作树无法判断这次批量重写该不该产生单元。` +
         '在调用点先调 declareTrustedWrite()，并把它加进 TRUSTED_CALLSITE_REGISTRY（epic-006「受信调用点登记表」）。'
     });
+  }
+
+  /** 记下外键会连带改写的子行；这一批没有要捕获的删除时（投影重写也在其中）什么都不读。 */
+  async #watchRewrites(
+    executor: TransactionExecutor,
+    sources: readonly ChangeCaptureSource[],
+    entrance: WriteEntrance
+  ): Promise<() => Promise<ChangeCaptureSource[]>> {
+    const removes = sources.some(
+      source => source.type === 'DELETE' && this.#classify(source, entrance).kind === 'capture'
+    );
+    if (!removes) return async () => [];
+    return watchForeignKeyRewrites(executor, this.#host.entityManager.rx.config.entities, sources);
   }
 
   /** 按「事务作用域优先」取用一次声明；取用即清除。 */
