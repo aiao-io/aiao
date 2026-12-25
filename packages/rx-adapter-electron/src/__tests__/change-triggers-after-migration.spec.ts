@@ -571,6 +571,38 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(failures).toEqual([]);
       expect(pushed).toEqual([expect.objectContaining({ level: 'high' })]);
     });
+
+    it.each([
+      ['改名', (table: string) => [`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`]],
+      [
+        '删列',
+        (table: string) => [
+          `ALTER TABLE ${table} ADD COLUMN "heading" TEXT`,
+          ...(local.adapter === SQLITE ?
+            ['insert', 'update', 'delete'].map(suffix => `DROP TRIGGER "app$note_${suffix}"`)
+          : []),
+          `ALTER TABLE ${table} DROP COLUMN "title"`
+        ]
+      ]
+    ])('%s之前还没推送的改动：推出去仍是旧列名', async (_change, statements) => {
+      const dbName = await previousVersion({ pushed: [] });
+      const before = await open(dbName, NoteBefore, { pushed: [] });
+      await before.create({ title: '没推送' });
+      await close(before);
+      const pushed: Row[] = [];
+      const migrate: Migrate = Note => [
+        migration('0001-change-title', async executor => {
+          for (const sql of statements(executor.tableRef(Note))) await executor.query(sql);
+        })
+      ];
+
+      const library = await open(dbName, NoteRenamed, { migrate, pushed });
+      await library.rx.syncManager.push();
+
+      expect(pushed).toHaveLength(1);
+      expect(pushed[0]).toMatchObject({ title: '没推送' });
+      expect(pushed[0]).not.toHaveProperty('heading');
+    });
   }
 );
 
