@@ -96,6 +96,7 @@ dev 与打包产物一致：
 
 改名前（0.0.29 及更早）的版本把库、文件与 PGlite 数据根放在 `rxdb-data/`、`rxdb-files/`、`rxdb-pglite/`。
 主进程在 ready 之后、建窗之前（也就是任何库被打开之前）把它们同级改名成现名；两代目录都有数据时弹出原因并以非零码退出，不择一。
+旧名处若是普通文件，它不是平台写的，原样留着、照常启动。
 规则与 Tauri 宿主逐字相同，见 `src-electron/desktop-legacy-directories.ts`。
 
 子目录名**不能**改成 `databases`：那是 Chromium 在 `userData` 下自用的 WebSQL 目录，它启动时会把没登记过的文件全部删掉，

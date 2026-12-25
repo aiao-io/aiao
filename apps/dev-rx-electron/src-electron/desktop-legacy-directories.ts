@@ -14,7 +14,7 @@
  * @module desktop-legacy-directories
  */
 
-import { lstatSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
+import { lstatSync, readdirSync, renameSync, rmdirSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import { DESKTOP_STORAGE_DIRECTORY } from './desktop-file-bridge.js';
 import { DESKTOP_PGLITE_DIRECTORY } from './desktop-pglite-bridge.js';
@@ -43,8 +43,8 @@ export interface DesktopDirectoryUpgrade {
   readonly action: 'renamed' | 'removed-empty-legacy';
 }
 
-/** 条目在不在，不跟随符号链接；不存在以外的错误原样抛出。 */
-const entryExists = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+/** 条目本身的信息，不跟随符号链接；没有时为 `undefined`，不存在以外的错误原样抛出。 */
+const entryAt = (path: string): Stats | undefined => lstatSync(path, { throwIfNoEntry: false });
 
 const errorCode = (error: unknown): unknown => (error instanceof Error && 'code' in error ? error.code : undefined);
 
@@ -60,8 +60,9 @@ function planLegacyDirectory(
   legacy: string,
   current: string
 ): DesktopDirectoryUpgrade | undefined {
-  if (!entryExists(join(userDataPath, legacy))) return undefined;
-  if (!entryExists(join(userDataPath, current))) return { legacy, current, action: 'renamed' };
+  const legacyEntry = entryAt(join(userDataPath, legacy));
+  if (legacyEntry === undefined || legacyEntry.isFile()) return undefined;
+  if (entryAt(join(userDataPath, current)) === undefined) return { legacy, current, action: 'renamed' };
   if (readdirSync(join(userDataPath, legacy)).length === 0) return { legacy, current, action: 'removed-empty-legacy' };
   throw conflict(userDataPath, legacy, current);
 }
@@ -91,7 +92,8 @@ function runUpgrade(userDataPath: string, step: DesktopDirectoryUpgrade): void {
  * 2. 只有现名，或两者都没有：什么都不做（幂等）；
  * 3. 两者都在且旧名是空目录：删掉空的旧目录（它不承载任何数据）；
  * 4. 两者都在且旧名非空：拒绝启动并报告，交人工处理，不择一；
- * 5. rename 或删除失败（如 Windows 上目录被占用）：原样报错，不降级成复制。
+ * 5. rename 或删除失败（如 Windows 上目录被占用）：原样报错，不降级成复制；
+ * 6. 旧名处是普通文件：它不是平台写的（平台只在这里建过目录），当作没有旧名，不动它、照常启动。
  *
  * 全部目录先探测一遍，确认没有第 4 种情形之后才动手：冲突时一个目录都不动。
  *

@@ -4,17 +4,19 @@
  * @remarks
  * 规则与 Tauri 宿主 `packages/rx-adapter-tauri/rust/src/paths.rs` 的 `upgrade_legacy_directories`
  * 逐条相同，用例也一一对应：只有旧名就改名、无事可做时不碰磁盘、两代都有数据时一个目录都不动、
- * 旧名是空目录就删掉、改名失败原样报错。夹具里的 `rxdb-*` 是**刻意保留**的旧版本布局——它们是升级的输入。
+ * 旧名是空目录就删掉、旧名处是普通文件就不动它、改名失败原样报错。夹具里的 `rxdb-*` 是**刻意保留**的旧版本布局——它们是升级的输入。
  */
 
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -105,6 +107,47 @@ describe('upgradeLegacyDesktopDirectories', () => {
     ]);
     expect(has(OLD_STORAGE_DIRECTORY)).toBe(false);
     expect(read(`${DESKTOP_STORAGE_DIRECTORY}/a.txt`)).toBe('body');
+  });
+
+  it('只有旧名、而且是空目录：照样改名', () => {
+    mkdirSync(join(userData, OLD_STORAGE_DIRECTORY));
+
+    expect(upgradeLegacyDesktopDirectories(userData)).toEqual([
+      { legacy: OLD_STORAGE_DIRECTORY, current: DESKTOP_STORAGE_DIRECTORY, action: 'renamed' }
+    ]);
+    expect(readdirSync(userData)).toEqual([DESKTOP_STORAGE_DIRECTORY]);
+  });
+
+  // 平台只在旧名处建过目录：文件是别人放的，改名成现名会让后面建目录失败
+  it('旧名处是普通文件、现名还没有：不动那个文件，另一对照常升级', () => {
+    write(OLD_DATABASE_DIRECTORY, 'marker');
+    write(`${OLD_STORAGE_DIRECTORY}/a.txt`, 'body');
+
+    expect(upgradeLegacyDesktopDirectories(userData)).toEqual([
+      { legacy: OLD_STORAGE_DIRECTORY, current: DESKTOP_STORAGE_DIRECTORY, action: 'renamed' }
+    ]);
+    expect(read(OLD_DATABASE_DIRECTORY)).toBe('marker');
+    expect(has(DESKTOP_DATABASE_DIRECTORY)).toBe(false);
+    expect(read(`${DESKTOP_STORAGE_DIRECTORY}/a.txt`)).toBe('body');
+  });
+
+  it('旧名处是普通文件、现名已在：不算冲突，两边都不动', () => {
+    write(OLD_DATABASE_DIRECTORY, 'marker');
+    write(`${DESKTOP_DATABASE_DIRECTORY}/app.sqlite3`, 'current');
+
+    expect(upgradeLegacyDesktopDirectories(userData)).toEqual([]);
+    expect(read(OLD_DATABASE_DIRECTORY)).toBe('marker');
+    expect(read(`${DESKTOP_DATABASE_DIRECTORY}/app.sqlite3`)).toBe('current');
+  });
+
+  it.skipIf(process.platform === 'win32')('指向文件的符号链接不算普通文件：照旧改名', () => {
+    write('elsewhere', 'body');
+    symlinkSync(join(userData, 'elsewhere'), join(userData, OLD_STORAGE_DIRECTORY));
+
+    expect(upgradeLegacyDesktopDirectories(userData)).toEqual([
+      { legacy: OLD_STORAGE_DIRECTORY, current: DESKTOP_STORAGE_DIRECTORY, action: 'renamed' }
+    ]);
+    expect(lstatSync(join(userData, DESKTOP_STORAGE_DIRECTORY)).isSymbolicLink()).toBe(true);
   });
 
   // Windows 上目录被占用时 rename 失败是同一类：报错交人工，不降级成复制
