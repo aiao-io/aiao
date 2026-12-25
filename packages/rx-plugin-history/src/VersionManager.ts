@@ -125,6 +125,8 @@ export class VersionManager {
    * 不在事务里的变更各算一条，与操作历史的条数一致：
    * - 排除已撤销的变更（revertChangeId != null）
    * - 排除从远程 pull 来的变更（remoteId != null）
+   *
+   * 写入之后隔约 100 毫秒重算，间隔里的写入并成一次；推送、拉取完成时立刻重算。
    */
   get pushableCount$() {
     return this.historyManager.pushableCount$;

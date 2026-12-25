@@ -4,6 +4,7 @@ import {
   AiaoRxChange,
   AiaoRxSync,
   createEntitySyncResolver,
+  ENTITY_LOCAL_CREATE_EVENT,
   getEntityMetadata,
   HistoryItem,
   HistoryScope,
@@ -349,6 +350,7 @@ describe('HistoryManager - Class Methods', () => {
           if (entity === AiaoRxSync) {
             return { find: mockSyncFind };
           }
+          if (entity === AiaoRxChange) return { count: vi.fn(async () => 0), find: vi.fn(async () => []) };
           return null;
         }),
         internalQuery: vi.fn().mockResolvedValue({ results: [{ rows: [null] }] })
@@ -433,43 +435,40 @@ describe('HistoryManager - Class Methods', () => {
     });
   });
 
-  describe('pushableCount 重算触发查询', () => {
-    it('没有业务实体时不启动待推送计数查询', () => {
-      expect(mockChangeRepository.count).not.toHaveBeenCalled();
+  describe('pushableCount 的变更表监听', () => {
+    const rebuild = (overrides: Record<string, unknown>) => {
+      historyManager.destroy();
+      vi.mocked(mockAiaoRx.addEventListener).mockClear();
+      mockAiaoRx = { ...mockAiaoRx, ...overrides } as unknown as AiaoRx;
+      historyManager = new HistoryManager(mockAiaoRx);
+    };
+    const listensToChangeLog = () =>
+      vi.mocked(mockAiaoRx.addEventListener).mock.calls.some(([type]) => type === ENTITY_LOCAL_CREATE_EVENT);
+
+    it('没有业务实体时不监听', () => {
+      expect(listensToChangeLog()).toBe(false);
     });
 
-    it('纯本地实体不启动待推送计数查询', () => {
-      historyManager.destroy();
-      mockChangeRepository.count.mockClear();
+    it('纯本地实体不监听', () => {
       const sync = { type: SyncType.None, local: { adapter: 'local' } } as const;
-      mockAiaoRx = {
-        ...mockAiaoRx,
+      rebuild({
         config: { ...mockAiaoRx.config, entities: [User], sync },
         entitySync: createEntitySyncResolver(sync)
-      } as unknown as AiaoRx;
-      historyManager = new HistoryManager(mockAiaoRx);
-      expect(mockChangeRepository.count).not.toHaveBeenCalled();
+      });
+      expect(listensToChangeLog()).toBe(false);
     });
 
-    it('有可推送仓库时保留触发查询，并排除已被拒绝的变更', () => {
-      historyManager.destroy();
-      mockChangeRepository.count.mockClear();
-      mockAiaoRx = {
-        ...mockAiaoRx,
+    it('有可推送仓库时监听', () => {
+      rebuild({
         config: { ...mockAiaoRx.config, entities: [User] },
         entitySync: createEntitySyncResolver(mockAiaoRx.config.sync)
-      } as unknown as AiaoRx;
-      historyManager = new HistoryManager(mockAiaoRx);
-      const callOptions = mockChangeRepository.count.mock.calls[0]?.[0] as { where: { rules: unknown[] } };
-      expect(callOptions.where.rules).toContainEqual({ field: 'rejectedAt', operator: '=', value: null });
+      });
+      expect(listensToChangeLog()).toBe(true);
     });
 
-    it('实例覆盖启用同步时保留触发查询', () => {
-      historyManager.destroy();
-      mockChangeRepository.count.mockClear();
+    it('实例覆盖启用同步时监听', () => {
       const sync = { type: SyncType.None, local: { adapter: 'local' } } as const;
-      mockAiaoRx = {
-        ...mockAiaoRx,
+      rebuild({
         config: { ...mockAiaoRx.config, entities: [User], sync },
         entitySync: createEntitySyncResolver(
           sync,
@@ -480,9 +479,8 @@ describe('HistoryManager - Class Methods', () => {
             ]
           ])
         )
-      } as unknown as AiaoRx;
-      historyManager = new HistoryManager(mockAiaoRx);
-      expect(mockChangeRepository.count).toHaveBeenCalled();
+      });
+      expect(listensToChangeLog()).toBe(true);
     });
   });
 
