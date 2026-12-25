@@ -736,6 +736,48 @@ export function alert(content: string | HTMLElement, tone: AlertTone = 'info', d
   return node;
 }
 
+/**
+ * 语气图标：装饰，对辅助技术隐藏，含义由旁边的文字给出。
+ *
+ * @param tone - 语气
+ * @returns 图标
+ */
+export function toneIcon(tone: AlertTone): SVGSVGElement {
+  return icon(alertTones[tone].icon, `mt-0.5 size-3.5 ${alertTones[tone].color}`);
+}
+
+/**
+ * 带语气的一句说明：文字保持正文颜色，语气只体现在前面的装饰图标上。浅色主题里语气色写在白底上的对比度只有 1.8～2.9，不到 4.5:1
+ * （同 {@link alert} 的约定）。
+ *
+ * @param tag - 标签
+ * @param text - 已翻译的文字
+ * @param tone - 语气
+ * @param className - 图标与文字并排之外的类名
+ * @returns 元素
+ */
+export function toned<K extends 'p' | 'span'>(
+  tag: K,
+  text: string,
+  tone: AlertTone,
+  className = ''
+): HTMLElementTagNameMap[K] {
+  const node = element(tag, '', `flex items-start gap-1.5 ${className}`.trim());
+  showToned(node, tone, text);
+  return node;
+}
+
+/**
+ * 换掉一句带语气的说明（{@link toned}）的文字；空串时连图标一起清空。
+ *
+ * @param node - 说明所在的元素
+ * @param tone - 语气
+ * @param text - 已翻译的文字
+ */
+export function showToned(node: HTMLElement, tone: AlertTone, text: string): void {
+  node.replaceChildren(...(text ? [toneIcon(tone), text] : []));
+}
+
 /** 工作台右上角的短提示。提示区独立于随路由重绘的页面，由 ui-sdk 管理倒计时与读屏播报。 */
 export function workbenchToasts() {
   const toast = createToaster();

@@ -74,12 +74,16 @@ US-033 把授权和实体筛选拆成两层。业务表的 `rx_bucket` 由数据
 CREATE TABLE public.documents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   visibility text NOT NULL,
-  tenant_id uuid,
+  "tenantId" uuid,
   title text NOT NULL,
+  "createdAt" timestamptz(3) DEFAULT now(),
+  "updatedAt" timestamptz(3) DEFAULT now(),
+  "createdBy" text,
+  "updatedBy" text,
   rx_bucket text GENERATED ALWAYS AS (
     CASE
       WHEN visibility = 'public' THEN 'public'
-      WHEN tenant_id IS NOT NULL THEN 'tenant:' || tenant_id::text
+      WHEN "tenantId" IS NOT NULL THEN 'tenant:' || "tenantId"::text
       ELSE 'private:unassigned'
     END
   ) STORED
@@ -89,7 +93,9 @@ SELECT public.rx_enable_sync_for_table('documents', 'public', 'Document');
 CREATE INDEX documents_rx_bucket_id ON public.documents (rx_bucket, id);
 ```
 
-直写、`rx_mutations` 和触发器都会把变更记入对应区。一行从 `public` 换到租户区时，旧区日志是没有行内容的删除，新区日志包含完整行。这样失去授权的一方只会收到移除信号，不会从日志拿到新行内容。
+**远端列名就是属性名**，驼峰名要加引号，外键列也一样（如 `"parentId"`）。属性与关系上的 `columnName` 只管本地库的列名，推送、查询与过滤都按属性名访问远端列。属性叫 `tenantId`、远端列却建成 `tenant_id` 时，新增不报错、回执也是成功，但这一列是空的（写策略按这一列判时改为整行被拒，`42501`）；修改这一列则整批推送失败，报 `column "tenantId" not found`。主键列必须叫 `id`，实体的 `id` 属性也不要声明别的 `columnName`，它是上面规则的例外：推送固定用 `id` 列，直接查询、树查询、QueryCache、单条写入与删除，以及同步时按 id 读远端行，都按这个 `columnName` 找远端主键列；`saveMany` 与 `mutations` 遇到这样的实体直接抛 `SupabaseConfigError`。继承 `EntityBase` 的实体还要有 `"createdAt"`、`"updatedAt"`、`"createdBy"`、`"updatedBy"` 四列。
+
+直写、`rx_mutations` 和触发器都会把变更记入对应区。一行从 `public` 换到租户区时，旧区日志记一条删除，新区日志记一条新增，两条都不带行内容；能读新区的客户端拉取时，从业务表取到当前行。这样失去授权的一方只会收到移除信号，不会从日志拿到新行内容。
 
 ### 配置 caller buckets
 
@@ -252,16 +258,16 @@ $$;
 ```sql
 CREATE POLICY documents_insert ON public.documents
   FOR INSERT TO authenticated
-  WITH CHECK (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+  WITH CHECK (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
 
 CREATE POLICY documents_update ON public.documents
   FOR UPDATE TO authenticated
-  USING (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]))
-  WITH CHECK (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+  USING (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]))
+  WITH CHECK (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
 
 CREATE POLICY documents_delete ON public.documents
   FOR DELETE TO authenticated
-  USING (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+  USING (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
 
 CREATE OR REPLACE FUNCTION public.rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)
 RETURNS boolean
@@ -272,7 +278,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT CASE
     WHEN p_namespace = 'public' AND p_entity = 'Document' THEN
-      ('tenant:' || (p_row->>'tenant_id')) = ANY(public.rx_caller_scopes('edit'))
+      ('tenant:' || (p_row->>'tenantId')) = ANY(public.rx_caller_scopes('edit'))
     ELSE public.rx_caller_can_edit_default(p_namespace, p_entity, p_row)
   END
 $$;
@@ -280,7 +286,7 @@ $$;
 
 和 caller buckets 一样，`(SELECT …)::text[]` 让成员权限每条语句只求值一次，不按行重复查成员表。读策略不变：员工仍是成员，`rx_caller_buckets()` 照样给他租户区，本租户的数据照常同步。
 
-成员表、授权函数与成员命令的平台参考实现是 [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md)（US-239）：随包发布的 `sql/` 建团队成员表（六项权限）、按它派生的 `rx_caller_grants()` / `rx_caller_scopes()`（`SECURITY DEFINER`、只交出邮箱已验证的有效成员的作用域 `team:<团队>`，成员表不授给客户端），成员命令（授予不超出授予者自己的权限、团队里至少留一名持有部署方配置的权限集合的成员，默认只要 `manage`）、邀请（绑定已验证邮箱、一次性消费，部署方可以把能授予的权限限定为几个组合，持有 `manage` 的成员能读邀请列表，US-341）与按团队授权的私有频道；成员表、授权函数、成员命令与邀请由 [`@aiao/supabase-sql`](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md) 的模板生成，自己的成员表按同一份模板生成即可，作用域键前缀随模板的 `scope` 参数（下文演示按 `tenant:<租户>` 生成）。同一个包还交付提交图的远端交换（US-321）：提交与引用存在服务端、按团队 × 应用隔离，经命令入口上传、经只读函数按页下载，与 working-tree 的导出 / 导入直接对接；以及仅经 PR 写入（US-322）：分区登记工作台之后，清单里的实体只经数据 PR 改变共享数据，服务端生成不可变的合并候选（三方字段级合并、按 schema 清单检查），聚合审核、经同一个命令入口原子合并，合并规则的审批阶段带标识与前置（`after`，没有前置的阶段同时审，所需人数至多 100，指定审核人设规则时必须持有 review；不带标识与前置的旧规则按先后推出，带标识的阶段之间允许同名，US-337；PR 标题、审核理由与阶段名都至多 10000 个字符），工作台可以设为压缩合并（主干只写单父版本、带候选引用，主干按主干序号分页下载，`TeamCommitSync` 拉取时落地被合并的本机分支，来源分支合并后是终态；默认仍是双父合并，US-336），一步送审、一键合并（只在直接合并档）、批准并合并、自动合并（最后一个批准在同一个审核事务里以开启者的身份合并）与一步转到目标状态（重开、改标题与描述、转草稿或待审核、生成候选，或关闭，按需依次执行）各是一条服务端命令，在一个事务里全有或全无（US-338）；数据 PR 的预览生命周期也在平台的事务里成立（US-339）：主干前进之后只有 review 的审核者也能刷新过期的候选（候选仍是当前的时拒绝刷新，两人同时刷新时后到的得到 `conflict`），命令入口的 `regenerateOnPush` 让上传在同一个事务里重算正在审核的 PR 的候选、旧批准随之过期、自动合并关闭（上传照旧不锁团队行，与合并按 PR 行与引用排队），关闭而未合并的 PR 上仍能撤销要求修改，审核者失去审核权之后他的要求修改默认照样阻塞、等人撤销，命令入口的 `onlyActiveReviewersBlock` 让它在这期间不阻塞，PR 可带描述、建为草稿（草稿不能审核与合并），建 PR 与一步送审可带客户端选定的 PR 标识（用过的标识以 `state` 拒绝），可以改指接替分支（PR 标识与审核历史保留），候选改动超过 10000 条记录时以 `limit` 拒绝、没有改动的合并以 `empty` 拒绝；schema 可以只由部署登记（US-340）：部署脚本在服务端连接上调用 `deployTeamSchema()`，操作者记为部署身份 `deploy:<发布号>`、同编号同内容重跑无变化，`previewTeamSchema()` 不写库地预演，命令入口的 `deployOnlySchema` 让成员会话（含管理员）一律不能登记；清单字段另有类型、格式、范围与步长规则，声明了类型的唯一值按规范化之后比较（布尔的 `1` 与 `true`、同一时刻的不同日期写法算重复）；命令入口还有事务内扩展点（US-334）：在平台之上做产品的应用把分支归属、额外的合并阻塞与回避名单、通知与审计这类规则挂成钩子，与平台在同一个事务、同一把锁之下裁决，应用的表经 `pgTeamDatabase()` 与平台共用一条连接，应用自己持有事务时平台的命令经 `pgTeamBoundDatabase()` 在这个事务里一步步执行（每一步一个保存点，失败的一步什么都不留，外层事务照常可用），合并提交的说明也可以由扩展的 `mergeMessage` 给（见包 README「服务端扩展点」）；团队频道还补齐了实时（US-343）：上传成功之后广播 `refs`（带引用名、不带团队修订号，上传照旧不锁团队行），在线信息可以带应用在插件选项 `presenceFields` 里登记的字段（如在看的 PR 与所在分支，未登记的字段与超长的值整条丢弃），命令入口的角色 `rx_team_commands` 也能经 `teamEventStatement` 发应用自己的类别，撤权事件写明被撤者是否仍持有 read（`keepsRead`）——客户端只在自己失去 read 时置 `revoked`、只被降级时只重读授权快照，失去 read 的成员立即离开别人的在线列表，三端 `useTeamChannel` 同名同义（见包 README「频道上的事件与在线信息」）；命令入口还有几种只读查询（US-342），都经 `GET` 接口、不锁团队行、不写任何东西，参考 SQL 只加了列表与审计的索引、没有新函数与授权：按操作 ID 查调用者自己的回执（`team.commits.receipt()` / `team.pulls.receipt()`，交回原回执或 `null`，别人的与过了 30 天保留期的都是 `null`，确认待确认请求不必重发），分页筛选的 PR 列表（`team.pulls.listPage()`，按状态、作者与来源引用筛，按更新时间翻页，每条带与读 PR 同一推导的入口），审核收件箱（`team.pulls.inbox()`：能批准、尚未批准的打开着的 PR 一次交回，三端 `useTeamReviewInbox` 同名同义），按标识读候选与它的结果增量（`team.pulls.candidate()`：每条改到的记录的位置与字段新旧值，旧候选在主干前进、PR 合并之后照样读得到、内容与生成时相同），以及只给 `manage` 成员的平台审计页（`team.pulls.audit()`，按类别、PR 与时间范围筛；见包 README「只读查询」）。下文演示（`catalog-demo.sql`）为了一键模拟成员变动允许自助加入任意租户，不是生产写法。
+成员表、授权函数与成员命令的平台参考实现是 [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md)（US-239）：随包发布的 `sql/` 建团队成员表（六项权限）、按它派生的 `rx_caller_grants()` / `rx_caller_scopes()`（前者是 `SECURITY DEFINER`，邮箱未验证时什么都不交出，验证后交出有 `read` 的有效成员的作用域 `team:<团队>` 与调用者自己的 `user:<uid>`；后者是 `SECURITY INVOKER`，只读前者的结果；成员表不授给客户端），成员命令（授予不超出授予者自己的权限、团队里至少留一名持有部署方配置的权限集合的成员，默认只要 `manage`）、邀请（绑定已验证邮箱、一次性消费，部署方可以把能授予的权限限定为几个组合，持有 `manage` 的成员能读邀请列表，US-341）与按团队授权的私有频道；成员表、授权函数、成员命令与邀请由 [`@aiao/supabase-sql`](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md) 的模板生成，自己的成员表按同一份模板生成即可，作用域键前缀随模板的 `scope` 参数（下文演示按 `tenant:<租户>` 生成）。同一个包还交付提交图的远端交换（US-321）：提交与引用存在服务端、按团队 × 应用隔离，经命令入口上传、经只读函数按页下载，与 working-tree 的导出 / 导入直接对接；以及仅经 PR 写入（US-322）：分区登记工作台之后，清单里的实体只经数据 PR 改变共享数据，服务端生成不可变的合并候选（三方字段级合并、按 schema 清单检查），聚合审核、经同一个命令入口原子合并，合并规则的审批阶段带标识与前置（`after`，没有前置的阶段同时审，所需人数至多 100，指定审核人设规则时必须持有 review；不带标识与前置的旧规则按先后推出，带标识的阶段之间允许同名，US-337；PR 标题、审核理由与阶段名都至多 10000 个字符），工作台可以设为压缩合并（主干只写单父版本、带候选引用，主干按主干序号分页下载，`TeamCommitSync` 拉取时落地被合并的本机分支，来源分支合并后是终态；默认仍是双父合并，US-336），一步送审、一键合并（只在直接合并档）、批准并合并、自动合并（最后一个批准在同一个审核事务里以开启者的身份合并）与一步转到目标状态（重开、改标题与描述、转草稿或待审核、生成候选，或关闭，按需依次执行）各是一条服务端命令，在一个事务里全有或全无（US-338）；数据 PR 的预览生命周期也在平台的事务里成立（US-339）：主干前进之后只有 review 的审核者也能刷新过期的候选（候选仍是当前的时拒绝刷新，两人同时刷新时后到的得到 `conflict`），命令入口的 `regenerateOnPush` 让上传在同一个事务里重算正在审核的 PR 的候选、旧批准随之过期、自动合并关闭（上传照旧不锁团队行，与合并按 PR 行与引用排队），关闭而未合并的 PR 上仍能撤销要求修改，审核者失去审核权之后他的要求修改默认照样阻塞、等人撤销，命令入口的 `onlyActiveReviewersBlock` 让它在这期间不阻塞，PR 可带描述、建为草稿（草稿不能审核与合并），建 PR 与一步送审可带客户端选定的 PR 标识（用过的标识以 `state` 拒绝），可以改指接替分支（PR 标识与审核历史保留），候选改动超过 10000 条记录时以 `limit` 拒绝、没有改动的合并以 `empty` 拒绝；schema 可以只由部署登记（US-340）：部署脚本在服务端连接上调用 `deployTeamSchema()`，操作者记为部署身份 `deploy:<发布号>`、同编号同内容重跑无变化，`previewTeamSchema()` 不写库地预演，命令入口的 `deployOnlySchema` 让成员会话（含管理员）一律不能登记；清单字段另有类型、格式、范围与步长规则，声明了类型的唯一值按规范化之后比较（布尔的 `1` 与 `true`、同一时刻的不同日期写法算重复）；命令入口还有事务内扩展点（US-334）：在平台之上做产品的应用把分支归属、额外的合并阻塞与回避名单、通知与审计这类规则挂成钩子，与平台在同一个事务、同一把锁之下裁决，应用的表经 `pgTeamDatabase()` 与平台共用一条连接，应用自己持有事务时平台的命令经 `pgTeamBoundDatabase()` 在这个事务里一步步执行（每一步一个保存点，失败的一步什么都不留，外层事务照常可用），合并提交的说明也可以由扩展的 `mergeMessage` 给（见包 README「服务端扩展点」）；团队频道还补齐了实时（US-343）：上传成功之后广播 `refs`（带引用名、不带团队修订号，上传照旧不锁团队行），在线信息可以带应用在插件选项 `presenceFields` 里登记的字段（如在看的 PR 与所在分支，未登记的字段与超长的值整条丢弃），命令入口的角色 `rx_team_commands` 也能经 `teamEventStatement` 发应用自己的类别，撤权事件写明被撤者是否仍持有 read（`keepsRead`）——客户端只在自己失去 read 时置 `revoked`、只被降级时只重读授权快照，失去 read 的成员立即离开别人的在线列表，三端 `useTeamChannel` 同名同义（见包 README「频道上的事件与在线信息」）；命令入口还有几种只读查询（US-342），都经 `GET` 接口、不锁团队行、不写任何东西，参考 SQL 只加了列表与审计的索引、没有新函数与授权：按操作 ID 查调用者自己的回执（`team.commits.receipt()` / `team.pulls.receipt()`，交回原回执或 `null`，别人的与过了 30 天保留期的都是 `null`，确认待确认请求不必重发），分页筛选的 PR 列表（`team.pulls.listPage()`，按状态、作者与来源引用筛，按更新时间翻页，每条带与读 PR 同一推导的入口），审核收件箱（`team.pulls.inbox()`：能批准、尚未批准的打开着的 PR 一次交回，三端 `useTeamReviewInbox` 同名同义），按标识读候选与它的结果增量（`team.pulls.candidate()`：每条改到的记录的位置与字段新旧值，旧候选在主干前进、PR 合并之后照样读得到、内容与生成时相同），以及只给 `manage` 成员的平台审计页（`team.pulls.audit()`，按类别、PR 与时间范围筛；见包 README「只读查询」）。下文演示（`catalog-demo.sql`）为了一键模拟成员变动允许自助加入任意租户，不是生产写法。
 
 团队 SQL 与应用自己的授权口径同在一个库时（例如一个工作区既按团队、又按团队 × 应用授权），授权函数归应用（US-335）：`@aiao/rx-plugin-team` 的 `sql/08-default-grants.sql` 是平台默认的 `rx_caller_grants()`（作用域键 `team:<团队>` 与 `user:<uid>`），可以不装。按 `01`～`07` → 应用自己的 `rx_caller_grants()` 的顺序装，应用的函数读 `rx_team.members`，签名与返回列不变，并且**必须**对团队的可读成员给出 `team:<团队>`：团队的读取函数（`rx_team_refs`、`rx_team_commit_page()`、`rx_team_members()`）与团队私有频道的策略都按它判读权。另给的作用域键（如 `team:<团队>:app:<应用>`）照样出现在 `rx_caller_scopes()` 里，应用自己的 RLS 按它写。`02-members-scopes.sql` 建 `rx_caller_scopes()` 时不要求授权函数已经存在，重跑 `01`～`07` 也不创建、不替换授权函数，升级时应用的版本一直生效；只是不要把 `08` 放进应用的安装集。写法见包 README 的[应用独占授权函数](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md#应用独占授权函数)。
 
@@ -289,7 +295,7 @@ $$;
 - **防自我提权**：客户端不能写成员表，成员表不授给客户端任何权限。加人、改权限与退出都只经 `SECURITY DEFINER` 的 RPC：改权限校验调用者在该作用域有 `manage`、授予不超出他自己的权限，并拒绝撤掉最后一个有 `manage` 的成员；退出守同一个不变量（唯一的管理员直接删掉自己的成员行，作用域就没人能再管成员了）。这组规则就是 `@aiao/supabase-sql` 成员命令模板（`membersSql`）生成的函数，先锁分区行，两个管理员同时互相降权也不会一个都不剩。演示（`apps/dev-rx-supabase/supabase/catalog-demo.sql`）按 `tenant:` 生成它们，演示专用的自助加入（`demo_join_tenant`，只拿到 `read`）与改权限、退出的入口（`demo_set_member_permissions`、`demo_leave_tenant`）是外面的一层薄包装。
 - **权限放在成员表，不放 JWT**：权限按作用域算，塞进令牌的 `app_metadata` 不自然；令牌里的角色要等刷新才生效，成员表改了下一次请求就生效。
 - **员工的列可见范围**：列权限按数据库角色授予，员工与管理员都是 `authenticated`，分不出人。员工读得到本租户行的全部列（演示里的成本价也一样）；按人隐藏列要改走视图或 RPC。
-- **降权后推送被拒**：降权之前在本机改下、还没推送的修改，推送时 UPDATE 改到零行而行还在，报 `42501`，回执为被拒，本机按远端对齐，见[被拒的推送](../plugins/rx-plugin-sync/README.md#被拒的推送)。客户端在连接时、每次拉取与改了成员关系之后读一次 `rpc('rx_caller_grants')`，两次读之间界面上可能还是旧权限，以推送时服务端的裁决为准。撤销、重做不按权限禁用：员工本来写不出修改，撤掉降权之前的修改正好让本机回到远端的样子。
+- **降权后推送被拒**：降权之前在本机改下、还没推送的修改，推送时 UPDATE 改到零行而行还在，报 `42501`，回执为被拒，本机按远端对齐，见[被拒的推送](../plugins/rx-plugin-sync/README.md#被拒的推送)。客户端在连接时、每次拉取或推送开始时读一次 `rpc('rx_caller_grants')`，应用改了成员关系之后要自己调用 `rx.grants.refresh()`；两次读之间界面上可能还是旧权限，以推送时服务端的裁决为准。撤销、重做不按权限禁用：员工本来写不出修改，撤掉降权之前的修改正好让本机回到远端的样子。
 - **升级之后重新加载覆盖**：重新执行 `04-rx-utils-functions.sql` 会把 `rx_caller_grants()` 与 `rx_caller_can_edit` 都恢复成平台默认。覆盖装回之前，按 `rx_caller_scopes('edit')` 写的策略只认调用者自己的 user 区，租户里的写入全部被拒（不会放宽）。把覆盖放进升级的同一个事务、生产权限脚本之前，见[装上成员权限](#装上成员权限)。
 
 #### 本机按成员权限判定
@@ -300,8 +306,13 @@ $$;
 @Entity({
   name: 'Document',
   tableName: 'documents',
-  properties: [{ name: 'tenantId', type: PropertyType.string, columnName: 'tenant_id' }],
-  // 与写策略里的 'tenant:' || tenant_id 拼出同一个键；requires 与策略判的权限相同
+  properties: [
+    // 远端列名也是 "tenantId"；作用域属性不能可空，这样声明时远端列要加 NOT NULL
+    { name: 'tenantId', type: PropertyType.uuid },
+    { name: 'visibility', type: PropertyType.string },
+    { name: 'title', type: PropertyType.string }
+  ],
+  // 与写策略里的 'tenant:' || "tenantId" 拼出同一个键；requires 与策略判的权限相同
   access: { scope: { property: 'tenantId', prefix: 'tenant:' } },
   permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } }
 })
@@ -846,15 +857,15 @@ const { data } = await client.rpc('rx_mutations', {
 
 给了 `p_backend_id` 时，`rx_mutations` 先在入口与 `rx_backend_id()` 比一次，远端已换身份时一行不写就拒绝；写完日志之后再比一次。这时本事务持有 `rx_change` 上的锁，换身份的唯一途径 `TRUNCATE rx_change` 要等它结束。对不上抛 `RX005`，`DETAIL` 是远端当前的身份，整个事务回滚：业务行、日志、变更历史与实时通知一条不留。对上了，响应多一个 `backend_id`。不给时与从前逐字相同。
 
-服务端在 `rx_server_protocol()` 里声明 `pushBackendCheck: 1`。适配器连接时探到它，`supportsExpectedBackendId` 为 `true`；同步插件给每一批推送带上本地同步记录绑定的身份，回执落库之前不再单独问。适配器把 `RX005` 交回成 `{ results: [], backendId }`，同步插件据此报 `RemoteBackendMismatchError`。
+服务端在 `rx_server_protocol()` 里声明 `pushBackendCheck: 1`。适配器连接时探到它，`supportsExpectedBackendId` 为 `true`；同步插件给每一批推送带上本地同步记录绑定的身份，回执落库之前不再单独问；有行被拒时例外，要先读这些行的远端当前值，读完再核对一次身份。适配器把 `RX005` 交回成 `{ results: [], backendId }`，同步插件据此报 `RemoteBackendMismatchError`。
 
 #### 写入并读取：rx_mutations_reconcile
 
 `rx_mutations_reconcile(p_backend_id, p_requests, p_limit, p_conditional, p_upserts, p_deletes, p_changes, p_updates, p_deferred_columns)` 把一次写入与推后对账的读取放进同一个事务（US-044），可选做条件写入（US-247）：
 
 1. 先比远端身份，对不上只回 `{ backendId }`，一行不写。
-2. 拿锁与写入之前先核对请求：最多 4 个范围，`p_limit` 在 1～100，游标是非负整数（快照没拉完的客户端先拉取，不走这里），每个范围的分区按服务端登记推出来（与 `rx_sync_exchange` 同一个规则，登录用户只能是 `user:<自己>`），对不上报 `22023`。
-3. `p_conditional` 为真时，按推出来的分区取事务级咨询锁（键是 `hashtext('rx_bucket')` 与分区名，按分区名排序），再看每个范围在游标之后有没有别的客户端写的日志（按 `clientId` 认，本客户端早先推上去的不算；`p_changes` 第一条必须带 `clientId`）。有就一行不写，回 `{ conflict: true, exchange }`。判定要求读已提交隔离级别。
+2. 拿锁与写入之前先核对请求：最多 4 个范围，`p_limit` 在 1～100，游标是非负整数（快照没拉完的客户端先拉取，不走这里），每个范围的分区按服务端登记推出来（与 `rx_sync_exchange` 同一个规则：登记的 `bucketScope` 是 `public` 时为 `public`，是 `user` 时为调用者自己的 `user:<自己>`），对不上报 `22023`。
+3. `p_conditional` 为真时，按推出来的分区取事务级咨询锁（按分区名排序，逐个 `pg_advisory_xact_lock(hashtext('rx_bucket'), hashtext(<分区名>))`），再看每个范围在游标之后有没有别的客户端写的日志（按 `clientId` 认，本客户端早先推上去的不算；`p_changes` 第一条必须带 `clientId`）。有就一行不写，回 `{ conflict: true, exchange }`。判定要求读已提交隔离级别。
 4. 写入照常走 `rx_mutations`（逐项回执，写入事务里核对 `p_backend_id`），写完按 `p_requests` 读一页，读法与 `rx_sync_exchange` 相同，回 `{ mutations, exchange }`。
 
 读取在写入之后的同一个事务里：写日志的事务持有日志追加锁直到提交，本事务日志之前的 id 都已提交、读得到，所以从推前的游标读起不会越过别处的改动。读取发生在锁持有期间，所以范围与每页行数都有服务端上限；同步插件每页读 100 行，超出时 `hasMore` 续页。函数只授给 `authenticated`，读取以调用者身份受 RLS 与列权限约束。服务端在 `rx_server_protocol()` 里声明 `mutationsReconcile: 1`，适配器连接时探到它，`supportsMergeReconcile` 为 `true`。

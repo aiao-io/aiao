@@ -26,6 +26,7 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { describeReparentWriteOrder } from './reparent-write-order.suite.js';
+import { describeReplayedRemoval } from './replayed-removal.suite.js';
 import type { CheckConstraintSuiteFactory, CheckConstraintSuiteVersionManager } from './types.js';
 import {
   UniqueOrderBadge,
@@ -279,6 +280,7 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
   };
 
   describeReparentWriteOrder(factory);
+  describeReplayedRemoval(factory);
 
   describe(`唯一约束的重放次序（${factory.name}）`, () => {
     for (const scenario of SCENARIOS) {

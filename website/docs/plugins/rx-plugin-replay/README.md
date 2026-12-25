@@ -14,7 +14,7 @@
 - **commit 标记**：装了 `@aiao/rx-plugin-working-tree` 时，录制中的每次提交都会落一条标记，回放时可一键恢复
 - **三框架回放组件**：Angular `ao-replayer` / React `Replayer` / Vue `Replayer`，输入、事件、命令一一对应
 
-rrweb 钉在精确版本 `2.1.7`。录制端随插件加载；回放端在第一次打开回放视图时才按需 `import('rrweb')`。
+rrweb 钉在精确版本（见插件的 `package.json`）。两端都按需 `import('rrweb')`：录制端在 `start()` 或刷新后续录时加载，回放端在第一次打开回放视图时加载；只装插件不会加载 rrweb。
 
 ## 安装
 
@@ -92,7 +92,7 @@ await db.replay.deleteSession(sessionId); // 释放空间的唯一途径
 体积按事件 `JSON.stringify` 后的 UTF-8 字节计。
 
 - **单会话超限**：该会话停止录制，写一条 `truncated` 标记，会话状态变为 `truncated`（`truncatedCode: 'session_limit'`）。
-- **总量超限**：`start()` 抛 `store_limit`，不开新会话。
+- **总量超限**：`start()` 抛 `store_limit`，不开新会话；录制途中超出则该会话停止录制，同样写 `truncated` 标记（`truncatedCode: 'store_limit'`）。
 
 插件**从不自动删除**旧录像。要腾空间，调用 `deleteSession()`。
 
@@ -123,19 +123,20 @@ if (!result.ok) console.warn(replayRestoreHint(result.reason));
 
 `restoreToCommit()` 每次都现取工作树凭据再调 `workingTree.restore()`，语义与它相同：业务表变成那次提交的数据，与 HEAD 的差异记作未提交改动，之后 `commit()` 留下、`discard()` 退回 HEAD（0.0.28 及更早只写工作树条目、业务表不动，见[放弃与恢复回写业务表的迁移](../../migration/working-tree-discard-restore.md)）。被拒绝时 `reason` 是下面之一，用 `replayRestoreHint(reason)` 取提示文案：
 
-| `reason`              | 含义                                           |
-| --------------------- | ---------------------------------------------- |
-| `conflict`            | 恢复过程中工作树变了，重试即可                 |
-| `dirty_working_tree`  | 工作树有未提交的改动，先提交或丢弃             |
-| `incompatible_schema` | 目标提交由不兼容的 schema 版本写入             |
-| `unreachable_target`  | 目标提交不在当前分支的历史上                   |
-| `side_branch_target`  | 目标提交只在合并进来的侧枝上，沿第一父链退不到 |
+| `reason`                  | 含义                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `conflict`                | 恢复过程中工作树变了，重试即可                                                                                               |
+| `dirty_working_tree`      | 工作树有未提交的改动，先提交或丢弃                                                                                           |
+| `incompatible_schema`     | 目标提交由不兼容的 schema 版本写入                                                                                           |
+| `unreachable_target`      | 目标提交不在当前分支的历史上                                                                                                 |
+| `side_branch_target`      | 目标提交只在合并进来的侧枝上，沿第一父链退不到                                                                               |
+| `beyond_shallow_boundary` | 浅导入的库还没下载到目标提交那段历史，先[导入更早的提交](../rx-plugin-working-tree/README.md#浅导入首次载入只取最近一段历史) |
 
 没装工作树插件时，`restoreToCommit()` 抛 `working_tree_unavailable`。
 
 ## 回放
 
-框架无关的入口是 `mountReplayer(host, options)`。它在 `host` 里挂出 rrweb 回放 iframe、播放 / 暂停按钮、时间轴（`aria-label="Timeline"`）和 commit 标记列表（`aria-label="Commits"`），返回 `play` / `pause` / `seek` / `update` / `destroy` 句柄。点 commit 标记会先跳到那一刻，再调用 `restoreToCommit()`，结果写进 `role="status"` 的状态行，并经 `onCommitRestore` 交给调用方。
+框架无关的入口是 `mountReplayer(host, options)`。它在 `host` 里挂出 rrweb 回放 iframe、播放 / 暂停按钮、时间轴（`aria-label="Timeline"`）和 commit 标记列表（`aria-label="Commits"`），返回 `play` / `pause` / `seek` / `update` / `destroy` 句柄。点 commit 标记会先跳到那一刻，再调用 `restoreToCommit()`，结果写进 `role="status"` 的状态行，并经 `onCommitRestore` 交给调用方；恢复途中抛错时 `reason` 为 `'error'`，错误在 `error` 上。
 
 三框架组件包装的是同一个回放器，API 对称：
 

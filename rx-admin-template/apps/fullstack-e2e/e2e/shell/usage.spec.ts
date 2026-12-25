@@ -32,7 +32,7 @@ import {
 } from '../support/index.js';
 
 /**
- * 「用量与配额」页（ADMIN-US-248 AC#4、AC#6、AC#8 的界面部分）。按 D-30 本轮只在 React 上验收（`react` 与 `react-en`）。
+ * 「用量与配额」页（ADMIN-US-248 AC#4、AC#6、AC#8 的界面部分），三端各跑一遍。
  * 页面 `usage-page`，其中的用量分区 `settings-usage`，两项 `settings-usage-item`（`data-item`：`versions`、`storage`，带 `data-near-limit`），
  * 首次载入提示 `settings-usage-history-hint`，读取时间 `settings-usage-read-at`；侧栏设置组第五项 `space-usage`，其上的接近上限标记
  * `menu-settings-near-limit`；通知行 `data-notice-kind="quota-near-limit"`（推送弹窗与「我的修改」页的推送框上不写接近上限的提示，

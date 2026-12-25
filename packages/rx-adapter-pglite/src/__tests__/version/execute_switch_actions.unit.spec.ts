@@ -213,20 +213,44 @@ describe('execute_switch_actions unit edges', () => {
     expect(adapter.rx.dispatchEvent).toHaveBeenCalledWith(expect.any(EntityLocalUpdatedEvent));
   });
 
-  it('dispatch delete events throw when change map misses id', async () => {
+  it('dispatch insert/update events throw when change map misses id', async () => {
+    const adapter = makeAdapter();
+    transactionPgliteResultMock.mockResolvedValue([{ id: 't1' }]);
+    const action = baseAction({ changes: new Map() }) as never;
+    for (const actions of [{ inserts: [action] }, { updates: [action] }]) {
+      await expect(
+        dispatch_switch_events(adapter as never, { target, deletes: [], inserts: [], updates: [], ...actions })
+      ).rejects.toThrow(/Missing switch change/);
+    }
+  });
+
+  it('dispatch delete skips ids that had no row in the database', async () => {
     getEntityObjectFromResultMock.mockResolvedValue({ id: 't1', title: 'from-db' });
     const adapter = makeAdapter();
-    const action = baseAction({
-      changes: new Map()
+    const absent = { patch: null, inversePatch: null };
+    const partly = baseAction({
+      ids: new Set(['gone', 't1']),
+      changes: new Map([
+        ['gone', absent],
+        ['t1', absent]
+      ])
     });
-    await expect(
-      dispatch_switch_events(adapter as never, {
-        target,
-        deletes: [action as never],
-        inserts: [],
-        updates: []
-      })
-    ).rejects.toThrow(/Missing switch change/);
+    const wholly = baseAction({
+      ids: new Set(['gone']),
+      changes: new Map([['gone', { patch: null, inversePatch: { id: 'gone', title: 'from-history' } }]]),
+      successResults: { rows: [], affectedRows: 0, fields: [] }
+    });
+
+    await dispatch_switch_events(adapter as never, {
+      target,
+      deletes: [wholly as never, partly as never],
+      inserts: [],
+      updates: []
+    });
+
+    expect(removeEntityIdsFromCacheMock.mock.calls.map(([, , ids]) => ids)).toEqual([['t1']]);
+    const events = adapter.rx.dispatchEvent.mock.calls.map(([event]) => event as EntityLocalRemovedEvent);
+    expect(events.map(({ entities }) => entities.map(({ id }) => id))).toEqual([['t1']]);
   });
 
   it('dispatch delete events throw when inverse patch is missing', async () => {

@@ -390,7 +390,7 @@ Local checks only make an unauthorized write fail on the spot, without leaving a
 
 Local checks and the server's decision must say the same thing, so three things have to line up:
 
-1. **The same scope key**: the key built from the entity's `access.scope` (`property: 'tenantId', prefix: 'tenant:'`) is the same string as `'tenant:' || tenant_id` in the write policies and the `scope` returned by `rx_caller_grants()`; with one scope for the whole database it is the instance's `access.scope`.
+1. **The same scope key**: the key built from the entity's `access.scope` (`property: 'tenantId', prefix: 'tenant:'`) is the same string as `'tenant:' || "tenantId"` in the write policies and the `scope` returned by `rx_caller_grants()`; with one scope for the whole database it is the instance's `access.scope`.
 2. **The same required permission**: the rule's `requires: 'edit'` is the permission the write policies check (in the Supabase reference implementation: `= ANY((SELECT public.rx_caller_scopes('edit'))::text[])`).
 3. **The same grants**: the snapshot comes from `rx_caller_grants()`, and the write policies read it through `rx_caller_scopes()`; change the member table and both sides change on the next request.
 

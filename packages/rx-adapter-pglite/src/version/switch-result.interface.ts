@@ -39,7 +39,7 @@ export interface SwitchVersionSqlItem {
   /** 与 `sql` 里的语句按下标对应的行；删除项不给 */
   rows?: SwitchWriteRow[];
 
-  /** SQL 执行结果 */
+  /** 执行结果：插入与更新是 `RETURNING` 读回的行，删除是这一批落库之前库里有的那几行 */
   successResults?: Results<Record<string, unknown>>;
 
   /**

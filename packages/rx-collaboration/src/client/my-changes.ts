@@ -1172,9 +1172,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     list.append(...versions.map(unfinishedItem));
     node.append(list);
     if (controller.uploadExpired())
-      node.append(
-        element('p', '上次的推送已超过自动重试期限，请先核对云端版本；重试即按原请求再发一次', 'text-warning-content')
-      );
+      node.append(element('p', '上次的推送已超过自动重试期限，请先核对云端版本；重试即按原请求再发一次'));
     node.append(
       guardedRow(
         { text: '重试', testid: 'my-changes-retry', icon: 'refresh-cw', reasonId: `${id}-retry-reason` },

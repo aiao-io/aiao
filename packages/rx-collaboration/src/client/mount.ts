@@ -27,6 +27,8 @@ import {
   modalActions,
   sameChildren,
   selectFocusKey,
+  showToned,
+  toned,
   userElement,
   workbenchToasts
 } from './elements.js';
@@ -279,12 +281,12 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   let busy = 0;
   let disposed = false;
   let offlineFailed = false;
-  const offlineWarning = element('p', '', 'text-xs text-warning');
+  const offlineWarning = toned('p', '', 'warning', 'text-xs');
   offlineWarning.dataset['testid'] = 'offline-status';
   offlineWarning.dataset['state'] = 'failed';
   const offlineWarnings = () => {
     if (!offlineFailed) return [];
-    offlineWarning.textContent = tx('离线页面缓存失败：离线时可能打不开页面，在线使用不受影响');
+    showToned(offlineWarning, 'warning', tx('离线页面缓存失败：离线时可能打不开页面，在线使用不受影响'));
     return [offlineWarning];
   };
   /** 当前地址与它对应的分区（ADMIN-US-237：空间与分区来自地址）。 */
@@ -1341,7 +1343,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
       element('p', next, 'text-sm', true)
     ];
     if (controller.unsavedInput) {
-      const reason = element('p', tx('有未保存的输入：先保存或取消，再拉取'), 'text-sm text-warning', true);
+      const reason = toned('p', tx('有未保存的输入：先保存或取消，再拉取'), 'warning', 'text-sm');
       reason.id = 'merged-gate-pull-reason';
       pull.setAttribute('aria-disabled', 'true');
       pull.setAttribute('aria-describedby', reason.id);
@@ -1404,7 +1406,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     });
     move.dataset['testid'] = 'mirror-gate-move';
     if (blocked) {
-      const reason = element('p', blocked, 'text-sm text-warning');
+      const reason = toned('p', tx(blocked), 'warning', 'text-sm');
       reason.id = 'mirror-gate-move-reason';
       move.setAttribute('aria-disabled', 'true');
       move.setAttribute('aria-describedby', reason.id);
@@ -1433,7 +1435,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     });
     resume.dataset['testid'] = 'repair-gate-resume';
     if (blocked) {
-      const reason = element('p', blocked, 'text-sm text-warning', true);
+      const reason = toned('p', blocked, 'warning', 'text-sm');
       reason.id = 'repair-gate-resume-reason';
       resume.setAttribute('aria-disabled', 'true');
       resume.setAttribute('aria-describedby', reason.id);

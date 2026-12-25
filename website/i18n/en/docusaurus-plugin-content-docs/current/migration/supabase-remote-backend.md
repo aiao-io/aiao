@@ -1,5 +1,7 @@
 # Supabase remote identity and remote resets
 
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md): the `rx-sync-access-upgrade.sql` in that set also creates the remote identity table, so you do not need to run step 1 below by hand. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
+
 When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor. That `id` is only monotonic within one database: after the database is torn down and rebuilt, or after the change log is wiped with `TRUNCATE ... RESTART IDENTITY`, `id` counting restarts from the beginning, and an existing client's cursor skips past all of the new database's `id`s:
 
 - Pulls silently return 0 rows, with no error in `SyncState`;
@@ -10,9 +12,9 @@ When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-incremen
 The remote gains an identity value that the client stores together with its cursor:
 
 - The reference SQL adds a single-row table `public.rxdb_backend` and a reader function `rxdb_backend_id()`. When the database is rebuilt, this table is rebuilt with it and generates a new value; when `rxdb_change` is `TRUNCATE`d, the trigger `rxdb_change_rotate_backend_id` also rotates in a new value.
-- The local `RxDBSync` gains a nullable column `remoteBackendId` (system schema 9, added automatically at connect). On the first data exchange with a remote, existing sync records bind to the remote's current identity; records created afterwards carry it from creation.
+- The local `AiaoRxSync` gains a nullable column `remoteBackendId` (system schema 9, added automatically at connect). On the first data exchange with a remote, existing sync records bind to the remote's current identity; records created afterwards carry it from creation.
 - `@aiao/rx-plugin-sync` compares before every data exchange with the remote. As soon as any record is bound to a different identity, sync stops and local data is untouched: pull, push, pending-count, and other entry points throw `RemoteBackendMismatchError`; the error is also written into `lastError` of `rxdb.syncState`, readable through `useSyncState()` in all three frameworks.
-- A rebuild mid-sync also stops it: each pulled round, and each push receipt, is compared again before being written to the database, so neither the cursor nor the push watermark advances. Rounds already written before that point count as progress; what is thrown is `RxDBPartialSyncError` with `RemoteBackendMismatchError` as its `cause`. Branch materialization freezes the remote identity together with the cutoff id, so a first materialization (no local sync records yet) also recognizes a rebuild after the freeze.
+- A rebuild mid-sync also stops it: each pulled round, and each push receipt, is compared again before being written to the database, so neither the cursor nor the push watermark advances. Rounds already written before that point count as progress; what is thrown is `AiaoRxPartialSyncError` with `RemoteBackendMismatchError` as its `cause`. Branch materialization freezes the remote identity together with the cutoff id, so a first materialization (no local sync records yet) also recognizes a rebuild after the freeze.
 
 The plugin never rebinds automatically. When the remote address is changed to a different project, the same error is reported; auto-rebinding then would pull someone else's data into the local database, and push local pending changes over there.
 
@@ -21,14 +23,14 @@ The plugin never rebinds automatically. When the remote address is changed to a 
 After confirming the new remote really is the one to sync with, rebind explicitly and pull from scratch:
 
 ```ts
-import { RxDBPartialSyncError } from '@aiao/rx';
+import { AiaoRxPartialSyncError } from '@aiao/rx';
 import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 
 try {
   await rxdb.syncManager.sync();
 } catch (error) {
-  // On a mid-sync rebuild, rounds already written count as progress; the remote identity error hangs on RxDBPartialSyncError's cause
-  const cause = error instanceof RxDBPartialSyncError ? error.cause : error;
+  // On a mid-sync rebuild, rounds already written count as progress; the remote identity error hangs on AiaoRxPartialSyncError's cause
+  const cause = error instanceof AiaoRxPartialSyncError ? error.cause : error;
   if (!(cause instanceof RemoteBackendMismatchError)) throw error;
   // cause.boundBackendIds: the old identity the local cursor belongs to; cause.backendId: the remote's current identity
   if (await confirmRemoteReset(cause)) {

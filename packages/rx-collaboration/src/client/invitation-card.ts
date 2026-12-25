@@ -11,7 +11,7 @@
  * 卡片是协作包的一份原生 DOM，三端同一份；各状态的 `data-state` 与按钮的 `data-testid` 是三端对称的契约。
  */
 import { CollaborationError, type InvitationPreview } from '../model.js';
-import { button, element, iconTile, userElement, withUserContent } from './elements.js';
+import { button, element, iconTile, toned, userElement, withUserContent } from './elements.js';
 import { dateTime } from './format.js';
 import type { IconName } from './icons.js';
 import {
@@ -410,7 +410,7 @@ export function invitationPasteBox(actions: InvitationPasteActions): HTMLElement
   control.placeholder = tx('粘贴工作台管理员发来的邀请链接');
   control.dataset['testid'] = 'invite-paste';
   field.append(control);
-  const problem = element('p', '邀请链接格式错误', 'text-sm text-error');
+  const problem = toned('p', tx('邀请链接格式错误'), 'error', 'text-sm');
   problem.setAttribute('role', 'alert');
   problem.hidden = true;
   /** 解析成功就打开卡片并清空输入（链接里的令牌不在输入框里久留）；`complain` 为 true 时格式不对给出提示。 */

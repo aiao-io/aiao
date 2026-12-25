@@ -114,7 +114,7 @@ describe('改动的详情（修改页签与历史页签共用，2026-12-11）', 
     const [changed, context] = lines(detail);
     expect(changed.dataset['changed']).toBe('true');
     expect(context.dataset['changed']).toBe('false');
-    expect(context.className).toContain('text-base-content/60');
+    expect(context.className).toContain('text-base-content/70');
     expect([...context.querySelectorAll('td')].some(cell => cell.className.includes('bg-'))).toBe(false);
   });
 

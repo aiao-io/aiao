@@ -273,7 +273,7 @@ function choiceRow(task: Task, entry: NewRequestEntry, choose: (id: string) => v
     node.setAttribute('aria-disabled', 'true');
     node.setAttribute('aria-description', reason);
     node.title = reason;
-    node.classList.add('cursor-not-allowed', 'text-base-content/60');
+    node.classList.add('cursor-not-allowed', 'text-base-content/70');
     node.append(element('span', reason, 'basis-full ps-7 text-xs', true));
   } else node.addEventListener('click', () => choose(task.id));
   const item = element('li');

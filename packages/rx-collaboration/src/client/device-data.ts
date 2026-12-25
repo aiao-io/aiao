@@ -27,7 +27,7 @@ import {
   workbenchCopyUsage,
   type WorkbenchCopy
 } from './device-copy.js';
-import { alert, button, element, modal, modalActions } from './elements.js';
+import { alert, button, element, modal, modalActions, toned } from './elements.js';
 import { dateTime } from './format.js';
 import { clearOrderCopy, orderCopies, type OrderCopy } from './order-copy.js';
 import type { OrderDatabaseFactory } from './order-database.js';
@@ -231,9 +231,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
       item.append(element('span', stepLabels[step]));
       if (failed) {
         const next = step === 'preflight' ? '保存或取消未保存的输入后重试' : '关闭其他标签页后从这一项重试';
-        item.append(
-          element('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'text-error', true)
-        );
+        item.append(toned('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'error'));
         item.append(button('重试', () => removeAll(), busy, { tone: 'ghost', testid: 'device-data-retry' }));
       }
       list.append(item);

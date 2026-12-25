@@ -7,7 +7,7 @@
  * 同步可读），每条分支的未推送记录数由同步工作台内核在每次重算 ↑N 时写进它（口径同 ADMIN-US-229 的 ↑N）。「先去推送」把要切到的
  * 分支记进会话存储，再导航到「我的修改」页；内核进入工作台之后读一次即清，切到那条分支（{@link takeGotoPush}）。
  */
-import { alert, button, element, modal, modalActions } from './elements.js';
+import { alert, button, element, modal, modalActions, toned } from './elements.js';
 import { TaskLedger, type LedgerStorage } from './task-ledger.js';
 import { tx } from './translate.js';
 import { unpushedExportButton } from './unpushed-exporter.js';
@@ -116,7 +116,7 @@ export function confirmSignOut(
     );
     const reasonId = `${dialog.getAttribute('aria-labelledby') ?? 'sign-out'}-push-reason`;
     if (!online) {
-      const offline = element('p', '当前离线，不能推送；未推送的修改会在退出时删除', 'text-sm text-warning-content');
+      const offline = toned('p', tx('当前离线，不能推送；未推送的修改会在退出时删除'), 'warning', 'text-sm');
       offline.id = reasonId;
       box.append(offline);
     }

@@ -1,5 +1,7 @@
 # Supabase push receipts migration
 
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
+
 The push path of `rxdb_mutations` changed from "the whole batch succeeds or the whole batch fails" to **per-entity receipts**: when one change in a pushed batch is rejected by row-level permissions (or its target row no longer exists, or a parent entity it depends on was rejected), it no longer drags down the other changes in the same batch that could succeed. This is a **breaking change**: the remote merge result contract `RemoteMergeResult` changed shape, and custom remote adapter authors must follow; developers who only use `@aiao/rx-adapter-supabase` need no business code changes, but must upgrade the reference SQL before upgrading the client dependency, and understand the new semantics for rejected changes.
 
 ## Blast radius
@@ -24,7 +26,7 @@ export interface RemoteMergeResult {
 abstract mergeChanges(
   actions: SwitchVersionActions,
   branchId?: string,
-  changes?: IRxDBChange[]
+  changes?: IAiaoRxChange[]
 ): Promise<RemoteMergeResult | number | void>;
 ```
 
@@ -58,7 +60,7 @@ export interface RemoteChangeRejection {
 abstract mergeChanges(
   actions: SwitchVersionActions,
   branchId?: string,
-  changes?: IRxDBChange[]
+  changes?: IAiaoRxChange[]
 ): Promise<RemoteMergeResult>;
 ```
 
@@ -67,7 +69,7 @@ abstract mergeChanges(
 Migration essentials:
 
 - `changeIdMapping` is deleted; use `results`, and it goes from "may be omitted" to **required** — previously, when the remote returned nothing, the caller fell back to "no mapping" and let it pass; now an empty value is itself a contract violation.
-- `results` must cover exactly the `changes` argument passed to the call: **each source change (`IRxDBChange`) appears exactly once**, either `status: 'applied'` with `remoteId`, or `status: 'rejected'` with `rejection`. Return an empty array when no `changes` were passed.
+- `results` must cover exactly the `changes` argument passed to the call: **each source change (`IAiaoRxChange`) appears exactly once**, either `status: 'applied'` with `remoteId`, or `status: 'rejected'` with `rejection`. Return an empty array when no `changes` were passed.
 - The return type tightens from `RemoteMergeResult | number | void` to a single `Promise<RemoteMergeResult>` — old code that "returns a number as `maxChangeId`" or "returns nothing" no longer type-checks.
 
 ### The push repository now validates `results`
@@ -88,7 +90,7 @@ The push repository result gains a required field `rejected: number` (the number
 
 After a source change is rejected by the remote, the local handling **persistently marks it terminal and never re-pushes it**, instead of the old whole-batch failure that left it in the pending queue retrying forever:
 
-- The local `RxDBChange` gains two columns: `rejectedAt` (the rejection moment) and `rejection` (the rejection reason, same shape as `RemoteChangeRejection`). The two are mutually exclusive with `remoteId` — at most one of the three is non-null per change.
+- The local `AiaoRxChange` gains two columns: `rejectedAt` (the rejection moment) and `rejection` (the rejection reason, same shape as `RemoteChangeRejection`). The two are mutually exclusive with `remoteId` — at most one of the three is non-null per change.
 - The "pending push" predicate changes from "`remoteId = null`" to "`remoteId = null AND rejectedAt = null`": rejected changes are no longer picked up by the next push round, and no longer wedge queries like pending counts or expiry cleanup forever.
 - When a push commits, the rejected **entities** (not single changes — all source changes of that entity rejected in this batch, together) are aligned to the remote's current value: if the remote still has the row, the whole row is overwritten with the remote value; if the remote no longer has it, the local row is deleted. The alignment creates no new local changes and does not enter the undo stack.
 - Rejection is not permanent: the next local modification goes through the normal push flow and gets judged again; after remote permissions or data change, it can perfectly well become `applied`.
@@ -97,7 +99,7 @@ The framework side reads the latest round's rejection list through `SyncState.la
 
 ## System schema 6 → 7
 
-`RX_SYSTEM_SCHEMA_VERSION` goes from 6 to 7, corresponding exactly to the two new columns from the previous section: `RxDBChange` gains `rejectedAt` (nullable timestamp) and `rejection` (nullable JSON). Both local adapters' `migrateSystemSchema()` add the columns with the idempotent "`ADD COLUMN` only when the column does not exist" form; old rows are not backfilled (both stay `null`). This step runs automatically at `connect()` — no manual migration script; the only caveat is **do not skip minor versions when upgrading consecutively** — if you jump from a much earlier system schema version, `migrateSystemSchema()` still applies each intermediate structural change in order.
+`RX_SYSTEM_SCHEMA_VERSION` goes from 6 to 7, corresponding exactly to the two new columns from the previous section: `AiaoRxChange` gains `rejectedAt` (nullable timestamp) and `rejection` (nullable JSON). Both local adapters' `migrateSystemSchema()` add the columns with the idempotent "`ADD COLUMN` only when the column does not exist" form; old rows are not backfilled (both stay `null`). This step runs automatically at `connect()` — no manual migration script; the only caveat is **do not skip minor versions when upgrading consecutively** — if you jump from a much earlier system schema version, `migrateSystemSchema()` still applies each intermediate structural change in order.
 
 ## Upgrade order: SQL first, then the client
 
