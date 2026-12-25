@@ -90,6 +90,19 @@ describe('已知限制：新建之后挪走，原来的上级已被别人删掉�
     expect(rows).toContain(`Shelf ${history} 历史 < -`);
     await expectSettled(mine);
   });
+
+  it('已同步的书删掉、用原来的 id 重建在那个书架里再挪走：书还在，重建时写的值退回远端原来的', async () => {
+    const { mine, k, l, handOver } = await openShelves();
+    const book = await mine.create('Book', '原名', l);
+    await mine.push();
+    await mine.remove('Book', book);
+    await mine.create('Book', '新名', k, book);
+    await handOver();
+    await mine.move('Book', book, l);
+    expect(await mine.push()).toEqual({ failures: [], rejected: [`Book#${book} dependency`] });
+    expect(await serverRows(server)).toContain(`Book ${book} 原名 < ${l}`);
+    await expectSettled(mine);
+  });
 });
 
 describe('接手旧名的新行挂在别人已删的上级下面：旧名已经让出来，只拒这一行', { timeout: 60_000 }, () => {

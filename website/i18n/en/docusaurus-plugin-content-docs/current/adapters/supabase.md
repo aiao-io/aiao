@@ -838,7 +838,7 @@ A batch that cannot be ordered fails as a whole with `23505`. Nothing is written
 
 - Several rows swap unique values.
 - A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it. `@aiao/rx-plugin-sync` pushes these steps in separate requests, so this only happens when all of them, including the move, were written in one local transaction.
-- With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name.
+- With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name. The same happens when a row in the batch takes over an old name and another column filled in later points to a row someone else deleted: the whole batch fails, not just that row.
 - There is a real duplicate.
 
 For the first three, give every row that takes over a unique value (the rows being swapped, the new parent, the row waiting for the old name) a temporary value and push, then set the final values and push again. A push only looks at the final state of each record, so setting the final values before that first push changes nothing. For a real duplicate, change the duplicated value and push again.
