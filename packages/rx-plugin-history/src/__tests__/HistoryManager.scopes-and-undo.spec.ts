@@ -6,6 +6,9 @@ import {
   AiaoRxSync,
   createEntitySyncResolver,
   Entity,
+  ENTITY_LOCAL_CREATE_EVENT,
+  ENTITY_LOCAL_REMOVE_EVENT,
+  ENTITY_LOCAL_UPDATE_EVENT,
   EntityBase,
   type EntityType,
   getAiaoRxChangeKey,
@@ -19,8 +22,8 @@ import {
   type UUID,
   WorktreeTableSet
 } from '@aiao/rx';
-import { BehaviorSubject, EMPTY, firstValueFrom, Observable, of, throwError } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BehaviorSubject, firstValueFrom, Observable, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { convertChangesToHistories } from '../history-item-builder.js';
 import { filterUndoableHistories, HistoryManager } from '../HistoryManager.js';
 import { AiaoRxCrossScopeTransactionError } from '../scope-selection.js';
@@ -61,6 +64,8 @@ type Harness = {
   branchFind: ReturnType<typeof vi.fn>;
   branchFindOne: ReturnType<typeof vi.fn>;
   changeFind: ReturnType<typeof vi.fn>;
+  /** 派变更表的写入事件，负载缺省就是变更元事件 */
+  changeLogWritten: (type: string, ...entities: Record<string, unknown>[]) => void;
   connected$: BehaviorSubject<boolean>;
   getCurrentBranch: ReturnType<typeof vi.fn>;
   getLocalRepositories: ReturnType<typeof vi.fn<() => Promise<unknown>>>;
@@ -78,8 +83,8 @@ type Harness = {
 const activeBranch = { id: 'main', activated: true } as AiaoRxBranch;
 const firstConnectedAt = new Date('2026-07-10T08:00:00.000Z');
 const managers = new Set<HistoryManager>();
-let findAllMock: ReturnType<typeof vi.fn>;
-let countMock: ReturnType<typeof vi.fn>;
+let findAllMock: Mock<(query: unknown) => Observable<AiaoRxChange[]>>;
+let countMock: Mock<(query: { groupBy?: string[] }) => Observable<number>>;
 
 const deferred = <T>(): Deferred<T> => {
   let resolve!: Deferred<T>['resolve'];
@@ -117,7 +122,7 @@ const asQuery = (value: unknown): QueryOptions => value as QueryOptions;
 /** 待推数分两次数（`countAiaoRxChangeRecords`），两次查询外层都是「那批待推变更 AND transactionId 条件」 */
 const pendingOf = (value: unknown): QueryRule => asQuery(value).where.rules[0];
 
-/** 分组计数给事务数，普通计数给不在事务里的变更数；订阅自己那次触发查询也走普通计数 */
+/** 分组计数给事务数，普通计数给不在事务里的变更数 */
 const recordCounts =
   (standalone: number, transactions: number) =>
   (options: { groupBy?: string[] }): Observable<number> =>
@@ -174,22 +179,31 @@ const createHarness = (
   const switchBranch = vi.fn().mockResolvedValue(undefined);
   const getAiaoRxChangeSequence = vi.fn().mockResolvedValue(100);
   const getCurrentBranch = vi.fn().mockResolvedValue(activeBranch);
-  const listeners = new Map<string, () => void>();
-  const addEventListener = vi.fn((type: string, listener: () => void) => {
+  const listeners = new Map<string, (event?: unknown) => void>();
+  const addEventListener = vi.fn((type: string, listener: (event?: unknown) => void) => {
     listeners.set(type, listener);
   });
-  const removeEventListener = vi.fn((type: string, listener: () => void) => {
+  const removeEventListener = vi.fn((type: string, listener: (event?: unknown) => void) => {
     if (listeners.get(type) === listener) listeners.delete(type);
   });
   // findAll 是子分支分叉点的活查询（US-315）：默认没有子分支
   const branchRepository = { find: branchFind, findOne: branchFindOne, findAll: vi.fn(() => of([])) };
-  const changeRepository = { count: countMock, find: changeFind, findAll: findAllMock };
+  const changeRepository = { find: changeFind, findAll: findAllMock };
   const adapter = { getAiaoRxChangeSequence, switchBranch };
   const getLocalRepositories = vi
     .fn<() => Promise<unknown>>()
     .mockResolvedValue({ adapter, branchRepository, changeRepository });
   const syncRepository = { find: syncFind };
-  const localAdapterGetRepository = vi.fn((entity: unknown) => (entity === AiaoRxSync ? syncRepository : null));
+  // 待推数与待推清单直接查本地库的变更表，不经活查询
+  const localChangeRepository = {
+    count: (query: { groupBy?: string[] }) => firstValueFrom(countMock(query)),
+    find: (query: unknown) => firstValueFrom(findAllMock(query))
+  };
+  const localAdapterGetRepository = vi.fn((entity: unknown) => {
+    if (entity === AiaoRxSync) return syncRepository;
+    if (entity === AiaoRxChange) return localChangeRepository;
+    return null;
+  });
   const localAdapter = { getRepository: localAdapterGetRepository };
   const getRepository = vi.fn((entity: unknown) => {
     if (entity === AiaoRxBranch) return branchRepository;
@@ -228,12 +242,18 @@ const createHarness = (
     if (!listener) throw new Error('repository sync listener missing');
     listener();
   };
+  const changeLogWritten: Harness['changeLogWritten'] = (type, ...entities) => {
+    const listener = listeners.get(type);
+    if (!listener) throw new Error(`${type} listener missing`);
+    listener({ type, entities: entities.map(entity => ({ namespace: 'rx', entity: 'AiaoRxChange', ...entity })) });
+  };
   return {
     activeBranch$,
     addEventListener,
     branchFind,
     branchFindOne,
     changeFind,
+    changeLogWritten,
     connected$,
     getCurrentBranch,
     getLocalRepositories,
@@ -250,8 +270,8 @@ const createHarness = (
 };
 
 beforeEach(() => {
-  findAllMock = vi.fn().mockReturnValue(of([]));
-  countMock = vi.fn().mockReturnValue(of(0));
+  findAllMock = vi.fn(() => of([]));
+  countMock = vi.fn(() => of(0));
 });
 
 afterEach(() => {
@@ -357,7 +377,6 @@ describe('历史流、作用域与撤销重做执行', () => {
     });
 
     it('returns no undo histories when there is no active branch', async () => {
-      countMock.mockReturnValue(EMPTY);
       findAllMock.mockReturnValue(of([createChange(1)]));
       const harness = createHarness({ firstConnectedAt });
       // 活跃分支流连上之后才查：undo session 跟随、待推数、历史流三条常驻订阅先各查一次（都得拿到分支，
@@ -379,9 +398,9 @@ describe('历史流、作用域与撤销重做执行', () => {
       ['Error', new Error('sync lookup failed')],
       ['non-Error', 'sync lookup failed']
     ])('normalizes %s failures through errors$', async (_label, failure) => {
-      countMock.mockReturnValue(EMPTY);
       findAllMock.mockReturnValue(of([createChange(1)]));
-      const harness = createHarness({ firstConnectedAt });
+      // 没有可推送的仓库：待推数不查同步记录，报出来的只有可撤销列表这一次失败
+      const harness = createHarness({ firstConnectedAt, entities: [LocalOnlyNote] });
       harness.syncFind.mockRejectedValue(failure);
       const errors: Error[] = [];
       harness.historyManager.errors$.subscribe(error => errors.push(error));
@@ -1431,7 +1450,6 @@ describe('历史流、作用域与撤销重做执行', () => {
       const fast = deferred<AiaoRxSync[]>();
       // 每次刷新数两次（不在事务里的变更、事务），两次相加才是那次刷新的结果
       countMock
-        .mockReturnValueOnce(of(0)) // 订阅自身那次
         .mockReturnValueOnce(of(42)) // 后发起的那次刷新：不在事务里的变更
         .mockReturnValueOnce(of(0)) // 后发起的那次刷新：事务
         .mockReturnValue(of(7)); // 先发起、后落地的那次
@@ -1460,7 +1478,7 @@ describe('历史流、作用域与撤销重做执行', () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const slow = deferred<AiaoRxSync[]>();
       const fast = deferred<AiaoRxSync[]>();
-      countMock.mockReturnValueOnce(of(0)).mockImplementation(recordCounts(0, 11));
+      countMock.mockImplementation(recordCounts(0, 11));
       const harness = createHarness({ entities: [User] });
       harness.syncFind.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise);
 
@@ -1483,7 +1501,7 @@ describe('历史流、作用域与撤销重做执行', () => {
       await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(11);
     });
 
-    it('把变更计数查询的失败推到 errors$，而不是无声吞掉', async () => {
+    it('把变更计数查询的失败推到 errors$，而不是无声吞掉，计数归零', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const failure = new Error('count query exploded');
       countMock.mockReturnValue(throwError(() => failure));
@@ -1493,49 +1511,139 @@ describe('历史流、作用域与撤销重做执行', () => {
       harness.historyManager.errors$.subscribe(error => seen.push(error));
 
       harness.connected$.next(true);
-      await Promise.resolve();
-      await Promise.resolve();
 
-      // 从前是 `catchError(() => EMPTY)`：外层 subscribe 的 error 回调永远等不到，
-      // 于是本地变更计数悄悄停在旧值，UI 上「有 N 条待推送」再也不动，没有任何人知道
-      expect(seen).toEqual([failure]);
+      await vi.waitFor(() => expect(seen).toEqual([failure]));
       expect(consoleError).toHaveBeenCalled();
-    });
-
-    it('计数查询失败后整条流仍然活着：下一次分支发射照常重算', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      countMock.mockReturnValueOnce(throwError(() => new Error('transient count failure')));
-      countMock.mockReturnValue(of(7));
-      const harness = createHarness();
-
-      harness.connected$.next(true);
-      await Promise.resolve();
-      await Promise.resolve();
-
-      // 报错必须**降级**而不是终结：一次瞬时查询失败不该让计数流永久停摆。
-      // 这也是内层 catchError 不能删、只能改成「报了再 EMPTY」的原因。
-      harness.activeBranch$.next({ ...activeBranch, id: 'main' } as AiaoRxBranch);
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(countMock.mock.calls.length).toBeGreaterThan(1);
-    });
-
-    it('suppresses listener query failures without starting a refresh', async () => {
-      countMock.mockReturnValue(throwError(() => new Error('listener count failed')));
-      const harness = createHarness();
-
-      harness.connected$.next(true);
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(harness.syncFind).not.toHaveBeenCalled();
       await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(0);
+    });
+
+    // 一次瞬时查询失败不该让计数永久停摆
+    it('计数查询失败之后，下一次写入照常重算', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      countMock.mockReturnValue(throwError(() => new Error('transient count failure')));
+      const harness = createHarness();
+      const failed = vi.fn();
+      harness.historyManager.errors$.subscribe(failed);
+      harness.connected$.next(true);
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+
+      countMock.mockImplementation(recordCounts(0, 7));
+      harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, { patch: { remoteId: null }, inversePatch: null });
+
+      await vi.waitFor(async () => {
+        await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(7);
+      });
+    });
+
+    describe('变更表有写入就重算', () => {
+      /** 比重算的间隔长：等这么久还没重算，就是不会算了 */
+      const RECOUNT_WINDOW = 300;
+      const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+      const written = { patch: { remoteId: null }, inversePatch: null };
+
+      const connectWith = async (count: number) => {
+        countMock.mockImplementation(recordCounts(0, count));
+        const harness = createHarness({ entities: [User] });
+        harness.connected$.next(true);
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(count);
+        });
+        harness.syncFind.mockClear();
+        return harness;
+      };
+
+      it.each([
+        ['新建', ENTITY_LOCAL_CREATE_EVENT, { patch: { remoteId: null }, inversePatch: null }],
+        ['新建，负载只有 id', ENTITY_LOCAL_CREATE_EVENT, { patch: { id: 5 }, inversePatch: null }],
+        ['推送回执', ENTITY_LOCAL_UPDATE_EVENT, { patch: { remoteId: 9 }, inversePatch: { remoteId: null } }],
+        ['推送回执，没带旧值', ENTITY_LOCAL_UPDATE_EVENT, { patch: { remoteId: 9 }, inversePatch: null }],
+        ['清理', ENTITY_LOCAL_REMOVE_EVENT, { patch: null, inversePatch: { remoteId: null } }]
+      ])('%s：重算一次', async (_label, type, entity) => {
+        const harness = await connectWith(1);
+
+        countMock.mockImplementation(recordCounts(0, 3));
+        harness.changeLogWritten(type, entity);
+
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(3);
+        });
+        expect(harness.syncFind).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['拉取写进来的变更，自带远端 id', { patch: { remoteId: 9 }, inversePatch: null }],
+        ['业务实体自己的事件', { namespace: 'public', entity: 'User', patch: { id: 'u1' }, inversePatch: null }]
+      ])('%s：不重算', async (_label, entity) => {
+        const harness = await connectWith(1);
+
+        harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, entity);
+        await wait(RECOUNT_WINDOW);
+
+        expect(harness.syncFind).not.toHaveBeenCalled();
+      });
+
+      it('重算途中来了多次写入：结束后只补一遍，读到的是最后的数', async () => {
+        const harness = await connectWith(1);
+        const first = deferred<AiaoRxSync[]>();
+        harness.syncFind.mockReturnValueOnce(first.promise);
+
+        harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, written);
+        await vi.waitFor(() => expect(harness.syncFind).toHaveBeenCalledTimes(1));
+        for (let index = 0; index < 5; index++) harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, written);
+        countMock.mockImplementation(recordCounts(0, 6));
+        first.resolve([]);
+
+        await vi.waitFor(() => expect(harness.syncFind).toHaveBeenCalledTimes(2));
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(6);
+        });
+        await wait(RECOUNT_WINDOW);
+        expect(harness.syncFind).toHaveBeenCalledTimes(2);
+      });
+
+      it('连着写：不跟着每条重算，不和写入抢连接；停下来之后读到的是最后的数', async () => {
+        const harness = await connectWith(1);
+        const startedAt = performance.now();
+        for (let index = 0; index < 40; index++) {
+          harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, written);
+          await wait(5);
+        }
+        // 至多每 100 毫秒一次；机器慢时写得久，次数跟着放宽
+        const recountsWhileWriting = harness.syncFind.mock.calls.length;
+        expect(recountsWhileWriting).toBeLessThanOrEqual(Math.floor((performance.now() - startedAt) / 100));
+
+        countMock.mockImplementation(recordCounts(0, 41));
+        harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, written);
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(41);
+        });
+      });
+
+      it('一直在写：待推数不等写完才动', async () => {
+        const harness = await connectWith(1);
+        countMock.mockImplementation(recordCounts(0, 9));
+        const writing = setInterval(() => harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, written), 10);
+        try {
+          await vi.waitFor(async () => {
+            await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(9);
+          });
+        } finally {
+          clearInterval(writing);
+        }
+      });
+
+      it('写完马上销毁：排着的重算不再执行', async () => {
+        const harness = await connectWith(1);
+        harness.changeLogWritten(ENTITY_LOCAL_CREATE_EVENT, written);
+        harness.historyManager.destroy();
+        await wait(RECOUNT_WINDOW);
+
+        expect(harness.syncFind).not.toHaveBeenCalled();
+      });
     });
 
     it('reports ordinary refresh failures and resets the count', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      countMock.mockReturnValueOnce(of(0));
       const harness = createHarness();
       harness.syncFind.mockRejectedValue(new Error('count refresh failed'));
 
@@ -1552,7 +1660,6 @@ describe('历史流、作用域与撤销重做执行', () => {
 
     it('normalizes ordinary refresh failures through errors$', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      countMock.mockReturnValueOnce(of(0));
       const harness = createHarness();
       const reported: Error[] = [];
       harness.historyManager.errors$.subscribe(error => reported.push(error));
@@ -1567,7 +1674,6 @@ describe('历史流、作用域与撤销重做执行', () => {
 
     it('suppresses adapter shutdown failures while still resetting the count', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      countMock.mockReturnValueOnce(of(0));
       const harness = createHarness();
       const reported: Error[] = [];
       harness.historyManager.errors$.subscribe(error => reported.push(error));
@@ -1584,7 +1690,6 @@ describe('历史流、作用域与撤销重做执行', () => {
 
     it('suppresses an in-flight ordinary failure after destroy', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      countMock.mockReturnValueOnce(of(0));
       const harness = createHarness();
       const syncResult = deferred<AiaoRxSync[]>();
       harness.syncFind.mockReturnValue(syncResult.promise);
@@ -1613,25 +1718,23 @@ describe('历史流、作用域与撤销重做执行', () => {
   });
 
   describe('destroy', () => {
-    it('unsubscribes listeners, removes the sync handler and completes errors$', async () => {
-      const subscriptionTeardown = vi.fn();
-      countMock.mockReturnValue(
-        new Observable<number>(subscriber => {
-          subscriber.next(0);
-          return subscriptionTeardown;
-        })
-      );
+    it('removes every event listener it added and completes errors$', () => {
       const harness = createHarness();
       const completed = vi.fn();
       harness.historyManager.errors$.subscribe({ complete: completed });
-      harness.connected$.next(true);
-      await vi.waitFor(() => expect(countMock).toHaveBeenCalled());
-      const listener = harness.addEventListener.mock.calls[0][1];
+      const added = harness.addEventListener.mock.calls;
+      expect(added.map(([type]) => type)).toEqual(
+        expect.arrayContaining([
+          ENTITY_LOCAL_CREATE_EVENT,
+          ENTITY_LOCAL_UPDATE_EVENT,
+          ENTITY_LOCAL_REMOVE_EVENT,
+          REPOSITORY_SYNC_COMPLETE_EVENT
+        ])
+      );
 
       harness.historyManager.destroy();
 
-      expect(subscriptionTeardown).toHaveBeenCalled();
-      expect(harness.removeEventListener).toHaveBeenCalledWith(REPOSITORY_SYNC_COMPLETE_EVENT, listener);
+      for (const [type, listener] of added) expect(harness.removeEventListener).toHaveBeenCalledWith(type, listener);
       expect(completed).toHaveBeenCalled();
     });
   });

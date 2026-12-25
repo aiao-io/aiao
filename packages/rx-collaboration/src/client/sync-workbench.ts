@@ -51,7 +51,7 @@ import {
 import { draftKey } from './conflict-plan.js';
 import { openConflictDialog } from './conflict-view.js';
 import { CollaborationController, updateFeature, type MergeLanding } from './controller.js';
-import { readableError } from './error-text.js';
+import { readableError, type ReadableError } from './error-text.js';
 import { personName, versionLabel, type VersionLabel } from './format.js';
 import {
   dismissedHints,
@@ -65,7 +65,14 @@ import {
 } from './hints.js';
 import { notifyWorkbenchLeaver, registerWorkbenchLeaver } from './leave-workbench-entry.js';
 import { startLeave } from './leave-workbench.js';
-import { localCopyActionBlocked, localCopyState, mergeLocalCopyItem, readCountedParts } from './local-copy-repair.js';
+import {
+  localCopyActionBlocked,
+  localCopyError,
+  localCopyOf,
+  localCopyState,
+  mergeLocalCopyItem,
+  readCountedParts
+} from './local-copy-repair.js';
 import { mergedItems, mergedNotices, type MergedMovePlan } from './merged-branch.js';
 import { readPendingChanges } from './my-changes-data.js';
 import { commandName, operationIdOf, uncertainItem } from './pending-requests.js';
@@ -1201,7 +1208,8 @@ export class SyncWorkbench {
     if (!branchId) throw new CollaborationError('invalid', '不支持的操作');
     if (action === attentionActions['move-resolve'].id) return this.#moveResolved(controller, item, branchId);
     if (action === 'move') {
-      const outcome = await controller.moveMerged(branchId);
+      // 搬的时候要切到这条分支、搬完再切回来，中途不能被自动清理抢了锁或清掉要切回来的那条
+      const outcome = await this.branchManagement(controller).uninterrupted(() => controller.moveMerged(branchId));
       return outcome.state === 'moved' ?
           tx('已把 {v0} 项修改搬到分支「{v1}」', { v0: outcome.count, v1: outcome.name })
         : tx('修改与主干新版本不一致，没有搬；需要处理里写明了是哪几项');
@@ -1594,7 +1602,8 @@ export class SyncWorkbench {
     if (!controller || this.#state.pullDisabledReason || !(await this.#saved(controller))) return;
     const work = async (): Promise<RoundOutcome> => {
       await controller.refresh(true);
-      const summary = await controller.pullMain();
+      // 停在已合并的分支上时，落地之后会接着搬到新分支：同样等它做完才自动清理
+      const summary = await this.branchManagement(controller).uninterrupted(() => controller.pullMain());
       await this.#followBranch(controller);
       const landed = summary.versions.length;
       const message = landed ? tx('已拉取 {v0} 个主干版本', { v0: landed }) : tx('已是最新');
@@ -1728,7 +1737,12 @@ export class SyncWorkbench {
         : {
             command,
             kind: 'failure',
-            message: failureMessage(command, error, command === 'push' ? controller.uploadProgress : null),
+            message: failureMessage(
+              command,
+              readableError(error, controller.schema()),
+              reloadNeeded(error),
+              command === 'push' ? controller.uploadProgress : null
+            ),
             branchHead: null
           };
     } finally {
@@ -2434,27 +2448,47 @@ export class SyncWorkbench {
    * 的副作用，修改、版本与计数不变。分支取本机记录里记着未推送修改的那些，加上当前分支（↑N 现算）。读完之前不自动清理已在别处删除的分支：
    * 原位置可能就是其中一条（{@link BranchManagement.uninterrupted}）。
    *
+   * 当前分支先读：它的本机副本损坏时整次失败，切走就回不来了。别的分支损坏、切不过去或读不出来时跳过它，写明是哪几条没有导出，并照平常登记
+   * 「本机副本需要修复」（ADMIN-US-236）。
+   *
    * @returns 导出的分支条数；没有可导出的修改时为 0、不下载
    */
   async #exportAll(controller: CollaborationController): Promise<number> {
     const user = controller.user;
     demand(user && controller.workspace, 'locked', '先进入工作台');
     const origin = controller.task?.context.taskId ?? null;
-    const taskIds = new Set(unpushedBranches(this.#deps.storage, user.id).map(branch => branch.taskId));
-    if (origin && this.#pushable) taskIds.add(origin);
+    const noted = new Map(unpushedBranches(this.#deps.storage, user.id).map(branch => [branch.taskId, branch.name]));
+    const taskIds = new Set([...(origin && (this.#pushable || noted.has(origin)) ? [origin] : []), ...noted.keys()]);
     const branches: ExportBranch[] = [];
+    const damaged: string[] = [];
+    /** 本机副本损坏、切不过去或读不出来的那条跳过；当前分支自己的、和别的原因的照常失败。 */
+    const skip = async (taskId: string, error: unknown): Promise<void> => {
+      const fault = localCopyOf(error);
+      if (fault?.subkind !== 'reload') throw error;
+      if (taskId === origin) throw localCopyError(fault);
+      await controller.failure(error);
+      damaged.push(noted.get(taskId) || tx('主干'));
+    };
+    const read = async (taskId: string): Promise<void> => {
+      if (controller.task?.context.taskId !== taskId) await controller.switchBranch(taskId);
+      const rows = (await readPendingChanges(controller))?.rows ?? [];
+      if (rows.length) branches.push({ name: controller.task?.name ?? '', rows });
+    };
     await this.branchManagement(controller).uninterrupted(async () => {
       try {
-        for (const taskId of taskIds) {
-          if (controller.task?.context.taskId !== taskId) await controller.switchBranch(taskId);
-          const rows = (await readPendingChanges(controller))?.rows ?? [];
-          if (rows.length) branches.push({ name: controller.task?.name ?? '', rows });
-        }
+        for (const taskId of taskIds) await read(taskId).catch((error: unknown) => skip(taskId, error));
       } finally {
         if ((controller.task?.context.taskId ?? null) !== origin) await controller.switchBranch(origin);
       }
     });
     if (branches.length) (this.#deps.download ?? downloadUnpushed)(branches, controller.schema());
+    if (damaged.length)
+      controller.notify(
+        tx('分支「{v0}」没有导出：它的本机副本已损坏，读不出来。先修复本机副本，再导出一次', {
+          v0: damaged.join(tx('、'))
+        }),
+        'warning'
+      );
     return branches.length;
   }
 
@@ -2684,10 +2718,10 @@ function uploadProgressOf(
  */
 function failureMessage(
   command: SyncCommand,
-  error: unknown,
-  progress: { readonly done: number; readonly total: number } | null = null
+  { code, message }: ReadableError,
+  reload: boolean,
+  progress: { readonly done: number; readonly total: number } | null
 ): string {
-  const { code, message } = readableError(error);
   const reason = tx(message);
   // 分批推送到一半停下（ADMIN-US-229 AC#7）：写明已推送几批、还剩几批，已上传的批次不重复上传。后面的版本里有云端收不下的内容（过长的字段是
   // `limit`，存不下的字符与过长的说明是 `invalid`）时与联网无关：再推送时先把剩下的放回待推送的清单
@@ -2701,10 +2735,13 @@ function failureMessage(
     );
   }
   // 本机拒绝导入（ADMIN-US-230 AC#7，ADMIN-US-236）：拉取停用到修复为止，不写「再拉取一次」；修改与推送不受影响
-  if (command === 'pull' && reloadNeeded(error))
+  if (command === 'pull' && reload)
     return tx('拉取已停止：{v0}。修改都在此设备，仍可继续编辑与推送；在「我的修改」页的需要处理里修复本机副本', {
       v0: reason
     });
+  // 要写进本机的内容里有重复：原因里已写明再试没有用与下一步
+  if (code === 'duplicate')
+    return command === 'pull' ? tx('拉取没有完成：{v0}', { v0: reason }) : tx('没有完成：{v0}', { v0: reason });
   if (command === 'pull') return tx('拉取没有完成：{v0}。可以再拉取一次', { v0: reason });
   if (command === 'check') return tx('检查更新没有完成：{v0}。可以再检查一次', { v0: reason });
   if (code === 'limit') return reason;

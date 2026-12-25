@@ -16,10 +16,10 @@ import {
 } from './app-support.js';
 
 /**
- * 执行 `navigate` 期间开始播放的页面切换动画名（`admin-fade*`）：监听放在捕获阶段的 `animationstart` 上，
+ * 执行 `navigate`，交回一个读取函数：从那时起开始播放过的页面切换动画名（`admin-fade*`）。监听放在捕获阶段的 `animationstart` 上，
  * 比在固定时刻采样 `getAnimations()` 稳——动画只有 240ms。
  */
-async function pageAnimationsDuring(page: Page, navigate: () => Promise<unknown>): Promise<string[]> {
+async function recordPageAnimations(page: Page, navigate: () => Promise<unknown>): Promise<() => Promise<string[]>> {
   await page.evaluate(() => {
     const holder = window as unknown as { __started?: string[] };
     const started = holder.__started ?? [];
@@ -30,10 +30,10 @@ async function pageAnimationsDuring(page: Page, navigate: () => Promise<unknown>
     started.length = 0;
   });
   await navigate();
-  await page.waitForTimeout(500);
-  return page.evaluate(() =>
-    ((window as unknown as { __started: string[] }).__started ?? []).filter(name => name.startsWith('admin-fade'))
-  );
+  return () =>
+    page.evaluate(() =>
+      ((window as unknown as { __started: string[] }).__started ?? []).filter(name => name.startsWith('admin-fade'))
+    );
 }
 
 /**
@@ -327,8 +327,8 @@ test.describe('后台外壳：偏好抽屉', () => {
     await card('fade-scale').click();
     await expect(page.locator('html')).toHaveAttribute('data-transition', 'fade-scale');
     await page.keyboard.press('Escape');
-    const scaled = await pageAnimationsDuring(page, () => page.getByTestId('space-dashboard').first().click());
-    expect(scaled).toContain('admin-fade-scale');
+    const scaled = await recordPageAnimations(page, () => page.getByTestId('space-dashboard').first().click());
+    await expect.poll(scaled).toContain('admin-fade-scale');
 
     // 无动画：偏好落盘，切页没有任何页面切换动画
     const again = await openPreferences(page);
@@ -338,7 +338,10 @@ test.describe('后台外壳：偏好抽屉', () => {
     await expect(page.locator('html')).toHaveAttribute('data-transition', 'none');
     await expectStoredPreferences(page, { transition: { name: 'none' } });
     await page.keyboard.press('Escape');
-    expect(await pageAnimationsDuring(page, () => page.goBack())).toEqual([]);
+    const none = await recordPageAnimations(page, () => page.goBack());
+    // 断言的是「一段时间内无事发生」，只能等一段固定的时间
+    await page.waitForTimeout(500);
+    expect(await none()).toEqual([]);
   });
 
   test('导入偏好：粘贴 JSON 应用；非法内容给出错误且不改动', async ({ page, workbench }) => {

@@ -135,7 +135,11 @@ done
 - `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：撤销之后再保存、这次保存没写进持久存储时，重做栈照样清空；库里的作废标记等能写入之后再补。
 - `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：`mergeBranch({ deleteSource: true })` 已经删掉源分支、只是没写进持久存储时，结果是 `sourceDeleted: true` 并带着 `sourceDeleteError`。以前有 `sourceDeleteError` 就表示没删成；现在删没删成只看 `sourceDeleted`。
 - `@aiao/rx-plugin-history`：合并成功之后，`MergeBranchCommitEvent` 的监听器抛错时，不再补派 `MergeBranchFailedEvent`。错误仍从 `mergeBranch()` 抛出，但合并已经生效，不要再合一次。各后端都一样。
+- `@aiao/rx-plugin-history`：推送刚完成就又改一条时，待推数 `pushableCount$` 与待推清单 `pushableHistories$` 会及时刷新；以前会停在旧值，靠它们启用的推送按钮一直禁用，修改本身没有丢。
 - `@aiao/rx-plugin-sync`：在分支上拉取时，两次读取之间提交的祖先分支变更不再漏掉。`0.0.30`、`0.0.31` 有这个问题，已经漏掉的变更升级后不会自动补回。请求数的变化只涉及逐分支读取的拉取：`pullRepository()`、按条件同步的实体、按分区增量拉取、装了工作树插件时第一次切到只拉过元数据的远端分支，以及没有实现 `pullChangesBatch()` 的自定义适配器。它们在分支上拉到新变更时，每个仓库（或分区）每取一页至多发 `2 × 分支数 - 1` 个请求，以前是分支数，分支数含当前分支与它的各级上级分支；在 `main` 上，或没有新变更时不变。用 Supabase 适配器整库 `pull()` 时，其余实体仍合在批量请求里，不受影响。自定义远端适配器的 `pullChangesBatch` 如果按分支拆成几次请求，要自己补上几次读取之间的提交；同步的读请求要走主库（[评审记录](reviews/rx-plugin-sync/RV-01a2a71c4c817766920574732d952511-ancestor-pull-snapshot.md)）。
+- `@aiao/rx-plugin-sync`（修复本地数据出错）：在新建的分支上第一次拉取，接着父分支当时的进度拉，不再把全部变更从头重拉。以前重拉会造成三种错，`0.0.30`、`0.0.31` 都有，没启用工作树的项目也会遇到前两种：本机改过、已经推送的值，被别人更早的值盖回去；远端已经删掉的记录留在本地；启用了工作树的，已提交的记录又记成新增，之后重放报 `WorkingTreeReplayCorruptionError`。错的只是这台设备的数据，不会推送到远端。
+- 同上，升级之后：旧版本建好、还没拉取过的分支，下一次拉取时自动接上进度，在上面推送过的也一样。已经在新分支上拉取过、数据已经错了的，不会自动恢复，在那条分支上也不要提交或放弃那些多出来的「新增」：放弃会删掉本来就有的记录。先推送没推的改动，再换一个新库重新拉取；本地的提交历史不会带过去。
+- 同上：建分支时会为每个可拉取的实体写一条同步记录，新分支的待拉数从父分支的进度算起，不再显示全部历史。新分支第一次拉取前多一次远端请求，核对别的设备有没有更早往这条分支推过；有就从那条变更起拉，自己推过的不算。按分区同步的实体不在这次修复里，新分支第一次拉取仍从快照开始。
 - `@aiao/rx`、`@aiao/rx-plugin-sync`：认得 0.0.29 写下的身份摘要，原主人重新打得开自己的旧库；`0.0.30`、`0.0.31` 会拒绝原主人，要升级到下一版才解除。按身份算库名的应用还要自己改：先用新增的 `getLegacyAiaoRxIdentityDatabaseName` 找旧库，两个库都在时先推完新库再切回旧名字；「从此设备移除此账户数据」要把旧名字的库也列进去（[迁移文档](../website/docs/migration/persisted-identifiers.md)、[评审记录](reviews/rx/RV-01a2a75076f57e09bb6029db9d3f0db7-identity-digest-domain-renamed.md)）。
 - `@aiao/rx`：恢复备份也认得 0.0.29 的身份摘要。声明了 `identity` 的应用，`0.0.30`、`0.0.31` 会以 `incompatible_archive`（`details.field` 为 `identity`）拒绝自己在 0.0.29 导出的归档；升级后原主人可以恢复，别的身份仍被拒。
 - `@aiao/rx`、`@aiao/rx-plugin-sync`：自动生成的 `rx.context.clientId` 每次重新连接本地库都会换新，要用时现读，不要存下来；同一页面里清库后再连接，不用再刷新页面。应用自己指定的不会被改动，删库后要在重新连接之前换一个没用过的。重新连接（或刷新页面）之后，已经推上去但没收到回执的那一批会再推一次：重新连接后用 `sync()` 先拉后推，不要直接 `push()`。
@@ -154,6 +158,7 @@ done
 - `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource.view` 改为可选，不给时行内没有查看入口。它返回 Promise 时，列表把 Promise 完成当作详情已关闭，用键盘打开的会把焦点放回原行；以前忽略返回值。打开后就完成的异步函数不要直接返回它的 Promise（如 `router.navigate()`），改成不返回值。自己直接调用 `source.view(id)` 的代码要先判断有没有，直接调用 `source.formatters[字段](值)` 的要补上整行作第二个参数。
 - `@aiao/rx-model-angular` 的 `EntityListComponent` 与 `@aiao/rx-model-vue` 的 `EntityList`：去掉公开成员 `pendingErrorCount`，改用 `pendingHint`，它直接给出「确定」不可用的说明文字。
 - 三个框架绑定包的 `EntityList`（修复）：不分组时行序号不再全部是 0；没有操作列的列表（如多对多选择）不再冻结最后一列；一条没填好的筛选条件只算一处，以前可能算成两处。`@aiao/rx-model-react`：拖动行重排后，保存期间表格不再闪回旧顺序。
+- 三个框架绑定包的 `EntityList`（修复多存数据）：在详情里新建父记录时，加进来又移除的子记录，保存父记录后不再进库。以前移除只从列表里去掉，一对多的那条仍会存成父记录的子记录，多对多的仍会关联上。多对多移除的是已有记录时，只解除关联，记录本身不动。以前多存进去的不会自动清掉。
 - `@aiao/rx-model`、`@aiao/rx-plugin-sync`、`@aiao/rx-plugin-team`（修复）：Angular 开发构建（不压缩）里，用到 `EntityList` 的页面，以及同步或团队插件与日期控件打进同一个包的页面，不再报 `_a` 已声明而白屏。包里的顶层名字不再改短，文件略大，应用自己压缩后不受影响。
 - `@aiao/rx-model` 与三个框架绑定包（新增，都可选）：`QueryBuilder` 的 `flat`（只用「且」连接、不分组，同一字段的同一操作符只能用一次），控制器对应 `setFlat()`；字段可用 `operators` 限定操作符，用 `enumLabels` 给枚举值显示名。
 - 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在各个相关字段旁。只涉及一个能改的字段时聚焦它；一条约束涉及几个能改的字段（如联合唯一）、问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点；保存期间切到关系页签的，只有一个字段出错也出摘要（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
@@ -171,7 +176,7 @@ done
 - `@aiao/rx-model` 的 `EntityFormController`：`setData()` 与 `setEntity()` 改为返回是否真的重置了，以前没有返回值。在 React 里写成 `useEffect(() => form.setData(data), [data])` 的，要给函数体加花括号，否则类型检查不通过，布尔返回值还会被当成清理函数。
 - `@aiao/rx-model`：`EntityFormSnapshot` 多了必填的 `visibleErrors`，`EntityDetailSnapshot` 多了必填的 `saveFailure`、`issues`、`summaryVisible`；`EntityFormEvent` 多了 `visibilityChanged`、`focusRequested`、`submitRejected` 三种，`reset` 的 `reason` 是必填。自己构造这些对象的测试替身要补上，穷举事件类型的代码要补分支。
 - `@aiao/rx-model`：新增 20 条文案（保存失败、平铺筛选、列表取数），`detail.uniqueFieldConflict` 的措辞也改了。自己提供翻译目录的应用要补上，没补的显示中文。自己实现 `ModelI18n` 的，`resolve()` 请一并返回命中目录的 `locale`，否则一句话里的多个字段名按中文连接。
-- `@aiao/rx-model`：用 esbuild 分包的应用（如 Angular 生产构建），首屏从根入口只取文案等轻量符号时，不再带上 VTable 与表格编辑器；`0.0.31` 及之前会把整个包并进首屏。产物改为每个源模块一个文件，`@aiao/utils`、`clsx`、`uuid` 不再打进产物，由包管理器按已有的依赖声明安装；公开导出与类型不变。不要引用 `dist/` 里的文件路径，它们不是公开入口。三个框架绑定包的产物没有改，首屏从它们的根入口取任何符号仍会带上 VTable，要改从各自的 `/headless` 引用。
+- `@aiao/rx-model`：用 esbuild 分包的应用（如 Angular 生产构建），首屏从根入口只取文案等轻量符号时，不再带上 VTable 与表格编辑器；`0.0.31` 及之前会把整个包并进首屏。`/headless` 入口也只带用到的模块。产物改为每个源模块一个文件，`@aiao/utils`、`clsx`、`uuid` 不再打进产物，由包管理器按已有的依赖声明安装；公开导出与类型不变。不要引用 `dist/` 里的文件路径，它们不是公开入口。
 - `@aiao/rx` 与 PGlite、SQLite 系适配器：唯一值换过手的改动，切换分支、合并、撤销重做、导入与恢复提交、拉取时都写得进去了。换手指改名后又用旧名新建一条、几条接力改名、两条互换取值。以前终态没有重复也会报唯一冲突，切不回分支、拉不下来，新设备进不来；`0.0.30`、`0.0.31` 都有这个问题。已经卡住的设备升级后再试一次就能恢复，不用清库，没推送的修改还在。互换时会在同一笔事务里先拆掉那一条唯一索引，写完按原定义重建，真有重复照样报错、整笔撤回。
 - 同上，仍有限制：互换的那条唯一索引被复合外键引用、或是用表达式、生成列声明的，拆不了，抛新增的 `AiaoRxUniqueHandoverError`，消息写明表、索引和记录；先把其中一条改成临时值提交一次，再改成最终的值。`saveMany()` 只调整先后：改名后新建同名、接力改名能一次存下，同一批里互换、或删掉一条再用它的名字，仍抛 `AiaoRxUniqueViolationError`。
 - 同上：切换分支时真有重复，直接抛 `AiaoRxUniqueViolationError`，带实体与字段；以前包在「switch branch … failed」的适配器错误里，按那个错误类判断的代码要改。
@@ -183,6 +188,7 @@ done
 - `@aiao/rx-plugin-working-tree`：按上限拆分提交（`commit(message, { limit })`、`diff({ commitLimit })`）时，互换唯一值、互相引用的几条放进同一个提交，别的照旧拆；以前报「工作树存在循环引用或唯一键循环转让」，一条也提交不了。两种情况仍拒绝，一段都不写，消息写明是哪几条、怎么绕开：这一组自己就超过上限；一条记录既要接手被删父记录的唯一值，又要先从它下面挪走。用 `@aiao/rx-adapter-supabase` 推送的，互换唯一值服务端仍收不下，见下一条。
 - Supabase 参考 SQL（要手动执行 SQL）：改名后或删掉后用旧名新建、接力改名的改动，推得上去了；以前整批报 `23505`，这批修改一直推不上去，`0.0.30`、`0.0.31` 都有这个问题。改的是 `docker/sql/04-rx-utils-functions.sql` 里的 `rx_mutations`、`rx_mutations_apply_groups`、`rx_mutations_replay_group` 三个函数体，签名、授权与表结构不变。在同一个事务里重新执行整份 04 与 `docker/sql/production/rx-change-grants.sql`，中间装回自己的覆盖（04 会把 `rx_caller_grants()`、`rx_caller_can_edit` 恢复成平台默认）。不重装也能用新版客户端，只是这类改动照旧整批报 `23505`，修改留在本地；重装之后再推一次就能上去。互换唯一值仍整批报 `23505`，先把其中一条改成临时值推送一次，再改成最终的值。
 - `@aiao/rx`（只影响自己写本地适配器的）：新增 `orderUniqueWrites()`、`uniqueWriteFieldsOf()`、`writesUpdatesBeforeInserts()`，用来给重放的删除、插入与更新排先后：唯一值先让出、后接手，子记录先离开、父记录再删。自己写的适配器如果先执行全部删除，也有上面那个丢数据的问题，请改用它。
+- `@aiao/rx-model-angular`、`@aiao/rx-model-react`、`@aiao/rx-model-vue`：同样改为每个源模块一个文件，首屏从根入口只取 `cn` 等轻量符号时，不再带上整个包与 VTable，不必为此改从 `/headless` 引用；`0.0.31` 及之前会带上。公开导出、类型与入口路径不变。Tailwind 只引入包里的 `tailwind.css` 的不用改；自己写 `@source` 扫描 `rx-model-angular/fesm2022/*.mjs` 的，要改成 `fesm2022/**/*.mjs`，否则会漏掉组件的样式。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 

@@ -76,6 +76,8 @@ export default defineConfig(() => ({
     exclude: [
       '@aiao/rx',
       '@aiao/rx-adapter-wa-sqlite',
+      '@aiao/rx-plugin-history',
+      '@aiao/rx-plugin-working-tree',
       '@aiao/utils',
       'comlink',
       'rxjs',

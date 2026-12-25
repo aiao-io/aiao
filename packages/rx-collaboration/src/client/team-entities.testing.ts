@@ -219,3 +219,13 @@ export function manifestOf(entities: readonly EntityType[], schemaVersion = 1): 
     JSON.parse(JSON.stringify({ schemaVersion, entities: metadata.map(item => describeEntityFields(item, resolve)) }))
   );
 }
+
+/**
+ * 带一对一关联的资产清单：资产多一个可空的「备机」，指向另一条资产。本机库给这个外键建唯一约束，字段描述里的 `unique` 却是 false
+ * （平台的 `describeEntityFields()` 只照抄声明），只有关联种类说得出它唯一。
+ */
+export const twinSchema: SchemaManifest = manifestOf(
+  assetEntitiesWith([], [
+    { name: 'twin', displayName: '备机', kind: RelationKind.ONE_TO_ONE, mappedEntity: 'Asset', nullable: true }
+  ] as EntityMetadataOptions['relations'])
+);

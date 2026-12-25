@@ -1,5 +1,6 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["rx-model-angular-tools"],
   "name": "rx-model-angular",
   "prefix": "rx",
   "projectType": "library",
@@ -23,7 +24,7 @@
       }
     },
     "build": {
-      "executor": "@nx/angular:package",
+      "executor": "./packages/rx-model-angular/tools:package",
       "outputs": ["{workspaceRoot}/dist/{projectRoot}"],
       "options": {
         "project": "packages/rx-model-angular/ng-package.json",

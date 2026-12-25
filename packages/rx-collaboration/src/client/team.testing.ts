@@ -251,11 +251,11 @@ export class MemoryTeamDatabase implements TeamDatabase {
     if (!this.branches.delete(branchId)) throw new Error(`Branch '${branchId}' not found`);
     this.log.push(`remove:${branchId}`);
   }
-  /** 当前分支上这些记录此刻的取值：桩不建模业务表，记录由根到头的提交单元与工作树条目依次推出。 */
   /** 业务数据不建模，也就没有唯一约束。 */
   uniqueRules(): readonly UniqueRule[] {
     return [];
   }
+  /** 当前分支上这些记录此刻的取值：桩不建模业务表，记录由根到头的提交单元与工作树条目依次推出。 */
   async readRecords(entity: string, ids: readonly string[], fields: readonly string[]): Promise<Records> {
     const rows = this.rows();
     const found: Records = {};

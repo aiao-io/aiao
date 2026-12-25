@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
+import { exclusive, roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   createTask,
@@ -83,7 +83,7 @@ async function gateway(
 
 test(
   '管理员在商品页新增一条公开、一条内部商品，推送并合并：公开投影只多出公开的那一条（名称、分类、售价）；再把内部的那一条改成公开、合并之后进入投影，改回内部、合并之后移出投影；只读成员在工作台里看得到两条与成本价（ADMIN-US-282 AC#1、AC#13）',
-  { tag: '@local-fixture' },
+  { tag: ['@local-fixture', exclusive] },
   async ({ page, browser, baseURL }) => {
     test.setTimeout(300_000);
     // 商品只发布部署的那一个工作台的（三端各跑一遍，品名各不相同）

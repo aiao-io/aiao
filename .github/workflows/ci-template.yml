@@ -1012,8 +1012,8 @@ jobs:
     # `matrix.runner` 只有派给自有 Mac 的 job 才有（plan-e2e-jobs.mjs 的 assignMacPools）。
     # 只在第一次运行时用 Mac：Mac 离线或出错时，取消本轮再点 Re-run failed jobs，就会换成 GitHub 托管机器。
     runs-on: ${{ github.run_attempt == 1 && matrix.runner || 'ubuntu-latest' }}
-    # e2e 带重试（Run E2E 最多尝试 3 次），上限要容得下三次尝试，否则会在后一次中途把 job 杀掉（表现为 cancelled）。
     # admin 全栈分片（matrix.playwrightProject 非空）取 90 分钟，其余 job 取 150。
+    # 150 是 `Run E2E` 还会整组重跑时按三遍定的；现在只跑一遍，用不到这么多，没有重新量过，先不收紧。
     # `-en` 原先分两片时，没有缓存可复用的全量 PR（如整体改名）里 1/2 片实测 59～61 分钟、加上构建约 65 分钟，
     # 65 分钟上限会在用例全过之后把 job 取消（`Run admin fullstack E2E shard` 被 cancelled）；现在 `-en` 已分三片，90 分钟留作全量 PR 的余量。
     timeout-minutes: ${{ matrix.playwrightProject != '' && 90 || 150 }}
@@ -1023,6 +1023,11 @@ jobs:
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:
+      # 自有 Mac 多是笔记本，没人用时会睡着：run 51724976782 里两台各停了 7～8 分钟，用例超时，其中一台随后掉线。
+      # 只在这个 job 期间挡住闲置睡眠（上限等于最长的 job 时限），job 结束时由 runner 收掉；合盖睡眠挡不住。
+      - name: Keep the Mac awake (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && runner.os == 'macOS' }}
+        run: nohup caffeinate -is -t 9000 > /dev/null 2>&1 &
       # 自有 Mac 有时几分钟连不上 github.com（run 51668181862：checkout 自带的 3 次重试在 4 分钟内全失败，用例没跑就判红），
       # 所以第一次失败先不判红，隔 2 分钟再拉一次；再失败才算失败。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1165,7 +1170,10 @@ jobs:
       # 而且 step 结束后整个 runner 就销毁了。留着只会让人以为这里有防线。
       #
       # `PW_TEST_REPORTER` 给每次 Playwright 运行附加一个报告器，记下每条用例的每次尝试，供后面列出靠重试才通过的用例。
-      # 三遍各写各的目录：第二遍才绿的用例，只看最后一份报告是一次通过。
+      #
+      # 只跑一遍，失败就判红；重试只有 Playwright 自己的 `retries: 2`。以前失败后整组再跑、最多三遍：
+      # 2026-12-17 到 12-24 的 366 次里触发 8 次，多花约 144 分钟，只救回 2 次，都是同一条用例撞上产品缺陷
+      # （React 列表重排后闪回旧顺序，65df27e0 已修）。
       - name: Run E2E
         if: matrix.playwrightProject == ''
         id: run_e2e
@@ -1173,7 +1181,7 @@ jobs:
           PROJECTS: ${{ matrix.projects }}
           TARGET: ${{ matrix.target }}
           PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
-          REPORTS: ${{ runner.temp }}/e2e-reports
+          E2E_REPORT_DIR: ${{ runner.temp }}/e2e-reports/round-1
           # dev-rx-electron-e2e 的 21 个依赖任务已在上面全部建完，这里必须排除任务依赖：
           # 不排除的话 electron-package-dir 会重跑，把刚配好的 SUID 助手连同整个
           # linux-unpacked/ 一起覆盖（见上面 Build E2E dependencies 的注释）。
@@ -1181,16 +1189,13 @@ jobs:
           EXCLUDE_DEPS: ${{ matrix.projects == 'dev-rx-electron-e2e' && '--excludeTaskDependencies' || '' }}
         run: |
           set -euo pipefail
-          # 各项目串行运行。runner 时序漂移会影响多套 E2E，失败时最多尝试三次。
+          # 各项目串行运行。
           args=(exec nx run-many -t "$TARGET" -p "$PROJECTS" --output-style=stream --parallel=1)
           if [ -n "$EXCLUDE_DEPS" ]; then
             args+=("$EXCLUDE_DEPS")
           fi
-          round() {
-            mkdir -p "$REPORTS/round-$1"
-            E2E_REPORT_DIR="$REPORTS/round-$1" pnpm "${args[@]}"
-          }
-          round 1 || round 2 || round 3
+          mkdir -p "$E2E_REPORT_DIR"
+          pnpm "${args[@]}"
 
       - name: Run admin fullstack E2E shard
         if: matrix.playwrightProject != ''
@@ -1201,11 +1206,19 @@ jobs:
           SHARD: ${{ matrix.shard }}
           ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
           ADMIN_E2E_WORKERS: ${{ matrix.workers }}
+          TESTS: ${{ matrix.tests }}
           PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
           E2E_REPORT_DIR: ${{ runner.temp }}/e2e-reports/round-1
         run: |
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
-          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
+          IFS=, read -r -a projects <<< "$PLAYWRIGHT_PROJECT"
+          args=(--shard="$SHARD" "${projects[@]/#/--project=}")
+          # 改整个栈共用状态的用例带 @exclusive，只在一个 worker 的任务里跑（见 plan-e2e-jobs.mjs）。
+          case "$TESTS" in
+            parallel) args+=(--grep-invert=@exclusive) ;;
+            exclusive) args+=(--grep=@exclusive) ;;
+          esac
+          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- "${args[@]}"
 
       # 失败那一刻的页面内容打进日志，不下载报告也能看出停在哪一屏；内容与报告里的 error-context.md 相同。
       # 行首加 `| `：页面文字里碰巧有 `::` 开头的行，不会被当成工作流命令。
@@ -1456,7 +1469,7 @@ jobs:
   #   headless-consumer   四个模型包 /headless 构建产物的工作区外消费验证（US-403）：exports 目标与 .d.ts 存在、
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
   #                       再用 PGlite 适配器的构建产物，在 Vite 开发与生产两种模式下于 chromium 里打开 OPFS 库、写入并重连读回。
-  #                       同一目标还用 esbuild 打包 rx-model 的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
+  #                       同一目标还用 esbuild 打包四个模型包的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
   #
   # 后五个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
   extras:

@@ -22,6 +22,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checkRecords, duplicatePlaces } from '../checks.js';
+import { twinSchema } from '../client/team-entities.testing.js';
 import type { Check, Records, SchemaManifest, Value } from '../model.js';
 import { planningSchema, uniqueFormsSchema } from '../planning.testing.js';
 import { choose, pick, randomEdit, seeded } from '../random.testing.js';
@@ -274,8 +275,9 @@ const slotRecords: Records = Object.fromEntries(
  * 清单带 `blankText: 'empty'`（平台 US-340 的后续，D-45 第 4 项），平台同样对待。
  * - `first-holder`：唯一字段的重复取值，Admin 不报按标识排第一的持有者，平台每个持有者都报（两边都拦，平台多报一处位置）。
  * - `url-scheme`：网址限定了协议，平台的格式不带协议（Admin 更严，`ext:checks` 补上）。
+ * - `one-to-one`：一对一关联的外键，翻出来的平台清单不标唯一（{@link teamSchemaOf} 写明了原因），`ext:checks` 补上。
  */
-type Difference = 'first-holder' | 'url-scheme';
+type Difference = 'first-holder' | 'one-to-one' | 'url-scheme';
 
 /** 只含空白的文本（Admin 的 `isMissing()` 与 `blankText: 'empty'` 的平台都当作缺失）。 */
 const isBlank = (value: Value | undefined) => typeof value === 'string' && value.length > 0 && value.trim() === '';
@@ -291,6 +293,7 @@ function differenceOf(
   const row = records[recordId];
   const descriptor = schemaModel(manifest).entity(row.entity)?.field(field)?.descriptor;
   const value = row.fields[field];
+  if (side === 'admin' && descriptor?.source === 'relation' && descriptor.relation.kind === '1:1') return 'one-to-one';
   if (side === 'admin')
     return descriptor !== undefined && 'format' in descriptor && descriptor.format?.kind === 'url' ?
         'url-scheme'
@@ -324,7 +327,22 @@ async function corpus(samples: readonly { manifest: SchemaManifest; records: Rec
   return { seen, unexplained, platformOnly, samples };
 }
 
-/** 检查语料：随机历史编辑（资产）、规划夹具、每种格式、产品清单的随机记录、唯一日期与布尔。 */
+/** 一对一关联：两条资产指向同一条备机。 */
+const twinRecords: Records = {
+  c: { entity: 'AssetCategory', fields: { name: '电脑' } },
+  ...Object.fromEntries(
+    [
+      ['a', 'spare'],
+      ['b', 'spare'],
+      ['spare', null]
+    ].map(([id, twinId]) => [
+      id,
+      { entity: 'Asset', fields: { name: `资产 ${id}`, status: 'in-use', categoryId: 'c', twinId } }
+    ])
+  )
+};
+
+/** 检查语料：随机历史编辑（资产）、规划夹具、每种格式、产品清单的随机记录、唯一日期与布尔、一对一关联。 */
 const checkCorpus = [
   ...Array.from({ length: 80 }, (_, seed) => ({ manifest: assetSchema, records: assetRecords(seed + 1) })),
   ...Array.from({ length: 80 }, (_, seed) => ({
@@ -339,7 +357,8 @@ const checkCorpus = [
     manifest: productSchema,
     records: randomRecords(productSchema, seed + 1)
   })),
-  { manifest: uniqueFormsSchema, records: slotRecords }
+  { manifest: uniqueFormsSchema, records: slotRecords },
+  { manifest: twinSchema, records: twinRecords }
 ];
 
 describe('清单翻译（T9）', () => {
@@ -376,17 +395,17 @@ describe('清单翻译（T9）', () => {
 });
 
 describe('检查语料：Admin 的检查与平台的发现（C11，T9）', () => {
-  it('只在一边出现的位置都是已知差异，两种都出现过', async () => {
+  it('只在一边出现的位置都是已知差异，三种都出现过', async () => {
     const { seen, unexplained } = await corpus(checkCorpus);
     expect(unexplained).toEqual([]);
-    expect([...seen].sort()).toEqual(['first-holder', 'url-scheme']);
+    expect([...seen].sort()).toEqual(['first-holder', 'one-to-one', 'url-scheme']);
   });
 
-  it('一键合并的回应里平台的发现换成 Admin 的检查：Admin 在同一处报的说明都在，每种规则都出现过；没有多出的，少的只有网址限定的协议', async () => {
+  it('一键合并的回应里平台的发现换成 Admin 的检查：Admin 在同一处报的说明都在，每种规则都出现过；没有多出的，少的只有翻不进平台清单的两种', async () => {
     const seen = new Set<string>();
     const wrong: string[] = [];
     const extra = new Set<string>();
-    const missing = new Set<string>();
+    const missing = new Set<Difference | null>();
     // 随机取值里没有不在步长刻度上的数值，补一条
     const offStep: Records = { f1: { entity: 'Form', fields: { title: 'x', parentId: 'f1', price: 0.005 } } };
     for (const [index, { manifest, records }] of [
@@ -400,7 +419,8 @@ describe('检查语料：Admin 的检查与平台的发现（C11，T9）', () =>
       expect(replied, `#${index}`).toHaveLength(admin.filter(check => messagesAt(replied, check).length > 0).length);
       for (const check of admin) {
         const messages = messagesAt(replied, check);
-        if (messages.length === 0) missing.add(check.message);
+        if (messages.length === 0)
+          missing.add(differenceOf(manifest, records, `${check.recordId}/${check.field}`, 'admin'));
         if (messages.length === 0) continue;
         seen.add(check.message);
         if (!messages.includes(check.message))
@@ -409,7 +429,7 @@ describe('检查语料：Admin 的检查与平台的发现（C11，T9）', () =>
       for (const check of replied) if (!messagesAt(admin, check).includes(check.message)) extra.add(check.message);
     }
     expect([...extra]).toEqual([]);
-    expect([...missing]).toEqual(['链接协议不受支持']);
+    expect([...missing].sort()).toEqual(['one-to-one', 'url-scheme']);
     expect(wrong).toEqual([]);
     expect([...seen].sort()).toEqual(
       [

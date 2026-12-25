@@ -62,7 +62,7 @@ describe('Push/Pull 边界行为测试', () => {
   }
 
   /**
-   * pushableCount$ 是异步重算的：本地写入 → AiaoRxChange 活查询 → #updatePushableCount()
+   * pushableCount$ 是异步重算的：本地写入 → 变更元事件 → 隔一小段时间 → #updatePushableCount()
    * （connected$ / localAdapter$ / branch / repoSync / count 一串 await）→ 发射。
    * 固定 sleep 会在高负载下抢在重算落地之前读到上一次的值，必须轮询到收敛。
    */

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { customerOrders, orderLimits, roleFixture } from '../fixtures.js';
+import { customerOrders, exclusive, orderLimits, roleFixture } from '../fixtures.js';
 import {
   accountMenu,
   bilingual,
@@ -1033,7 +1033,7 @@ test(
 
 test(
   '服务端调低单行数量的上限：带三条订单项、其中一条超过上限的建单整个被拒，写明是哪一条订单项，服务端没有这张订单也没有任何一条订单项；改正那一条之后再推送，订单与三条订单项一起落库（ADMIN-US-284 AC#23）',
-  { tag: [bilingual.tag, '@local-fixture'] },
+  { tag: [bilingual.tag, '@local-fixture', exclusive] },
   async ({ page, request }) => {
     test.slow();
     const fixture = await roleFixture(request);

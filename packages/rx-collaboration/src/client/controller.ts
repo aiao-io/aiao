@@ -63,7 +63,7 @@ import { CommitHistory, type HistoryBranch, type HistoryView, type RemoteHistory
 import { clearConflictDrafts } from './conflict-plan.js';
 import { ContentCache } from './content-cache.js';
 import { clearWorkbenchStorage, workbenchDropper } from './device-copy.js';
-import { readableError } from './error-text.js';
+import { readableError, type ReadableError } from './error-text.js';
 import { personName } from './format.js';
 import { tokenDigest, type InvitationTicket } from './invitation-link.js';
 import { localCopyItem, type LocalCopyFacts } from './local-copy-item.js';
@@ -194,6 +194,8 @@ const forkedPartly =
   '这条分支只有一部分版本已另存为新分支，其余的不能再另存、也带不走：请在新分支上重做，再放弃这条分支上的修改';
 /** 重试上传时发现版本推不上去、已把修改放回工作树时的说法（ADMIN-US-229 AC#7）。 */
 const reopenedVersions = '之前存成的版本里有云端存不下的内容，推送不上去：修改已放回待推送的清单，改好之后再推送';
+/** 同上，但过长的内容之后已删掉或改了回去，放回之后一项也不剩。 */
+const reopenedNothing = '这些修改已互相抵消，没有要推送的内容';
 /** 此设备上还没确认的接替分支被直接打开时的说法（ADMIN-US-256 AC#5）：经需要处理里的「确认结果」「重试」改指过去。 */
 const successionHeld = '这条分支的更新结果还没确认：先在「我的修改」页的需要处理里确认结果或重试';
 /**
@@ -2199,9 +2201,8 @@ export class CollaborationController extends EventTarget {
     } else if (error instanceof CollaborationError && error.code === 'revoked') await this.lockTeam(true);
     else if (error instanceof CollaborationError && (error.code === 'forbidden' || error.code === 'locked'))
       await this.recheckAccess();
-    const readable = readableError(error);
-    this.notify(readable.message, 'error');
-    this.messageDetail = readable.raw ? { code: readable.code, raw: readable.raw } : null;
+    const readable = readableError(error, this.schema());
+    this.notifyFailure(readable.message, readable);
     this.changed();
   }
   /** 点常驻提示的「知道了」。 */
@@ -2514,7 +2515,12 @@ export class CollaborationController extends EventTarget {
     const scope = { userId: this.user.id, ...pick(this.workspace) };
     // 进推送段之前先核对这条分支上结果不确定的请求（D-29）：核对里的落地（合并、另存）要自己的独占段
     await this.current(this.reconcileBranch(this.task.context.taskId, except));
-    demand((await this.reopenRefused(this.task.context)).kind !== 'reopened', 'limit', reopenedVersions);
+    const reopened = await this.reopenRefused(this.task.context);
+    if (reopened.kind === 'reopened') {
+      const left = reopened.status.entryCount > 0;
+      if (!left) await this.settleName();
+      throw new CollaborationError('limit', left ? reopenedVersions : reopenedNothing);
+    }
     return this.tasks.pushing(scope, () => this.upload(confirmExpired));
   }
   /**
@@ -2528,7 +2534,7 @@ export class CollaborationController extends EventTarget {
    * @returns `stale` 时捕获位已过期（期间别处保存过），没有存版本、没有上传，调用方重读清单、让用户重新确认——这时撤销边界没推进，
    * 推送段的 `end` 写明这一点，其他标签页不清撤销栈；否则 `pushed`。旧应用存成的版本推不上去时先放回工作树
    * （{@link CollaborationController.reopenRefused}），接着照常推送：清单本来就把版本与工作树折在一起列，放回前后是同一份修改。放回之后
-   * 一项也不剩（过长的新记录又删掉了、改回了原来的内容）时是 `empty`：分支就停在云端头上，没有版本可传
+   * 一项也不剩（过长的新记录又删掉了、改回了原来的内容）时是 `empty`：分支就停在云端头上，没有版本可传；从没推送过、系统起名的回到「主干」（ADMIN-US-249）
    * @param checked - 调用方在取捕获位之后已读过这份清单：没有服务端不收的文本，云端头之后也没有已存成的版本。这时没有要放回的，存版本之前
    *   一次库也不读（{@link TeamTasks.commitConfirmed}）
    */
@@ -2546,7 +2552,10 @@ export class CollaborationController extends EventTarget {
       checked ? { kind: 'none' } : await this.reopenRefused(this.task.context, { captured });
     if (reopened.kind === 'stale') return 'stale';
     const confirmed = reopened.kind === 'reopened' ? reopened.status : captured;
-    if (reopened.kind === 'reopened' && !confirmed.entryCount) return 'empty';
+    if (reopened.kind === 'reopened' && !confirmed.entryCount) {
+      await this.settleName();
+      return 'empty';
+    }
     return this.tasks.pushing(
       scope,
       async () => {
@@ -4338,15 +4347,17 @@ export class CollaborationController extends EventTarget {
     } catch (error) {
       if (error instanceof CollaborationError && error.code === 'cancelled') throw error;
       // 断网时读取源报的是请求没有送到（`unavailable`），不是网络错误：以浏览器此刻的网络状态为准（ADMIN-US-239 AC#2）
+      const readable = readableError(error, this.schema());
       const stopped = loadStopped(
         error,
+        readable.message,
         this.spaceLoad ?? { state: 'running', ...recorded, reason: null },
         !navigator.onLine
       );
       this.spaceLoadFailed = true;
       this.spaceLoad = stopped;
       // 提示条与载入页写同一个原因（同一套判定：存储写不下优先于断网）
-      this.notify(stopped.reason, 'error');
+      this.notifyFailure(stopped.reason, readable);
     } finally {
       clearInterval(follow);
       if (epoch === this.generation) {
@@ -4506,6 +4517,11 @@ export class CollaborationController extends EventTarget {
       type: 'found',
       item: localCopyItem({ subkind: 'mirror', cause, at: Date.now(), count: records.length })
     });
+  }
+  /** 提示失败的原因；原始消息只进折叠的技术详情（ADMIN-US-232）。 */
+  private notifyFailure(message: string, { code, raw }: ReadableError): void {
+    this.notify(message, 'error');
+    this.messageDetail = raw ? { code, raw } : null;
   }
   /**
    * 登记一处本机副本问题（ADMIN-US-236）：误写起遮罩并登记（遮罩已是误写时不重读）；需要重新载入的写明此设备上将保留的未推送修改
@@ -4843,7 +4859,9 @@ export class CollaborationController extends EventTarget {
     await this.current(this.refresh(), viewEpoch);
     // 逐批上传的进度（ADMIN-US-229 AC#7）：这一轮开始时还没传上去的版本数，每传完一批加上这批的版本数
     const pending = await this.tasks.database?.tree.exportCommits({ afterCommitId: this.task.remoteHead });
-    this.uploadProgress = { done: 0, total: pending?.commits.length ?? 0 };
+    // 进度在这里算、只往外写：同一页新开始的一轮推送会把 `uploadProgress` 清空，读它就会断在记下已接受之前
+    let progress = { done: 0, total: pending?.commits.length ?? 0 };
+    this.uploadProgress = progress;
     // 第一批上传之前就写明「第 1 批，共 n 批」
     this.changed();
     const sent: Commit[] = [];
@@ -4861,10 +4879,9 @@ export class CollaborationController extends EventTarget {
           throw error;
         }
       );
-      this.uploadProgress = {
-        done: this.uploadProgress.done + next.commits.length,
-        total: Math.max(this.uploadProgress.total, this.uploadProgress.done + next.commits.length)
-      };
+      const done = progress.done + next.commits.length;
+      progress = { done, total: Math.max(progress.total, done) };
+      this.uploadProgress = progress;
       const head = result?.['head'];
       demand(typeof head === 'string', 'invalid', '推送回执缺少版本');
       this.task = await this.current(this.tasks.acknowledge(context, next.upload.operationId, head, epoch), viewEpoch);
@@ -5248,11 +5265,13 @@ const offlineStopped = '网络中断：请求没有送到，联网后可以重�
 
 /**
  * 首次载入停下来时的状态：断网与下载停住按已暂停（写明原因，点重试续传）；本机存储写不下按失败，写明原因与下一步（释放此设备的存储
- * 空间后重试）；其余按失败，写明原因。已载入与总数保留停下时的值。原因一定有：载入页与提示条都写它。
+ * 空间后重试）；其余按失败，写明原因。已载入与总数保留停下时的值。原因一定有：载入页与提示条都写它，不写浏览器或数据库的原始消息。
+ * @param readable - 这个错误的可读说法（{@link readableError}）
  * @param offline - 停下时浏览器已离线：读取源这时报的是请求没有送到（`unavailable`），照样按断网暂停，原因写明网络中断
  */
 function loadStopped(
   error: unknown,
+  readable: string,
   last: SpaceLoadState,
   offline: boolean
 ): SpaceLoadState & { readonly reason: string } {
@@ -5264,14 +5283,9 @@ function loadStopped(
       reason: '此设备的存储空间不足，载入停在这里：释放此设备的存储空间后点「重试」，从已载入的版本继续'
     };
   if (offline) return { state: 'paused', ...kept, reason: offlineStopped };
-  const network =
-    (error instanceof CollaborationError && (error.code === 'network' || error.code === 'offline')) ||
-    isNetworkError(error);
-  return {
-    state: network ? 'paused' : 'failed',
-    ...kept,
-    reason: error instanceof Error ? error.message : '操作失败'
-  };
+  if (isNetworkError(error)) return { state: 'paused', ...kept, reason: offlineStopped };
+  const network = error instanceof CollaborationError && (error.code === 'network' || error.code === 'offline');
+  return { state: network ? 'paused' : 'failed', ...kept, reason: readable };
 }
 
 /** 本机存储写不下（浏览器的配额错误，或平台把它包了一层）。 */

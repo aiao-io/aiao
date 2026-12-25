@@ -1,3 +1,4 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
@@ -2055,6 +2056,28 @@ describe('client concurrency and recovery', () => {
       expect(controller.task).toMatchObject(back);
       expect(send).not.toHaveBeenCalled();
     });
+    it('重试上次没传完的：过长的那条之后又删掉了，放回之后一项也不剩：写明没有要推送的内容，不说改好之后再推送', async () => {
+      const { controller, database, send } = await stuck();
+      await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+      await expect(controller.uploadVersions()).rejects.toMatchObject({
+        code: 'limit',
+        message: '这些修改已互相抵消，没有要推送的内容'
+      });
+      expect(controller.task).toMatchObject({ saved: 0, unpushed: 0, uploads: [] });
+      expect(send).not.toHaveBeenCalled();
+    });
+    it.each(['推送', '重试'])(
+      '%s：放回之后一项也不剩，系统起名、从没推送过的分支回到主干，不留一条空分支（ADMIN-US-249 AC#5）',
+      async what => {
+        const { controller, database, ledger } = await stuck();
+        ledger.write(aliceTask, entry => ({ ...entry!, nameSource: 'system', registered: false }));
+        await controller.refreshTask();
+        await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+        if (what === '推送') expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('empty');
+        else await expect(controller.uploadVersions()).rejects.toMatchObject({ code: 'limit' });
+        expect(controller.task).toMatchObject({ nameSource: 'unnamed' });
+      }
+    );
     it('从需要处理里重试这一批：同样放回并写明，它的待确认记录一并清掉——原样重发永远不会被接受', async () => {
       const { controller, ledger, send } = await stuck();
       ledger.writePending(aliceTask, {
@@ -2091,6 +2114,21 @@ describe('client concurrency and recovery', () => {
       expect(controller.task).toMatchObject({ name: '另存', unpushed: 0, saved: 0 });
       expect(database.branch().entries).toEqual([]);
     });
+  });
+  it('上传途中同一页的另一轮推送清掉了进度：这一批照常记下已被接受（ADMIN-US-229 AC#7）', async () => {
+    const { controller, database, ledger } = await setup();
+    vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
+    await controller.loadSchema();
+    const change = { operation: 'insert', entity: 'AssetCategory', id: 'c1', fields: { name: '办公' } } as const;
+    await database.writeChanges([change], writeOrder(assetSchema));
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => {
+      controller.uploadProgress = null;
+      return { head: (command as unknown as { commits: Commit[] }).commits.at(-1)!.commitId };
+    });
+    expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('pushed');
+    expect(send).toHaveBeenCalledOnce();
+    expect(ledger.read(aliceTask)).toMatchObject({ uploads: [] });
+    expect(controller.uploadProgress).toEqual({ done: 1, total: 1 });
   });
   it('读到的 ↑N 作不作数：换了分支、本机记录改指了平台分支或云端头、读的是别的平台分支都不作数；没有本机记录、没有打开分支时照常（ADMIN-US-232 AC#11）', async () => {
     const { controller, ledger } = await setup();
@@ -3553,6 +3591,43 @@ describe('首次载入的进度页状态（ADMIN-US-239 步骤一）', () => {
       reason: '此设备的存储空间不足，载入停在这里：释放此设备的存储空间后点「重试」，从已载入的版本继续'
     });
     expect(controller.spaceLoadFailed).toBe(true);
+  });
+
+  it('没有料到的失败：载入页与提示条写可读的原因，浏览器或数据库的英文原文只进技术详情；网络异常按已暂停写网络中断', async () => {
+    const { controller, exchange } = await setup();
+    exchange.mockRejectedValueOnce(new Error('relation "x" does not exist'));
+    await enterOther(controller);
+    const reason = '操作没有完成：发生了未预期的错误，可以再试一次';
+    expect(controller.spaceLoad).toMatchObject({ state: 'failed', reason });
+    expect(controller).toMatchObject({
+      message: reason,
+      messageTone: 'error',
+      messageDetail: { code: 'unknown', raw: 'Error: relation "x" does not exist' }
+    });
+    exchange.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await controller.retrySpaceLoad();
+    expect(controller.spaceLoad).toMatchObject({
+      state: 'paused',
+      reason: '网络中断：请求没有送到，联网后可以重试'
+    });
+    expect(controller.messageDetail).toEqual({ code: 'network', raw: 'TypeError: Failed to fetch' });
+  });
+
+  it('主干里有两条记录在唯一字段上重复，首次载入写不进此设备：写明是哪种记录的哪个字段，不说可以再试一次', async () => {
+    const { controller, exchange } = await setup();
+    exchange.mockRejectedValueOnce(
+      new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key value'))
+    );
+    await enterOther(controller);
+    expect(controller.spaceLoad).toMatchObject({
+      state: 'failed',
+      reason: expect.stringMatching(/^有两条「.+」的「.+」重复，没有写进此设备，再试一次也没有用/)
+    });
+    expect(controller.message).toBe(controller.spaceLoad?.reason);
+    expect(controller.messageDetail).toEqual({
+      code: 'duplicate',
+      raw: 'AiaoRxUniqueViolationError: duplicate key value'
+    });
   });
 
   it('提示条与载入页写同一个原因：本机存储写不下的同时浏览器已离线，两处都写存储空间不足（存储写不下优先于断网）', async () => {

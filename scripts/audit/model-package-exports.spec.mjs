@@ -48,6 +48,14 @@ test('Angular model 的 Tailwind 扫描入口保留为独立资源导出', () =>
   assert.ok(readFileSync(new URL('../../packages/rx-model-angular/tailwind.css', import.meta.url), 'utf8').trim());
 });
 
+test('三端的 Tailwind 扫描入口都覆盖产物的子目录：产物每个源模块一个文件，只扫一层会漏掉组件的工具类', () => {
+  const globs = { angular: './fesm2022/**/*.mjs', react: './dist/**/*.js', vue: './dist/**/*.js' };
+  for (const [framework, glob] of Object.entries(globs)) {
+    const css = readFileSync(new URL(`../../packages/rx-model-${framework}/tailwind.css`, import.meta.url), 'utf8');
+    assert.ok(css.includes(`@source '${glob}';`), `rx-model-${framework}/tailwind.css 没有扫描 ${glob}`);
+  }
+});
+
 test('React / Vue model 的编译样式 bundle 都以 ./index.css 导出（Angular 组件样式随 APF 编进组件）', () => {
   // vite lib 模式把组件样式（React 的 css import、Vue SFC 的 scoped <style>）抽成 dist/index.css，
   // JS 产物不引用它；不在 exports 里，消费方就无从引入，对话框定位 / resize 把手 / 表格尺寸全丢

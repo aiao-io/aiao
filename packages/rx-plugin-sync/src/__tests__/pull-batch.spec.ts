@@ -251,7 +251,8 @@ function createSyncRecord(
   record.syncType = 'full';
   record.lastPushedChangeId = lastPushedChangeId;
   record.lastPushedAt = null;
-  record.lastPulledAt = null;
+  // 子分支上有水位、没有拉取时间，说的是「分出来时接过来的、自己还没拉过」；这里要的是拉过的分支
+  record.lastPulledAt = branchId === 'main' || lastPullRemoteChangeId === null ? null : new Date(0);
   record.lastPullRemoteChangeId = lastPullRemoteChangeId;
   record.enabled = true;
   record.createdAt = new Date('2026-01-01T00:00:00.000Z');
@@ -735,7 +736,8 @@ describe('pullBatch 生产路径', () => {
       [7, 2, ['public:PullBatchChild'], undefined, 'feature'],
       [7, 2, ['public:PullBatchChild'], undefined, 'main']
     ]);
-    expect(harness.branchRepository.find).toHaveBeenCalledTimes(2);
+    // 血缘逐级读两次，另有一次看有没有旧版本建的、没接过进度的分支
+    expect(harness.branchRepository.find).toHaveBeenCalledTimes(3);
     expect(result).toEqual({
       pulled: 0,
       pulledRecords: 0,

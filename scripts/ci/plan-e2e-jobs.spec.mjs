@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -204,7 +205,7 @@ test('管理台全栈为三端中英文、用户端与三端各配用户端的�
     );
     // ADMIN-US-286 AC#18：管理端每一端配同一个用户端跑全流程，一端一片（串行的一组用例不拆片）
     assert.deepEqual(
-      jobs.filter(job => job.playwrightProject === `fullflow-${framework}`).map(job => [job.key, job.shard]),
+      jobs.filter(job => job.key.startsWith(`admin-fullstack-fullflow-${framework}`)).map(job => [job.key, job.shard]),
       [[`admin-fullstack-fullflow-${framework}-1`, '1/1']]
     );
   }
@@ -212,14 +213,55 @@ test('管理台全栈为三端中英文、用户端与三端各配用户端的�
   assert.equal(include.filter(job => job.projects === 'solo-e2e').length, 1);
 });
 
-test('接管部署工作台的项目每片只用一个 worker，仅三端英文项目并行', () => {
-  const parallel = new Set(['react-en', 'angular-en', 'vue-en']);
+test('三端中英文两个 worker、只跑可并行的用例；用户端与全流程一个 worker', () => {
+  const parallel = new Set(['react', 'angular', 'vue', 'react-en', 'angular-en', 'vue-en']);
   for (const adminScope of ['all', 'no-en', 'storefront']) {
     const { include } = plan(['rx-admin-template-fullstack-e2e'], [], { adminScope });
     for (const job of include) {
-      assert.equal(job.workers, parallel.has(job.playwrightProject) ? 2 : 1, `${adminScope} ${job.label}`);
+      const expected =
+        parallel.has(job.playwrightProject) ? [2, 'parallel']
+        : job.key.includes('-fullflow-') ? [1, 'exclusive']
+        : [1, undefined];
+      assert.deepEqual([job.workers, job.tests], expected, `${adminScope} ${job.label}`);
     }
   }
+});
+
+test('从分片里拿掉的独占用例由同一端的全流程任务跑：分片跑哪些项目，全流程任务就带哪些', () => {
+  for (const adminScope of ['all', 'no-en', 'storefront']) {
+    const { include } = plan(['rx-admin-template-fullstack-e2e'], [], { adminScope });
+    const projects = tests =>
+      include.filter(job => job.tests === tests).flatMap(job => job.playwrightProject.split(','));
+    const fullflow = ['fullflow-react', 'fullflow-angular', 'fullflow-vue'];
+    assert.deepEqual(
+      projects('exclusive').sort(),
+      [...fullflow, ...new Set(projects('parallel'))].sort(),
+      `${adminScope} 的独占用例不能漏跑，也不能重复跑`
+    );
+  }
+});
+
+test('工作流按 tests 字段筛用例，标签与用例里写的一致', () => {
+  const read = file => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+  const [, tag] = read('rx-admin-template/apps/fullstack-e2e/e2e/fixtures.ts').match(
+    /export const exclusive = '(@\w+)'/
+  );
+  const ci = read('.github/workflows/ci-template.yml');
+  assert.match(ci, /TESTS: \$\{\{ matrix\.tests \}\}/);
+  assert.ok(ci.includes(`parallel) args+=(--grep-invert=${tag}) ;;`));
+  assert.ok(ci.includes(`exclusive) args+=(--grep=${tag}) ;;`));
+});
+
+test('一台机器同时跑几条，单条就慢几倍：默认时限按 worker 数放宽', () => {
+  const config = readFileSync(
+    new URL('../../rx-admin-template/apps/fullstack-e2e/playwright.config.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(config, /\n {2}workers: configuredWorkers,/);
+  assert.match(config, /\n {2}timeout: 90000 \* configuredWorkers,/);
+  assert.match(config, /\n {2}expect: \{ timeout: 5000 \* configuredWorkers \},/);
+  assert.match(config, /\n {4}actionTimeout: 10000 \* configuredWorkers,/);
+  assert.match(config, /\n {4}navigationTimeout: 20000 \* configuredWorkers,/);
 });
 
 test('仅用户端受影响时仍排齐中英文五片和三端全流程，其他 E2E 照常跑', () => {
@@ -285,7 +327,7 @@ test('自有 Mac：两个有 Docker 的池不会领到同一片，没有合适�
 
   assert.deepEqual(onMac(plan([FULLSTACK], [], { macPools: pools })), [
     ['admin react 3/5', 'X64'],
-    ['admin angular 3/5', 'docker']
+    ['admin vue 3/5', 'docker']
   ]);
   assert.deepEqual(onMac(plan(['solo-e2e'], [], { macPools: pools })), []);
 });

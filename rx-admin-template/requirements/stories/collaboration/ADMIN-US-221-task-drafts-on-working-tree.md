@@ -69,6 +69,7 @@ capabilities: [rx:US-319, rx:US-320]
 
 - 服务端：提交存储与线上格式是平台的 `CommitExchangeRecord`，提交表存完整交换记录（有序 `parent_ids`、`kind`、可空作者、记录自带的 `created_at`、平台内容指纹）；上传与另存经平台的严格解析、`checkCommitExchangeBatch` 与指纹复算。共享分支以 `baseline` 根提交起步，合并提交为 `merge` 种类、`[共享头, 任务头]` 两个父、单元相对第一父；只读函数 `admin_commit_exchange()` 按「已知提交 → 分支头」分页下发、父先于子。落库形态以 sqlite-wasm 捕获为准：日期为 `toISOString()` 串，布尔为 0 / 1，服务端不归一化。请求上限 4 MiB（ADMIN-US-220 AC#3）。
 - 客户端：应用经 `createTeamDatabase(scope)` 建团队库（sqlite-wasm idb、history 插件、`SyncType.None`、散列库名，按用户 × 团队 × 应用分库），协作包核对约定后装 working-tree 并 `enableIfEmpty()`；本地 `main` 镜像服务端共享分支，每个任务一条从任务起点建出的本地分支，再导入服务端已有的任务提交（`importCommits()`）；同步时整棵工作树形成一个提交，经 `exportCommits()` 分批上传；放弃草稿走 `discard()`，恢复历史版本走 `restore()`；三端经 `renderEditor(container, { database, task })` 在协作页渲染模型驱动的 `EntityList`。
+- 一对一关联的唯一：本机库给一对一关联的外键建唯一约束，数据模式清单里这个字段的 `unique` 却是 false。服务端与本机的检查都另按关联种类判（`src/schema.ts` 的 `RecordField.unique`），重复写进合并预览、合并被 `ext:checks` 拦下；已登记的清单都带着关联种类，升级服务端就生效，不改清单、不升编号、不跑迁移。升级之前生成的预览存着的「通过」不作数，清单里有一对一关联时合并之前重算（`src/server/team-extension.ts` 的 `adminChecksNow()`）。几个字段合起来唯一的索引不在清单里，服务端查不出来，由部署注入的检查补，见协作包 README。单测 `src/checks.spec.ts`、`src/server/team-checks.spec.ts`，`src/server/team-entry.spec.ts`「一对一关联的外键在清单里没有标唯一，由 Admin 的检查拦（ADMIN-US-221）」。
 - `enable()` 是库级且不可逆的开关，团队库必须与本机工作台库分库。
 
 ## 实现文件
