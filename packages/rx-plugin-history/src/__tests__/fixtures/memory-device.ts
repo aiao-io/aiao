@@ -93,18 +93,12 @@ export class MemoryDevice {
       rejected: idsOf([...refused]),
       gone: idsOf([...refused].filter(isGone))
     });
-    const elsewhere = pending.filter(({ id, branchId }) => !line.includes(branchId) && id > lastOf(read).id);
-    const skipped = new Set(elsewhere.map(({ entityId }) => entityId));
     const byRow = Map.groupBy([...refused], ({ entityId }) => entityId);
     for (const [entityId, group] of byRow) {
-      if (skipped.has(entityId)) continue;
-      const entry = lastOf(group);
-      const later = entries.slice(entries.indexOf(entry) + 1).filter(other => other.entityId === entityId);
-      this.#align(
-        entry,
-        later.flatMap(({ changes }) => changes),
-        remote.get(entityId)
-      );
+      const changes = group.flatMap(({ changes }) => changes);
+      const row = remote.get(entityId);
+      this.#align(entityId, new Set(changes.map(({ id }) => id)), row);
+      if (row) this.history.rebase(idsOf(group), row);
     }
   }
 
@@ -122,17 +116,30 @@ export class MemoryDevice {
       .map(([entityId, group]) => ({ branchId, entityId, changes: group }));
   }
 
-  #align({ entityId, changes }: PushEntry, later: readonly Readonly<MemoryChange>[], remote?: MemoryRow): void {
+  #align(entityId: string, refused: ReadonlySet<number>, remote?: MemoryRow): void {
+    const seen = this.history.seenBy(this.branchId).filter(change => change.entityId === entityId);
+    const rejected = seen.filter(({ id }) => refused.has(id));
+    if (rejected.length === 0) return;
+    const counted = seen.filter(({ rejectedAt }) => rejectedAt === null);
     const local = this.rows.get(entityId);
+    const later = counted.filter(({ id }) => id > lastOf(rejected).id);
     if (later.length === 0) {
       if (remote) this.rows.set(entityId, { ...remote });
-      else if (lastOf(changes).type !== 'DELETE') this.rows.delete(entityId);
+      else this.rows.delete(entityId);
       return;
     }
-    if (!remote || !local || later.some(({ type }) => type !== 'UPDATE')) return;
-    const rewritten = new Set(later.flatMap(({ patch }) => Object.keys(patch ?? {})));
-    const fields = changes.flatMap(({ patch }) => Object.keys(patch ?? {})).filter(field => !rewritten.has(field));
-    for (const field of fields) local[field] = remote[field];
+    if (!local || later.some(({ type }) => type !== 'UPDATE')) return;
+    // 远端没有的一行，只退到最后一次新建为止
+    const created = remote ? -1 : rejected.findLastIndex(({ type }) => type === 'INSERT');
+    for (const { id, patch, inversePatch } of rejected.slice(created + 1).toReversed()) {
+      const rewritten = new Set(
+        counted.filter(change => change.id > id).flatMap(change => Object.keys(change.patch ?? {}))
+      );
+      const values = remote ?? inversePatch ?? {};
+      for (const field of Object.keys(patch ?? {})) {
+        if (!rewritten.has(field) && field in values) local[field] = values[field];
+      }
+    }
   }
 
   #row(entityId: string): MemoryRow {

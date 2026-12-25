@@ -17,7 +17,8 @@ export interface MemoryChange {
   readonly entity: string;
   readonly entityId: string;
   readonly patch: MemoryRow | null;
-  readonly inversePatch: MemoryRow | null;
+  /** 被拒时改成远端的值（{@link MemoryBranchHistory.rebase}） */
+  inversePatch: MemoryRow | null;
   readonly createdAt: Date;
   /** 撤销只改这一列（{@link MemoryBranchHistory.revert}），所以它不是只读的 */
   revertChangeId: number | null;
@@ -211,6 +212,13 @@ export class MemoryBranchHistory {
     return this.#push(branchId, type, entityId, patch && { ...patch }, inversePatch && { ...inversePatch });
   }
 
+  /** 这一行上还有没有算数的变更：没撤销、没被拒的，推没推、哪条分支上的都算 */
+  isTouched(entityId: string): boolean {
+    return this.#changes.some(
+      change => change.entityId === entityId && change.revertChangeId === null && change.rejectedAt === null
+    );
+  }
+
   /** 还没有回执、也没撤销的变更，按 id 升序 */
   pending(): readonly Readonly<MemoryChange>[] {
     return this.#changes.filter(
@@ -247,6 +255,19 @@ export class MemoryBranchHistory {
       change.rejectedAt = new Date(settledAt);
       change.rejection = { reason: gone.includes(change.id) ? 'gone' : 'denied' };
       change.updatedAt = new Date(settledAt + 2);
+    }
+  }
+
+  /**
+   * 推送一侧把被拒的那几条的旧值改成远端的值
+   *
+   * @param changeIds - 被拒的变更
+   * @param remote - 这一行在远端的样子
+   */
+  rebase(changeIds: readonly number[], remote: MemoryRow): void {
+    for (const change of changeIds.map(id => this.#change(id))) {
+      const fields = change.type === 'UPDATE' ? Object.keys(change.inversePatch!) : Object.keys(remote);
+      change.inversePatch = Object.fromEntries(fields.map(field => [field, remote[field]]));
     }
   }
 

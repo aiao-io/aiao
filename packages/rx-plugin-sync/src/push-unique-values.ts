@@ -27,6 +27,7 @@ type OccupiedValue = string | undefined;
 
 /** 一条唯一约束，给一行就算得出它占着什么 */
 interface UniqueKey {
+  readonly name: string;
   readonly columns: readonly string[];
   /** 算的时候要看的字段：约束的列，加上条件里用到的 */
   readonly reads: readonly string[];
@@ -74,6 +75,7 @@ const uniqueKeyOf = (metadata: EntityMetadata, { kind, name, fields }: EntityUni
   const where = index?.where;
   const countsNull = index?.normalized === true;
   return {
+    name,
     columns: fields,
     reads: [...new Set([...fields, ...(where ? conditionFieldsOf(where) : [])])],
     valueOf: row => {
@@ -87,6 +89,28 @@ const uniqueKeyOf = (metadata: EntityMetadata, { kind, name, fields }: EntityUni
 
 const uniqueKeysOf = (metadata: EntityMetadata): UniqueKey[] =>
   uniqueConstraintsOf(metadata).map(constraint => uniqueKeyOf(metadata, constraint));
+
+/** 一行在一条唯一约束里占着的值 */
+export interface UniqueClaim {
+  /** 约束的名字 */
+  readonly name: string;
+  readonly columns: readonly string[];
+  readonly value: string;
+  /** 占着它的那一行 */
+  readonly row: Row;
+}
+
+/**
+ * 一行占着哪些唯一值；有空值、不合条件的约束不占，不在里面
+ *
+ * @param metadata - 这张表
+ * @param row - 整行
+ */
+export const uniqueClaimsOf = (metadata: EntityMetadata, row: Row): UniqueClaim[] =>
+  uniqueKeysOf(metadata).flatMap(({ name, columns, valueOf }) => {
+    const value = valueOf(row);
+    return value === undefined || columns.some(field => row[field] == null) ? [] : [{ name, columns, value, row }];
+  });
 
 /**
  * 这些变更之前的那一行：各个字段取最早那条变更之前的值

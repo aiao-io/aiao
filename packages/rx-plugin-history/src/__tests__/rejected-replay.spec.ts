@@ -5,7 +5,7 @@
  * 被拒的那条还留在变更日志里，推送一侧只标记它、把本机的业务行对齐成远端的样子。这里用一张内存表代表业务表：
  * 切换算出来的增删改真的落在它上面，再与夹具重放出来的「不算被拒」的状态逐行比。
  *
- * 别的分支也改过同一行、本机没有整行对齐的，见 `rejected-leftovers.spec.ts`。
+ * 推送时本机当场退回、再切来切去的，见 `rejected-alignment.spec.ts`。
  */
 import { parseAiaoRxChangeKey } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';

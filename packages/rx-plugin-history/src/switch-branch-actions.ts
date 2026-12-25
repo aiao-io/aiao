@@ -7,7 +7,7 @@ import {
   SwitchVersionActions
 } from '@aiao/rx';
 import { find_branch_path_to_root, find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
-import { is_rejected_change, type LineageSegment, read_rejected_lineage } from './rejected-changes.js';
+import { type LineageSegment, read_rejected_lineage, type RejectedLineage } from './rejected-changes.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -83,14 +83,11 @@ export const compute_switch_branch_actions = async (
     throw new AiaoRxError('Cannot switch to the same branch');
   }
 
-  // 起点取日志的末尾，不是 tip：排在 tip 之后的只剩被拒的，其中本机没有对齐的那些要在离开时撤掉
-  const logEnd = await find_last_change(changeRepository, current_branch.id, []);
   return compute_branch_transition_actions(
     changeRepository,
     all_branches,
-    { branch: current_branch, changeId: logEnd?.id ?? null },
-    await branch_tip_point(changeRepository, next_branch),
-    { clearLeftovers: true }
+    await branch_tip_point(changeRepository, current_branch),
+    await branch_tip_point(changeRepository, next_branch)
   );
 };
 
@@ -143,26 +140,12 @@ export const branch_tip_point = async (
 });
 
 /**
- * {@link compute_branch_transition_actions} 的选项
- *
- * @internal
- */
-export interface BranchTransitionOptions {
-  /**
-   * 起点的数据就是业务表现在的样子（切分支）：推送被拒、本机却没有对齐的那些改动，退回去时一并撤掉。
-   * 对比与预览不看业务表，缺省不撤
-   */
-  readonly clearLeftovers?: boolean;
-}
-
-/**
  * 从一个变更点走到另一个变更点要落的增删改。
  *
  * @param changeRepository - 见 {@link BranchChangeReader}
  * @param branches - **全量**分支行（父链要能走到根）
  * @param from - 起点
  * @param to - 终点
- * @param options - 见 {@link BranchTransitionOptions}
  * @returns 把起点的数据变成终点的数据要落的操作；`patch` 是终点上的值
  *
  * @remarks
@@ -182,8 +165,7 @@ export const compute_branch_transition_actions = async (
   changeRepository: BranchChangeReader,
   branches: AiaoRxBranch[],
   from: BranchPoint,
-  to: BranchPoint,
-  { clearLeftovers = false }: BranchTransitionOptions = {}
+  to: BranchPoint
 ): Promise<SwitchVersionActions> => {
   const steps = find_switch_branch_step({
     branches,
@@ -234,15 +216,9 @@ export const compute_branch_transition_actions = async (
       }
     }
     const changes = await changeRepository.find(options);
-    if (is_inverse_patch) {
-      const lineage = lineage_segments(branches, branch, maxId);
-      inverse_patch_all(await changes_to_undo(changeRepository, lineage, changes, clearLeftovers), actions);
-    } else if (is_patch) {
-      patch_all(
-        changes.filter(change => !is_rejected_change(change)),
-        actions
-      );
-    }
+    const rejected = await rejected_lineage_of(changeRepository, lineage_segments(branches, branch, maxId), changes);
+    if (is_inverse_patch) inverse_patch_all(rejected.undoing(changes), actions);
+    else if (is_patch) patch_all(rejected.doing(changes), actions);
   }
   return actions;
 };
@@ -256,25 +232,17 @@ const lineage_segments = (branches: AiaoRxBranch[], branch: AiaoRxBranch, change
   }));
 };
 
-/**
- * 逆向一段时真正要退的变更：被拒的不退，留下的不把被拒的值写回去。
- *
- * @param changeRepository - 见 {@link BranchChangeReader}
- * @param lineage - 这一段所在的谱系
- * @param changes - 这一段的变更
- * @param clearLeftovers - 见 {@link BranchTransitionOptions.clearLeftovers}
- */
-const changes_to_undo = async (
+/** 这一段的变更碰过的行里，被拒的怎样影响重放；一条变更都没有时不查 */
+const rejected_lineage_of = (
   changeRepository: BranchChangeReader,
   lineage: readonly LineageSegment[],
-  changes: AiaoRxChange[],
-  clearLeftovers: boolean
-): Promise<AiaoRxChange[]> => {
-  const undoable = clearLeftovers ? changes : changes.filter(change => !is_rejected_change(change));
-  if (undoable.length === 0) return [];
-  const keys = new Set(undoable.map(change => getAiaoRxChangeKey(change)));
-  return (await read_rejected_lineage(changeRepository, lineage, keys)).undoing(undoable, clearLeftovers);
-};
+  changes: readonly AiaoRxChange[]
+): Promise<RejectedLineage> =>
+  read_rejected_lineage(
+    changeRepository,
+    changes.length === 0 ? [] : lineage,
+    new Set(changes.map(change => getAiaoRxChangeKey(change)))
+  );
 
 /**
  * 应用所有补丁
@@ -453,16 +421,6 @@ export interface BranchChangeReader {
 export const get_branch_max_change = async (
   changeRepository: BranchChangeReader,
   branchId: string
-): Promise<AiaoRxChange | undefined> =>
-  find_last_change(changeRepository, branchId, [{ field: 'rejectedAt', operator: '=', value: null }]);
-
-type ChangeRules = EntityStaticType<typeof AiaoRxChange, 'findOptions'>['where']['rules'];
-
-/** 一条分支没撤销的自有变更里最后一条；`rules` 是另加的条件 */
-const find_last_change = async (
-  changeRepository: BranchChangeReader,
-  branchId: string,
-  rules: ChangeRules
 ): Promise<AiaoRxChange | undefined> => {
   const [last] = await changeRepository.find({
     where: {
@@ -470,7 +428,7 @@ const find_last_change = async (
       rules: [
         { field: 'branchId', operator: '=', value: branchId },
         { field: 'revertChangeId', operator: '=', value: null },
-        ...rules
+        { field: 'rejectedAt', operator: '=', value: null }
       ]
     },
     orderBy: [{ field: 'id', sort: 'desc' }],

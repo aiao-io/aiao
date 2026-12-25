@@ -53,7 +53,8 @@ const SERVER_STUBS = `
   CREATE TABLE realtime.messages (topic text, extension text, payload jsonb);
   ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
   CREATE TABLE public.locked_rows (id uuid PRIMARY KEY);
-  GRANT SELECT ON public.locked_rows TO authenticated;
+  CREATE TABLE public.hidden_rows (id uuid PRIMARY KEY);
+  GRANT SELECT ON public.locked_rows, public.hidden_rows TO authenticated;
 `;
 
 const BASE_COLUMNS = `
@@ -62,13 +63,13 @@ const BASE_COLUMNS = `
   "createdBy" varchar, "updatedBy" varchar
 `;
 
-/** 登记同步，开行级权限：锁住的行看得到，改不了也删不掉 */
+/** 登记同步，开行级权限：锁住的行看得到，改不了也删不掉，还没有的建不了；藏起来的看不到 */
 const registerTable = (table: string): string => `
   SELECT public.rx_enable_sync_for_table('${table}', 'public', '${table}');
   GRANT SELECT, INSERT, UPDATE, DELETE ON public."${table}" TO authenticated;
   ALTER TABLE public."${table}" ENABLE ROW LEVEL SECURITY;
-  CREATE POLICY read ON public."${table}" FOR SELECT USING (true);
-  CREATE POLICY add ON public."${table}" FOR INSERT WITH CHECK (true);
+  CREATE POLICY read ON public."${table}" FOR SELECT USING (id NOT IN (SELECT id FROM public.hidden_rows));
+  CREATE POLICY add ON public."${table}" FOR INSERT WITH CHECK (id NOT IN (SELECT id FROM public.locked_rows));
   CREATE POLICY edit ON public."${table}" FOR UPDATE USING (id NOT IN (SELECT id FROM public.locked_rows));
   CREATE POLICY remove ON public."${table}" FOR DELETE USING (id NOT IN (SELECT id FROM public.locked_rows));
 `;
@@ -146,10 +147,10 @@ export class ReferenceServer {
   /** 清空业务数据与日志，换下一个用例 */
   async reset(): Promise<void> {
     const tables = this.#tables.map(({ table }) => `public."${table}"`).join(', ');
-    await this.#db.exec(`TRUNCATE ${tables}, public.locked_rows, public.rx_change CASCADE`);
+    await this.#db.exec(`TRUNCATE ${tables}, public.locked_rows, public.hidden_rows, public.rx_change CASCADE`);
   }
 
-  /** 锁住这一行：推上来的修改与删除以 42501 被拒 */
+  /** 锁住这一行：推上来的新建、修改与删除以 42501 被拒 */
   async lock(id: string): Promise<void> {
     await this.#db.query('INSERT INTO public.locked_rows VALUES ($1)', [id]);
   }
@@ -158,9 +159,25 @@ export class ReferenceServer {
     await this.#db.query('DELETE FROM public.locked_rows WHERE id = $1', [id]);
   }
 
-  async rows(table: string, ids?: readonly string[]): Promise<Row[]> {
-    const where = ids ? 'WHERE id = ANY($1::uuid[])' : '';
-    return (await this.#db.query<Row>(`SELECT * FROM public."${table}" ${where} ORDER BY id`, ids ? [ids] : [])).rows;
+  /** 收回查看这一行的权限：改它、删它都报没有这一行 */
+  async hide(id: string): Promise<void> {
+    await this.#db.query('INSERT INTO public.hidden_rows VALUES ($1)', [id]);
+  }
+
+  /** 不经同步、直接改一个值：服务端任务写的，或者别的客户端写了明文 */
+  async overwrite(table: string, id: string, column: string, value: string): Promise<void> {
+    await this.#db.query(`UPDATE public."${table}" SET "${column}" = $2 WHERE id = $1`, [id, value]);
+  }
+
+  /** 全部的行，藏起来的也在 */
+  async rows(table: string): Promise<Row[]> {
+    return (await this.#db.query<Row>(`SELECT * FROM public."${table}" ORDER BY id`)).rows;
+  }
+
+  /** 登录用户按 id 查到的行 */
+  async visibleRows(table: string, ids: readonly string[]): Promise<Row[]> {
+    const sql = `SELECT * FROM public."${table}" WHERE id = ANY($1::uuid[]) AND id NOT IN (SELECT id FROM public.hidden_rows)`;
+    return (await this.#db.query<Row>(sql, [ids])).rows;
   }
 
   async log(sinceId = 0): Promise<RemoteChange[]> {
@@ -219,6 +236,12 @@ export class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdap
   saveMany = neverWrites;
   removeMany = neverWrites;
   mutations = neverWrites;
+  /** 每次请求送到之前 */
+  beforeMerge?: () => Promise<void>;
+  /** 每次请求写完、回执还没到本机时 */
+  afterMerge?: () => Promise<void>;
+  /** 读被拒的行之前 */
+  beforeFind?: () => Promise<void>;
 
   constructor(rx: AiaoRx, server: ReferenceServer) {
     super(rx);
@@ -250,12 +273,15 @@ export class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdap
     return { find: () => Promise.resolve([]), count: () => Promise.resolve(0) } as unknown as RT;
   }
 
-  mergeChanges(
+  async mergeChanges(
     actions: SwitchVersionActions,
     branchId: string = MAIN_BRANCH_ID,
     changes: IAiaoRxChange[] = []
   ): Promise<RemoteMergeResult> {
-    return this.#server.merge(actions, branchId, changes, this.rx.context.clientId!);
+    await this.beforeMerge?.();
+    const result = await this.#server.merge(actions, branchId, changes, this.rx.context.clientId!);
+    await this.afterMerge?.();
+    return result;
   }
 
   async pullChanges(
@@ -278,7 +304,11 @@ export class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdap
   }
 
   findByIds<T>(entityName: string, ids: string[]): Observable<T[]> {
-    return from(this.#server.rows(entityName.split(':')[1], ids) as Promise<T[]>);
+    const read = async (): Promise<T[]> => {
+      await this.beforeFind?.();
+      return (await this.#server.visibleRows(entityName.split(':')[1], ids)) as T[];
+    };
+    return from(read());
   }
 
   override pushBranches(branches: Record<string, unknown>[]): Promise<{ synced: number; skipped: string[] }> {
