@@ -101,6 +101,16 @@ describe('settleDeletedParents', () => {
     expect([patches[0], patches[3]]).toMatchObject([{ listId: null }, { listId: 'p2' }]);
   });
 
+  it('同一批里先删了父行、子行才指过去：父行还在本地也当作不在', async () => {
+    const remote = [{ id: 'item', listId: null }];
+    const removedFirst = await settle([removed(1, 'p2'), moved(2, 'p2')], { local: ['p2'], remote });
+    expect(removedFirst.patches[1]).toMatchObject({ listId: null });
+
+    const added = log(1, 'GoneList', 'p2', { type: 'INSERT' });
+    const comeAndGone = await settle([added, removed(2, 'p2'), moved(3, 'p2')], { remote });
+    expect(comeAndGone.patches[2]).toMatchObject({ listId: null });
+  });
+
   it('父行不在本地：远端的子行已经不指着它，才置空', async () => {
     const changes = [moved(1, 'p2')];
     expect((await settle(changes, { remote: [{ id: 'item', listId: null }] })).patches[0]).toMatchObject({

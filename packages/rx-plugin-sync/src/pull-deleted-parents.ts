@@ -10,8 +10,8 @@
  * 两处依据，都不猜：
  *
  * - 同一批里就有父行的删除，而且排在子行这条变更之后；
- * - 父行不在本地、也不在这一批里（删除在更早的一次拉取里已经落库）：读远端现在的子行，它确实不再指着这个父行；
- *   或者子行后来自己也删了，日志里看得到那条删除。
+ * - 父行落库之后不会在本地（删除在更早的一次拉取里已经落库，或者在同一批里、排在子行这条变更之前）：
+ *   读远端现在的子行，它确实不再指着这个父行；或者子行后来自己也删了，日志里看得到那条删除。
  *
  * 其余的原样交回，让提交如实撞外键：远端仍指着它，说明父行还在、只是本地没有；子行读不到、也看不到它的删除，
  * 可能只是没有读权限。
@@ -110,6 +110,16 @@ const chunked = <T>(items: readonly T[]): T[][] =>
 
 const parentKey = ({ reference, parentId }: Pointer): string => rowKey(reference.to, parentId);
 
+/** 每一行最后一次出现在哪个远端 id 上 */
+const latestOf = (changes: readonly RemoteChange[]): ReadonlyMap<string, number> => {
+  const latest = new Map<string, number>();
+  for (const change of changes) {
+    const key = rowKey(repositoryKey(change), change.entityId);
+    latest.set(key, Math.max(change.id, latest.get(key) ?? 0));
+  }
+  return latest;
+};
+
 /** 父行不在本地的那些 */
 async function withoutLocalParent(read: LocalRowReader, pointers: readonly Pointer[]): Promise<Pointer[]> {
   const parents = new Map(pointers.map(pointer => [pointer.reference.to, pointer.reference.Parent]));
@@ -189,20 +199,24 @@ export async function settleDeletedParents(
   const pointers = pointersOf(changes, nullableReferences(source.entities));
   if (pointers.length === 0) return change => change;
 
-  const deletedAt = new Map<string, number>();
   // 本机推的删除不看：分出来之后在祖先分支上删的，当前分支里父行还在；真删掉了的，下面会发现父行不在本地
-  const deletes = await source.selectForeign(changes.filter(change => change.type === 'DELETE'));
-  for (const change of deletes) {
-    const key = rowKey(repositoryKey(change), change.entityId);
-    deletedAt.set(key, Math.max(change.id, deletedAt.get(key) ?? 0));
-  }
-  const arriving = new Set(
-    changes.flatMap(change => (change.type === 'INSERT' ? [rowKey(repositoryKey(change), change.entityId)] : []))
-  );
+  const deletedAt = latestOf(await source.selectForeign(changes.filter(change => change.type === 'DELETE')));
+  const insertedAt = latestOf(changes.filter(change => change.type === 'INSERT'));
   const deletedLater = (pointer: Pointer): boolean => (deletedAt.get(parentKey(pointer)) ?? 0) > pointer.change.id;
 
-  const unexplained = pointers.filter(pointer => !deletedLater(pointer) && !arriving.has(parentKey(pointer)));
-  const missing = await withoutLocalParent(source.read, unexplained);
+  const unexplained = Map.groupBy(
+    pointers.filter(pointer => !deletedLater(pointer)),
+    (pointer): 'arriving' | 'leaving' | 'elsewhere' => {
+      const deleted = deletedAt.get(parentKey(pointer)) ?? 0;
+      if ((insertedAt.get(parentKey(pointer)) ?? 0) > deleted) return 'arriving';
+      return deleted > 0 ? 'leaving' : 'elsewhere';
+    }
+  );
+  // 推送先推删除再推新建，所以删父行可以排在子行指过去之前：这一批落库之前父行还在本地，落库之后就没有了
+  const missing = [
+    ...(unexplained.get('leaving') ?? []),
+    ...(await withoutLocalParent(source.read, unexplained.get('elsewhere') ?? []))
+  ];
   const abandoned = missing.length > 0 ? await abandonedRemotely(source, missing) : [];
 
   const emptied = new Map<RemoteChange, string[]>();
