@@ -819,13 +819,15 @@ const { data } = await client.rpc('rx_mutations', {
 });
 ```
 
-| parameter     | type      | description                                                                                                                                    |
-| ------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `p_upserts`   | `json[]`  | new entities grouped by table (all columns), `INSERT … ON CONFLICT DO UPDATE`                                                                  |
-| `p_updates`   | `json[]`  | modified entities grouped by table (`id` + modified columns), plain `UPDATE`                                                                   |
-| `p_deletes`   | `json[]`  | ids to delete, grouped by table                                                                                                                |
-| `p_changes`   | `json[]`  | change records (written into the AiaoRxChange table)                                                                                           |
-| `p_skip_sync` | `boolean` | whether explicit changes use `p_changes`; triggers capture actual deletes, and the RPC writes implicit DELETEs after the source logs in one go |
+| parameter            | type      | description                                                                                                                                                                       |
+| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `p_upserts`          | `json[]`  | new entities grouped by table (all columns), `INSERT … ON CONFLICT DO UPDATE`                                                                                                     |
+| `p_updates`          | `json[]`  | modified entities grouped by table (`id` + modified columns), plain `UPDATE`                                                                                                      |
+| `p_deletes`          | `json[]`  | ids to delete, grouped by table                                                                                                                                                   |
+| `p_changes`          | `json[]`  | change records (written into the AiaoRxChange table)                                                                                                                              |
+| `p_skip_sync`        | `boolean` | whether explicit changes use `p_changes`; triggers capture actual deletes, and the RPC writes implicit DELETEs after the source logs in one go                                    |
+| `p_deferred_columns` | `json[]`  | optional. Foreign key columns of a cycle that are left empty first and filled in later, `{schema, table, column}`; see [foreign-key cycles](#three-passes-for-foreign-key-cycles) |
+| `p_backend_id`       | `uuid`    | optional. The remote identity the caller expects; see [checking the remote identity](#checking-the-remote-identity-in-the-write-transaction)                                      |
 
 Entity tables execute in the order `p_upserts` → `p_updates` → `p_deletes`. The returned object's `upserted` array contains the inserted rows; direct-write transactions (`p_skip_sync = false`) additionally contain the modified server rows, while push does not return modified rows. `updated` / `deleted` are counts; push also returns the change-id mapping, and with push receipts enabled additionally per-entity results.
 
@@ -871,6 +873,49 @@ Source logs come before implicit DELETEs. When the same batch inserts or modifie
 Child rows explicitly deleted in the same batch keep the client log and id mapping; the trigger only captures `OLD` to avoid duplicate logs. Explicit deletes pair with actual deletes by equality on the id column type (the same criterion as DELETE: uuid case, `numeric` `1` vs `1.00` count as the same row), and merge by partition root table, so deleting via the partition root table or a leaf partition still logs exactly once. If a row is first rejected by a row-level policy and then cascaded by an allowed parent delete, the final receipt follows the actual delete and is recorded as `applied`; the last explicit DELETE's snapshot always takes the actual delete's `OLD` — the client DELETE's `inversePatch` has no `id` and cannot substitute. Retrying a successful batch skips the entity side effects, and implicit logs are not produced twice.
 
 Foreign key actions can delete child rows the caller cannot see under the business tables' RLS. The added logs reuse the existing trigger pattern's full snapshot and readable scope and may contain all columns of the child row. Business-table RLS does not automatically give the logs per-row authorization isolation; the logs' read policy must be designed separately around the application's data boundaries.
+
+#### Checking the remote identity in the write transaction
+
+With `p_backend_id`, `rx_mutations` first compares it with `rx_backend_id()` at the entry, and refuses without writing a row when the remote has a new identity. It compares once more after writing the log. At that point the transaction holds a lock on `rx_change`, and the only way to change the identity, `TRUNCATE rx_change`, has to wait for it to end. A mismatch raises `RX005` with the remote's current identity in `DETAIL`, and the whole transaction rolls back: no business rows, logs, change history or realtime notifications remain. On a match, the response has an extra `backend_id`. Without the parameter, the behavior is exactly as before.
+
+The server declares `pushBackendCheck: 1` in `rx_server_protocol()`. The adapter finds it when connecting and sets `supportsExpectedBackendId` to `true`. The sync plugin then sends the identity bound to its local sync record with every batch and no longer asks separately before it stores the receipts. The adapter returns `RX005` as `{ results: [], backendId }`, and the sync plugin reports `RemoteBackendMismatchError` from it.
+
+#### Write and read back: rx_mutations_reconcile
+
+`rx_mutations_reconcile(p_backend_id, p_requests, p_limit, p_conditional, p_upserts, p_deletes, p_changes, p_updates, p_deferred_columns)` puts a write and the read that reconciles after the push into one transaction (US-044), optionally as a conditional write (US-247):
+
+1. It compares the remote identity first. On a mismatch it only returns `{ backendId }` and writes nothing.
+2. It checks the request before taking locks and writing: at most 4 ranges, `p_limit` between 1 and 100, and cursors that are non-negative integers (a client that has not finished its snapshot pulls first and does not come here). The bucket of each range is derived from the registration on the server (the same rule as `rx_sync_exchange`; a signed-in user can only have `user:<self>`). A mismatch raises `22023`.
+3. When `p_conditional` is true, it takes transaction-level advisory locks for the derived buckets (the key is `hashtext('rx_bucket')` plus the bucket name, in the order of the bucket names). Then it checks each range for log rows of other clients after the cursor. Clients are told apart by `clientId`, so changes this client pushed earlier do not count, and the first item of `p_changes` must carry a `clientId`. If there are any, it writes nothing and returns `{ conflict: true, exchange }`. This check requires the read committed isolation level.
+4. The write goes through `rx_mutations` as usual (per-item receipts, `p_backend_id` checked in the write transaction). Afterwards it reads one page for `p_requests` in the same way as `rx_sync_exchange` and returns `{ mutations, exchange }`.
+
+The read runs in the same transaction, after the write. A transaction that writes logs holds the log append lock until it commits, so every id before its own logs is already committed and visible, and reading from the cursor before the push cannot skip changes made elsewhere. The read runs while the lock is held, which is why the server limits the number of ranges and the page size. The sync plugin reads 100 rows per page and continues with further pages when `hasMore` is set. The function is granted to `authenticated` only, and the read runs as the caller under RLS and column privileges. The server declares `mutationsReconcile: 1` in `rx_server_protocol()`; the adapter finds it when connecting and sets `supportsMergeReconcile` to `true`.
+
+A server command that clears the same bucket can take part in conditional writes by taking the same bucket lock before it writes business rows and logs. The checkout of the Admin template, `storefront_place_order`, does this: it cannot empty the cart between the check and the end of a conditional write.
+
+#### Three passes for foreign-key cycles
+
+When two tables hold foreign keys to each other (for example `"user"."idCardId"` ↔ `id_card."ownerId"` in shop, neither of them `DEFERRABLE`), a pair created in the same batch violates a foreign key whichever row is written first. The client breaks the cycle at a nullable foreign key (see <a href="/docs/collaboration/sync#外键成环">foreign-key cycles</a>, in Chinese) and puts the columns to leave empty at first into `p_deferred_columns`. `rx_mutations` then runs three passes in one transaction (US-038):
+
+1. It writes INSERT / UPDATE with the deferred columns taken out of the payload: the column is empty on new rows and unchanged on modified rows.
+2. Before any DELETE, it fills in the deferred columns.
+3. It runs DELETE.
+
+The fill-in is a plain UPDATE as the caller, so the tables in a cycle need an UPDATE policy for the creator of the row. With push receipts, an entity whose fill-in fails (`23503` / `42501` / `RX001`) is recorded as rejected with that error, the round is rolled back and repeated without it, and the other entities are written as usual. Entities that depend on a rejected entity are rejected with `dependency`. The pairing check, the idempotent skip and the log do not change: `afterData` in the log is the final value after the fill-in, and repeating the call does not write twice. Without `p_deferred_columns` there is only one pass, exactly as before.
+
+Deferred columns are checked before anything is written. An invalid one refuses the whole call with `RX003`:
+
+| Invalid deferred column                                                                         | `message` of `RX003`                                                                  |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| the parameter is not a JSON array                                                               | `rx: p_deferred_columns must be a JSON array`                                         |
+| an item lacks a key or has an invalid identifier                                                | `rx: invalid deferred column …`                                                       |
+| the table or column does not exist                                                              | `rx: deferred column table … does not exist` / `rx: deferred column … does not exist` |
+| the column is `id`                                                                              | `rx: the id of … cannot be deferred`                                                  |
+| the column is not nullable                                                                      | `rx: deferred column … is NOT NULL`                                                   |
+| the column is not part of a foreign key                                                         | `rx: deferred column … is not part of a foreign key`                                  |
+| the column is in a composite `MATCH FULL` foreign key (one empty column is already a violation) | `rx: deferred column … belongs to a MATCH FULL foreign key`                           |
+
+Deferred columns only apply to the main branch. Other branches write logs and no business tables, and the client does not send the parameter for them. When the server does not have the parameter yet, PostgREST finds no function with that signature (`PGRST202`), and the client throws a `SupabaseConfigError` that points to the [migration guide](../migration/supabase-fk-cycle-push.md). Models without a cycle do not send the parameter and keep pushing.
 
 ### Sync status RPCs
 
@@ -1005,6 +1050,119 @@ local-only and use the SQLite family or PGlite; do not bypass the validation wit
 3. **Transactional double write**: `mutations()` completes everything in one RPC call, guaranteeing atomicity
 4. **Cursor sync**: based on auto-increment ids rather than timestamps, avoiding duplicate pulls
 
+## Junction tables
+
+To push many-to-many junction entities to the remote and pull them back, create the remote junction table in the shape of the entity (US-228):
+
+```sql
+CREATE TABLE shop."Category_OrderItem" (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  "categoriesId" uuid NOT NULL REFERENCES shop.category (id) ON DELETE CASCADE,
+  "orderItemsId" uuid NOT NULL REFERENCES shop.order_item (id) ON DELETE CASCADE,
+  "createdAt" timestamptz(3) NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz(3) NOT NULL DEFAULT now(),
+  "createdBy" varchar,
+  "updatedBy" varchar,
+  PRIMARY KEY ("categoriesId", "orderItemsId"),
+  CONSTRAINT "Category_OrderItem_id_key" UNIQUE (id)
+);
+
+SELECT public.rx_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_OrderItem');
+```
+
+- The table name and the entity name are both the junction entity name (the two entity names joined in alphabetical order). The foreign key columns are the two relation names plus `Id`.
+- `id` is unique: pushes locate the row by it (the `id` in the payload, `ON CONFLICT (id)` in `rx_batch_upsert`), and the sync trigger records logs by it.
+- The primary key is the two foreign keys. PostgREST only recognizes a table as a many-to-many junction table when the foreign keys are part of the primary key; with `id` as the primary key, embedded queries across the junction table (`select=*,category(*)`) cannot find the relation. The primary key also keeps each pair unique.
+- Both foreign keys are `ON DELETE CASCADE`: deleting either side deletes the junction rows. When the delete comes from a push, the client has already pushed the deletes of the junction rows, children first. When a side is deleted directly in the business table, the trigger also records logs for the junction rows deleted by the cascade, and the association disappears on other clients after they pull.
+- Registering the table for sync also installs the `updatedAt` trigger.
+
+The client derives the id of a junction row from the two ids (<a href="/docs/model-definition/relations#关联行的-id">ids of junction rows</a>, in Chinese). When two clients link the same pair at the same time, both push the same id: the later one is an upsert by `id`, the remote has one row, and the push does not fail. When the server writes junction rows itself, use the same formula. Otherwise a client that links the same pair later violates the primary key (`23505`):
+
+```sql
+INSERT INTO shop."Category_OrderItem" (id, "categoriesId", "orderItemsId")
+VALUES (
+  extensions.uuid_generate_v5(
+    '9fb02b21-84d4-40f2-8847-bb5c3878b0e0',
+    'rxdb-junction:v1:shop.Category_OrderItem|categoriesId=' || $1::uuid || '|orderItemsId=' || $2::uuid
+  ),
+  $1,
+  $2
+);
+```
+
+The foreign keys are joined in the order of their property names, and uuids are written in lower case (`uuid::text` already is). `uuid_generate_v5` comes from `uuid-ossp`, which Supabase installs in the `extensions` schema by default. When the primary keys on both sides are text, first escape `%` and `|` in each value, by the same rule as the client: `replace(replace("categoriesId", '%', '%25'), '|', '%7C')`. Uuids and numbers contain neither character, so the statement above works for them as it is. A direct write without `id` gets `gen_random_uuid()`, which only suits pairs that clients will never link again. For existing junction rows with random ids, see the [migration guide](../migration/many-to-many-junction-id.md).
+
+## Remote change history
+
+The sync log `rx_change` is only a sync channel: the bucketed log carries no row content, the unbucketed log is readable by every signed-in identity, and neither records who made a change. To see who changed a row, through which path and how, read the remote change history (US-229).
+
+Every write that takes effect on a business table registered for sync adds one record to `rx_change_history`, for bucketed and unbucketed tables alike. The history is written in the same transaction as the business write. Rejected and rolled-back writes are not recorded. Neither are pushes to non-main branches, which only write logs and no business tables.
+
+| Field                      | Meaning                                                                                                                                                                |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beforeData` / `afterData` | the whole row before and after the write; an insert has no before image, a delete no after image                                                                       |
+| `patch` / `inversePatch`   | what this write changed, and what to change back to undo it                                                                                                            |
+| `actor` / `role`           | the actor `auth.uid()` and the role in the JWT; for `service_role` or writes without a session, `actor` is `null`                                                      |
+| `source`                   | `trigger`: a direct write to the business table; `push`: pushed through `rx_mutations`; `cascade`: a child row removed by a foreign key when a push deleted its parent |
+| `clientId` / `localId`     | the client that pushed the change and its local change number; `null` for direct writes                                                                                |
+| `bucket`                   | the bucket of the row at the time of the write; a change that moves the row records the new bucket; `null` for unbucketed entities                                     |
+| `changeId`                 | the id of the same write in `rx_change`                                                                                                                                |
+
+A push records every change that was pushed: several edits between two pushes get one record each, while a change and its undo were already removed locally and are never pushed. The snapshots of a push are computed by `rx_mutations` from the row as the caller can read it before the write (or from the `inversePatch` the client sends) plus the change, and they match the values written to the business table.
+
+### Reading the history
+
+The history table has RLS turned on with `FORCE` and no policies, so a direct `SELECT` by a client role is always refused. It can only be read through `rx_entity_history` (`SECURITY DEFINER`, granted to `authenticated` only; anon has no execute privilege):
+
+- It only returns the history of rows the caller can edit **now**, decided by `rx_caller_can_edit`. Records that fail the check are left out without an error.
+- The check uses the row as it was when the record was written (`afterData`, or `beforeData` for a delete). When a row moved from tenant 1 to tenant 2, the history before the move is only visible to members of tenant 1, and the history after it only to members of tenant 2. After a row is deleted, its history is still open according to the row before the delete.
+- The before image of a change is checked separately. The record of a tenant move belongs to tenant 2, while its `beforeData` and `inversePatch` are the old row of tenant 1. When the caller cannot edit the row as it was before the change, these two fields are `null`, and only the side after the change is returned (`afterData` and `patch`). Members who can edit in both tenants see both sides.
+- The four content fields are masked column by column according to the column `SELECT` privileges of the caller's role: a column without the privilege does not appear in any of them.
+- Results are paged in ascending `id` order (the order of the writes), with 1 to 1000 records per page and 100 by default.
+
+`getEntityHistory` of the adapter wraps this RPC. `createdAt` is converted to a `Date`; the other fields are as in the table above:
+
+```ts
+import type { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+
+const adapter = (await rx.getAdapter('supabase')) as AiaoRxAdapterSupabase;
+const page = await adapter.getEntityHistory(CatalogItem, item.id, { limit: 50 });
+const last = page.at(-1);
+const nextPage = last ? await adapter.getEntityHistory(CatalogItem, item.id, { afterId: last.id, limit: 50 }) : [];
+```
+
+A call as anon, a remote without this RPC, or a result that is not an array of history records throws `SupabaseDataError`. When the remote cannot be reached, it throws `NetworkOfflineError` like other remote calls. Local changes that have not been pushed are not in the remote history; they are in the local undo history (`rx.versionManager.history(Entity)`).
+
+### Checking against your own permission model
+
+The platform default `rx_caller_can_edit_default` works like this: for unbucketed entities it checks whether the caller's role has the `UPDATE` privilege on the business table; for bucketed entities it only accepts the caller's own `user:<auth.uid()>` bucket, so by default nobody sees the history of the public bucket or any other bucket. Deployments with another permission model override `rx_caller_can_edit` with `CREATE OR REPLACE` (same signature), in the same way as they [configure caller buckets](#configure-caller-buckets). Only handle the entities you care about and pass the rest to the default. The items in dev-rx-supabase are only open to members of the owning tenant who have `edit` (staff do not see the history). This is the same condition as in the `catalog_items_member_*` write policies; both read the member permissions through `rx_caller_scopes` (see [Configure member permissions](#configure-member-permissions)):
+
+```sql
+CREATE OR REPLACE FUNCTION public.rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT CASE
+        WHEN p_namespace = 'public' AND p_entity = 'CatalogItem' THEN
+            ('tenant:' || (p_row->>'tenantId')) = ANY(public.rx_caller_scopes('edit'))
+        ELSE public.rx_caller_can_edit_default(p_namespace, p_entity, p_row)
+    END
+$$;
+
+REVOKE ALL ON FUNCTION public.rx_caller_can_edit(text, text, jsonb) FROM PUBLIC, anon, authenticated;
+```
+
+The default for unbucketed entities only looks at the table privilege. When the business table restricts edits per row with RLS (for example, users can only change rows they created), the default check is wider than RLS: a signed-in identity with the table-level `UPDATE` privilege can read the history of every row in the table. The row content is already in the unbucketed log, which signed-in identities can read; what the history adds is the actor and the source. Override the check for such tables too, with the same condition as the UPDATE policy.
+
+`p_row` is the whole row at the time of the record. The check can only use it and the caller's identity, and must not assume that the row is still in the business table. The check function is only called inside the read RPC, as its owner. After overriding it, revoke the execute privilege from the client roles as well, so that it does not become a way to probe other people's permissions. Running `04-rx-utils-functions.sql` again resets it to the platform default: after an upgrade, reload your override first and then run the production permission script. The same goes for `02-rx-sync-functions.sql` and `rx_caller_buckets()`; see [Configure caller buckets](#configure-caller-buckets).
+
+### Retention
+
+The history is kept forever by default. Every business write that takes effect adds one record, so the number of records is of the same order as `rx_change`. Each record has two full row snapshots and two patches, about 1.5 times the size of an unbucketed log row with content (about 1 KB per item in the demo). The history does not take part in sync, and cleaning up old history does not affect the pulls and pushes of any client. There is no archiving policy yet; when you need one, delete by `createdAt` as `service_role` or as the database owner.
+
 ## Production deployment
 
 ### Upgrade a pre-rename server (0.0.30)
@@ -1038,7 +1196,7 @@ Use `psql --single-transaction` with both `-f`s; in the Supabase SQL Editor, wra
 
 ### Install the remote change history
 
-Existing deployments run the incremental script → 02 → 04 → the production permission script once in one transaction (the same command as in [Upgrading from older versions](#upgrading-from-older-versions)), then reload their own `rx_caller_can_edit` override and run the production permission script again. 02 resets `rx_caller_buckets()` to the platform default. If you have overridden it, put your override into the same transaction, before the production permission script; see <a href="/docs/adapters/supabase#配置-caller-buckets">configuring caller buckets</a> (in Chinese). Clients keep syncing without an upgrade; reading the history needs an adapter with `getEntityHistory`. Writes from before the upgrade have no history. Full steps in the [migration guide](../migration/supabase-change-history.md).
+Existing deployments run the incremental script → 02 → 04 → the production permission script once in one transaction (the same command as in [Upgrading from older versions](#upgrading-from-older-versions)), then reload their own `rx_caller_can_edit` override and run the production permission script again. 02 resets `rx_caller_buckets()` to the platform default. If you have overridden it, put your override into the same transaction, before the production permission script; see [Configure caller buckets](#configure-caller-buckets). Clients keep syncing without an upgrade; reading the history needs an adapter with `getEntityHistory`. Writes from before the upgrade have no history. Full steps in the [migration guide](../migration/supabase-change-history.md).
 
 ### Install pushes for foreign-key cycles
 
@@ -1056,7 +1214,7 @@ Existing deployments run the new `docker/sql/04-rx-utils-functions.sql` and the 
 
 Existing deployments run the new `docker/sql/04-rx-utils-functions.sql`, their own overrides and the production permission script in one transaction. 04 installs `rx_caller_grants()` and `rx_caller_scopes()` and also resets `rx_caller_can_edit` to the platform default, so reload your overrides before the production permission script.
 
-With the platform default only, every signed-in user has `read + edit` on their own user bucket, and existing write policies and sync are not affected. To tell admins from staff by member permissions, first override `rx_caller_grants()`, then make the write policies and the history check test `edit` (<a href="/docs/adapters/supabase#配置成员权限">configuring member permissions</a>, in Chinese), and put all three into the same transaction. Clients do not need an upgrade. A client whose entities declare a scope, so that it also checks member permissions locally, must go live after the server is installed; otherwise connecting fails. Full steps in the [migration guide](../migration/supabase-member-permissions.md).
+With the platform default only, every signed-in user has `read + edit` on their own user bucket, and existing write policies and sync are not affected. To tell admins from staff by member permissions, first override `rx_caller_grants()`, then make the write policies and the history check test `edit` ([Configure member permissions](#configure-member-permissions)), and put all three into the same transaction. Clients do not need an upgrade. A client whose entities declare a scope, so that it also checks member permissions locally ([Check member permissions locally](#check-member-permissions-locally)), must go live after the server is installed; otherwise connecting fails. Full steps in the [migration guide](../migration/supabase-member-permissions.md).
 
 ### Deployments with identity and grants only
 
@@ -1107,7 +1265,7 @@ The repository's development initialization script (`docker/init-db.sh`) and the
 
 The old unbucketed log is still readable by `authenticated`, with full row content. This is not only the history from before the upgrade: an entity without `rx_bucket` keeps writing this kind of log. The filter of `SyncType.Filter` is supplied by the client and is not an authorization.
 
-Entities with `rx_bucket` use a log split by identity: by default anon reads only `public`, and authenticated reads only the buckets returned by `rx_caller_buckets()`. A filter can only narrow the range within the buckets the caller may read; it does not replace the RLS of the business tables. For entities that need tenant isolation, deploy the generated column, the caller buckets, the RLS of the business tables and the production permission script before using bucketed log sync. See <a href="/docs/adapters/supabase#按授权分区同步">syncing by authorized buckets</a> (in Chinese).
+Entities with `rx_bucket` use a log split by identity: by default anon reads only `public`, and authenticated reads only the buckets returned by `rx_caller_buckets()`. A filter can only narrow the range within the buckets the caller may read; it does not replace the RLS of the business tables. For entities that need tenant isolation, deploy the generated column, the caller buckets, the RLS of the business tables and the production permission script before using bucketed log sync. See [Syncing by authorized buckets](#syncing-by-authorized-buckets).
 
 #### Non-main branches are written by their owner
 
@@ -1231,7 +1389,7 @@ The instance declares `AiaoRxOptions.identity`, and the database or the remote s
 - Thrown by `connect()`: the local database is bound to another identity (for example, the account changed but the database of the previous account is still open). Local data is untouched. Switch to the current identity's own database; compute its name with `getAiaoRxIdentityDatabaseName`.
 - Thrown while syncing or by QueryCache reads and writes: the database declares identity A, but the session token of the adapter already belongs to B. No request was sent, and pending changes stay where they are. Sync continues once the session is A again.
 
-Do not rebind in either case; see <a href="/docs/collaboration/sync#每个身份一个本地库">one local database per identity</a> (in Chinese).
+Do not rebind in either case; see [Create a local database per identity](#create-a-local-database-per-identity).
 
 ### Realtime receives no changes
 

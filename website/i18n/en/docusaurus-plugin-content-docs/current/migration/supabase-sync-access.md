@@ -2,7 +2,7 @@
 
 > Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet (0.0.29 and earlier included), upgrade it as described in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md): the full set of commands there is the command of step 2 below with the rename script in front. Run the SQL of step 3, which registers branch owners, after the rename, with the `rx_*` table names.
 
-This page describes the US-225 permission migration of the old protocol: the unbucketed `rxdb_change` log, general pull, push, branch registration and Realtime notifications. For the current bucketed sync, see the <a href="/docs/adapters/supabase#按授权分区同步">Supabase adapter guide</a> (in Chinese). Once bucketed entities are deployed with the new SQL, anon can read the `public` bucket it is allowed to read through the read-only bucket RPCs, and authenticated can read the buckets returned by `rxdb_caller_buckets()`.
+This page describes the US-225 permission migration of the old protocol: the unbucketed `rxdb_change` log, general pull, push, branch registration and Realtime notifications. For the current bucketed sync, see the [Supabase adapter guide](../adapters/supabase.md#syncing-by-authorized-buckets). Once bucketed entities are deployed with the new SQL, anon can read the `public` bucket it is allowed to read through the read-only bucket RPCs, and authenticated can read the buckets returned by `rxdb_caller_buckets()`.
 
 The reference SQL of `@aiao/rx-adapter-supabase` tightens access to the change log. In older versions:
 
@@ -22,7 +22,7 @@ The reference SQL of `@aiao/rx-adapter-supabase` tightens access to the change l
 | Realtime notifications     | `postgres_changes` of the log table, with the full row                   | The old unbucketed log is broadcast to `rxdb:changes`, and bucketed logs to `rxdb:changes:bucket:<bucket>`, with metadata only. The channel of the old log is open to authenticated only, and bucket channels are open according to the caller buckets |
 | Remote events              | `data` is `{ id, ...patch }`                                             | `data` is only `{ id }`                                                                                                                                                                                                                                |
 
-The old unbucketed log is still readable by every signed-in user, with full row content. Entities that you do not turn into bucketed entities keep writing this kind of log after the upgrade. Change-log sync only suits data that every signed-in user may see. For bucketed entities, `rxdb_caller_buckets()` and the RLS of the business tables decide who can read the log and receive notifications, and a filter can only narrow the range within the buckets you are allowed to read. Deployments with open sign-up or anonymous sign-in should still check how much data they expose, see <a href="/docs/adapters/supabase#适用边界">where change-log sync applies</a> (in Chinese).
+The old unbucketed log is still readable by every signed-in user, with full row content. Entities that you do not turn into bucketed entities keep writing this kind of log after the upgrade. Change-log sync only suits data that every signed-in user may see. For bucketed entities, `rxdb_caller_buckets()` and the RLS of the business tables decide who can read the log and receive notifications, and a filter can only narrow the range within the buckets you are allowed to read. Deployments with open sign-up or anonymous sign-in should still check how much data they expose, see [Where change-log sync applies](../adapters/supabase.md#where-change-log-sync-applies).
 
 ## Upgrade
 
@@ -61,7 +61,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 - 04 makes a push check the branch owner before it writes a non-main log.
 - The production permission script revokes the protocol entry points from anon and direct writes to the branch table from clients, and creates the receive policy on `realtime.messages`. This script must run last.
 
-When you run the batch again, keep in mind that 02 resets `rxdb_caller_buckets()` to the platform default (only `public` and `user:<auth.uid()>`), and 04 resets `rxdb_caller_can_edit` to the platform default. Deployments that grant access by tenant have overridden the first one (see <a href="/docs/adapters/supabase#配置-caller-buckets">configuring caller buckets</a>, in Chinese). Until the override is back, clients treat the tenant buckets as revoked and clear their local data for those buckets, then pull all of it again afterwards. No error is reported in between. Put your overrides into the same transaction, before the production permission script, and this window does not exist:
+When you run the batch again, keep in mind that 02 resets `rxdb_caller_buckets()` to the platform default (only `public` and `user:<auth.uid()>`), and 04 resets `rxdb_caller_can_edit` to the platform default. Deployments that grant access by tenant have overridden the first one (see [Configure caller buckets](../adapters/supabase.md#configure-caller-buckets)). Until the override is back, clients treat the tenant buckets as revoked and clear their local data for those buckets, then pull all of it again afterwards. No error is reported in between. Put your overrides into the same transaction, before the production permission script, and this window does not exist:
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
@@ -116,7 +116,7 @@ If your own code reads the `data` field of remote events, change it to pull by `
 
 ## Turning an entity into a bucketed entity
 
-Add the generated column `rxdb_bucket` to the business table as described in <a href="/docs/adapters/supabase#声明业务表分区">declaring buckets on a business table</a> (in Chinese), then register it with `rxdb_enable_sync_for_table`. Before that:
+Add the generated column `rxdb_bucket` to the business table as described in [Declare the bucket on the business table](../adapters/supabase.md#declare-the-bucket-on-the-business-table), then register it with `rxdb_enable_sync_for_table`. Before that:
 
 - **Upgrade every client to the new version first.** Bucketed logs carry metadata only, and RLS lets them through by caller buckets. The general pull of an old client reads the log table directly, so it receives bucketed logs without row content. It also cannot pull everything that its update check counts, so it always shows that updates are available. New clients use snapshots and increments per bucket for bucketed entities, and their general pull and count only look at the unbucketed log.
 - **Registration deletes all old unbucketed logs of this entity.** Those logs carry full row content, and until registration authenticated can read them under the old rule. After registration, clients rebuild their snapshot from the business table under the caller's identity, and only the RLS of the business table decides who sees the content.
