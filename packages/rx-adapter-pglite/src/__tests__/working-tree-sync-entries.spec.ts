@@ -997,6 +997,46 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
         expect(titlesOf(await tablesOf(rx))).toEqual([[KEPT.title, KEPT.note]]);
       });
 
+      it('重拉之后提交过，再恢复到改绑之前的提交：早就有的行还在、回到原来的值，只退掉真的新增', async () => {
+        const { rx, script, id } = await known();
+        const [second, added] = [uuid(), uuid()];
+        remoteWrite(script, 'INSERT', EntryCard, second, { title: '提交过', note: '' });
+        await pull(rx);
+        await commitAll(rx);
+        const before = await tablesOf(rx);
+        const [{ commitId }] = (await rx.workingTree.listCommits()).entries;
+
+        await rebind(rx);
+        Object.assign(script.log[0].patch!, { title: '重建后的' });
+        remoteWrite(script, 'INSERT', EntryCard, added, { title: '真的新增', note: '' });
+        await pull(rx);
+        await commitAll(rx);
+        expect(await tablesOf(rx)).toHaveLength(3);
+
+        const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+        const restored = await rx.workingTree.restore(
+          { commitId },
+          {
+            expectedBranch: { branchId, activationRevision },
+            expectedHeadRevision: headRevision,
+            expectedWorkingTreeRevision: workingTreeRevision
+          }
+        );
+        expect(restored).toMatchObject({ ok: true, restoredCount: 2 });
+        expect(await operationsOf(rx)).toEqual(
+          [
+            [id, 'update'],
+            [added, 'delete']
+          ].sort()
+        );
+        const titles = (rows: ColdReplaySnapshot) => titlesOf(rows).sort();
+        expect(titles(await tablesOf(rx))).toEqual(titles(before));
+        echoPushes(script);
+        await rx.syncManager.push();
+        const deleted = script.log.filter(({ type }) => type === 'DELETE').map(({ entityId }) => entityId);
+        expect(deleted).toEqual([added]);
+      });
+
       it.each([
         ['重拉之前', true],
         ['重拉之后', false]

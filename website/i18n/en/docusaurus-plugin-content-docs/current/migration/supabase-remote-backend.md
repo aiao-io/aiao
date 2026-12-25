@@ -49,7 +49,7 @@ try {
 With the working tree plugin installed, pulling again does not record rows you already had as inserts: rows whose values are unchanged leave no entry, rows whose values changed are recorded as updates, and `discard()` deletes neither. Rows that are new on the remote are still inserts.
 
 - **Exception:** if a row was pulled on another branch, never committed, and that branch has since been deleted, the row is treated as one you already had, and `discard()` keeps it. Delete it yourself if you do not want it.
-- **0.0.32 and earlier:** in a database that has switched branches since commits were enabled, rows you already had are recorded as inserts. `discard()` then deletes them locally, and the next push deletes them on the remote. If you rebound with one of these versions, finish pulling and commit once before using `discard()`. You still need to do this after upgrading.
+- **0.0.32 and earlier:** in a database that has switched branches since commits were enabled, rows you already had are recorded as inserts. `discard()` then deletes them locally, and the next push deletes them on the remote. If you rebound with one of these versions, finish pulling and commit once before using `discard()`. You still need to do this after upgrading. After that commit, do not use `restore()` to go back to a commit from before the rebind: it deletes the rows you already had locally, and the next push deletes them on the remote. Upgrading does not change this.
 
 ## Upgrading
 
