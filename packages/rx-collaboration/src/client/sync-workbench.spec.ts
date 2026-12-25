@@ -353,13 +353,13 @@ class FakeController extends EventTarget {
     if (this.task) this.task = { ...this.task, remoteHead: 'pushed-head', unpushed: 0 };
   });
   /** 推送段里的一整轮（同控制器）：先存版本，捕获位过期就交回 `stale`、不上传，否则上传 */
-  readonly pushConfirmed = vi.fn<(message: string, captured: unknown, confirmExpired?: boolean) => Promise<string>>(
-    async (message, captured, confirmExpired = false) => {
-      if ((await this.commitConfirmed(message, captured)) === 'stale') return 'stale';
-      await this.uploadVersions(confirmExpired);
-      return 'pushed';
-    }
-  );
+  readonly pushConfirmed = vi.fn<
+    (message: string, captured: unknown, confirmExpired?: boolean, checked?: boolean) => Promise<string>
+  >(async (message, captured, confirmExpired = false) => {
+    if ((await this.commitConfirmed(message, captured)) === 'stale') return 'stale';
+    await this.uploadVersions(confirmExpired);
+    return 'pushed';
+  });
   readonly refresh = vi.fn(async () => undefined);
   readonly fetchRemote = vi.fn(async (): Promise<void> => undefined);
   readonly remoteAhead = vi.fn(async () => 1);
@@ -881,7 +881,8 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     expect(controller.pushConfirmed).toHaveBeenCalledExactlyOnceWith(
       '调整报价',
       expect.objectContaining({ entryCount: 1 }),
-      false
+      false,
+      true
     );
     expect(controller.commitConfirmed).not.toHaveBeenCalled();
     expect(controller.uploadVersions).not.toHaveBeenCalled();

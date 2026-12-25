@@ -2478,15 +2478,20 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 「我的修改」页底推送时存版本（ADMIN-US-229）：说明来自页底的说明框，捕获位是页面渲染清单时记下的。
+   * @param checked - 同 {@link TeamTasks.commitConfirmed}
    * @returns `stale` 时调用方重读清单、让用户重新确认；`empty` 表示没有要存的修改（可能只剩上次没传完的版本）
    */
-  async commitConfirmed(message: string, captured: TreeStatus): Promise<'committed' | 'stale' | 'empty'> {
+  async commitConfirmed(
+    message: string,
+    captured: TreeStatus,
+    checked = false
+  ): Promise<'committed' | 'stale' | 'empty'> {
     this.assertSaved();
     demand(this.task, 'missing', '先打开分支');
     const context = this.task.context;
     const viewEpoch = this.generation;
     const outcome = await this.current(
-      this.tasks.commitConfirmed(context, message, captured, this.schema()),
+      this.tasks.commitConfirmed(context, message, captured, this.schema(), checked),
       viewEpoch
     );
     this.task = await this.current(this.tasks.view(context), viewEpoch);
@@ -2524,24 +2529,28 @@ export class CollaborationController extends EventTarget {
    * 推送段的 `end` 写明这一点，其他标签页不清撤销栈；否则 `pushed`。旧应用存成的版本推不上去时先放回工作树
    * （{@link CollaborationController.reopenRefused}），接着照常推送：清单本来就把版本与工作树折在一起列，放回前后是同一份修改。放回之后
    * 一项也不剩（过长的新记录又删掉了、改回了原来的内容）时是 `empty`：分支就停在云端头上，没有版本可传
+   * @param checked - 调用方在取捕获位之后已读过这份清单：没有服务端不收的文本，云端头之后也没有已存成的版本。这时没有要放回的，存版本之前
+   *   一次库也不读（{@link TeamTasks.commitConfirmed}）
    */
   async pushConfirmed(
     message: string,
     captured: TreeStatus,
-    confirmExpired = false
+    confirmExpired = false,
+    checked = false
   ): Promise<'pushed' | 'stale' | 'empty'> {
     this.assertSaved();
     demand(this.task && this.workspace && this.user, 'missing', '先打开分支');
     const scope = { userId: this.user.id, ...pick(this.workspace) };
     await this.current(this.reconcileBranch(this.task.context.taskId));
-    const reopened = await this.reopenRefused(this.task.context, { captured });
+    const reopened: ReopenOutcome =
+      checked ? { kind: 'none' } : await this.reopenRefused(this.task.context, { captured });
     if (reopened.kind === 'stale') return 'stale';
     const confirmed = reopened.kind === 'reopened' ? reopened.status : captured;
     if (reopened.kind === 'reopened' && !confirmed.entryCount) return 'empty';
     return this.tasks.pushing(
       scope,
       async () => {
-        if ((await this.commitConfirmed(message, confirmed)) === 'stale') return 'stale';
+        if ((await this.commitConfirmed(message, confirmed, checked)) === 'stale') return 'stale';
         await this.upload(confirmExpired);
         return 'pushed';
       },

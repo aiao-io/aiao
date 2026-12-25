@@ -1789,6 +1789,33 @@ describe('client concurrency and recovery', () => {
       expect(unpushedBranches(storage, 'alice')).toMatchObject([{ name: 'Task', unpushed: 1 }]);
       workbench.dispose();
     });
+    it('确认推送、页面写明正在推送之后马上又存了一条：确认过的那条照常推上去，后存的留作 ↑1，不按清单过期作废（ADMIN-US-229、ADMIN-US-237 AC#3）', async () => {
+      const { controller, database, ledger } = await setup();
+      const workbench = workbenchOn(controller);
+      const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => ({
+        head: command.type === 'upload' ? command.commits.at(-1)?.commitId : undefined
+      }));
+      database.edit('confirmed');
+      await settled();
+      const captured = await database.tree.status();
+      // 库的每次读取都要一点时间：正在推送之后、存成版本之前每多读一次，用户后存的那条就越可能赶在前面
+      const { diff, exportCommits } = database.tree;
+      const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+      vi.spyOn(database.tree, 'diff').mockImplementation(options => pause().then(() => diff(options)));
+      vi.spyOn(database.tree, 'exportCommits').mockImplementation(options =>
+        pause().then(() => exportCommits(options))
+      );
+      const pushing = workbench.pushWith({ message: '', captured });
+      await vi.waitFor(() => expect(workbench.state.running).toBe('push'), { interval: 1 });
+      await new Promise(resolve => setTimeout(resolve, 25));
+      database.edit('later');
+      expect(await pushing).toBe('done');
+      expect(send).toHaveBeenCalledTimes(1);
+      const { commits } = send.mock.calls[0]![1] as unknown as { commits: Commit[] };
+      expect(commits.flatMap(commit => commit.units.map(unit => unit.entityId))).toEqual(['confirmed']);
+      await vi.waitFor(() => expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 1, uploads: [] }));
+      workbench.dispose();
+    });
     it('推送回执丢失之后又存成了一个版本，离开之后才查到前一批已被接受：后一个版本里的修改仍算没推送', async () => {
       const { controller, database, ledger } = await setup();
       const workbench = workbenchOn(controller);

@@ -957,21 +957,27 @@ export class TeamTasks {
    * 保存过，页面上没列出那些修改，返回 `stale` 由调用方重读清单、让用户重新确认。工作树干净时返回 `empty`。有服务端不收的文本时拒绝
    * （`limit`），什么都不存。
    * @param schema - 数据模式清单，用处同 {@link TeamTasks.commit}
+   * @param checked - 调用方在取捕获位之后已读过同一份修改、核对过它与说明里没有服务端不收的文本：捕获位对得上时修改没变过，这里不再读库核对。
+   *   多读一次，用户在确认之后保存的那条就多一分赶在存版本之前，把确认过的推送变成 `stale`
    */
   commitConfirmed(
     context: Context,
     message: string,
     captured: TreeStatus,
-    schema?: SchemaManifest
+    schema?: SchemaManifest,
+    checked = false
   ): Promise<{ readonly kind: 'committed'; readonly commitId: string } | { readonly kind: 'stale' | 'empty' }> {
     this.assert(context);
     return this.exclusive(async () => {
       const database = this.databaseOf(context);
       if (captured.entryCount === 0) return { kind: 'empty' as const };
       const entry = this.entryOf(context);
-      // 另一个标签页切走了：下面读到的是那条分支的修改，不拿它核对
-      if ((await database.currentBranch()) !== entry.branchId) return { kind: 'stale' as const };
-      await demandAccepted(database, await unconfirmedRows(database, entry), message, schema);
+      if (captured.branchId !== entry.branchId) return { kind: 'stale' as const };
+      if (!checked) {
+        // 另一个标签页切走了：下面读到的是那条分支的修改，不拿它核对
+        if ((await database.currentBranch()) !== entry.branchId) return { kind: 'stale' as const };
+        await demandAccepted(database, await unconfirmedRows(database, entry), message, schema);
+      }
       await reachTestPoint('push-commit');
       // 超过单个版本的上限时由平台按序拆成几个连续版本（根 US-324，ADMIN-US-229 AC#7），每个都单独可上传
       const result = await database.tree.commit(message, {

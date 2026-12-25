@@ -939,11 +939,11 @@ export class SyncWorkbench {
     const database = controller.teamDatabase();
     if (!database || !controller.task) return 'blocked';
     return this.#holding(async () => {
-      const rows = await this.#pushableRows(controller, database, request.message.trim());
-      if (!rows) return 'done';
-      if (!rows.length) return 'blocked';
-      const message = request.message.trim() || pushSummary(rows);
-      return (await this.#pushRound(controller, database, rows.length, message, request.captured)) ? 'stale' : 'done';
+      const list = await this.#pushList(controller, database, request.message.trim());
+      if (!list) return 'done';
+      if (!list.rows.length) return 'blocked';
+      const message = request.message.trim() || pushSummary(list.rows);
+      return (await this.#pushRound(controller, database, list, message, request.captured)) ? 'stale' : 'done';
     });
   }
 
@@ -1349,8 +1349,8 @@ export class SyncWorkbench {
     if (main.action === 'merge-to-main') return this.#mergeOnce(controller, task, database, notice);
     const pushing = main.action === 'push-and-submit' || main.action === 'push-and-request-merge';
     const captured = await database.tree.status();
-    const rows = pushing ? await this.#pushableRows(controller, database) : [];
-    if (!rows) return submitStopped;
+    const list = pushing ? await this.#pushList(controller, database) : { rows: [], stored: false };
+    if (!list) return submitStopped;
     const draft = main.prId ? data.prs.find(pr => pr.id === main.prId) : undefined;
     const head = cloudHead(controller, task);
     this.#confirming = true;
@@ -1361,7 +1361,7 @@ export class SyncWorkbench {
       description: draft?.description ?? '',
       versions: task.commits.filter(commit => commit.synced).length,
       head,
-      rows,
+      rows: list.rows,
       unpushed: pushing ? 0 : this.#pushable,
       schema: controller.schema(),
       notice
@@ -1369,7 +1369,7 @@ export class SyncWorkbench {
     if (!answer) return submitStopped;
     // 送审的就是对话框写明的版本：只送审时是打开对话框之前取定的云端分支头，推送并送审时是这一轮推送确认的分支头。不在发送时重读
     // 团队页：期间别处推送了，交给服务端按 stale 拒绝，重读之后再确认（RV-01a238dd36927ab68efaeef2740a6f3b）
-    const expected = pushing ? await this.#pushFirst(controller, database, rows, captured) : head;
+    const expected = pushing ? await this.#pushFirst(controller, database, list, captured) : head;
     return typeof expected === 'string' ? this.#send(controller, main, answer, expected) : expected;
   }
 
@@ -1422,11 +1422,11 @@ export class SyncWorkbench {
   async #pushFirst(
     controller: CollaborationController,
     database: TeamDatabase,
-    rows: readonly PendingRow[],
+    list: PushList,
     captured: TreeStatus
   ): Promise<string | SubmitAgain | SubmitOutcome> {
     const round = this.#round;
-    if (await this.#pushRound(controller, database, rows.length, pushSummary(rows), captured))
+    if (await this.#pushRound(controller, database, list, pushSummary(list.rows), captured))
       return { kind: 'again', notice: tx('修改在确认之后有变化，已按最新的修改重读，请再确认一次') };
     const result = this.#lastResult;
     if (this.#round === round || result?.kind !== 'success') return submitStopped;
@@ -1463,22 +1463,23 @@ export class SyncWorkbench {
   /**
    * 读推送清单。单条修改超过单个版本的上限而拆不开、或有服务端不收的文本时，在存版本之前交回原因（计一轮失败）。
    * @param message 版本的说明，它也占上限；没填时是清单的自动摘要
-   * @returns 待推送清单（一条记录一行）；被拦下或读取失败时为 undefined
+   * @returns 待推送清单；被拦下或读取失败时为 undefined
    */
-  async #pushableRows(
+  async #pushList(
     controller: CollaborationController,
     database: TeamDatabase,
     message = ''
-  ): Promise<PendingRow[] | undefined> {
+  ): Promise<PushList | undefined> {
     try {
       const { entries } = await database.tree.diff();
-      const rows = await readPending(controller);
+      const list = await readPending(controller);
+      const { rows } = list;
       const limits = this.#deps.limits ?? currentPushLimits();
       const text = message || pushSummary(rows);
       const refused =
         (await refusedPush(database, rows, text, controller.schema())) ?? oversizeReason(entries, limits, text);
       if (refused) throw new CollaborationError('limit', refused);
-      return rows;
+      return list;
     } catch (error) {
       await this.#run('push', () => Promise.reject(error));
       return undefined;
@@ -1494,10 +1495,11 @@ export class SyncWorkbench {
   async #pushRound(
     controller: CollaborationController,
     database: TeamDatabase,
-    records: number,
+    { rows, stored }: PushList,
     message: string,
     captured: TreeStatus
   ): Promise<boolean> {
+    const records = rows.length;
     const expired = controller.uploadExpired();
     let restart = false;
     await this.#run(
@@ -1508,7 +1510,10 @@ export class SyncWorkbench {
           await this.#registerDiverged(controller, null);
           throw new CollaborationError('diverged', '此分支已分叉，请另存为新分支');
         }
-        const outcome = await this.#noting(controller, () => controller.pushConfirmed(message, captured, expired));
+        // 读清单时已核对过收不下的文本（`#pushList`），捕获位取得更早，对得上就是同一份修改；有已存成的版本时还要看要不要放回
+        const outcome = await this.#noting(controller, () =>
+          controller.pushConfirmed(message, captured, expired, !stored)
+        );
         if (outcome === 'stale') {
           restart = true;
           return 'restart';
@@ -3215,10 +3220,19 @@ function reasonCommand(action: MainActionKind): SyncReasonCommand {
  * ↑N 是它的行数。没有打开着的分支时为空。版本每次都读，不看手上的分支状态里有几个：另存、另一个标签页的推送存成版本之后，状态要过一会儿才换成
  * 新的，照它跳过就只剩空的工作树，↑N 读成 0。
  */
-export async function readPending(controller: CollaborationController): Promise<PendingRow[]> {
+async function readPending(controller: CollaborationController): Promise<PushList> {
   const task = controller.task;
   const database = controller.teamDatabase();
-  return task && database ? foldPending(pendingUnits(await readPendingParts(database.tree, task.remoteHead))) : [];
+  if (!task || !database) return { rows: [], stored: false };
+  const parts = await readPendingParts(database.tree, task.remoteHead);
+  return { rows: foldPending(pendingUnits(parts)), stored: parts.commits.length > 0 };
+}
+/** 读出的待推送清单。 */
+interface PushList {
+  /** 一条记录一行 */
+  readonly rows: readonly PendingRow[];
+  /** 云端分支头之后已有存成的版本（上次没传完的，或别处存下的） */
+  readonly stored: boolean;
 }
 
 /** ↑N、按实体的未推送记录数与其中不在待确认上传里的记录数。 */
