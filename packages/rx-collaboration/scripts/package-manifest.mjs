@@ -25,9 +25,9 @@ function packedEntry(target) {
  * 仓库里的 package.json 换成随包交付的那一份：入口指向编译产物，`@aiao/*` 等改为 peer，仍然 `private`（只以文件安装，不发布）。
  *
  * @param source 仓库里的 package.json
- * @param options `version` 是这一份包的版本，`platformVersion` 是打包时 `@aiao/*` 的版本
+ * @param options `version` 是这一份包的版本，`platformVersion` 是打包时 `@aiao/*` 的版本，`unreleased` 是 `unreleasedMark()` 的结果
  */
-export function packedManifest(source, { version, platformVersion }) {
+export function packedManifest(source, { version, platformVersion, unreleased }) {
   const exports = Object.fromEntries(
     Object.entries(source.exports)
       .filter(([entry]) => !internalEntries.includes(entry))
@@ -60,8 +60,32 @@ export function packedManifest(source, { version, platformVersion }) {
       ...pick(source.dependencies, name => hostDependencies.includes(name)),
       ...pick(model, name => tableLibraries.includes(name))
     }),
-    engines: { node: '>=22' }
+    engines: { node: '>=22' },
+    ...(unreleased ? { aiaoUnreleased: unreleased } : {})
   };
+}
+
+/**
+ * 用到了声明的平台版本里没有的能力时怎么办：默认停下并逐条列出；带开关时放行，返回写进随包 package.json 的标记。
+ *
+ * @param uses `unreleasedUses()` 的结果
+ * @param options `platformVersion` 是文件包声明的 `@aiao/*` 版本，`allowed` 是带没带 `--allow-unreleased`
+ * @returns 标记；没有用到时为 undefined，带不带开关都一样
+ */
+export function unreleasedMark(uses, { platformVersion, allowed }) {
+  if (uses.length === 0) return undefined;
+  const lines = uses.map(({ entry, name, reason, at }) => ({
+    use: `${[entry, name].filter(Boolean).join(' ')}: ${reason}`,
+    where: at.length ? ` (${at.join(', ')})` : ''
+  }));
+  if (allowed) return { platform: platformVersion, uses: lines.map(({ use }) => use) };
+  throw new Error(
+    [
+      `The package would declare @aiao/* ${platformVersion}, but that release does not have what it uses:`,
+      ...lines.map(({ use, where }) => `  - ${use}${where}`),
+      'Release the platform and pack that version. For a local build against an unreleased platform, add --allow-unreleased: the version and package.json will say so.'
+    ].join('\n')
+  );
 }
 
 const entryFiles = manifest => [
@@ -114,9 +138,10 @@ export const packedPlatformSql = Object.freeze(platformSql);
  *
  * @param platformVersion 打包时 `@aiao/*` 的版本
  * @param entries 包里的文件与内容
+ * @param options `unreleased` 表示用了这个平台版本里没有的能力：换一种写法，按 `-file.h` 认版本的使用方会拒收
  */
-export function contentVersion(platformVersion, entries) {
+export function contentVersion(platformVersion, entries, { unreleased = false } = {}) {
   const hash = createHash('sha256');
   for (const [file, content] of entries) hash.update(file).update('\0').update(content).update('\0');
-  return `${platformVersion}-file.h${hash.digest('hex').slice(0, 10)}`;
+  return `${platformVersion}-${unreleased ? 'unreleased' : 'file'}.h${hash.digest('hex').slice(0, 10)}`;
 }

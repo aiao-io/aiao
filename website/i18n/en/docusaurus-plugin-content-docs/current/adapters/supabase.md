@@ -1076,7 +1076,7 @@ SELECT public.rx_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_O
 - Both foreign keys are `ON DELETE CASCADE`: deleting either side deletes the junction rows. When the delete comes from a push, the client has already pushed the deletes of the junction rows, children first. When a side is deleted directly in the business table, the trigger also records logs for the junction rows deleted by the cascade, and the association disappears on other clients after they pull.
 - Registering the table for sync also installs the `updatedAt` trigger.
 
-The client derives the id of a junction row from the two ids (<a href="/docs/model-definition/relations#关联行的-id">ids of junction rows</a>, in Chinese). When two clients link the same pair at the same time, both push the same id: the later one is an upsert by `id`, the remote has one row, and the push does not fail. When the server writes junction rows itself, use the same formula. Otherwise a client that links the same pair later violates the primary key (`23505`):
+The client derives the id of a junction row from the two ids ([Junction row ids](/model-definition/relations.md#junction-row-ids)). When two clients link the same pair at the same time, both push the same id: the later one is an upsert by `id`, the remote has one row, and the push does not fail. When the server writes junction rows itself, use the same formula. Otherwise a client that links the same pair later violates the primary key (`23505`):
 
 ```sql
 INSERT INTO shop."Category_OrderItem" (id, "categoriesId", "orderItemsId")
