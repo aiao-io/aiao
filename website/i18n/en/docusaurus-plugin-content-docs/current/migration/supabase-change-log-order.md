@@ -1,5 +1,7 @@
 # Supabase change log commit order fix
 
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
+
 When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor and only fetches changes whose `id` is greater than the last position. Auto-increment `id` values are assigned at write time but only become visible to other sessions at commit. When several log-writing transactions run concurrently, the transaction that got its `id` first may commit later:
 
 1. Transaction A writes a log entry and gets `id = 100`, not yet committed;

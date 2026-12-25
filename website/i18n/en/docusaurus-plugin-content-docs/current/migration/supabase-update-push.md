@@ -1,5 +1,7 @@
 # Supabase UPDATE and cascade delete migration
 
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
+
 The batch modifications `@aiao/rx-adapter-supabase` executes through `mutations()` used ordinary `UPDATE`, delivered through `rxdb_mutations.p_updates`. US-220 previously fixed the push path for local changes; this US-223 wires the same semantics into the batch direct-write transaction and makes `mutations()` return the rows the server actually wrote. US-224 also fills in the change logs for child rows actually cascade-deleted by a foreign key after a parent row deletion is pushed.
 
 **Update the two reference SQL scripts in one database transaction first, then upgrade the client.** For databases that already have the system tables and the idempotency indexes installed, update `docker/sql/02-rx-sync-functions.sql` and `docker/sql/04-rx-utils-functions.sql` in the order 02 → 04 this time and commit them together; `01-rx-system-tables.sql` is unchanged.
