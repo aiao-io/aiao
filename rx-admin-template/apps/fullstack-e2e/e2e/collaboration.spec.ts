@@ -88,6 +88,7 @@ async function landed(page: Page, head: string) {
 }
 
 test('真实身份、分支保存、推送、非作者审批与原子合并', async ({ page, request, browser, baseURL }) => {
+  test.slow(); // 走完整流程；一台机器同时跑两条用例时要一分多钟
   const fixture = (await (await request.get(`${fixtures}/__fixture`)).json()) as Fixture;
   await login(page, fixture.admin);
   await enterWorkbench(page);
@@ -735,6 +736,7 @@ test('留在工作台（本机数据已下线，ADMIN-US-267）：账号菜单�
 });
 
 test('六项权限独立生效，指定审核人与并行人数门槛不能绕过', async ({ page, request, browser, baseURL }) => {
+  test.slow(); // 走完整流程；一台机器同时跑两条用例时要一分多钟
   const fixture = (await (await request.get(`${fixtures}/__fixture`)).json()) as Fixture;
   await login(page, fixture.admin);
   await enterWorkbench(page);
@@ -1319,6 +1321,7 @@ test('恢复历史版本：形成分支上的修改，推送、审批后合并�
   browser,
   baseURL
 }) => {
+  test.slow(); // 走完整流程；一台机器同时跑两条用例时要一分多钟
   const fixture = (await (await request.get(`${fixtures}/__fixture`)).json()) as Fixture;
   await login(page, fixture.admin);
   await enterWorkbench(page);
