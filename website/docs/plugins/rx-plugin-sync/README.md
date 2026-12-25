@@ -79,7 +79,7 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 
 ## 被拒的推送
 
-远端按实体合并后整体落库或整体被拒。被拒的实体不会让整轮推送失败：本地提交照常完成，该实体的全部源变更写上 `rejectedAt` 与 `rejection`、`remoteId` 留空，此后不再重推；本轮有被拒时，本包调一次 `syncState.reportRejections()`。推送途中又改过被拒的那一行时例外：这次先不标记，下一次推送连同后来的改动一起再推。
+远端按实体合并后整体落库或整体被拒。被拒的实体不会让整轮推送失败：本地提交照常完成，该实体的全部源变更写上 `rejectedAt` 与 `rejection`、`remoteId` 留空，此后不再重推；本轮有被拒时，本包调一次 `syncState.reportRejections()`。推送途中又改过被拒的那一行时例外：这次先不标记，下一次推送连同后来的改动一起再推，因为引用它而被拒的新行也一起留着。
 
 `SyncState.lastRejections` 是最近一轮有被拒的推送里的 `SyncRejection` 列表，每条带实体（`namespace` / `entity` / `entityId`）、合并后的远端操作 `op`、SQLSTATE `code`、归类 `reason`、远端原始 `message`、提交时刻 `at` 与源变更 `changeIds`：
 
@@ -92,7 +92,7 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 两条语义：
 
 - **不被后续成功清空**——之后几轮推送全部成功，列表原样保留；
-- **下一轮有被拒时整体替换**——不与上一轮合并。
+- **下一轮有被拒时整体替换**——不与上一轮合并。留到下一次再推的也在清单里，后来推上去了仍留着；要看最终的结果，查变更上的 `rejectedAt` 与 `remoteId`。
 
 三框架经 `useSyncState().lastRejections` 读取（Angular `Signal`、Vue `ComputedRef`、React 快照字段）。
 

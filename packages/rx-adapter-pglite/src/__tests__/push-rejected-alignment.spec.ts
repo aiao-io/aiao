@@ -376,6 +376,22 @@ describe('挪动被拒，子分支也改过这一行', { timeout: 60_000 }, () =
     await expectSettled(mine);
   });
 
+  it('改的是同一个字段：切回主分支是远端的样子，切回子分支还是子分支的', async () => {
+    const mine = await open('甲');
+    const x = await mine.create('File', 'x');
+    await mine.push();
+    await server.lock(x);
+    await mine.rename('File', x, '主分支的');
+    await mine.fork('feature');
+    await mine.rename('File', x, '子分支的');
+    expect((await mine.push()).rejected).toEqual([`File#${x} denied`]);
+    expect(await mine.rows()).toEqual([`File ${x} 子分支的 < -`]);
+    await mine.switchTo('main');
+    expect(await mine.rows()).toEqual(await serverRows(server));
+    await mine.switchTo('feature');
+    expect(await mine.rows()).toEqual([`File ${x} 子分支的 < -`]);
+  });
+
   it.each([true, false])('子分支上又删掉了它原来的文件夹（这一行也改过：%s）：推送不会卡住', async isTouched => {
     const mine = await open('甲');
     const [h, k] = [await mine.create('Folder', 'H'), await mine.create('Folder', 'K')];
