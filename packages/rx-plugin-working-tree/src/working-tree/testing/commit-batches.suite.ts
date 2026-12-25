@@ -23,6 +23,7 @@ import type { CommitOptions } from '../commit-command.js';
 import type { WorktreeConformanceSuiteContext } from './suite-context.js';
 import {
   WORKTREE_CONFORMANCE_KEY,
+  WorktreeConformanceFolder,
   WorktreeConformanceLabel,
   WorktreeConformanceTask
 } from './worktree-conformance-entities.js';
@@ -569,6 +570,130 @@ export const workingTreeCommitBatchesConformanceSuite = (context: WorktreeConfor
         database.workingTree.commit('互换', await commitOptionsOf(database, { maxEntries: 1 }))
       ).rejects.toThrow(/只能放进同一个提交/);
       expect(await database.workingTree.status()).toEqual(before);
+    });
+
+    describe('照被拒时的提示做，就提交得了', () => {
+      /** 按上限提交现在的工作树；被拒时原样抛出 */
+      const commitWithin = async (maxEntries: number): Promise<void> => {
+        const result = await database.workingTree.commit('按上限提交', await commitOptionsOf(database, { maxEntries }));
+        expect(result.ok).toBe(true);
+        expect((await database.workingTree.status()).clean).toBe(true);
+      };
+
+      /** 几列现在的值，按 id 排 */
+      const valuesOf = async <T extends EntityType>(
+        rx: AiaoRx,
+        EntityClass: T,
+        fields: readonly (keyof InstanceType<T>)[]
+      ): Promise<unknown[][]> => {
+        const rows = await (await localAdapterOf(rx))
+          .getRepository(EntityClass)
+          .find({ where: { combinator: 'and', rules: [] } });
+        return (rows as InstanceType<T>[])
+          .map(row => [String(row['id' as keyof InstanceType<T>]), ...fields.map(field => row[field])])
+          .sort(([left], [right]) => (String(left) < String(right) ? -1 : 1));
+      };
+
+      /** 基线之后的提交逐个导入到停在基线上的设备 */
+      const importOneByOne = async (device: AiaoRx): Promise<void> => {
+        const { commits } = await database.workingTree.exportCommits({ afterCommitId: baselineId });
+        for (const commit of commits) {
+          expect(
+            await device.workingTree.importCommits([commit], await commitOptionsOf(device, undefined))
+          ).toMatchObject({ ok: true, headCommitId: commit.commitId });
+        }
+      };
+
+      it('上限放不下互换的几条：把这几条的唯一值都改成临时值提交一次，再改成最终的值', async () => {
+        const device = await deviceAtBaseline();
+        const [a, b, c] = labels;
+        const assign = async (label: WorktreeConformanceLabel, values: Partial<WorktreeConformanceLabel>) => {
+          Object.assign(label, values);
+          await label.save();
+        };
+        await assign(b, { slot: '东' });
+        await assign(c, { slot: '西' });
+        await commitWithin(1);
+
+        // 甲乙互换编号，乙丙互换槽位：连成一组，只有乙两头都沾着
+        await handovers['两条互换']();
+        await assign(b, { slot: null });
+        await assign(c, { slot: '东' });
+        await assign(b, { slot: '西' });
+        const wanted = await valuesOf(database, WorktreeConformanceLabel, ['code', 'slot']);
+        const refused = await commitWithin(1).catch(String);
+        for (const part of [a.id, b.id, c.id, '都改成临时值']) expect(refused).toContain(part);
+
+        await assign(a, { code: '临时 1' });
+        await assign(b, { code: '临时 2', slot: '临时 3' });
+        await assign(c, { slot: '临时 4' });
+        await commitWithin(1);
+        await assign(a, { code: '乙' });
+        await assign(b, { code: '甲', slot: '西' });
+        await assign(c, { slot: '东' });
+        await commitWithin(1);
+        expect(await valuesOf(database, WorktreeConformanceLabel, ['code', 'slot'])).toEqual(wanted);
+
+        await importOneByOne(device);
+        expect(await valuesOf(device, WorktreeConformanceLabel, ['code', 'slot'])).toEqual(wanted);
+      });
+
+      /** 旧文件夹下面有一个子文件夹；另一台设备停在这里 */
+      const seedFolders = async () => {
+        const old = await save(database, WorktreeConformanceFolder, { title: '资料' });
+        const child = await save(database, WorktreeConformanceFolder, { title: '合同', parentId: old.id });
+        await commitWithin(1);
+        baselineId = (await database.workingTree.listCommits()).entries[0].commitId;
+        return { device: await deviceAtBaseline(), old, child };
+      };
+
+      const retitle = async (folder: WorktreeConformanceFolder, values: Partial<WorktreeConformanceFolder>) => {
+        Object.assign(folder, values);
+        await folder.save();
+      };
+
+      it('子行挪走后接手被删父行的名称：把它的唯一值改成临时值提交一次，再改成最终的值', async () => {
+        const { device, old, child } = await seedFolders();
+        await retitle(child, { parentId: null });
+        await old.remove();
+        await retitle(child, { title: '资料' });
+        const refused = await commitWithin(9).catch(String);
+        expect(refused).toContain(`先把 public:WorktreeConformanceFolder#${child.id} 的唯一值改成临时值提交一次`);
+
+        await retitle(child, { title: '临时' });
+        await commitWithin(9);
+        await retitle(child, { title: '资料' });
+        await commitWithin(9);
+
+        await importOneByOne(device);
+        expect(await valuesOf(device, WorktreeConformanceFolder, ['title', 'parentId'])).toEqual([
+          [child.id, '资料', null]
+        ]);
+      });
+
+      it('子行挪到接手旧名称的新父行下：要改的是新父行，不是挪走的那一条', async () => {
+        const { device, old, child } = await seedFolders();
+        // 新父行先用别的名称，挪过去、删掉旧的，再接手旧名称
+        const next = await save(database, WorktreeConformanceFolder, { title: '新资料' });
+        await retitle(child, { parentId: next.id });
+        await old.remove();
+        await retitle(next, { title: '资料' });
+        const refused = await commitWithin(9).catch(String);
+        expect(refused).toContain(`先把 public:WorktreeConformanceFolder#${next.id} 的唯一值改成临时值提交一次`);
+
+        await retitle(next, { title: '临时' });
+        await commitWithin(9);
+        await retitle(next, { title: '资料' });
+        await commitWithin(9);
+
+        await importOneByOne(device);
+        expect(await valuesOf(device, WorktreeConformanceFolder, ['title', 'parentId'])).toEqual(
+          [
+            [child.id, '合同', next.id],
+            [next.id, '资料', null]
+          ].sort(([left], [right]) => (String(left) < String(right) ? -1 : 1))
+        );
+      });
     });
 
     it('主干已经前移、切回去就撞的设备：再切一次就好，自己分支上没推送的修改还在', async () => {
