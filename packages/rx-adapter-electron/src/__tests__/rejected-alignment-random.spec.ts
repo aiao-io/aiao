@@ -11,11 +11,14 @@
  * - 拉到的别人的值不进变更日志，本机也改过同一行时，切走再切回会变回本机的旧值；在别人删掉的文件夹里建过、已经推上去的文件，
  *   切回来时撞上外键。所以乙只碰甲没有留下算数改动的行。
  * - 从自己没有改动的分支上再分一条，切到没有改动的 `main` 时什么都不撤。所以只从改过的分支上分。
+ * - 在一条分支上拉到别人的新建、在另一条上拉到它的删除，两条抵消，那一行留在本机。所以乙不删分出分支之后才建的行。
  *
- * **放行的**是写在文档里的限制：被拒的新建下面还挂着子分支的行，它留在本机，切回 `main` 也还在；子行删不掉、上级也要删，
- * 外键是 `RESTRICT` 的，推送停下。
+ * **不去碰的**是写在文档里的限制，各有固定的用例：
  *
- * **多跑**：`VITE_REJECTED_SEEDS=1000-1999` 只跑这一段种子。失败时打出这个种子做过的每一步。
+ * - 停在 `main` 上推送、新建被拒，子分支有行挂在它下面：切不到那条子分支。所以那时不锁还没推过的行。
+ * - 文件夹删了、里面有一行不让删：`CASCADE` 由远端一起删掉，`RESTRICT` 在 PostgreSQL 18 上推送停住。所以不锁这样的行。
+ *
+ * **放行的**：停在子分支上推送、新建被拒，下面还挂着子分支的行，它留在本机，切回 `main` 也还在。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
@@ -80,6 +83,10 @@ class Run {
   readonly #edited = new Set(['main']);
   /** 被拒的新建里，下面还挂着行、留在本机的 */
   readonly #stranded = new Set<string>();
+  /** 分出分支之后乙才建的 */
+  readonly #late = new Set<string>();
+  /** 上级文件夹已经被甲删掉的 */
+  readonly #doomed = new Set<string>();
   /** 乙写过的 `行 字段`；整行删掉的记 `行 *` */
   readonly #foreign = new Set<string>();
   #branch = 'main';
@@ -124,6 +131,8 @@ class Run {
       if (this.#branch !== 'main' && [...this.#foreign].some(key => key.startsWith(id))) return;
       this.#log(`删 ${this.#nameOf(id)}`);
       this.#edited.add(this.#branch);
+      for (const line of await serverRows(this.#server))
+        if (line.endsWith(` ${id}`)) this.#doomed.add(line.split(' ')[0]);
       await this.#mine.remove(table, id);
       return;
     }
@@ -147,6 +156,7 @@ class Run {
       `${device === this.#other ? '乙' : ''}建 ${this.#nameOf(id)}「${title}」在 ${this.#nameOf(folderId ?? '')}`
     );
     if (device === this.#mine) this.#edited.add(this.#branch);
+    else if (this.#branches.length > 1) this.#late.add(id);
     await device.create(table, { title, note: 'n', ...(INSIDE.has(table) ? { folderId } : {}) }, id);
   }
 
@@ -187,7 +197,7 @@ class Run {
       const { table, id } = this.#dice.pick(items);
       const all = await this.#items(this.#other);
       const isEmpty = !all.some(({ folder }) => folder === id);
-      if (roll < 0.4 && isEmpty) {
+      if (roll < 0.4 && isEmpty && !this.#late.has(id)) {
         this.#log(`乙删 ${this.#nameOf(id)}`);
         this.#foreign.add(`${id} *`);
         await this.#other.remove(table, id);
@@ -212,14 +222,18 @@ class Run {
   }
 
   async #push(): Promise<void> {
-    const rowsOnBoth = [...(await serverRows(this.#server)), ...(await this.#mine.rows())];
-    const locked = [...new Set(rowsOnBoth.map(line => line.split(' ')[0]))].filter(() => this.#dice.chance(0.4));
+    const onServer = await serverRows(this.#server);
+    const isFresh = (id: string): boolean => !onServer.some(line => line.startsWith(id));
+    const isAvoided = (id: string): boolean =>
+      this.#doomed.has(id) || (this.#branch === 'main' && this.#branches.length > 1 && isFresh(id));
+    const ids = new Set([...onServer, ...(await this.#mine.rows())].map(line => line.split(' ')[0]));
+    const locked = [...ids].filter(id => this.#dice.chance(0.4) && !isAvoided(id));
     for (const id of locked) await this.#server.lock(id);
     this.#log(`推；锁住 ${locked.map(id => this.#nameOf(id)).join('、') || '无'}`);
     const { failures, refused } = await this.#mine.tryPush();
-    // 名字要给别人、改名却被拒，或者见文件头：推送停下，解锁之后推得完
+    // 名字要给别人、改名却被拒：推送停下，解锁之后推得完
     if (failures.length > 0) this.#log(`停下：${failures.join('；')}`);
-    expect(failures.filter(failure => !/unique|still held|dependency|RESTRICT/i.test(failure))).toEqual([]);
+    expect(failures.filter(failure => !/unique|still held|dependency/i.test(failure))).toEqual([]);
     if (failures.length > 0) for (const id of locked) await this.#server.unlock(id);
     // 往返期间没人改，第二次把留下的结清
     refused.push(...(await this.#mine.push()));
