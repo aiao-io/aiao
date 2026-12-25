@@ -410,6 +410,86 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await mine.rows()).toContain(`${file} x - ${from}`);
     });
 
+    /** 远端的标题是别人改的「远」，本机停在 main 上、还是自己没推的「我」，`before` 在这之前就分出去了；这一行已经锁住 */
+    const createContested = async (): Promise<string> => {
+      const id = await mine.create('ReplayFolder', { title: '旧', note: 'n' });
+      await mine.push();
+      await mine.rx.versionManager.createBranch('before');
+      await other.pull();
+      await other.update('ReplayFolder', id, { title: '远' });
+      await other.push();
+      // 本机改得更晚，拉取时留下本机的
+      await mine.update('ReplayFolder', id, { title: '我' });
+      await mine.pull();
+      expect(await mine.rows()).toContain(`${id} 我 n -`);
+      await server.lock(id);
+      return id;
+    };
+
+    it('在子分支上推送，父分支的改动被拒：子分支没改过的字段是远端的值，来回切换都不变', async () => {
+      const a = await createContested();
+      await mine.fork('work');
+      await mine.update('ReplayFolder', a, { note: 'n2' });
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      expect(await mine.rows()).toEqual([`${a} 远 n2 -`]);
+      for (let round = 0; round < 2; round++) {
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual([`${a} 远 n -`]);
+        await mine.switchTo('work');
+        expect(await mine.rows()).toEqual([`${a} 远 n2 -`]);
+      }
+      await mine.switchTo('main');
+      await expectLikeServer();
+    });
+
+    it('在子分支上推送，远端没有这一行可对齐：切回 main 没有被拒的值，新建的也不在', async () => {
+      const [gone, folder] = [
+        await mine.create('ReplayFolder', { title: 'A', note: 'n' }),
+        await mine.create('ReplayFolder', { title: 'K' })
+      ];
+      await mine.push();
+      await mine.rx.versionManager.createBranch('before');
+      await other.pull();
+      await other.remove('ReplayFolder', gone);
+      await other.remove('ReplayFolder', folder);
+      await other.push();
+      await mine.update('ReplayFolder', gone, { title: 'A2' });
+      const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
+      await mine.fork('work');
+      await mine.update('ReplayFolder', gone, { note: 'n2' });
+      await mine.update('ReplayFile', file, { note: 'n2' });
+      expect(await mine.push()).toEqual([`${gone} gone`, `${file} dependency`].sort());
+      await mine.switchTo('main');
+      expect(await mine.rows()).toEqual([`${gone} A n -`, `${folder} K - -`].sort());
+      await mine.switchTo('before');
+      await mine.switchTo('main');
+      await mine.pull();
+      expect(await mine.rows()).toEqual([]);
+    });
+
+    it.each(['后来又改了别的记录', '后来新建又删掉一条'])(
+      '别的分支上没推的改动写在这次推送的最后一条之前（%s）：照样对齐，来回切换都不变',
+      async later => {
+        const b = await mine.create('ReplayFolder', { title: 'B', note: 'n' });
+        const a = await createContested();
+        await mine.switchTo('before');
+        await mine.update('ReplayFolder', a, { note: 'n2' });
+        await mine.switchTo('main');
+        if (later === '后来又改了别的记录') await mine.update('ReplayFolder', b, { note: 'b2' });
+        else await mine.remove('ReplayFolder', await mine.create('ReplayFolder', { title: 'C' }));
+        expect(await mine.push()).toEqual([`${a} denied`]);
+        const aligned = await mine.rows();
+        expect(aligned).toContain(`${a} 远 n -`);
+        for (let round = 0; round < 2; round++) {
+          await mine.switchTo('before');
+          expect(await mine.rows()).toContain(`${a} 远 n2 -`);
+          await mine.switchTo('main');
+          expect(await mine.rows()).toEqual(aligned);
+        }
+        await expectLikeServer();
+      }
+    );
+
     it('别的分支上还有同一行没推的改动，本机没有对齐：切过去看不到被拒的值', async () => {
       const [a, b] = [
         await mine.create('ReplayFolder', { title: 'A', note: 'n' }),
@@ -426,10 +506,12 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await mine.update('ReplayFolder', b, { note: 'n2' });
       await mine.switchTo('main');
       expect(await mine.push()).toEqual([`${a} denied`, `${b} denied`].sort());
-      await mine.switchTo('feature');
-      expect(await mine.rows()).toEqual([`${a} A n2 -`, `${b} B n2 -`].sort());
-      await mine.switchTo('main');
-      await expectLikeServer();
+      for (let round = 0; round < 2; round++) {
+        await mine.switchTo('feature');
+        expect(await mine.rows()).toEqual([`${a} A n2 -`, `${b} B n2 -`].sort());
+        await mine.switchTo('main');
+        await expectLikeServer();
+      }
     });
 
     it('被拒的那条排在日志末尾：新分支的分叉点落在它前面，别的设备看到的也是', async () => {

@@ -5,7 +5,7 @@
  * 被拒的那条还留在变更日志里，推送一侧只标记它、把本机的业务行对齐成远端的样子。这里用一张内存表代表业务表：
  * 切换算出来的增删改真的落在它上面，再与夹具重放出来的「不算被拒」的状态逐行比。
  *
- * 两种「本机没有对齐」的情形单独有用例：别的分支上还有同一行没推的改动时，推送一侧只标记、不动本机的行。
+ * 别的分支也改过同一行、本机没有整行对齐的，见 `rejected-leftovers.spec.ts`。
  */
 import { parseAiaoRxChangeKey } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
@@ -177,62 +177,6 @@ describe('同一行后来还有改动：不把被拒的值带回来', () => {
     const checkout = new Checkout(history);
     await checkout.switchTo('feature');
     checkout.expectAt('feature');
-  });
-});
-
-describe('子分支也改过同一行：主分支那条只标记，本机没有对齐', () => {
-  it('子分支改过，切回主分支、再切到更早分出的分支', async () => {
-    const history = forked();
-    const refused = history.update('main', 'a', { title: 'A2' });
-    history.branch('later', 'main');
-    history.update('later', 'a', { title: 'A3', note: '甲3' });
-    const checkout = new Checkout(history, 'later');
-    history.reject(refused);
-    await checkout.switchTo('main');
-    checkout.expectAt('main');
-    await checkout.switchTo('later');
-    checkout.expectAt('later');
-    await checkout.switchTo('feature');
-    checkout.expectAt('feature');
-  });
-
-  it('子分支改的是别的字段：切回主分支，被拒的值一起退掉', async () => {
-    const history = forked();
-    const refused = history.update('main', 'a', { title: 'A2' });
-    history.branch('later', 'main');
-    history.update('later', 'a', { note: '甲3' });
-    const checkout = new Checkout(history, 'later');
-    history.reject(refused);
-    // 表里还是被拒的标题
-    checkout.rows.get('a')!['title'] = 'A2';
-    await checkout.switchTo('main');
-    checkout.expectAt('main');
-  });
-
-  it('停在主分支上，别的分支没推的改动挡住了对齐：切走时撤干净', async () => {
-    const history = forked();
-    const refused = [history.update('main', 'a', { title: 'A2' }), history.delete('main', 'b')];
-    history.update('feature', 'a', { note: '甲3' });
-    history.update('feature', 'b', { note: '乙3' });
-    const checkout = new Checkout(history);
-    history.reject(...refused);
-    checkout.rows.get('a')!['title'] = 'A2';
-    checkout.rows.delete('b');
-    await checkout.switchTo('feature');
-    checkout.expectAt('feature');
-    await checkout.switchTo('main');
-    checkout.expectAt('main');
-  });
-
-  it('被拒的新建，子分支把它删了：切回主分支不再建出来', async () => {
-    const history = forked();
-    const refused = history.insert('main', 'c', { title: 'C', note: '丙' });
-    history.branch('later', 'main');
-    history.delete('later', 'c');
-    const checkout = new Checkout(history, 'later');
-    history.reject(refused);
-    await checkout.switchTo('main');
-    checkout.expectAt('main');
   });
 });
 

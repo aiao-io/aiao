@@ -10,11 +10,12 @@
  *
  * - **后来的改动记着被拒的值。** 被拒之前又改过同一个字段，那条变更的反向补丁里就是被拒的值，逆向退一步正好写回去。
  *   这里把它换成被拒的那条自己记下的旧值；删除记下的整行同样处理。
- * - **本机不一定对齐过。** 别的分支上还有同一行没推的改动时，推送一侧只标记、不动本机的行（{@link isLeftBehind}），
- *   被拒的值还在业务表里。切走时要照旧把它撤掉，否则会带到另一条分支上。
+ * - **本机不一定对齐过。** 别的分支上还有同一行没推的改动时，推送一侧可能只标记、不动本机的行，被拒的值还在业务表里
+ *   （见 `rejected-leftovers.ts`）。切走时要照旧把它撤掉，否则会带到另一条分支上；只撤没对齐的字段，对齐过的已经是远端的值。
  */
 import { type AiaoRxChange, getAiaoRxChangeEntityIdQueryValues, getAiaoRxChangeKey } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
+import { type Leftover, read_leftovers } from './rejected-leftovers.js';
 import type { BranchChangeReader } from './switch-branch-actions.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -51,37 +52,26 @@ interface RejectedValue {
   readonly original: unknown;
 }
 
-/**
- * 那一刻它是不是还没有定论：已经写下，没撤销，也还没被拒
- *
- * @param change - 别的分支上的变更
- * @param at - 推送一侧标记被拒的时刻
- */
-const wasOpenAt = ({ createdAt, revertChangeId, revertChangedAt, rejectedAt }: AiaoRxChange, at: Date): boolean => {
-  const isReverted = revertChangeId != null && revertChangedAt != null && revertChangedAt <= at;
-  return createdAt <= at && !isReverted && (rejectedAt == null || rejectedAt > at);
-};
-
-/**
- * 只标记了被拒、本机的行没有对齐：那时别的分支上还有同一行后来的改动。
- *
- * @param rejected - 被拒的那条
- * @param history - 这一行在全部分支上的变更
- *
- * @remarks
- * 与 `rx-plugin-sync` 推送一侧「不对齐」的条件一致。日志里没有记对没对齐，只能照当时的情形推回来。
- */
-const isLeftBehind = (rejected: AiaoRxChange, history: readonly AiaoRxChange[]): boolean =>
-  history.some(
-    other =>
-      other.branchId !== rejected.branchId && other.id > rejected.id && wasOpenAt(other, rejected.rejectedAt as Date)
-  );
+const pick = (row: Row, fields: ReadonlySet<string>): Row =>
+  Object.fromEntries(Object.entries(row).filter(([field]) => fields.has(field)));
 
 const withInverse = (
   { id, branchId, namespace, entity, entityId, patch }: AiaoRxChange,
   type: AiaoRxChange['type'],
-  inversePatch: Row
-): AiaoRxChange => ({ id, branchId, namespace, entity, entityId, patch, type, inversePatch }) as AiaoRxChange;
+  inversePatch: Row,
+  fields?: ReadonlySet<string>
+): AiaoRxChange => {
+  const only = (row: Row): Row => (fields ? pick(row, fields) : row);
+  const patches = { patch: patch && only(patch), inversePatch: only(inversePatch) };
+  return { id, branchId, namespace, entity, entityId, type, ...patches } as AiaoRxChange;
+};
+
+/** 被拒的那条只撤还留在业务表里的部分 */
+const leftoverUndoOf = (undo: AiaoRxChange | null, leftover: Leftover | undefined): AiaoRxChange | null => {
+  if (!undo || !leftover || leftover.until) return null;
+  const { extent } = leftover;
+  return extent === 'row' ? undo : withInverse(undo, undo.type, undo.inversePatch ?? {}, extent);
+};
 
 /**
  * 沿一行的历史从旧到新走一遍，算出每条变更退回去时该写什么。
@@ -90,35 +80,41 @@ const withInverse = (
  * 走的过程中记着被拒的那些留下的痕迹：哪些字段现在是被拒的值，这一行是不是只被「被拒的删除」删过、只被「被拒的新建」建过。
  */
 class RowRewind {
-  readonly #history: readonly AiaoRxChange[];
+  readonly #leftovers: ReadonlyMap<number, Leftover>;
   readonly #fields = new Map<string, RejectedValue>();
   #removed: { readonly by: AiaoRxChange; readonly row: Row } | undefined;
   #created: AiaoRxChange | undefined;
-  /** 变更 id → 退它时用的变更；`null` 是什么都不用写 */
+  /** 变更 id → 退它时用的变更；`null` 是什么都不用写。被拒的只退还留在业务表里的部分 */
   readonly undoing = new Map<number, AiaoRxChange | null>();
-  /** 被拒、而本机没有对齐的 */
-  readonly leftBehind: ReadonlySet<number>;
 
   /**
-   * @param history - 这一行在全部分支上的变更，按 id 升序
-   * @param visible - 其中在这条谱系上、没撤销的
+   * @param visible - 这一行在这条谱系上、没撤销的变更，按 id 升序
+   * @param leftovers - 见 {@link read_leftovers}
    */
-  constructor(history: readonly AiaoRxChange[], visible: readonly AiaoRxChange[]) {
-    this.#history = history;
-    this.leftBehind = new Set(
-      visible.filter(change => is_rejected_change(change) && isLeftBehind(change, history)).map(({ id }) => id)
-    );
+  constructor(visible: readonly AiaoRxChange[], leftovers: ReadonlyMap<number, Leftover>) {
+    this.#leftovers = leftovers;
     for (const change of visible) {
       const undo = this.#undoOf(change);
-      this.undoing.set(change.id, undo);
-      if (is_rejected_change(change)) this.#leaveTrace(change, undo);
-      else this.#clearTrace(change);
+      if (is_rejected_change(change)) {
+        this.undoing.set(change.id, leftoverUndoOf(undo, leftovers.get(change.id)));
+        this.#leaveTrace(change, undo);
+      } else {
+        this.undoing.set(change.id, undo);
+        this.#clearTrace(change);
+      }
     }
   }
 
-  /** 写下 `change` 的时候，业务表里还是被拒的那条留下的样子 */
-  #reaches(by: AiaoRxChange, change: AiaoRxChange): boolean {
-    return change.createdAt <= (by.rejectedAt as Date) || isLeftBehind(by, this.#history);
+  /**
+   * 写下 `change` 的时候，业务表里还是被拒的那条留下的样子：还没标记被拒，或者标记时没有对齐
+   *
+   * @param field - 看哪个字段；缺省看整行
+   */
+  #reaches(by: AiaoRxChange, change: AiaoRxChange, field?: string): boolean {
+    if (change.createdAt <= by.updatedAt) return true;
+    const leftover = this.#leftovers.get(by.id);
+    if (!leftover || (leftover.until && change.createdAt > leftover.until)) return false;
+    return leftover.extent === 'row' || (field !== undefined && leftover.extent.has(field));
   }
 
   #undoOf(change: AiaoRxChange): AiaoRxChange | null {
@@ -127,7 +123,7 @@ class RowRewind {
     const inverse = change.inversePatch ?? {};
     const stale = Object.keys(inverse).flatMap(field => {
       const rejected = this.#fields.get(field);
-      const isStale = rejected && this.#reaches(rejected.by, change) && isEqual(inverse[field], rejected.value);
+      const isStale = rejected && this.#reaches(rejected.by, change, field) && isEqual(inverse[field], rejected.value);
       return isStale ? [[field, rejected.original] as const] : [];
     });
     return stale.length === 0 ? change : withInverse(change, change.type, { ...inverse, ...Object.fromEntries(stale) });
@@ -233,7 +229,7 @@ const historyOfRows = async (
  * 读一条谱系上被拒的变更，算出它们怎样影响别的变更的退法。
  *
  * @param changeRepository - 见 {@link BranchChangeReader}
- * @param segments - 谱系的每一段
+ * @param segments - 谱系的每一段，从分支往根排
  * @param keys - 只关心这几行（`getAiaoRxChangeKey` 的键）；缺省为谱系上全部被拒过的行
  * @returns 见 {@link RejectedLineage}
  *
@@ -250,16 +246,14 @@ export const read_rejected_lineage = async (
   const rejectedRows = segments.length === 0 ? new Map() : await rejectedRowsOf(changeRepository, segments);
   const rows = new Map([...rejectedRows].filter(([key]) => keys?.has(key) ?? true));
   const history = rows.size === 0 ? new Map<string, AiaoRxChange[]>() : await historyOfRows(changeRepository, rows);
+  const isVisible = (change: AiaoRxChange): boolean => change.revertChangeId == null && isWithin(segments, change);
+  const leftovers = await read_leftovers(changeRepository, segments, [...history.values()]);
   const rewinds = new Map(
-    [...history].map(([key, changes]) => {
-      const visible = changes.filter(change => change.revertChangeId == null && isWithin(segments, change));
-      return [key, new RowRewind(changes, visible)] as const;
-    })
+    [...history].map(([key, changes]) => [key, new RowRewind(changes.filter(isVisible), leftovers)] as const)
   );
   const undo = (change: AiaoRxChange, withLeftovers: boolean): AiaoRxChange[] => {
-    const rewind = rewinds.get(getAiaoRxChangeKey(change));
-    if (is_rejected_change(change) && !(withLeftovers && rewind?.leftBehind.has(change.id))) return [];
-    const undoing = rewind?.undoing.get(change.id);
+    if (is_rejected_change(change) && !withLeftovers) return [];
+    const undoing = rewinds.get(getAiaoRxChangeKey(change))?.undoing.get(change.id);
     return undoing === null ? [] : [undoing ?? change];
   };
   return { undoing: (changes, withLeftovers = false) => changes.flatMap(change => undo(change, withLeftovers)) };

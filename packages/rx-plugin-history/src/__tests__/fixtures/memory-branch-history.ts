@@ -1,4 +1,4 @@
-import { getAiaoRxEntityIdentityKey, type AiaoRxBranch, type AiaoRxChange } from '@aiao/rx';
+import { getAiaoRxEntityIdentityKey, type AiaoRxBranch, type AiaoRxChange, type RemoteChangeRejection } from '@aiao/rx';
 import type { SwitchBranchActionReaders } from '../../switch-branch-actions.js';
 
 /** 夹具里的实体都挂在这一个命名空间与实体名下。 */
@@ -9,7 +9,7 @@ export const MEMORY_ENTITY = 'Todo';
 export type MemoryRow = Record<string, unknown>;
 
 /** 夹具里一条变更行用到的字段。 */
-interface MemoryChange {
+export interface MemoryChange {
   readonly id: number;
   readonly branchId: string;
   readonly type: 'INSERT' | 'UPDATE' | 'DELETE';
@@ -21,8 +21,11 @@ interface MemoryChange {
   readonly createdAt: Date;
   /** 撤销只改这一列（{@link MemoryBranchHistory.revert}），所以它不是只读的 */
   revertChangeId: number | null;
-  /** 推送被拒只改这一列（{@link MemoryBranchHistory.reject}） */
+  /** 回执只改下面四列（{@link MemoryBranchHistory.settle}） */
+  remoteId: number | null;
   rejectedAt: Date | null;
+  rejection: Pick<RemoteChangeRejection, 'reason'> | null;
+  updatedAt: Date;
 }
 
 /** 夹具里一条分支行用到的字段。 */
@@ -39,23 +42,41 @@ interface QueryRule {
   readonly value: unknown;
 }
 
+interface QueryRuleGroup {
+  readonly combinator: 'and' | 'or';
+  readonly rules: readonly (QueryRule | QueryRuleGroup)[];
+}
+
 interface QueryOptions {
-  readonly where: { readonly rules: readonly QueryRule[] };
+  readonly where: QueryRuleGroup;
   readonly orderBy?: readonly { readonly field: string; readonly sort: 'asc' | 'desc' }[];
   readonly limit?: number;
 }
 
+/** 一轮推送落库的变更 */
+export interface MemoryReceipts {
+  /** 被远端接受的 */
+  readonly accepted?: readonly number[];
+  /** 被远端拒绝的 */
+  readonly rejected?: readonly number[];
+  /** 其中因为远端没有这一行而被拒的 */
+  readonly gone?: readonly number[];
+}
+
 /** 第几条变更写下的时刻：变更号越大越晚 */
 const timeAt = (changeId: number): Date => new Date(changeId * 1000);
+
+const isSame = (left: unknown, right: unknown): boolean =>
+  left instanceof Date && right instanceof Date ? left.getTime() === right.getTime() : left === right;
 
 /** 只认本插件查询里出现过的几种运算符；`= null` 即「为空」。 */
 const matches = (row: Record<string, unknown>, rule: QueryRule): boolean => {
   const value = row[rule.field] ?? null;
   switch (rule.operator) {
     case '=':
-      return value === rule.value;
+      return isSame(value, rule.value);
     case '!=':
-      return value !== rule.value;
+      return !isSame(value, rule.value);
     case 'in':
       return (rule.value as readonly unknown[]).includes(value);
     case '>':
@@ -71,9 +92,15 @@ const matches = (row: Record<string, unknown>, rule: QueryRule): boolean => {
   }
 };
 
+const matchesGroup = (row: Record<string, unknown>, { combinator, rules }: QueryRuleGroup): boolean => {
+  const isMatch = (rule: QueryRule | QueryRuleGroup): boolean =>
+    'rules' in rule ? matchesGroup(row, rule) : matches(row, rule);
+  return combinator === 'or' ? rules.some(isMatch) : rules.every(isMatch);
+};
+
 /** 按查询选项从内存行里取：过滤、排序、截断。 */
 const query = <T extends object>(rows: readonly T[], options: QueryOptions): T[] => {
-  const hit = rows.filter(row => options.where.rules.every(rule => matches(row as Record<string, unknown>, rule)));
+  const hit = rows.filter(row => matchesGroup(row as Record<string, unknown>, options.where));
   const order = options.orderBy?.[0];
   if (order) {
     const sign = order.sort === 'desc' ? -1 : 1;
@@ -161,26 +188,78 @@ export class MemoryBranchHistory {
    * 此后所有按 `revertChangeId = null` 过滤的查询都看不见这一行。
    */
   revert(changeId: number): void {
-    const change = this.#changes.find(candidate => candidate.id === changeId);
-    if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-    change.revertChangeId = this.#nextChangeId++;
+    this.#change(changeId).revertChangeId = this.#nextChangeId++;
   }
 
   /**
-   * 推送被远端拒绝：只给原行打上 `rejectedAt` 标记，不产生新的变更行。
+   * 照业务表里的样子记一条变更：旧值由调用方给，不从日志重放。
+   *
+   * @param branchId - 分支
+   * @param type - 新建、修改还是删除
+   * @param entityId - 哪一行
+   * @param patch - 新值；删除为 `null`
+   * @param inversePatch - 旧值；新建为 `null`
+   * @returns 变更 id
+   */
+  record(
+    branchId: string,
+    type: MemoryChange['type'],
+    entityId: string,
+    patch: MemoryRow | null,
+    inversePatch: MemoryRow | null
+  ): number {
+    return this.#push(branchId, type, entityId, patch && { ...patch }, inversePatch && { ...inversePatch });
+  }
+
+  /** 还没有回执、也没撤销的变更，按 id 升序 */
+  pending(): readonly Readonly<MemoryChange>[] {
+    return this.#changes.filter(
+      ({ remoteId, rejectedAt, revertChangeId }) => remoteId === null && rejectedAt === null && revertChangeId === null
+    );
+  }
+
+  /**
+   * 推送被远端拒绝，这一轮没有别的回执；见 {@link settle}。
    *
    * @param changeIds - 被拒的变更
-   *
-   * @remarks
-   * 与推送一侧同一个语义：此前写下的变更都早于这一刻。本机的业务行对没对齐不在这里管，由用例自己的那张表表示。
    */
   reject(...changeIds: number[]): void {
-    const rejectedAt = timeAt(this.#nextChangeId - 0.5);
-    for (const changeId of changeIds) {
-      const change = this.#changes.find(candidate => candidate.id === changeId);
-      if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-      change.rejectedAt = rejectedAt;
+    this.settle({ rejected: changeIds });
+  }
+
+  /**
+   * 一轮推送的回执落库：只改原行的回执与 `updatedAt`，不产生新的变更行。
+   *
+   * @param receipts - 见 {@link MemoryReceipts}
+   *
+   * @remarks
+   * 与推送一侧同一个语义：先写被接受的、后标记被拒的，`updatedAt` 随之前进；此前写下的变更都早于这一刻。
+   * 本机的业务行对没对齐不在这里管，由用例自己的那张表表示。
+   */
+  settle({ accepted = [], rejected = [], gone = [] }: MemoryReceipts): void {
+    // 每一轮占一个变更号，两轮之间不写变更时也分得出先后
+    const settledAt = timeAt(this.#nextChangeId++).getTime();
+    for (const change of accepted.map(id => this.#change(id))) {
+      change.remoteId = change.id;
+      change.updatedAt = new Date(settledAt + 1);
     }
+    for (const change of rejected.map(id => this.#change(id))) {
+      change.rejectedAt = new Date(settledAt);
+      change.rejection = { reason: gone.includes(change.id) ? 'gone' : 'denied' };
+      change.updatedAt = new Date(settledAt + 2);
+    }
+  }
+
+  /**
+   * 一条分支看得到的变更：自己的，加上分叉点之前祖先的；被拒的也在内。
+   *
+   * @param branchId - 分支
+   * @param uptoChangeId - 只算到这条变更（含）；缺省为全部
+   */
+  seenBy(branchId: string, uptoChangeId = Number.POSITIVE_INFINITY): readonly Readonly<MemoryChange>[] {
+    const { parentId, fromChangeId } = this.#branch(branchId);
+    const own = this.#changes.filter(change => change.branchId === branchId && change.id <= uptoChangeId);
+    return parentId === null ? own : [...this.seenBy(parentId, fromChangeId ?? 0), ...own];
   }
 
   /**
@@ -255,9 +334,18 @@ export class MemoryBranchHistory {
       inversePatch,
       createdAt: timeAt(id),
       revertChangeId: null,
-      rejectedAt: null
+      remoteId: null,
+      rejectedAt: null,
+      rejection: null,
+      updatedAt: timeAt(id)
     });
     return id;
+  }
+
+  #change(id: number): MemoryChange {
+    const change = this.#changes.find(candidate => candidate.id === id);
+    if (!change) throw new Error(`夹具：没有变更 ${id}`);
+    return change;
   }
 
   #branch(id: string): MemoryBranch {
@@ -266,9 +354,11 @@ export class MemoryBranchHistory {
     return branch;
   }
 
-  /** 一条分支当前的 tip：自有变更里最大的 id，没有就是它的分叉点。 */
+  /** 一条分支当前的 tip：算数的自有变更里最大的 id，没有就是它的分叉点。 */
   #tipOf(id: string): number | null {
-    const own = this.#changes.filter(change => change.branchId === id && change.revertChangeId === null);
+    const own = this.#changes.filter(
+      change => change.branchId === id && change.revertChangeId === null && change.rejectedAt === null
+    );
     return own.length > 0 ? Math.max(...own.map(change => change.id)) : this.#branch(id).fromChangeId;
   }
 }

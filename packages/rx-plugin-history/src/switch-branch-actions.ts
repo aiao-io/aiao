@@ -327,6 +327,8 @@ export const get_switch_version_actions = (
             patch: { ...change.patch! },
             inversePatch: null
           });
+          // 来源分支改过一行、而新建它的那条被拒，退回时只留下一条 updates：整行都在这里了，不能再盖上来
+          actions.updates.delete(changeKey);
           break;
         case 'UPDATE':
           {
