@@ -177,6 +177,37 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       }
     );
 
+    it('子分支把已有的行挪进了被拒的新建：里面的都在，切回 main 回到原处', async () => {
+      const home = await mine.create('ReplayFolder', { title: 'H' });
+      const file = await mine.create('ReplayFile', { title: 'x', folderId: home });
+      await mine.push();
+      const fresh = await mine.create('ReplayFolder', { title: 'N' });
+      await server.lock(fresh);
+      await mine.fork('feature');
+      await mine.update('ReplayFile', file, { folderId: fresh });
+      expect(await mine.push()).toEqual([`${fresh} denied`]);
+      expect(await mine.rows()).toEqual([`${home} H - -`, `${fresh} N - -`, `${file} x - ${fresh}`].sort());
+      await expectSettled();
+      await expectSteady('feature', 'main');
+      await mine.switchTo('main');
+      await mine.pull();
+      expect(await mine.rows()).toEqual([...(await serverRows(server)), `${fresh} N - -`].sort());
+    });
+
+    it('被拒的是建了又删、用原来的 id 重建，子分支改过重建后的它：只退到重建为止', async () => {
+      const a = await mine.create('ReplayFolder', { title: '甲', note: '一' });
+      await mine.update('ReplayFolder', a, { note: '二' });
+      await mine.remove('ReplayFolder', a);
+      await mine.create('ReplayFolder', { title: '乙', note: '三' }, a);
+      await server.lock(a);
+      await mine.fork('feature');
+      await mine.update('ReplayFolder', a, { title: '丙' });
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      expect(await mine.rows()).toEqual([`${a} 丙 三 -`]);
+      await expectSettled();
+      await expectSteady('feature', 'main');
+    });
+
     it('被拒的新建，子分支上也改过它、下面还挂着行：来回切换都不变，切回 main 就没有了', async () => {
       const folder = await mine.create('ReplayFolder', { title: 'K' });
       await server.lock(folder);
