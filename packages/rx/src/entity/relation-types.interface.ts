@@ -400,11 +400,11 @@ interface EntityRelationManyToOneMetadataOptions extends EntityRelationMetadataB
  *
  * 多对多关系允许一个实体的多个实例关联到另一个实体的多个实例。
  * 例如：学生和课程的关系，一个学生可以选多门课程，一门课程可以有多个学生。
- * 这种关系需要一个中间表来存储两个实体之间的关联关系。
+ * 这种关系需要一个中间表来存储两个实体之间的关联关系，中间表的实体由框架在初始化时生成。
  *
- * ## 默认级联行为
- * - onDelete: RESTRICT - 阻止删除（需要手动处理中间表）
- * - onUpdate: RESTRICT - 不允许更新主键
+ * ## 级联行为
+ * 中间表的两条外键固定为 ON DELETE CASCADE：删除任一端，它的关联行一起删除，另一端的实体不受影响。
+ * 写在本关系上的 onDelete / onUpdate 不改变中间表的外键。
  *
  * @example
  * ```typescript
@@ -414,11 +414,19 @@ interface EntityRelationManyToOneMetadataOptions extends EntityRelationMetadataB
  *     name: 'courses',
  *     kind: RelationKind.MANY_TO_MANY,
  *     mappedEntity: 'Course',
- *     mappedProperty: 'students',
- *     junctionEntityType: StudentCourse
- *     // onDelete 默认为 RESTRICT（删除学生前需要先删除选课记录）
- *     // onUpdate 默认为 RESTRICT
+ *     mappedProperty: 'students'
+ *     // 中间表实体 Course_Student 自动生成，不用声明
  *   }
+ * ]
+ * ```
+ *
+ * 关联上要带自己的字段（如选课时间、成绩）时，不用多对多，声明一个普通实体，用两条多对一分别指向两端：
+ *
+ * ```typescript
+ * // 写在 StudentCourse 的 relations 数组里
+ * relations: [
+ *   { name: 'student', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Student', mappedProperty: 'enrollments' },
+ *   { name: 'course', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Course', mappedProperty: 'enrollments' }
  * ]
  * ```
  */
@@ -439,10 +447,9 @@ interface EntityRelationManyToManyMetadataOptions extends EntityRelationMetadata
    */
   columnName?: string;
   /**
-   * 中间表（连接表）的实体类型
-   * 用于存储多对多关系中两个实体之间的关联
-   * 中间表通常包含两个外键，分别指向关联的两个实体
-   * 系统会根据这个实体类型自动创建中间表，并处理关联关系的增删改查
+   * 中间表（连接表）的实体类型，由框架在初始化时生成并写入，不要自己声明：写了也会被覆盖
+   *
+   * 中间表包含两个外键，分别指向关联的两个实体
    */
   junctionEntityType?: EntityType;
 }
