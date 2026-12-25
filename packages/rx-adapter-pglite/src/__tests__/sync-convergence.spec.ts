@@ -19,12 +19,15 @@
  * - 16：在子分支上删清单，别人在 `main` 上又往它下面加。子分支上不删清单。
  * - 18：清单删掉又用同一个 id 重建。清单不重建；放弃会重建清单的，只在最后核对时做。
  *
- * 发布说明里已经写明的两条也绕开：
+ * 发布说明（`requirements/release-plan.md`）的「仍有限制」里已经写明的三条也绕开：
  *
  * - 本机删了清单还没推，别人又往它下面加：先推再拉。
  * - 在 `main` 上新建、没推就分出子分支，又在子分支上删掉：推送先推全部删除、再推新建，远端日志里先删后建，照日志放的设备
  *   会多出这一行。改推送顺序另案处理，这里在子分支上删掉（或放弃）这样的行之前先推；末尾留了一条 `it.fails`，
  *   修好之后它会变红，那时把它和这里的绕开一起去掉。
+ * - 切过分支的库里，别人新建的行拉下来没提交就改了，别人又删了它，本机先推、被拒、再拉（`rx-plugin-working-tree` 的
+ *   「别人新建的记录，拉下来没提交就改了它」那条）：会记下一条 HEAD 里没有的删除，放弃时把这一行加回来。修正另案处理，
+ *   这里碰到时先提交再推，见 `#commitBeforeRefusal`；末尾同样留了一条 `it.fails`，修好之后一起去掉。
  *
  * 来回切分支的那一组还绕开「拉来的内容切分支后带过去」（epic-006）：行里带着别的分支拉来的内容时，不在上面改、也不删，
  * 最后只核对条目的旧值，不核对业务表。
@@ -669,7 +672,21 @@ class Run {
     await (this.#scenario.wanders ? device.discardOverHead() : device.discard());
   }
 
+  /** 推了会被拒、又没提交过的那一条（见文件头）：改过的行远端已经没有了，HEAD 里也没有，先提交 */
+  async #commitBeforeRefusal(device: Device): Promise<void> {
+    if (!this.#scenario.wanders) return;
+    const unsent = Map.groupBy((await device.pending()).get(MAIN_BRANCH_ID) ?? [], ({ entityId }) => String(entityId));
+    const added = (await device.entries()).filter(({ operation }) => operation === 'insert');
+    const isRefused = ({ entity, entityId }: { entity: string; entityId: string }): boolean => {
+      const own = unsent.get(entityId);
+      if (!own || this.#backend.rows.has(`public:${entity}:${entityId}`)) return false;
+      return own.every(({ type }) => type === 'UPDATE');
+    };
+    if (added.some(isRefused)) await this.#commit(device);
+  }
+
   async #push(device: Device): Promise<void> {
+    await this.#commitBeforeRefusal(device);
     const from = this.#backend.log.length;
     const refused = this.#backend.rejections.length;
     await device.push();
@@ -795,6 +812,56 @@ describe('随机跑出来的，留成固定的', () => {
     ]);
     await mine.pull('pull()', { limit: 2, fetchAll: true }, false);
     await expectConverged(backend, [mine, theirs]);
+  });
+
+  describe('别人新建的卡片，拉下来没提交就改了它，别人又把它删了', () => {
+    const ALL = { limit: 100, fetchAll: true } as const;
+    /** 停在乙改完、甲删完，都等着乙同步的那一刻 */
+    const editedThenRemoved = async (isSwitched: boolean) => {
+      const backend = new ConvergentBackend();
+      const [mine, theirs] = [await Device.open('乙', backend, 100_001), await Device.open('甲', backend, 1)];
+      if (isSwitched) {
+        await mine.fork('work');
+        await mine.switchTo(MAIN_BRANCH_ID);
+      }
+      const card = crypto.randomUUID();
+      await theirs.create(CARD_ENTITY, card, { title: '甲1', note: '甲2', listId: null });
+      await theirs.push();
+      await mine.pull('pull()', ALL, false);
+      await mine.edit(CARD_ENTITY, card, { title: '乙1' });
+      await theirs.remove(CARD_ENTITY, card);
+      await theirs.push();
+      return { backend, mine };
+    };
+
+    /** 推送被拒之后再拉：工作树里不多出 HEAD 没有的删除，放弃不会把别人删掉的加回来 */
+    const expectStaysRemoved = async ({ backend, mine }: Awaited<ReturnType<typeof editedThenRemoved>>) => {
+      await mine.push();
+      await mine.pull('pull()', ALL, false);
+      await mine.expectEntriesOverHead();
+      await expectConverged(backend, [mine]);
+    };
+
+    it('从没切过分支，先推后拉：不会加回来', async () => {
+      await expectStaysRemoved(await editedThenRemoved(false));
+    });
+
+    it('切过分支，先拉后推：不会加回来', async () => {
+      const devices = await editedThenRemoved(true);
+      await devices.mine.pull('pull()', ALL, false);
+      await expectStaysRemoved(devices);
+    });
+
+    it('切过分支，先提交再推：条目的旧值就是 HEAD', async () => {
+      const devices = await editedThenRemoved(true);
+      await devices.mine.commit();
+      await expectStaysRemoved(devices);
+    });
+
+    // 已知限制，写在发布说明里（见文件头）：修好之后这条会变红，连同 `#commitBeforeRefusal` 一起去掉
+    it.fails('切过分支，先推后拉：不会加回来', async () => {
+      await expectStaysRemoved(await editedThenRemoved(true));
+    });
   });
 
   describe('在 main 上改了没推就分出子分支，子分支又动了同一行，一起推上去', () => {
