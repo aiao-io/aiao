@@ -56,7 +56,9 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@aiao/rx-adapter-wa-sqlite": "workspace:*"
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*"
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^"

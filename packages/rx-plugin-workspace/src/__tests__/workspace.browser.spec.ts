@@ -28,6 +28,8 @@ import {
   type UUID
 } from '@aiao/rx';
 import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AiaoRxPluginWorkspace,
@@ -112,8 +114,14 @@ interface Harness {
   workspace: AiaoRxPluginWorkspace;
 }
 
+interface HarnessOptions {
+  autoSave?: boolean;
+  /** 装上历史与工作树插件；提交能力由用例自己 `enable()` */
+  workingTree?: boolean;
+}
+
 /** 建一套真实 AiaoRx：wa-sqlite 走纯内存 VFS，workspace 走真实 IndexedDB。 */
-const createHarness = async (dbName: string, options?: { autoSave?: boolean }): Promise<Harness> => {
+const createHarness = async (dbName: string, options?: HarnessOptions): Promise<Harness> => {
   const Draft = defineDraft();
   const Note = defineNote();
   const rx = new AiaoRx({
@@ -123,6 +131,10 @@ const createHarness = async (dbName: string, options?: { autoSave?: boolean }): 
   });
 
   rx.use(aiaoRxPluginWorkspace, { autoSave: options?.autoSave ?? true });
+  if (options?.workingTree) {
+    rx.use(aiaoRxPluginHistory);
+    rx.use(aiaoRxPluginWorkingTree);
+  }
   rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db, { vfs: 'MemoryAsyncVFS' }));
 
   const adapter = (await rx.connect('wa-sqlite')) as AiaoRxAdapterWaSqlite;
@@ -209,7 +221,7 @@ describe('RWS-009 真实 Entity / IndexedDB / BroadcastChannel 集成', () => {
   const opened: Harness[] = [];
   const createdDbs = new Set<string>();
 
-  const open = async (dbName: string, options?: { autoSave?: boolean }): Promise<Harness> => {
+  const open = async (dbName: string, options?: HarnessOptions): Promise<Harness> => {
     const harness = await createHarness(dbName, options);
     opened.push(harness);
     createdDbs.add(harness.idbName);
@@ -235,6 +247,48 @@ describe('RWS-009 真实 Entity / IndexedDB / BroadcastChannel 集成', () => {
     }
     for (const idbName of createdDbs) await deleteDb(idbName);
     createdDbs.clear();
+  });
+
+  // ---------------------------------------------------------------- 与工作树并存
+
+  it('有草稿时首次启用提交能力：基线与工作树都看不到草稿，草稿也不丢，保存后才是一条插入（US-305 US2-AC6）', async () => {
+    const { Draft, adapter, idbName, rx, workspace } = await open(nextDbName(), { workingTree: true });
+    await workspace.ready;
+    await rx.versionManager.getCurrentBranch();
+    const save = (draft: DraftLike): Promise<unknown> => (draft as unknown as EntityBase).save();
+    const titles = async (): Promise<string[]> => {
+      const rows = await adapter.getRepository(Draft).find({ where: { combinator: 'and', rules: [] } });
+      return rows.map(row => (row as unknown as DraftLike).title).sort();
+    };
+    await save(new Draft({ title: '早就存了' }));
+    await expect.poll(() => drafts(workspace)).toEqual([]);
+    const draft = new Draft({ title: '还是草稿' });
+    await settle();
+    await workspace.flush();
+
+    await rx.workingTree.enable();
+
+    expect(await titles()).toEqual(['早就存了']);
+    expect(await rx.workingTree.status()).toMatchObject({ entryCount: 0, clean: true });
+    expect(drafts(workspace).map(entry => entry.id)).toEqual([draft.id]);
+    expect((await readStore(idbName)).get(cacheIdOf(draft))).toMatchObject({ title: '还是草稿' });
+    const [baseline, ...others] = (await rx.workingTree.listCommits()).entries;
+    expect(others).toEqual([]);
+    expect(baseline.kind).toBe('baseline');
+
+    // 草稿继续编辑，仍与工作树无关
+    draft.title = '改过的草稿';
+    await settle();
+    expect(await rx.workingTree.status()).toMatchObject({ entryCount: 0, clean: true });
+
+    await save(draft);
+    await settle();
+    const { entries } = await rx.workingTree.diff();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ entityId: draft.id, operation: 'insert', origin: 'local', inversePatch: null });
+    expect(entries[0].patch).toMatchObject({ title: '改过的草稿' });
+    expect(await titles()).toEqual(['改过的草稿', '早就存了'].sort());
+    await expect.poll(() => drafts(workspace)).toEqual([]);
   });
 
   // ---------------------------------------------------------------- 基线

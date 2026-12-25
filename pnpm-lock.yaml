@@ -3018,6 +3018,12 @@ importers:
       '@aiao/rx-adapter-wa-sqlite':
         specifier: workspace:*
         version: link:../rx-adapter-wa-sqlite
+      '@aiao/rx-plugin-history':
+        specifier: workspace:*
+        version: link:../rx-plugin-history
+      '@aiao/rx-plugin-working-tree':
+        specifier: workspace:*
+        version: link:../rx-plugin-working-tree
 
   packages/rx-react:
     dependencies:
