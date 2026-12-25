@@ -26,7 +26,7 @@
 
 [US-526 工作台](stories/domain/US-526-admin-workbench.md) 与
 [US-527 备份恢复](stories/domain/US-527-admin-backup-restore.md) 的 YAML 为 `Done`。
-[US-528 独立消费示例](stories/domain/US-528-admin-consumer-example.md) 为 `Backlog`，由 React Admin 模板承接后续独立消费与成本验证。
+[US-528 独立消费示例](stories/domain/US-528-admin-consumer-example.md) 为 `Done`：接入成本已用 Angular Admin 模板测得，独立消费留在它的候选范围。
 后续决策仍以各 story 的 YAML、范围和验收证据为准。
 
 ## 现有能力与复验入口
