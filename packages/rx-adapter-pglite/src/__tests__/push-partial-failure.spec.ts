@@ -311,6 +311,294 @@ describe('移动被拒：旧上级的删除同进同退', { timeout: 60_000 }, (
   });
 });
 
+/** 新建时回执丢了的那一行：远端已经有了，本机看着像没推过 */
+const pushUnheard = async (device: PushOrderDevice): Promise<void> => {
+  const remote = await device.remote();
+  remote.afterMerge = async () => {
+    throw new Error('回执丢了');
+  };
+  expect((await device.push()).failures).toHaveLength(1);
+  remote.afterMerge = undefined;
+};
+
+describe('挪动写成了新建、被远端拒绝：旧上级一样留下', { timeout: 60_000 }, () => {
+  it('新建的回执丢了，接着挪走、删掉旧上级，远端已经不许改它', async () => {
+    const mine = await open('甲');
+    const [p, q] = [await mine.create('Folder', 'P'), await mine.create('Folder', 'Q')];
+    await mine.push();
+    const c = await mine.create('File', 'C', p);
+    await pushUnheard(mine);
+    await server.lock(c);
+    await mine.move('File', c, q);
+    await mine.remove('Folder', p);
+    const { failures, rejected } = await mine.push();
+    expect(failures).toEqual([]);
+    expect(rejected.sort()).toEqual([`File#${c} denied`, `Folder#${p} dependency`]);
+    expect(await serverRows(server)).toEqual([`File ${c} C < ${p}`, `Folder ${p} P < -`, `Folder ${q} Q < -`].sort());
+    await agree(mine);
+  });
+
+  it('新建的回执丢了，接着挪走、删掉旧上级，要挪进去的已被别人删掉', async () => {
+    const mine = await open('甲');
+    const [p, q] = [await mine.create('Folder', 'P'), await mine.create('Folder', 'Q')];
+    await mine.push();
+    const c = await mine.create('File', 'C', p);
+    await pushUnheard(mine);
+    const theirs = await open('乙');
+    await theirs.pull();
+    await theirs.remove('Folder', q);
+    expect(await theirs.push()).toEqual(DONE);
+    await mine.move('File', c, q);
+    await mine.remove('Folder', p);
+    const { rejected } = await mine.push();
+    expect(rejected.sort()).toEqual([`File#${c} dependency`, `Folder#${p} dependency`]);
+    expect(await serverRows(server)).toEqual([`File ${c} C < ${p}`, `Folder ${p} P < -`].sort());
+    await expectAllAgree(server, [mine, theirs]);
+  });
+
+  it('删掉再用原来的 id 建到别处', async () => {
+    const mine = await open('甲');
+    const [old, target] = [await mine.create('Folder', '旧'), await mine.create('Folder', '新')];
+    const f = await mine.create('File', '文件', old);
+    await mine.push();
+    await server.lock(f);
+    await mine.remove('File', f);
+    await mine.create('File', '文件', target, f);
+    await mine.remove('Folder', old);
+    const { failures, rejected } = await mine.push();
+    expect(failures).toEqual([]);
+    expect(rejected.sort()).toEqual([`File#${f} denied`, `Folder#${old} dependency`]);
+    expect(await serverRows(server)).toEqual(
+      [`File ${f} 文件 < ${old}`, `Folder ${old} 旧 < -`, `Folder ${target} 新 < -`].sort()
+    );
+    await agree(mine);
+  });
+
+  it('连同上级一起删掉、再用原来的 id 建到别处，别人刚在它下面加了文件：都还在', async () => {
+    const mine = await open('甲');
+    const [h, n] = [await mine.create('Folder', 'H'), await mine.create('Folder', 'N')];
+    const x = await mine.create('Folder', 'x', h);
+    await mine.push();
+    const theirs = await open('乙');
+    await theirs.pull();
+    const t = await theirs.create('File', '乙的', x);
+    expect(await theirs.push()).toEqual(DONE);
+    await server.lock(x);
+    await mine.remove('Folder', h);
+    await mine.create('Folder', 'x', n, x);
+    const { rejected } = await mine.push();
+    expect(rejected.sort()).toEqual([`Folder#${x} denied`, `Folder#${h} dependency`].sort());
+    expect(await serverRows(server)).toEqual(
+      [`File ${t} 乙的 < ${x}`, `Folder ${h} H < -`, `Folder ${n} N < -`, `Folder ${x} x < ${h}`].sort()
+    );
+    await expectAllAgree(server, [mine, theirs]);
+  });
+});
+
+describe('推到一半停下，被拒的已经记到本机', { timeout: 60_000 }, () => {
+  /** 删「锁住的」被拒，改「别的」没送到 */
+  const refuseThenStop = async () => {
+    const mine = await open('甲');
+    const [other, locked] = [await mine.create('Folder', '别的'), await mine.create('Folder', '锁住的')];
+    await mine.push();
+    await server.lock(locked);
+    await mine.rename('Folder', other, '别的（改）');
+    await mine.remove('Folder', locked);
+    const recover = await failRequest(mine, 2);
+    const { failures, rejected } = await mine.push();
+    expect(failures).toEqual(['Folder: Error: 网络断了']);
+    expect(rejected).toEqual([`Folder#${locked} denied`]);
+    recover();
+    return { mine, other, locked };
+  };
+
+  it('不能再撤销，跳过它撤销前一步；再推，两边一致', async () => {
+    const { mine, other, locked } = await refuseThenStop();
+    await expect.poll(() => mine.undoableCount()).toBe(1);
+    await mine.undo();
+    const kept = [`Folder ${locked} 锁住的 < -`, `Folder ${other} 别的 < -`].sort();
+    expect(await mine.rows()).toEqual(kept);
+    await mine.redo();
+    expect(await mine.push()).toEqual(DONE);
+    expect(await serverRows(server)).toContain(`Folder ${locked} 锁住的 < -`);
+    await agree(mine);
+  });
+
+  it('不算待推；推完之后归零', async () => {
+    const { mine } = await refuseThenStop();
+    expect(await mine.pendingCount()).toBe(1);
+    expect(await mine.push()).toEqual(DONE);
+    await expect.poll(() => mine.pendingCount()).toBe(0);
+    await agree(mine);
+  });
+
+  it('被拒的修改也不能撤销再重做', async () => {
+    const mine = await open('甲', { batchSize: 1 });
+    const [locked, other] = [await mine.create('Folder', '锁住的'), await mine.create('Folder', '别的')];
+    await mine.push();
+    await server.lock(locked);
+    await mine.rename('Folder', locked, '锁住的（改）');
+    await mine.rename('Folder', other, '别的（改）');
+    const recover = await failRequest(mine, 2);
+    await mine.push();
+    recover();
+    await expect.poll(() => mine.undoableCount()).toBe(1);
+    await mine.undo();
+    await mine.undo();
+    await mine.redo();
+    await mine.redo();
+    expect(await mine.push()).toEqual(DONE);
+    expect(await mine.rows()).toEqual([`Folder ${locked} 锁住的 < -`, `Folder ${other} 别的（改） < -`].sort());
+    await agree(mine);
+  });
+
+  it('删掉被拒、后面还有用原来的 id 重建的没推：本机不退回旧值，接着推得上去', async () => {
+    const mine = await open('甲');
+    const [h, t] = [await mine.create('Shelf', '历史'), await mine.create('Shelf', '其他')];
+    const x = await mine.create('Shelf', 'X旧');
+    const b = await mine.create('Book', '书', h);
+    await mine.push();
+    await server.lock(x);
+    await mine.move('Book', b, t);
+    await mine.remove('Shelf', x);
+    await mine.remove('Shelf', h);
+    await mine.create('Shelf', '历史');
+    await mine.create('Shelf', 'X新', null, x);
+    const recover = await failRequest(mine, 4);
+    expect((await mine.push()).failures).toHaveLength(1);
+    expect(await mine.rows()).toContain(`Shelf ${x} X新 < -`);
+    recover();
+    await server.unlock(x);
+    await mine.push();
+    expect(await titleOf('Shelf', x)).toBe('X新');
+    await agree(mine);
+  });
+
+  it('留下的上级后面还有用原来的 id 重建的没推：本机不退回旧值，接着推得上去', async () => {
+    const mine = await open('甲');
+    const [h, t] = [await mine.create('Shelf', '历史'), await mine.create('Shelf', '其他')];
+    const [x, b] = [await mine.create('Shelf', 'X旧'), await mine.create('Book', '书', h)];
+    const c = await mine.create('Book', '锁住的', x);
+    await mine.push();
+    await server.lock(c);
+    await mine.move('Book', b, t);
+    await mine.move('Book', c, t);
+    await mine.remove('Shelf', x);
+    await mine.remove('Shelf', h);
+    await mine.create('Shelf', '历史');
+    await mine.create('Shelf', 'X新', null, x);
+    const recover = await failRequest(mine, 3);
+    expect((await mine.push()).failures).toHaveLength(1);
+    expect(await mine.rows()).toContain(`Shelf ${x} X新 < -`);
+    recover();
+    await mine.push();
+    const rows = await serverRows(server);
+    expect(rows).toContain(`Shelf ${x} X新 < -`);
+    expect(rows).toContain(`Book ${c} 锁住的 < ${x}`);
+    await agree(mine);
+  });
+});
+
+describe('挪动被拒，途中又改过这一行', { timeout: 60_000 }, () => {
+  /** x 从 H 挪到 N 被拒；请求往返途中又执行了 `meanwhile` */
+  const refuseMove = async (meanwhile: (mine: PushOrderDevice, x: string, h: string) => Promise<void>) => {
+    const mine = await open('甲');
+    const [h, n] = [await mine.create('Folder', 'H'), await mine.create('Folder', 'N')];
+    const x = await mine.create('File', 'x', h);
+    await mine.push();
+    await server.lock(x);
+    await mine.move('File', x, n);
+    await mine.remove('Folder', h);
+    const remote = await mine.remote();
+    remote.afterMerge = async () => {
+      remote.afterMerge = undefined;
+      await meanwhile(mine, x, h);
+    };
+    expect((await mine.push()).rejected.sort()).toEqual([`File#${x} denied`, `Folder#${h} dependency`]);
+    return { mine, h, n, x };
+  };
+
+  it('改的是别的字段：两处改动留着，再推一次；这时再删一次恢复的旧上级，不丢', async () => {
+    const { mine, h, n, x } = await refuseMove((device, id) => device.rename('File', id, 'x2'));
+    expect(await mine.rows()).toEqual([`File ${x} x2 < ${n}`, `Folder ${h} H < -`, `Folder ${n} N < -`].sort());
+    await mine.remove('Folder', h);
+    expect((await mine.push()).rejected.sort()).toEqual([`File#${x} denied`, `Folder#${h} dependency`]);
+    expect(await serverRows(server)).toEqual([`File ${x} x < ${h}`, `Folder ${h} H < -`, `Folder ${n} N < -`].sort());
+    await agree(mine);
+  });
+
+  it('改的是别的字段，之后远端又许改了：两处改动一起推得上去', async () => {
+    const { mine, h, n, x } = await refuseMove((device, id) => device.rename('File', id, 'x2'));
+    await server.unlock(x);
+    expect(await mine.push()).toEqual(DONE);
+    expect(await serverRows(server)).toEqual([`File ${x} x2 < ${n}`, `Folder ${h} H < -`, `Folder ${n} N < -`].sort());
+    await expect.poll(() => mine.pendingCount()).toBe(0);
+    await agree(mine);
+  });
+
+  it('又挪到别处，再删一次恢复的旧上级：不丢', async () => {
+    let k = '';
+    const { mine, h, x } = await refuseMove(async (device, id) => {
+      k = await device.create('Folder', 'K');
+      await device.move('File', id, k);
+    });
+    expect(await mine.rows()).toContain(`File ${x} x < ${k}`);
+    await mine.remove('Folder', h);
+    expect((await mine.push()).rejected.sort()).toEqual([`File#${x} denied`, `Folder#${h} dependency`]);
+    expect(await serverRows(server)).toContain(`File ${x} x < ${h}`);
+    await agree(mine);
+  });
+
+  it('又把它删掉：删除再被拒，就退回远端的样子', async () => {
+    const { mine, h, x } = await refuseMove((device, id) => device.remove('File', id));
+    expect((await mine.push()).rejected).toEqual([`File#${x} denied`]);
+    expect(await mine.rows()).toContain(`File ${x} x < ${h}`);
+    await agree(mine);
+  });
+
+  it('旧上级也用原来的 id 建了回来：新建的内容不被盖掉，接着推得上去', async () => {
+    const { mine, h, x } = await refuseMove(async (device, _, old) => {
+      await device.create('Folder', 'H2', null, old);
+    });
+    expect(await mine.rows()).toContain(`Folder ${h} H2 < -`);
+    expect(await mine.push()).toEqual(DONE);
+    const rows = await serverRows(server);
+    expect(rows).toContain(`Folder ${h} H2 < -`);
+    expect(rows).toContain(`File ${x} x < ${h}`);
+    await agree(mine);
+  });
+});
+
+describe('上级那张表失败了，已经推完的下级不算失败', { timeout: 60_000 }, () => {
+  it('子分支上改的上级没送到：主分支上改的下级照常算推完', async () => {
+    const mine = await open('甲');
+    const folder = await mine.create('Folder', 'F');
+    const file = await mine.create('File', 'E', folder);
+    await mine.push();
+    await mine.rename('File', file, 'E2');
+    await mine.fork('feature');
+    await mine.rename('Folder', folder, 'F2');
+    const recover = await failRequest(mine, 2);
+    expect((await mine.push()).failures).toEqual(['Folder: Error: 网络断了']);
+    recover();
+    expect(await mine.push()).toEqual(DONE);
+  });
+
+  it('下级只有删除、上级的新建没送到', async () => {
+    const mine = await open('甲');
+    const file = await mine.create('File', 'E');
+    await mine.push();
+    await mine.remove('File', file);
+    const folder = await mine.create('Folder', 'F');
+    const recover = await failRequest(mine, 2);
+    expect((await mine.push()).failures).toEqual(['Folder: Error: 网络断了']);
+    recover();
+    expect(await mine.push()).toEqual(DONE);
+    expect(await serverRows(server)).toEqual([`Folder ${folder} F < -`]);
+    await agree(mine);
+  });
+});
+
 describe('只推一张表', { timeout: 60_000 }, () => {
   it('分两段推，同一行两段都改了：两处修改都在', async () => {
     const mine = await open('甲');
