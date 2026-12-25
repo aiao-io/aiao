@@ -1307,6 +1307,8 @@ export class AiaoRx {
             // 漂移检查（只读）排在索引收敛之前：不一致时 fail-fast，不先做任何写入。
             // 与 reconcileEntityIndexes 同一时机——用户迁移与缺表补建之后（US-030 AC#10）。
             await localAdapter.checkEntityConstraints?.(this.#config.entities);
+            // 每次完整引导都做，不看这次有没有跑迁移：迁移提交之后进程就没了的库，下次打开也得补上。
+            await localAdapter.rebuildChangeTriggers?.(this.#config.entities);
             await localAdapter.reconcileEntityIndexes?.(this.#config.entities);
             // 完整引导收尾才写指纹：半途失败（水位线停旧值）下次启动重跑整段。
             await this.#recordBootstrapFingerprint(localAdapter, bootstrapFingerprint);
