@@ -298,6 +298,27 @@ describe('planUniqueWrites：先让出、后接手', () => {
     }
   });
 
+  it('圈里夹着没有唯一约束的实体的删除：同样报换手拆不开，只列占着值的行', () => {
+    // taker 要 parent 的名字；parent 等它的子行 plain 先删；plain 又等 taker 先从它下面离开
+    const items = ['taker', 'plain', 'parent'];
+    const writes: Record<string, UniqueWrite | undefined> = {
+      taker: write(tag, 'taker', { name: 'A' }, { name: 'B' }),
+      parent: { metadata: tag, id: 'parent', before: { name: 'B' }, values: null }
+    };
+    const attempt = () =>
+      planUniqueWrites(
+        items,
+        item => writes[item],
+        () => entities.map(EntityType => getEntityMetadata(EntityType)),
+        [
+          { holder: 1, claimant: 2 },
+          { holder: 0, claimant: 1 }
+        ]
+      );
+    expect(attempt).toThrow(AiaoRxUniqueHandoverError);
+    for (const part of ['unique-order.OrderTag', 'taker', 'parent', 'member_tag']) expect(attempt).toThrow(part);
+  });
+
   it('与唯一约束无关的写入留在原来的相对位置', () => {
     const items = ['plain-1', 'new', 'plain-2', 'old'];
     const writes: Record<string, UniqueWrite | undefined> = {

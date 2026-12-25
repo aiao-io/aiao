@@ -193,6 +193,10 @@ AC#6 通过之后，Admin 订单页开库时又报过一次 `database is locked`
   PRAGMA 在各客户端里就地重来，不重建客户端：初始化失败时 `workerOwnership: 'client'` 的 Worker 已被终止，重建会一直等不到答复。
   读恢复标记的错误会被包成 `AiaoRxBackupError`，包过之后消息里认不出是忙，所以不能在外层重试。
   系统迁移拿不到独占锁此前当场放弃，现在用尽退避才抛 `AiaoRxSystemMigrationLockError`。
+- **撞锁重试的总时限**：序幕、`COMMIT` 与开库共用的重试从头到尾最多 8 秒（`BUSY_RETRY_DEADLINE_MS`），每次尝试自己等锁的时间算在内；到时限照退避用尽处理，错误不变。
+  主线程 `idb` 用满 8 次约 4.8 秒，wa-sqlite 单次等 5 秒之后仍会再试一次，都不受影响。桌面宿主自己先等 5 秒（[US-207](US-207-desktop-local-database.md)、
+  [US-210](US-210-tauri-sqlite-local-database.md)），再等一遍装不进时限，约 5 秒就报 `database_busy`；此前 8 次叠加约 43 秒。
+  用例见 [`sqlite-busy.spec.ts`](../../../packages/rx-adapter-sqlite-core/src/__tests__/sqlite-busy.spec.ts)。
 - **复现手法**：用例把第一条匹配的锁请求推迟到等待上限之后再发、且不带请求方的中止信号，等同「请求方放弃之后锁又批下来」；
   门锁与写提示锁推迟到连接空闲之后，下一笔事务开头再取同一把锁，上游的状态覆盖就会把迟到的锁永远漏掉。
   提交时的独占门锁在事务体写完之后才开始推迟，事务串行，下一次独占门锁一定是这笔事务的 `COMMIT`。

@@ -12,6 +12,7 @@ import {
 } from '@aiao/rx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterSqliteBase, type SqliteClientLike } from '../AiaoRxAdapterSqliteBase.js';
+import { AiaoRxAdapterDesktopError } from '../desktop/desktop-error.js';
 import { PRELUDE_BUSY_BACKOFF_MS } from '../sqlite-busy.js';
 import type { SQLiteCompatibleType, SqliteResult } from '../sqlite-core.interface.js';
 import { Todo } from './fixtures/Todo.js';
@@ -38,6 +39,8 @@ interface MigrationClientState {
   readonly columns: Set<string>;
   /** 还要让几次 `BEGIN EXCLUSIVE` 报错 */
   failLocks: number;
+  /** 每次 `BEGIN EXCLUSIVE` 报错之前先等多少毫秒，像桌面宿主那样 */
+  lockWaitMs: number;
   lockError: Error;
   failCodecWatermarkOnce: boolean;
 }
@@ -68,6 +71,7 @@ const createMigrationClient = (
     sql: [],
     columns: new Set(initialColumns),
     failLocks: 0,
+    lockWaitMs: 0,
     lockError: new Error('SQLITE_BUSY'),
     failCodecWatermarkOnce: false
   };
@@ -78,7 +82,10 @@ const createMigrationClient = (
     state.sql.push(sql);
     if (sql.length === 0) throw new Error('execute() requires a non-empty SQL string');
     if (sql.includes('BEGIN EXCLUSIVE')) {
-      if (state.failLocks-- > 0) throw state.lockError;
+      if (state.failLocks-- > 0) {
+        if (state.lockWaitMs > 0) await new Promise(resolve => setTimeout(resolve, state.lockWaitMs));
+        throw state.lockError;
+      }
       transactionStarted = true;
       pendingWatermarks = new Set(state.committedWatermarks);
       return result(sql);
@@ -253,6 +260,31 @@ describe('SQLite system schema migration', () => {
       false
     );
   }, 20_000);
+
+  it('桌面宿主每次都等满 5 秒再报忙：等过的算在内，不再从头等一遍', async () => {
+    const { client, state } = createMigrationClient();
+    state.failLocks = Infinity;
+    state.lockWaitMs = 5_000;
+    state.lockError = new AiaoRxAdapterDesktopError('database_busy', 'database is locked');
+    const adapter = trackAdapter(new MigrationTestAdapter(createAiaoRx(), client));
+    await adapter.connect();
+    vi.useFakeTimers();
+    try {
+      const startedAt = performance.now();
+      const migrating = adapter.migrateSystemSchema().catch((cause: unknown) => cause);
+      await vi.runAllTimersAsync();
+
+      await expect(migrating).resolves.toMatchObject({
+        name: 'AiaoRxSystemMigrationLockError',
+        cause: state.lockError
+      });
+      expect(lockAttempts(state)).toBe(1);
+      expect(performance.now() - startedAt).toBe(state.lockWaitMs);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // US-218 FR-021：模式 7 给 AiaoRxChange 加 rejectedAt / rejection 两列（可空、无默认值，旧行自然为 NULL）。
   it('模式 6 的库升级后给 AiaoRxChange 补上可空的 rejectedAt、rejection', async () => {
     const { client, state } = createMigrationClient([

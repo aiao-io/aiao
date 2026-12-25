@@ -358,6 +358,24 @@ export const describeReparentWriteOrder = (factory: CheckConstraintSuiteFactory)
         }));
     }
 
+    it('RESTRICT：文件夹和里面的便签都要删，变更里文件夹写在前面', () =>
+      withDatabase(async (rx, _versionManager, { create }) => {
+        const removed = await create(ReparentFolder, folder('旧'));
+        const note = await create(ReparentNote, { title: '子', folderId: removed.id });
+        const gone = { patch: null, inversePatch: null };
+        await pullInto(rx, {
+          deletes: new Map([
+            [changeKeyOf(removed), gone],
+            [changeKeyOf(note), gone]
+          ]),
+          updates: new Map(),
+          inserts: new Map()
+        });
+        const state = await stateOf(rx);
+        expect(state['ReparentFolder']).toEqual([]);
+        expect(state['ReparentNote']).toEqual([]);
+      }));
+
     it('变更里只写了最外层的删除：中间一层照旧级联，挪走的文件留下', () =>
       withDatabase(async (rx, _versionManager, { create }) => {
         const to = await create(ReparentFolder, folder('新'));

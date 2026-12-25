@@ -19,7 +19,6 @@ import {
   type RepositoryIdentifier
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
-import { resolveConfiguredFilter } from './pull-repository.js';
 import { assertRemoteBackend } from './remote-backend.js';
 import { AiaoRxSyncBucketProgress } from './scoped-sync.entity.js';
 import {
@@ -29,6 +28,7 @@ import {
   pendingCountAdapterOf,
   scopedStatusAdapterOf
 } from './scoped-sync.js';
+import { resolveConfiguredFilter } from './sync-filter.js';
 // `RepositoryIdentifier` 此前在 4 个文件里各写了一份同形状定义，
 // 统一收敛到 `VersionManager.interface.ts`（那份才是 `index.ts` 真正导出的）。
 export type { RepositoryIdentifier };

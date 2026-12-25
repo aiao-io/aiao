@@ -323,6 +323,8 @@ function createHarness(options: HarnessOptions) {
     if (EntityClass === AiaoRxBranch) return branchRepository;
     const rows = options.entityRows?.get(EntityClass as EntityType);
     if (rows) return createRepository(rows);
+    // 有删除时会看本地还有没有行挂在下面：没列出来的业务表当作空表
+    if (options.entities.includes(EntityClass as EntityType)) return createRepository([]);
     throw new Error('Unexpected local repository request');
   });
   // 直通替身：只记录调用与嵌套深度，真正的回滚语义由适配器套件的集成测试覆盖

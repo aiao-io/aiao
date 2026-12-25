@@ -15,7 +15,6 @@ import {
   AiaoRxSync,
   compactChanges,
   declareTrustedWrite,
-  type EntityMetadata,
   type EntityType,
   getEntityMetadata,
   getOrCreateSyncRecord,
@@ -24,18 +23,16 @@ import {
   LWWConflictResolver,
   type PullRepositoryOptions,
   type PullRepositoryResult,
+  type PullResult,
   RemoteChange,
   type RepositoryIdentifier,
   repositoryKey,
   RepositorySyncBeginEvent,
   RepositorySyncCompleteEvent,
   RepositorySyncErrorEvent,
-  type RepositorySyncType,
   resolvePullIneligibility,
-  type RuleGroup,
   settleCommitted,
   type SyncFailure,
-  type SyncOptions,
   TrustedWriteIntent
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
@@ -56,21 +53,14 @@ import {
   resolveConflictsAndBuildActions
 } from './pull-conflict-utils.js';
 import { cycleMemberPullDetail } from './pull-cycle.js';
+import { findEndangeredRows } from './pull-departures.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
 import type { ScopedSyncAdapter } from './scoped-sync.js';
+import { resolveCascadeFilter, resolveConfiguredFilter } from './sync-filter.js';
 import { assertPullLimit, assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { topologicalSortForPull } from './topological-sort.js';
-
-/**
- * 验证 RuleGroup 结构是否有效
- */
-function isValidRuleGroup(rg: unknown): rg is RuleGroup {
-  if (!rg || typeof rg !== 'object') return false;
-  const obj = rg as Record<string, unknown>;
-  return (obj['combinator'] === 'and' || obj['combinator'] === 'or') && Array.isArray(obj['rules']);
-}
 
 // 类型单一来源在 VersionManager.interface.ts（对外导出的那一份）；
 // 这里只做转发，避免两份定义各自漂移。
@@ -550,101 +540,47 @@ async function pullCascadeNode(
   }
 }
 
-/**
- * 实体配置的同步规则：`SyncType.Filter` 的 `remote.filter()` 的结果，其他同步类型没有规则
- *
- * @param rx - AiaoRx 实例
- * @param metadata - 实体元数据
- * @param syncType - 实体生效的同步类型
- * @returns 同步规则；不是 filter 同步或没配 filter 函数时为 `undefined`
- * @throws {@link AiaoRxError} filter 函数抛错，或返回的不是合法的 RuleGroup
- *
- * @remarks
- * 取生效配置而不是装饰器原值：实例覆盖可能换掉了 filter。`pull()` 与按区状态查询都用它，
- * 两处才会落在同一个规则指纹的分区进度上。
- *
- * @internal
- */
-export function resolveConfiguredFilter(
+/** 这一页的删除会不会连累还没离开的本地行 */
+const endangersLocalRows = async (
   rx: AiaoRx,
-  metadata: EntityMetadata,
-  syncType: RepositorySyncType
-): RuleGroup | undefined {
-  if (syncType !== 'filter') return undefined;
-  const syncConfig = getSyncConfig(metadata, rx.entitySync) as {
-    type: string;
-    remote?: { filter?: () => RuleGroup };
-  };
-  const filterFn = syncConfig?.remote?.filter;
-  if (!filterFn) return undefined;
-
-  const repoKey = `${metadata.namespace}:${metadata.name}`;
-  let filter: RuleGroup;
-  try {
-    filter = filterFn();
-  } catch (error) {
-    throw new AiaoRxError(
-      `Filter function failed for ${repoKey}: ${error instanceof Error ? error.message : String(error)}`
-    );
-  }
-  if (filter && !isValidRuleGroup(filter)) {
-    throw new AiaoRxError(
-      `Invalid RuleGroup returned by filter function for ${repoKey}: ` +
-        `RuleGroup must have 'combinator' ('and' | 'or') and 'rules' array properties.`
-    );
-  }
-  return filter;
-}
+  localAdapter: Awaited<ReturnType<SyncManager['getLocalRepositories']>>['adapter'],
+  changes: readonly RemoteChange[]
+): Promise<boolean> => {
+  const rows = await findEndangeredRows(
+    rx.config.entities,
+    EntityClass => localAdapter.getRepository(EntityClass),
+    changes
+  );
+  return rows.length > 0;
+};
 
 /**
- * 解析级联节点自己的 filter
+ * 用批量拉取走一轮：要离开的子行和父行的删除落在同一个事务里
  *
- * @param repoKey - 仓库键（`namespace:entity`），用于错误消息
- * @param repoSync - 该仓库的**生效**同步配置（`getSyncConfig(metadata, rx.entitySync)`）；
- *   不能传装饰器原值 `metadata.sync`：实例覆盖可能换掉了 filter，也可能把 Full 覆盖成 Filter
- * @param repoSyncType - 该仓库的有效同步类型
- * @param inheritedFilter - 调用方显式传入的 filter
- * @returns 该仓库实际生效的 filter
- * @throws {AiaoRxError} filter 函数抛错或返回非法 RuleGroup 时
- *
- * @remarks
- * fail-closed：filter 表达的是租户/用户数据边界，抛错或返回非法值一律终止本次同步。
- * 此前这里只 console.warn 再把 filter 置为 undefined —— 后续请求会拉取**全部**远端行，
- * 把一个配置错误变成过量数据落地。与单仓路径保持同一口径。
- *
- * @internal
+ * @param record - 收下这一轮的进度；提交了、没写进持久存储时照样先交给它，再抛错
  */
-export function resolveCascadeFilter(
-  repoKey: string,
-  repoSync: SyncOptions | undefined,
-  repoSyncType: RepositorySyncType,
-  inheritedFilter: RuleGroup | undefined
-): RuleGroup | undefined {
-  // T040: Full 同步类型不使用 filter（防止父实体 filter 传播）
-  if (repoSyncType === 'full') return undefined;
-  if (repoSyncType !== 'filter') return inheritedFilter;
-
-  const filterFn = (repoSync as { remote?: { filter?: () => RuleGroup } } | undefined)?.remote?.filter;
-  if (!filterFn) return inheritedFilter;
-
-  let extractedFilter: RuleGroup;
+const pullWithDepartures = async (
+  sm: SyncManager,
+  repository: RepositoryIdentifier,
+  options: typeof DEFAULT_PULL_REPOSITORY_OPTIONS,
+  record: (progress: PullResult) => void
+): Promise<PullResult> => {
+  const key = repositoryKey(repository);
   try {
-    extractedFilter = filterFn();
+    const round = await pullBatch(sm, {
+      limit: options.limit,
+      ...(options.conflictResolver ? { conflictResolver: options.conflictResolver } : {}),
+      onlyRepositories: new Set([key]),
+      ...(options.filter ? { filters: new Map([[key, options.filter]]) } : {})
+    });
+    record(round);
+    return round;
   } catch (error) {
-    throw new AiaoRxError(
-      `Filter function failed for ${repoKey}: ${error instanceof Error ? error.message : String(error)}`
-    );
+    if (!(error instanceof AiaoRxPartialSyncError)) throw error;
+    record(error.result as PullResult);
+    throw error.cause;
   }
-
-  if (!isValidRuleGroup(extractedFilter)) {
-    throw new AiaoRxError(
-      `Invalid RuleGroup returned by filter function for ${repoKey}: ` +
-        `RuleGroup must have 'combinator' ('and' | 'or') and 'rules' array properties.`
-    );
-  }
-
-  return extractedFilter;
-}
+};
 
 /**
  * 单仓库拉取（无级联）
@@ -684,16 +620,8 @@ async function pullSingleRepository(
   const metadata = getEntityMetadata(EntityType!);
   const syncType = getSyncType(metadata, sm.rx.entitySync);
 
-  let repoSync = await getOrCreateSyncRecord(
-    repoSyncRepo,
-    {
-      namespace,
-      entity,
-      branchId: branch.id,
-      syncType
-    },
-    () => instantiateSyncRecord(sm)
-  );
+  const syncRecordKey = { namespace, entity, branchId: branch.id, syncType };
+  let repoSync = await getOrCreateSyncRecord(repoSyncRepo, syncRecordKey, () => instantiateSyncRecord(sm));
 
   const bucketedResult = await pullBucketedRepositoryIfSupported(
     sm,
@@ -743,6 +671,23 @@ async function pullSingleRepository(
         { namespace, entity, sinceId, limit: options.limit, filter: options.filter },
         branchIds
       );
+
+      // 这一页要删的父行下面，本地还挂着别的行：它们可能在这条删除之前就挪走了，只是那个仓库还没拉到。
+      // 单独删父行会把它们级联带走，或者被外键挡住；这一轮改走批量拉取，由它把要离开的行带进同一个事务
+      if (await endangersLocalRows(rx, localAdapter, remoteChanges)) {
+        const round = await pullWithDepartures(sm, { namespace, entity }, options, progress => {
+          persistedProgress ||= progress.persistedProgress;
+          totalPulled += progress.pulled;
+          pulledRecords.addStandalone(progress.pulledRecords);
+          totalCompacted += progress.compacted;
+          totalApplied += progress.applied;
+          totalConflictsResolved += progress.conflictsResolved;
+        });
+        hasMore = round.hasMore;
+        repoSync = await getOrCreateSyncRecord(repoSyncRepo, syncRecordKey, () => instantiateSyncRecord(sm));
+        sinceId = repoSync.lastPullRemoteChangeId ?? sinceId;
+        continue;
+      }
 
       totalPulled += remoteChanges.length;
       pulledRecords.add(remoteChanges);

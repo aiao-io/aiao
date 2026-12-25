@@ -28,6 +28,7 @@ import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterSqliteBase, type SqliteBaseOptions, type SqliteClientLike } from '../AiaoRxAdapterSqliteBase.js';
 import type { SqliteBackupStorage } from '../backup/sqlite-backup.interface.js';
+import { AiaoRxAdapterDesktopError } from '../desktop/desktop-error.js';
 import { AiaoRxQueryCacheRowContractError } from '../query-cache-row-contract.js';
 import { SqliteRepository } from '../repository/SqliteRepository.js';
 import { SQLiteChangeType } from '../sqlite-backend.interface.js';
@@ -875,6 +876,92 @@ describe('AiaoRxAdapterSqliteBase', () => {
         sql: 'SELECT after rejected BEGIN'
       });
     }, 20_000);
+
+    describe('桌面宿主自己已经等过锁', () => {
+      /** 宿主等锁的上限，Electron 与 Tauri 都是 5 秒 */
+      const HOST_WAIT_MS = 5_000;
+      const hostBusy = () => new AiaoRxAdapterDesktopError('database_busy', 'database is locked');
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** `matches` 的语句每次都等满上限再报忙；`failRollback` 时回滚也失败。 */
+      const createHostClient = (matches: (sql: string) => boolean, failRollback = false) =>
+        createClient({
+          execute: vi.fn(async (sql: string) => {
+            if (failRollback && sql === 'ROLLBACK') throw new Error('disk I/O error');
+            if (!matches(sql)) return okResult(sql);
+            await new Promise(resolve => setTimeout(resolve, HOST_WAIT_MS));
+            throw hostBusy();
+          })
+        });
+
+      /** 跑一笔写事务到有结果为止，交回错误与用掉的毫秒数 */
+      const runToFailure = async (adapter: TestAdapter, callback: () => Promise<unknown>) => {
+        const startedAt = performance.now();
+        const settled = adapter.transaction(callback, false).catch((cause: unknown) => cause);
+        await vi.runAllTimersAsync();
+        return { error: await settled, elapsed: performance.now() - startedAt };
+      };
+
+      it('BEGIN 每次都等满再报忙：5 秒报 database_busy，事务体没跑，连接照常可用', async () => {
+        const client = createHostClient(sql => sql.startsWith('BEGIN'));
+        const callback = vi.fn(async () => 'unreachable');
+        const adapter = new TestAdapter(createAiaoRxMock(), () => client);
+
+        const { error, elapsed } = await runToFailure(adapter, callback);
+
+        expect(error).toMatchObject({ name: 'AiaoRxAdapterDesktopError', code: 'database_busy' });
+        expect(elapsed).toBe(HOST_WAIT_MS);
+        expect(callback).not.toHaveBeenCalled();
+        expect(executedSqls(client)).not.toContain('ROLLBACK');
+        expect(client.disconnect).not.toHaveBeenCalled();
+      });
+
+      it('COMMIT 每次都等满再报忙：5 秒报 database_busy，事务仍开着、回滚成功之后才算没写进去', async () => {
+        const client = createHostClient(sql => sql === 'COMMIT;');
+        const adapter = new TestAdapter(createAiaoRxMock(), () => client);
+
+        const { error, elapsed } = await runToFailure(adapter, async () => 'unreachable');
+
+        expect(error).toMatchObject({ code: 'database_busy' });
+        expect(elapsed).toBe(HOST_WAIT_MS);
+        expect(executedSqls(client).slice(-2)).toEqual(['COMMIT;', 'ROLLBACK']);
+        expect(client.disconnect).not.toHaveBeenCalled();
+      });
+
+      it('COMMIT 到时限、回滚也失败：关掉这条连接，开着的事务不留给下一笔', async () => {
+        const client = createHostClient(sql => sql === 'COMMIT;', true);
+        const adapter = new TestAdapter(createAiaoRxMock(), () => client);
+        const logging = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        await runToFailure(adapter, async () => 'unreachable');
+        logging.mockRestore();
+
+        expect(client.disconnect).toHaveBeenCalledTimes(1);
+      });
+
+      it('COMMIT 撞忙后重发，宿主没了答复：提交结果不明，照原错误抛，不报成忙', async () => {
+        const lost = new AiaoRxAdapterDesktopError('host_unavailable', 'the host went away');
+        let commits = 0;
+        const client = createClient({
+          execute: vi.fn(async (sql: string) => {
+            if (sql !== 'COMMIT;') return okResult(sql);
+            throw ++commits === 1 ? hostBusy() : lost;
+          })
+        });
+        const adapter = new TestAdapter(createAiaoRxMock(), () => client);
+
+        const { error } = await runToFailure(adapter, async () => 'unknown');
+
+        expect(error).toBe(lost);
+        expect(commits).toBe(2);
+      });
+    });
 
     describe('COMMIT 撞上写锁（US-249）', () => {
       /** 序幕与提交退避用尽时交回类型化忙错误的适配器，同 sqlite-wasm 主线程 IndexedDB 的做法。 */

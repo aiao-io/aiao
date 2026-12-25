@@ -10,14 +10,14 @@ import {
 } from '@aiao/rx';
 
 /** 一次查询最多带多少个被引用的值：SQLite 的绑定参数有上限 */
-const REFERENCE_QUERY_CHUNK = 500;
+export const REFERENCE_QUERY_CHUNK = 500;
 
 /**
- * 指向某个实体、删被引用行时会失败的一条外键
+ * 指向某个实体的一条外键
  *
  * @internal
  */
-export interface BlockingForeignKey {
+export interface ReferencingForeignKey {
   /** 持有外键的实体 */
   readonly EntityType: EntityType;
   /** 持有外键的仓库 */
@@ -26,6 +26,8 @@ export interface BlockingForeignKey {
   readonly properties: readonly string[];
   /** 被引用实体上对应的属性 */
   readonly mappedProperties: readonly string[];
+  /** 删被引用行时的动作；实体级外键没写时为 `undefined` */
+  readonly onDelete: string | undefined;
 }
 
 /** 一行要删的本地行：映射表里存的实体身份与本地实体 */
@@ -60,29 +62,46 @@ const holdsForeignKey = (relation: EntityRelationMetadata): boolean =>
 export function blockingForeignKeysTo(
   entities: readonly EntityType[],
   target: RepositoryIdentifier
-): BlockingForeignKey[] {
+): ReferencingForeignKey[] {
+  return foreignKeysTo(entities, target, blocksDelete);
+}
+
+/**
+ * 指向 `target`、删除动作符合要求的外键
+ *
+ * @param entities - 本实例的全部实体
+ * @param target - 被引用的仓库
+ * @param accepts - 要哪些删除动作；实体级外键没写动作时传入 `undefined`
+ *
+ * @internal
+ */
+export function foreignKeysTo(
+  entities: readonly EntityType[],
+  target: RepositoryIdentifier,
+  accepts: (action: string | undefined) => boolean
+): ReferencingForeignKey[] {
   return entities.flatMap(EntityType => {
     const metadata = getEntityMetadata(EntityType);
     const repository = { namespace: metadata.namespace, entity: metadata.name };
     const pointsAtTarget = (mapped: { mappedEntity: string; mappedNamespace?: string }): boolean =>
       mapped.mappedEntity === target.entity && (mapped.mappedNamespace || metadata.namespace) === target.namespace;
     const relations = [...metadata.relationMap]
-      .filter(
-        ([, relation]) => holdsForeignKey(relation) && pointsAtTarget(relation) && blocksDelete(relation.onDelete)
-      )
-      .map(([relationName]) => ({
+      .filter(([, relation]) => holdsForeignKey(relation) && pointsAtTarget(relation) && accepts(relation.onDelete))
+      .map(([relationName, relation]) => ({
         EntityType,
         repository,
         properties: [`${relationName}Id`],
-        mappedProperties: ['id']
+        mappedProperties: ['id'],
+        onDelete: relation.onDelete
       }));
     const composites = metadata.foreignKeys
-      .filter(foreignKey => pointsAtTarget(foreignKey) && blocksDelete(foreignKey.onDelete))
+      .filter(foreignKey => pointsAtTarget(foreignKey) && accepts(foreignKey.onDelete))
       .map(foreignKey => ({
         EntityType,
         repository,
         properties: foreignKey.properties,
-        mappedProperties: foreignKey.mappedProperties
+        mappedProperties: foreignKey.mappedProperties,
+        onDelete: foreignKey.onDelete
       }));
     return [...relations, ...composites];
   });
@@ -106,7 +125,7 @@ export function blockingForeignKeysTo(
 export async function findBlockingReferences(
   executor: TransactionExecutor,
   target: RepositoryIdentifier,
-  foreignKeys: readonly BlockingForeignKey[],
+  foreignKeys: readonly ReferencingForeignKey[],
   candidates: readonly CleanupCandidate[]
 ): Promise<Map<string, RepositoryIdentifier[]>> {
   const blocked = new Map<string, RepositoryIdentifier[]>();
@@ -125,7 +144,7 @@ export async function findBlockingReferences(
 async function referencedCandidates(
   executor: TransactionExecutor,
   target: RepositoryIdentifier,
-  foreignKey: BlockingForeignKey,
+  foreignKey: ReferencingForeignKey,
   candidates: readonly CleanupCandidate[]
 ): Promise<string[]> {
   const byValues = new Map<string, CleanupCandidate[]>();
@@ -154,7 +173,7 @@ async function referencedCandidates(
 }
 
 /** 引用这些父行的行：单列外键用 `in`，复合外键逐行按列相等 */
-function referencingWhere(foreignKey: BlockingForeignKey, parents: readonly object[]): RuleGroup<object> {
+export function referencingWhere(foreignKey: ReferencingForeignKey, parents: readonly object[]): RuleGroup<object> {
   const valuesOf = (parent: object) => foreignKey.mappedProperties.map(property => Reflect.get(parent, property));
   if (foreignKey.properties.length === 1) {
     return {

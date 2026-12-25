@@ -87,6 +87,37 @@ const fieldsOf = (references: readonly ParentReference[]): string[] => [
  */
 export const parentFieldsOf = (metadata: EntityMetadata): string[] => fieldsOf(parentReferencesOf(metadata));
 
+/**
+ * 几个实体都有行要删时，`RESTRICT` 引用着别人的先删。
+ *
+ * @param removals - 按原次序排列的删除，每一项只含一个实体的行
+ * @returns 只在有 `RESTRICT` 引用时换先后；互相引用、排不出先后的保持原样
+ *
+ * @remarks
+ * PG 上 `RESTRICT` 当场检查、不等提交：先删父行，子行就算这一批里也要删，照样报错。只看元数据，不读库。
+ */
+export const restrictingChildrenFirst = <R extends { readonly metadata: EntityMetadata }>(
+  removals: readonly R[]
+): R[] => {
+  const restricting = removals.map(removal => ({
+    removal,
+    parents: new Set(
+      parentReferencesOf(removal.metadata).flatMap(({ parent, restricts }) => (restricts ? [parent] : []))
+    )
+  }));
+  const ordered = new Set<R>();
+  const visited = new Set<R>();
+  const visit = (removal: R): void => {
+    if (visited.has(removal)) return;
+    visited.add(removal);
+    const key = entityKeyOf(removal.metadata);
+    for (const child of restricting) if (child.parents.has(key)) visit(child.removal);
+    ordered.add(removal);
+  };
+  removals.forEach(visit);
+  return [...ordered];
+};
+
 /** 外键引用着谁；含 NULL 就是没有引用 */
 const targetOf = (fields: readonly string[], row: RowValues): string | undefined => {
   const values = fields.map(field => row[field]);

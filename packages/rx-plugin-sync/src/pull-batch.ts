@@ -11,6 +11,7 @@
  */
 
 import {
+  type AiaoRxAdapterRemoteBase,
   AiaoRxChange,
   AiaoRxError,
   type AiaoRxEvent,
@@ -19,10 +20,12 @@ import {
   compactChanges,
   type ConflictResolver,
   declareTrustedWrite,
+  type EntityType,
   getEntityMetadata,
   getOrCreateSyncRecord,
   getSyncCapability,
   getSyncType,
+  type IRepository,
   isRepositorySyncEnabled,
   isSystemEntity,
   LWWConflictResolver,
@@ -30,6 +33,9 @@ import {
   type PullResult,
   type RemoteChange,
   type RepositoryIdentifier,
+  repositoryKey,
+  resolvePullIneligibility,
+  type RuleGroup,
   settleCommitted,
   TrustedWriteIntent
 } from '@aiao/rx';
@@ -46,8 +52,11 @@ import {
   resolveConflictsAndBuildActions
 } from './pull-conflict-utils.js';
 import { closeCycleReferences } from './pull-cycle.js';
+import { closeDepartures, commonPrefix, findEndangeredRows } from './pull-departures.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
+import type { ScopedSyncAdapter } from './scoped-sync.js';
+import { resolveConfiguredFilter } from './sync-filter.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { topologicalSortForPull } from './topological-sort.js';
@@ -59,6 +68,8 @@ interface RepoSyncInfo {
   repoSync: AiaoRxSync;
   lastPullRemoteChangeId: number;
   syncType: string;
+  /** 只拉符合条件的行；有它就不能并进一次批量请求 */
+  filter?: RuleGroup;
 }
 
 /**
@@ -89,12 +100,15 @@ export async function pullBatch(
     onlyRepositories?: ReadonlySet<string>;
     /** 这一次不拉的仓库（`namespace:entity`）：拉取补不齐的外键环与它的下游，由调用方记失败（US-038） */
     excludedRepositories?: ReadonlySet<string>;
+    /** 这几个仓库（`namespace:entity`）按条件拉。按条件同步的仓库要在 `onlyRepositories` 里点名才拉 */
+    filters?: ReadonlyMap<string, RuleGroup>;
   }
 ): Promise<PullResult> {
   const scope: PullBatchScope = {
     bucketed: options?.bucketedRepositories ?? new Set<string>(),
     ...(options?.onlyRepositories ? { only: options.onlyRepositories } : {}),
-    excluded: options?.excludedRepositories ?? new Set<string>()
+    excluded: options?.excludedRepositories ?? new Set<string>(),
+    filters: options?.filters ?? new Map<string, RuleGroup>()
   };
   const total: PullResult = {
     pulled: 0,
@@ -173,6 +187,8 @@ interface PullBatchScope {
   readonly only?: ReadonlySet<string>;
   /** 不拉这些，连同步记录都不碰 */
   readonly excluded: ReadonlySet<string>;
+  /** 按条件拉的仓库与它们的条件 */
+  readonly filters: ReadonlyMap<string, RuleGroup>;
 }
 
 /**
@@ -218,10 +234,10 @@ async function pullBatchOnce(
     // 跳过口径从内联的 `none | local` 换成能力矩阵，与单仓/级联路径同源
     if (!getSyncCapability(syncType).pull) continue;
 
-    // filter 同步类型需要逐仓库处理，不参与批量
-    if (syncType === 'filter') continue;
-
+    // filter 同步类型需要逐仓库处理，不参与批量；点了名的除外
     const scopeKey = `${metadata.namespace}:${metadata.name}`;
+    if (syncType === 'filter' && !scope.only?.has(scopeKey)) continue;
+
     if (scope.excluded.has(scopeKey) || (scope.only && !scope.only.has(scopeKey))) continue;
 
     const repoSync = await getOrCreateSyncRecord(
@@ -246,7 +262,8 @@ async function pullBatchOnce(
       syncId: repoSync.id,
       repoSync,
       lastPullRemoteChangeId: repoSync.lastPullRemoteChangeId ?? 0,
-      syncType
+      syncType,
+      filter: scope.filters.get(scopeKey)
     });
   }
 
@@ -271,10 +288,11 @@ async function pullBatchOnce(
   const sortedRepos = topologicalSortForPull(graph);
 
   // 按拓扑顺序排列 allRepos
-  const repoMap = new Map(allRepos.map(r => [`${r.namespace}:${r.entity}`, r]));
-  const orderedRepos = sortedRepos
-    .map(sr => repoMap.get(`${sr.namespace}:${sr.entity}`))
-    .filter((r): r is RepoSyncInfo => r != null);
+  const inPullOrder = (repos: readonly RepoSyncInfo[]): RepoSyncInfo[] => {
+    const repoMap = new Map(repos.map(r => [`${r.namespace}:${r.entity}`, r]));
+    return sortedRepos.map(sr => repoMap.get(`${sr.namespace}:${sr.entity}`)).filter(r => r !== undefined);
+  };
+  const orderedRepos = inPullOrder(allRepos);
 
   // 3. 单次请求获取所有变更
   const totalLimit = limit * orderedRepos.length;
@@ -286,22 +304,22 @@ async function pullBatchOnce(
     sinceId: r.lastPullRemoteChangeId
   }));
 
-  if (remoteAdapter.pullChangesBatch) {
-    allRemoteChanges = await remoteAdapter.pullChangesBatch(batchRequests, totalLimit, branchIds);
+  const pullPage = (repo: RepoSyncInfo, sinceId: number): Promise<RemoteChange[]> =>
+    pullAncestorBranchChanges(
+      remoteAdapter,
+      { namespace: repo.namespace, entity: repo.entity, sinceId, limit, filter: repo.filter },
+      branchIds
+    );
+  // 一次查询按 id 截出来的，各仓库天然截到同一处；批量请求带不了行级条件
+  const singleQuery = remoteAdapter.pullChangesBatch !== undefined && orderedRepos.every(repo => !repo.filter);
+  if (singleQuery) {
+    allRemoteChanges = await remoteAdapter.pullChangesBatch!(batchRequests, totalLimit, branchIds);
   } else {
     // 降级方案：逐实体拉取，避免 MIN(sinceId) 导致水位线差异时的巨量冗余数据。
     // 「逐祖先分支拉 + 按仓库全局排序后截断」的口径与单仓路径共用同一份实现，
     // 见 pullAncestorBranchChanges 的 @remarks
-    const perRepo = await Promise.all(
-      orderedRepos.map(repo =>
-        pullAncestorBranchChanges(
-          remoteAdapter,
-          { namespace: repo.namespace, entity: repo.entity, sinceId: repo.lastPullRemoteChangeId, limit },
-          branchIds
-        )
-      )
-    );
-    allRemoteChanges = perRepo.flat();
+    const perRepo = await Promise.all(orderedRepos.map(repo => pullPage(repo, repo.lastPullRemoteChangeId)));
+    allRemoteChanges = commonPrefix(perRepo, limit);
   }
 
   // 外键成环（US-038）：一页在环中间截断时，环内引用的另一半既不在本页也不在本地，提交时会撞外键——续拉补齐。
@@ -318,6 +336,26 @@ async function pullBatchOnce(
       existingIds: (repository, ids) => existingLocalIds(sm, localAdapter, repository, ids)
     }
   );
+
+  // 要删的父行下面还挂着没离开的本地行时，把它们的变更补拉到这条删除为止，放进同一个事务
+  const departures = await closeDepartures(
+    graph,
+    {
+      members: new Map(
+        orderedRepos.map(repo => [repositoryKey(repo), { repo, sinceId: repo.lastPullRemoteChangeId }] as const)
+      ),
+      changes: allRemoteChanges,
+      complete: singleQuery
+    },
+    {
+      endangered: changes =>
+        findEndangeredRows(rx.config.entities, EntityClass => localAdapter.getRepository(EntityClass), changes),
+      open: repository => openJoiningRepository(sm, { remoteAdapter, repoSyncRepo, branchId, scope }, repository),
+      fetchThrough: (repo, sinceId, throughId) =>
+        pullThrough(afterId => pullPage(repo, afterId), { sinceId, throughId, limit })
+    }
+  );
+  allRemoteChanges = departures.changes;
 
   // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
   // 对不上就停，这一轮一行不写、水位线不动。什么都没交回时没有要证明出处的数据，不多打这一次远端。
@@ -367,7 +405,7 @@ async function pullBatchOnce(
     // 随后子表的更新落空、不报错。合在一起，由重放次序保证子行先离开、父行再删
     const applyTogether = createEmptyActions();
 
-    for (const repo of orderedRepos) {
+    for (const repo of inPullOrder([...orderedRepos, ...departures.joined])) {
       const entityChanges = changesByEntity.get(`${repo.namespace}:${repo.entity}`) ?? [];
 
       // 过滤已处理的变更（按实体水位线过滤）
@@ -422,8 +460,8 @@ async function pullBatchOnce(
         updatedAt: new Date()
       });
 
-      // 判断该实体是否还有更多数据：使用每个实体的 limit 而非全量
-      if (filteredChanges.length >= limit) hasMore = true;
+      // 判断该实体是否还有更多数据：使用每个实体的 limit 而非全量。临时带进来的仓库不算，它剩下的由它自己那次拉取管
+      if (filteredChanges.length >= limit && !departures.joined.includes(repo)) hasMore = true;
     }
 
     totalApplied = countActions(applyTogether);
@@ -458,6 +496,72 @@ async function pullBatchOnce(
   return summarize();
 }
 
+/** 从 `sinceId` 之后逐页拉到 `throughId` 为止（含） */
+async function pullThrough(
+  pullPage: (afterId: number) => Promise<RemoteChange[]>,
+  range: { readonly sinceId: number; readonly throughId: number; readonly limit: number }
+): Promise<RemoteChange[]> {
+  const collected: RemoteChange[] = [];
+  let afterId = range.sinceId;
+  for (;;) {
+    const page = await pullPage(afterId);
+    collected.push(...page.filter(change => change.id <= range.throughId));
+    const last = page.at(-1)?.id;
+    if (last === undefined || page.length < range.limit || last >= range.throughId) return collected;
+    afterId = last;
+  }
+}
+
+/**
+ * 打开一个本来不在这一轮里、要跟着一起落库的仓库
+ *
+ * @returns 拉不了的交回 `undefined`：这一次不许拉的、同步关着的、只在本地的，以及按区同步的（它的变更不在通用日志里）
+ */
+async function openJoiningRepository(
+  sm: SyncManager,
+  context: {
+    readonly remoteAdapter: AiaoRxAdapterRemoteBase;
+    readonly repoSyncRepo: IRepository<typeof AiaoRxSync>;
+    readonly branchId: string;
+    readonly scope: PullBatchScope;
+  },
+  repository: RepositoryIdentifier
+): Promise<RepoSyncInfo | undefined> {
+  const { namespace, entity } = repository;
+  const key = repositoryKey(repository);
+  if (context.scope.excluded.has(key) || context.scope.bucketed.has(key)) return undefined;
+  const EntityClass = entityClassOf(sm, repository);
+  if (isSystemEntity(EntityClass)) return undefined;
+  const metadata = getEntityMetadata(EntityClass);
+  const syncType = getSyncType(metadata, sm.rx.entitySync);
+  if ((await resolvePullIneligibility(sm.rx, namespace, entity, syncType)) !== undefined) return undefined;
+  const scoped = context.remoteAdapter as unknown as Partial<ScopedSyncAdapter>;
+  if ((await scoped.getEntitySyncInfo?.(namespace, entity))?.bucketed) return undefined;
+  const repoSync = await getOrCreateSyncRecord(
+    context.repoSyncRepo,
+    { namespace, entity, branchId: context.branchId, syncType },
+    () => instantiateSyncRecord(sm)
+  );
+  return {
+    namespace,
+    entity,
+    syncId: repoSync.id,
+    repoSync,
+    lastPullRemoteChangeId: repoSync.lastPullRemoteChangeId ?? 0,
+    syncType,
+    filter: resolveConfiguredFilter(sm.rx, metadata, syncType)
+  };
+}
+
+function entityClassOf(sm: SyncManager, repository: RepositoryIdentifier): EntityType {
+  const EntityClass = sm.rx.config.entities.find(entity => {
+    const metadata = getEntityMetadata(entity);
+    return metadata.namespace === repository.namespace && metadata.name === repository.entity;
+  });
+  if (!EntityClass) throw new AiaoRxError(`Entity not found: ${repository.namespace}:${repository.entity}`);
+  return EntityClass;
+}
+
 /** 本地已有这些行中的哪些（拉取补齐环内引用用，US-038） */
 async function existingLocalIds(
   sm: SyncManager,
@@ -465,12 +569,7 @@ async function existingLocalIds(
   repository: RepositoryIdentifier,
   ids: readonly string[]
 ): Promise<ReadonlySet<string>> {
-  const EntityType = sm.rx.config.entities.find(entity => {
-    const metadata = getEntityMetadata(entity);
-    return metadata.namespace === repository.namespace && metadata.name === repository.entity;
-  });
-  if (!EntityType) throw new AiaoRxError(`Entity not found: ${repository.namespace}:${repository.entity}`);
-  const rows = await localAdapter.getRepository(EntityType).find({
+  const rows = await localAdapter.getRepository(entityClassOf(sm, repository)).find({
     where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value: [...ids] }] }
   });
   return new Set(rows.map(row => String((row as { id: unknown }).id)));

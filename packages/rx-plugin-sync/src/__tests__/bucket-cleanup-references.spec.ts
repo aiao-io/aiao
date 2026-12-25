@@ -142,7 +142,15 @@ describe('findBlockingReferences', () => {
   });
 
   it('一行引用自己不算被引用：删掉它，引用跟着没了', async () => {
-    const selfRestrict = [{ EntityType: RefParent, repository: PARENT, properties: ['id'], mappedProperties: ['id'] }];
+    const selfRestrict = [
+      {
+        EntityType: RefParent,
+        repository: PARENT,
+        properties: ['id'],
+        mappedProperties: ['id'],
+        onDelete: OnDeleteAction.RESTRICT
+      }
+    ];
     const executor = executorWith(new Map([[RefParent, [{ id: 'p1' }]]]));
 
     const blocked = await findBlockingReferences(executor, PARENT, selfRestrict, [candidate('p1', 'P-1')]);
