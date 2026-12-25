@@ -4,7 +4,7 @@ import {
   legacyWorkbenchPath,
   retiredSpaceRoutes,
   workbenchHome
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { ref } from 'vue';
 import {
   createRouter,

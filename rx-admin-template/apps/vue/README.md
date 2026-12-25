@@ -57,6 +57,6 @@ Dashboard 的页面、懒加载路由、菜单、页签、面包屑、命令面�
 
 工作台副本沿用 sqlite-wasm 主线程 + IndexedDB，满足 FTS5 搜索。外壳根上不创建、不打开数据库，工作台副本由工作台内核在身份确认之后打开。
 
-三端共用 [浏览器验收](../../packages/collaboration/e2e/app/)：用例集中在 `packages/collaboration/e2e/`，入口是 `rx-admin-template-fullstack-e2e:e2e`，它先构建三端各自的 e2e 产物（本应用的 `build-e2e` 目标），再在一次性的 Supabase 栈上逐端运行；三端应用自己不带 e2e 目标。产品级需求与边界参见 [模板需求](../../requirements/README.md)；当前仍在本仓库内孵化，不提供独立仓库导出流程。
+三端共用 [浏览器验收](../fullstack-e2e/e2e/app/)：用例集中在 `apps/fullstack-e2e/e2e/`，入口是 `rx-admin-template-fullstack-e2e:e2e`，它先构建三端各自的 e2e 产物（本应用的 `build-e2e` 目标），再在一次性的 Supabase 栈上逐端运行；三端应用自己不带 e2e 目标。产品级需求与边界参见 [模板需求](../../requirements/README.md)；当前仍在本仓库内孵化，不提供独立仓库导出流程。
 
 Vue 使用 Composition API、Vue Router 与 Vite。应用配置由 `app-html-plugin.ts` 写入 HTML，首屏执行主题恢复脚本。

@@ -1,17 +1,17 @@
 import { AiaoRx, SyncType } from '@aiao/rx';
+import {
+  spaceAccessOf,
+  type CollaborationOptions,
+  type mountCollaboration,
+  type TeamDatabaseFactory
+} from '@aiao/rx-collaboration';
+import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
 import type { I18n } from '@aiao/rx-i18n';
 import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
 import { Component, inject, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import {
-  spaceAccessOf,
-  type CollaborationOptions,
-  type mountCollaboration,
-  type TeamDatabaseFactory
-} from '@rx-admin-template/collaboration';
-import { collaborationEnglish } from '@rx-admin-template/collaboration/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationLabels } from '../entities/collaboration-labels';
 import { WORKBENCH_SCHEMA_VERSION } from '../entities/workbench-entities';
@@ -40,8 +40,8 @@ const mocks = vi.hoisted(() => ({
   createTeamDatabase: vi.fn<TeamDatabaseFactory>()
 }));
 
-vi.mock('@rx-admin-template/collaboration', async importOriginal => {
-  const original = await importOriginal<typeof import('@rx-admin-template/collaboration')>();
+vi.mock('@aiao/rx-collaboration', async importOriginal => {
+  const original = await importOriginal<typeof import('@aiao/rx-collaboration')>();
   return {
     ...original,
     mountCollaboration: mocks.mount,

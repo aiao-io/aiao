@@ -1,4 +1,11 @@
 import { AdminLayoutComponent, AdminPageDirective, injectAdminStore } from '@aiao/rx-admin-angular';
+import {
+  authSession,
+  closeSpaceTabs,
+  followSessionAccount,
+  locationGrants,
+  shellLocation
+} from '@aiao/rx-collaboration/auth';
 import { useI18n } from '@aiao/rx-i18n-angular';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
@@ -17,13 +24,6 @@ import {
   LucideDynamicIcon,
   LucideSettings as Settings
 } from '@lucide/angular';
-import {
-  authSession,
-  closeSpaceTabs,
-  followSessionAccount,
-  locationGrants,
-  shellLocation
-} from '@rx-admin-template/collaboration/auth';
 import { filter, map } from 'rxjs';
 import { AccountMenu } from './shell/account-menu';
 import { loginUrl } from './shell/auth-gate';

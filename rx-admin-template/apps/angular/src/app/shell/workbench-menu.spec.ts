@@ -1,13 +1,13 @@
+import type { Permission } from '@aiao/rx-collaboration';
+import { deliveredSpaceRoutes, spaceMenuGroupLabels, workbenchPath } from '@aiao/rx-collaboration/auth';
+import { collaborationEnMessages, collaborationZhMessages } from '@aiao/rx-collaboration/messages';
+import { assertSpaceMenuContract } from '@aiao/rx-collaboration/testing';
 import { I18n } from '@aiao/rx-i18n';
 import { provideI18n, useI18n } from '@aiao/rx-i18n-angular';
 import '@angular/compiler';
 import { Component, computed, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { LucideFlag, LucideFolderKanban, LucideShoppingBag } from '@lucide/angular';
-import type { Permission } from '@rx-admin-template/collaboration';
-import { deliveredSpaceRoutes, spaceMenuGroupLabels, workbenchPath } from '@rx-admin-template/collaboration/auth';
-import { collaborationEnMessages, collaborationZhMessages } from '@rx-admin-template/collaboration/messages';
-import { assertSpaceMenuContract } from '@rx-admin-template/collaboration/testing';
 import { describe, expect, it } from 'vitest';
 import {
   domainEnMessages,

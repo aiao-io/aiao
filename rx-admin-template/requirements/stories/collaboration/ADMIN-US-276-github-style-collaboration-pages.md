@@ -81,10 +81,10 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/my-changes.ts`、`my-changes-history.ts`、`history-view.ts`、`space-directory.ts`、`space-route.ts`、`mount.ts`
-- `rx-admin-template/packages/collaboration/src/client/audit-view.ts`、`audit-text.ts`
-- `rx-admin-template/packages/collaboration/src/client/branches-view.ts`、`branch-cells.ts`、`branch-list.ts`、`branch-management.ts`
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（功能权限表去掉 `space-history`）、`src/messages.ts`、`src/client/icons.ts`
+- `packages/rx-collaboration/src/client/my-changes.ts`、`my-changes-history.ts`、`history-view.ts`、`space-directory.ts`、`space-route.ts`、`mount.ts`
+- `packages/rx-collaboration/src/client/audit-view.ts`、`audit-text.ts`
+- `packages/rx-collaboration/src/client/branches-view.ts`、`branch-cells.ts`、`branch-list.ts`、`branch-management.ts`
+- `packages/rx-collaboration/src/space-features.ts`（功能权限表去掉 `space-history`）、`src/messages.ts`、`src/client/icons.ts`
 
 ## References
 

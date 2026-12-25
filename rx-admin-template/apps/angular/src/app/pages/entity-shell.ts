@@ -1,8 +1,8 @@
 import { useAiaoRx } from '@aiao/rx-angular';
+import { workbenchPath } from '@aiao/rx-collaboration/auth';
 import { useI18n } from '@aiao/rx-i18n-angular';
 import { Component, DestroyRef, inject } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
-import { workbenchPath } from '@rx-admin-template/collaboration/auth';
 import { filter } from 'rxjs';
 import { visibleEntityEntries } from '../entities/entity-registry';
 

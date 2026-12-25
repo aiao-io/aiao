@@ -76,7 +76,7 @@ tags: [adapter, storage, device-data, admin]
 - `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts` — SQLite 系的实现：连着读本连接，没连着经 `storageExists()` 判断后临时开一条只读连接；各后端（wa-sqlite / sqlite-wasm / sqlite / sqliteai）覆写 `storageExists()`
 - `packages/rx-adapter-pglite/src/AiaoRxAdapterPGlite.ts`、`src/backup/pglite-restore-fs.ts` — PGlite 的实现与只读探查文件系统 `ProbeIdbFs`
 - `packages/rx-adapter-sqlite-core/src/__tests__/shared-storage-usage.suite.ts` — 共享套件 `storageUsageSuite`，六个 SQLite 系后端登记；PGlite 同名 spec `storage-usage.spec.ts`
-- Admin：`rx-admin-template/packages/collaboration/src/client/device-copy.ts` 的 `workbenchCopyUsage()`，「此设备上的数据」显示工作台副本的占用
+- Admin：`packages/rx-collaboration/src/client/device-copy.ts` 的 `workbenchCopyUsage()`，「此设备上的数据」显示工作台副本的占用
 
 ## References
 

@@ -1,6 +1,6 @@
 /**
  * 用例构建（`vite build --mode e2e`，见 `vite.config.mts` 的 `e2eFixture`）里的夹具开关（ADMIN-US-242 AC#6）：全栈用例在载入之前把
- * 这个键写进 localStorage（`packages/collaboration/e2e/shell/space-access-declaration.spec.ts`），应用启动时读一次。正式构建不含本目录。
+ * 这个键写进 localStorage（`apps/fullstack-e2e/e2e/shell/space-access-declaration.spec.ts`），应用启动时读一次。正式构建不含本目录。
  */
 export const E2E_FIXTURE_KEY = 'admin-e2e.space-access-fixture';
 
@@ -28,7 +28,7 @@ export const E2E_FIXTURE_MODE = e2eFixtureMode();
 
 /**
  * 用例构建里的长期未推送阈值开关（ADMIN-US-234 AC#8）：全栈用例在载入之前把正整数天数写进 localStorage 的这个键，模拟二次开发者把
- * `app.config.json` 的 `staleUnpushedDays` 配置成别的值（`packages/collaboration/e2e/shell/device-only.spec.ts`）。正式构建不含本目录。
+ * `app.config.json` 的 `staleUnpushedDays` 配置成别的值（`apps/fullstack-e2e/e2e/shell/device-only.spec.ts`）。正式构建不含本目录。
  */
 export const E2E_STALE_DAYS_KEY = 'admin-e2e.stale-unpushed-days';
 

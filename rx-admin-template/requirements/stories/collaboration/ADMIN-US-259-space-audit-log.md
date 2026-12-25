@@ -37,7 +37,7 @@ capabilities: []
 
 - **D-25、D-26 改写（2026-12-01）**：标题由「空间审计日志」改为「审计日志」，「空间」读作工作台（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)）；审计页在站点根的 `/audit`，侧栏归「协作」组（[改动清单](../../plans/unified-workbench-tasks.md)「信息架构」，外壳按 [D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)）。审计的内容不变；随 D-25 取消的动作不再是要登记的事件：自助创建空间、空间改名、归档与恢复（ADMIN-US-244、ADMIN-US-271），直接推送与它的隐式记录（ADMIN-US-261）。无需审核时的一键「合并到主干」是 ADMIN-US-262 交付的普通命令，事件文案由 262 登记，归「进入主干」类别。
 - 交付阶段：阶段 5，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。阶段 5 的出口写明「历史可回看、审计可读」，前半句归 [ADMIN-US-258](ADMIN-US-258-version-history-compare-restore.md)，后半句归本故事。
-- 现状（呈现）：审计藏在协作页「历史与审计」分区底部一个默认收起的折叠块里（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `client/history-view.ts`，本节其余路径同此前缀）。展开后是四列表格：时间、操作者、动作、详情。动作是命令类型对应的短标签（`client/pr-view.ts` 的 `auditLabels`，不认识的类型原样显示内部名称）；详情是从名称、标题、状态等几个字段里拼出的一行，点开就是整段 JSON。看不出改动前后的值，对象只有内部标识，已不在工作台里的操作者显示成一段短标识（`client/format.ts` 的 `personName()`）。
+- 现状（呈现）：审计藏在协作页「历史与审计」分区底部一个默认收起的折叠块里（协作包 `packages/rx-collaboration/src/` 下的 `client/history-view.ts`，本节其余路径同此前缀）。展开后是四列表格：时间、操作者、动作、详情。动作是命令类型对应的短标签（`client/pr-view.ts` 的 `auditLabels`，不认识的类型原样显示内部名称）；详情是从名称、标题、状态等几个字段里拼出的一行，点开就是整段 JSON。看不出改动前后的值，对象只有内部标识，已不在工作台里的操作者显示成一段短标识（`client/format.ts` 的 `personName()`）。
 - 现状（数据与读取）：每条改变状态的命令都追加一条审计，详情是整条命令加结果，剔除令牌摘要、邮箱、版本内容与数据模式清单（`server/engine.ts` 的 `auditDetails()`）；订阅与标记通知已读也各记一条。今天详情里没有变更前的值，例如改角色只有新的权限集合；阶段 3～5 由各命令的故事把变更前的值放进命令结果，随结果进入审计：角色调整（[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)）、主干保护（[ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md)）、分支改名与归档（[ADMIN-US-253](ADMIN-US-253-branch-management.md)）。读取经只读函数 `public.admin_audit_page()`（迁移 `202611180003_audit_archive.sql`），客户端每页 50 条、至多 100 条（`model.ts` 的 `auditPageSize`），只能按变更请求或讨论筛选，不能按动作或操作者筛选；可见范围是工作台内有查看权的成员，客户端角色对审计表只有 SELECT。
 - 为什么要变：本轮新增了一批要留痕的动作——主干保护变更、分支的改名归档删除与移交、接替时的变更请求改指与「覆盖了主干的更新」、无需审核时的一键合并等（契约 C08～C10 与 C12，见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)）。它们的价值取决于事后查得到、读得懂。信息架构把「审计」列为侧栏「协作」组里对全体有查看权成员可见的一页，路由为站点根下的 `/audit`。
 - 承接的旧验收：ADMIN-US-213 AC#2（审计的呈现与入口位置）。从主干版本追到合并预览、最终差异、冲突选择、批准与阻塞处理、规则修订与实际合并人这一承诺不变，由本故事 AC#5 在新页面上重新验收；ADMIN-US-213 AC#6 的隔离由 AC#8 重申（一个部署一个工作台，隔离的对象是非成员与已移出的成员）。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
@@ -97,8 +97,8 @@ capabilities: []
 
 验收证据：
 
-- 三端全栈用例：`rx-admin-template/packages/collaboration/e2e/shell/audit-log.spec.ts`，带 `@bilingual` 的用例在中英文项目里各跑一遍；复验命令 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- audit-log.spec`。该文件里较早的用例已在 CI 全栈分片里通过；新增的「键盘与未翻译文字（AC#10）」、升级前旧行三条用例与键盘选下拉的修复目前只在本机运行过，Linux 分片尚无记录。
-- 单测：`rx-admin-template/packages/collaboration` 下 `npx vitest run --maxWorkers=2 src/client/audit-text.spec.ts src/client/audit-view.spec.ts src/client/audit-timeline.spec.ts src/client/mount.spec.ts src/reader.spec.ts src/messages.spec.ts src/server/input.spec.ts src/server/audit-details.spec.ts src/server/engine.spec.ts`，另 `npx vitest run --maxWorkers=2 src/client/controller.spec.ts -t "audit timeline|审计时间线按筛选条件"`；以上均已实际跑过并通过。真实 PostgreSQL（Docker）上一次一个文件：`npx vitest run -c vitest.integration.config.mts src/server/audit-archive.integration.spec.ts`、`npx vitest run -c vitest.integration.config.mts src/server/read-projections.integration.spec.ts`（这两个文件本次没有重跑）；迁移登记 `node --test deploy/scripts/migrations.spec.mjs`。
+- 三端全栈用例：`rx-admin-template/apps/fullstack-e2e/e2e/shell/audit-log.spec.ts`，带 `@bilingual` 的用例在中英文项目里各跑一遍；复验命令 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- audit-log.spec`。该文件里较早的用例已在 CI 全栈分片里通过；新增的「键盘与未翻译文字（AC#10）」、升级前旧行三条用例与键盘选下拉的修复目前只在本机运行过，Linux 分片尚无记录。
+- 单测：`packages/rx-collaboration` 下 `npx vitest run --maxWorkers=2 src/client/audit-text.spec.ts src/client/audit-view.spec.ts src/client/audit-timeline.spec.ts src/client/mount.spec.ts src/reader.spec.ts src/messages.spec.ts src/server/input.spec.ts src/server/audit-details.spec.ts src/server/engine.spec.ts`，另 `npx vitest run --maxWorkers=2 src/client/controller.spec.ts -t "audit timeline|审计时间线按筛选条件"`；以上均已实际跑过并通过。真实 PostgreSQL（Docker）上一次一个文件：`npx vitest run -c vitest.integration.config.mts src/server/audit-archive.integration.spec.ts`、`npx vitest run -c vitest.integration.config.mts src/server/read-projections.integration.spec.ts`（这两个文件本次没有重跑）；迁移登记 `node --test deploy/scripts/migrations.spec.mjs`。
 - AC#1 ✅：用例「可读条目（AC#1 步骤一）」在 React 中英文项目通过（按 D-30 只在 React 上验收），覆盖两人同一批条目、新的在上，角色调整与分支改名的改前改后，相对时间与完整时间，默认没有 JSON 与内部标识、展开技术详情才列出标识，已退出操作者的脱敏邮箱与「已离开」；用词与契约 C07「词汇」一致：同一用例逐条核对「一键把分支……合并到主干」「首次推送了分支……」「给分支改了名」「退出了工作台」与角色名的写法，并按术语表（`src/glossary.ts`，与 C07 词汇逐行对应）对两人的审计页整页走查停用说法（`expectNoRetiredTerms`）。升级前写入、没有称呼记录的条目显示「已离开的成员」加短标识，由用例「升级前写入的条目（AC#1）」断言。
 - AC#2 ✅：用例「成员与邀请（AC#2 步骤三）」覆盖邀请的创建、撤销、拒绝、接受、退出、移出与逐个类别筛选；「可读条目」「合并追溯」覆盖首次推送、改名、一键合并与合并；用例「主干保护、分支状态与审核（AC#2）：……」覆盖主干保护由需要审核改为多级审批的改前改后档，分支的归档、恢复与删除，送审、退回修改（带理由）、撤销阻塞意见（写明审核者与理由）与批准，逐个类别筛选、每条都是登记过的可读句子；登记表里没有空间创建、改名、归档、恢复与直接推送，由单测 `src/client/audit-text.spec.ts` 断言。收尾（ADMIN-US-254、248、257 的条目）：接替的结果与审计详情带逐处的覆盖位置（`overridden`：记录、字段与写入时的记录名称两部分，不含取值，至多 100 处，`src/server/tasks.ts` 的 `placeOf()`，记录名称规则抽成两端共用的 `schema.ts` 的 `recordNameParts()`），审计页在接替条目下列出 `audit-entry-overrides`（两个处数与逐处的「记录显示名 · 字段标签」，`src/client/audit-view.ts`），句子写明变更请求随之改指到更新后的分支；设置配额写明版本数与存储配额各自的改前与改后，没有覆盖值读作「部署默认值」（`audit-text.ts` 的 `quotaSentence()`）。单测在 `audit-text.spec.ts`、`audit-view.spec.ts`、`server/succession-trace.spec.ts`。浏览器用例「移交、设置配额与接替（AC#2 收尾）」（移交的发起、拒绝、接收与撤回四种句子写明分支、原所有者与接收方；部署方两次设置配额的改前改后、执行者显示为部署方；接替写明改指并列出「我的取值 · 名称」，不出现被覆盖的取值；停用词走查）在 CI「Admin React e2e」运行 47678695751 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收），同一次运行里本文件其余用例照常通过。
 - AC#3 ✅：单测 `audit-text.spec.ts` 的完备性用例（缺了哪种事件逐个列出）与 `input.spec.ts` 的命令清单用例通过；浏览器用例「未登记的事件（AC#3）」三端与英文项目通过，断言显示「未登记的事件」加动作名、技术详情可展开、其余条目不丢。
@@ -109,7 +109,7 @@ capabilities: []
 - AC#8 ✅：用例「隔离与只读（AC#8）」三端与英文项目通过，覆盖非成员与被移出成员的页面、审计分页读取与投影的空结果、管理员对审计表三种写请求被拒且内容不变、没有令牌与受邀邮箱。
 - AC#9 ✅：用例「评论正文与脱敏邮箱（AC#9）」三端与英文项目通过，覆盖评论发表与删除条目、订阅与已读无条目、脱敏邮箱、读取函数、投影与热表三处没有正文与令牌、管理员在邀请记录页看到完整邮箱；升级前写下、带评论正文的存量讨论事件，由用例「升级前写下、带评论正文的讨论事件（AC#9）」三端与英文项目断言：夹具服务以服务端身份向热表插入带正文的发起讨论、回复与编辑评论，并在同一事务里执行审计迁移第 4 步的清除语句（从迁移文件里取，不另抄），只读成员与管理员看到的条目与技术详情、只读成员经读取函数、投影与热表读到的结果里都没有正文，旧事件本身还在。
 - AC#10 ✅：三端、中英文项目都跑了可读条目、类别筛选、合并追溯、实时与隔离负例，另有停用词走查，键盘加载更早与展开技术详情通过；另有用例「键盘与未翻译文字（AC#10）」三端与英文项目：审计页整页（含展开的技术详情与合并追溯、筛选后的列表、下拉选项与属性文字，不含用户录入的内容）英文界面没有中文字符、中文界面没有残留的占位符与协作词条的英文句子；只用键盘加载更早、展开每一条技术详情与合并追溯，并用键盘在筛选下拉里（空格展开、方向键移动、回车选定）换类别与操作者、再换回全部，换了之后焦点仍在同一个下拉上。这条用例暴露并修掉了一个缺陷：在展开的下拉里回车选定时，change 发出的那一刻焦点在被选的 option 上，挂载方不认，重绘后焦点落到页面开头（`mount.ts` 的 `routeControlOf()` 改为取 option 所在的下拉，`mount.spec.ts` 有对应用例）。单测 `messages.spec.ts` 与 `audit-text.spec.ts` 保证词条键集一致。中文界面一侧的未翻译扫描只核对 `{vN}` 占位符与已登记的协作英文句子，短英文残留不在其内；键盘选下拉只在 macOS 的 Chromium 上验证过。
-- 夹具：`rx-admin-template/packages/collaboration/scripts/e2e-fixtures.mjs` 的 `/__legacy-audit`（只有本机隔离栈提供，已部署目标返回 404）、`src/server/legacy-audit-fixture.ts`（单测 `legacy-audit-fixture.spec.ts`）与 `e2e/support/audit.ts` 的 `insertLegacyEvents()`。
+- 夹具：`packages/rx-collaboration/scripts/e2e-fixtures.mjs` 的 `/__legacy-audit`（只有本机隔离栈提供，已部署目标返回 404）、`src/server/legacy-audit-fixture.ts`（单测 `legacy-audit-fixture.spec.ts`）与 `e2e/support/audit.ts` 的 `insertLegacyEvents()`。
 - 尚未交付（不在 AC 内）：ADMIN-US-213 AC#2 旁的接替注记（步骤四）。
 
 验证层级：AC#8、AC#9 的直接读写在真栈（Supabase 加命令入口）上断言，AC#4 的筛选分页在真实 PostgreSQL 上跨热表与归档表断言；单测或浏览器层通过不算。
@@ -126,7 +126,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `rx-admin-template/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `rx-admin-template/` 开头的是仓库根路径。
 
 - **不新增命令，要改一个只读函数、一段审计写入和客户端呈现**。
 - **事件文案登记表**（新增 `client/audit-text.ts`）。以审计的动作名为键，每项给出类别与一个渲染函数：输入事件与上下文（成员、角色常量、实体与字段标签），输出句子片段与可点的对象链接。`client/pr-view.ts` 的 `auditLabels` 与 `auditLabel()` 并入这张表，变更请求页的讨论处理历史改从这里取文案。读到未登记的动作（新服务端先于新前端上线时会出现）原样呈现：显示「未登记的事件」加动作名，可展开技术详情，不丢条目。这不是吞错的兜底：漏登记在合入之前就被下一条的完备性测试挡住。
@@ -150,7 +150,7 @@ capabilities: []
 - **隔离不靠界面**。非成员调用读取函数得到空（函数内先判 `admin_private.can_read()`），投影 `public.admin_audit_events` 按成员资格过滤（两支合成之后在外层判定，见 ADMIN-US-280 AC#13），热表有行级策略；客户端角色对审计表没有写权限，专用角色只有 INSERT。AC#8 的负例直接打这些读写面，沿用 ADMIN-US-225 的「以页面里的会话直接调用只读投影」助手。
 - **三端对称**。登记表、筛选状态、时间线与页面都在协作包里；在 ADMIN-US-237 导出的路由清单里加 `audit` 段（地址 `/audit`，菜单分组为「协作」），三端路由表与侧栏从清单生成，各端只提供宿主页面；侧栏菜单项按 ADMIN-US-242 的功能权限表声明所需权限为 read。筛选条件与地址的互转在协作包里实现，三端用各自的路由读写查询参数，参数名进对称性测试。文案进 `messages.ts` 的词条目录。
 - **testid**（登记进 ADMIN-US-227 的契约）：页面 `audit-page`；条目 `audit-entry`，带 `data-action`、`data-category` 与 `data-registered`（未登记的事件为 `false`）；条目里的 `audit-entry-details`（技术详情）与 `audit-entry-trace`（合并追溯的展开区）；筛选条的 `audit-filter-category`、`audit-filter-actor`；`audit-load-more` 与到末尾时的 `audit-end`；离线说明 `audit-offline`；侧栏菜单项沿用路由清单生成的菜单标识 `space-audit`（清单统一加 `space-` 前缀）。
-- 用例：`rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` 今天没有对审计折叠块的界面断言，审计内容是经只读投影断言的，这些断言不动。`openView()` 里「历史与审计」这个分区名随审计移出而失效，由 ADMIN-US-258 与本故事各自改到新页面。审计页的界面用例全部新增，放 ADMIN-US-225 的外壳用例目录 `e2e/shell/`。
+- 用例：`rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` 今天没有对审计折叠块的界面断言，审计内容是经只读投影断言的，这些断言不动。`openView()` 里「历史与审计」这个分区名随审计移出而失效，由 ADMIN-US-258 与本故事各自改到新页面。审计页的界面用例全部新增，放 ADMIN-US-225 的外壳用例目录 `e2e/shell/`。
 
 - **步骤一的实现取舍**。页面沿用控制器现有的审计时间线（最近一窗加按游标读的更早页，是否还有更早看已加载条数与审计总数），只加一个不发请求的读法 `loadedAuditEvents()` 供离线呈现；按筛选条件分时间线、按游标判断是否还有更早随步骤二的筛选一起改（`client/audit-timeline.ts`、`client/controller.ts`）。完备性的全集由 `server/input.ts` 导出：`commandTypes`、`unauditedCommands`（`subscribe`、`read_notice`）与 `systemAuditActions`（`bootstrap`）；登记表的键类型是「写审计的命令加初始化」，新增命令不登记时类型检查也失败。
 - **默认做法（待产品确认）：订阅与标记通知已读不写审计提前到步骤一**。登记表按「命令类型减不写审计的命令」取全集，引擎若还写这两种，页面上就会出现登记表里没有的条目，与完备性测试的口径对不上。代价：升级前写下的这两类存量行在步骤二的迁移排除它们之前，审计页上显示为「未登记的事件」加动作名；步骤一与步骤二宜一起部署。
@@ -161,7 +161,7 @@ capabilities: []
 - **默认做法（待产品确认）：离线冷启动打开 `/audit` 显示审计页自己的「查看审计需要联网」**（`audit-offline` 的 `data-reason="never-loaded"`），不用其他云端页面共用的「需要联网」说明（`space-online-required`）。理由：AC#7 要求写明「查看审计需要联网」，两种离线状态在同一个页面、同一个 testid 下。
 - **默认做法（待产品确认）：一键合并到主干的句子写分支名**（「一键把分支〈名称〉合并到主干」），经变更请求的合并写变更请求标题。理由：一键合并没有单独送审的变更请求，分支名是成员认得的对象。
 - **默认做法（待产品确认）：侧栏「历史与审计」改名为「历史」**，与信息架构「协作：变更请求、分支、历史、审计」一致；审计是紧跟其后的单独一项。
-- **步骤二的实现取舍**。迁移 `rx-admin-template/supabase/migrations/202612060259_audit_log.sql` 删去六个参数的旧签名、建八个参数的 `admin_audit_page()`（新增 `p_actions text[]`、`p_actor_id text`，缺省为空），投影 `admin_audit_events` 与读取函数的各个分支一律排除订阅与标记通知已读；投影与读取函数原先的定义从 `202611180003_audit_archive.sql` 移到这条迁移，免得整套重跑时旧迁移再建回旧签名、PostgREST 在两个重载之间无法裁决（PGRST203）。按类别筛选时对每个动作各自带上限逆序取再合并，读的行数只与页大小和所选动作数有关；只按操作者的索引 `(team_id, app_id, actor_id, seq)` 也带排除这两种动作的条件，按操作者筛选时读的行数同样与存量的订阅与已读多少无关。存量评论正文的清除不在这条迁移里，随步骤三追加（届时回滚说明一并改）。控制器为每组筛选条件留一条时间线（`client/audit-timeline.ts` 的 `AuditFeed`，键由动作与操作者组成），修订号变化后只重读正在看的那组的第一页、按事件标识并入；第一页整页都比已加载的新时从这一页重新开始，期间读到的更早一页不再相接即丢弃。地址里的查询经 `client/space-route.ts` 进位置（`SpaceRouteState.search`），三端宿主本来就把完整地址交给路由桥，不需要改。
+- **步骤二的实现取舍**。迁移 `packages/rx-collaboration/supabase/migrations/202612060259_audit_log.sql` 删去六个参数的旧签名、建八个参数的 `admin_audit_page()`（新增 `p_actions text[]`、`p_actor_id text`，缺省为空），投影 `admin_audit_events` 与读取函数的各个分支一律排除订阅与标记通知已读；投影与读取函数原先的定义从 `202611180003_audit_archive.sql` 移到这条迁移，免得整套重跑时旧迁移再建回旧签名、PostgREST 在两个重载之间无法裁决（PGRST203）。按类别筛选时对每个动作各自带上限逆序取再合并，读的行数只与页大小和所选动作数有关；只按操作者的索引 `(team_id, app_id, actor_id, seq)` 也带排除这两种动作的条件，按操作者筛选时读的行数同样与存量的订阅与已读多少无关。存量评论正文的清除不在这条迁移里，随步骤三追加（届时回滚说明一并改）。控制器为每组筛选条件留一条时间线（`client/audit-timeline.ts` 的 `AuditFeed`，键由动作与操作者组成），修订号变化后只重读正在看的那组的第一页、按事件标识并入；第一页整页都比已加载的新时从这一页重新开始，期间读到的更早一页不再相接即丢弃。地址里的查询经 `client/space-route.ts` 进位置（`SpaceRouteState.search`），三端宿主本来就把完整地址交给路由桥，不需要改。
 - **默认做法（待产品确认）：地址里认不出的筛选条件写明是哪几项、列表暂不显示，给出「清除筛选，查看全部事件」**（`audit-filter-unknown`、`audit-filter-reset`），不悄悄丢掉也不当作不筛。理由：悄悄丢掉会显示与地址不符的结果，转发地址的人与收到的人看到的不一样。认不出包括：不是六个类别之一的类别、不是工作台有效成员的操作者（已离开的成员不在下拉里）、同一参数给了多次；参数取值为空等于不筛。
 - **默认做法（待产品确认）：离线时两个筛选停用并写明需要联网**（`data-disabled-reason="offline"`），离线说明改为「当前离线：显示的是 {时刻} 读到的条目；加载更早的事件与切换筛选需要联网」。理由：换筛选要读服务端，离线时换了也读不到；与加载更早同一种停用写法。
 - **默认做法（待产品确认）：筛选条的取值只来自地址，不进表单草稿**。理由：筛选写在地址里，刷新与转发都靠地址还原；草稿会让地址与下拉不一致。
@@ -184,34 +184,34 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/202612060259_audit_log.sql`（新增）—— `admin_audit_page()` 增加动作与操作者两个参数并替换旧签名，读取函数与 `admin_audit_events` 排除订阅与已读，热表与归档表各加三个筛选索引与一个排除这两种动作的部分索引；删去存量评论类事件详情里的 `body`（随步骤三追加）
-- `rx-admin-template/supabase/migrations/202611180003_audit_archive.sql` —— 投影与读取函数的旧定义移到上面的迁移，整套重跑不再建回旧签名
-- `rx-admin-template/supabase/migrations/202612100259_audit_hot_read_policy.sql`（新增）—— 热表 `admin_audit` 的行级策略 `admin_audit_read` 在成员资格之外排除订阅与标记通知已读，与投影、读取函数同口径
-- `rx-admin-template/supabase/migrations/202611160001_collaboration.sql` —— 策略的创建语句移到上面的迁移，整套重跑不再建回只判成员资格的旧写法
+- `packages/rx-collaboration/supabase/migrations/202612060259_audit_log.sql`（新增）—— `admin_audit_page()` 增加动作与操作者两个参数并替换旧签名，读取函数与 `admin_audit_events` 排除订阅与已读，热表与归档表各加三个筛选索引与一个排除这两种动作的部分索引；删去存量评论类事件详情里的 `body`（随步骤三追加）
+- `packages/rx-collaboration/supabase/migrations/202611180003_audit_archive.sql` —— 投影与读取函数的旧定义移到上面的迁移，整套重跑不再建回旧签名
+- `packages/rx-collaboration/supabase/migrations/202612100259_audit_hot_read_policy.sql`（新增）—— 热表 `admin_audit` 的行级策略 `admin_audit_read` 在成员资格之外排除订阅与标记通知已读，与投影、读取函数同口径
+- `packages/rx-collaboration/supabase/migrations/202611160001_collaboration.sql` —— 策略的创建语句移到上面的迁移，整套重跑不再建回只判成员资格的旧写法
 - `rx-admin-template/deploy/README.md` —— 迁移清单与回滚说明加上新迁移
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/client/audit-text.ts`（新增）—— 事件文案登记表、类别与未登记事件的原样呈现
-- `rx-admin-template/packages/collaboration/src/client/audit-view.ts`（新增）—— 审计页：条目、技术详情、筛选条、合并追溯的展开区、离线与空态
-- `rx-admin-template/packages/collaboration/src/client/history-view.ts` —— 移除 `auditTimeline()` 与 `auditSummary()`
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `auditLabels`、`auditLabel()` 移到登记表，讨论处理历史改用登记表
-- `rx-admin-template/packages/collaboration/src/client/audit-timeline.ts` —— 按筛选条件分时间线，是否还有更早的事件改看游标
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 审计读取带筛选（`auditFeed()`、`loadEarlierAuditFeed()`）；修订号变化后按当前筛选重读第一页
-- `rx-admin-template/packages/collaboration/src/client/space-route.ts`、`rx-admin-template/packages/collaboration/src/client/mount.ts` —— 位置带上地址的查询，审计页按查询读筛选并经路由导航
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— `audit()` 与 `auditRows()` 传动作与操作者
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `AuditQuery` 增加动作与操作者
-- `rx-admin-template/packages/collaboration/src/server/audit-details.ts`（新增）—— 按命令的白名单、永不收录的键、脱敏邮箱 `maskEmail()` 与写入时的快照；`audit-details.spec.ts` 是它的单测
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— `auditDetails()` 改为按命令的白名单收录，带对象快照（对象当时的名称）与脱敏邮箱快照；`execute()` 对不写审计的命令跳过审计
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 导出命令类型清单、「不写审计的命令」清单（`subscribe`、`read_notice`）与「不经命令产生的审计动作」清单（`bootstrap` 与 ADMIN-US-248 的设置配额），供完备性测试取全集
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 各事件的句式、类别名、筛选条与离线说明的词条
+- `packages/rx-collaboration/src/client/audit-text.ts`（新增）—— 事件文案登记表、类别与未登记事件的原样呈现
+- `packages/rx-collaboration/src/client/audit-view.ts`（新增）—— 审计页：条目、技术详情、筛选条、合并追溯的展开区、离线与空态
+- `packages/rx-collaboration/src/client/history-view.ts` —— 移除 `auditTimeline()` 与 `auditSummary()`
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `auditLabels`、`auditLabel()` 移到登记表，讨论处理历史改用登记表
+- `packages/rx-collaboration/src/client/audit-timeline.ts` —— 按筛选条件分时间线，是否还有更早的事件改看游标
+- `packages/rx-collaboration/src/client/controller.ts` —— 审计读取带筛选（`auditFeed()`、`loadEarlierAuditFeed()`）；修订号变化后按当前筛选重读第一页
+- `packages/rx-collaboration/src/client/space-route.ts`、`packages/rx-collaboration/src/client/mount.ts` —— 位置带上地址的查询，审计页按查询读筛选并经路由导航
+- `packages/rx-collaboration/src/reader.ts` —— `audit()` 与 `auditRows()` 传动作与操作者
+- `packages/rx-collaboration/src/model.ts` —— `AuditQuery` 增加动作与操作者
+- `packages/rx-collaboration/src/server/audit-details.ts`（新增）—— 按命令的白名单、永不收录的键、脱敏邮箱 `maskEmail()` 与写入时的快照；`audit-details.spec.ts` 是它的单测
+- `packages/rx-collaboration/src/server/engine.ts` —— `auditDetails()` 改为按命令的白名单收录，带对象快照（对象当时的名称）与脱敏邮箱快照；`execute()` 对不写审计的命令跳过审计
+- `packages/rx-collaboration/src/server/input.ts` —— 导出命令类型清单、「不写审计的命令」清单（`subscribe`、`read_notice`）与「不经命令产生的审计动作」清单（`bootstrap` 与 ADMIN-US-248 的设置配额），供完备性测试取全集
+- `packages/rx-collaboration/src/messages.ts` —— 各事件的句式、类别名、筛选条与离线说明的词条
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— 审计页的宿主；路由由 ADMIN-US-237 的路由清单生成，清单里加 `audit` 段（`/audit`）
 - `rx-admin-template/apps/react/src/app/shell/workbench-menu.tsx`、`rx-admin-template/apps/angular/src/app/shell/workbench-menu.ts`、`rx-admin-template/apps/vue/src/app/shell/workbench-menu.ts` —— 菜单对称性测试补上「协作」组的「审计」（菜单项由路由清单生成）
-- `rx-admin-template/packages/collaboration/src/client/audit-text.spec.ts`（新增）—— 完备性测试与各事件的句式
-- `rx-admin-template/packages/collaboration/src/client/audit-timeline.spec.ts` —— 带筛选的分页与去重
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 对象快照与脱敏邮箱的内容；白名单之外（含嵌套对象里）的字段与评论正文不收录；订阅与已读不写审计
-- `rx-admin-template/packages/collaboration/src/server/audit-archive.integration.spec.ts` —— 筛选后的分页跨热表与归档表不漏不重，读的行数有界
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 非成员与被移出成员读不到审计，客户端角色写不了审计
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— `openView()` 里「历史与审计」分区名的引用随审计移出而改
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端的审计页用例与负例；`e2e/support/audit.ts` 是它们的助手（脱敏形式按故事的规则在用例里独立算出）
+- `packages/rx-collaboration/src/client/audit-text.spec.ts`（新增）—— 完备性测试与各事件的句式
+- `packages/rx-collaboration/src/client/audit-timeline.spec.ts` —— 带筛选的分页与去重
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 对象快照与脱敏邮箱的内容；白名单之外（含嵌套对象里）的字段与评论正文不收录；订阅与已读不写审计
+- `packages/rx-collaboration/src/server/audit-archive.integration.spec.ts` —— 筛选后的分页跨热表与归档表不漏不重，读的行数有界
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 非成员与被移出成员读不到审计，客户端角色写不了审计
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— `openView()` 里「历史与审计」分区名的引用随审计移出而改
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端的审计页用例与负例；`e2e/support/audit.ts` 是它们的助手（脱敏形式按故事的规则在用例里独立算出）
 
 ## References
 

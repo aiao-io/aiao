@@ -57,9 +57,9 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --projec
 
 ## 浏览器用例
 
-用例在全栈基座 [packages/collaboration/e2e/storefront/](../../packages/collaboration/e2e/storefront/)，由 Playwright 项目 `storefront`（中文）与 `storefront-en`（英文，只跑带 `@bilingual` 的用例）运行，不参与三端比对。用例用 `build-e2e` 的产物：只把定时周期缩到 5 秒，其余与正式产物相同。
+用例在全栈基座 [apps/fullstack-e2e/e2e/storefront/](../fullstack-e2e/e2e/storefront/)，由 Playwright 项目 `storefront`（中文）与 `storefront-en`（英文，只跑带 `@bilingual` 的用例）运行，不参与三端比对。用例用 `build-e2e` 的产物：只把定时周期缩到 5 秒，其余与正式产物相同。
 
-管理端配用户端的全流程（ADMIN-US-286 AC#18）在 [packages/collaboration/e2e/fullflow/](../../packages/collaboration/e2e/fullflow/)，由 Playwright 项目 `fullflow-react`、`fullflow-angular`、`fullflow-vue` 运行：管理端每一端配这同一个用户端，各跑一遍上架、加购、结算、处理、改价、撤下、取消、删除、隔离。每一步是一条用例，按顺序串行，前一步不通后面的步骤记为跳过；三端逐步的结果另成一组比对（`scripts/framework-parity.mjs`），某一端少一步、跳过一步或结果不同都算失败。CI 里一端一片。只跑这三个项目：
+管理端配用户端的全流程（ADMIN-US-286 AC#18）在 [apps/fullstack-e2e/e2e/fullflow/](../fullstack-e2e/e2e/fullflow/)，由 Playwright 项目 `fullflow-react`、`fullflow-angular`、`fullflow-vue` 运行：管理端每一端配这同一个用户端，各跑一遍上架、加购、结算、处理、改价、撤下、取消、删除、隔离。每一步是一条用例，按顺序串行，前一步不通后面的步骤记为跳过；三端逐步的结果另成一组比对（`scripts/framework-parity.mjs`），某一端少一步、跳过一步或结果不同都算失败。CI 里一端一片。只跑这三个项目：
 
 ```bash
 pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=fullflow-react --project=fullflow-angular --project=fullflow-vue

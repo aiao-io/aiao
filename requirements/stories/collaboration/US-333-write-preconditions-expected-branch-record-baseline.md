@@ -108,7 +108,7 @@ tags: [collaboration, working-tree, branch, write-precondition, concurrency, adm
 - AC#10 另由既有提交、捕获、切换窗口套件不改断言在六个后端通过。
 - AC#13：三端 `EntityDetail` 经 `@aiao/rx-model` 的 `EntityWriteGuard` 带前置条件写入，接住两类错误；错误类型取自本插件（`import type`，运行时按 `name` 判别），三端同名同断言的组件用例见 [US-547](../domain/US-547-entity-form-write-conflict.md) 的验收证据。
 - AC#4：一致性套件从第二个库导出后续提交，在主干镜像窗口先验证旧预期分支令牌被拒，再用真实 `importCommits()` 快进主干。核对镜像无条目、主干头与导入版本相同、回到原分支用新令牌能保存且不改变主干。
-- AC#14、AC#15：[Admin 的双标签页用例](../../../rx-admin-template/packages/collaboration/e2e/shell/multi-tab-preconditions.spec.ts) 在三端的 sqlite-wasm 主线程 IndexedDB 库上，打开同一账号的两个页面。一方进入拉取、切换或甲 → 乙 → 甲，另一方用旧令牌写入，最后逐分支读取记录，核对成功的只在甲上、被拒的没有落库。复验入口为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/multi-tab-preconditions.spec.ts --grep 'AC#8|AC#9'`。
+- AC#14、AC#15：[Admin 的双标签页用例](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/multi-tab-preconditions.spec.ts) 在三端的 sqlite-wasm 主线程 IndexedDB 库上，打开同一账号的两个页面。一方进入拉取、切换或甲 → 乙 → 甲，另一方用旧令牌写入，最后逐分支读取记录，核对成功的只在甲上、被拒的没有落库。复验入口为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/multi-tab-preconditions.spec.ts --grep 'AC#8|AC#9'`。
 
 ## 技术笔记
 

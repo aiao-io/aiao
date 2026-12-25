@@ -45,6 +45,7 @@ import {
   local,
   ownerEmail,
   productRoot,
+  productSources,
   releasesRoot,
   siteRoot,
   stateRoot
@@ -66,16 +67,21 @@ async function findValues(files, values) {
   }
   return hits;
 }
-/** 产品根里会被提交的文件：已跟踪的加上未忽略的新文件。 */
+/** 产品源码目录里会被提交的文件：已跟踪的加上未忽略的新文件。 */
 async function committableFiles() {
-  const output = await run('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-    cwd: productRoot,
-    capture: true
-  });
-  const files = output
-    .split('\0')
-    .filter(Boolean)
-    .map(file => path.join(productRoot, file));
+  const listed = await Promise.all(
+    productSources.map(async root => {
+      const output = await run('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+        cwd: root,
+        capture: true
+      });
+      return output
+        .split('\0')
+        .filter(Boolean)
+        .map(file => path.join(root, file));
+    })
+  );
+  const files = listed.flat();
   const existing = [];
   for (const file of files) if ((await stat(file).catch(() => undefined))?.isFile()) existing.push(file);
   return existing;

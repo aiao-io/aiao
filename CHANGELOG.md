@@ -48,7 +48,7 @@
   - 已在 main 修复，随下一版发布。升级后库里的身份绑定会自动改写。按身份算库名的应用还要改代码：先用新增的 `getLegacyAiaoRxIdentityDatabaseName()` 找旧库，再决定用哪个名字。→ [身份摘要也变了](https://docs.aiao.io/docs/migration/persisted-identifiers#按身份分开的本地库身份摘要也变了)
 - **supabase-sql（审计归档）/ Admin 模板:** `auditArchiveSql()` 生成的合并只读投影要换成新的。
   - 受影响：执行过这份 SQL、且 `parts` 含 `projection`（默认就含）的库，以及用 Admin 模板部署的库。
-  - 已在 main 修复，随下一版发布。只升级包不够：升级后要重新生成并执行 SQL；Admin 模板重新执行安装步骤 `pnpm nx run admin-collaboration:install`。
+  - 已在 main 修复，随下一版发布。只升级包不够：升级后要重新生成并执行 SQL；Admin 模板重新执行安装步骤 `pnpm nx run rx-collaboration:install`（改名之前的检出是 `admin-collaboration:install`）。
 - **rx-plugin-team（带 `landing` 的拉取）:** 拉主干要分几页、中途失败时，已经导入的那几页里的压缩合并没有落地。
   - 自查：分支在服务端已经合并，本机却还停在这条分支上；从失败结果的 `head` 或本机主干头接着拉，也不再报出这次合并。
   - 已在 main 修复，随下一版发布。升级后 `afterCommitId` 要给应用自己保存的「上一次成功落地的拉取的 `head`」。

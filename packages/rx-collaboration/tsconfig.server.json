@@ -1,0 +1,55 @@
+{
+  "compilerOptions": {
+    "outDir": "dist/server",
+    "emitDeclarationOnly": false,
+    "tsBuildInfoFile": "dist/server.tsbuildinfo"
+  },
+  "extends": "./tsconfig.lib.json",
+  "include": [
+    "src/server/**/*.ts",
+    "src/team-commands/**/*.ts",
+    "src/model.ts",
+    "src/records.ts",
+    "src/changes.ts",
+    "src/commit.ts",
+    "src/schema.ts",
+    "src/checks.ts",
+    "src/derive.ts",
+    "src/rows.ts",
+    "src/approval.ts",
+    "src/transfer.ts",
+    "src/overrides.ts",
+    "src/submission.ts",
+    "src/preview.ts",
+    "src/merge-conditions.ts",
+    "src/quota-limits.ts",
+    "src/roles.ts",
+    "src/protection.ts",
+    "src/reader.ts",
+    "src/read-source.ts",
+    "src/trailing-slashes.ts"
+  ],
+  "references": [
+    {
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../supabase-jwt/tsconfig.lib.json"
+    },
+    {
+      "path": "../error-reporting/tsconfig.lib.json"
+    },
+    {
+      "path": "../supabase-dev/tsconfig.lib.json"
+    },
+    {
+      "path": "../supabase-sql/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-team/tsconfig.lib.json"
+    }
+  ]
+}

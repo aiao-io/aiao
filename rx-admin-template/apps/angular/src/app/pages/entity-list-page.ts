@@ -1,9 +1,4 @@
 import { useAiaoRx } from '@aiao/rx-angular';
-import { useI18n } from '@aiao/rx-i18n-angular';
-import { EntityListComponent } from '@aiao/rx-model-angular';
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
 import {
   locationGrants,
   recordFilterParam,
@@ -13,7 +8,12 @@ import {
   roleLabel,
   shellLocation,
   spaceFeatureState
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
+import { useI18n } from '@aiao/rx-i18n-angular';
+import { EntityListComponent } from '@aiao/rx-model-angular';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { findWorkbenchEntity } from '../entities/entity-registry';
 import { AssetCategoryCreateComponent } from './asset-category-create';
 import { SpaceEmptyStateComponent } from './space-empty-state';

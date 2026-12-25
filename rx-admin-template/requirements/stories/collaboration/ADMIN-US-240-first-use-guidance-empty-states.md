@@ -65,18 +65,18 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：单测已覆盖各 AC 的判定与渲染（下列）；三端浏览器用例 `rx-admin-template/packages/collaboration/e2e/shell/first-use.spec.ts`（AC#1～#7，`@bilingual`）已在全栈三端运行通过（react/angular/vue，中文与英文各一遍），逐条改 ✅。
+验收证据：单测已覆盖各 AC 的判定与渲染（下列）；三端浏览器用例 `rx-admin-template/apps/fullstack-e2e/e2e/shell/first-use.spec.ts`（AC#1～#7，`@bilingual`）已在全栈三端运行通过（react/angular/vue，中文与英文各一遍），逐条改 ✅。
 
-- AC#1 ✅：`packages/collaboration/src/client/space-unavailable.spec.ts`「还不是成员（ADMIN-US-240 AC#1）」。
-- AC#2 ✅：`packages/collaboration/src/client/space-empty-state.spec.ts`（`local-import-entry.spec.ts` 随 D-28 删除）；`e2e/shell/first-use.spec.ts`「工作台实体页的空态（AC#2）」断言编辑者空态没有导入入口；三端实体页 `apps/{react,angular,vue}/src/app/pages/entity-list-page.spec.*`「工作台实体页的空态（ADMIN-US-240 AC#2）」。
-- AC#3～#6 ✅：`packages/collaboration/src/client/sync-workbench.spec.ts`「首次使用的说明（ADMIN-US-240）」、`hints.spec.ts`、`sync-group.spec.ts`「首次推送与首次拉取的说明」。
+- AC#1 ✅：`packages/rx-collaboration/src/client/space-unavailable.spec.ts`「还不是成员（ADMIN-US-240 AC#1）」。
+- AC#2 ✅：`packages/rx-collaboration/src/client/space-empty-state.spec.ts`（`local-import-entry.spec.ts` 随 D-28 删除）；`e2e/shell/first-use.spec.ts`「工作台实体页的空态（AC#2）」断言编辑者空态没有导入入口；三端实体页 `apps/{react,angular,vue}/src/app/pages/entity-list-page.spec.*`「工作台实体页的空态（ADMIN-US-240 AC#2）」。
+- AC#3～#6 ✅：`packages/rx-collaboration/src/client/sync-workbench.spec.ts`「首次使用的说明（ADMIN-US-240）」、`hints.spec.ts`、`sync-group.spec.ts`「首次推送与首次拉取的说明」。
 - AC#7 ✅：`hints.spec.ts`（常驻区域、元素不变、不抢焦点）、`sync-group.spec.ts`（同一个活动区域）。
 
-复验：`cd rx-admin-template/packages/collaboration && npx vitest run src/client/hints.spec.ts src/client/space-empty-state.spec.ts src/client/local-import-entry.spec.ts src/client/space-unavailable.spec.ts src/client/sync-workbench.spec.ts src/client/sync-group.spec.ts`；三端实体页 `pnpm nx test rx-admin-template-{react,angular,vue}`；浏览器 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/first-use.spec.ts`。
+复验：`cd packages/rx-collaboration && npx vitest run src/client/hints.spec.ts src/client/space-empty-state.spec.ts src/client/local-import-entry.spec.ts src/client/space-unavailable.spec.ts src/client/sync-workbench.spec.ts src/client/sync-group.spec.ts`；三端实体页 `pnpm nx test rx-admin-template-{react,angular,vue}`；浏览器 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/first-use.spec.ts`。
 
 ## 技术笔记
 
-本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/collaboration/src/client/`。
+本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/rx-collaboration/src/client/`。
 
 **记忆**
 
@@ -122,12 +122,12 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/hints.ts`（新增）—— 说明的记忆、文案与原生 DOM（含常驻区域 `hintSlot()`）；触发判定在 `client/sync-workbench.ts`（状态键 `hint`、命令 `dismissHint`、`lastResult.hint`）。
-- `rx-admin-template/packages/collaboration/src/client/space-empty-state.ts`、`local-import-entry.ts`（D-28 删除）—— 实体页空态的判定与「从本机数据导入…」打开函数的登记，经 `@rx-admin-template/collaboration/auth` 导出。
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 首次保存说明的常驻区域；给出或撤下导入的打开函数。
-- `rx-admin-template/packages/collaboration/src/client/space-unavailable.ts`、`rx-admin-template/packages/collaboration/src/client/team-picker.ts` —— `not-member` 说明页的内容换成「还不是成员」页：说明与从邀请链接加入的入口，旧空态移除。
-- `rx-admin-template/packages/collaboration/src/client/sync-group.ts`（ADMIN-US-227 新增）—— 结果提示里追加首次推送与首次拉取的说明；首次推送的后半句按主干保护与合并权取。
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 「还不是成员」页与三条说明的中英文词条。
+- `packages/rx-collaboration/src/client/hints.ts`（新增）—— 说明的记忆、文案与原生 DOM（含常驻区域 `hintSlot()`）；触发判定在 `client/sync-workbench.ts`（状态键 `hint`、命令 `dismissHint`、`lastResult.hint`）。
+- `packages/rx-collaboration/src/client/space-empty-state.ts`、`local-import-entry.ts`（D-28 删除）—— 实体页空态的判定与「从本机数据导入…」打开函数的登记，经 `@aiao/rx-collaboration/auth` 导出。
+- `packages/rx-collaboration/src/client/mount.ts` —— 首次保存说明的常驻区域；给出或撤下导入的打开函数。
+- `packages/rx-collaboration/src/client/space-unavailable.ts`、`packages/rx-collaboration/src/client/team-picker.ts` —— `not-member` 说明页的内容换成「还不是成员」页：说明与从邀请链接加入的入口，旧空态移除。
+- `packages/rx-collaboration/src/client/sync-group.ts`（ADMIN-US-227 新增）—— 结果提示里追加首次推送与首次拉取的说明；首次推送的后半句按主干保护与合并权取。
+- `packages/rx-collaboration/src/messages.ts` —— 「还不是成员」页与三条说明的中英文词条。
 - `rx-admin-template/apps/react/src/app/pages/entity-list-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/entity-list-page.ts` 与 `space-empty-state.ts`、`rx-admin-template/apps/vue/src/app/pages/entity-list-page.vue` 与 `space-empty-state.vue` —— 工作台实体页的空态。
 - `rx-admin-template/apps/react/src/app/i18n/page-messages.ts` 及 Angular、Vue 的同名文件 —— 空态的词条。
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 工作台布局的上下文区承载首次保存的说明。

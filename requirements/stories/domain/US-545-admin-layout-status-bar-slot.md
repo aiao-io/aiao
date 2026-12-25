@@ -88,7 +88,7 @@ pnpm nx test rx-admin-angular
 
 三端用例在各自 `layout.spec` 的「状态栏」用例组里，标题一一对应（个别框架特有的用例除外）：[React](../../../packages/rx-admin-react/src/__tests__/layout.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/layout.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/layout.spec.ts)；核心判定在[布局推导](../../../packages/rx-admin/src/__tests__/layout/layout-state.spec.ts)的「状态栏」用例组与[外壳](../../../packages/rx-admin/src/__tests__/shell/shell.spec.ts)的派生状态。
 
-三端浏览器分别以中文和英文运行 [status-bar.spec.ts](../../../rx-admin-template/packages/collaboration/e2e/shell/status-bar.spec.ts)。
+三端浏览器分别以中文和英文运行 [status-bar.spec.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/status-bar.spec.ts)。
 
 ```bash
 pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/status-bar.spec.ts

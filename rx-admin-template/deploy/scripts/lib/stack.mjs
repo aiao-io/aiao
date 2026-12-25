@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  collaborationRoot,
   frameworks,
   local,
   migrationsRoot,
@@ -14,19 +15,25 @@ import {
   releasesRoot,
   siteRoot,
   storefrontPath,
-  teamSqlRoot
+  teamSqlRoot,
+  workspaceRoot
 } from './paths.mjs';
 import { compose, request, run, waitFor } from './process.mjs';
 import { pointLink, pointToRelease } from './releases.mjs';
 
 /**
- * 当前提交、产品目录是否有未提交的改动，以及平台包（`packages/`）里未提交改动的文件（只读的 git 命令）。
+ * 当前提交、产品（模板目录与协作包）是否有未提交的改动，以及其余平台包（`packages/`）里未提交改动的文件（只读的 git 命令）。
  * 产物把平台包的 dist 打了进去，平台包有未提交改动时，发布清单据此说明这一版不是由某个提交单独决定的。
  */
 export async function gitState() {
   const commit = (await run('git', ['rev-parse', 'HEAD'], { capture: true })).trim();
-  const changes = await run('git', ['status', '--porcelain', '--', 'rx-admin-template'], { capture: true });
-  const platform = await run('git', ['status', '--porcelain', '--', 'packages'], { capture: true });
+  const collaboration = path.relative(workspaceRoot, collaborationRoot);
+  const changes = await run('git', ['status', '--porcelain', '--', 'rx-admin-template', collaboration], {
+    capture: true
+  });
+  const platform = await run('git', ['status', '--porcelain', '--', 'packages', `:!${collaboration}`], {
+    capture: true
+  });
   return {
     commit,
     dirty: changes.trim().length > 0,

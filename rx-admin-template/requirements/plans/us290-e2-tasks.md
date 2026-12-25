@@ -4,7 +4,7 @@
 
 原则：每个推送上去的提交 CI 都要绿；用户看到的行为不倒退；全栈断言行与用例标题不改（[D-50](../decisions.md#d-50四个全栈用例断言语句里的旧下载函数名) 批准的四处与 [D-51](../decisions.md#d-51两个用例文件里的旧视图名-shared_records) 批准的一处、[D-53](../decisions.md#d-53projection-guardspects-里两条过时的断言) 批准的两处除外）；搬代码、不重写。
 
-路径缩写：`C/` 是 `rx-admin-template/packages/collaboration/`，`P/` 是 `packages/rx-plugin-team/`。
+路径缩写：`C/` 是 `packages/rx-collaboration/`，`P/` 是 `packages/rx-plugin-team/`。
 
 ## 平台后续（P/）
 
@@ -90,9 +90,9 @@ E2-6 原计划让旧入口收到 13 种命令时翻译一遍、转给平台的�
 ```bash
 rg -n -g '!**/node_modules/**' -g '!**/dist/**' \
   -e 'lifted-commands|lifted-entry|liftedCommand|LiftedCommand|isLifted|gatherLifted|governance\.ts|governancePlan|governanceCommand|approval-retention\.|merge-inputs|team-relay|admin_commit_exchange|\bshared_records\b|\badmin_shared\b' \
-  rx-admin-template/packages/collaboration/{src,e2e,scripts,bench,tests,public} \
+  packages/rx-collaboration/{src,e2e,scripts,bench,tests,public} \
   rx-admin-template/{supabase,deploy/scripts,apps,scripts} \
-  rx-admin-template/deploy/README.md rx-admin-template/packages/collaboration/README.md \
+  rx-admin-template/deploy/README.md packages/rx-collaboration/README.md \
   .github/workflows packages/rx-plugin-team
 ```
 

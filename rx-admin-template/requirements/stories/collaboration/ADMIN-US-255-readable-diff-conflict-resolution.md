@@ -23,7 +23,7 @@ capabilities: []
 
 - **D-25、D-26 改写（2026-12-01）**：同步中心改为「我的修改」页（D-26 第 5 项，[ADMIN-US-231](ADMIN-US-231-sync-center.md)），它的修改页签展开字段改前→改后时复用本故事的差异表与取值写法，推送前的确认（[ADMIN-US-229](ADMIN-US-229-explicit-push.md)）同样用它；无需审核时一键「合并到主干」遇到同字段冲突整笔拒绝、指向更新分支（C12），冲突在更新分支时用本故事的面板处理；「空间」读作工作台。冲突判定、面板与差异表本身不变，AC 不变。依据 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 4，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。与 [ADMIN-US-256](ADMIN-US-256-update-branch-local-or-unreviewed.md) 同批交付，[ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md) 以本故事为前置。
-- 现状（冲突）：冲突只在变更请求「数据变更」页签的「三方合并预览」里处理（协作包 `rx-admin-template/packages/collaboration/src/`，本节路径同此前缀；`client/pr-view.ts` 的 `previewControls()`）。每处冲突的标题是「冲突：记录标识 / 字段名」，三个值经 `client/elements.ts` 的 `valueText()` 原样或以 JSON 显示，上方一行「共同起点 B · 来源 S · 目标 T」带版本短标识（[ADMIN-US-228](ADMIN-US-228-terminology-switch-e2e-migration.md) 在阶段 1 去掉字母，短标识仍在）。处理方式是一个下拉（待处理、采用来源、保留目标、自定义）加一个「自定义结果（JSON 值）」文本框，由 `client/resolution-input.ts` 的 `readResolution()` 用 `JSON.parse` 解析。没有批量选择；一方删除、另一方修改同一条记录时，卡片上的取值是整行 JSON。只有审核权的人看不到这块，已生成合并预览时只在「检查」页签看到未处理冲突的数量。
+- 现状（冲突）：冲突只在变更请求「数据变更」页签的「三方合并预览」里处理（协作包 `packages/rx-collaboration/src/`，本节路径同此前缀；`client/pr-view.ts` 的 `previewControls()`）。每处冲突的标题是「冲突：记录标识 / 字段名」，三个值经 `client/elements.ts` 的 `valueText()` 原样或以 JSON 显示，上方一行「共同起点 B · 来源 S · 目标 T」带版本短标识（[ADMIN-US-228](ADMIN-US-228-terminology-switch-e2e-migration.md) 在阶段 1 去掉字母，短标识仍在）。处理方式是一个下拉（待处理、采用来源、保留目标、自定义）加一个「自定义结果（JSON 值）」文本框，由 `client/resolution-input.ts` 的 `readResolution()` 用 `JSON.parse` 解析。没有批量选择；一方删除、另一方修改同一条记录时，卡片上的取值是整行 JSON。只有审核权的人看不到这块，已生成合并预览时只在「检查」页签看到未处理冲突的数量。
 - 现状（差异）：差异表（`client/diff-table.ts` 的 `diffTable()`、`changeTable()`）已用记录标题与字段标签，但按记录标识排序、不按实体分组，不分页，记录标识挂在悬停提示里。系统字段没有标签也没有被过滤：`schema.ts` 的 `EntityModel.field()` 不含系统字段，`client/labels.ts` 的 `fieldText()` 回退成 `updatedAt`、`updatedBy`，每条被修改的记录都多出这两行。`client/records-view.ts` 的 `cellText()` 只认 JSON 布尔，本机库（sqlite-wasm）存成 0 与 1 的布尔原样显示成数字；枚举与数值格式不处理；关联的对方记录不在同一份内容里时显示记录标识。检查结果写成「记录标识 / 字段名：原因」（`pr-view.ts` 的 `checks()`）。
 - 现状（选择的保留）：选择靠控件上的 `data-form-key` 存进 `sessionStorage`（`client/form-drafts.ts`），键里含分支头与主干头；任一变化后旧选择不再带出，没有任何提示。
 - 为什么变：阶段 4 起冲突处理不只出现在变更请求里。更新分支（ADMIN-US-256）、合并后搬迁未推送修改（[ADMIN-US-235](ADMIN-US-235-after-merge-local-landing.md)）都要逐项选择；差异同时出现在推送确认条（[ADMIN-US-229](ADMIN-US-229-explicit-push.md)）、「我的修改」页（[ADMIN-US-231](ADMIN-US-231-sync-center.md)）、变更请求、历史页与分支页。它们共用一份差异表与一个冲突处理面板，由本故事交付。冲突的判定仍是两端共用的 `records.ts` 的 `mergeRecords()`，服务端不改（[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-20；[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中 C07 对同字段冲突的定义、C04 保持不变的部分）。
@@ -74,7 +74,7 @@ capabilities: []
 
 验收证据（步骤一、步骤二都已实现，三端用例已在全栈入口三端运行通过（react/angular/vue，中文与英文各一遍））：交付时按 AC 编号补测试文件与复验命令，三端各有同层证据。AC#8 里两次绕过界面的直接调用在真栈（Supabase 加命令入口）上断言，组件层或单测通过不算。
 
-- AC#1 ✅：`packages/collaboration/src/client/diff-table.spec.ts`「差异表（ADMIN-US-255 AC#1）」（按实体分组与条数、系统字段不算修改、顶部条数、表内无标识与内部名、技术详情展开才写标识、同名加序号、500 条分页与同键停页）与「提交变更表」；浏览器用例 `e2e/shell/diff-table.spec.ts` 的「差异表（AC#1、AC#2）」「超过 500 条记录时分页（AC#1）」，已三端运行通过（react/angular/vue，中文与英文各一遍）。
+- AC#1 ✅：`packages/rx-collaboration/src/client/diff-table.spec.ts`「差异表（ADMIN-US-255 AC#1）」（按实体分组与条数、系统字段不算修改、顶部条数、表内无标识与内部名、技术详情展开才写标识、同名加序号、500 条分页与同键停页）与「提交变更表」；浏览器用例 `e2e/shell/diff-table.spec.ts` 的「差异表（AC#1、AC#2）」「超过 500 条记录时分页（AC#1）」，已三端运行通过（react/angular/vue，中文与英文各一遍）。
 - AC#2 ✅：组件层 `src/client/records-view.spec.ts`「取值的显示规则（ADMIN-US-255 AC#2）」：空值、0/1 布尔、只记日期、日期时间与货币、百分比、评分、时长按 `@aiao/rx-model` 的 `formatEntityFieldValue()`（协作包加为依赖，V5 观测能加载）、枚举选项文字与枚举值、关联标题与「（已删除的记录）」；浏览器部分同上「差异表（AC#1、AC#2）」（文本、数字、日期、关联、清空、删除）。同一套写法供冲突面板复用（步骤二）。
 - AC#7 ✅：`src/client/pr-view.spec.ts`「检查不通过的定位（ADMIN-US-255 AC#7）」；`diff-table.spec.ts`「检查定位：……」与「检查定位到没有改动的记录……」；浏览器用例 `diff-table.spec.ts`「检查不通过的定位（AC#7）」已三端运行通过（react/angular/vue，中文与英文各一遍）。「重新处理这处冲突」随步骤二的面板接上。浏览器用例 `e2e/shell/diff-table.spec.ts` 的「差异表（AC#1、AC#2）」已三端运行通过（react/angular/vue，中文与英文各一遍）。
 
@@ -102,7 +102,7 @@ capabilities: []
 ## 技术笔记
 
 - 冲突选择草稿跟账号走（AC#6）：退出账号、会话失效与换账号时删除该用户在这个浏览器会话里的草稿，包括同步工作台先听到身份变化、直接释放控制器的那条路（`dispose({ lockTasks: true })`）；页面卸载的普通释放不删。
-  未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
+  未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
 
 - **不改的部分**。冲突怎么判定、冲突位置的键、服务端命令都不动：`records.ts` 的 `mergeRecords()`、`model.ts` 的 `Conflict` 与 `Resolution`（`{ key, choice: 'source' | 'target' | 'custom', value? }`）、`server/governance.ts` 的 `candidate` 命令与它的授权（`server/access.ts` 的 `managePr()`：有 edit 的变更请求作者或有 merge 的成员，AC#8 的负例落在这里；阶段 4 分支还不能移交，作者就是分支所有者，ADMIN-US-254 交付后按所有者判定由它改）。不新增服务端命令与迁移，不依赖平台新能力。
 - **差异表**（`client/diff-table.ts`）。`diffTable()` 与 `changeTable()` 共用一个按实体分组的渲染：分组与实体顺序沿用 `client/records-view.ts` 的 `readOnlyRecords()`（按数据模式清单的顺序），组内按记录标题排序。每条记录一组行，`data-record-id` 保留给用例与跳转；今天写在 `title` 属性里的记录标识移进默认折叠的技术详情。系统字段用 `schema.ts` 的 `systemFieldOf()` 过滤，只剩系统字段有变化的记录不列出（ADMIN-US-210 AC#1「不把未变化字段算作修改」）。分页是渲染层的切片，每页 500 条记录，统计条数按全部；`changeTable()` 的表头可传入由 ADMIN-US-229 完成（ADMIN-US-231 沿用），本故事沿用。另加一个可选的行级标注回调（按记录与字段返回标注文字），供 ADMIN-US-257 使用，本故事不产生任何标注。
@@ -120,28 +120,28 @@ capabilities: []
 - **只读呈现**。今天 `changes()` 只对能管理变更请求的人渲染 `previewControls()`。改为所有有查看权的成员都渲染面板，无权改值时传只读。冲突与三方取值和可管理者看到的同源：`previewControls()` 今天就在本机用分支起点、分支头与当前主干算 `mergeRecords(B, S, T, [])`，只读时照算；每处冲突的选择取当前合并预览的 `resolutions`（位置、选择与手动填写的值），按位置配对，没有配对的写「尚未处理」。ADMIN-US-262 交付后自动生成的合并预览可能带未处理的 `conflicts`，同样按位置配对呈现。
 - **接入点**。`pr-view.ts` 的 `previewControls()`（冲突卡片换成面板；面板的「确认」就是阶段 1 改名后的「生成合并预览并检查」：没有冲突时直接可用，有冲突时全部处理后才可用，与 ADMIN-US-211 AC#5「全部冲突已处理才请求生成」一致）、`sourceChanges()` 与 `candidateContent()`（差异表）、`checks()`、`recordPicker()`；`client/history-view.ts` 调用的 `changeTable()` 自动得到新呈现；ADMIN-US-229 的确认条与 ADMIN-US-231「我的修改」页修改页签展开的字段改前→改后用的是同一个 `changeTable()`。`valueText()` 此后只剩评论锚点一处使用（`anchoredVersion()`），由 ADMIN-US-257 换成本故事的取值写法。旧的冲突处理词条（「采用来源」「保留目标」「自定义」等）随面板替换，不再被引用的从 `messages.ts` 移除。
 - **三端对称**。差异表与面板是协作包里的一份原生 DOM，三端不各写一份；对话框用 `elements.ts` 的 `modal()`。停用的入口用 `aria-disabled` 加原因（ADMIN-US-227、ADMIN-US-232 给 `elements.ts` 的 `button()` 补的保留焦点写法），不用原生 `disabled`。testid：差异表 `diff-table`、`diff-entity`（带 `data-entity`）、`diff-record`（带 `data-record-id`、`data-change-kind`）、`diff-field`（带 `data-field`，被检查定位时带 `data-highlighted`）、`diff-page`；检查结果 `diff-check`（带 `data-record-id`、`data-field`）；面板 `conflict-panel`、`conflict-item`（带 `data-conflict-key`，`data-conflict-state` 取 `open`、`resolved`、`recheck`）、`conflict-use-source`、`conflict-use-target`、`conflict-custom`、`conflict-custom-input`、`conflict-rest-source`、`conflict-rest-target`、`conflict-progress`、`conflict-confirm`；登记进 ADMIN-US-227 的契约。文案进 `messages.ts` 的词条目录。
-- **用例**。浏览器层在工作台里只有资产、分类、维护记录三个实体（`rx-admin-template/schema/collaboration-schema.json`；planning 由 ADMIN-US-246 在阶段 7 接入），没有布尔与枚举字段，数字只有上下界格式；这几类在组件层验收（AC#2）：布尔、枚举与整数用 `planning.testing.ts` 的夹具（它的枚举「阶段」没有选项文字，覆盖「显示枚举值」一支），选项文字与货币格式用单测里另造的一份清单，不改共用的夹具。ADMIN-US-225 的非零冲突合并用例改定位、不删除；新用例放它建立的 `rx-admin-template/packages/collaboration/e2e/shell/`。
+- **用例**。浏览器层在工作台里只有资产、分类、维护记录三个实体（`rx-admin-template/schema/collaboration-schema.json`；planning 由 ADMIN-US-246 在阶段 7 接入），没有布尔与枚举字段，数字只有上下界格式；这几类在组件层验收（AC#2）：布尔、枚举与整数用 `planning.testing.ts` 的夹具（它的枚举「阶段」没有选项文字，覆盖「显示枚举值」一支），选项文字与货币格式用单测里另造的一份清单，不改共用的夹具。ADMIN-US-225 的非零冲突合并用例改定位、不删除；新用例放它建立的 `rx-admin-template/apps/fullstack-e2e/e2e/shell/`。
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/diff-table.ts` —— 按实体分组、过滤系统字段、分页、统计条数、行级标注回调；记录标识移出悬停提示
-- `rx-admin-template/packages/collaboration/src/client/records-view.ts` —— `cellText()` 补布尔、日期时间、枚举、数值格式与关联查找；`titleOf()` 不再回退到记录标识
-- `rx-admin-template/packages/collaboration/src/client/labels.ts` —— `displayValue()` 的取值显示规则：落库形态的布尔、日期时间、枚举选项文字
-- `rx-admin-template/packages/collaboration/src/client/conflict-view.ts`（新增）—— 冲突处理面板的原生 DOM：三值对比、三种处理、批量、整条记录的冲突、只读呈现
-- `rx-admin-template/packages/collaboration/src/client/conflict-plan.ts`（新增）—— 纯逻辑：冲突分类、选择与草稿的比对、关联影响、是否可确认
-- `rx-admin-template/packages/collaboration/src/client/resolution-input.ts` —— `readResolution()` 改为由控件状态生成选择，删除 JSON 解析
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `previewControls()` 换成面板；`checks()`、`recordPicker()` 去掉标识；只读成员也能看到冲突
-- `rx-admin-template/packages/collaboration/src/client/history-view.ts` —— 版本改动沿用新的差异表，核对分组后的布局
-- `rx-admin-template/packages/collaboration/src/client/form-drafts.ts` —— 冲突选择不再经这里保留，相关的键与用例移走
-- `rx-admin-template/packages/collaboration/src/checks.ts` —— 导出取值规则 `valueRule()`，供面板的即时校验使用
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 面板、差异表与检查定位的词条；移除旧的冲突处理词条
-- `rx-admin-template/packages/collaboration/src/client/diff-table.spec.ts`（新增）—— 分组、系统字段、分页、条数
-- `rx-admin-template/packages/collaboration/src/client/records-view.spec.ts` —— 各类型取值的显示，含 0 与 1 的布尔
-- `rx-admin-template/packages/collaboration/src/client/conflict-view.spec.ts`（新增）—— 用项目与里程碑夹具覆盖各类型控件、校验、批量、整条记录冲突与只读
-- `rx-admin-template/packages/collaboration/src/client/conflict-plan.spec.ts`（新增）—— 草稿比对与重新确认、与平台表单校验的对照
-- `rx-admin-template/packages/collaboration/src/client/resolution-input.spec.ts` —— 改为按控件状态的用例
-- `rx-admin-template/packages/collaboration/src/client/pr-view.spec.ts` —— 冲突处理、检查定位与只读呈现的用例改到新面板
-- `rx-admin-template/packages/collaboration/e2e/shell/conflict-resolution.spec.ts`（新增）—— 三端同一份真实冲突用例；目录由 ADMIN-US-225 建立
+- `packages/rx-collaboration/src/client/diff-table.ts` —— 按实体分组、过滤系统字段、分页、统计条数、行级标注回调；记录标识移出悬停提示
+- `packages/rx-collaboration/src/client/records-view.ts` —— `cellText()` 补布尔、日期时间、枚举、数值格式与关联查找；`titleOf()` 不再回退到记录标识
+- `packages/rx-collaboration/src/client/labels.ts` —— `displayValue()` 的取值显示规则：落库形态的布尔、日期时间、枚举选项文字
+- `packages/rx-collaboration/src/client/conflict-view.ts`（新增）—— 冲突处理面板的原生 DOM：三值对比、三种处理、批量、整条记录的冲突、只读呈现
+- `packages/rx-collaboration/src/client/conflict-plan.ts`（新增）—— 纯逻辑：冲突分类、选择与草稿的比对、关联影响、是否可确认
+- `packages/rx-collaboration/src/client/resolution-input.ts` —— `readResolution()` 改为由控件状态生成选择，删除 JSON 解析
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `previewControls()` 换成面板；`checks()`、`recordPicker()` 去掉标识；只读成员也能看到冲突
+- `packages/rx-collaboration/src/client/history-view.ts` —— 版本改动沿用新的差异表，核对分组后的布局
+- `packages/rx-collaboration/src/client/form-drafts.ts` —— 冲突选择不再经这里保留，相关的键与用例移走
+- `packages/rx-collaboration/src/checks.ts` —— 导出取值规则 `valueRule()`，供面板的即时校验使用
+- `packages/rx-collaboration/src/messages.ts` —— 面板、差异表与检查定位的词条；移除旧的冲突处理词条
+- `packages/rx-collaboration/src/client/diff-table.spec.ts`（新增）—— 分组、系统字段、分页、条数
+- `packages/rx-collaboration/src/client/records-view.spec.ts` —— 各类型取值的显示，含 0 与 1 的布尔
+- `packages/rx-collaboration/src/client/conflict-view.spec.ts`（新增）—— 用项目与里程碑夹具覆盖各类型控件、校验、批量、整条记录冲突与只读
+- `packages/rx-collaboration/src/client/conflict-plan.spec.ts`（新增）—— 草稿比对与重新确认、与平台表单校验的对照
+- `packages/rx-collaboration/src/client/resolution-input.spec.ts` —— 改为按控件状态的用例
+- `packages/rx-collaboration/src/client/pr-view.spec.ts` —— 冲突处理、检查定位与只读呈现的用例改到新面板
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/conflict-resolution.spec.ts`（新增）—— 三端同一份真实冲突用例；目录由 ADMIN-US-225 建立
 
 ## References
 

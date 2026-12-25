@@ -9,7 +9,7 @@ import {
   mountPresenceSlot,
   mountStatusSlot,
   mountSyncSlot
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { onMounted, onUnmounted, useTemplateRef } from 'vue';
 import { workbenchShell } from './workbench-shell';
 

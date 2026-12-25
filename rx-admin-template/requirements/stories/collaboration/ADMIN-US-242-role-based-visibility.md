@@ -26,8 +26,8 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 - 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。同阶段的分工：[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md) 管管理员怎么改角色；[ADMIN-US-233](ADMIN-US-233-permission-change-feedback.md) 验收角色变化那一刻不刷新即重算，重算机制由本故事提供；[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 管工作台路由与非成员的呈现，并在阶段 1 只做到「成员页只对管理员出现」：没有 manage 的成员直达成员页地址会被带回工作台的第一个页面，没有任何说明。本故事管成员在工作台内缺某项权限时的全部呈现。
 - 承接的旧验收：ADMIN-US-203 AC#7（范围扩到菜单与路由）。「入口、拒绝语义和服务端结果三端一致」保留并扩到侧栏与路由。旧故事保持 Done 留档，本故事交付时在该 AC 旁注明接替关系。ADMIN-US-224 的评估结论「审核、合并、评论入口不改读授权快照」由本故事按 D-18 反转；它不是 AC，按 D-23 只在本故事里引用，ADMIN-US-224 不加注。
 - 现状（外壳）：三端 `buildWorkbenchMenu(entities, translate)`（`rx-admin-template/apps/react/src/app/shell/workbench-menu.tsx`，Angular、Vue 的 `workbench-menu.ts` 同构）入参只有实体与翻译函数，没有会话与权限；三端路由表（同在 `rx-admin-template/apps/` 下：`react/src/app/router.tsx`、`angular/src/app/app.routes.ts`、`vue/src/app/router.ts`）只有全站登录门禁。所有已登录账号的菜单与可达路由相同。平台的 `MenuNode`（仓库根的 `packages/rx-admin/src/layout/menu.ts`）没有权限或隐藏字段。
-- 现状（协作页内）：同一个「我有没有这项权限」有四个判定来源。协作包 `rx-admin-template/packages/collaboration/src/client/` 下，`pr-view.ts` 的 `has()` 与 `chrome.ts` 的 `canManage()` 读在线成员列表；`controller.ts` 的 `permits()` 在团队库打开时读授权快照，否则读成员列表；三端 `EntityList` 读 `rx.grants.snapshot$`。离线时前两个没有数据，后两个沿用快照，同一屏口径不一。
-- 服务端不变：每条命令经 `authorize()` 逐项裁决（`rx-admin-template/packages/collaboration/src/server/access.ts`），读取投影按成员关系过滤，邀请投影 `public.admin_invitations` 只对持有 manage 的成员返回行。本故事不新增命令，不改授权。
+- 现状（协作页内）：同一个「我有没有这项权限」有四个判定来源。协作包 `packages/rx-collaboration/src/client/` 下，`pr-view.ts` 的 `has()` 与 `chrome.ts` 的 `canManage()` 读在线成员列表；`controller.ts` 的 `permits()` 在团队库打开时读授权快照，否则读成员列表；三端 `EntityList` 读 `rx.grants.snapshot$`。离线时前两个没有数据，后两个沿用快照，同一屏口径不一。
+- 服务端不变：每条命令经 `authorize()` 逐项裁决（`packages/rx-collaboration/src/server/access.ts`），读取投影按成员关系过滤，邀请投影 `public.admin_invitations` 只对持有 manage 的成员返回行。本故事不新增命令，不改授权。
 - 规则来源：四层共用一张功能权限表、工作台内只读授权快照、每个按角色隐藏或停用的入口都要有绕过界面被拒的用例，见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则) C08 与计划的体验原则第 6、11 条；去掉「适用空间」一列与设置组的入口名见 C12「一个工作台」；方向见[决策](../../decisions.md#d-14单一数据通道) D-18 与其末尾的 D-25 修订注。
 
 ## 范围边界
@@ -83,11 +83,11 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 
 验收证据：
 
-- 三端全栈用例：`rx-admin-template/packages/collaboration/e2e/shell/role-visibility.spec.ts`（AC#1、AC#2、AC#3、AC#4、AC#9）、`rx-admin-template/packages/collaboration/e2e/shell/role-bypass.spec.ts`（AC#5）。均带 `@bilingual`，react、angular、vue 与对应 -en 项目上全部通过。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- role-visibility`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- role-bypass`。
-- 单测层（AC#7，及 AC#6、AC#9 的表与声明部分）：`packages/collaboration` 下 `npx vitest run src/space-features.spec.ts src/server/space-features.contract.spec.ts src/client/space-menu-contract.spec.ts src/client/space-unavailable.spec.ts src/client/space-directory.spec.ts`；三端菜单与无权访问页：各应用目录下 `npx vitest run src/app/shell/workbench-menu.spec src/app/shell/space-access-gate.spec src/app/app-config.spec`。以上均已实际跑过并通过。
+- 三端全栈用例：`rx-admin-template/apps/fullstack-e2e/e2e/shell/role-visibility.spec.ts`（AC#1、AC#2、AC#3、AC#4、AC#9）、`rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts`（AC#5）。均带 `@bilingual`，react、angular、vue 与对应 -en 项目上全部通过。复验：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- role-visibility`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- role-bypass`。
+- 单测层（AC#7，及 AC#6、AC#9 的表与声明部分）：`packages/rx-collaboration` 下 `npx vitest run src/space-features.spec.ts src/server/space-features.contract.spec.ts src/client/space-menu-contract.spec.ts src/client/space-unavailable.spec.ts src/client/space-directory.spec.ts`；三端菜单与无权访问页：各应用目录下 `npx vitest run src/app/shell/workbench-menu.spec src/app/shell/space-access-gate.spec src/app/app-config.spec`。以上均已实际跑过并通过。
 - AC#1、AC#3、AC#4、AC#5、AC#7、AC#9 的用例逐条读过断言，覆盖前置条件、操作与预期。
 - AC#2 ✅：按角色生成的用例「〈角色〉在实体页与「我的修改」页：新增、编辑、删除入口与推送逐项与功能权限表相符……（AC#2、AC#8）」对只读成员、审核者、编辑者、合并者与管理员逐个核对实体页的新增、行上的编辑与删除、只读说明，以及「我的修改」页的推送：没有编辑权的审核者与只读成员推送保留、可聚焦、`aria-disabled` 并读出「你在工作台是〈角色〉，没有编辑权」，有编辑权的三个角色保存一条修改后推送可用；全部按功能权限表（`spaceFeatureState`）推出预期。「自定义成员（查看、评论、合并权）：……（AC#2）」补了「我的修改」页推送停用的核对；侧栏、分支菜单与变更请求页的入口沿用原有用例。按 D-30 只在 React 上验收，`react` 与 `react-en` 项目全部通过。
-- AC#6 ✅：浏览器层 `rx-admin-template/packages/collaboration/e2e/shell/space-access-declaration.spec.ts`（`@bilingual`）。默认模板的自定义页面与 `spaceAccess` 是编译期常量，全栈用例服务构建好的产物，所以 React 另有用例构建 `rx-admin-template-react:build-e2e`（`vite build --mode e2e`，产物 `dist/apps/rx-admin-template-react-e2e`，全栈用例托管它）：只在这次构建里把 `space-pages.ts` 与 `app-config.ts` 换成 `apps/react/src/e2e-fixture/` 下的夹具，夹具由用例写进 localStorage 的开关打开——登记一个自定义页面（`/fixture-report`，菜单标识 `space-fixture-report`），并为实体菜单「里程碑」（`planning/Milestone`）与这个页面各声明 `requires: ["merge"]`；开关没打开时与正式产物相同，正式构建不含夹具（`example-bundle-audit` 在正式产物里查夹具的开关键）。五个角色各一条：合并者与管理员看到两个菜单项、直达两处都打开页面；只读成员、审核者、编辑者两项都不出现，直达时地址不变、无权访问页 `data-reason=missing-permission`、`data-required-role=merger`、`data-current-role` 为本人角色并写明需要合并者；从账号菜单进本机库子树，「里程碑」的菜单与实体页（含新增入口）照常。登记进工作台的自定义页面只在站点根下（技术笔记「自定义页面进入工作台」），本机库子树里没有它的路由，所以子树一侧核对的是实体菜单与实体页。另两条把声明换成指向不存在的实体、六项之外的权限名：应用启动即抛错，消息指出 `spaceAccess["planning/NotAnEntity"]` 与 `spaceAccess["space-fixture-report"].requires`，登录页不渲染。三端声明不一致时契约测试失败、README 的「不是数据隔离」说明沿用单测层与文档证据（`space-features.spec.ts` 及负例夹具、三端 README）。按 D-30 只在 React 上验收：GitHub Actions `admin-react-e2e.yml` 运行 47662019192，`react` 与 `react-en` 两个项目全部通过；Angular 与 Vue 的夹具与补验登记在 future-requirements。
+- AC#6 ✅：浏览器层 `rx-admin-template/apps/fullstack-e2e/e2e/shell/space-access-declaration.spec.ts`（`@bilingual`）。默认模板的自定义页面与 `spaceAccess` 是编译期常量，全栈用例服务构建好的产物，所以 React 另有用例构建 `rx-admin-template-react:build-e2e`（`vite build --mode e2e`，产物 `dist/apps/rx-admin-template-react-e2e`，全栈用例托管它）：只在这次构建里把 `space-pages.ts` 与 `app-config.ts` 换成 `apps/react/src/e2e-fixture/` 下的夹具，夹具由用例写进 localStorage 的开关打开——登记一个自定义页面（`/fixture-report`，菜单标识 `space-fixture-report`），并为实体菜单「里程碑」（`planning/Milestone`）与这个页面各声明 `requires: ["merge"]`；开关没打开时与正式产物相同，正式构建不含夹具（`example-bundle-audit` 在正式产物里查夹具的开关键）。五个角色各一条：合并者与管理员看到两个菜单项、直达两处都打开页面；只读成员、审核者、编辑者两项都不出现，直达时地址不变、无权访问页 `data-reason=missing-permission`、`data-required-role=merger`、`data-current-role` 为本人角色并写明需要合并者；从账号菜单进本机库子树，「里程碑」的菜单与实体页（含新增入口）照常。登记进工作台的自定义页面只在站点根下（技术笔记「自定义页面进入工作台」），本机库子树里没有它的路由，所以子树一侧核对的是实体菜单与实体页。另两条把声明换成指向不存在的实体、六项之外的权限名：应用启动即抛错，消息指出 `spaceAccess["planning/NotAnEntity"]` 与 `spaceAccess["space-fixture-report"].requires`，登录页不渲染。三端声明不一致时契约测试失败、README 的「不是数据隔离」说明沿用单测层与文档证据（`space-features.spec.ts` 及负例夹具、三端 README）。按 D-30 只在 React 上验收：GitHub Actions `admin-react-e2e.yml` 运行 47662019192，`react` 与 `react-en` 两个项目全部通过；Angular 与 Vue 的夹具与补验登记在 future-requirements。
 - AC#8 ✅：按 D-30 只在 React 上验收：同一份用例带 `@bilingual`，在 `react` 与 `react-en` 两个项目全部通过；「我的修改」页的入口随 AC#2 对五个预设角色与自定义成员都已核对。Angular 与 Vue 的补验登记在 future-requirements。
 - 说明：用例里按角色循环生成的标题在逐条结果里共用同一行号，结果表只能区分最后一个角色；该次运行没有任何 role-visibility 或 role-bypass 的失败记录，因此视为各角色实例均通过，复验时请按角色单独确认。
 - 全部 AC ✅；硬依赖 ADMIN-US-229 尚未 Done，故事标 In Review，229 Done 之后改 Done。
@@ -102,7 +102,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `apps/`、`packages/collaboration/` 开头的相对产品根 `rx-admin-template/`；以 `packages/rx` 开头的是仓库根的平台包。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `apps/`、`packages/rx-collaboration/` 开头的相对产品根 `rx-admin-template/`；以 `packages/rx` 开头的是仓库根的平台包。
 
 **功能权限表**
 
@@ -181,7 +181,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 **用例**
 
 - 浏览器用例放 ADMIN-US-225 的三端外壳用例目录，用它的五个角色账号；自定义权限成员由用例以管理员会话调用改角色命令临时生成。负例用它的绕过界面助手：断言 403 与错误码 `forbidden`，并比对命令前后经读取投影读到的工作台状态。
-- `packages/collaboration/e2e/collaboration.spec.ts` 的「六项权限独立生效，指定审核人与并行人数门槛不能绕过」是 ADMIN-US-203 AC#7 的现有证据：按权限逐项显隐的部分迁到本故事的多账号用例，指定审核人与人数门槛的部分原样保留。
+- `apps/fullstack-e2e/e2e/collaboration.spec.ts` 的「六项权限独立生效，指定审核人与并行人数门槛不能绕过」是 ADMIN-US-203 AC#7 的现有证据：按权限逐项显隐的部分迁到本故事的多账号用例，指定审核人与人数门槛的部分原样保留。
 
 **需在 ADMIN-US-226 验证**
 
@@ -189,19 +189,19 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（新增）—— 功能权限表（不带适用空间，含「设置」组四行）、判定纯函数、菜单过滤函数、所需权限声明的校验
-- `rx-admin-template/packages/collaboration/src/space-features.spec.ts`（新增）—— 判定与过滤的单测；登记完整性与「不再读成员列表」的源码扫描及负例夹具；三端 `spaceAccess` 声明逐项相同的检查及负例夹具
-- `rx-admin-template/packages/collaboration/src/server/space-features.contract.spec.ts`（新增）—— 表与引擎授权的 32 种权限组合矩阵比对
-- `rx-admin-template/packages/collaboration/src/client/space-unavailable.ts`（由 ADMIN-US-237 新增）—— 不可进入页增加缺权限与授权未知两种原因
-- `rx-admin-template/packages/collaboration/src/client/space-directory.ts`（由 ADMIN-US-237 新增）—— 路由清单的每一项增加功能键；增加应用层自定义页面的登记口
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `has()` 改为按功能判定
-- `rx-admin-template/packages/collaboration/src/client/chrome.ts` —— `canManage()` 下线
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `permits()` 去掉读成员列表的分支
-- `rx-admin-template/packages/collaboration/src/client/mount.ts`、`workspace-view.ts`、`history-view.ts` —— `controller.permits('edit')` 改为按功能判定；`workspace-view.ts` 里 ADMIN-US-239 的「从本机数据导入…」入口改查表
+- `packages/rx-collaboration/src/space-features.ts`（新增）—— 功能权限表（不带适用空间，含「设置」组四行）、判定纯函数、菜单过滤函数、所需权限声明的校验
+- `packages/rx-collaboration/src/space-features.spec.ts`（新增）—— 判定与过滤的单测；登记完整性与「不再读成员列表」的源码扫描及负例夹具；三端 `spaceAccess` 声明逐项相同的检查及负例夹具
+- `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（新增）—— 表与引擎授权的 32 种权限组合矩阵比对
+- `packages/rx-collaboration/src/client/space-unavailable.ts`（由 ADMIN-US-237 新增）—— 不可进入页增加缺权限与授权未知两种原因
+- `packages/rx-collaboration/src/client/space-directory.ts`（由 ADMIN-US-237 新增）—— 路由清单的每一项增加功能键；增加应用层自定义页面的登记口
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `has()` 改为按功能判定
+- `packages/rx-collaboration/src/client/chrome.ts` —— `canManage()` 下线
+- `packages/rx-collaboration/src/client/controller.ts` —— `permits()` 去掉读成员列表的分支
+- `packages/rx-collaboration/src/client/mount.ts`、`workspace-view.ts`、`history-view.ts` —— `controller.permits('edit')` 改为按功能判定；`workspace-view.ts` 里 ADMIN-US-239 的「从本机数据导入…」入口改查表
 - `rx-admin-template/apps/react/src/app/pages/entity-list-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/entity-list-page.ts`、`rx-admin-template/apps/vue/src/app/pages/entity-list-page.vue` —— ADMIN-US-238 的只读说明改读按功能判定的键（「写数据」行）
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（由 ADMIN-US-227 新增）—— 推送的权限判定改查功能权限表
-- `rx-admin-template/packages/collaboration/src/index.ts` —— 导出表、判定、过滤函数与契约断言
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 无权访问页与各原因的中英文词条
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（由 ADMIN-US-227 新增）—— 推送的权限判定改查功能权限表
+- `packages/rx-collaboration/src/index.ts` —— 导出表、判定、过滤函数与契约断言
+- `packages/rx-collaboration/src/messages.ts` —— 无权访问页与各原因的中英文词条
 - `rx-admin-template/apps/react/src/app/shell/workbench-menu.tsx`、`rx-admin-template/apps/angular/src/app/shell/workbench-menu.ts`、`rx-admin-template/apps/vue/src/app/shell/workbench-menu.ts` —— 工作台菜单（含「设置」组）经过滤函数再交给外壳
 - `rx-admin-template/apps/react/src/app/shell/workbench-menu.spec.tsx`、`rx-admin-template/apps/angular/src/app/shell/workbench-menu.spec.ts`、`rx-admin-template/apps/vue/src/app/shell/workbench-menu.spec.ts` —— 三端同一份菜单标识契约断言
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 绑定增加按功能判定的键；各新增一个路由的门组件及其单测（新增）
@@ -212,12 +212,12 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 - `rx-admin-template/apps/react/src/app/space-pages.ts`、`rx-admin-template/apps/angular/src/app/space-pages.ts`、`rx-admin-template/apps/vue/src/app/space-pages.ts`（新增）—— 登记进工作台的自定义页面清单，默认模板为空，路由清单与启动期校验都从它取
 - `rx-admin-template/apps/react/README.md`、`rx-admin-template/apps/angular/README.md`、`rx-admin-template/apps/vue/README.md` —— 声明所需权限的步骤与「不是数据隔离」的说明
 - `rx-admin-template/requirements/plans/custom-pages-navigation.md` —— 页面扩展指南增加声明所需权限的一步
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 「六项权限独立生效…」里按权限逐项显隐的部分迁出
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 六个账号的按角色显隐用例与绕过界面负例（新增）
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 「六项权限独立生效…」里按权限逐项显隐的部分迁出
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 六个账号的按角色显隐用例与绕过界面负例（新增）
 - `rx-admin-template/apps/react/src/e2e-fixture/`（新增）、`rx-admin-template/apps/react/vite.config.mts`、`rx-admin-template/apps/react/project.json` —— 用例构建 `build-e2e` 与它换进来的夹具（登记的自定义页面与所需权限声明，localStorage 开关）
-- `rx-admin-template/apps/fullstack-e2e/project.json`、`rx-admin-template/packages/collaboration/scripts/browser-server.mjs` —— 全栈用例改为构建并托管 React 的用例构建
+- `rx-admin-template/apps/fullstack-e2e/project.json`、`packages/rx-collaboration/scripts/browser-server.mjs` —— 全栈用例改为构建并托管 React 的用例构建
 - `rx-admin-template/scripts/audit-example-bundle.mjs` —— 正式产物里不得出现夹具的开关键
-- `rx-admin-template/packages/collaboration/e2e/shell/space-access-declaration.spec.ts`（新增）—— AC#6 的浏览器用例
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/space-access-declaration.spec.ts`（新增）—— AC#6 的浏览器用例
 
 ## References
 

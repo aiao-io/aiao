@@ -4,7 +4,7 @@ import {
   spaceRoutes,
   workbenchHome,
   workbenchPath
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { act, cleanup, render } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';

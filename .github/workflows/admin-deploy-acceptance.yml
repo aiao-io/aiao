@@ -82,9 +82,9 @@ jobs:
           acceptance="$GITHUB_WORKSPACE/rx-admin-template/deploy/local/.state/acceptance"
           mkdir -p "$acceptance"
           BENCH_LABEL='admin-deploy-acceptance' BENCH_OUT="$acceptance/benchmark-growth-$(date -u +%Y%m%dT%H%M%S).json" \
-            pnpm exec nx run admin-collaboration:benchmark-growth --output-style=stream
+            pnpm exec nx run rx-collaboration:benchmark-growth --output-style=stream
           BENCH_OUT="$acceptance/benchmark-edge-$(date -u +%Y%m%dT%H%M%S).json" \
-            pnpm exec nx run admin-collaboration:benchmark-edge --output-style=stream
+            pnpm exec nx run rx-collaboration:benchmark-edge --output-style=stream
       - name: 10 backup-drill
         if: ${{ !cancelled() }}
         run: pnpm exec nx run rx-admin-template:backup-drill --output-style=stream
@@ -106,7 +106,7 @@ jobs:
         with:
           name: deploy-acceptance-e2e
           path: |
-            rx-admin-template/packages/collaboration/test-results
+            rx-admin-template/apps/fullstack-e2e/test-results
             rx-admin-template/deploy/local/.state/acceptance
             rx-admin-template/deploy/local/.state/acceptance.jsonl
             rx-admin-template/deploy/local/.state/deployments.jsonl

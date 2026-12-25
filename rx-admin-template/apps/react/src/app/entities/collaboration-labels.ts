@@ -1,4 +1,4 @@
-import type { CollaborationLabels } from '@rx-admin-template/collaboration';
+import type { CollaborationLabels } from '@aiao/rx-collaboration';
 
 /**
  * 协作编辑器里各实体的标签：沿用协作界面一直使用的简短标签（中文原文，由协作词条表翻译）。planning 夹具注册即进工作台

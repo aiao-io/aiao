@@ -375,6 +375,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   `[{"runner":["self-hosted","macOS","X64"],"docker":true,"jobs":1},{"runner":["self-hosted","macOS","ARM64"],"docker":false,"jobs":3}]`。
   有 Docker 的池领最长的管理台分片，没有 Docker 的池领 angular / vue / react 的 e2e，每个池最多领 `jobs` 个；其余照旧用 GitHub 托管机器。
   - 只有本仓库自己的 PR 会用，fork、Dependabot 与 main 都不用。
+  - Mac 拉代码失败时，自己隔 2 分钟再试一次；再失败才判红。
   - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
   - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
 
@@ -557,7 +558,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 
 ```sh
 pnpm install          # 触发 preinstall（wa-sqlite integrity + 版本校验）+ check-workspace
-pnpm test-packages    # 跑 packages/* 的 lint/typecheck/test/test-memory/test-browser/build/e2e
+pnpm test-packages    # 跑 packages/* 的 lint/typecheck/test/test-memory/test-browser/build/e2e，不含不发布的 rx-collaboration（CI 单独分配）
 ```
 
 如果你想 **提交**，按 `pnpm commit` 走 czg 交互式流程，husky 的 `commit-msg` / `pre-push` 会调 `commit-lint.mjs`，但只在 `NEED_CHECK_COMMIT_BRANCH_NAMES` 列出的分支上校验（当前为空）；落 main 的文案由 CI 校验 PR 标题。

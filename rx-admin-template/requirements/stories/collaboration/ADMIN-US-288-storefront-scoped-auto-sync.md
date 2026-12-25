@@ -71,7 +71,7 @@ capabilities: [rx:US-033, rx:US-034]
   - AC#5：「一轮进行中先后来了实时通知与联网恢复：补跑一轮完整同步，会话离线时先重连（AC#5）」（改动之前补跑只带实时通知，会话不重连，这条失败）；`auto-sync.spec.ts` 的「同一时刻只跑一轮：进行中的请求合成一轮补跑，补跑带上期间的全部时机（ADMIN-US-288 AC#5）」「补跑只合并了本机改动：请求购物车范围；还合并了别的时机：请求完整范围（AC#5）」「补跑之前浏览器离线了：不跑这一轮，记下离线；联网恢复另起一轮」。
   - AC#6：「加入一件商品、紧接着在线结算：结算那一轮完整同步、先推上购物车再提交；去抖到点时没有可推的改动，这一轮不发同步请求（AC#6）」。
   - AC#7：「购物车这一轮里被服务端按记录拒绝的改动照常给一句写明是哪一件、什么原因的提示（AC#7）」。
-- AC#8（✅，集成）：[请求预算](../../../packages/collaboration/src/server/storefront-cart.integration.spec.ts)在临时数据库执行真实日志同步，覆盖 0、1、3 个可读工作台。[浏览器用例](../../../packages/collaboration/e2e/storefront/checkout.spec.ts)以普通用户和工作台编辑者分别登录、加购、结算，核对实际请求、同步触发原因和最终状态。
+- AC#8（✅，集成）：[请求预算](../../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)在临时数据库执行真实日志同步，覆盖 0、1、3 个可读工作台。[浏览器用例](../../../apps/fullstack-e2e/e2e/storefront/checkout.spec.ts)以普通用户和工作台编辑者分别登录、加购、结算，核对实际请求、同步触发原因和最终状态。
 - 回归：`auto-sync.spec.ts` 的「同一时刻只跑一轮：进行中的请求合成一轮补跑，补跑带上期间的全部时机（ADMIN-US-288 AC#5）」按 AC#5 改写：旧断言（补跑只带第一个时机）固定的正是丢时机的缺陷，283、285、286 的验收证据都没有引用它。ADMIN-US-283、ADMIN-US-285、ADMIN-US-286 其余的单元用例断言不变、照常通过（`pnpm nx run rx-admin-template-storefront:test`）；`auto-sync.spec.ts` 的「本机改动去抖：连续的改动合成一轮」仍是 ADMIN-US-285 AC#2 的证据。结算那一轮「先推上购物车、再提交订单」的先后由 ADMIN-US-285 AC#4 的「一轮先拉取购物车（平台按编辑时刻取舍本机还没推上去的改动），再推送购物车、提交待提交的下单，最后拉取个人分区」固定，AC#6 的用例另断言了这一先后。用户端的全栈用例（`storefront`、`storefront-en`、`fullflow-*`）在本故事的 PR CI 上复跑。
 
 ## 技术笔记
@@ -90,8 +90,8 @@ capabilities: [rx:US-033, rx:US-034]
 - `rx-admin-template/apps/storefront/src/app/sync/auto-sync.ts` — 时机合并、范围请求、按范围更新状态
 - `rx-admin-template/apps/storefront/src/app/storefront.ts` — 一轮按范围执行：购物车这一轮、完整一轮，开始时现查待提交操作与可推改动
 - 单元用例在同目录的 `auto-sync.spec.ts`、`storefront.spec.ts`
-- `rx-admin-template/packages/collaboration/src/server/storefront-device.testing.ts` — 网关按调用的先后记下函数名（可选）
-- `rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts` — 请求预算（AC#8）
+- `packages/rx-collaboration/src/server/storefront-device.testing.ts` — 网关按调用的先后记下函数名（可选）
+- `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — 请求预算（AC#8）
 
 ## References
 

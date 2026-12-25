@@ -222,7 +222,7 @@ const reopenUpgraded = async (dbName: string) => {
 /**
  * ADMIN-US-246 步骤一的开工验证：**启用了版本能力**的既有库补建新实体表之后，切分支、导入、放弃修改与挂上已有的可写检出位
  * 是否照常（产品工作台副本的本地后端就是 sqlite-wasm 主线程 + IndexedDB）。协作包里同一组验证跑在 PGlite 上
- * （`rx-admin-template/packages/collaboration/src/client/schema-upgrade.spec.ts`）。
+ * （`packages/rx-collaboration/src/client/schema-upgrade.spec.ts`）。
  */
 describe('启用了版本能力的既有库补建新实体表之后', () => {
   afterEach(async () => {

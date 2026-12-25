@@ -41,8 +41,8 @@
 
 ## 验收入口
 
-- [Dashboard 共享浏览器场景](../../packages/collaboration/e2e/app/dashboard.spec.ts)：桌面／移动菜单、刷新深链、页签、面包屑、命令面板、返回实体与备份。
-- [搜索分页偏好共享浏览器场景](../../packages/collaboration/e2e/app/admin-shell.spec.ts)：即时生效、应用前缀、刷新、恢复默认与再次刷新。
+- [Dashboard 共享浏览器场景](../../apps/fullstack-e2e/e2e/app/dashboard.spec.ts)：桌面／移动菜单、刷新深链、页签、面包屑、命令面板、返回实体与备份。
+- [搜索分页偏好共享浏览器场景](../../apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)：即时生效、应用前缀、刷新、恢复默认与再次刷新。
 - [应用配置测试](../../apps/react/src/app/app-config.spec.ts)：默认标识与自定义标识的存储隔离。
 - [三端执行记录](nexus-dashboard-verification.md) 与 [国际化 AC 记录](client-i18n-verification.md)：具体运行结果及证据边界。
 

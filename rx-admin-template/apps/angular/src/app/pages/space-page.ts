@@ -1,14 +1,14 @@
 import type { AiaoRx } from '@aiao/rx';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
-import { NavigationEnd, Router } from '@angular/router';
 import {
   bindWorkbenchRecordSource,
   defaultSyncWorkbench,
   mountCollaboration,
   SpaceRouteBridge,
   type WorkbenchEntityVisibility
-} from '@rx-admin-template/collaboration';
-import { authSession, spaceRouteOf } from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration';
+import { authSession, spaceRouteOf } from '@aiao/rx-collaboration/auth';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { collaborationLabels } from '../entities/collaboration-labels';
 import { WORKBENCH_NAMESPACES } from '../entities/entity-registry';

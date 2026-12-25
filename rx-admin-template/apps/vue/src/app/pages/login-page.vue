@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { carriesInvitation, mountLogin, redirectTarget } from '@rx-admin-template/collaboration/auth';
+import { carriesInvitation, mountLogin, redirectTarget } from '@aiao/rx-collaboration/auth';
 import { onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { returnTo } from '../shell/auth-gate';

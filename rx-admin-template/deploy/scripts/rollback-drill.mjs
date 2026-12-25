@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
-import { workspaceTables } from '../../packages/collaboration/scripts/e2e-fixtures.mjs';
+import { workspaceTables } from '../../../packages/rx-collaboration/scripts/e2e-fixtures.mjs';
 import { adminClient, readerFor, signIn, taskCommit, teamCommand } from './lib/clients.mjs';
 import { smokeOutcome } from './lib/e2e-run.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
@@ -54,8 +54,9 @@ async function main() {
   const workspace = { teamId: `rollback-${Date.now()}`, appId: 'assets', name: `回滚演练-${randomUUID().slice(0, 6)}` };
   const email = `rollback-${randomUUID()}@example.test`;
   const auth = adminClient(secrets).auth.admin;
-  const { CollaborationRepository } = await import('../../packages/collaboration/dist/server/server/repository.js');
-  const { parseSchemaManifest } = await import('../../packages/collaboration/dist/server/schema.js');
+  const { CollaborationRepository } =
+    await import('../../../packages/rx-collaboration/dist/server/server/repository.js');
+  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/server/schema.js');
   const schema = parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
   const result = { kind: 'rollback-drill', at: new Date().toISOString(), releaseA, workspace: workspace.teamId };
   let accountId;

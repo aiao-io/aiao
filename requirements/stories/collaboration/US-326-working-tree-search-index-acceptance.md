@@ -24,7 +24,7 @@ admission: pending
 
 ## 价值待证
 
-Admin 已经在用这个组合：[ADMIN-US-247](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)（工作台的搜索、概览与命令面板）已交付，三端的工作台库在启用提交能力的同时装着 `aiaoRxPluginSearch`（`rx-admin-template/apps/*/src/app/rx/team-database.ts`），它的 AC#2 由浏览器用例 `rx-admin-template/packages/collaboration/e2e/shell/search-dashboard.spec.ts` 守着保存、放弃、拉取、更新分支与切分支之后的搜索结果。
+Admin 已经在用这个组合：[ADMIN-US-247](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)（工作台的搜索、概览与命令面板）已交付，三端的工作台库在启用提交能力的同时装着 `aiaoRxPluginSearch`（`rx-admin-template/apps/*/src/app/rx/team-database.ts`），它的 AC#2 由浏览器用例 `rx-admin-template/apps/fullstack-e2e/e2e/shell/search-dashboard.spec.ts` 守着保存、放弃、拉取、更新分支与切分支之后的搜索结果。
 
 没有记录在案的失败，所以仍留在立项池（[CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)）。本故事要补的是平台自己的回归：今天这个组合只有 Admin 的用例在守，覆盖 sqlite-wasm 主线程 + IndexedDB 一种后端；`rx-plugin-search` 或 `rx-plugin-working-tree` 的改动在平台的套件里看不出对它的影响，PGlite 一侧没有任何证据。
 
@@ -38,7 +38,7 @@ Admin 已经在用这个组合：[ADMIN-US-247](../../../rx-admin-template/requi
 
 ## Admin 的实测（V8）
 
-sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与验证夹具自带的活动索引插件（`rx-admin-template/packages/collaboration/e2e/validation/page/v8.ts`）：
+sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与验证夹具自带的活动索引插件（`rx-admin-template/apps/fullstack-e2e/e2e/validation/page/v8.ts`）：
 
 - 切分支、导入、放弃修改、恢复历史版本之后共 12 次搜索，都与当前分支的数据逐条一致。
 - 活动索引建得上，按分支查询的最近活动都只属于当前分支（ADMIN-US-226 把这一半记为另记结论，不计入判定）。

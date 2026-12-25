@@ -88,9 +88,9 @@ INVEST 检查清单:
 
 - AC#1、AC#5：`packages/rx-adapter-supabase/src/__tests__/merge-reconcile.spec.ts`「写入带回读取与条件写入的协商（US-044、US-247）」与「mergeChanges 带回读取（US-044）、做条件写入（US-247）」。`pnpm nx run rx-adapter-supabase:test`。
 - AC#2、AC#3：`packages/rx-plugin-sync/src/__tests__/SyncManager.orchestration.spec.ts`「推送请求里带回的读取（US-044）」；`bucketed-pull.spec.ts`「推送请求里刚带回同一段：直接用它落库，不再请求，也不记整库读取的时刻」；`push-repository.spec.ts`「条件推送（US-247）」里「写入带着本机游标与条件；回执照常落库，带回的那一段暂存给紧接着的拉取」。`pnpm nx test rx-plugin-sync`。
-- AC#4（真实 SQL）：`rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts`「写入带回的读取从游标起：游标之后另一台设备的改动在那一页里（p_conditional = false，US-044）」。`pnpm nx run admin-collaboration:test-integration`。
+- AC#4（真实 SQL）：`packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`「写入带回的读取从游标起：游标之后另一台设备的改动在那一页里（p_conditional = false，US-044）」。`pnpm nx run rx-collaboration:test-integration`。
 - AC#6：`packages/rx-adapter-supabase/src/__tests__/supabase-sql-security-regressions.sql` 的匿名同步协议用例（`anon-sync-protocol`，拒绝清单含 `rx_mutations_reconcile`，核对 `anon-protocol-reconcile` 一行未写）。`pnpm nx run rx-adapter-supabase:sql-security-regressions`。
-- AC#7：同一集成文件「有 %i 个可读工作台的账号：条件推送的一轮只有一个请求…（US-247）」；全栈 `rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`「同步请求预算」。
+- AC#7：同一集成文件「有 %i 个可读工作台的账号：条件推送的一轮只有一个请求…（US-247）」；全栈 `rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」。
 
 带日期的运行结果见[验收记录](../adapter/US-247-evidence.md)。
 
@@ -107,7 +107,7 @@ INVEST 检查清单:
 - `packages/rx/src/rx-adapter.ts` — `RemoteMergeOptions.reconcile`、`RemoteMergeResult.reconcile`、`supportsMergeReconcile`
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts`、`bucket-exchange.ts` — 协商、调用与应答校验（`parseMergeAndRead`）
 - `packages/rx-plugin-sync/src/push-repository.ts`、`SyncManager.ts`、`bucket-exchange.ts` — 带上读取范围、暂存与取用
-- `rx-admin-template/supabase/install-baseline.json` — Admin 安装集登记新函数
+- `packages/rx-collaboration/supabase/install-baseline.json` — Admin 安装集登记新函数
 - `rx-admin-template/apps/storefront/src/app/storefront.ts` 与请求预算用例
 
 ## References

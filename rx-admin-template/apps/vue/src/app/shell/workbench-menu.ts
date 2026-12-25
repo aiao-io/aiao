@@ -1,4 +1,14 @@
 import type { MenuNode } from '@aiao/rx-admin';
+import {
+  deliveredSpaceRoutes,
+  filterSpaceMenu,
+  spaceEntityMenuPrefix,
+  spaceMenuGroupLabels,
+  spaceRoutes,
+  workbenchPath,
+  type SpaceGrants,
+  type SpaceMenuGroup
+} from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
 import {
   Bell,
@@ -23,16 +33,6 @@ import {
   Users,
   Wrench
 } from '@lucide/vue';
-import {
-  deliveredSpaceRoutes,
-  filterSpaceMenu,
-  spaceEntityMenuPrefix,
-  spaceMenuGroupLabels,
-  spaceRoutes,
-  workbenchPath,
-  type SpaceGrants,
-  type SpaceMenuGroup
-} from '@rx-admin-template/collaboration/auth';
 import type { Component as AdminIcon } from 'vue';
 import { entityDisplayName } from '../entities/entity-labels';
 import { visibleEntityEntries } from '../entities/entity-registry';

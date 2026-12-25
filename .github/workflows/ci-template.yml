@@ -470,9 +470,8 @@ jobs:
           # dev-rx-electron-e2e 是唯一的桌面 e2e（tauri 的 smoke target 刻意不叫
           # e2e，只进发布链路），非桌面 PR 时被 DESKTOP_CHANGED 过滤掉 —— 它的
           # dependsOn 里有 electron-builder 打包，是 e2e 矩阵里最贵的条目。
-          # admin-collaboration 用产品专属的一次性栈，由 rx-admin-template-fullstack-e2e 覆盖。
           E2E_MATRIX=$(node scripts/ci/plan-e2e-jobs.mjs \
-            --local="$(jq -r 'map(select(. != "admin-collaboration")) | join(",")' <<<"$E2E_JSON")" \
+            --local="$(jq -r 'join(",")' <<<"$E2E_JSON")" \
             --remote="$(jq -r 'join(",")' <<<"$E2E_REMOTE_JSON")" \
             --admin-scope="$ADMIN_SCOPE" \
             --mac-pools="$MAC_POOLS" \
@@ -947,7 +946,7 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # test-integration：要 Docker 的集成用例。目前只有 admin-collaboration 有这个 target：每个 *.integration.spec.ts
+  # test-integration：要 Docker 的集成用例。目前只有 rx-collaboration 有这个 target：每个 *.integration.spec.ts
   # 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与产品迁移；命令契约用例另起 PgBouncer 与加载
   # Edge Function 产物的 supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
   # 协作包的 vitest.config 把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
@@ -1024,10 +1023,23 @@ jobs:
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:
+      # 自有 Mac 有时几分钟连不上 github.com（run 51668181862：checkout 自带的 3 次重试在 4 分钟内全失败，用例没跑就判红），
+      # 所以第一次失败先不判红，隔 2 分钟再拉一次；再失败才算失败。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         with:
           filter: tree:0
           persist-credentials: ${{ runner.environment != 'self-hosted' }}
+      - name: Wait before retrying checkout (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && steps.checkout.outcome == 'failure' }}
+        run: sleep 120
+      - name: Retry checkout (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+          persist-credentials: false
       - uses: ./.github/actions/setup-workspace
         with:
           free-disk: 'true'
@@ -1195,6 +1207,22 @@ jobs:
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
           pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
 
+      # 失败那一刻的页面内容打进日志，不下载报告也能看出停在哪一屏；内容与报告里的 error-context.md 相同。
+      # 行首加 `| `：页面文字里碰巧有 `::` 开头的行，不会被当成工作流命令。
+      - name: Print page snapshots of failed admin E2E tests
+        if: ${{ failure() && matrix.playwrightProject != '' }}
+        working-directory: rx-admin-template/apps/fullstack-e2e
+        run: |
+          [ -d test-results ] || exit 0
+          printed=0
+          while IFS= read -r file; do
+            [ "$printed" -lt 5 ] || break
+            printed=$((printed + 1))
+            echo "::group::$file"
+            awk '/^# Test source/ || lines == 300 { exit } lines || /^# Page snapshot/ { lines++; print "| " $0 }' "$file"
+            echo '::endgroup::'
+          done < <(find test-results -name error-context.md | sort)
+
       # 只列出来，不影响红绿：脚本跑不起来（代码没拉下来、依赖没装上）时也写一句，不判红。
       - name: List tests that passed only on retry
         if: ${{ !cancelled() }}
@@ -1249,7 +1277,7 @@ jobs:
           paths=("test-output/*-e2e/**")
           for project in "${projects[@]}"; do
             if [[ "$project" == rx-admin-template-fullstack-e2e ]]; then
-              paths+=("rx-admin-template/packages/collaboration/test-results/**" "rx-admin-template/packages/collaboration/playwright-report/**")
+              paths+=("rx-admin-template/apps/fullstack-e2e/test-results/**" "rx-admin-template/apps/fullstack-e2e/playwright-report/**")
               continue
             fi
             root=$(pnpm exec nx show project "$project" --json | jq -er '.root')
@@ -1428,6 +1456,7 @@ jobs:
   #   headless-consumer   四个模型包 /headless 构建产物的工作区外消费验证（US-403）：exports 目标与 .d.ts 存在、
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
   #                       再用 PGlite 适配器的构建产物，在 Vite 开发与生产两种模式下于 chromium 里打开 OPFS 库、写入并重连读回。
+  #                       同一目标还用 esbuild 打包 rx-model 的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
   #
   # 后五个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
   extras:
@@ -1818,7 +1847,7 @@ jobs:
           for key in $keys; do
             reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
           done
-          node rx-admin-template/packages/collaboration/scripts/framework-parity.mjs "${reports[@]}"
+          node packages/rx-collaboration/scripts/framework-parity.mjs "${reports[@]}"
 
       # 前面的断言与三端比对都通过才留。内容与基线写在名字里，main 按名字查（scripts/ci/verified-e2e.mjs），文件本身不读。
       - name: Record the verified content

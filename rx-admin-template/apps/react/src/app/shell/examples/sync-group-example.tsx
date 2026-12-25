@@ -8,13 +8,13 @@
  * 本文件不被任何路由或根组件引用，因此不进生产包；要替换内置同步组时，把它放进 `AdminLayout` 的 `headerEnd`、排在账号菜单之前。
  */
 import { useAdminStore } from '@aiao/rx-admin-react';
-import { useI18n } from '@aiao/rx-i18n-react';
 import {
   showsSyncRoundResult,
   syncActionReason,
   type SyncAction,
   type SyncDisabledReason
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
+import { useI18n } from '@aiao/rx-i18n-react';
 import { CloudDownload, CloudUpload, RefreshCw, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useSyncWorkbench } from '../sync-workbench';

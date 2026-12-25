@@ -54,7 +54,7 @@ AC#1、#3、#5 的批准有效性随工作台的保留批准开关决定。开�
 | 11  | 已有批准人被移除或收回审核权                          | 刷新或直接调用合并                            | 批准立即失效，恢复权限后也须重新批准；遗留要求修改仍待显式解除                           | ✅   |
 | 12  | 三端面对相同候选及多人意见                            | 对照摘要、失效历史和合并条件                  | 按 C05 得出相同结果；未解决冲突、检查未通过或过期候选不能接受批准                        | ✅   |
 
-验收证据：engine 覆盖候选绑定、无候选时按来源要求修改、相反审核意见独立聚合、审核者仅解除自己的阻塞、幂等修订号、撤权后批准失效、免审批与显式撤销；三端浏览器覆盖无候选禁止批准、要求修改阻塞、恢复草稿重新审批、顺序/并行人数门槛和审核/合并权限分离。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：engine 覆盖候选绑定、无候选时按来源要求修改、相反审核意见独立聚合、审核者仅解除自己的阻塞、幂等修订号、撤权后批准失效、免审批与显式撤销；三端浏览器覆盖无候选禁止批准、要求修改阻塞、恢复草稿重新审批、顺序/并行人数门槛和审核/合并权限分离。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -62,9 +62,9 @@ AC#1、#3、#5 的批准有效性随工作台的保留批准开关决定。开�
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`rx-admin-template/packages/collaboration/src/server/governance.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`packages/rx-collaboration/src/server/governance.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

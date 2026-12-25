@@ -34,7 +34,7 @@ INVEST 检查清单:
 ## 现状
 
 1. **作用域只能来自行属性。** US-029 的声明要求 `access.scope.property` 指向实体上已声明、`string` / `uuid`、不可空的普通属性，行的作用域键 = `prefix` + 属性值；不满足在配置期报错，引擎不自动补列。
-2. **Admin 团队库整库属于一个团队。** 团队库按 [`teamDatabaseName()`](../../../rx-admin-template/packages/collaboration/src/client/team-database.ts) 的「用户 × 团队 × 应用」分库，实体是应用业务实体的克隆（资产分类、资产、维护记录），没有团队列；给它们加列会进入协作的 schema 清单与三端默认表格。
+2. **Admin 团队库整库属于一个团队。** 团队库按 [`teamDatabaseName()`](../../../packages/rx-collaboration/src/client/team-database.ts) 的「用户 × 团队 × 应用」分库，实体是应用业务实体的克隆（资产分类、资产、维护记录），没有团队列；给它们加列会进入协作的 schema 清单与三端默认表格。
 3. **于是 Admin 手写了权限显隐。** 团队任务编辑用的三端 `EntityList` 只收命名空间、实体名与未保存回调，资产实体没有声明 `permissions` / `access`，每一行都可编辑；真正的拦截是「打开任务要求是作者且有 `edit`」与服务端上传时的校验，协作界面另按内存里的成员列表判 `hasPermission()`（旧的 `workspace-view.ts`，已随共享工作台改版下线），离线没有可用的权限记录。
 
 ## 范围边界

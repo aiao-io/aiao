@@ -22,9 +22,9 @@ capabilities: []
 ## 背景
 
 - 交付阶段：阶段 0，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。承接的旧验收：无。旧 AC 的逐行对照表与保留 AC 的用例清单归 [ADMIN-US-269](ADMIN-US-269-ac-continuity-table-evidence-check.md)：两者的评审对象与关闭条件不同，对照表要随新故事的 AC 演进反复更新，不挡阶段 1 在本基座上写用例。
-- 现状是两套浏览器用例，各缺一半。三端应用用例（`apps/react-e2e/src/` 的 11 个用例文件，`apps/angular-e2e/e2e.config.ts` 与 `apps/vue-e2e/e2e.config.ts` 把 `testDir` 指向同一目录）跑在模拟认证服务 `apps/react-e2e/auth/e2e-auth-server.mjs` 上：没有命令入口，只读投影一律返回空，进不了任何团队空间（D-10 第 5 条）。协作用例（`packages/collaboration/e2e/` 下 `collaboration.spec.ts` 的 19 条与 `date-import.spec.ts` 的 1 条）跑在 `scripts/e2e-own-stack.sh` 起的一次性栈上，三端各跑一遍（D-11 第 5 条），但只覆盖 /collaboration 页。团队空间进入外壳（D-17）之后，菜单、路由、顶栏与实体页的用例两套都接不住。
+- 现状是两套浏览器用例，各缺一半。三端应用用例（`apps/react-e2e/src/` 的 11 个用例文件，`apps/angular-e2e/e2e.config.ts` 与 `apps/vue-e2e/e2e.config.ts` 把 `testDir` 指向同一目录）跑在模拟认证服务 `apps/react-e2e/auth/e2e-auth-server.mjs` 上：没有命令入口，只读投影一律返回空，进不了任何团队空间（D-10 第 5 条）。协作用例（`apps/fullstack-e2e/e2e/` 下 `collaboration.spec.ts` 的 19 条与 `date-import.spec.ts` 的 1 条）跑在 `scripts/e2e-own-stack.sh` 起的一次性栈上，三端各跑一遍（D-11 第 5 条），但只覆盖 /collaboration 页。团队空间进入外壳（D-17）之后，菜单、路由、顶栏与实体页的用例两套都接不住。
 - 接线有缺口：只改某一端应用的外壳源码时，`nx affected` 选中的是该应用和三个应用用例项目（以 `apps/react/src/app/shell/workbench-menu.tsx` 实测），不含 `admin-collaboration`；唯一带真实后端的入口 `rx-admin-template-fullstack-e2e:e2e` 不会运行。
-- 夹具不够用。`packages/collaboration/scripts/e2e-fixtures.mjs` 的 `/__fixture` 每次建管理员、审核者、第二审核者三个账号，一个默认策略（一个审核阶段）的工作区和一个只有管理员的隔离团队，只给审核者发一份邀请；本地开发种子 `scripts/dev/accounts.mjs` 有管理员、编辑者、审核者、只读成员四个账号和一个团队。两处都没有合并者，也没有零审批阶段的空间与不属于任何空间的账号。现有用例在用例里临时清空审批阶段，并由管理员反复改同一个账号的权限来覆盖显隐，阶段 3 的五角色差异（[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)）与新账号、非成员的路径（[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)、[ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)）无从验收。
+- 夹具不够用。`packages/rx-collaboration/scripts/e2e-fixtures.mjs` 的 `/__fixture` 每次建管理员、审核者、第二审核者三个账号，一个默认策略（一个审核阶段）的工作区和一个只有管理员的隔离团队，只给审核者发一份邀请；本地开发种子 `scripts/dev/accounts.mjs` 有管理员、编辑者、审核者、只读成员四个账号和一个团队。两处都没有合并者，也没有零审批阶段的空间与不属于任何空间的账号。现有用例在用例里临时清空审批阶段，并由管理员反复改同一个账号的权限来覆盖显隐，阶段 3 的五角色差异（[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)）与新账号、非成员的路径（[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)、[ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)）无从验收。
 - 冲突没有浏览器证据。现有用例对合并只断言「未解决冲突：0 · 检查错误：0」，冲突选择一律是空数组；[ADMIN-US-211](ADMIN-US-211-three-way-conflict-preview.md) AC#3 的逐项选择只有引擎层证据。阶段 4 重做冲突界面（[ADMIN-US-255](ADMIN-US-255-readable-diff-conflict-resolution.md)）之前，要先在现有界面上留下一条非零冲突合并的三端用例。
 
 ## 范围边界
@@ -80,10 +80,10 @@ capabilities: []
 
 **基座**
 
-- 全栈用例入口沿用今天 `rx-admin-template-fullstack-e2e:e2e` 的命令与栈，不新造第二套栈，只把这个目标搬到新的全栈用例项目上（见下文 affected 接线）。`packages/collaboration/scripts/e2e-own-stack.sh` 今天以新的 `SUPABASE_CI_ID` 起隔离栈（`SUPABASE_CI_INIT=none`，不装平台参考 SQL），运行 Playwright，核对 `public` 里 `rx_` 开头的对象只有 `rx_caller_grants`，最后用 `docker/supabase-ci-down.sh` 整栈删除；清理挂在 EXIT trap 上，没跑完就退出一律按失败处理。这些保持不变，AC#1 的清理与非零退出直接由它保证；`playwright.config.ts` 已配 `trace: 'retain-on-failure'` 与 `screenshot: 'only-on-failure'`。
-- `packages/collaboration/scripts/browser-server.mjs` 今天执行迁移、设专用角色口令、按 `ADMIN_E2E_COMMANDS` 起 Node 或 Edge 命令入口、起夹具服务（8309）并托管三端产物（React 8306、Angular 8307、Vue 8308，`/collaboration-api` 反代到命令入口）。拓扑不改，只接入新的夹具路由。
-- `packages/collaboration/playwright.config.ts` 今天 `testDir: './e2e'`，`react`、`angular`、`vue` 三个项目各指一端。外壳用例放 `e2e/shell/`（新增），仍由这三个项目运行；已部署目标（`ADMIN_E2E_TARGET=deployed`，经 `rx-admin-template:e2e-local` → `admin-collaboration:e2e-deployed` 运行）用同一份文件。
-- affected 接线：新建产品成员项目 `rx-admin-template-fullstack-e2e`（`apps/fullstack-e2e/project.json`，只有项目配置，用例仍在协作包的 `e2e/`），`implicitDependencies` 为三端应用与 `admin-collaboration`，所以改动任一端应用或协作包时 affected 都选中它。今天 `admin-collaboration` 的 `e2e` 目标（含 `edge` 配置与对三端 `build` 的依赖）原样搬到这个项目，`cwd` 仍是协作包；协作包不再保留 `e2e`，`e2e-deployed` 留在原处。三个应用用例项目的 `e2e` 不依赖它：只跑本机数据用例时不起一次性栈。CI 按「每个 (项目, target) 一个 e2e job」生成矩阵（仓库根 `.github/workflows/ci-template.yml`），全栈入口只有这一个项目、一个 job，不会在三个应用 e2e job 里各起一次栈。新成员登记进 `rx-admin-template/AGENTS.md` 的产品成员与 `scripts/check-requirements.mjs` 的 `PRODUCT_MEMBERS`（先补门禁夹具）。AC#6 以 `nx affected -t e2e --graph` 或试运行列出的任务判定。后续在外壳写真实后端用例的故事（ADMIN-US-227、ADMIN-US-237、ADMIN-US-238、ADMIN-US-242 等）都经这个入口运行。
+- 全栈用例入口沿用今天 `rx-admin-template-fullstack-e2e:e2e` 的命令与栈，不新造第二套栈，只把这个目标搬到新的全栈用例项目上（见下文 affected 接线）。`packages/rx-collaboration/scripts/e2e-own-stack.sh` 今天以新的 `SUPABASE_CI_ID` 起隔离栈（`SUPABASE_CI_INIT=none`，不装平台参考 SQL），运行 Playwright，核对 `public` 里 `rx_` 开头的对象只有 `rx_caller_grants`，最后用 `docker/supabase-ci-down.sh` 整栈删除；清理挂在 EXIT trap 上，没跑完就退出一律按失败处理。这些保持不变，AC#1 的清理与非零退出直接由它保证；`playwright.config.ts` 已配 `trace: 'retain-on-failure'` 与 `screenshot: 'only-on-failure'`。
+- `packages/rx-collaboration/scripts/browser-server.mjs` 今天执行迁移、设专用角色口令、按 `ADMIN_E2E_COMMANDS` 起 Node 或 Edge 命令入口、起夹具服务（8309）并托管三端产物（React 8306、Angular 8307、Vue 8308，`/collaboration-api` 反代到命令入口）。拓扑不改，只接入新的夹具路由。
+- `apps/fullstack-e2e/playwright.config.ts` 今天 `testDir: './e2e'`，`react`、`angular`、`vue` 三个项目各指一端。外壳用例放 `e2e/shell/`（新增），仍由这三个项目运行；已部署目标（`ADMIN_E2E_TARGET=deployed`，经 `rx-admin-template:e2e-local` → `rx-admin-template-fullstack-e2e:e2e-deployed` 运行）用同一份文件。
+- affected 接线：新建产品成员项目 `rx-admin-template-fullstack-e2e`（`apps/fullstack-e2e/project.json`，当时只有项目配置，用例仍在协作包的 `e2e/`；2026-12-24 起用例与 `e2e-deployed` 也搬进这个项目，协作包改名 `rx-collaboration`），`implicitDependencies` 为三端应用与 `admin-collaboration`，所以改动任一端应用或协作包时 affected 都选中它。今天 `admin-collaboration` 的 `e2e` 目标（含 `edge` 配置与对三端 `build` 的依赖）原样搬到这个项目，`cwd` 仍是协作包；协作包不再保留 `e2e`，`e2e-deployed` 留在原处。三个应用用例项目的 `e2e` 不依赖它：只跑本机数据用例时不起一次性栈。CI 按「每个 (项目, target) 一个 e2e job」生成矩阵（仓库根 `.github/workflows/ci-template.yml`），全栈入口只有这一个项目、一个 job，不会在三个应用 e2e job 里各起一次栈。新成员登记进 `rx-admin-template/AGENTS.md` 的产品成员与 `scripts/check-requirements.mjs` 的 `PRODUCT_MEMBERS`（先补门禁夹具）。AC#6 以 `nx affected -t e2e --graph` 或试运行列出的任务判定。后续在外壳写真实后端用例的故事（ADMIN-US-227、ADMIN-US-237、ADMIN-US-238、ADMIN-US-242 等）都经这个入口运行。
 - 两种运行模式：AC#4、AC#5 在 Node（默认）与 Edge（`edge` 配置，`ADMIN_E2E_COMMANDS=edge`）下各跑一遍；其余外壳用例平时只跑 Node，Edge 一遍随阶段出口复验。
 
 **角色夹具与种子**
@@ -91,7 +91,7 @@ capabilities: []
 - 在 `scripts/e2e-fixtures.mjs` 的 `fixtureService()` 增加一条角色夹具路由，返回五个账号（各带一次性验证码）与两个空间；请求可带追加账号数，追加的账号与现有夹具一样经 `auth.admin.createUser()` 建出、带验证码，不加入任何空间，供新账号、非成员与邮箱不匹配的受邀人这类路径使用。`/__fixture` 的行为原样保留，现有用例不动。`scripts/deployed-fixtures.mjs` 共用同一个 `fixtureService()`，两种目标都可用；清理沿用它的 `removeRows()` 与 `removeUsers()`。
 - 只用现有入口，不新增服务端命令与迁移：空间经 `CollaborationRepository.initialize()` 建，默认策略是一个审核阶段（`src/server/engine.ts` 的 `bootstrap()`）；直接推送空间由管理员再发一条 `policy` 命令把审批阶段清空（`stages: []`，`src/server/membership.ts` 接受零阶段，现有用例也这样做）；成员经 `invite` 与 `accept_invite` 两条命令加入，与界面上邀请、接受是同一条写路径。
 - 直接推送空间在本阶段只是「零审批阶段的空间」，合并仍走变更请求；推送即进入主干的命令由 [ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 交付，届时夹具不变。
-- 角色的权限组合取计划「角色与显隐」的五个预设：管理员 = 六项；合并者 = read、edit、comment、review、merge；编辑者 = read、edit、comment；审核者 = read、comment、review；只读成员 = read。本故事交付时协作包还没有角色常量，组合放在 `scripts/dev/accounts.mjs`（`accounts.spec.mjs` 已对照 `packages/collaboration/src/model.ts` 的 `permissions`），夹具从它取。ADMIN-US-227 在协作包新增 `src/roles.ts` 之后，由 ADMIN-US-241 把种子、角色夹具、`/__fixture` 里审核者的权限与服务端初始管理员改为引用那一份，取值不变，与本故事「`/__fixture` 原样保留」不冲突。
+- 角色的权限组合取计划「角色与显隐」的五个预设：管理员 = 六项；合并者 = read、edit、comment、review、merge；编辑者 = read、edit、comment；审核者 = read、comment、review；只读成员 = read。本故事交付时协作包还没有角色常量，组合放在 `scripts/dev/accounts.mjs`（`accounts.spec.mjs` 已对照 `packages/rx-collaboration/src/model.ts` 的 `permissions`），夹具从它取。ADMIN-US-227 在协作包新增 `src/roles.ts` 之后，由 ADMIN-US-241 把种子、角色夹具、`/__fixture` 里审核者的权限与服务端初始管理员改为引用那一份，取值不变，与本故事「`/__fixture` 原样保留」不冲突。
 - 种子：`scripts/dev/accounts.mjs` 的 `memberAccounts` 加合并者；`scripts/dev/prepare.mjs` 的 `prepareDevelopment()` 今天只初始化 `deployedWorkspace`（`deploy/scripts/lib/paths.mjs`），改为再初始化一个稳定键的直接推送空间。幂等靠现有机制：`initialize()` 对同一稳定键返回既有空间且不重置策略；清空审批阶段的 `policy` 命令带 `expectedVersion: 1`，策略被改过之后命令以 `stale` 被拒，种子把 `stale` 当作已处理、其他错误照常报错；`ensureMemberships()` 只给还不是有效成员的账号发邀请。
 - 开发导航（`scripts/dev/dashboard.mjs`、`dashboard.html`）的账号表来自 `developmentAccounts`，合并者随之出现；第二个空间要另加一行。
 
@@ -118,16 +118,16 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/scripts/e2e-fixtures.mjs` —— 增加角色夹具路由：五个账号、两个空间、成员关系与验证码，可按需追加不属于任何空间的账号
-- `rx-admin-template/packages/collaboration/scripts/deployed-fixtures.mjs` —— 已部署目标同样提供角色夹具
-- `rx-admin-template/packages/collaboration/scripts/browser-server.mjs` —— 接入角色夹具路由，拓扑不变
-- `rx-admin-template/packages/collaboration/playwright.config.ts` —— 三个项目纳入外壳用例目录；输出供三端比对的报告
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 私有助手移出，断言不改
-- `rx-admin-template/packages/collaboration/e2e/fixtures.ts` —— 增加角色夹具与追加账号的类型与取用函数
-- `rx-admin-template/packages/collaboration/e2e/support/`（新增）—— 共享助手：登录、双账号、第二标签页、断网、让命令入口返回错误、绕过界面的命令与读取、负例断言
-- `rx-admin-template/packages/collaboration/e2e/shell/`（新增）—— 三端共用的外壳用例目录；首批放助手自检、非零冲突合并、绕过界面负例
+- `packages/rx-collaboration/scripts/e2e-fixtures.mjs` —— 增加角色夹具路由：五个账号、两个空间、成员关系与验证码，可按需追加不属于任何空间的账号
+- `packages/rx-collaboration/scripts/deployed-fixtures.mjs` —— 已部署目标同样提供角色夹具
+- `packages/rx-collaboration/scripts/browser-server.mjs` —— 接入角色夹具路由，拓扑不变
+- `rx-admin-template/apps/fullstack-e2e/playwright.config.ts` —— 三个项目纳入外壳用例目录；输出供三端比对的报告
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 私有助手移出，断言不改
+- `rx-admin-template/apps/fullstack-e2e/e2e/fixtures.ts` —— 增加角色夹具与追加账号的类型与取用函数
+- `rx-admin-template/apps/fullstack-e2e/e2e/support/`（新增）—— 共享助手：登录、双账号、第二标签页、断网、让命令入口返回错误、绕过界面的命令与读取、负例断言
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（新增）—— 三端共用的外壳用例目录；首批放助手自检、非零冲突合并、绕过界面负例
 - `rx-admin-template/apps/fullstack-e2e/project.json`（新增）—— 全栈用例项目 `rx-admin-template-fullstack-e2e`：`implicitDependencies` 为三端应用与 `admin-collaboration`，`e2e` 目标（含 `edge` 配置）从协作包搬来，说明写明它是三端全栈用例入口
-- `rx-admin-template/packages/collaboration/project.json` —— 去掉 `e2e` 目标，`e2e-deployed` 不变
+- `packages/rx-collaboration/project.json` —— 去掉 `e2e` 目标，`e2e-deployed` 不变
 - `rx-admin-template/AGENTS.md`、`rx-admin-template/scripts/check-requirements.mjs`、`rx-admin-template/scripts/check-requirements.spec.mjs` —— 产品成员加上 `fullstack-e2e`（先补门禁夹具）；需求 [README](../../README.md)「产品归属与校验」与 [CONVENTIONS](../../CONVENTIONS.md)「多应用产品归属」同批改写成员清单
 - `rx-admin-template/requirements/decisions.md` —— D-11 第 5 条里的入口名随之改为全栈用例项目
 - `rx-admin-template/scripts/dev/accounts.mjs` —— 增加合并者账号与五个角色的权限组合

@@ -28,7 +28,7 @@ import { format, resolveConfig } from 'prettier';
 
 const productRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspaceRoot = path.resolve(productRoot, '..');
-const collaborationSource = path.join(productRoot, 'packages', 'collaboration', 'src');
+const collaborationSource = path.join(workspaceRoot, 'packages', 'rx-collaboration', 'src');
 
 /** 三端的注册清单、清单与指纹表的默认位置。 */
 export const defaultPaths = {

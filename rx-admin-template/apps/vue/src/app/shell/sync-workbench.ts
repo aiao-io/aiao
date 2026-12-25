@@ -15,7 +15,7 @@ import {
   type SpaceAccessState,
   type SyncWorkbench,
   type SyncWorkbenchState
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
 import { computed, getCurrentScope, onScopeDispose, shallowRef, type ComputedRef } from 'vue';
 
 /** 状态键各是一个 ComputedRef，命令键 `C` 是普通函数。 */

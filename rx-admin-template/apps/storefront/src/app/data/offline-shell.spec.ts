@@ -8,7 +8,7 @@ import { prepareStorefrontShell, shellRegistration, storefrontVersion } from './
 const storefrontScript = readFileSync(join(import.meta.dirname, '../../../public/storefront-sw.js'), 'utf8');
 /** 管理端的外壳（协作包），用来核对它不接管用户端的地址（ADMIN-US-283 AC#13）。 */
 const adminScript = readFileSync(
-  join(import.meta.dirname, '../../../../../packages/collaboration/public/collaboration-sw.js'),
+  join(import.meta.dirname, '../../../../../../packages/rx-collaboration/public/collaboration-sw.js'),
   'utf8'
 );
 const origin = 'https://shop.example';

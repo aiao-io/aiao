@@ -23,7 +23,7 @@ capabilities: []
 
 - **D-25、D-26 改写（2026-12-01）**：一个部署一个共享工作台，由可信初始化建立，没有自助建空间、空间列表页、空间切换器与归档（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「一个工作台」）。本故事拆成侧栏「设置」组的两个入口：「邀请成员」（`/invite`）与「邀请记录」（`/invitations`），都只对持有 manage 的成员显示；落地卡片显示工作台名，非成员在「还不是成员」页上看到它。受邀人的默认角色按主干保护给出：无需审核时为合并者，需要审核与多级审批时为编辑者（C12「主干保护与一键合并」）。邀请预览读取函数与拒绝邀请命令的独立安全评审保留，原属 [D-21](../../decisions.md#d-21自助建空间走窄口径前移到阶段-3)（与自助建空间函数同批），D-25 取消 D-21 之后归本故事（AC#18）。归档期间的卡片与入口、切换器里的「接受邀请…」随空间取消。处置见[改动清单](../../plans/unified-workbench-tasks.md)，外壳与账号菜单按 [D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)。
 - 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。阶段 3 的出口里「邀请 → 对方加入」在本故事；工作台由可信初始化建立，原出口的「新账号自助创建空间」随 ADMIN-US-244 取消（D-25）。
-- 现状（发邀请）：管理员在「邀请成员」里填邮箱并勾六项权限，默认勾查看、编辑与提交、评论（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `client/admin-view.ts`，本节其余路径同此前缀）。创建后的结果框只有「复制链接」。链接由 `client/invitation-link.ts` 的 `createInvitationLink()` 以管理员当时所在页面的地址为底（[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 在阶段 1 把基地址改为空间列表页 `/s`，D-25 之后 `/s` 重定向到工作台），把空间标识、邀请标识与一次性令牌写进片段 `#join=…`；服务端只存令牌摘要，明文只在这个结果框里出现一次。邀请记录表按权限徽标显示，可重发、可撤销。
+- 现状（发邀请）：管理员在「邀请成员」里填邮箱并勾六项权限，默认勾查看、编辑与提交、评论（协作包 `packages/rx-collaboration/src/` 下的 `client/admin-view.ts`，本节其余路径同此前缀）。创建后的结果框只有「复制链接」。链接由 `client/invitation-link.ts` 的 `createInvitationLink()` 以管理员当时所在页面的地址为底（[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 在阶段 1 把基地址改为空间列表页 `/s`，D-25 之后 `/s` 重定向到工作台），把空间标识、邀请标识与一次性令牌写进片段 `#join=…`；服务端只存令牌摘要，明文只在这个结果框里出现一次。邀请记录表按权限徽标显示，可重发、可撤销。
 - 现状（接受）：受邀人要先进协作页的选择团队页，在「接受团队邀请」里确认已预填的链接再点「接受邀请」（`client/team-picker.ts`；ADMIN-US-237 先把这张表单原样搬到了空间列表页，D-25 之后没有空间列表页，非成员登录后只看到「还不是成员」页）。点之前看不到工作台名、邀请人与将获得的权限：受邀人还不是成员，读不到工作区投影；邀请投影 `admin_invitations` 只对管理员可见（迁移 `202611170004_supabase_native.sql`）。没有拒绝；邀请只有待接受、已撤销、已接受三种状态（`model.ts` 的 `Invitation`，表上有同样的检查约束）。
 - 现状（三处缺陷）：未登录打开链接时，三端应用的门禁（`rx-admin-template/apps/{react,angular,vue}/src/app/shell/auth-gate.ts` 的 `loginUrl()`）把含片段的原地址整体编码进登录页的 `redirect` 查询参数，令牌因此出现在登录页地址的查询串里，刷新登录页就会进入请求行。登录页的「已识别邀请链接」提示实际不出现：`carriesInvitation()` 只认绝对地址，三端登录页传给它的是站内相对路径。创建与接受邀请的请求体带明文令牌，`client/controller.ts` 的 `executeCommand()` 把整条请求写进 `sessionStorage` 的待确认槽，结果不确定时令牌一直留在本机。
 - 为什么要变：计划「待产品负责人确认的决策」的「实施口径 · 空间、路由与成员」一组按「落地卡片一键加入或拒绝」写成；契约 C01 的修订③规定邀请按角色发出、匹配邮箱的登录用户先看后点、拒绝与接受按同一事务顺序裁决（C12：「空间」读作工作台），C12「主干保护与一键合并」规定受邀默认角色随主干保护给出（见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)与[决策](../../decisions.md) D-18）。邀请预览读取函数是第一个对非成员开放的读面，拒绝命令同样对非成员开放、免去「先有 read」检查，两者须通过独立安全评审才合入，即「预览函数与拒绝命令」：这项要求原由 D-21 规定、与 ADMIN-US-244 的建空间函数同批评审，D-25 取消自助创建之后保留下来，归本故事单独评审（D-21 末尾的修订注）。接受邀请的服务端事务语义不变。
@@ -92,7 +92,7 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：浏览器层是 用例 `rx-admin-template/packages/collaboration/e2e/shell/invite.spec.ts` 的16 条用例，按 D-30 只在 React 上验收：`react` 项目全部通过，其中 10 条带 `@bilingual`，在 `react-en` 项目也通过（英文文案按词条逐句核对）。复验：`gh workflow run "Admin React e2e" -f specs="e2e/shell/invite.spec.ts"`，或本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- e2e/shell/invite.spec.ts`。邀请多数经命令入口发出（与界面同一条写路径），AC#1 走表单。令牌检查用 `e2e/support/invitation.ts` 的 `storageLeaks()`（localStorage、sessionStorage 与 IndexedDB）与 `expectTokenOnlyInCommands()`（所有请求地址，令牌只许出现在点名命令的请求体里）。
+验收证据：浏览器层是 用例 `rx-admin-template/apps/fullstack-e2e/e2e/shell/invite.spec.ts` 的16 条用例，按 D-30 只在 React 上验收：`react` 项目全部通过，其中 10 条带 `@bilingual`，在 `react-en` 项目也通过（英文文案按词条逐句核对）。复验：`gh workflow run "Admin React e2e" -f specs="e2e/shell/invite.spec.ts"`，或本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- e2e/shell/invite.spec.ts`。邀请多数经命令入口发出（与界面同一条写路径），AC#1 走表单。令牌检查用 `e2e/support/invitation.ts` 的 `storageLeaks()`（localStorage、sessionStorage 与 IndexedDB）与 `expectTokenOnlyInCommands()`（所有请求地址，令牌只许出现在点名命令的请求体里）。
 
 - AC#1 ✅：「按角色邀请：默认角色随主干保护、五个角色各带一句说明……（AC#1）」：三档主干保护下的默认角色、五个角色的名称与一句说明逐个核对，结果框的说明与邀请文案整句核对，邀请记录新增一行（审核者、待接受），审计详情带权限集合、不含邮箱与令牌，创建前后本机存储都没有明文令牌。
 - AC#2 ✅：「未登录打开邀请链接：……（AC#2、AC#14）」与「「还不是成员」页上的粘贴框：……（AC#2）」：登录页提示已识别邀请，登录页与卡片、加入之后各查一次本机存储；卡片显示工作台名、邀请人、角色及其说明与有效期；加入后账号菜单显示角色、地址栏不带令牌；第二名管理员开着「成员与权限」页，不刷新看到乙那一行，邀请记录变为已接受。
@@ -114,7 +114,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `rx-admin-template/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `rx-admin-template/` 开头的是仓库根路径。
 
 - **要新增的服务端面，共三处**：一个只读的邀请预览函数、一条拒绝命令、邀请状态增加「已拒绝」。接受邀请的事务与裁决顺序不改，只统一失效类拒绝的错误码与消息（见「失效类拒绝不说明原因」）。
 - **邀请预览函数**（新迁移）。受邀人不是成员，今天没有任何读面能给出工作台名与邀请人。新增一个定义者读取函数（建议名 `public.admin_invitation_preview()`），只授给 authenticated：入参是工作区（服务端维度保留，部署里固定一个）与应用标识、邀请标识与令牌摘要。先核身份：摘要与邀请的 `token_hash` 相同，且调用者在 `auth.users` 里的邮箱已验证并与邀请邮箱相同；不满足一律返回空，不区分「工作区不存在、邀请不存在、令牌不对、邮箱不匹配、邮箱未验证」。读 `auth.users` 的做法与 `public.rx_caller_grants()` 相同（迁移 `202611290001_rx_caller_grants.sql`）。身份满足后，只在两种情形返回内容：
@@ -143,45 +143,45 @@ capabilities: []
 - **三端对称**。卡片、粘贴框、邀请表单与结果框、邀请记录都是协作包的一份原生 DOM：卡片与粘贴框挂在 ADMIN-US-240 的「还不是成员」页上（已是成员时挂在工作台页面的内容区上方），邀请表单与结果框、邀请记录是 `/invite`、`/invitations` 两页的内容，三端沿用 ADMIN-US-237 的分区页宿主，路由表按清单多出这两项；只响应「已加入」事件进入工作台，登录门禁与登录页的改动三端同形。文案进 `messages.ts` 的词条目录。
 - **testid**（登记进 ADMIN-US-227 的契约）：「邀请成员」页 `invite-page`、「邀请记录」页 `invitations-page`；落地卡片 `invite-card`，带 `data-state`（`joinable`、`member`、`expired`、`declined`、`voided`、`invalid`、`offline`、`uncertain`；已撤销与邀请人失权都是 `voided`，不单列；没有 `archived`）；卡片上的 `invite-join`、`invite-decline`、`invite-decline-confirm`、`invite-switch-account`、`invite-enter-workbench`、`invite-retry`；「还不是成员」页上的粘贴框 `invite-paste`；邀请表单的角色下拉 `invite-role`，结果框的 `invite-copy-link`、`invite-copy-text`；邀请记录行沿用现有行并加 `data-role` 与 `data-state`；通知行的 `data-notice-kind` 取 `invite-declined`。
 - **用例账号**。受邀人乙、邮箱不匹配的丙取 [ADMIN-US-225](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md) 角色夹具的追加账号（不是工作台的成员）；AC#17 的自定义权限成员丁由用例以管理员会话调用改权限命令临时生成（225 不预置）；前成员戊由用例邀请一个追加账号、接受后再以管理员会话移出生成；邀请人失权的邀请由用例以另一名管理员的会话改动发出邀请者的权限来构造。过期的邀请由用例以管理员会话直接发 `invite` 命令、把 `expiresAt` 设为几秒之后来构造（`server/membership.ts` 只要求它晚于当前时间且不超过 7 天），不等 7 天。
-- 用例迁移：`rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` 里「错误账号不能消费邀请；验证码不可重复登录」按 AC#7 改写，其余用例里的接受邀请步骤改走落地卡片。本故事新增的浏览器用例放 ADMIN-US-225 的外壳用例目录 `e2e/shell/`。
+- 用例迁移：`rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` 里「错误账号不能消费邀请；验证码不可重复登录」按 AC#7 改写，其余用例里的接受邀请步骤改走落地卡片。本故事新增的浏览器用例放 ADMIN-US-225 的外壳用例目录 `e2e/shell/`。
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/` —— 新增一条迁移（新增）：邀请预览读取函数及其授权、邀请状态约束加「已拒绝」
+- `packages/rx-collaboration/supabase/migrations/` —— 新增一条迁移（新增）：邀请预览读取函数及其授权、邀请状态约束加「已拒绝」
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/server/membership.ts` —— `invite()` 校验权限集合等于预设角色、拒绝已是有效成员的邮箱；新增拒绝命令；`accept()` 与拒绝对已撤销、邀请人失权、已被使用三种失效返回同一错误码与消息
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— 拒绝命令免去成员读权限检查，重放按邀请状态返回
-- `rx-admin-template/packages/collaboration/src/server/handler.ts` —— 拒绝命令与接受一样求令牌摘要并走 `identities.confirm()`
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 拒绝命令的字段规则
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— 拒绝命令加入治理行排他锁与邀请行加载
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 邀请行读写新状态
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Invitation` 的状态加已拒绝；`Command` 加拒绝命令；通知类别清单（ADMIN-US-233 新增）登记 `invite-declined`
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 读取邀请预览
-- `rx-admin-template/packages/collaboration/src/client/invitation-card.ts`（新增）—— 落地卡片与粘贴框的原生 DOM、各状态的呈现，挂在 ADMIN-US-240 的「还不是成员」页上
-- `rx-admin-template/packages/collaboration/src/client/invite-view.ts`（新增）—— 「邀请成员」页：角色下拉与默认角色（默认取 `protectionOf()`，可选范围取「可否授予」，默认授不了时按退选函数预选并写明原因），邮箱已是成员时在表单内拦下并指向「成员与权限」，从缺人说明进入时焦点落在角色下拉；结果框加「复制邀请文案」，创建与重发结果不确定时在页内核对与重试
-- `rx-admin-template/packages/collaboration/src/client/invitations-view.ts`（新增）—— 「邀请记录」页：按角色显示并增加已拒绝，待接受的行在对方已是成员时加标注；重发与撤销
-- `rx-admin-template/packages/collaboration/src/client/admin-view.ts` —— `inviteCard()` 与 `invitationsTable()` 移出，成员页只留成员表
-- `rx-admin-template/packages/collaboration/src/client/space-directory.ts`（由 ADMIN-US-237 新增）—— 路由清单登记 `/invite`、`/invitations`（「设置」组）
-- `rx-admin-template/packages/collaboration/src/client/team-picker.ts` —— 预填的「接受团队邀请」表单下线，由「还不是成员」页上的落地卡片接替
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 增加预览与拒绝；`acceptInvitation()` 保留未保存输入的拦截；创建、重发、加入、拒绝四条带明文令牌的命令不写待确认记录，结果不确定时重读成员投影、预览或邀请记录核对
-- `rx-admin-template/packages/collaboration/src/client/controller.spec.ts` —— 四条带令牌的命令在成功、失败与结果不确定时，`localStorage` 与 `sessionStorage` 里都没有明文令牌
-- `rx-admin-template/packages/collaboration/src/server/monitor.spec.ts` —— 拒绝命令请求体里的令牌被 `redact()` 脱敏
+- `packages/rx-collaboration/src/server/membership.ts` —— `invite()` 校验权限集合等于预设角色、拒绝已是有效成员的邮箱；新增拒绝命令；`accept()` 与拒绝对已撤销、邀请人失权、已被使用三种失效返回同一错误码与消息
+- `packages/rx-collaboration/src/server/engine.ts` —— 拒绝命令免去成员读权限检查，重放按邀请状态返回
+- `packages/rx-collaboration/src/server/handler.ts` —— 拒绝命令与接受一样求令牌摘要并走 `identities.confirm()`
+- `packages/rx-collaboration/src/server/input.ts` —— 拒绝命令的字段规则
+- `packages/rx-collaboration/src/server/scope.ts` —— 拒绝命令加入治理行排他锁与邀请行加载
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 邀请行读写新状态
+- `packages/rx-collaboration/src/model.ts` —— `Invitation` 的状态加已拒绝；`Command` 加拒绝命令；通知类别清单（ADMIN-US-233 新增）登记 `invite-declined`
+- `packages/rx-collaboration/src/reader.ts` —— 读取邀请预览
+- `packages/rx-collaboration/src/client/invitation-card.ts`（新增）—— 落地卡片与粘贴框的原生 DOM、各状态的呈现，挂在 ADMIN-US-240 的「还不是成员」页上
+- `packages/rx-collaboration/src/client/invite-view.ts`（新增）—— 「邀请成员」页：角色下拉与默认角色（默认取 `protectionOf()`，可选范围取「可否授予」，默认授不了时按退选函数预选并写明原因），邮箱已是成员时在表单内拦下并指向「成员与权限」，从缺人说明进入时焦点落在角色下拉；结果框加「复制邀请文案」，创建与重发结果不确定时在页内核对与重试
+- `packages/rx-collaboration/src/client/invitations-view.ts`（新增）—— 「邀请记录」页：按角色显示并增加已拒绝，待接受的行在对方已是成员时加标注；重发与撤销
+- `packages/rx-collaboration/src/client/admin-view.ts` —— `inviteCard()` 与 `invitationsTable()` 移出，成员页只留成员表
+- `packages/rx-collaboration/src/client/space-directory.ts`（由 ADMIN-US-237 新增）—— 路由清单登记 `/invite`、`/invitations`（「设置」组）
+- `packages/rx-collaboration/src/client/team-picker.ts` —— 预填的「接受团队邀请」表单下线，由「还不是成员」页上的落地卡片接替
+- `packages/rx-collaboration/src/client/controller.ts` —— 增加预览与拒绝；`acceptInvitation()` 保留未保存输入的拦截；创建、重发、加入、拒绝四条带明文令牌的命令不写待确认记录，结果不确定时重读成员投影、预览或邀请记录核对
+- `packages/rx-collaboration/src/client/controller.spec.ts` —— 四条带令牌的命令在成功、失败与结果不确定时，`localStorage` 与 `sessionStorage` 里都没有明文令牌
+- `packages/rx-collaboration/src/server/monitor.spec.ts` —— 拒绝命令请求体里的令牌被 `redact()` 脱敏
 - `rx-admin-template/deploy/scripts/monitor-drill.mjs` —— 演练加一次拒绝命令的未处理错误
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 接受流程移到落地卡片
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 渲染「邀请被拒绝」通知
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `auditLabels` 补拒绝邀请的名称（ADMIN-US-259 交付时并入登记表）
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 角色说明、卡片各状态、邀请文案与通知的词条
+- `packages/rx-collaboration/src/client/mount.ts` —— 接受流程移到落地卡片
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 渲染「邀请被拒绝」通知
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `auditLabels` 补拒绝邀请的名称（ADMIN-US-259 交付时并入登记表）
+- `packages/rx-collaboration/src/messages.ts` —— 角色说明、卡片各状态、邀请文案与通知的词条
 - `rx-admin-template/apps/react/src/app/shell/auth-gate.ts`、`rx-admin-template/apps/angular/src/app/shell/auth-gate.ts`、`rx-admin-template/apps/vue/src/app/shell/auth-gate.ts` —— `loginUrl()` 不再把片段编码进查询参数
 - `rx-admin-template/apps/react/src/app/pages/login-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/login-page.ts`、`rx-admin-template/apps/vue/src/app/pages/login-page.vue` —— 对登录页自身地址调用 `carriesInvitation()`；登录成功后把邀请片段接回目标地址
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— 按路由清单增加 `/invite`、`/invitations`
 - `rx-admin-template/apps/react/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/angular/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/vue/src/app/i18n/domain-messages.ts` —— 侧栏「设置」组「邀请成员」「邀请记录」的菜单词条
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 预设角色校验、给现有成员的邀请被拒、拒绝的各状态与并发顺序、拒绝的重放；三种失效的拒绝消息逐字相同
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 预览函数：待接受且有效的邀请与已是成员得到内容；已过期、已拒绝、已撤销、邀请人失权、前成员的旧邀请只得到状态，撤销与失权状态相同；不匹配、未验证、未登录与令牌不对都得到空
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 拒绝与接受、撤销、重发的并发裁决
-- `rx-admin-template/packages/collaboration/src/client/invitation-link.spec.ts` —— 补登录页地址（`/login?redirect=…#join=…`）带邀请的识别用例
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 预设角色校验、给现有成员的邀请被拒、拒绝的各状态与并发顺序、拒绝的重放；三种失效的拒绝消息逐字相同
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 预览函数：待接受且有效的邀请与已是成员得到内容；已过期、已拒绝、已撤销、邀请人失权、前成员的旧邀请只得到状态，撤销与失权状态相同；不匹配、未验证、未登录与令牌不对都得到空
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 拒绝与接受、撤销、重发的并发裁决
+- `packages/rx-collaboration/src/client/invitation-link.spec.ts` —— 补登录页地址（`/login?redirect=…#join=…`）带邀请的识别用例
 - `rx-admin-template/apps/react/src/app/shell/auth-gate.spec.ts`、`rx-admin-template/apps/angular/src/app/shell/auth-gate.spec.ts`、`rx-admin-template/apps/vue/src/app/shell/auth-gate.spec.ts` —— 登录页地址的查询参数里不出现邀请片段
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 既有的邀请用例按 AC#7 改写，接受邀请的步骤改走落地卡片
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端的按角色邀请、落地卡片、拒绝、「设置」组两个入口的显隐与负例；断言令牌不出现在任何请求地址里，也不出现在 `localStorage`、`sessionStorage` 与 IndexedDB 里
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 既有的邀请用例按 AC#7 改写，接受邀请的步骤改走落地卡片
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端的按角色邀请、落地卡片、拒绝、「设置」组两个入口的显隐与负例；断言令牌不出现在任何请求地址里，也不出现在 `localStorage`、`sessionStorage` 与 IndexedDB 里
 
 ## References
 

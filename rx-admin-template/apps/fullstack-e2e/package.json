@@ -1,0 +1,16 @@
+{
+  "name": "@aiao/rx-admin-template-fullstack-e2e",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
+    "@aiao/rx-plugin-team": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@supabase/supabase-js": "^2.120.0",
+    "rxjs": "^7.8.2"
+  }
+}

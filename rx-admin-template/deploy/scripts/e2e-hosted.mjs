@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { compareFrameworks } from '../../packages/collaboration/scripts/framework-parity.mjs';
+import { compareFrameworks } from '../../../packages/rx-collaboration/scripts/framework-parity.mjs';
 import { frameworks } from './lib/paths.mjs';
 import { request, run } from './lib/process.mjs';
 import { releasePattern } from './lib/releases.mjs';
@@ -153,7 +153,13 @@ async function main() {
     const report = await verifyHostedRun(target, path.join(temp, 'playwright.json'), reportFile =>
       run(
         'pnpm',
-        ['nx', 'run', 'admin-collaboration:e2e-deployed', '--', ...projects.flatMap(name => ['--project', name])],
+        [
+          'nx',
+          'run',
+          'rx-admin-template-fullstack-e2e:e2e-deployed',
+          '--',
+          ...projects.flatMap(name => ['--project', name])
+        ],
         {
           capture: true,
           quiet: true,

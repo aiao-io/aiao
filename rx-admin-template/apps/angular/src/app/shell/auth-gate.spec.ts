@@ -7,8 +7,8 @@ import { loginUrl, requireLogin, returnTo } from './auth-gate';
 const mocks = vi.hoisted(() => ({
   session: { initialize: async (): Promise<void> => undefined, user: null as { id: string } | null }
 }));
-vi.mock('@rx-admin-template/collaboration/auth', async importOriginal => ({
-  ...(await importOriginal<typeof import('@rx-admin-template/collaboration/auth')>()),
+vi.mock('@aiao/rx-collaboration/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@aiao/rx-collaboration/auth')>()),
   authSession: () => mocks.session
 }));
 

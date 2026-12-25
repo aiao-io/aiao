@@ -205,7 +205,7 @@
         "{workspaceRoot}/rx-admin-template/apps/angular/**/*",
         "{workspaceRoot}/rx-admin-template/apps/react/**/*",
         "{workspaceRoot}/rx-admin-template/apps/vue/**/*",
-        "{workspaceRoot}/rx-admin-template/packages/**/*"
+        "{workspaceRoot}/packages/rx-collaboration/**/*"
       ],
       "options": {
         "cwd": "rx-admin-template/apps/storefront",

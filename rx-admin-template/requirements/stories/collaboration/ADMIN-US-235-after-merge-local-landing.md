@@ -27,7 +27,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 - **D-25、D-26 改写（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消直接推送：C07 显式边界的例外只剩本人触发的合并（合并到主干、批准并合并，以及无需审核档的一键「合并到主干」，[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)），直接推送成功后的快进删去。合并改为压缩合并（[ADMIN-US-275](ADMIN-US-275-squash-merge-single-parent-main.md)）：主干上的合并版本只有一个父，来源分支的版本不进入主干的祖先链，来源分支合并后为终态并自动归档（[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「压缩合并」）。作者一侧不变：检测到已合并后，拉取即回到主干，未推送的修改搬到一条以最新主干为起点的新分支，搬迁只看记录内容，不依赖来源分支在主干上的可达性。来源分支正是合并人当前所在的分支时（无需审核时合并自己的分支最常见），快进后直接回到主干，新增 AC#10。同步中心改为「我的修改」页，芯片的下拉改称分支菜单（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)）。处置见[改动清单](../../plans/unified-workbench-tasks.md)。AC#1～AC#3、AC#9 只改称呼。
 - 交付阶段：阶段 2，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。阶段 2 的合并仍由沿用的审核界面发起；[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)（无需审核档的一键「合并到主干」）与 [ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md)（审核一屏完成）复用同一套落地。阶段 1（本故事交付前）计划接受一处空档：作者自己的变更请求被合并后点拉取，落入 [ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md) 的常驻提示（提示里未并入的那个主干版本就是这次合并；下一步按已合并写：在分支芯片里选「主干」回到主干，还有未推送修改时用「另存为新分支…」继续），拉取即回到主干与修改的搬迁由本故事补上。
 - 承接的旧验收：ADMIN-US-207 AC#5（已合并后继续修改的去向）。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。服务端「已合并的分支不再接受新版本、已合并的变更请求不能重开」不变，变的是作者手里那些修改的出路。
-- 现状（合并人）：合并成功后本机什么都不落地。`merge` 命令的回执带回新的主干头（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `server/governance.ts` 的 `merge()`，本节其余路径同此前缀），客户端只重读团队页（`client/controller.ts` 的 `executeCommand()`）。本机主干镜像（`client/team-tasks.ts` 的 `sharedBranchId`）只在某个任务第一次在本机打开时拉取一次（`createTaskBranch()`）；合并人看到的「共享数据」面板直读服务端，自己的编辑数据仍停在旧主干上。
+- 现状（合并人）：合并成功后本机什么都不落地。`merge` 命令的回执带回新的主干头（协作包 `packages/rx-collaboration/src/` 下的 `server/governance.ts` 的 `merge()`，本节其余路径同此前缀），客户端只重读团队页（`client/controller.ts` 的 `executeCommand()`）。本机主干镜像（`client/team-tasks.ts` 的 `sharedBranchId`）只在某个任务第一次在本机打开时拉取一次（`createTaskBranch()`）；合并人看到的「共享数据」面板直读服务端，自己的编辑数据仍停在旧主干上。
 - 现状（作者）：变更请求被合并后，分支仍列在「我的任务」里、可以继续编辑和保存。再点同步时，修改先在本机存成版本，上传被服务端以「已合并任务请开始新任务」拒绝（`server/tasks.ts` 的 `upload()`）。唯一出路是「另存为新任务…」，新任务沿用旧起点（`fork()` 继承原任务的 `base`），之后还要对着已前进的主干再解一次冲突。作者只收到一条不区分事由的「你订阅的 PR 有新动态」（`client/notifications-view.ts`）。
 - 为什么要变：合并版本由服务端写在主干上，以合并当时的主干头为父（今天是第一父，`server/governance.ts` 的 `mergeCommit()`；ADMIN-US-275 之后是唯一的父），自己合并之后不快进就看不到自己的结果，所以 D-15 把「自己触发的合并成功后本机主干快进到该版本」定为显式边界的唯一例外（直接推送那一半随 D-25 删去），并要求逐条列出一并落地的他人版本，人物标合并人（契约 C07、C12；哪些合并不在例外之列见技术笔记）。作者一侧则按「拉取之后看得见」「绝不静默覆盖」「每条需要处理都有出路」三条体验原则处理。规则见[决策 D-14～D-24](../../decisions.md#d-14单一数据通道)中的 D-15、D-16、D-20 与 D-25，以及[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中的 C03、C07、C09（「已合并」一行与已合并分支的最后一条规则）与 C12。
 
@@ -83,14 +83,14 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，`e2e/shell/merge-landing.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47691314725（`react` 与 `react-en` 两个项目） 上通过；停在待评审是因为硬依赖 ADMIN-US-229、ADMIN-US-230、ADMIN-US-231、ADMIN-US-232、ADMIN-US-234 尚未 Done）。交付时按 AC 编号补测试文件与复验命令。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，`e2e/shell/merge-landing.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47691314725（`react` 与 `react-en` 两个项目） 上通过；停在待评审是因为硬依赖 ADMIN-US-229、ADMIN-US-230、ADMIN-US-231、ADMIN-US-232、ADMIN-US-234 尚未 Done）。交付时按 AC 编号补测试文件与复验命令。路径相对协作包 `packages/rx-collaboration/`：
 
 - AC#1 ✅：`src/client/sync-workbench.spec.ts` 的「合并之后的本机落地（ADMIN-US-235 AC#1）：控制器记下落地后给出结果提示，一并落地的版本不含这次合并；不改轮次、不进最近活动，下一轮开始时不再显示」与「合并之后的本机落地（ADMIN-US-235 AC#1）：结果提示 `merge-landing-result` 带落地后的本机主干头与一并落地的版本，不改轮次；遮住上一轮的提示，关闭」；`src/client/sync-group.spec.ts` 的「合并之后的本机落地只到这次合并：之前没拉取的版本一并落地，之后别人的合并不落地；本机主干头已不是发出合并时的那个时不动（ADMIN-US-235 AC#1、AC#6）」；浏览器层 `e2e/shell/merge-landing.spec.ts` 的「合并同事的变更请求：不再点拉取，本机主干停在这次合并，一并落地之前没拉取的 2 个版本；回执之后、落地之前别人的合并不落地，↓N 为 1；轮次与最近活动不变；另一个标签页数据与计数相同、只落地一次（AC#1）」在真栈上三端运行通过。
 - AC#6 ✅：前两个场景与结果不确定一种的同页确认、重开后确认：`src/client/sync-group.spec.ts` 的「合并之后的本机落地只到这次合并：……（ADMIN-US-235 AC#1、AC#6）」、`src/client/controller.spec.ts` 的「结果不确定：在发出它的那次页面载入里确认成功时按发出时的本机主干头落地；换一个页面载入确认的不落地（AC#6）」，浏览器层 `e2e/shell/merge-landing.spec.ts` 的「落地途中标签页被关掉……（AC#6）」。D-29 补写的第三个场景（点拉取时先按原幂等键核对）：`e2e/shell/merge-to-main.spec.ts` 的「合并的响应丢失之后又保存了 1 项修改（AC#12，D-29）……」核对之前拉取不停用，点拉取先核对那次合并、按成功处理、条目消失，按本条 AC#1 落地一次，主干只多 1 个版本；单测 `src/client/controller.spec.ts` 的「D-29：同分支上结果不确定的一键合并不停用推送与再次合并……」。浏览器用例在 react、angular、vue 与三个 `-en` 项目上通过。合并已被接受、紧接着读授权时网关偶发回 502（`main` 的 CI 遇到过一次）不算结果不确定：授权快照与团队页按同一组退避重读，读到之后照常落地；一直读不到才照旧记成待确认，单测 `src/client/controller.spec.ts` 的「合并已被接受、紧接着读授权时网关回了一次 502……」与「合并已被接受、授权一直读不到……」。
 - AC#10 ✅：`src/client/team-tasks.spec.ts` 的「一键合并之后本机已落地到这次合并（ADMIN-US-235 AC#10）：结果提示交给落地提示，不再写「拉取之后看到」」；浏览器层 `e2e/shell/merge-landing.spec.ts` 的「来源分支是我当前所在的分支：一键合并到主干之后不再点拉取，回到「主干」，本机主干停在这次合并并列出一并落地的 1 个版本；分支为已合并、在分支菜单的「已合并」分组里只读列出；不起遮罩，需要处理里没有它（AC#10）」在真栈上三端运行通过。
 - AC#2 ✅：`e2e/shell/merge-landing.spec.ts` 的「作者停在已被别人合并的分支上、没有未推送修改……（AC#2）」：不刷新即起一次遮罩、遮罩下列表不变，芯片标为已合并、↓N 加一；点遮罩上的「拉取」回到主干，列表是合并后的数据（含合并人选定的冲突结果：同一字段我与管理员各改各的，合并时选了我的取值），分支只读归档，刷新后不再起遮罩；「作者的分支被合并时：上下文条写明已合并与去向、↓N 加一，照常收到一条通知；遮罩上点「继续编辑」……（AC#2 其余部分）」。
 - AC#3 ✅：`e2e/shell/merge-landing.spec.ts` 的「已合并的分支上有 2 项未推送修改（1 项已保存，1 项在上次未完成上传的版本里）……（AC#3）」：拉取前需要处理写明 2 项将搬走、通知未读数不含这次合并；拉取后 2 项出现在以最新主干为起点的新分支上（仅在此设备、↑2），「我的修改」页不再列出原分支未完成上传的版本、没有它的结果不确定条目；关闭条目后未读数仍不含它。另一场景「已合并的分支不是当前分支：拉取不切换分支，条目给出「搬到新分支」……（AC#3 另一场景）」；以及「已合并的分支上还有未推送的修改：遮罩与需要处理写明拉取时搬到一条新分支……」。搬走时确认过服务端没收到的版本与工作树条目折成一组一并带走、随后撤下它的待上传记录与结果不确定条目：`src/client/team-tasks.ts` 的 `carryPushed(…, { merged: true })` 与 `src/client/controller.ts` 的 `moveMerged()`，单测 `src/client/team-tasks.spec.ts` 的「已合并分支的搬到新分支（ADMIN-US-235 AC#3，merged）……」。
-- AC#4 ✅：`e2e/shell/merge-landing.spec.ts` 的「搬不动（与主干新版本同字段不一致）……（AC#4）」：2 项修改都不搬、不被覆盖；条目用记录显示名与字段标签写明不一致的一项；分支菜单常驻写明正在显示已合并的分支与我的修改；选「主干」后列表是合并后的数据、条目仍在；放弃先列出将丢失的 2 项（停在「主干」时读那条分支的清单：`src/client/team-tasks.ts` 的 `branchRows()`，单测 `src/client/my-changes.spec.ts` 的「已合并分支不是当前分支时放弃修改（ADMIN-US-235 AC#4）……」），取消零变化，确认后条目消失、位置仍是「主干」。
+- AC#4 ✅：`e2e/shell/merge-landing.spec.ts` 的「搬不动（与主干新版本同字段不一致）……（AC#4）」：2 项修改都不搬、不被覆盖；条目用记录显示名与字段标签写明不一致的一项；分支菜单常驻写明正在显示已合并的分支与我的修改；选「主干」后列表是合并后的数据、条目仍在；放弃先列出将丢失的 2 项（停在「主干」时读那条分支的清单：`src/client/team-tasks.ts` 的 `branchRows()`，单测 `src/client/my-changes.spec.ts` 的「已合并分支不是当前分支时放弃修改（ADMIN-US-235 AC#4）……」），取消零变化，确认后条目消失、位置仍是「主干」。停在这条分支上放弃时，先离开它、再标为已放弃并把条数记成 0：离开时会按库里的修改再数一次，反过来做就又记了回去；另一个标签页占着、离不开时什么都不标（`src/client/controller.spec.ts` 的「停在已合并的分支上点「放弃修改」：……（ADMIN-US-235 AC#4、ADMIN-US-234）」）。
 - AC#5 ✅：`e2e/shell/merge-landing.spec.ts` 的「表单有未保存的输入时自己的分支被合并……（AC#5）」。
 - AC#7 ✅：`e2e/shell/merge-landing.spec.ts` 的「作者离线期间自己的分支被合并、又在这条分支上保存了 1 项修改……（AC#7）」：联网后不自动拉取，重新打开应用后仍是已合并、↓N 重算、修改都在；拉取后修改搬到新分支；同一条分支在另一台设备上的未推送修改，由那台设备在它下一次拉取时同样搬到一条新分支。
 - AC#8 ✅：`e2e/shell/merge-landing.spec.ts` 的「已合并的分支上还有未推送的修改：拉取之前推送入口被拉取占着、读屏读出此分支已合并；绕过界面向它上传新版本与重开变更请求都被服务端拒绝……（AC#8）」（两次都以 409 `state` 拒绝，云端与本机修改不变）；推送入口保留但停用、读屏读出「此分支已合并，不能再推送」见 AC#4 那条（拉取之后修改留在已合并的分支上、↓0 时同步按钮是停用的推送）。D-26 先拉取：拉取之前 ↓N 含这次合并，入口是拉取。
@@ -107,7 +107,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
 
 - **合并人一侧的步骤**（内核命令，接在现有 `merge` 命令之后；今天由 `client/pr-view.ts` 的合并按钮经 `controller.run()` 发出）：
   1. 等 `merge` 的回执（`server/governance.ts` 的 `merge()` 返回 `head`、`prId`、`candidateId`、`source`，另有 `policy` 与 `approvals`）。回执不确定时交给 ADMIN-US-232，不进入下一步。
@@ -136,20 +136,20 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— `landMerge()`：限定到合并头的主干快进（逐页读到含 `head` 的那一页、只导入它与它的祖先，最后一页也没有它时按 `invalid` 拒绝且不导入；本机主干头已不是发出合并时的那个时不动）；与 `pullMain()` 共用 `landMain()`（同一独占段 `pull`、同一注入点 `pull-landing`）
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 合并命令（`merge`、`merge_branch`）在本次页面载入里发出时记下发出时的本机主干头（只在内存里），成功或在同一次载入里确认成功后 `landMerge()`；未保存输入、主干头已变或落地失败时不落地（不回滚、不重试，↓N 包含这次合并）；来源分支是当前分支且没有未推送修改时回到「主干」；本人的合并记 `mergedSeen`、命令进行中不起遮罩。作者一侧：`followMerged()` 起 `merged` 遮罩、`acknowledgeMergedGate()`；拉取落地后已合并的分支没有未推送修改就回到「主干」，有就 `moveMerged()`（先确认没传完的上传，再用 ADMIN-US-273 的三方判定把修改带到「原分支名（合并后的修改）」，带不走时记下不一致的那几项）；`discardMerged()`、`dismissMerged()`、`mergedBranches()`
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 本机记录增加 `mergedSeen`（`merged` 遮罩已确认）与 `mergedMove`（搬到的分支、搬不动的那几项或已放弃，搬走之后关闭记 `dismissed`）
-- `rx-admin-template/packages/collaboration/src/client/merged-branch.ts`（新增）—— `merged` 条目的来源（未处理、已搬走、搬不动三种情形与各自的动作）与它承接的通知（这条变更请求名下、不带讨论标识的未读通知）
-- `rx-admin-template/packages/collaboration/src/client/attention.ts` —— 登记 `merged` 类型（派生）与 `move`、`open-branch`、`dismiss` 三个动作（`export`、`discard` 沿用）
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts` —— 状态键 `landing`（排在 `lastResult` 之后，不计轮次、不进最近活动，下一轮开始时清掉）；需要处理并入 `merged` 条目，承接的通知登记给控制器、关闭或放弃时记进待补发的已读；条目动作 `move`、`open-branch`、`dismiss`、`discard`
-- `rx-admin-template/packages/collaboration/src/client/sync-group.ts` —— 结果提示 `merge-landing-result`（`data-main-head`，逐条列一并落地的版本 `pull-version`，遮住上一轮的提示）
-- `rx-admin-template/packages/collaboration/src/client/submit-command.ts` —— 一键合并到主干落地之后不再写「拉取之后看到」，没有落地时照旧写
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— `merged` 遮罩：`merged-gate-pull`（与同步按钮的拉取同一轮，有未保存输入时停用并写明原因）、`merged-gate-continue`
-- `rx-admin-template/packages/collaboration/src/client/my-changes.ts` —— `merged` 条目上的「放弃修改」用单独的确认说法（原分支是终态，回到「主干」）
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts` —— `branch-closed` 已合并一句按有没有未推送修改分两种（D-35 起菜单的上下文条不再交付，`branch-context.ts` 删除）：没有时「拉取后回到主干」，有时「拉取后这些修改搬到一条新分支；与主干新版本不一致时在需要处理里导出或放弃」；阶段 1 的写法下线
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 结果提示、遮罩、条目、确认框与原因的词条
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— `landMerge()`：限定到合并头的主干快进（逐页读到含 `head` 的那一页、只导入它与它的祖先，最后一页也没有它时按 `invalid` 拒绝且不导入；本机主干头已不是发出合并时的那个时不动）；与 `pullMain()` 共用 `landMain()`（同一独占段 `pull`、同一注入点 `pull-landing`）
+- `packages/rx-collaboration/src/client/controller.ts` —— 合并命令（`merge`、`merge_branch`）在本次页面载入里发出时记下发出时的本机主干头（只在内存里），成功或在同一次载入里确认成功后 `landMerge()`；未保存输入、主干头已变或落地失败时不落地（不回滚、不重试，↓N 包含这次合并）；来源分支是当前分支且没有未推送修改时回到「主干」；本人的合并记 `mergedSeen`、命令进行中不起遮罩。作者一侧：`followMerged()` 起 `merged` 遮罩、`acknowledgeMergedGate()`；拉取落地后已合并的分支没有未推送修改就回到「主干」，有就 `moveMerged()`（先确认没传完的上传，再用 ADMIN-US-273 的三方判定把修改带到「原分支名（合并后的修改）」，带不走时记下不一致的那几项）；`discardMerged()`、`dismissMerged()`、`mergedBranches()`
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 本机记录增加 `mergedSeen`（`merged` 遮罩已确认）与 `mergedMove`（搬到的分支、搬不动的那几项或已放弃，搬走之后关闭记 `dismissed`）
+- `packages/rx-collaboration/src/client/merged-branch.ts`（新增）—— `merged` 条目的来源（未处理、已搬走、搬不动三种情形与各自的动作）与它承接的通知（这条变更请求名下、不带讨论标识的未读通知）
+- `packages/rx-collaboration/src/client/attention.ts` —— 登记 `merged` 类型（派生）与 `move`、`open-branch`、`dismiss` 三个动作（`export`、`discard` 沿用）
+- `packages/rx-collaboration/src/client/sync-workbench.ts` —— 状态键 `landing`（排在 `lastResult` 之后，不计轮次、不进最近活动，下一轮开始时清掉）；需要处理并入 `merged` 条目，承接的通知登记给控制器、关闭或放弃时记进待补发的已读；条目动作 `move`、`open-branch`、`dismiss`、`discard`
+- `packages/rx-collaboration/src/client/sync-group.ts` —— 结果提示 `merge-landing-result`（`data-main-head`，逐条列一并落地的版本 `pull-version`，遮住上一轮的提示）
+- `packages/rx-collaboration/src/client/submit-command.ts` —— 一键合并到主干落地之后不再写「拉取之后看到」，没有落地时照旧写
+- `packages/rx-collaboration/src/client/mount.ts` —— `merged` 遮罩：`merged-gate-pull`（与同步按钮的拉取同一轮，有未保存输入时停用并写明原因）、`merged-gate-continue`
+- `packages/rx-collaboration/src/client/my-changes.ts` —— `merged` 条目上的「放弃修改」用单独的确认说法（原分支是终态，回到「主干」）
+- `packages/rx-collaboration/src/client/sync-reasons.ts` —— `branch-closed` 已合并一句按有没有未推送修改分两种（D-35 起菜单的上下文条不再交付，`branch-context.ts` 删除）：没有时「拉取后回到主干」，有时「拉取后这些修改搬到一条新分支；与主干新版本不一致时在需要处理里导出或放弃」；阶段 1 的写法下线
+- `packages/rx-collaboration/src/messages.ts` —— 结果提示、遮罩、条目、确认框与原因的词条
 - 单测：`client/team-tasks.spec.ts`（截断到合并头、主干头已变不动、最后一页没有合并头时拒绝且不导入）、`client/controller.spec.ts`（落地的触发与跳过、回到主干、结果不确定在同一次载入里确认才落地、遮罩的起与撤、本人的合并不起遮罩、拉取后回到主干或搬走、搬到新分支的两种结果与离开时回到原位置、放弃与关闭）、`client/sync-workbench.spec.ts`（`landing` 状态、一键合并落地后的提示、`merged` 条目与通知扣除及动作）、`client/sync-group.spec.ts`（`merge-landing-result`）、`client/mount.spec.ts`（`merged` 遮罩）、`client/merged-branch.spec.ts`
-- 三端浏览器用例：`rx-admin-template/packages/collaboration/e2e/shell/merge-landing.spec.ts`
+- 三端浏览器用例：`rx-admin-template/apps/fullstack-e2e/e2e/shell/merge-landing.spec.ts`
 
 ## References
 

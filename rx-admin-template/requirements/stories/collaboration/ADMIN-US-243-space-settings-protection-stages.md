@@ -26,8 +26,8 @@ capabilities: []
 - **D-25、D-26 改写（2026-12-01）**：标题由「空间设置：主干保护与审批阶段配置」改为「主干保护：三档与审批阶段配置」。没有空间与空间设置页，本故事交付侧栏「设置」组的「主干保护」页（`/protection`）；主干保护是工作台的属性，三档改为无需审核（零个审批阶段）、需要审核、多级审批，直接推送取消（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「主干保护与一键合并」）。默认档由可信初始化给出，缺省为需要审核；创建向导的按人数预选、空间改名与归档的分区、个人空间固定为直接推送都随空间取消。原来直接推送的 AC 改写为无需审核下的同一行为或反向断言。页面的地址与菜单项按 [D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 与[改动清单](../../plans/unified-workbench-tasks.md)的信息架构。
 - 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。排在同阶段的 [ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)（功能权限表、菜单过滤与路由的门）与 [ADMIN-US-233](ADMIN-US-233-permission-change-feedback.md)（通知表的类别与详情两列）之后。「无需审核」一档的效果是变更请求不需要批准、由有合并权的成员合并；[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md) 交付之后，同时有编辑权与合并权的所有者还可以一键把自己已推送的分支合并到主干。档名始终不变，说明文字随 262 改写一次，见技术笔记「文案」。
 - 承接的旧验收：ADMIN-US-216 AC#4（策略呈现为三档保护）。「当前适用的策略进入合并预览，旧策略下的结果不能授权新的合并」这一服务端语义保留；界面由「审批策略 v N」改为三档主干保护加策略修订号。旧故事保持 Done 留档，本故事交付时在该 AC 旁注明接替关系。
-- 现状（界面）：审批策略在「成员与权限」分区的最下面（`rx-admin-template/packages/collaboration/src/client/admin-view.ts` 的 `policyView()` 与 `stageEditor()`），是一组阶段卡片加「保存审批策略」。删光阶段即免审批，界面只有一行提示；没有「主干保护」这个概念，保存前不说明会影响什么；没有审核权的成员只在名字旁标「（无审核权限）」，仍可以被勾成指定审核人，保存时才被服务端拒绝。阶段草稿按策略修订号缓存（`policyDrafts`），别人先保存之后，本页没保存的改动被直接换掉。
-- 现状（服务端，本故事沿用）：`policy` 命令（`rx-admin-template/packages/collaboration/src/server/membership.ts`，本条其余文件在同一目录）须持有 manage，带预期修订号，过期即拒；校验阶段标识不重复、人数是 1～100 的整数、前置阶段排在前面、指定审核人是有效且持有 review 的成员；阶段至多 20 个（`input.ts`）。策略按修订只追加存放，治理行指向当前修订。合并预览记下生成时的策略修订，修订变化后针对旧预览的批准与合并被拒（`governance.ts` 的 `currentCandidate()`）。策略命令对治理行加排他锁、合并加共享锁（`scope.ts`），两者并发时按服务端事务先后裁决。初始化的默认策略是一个阶段、1 人、不指定审核人（`engine.ts` 的 `bootstrap()`）。
+- 现状（界面）：审批策略在「成员与权限」分区的最下面（`packages/rx-collaboration/src/client/admin-view.ts` 的 `policyView()` 与 `stageEditor()`），是一组阶段卡片加「保存审批策略」。删光阶段即免审批，界面只有一行提示；没有「主干保护」这个概念，保存前不说明会影响什么；没有审核权的成员只在名字旁标「（无审核权限）」，仍可以被勾成指定审核人，保存时才被服务端拒绝。阶段草稿按策略修订号缓存（`policyDrafts`），别人先保存之后，本页没保存的改动被直接换掉。
+- 现状（服务端，本故事沿用）：`policy` 命令（`packages/rx-collaboration/src/server/membership.ts`，本条其余文件在同一目录）须持有 manage，带预期修订号，过期即拒；校验阶段标识不重复、人数是 1～100 的整数、前置阶段排在前面、指定审核人是有效且持有 review 的成员；阶段至多 20 个（`input.ts`）。策略按修订只追加存放，治理行指向当前修订。合并预览记下生成时的策略修订，修订变化后针对旧预览的批准与合并被拒（`governance.ts` 的 `currentCandidate()`）。策略命令对治理行加排他锁、合并加共享锁（`scope.ts`），两者并发时按服务端事务先后裁决。初始化的默认策略是一个阶段、1 人、不指定审核人（`engine.ts` 的 `bootstrap()`）。
 - 规则来源：三档的判定与修改保护级别的规定见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则) C10，由 C12「主干保护与一键合并」修订：零个审批阶段一档改称无需审核，默认档由可信初始化给出（需要审核），C10 里直接推送与个人空间的条文删去；「免审批」改称见 C05 的修订第 ③ 项（「直接推送」读作无需审核），预览与批准的绑定见 C04，页面的所需权限见 C08 的功能权限表（C12 去掉「适用空间」一列），主干保护变更通知见 C07 的「需要处理与通知」；方向见[决策](../../decisions.md#d-14单一数据通道) D-16、D-19 与 D-25。
 
 ## 范围边界
@@ -83,8 +83,8 @@ capabilities: []
 
 验收证据：
 
-- 三端全栈用例：`rx-admin-template/packages/collaboration/e2e/shell/protection.spec.ts`，React、Angular、Vue 三端的全部用例在 CI 分片运行中均通过。复验命令：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- protection.spec`。覆盖 AC#1、2、4、5、6、7、8、9、10、11、13、14；AC#3 只部分覆盖，见下。
-- 单测：`packages/collaboration` 下 `npx vitest run src/protection.spec.ts src/server/protection-policy.spec.ts src/client/protection-view.spec.ts src/client/settings-views.spec.ts`，已实际运行并全部通过。
+- 三端全栈用例：`rx-admin-template/apps/fullstack-e2e/e2e/shell/protection.spec.ts`，React、Angular、Vue 三端的全部用例在 CI 分片运行中均通过。复验命令：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- protection.spec`。覆盖 AC#1、2、4、5、6、7、8、9、10、11、13、14；AC#3 只部分覆盖，见下。
+- 单测：`packages/rx-collaboration` 下 `npx vitest run src/protection.spec.ts src/server/protection-policy.spec.ts src/client/protection-view.spec.ts src/client/settings-views.spec.ts`，已实际运行并全部通过。
 - AC#3 ✅：AC 文字按 [ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md) AC#6 的机制改写（预览待刷新、打开即重算、旧批准不计入新预览）。`e2e/shell/protection.spec.ts` 的「改为无需审核之后的两条变更请求：……（AC#3；打开即重算随 ADMIN-US-262 步骤三）」：改档之前合并者在两个标签页里分别停在这两条变更请求上，改档后两页不刷新即标出预览待刷新，批准与合并同时停用（`data-disabled-reason="preview-stale"`）并写明「合并预览待刷新，刷新之后才能批准与合并」；列表上两条都标出预览待刷新；针对旧预览直接调用批准与合并被拒、没有自动合并；合并者打开第一条即重算并合并，第二条仍被未解除的退回修改拦下、讨论都在。只读成员打开不重算、同时打开只产生一份新预览，由 262 AC#6 的用例承担（前后端共用 `previewCurrent()` 判定）。按 D-30 只在 React 上验收，`react` 项目通过。
 - AC#12 ✅：验证层级为服务端。引擎单测 `src/server/protection-policy.spec.ts` 的「改档与合并、批准按提交先后裁决（ADMIN-US-243 AC#12）」组覆盖四种先后与被拒一方不留半状态；真实 PostgreSQL 上 `src/server/repository.integration.spec.ts` 的「改档与合并、批准并发：按提交先后裁决，被拒的一方不留下只提交了一半的状态（ADMIN-US-243 AC#12）」用审计插入触发器把先到的一方停在事务末尾，强制两个事务的提交先后：改档先提交时等在治理行上的合并以 `stale` 被拒、变更请求仍在审核中、主干不变、没有合并审计；合并先提交时改档随后成功、审计里合并在前；改档先于批准提交时批准以 `stale` 被拒、不留批准；批准先提交时改档随后成功，重新生成的合并预览上合并以 `approval` 被拒（旧批准不计入）。复验：`npx vitest run -c vitest.integration.config.mts src/server/repository.integration.spec.ts -t "ADMIN-US-243 AC#12"`（需要 Docker）。
 - 说明：AC#7 的用例断言了侧栏没有「主干保护」与「成员与权限」两项与直达地址的无权访问页，没有单独断言整个「设置」组的容器；AC#11 的用例断言提示文字的前半句，完整句式由词条与单测保证。
@@ -99,7 +99,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `apps/`、`packages/`、`supabase/` 开头的相对产品根 `rx-admin-template/`。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `apps/`、`packages/`、`supabase/` 开头的相对产品根 `rx-admin-template/`。
 
 **档位由阶段配置推导，不加列，不做数据迁移**
 
@@ -165,7 +165,7 @@ capabilities: []
 **其他**
 
 - 不依赖平台新能力，没有需要在 ADMIN-US-226 验证的假设。
-- `client/admin-view.spec.ts` 的「审批策略：阶段的审核人从成员里勾选…」迁到「主干保护」页的用例。`packages/collaboration/e2e/collaboration.spec.ts` 的「两阶段审批、在线成员和越权合并拒绝」里配置阶段的步骤改走「主干保护」页，断言不变。
+- `client/admin-view.spec.ts` 的「审批策略：阶段的审核人从成员里勾选…」迁到「主干保护」页的用例。`apps/fullstack-e2e/e2e/collaboration.spec.ts` 的「两阶段审批、在线成员和越权合并拒绝」里配置阶段的步骤改走「主干保护」页，断言不变。
 
 **AC#9「乙页面上的档位与说明显示新档」（2026-12-02 产品负责人拍板）**
 
@@ -173,30 +173,30 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/protection.ts`（新增）—— `protectionOf()` 与 `stagesFor()`，客户端与服务端共用
-- `rx-admin-template/packages/collaboration/tsconfig.server.json` —— `include` 加上 `src/protection.ts`
-- `rx-admin-template/packages/collaboration/src/protection.spec.ts`（新增）—— 三档的判定边界：零阶段、默认单阶段、单阶段多人、单阶段指定审核人、单阶段改名或换了标识、多阶段
-- `rx-admin-template/packages/collaboration/src/client/settings-view.ts`（新增）—— 「主干保护」页、分区登记表、主干保护分区、阶段表单、确认框与提示条
-- `rx-admin-template/packages/collaboration/src/client/settings-view.spec.ts`（新增）—— 先写红测试：三档推导、无变化不保存、四种配置情形、草稿在修订变化后保留、离线只读
-- `rx-admin-template/packages/collaboration/src/client/admin-view.ts` —— 移出 `policyView()`、`stageEditor()` 与 `policyDrafts`
-- `rx-admin-template/packages/collaboration/src/client/admin-view.spec.ts` —— 审批策略的用例迁到「主干保护」页
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 渲染主干保护变更的通知
-- `rx-admin-template/packages/collaboration/src/client/unsaved-input.ts` —— 「主干保护」页的草稿接入未保存输入的报告
-- `rx-admin-template/packages/collaboration/src/client/space-directory.ts`（由 ADMIN-US-237 新增）—— 路由清单登记 `/protection`（「设置」组）；目录缓存增加主干保护与读取时间
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 进行中变更请求的计数
-- `rx-admin-template/packages/collaboration/src/server/membership.ts` —— `policy` 命令的结果带上变更前的修订号与阶段配置；写主干保护变更通知
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— `bootstrap()` 的第一版策略取自 `stagesFor()`，按传入的初始档展开
-- `rx-admin-template/packages/collaboration/src/server/bootstrap.ts` —— 可信初始化接受可选的初始档，缺省为需要审核
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 红测试：审计带新旧配置、通知的收件人不含操作者与无查看权的成员、修订变化后旧预览的批准与合并被拒、改档与合并和批准按提交先后裁决、初始化的初始档（缺省与指定无需审核）只写修订 1 与一条初始化审计
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 改档与合并并发的两种提交顺序在真实 PostgreSQL 上的结果
-- `rx-admin-template/packages/collaboration/src/model.ts` —— 通知的类别增加主干保护变更及其载荷（类别字段与迁移由 ADMIN-US-233 引入）
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 「主干保护」页、三档说明、确认框、警告与通知的中英文词条
-- `rx-admin-template/packages/collaboration/src/index.ts` —— 导出 `protectionOf()`、`stagesFor()` 与「主干保护」页的挂载函数
+- `packages/rx-collaboration/src/protection.ts`（新增）—— `protectionOf()` 与 `stagesFor()`，客户端与服务端共用
+- `packages/rx-collaboration/tsconfig.server.json` —— `include` 加上 `src/protection.ts`
+- `packages/rx-collaboration/src/protection.spec.ts`（新增）—— 三档的判定边界：零阶段、默认单阶段、单阶段多人、单阶段指定审核人、单阶段改名或换了标识、多阶段
+- `packages/rx-collaboration/src/client/settings-view.ts`（新增）—— 「主干保护」页、分区登记表、主干保护分区、阶段表单、确认框与提示条
+- `packages/rx-collaboration/src/client/settings-view.spec.ts`（新增）—— 先写红测试：三档推导、无变化不保存、四种配置情形、草稿在修订变化后保留、离线只读
+- `packages/rx-collaboration/src/client/admin-view.ts` —— 移出 `policyView()`、`stageEditor()` 与 `policyDrafts`
+- `packages/rx-collaboration/src/client/admin-view.spec.ts` —— 审批策略的用例迁到「主干保护」页
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 渲染主干保护变更的通知
+- `packages/rx-collaboration/src/client/unsaved-input.ts` —— 「主干保护」页的草稿接入未保存输入的报告
+- `packages/rx-collaboration/src/client/space-directory.ts`（由 ADMIN-US-237 新增）—— 路由清单登记 `/protection`（「设置」组）；目录缓存增加主干保护与读取时间
+- `packages/rx-collaboration/src/reader.ts` —— 进行中变更请求的计数
+- `packages/rx-collaboration/src/server/membership.ts` —— `policy` 命令的结果带上变更前的修订号与阶段配置；写主干保护变更通知
+- `packages/rx-collaboration/src/server/engine.ts` —— `bootstrap()` 的第一版策略取自 `stagesFor()`，按传入的初始档展开
+- `packages/rx-collaboration/src/server/bootstrap.ts` —— 可信初始化接受可选的初始档，缺省为需要审核
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 红测试：审计带新旧配置、通知的收件人不含操作者与无查看权的成员、修订变化后旧预览的批准与合并被拒、改档与合并和批准按提交先后裁决、初始化的初始档（缺省与指定无需审核）只写修订 1 与一条初始化审计
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 改档与合并并发的两种提交顺序在真实 PostgreSQL 上的结果
+- `packages/rx-collaboration/src/model.ts` —— 通知的类别增加主干保护变更及其载荷（类别字段与迁移由 ADMIN-US-233 引入）
+- `packages/rx-collaboration/src/messages.ts` —— 「主干保护」页、三档说明、确认框、警告与通知的中英文词条
+- `packages/rx-collaboration/src/index.ts` —— 导出 `protectionOf()`、`stagesFor()` 与「主干保护」页的挂载函数
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— 按路由清单增加 `/protection` 一项
 - `rx-admin-template/apps/react/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/angular/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/vue/src/app/i18n/domain-messages.ts` —— 侧栏「设置」组「主干保护」的菜单词条
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 配置审批阶段的步骤改走「主干保护」页
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 主干保护的三端用例（新增）：三档切换、进行中变更请求的重算、并发、离线与绕过界面的负例
-- `rx-admin-template/packages/collaboration/README.md` —— testid 契约补「主干保护」页
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 配置审批阶段的步骤改走「主干保护」页
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 主干保护的三端用例（新增）：三档切换、进行中变更请求的重算、并发、离线与绕过界面的负例
+- `packages/rx-collaboration/README.md` —— testid 契约补「主干保护」页
 
 ## References
 

@@ -66,7 +66,7 @@ capabilities: []
 - AC#6：浏览器用例 `pulls.spec.ts`「旧地址与站内链接……（ADMIN-US-277 AC#6）」（`/changes` 与 `/changes/<标识>` 回到概览，`/notifications` 转到 `/pulls`，概览的待我审核进入 `/pulls?group=review`）、`e2e/shell/notification-bell.spec.ts`「铃铛：……（ADMIN-US-265 AC#1……）」（被提及的通知进入 `/pull/<标识>?thread=<讨论>` 并定位到那条讨论）与 `e2e/shell/audit-log.spec.ts`「合并追溯（AC#5）……」（「打开变更请求」链到 `/pull/<标识>`），`react`、`react-en` 通过。单测 `src/client/space-directory.spec.ts`、`space-route.spec.ts`、`collaboration-sw.spec.ts` 与三端 `legacy-redirect.spec.*`。
 - AC#7：浏览器用例 `pulls.spec.ts`「窄屏（外壳的移动端判定）……（ADMIN-US-277 AC#7）」（390 与 760 像素：列表与详情三个页签都没有横向滚动，右侧栏排在合并框之后），`react`、`react-en` 通过。
 - AC#8：新增文案都登记在 `src/messages.ts`（`src/messages.spec.ts` 的目录与停用词门禁通过）；英文一遍见上面各条的 `react-en`；testid 登记进 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md) 的契约表。协作界面是三端共用的一份原生 DOM，三端应用单测（`apps/{react,vue,angular}` 的 vitest）通过；按 D-30 不跑 Angular 与 Vue 的全栈。
-- 回归：协作包单测（`pnpm nx run admin-collaboration:test`）、lint 与 `tsc -p tsconfig.lib.json` 通过，平台 `@aiao/rx-admin` 的单测通过。React 全栈跑了碰到变更请求页的全部用例文件（两批，`react` 与 `react-en`），再复跑其中修过的用例文件；失败的逐条与改版前一个提交上 GitHub Actions「Admin React e2e」运行 47958662314 对照，都在那次运行里同样失败（`sync-group.spec.ts` 的三条、`multi-tab.spec.ts`、`offline-browse.spec.ts`、`search-dashboard.spec.ts`、`permission-change.spec.ts`、`space-routes.spec.ts` 的「推送在途时继续留在工作台」与 `submit.spec.ts` 的「审核中再推送」「推送完成、送审发出之前断网」，停在推送成功不再出 `sync-result` 之后没跟上的旧断言，或与本故事无关的同步、离线与搜索流程上），没有新增失败。全栈运行另外发现并修掉：几个用例文件还按一屏的旧版在详情页上找列表里的按钮（`submit.spec.ts`、`squash-merge.spec.ts`、`leave-workbench.spec.ts`），外壳页签的地址过滤仍认 `/changes`（`space-session.spec.ts`），`preview-refresh.spec.ts` 在详情页上看列表的「预览待刷新」（改为只读成员先看列表页）；时间线上的退回修改与合并框里「退回修改：……」写成了同一句，时间线改为照 GitHub 一行写谁做了什么，理由另起一块（`pr-timeline-reason`）；`openPr()` 在「打开」里还没出现刚建的变更请求时去了「已关闭」，改为名称写明待审核、未送审的就在「打开」里等它出现。列表页随后（同日用户拍板）改为照实体页工具条的顶栏之后，`pulls.spec.ts`、`branches.spec.ts`、`review-checklist.spec.ts` 在 `react`、`react-en` 上复跑通过。
+- 回归：协作包单测（`pnpm nx run rx-collaboration:test`）、lint 与 `tsc -p tsconfig.lib.json` 通过，平台 `@aiao/rx-admin` 的单测通过。React 全栈跑了碰到变更请求页的全部用例文件（两批，`react` 与 `react-en`），再复跑其中修过的用例文件；失败的逐条与改版前一个提交上 GitHub Actions「Admin React e2e」运行 47958662314 对照，都在那次运行里同样失败（`sync-group.spec.ts` 的三条、`multi-tab.spec.ts`、`offline-browse.spec.ts`、`search-dashboard.spec.ts`、`permission-change.spec.ts`、`space-routes.spec.ts` 的「推送在途时继续留在工作台」与 `submit.spec.ts` 的「审核中再推送」「推送完成、送审发出之前断网」，停在推送成功不再出 `sync-result` 之后没跟上的旧断言，或与本故事无关的同步、离线与搜索流程上），没有新增失败。全栈运行另外发现并修掉：几个用例文件还按一屏的旧版在详情页上找列表里的按钮（`submit.spec.ts`、`squash-merge.spec.ts`、`leave-workbench.spec.ts`），外壳页签的地址过滤仍认 `/changes`（`space-session.spec.ts`），`preview-refresh.spec.ts` 在详情页上看列表的「预览待刷新」（改为只读成员先看列表页）；时间线上的退回修改与合并框里「退回修改：……」写成了同一句，时间线改为照 GitHub 一行写谁做了什么，理由另起一块（`pr-timeline-reason`）；`openPr()` 在「打开」里还没出现刚建的变更请求时去了「已关闭」，改为名称写明待审核、未送审的就在「打开」里等它出现。列表页随后（同日用户拍板）改为照实体页工具条的顶栏之后，`pulls.spec.ts`、`branches.spec.ts`、`review-checklist.spec.ts` 在 `react`、`react-en` 上复跑通过。
 
 ## 技术笔记
 
@@ -76,10 +76,10 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts`、`new-request.ts`、`change-request-path.ts`、`space-directory.ts`、`mount.ts`
-- `rx-admin-template/packages/collaboration/src/client/branch-list.ts`、`branch-cells.ts`、`branches-view.ts`、`branch-management.ts`
-- `rx-admin-template/packages/collaboration/src/client/main-action.ts`、`my-changes.ts`、`notification-bell.ts`、`audit-view.ts`、`workbench-dashboard.ts`（链接改用新地址）
-- `rx-admin-template/packages/collaboration/public/collaboration-sw.js`、`src/space-features.ts`（`create-change-request` 登记 `branch-row-new-request`、`pulls-new`）、`src/messages.ts`、`src/client/icons.ts`
+- `packages/rx-collaboration/src/client/pr-view.ts`、`new-request.ts`、`change-request-path.ts`、`space-directory.ts`、`mount.ts`
+- `packages/rx-collaboration/src/client/branch-list.ts`、`branch-cells.ts`、`branches-view.ts`、`branch-management.ts`
+- `packages/rx-collaboration/src/client/main-action.ts`、`my-changes.ts`、`notification-bell.ts`、`audit-view.ts`、`workbench-dashboard.ts`（链接改用新地址）
+- `packages/rx-collaboration/public/collaboration-sw.js`、`src/space-features.ts`（`create-change-request` 登记 `branch-row-new-request`、`pulls-new`）、`src/messages.ts`、`src/client/icons.ts`
 - `packages/rx-admin/src/layout/menu.ts`（`MenuNode.aliases`），三端 `rx-admin-template/apps/*/src/app/shell/workbench-menu.*`
 
 ## References

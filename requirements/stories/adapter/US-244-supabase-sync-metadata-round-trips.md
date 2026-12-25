@@ -55,7 +55,7 @@ SELECT pg_catalog.version();
 
 ## 基线
 
-[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，元数据往返各占 11 次（`rx_backend_id` 7、`rx_entity_sync_info` 2、`rx_caller_buckets` 2）。[US-245](US-245-supabase-backend-check-in-request.md)、[US-247](US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
+[购物车集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，元数据往返各占 11 次（`rx_backend_id` 7、`rx_entity_sync_info` 2、`rx_caller_buckets` 2）。[US-245](US-245-supabase-backend-check-in-request.md)、[US-247](US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
 
 - 有 0 / 1 / 3 个可读工作台的账号都只拉本人分区，一轮 3 次（`rx_sync_exchange` 2 次、`rx_mutations` 1 次），不再单独问 `rx_backend_id`；
 - 条件推送的一轮只有 1 次（`rx_mutations_reconcile`）。
@@ -86,7 +86,7 @@ SELECT pg_catalog.version();
 - **守住不变式。** 每次往返落库的前后都要比对一次远端身份。响应里带回的标识与数据同一事务读出，可以当「落库前那次」；入口那次照旧。响应里没有标识（旧服务端）时，不能拿缓存的标识顶替，只能按协商出的合约版本走单独比对。
 - **按能力位协商。** `rx_server_protocol()` 交回协议版本与能力位（批读 `bucketExchange`、写入核对 `pushBackendCheck`），连接时探一次；拉取带回标识另加一个能力位，没协商出时照旧单独比对。
 - **独立安全评审。** 评审覆盖：改动函数的 `SECURITY DEFINER` / `INVOKER` 与执行授权、生产权限脚本（`docker/sql/production/rx-change-grants.sql`）列出的函数、响应里多带的字段有没有越过分区可见性。
-- **Admin 的覆盖函数。** 改 `rx_pull_bucket_changes` 或 `rx_mutations` 要在 Admin 的库上重跑平台 SQL，这会把 Admin 覆盖的三个函数换回平台默认（[caller_buckets 覆盖迁移](../../../rx-admin-template/supabase/migrations/202612130281_caller_buckets.sql)文件头：02 换回分区函数，04 换回授权函数与编辑判定）。升级要走 Admin 的安装步骤，在同一事务里重建三个函数，并同步 Admin 的[安装集基线](../../../rx-admin-template/supabase/install-baseline.json)。
+- **Admin 的覆盖函数。** 改 `rx_pull_bucket_changes` 或 `rx_mutations` 要在 Admin 的库上重跑平台 SQL，这会把 Admin 覆盖的三个函数换回平台默认（[caller_buckets 覆盖迁移](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql)文件头：02 换回分区函数，04 换回授权函数与编辑判定）。升级要走 Admin 的安装步骤，在同一事务里重建三个函数，并同步 Admin 的[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)。
 
 ## 解锁条件
 
@@ -132,7 +132,7 @@ SELECT pg_catalog.version();
 - `packages/rx-plugin-sync/src/bucketed-pull.ts`、`pull.ts`、`pull-repository.ts`、`SyncManager.ts` — 阶段 A
 - `packages/rx-plugin-sync/src/remote-backend.ts`、`push-repository.ts` — 阶段 B 的比对入口
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts`、`docker/sql/` — 阶段 B
-- `rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts` — 请求预算
+- `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — 请求预算
 
 ## References
 

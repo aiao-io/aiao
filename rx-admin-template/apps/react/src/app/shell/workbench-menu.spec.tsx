@@ -1,9 +1,9 @@
+import type { Permission } from '@aiao/rx-collaboration';
+import { deliveredSpaceRoutes, workbenchPath, type ShellLocation } from '@aiao/rx-collaboration/auth';
+import { collaborationEnMessages, collaborationZhMessages } from '@aiao/rx-collaboration/messages';
+import { assertSpaceMenuContract } from '@aiao/rx-collaboration/testing';
 import { I18n } from '@aiao/rx-i18n';
 import { I18nProvider } from '@aiao/rx-i18n-react';
-import type { Permission } from '@rx-admin-template/collaboration';
-import { deliveredSpaceRoutes, workbenchPath, type ShellLocation } from '@rx-admin-template/collaboration/auth';
-import { collaborationEnMessages, collaborationZhMessages } from '@rx-admin-template/collaboration/messages';
-import { assertSpaceMenuContract } from '@rx-admin-template/collaboration/testing';
 import { act, renderHook } from '@testing-library/react';
 import { Flag, FolderKanban, ShoppingBag } from 'lucide-react';
 import type { ReactNode } from 'react';

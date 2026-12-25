@@ -1,4 +1,4 @@
-import { carriesInvitation, mountLogin, redirectTarget } from '@rx-admin-template/collaboration/auth';
+import { carriesInvitation, mountLogin, redirectTarget } from '@aiao/rx-collaboration/auth';
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { returnTo } from '../shell/auth-gate';

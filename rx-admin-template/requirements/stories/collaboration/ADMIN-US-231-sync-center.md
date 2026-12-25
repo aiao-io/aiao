@@ -97,9 +97,9 @@ capabilities: [rx:US-306, rx:US-320, rx:US-319]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，`e2e/shell/my-changes.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47708667607 上通过；停在待评审是因为硬依赖 ADMIN-US-229、ADMIN-US-230 尚未 Done）。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，`e2e/shell/my-changes.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47708667607 上通过；停在待评审是因为硬依赖 ADMIN-US-229、ADMIN-US-230 尚未 Done）。路径相对协作包 `packages/rx-collaboration/`：
 
-- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/my-changes.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test admin-collaboration`（`src/client/my-changes.spec.ts`、`src/client/my-changes-data.spec.ts`、`src/client/my-changes-history.spec.ts`、`src/client/my-changes-tree.spec.ts`、`src/client/my-changes-list.spec.ts`、`src/client/virtual-list.spec.ts`、`src/client/pending-rows.spec.ts`）。
+- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/my-changes.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test rx-collaboration`（`src/client/my-changes.spec.ts`、`src/client/my-changes-data.spec.ts`、`src/client/my-changes-history.spec.ts`、`src/client/my-changes-tree.spec.ts`、`src/client/my-changes-list.spec.ts`、`src/client/virtual-list.spec.ts`、`src/client/pending-rows.spec.ts`）。
 - 清单改版（AC#18～AC#20，AC#7 与 AC#16 的改动）的浏览器验证：本机对着 nx dev 的 Angular 开发服务器与真实平台数据逐条跑通了新增与改动的用例（树形与列表、隐藏相同项含改了又改回的真实修改单元、虚拟滚动、窄屏的 Tab 顺序、分批载入里修改清单的一半；Vue 开发服务器同样验证过虚拟滚动、树形与列表、键盘 Home / End）；React 的用例构建依赖共用工作区里未安装的 `@ui-sdk/web`，没有在本机打出，「Admin React e2e」的运行待下一次 CI 补记。
 - AC#1 ✅：`e2e/shell/my-changes.spec.ts` 的「侧栏点「我的修改」进入 /my-changes：入口上的未推送条数为 2……（AC#1）」与「需要处理：本机有修改时云端这条分支在另一台设备上多了版本，拉取后登记一条分叉条目……（AC#1）」（1 条需要处理排在页签之上、数量等于条目数）；单测 `src/client/my-changes.spec.ts` 的「页头写明分支名与状态……」。
 - AC#2 ✅：「只用键盘：从侧栏进入、在两个页签间方向键切换……（AC#2）」：页签 `role="tab"`、方向键切换并记进地址 `tab`；页底与顶栏同为拉取 ↓1、↑2，回车后 `data-sync-round` 加一、两处都变为推送；没有修改时页底的推送 `aria-disabled`、可聚焦，读出与原因表同一条「没有可推送的修改」。推送刚结束时本页按「推送时界面不闪烁」先停在推送时的样子，页底按钮这期间同样停用、读出「正在推送」，所以用例先等 `data-disabled-reason` 换成 `nothing-to-push` 再聚焦、读原因。
@@ -132,7 +132,7 @@ capabilities: [rx:US-306, rx:US-320, rx:US-319]
 
 ## 技术笔记
 
-- **落点与三端对称。** 页面是一份原生 DOM：新增 `mountMyChanges(host, options)`（`client/my-changes.ts`），约定同 ADMIN-US-227 的 `mountSyncGroup()` 与现有的 `mountAccount()`（`translate`、`subscribeLanguage`、`navigate`，返回卸载函数）；数据全部读 ADMIN-US-227 的内核 `syncWorkbench()`（状态快照里的 `pushable`、`pullable`、`checkedAt`、`lastResult`、`attention`、`action` 与 `push`、`pull`、`check` 命令），页面自己不算数。三端各一个懒加载的路由页（`pages/my-changes.*`），登记进 ADMIN-US-237 的工作台路由清单（地址 `/my-changes`），与其他工作台页面一样可以直接导入协作包主入口；外壳根组件不导入页面代码（外壳只能从轻量入口 `@rx-admin-template/collaboration/auth` 静态导入）。不需要外壳右侧面板插槽，也没有开关与面板登记点（D-26）。
+- **落点与三端对称。** 页面是一份原生 DOM：新增 `mountMyChanges(host, options)`（`client/my-changes.ts`），约定同 ADMIN-US-227 的 `mountSyncGroup()` 与现有的 `mountAccount()`（`translate`、`subscribeLanguage`、`navigate`，返回卸载函数）；数据全部读 ADMIN-US-227 的内核 `syncWorkbench()`（状态快照里的 `pushable`、`pullable`、`checkedAt`、`lastResult`、`attention`、`action` 与 `push`、`pull`、`check` 命令），页面自己不算数。三端各一个懒加载的路由页（`pages/my-changes.*`），登记进 ADMIN-US-237 的工作台路由清单（地址 `/my-changes`），与其他工作台页面一样可以直接导入协作包主入口；外壳根组件不导入页面代码（外壳只能从轻量入口 `@aiao/rx-collaboration/auth` 静态导入）。不需要外壳右侧面板插槽，也没有开关与面板登记点（D-26）。
 - **页面结构。** 页头一行：分支名与状态（与 ADMIN-US-249 的芯片同一个状态）、上次检查时间，离线时写明离线。其下是需要处理区块，再下是「修改」「历史」两个页签（`role="tablist"`，方向键切换，当前页签记在地址查询参数 `tab` 里，刷新后保留）。两个页签都是左列表右详情：宽屏左右两栏；外壳的移动端判定（`createAdminShell` 的 `mobileBreakpoint`，与 ADMIN-US-227 同一个判定）为真时上下切换，先列表、点一行进入详情，详情上有返回列表的入口，返回后焦点回到那一行。参考实现是 `apps/dev-rx-{angular,react,vue}` 的 working-tree 页。
 - **页底的推送与条件主动作挂载点。** 修改页签的底部是说明框与按钮，按钮读快照的 `action`，与顶栏同步按钮同一个判定（ADMIN-US-227「同步按钮的判定」）：有待拉取的版本时先是「拉取 ↓M」，拉取完成后才是「推送 ↑N」；都没有时是停用的推送（`nothing-to-push`），不显示「已是最新」。从这里推送执行 ADMIN-US-229 的同一条推送命令，不再弹确认条：清单就在页面上，页底写明推送到哪条分支、工作台里有查看权的成员都能看到，超过单个版本上限时写明将分几批（ADMIN-US-229 步骤三交付后）；说明框就是确认条里的说明，预填自动摘要、可改，清空时落回自动摘要；捕获位在渲染清单时记下，点推送时对不上就重读清单并提示再点一次（ADMIN-US-229「确认条看到的就是推出去的」）。按钮旁留条件主动作的挂载点，没有部件登记时不渲染：ADMIN-US-262 在这里挂送审、请求合并与无需审核档的一键「合并到主干」，同一部件也进分支菜单（ADMIN-US-249），验收归 262。
 - **侧栏入口与徽标。** 侧栏在工作台 Provider 之外渲染，不能用 `useAiaoRx()` 取库（ADMIN-US-238 的技术笔记）。「我的修改」入口与各实体菜单上的徽标都经三端的 `useSyncWorkbench()` 读内核：入口上的未推送条数取 ↑N；各实体的取键清单新增的 `pushableByEntity`（实体标识 → 未推送记录数），登记进 ADMIN-US-227 的键清单与对称性测试。宿主挂在根 `AdminLayout` 的菜单附加内容上，写法同 ADMIN-US-227 的同步组宿主：静态部分不导入内核，位置信号为工作台时才动态导入。实体菜单今天没有记录数徽标（ADMIN-US-238 阶段 1 不带），未推送条数是这个位置唯一的徽标，为 0 时不渲染。ADMIN-US-232 在「我的修改」入口上另挂需要处理数。
@@ -153,26 +153,26 @@ capabilities: [rx:US-306, rx:US-320, rx:US-319]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/my-changes.ts`（新增）—— `mountMyChanges()`：页头、需要处理区块、两个页签、左列表右详情与窄屏切换、页底的说明与按钮、条件主动作挂载点、待拉取的分批载入、树形 / 列表与「隐藏相同项」的开关
-- `rx-admin-template/packages/collaboration/src/client/my-changes-detail.ts`（新增，2026-12-11）—— 两个页签共用的记录详情、字段行、完整数据开关与完整数据
-- `rx-admin-template/packages/collaboration/src/client/my-changes-tree.ts`、`my-changes-list.ts`、`virtual-list.ts`（新增，2026-12-10）—— 修改清单的节点模型（树形与列表）、渲染与键盘与无障碍、固定行高的虚拟滚动
-- `rx-admin-template/packages/collaboration/src/client/pending-rows.ts` —— `isSameRow()`：相同项按业务字段判定
-- `rx-admin-template/packages/collaboration/src/client/test-points.ts` —— 测试时限 `my-changes-overscan`（`my-changes-page-size` 现在只管待拉取）
-- `rx-admin-template/packages/collaboration/src/client/diff-table.ts` —— 不改：沿用 ADMIN-US-229 已改为可传入的表头，右侧详情传入本故事的表头文字「改前 / 改后」
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 待推送清单按实体的分批读取（`diff()` 的 `entities` 与游标）；`discard()` 的条数交给结果提示
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 最近活动的落盘（单独一个键，按 用户 × 工作台 最近 20 轮）
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `discardDraft()` 改由「我的修改」页调用，未保存输入改为拦下并定位，提示换成新词汇
-- `rx-admin-template/packages/collaboration/src/client/task-view.ts` —— 「放弃草稿」按钮与确认框下线，入口迁到「我的修改」页
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 快照增加 `pushableByEntity`，与 ↑N 同一次读取聚合
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 新文案词条
-- `rx-admin-template/packages/collaboration/src/index.ts` —— 导出 `mountMyChanges`
+- `packages/rx-collaboration/src/client/my-changes.ts`（新增）—— `mountMyChanges()`：页头、需要处理区块、两个页签、左列表右详情与窄屏切换、页底的说明与按钮、条件主动作挂载点、待拉取的分批载入、树形 / 列表与「隐藏相同项」的开关
+- `packages/rx-collaboration/src/client/my-changes-detail.ts`（新增，2026-12-11）—— 两个页签共用的记录详情、字段行、完整数据开关与完整数据
+- `packages/rx-collaboration/src/client/my-changes-tree.ts`、`my-changes-list.ts`、`virtual-list.ts`（新增，2026-12-10）—— 修改清单的节点模型（树形与列表）、渲染与键盘与无障碍、固定行高的虚拟滚动
+- `packages/rx-collaboration/src/client/pending-rows.ts` —— `isSameRow()`：相同项按业务字段判定
+- `packages/rx-collaboration/src/client/test-points.ts` —— 测试时限 `my-changes-overscan`（`my-changes-page-size` 现在只管待拉取）
+- `packages/rx-collaboration/src/client/diff-table.ts` —— 不改：沿用 ADMIN-US-229 已改为可传入的表头，右侧详情传入本故事的表头文字「改前 / 改后」
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 待推送清单按实体的分批读取（`diff()` 的 `entities` 与游标）；`discard()` 的条数交给结果提示
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 最近活动的落盘（单独一个键，按 用户 × 工作台 最近 20 轮）
+- `packages/rx-collaboration/src/client/controller.ts` —— `discardDraft()` 改由「我的修改」页调用，未保存输入改为拦下并定位，提示换成新词汇
+- `packages/rx-collaboration/src/client/task-view.ts` —— 「放弃草稿」按钮与确认框下线，入口迁到「我的修改」页
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 快照增加 `pushableByEntity`，与 ↑N 同一次读取聚合
+- `packages/rx-collaboration/src/messages.ts` —— 新文案词条
+- `packages/rx-collaboration/src/index.ts` —— 导出 `mountMyChanges`
 - `rx-admin-template/apps/react/src/app/pages/`、`rx-admin-template/apps/angular/src/app/pages/`、`rx-admin-template/apps/vue/src/app/pages/` —— 各新增「我的修改」页宿主 `my-changes.*`（懒加载）
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— 注册 `/my-changes`（ADMIN-US-237 的工作台路由清单加一项）
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 新增侧栏入口与徽标宿主
 - `rx-admin-template/apps/react/src/app/app.tsx` —— `renderMenuExtra` 在「我的修改」与各实体菜单项上挂徽标宿主
 - `rx-admin-template/apps/angular/src/app/app.ts` —— 同上，走 `menuExtra` 模板
 - `rx-admin-template/apps/vue/src/app/app-layout.vue` —— 同上，走 `menu-extra` 插槽
-- `rx-admin-template/packages/collaboration/e2e/shell/`（ADMIN-US-225 新增）—— 三端同一份「我的修改」用例
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（ADMIN-US-225 新增）—— 三端同一份「我的修改」用例
 
 ## References
 

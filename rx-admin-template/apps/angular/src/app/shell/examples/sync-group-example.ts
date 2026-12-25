@@ -8,15 +8,15 @@
  * 本文件不被任何路由或根组件引用，因此不进生产包；要替换内置同步组时，把它放进 `AdminLayout` 的 `headerEnd`、排在账号菜单之前。
  */
 import { injectAdminStore } from '@aiao/rx-admin-angular';
-import { useI18n } from '@aiao/rx-i18n-angular';
-import { Component, computed, signal } from '@angular/core';
-import { LucideCloudDownload, LucideCloudUpload, LucideDynamicIcon, LucideRefreshCw, LucideX } from '@lucide/angular';
 import {
   showsSyncRoundResult,
   syncActionReason,
   type SyncAction,
   type SyncDisabledReason
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
+import { useI18n } from '@aiao/rx-i18n-angular';
+import { Component, computed, signal } from '@angular/core';
+import { LucideCloudDownload, LucideCloudUpload, LucideDynamicIcon, LucideRefreshCw, LucideX } from '@lucide/angular';
 import { useSyncWorkbench } from '../sync-workbench';
 import { workbenchShell } from '../workbench-shell';
 

@@ -57,8 +57,8 @@ Dashboard 的页面、懒加载路由、菜单、页签、面包屑、命令面�
 
 工作台副本使用 sqlite-wasm 主线程 + IndexedDB，满足 FTS5 搜索。外壳根上不创建数据库，工作台库由工作台布局的出口提供。
 
-三端共用 [浏览器验收](../../packages/collaboration/e2e/app/)：用例集中在 `packages/collaboration/e2e/`，入口是 `rx-admin-template-fullstack-e2e:e2e`，它先构建三端各自的 e2e 产物（本应用的 `build-e2e` 目标），再在一次性的 Supabase 栈上逐端运行；三端应用自己不带 e2e 目标。产品级需求与边界参见 [模板需求](../../requirements/README.md)；当前仍在本仓库内孵化，不提供独立仓库导出流程。
+三端共用 [浏览器验收](../fullstack-e2e/e2e/app/)：用例集中在 `apps/fullstack-e2e/e2e/`，入口是 `rx-admin-template-fullstack-e2e:e2e`，它先构建三端各自的 e2e 产物（本应用的 `build-e2e` 目标），再在一次性的 Supabase 栈上逐端运行；三端应用自己不带 e2e 目标。产品级需求与边界参见 [模板需求](../../requirements/README.md)；当前仍在本仓库内孵化，不提供独立仓库导出流程。
 
 Angular 使用独立组件、signals、懒加载路由与 `@angular/build:application`。`prepare-html` 从应用配置生成 `.generated/index.html` 和首屏主题恢复脚本，`serve` / `build` 自动执行；请修改根 `index.html` 模板。
 
-开发服务器默认会把 `node_modules` 依赖交给 Vite 预打包，并从仓库根目录解析；产品私有包（如 `@rx-admin-template/collaboration`）与只在本应用 `package.json` 声明的依赖只链接在本应用的 `node_modules` 中，开着预打包会报 `Failed to resolve import`。因此 `serve` 把预打包整体关闭（`"prebundle": false`），所有依赖随应用代码直接打包：新增产品私有包或应用自有依赖时无需另行登记；生产构建不受影响。若要保留预打包、只排除指定包，改成 `"prebundle": { "exclude": [...] }`，此时每个新增的产品私有包都要加进该列表。
+开发服务器默认会把 `node_modules` 依赖交给 Vite 预打包，并从仓库根目录解析；产品私有包（如 `@aiao/rx-collaboration`）与只在本应用 `package.json` 声明的依赖只链接在本应用的 `node_modules` 中，开着预打包会报 `Failed to resolve import`。因此 `serve` 把预打包整体关闭（`"prebundle": false`），所有依赖随应用代码直接打包：新增产品私有包或应用自有依赖时无需另行登记；生产构建不受影响。若要保留预打包、只排除指定包，改成 `"prebundle": { "exclude": [...] }`，此时每个新增的产品私有包都要加进该列表。

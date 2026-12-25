@@ -1,11 +1,6 @@
 import { AdminLayout, AdminShellProvider, useAdminStore } from '@aiao/rx-admin-react';
+import { authSession, closeSpaceTabs, followSessionAccount, shellLocation } from '@aiao/rx-collaboration/auth';
 import { I18nProvider, useI18n } from '@aiao/rx-i18n-react';
-import {
-  authSession,
-  closeSpaceTabs,
-  followSessionAccount,
-  shellLocation
-} from '@rx-admin-template/collaboration/auth';
 import { ArrowLeft, Database, Settings } from 'lucide-react';
 import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { Outlet, useLocation, useNavigate, useNavigation } from 'react-router-dom';

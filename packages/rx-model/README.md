@@ -141,7 +141,7 @@ Omit `view` when rows have no details. Return a promise from `view` only when it
 
 The host still provides an AiaoRX instance. An instance with no entities and no connection is enough when every list uses a data source.
 
-See the [order projection](../../rx-admin-template/packages/collaboration/src/client/order-list.ts) for a local command queue with an independent history.
+See the [order projection](../rx-collaboration/src/client/order-list.ts) for a local command queue with an independent history.
 
 ## EntityList toolbar slots
 

@@ -1,0 +1,72 @@
+// 把协作包打成可以用 file: 安装的 tgz，不发布 npm。产物在 dist/tarball，用法见 README「装进别的仓库」。
+// - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含测试与夹具；
+// - 安装数据库用的迁移与安装基线来自本包的 supabase/，平台 SQL 从仓库根的 docker/sql 复制进包，包因此不依赖仓库的目录结构；
+// - 版本号取自内容（package-manifest.mjs 的 contentVersion）：内容不变重打得到同一个版本，变了就是新版本；以前打出的 tgz 留着，正在用的
+//   使用方不会因为重打而找不到文件。
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  contentVersion,
+  installBaselines,
+  packageProblems,
+  packedManifest,
+  packedPlatformSql
+} from './package-manifest.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const workspace = path.resolve(root, '../..');
+const staging = path.join(root, 'dist/package');
+const tarballs = path.join(root, 'dist/tarball');
+const json = async file => JSON.parse(await readFile(file, 'utf8'));
+
+/** 目录下的全部文件，相对这个目录，按名字排序。 */
+async function filesOf(directory) {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  return entries
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
+}
+async function copy(from, to) {
+  await mkdir(path.dirname(path.join(staging, to)), { recursive: true });
+  await cp(from, path.join(staging, to), { recursive: true });
+}
+
+await rm(staging, { recursive: true, force: true });
+await mkdir(tarballs, { recursive: true });
+execFileSync(path.join(workspace, 'node_modules/.bin/tsc'), ['-p', 'tsconfig.package.json'], {
+  cwd: root,
+  stdio: 'inherit'
+});
+
+await copy(path.join(root, 'README.md'), 'README.md');
+await copy(path.join(workspace, 'LICENSE'), 'LICENSE');
+await copy(path.join(root, 'public'), 'public');
+await copy(path.join(root, 'supabase/migrations'), 'supabase/migrations');
+for (const file of installBaselines) await copy(path.join(root, file), file);
+for (const script of packedPlatformSql) await copy(path.join(workspace, 'docker/sql', script), `docker/sql/${script}`);
+// 类名在编译产物里：样式入口改成扫描 dist
+const styles = await readFile(path.join(root, 'tailwind.css'), 'utf8');
+const scanned = "@source './src/client/**/*.ts';";
+if (!styles.includes(scanned)) throw new Error(`tailwind.css no longer contains ${scanned}: update pack.mjs`);
+await writeFile(path.join(staging, 'tailwind.css'), styles.replace(scanned, "@source './dist/client/**/*.js';"));
+
+const source = await json(path.join(root, 'package.json'));
+const { version: platformVersion } = await json(path.join(workspace, 'packages/rx/package.json'));
+const draft = packedManifest(source, { version: platformVersion, platformVersion });
+const contents = await Promise.all(
+  (await filesOf(staging)).map(async file => [file, await readFile(path.join(staging, file))])
+);
+const version = contentVersion(platformVersion, [['package.json', JSON.stringify(draft)], ...contents]);
+const manifest = { ...draft, version };
+await writeFile(path.join(staging, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+const migrations = (await readdir(path.join(root, 'supabase/migrations'))).filter(name => name.endsWith('.sql'));
+const problems = packageProblems(manifest, await filesOf(staging), migrations);
+if (problems.length) throw new Error(`The package is not complete:\n${problems.map(line => `  - ${line}`).join('\n')}`);
+
+execFileSync('npm', ['pack', '--silent', '--pack-destination', tarballs], { cwd: staging, stdio: 'inherit' });
+const tarball = `${manifest.name.replace('@', '').replace('/', '-')}-${version}.tgz`;
+console.info(`Packed ${manifest.name}@${version}: ${path.join(tarballs, tarball)}`);

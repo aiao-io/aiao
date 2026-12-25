@@ -1,5 +1,5 @@
-import type { Permission } from '@rx-admin-template/collaboration';
-import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@rx-admin-template/collaboration/testing';
+import type { Permission } from '@aiao/rx-collaboration';
+import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@aiao/rx-collaboration/testing';
 import { cleanup, render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

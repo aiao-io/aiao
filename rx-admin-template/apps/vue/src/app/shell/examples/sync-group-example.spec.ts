@@ -1,9 +1,5 @@
+import { assertSyncGroupContract, installSyncGroupFixture, resetSyncWorkbenches } from '@aiao/rx-collaboration/testing';
 import { I18N } from '@aiao/rx-i18n-vue';
-import {
-  assertSyncGroupContract,
-  installSyncGroupFixture,
-  resetSyncWorkbenches
-} from '@rx-admin-template/collaboration/testing';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';

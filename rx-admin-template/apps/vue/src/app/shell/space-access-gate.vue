@@ -4,8 +4,8 @@
  * （`spaceRouteGate()`）。不满足时内容区显示无权访问页、地址不变；授权未知时在内容上方常驻一句说明。直达、刷新、从页签进入与角色中途
  * 变化走同一段代码。与 React、Angular 的同名组件同一个判定与同一份说明（都在协作包里）；门只决定呈现，不拦读取。
  */
-import { mountSpaceGate, type SpaceGateView } from '@rx-admin-template/collaboration';
-import { spaceRouteGate, workbenchPath } from '@rx-admin-template/collaboration/auth';
+import { mountSpaceGate, type SpaceGateView } from '@aiao/rx-collaboration';
+import { spaceRouteGate, workbenchPath } from '@aiao/rx-collaboration/auth';
 import { computed, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { SPACE_ACCESS } from '../entities/workbench-entities';

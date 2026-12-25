@@ -24,7 +24,7 @@ capabilities: [rx:US-314, rx:US-319]
 - **D-25、D-26 改写（2026-12-01）**：删去「团队空间」字样：一个部署一个共享工作台，团队分支、查看改动与移交都在工作台里照常提供；功能权限表去掉「适用空间」一列，原来「只限团队空间」的分区与移交入口适用于工作台，个人空间取消，移交命令不再按空间类型拒绝；直接推送取消，不再有隐式分支；在线成员挂在变更请求页的页眉（D-26 第 1 项）；芯片的下拉称分支菜单；「空间」读作工作台。依据 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 5，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。
 - 承接的旧验收：ADMIN-US-215 AC#1（位置信息增加所在分支）。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。另承接 [ADMIN-US-224](ADMIN-US-224-team-database-standard-grants.md) Out of Scope 里「非作者以只读方式打开别人的任务分支（今天打开任务要求是作者），另起故事评估」；它不是 AC，按 D-23 只在本故事里引用，ADMIN-US-224 不加注。
-- 现状（看不到同事的分支）：服务端读面早已对全体有查看权的成员开放他人分支，界面却只列本人的。协作包（`rx-admin-template/packages/collaboration/src/`，本节路径同此前缀）里，只读投影 `admin_tasks` 与读取函数 `admin_commit_exchange()`、`admin_commit_changes()` 的条件都只有 `can_read`（迁移 `202611170004_supabase_native.sql`、`202611180002_exchange_commits.sql`）；`reader.ts` 的 `team()` 却以「所有者是本人」读任务，`client/workspace-view.ts` 的 `tasksPanel()` 再过滤一次，`model.ts` 的 `Task` 注释仍写「成员私有的工作分支」。D-24 把两边统一成：分支一经推送，有查看权的成员可读，并在界面明示。
+- 现状（看不到同事的分支）：服务端读面早已对全体有查看权的成员开放他人分支，界面却只列本人的。协作包（`packages/rx-collaboration/src/`，本节路径同此前缀）里，只读投影 `admin_tasks` 与读取函数 `admin_commit_exchange()`、`admin_commit_changes()` 的条件都只有 `can_read`（迁移 `202611170004_supabase_native.sql`、`202611180002_exchange_commits.sql`）；`reader.ts` 的 `team()` 却以「所有者是本人」读任务，`client/workspace-view.ts` 的 `tasksPanel()` 再过滤一次，`model.ts` 的 `Task` 注释仍写「成员私有的工作分支」。D-24 把两边统一成：分支一经推送，有查看权的成员可读，并在界面明示。
 - 现状（交不出去）：所有者在登记时写死。`server/tasks.ts` 建任务时记 `ownerId`，`server/state-changes.ts` 不允许它变化，`server/access.ts` 的 `editTask()` 只认所有者。成员被移出后（`server/membership.ts` 的 `member` 命令只改成员行），他名下的分支没有人能推送、撤回或送审，也没有人被告知。
 - 现状（审核资格与在线位置）：不能审核的只有变更请求作者（`server/governance.ts` 的 `review()`、`approval.ts` 的 `validApproval()`、`client/pr-view.ts` 的 `canReview` 同一口径）；所有者可以变化之后，这条挡不住「把分支移交给已批准的人」。在线成员只上报正在查看的变更请求与记录（`model.ts` 的 `Presence`、`client/workspace-feed.ts` 的 `view()`、`client/chrome.ts` 的 `presence()`），看不出同事在哪条分支上。
 - 为什么移交要接收方接收：审核资格排除分支的历任所有者，名单只增不减（C05 修订第 ① 项）。不经接收方同意就生效的移交，能让一名合格审核者对这条分支及其变更请求永久失去审核资格，再移交回去也恢复不了；在只有两三名合格审核者的小团队里还能让变更请求无人可批。所以移交先进入「待接收」，接收方接收时才换所有者、才追加名单。
@@ -94,9 +94,9 @@ AC 按交付阶段排列：AC#1～AC#3 属步骤一，AC#4～AC#15 属步骤二�
 
 验收证据（全部 AC 通过：步骤一至三的服务端与客户端已交付并有单测；按 D-30 本轮浏览器层只在 React 上验收，`e2e/shell/team-branches.spec.ts`、`branch-transfer-flow.spec.ts`、`branch-transfer-guards.spec.ts`、`branch-transfer-review.spec.ts` 与 `leave-leftover.spec.ts` 在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收））：
 
-- 服务端（步骤二）：迁移 `rx-admin-template/supabase/migrations/202612060254_branch_transfer.sql` 在分支状态行上加历任所有者、版本作者两份只增不减的名单与待接收移交的三列，回填存量、插入前触发器给新分支写历任所有者，`admin_tasks` 末尾追加这五列，`deploy/migrations.json` 登记回滚说明；`202612050253_branch_states.sql` 的投影语句改为只在缺列时执行，按名称顺序重跑不删后加的列。三条命令 `transfer_task`、`answer_transfer`、`cancel_transfer` 在 `server/transfer.ts`（判定与作废规则共用 `src/transfer.ts`），接收的锁顺序照上传（`server/scope.ts`）；`managePr()` 改认来源分支的当前所有者，另存放宽到当前或历任所有者；审核资格的前三类写进 `approval.ts` 的 `reviewExclusion()`（第三个参数是来源分支的两份名单），服务端 `review()`、`dismiss()`、阶段归入、被请求审核的收件人与浏览器的批准入口用同一个函数；功能权限表登记 `transfer-branch`、`answer-transfer`、`cancel-transfer` 三行并进契约矩阵与绕过界面的探针表。
+- 服务端（步骤二）：迁移 `packages/rx-collaboration/supabase/migrations/202612060254_branch_transfer.sql` 在分支状态行上加历任所有者、版本作者两份只增不减的名单与待接收移交的三列，回填存量、插入前触发器给新分支写历任所有者，`admin_tasks` 末尾追加这五列，`deploy/migrations.json` 登记回滚说明；`202612050253_branch_states.sql` 的投影语句改为只在缺列时执行，按名称顺序重跑不删后加的列。三条命令 `transfer_task`、`answer_transfer`、`cancel_transfer` 在 `server/transfer.ts`（判定与作废规则共用 `src/transfer.ts`），接收的锁顺序照上传（`server/scope.ts`）；`managePr()` 改认来源分支的当前所有者，另存放宽到当前或历任所有者；审核资格的前三类写进 `approval.ts` 的 `reviewExclusion()`（第三个参数是来源分支的两份名单），服务端 `review()`、`dismiss()`、阶段归入、被请求审核的收件人与浏览器的批准入口用同一个函数；功能权限表登记 `transfer-branch`、`answer-transfer`、`cancel-transfer` 三行并进契约矩阵与绕过界面的探针表。
 - 客户端：「分支」页新增「团队分支」分区（`branches-team`）、已归档的「我的 / 全部成员」筛选、行上的所有者与待接收标记、移交对话框（`client/branch-transfer.ts`）与行内的移交、撤回、接收、拒绝；通知列表渲染三类移交通知，「有人要把分支移交给你」行内带接收与拒绝，已撤回或已失效时写明；变更请求页的批准入口按两份名单写明不能审核的原因，撤回与关闭改认当前所有者；三条命令登记进待确认记录（结果不确定时按原幂等键核对）。
-- AC#1 ✅：团队分区、所有者列与「全部成员」筛选在 `client/branch-list.spec.ts`、`client/branches-view.spec.ts`、`client/branch-management.spec.ts`。团队分区行上的「查看改动」打开只读面板 `branch-changes-panel`（`client/branch-changes.ts`；我的分支仍去 ADMIN-US-253 的历史页）：净改动按实体、记录、字段列出改前与改后（ADMIN-US-255 的差异表），版本列表写明说明、作者与时间，先列最近一页（50 个）、可加载更早的，只有「关闭」一个动作。净改动由 `reader.ts` 的 `branchChanges()` 读：分支自己的版本链经新读取函数 `admin_commit_path_page()`（迁移 `rx-admin-template/supabase/migrations/202612090254_branch_changes_page.sql`，`admin_audit_page()` 同一写法：SECURITY DEFINER、不可读返回 NULL、每页 1～100 个、只授 authenticated，`deploy/migrations.json` 登记回滚说明）按页读，单次响应只与页大小有关。单测在 `branch-changes.spec.ts`、`branches-view.spec.ts` 与 `reader.spec.ts`（205 个版本分三页读、不调用不限长度的 `admin_commit_path`）；真实 PostgreSQL 上 `server/read-projections.integration.spec.ts` 断言逐页读得到整条链、页大小越界报错、非成员读到 NULL、按页读的净改动与两个版本的对比相同；整段读取的 `admin_commit_path()` 已退役（迁移 `rx-admin-template/supabase/migrations/202612100254_commit_path_retired.sql`），同一文件另断言库里没有这个函数、成员调它报找不到函数（本机 Docker 一次一个文件通过）。浏览器用例「查看改动面板」（只读成员对同事的分支点查看改动，面板列出 3 条记录：改两个字段的一条、新增一条、删除一条，2 个版本的说明、作者与时间，没有编辑、切换、推送与移交入口，地址不变）与「只读成员看团队分支」（团队分区、所有者列、全部成员筛选）在 CI「Admin React e2e」运行 47678695751 与 47682408657 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。未做：超过一页的分支在面板里显示读取进度（只写「正在读取这条分支的改动」，读完再给出净改动）。
+- AC#1 ✅：团队分区、所有者列与「全部成员」筛选在 `client/branch-list.spec.ts`、`client/branches-view.spec.ts`、`client/branch-management.spec.ts`。团队分区行上的「查看改动」打开只读面板 `branch-changes-panel`（`client/branch-changes.ts`；我的分支仍去 ADMIN-US-253 的历史页）：净改动按实体、记录、字段列出改前与改后（ADMIN-US-255 的差异表），版本列表写明说明、作者与时间，先列最近一页（50 个）、可加载更早的，只有「关闭」一个动作。净改动由 `reader.ts` 的 `branchChanges()` 读：分支自己的版本链经新读取函数 `admin_commit_path_page()`（迁移 `packages/rx-collaboration/supabase/migrations/202612090254_branch_changes_page.sql`，`admin_audit_page()` 同一写法：SECURITY DEFINER、不可读返回 NULL、每页 1～100 个、只授 authenticated，`deploy/migrations.json` 登记回滚说明）按页读，单次响应只与页大小有关。单测在 `branch-changes.spec.ts`、`branches-view.spec.ts` 与 `reader.spec.ts`（205 个版本分三页读、不调用不限长度的 `admin_commit_path`）；真实 PostgreSQL 上 `server/read-projections.integration.spec.ts` 断言逐页读得到整条链、页大小越界报错、非成员读到 NULL、按页读的净改动与两个版本的对比相同；整段读取的 `admin_commit_path()` 已退役（迁移 `packages/rx-collaboration/supabase/migrations/202612100254_commit_path_retired.sql`），同一文件另断言库里没有这个函数、成员调它报找不到函数（本机 Docker 一次一个文件通过）。浏览器用例「查看改动面板」（只读成员对同事的分支点查看改动，面板列出 3 条记录：改两个字段的一条、新增一条、删除一条，2 个版本的说明、作者与时间，没有编辑、切换、推送与移交入口，地址不变）与「只读成员看团队分支」（团队分区、所有者列、全部成员筛选）在 CI「Admin React e2e」运行 47678695751 与 47682408657 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。未做：超过一页的分支在面板里显示读取进度（只写「正在读取这条分支的改动」，读完再给出净改动）。
 - AC#2 ✅（在线位置带所在分支，随 ADMIN-US-265 交付）：`model.ts` 的 `Presence` 加 `branchId`，`client/workspace-feed.ts` 校验并上报，控制器只上报云端已登记的分支（仅在此设备的分支与主干位置为空，`presenceBranch`）、每次变化重新核对，团队页之外的分支按标识补读；显示端 `client/presence-menu.ts` 按「变更请求、记录、所在分支、在线」取一条，分支名读不到时不显示，行上带 `data-branch-id`。单测在 `client/workspace-feed.spec.ts`、`client/controller.spec.ts`、`client/presence-menu.spec.ts`。浏览器用例「在线成员」（`e2e/shell/notification-bell.spec.ts`：甲在实体页显示分支名、切换与改名后不刷新跟上、关闭页面后消失，乙显示正在查看的变更请求，丙停在仅在其设备的分支上时没有 `data-branch-id`、不显示分支名，甲那一行没有任何按钮、链接或菜单项）在 CI「Admin React e2e」运行 47682408657 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 - AC#3 ✅：离线说明与读取时间、移交入口的停用与原因有单测（`branches-view.spec.ts`、`branch-list.spec.ts`）。浏览器用例两条：「离线时团队分支写明需要联网才能刷新」（离线前读到的行保留，移交入口 `aria-disabled`、可聚焦并读出「需要联网」，聚焦后按回车不打开对话框、不发出命令入口与读取函数的 POST）与「从未读到过团队分支的设备离线打开分支页」（只有「需要联网才能刷新团队分支」这句说明、没有读取时间与行，不发出云端请求），在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 - AC#4 ✅：服务端断言在 `server/branch-transfer.spec.ts`；「我的分支」行上新增移交自谁（`branch-row-transferred-from`）与此设备还没有它时的「未取回」（`branch-row-unfetched`），`branch-list.ts` 的行带 `transferredFrom`、`fetched`，上一任所有者的取法 `previousOwnerOf()` 移进共用的 `src/transfer.ts`、分支菜单同用（单测 `branch-list.spec.ts`、`branches-view.spec.ts`）。浏览器用例「移交与接收」（对话框后果、待乙接收、乙的通知带接收与拒绝、接收后分支菜单写明移交自甲与未取回、甲处移到团队分支、甲的直接上传 403、甲收到已被接收）与「移交之前与之后」（接收之前甲的直接上传照常被接受、甲的行标待乙接收、乙的团队分支行标待你接收；乙在分支页接收后 P 进「我的分支」写明移交自甲、标未取回；乙切到 P 先取回云端版本、编辑并推送成功，分支头为乙推送的版本、不再标未取回），在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）；发起与接收的审计记录由 ADMIN-US-259 的「移交、设置配额与接替（AC#2 收尾）」断言（运行 47678695751）。
@@ -112,7 +112,7 @@ AC 按交付阶段排列：AC#1～AC#3 属步骤一，AC#4～AC#15 属步骤二�
 - AC#16 ✅：`server/membership.ts` 的 `member` 命令在成员失去查看权或被停用时给全部管理员写 `member-left`（带 `removedBy`，含执行移出的管理员），两处数量改按来源分支的当前所有者计（`pg-workspace.ts`、`memory.testing.ts` 的 `ownedWork()` 与 `reader.ts` 的 `ownedWork()`）；241 移除确认框、272 退出确认框与 `member-left` 通知的句子改为「这些分支可以由管理员移交给其他成员，处置之前保持原状、内容不丢」；通知行写明「已被移出」，管理员行下的「逐条处置」现读遗留的分支与变更请求（`reader.ts` 的 `leftover()`），逐条移交（同一个移交对话框）或关闭，顶栏铃铛里同一行（ADMIN-US-265 起通知只在铃铛里）。单测在 `server/leave.spec.ts`、`reader.spec.ts`、`client/notifications-view.spec.ts`。浏览器用例「成员被移出后的遗留」（移除确认框的新句子；两名管理员各收到一条已被移出的通知，编辑者收不到；所有者在团队分支里显示为「已离开的成员」加短标识；在铃铛的通知上移交一条给编辑者并被接收后进他的「我的分支」；关闭那条变更请求后它所在的分支回到「已推送」，其余分支保持原状）在运行 47678695751 与 47682408657 的 `react`、`react-en` 通过；此前铃铛面板在移交对话框之后收起、找不到「关闭」按钮的失败，用例改为处置前重新展开铃铛。退出确认框与退出通知的新句子由 `e2e/shell/leave-workbench.spec.ts` 断言。 遗留列表里已处置的行标「已处理」（`data-handled`，移交被接收、团队页里所有者已换人的分支，与关闭后重读不再遗留的变更请求），已发起待接收的分支写明待谁接收、不再给「移交」（`notifications-view.ts` 的 `withHandled()`，单测 `notifications-view.spec.ts`）。退出的场景由 `e2e/shell/leave-leftover.spec.ts`「成员自己退出之后的遗留」断言：退出确认框写明 3 条分支可以由管理员移交、变更请求可以关闭，两名管理员各收到一条（详情不含记录内容）、编辑者收不到，分支保持原状、所有者显示为已离开的成员，铃铛里移交一条给编辑者、接收后进他的「我的分支」并标已处理，关闭变更请求后标已处理、它所在的分支回到「已推送」；被移出的场景同样断言已处理；两条在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 - AC#17 ✅：按 D-30 只在 React 上验收：团队分支与移交的全部浏览器用例（上列五个文件）与功能权限表三行的绕过界面负例（`e2e/shell/role-bypass.spec.ts`）在 CI「Admin React e2e」运行 47692858976 的 `react`、`react-en` 两个项目通过（按 D-30 只在 React 上验收）。
 
-复验命令：协作包单测 `pnpm nx test admin-collaboration --parallel=1`；集成用例在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --config vitest.integration.config.mts src/server/repository.integration.spec.ts`；浏览器用例 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- team-branches.spec branch-transfer-flow.spec branch-transfer-guards.spec branch-transfer-review.spec leave-leftover.spec`。验证层级：AC#14 是服务端集成用例；其余 AC 都是浏览器用例，「直接调用被拒绝」另有服务端单测。只做过版本作者、从未持有分支的人被排除，由 `server/branch-transfer.spec.ts` 与 ADMIN-US-257 AC#8 覆盖，不另占本故事的 AC。
+复验命令：协作包单测 `pnpm nx test rx-collaboration --parallel=1`；集成用例在 `packages/rx-collaboration` 下 `npx vitest run --config vitest.integration.config.mts src/server/repository.integration.spec.ts`；浏览器用例 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- team-branches.spec branch-transfer-flow.spec branch-transfer-guards.spec branch-transfer-review.spec leave-leftover.spec`。验证层级：AC#14 是服务端集成用例；其余 AC 都是浏览器用例，「直接调用被拒绝」另有服务端单测。只做过版本作者、从未持有分支的人被排除，由 `server/branch-transfer.spec.ts` 与 ADMIN-US-257 AC#8 覆盖，不另占本故事的 AC。
 
 ## 交付阶段
 
@@ -124,7 +124,7 @@ AC 按交付阶段排列：AC#1～AC#3 属步骤一，AC#4～AC#15 属步骤二�
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task。
 
 - **团队分支的读取**。不新增读面：`admin_tasks` 已对有查看权的成员返回全部分支。在 ADMIN-US-253 的列表读取上增加「所有者不是本人、未删除、未归档、未合并、未被接替」的窗口（已合并与已被接替的进「已归档」分区的「全部成员」筛选），领先、落后与关联的变更请求用同一个概览读取函数。待我接收的移交在这个窗口的行上标出。仅在其设备的分支云端没有登记，自然读不到。离线时不发读取请求，分区显示离线说明；本次会话里读到过的行保留并标明读取时间，不落盘。
 - **查看改动**。全部读云端，不把同事的分支导入本机：沿分支起点到云端分支头取版本链（`admin_commit_path_page()`）与各版本的改动（`admin_commit_changes()`），用 `derive.ts` 的 `sharedRecordsAt()`、`taskRecordsAt()` 只取改动到的记录在起点与分支头的内容，再用 `changes.ts` 的 `diffRecords()` 得出逐字段差异（这段「分支净改动」与 ADMIN-US-253 共用，先交付的故事实现）。渲染用 `client/diff-table.ts` 的 `changeTable()`；[ADMIN-US-255](ADMIN-US-255-readable-diff-conflict-resolution.md) 交付后它输出记录显示名与字段标签，本故事不另写差异渲染。版本列表用现有的 `reader.history()`。成本只与这条分支自己的版本数和改动量有关。`admin_commit_path()` 沿第一父链走完全程、没有上限（ADMIN-US-230 的现状一节已把它列为不合用），长期推送的分支会让单次响应无界增长，所以版本链按页读：每页至多 100 个版本（与 230 新增读取函数同一口径），单次响应只与页大小有关；带页大小的版本链读取随本故事的迁移新增（「分支净改动」与 ADMIN-US-253 共用，先交付的故事实现）。浏览器读版本链的其余入口（版本内容、合并预览内容、两个版本的对比）随后也全部改按页读，不限长度的 `admin_commit_path()` 没有调用方，在迁移 `202612100254_commit_path_retired.sql` 删除，它的定义同时从 `202611180002`、`202612020275` 移除。超过一页的分支，面板显示读取进度，各页读完再给出净改动；版本列表先显示最近一页、可继续加载。
@@ -149,44 +149,44 @@ AC 按交付阶段排列：AC#1～AC#3 属步骤一，AC#4～AC#15 属步骤二�
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 状态行增加历任所有者与版本作者两份名单并回填存量，增加待接收的接收方、发起人与发起时间；`admin_tasks` 末尾追加这些列
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 状态行增加历任所有者与版本作者两份名单并回填存量，增加待接收的接收方、发起人与发起时间；`admin_tasks` 末尾追加这些列
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Task` 增加两份名单与待接收的移交；`Command` 增加移交的发起、答复与撤回；`Presence` 增加分支标识；通知类型增加三类移交
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 三条移交命令的字段校验
-- `rx-admin-template/packages/collaboration/src/server/tasks.ts` —— 移交的发起、答复、撤回与作废的裁决及通知；上传与另存时维护版本作者名单；`fork()` 与 `taskPlan()` 接受历任所有者
-- `rx-admin-template/packages/collaboration/src/server/access.ts` —— `managePr()` 改认来源分支的当前所有者
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— 三条移交命令的加载与加锁顺序
-- `rx-admin-template/packages/collaboration/src/server/governance.ts` —— `review()` 调同一个判定拒绝批准（含第四类：当前合并预览上手动填写取值的提交人）
-- `rx-admin-template/packages/collaboration/src/approval.ts` —— 新增四类不合格者的判定函数（两份名单加当前合并预览）；`validApproval()` 与 `stageProgress()` 调用它；ADMIN-US-263 复用
-- `rx-admin-template/packages/collaboration/src/server/membership.ts` —— 成员被移出（失去查看权或停用）时写遗留通知，类别同 ADMIN-US-272 的退出通知，并作废以他为接收方的待接收移交；两处的数量改按状态行与当前所有者计
-- `rx-admin-template/packages/collaboration/src/client/admin-view.ts` —— ADMIN-US-241 移除确认框里的两个数改读状态行，按当前所有者计；「暂时不能移交」那半句改为可由管理员移交
+- `packages/rx-collaboration/src/model.ts` —— `Task` 增加两份名单与待接收的移交；`Command` 增加移交的发起、答复与撤回；`Presence` 增加分支标识；通知类型增加三类移交
+- `packages/rx-collaboration/src/server/input.ts` —— 三条移交命令的字段校验
+- `packages/rx-collaboration/src/server/tasks.ts` —— 移交的发起、答复、撤回与作废的裁决及通知；上传与另存时维护版本作者名单；`fork()` 与 `taskPlan()` 接受历任所有者
+- `packages/rx-collaboration/src/server/access.ts` —— `managePr()` 改认来源分支的当前所有者
+- `packages/rx-collaboration/src/server/scope.ts` —— 三条移交命令的加载与加锁顺序
+- `packages/rx-collaboration/src/server/governance.ts` —— `review()` 调同一个判定拒绝批准（含第四类：当前合并预览上手动填写取值的提交人）
+- `packages/rx-collaboration/src/approval.ts` —— 新增四类不合格者的判定函数（两份名单加当前合并预览）；`validApproval()` 与 `stageProgress()` 调用它；ADMIN-US-263 复用
+- `packages/rx-collaboration/src/server/membership.ts` —— 成员被移出（失去查看权或停用）时写遗留通知，类别同 ADMIN-US-272 的退出通知，并作废以他为接收方的待接收移交；两处的数量改按状态行与当前所有者计
+- `packages/rx-collaboration/src/client/admin-view.ts` —— ADMIN-US-241 移除确认框里的两个数改读状态行，按当前所有者计；「暂时不能移交」那半句改为可由管理员移交
 - ADMIN-US-272 的退出确认框（文件以 272 为准，ADMIN-US-271 不交付）—— 「暂时不能移交」那半句改为可由管理员移交
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— `receipt()` 对另存的所有者校验同步放宽
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 状态行两份名单与待接收移交的读写；接收时更新变更请求的订阅者
-- `rx-admin-template/packages/collaboration/src/rows.ts` —— 任务行映射带上两份名单与待接收的移交
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 团队分支窗口与「全部成员」的已归档窗口；`prDetail()` 传入不合格名单
-- `rx-admin-template/packages/collaboration/src/derive.ts` —— 分支净改动（与 ADMIN-US-253 共用）
-- `rx-admin-template/packages/collaboration/src/client/branches-view.ts` —— 「团队分支」分区、查看改动面板、已归档的成员筛选、待接收的标记与行内答复（文件由 ADMIN-US-253 新增）
-- `rx-admin-template/packages/collaboration/src/client/branch-transfer.ts`（新增）—— 移交对话框、可选成员的判定、接收后果的说明
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `canReview`、`canManage` 按新规则；不能批准时写明原因
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 三类移交通知的渲染与接收、拒绝动作；遗留通知行内的移交、关闭动作，文案去掉「暂时不能移交」
-- `rx-admin-template/packages/collaboration/src/client/workspace-feed.ts` —— 在线载荷带分支标识
-- `rx-admin-template/packages/collaboration/src/client/chrome.ts` —— `location()` 显示所在分支
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 移交的发起、答复与撤回；原所有者一侧的条目派生（通知扣除用 ADMIN-US-235 落进内核的规则）；分支切换后上报位置
-- `rx-admin-template/packages/collaboration/src/client/format.ts` —— 已离开成员的显示名
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展类型表）—— 登记「分支已移交，此设备还有未推送修改」的条目类型 `branch-transferred`（动作 `fork`、`discard`）；在工作树标签页里两条出路停用
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 登记原因码 `branch-transferred`
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记团队分支分区、已归档的全部成员筛选与移交的三个入口；「生成合并预览、选择冲突取值、撤回或关闭」一行改为来源分支的当前所有者
-- `rx-admin-template/packages/collaboration/src/server/space-features.contract.spec.ts`（ADMIN-US-242 新增）—— 三条移交命令加入命令矩阵；变更请求管理一行的对象级夹具改为当前所有者
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 分区、对话框、通知、条目与拒绝原因的词条
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 三条移交命令的授权矩阵、作废；四类人不能批准、已有批准不再计入（含只是版本作者、从未持有分支的人：经另存带来的版本；手动填写取值的提交人只对那份预览被排除，只做二选一的提交人照常计入；拒绝与撤回不进名单）；遗留通知的收件人与数量
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 接收与上传、建变更请求并发时的裁决；名单回填
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— `admin_tasks` 新列对成员、只读成员、被移出成员、跨工作区的可见性；超过 100 个版本的分支按页读版本链，每页行数不超过页大小
-- `rx-admin-template/packages/collaboration/src/client/workspace-feed.spec.ts` —— 载荷的校验与只上报已登记分支
-- `rx-admin-template/packages/collaboration/src/client/pr-view.spec.ts` —— 批准入口的显隐与原因
-- `rx-admin-template/packages/collaboration/e2e/shell/team-branches.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
-- `rx-admin-template/packages/collaboration/e2e/shell/branch-transfer-flow.spec.ts`、`branch-transfer-guards.spec.ts`、`branch-transfer-review.spec.ts`、`leave-leftover.spec.ts`（新增）—— AC#4～AC#8、AC#10～AC#13、AC#15、AC#16 退出场景的浏览器用例
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 「Presence 显示在线成员与查看位置」用例补所在分支的断言
+- `packages/rx-collaboration/src/server/engine.ts` —— `receipt()` 对另存的所有者校验同步放宽
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 状态行两份名单与待接收移交的读写；接收时更新变更请求的订阅者
+- `packages/rx-collaboration/src/rows.ts` —— 任务行映射带上两份名单与待接收的移交
+- `packages/rx-collaboration/src/reader.ts` —— 团队分支窗口与「全部成员」的已归档窗口；`prDetail()` 传入不合格名单
+- `packages/rx-collaboration/src/derive.ts` —— 分支净改动（与 ADMIN-US-253 共用）
+- `packages/rx-collaboration/src/client/branches-view.ts` —— 「团队分支」分区、查看改动面板、已归档的成员筛选、待接收的标记与行内答复（文件由 ADMIN-US-253 新增）
+- `packages/rx-collaboration/src/client/branch-transfer.ts`（新增）—— 移交对话框、可选成员的判定、接收后果的说明
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `canReview`、`canManage` 按新规则；不能批准时写明原因
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 三类移交通知的渲染与接收、拒绝动作；遗留通知行内的移交、关闭动作，文案去掉「暂时不能移交」
+- `packages/rx-collaboration/src/client/workspace-feed.ts` —— 在线载荷带分支标识
+- `packages/rx-collaboration/src/client/chrome.ts` —— `location()` 显示所在分支
+- `packages/rx-collaboration/src/client/controller.ts` —— 移交的发起、答复与撤回；原所有者一侧的条目派生（通知扣除用 ADMIN-US-235 落进内核的规则）；分支切换后上报位置
+- `packages/rx-collaboration/src/client/format.ts` —— 已离开成员的显示名
+- `packages/rx-collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展类型表）—— 登记「分支已移交，此设备还有未推送修改」的条目类型 `branch-transferred`（动作 `fork`、`discard`）；在工作树标签页里两条出路停用
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 登记原因码 `branch-transferred`
+- `packages/rx-collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记团队分支分区、已归档的全部成员筛选与移交的三个入口；「生成合并预览、选择冲突取值、撤回或关闭」一行改为来源分支的当前所有者
+- `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（ADMIN-US-242 新增）—— 三条移交命令加入命令矩阵；变更请求管理一行的对象级夹具改为当前所有者
+- `packages/rx-collaboration/src/messages.ts` —— 分区、对话框、通知、条目与拒绝原因的词条
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 三条移交命令的授权矩阵、作废；四类人不能批准、已有批准不再计入（含只是版本作者、从未持有分支的人：经另存带来的版本；手动填写取值的提交人只对那份预览被排除，只做二选一的提交人照常计入；拒绝与撤回不进名单）；遗留通知的收件人与数量
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 接收与上传、建变更请求并发时的裁决；名单回填
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— `admin_tasks` 新列对成员、只读成员、被移出成员、跨工作区的可见性；超过 100 个版本的分支按页读版本链，每页行数不超过页大小
+- `packages/rx-collaboration/src/client/workspace-feed.spec.ts` —— 载荷的校验与只上报已登记分支
+- `packages/rx-collaboration/src/client/pr-view.spec.ts` —— 批准入口的显隐与原因
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/team-branches.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/branch-transfer-flow.spec.ts`、`branch-transfer-guards.spec.ts`、`branch-transfer-review.spec.ts`、`leave-leftover.spec.ts`（新增）—— AC#4～AC#8、AC#10～AC#13、AC#15、AC#16 退出场景的浏览器用例
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 「Presence 显示在线成员与查看位置」用例补所在分支的断言
 
 ## References
 

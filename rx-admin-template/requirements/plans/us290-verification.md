@@ -23,7 +23,7 @@
 
 ## C24 复测
 
-判据与预算见 [D-46](../decisions.md#d-46阶段-c-的单客户端耗时超出预算接受到阶段-e2-再量)，复验命令 `pnpm nx run admin-collaboration:benchmark-append-lock -- bench/team-storage.bench.ts`，不设 `BENCH_TEAM_SINGLE_MS`、`BENCH_TEAM_LEVELS`、`BENCH_TEAM_DURATION_MS` 与 `BENCH_TEAM_TARGETS`：只有参数与定下预算时相同，基准才判定。
+判据与预算见 [D-46](../decisions.md#d-46阶段-c-的单客户端耗时超出预算接受到阶段-e2-再量)，复验命令 `pnpm nx run rx-collaboration:benchmark-append-lock -- bench/team-storage.bench.ts`，不设 `BENCH_TEAM_SINGLE_MS`、`BENCH_TEAM_LEVELS`、`BENCH_TEAM_DURATION_MS` 与 `BENCH_TEAM_TARGETS`：只有参数与定下预算时相同，基准才判定。
 
 - 日期 2026-12-22；提交 `fd269aca`；机器 Apple M1，8 核；前后的系统负载（1 / 5 / 15 分钟）7.7 / 8.1 / 6.5 与 6.3 / 7.8 / 6.4，量的时候机器并不空闲。
 - 单客户端 p50 / p95 与预算见下表；4 个与 16 个客户端并发时调整权限最长一次分别是 87.7 与 369.2 毫秒（上限 2 秒）；五种命令都在预算之内。
@@ -89,7 +89,7 @@
 
 ## 改动一万条记录
 
-`BENCH_EDGE_BULK=10000 pnpm nx run admin-collaboration:benchmark-edge`，GitHub Actions 的 `ubuntu` runner，Edge Function 的限额与线上相同，门槛 1.5 秒 CPU、128 MB。数字在 [ADMIN-US-262](../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
+`BENCH_EDGE_BULK=10000 pnpm nx run rx-collaboration:benchmark-edge`，GitHub Actions 的 `ubuntu` runner，Edge Function 的限额与线上相同，门槛 1.5 秒 CPU、128 MB。数字在 [ADMIN-US-262](../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
 
 | 日期       | 代码                                                                                        | 运行                                                                              |
 | ---------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |

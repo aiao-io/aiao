@@ -30,11 +30,13 @@ export const deploymentsFile = path.join(stateRoot, 'deployments.jsonl');
 export const stackFile = path.join(stateRoot, 'stack.json');
 /** compose 项目名：容器、网络与卷都以它为前缀。 */
 export const composeProject = 'admin-template-local';
-/** 协作包与 Edge Function 目录。 */
-export const collaborationRoot = path.join(productRoot, 'packages', 'collaboration');
-export const functionSource = path.join(productRoot, 'supabase', 'functions', 'admin-collaboration');
+/** 协作包，以及包里的 Edge Function 目录与迁移目录。 */
+export const collaborationRoot = path.join(workspaceRoot, 'packages', 'rx-collaboration');
+/** 产品的源码在哪些目录里：产品根，加上仓库根 `packages/` 下的协作包。密钥扫描与「有没有未提交的改动」都按它算。 */
+export const productSources = [productRoot, collaborationRoot];
+export const functionSource = path.join(collaborationRoot, 'supabase', 'functions', 'admin-collaboration');
 export const schemaFile = path.join(productRoot, 'schema', 'collaboration-schema.json');
-export const migrationsRoot = path.join(productRoot, 'supabase', 'migrations');
+export const migrationsRoot = path.join(collaborationRoot, 'supabase', 'migrations');
 /** 团队 SQL 的根目录（ADMIN-US-290 阶段 A）：`@aiao/rx-plugin-team` 的包根，安装清单按它的 `sql/` 装 01～07。 */
 export const teamSqlRoot = path.join(workspaceRoot, 'packages', 'rx-plugin-team');
 /** 三端的构建产物目录（Nx 目标 `build` 的输出）。 */

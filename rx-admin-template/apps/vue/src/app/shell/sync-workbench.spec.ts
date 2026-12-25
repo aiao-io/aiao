@@ -1,4 +1,4 @@
-import { defaultSyncWorkbench } from '@rx-admin-template/collaboration';
+import { defaultSyncWorkbench } from '@aiao/rx-collaboration';
 import {
   assertSpaceAccessBinding,
   assertSyncWorkbenchBinding,
@@ -6,7 +6,7 @@ import {
   installSyncGroupFixture,
   resetSyncWorkbenches,
   spaceAccessFixtures
-} from '@rx-admin-template/collaboration/testing';
+} from '@aiao/rx-collaboration/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, isRef, type EffectScope } from 'vue';
 import { useSpaceAccess, useSyncWorkbench } from './sync-workbench';

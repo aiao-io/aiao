@@ -76,7 +76,7 @@ Dashboard 的页面、懒加载路由、菜单、页签、面包屑、命令面�
 
 这里使用静态目录运行时，语言偏好不写入业务数据库，也不调用持久化 i18n 的 `init()`。远端目录与业务内容多语言翻译不属于当前接入范围。
 
-验收范围见 [ADMIN-US-003](../../requirements/stories/platform/ADMIN-US-003-client-i18n.md)，真实浏览器用例见 [i18n.spec.ts](../../packages/collaboration/e2e/app/i18n.spec.ts)（全栈基座）。
+验收范围见 [ADMIN-US-003](../../requirements/stories/platform/ADMIN-US-003-client-i18n.md)，真实浏览器用例见 [i18n.spec.ts](../fullstack-e2e/e2e/app/i18n.spec.ts)（全栈基座）。
 
 ## 能力边界
 

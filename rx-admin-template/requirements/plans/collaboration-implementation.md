@@ -2,11 +2,11 @@
 
 日期：2026-11-16（个别条目补记到 2026-11-18）。范围：ADMIN-US-201～216、共享契约 C01～C06。
 
-**历史记录，已冻结，不再维护。** 文中的实现边界、协议上限、测试环境与通过条数都是记录当时的事实，此后已被 ADMIN-US-217～224 改变；现行实现边界见[协作包 README](../../packages/collaboration/README.md)，故事状态与验收证据以各故事为准，上云前的复验事项见[部署手册](../../deploy/README.md)。
+**历史记录，已冻结，不再维护。** 文中的实现边界、协议上限、测试环境与通过条数都是记录当时的事实，此后已被 ADMIN-US-217～224 改变；现行实现边界见[协作包 README](../../../packages/rx-collaboration/README.md)，故事状态与验收证据以各故事为准，上云前的复验事项见[部署手册](../../deploy/README.md)。
 
 ## 实现边界
 
-下表源码路径以 `rx-admin-template/packages/collaboration/` 为根。
+下表源码路径以协作包的目录为根：当时是 `rx-admin-template/packages/collaboration/`，2026-12-24 起是 `packages/rx-collaboration/`。
 
 | 能力                 | 实现位置                                                                                     | 行为                                                                                                                   |
 | -------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -79,7 +79,7 @@ Playwright 通过 SIGTERM 关闭 fixture，清理当次用户、投影和临时�
 
 ## 复验与运行入口
 
-运行配置、迁移、可信初始化和 API 启动见 [产品协作包说明](../../packages/collaboration/README.md)。产品需求门禁：
+运行配置、迁移、可信初始化和 API 启动见 [产品协作包说明](../../../packages/rx-collaboration/README.md)。产品需求门禁：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-admin-template:requirements-check

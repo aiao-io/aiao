@@ -1,5 +1,5 @@
+import type { AccountMenuOptions } from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
-import type { AccountMenuOptions } from '@rx-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
 import { createWorkbenchI18n } from '../i18n/workbench-i18n';
@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
   mount: vi.fn<(host: HTMLElement, options: AccountMenuOptions) => () => void>()
 }));
 
-vi.mock('@rx-admin-template/collaboration/auth', async importOriginal => ({
-  ...(await importOriginal<typeof import('@rx-admin-template/collaboration/auth')>()),
+vi.mock('@aiao/rx-collaboration/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@aiao/rx-collaboration/auth')>()),
   mountAccount: mocks.mount
 }));
 vi.mock('./workbench-shell', () => ({ workbenchShell: mocks.shell }));

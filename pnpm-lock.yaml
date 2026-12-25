@@ -2054,6 +2054,70 @@ importers:
         specifier: ^28.0.0
         version: 28.0.0
 
+  packages/rx-collaboration:
+    dependencies:
+      '@aiao/error-reporting':
+        specifier: workspace:*
+        version: link:../error-reporting
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../rx
+      '@aiao/rx-adapter-supabase':
+        specifier: workspace:*
+        version: link:../rx-adapter-supabase
+      '@aiao/rx-model':
+        specifier: workspace:*
+        version: link:../rx-model
+      '@aiao/rx-plugin-history':
+        specifier: workspace:*
+        version: link:../rx-plugin-history
+      '@aiao/rx-plugin-sync':
+        specifier: workspace:*
+        version: link:../rx-plugin-sync
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../rx-plugin-team
+      '@aiao/rx-plugin-working-tree':
+        specifier: workspace:*
+        version: link:../rx-plugin-working-tree
+      '@aiao/supabase-dev':
+        specifier: workspace:*
+        version: link:../supabase-dev
+      '@aiao/supabase-jwt':
+        specifier: workspace:*
+        version: link:../supabase-jwt
+      '@aiao/supabase-sql':
+        specifier: workspace:*
+        version: link:../supabase-sql
+      '@supabase/supabase-js':
+        specifier: ^2.120.0
+        version: 2.120.0(@opentelemetry/api@1.10.0)
+      '@ui-sdk/core':
+        specifier: 0.1.0-beta.25
+        version: 0.1.0-beta.25
+      '@ui-sdk/web':
+        specifier: 0.1.0-beta.25
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx-adapter-electron':
+        specifier: workspace:*
+        version: link:../rx-adapter-electron
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
+      '@aiao/rx-adapter-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../rx-adapter-sqlite-wasm
+      '@aiao/rx-plugin-search':
+        specifier: workspace:*
+        version: link:../rx-plugin-search
+
   packages/rx-devtools:
     devDependencies:
       '@aiao/rx':
@@ -3136,6 +3200,9 @@ importers:
       '@aiao/rx-angular':
         specifier: workspace:*
         version: link:../../../packages/rx-angular
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../../../packages/rx-collaboration
       '@aiao/rx-devtools':
         specifier: workspace:*
         version: link:../../../packages/rx-devtools
@@ -3184,9 +3251,6 @@ importers:
       '@lucide/angular':
         specifier: 1.91.0
         version: 1.91.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
-      '@rx-admin-template/collaboration':
-        specifier: workspace:*
-        version: link:../../packages/collaboration
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
@@ -3204,6 +3268,33 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
 
+  rx-admin-template/apps/fullstack-e2e:
+    devDependencies:
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../../../packages/rx
+      '@aiao/rx-adapter-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../../../packages/rx-adapter-sqlite-wasm
+      '@aiao/rx-plugin-history':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-history
+      '@aiao/rx-plugin-search':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-search
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-team
+      '@aiao/rx-plugin-working-tree':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-working-tree
+      '@supabase/supabase-js':
+        specifier: ^2.120.0
+        version: 2.120.0(@opentelemetry/api@1.10.0)
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+
   rx-admin-template/apps/react:
     dependencies:
       '@aiao/rx':
@@ -3218,6 +3309,9 @@ importers:
       '@aiao/rx-admin-react':
         specifier: workspace:*
         version: link:../../../packages/rx-admin-react
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../../../packages/rx-collaboration
       '@aiao/rx-devtools':
         specifier: workspace:*
         version: link:../../../packages/rx-devtools
@@ -3251,9 +3345,6 @@ importers:
       '@aiao/rx-test':
         specifier: workspace:*
         version: link:../../../packages/rx-test
-      '@rx-admin-template/collaboration':
-        specifier: workspace:*
-        version: link:../../packages/collaboration
       lucide-react:
         specifier: ^1.91.0
         version: 1.91.0(@types/react@19.3.3)(react@19.3.1)
@@ -3334,6 +3425,9 @@ importers:
       '@aiao/rx-admin-vue':
         specifier: workspace:*
         version: link:../../../packages/rx-admin-vue
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../../../packages/rx-collaboration
       '@aiao/rx-devtools':
         specifier: workspace:*
         version: link:../../../packages/rx-devtools
@@ -3370,9 +3464,6 @@ importers:
       '@lucide/vue':
         specifier: ^1.91.0
         version: 1.91.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
-      '@rx-admin-template/collaboration':
-        specifier: workspace:*
-        version: link:../../packages/collaboration
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
@@ -3395,70 +3486,6 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
-
-  rx-admin-template/packages/collaboration:
-    dependencies:
-      '@aiao/error-reporting':
-        specifier: workspace:*
-        version: link:../../../packages/error-reporting
-      '@aiao/rx':
-        specifier: workspace:*
-        version: link:../../../packages/rx
-      '@aiao/rx-adapter-supabase':
-        specifier: workspace:*
-        version: link:../../../packages/rx-adapter-supabase
-      '@aiao/rx-model':
-        specifier: workspace:*
-        version: link:../../../packages/rx-model
-      '@aiao/rx-plugin-history':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-history
-      '@aiao/rx-plugin-sync':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-sync
-      '@aiao/rx-plugin-team':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-team
-      '@aiao/rx-plugin-working-tree':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-working-tree
-      '@aiao/supabase-dev':
-        specifier: workspace:*
-        version: link:../../../packages/supabase-dev
-      '@aiao/supabase-jwt':
-        specifier: workspace:*
-        version: link:../../../packages/supabase-jwt
-      '@aiao/supabase-sql':
-        specifier: workspace:*
-        version: link:../../../packages/supabase-sql
-      '@supabase/supabase-js':
-        specifier: ^2.120.0
-        version: 2.120.0(@opentelemetry/api@1.10.0)
-      '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
-      '@ui-sdk/web':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-      rxjs:
-        specifier: ^7.8.2
-        version: 7.8.2
-    devDependencies:
-      '@aiao/rx-adapter-electron':
-        specifier: workspace:*
-        version: link:../../../packages/rx-adapter-electron
-      '@aiao/rx-adapter-pglite':
-        specifier: workspace:*
-        version: link:../../../packages/rx-adapter-pglite
-      '@aiao/rx-adapter-sqlite-wasm':
-        specifier: workspace:*
-        version: link:../../../packages/rx-adapter-sqlite-wasm
-      '@aiao/rx-plugin-search':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-search
 
   website:
     dependencies:

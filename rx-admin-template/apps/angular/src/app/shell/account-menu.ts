@@ -1,5 +1,5 @@
+import { mountAccount } from '@aiao/rx-collaboration/auth';
 import { afterNextRender, Component, DestroyRef, ElementRef, inject, input, viewChild } from '@angular/core';
-import { mountAccount } from '@rx-admin-template/collaboration/auth';
 import { appConfig } from '../app-config';
 import { workbenchShell } from './workbench-shell';
 

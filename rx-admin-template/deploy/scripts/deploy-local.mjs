@@ -1,15 +1,15 @@
 /**
  * 发布流水线（ADMIN-US-217 AC#2），对本地预演栈按生产顺序执行 8 步（Nx 目标 `rx-admin-template:deploy-local`）：
  *
- * 1. 安装（ADMIN-US-281）：以迁移所有者连接按安装清单安装（`admin-collaboration:install`）：先判定库的起点，空库首次安装（平台的系统表、
+ * 1. 安装（ADMIN-US-281）：以迁移所有者连接按安装清单安装（`rx-collaboration:install`）：先判定库的起点，空库首次安装（平台的系统表、
  *    同步函数、工具函数与生产权限脚本同一个事务），已装好的库升级（平台增量脚本、同步函数、工具函数与生产权限脚本同一个事务，不重跑系统表
  *    脚本），只装了产品迁移或平台对象装到一半的库停止；之后全量执行 `supabase/migrations/`（每个文件幂等），最后做安装集核对，
  *    核对不通过即停在这一步，函数与三端产物都不发布；
- * 2. 专用角色口令：`admin-collaboration:service-role`（口令来自部署环境的 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
- * 3. 构建并部署函数：`admin-collaboration:build-edge`，产物拷进本次发布目录，函数链接指向它并重建函数容器（相当于
+ * 2. 专用角色口令：`rx-collaboration:service-role`（口令来自部署环境的 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
+ * 3. 构建并部署函数：`rx-collaboration:build-edge`，产物拷进本次发布目录，函数链接指向它并重建函数容器（相当于
  *    `supabase functions deploy`，部署后即在线），等函数的健康检查报出本次发布 ID；
- * 4. 初始化（幂等）：`admin-collaboration:bootstrap`，稳定键与已有工作区一致时返回既有团队；随后数据模式先演练再登记
- *    （`admin-collaboration:schema-dry-run`、`schema-register`，ADMIN-US-246），不能升级时停在这里；
+ * 4. 初始化（幂等）：`rx-collaboration:bootstrap`，稳定键与已有工作区一致时返回既有团队；随后数据模式先演练再登记
+ *    （`rx-collaboration:schema-dry-run`、`schema-register`，ADMIN-US-246），不能升级时停在这里；
  * 5. 构建三端与用户端产物：三个管理端应用的 `build`，用户端（ADMIN-US-283）按子路径 `/shop/` 构建（`--baseHref=/shop/`，
  *    与管理端同源部署）；
  * 6. 发布新 release 目录：三端产物与用户端产物拷进 `releases/<发布 ID>/web/`（用户端在 `web/storefront/`），写清单 `release.json`，
@@ -99,7 +99,7 @@ async function main() {
       n: 1,
       name: '安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）',
       run: async context => {
-        await nx(['run', 'admin-collaboration:install'], ownerEnv);
+        await nx(['run', 'rx-collaboration:install'], ownerEnv);
         await context.checkpoint();
       }
     },
@@ -107,7 +107,7 @@ async function main() {
       n: 2,
       name: '设专用角色口令',
       run: async context => {
-        await nx(['run', 'admin-collaboration:service-role'], {
+        await nx(['run', 'rx-collaboration:service-role'], {
           ...ownerEnv,
           ADMIN_SERVICE_PASSWORD: secrets.ADMIN_SERVICE_PASSWORD
         });
@@ -118,7 +118,7 @@ async function main() {
       n: 3,
       name: '构建并部署函数',
       run: async context => {
-        await nx(['run', 'admin-collaboration:build-edge']);
+        await nx(['run', 'rx-collaboration:build-edge']);
         const functions = path.join(release, 'functions', 'admin-collaboration');
         await mkdir(functions, { recursive: true });
         await cp(path.join(functionSource, 'index.ts'), path.join(functions, 'index.ts'));
@@ -135,7 +135,7 @@ async function main() {
       n: 4,
       name: '初始化',
       run: async context => {
-        await nx(['run', 'admin-collaboration:bootstrap'], {
+        await nx(['run', 'rx-collaboration:bootstrap'], {
           ...ownerEnv,
           ADMIN_INITIAL_USER_ID: stack.ownerId,
           ADMIN_TEAM_ID: deployedWorkspace.teamId,
@@ -153,8 +153,8 @@ async function main() {
           ADMIN_SCHEMA_FILE: schemaFile,
           ADMIN_RELEASE_ID: id
         };
-        await nx(['run', 'admin-collaboration:schema-dry-run'], schemaEnv);
-        await nx(['run', 'admin-collaboration:schema-register'], schemaEnv);
+        await nx(['run', 'rx-collaboration:schema-dry-run'], schemaEnv);
+        await nx(['run', 'rx-collaboration:schema-register'], schemaEnv);
         await context.checkpoint();
       }
     },

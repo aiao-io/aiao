@@ -16,8 +16,9 @@ function story(id, status, rows) {
  * 一份全栈用例文件、一个带 test 目标的 Nx 项目，以及一份全部「保留」的对照表。
  */
 async function fixture(t) {
-  const root = await mkdtemp(path.join(tmpdir(), 'ac-continuity-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = await mkdtemp(path.join(tmpdir(), 'ac-continuity-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const root = path.join(workspace, 'rx-admin-template');
   const stories = path.join(root, 'requirements/stories');
   await mkdir(stories, { recursive: true });
   for (const id of LEGACY_STORIES)
@@ -30,17 +31,17 @@ async function fixture(t) {
     story('ADMIN-US-232', 'Backlog', ['需要处理的条目出现在同步中心里', '会话过期时同步组显示会话已过期'])
   );
   await writeFile(path.join(stories, 'ADMIN-US-233.md'), story('ADMIN-US-233', 'Done', ['降权后入口随授权快照收起']));
-  await mkdir(path.join(root, 'packages/collaboration/e2e'), { recursive: true });
+  await mkdir(path.join(root, 'apps/fullstack-e2e/e2e'), { recursive: true });
   await writeFile(
-    path.join(root, 'packages/collaboration/e2e/shell.spec.ts'),
+    path.join(root, 'apps/fullstack-e2e/e2e/shell.spec.ts'),
     "test('真实身份与原子合并', async () => {});\ntest.skip('被跳过的用例', async () => {});\n"
   );
+  await mkdir(path.join(workspace, 'packages/rx-collaboration'), { recursive: true });
   await writeFile(
-    path.join(root, 'packages/collaboration/project.json'),
-    JSON.stringify({ name: 'admin-collaboration', targets: { test: {} } })
+    path.join(workspace, 'packages/rx-collaboration/project.json'),
+    JSON.stringify({ name: 'rx-collaboration', targets: { test: {} } })
   );
-  const evidence =
-    '`case:packages/collaboration/e2e/shell.spec.ts::真实身份与原子合并` <br> `nx:admin-collaboration:test`';
+  const evidence = '`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并` <br> `nx:rx-collaboration:test`';
   const rows = id =>
     (id === 'ADMIN-US-201' ? [1, 2] : [1]).map(ac => `| ${ac} | 保留 | — | 行为不变 | ${evidence} |`).join('\n');
   const table = LEGACY_STORIES.map(
@@ -146,15 +147,15 @@ test('AC#3：保留的行与接替故事未 Done 的行必须有证据入口；�
     '接替',
     'ADMIN-US-232 AC#1「需要处理的条目出现」',
     '整条接替',
-    '`case:packages/collaboration/e2e/missing.spec.ts::不存在` <br> `case:packages/collaboration/e2e/shell.spec.ts::被跳过的用例` <br> `case:packages/collaboration/e2e/shell.spec.ts::没有这条` <br> `nx:admin-collaboration:e2e` <br> `file:scripts/none.mjs` <br> `whatever`'
+    '`case:apps/fullstack-e2e/e2e/missing.spec.ts::不存在` <br> `case:apps/fullstack-e2e/e2e/shell.spec.ts::被跳过的用例` <br> `case:apps/fullstack-e2e/e2e/shell.spec.ts::没有这条` <br> `nx:rx-collaboration:e2e` <br> `file:scripts/none.mjs` <br> `whatever`'
   ]);
   const { errors } = await checkAcContinuity(options);
   assert.deepEqual(errors, [
     'ADMIN-US-201 AC#1: 缺少保留部分的证据入口',
-    'ADMIN-US-201 AC#2: 文件不存在：packages/collaboration/e2e/missing.spec.ts',
-    'ADMIN-US-201 AC#2: 用例被跳过或独占：packages/collaboration/e2e/shell.spec.ts › 被跳过的用例',
-    'ADMIN-US-201 AC#2: 找不到用例：packages/collaboration/e2e/shell.spec.ts › 没有这条',
-    'ADMIN-US-201 AC#2: Nx 目标不存在：admin-collaboration:e2e',
+    'ADMIN-US-201 AC#2: 文件不存在：apps/fullstack-e2e/e2e/missing.spec.ts',
+    'ADMIN-US-201 AC#2: 用例被跳过或独占：apps/fullstack-e2e/e2e/shell.spec.ts › 被跳过的用例',
+    'ADMIN-US-201 AC#2: 找不到用例：apps/fullstack-e2e/e2e/shell.spec.ts › 没有这条',
+    'ADMIN-US-201 AC#2: Nx 目标不存在：rx-collaboration:e2e',
     'ADMIN-US-201 AC#2: 文件不存在：scripts/none.mjs',
     'ADMIN-US-201 AC#2: 证据入口写法无效：whatever（应为 case: / file: / nx:）'
   ]);
@@ -169,19 +170,19 @@ test('接替故事尚未 Done 而没有证据入口时失败；已 Done 的整�
 
 test('AC#4：只被接替一部分的保留行，接替故事 Done 后两组证据都要有；删掉一组即失败并写明缺哪一组', async t => {
   const options = await fixture(t);
-  const both = `保留：\`nx:admin-collaboration:test\` 接替：\`case:packages/collaboration/e2e/shell.spec.ts::真实身份与原子合并\``;
+  const both = `保留：\`nx:rx-collaboration:test\` 接替：\`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并\``;
   await options.replaceRow(1, ['保留', 'ADMIN-US-233 AC#1「降权后入口随授权」', '降权的一半由 233 修订', both]);
   assert.deepEqual((await checkAcContinuity(options)).errors, []);
   const text = await readFile(options.file, 'utf8');
-  await writeFile(options.file, text.replace(both, '保留：`nx:admin-collaboration:test`'));
+  await writeFile(options.file, text.replace(both, '保留：`nx:rx-collaboration:test`'));
   assert.deepEqual((await checkAcContinuity(options)).errors, [
     'ADMIN-US-201 AC#1: 接替部分的故事已 Done，缺少接替部分的证据入口'
   ]);
   await writeFile(
     options.file,
     (await readFile(options.file, 'utf8')).replace(
-      '保留：`nx:admin-collaboration:test`',
-      '接替：`case:packages/collaboration/e2e/shell.spec.ts::真实身份与原子合并`'
+      '保留：`nx:rx-collaboration:test`',
+      '接替：`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并`'
     )
   );
   assert.deepEqual((await checkAcContinuity(options)).errors, ['ADMIN-US-201 AC#1: 缺少保留部分的证据入口']);
@@ -193,7 +194,7 @@ test('部分接替的故事尚未 Done 时只要求保留部分的证据入口',
     '保留',
     'ADMIN-US-232 AC#2「会话过期时同步组」',
     '会话过期的一半由 232 接替',
-    '`nx:admin-collaboration:test`'
+    '`nx:rx-collaboration:test`'
   ]);
   assert.deepEqual((await checkAcContinuity(options)).errors, []);
 });
@@ -241,8 +242,8 @@ test('AC#5：产品根的 test 目标带上对照表校验，与 requirements-ch
 // ——「用例不被跳过」按语法树判，不按文本：分组、选项、条件跳过与注释里的写法都得认。——
 
 const registered = '被登记的用例';
-const skipped = file => `ADMIN-US-201 AC#1: 用例被跳过或独占：packages/collaboration/e2e/${file} › ${registered}`;
-const missing = file => `ADMIN-US-201 AC#1: 找不到用例：packages/collaboration/e2e/${file} › ${registered}`;
+const skipped = file => `ADMIN-US-201 AC#1: 用例被跳过或独占：apps/fullstack-e2e/e2e/${file} › ${registered}`;
+const missing = file => `ADMIN-US-201 AC#1: 找不到用例：apps/fullstack-e2e/e2e/${file} › ${registered}`;
 
 /**
  * 对照表 ADMIN-US-201 AC#1 登记 `file` 里的「被登记的用例」。返回一个函数：把 `source` 写成那份用例文件，返回校验报出的错误
@@ -250,8 +251,8 @@ const missing = file => `ADMIN-US-201 AC#1: 找不到用例：packages/collabora
  */
 async function registerVariant(t, file = 'variant.spec.ts') {
   const options = await fixture(t);
-  const target = path.join(options.productRoot, 'packages/collaboration/e2e', file);
-  await options.replaceRow(1, ['保留', '—', '行为不变', `\`case:packages/collaboration/e2e/${file}::${registered}\``]);
+  const target = path.join(options.productRoot, 'apps/fullstack-e2e/e2e', file);
+  await options.replaceRow(1, ['保留', '—', '行为不变', `\`case:apps/fullstack-e2e/e2e/${file}::${registered}\``]);
   return async source => {
     await writeFile(target, source);
     return (await checkAcContinuity(options)).errors;

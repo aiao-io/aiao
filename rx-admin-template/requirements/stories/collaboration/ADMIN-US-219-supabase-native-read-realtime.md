@@ -56,7 +56,7 @@ capabilities: []
 - AC#5：命令入口本地验签，`SUPABASE_JWKS_URL`（ES256 / RS256，生产）与 `SUPABASE_JWT_SECRET`（HS256，本机栈）必须恰好配置一种，否则启动失败；校验 iss、aud、role、exp / nbf、sub。`identity.spec.ts` 覆盖验签与配置校验，http 用例以 Auth 桩计数证明稳态零调用。
 - AC#6：只在接受邀请时调用一次 Auth 核对邮箱已验证，以 Auth 返回的邮箱写入成员行；令牌有效期、账号删除后的残留窗口与团队级撤权即时生效写入协作包 README 的运维须知。
 - AC#7：Supabase 查询或 Realtime 不可用时本地照常编辑与排队，恢复后按修订号补齐，不伪报同步成功（controller、reader 用例与 e2e「Realtime 断开期间页面照常可用，恢复后按修订号补齐」×3）。
-- 复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与 `pnpm nx run rx-admin-template:secrets-check`。
+- 复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与 `pnpm nx run rx-admin-template:secrets-check`。
 - 已知局限：Presence 载荷由成员自报，可冒用他人 userId，只作协作提示、不授予任何权限，也不作审计依据（契约 C07 的在线成员说明、[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) 沿用）。
 
 ## 技术笔记
@@ -65,8 +65,8 @@ capabilities: []
 
 ## 实现文件
 
-- 迁移：`rx-admin-template/supabase/migrations/202611170004_supabase_native.sql`（只读视图、读取函数、`realtime.messages` 策略）。
-- 读取：`packages/collaboration/src/reader.ts`、`read-source.ts`、`rows.ts`、`derive.ts`、`approval.ts`，服务端 `src/server/pg-read.ts`。
+- 迁移：`packages/rx-collaboration/supabase/migrations/202611170004_supabase_native.sql`（只读视图、读取函数、`realtime.messages` 策略）。
+- 读取：`packages/rx-collaboration/src/reader.ts`、`read-source.ts`、`rows.ts`、`derive.ts`、`approval.ts`，服务端 `src/server/pg-read.ts`。
 - 实时：`src/server/signal.ts`、`src/server/pg-workspace.ts`、`src/client/workspace-feed.ts`。
 - 身份：`src/server/identity.ts`、`src/server/start.ts`、`src/server/main.ts`、`src/server/http.ts`。
 - e2e 拓扑：`scripts/browser-server.mjs` 让协作服务直接连隔离栈数据库，删除了投影同步桥接。

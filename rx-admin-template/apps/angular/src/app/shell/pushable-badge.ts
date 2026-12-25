@@ -1,5 +1,5 @@
+import { mountPushableBadge } from '@aiao/rx-collaboration/auth';
 import { afterNextRender, Component, DestroyRef, ElementRef, inject, input, viewChild } from '@angular/core';
-import { mountPushableBadge } from '@rx-admin-template/collaboration/auth';
 import { workbenchShell } from './workbench-shell';
 
 /**

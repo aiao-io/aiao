@@ -23,7 +23,7 @@ capabilities: [rx:US-029, rx:US-039]
 
 - **D-25、D-26 改写（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 废除空间，一个部署只有一个共享工作台。失去查看权（被移出、被停用）后不再回到另一个空间或空间列表：工作台的本机副本锁定，界面显示无权访问页，写明此设备保留的未推送项数与两条出路，账号保持登录（[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「一个工作台」）；刷新之后同样落在这一页（[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 的工作台守卫：读不到工作台、此设备留有锁定的副本即 `no-access`）。直接推送取消，「直接推送空间里失去合并权后，主干位置上的修改转成命名分支」一条删去，失去合并权按 AC#2 的一般角色变化处理。「只锁该空间、其他空间不受影响」随空间取消，不受影响的改为本机数据。同步中心改为「我的修改」页，顶栏的推送按钮并进同步按钮（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)）。处置见[改动清单](../../plans/unified-workbench-tasks.md)。AC#1、AC#4 原位改写，AC#2、AC#5～AC#8 只改称呼。
 - 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。与 [ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)（管理员一侧改角色）、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)（功能权限表）同阶段：241 管「怎么改」，242 管「每个角色看到什么」，本故事管「被改的人当下看到什么」。
-- 现状（降权）：管理员保存成员权限即 `member` 命令（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `server/membership.ts`，本节其余路径同此前缀），同一事务经私有频道广播 `changed`（类别含 `members`）。被改成员的页面在 `client/controller.ts` 的 `applySignals()` 里重读团队页与授权快照（`refreshGrants()` → 平台 `rx.grants.refresh()`），三端 EntityList 随 `rx.grants.snapshot$` 收起写入口；紧接着 `assertDraftAccess()` 抛 `forbidden`，`failure()` 调 `lockTeam()`：关团队库、离开频道、回到团队列表，只留一行会被下一条提示覆盖的「任务编辑权限已撤销」。已保存未推送的修改留在被锁的库里，没有清单，没有导出。
+- 现状（降权）：管理员保存成员权限即 `member` 命令（协作包 `packages/rx-collaboration/src/` 下的 `server/membership.ts`，本节其余路径同此前缀），同一事务经私有频道广播 `changed`（类别含 `members`）。被改成员的页面在 `client/controller.ts` 的 `applySignals()` 里重读团队页与授权快照（`refreshGrants()` → 平台 `rx.grants.refresh()`），三端 EntityList 随 `rx.grants.snapshot$` 收起写入口；紧接着 `assertDraftAccess()` 抛 `forbidden`，`failure()` 调 `lockTeam()`：关团队库、离开频道、回到团队列表，只留一行会被下一条提示覆盖的「任务编辑权限已撤销」。已保存未推送的修改留在被锁的库里，没有清单，没有导出。
 - 现状（移出）：成员失去查看权或被停用时，服务端另发 `revoked`（`server/signal.ts` 的 `broadcastOf()`）。`onRevoked()` 同样走 `lockTeam()`，提示「你已不是这个团队的成员，团队草稿已锁定」，账号保持登录（D-10 第 3 条）。`lockTeam()` 经 `TeamTasks.logout()` 调 `TaskLedger.lock(userId)`，把该账号账本里的全部条目标为锁定（`task-ledger.ts` 的 `lock()`），即该账号在此设备所有团队的本机记录，比 D-10 第 3 条的「只锁该团队」宽：被一个团队撤权后，其他团队的本机草稿也要联网重新验证才能解锁，离线时打不开。部署里只有一个工作台之后，按账号锁定与按工作台锁定的范围相同。
 - 现状（通知与补齐）：角色变化不产生站内通知。`server/discussion.ts` 的 `notify()` 只给变更请求的订阅者与被提及者写通知，通知表的 `pr_id` 非空（迁移 `202611170002_workspace_tables.sql`）。广播不保证送达，漏收靠修订号跳号与重连后的 `catchUp()` 整页重读；授权快照每个标签页各一份、互不推送（平台 `packages/rx/src/grants/grants.ts`）。
 - 为什么要变：D-16 之后所有成员（含只读成员）常驻一条工作分支，降权不该把人踢出工作台。D-18 修订了 D-10 第 3 条：降权留在工作台，只有失去查看权才锁定；D-25 把失去查看权之后的去向改为无权访问页（C12）。计划的待办入口分工与契约 C07 规定：权限变化影响本机未推送内容时只进「需要处理」，否则只进通知。规则见[决策 D-14～D-24](../../decisions.md#d-14单一数据通道)中的 D-15、D-16、D-18 与[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)。
@@ -80,7 +80,7 @@ capabilities: [rx:US-029, rx:US-039]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：浏览器层是 `rx-admin-template/packages/collaboration/e2e/shell/permission-change.spec.ts` 的 14 条用例，按 D-30 只在 React 上验收，`react` 项目全部通过（该文件不带 `@bilingual`）。复验：`gh workflow run "Admin React e2e" -f specs="e2e/shell/permission-change.spec.ts"`，或本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- e2e/shell/permission-change.spec.ts`。单测：`packages/collaboration` 下 `npx vitest run src/client/access-change.spec.ts src/client/task-ledger.spec.ts src/client/notifications-view.spec.ts src/client/sync-workbench.spec.ts src/client/controller.spec.ts src/server/engine.spec.ts`（`branch-context.spec.ts` 随 D-35 删除）。
+验收证据：浏览器层是 `rx-admin-template/apps/fullstack-e2e/e2e/shell/permission-change.spec.ts` 的 14 条用例，按 D-30 只在 React 上验收，`react` 项目全部通过（该文件不带 `@bilingual`）。复验：`gh workflow run "Admin React e2e" -f specs="e2e/shell/permission-change.spec.ts"`，或本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- e2e/shell/permission-change.spec.ts`。单测：`packages/rx-collaboration` 下 `npx vitest run src/client/access-change.spec.ts src/client/task-ledger.spec.ts src/client/notifications-view.spec.ts src/client/sync-workbench.spec.ts src/client/controller.spec.ts src/server/engine.spec.ts`（`branch-context.spec.ts` 随 D-35 删除）。
 
 - AC#1 ✅：「编辑者被改为只读成员：不刷新仍在同一条分支、3 项修改照常显示；新增、编辑、删除入口消失……（AC#1）」：降权前后对照新增按钮、行上的删除与详情的编辑方式（降权后只以查看方式打开、没有保存），实体页的只读说明（`role="status"`）写明只读成员，推送停用原因、需要处理条目的调整人、新角色、3 项与两条出路，通知不含这次变更。
 - AC#2 ✅：「合并者、没有未推送修改：管理员把我改为审核者、再改回合并者……」与「合并者在一条分支上有 2 项未推送修改：管理员把我改为编辑者……」：每次调整前后都按功能权限表（`src/space-features.ts` 的 `spaceFeatureState`）核对账号菜单里的角色、「设置」组四项、分支菜单的新建分支、变更请求页的批准、退回修改与合并、新增入口，再直达 `/protection` 核对无权访问页；每次一条写明调整人、原角色与新角色的通知，没有需要处理条目；后一场景 2 项仍可推送。
@@ -100,14 +100,14 @@ capabilities: [rx:US-029, rx:US-039]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。
 
 - **条目是派生状态，不是事件**。「是否影响本机未推送内容」只有设备自己知道，所以判定在设备上做：工作台的授权快照里没有 `edit`，且本机记录里有未推送修改（含上次未完成上传的版本，口径同 ADMIN-US-229 的 ↑N）时，条目存在；两个条件任一不成立，条目消失。至多一条，多个标签页各自算出的是同一条，不需要去重；项数每次读本机记录。没有编辑权的成员本地写入被平台拒绝，产生不了新的未推送修改，所以这个状态只会在失去编辑权之后出现。
 - **失去编辑权后的拉取与修复**。按变更重放（ADMIN-US-230 的自动带入、ADMIN-US-235 的搬迁、ADMIN-US-236 的放回）都经实体写入口（`team-database.ts` 的 `writeChanges()`；原先的 `writeRecords()` 随 D-28 删去），没有 `edit` 时同样被平台拒绝。所以失去编辑权后拉取不自动带入：主干照常落地，修改原样留在原分支，按 C07「拉取的落地」第三行常驻提示（AC#11）；重新载入本机副本时修改放不回，按 ADMIN-US-236 停在导出一步。不经实体写入口的本机动作不受影响：放弃修改（平台 `discard()` 的投影重写与另起分支）照常可做。
 - **失去合并权**。保存第一条修改一律得到分支（C12），没有主干位置上的修改，失去合并权只少了合并相关的入口，按 AC#2 的一般角色变化处理；无需审核时「合并到主干」随之换成「请求合并」（ADMIN-US-262）。AC#2 在主干保护为需要审核的工作台上验收，用例里各角色的入口集合因此是确定的。
 - **条目的形状与呈现**。条目存储与最小形状（`id`、`kind`、`branchId`、`createdAt`、原因、出路）由 ADMIN-US-227 的内核持有，ADMIN-US-232 在同一个 `client/attention.ts` 里扩展动作、技术详情与可空的对应事件字段 `relatesTo`；本故事经 232 的派生来源接口登记一个来源，不落盘，各标签页各自算出。`kind` 为 `permission`，`branchId` 为空（条目按工作台、可能跨几条分支，不拦任何命令；推送本来就按 `no-edit` 停用）；原因词条带调整人、新角色名、项数与「恢复编辑权后即可推送」，项数分布在几条分支上时写明分支名；动作为 `export`（打开 ADMIN-US-234 的导出）与 `discard`（打开 ADMIN-US-231 的放弃确认框）。卡片由 ADMIN-US-232 的数据驱动部件渲染，本故事不另画卡片。
 - **条目上的调整人**。授权快照里没有「谁改的」，调整人取同一事件的角色变更通知（步骤二写入，`details` 带操作者）：条目的 `relatesTo` 指向本设备读到的、工作台里最新一条「变更后没有编辑权」的角色变更通知的标识，读到后在原因里补上调整人。还没读到这条通知时（步骤二合入之前，或刚联网、通知尚未补齐）原因里不写调整人，其余内容与动作不变。
-- **条目上的「放弃修改」**放弃当前分支的全部未推送修改，包括已存成、云端未确认的版本：AC#6 后一场景推送被服务端拒绝后，那 5 项就在一个没被接受的本机版本里，ADMIN-US-231 的「放弃修改」只调平台 `discard()`、退不掉已存成的版本。做法与 ADMIN-US-232「放弃本机修改并跟上」里另起分支的那段相同：在本机记录的云端已确认头（`TaskEntry.remoteHead`）处 `createBranchFromCommit()` 另起本机分支、切过去、本机记录改指，原分支不再被引用，按 ADMIN-US-232 的同一做法删掉（平台拒绝删除时只在本机记录里标为已放弃）；从未推送过的分支以本机主干头另起，名称按 ADMIN-US-249 的修改清零规则处理。不需要下载云端版本，离线可做；整个动作在 ADMIN-US-250 的独占段内。确认框的项数取 ↑N。其他分支上的未推送修改不受影响，条目保留并改写剩余项数与分支名；要放弃它们，先切到那条分支再点一次。
+- **条目上的「放弃修改」**放弃当前分支的全部未推送修改，包括已存成、云端未确认的版本：AC#6 后一场景推送被服务端拒绝后，那 5 项就在一个没被接受的本机版本里，ADMIN-US-231 的「放弃修改」只调平台 `discard()`、退不掉已存成的版本。做法与 ADMIN-US-232「放弃本机修改并跟上」里另起分支的那段相同：在本机记录的云端已确认头（`TaskEntry.remoteHead`）处 `createBranchFromCommit()` 另起本机分支、切过去、本机记录改指，原分支不再被引用，按 ADMIN-US-232 的同一做法删掉（平台拒绝删除、或另存出的新分支还要用它时，平台分支留着，不再被本机记录引用）；从未推送过的分支以本机主干头另起，名称按 ADMIN-US-249 的修改清零规则处理。不需要下载云端版本，离线可做；整个动作在 ADMIN-US-250 的独占段内。确认框的项数取 ↑N。其他分支上的未推送修改不受影响，条目保留并改写剩余项数与分支名；要放弃它们，先切到那条分支再点一次。
 - **随快照变化重算**。`client/team-database.ts` 的 `TeamDatabase` 今天在接口上只有同步判定 `permits()` 与 `refreshGrants()`（实例本身经 `rx` 字段交出）；授权快照的状态与变化订阅（平台 `rx.grants.snapshot$`，只在内容变化时发出）由 ADMIN-US-227 补进接口，本故事只订阅它，内核收到后重算入口与条目。快照落在团队库里、离线沿用：离线期间发生的降权，在联网后第一次 `refresh()` 换进新快照时得出，和在线走同一段代码（AC#6）。
 - **每个标签页各自重读**。`AiaoRxGrants` 的快照是实例级的，一个标签页刷新不会推到别的标签页。每个标签页靠自己频道上的 `changed`（类别含 `members`）重读；漏收时靠修订号跳号与重连后的 `catchUp()`；内核另在页面回到前台时重读一次。条目是派生的，各标签页重读后自然一致，不靠标签页之间互相通知。
 - **`client/controller.ts` 要改的三处**：
@@ -122,32 +122,32 @@ capabilities: [rx:US-029, rx:US-039]
 - **被移出后的无权访问页**：ADMIN-US-237 的工作台守卫在读不到工作台、此设备留有该身份锁定的副本时显示 `space-unavailable` 的 `no-access`，本故事给这一页补上说明 `space-left-notice`：写明已不是工作台的成员（被移出或被停用；ADMIN-US-272 的主动退出写已退出）、此设备保留并锁定的未推送项数（读本机记录，服务端此时已读不到）、当时表单里未保存的输入没有保留（只在不刷新的那一次写），以及两条出路：重新被邀请加入（从邀请链接，ADMIN-US-245）后解锁、到「此设备上的数据」（ADMIN-US-234）移除这份副本。账号保持登录，账号菜单照常可用，本机数据不受影响；页面不展示工作台的内容，也不需要工作台名。不再回到另一个空间或空间列表（D-25）。重新加入后的解锁沿用 C01：联网确认身份与成员关系后才解锁，不借其他标签页的内存。被移出期间管理员已把原分支移交给别人时（C09，[ADMIN-US-254](ADMIN-US-254-team-branches-transfer.md) 交付后），解锁后修改仍在，这条分支按 254 的「分支已移交」条目处理（另存为新分支或放弃修改），用例随 254 补；AC#5 只验原分支仍属于我的情形。
 - **三端对称**：判定、条目、通知扣除都在 ADMIN-US-227 的内核里；条目由 ADMIN-US-232 的卡片渲染，无权访问页上的说明是协作包的一份原生 DOM；三端只接内核的「工作台被锁定」事件，交给工作台守卫重新判定并显示无权访问页（各端用自己的路由），事件名与载荷进对称性测试。文案进 `messages.ts` 的词条目录。
 - **testid**（登记进 ADMIN-US-227 的契约）：条目沿用 `attention-item`，`data-kind="permission"`；动作沿用 `attention-action`，`data-action` 取 `export`、`discard`；无权访问页（`space-unavailable`，`data-reason="no-access"`）上的说明 `space-left-notice`，带 `data-reason`（本故事取 `removed`，ADMIN-US-272 的主动退出复用同一条说明并加 `left`）与 `data-unpushed`（保留的项数），说明上前往「此设备上的数据」的入口 `space-left-device-data`；标识不变，承载位置由常驻说明条改为无权访问页。通知行在现有通知分区里加 `data-notice-kind`，角色变更为 `role`（ADMIN-US-265 的 `notification-row` 沿用这个属性）。
-- 用例迁移：`rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` 里「团队库经标准适配器读授权快照：……任务打开期间降为只读，不刷新页面即锁定（ADMIN-US-224 AC#1、AC#2、AC#6）」与「撤权：被撤成员立即从在线列表消失并锁定……（ADMIN-US-219）」两条。前者的降权段（断言「任务编辑权限已撤销」）按 AC#1 改写；后者今天断言回到「选择团队」页，按 AC#4 改为断言无权访问页与保留的项数，其余撤权与频道断言保留。
+- 用例迁移：`rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` 里「团队库经标准适配器读授权快照：……任务打开期间降为只读，不刷新页面即锁定（ADMIN-US-224 AC#1、AC#2、AC#6）」与「撤权：被撤成员立即从在线列表消失并锁定……（ADMIN-US-219）」两条。前者的降权段（断言「任务编辑权限已撤销」）按 AC#1 改写；后者今天断言回到「选择团队」页，按 AC#4 改为断言无权访问页与保留的项数，其余撤权与频道断言保留。
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `assertDraftAccess()`、`failure()`、`onRevoked()`、`lockTeam()` 改为「降权留在工作台、移出后锁定工作台的副本并显示无权访问页」
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— 不改接口：订阅 ADMIN-US-227 补上的授权快照变化；单测桩（`client/team.testing.ts`）能发出降权与恢复两次变化
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 增加锁定工作台副本并关库的入口，`logout()` 不再用于撤权；条目上的「放弃修改」复用 ADMIN-US-232 的另起分支与改指
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 撤权置工作台级记录里的锁定标记（工作台级记录由 ADMIN-US-237 新增），守卫据此在刷新后落到无权访问页；不再调用按账号锁定的 `lock()`
-- `rx-admin-template/packages/collaboration/src/client/access-change.ts`（新增）—— 权限变化条目（`permissionItem()`：读到这次降权的角色变更通知时写明调整人、`relatesTo` 指向它）、条目覆盖的通知（`coveredNotices()`：未读、变更后没有编辑权的全部）与条目消失后待补发的已读（`pendingReads()` / `writePendingReads()`，按 身份 × 工作台 记在本机记录里）
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts` —— 内核现算权限变化条目；`#followNoticeReads()` 把覆盖的通知登记给控制器，条目在授权已知时消失就经 `read_notice` 标为已读，离线或没有完成的记进本机记录、联网后补发
+- `packages/rx-collaboration/src/client/controller.ts` —— `assertDraftAccess()`、`failure()`、`onRevoked()`、`lockTeam()` 改为「降权留在工作台、移出后锁定工作台的副本并显示无权访问页」
+- `packages/rx-collaboration/src/client/team-database.ts` —— 不改接口：订阅 ADMIN-US-227 补上的授权快照变化；单测桩（`client/team.testing.ts`）能发出降权与恢复两次变化
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 增加锁定工作台副本并关库的入口，`logout()` 不再用于撤权；条目上的「放弃修改」复用 ADMIN-US-232 的另起分支与改指
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 撤权置工作台级记录里的锁定标记（工作台级记录由 ADMIN-US-237 新增），守卫据此在刷新后落到无权访问页；不再调用按账号锁定的 `lock()`
+- `packages/rx-collaboration/src/client/access-change.ts`（新增）—— 权限变化条目（`permissionItem()`：读到这次降权的角色变更通知时写明调整人、`relatesTo` 指向它）、条目覆盖的通知（`coveredNotices()`：未读、变更后没有编辑权的全部）与条目消失后待补发的已读（`pendingReads()` / `writePendingReads()`，按 身份 × 工作台 记在本机记录里）
+- `packages/rx-collaboration/src/client/sync-workbench.ts` —— 内核现算权限变化条目；`#followNoticeReads()` 把覆盖的通知登记给控制器，条目在授权已知时消失就经 `read_notice` 标为已读，离线或没有完成的记进本机记录、联网后补发
 - `client/mount.ts` —— 落后主干的常驻提示只写在分支芯片上（没有编辑权时不再写下一步，D-35）；点开角色变更通知留在通知页
-- `rx-admin-template/packages/collaboration/src/client/device-copy.ts` —— 移除工作台副本时一并清掉待补发的已读
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展形状与类型表）—— 登记 `permission` 类型与它的两个动作，以及它在通知扣除里的匹配规则
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 渲染角色变更通知（调整人、原角色与新角色，行上带 `data-notice-kind="role-changed"`）；控制器登记的被条目覆盖的通知不列出、不计未读
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `heldNotices` 与 `holdNotices()`：内核登记的被条目覆盖的通知（只在本页有效，不落盘）
-- `rx-admin-template/packages/collaboration/src/server/membership.ts` —— `member` 命令写角色变更通知：调整前后都是有效成员、权限集合确实变了、不是调整自己时写给被调整的人，详情是调整人、原角色、新角色与变更后的权限集合
-- `rx-admin-template/packages/collaboration/src/model.ts` —— 通知类别清单登记 `role-changed`，详情类型 `RoleNoticeDetails`；类别列与详情列及其读写（`pg-workspace.ts`、`rows.ts`、`reader.ts`）已随 ADMIN-US-245 的迁移 `202612020245_invitation_preview_decline.sql` 交付，本故事不另加迁移
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 条目、说明条、通知与拒绝原因的词条
+- `packages/rx-collaboration/src/client/device-copy.ts` —— 移除工作台副本时一并清掉待补发的已读
+- `packages/rx-collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展形状与类型表）—— 登记 `permission` 类型与它的两个动作，以及它在通知扣除里的匹配规则
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 渲染角色变更通知（调整人、原角色与新角色，行上带 `data-notice-kind="role-changed"`）；控制器登记的被条目覆盖的通知不列出、不计未读
+- `packages/rx-collaboration/src/client/controller.ts` —— `heldNotices` 与 `holdNotices()`：内核登记的被条目覆盖的通知（只在本页有效，不落盘）
+- `packages/rx-collaboration/src/server/membership.ts` —— `member` 命令写角色变更通知：调整前后都是有效成员、权限集合确实变了、不是调整自己时写给被调整的人，详情是调整人、原角色、新角色与变更后的权限集合
+- `packages/rx-collaboration/src/model.ts` —— 通知类别清单登记 `role-changed`，详情类型 `RoleNoticeDetails`；类别列与详情列及其读写（`pg-workspace.ts`、`rows.ts`、`reader.ts`）已随 ADMIN-US-245 的迁移 `202612020245_invitation_preview_decline.sql` 交付，本故事不另加迁移
+- `packages/rx-collaboration/src/messages.ts` —— 条目、说明条、通知与拒绝原因的词条
 - `rx-admin-template/apps/react/src/app/app.tsx` —— 接「工作台被锁定」事件，交给工作台守卫重新判定、显示无权访问页
 - `rx-admin-template/apps/angular/src/app/app.ts` —— 同上
 - `rx-admin-template/apps/vue/src/app/app-layout.vue` —— 同上
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 角色变更通知的写入条件：有变化才写、失去查看权不写、不通知操作者自己
-- `rx-admin-template/packages/collaboration/src/client/controller.spec.ts` —— 降权留在工作台、命令被拒后的重读、移出后锁定副本、离线后补判
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.spec.ts` —— 工作台级的锁定标记与刷新后的判定；本机数据不受影响
-- `rx-admin-template/packages/collaboration/src/client/access-change.spec.ts`、`client/sync-workbench.spec.ts`、`client/notifications-view.spec.ts` —— 条目、覆盖与补发已读、通知行与扣除
-- `rx-admin-template/packages/collaboration/e2e/shell/permission-change.spec.ts` —— 三端用例：降权、放弃修改、恢复（含另一台设备上的已读）、角色变更通知的两个场景、断连降权、三个标签页、被移出与重新加入、只读后拉取、绕过界面的负例、未保存输入
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 角色变更通知的写入条件：有变化才写、失去查看权不写、不通知操作者自己
+- `packages/rx-collaboration/src/client/controller.spec.ts` —— 降权留在工作台、命令被拒后的重读、移出后锁定副本、离线后补判
+- `packages/rx-collaboration/src/client/task-ledger.spec.ts` —— 工作台级的锁定标记与刷新后的判定；本机数据不受影响
+- `packages/rx-collaboration/src/client/access-change.spec.ts`、`client/sync-workbench.spec.ts`、`client/notifications-view.spec.ts` —— 条目、覆盖与补发已读、通知行与扣除
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/permission-change.spec.ts` —— 三端用例：降权、放弃修改、恢复（含另一台设备上的已读）、角色变更通知的两个场景、断连降权、三个标签页、被移出与重新加入、只读后拉取、绕过界面的负例、未保存输入
 
 ## References
 

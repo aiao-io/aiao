@@ -1,11 +1,11 @@
-import { I18nProvider } from '@aiao/rx-i18n-react';
-import type { EntityListProps } from '@aiao/rx-model-react';
 import {
   recordIdsFilter,
   recordListSearch,
   registerSpaceUnsavedSink,
   shellLocation
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
+import { I18nProvider } from '@aiao/rx-i18n-react';
+import type { EntityListProps } from '@aiao/rx-model-react';
 import { act, cleanup, render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';

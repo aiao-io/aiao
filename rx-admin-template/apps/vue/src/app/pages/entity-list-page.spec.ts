@@ -3,7 +3,7 @@ import {
   recordListSearch,
   registerSpaceUnsavedSink,
   shellLocation
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';

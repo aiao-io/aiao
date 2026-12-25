@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ADMIN_APPS, isolationFailures, rootConfigFiles, STOREFRONT } from './check-admin-isolation.mjs';
 
 const [angular, react, vue] = ADMIN_APPS;
-const collaboration = 'admin-collaboration';
+const collaboration = 'rx-collaboration';
 
 /** 一张最小的依赖图：三端依赖协作包，用户端与全栈用例项目各有自己的依赖。 */
 function graph(extra = {}) {
@@ -19,7 +19,7 @@ function graph(extra = {}) {
       [react]: node('rx-admin-template/apps/react'),
       [vue]: node('rx-admin-template/apps/vue'),
       [STOREFRONT]: node('rx-admin-template/apps/storefront'),
-      [collaboration]: node('rx-admin-template/packages/collaboration'),
+      [collaboration]: node('packages/rx-collaboration'),
       rx: node('packages/rx'),
       'rx-admin-template-fullstack-e2e': node('rx-admin-template/apps/fullstack-e2e'),
       ...extra.nodes
