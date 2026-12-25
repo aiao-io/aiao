@@ -15,6 +15,7 @@ import {
   type TransactionExecutor
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
+import { rowKeyOf, type BranchRow, type BranchRows } from '../../working-tree/branch-rows.js';
 import type { ChangeCaptureSource } from '../../working-tree/capture-runtime.js';
 import { watchMergedRows } from '../../working-tree/merged-rows.js';
 import { decodeWorkingTreePatch } from '../../working-tree/working-tree-patch-codec.js';
@@ -152,14 +153,9 @@ const executorOver = (tables: Tables) => {
 };
 
 /** 写之前是 `before`、写之后是 `after`；清单里的与补上的各是什么 */
-const captured = async (
-  before: Tables,
-  after: Tables,
-  sources: ChangeCaptureSource[],
-  asListed: ReadonlySet<string> = new Set()
-) => {
+const captured = async (before: Tables, after: Tables, sources: ChangeCaptureSource[], branch?: BranchRows) => {
   const { executor, state } = executorOver(before);
-  const merged = await watchMergedRows(executor, database.config.entities, sources, asListed);
+  const merged = await watchMergedRows(executor, database.config.entities, sources, branch);
   state.tables = after;
   return { sources: merged.sources, rewritten: await merged.rewritten(), queries: state.queries };
 };
@@ -216,34 +212,106 @@ describe('watchMergedRows：清单里的变更', () => {
   });
 });
 
-describe('watchMergedRows：别的分支拉得更靠前的仓库', () => {
-  /** 行是那条分支拉来带过来的，已经是新值 */
-  const carried = { RewriteSite: [{ id: 's1', region: 'eu', code: '新的' }], RewriteParent: [{ id: 'p1', code: 'a' }] };
+describe('watchMergedRows：切过分支的库', () => {
+  /** 这条分支自己记录的样子；`asked` 是问过哪些行 */
+  const branchWith = (rows: Record<string, BranchRow>) => {
+    const asked: string[][] = [];
+    const read = async (sources: readonly ChangeCaptureSource[]) => {
+      asked.push(sources.map(({ entityId }) => entityId));
+      return new Map(sources.map(source => [rowKeyOf(source), rows[source.entityId]]));
+    };
+    return { branch: { read } as unknown as BranchRows, asked };
+  };
+  const site = (id: string, code: string) => ({ id, region: 'eu', code });
 
-  it('旧值照清单记，本地没有的行也记；别的仓库仍看本机的行', async () => {
-    const listed = [
-      { ...source('RewriteSite', 's1', 'UPDATE', { code: '新的' }), inversePatch: { code: '旧的' } },
-      { ...source('RewriteSite', 's2'), inversePatch: { code: '删掉的' } },
-      source('RewriteSite', 's3', 'INSERT', { id: 's3', code: '加的' })
-    ];
-    const other = source('RewriteParent', 'p1', 'UPDATE', { code: 'b' });
-    const { sources, rewritten } = await captured(
-      carried,
-      carried,
-      [...listed, other],
-      new Set(['public:RewriteSite'])
+  it('本地的行就是清单里的旧值：不去查；时间写法不同、审计列不同也算一样', async () => {
+    const { branch, asked } = branchWith({});
+    const tables = {
+      RewriteSite: [{ ...site('s1', '旧的'), updatedBy: '我' }, site('s2', '要删')],
+      RewriteParent: [site('p1', 'a')]
+    };
+    const { sources } = await captured(
+      tables,
+      tables,
+      [
+        {
+          ...source('RewriteSite', 's1', 'UPDATE', { code: '新的', updatedBy: '别人' }),
+          inversePatch: { code: '旧的' }
+        },
+        { ...source('RewriteSite', 's2'), inversePatch: { region: 'eu', code: '要删' } },
+        source('RewriteSite', 's3', 'INSERT', { id: 's3', code: '加的' })
+      ],
+      branch
     );
-    expect(sources).toEqual([...listed, { ...other, inversePatch: { code: 'a' } }]);
+    expect(sources.map(({ entityId }) => entityId)).toEqual(['s1', 's2', 's3']);
+    expect(asked).toEqual([]);
+  });
+
+  it('对不上的一次问完：值不一样、本地多一行、本地少一行、清单没给旧值', async () => {
+    const { branch, asked } = branchWith({
+      s1: { exists: true, values: { code: '提交过的' } },
+      s2: { exists: false, values: {} },
+      s3: { exists: true, values: { region: 'us', code: '提交过的' } },
+      s4: { exists: true, values: {} }
+    });
+    const tables = {
+      RewriteSite: [site('s1', '带来的'), site('s2', '带来的'), site('s4', '本地的'), site('s5', '一样')]
+    };
+    const added = source('RewriteSite', 's2', 'INSERT', { id: 's2', region: 'eu', code: '带来的' });
+    const { sources, rewritten } = await captured(
+      tables,
+      tables,
+      [
+        { ...source('RewriteSite', 's1', 'UPDATE', { code: '别人的' }), inversePatch: { code: '很早的' } },
+        added,
+        { ...source('RewriteSite', 's3'), inversePatch: { region: 'eu', code: '很早的' } },
+        source('RewriteSite', 's4', 'UPDATE', { code: '别人的' }),
+        { ...source('RewriteSite', 's5', 'UPDATE', { code: '别人的' }), inversePatch: { code: '一样' } }
+      ],
+      branch
+    );
+    expect(asked).toEqual([['s1', 's2', 's3', 's4']]);
+    expect(sources.map(({ entityId, type, inversePatch }) => [entityId, type, inversePatch])).toEqual([
+      ['s1', 'UPDATE', { code: '提交过的' }],
+      ['s2', 'INSERT', null],
+      ['s3', 'DELETE', { region: 'us', code: '提交过的' }],
+      ['s4', 'UPDATE', { code: '本地的' }],
+      ['s5', 'UPDATE', { code: '一样' }]
+    ]);
     expect(rewritten).toEqual([]);
   });
 
-  it('删掉又重建的：这条分支的 HEAD 里有它，记成修改', async () => {
+  it('这条分支没写过的字段用清单里的旧值；这条分支没有的行，修改与删除不记', async () => {
+    const { branch } = branchWith({
+      s1: { exists: true, values: { region: 'us' } },
+      s2: { exists: false, values: {} }
+    });
+    const tables = { RewriteSite: [site('s1', '带来的'), site('s2', '带来的')] };
+    const { sources } = await captured(
+      tables,
+      tables,
+      [
+        { ...source('RewriteSite', 's1'), inversePatch: { region: 'eu', code: '日志里的' } },
+        { ...source('RewriteSite', 's2', 'UPDATE', { code: '别人的' }), inversePatch: { code: '日志里的' } }
+      ],
+      branch
+    );
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toMatchObject({ entityId: 's1', inversePatch: { region: 'us', code: '日志里的' } });
+  });
+
+  it('删掉又重建、带过来的行里已经是新值：照这条分支的样子记成修改', async () => {
+    const { branch } = branchWith({ s1: { exists: true, values: { region: 'eu', code: '提交过的' } } });
+    const tables = { RewriteSite: [site('s1', '重建的')] };
     const rebuilt = {
-      ...source('RewriteSite', 's1', 'INSERT', { id: 's1', code: '新的' }),
-      inversePatch: { region: 'eu', code: '旧的' }
+      ...source('RewriteSite', 's1', 'INSERT', { id: 's1', region: 'eu', code: '重建的' }),
+      inversePatch: { region: 'eu', code: '提交过的' }
     };
-    const { sources } = await captured(carried, carried, [rebuilt], new Set(['public:RewriteSite']));
-    expect(sources).toEqual([{ ...rebuilt, type: 'UPDATE', inversePatch: { code: '旧的' } }]);
+    const { sources, rewritten } = await captured(tables, tables, [rebuilt], branch);
+    expect(sources).toEqual([]);
+    expect(rewritten).toEqual([
+      { ...source('RewriteSite', 's1', 'UPDATE', { code: '重建的' }), inversePatch: { code: '提交过的' } }
+    ]);
   });
 });
 

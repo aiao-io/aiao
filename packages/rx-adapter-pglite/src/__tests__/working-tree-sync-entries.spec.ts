@@ -8,6 +8,7 @@
 import {
   AiaoRx,
   AiaoRxSync,
+  declareTrustedWrite,
   Entity,
   EntityBase,
   EntityRemoteUpdatedEvent,
@@ -15,6 +16,7 @@ import {
   PropertyType,
   RelationKind,
   SyncType,
+  TrustedWriteIntent,
   uuid,
   type ConflictResolver,
   type EntityType,
@@ -30,8 +32,9 @@ import {
   type WorkingTreeDiffEntry
 } from '@aiao/rx-plugin-working-tree';
 import { firstValueFrom } from 'rxjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
+import { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
 import { newScript, SCRIPTED_REMOTE_ADAPTER, ScriptedRemote, type RemoteScript } from './scripted-remote-fixture.js';
 
 const title = { name: 'title', type: PropertyType.string } as const;
@@ -117,10 +120,12 @@ class EntryPart extends EntityBase {
 const ENTITIES = [EntryDoc, EntryCard, EntryMemo, EntryFolder, EntryFile, EntryPart];
 const instances: AiaoRx[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const rx of instances.splice(0)) await rx.disconnectAll();
 });
 
-const open = async (script: RemoteScript): Promise<AiaoRx> => {
+/** `beforeEnable` 在启用提交能力之前跑：那时写下的行，提交里没有记录 */
+const open = async (script: RemoteScript, beforeEnable?: (rx: AiaoRx) => Promise<unknown>): Promise<AiaoRx> => {
   const rx = new AiaoRx({
     dbName: `working-tree-sync-entries-${crypto.randomUUID()}`,
     context: { userId: 'tester', clientId: 'me' },
@@ -136,6 +141,7 @@ const open = async (script: RemoteScript): Promise<AiaoRx> => {
   await rx.connect('pglite');
   await rx.connect(SCRIPTED_REMOTE_ADAPTER);
   await rx.versionManager.getCurrentBranch();
+  await beforeEnable?.(rx);
   await rx.workingTree.enable();
   return rx;
 };
@@ -147,7 +153,8 @@ const remoteWrite = (
   EntityClass: EntityType,
   entityId: string,
   values: Record<string, unknown> | null,
-  before: Record<string, unknown> | null = null
+  before: Record<string, unknown> | null = null,
+  branchId = 'main'
 ): void => {
   const { namespace, name } = getEntityMetadata(EntityClass);
   const id = script.log.length + 1;
@@ -157,7 +164,7 @@ const remoteWrite = (
     namespace,
     entity: name,
     entityId,
-    branchId: 'main',
+    branchId,
     type,
     clientId: 'other',
     createdAt: now,
@@ -738,6 +745,170 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
       expect((await tablesOf(rx)).map(({ fields }) => [fields['title'], fields['note']])).toEqual([
         ['旧标题', '旧备注']
       ]);
+    });
+  });
+
+  describe('来回切分支：旧值照这条分支自己的提交记，不看别的分支拉到了哪里', () => {
+    const OLD = { title: '旧标题', note: '旧备注' };
+    const titlesOf = (rows: ColdReplaySnapshot) => rows.map(({ fields }) => [fields['title'], fields['note']]);
+
+    /** `main` 上一张卡片，拉下来、提交了；分出子分支，还在 `main` 上 */
+    const committedCard = async () => {
+      const script = newScript();
+      const id = uuid();
+      const rx = await open(script);
+      remoteWrite(script, 'INSERT', EntryCard, id, OLD);
+      await rx.syncManager.pull();
+      await commitAll(rx);
+      const head = await tablesOf(rx);
+      await rx.versionManager.createBranch('work');
+      const pullOn = async (branchId: string): Promise<void> => {
+        if ((await rx.workingTree.status()).branchId !== branchId) await rx.versionManager.switchBranch(branchId);
+        await rx.syncManager.pull();
+      };
+      return { rx, script, id, head, pullOn };
+    };
+
+    it('别人只改在子分支上的值带到了 main：main 上记的旧值不是它', async () => {
+      const { rx, script, id, pullOn } = await committedCard();
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '子分支的' }, { title: '旧标题' }, 'work');
+      await pullOn('work');
+      // main 自己的进度越过子分支
+      remoteWrite(script, 'INSERT', EntryDoc, uuid(), { title: '不相干的' });
+      remoteWrite(script, 'UPDATE', EntryCard, id, { note: '先改备注' }, { note: '旧备注' });
+      await pullOn('main');
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人的' }, { title: '旧标题' });
+      await pullOn('main');
+      const card = (await entriesOf(rx)).find(({ entityId }) => entityId === id);
+      expect(card).toMatchObject({ operation: 'update', inversePatch: OLD });
+      await discardAll(rx);
+      expect(titlesOf(await tablesOf(rx))).toEqual([['旧标题', '旧备注']]);
+    });
+
+    it('先拉的那条分支删掉了：带过来的新增、修改、删除照样都有条目', async () => {
+      const { rx, script, id, pullOn } = await committedCard();
+      const [removed, added] = [uuid(), uuid()];
+      remoteWrite(script, 'INSERT', EntryCard, removed, { title: '要删', note: '要删的备注' });
+      await pullOn('main');
+      await commitAll(rx);
+      const head = await tablesOf(rx);
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人的' }, { title: '旧标题' });
+      remoteWrite(script, 'DELETE', EntryCard, removed, null, { title: '要删', note: '要删的备注' });
+      remoteWrite(script, 'INSERT', EntryCard, added, { title: '加', note: '加的备注' });
+      await pullOn('work');
+      await rx.versionManager.switchBranch('main');
+      await rx.versionManager.removeBranch('work');
+      await pullOn('main');
+      const entries = await entriesOf(rx);
+      expect(entries.map(({ entityId, operation }) => [entityId, operation]).sort()).toEqual(
+        [
+          [id, 'update'],
+          [removed, 'delete'],
+          [added, 'insert']
+        ].sort()
+      );
+      assertColdReplayInvariant({ head, entries: entries as never, actual: await tablesOf(rx) });
+      await discardAll(rx);
+      expect(titlesOf(await tablesOf(rx)).sort()).toEqual(titlesOf(head).sort());
+    });
+
+    it('子分支拉得更靠前，但没碰过这一行：旧值还是本机提交过的，不是别人很早以前的', async () => {
+      const { rx, script, id, pullOn } = await committedCard();
+      const card = (await firstValueFrom(EntryCard.get(id as never))) as EntryCard;
+      await myTitle(card);
+      await commitAll(rx);
+      echoPushes(script);
+      await rx.syncManager.push();
+      remoteWrite(script, 'INSERT', EntryCard, uuid(), { title: '不相干的', note: '' });
+      await pullOn('work');
+      await rx.versionManager.switchBranch('main');
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人的' }, { title: '很早的标题' });
+      await pullOn('main');
+      const entry = (await entriesOf(rx)).find(({ entityId }) => entityId === id);
+      expect(entry).toMatchObject({ operation: 'update', inversePatch: { title: '我的标题' } });
+    });
+
+    /** 整张扫过几遍提交单元表 */
+    const countScans = () => {
+      const queries = vi.spyOn(PGliteTransactionExecutor.prototype, 'query');
+      return () => {
+        const scans = queries.mock.calls.filter(([sql]) => sql.includes('commit_change_set') && !/ WHERE /i.test(sql));
+        queries.mockClear();
+        return scans.length;
+      };
+    };
+
+    it('从没切过分支：本地的行和别人日志里的旧值对不上，也一次都不扫提交', async () => {
+      const { rx, script, id } = await committedCard();
+      const scansSoFar = countScans();
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人的' }, { title: '很早的标题' });
+      await rx.syncManager.pull();
+      expect((await entriesOf(rx))[0]).toMatchObject({ operation: 'update', inversePatch: { title: '旧标题' } });
+      expect(scansSoFar()).toBe(0);
+    });
+
+    it('切过分支：翻了几页也只扫一遍，提交之后再扫一遍；对得上的一次都不扫', async () => {
+      const { rx, script, id, pullOn } = await committedCard();
+      await pullOn('work');
+      await rx.versionManager.switchBranch('main');
+      const scansSoFar = countScans();
+      const pullPages = () => rx.syncManager.pullRepository('public', 'EntryCard', { limit: 1, fetchAll: true });
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '一' }, { title: '旧标题' });
+      await pullPages();
+      expect(scansSoFar()).toBe(0);
+      for (const [title, before] of ['二', '三', '四'].map(next => [next, '对不上'])) {
+        remoteWrite(script, 'UPDATE', EntryCard, id, { title }, { title: before });
+      }
+      await pullPages();
+      expect(scansSoFar()).toBe(1);
+      expect((await entriesOf(rx))[0]).toMatchObject({ patch: { title: '四' }, inversePatch: { title: '旧标题' } });
+      await commitAll(rx);
+      remoteWrite(script, 'UPDATE', EntryCard, id, { title: '五' }, { title: '对不上' });
+      await pullPages();
+      expect(scansSoFar()).toBe(1);
+      expect((await entriesOf(rx))[0]).toMatchObject({ patch: { title: '五' }, inversePatch: { title: '四' } });
+    });
+
+    /** 按分区同步的快照落一行：没有旧值的新建 */
+    const applySnapshotRow = async (rx: AiaoRx, id: string, title: string): Promise<void> => {
+      const adapter = await rx.getAdapter('pglite');
+      const { namespace, name } = getEntityMetadata(EntryCard);
+      const now = new Date();
+      const row = { id, title, note: '快照', createdAt: now, updatedAt: now, createdBy: null, updatedBy: null };
+      await adapter.transaction(async executor => {
+        declareTrustedWrite(executor, {
+          file: 'bucketed-pull.ts',
+          symbol: 'applyScopedBatch',
+          intent: TrustedWriteIntent.remote_sync
+        });
+        await executor.mergeChanges(
+          {
+            deletes: new Map(),
+            updates: new Map(),
+            inserts: new Map([[`${namespace}:${name}:${id}` as never, { patch: row, inversePatch: null }]])
+          },
+          undefined,
+          true
+        );
+      });
+    };
+
+    it('按分区同步的快照：早就有的行再给一遍不算新建，别的分支新拉来的才算', async () => {
+      let known = '';
+      const rx = await open(newScript(), async () => {
+        known = (await Object.assign(new EntryCard(), { title: '早就有', note: '备注' }).save()).id;
+      });
+      await rx.versionManager.createBranch('work');
+      await rx.versionManager.switchBranch('work');
+      const added = uuid();
+      await applySnapshotRow(rx, added, '新的');
+      await rx.versionManager.switchBranch('main');
+      await applySnapshotRow(rx, known, '早就有');
+      await applySnapshotRow(rx, added, '新的');
+      const operations = (await entriesOf(rx)).map(({ entityId, operation }) => [entityId, operation]);
+      expect(operations.filter(([, operation]) => operation === 'insert')).toEqual([[added, 'insert']]);
+      await discardAll(rx);
+      expect((await tablesOf(rx)).map(({ entityId }) => entityId)).toEqual([known]);
     });
   });
 

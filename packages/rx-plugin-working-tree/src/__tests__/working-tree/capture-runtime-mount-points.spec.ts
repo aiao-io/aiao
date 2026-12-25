@@ -185,7 +185,7 @@ function scene(newUnitId: () => string = () => 'unit-fixed', tableSet?: Worktree
     { id: BRANCH_ID, local: true, remote: false, activated: true, activeKey: ACTIVE_BRANCH_KEY }
   ]);
   probe.seed(WorkingTreeActivationState, [
-    { id: WORKING_TREE_ACTIVATION_STATE_ID, activationRevision: 3, branchGenerationSeq: 1 }
+    { id: WORKING_TREE_ACTIVATION_STATE_ID, activationRevision: 0, branchGenerationSeq: 1 }
   ]);
   probe.seed(WorkingTreeState, [
     {

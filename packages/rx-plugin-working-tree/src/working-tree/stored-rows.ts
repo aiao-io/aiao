@@ -15,6 +15,7 @@ import {
   quoteSqlIdentifier,
   sqlStringLiteral
 } from '@aiao/rx';
+import { isEqual } from '@aiao/utils';
 import { chunksOf } from '../commit/list-commits.js';
 import {
   comparablePreImageValue,
@@ -127,6 +128,33 @@ export class StoredRowReader {
       for (const [id, row] of await this.readWhere(metadata, fields, where)) found.set(id, row);
     }
     return found;
+  }
+
+  /**
+   * 远端日志里的一份字段值，换成落库形态
+   *
+   * @param metadata - 实体元数据
+   * @param values - 字段值
+   */
+  storedForm(metadata: EntityMetadata, values: Readonly<Record<string, unknown>>): StoredRow {
+    return encodeWorkingTreePatch(this.#codec, { namespace: metadata.namespace, entity: metadata.name }, values) ?? {};
+  }
+
+  /**
+   * 两个落库形态的值是不是同一个；时间按时刻比，不比写法
+   *
+   * @param metadata - 实体元数据
+   * @param field - 字段名
+   * @param left - 一边的值
+   * @param right - 另一边的值
+   */
+  isSame(metadata: EntityMetadata, field: string, left: unknown, right: unknown): boolean {
+    const type = this.#typeOf(metadata, field);
+    const comparable = type === PropertyType.bigint || type === PropertyType.binary ? undefined : type;
+    return isEqual(
+      comparablePreImageValue(comparable, left, 'unit'),
+      comparablePreImageValue(comparable, right, 'unit')
+    );
   }
 
   /** 加密列存的是密文文本，按原样读，不按声明的类型还原 */

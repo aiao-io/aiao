@@ -9,16 +9,21 @@
  * - **有些改写清单里没有。** 删父行时数据库照外键的 `CASCADE` / `SET NULL` / `SET DEFAULT` 连带改写子行。漏掉它们，
  *   置空的外键放弃之后回不来，跟着删掉的行再也找不到，`status()` 却报 clean。
  *
- * 所以旧值取本机这一行写之前的（例外见 `pulled-elsewhere.ts`）；重建的行、会被连带改写的行，写完再读一遍，按实际变化记。不按删除动作推算：
+ * 所以旧值取本机这一行写之前的；重建的行、会被连带改写的行，写完再读一遍，按实际变化记。不按删除动作推算：
  * 子行可能在同一批里改挂到别处，`SET DEFAULT` 写进去什么也只有数据库知道。
+ *
+ * 切过分支的库里，本机的行可能带着别的分支拉来的内容。这时本机的行与清单里的旧值对得上才算数，对不上的（值不一样，或一边说有这一行、
+ * 另一边说没有）照这条分支自己的记录定，见 `branch-rows.ts`。
  */
 
 import type { EntityMetadata, EntityType, TransactionExecutor } from '@aiao/rx';
-import { OnDeleteAction, repositoryKey, sqlStringLiteral } from '@aiao/rx';
+import { OnDeleteAction, sqlStringLiteral } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { chunksOf } from '../commit/list-commits.js';
+import { rowKeyOf as keyOf, type BranchRows } from './branch-rows.js';
 import type { ChangeCaptureSource } from './capture-runtime.js';
 import { columnsOf, loggedFieldsOf, StoredRowReader, type StoredRow } from './stored-rows.js';
+import { UNTRACKED_BOOKKEEPING_FIELDS } from './versioned-domain.js';
 
 /** 删被引用行时会改写子行的删除动作；其余的要么拦下删除，要么什么都不改 */
 const REWRITING_ACTIONS: ReadonlySet<string | undefined> = new Set([
@@ -52,8 +57,6 @@ interface WatchedRow {
 }
 
 type Row = Pick<ChangeCaptureSource, 'namespace' | 'entity' | 'entityId'>;
-
-const keyOf = ({ namespace, entity, entityId }: Row): string => `${namespace} ${entity} ${entityId}`;
 
 const isOf = (metadata: EntityMetadata, { namespace, entity }: Row): boolean =>
   entity === metadata.name && namespace === metadata.namespace;
@@ -104,44 +107,33 @@ const settle = (source: ChangeCaptureSource, before: StoredRow | undefined): Cha
   return [{ ...source, inversePatch: pick(before, Object.keys(source.patch ?? {})) }];
 };
 
-/** 照清单记的一条；清单里的新建带着旧值，是删掉又重建，这条分支的 HEAD 里有它 */
-const asListedSource = (source: ChangeCaptureSource): ChangeCaptureSource =>
-  source.type === 'INSERT' && source.inversePatch ?
-    { ...source, type: 'UPDATE', inversePatch: pick(source.inversePatch, Object.keys(source.patch ?? {})) }
-  : source;
+/** 两边本来就不一样的列：簿记列不进版本控制，两个审计列只读，拉来的修改写不到它们 */
+const DIVERGING_FIELDS: ReadonlySet<string> = new Set([...UNTRACKED_BOOKKEEPING_FIELDS, 'createdBy', 'updatedBy']);
 
 /** 一次 `mergeChanges` 前后的两次读 */
 class MergedRowWatch {
   readonly #reader: StoredRowReader;
+  readonly #branch: BranchRows | undefined;
   /** 这一批自己写的行 → 写了哪些列；自己删的行是 `null` */
   readonly #written = new Map<string, StoredRow | null>();
   readonly #watched = new Map<string, WatchedRow>();
 
-  constructor(reader: StoredRowReader) {
+  constructor(reader: StoredRowReader, branch: BranchRows | undefined) {
     this.#reader = reader;
+    this.#branch = branch;
   }
 
-  /** 把清单里的每一条对到本地的行上，并记下写完要再读的行；`asListed` 里的仓库照清单记 */
-  async settle(sources: readonly ChangeCaptureSource[], asListed: ReadonlySet<string>): Promise<ChangeCaptureSource[]> {
-    const isListed = (source: ChangeCaptureSource): boolean => asListed.has(repositoryKey(source));
-    const before = new Map<string, StoredRow>();
+  /** 把清单里的每一条对到写之前的行上，并记下写完要再读的行 */
+  async settle(sources: readonly ChangeCaptureSource[]): Promise<ChangeCaptureSource[]> {
+    const local = await this.#localRows(sources);
+    const before = this.#branch ? await this.#ownRows(this.#branch, sources, local) : local;
     for (const metadata of this.#reader.entities) {
-      const own = sources.filter(source => isOf(metadata, source) && !isListed(source));
-      if (own.length === 0) continue;
-      const rows = await this.#reader.readByIds(
-        metadata,
-        [...new Set(own.flatMap(source => fieldsBefore(metadata, source)))],
-        own.map(({ entityId }) => entityId)
-      );
-      for (const source of own) {
-        const row = rows.get(source.entityId);
-        if (row) before.set(keyOf(source), row);
-        if (row && source.type === 'INSERT') this.#watchRecreated(metadata, source, row);
+      for (const source of sources.filter(({ type }) => type === 'INSERT')) {
+        const row = isOf(metadata, source) ? before.get(keyOf(source)) : undefined;
+        if (row) this.#watchRecreated(metadata, source, row);
       }
     }
-    const settled = sources.flatMap(source =>
-      isListed(source) ? [asListedSource(source)] : settle(source, before.get(keyOf(source)))
-    );
+    const settled = sources.flatMap(source => settle(source, before.get(keyOf(source))));
     for (const source of settled) this.#written.set(keyOf(source), source.type === 'DELETE' ? null : source.patch);
     await this.#watchChildren(settled.filter(({ type }) => type === 'DELETE'));
     return settled;
@@ -161,6 +153,62 @@ class MergedRowWatch {
       sources.push(...watched.flatMap(row => this.#compare(row, rows.get(row.entityId))));
     }
     return sources;
+  }
+
+  /** 这一批要写的行，业务表里现在的样子 */
+  async #localRows(sources: readonly ChangeCaptureSource[]): Promise<Map<string, StoredRow>> {
+    const local = new Map<string, StoredRow>();
+    for (const metadata of this.#reader.entities) {
+      const own = sources.filter(source => isOf(metadata, source));
+      if (own.length === 0) continue;
+      const rows = await this.#reader.readByIds(
+        metadata,
+        [...new Set(own.flatMap(source => fieldsBefore(metadata, source)))],
+        own.map(({ entityId }) => entityId)
+      );
+      for (const source of own) {
+        const row = rows.get(source.entityId);
+        if (row) local.set(keyOf(source), row);
+      }
+    }
+    return local;
+  }
+
+  /** 本地的行和清单对不上的，换成这条分支自己记录的样子；它没写过的字段用清单里的旧值，清单也没有的才用本地的 */
+  async #ownRows(
+    branch: BranchRows,
+    sources: readonly ChangeCaptureSource[],
+    local: ReadonlyMap<string, StoredRow>
+  ): Promise<ReadonlyMap<string, StoredRow>> {
+    const metadataOf = new Map(
+      this.#reader.entities.flatMap(metadata =>
+        sources.filter(source => isOf(metadata, source)).map(source => [source, metadata] as const)
+      )
+    );
+    const doubtful = [...metadataOf].filter(
+      ([source, metadata]) => !this.#agrees(metadata, source, local.get(keyOf(source)))
+    );
+    if (doubtful.length === 0) return local;
+    const recorded = await branch.read(doubtful.map(([source]) => source));
+    const rows = new Map(local);
+    for (const [source, metadata] of doubtful) {
+      const key = keyOf(source);
+      const { exists, values } = recorded.get(key)!;
+      const listed = this.#reader.storedForm(metadata, source.inversePatch ?? {});
+      if (exists) rows.set(key, pick({ ...local.get(key), ...listed, ...values }, loggedFieldsOf(metadata)));
+      else rows.delete(key);
+    }
+    return rows;
+  }
+
+  /** 本地的行就是清单里的旧值：有没有这一行、要写的字段都一样 */
+  #agrees(metadata: EntityMetadata, source: ChangeCaptureSource, row: StoredRow | undefined): boolean {
+    const { type, inversePatch } = source;
+    if (!row || !inversePatch) return !row && !inversePatch && type === 'INSERT';
+    const listed = this.#reader.storedForm(metadata, inversePatch);
+    return fieldsBefore(metadata, source)
+      .filter(field => !DIVERGING_FIELDS.has(field))
+      .every(field => Object.hasOwn(listed, field) && this.#reader.isSame(metadata, field, row[field], listed[field]));
   }
 
   /** 重建：有的列适配器不覆盖，没给的列补默认值，写完看实际变了什么 */
@@ -246,15 +294,15 @@ export interface MergedRows {
  * @param executor - 业务写所在的事务
  * @param entities - 这个库注册的全部实体
  * @param sources - 这一批要写的、要捕获的
- * @param asListed - 这些仓库的旧值照清单记，见 `pulled-elsewhere.ts`
+ * @param branch - 这条分支自己的记录；只有切过分支的库在拉取时给，不给就只看本地的行
  * @returns 见 {@link MergedRows}
  */
 export const watchMergedRows = async (
   executor: TransactionExecutor,
   entities: readonly EntityType[],
   sources: readonly ChangeCaptureSource[],
-  asListed: ReadonlySet<string> = new Set()
+  branch?: BranchRows
 ): Promise<MergedRows> => {
-  const watch = new MergedRowWatch(new StoredRowReader(executor, entities));
-  return { sources: await watch.settle(sources, asListed), rewritten: () => watch.rewritten() };
+  const watch = new MergedRowWatch(new StoredRowReader(executor, entities), branch);
+  return { sources: await watch.settle(sources), rewritten: () => watch.rewritten() };
 };
