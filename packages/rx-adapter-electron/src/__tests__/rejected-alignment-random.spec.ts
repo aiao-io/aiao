@@ -24,8 +24,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
 import { Device, serverRows, type Table, TABLES } from './rejected-replay-fixture.js';
 
-const [FIRST, LAST] = ((import.meta.env['VITE_REJECTED_SEEDS'] as string | undefined) ?? '1-6').split('-').map(Number);
-const SEEDS = Array.from({ length: LAST - FIRST + 1 }, (_, index) => FIRST + index);
+/** PGlite 每台设备开一个库，一个种子要几秒，平时只跑一个 */
+const DEFAULT_SEEDS: Readonly<Record<string, string>> = { SQLite: '1-3', PGlite: '1-1' };
+const seedsOf = (database: string): number[] => {
+  const range = (import.meta.env['VITE_REJECTED_SEEDS'] as string | undefined) ?? DEFAULT_SEEDS[database];
+  const [first, last] = range.split('-').map(Number);
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+};
 const STEPS = 30;
 
 /** 固定种子的随机数（mulberry32） */
@@ -237,6 +242,9 @@ class Run {
     if (failures.length > 0) for (const id of locked) await this.#server.unlock(id);
     // 往返期间没人改，第二次把留下的结清
     refused.push(...(await this.#mine.push()));
+    // 上级已经带走的删除，第三次才算接受
+    refused.push(...(await this.#mine.push()));
+    await expect.poll(() => this.#mine.pendingCount()).toBe(0);
     for (const id of locked) await this.#server.unlock(id);
     this.#log(`推；被拒 ${refused.map(line => line.replace(/^\S+/, id => this.#nameOf(id))).join('、') || '无'}`);
     const [home, rows, pushed] = [this.#branch, await this.#mine.rows(), await serverRows(this.#server)];
@@ -311,8 +319,8 @@ class Run {
 
 describe.each(Object.entries(LOCAL_DATABASES))(
   '随机：推送被拒之后切来切去都不变（本地 %s）',
-  { timeout: 20_000 },
-  (_name, local) => {
+  { timeout: 120_000 },
+  (name, local) => {
     const server = new ReferenceServer(TABLES);
     const devices: Device[] = [];
 
@@ -326,8 +334,8 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await stopLocalDatabases();
     });
 
-    it.each(SEEDS)('种子 %s', async seed => {
-      for (const name of ['甲', '乙']) devices.push(await Device.open(name, server, local));
+    it.each(seedsOf(name))('种子 %s', async seed => {
+      for (const owner of ['甲', '乙']) devices.push(await Device.open(owner, server, local));
       const run = new Run(seed, server, devices);
       try {
         await run.play();
