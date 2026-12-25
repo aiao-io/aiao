@@ -259,6 +259,37 @@ describe('SyncManager 对协作模块的编排契约', () => {
     await expect(harness.manager.getRemoteRepositories()).rejects.toBeInstanceOf(AiaoRxError);
   });
 
+  // US-035 AC#7：等远端响应时实例被销毁，响应回来后先碰到的是已断开的本机库，报的是适配器自己的错误
+  it('在途的拉取与推送撞上已断开的适配器：以 AiaoRxError 结束，原因留在 cause', async () => {
+    const disconnected = new Error('Adapter is disconnected');
+    for (const entry of ['pullRepository', 'pushRepository'] as const) {
+      const { manager } = createHarness();
+      doubles.delegates[entry].mockImplementationOnce(async () => {
+        manager.destroy();
+        throw disconnected;
+      });
+
+      const error = await manager[entry]('public', 'Todo').catch((rejection: unknown) => rejection);
+
+      expect(error).toBeInstanceOf(AiaoRxError);
+      expect((error as AiaoRxError).cause).toBe(disconnected);
+    }
+  });
+
+  it('没有销毁时，适配器的错误原样抛出；销毁后抛的 AiaoRxError 也不再包一层', async () => {
+    const harness = createHarness();
+    const failure = new Error('disk full');
+    doubles.delegates.pullRepository.mockRejectedValueOnce(failure);
+    await expect(harness.manager.pullRepository('public', 'Todo')).rejects.toBe(failure);
+
+    const partial = new AiaoRxPartialSyncError({ pulled: 1 }, failure);
+    doubles.delegates.pullRepository.mockImplementationOnce(async () => {
+      harness.manager.destroy();
+      throw partial;
+    });
+    await expect(harness.manager.pullRepository('public', 'Todo')).rejects.toBe(partial);
+  });
+
   it('适配器在本纪元内就绪：照常交出系统表仓库', async () => {
     const harness = createHarness();
 

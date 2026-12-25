@@ -1069,12 +1069,23 @@ export class SyncManager {
    * 只读的状态查询、检查更新与待拉数重算不排队；QueryCache 出站队列的重放走自己的 `exhaustMap`，也不排。
    * 锁内的嵌套调用不能再排：`push()` 与带 `repositoryFilter` 的 `pull()` 经 {@link SyncManager.bulkSyncInSession}
    * 逐仓库，不经公开的 {@link SyncManager.bulkSync}。
+   *
+   * 本纪元结束之后，在途的入口一律以 AiaoRxError 结束（US-035 AC#7）：响应晚到时先碰到的可能是已断开的适配器，
+   * 它报的是自己的错误，这里换成 AiaoRxError，原来的留在 `cause`。
    */
   #exclusive<T>(operation: () => Promise<T>, settlesPull = false): Promise<T> {
-    const result = this.#exclusiveTail.then(operation).finally(() => {
-      this.#buckets = undefined;
-      this.#remote_backend_pending = false;
-    });
+    const result = this.#exclusiveTail
+      .then(operation)
+      .catch((error: unknown) => {
+        if (!this.#destroyed || error instanceof AiaoRxError) throw error;
+        throw new AiaoRxError('The connection ended while a sync was in flight; the operation was abandoned.', {
+          cause: error
+        });
+      })
+      .finally(() => {
+        this.#buckets = undefined;
+        this.#remote_backend_pending = false;
+      });
     const finished = result.then(
       () => undefined,
       () => undefined
