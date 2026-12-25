@@ -194,6 +194,16 @@ describe('orderUniqueWrites：子行先离开，父行再删', () => {
     expect(order).toEqual(['-other', 'n', '-outer,inner']);
   });
 
+  it('只有删除：不让先删父行的，子行所在的实体在前，不读库', async () => {
+    const { order, reads } = await plan(
+      new Map(),
+      [removalOf(node, 'p'), removalOf(label, 'l'), removalOf(note, 'n'), removalOf(reply, 'r')],
+      []
+    );
+    expect(order).toEqual(['-r', '-n', '-p', '-l']);
+    expect(reads).toEqual([]);
+  });
+
   it('都要删、又不让先删父行的：子行在前', async () => {
     const stored = new Map<EntityMetadata, Record<string, Values>>([
       [reply, { r: { noteId: 'n' } }],

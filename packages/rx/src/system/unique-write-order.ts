@@ -24,7 +24,7 @@ import { matchCheckRuleGroup } from '../entity/check-rule-match.js';
 import type { AiaoRxEntityId } from '../entity/entity.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import { comparable, groupByEntity, readRowsById, type CurrentRowsReader, type RowValues } from './current-rows.js';
-import { collectDepartures, parentFieldsOf } from './reparent-write-order.js';
+import { collectDepartures, parentFieldsOf, restrictingChildrenFirst } from './reparent-write-order.js';
 import { uniqueConstraintsOf, type EntityUniqueConstraint } from './unique-violation.js';
 
 /** 一条写入在唯一约束眼里的样子；字段按 {@link uniqueFieldsOf} 取，值是 JS 形态。 */
@@ -449,7 +449,7 @@ const joinRemovals = <R, T>(slots: readonly Slot<R, T>[]): OrderedWrite<R, T>[] 
  * @throws {@link AiaoRxUniqueHandoverError} 换手绕成一圈、又一条约束也拆不了时
  *
  * @remarks
- * 删除照旧最先执行；只有下面有子行要在这一批里挪走的，才推迟到它们离开之后。
+ * 删除照旧最先执行；只有下面有子行要在这一批里挪走的，才推迟到它们离开之后。几个实体都要删时，`RESTRICT` 引用着别人的先删。
  * 没有唯一约束的实体、只写一行的实体都不为换手读库；没有子行可能离开要删的父行时，也不为改挂读库。
  */
 export const orderUniqueWrites = async <R extends UniqueWriteRemoval, T extends UniqueWriteStep>(
@@ -458,7 +458,9 @@ export const orderUniqueWrites = async <R extends UniqueWriteRemoval, T extends 
   read: CurrentRowsReader,
   schema: () => readonly EntityMetadata[]
 ): Promise<UniqueWritePlan<OrderedWrite<R, T>>> => {
-  const removed = removals.flatMap(removal => Array.from(removal.ids, id => ({ removal, id })));
+  const removed = restrictingChildrenFirst(removals).flatMap(removal =>
+    Array.from(removal.ids, id => ({ removal, id }))
+  );
   const { leaves, blocks } = await collectDepartures(
     removed.map(({ removal, id }) => ({ metadata: removal.metadata, id })),
     steps.map(({ metadata, row }) => row && { metadata, ...row }),
