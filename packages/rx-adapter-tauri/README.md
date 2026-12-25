@@ -188,6 +188,8 @@ Electron 那侧的 IPC 是结构化克隆，搬得动非有限数，因此同样
 
 后六个只出现在文件存储（`@aiao/rx-plugin-storage` 的桌面后端）与事务这两条路径上。
 
+写事务撞锁时，宿主用 `PRAGMA busy_timeout` 等 5 秒；适配器把这段时间算进自己的重试时限（8 秒），装不下再等一遍就直接交回 `database_busy`。
+
 `AiaoRxAdapterDesktopErrorCode` 里另有五个码——`restore_in_progress` / `restore_incomplete` / `target_not_empty` / `cleanup_pending` / `unsupported_operation`——只属于 Electron 的 PGlite host（US-217），Rust 宿主从不发出。Tauri 这边备份与恢复的失败一律是 `AiaoRxBackupError`，见「备份与恢复」。
 
 错误码是**契约的一部分**：新增只能追加，不得复用或改写既有含义。
