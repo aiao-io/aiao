@@ -2,24 +2,30 @@
 // - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含测试与夹具；
 // - 安装数据库用的迁移与安装基线来自本包的 supabase/，平台 SQL 从仓库根的 docker/sql 复制进包，包因此不依赖仓库的目录结构；
 // - 版本号取自内容（package-manifest.mjs 的 contentVersion）：内容不变重打得到同一个版本，变了就是新版本；以前打出的 tgz 留着，正在用的
-//   使用方不会因为重打而找不到文件。
+//   使用方不会因为重打而找不到文件；
+// - 用到的平台能力在声明的 `@aiao/*` 版本里都要有（released-platform.mjs），否则停下并逐条列出。确实要按没发布的平台打（本机联调、
+//   使用方的升级分支）时加 `--allow-unreleased`：版本写成 `<平台版本>-unreleased.h<摘要>`，清单记在包里的 package.json。
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import {
   contentVersion,
   installBaselines,
   packageProblems,
   packedManifest,
-  packedPlatformSql
+  packedPlatformSql,
+  unreleasedMark
 } from './package-manifest.mjs';
+import { unreleasedUses } from './released-platform.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspace = path.resolve(root, '../..');
 const staging = path.join(root, 'dist/package');
 const tarballs = path.join(root, 'dist/tarball');
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
+const { values: flags } = parseArgs({ options: { 'allow-unreleased': { type: 'boolean', default: false } } });
 
 /** 目录下的全部文件，相对这个目录，按名字排序。 */
 async function filesOf(directory) {
@@ -41,6 +47,18 @@ execFileSync(path.join(workspace, 'node_modules/.bin/tsc'), ['-p', 'tsconfig.pac
   stdio: 'inherit'
 });
 
+const source = await json(path.join(root, 'package.json'));
+const { version: platformVersion } = await json(path.join(workspace, 'packages/rx/package.json'));
+const unreleased = unreleasedMark(
+  unreleasedUses({
+    workspace,
+    project: root,
+    version: platformVersion,
+    dependencies: Object.keys(source.dependencies).filter(name => name.startsWith('@aiao/'))
+  }),
+  { platformVersion, allowed: flags['allow-unreleased'] }
+);
+
 await copy(path.join(root, 'README.md'), 'README.md');
 await copy(path.join(workspace, 'LICENSE'), 'LICENSE');
 await copy(path.join(root, 'public'), 'public');
@@ -53,13 +71,13 @@ const scanned = "@source './src/client/**/*.ts';";
 if (!styles.includes(scanned)) throw new Error(`tailwind.css no longer contains ${scanned}: update pack.mjs`);
 await writeFile(path.join(staging, 'tailwind.css'), styles.replace(scanned, "@source './dist/client/**/*.js';"));
 
-const source = await json(path.join(root, 'package.json'));
-const { version: platformVersion } = await json(path.join(workspace, 'packages/rx/package.json'));
-const draft = packedManifest(source, { version: platformVersion, platformVersion });
+const draft = packedManifest(source, { version: platformVersion, platformVersion, unreleased });
 const contents = await Promise.all(
   (await filesOf(staging)).map(async file => [file, await readFile(path.join(staging, file))])
 );
-const version = contentVersion(platformVersion, [['package.json', JSON.stringify(draft)], ...contents]);
+const version = contentVersion(platformVersion, [['package.json', JSON.stringify(draft)], ...contents], {
+  unreleased: unreleased !== undefined
+});
 const manifest = { ...draft, version };
 await writeFile(path.join(staging, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
@@ -70,3 +88,7 @@ if (problems.length) throw new Error(`The package is not complete:\n${problems.m
 execFileSync('npm', ['pack', '--silent', '--pack-destination', tarballs], { cwd: staging, stdio: 'inherit' });
 const tarball = `${manifest.name.replace('@', '').replace('/', '-')}-${version}.tgz`;
 console.info(`Packed ${manifest.name}@${version}: ${path.join(tarballs, tarball)}`);
+if (unreleased)
+  console.warn(
+    `Not in @aiao/* ${platformVersion}, so the host needs an unreleased platform build:\n${unreleased.uses.map(use => `  - ${use}`).join('\n')}`
+  );
