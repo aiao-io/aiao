@@ -25,7 +25,10 @@
     "src/__tests__/convergent-remote-fixture.ts",
     "src/__tests__/encrypted-test-fixture.ts",
     "src/__tests__/legacy-pglite-fixture.ts",
+    "src/__tests__/dice-fixture.ts",
+    "src/__tests__/push-order-fixture.ts",
     "src/__tests__/quota-fixture.ts",
+    "src/__tests__/reference-sql-remote-fixture.ts",
     "src/__tests__/scripted-remote-fixture.ts",
     "src/__tests__/test-utils.ts"
   ],

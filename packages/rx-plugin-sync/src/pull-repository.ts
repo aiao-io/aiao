@@ -482,7 +482,7 @@ async function pullCascadeNode(
   const repoKey = repositoryKey(repo);
 
   // pull 只有一趟、且是父先子后，阻断关系恒定沿 `dependsOn`：父拉不下来，
-  // 子的外键就没有可指向的行。push 侧分两个相位，边随相位翻转（见
+  // 子的外键就没有可指向的行。push 侧删除与写入方向相反，边随动作翻转（见
   // findBlockingDependency 的 @remarks）。
   const blocked = findBlockingDependency(graph, repoKey, failedRepos, 'dependsOn');
   if (blocked) {

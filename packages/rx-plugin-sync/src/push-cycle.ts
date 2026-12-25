@@ -1,7 +1,7 @@
 /**
  * @fileoverview 外键成环时的推送切批（US-038）
  *
- * 环上的仓库在同一个相位里一起推：互相引用的行放进同一次 `mergeChanges`，断环边上的外键先写空、同一请求里再补写。
+ * 环上的仓库在同一步里一起推：互相引用的行放进同一次 `mergeChanges`，断环边上的外键先写空、同一请求里再补写。
  */
 import { type RemoteDeferredForeignKey, type RepositoryIdentifier, repositoryKey } from '@aiao/rx';
 import type { DependencyForeignKey } from './dependency-graph.js';
@@ -21,16 +21,16 @@ export interface CycleBatchEntry {
 /** 一次 `mergeChanges` 要发的条目与延迟外键 */
 export interface CycleBatch<T extends CycleBatchEntry> {
   readonly branchId: string;
-  /** 按传入的顺序（环的成员顺序） */
+  /** 按传入的顺序 */
   readonly entries: readonly T[];
   /** 本批确有指向同批行的非空值的断环外键；为空时不需要先写空、再补写 */
   readonly deferredForeignKeys: readonly RemoteDeferredForeignKey[];
 }
 
 /**
- * 把环内一个相位的条目切成批
+ * 把环内一步的条目切成批
  *
- * @param entries - 环上全部仓库这一相位的条目，按环的成员顺序
+ * @param entries - 环上全部仓库这一步的条目，按环的成员顺序
  * @param cycleEdges - 环内的外键（两端都在环上）
  * @param breakEdges - 断环边
  * @param batchSize - 一批最多几个条目
@@ -53,7 +53,7 @@ export function planCycleBatches<T extends CycleBatchEntry>(
   const branches = new Map<string, T[]>();
   for (const entry of entries) branches.set(entry.branchId, [...(branches.get(entry.branchId) ?? []), entry]);
   return [...branches].flatMap(([branchId, branchEntries]) =>
-    packGroups(groupReferencing(branchEntries, cycleEdges), batchSize).map(batch => ({
+    packGroups(branchEntries, groupReferencing(branchEntries, cycleEdges), batchSize).map(batch => ({
       branchId,
       entries: batch,
       deferredForeignKeys: deferredForeignKeysOf(batch, breakEdges)
@@ -107,8 +107,14 @@ function referencedRowKey(entry: CycleBatchEntry, edge: DependencyForeignKey): s
   return value === null || value === undefined ? undefined : rowKey(edge.to, String(value));
 }
 
-/** 贪心装批：一组不拆开，装不下就开新批 */
-function packGroups<T>(groups: readonly T[][], batchSize: number): T[][] {
+/**
+ * 贪心装批：一组不拆开，装不下就开新批；批内恢复传入的次序
+ *
+ * @remarks
+ * 远端逐行查外键：按组排的话，引用同批新行、但没有并进同一组的写入会排到那一行前面。
+ */
+function packGroups<T>(entries: readonly T[], groups: readonly T[][], batchSize: number): T[][] {
+  const position = new Map(entries.map((entry, index) => [entry, index]));
   const batches: T[][] = [];
   let current: T[] = [];
   for (const group of groups) {
@@ -119,7 +125,7 @@ function packGroups<T>(groups: readonly T[][], batchSize: number): T[][] {
     current = [...current, ...group];
   }
   if (current.length > 0) batches.push(current);
-  return batches;
+  return batches.map(batch => batch.sort((left, right) => position.get(left)! - position.get(right)!));
 }
 
 /**

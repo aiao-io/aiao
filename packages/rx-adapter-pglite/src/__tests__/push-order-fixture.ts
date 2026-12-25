@@ -1,0 +1,354 @@
+/**
+ * @fileoverview 推送次序的用例共用的实体与设备：每台设备一个真实的 PGlite 库，远端是装了参考 SQL 的另一个 PGlite 库。
+ *
+ * @remarks
+ * 四组实体，外键动作各不相同：
+ *
+ * - 文件夹自己套自己（`CASCADE`），下面挂文件（`CASCADE`）、任务（`RESTRICT`）、便签（`SET NULL`）；
+ * - 小组与成员互相引用：小组有组长（可空），成员属于小组（`CASCADE`）；
+ * - 书架名字唯一，可以套书架，下面放书（都是 `CASCADE`）。
+ */
+import {
+  AiaoRx,
+  AiaoRxChange,
+  cloneEntityClasses,
+  Entity,
+  EntityBase,
+  type EntityType,
+  OnDeleteAction,
+  PropertyType,
+  RelationKind,
+  type SyncFailure,
+  type SyncRejection,
+  SyncType
+} from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import { firstValueFrom } from 'rxjs';
+import { expect } from 'vitest';
+import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
+import { ReferenceServer, ReferenceSqlRemote, type ReferenceTable } from './reference-sql-remote-fixture.js';
+import { SCRIPTED_REMOTE_ADAPTER } from './scripted-remote-fixture.js';
+
+const title = { name: 'title', type: PropertyType.string } as const;
+
+const childrenOf = (
+  name: Uncapitalize<string>,
+  mappedEntity: Capitalize<string>,
+  mappedProperty: Uncapitalize<string>
+) => ({ name, kind: RelationKind.ONE_TO_MANY, mappedEntity, mappedProperty }) as const;
+
+const parentOf = (
+  name: Uncapitalize<string>,
+  mappedEntity: Capitalize<string>,
+  mappedProperty: Uncapitalize<string>,
+  onDelete: OnDeleteAction
+) => ({ name, kind: RelationKind.MANY_TO_ONE, mappedEntity, mappedProperty, nullable: true, onDelete }) as const;
+
+@Entity({
+  name: 'Folder',
+  properties: [title],
+  relations: [
+    parentOf('parent', 'Folder', 'children', OnDeleteAction.CASCADE),
+    childrenOf('children', 'Folder', 'parent'),
+    childrenOf('files', 'File', 'folder'),
+    childrenOf('tasks', 'Task', 'folder'),
+    childrenOf('notes', 'Note', 'folder')
+  ]
+})
+class Folder extends EntityBase {}
+
+@Entity({
+  name: 'File',
+  properties: [title],
+  relations: [parentOf('folder', 'Folder', 'files', OnDeleteAction.CASCADE)]
+})
+class File extends EntityBase {}
+
+@Entity({
+  name: 'Task',
+  properties: [title],
+  relations: [parentOf('folder', 'Folder', 'tasks', OnDeleteAction.RESTRICT)]
+})
+class Task extends EntityBase {}
+
+@Entity({
+  name: 'Note',
+  properties: [title],
+  relations: [parentOf('folder', 'Folder', 'notes', OnDeleteAction.SET_NULL)]
+})
+class Note extends EntityBase {}
+
+@Entity({
+  name: 'Team',
+  properties: [title],
+  relations: [parentOf('lead', 'Member', 'leads', OnDeleteAction.SET_NULL), childrenOf('members', 'Member', 'team')]
+})
+class Team extends EntityBase {}
+
+@Entity({
+  name: 'Member',
+  properties: [title],
+  relations: [parentOf('team', 'Team', 'members', OnDeleteAction.CASCADE), childrenOf('leads', 'Team', 'lead')]
+})
+class Member extends EntityBase {}
+
+@Entity({
+  name: 'Shelf',
+  properties: [{ ...title, unique: true }],
+  relations: [
+    parentOf('parent', 'Shelf', 'children', OnDeleteAction.CASCADE),
+    childrenOf('children', 'Shelf', 'parent'),
+    childrenOf('books', 'Book', 'shelf')
+  ]
+})
+class Shelf extends EntityBase {}
+
+@Entity({
+  name: 'Book',
+  properties: [title],
+  relations: [parentOf('shelf', 'Shelf', 'books', OnDeleteAction.CASCADE)]
+})
+class Book extends EntityBase {}
+
+const reference = (column: string, table: string, action: string): string =>
+  `"${column}" uuid REFERENCES public."${table}" ON DELETE ${action}`;
+
+const TABLES: readonly ReferenceTable[] = [
+  { entity: 'Folder', columns: `title text, ${reference('parentId', 'Folder', 'CASCADE')}` },
+  { entity: 'File', columns: `title text, ${reference('folderId', 'Folder', 'CASCADE')}` },
+  { entity: 'Task', columns: `title text, ${reference('folderId', 'Folder', 'RESTRICT')}` },
+  { entity: 'Note', columns: `title text, ${reference('folderId', 'Folder', 'SET NULL')}` },
+  { entity: 'Team', columns: 'title text, "leadId" uuid' },
+  { entity: 'Member', columns: `title text, ${reference('teamId', 'Team', 'CASCADE')}` },
+  { entity: 'Shelf', columns: `title text UNIQUE, ${reference('parentId', 'Shelf', 'CASCADE')}` },
+  { entity: 'Book', columns: `title text, ${reference('shelfId', 'Shelf', 'CASCADE')}` }
+];
+
+const LEAD_REFERENCE =
+  'ALTER TABLE public."Team" ADD FOREIGN KEY ("leadId") REFERENCES public."Member" ON DELETE SET NULL';
+
+/** 实体名 → 指向上级的外键 */
+const PARENT_FIELD = {
+  ...{ Folder: 'parentId', File: 'folderId', Task: 'folderId', Note: 'folderId' },
+  ...{ Team: 'leadId', Member: 'teamId', Shelf: 'parentId', Book: 'shelfId' }
+} as const;
+export type EntityName = keyof typeof PARENT_FIELD;
+export const ENTITY_NAMES = Object.keys(PARENT_FIELD) as EntityName[];
+const ENTITIES = [Folder, File, Task, Note, Team, Member, Shelf, Book];
+
+/** `实体 标题 < 上级的标题`；上级没有就只有前半截 */
+type Outline = string[];
+type Row = Record<string, unknown>;
+
+/** 只比业务内容：每行的标题与上级的 id，按 id 排好 */
+const summarize = (tables: ReadonlyMap<EntityName, readonly Row[]>): Outline =>
+  [...tables]
+    .flatMap(([entity, rows]) =>
+      rows.map(
+        row => `${entity} ${String(row['id'])} ${String(row['title'])} < ${String(row[PARENT_FIELD[entity]] ?? '-')}`
+      )
+    )
+    .sort();
+
+export const openPushOrderServer = (): Promise<ReferenceServer> => ReferenceServer.open(TABLES, LEAD_REFERENCE);
+
+export const serverRows = async (server: ReferenceServer): Promise<Outline> => {
+  const tables = new Map<EntityName, readonly Row[]>();
+  for (const entity of ENTITY_NAMES) tables.set(entity, await server.rows(entity));
+  return summarize(tables);
+};
+
+/** 一次推送的结果 */
+export interface PushOutcome {
+  /** 没推成的仓库与原因 */
+  readonly failures: string[];
+  /** 被拒的行：`实体#行 id 原因` */
+  readonly rejected: string[];
+}
+
+export interface DeviceOptions {
+  /** 一批几条 */
+  readonly batchSize?: number;
+  /** 本地变更号从几开始：带子分支的场景里各台设备要错开 */
+  readonly firstChangeId?: number;
+  /** 库名；给了就存进 IndexedDB，关掉之后用同一个名字再打开，还是原来的库 */
+  readonly dbName?: string;
+}
+
+/** 一台设备：自己的库，和别人共用一个远端 */
+export class PushOrderDevice {
+  readonly #batchSize: number;
+  readonly #entities: ReadonlyMap<EntityName, EntityType>;
+  readonly name: string;
+  readonly rx: AiaoRx;
+
+  private constructor(name: string, rx: AiaoRx, entities: readonly EntityType[], batchSize: number) {
+    this.name = name;
+    this.rx = rx;
+    this.#batchSize = batchSize;
+    this.#entities = new Map(ENTITY_NAMES.map((entity, index) => [entity, entities[index]]));
+  }
+
+  static async open(name: string, server: ReferenceServer, options: DeviceOptions = {}): Promise<PushOrderDevice> {
+    const entities = cloneEntityClasses(ENTITIES);
+    const rx = new AiaoRx({
+      dbName: options.dbName ?? `push-order-${crypto.randomUUID()}`,
+      context: { clientId: name },
+      entities,
+      sync: { type: SyncType.Full, local: { adapter: 'pglite' }, remote: { adapter: SCRIPTED_REMOTE_ADAPTER } }
+    });
+    rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: options.dbName ? 'idb' : 'memory' }));
+    rx.adapter(SCRIPTED_REMOTE_ADAPTER, db => new ReferenceSqlRemote(db, server));
+    rx.use(aiaoRxPluginHistory);
+    rx.use(aiaoRxPluginSync);
+    await rx.connect('pglite');
+    await rx.connect(SCRIPTED_REMOTE_ADAPTER);
+    await rx.versionManager.getCurrentBranch();
+    const device = new PushOrderDevice(name, rx, entities, options.batchSize ?? 1000);
+    await device.#startChangesAt(options.firstChangeId ?? 1);
+    return device;
+  }
+
+  close(): Promise<void> {
+    return this.rx.disconnectAll();
+  }
+
+  async remote(): Promise<ReferenceSqlRemote> {
+    return (await this.rx.getAdapter(SCRIPTED_REMOTE_ADAPTER)) as unknown as ReferenceSqlRemote;
+  }
+
+  /** 新建一行，交回它的 id */
+  async create(entity: EntityName, title: string, parentId: string | null = null, id: string = crypto.randomUUID()) {
+    const EntityClass = this.#entities.get(entity)!;
+    const values = { id, title, [PARENT_FIELD[entity]]: parentId };
+    await Object.assign(new EntityClass() as EntityBase, values).save();
+    return id;
+  }
+
+  async move(entity: EntityName, id: string, parentId: string | null): Promise<void> {
+    await Object.assign(await this.#find(entity, id), { [PARENT_FIELD[entity]]: parentId }).save();
+  }
+
+  /** 几行在一个事务里移到同一个上级 */
+  async moveTogether(entity: EntityName, ids: readonly string[], parentId: string | null): Promise<void> {
+    const rows = [];
+    for (const id of ids) rows.push(Object.assign(await this.#find(entity, id), { [PARENT_FIELD[entity]]: parentId }));
+    await this.rx.entityManager.saveMany(rows);
+  }
+
+  async rename(entity: EntityName, id: string, value: string): Promise<void> {
+    await Object.assign(await this.#find(entity, id), { title: value }).save();
+  }
+
+  async remove(entity: EntityName, id: string): Promise<void> {
+    await (await this.#find(entity, id)).remove();
+  }
+
+  /** 几行在一个事务里新建：本地外键到提交时才检查，可以互相引用 */
+  async createTogether(rows: readonly (readonly [EntityName, id: string, title: string, parentId: string | null])[]) {
+    const instances = rows.map(([entity, id, value, parentId]) => {
+      const EntityClass = this.#entities.get(entity)!;
+      return Object.assign(new EntityClass() as EntityBase, { id, title: value, [PARENT_FIELD[entity]]: parentId });
+    });
+    await this.rx.entityManager.saveMany(instances);
+  }
+
+  /** 新建一行、把别的行移到它下面、删掉旧的，全在一个本地事务里 */
+  async replaceTogether(
+    entity: EntityName,
+    old: string,
+    fresh: { readonly id: string; readonly title: string },
+    moved: readonly (readonly [EntityName, id: string])[]
+  ): Promise<void> {
+    const EntityClass = this.#entities.get(entity)!;
+    const holder = await this.#find(entity, old);
+    const rows = await Promise.all(moved.map(async ([name, id]) => [name, await this.#find(name, id)] as const));
+    const adapter = (await this.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
+    await adapter.transaction(async executor => {
+      for (const [name, row] of rows) {
+        await executor
+          .getRepository(this.#entities.get(name)!)
+          .update(row, { [PARENT_FIELD[name]]: fresh.id } as never);
+      }
+      await executor.getRepository(EntityClass).remove(holder);
+      await executor.getRepository(EntityClass).create(Object.assign(new EntityClass() as EntityBase, fresh));
+    });
+  }
+
+  /** @param batchSize - 一批几条；不给就用打开时定的 */
+  push(batchSize = this.#batchSize): Promise<PushOutcome> {
+    return this.#pushWith(async () => (await this.rx.syncManager.push({ batchSize })).failures);
+  }
+
+  /** 只推一张表，不带关联的表 */
+  pushOnly(entity: EntityName): Promise<PushOutcome> {
+    return this.#pushWith(async () => {
+      const options = { batchSize: this.#batchSize, includeRelated: false };
+      return (await this.rx.syncManager.pushRepository('public', entity, options)).failures;
+    });
+  }
+
+  async pull(): Promise<void> {
+    await this.rx.syncManager.pull({ fetchAll: true });
+  }
+
+  async rows(): Promise<Outline> {
+    const adapter = (await this.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
+    return adapter.transaction(async executor => {
+      const tables = new Map<EntityName, readonly Row[]>();
+      for (const [entity, EntityClass] of this.#entities) {
+        const { columns, rows } = await executor.query(`SELECT * FROM ${executor.tableRef(EntityClass)}`);
+        const toRow = (values: unknown[]): Row =>
+          Object.fromEntries(columns.map((name, index) => [name, values[index]]));
+        tables.set(entity, (rows as unknown[][]).map(toRow));
+      }
+      return summarize(tables);
+    });
+  }
+
+  /** 从当前分支分出一条，切过去 */
+  async fork(branchId: string): Promise<void> {
+    await this.rx.versionManager.createBranch(branchId);
+    await this.rx.versionManager.switchBranch(branchId);
+  }
+
+  async switchTo(branchId: string): Promise<void> {
+    await this.rx.versionManager.switchBranch(branchId);
+  }
+
+  async #find(entity: EntityName, id: string): Promise<EntityBase> {
+    const EntityClass = this.#entities.get(entity)! as unknown as { get(id: string): never };
+    return (await firstValueFrom(EntityClass.get(id))) as EntityBase;
+  }
+
+  async #pushWith(run: () => Promise<readonly SyncFailure[]>): Promise<PushOutcome> {
+    const seen = this.rx.syncState.snapshot.lastRejections;
+    const failures = await run();
+    const { lastRejections } = this.rx.syncState.snapshot;
+    return {
+      failures: failures.map(({ repository, error }) => `${repository?.entity}: ${String(error)}`),
+      rejected: lastRejections === seen ? [] : lastRejections.map(describeRejection)
+    };
+  }
+
+  async #startChangesAt(firstChangeId: number): Promise<void> {
+    if (firstChangeId === 1) return;
+    const adapter = (await this.rx.getAdapter('pglite')) as AiaoRxAdapterPGlite;
+    await adapter.transaction(async executor => {
+      const table = executor.tableRef(AiaoRxChange);
+      await executor.query(`SELECT setval(pg_get_serial_sequence('${table}', 'id'), ${firstChangeId - 1})`);
+    });
+  }
+}
+
+const describeRejection = ({ entity, entityId, reason }: SyncRejection): string => `${entity}#${entityId} ${reason}`;
+
+/** 服务器、推的那台、另一台刚拉完的设备，三方一致 */
+export const expectAllAgree = async (server: ReferenceServer, devices: readonly PushOrderDevice[]): Promise<void> => {
+  const expected = await serverRows(server);
+  for (const device of devices) {
+    await device.pull();
+    expect(await device.rows(), device.name).toEqual(expected);
+  }
+};
