@@ -49,9 +49,11 @@ import {
   countActions,
   createEmptyActions,
   queryPendingLocalChanges,
-  resolveConflictsAndBuildActions
+  resolveConflictsAndBuildActions,
+  writesNothing
 } from './pull-conflict-utils.js';
 import { closeCycleReferences } from './pull-cycle.js';
+import { deletedParentSource, settleDeletedParents } from './pull-deleted-parents.js';
 import { closeDepartures, commonPrefix, findEndangeredRows } from './pull-departures.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
@@ -398,6 +400,14 @@ async function pullBatchOnce(
     missingOwn.set(key, await lookup.missingFrom(changesByEntity.get(key) ?? []));
   }
 
+  // 外键指向的父行已经删掉、远端把外键置空了的，照着置空（日志里没有这一笔）
+  const withoutDeletedParents = await settleDeletedParents(deletedParentSource(sm, localAdapter, remoteAdapter), [
+    ...allRemoteChanges,
+    ...[...missingOwn.values()].flat()
+  ]);
+  for (const [key, changes] of changesByEntity) changesByEntity.set(key, changes.map(withoutDeletedParents));
+  for (const [key, changes] of missingOwn) missingOwn.set(key, changes.map(withoutDeletedParents));
+
   // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
   // 对不上就停，这一轮一行不写、水位线不动。什么都没交回时没有要证明出处的数据，不多打这一次远端。
   if (allRemoteChanges.length > 0) await sm.verifyRemoteBackend();
@@ -465,13 +475,14 @@ async function pullBatchOnce(
         const missing = missingOwn.get(`${repo.namespace}:${repo.entity}`) ?? [];
         const actionEntries = await entriesOverOwn({
           changeRepo,
+          rows: () => executor.getRepository(entityClassOf(sm, repo)),
           changes: otherChanges,
           foreign: otherChanges,
           own: [...ownAmong(filteredChanges, otherChanges), ...missing],
           reach,
           lastPushedChangeId: repo.repoSync.lastPushedChangeId ?? null
         });
-        totalCompacted += otherChanges.length - actionEntries.length;
+        totalCompacted += otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
         const pendingLocalChanges = await queryPendingLocalChanges(
           changeRepo,

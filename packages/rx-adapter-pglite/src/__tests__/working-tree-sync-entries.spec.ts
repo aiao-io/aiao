@@ -526,6 +526,36 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
     expect(await cardsOf(rx, head)).toEqual([]);
   });
 
+  it.each(pulls)('%s：提交之后放弃拉来的，回到提交时的样子', async (_name, pull) => {
+    const { rx, script, id } = await pushedOver(
+      (script, id) =>
+        remoteWrite(
+          script,
+          'UPDATE',
+          EntryCard,
+          id,
+          { title: '别人的标题', note: '别人的备注' },
+          { title: '旧标题', note: '旧备注' }
+        ),
+      myTitle
+    );
+    await commitAll(rx);
+    const head = await tablesOf(rx);
+    await pull(rx);
+    expect(await cardsOf(rx, head)).toEqual([{ title: '我的标题', note: '别人的备注' }]);
+    const [entry] = await entriesOf(rx);
+    expect([entry.patch, entry.inversePatch]).toEqual([{ note: '别人的备注' }, { note: '旧备注' }]);
+    const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+    const discarded = await rx.workingTree.discard({
+      expectedBranch: { branchId, activationRevision },
+      expectedHeadRevision: headRevision,
+      expectedWorkingTreeRevision: workingTreeRevision
+    });
+    expect(discarded.ok).toBe(true);
+    expect(await tablesOf(rx)).toEqual(head);
+    expect(script.log.filter(change => change.entityId === id)).toHaveLength(3);
+  });
+
   it('自己推完别人又改：留别人后改的', async () => {
     const { rx, head, script, id } = await pushedOver(theirTitle, myTitle);
     remoteWrite(script, 'UPDATE', EntryCard, id, { title: '别人又改的' }, { title: '我的标题' });

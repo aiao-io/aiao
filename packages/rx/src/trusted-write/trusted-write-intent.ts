@@ -277,7 +277,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 523
+    verifiedAtLine: 534
   },
   {
     file: 'pull-repository.ts',
@@ -285,7 +285,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 793
+    verifiedAtLine: 803
   },
   {
     file: 'cleanup-expired.ts',
@@ -325,7 +325,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 792
+    verifiedAtLine: 769
   },
   {
     file: 'bucketed-scope-cleanup.ts',

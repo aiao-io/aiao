@@ -6,25 +6,30 @@
  * 拉取跳过自己推的变更：它们的值本机早就有。可别人更早的变更这时才拉到，照样写进来就盖住了本机后推的值——
  * 远端日志放完是本机的值，本机却停在别人的旧值上，而且水位已经越过去，再拉也不会改回来。
  *
- * 所以落库之前，把本机后来的改动叠在别人更早的变更上面。算「本机后来的」有两种：
+ * 所以落库之前，把本机后来也改过的字段从别人更早的变更里去掉；去完是空的就不写。算「本机后来的」有两种：
  *
  * - 推上去的，远端 id 比别人那条大；
  * - 祖先分支上还没推的：从当前分支推送会带上它们，推完就排在远端日志的末尾。
  *   当前分支上还没推的不在这里，它们照旧走冲突裁决。
  *
- * 冲突裁决看到的仍是别人那条变更本身，叠上去的值只用来写库。
+ * 去掉而不是把本机的值再写一遍：库里可能已经比它新（之后又改过、父行删掉时外键被置空），再写一遍会把旧值写回来；
+ * 工作树条目记的也就是实际写的那几个字段。只有库里没有本机的值时才带上它：本地没有这一行，或者裁决判远端赢、
+ * 要把没推的改动还原掉。
+ *
+ * 冲突裁决看到的仍是别人那条变更本身。
  */
 import {
   AiaoRxBranch,
   compactChanges,
-  getAiaoRxChangeEntityIdQueryValues,
+  getAiaoRxChangeKey,
   type AiaoRxChange,
   type AiaoRxEntityId,
+  type EntityType,
   type IAiaoRxChange,
   type IRepository,
   type RemoteChange
 } from '@aiao/rx';
-import { localIdCandidates } from './bucketed-scope-cleanup.js';
+import { localIdCandidates, storedEntityIds } from './entity-id-candidates.js';
 import {
   createConflictActionEntries,
   createEmptyActions,
@@ -39,7 +44,7 @@ import type { SyncManager } from './SyncManager.js';
  *
  * @remarks
  * 当前分支上的全在；祖先分支上的只到分叉点。分出来之后在祖先分支上改的不在当前分支的数据里，
- * 拿来叠会写进当前分支没有的值，外键也可能指向当前分支没有的行。
+ * 拿来挡，当前分支就收不到别人的值。
  */
 export type OwnChangeReach = ReadonlyMap<string, number>;
 
@@ -71,16 +76,7 @@ export async function ownChangeReach(sm: SyncManager, branchIds: readonly string
 const rowKey = ({ namespace, entity, entityId }: Pick<IAiaoRxChange, 'namespace' | 'entity' | 'entityId'>): string =>
   `${namespace}:${entity}:${String(entityId)}`;
 
-const INTEGER_ID = /^-?\d+$/;
-
-/** 这些行在本地变更表里可能存成的样子：字符串、数字与 bigint 各有各的写法 */
-function storedEntityIds(changes: readonly RemoteChange[]): string[] {
-  const candidates = changes.flatMap(({ entityId }): AiaoRxEntityId[] => {
-    const ids = localIdCandidates(entityId);
-    return typeof entityId === 'string' && INTEGER_ID.test(entityId) ? [...ids, BigInt(entityId)] : ids;
-  });
-  return getAiaoRxChangeEntityIdQueryValues([...new Set(candidates)]);
-}
+const entityIdsOf = (changes: readonly RemoteChange[]): AiaoRxEntityId[] => changes.map(({ entityId }) => entityId);
 
 /** {@link OwnChangeLookup} 的入参 */
 export interface OwnChangeLookupOptions {
@@ -132,7 +128,7 @@ export class OwnChangeLookup {
           { field: 'entity', operator: '=', value: foreign[0].entity },
           { field: 'branchId', operator: 'in', value: [...branchIds] },
           { field: 'remoteId', operator: '>', value: foreign.reduce((min, { id }) => Math.min(min, id), Infinity) },
-          { field: 'entityId', operator: 'in', value: storedEntityIds(foreign) }
+          { field: 'entityId', operator: 'in', value: storedEntityIds(entityIdsOf(foreign)) }
         ]
       }
     });
@@ -206,7 +202,7 @@ async function findAncestorPending(
         { field: 'rejectedAt', operator: '=', value: null },
         { field: 'revertChangeId', operator: '=', value: null },
         { field: 'id', operator: '>', value: lastPushedChangeId ?? 0 },
-        { field: 'entityId', operator: 'in', value: storedEntityIds(changes) }
+        { field: 'entityId', operator: 'in', value: storedEntityIds(entityIdsOf(changes)) }
       ]
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
@@ -214,16 +210,34 @@ async function findAncestorPending(
   return pending.filter(({ id, branchId }) => id <= (reach.get(branchId ?? '') ?? 0));
 }
 
-/** 把后来的修改叠在一条变更上；删除之后的修改在远端也不起作用，不叠 */
-const overlay = (change: RemoteChange, later: readonly LaterChange[]): RemoteChange =>
+type Patch = Record<string, unknown> | null | undefined;
+
+const omit = (patch: Patch, fields: ReadonlySet<string>): Record<string, unknown> | null =>
+  patch ? Object.fromEntries(Object.entries(patch).filter(([field]) => !fields.has(field))) : null;
+
+/** 去掉本机后来也改过的字段；逆补丁一起去，工作树条目放弃时才不会把它们退回别人改之前的值 */
+const withoutLater = (change: RemoteChange, later: readonly LaterChange[]): RemoteChange => {
+  if (change.type === 'DELETE' || later.length === 0) return change;
+  const fields = new Set(later.flatMap(({ patch }) => Object.keys(patch ?? {})));
+  return {
+    ...change,
+    patch: omit(change.patch, fields),
+    inversePatch: omit(change.inversePatch, fields)
+  } as RemoteChange;
+};
+
+/** 带上本机后来的完整值；删除之后的修改在远端也不起作用，不带 */
+const withLater = (change: RemoteChange, later: readonly LaterChange[]): RemoteChange =>
   change.type === 'DELETE' || later.length === 0 ?
     change
   : { ...change, patch: Object.assign({}, change.patch, ...later.map(({ patch }) => patch)) };
 
 /** {@link entriesOverOwn} 的入参 */
-export interface OwnOverlayRequest {
+export interface OwnLaterRequest {
   /** 事务里的本地变更表 */
   readonly changeRepo: IRepository<typeof AiaoRxChange>;
+  /** 事务里这个实体的本地仓库；用到才取 */
+  readonly rows: () => Pick<IRepository<EntityType>, 'find'>;
   /** 同一个仓库里要落库的变更 */
   readonly changes: readonly RemoteChange[];
   /** 其中给冲突裁决看的 */
@@ -237,16 +251,32 @@ export interface OwnOverlayRequest {
 }
 
 /** 一行要写的改动；`foreign` 为假是只有本机自己推的 */
-export type OwnOverlayEntry = ConflictActionEntry & { readonly foreign: boolean };
+export type OwnLaterEntry = ConflictActionEntry & { readonly foreign: boolean };
+
+const compact = (changes: readonly RemoteChange[]): ConflictActionEntry[] =>
+  createConflictActionEntries([...changes], compactChanges([...changes], createEmptyActions()));
+
+/** 这些条目里，本地已经有哪些行 */
+async function localKeys(
+  rows: OwnLaterRequest['rows'],
+  entries: readonly ConflictActionEntry[]
+): Promise<ReadonlySet<string>> {
+  if (entries.length === 0) return new Set();
+  const value = entries.flatMap(({ entityId }) => localIdCandidates(entityId));
+  const found = await rows().find({ where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value }] } });
+  const ids = new Set(found.map(row => String(Reflect.get(row, 'id'))));
+  return new Set(entries.flatMap(({ key, entityId }) => (ids.has(String(entityId)) ? [key] : [])));
+}
 
 /**
- * 把一批变更压成每行一条改动：写库的叠上本机后来的，给冲突裁决看的是别人那条本身
+ * 把一批变更压成每行一条改动：不写本机后来也改过的字段，给冲突裁决看的是别人那条本身
  *
- * @param request - 见 {@link OwnOverlayRequest}
- * @returns 每行一条；本机后来删掉或重建过的行，更早的变更不落，也不在结果里
+ * @param request - 见 {@link OwnLaterRequest}
+ * @returns 每行一条；本机后来删掉或重建过的行，更早的变更不落，也不在结果里。
+ * 没有要写的也在结果里（见 `writesNothing`）：本机还有没推的改动时，照样要裁决
  */
-export async function entriesOverOwn(request: OwnOverlayRequest): Promise<OwnOverlayEntry[]> {
-  const { changeRepo, changes, foreign, own, reach, lastPushedChangeId } = request;
+export async function entriesOverOwn(request: OwnLaterRequest): Promise<OwnLaterEntry[]> {
+  const { changeRepo, rows, changes, foreign, own, reach, lastPushedChangeId } = request;
   const byRow = new Map<string, LaterChange[]>();
   const add = (change: IAiaoRxChange, position: number): void => {
     const later = byRow.get(rowKey(change)) ?? [];
@@ -260,17 +290,23 @@ export async function entriesOverOwn(request: OwnOverlayRequest): Promise<OwnOve
     (byRow.get(rowKey(change)) ?? []).filter(({ position }) => position > change.id);
   const stands = (change: RemoteChange): boolean => laterThan(change).every(({ type }) => type === 'UPDATE');
 
-  const written = changes.filter(stands).map(change => overlay(change, laterThan(change)));
-  const shown = foreign.filter(stands);
-  const seen = new Map(
-    createConflictActionEntries(shown, compactChanges(shown, createEmptyActions())).map(({ key, remote }) => [
-      key,
-      remote
-    ])
+  const standing = changes.filter(stands);
+  const seen = new Map(compact(foreign.filter(stands)).map(({ key, remote }) => [key, remote]));
+  const reduced = new Map(
+    compact(standing.map(change => withoutLater(change, laterThan(change)))).map(e => [e.key, e])
   );
-  return createConflictActionEntries(written, compactChanges(written, createEmptyActions())).map(entry => ({
-    ...entry,
-    remote: seen.get(entry.key) ?? entry.remote,
-    foreign: seen.has(entry.key)
-  }));
+  const touched = new Set(standing.filter(change => laterThan(change).length > 0).map(getAiaoRxChangeKey));
+
+  const complete = compact(standing.map(change => withLater(change, laterThan(change))));
+  const existing = await localKeys(
+    rows,
+    complete.filter(({ key, type }) => type === 'INSERT' && touched.has(key))
+  );
+  return complete.map(entry => {
+    const { key, type, change } = entry;
+    const shown = { ...entry, remote: seen.get(key) ?? entry.remote, foreign: seen.has(key) };
+    const isLocal = type === 'UPDATE' || existing.has(key);
+    if (!touched.has(key) || !isLocal) return shown;
+    return { ...shown, type: 'UPDATE', change: reduced.get(key)!.change, whenRemoteWins: change };
+  });
 }

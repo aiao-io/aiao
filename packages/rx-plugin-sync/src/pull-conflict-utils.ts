@@ -8,13 +8,15 @@ import {
   ConflictDetectedEvent,
   ConflictPendingEvent,
   type ConflictResolver,
-  getAiaoRxChangeEntityIdQueryValues,
   getAiaoRxChangeKey,
+  getAiaoRxEntityIdentityKey,
   type IRepository,
   type RemoteChange,
   type SwitchVersionActions,
   type SwitchVersionChange
 } from '@aiao/rx';
+import { storedEntityIds } from './entity-id-candidates.js';
+
 export type ActionType = 'INSERT' | 'UPDATE' | 'DELETE';
 
 export interface ConflictActionEntry {
@@ -23,7 +25,28 @@ export interface ConflictActionEntry {
   type: ActionType;
   change: SwitchVersionChange;
   remote: RemoteChange;
+  /**
+   * 判远端赢时，本机没推的值作废，那些字段要还原成的值；没有时照写 `change`
+   *
+   * @remarks
+   * 本机后来推过的字段不在 `change` 里，因为库里本来就是那个值；没推的改动盖在上面之后就不是了。
+   */
+  readonly whenRemoteWins?: SwitchVersionChange;
 }
+
+/** 别人改的字段本机后来全改过：没有要写的 */
+export const writesNothing = ({ type, change }: ConflictActionEntry): boolean =>
+  type === 'UPDATE' && Object.keys(change.patch ?? {}).length === 0;
+
+/** 判远端赢时要写的：只还原别人改的、和作废的那几条改过的字段，其余的库里本来就对 */
+const remoteWins = (entry: ConflictActionEntry, superseded: readonly AiaoRxChange[]): ConflictActionEntry => {
+  const { whenRemoteWins, remote } = entry;
+  if (!whenRemoteWins) return entry;
+  const patches = [remote.patch, ...superseded.map(({ patch }) => patch)];
+  const fields = new Set(patches.flatMap(patch => Object.keys(patch ?? {})));
+  const patch = Object.fromEntries(Object.entries(whenRemoteWins.patch ?? {}).filter(([field]) => fields.has(field)));
+  return { ...entry, change: { ...whenRemoteWins, patch } };
+};
 
 export function createEmptyActions(): SwitchVersionActions {
   return {
@@ -103,6 +126,13 @@ export function createConflictActionEntries(
   return entries;
 }
 
+/**
+ * 一条分支上，这些行还没推的变更
+ *
+ * @param entityIds - 远端交回的行 id
+ * @returns 键用远端那一侧的写法，与 `getAiaoRxChangeKey(remoteChange)` 相等：整数主键在本地存成数字，
+ * 照本地的写法出键，两边就对不上，没推的改动会不经裁决被盖掉
+ */
 export async function queryPendingLocalChanges(
   changeRepo: IRepository<typeof AiaoRxChange>,
   namespace: string,
@@ -125,7 +155,7 @@ export async function queryPendingLocalChanges(
     // 撞上同一个 entityId 时误判出一次本不存在的冲突
     { field: 'rejectedAt', operator: '=', value: null },
     { field: 'revertChangeId', operator: '=', value: null },
-    { field: 'entityId', operator: 'in', value: getAiaoRxChangeEntityIdQueryValues(entityIds) }
+    { field: 'entityId', operator: 'in', value: storedEntityIds(entityIds) }
   ];
 
   if (lastPushedChangeId !== null) {
@@ -140,9 +170,11 @@ export async function queryPendingLocalChanges(
     orderBy: [{ field: 'id', sort: 'asc' }]
   })) as AiaoRxChange[];
 
+  const remoteIds = new Map(entityIds.map(entityId => [String(entityId), entityId]));
   const grouped = new Map<string, AiaoRxChange[]>();
   for (const change of pendingChanges) {
-    const key = getAiaoRxChangeKey(change);
+    const entityId = remoteIds.get(String(change.entityId)) ?? change.entityId;
+    const key = `${namespace}:${entity}:${getAiaoRxEntityIdentityKey(entityId)}`;
     if (!grouped.has(key)) {
       grouped.set(key, []);
     }
@@ -220,7 +252,7 @@ export async function resolveConflictsAndBuildActions(
     const localChangesForEntity = pendingLocalChanges.get(actionEntry.key);
 
     if (!localChangesForEntity || localChangesForEntity.length === 0) {
-      setAction(applyActions, actionEntry);
+      if (!writesNothing(actionEntry)) setAction(applyActions, actionEntry);
       continue;
     }
 
@@ -262,7 +294,7 @@ export async function resolveConflictsAndBuildActions(
           localChanges: localChangesForEntity,
           remoteId: actionEntry.remote.id
         });
-        setAction(applyActions, actionEntry);
+        setAction(applyActions, remoteWins(actionEntry, localChangesForEntity));
         continue;
       }
 

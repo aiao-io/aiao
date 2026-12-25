@@ -139,6 +139,10 @@ export interface ScopedSyncAdapter {
   /**
    * 拉分区在游标之后的增量日志
    *
+   * @remarks
+   * 分区日志不存正文：每条的 `patch` 与 `afterData` 都是这一行**读取时**的样子（整行），不是那次改动本身，
+   * `inversePatch` 与 `beforeData` 恒为空。冲突裁决看到的 `remote.patch` 因此也是整行。
+   *
    * @param sinceId - 游标：只返回 id 大于它的日志
    * @param limit - 最多返回条数
    * @param namespace - 实体命名空间

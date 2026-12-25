@@ -11,6 +11,7 @@ import {
   EntityBase,
   getEntityMetadata,
   PropertyType,
+  RelationKind,
   SyncType,
   uuid,
   type Conflict,
@@ -64,8 +65,35 @@ class LaterFiltered extends EntityBase {
   declare note: string;
 }
 
-type Card = LaterCard | LaterNumbered | LaterFiltered;
-type Values = { title?: string; note?: string };
+/** 条目可空地挂在清单下面，删除动作是默认的 `SET NULL` */
+@Entity({
+  name: 'LaterList',
+  properties: [...fields],
+  relations: [{ name: 'items', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'LaterItem', mappedProperty: 'list' }]
+})
+class LaterList extends EntityBase {}
+
+@Entity({
+  name: 'LaterItem',
+  properties: [...fields],
+  relations: [
+    {
+      name: 'list',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'LaterList',
+      mappedProperty: 'items',
+      nullable: true
+    }
+  ]
+})
+class LaterItem extends EntityBase {
+  declare title: string;
+  declare note: string;
+  declare listId: string | null;
+}
+
+type Card = LaterCard | LaterNumbered | LaterFiltered | LaterItem;
+type Values = { title?: string; note?: string; listId?: string | null };
 
 /** 带条件读取时交不出 `outsideFilter` 里的变更，与真实远端一样；记下每次读取 */
 class FilteringRemote extends ScriptedRemote {
@@ -108,7 +136,7 @@ const open = async () => {
   const rx = new AiaoRx({
     dbName: `sync-own-later-${crypto.randomUUID()}`,
     context: { userId: 'tester', clientId: 'me' },
-    entities: [LaterCard, LaterNumbered, LaterFiltered],
+    entities: [LaterCard, LaterNumbered, LaterFiltered, LaterList, LaterItem],
     sync: { type: SyncType.Full, local: { adapter: 'pglite' }, remote: { adapter: SCRIPTED_REMOTE_ADAPTER } }
   });
   let remote: FilteringRemote | undefined;
@@ -298,5 +326,123 @@ describe('按条件同步：本机推的那条不满足条件，远端按条件�
     remote.outsideFilter.add(script.log.length);
     await pull(rx, 'LaterFiltered', options);
     expect(await rowsOf(rx, LaterFiltered)).toEqual([['我后推的', '条件之外']]);
+  });
+});
+
+describe('父行在后面被删掉，外键是 SET NULL：远端只记下删除，子行的置空不进日志', () => {
+  const listed = async () => {
+    const opened = await open();
+    const [item, from, to] = [uuid(), uuid(), uuid()];
+    for (const list of [from, to]) theirs(opened.script, LaterList, list, { title: '清单', note: '' }, 'INSERT');
+    theirs(opened.script, LaterItem, item, { title: '旧标题', note: '旧备注', listId: from }, 'INSERT');
+    await opened.rx.syncManager.pull();
+    /** 远端业务表里条目现在挂在谁下面 */
+    const remotely = (id: string, listId: string | null): void =>
+      void opened.script.rows.set(`public:LaterItem:${id}`, { id, listId });
+    return { ...opened, item, to, remotely };
+  };
+  const listOf = async (rx: AiaoRx): Promise<unknown[]> => {
+    const adapter = await rx.getAdapter('pglite');
+    return adapter.transaction(async executor => {
+      const { rows } = await executor.query(`SELECT "title", "listId" FROM ${executor.tableRef(LaterItem)}`);
+      return rows as unknown[];
+    });
+  };
+  const orders: [string, (rx: AiaoRx) => Promise<unknown>][] = [
+    ['pull()', rx => rx.syncManager.pull()],
+    ['pull()，每页一条', rx => rx.syncManager.pull({ limit: 1, fetchAll: true })],
+    [
+      '逐仓，先拉父表',
+      async rx => {
+        await rx.syncManager.pullRepository('public', 'LaterList');
+        await rx.syncManager.pullRepository('public', 'LaterItem');
+      }
+    ],
+    [
+      '逐仓，先拉子表',
+      async rx => {
+        await rx.syncManager.pullRepository('public', 'LaterItem');
+        await rx.syncManager.pullRepository('public', 'LaterList');
+      }
+    ]
+  ];
+
+  it.each(orders)('本机把它挪过去推了，%s', async (_name, pull) => {
+    const { rx, script, item, to, remotely } = await listed();
+    remotely(item, null);
+    theirs(script, LaterItem, item, { title: '别人的' });
+    await edit(LaterItem, item, { listId: to });
+    await rx.syncManager.push();
+    theirs(script, LaterList, to, {}, 'DELETE');
+    await pull(rx);
+    expect(await listOf(rx)).toEqual([['别人的', null]]);
+  });
+
+  it.each(orders)('两个别人：一个挪过去，另一个没看到就删了，%s', async (_name, pull) => {
+    const { rx, script, item, to, remotely } = await listed();
+    remotely(item, null);
+    theirs(script, LaterItem, item, { title: '别人的', listId: to });
+    theirs(script, LaterList, to, {}, 'DELETE');
+    await pull(rx);
+    expect(await listOf(rx)).toEqual([['别人的', null]]);
+  });
+
+  it.each(orders)('两个别人：一个在下面新建，另一个没看到就删了，%s', async (_name, pull) => {
+    const { rx, script, to, remotely } = await listed();
+    const created = uuid();
+    remotely(created, null);
+    theirs(script, LaterItem, created, { title: '新建的', note: '', listId: to }, 'INSERT');
+    theirs(script, LaterList, to, {}, 'DELETE');
+    await pull(rx);
+    expect((await listOf(rx)).at(-1)).toEqual(['新建的', null]);
+  });
+});
+
+describe('父行只是本地没有，远端还在', () => {
+  it('逐仓只拉子表：照旧撞外键，不悄悄置空；父表拉过来之后就能落', async () => {
+    const { rx, script } = await open();
+    const [item, list] = [uuid(), uuid()];
+    theirs(script, LaterList, list, { title: '清单', note: '' }, 'INSERT');
+    theirs(script, LaterItem, item, { title: '条目', note: '', listId: list }, 'INSERT');
+    script.rows.set(`public:LaterItem:${item}`, { id: item, listId: list });
+    const only = () => rx.syncManager.pullRepository('public', 'LaterItem', { includeRelated: false });
+    await expect(only()).rejects.toThrow(/foreign key/);
+    await rx.syncManager.pullRepository('public', 'LaterList');
+    await only();
+    expect(await rowsOf(rx, LaterItem)).toEqual([['条目', '']]);
+  });
+});
+
+it('本机删了父行还没推，别人又往它下面加了子行：先推再拉，落下来的外键是空的', async () => {
+  const { rx, script } = await open();
+  const [item, list] = [uuid(), uuid()];
+  theirs(script, LaterList, list, { title: '清单', note: '' }, 'INSERT');
+  await rx.syncManager.pull();
+  await (await find(LaterList, list)).remove();
+  theirs(script, LaterItem, item, { title: '条目', note: '', listId: list }, 'INSERT');
+  script.rows.set(`public:LaterItem:${item}`, { id: item, listId: list });
+  // 已写明的限制：远端这时还指着它，直接拉会撞外键
+  await expect(rx.syncManager.pull()).rejects.toThrow(/foreign key/);
+  await rx.syncManager.push();
+  expect(script.log.at(-1)).toMatchObject({ entity: 'LaterList', type: 'DELETE' });
+  script.rows.set(`public:LaterItem:${item}`, { id: item, listId: null });
+  await rx.syncManager.pull();
+  expect(await rowsOf(rx, LaterItem)).toEqual([['条目', '']]);
+});
+
+describe('当前分支上还没推的改动，整数主键', () => {
+  it.each(pulls)('%s：照样走冲突裁决', async (_name, pull) => {
+    const { rx, script } = await open();
+    theirs(script, LaterNumbered, '7', { title: '旧标题', note: '旧备注' }, 'INSERT');
+    await rx.syncManager.pull();
+    theirs(script, LaterNumbered, '7', { title: '别人的' });
+    await edit(LaterNumbered, 7, { title: '还没推的' });
+    const seen: Conflict[] = [];
+    const conflictResolver: ConflictResolver = {
+      resolve: async conflict => (seen.push(conflict), { type: 'KEEP_LOCAL' })
+    };
+    await pull(rx, 'LaterNumbered', { conflictResolver });
+    expect(seen).toHaveLength(1);
+    expect(await rowsOf(rx, LaterNumbered)).toEqual([['还没推的', '旧备注']]);
   });
 });

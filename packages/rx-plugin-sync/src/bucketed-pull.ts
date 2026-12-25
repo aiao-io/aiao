@@ -25,7 +25,6 @@ import { prefetchBuckets, progressId, type PrefetchedBucket, type PullSyncInfo }
 import {
   entityIdentityKey,
   findBucketRows,
-  localIdCandidates,
   planRowCleanup,
   removeBucketScope,
   scopedEntityKey,
@@ -33,14 +32,7 @@ import {
 } from './bucketed-scope-cleanup.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { commitAndRecord, isStorageNotWritableError } from './committed-transaction.js';
-import {
-  entriesOverOwn,
-  isWithinReach,
-  ownAmong,
-  OwnChangeLookup,
-  ownChangeReach,
-  type OwnChangeReach
-} from './own-later-changes.js';
+import { entriesOverOwn, isWithinReach, ownAmong, ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { pullLineagePage } from './pull-ancestor-changes.js';
 import {
   countActions,
@@ -505,13 +497,6 @@ async function pullBucketScope(
     }
   }
 
-  const ownLookup = new OwnChangeLookup({
-    changeRepo: localAdapter.getRepository(AiaoRxChange),
-    clientId: sm.rx.context.clientId,
-    branchIds,
-    readAfter: sinceId =>
-      pullScopedAncestorChanges(remoteAdapter, sinceId, options.limit ?? 1000, scope, branchIds, undefined)
-  });
   let cursor = progress.cursor;
   try {
     do {
@@ -523,9 +508,7 @@ async function pullBucketScope(
       tally.hasMore = prefetched?.hasMore ?? changes.length >= (options.limit ?? 1000);
       if (changes.length === 0) break;
 
-      // 本机对这一页里的行推过、而这一页里没有的变更：别人更早的值不能盖掉它们
-      const missingOwn = await ownLookup.missingFrom(changes);
-      if (!prefetched || missingOwn.length > 0) await sm.verifyRemoteBackend();
+      if (!prefetched) await sm.verifyRemoteBackend();
       prefetched = undefined;
       progress = await applyScopedChanges(
         tally,
@@ -536,7 +519,7 @@ async function pullBucketScope(
         scope,
         progress,
         changes,
-        { missing: missingOwn, reach },
+        reach,
         filter,
         conflictResolver
       );
@@ -597,7 +580,7 @@ async function applyScopedSnapshot(
       snapshotAfterId: lastRow ? String(lastRow.entityId) : progress.snapshotAfterId,
       cleanupStaleSnapshotRows: snapshotComplete,
       isSnapshot: true,
-      own: { missing: [], reach }
+      reach
     },
     conflictResolver
   );
@@ -612,7 +595,7 @@ async function applyScopedChanges(
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress,
   changes: RemoteChange[],
-  own: OwnOfPage,
+  reach: OwnChangeReach,
   filter: RuleGroup | undefined,
   conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>
 ): Promise<AiaoRxSyncBucketProgress> {
@@ -630,17 +613,10 @@ async function applyScopedChanges(
       snapshotComplete: true,
       snapshotAfterId: progress.snapshotAfterId,
       isSnapshot: false,
-      own
+      reach
     },
     conflictResolver
   );
-}
-
-/** 落一批变更时，本机自己推过的那些 */
-interface OwnOfPage {
-  /** 本机推过、这一批里没有的，见 {@link OwnChangeLookup} */
-  readonly missing: readonly RemoteChange[];
-  readonly reach: OwnChangeReach;
 }
 
 /**
@@ -663,7 +639,7 @@ async function applyScopedBatch(
     snapshotAfterId: string | null;
     cleanupStaleSnapshotRows?: boolean;
     isSnapshot: boolean;
-    own: OwnOfPage;
+    reach: OwnChangeReach;
   },
   conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>
 ): Promise<AiaoRxSyncBucketProgress> {
@@ -694,7 +670,7 @@ async function applyScopedBatch(
         scope.entity,
         scope.branchId,
         repoSync.lastPushedChangeId,
-        normalizedChanges.flatMap(change => localIdCandidates(change.entityId))
+        normalizedChanges.map(change => change.entityId)
       );
       const safeChanges = normalizedChanges.filter(
         change => change.type !== 'DELETE' || !pending.has(getAiaoRxChangeKey(change))
@@ -702,18 +678,19 @@ async function applyScopedBatch(
       // 一个分区的 DELETE 只说明行离开了这个分区：只删映射，本地行删不删由下面的
       // planRowCleanup 按全部分区的映射、待推变更与本地引用决定。直接删会把刚换进另一个已授权分区的行一起删掉
       const upserts = safeChanges.filter(change => change.type !== 'DELETE');
-      const { missing, reach } = state.own;
+      const { reach } = state;
       const mine = ownAmong(upserts, await selectForeignChanges(changeRepository, upserts, sm.rx.context.clientId));
       const entries = await entriesOverOwn({
         changeRepo: changeRepository,
+        rows: () => executor.getRepository(EntityType),
         // 自己推的也写：行离开过这个分区再回来时，本地已经没有它了
         changes: upserts,
         foreign: ownAmong(
           upserts,
           mine.filter(change => isWithinReach(change, reach))
         ),
-        // 分区日志里的 DELETE 与 INSERT 只说明行进出分区，不是删除与重建
-        own: missing.filter(change => change.type === 'UPDATE'),
+        // 分区日志交回的是整行现在的样子，本机推过的值已经在里面，没有更早的值可挡；缺的只有还没推的
+        own: [],
         reach,
         lastPushedChangeId: repoSync.lastPushedChangeId ?? null
       });
