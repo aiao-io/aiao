@@ -9,7 +9,7 @@ Now:
 | Junction row id                          | Derived from the ids of the two ends (uuid v5, `junctionEntityId`). It does not depend on which end or which client makes the link. Unlinking and linking again gives the same id                                                                                                                                                  |
 | A pair already stored but not loaded     | Calling `add()` again and saving no longer reports a primary key conflict: when a local adapter (the SQLite family and PGlite) inserts a junction row and finds a row with the same id, it keeps the existing one. New junction rows always go through the bulk write (`EntityManager.create` does the same for junction entities) |
 | Sync configuration of the junction table | Follows the two ends: if either end is local-only or not synced, so is the junction table. `syncOverrides` cannot override a junction table directly                                                                                                                                                                               |
-| Remote junction table                    | Built to a contract: a unique `id uuid`, timestamp columns, the foreign keys of the two ends as the primary key with `ON DELETE CASCADE`, and registered for sync. See <a href="/docs/adapters/supabase#多对多中间表">junction tables in the Supabase adapter guide</a> (in Chinese)                                               |
+| Remote junction table                    | Built to a contract: a unique `id uuid`, timestamp columns, the foreign keys of the two ends as the primary key with `ON DELETE CASCADE`, and registered for sync. See [Junction tables in the Supabase adapter guide](../adapters/supabase.md#junction-tables)                                                                    |
 
 ## Upgrade order
 
@@ -45,4 +45,4 @@ Now:
 
 ## Direct writes on the server
 
-When the server writes junction rows itself, compute `id` with the same formula (see <a href="/docs/adapters/supabase#多对多中间表">junction tables in the Supabase adapter guide</a>, in Chinese). A direct write without `id` takes `gen_random_uuid()`, which only suits pairs that clients will never link again.
+When the server writes junction rows itself, compute `id` with the same formula (see [Junction tables in the Supabase adapter guide](../adapters/supabase.md#junction-tables)). A direct write without `id` takes `gen_random_uuid()`, which only suits pairs that clients will never link again.

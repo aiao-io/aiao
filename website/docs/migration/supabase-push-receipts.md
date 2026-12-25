@@ -26,7 +26,7 @@ export interface RemoteMergeResult {
 abstract mergeChanges(
   actions: SwitchVersionActions,
   branchId?: string,
-  changes?: IRxDBChange[]
+  changes?: IAiaoRxChange[]
 ): Promise<RemoteMergeResult | number | void>;
 ```
 
@@ -60,7 +60,7 @@ export interface RemoteChangeRejection {
 abstract mergeChanges(
   actions: SwitchVersionActions,
   branchId?: string,
-  changes?: IRxDBChange[]
+  changes?: IAiaoRxChange[]
 ): Promise<RemoteMergeResult>;
 ```
 
@@ -69,7 +69,7 @@ abstract mergeChanges(
 迁移要点：
 
 - `changeIdMapping` 删除；改成 `results`，且从「可省」变成**必填**——过去远端什么都不回传时调用方按「无映射」兜底放行，现在空值本身就是契约违反。
-- `results` 必须恰好覆盖调用时传入的 `changes` 参数：**每条源变更（`IRxDBChange`）出现恰好一次**，要么 `status: 'applied'` 带 `remoteId`，要么 `status: 'rejected'` 带 `rejection`。不传 `changes` 时返回空数组。
+- `results` 必须恰好覆盖调用时传入的 `changes` 参数：**每条源变更（`IAiaoRxChange`）出现恰好一次**，要么 `status: 'applied'` 带 `remoteId`，要么 `status: 'rejected'` 带 `rejection`。不传 `changes` 时返回空数组。
 - 返回类型从 `RemoteMergeResult | number | void` 收紧为单一的 `Promise<RemoteMergeResult>`——旧代码里「返回一个数字当 `maxChangeId`」或「什么都不返回」的写法不再通过类型检查。
 
 ### 推送仓库现在会校验 `results`
@@ -90,7 +90,7 @@ abstract mergeChanges(
 
 一条源变更被远端拒绝后，本地的处理方式是**持久标记为终态，不再重推**，而不是像以前的整批失败那样留在待推队列里反复重试：
 
-- 本地 `RxDBChange` 新增两列：`rejectedAt`（拒绝时刻）与 `rejection`（拒绝原因，形状同 `RemoteChangeRejection`）。两者与 `remoteId` 互斥——一条变更至多其一非空。
+- 本地 `AiaoRxChange` 新增两列：`rejectedAt`（拒绝时刻）与 `rejection`（拒绝原因，形状同 `RemoteChangeRejection`）。两者与 `remoteId` 互斥——一条变更至多其一非空。
 - 「待推」判据从「`remoteId = null`」改为「`remoteId = null AND rejectedAt = null`」：被拒变更不会再被下一轮推送取到，也不会让待推计数、过期清理之类的查询永远卡住。
 - 推送提交时，被拒**实体**（不是单条变更，是该实体本批全部被拒的源变更一起）会被对齐为远端当前值：远端还有这行就整行覆盖为远端值，远端已经没有就把本地那行删掉；对齐不产生新的本地变更、不进撤销栈。
 - 被拒不是永久的：下一次有新的本地修改经过正常推送流程重新判定，远端权限或数据变化后完全可能变为 `applied`。
@@ -99,7 +99,7 @@ abstract mergeChanges(
 
 ## 系统模式 6 → 7
 
-`RX_SYSTEM_SCHEMA_VERSION` 从 6 升到 7，对应的正是上一节那两个新列：`RxDBChange` 补 `rejectedAt`（可空时间戳）与 `rejection`（可空 JSON）。两个本地适配器的 `migrateSystemSchema()` 都按「列不存在才 `ADD COLUMN`」的幂等写法补列，旧行不回填两列（保持 `null`）。这一步在 `connect()` 时自动跑，不需要手工迁移脚本；唯一要注意的是**不要跳过小版本连续升级**——如果中间直接从更早的系统模式版本升级，`migrateSystemSchema()` 仍会按顺序把中间的几次结构变更一并补齐。
+`RX_SYSTEM_SCHEMA_VERSION` 从 6 升到 7，对应的正是上一节那两个新列：`AiaoRxChange` 补 `rejectedAt`（可空时间戳）与 `rejection`（可空 JSON）。两个本地适配器的 `migrateSystemSchema()` 都按「列不存在才 `ADD COLUMN`」的幂等写法补列，旧行不回填两列（保持 `null`）。这一步在 `connect()` 时自动跑，不需要手工迁移脚本；唯一要注意的是**不要跳过小版本连续升级**——如果中间直接从更早的系统模式版本升级，`migrateSystemSchema()` 仍会按顺序把中间的几次结构变更一并补齐。
 
 ## 升级顺序：先 SQL，再客户端
 

@@ -244,6 +244,6 @@ Use `mappedNamespace` to reference an entity in another namespace explicitly:
 ## Recommendations
 
 - Declare both ends of every relation explicitly; do not declare only one side.
-- Use `columnName` when the foreign key column name must stay compatible with an existing database.
+- Use `columnName` when a foreign key column name in the local database must stay compatible with an existing one; it does not change the column names on a Supabase remote, see [Declare the bucket on the business table](/adapters/supabase.md#declare-the-bucket-on-the-business-table).
 - A many-to-many relation only connects entities; deleting one end does not delete the entity at the other end.
 - Check cascade delete semantics separately; see [Cascades](/model-definition/cascade.md) in the next page.

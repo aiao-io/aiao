@@ -14,7 +14,7 @@ Its purpose is issue reproduction: when a user hits an error, bring back that re
 - **Commit markers**: when `@aiao/rx-plugin-working-tree` is installed, every commit made while recording writes one marker, and replay can restore to it in one click.
 - **Replay components for all three frameworks**: Angular `ao-replayer` / React `Replayer` / Vue `Replayer`, with matching inputs, events, and commands.
 
-rrweb is pinned to the exact version `2.1.7`. The recording side loads with the plugin; the replay side loads `import('rrweb')` on demand the first time a replay view opens.
+rrweb is pinned to an exact version (see the plugin's `package.json`). The recording side loads with the plugin; the replay side loads `import('rrweb')` on demand the first time a replay view opens.
 
 ## Installation
 
@@ -92,7 +92,7 @@ A recording session keeps its state in `sessionStorage`. When the plugin reinsta
 Size is counted as the UTF-8 bytes of `JSON.stringify`-ing the events.
 
 - **Per-session limit exceeded**: that session stops recording, a `truncated` marker is written, and the session state becomes `truncated` (`truncatedCode: 'session_limit'`).
-- **Total limit exceeded**: `start()` throws `store_limit` and no new session opens.
+- **Total limit exceeded**: `start()` throws `store_limit` and no new session opens. If the limit is reached while recording, that session stops and gets the same `truncated` marker (`truncatedCode: 'store_limit'`).
 
 The plugin **never deletes** old recordings on its own. To free space, call `deleteSession()`.
 
@@ -121,20 +121,22 @@ const result = await db.replay.restoreToCommit(markers[0].commitId);
 if (!result.ok) console.warn(replayRestoreHint(result.reason));
 ```
 
-`restoreToCommit()` fetches fresh working-tree credentials each time, then calls `workingTree.restore()`. When refused, `reason` is one of the following; use `replayRestoreHint(reason)` for the hint text:
+`restoreToCommit()` fetches fresh working-tree credentials each time, then calls `workingTree.restore()` and has the same semantics: the business tables become the data of that commit, and the difference from HEAD is recorded as uncommitted changes. Afterwards `commit()` keeps them and `discard()` goes back to HEAD. (0.0.28 and earlier only wrote working-tree entries and left the business tables untouched; see [Discard and restore write back to business tables](../../migration/working-tree-discard-restore.md).) When refused, `reason` is one of the following; use `replayRestoreHint(reason)` for the hint text:
 
-| `reason`              | Meaning                                                           |
-| --------------------- | ----------------------------------------------------------------- |
-| `conflict`            | The working tree changed during restore; retry                    |
-| `dirty_working_tree`  | The working tree has uncommitted changes; commit or discard first |
-| `incompatible_schema` | The target commit was written by an incompatible schema version   |
-| `unreachable_target`  | The target commit is not on the current branch's history          |
+| `reason`                  | Meaning                                                                                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conflict`                | The working tree changed during restore; retry                                                                                                                                                        |
+| `dirty_working_tree`      | The working tree has uncommitted changes; commit or discard first                                                                                                                                     |
+| `incompatible_schema`     | The target commit was written by an incompatible schema version                                                                                                                                       |
+| `unreachable_target`      | The target commit is not on the current branch's history                                                                                                                                              |
+| `side_branch_target`      | The target commit is only on a merged side branch, which the first-parent chain does not reach                                                                                                        |
+| `beyond_shallow_boundary` | The database used shallow import and has not downloaded that part of the history; [import the older commits](../rx-plugin-working-tree/README.md#shallow-import-load-only-recent-history-first) first |
 
 Without the working-tree plugin, `restoreToCommit()` throws `working_tree_unavailable`.
 
 ## Replay
 
-The framework-agnostic entry point is `mountReplayer(host, options)`. It mounts an rrweb replay iframe in `host`, play / pause buttons, a timeline (`aria-label="Timeline"`), and a commit marker list (`aria-label="Commits"`), and returns `play` / `pause` / `seek` / `update` / `destroy` handles. Clicking a commit marker first seeks to that moment, then calls `restoreToCommit()`; the result goes into a `role="status"` status line and to the caller through `onCommitRestore`.
+The framework-agnostic entry point is `mountReplayer(host, options)`. It mounts an rrweb replay iframe in `host`, play / pause buttons, a timeline (`aria-label="Timeline"`), and a commit marker list (`aria-label="Commits"`), and returns `play` / `pause` / `seek` / `update` / `destroy` handles. Clicking a commit marker first seeks to that moment, then calls `restoreToCommit()`; the result goes into a `role="status"` status line and to the caller through `onCommitRestore`. If the restore throws, `reason` is `'error'` and the error is on `error`.
 
 The three framework components wrap the same replayer with symmetric APIs:
 
