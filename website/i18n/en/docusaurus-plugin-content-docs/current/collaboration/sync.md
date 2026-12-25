@@ -106,6 +106,29 @@ await sync.syncRepository('public', 'Todo', { direction: 'push' });
 Sync methods used to live on `rx.versionManager`; they have all moved to `rx.syncManager`. `versionManager` still exists but only keeps history and branch APIs. See [History and sync split](../migration/history-sync-plugins.md) for a comparison table.
 :::
 
+### Push order
+
+Foreign keys and unique values decide the push order; the order of `config.entities` does not matter. Deletes go child first, creates and updates go parent first, and a unique value is released before another row takes it. This also holds for tables that reference themselves (folders inside folders), for tables that reference each other, and when a push is split into several requests.
+
+Entities synced by bucket (business tables with `rx_bucket`) and by filter (`SyncType.Filter`) use the same order.
+
+- When a child row moves to another parent and the old parent is deleted, the old parent is deleted only after the child has moved, so a `CASCADE` foreign key does not take the moved row with it. If the remote rejects the move, the old parent is kept too. Both count as rejected (the old parent has `reason` `dependency`, and `dependsOn` names the row that did not move), and both are restored locally.
+- The remote gives the same answer for a row the caller cannot see, so the push cannot tell where a rejected row is now. It keeps every deleted parent the row has been under, including one it only passed through locally. Delete the parent again if it is not needed.
+- When rows hand over a unique value in an order that one push step cannot express, the push is split along the local change log. Each extra part adds one to three requests per repository involved. Changes in one local transaction are never split. If the release and the reuse are in the same transaction and cannot be ordered, the remote reports a unique conflict (`code` `23505`), the push fails and the local changes are kept.
+- When a push stops between requests, accepted changes stay marked as pushed and the next push sends only the rest.
+- When a rejected row was edited again during the push, the rejection is reported and the local row is left alone. The next push sends the change again together with the later edits.
+- A change that has a receipt, accepted or rejected, can no longer be undone and is not counted as pending.
+
+Known limitations:
+
+- The order only covers repositories pushed together. If sync is off for the child table, or `includeRelated: false` pushes the parent table alone, the push does not see the child's move and a `CASCADE` foreign key deletes the child row with the old parent.
+- Two new rows of one table that reference each other are both rejected with `dependency` and removed locally. Create and push them first, then add the references.
+- If someone else also moved a row and conflict resolution kept your move, deleting the parent the row is under on the remote deletes the row as well.
+- If a move reached the remote but its response was lost, undoing the move and then deleting the target parent deletes the row as well.
+- If a create reached the remote but its response was lost, deleting the row locally before the next push sends nothing, and the remote row stays.
+- When two tabs of one database push at the same time and one of them stops halfway, it can set rows the other tab already pushed back to an intermediate state. Edit those rows again.
+- For tables with an expression unique index or an exclusion constraint, the push cannot tell which value a row holds, so it may split into more requests than needed.
+
 ### Conflict resolution
 
 When a pull or sync detects that unpushed local changes and remote changes hit the same entity, the system runs conflict detection first, then applies **Last Write Wins (LWW)** by default:

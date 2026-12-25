@@ -176,6 +176,7 @@ INVEST 检查清单:
   沿用按 `localId` 的 `change_id_mapping` 无法表达「一条实体操作被拒、它的三条源变更都不拿远端 ID」。
 - **阶段 B 的本地对齐**：rejected 只阻止重推还不够。推送方本地已经写下了被拒的值，不对齐的话这个设备会一直显示一份远端没有的数据（AC#11）。
   对齐是「把该实体覆盖为远端当前值」，不是撤销：不生成反向变更、不进撤销栈、不产生新的待推变更。
+  推送途中又改过这一行的，这条被拒先不记、也不对齐，下一次推送连同后来的改动一起再推，仍被拒才对齐（[US-037](../core/US-037-push-order-by-foreign-key.md)）。
   对齐由 [`push-repository.ts`](../../../packages/rx-plugin-sync/src/push-repository.ts) 在推送后执行，登记为受信写入意图 `alignRejectedEntities`（`remote_sync`）。
 - **阶段 B 的依赖级联**：被拒的父实体 INSERT 不存在于远端，同批引用它的子实体 INSERT 会以 23503 失败（AC#12）。
   如果把 23503 当普通失败处理，就又回到毒批次。依赖顺序由推送次序决定（见 [US-037](../core/US-037-push-order-by-foreign-key.md)）；
