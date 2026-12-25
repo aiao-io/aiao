@@ -1,5 +1,17 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, HostListener, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  HostListener,
+  input,
+  output,
+  viewChild
+} from '@angular/core';
+import { restoreFocus } from '../working-tree.focus-trap';
+import { moveMenuFocus } from '../working-tree.menu-keys';
 
 /** 右键菜单里的一项。 */
 export interface WorkingTreeContextMenuItem {
@@ -33,6 +45,9 @@ const SEPARATOR_HEIGHT = 9;
  * 内联渲染（fixed 定位在本页面 DOM 里），形态与分支下拉同源：透明背板点哪都关，
  * Escape 走 document 级监听。菜单项是 `<button role="menuitem">`，键盘可达。
  * 位置按视口夹回：贴边右键时菜单不会伸出窗口（GitHub Desktop 的同款行为）。
+ *
+ * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；关闭时焦点还给打开它的那一行。
+ * 菜单自己不再弹浏览器的右键菜单：Windows 上菜单键在松开时才派发 `contextmenu`，那时焦点已经在菜单里。
  */
 @Component({
   selector: 'app-working-tree-context-menu',
@@ -52,11 +67,15 @@ const SEPARATOR_HEIGHT = 9;
       ></div>
       <div
         class="gd-menu fixed z-50 py-1"
+        #menuPanel
         [style.left.px]="clampedX()"
         [style.top.px]="clampedY()"
         [style.width.px]="MENU_WIDTH"
+        (contextmenu)="$event.preventDefault()"
+        (keydown)="moveMenuFocus(menuPanel, $event)"
         aria-label="Context menu"
         role="menu"
+        tabindex="-1"
       >
         @for (item of menu.items; track item.id) {
           @if (item.separator === true) {
@@ -79,6 +98,10 @@ const SEPARATOR_HEIGHT = 9;
   `
 })
 export class WorkingTreeContextMenuComponent {
+  /** 打开菜单的那一行：焦点移进菜单之前记下，关闭时还给它 */
+  #opener: Element | null = null;
+  private readonly menuPanel = viewChild<ElementRef<HTMLElement>>('menuPanel');
+
   /** 夹回视口内的横坐标：贴右边缘右键时菜单完整可见。 */
   protected readonly clampedX = computed(() => {
     const menu = this.menu();
@@ -95,11 +118,25 @@ export class WorkingTreeContextMenuComponent {
   });
 
   protected readonly MENU_WIDTH = MENU_WIDTH;
+  protected readonly moveMenuFocus = moveMenuFocus;
 
   readonly menu = input<WorkingTreeContextMenuState | null>(null);
 
   readonly itemSelected = output<WorkingTreeContextMenuItem>();
   readonly closeRequested = output<void>();
+
+  constructor() {
+    effect(() => {
+      const panel = this.menuPanel()?.nativeElement;
+      if (panel === undefined) {
+        restoreFocus(this.#opener);
+        this.#opener = null;
+        return;
+      }
+      this.#opener = document.activeElement;
+      panel.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    });
+  }
 
   @HostListener('document:keydown.escape')
   onDocumentEscape(): void {

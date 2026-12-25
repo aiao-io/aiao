@@ -2,6 +2,7 @@ import { AiaoRx, AiaoRxBranch, type MergeStrategy } from '@aiao/rx';
 import { useFindAll } from '@aiao/rx-angular';
 import type { MergePreview } from '@aiao/rx-plugin-history';
 import type {
+  CommitConflict,
   CommitLogEntry,
   CommitResult,
   CommitValidationReason,
@@ -56,6 +57,7 @@ import {
   WorkingTreeCreateBranchDialogComponent,
   type CreateBranchDialogState
 } from './components/create-branch-dialog.component';
+import { WorkingTreeDialogShellComponent } from './components/dialog-shell.component';
 import { WorkingTreeDiffViewerComponent } from './components/diff-viewer.component';
 import { WorkingTreeHistoryCompareComponent, type HistoryCompareState } from './components/history-compare.component';
 import { WorkingTreeHistoryListComponent } from './components/history-list.component';
@@ -82,9 +84,14 @@ const ASIDE_WIDTH_MAX = 560;
 /** 下拉面板的最小宽度：跟触发按钮同宽，但窄到读不了时保底一整列的宽度。 */
 const MIN_DROPDOWN_WIDTH = 320;
 
+/** 命令撞上别处的写入时的提示：分支在别的标签页被切走，要说出现在停在哪条分支上；其余是同一条分支上的内容变了。 */
+const conflictText = (conflict: CommitConflict): string =>
+  conflict.kind === 'activation_revision' ?
+    `The branch was switched in another tab. You are now on "${conflict.branchId}". Review it and retry.`
+  : 'Concurrent conflict: the working tree changed. Retry.';
+
 /** `restore()` 的六个被拒成因 → 用户能看懂的提示（`side_branch_target` 随导入远端提交的合并提交而来，US-319；`beyond_shallow_boundary` 随浅导入而来，US-329）。 */
-const RESTORE_REJECTION_TEXT: Record<WorkingTreeRestoreFailureReason, string> = {
-  conflict: 'Concurrent conflict: the working tree changed. Retry.',
+const RESTORE_REJECTION_TEXT: Record<Exclude<WorkingTreeRestoreFailureReason, 'conflict'>, string> = {
   dirty_working_tree: 'The working tree has uncommitted changes. Commit or discard them before restoring.',
   incompatible_schema: 'This commit contains entities the current client cannot read.',
   unreachable_target: 'This commit is not reachable from the current branch.',
@@ -135,6 +142,7 @@ const COMMIT_REJECTION_TEXT: Record<CommitValidationReason, string> = {
     WorkingTreeCommitDetailComponent,
     WorkingTreeContextMenuComponent,
     WorkingTreeCreateBranchDialogComponent,
+    WorkingTreeDialogShellComponent,
     WorkingTreeDiffViewerComponent,
     WorkingTreeHistoryCompareComponent,
     WorkingTreeHistoryListComponent,
@@ -801,7 +809,7 @@ export default class WorkingTreePage implements OnInit {
         result = null;
       }
       if (result !== null && !result.ok) {
-        this.showToast('error', 'Concurrent conflict: the working tree changed. Retry.');
+        this.showToast('error', conflictText(result.conflict));
       }
       if (result?.ok) {
         this.$commitSummary.set('');
@@ -852,7 +860,10 @@ export default class WorkingTreePage implements OnInit {
       // 「拒绝」与「两份都留着」，没有入参可承载）——不带 authorId / operationId。
       const result = await this.tree.restore({ commitId: entry.commitId }, credentials).catch(() => null);
       if (result !== null && !result.ok) {
-        this.showToast('error', RESTORE_REJECTION_TEXT[result.reason] ?? `Restore rejected: ${result.reason}`);
+        this.showToast(
+          'error',
+          result.reason === 'conflict' ? conflictText(result.conflict) : RESTORE_REJECTION_TEXT[result.reason]
+        );
       }
       await this.refreshStatus();
     } finally {
@@ -1205,7 +1216,8 @@ export default class WorkingTreePage implements OnInit {
       return;
     }
     this.$notice.set(null);
-    await this.tree.discard(credentials).catch(() => undefined);
+    const result = await this.tree.discard(credentials).catch(() => null);
+    if (result !== null && !result.ok) this.showToast('error', conflictText(result.conflict));
     await this.refreshStatus();
   }
 

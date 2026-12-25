@@ -1,6 +1,8 @@
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { WorkingTreeContextMenuItem, WorkingTreeContextMenuState } from '../utils/context-menu';
+import { restoreFocus } from '../utils/focus-trap';
+import { moveMenuFocus } from '../utils/menu-keys';
 
 /** 菜单的预估尺寸；位置按它夹回视口内。 */
 const MENU_WIDTH = 208;
@@ -14,6 +16,9 @@ const SEPARATOR_HEIGHT = 9;
  * 内联渲染（fixed 定位在本页面 DOM 里），形态与分支下拉同源：透明背板点哪都关，
  * Escape 走 document 级监听。菜单项是 `<button role="menuitem">`，键盘可达。
  * 位置按视口夹回：贴边右键时菜单不会伸出窗口（GitHub Desktop 的同款行为）。
+ *
+ * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；关闭时焦点还给打开它的那一行。
+ * 菜单自己不再弹浏览器的右键菜单：Windows 上菜单键在松开时才派发 `contextmenu`，那时焦点已经在菜单里。
  */
 const props = defineProps<{
   menu: WorkingTreeContextMenuState | null;
@@ -39,6 +44,23 @@ const clampedY = computed(() => {
   return Math.max(8, Math.min(menu.y, window.innerHeight - height - 8));
 });
 
+const panel = ref<HTMLElement | null>(null);
+/** 打开菜单的那一行：焦点移进菜单之前记下，关闭时还给它 */
+let opener: Element | null = null;
+watch(
+  () => props.menu !== null,
+  open => {
+    if (!open) {
+      restoreFocus(opener);
+      opener = null;
+      return;
+    }
+    opener = document.activeElement;
+    panel.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  },
+  { flush: 'post' }
+);
+
 /** Escape 走 document 级监听而不是挂在容器上：焦点在菜单任意子元素上时事件都能冒泡到 document。
  *  只认 Escape（Angular 侧是 key 过滤的 `keydown.escape` 监听）：其余按键不关菜单。 */
 const onDocumentKeydown = (event: KeyboardEvent): void => {
@@ -62,9 +84,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown)
     ></div>
     <div
       class="gd-menu fixed z-50 py-1"
+      ref="panel"
       :style="{ left: clampedX + 'px', top: clampedY + 'px', width: MENU_WIDTH + 'px' }"
+      @contextmenu.prevent
+      @keydown="moveMenuFocus($event.currentTarget as HTMLElement, $event)"
       aria-label="Context menu"
       role="menu"
+      tabindex="-1"
     >
       <template
         v-for="item in menu.items"

@@ -63,7 +63,7 @@ const harness = vi.hoisted(() => {
     listCommits: vi.fn(async () => ({ entries: [] })),
     commitChanges: vi.fn(async () => undefined),
     checkBranchFromCommit: vi.fn(async () => ({ ok: true })),
-    discard: vi.fn(async () => undefined)
+    discard: vi.fn(async () => ({ ok: true, discardedCount: 1, workingTreeRevision: 2 }))
   };
   const database = { versionManager: { compareBranches } };
   return { tree, commitEntry, database, comparison, compareBranches, mountWorktree: vi.fn(async () => undefined) };

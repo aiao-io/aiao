@@ -82,7 +82,7 @@ const harness = vi.hoisted(() => {
     listCommits: vi.fn(async () => ({ entries: [] })),
     checkBranchFromCommit: vi.fn(async () => ({ ok: true })),
     commitChanges: vi.fn(async () => undefined),
-    discard: vi.fn(async () => undefined)
+    discard: vi.fn(async () => ({ ok: true, discardedCount: 1, workingTreeRevision: 2 }))
   };
   return {
     tree,
