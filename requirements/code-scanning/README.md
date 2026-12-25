@@ -153,6 +153,35 @@ gh api "repos/aiao-io/aiao/code-scanning/analyses?per_page=1" --jq '.[0] | "\(.c
 | :----- | :----------------------- | :------------------------------------------------------- | :-------- | :------------------------------------------------------------------------------------------------------------ |
 | CS-039 | `js/file-access-to-http` | `apps/dev-rx-miniprogram-alipay-probe-e2e/src/cdp.ts:38` | Dismissed | dismiss reason `used in tests`：e2e 夹具里 `CdpConnection.open` 连开发者工具的 CDP WebSocket 端点，非产品代码 |
 
+### 第四批（2026-12-17 报出，12-25 关闭，17 条）
+
+这一批起是现仓库的编号，直接写 GitHub 上的 `number`。
+
+| 编号 | 规则                                          | 位置                                                                      | 处置      | 备注                                                                                                                                |
+| :--- | :-------------------------------------------- | :------------------------------------------------------------------------ | :-------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| 20   | `js/missing-origin-check`                     | `benchmarks/src/git-demo/worker.ts:185`                                   | Dismissed | dismiss reason `false positive`：专用 Worker，只有创建它的页面能发消息，消息上没有可核对的来源。                                    |
+| 19   | `js/missing-origin-check`                     | `benchmarks/scripts/git-benchmark-worker.mjs:315`                         | Dismissed | dismiss reason `false positive`：专用 Worker，只有创建它的页面能发消息，消息上没有可核对的来源。                                    |
+| 18   | `js/missing-origin-check`                     | `apps/rx-devtools-extension-e2e/src/relay.spec.ts:41`                     | Dismissed | dismiss reason `used in tests`：中继用例自建的消息录制器，只记录、不执行；过滤来源会漏录。同 CS-028。                               |
+| 17   | `js/http-to-file-access`                      | `website/scripts/cloudflare-pages.mjs:202`                                | Dismissed | dismiss reason `false positive`：subdomain 写入 GITHUB_OUTPUT 之前已过严格正则，只能是 `<名字>.pages.dev`，带换行的值进不来。       |
+| 15   | `js/http-to-file-access`                      | `rx-admin-template/deploy/scripts/local-stack.mjs:146`                    | Dismissed | dismiss reason `won't fix`：本机预演栈的状态写进私有目录，权限 600，路径固定；来自接口的只有管理员 id，按 JSON 编码写入。           |
+| 14   | `js/http-to-file-access`                      | `rx-admin-template/deploy/scripts/lib/releases.mjs:128`                   | Dismissed | dismiss reason `won't fix`：发布记录追加到本机私有状态目录，权限 600，路径由部署脚本给出，按 JSON 编码写入。                        |
+| 13   | `js/http-to-file-access`                      | `rx-admin-template/deploy/scripts/env-check.mjs:220`                      | Dismissed | dismiss reason `won't fix`：验收报告写进本机私有状态目录，权限 600，文件名由时间生成，只记密钥的名称、不记值。                      |
+| 12   | `js/file-access-to-http`                      | `scripts/ci/probe-nx-cloud.mjs:86`                                        | Dismissed | dismiss reason `won't fix`：读 nx.json 里的 ID 去查 Nx Cloud 就是这个脚本的用途，该 ID 不是密钥。同 CS-022。                        |
+| 10   | `js/file-access-to-http`                      | `apps/dev-rx-p2p/scripts/e2e-admin-user.mjs:30`                           | Dismissed | dismiss reason `used in tests`：e2e 用脚本：目标限定为 localhost 或 127.0.0.1，否则直接报错，并禁止重定向，密钥出不了本机。         |
+| 9    | `js/file-access-to-http`                      | `apps/dev-rx-miniprogram-alipay-probe-e2e/src/cdp.ts:38`                  | Dismissed | dismiss reason `used in tests`：e2e 夹具连开发者工具的 CDP 端点，端口与路径有校验，地址固定为 127.0.0.1。同 CS-039。                |
+| 8    | `js/file-system-race`                         | `website/scripts/preview-with-redirects.mjs:86`                           | Dismissed | dismiss reason `won't fix`：只在本机预览构建产物；查类型与读取都在 try/catch 里，文件中途消失就按重定向规则或 404 处理。同 CS-019。 |
+| 7    | `js/file-system-race`                         | `website/scripts/flatten-api-docs.mjs:274`                                | Dismissed | dismiss reason `won't fix`：构建期串行脚本，处理自己刚生成的文档，没有并发写入方。同 CS-018。                                       |
+| 6    | `js/file-system-race`                         | `apps/dev-rx-electron-e2e/src/devtools-restart-persistence.spec.ts:288`   | Dismissed | dismiss reason `used in tests`：用例自建的临时目录；写入方先写临时文件再 rename 一次提交，检查与读之间没有竞争。同 CS-030。         |
+| 5    | `js/file-system-race`                         | `apps/dev-rx-electron-e2e/src/devtools-native-files-mutation.spec.ts:362` | Dismissed | dismiss reason `used in tests`：用例自建的临时目录；写入方先写临时文件再 rename 一次提交，检查与读之间没有竞争。同 CS-031。         |
+| 4    | `js/file-system-race`                         | `apps/dev-rx-electron-e2e/src/devtools-native-files-mutation.spec.ts:343` | Dismissed | dismiss reason `used in tests`：用例自建的临时目录；写入方先写临时文件再 rename 一次提交，检查与读之间没有竞争。同 CS-029。         |
+| 3    | `js/incomplete-multi-character-sanitization`  | `apps/dev-rx-electron/src-electron/renderer-shell.spec.ts:22`             | Dismissed | dismiss reason `used in tests`：测试里剥掉仓库自己的 HTML 注释再断言，不是清洗函数，结果不输出到页面。同 CS-023。                   |
+| 2    | `js/shell-command-injection-from-environment` | `website/scripts/build-website.mjs:122`                                   | Dismissed | dismiss reason `won't fix`：构建期脚本，拼进命令的是仓库 packages/ 下的目录名；要构造恶意输入先得有仓库写权限。同 CS-012。          |
+
+### 第四批处置要点
+
+17 条都在脚本、测试、演示与部署工具里，逐条看过，没有真缺陷，按判定规则关闭，**没有改代码**。
+2、7、8 试改过（改用参数数组、直接读再按错误码处理），没有合入：没有真缺陷可消，却要动整站构建。
+
 ## 当前工作集
 
 本目录里除本文件与模板以外的文件就是当前工作集，这里不另列清单与数量。新告警出现时按「增量同步流程」建文件。
