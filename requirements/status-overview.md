@@ -9,17 +9,18 @@
 | 状态           | 数量 |
 | :------------- | :--- |
 | ✅ Done        | 184  |
-| 🚧 In Progress | 1    |
+| 🚧 In Progress | 2    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 17   |
+| 📝 Backlog     | 16   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 205  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（1 条）
+## 进行中（2 条）
 
+- [US-045 给已有实体加字段：旧库自动补列，补不了的在连接时报错](stories/core/US-045-add-columns-to-existing-tables.md)：未通过 AC#1～#14（14/14）
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 
 ## 待评审（3 条）
@@ -90,7 +91,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-032 跨 Tab 增量 UPDATE 的活查询刷新](stories/core/US-032-cross-tab-update-live-query.md)
 - ✅ [US-037 全量推送按外键依赖排序：子实体声明在前时不再被拒并删掉本地行](stories/core/US-037-push-order-by-foreign-key.md)
 - ✅ [US-038 双向一对一的实体能开同步：同步层按可空外键断环](stories/core/US-038-bidirectional-one-to-one-sync.md)
-- ⬜ [US-045 给已有实体加字段：旧库自动补列，补不了的在连接时报错](stories/core/US-045-add-columns-to-existing-tables.md)
+- 🚧 [US-045 给已有实体加字段：旧库自动补列，补不了的在连接时报错](stories/core/US-045-add-columns-to-existing-tables.md)
 - ⬜ [US-046 应用级写入规则：一处声明，单条、批量、界面写入同口径，和派生写入同一个事务](stories/core/US-046-app-write-rules.md)
 - ✅ [US-104 rx-model 表单校验反馈与保存失败的展示（三端对称）](stories/framework/US-104-validation-feedback.md)
 - ✅ [US-105 rx-model 表单字段错误提示与保存失败归因（三端对称）](stories/framework/US-105-form-field-error-feedback.md)
