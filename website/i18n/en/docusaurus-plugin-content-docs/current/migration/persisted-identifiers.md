@@ -29,7 +29,7 @@ When a new client opens an old database, the adapter renames the old system obje
 - It is atomic: renames, trigger rebuilds and migration row rewrites share one transaction. A failure rolls everything back and the next open retries. If another tab or process holds the database, it fails with `AiaoRxSystemMigrationLockError`; close the other window and reopen.
 - The system schema becomes 10. A 0.0.28 or 0.0.29 client opening the upgraded database gets `UnsupportedRxDBSystemVersionError` instead of treating it as a new database. The upgrade leaves a tombstone migration table under the old name for exactly this; do not delete it. Empty old-named tables that the old client creates before it is refused are removed the next time a new client opens the database. Upgrade every tab, window and device that shares the database together.
 - Encrypted databases rename their keyring table in the same transaction and unlock with the same passphrase. If both keyring tables exist, opening fails instead of starting a new keyring.
-- Desktop hosts (Electron, Tauri) rename old directories such as `rxdb-data` and `rxdb-files` before opening any database, and refuse to start without moving anything when both the old and the new directory exist.
+- Desktop hosts (Electron, Tauri) rename old directories such as `rxdb-data` and `rxdb-files` before opening any database, and refuse to start without moving anything when both the old and the new directory exist. A regular file at an old name does not count as an old directory and is left alone.
 
 The upgrade is one-way. To keep a way back to an older release (0.0.29 or 0.0.28), **export a backup with that older release before upgrading**.
 
