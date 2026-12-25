@@ -152,8 +152,11 @@ INVEST 检查清单:
 - 同一张表里也按外键排：被引用的新行在前，删除子在前。范围边界里「同一仓库内的自引用外键：沿用单次 `mergeChanges` 内的顺序」不再成立。
 - 挪动被拒时旧父行的删除不发，按 `dependency` 一起被拒。
 - 几条分支一起推时，先推完祖先分支再推子分支。
+- 新行要用的唯一值被等着最后才删的旧父行占着时，把日志切成几段依次推。只切在本地事务之间，一个事务不拆到两段；切不开的由远端以 `23505` 停下，改动都留着。
+- 推到一半停下时，已经拿到的回执逐条落库；水位线只在这个仓库的每一条都有回执时推进，没推的变更不会被越过。被拒的标记、本机退回、为它留下的旧父行在同一个本地事务里落。
+- 按分区同步（US-033）与按条件同步的实体用同一套次序。条件推送（US-247）的条件照旧只在第一次请求上；旧父行要最后才删时多出来的那次请求不带条件。
 
-次序由 `push-write-order.ts` 一处算出，`runCascade` 照着推；HTTP 接口（`SyncType.QueryCache`）的出站重放不走这里，仍是先删后写。证据：[push-write-order.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-write-order.spec.ts)、[push-order-convergence.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-order-convergence.spec.ts)（真实 PGlite 加参考 SQL）。
+次序由 `push-write-order.ts` 一处算出，`runCascade` 照着推；HTTP 接口（`SyncType.QueryCache`）的出站重放不走这里，仍是先删后写。证据：[push-write-order.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-write-order.spec.ts)、[push-partial-failure.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-partial-failure.spec.ts)（推到一半停下）、[push-write-order-scoped.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-write-order-scoped.spec.ts)（分区与按条件同步），随机收敛 [push-order-convergence.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-order-convergence.spec.ts)（两台设备轮流改）、[push-order-concurrent.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/push-order-concurrent.spec.ts)（三台设备同时改、同时推，途中断开）；都是真实 PGlite 加参考 SQL。
 
 ## 实现文件
 
