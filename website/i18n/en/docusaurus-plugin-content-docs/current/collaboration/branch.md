@@ -58,6 +58,8 @@ await rx.versionManager.switchBranch('feature-1');
 await rx.versionManager.switchBranch('main');
 ```
 
+Changes the remote rejected do not come back when you switch, and merges, comparisons and merge previews ignore them. See [Push order](./sync.md#push-order).
+
 ### Delete a branch
 
 ```typescript

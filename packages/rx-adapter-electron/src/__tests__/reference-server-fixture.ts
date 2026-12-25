@@ -154,6 +154,10 @@ export class ReferenceServer {
     await this.#db.query('INSERT INTO public.locked_rows VALUES ($1)', [id]);
   }
 
+  async unlock(id: string): Promise<void> {
+    await this.#db.query('DELETE FROM public.locked_rows WHERE id = $1', [id]);
+  }
+
   async rows(table: string, ids?: readonly string[]): Promise<Row[]> {
     const where = ids ? 'WHERE id = ANY($1::uuid[])' : '';
     return (await this.#db.query<Row>(`SELECT * FROM public."${table}" ${where} ORDER BY id`, ids ? [ids] : [])).rows;

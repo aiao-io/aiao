@@ -132,7 +132,7 @@ describe('WorkingTreeCreateBranchDialogComponent', () => {
     const reason = get(fixture, '[data-testid="wt-create-branch-unavailable"]');
     expect(reason.getAttribute('role')).toBe('alert');
     expect(textOf(reason)).toBe(
-      'Changes in this commit were undone or redone after it was made, so a branch based on it would not match it.'
+      'Changes in this commit were undone, redone or rejected by the server after it was made, so a branch based on it would not match it.'
     );
     expect(confirmButton(fixture).disabled).toBe(true);
   });

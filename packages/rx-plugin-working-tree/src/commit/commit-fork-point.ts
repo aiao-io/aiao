@@ -5,12 +5,18 @@
  * 从提交建分支，新分支就是变更日志上的一条线：父分支是提交所在的分支，分叉点是提交那一刻那条分支停下的位置。
  * 切过去时数据由历史插件沿谱系折叠出来（`compute_switch_branch_actions`），所以「切过去读到的」等于
  * 「提交刚完成时的」，要求这段谱系的回滚状态从那以后没变过——撤销能改动已经提交的变更（FR-018），
- * 改过就只能拒绝，否则新分支会带着一份与那个提交对不上的数据。
+ * 改过就只能拒绝，否则新分支会带着一份与那个提交对不上的数据。提交之后才被远端拒绝的变更也算改过：
+ * 折叠时跳过它，读到的就不是那次提交时的值了。
  */
 
 import type { EntityManager, TransactionExecutor } from '@aiao/rx';
 import { AiaoRxBranch, AiaoRxChange, AiaoRxError } from '@aiao/rx';
-import { find_branch_path_to_root, forkPointOf, get_branch_max_change } from '@aiao/rx-plugin-history';
+import {
+  find_branch_path_to_root,
+  forkPointOf,
+  get_branch_max_change,
+  type LineageSegment
+} from '@aiao/rx-plugin-history';
 import { CommitForkPoint } from './commit-fork-point.entity.js';
 import { loadCommitsByIds } from './list-commits.js';
 
@@ -22,12 +28,6 @@ interface LineageRevertState {
 
 /** 变更日志上的一个位置；`changeId` 为 `null` 是停在这条分支自己的分叉点上。 */
 export type LineagePosition = Pick<CommitForkPoint, 'branchId' | 'changeId'>;
-
-/** 谱系上的一段：一条分支，与新分支从这一段继承的最大变更 id（含）。 */
-interface LineageSegment {
-  readonly branchId: string;
-  readonly upTo: number;
-}
 
 /**
  * 从分叉点往根走，列出新分支会继承的每一段。
@@ -62,6 +62,18 @@ export const lineageSegmentsOf = async (
     .filter(segment => segment.upTo > 0);
 };
 
+/** 变更落在这几段里的查询条件；`segments` 不能为空 */
+const withinSegments = (segments: readonly LineageSegment[]) => ({
+  combinator: 'or' as const,
+  rules: segments.map(segment => ({
+    combinator: 'and' as const,
+    rules: [
+      { field: 'branchId' as const, operator: '=' as const, value: segment.branchId },
+      { field: 'id' as const, operator: '<=' as const, value: segment.upTo }
+    ]
+  }))
+});
+
 /**
  * 读谱系上不晚于分叉点那一段的回滚状态。
  *
@@ -84,19 +96,7 @@ const readLineageRevertState = async (
 
   const where = {
     combinator: 'and' as const,
-    rules: [
-      { field: 'revertChangeId' as const, operator: '!=' as const, value: null },
-      {
-        combinator: 'or' as const,
-        rules: segments.map(segment => ({
-          combinator: 'and' as const,
-          rules: [
-            { field: 'branchId' as const, operator: '=' as const, value: segment.branchId },
-            { field: 'id' as const, operator: '<=' as const, value: segment.upTo }
-          ]
-        }))
-      }
-    ]
+    rules: [{ field: 'revertChangeId' as const, operator: '!=' as const, value: null }, withinSegments(segments)]
   };
   const changes = executor.getRepository(AiaoRxChange);
   const revertedCount = await changes.count({ where });
@@ -106,7 +106,7 @@ const readLineageRevertState = async (
 };
 
 /**
- * 一条分支此刻停在哪：它未回滚的最大一条自有变更。
+ * 一条分支此刻停在哪：它未回滚、没被远端拒绝的最大一条自有变更。
  *
  * @param executor - 当前事务执行器
  * @param branchId - 分支 id
@@ -126,7 +126,7 @@ export const branchTipOf = async (executor: TransactionExecutor, branchId: strin
  * @param branchId - 提交所在的分支（ref 的分支）
  *
  * @remarks
- * 分叉点取「这条分支未回滚的最大一条自有变更」，与 `switchBranch` 判「一条分支停在哪」同一个函数：
+ * 分叉点取「这条分支未回滚、没被拒的最大一条自有变更」，与 `switchBranch` 判「一条分支停在哪」同一个函数：
  * 另写一条同义查询，迟早会在「回滚标记算不算」上与切换路径分叉。
  */
 export const recordCommitForkPoint = async (
@@ -222,8 +222,37 @@ export const moveCommitForkPoint = async (
     .update(forkPoint, { branchId: position.branchId, changeId: position.changeId, ...state });
 };
 
+/** 一条变更；已经不在库里时是空数组 */
+const findChange = (executor: TransactionExecutor, changeId: number): Promise<AiaoRxChange[]> =>
+  executor.getRepository(AiaoRxChange).find({
+    where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: changeId }] },
+    limit: 1
+  });
+
 /**
- * 提交之后，撤销 / 重做有没有改过新分支要继承的那段谱系。
+ * 分叉点记下之后，那段谱系里有没有变更被远端拒绝。
+ *
+ * @remarks
+ * 分叉点那一行只记了回滚状态，没有列记被拒的，靠时间分先后：记下的时刻取提交与分叉点那条变更里较晚的一个。
+ * 只看提交不行，导入进来的提交是在别的设备上写的，早于这台设备上记分叉点的时刻。
+ */
+const wasRejectedSince = async (executor: TransactionExecutor, forkPoint: CommitForkPoint): Promise<boolean> => {
+  const segments = await lineageSegmentsOf(executor, forkPoint.branchId, forkPoint.changeId);
+  if (segments.length === 0) return false;
+  const changes = executor.getRepository(AiaoRxChange);
+  const isRejected = { field: 'rejectedAt' as const, operator: '!=' as const, value: null };
+  const where = { combinator: 'and' as const, rules: [isRejected, withinSegments(segments)] };
+  if ((await changes.count({ where })) === 0) return false;
+
+  const commits = await loadCommitsByIds(executor, [forkPoint.id]);
+  const forkedAt = forkPoint.changeId === null ? [] : await findChange(executor, forkPoint.changeId);
+  const recordedAt = Math.max(0, ...[...commits, ...forkedAt].map(({ createdAt }) => createdAt.getTime()));
+  const rejected = await changes.find({ where });
+  return rejected.some(({ rejectedAt }) => rejectedAt!.getTime() > recordedAt);
+};
+
+/**
+ * 提交之后，新分支要继承的那段谱系还是不是原样：撤销、重做改过它，或其中有变更被远端拒绝，都算改过。
  *
  * @param executor - 当前事务执行器
  * @param forkPoint - 提交记下的分叉点
@@ -238,5 +267,7 @@ export const isForkPointLineageRewritten = async (
   forkPoint: CommitForkPoint
 ): Promise<boolean> => {
   const now = await readLineageRevertState(executor, forkPoint.branchId, forkPoint.changeId);
-  return now.revertedCount !== forkPoint.revertedCount || now.maxRevertChangeId !== forkPoint.maxRevertChangeId;
+  const isReverted =
+    now.revertedCount !== forkPoint.revertedCount || now.maxRevertChangeId !== forkPoint.maxRevertChangeId;
+  return isReverted || wasRejectedSince(executor, forkPoint);
 };

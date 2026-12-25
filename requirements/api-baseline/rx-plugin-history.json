@@ -54,6 +54,10 @@
         "kind": "value"
       },
       {
+        "name": "LineageSegment",
+        "kind": "type"
+      },
+      {
         "name": "MAX_SWITCH_ACTION_ATTEMPTS",
         "kind": "value"
       },
@@ -99,6 +103,14 @@
       },
       {
         "name": "AiaoRxPluginHistoryOptions",
+        "kind": "type"
+      },
+      {
+        "name": "read_rejected_lineage",
+        "kind": "value"
+      },
+      {
+        "name": "RejectedLineage",
         "kind": "type"
       },
       {
