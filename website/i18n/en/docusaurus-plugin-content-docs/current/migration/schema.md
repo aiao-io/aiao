@@ -18,10 +18,10 @@ interface MigrationType {
 
 Execution rules:
 
-1. Migrations run automatically during the database connection phase (after table creation).
+1. Migrations run automatically during `connect()`. When an existing database is opened, they run **before** missing tables are created: entities added in this version, and entities added in versions the user skipped, do not have a table yet. A brand-new database is created directly with the current structure; its migrations are only recorded as executed, and `up()` does not run.
 2. They run sorted lexicographically by `name` — use `0001-`, `0002-` prefixes to guarantee the order.
 3. Executed migrations are recorded in the built-in `rx_migration` table and **never run twice**.
-4. When a migration's `up()` throws, the error is recorded and the migration is aborted; fix the problem and reconnect to continue.
+4. Migrations that have not run yet run one after another in a single transaction. If any of them throws, the whole batch rolls back and `connect()` fails; fix the problem and reconnect, and the batch runs again from its start.
 
 > **Why `up()` receives `executor`**: `up()` is the only user code that can run inside the migration transaction body. All data writes in a migration must go through `executor.getRepository(X)` or `executor.query()` — calling `entity.save()` directly falls back onto the adapter queue and hangs forever (the queue's only slot is occupied by the transaction this migration runs in). The parameter may be omitted (TS allows fewer parameters); migrations that write no data need not care about it.
 
@@ -62,7 +62,6 @@ System migrations are one-way upgrades. An upgraded database is not promised to 
 
 ```typescript
 import { AiaoRx } from '@aiao/rx';
-import { firstValueFrom } from 'rxjs';
 
 const db = new AiaoRx({
   dbName: 'myapp',
@@ -71,19 +70,8 @@ const db = new AiaoRx({
     {
       name: '0001-backfill-todo-completed',
       async up(executor) {
-        // Holding the executor is what puts you "inside the migration transaction"
-        const todoRepo = executor.getRepository(Todo);
-
-        // 1. Read the historical data
-        const todos = await todoRepo.find({});
-
-        // 2. Backfill: fill missing completed fields with false
-        for (const todo of todos) {
-          if (todo.completed === undefined) {
-            todo.completed = false;
-            await todoRepo.update(todo);
-          }
-        }
+        // Fill missing completed values with false. Holding the executor is what puts you "inside the migration transaction"
+        await executor.query(`UPDATE ${executor.tableRef(Todo)} SET "completed" = false WHERE "completed" IS NULL`);
       },
       async down() {
         // Reserved: implement rollback here if needed
@@ -95,15 +83,38 @@ const db = new AiaoRx({
 await db.connect('sqlite');
 ```
 
+This assumes the `todo` table and its `completed` column have existed since the first version. For tables and columns added later, check first, as the next section does.
+
 ## Adding a column by hand in a migration
 
-When you add a field to an existing entity, the table in an existing database does not have that column yet. Add it in a migration:
+When you add a field to an existing entity, the table in an existing database does not have that column yet. Add it in a migration, after checking whether the table and the column are there. Without the check, two kinds of database fail to open every time:
+
+- **The table does not exist yet.** The user skipped the version that introduced this entity. Nothing needs to be added: missing tables are created after the migrations finish, with the new column included.
+- **The column already exists.** An earlier release added the field to the entity but shipped without the migration. Databases created on that release already have the column.
+
+SQLite family:
 
 ```typescript
 {
   name: '0002-add-note-level',
   async up(executor) {
-    await executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "level" TEXT`);
+    const table = executor.tableRef(Note); // the physical table name in double quotes, for example "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    const columns = rows.map(([name]) => name);
+    if (columns.length === 0 || columns.includes('level')) return;
+    await executor.query(`ALTER TABLE ${table} ADD COLUMN "level" TEXT`);
+  },
+  async down() {}
+}
+```
+
+PGlite:
+
+```typescript
+{
+  name: '0002-add-note-level',
+  async up(executor) {
+    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ADD COLUMN IF NOT EXISTS "level" TEXT`);
   },
   async down() {}
 }
@@ -113,9 +124,42 @@ After the migrations finish, the connection rebuilds the change triggers for the
 
 The rebuild does not cover three cases:
 
-- **Values backfilled inside a migration do not go into the change log and do not sync.** If the remote and other devices need those values, wait for `connect()` to finish, then backfill row by row with `save()`.
-- **Changes missed before the upgrade are not added later.** Set the column to a different value and save, then set it back and save. The next push includes it. Saving the same value again does not count as a change.
-- **Do not open the same database with an old version after the upgrade.** When an old version switches branches (or, on the SQLite family, writes in bulk), it rewrites the triggers for the old structure. Reopening the new version does not restore them. They are restored the next time the new version switches branches (on the SQLite family, a bulk write also works). For tabs that are still on the old version, see the old bundle gate in [Release order](#release-order).
+- **Values backfilled into a new column inside a migration do not go into the change log and do not sync.** If the remote and other devices need those values, wait for `connect()` to finish, then backfill row by row with `save()`.
+- **Missed changes are not added later.** Set the column to a different value and save, then set it back and save. The next push includes it. Saving the same value again does not count as a change.
+- **Do not open the same database with an old version again.** When an old version opens the database, switches branches, or pulls a change (or, on the SQLite family, writes in bulk), it rewrites the triggers for the old structure. After that, changes to the new column do not go into the change log, and switching back and forth between branches loses the new column's values. Once the old version is closed, the new version rebuilds the triggers the next time it opens the database. There is one exception: an old tab stays open and rewrites the triggers after the new version has opened. Reopening the new version then does not rebuild them; they are restored when the new version itself switches branches or pulls a change (on the SQLite family, a bulk write also works). So make old tabs exit first when you release; see the old bundle gate in [Release order](#release-order).
+
+## Renaming or dropping a column in a migration
+
+While migrations run, the change triggers generated for the old structure are still on the table. The connection rebuilds them only after all migrations have finished. They reference the renamed or dropped column, which blocks two things:
+
+- **PGlite**: after a rename or a drop, any later write to that table during the same `connect()` fails, whether it is in the same migration or in a later one.
+- **SQLite family**: the `ALTER TABLE … DROP COLUMN` statement itself fails.
+
+Drop the triggers first, then change the table. PGlite has one per table, named `<table>_change_trigger`:
+
+```typescript
+{
+  name: '0003-rename-note-title',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app"."note"
+    const { rows } = await executor.query(
+      `SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass($1) AND attname = 'title' AND NOT attisdropped`,
+      [table]
+    );
+    if (rows.length === 0) return; // the table does not exist yet, or the column is already renamed
+    await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
+    await executor.query(`UPDATE ${table} SET "heading" = trim("heading")`);
+  },
+  async down() {}
+}
+```
+
+The SQLite family has three per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`, for example `DROP TRIGGER IF EXISTS "app$note_update"`.
+
+Once the triggers are dropped, writes to that table during the same migration run do not go into the change log. Handle them the same way as backfilled values in the previous section.
+
+> Upgrading one version at a time does not reveal this problem: every time the database is opened, the triggers are rebuilt for the structure at that point. Users who skip versions run all migrations in one `connect()`, and only they hit it. Before a release, create a database with the oldest version still in use and open it directly with the new version.
 
 ## Naming and ordering advice
 
@@ -125,7 +169,7 @@ The rebuild does not cover three cases:
 
 ## Notes
 
-1. Migrations run **after table creation and before application queries**, when entity repositories can be safely read and written.
+1. While migrations run, the database only has the tables and columns left by the old version. A table that does not exist yet cannot be read or written, and a new field's column has to be added before you write it or filter by it through `executor.getRepository(X)`.
 2. Migration records persist in the local database; uninstalling or wiping the database resets migration history.
 3. For complex structural changes (field renames, table splits), the recommended approach is: add fields → backfill → retire old fields gradually, across multiple migrations.
 
