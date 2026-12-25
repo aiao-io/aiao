@@ -6,7 +6,7 @@
  * 数据是同步工作台内核记下的 {@link SyncActivity}，只在本机，换设备或清理本机数据后没有。
  */
 import type { SyncActivity } from './activity-log.js';
-import { badge, element, withUserContent } from './elements.js';
+import { badge, element, toned, withUserContent } from './elements.js';
 import { dateTime } from './format.js';
 import { tx } from './translate.js';
 
@@ -57,7 +57,7 @@ function activityRow(entry: SyncActivity): HTMLElement {
     badge(entry.kind === 'success' ? '成功' : '失败', entry.kind === 'success' ? 'success' : 'error')
   );
   item.append(line);
-  if (entry.kind === 'failure') item.append(element('p', entry.message, 'break-words text-error', true));
+  if (entry.kind === 'failure') item.append(toned('p', entry.message, 'error', 'break-words'));
   return item;
 }
 
