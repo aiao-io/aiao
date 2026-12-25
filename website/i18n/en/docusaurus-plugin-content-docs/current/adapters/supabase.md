@@ -836,7 +836,7 @@ A batch in which a unique value changes hands can be written (since 0.0.32, afte
 A batch that cannot be ordered fails as a whole with `23505`. Nothing is written, and the changes stay local, waiting to be pushed:
 
 - Several rows swap unique values.
-- A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it.
+- A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it. `@aiao/rx-plugin-sync` pushes these steps in separate requests, so this only happens when all of them were written in one local transaction.
 - With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name.
 - There is a real duplicate.
 
