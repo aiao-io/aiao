@@ -1,9 +1,10 @@
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   act,
   anotherDevice,
+  boxOf,
   branchChip,
   checkUpdates,
   createRecord,
@@ -23,6 +24,7 @@ import {
   mergeToMain,
   openBranch,
   openView,
+  pressAcross,
   pullBranch,
   pushBranch,
   pushDialog,
@@ -56,18 +58,6 @@ const pushableBadge = (page: Page) => syncGroup(page).getByTestId('sync-pushable
 const pullableBadge = (page: Page) => syncGroup(page).getByTestId('sync-pullable-count');
 const round = async (page: Page) => Number(await syncGroup(page).getAttribute('data-sync-round'));
 const addButton = (page: Page) => editor(page).getByRole('button', { name: t('+ 新增'), exact: true });
-
-/**
- * 元素的位置与尺寸。`boundingBox()` 不等元素可见，而这一页的清单与详情是整块重画的：`toBeVisible()` 刚过、
- * 恰好撞上一次重画，就会量到 null（CI 上红过一次）。所以轮询到量出盒子为止，返回最后一次量到的。
- */
-async function boxOf(locator: Locator) {
-  let box = null as Awaited<ReturnType<Locator['boundingBox']>>;
-  await expect
-    .poll(async () => (box = await locator.boundingBox()), { message: `${locator} 量不出位置（不可见）` })
-    .not.toBeNull();
-  return box!;
-}
 
 /** 经侧栏打开「我的修改」，等清单载入完。 */
 async function openMyChanges(page: Page) {
@@ -190,15 +180,6 @@ test('侧栏点「我的修改」进入 /my-changes：入口上的未推送条�
   await expect(page.getByTestId('sync-center-toggle')).toHaveCount(0);
   await expect(page.getByTestId('sync-center')).toHaveCount(0);
 });
-
-/** 把鼠标移到元素中间按下，执行 `between`（这期间页面随状态刷新重绘），再在原处松开；不用 `click()`，它按下与松开之间没有间隔。 */
-async function pressAcross(page: Page, target: Locator, between: () => Promise<void>) {
-  const box = await boxOf(target);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await between();
-  await page.mouse.up();
-}
 
 test('状态刷新落在按下与松开之间不吞掉点击（merge-to-main.spec.ts react-en：合并后点「历史」地址没变）：按住「历史」时断网，松开后切到历史；按住推送时断网又联网，松开后推送', async ({
   page,

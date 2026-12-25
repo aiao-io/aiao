@@ -371,6 +371,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   let focusPr: string | null = null;
   /** 刚定位过的讨论（{@link keepLandedThread}）；用户动手或离开这条变更请求之后为 null。 */
   let landedThread: string | null = null;
+  /** 此刻的账号 × 团队 × 应用。 */
+  const contextKey = () =>
+    JSON.stringify([controller.user?.id, controller.workspace?.teamId, controller.workspace?.appId]);
   /** 上一次重绘的账号 × 团队 × 应用：变了，PR 的选中状态就属于上一个上下文。 */
   let renderedContext = '';
   /** 正在加入工作台：控制器随之进入工作台，这期间清单还没重读，不能因此判为不是成员（见 {@link enterRoute}）。 */
@@ -693,44 +696,101 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     if (picker) return !picker.querySelector('[data-route-control]');
     return active.matches('input, select, textarea') && !active.matches('[data-route-control]');
   };
-  /** 打字期间收到变化、跳过了重绘：焦点离开输入控件之后补上，免得面板停在过期的画面上。 */
+  /** 打字期间或指针按着时收到变化、跳过了重绘：焦点离开输入控件、指针松开之后补上，免得面板停在过期的画面上。 */
   let stale = false;
-  /** 指针按着：这次失焦多半由点击引起，补的重绘等点击落定再做，免得换掉正被点击的按钮。 */
-  let pressing = false;
+  /**
+   * 按着的指针（没有按着时为 null）：这期间的重绘等点击落定再做。按下与松开之间换掉按钮，浏览器就不派发点击，用户点了没有反应。
+   * 只记最近按下的那个：两个手指同时按着时浏览器不派发点击。
+   */
+  let pressed: number | null = null;
+  /** 松开之后等点击落定的定时器。 */
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * 触屏与手写笔抬起之后最多等点击这么久（毫秒）。真实 Chromium 里触屏的点击在 pointerup 之后另派一个任务，重绘抢在前面的话，点击会落在
+   * 新换上的按钮上，带的就是用户没看过的数据。划过一段才抬起这类没有点击的，等满为止。
+   */
+  const tapWait = 1000;
   /**
    * 上一次画出来的控制器快照修订号与内容代次：修订前进（广播、checkUpdates 的刷新采纳了新修订）或内容缓存交付了新数据（详情重读完成等）时，
-   * 打字也照常重绘，免得把数据变化一起冻住；两者都没变的纯提示噪音仍推迟（协作:81）。
+   * 打字也照常重绘，免得把数据变化一起冻住；两者都没变的纯提示噪音仍推迟（协作:81）。指针按着时推迟的也记在这里，由 `urgent` 补画。
    */
   let renderedRevision: number | undefined;
   let renderedGeneration: number | undefined;
+  /** 指针按着时推迟的重绘里有新数据，或推迟时命令还在执行：松开之后照常画，不再等焦点离开输入控件。 */
+  let urgent = false;
+  /**
+   * 指针按着：这次重绘推迟到松开。按钮留在原处，点击照常到达，动作带的是用户看着的那一份的修订与预览，数据已变时由服务端照常拒绝。
+   * 退出登录、换了账号或工作台、失去访问权时旧页面不再作数，不推迟；空间的遮罩立即挡住，不等松开。
+   *
+   * @param fresh - 这次变化带来了新数据
+   * @returns 推迟了；false 时由调用方照常画
+   */
+  const holdForPress = (fresh = false) => {
+    if (pressed === null || !controller.snapshot || contextKey() !== renderedContext) return false;
+    stale = true;
+    urgent ||= fresh || busy > 0;
+    renderGate();
+    return true;
+  };
   const change = () => {
     landOnInvitation();
     enterRoute();
     prepareOffline();
     const revision = controller.snapshot?.revision;
     const generation = controller.contentGeneration;
-    if (controller.user && !busy && typing() && revision === renderedRevision && generation === renderedGeneration) {
+    const same = revision === renderedRevision && generation === renderedGeneration;
+    const held = holdForPress(!same);
+    if (!held && controller.user && !busy && typing() && same) {
       stale = true;
       return;
     }
     renderedRevision = revision;
     renderedGeneration = generation;
-    render();
+    if (!held) render();
   };
+  /** 补上推迟的重绘；还在打字时只补 `urgent` 的，与 {@link change} 同一个口径。 */
   const catchUp = () => {
-    if (stale && !pressing && !typing()) render();
+    if (stale && pressed === null && (urgent || !typing())) render();
   };
   // 失焦时焦点还没落到下一个控件上：等这一轮事件处理完再看
   const leaveInput = () => setTimeout(catchUp);
-  const press = () => {
-    pressing = true;
+  /**
+   * 左键（触摸、笔尖）按下，或中键（在新标签页打开链接）按下；右键弹出菜单，不推迟。上一次松开还没落定时一并作废，等这一次松开。
+   */
+  const press = ({ button, pointerId }: PointerEvent) => {
+    if (button > 1) return;
+    clearTimeout(settling);
+    settling = undefined;
+    pressed = pointerId;
   };
-  // pointerup 与随后的 click 在同一个任务里派发：下一个任务里点击已经落定
-  const release = () =>
-    setTimeout(() => {
-      pressing = false;
+  /** 已松开：等 `wait` 毫秒补上推迟的重绘；不写时是下一个任务，点击已经落定。 */
+  const settle = (wait = 0) => {
+    if (pressed === null) return;
+    clearTimeout(settling);
+    settling = setTimeout(() => {
+      settling = undefined;
+      pressed = null;
       catchUp();
-    });
+    }, wait);
+  };
+  /** 指针抬起：鼠标的 click 与 pointerup 在同一个任务里派发；触屏与手写笔等点击到了再算（{@link tapWait}）。 */
+  const lift = ({ pointerId, pointerType }: PointerEvent) => {
+    if (pointerId === pressed) settle(pointerType === 'touch' || pointerType === 'pen' ? tapWait : 0);
+  };
+  /** 抬起之后等的点击到了。 */
+  const tapped = () => {
+    if (settling !== undefined) settle();
+  };
+  /** 指针被取消（开始滚动、原生拖放）：不会再有点击。 */
+  const cancel = ({ pointerId }: PointerEvent) => {
+    if (pointerId === pressed) settle();
+  };
+  /** 弹出系统菜单、切走窗口：松开不一定送到本页。 */
+  const interrupt = () => settle();
+  /** 按着的指针移动时已没有键按下：松开没有送到本页，按已松开算，免得页面一直不刷新。 */
+  const move = ({ pointerId, buttons }: PointerEvent) => {
+    if (pointerId === pressed && buttons === 0 && settling === undefined) settle();
+  };
   controller.addEventListener('change', change);
   // 首次保存的说明出现与关闭只改同步状态、控制器不派发变化（ADMIN-US-240 AC#6）：说明换了才重绘，打字时照旧推迟（AC#7）
   // 变更请求页的「本机还有 N 项未推送」读本机分支的 ↑N（ADMIN-US-262 AC#5）：推送让它归零同样只改同步状态，
@@ -746,6 +806,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     shownHint = hint;
     shownUnpushed = branch?.unpushed;
     shownNewer = newer;
+    if (holdForPress()) return;
     if (controller.user && !busy && typing()) {
       stale = true;
       return;
@@ -761,8 +822,12 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   controller.addEventListener('change', sweepBranches);
   host.addEventListener('focusout', leaveInput);
   host.addEventListener('pointerdown', press);
-  document.addEventListener('pointerup', release);
-  document.addEventListener('pointercancel', release);
+  document.addEventListener('pointerup', lift);
+  document.addEventListener('pointermove', move);
+  document.addEventListener('click', tapped, true);
+  document.addEventListener('pointercancel', cancel);
+  document.addEventListener('contextmenu', interrupt);
+  window.addEventListener('blur', interrupt);
   /** 点在下拉之外即收起（团队切换、在线成员）。 */
   const closeMenus = (event: Event) => {
     for (const menu of host.querySelectorAll<HTMLDetailsElement>('details.dropdown[open]'))
@@ -782,7 +847,8 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   window.addEventListener('hashchange', hashChanged);
   function renderPage() {
     stale = false;
-    const context = JSON.stringify([controller.user?.id, controller.workspace?.teamId, controller.workspace?.appId]);
+    urgent = false;
+    const context = contextKey();
     if (context !== renderedContext) {
       renderedContext = context;
       toast.dismiss();
@@ -1055,8 +1121,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
       options.signIn ? [button('去登录', options.signIn, false, { tone: 'primary', icon: 'log-in' })] : [];
     return emptyState('lock', '登录后进入工作台', '登录状态已失效或已退出，重新登录后回到这里。', actions);
   }
-  function dismissMessage() {
-    controller.notify('');
+  /** 关掉画出来的那一条提示 `message`；它之后又来了新的（指针按着时推迟了重绘），留下新的。 */
+  function dismissMessage(message: string) {
+    if (controller.message === message) controller.notify('');
     render();
   }
   /**
@@ -1154,10 +1221,11 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
    * 结果不确定的请求不在这里：它们是「我的修改」页需要处理里的条目（ADMIN-US-232），全局的待确认提示随之下线。
    */
   function messageNotice(): HTMLElement {
-    const detail = controller.messageDetail;
-    if (!detail) return alert(controller.message, controller.messageTone, dismissMessage);
+    const { message, messageDetail: detail } = controller;
+    const dismiss = () => dismissMessage(message);
+    if (!detail) return alert(message, controller.messageTone, dismiss);
     const content = element('div', '', 'min-w-0 space-y-1');
-    content.append(element('p', controller.message));
+    content.append(element('p', message));
     const details = element('details', '', 'text-xs opacity-80');
     details.dataset['testid'] = 'notice-details';
     details.append(
@@ -1166,14 +1234,16 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
       element('p', detail.raw, 'break-all font-mono', true)
     );
     content.append(details);
-    return alert(content, controller.messageTone, dismissMessage);
+    return alert(content, controller.messageTone, dismiss);
   }
   /** 跟随另一个标签页换了位置之后的常驻提示（ADMIN-US-250 AC#1）。 */
   function followedNotice(branch: string): HTMLElement {
     const node = alert(tx('另一个标签页已切换到分支：{v0}', { v0: branch }), 'info');
     node.dataset['testid'] = 'space-notice';
     node.dataset['kind'] = 'followed';
-    const dismiss = button('知道了', () => controller.dismissFollowed(), false, { tone: 'ghost', size: 'xs' });
+    // 按着时又换了位置：留下新的那一条
+    const confirm = () => (controller.followed === branch ? controller.dismissFollowed() : render());
+    const dismiss = button('知道了', confirm, false, { tone: 'ghost', size: 'xs' });
     dismiss.dataset['testid'] = 'space-notice-dismiss';
     node.append(dismiss);
     return node;
@@ -1574,8 +1644,13 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     unsubscribeHint();
     host.removeEventListener('focusout', leaveInput);
     host.removeEventListener('pointerdown', press);
-    document.removeEventListener('pointerup', release);
-    document.removeEventListener('pointercancel', release);
+    clearTimeout(settling);
+    document.removeEventListener('pointerup', lift);
+    document.removeEventListener('pointermove', move);
+    document.removeEventListener('click', tapped, true);
+    document.removeEventListener('pointercancel', cancel);
+    document.removeEventListener('contextmenu', interrupt);
+    window.removeEventListener('blur', interrupt);
     host.removeEventListener('input', formDrafts.remember);
     host.removeEventListener('change', formDrafts.remember);
     // 撤下离开提示与未保存输入的接收：协作界面整个卸载了

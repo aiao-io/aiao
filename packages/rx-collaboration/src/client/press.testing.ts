@@ -1,5 +1,5 @@
 /**
- * 照浏览器的规则按下 `testid` 那个元素（pointerdown、mousedown），返回松开它的函数：松开落在那时同一标识的元素上。click 只派给按下与松开
+ * 照浏览器处理鼠标的规则按下 `testid` 那个元素（pointerdown、mousedown），返回松开它的函数：松开（pointerup、mouseup）落在那时同一标识的元素上。click 只派给按下与松开
  * 的元素共同的祖先；按下的元素已被换掉、不在文档里时，按钮收不到 click。
  *
  * @param q - 取当前文档里的元素
@@ -19,6 +19,7 @@ export function pressDown(q: (testid: string) => HTMLElement | null | undefined,
   pressed.dispatchEvent(new view.MouseEvent('mousedown', { bubbles: true }));
   return () => {
     const released = find();
+    released.dispatchEvent(new view.PointerEvent('pointerup', { bubbles: true }));
     released.dispatchEvent(new view.MouseEvent('mouseup', { bubbles: true }));
     if (!pressed.isConnected) return;
     let common: HTMLElement | null = pressed;
