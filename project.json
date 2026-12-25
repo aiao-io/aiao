@@ -125,7 +125,7 @@
       }
     },
     "headless-consumer": {
-      "// cache": "在工作区外用构建产物查三件事：四个 headless 入口的 exports、类型文件和无 VTable 导入；PGlite 适配器的 OPFS 模式在 Vite 开发与生产两种模式下真能打开库；用 esbuild 打包 rx-model 的根入口，首屏不带 VTable。",
+      "// cache": "在工作区外用构建产物查三件事：四个 headless 入口的 exports、类型文件和无 VTable 导入；PGlite 适配器的 OPFS 模式在 Vite 开发与生产两种模式下真能打开库；用 esbuild 打包四个模型包的根入口，首屏不带 VTable。",
       "executor": "nx:run-commands",
       "cache": false,
       "inputs": [

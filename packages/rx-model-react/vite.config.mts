@@ -4,12 +4,14 @@ import react from '@vitejs/plugin-react';
 import * as path from 'path';
 import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
+import { rootEntryReexports } from '../rx-model/tools/root-entry-reexports.mjs';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
   cacheDir: '../../node_modules/.vite/packages/rx-model-react',
   plugins: [
     react(),
+    rootEntryReexports('index.js'),
     dts({
       entryRoot: 'src',
       pathsToAliases: false,
@@ -50,7 +52,10 @@ export default defineConfig(() => ({
       // dts 插件生成声明文件天然比 Rolldown 原生链接阶段慢，抑制误报的 PLUGIN_TIMINGS 警告
       checks: { pluginTimings: false },
       output: {
-        entryFileNames: chunkInfo => `${chunkInfo.name}.js`
+        entryFileNames: chunkInfo => `${chunkInfo.name}.js`,
+        // 每个源模块一个文件：合成一个文件时，应用首屏与懒加载页面各用一点，整包都会并进首屏
+        preserveModules: true,
+        preserveModulesRoot: path.join(import.meta.dirname, 'src')
       },
       external: [
         /^@aiao\//,

@@ -23,7 +23,7 @@
       }
     },
     "build": {
-      "executor": "@nx/angular:package",
+      "executor": "./packages/rx-model-angular/tools:package",
       "outputs": ["{workspaceRoot}/dist/{projectRoot}"],
       "options": {
         "project": "packages/rx-model-angular/ng-package.json",

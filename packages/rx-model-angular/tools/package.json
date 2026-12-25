@@ -1,0 +1,6 @@
+{
+  "name": "rx-model-angular-tools",
+  "private": true,
+  "type": "module",
+  "executors": "./executors.json"
+}
