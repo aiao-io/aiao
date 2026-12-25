@@ -17,7 +17,6 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
-  compactChanges,
   type ConflictResolver,
   declareTrustedWrite,
   type EntityType,
@@ -43,12 +42,11 @@ import { getAncestorBranchIds } from './branch-utils.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
-import { findOwnAhead, keepOwnLater, ownAmong, ownChangeReach } from './own-later-changes.js';
+import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
 import {
   appendActions,
   countActions,
-  createConflictActionEntries,
   createEmptyActions,
   queryPendingLocalChanges,
   resolveConflictsAndBuildActions
@@ -138,11 +136,12 @@ export async function pullBatch(
     total.failures.push(...result.failures);
   };
 
+  const lookups = new Map<string, OwnChangeLookup>();
   const rounds = options?.fetchAll ? MAX_FETCH_ALL_ROUNDS : 1;
   for (let round = 0; round < rounds; round++) {
     let result: PullResult;
     try {
-      result = await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope, accumulate);
+      result = await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope, lookups, accumulate);
     } catch (error) {
       // 已经提交的轮次水位线也已推进，裸抛原始错误会让调用方以为什么都没发生：
       // 把已完成部分的统计连同原始错误一起交出去。
@@ -196,6 +195,7 @@ interface PullBatchScope {
 /**
  * 批量拉取所有实体的变更（单次 HTTP 请求）
  *
+ * @param lookups - 同一次拉取的各轮共用：向远端核对过的本机变更，键是分支加仓库
  * @param record - 这一轮提交之后收下它的结果；提交了、没写进持久存储时照样先交给它，再抛错
  * @returns 与交给 `record` 的是同一份；没有可拉的仓库时不调 `record`
  */
@@ -204,6 +204,7 @@ async function pullBatchOnce(
   limitOption: number | undefined,
   conflictResolverOption: ConflictResolver | undefined,
   scope: PullBatchScope,
+  lookups: Map<string, OwnChangeLookup>,
   record: (result: PullResult) => void
 ): Promise<PullResult> {
   const rx = sm.rx;
@@ -379,18 +380,22 @@ async function pullBatchOnce(
     changesByEntity.get(key)!.push(change);
   }
 
-  // 这一页之后本机对同一批行推过的变更：别人更早的值不能盖掉它们
+  // 本机对这一页里的行推过、而这一页里没有的变更：别人更早的值不能盖掉它们
   const reach = await ownChangeReach(sm, branchIds);
-  const ownAhead = new Map<string, RemoteChange[]>();
+  const missingOwn = new Map<string, RemoteChange[]>();
   for (const repo of [...orderedRepos, ...departures.joined]) {
     const key = `${repo.namespace}:${repo.entity}`;
-    const request = {
-      changeRepo: localAdapter.getRepository(AiaoRxChange),
-      clientId: rx.context.clientId,
-      branchIds,
-      readAfter: (sinceId: number) => pullPage(repo, sinceId)
-    };
-    ownAhead.set(key, await findOwnAhead(request, changesByEntity.get(key) ?? []));
+    const { namespace, entity } = repo;
+    const lookup =
+      lookups.get(`${branchId}:${key}`) ??
+      new OwnChangeLookup({
+        changeRepo: localAdapter.getRepository(AiaoRxChange),
+        clientId: rx.context.clientId,
+        branchIds,
+        readAfter: sinceId => pullAncestorBranchChanges(remoteAdapter, { namespace, entity, sinceId, limit }, branchIds)
+      });
+    lookups.set(`${branchId}:${key}`, lookup);
+    missingOwn.set(key, await lookup.missingFrom(changesByEntity.get(key) ?? []));
   }
 
   // 远端交回了变更：落库之前确认远端还是入口核对过的那一个（fetchAll 跑到这一轮时远端可能已被重建），
@@ -457,16 +462,17 @@ async function pullBatchOnce(
 
       // 压缩并应用他人的变更
       if (otherChanges.length > 0) {
-        const localActions = createEmptyActions();
-        const ahead = ownAhead.get(`${repo.namespace}:${repo.entity}`) ?? [];
-        const own = [...ownAmong(filteredChanges, otherChanges), ...ahead];
-        const replayed = keepOwnLater(otherChanges, own, reach);
-        compactChanges(replayed, localActions);
+        const missing = missingOwn.get(`${repo.namespace}:${repo.entity}`) ?? [];
+        const actionEntries = await entriesOverOwn({
+          changeRepo,
+          changes: otherChanges,
+          foreign: otherChanges,
+          own: [...ownAmong(filteredChanges, otherChanges), ...missing],
+          reach,
+          lastPushedChangeId: repo.repoSync.lastPushedChangeId ?? null
+        });
+        totalCompacted += otherChanges.length - actionEntries.length;
 
-        const effectiveCount = countActions(localActions);
-        totalCompacted += otherChanges.length - effectiveCount;
-
-        const actionEntries = createConflictActionEntries(replayed, localActions);
         const pendingLocalChanges = await queryPendingLocalChanges(
           changeRepo,
           repo.namespace,

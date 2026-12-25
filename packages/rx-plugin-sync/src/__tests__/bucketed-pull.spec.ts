@@ -11,6 +11,8 @@ import {
   RelationKind,
   WorktreeTableSet,
   type BucketReadPage,
+  type Conflict,
+  type ConflictResolver,
   type EntityType,
   type RemoteChange,
   type RuleGroup,
@@ -157,7 +159,7 @@ const createHarness = (options: HarnessOptions): BucketHarness => {
   const entities = [...(options.entities ?? [])];
   const children: Record<string, unknown>[] = [];
   const branches = [
-    { id: 'feature', parentId: 'main' },
+    { id: 'feature', parentId: 'main', fromChangeId: 100 },
     { id: 'main', parentId: null }
   ];
   const allRows = (EntityType: unknown): unknown[] => {
@@ -321,7 +323,8 @@ const pull = (
   limit = 2,
   fetchAll = true,
   syncInfo?: { bucketed: boolean; bucketScope?: 'public' | 'user' },
-  branchId = 'main'
+  branchId = 'main',
+  conflictResolver?: ConflictResolver
 ) =>
   pullBucketedRepositoryIfSupported(
     harness.sm,
@@ -332,7 +335,7 @@ const pull = (
     'public',
     'BucketPullItem',
     branchId,
-    { limit, fetchAll, includeRelated: false },
+    { limit, fetchAll, includeRelated: false, conflictResolver },
     filter,
     syncInfo
   );
@@ -729,6 +732,119 @@ describe('bucketed pull', () => {
 
     expect(harness.entities).toEqual([mine]);
     expect(harness.progress.map(item => item.cursor)).toEqual([fetchAll ? 3 : 2]);
+  });
+
+  describe('本机后来的改动不被别人更早的盖掉', () => {
+    const before = { ...row('item-1'), note: '旧备注' };
+    const theirs = (id: number, patch: Record<string, unknown>): RemoteChange =>
+      createChange(id, 'item-1', 'UPDATE', patch, before, { ...before, ...patch });
+    const mine = (id: number, localId: number, patch: Record<string, unknown>): RemoteChange => ({
+      ...theirs(id, patch),
+      localId,
+      clientId: 'client-test'
+    });
+    const local = (id: number, patch: Record<string, unknown>, remoteId: number | null): AiaoRxChange =>
+      ({
+        ...createChange(id, 'item-1', 'UPDATE', patch),
+        createdAt: new Date('2026-02-01T00:00:00.000Z'),
+        remoteId,
+        rejectedAt: null,
+        revertChangeId: null
+      }) as never;
+
+    /** 快照拉完，本机改成 `value`；`outsideFilter` 是带条件读取时交不出来的 */
+    const pulledOnce = async (
+      log: RemoteChange[],
+      localChanges: AiaoRxChange[],
+      value: string,
+      { branchId = 'main', filter = undefined as RuleGroup | undefined, outsideFilter = 0 } = {}
+    ) => {
+      const harness = createHarness({ buckets: ['public'], snapshotRows: { public: [before] }, changes: {} });
+      await pull(harness, filter, 10, true, undefined, branchId);
+      harness.entities[0]['value'] = value;
+      harness.changes.push(...localChanges);
+      harness.adapter.pullBucketChanges.mockImplementation(
+        async (sinceId: number, limit: number, _namespace, _entity, _bucket, condition?: unknown, branch?: string) =>
+          log
+            .filter(change => change.id > sinceId && change.branchId === branch)
+            .filter(change => !condition || change.id !== outsideFilter)
+            .slice(0, limit)
+      );
+      harness.adapter.pullBucketChanges.mockClear();
+      return harness;
+    };
+
+    it.each([
+      ['同一页', 10],
+      ['跨页', 1]
+    ])('子分支，%s：祖先分支上还没推的留下，别人改的别的字段落下来', async (_name, limit) => {
+      const log = [theirs(2, { note: '别人的' }), mine(3, 50, { value: '推过的' })];
+      const harness = await pulledOnce(
+        log,
+        [local(50, { value: '推过的' }, 3), local(51, { value: '还没推的' }, null)],
+        '还没推的',
+        { branchId: 'feature' }
+      );
+      await pull(harness, undefined, limit, true, undefined, 'feature');
+      expect(harness.entities).toEqual([{ ...before, value: '还没推的', note: '别人的' }]);
+    });
+
+    it('子分支第一次拉快照：祖先分支上还没推的留下', async () => {
+      const harness = createHarness({
+        buckets: ['public'],
+        snapshotRows: { public: [before] },
+        changes: {},
+        entities: [{ ...before, value: '还没推的' }],
+        localChanges: [local(51, { value: '还没推的' }, null)]
+      });
+      await pull(harness, undefined, 10, true, undefined, 'feature');
+      expect(harness.entities).toEqual([{ ...before, value: '还没推的' }]);
+    });
+
+    it('自定义裁决看到的是别人那条；只有自己推过的行不算冲突', async () => {
+      const conflicts: Conflict[] = [];
+      const conflictResolver: ConflictResolver = {
+        resolve: async conflict => {
+          conflicts.push(conflict);
+          return { type: 'value' in (conflict.remote.patch ?? {}) ? 'KEEP_REMOTE' : 'KEEP_LOCAL' };
+        }
+      };
+      const pending = [local(50, { value: '推过的' }, 3), local(51, { value: '还没推的' }, null)];
+      const foreignToo = await pulledOnce(
+        [theirs(2, { note: '别人的' }), mine(3, 50, { value: '推过的' })],
+        pending,
+        '还没推的'
+      );
+      await pull(foreignToo, undefined, 10, true, undefined, 'main', conflictResolver);
+      expect(conflicts.map(({ remote }) => remote.patch)).toEqual([{ note: '别人的' }]);
+      expect(foreignToo.entities[0]['value']).toBe('还没推的');
+
+      const onlyMine = await pulledOnce([mine(3, 50, { value: '推过的' })], pending, '还没推的');
+      await pull(onlyMine, undefined, 10, true, undefined, 'main', conflictResolver);
+      expect(conflicts).toHaveLength(1);
+      expect(onlyMine.entities[0]['value']).toBe('还没推的');
+    });
+
+    it('按条件交不出本机推的那条：不带条件再读', async () => {
+      const harness = await pulledOnce(
+        [theirs(2, { value: '别人的' }), mine(3, 50, { value: '我的' })],
+        [local(50, { value: '我的' }, 3)],
+        '我的',
+        { filter: activeFilter, outsideFilter: 3 }
+      );
+      await pull(harness, activeFilter, 10);
+      expect(harness.entities[0]['value']).toBe('我的');
+    });
+
+    it('很多页时，核对过的不再重读', async () => {
+      const log = [2, 3, 4, 5].map(id => theirs(id, { value: `别人第 ${id} 条` }));
+      log.push(mine(6, 50, { value: '我的' }));
+      const harness = await pulledOnce(log, [local(50, { value: '我的' }, 6)], '我的');
+      await pull(harness, undefined, 1);
+      expect(harness.entities[0]['value']).toBe('我的');
+      // 核对一次，轮到它那一页时再读一次
+      expect(harness.adapter.pullBucketChanges.mock.calls.filter(([sinceId]) => sinceId === 5)).toHaveLength(2);
+    });
   });
 
   it('退出分区时保留还没推送的离线编辑', async () => {
