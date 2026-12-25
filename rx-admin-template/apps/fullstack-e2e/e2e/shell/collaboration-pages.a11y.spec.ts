@@ -38,7 +38,7 @@ import {
 
 /**
  * 协作页面的整页 axe 走查：变更请求、冲突处理、我的修改（修改与历史两个页签）、分支、审计与设置各页，在有真实内容时各扫一遍，零违规——
- * 列表有行、详情打开、对话框打开。控件自身的走查见 `collaboration-controls.a11y.spec.ts`，外壳见 `e2e/app/admin-shell.a11y.spec.ts`。
+ * 列表有行、详情打开、对话框打开。每处扫描用 `expect.soft`：一处有违规也接着扫后面的，一次跑完看到全部。控件自身的走查见 `collaboration-controls.a11y.spec.ts`，外壳见 `e2e/app/admin-shell.a11y.spec.ts`。
  * 三个 Playwright 项目跑同一份文件，带 `@bilingual` 标签的在英文项目里再跑一遍。
  */
 
@@ -82,7 +82,7 @@ test(
     await page.getByTestId('branch-main-action').click();
     const submit = page.getByTestId('submit-dialog');
     await expect(submit.getByTestId('submit-dialog-title')).toHaveValue('整页走查');
-    expect(await violations(page, byTestId('submit-dialog')), '送审对话框').toEqual([]);
+    expect.soft(await violations(page, byTestId('submit-dialog')), '送审对话框').toEqual([]);
     await submit.getByTestId('submit-dialog-cancel').click();
     await expect(submit).toHaveCount(0);
     await createPr(page, '说明这次改了什么');
@@ -92,7 +92,7 @@ test(
     await page.locator('[data-testid="change-comment"][data-field="name"]').first().click(live);
     const composer = page.getByTestId('change-composer');
     await expect(composer.getByRole('textbox')).toBeFocused();
-    expect(await pageViolations(page), '改动页签').toEqual([]);
+    expect.soft(await pageViolations(page), '改动页签').toEqual([]);
     await composer.getByRole('textbox').fill('名称请再核对');
     await composer.getByTestId('pr-comment').click();
     await expect(composer).toHaveCount(0, live);
@@ -100,29 +100,29 @@ test(
     await openPrTab(page, 'conversation');
     await expect(page.getByTestId('pr-discussions')).toContainText('名称请再核对', live);
     await expect(page.getByTestId('pr-comment-form')).toBeVisible();
-    expect(await pageViolations(page), '作者的对话页签').toEqual([]);
+    expect.soft(await pageViolations(page), '作者的对话页签').toEqual([]);
 
     await openPrTab(page, 'commits');
     const versions = page.getByTestId('pr-history');
     await versions.locator('details[data-commit-id] > summary').first().click();
     await expect(versions.locator('details[data-commit-id] table').first()).toBeVisible(live);
-    expect(await pageViolations(page), '版本页签').toEqual([]);
+    expect.soft(await pageViolations(page), '版本页签').toEqual([]);
 
     await openView(page, '变更请求');
     await expect(page.getByTestId('pull-row')).toHaveCount(1);
-    expect(await pageViolations(page), '变更请求列表').toEqual([]);
+    expect.soft(await pageViolations(page), '变更请求列表').toEqual([]);
     await checkUpdates(page);
     await page.getByTestId('pulls-new').click();
     await expect(page.getByTestId('new-request-dialog').getByTestId('new-request-branch').first()).toBeVisible(live);
-    expect(await violations(page, byTestId('new-request-dialog')), '新建变更请求的选择框').toEqual([]);
+    expect.soft(await violations(page, byTestId('new-request-dialog')), '新建变更请求的选择框').toEqual([]);
 
     const reviewing = await accountContext(browser, baseURL, reviewer);
     await openPr(reviewing.page, `整页走查 · ${t('待审核')}`);
     await expect(reviewing.page.getByTestId('pr-approve')).toBeVisible(live);
-    expect(await pageViolations(reviewing.page), '审核者的对话页签').toEqual([]);
+    expect.soft(await pageViolations(reviewing.page), '审核者的对话页签').toEqual([]);
     await openNotifications(reviewing.page);
     await expect(notificationPanel(reviewing.page).getByTestId('notification-row').first()).toBeVisible(live);
-    expect(await violations(reviewing.page, byTestId('notification-panel')), '通知面板').toEqual([]);
+    expect.soft(await violations(reviewing.page, byTestId('notification-panel')), '通知面板').toEqual([]);
     await reviewing.context.close();
   }
 );
@@ -154,14 +154,14 @@ test(
     );
     await openPrTab(page, 'files');
     await expect(page.getByTestId('conflict-open')).toBeVisible(live);
-    expect(await pageViolations(page), '有冲突的改动页签').toEqual([]);
+    expect.soft(await pageViolations(page), '有冲突的改动页签').toEqual([]);
     await page.getByTestId('conflict-open').click();
     const dialog = page.getByTestId('conflict-dialog');
     await expect(dialog.getByTestId('conflict-item')).toHaveCount(1);
-    expect(await violations(page, byTestId('conflict-dialog')), '选择之前').toEqual([]);
+    expect.soft(await violations(page, byTestId('conflict-dialog')), '选择之前').toEqual([]);
     await dialog.getByTestId('conflict-custom').check();
     await expect(dialog.getByTestId('conflict-custom-input')).toBeVisible();
-    expect(await violations(page, byTestId('conflict-dialog')), '手动填写').toEqual([]);
+    expect.soft(await violations(page, byTestId('conflict-dialog')), '手动填写').toEqual([]);
     await mergerSide.context.close();
     await reviewerSide.context.close();
   }
@@ -190,15 +190,15 @@ test(
     await mine.getByTestId('my-changes-row').first().click();
     await expect(mine.getByTestId('my-changes-detail')).toBeVisible();
     await expect(mine.getByTestId('my-changes-list')).toHaveAttribute('role', 'tree');
-    expect(await pageViolations(page), '修改页签的树形清单').toEqual([]);
+    expect.soft(await pageViolations(page), '修改页签的树形清单').toEqual([]);
     await mine.getByTestId('my-changes-view-mode').click();
     await expect(mine.getByTestId('my-changes-list')).toHaveAttribute('role', 'listbox');
-    expect(await pageViolations(page), '修改页签的列表清单').toEqual([]);
+    expect.soft(await pageViolations(page), '修改页签的列表清单').toEqual([]);
 
     await mine.getByTestId('my-changes-discard').click();
     const discard = page.getByTestId('my-changes-discard-dialog');
     await expect(discard.getByTestId('my-changes-discard-row').first()).toBeVisible();
-    expect(await violations(page, byTestId('my-changes-discard-dialog')), '放弃修改的确认框').toEqual([]);
+    expect.soft(await violations(page, byTestId('my-changes-discard-dialog')), '放弃修改的确认框').toEqual([]);
     await discard.getByTestId('my-changes-discard-cancel').click();
     await expect(discard).toHaveCount(0);
 
@@ -206,7 +206,7 @@ test(
     await mine.getByTestId('my-changes-incoming-row').first().click(live);
     await expect(mine.getByTestId('history-detail')).toBeVisible();
     await expect(mine.getByTestId('history-records')).toBeVisible(live);
-    expect(await pageViolations(page), '历史页签').toEqual([]);
+    expect.soft(await pageViolations(page), '历史页签').toEqual([]);
   }
 );
 
@@ -236,27 +236,27 @@ test(
     await branches.getByTestId('branches-archived-filter').locator('[data-filter="all"]').click();
     for (const name of ['走查中的分支', '已推送的分支', '同事的分支', '已合并的分支'])
       await expect(rowOf(name), name).toHaveCount(1, live);
-    expect(await pageViolations(page), '分支页').toEqual([]);
+    expect.soft(await pageViolations(page), '分支页').toEqual([]);
 
     await rowOf('同事的分支').getByTestId('branch-row-changes').click();
     const panel = page.getByTestId('branch-changes-panel');
     await expect(panel.getByTestId('branch-changes-diff')).toBeVisible(live);
     await expect(panel.locator('[data-loading]')).toHaveCount(0, live);
-    expect(await violations(page, byTestId('branch-changes-panel')), '查看改动的面板').toEqual([]);
+    expect.soft(await violations(page, byTestId('branch-changes-panel')), '查看改动的面板').toEqual([]);
     await panel.locator('[data-action="close"]').click();
     await expect(panel).toHaveCount(0);
 
     await rowOf('已推送的分支').getByTestId('branch-row-rename').click();
     const rename = page.getByTestId('branch-row-dialog');
     await expect(rename.getByLabel(t('分支名称'), { exact: true })).toBeVisible();
-    expect(await violations(page, byTestId('branch-row-dialog')), '改名对话框').toEqual([]);
+    expect.soft(await violations(page, byTestId('branch-row-dialog')), '改名对话框').toEqual([]);
     await rename.getByRole('button', { name: t('取消'), exact: true }).click();
     await expect(rename).toHaveCount(0);
 
     await rowOf('已推送的分支').getByTestId('branch-row-delete').click();
     const remove = page.getByTestId('branch-delete-confirm');
     await expect(remove.getByTestId('branch-delete-line').first()).toBeVisible();
-    expect(await violations(page, byTestId('branch-delete-confirm')), '删除确认框').toEqual([]);
+    expect.soft(await violations(page, byTestId('branch-delete-confirm')), '删除确认框').toEqual([]);
     await remove.locator('[data-action="cancel"]').click();
     await expect(remove).toHaveCount(0);
 
@@ -266,10 +266,10 @@ test(
     await pullBranch(page);
     await openBranchMenu(page);
     await expect(page.getByTestId('branch-menu').getByTestId('branch-update')).toBeVisible();
-    expect(await violations(page, byTestId('branch-menu')), '分支菜单').toEqual([]);
+    expect.soft(await violations(page, byTestId('branch-menu')), '分支菜单').toEqual([]);
     await updateBranch(page);
     await expect(updateConfirm(page)).toBeVisible();
-    expect(await violations(page, byTestId('branch-update-confirm')), '更新分支的确认框').toEqual([]);
+    expect.soft(await violations(page, byTestId('branch-update-confirm')), '更新分支的确认框').toEqual([]);
     await cancelUpdate(page);
     await adminSide.context.close();
   }
@@ -292,7 +292,7 @@ test('审计：有成员、分支与合并的条目，展开技术详情与合�
   await trace.locator('summary').click();
   for (const part of ['merger', 'version', 'branch-versions'])
     await expect(trace.getByTestId(`audit-trace-${part}`), part).toHaveAttribute('data-state', 'loaded', live);
-  expect(await pageViolations(page), '审计页').toEqual([]);
+  expect.soft(await pageViolations(page), '审计页').toEqual([]);
 });
 
 test(
@@ -308,23 +308,26 @@ test(
 
     await openView(page, '成员与权限');
     await expect(page.getByTestId('member-row')).toHaveCount(5);
-    expect(await pageViolations(page), '成员与权限').toEqual([]);
+    expect.soft(await pageViolations(page), '成员与权限').toEqual([]);
 
     await openView(page, '邀请成员');
     await expect(page.getByTestId('invite-role-list').locator('li[data-role]')).toHaveCount(5);
-    expect(await pageViolations(page), '邀请成员的表单').toEqual([]);
+    expect.soft(await pageViolations(page), '邀请成员的表单').toEqual([]);
     await fillSettled(page.getByTestId('invite-email'), invitee!.email);
     await page.getByTestId('invite-create').click();
-    await expect(page.getByTestId('invite-result')).toHaveAttribute('data-state', 'created', live);
-    expect(await pageViolations(page), '创建之后的邀请链接').toEqual([]);
+    const created = page.getByTestId('invite-result');
+    await expect(created).toHaveAttribute('data-state', 'created', live);
+    expect.soft(await violations(page, byTestId('invite-result')), '创建之后的邀请链接').toEqual([]);
+    await created.getByRole('button', { name: t('完成'), exact: true }).click();
+    await expect(created).toHaveCount(0);
 
     await openView(page, '邀请记录');
     await expect(page.getByTestId('invitation-resend').first()).toBeVisible(live);
-    expect(await pageViolations(page), '邀请记录').toEqual([]);
+    expect.soft(await pageViolations(page), '邀请记录').toEqual([]);
 
     await showSettings(page);
     await page.getByTestId('space-usage').click();
     await expect(page.getByTestId('settings-usage-item')).toHaveCount(2, live);
-    expect(await pageViolations(page), '用量与配额').toEqual([]);
+    expect.soft(await pageViolations(page), '用量与配额').toEqual([]);
   }
 );
