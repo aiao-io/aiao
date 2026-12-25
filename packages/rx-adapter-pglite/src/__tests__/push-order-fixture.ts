@@ -408,6 +408,8 @@ export class PushOrderDevice {
   async #pushWith(run: () => Promise<readonly SyncFailure[]>): Promise<PushOutcome> {
     const seen = this.rx.syncState.snapshot.lastRejections;
     const failures = await run();
+    // 推送清空撤销历史，之后只认时刻比清空更晚的改动：等时钟走过这一毫秒，紧接着写的才都能撤销
+    await new Promise(resolve => setTimeout(resolve, 2));
     const { lastRejections } = this.rx.syncState.snapshot;
     return {
       failures: failures.map(({ repository, error }) => `${repository?.entity}: ${String(error)}`),
