@@ -194,6 +194,27 @@ export class Device {
     await this.rx.versionManager.switchBranch(branchId);
   }
 
+  /** 下一个写事务写完了、提交之前出错 */
+  async failNextCommit(): Promise<void> {
+    const adapter = await this.#adapter();
+    const { transaction } = adapter;
+    const failing = (
+      run: (executor: TransactionExecutor) => Promise<unknown>,
+      ...rest: [boolean?]
+    ): Promise<unknown> => {
+      adapter.transaction = transaction;
+      return transaction.call(
+        adapter,
+        async executor => {
+          await run(executor);
+          throw new Error('没有提交');
+        },
+        ...rest
+      );
+    };
+    adapter.transaction = failing as typeof transaction;
+  }
+
   /** 还有几条没推上去：与界面上的待推数同一个来源 */
   pendingCount(): Promise<number> {
     return firstValueFrom(this.rx.versionManager.pushableHistories$.pipe(map(({ length }) => length)));

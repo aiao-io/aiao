@@ -352,6 +352,29 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       }
     );
 
+    it.each([false, true])(
+      '文件不让删、文件夹删成了，远端按外键把文件也删了：两边都没有，来回切换不变（切到子分支再推 %s）',
+      async away => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
+        await mine.push();
+        await mine.rx.versionManager.createBranch('feature');
+        await server.lock(file);
+        await mine.remove('ReplayFile', file);
+        await mine.remove('ReplayFolder', folder);
+        if (away) await mine.switchTo('feature');
+        expect(await mine.push()).toEqual([`${file} denied`]);
+        // 远端已经没有它了，再推一次就算删成
+        expect(await mine.push()).toEqual([]);
+        await expectSettled();
+        if (!away) await mine.switchTo('feature');
+        await expectSteady('feature', 'main');
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual([]);
+        expect(await serverRows(server)).toEqual([]);
+      }
+    );
+
     it('写回执的事务没有提交：被接受的照样记下，下一次不重发、不盖掉别人后来的值', async () => {
       const [from, to, plain] = [
         await mine.create('ReplayFolder', { title: 'H' }),
@@ -364,12 +387,11 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await mine.update('ReplayFolder', plain, { title: 'A' });
       await mine.update('ReplayFile', file, { folderId: to });
       const remote = await mine.remote();
-      // 被拒的要退回 H，H 却在往返期间删掉了：这一次退不回去
       remote.afterMerge = async () => {
         remote.afterMerge = undefined;
-        await mine.remove('ReplayFolder', from);
+        await mine.failNextCommit();
       };
-      expect((await mine.tryPush()).failures).not.toEqual([]);
+      expect((await mine.tryPush()).failures).toEqual(['Error: 没有提交']);
       expect(await mine.acceptedChanges([plain])).toEqual([`${plain} INSERT`, `${plain} UPDATE`]);
       await other.pull();
       await other.update('ReplayFolder', plain, { title: 'B' });

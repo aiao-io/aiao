@@ -174,7 +174,7 @@ describe('挪进去的上级不在远端：原来的行一条不少', { timeout:
     await expectSettled(mine);
   });
 
-  it('途中又删掉了原来的文件夹：这一次记不下来，下一次推送就结清', async () => {
+  it('途中又删掉了原来的文件夹：这一次先留着、不报错，下一次推送就结清', async () => {
     const mine = await open('甲');
     const [h, n] = [await mine.create('Folder', 'H'), await mine.create('Folder', 'N')];
     const x = await mine.create('File', 'x', h);
@@ -182,7 +182,7 @@ describe('挪进去的上级不在远端：原来的行一条不少', { timeout:
     await server.lock(x);
     await mine.move('File', x, n);
     const stop = await afterRequest(mine, { 1: () => mine.remove('Folder', h) });
-    expect((await mine.push()).failures).toHaveLength(1);
+    expect(await mine.push()).toMatchObject({ failures: [], rejected: [`File#${x} denied`] });
     stop();
     expect((await mine.push()).rejected.sort()).toEqual([`File#${x} denied`, `Folder#${h} dependency`]);
     expect(await mine.rows()).toContain(`File ${x} x < ${h}`);
@@ -222,6 +222,39 @@ describe('挪进去的上级不在远端：原来的行一条不少', { timeout:
     expect(rows).toContain(`Book ${book} 书 < ${old}`);
     await expectSettled(mine);
   });
+});
+
+// 已知限制：名字让不出来，新书架又要用它，推送一直推不完；有的次序报唯一冲突，有的只报被拒
+describe('旧书架不让改名，名字给了中途待过已删上级的新书架', { timeout: 60_000 }, () => {
+  it.each(['先挪走、后用上名字', '先用上名字、后挪走'])(
+    '新书架最后挪到了别处（%s）：不丢，换个名字就推得完',
+    async order => {
+      const mine = await open('甲');
+      const [p, q, old] = [
+        await mine.create('Shelf', 'P'),
+        await mine.create('Shelf', 'Q'),
+        await mine.create('Shelf', '历史')
+      ];
+      await mine.push();
+      await removedElsewhere('Shelf', p);
+      await server.lock(old);
+      await mine.rename('Shelf', old, '历史（旧）');
+      const fresh = await mine.create('Shelf', '新来的', p);
+      await mine.move('Shelf', old, fresh);
+      const finish = [() => mine.move('Shelf', fresh, q), () => mine.rename('Shelf', fresh, '历史')];
+      for (const step of order.startsWith('先挪走') ? finish : finish.toReversed()) await step();
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await mine.push();
+        expect(await mine.rows()).toContain(`Shelf ${fresh} 历史 < ${q}`);
+      }
+      await mine.rename('Shelf', fresh, '新的历史');
+      expect(await mine.push()).toMatchObject({ failures: [], rejected: [`Shelf#${old} denied`] });
+      const settled = [`Shelf ${fresh} 新的历史 < ${q}`, `Shelf ${old} 历史 < -`];
+      expect(await mine.rows()).toEqual(expect.arrayContaining(settled));
+      expect(await serverRows(server)).toEqual(expect.arrayContaining(settled));
+      await expectSettled(mine);
+    }
+  );
 });
 
 describe('同一行后来的改动已经收下，过时的那一条不再重发', { timeout: 60_000 }, () => {

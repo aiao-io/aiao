@@ -9,8 +9,7 @@
  * - 要从本机删掉它，下面却还挂着别的行：不许删上级的会报错，会一起带走的则丢掉那几行。
  *
  * 祖先分支上的变更跟着子分支一起推，本机此刻是子分支的样子，这三种都会遇到。当前分支自己的多半是途中才改出来的：
- * 挡路的那一行还有没推的改动时照退不误，这一次的回执记不下来，下一轮连它一起推、一起结清；不去掉它，
- * 是因为只标记不退，本机就一直停在远端没有收下的样子上。
+ * 挡路的那一行还有没推的改动时先不结清，下一轮连它一起推、一起结清；只标记不退的话，本机就一直停在远端没有收下的样子上。
  *
  * 看不出来的：算不出占着什么值的唯一约束（表达式索引、区间排他），与引用上级的多列外键。
  */
@@ -169,30 +168,35 @@ const leaveAlone = ({ updates, inserts, deletes }: SwitchVersionActions, { key }
  * @param rows - 写回执的事务里看到的本机的行
  * @param actions - 要写的对齐动作，就地改
  * @param refused - 这一轮被拒的行
+ * @param settling - 这一次要结清的变更，不算没推的改动
+ * @returns 要等挡路的那一行推完才退得回去的，见 `getAiaoRxChangeKey`；要留到下一次，动作里也已经去掉
  */
 export async function dropBlocked(
   rows: RejectedLocalRows,
   actions: SwitchVersionActions,
-  refused: readonly RefusedRow[]
-): Promise<void> {
-  if (actions.updates.size + actions.inserts.size + actions.deletes.size === 0) return;
+  refused: readonly RefusedRow[],
+  settling: ReadonlySet<number>
+): Promise<ReadonlySet<string>> {
+  const waiting = new Set<string>();
+  if (actions.updates.size + actions.inserts.size + actions.deletes.size === 0) return waiting;
   let moves = await readMoves(rows, actions, refused);
   const blockers = await Blockers.read(rows, actions, moves);
 
-  const isStuck = async (move: Move): Promise<boolean> => {
-    const blocking = blockers.of(move);
-    if (blocking.length === 0 || !move.isOwn) return blocking.length > 0;
-    return (await rows.unpushedAmong(blocking)).size === 0;
-  };
   // 一行不退，挂在它下面的、等它让出唯一值的也就退不了，再看一遍
   let count = 0;
   while (count !== moves.length) {
     count = moves.length;
     const left: Move[] = [];
     for (const move of moves) {
-      if (await isStuck(move)) leaveAlone(actions, move);
-      else left.push(move);
+      const blocking = blockers.of(move);
+      if (blocking.length === 0) {
+        left.push(move);
+        continue;
+      }
+      leaveAlone(actions, move);
+      if (move.isOwn && (await rows.unpushedAmong(blocking, settling)).size > 0) waiting.add(move.key);
     }
     moves = left;
   }
+  return waiting;
 }

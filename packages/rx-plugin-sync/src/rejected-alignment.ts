@@ -22,12 +22,18 @@ import {
 
 type Row = Readonly<Record<string, unknown>>;
 
+/** 被拒的一条变更；旧值换掉之后还没写回 `source` */
+export interface RefusedChange extends Pick<AiaoRxChange, 'id' | 'branchId' | 'type' | 'patch' | 'inversePatch'> {
+  /** 日志里的那一行 */
+  readonly source: AiaoRxChange;
+}
+
 /** 一行被拒的那几条，和这一行上还算数的改动 */
 export interface RejectedRow {
   /** 见 `getAiaoRxChangeKey` */
   readonly key: string;
   /** 这一轮被拒的变更，按变更号升序 */
-  readonly refused: readonly AiaoRxChange[];
+  readonly refused: readonly RefusedChange[];
   /** 没撤销、没被拒的：远端收下的，和还没推上去的；当前分支与它的祖先上的都在 */
   readonly standing: readonly AiaoRxChange[];
   /** 远端现在的这一行；没有时为 `undefined` */
@@ -37,7 +43,7 @@ export interface RejectedRow {
 }
 
 /** 一条变更写进了当前分支的数据没有 */
-export type ChangeVisibility = (change: AiaoRxChange) => boolean;
+export type ChangeVisibility = (change: Pick<AiaoRxChange, 'id' | 'branchId'>) => boolean;
 
 /**
  * 按分叉点判断：当前分支上的都在，祖先分支上的只到分叉点
@@ -53,7 +59,7 @@ export const visibilityOf = (branches: readonly AiaoRxBranch[], branchIds: reado
   return ({ id, branchId }) => id <= (reach.get(branchId!) ?? 0);
 };
 
-const fieldsOf = (changes: readonly AiaoRxChange[]): Set<string> =>
+const fieldsOf = (changes: readonly Pick<AiaoRxChange, 'patch'>[]): Set<string> =>
   new Set(changes.flatMap(({ patch }) => Object.keys(patch ?? {})));
 
 const pick = (row: Row, fields: readonly string[]): Record<string, unknown> =>
@@ -62,7 +68,7 @@ const pick = (row: Row, fields: readonly string[]): Record<string, unknown> =>
 const isRebuilt = (changes: readonly AiaoRxChange[]): boolean => changes.some(({ type }) => type !== 'UPDATE');
 
 /** 同一条分支上排在它后面、远端也收下了的：远端这几个字段是它们写的 */
-const acceptedAfter = ({ standing }: RejectedRow, { id, branchId }: AiaoRxChange): AiaoRxChange[] =>
+const acceptedAfter = ({ standing }: RejectedRow, { id, branchId }: RefusedChange): AiaoRxChange[] =>
   standing.filter(change => change.remoteId != null && change.branchId === branchId && change.id > id);
 
 /**
@@ -92,7 +98,7 @@ const toRecorded = (metadata: EntityMetadata, field: string, value: unknown): un
 export function rebasedInverse(
   metadata: EntityMetadata,
   row: RejectedRow,
-  change: AiaoRxChange
+  change: RefusedChange
 ): AiaoRxChange['inversePatch'] {
   const { inversePatch, patch, type } = change;
   const after = acceptedAfter(row, change);
@@ -118,22 +124,23 @@ export function rebasedInverse(
  * 换掉被拒的变更记下的旧值，见 {@link rebasedInverse}
  *
  * @param metadata - 这张表
- * @param rows - 这张表被拒的行，就地改
+ * @param rows - 这张表被拒的行
  * @param resolveEntityMetadata - 外键的类型要到对端实体上找
+ * @returns 换过的；`rows` 与日志里的行都不改
  */
-export function rebaseRefused(
+export const rebaseRefused = (
   metadata: EntityMetadata,
   rows: readonly RejectedRow[],
   resolveEntityMetadata: AiaoRxChangeEntityMetadataResolver
-): void {
-  for (const row of rows) {
-    for (const change of row.refused) {
+): RejectedRow[] =>
+  rows.map(row => ({
+    ...row,
+    refused: row.refused.map(change => {
       const inverse = rebasedInverse(metadata, row, change);
-      if (inverse === change.inversePatch) continue;
-      change.inversePatch = encodeAiaoRxChangePatch(metadata, inverse, resolveEntityMetadata);
-    }
-  }
-}
+      if (inverse === change.inversePatch) return change;
+      return { ...change, inversePatch: encodeAiaoRxChangePatch(metadata, inverse, resolveEntityMetadata) };
+    })
+  }));
 
 /**
  * 整行退不了时，逐个字段退：没有更晚的改动写过的，写回被拒的那条记下的旧值
@@ -141,7 +148,7 @@ export function rebaseRefused(
  * @remarks
  * 远端没有的一行，被拒的新建之前是另一次的行，已经删掉了：只退到这次新建为止。
  */
-const fieldsToRestore = (visible: readonly AiaoRxChange[], standing: readonly AiaoRxChange[]): Row => {
+const fieldsToRestore = (visible: readonly RefusedChange[], standing: readonly AiaoRxChange[]): Row => {
   const created = visible.findLastIndex(({ type, inversePatch }) => type === 'INSERT' && !inversePatch);
   return Object.assign(
     {},
