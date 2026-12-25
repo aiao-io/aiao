@@ -28,7 +28,8 @@ import {
   type EntityType,
   type IAiaoRxChange,
   type IRepository,
-  type RemoteChange
+  type RemoteChange,
+  type SwitchVersionChange
 } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { localIdCandidates, storedEntityIds } from './entity-id-candidates.js';
@@ -183,21 +184,30 @@ interface LaterChange {
   readonly patch: IAiaoRxChange['patch'];
 }
 
+/** 一行的这些变更压缩之后什么都不剩：没推过的新建又删掉，推送时整个抵消 */
+const cancelsOut = (changes: readonly AiaoRxChange[]): boolean => {
+  const { inserts, updates, deletes } = compactChanges([...changes], createEmptyActions());
+  return inserts.size + updates.size + deletes.size === 0;
+};
+
 /**
  * 推送真的会带上的那些
  *
+ * @param pending - 还没推的变更，按本地 id 递增
+ *
  * @remarks
  * 推送按分支各自压缩（见 push-repository.ts 的 `compactPushEntriesByBranch`），没推过的新建又删掉就整个抵消，
- * 远端永远收不到。拿它们当「后来的」去挡，别人用同一个 id 建的行就再也落不下来。
+ * 远端永远收不到。拿它们当「后来的」去挡，别人用同一个 id 建的行就再也落不下来。抵消之后同一个 id 又有改动的，从那之后算起。
  */
 function pushable(pending: readonly AiaoRxChange[]): AiaoRxChange[] {
-  const byBranch = Map.groupBy(pending, ({ branchId }) => branchId);
-  return [...byBranch.values()].flatMap(changes => {
-    const { inserts, updates, deletes } = compactChanges([...changes], createEmptyActions());
-    return changes.filter(change => {
-      const key = getAiaoRxChangeKey(change);
-      return inserts.has(key) || updates.has(key) || deletes.has(key);
-    });
+  const byRow = Map.groupBy(pending, change => `${change.branchId}:${getAiaoRxChangeKey(change)}`);
+  return [...byRow.values()].flatMap(changes => {
+    let kept: AiaoRxChange[] = [];
+    for (const change of changes) {
+      kept.push(change);
+      if (change.type === 'DELETE' && cancelsOut(kept)) kept = [];
+    }
+    return kept;
   });
 }
 
@@ -247,6 +257,12 @@ const withoutLater = (change: RemoteChange, later: readonly LaterChange[]): Remo
     patch: omit(change.patch, fields),
     inversePatch: omit(change.inversePatch, fields)
   } as RemoteChange;
+};
+
+/** 写成修改：旧值也只留写到的字段。删掉又重建的压成一条，逆补丁是删除之前的整行，本机后来改过的字段还在里面 */
+const asUpdate = ({ patch, inversePatch }: SwitchVersionChange): SwitchVersionChange => {
+  const written = Object.entries(inversePatch ?? {}).filter(([field]) => Object.hasOwn(patch ?? {}, field));
+  return { patch, inversePatch: inversePatch && (Object.fromEntries(written) as typeof inversePatch) };
 };
 
 /** 带上本机后来的完整值；删除之后的修改在远端也不起作用，不带 */
@@ -349,8 +365,8 @@ export async function entriesOverOwn(request: OwnLaterRequest): Promise<OwnLater
   return complete.map(entry => {
     const { key, type, change } = entry;
     const shown = { ...entry, remote: seen.get(key) ?? entry.remote, foreign: seen.has(key) };
-    const asUpdate = type === 'UPDATE' || existing.has(key);
-    if (!touched.has(key) || !asUpdate) return shown;
-    return { ...shown, type: 'UPDATE', change: reduced.get(key)!.change, whenRemoteWins: change };
+    const isUpdate = type === 'UPDATE' || existing.has(key);
+    if (!touched.has(key) || !isUpdate) return shown;
+    return { ...shown, type: 'UPDATE', change: asUpdate(reduced.get(key)!.change), whenRemoteWins: asUpdate(change) };
   });
 }

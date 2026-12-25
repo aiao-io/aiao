@@ -246,6 +246,18 @@ describe('entriesOverOwn', () => {
       ).toBe(1);
     });
 
+    it('抵消之后同一个 id 又改过：只算后来那次', async () => {
+      const cancelled = [
+        { id: 5, ...inserted },
+        { id: 6, ...removed }
+      ];
+      const changeRepo = changeTable([...cancelled, { id: 8, remoteId: null, patch: { title: '我后来改的' } }]);
+      const theirs = change(1, { patch: { title: '别人的', note: '别人的备注' } });
+      expect(await written([theirs], [], { reach: ON_LEAF, changeRepo })).toEqual([['UPDATE', { note: '别人的备注' }]]);
+      // 又新建的那次在分叉之后：不在当前分支的数据里，之前抵消掉的那对也不能替它挡
+      expect(await landed([...cancelled, { id: 12, ...inserted }])).toBe(1);
+    });
+
     it('远端有过的行：删除、删掉又重建再删，都要推，照样挡', async () => {
       expect(await landed([{ id: 6, ...removed }])).toBe(0);
       const rebuilt = [
@@ -272,6 +284,16 @@ describe('entriesOverOwn', () => {
         )
       ).toBe(0);
     });
+  });
+
+  it('别人删掉又重建、自己后来改过：写成修改时，逆补丁也只有写到的字段', async () => {
+    const theirs = [
+      change(1, { type: 'DELETE', patch: null, inversePatch: { title: '旧', note: '旧备注', gone: '重建时没给' } }),
+      change(2, { type: 'INSERT', patch: { title: '别人的', note: '别人的备注' } })
+    ];
+    const [entry] = await entriesOf(theirs, [change(3, { patch: { title: '我的' } })]);
+    expect(entry).toMatchObject({ type: 'UPDATE' });
+    expect(entry.change).toEqual({ patch: { note: '别人的备注' }, inversePatch: { note: '旧备注' } });
   });
 
   describe('重建的行带着只读字段，修改写不进去', () => {
