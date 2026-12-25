@@ -14,12 +14,13 @@
 | Supabase 表、函数与策略 | `public.rxdb_*`（6 表、全部 RPC、触发器、`rxdb_changes_receive` 等策略）                    | `public.rx_*`                                                                               |
 | 事务级设置（GUC）       | `rxdb.sync_enabled`、`rxdb.captured_deletes`、`rxdb.insert_changes`、`rxdb.transaction_id`  | `rx.sync_enabled` …                                                                         |
 | Realtime 频道与报错前缀 | `rxdb:changes`、`rxdb:changes:bucket:<区>`；`rxdb: …`                                       | `rx:changes`、`rx:changes:bucket:<区>`；`rx: …`                                             |
-| 桌面目录与文件后缀      | `rxdb-data`、`rxdb-files`、`rxdb-pglite`；`.rxdb-tmp`、`.rxdb-reserve`、`.rxdb-lock`        | `rx-data`、`rx-files`、`rx-pglite`；`.rx-tmp`、`.rx-reserve`、`.rx-lock`                    |
+| 桌面目录与文件后缀      | `rxdb-data`、`rxdb-files`、`rxdb-pglite`；`.rxdb-tmp`、`.rxdb-lock`                         | `rx-data`、`rx-files`、`rx-pglite`；`.rx-tmp`、`.rx-lock`                                   |
+| 小程序的库文件          | 默认目录 `rxdb-wa-sqlite`，文件名前缀 `rxdb-`，后缀 `.rxdb-reserve`                         | `rx-wa-sqlite`、`rx-`、`.rx-reserve`                                                        |
 | 恢复标记与 Tauri 命令   | `rxdb$restore_in_progress`、IndexedDB 库 `rxdb-pglite-restore`；`rxdb_desktop_request`      | `rx$restore_in_progress`、`rx-pglite-restore`；`rx_desktop_request`                         |
 | 备份归档                | `format: 'rxdb-backup'`，版本段键 `rxdb`                                                    | 写 `rx-backup` 与 `rx`；两种都能读                                                          |
 | 参考 SQL 文件名         | `01-rxdb-system-tables.sql`、`production/rxdb-change-grants.sql` …                          | `01-rx-system-tables.sql`、`production/rx-change-grants.sql` …（对照见 `docker/README.md`） |
 
-用户自己的 `dbName`、`dataDir`、实体与业务表名一律不动；库文件的位置只由 `dbName` 决定，不会搬家。
+用户自己的 `dbName`、`dataDir`、实体与业务表名一律不动。浏览器里的库留在原处，桌面与小程序的库文件怎么处理见[下一节](#本地库打开时自动升级)。
 
 ## 本地库：打开时自动升级
 
@@ -29,8 +30,10 @@
 - **原子**：改名、重建触发器与改写迁移表行名在同一个事务里。中途失败整体回滚，库停在旧名的完整状态，下次打开再试。另一个标签页或进程正占着这个库时，升级拿不到锁，报 `AiaoRxSystemMigrationLockError`，关掉其他窗口重开即可。
 - **系统 schema 升到 10**：升级后旧客户端（0.0.28、0.0.29）打开这个库，得到 `UnsupportedRxDBSystemVersionError`（库是 10，它们只认到 7 或 9），不会把库当成新库重建，业务数据不受影响。为此升级会在旧名的迁移表里留一张只含版本水位的墓碑表，不要手工删除；旧客户端被拒之前顺手建出的几张空旧名表，新客户端下次打开时清掉。同一个库的所有标签页、窗口与设备上的应用要一起升级。
 - **加密库**的密钥环表与系统表在同一事务里改名，原口令照常解锁；新旧两张密钥环表并存时报错，不会另起一个新密钥环。
-- **桌面宿主**（Electron、Tauri）在打开任何库之前把 `rxdb-data`、`rxdb-files` 等旧目录改成新名；新旧目录并存时拒绝启动并报告，交给人工核对，一个目录都不动。旧名处是普通文件的不算旧目录，不动它。
-- 全文搜索的 FTS 触发器里写死的函数名由搜索插件的漂移检测重建；其余业务表触发器在升级事务里重建。
+- **Tauri 宿主**（crate `aiao-rx-tauri`）在打开任何库之前把 `rxdb-data`、`rxdb-files` 改成新名。新旧目录并存、旧目录又不是空的，就拒绝启动并报告，交给人工核对，一个目录都不动。旧名处是普通文件的不算旧目录，不动它。
+- **Electron 的目录由应用自己的主进程决定**，`@aiao/rx-adapter-electron` 不读也不改目录名。照旧示例用 `rxdb-data`、`rxdb-files`、`rxdb-pglite` 上线的应用，可以保留原目录名。要换新名，就在打开任何库之前按上一条的规则自己改名，做法见示例应用的 [`desktop-legacy-directories.ts`](https://github.com/aiao-io/aiao/blob/main/apps/dev-rx-electron/src-electron/desktop-legacy-directories.ts)。只改代码里的目录名、不改磁盘上的目录，应用会打开一个空库，旧数据看起来没了，而且不报错。
+- **小程序**（`@aiao/rx-adapter-miniprogram`）打开库时逐个文件升级：复制成新名、读回核对、再删旧文件，中途被打断的下次接着做。新旧两份都在、又不是升级中断留下的，就报错交给人工核对。
+- **全文搜索**的 FTS 触发器里写死的函数名由搜索插件的漂移检测重建；其余业务表触发器在升级事务里重建。
 
 升级是单向的：升级过的库只能由 0.0.30 及之后的客户端打开。需要保留回到旧版本（0.0.29 或 0.0.28）的退路时，**升级前先用当时的旧版本导出一份备份**。
 
@@ -121,12 +124,12 @@ SupabaseConfigError: The Supabase server still runs the reference SQL of 0.0.29 
 
 | 步骤       | 内容                                                                                                                                                                                                                                                                                                        |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 前置与幂等 | 按目录探测：`public` 下没有 `rxdb_*` 表与函数就什么都不做（新库或已升级），整批可以重复执行。旧名与新名并存（例如在旧库上先跑过新版 01）直接报错、一个对象不动。`lock_timeout` 5 秒，取不到日志表的锁就整批回滚，稍后重试                                                                                   |
+| 前置与幂等 | 按目录探测：`public` 下没有 `rxdb_*` 表与函数就什么都不做（新库或已升级），整批可以重复执行。旧名与新名并存（例如在旧库上先跑过新版 01）直接报错、一个对象不动。`lock_timeout` 5 秒，取不到旧名系统表的锁就整批回滚，稍后重试                                                                               |
 | 改名       | 6 张系统表及其约束、索引与序列；**每张登记过同步的业务表**上的 `rxdb_sync_trigger`、`rxdb_timestamp_trigger`；名为 `rxdb_*` 的策略（含 `realtime.messages` 上的接收策略）。`ALTER … RENAME` 保留对象身份：数据、序列当前值、远端身份、权限、属主、RLS（含 FORCE）与发布成员都不变，客户端的拉取游标照常有效 |
 | 函数       | `public.rxdb_*` 函数按签名逐个改名；之后把**所有**函数体里对旧名、旧事务设置与旧频道的引用改写成新名。平台函数随后被新版 02、04 重放覆盖；你自己的函数（例如函数体里查 `public.rxdb_change` 的）就此跟上新名                                                                                                |
 | 提交前核对 | 提交时检查整批是否完整：旧名对象没有被重建、函数体不再引用旧名、接收策略已改成新频道（生产权限脚本执行过）、新版 04 已重放、扩展点没有被冲回默认；有一项不满足，整批回滚并逐条列出原因                                                                                                                      |
 
-其余几份文件的作用：`rx-sync-access-upgrade.sql` 给从 0.0.28 升上来的库补齐之后新增的系统对象（分区列、登记表、分支所有者、远端身份、变更历史），更新的库上什么都不做；新版 02、04 重建全部平台函数；生产权限脚本收紧权限并把 Realtime 接收策略改成 `rx:changes` 频道，必须最后执行。使用 Supabase SQL Editor 时，把 `BEGIN;`、这几份文件的完整内容与 `COMMIT;` 放在**同一次执行**里。PostgREST 的 schema cache 由脚本末尾的 `NOTIFY pgrst` 刷新；仍报找不到函数时再执行一次 `NOTIFY pgrst, 'reload schema';`。
+其余几份文件的作用：`rx-sync-access-upgrade.sql` 给从 0.0.28 升上来的库补齐之后新增的系统对象（分区列、登记表、分支所有者、远端身份、变更历史），更新的库上什么都不做；新版 02、04 重建全部平台函数；生产权限脚本收紧权限并把 Realtime 接收策略改成 `rx:changes` 频道，必须最后执行。使用 Supabase SQL Editor 时，把 `BEGIN;`、这几份文件的完整内容与 `COMMIT;` 放在**同一次执行**里。PostgREST 的 schema cache 由改名脚本末尾的 `NOTIFY pgrst` 刷新；仍报找不到函数时再执行一次 `NOTIFY pgrst, 'reload schema';`。
 
 从 0.0.28 升上来的库，升级后还要按[日志同步迁移说明](./supabase-sync-access.md#3-为旧分支补登所有者)为仍在使用的非 main 分支补登所有者，表名写 `rx_*`。
 
@@ -169,7 +172,7 @@ SET LOCAL rx.rename_upgrade_accept = 'rx_caller_can_edit';
 | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `__rxdb_change_id__:`                     | 本地变更行 `entityId` 的编码前缀，触发器写入、适配器读出时解码                                |
 | `$rxdbChangeValue`                        | `patch` / `inversePatch` 里 bigint 与二进制值的信封键，落库形态参与提交内容指纹               |
-| `rxdb.commit.*.v1`、`rxdb.working-tree.*` | 提交与物化的哈希域；域串里的 `v1` 兼作算法版本，服务端也会复算                                |
+| `rxdb.commit.*.v1`、`rxdb.working-tree.*` | 提交与物化的哈希域，域串里的 `v1` 兼作算法版本，服务端也会复算；另有两个固定的操作 id         |
 | `RXDBBAK`                                 | 备份归档文件头的魔数                                                                          |
 | `rxdb-junction:v1:`                       | 多对多关联行确定性 id 的派生名字空间，id 已落在本地库与服务端表里                             |
 | `'rxdb-identity'`、`'rx-identity'`        | 身份摘要的域串，前者只用来认 0.0.29 的绑定与库名，见[上文](#按身份分开的本地库身份摘要也变了) |

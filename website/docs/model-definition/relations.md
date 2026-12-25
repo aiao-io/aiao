@@ -94,7 +94,7 @@ export class IdCard extends EntityBase {}
 
 上面两侧都声明了 `ONE_TO_ONE`，所以两侧各有一列外键：`User.idCardId` 指向身份证，`IdCard.ownerId` 指向用户，两张表互相引用。
 
-- **本地写入**：本地外键都延迟到事务提交时才检查。在同一个事务里新建这一对（`entityManager.saveMany([user, card])`）没有先后之分。
+- **本地写入**：外键指向的行在不在，到事务提交时才检查。在同一个事务里新建这一对（`entityManager.saveMany([user, card])`）没有先后之分。
 - **同步**：两侧至少要有一侧可空，这里是 `User.idCard`。同步层在可空的一侧断环：推送时这一列先写空，在同一个请求里再补写。两侧都非空时排不出写入顺序，推送会以 `unbreakable` 失败，见[外键成环](../collaboration/sync.md#外键成环)。
 - **删除**：`onDelete` 要与远端外键一致。shop 的远端是 `ON DELETE SET NULL`（删身份证、留用户）和 `ON DELETE CASCADE`（删用户、连身份证一起删），所以 `User.idCard` 要显式写 `SET_NULL`。不写的话，本地删身份证会按默认的 `CASCADE` 把用户也删掉，与远端对不上。
 
@@ -200,7 +200,10 @@ export class Category extends EntityBase {}
 - 名称：两个实体名按字母序拼接，例如 `Category_OrderItem`
 - 命名空间：两个命名空间去重后按字母序拼接
 
-如果你确实需要自定义连接实体，也可以用 `junctionEntityType` 指定。
+连接实体总是由框架生成，不能换成自己的：
+
+- 关联上要带自己的字段（加入时间、角色等）时，不用多对多。声明一个普通实体，用两条 `MANY_TO_ONE` 分别指向两端。
+- 同一个命名空间里，自己的实体不要与连接实体同名；同一对实体之间也只能声明一条多对多。违反任何一条，初始化时都报「中间表命名冲突」。
 
 ### 关联行的 id
 
@@ -239,8 +242,9 @@ await order.save();
 
 const owner = await firstValueFrom(order.owner$);
 
-order.owner$.remove();
-await order.save();
+// 只有声明了 nullable: true 的关系能解除：不可空的外键列是 NOT NULL，保存会失败
+user.idCard$.remove();
+await user.save();
 ```
 
 ### 集合关系：`RelationEntitiesObservable`
@@ -259,6 +263,8 @@ const count = await firstValueFrom(orderItem.categories$.count$);
 orderItem.categories$.remove(category);
 await orderItem.save();
 ```
+
+多对多的 `remove()` 只解除已经加载进内存的关联：要么像上面那样先读过 `categories$`，要么是这个实例自己 `add()` 的。都不是的话，调用不报错，库里的关联也还在。
 
 ## 跨命名空间关系
 
