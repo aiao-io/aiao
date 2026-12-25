@@ -42,6 +42,7 @@ import { ADAPTER_NAME as SQLITE } from '../electron-adapter.interface.js';
 import { createElectronPgliteHost } from '../pglite-host/electron-pglite-host.js';
 import { AiaoRxAdapterElectronPGlite } from '../pglite/AiaoRxAdapterElectronPGlite.js';
 import { ADAPTER_NAME as PGLITE } from '../pglite/pglite-adapter.interface.js';
+import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
 import { createElectronWorktreeAdapter, stopElectronTestHost } from './electron-adapter-factory.js';
 
 const REMOTE = 'reference-sql';
@@ -375,7 +376,7 @@ const update = async (row: EntityBase, values: Row): Promise<void> => {
 
 describe.each(Object.entries(LOCALS))(
   '唯一值换手推不上去、拉不下来：照说的做（本地 %s）',
-  { timeout: 60_000 },
+  { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
     const server = new Server();
     const devices: Device[] = [];
@@ -407,7 +408,7 @@ describe.each(Object.entries(LOCALS))(
       expect(await remoteValues('HandoverFolder', ['title'])).toEqual(before);
     };
 
-    beforeAll(() => server.start(), 60_000);
+    beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
     afterEach(async () => {
       for (const { rx } of devices.splice(0)) await rx.disconnectAll();
       await server.reset();
