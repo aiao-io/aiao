@@ -95,6 +95,28 @@ const db = new AiaoRx({
 await db.connect('sqlite');
 ```
 
+## Adding a column by hand in a migration
+
+When you add a field to an existing entity, the table in an existing database does not have that column yet. Add it in a migration:
+
+```typescript
+{
+  name: '0002-add-note-level',
+  async up(executor) {
+    await executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "level" TEXT`);
+  },
+  async down() {}
+}
+```
+
+After the migrations finish, the connection rebuilds the change triggers for the new structure. From then on, changes to the new column go into the change log, so they sync and can be undone. Versions 0.0.31 and earlier do not rebuild them: changes to the new column are written to the table but not to the change log, and no error is reported. A database whose column was added by hand under one of those versions is rebuilt the first time it is opened after the upgrade.
+
+The rebuild does not cover three cases:
+
+- **Values backfilled inside a migration do not go into the change log and do not sync.** If the remote and other devices need those values, wait for `connect()` to finish, then backfill row by row with `save()`.
+- **Changes missed before the upgrade are not added later.** Set the column to a different value and save, then set it back and save. The next push includes it. Saving the same value again does not count as a change.
+- **Do not open the same database with an old version after the upgrade.** When an old version switches branches (or, on the SQLite family, writes in bulk), it rewrites the triggers for the old structure. Reopening the new version does not restore them. They are restored the next time the new version switches branches (on the SQLite family, a bulk write also works). For tabs that are still on the old version, see the old bundle gate in [Release order](#release-order).
+
 ## Naming and ordering advice
 
 - Use zero-padded numeric prefixes (`0001-`, `0002-`) so lexicographic order equals execution order.

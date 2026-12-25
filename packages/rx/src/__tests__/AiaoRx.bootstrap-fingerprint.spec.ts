@@ -130,6 +130,41 @@ describe('引导指纹', () => {
     expect(migrateSystemSchema).toHaveBeenCalledTimes(1);
   });
 
+  it('完整引导重建变更触发器：排在补表与约束检查之后、写指纹之前；指纹命中时不重建', async () => {
+    const steps: string[] = [];
+    const { database, adapter, migrationRepository, stored } = createExistingDatabase([
+      { name: 'add-column', up: vi.fn(async () => void steps.push('应用迁移')), down: vi.fn(async () => undefined) }
+    ]);
+    adapter.checkEntityConstraints = vi.fn(async () => void steps.push('约束检查'));
+    adapter.rebuildChangeTriggers = vi.fn(async () => void steps.push('重建触发器'));
+    const save = migrationRepository.create.getMockImplementation()!;
+    migrationRepository.create.mockImplementation(async record => {
+      if (isBootstrapFingerprintRow(record)) steps.push('写指纹');
+      return save(record);
+    });
+
+    await database.connect('local');
+    expect(steps).toEqual(['应用迁移', '约束检查', '重建触发器', '写指纹']);
+    expect(adapter.rebuildChangeTriggers).toHaveBeenCalledExactlyOnceWith(database.config.entities);
+
+    await database.disconnectAll();
+    await database.connect('local');
+    expect(adapter.rebuildChangeTriggers).toHaveBeenCalledOnce();
+    expect(stored.filter(isBootstrapFingerprintRow)).toHaveLength(1);
+  });
+
+  it('重建变更触发器失败：连接失败、不写指纹，下次打开重走', async () => {
+    const { database, adapter, stored } = createExistingDatabase();
+    adapter.rebuildChangeTriggers = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('database is locked'));
+
+    await expect(database.connect('local')).rejects.toThrow('database is locked');
+    expect(stored.some(isBootstrapFingerprintRow)).toBe(false);
+
+    await database.connect('local');
+    expect(adapter.rebuildChangeTriggers).toHaveBeenCalledTimes(2);
+    expect(stored.some(isBootstrapFingerprintRow)).toBe(true);
+  });
+
   it('指纹命中仍补建丢失的业务表', async () => {
     const { database, adapter } = createExistingDatabase();
     database.init();
@@ -263,13 +298,16 @@ describe('computeBootstrapFingerprint / readBootstrapFingerprints', () => {
     expect(computeBootstrapFingerprint(first)).not.toBe(computeBootstrapFingerprint(second));
   });
 
-  it('未声明实例存储时保留既有版本的指纹', () => {
-    const legacyFingerprint = fingerprintSchemaInput({
+  it('未声明实例存储与声明为空是同一个指纹', () => {
+    expect(computeBootstrapFingerprint({ ...base, entityStorage: [] })).toBe(computeBootstrapFingerprint(base));
+  });
+
+  it('0.0.31 写下的指纹不算数：完整引导多了步骤，已有的库要重走一遍', () => {
+    const recordedBy0031 = fingerprintSchemaInput({
       schema: pickSchemaFingerprintInput(base.entities, [...FINGERPRINT_KEYS, 'checks', 'exclusions', 'log']),
       migrations: { system: base.systemMigrations, user: base.userMigrations }
     });
-    expect(computeBootstrapFingerprint(base)).toBe(legacyFingerprint);
-    expect(computeBootstrapFingerprint({ ...base, entityStorage: [] })).toBe(legacyFingerprint);
+    expect(computeBootstrapFingerprint(base)).not.toBe(recordedBy0031);
   });
 
   it('不同实例的存储声明不污染类元数据或其他实例的指纹', () => {

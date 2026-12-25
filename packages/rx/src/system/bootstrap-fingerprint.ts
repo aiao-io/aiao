@@ -7,7 +7,7 @@
  * 系统 schema 版本检查与插件引导仍运行，每次连接仍检查物理表存在性与存储约束。
  *
  * 指纹覆盖实体结构（{@link BOOTSTRAP_FINGERPRINT_KEYS}，含 `checks` / `exclusions` / `log`）、
- * 实例级存储声明与系统/接入方两条迁移链的名字，任一变化都会失配、回落完整引导。旧版本的指纹行不清理，
+ * 实例级存储声明、系统/接入方两条迁移链的名字与完整引导的步骤版本，任一变化都会失配、回落完整引导。旧版本的指纹行不清理，
  * 按集合比对（{@link readBootstrapFingerprints}）。
  */
 
@@ -24,6 +24,18 @@ import type { EntityStorageOverride } from '../entity/storage-override.js';
  * 漂移检查与变更触发器都在它的覆盖里。与表集指纹同口径（US-314 B2.6），按「另起一份」的先例独立成表。
  */
 const BOOTSTRAP_FINGERPRINT_KEYS = [...FINGERPRINT_KEYS, 'checks', 'exclusions', 'log'];
+
+/**
+ * 完整引导的步骤版本。给完整引导加了已有的库也得补做一次的步骤，就加一。
+ *
+ * @remarks
+ * 指纹只说明「写下它的那个版本把引导走完了」。后来的版本多做一步，已有的库凭旧指纹走快速路径，就永远等不到这一步。
+ * 版本进指纹之后，旧指纹失配一次，那次打开走完整引导；旧客户端仍认自己写的那一条，两边互不作废。
+ *
+ * - 没有版本：0.0.31 及更早
+ * - 1：按实体现在的结构重建变更触发器
+ */
+const BOOTSTRAP_STEPS_VERSION = 1;
 
 /** 引导指纹行的 `name` 前缀；与迁移行同表，前缀让读侧按形状认出来。 */
 export const BOOTSTRAP_FINGERPRINT_PREFIX = '__rx_bootstrap__';
@@ -64,6 +76,7 @@ export const computeBootstrapFingerprint = (input: BootstrapFingerprintInput): s
     (input.entityStorage ?? []).map(({ entity, ...declaration }) => [entity, declaration] as const)
   );
   return fingerprintSchemaInput({
+    steps: BOOTSTRAP_STEPS_VERSION,
     schema: pickSchemaFingerprintInput(input.entities, BOOTSTRAP_FINGERPRINT_KEYS, entity => ({
       entityStorage: declared.get(entity)
     })),

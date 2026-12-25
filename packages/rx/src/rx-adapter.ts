@@ -847,6 +847,23 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   checkEntityConstraints?(EntityTypes: EntityType[]): Promise<void>;
 
   /**
+   * 按实体现在的结构重建主表集的变更触发器，仍记到库此刻停着的分支。
+   *
+   * @param EntityTypes - 全部注册实体；不记变更日志的不动，表里还缺着列的也不动
+   *
+   * @remarks
+   * 变更触发器按列清单生成。应用在 `migrations` 里手写改表之后，旧触发器不认得新列（这一列的改动不进变更日志，
+   * 同步与撤销都看不见，也不报错），或者还引用着改名、删掉的列。`AiaoRx.connect()` 在完整引导里调用一次：
+   * 排在应用迁移、缺表补建与 {@link AiaoRxAdapterLocalBase.checkEntityConstraints} 之后，引导指纹命中时不调用。
+   *
+   * 可写检出位的表集不归这里：实体结构一变，挂上检出位时整套表连同触发器按新结构重建。
+   *
+   * 缺席是契约允许的形态（与 {@link AiaoRxAdapterLocalBase.reconcileEntityIndexes} 一致）：不用触发器记变更日志的
+   * 适配器没有东西可重建。
+   */
+  rebuildChangeTriggers?(EntityTypes: EntityType[]): Promise<void>;
+
+  /**
    * 读一页实体表的存储形态（只读检出位建快照，US-313）。
    *
    * @param executor - 主库上一个事务的执行器；一份快照的全部页从同一个事务读出，彼此一致

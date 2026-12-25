@@ -128,6 +128,7 @@ import {
 } from './table-name-resolver.js';
 import { check_entity_constraints_sqlite } from './table/check-entity-constraints.js';
 import { create_tables_sql } from './table/create_tables_sql.js';
+import { entities_with_all_columns } from './table/entities-with-all-columns.js';
 import { remove_all_triggers_sql } from './table/remove_trigger_sql.js';
 import { generate_table_set_trigger_sql, generate_table_trigger_sql } from './table/trigger_sql.js';
 import { SqliteTransactionExecutor } from './transaction/SqliteTransactionExecutor.js';
@@ -877,6 +878,29 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
         ),
       false
     );
+  }
+
+  /**
+   * 按实体现在的结构重建主表集的变更触发器（契约见 {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers}）。
+   *
+   * @remarks
+   * 记日志的事务首尾本来就重挂触发器，但单条保存不开那种事务：迁移改完表之后只有单条保存的话，一直用着旧触发器。
+   */
+  override async rebuildChangeTriggers(EntityTypes: EntityType[]): Promise<void> {
+    await this.bootstrapTransaction(async executor => {
+      const logged = EntityTypes.filter(EntityType => getEntityMetadata(EntityType).log !== false);
+      const ready = await entities_with_all_columns(executor, WorktreeTableSet.MAIN, logged);
+      if (ready.length === 0) return;
+      const branchId = await readActiveBranchIdOrMain(executor);
+      const triggers = ready.map(EntityType =>
+        generate_table_trigger_sql(getEntityMetadata(EntityType), {
+          branchId,
+          tableSet: WorktreeTableSet.MAIN,
+          resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
+        })
+      );
+      await executor.execute(triggers.join('\n'));
+    }, false);
   }
 
   public async disconnect() {
