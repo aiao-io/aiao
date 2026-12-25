@@ -18,8 +18,11 @@ interface MemoryChange {
   readonly entityId: string;
   readonly patch: MemoryRow | null;
   readonly inversePatch: MemoryRow | null;
+  readonly createdAt: Date;
   /** 撤销只改这一列（{@link MemoryBranchHistory.revert}），所以它不是只读的 */
   revertChangeId: number | null;
+  /** 推送被拒只改这一列（{@link MemoryBranchHistory.reject}） */
+  rejectedAt: Date | null;
 }
 
 /** 夹具里一条分支行用到的字段。 */
@@ -42,12 +45,19 @@ interface QueryOptions {
   readonly limit?: number;
 }
 
+/** 第几条变更写下的时刻：变更号越大越晚 */
+const timeAt = (changeId: number): Date => new Date(changeId * 1000);
+
 /** 只认本插件查询里出现过的几种运算符；`= null` 即「为空」。 */
 const matches = (row: Record<string, unknown>, rule: QueryRule): boolean => {
   const value = row[rule.field] ?? null;
   switch (rule.operator) {
     case '=':
       return value === rule.value;
+    case '!=':
+      return value !== rule.value;
+    case 'in':
+      return (rule.value as readonly unknown[]).includes(value);
     case '>':
       return (value as number) > (rule.value as number);
     case '>=':
@@ -126,9 +136,11 @@ export class MemoryBranchHistory {
     return this.#push(branchId, 'INSERT', entityId, { ...row }, null);
   }
 
-  update(branchId: string, entityId: string, patch: MemoryRow): number {
-    const current = this.stateOf(branchId).get(entityId);
-    if (!current) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，不能 UPDATE`);
+  /** @param seen - 改之前业务表里的值与重放出来的不同时给：拉下来的不进变更日志 */
+  update(branchId: string, entityId: string, patch: MemoryRow, seen: MemoryRow = {}): number {
+    const replayed = this.stateOf(branchId).get(entityId);
+    if (!replayed) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，不能 UPDATE`);
+    const current = { ...replayed, ...seen };
     const inversePatch = Object.fromEntries(Object.keys(patch).map(field => [field, current[field]]));
     return this.#push(branchId, 'UPDATE', entityId, { ...patch }, inversePatch);
   }
@@ -155,7 +167,24 @@ export class MemoryBranchHistory {
   }
 
   /**
-   * 重放出一条分支在某个变更点的真实数据。
+   * 推送被远端拒绝：只给原行打上 `rejectedAt` 标记，不产生新的变更行。
+   *
+   * @param changeIds - 被拒的变更
+   *
+   * @remarks
+   * 与推送一侧同一个语义：此前写下的变更都早于这一刻。本机的业务行对没对齐不在这里管，由用例自己的那张表表示。
+   */
+  reject(...changeIds: number[]): void {
+    const rejectedAt = timeAt(this.#nextChangeId - 0.5);
+    for (const changeId of changeIds) {
+      const change = this.#changes.find(candidate => candidate.id === changeId);
+      if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
+      change.rejectedAt = rejectedAt;
+    }
+  }
+
+  /**
+   * 重放出一条分支在某个变更点的真实数据；撤销了的、被拒的都不算。
    *
    * @param branchId - 分支
    * @param uptoChangeId - 只算到这条变更（含）；缺省为全部
@@ -170,7 +199,8 @@ export class MemoryBranchHistory {
         change.branchId === branchId &&
         change.id > (branch.fromChangeId ?? 0) &&
         change.id <= uptoChangeId &&
-        change.revertChangeId === null
+        change.revertChangeId === null &&
+        change.rejectedAt === null
     );
     for (const change of own) {
       if (change.type === 'INSERT') state.set(change.entityId, { ...change.patch });
@@ -223,7 +253,9 @@ export class MemoryBranchHistory {
       entityId,
       patch,
       inversePatch,
-      revertChangeId: null
+      createdAt: timeAt(id),
+      revertChangeId: null,
+      rejectedAt: null
     });
     return id;
   }

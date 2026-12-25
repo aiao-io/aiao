@@ -40,7 +40,7 @@ export const branch_not_found_error = (branchId: string): AiaoRxError =>
   new AiaoRxError(`Branch '${branchId}' not found`);
 
 /**
- * 读源分支分叉以来的有效变更：自有、未回滚、`id > fromChangeId`，按 id 升序。
+ * 读源分支分叉以来的有效变更：自有、未回滚、没被远端拒绝、`id > fromChangeId`，按 id 升序。
  *
  * @param changeRepository - 见 {@link BranchChangeReader}
  * @param sourceBranch - 源分支行
@@ -49,6 +49,8 @@ export const branch_not_found_error = (branchId: string): AiaoRxError =>
  *
  * @remarks
  * 合并与合并预览取的必须是同一批：预览多算或少算一条，`merged` 就对不上真实合并。
+ *
+ * 被拒的不搬：远端没收下的值，本机已经对齐成远端的样子，合进来就又成了一次新的修改，推给别的设备。
  *
  * 挂在可写检出位上合并时，源分支里不进影子表集的实体（QueryCache 同步的实体）落不进这套表：照写会改主检出位的表、
  * 记在主检出位的分支名下（US-314 B2.1），所以在这里一并滤掉，`merged` 也只数真正落下的。
@@ -66,6 +68,7 @@ export const find_source_changes = async (
       rules: [
         { field: 'branchId', operator: '=', value: sourceBranch.id },
         { field: 'revertChangeId', operator: '=', value: null },
+        { field: 'rejectedAt', operator: '=', value: null },
         ...(sourceBranch.fromChangeId != null ?
           [{ field: 'id' as const, operator: '>' as const, value: sourceBranch.fromChangeId }]
         : [])
