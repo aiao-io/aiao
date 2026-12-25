@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 183  |
+| ✅ Done        | 184  |
 | 🚧 In Progress | 1    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 18   |
+| 📝 Backlog     | 17   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 205  |
 
@@ -175,7 +175,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - ✅ [US-526 模型驱动数据工作台：预置 schema 的录入 / 编辑 / 筛选闭环](stories/domain/US-526-admin-workbench.md)
 - ✅ [US-527 工作台备份恢复闭环：失败语义与数据保留](stories/domain/US-527-admin-backup-restore.md)
-- ⬜ [US-528 独立消费接入示例与接入成本记录](stories/domain/US-528-admin-consumer-example.md)
+- ✅ [US-528 独立消费接入示例与接入成本记录](stories/domain/US-528-admin-consumer-example.md)
 - ✅ [US-529 实体列表视图配置：字段显隐、多字段排序与分组](stories/domain/US-529-entity-list-view-settings.md)
 - ✅ [US-530 后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置](stories/domain/US-530-admin-shell-preferences-appearance.md)
 - ✅ [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](stories/domain/US-531-admin-shell-layout-tabbar.md)
