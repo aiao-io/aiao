@@ -236,7 +236,7 @@ function incomingSection(tab: HistoryTab): HTMLElement {
   const node = element('section', '', 'flex min-w-0 flex-col border-b border-base-300');
   node.dataset['testid'] = 'my-changes-incoming';
   const header = element('div', '', 'flex min-w-0 flex-wrap items-center gap-2 bg-base-200/60 px-3 py-2');
-  const title = element('h3', '', 'flex items-center gap-2 text-xs font-semibold');
+  const title = element('h2', '', 'flex items-center gap-2 text-xs font-semibold');
   title.append(icon('cloud-download', 'size-3.5'), element('span', '待拉取的版本'));
   if (sync.pullable) {
     const count = element('span', String(sync.pullable), 'badge badge-primary badge-xs', true);
@@ -267,7 +267,7 @@ function incomingGroup(tab: HistoryTab, group: IncomingGroup): HTMLElement {
   node.setAttribute('role', 'group');
   node.setAttribute('aria-label', heading);
   node.dataset['group'] = group.kind;
-  node.append(element('div', heading, 'px-3 pt-1 text-[11px] font-medium text-base-content/60', true));
+  node.append(element('div', heading, 'px-3 pt-1 text-[11px] font-medium text-base-content/70', true));
   const list = element('ul', '', 'flex min-w-0 flex-col');
   list.append(...entries.map(entry => incomingRow(tab, entry, group.kind)));
   node.append(list);
@@ -492,7 +492,6 @@ function versionDetail(tab: HistoryTab, entry: Entry): HistoryDetail {
   const node = element('section', '', '@container flex min-h-0 min-w-0 flex-1 flex-col');
   node.dataset['testid'] = 'history-detail';
   node.dataset['versionId'] = entry.id;
-  node.setAttribute('aria-label', tx('版本详情'));
   const content = contentOf(tab.source, entry.id);
   const body = detailBody(tab, entry, content);
   node.append(detailHeader(tab, entry, content), body.element);
@@ -502,7 +501,7 @@ function versionDetail(tab: HistoryTab, entry: Entry): HistoryDetail {
 /** 版本头（照 GitHub Desktop 的提交详情头）：说明、人物与时间、版本标识与复制、来自哪条分支、改了几条记录，以及动作。 */
 function detailHeader(tab: HistoryTab, entry: Entry, content: CommitContent | undefined): HTMLElement {
   const header = element('header', '', 'flex min-w-0 flex-col gap-2 border-b border-base-300 px-4 py-3');
-  const heading = element('h3', '', 'flex min-w-0 items-start gap-2 text-base font-semibold');
+  const heading = element('h2', '', 'flex min-w-0 items-start gap-2 text-base font-semibold');
   if (entry.label.merged) heading.append(icon('git-merge', 'mt-1 size-4 shrink-0 text-[#8957e5]'));
   const title = versionTitle(entry.label);
   title.classList.add('min-w-0', 'break-all');
@@ -535,7 +534,7 @@ function detailHeader(tab: HistoryTab, entry: Entry, content: CommitContent | un
     meta.append(mark);
   }
   if (!tab.timeline.loading && !tab.timeline.earlier && tab.incomingRead && !tab.timeline.entries.has(entry.id)) {
-    const outside = element('span', '这个版本不在当前分支的历史里', 'text-base-content/60');
+    const outside = element('span', '这个版本不在当前分支的历史里', 'text-base-content/70');
     outside.dataset['testid'] = 'history-outside';
     meta.append(outside);
   }

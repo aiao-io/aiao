@@ -171,4 +171,4 @@ Admin 模板通用能力：
 
 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 那一轮只以 React 端验收的 AC，已按 [D-40](decisions.md#d-40恢复三端放行) 第 1 项在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例，三端通过、三端比对（ADMIN-US-225 AC#7）通过，没有缺口，逐条见[验收台账](verification-report.md#三端补验d-40)。之后改协作包、三端宿主或全栈用例的 PR 按 D-40 第 2 项以 CI 三端分片与三端比对放行。ADMIN-US-242 AC#6 的夹具三端都有（`apps/<端>/src/e2e-fixture/` 加各端的 `build-e2e`），全栈入口托管三端的用例构建。
 
-剩下的只是文字：`e2e/shell/` 里部分用例的标题与注释仍写「按 D-30 只在 React 上验收」（如 `terms-walkthrough.spec.ts`、`team-branches.spec.ts`、`schema-rollout.spec.ts`、`space-access-declaration.spec.ts`），与现在的放行口径不符，随之后改这些文件的 PR 去掉；标题是三端比对的用例键，三端一起换，不影响比对。
+`e2e/shell/` 的用例标题与注释已去掉「按 D-30 只在 React 上验收」；故事里按 D-30 写下的证据照 D-40 第 1 项原样保留。

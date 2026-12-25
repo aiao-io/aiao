@@ -40,8 +40,7 @@ import {
 } from '../support/index.js';
 
 /**
- * 实体接入工作台（ADMIN-US-246）的三端用例：三个 Playwright 项目跑同一份文件（AC#9），中文与英文各一遍。按 D-30 本轮只在 React
- * （`react`、`react-en`）上验收。
+ * 实体接入工作台（ADMIN-US-246）的三端用例：三个 Playwright 项目跑同一份文件（AC#9），中文与英文各一遍。
  *
  * 数据模式比对（AC#6、AC#7）依赖的 testid：工作台布局的常驻说明条 `workbench-schema-notice`（`data-direction` 为 `app-newer` 或
  * `app-older`），旧标签页的刷新提示 `schema-reload-prompt`；同步按钮 `sync-action`；
@@ -154,7 +153,7 @@ const schemaNotice = (page: Page) => page.getByTestId('workbench-schema-notice')
 const addButton = (page: Page) => editor(page).getByRole('button', { name: t('+ 新增'), exact: true });
 
 test(
-  '应用比工作台新：实体页只能浏览、常驻说明写明原因，推送保留并读出「等部署方升级工作台」；离线重开不变；部署方登记之后不刷新即恢复写入口（AC#6，按 D-30 只在 React 上验收）',
+  '应用比工作台新：实体页只能浏览、常驻说明写明原因，推送保留并读出「等部署方升级工作台」；离线重开不变；部署方登记之后不刷新即恢复写入口（AC#6）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request, 0, 'review', 'older');
@@ -194,7 +193,7 @@ test(
 );
 
 test(
-  '应用比工作台旧：拉取与检查更新停用并读出「应用有更新，刷新页面后可用」，推送照常，本机修改与 ↑N 不变；同一浏览器的另一个标签页不刷新即出现同样的说明（AC#7，按 D-30 只在 React 上验收）',
+  '应用比工作台旧：拉取与检查更新停用并读出「应用有更新，刷新页面后可用」，推送照常，本机修改与 ↑N 不变；同一浏览器的另一个标签页不刷新即出现同样的说明（AC#7）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request);
@@ -229,7 +228,7 @@ test(
 );
 
 test(
-  '旧标签页的刷新提示：同一浏览器的另一个标签页载入了内置编号更高的应用，本页不刷新即出现提示（AC#7，按 D-30 只在 React 上验收）',
+  '旧标签页的刷新提示：同一浏览器的另一个标签页载入了内置编号更高的应用，本页不刷新即出现提示（AC#7）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request);
@@ -251,7 +250,7 @@ test(
 );
 
 test(
-  'planning 的项目名受数据模式的唯一约束：两条分支各建一个同名项目，先合并的进入主干，后送审的那条在合并预览里被唯一检查拦下并定位到记录与字段（AC#8，按 D-30 只在 React 上验收）',
+  'planning 的项目名受数据模式的唯一约束：两条分支各建一个同名项目，先合并的进入主干，后送审的那条在合并预览里被唯一检查拦下并定位到记录与字段（AC#8）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     const fixture = await roleFixture(page.request, 0, 'none');
@@ -285,7 +284,7 @@ test(
   }
 );
 
-test('绕过界面登记数据模式：只读成员与管理员各发一次部署清单本身、管理员再发一份编号更高的不同清单，三次都被服务端拒绝并写明数据模式只由部署登记；工作台的数据模式与进行中变更请求的合并预览都不变（AC#5，按 D-30 只在 React 上验收）', async ({
+test('绕过界面登记数据模式：只读成员与管理员各发一次部署清单本身、管理员再发一份编号更高的不同清单，三次都被服务端拒绝并写明数据模式只由部署登记；工作台的数据模式与进行中变更请求的合并预览都不变（AC#5）', async ({
   page,
   browser,
   baseURL
@@ -356,7 +355,7 @@ test('绕过界面登记数据模式：只读成员与管理员各发一次部�
 });
 
 test(
-  '升级前就有 2 条未推送修改的设备载入新应用（AC#6 的前置）：应用比工作台新，只能浏览，2 条修改仍在并计入 ↑N，推送读出「等部署方升级工作台」；离线重开不变；部署方登记之后不刷新即恢复写入口与推送，↑N 仍是 2（按 D-30 只在 React 上验收）',
+  '升级前就有 2 条未推送修改的设备载入新应用（AC#6 的前置）：应用比工作台新，只能浏览，2 条修改仍在并计入 ↑N，推送读出「等部署方升级工作台」；离线重开不变；部署方登记之后不刷新即恢复写入口与推送，↑N 仍是 2',
   bilingual,
   async ({ page }) => {
     test.slow();
@@ -403,7 +402,7 @@ test(
 );
 
 test(
-  '旧应用的页面在工作台登记新数据模式后拉取停用，刷新载入新应用再拉取（AC#7 的刷新一段、AC#8 的升级前已有本机副本的设备）：含新实体的主干版本落地、新实体的记录出现在列表里，未推送的修改仍在原分支上（按 D-30 只在 React 上验收）',
+  '旧应用的页面在工作台登记新数据模式后拉取停用，刷新载入新应用再拉取（AC#7 的刷新一段、AC#8 的升级前已有本机副本的设备）：含新实体的主干版本落地、新实体的记录出现在列表里，未推送的修改仍在原分支上',
   bilingual,
   async ({ page }) => {
     test.slow();

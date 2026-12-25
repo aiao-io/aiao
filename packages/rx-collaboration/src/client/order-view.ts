@@ -27,7 +27,7 @@ import {
 import { orderWords } from '../glossary.js';
 import { CollaborationError, permissions } from '../model.js';
 import { spaceFeatureState } from '../space-features.js';
-import { alert, button, element, workbenchToasts } from './elements.js';
+import { alert, button, element, showToned, toned, workbenchToasts } from './elements.js';
 import { icon, type IconName } from './icons.js';
 import {
   OrderBook,
@@ -135,38 +135,6 @@ const transitionButtons: readonly { type: OrderTransition; label: string; testid
 ];
 
 const money = (value: number): string => value.toFixed(2);
-
-/** 说明的语气：装饰图标与它的颜色（类名写全，样式扫描才认得）。 */
-const tones = {
-  info: { icon: 'info', color: 'text-info' },
-  warning: { icon: 'triangle-alert', color: 'text-warning' },
-  error: { icon: 'circle-alert', color: 'text-error' }
-} as const satisfies Record<string, { icon: IconName; color: string }>;
-
-/** 语气图标：装饰，对辅助技术隐藏（含义由旁边的文字给出）。 */
-const toneIcon = (tone: keyof typeof tones): SVGSVGElement =>
-  icon(tones[tone].icon, `mt-0.5 size-3.5 ${tones[tone].color}`);
-
-/**
- * 带语气的一句说明（推送停用的原因、结果待确认、待拉取、用户订单的备注提示）：文字保持正文颜色，语气只体现在前面的装饰图标上——语气色
- * 写字在浅色主题的白底上对比度不够（同 {@link alert} 的约定，ADMIN-US-284 AC#16、ADMIN-US-287 AC#13）。
- *
- * @param tag - 标签
- * @param text - 已翻译的文字
- * @param tone - 语气
- * @param className - 版面（图标与文字并排）
- * @returns 元素
- */
-function toned<K extends 'p' | 'span'>(
-  tag: K,
-  text: string,
-  tone: keyof typeof tones,
-  className: string
-): HTMLElementTagNameMap[K] {
-  const node = element(tag, text, className, true);
-  node.prepend(toneIcon(tone));
-  return node;
-}
 
 /** 工作台副本的授权快照的指纹：变了才算授权变了。 */
 const accessKey = (access: OrderPageWorkbench['access']): string =>
@@ -402,12 +370,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     hint.id = 'orders-direct-hint';
     hint.dataset['testid'] = 'orders-direct-hint';
     const reasons = [pushBlocked, offline ? '需要联网才能拉取订单' : null].filter(Boolean) as string[];
-    const blocked = toned(
-      'p',
-      reasons.map(reason => tx(reason)).join(tx('；')),
-      'warning',
-      'flex items-start gap-1.5 text-sm'
-    );
+    const blocked = toned('p', reasons.map(reason => tx(reason)).join(tx('；')), 'warning', 'text-sm');
     blocked.dataset['testid'] = 'orders-push-blocked';
     blocked.hidden = !reasons.length;
     blocked.id = 'orders-push-blocked';
@@ -610,7 +573,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     current.dataset['testid'] = 'orders-detail-note';
     block.append(current);
     if (order.source === 'customer') {
-      const hint = toned('p', tx('处理备注对下单用户可见'), 'warning', 'flex items-start gap-1.5 text-xs');
+      const hint = toned('p', tx('处理备注对下单用户可见'), 'warning', 'text-xs');
       hint.dataset['testid'] = 'orders-note-hint';
       block.append(hint);
     }
@@ -1013,7 +976,7 @@ function orderForm(form: OrderFormContent, save: (draft: OrderDraft) => Promise<
   error.dataset['testid'] = 'orders-form-error';
   error.setAttribute('role', 'alert');
   // 格式错误同样保持正文颜色，语气只给装饰图标
-  const showError = (message: string) => error.replaceChildren(toneIcon('error'), message);
+  const showError = (message: string) => showToned(error, 'error', message);
   const addRow = (item?: { id?: string; name: string; unitPrice: number; quantity: number }) => {
     const node = element('fieldset', '', 'grid grid-cols-[1fr_6rem_5rem_auto] items-end gap-2');
     node.dataset['testid'] = 'orders-form-item';

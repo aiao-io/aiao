@@ -282,6 +282,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   useTranslation(options.translate);
   const { workbench, controller, embedded } = options;
   if (!embedded) followGotoPush(controller);
+  /** 区块标题的级别：页面上接在外壳的一级标题之下，弹窗里接在对话框的二级标题之下。 */
+  const sectionHeading = embedded ? 'h3' : 'h2';
   const id = `my-changes-${++pageSequence}`;
   const view: PageView = {
     tab: embedded ? 'changes' : (options.tab ?? myChangesTabOf(routerPath(window.location.pathname))),
@@ -417,7 +419,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     const node = element('section', '', 'flex flex-col gap-2 border-t border-base-300 bg-warning/5 px-4 py-3');
     node.dataset['testid'] = 'my-changes-attention';
     node.setAttribute('aria-labelledby', `${id}-attention`);
-    const title = element('h3', '', 'flex items-center gap-2 text-xs font-semibold');
+    const title = element('h2', '', 'flex items-center gap-2 text-xs font-semibold');
     title.id = `${id}-attention`;
     const count = element(
       'span',
@@ -1129,7 +1131,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     return card;
   };
   const recordHeading = (row: PendingRow, schema: SchemaManifest | undefined): HTMLElement => {
-    const heading = element('h3', '', 'min-w-0 text-sm font-semibold');
+    const heading = element(sectionHeading, '', 'min-w-0 text-sm font-semibold');
     const name = recordName(row, schema);
     if (row.operation === 'delete' || row.operation === 'insert-delete') {
       heading.append(userElement('span', name, 'break-all'));
@@ -1167,14 +1169,12 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       'flex flex-col gap-2 border-b border-warning/60 bg-warning/5 px-3 py-2 text-xs'
     );
     node.dataset['testid'] = 'my-changes-unfinished';
-    node.append(element('h3', '上次未完成上传的版本', 'font-semibold'));
+    node.append(element(sectionHeading, '上次未完成上传的版本', 'font-semibold'));
     const list = element('ul', '', 'flex flex-col gap-1');
     list.append(...versions.map(unfinishedItem));
     node.append(list);
     if (controller.uploadExpired())
-      node.append(
-        element('p', '上次的推送已超过自动重试期限，请先核对云端版本；重试即按原请求再发一次', 'text-warning-content')
-      );
+      node.append(element('p', '上次的推送已超过自动重试期限，请先核对云端版本；重试即按原请求再发一次'));
     node.append(
       guardedRow(
         { text: '重试', testid: 'my-changes-retry', icon: 'refresh-cw', reasonId: `${id}-retry-reason` },

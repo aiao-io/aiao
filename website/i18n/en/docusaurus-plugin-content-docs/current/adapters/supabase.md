@@ -51,6 +51,8 @@ The cursor is only valid within one database: after the database is torn down an
 So the remote also carries an identity value: the `id` of the single-row table `rx_backend`, read through `rx_backend_id()` (the adapter's `backendId()`).
 Rebuilding the database rebuilds this table and generates a new value; `TRUNCATE rx_change` rotates it via the trigger `rx_change_rotate_backend_id`.
 The sync plugin `@aiao/rx-plugin-sync` stores it together with the cursor, and on mismatch stops syncing and reports `RemoteBackendMismatchError`; see [Sync strategy](../collaboration/sync.md#remote-reset).
+Batch reads (`rx_sync_exchange`) and pushes (`p_backend_id` of `rx_mutations`) carry the locally bound identity in the request and compare it there. When the server declares `bucketExchange` and `pushBackendCheck` in `rx_server_protocol()`, per-repository pulls, a `pull()` without a repository filter and per-repository pushes no longer call `rx_backend_id()` separately at the start.
+When the server also declares `mutationsReconcile`, a conditional push (`pushRepository(…, { conditional: true })`) calls `rx_mutations_reconcile` instead: it writes only if no other client changed the remote after the local cursor, and reads back the part needed for reconciling in the same transaction; see [Write and read back](#write-and-read-back-rx_mutations_reconcile).
 
 ### QueryCache mode
 
@@ -59,6 +61,447 @@ The sync plugin `@aiao/rx-plugin-sync` stores it together with the cursor, and o
 Under this strategy Supabase is the single source of truth: writes go through `create` / `update` / `delete` straight to the remote, and only on success is the local cache updated;
 the local side **records no `AiaoRxChange`**, so there is no push phase and no undo/redo or conflict resolution. Rows deleted on the remote are cleared locally on the next
 sync of that `where`. Configuration and call surface: [Sync strategy · QueryCache quick start](../collaboration/sync.md#querycache-quick-start).
+
+## Syncing by authorized buckets
+
+US-033 splits authorization and entity filtering into two layers. The database generates `rx_bucket` on a business table, which decides the authorization bucket a row belongs to. `rx_caller_buckets()` decides which buckets the current caller can read. The entity's `remote.filter()` can only narrow the range further inside those buckets.
+
+### Declare the bucket on the business table
+
+Add a generated column to the business table. The application defines the expression. Clients can only write the business columns that take part in it and cannot set `rx_bucket` directly.
+
+```sql
+CREATE TABLE public.documents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  visibility text NOT NULL,
+  "tenantId" uuid,
+  title text NOT NULL,
+  "createdAt" timestamptz(3) DEFAULT now(),
+  "updatedAt" timestamptz(3) DEFAULT now(),
+  "createdBy" text,
+  "updatedBy" text,
+  rx_bucket text GENERATED ALWAYS AS (
+    CASE
+      WHEN visibility = 'public' THEN 'public'
+      WHEN "tenantId" IS NOT NULL THEN 'tenant:' || "tenantId"::text
+      ELSE 'private:unassigned'
+    END
+  ) STORED
+);
+
+SELECT public.rx_enable_sync_for_table('documents', 'public', 'Document');
+CREATE INDEX documents_rx_bucket_id ON public.documents (rx_bucket, id);
+```
+
+**Remote column names are the property names.** Quote camel-case names; the same goes for foreign key columns (such as `"parentId"`). `columnName` on a property or relation only sets the column name in the local database: pushes, queries and filters address remote columns by property name. If the property is `tenantId` but the remote column was created as `tenant_id`, an insert raises no error and its receipt says it was applied, but the column stays empty (when a write policy checks that column, the whole row is rejected with `42501` instead). Changing that column fails the whole push with `column "tenantId" not found`. The primary key column must be named `id`, and the entity's `id` property must not declare another `columnName`, because it is the exception to the rule above: pushes always use the `id` column, but direct queries, tree queries, QueryCache, single-entity writes and deletes, and the reads by id that sync makes look for the remote primary key under that `columnName`. `saveMany` and `mutations` throw `SupabaseConfigError` for such an entity. Entities that extend `EntityBase` also need the four columns `"createdAt"`, `"updatedAt"`, `"createdBy"` and `"updatedBy"`.
+
+Direct writes, `rx_mutations` and the trigger all record a change in its bucket. When a row moves from `public` to a tenant bucket, the log of the old bucket gets a delete and the log of the new bucket gets an insert, and neither entry stores row content. A client that can read the new bucket gets the current row from the business table when it pulls. The side that lost access only receives the removal and never gets the new content from the log.
+
+### Configure caller buckets
+
+The built-in implementation returns:
+
+- `['public']` for `anon`.
+- `['public', 'user:<auth.uid()>']` for `authenticated` with a user identity.
+- Tenant buckets are up to the application, which adds them from its membership data, for example `tenant:<tenant_id>`.
+
+Put the membership check into a `SECURITY DEFINER` function with a fixed `search_path`. The membership table needs at least a composite index on `(user_id, tenant_id)`. In policies, wrap `auth.uid()` as `(SELECT auth.uid())` so that PostgreSQL can evaluate it once per statement.
+
+```sql
+CREATE SCHEMA IF NOT EXISTS app;
+
+CREATE TABLE app.tenant_members (
+  user_id uuid NOT NULL,
+  tenant_id uuid NOT NULL,
+  PRIMARY KEY (user_id, tenant_id)
+);
+
+CREATE INDEX tenant_members_user_tenant_idx
+  ON app.tenant_members (user_id, tenant_id);
+
+CREATE FUNCTION app.caller_tenant_ids()
+RETURNS SETOF uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, app, public
+AS $$
+  SELECT tenant_id
+  FROM app.tenant_members
+  WHERE user_id = (SELECT auth.uid())
+$$;
+
+REVOKE ALL ON FUNCTION app.caller_tenant_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.caller_tenant_ids() TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.rx_caller_buckets()
+RETURNS text[]
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, public, app, pg_temp
+AS $$
+  SELECT CASE
+    WHEN auth.uid() IS NULL THEN ARRAY['public']::text[]
+    ELSE ARRAY['public', 'user:' || auth.uid()::text]
+      || COALESCE(
+        ARRAY(
+          SELECT 'tenant:' || tenant_id::text
+          FROM app.caller_tenant_ids()
+        ),
+        ARRAY[]::text[]
+      )
+  END
+$$;
+```
+
+The production permission script limits the SELECT policy of `rx_change` to `bucket = ANY((SELECT public.rx_caller_buckets())::text[])` and keeps the old unbucketed log readable by `authenticated`. The business tables need a matching SELECT policy too. Write the same bucket condition into it and do not rely on the RLS of the log table alone.
+
+```sql
+ALTER TABLE public.documents ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY documents_select_by_bucket
+ON public.documents
+FOR SELECT
+USING (rx_bucket = ANY((SELECT public.rx_caller_buckets())::text[]));
+```
+
+Do not leave out `::text[]`. PostgreSQL reads the double parentheses of `ANY((SELECT ...))` as a subquery and compares `text` with `text[]` row by row, so creating the policy fails with `operator does not exist: text = text[]`. With the cast, the whole thing is an array expression, and the caller buckets are evaluated once per statement.
+
+The owner of the `SECURITY DEFINER` membership function must be able to read the membership table. Do not grant the membership table to client roles, and do not use a `search_path` in the function that a client role can override. When membership changes without any write to the business table, the next sync round follows the new caller buckets and adds or removes the whole tenant bucket.
+
+Running `02-rx-sync-functions.sql` again resets `rx_caller_buckets()` to the platform default (only `public` and `user:<auth.uid()>`), and every upgrade command includes that step. Until your override is back, pulls, business-table RLS and realtime channels only know the two default buckets: clients treat the tenant buckets as revoked, delete their local rows, and pull everything again once the override returns, all without an error. So when you upgrade, put your override into the same transaction, before the production permission script.
+
+### Use entity filters inside authorized buckets
+
+`remote.filter()` is still the `RuleGroup` of `SyncType.Filter`. The Supabase adapter first pulls by caller buckets, then applies the filter to the snapshot and the increments inside each authorized bucket. A client that widens its filter cannot go beyond what `rx_caller_buckets()` authorizes.
+
+```ts
+@Entity({
+  name: 'Document',
+  tableName: 'documents',
+  sync: {
+    type: SyncType.Filter,
+    local: { adapter: 'wa-sqlite' },
+    remote: {
+      adapter: 'supabase',
+      filter: () => ({
+        combinator: 'and',
+        rules: [{ field: 'visibility', operator: '!=', value: 'archived' }]
+      })
+    }
+  }
+})
+export class Document extends EntityBase {}
+```
+
+Each combination of bucket, entity, branch and filter fingerprint has its own progress. When a filter is widened, the new fingerprint takes a fresh snapshot of every authorized bucket, so rows that are older than the current log cursor but only match now are pulled as well. When a filter is narrowed, the data of the old fingerprint is cleaned up after every bucket of the new fingerprint has been pulled. A change that moves a row out of the filter produces a local delete. Local changes that have not been pushed yet are kept, so offline writes are not mistaken for stale remote data.
+
+A failure in one bucket does not roll back the progress of the others. The failed bucket keeps its own snapshot point and cursor, and the next pull continues from there. When access to a bucket is revoked, its synced rows and its progress record are deleted locally.
+
+### Write bucketed entities locally
+
+Bucketed entities can be created, updated and deleted locally like any other entity (US-034). A write leaves a change with `patch` / `inversePatch`, works offline, and can be undone and redone with `rx.versionManager.history(Entity)` until it is pushed. The push goes through `rx_mutations` and needs no extra protocol:
+
+- The server computes the bucket from the row after the write. An `rx_bucket` in the payload is ignored (it is a generated column, and a push does not write it), and the bucketed log carries no row content. The full before and after snapshots of every change are in the [remote change history](#remote-change-history), which is only open to members who can edit the row.
+- When a row changes bucket (for example from public to tenant-internal), the old bucket gets a removal without content and the new bucket gets a write. A client that can only read the old bucket deletes the row on its next sync.
+- The RLS of the business table decides whether a write is allowed. A rejected change is aligned to the remote row locally, and the rejected list is in `lastRejections` of `rx.syncState` (see [Rejected pushes](../plugins/rx-plugin-sync/README.md#rejected-pushes)). When a caller is removed from a bucket, the local cleanup skips rows that have not been pushed; their later push is rejected and they are aligned in the same way.
+- A successful push clears the undo history, and pushed changes can no longer be undone. The history is also cleared after a pull rewrites local data. Changes that have not been pushed still wait to be pushed.
+- Conflicts with remote changes use the conflict resolution of pulls (by default LWW on the edit time).
+
+The short forms of entity write permissions (`'both'` / `'system'`) are static metadata and cannot tell identities apart. To check by identity locally, declare a scope and the required permissions on the entity ([Check member permissions locally](#check-member-permissions-locally)). Without that declaration, the application disables the write entry points for identities that must not write (for example an anon visitor who only reads public data). Even if such a visitor writes locally, the change cannot be pushed, because anon cannot call the push. To tell admins from staff in one tenant, see [Configure member permissions](#configure-member-permissions).
+
+### Configure member permissions
+
+Caller buckets only decide which buckets a caller can read. To tell admins from staff in one tenant (staff can sync and browse all data of their tenant, but cannot create, update or delete it and cannot see the remote change history), decide on the write side by member permissions (US-234). Only the server's RLS decides. The grants a client reads are only for failing fast locally and for the write entry points in the UI ([Check member permissions locally](#check-member-permissions-locally)).
+
+`rx_caller_grants()` says which permissions the caller has in each scope, one row per scope:
+
+| Column        | Type     | Meaning                                                              |
+| ------------- | -------- | -------------------------------------------------------------------- |
+| `scope`       | `text`   | the scope key, such as `user:<auth.uid()>` or `tenant:<tenant id>`   |
+| `permissions` | `text[]` | the caller's permissions in this scope, such as `{read,edit,manage}` |
+
+The platform default (`04-rx-utils-functions.sql`) returns no rows for anon. A signed-in user only gets their own `user:<auth.uid()>` with `read` and `edit`, which matches the platform default of the history check, `rx_caller_can_edit_default` (for bucketed entities it only accepts the caller's own user bucket). Permission names belong to the deployment. The reference implementation uses the six names of epic-015: `read`, `edit` (create, update, delete), `comment`, `review`, `merge` and `manage` (change member permissions). An admin has `read + edit + manage`, and staff have `read`.
+
+`rx_caller_scopes(p_permission)` returns every scope key on which the caller has a permission, sorted by key. Both the write policies and the history check read `rx_caller_grants()` through it, so they use the same result the client reads. Both functions are granted to `anon` and `authenticated`; anon gets an empty result.
+
+Override `rx_caller_grants()` to read your own membership table (keep the signature and the result columns), in the same way as you [configure caller buckets](#configure-caller-buckets). Continuing with `app.tenant_members` from above:
+
+```sql
+ALTER TABLE app.tenant_members
+  ADD COLUMN permissions text[] NOT NULL DEFAULT ARRAY['read']::text[]
+  CHECK (
+    permissions <@ ARRAY['read', 'edit', 'comment', 'review', 'merge', 'manage']::text[]
+    AND 'read' = ANY(permissions)
+  );
+
+CREATE OR REPLACE FUNCTION public.rx_caller_grants()
+RETURNS TABLE (scope text, permissions text[])
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT 'user:' || auth.uid()::text, ARRAY['read', 'edit']::text[]
+  WHERE auth.uid() IS NOT NULL
+  UNION ALL
+  SELECT 'tenant:' || member.tenant_id::text, member.permissions
+  FROM app.tenant_members AS member
+  WHERE member.user_id = auth.uid()
+  ORDER BY 1
+$$;
+```
+
+The membership table is not granted to clients. The override reads it as `SECURITY DEFINER` and only takes the caller's own rows by `auth.uid()`. Use the same condition in the write policies and in the history check. All three write policies of the business table test `edit`:
+
+```sql
+CREATE POLICY documents_insert ON public.documents
+  FOR INSERT TO authenticated
+  WITH CHECK (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+
+CREATE POLICY documents_update ON public.documents
+  FOR UPDATE TO authenticated
+  USING (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]))
+  WITH CHECK (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+
+CREATE POLICY documents_delete ON public.documents
+  FOR DELETE TO authenticated
+  USING (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+
+CREATE OR REPLACE FUNCTION public.rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT CASE
+    WHEN p_namespace = 'public' AND p_entity = 'Document' THEN
+      ('tenant:' || (p_row->>'tenantId')) = ANY(public.rx_caller_scopes('edit'))
+    ELSE public.rx_caller_can_edit_default(p_namespace, p_entity, p_row)
+  END
+$$;
+```
+
+As with caller buckets, `(SELECT …)::text[]` evaluates the member permissions once per statement instead of querying the membership table for every row. The read policy does not change: staff are still members, `rx_caller_buckets()` still returns their tenant bucket, and the data of their tenant keeps syncing.
+
+The platform's reference implementation of the membership table, the grants function and the member commands is [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md) (US-239). The `sql/` it ships contains:
+
+- the team membership table (six permissions) and the `rx_caller_grants()` / `rx_caller_scopes()` derived from it. `rx_caller_grants()` is `SECURITY DEFINER` and returns nothing until the caller's email is verified; after that it returns `team:<team>` for each team where the caller is an active member with `read`, plus the caller's own `user:<uid>`. `rx_caller_scopes()` is `SECURITY INVOKER` and only reads that result. The membership table is not granted to clients;
+- the member commands: nobody can grant more than they have, and a team always keeps at least one member who holds the permission set configured by the deployer (by default just `manage`);
+- invitations, bound to a verified email and usable once. The deployer can limit the grantable permissions to a few sets, and members with `manage` can read the invitation list (US-341);
+- a private channel authorized per team.
+
+The membership table, the grants function, the member commands and the invitations are generated from the templates in [`@aiao/supabase-sql`](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md). Generate your own membership table from the same templates; the scope key prefix follows the template's `scope` parameter (the demo below is generated for `tenant:<tenant>`).
+
+The same package also covers team data on the server:
+
+- **Commit-graph exchange** (US-321): commits and refs are stored on the server per team × app, uploaded through a command entry, downloaded page by page through a read-only function, and connected directly to working-tree export and import.
+- **Changes through pull requests only** (US-322): once a workbench registers its entities, their shared data changes only through data pull requests. The server builds immutable merge candidates (a three-way field merge, checked against the schema manifest), aggregates the reviews, and merges atomically through the same command entry. The approval stages of a merge policy carry an id and prerequisites (`after`): stages without prerequisites are reviewed in parallel, a stage needs at most 100 approvals, and a designated reviewer must hold `review` when the policy is set. Older policies without ids and prerequisites are read as a sequence, and stages with ids may share a name (US-337). Pull request titles, review reasons and stage names take up to 10,000 characters.
+- **Squash merge** per workbench (US-336): the trunk only gets single-parent versions that carry the candidate reference and is downloaded page by page in mainline sequence, `TeamCommitSync` lands the merged local branch on pull, and the source branch is final after the merge. Two-parent merges stay the default.
+- **Composite commands** (US-338): submit for review, one-step merge (direct mode only), approve and merge, auto-merge (the last approval merges as the member who enabled it, in the same review transaction), and a one-step transition to a target state (reopen, edit the title and description, switch to draft or in review, generate the candidate, or close, in that order as needed). Each is one server command in one all-or-nothing transaction.
+- **Preview lifecycle** inside platform transactions (US-339): after the trunk moves, a reviewer who only holds `review` can refresh an outdated candidate; refreshing a current one is refused, and the later of two concurrent refreshes gets `conflict`. With `regenerateOnPush` on the command entry, an upload regenerates the candidate of the pull request under review in the same transaction, so earlier approvals expire and auto-merge turns off; uploads still do not lock the team row and queue with merges on the pull request row and the refs. A change request can still be dismissed on a closed, unmerged pull request. When a reviewer loses the right to review, their change request keeps blocking until someone dismisses it, unless the command entry sets `onlyActiveReviewersBlock`. Pull requests can have a description and can be created as drafts, which cannot be reviewed or merged. Creating and submitting accept a pull request id chosen by the client, and an id that was already used is refused with `state`. A pull request can be retargeted to a successor branch and keeps its id and review history. A candidate that changes more than 10,000 records is refused with `limit`, and a merge without changes with `empty`.
+- **Schemas registered by deployments only** (US-340): the deploy script calls `deployTeamSchema()` on a server connection. The actor is recorded as the deploy identity `deploy:<release>`, and running the same version with the same content again changes nothing. `previewTeamSchema()` is a dry run that writes nothing, and `deployOnlySchema` on the command entry refuses registration from every member session, admins included. Manifest fields also carry type, format, range and step rules, and typed unique fields are compared after normalization (the boolean `1` and `true`, or two notations of the same instant, are duplicates).
+- **Extension points inside the transaction** of the command entry (US-334): a product built on the platform hangs its own rules, such as branch ownership, extra merge blockers, excluded reviewers, notices and audit, as hooks that decide in the same transaction and under the same locks as the platform. Its tables share a connection with the platform through `pgTeamDatabase()`. When the app owns the transaction, platform commands run in it step by step through `pgTeamBoundDatabase()` (one savepoint per step, so a failed step leaves nothing behind and the outer transaction stays usable). The extension's `mergeMessage` can provide the message of the merge commit. See "服务端扩展点" in the package README.
+- **Realtime on the team channel** (US-343): a successful upload broadcasts `refs` with the ref name and without a team revision (uploads still do not lock the team row). Presence can carry fields the app registers in the plugin option `presenceFields`, such as the pull request being viewed and the current branch; an entry with unregistered fields or over-long values is dropped as a whole. The command-entry role `rx_team_commands` can send the app's own event kinds through `teamEventStatement`. A revocation says whether the member still holds `read` (`keepsRead`): the client sets `revoked` only when it lost `read` itself and only refreshes its grants when it was downgraded, and a member who lost `read` leaves everyone else's presence list at once. `useTeamChannel` has the same names and meaning in Angular, React and Vue. See "频道上的事件与在线信息" in the package README.
+- **Read-only queries** on the command entry (US-342), all `GET` routes that do not lock the team row and write nothing. The reference SQL only adds indexes for the list and the audit, no new functions or grants. They cover the caller's own receipt by operation id (`team.commits.receipt()` / `team.pulls.receipt()` return the original receipt or `null`; receipts of others and those past the 30-day retention are `null`, so a pending request can be confirmed without resending it), a paged and filtered pull request list (`team.pulls.listPage()`: by state, author and source ref, paged by update time, each item with the same entry points as reading the pull request), the review inbox (`team.pulls.inbox()`: the open pull requests the caller can approve and has not approved yet, in one request; `useTeamReviewInbox` has the same names and meaning in all three frameworks), a candidate by id with its result delta (`team.pulls.candidate()`: the location of each changed record with old and new field values; an old candidate can still be read after the trunk moves on or the pull request is merged, with the content it was generated with), and the platform audit pages for members with `manage` (`team.pulls.audit()`: filtered by kind, pull request and time range). See "只读查询" in the package README.
+
+The demo below (`catalog-demo.sql`) lets anyone join any tenant so that membership changes can be simulated with one click. Do not do this in production.
+
+When the team SQL and your app's own grant scheme share a database (for example, a workspace is granted both per team and per team × app), the app owns the grants function (US-335). `sql/08-default-grants.sql` of `@aiao/rx-plugin-team` is the platform default `rx_caller_grants()` (scope keys `team:<team>` and `user:<uid>`) and can be left out. Install `01`–`07` and then your own `rx_caller_grants()`, which reads `rx_team.members` and keeps the signature and result columns. It **must** return `team:<team>` for every member who can read the team: the team read functions (`rx_team_refs`, `rx_team_commit_page()`, `rx_team_members()`) and the policy of the private team channel decide read access by that key. Any other scope keys you return (such as `team:<team>:app:<app>`) also appear in `rx_caller_scopes()`, so your own RLS can use them. `02-members-scopes.sql` creates `rx_caller_scopes()` without requiring the grants function to exist, and running `01`–`07` again neither creates nor replaces the grants function, so your version stays in force across upgrades. Just keep `08` out of your install set. See [App-owned grants function](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md#应用独占授权函数) in the package README.
+
+A few points to keep in mind:
+
+- **No self-promotion**: clients cannot write the membership table and have no privileges on it. Adding members, changing permissions and leaving only go through `SECURITY DEFINER` RPCs. Changing permissions requires the caller to have `manage` in that scope, cannot grant more than the caller has, and refuses to remove the last member with `manage`. Leaving protects the same invariant (if the only admin could delete their own membership row, nobody could manage the scope any more). These rules are the functions generated by the member command template of `@aiao/supabase-sql` (`membersSql`). They lock the partition row first, so two admins who demote each other at the same time cannot leave the scope without one. The demo (`apps/dev-rx-supabase/supabase/catalog-demo.sql`) generates them for `tenant:`; its self-service join (`demo_join_tenant`, which only grants `read`) and its entry points for changing permissions and leaving (`demo_set_member_permissions`, `demo_leave_tenant`) are a thin wrapper around them.
+- **Keep permissions in the membership table, not in the JWT**: permissions are per scope and do not fit into the token's `app_metadata`. Roles in a token only take effect after a refresh, while a change to the membership table applies to the next request.
+- **Which columns staff can see**: column privileges are granted per database role, and staff and admins are both `authenticated`, so column privileges cannot tell them apart. Staff can read every column of the rows in their tenant (including the cost price in the demo). To hide columns per person, use a view or an RPC.
+- **Pushes after a downgrade are rejected**: a change made locally before the downgrade and not pushed yet updates 0 rows while the row still exists, so the push reports `42501`, the receipt says rejected, and the local row is aligned to the remote; see [Rejected pushes](../plugins/rx-plugin-sync/README.md#rejected-pushes). The client reads `rpc('rx_caller_grants')` once when it connects and once at the start of every pull or push; after the application changes a membership, it has to call `rx.grants.refresh()` itself. Between two reads the UI may still show the old permissions; the server's decision at push time counts. Undo and redo are not disabled by permission: staff cannot create changes in the first place, and undoing a change from before the downgrade brings the local row back to the remote state.
+- **Reload your overrides after an upgrade**: running `04-rx-utils-functions.sql` again resets both `rx_caller_grants()` and `rx_caller_can_edit` to the platform default. Until your overrides are back, policies written with `rx_caller_scopes('edit')` only accept the caller's own user bucket, so every write in a tenant is rejected (access is never widened). Put your overrides into the same transaction as the upgrade, before the production permission script; see [Install member permissions](#install-member-permissions).
+
+#### Check member permissions locally
+
+Once an entity declares a scope and the required permissions ([Scoped member permissions](/model-definition/permissions.md#scoped-member-permissions)), the adapter is the source of the grant snapshot. It reads the same `rx_caller_grants()` as above, and the client rejects an unauthorized write on the spot by the same grants, without leaving a pending change that RLS is bound to reject.
+
+```ts
+@Entity({
+  name: 'Document',
+  tableName: 'documents',
+  properties: [
+    // The remote column is "tenantId" too. A scope property cannot be nullable, so with this declaration make the remote column NOT NULL
+    { name: 'tenantId', type: PropertyType.uuid },
+    { name: 'visibility', type: PropertyType.string },
+    { name: 'title', type: PropertyType.string }
+  ],
+  // Builds the same key as 'tenant:' || "tenantId" in the write policies; requires names the permission the policies test
+  access: { scope: { property: 'tenantId', prefix: 'tenant:' } },
+  permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } }
+})
+class Document extends EntityBase {}
+```
+
+- **When it reads**: once when the remote connects, once at the start of every sync round (`pull` / `push` / `sync` and their per-repository entry points, `bulkSync`, `syncBranches`), and once when the application calls `rx.grants.refresh()`. It checks the session identity before each read. The application can no longer call `rx.grants.set()` itself.
+- **It never reads when no entity declares a scope**: deployments without member permissions keep working, and upgrading the client does not require upgrading the server at the same time.
+- **The server has no `rx_caller_grants()`**: a client that declares a scope gets a `SupabaseConfigError` when it connects, which names the missing function and the deployment docs. It does not silently allow writes and does not treat this as an empty grant. Deploy as described in [Install member permissions](#install-member-permissions) first.
+- **Offline**: when the remote cannot be reached at connect time, the last snapshot in the local database is used. A downgrade only takes effect locally after the next sync round. Changes written before that are rejected at push time and aligned by the receipt (see "Pushes after a downgrade are rejected" above).
+
+The items in `dev-rx-supabase` (`CatalogItem`) are declared this way. The create, edit and delete entry points of the catalog page are derived per row from the declaration and the grant snapshot (`deriveRowCapabilities()` / `deriveCreateCapability()` of `@aiao/rx-model`), and the demo has no checks of its own. A local write by staff throws `PermissionDeniedError` at once, and reopening offline uses the last snapshot.
+
+#### Identity and grants only
+
+Some apps want only the platform's identity check and grant snapshot and do not sync data through Supabase (for example, shared data changes only through server commands or reviewed merges). Their entities are all local-only, while the instance still declares the Supabase remote as the source of grants:
+
+```ts
+// One local database per team: every row in it belongs to team:<teamId>, so entities need no team column (one scope for the whole database, US-039)
+@Entity({
+  name: 'TeamNote',
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } },
+  access: { scope: 'database' },
+  permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } },
+  properties: [{ name: 'title', type: PropertyType.string }]
+})
+class TeamNote extends EntityBase {}
+
+const rx = new AiaoRx({
+  dbName,
+  identity: { scope: new URL(supabaseUrl).origin, subject: userId },
+  access: { scope: `team:${teamId}` },
+  entities: [TeamNote],
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+```
+
+- **The identity `scope` is the origin of the project URL**: it must equal the value the adapter reports, character by character. With a trailing slash or a path it counts as another identity, and connecting is refused.
+- **One scope for the whole database**: the entity above uses the database scope. Write checks look up the instance's `access.scope` in the snapshot and do not read the previous row, and `EntityList` in all three frameworks shows or hides its entry points by the same scope; see [One scope for the whole database](/model-definition/permissions.md#database-scope). On the server, `rx_caller_grants()` only has to return the `team:<teamId>` row to team members.
+- **Connecting only calls the grants function**: when no entity of the instance syncs through Supabase, `connect()` only calls `rx_caller_grants()`. It does not run the [RLS self-check](#rls-self-check), does not subscribe to change channels, and does not call `rx_caller_buckets()`; later sign-in events and token changes do not add a subscription either. The identity check and the offline snapshot work as in the previous section.
+- **What counts as syncing through Supabase**: the effective sync config has a remote, and the sync type reads the remote (`Full`, `Filter`, `QueryCache` or remote-only). One such entity is enough for the instance to connect with full change-log sync. Local-only entities, and entities that declare both sides with `SyncType.None`, do not count. The remote adapter name on the entity does not matter: change-log sync always goes through the instance's `sync.remote`.
+- **Local-only must be explicit**: an entity that inherits the instance-level `SyncType.None` with both sides resolves to full sync (the default lets the entity decide). Write `{ type: SyncType.None, local }` on the entity or in `syncOverrides`.
+- **Calling sync by mistake is a configuration error**: sync entry points such as `syncManager.pull()` / `push()`, and the adapter's change-log methods (`backendId()`, `syncIdentity()`, pulling and pushing changes, bucket reads, pushing and pulling branches), throw a `SupabaseConfigError` saying that no entity of the instance syncs through Supabase. No request reaches the server.
+- **Local branches still work**: such an instance never registers branches on the remote, so `branchExists()` answers `false` without a request, and the history plugin's remote pre-check before creating a local branch passes (a database with the working-tree plugin still switches and creates branches).
+- **The server only installs the grants functions**: `docker/sql/production/rx-identity-grants-only.sql`, plus your own `rx_caller_grants()` override that reads your membership table; see [Identity and grants only: the minimal installation](../migration/supabase-member-permissions.md#identity-and-grants-only-the-minimal-installation).
+
+### Public data outside the rules: online browsing
+
+Sync rules only bring the selected public rows to the device. When visitors who are not signed in should also see the rest of the public data, declare a separate **read-only browsing entity**. It maps to a public view on the server, uses `SyncType.QueryCache`, and queries online as the caller. anon needs no sign-in and no anonymous account.
+
+|                    | Synced subset (the bucketed entity)                                                                                                                                                        | Browsing entity (QueryCache)                                                         |
+| :----------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| Suitable data      | what must be available offline: followed categories, recent items, favorites, the data of your tenant                                                                                      | public data outside the rules that is only viewed online                             |
+| On the device      | the complete subset selected by the rules, readable offline                                                                                                                                | only caches the conditions that were queried; every query reconciles with the remote |
+| Writes             | created, updated and deleted locally, with undo and redo until pushed; on push the server computes the bucket from the row after the write, and RLS decides (US-034)                       | read-only: all three write permissions are declared as system-only                   |
+| How the two relate | two entities and two local tables: sync cleanup never touches the browsing cache, and browsing never changes the synced subset; the same row may exist in both, each kept fresh on its own |                                                                                      |
+
+The public view selects only public rows and only the columns that may be public (here without the cost price `cost`), plus the `id`, `createdAt` and `updatedAt` that QueryCache needs:
+
+```sql
+CREATE VIEW public.catalog_items_public WITH (security_invoker = true) AS
+  SELECT id, name, category, price, "tenantId", "createdAt", "updatedAt", "createdBy", "updatedBy"
+  FROM public.catalog_items
+  WHERE visibility = 'public';
+
+GRANT SELECT ON public.catalog_items_public TO anon, authenticated;
+```
+
+There are two ways to write the view:
+
+- **`security_invoker = true` (recommended)**: runs as the querying user, so the RLS and column privileges of the business table still apply. anon needs SELECT on the columns of the business table that the view uses, and the policies of the business table must allow the public rows (bucket policies already allow the `public` bucket). Hide columns with column privileges, for example `REVOKE ALL ON public.catalog_items FROM anon` followed by a per-column `GRANT SELECT (...)`.
+- **Definer rights (without `security_invoker`)**: runs as the view owner and bypasses the RLS and column privileges of the business table. The business table does not have to be granted to anon at all, and the view is the only way in. The price is that the `WHERE` of the view is the only line of defense, and Supabase Advisor reports it as `security_definer_view` (ERROR).
+
+Declare the browsing entity separately from the synced entity, and set the sync types in `syncOverrides`:
+
+```ts
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginQueryCache } from '@aiao/rx-plugin-querycache';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+
+@Entity({
+  name: 'PublicCatalogItem',
+  tableName: 'catalog_items_public',
+  permissions: { create: 'system', update: 'system', delete: 'system' },
+  properties: [
+    { name: 'name', type: PropertyType.string },
+    { name: 'category', type: PropertyType.string },
+    { name: 'price', type: PropertyType.number }
+  ]
+})
+export class PublicCatalogItem extends EntityBase {}
+
+const rx = new AiaoRx({
+  // ...
+  entities: [CatalogItem, PublicCatalogItem],
+  syncOverrides: [
+    {
+      entity: CatalogItem,
+      sync: {
+        type: SyncType.Filter,
+        local: { adapter: 'wa-sqlite' },
+        remote: { adapter: 'supabase', filter: () => followedCategoriesRule() }
+      }
+    },
+    {
+      entity: PublicCatalogItem,
+      sync: { type: SyncType.QueryCache, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+    }
+  ]
+});
+// Pass the factory functions themselves, do not call them. The order does not matter: the host uses `inject` to install history before sync
+rx.use(aiaoRxPluginHistory);
+rx.use(aiaoRxPluginSync);
+rx.use(aiaoRxPluginQueryCache);
+```
+
+Browse with bounded conditions, for example by category or by a name keyword, and then paginate. The sync unit of QueryCache is the whole `where`: every query fetches `{ id, updatedAt }` of all rows that match the condition in order to reconcile, and `limit` does not narrow that step. Listing all public rows without a condition fetches all of that metadata every time. When a row that was viewed becomes private or is deleted, it disappears from the browsing cache the next time the same condition is queried.
+
+To make something you browsed available offline, add it to the sync rules (for example, follow that category). After the rules are widened, the next sync takes a snapshot of every authorized bucket for the new condition fingerprint, and from then on the rows are readable offline in the synced entity. The browsing entity itself never becomes part of the synced subset.
+
+When the browsing entity maps to a view, the [RLS self-check](#rls-self-check) at connect time recognizes the view and does not report it as a missing table or a table without RLS.
+
+### Create a local database per identity
+
+Use `scopedDatabaseName()` to give each combination of Supabase project and identity a stable database name of its own. The result contains an opaque digest of the identity and not the user id itself. Use `RX_ANONYMOUS_SUBJECT` when nobody is signed in. A user who signed in anonymously still has the `sub` of the Supabase JWT and therefore never shares a local database with visitors who are not signed in.
+
+```ts
+import { RX_ANONYMOUS_SUBJECT, AiaoRx, SyncType, type AiaoRxIdentity } from '@aiao/rx';
+import { scopedDatabaseName } from '@aiao/rx-plugin-sync';
+
+const supabaseUrl = 'https://your-project.supabase.co';
+const identity: AiaoRxIdentity = {
+  // Same form as the adapter's callerIdentity(): the origin of the project URL, without a trailing slash or a path
+  scope: new URL(supabaseUrl).origin,
+  subject: session?.user.id ?? RX_ANONYMOUS_SUBJECT
+};
+
+const rx = new AiaoRx({
+  dbName: scopedDatabaseName('notes', identity),
+  identity,
+  entities: [Document],
+  sync: {
+    type: SyncType.Filter,
+    local: { adapter: 'wa-sqlite' },
+    remote: { adapter: 'supabase' }
+  }
+});
+```
+
+With the [session layer](#session-layer), `session.databaseName()` and `session.snapshot.identity` give you the database name and `identity`, so you do not have to build them yourself.
+
+The first sync that reaches the remote also binds the identity locally. If a database bound to A is then used by B or by anon, sync throws an identity mismatch, sends no request to the remote and does not change local rows. The application should close the current instance, compute the database name again from the current Supabase session, and open the database of that identity. When A refreshes their token and the `sub` stays the same, A keeps using the same database.
+
+When `identity` is declared, the session is first checked against the declared identity, and a mismatch throws the core `AiaoRxIdentityMismatchError`, so a wrong local binding is never written. Without a declaration, the database is bound to the session of the first sync, and a later mismatch throws `IdentityMismatchError` of the sync plugin. That binding is also recorded as the identity of the database: if the application later opens the same database with a declared `identity`, it is checked against the session of the first sync when it opens, and connecting with another identity is refused. `IdentityMismatchError` is a subclass of `AiaoRxIdentityMismatchError`, so catching the latter covers both cases:
+
+```ts
+import { AiaoRxIdentityMismatchError } from '@aiao/rx';
+
+try {
+  await rx.syncManager.sync();
+} catch (error) {
+  if (!(error instanceof AiaoRxIdentityMismatchError)) throw error;
+  await rx.disconnectAll();
+  // Create a new instance for the scopedDatabaseName() of the current session's identity
+}
+```
+
+Identity binding also works for Supabase clients created with an `accessToken` callback. Binding and checking both use the token sent with the request and never call `auth.getSession()`, which such a client does not support. A token has exactly one identity. The identity of a `service_role` token is `service_role`, and it is never treated as anon.
 
 ## Basic usage
 
@@ -98,8 +541,147 @@ rx.adapter('supabase', db => {
 ```
 
 :::tip Client first
-When `client` is passed, `supabaseUrl` and `supabaseKey` are ignored. Recommended for projects that already have a Supabase client, to avoid creating multiple instances.
+When you pass `client`, it is the one that counts and `supabaseKey` is not used. `supabaseUrl` is optional. If you give it, it must point to the same project as the client (compared by the origin of the URL); otherwise constructing the adapter throws `SupabaseConfigError`. The `scope` of the caller identity comes from the client's project URL, and the adapter does not guess the project when the two disagree. Recommended for projects that already have a Supabase client, to avoid creating multiple instances.
 :::
+
+:::caution Log sync is authorized by identity and bucket
+After you deploy with the [production permission script](#log-sync-only-for-signed-in-users), `anon` can read the `public` bucket of the bucketed log, and `authenticated` can read the buckets returned by `rx_caller_buckets()`. General log pulls, pushes, branch registration and realtime notifications are still open to `authenticated` only. A client that only has the anon key cannot call the general log protocol and does not subscribe to realtime notifications.
+
+To sync by authorized buckets, hand the adapter the Supabase client that is already signed in to your app. A client created by option 1 has no app session and only suits the read-only RPCs of the public bucket or QueryCache. With a static `accessToken` configuration, the adapter binds the local identity from the `sub` of the JWT.
+:::
+
+### Option 3: use the session layer (recommended)
+
+`SupabaseSession` holds the only supabase-js client on the page and gives you the database name and `identity` of the current identity; see [Session layer](#session-layer) below:
+
+```typescript
+import { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
+
+const session = new SupabaseSession({ url: 'https://your-project.supabase.co', key: 'your-anon-key', visitor: true });
+await session.start();
+
+rx.adapter('supabase', db => new AiaoRxAdapterSupabase(db, { client: session.client }));
+```
+
+## Session layer
+
+`SupabaseSession` from `@aiao/rx-adapter-supabase/session` is the standard way for an app to connect to Supabase. There is one supabase-js client per page. The session layer confirms sign-ins, restores sessions, keeps an offline identity, handles sign-out and account changes across tabs, can block a sign-out, and gives you the local database name of the current identity. The adapter and your app's own REST and RPC calls use the same client. The identity's `scope` comes from the project URL through the same function as the adapter's `callerIdentity()`, so the two are equal character by character, and a database named by it passes the check of the [identity binding](#create-a-local-database-per-identity).
+
+```typescript
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+import { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
+import { AiaoRxAdapterWaSqlite, WA_SQLITE_MAX_DATABASE_NAME_BYTES } from '@aiao/rx-adapter-wa-sqlite';
+
+// visitor: without a session, access public data as anon. When it is off, no session means signed out and no identity
+const session = new SupabaseSession({ url: 'https://your-project.supabase.co', key: 'your-anon-key', visitor: true });
+const { identity } = await session.start();
+if (!identity) throw new Error('visitor mode always has an identity after start()');
+
+const rx = new AiaoRx({
+  dbName: session.databaseName('notes', { maxBytes: WA_SQLITE_MAX_DATABASE_NAME_BYTES }),
+  identity,
+  entities: [Note],
+  sync: { type: SyncType.Full, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db));
+rx.adapter('supabase', db => new AiaoRxAdapterSupabase(db, { client: session.client }));
+
+// Account change: when the identity changes, reload the page and open the new identity's own database
+session.identityChange$.subscribe(() => location.reload());
+```
+
+### Signing in
+
+Your app chooses the sign-in method. `signIn()` passes you `auth` to call a supabase-js sign-in method, takes its result as is, and then waits for Auth to confirm the identity. Calls that create no session, such as sending a one-time code, go through `session.client.auth` directly:
+
+```typescript
+await session.client.auth.signInWithOtp({ email });
+await session.signIn(auth => auth.verifyOtp({ email, token, type: 'email' }));
+await session.signIn(auth => auth.signInWithPassword({ email, password }));
+await session.signIn(auth => auth.signInAnonymously());
+```
+
+With `requireConfirmedEmail: true`, a sign-in only counts once the email is confirmed. An unconfirmed account (and an anonymous user) gets `email_not_confirmed`, and the session layer also clears the local session, so no half-finished sign-in is left behind. Errors returned by the sign-in method are thrown as they are. The session layer's own errors are `SupabaseSessionError`; branch on `code`:
+
+| code                  | Meaning                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `not_started`         | the client, a sign-in or a sign-out was requested before `start()`                                                    |
+| `no_identity`         | a database name was requested while signed out, with visitor access off                                               |
+| `no_session`          | the sign-in method returned no session (for example, a sign-up in a project that requires confirming the email first) |
+| `email_not_confirmed` | a confirmed email is required and this account has none                                                               |
+| `rejected`            | Auth refused this session (the token is invalid, or the user no longer exists)                                        |
+| `unreachable`         | the sign-in returned a session, but Auth could not be reached to confirm the identity                                 |
+| `superseded`          | the identity changed again during confirmation (another sign-in or sign-out finished first)                           |
+
+### State and offline identity
+
+`session.snapshot` (and `snapshot$`, which emits the current one on subscription) contains:
+
+- `status`: `starting` (`start()` has not finished), `signed-in`, `visitor` or `signed-out`;
+- `identity`: the identity of the local database. For a signed-in user, `subject` is the user id; for a visitor it is `RX_ANONYMOUS_SUBJECT`; when signed out, `identity` is `null`;
+- `user`: the signed-in user's id, email and whether the user is anonymous;
+- `online`: whether a successful exchange with Auth confirmed the current identity; `false` when offline or when the local record is used;
+- `expiresAt`: when the signed-in identity's session expires, in milliseconds. Online it comes from the session, offline from the local record, and it follows token refreshes. It is `null` without a signed-in user. Your app can use it to decide how long local data stays unlocked offline;
+- `generation`: the generation of the identity, which goes up by one whenever `identity` changes.
+
+Online, the user confirmed by Auth's `getUser` counts, and the user id, email, anonymous flag and session expiry are recorded locally, without any token. An offline cold start only uses that record while it has not expired, and sends no network request; when it is expired or missing, the state is signed out (or visitor, when visitor access is on). Before `start()`, the snapshot already contains the last recorded identity (`status` is `starting`), so your app can create the database synchronously before the first paint. If starting confirms someone else, an identity change is emitted.
+
+Failing to reach Auth (an aborted request, no network, a gateway 5xx) does not mean that the session is invalid. The session layer treats it as offline, keeps using the local record and does not clear it; only an explicit refusal by Auth signs the user out. After the network is back, call `session.reconnect()` to refresh the session and confirm the identity again. The session layer only reports the identity and the online state. Your app decides by its own rules which local data to unlock.
+
+### Account changes and multiple tabs
+
+Whenever the identity changes (a sign-in, an account change, a sign-out, or a start that confirms someone other than the local record), `generation` goes up by one and `identityChange$` emits once. Going online or offline and repeated confirmations do not count. After an account change, reload the page and open the new identity's own database; the session layer does not replace an Aiao instance that your app has already injected. When an async callback returns, compare with `session.isCurrent(generation)` and drop the results of an old identity. The identity binding guarantees that sync responses in flight never end up in another identity's database.
+
+Within one browser, when a user signs out in one tab, the other tabs sign out as well through a cross-tab channel, even offline. When a tab signs in or changes the account, supabase-js broadcasts it to the other tabs, and each of them emits the same identity change after confirming it with Auth. The databases open in the tabs stay as they are; the session layer does not manage local data.
+
+### Blocking a sign-out
+
+If a guard throws, the user is not signed out, and the identity and the local session stay the same. After the guard is released, signing out works as usual:
+
+```typescript
+const release = session.guardSignOut(() => {
+  if (form.dirty) throw new Error('There is unsaved input');
+});
+await session.signOut(); // only clears the local session (scope: 'local'); sign-ins of the account on other devices are not revoked
+release();
+```
+
+When your own backend refuses the current session (for example, the command entry answers this token with 401), call `session.invalidate()`. It runs no guards, clears the local identity and the local session, and notifies the other tabs.
+
+### Database name limits
+
+`databaseName(baseName, { maxBytes })` checks the limit of the local backend while it computes the name. If the name is too long, the error states the limit, the actual length and the longest possible base name, instead of an opaque failure when the database is opened. The name is 17 bytes longer than the base name, and the database name the backend sees (`rx.config.dbName`) has another 4 bytes for `@0_1`:
+
+| Local backend                    | Name limit (including `@0_1`) | Longest base name | Constant                                  |
+| -------------------------------- | ----------------------------- | ----------------- | ----------------------------------------- |
+| wa-sqlite built-in VFS           | 49 bytes                      | 28 bytes          | `WA_SQLITE_MAX_DATABASE_NAME_BYTES`       |
+| sqlite-wasm idb / idb-memory VFS | 46 bytes                      | 25 bytes          | `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES` |
+
+Both adapters also check the same limit when they connect.
+
+### Subscribing in the three frameworks
+
+The session layer is a framework-independent RxJS interface without framework bindings. Each framework subscribes to the same state and events in its usual way:
+
+```typescript
+// Angular
+const snapshot = toSignal(session.snapshot$, { initialValue: session.snapshot });
+
+// React
+const snapshot = useSyncExternalStore(
+  onChange => {
+    const subscription = session.snapshot$.subscribe(onChange);
+    return () => subscription.unsubscribe();
+  },
+  () => session.snapshot
+);
+
+// Vue
+const snapshot = shallowRef(session.snapshot);
+const subscription = session.snapshot$.subscribe(value => (snapshot.value = value));
+onScopeDispose(() => subscription.unsubscribe());
+```
 
 ## Configuration options
 
@@ -111,8 +693,14 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
   /** Supabase API key (usually the anon key) */
   supabaseKey?: string;
 
-  /** An existing Supabase client instance (takes priority over URL + key) */
+  /** An existing Supabase client instance (takes priority over URL + key; if supabaseUrl is given too, it must point to the same project) */
   client?: SupabaseClient;
+
+  /** Enable trunk batch reads (`rx_sync_exchange`) when every pullable entity of the database is registered with the same kind of single bucket */
+  bucketExchange?: 'public' | 'user';
+
+  /** Version manifest and shared snapshots of the public bucket: only used with `bucketExchange: 'public'` and an anonymous caller, see below */
+  publicSnapshot?: SupabasePublicSnapshotSource;
 
   /**
    * Run the RLS self-check on connect.
@@ -132,13 +720,38 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
 
 `connect()` by default tries to call the `rx_check_rls` RPC, checking whether the current Aiao business tables have Row Level Security enabled.
 
-When no entity of the instance syncs through Supabase, there is nothing to check and the RPC is not called; see [Identity and grants only](#identity-and-grants-only).
+By default it checks the change log `rx_change`, the branch table `rx_branch`, and the tables or views of the business entities that sync through the remote. System tables contributed by the sync plugin and others (`rx_migration`, `rx_sync`, `rx_sync_bucket_progress` and so on) only exist locally, and local-only business entities (including those that declare both sides with `SyncType.None`) have no remote table either, so none of these are checked. When no entity of the instance syncs through the remote ([Identity and grants only](#identity-and-grants-only)), nothing is checked and the RPC is not called. Tables given in `rlsCheck.tables` are checked exactly as listed.
+
+A view has no RLS of its own. A normal view runs with the privileges of its owner, so anyone with `SELECT` on it bypasses the RLS of the underlying tables, and it is reported just like a table without RLS. Only a `security_invoker` view uses the caller's privileges and RLS and is not reported (for example `catalog_items_public`, which the [browsing entity for public data](#public-data-outside-the-rules-online-browsing) maps to). `rx_check_rls` returns an extra `securityInvoker` for this. A server whose reference SQL has not been upgraded does not return it, and every entity mapped to a view is then reported. Rebuild a normal view with `CREATE OR REPLACE VIEW … WITH (security_invoker = true)`.
 
 - If the RPC is installed and finds a table without RLS enabled, it logs a warning.
 - To block misconfiguration outright in development or CI, set `rlsCheck: { failureMode: 'throw' }`.
 - If your environment guarantees RLS itself, set `rlsCheck: false` to skip this step.
 
 The SQL install scripts in the repository already include `rx_check_rls(jsonb)`; it takes effect after the database initialization script is synced.
+
+### Version manifest and shared snapshots of the public bucket
+
+When a visitor's database only reads the public bucket (`bucketExchange: 'public'`), you can give the adapter a `publicSnapshot`: a version manifest and snapshots by version, usually two addresses on a same-origin service that a CDN can cache (US-248).
+
+```typescript
+interface SupabasePublicSnapshotSource {
+  /** { backendId, versions: { 'namespace:entity': version } } */
+  manifest(): Promise<SupabasePublicSnapshotManifest>;
+  /** request is { namespace, entity, version, backendId, limit }; the answer is { backendId, version, page }, where page is a snapshot page of the batch read */
+  snapshot(request: SupabasePublicSnapshotRequest): Promise<SupabasePublicSnapshot>;
+}
+```
+
+The version is the log watermark of an entity in the public bucket (`rx_bucket_snapshot_point`, on the trunk). The adapter fetches the manifest before a batch read:
+
+- The local cursor is not below the manifest version: it returns an empty `changes` page and sends no request.
+- There is no local snapshot yet: it fetches the snapshot of the manifest version, checks it by the rules of the batch read and returns it, without a batch read. The request carries the remote identity and the page size of this batch read. Use both in the cache key of the address, so that after the remote is rebuilt, the same version number does not return a snapshot of the old remote. If the snapshot has a different remote identity or the wrong shape, it throws `SupabaseDataError`.
+- The local cursor is behind the manifest, the manifest does not list the entity, or the manifest's remote identity is not the one bound locally: the batch read runs as usual.
+- The manifest has the wrong shape (no remote identity or no version table, or a version that is not a non-negative integer): it throws `SupabaseDataError` and does not treat this as "nothing changed".
+- The manifest or the snapshot cannot be fetched: the error is thrown as is, and this round is handled as temporarily unreachable. It does not switch to another way of reading.
+
+A shared snapshot is what an anonymous caller sees; signed-in callers still use batch reads under their own identity. The two addresses must read through PostgREST with the public key (the same rows and columns that visitors can read themselves). Do not generate them with a server key. When a snapshot has more than one page, the following pages are pulled through `rx_pull_bucket_snapshot` as usual. The collaboration service of the Admin template provides both addresses (`GET /catalog/manifest` and `GET /catalog/snapshot?backend=&version=&limit=`).
 
 ## Realtime sync
 
@@ -150,7 +763,7 @@ The adapter subscribes to private channels of Supabase Realtime. The old unbucke
 - When no entity of the instance syncs through Supabase, the adapter subscribes to nothing: connecting, sign-in events and token changes create no channel and never call `rx_caller_buckets()`; see [Identity and grants only](#identity-and-grants-only).
 - A token that claims a signed-in role (such as `authenticated`) but has no `sub` is not subscribed either. The adapter cannot tell whose buckets to use, so it logs a warning and skips the subscription. `callerIdentity()` refuses to answer for such a token too, so an instance that declares `identity` does not exchange data with the remote.
 - When the account changes, the channels are rebuilt for the new identity. Clients that sign in with a session are notified by the auth event. Clients that use the `accessToken` callback have no auth event; the adapter notices the new owner of the token the next time sync asks for the caller identity, or when you call `rx.connect('supabase')` again.
-- When the buckets of the same identity change (added to or removed from a tenant), the channels are rebuilt too: each bucketed pull and each pending count reads `rx_caller_buckets()`, and a different result triggers a new subscription.
+- When the buckets of the same identity change (added to or removed from a tenant), the channels are rebuilt too: each bucketed pull and each pending count reads `rx_caller_buckets()`, and when the result differs from the one at subscription time, the adapter subscribes again with the new buckets. Notifications for a new bucket do not have to wait for a reconnect, and the channels of a revoked bucket are left at the same time. If the buckets could not be read when subscribing, so that only the channel of the old log was joined, the next successful read adds the missing channels in the same way.
 - When the database has no `realtime.send` (a deployment without the Realtime service), the notification trigger sends nothing, and pushes and business writes commit as usual.
 - The `data` of a dispatched Remote event contains only `id`, not the row. The sync plugin only uses it to add up the pullable count (filtered by the current branch); live queries do not listen to remote events.
 - When the subscription state becomes `CHANNEL_ERROR`, `TIMED_OUT`, or `CLOSED`, the adapter reconnects automatically with exponential backoff. After a successful resubscription, the backoff counter resets and the pullable count is recomputed from each repository's watermark.
@@ -206,13 +819,15 @@ const { data } = await client.rpc('rx_mutations', {
 });
 ```
 
-| parameter     | type      | description                                                                                                                                    |
-| ------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `p_upserts`   | `json[]`  | new entities grouped by table (all columns), `INSERT … ON CONFLICT DO UPDATE`                                                                  |
-| `p_updates`   | `json[]`  | modified entities grouped by table (`id` + modified columns), plain `UPDATE`                                                                   |
-| `p_deletes`   | `json[]`  | ids to delete, grouped by table                                                                                                                |
-| `p_changes`   | `json[]`  | change records (written into the AiaoRxChange table)                                                                                           |
-| `p_skip_sync` | `boolean` | whether explicit changes use `p_changes`; triggers capture actual deletes, and the RPC writes implicit DELETEs after the source logs in one go |
+| parameter            | type      | description                                                                                                                                                                       |
+| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `p_upserts`          | `json[]`  | new entities grouped by table (all columns), `INSERT … ON CONFLICT DO UPDATE`                                                                                                     |
+| `p_updates`          | `json[]`  | modified entities grouped by table (`id` + modified columns), plain `UPDATE`                                                                                                      |
+| `p_deletes`          | `json[]`  | ids to delete, grouped by table                                                                                                                                                   |
+| `p_changes`          | `json[]`  | change records (written into the AiaoRxChange table)                                                                                                                              |
+| `p_skip_sync`        | `boolean` | whether explicit changes use `p_changes`; triggers capture actual deletes, and the RPC writes implicit DELETEs after the source logs in one go                                    |
+| `p_deferred_columns` | `json[]`  | optional. Foreign key columns of a cycle that are left empty first and filled in later, `{schema, table, column}`; see [foreign-key cycles](#three-passes-for-foreign-key-cycles) |
+| `p_backend_id`       | `uuid`    | optional. The remote identity the caller expects; see [checking the remote identity](#checking-the-remote-identity-in-the-write-transaction)                                      |
 
 Entity tables execute in the order `p_upserts` → `p_updates` → `p_deletes`. The returned object's `upserted` array contains the inserted rows; direct-write transactions (`p_skip_sync = false`) additionally contain the modified server rows, while push does not return modified rows. `updated` / `deleted` are counts; push also returns the change-id mapping, and with push receipts enabled additionally per-entity results.
 
@@ -258,6 +873,49 @@ Source logs come before implicit DELETEs. When the same batch inserts or modifie
 Child rows explicitly deleted in the same batch keep the client log and id mapping; the trigger only captures `OLD` to avoid duplicate logs. Explicit deletes pair with actual deletes by equality on the id column type (the same criterion as DELETE: uuid case, `numeric` `1` vs `1.00` count as the same row), and merge by partition root table, so deleting via the partition root table or a leaf partition still logs exactly once. If a row is first rejected by a row-level policy and then cascaded by an allowed parent delete, the final receipt follows the actual delete and is recorded as `applied`; the last explicit DELETE's snapshot always takes the actual delete's `OLD` — the client DELETE's `inversePatch` has no `id` and cannot substitute. Retrying a successful batch skips the entity side effects, and implicit logs are not produced twice.
 
 Foreign key actions can delete child rows the caller cannot see under the business tables' RLS. The added logs reuse the existing trigger pattern's full snapshot and readable scope and may contain all columns of the child row. Business-table RLS does not automatically give the logs per-row authorization isolation; the logs' read policy must be designed separately around the application's data boundaries.
+
+#### Checking the remote identity in the write transaction
+
+With `p_backend_id`, `rx_mutations` first compares it with `rx_backend_id()` at the entry, and refuses without writing a row when the remote has a new identity. It compares once more after writing the log. At that point the transaction holds a lock on `rx_change`, and the only way to change the identity, `TRUNCATE rx_change`, has to wait for it to end. A mismatch raises `RX005` with the remote's current identity in `DETAIL`, and the whole transaction rolls back: no business rows, logs, change history or realtime notifications remain. On a match, the response has an extra `backend_id`. Without the parameter, the behavior is exactly as before.
+
+The server declares `pushBackendCheck: 1` in `rx_server_protocol()`. The adapter finds it when connecting and sets `supportsExpectedBackendId` to `true`. The sync plugin then sends the identity bound to its local sync record with every batch and no longer asks separately before it stores the receipts. The exception is a push with rejected rows: the plugin first reads their current remote rows and then checks the identity once more. The adapter returns `RX005` as `{ results: [], backendId }`, and the sync plugin reports `RemoteBackendMismatchError` from it.
+
+#### Write and read back: rx_mutations_reconcile
+
+`rx_mutations_reconcile(p_backend_id, p_requests, p_limit, p_conditional, p_upserts, p_deletes, p_changes, p_updates, p_deferred_columns)` puts a write and the read that reconciles after the push into one transaction (US-044), optionally as a conditional write (US-247):
+
+1. It compares the remote identity first. On a mismatch it only returns `{ backendId }` and writes nothing.
+2. It checks the request before taking locks and writing: at most 4 ranges, `p_limit` between 1 and 100, and cursors that are non-negative integers (a client that has not finished its snapshot pulls first and does not come here). The bucket of each range is derived from the registration on the server (the same rule as `rx_sync_exchange`: `public` when the registered `bucketScope` is `public`, and the caller's own `user:<self>` when it is `user`). A mismatch raises `22023`.
+3. When `p_conditional` is true, it takes transaction-level advisory locks for the derived buckets, in the order of the bucket names: `pg_advisory_xact_lock(hashtext('rx_bucket'), hashtext(<bucket name>))`. Then it checks each range for log rows of other clients after the cursor. Clients are told apart by `clientId`, so changes this client pushed earlier do not count, and the first item of `p_changes` must carry a `clientId`. If there are any, it writes nothing and returns `{ conflict: true, exchange }`. This check requires the read committed isolation level.
+4. The write goes through `rx_mutations` as usual (per-item receipts, `p_backend_id` checked in the write transaction). Afterwards it reads one page for `p_requests` in the same way as `rx_sync_exchange` and returns `{ mutations, exchange }`.
+
+The read runs in the same transaction, after the write. A transaction that writes logs holds the log append lock until it commits, so every id before its own logs is already committed and visible, and reading from the cursor before the push cannot skip changes made elsewhere. The read runs while the lock is held, which is why the server limits the number of ranges and the page size. The sync plugin reads 100 rows per page and continues with further pages when `hasMore` is set. The function is granted to `authenticated` only, and the read runs as the caller under RLS and column privileges. The server declares `mutationsReconcile: 1` in `rx_server_protocol()`; the adapter finds it when connecting and sets `supportsMergeReconcile` to `true`.
+
+A server command that clears the same bucket can take part in conditional writes by taking the same bucket lock before it writes business rows and logs. The checkout of the Admin template, `storefront_place_order`, does this: it cannot empty the cart between the check and the end of a conditional write.
+
+#### Three passes for foreign-key cycles
+
+When two tables hold foreign keys to each other (for example `"user"."idCardId"` ↔ `id_card."ownerId"` in shop, neither of them `DEFERRABLE`), a pair created in the same batch violates a foreign key whichever row is written first. The client breaks the cycle at a nullable foreign key (see <a href="/docs/collaboration/sync#外键成环">foreign-key cycles</a>, in Chinese) and puts the columns to leave empty at first into `p_deferred_columns`. `rx_mutations` then runs three passes in one transaction (US-038):
+
+1. It writes INSERT / UPDATE with the deferred columns taken out of the payload: the column is empty on new rows and unchanged on modified rows.
+2. Before any DELETE, it fills in the deferred columns.
+3. It runs DELETE.
+
+The fill-in is a plain UPDATE as the caller, so the tables in a cycle need an UPDATE policy for the creator of the row. With push receipts, an entity whose fill-in fails (`23503` / `42501` / `RX001`) is recorded as rejected with that error, the round is rolled back and repeated without it, and the other entities are written as usual. Entities that depend on a rejected entity are rejected with `dependency`. The pairing check, the idempotent skip and the log do not change: `afterData` in the log is the final value after the fill-in, and repeating the call does not write twice. Without `p_deferred_columns` there is only one pass, exactly as before.
+
+Deferred columns are checked before anything is written. An invalid one refuses the whole call with `RX003`:
+
+| Invalid deferred column                                                                         | `message` of `RX003`                                                                  |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| the parameter is not a JSON array                                                               | `rx: p_deferred_columns must be a JSON array`                                         |
+| an item lacks a key or has an invalid identifier                                                | `rx: invalid deferred column …`                                                       |
+| the table or column does not exist                                                              | `rx: deferred column table … does not exist` / `rx: deferred column … does not exist` |
+| the column is `id`                                                                              | `rx: the id of … cannot be deferred`                                                  |
+| the column is not nullable                                                                      | `rx: deferred column … is NOT NULL`                                                   |
+| the column is not part of a foreign key                                                         | `rx: deferred column … is not part of a foreign key`                                  |
+| the column is in a composite `MATCH FULL` foreign key (one empty column is already a violation) | `rx: deferred column … belongs to a MATCH FULL foreign key`                           |
+
+Deferred columns only apply to the main branch. Other branches write logs and no business tables, and the client does not send the parameter for them. When the server does not have the parameter yet, PostgREST finds no function with that signature (`PGRST202`), and the client throws a `SupabaseConfigError` that points to the [migration guide](../migration/supabase-fk-cycle-push.md). Models without a cycle do not send the parameter and keep pushing.
 
 ### Sync status RPCs
 
@@ -392,17 +1050,120 @@ local-only and use the SQLite family or PGlite; do not bypass the validation wit
 3. **Transactional double write**: `mutations()` completes everything in one RPC call, guaranteeing atomicity
 4. **Cursor sync**: based on auto-increment ids rather than timestamps, avoiding duplicate pulls
 
+## Junction tables
+
+To push many-to-many junction entities to the remote and pull them back, create the remote junction table in the shape of the entity (US-228):
+
+```sql
+CREATE TABLE shop."Category_OrderItem" (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  "categoriesId" uuid NOT NULL REFERENCES shop.category (id) ON DELETE CASCADE,
+  "orderItemsId" uuid NOT NULL REFERENCES shop.order_item (id) ON DELETE CASCADE,
+  "createdAt" timestamptz(3) NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz(3) NOT NULL DEFAULT now(),
+  "createdBy" varchar,
+  "updatedBy" varchar,
+  PRIMARY KEY ("categoriesId", "orderItemsId"),
+  CONSTRAINT "Category_OrderItem_id_key" UNIQUE (id)
+);
+
+SELECT public.rx_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_OrderItem');
+```
+
+- The table name and the entity name are both the junction entity name (the two entity names joined in alphabetical order). The foreign key columns are the two relation names plus `Id`.
+- `id` is unique: pushes locate the row by it (the `id` in the payload, `ON CONFLICT (id)` in `rx_batch_upsert`), and the sync trigger records logs by it.
+- The primary key is the two foreign keys. PostgREST only recognizes a table as a many-to-many junction table when the foreign keys are part of the primary key; with `id` as the primary key, embedded queries across the junction table (`select=*,category(*)`) cannot find the relation. The primary key also keeps each pair unique.
+- Both foreign keys are `ON DELETE CASCADE`: deleting either side deletes the junction rows. When the delete comes from a push, the client has already pushed the deletes of the junction rows, children first. When a side is deleted directly in the business table, the trigger also records logs for the junction rows deleted by the cascade, and the association disappears on other clients after they pull.
+- Registering the table for sync also installs the `updatedAt` trigger.
+
+The client derives the id of a junction row from the two ids ([Junction row ids](/model-definition/relations.md#junction-row-ids)). When two clients link the same pair at the same time, both push the same id: the later one is an upsert by `id`, the remote has one row, and the push does not fail. When the server writes junction rows itself, use the same formula. Otherwise a client that links the same pair later violates the primary key (`23505`):
+
+```sql
+INSERT INTO shop."Category_OrderItem" (id, "categoriesId", "orderItemsId")
+VALUES (
+  extensions.uuid_generate_v5(
+    '9fb02b21-84d4-40f2-8847-bb5c3878b0e0',
+    'rxdb-junction:v1:shop.Category_OrderItem|categoriesId=' || $1::uuid || '|orderItemsId=' || $2::uuid
+  ),
+  $1,
+  $2
+);
+```
+
+The foreign keys are joined in the order of their property names, and uuids are written in lower case (`uuid::text` already is). `uuid_generate_v5` comes from `uuid-ossp`, which Supabase installs in the `extensions` schema by default. When the primary keys on both sides are text, first escape `%` and `|` in each value, by the same rule as the client: `replace(replace("categoriesId", '%', '%25'), '|', '%7C')`. Uuids and numbers contain neither character, so the statement above works for them as it is. A direct write without `id` gets `gen_random_uuid()`, which only suits pairs that clients will never link again. For existing junction rows with random ids, see the [migration guide](../migration/many-to-many-junction-id.md).
+
+## Remote change history
+
+The sync log `rx_change` is only a sync channel: the bucketed log carries no row content, the unbucketed log is readable by every signed-in identity, and neither records who made a change. To see who changed a row, through which path and how, read the remote change history (US-229).
+
+Every write that takes effect on a business table registered for sync adds one record to `rx_change_history`, for bucketed and unbucketed tables alike. The history is written in the same transaction as the business write. Rejected and rolled-back writes are not recorded. Neither are pushes to non-main branches, which only write logs and no business tables.
+
+| Field                      | Meaning                                                                                                                                                                |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beforeData` / `afterData` | the whole row before and after the write; an insert has no before image, a delete no after image                                                                       |
+| `patch` / `inversePatch`   | what this write changed, and what to change back to undo it                                                                                                            |
+| `actor` / `role`           | the actor `auth.uid()` and the role in the JWT; for `service_role` or writes without a session, `actor` is `null`                                                      |
+| `source`                   | `trigger`: a direct write to the business table; `push`: pushed through `rx_mutations`; `cascade`: a child row removed by a foreign key when a push deleted its parent |
+| `clientId` / `localId`     | the client that pushed the change and its local change number; `null` for direct writes                                                                                |
+| `bucket`                   | the bucket of the row at the time of the write; a change that moves the row records the new bucket; `null` for unbucketed entities                                     |
+| `changeId`                 | the id of the same write in `rx_change`                                                                                                                                |
+
+A push records every change that was pushed: several edits between two pushes get one record each, while a change and its undo were already removed locally and are never pushed. The snapshots of a push are computed by `rx_mutations` from the row as the caller can read it before the write (or from the `inversePatch` the client sends) plus the change, and they match the values written to the business table.
+
+### Reading the history
+
+The history table has RLS turned on with `FORCE` and no policies, so a direct `SELECT` by a client role is always refused. It can only be read through `rx_entity_history` (`SECURITY DEFINER`, granted to `authenticated` only; anon has no execute privilege):
+
+- It only returns the history of rows the caller can edit **now**, decided by `rx_caller_can_edit`. Records that fail the check are left out without an error.
+- The check uses the row as it was when the record was written (`afterData`, or `beforeData` for a delete). When a row moved from tenant 1 to tenant 2, the history before the move is only visible to members of tenant 1, and the history after it only to members of tenant 2. After a row is deleted, its history is still open according to the row before the delete.
+- The before image of a change is checked separately. The record of a tenant move belongs to tenant 2, while its `beforeData` and `inversePatch` are the old row of tenant 1. When the caller cannot edit the row as it was before the change, these two fields are `null`, and only the side after the change is returned (`afterData` and `patch`). Members who can edit in both tenants see both sides.
+- The four content fields are masked column by column according to the column `SELECT` privileges of the caller's role: a column without the privilege does not appear in any of them.
+- Results are paged in ascending `id` order (the order of the writes), with 1 to 1000 records per page and 100 by default.
+
+`getEntityHistory` of the adapter wraps this RPC. `createdAt` is converted to a `Date`; the other fields are as in the table above:
+
+```ts
+import type { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+
+const adapter = (await rx.getAdapter('supabase')) as AiaoRxAdapterSupabase;
+const page = await adapter.getEntityHistory(CatalogItem, item.id, { limit: 50 });
+const last = page.at(-1);
+const nextPage = last ? await adapter.getEntityHistory(CatalogItem, item.id, { afterId: last.id, limit: 50 }) : [];
+```
+
+A call as anon, a remote without this RPC, or a result that is not an array of history records throws `SupabaseDataError`. When the remote cannot be reached, it throws `NetworkOfflineError` like other remote calls. Local changes that have not been pushed are not in the remote history; they are in the local undo history (`rx.versionManager.history(Entity)`).
+
+### Checking against your own permission model
+
+The platform default `rx_caller_can_edit_default` works like this: for unbucketed entities it checks whether the caller's role has the `UPDATE` privilege on the business table; for bucketed entities it only accepts the caller's own `user:<auth.uid()>` bucket, so by default nobody sees the history of the public bucket or any other bucket. Deployments with another permission model override `rx_caller_can_edit` with `CREATE OR REPLACE` (same signature), in the same way as they [configure caller buckets](#configure-caller-buckets). Only handle the entities you care about and pass the rest to the default. The items in dev-rx-supabase are only open to members of the owning tenant who have `edit` (staff do not see the history). This is the same condition as in the `catalog_items_member_*` write policies; both read the member permissions through `rx_caller_scopes` (see [Configure member permissions](#configure-member-permissions)):
+
+```sql
+CREATE OR REPLACE FUNCTION public.rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT CASE
+        WHEN p_namespace = 'public' AND p_entity = 'CatalogItem' THEN
+            ('tenant:' || (p_row->>'tenantId')) = ANY(public.rx_caller_scopes('edit'))
+        ELSE public.rx_caller_can_edit_default(p_namespace, p_entity, p_row)
+    END
+$$;
+
+REVOKE ALL ON FUNCTION public.rx_caller_can_edit(text, text, jsonb) FROM PUBLIC, anon, authenticated;
+```
+
+The default for unbucketed entities only looks at the table privilege. When the business table restricts edits per row with RLS (for example, users can only change rows they created), the default check is wider than RLS: a signed-in identity with the table-level `UPDATE` privilege can read the history of every row in the table. The row content is already in the unbucketed log, which signed-in identities can read; what the history adds is the actor and the source. Override the check for such tables too, with the same condition as the UPDATE policy.
+
+`p_row` is the whole row at the time of the record. The check can only use it and the caller's identity, and must not assume that the row is still in the business table. The check function is only called inside the read RPC, as its owner. After overriding it, revoke the execute privilege from the client roles as well, so that it does not become a way to probe other people's permissions. Running `04-rx-utils-functions.sql` again resets it to the platform default: after an upgrade, reload your override first and then run the production permission script. The same goes for `02-rx-sync-functions.sql` and `rx_caller_buckets()`; see [Configure caller buckets](#configure-caller-buckets).
+
+### Retention
+
+The history is kept forever by default. Every business write that takes effect adds one record, so the number of records is of the same order as `rx_change`. Each record has two full row snapshots and two patches, about 1.5 times the size of an unbucketed log row with content (about 1 KB per item in the demo). The history does not take part in sync, and cleaning up old history does not affect the pulls and pushes of any client. There is no archiving policy yet; when you need one, delete by `createdAt` as `service_role` or as the database owner.
+
 ## Production deployment
-
-### Identity and grants only
-
-Some apps want only the platform's identity check and grant snapshot and do not sync data through Supabase (for example, shared data changes only through server commands or reviewed merges). Their entities are all local-only (`sync: { type: SyncType.None, local }` on the entity or in `syncOverrides`), while the instance still declares the Supabase remote as the source of grants. An entity syncs through Supabase when its effective sync config has a remote and its sync type reads the remote (`Full`, `Filter`, `QueryCache` or remote-only); an entity that declares both sides with `SyncType.None` does not. An entity that inherits the instance-level `SyncType.None` with both sides resolves to full sync, so local-only must be explicit. The remote adapter name on the entity does not matter: change-log sync always goes through the instance's `sync.remote`.
-
-For such an instance `connect()` calls only `rx_caller_grants()`: no RLS self-check, no change channels, no `rx_caller_buckets()`. Sync entry points (`syncManager.pull()` / `push()`) and the adapter's change-log methods (`backendId()`, `syncIdentity()`, pulling and pushing changes, bucket reads, pushing and pulling branches) throw `SupabaseConfigError` instead of reaching the server. Local branches still work: such an instance never registers branches on the remote, so `branchExists()` answers `false` without a request and the history plugin's remote pre-check before creating a local branch passes (a database with the working-tree plugin still switches and creates branches).
-
-The server needs only `docker/sql/production/rx-identity-grants-only.sql` (the platform default `rx_caller_grants()`, `rx_caller_scopes(text)` and their execute grants) plus your own `rx_caller_grants()` override that reads your membership table, in one transaction (the reference member table and override ship with [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md), generated from the [`@aiao/supabase-sql`](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md) caller-grants template; its member commands keep at least one active member holding a per-team last-admin permission set (default `manage`), invitations can be limited to a per-team list of permission sets, and members with `manage` can list the team's invitations, US-341, all configured by the deployer through `rx_team.set_member_rules()`; the same package ships the server half of commit-graph exchange, US-321: commits and refs stored per team × app, uploaded through a command entry and downloaded page by page through a read-only function, wired straight to working-tree export / import, and pr-only team data, US-322: a workbench registers the entities whose shared data changes only through data pull requests, the server builds immutable merge candidates with a three-way field merge and schema-manifest checks, aggregates reviews and merges atomically through the same command entry, with merge-policy approval stages that carry an id and `after` prerequisites (stages without prerequisites are reviewed in parallel, a stage needs at most 100 approvals, designated reviewers must hold review when the policy is set, and older policies without ids and prerequisites are read as a sequence, while stages that carry ids may share a name, US-337; pull titles, review reasons and stage names take up to 10,000 characters), an optional squash merge per workbench (the trunk gets one single-parent version carrying the candidate reference, the trunk downloads page by mainline sequence, `TeamCommitSync` lands the merged local branch on pull, and the merged source becomes final; two-parent merges stay the default, US-336), composite commands (submit for review, one-step merge in direct mode, approve and merge, auto-merge, where the last approval merges as the member who enabled it in the same review transaction, and a one-step transition to a target state, which reopens, edits the title and description, switches between draft and in review, and generates the candidate, or closes, as needed) that each run in one all-or-nothing transaction (US-338), a pull preview lifecycle that holds inside platform transactions (US-339: once the trunk moves, a review-only member can refresh a stale candidate, refreshing a current one is refused and the later of two concurrent refreshes gets `conflict`; the command entry's `regenerateOnPush` makes an upload regenerate the candidate of the pull under review in the same transaction, so earlier approvals lapse and auto-merge turns off, while uploads still never lock the team row and queue with merges on the pull row and the refs; change requests can still be dismissed on a closed, unmerged pull; a change request keeps blocking after its reviewer loses the right to review until someone dismisses it, unless the command entry sets `onlyActiveReviewersBlock`, which stops it from blocking for as long as that lasts; pulls carry a description and can start as drafts that cannot be reviewed or merged; create and submit may carry a client-chosen pull id, and an id already used is refused with `state`; a pull can be retargeted to a successor branch keeping its id and review history; candidates changing more than 10,000 records are refused with `limit` and merges with no changes with `empty`), deploy-only schema registration (US-340: a deploy script calls `deployTeamSchema()` on a server connection, the actor is recorded as the deploy identity `deploy:<release>`, re-running the same version with the same content changes nothing, `previewTeamSchema()` dry-runs the checks without writing, and the command entry's `deployOnlySchema` refuses every member session, admins included; manifest fields also carry type, format, range and step rules, and typed unique fields compare normalized values, so `1` and `true`, or two spellings of the same instant, are duplicates), and the command entry's in-transaction extension seam, US-334: an app built on the platform hangs its own rules — branch ownership, extra merge blockers and excluded reviewers, notices and audit — as hooks that run in the platform's transaction under the same locks, its tables sharing the connection through `pgTeamDatabase()`, and when the app owns the transaction, platform commands run inside it step by step through `pgTeamBoundDatabase()` (one savepoint per step, so a failed step leaves nothing behind and the outer transaction stays usable), and the extension's `mergeMessage` can set the merge commit message; see the package README, "服务端扩展点"; the team channel also carries the realtime the platform owns, US-343: every successful upload broadcasts `refs` with the ref name and no team revision (uploads still never lock the team row), presence can carry fields the app registers in the plugin option `presenceFields` (such as the pull request being viewed and the current branch; unregistered fields and over-long values drop the whole entry), the command-entry role `rx_team_commands` can send the app's own event kinds through `teamEventStatement`, and revocations say whether each revoked member still holds read (`keepsRead`) — the client sets `revoked` only when it lost read itself, only refreshes its grants when merely downgraded, and members who lost read leave everyone else's presence list at once; `useTeamChannel` has the same names and meaning in Angular, React and Vue; see the package README, "频道上的事件与在线信息"; the command entry also answers a few read-only queries, US-342, all `GET` routes that never lock the team row and write nothing, with only list and audit indexes added to the reference SQL and no new functions or grants: look up the caller's own receipt by operation id (`team.commits.receipt()` / `team.pulls.receipt()` return the original receipt or `null`; someone else's operation id and receipts past the 30-day retention are `null`, so a pending request is confirmed without resending it), a paged and filtered pull-request list (`team.pulls.listPage()`: filter by state, author and source ref, page by update time, each item carrying the same entries as reading the pull request), the review inbox (`team.pulls.inbox()`: the open pull requests the caller can approve and has not approved yet, in one request; `useTeamReviewInbox` has the same names and meaning in Angular, React and Vue), a candidate by id with its result delta (`team.pulls.candidate()`: each changed record's location with old and new field values; an old candidate reads the same as when it was generated even after the trunk moves on or the pull request is merged), and the platform audit pages for members with `manage` (`team.pulls.audit()`, filtered by kind, pull request and time range; see the package README, "只读查询")); 01–04 and the production permission script are not needed. `pnpm nx run rx-adapter-supabase:test-identity-grants-only-stack` re-checks this on a throwaway stack that has only that file.
-
-When the same database also runs the `@aiao/rx-plugin-team` SQL and your app has its own grant scheme (for example a workspace granted both per team and per team × app), the app owns the grants function (US-335): `sql/08-default-grants.sql` in that package is the platform default `rx_caller_grants()` (scope keys `team:<team>` and `user:<uid>`) and can be skipped. Install `01`–`07`, then your own `rx_caller_grants()` reading `rx_team.members` with the same signature and result columns. Your function **must** return `team:<team>` for every readable member: the team read functions (`rx_team_refs`, `rx_team_commit_page()`, `rx_team_members()`) and the private team channel policy decide read access by that key. Any extra keys (such as `team:<team>:app:<app>`) appear in `rx_caller_scopes()` as well, so your own RLS can use them. `02-members-scopes.sql` creates `rx_caller_scopes()` without requiring the grants function to exist yet, and re-running `01`–`07` never creates or replaces the grants function, so your version stays in force across upgrades; just keep `08` out of your install set. See [App-owned grants function](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md#应用独占授权函数) in the package README.
 
 ### Upgrade a pre-rename server (0.0.30)
 
@@ -435,7 +1196,7 @@ Use `psql --single-transaction` with both `-f`s; in the Supabase SQL Editor, wra
 
 ### Install the remote change history
 
-Existing deployments run the incremental script → 02 → 04 → the production permission script once in one transaction (the same command as in [Upgrading from older versions](#upgrading-from-older-versions)), then reload their own `rx_caller_can_edit` override and run the production permission script again. 02 resets `rx_caller_buckets()` to the platform default. If you have overridden it, put your override into the same transaction, before the production permission script; see <a href="/docs/adapters/supabase#配置-caller-buckets">configuring caller buckets</a> (in Chinese). Clients keep syncing without an upgrade; reading the history needs an adapter with `getEntityHistory`. Writes from before the upgrade have no history. Full steps in the [migration guide](../migration/supabase-change-history.md).
+Existing deployments run the incremental script → 02 → 04 → the production permission script once in one transaction (the same command as in [Upgrading from older versions](#upgrading-from-older-versions)), then reload their own `rx_caller_can_edit` override and run the production permission script again. 02 resets `rx_caller_buckets()` to the platform default. If you have overridden it, put your override into the same transaction, before the production permission script; see [Configure caller buckets](#configure-caller-buckets). Clients keep syncing without an upgrade; reading the history needs an adapter with `getEntityHistory`. Writes from before the upgrade have no history. Full steps in the [migration guide](../migration/supabase-change-history.md).
 
 ### Install pushes for foreign-key cycles
 
@@ -453,7 +1214,11 @@ Existing deployments run the new `docker/sql/04-rx-utils-functions.sql` and the 
 
 Existing deployments run the new `docker/sql/04-rx-utils-functions.sql`, their own overrides and the production permission script in one transaction. 04 installs `rx_caller_grants()` and `rx_caller_scopes()` and also resets `rx_caller_can_edit` to the platform default, so reload your overrides before the production permission script.
 
-With the platform default only, every signed-in user has `read + edit` on their own user bucket, and existing write policies and sync are not affected. To tell admins from staff by member permissions, first override `rx_caller_grants()`, then make the write policies and the history check test `edit` (<a href="/docs/adapters/supabase#配置成员权限">configuring member permissions</a>, in Chinese), and put all three into the same transaction. Clients do not need an upgrade. A client whose entities declare a scope, so that it also checks member permissions locally, must go live after the server is installed; otherwise connecting fails. Full steps in the [migration guide](../migration/supabase-member-permissions.md).
+With the platform default only, every signed-in user has `read + edit` on their own user bucket, and existing write policies and sync are not affected. To tell admins from staff by member permissions, first override `rx_caller_grants()`, then make the write policies and the history check test `edit` ([Configure member permissions](#configure-member-permissions)), and put all three into the same transaction. Clients do not need an upgrade. A client whose entities declare a scope, so that it also checks member permissions locally ([Check member permissions locally](#check-member-permissions-locally)), must go live after the server is installed; otherwise connecting fails. Full steps in the [migration guide](../migration/supabase-member-permissions.md).
+
+### Deployments with identity and grants only
+
+Projects where no entity of the instance syncs through Supabase, and which only connect for the identity check and the grant snapshot ([Identity and grants only](#identity-and-grants-only)), run only `docker/sql/production/rx-identity-grants-only.sql` and their own `rx_caller_grants()` override on the server. 01–04 and the production permission script are not needed. For the list of objects and how to write the membership table, see the [migration guide](../migration/supabase-member-permissions.md#identity-and-grants-only-the-minimal-installation). `pnpm nx run rx-adapter-supabase:test-identity-grants-only-stack` re-checks this on a throwaway stack that has only that file.
 
 ### Update the change-log read policies
 
@@ -500,7 +1265,7 @@ The repository's development initialization script (`docker/init-db.sh`) and the
 
 The old unbucketed log is still readable by `authenticated`, with full row content. This is not only the history from before the upgrade: an entity without `rx_bucket` keeps writing this kind of log. The filter of `SyncType.Filter` is supplied by the client and is not an authorization.
 
-Entities with `rx_bucket` use a log split by identity: by default anon reads only `public`, and authenticated reads only the buckets returned by `rx_caller_buckets()`. A filter can only narrow the range within the buckets the caller may read; it does not replace the RLS of the business tables. For entities that need tenant isolation, deploy the generated column, the caller buckets, the RLS of the business tables and the production permission script before using bucketed log sync. See <a href="/docs/adapters/supabase#按授权分区同步">syncing by authorized buckets</a> (in Chinese).
+Entities with `rx_bucket` use a log split by identity: by default anon reads only `public`, and authenticated reads only the buckets returned by `rx_caller_buckets()`. A filter can only narrow the range within the buckets the caller may read; it does not replace the RLS of the business tables. For entities that need tenant isolation, deploy the generated column, the caller buckets, the RLS of the business tables and the production permission script before using bucketed log sync. See [Syncing by authorized buckets](#syncing-by-authorized-buckets).
 
 #### Non-main branches are written by their owner
 
@@ -624,7 +1389,7 @@ The instance declares `AiaoRxOptions.identity`, and the database or the remote s
 - Thrown by `connect()`: the local database is bound to another identity (for example, the account changed but the database of the previous account is still open). Local data is untouched. Switch to the current identity's own database; compute its name with `getAiaoRxIdentityDatabaseName`.
 - Thrown while syncing or by QueryCache reads and writes: the database declares identity A, but the session token of the adapter already belongs to B. No request was sent, and pending changes stay where they are. Sync continues once the session is A again.
 
-Do not rebind in either case; see <a href="/docs/collaboration/sync#每个身份一个本地库">one local database per identity</a> (in Chinese).
+Do not rebind in either case; see [Create a local database per identity](#create-a-local-database-per-identity).
 
 ### Realtime receives no changes
 

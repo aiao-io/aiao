@@ -6,7 +6,7 @@
 
 已交付的工作覆盖应用需求管理、配置基线、三端完整客户端国际化、Dashboard 页面扩展验收与示例实体替换（按 [D-13](#d-13示例实体替换用-planning-夹具验收) 用 planning 夹具验收）。
 
-移除额外的消费示例应用及其 E2E，由本模板承接公开包消费与接入成本验证。对应平台 [US-528](../../requirements/stories/domain/US-528-admin-consumer-example.md) 保留 Backlog，仓内回归不替代发布产物的独立消费验收。
+移除额外的消费示例应用及其 E2E，由本模板承接公开包消费与接入成本验证。对应平台 [US-528](../../requirements/stories/domain/US-528-admin-consumer-example.md) 的接入成本已用 aiao-media 的模板目录测得（载体为 Angular 模板）；发布产物的独立消费仍是候选范围，仓内回归不替代它。
 
 ## D-02：应用与公共能力分开验收
 

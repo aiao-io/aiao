@@ -41,6 +41,28 @@ const requirePatch = (patch: EntityData | null, label: string): EntityData => {
 };
 
 /**
+ * 这一批真的删掉的行，按主键索引；清单里有、库里本来就没有的不在其中。
+ *
+ * @throws 读到了行却认不出主键时：发不出删除事件，不能当成没有这一行
+ */
+const removedRowsOf = async (
+  adapter: AiaoRxAdapterPGlite,
+  action: SwitchVersionSqlItem
+): Promise<Map<EntityId, EntityData>> => {
+  const { metadata } = action;
+  const rows = await Promise.all(
+    requireResults(action).rows.map(row => getEntityObjectFromResult(metadata, row, adapter.encryptionContext))
+  );
+  return new Map(
+    rows.map(row => {
+      const id = row['id'];
+      if (typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint') return [id, row];
+      throw new TypeError(`Missing DELETE inverse patch: row without id in ${metadata.namespace}.${metadata.name}`);
+    })
+  );
+};
+
+/**
  * 按 删除 → 插入 → 更新 的顺序应用一组切换 SQL，并回填各自的结果；有先后要求的几条另排。
  *
  * @param sink - **当前事务**的门面（见 {@link execute_switch_actions} 的说明）
@@ -103,34 +125,24 @@ export async function dispatch_switch_events(
 ): Promise<void> {
   for (const deleteAction of switchAction.deletes) {
     const entityType = getEntityType(deleteAction.metadata) as SwitchEntityType;
-    const ids = Array.from(deleteAction.ids);
-    remove_entity_ids_from_cache(adapter, entityType, ids);
+    // 清单说删、库里本来就没有的行什么也没发生：不动缓存，不发事件。
+    // 服务端级联补的删除日志不带前像，推的那台设备会拉到早已删掉的行，照清单要前像就会卡住拉取
+    const removed = await removedRowsOf(adapter, deleteAction);
+    if (removed.size === 0) continue;
+    remove_entity_ids_from_cache(adapter, entityType, [...removed.keys()]);
 
     const metadata = deleteAction.metadata;
-    const returnedEntities = await Promise.all(
-      requireResults(deleteAction).rows.map(row => getEntityObjectFromResult(metadata, row, adapter.encryptionContext))
-    );
-    const returnedById = new Map<EntityId, EntityData>(
-      returnedEntities.flatMap(entity => {
-        const id = Reflect.get(entity, 'id');
-        return typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint' ?
-            [[id, entity] as const]
-          : [];
-      })
-    );
-    const events: AiaoRxEntityLocalRemovedEventData<SwitchEntityType>[] = ids.map(id => {
-      const change = requireChange(deleteAction, id);
-      // 删除事件的 inversePatch 用 RETURNING 读回的删除时行，而不是历史的陈旧折叠快照：
-      // switch 重写不回写历史（getSwitchUpdatedAt），历史 updatedAt 可能早于实际行，
-      // 核心陈旧守卫会把带着旧快照的新鲜删除误判成乱序旧事件拦掉，活查询视图留下已删的行。
-      const inversePatch = returnedById.get(id) ?? change.inversePatch;
+    const events = Array.from(removed, ([id, row]): AiaoRxEntityLocalRemovedEventData<SwitchEntityType> => {
       return {
         namespace: metadata.namespace,
         entity: metadata.name,
         type: 'DELETE',
         id,
         patch: null,
-        inversePatch: requirePatch(inversePatch ?? null, 'DELETE inverse'),
+        // 用删之前库里的行，而不是历史的陈旧折叠快照：switch 重写不回写历史（getSwitchUpdatedAt），
+        // 历史 updatedAt 可能早于实际行，核心陈旧守卫会把带着旧快照的新鲜删除误判成乱序旧事件拦掉，
+        // 活查询视图留下已删的行。
+        inversePatch: row,
         recordAt: new Date(),
         ...tableSet.eventTagOf(metadata)
       };

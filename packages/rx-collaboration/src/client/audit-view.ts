@@ -1021,7 +1021,7 @@ function traceRow(row: TraceRow): HTMLElement {
   const cell = element('dd', '', 'col-start-2 min-w-0 break-words sm:col-start-3', true);
   cell.dataset['testid'] = row.testid;
   cell.dataset['state'] = row.value ? 'loaded' : 'pending';
-  cell.append(row.value ?? element('span', '还没读到', 'text-base-content/60'));
+  cell.append(row.value ?? element('span', '还没读到', 'text-base-content/70'));
   line.append(mark, element('dt', row.term, 'font-medium'), cell);
   return line;
 }

@@ -492,21 +492,46 @@ describe('父行只是本地没有，远端还在', () => {
   });
 });
 
-it('本机删了父行还没推，别人又往它下面加了子行：先推再拉，落下来的外键是空的', async () => {
-  const { rx, script } = await open();
-  const [item, list] = [uuid(), uuid()];
-  theirs(script, LaterList, list, { title: '清单', note: '' }, 'INSERT');
-  await rx.syncManager.pull();
-  await (await find(LaterList, list)).remove();
-  theirs(script, LaterItem, item, { title: '条目', note: '', listId: list }, 'INSERT');
-  script.rows.set(`public:LaterItem:${item}`, { id: item, listId: list });
-  // 已写明的限制：远端这时还指着它，直接拉会撞外键
-  await expect(rx.syncManager.pull()).rejects.toThrow(/foreign key/);
-  await rx.syncManager.push();
-  expect(script.log.at(-1)).toMatchObject({ entity: 'LaterList', type: 'DELETE' });
-  script.rows.set(`public:LaterItem:${item}`, { id: item, listId: null });
-  await rx.syncManager.pull();
-  expect(await rowsOf(rx, LaterItem)).toEqual([['条目', '']]);
+describe('本机删了父行还没推，别人又往它下面加了子行：先推再拉，落下来的外键是空的', () => {
+  type Opened = Awaited<ReturnType<typeof open>>;
+  const origins: [string, (opened: Opened) => Promise<string>][] = [
+    [
+      '父行是别人建的',
+      async ({ rx, script }) => {
+        const list = uuid();
+        theirs(script, LaterList, list, { title: '清单', note: '' }, 'INSERT');
+        await rx.syncManager.pull();
+        return list;
+      }
+    ],
+    [
+      '父行是本机建的，推上去之后没再拉过：建和删在同一批里回来',
+      async ({ rx }) => {
+        const list = Object.assign(new LaterList(), { title: '清单', note: '' });
+        await list.save();
+        await rx.syncManager.push();
+        return list.id;
+      }
+    ]
+  ];
+
+  it.each(origins)('%s', async (_name, build) => {
+    const opened = await open();
+    const { rx, script } = opened;
+    const item = uuid();
+    const list = await build(opened);
+    await (await find(LaterList, list)).remove();
+    theirs(script, LaterItem, item, { title: '条目', note: '', listId: list }, 'INSERT');
+    script.rows.set(`public:LaterItem:${item}`, { id: item, listId: list });
+    // 已写明的限制：远端这时还指着它，直接拉会撞外键
+    await expect(rx.syncManager.pull()).rejects.toThrow(/foreign key/);
+    await rx.syncManager.push();
+    expect(script.log.at(-1)).toMatchObject({ entity: 'LaterList', type: 'DELETE' });
+    script.rows.set(`public:LaterItem:${item}`, { id: item, listId: null });
+    await rx.syncManager.pull();
+    expect(await rowsOf(rx, LaterItem)).toEqual([['条目', '']]);
+    expect(await rowsOf(rx, LaterList)).toEqual([]);
+  });
 });
 
 describe('当前分支上还没推的改动，整数主键', () => {

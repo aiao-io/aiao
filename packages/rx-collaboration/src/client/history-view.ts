@@ -170,7 +170,7 @@ function rowBody(
     full.details.append(label);
     if (full.open) full.details.append(readOnlyRecords(content.records, schema, `${key}:full`));
     body.append(
-      element('h4', '这个版本的改动', 'text-sm font-semibold'),
+      element('h3', '这个版本的改动', 'text-sm font-semibold'),
       changeTable(content.changes, schema, content.records, { key, columns: ['改前', '改后'] }),
       full.details
     );

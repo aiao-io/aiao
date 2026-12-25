@@ -196,6 +196,6 @@ computedProperties: [
 ## Recommendations
 
 - Use `unique: true` directly for single-field uniqueness
-- Use `columnName` when you need to stay compatible with legacy database column names
+- Use `columnName` when the local database must stay compatible with legacy column names; it does not change the column names on a Supabase remote, which are the property names, see [Declare the bucket on the business table](/adapters/supabase.md#declare-the-bucket-on-the-business-table)
 - For dynamic structures, decide between `keyValue` and `json` first; do not mix them
 - Enable `sortable` only on fields that need sorting

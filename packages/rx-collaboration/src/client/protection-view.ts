@@ -29,6 +29,8 @@ import {
   modal,
   modalActions,
   section,
+  showToned,
+  toned,
   userElement,
   withUserContent,
   type CheckControl,
@@ -582,7 +584,7 @@ function textField(ctx: Context, field: TextField): HTMLElement {
   delete control.dataset['formKey'];
   control.dataset['focusKey'] = field.key;
   if (field.type === 'number') Object.assign(control, { min: '1', max: String(maxMinimum), step: '1' });
-  const error = element('p', '', 'text-xs text-error');
+  const error = toned('p', '', 'error', 'text-xs');
   error.id = `protection-error-${field.key}`;
   error.dataset['testid'] = 'stage-field-error';
   wrapper.append(error);
@@ -592,7 +594,7 @@ function textField(ctx: Context, field: TextField): HTMLElement {
   });
   ctx.updaters.push(() => {
     const problem = field.problem();
-    error.textContent = problem ? tx(problem) : '';
+    showToned(error, 'error', problem ? tx(problem) : '');
     error.hidden = !problem;
     control.setAttribute('aria-invalid', String(!!problem));
     control.setAttribute('aria-describedby', error.id);
@@ -682,7 +684,7 @@ function memberChoice(ctx: Context, stage: Stage, member: Member): HTMLElement {
   choice.append(control, userElement('span', member.email, 'break-all'));
   const note =
     canReview ? null
-    : checked ? element('span', '（已没有审核权：移除他或恢复他的审核权后才能保存）', 'text-xs text-error')
+    : checked ? toned('span', tx('（已没有审核权：移除他或恢复他的审核权后才能保存）'), 'error', 'text-xs')
     : element('span', '（没有审核权）', 'text-xs text-base-content/70');
   // ui-sdk 的复选框不从外面的 label 取名称：标注写进名称，读屏随复选框一起读出
   control.setAttribute('aria-label', `${member.email}${note?.textContent ?? ''}`);
@@ -699,7 +701,7 @@ function leftChoice(ctx: Context, stage: Stage, id: string): HTMLElement {
   choice.append(
     control,
     element('span', tx('已离开的成员 {v0}', { v0: shortId(id) }), 'break-all', true),
-    element('span', '（移除后才能保存）', 'text-xs text-error')
+    toned('span', tx('（移除后才能保存）'), 'error', 'text-xs')
   );
   return choice;
 }
