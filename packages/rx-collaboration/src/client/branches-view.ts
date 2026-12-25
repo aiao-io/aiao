@@ -53,6 +53,7 @@ import {
   dangerIconClass,
   element,
   input,
+  keepTabs,
   modal,
   modalActions,
   tabList,
@@ -261,7 +262,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
       node.dataset['tab'] = id;
       node.dataset['focusKey'] = `tab:${id}`;
     });
-    tabsHost.replaceChildren(list);
+    keepTabs(tabsHost, list);
   }
   function paintPanel(): void {
     panel.setAttribute('aria-labelledby', `branches-tab-${tab}`);

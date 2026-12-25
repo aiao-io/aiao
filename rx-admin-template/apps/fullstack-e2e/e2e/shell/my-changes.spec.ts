@@ -191,6 +191,45 @@ test('侧栏点「我的修改」进入 /my-changes：入口上的未推送条�
   await expect(page.getByTestId('sync-center')).toHaveCount(0);
 });
 
+/** 把鼠标移到元素中间按下，执行 `between`（这期间页面随状态刷新重绘），再在原处松开；不用 `click()`，它按下与松开之间没有间隔。 */
+async function pressAcross(page: Page, target: Locator, between: () => Promise<void>) {
+  const box = await boxOf(target);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await between();
+  await page.mouse.up();
+}
+
+test('状态刷新落在按下与松开之间不吞掉点击（merge-to-main.spec.ts react-en：合并后点「历史」地址没变）：按住「历史」时断网，松开后切到历史；按住推送时断网又联网，松开后推送', async ({
+  page,
+  context
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await editorOnBranch(page, '按住不丢');
+  await createRecord(page, '资产分类', { 分类名: '按住甲' });
+  await openMyChanges(page);
+  await expect(rowsOf(page)).toHaveCount(1);
+  const offline = async () => {
+    await context.setOffline(true);
+    await expect(action(page)).toHaveAttribute('aria-disabled', 'true');
+  };
+  const online = async () => {
+    await context.setOffline(false);
+    await expect(action(page)).not.toHaveAttribute('aria-disabled');
+  };
+  await pressAcross(page, tabOf(page, 'history'), offline);
+  await expect(page).toHaveURL(/\/my-changes\/history$/);
+  await expect(tabOf(page, 'history')).toHaveAttribute('aria-selected', 'true');
+  await tabOf(page, 'changes').click();
+  await online();
+  await pressAcross(page, action(page), async () => {
+    await offline();
+    await online();
+  });
+  await expect(rowsOf(page)).toHaveCount(0);
+  await expect(page$(page).getByTestId('my-changes-empty')).toBeVisible();
+});
+
 test('照 GitHub Desktop 的一页（ADMIN-US-276 AC#1、AC#2）：侧栏没有「历史」；左栏上方是「修改」「历史」两个页签，修改页签是筛选栏（筛选框、放弃修改、树形 / 列表切换）、带状态方块的列表与底部的推送框（「推送到 〈分支〉」），没有「N 项修改」表头；右栏是默认选中的第一行的字段差异，顶部最右边是「隐藏相同项」；筛选只留匹配的行；切到历史页签没有推送框；推送之后右栏是「没有未推送的修改」与建议的下一步', async ({
   page
 }) => {

@@ -36,12 +36,15 @@ import { routerPath, siteHref, trimTrailingSlashes } from './base-path.js';
 import { changeRequestPath, changeRequestsPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
 import {
+  adopt,
   badge,
   button,
   checkControl,
   element,
   focusKeyIn,
   input,
+  keepChildren,
+  keepTabs,
   linkClass,
   loading,
   modal,
@@ -49,6 +52,7 @@ import {
   plainClick,
   refocus,
   sameChildren,
+  tabContentClass,
   tabList,
   tabPanel,
   userElement,
@@ -400,7 +404,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     const shown = narrow ? [view.detailOpen ? main : sidebar] : [sidebar, main];
     if (!sameChildren(columns, shown)) columns.replaceChildren(...shown);
     // 弹窗里只有提交视图：没有页签，历史不在这里
-    sidebarTop.replaceChildren(...(embedded ? [] : [tabs(state)]));
+    if (!embedded) keepTabs(sidebarTop, tabs(state));
     list?.dispose();
     list = null;
     if (view.tab === 'changes') renderChanges(state);
@@ -743,6 +747,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
         active ?
           'relative flex h-10 items-center justify-center gap-1.5 text-sm font-semibold text-base-content after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:rounded-t after:bg-primary'
         : 'relative flex h-10 items-center justify-center gap-1.5 text-sm text-base-content/70 hover:text-base-content';
+      tab.classList.add(tabContentClass);
       tab.dataset['testid'] = 'my-changes-tab';
       tab.dataset['tab'] = name;
       tab.dataset['focusKey'] = `tab:${name}`;
@@ -1305,6 +1310,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   };
 
   // —— 推送框 ——
+  /** 推送框此刻的按钮行，与点它会做的事（{@link actionSubject}）。 */
+  let footerAction: { readonly row: HTMLElement; readonly subject: string } | null = null;
   const renderFooter = (state: SyncWorkbenchState) => {
     const data = view.changes;
     // 只剩上次没传完的版本：说明已随版本固定（ADMIN-US-229）
@@ -1316,15 +1323,31 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     avatarSlot.replaceChildren(avatarOf(controller.user?.email ?? ''));
     const parts: HTMLElement[] = [];
     if (locked) parts.push(element('p', '说明已随上次存成的版本固定', 'text-xs text-base-content/70'));
-    parts.push(actionRow(state));
+    parts.push(footerRow(state));
     if (options.mainActions) parts.push(mainActions);
-    footerTail.replaceChildren(...parts);
+    keepChildren(footerTail, parts);
   };
   /**
    * 推送框的主按钮此刻是不是「拉取」：整页上与顶栏同步按钮同一个判定（有待拉取的版本时先拉取）；推送弹窗里是用户明确要推送才打开的（联网提示里的
    * 「推送」就是「不拉取直接推送」，ADMIN-US-252 AC#4），按钮永远是推送，不替用户改成拉取。
    */
   const pulling = (state: SyncWorkbenchState) => !embedded && state.action === 'pull';
+  /** 点推送框的按钮会做的事：动作、写在按钮上的分支，推送时还有要推送的那份清单（渲染清单时的捕获位）。 */
+  const actionSubject = (state: SyncWorkbenchState): string => {
+    const pull = pulling(state);
+    return JSON.stringify([pull, state.branch?.name, pull ? null : view.changes?.captured]);
+  };
+  /**
+   * 推送框此刻的按钮行。点它会做的事没变时留着原来的按钮、就地更新，状态刷新落在按下与松开之间也收得到点击；变了就换新：按下时看到的
+   * 是另一个动作或另一份清单，松开时不替用户执行没有按过的动作，也不推送没核对过的清单。
+   */
+  const footerRow = (state: SyncWorkbenchState): HTMLElement => {
+    const row = actionRow(state);
+    const subject = actionSubject(state);
+    if (footerAction?.subject === subject) adoptRow(footerAction.row, row);
+    else footerAction = { row, subject };
+    return footerAction.row;
+  };
   /**
    * 推送框的主按钮（照 GitHub Desktop 的「Commit to main」写作「推送到 〈分支〉」，占满一行）：与顶栏同步按钮同一个判定，有待拉取的版本时先拉取，
    * 其余是推送；都没有时是停用的推送。
@@ -1349,7 +1372,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       () => void act()
     );
     const node = row.querySelector<HTMLElement>('[data-testid="my-changes-action"]')!;
-    node.classList.add('w-full', 'justify-center');
+    node.classList.add('w-full', 'justify-center', '[&>*]:pointer-events-none');
     node.dataset['action'] = pull ? 'pull' : 'push';
     node.setAttribute(
       'aria-label',
@@ -1823,6 +1846,19 @@ function guardedRow(spec: GuardedButton, reason: () => SyncDisabledReason | null
   described.dataset['code'] = current.code;
   row.append(described);
   return row;
+}
+
+/**
+ * 把新画的按钮行（{@link guardedRow}）搬到文档里现有的那一行上：按钮是原来的元素（按下与松开之间换掉它，浏览器不派这次点击），
+ * 停用原因随之增删。
+ *
+ * @param kept - 文档里现有的按钮行
+ * @param next - 照此刻的状态新画的按钮行
+ */
+function adoptRow(kept: HTMLElement, next: HTMLElement): void {
+  const [face, ...reason] = next.children;
+  adopt(kept.children[0], face);
+  keepChildren(kept, [kept.children[0], ...reason]);
 }
 
 /** 原因与下一步连成一句（同顶栏）。 */
