@@ -35,7 +35,7 @@ import { expectCatalogOnly, expectNoRetiredTerms } from '../support/terms.js';
 
 /**
  * 停用词走查（ADMIN-US-228 AC#1、AC#5、AC#6、AC#8）：五个角色各走一遍工作台的分区，页面与可访问名称里不出现停用说法；中文与英文各一遍
- * （`@bilingual`，英文项目按英文停用说法查）。按 D-30 本轮只在 React（`react`、`react-en`）上验收。用户录入的内容（分支名、标题、记录值，
+ * （`@bilingual`，英文项目按英文停用说法查）。三端各跑一遍。用户录入的内容（分支名、标题、记录值，
  * 带 `data-user-content`）不查。
  *
  * 依赖的 testid：同步组 `workbench-sync-group`、同步按钮 `sync-action`、`sync-status`；芯片 `branch-chip`、`branch-menu`、`branch-new`、
@@ -91,7 +91,7 @@ async function walk(page: Page, role: Role) {
 
 for (const role of roles)
   test(
-    `停用词走查：${role} 走过实体页、我的修改、变更请求、历史与审计、通知（管理员另有设置组四页），没有停用说法（AC#1，按 D-30 只在 React 上验收）`,
+    `停用词走查：${role} 走过实体页、我的修改、变更请求、历史与审计、通知（管理员另有设置组四页），没有停用说法（AC#1）`,
     bilingual,
     async ({ page }) => {
       const fixture = await roleFixture(page.request);
@@ -102,7 +102,7 @@ for (const role of roles)
   );
 
 test(
-  '停用词走查：实体空态、分支上有未推送的修改、芯片下拉与新建分支对话框、推送弹窗、离线时，没有停用说法（AC#1，按 D-30 只在 React 上验收）',
+  '停用词走查：实体空态、分支上有未推送的修改、芯片下拉与新建分支对话框、推送弹窗、离线时，没有停用说法（AC#1）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request);
@@ -139,7 +139,7 @@ test(
 );
 
 test(
-  '批准尚未凑齐的变更请求：没有合并权的编辑者绕过界面调用合并被拒（403 forbidden），合并者的「合并到主干」停用并写明缺少有效批准、直接调用同样被拒（approval），主干不变，文案用新词（AC#5，按 D-30 只在 React 上验收）',
+  '批准尚未凑齐的变更请求：没有合并权的编辑者绕过界面调用合并被拒（403 forbidden），合并者的「合并到主干」停用并写明缺少有效批准、直接调用同样被拒（approval），主干不变，文案用新词（AC#5）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     const fixture = await roleFixture(page.request);
@@ -187,7 +187,7 @@ test(
 );
 
 test(
-  '名称、标题与说明里含旧词的分支与变更请求：用户录入的内容原样显示、英文界面不翻译，周围的产品文案用新词；合并进主干的那个版本在历史里写「合并：〈原标题〉」并标合并人（AC#6，按 D-30 只在 React 上验收）',
+  '名称、标题与说明里含旧词的分支与变更请求：用户录入的内容原样显示、英文界面不翻译，周围的产品文案用新词；合并进主干的那个版本在历史里写「合并：〈原标题〉」并标合并人（AC#6）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request, 0, 'none');
@@ -214,7 +214,7 @@ test(
 );
 
 test(
-  '停用词走查：降为只读成员、被移出工作台、此设备上锁定的副本，以及本机身份过期时离线重开的登录门禁，报错与说明都没有停用说法、全部来自词条目录（AC#1 的撤权、锁定与离线，按 D-30 只在 React 上验收）',
+  '停用词走查：降为只读成员、被移出工作台、此设备上锁定的副本，以及本机身份过期时离线重开的登录门禁，报错与说明都没有停用说法、全部来自词条目录（AC#1 的撤权、锁定与离线）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.slow();
@@ -258,7 +258,7 @@ test(
 );
 
 test(
-  '升级前就已存在、名称标题与评论里含旧词的分支与变更请求（绕过界面先建好，再由别的成员打开）：分支名、标题、说明、评论与记录值原样显示、英文界面不翻译，周围的产品文案用新词；其中一条已合并的在历史里写「合并：〈原标题〉」并标合并人（AC#6，按 D-30 只在 React 上验收）',
+  '升级前就已存在、名称标题与评论里含旧词的分支与变更请求（绕过界面先建好，再由别的成员打开）：分支名、标题、说明、评论与记录值原样显示、英文界面不翻译，周围的产品文案用新词；其中一条已合并的在历史里写「合并：〈原标题〉」并标合并人（AC#6）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.slow();

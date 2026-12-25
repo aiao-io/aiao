@@ -28,8 +28,8 @@ import {
 } from '../support/index.js';
 
 /**
- * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步，AC#5、AC#6、AC#7、AC#9）。按 D-30 本轮只在 React 上验收（`react` 与 `react-en`
- * 两个 Playwright 项目，`@bilingual` 的用例中文与英文各一遍）。
+ * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步，AC#5、AC#6、AC#7、AC#9）。三个 Playwright 项目跑同一份文件，带
+ * `@bilingual` 的用例中文与英文各一遍。
  * 入口：清单旁的「批准并合并」`pr-approve-merge`、自动合并一块 `auto-merge`（状态 `auto-merge-status` 带 `data-enabled`，开关
  * `auto-merge-toggle` 带 `data-enabled`，提前看出的失效 `auto-merge-lapsed`，条件凑齐却不会自动触发的说明 `auto-merge-manual`）；命令
  * `approve_merge`（批准与合并的并集）与 `auto_merge`（`prId`、`enabled`、`expectedRevision`）。合并之后本机落地的结果提示是

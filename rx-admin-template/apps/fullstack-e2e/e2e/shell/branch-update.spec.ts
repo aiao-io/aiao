@@ -1335,7 +1335,7 @@ test.describe('已合并分支上搬不动的修改（ADMIN-US-256 步骤三，A
   });
 });
 
-test.describe('只用键盘走完与没有未翻译的文字（ADMIN-US-256 AC#9，按 D-30 只在 React 上验收）', () => {
+test.describe('只用键盘走完与没有未翻译的文字（ADMIN-US-256 AC#9）', () => {
   /** 只按 Tab 把焦点移到 `target` 上（最多 `limit` 次）；到不了时失败。 */
   async function tabTo(page: Page, target: Locator, limit = 80) {
     for (let step = 0; step < limit; step++) {
@@ -1408,7 +1408,7 @@ test.describe('只用键盘走完与没有未翻译的文字（ADMIN-US-256 AC#9
   });
 });
 
-test.describe('接替已送审的分支：经界面更新并逐项选择（ADMIN-US-257 AC#2、AC#4、AC#9，按 D-30 只在 React 上验收）', () => {
+test.describe('接替已送审的分支：经界面更新并逐项选择（ADMIN-US-257 AC#2、AC#4、AC#9）', () => {
   test(
     '审核中的分支与主干在 3 个字段上冲突：作者在冲突处理里 1 处用我的、1 处用主干的、1 处手动填写，确认框写明变更请求跟到更新后的分支；重新生成合并预览后审核者看到用我的与手动填写的 2 处标「覆盖了主干的更新」（被覆盖的主干值、合并：标题），用主干的与没动的那处不在改动里，摘要写明与更新前的修改一致；审核者经界面批准、合并者经界面合并，变更请求自始至终是同一条，主干得到合并预览的结果，原分支已被接替',
     bilingual,
@@ -1555,7 +1555,7 @@ test.describe('接替已送审的分支：经界面更新并逐项选择（ADMIN
   );
 });
 
-test.describe('接替已送审的分支：变更请求跟到更新后的分支（ADMIN-US-257 AC#1、AC#4、AC#5，按 D-30 只在 React 上验收）', () => {
+test.describe('接替已送审的分支：变更请求跟到更新后的分支（ADMIN-US-257 AC#1、AC#4、AC#5）', () => {
   /** 一条经审核合并进主干的版本（需要审核的工作台里让主干前进、不改主干保护）：管理员推送并送审，审核者批准，管理员合并。 */
   async function mergeReviewed(
     admin: { page: Page; id: string },
