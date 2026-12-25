@@ -1,0 +1,442 @@
+/**
+ * @fileoverview 推送次序的纯函数：一段变更日志排成哪几步、每步里谁先谁后。真库上的结果见 `rx-adapter-pglite` 的同名用例。
+ */
+import {
+  AiaoRxChange,
+  Entity,
+  EntityBase,
+  type EntityType,
+  getEntityMetadata,
+  OnDeleteAction,
+  PropertyType,
+  RelationKind
+} from '@aiao/rx';
+import { describe, expect, it } from 'vitest';
+import { entryIdOf } from '../push-entries.js';
+import { arrangePushSteps, type PushStep, type PushTable } from '../push-write-order.js';
+
+const parentOf = <N extends Uncapitalize<string>, E extends Capitalize<string>>(
+  name: N,
+  mappedEntity: E,
+  onDelete: OnDeleteAction
+) =>
+  ({ name, kind: RelationKind.MANY_TO_ONE, mappedEntity, mappedProperty: 'unused', nullable: true, onDelete }) as const;
+
+const title = { name: 'title', type: PropertyType.string } as const;
+
+@Entity({
+  name: 'OrderFolder',
+  properties: [title],
+  relations: [parentOf('parent', 'OrderFolder', OnDeleteAction.CASCADE)]
+})
+class OrderFolder extends EntityBase {}
+
+@Entity({
+  name: 'OrderFile',
+  properties: [title],
+  relations: [parentOf('folder', 'OrderFolder', OnDeleteAction.CASCADE)]
+})
+class OrderFile extends EntityBase {}
+
+@Entity({
+  name: 'OrderNote',
+  properties: [title],
+  relations: [
+    parentOf('folder', 'OrderFolder', OnDeleteAction.SET_NULL),
+    parentOf('origin', 'OrderFolder', OnDeleteAction.SET_DEFAULT)
+  ]
+})
+class OrderNote extends EntityBase {}
+
+/** 名字唯一的上级：`tenant` + `code` 也唯一 */
+@Entity({
+  name: 'OrderShelf',
+  properties: [
+    { ...title, unique: true },
+    { name: 'tenant', type: PropertyType.string },
+    { name: 'code', type: PropertyType.string }
+  ],
+  indexes: [{ name: 'order_shelf_code', properties: ['tenant', 'code'], unique: true }],
+  relations: [parentOf('parent', 'OrderShelf', OnDeleteAction.CASCADE)]
+})
+class OrderShelf extends EntityBase {}
+
+@Entity({
+  name: 'OrderBook',
+  properties: [title],
+  relations: [parentOf('shelf', 'OrderShelf', OnDeleteAction.CASCADE)]
+})
+class OrderBook extends EntityBase {}
+
+/** 用租户加编号两列引用书架，不引用它的 id */
+@Entity({
+  name: 'OrderLabel',
+  properties: [
+    { name: 'tenant', type: PropertyType.string },
+    { name: 'shelfCode', type: PropertyType.string, nullable: true }
+  ],
+  foreignKeys: [
+    {
+      name: 'order_label_shelf',
+      properties: ['tenant', 'shelfCode'],
+      mappedEntity: 'OrderShelf',
+      mappedProperties: ['tenant', 'code']
+    }
+  ]
+})
+class OrderLabel extends EntityBase {}
+
+/** 空值也算重复的唯一索引 */
+@Entity({
+  name: 'OrderSlot',
+  properties: [{ name: 'place', type: PropertyType.string, nullable: true }],
+  indexes: [{ name: 'order_slot_place', properties: ['place'], unique: true, normalized: true }],
+  relations: [parentOf('parent', 'OrderSlot', OnDeleteAction.CASCADE)]
+})
+class OrderSlot extends EntityBase {}
+
+/** 唯一索引建在 JSON 里的一个键上：算不出一行占着什么值 */
+@Entity({
+  name: 'OrderTicket',
+  properties: [{ name: 'extra', type: PropertyType.json }],
+  indexes: [
+    {
+      ...{ name: 'order_ticket_code', unique: true },
+      expression: { kind: 'jsonScalar', property: 'extra', key: 'code', dataType: 'string', jsonText: true }
+    }
+  ],
+  relations: [parentOf('parent', 'OrderTicket', OnDeleteAction.CASCADE)]
+})
+class OrderTicket extends EntityBase {}
+
+type Row = Record<string, unknown>;
+interface ChangeOptions {
+  readonly branchId?: string;
+  readonly transactionId?: string;
+}
+
+/** 一串按先后发生的变更；编号就是次序，从 1 起 */
+class Log {
+  readonly #changes: AiaoRxChange[] = [];
+
+  create(EntityClass: EntityType, id: string, values: Row = {}, options?: ChangeOptions): this {
+    return this.#add(EntityClass, 'INSERT', id, { id, ...values }, null, options);
+  }
+
+  edit(EntityClass: EntityType, id: string, before: Row, after: Row, options?: ChangeOptions): this {
+    return this.#add(EntityClass, 'UPDATE', id, after, before, options);
+  }
+
+  remove(EntityClass: EntityType, id: string, before: Row = {}, options?: ChangeOptions): this {
+    return this.#add(EntityClass, 'DELETE', id, null, { id, ...before }, options);
+  }
+
+  /** 逐表的待推变更，表按给出的次序 */
+  tables(...classes: readonly EntityType[]): PushTable[] {
+    return classes.map(getEntityMetadata).map(metadata => ({
+      metadata,
+      localChanges: this.#changes.filter(({ entity }) => entity === metadata.name)
+    }));
+  }
+
+  #add(
+    EntityClass: EntityType,
+    type: AiaoRxChange['type'],
+    entityId: string,
+    patch: Row | null,
+    inversePatch: Row | null,
+    { branchId = 'main', transactionId }: ChangeOptions = {}
+  ): this {
+    const { namespace, name } = getEntityMetadata(EntityClass);
+    const change = Object.create(AiaoRxChange.prototype) as AiaoRxChange;
+    Object.assign(change, {
+      ...{ id: this.#changes.length + 1, namespace, entity: name, entityId, type, patch, inversePatch, branchId },
+      ...{ transactionId: transactionId ?? null, createdAt: new Date(0), updatedAt: new Date(0) }
+    });
+    this.#changes.push(change);
+    return this;
+  }
+}
+
+const VERBS = { inserts: '建', updates: '改', deletes: '删' } as const;
+
+/** 每一步写了哪几行；空的步骤略去 */
+const outlineOf = (steps: readonly PushStep<PushTable>[]): string[][] =>
+  steps
+    .map(({ entries }) => [...entries.values()].flat().map(entry => `${VERBS[entry.actionKind]} ${entryIdOf(entry)}`))
+    .filter(lines => lines.length > 0);
+
+const arrange = (log: Log, ...classes: readonly EntityType[]): string[][] =>
+  outlineOf(arrangePushSteps(log.tables(...classes), ['main']));
+
+describe('先删还是后删', () => {
+  it('没有行离开的先删；有行离开的等它们到了新位置再删', () => {
+    const log = new Log()
+      .create(OrderFolder, '新')
+      .edit(OrderFile, '文件', { folderId: '旧' }, { folderId: '新' })
+      .remove(OrderFolder, '旧')
+      .remove(OrderFolder, '空的');
+    expect(arrange(log, OrderFolder, OrderFile)).toEqual([['删 空的'], ['建 新', '改 文件'], ['删 旧']]);
+  });
+
+  it('里层要最后才删，外层跟着等', () => {
+    const log = new Log()
+      .edit(OrderFile, '文件', { folderId: '里层' }, { folderId: null })
+      .remove(OrderFolder, '里层', { parentId: '外层' })
+      .remove(OrderFolder, '外层', { parentId: null });
+    expect(arrange(log, OrderFolder, OrderFile)).toEqual([['改 文件'], ['删 里层', '删 外层']]);
+  });
+
+  it('挪了两次：远端可能还停在哪一处，经过的上级都等', () => {
+    const log = new Log()
+      .edit(OrderFile, '文件', { folderId: '一' }, { folderId: '二' })
+      .edit(OrderFile, '文件', { folderId: '二' }, { folderId: '三' })
+      .remove(OrderFolder, '一')
+      .remove(OrderFolder, '二');
+    expect(arrange(log, OrderFolder, OrderFile)).toEqual([['改 文件'], ['删 一', '删 二']]);
+  });
+
+  it('几个文件从同一个文件夹离开：文件夹删一次，它的上级也等', () => {
+    const log = new Log()
+      .edit(OrderFile, '一', { folderId: '里层' }, { folderId: '新' })
+      .edit(OrderFile, '二', { folderId: '里层' }, { folderId: '新' })
+      .remove(OrderFolder, '外层')
+      .remove(OrderFolder, '里层', { parentId: '外层' });
+    expect(arrange(log, OrderFolder, OrderFile)).toEqual([
+      ['改 一', '改 二'],
+      ['删 里层', '删 外层']
+    ]);
+  });
+
+  it('外键是 SET NULL、SET DEFAULT 的不用等', () => {
+    const log = new Log()
+      .edit(OrderNote, '便签', { folderId: '旧', originId: '旧' }, { folderId: '新', originId: '新' })
+      .remove(OrderFolder, '旧');
+    expect(arrange(log, OrderFolder, OrderNote)).toEqual([['删 旧'], ['改 便签']]);
+  });
+
+  it('远端从没见过的新行没有离开谁', () => {
+    const log = new Log()
+      .create(OrderFile, '文件', { folderId: '旧' })
+      .edit(OrderFile, '文件', { folderId: '旧' }, { folderId: '新' })
+      .remove(OrderFolder, '旧');
+    expect(arrange(log, OrderFolder, OrderFile)).toEqual([['删 旧'], ['建 文件']]);
+  });
+
+  it('外键引用的不是 id：按写了的那几列认出上级', () => {
+    const log = new Log()
+      .edit(OrderLabel, '标签', { shelfCode: 'A1' }, { shelfCode: 'B2' })
+      .remove(OrderShelf, '旧书架', { title: '旧', tenant: '甲', code: 'A1' })
+      .remove(OrderShelf, '别的书架', { title: '别的', tenant: '甲', code: 'C3' });
+    expect(arrange(log, OrderShelf, OrderLabel)).toEqual([['删 别的书架'], ['改 标签'], ['删 旧书架']]);
+  });
+
+  it('复合外键有一列是空的，就没有引用谁', () => {
+    const log = new Log()
+      .edit(OrderLabel, '标签', { tenant: '甲', shelfCode: null }, { tenant: '乙', shelfCode: 'B2' })
+      .remove(OrderShelf, '没有编号的书架', { title: '旧', tenant: '甲', code: null });
+    expect(arrange(log, OrderShelf, OrderLabel)).toEqual([['删 没有编号的书架'], ['改 标签']]);
+  });
+
+  it('同一张表里先删下级', () => {
+    const log = new Log()
+      .remove(OrderFolder, '外', { parentId: null })
+      .remove(OrderFolder, '中', { parentId: '外' })
+      .remove(OrderFolder, '里一', { parentId: '中' })
+      .remove(OrderFolder, '里二', { parentId: '中' });
+    expect(arrange(log, OrderFolder)).toEqual([['删 里一', '删 里二', '删 中', '删 外']]);
+  });
+
+  it('谁离开了谁，交给调用方：该离开的没走成，上级就不能删', () => {
+    const log = new Log()
+      .edit(OrderFile, '文件', { folderId: '里层' }, { folderId: '新' })
+      .remove(OrderFolder, '里层', { parentId: '外层' })
+      .remove(OrderFolder, '外层');
+    const steps = arrangePushSteps(log.tables(OrderFolder, OrderFile), ['main']);
+    expect(steps.map(({ action, leaves }) => [action, leaves !== undefined])).toEqual([
+      ['DELETE', false],
+      ['INSERT', false],
+      ['DELETE', true]
+    ]);
+    const left = [...steps[2].leaves!].map(([child, parents]) => [entryIdOf(child), parents.map(entryIdOf)]);
+    expect(left).toEqual([
+      ['文件', ['里层']],
+      ['里层', ['外层']]
+    ]);
+  });
+});
+
+describe('写入的先后', () => {
+  it('新行排在引用它的写入前面，不论先建的是哪个', () => {
+    const log = new Log()
+      .create(OrderFolder, '里', { parentId: null })
+      .create(OrderFolder, '外', { parentId: null })
+      .edit(OrderFolder, '里', { parentId: null }, { parentId: '外' })
+      .edit(OrderFolder, '原有的', { parentId: null }, { parentId: '里' })
+      .edit(OrderFolder, '只改名', { title: '旧' }, { title: '新' });
+    expect(arrange(log, OrderFolder)).toEqual([['改 只改名', '建 外', '建 里', '改 原有的']]);
+  });
+
+  it('新行互相引用：都排得进去，不会转圈', () => {
+    const log = new Log().create(OrderFolder, '一', { parentId: '二' }).create(OrderFolder, '二', { parentId: '一' });
+    expect(arrange(log, OrderFolder)[0].toSorted()).toEqual(['建 一', '建 二']);
+  });
+
+  it('一条 5,000 层的引用链排得开', () => {
+    const log = new Log();
+    for (let level = 0; level < 5000; level += 1) log.create(OrderFolder, `${level}`, { parentId: `${level + 1}` });
+    const [ordered] = arrange(log, OrderFolder);
+    expect(ordered.slice(0, 2)).toEqual(['建 4999', '建 4998']);
+    expect(ordered).toHaveLength(5000);
+  });
+});
+
+describe('唯一值要等最后才删的行让出来', () => {
+  /** 新书架顶替旧书架：书搬过去，旧的删掉，再改成旧名字 */
+  const takeOver = (name: string, transactions: readonly (string | undefined)[] = []): Log =>
+    new Log()
+      .create(OrderShelf, '新', { title: '临时', tenant: '甲', code: 'N' }, { transactionId: transactions[0] })
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' }, { transactionId: transactions[1] })
+      .remove(OrderShelf, '旧', { title: '历史', tenant: '甲', code: 'O' }, { transactionId: transactions[2] })
+      .edit(OrderShelf, '新', { title: '临时' }, { title: name }, { transactionId: transactions[3] });
+
+  const CUT = [['建 新', '改 书'], ['删 旧'], ['改 新']];
+  const WHOLE = [['建 新', '改 书'], ['删 旧']];
+
+  it('在日志上切开，旧的删掉之后再用它的名字', () => {
+    expect(arrange(takeOver('历史'), OrderShelf, OrderBook)).toEqual(CUT);
+  });
+
+  it('不撞名就不切', () => {
+    expect(arrange(takeOver('别的'), OrderShelf, OrderBook)).toEqual(WHOLE);
+  });
+
+  it.each([
+    ['History', 'HISTORY'],
+    ['ΟΔΟΣ', 'οδος'],
+    ['οδοσ', 'ΟΔΟΣ']
+  ])('只差大小写也当作同一个名字：%s、%s', (former, next) => {
+    const log = new Log()
+      .create(OrderShelf, '新', { title: 'tmp' })
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' })
+      .remove(OrderShelf, '旧', { title: former })
+      .edit(OrderShelf, '新', { title: 'tmp' }, { title: next });
+    expect(arrange(log, OrderShelf, OrderBook)).toEqual(CUT);
+  });
+
+  it('旧的还没删就用上了只差大小写的名字：索引分大小写，本来就不撞，不切', () => {
+    const log = new Log()
+      .create(OrderShelf, '新', { title: 'HISTORY' })
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' })
+      .remove(OrderShelf, '旧', { title: 'History' });
+    expect(arrange(log, OrderShelf, OrderBook)).toEqual(WHOLE);
+  });
+
+  it('算不出一行占着什么唯一值：旧的删掉之后才写的，一律当作可能要用', () => {
+    const log = new Log()
+      .edit(OrderTicket, '下级', { parentId: '旧' }, { parentId: null })
+      .remove(OrderTicket, '旧', { extra: { code: 'A1' } })
+      .create(OrderTicket, '新', { extra: { code: 'A1' } });
+    expect(arrange(log, OrderTicket)).toEqual([['改 下级'], ['删 旧'], ['建 新']]);
+  });
+
+  it('让出与用上在同一个事务里，前面没有引用后面才建的行：切在事务中间', () => {
+    expect(arrange(takeOver('历史', ['一', '一', '一', '一']), OrderShelf, OrderBook)).toEqual(CUT);
+  });
+
+  it('用上名字的那个事务在让出之后才开始：切在事务开头，事务不拆开', () => {
+    const log = new Log()
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '别处' })
+      .remove(OrderShelf, '旧', { title: '历史' })
+      .create(OrderBook, '新书', { shelfId: '新' }, { transactionId: '二' })
+      .create(OrderShelf, '新', { title: '历史' }, { transactionId: '二' });
+    expect(arrange(log, OrderShelf, OrderBook)).toEqual([['改 书'], ['删 旧'], ['建 新', '建 新书']]);
+  });
+
+  it('同一个事务里先引用、后新建，又要用刚删掉的名字：切不开，不切', () => {
+    const transactionId = '一';
+    const log = new Log()
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' }, { transactionId })
+      .remove(OrderShelf, '旧', { title: '历史' }, { transactionId })
+      .create(OrderShelf, '新', { title: '历史' }, { transactionId });
+    expect(arrange(log, OrderShelf, OrderBook)).toEqual(WHOLE);
+  });
+
+  it('同一个事务里先用编号引用、后新建：认不出引用的是不是它，不切', () => {
+    const transactionId = '一';
+    const log = new Log()
+      .edit(OrderLabel, '标签', { shelfCode: 'A1' }, { shelfCode: 'B2' }, { transactionId })
+      .remove(OrderShelf, '旧', { title: '历史', tenant: '甲', code: 'A1' }, { transactionId })
+      .create(OrderShelf, '新', { title: '历史', tenant: '甲', code: 'B2' }, { transactionId });
+    expect(arrange(log, OrderShelf, OrderLabel)).toEqual([['建 新', '改 标签'], ['删 旧']]);
+  });
+
+  it('多列一起唯一：每一列都对得上才算撞', () => {
+    const replaced = (tenant: string, code: string): Log =>
+      new Log()
+        .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' })
+        .remove(OrderShelf, '旧', { title: '一', tenant: '甲', code: 'A1' })
+        .create(OrderShelf, '新', { title: '二', tenant, code });
+    expect(arrange(replaced('甲', 'A1'), OrderShelf, OrderBook)).toEqual([['改 书'], ['删 旧'], ['建 新']]);
+    expect(arrange(replaced('乙', 'A1'), OrderShelf, OrderBook)).toEqual(WHOLE);
+    expect(arrange(replaced('甲', 'B2'), OrderShelf, OrderBook)).toEqual(WHOLE);
+  });
+
+  it('空值不算重复，除非索引把空值也算进去', () => {
+    const emptied = (EntityClass: EntityType, values: Row): Log =>
+      new Log()
+        .edit(EntityClass, '下级', { parentId: '旧' }, { parentId: null })
+        .remove(EntityClass, '旧', values)
+        .create(EntityClass, '新', values);
+    expect(arrange(emptied(OrderShelf, { title: null, tenant: null, code: null }), OrderShelf)).toEqual([
+      ['改 下级', '建 新'],
+      ['删 旧']
+    ]);
+    expect(arrange(emptied(OrderSlot, { place: null }), OrderSlot)).toEqual([['改 下级'], ['删 旧'], ['建 新']]);
+  });
+
+  it('移动在前一段、删除在后一段：后一段仍然知道谁离开了它', () => {
+    const log = new Log()
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '别处' })
+      .edit(OrderShelf, '旧', { title: '历史' }, { title: '旧历史' })
+      .create(OrderShelf, '新', { title: '历史' })
+      .remove(OrderShelf, '旧', { title: '旧历史' });
+    const steps = arrangePushSteps(log.tables(OrderShelf, OrderBook), ['main']);
+    expect(outlineOf(steps)).toEqual([['改 旧', '改 书'], ['删 旧'], ['建 新']]);
+    const removing = steps.find(({ leaves }) => leaves !== undefined)!;
+    expect([...removing.leaves!].map(([child, parents]) => [entryIdOf(child), parents.map(entryIdOf)])).toEqual([
+      ['书', ['旧']]
+    ]);
+  });
+});
+
+describe('几条分支', () => {
+  it('先推完祖先再推子分支', () => {
+    const log = new Log()
+      .create(OrderFolder, '夹')
+      .remove(OrderFolder, '夹', {}, { branchId: 'work' })
+      .create(OrderFile, '文件', {}, { branchId: 'work' });
+    const steps = arrangePushSteps(log.tables(OrderFolder, OrderFile), ['work', 'main']);
+    expect(outlineOf(steps)).toEqual([['建 夹'], ['删 夹'], ['建 文件']]);
+  });
+
+  it('两条同根的子分支：根先推完，两条子分支各推各的', () => {
+    const log = new Log()
+      .create(OrderFolder, '根')
+      .create(OrderFolder, '左', {}, { branchId: 'left' })
+      .create(OrderFile, '右', {}, { branchId: 'right' });
+    const steps = arrangePushSteps(log.tables(OrderFile, OrderFolder), ['right', 'left', 'main']);
+    expect(outlineOf(steps)).toEqual([['建 根'], ['建 左'], ['建 右']]);
+  });
+
+  it('新建又删掉的互相抵消，一步都不剩', () => {
+    const log = new Log().create(OrderFolder, '夹').remove(OrderFolder, '夹');
+    expect(arrangePushSteps(log.tables(OrderFolder), ['main'])).toEqual([]);
+    expect(arrangePushSteps([], [])).toEqual([]);
+  });
+
+  it('混进了别的分支的变更：报错', () => {
+    const log = new Log().create(OrderFolder, '夹', {}, { branchId: '别的' });
+    expect(() => arrangePushSteps(log.tables(OrderFolder), ['main'])).toThrow('is on branch 别的');
+  });
+});
