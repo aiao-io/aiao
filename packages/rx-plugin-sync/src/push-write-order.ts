@@ -7,7 +7,7 @@
  *
  * - **删除分两头**：通常先删，让出唯一值；有行刚从下面离开的上级放到最后，等那些行到了新位置再删。先删的话 `CASCADE`
  *   会把还没挪走的行一起删掉，`RESTRICT` 会报错。推迟会往上传：里层推迟了，外层也得等。外键是 `SET NULL`、`SET DEFAULT`
- *   的不用等，先删也不丢行；外键改掉之后会占上别的唯一值的除外。
+ *   的不用等，先删也不丢行。
  * - **新建的上级在前**：同一张表里，被引用的新行排在引用它的写入前面，修改排在它要挪进去的新行后面。跨表的先后由依赖图定。
  * - **先推完一条分支再推下一条**，祖先在前：子分支上的变更建立在祖先之上，远端日志里也要先见到祖先那一段。
  * - **唯一值先让出后用上**：一次请求里让出的写入排在前面。
@@ -27,7 +27,7 @@ import {
   writesUpdatesBeforeInserts
 } from '@aiao/rx';
 import { type CompactedPushEntry, compactPushEntries, entryIdOf } from './push-entries.js';
-import { claimsWhenReleased, type Row, rowBefore, type UniqueHandover, UniqueValues } from './push-unique-values.js';
+import { type Row, rowBefore, type UniqueHandover, UniqueValues } from './push-unique-values.js';
 import type { SortActionKind } from './topological-sort.js';
 
 /** 一张表这一轮待推的变更 */
@@ -70,12 +70,7 @@ interface Reference {
   readonly fields: readonly string[];
   /** 被引用的字段，与 `fields` 按位置对应 */
   readonly parentFields: readonly string[];
-  /**
-   * 删上级时只把这一列外键置空或改成默认值，别的都不动
-   *
-   * @remarks
-   * 几列的外键不算：共用的那一列（租户）会一起被改掉。改掉之后可能和别的行撞上唯一值的也不算，见 {@link claimsWhenReleased}。
-   */
+  /** 删上级时只把这一列外键置空或改成默认值，别的都不动。几列的外键不算：共用的那一列（租户）会一起被改掉 */
   readonly releases: boolean;
   /** 删上级时连这一行一起删 */
   readonly cascades: boolean;
@@ -101,8 +96,7 @@ const referencesOf = (metadata: EntityMetadata): Reference[] =>
     ...reference,
     releases:
       reference.fields.length === 1 &&
-      (onDelete === OnDeleteAction.SET_NULL || onDelete === OnDeleteAction.SET_DEFAULT) &&
-      !claimsWhenReleased(metadata, reference.fields[0], onDelete === OnDeleteAction.SET_NULL),
+      (onDelete === OnDeleteAction.SET_NULL || onDelete === OnDeleteAction.SET_DEFAULT),
     cascades: onDelete === OnDeleteAction.CASCADE
   }));
 

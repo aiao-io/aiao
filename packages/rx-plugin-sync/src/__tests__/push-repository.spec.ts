@@ -387,7 +387,8 @@ function createHarness(options: HarnessOptions = {}) {
     throw new Error(`Unexpected repository: ${EntityClass.name}`);
   });
   const rowFind = vi.fn(async (findOptions: { where: unknown }): Promise<{ id: string }[]> => {
-    const ids = ruleValue(findOptions.where, 'id') as string[];
+    // 按别的字段找的是引用它的、占着唯一值的行，这里都没有
+    const ids = (ruleValue(findOptions.where, 'id') as string[] | undefined) ?? [];
     return ids.filter(id => !options.missingRows?.includes(id)).map(id => ({ id }));
   });
   const rowRepo = { find: rowFind };
@@ -2388,12 +2389,12 @@ describe('pushRepository 对齐被拒实体', () => {
       });
       const push = () => pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
       expect(await push()).toMatchObject({ success: true, pushed: 0, rejected: 1, failed: 0 });
-      expect(harness.localMergeChanges).not.toHaveBeenCalled();
       return { changes, harness, push, sent };
     };
 
     it('不标记、不对齐、水位线不动；下一次连同后来的改动一起再推', async () => {
       const { changes, harness, push, sent } = await pushWhileEditing('main');
+      expect(harness.localMergeChanges).not.toHaveBeenCalled();
       expect(changes[0].rejectedAt).toBeNull();
       expect(harness.currentSync.lastPushedChangeId).toBeNull();
       await push();
@@ -2401,9 +2402,11 @@ describe('pushRepository 对齐被拒实体', () => {
       expect(harness.currentSync.lastPushedChangeId).toBe(2);
     });
 
-    it('是在别的分支上改的：照样标记、推进水位线，只是不动本地的行', async () => {
+    it('是在别的分支上改的：与当前分支的数据无关，照样标记、推进水位线、退回远端的值', async () => {
       const { changes, harness } = await pushWhileEditing('elsewhere');
       expect(changes[0].rejectedAt).toBeInstanceOf(Date);
+      const [[{ updates }]] = harness.localMergeChanges.mock.calls;
+      expect([...updates.values()].map(({ patch }) => patch)).toEqual([{ id: ENTITY_B, name: 'theirs' }]);
       expect(harness.currentSync.lastPushedChangeId).toBe(1);
     });
   });

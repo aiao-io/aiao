@@ -7,223 +7,11 @@
  *
  * 远端是装了真实参考 SQL（`docker/sql`）的 PGlite 库；本地库 SQLite 与 PGlite 各跑一遍。
  */
-import {
-  AiaoRx,
-  AiaoRxChange,
-  cloneEntityClasses,
-  Entity,
-  EntityBase,
-  type EntityType,
-  getAiaoRxChangeKey,
-  type LocalAiaoRxAdapter,
-  OnDeleteAction,
-  type Plugin,
-  PropertyType,
-  RelationKind,
-  SyncType,
-  type TransactionExecutor
-} from '@aiao/rx';
-import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
-import { firstValueFrom, map } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
-import {
-  LOCAL_DATABASES,
-  type LocalDatabase,
-  ReferenceServer,
-  REMOTE,
-  type Row,
-  ServerRemote,
-  stopLocalDatabases
-} from './reference-server-fixture.js';
-
-const TEXTS = [
-  { name: 'title', type: PropertyType.string },
-  { name: 'note', type: PropertyType.string, nullable: true }
-] as const;
-
-@Entity({
-  name: 'ReplayFolder',
-  properties: [...TEXTS],
-  relations: [{ name: 'files', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ReplayFile', mappedProperty: 'folder' }]
-})
-class ReplayFolder extends EntityBase {}
-
-@Entity({
-  name: 'ReplayFile',
-  properties: [...TEXTS],
-  relations: [
-    {
-      name: 'folder',
-      kind: RelationKind.MANY_TO_ONE,
-      mappedEntity: 'ReplayFolder',
-      mappedProperty: 'files',
-      nullable: true,
-      onDelete: OnDeleteAction.CASCADE
-    }
-  ]
-})
-class ReplayFile extends EntityBase {}
-
-const ENTITIES = [ReplayFolder, ReplayFile];
-type Table = 'ReplayFolder' | 'ReplayFile';
-
-const TABLES = [
-  { table: 'ReplayFolder', columns: 'title text, note text' },
-  {
-    table: 'ReplayFile',
-    columns: 'title text, note text, "folderId" uuid REFERENCES public."ReplayFolder" ON DELETE CASCADE'
-  }
-];
-
-const describeRow = ({ id, title, note, folderId }: Row): string =>
-  [id, title, note ?? '-', folderId ?? '-'].map(String).join(' ');
-
-const outline = (rows: readonly Row[]): string[] => rows.map(describeRow).sort();
-
-/** 一台设备：自己的库，和别人共用一个远端 */
-class Device {
-  readonly #entities: ReadonlyMap<Table, EntityType>;
-  readonly #local: string;
-  readonly rx: AiaoRx;
-
-  private constructor(rx: AiaoRx, local: string, [folder, file]: readonly EntityType[]) {
-    this.rx = rx;
-    this.#local = local;
-    this.#entities = new Map([
-      ['ReplayFolder', folder],
-      ['ReplayFile', file]
-    ]);
-  }
-
-  /** @param plugins - 历史与同步之外还要装的 */
-  static async open(
-    clientId: string,
-    server: ReferenceServer,
-    { adapter, create }: LocalDatabase,
-    plugins: readonly Plugin[] = []
-  ): Promise<Device> {
-    const entities = cloneEntityClasses(ENTITIES);
-    const rx = new AiaoRx({
-      dbName: `rejected-replay-${crypto.randomUUID()}`,
-      context: { clientId },
-      entities,
-      sync: { type: SyncType.Full, local: { adapter }, remote: { adapter: REMOTE } }
-    });
-    rx.adapter(adapter, create);
-    rx.adapter(REMOTE, db => new ServerRemote(db, server));
-    rx.use(aiaoRxPluginHistory);
-    rx.use(aiaoRxPluginSync);
-    for (const plugin of plugins) rx.use(plugin);
-    await rx.connect(adapter);
-    await rx.connect(REMOTE);
-    await rx.versionManager.getCurrentBranch();
-    return new Device(rx, adapter, entities);
-  }
-
-  async create(table: Table, values: Row): Promise<string> {
-    const id = crypto.randomUUID();
-    await Object.assign(new (this.#entities.get(table)!)() as EntityBase, { id, ...values }).save();
-    return id;
-  }
-
-  async update(table: Table, id: string, values: Row): Promise<void> {
-    await Object.assign(await this.#find(table, id), values).save();
-  }
-
-  async remove(table: Table, id: string): Promise<void> {
-    await (await this.#find(table, id)).remove();
-  }
-
-  /** 推送；交回这一次被拒的行：`id 原因` */
-  async push(): Promise<string[]> {
-    const seen = this.rx.syncState.snapshot.lastRejections;
-    const { failures } = await this.rx.syncManager.push();
-    expect(failures).toEqual([]);
-    const { lastRejections } = this.rx.syncState.snapshot;
-    if (lastRejections === seen) return [];
-    return lastRejections.map(({ entityId, reason }) => `${entityId} ${reason}`).sort();
-  }
-
-  async pull(): Promise<void> {
-    await this.rx.syncManager.pull({ fetchAll: true });
-  }
-
-  /** 从当前分支分出一条，切过去 */
-  async fork(branchId: string): Promise<void> {
-    await this.rx.versionManager.createBranch(branchId);
-    await this.switchTo(branchId);
-  }
-
-  async switchTo(branchId: string): Promise<void> {
-    await this.rx.versionManager.switchBranch(branchId);
-  }
-
-  /** 还有几条没推上去：与界面上的待推数同一个来源 */
-  pendingCount(): Promise<number> {
-    return firstValueFrom(this.rx.versionManager.pushableHistories$.pipe(map(({ length }) => length)));
-  }
-
-  rows(): Promise<string[]> {
-    return this.#read(async executor => {
-      const rows: Row[] = [];
-      for (const EntityClass of this.#entities.values()) {
-        const result = await executor.query(`SELECT * FROM ${executor.tableRef(EntityClass)}`);
-        const toRow = (values: readonly unknown[]): Row =>
-          Object.fromEntries(result.columns.map((name, index) => [name, values[index]]));
-        rows.push(...result.rows.map(toRow));
-      }
-      return outline(rows);
-    });
-  }
-
-  /** 变更日志里最后一条 */
-  lastChange(): Promise<AiaoRxChange> {
-    return this.#read(async executor => {
-      const [last] = await executor.getRepository(AiaoRxChange).find({
-        where: { combinator: 'and', rules: [] },
-        orderBy: [{ field: 'id', sort: 'desc' }],
-        limit: 1
-      });
-      return last;
-    });
-  }
-
-  /** 照推送一侧的写法把一条变更标成被拒，业务行不动 */
-  async markRejected(change: AiaoRxChange): Promise<void> {
-    const entity = { namespace: change.namespace, entity: change.entity, entityId: String(change.entityId) };
-    const rejection = { code: '23503', reason: 'dependency', message: '上级已经不在', entity } as const;
-    const adapter = await this.#adapter();
-    await adapter.transaction(executor =>
-      executor.getRepository(AiaoRxChange).update(change, { rejectedAt: new Date(), rejection })
-    );
-  }
-
-  /** 照拉取的写法删掉一行：不进变更日志 */
-  async dropQuietly(table: Table, id: string): Promise<void> {
-    const adapter = await this.#adapter();
-    const key = getAiaoRxChangeKey({ namespace: 'public', entity: table, entityId: id } as AiaoRxChange);
-    const deletes = new Map([[key, { patch: null, inversePatch: null }]]);
-    await adapter.transaction(executor =>
-      executor.mergeChanges({ deletes, updates: new Map(), inserts: new Map() }, undefined, true)
-    );
-  }
-
-  async #read<T>(run: (executor: TransactionExecutor) => Promise<T>): Promise<T> {
-    return (await this.#adapter()).transaction(run, false);
-  }
-
-  async #adapter(): Promise<LocalAiaoRxAdapter> {
-    return (await this.rx.getAdapter(this.#local)) as unknown as LocalAiaoRxAdapter;
-  }
-
-  async #find(table: Table, id: string): Promise<EntityBase> {
-    const EntityClass = this.#entities.get(table)! as unknown as { get(id: string): never };
-    return (await firstValueFrom(EntityClass.get(id))) as EntityBase;
-  }
-}
+import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
+import { Device, serverRows, TABLES } from './rejected-replay-fixture.js';
 
 describe.each(Object.entries(LOCAL_DATABASES))(
   '被远端拒绝的改动，切分支不再重放（本地 %s）',
@@ -240,14 +28,11 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       return device;
     };
 
-    const serverRows = async (): Promise<string[]> =>
-      outline([...(await server.rows('ReplayFolder')), ...(await server.rows('ReplayFile'))]);
-
     /** 本机与远端相同；再拉一次也还是这样 */
     const expectLikeServer = async (): Promise<void> => {
-      expect(await mine.rows()).toEqual(await serverRows());
+      expect(await mine.rows()).toEqual(await serverRows(server));
       await mine.pull();
-      expect(await mine.rows()).toEqual(await serverRows());
+      expect(await mine.rows()).toEqual(await serverRows(server));
     };
 
     beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
@@ -410,6 +195,86 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await mine.rows()).toContain(`${file} x - ${from}`);
     });
 
+    /** 远端的标题是别人改的「远」，本机停在 main 上、还是自己没推的「我」，`before` 在这之前就分出去了；这一行已经锁住 */
+    const createContested = async (): Promise<string> => {
+      const id = await mine.create('ReplayFolder', { title: '旧', note: 'n' });
+      await mine.push();
+      await mine.rx.versionManager.createBranch('before');
+      await other.pull();
+      await other.update('ReplayFolder', id, { title: '远' });
+      await other.push();
+      // 本机改得更晚，拉取时留下本机的
+      await mine.update('ReplayFolder', id, { title: '我' });
+      await mine.pull();
+      expect(await mine.rows()).toContain(`${id} 我 n -`);
+      await server.lock(id);
+      return id;
+    };
+
+    it('在子分支上推送，父分支的改动被拒：子分支没改过的字段是远端的值，来回切换都不变', async () => {
+      const a = await createContested();
+      await mine.fork('work');
+      await mine.update('ReplayFolder', a, { note: 'n2' });
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      expect(await mine.rows()).toEqual([`${a} 远 n2 -`]);
+      for (let round = 0; round < 2; round++) {
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual([`${a} 远 n -`]);
+        await mine.switchTo('work');
+        expect(await mine.rows()).toEqual([`${a} 远 n2 -`]);
+      }
+      await mine.switchTo('main');
+      await expectLikeServer();
+    });
+
+    it('在子分支上推送，远端没有这一行可对齐：切回 main 没有被拒的值，新建的也不在', async () => {
+      const [gone, folder] = [
+        await mine.create('ReplayFolder', { title: 'A', note: 'n' }),
+        await mine.create('ReplayFolder', { title: 'K' })
+      ];
+      await mine.push();
+      await mine.rx.versionManager.createBranch('before');
+      await other.pull();
+      await other.remove('ReplayFolder', gone);
+      await other.remove('ReplayFolder', folder);
+      await other.push();
+      await mine.update('ReplayFolder', gone, { title: 'A2' });
+      const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
+      await mine.fork('work');
+      await mine.update('ReplayFolder', gone, { note: 'n2' });
+      await mine.update('ReplayFile', file, { note: 'n2' });
+      expect(await mine.push()).toEqual([`${gone} gone`, `${file} dependency`].sort());
+      await mine.switchTo('main');
+      expect(await mine.rows()).toEqual([`${gone} A n -`, `${folder} K - -`].sort());
+      await mine.switchTo('before');
+      await mine.switchTo('main');
+      await mine.pull();
+      expect(await mine.rows()).toEqual([]);
+    });
+
+    it.each(['后来又改了别的记录', '后来新建又删掉一条'])(
+      '别的分支上没推的改动写在这次推送的最后一条之前（%s）：照样对齐，来回切换都不变',
+      async later => {
+        const b = await mine.create('ReplayFolder', { title: 'B', note: 'n' });
+        const a = await createContested();
+        await mine.switchTo('before');
+        await mine.update('ReplayFolder', a, { note: 'n2' });
+        await mine.switchTo('main');
+        if (later === '后来又改了别的记录') await mine.update('ReplayFolder', b, { note: 'b2' });
+        else await mine.remove('ReplayFolder', await mine.create('ReplayFolder', { title: 'C' }));
+        expect(await mine.push()).toEqual([`${a} denied`]);
+        const aligned = await mine.rows();
+        expect(aligned).toContain(`${a} 远 n -`);
+        for (let round = 0; round < 2; round++) {
+          await mine.switchTo('before');
+          expect(await mine.rows()).toContain(`${a} 远 n2 -`);
+          await mine.switchTo('main');
+          expect(await mine.rows()).toEqual(aligned);
+        }
+        await expectLikeServer();
+      }
+    );
+
     it('别的分支上还有同一行没推的改动，本机没有对齐：切过去看不到被拒的值', async () => {
       const [a, b] = [
         await mine.create('ReplayFolder', { title: 'A', note: 'n' }),
@@ -426,10 +291,12 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await mine.update('ReplayFolder', b, { note: 'n2' });
       await mine.switchTo('main');
       expect(await mine.push()).toEqual([`${a} denied`, `${b} denied`].sort());
-      await mine.switchTo('feature');
-      expect(await mine.rows()).toEqual([`${a} A n2 -`, `${b} B n2 -`].sort());
-      await mine.switchTo('main');
-      await expectLikeServer();
+      for (let round = 0; round < 2; round++) {
+        await mine.switchTo('feature');
+        expect(await mine.rows()).toEqual([`${a} A n2 -`, `${b} B n2 -`].sort());
+        await mine.switchTo('main');
+        await expectLikeServer();
+      }
     });
 
     it('被拒的那条排在日志末尾：新分支的分叉点落在它前面，别的设备看到的也是', async () => {
