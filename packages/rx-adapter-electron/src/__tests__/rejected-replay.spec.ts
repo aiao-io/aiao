@@ -17,6 +17,7 @@ import {
   getAiaoRxChangeKey,
   type LocalAiaoRxAdapter,
   OnDeleteAction,
+  type Plugin,
   PropertyType,
   RelationKind,
   SyncType,
@@ -24,6 +25,7 @@ import {
 } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import { firstValueFrom, map } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
@@ -96,7 +98,13 @@ class Device {
     ]);
   }
 
-  static async open(clientId: string, server: ReferenceServer, { adapter, create }: LocalDatabase): Promise<Device> {
+  /** @param plugins - 历史与同步之外还要装的 */
+  static async open(
+    clientId: string,
+    server: ReferenceServer,
+    { adapter, create }: LocalDatabase,
+    plugins: readonly Plugin[] = []
+  ): Promise<Device> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
       dbName: `rejected-replay-${crypto.randomUUID()}`,
@@ -108,6 +116,7 @@ class Device {
     rx.adapter(REMOTE, db => new ServerRemote(db, server));
     rx.use(aiaoRxPluginHistory);
     rx.use(aiaoRxPluginSync);
+    for (const plugin of plugins) rx.use(plugin);
     await rx.connect(adapter);
     await rx.connect(REMOTE);
     await rx.versionManager.getCurrentBranch();
@@ -432,6 +441,81 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await mine.push();
       const branch = await mine.rx.versionManager.createBranch('feature');
       expect(branch.fromChangeId).toBe(kept);
+    });
+  }
+);
+
+describe.each(Object.entries(LOCAL_DATABASES))(
+  '被远端拒绝的改动，提交与从提交建分支（本地 %s）',
+  { timeout: PGLITE_TEST_TIMEOUT },
+  (_name, local) => {
+    const server = new ReferenceServer(TABLES);
+    let mine: Device;
+
+    beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
+    beforeEach(async () => {
+      mine = await Device.open('甲', server, local, [aiaoRxPluginWorkingTree]);
+      await mine.rx.workingTree.enable();
+    }, PGLITE_TEST_TIMEOUT);
+    afterEach(async () => {
+      await mine.rx.disconnectAll();
+      await server.reset();
+    });
+    afterAll(async () => {
+      await server.close();
+      await stopLocalDatabases();
+    });
+
+    /** 建成了；没建成时报错里带着成因 */
+    const CREATED = { ok: true, branch: expect.anything() };
+
+    const commit = async (message: string): Promise<string> => {
+      const { workingTree } = mine.rx;
+      const { branchId, activationRevision, headRevision, workingTreeRevision } = await workingTree.status();
+      const result = await workingTree.commit(message, {
+        expectedBranch: { branchId, activationRevision },
+        expectedHeadRevision: headRevision,
+        expectedWorkingTreeRevision: workingTreeRevision,
+        authorId: '甲',
+        operationId: crypto.randomUUID()
+      });
+      if (!result.ok) throw new Error(`提交「${message}」没有成功`);
+      return result.commitId;
+    };
+
+    it('提交之后才被拒：不能从那个提交建分支，更早的提交照样能', async () => {
+      const a = await mine.create('ReplayFolder', { title: 'A' });
+      const before = await commit('建好');
+      await mine.push();
+      await server.lock(a);
+      await mine.update('ReplayFolder', a, { title: 'A2' });
+      const refused = await commit('改名');
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      await expect(mine.rx.workingTree.checkBranchFromCommit(refused)).resolves.toEqual({
+        ok: false,
+        reason: 'history_rewritten'
+      });
+      await expect(mine.rx.workingTree.createBranchFromCommit('again', before)).resolves.toEqual(CREATED);
+      await mine.switchTo('again');
+      expect(await mine.rows()).toEqual([`${a} A - -`]);
+    });
+
+    it('被拒之后再提交：从它建的分支、照常建的分支都读到对齐后的样子', async () => {
+      const a = await mine.create('ReplayFolder', { title: 'A' });
+      await mine.push();
+      await commit('建好');
+      await server.lock(a);
+      await mine.update('ReplayFolder', a, { title: 'A2' });
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      const b = await mine.create('ReplayFolder', { title: 'B' });
+      const head = await commit('又建一个');
+      const rows = [`${a} A - -`, `${b} B - -`].sort();
+      await expect(mine.rx.workingTree.createBranchFromCommit('from-commit', head)).resolves.toEqual(CREATED);
+      await mine.rx.versionManager.createBranch('plain');
+      for (const branchId of ['from-commit', 'main', 'plain', 'main']) {
+        await mine.switchTo(branchId);
+        expect(await mine.rows(), branchId).toEqual(rows);
+      }
     });
   }
 );
