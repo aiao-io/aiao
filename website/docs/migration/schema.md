@@ -18,10 +18,10 @@ interface MigrationType {
 
 执行规则：
 
-1. 迁移在数据库连接阶段自动运行（建表之后）。
+1. 迁移在 `connect()` 时自动运行。打开旧库时，它排在补建新实体的表**之前**；全新的库直接按现在的结构建表，只把迁移记为已执行，不运行 `up()`。
 2. 按 `name` 字典序排序执行 —— 建议用 `0001-`、`0002-` 前缀保证顺序。
 3. 已执行的迁移记录在内建的 `rx_migration` 表中，**不会重复执行**。
-4. 某条迁移 `up()` 抛错会记录错误并中断，修复后重连继续。
+4. 待执行的迁移、列的比对、缺表补建与变更触发器重建在同一个事务里。任何一步抛错都整体回滚，`connect()` 失败，库停在升级之前；修复后重新连接，从第一条没执行过的迁移开始。
 
 > **为什么 `up()` 收 `executor`**：`up()` 是唯一能在迁移事务体内运行的用户代码。迁移里的所有数据写入必须经 `executor.getRepository(X)` 或 `executor.query()` 发出 —— 直接 `entity.save()` 会落回适配器队列并永久挂起（队列的唯一槽位正被本次迁移所在的事务占用）。形参可省略（TS 允许形参更少），不写数据的迁移无需关心它。
 
@@ -62,30 +62,25 @@ SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新�
 
 ## 声明迁移
 
+给 `Todo` 加一个必填的 `priority`：先补列，再给旧行回填。
+
 ```typescript
 import { AiaoRx } from '@aiao/rx';
-import { firstValueFrom } from 'rxjs';
 
 const db = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   migrations: [
     {
-      name: '0001-backfill-todo-completed',
+      name: '0001-add-todo-priority',
       async up(executor) {
-        // 持有 executor 才算「在迁移事务内」
+        // 1. 旧库的表里还没有这一列
+        await executor.query(`ALTER TABLE ${executor.tableRef(Todo)} ADD COLUMN "priority" TEXT`);
+
+        // 2. 持有 executor 才算「在迁移事务内」
         const todoRepo = executor.getRepository(Todo);
-
-        // 1. 查询历史数据
-        const todos = await todoRepo.find({});
-
-        // 2. 回填：把缺失的 completed 字段补为 false
-        for (const todo of todos) {
-          if (todo.completed === undefined) {
-            todo.completed = false;
-            await todoRepo.update(todo);
-          }
-        }
+        const todos = await todoRepo.find({ where: { combinator: 'and', rules: [] } });
+        for (const todo of todos) await todoRepo.update(todo, { priority: 'normal' });
       },
       async down() {
         // 预留：如需回滚在此实现
@@ -95,6 +90,31 @@ const db = new AiaoRx({
 });
 
 await db.connect('sqlite');
+```
+
+## 表的列与实体对不上时
+
+旧库打开时，应用迁移跑完之后会比对每张业务表的列。有下面两种情况就抛 `AiaoRxColumnDriftError`，`connect()` 失败：
+
+- 实体声明了、表里没有的列；
+- 表里有、实体没声明，又非空且没有默认值的列。留着它，每次新增都会失败。
+
+错误一次列出全部实体与列，`drifts` 里每一列都带着可以直接放进迁移的语句。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
+
+```typescript
+import { AiaoRxColumnDriftError } from '@aiao/rx';
+
+try {
+  await db.connect('sqlite');
+} catch (error) {
+  if (!(error instanceof AiaoRxColumnDriftError)) throw error;
+  for (const { entity, missing, extra } of error.drifts) {
+    console.error(
+      entity,
+      [...missing, ...extra].flatMap(({ statements }) => statements)
+    );
+  }
+}
 ```
 
 ## 在迁移里手写加列
@@ -111,7 +131,7 @@ await db.connect('sqlite');
 }
 ```
 
-迁移跑完，连接接着按新结构重建变更触发器，之后新列的改动照常进变更日志，能同步，也能撤销。0.0.31 及更早的版本不重建：新列的改动写进了表，却不进变更日志，也不报错。用那些版本手写加过列的库，升级后第一次打开时重建一次。
+补上的列要允许为空，或者带常量默认值；必填的字段在同一条迁移里接着回填。迁移跑完，连接接着按新结构重建变更触发器，之后新列的改动照常进变更日志，能同步，也能撤销。0.0.31 及更早的版本不重建：新列的改动写进了表，却不进变更日志，也不报错。用那些版本手写加过列的库，升级后第一次打开时重建一次。
 
 有三件事重建管不到：
 
@@ -123,11 +143,11 @@ await db.connect('sqlite');
 
 - 用零填充的数字前缀（`0001-`、`0002-`）保证字典序即执行序。
 - `name` 一旦发布不要修改 —— 改名会被视为新迁移而重复执行。
-- 每条迁移保持幂等友好：即使部分执行过也能安全重跑。
+- `up()` 只经 `executor` 改这个库。失败时整体回滚后会重跑，发请求一类回滚不掉的事不要放在里面。
 
 ## 注意事项
 
-1. 迁移在**建表之后、应用查询之前**运行，此时可安全读写实体仓库。
+1. 迁移运行时，旧库的表还是**旧的结构**：新字段的列、新实体的表都还没有。经仓库读写新字段之前先补列；新实体的第一行数据等 `connect()` 完成之后再写。
 2. 迁移记录持久化在本地库中，卸载/清空数据库会重置迁移历史。
 3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分多条迁移完成。
 

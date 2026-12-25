@@ -36,18 +36,11 @@ import {
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
-import { PGlite } from '@electric-sql/pglite';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { type Observable, of } from 'rxjs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ADAPTER_NAME as SQLITE } from '../electron-adapter.interface.js';
-import { createElectronPgliteHost, type ElectronPgliteHost } from '../pglite-host/electron-pglite-host.js';
-import { AiaoRxAdapterElectronPGlite } from '../pglite/AiaoRxAdapterElectronPGlite.js';
-import { ADAPTER_NAME as PGLITE } from '../pglite/pglite-adapter.interface.js';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
-import { createElectronWorktreeAdapter, stopElectronTestHost } from './electron-adapter-factory.js';
+import { migration, REOPENABLE_LOCALS, type ReopenableLocal, stopReopenableLocals } from './reopenable-locals.js';
 
 const REMOTE = 'recording-remote';
 const NOTE = { name: 'Note', namespace: 'app', tableName: 'note' } as const;
@@ -68,50 +61,10 @@ class NoteRenamed extends EntityBase {}
 type Row = Record<string, unknown>;
 type Migrate = (Note: EntityType) => MigrationType[];
 
-const migration = (name: string, up: (executor: TransactionExecutor) => Promise<unknown>): MigrationType => ({
-  name,
-  up: async executor => {
-    await up(executor);
-  },
-  down: () => Promise.reject(new Error('用例不回退迁移'))
-});
-
 const ADD_LEVEL = '0001-add-level';
 const addLevel: Migrate = Note => [
   migration(ADD_LEVEL, executor => executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "level" TEXT`))
 ];
-
-interface Local {
-  readonly adapter: string;
-  readonly create: (rx: AiaoRx) => LocalAiaoRxAdapter;
-}
-
-const workspace = mkdtempSync(join(tmpdir(), 'rx-change-triggers-'));
-const pgliteHosts = new Map<string, ElectronPgliteHost>();
-
-const pgliteHostOf = (dbName: string): ElectronPgliteHost => {
-  const known = pgliteHosts.get(dbName);
-  if (known) return known;
-  const host = createElectronPgliteHost({
-    createRuntime: async () => new PGlite(join(workspace, dbName)),
-    postNotify: () => undefined
-  });
-  pgliteHosts.set(dbName, host);
-  return host;
-};
-
-const LOCALS: Readonly<Record<string, Local>> = {
-  SQLite: { adapter: SQLITE, create: rx => createElectronWorktreeAdapter(rx) as unknown as LocalAiaoRxAdapter },
-  PGlite: {
-    adapter: PGLITE,
-    create: rx => {
-      const host = pgliteHostOf(rx.config.dbName);
-      return new AiaoRxAdapterElectronPGlite(rx, {
-        transport: { request: payload => host.handle(payload, 1), subscribe: () => () => undefined }
-      }) as unknown as LocalAiaoRxAdapter;
-    }
-  }
-};
 
 const neverWrites = (): Promise<never> => Promise.reject(new Error('远端只经 mergeChanges 写入'));
 
@@ -205,7 +158,12 @@ class Library {
     this.#Note = Note;
   }
 
-  static async open(local: Local, dbName: string, Version: EntityType, options: OpenOptions = {}): Promise<Library> {
+  static async open(
+    local: ReopenableLocal,
+    dbName: string,
+    Version: EntityType,
+    options: OpenOptions = {}
+  ): Promise<Library> {
     const { migrate = () => [], plugins = [], pushed, prepare } = options;
     const [Note] = cloneEntityClasses([Version]);
     const sync: AiaoRxOptions['sync'] =
@@ -283,7 +241,7 @@ class Library {
   }
 }
 
-describe.each(Object.entries(LOCALS))(
+describe.each(Object.entries(REOPENABLE_LOCALS))(
   '迁移手写改表之后，变更日志记的是新结构（%s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
@@ -312,11 +270,6 @@ describe.each(Object.entries(LOCALS))(
     afterEach(async () => {
       vi.restoreAllMocks();
       for (const { rx } of opened.splice(0)) await rx.disconnectAll();
-    });
-    afterAll(async () => {
-      for (const host of pgliteHosts.values()) await host.closeAll();
-      pgliteHosts.clear();
-      stopElectronTestHost();
     });
 
     it('加列：打开后第一次单独保存就带新列，修改与新增都是', async () => {
@@ -440,11 +393,11 @@ describe.each(Object.entries(LOCALS))(
       await checkouts.release(checkout.id);
     });
 
-    it('迁移提交之后就中断：再次打开补上', async () => {
+    it('升级提交之后就中断：再次打开照常', async () => {
       const dbName = await previousVersion();
       const interrupted = open(dbName, NoteAfter, {
         migrate: addLevel,
-        // 排在应用迁移之后、重建触发器之前的那一步
+        // 紧跟在升级业务表后面的那一步
         prepare: adapter =>
           vi
             .spyOn(adapter as Required<Pick<LocalAiaoRxAdapter, 'checkEntityConstraints'>>, 'checkEntityConstraints')
@@ -456,36 +409,6 @@ describe.each(Object.entries(LOCALS))(
       await library.update(await library.first(), { level: 'high' });
 
       expect((await library.changes('level')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'high' } });
-    });
-
-    it('只在完整引导里重建：第二次打开不再重建', async () => {
-      const dbName = await previousVersion();
-      const rebuilds: unknown[][] = [];
-      const prepare = (adapter: LocalAiaoRxAdapter) => {
-        const spy = vi.spyOn(
-          adapter as Required<Pick<LocalAiaoRxAdapter, 'rebuildChangeTriggers'>>,
-          'rebuildChangeTriggers'
-        );
-        rebuilds.push(spy.mock.calls);
-      };
-      for (let round = 0; round < 2; round++) {
-        await close(await open(dbName, NoteAfter, { migrate: addLevel, prepare }));
-      }
-
-      expect(rebuilds.map(calls => calls.length)).toEqual([1, 0]);
-    });
-
-    it('还没写迁移、表里缺列：原来能做的照样能做', async () => {
-      const library = await open(await previousVersion(), NoteAfter);
-      const row = await library.first();
-
-      await library.update(row, { title: '改过' });
-      await row.remove();
-
-      expect((await library.changes('title')).slice(1)).toEqual([
-        { type: 'UPDATE', branchId: 'main', patch: { title: '改过' }, inversePatch: { title: '旧行' } },
-        { type: 'DELETE', branchId: 'main', patch: undefined, inversePatch: { title: '改过' } }
-      ]);
     });
 
     it('推送：请求里有新列', async () => {
@@ -502,4 +425,4 @@ describe.each(Object.entries(LOCALS))(
   }
 );
 
-afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+afterAll(stopReopenableLocals);

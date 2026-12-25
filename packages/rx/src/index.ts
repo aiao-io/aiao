@@ -144,6 +144,7 @@ export {
 } from './system/unique-write-order.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
+export * from './system/column-drift.js';
 export * from './system/constraint-drift.js';
 // 批量写入解析主适配器时抛给调用方的结构化错误。
 // 选择器本身（selectPrimaryAdapterKind 等）是 Repository / EntityManager 的共享内部实现。

@@ -5,6 +5,8 @@ import {
   compileExclusionConstraint,
   conditionalUniqueIndexesOf,
   EntityMetadata,
+  type EntityPropertyMetadata,
+  type EntityRelationMetadata,
   generatedColumnDefinitions,
   getEntityColumnName,
   isAdvancedIndex,
@@ -49,6 +51,170 @@ import { exclusion_trigger_sql } from './exclusion_trigger_sql.js';
 const normalize_index_column = (quotedColumn: string, normalized: boolean | undefined): string =>
   normalized ? `lower(COALESCE(CAST(${quotedColumn} AS TEXT), ''))` : quotedColumn;
 
+/** 写进 DDL 的默认值；没有就是空串。 */
+const property_default_sql = (property: EntityPropertyMetadata): string => {
+  // UUID 主键需要在数据库端生成默认值
+  if (property.type === PropertyType.uuid && property.primary) return ` DEFAULT (lower(hex(randomblob(16))))`;
+  // 加密列不写 DEFAULT：DDL 里的默认值是明文，会原样进 sqlite_master 与库文件；缺省时库端补上的
+  // 明文还解不开。单条 INSERT 在写入前按元数据补默认值、随整行封成信封（见 insert_sql）
+  if (
+    property.encrypted === true ||
+    property.default === undefined ||
+    isFunction(property.default) ||
+    property.type === PropertyType.binary
+  )
+    return '';
+  if (property.default === 'CURRENT_TIMESTAMP') return ` DEFAULT(${SQLITE_NOW_ISO_SQL})`;
+  const defaultValue = transformValueJsToSqlite(property.default, property);
+  // 数字类型（INTEGER/REAL）不加引号
+  const numeric =
+    property.type === PropertyType.boolean ||
+    property.type === PropertyType.integer ||
+    property.type === PropertyType.number ||
+    property.type === PropertyType.bigint;
+  return ` DEFAULT ${numeric ? defaultValue : get_sql_value(defaultValue)}`;
+};
+
+/** 列类型自带的取值检查；没有就是 `undefined`。 */
+const property_check_sql = (property: EntityPropertyMetadata): string | undefined => {
+  if (property.encrypted === true) return undefined;
+  const quotedColumn = quote_sql_identifier(property.columnName);
+  switch (property.type) {
+    case PropertyType.json:
+    case PropertyType.keyValue:
+    case PropertyType.stringArray:
+    case PropertyType.numberArray:
+      return `CHECK ( JSON_VALID(${quotedColumn})=1 )`;
+    case PropertyType.boolean:
+      return `CHECK (${quotedColumn} in(0,1))`;
+    case PropertyType.enum: {
+      if (!('enum' in property) || !property.enum || property.enum.length === 0) return undefined;
+      const enumValues = property.enum.map(v => get_sql_value(String(v))).join(',');
+      // 不能写成 `IN(...,null)`：值不在列表时 `IN` 遇 NULL 返回 NULL(unknown)，
+      // 而 CHECK 约束对 NULL 是**放行**的 —— 整个约束会接受任意非法值。
+      // 必须把可空性与取值域拆开判断（SQLC-006）
+      return property.nullable ?
+          `CHECK (${quotedColumn} IS NULL OR ${quotedColumn} IN(${enumValues}))`
+        : `CHECK (${quotedColumn} in(${enumValues}))`;
+    }
+    default:
+      return undefined;
+  }
+};
+
+const property_column_sql = (property: EntityPropertyMetadata): string => {
+  let columnSQL = `${quote_sql_identifier(property.columnName)} ${aiaoRxColumnTypeToSqliteType(property)}`;
+  if (property.type === PropertyType.integer && property.primary) columnSQL += ' PRIMARY KEY AUTOINCREMENT';
+  if (
+    (property.type === PropertyType.uuid ||
+      property.type === PropertyType.string ||
+      property.type === PropertyType.bigint) &&
+    property.primary
+  )
+    columnSQL += ' PRIMARY KEY';
+  return `${columnSQL}${property_default_sql(property)}${property.nullable ? '' : ' NOT NULL'}`;
+};
+
+/** 外键落在本表上的关系。 */
+type ForeignKeyRelation = Extract<EntityRelationMetadata, { kind: RelationKind.ONE_TO_ONE | RelationKind.MANY_TO_ONE }>;
+
+const foreign_key_relations = (metadata: EntityMetadata): ForeignKeyRelation[] =>
+  Array.from(metadata.relationMap.values()).filter(
+    (relation): relation is ForeignKeyRelation =>
+      relation.kind === RelationKind.ONE_TO_ONE || relation.kind === RelationKind.MANY_TO_ONE
+  );
+
+/** 外键列的类型与 `REFERENCES` 子句。 */
+const relation_target_sql = (
+  adapter: AiaoRxAdapterSqliteBase,
+  metadata: EntityMetadata,
+  relation: ForeignKeyRelation,
+  tableSet: WorktreeTableSet
+): { type: string; references: string } => {
+  const mappedMetadata = adapter.rx.schemaManager.getEntityMetadata(relation.mappedEntity, relation.mappedNamespace);
+  const idProperty = mappedMetadata?.propertyMap.get('id');
+  if (!mappedMetadata || !idProperty) {
+    throw new AiaoRxAdapterSqliteError(
+      `关系 ${metadata.name}.${relation.name} 的映射实体 ${relation.mappedEntity} 缺少 id 属性元数据，无法确定外键列类型`
+    );
+  }
+  const mappedTable = quote_sql_identifier(get_table_name_by_metadata(mappedMetadata, tableSet));
+  let references = ` REFERENCES ${mappedTable}(${quote_sql_identifier(idProperty.columnName)})`;
+  // 应用级联配置
+  if (relation.onDelete) references += ` ON DELETE ${relation.onDelete}`;
+  if (relation.onUpdate) references += ` ON UPDATE ${relation.onUpdate}`;
+  return { type: aiaoRxColumnTypeToSqliteType(idProperty), references };
+};
+
+const relation_column_sql = (
+  adapter: AiaoRxAdapterSqliteBase,
+  metadata: EntityMetadata,
+  relation: ForeignKeyRelation,
+  tableSet: WorktreeTableSet
+): string => {
+  const { type, references } = relation_target_sql(adapter, metadata, relation, tableSet);
+  let columnSQL = `${quote_sql_identifier(relation.columnName)} ${type}`;
+  // SET NULL 约束时，字段必须允许为 NULL，否则 SQLite 置空会失败
+  const mustBeNullable = relation.onDelete === 'SET NULL' || relation.onUpdate === 'SET NULL';
+  if (!relation.nullable && !mustBeNullable) columnSQL += ' NOT NULL';
+  // 一对多关系支持默认绑定
+  if (relation.kind === RelationKind.MANY_TO_ONE) {
+    const relDefault = (relation as { default?: unknown }).default;
+    if (relDefault !== undefined && !isFunction(relDefault)) {
+      // 不按外键列类型分数值/文本两支：外键默认值就是被引用表主键的标量形态，
+      // 而 get_sql_value 对数字**返回数字本身**、只给字符串加引号，两支本就是同一个表达式。
+      // 属性列那条路径（property_default_sql）确实要分支，因为它先过 transformValueJsToSqlite 再只对文本加引号
+      columnSQL += ` DEFAULT ${String(get_sql_value(relDefault))}`;
+    }
+  }
+  return columnSQL + references;
+};
+
+/** 唯一字段、唯一关系与一对一关系的单列唯一索引。 */
+const column_unique_index_sql = (
+  metadata: EntityMetadata,
+  declaration: EntityPropertyMetadata | ForeignKeyRelation,
+  tableSet: WorktreeTableSet
+): string | undefined => {
+  const unique = declaration.unique || ('kind' in declaration && declaration.kind === RelationKind.ONE_TO_ONE);
+  if (!unique) return undefined;
+  const indexName = quote_sql_identifier(getTableColumnIndexName(metadata, declaration, tableSet));
+  const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
+  return `CREATE UNIQUE INDEX ${indexName} on ${tableName}(${quote_sql_identifier(declaration.columnName)});`;
+};
+
+/**
+ * 把一列补成可空列的语句：没有默认值，取值检查、外键引用与唯一索引和新建的表一样。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param columnName - 声明里的列名
+ * @param tableSet - 补在哪一套业务表上
+ * @returns 按顺序执行的语句，不带分号；给应用写进迁移
+ */
+export const add_nullable_column_statements = (
+  adapter: AiaoRxAdapterSqliteBase,
+  metadata: EntityMetadata,
+  columnName: string,
+  tableSet: WorktreeTableSet
+): string[] => {
+  const alter = `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN`;
+  const withUniqueIndex = (sql: string, declaration: EntityPropertyMetadata | ForeignKeyRelation): string[] => {
+    const index = column_unique_index_sql(metadata, declaration, tableSet);
+    return index ? [sql, index.replace(/;$/, '')] : [sql];
+  };
+  const relation = foreign_key_relations(metadata).find(candidate => candidate.columnName === columnName);
+  if (relation) {
+    const { type, references } = relation_target_sql(adapter, metadata, relation, tableSet);
+    return withUniqueIndex(`${alter} ${quote_sql_identifier(columnName)} ${type}${references}`, relation);
+  }
+  const property = Array.from(metadata.propertyMap.values()).find(candidate => candidate.columnName === columnName);
+  if (!property) throw new AiaoRxAdapterSqliteError(`实体 ${metadata.name} 没有声明列 ${columnName}`);
+  const check = property_check_sql({ ...property, nullable: true } as EntityPropertyMetadata);
+  const definition = `${quote_sql_identifier(columnName)} ${aiaoRxColumnTypeToSqliteType(property)}`;
+  return withUniqueIndex(`${alter} ${definition}${check ? ` ${check}` : ''}`, property);
+};
+
 /**
  * 创建表的列的 SQL（包含外键约束）
  * @param adapter
@@ -62,165 +228,17 @@ const create_table_column_sql = (
 ) => {
   const tableName = get_table_name_by_metadata(metadata, tableSet);
   let runSQL = `CREATE TABLE ${quote_sql_identifier(tableName)} (`;
-  const column_unique_sql: string[] = [];
-  const column_check_sql: string[] = [];
-  const column_sql: string[] = [];
-
-  metadata.propertyMap.forEach(property => {
-    const columnName = property.columnName;
-    let columnSQL = `${quote_sql_identifier(columnName)} ${aiaoRxColumnTypeToSqliteType(property)}`;
-
-    // 主键
-    if (property.type === PropertyType.integer && property.primary) {
-      columnSQL += ' PRIMARY KEY AUTOINCREMENT';
-    } else if (
-      (property.type === PropertyType.uuid ||
-        property.type === PropertyType.string ||
-        property.type === PropertyType.bigint) &&
-      property.primary
-    ) {
-      columnSQL += ` PRIMARY KEY`;
-      // UUID 主键需要在数据库端生成默认值
-      if (property.type === PropertyType.uuid) {
-        columnSQL += ` DEFAULT (lower(hex(randomblob(16))))`;
-      }
-    }
-
-    // 处理默认值（在 nullable 检查之前）
-    // 注意：UUID 主键的默认值已在上面处理，这里跳过
-    const hasDbDefault = property.type === PropertyType.uuid && property.primary;
-    // 加密列不写 DEFAULT：DDL 里的默认值是明文，会原样进 sqlite_master 与库文件；缺省时库端补上的
-    // 明文还解不开。单条 INSERT 在写入前按元数据补默认值、随整行封成信封（见 insert_sql）
-    if (
-      !hasDbDefault &&
-      property.encrypted !== true &&
-      property.default !== undefined &&
-      !isFunction(property.default) &&
-      property.type !== PropertyType.binary
-    ) {
-      const resolvedDefault = property.default;
-      if (resolvedDefault === 'CURRENT_TIMESTAMP') {
-        columnSQL += ` DEFAULT(${SQLITE_NOW_ISO_SQL})`;
-      } else {
-        const defaultValue = transformValueJsToSqlite(resolvedDefault, property);
-        // 数字类型（INTEGER/REAL）不加引号
-        if (
-          property.type === PropertyType.boolean ||
-          property.type === PropertyType.integer ||
-          property.type === PropertyType.number ||
-          property.type === PropertyType.bigint
-        ) {
-          columnSQL += ` DEFAULT ${defaultValue}`;
-        } else {
-          columnSQL += ` DEFAULT ${get_sql_value(defaultValue)}`;
-        }
-      }
-    }
-
-    // nullable（在默认值之后判断）
-    if (!property.nullable) columnSQL += ' NOT NULL';
-
-    // check 约束
-    if (property.encrypted !== true) {
-      const quotedColumn = quote_sql_identifier(columnName);
-      switch (property.type) {
-        case PropertyType.json:
-        case PropertyType.keyValue:
-        case PropertyType.stringArray:
-        case PropertyType.numberArray:
-          column_check_sql.push(`CHECK ( JSON_VALID(${quotedColumn})=1 )`);
-          break;
-        case PropertyType.boolean:
-          column_check_sql.push(`CHECK (${quotedColumn} in(0,1))`);
-          break;
-        case PropertyType.enum:
-          if ('enum' in property && property.enum && property.enum.length > 0) {
-            const enumValues = property.enum.map(v => get_sql_value(String(v))).join(',');
-            if (property.nullable) {
-              // 不能写成 `IN(...,null)`：值不在列表时 `IN` 遇 NULL 返回 NULL(unknown)，
-              // 而 CHECK 约束对 NULL 是**放行**的 —— 整个约束会接受任意非法值。
-              // 必须把可空性与取值域拆开判断（SQLC-006）
-              column_check_sql.push(`CHECK (${quotedColumn} IS NULL OR ${quotedColumn} IN(${enumValues}))`);
-            } else {
-              column_check_sql.push(`CHECK (${quotedColumn} in(${enumValues}))`);
-            }
-          }
-          break;
-
-        default:
-          break;
-      }
-    }
-
-    if (property.unique)
-      column_unique_sql.push(
-        `CREATE UNIQUE INDEX ${quote_sql_identifier(getTableColumnIndexName(metadata, property, tableSet))} on ${quote_sql_identifier(tableName)}(${quote_sql_identifier(columnName)});`
-      );
-    column_sql.push(columnSQL);
-  });
-
-  // 添加关系列（外键）
-  metadata.relationMap.forEach(relation => {
-    if (relation.kind === RelationKind.ONE_TO_ONE || relation.kind === RelationKind.MANY_TO_ONE) {
-      const columnName = relation.columnName;
-      const mappedMetadata = adapter.rx.schemaManager.getEntityMetadata(
-        relation.mappedEntity,
-        relation.mappedNamespace
-      );
-
-      const idProperty = mappedMetadata?.propertyMap.get('id');
-      if (!mappedMetadata || !idProperty) {
-        throw new AiaoRxAdapterSqliteError(
-          `关系 ${metadata.name}.${relation.name} 的映射实体 ${relation.mappedEntity} 缺少 id 属性元数据，无法确定外键列类型`
-        );
-      }
-      const fkColumnType = aiaoRxColumnTypeToSqliteType(idProperty);
-
-      // SET NULL 约束时，字段必须允许为 NULL，否则 SQLite 置空会失败
-      const mustBeNullable = relation.onDelete === 'SET NULL' || relation.onUpdate === 'SET NULL';
-      let columnSQL = `${quote_sql_identifier(columnName)} ${fkColumnType}`;
-      if (!relation.nullable && !mustBeNullable) {
-        columnSQL += ' NOT NULL';
-      }
-
-      // 一对多关系支持默认绑定
-      if (relation.kind === RelationKind.MANY_TO_ONE) {
-        const relDefault = (relation as { default?: unknown }).default;
-        if (relDefault !== undefined && !isFunction(relDefault)) {
-          // 不按 fkColumnType 分数值/文本两支：外键默认值就是被引用表主键的标量形态，
-          // 而 get_sql_value 对数字**返回数字本身**、只给字符串加引号，两支本就是同一个表达式
-          // （此前真写成了两个逐字节相同的分支，看着像在做区分，其实是死代码）。
-          // 上面属性列那条路径确实要分支，因为它先过 transformValueJsToSqlite 再只对文本加引号 ——
-          // 同步两处时别照搬，那里的分支不是这里缺的东西。
-          columnSQL += ` DEFAULT ${String(get_sql_value(relDefault))}`;
-        }
-      }
-
-      // 添加外键约束
-      if (relation.mappedEntity) {
-        const mappedTableName = get_table_name_by_metadata(mappedMetadata, tableSet);
-        columnSQL += ` REFERENCES ${quote_sql_identifier(mappedTableName)}(${quote_sql_identifier(idProperty.columnName)})`;
-
-        // 应用级联配置
-        if (relation.onDelete) {
-          columnSQL += ` ON DELETE ${relation.onDelete}`;
-        }
-
-        if (relation.onUpdate) {
-          columnSQL += ` ON UPDATE ${relation.onUpdate}`;
-        }
-      }
-
-      column_sql.push(columnSQL);
-
-      // 一对一关系需要唯一约束
-      if (relation.unique || relation.kind === RelationKind.ONE_TO_ONE) {
-        column_unique_sql.push(
-          `CREATE UNIQUE INDEX ${quote_sql_identifier(getTableColumnIndexName(metadata, relation, tableSet))} on ${quote_sql_identifier(tableName)}(${quote_sql_identifier(columnName)});`
-        );
-      }
-    }
-  });
+  const properties = Array.from(metadata.propertyMap.values());
+  const relations = foreign_key_relations(metadata);
+  const isSql = (sql: string | undefined): sql is string => sql !== undefined;
+  const column_sql = [
+    ...properties.map(property_column_sql),
+    ...relations.map(relation => relation_column_sql(adapter, metadata, relation, tableSet))
+  ];
+  const column_check_sql = properties.map(property_check_sql).filter(isSql);
+  const column_unique_sql = [...properties, ...relations]
+    .map(declaration => column_unique_index_sql(metadata, declaration, tableSet))
+    .filter(isSql);
 
   for (const foreignKey of metadata.foreignKeys ?? []) {
     const mappedMetadata = adapter.rx.schemaManager.getEntityMetadata(

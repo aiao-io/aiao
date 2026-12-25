@@ -591,6 +591,79 @@ export class AiaoRxConstraintDriftError extends AiaoRxError {
   }
 }
 
+/** 一列与实体声明对不上，以及在迁移里怎么处理。 */
+export interface AiaoRxColumnDriftColumn {
+  /** 库里的列名 */
+  readonly column: string;
+  /** 本后端可以直接放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写 */
+  readonly statements: readonly string[];
+}
+
+/** 一张已有的表与实体声明对不上的列。 */
+export interface AiaoRxColumnDrift {
+  /** 实体名（元数据里的 `name`） */
+  readonly entity: string;
+  /** 命名空间（元数据里的 `namespace`） */
+  readonly namespace: string;
+  /** 表名（元数据里的 `tableName`） */
+  readonly tableName: string;
+  /** 实体声明了、表里没有的列 */
+  readonly missing: readonly AiaoRxColumnDriftColumn[];
+  /** 表里有、实体没声明，又非空且没有默认值的列：每次新增都会被它拒绝 */
+  readonly extra: readonly AiaoRxColumnDriftColumn[];
+}
+
+const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumnDrift): string => {
+  const lines = [
+    ...missing.map(({ column, statements }) => [`missing column "${column}"`, statements] as const),
+    ...extra.map(
+      ({ column, statements }) => [`undeclared column "${column}" is NOT NULL without a default`, statements] as const
+    )
+  ];
+  return lines
+    .map(([problem, statements]) => [`- ${namespace}/${entity}: ${problem}`, ...statements].join('\n    '))
+    .join('\n');
+};
+
+/**
+ * 已有表的列与实体声明对不上，平台不能替应用处理（US-045，`connect()` 时抛出）。
+ *
+ * @remarks
+ * 一次列出全部实体与列。抛出时整个升级已经回滚，库停在升级之前，旧数据原样可读；
+ * 把要写的语句放进 `migrations` 再连接即可。只比列在不在，不比类型与可空性。
+ *
+ * @example
+ * ```typescript
+ * try {
+ *   await rx.connect('local');
+ * } catch (error) {
+ *   if (error instanceof AiaoRxColumnDriftError) {
+ *     for (const { entity, missing } of error.drifts) {
+ *       console.error(entity, missing.map(({ column }) => column));
+ *     }
+ *   } else {
+ *     throw error;
+ *   }
+ * }
+ * ```
+ */
+export class AiaoRxColumnDriftError extends AiaoRxError {
+  readonly code = 'RX_COLUMN_DRIFT' as const;
+
+  constructor(
+    /** 对不上的表，每张一项 */
+    readonly drifts: readonly AiaoRxColumnDrift[]
+  ) {
+    super(
+      `Existing tables do not match their entities, and the database was left as it was before this upgrade.\n` +
+        `${drifts.map(describeColumnDrift).join('\n')}\n` +
+        `Put the statements in a migration, backfill the added columns there if needed, then connect again.`
+    );
+    this.name = 'AiaoRxColumnDriftError';
+    Object.setPrototypeOf(this, AiaoRxColumnDriftError.prototype);
+  }
+}
+
 /**
  * `plugin:*` 依赖指向了多个同名插件 —— 无法裁决该注入哪一个（US-015 AC#14 / D4）。
  *

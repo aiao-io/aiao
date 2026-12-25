@@ -847,21 +847,31 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   checkEntityConstraints?(EntityTypes: EntityType[]): Promise<void>;
 
   /**
-   * 按实体现在的结构重建主表集的变更触发器，仍记到库此刻停着的分支。
+   * 打开旧库时，把业务表升级到实体现在的结构；`AiaoRx.connect()` 在完整引导里调用一次，引导指纹命中时不调用。
    *
-   * @param EntityTypes - 全部注册实体；不记变更日志的不动，表里还缺着列的也不动
+   * @param EntityTypes - 全部业务实体；系统表由系统迁移负责，不在里面
+   * @param migrate - 执行应用迁移；必须最先跑，且只跑一次
    *
    * @remarks
-   * 变更触发器按列清单生成。应用在 `migrations` 里手写改表之后，旧触发器不认得新列（这一列的改动不进变更日志，
-   * 同步与撤销都看不见，也不报错），或者还引用着改名、删掉的列。`AiaoRx.connect()` 在完整引导里调用一次：
-   * 排在应用迁移、缺表补建与 {@link AiaoRxAdapterLocalBase.checkEntityConstraints} 之后，引导指纹命中时不调用。
+   * SQLite 系列与 PGlite 在**一个事务**里依次执行应用迁移、比对列、补建缺的表、检查存储约束、按现在的结构重建变更触发器：
+   * 任何一步失败都整体回滚，库停在升级之前。变更触发器按列清单生成，改了表不重建它，新列的改动就不进变更日志，
+   * 同步与撤销都看不见，也不报错。可写检出位的第二套表不归这里：实体结构一变，挂上检出位时整套表按新结构重建。
    *
-   * 可写检出位的表集不归这里：实体结构一变，挂上检出位时整套表连同触发器按新结构重建。
+   * 这里的默认实现给没有覆写它的适配器用：分步执行，不比对列。
    *
-   * 缺席是契约允许的形态（与 {@link AiaoRxAdapterLocalBase.reconcileEntityIndexes} 一致）：不用触发器记变更日志的
-   * 适配器没有东西可重建。
+   * @throws {@link AiaoRxColumnDriftError} 表的列与实体声明对不上（默认实现不抛）
    */
-  rebuildChangeTriggers?(EntityTypes: EntityType[]): Promise<void>;
+  async upgradeEntityTables(
+    EntityTypes: EntityType[],
+    migrate: (executor: TransactionExecutor) => Promise<void>
+  ): Promise<void> {
+    await this.bootstrapTransaction(migrate, false);
+    const missing: EntityType[] = [];
+    for (const EntityType of EntityTypes) {
+      if (!(await this.isTableExisted(EntityType))) missing.push(EntityType);
+    }
+    if (missing.length > 0) await this.createTables(missing);
+  }
 
   /**
    * 读一页实体表的存储形态（只读检出位建快照，US-313）。

@@ -92,7 +92,12 @@ import {
   type AiaoRxIdentityKeys,
   type CallerIdentityReporter
 } from './system/identity-binding.js';
-import { createMigrationWatermarks, runMigrations } from './system/migration-runner.js';
+import {
+  applyMigrations,
+  createMigrationWatermarks,
+  retryMigrationClaims,
+  runMigrations
+} from './system/migration-runner.js';
 import { AiaoRxMigration, isUniqueConstraintViolation } from './system/migration.js';
 import { createSystemMigrations } from './system/migrations/index.js';
 import { sha256Hex } from './system/sha256.js';
@@ -1302,13 +1307,15 @@ export class AiaoRx {
             await runMigrations(systemMigrations, localAdapter, this.entityManager);
             await localAdapter.migrateSystemSchema();
             localAdapter.completeBootstrap();
-            await runMigrations(this.#config.migrations, localAdapter, this.entityManager);
-            await this.#ensureEntityTables(localAdapter);
+            await retryMigrationClaims(() =>
+              localAdapter.upgradeEntityTables(this.#businessEntities(), executor =>
+                applyMigrations(this.#config.migrations, executor, this.entityManager)
+              )
+            );
             // 漂移检查（只读）排在索引收敛之前：不一致时 fail-fast，不先做任何写入。
             // 与 reconcileEntityIndexes 同一时机——用户迁移与缺表补建之后（US-030 AC#10）。
+            // 业务表在升级事务里已经查过一遍，这里连系统表一起查。
             await localAdapter.checkEntityConstraints?.(this.#config.entities);
-            // 每次完整引导都做，不看这次有没有跑迁移：迁移提交之后进程就没了的库，下次打开也得补上。
-            await localAdapter.rebuildChangeTriggers?.(this.#config.entities);
             await localAdapter.reconcileEntityIndexes?.(this.#config.entities);
             // 完整引导收尾才写指纹：半途失败（水位线停旧值）下次启动重跑整段。
             await this.#recordBootstrapFingerprint(localAdapter, bootstrapFingerprint);
@@ -2622,9 +2629,7 @@ export class AiaoRx {
   }
 
   /**
-   * 在既有库上补建缺失的**接入方**实体表。
-   *
-   * @param adapter - 本地适配器
+   * **接入方**的实体：注册清单摘掉本实例的系统表。建表侧都按它取，系统表另有 {@link AiaoRx.#ensureSystemTables} 与系统迁移。
    *
    * @remarks
    * `config.entities` 里混着 {@link SchemaManager.init} 注入的系统表，而它们已在
@@ -2642,12 +2647,24 @@ export class AiaoRx {
    * 错误里没有一个字指向实体注册。按类引用比而不是按 `namespace:name` 比也是刻意的：
    * 这里要回答的正是「**是不是同一个类**」，撞名的两个类必须分开。
    */
+  #businessEntities(): EntityType[] {
+    const systemEntities = new Set<EntityType>(this.systemEntities);
+    return this.#config.entities.filter(EntityType => !systemEntities.has(EntityType));
+  }
+
+  /**
+   * 引导指纹命中时，在既有库上补建缺失的业务实体表。
+   *
+   * @param adapter - 本地适配器
+   *
+   * @remarks
+   * 指纹只说明这个版本的引导走完过，不说明表此刻还在。结构变过的库不走这里，见
+   * {@link AiaoRxAdapterLocalBase.upgradeEntityTables}。
+   */
   async #ensureEntityTables(adapter: AiaoRxAdapterLocalBase): Promise<void> {
     const missingEntities: EntityType[] = [];
-    const systemEntities = new Set<EntityType>(this.systemEntities);
 
-    for (const entityType of this.#config.entities) {
-      if (systemEntities.has(entityType)) continue;
+    for (const entityType of this.#businessEntities()) {
       const existed = await adapter.isTableExisted(entityType);
       if (!existed) {
         missingEntities.push(entityType);

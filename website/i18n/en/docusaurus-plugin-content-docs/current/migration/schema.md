@@ -18,10 +18,10 @@ interface MigrationType {
 
 Execution rules:
 
-1. Migrations run automatically during the database connection phase (after table creation).
+1. Migrations run automatically during `connect()`. When an existing database is opened, they run **before** the tables of new entities are created. A brand-new database is created with the current structure directly; its migrations are only recorded as executed, and `up()` does not run.
 2. They run sorted lexicographically by `name` — use `0001-`, `0002-` prefixes to guarantee the order.
 3. Executed migrations are recorded in the built-in `rx_migration` table and **never run twice**.
-4. When a migration's `up()` throws, the error is recorded and the migration is aborted; fix the problem and reconnect to continue.
+4. The pending migrations, the column comparison, the creation of missing tables and the rebuild of the change triggers share one transaction. If any step throws, everything rolls back, `connect()` fails, and the database stays as it was before the upgrade. Fix the problem and connect again; it starts from the first migration that has not been executed.
 
 > **Why `up()` receives `executor`**: `up()` is the only user code that can run inside the migration transaction body. All data writes in a migration must go through `executor.getRepository(X)` or `executor.query()` — calling `entity.save()` directly falls back onto the adapter queue and hangs forever (the queue's only slot is occupied by the transaction this migration runs in). The parameter may be omitted (TS allows fewer parameters); migrations that write no data need not care about it.
 
@@ -60,30 +60,25 @@ System migrations are one-way upgrades. An upgraded database is not promised to 
 
 ## Declaring migrations
 
+Add a required `priority` to `Todo`: add the column first, then backfill the existing rows.
+
 ```typescript
 import { AiaoRx } from '@aiao/rx';
-import { firstValueFrom } from 'rxjs';
 
 const db = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   migrations: [
     {
-      name: '0001-backfill-todo-completed',
+      name: '0001-add-todo-priority',
       async up(executor) {
-        // Holding the executor is what puts you "inside the migration transaction"
+        // 1. The table in an existing database does not have this column yet
+        await executor.query(`ALTER TABLE ${executor.tableRef(Todo)} ADD COLUMN "priority" TEXT`);
+
+        // 2. Holding the executor is what puts you "inside the migration transaction"
         const todoRepo = executor.getRepository(Todo);
-
-        // 1. Read the historical data
-        const todos = await todoRepo.find({});
-
-        // 2. Backfill: fill missing completed fields with false
-        for (const todo of todos) {
-          if (todo.completed === undefined) {
-            todo.completed = false;
-            await todoRepo.update(todo);
-          }
-        }
+        const todos = await todoRepo.find({ where: { combinator: 'and', rules: [] } });
+        for (const todo of todos) await todoRepo.update(todo, { priority: 'normal' });
       },
       async down() {
         // Reserved: implement rollback here if needed
@@ -93,6 +88,31 @@ const db = new AiaoRx({
 });
 
 await db.connect('sqlite');
+```
+
+## When a table's columns do not match its entity
+
+When an existing database is opened, the columns of every business table are compared after the application migrations have run. `connect()` fails with `AiaoRxColumnDriftError` in two cases:
+
+- The entity declares a column that the table does not have.
+- The table has a column that the entity does not declare, and that column is NOT NULL without a default. Every insert would fail because of it.
+
+The error lists every entity and column at once, and each column in `drifts` carries statements you can put straight into a migration. By the time it is thrown, everything the migrations wrote has been rolled back and the old data is untouched. Add the migration and connect again. Only the presence of a column is compared, not its type or nullability.
+
+```typescript
+import { AiaoRxColumnDriftError } from '@aiao/rx';
+
+try {
+  await db.connect('sqlite');
+} catch (error) {
+  if (!(error instanceof AiaoRxColumnDriftError)) throw error;
+  for (const { entity, missing, extra } of error.drifts) {
+    console.error(
+      entity,
+      [...missing, ...extra].flatMap(({ statements }) => statements)
+    );
+  }
+}
 ```
 
 ## Adding a column by hand in a migration
@@ -109,7 +129,7 @@ When you add a field to an existing entity, the table in an existing database do
 }
 ```
 
-After the migrations finish, the connection rebuilds the change triggers for the new structure. From then on, changes to the new column go into the change log, so they sync and can be undone. Versions 0.0.31 and earlier do not rebuild them: changes to the new column are written to the table but not to the change log, and no error is reported. A database whose column was added by hand under one of those versions is rebuilt the first time it is opened after the upgrade.
+The added column must allow NULL or have a constant default. For a required field, backfill it in the same migration. After the migrations finish, the connection rebuilds the change triggers for the new structure. From then on, changes to the new column go into the change log, so they sync and can be undone. Versions 0.0.31 and earlier do not rebuild them: changes to the new column are written to the table but not to the change log, and no error is reported. A database whose column was added by hand under one of those versions is rebuilt the first time it is opened after the upgrade.
 
 The rebuild does not cover three cases:
 
@@ -121,11 +141,11 @@ The rebuild does not cover three cases:
 
 - Use zero-padded numeric prefixes (`0001-`, `0002-`) so lexicographic order equals execution order.
 - Never rename a published `name` — a rename counts as a new migration and runs again.
-- Keep each migration idempotency-friendly: safe to rerun even if partially executed.
+- Change only this database in `up()`, and only through `executor`. After a failure everything rolls back and runs again, so keep out anything that cannot be rolled back, such as network requests.
 
 ## Notes
 
-1. Migrations run **after table creation and before application queries**, when entity repositories can be safely read and written.
+1. While migrations run, an existing database still has its **old structure**: the columns of new fields and the tables of new entities do not exist yet. Add the column before you read or write a new field through a repository, and write the first rows of a new entity after `connect()` finishes.
 2. Migration records persist in the local database; uninstalling or wiping the database resets migration history.
 3. For complex structural changes (field renames, table splits), the recommended approach is: add fields → backfill → retire old fields gradually, across multiple migrations.
 

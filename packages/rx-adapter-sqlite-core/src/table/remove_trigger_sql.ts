@@ -4,7 +4,8 @@ import { quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { table_set_logged_metadata } from './trigger_sql.js';
 
-const remove_trigger_sql = (entityMetadata: EntityMetadata, tableSet: WorktreeTableSet): string => {
+/** 删掉一张表的三个变更触发器：三条语句，一条一行。 */
+export const remove_trigger_sql = (entityMetadata: EntityMetadata, tableSet: WorktreeTableSet): string => {
   const tableName = get_table_name_by_metadata(entityMetadata, tableSet);
   return `DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_insert`)};
 DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_update`)};

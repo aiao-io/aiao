@@ -24,7 +24,7 @@ import { Entity } from '../../entity/entity.decorator.js';
 import type { EntityType } from '../../entity/entity.interface.js';
 import { PropertyType, SyncType } from '../../entity/metadata-options.interface.js';
 import type { IRepository } from '../../repository/repository.interface.js';
-import type { IAiaoRxAdapter } from '../../rx-adapter.js';
+import { AiaoRxAdapterLocalBase, type IAiaoRxAdapter } from '../../rx-adapter.js';
 import type { AiaoRxSystemContribution } from '../../rx-plugin-system.js';
 import type { Plugin } from '../../rx-plugin.js';
 import type { MigrationType } from '../../rx.interface.js';
@@ -151,6 +151,11 @@ class TestLocalAdapter implements IAiaoRxAdapter {
 
   completeBootstrap(): void {
     // no-op：这个替身没有引导窗
+  }
+
+  /** 取基类的默认实现：分步跑迁移、补缺表 */
+  upgradeEntityTables(...args: Parameters<AiaoRxAdapterLocalBase['upgradeEntityTables']>): Promise<void> {
+    return AiaoRxAdapterLocalBase.prototype.upgradeEntityTables.apply(this as unknown as AiaoRxAdapterLocalBase, args);
   }
 
   async connect(): Promise<IAiaoRxAdapter> {
