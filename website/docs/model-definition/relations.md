@@ -277,6 +277,6 @@ await orderItem.save();
 ## 建议
 
 - 关系两端都显式写出来，不要只写一边
-- 需要外键列名兼容旧库时，用 `columnName`
+- 本地库的外键列名要兼容旧库时，用 `columnName`；它不改 Supabase 远端的列名，见[声明业务表分区](../adapters/supabase.md#声明业务表分区)
 - 多对多只负责连接，不代表删除一端时要删除另一端实体
 - 级联删除语义要单独检查，见下一篇 [级联操作](./cascade.md)

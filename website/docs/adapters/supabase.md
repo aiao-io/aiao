@@ -74,12 +74,16 @@ US-033 把授权和实体筛选拆成两层。业务表的 `rx_bucket` 由数据
 CREATE TABLE public.documents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   visibility text NOT NULL,
-  tenant_id uuid,
+  "tenantId" uuid,
   title text NOT NULL,
+  "createdAt" timestamptz(3) DEFAULT now(),
+  "updatedAt" timestamptz(3) DEFAULT now(),
+  "createdBy" text,
+  "updatedBy" text,
   rx_bucket text GENERATED ALWAYS AS (
     CASE
       WHEN visibility = 'public' THEN 'public'
-      WHEN tenant_id IS NOT NULL THEN 'tenant:' || tenant_id::text
+      WHEN "tenantId" IS NOT NULL THEN 'tenant:' || "tenantId"::text
       ELSE 'private:unassigned'
     END
   ) STORED
@@ -88,6 +92,8 @@ CREATE TABLE public.documents (
 SELECT public.rx_enable_sync_for_table('documents', 'public', 'Document');
 CREATE INDEX documents_rx_bucket_id ON public.documents (rx_bucket, id);
 ```
+
+**远端列名就是属性名**，驼峰名要加引号，外键列也一样（如 `"parentId"`）。属性与关系上的 `columnName` 只管本地库的列名，推送、查询与过滤都按属性名访问远端列。属性叫 `tenantId`、远端列却建成 `tenant_id` 时，新增不报错、回执也是成功，但这一列是空的（写策略按这一列判时改为整行被拒，`42501`）；修改这一列则整批推送失败，报 `column "tenantId" not found`。主键列必须叫 `id`。继承 `EntityBase` 的实体还要有 `"createdAt"`、`"updatedAt"`、`"createdBy"`、`"updatedBy"` 四列。
 
 直写、`rx_mutations` 和触发器都会把变更记入对应区。一行从 `public` 换到租户区时，旧区日志是没有行内容的删除，新区日志包含完整行。这样失去授权的一方只会收到移除信号，不会从日志拿到新行内容。
 
@@ -252,16 +258,16 @@ $$;
 ```sql
 CREATE POLICY documents_insert ON public.documents
   FOR INSERT TO authenticated
-  WITH CHECK (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+  WITH CHECK (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
 
 CREATE POLICY documents_update ON public.documents
   FOR UPDATE TO authenticated
-  USING (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]))
-  WITH CHECK (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+  USING (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]))
+  WITH CHECK (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
 
 CREATE POLICY documents_delete ON public.documents
   FOR DELETE TO authenticated
-  USING (('tenant:' || tenant_id::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
+  USING (('tenant:' || "tenantId"::text) = ANY((SELECT public.rx_caller_scopes('edit'))::text[]));
 
 CREATE OR REPLACE FUNCTION public.rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)
 RETURNS boolean
@@ -272,7 +278,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT CASE
     WHEN p_namespace = 'public' AND p_entity = 'Document' THEN
-      ('tenant:' || (p_row->>'tenant_id')) = ANY(public.rx_caller_scopes('edit'))
+      ('tenant:' || (p_row->>'tenantId')) = ANY(public.rx_caller_scopes('edit'))
     ELSE public.rx_caller_can_edit_default(p_namespace, p_entity, p_row)
   END
 $$;
@@ -300,8 +306,13 @@ $$;
 @Entity({
   name: 'Document',
   tableName: 'documents',
-  properties: [{ name: 'tenantId', type: PropertyType.string, columnName: 'tenant_id' }],
-  // 与写策略里的 'tenant:' || tenant_id 拼出同一个键；requires 与策略判的权限相同
+  properties: [
+    // 远端列名也是 "tenantId"；作用域属性不能可空，这样声明时远端列要加 NOT NULL
+    { name: 'tenantId', type: PropertyType.uuid },
+    { name: 'visibility', type: PropertyType.string },
+    { name: 'title', type: PropertyType.string }
+  ],
+  // 与写策略里的 'tenant:' || "tenantId" 拼出同一个键；requires 与策略判的权限相同
   access: { scope: { property: 'tenantId', prefix: 'tenant:' } },
   permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } }
 })
