@@ -869,6 +869,16 @@ const onIconClicked = async (event: { name: string; record: EntityTableRecord })
 /** 给读屏的行级播报（删除成功，US-546）。 */
 const rowAnnouncement = ref('');
 
+/**
+ * 移除草稿行时一并解除它与父实体的关系：加进来时已经登记到关系上，只从列表里去掉的话，保存父实体仍会把它写进库。
+ * 只断开关系，不删记录——多对多选进来的是已有的记录。
+ */
+const unlinkDraft = (draft: EntityInstance): void => {
+  const relation = props.draftParentEntity?.[props.parentRelationName + '$'] as
+    { remove(child: EntityInstance): void } | undefined;
+  if (relation && typeof relation.remove === 'function') relation.remove(draft);
+};
+
 /** 确认弹层里的删除执行（与删除图标同一条路径）。 */
 const confirmDelete = async (): Promise<void> => {
   const record = deleteConfirmRecord.value;
@@ -880,6 +890,8 @@ const confirmDelete = async (): Promise<void> => {
 
   const draftInst = localDraftItems.value.find(i => i.id === id);
   if (draftInst) {
+    // 列表是深响应式的，取出来的是代理；关系按实例比对，要还原成加进去的那个
+    unlinkDraft(toRaw(draftInst));
     localDraftItems.value = localDraftItems.value.filter(i => i.id !== id);
     afterRowRemoved();
     return;

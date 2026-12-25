@@ -155,6 +155,7 @@ done
 - `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource.view` 改为可选，不给时行内没有查看入口。它返回 Promise 时，列表把 Promise 完成当作详情已关闭，用键盘打开的会把焦点放回原行；以前忽略返回值。打开后就完成的异步函数不要直接返回它的 Promise（如 `router.navigate()`），改成不返回值。自己直接调用 `source.view(id)` 的代码要先判断有没有，直接调用 `source.formatters[字段](值)` 的要补上整行作第二个参数。
 - `@aiao/rx-model-angular` 的 `EntityListComponent` 与 `@aiao/rx-model-vue` 的 `EntityList`：去掉公开成员 `pendingErrorCount`，改用 `pendingHint`，它直接给出「确定」不可用的说明文字。
 - 三个框架绑定包的 `EntityList`（修复）：不分组时行序号不再全部是 0；没有操作列的列表（如多对多选择）不再冻结最后一列；一条没填好的筛选条件只算一处，以前可能算成两处。`@aiao/rx-model-react`：拖动行重排后，保存期间表格不再闪回旧顺序。
+- 三个框架绑定包的 `EntityList`（修复多存数据）：在详情里新建父记录时，加进来又移除的子记录，保存父记录后不再进库。以前移除只从列表里去掉，一对多的那条仍会存成父记录的子记录，多对多的仍会关联上。多对多移除的是已有记录时，只解除关联，记录本身不动。以前多存进去的不会自动清掉。
 - `@aiao/rx-model`、`@aiao/rx-plugin-sync`、`@aiao/rx-plugin-team`（修复）：Angular 开发构建（不压缩）里，用到 `EntityList` 的页面，以及同步或团队插件与日期控件打进同一个包的页面，不再报 `_a` 已声明而白屏。包里的顶层名字不再改短，文件略大，应用自己压缩后不受影响。
 - `@aiao/rx-model` 与三个框架绑定包（新增，都可选）：`QueryBuilder` 的 `flat`（只用「且」连接、不分组，同一字段的同一操作符只能用一次），控制器对应 `setFlat()`；字段可用 `operators` 限定操作符，用 `enumLabels` 给枚举值显示名。
 - 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在各个相关字段旁。只涉及一个能改的字段时聚焦它；一条约束涉及几个能改的字段（如联合唯一）、问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点；保存期间切到关系页签的，只有一个字段出错也出摘要（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
