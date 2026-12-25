@@ -19,6 +19,9 @@ const softStyle = /(?<![\w-])(?:badge|alert)-soft(?![\w-])/;
 const primaryText =
   /(?<![\w-])(?:text-primary(?![\w-])|link-(?:primary|secondary|accent|neutral|info|success|warning|error)(?![\w-])|text-\[color-mix\([^\]]*--color-primary)/;
 
+/** daisyUI 菜单的标题行默认是 40% 的正文色（浅色主题里 2.7），要一并写上够深的正文色。 */
+const menuTitle = /(?<![\w-])menu-title(?![\w-])/;
+
 /** 一段类名写的文字对比度不够的原因；够时没有。 */
 function problemOf(classes: string): string | null {
   if (toneText.test(classes)) return '语气色写字';
@@ -27,6 +30,7 @@ function problemOf(classes: string): string | null {
   const paired = pairedText.exec(classes)?.[1];
   if (paired && !new RegExp(`(?<![\\w-])(?:bg|badge|btn|alert)-${paired}(?![\\w/-])`).test(classes))
     return '前景色没有配套的底色';
+  if (menuTitle.test(classes) && !/(?<![\w-])text-base-content(?![\w-])/.test(classes)) return '菜单标题太淡';
   if (softStyle.test(classes) && !/(?<![\w-])text-base-content(?![\w/-])/.test(classes)) return '浅底样式用语气色写字';
   return null;
 }

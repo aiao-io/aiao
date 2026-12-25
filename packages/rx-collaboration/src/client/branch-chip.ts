@@ -225,7 +225,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
     const running = workbench.state.running;
     const busy =
       running ? tx(running === 'push' ? '正在推送，结束后可以切换分支' : '正在拉取，结束后可以切换分支') : '';
-    const first = element('li', '', 'menu-title text-wrap normal-case');
+    const first = element('li', '', 'menu-title text-wrap normal-case text-base-content/70');
     first.setAttribute('role', 'none');
     first.append(describeNode(branch));
     list.append(first);

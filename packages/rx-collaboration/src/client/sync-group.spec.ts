@@ -602,7 +602,7 @@ describe('发布落在按下与松开之间不吞掉点击（usage.spec.ts react
     const action = q('sync-action');
     workbench.fake.set({ pushable: 2 }, { pullable: 3 });
     expect(q('sync-action')).toBe(action);
-    expect(action?.getAttribute('aria-label')).toBe('拉取：待推送 2 条记录，待拉取 3 个版本');
+    expect(action?.getAttribute('aria-label')).toBe('拉取：待拉取 3 个版本，待推送 2 条记录');
     expect(q('sync-pullable-count')?.textContent).toBe('3');
     expect(q('sync-pushable-count')?.textContent).toBe('2');
     workbench.fake.set({ running: 'pull' });
