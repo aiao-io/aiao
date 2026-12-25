@@ -113,16 +113,18 @@ Foreign keys and unique values decide the push order; the order of `config.entit
 Entities synced by bucket (business tables with `rx_bucket`) and by filter (`SyncType.Filter`) use the same order.
 
 - When a child row moves to another parent and the old parent is deleted, the old parent is deleted only after the child has moved, so a `CASCADE` foreign key does not take the moved row with it. If the remote rejects the move, the old parent is kept too. Both count as rejected (the old parent has `reason` `dependency`, and `dependsOn` names the row that did not move), and both are restored locally.
-- The remote gives the same answer for a row the caller cannot see, so the push cannot tell where a rejected row is now. It keeps every deleted parent the row has been under, including one it only passed through locally. Delete the parent again if it is not needed.
+- The remote gives the same answer for a row the caller cannot see, so the push cannot tell where a rejected row is now. It keeps every deleted parent the row has been under, including one it only passed through locally. Delete the parent again if it is not needed. If another branch also changed the child row, read the limitation about rejected rows below first.
 - When rows hand over a unique value in an order that one push step cannot express, the push is split along the local change log. Each extra part adds one to three requests per repository involved. Changes in one local transaction are never split. If the release and the reuse are in the same transaction and cannot be ordered, the remote reports a unique conflict (`code` `23505`), the push fails and the local changes are kept.
 - When a push stops between requests, accepted changes stay marked as pushed and the next push sends only the rest.
 - When a rejected row was edited again during the push, the rejection is reported and the local row is left alone. The next push sends the change again together with the later edits.
 - A change that has a receipt, accepted or rejected, can no longer be undone and is not counted as pending.
+- A rejected change stays in the local change log but no longer counts. Switching branches, merging, comparing and previewing a merge all skip it, and a new branch does not fork from it. When a later edit of the same row is rolled back, the row returns to the value it had without the rejected change.
 
 Known limitations:
 
 - The order only covers repositories pushed together. If sync is off for the child table, or `includeRelated: false` pushes the parent table alone, the push does not see the child's move and a `CASCADE` foreign key deletes the child row with the old parent.
 - Two new rows of one table that reference each other are both rejected with `dependency` and removed locally. Create and push them first, then add the references.
+- If another branch also changed the same row, pushed or not, the local row is not restored right after the rejection and still shows the rejected value. Switching to another branch and back usually brings it in line with the remote. If there were other changes between the rejected one and the creation of that branch, it stays until someone else changes that field. When a rejected move has not been restored, do not delete the old parent yet: the child looks moved locally, but on the remote it is still under the old parent, and a `CASCADE` foreign key deletes it too.
 - If someone else also moved a row and conflict resolution kept your move, deleting the parent the row is under on the remote deletes the row as well.
 - If a move reached the remote but its response was lost, undoing the move and then deleting the target parent deletes the row as well.
 - If a create reached the remote but its response was lost, deleting the row locally before the next push sends nothing, and the remote row stays.
