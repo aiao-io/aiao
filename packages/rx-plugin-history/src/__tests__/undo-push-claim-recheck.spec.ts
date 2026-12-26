@@ -8,9 +8,9 @@
  */
 import {
   AiaoRxBranch,
+  AiaoRxChange,
   AiaoRxSync,
   type AiaoRx,
-  type AiaoRxChange,
   type SwitchBranchOptions,
   type TransactionExecutor,
   type UUID
@@ -58,6 +58,8 @@ interface HarnessOptions {
   readonly lastPushedChangeId?: number | null;
   /** 选取之后、写事务之前插进来的动作（读 change sequence 的那一拍） */
   readonly beforeWrite?: (registry: PushInFlightRegistry) => void;
+  /** 写事务里已经带着回执的变更 */
+  readonly answered?: readonly number[];
 }
 
 /**
@@ -72,6 +74,7 @@ const createHarness = (options: HarnessOptions = {}) => {
     getRepository: (EntityType: unknown) => {
       if (EntityType === AiaoRxBranch) return { find: async () => [] };
       if (EntityType === AiaoRxSync) return { find: async () => syncRows };
+      if (EntityType === AiaoRxChange) return { find: async () => (options.answered ?? []).map(id => ({ id })) };
       throw new Error(`unexpected repository ${String(EntityType)}`);
     }
   } as unknown as TransactionExecutor;
@@ -138,6 +141,19 @@ describe('选取之后才出现的推送认领', () => {
 
     expect(written).not.toHaveBeenCalled();
     expect(host.pushToRedoStack).not.toHaveBeenCalled();
+  });
+
+  it('选取之后拿到了回执、水位线还没越过它（推到一半停下）：undo 同样中止', async () => {
+    const { host, written } = createHarness({ answered: [5] });
+    await applyUndoRedoHistories(host, 'undo', [createHistoryItem([localInsert(5)])], session);
+    expect(written).not.toHaveBeenCalled();
+    expect(host.pushToRedoStack).not.toHaveBeenCalled();
+  });
+
+  it('拿到回执的是夹在中间的别的变更：照常撤销', async () => {
+    const { host, written } = createHarness({ answered: [6] });
+    await applyUndoRedoHistories(host, 'undo', [createHistoryItem([localInsert(5), localInsert(7)])], session);
+    expect(written).toHaveBeenCalledTimes(1);
   });
 
   it('一笔事务里只要有一条被认领，整笔都不撤', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-angular",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Angular integration for AiaoRX reactive data.",
   "homepage": "https://docs.aiao.io/docs/frameworks/angular",
   "bugs": {

@@ -19,6 +19,7 @@ import {
 } from './my-changes.js';
 import type { PendingRequest } from './pending-requests.js';
 import type { PendingRow } from './pending-rows.js';
+import { press as pressAcross, pressDown } from './press.testing.js';
 import { syncDisabledReason, type SyncReasonState } from './sync-reasons.js';
 import {
   syncActionOf,
@@ -729,6 +730,74 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     expect(q('my-changes-discard')).toBeNull();
   });
 
+  it('状态刷新落在按下与松开之间不吞掉点击：推送按钮仍是原来的元素，样子照新的更新，只推送一次', async () => {
+    const { q, workbench, set, settle } = setup();
+    await settle();
+    const action = q('my-changes-action');
+    set({ running: 'check' });
+    expect(q('my-changes-action')).toBe(action);
+    expect(action?.getAttribute('aria-busy')).toBe('true');
+    set({ running: null });
+    expect(action?.hasAttribute('aria-busy')).toBe(false);
+    expect(action?.querySelector('.loading')).toBeNull();
+    pressAcross(q, 'my-changes-action', () => set({ checkedAt: 1 }));
+    await vi.waitFor(() => expect(workbench.pushWith).toHaveBeenCalledOnce());
+    expect(action?.classList.contains('[&>*]:pointer-events-none')).toBe(true);
+  });
+
+  it('按下时是「拉取」、松开时已变成「推送」（反过来也一样）：不执行没有按过的那个动作', async () => {
+    const { q, workbench, commands, set, settle } = setup({ scene: { pullable: 1, pushable: 2 } });
+    await settle();
+    pressAcross(q, 'my-changes-action', () => set({ pullable: 0 }));
+    expect(q('my-changes-action')?.dataset['action']).toBe('push');
+    pressAcross(q, 'my-changes-action', () => set({ pullable: 1 }));
+    expect(q('my-changes-action')?.dataset['action']).toBe('pull');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+    expect(commands.pull).not.toHaveBeenCalled();
+  });
+
+  it('按下之后清单换成了新的（另一个标签页刚保存了一条）：松开时不推送没核对过的清单，再点一次才推送', async () => {
+    const { q, all, workbench, controller, settle } = setup();
+    await settle();
+    const release = pressDown(q, 'my-changes-action');
+    controller.database.branches.get('main')!.entries.push(entry('Asset', 'a3', 'insert', { name: '键盘' }, null));
+    controller.task = { ...controller.task!, saved: 4 };
+    controller.changed();
+    await vi.waitFor(() => expect(all('my-changes-row')).toHaveLength(4));
+    release();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+    q('my-changes-action')!.click();
+    await vi.waitFor(() => expect(workbench.pushWith).toHaveBeenCalledOnce());
+    expect(workbench.pushWith.mock.calls[0][0].captured).toMatchObject({ entryCount: 4 });
+  });
+
+  it('按下时清单还没读出来：松开时才读到的清单不推送', async () => {
+    const { q, workbench, settle } = setup();
+    const release = pressDown(q, 'my-changes-action');
+    await settle();
+    release();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+  });
+
+  it('按下之后断网：按钮就地停用并读出原因，这次点击不推送；联网后停用原因撤掉', async () => {
+    const { q, workbench, set, settle } = setup();
+    await settle();
+    const action = q('my-changes-action');
+    pressAcross(q, 'my-changes-action', () => set({ online: false }));
+    expect(q('my-changes-action')).toBe(action);
+    expect(action?.getAttribute('aria-disabled')).toBe('true');
+    expect(action?.getAttribute('aria-describedby')).toBe(q('my-changes-action-reason')?.id);
+    set({ online: true });
+    expect(q('my-changes-action')).toBe(action);
+    expect(q('my-changes-action-reason')).toBeNull();
+    for (const name of ['aria-disabled', 'aria-describedby', 'title']) expect(action?.hasAttribute(name)).toBe(false);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(workbench.pushWith).not.toHaveBeenCalled();
+  });
+
   it('用说明框里的说明与渲染清单时的捕获位推送；推送框只有说明框、推送按钮与停用原因，没有推送前的提示与目的地说明（AC#17，2026-12-10 简化）', async () => {
     const { q, workbench, settle } = setup();
     await settle();
@@ -1046,6 +1115,33 @@ describe('页签（AC#2）', () => {
     window.history.replaceState(null, '', '/my-changes/history');
     const reopened = setup();
     expect(reopened.q('my-changes')?.dataset['tab']).toBe('history');
+  });
+  it('状态刷新落在按下与松开之间不吞掉点击：页签仍是原来的元素，只更新计数与选中状态（merge-to-main.spec.ts react-en：合并后点「历史」地址没变）', async () => {
+    const { q, all, set, selectTab, settle } = setup();
+    await settle();
+    const before = all('my-changes-tab');
+    const historyTab = () => all('my-changes-tab').find(tab => tab.dataset['tab'] === 'history');
+    pressAcross(historyTab, '历史页签', () => set({ online: false, pullable: 3 }));
+    expect(selectTab.mock.calls).toEqual([['history']]);
+    expect(q('my-changes')?.dataset['tab']).toBe('history');
+    expect(all('my-changes-tab')).toEqual(before);
+    expect(before.map(tab => [tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([
+      ['false', -1],
+      ['true', 0]
+    ]);
+    expect(historyTab()?.querySelector('.badge')?.textContent).toBe('3');
+    expect(before.every(tab => tab.classList.contains('[&>*]:pointer-events-none'))).toBe(true);
+  });
+  it('有焦点的页签在状态刷新之后仍有焦点，中途不失去', async () => {
+    const { all, set, settle } = setup();
+    await settle();
+    const changes = all('my-changes-tab')[0];
+    changes.focus();
+    const blurred = vi.fn();
+    changes.addEventListener('blur', blurred);
+    set({ online: false, pullable: 2 });
+    expect(document.activeElement).toBe(changes);
+    expect(blurred).not.toHaveBeenCalled();
   });
 });
 

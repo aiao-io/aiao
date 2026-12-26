@@ -200,7 +200,7 @@ async function countOpened(
  * 变更日志里还没推上去的记录数，各分支都算。
  *
  * @remarks
- * 每条分支上的条件与待推数同一口径（`@aiao/rx-plugin-history` 的 `pushableCount$`）：没撤销、不是从远端来的、
+ * 每条分支上的条件与待推数同一口径（`@aiao/rx-plugin-history` 的 `pushableCount$`）：没撤销、没拿到过推送回执、
  * 落在有推送资格的仓库里且在推送水位线之后；离线可写、没有变更日志端点的仓库（QueryCache）等着重放，也算。
  */
 async function countPendingChanges(rx: AiaoRx): Promise<number> {
@@ -227,6 +227,7 @@ async function countPendingChanges(rx: AiaoRx): Promise<number> {
         { field: 'branchId', operator: '=', value: branch.id },
         { field: 'revertChangeId', operator: '=', value: null },
         { field: 'remoteId', operator: '=', value: null },
+        { field: 'rejectedAt', operator: '=', value: null },
         { combinator: 'or', rules }
       ]
     });

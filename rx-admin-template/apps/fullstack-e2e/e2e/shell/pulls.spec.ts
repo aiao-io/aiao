@@ -6,6 +6,7 @@ import {
   accountContext,
   act,
   bilingual,
+  createPr,
   createRecord,
   createTask,
   enterWorkbench,
@@ -16,9 +17,11 @@ import {
   openPr,
   openPrTab,
   openView,
+  pressAcross,
   prShown,
   pushBranch,
   pushedElsewhere,
+  syncAction,
   t
 } from '../support/index.js';
 
@@ -310,3 +313,38 @@ test(
     }
   }
 );
+
+test('整页重绘落在按下与松开之间不吞掉点击：详情页上按住「改动」页签时断网，松开后切到改动；按住「撤回」时断网又联网，松开后撤回', async ({
+  page,
+  context
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize(wide);
+  const fixture = await roleFixture(page.request);
+  await login(page, fixture.accounts.editor);
+  await enterWorkbench(page);
+  await createTask(page, '按住再松开');
+  await createRecord(page, '资产分类', { 分类名: '按住再松开的分类' });
+  await pushBranch(page);
+  await createPr(page);
+  await expect(prShown(page, '按住再松开', t('待审核'))).toBeVisible();
+  // 页面推迟到松开才重绘：断网与联网看顶栏的同步按钮，它不归这一页画
+  const offline = async () => {
+    await context.setOffline(true);
+    await expect(syncAction(page)).toHaveAttribute('aria-disabled', 'true');
+  };
+  const online = async () => {
+    await context.setOffline(false);
+    await expect(syncAction(page)).not.toHaveAttribute('aria-disabled', 'true');
+  };
+  await pressAcross(page, page.locator('[data-testid="pr-tab"][data-tab="files"]'), offline);
+  await expect(page.getByTestId('pr-detail')).toHaveAttribute('data-tab', 'files');
+  await expect(page).toHaveURL(/[?&]tab=files(&|$)/);
+  await online();
+  await openPrTab(page, 'conversation');
+  await pressAcross(page, page.getByTestId('change-request-withdraw'), async () => {
+    await offline();
+    await online();
+  });
+  await expect(prShown(page, '按住再松开', t('已关闭'))).toBeVisible();
+});

@@ -44,6 +44,7 @@
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
         "{workspaceRoot}/packages/rx-model-vue/src/**/*",
+        "{workspaceRoot}/packages/rx-admin/admin.css",
         "{workspaceRoot}/docker/docker-compose.ci.yml",
         "{workspaceRoot}/docker/supabase-ci-identity.sh",
         "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs"

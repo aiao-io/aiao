@@ -337,6 +337,55 @@ describe('互相占着对方要的值：成环的几条放进同一个提交', (
       expect(attempt).toThrow('先把 app:Folder#next 的唯一值改成临时值');
     });
 
+    /** 从 `from` 下面提到顶层，名称从 `before` 改成 `after` */
+    const moveOut = (id: string, from: string, before: string, after: string): WorkingTreeEntry => ({
+      ...entry('Folder', id, 'update', { title: after, parentId: null }),
+      inversePatch: { title: before, parentId: from }
+    });
+    const removeFolder = (id: string, title: string, parentId: string | null = null) =>
+      entry('Folder', id, 'delete', { title, parentId });
+    /** 把点名的几条改成临时值之后的工作树 */
+    const withTemporary = (entries: readonly WorkingTreeEntry[], ...ids: string[]) =>
+      entries.map(item =>
+        ids.includes(item.entityId as string) ?
+          { ...item, patch: { ...item.patch, title: `临时 ${String(item.entityId)}` } }
+        : item
+      );
+
+    it('子行提到顶层再逐个前移一位：只点名接手被删父行的那一条，照做就拆得开', () => {
+      const entries = [
+        ...[8, 7, 6, 5, 4, 3, 2, 1].map(index => moveOut(`c${index}`, 'parent', `${index + 1}`, `${index}`)),
+        removeFolder('parent', '1')
+      ];
+      expect(reject(entries, () => folder)).toThrow('。先把 app:Folder#c1 的唯一值改成临时值提交一次');
+      expect(
+        split(withTemporary(entries, 'c1'), { maxEntries: 9 }, () => folder)
+          .at(-1)
+          ?.map(({ entityId }) => entityId)
+      ).toEqual(['parent']);
+    });
+
+    it('接手的是上一级被删父行的名称：照样点名接手的那一条', () => {
+      const entries = [
+        removeFolder('upper', '资料'),
+        removeFolder('parent', '合同', 'upper'),
+        moveOut('child', 'parent', '附件', '资料')
+      ];
+      expect(reject(entries, () => folder)).toThrow('。先把 app:Folder#child 的唯一值改成临时值提交一次');
+      expect(() => split(withTemporary(entries, 'child'), { maxEntries: 9 }, () => folder)).not.toThrow();
+    });
+
+    it('同一组里删了几条父行：接手它们的全部列出来，不省略', () => {
+      const ids = ['1', '2', '3', '4', '5', '6', '7'];
+      // 每条父行的子行都接手下一条父行的名称，首尾相接成一组
+      const entries = ids.flatMap((id, index) => [
+        removeFolder(`p${id}`, id),
+        moveOut(`c${id}`, `p${id}`, `旧${id}`, ids[(index + 1) % ids.length])
+      ]);
+      const named = ids.map(id => `app:Folder#c${id}`).join('、');
+      expect(reject(entries, () => folder)).toThrow(`。先把 ${named} 的唯一值改成临时值提交一次`);
+    });
+
     it('没有谁接手唯一值，是被引用的键改了：说清要分开做的是哪两步', () => {
       const slot = {
         ...metadata('Slot', [{ name: 'parent', mappedEntity: 'Slot' }]),

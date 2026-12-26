@@ -673,6 +673,33 @@ export const workingTreeCommitBatchesConformanceSuite = (context: WorktreeConfor
         ]);
       });
 
+      it('子行都提到顶层、删掉父行、逐个前移一位：只改接手父行的那一条', async () => {
+        const parent = await save(database, WorktreeConformanceFolder, { title: '1' });
+        const children: WorktreeConformanceFolder[] = [];
+        for (const title of ['2', '3', '4', '5', '6', '7', '8', '9']) {
+          children.push(await save(database, WorktreeConformanceFolder, { title, parentId: parent.id }));
+        }
+        await commitWithin(1);
+        baselineId = (await database.workingTree.listCommits()).entries[0].commitId;
+        const device = await deviceAtBaseline();
+
+        for (const child of children.toReversed()) await retitle(child, { parentId: null });
+        await parent.remove();
+        for (const [index, child] of children.entries()) await retitle(child, { title: `${index + 1}` });
+        const wanted = await valuesOf(database, WorktreeConformanceFolder, ['title', 'parentId']);
+        const refused = await commitWithin(9).catch(String);
+        const [first] = children;
+        expect(refused).toContain(`。先把 public:WorktreeConformanceFolder#${first.id} 的唯一值改成临时值提交一次`);
+
+        await retitle(first, { title: '临时' });
+        await commitWithin(9);
+        await retitle(first, { title: '1' });
+        await commitWithin(9);
+        expect(await valuesOf(database, WorktreeConformanceFolder, ['title', 'parentId'])).toEqual(wanted);
+        await importOneByOne(device);
+        expect(await valuesOf(device, WorktreeConformanceFolder, ['title', 'parentId'])).toEqual(wanted);
+      });
+
       it('子行挪到接手旧名称的新父行下：要改的是新父行，不是挪走的那一条', async () => {
         const { device, old, child } = await seedFolders();
         // 新父行先用别的名称，挪过去、删掉旧的，再接手旧名称

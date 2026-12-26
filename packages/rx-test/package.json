@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-test",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Cross-framework fixtures and test utilities for AiaoRX packages.",
   "homepage": "https://docs.aiao.io/docs/frameworks",
   "bugs": {

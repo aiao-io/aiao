@@ -101,18 +101,39 @@ export function syncActionReason(
 
 /**
  * 同步按钮的可访问名称：按钮上看得见的文字（默认是动作名）加带单位的待推送与待拉取（紧凑形态下只剩图标与徽标，靠它读出）。
- * 名称以看得见的文字开头，后面先写这个动作自己的数：按钮上看得见的「拉取 ↓1」按原来的顺序出现在名称里，语音控制按看到的字就能点到
- * （WCAG 2.5.3）。
+ * 名称以看得见的文字开头，后面先写这个动作自己的数：语音控制按看到的字就能点到（WCAG 2.5.3）。
  *
  * @param state - 内核快照
- * @param face - 按钮上看得见的文字（已翻译），例如推送框的「推送到 〈分支〉」；不给时是动作名
+ * @param face - 按钮上看得见的文字（已翻译），例如推送框的「推送到 〈分支〉」；不给时按顶栏的同步按钮取：动作名，两个徽标都在或
+ *   正在分批推送时连同徽标与批次
  * @returns 已翻译的名称
  */
 export function syncActionName(
-  state: Pick<SyncWorkbenchState, 'action' | 'pushable' | 'pullable'>,
-  face = tx(actionFaces[state.action].label)
+  state: Pick<SyncWorkbenchState, 'action' | 'pushable' | 'pullable'> &
+    Partial<Pick<SyncWorkbenchState, 'uploadProgress'>>,
+  face = shownText(state)
 ): string {
   return tx('{v0}：{v1}', { v0: face, v1: syncCounts(state) });
+}
+
+/**
+ * 顶栏同步按钮上看得见的文字，次序同按钮：动作名、批次、↓M、↑N。只有一个徽标时只取动作名：后面带单位的说法先写的就是这个数，
+ * 「拉取 1」已经连着；两个徽标都在时，两个数被单位隔开，要整段写出来。
+ */
+function shownText(state: Parameters<typeof syncActionName>[0]): string {
+  const { action, pushable, pullable, uploadProgress } = state;
+  const label = tx(actionFaces[action].label);
+  if (!uploadProgress && !(pullable && pushable)) return label;
+  const shown = [label];
+  if (uploadProgress) shown.push(batchText(uploadProgress));
+  if (pullable) shown.push(`↓${pullable}`);
+  if (pushable) shown.push(`↑${pushable}`);
+  return shown.join(' ');
+}
+
+/** 分批推送正在传第几批、共几批（ADMIN-US-229 AC#7）。 */
+function batchText({ done, total }: NonNullable<SyncWorkbenchState['uploadProgress']>): string {
+  return tx('第 {v0} 批，共 {v1} 批', { v0: Math.min(done + 1, total), v1: total });
 }
 
 /** 带单位的待推送与待拉取，此刻动作的那个数在前。 */
@@ -235,15 +256,9 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     }
     // 分批推送（ADMIN-US-229 AC#7）：正在传第几批、共几批
     if (state.uploadProgress) {
-      const { done, total } = state.uploadProgress;
-      const progress = element(
-        'span',
-        tx('第 {v0} 批，共 {v1} 批', { v0: Math.min(done + 1, total), v1: total }),
-        'text-xs font-normal',
-        true
-      );
+      const progress = element('span', batchText(state.uploadProgress), 'text-xs font-normal', true);
       progress.dataset['testid'] = 'sync-upload-progress';
-      node.append(progress);
+      node.append(' ', progress);
     }
     if (state.pullable) node.append(countBadge('↓', state.pullable, 'sync-pullable-count'));
     if (state.pushable) node.append(countBadge('↑', state.pushable, 'sync-pushable-count'));

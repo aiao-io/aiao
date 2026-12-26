@@ -633,6 +633,41 @@ Two more limits:
 - **Encrypted columns**: an envelope is bound to the keyring identity (kid) of the database that wrote it, and the same key has two different kids in two databases. Another device cannot open the envelope on import, so applying to the business tables throws and everything rolls back. Exchanging encrypted columns between devices needs a shared keyring first, which is outside the scope of this plugin.
 - **Across backends**: units are in the stored form of the device that wrote them (how booleans and dates are written in JSON differs by backend). When they are applied to the business tables, the local adapter converts them by column type.
 
+#### Commits that swap unique values cannot be imported
+
+When several rows swap unique values in the same commit, other devices may be unable to import it. `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. A brand-new device importing from the start fails the same way. The device that creates the commit gets no warning.
+
+Whether this happens depends on the kind of unique index:
+
+| Unique index                                                             | Two rows swap, or several rotate | Several rows rename in a chain, no cycle                                         |
+| ------------------------------------------------------------------------ | -------------------------------- | -------------------------------------------------------------------------------- |
+| Ordinary unique index                                                    | Imports                          | Imports                                                                          |
+| Referenced by a composite foreign key                                    | Cannot be imported               | Imports                                                                          |
+| Declared with an expression, a generated column, `method`, or `dialects` | Cannot be imported               | Cannot be imported when the row taking a value comes before the row releasing it |
+
+**To avoid it:** commit twice. Change all the affected rows to temporary values and commit, then change them to the final values and commit again. Saving the temporary values without committing does not help: a commit only holds the last state of each row.
+
+**If such a commit already exists:** importing into an inactive branch does not write business tables, so you can go around it. On a device that already has data, follow these steps. On a brand-new device, skip step 2.
+
+1. Create a temporary branch from the branch you want to import into, and switch to it.
+2. On the temporary branch, change all the affected rows to temporary values and commit.
+3. Import into the original branch with `importCommitsToBranch()`, then switch back to it. The data has the final values, and you can delete the temporary branch.
+
+```typescript
+const trunk = (await db.versionManager.getCurrentBranch()).id;
+await db.versionManager.createBranch('import-detour');
+await db.versionManager.switchBranch('import-detour');
+// If the device already has data: change the affected rows to temporary values here, save, and commit()
+
+const { branches } = await db.workingTree.branchSummary(trunk);
+const { headRevision } = branches.find(branch => branch.branchId === trunk)!;
+await db.workingTree.importCommitsToBranch(trunk, batchFromServer, { expectedHeadRevision: headRevision });
+await db.versionManager.switchBranch(trunk);
+await db.versionManager.removeBranch('import-detour');
+```
+
+Version 0.0.31 is affected more widely: with an ordinary unique index, swaps and rename chains may also fail to import, and the error is the database's own unique violation. Upgrade the importing device to 0.0.32, and the commits marked "Imports" in the table can be imported without being committed again.
+
 ### Shallow import: load only recent history first
 
 When a database with a long history is opened for the first time, it does not have to download every commit of the main line (US-329). Pass `shallow` to the import:

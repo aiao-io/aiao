@@ -73,6 +73,7 @@ import {
   emptyState,
   input,
   isChecked,
+  linkClass,
   loading,
   plainClick,
   section,
@@ -169,9 +170,9 @@ const tabLooks: Readonly<Record<ChangeRequestTab, { label: string; icon: IconNam
   commits: { label: '版本', icon: 'git-commit-horizontal' },
   files: { label: '改动', icon: 'file-diff' }
 };
-/** 分支名胶囊（GitHub 的分支名）：浅底、链接色、等宽字体；主干一样写成胶囊。 */
+/** 分支名胶囊（GitHub 的分支名）：主色的浅底、正文色、等宽字体；主干一样写成胶囊。 */
 const branchPillClass =
-  'inline-flex min-w-0 max-w-full items-center truncate rounded-full bg-primary/10 px-2 py-0.5 font-mono text-xs text-[color-mix(in_oklab,var(--color-primary),var(--color-base-content)_40%)]';
+  'inline-flex min-w-0 max-w-full items-center truncate rounded-full bg-primary/10 px-2 py-0.5 font-mono text-xs text-base-content';
 /** 分支名胶囊：名称是用户内容，太长被截断时悬停读到全名。 */
 function branchPill(name: string): HTMLElement {
   const pill = userElement('span', name, branchPillClass);
@@ -774,7 +775,7 @@ export class PullRequestView {
     item.append(icon(status.icon, `mt-0.5 size-4 ${statusColors[pr.status]}`));
     const body = element('div', '', 'min-w-0 flex-1 space-y-1');
     const titleLine = element('div', '', 'flex flex-wrap items-center gap-x-2 gap-y-1');
-    const link = element('a', '', 'min-w-0 break-words font-semibold text-base-content hover:text-primary');
+    const link = element('a', '', 'min-w-0 break-words font-semibold text-base-content hover:underline');
     link.href = siteHref(changeRequestPath(pr.id));
     link.dataset['testid'] = 'pull-row-title';
     link.append(userElement('span', pr.title), element('span', ` · ${tx(status.label)}`, 'sr-only', true));
@@ -1064,7 +1065,7 @@ export class PullRequestView {
       icon('arrow-right', 'size-3.5 text-base-content/50'),
       element('span', '主干', branchPillClass)
     );
-    const link = element('a', '在分支页查看', 'link link-primary text-xs');
+    const link = element('a', '在分支页查看', `${linkClass} text-xs`);
     link.href = siteHref(workbenchPath('branches'));
     link.addEventListener('click', event => {
       if (plainClick(event)) this.navigate(workbenchPath('branches'));
@@ -2267,7 +2268,7 @@ export class PullRequestView {
     const links = threads
       .filter(thread => thread.prId === pr.id)
       .map(thread => {
-        const link = element('a', '查看讨论', 'link link-primary text-xs');
+        const link = element('a', '查看讨论', `${linkClass} text-xs`);
         link.href = siteHref(changeRequestPath(pr.id, 'conversation', thread.id));
         link.dataset['threadId'] = thread.id;
         link.addEventListener('click', event => {

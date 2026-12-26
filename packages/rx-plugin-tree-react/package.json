@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-tree-react",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "React bindings for the AiaoRX tree plugin.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

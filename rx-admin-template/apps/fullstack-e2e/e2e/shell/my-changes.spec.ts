@@ -1,9 +1,10 @@
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   act,
   anotherDevice,
+  boxOf,
   branchChip,
   checkUpdates,
   createRecord,
@@ -23,6 +24,7 @@ import {
   mergeToMain,
   openBranch,
   openView,
+  pressAcross,
   pullBranch,
   pushBranch,
   pushDialog,
@@ -56,18 +58,6 @@ const pushableBadge = (page: Page) => syncGroup(page).getByTestId('sync-pushable
 const pullableBadge = (page: Page) => syncGroup(page).getByTestId('sync-pullable-count');
 const round = async (page: Page) => Number(await syncGroup(page).getAttribute('data-sync-round'));
 const addButton = (page: Page) => editor(page).getByRole('button', { name: t('+ 新增'), exact: true });
-
-/**
- * 元素的位置与尺寸。`boundingBox()` 不等元素可见，而这一页的清单与详情是整块重画的：`toBeVisible()` 刚过、
- * 恰好撞上一次重画，就会量到 null（CI 上红过一次）。所以轮询到量出盒子为止，返回最后一次量到的。
- */
-async function boxOf(locator: Locator) {
-  let box = null as Awaited<ReturnType<Locator['boundingBox']>>;
-  await expect
-    .poll(async () => (box = await locator.boundingBox()), { message: `${locator} 量不出位置（不可见）` })
-    .not.toBeNull();
-  return box!;
-}
 
 /** 经侧栏打开「我的修改」，等清单载入完。 */
 async function openMyChanges(page: Page) {
@@ -189,6 +179,36 @@ test('侧栏点「我的修改」进入 /my-changes：入口上的未推送条�
   await expect(page$(page).getByRole('button', { name: /提交/ })).toHaveCount(0);
   await expect(page.getByTestId('sync-center-toggle')).toHaveCount(0);
   await expect(page.getByTestId('sync-center')).toHaveCount(0);
+});
+
+test('状态刷新落在按下与松开之间不吞掉点击（merge-to-main.spec.ts react-en：合并后点「历史」地址没变）：按住「历史」时断网，松开后切到历史；按住推送时断网又联网，松开后推送', async ({
+  page,
+  context
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await editorOnBranch(page, '按住不丢');
+  await createRecord(page, '资产分类', { 分类名: '按住甲' });
+  await openMyChanges(page);
+  await expect(rowsOf(page)).toHaveCount(1);
+  const offline = async () => {
+    await context.setOffline(true);
+    await expect(action(page)).toHaveAttribute('aria-disabled', 'true');
+  };
+  const online = async () => {
+    await context.setOffline(false);
+    await expect(action(page)).not.toHaveAttribute('aria-disabled');
+  };
+  await pressAcross(page, tabOf(page, 'history'), offline);
+  await expect(page).toHaveURL(/\/my-changes\/history$/);
+  await expect(tabOf(page, 'history')).toHaveAttribute('aria-selected', 'true');
+  await tabOf(page, 'changes').click();
+  await online();
+  await pressAcross(page, action(page), async () => {
+    await offline();
+    await online();
+  });
+  await expect(rowsOf(page)).toHaveCount(0);
+  await expect(page$(page).getByTestId('my-changes-empty')).toBeVisible();
 });
 
 test('照 GitHub Desktop 的一页（ADMIN-US-276 AC#1、AC#2）：侧栏没有「历史」；左栏上方是「修改」「历史」两个页签，修改页签是筛选栏（筛选框、放弃修改、树形 / 列表切换）、带状态方块的列表与底部的推送框（「推送到 〈分支〉」），没有「N 项修改」表头；右栏是默认选中的第一行的字段差异，顶部最右边是「隐藏相同项」；筛选只留匹配的行；切到历史页签没有推送框；推送之后右栏是「没有未推送的修改」与建议的下一步', async ({

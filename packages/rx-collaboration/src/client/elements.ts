@@ -708,6 +708,18 @@ export function emptyState(
   return node;
 }
 
+/**
+ * 行文里的链接：正文颜色加下划线，悬停时下划线加粗。不用主色：好几个主题的主色在自己的底色上不到 4.5:1，用户还能在外观设置里把主色
+ * 改成任意颜色；链接靠下划线认出来，不靠颜色。
+ */
+export const linkClass = 'link text-base-content hover:decoration-2';
+
+/**
+ * 危险操作的图标按钮（删除）里图标的颜色：错误色掺一半正文色。单用错误色在多数浅色主题与 business 里不到图标要的 3:1（最低
+ * 1.7）；掺一半之后每个主题、悬停与聚焦的底色上都够。
+ */
+export const dangerIconClass = 'text-[color-mix(in_oklab,var(--color-error),var(--color-base-content)_50%)]';
+
 /** 提示条的语气。 */
 export type AlertTone = 'info' | 'success' | 'warning' | 'error';
 const alertTones: Record<AlertTone, { box: string; icon: IconName; color: string }> = {
@@ -858,10 +870,14 @@ function movedPosition(key: string, position: number, count: number, vertical = 
   return -1;
 }
 
+/** 页签里的内容不接指针事件（{@link tabList}）；自己定页签样式的页面也要带上。 */
+export const tabContentClass = '[&>*]:pointer-events-none';
+
 /**
  * WAI-ARIA 页签组：只有选中的页签在 Tab 序列里，方向键与 Home / End 在页签间移动。竖排（`vertical`）时是左侧菜单样式的一列
  * （`aria-orientation="vertical"`，上下方向键），横排是下划线式页签条。
  * 页签 ID 为 `<prefix>-tab-<id>`，面板 ID 为 `<prefix>-panel`（见 {@link tabPanel}）。
+ * 页签里的图标、文字与计数不接指针事件：按下总是落在页签本身，就地更新换掉里面的文字时不丢这次点击（见 {@link keepTabs}）。
  * @param label 页签组的可访问名称（产品文案）。
  * @param prefix 页签与面板的 ID 前缀，同一页面里唯一。
  * @param items 页签。
@@ -897,6 +913,7 @@ export function tabList<T extends string>(
       : selected ? 'tab shrink-0 gap-2 whitespace-nowrap text-base-content'
       : 'tab shrink-0 gap-2 whitespace-nowrap text-base-content/70'
     );
+    tab.classList.add(tabContentClass);
     tab.type = 'button';
     tab.id = `${prefix}-tab-${item.id}`;
     tab.setAttribute('role', 'tab');
@@ -912,7 +929,8 @@ export function tabList<T extends string>(
     }
     tab.addEventListener('click', () => choose(item.id, false));
     tab.addEventListener('keydown', event => {
-      const next = movedPosition(event.key, index, items.length, vertical);
+      // 排向读按键那一刻的：留在文档里的页签组会随窄屏与大屏改排向
+      const next = movedPosition(event.key, index, items.length, list.getAttribute('aria-orientation') === 'vertical');
       if (next < 0) return;
       event.preventDefault();
       choose(items[next].id, true);
@@ -920,6 +938,25 @@ export function tabList<T extends string>(
     list.append(tab);
   });
   return list;
+}
+
+/**
+ * 把照当前现场新画的页签组放进容器：已经有同一组页签时留着原来的元素，只把样子（文字、计数、选中状态、排向）搬上去（{@link adopt}）。
+ * 页面随状态刷新重绘：按下与松开之间把页签换成新的，浏览器不把这次点击派给页签（merge-to-main.spec.ts react-en 的现场）。
+ * 页签上的监听器是第一次画时的，所以给 {@link tabList} 的 `choose` 要读调用那一刻的现场。
+ *
+ * @param host - 只放这一组页签的容器
+ * @param next - 新画的页签组（{@link tabList}），调用方可以先改它的样式与标识
+ */
+export function keepTabs(host: Element, next: HTMLElement): void {
+  const list = host.firstElementChild;
+  const tabs = [...next.children];
+  if (!list || list.children.length !== tabs.length || tabs.some((tab, index) => list.children[index].id !== tab.id)) {
+    host.replaceChildren(next);
+    return;
+  }
+  adopt(list, next, false);
+  tabs.forEach((tab, index) => adopt(list.children[index], tab));
 }
 
 /** 与 {@link tabList} 配对的面板：由当前页签命名。 */
