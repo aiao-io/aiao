@@ -43,6 +43,7 @@ import { RemoteBackendMismatchError } from '../remote-backend.js';
 import { AiaoRxSyncBucketProgress } from '../scoped-sync.entity.js';
 import { syncRepository, type SyncRepositoryResult } from '../sync-repository.js';
 import type { SyncManager } from '../SyncManager.js';
+import { STATUS } from './fixtures/private-symbols.js';
 import { Post, User } from './fixtures/test-entities.js';
 
 type ChangeFindOptions = Parameters<IRepository<typeof AiaoRxChange>['find']>[0];
@@ -317,6 +318,11 @@ function createHarness(options: HarnessOptions = {}) {
 
   const syncFind = vi.fn(async (findOptions: SyncFindOptions): Promise<AiaoRxSync[]> => {
     const id = ruleValue(findOptions.where, 'id');
+    // 写回执时按分支查每个仓库推到了哪里
+    if (id === undefined) {
+      const branchIds = ruleValue(findOptions.where, 'branchId') as readonly string[];
+      return [...syncRecords.values()].filter(record => branchIds.includes(record.branchId));
+    }
     const record = typeof id === 'string' ? syncRecords.get(id) : undefined;
     return record ? [record] : [];
   });
@@ -336,6 +342,7 @@ function createHarness(options: HarnessOptions = {}) {
     const where = findOptions.where;
     const entities = ruleValue(where, 'entity');
     const entityIds = ruleValue(where, 'entityId');
+    const branchIds = ruleValue(where, 'branchId');
     const idBounds = idBoundsOf(where);
     // 待推口径的三个空值条件只在查询带上时才过滤，与真实适配器一致
     const pendingOnly = (field: 'remoteId' | 'rejectedAt' | 'revertChangeId', change: AiaoRxChange): boolean =>
@@ -346,6 +353,7 @@ function createHarness(options: HarnessOptions = {}) {
         : typeof entities === 'string' ? entities === change.entity
         : true) &&
         (!Array.isArray(entityIds) || entityIds.includes(String(change.entityId))) &&
+        (!Array.isArray(branchIds) || branchIds.includes(change.branchId)) &&
         (idBounds.after === undefined || change.id > idBounds.after) &&
         (idBounds.atMost === undefined || change.id <= idBounds.atMost) &&
         pendingOnly('remoteId', change) &&
@@ -358,10 +366,11 @@ function createHarness(options: HarnessOptions = {}) {
   });
   const changeRepo = { find: changeFind } as unknown as IRepository<typeof AiaoRxChange>;
 
-  // 两种查询打在同一个 `find` 上：
+  // 三种查询打在同一个 `find` 上：
   // - `activated = true` 是 `getCurrentBranch()` 的热路径（US-025 阶段 C 后，推送资格判定
   //   经核心的 `resolvePushIneligibility(rx, …)` 走到这儿，不再由替身直接返回分支）；
-  // - `id = X` 是 `getAncestorBranchIds()` 沿 parentId 逐级上溯。
+  // - `id = X` 是 `getAncestorBranchIds()` 沿 parentId 逐级上溯；
+  // - `id in […]` 是 `ownChangeReach()` 读分叉点，这里都分在父分支的 1 号变更上。
   // 热路径必须答得出来，否则 `getCurrentBranch` 会掉进冷路径去开事务建 main。
   const branchFind = vi.fn(async (findOptions: BranchFindOptions): Promise<AiaoRxBranch[]> => {
     if (ruleValue(findOptions.where, 'activated') === true) {
@@ -369,8 +378,10 @@ function createHarness(options: HarnessOptions = {}) {
     }
 
     const id = ruleValue(findOptions.where, 'id');
-    if (typeof id !== 'string' || !(id in branchParents)) return [];
-    return [createBranch(id, branchParents[id] ?? null)];
+    const ids = (Array.isArray(id) ? id : [id]) as string[];
+    return ids
+      .filter(each => each in branchParents)
+      .map(each => Object.assign(createBranch(each, branchParents[each] ?? null), { fromChangeId: 1 }));
   });
   const branchRepo = { find: branchFind } as unknown as IRepository<typeof AiaoRxBranch>;
 
@@ -389,7 +400,8 @@ function createHarness(options: HarnessOptions = {}) {
   const rowFind = vi.fn(async (findOptions: { where: unknown }): Promise<{ id: string }[]> => {
     // 按别的字段找的是引用它的、占着唯一值的行，这里都没有
     const ids = (ruleValue(findOptions.where, 'id') as string[] | undefined) ?? [];
-    return ids.filter(id => !options.missingRows?.includes(id)).map(id => ({ id }));
+    // 库里的样子要从实体状态上读：实例上可能有界面上没保存的改动
+    return ids.filter(id => !options.missingRows?.includes(id)).map(id => ({ id, [STATUS]: { origin: { id } } }));
   });
   const rowRepo = { find: rowFind };
   const localAdapter = { getRepository, saveMany };
@@ -2346,30 +2358,46 @@ describe('pushRepository 对齐被拒实体', () => {
     expect(harness.currentSync.lastPushedChangeId).toBe(2);
   });
 
-  // 本地的行是子分支的样子：照 `main` 那条被拒的去对齐，会删掉或盖掉子分支上刚推成的改动
-  it('同一批里子分支也写了这一行：`main` 那条被拒不对齐，子分支那条被拒才对齐', async () => {
-    const changesOf = () => [
-      createChange({ id: 1, entityId: ENTITY_B, type: 'UPDATE', patch: { name: 'main' } }),
+  describe('同一批里子分支也写了这一行', () => {
+    const changesOf = (first: AiaoRxChange['type']) => [
+      createChange({ id: 1, entityId: ENTITY_B, type: first, patch: { id: ENTITY_B, name: 'main', age: 1 } }),
       createChange({ id: 2, entityId: ENTITY_B, branchId: 'feature', type: 'UPDATE', patch: { name: 'feature' } })
     ];
-    const pushRejecting = async (localIds: readonly number[]) => {
-      const changes = changesOf();
+    const pushRejecting = async (
+      localIds: readonly number[],
+      { type = 'UPDATE', remote = [] }: { type?: AiaoRxChange['type']; remote?: Record<string, unknown>[] } = {}
+    ) => {
+      const changes = changesOf(type);
       const harness = createHarness({
         changes,
         currentBranchId: 'feature',
         branchParents: { feature: 'main', main: null },
         mergeChanges: mergeWithRejections(localIds),
-        findByIds: () => of([])
+        findByIds: () => of(remote)
       });
       await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
       expect(changes.map(({ rejectedAt }) => rejectedAt instanceof Date)).toEqual(
         changes.map(({ id }) => localIds.includes(id))
       );
-      return harness.localMergeChanges.mock.calls.map(([actions]) => [...actions.deletes.keys()]);
+      return harness.localMergeChanges.mock.calls.map(([{ deletes, updates }]) => ({
+        deleted: [...deletes.keys()],
+        patches: [...updates.values()].map(({ patch }) => patch)
+      }));
     };
 
-    expect(await pushRejecting([1])).toEqual([]);
-    expect(await pushRejecting([1, 2])).toEqual([[getAiaoRxChangeKey(changesOf()[0])]]);
+    it('`main` 那条被拒：子分支写过的字段不动，其余退成远端的值', async () => {
+      const remote = [{ id: ENTITY_B, name: 'theirs', age: 9 }];
+      expect(await pushRejecting([1], { remote })).toEqual([{ deleted: [], patches: [{ id: ENTITY_B, age: 9 }] }]);
+    });
+
+    it('`main` 的新建被拒、子分支接着改过：留着', async () => {
+      expect(await pushRejecting([1], { type: 'INSERT' })).toEqual([]);
+    });
+
+    it('两条都被拒，远端没有这一行：删掉', async () => {
+      const [key] = changesOf('INSERT').map(getAiaoRxChangeKey);
+      expect(await pushRejecting([1, 2], { type: 'INSERT' })).toEqual([{ deleted: [key], patches: [] }]);
+    });
   });
 
   describe('远端往返期间又改了被拒的那一行', () => {
