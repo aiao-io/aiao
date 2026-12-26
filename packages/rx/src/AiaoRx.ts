@@ -2480,7 +2480,7 @@ export class AiaoRx {
   async #readBootstrapState(adapter: AiaoRxAdapterLocalBase): Promise<{
     readonly claimedNames: readonly string[];
     readonly bootstrapFingerprints: ReadonlySet<string>;
-    /** 指纹写下的时刻；没有指纹就是 `undefined` */
+    /** 指纹写下的时刻；没有指纹、或者写下时设备时钟偏快，那个时刻还没到，就是 `undefined` */
     readonly bootstrappedAt: Date | undefined;
   }> {
     const records = await adapter.bootstrapTransaction(
@@ -2488,11 +2488,11 @@ export class AiaoRx {
       false
     );
     const names = records.map(({ name }) => name);
-    const fingerprint = records.find(({ name }) => name.startsWith(BOOTSTRAP_FINGERPRINT_PREFIX));
+    const writtenAt = records.find(({ name }) => name.startsWith(BOOTSTRAP_FINGERPRINT_PREFIX))?.executedAt;
     return {
       claimedNames: names,
       bootstrapFingerprints: readBootstrapFingerprints(names),
-      bootstrappedAt: fingerprint?.executedAt
+      bootstrappedAt: writtenAt && writtenAt.getTime() <= Date.now() ? writtenAt : undefined
     };
   }
 

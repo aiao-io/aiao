@@ -10,26 +10,12 @@ import {
   toStorageConstraintViolationError
 } from '@aiao/rx';
 import { getTableColumnIndexName } from '../pglite.utils.js';
+import { asStoredIdentifier } from '../stored-identifier.js';
 import { entityIndexName } from '../table/create_table_sql.js';
 
-/** PostgreSQL 标识符上限（`NAMEDATALEN - 1`）：更长的索引名在建索引时被截断。 */
-const MAX_IDENTIFIER_BYTES = 63;
-const utf8 = new TextEncoder();
 /** 写入撞上已有的索引，或建唯一索引时发现表里已有重复：两种都是 `23505`，消息不同 */
 const PG_UNIQUE_VIOLATION_PATTERN =
   /(?:duplicate key value violates unique constraint|could not create unique index) "([^"]+)"/;
-
-/** 按 UTF-8 字节截到 PG 标识符上限、不拆字符，与 PG 建索引时的截断一致。 */
-export const asStoredIdentifier = (name: string): string => {
-  let result = '';
-  let bytes = 0;
-  for (const character of name) {
-    bytes += utf8.encode(character).length;
-    if (bytes > MAX_IDENTIFIER_BYTES) break;
-    result += character;
-  }
-  return result;
-};
 
 /**
  * 唯一冲突（SQLSTATE `23505`）违反的约束名。

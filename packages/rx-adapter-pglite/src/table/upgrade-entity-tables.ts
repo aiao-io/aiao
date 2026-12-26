@@ -18,27 +18,36 @@ import {
 } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier } from '../pglite.utils.js';
-import { asStoredIdentifier } from '../repository/unique-violation.js';
+import { asStoredIdentifier } from '../stored-identifier.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import type { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
+import { listTableSetSuffixes } from '../worktree/worktree-table-set.js';
 import { check_entity_constraints_pglite } from './check-entity-constraints.js';
+import { columnDependents } from './column-dependents.js';
 import {
   addColumnStatements,
   addNullableColumnStatements,
   addNullablePropertySql,
   currentTimestampDefaultStatements,
   danglingReferencesSql,
-  foreignKeyConstraintStatements,
+  declaredForeignKeys,
+  type DeclaredIndex,
   foreignKeyTypeSql,
-  newColumnIndexStatements
+  newColumnIndexes
 } from './create_table_sql.js';
 import { create_tables_statements } from './create_tables_sql.js';
+import { plaintextEnumCheckStatements } from './encrypted-enum-checks.js';
+import { foreignKeyConstraintStatements } from './foreign-key-constraints.js';
 import { hasTableColumn, readEntityColumns } from './read-entity-columns.js';
+import { rebuildIndexes } from './rebuild-indexes.js';
 import { planReferencedIndexStatements } from './referenced-index.js';
-import { remove_trigger_sql } from './remove_trigger_sql.js';
+import { triggersUsingColumn } from './triggers-using-column.js';
 
-/** 引导只动主表集：可写检出位的第二套表在挂上时整套重建。 */
+/** 引导只补主表集：可写检出位的第二套表在挂上时整套重建。 */
 const tableSet = WorktreeTableSet.MAIN;
+
+/** 试跑删列语句的保存点。 */
+const DROP_TRIAL = 'rx_drop_column_trial';
 
 /** 事务里的外键检查推迟到提交；迁移写过的表有没检查完的外键时，PostgreSQL 不让改它的结构。 */
 const CHECK_CONSTRAINTS_NOW = 'SET CONSTRAINTS ALL IMMEDIATE';
@@ -91,7 +100,7 @@ const execute = async (executor: PGliteTransactionExecutor, statements: readonly
 /**
  * 在迁移途中改表结构：先把推迟的外键检查做完再改，改完还给迁移，后面的写入仍可以先写子行、再写父行。
  *
- * 中途出错不用还原：这个后端上任何一条语句失败，整个事务都不能再用了。
+ * 中途出错不用还原：这个后端上任何一条语句失败，没有保存点的话，整个事务都不能再用了。
  */
 const alterDuringMigration = async (executor: PGliteTransactionExecutor, alter: () => Promise<void>): Promise<void> => {
   await executor.queryRaw(CHECK_CONSTRAINTS_NOW);
@@ -99,10 +108,10 @@ const alterDuringMigration = async (executor: PGliteTransactionExecutor, alter: 
   await executor.queryRaw(CHECK_CONSTRAINTS_AT_COMMIT);
 };
 
-/** 给应用抄进迁移的改表语句，也要像 {@link alterDuringMigration} 那样先检查外键、改完还原。 */
+/** 给应用抄进迁移的改表语句，也要像 {@link alterDuringMigration} 那样先检查外键、改完还原；不带分号。 */
 const statementsForMigration = (statements: readonly string[]): string[] => [
   CHECK_CONSTRAINTS_NOW,
-  ...statements,
+  ...statements.map(sql => sql.replace(/;$/, '')),
   CHECK_CONSTRAINTS_AT_COMMIT
 ];
 
@@ -118,9 +127,40 @@ const REFERENCING_TABLES_SQL = `
 `;
 
 /**
+ * 给应用抄进迁移的补列语句：没有常量默认值，取值检查和新建的表一样。
+ *
+ * 外键约束不写名字：平台用的那个名字，有的设备上可能还被改过名的旧关系占着。唯一索引不给，理由见
+ * `ColumnDriftStatements.add`。
+ */
+const nullableColumnStatements = (adapter: AiaoRxAdapterPGlite, metadata: EntityMetadata, column: string): string[] =>
+  statementsForMigration([
+    ...addNullableColumnStatements(adapter, metadata, column, tableSet),
+    ...declaredForeignKeys(adapter, metadata, [column], tableSet).map(({ createUnnamed }) => createUnnamed)
+  ]);
+
+/** 在保存点里跑一遍再还原；跑不通时返回数据库的原话。 */
+const tryAndUndo = async (
+  executor: PGliteTransactionExecutor,
+  statements: readonly string[]
+): Promise<string | undefined> => {
+  await executor.queryRaw(`SAVEPOINT ${DROP_TRIAL}`);
+  try {
+    await execute(executor, statements);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  } finally {
+    await executor.queryRaw(`ROLLBACK TO SAVEPOINT ${DROP_TRIAL}`);
+    await executor.queryRaw(`RELEASE SAVEPOINT ${DROP_TRIAL}`);
+  }
+};
+
+/**
  * 删掉一列的语句。触发器的函数里点着列名，不先摘掉它，之后写这张表就会报没有这一列。
  *
- * 别的表的外键引用着的列不给语句：PostgreSQL 不让删。
+ * 平台自己的触发器在语句里一起摘掉。别的表的外键引用着的列，PostgreSQL 不让删；应用自己的触发器还用着的列，
+ * 平台不替应用删触发器：这两种都不给语句。视图、生成列用着的也删不掉，先试跑一遍，跑不通就把
+ * 数据库的原话和用着它的东西给应用。
  */
 const dropColumnStatements = async (
   executor: PGliteTransactionExecutor,
@@ -130,12 +170,17 @@ const dropColumnStatements = async (
   const bindings = [getSchemaName(metadata, tableSet), metadata.tableName, column];
   const { rows } = await executor.adapter.query<{ table: string }>(REFERENCING_TABLES_SQL, bindings);
   if (rows.length > 0) return referencedColumnDrop(rows.map(({ table }) => table));
-  const [dropTrigger] = remove_trigger_sql(metadata, tableSet).split('\n---STATEMENT_SEPARATOR---\n');
+  const { platform, others } = await triggersUsingColumn(executor.adapter, metadata, column, tableSet);
+  if (others.length > 0) return { statements: [], blockedBy: `used by trigger ${others.join(', ')}` };
+  const tableName = getTableNameByMetadata(metadata, tableSet);
   const statements = statementsForMigration([
-    ...(metadata.log === false ? [] : [dropTrigger]),
-    `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} DROP COLUMN ${quoteIdentifier(column)}`
+    ...platform.map(name => `DROP TRIGGER IF EXISTS ${quoteIdentifier(name)} ON ${tableName}`),
+    `ALTER TABLE ${tableName} DROP COLUMN ${quoteIdentifier(column)}`
   ]);
-  return { statements };
+  const failure = await tryAndUndo(executor, statements);
+  if (failure === undefined) return { statements };
+  const dependents = await columnDependents(executor.adapter, metadata, column, tableSet);
+  return { statements: [], blockedBy: [failure, ...dependents].join('; ') };
 };
 
 /**
@@ -199,14 +244,17 @@ const referencedIndexStatements = async (
     tables
   );
   await log.assertReferencesIndexed(blocked, migrating);
-  if (migrating) {
-    const stored = build.map(({ target, index }) => ({
-      target,
-      index: { ...index, name: asStoredIdentifier(index.name) }
-    }));
-    await log.indexesBuilt(stored, migrating);
+  const wanted = new Map<EntityMetadata, DeclaredIndex[]>();
+  for (const { target, index } of build) wanted.set(target, [...(wanted.get(target) ?? []), index]);
+  const statements: string[] = [];
+  for (const [target, indexes] of wanted) {
+    const rebuilt = await rebuildIndexes(adapter, executor.adapter, target, indexes, tableSet);
+    statements.push(...rebuilt.statements);
+    if (!migrating) continue;
+    const built = rebuilt.indexes.map(index => ({ target, index: { ...index, name: asStoredIdentifier(index.name) } }));
+    await log.indexesBuilt(built, migrating);
   }
-  return build.flatMap(({ index: { drop, create } }) => [drop, create]);
+  return statements;
 };
 
 /** 应用迁移里的 `ensureSchema`（契约见 `MigrationExecutor.ensureSchema`）：只建还没有的表，已有的表不比对。 */
@@ -262,7 +310,11 @@ const alignForeignKeyTypes = async (upgrade: Upgrade, table: ExistingTable): Pro
   }
 };
 
-/** `addColumn` 补上的外键列：先查有没有引用不到对端的值，再建约束。手写语句补的外键列，约束由那些语句自己建。 */
+/**
+ * 给补上的外键列建约束：平台自动补的，与迁移里 `addColumn` 补的；后一种先查有没有引用不到对端的值。
+ *
+ * 手写语句补的外键列，约束由那些语句自己建。
+ */
 const addForeignKeyConstraints = async (upgrade: Upgrade, tables: readonly ExistingTable[]): Promise<void> => {
   const { adapter, executor, log } = upgrade;
   const dangling: DanglingReferences[] = [];
@@ -275,10 +327,29 @@ const addForeignKeyConstraints = async (upgrade: Upgrade, tables: readonly Exist
       const [{ rows }] = (await executor.queryRaw<{ rows: number }>(sql)).rows;
       if (rows > 0) dangling.push({ metadata, column, rows });
     }
-    statements.push(...foreignKeyConstraintStatements(adapter, metadata, columns, tableSet));
+    const added = [...columns, ...table.missing];
+    statements.push(...(await foreignKeyConstraintStatements(adapter, executor.adapter, metadata, added, tableSet)));
   }
   log.assertReferencesExist(dangling);
   await execute(executor, statements);
+};
+
+/**
+ * 删掉加密枚举列上以前的明文取值检查，可写检出位的那几套表也删。
+ *
+ * 那几套表平时在挂上时按表集指纹重建，但指纹只看声明：声明没变，它们就一直带着这条检查。
+ */
+const dropPlaintextEnumChecks = async (
+  { adapter, executor }: Upgrade,
+  tables: readonly ExistingTable[]
+): Promise<void> => {
+  const EntityTypes = tables.map(({ EntityType }) => EntityType);
+  const suffixes = await listTableSetSuffixes(adapter, executor);
+  for (const checked of [tableSet, ...suffixes.map(suffix => WorktreeTableSet.of(suffix, EntityTypes))]) {
+    for (const { metadata } of tables) {
+      await execute(executor, await plaintextEnumCheckStatements(executor.adapter, metadata, checked));
+    }
+  }
 };
 
 /**
@@ -314,43 +385,32 @@ export const upgradeEntityTables = async (
   await assertEntityColumns(
     existing,
     {
-      add: (metadata, column) =>
-        statementsForMigration(addNullableColumnStatements(adapter, metadata, column, tableSet)),
+      add: (metadata, column) => nullableColumnStatements(adapter, metadata, column),
       drop: ({ metadata }, column) => dropColumnStatements(executor, metadata, column)
     },
     missing
   );
   // 已经有的列先看一遍：等下面给新列建索引时才撞上重复的值，就看不出是哪条外键要用它
   if (missing.length > 0) await referencedIndexStatements(upgrade, existing, missing);
-  const added = existing.map(table => addColumnStatements(adapter, table.metadata, table.missing, tableSet));
   await execute(
     executor,
-    added.flatMap(({ columns }) => columns)
+    existing.flatMap(({ metadata, missing: columns }) => addColumnStatements(adapter, metadata, columns, tableSet))
   );
+  // 排在建缺的表之前：新实体的复合外键可能引用这里的唯一索引，PostgreSQL 要求它先存在
   for (const table of existing) {
+    const { metadata, migrated } = table;
     await alignForeignKeyTypes(upgrade, table);
-    await execute(executor, [
-      ...currentTimestampDefaultStatements(table.metadata, table.migrated, tableSet),
-      ...(await newColumnIndexStatements(
-        adapter,
-        executor.adapter,
-        table.metadata,
-        table.missing,
-        table.migrated,
-        tableSet
-      ))
-    ]);
+    const indexes = newColumnIndexes(adapter, metadata, [...table.missing, ...migrated], tableSet);
+    const { statements } = await rebuildIndexes(adapter, executor.adapter, metadata, indexes, tableSet);
+    await execute(executor, [...currentTimestampDefaultStatements(metadata, migrated, tableSet), ...statements]);
   }
+  await dropPlaintextEnumChecks(upgrade, existing);
   if (missing.length > 0) {
     const tables = existing.map(table => ({ ...table, missing: [] }));
     await execute(executor, await referencedIndexStatements(upgrade, tables, missing));
     await execute(executor, await create_tables_statements(adapter, tableSet, missing));
   }
   await addForeignKeyConstraints(upgrade, existing);
-  await execute(
-    executor,
-    added.flatMap(({ foreignKeys }) => foreignKeys)
-  );
   await check_entity_constraints_pglite(executor, tableSet, [...EntityTypes], EntityType =>
     getEntityStorageMetadata(adapter.rx, EntityType)
   );

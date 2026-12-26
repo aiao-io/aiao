@@ -527,6 +527,21 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(await orgs()).toHaveLength(rows.length);
       });
 
+      it('索引的名字是另一张表的唯一索引，让不开：补不了，照样打得开、读得到，不动那个索引', async () => {
+        const dbName = await brokenLibrary([EU_A, EU_B]);
+        const { query } = await open(dbName, [Org]);
+        await query('CREATE TABLE "app$other" ("label" TEXT)');
+        await query('CREATE UNIQUE INDEX "idx_app$org_region_code" ON "app$other" ("label")');
+        await closeAll();
+
+        const library = await open(dbName, [OrgKeyed, Owner]);
+
+        expect(await library.orgs()).toHaveLength(2);
+        expect(
+          await library.query(`SELECT tbl_name FROM sqlite_master WHERE name = 'idx_app$org_region_code'`)
+        ).toEqual([['app$other']]);
+      });
+
       it('旧数据有重复：迁移里先删掉那张写不进去的空表，再改好重复的值，就好了；好的库里有数据，不删', async () => {
         const dropEmptyThenFix: Up = async (executor, entities) => {
           const ownerTable = executor.tableRef(entities[1]);

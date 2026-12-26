@@ -51,6 +51,32 @@ class DriftOwned extends EntityBase {}
 @Entity({ name: 'DriftTask', namespace: 'drift', properties: [{ name: 'done', type: PropertyType.boolean }] })
 class DriftTask extends DriftOwned {}
 
+@Entity({
+  name: 'DriftBadge',
+  namespace: 'drift',
+  properties: [
+    { name: 'code', type: PropertyType.string, unique: true },
+    { name: 'area', type: PropertyType.string },
+    { name: 'rank', type: PropertyType.string }
+  ],
+  relations: [
+    { name: 'owner', kind: RelationKind.ONE_TO_ONE, mappedEntity: 'DriftFolder', mappedProperty: 'id', nullable: true },
+    {
+      name: 'cover',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'DriftFolder',
+      mappedProperty: 'id',
+      nullable: true,
+      unique: true
+    }
+  ],
+  indexes: [
+    { name: 'pair', properties: ['area', 'code'], unique: true },
+    { name: 'by_rank', properties: ['rank'] }
+  ]
+})
+class DriftBadge extends EntityBase {}
+
 const note = getEntityMetadata(DriftNote);
 const folder = getEntityMetadata(DriftFolder);
 const statements = {
@@ -111,6 +137,29 @@ describe('列比对（US-045）', () => {
     await expect(check).rejects.toMatchObject({
       drifts: [{ missing: [{ column: 'id', reason: 'primary-key', statements: [] }] }]
     });
+  });
+
+  it('唯一的列、用在唯一索引里的列：不给语句，说明要用 addColumn；普通索引用到的照给', async () => {
+    const metadata = getEntityMetadata(DriftBadge);
+    const missing = ['code', 'area', 'ownerId', 'coverId', 'rank'];
+    const check = assertEntityColumns([{ metadata, missing, extra: [] }], statements, []);
+
+    await expect(check).rejects.toMatchObject({
+      drifts: [
+        {
+          missing: [
+            { column: 'code', reason: 'required', statements: [] },
+            { column: 'area', reason: 'required', statements: [] },
+            { column: 'ownerId', statements: [] },
+            { column: 'coverId', statements: [] },
+            { column: 'rank', reason: 'required', statements: ['ADD rank', 'INDEX rank'] }
+          ]
+        }
+      ]
+    });
+    await expect(check).rejects.toThrow(
+      'missing column "code" (required, without a constant default); it is unique, so add it with executor.addColumn()'
+    );
   });
 
   it('缺的外键列引用的实体还没有表：报错里说先建它的表', async () => {

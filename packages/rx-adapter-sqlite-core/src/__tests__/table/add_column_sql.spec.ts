@@ -16,7 +16,7 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { AiaoRxAdapterSqliteBase, type SqliteClientLike } from '../../AiaoRxAdapterSqliteBase.js';
-import { add_column_sql, new_column_index_sql } from '../../table/create_table_sql.js';
+import { add_column_sql, new_column_indexes } from '../../table/create_table_sql.js';
 
 @Entity({ name: 'AcParent', properties: [{ name: 'title', type: PropertyType.string }] })
 class AcParent extends EntityBase {}
@@ -113,39 +113,39 @@ describe('add_column_sql', () => {
   });
 });
 
-describe('new_column_index_sql', () => {
-  const indexes = (columns: string[], migrated: string[] = []): string[] =>
-    new_column_index_sql(metadata, columns, migrated, WorktreeTableSet.MAIN);
+describe('new_column_indexes', () => {
+  const indexes = (...columns: string[]) =>
+    new_column_indexes(metadata, columns, WorktreeTableSet.MAIN).map(({ drop, create }) => [drop, create]);
 
-  it('唯一字段建唯一索引；用到新列的普通索引先删同名的旧索引再建', () => {
-    expect(indexes(['slug'])).toEqual([
-      'CREATE UNIQUE INDEX "idx_test$ac_types_slug" on "test$ac_types"("slug");',
-      'DROP INDEX IF EXISTS "idx_test$ac_types_by_body";',
-      'CREATE INDEX "idx_test$ac_types_by_body" ON "test$ac_types"("body", "slug");'
+  it('唯一字段自己的唯一索引，与用到新列的普通索引', () => {
+    expect(indexes('slug')).toEqual([
+      [
+        'DROP INDEX IF EXISTS "idx_test$ac_types_slug";',
+        'CREATE UNIQUE INDEX "idx_test$ac_types_slug" on "test$ac_types"("slug");'
+      ],
+      [
+        'DROP INDEX IF EXISTS "idx_test$ac_types_by_body";',
+        'CREATE INDEX "idx_test$ac_types_by_body" ON "test$ac_types"("body", "slug");'
+      ]
     ]);
   });
 
   it('索引写的是属性名，按物理列名也找得到', () => {
-    expect(indexes(['due_at'])).toEqual([
-      'DROP INDEX IF EXISTS "idx_test$ac_types_by_due";',
-      'CREATE UNIQUE INDEX "idx_test$ac_types_by_due" ON "test$ac_types"("due_at");'
-    ]);
-  });
-
-  it('迁移补上的列：迁移可能自己建过唯一索引，先删再建', () => {
-    expect(indexes([], ['slug']).slice(0, 2)).toEqual([
-      'DROP INDEX IF EXISTS "idx_test$ac_types_slug";',
-      'CREATE UNIQUE INDEX "idx_test$ac_types_slug" on "test$ac_types"("slug");'
+    expect(indexes('due_at')).toEqual([
+      [
+        'DROP INDEX IF EXISTS "idx_test$ac_types_by_due";',
+        'CREATE UNIQUE INDEX "idx_test$ac_types_by_due" ON "test$ac_types"("due_at");'
+      ]
     ]);
   });
 
   it('没有索引用到的列：什么都不建', () => {
-    expect(indexes(['pinned'])).toEqual([]);
+    expect(indexes('pinned')).toEqual([]);
   });
 
   it('一对一关系的外键列带唯一索引', () => {
-    expect(new_column_index_sql(getEntityMetadata(AcChild), ['cardId'], [], WorktreeTableSet.MAIN)).toEqual([
-      expect.stringMatching(/^CREATE UNIQUE INDEX .*\("cardId"\);$/)
+    expect(new_column_indexes(getEntityMetadata(AcChild), ['cardId'], WorktreeTableSet.MAIN)).toMatchObject([
+      { ofColumn: true, unique: true, create: expect.stringMatching(/^CREATE UNIQUE INDEX .*\("cardId"\);$/) }
     ]);
   });
 });

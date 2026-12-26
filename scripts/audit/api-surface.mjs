@@ -668,11 +668,13 @@ const NAMING = {
     // `addColumn` 的列定义，`AiaoRxColumnDrift*` 是应用接住补不了的列时要读的错误，都要能命名。
     // 其余是判定原语：哪些列能补、缺列与多列怎么报、一次升级里迁移动过哪些表与列（`MigrationSchemaLog`）、
     // 复合外键引用着的旧列上缺的唯一索引能不能补（`planReferencedIndexes`）、
+    // 建索引时名字还被旧的占着怎么让开（`planIndexRebuild`）、
     // 重放旧的新增记录时缺值填什么（列上自己的默认值什么时候要读、怎么按表交接）、默认值算不算当前时刻、当前时刻存成什么。
     // SQLite 系与 PGlite 的适配器、工作树插件的导入核对都要用同一份，各写一份就是两种「这一列能补」。
     // 它们与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。逐名登记，不放宽成前缀。
     'assertEntityColumns',
     'assertIndexesReplaceable',
+    'canReplaceIndex',
     'changesTableStructure',
     'ColumnDefaults',
     'columnDefaultsKey',
@@ -692,7 +694,10 @@ const NAMING = {
     'MigrationSchemaLog',
     'NO_COLUMN_DEFAULTS',
     'plainIndexesUsing',
+    'planIndexRebuild',
     'planReferencedIndexes',
+    'RebuildableIndex',
+    'RebuiltIndexes',
     'referencedColumnDrop',
     'ReferencedColumns',
     'referencedColumnsOf',
@@ -706,6 +711,7 @@ const NAMING = {
     'resolveSchemaEntities',
     'sameColumns',
     'SchemaEntities',
+    'StoredIndex',
     'UnindexedReason',
     'UnindexedReference',
     'AiaoRxColumnDrift',

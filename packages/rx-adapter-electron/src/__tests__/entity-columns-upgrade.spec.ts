@@ -14,6 +14,7 @@ import {
   Entity,
   EntityBase,
   type EntityType,
+  getEntityMetadata,
   type IAiaoRxAdapter,
   type LocalAiaoRxAdapter,
   type MigrationExecutor,
@@ -23,6 +24,7 @@ import {
   SyncType,
   type TransactionExecutor
 } from '@aiao/rx';
+import { buildCreateFtsTableSql, buildFtsTriggersSql } from '@aiao/rx-adapter-pglite';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
 import { migration, REOPENABLE_LOCALS, stopReopenableLocals } from './reopenable-locals.js';
@@ -158,8 +160,14 @@ const migrateBy =
   ): Migrate =>
   entities => [
     migration('0001-follow-the-error', async executor => {
-      const columns = drifts.flatMap(({ missing, extra }) => [...missing, ...extra]);
-      for (const sql of columns.flatMap(({ statements }) => statements)) await executor.query(sql);
+      for (const { entity, missing, extra } of drifts) {
+        // 唯一的列没有语句，报错说要用 `addColumn`
+        const Entity = entities.find(EntityType => getEntityMetadata(EntityType).name === entity) as EntityType;
+        const unique = missing.filter(({ reason, statements }) => reason && statements.length === 0);
+        for (const { column } of unique) await executor.addColumn(Entity, { name: column, type: PropertyType.string });
+        const statements = [...missing, ...extra].flatMap(column => column.statements);
+        for (const sql of statements) await executor.query(sql);
+      }
       await backfill?.(executor, entities);
     })
   ];
@@ -272,10 +280,11 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         ['Folder', [['color', 'required']], []]
       ]);
       expect(message).toContain('app/Note: missing column "level" (required, without a constant default)');
+      expect(message).toContain('it is unique, so add it with executor.addColumn()');
       await expectUntouched(dbName);
     });
 
-    it('照报错给的语句写迁移就能打开，约束与新建的库一样', async () => {
+    it('照报错写迁移就能打开，约束与新建的库一样', async () => {
       const dbName = await previousVersion();
       const { drifts } = await driftOf(open(dbName, [NoteAfter, FolderAfter]));
       const backfill = async (executor: TransactionExecutor, [Note, Folder]: EntityType[]) => {
@@ -390,6 +399,139 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
       expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
       expect(message).toContain('drop the trigger or view it names first');
+    });
+
+    describe.runIf(local === REOPENABLE_LOCALS.PGlite)('PGlite：删了触发器还用着的列，之后每次写入都失败', () => {
+      /** 表上另外装着触发器的库：列 `legacy` 必填、没有默认值，下一版不再声明它 */
+      const withTriggers = async (statements: readonly string[]): Promise<string> => {
+        const dbName = `entity-columns-${crypto.randomUUID()}`;
+        const { entities, adapter } = await open(dbName, [NoteWithPair]);
+        await adapter.transaction(async executor => {
+          for (const sql of statements) await executor.query(sql);
+        }, false);
+        await save(entities[0], { title: '旧笔记', legacy: 'a' });
+        await closeAll();
+        return dbName;
+      };
+      /** 搜索插件在这几个字段上装的触发器 */
+      const searchOn = (...fields: string[]): string[] =>
+        [buildCreateFtsTableSql, buildFtsTriggersSql].flatMap(build =>
+          build(
+            'note',
+            fields.map(name => ({ name, isArray: false })),
+            { schema: 'app' }
+          ).split(/;\n(?=DROP TRIGGER|CREATE TRIGGER|CREATE INDEX)/)
+        );
+      const APP_TRIGGER = 'CREATE TRIGGER app_audit BEFORE INSERT OR UPDATE ON "app"."note" FOR EACH ROW';
+      const functionWith = (body: string): string =>
+        `CREATE FUNCTION app.audit() RETURNS trigger AS $$ BEGIN ${body} RETURN NEW; END; $$ LANGUAGE plpgsql`;
+
+      /** 照抄报错给的语句，之后写得进去、改得了旧行 */
+      const expectWritable = async (dbName: string, drifts: readonly AiaoRxColumnDrift[]): Promise<Library> => {
+        const library = await open(dbName, [NoteBefore], migrateBy(drifts));
+        const [Note] = library.entities;
+        await save(Note, { title: '删列之后' });
+        const old = (await library.rows(Note)).find(({ title }) => title === '旧笔记') as EntityBase & Row;
+        await Object.assign(old, { title: '改过' }).save();
+        return library;
+      };
+      const searchTriggers = async ({ adapter }: Library) =>
+        (
+          await adapter.transaction(
+            executor => executor.query(`SELECT 1 FROM pg_trigger WHERE tgname = 'note__fts_trg'`),
+            false
+          )
+        ).rows.length;
+
+      it('搜索插件的触发器读着这一列：语句里一起删掉', async () => {
+        const dbName = await withTriggers(searchOn('legacy'));
+        const { drifts } = await driftOf(open(dbName, [NoteBefore]));
+
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
+        expect(await searchTriggers(await expectWritable(dbName, drifts))).toBe(0);
+      });
+
+      it('搜索插件的触发器没用这一列：留着它', async () => {
+        const dbName = await withTriggers(searchOn('title'));
+        const { drifts } = await driftOf(open(dbName, [NoteBefore]));
+
+        expect(await searchTriggers(await expectWritable(dbName, drifts))).toBe(1);
+      });
+
+      it('语句取自没装过搜索的库，用在装过的库上：照样写得进去', async () => {
+        const { drifts } = await driftOf(open(await withTriggers([]), [NoteBefore]));
+
+        await expectWritable(await withTriggers(searchOn('legacy')), drifts);
+      });
+
+      it('这次升级里变更触发器已经按新结构重建过：语句里照样删它，别的库上可能还是旧的', async () => {
+        const { drifts } = await driftOf(
+          open(await withTriggers([]), [NoteBefore], ([Note]) => [
+            migration('0001', executor => executor.addColumn(Note, { name: 'extra', type: PropertyType.string }))
+          ])
+        );
+
+        expect(drifts[0].extra[0].statements).toContain('DROP TRIGGER IF EXISTS "note_change_trigger" ON "app"."note"');
+      });
+
+      it.each([
+        ['视图', 'CREATE VIEW "app"."legacy_view" AS SELECT "legacy" FROM "app"."note"', 'legacy_view'],
+        [
+          '生成列',
+          'ALTER TABLE "app"."note" ADD COLUMN "gc_legacy" text GENERATED ALWAYS AS (upper("legacy")) STORED',
+          'gc_legacy'
+        ]
+      ])('%s用着这一列，数据库不让删：不给语句，报错里带着它的名字', async (_what, statement, name) => {
+        const { drifts, message } = await driftOf(open(await withTriggers([statement]), [NoteBefore]));
+
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+        expect(drifts[0].extra[0].blockedBy).toContain(name);
+        expect(message).toContain(name);
+      });
+
+      it('别的表的触发器写着这一列：不给语句，点名是哪个触发器', async () => {
+        const statements = [
+          'CREATE TABLE "app"."comment" ("id" int)',
+          functionWith(`UPDATE app.note SET "legacy" = 'x';`),
+          'CREATE TRIGGER comment_audit AFTER INSERT ON "app"."comment" FOR EACH ROW EXECUTE FUNCTION app.audit()'
+        ];
+        const { drifts } = await driftOf(open(await withTriggers(statements), [NoteBefore]));
+
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+        expect(drifts[0].extra[0].blockedBy).toContain('comment_audit');
+      });
+
+      it('应用自己的触发器没用这一列：照样给语句', async () => {
+        const dbName = await withTriggers([
+          functionWith(`IF NEW."title" = 'legacy_title' THEN RAISE EXCEPTION 'x'; END IF;`),
+          `${APP_TRIGGER} EXECUTE FUNCTION app.audit()`
+        ]);
+        const { drifts } = await driftOf(open(dbName, [NoteBefore]));
+
+        await expectWritable(dbName, drifts);
+      });
+
+      it.each([
+        ['函数里读它', [functionWith(`NEW."title" := NEW."legacy";`), `${APP_TRIGGER} EXECUTE FUNCTION app.audit()`]],
+        [
+          '函数里不带引号、换了大小写读它',
+          [functionWith(`NEW.title := NEW.LEGACY;`), `${APP_TRIGGER} EXECUTE FUNCTION app.audit()`]
+        ],
+        [
+          '列名是触发器的参数',
+          [
+            'ALTER TABLE "app"."note" ADD COLUMN "words" tsvector',
+            `${APP_TRIGGER} EXECUTE FUNCTION tsvector_update_trigger('words', 'pg_catalog.english', 'title', 'legacy')`
+          ]
+        ],
+        ['触发条件里用着它', [functionWith(''), `${APP_TRIGGER} WHEN (NEW."legacy" = '') EXECUTE FUNCTION app.audit()`]]
+      ])('应用自己的触发器用着它，%s：不给语句，点名是哪个触发器', async (_how, statements) => {
+        const { drifts, message } = await driftOf(open(await withTriggers(statements), [NoteBefore]));
+
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+        expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
+        expect(message).toContain('drop the trigger or view it names first');
+      });
     });
 
     const statementsOf = (drifts: readonly AiaoRxColumnDrift[]): string[] =>

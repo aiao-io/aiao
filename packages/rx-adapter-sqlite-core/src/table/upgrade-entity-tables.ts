@@ -25,19 +25,17 @@ import type { SqliteTransactionExecutor } from '../transaction/SqliteTransaction
 import { check_entity_constraints_sqlite } from './check-entity-constraints.js';
 import {
   add_column_sql,
-  add_nullable_column_statements,
+  add_nullable_column_sql,
   add_nullable_property_sql,
   declared_indexes,
   type DeclaredIndex,
-  new_column_index_sql,
-  new_column_indexes,
-  replace_index_sql
+  new_column_indexes
 } from './create_table_sql.js';
 import { create_tables_sql } from './create_tables_sql.js';
 import { find_change_triggers } from './find-change-triggers.js';
 import { has_table_column, read_entity_columns } from './read-entity-columns.js';
+import { can_rebuild_index, rebuild_indexes } from './rebuild-indexes.js';
 import {
-  assert_indexes_replaceable,
   has_foreign_keys,
   plan_constraint_indexes,
   plan_referenced_indexes,
@@ -161,8 +159,29 @@ const drop_column_statements = async (
   }
 };
 
-const build_indexes = async (executor: SqliteTransactionExecutor, build: readonly IndexBuild[]): Promise<void> => {
-  if (build.length > 0) await executor.execute(build.flatMap(({ index }) => replace_index_sql(index)).join('\n'));
+/** 建好这些索引；返回真的建了哪些，名字被占着时会多出让开的那几个。 */
+const build_indexes = async (
+  executor: SqliteTransactionExecutor,
+  build: readonly IndexBuild[]
+): Promise<IndexBuild[]> => {
+  const wanted = new Map<EntityMetadata, DeclaredIndex[]>();
+  for (const { target, index } of build) wanted.set(target, [...(wanted.get(target) ?? []), index]);
+  const built: IndexBuild[] = [];
+  for (const [target, declared] of wanted) {
+    const { indexes, statements } = await rebuild_indexes(executor, target, declared, tableSet);
+    await executor.execute(statements.join('\n'));
+    built.push(...indexes.map(index => ({ target, index })));
+  }
+  return built;
+};
+
+/** 补上的列要用的索引，以及怎么建。 */
+const new_column_index_statements = async (
+  executor: SqliteTransactionExecutor,
+  { metadata, missing, migrated }: ExistingTable
+): Promise<readonly string[]> => {
+  const indexes = new_column_indexes(metadata, [...missing, ...migrated], tableSet);
+  return (await rebuild_indexes(executor, metadata, indexes, tableSet)).statements;
 };
 
 /**
@@ -218,8 +237,7 @@ const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }:
       executor
     );
   }
-  await build_indexes(executor, build);
-  await log.indexesBuilt(build, executor);
+  await log.indexesBuilt(await build_indexes(executor, build), executor);
   if (missing.length > 0) {
     // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
     await executor.execute(await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID));
@@ -243,7 +261,7 @@ const migration_column_sql = async (
   }
   const target = upgrade.log.referencedEntity(metadata, column.name);
   if (target) await ensure_entity_tables(upgrade, { requested: [], referenced: [target] });
-  return add_nullable_column_statements(upgrade.adapter, metadata, column.name, tableSet)[0];
+  return add_nullable_column_sql(upgrade.adapter, metadata, column.name, tableSet);
 };
 
 /** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
@@ -266,8 +284,7 @@ const add_entity_column = async (
   log.columnAdded(registered, column.name);
   const tables = existing_tables(upgrade, await read_table_states(adapter, executor, upgrade.registered));
   const { build } = await plan_created_references(upgrade, tables);
-  await build_indexes(executor, build);
-  await log.indexesBuilt(build, executor);
+  await log.indexesBuilt(await build_indexes(executor, build), executor);
   await adapter.rebuildChangeTriggers([registered], executor, DURING_MIGRATION);
   return true;
 };
@@ -357,29 +374,33 @@ export const upgrade_entity_tables = async (
   await assertEntityColumns(
     existing,
     {
-      add: (metadata, column) => add_nullable_column_statements(adapter, metadata, column, tableSet),
+      add: (metadata, column) => [add_nullable_column_sql(adapter, metadata, column, tableSet)],
       drop: (table, column) => drop_column_statements(executor, table, column)
     },
     missing
   );
-  for (const table of existing) {
-    const replaced = new_column_indexes(table.metadata, table.missing, table.migrated, tableSet)
-      .filter(({ replaces }) => replaces)
-      .map(({ index }) => index);
-    await assert_indexes_replaceable(executor, tableSet, table, replaced);
-  }
+  // 换不掉的先报错，再动别的；下面建好引用的索引之后，占着名字的可能变了，到时候再算一遍
+  for (const table of existing) await new_column_index_statements(executor, table);
   await build_referenced_indexes(upgrade, existing, missing);
+  const indexes: string[] = [];
+  for (const table of existing) indexes.push(...(await new_column_index_statements(executor, table)));
   const statements = [
     ...existing.flatMap(table =>
       table.missing.map(column => add_column_sql(adapter, table.metadata, column, tableSet))
     ),
     ...(missing.length > 0 ? [await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)] : []),
-    ...existing.flatMap(table => new_column_index_sql(table.metadata, table.missing, table.migrated, tableSet))
+    ...indexes
   ];
   if (statements.length > 0) await executor.execute(statements.join('\n'));
   const complete = existing.map(table => ({ ...table, missing: [] }));
   await build_referenced_indexes(upgrade, complete, missing);
-  await build_indexes(executor, (await plan_constraint_indexes(executor, tableSet, complete)).build);
+  // 名字让不开的跳过，不报错：这样的库一直打得开、读得出
+  const { build } = await plan_constraint_indexes(executor, tableSet, complete);
+  const repairs: IndexBuild[] = [];
+  for (const repair of build) {
+    if (await can_rebuild_index(executor, repair.target, repair.index, tableSet)) repairs.push(repair);
+  }
+  await build_indexes(executor, repairs);
   await assert_references_exist(upgrade, existing);
   await check_entity_constraints_sqlite(executor, tableSet, EntityTypes, EntityType =>
     getEntityStorageMetadata(adapter.rx, EntityType)

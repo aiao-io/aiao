@@ -227,6 +227,23 @@ describe('引导指纹', () => {
       expect(reopened.firstConnectedAt).toBeUndefined();
     });
 
+    it('升级时设备时钟偏快，记下的时刻还没到：不用它，否则在那之前每次打开都没有可撤销的内容', async () => {
+      const first = createExistingDatabase();
+      await first.database.connect('local');
+      const row = first.stored.find(isBootstrapFingerprintRow) as AiaoRxMigration;
+      const now = new Date();
+      connectedAt(now);
+
+      const reopenedWith = async (executedAt: Date) => {
+        const stored = [Object.assign(new AiaoRxMigration(), { name: row.name, executedAt })];
+        const { database } = createExistingDatabase([], {}, stored);
+        await database.connect('local');
+        return database.firstConnectedAt;
+      };
+
+      expect(await reopenedWith(new Date(now.getTime() + 2 * 86_400_000))).toBe(now);
+    });
+
     it('先开的标签页升级了库：后开的沿用它的连接时刻，但不早于升级收尾', async () => {
       const first = createExistingDatabase();
       await first.database.connect('local');

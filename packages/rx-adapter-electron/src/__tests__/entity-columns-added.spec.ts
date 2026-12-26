@@ -511,6 +511,45 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect((await rows(entities[0])).at(-1)).toMatchObject({ title: '新笔记', kind: 'task' });
     });
 
+    it.runIf(name === 'PGlite')('0.0.32 及更早建的加密枚举列带着明文取值检查：打开时删掉它，别的检查留着', async () => {
+      const dbName = newLibrary();
+      const before = await open(dbName, [NoteWithSecretKind]);
+      await before.adapter.transaction(async executor => {
+        // 以前的建表语句就是这么写的，约束名由数据库起
+        await executor.query(`ALTER TABLE "app"."note" ADD CHECK ("kind" IN ('memo', 'task'))`);
+        await executor.query(`ALTER TABLE "app"."note" ADD CHECK ("kind" IN ('memo'))`);
+        await executor.query(`ALTER TABLE "app"."note" ADD CONSTRAINT "kind_sealed" CHECK (length("kind") > 20)`);
+        // 可写检出位的那一套表，也是当时建的
+        await executor.query(`CREATE SCHEMA "app$wt_old"`);
+        await executor.query(`CREATE TABLE "app$wt_old"."note" (LIKE "app"."note" INCLUDING ALL)`);
+        await executor.query(`ALTER TABLE "app"."note" ADD CHECK ("title" IN ('新笔记', '另一条'))`);
+        await executor.query(
+          `DELETE FROM ${executor.tableRef(AiaoRxMigration)} WHERE "name" LIKE '\\_\\_rx\\_bootstrap%'`
+        );
+      }, false);
+      await closeAll();
+
+      const { entities, adapter, rows, structure } = await open(dbName, [NoteWithSecretKind]);
+      const { encryption } = adapter as unknown as {
+        encryption: { unlock(options: { keyBytes: Uint8Array; idleTimeoutMs: number }): Promise<void> };
+      };
+      await encryption.unlock({ keyBytes: new Uint8Array(32).fill(17), idleTimeoutMs: 0 });
+
+      await save(entities[0], { title: '新笔记', kind: 'task' });
+      expect(await rows(entities[0])).toMatchObject([{ title: '新笔记', kind: 'task' }]);
+      const constraints = JSON.stringify((await structure())[1]);
+      expect(constraints).not.toContain('note_kind_check');
+      expect(constraints).toContain('kind_sealed');
+      expect(constraints).toContain('note_title_check');
+      const { rows: shadow } = await adapter.transaction(
+        executor =>
+          executor.query(`SELECT conname FROM pg_constraint WHERE conrelid = '"app$wt_old"."note"'::regclass`),
+        false
+      );
+      expect(JSON.stringify(shadow)).not.toContain('note_kind_check');
+      expect(JSON.stringify(shadow)).toContain('kind_sealed');
+    });
+
     it('addColumn 补外键列：引用的表还没建也行，结构和新建的库一样，悬空的写不进去', async () => {
       const { entities, rows, structure } = await open(await previousVersion(), [NoteInFolder, Folder], ([Note]) => [
         migration('0001', async (executor: MigrationExecutor) => {

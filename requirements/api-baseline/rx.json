@@ -206,6 +206,10 @@
         "kind": "value"
       },
       {
+        "name": "canReplaceIndex",
+        "kind": "value"
+      },
+      {
         "name": "CAPABILITY_ENABLED_EVENT",
         "kind": "value"
       },
@@ -1694,6 +1698,10 @@
         "kind": "type"
       },
       {
+        "name": "planIndexRebuild",
+        "kind": "value"
+      },
+      {
         "name": "planMutationWrites",
         "kind": "value"
       },
@@ -1867,6 +1875,14 @@
       },
       {
         "name": "ReachabilityOptions",
+        "kind": "type"
+      },
+      {
+        "name": "RebuildableIndex",
+        "kind": "type"
+      },
+      {
+        "name": "RebuiltIndexes",
         "kind": "type"
       },
       {
@@ -2791,6 +2807,10 @@
       },
       {
         "name": "StorageIndexMethod",
+        "kind": "type"
+      },
+      {
+        "name": "StoredIndex",
         "kind": "type"
       },
       {

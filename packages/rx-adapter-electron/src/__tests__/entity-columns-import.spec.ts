@@ -117,6 +117,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
             (await find()).find(row => row['title'] === title)!,
             values
           ).save(),
+        remove: async (title: string) => (await find()).find(row => row['title'] === title)!.remove(),
         levels: async () => Object.fromEntries((await find()).map(row => [row['title'], row['level']])),
         commit: async (message: string) =>
           expect(
@@ -221,6 +222,31 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const history = await authored(Version, () => [], changed);
       const library = await open(newName(), Version, () => []);
       expect(await library.import(history)).toBe('ok');
+    });
+
+    it('默认值是二进制的可空字段：旧行是空，补列之后删掉它的提交，新建的库能导入', async () => {
+      const Version = noteWith({
+        name: 'level',
+        type: PropertyType.binary,
+        nullable: true,
+        default: new Uint8Array([1, 2])
+      });
+      const dbName = newName();
+      const first = await open(dbName, BEFORE, () => []);
+      await first.create('删掉的');
+      await first.create('留着的');
+      await first.commit('两行');
+      await closeAll();
+      const second = await open(dbName, Version, () => []);
+      expect(await second.levels()).toEqual({ 删掉的: null, 留着的: null });
+      await second.remove('删掉的');
+      await second.commit('删一行');
+      const history = await second.history();
+      await closeAll();
+
+      const library = await open(newName(), Version, () => []);
+      expect(await library.import(history)).toBe('ok');
+      expect(await library.levels()).toEqual({ 留着的: null });
     });
 
     it('改了常量默认值：早先建的库照样能导入，新建的库前像对不上', async () => {

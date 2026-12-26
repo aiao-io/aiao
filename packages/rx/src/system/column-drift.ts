@@ -243,7 +243,7 @@ export const referencedColumnDrop = (tables: readonly string[]): DropColumnState
 
 /** 两种语句的写法，由适配器给出。 */
 export interface ColumnDriftStatements {
-  /** 把缺的列补成可空列 */
+  /** 把缺的列补成可空列，外键也带上。应用会抄进迁移，在每台设备上跑，所以不能照这一台库的现状写；唯一的列不会来问 */
   readonly add: (metadata: EntityMetadata, column: string) => readonly string[];
   /** 删掉多出来的列。只在一定会抛错时调用 */
   readonly drop: (table: EntityTableColumns, column: string) => Promise<DropColumnStatements>;
@@ -266,6 +266,20 @@ const tableToCreate = (
     .find(key => key === target);
 };
 
+/** 这一列自己唯一，或者用在唯一索引里。 */
+const isUniqueColumn = (metadata: EntityMetadata, column: string): boolean => {
+  const property = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column);
+  const relation = Array.from(metadata.foreignKeyRelationMap.values()).find(
+    ({ columnName }) => columnName === column
+  ) as ForeignKeyRelation | undefined;
+  return (
+    property?.unique === true ||
+    relation?.unique === true ||
+    relation?.kind === RelationKind.ONE_TO_ONE ||
+    plainIndexesUsing(metadata, [column]).some(({ unique }) => unique)
+  );
+};
+
 const missingColumn = (
   metadata: EntityMetadata,
   column: string,
@@ -275,6 +289,8 @@ const missingColumn = (
   const reason = columnDriftReason(metadata, column);
   // 缺主键列多半是主键改了名。补一个可空列、再删掉旧的，全部行的标识就没了，所以不给语句
   if (reason === 'primary-key') return { column, reason, statements: [] };
+  // 唯一索引的名字可能还被改过名的旧列占着，占没占每台设备不一样，写不出一条都对的语句：只能用 `addColumn`
+  if (isUniqueColumn(metadata, column)) return { column, ...(reason && { reason }), statements: [] };
   const requiresTable = tableToCreate(metadata, column, missingTables);
   return {
     column,

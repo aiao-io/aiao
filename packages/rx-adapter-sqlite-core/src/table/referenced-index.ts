@@ -173,23 +173,24 @@ const index_reader = (
  *
  * @param executor - 当前事务的执行器
  * @param tableSet - 看哪一套表
- * @param table - 索引所在的旧表
+ * @param metadata - 索引所在的实体
  * @param replaced - 要先删掉同名的再建的索引
  */
 export const assert_indexes_replaceable = async (
   executor: SqliteTransactionExecutor,
   tableSet: WorktreeTableSet,
-  table: EntityTableColumns,
+  metadata: EntityMetadata,
   replaced: readonly DeclaredIndex[]
 ): Promise<void> => {
-  const declared = declared_indexes(table.metadata, tableSet).filter(({ unique, normalized }) => unique && !normalized);
+  const table: EntityTableColumns = { metadata, missing: [], extra: [] };
+  const declared = declared_indexes(metadata, tableSet).filter(({ unique, normalized }) => unique && !normalized);
   const occupied: ReferencedIndexDeclaration[] = [];
   for (const index of replaced) {
-    const dependent = await read_dependent_keys(executor, tableSet, [table], table.metadata, index.name);
+    const dependent = await read_dependent_keys(executor, tableSet, [table], metadata, index.name);
     const broken = dependent.filter(key => !declared.some(({ columns }) => sameColumns(columns, key.columns)));
     if (broken.length > 0) occupied.push({ ...index, columns: broken.flatMap(({ columns }) => columns) });
   }
-  assertIndexesReplaceable(table.metadata, occupied);
+  assertIndexesReplaceable(metadata, occupied);
 };
 
 /**

@@ -11,7 +11,8 @@ import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier } from '../pglite.utils.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import type { PGliteRowReader } from '../version/read_current_branch_id.js';
-import { type DeclaredIndex, declaredIndexes, readOccupiedIndexes } from './create_table_sql.js';
+import { type DeclaredIndex, declaredIndexes } from './create_table_sql.js';
+import { readStoredIndexes } from './rebuild-indexes.js';
 
 /**
  * 恰好由这几列组成的唯一索引有几个，不算点了名的那几个。带谓词的、按表达式建的、推迟检查的，外键引用不了。
@@ -68,7 +69,8 @@ export const planReferencedIndexStatements = async (
       const names = [JSON.stringify(columns), JSON.stringify(except)];
       return (await count(UNIQUE_INDEXES_SQL, [getSchemaName(target, tableSet), target.tableName, ...names])) > 0;
     },
-    isOccupied: async (target, name) => (await readOccupiedIndexes(reader, target, [name], tableSet)).length > 0,
+    isOccupied: async (target, name) =>
+      (await readStoredIndexes(reader, target, [name], tableSet)).some(({ referenced }) => referenced),
     declared: target => declaredIndexes(adapter, target, tableSet),
     countDuplicates: key => count(duplicatesSql(key, tableSet))
   });

@@ -174,6 +174,14 @@ export {
   type UnindexedReason,
   type UnindexedReference
 } from './system/referenced-index.js';
+// 旧表上建索引时名字还被旧的占着：两后端按同一口径让开或者报错（US-045）。
+export {
+  canReplaceIndex,
+  planIndexRebuild,
+  type RebuildableIndex,
+  type RebuiltIndexes,
+  type StoredIndex
+} from './system/index-rebuild.js';
 // 重放旧的新增记录时，记录里没有的字段写什么：两后端与 `@aiao/rx-plugin-working-tree` 的导入核对同一口径。
 export {
   NO_COLUMN_DEFAULTS,

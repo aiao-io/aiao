@@ -627,7 +627,8 @@ export interface AiaoRxColumnDriftColumn {
   readonly reason?: AiaoRxColumnDriftReason;
   /**
    * 本后端可以放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
-   * 缺主键列、或者多出来的列删不掉时没有语句。
+   * 缺主键列、或者多出来的列删不掉时没有语句。缺的列唯一、或者用在唯一索引里的也没有，只能用
+   * `executor.addColumn()`：索引要用的名字在有的库里可能还被改过名的旧列占着
    *
    * 语句只对得上报错的这个库。别的用户的库里表可能还没建，列可能早就在（或早就没了），所以执行之前先查；
    * 执行之后先调用 `executor.ensureSchema([实体])`，再写这张表，写入才进变更日志。
@@ -640,8 +641,8 @@ export interface AiaoRxColumnDriftColumn {
    */
   readonly requiresTable?: string;
   /**
-   * 多出来的列删不掉时的原因。SQLite 删不掉表级约束、应用自己的触发器或视图用到的列，两种后端都删不掉
-   * 别的表的外键引用着的列：点名了触发器或视图的，先删掉它；约束与外键用到的，只能把字段声明回来，或者重建那张表
+   * 多出来的列删不掉时的原因。应用自己的触发器、视图用到的列，别的表的外键引用着的列，两种后端都删不掉；
+   * SQLite 还删不掉表级约束用到的，PGlite 还删不掉生成列用到的。点名了触发器、视图的，先删掉它；约束与外键用到的，只能把字段声明回来，或者重建那张表
    */
   readonly blockedBy?: string;
 }
@@ -678,6 +679,9 @@ const describeMissingColumn = (missing: AiaoRxColumnDriftColumn): readonly strin
   const { column, reason, requiresTable, statements } = missing;
   if (reason === undefined) return [`missing column "${column}" (added automatically once the others are resolved)`];
   const problem = `missing column "${column}" (${COLUMN_DRIFT_REASONS[reason]})`;
+  if (reason !== 'primary-key' && statements.length === 0) {
+    return [`${problem}; it is unique, so add it with executor.addColumn(): no statement is right for every database`];
+  }
   if (requiresTable === undefined) return [problem, ...statements];
   const target = requiresTable.slice(requiresTable.lastIndexOf('/') + 1);
   return [

@@ -15,6 +15,7 @@ import {
   isCurrentTimestampDefault,
   plainIndexesUsing,
   PropertyType,
+  type RebuildableIndex,
   RelationKind,
   type WorktreeTableSet
 } from '@aiao/rx';
@@ -212,29 +213,25 @@ export const add_nullable_property_sql = (
 };
 
 /**
- * 把一列补成可空列的语句：没有默认值，取值检查、外键引用与唯一索引和新建的表一样。
+ * 把一列加成可空列：没有默认值，取值检查与外键引用和新建的表一样；唯一索引不在内。
  *
  * @param adapter - 适配器实例
  * @param metadata - 实体元数据
  * @param columnName - 声明里的列名
  * @param tableSet - 补在哪一套业务表上
- * @returns 按顺序执行的语句，不带分号；给应用写进迁移
+ * @returns 一条语句，不带分号
  */
-export const add_nullable_column_statements = (
+export const add_nullable_column_sql = (
   adapter: AiaoRxAdapterSqliteBase,
   metadata: EntityMetadata,
   columnName: string,
   tableSet: WorktreeTableSet
-): string[] => {
+): string => {
   const declaration = column_declaration(metadata, columnName);
-  const index = column_unique_index_sql(metadata, declaration, tableSet)?.replace(/;$/, '');
-  const withUniqueIndex = (sql: string): string[] => (index ? [sql, index] : [sql]);
-  if (!('kind' in declaration)) return withUniqueIndex(add_nullable_property_sql(metadata, declaration, tableSet));
+  if (!('kind' in declaration)) return add_nullable_property_sql(metadata, declaration, tableSet);
   const { type, references } = relation_target_sql(adapter, metadata, declaration, tableSet);
   const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
-  return withUniqueIndex(
-    `ALTER TABLE ${tableName} ADD COLUMN ${quote_sql_identifier(columnName)} ${type}${references}`
-  );
+  return `ALTER TABLE ${tableName} ADD COLUMN ${quote_sql_identifier(columnName)} ${type}${references}`;
 };
 
 /** 实体声明的一个普通索引（含组合索引）。 */
@@ -261,7 +258,7 @@ const entity_index_sql = (
  * @param metadata - 实体元数据
  * @param columnName - 声明里的列名；必须是能自动补的（核心的 `columnDriftReason` 说了算）
  * @param tableSet - 补在哪一套业务表上
- * @returns 一条语句，带分号；索引另见 {@link new_column_index_sql}
+ * @returns 一条语句，带分号；索引另见 {@link new_column_indexes}
  *
  * @remarks
  * 默认值是当前时刻的列补成没有默认值：SQLite 加列时不收这种表达式。新增时由写入侧补上（见 `insert_sql`）。
@@ -283,19 +280,7 @@ export const add_column_sql = (
 };
 
 /** 实体声明的一个唯一索引或普通索引，以及怎么建它。 */
-export interface DeclaredIndex {
-  /** 物理名，不带引号 */
-  readonly name: string;
-  /** 用到的物理列名，按声明的先后 */
-  readonly columns: readonly string[];
-  readonly unique: boolean;
-  /** 索引里是归一化之后的表达式，不是列本身：外键引用不了它 */
-  readonly normalized: boolean;
-  /** 单列唯一索引：字段、关系自己的 `unique`，或一对一关系 */
-  readonly ofColumn: boolean;
-  /** 带分号 */
-  readonly create: string;
-}
+export type DeclaredIndex = RebuildableIndex;
 
 /**
  * 实体声明的单列唯一索引与普通索引（含组合索引），给已有的表补建用。
@@ -309,12 +294,16 @@ export interface DeclaredIndex {
 export const declared_indexes = (metadata: EntityMetadata, tableSet: WorktreeTableSet): DeclaredIndex[] => {
   const declarations = [...metadata.propertyMap.values(), ...foreign_key_relations(metadata)];
   const columns = declarations.map(({ columnName }) => columnName);
+  const drop_sql = (name: string): string => `DROP INDEX IF EXISTS ${quote_sql_identifier(name)};`;
   return [
-    ...declarations.flatMap(declaration => {
+    ...declarations.flatMap((declaration): DeclaredIndex[] => {
       const create = column_unique_index_sql(metadata, declaration, tableSet);
       if (!create) return [];
       const name = getTableColumnIndexName(metadata, declaration, tableSet);
-      return [{ name, columns: [declaration.columnName], unique: true, normalized: false, ofColumn: true, create }];
+      const drop = drop_sql(name);
+      return [
+        { name, columns: [declaration.columnName], unique: true, normalized: false, ofColumn: true, drop, create }
+      ];
     }),
     ...plainIndexesUsing(metadata, columns).map(index => ({
       name: get_entity_index_name(metadata, index.name, tableSet),
@@ -324,6 +313,7 @@ export const declared_indexes = (metadata: EntityMetadata, tableSet: WorktreeTab
       unique: index.unique === true,
       normalized: index.normalized === true,
       ofColumn: false,
+      drop: drop_sql(get_entity_index_name(metadata, index.name, tableSet)),
       create: entity_index_sql(metadata, index, tableSet)
     }))
   ];
@@ -333,54 +323,15 @@ export const declared_indexes = (metadata: EntityMetadata, tableSet: WorktreeTab
  * 有了新列之后要建的索引：新列自己的唯一索引，以及用到新列的普通索引。
  *
  * @param metadata - 实体元数据
- * @param added - 平台刚补上的列
- * @param migrated - 应用迁移这一次补上的列；迁移可能照报错给的语句建过它的唯一索引，先删再建
- * @param tableSet - 建在哪一套业务表上
- *
- * @remarks
- * 普通索引同名的先删掉：库里那个可能是不含新列的旧定义。平台刚补上的列不会有自己的唯一索引，
- * 名字被占就是别的列在用（字段改过名），让它报错，不替应用删。
- */
-export const new_column_index_sql = (
-  metadata: EntityMetadata,
-  added: readonly string[],
-  migrated: readonly string[],
-  tableSet: WorktreeTableSet
-): string[] =>
-  new_column_indexes(metadata, added, migrated, tableSet).flatMap(({ index, replaces }) =>
-    replaces ? replace_index_sql(index) : [index.create]
-  );
-
-/**
- * 有了新列之后要建的索引，以及要不要先删掉同名的，见 {@link new_column_index_sql}。
- *
- * @param metadata - 实体元数据
- * @param added - 平台刚补上的列
- * @param migrated - 应用迁移这一次补上的列
+ * @param columns - 平台或应用迁移这一次补上的列
  * @param tableSet - 建在哪一套业务表上
  */
 export const new_column_indexes = (
   metadata: EntityMetadata,
-  added: readonly string[],
-  migrated: readonly string[],
+  columns: readonly string[],
   tableSet: WorktreeTableSet
-): { readonly index: DeclaredIndex; readonly replaces: boolean }[] => {
-  const uses = ({ columns }: DeclaredIndex, candidates: readonly string[]): boolean =>
-    columns.some(column => candidates.includes(column));
-  return declared_indexes(metadata, tableSet)
-    .filter(index => uses(index, [...added, ...migrated]))
-    .map(index => ({ index, replaces: !(index.ofColumn && uses(index, added)) }));
-};
-
-/**
- * 先删掉同名的索引，再按声明建；两条语句，都带分号。
- *
- * @param index - 实体声明的索引
- */
-export const replace_index_sql = ({ name, create }: DeclaredIndex): string[] => [
-  `DROP INDEX IF EXISTS ${quote_sql_identifier(name)};`,
-  create
-];
+): DeclaredIndex[] =>
+  declared_indexes(metadata, tableSet).filter(index => index.columns.some(column => columns.includes(column)));
 
 /**
  * 创建表的列的 SQL（包含外键约束）
