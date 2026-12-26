@@ -1,7 +1,7 @@
 ---
 name: 'fork-ci'
-description: '在 fork 里跑 GitHub Actions，不占 aiao-io 的 20 个并发。改动还要来回修、跑 CI 时，先推到 Jimmysh、hero63418 或 aiao-fans 的 fork 跑绿，再推到 aiao-io。触发场景：准备推分支跑 CI、修红的 CI、开草稿 PR 验证、aiao-io 的任务在排队、用户说「用 fork 跑」「CI 太慢」「并发不够」。'
-argument-hint: 'Jimmysh | hero63418 | aiao-fans（不写就选空闲的）'
+description: '在 fork 里跑 GitHub Actions，不占 aiao-io 的 20 个并发。改动还要来回修、跑 CI 时，先推到 fork 跑绿，再推到 aiao-io。触发场景：准备推分支跑 CI、修红的 CI、开草稿 PR 验证、aiao-io 的任务在排队、用户说「用 fork 跑」「CI 太慢」「并发不够」。'
+argument-hint: 'Jimmysh | aiao-fans | aiao-family | onemoon | hero63418（不写就选空闲的）'
 user-invocable: true
 disable-model-invocation: false
 ---
@@ -42,7 +42,7 @@ $ARGUMENTS
 
 ## 用哪个 fork
 
-- `hero63418`、`aiao-fans`：六个仓库都有，名字和上游相同。
+- `aiao-fans`、`aiao-family`、`onemoon`、`hero63418`：六个仓库都有，名字和上游相同。`hero63418` 实测只能同时跑 7 个，别的都忙时再用。
 - `Jimmysh`：只有 `aiao`、`aiao-desktop` 和 `aiao-media-ci`。`Jimmysh/aiao-media` 不是 fork，是私有仓库，不要推。
 
 ## 不能做的

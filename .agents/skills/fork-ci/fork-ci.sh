@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 把当前提交推到一个 fork，在那里开（或更新）只跑 CI 的草稿 PR。规则见同目录 SKILL.md。
 #
-#   fork-ci.sh [Jimmysh|hero63418|aiao-fans]
+#   fork-ci.sh [Jimmysh|aiao-fans|aiao-family|onemoon|hero63418]
 #
 # 在目标仓库的工作树里、切到要跑的分支上执行。不写账号时：这个分支已经在哪个 fork 里就用哪个，
 # 没有就选没跑完的 CI 最少的。
@@ -37,25 +37,32 @@ unfinished() {
   echo "$total"
 }
 
+# 分数越低越先用：这个分支已经有 PR 的记 -1，其余是没跑完的 CI 轮数。
+score() {
+  local count=-1
+  is_fork "$1" || return 0
+  if [ -z "$(open_pr "$1")" ]; then
+    count=$(unfinished "$1")
+    # 官方上限是 20 个并发，这个账号实测只有 7 个，排在后面。
+    if [ "$1" = hero63418 ]; then count=$((count + 2)); fi
+  fi
+  echo "$count $1"
+}
+
 owner=${1:-}
 if [ -z "$owner" ]; then
-  least=
-  for candidate in Jimmysh hero63418 aiao-fans; do
-    is_fork "$candidate" || continue
-    if [ -n "$(open_pr "$candidate")" ]; then owner=$candidate; break; fi
-    count=$(unfinished "$candidate")
-    echo "$candidate：没跑完的 CI $count 轮"
-    if [ -z "$least" ] || [ "$count" -lt "$least" ]; then least=$count; owner=$candidate; fi
-  done
+  scores=$(for account in Jimmysh aiao-fans aiao-family onemoon hero63418; do score "$account" & done; wait)
+  scores=$(sort -n <<<"$scores")
+  echo "$scores"
+  owner=$(awk 'NR == 1 { print $2 }' <<<"$scores")
 fi
 [ -n "$owner" ] && is_fork "$owner" || die "没有能用的 fork：${owner:-几个账号都没有} / $name"
 fork=$(fork_of "$owner")
 url="git@github.com:$fork.git"
 
-# 影响范围按 fork 的 main 算，落后了就同步。
-upstream_main=$(gh api "repos/$repo/commits/main" --jq .sha 2>/dev/null)
-fork_main=$(gh api "repos/$fork/commits/main" --jq .sha 2>/dev/null)
-[ "$upstream_main" = "$fork_main" ] || gh repo sync "$fork" --branch main
+# 影响范围按 fork 的 main 算，先对齐。不用 gh repo sync：上游改过工作流文件时，它要额外的授权范围。
+git fetch -q "git@github.com:$repo.git" main
+git push -q "$url" FETCH_HEAD:refs/heads/main
 
 # 包图门禁要读发布标签，fork 默认没有。
 if [ "$name" = aiao ]; then
@@ -82,4 +89,12 @@ if [ -z "$pr" ]; then
   pr=$(open_pr "$owner")
 fi
 echo "$pr"
+
+started=0
+for _ in 1 2 3 4 5 6; do
+  started=$(gh api "repos/$fork/actions/runs?head_sha=$(git rev-parse HEAD)&per_page=1" --jq .total_count 2>/dev/null || echo 0)
+  if [ "$started" -gt 0 ]; then break; fi
+  sleep 5
+done
+[ "$started" -gt 0 ] || die "CI 没有启动。让仓库主人到 https://github.com/$fork/actions 打开 Actions，或者换一个账号"
 echo "看结果：gh pr checks ${pr##*/} -R $fork"
