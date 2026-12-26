@@ -20,7 +20,8 @@ import {
 import { isEqual } from '@aiao/utils';
 import { find_branch_path_to_root, forkPointOf } from './find-switch-branch-step.js';
 import { branch_not_found_error, merge_into_itself_error, squash_source_changes } from './merge-branch.js';
-import { read_merge_source, type MergeReaders } from './merge-source.js';
+import type { MergeReaders } from './merge-placement.js';
+import { read_merge_source } from './merge-source.js';
 import {
   branch_tip_point,
   compute_branch_transition_actions,
@@ -73,7 +74,7 @@ export interface BranchComparison {
 }
 
 /**
- * 一次合并撞上目标分支分叉以来改动的四种情形。
+ * 合并一个实体要留意的五种情形：撞上目标分支分叉以来的改动，或者缺上级。
  *
  * @remarks
  * 合并是单向覆盖：UPDATE 只写补丁里的字段、INSERT 遇到同主键的行就改写它、DELETE 按主键删。
@@ -86,14 +87,18 @@ export interface BranchComparison {
  *   由源的上游分支建的（合并只搬源分支自有的变更，建它的那一条带不过去）；UPDATE 找不到行，这次更新落空
  * - `revive_deleted`：源删后重建了这个实体，目标分叉以来删了它；合并会把它重新建出来。推送被拒、目标上已经退掉的
  *   新行，源还写着它或者往它下面放了东西时，合并把它整行带回来，也算这一种
+ * - `missing_parent`：它引用的上级目标里没有，合并也带不过去——被别人删掉了，或者上级自己也缺上级。这个实体不合，
+ *   `merged` 不数它，其余的照常；`fields` 是引用不到上级的外键字段。只在合并牵涉到推送被拒、目标上已经退掉的行时才有，
+ *   别的合并缺上级时照旧由外键约束拦下
  */
 export type MergePreviewConflict =
   | { readonly kind: 'overwrite'; readonly fields: readonly string[] }
   | { readonly kind: 'delete_edited'; readonly fields: readonly string[] }
   | { readonly kind: 'update_deleted' }
-  | { readonly kind: 'revive_deleted' };
+  | { readonly kind: 'revive_deleted' }
+  | { readonly kind: 'missing_parent'; readonly fields: readonly string[] };
 
-/** 一次合并会落在目标分支上的一个实体。 */
+/** 一次合并会落在目标分支上的一个实体；标着 `missing_parent` 的是要落而落不下的。 */
 export interface MergePreviewEntry {
   /** 实体命名空间 */
   readonly namespace: string;
@@ -115,7 +120,7 @@ export interface MergePreviewEntry {
    */
   readonly inversePatch: Record<string, unknown> | null;
 
-  /** 撞上目标分叉以来的改动时的标注；没撞上为 `null` */
+  /** 撞上目标分叉以来的改动、或者缺上级时的标注；都没有为 `null` */
   readonly conflict: MergePreviewConflict | null;
 }
 
@@ -408,6 +413,13 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
   };
 };
 
+/** 要落的，连同缺上级、落不下的 */
+const withLeftRows = (incoming: SwitchVersionActions, left: SwitchVersionActions): SwitchVersionActions => ({
+  deletes: incoming.deletes,
+  updates: new Map([...incoming.updates, ...left.updates]),
+  inserts: new Map([...incoming.inserts, ...left.inserts])
+});
+
 /**
  * 预览把一条分支合并进另一条会落什么。
  *
@@ -447,10 +459,9 @@ export const preview_merge = async (
   const branches = await allBranches(readers);
   const source = branchOf(branches, sourceBranchId);
   const targetBranch = branchOf(branches, targetBranchId);
-  const { restored, changes } = await read_merge_source(readers, {
+  const { restored, changes, left } = await read_merge_source(readers, {
     sourceBranch: source,
     targetBranchId,
-    strategy,
     inTableSet
   });
   const sourceChanges = [...restored, ...changes];
@@ -458,18 +469,25 @@ export const preview_merge = async (
   const incoming = strategy === 'normal' ? get_switch_version_actions(sourceChanges, true) : squashed;
   const netCount = incoming.inserts.size + incoming.updates.size + incoming.deletes.size;
   const merged = strategy === 'normal' ? sourceChanges.length : netCount;
-  if (netCount === 0) return { sourceBranchId, targetBranchId, strategy, merged, entries: [] };
+  if (netCount === 0 && left.fields.size === 0) {
+    return { sourceBranchId, targetBranchId, strategy, merged, entries: [] };
+  }
 
   const sourceTip = await branch_tip_point(readers.changeRepository, source);
   const targetTip = await branch_tip_point(readers.changeRepository, targetBranch);
   const mergeBase = mergeBasePoint(branches, sourceTip, targetTip);
+  const shown = withLeftRows(incoming, get_switch_version_actions([...left.changes], true));
   const sides: MergeSides = {
-    incoming,
+    incoming: shown,
     base: await compute_branch_transition_actions(readers.changeRepository, branches, sourceTip, mergeBase),
     target: await compute_branch_transition_actions(readers.changeRepository, branches, mergeBase, targetTip)
   };
-  const entries = touchedKeys(incoming).flatMap(key => {
+  const entries = touchedKeys(shown).flatMap(key => {
+    const fields = left.fields.get(key);
     const entry = previewEntry(sides, key);
+    if (fields && entry.conflict?.kind !== 'update_deleted') {
+      return [{ ...entry, conflict: { kind: 'missing_parent' as const, fields } }];
+    }
     return entry.operation === 'DELETE' && entry.inversePatch === null && !squashed.deletes.has(key) ? [] : [entry];
   });
   return { sourceBranchId, targetBranchId, strategy, merged, entries };

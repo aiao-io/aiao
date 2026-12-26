@@ -42,6 +42,7 @@ import { create_branch } from './create-branch.js';
 import { isIgnorableDetachedVersionEventError } from './detached-event-error.js';
 import { HistoryManager } from './HistoryManager.js';
 import { merge_branch } from './merge-branch.js';
+import { merge_readers } from './merge-placement.js';
 import { PushInFlightRegistry } from './push-inflight.js';
 import { remove_branch } from './remove-branch.js';
 import { restore_entity } from './restore-entity.js';
@@ -580,10 +581,7 @@ export class VersionManager {
       throw new AiaoRxError('No active branch found');
     }
     return preview_merge(
-      {
-        ...(await this.getLocalRepositories()),
-        findMetadata: (entity, namespace) => this.rx.schemaManager.getEntityMetadata(entity, namespace)
-      },
+      merge_readers(this.rx, await this.getLocalRepositories()),
       sourceBranchId,
       currentBranch.id,
       options,

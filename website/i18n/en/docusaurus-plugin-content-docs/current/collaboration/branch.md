@@ -184,7 +184,7 @@ if (!merged.sourceDeleted)
   console.warn('Merge committed, but deleting the source branch failed', merged.sourceDeleteError);
 ```
 
-A merge that carries changes **clears the undo/redo history** — a merge itself is irreversible. The `deleteSource` deletion is a finishing step after the merge commits; failure neither rolls back the merge nor throws — it is reported truthfully in `sourceDeleted` / `sourceDeleteError`.
+A merge that carries changes **clears the undo/redo history** — a merge itself is irreversible. The `deleteSource` deletion is a finishing step after the merge commits; failure neither rolls back the merge nor throws — it is reported truthfully in `sourceDeleted` / `sourceDeleteError`. When some rows were left out because a parent is missing (see `missing_parent` below), the source branch is kept.
 
 ## Compare and merge preview
 
@@ -208,7 +208,7 @@ for (const entry of preview.entries) {
 - `compareBranches(from, to)`: entities that exist only on `to` are `INSERT` (`patch` is the whole row); entities that exist only on `from` are `DELETE` (`inversePatch` is the whole row); entities on both sides whose business fields differ are `UPDATE` (each side carries its own values). Comparing a branch with itself returns no entries; a branch that does not exist raises the same error as `mergeBranch()`. When mounted on a writable checkout, only that table set's members are listed — the same scope as `previewMerge()`.
 - `previewMerge(source, options?)`: entries summarize the operations a merge would land under the chosen strategy; `patch` is the value the merge would write, `inversePatch` the current value on the current branch. The squash strategy filters out source rows created and then deleted; the normal strategy lists a delete when the target already has a record with the same primary key — the two strategies can end in different final states. Ghost entities that do not currently exist on the target produce no entries. `merged` is the net operation count under squash and the source-branch change count under normal, still including ghost operations that were not listed as entries.
 
-A merge overwrites in one direction. The preview flags entries that collide with changes made on the current branch since the fork (`conflict`):
+A merge overwrites in one direction. The preview flags entries that collide with changes made on the current branch since the fork, and entries that cannot be merged because a parent is missing (`conflict`):
 
 | `conflict.kind`  | Situation                                                                                          | After the merge                                             |
 | ---------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -216,6 +216,9 @@ A merge overwrites in one direction. The preview flags entries that collide with
 | `delete_edited`  | The source deleted it; the current branch edited it since the fork                                 | The edits in `fields` are deleted along with the entity     |
 | `update_deleted` | The source edited it; the current branch has no such row (deleted since the fork, or never had it) | The update lands nowhere; the source changes do not appear  |
 | `revive_deleted` | The source deleted and recreated it; the current branch deleted it since the fork                  | It is recreated                                             |
+| `missing_parent` | It references a parent the current branch does not have and the merge cannot bring along           | It is left out and not counted in `merged`; the rest merges |
+
+`missing_parent` only appears when the merge involves rows that were refused by a push and already put back on the current branch; `fields` lists the fields whose parent is missing. Any other merge with a missing parent is stopped as a whole by the foreign key constraint.
 
 Only business fields count: bookkeeping fields such as `remoteId`, `createdAt`, and `updatedAt` (`ENTITY_BOOKKEEPING_FIELDS`) count neither as differences nor as overwrites. Patches are not decoded — values come verbatim from the change log, so encrypted fields stay ciphertext.
 

@@ -3,47 +3,67 @@
  *
  * @remarks
  * 推送被拒之后，退回远端的那一步也记在变更日志里（远端号是 `LOCAL_ONLY_REMOTE_ID`），每条分支各记各的。那不是用户写的，
- * 合并不搬：搬过去就成了目标分支上的一次新改动，把别人后来的值盖回旧值，还会推上去。
+ * 合并不搬：搬过去就成了目标分支上的一次新改动，把别人后来的值盖回旧值，还会推上去。它盖掉的那些改动也不搬，
+ * 源分支上已经看不到它们了。
  *
  * 没被远端收下的新行，目标上已经退掉，源分支却接着写过它、或者往它下面放过东西。只搬源分支的那几条，修改没有行可落，
- * 引用它的行外键不成立。所以这样的行整行带过去新建，下一次推送再推一次。别人删掉的、用户自己删掉的不带。
+ * 引用它的行外键不成立。所以这样的行整行带过去新建，下一次推送再推一次。别人删掉的、用户自己删掉的、
+ * 源分支上也已经没有的不带。带不过去的行怎么办，见 `merge-placement.ts`。
  */
 import {
   type AiaoRxBranch,
   type AiaoRxChange,
-  type AiaoRxEntityId,
-  type EntityMetadata,
+  ENTITY_BOOKKEEPING_FIELDS,
   getAiaoRxChangeEntityIdQueryValues,
   getAiaoRxChangeKey,
-  getAiaoRxEntityIdentityKey,
-  LOCAL_ONLY_REMOTE_ID,
-  type MergeStrategy,
-  parseAiaoRxChangeKey
+  LOCAL_ONLY_REMOTE_ID
 } from '@aiao/rx';
+import { isEqual } from '@aiao/utils';
 import { BranchReach } from './branch-reach.js';
+import { type MergeReaders, type MergeSource, place_rows } from './merge-placement.js';
 import { RowLog } from './row-log.js';
-import {
-  type BranchChangeReader,
-  get_switch_version_actions,
-  type SwitchBranchActionReaders
-} from './switch-branch-actions.js';
+import type { BranchChangeReader, SwitchBranchActionReaders } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
 
 type Patch = Readonly<Record<string, unknown>>;
 
-/** 合并与合并预览要读的 */
-export interface MergeReaders extends SwitchBranchActionReaders {
-  /** 按实体名查元数据，认外键用；没有注册的实体为 `undefined` */
-  readonly findMetadata: (entity: string, namespace: string) => EntityMetadata | undefined;
-}
+/** 推送被拒之后，退回远端的那一步 */
+const isPutBack = ({ remoteId }: AiaoRxChange): boolean => remoteId === LOCAL_ONLY_REMOTE_ID;
 
-/** 合并要搬的 */
-export interface MergeSource {
-  /** 整行带过去的新行，写成新建；彼此引用，要一次写完 */
-  readonly restored: AiaoRxChange[];
-  /** 源分支自己的变更，按变更号升序 */
-  readonly changes: AiaoRxChange[];
-}
+const without = (patch: Patch | null, fields: ReadonlySet<string>): Patch | null =>
+  patch && Object.fromEntries(Object.entries(patch).filter(([field]) => !fields.has(field)));
+
+/** 一条改动里，后来退回时写成了别的值的字段换掉：新建的取退回后的值，修改的不再写它；什么都不剩的不搬 */
+const withPutBack = (change: AiaoRxChange, putBack: Patch): AiaoRxChange[] => {
+  const patch = change.patch as Patch;
+  const replaced = new Set(
+    Object.keys(patch).filter(field => Object.hasOwn(putBack, field) && !isEqual(patch[field], putBack[field]))
+  );
+  if (replaced.size === 0) return [change];
+  if (change.type === 'INSERT') {
+    const values = Object.fromEntries([...replaced].map(field => [field, putBack[field]]));
+    return [{ ...change, patch: { ...patch, ...values } } as AiaoRxChange];
+  }
+  const rest = without(patch, replaced)!;
+  if (Object.keys(rest).every(field => ENTITY_BOOKKEEPING_FIELDS.includes(field))) return [];
+  return [
+    { ...change, patch: rest, inversePatch: without(change.inversePatch as Patch | null, replaced) } as AiaoRxChange
+  ];
+};
+
+/** 一行的变更里，在源分支上还算数的 */
+const standing_changes = (sameRow: readonly AiaoRxChange[]): AiaoRxChange[] => {
+  // 退回时删掉了这一行，之前写的就都没了
+  const kept = sameRow.slice(sameRow.findLastIndex(change => isPutBack(change) && change.type === 'DELETE') + 1);
+  const putBacks = kept.filter(isPutBack);
+  return kept.flatMap(change => {
+    if (isPutBack(change)) return [];
+    const later = putBacks.filter(({ id }) => id > change.id);
+    if (later.length === 0) return [change];
+    if (change.rejectedAt != null || change.type === 'DELETE') return [];
+    return withPutBack(change, Object.assign({}, ...later.map(({ patch }) => patch)) as Patch);
+  });
+};
 
 /**
  * 读源分支分叉以来的有效变更：自有、未回滚、`id > fromChangeId`，按 id 升序。
@@ -57,7 +77,7 @@ export interface MergeSource {
  * 挂在可写检出位上合并时，源分支里不进影子表集的实体（QueryCache 同步的实体）落不进这套表：照写会改主检出位的表、
  * 记在主检出位的分支名下（US-314 B2.1），所以在这里一并滤掉，`merged` 也只数真正落下的。
  *
- * 退回远端的那一步不算；它退掉的那几条被拒的变更也不算，两边一起去掉才是没改过。没退掉的被拒变更还显示在源分支上，照搬。
+ * 退回远端的那一步不算，它盖掉的也不算，两边一起去掉才是没改过。没退掉的被拒变更还显示在源分支上，照搬。
  */
 const find_source_changes = async (
   changeRepository: BranchChangeReader,
@@ -77,42 +97,24 @@ const find_source_changes = async (
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
   });
-  const undoneAt = new Map(changes.filter(isUndoing).map(change => [getAiaoRxChangeKey(change), change.id]));
-  return changes.filter(
-    change =>
-      !isUndoing(change) &&
-      (change.rejectedAt == null || change.id > (undoneAt.get(getAiaoRxChangeKey(change)) ?? 0)) &&
-      inTableSet(change.namespace, change.entity)
-  );
+  return [...Map.groupBy(changes, getAiaoRxChangeKey).values()]
+    .flatMap(standing_changes)
+    .filter(({ namespace, entity }) => inTableSet(namespace, entity))
+    .sort((a, b) => a.id - b.id);
 };
 
-/** 推送被拒之后，退回远端的那一步 */
-const isUndoing = ({ remoteId }: AiaoRxChange): boolean => remoteId === LOCAL_ONLY_REMOTE_ID;
-
-/** 一次写入引用了哪几行，键见 `getAiaoRxChangeKey`；几列一起的外键里没有主键的认不出 */
-const referencesOf = (key: string, patch: Patch | null, { findMetadata }: MergeReaders): string[] => {
-  const [namespace, entity] = parseAiaoRxChangeKey(key);
-  const metadata = findMetadata(entity, namespace);
-  if (!metadata || !patch) return [];
-  const single = [...metadata.foreignKeyRelationMap].map(([field, relation]) => ({ ...relation, field }));
-  const composite = metadata.foreignKeys.flatMap(foreignKey => {
-    const field = foreignKey.properties[foreignKey.mappedProperties.indexOf('id')];
-    return field === undefined ? [] : [{ ...foreignKey, field }];
-  });
-  return [...single, ...composite].flatMap(({ field, mappedEntity, mappedNamespace }) => {
-    const id = patch[field] as AiaoRxEntityId | null | undefined;
-    if (id == null) return [];
-    return [`${mappedNamespace || namespace}:${mappedEntity}:${getAiaoRxEntityIdentityKey(id)}`];
-  });
-};
-
-/** 目标上已经退掉、源分支上却还在的新行：键 → 整行带过去的那一条，值是源分支动它之前的 */
+/**
+ * 目标上被拒之后退掉的行：键 → 要用到时整行带过去的那一条，值是源分支动它之前的；不能带的为 `null`
+ *
+ * @remarks
+ * 退掉的是哪一次新建，看目标上的：上次合并带过去的那一次远端收下了，后来又被别人删掉，就不是没被收下的新行。
+ */
 const find_dropped_rows = async (
   { branchRepository, changeRepository }: SwitchBranchActionReaders,
   sourceBranchId: string,
   targetBranchId: string
-): Promise<ReadonlyMap<string, AiaoRxChange>> => {
-  const undoing = await changeRepository.find({
+): Promise<ReadonlyMap<string, AiaoRxChange | null>> => {
+  const putBacks = await changeRepository.find({
     where: {
       combinator: 'and',
       rules: [
@@ -121,7 +123,7 @@ const find_dropped_rows = async (
       ]
     }
   });
-  const dropped = new Map(undoing.filter(isUndoing).map(change => [getAiaoRxChangeKey(change), change.entityId]));
+  const dropped = new Map(putBacks.filter(isPutBack).map(change => [getAiaoRxChangeKey(change), change.entityId]));
   if (dropped.size === 0) return new Map();
 
   const branches = await branchRepository.find({
@@ -144,14 +146,17 @@ const find_dropped_rows = async (
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
   });
-  const rows = new Map<string, AiaoRxChange>();
+  const rows = new Map<string, AiaoRxChange | null>();
   for (const [key, sameRow] of Map.groupBy(changes, getAiaoRxChangeKey)) {
     if (!dropped.has(key)) continue;
     const log = new RowLog(sameRow);
-    const { isPresent, last } = log.on(target);
+    const onTarget = log.changesOn(target);
+    const last = onTarget.at(-1);
+    if (!last || !isPutBack(last) || last.type !== 'DELETE') continue;
+    const inserted = onTarget.findLast(({ type }) => type === 'INSERT');
     const { created, values } = log.on(atFork);
-    const isDropped = !isPresent && last !== undefined && isUndoing(last) && created?.rejectedAt != null;
-    if (isDropped) rows.set(key, { ...created, patch: values, inversePatch: null } as AiaoRxChange);
+    const isCarriable = inserted?.rejectedAt != null && created !== undefined && log.on(source).isPresent;
+    rows.set(key, isCarriable ? ({ ...created, patch: values, inversePatch: null } as AiaoRxChange) : null);
   }
   return rows;
 };
@@ -160,8 +165,6 @@ const find_dropped_rows = async (
 export interface MergeSourceOptions {
   readonly sourceBranch: AiaoRxBranch;
   readonly targetBranchId: string;
-  /** 逐条合并途中的每一步都要写得进去，压缩合并只看最后的样子 */
-  readonly strategy: MergeStrategy;
   /** 只留落在目标那套表里的，见 `table_set_scope` */
   readonly inTableSet: ChangeInTableSet;
 }
@@ -179,29 +182,11 @@ export interface MergeSourceOptions {
  */
 export const read_merge_source = async (
   readers: MergeReaders,
-  { sourceBranch, targetBranchId, strategy, inTableSet }: MergeSourceOptions
+  { sourceBranch, targetBranchId, inTableSet }: MergeSourceOptions
 ): Promise<MergeSource> => {
   const changes = await find_source_changes(readers.changeRepository, sourceBranch, inTableSet);
-  if (changes.length === 0) return { restored: [], changes };
+  const asIs: MergeSource = { restored: [], changes, left: { changes: [], fields: new Map() } };
+  if (changes.length === 0) return asIs;
   const dropped = await find_dropped_rows(readers, sourceBranch.id, targetBranchId);
-  if (dropped.size === 0) return { restored: [], changes };
-
-  const { updates, inserts } = get_switch_version_actions(changes, true);
-  const written =
-    strategy === 'normal' ?
-      changes.map(change => ({ key: getAiaoRxChangeKey(change), patch: change.patch }))
-    : [...updates, ...inserts].map(([key, { patch }]) => ({ key, patch }));
-  const needed = new Set([
-    ...updates.keys(),
-    ...written.flatMap(({ key, patch }) => referencesOf(key, patch as Patch | null, readers))
-  ]);
-  const restored: AiaoRxChange[] = [];
-  // Set 一边遍历一边追加，上级的上级也找全
-  for (const key of needed) {
-    const row = dropped.get(key);
-    if (!row || !inTableSet(row.namespace, row.entity)) continue;
-    restored.push(row);
-    for (const parent of referencesOf(key, row.patch as Patch, readers)) needed.add(parent);
-  }
-  return { restored, changes };
+  return dropped.size === 0 ? asIs : place_rows(readers, changes, dropped, inTableSet);
 };

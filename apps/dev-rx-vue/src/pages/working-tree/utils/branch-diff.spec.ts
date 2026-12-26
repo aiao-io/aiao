@@ -68,6 +68,9 @@ describe('conflictText', () => {
     );
     expect(conflictText({ kind: 'update_deleted' }, 'main')).toBe("main doesn't have it, so these changes are dropped");
     expect(conflictText({ kind: 'revive_deleted' }, 'main')).toBe('main deleted it; merging brings it back');
+    expect(conflictText({ kind: 'missing_parent', fields: ['folderId'] }, 'main')).toBe(
+      "Not merged: main doesn't have the record that folderId points to"
+    );
   });
 });
 
@@ -104,6 +107,16 @@ describe('mergePreviewSummary', () => {
 
   it('merged 为 0：没有可合并的', () => {
     expect(mergePreviewSummary(preview(0, []))).toBe('Nothing to merge from feature.');
+  });
+
+  it('缺上级不合的另起一句，不算撞上目标分支的改动', () => {
+    const left = entry({ kind: 'missing_parent', fields: ['folderId'] });
+    expect(mergePreviewSummary(preview(1, [left, entry(null)]))).toBe(
+      'Merges 1 change from feature into main. 1 entity is not merged: a parent record is missing.'
+    );
+    expect(mergePreviewSummary(preview(0, [left, left]))).toBe(
+      'Nothing to merge from feature. 2 entities are not merged: a parent record is missing.'
+    );
   });
 });
 

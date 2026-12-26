@@ -183,7 +183,7 @@ const merged = await rx.versionManager.mergeBranch('feature-1', { deleteSource: 
 if (!merged.sourceDeleted) console.warn('合并已落库，但删源分支没做成', merged.sourceDeleteError);
 ```
 
-合并有变更时会**清空 undo/redo 历史**——合并本身不可逆。`deleteSource` 的删除是合并落库之后的收尾动作，失败不回滚合并、也不抛错，只在 `sourceDeleted` / `sourceDeleteError` 上如实报告。
+合并有变更时会**清空 undo/redo 历史**——合并本身不可逆。`deleteSource` 的删除是合并落库之后的收尾动作，失败不回滚合并、也不抛错，只在 `sourceDeleted` / `sourceDeleteError` 上如实报告。有行因为缺上级没有合进来时（见下文 `missing_parent`），源分支不删。
 
 ## 对比与合并预览
 
@@ -207,14 +207,17 @@ for (const entry of preview.entries) {
 - `compareBranches(from, to)`：只在 `to` 上有的实体是 `INSERT`（`patch` 为整行），只在 `from` 上有的是 `DELETE`（`inversePatch` 为整行），两边都有且业务字段不同的是 `UPDATE`（两侧各取自己的值）。同一条分支返回空条目，分支不存在时与 `mergeBranch()` 报同一句错。挂在可写检出位上只列那套表的成员，与 `previewMerge()` 同一口径。
 - `previewMerge(source, options?)`：条目按所选策略汇总合并会落的操作；`patch` 是合并会写入的值，`inversePatch` 是当前分支现在的值。压缩策略滤掉源分支的先建后删；逐条策略在目标存在同主键记录时列出删除，两种策略的终态可能不同。目标当前也不存在的幽灵实体不出条目。`merged` 在压缩策略下是净操作数，在逐条策略下是源分支变更条数，仍包含未列成条目的幽灵操作。
 
-合并是单向覆盖。预览把撞上当前分支分叉以来改动的条目标出来（`conflict`）：
+合并是单向覆盖。预览把撞上当前分支分叉以来改动的、缺上级合不进来的条目标出来（`conflict`）：
 
-| `conflict.kind`  | 情形                                                       | 合并之后                        |
-| ---------------- | ---------------------------------------------------------- | ------------------------------- |
-| `overwrite`      | 源要写的字段，当前分支分叉以来改成了别的值                 | `fields` 里的字段被源的值盖掉   |
-| `delete_edited`  | 源删了它，当前分支分叉以来改过它                           | `fields` 里的改动随实体一起删掉 |
-| `update_deleted` | 源改了它，当前分支里没有这一行（分叉以来删了，或从没有过） | 这次更新落空，源的改动不会出现  |
-| `revive_deleted` | 源删后重建了它，当前分支分叉以来删了它                     | 它被重新建出来                  |
+| `conflict.kind`  | 情形                                                       | 合并之后                          |
+| ---------------- | ---------------------------------------------------------- | --------------------------------- |
+| `overwrite`      | 源要写的字段，当前分支分叉以来改成了别的值                 | `fields` 里的字段被源的值盖掉     |
+| `delete_edited`  | 源删了它，当前分支分叉以来改过它                           | `fields` 里的改动随实体一起删掉   |
+| `update_deleted` | 源改了它，当前分支里没有这一行（分叉以来删了，或从没有过） | 这次更新落空，源的改动不会出现    |
+| `revive_deleted` | 源删后重建了它，当前分支分叉以来删了它                     | 它被重新建出来                    |
+| `missing_parent` | 它引用的上级当前分支里没有，合并也带不过去                 | 它不合，`merged` 不数它，其余照常 |
+
+`missing_parent` 只在合并牵涉到推送被拒、当前分支上已经退掉的行时才有，`fields` 是引用不到上级的字段。别的合并缺上级时，整次合并由外键约束拦下。
 
 只看业务字段：`remoteId`、`createdAt`、`updatedAt` 这类簿记字段（`ENTITY_BOOKKEEPING_FIELDS`）不算差异，也不算覆盖。补丁不解码，取值原样来自变更日志，加密字段保持密文。
 

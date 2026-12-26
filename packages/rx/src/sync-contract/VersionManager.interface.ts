@@ -718,13 +718,14 @@ export interface MergeBranchResult {
   sourceDeleted: boolean;
 
   /**
-   * 删除源分支时的错误（仅当 `deleteSource: true` 且删除报错时存在）
+   * 没有删掉源分支的原因，或删除时的错误（仅当 `deleteSource: true` 时存在）
    *
    * @remarks
    * 删源分支是合并落库之后的收尾动作，失败不会让合并回滚，也不会让 `mergeBranch()` 抛错 ——
    * 否则调用方会以为没合并而重试，normal 策略下就是二次合并。
    * 合并成果照常由 `merged` 反映，这里只如实报告收尾没做成及其原因。
    * 删没删成看 `sourceDeleted`：已经删掉、只是没写进持久存储时它是 `true`，这里同时带着那个错误。
+   * 有行因为缺上级没有合进来时不删源分支：那几行只剩源分支上有，见 `previewMerge()` 的 `missing_parent`。
    */
   sourceDeleteError?: Error;
 }

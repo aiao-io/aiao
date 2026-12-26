@@ -13,6 +13,7 @@ import {
   type TransactionExecutor
 } from '@aiao/rx';
 import { VersionManager } from './VersionManager.js';
+import { merge_readers } from './merge-placement.js';
 import { read_merge_source } from './merge-source.js';
 import { remove_branch } from './remove-branch.js';
 import { get_switch_version_actions } from './switch-branch-actions.js';
@@ -110,8 +111,9 @@ const perChangeActionsOf = (
  * - `normal`：逐条应用源分支变更，每条变更在目标分支产生独立的变更记录，不过滤幽灵操作
  *
  * 推送被拒、目标上已经退掉的新行，源分支还写着它、或者往它下面放了东西时，两种策略都先把它整行带过去，见 `merge-source.ts`。
+ * 上级已经不在、带不过去的那几行不合，其余照常，见 `merge-placement.ts`。
  *
- * 合并后可选删除源分支。
+ * 合并后可选删除源分支；有行没合进来时不删，那几行只剩源分支上有。
  *
  * @param version - VersionManager 实例
  * @param sourceBranchId - 源分支 ID
@@ -173,14 +175,15 @@ export const merge_branch = async (
   }
 
   // 源分支从 fromChangeId 之后的所有有效变更，连同要一起带过去的行
-  const { restored, changes: sourceChanges } = await read_merge_source(
-    {
-      branchRepository,
-      changeRepository,
-      findMetadata: (entity, namespace) => version.rx.schemaManager.getEntityMetadata(entity, namespace)
-    },
-    { sourceBranch, targetBranchId: currentBranchId, strategy, inTableSet }
-  );
+  const {
+    restored,
+    changes: sourceChanges,
+    left
+  } = await read_merge_source(merge_readers(version.rx, { branchRepository, changeRepository, adapter }), {
+    sourceBranch,
+    targetBranchId: currentBranchId,
+    inTableSet
+  });
 
   /**
    * 删源分支：合并落库之后的收尾动作。
@@ -190,6 +193,10 @@ export const merge_branch = async (
    */
   const doDeleteSource = async (): Promise<{ deleted: boolean; error?: Error }> => {
     if (!deleteSource) return { deleted: false };
+    if (left.fields.size > 0) {
+      const message = `Branch '${sourceBranchId}' was kept: ${left.fields.size} row(s) were not merged, their parent is missing`;
+      return { deleted: false, error: new AiaoRxError(message) };
+    }
     try {
       await remove_branch(version, sourceBranchId);
       return { deleted: true };

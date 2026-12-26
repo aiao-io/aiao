@@ -15,7 +15,7 @@ const mergeInto = async (
   target: string,
   strategy: 'squash' | 'normal'
 ): Promise<{ merged: number; rows: Record<string, MemoryRow>; writes: string[][] }> => {
-  const readers = history.readers();
+  const readers = history.readers(target);
   const rows = history.stateOf(target);
   const writes: string[][] = [];
   const idOf = (key: string): string => String(parseAiaoRxChangeKey(key)[2]);
@@ -38,16 +38,22 @@ const mergeInto = async (
   } as unknown as TransactionExecutor;
   const adapter = {
     tableSet: WorktreeTableSet.MAIN,
+    getRepository: () => ({
+      find: async ({ where }: { where: { rules: [{ value: string[] }] } }) =>
+        where.rules[0].value.filter(id => rows.has(id)).map(id => ({ id }))
+    }),
     transaction: (run: (executor: TransactionExecutor) => Promise<unknown>) => run(executor)
   };
   const version = {
     getLocalRepositories: async () => ({ ...readers, adapter }),
-    rx: { schemaManager: { getEntityMetadata: readers.findMetadata } }
+    rx: { schemaManager: { getEntityMetadata: readers.findMetadata, getEntityType: () => null } }
   } as unknown as VersionManager;
   const preview = await preview_merge(readers, source, target, { strategy });
   const { merged } = await merge_branch(version, source, target, { strategy });
   expect(preview.merged, '预览与合并的条数').toBe(merged);
-  const inserted = preview.entries.filter(({ operation }) => operation === 'INSERT');
+  const inserted = preview.entries.filter(
+    ({ operation, conflict }) => operation === 'INSERT' && conflict?.kind !== 'missing_parent'
+  );
   for (const { entityId, patch } of inserted) expect(rows.get(String(entityId)), '预览的整行').toEqual(patch);
   return { merged, rows: Object.fromEntries(rows), writes };
 };
@@ -145,6 +151,78 @@ describe.each(['squash', 'normal'] as const)('被拒之后合并（%s）', strat
     history.reject(refused);
     history.delete('main', 'x');
     expect((await mergeInto(history, 'work', 'main', strategy)).rows).toEqual({});
+  });
+
+  it('源分支上也退掉了：不带，也不数它的改动', async () => {
+    const history = new MemoryBranchHistory();
+    const refused = history.insert('main', 'x', { title: 'X', note: null });
+    history.branch('work', 'main');
+    history.update('work', 'x', { note: '写过' });
+    history.insert('work', 'w', { title: 'W' });
+    history.reject(refused);
+    for (const id of ['main', 'work']) history.undoRefused(id, 'DELETE', 'x');
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows).toEqual({ w: { title: 'W' } });
+    expect(merged).toBe(1);
+  });
+
+  it('远端收下的改动后来被退回时盖掉：新建的取现在的值，修改的不再写那个字段', async () => {
+    const history = new MemoryBranchHistory();
+    history.insert('main', 'a', { title: '旧', note: null });
+    history.branch('work', 'main');
+    history.update('work', 'a', { title: '收下的', note: '收下的' });
+    history.update('work', 'a', { title: '只写了标题' });
+    history.insert('work', 'b', { title: '收下的', note: null });
+    for (const id of ['a', 'b']) {
+      history.reject(history.update('work', id, { title: '被拒' }));
+      history.undoRefused('work', 'UPDATE', id, { title: '别人改的' });
+    }
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows).toEqual({ a: { title: '旧', note: '收下的' }, b: { title: '别人改的', note: null } });
+    expect(merged).toBe(2);
+  });
+
+  it('源分支上退回之后又成了原来收下的值：那一次照搬', async () => {
+    const history = new MemoryBranchHistory();
+    history.insert('main', 'a', { title: '旧' });
+    history.branch('work', 'main');
+    history.update('work', 'a', { title: '收下的' });
+    history.reject(history.update('work', 'a', { title: '被拒' }));
+    history.undoRefused('work', 'UPDATE', 'a', { title: '收下的' });
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows).toEqual({ a: { title: '收下的' } });
+    expect(merged).toBe(1);
+  });
+
+  it('要带的行上级不在：它、挂在它下面的都不合，只为它们带的也不带', async () => {
+    const history = new MemoryBranchHistory();
+    const refused = [
+      history.insert('main', 'x', { title: 'X', parentId: '拉取时删掉了' }),
+      history.insert('main', 'n', { title: 'N' }),
+      history.insert('main', 'm', { title: 'M' })
+    ];
+    history.insert('main', 'kept', { title: 'K' });
+    history.branch('work', 'main');
+    history.insert('work', 'y', { title: 'Y', parentId: 'x' });
+    history.insert('work', 'z', { title: 'Z', parentId: 'y' });
+    history.update('work', 'n', { note: '写过', parentId: 'z' });
+    history.update('work', 'kept', { title: 'K2', parentId: 'n' });
+    history.insert('work', 'w', { title: 'W', parentId: 'm' });
+    for (const change of refused) history.reject(change);
+    for (const id of ['x', 'n', 'm']) history.undoRefused('main', 'DELETE', id);
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows).toEqual({ kept: { title: 'K' }, m: { title: 'M' }, w: { title: 'W', parentId: 'm' } });
+    expect(merged).toBe(2);
+    const { entries } = await preview_merge(history.readers(), 'work', 'main', { strategy });
+    const left = entries.filter(({ conflict }) => conflict?.kind === 'missing_parent');
+    expect(left.map(({ entityId, operation }) => `${String(entityId)} ${operation}`)).toEqual([
+      'kept UPDATE',
+      'n INSERT',
+      'x INSERT',
+      'y INSERT',
+      'z INSERT'
+    ]);
+    expect(left[0].conflict).toEqual({ kind: 'missing_parent', fields: ['parentId'] });
   });
 
   it('被拒而没退的改动还显示在源分支上：照搬', async () => {

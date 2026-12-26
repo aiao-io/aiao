@@ -5,7 +5,7 @@ import {
   getAiaoRxEntityIdentityKey,
   LOCAL_ONLY_REMOTE_ID
 } from '@aiao/rx';
-import type { MergeReaders } from '../../merge-source.js';
+import type { MergeReaders } from '../../merge-placement.js';
 
 /** 夹具里的实体都挂在这一个命名空间与实体名下。 */
 export const MEMORY_NAMESPACE = 'public';
@@ -34,7 +34,8 @@ interface MemoryChange {
 /** 夹具实体的元数据：`parentId` 指向同一张表里的上级 */
 const MEMORY_METADATA = {
   foreignKeyRelationMap: new Map([['parentId', { mappedEntity: MEMORY_ENTITY }]]),
-  foreignKeys: []
+  foreignKeys: [],
+  propertyMap: new Map()
 } as unknown as EntityMetadata;
 
 /** 夹具里一条分支行用到的字段。 */
@@ -212,10 +213,18 @@ export class MemoryBranchHistory {
     return state;
   }
 
-  /** 交给被测函数的只读仓库。 */
-  readers(): MergeReaders {
+  /**
+   * 交给被测函数的只读仓库。
+   *
+   * @param targetBranchId - 合并的目标分支：业务表里是它的数据
+   */
+  readers(targetBranchId = 'main'): MergeReaders {
     return {
       findMetadata: () => MEMORY_METADATA,
+      findPresent: async (_, ids) => {
+        const rows = this.stateOf(targetBranchId);
+        return new Set(ids.map(String).filter(id => rows.has(id)));
+      },
       branchRepository: {
         find: async options =>
           query(this.#branches, { ...options, limit: options.limit ?? 100 } as unknown as QueryOptions).map(row => ({
