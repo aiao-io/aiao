@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-p2p",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "LAN peer-to-peer sessions and large file sharing for AiaoRX.",
   "license": "MIT",
   "homepage": "https://docs.aiao.io/docs/plugins",

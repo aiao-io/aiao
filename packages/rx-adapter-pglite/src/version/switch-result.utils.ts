@@ -224,7 +224,7 @@ export const convertSwitchResultToSql = async (
 
     // PostgreSQL 使用 = ANY($1) 语法，支持参数化数组
     const ids = Array.from(idSet);
-    const deleteSql = `DELETE FROM ${tableName} WHERE ${primaryKeyInArraySql(metadata)} RETURNING *;`;
+    const deleteSql = `DELETE FROM ${tableName} WHERE ${primaryKeyInArraySql(metadata)};`;
 
     result.deletes.push({
       metadata,

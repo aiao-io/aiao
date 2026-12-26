@@ -754,6 +754,9 @@ jobs:
         with:
           # Supabase lane 要拉 Docker 镜像，其余 lane 没必要开删除开关。
           free-disk: ${{ matrix.supabase }}
+      # 真客户端的升级用例（rx-adapter-electron）从已发布的脚本起步：从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
       - uses: ./.github/actions/nx-cache-restore
       - uses: ./.github/actions/playwright-chromium
 
@@ -1256,8 +1259,24 @@ jobs:
           if [ -n "$EXCLUDE_DEPS" ]; then
             args+=("$EXCLUDE_DEPS")
           fi
+          # 演示应用的端口写死（Angular 按 8200 切换数据库，不能换），一台 Mac 上装了几个 runner 时，
+          # 同一个应用要等另一个 runner 跑完。锁随进程结束自动放开，被取消的 job 不会留下死锁。
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            exec 9> "/tmp/aiao-e2e-$PROJECTS.lock"
+            lockf -t 3600 9
+          fi
           mkdir -p "$E2E_REPORT_DIR"
           pnpm "${args[@]}"
+
+      # 一台 Mac 上可以装几个 runner，同时各跑一片。用例默认占用 8306～8313，两片撞上会报
+      # `8306 is already used`（run 51961797819），所以按 runner 名字末尾的编号各用一组；没有编号的用默认那组。
+      - name: Give this runner its own admin E2E ports (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && matrix.playwrightProject != '' }}
+        run: |
+          number="${RUNNER_NAME##*-}"
+          if [[ "$number" =~ ^[1-9][0-9]?$ ]]; then
+            echo "ADMIN_E2E_PORT_BASE=$((8306 + number * 20))" >> "$GITHUB_ENV"
+          fi
 
       - name: Run admin fullstack E2E shard
         if: matrix.playwrightProject != ''

@@ -96,7 +96,7 @@ describe('execute_switch_actions', () => {
     };
     const switchAction = {
       target,
-      deletes: [{ ...itemBase, ids: new Set(['one', 'two']) }],
+      deletes: [{ ...itemBase, ids: new Set(['one', 'two']), selectStatements: [{ sql: 'SELECT gone', params: [] }] }],
       inserts: [],
       updates: [updateItem]
     } as unknown as SwitchVersionSqlResult;
@@ -104,6 +104,7 @@ describe('execute_switch_actions', () => {
     await execute_switch_actions(adapter, switchAction);
 
     expect(calls).toEqual([
+      { sql: 'SELECT gone', params: [] },
       { sql: 'WRITE one ?', params: ['one'] },
       { sql: 'WRITE two ?', params: ['two'] },
       { sql: 'WRITE one ?', params: ['one'] },
@@ -265,7 +266,10 @@ describe('execute_switch_actions', () => {
           ids: new Set([id]),
           statements: [],
           sql: '',
-          changes: new Map([[id, { patch: null, inversePatch: { title: 'deleted' } }]])
+          changes: new Map([[id, { patch: null, inversePatch: { title: 'deleted' } }]]),
+          successResults: successResult('SELECT delete', 0, [
+            { columns: ['id', 'title', 'completed'], rows: [[id, 'stored delete', 0]] }
+          ])
         }
       ],
       inserts: [
@@ -297,14 +301,66 @@ describe('execute_switch_actions', () => {
     await dispatch_switch_events(adapter, switchAction);
 
     expect(dispatched).toHaveLength(3);
-    expect((dispatched[0] as { entities: Array<{ inversePatch: object }> }).entities[0]?.inversePatch).toEqual({
-      title: 'deleted'
+    // 删除用删之前库里的那一行，不用历史里的前像
+    expect((dispatched[0] as { entities: Array<{ inversePatch: object }> }).entities[0]).toMatchObject({
+      id,
+      inversePatch: { id, title: 'stored delete', completed: false }
     });
     expect((dispatched[1] as { entities: Array<{ patch: object }> }).entities[0]?.patch).toEqual({
       title: 'inserted'
     });
     expect((dispatched[2] as { entities: Array<{ patch: object }> }).entities[0]?.patch).toEqual({
       title: 'updated'
+    });
+  });
+
+  describe('删除事件只认删之前库里有的行', () => {
+    const dispatchRemoval = async (item: Record<string, unknown>) => {
+      const dispatched: Array<{ entities: Array<Record<string, unknown>> }> = [];
+      const adapter = {
+        tableSet: WorktreeTableSet.MAIN,
+        encryptionContext: { keyring: null, namespace: 'removal-review' },
+        rx: {
+          config: rx.config,
+          entityManager: rx.entityManager,
+          dispatchEvent: (event: never) => dispatched.push(event)
+        }
+      } as unknown as AiaoRxAdapterSqliteBase;
+      const removal = { metadata: getEntityMetadata(Todo), statements: [], ...item };
+      await dispatch_switch_events(adapter, {
+        target,
+        deletes: [removal],
+        inserts: [],
+        updates: []
+      } as unknown as SwitchVersionSqlResult);
+      return dispatched.flatMap(({ entities }) => entities.map(({ id, inversePatch }) => [id, inversePatch]));
+    };
+    const listed = { patch: null, inversePatch: { title: '历史里的' } };
+    const stored = (rows: SQLiteCompatibleType[][], columns = ['id', 'title']) =>
+      successResult('SELECT', 0, [{ columns, rows }]);
+
+    it('清单里有、库里没有的行不发事件，一行都没有时整个不发', async () => {
+      const ids = new Set(['gone', 'here']);
+      const changes = new Map([...ids].map(id => [id, listed]));
+      expect(await dispatchRemoval({ ids, changes, successResults: stored([['here', '库里的']]) })).toEqual([
+        ['here', { id: 'here', title: '库里的' }]
+      ]);
+      expect(await dispatchRemoval({ ids, changes, successResults: stored([]) })).toEqual([]);
+    });
+
+    it('清单里的 id 是字符串、库里是整数（远端日志就是这样）：事件带库里的 id', async () => {
+      const changes = new Map([['42', listed]]);
+      expect(
+        await dispatchRemoval({ ids: new Set(['42']), changes, successResults: stored([[42, '库里的']]) })
+      ).toEqual([[42, { id: 42, title: '库里的' }]]);
+    });
+
+    it('没读过库，或读到的行认不出主键：照常报错', async () => {
+      const item = { ids: new Set(['here']), changes: new Map([['here', listed]]) };
+      await expect(dispatchRemoval(item)).rejects.toThrow(/has not been executed/);
+      await expect(dispatchRemoval({ ...item, successResults: stored([['库里的']], ['title']) })).rejects.toThrow(
+        /Missing DELETE inverse patch/
+      );
     });
   });
 
@@ -426,7 +482,7 @@ describe('execute_switch_actions', () => {
     expect(calls.some(sql => sql.includes('UPDATE "rx$rx_branch"'))).toBe(false);
   });
 
-  it('派发删除、创建和更新事件时覆盖缺失 change 与缺失 SELECT 结果', async () => {
+  it('派发事件时覆盖缺失 change 与缺失 SELECT 结果：删除不看 change，创建和更新退回库里的行', async () => {
     const metadata = getEntityMetadata(Todo);
     const dispatched: unknown[] = [];
     const adapter = {
@@ -447,7 +503,16 @@ describe('execute_switch_actions', () => {
           ids: new Set(['delete-with-change', 'delete-without-change']),
           statements: [],
           sql: '',
-          changes: new Map([['delete-with-change', { patch: null, inversePatch: { title: 'restored title' } }]])
+          changes: new Map([['delete-with-change', { patch: null, inversePatch: { title: 'listed title' } }]]),
+          successResults: successResult('SELECT deletes', 0, [
+            {
+              columns: ['id', 'title'],
+              rows: [
+                ['delete-with-change', 'stored title'],
+                ['delete-without-change', 'another title']
+              ]
+            }
+          ])
         }
       ],
       inserts: [
@@ -493,7 +558,7 @@ describe('execute_switch_actions', () => {
     const deleteEvent = dispatched[0] as {
       entities: Array<{ inversePatch: Record<string, unknown> }>;
     };
-    expect(deleteEvent.entities.map(entity => entity.inversePatch)).toEqual([{ title: 'restored title' }, {}]);
+    expect(deleteEvent.entities.map(entity => entity.inversePatch['title'])).toEqual(['stored title', 'another title']);
     const insertEvent = dispatched[1] as {
       entities: Array<{ patch: Record<string, unknown> }>;
     };

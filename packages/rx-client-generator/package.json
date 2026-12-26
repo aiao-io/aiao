@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-client-generator",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Type-safe client and repository generator for AiaoRX models.",
   "homepage": "https://docs.aiao.io/docs/client-generator",
   "bugs": {

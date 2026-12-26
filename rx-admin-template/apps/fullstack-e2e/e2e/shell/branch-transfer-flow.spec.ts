@@ -23,7 +23,7 @@ import {
 import { chooseItem, itemValues, selectTrigger } from '../support/ui-sdk.js';
 
 /**
- * 分支移交的收尾用例（ADMIN-US-254 AC#4、AC#6、AC#13）：按 D-30 本轮只在 React 的中文与英文两个项目上验收。testid 同
+ * 分支移交的收尾用例（ADMIN-US-254 AC#4、AC#6、AC#13），三端的中文与英文项目各跑一遍。testid 同
  * `team-branches.spec.ts`，另有「我的分支」行上的 `branch-row-transferred-from`（移交自谁）与 `branch-row-unfetched`（此设备还没有它）。
  */
 
@@ -80,7 +80,7 @@ async function confirmTransfer(page: Page, toId: string) {
 }
 
 test(
-  '移交之前与之后：乙接收之前甲仍可推送，甲的行标待乙接收，乙的团队分支行标待你接收；乙在分支页接收后，P 进乙的「我的分支」写明移交自甲、标未取回；乙在自己的设备上切到 P（先取回云端版本）、编辑并推送成功，之后不再标未取回（AC#4 收尾，按 D-30 只在 React 上验收）',
+  '移交之前与之后：乙接收之前甲仍可推送，甲的行标待乙接收，乙的团队分支行标待你接收；乙在分支页接收后，P 进乙的「我的分支」写明移交自甲、标未取回；乙在自己的设备上切到 P（先取回云端版本）、编辑并推送成功，之后不再标未取回（AC#4 收尾）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.setTimeout(300_000);
@@ -149,7 +149,7 @@ test(
 );
 
 test(
-  '管理员替成员移交：丙把乙的 P 移交给甲，甲接收后成为所有者，乙与丙各收到一条通知；丙再把 P 移交给自己，不经接收立即生效，甲收到一条通知；审计里两次发起、一次接收（AC#6，按 D-30 只在 React 上验收）',
+  '管理员替成员移交：丙把乙的 P 移交给甲，甲接收后成为所有者，乙与丙各收到一条通知；丙再把 P 移交给自己，不经接收立即生效，甲收到一条通知；审计里两次发起、一次接收（AC#6）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.setTimeout(300_000);
@@ -213,7 +213,7 @@ test(
 );
 
 test(
-  '已归档的分支照常移交：甲把已归档的 S 移交给乙，乙接收后 S 仍是已归档，出现在乙的「已归档」分区、只读；乙恢复后它回到乙的「我的分支」（AC#13，按 D-30 只在 React 上验收）',
+  '已归档的分支照常移交：甲把已归档的 S 移交给乙，乙接收后 S 仍是已归档，出现在乙的「已归档」分区、只读；乙恢复后它回到乙的「我的分支」（AC#13）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.setTimeout(240_000);

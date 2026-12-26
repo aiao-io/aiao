@@ -200,6 +200,6 @@ computedProperties: [
 ## 建议
 
 - 单字段唯一直接用 `unique: true`
-- 需要兼容旧库列名时使用 `columnName`
+- 本地库要兼容旧列名时使用 `columnName`；它不改 Supabase 远端的列名，那边的列名就是属性名，见[声明业务表分区](../adapters/supabase.md#声明业务表分区)
 - 动态结构优先区分 `keyValue` 和 `json`，不要混用
 - 需要排序的字段再开启 `sortable`

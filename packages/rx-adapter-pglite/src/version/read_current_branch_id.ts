@@ -151,7 +151,7 @@ async function readActiveBranchId(tx: PGliteRowReader, tableSet: WorktreeTableSe
  *
  * 反过来，读得到就**必须**用：PG 侧没有 sqlite 那样的每事务自愈
  * （`AiaoRxAdapterSqliteBase.#run_transaction` 每开一次默认事务都重挂一遍），
- * 触发器只在建表 / `switch_branch` / 系统迁移三处重建。一张在 `feature` 上补建出来的表若把
+ * 触发器只在建表、完整引导收尾、`switch_branch`、`withTriggersDisabled` 与系统迁移时重建。一张在 `feature` 上补建出来的表若把
  * 触发器钉在根分支，它的变更会一直记在根分支名下直到下一次切分支，而那批已经记错的行不会被追回。
  */
 export async function readBranchIdForNewTables(tx: PGliteRowReader): Promise<string> {

@@ -390,7 +390,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 
 本机判定与服务端裁决要说同一件事，三处要对齐：
 
-1. **作用域键一致**：实体的 `access.scope`（`property: 'tenantId', prefix: 'tenant:'`）拼出的键，与写策略里的 `'tenant:' || tenant_id`、`rx_caller_grants()` 返回的 `scope` 是同一个字符串；整库一个作用域时是实例的 `access.scope`。
+1. **作用域键一致**：实体的 `access.scope`（`property: 'tenantId', prefix: 'tenant:'`）拼出的键，与写策略里的 `'tenant:' || "tenantId"`、`rx_caller_grants()` 返回的 `scope` 是同一个字符串；整库一个作用域时是实例的 `access.scope`。
 2. **所需权限一致**：规则的 `requires: 'edit'` 与写策略判的权限相同（Supabase 参考实现：`= ANY((SELECT public.rx_caller_scopes('edit'))::text[])`）。
 3. **同一份授权**：快照来自 `rx_caller_grants()`，写策略经 `rx_caller_scopes()` 读的也是它，成员表改了，下一次请求两边一起变。
 

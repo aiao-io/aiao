@@ -9,6 +9,7 @@ import { modal } from './elements.js';
 import { firstSaveHint } from './hints.js';
 import { createInvitationLink } from './invitation-link.js';
 import { mountCollaboration, type CollaborationOptions, type SpaceRouteState } from './mount.js';
+import { press } from './press.testing.js';
 import { schemaTabChannelName } from './schema-gate.js';
 import type { AuthSession } from './session.js';
 import { pickWorkbench, sameSpace, spaceRouteOf } from './space-directory.js';
@@ -1866,6 +1867,19 @@ describe('打字期间的重绘', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('团队访问已撤销');
   });
+  it('打字时筛选自己的重绘抢在变化的通知之前：通知到了照常重绘，后读到的内容不等焦点离开', async () => {
+    h.state.sharedInput = true;
+    const { controller, host, route } = setup(member, '/invite');
+    await settle();
+    host.querySelector<HTMLInputElement>('input[aria-label="邀请邮箱"]')!.focus();
+    const snapshot = controller.snapshot as { revision?: number };
+    controller.snapshot = { ...snapshot, revision: (snapshot.revision ?? 0) + 1 };
+    route.go('/invite');
+    host.querySelector<HTMLInputElement>('input[aria-label="邀请邮箱"]')!.focus();
+    controller.notify('随后读到的', 'error');
+    controller.changed();
+    expect(host.textContent).toContain('随后读到的');
+  });
   it('失焦由点击引起时等点击落定再补重绘，不换掉正被点击的按钮', async () => {
     vi.useFakeTimers();
     h.state.sharedInput = true;
@@ -1941,6 +1955,326 @@ describe('打字期间的重绘', () => {
       expect(page.host.querySelector('ui-select-label')?.textContent, part).toBe(labels[index]);
       expect(document.activeElement, part).toBe(trigger());
     }
+  });
+});
+
+describe('指针按着时的重绘（按下与松开之间换掉按钮，浏览器就不派发点击）', () => {
+  /** 在 `target` 上派发一个指针事件；不写时是左键。 */
+  const pointer = (target: EventTarget, type: string, init: PointerEventInit = {}) =>
+    target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, ...(init as object) }) as unknown as Event);
+  /** 停在变更请求详情页，画出「合并到主干」；`draws` 数此后画了几次，`clicks` 数按钮收到几次点击。 */
+  async function onMergeButton() {
+    h.state.controls = true;
+    const page = await inPullRequest();
+    // 离线外壳缓存完成时会再重绘一次：等它过去再数
+    await vi.waitFor(() => expect(page.host.dataset['offlineReady']).toBe('true'));
+    page.controller.changed();
+    await settle();
+    const q = (testid: string) => page.host.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+    const merge = q('pr-merge')!;
+    const clicks = vi.fn();
+    merge.addEventListener('click', clicks);
+    const draws = vi.spyOn(page.prs, 'view');
+    /** 广播或刷新采纳了新修订，附一句提示。 */
+    const publish = (message: string) => {
+      const snapshot = page.controller.snapshot as { revision?: number };
+      page.controller.snapshot = { ...snapshot, revision: (snapshot.revision ?? 0) + 1 };
+      page.controller.notify(message, 'error');
+      page.controller.changed();
+    };
+    return { ...page, q, merge, clicks, draws, publish };
+  }
+
+  it('按着「合并到主干」时来了几次新修订：按钮不换、点击照常到达；松开后只画一次，画的是最新的', async () => {
+    const { host, q, merge, clicks, draws, publish } = await onMergeButton();
+    press(q, 'pr-merge', () => {
+      publish('第一次刷新');
+      publish('第二次刷新');
+      publish('第三次刷新');
+      expect(merge.isConnected).toBe(true);
+      expect(draws).not.toHaveBeenCalled();
+    });
+    expect(clicks).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('第三次刷新');
+    expect(host.textContent).not.toContain('第一次刷新');
+    expect(q('pr-merge')).not.toBe(merge);
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+  });
+  it('按着时只有同步状态变了（推送让 ↑N 归零）：同样推迟到松开再画一次', async () => {
+    const { q, merge, clicks, draws } = await onMergeButton();
+    const workbench = defaultSyncWorkbench();
+    const state = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(workbench), 'state')!.get!;
+    let unpushed = 2;
+    vi.spyOn(workbench, 'state', 'get').mockImplementation(() => ({
+      ...state.call(workbench),
+      branch: { id: 't1', unpushed } as never
+    }));
+    press(q, 'pr-merge', () => {
+      workbench.state.dismissHint('first-save');
+      unpushed = 0;
+      workbench.state.dismissHint('first-save');
+      expect(merge.isConnected).toBe(true);
+    });
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(draws).not.toHaveBeenCalled();
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+  });
+  it('按着时没有变化：松开不多画', async () => {
+    const { q, draws } = await onMergeButton();
+    press(q, 'pr-merge', () => undefined);
+    await settle();
+    expect(draws).not.toHaveBeenCalled();
+  });
+  it('右键不算按着：收到变化立即重绘', async () => {
+    const { host, merge, publish } = await onMergeButton();
+    pointer(merge, 'pointerdown', { button: 2 });
+    publish('右键菜单开着');
+    expect(host.textContent).toContain('右键菜单开着');
+  });
+  it('打完字用中键点链接（在新标签页打开）：同样等松开再补上重绘，按着的元素不换', async () => {
+    h.state.sharedInput = true;
+    const { controller, host } = setup(member, '/invite');
+    await settle();
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="邀请邮箱"]')!;
+    const target = [...host.querySelectorAll('button')].find(node => node.textContent === '发送邀请')!;
+    input.focus();
+    controller.notify('打字时的提示', 'error');
+    controller.changed();
+    pointer(target, 'pointerdown', { button: 1 });
+    input.blur();
+    await settle();
+    expect(target.isConnected).toBe(true);
+    pointer(target, 'pointerup', { button: 1 });
+    await settle();
+    expect(host.textContent).toContain('打字时的提示');
+  });
+  it('按着旧提示的关闭按钮时来了新提示：松开只关掉看见的那一条，新提示照常出现', async () => {
+    const { controller, host, publish } = await onMergeButton();
+    publish('旧提示');
+    const close = queryRequired(host, '[role="alert"] button, [role="status"] button');
+    pointer(close, 'pointerdown');
+    controller.notify('新提示', 'error');
+    controller.changed();
+    pointer(close, 'pointerup');
+    close.click();
+    await settle();
+    expect(host.textContent).not.toContain('旧提示');
+    expect(host.textContent).toContain('新提示');
+  });
+  it('按着「知道了」时位置又换到了另一条分支：松开之后写明新的那一条', async () => {
+    const { controller, host, q } = await onMergeButton();
+    controller.followed = '调价';
+    controller.changed();
+    press(q, 'space-notice-dismiss', () => {
+      controller.followed = '补货';
+      controller.changed();
+    });
+    await settle();
+    expect(host.textContent).toContain('另一个标签页已切换到分支：补货');
+    press(q, 'space-notice-dismiss', () => undefined);
+    await settle();
+    expect(q('space-notice')).toBeNull();
+  });
+  it.each<[string, (merge: HTMLElement) => void]>([
+    ['弹出系统菜单（macOS 上按住 Control 点左键）', merge => pointer(merge, 'contextmenu')],
+    ['切走窗口', () => window.dispatchEvent(new window.Event('blur'))],
+    ['指针被取消', merge => pointer(merge, 'pointercancel')],
+    ['在别处松开、回来时已没有键按着', merge => pointer(merge, 'pointermove', { buttons: 0 })]
+  ])('按下之后%s、收不到 pointerup：推迟的重绘补上，之后的变化立即重绘', async (_name, end) => {
+    const { host, merge, draws, publish } = await onMergeButton();
+    pointer(merge, 'pointerdown');
+    publish('按着时的变化');
+    pointer(merge, 'pointermove', { buttons: 1 });
+    await settle();
+    expect(draws).not.toHaveBeenCalled();
+    end(merge);
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('按着时的变化');
+    publish('之后的变化');
+    expect(host.textContent).toContain('之后的变化');
+  });
+  it('别的指针松开、移过或被取消不算松开', async () => {
+    const { merge, draws, publish } = await onMergeButton();
+    pointer(merge, 'pointerdown', { pointerId: 7 });
+    publish('按着时的变化');
+    pointer(document, 'pointermove', { pointerId: 1, buttons: 0 });
+    pointer(document, 'pointerup', { pointerId: 1 });
+    pointer(document, 'pointercancel', { pointerId: 1 });
+    await settle();
+    expect(draws).not.toHaveBeenCalled();
+    pointer(document, 'pointerup', { pointerId: 7 });
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+  });
+  it('松开之后、点击落定之前又按下（连点）：上一次松开的定时器作废，第二次松开才画', async () => {
+    const { merge, draws, publish } = await onMergeButton();
+    pointer(merge, 'pointerdown');
+    publish('按着时的变化');
+    pointer(merge, 'pointerup');
+    pointer(merge, 'pointerdown');
+    await settle();
+    expect(merge.isConnected).toBe(true);
+    expect(draws).not.toHaveBeenCalled();
+    pointer(merge, 'pointerup');
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+  });
+  it('按下时焦点落进输入框：推迟的那次带着新修订，松开后照常画出，不等焦点离开；修订没变的仍等焦点离开（协作:81）', async () => {
+    h.state.sharedInput = true;
+    const { controller, host } = setup(member, '/invite');
+    await settle();
+    const into = () => {
+      const input = host.querySelector<HTMLInputElement>('input[aria-label="邀请邮箱"]')!;
+      pointer(input, 'pointerdown');
+      input.focus();
+      return input;
+    };
+    const up = async () => {
+      pointer(document, 'pointerup');
+      await settle();
+    };
+    into();
+    const snapshot = controller.snapshot as { revision?: number };
+    controller.snapshot = { ...snapshot, revision: (snapshot.revision ?? 0) + 1 };
+    controller.notify('新修订', 'error');
+    controller.changed();
+    expect(host.textContent).not.toContain('新修订');
+    await up();
+    expect(host.textContent).toContain('新修订');
+    into();
+    controller.contentGeneration++;
+    controller.notify('新内容', 'error');
+    controller.changed();
+    expect(host.textContent).not.toContain('新内容');
+    await up();
+    expect(host.textContent).toContain('新内容');
+    const input = into();
+    controller.notify('只是提示', 'error');
+    controller.changed();
+    await up();
+    expect(host.textContent).not.toContain('只是提示');
+    input.blur();
+    await settle();
+    expect(host.textContent).toContain('只是提示');
+  });
+  it.each(['touch', 'pen'])(
+    '%s：点击在抬起之后另派一个任务（真实 Chromium 触屏实测，0 毫秒的定时器会先跑），等点击到了再画，点击落在按下的那个按钮上',
+    async pointerType => {
+      const { host, merge, clicks, draws, publish } = await onMergeButton();
+      pointer(merge, 'pointerdown', { pointerType });
+      publish('按着时的变化');
+      pointer(merge, 'pointerup', { pointerType });
+      await settle();
+      expect(merge.isConnected).toBe(true);
+      expect(draws).not.toHaveBeenCalled();
+      merge.click();
+      expect(clicks).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(draws).toHaveBeenCalledTimes(1);
+      expect(host.textContent).toContain('按着时的变化');
+    }
+  );
+  it('触屏抬起之后没有点击（划过一段才抬起）：等满一秒补上重绘', async () => {
+    const { merge, draws, publish } = await onMergeButton();
+    vi.useFakeTimers();
+    pointer(merge, 'pointerdown', { pointerType: 'touch' });
+    publish('按着时的变化');
+    pointer(merge, 'pointerup', { pointerType: 'touch' });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(draws).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(draws).toHaveBeenCalledTimes(1);
+  });
+  it('按着时别处派发的点击（脚本触发）不算松开', async () => {
+    const { merge, draws, publish } = await onMergeButton();
+    pointer(merge, 'pointerdown');
+    publish('按着时的变化');
+    document.body.click();
+    await settle();
+    expect(draws).not.toHaveBeenCalled();
+    expect(merge.isConnected).toBe(true);
+  });
+  it('命令还在执行时按进输入框：推迟的提示松开后照常画出，不等焦点离开（执行期间打字本来就不推迟）', async () => {
+    h.state.sharedInput = true;
+    const { controller, host, route } = setup(member, '/my-changes');
+    await settle();
+    let finish = () => undefined as void;
+    const work = myChangesPerform()(() => new Promise<void>(resolve => (finish = resolve)));
+    route.go('/invite');
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="邀请邮箱"]')!;
+    pointer(input, 'pointerdown');
+    input.focus();
+    controller.notify('执行期间的提示', 'error');
+    controller.changed();
+    expect(host.textContent).not.toContain('执行期间的提示');
+    pointer(input, 'pointerup');
+    await settle();
+    expect(host.textContent).toContain('执行期间的提示');
+    finish();
+    await work;
+  });
+  it.each<[string, (controller: FakeController) => void]>([
+    ['退出登录', controller => (controller.user = null)],
+    ['换了账号', controller => (controller.user = { id: 'bob', email: 'bob@example.test', verified: true })],
+    [
+      '失去访问权（被移出、在别的标签页退出）',
+      controller => {
+        controller.workspace = null;
+        controller.snapshot = null;
+        controller.workspaces = [];
+      }
+    ],
+    ['工作台的数据撤下了（正在重新载入）', controller => (controller.snapshot = null)]
+  ])('按着时%s：旧页面不再作数，立即画出，不等松开', async (_name, change) => {
+    const { controller, merge } = await onMergeButton();
+    pointer(merge, 'pointerdown');
+    change(controller);
+    controller.changed();
+    expect(merge.isConnected).toBe(false);
+  });
+  it('推迟的变化由点击自己的重绘画出之后：再来与数据无关的提示，照旧不打断正在打的字（协作:81）', async () => {
+    h.state.sharedInput = true;
+    const { controller, host, route } = setup(member, '/invite');
+    await settle();
+    pointer(host, 'pointerdown');
+    controller.contentGeneration++;
+    controller.notify('新内容', 'error');
+    controller.changed();
+    pointer(host, 'pointerup');
+    route.go('/invite');
+    await settle();
+    expect(host.textContent).toContain('新内容');
+    host.querySelector<HTMLInputElement>('input[aria-label="邀请邮箱"]')!.focus();
+    controller.notify('只是提示', 'error');
+    controller.changed();
+    expect(host.textContent).not.toContain('只是提示');
+  });
+  it('按着时来了遮罩：遮罩立即挡住，页面等松开再画', async () => {
+    const { controller, merge, draws } = await onMergeButton();
+    pointer(merge, 'pointerdown');
+    controller.gate = { reason: 'busy', operation: 'pull', remote: true, startedAt: Date.now() };
+    controller.changed();
+    expect(document.querySelector('[data-testid="space-gate"]')).not.toBeNull();
+    expect(draws).not.toHaveBeenCalled();
+    pointer(document, 'pointerup');
+    await settle();
+    expect(draws).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('[data-testid="space-gate"]')).toHaveLength(1);
+  });
+  it('松开之后、点击落定之前卸载：不再画', async () => {
+    const { host, dispose, merge, draws, publish } = await onMergeButton();
+    pointer(merge, 'pointerdown');
+    publish('按着时的变化');
+    pointer(merge, 'pointerup');
+    dispose();
+    await settle();
+    expect(draws).not.toHaveBeenCalled();
+    expect(host.childElementCount).toBe(0);
   });
 });
 

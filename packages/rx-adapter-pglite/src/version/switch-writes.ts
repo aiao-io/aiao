@@ -112,6 +112,22 @@ const runStep = async (sink: AiaoRxAdapterPGlite, { metadata, item, statement, r
   }
 };
 
+/**
+ * 读出要删的行：删除事件只发给库里真有的行，并带上它们删之前的样子（见 `dispatch_switch_events`）。
+ *
+ * 在这一批落库之前读，不用 `DELETE … RETURNING`：同一批里父行先删、子行被级联带走时，轮到子行那条 `DELETE` 已经读不回它，
+ * 和本来就没有这一行分不开。
+ */
+const readRemovedRows = (
+  sink: AiaoRxAdapterPGlite,
+  { metadata, ids }: SwitchVersionSqlItem,
+  { tableSet }: SwitchWriteTarget
+): Promise<Results<Record<string, unknown>>> =>
+  sink.query<Record<string, unknown>>(
+    `SELECT * FROM ${getTableNameByMetadata(metadata, tableSet)} WHERE ${primaryKeyInArraySql(metadata)};`,
+    [[...ids]]
+  );
+
 /** 读出要拆的索引；库里没有的不列，没有就无从拆起 */
 const readLiftedIndexes = async (
   sink: AiaoRxAdapterPGlite,
@@ -188,12 +204,12 @@ const withIndexesLifted = async (
  * 执行重放里的删除、插入与更新，并回填各项的结果；插入与更新的违约归一后上抛。
  *
  * @param sink - 当前事务的门面
- * @param removals - 按原次序排列的删除项；`successResults` 就地写回
+ * @param removals - 按原次序排列的删除项；`successResults` 就地写回这一批落库之前库里有的那几行
  * @param items - 按原次序排列的插入项与更新项；`successResults` 就地写回
  * @param target - 写到哪一套表上、库里还有哪些实体
  *
  * @remarks
- * 没有先后要求时，先删除、再逐条照原次序写入，每一项删除仍是一条语句。为此按主键多读一两次：
+ * 没有先后要求时，先删除、再逐条照原次序写入，每一项删除仍是一条语句。为排次序按主键多读一两次：
  * 有唯一约束的实体读一次；这一批删了父行、又改了子行的外键时，再读子行原来挂在谁下面。
  */
 export const applySwitchWrites = async (
@@ -202,7 +218,8 @@ export const applySwitchWrites = async (
   items: readonly SwitchVersionSqlItem[],
   target: SwitchWriteTarget
 ): Promise<void> => {
-  for (const item of [...removals, ...items]) item.successResults = { rows: [], affectedRows: 0, fields: [] };
+  for (const removal of removals) removal.successResults = await readRemovedRows(sink, removal, target);
+  for (const item of items) item.successResults = { rows: [], affectedRows: 0, fields: [] };
   const { order, lifted } = await orderUniqueWrites(
     removals,
     items.flatMap(stepsOf),
@@ -213,7 +230,7 @@ export const applySwitchWrites = async (
   await withIndexesLifted(sink, indexes, async () => {
     for (const step of order) {
       if ('write' in step) await runStep(sink, step.write);
-      else appendResults(step.removal, await executeSwitchStatements(sink, step.removal.sql, [step.ids]));
+      else await executeSwitchStatements(sink, step.removal.sql, [step.ids]);
     }
   });
 };

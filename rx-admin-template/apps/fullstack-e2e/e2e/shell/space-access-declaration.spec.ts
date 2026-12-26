@@ -9,8 +9,7 @@ import { accountMenu, bilingual, editor, enterWorkbench, freshOtp, login, t } fr
  * 三端产物都是用例构建（`build-e2e`，`vite build --mode e2e`，阶段 1 补齐 Angular/Vue 的 e2e 夹具基座），各带一份夹具：本键在
  * localStorage 里时，工作台登记一个自定义页面（段名 `fixture-report`、菜单标识 `space-fixture-report`），并为实体菜单「里程碑」
  * （`planning/Milestone`）与这个页面各声明 `requires: ["merge"]`（见三端各自的 `apps/<端>/src/e2e-fixture/`）。键不在时用例构建与正式产物
- * 的行为相同，别的用例不受影响；正式构建里没有这份夹具。三端都读这份夹具；D-30 的 CI 验收口径不变：本轮仍只以 React（`react`、
- * `react-en`）的结果放行。
+ * 的行为相同，别的用例不受影响；正式构建里没有这份夹具。三端都读这份夹具，三端的结果一起放行（D-40）。
  */
 const fixtureKey = 'admin-e2e.space-access-fixture';
 /** 夹具的三种配置：正确的声明；声明指向不存在的实体；声明里有六项之外的权限名。 */
@@ -53,7 +52,7 @@ async function expectDirect(page: Page, path: string, role: RoleId, allowed: boo
 
 for (const role of ['viewer', 'reviewer', 'editor', 'merger', 'admin'] as const satisfies readonly RoleId[])
   test(
-    `${roleLabel(role)}：为实体菜单「里程碑」与登记的自定义页面声明合并权之后，侧栏与直达按声明显隐，无权时写明需要合并者；原本机库地址落到工作台、同样按声明（AC#6，按 D-30 只在 React 上验收）`,
+    `${roleLabel(role)}：为实体菜单「里程碑」与登记的自定义页面声明合并权之后，侧栏与直达按声明显隐，无权时写明需要合并者；原本机库地址落到工作台、同样按声明（AC#6）`,
     { tag: [bilingual.tag, '@local-fixture'] },
     async ({ page, request }) => {
       test.slow();
@@ -90,7 +89,7 @@ for (const [mode, where] of [
   ['unknown-permission', 'spaceAccess["space-fixture-report"].requires: "approve" is not a permission']
 ] as const)
   test(
-    `所需权限的声明有误（${mode === 'unknown-entity' ? '指向不存在的实体' : '权限名不在六项之内'}）：应用启动即报错并指出是哪一项（AC#6，按 D-30 只在 React 上验收）`,
+    `所需权限的声明有误（${mode === 'unknown-entity' ? '指向不存在的实体' : '权限名不在六项之内'}）：应用启动即报错并指出是哪一项（AC#6）`,
     { tag: [bilingual.tag, '@local-fixture'] },
     async ({ page }) => {
       const errors: string[] = [];

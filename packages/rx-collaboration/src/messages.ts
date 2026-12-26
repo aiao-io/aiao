@@ -348,6 +348,7 @@ export const collaborationEnglish: Record<string, string> = {
   同步中: 'Syncing',
   '待推送 {v0} 条记录，待拉取尚未检查': '{v0} records to push, pull not checked yet',
   '待推送 {v0} 条记录，待拉取 {v1} 个版本': '{v0} records to push, {v1} versions to pull',
+  '待拉取 {v1} 个版本，待推送 {v0} 条记录': '{v1} versions to pull, {v0} records to push',
   更多操作: 'More actions',
   检查更新: 'Check for updates',
   正在检查更新: 'Checking for updates',

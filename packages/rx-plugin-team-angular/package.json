@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-team-angular",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Angular bindings for the AiaoRX team plugin: useTeamChannel exposes the private team channel (status, presence, change and revoke events) as signals.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

@@ -11,7 +11,7 @@
 import type { ChangeSet, Records, SchemaManifest, Value } from '../model.js';
 import { canonical, rowAt } from '../records.js';
 import { schemaModel, type EntityModel, type SchemaModel } from '../schema.js';
-import { badge, button, element, scopedKey, tableFrame, userElement, type BadgeTone } from './elements.js';
+import { badge, button, element, scopedKey, tableFrame, toned, userElement, type BadgeTone } from './elements.js';
 import { entityText, fieldText } from './labels.js';
 import { cellText, titleOf, type RecordLookup } from './records-view.js';
 import { tx } from './translate.js';
@@ -148,7 +148,7 @@ function anchor(row: HTMLTableRowElement, options: DiffOptions, ...parts: string
 /** 就地标出的检查结果（{@link DiffOptions.issues}）：每条一行，`diff-check-issue`。 */
 function issueNotes(texts: readonly string[]): HTMLElement[] {
   return texts.map(text => {
-    const note = element('span', text, 'mt-1 block text-xs font-medium text-error', true);
+    const note = toned('span', text, 'error', 'mt-1 text-xs font-medium');
     note.dataset['testid'] = 'diff-check-issue';
     return note;
   });
@@ -189,7 +189,7 @@ function recordHead(record: DiffRecord, options: DiffOptions, issues: readonly s
   const line = element('div', '', 'flex flex-wrap items-center gap-2');
   const title = userElement('span', record.title, 'font-medium');
   title.dataset['testid'] = 'diff-record-title';
-  const details = element('details', '', 'ms-auto text-xs text-base-content/60');
+  const details = element('details', '', 'ms-auto text-xs text-base-content/70');
   details.append(element('summary', '技术详情', 'cursor-pointer'));
   details.addEventListener('toggle', () => {
     if (!details.open || details.children.length > 1) return;
@@ -208,7 +208,7 @@ function flagNotes(flags: readonly DiffFlag[]): HTMLElement[] {
     const note = element(
       'span',
       item.text,
-      'mt-1 block w-fit badge badge-sm h-auto badge-warning badge-soft text-start',
+      'mt-1 block w-fit badge badge-sm h-auto badge-warning badge-soft text-start text-base-content',
       true
     );
     note.dataset['testid'] = 'diff-flag';

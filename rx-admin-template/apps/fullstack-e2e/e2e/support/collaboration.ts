@@ -392,6 +392,25 @@ export function prShown(page: Page, title: string | RegExp, status: string) {
     : new RegExp(`${title.source} · ${status.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
   return header.or(page.getByRole('link', { name, exact: true }));
 }
+/**
+ * 元素的位置与尺寸。`boundingBox()` 不等元素可见，而协作页是整块重画的：`toBeVisible()` 刚过、
+ * 恰好撞上一次重画，就会量到 null（CI 上红过一次）。所以轮询到量出盒子为止，返回最后一次量到的。
+ */
+export async function boxOf(locator: Locator) {
+  let box = null as Awaited<ReturnType<Locator['boundingBox']>>;
+  await expect
+    .poll(async () => (box = await locator.boundingBox()), { message: `${locator} 量不出位置（不可见）` })
+    .not.toBeNull();
+  return box!;
+}
+/** 把鼠标移到元素中间按下，执行 `between`（这期间页面随状态刷新重绘），再在原处松开；不用 `click()`，它按下与松开之间没有间隔。 */
+export async function pressAcross(page: Page, target: Locator, between: () => Promise<void>) {
+  const box = await boxOf(target);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await between();
+  await page.mouse.up();
+}
 /** 变更请求详情的页签（D-33，GitHub 的 Conversation / Commits / Files changed）：点了等它成为当前页签、地址跟上。 */
 export async function openPrTab(page: Page, tab: 'conversation' | 'commits' | 'files') {
   await page.locator(`[data-testid="pr-tab"][data-tab="${tab}"]`).click();

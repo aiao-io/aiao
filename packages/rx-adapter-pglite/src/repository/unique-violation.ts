@@ -105,7 +105,7 @@ export const toWriteViolationError = (cause: unknown, metadata: EntityMetadata, 
   return toStorageConstraintViolationError(cause, metadata, rows as ReadonlyArray<Readonly<Record<string, unknown>>>);
 };
 
-/** 冲突的是不是这条高级唯一索引（表达式、生成列）：它们不在唯一约束清单里，算不出一行占着什么值 */
+/** 冲突的是不是这条高级唯一索引（表达式、生成列、`method`、`dialects`）：它们不在唯一约束清单里，不按它排次序 */
 const violatesAdvancedIndex = (violated: string, metadata: EntityMetadata, name: string): boolean => {
   const index = metadata.indexMap.get(name)!;
   if (index.unique !== true || !isAdvancedIndex(metadata, index)) return false;
@@ -122,7 +122,7 @@ const violatesAdvancedIndex = (violated: string, metadata: EntityMetadata, name:
  * @returns 归一后的错误，或原错误
  *
  * @remarks
- * 重放的是已经发生过的改动，在表达式索引上撞了多半是换手，平台却判不出来，所以报错说清是哪条索引、怎么绕开。
+ * 重放的是已经发生过的改动，在高级索引上撞了多半是换手，平台却判不出来，所以报错说清是哪条索引、怎么绕开。
  * 单条与批量保存撞上高级索引，仍是原始错误。
  */
 export const toReplayWriteError = (
@@ -137,6 +137,6 @@ export const toReplayWriteError = (
   if (violated === undefined) return cause;
   const index = [...metadata.indexMap.keys()].find(name => violatesAdvancedIndex(violated, metadata, name));
   if (!index) return cause;
-  const reason = '平台算不出记录在这条表达式索引里占着什么值，分不清是换手还是真的重复';
+  const reason = '它用表达式、生成列、method 或 dialects 声明，平台不按它排写入次序，分不清是换手还是真的重复';
   return new AiaoRxUniqueHandoverError(metadata.namespace, metadata.name, index, ids, reason, { cause });
 };

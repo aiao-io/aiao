@@ -386,7 +386,7 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | 1   | `VersionManager.ts`         | `#switch_once`                   | `adapter.switchBranch`            | 733  | 分支物化      | **不产生**     |
 | 2   | `restore-entity.ts`         | `restore_entity`                 | `executor.mergeChanges(…, false)` | 99   | 实体恢复      | **必须产生**   |
 | 3   | `HistoryManager.ts`         | `invalidateRedoStack`            | `adapter.switchBranch`            | 788  | redo 失效标记 | **不产生**     |
-| 4   | `undo-redo-apply.ts`        | `applyUndoRedoHistories`         | `adapter.switchBranch`            | 264  | 撤销 / 重做   | **必须产生**   |
+| 4   | `undo-redo-apply.ts`        | `applyUndoRedoHistories`         | `adapter.switchBranch`            | 311  | 撤销 / 重做   | **必须产生**   |
 | 5   | `merge-branch.ts`           | `merge_branch`（逐条分支）       | `executor.mergeChanges(…, false)` | 239  | 逐条合并      | **必须产生**   |
 | 6   | `merge-branch.ts`           | `merge_branch`（压缩分支）       | `executor.mergeChanges(…, false)` | 280  | 压缩合并      | **必须产生**   |
 | 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 531  | `remote_sync` | **必须产生**   |
@@ -394,7 +394,7 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | 9   | `cleanup-expired.ts`        | `cleanupExpired`                 | `executor.mergeChanges(…, true)`  | 217  | `remote_sync` | **必须产生**   |
 | 10  | `materialize-branch.ts`     | `switchWithMaterialization`      | `adapter.switchBranch`            | 322  | 分支物化      | **不产生**     |
 | 11  | `materialize-branch.ts`     | `applyMaterializedActions`       | `executor.mergeChanges(…, true)`  | 369  | 分支物化      | **不产生**     |
-| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 1896 | `remote_sync` | **必须产生**   |
+| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 2163 | `remote_sync` | **必须产生**   |
 | 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 765  | `remote_sync` | **必须产生**   |
 | 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 105  | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |

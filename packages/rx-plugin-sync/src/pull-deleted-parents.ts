@@ -200,16 +200,19 @@ export async function settleDeletedParents(
   if (pointers.length === 0) return change => change;
 
   // 本机推的删除不看：分出来之后在祖先分支上删的，当前分支里父行还在；真删掉了的，下面会发现父行不在本地
-  const deletedAt = latestOf(await source.selectForeign(changes.filter(change => change.type === 'DELETE')));
+  const deletes = changes.filter(change => change.type === 'DELETE');
+  const deletedAt = latestOf(await source.selectForeign(deletes));
+  // 判断父行会不会到，本机推的删除也算：本机建了又删的，这一批里两条都在，它不会再到
+  const removedAt = latestOf(deletes);
   const insertedAt = latestOf(changes.filter(change => change.type === 'INSERT'));
   const deletedLater = (pointer: Pointer): boolean => (deletedAt.get(parentKey(pointer)) ?? 0) > pointer.change.id;
 
   const unexplained = Map.groupBy(
     pointers.filter(pointer => !deletedLater(pointer)),
     (pointer): 'arriving' | 'leaving' | 'elsewhere' => {
-      const deleted = deletedAt.get(parentKey(pointer)) ?? 0;
-      if ((insertedAt.get(parentKey(pointer)) ?? 0) > deleted) return 'arriving';
-      return deleted > 0 ? 'leaving' : 'elsewhere';
+      const key = parentKey(pointer);
+      if ((insertedAt.get(key) ?? 0) > (removedAt.get(key) ?? 0)) return 'arriving';
+      return deletedAt.has(key) ? 'leaving' : 'elsewhere';
     }
   );
   // 推送先推删除再推新建，所以删父行可以排在子行指过去之前：这一批落库之前父行还在本地，落库之后就没有了

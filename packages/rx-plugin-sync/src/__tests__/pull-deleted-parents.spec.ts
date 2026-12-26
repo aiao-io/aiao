@@ -171,6 +171,16 @@ describe('settleDeletedParents', () => {
     expect(patches[0]).toMatchObject({ listId: 'p2' });
   });
 
+  it('本机建、本机又删的父行都在这一批里：它不会到，照远端现在的样子', async () => {
+    const changes = [log(1, 'GoneList', 'p2', { type: 'INSERT' }), moved(2, 'p2'), removed(3, 'p2')];
+    const settledTo = async (listId: string | null, local: string[] = []) =>
+      (await settle(changes, { local, remote: [{ id: 'item', listId }], mine: [1, 3] })).patches[1];
+    expect(await settledTo(null)).toMatchObject({ listId: null });
+    expect(await settledTo('p2')).toMatchObject({ listId: 'p2' });
+    // 在祖先分支上删的，当前分支里还在
+    expect(await settledTo(null, ['p2'])).toMatchObject({ listId: 'p2' });
+  });
+
   it('复合外键：不动，不把租户那一列也带空', async () => {
     const change = log(1, 'GoneTenantItem', 'item', { patch: { tenantId: 't', listId: 'p2' } });
     const { patches, remoteRows } = await settle([

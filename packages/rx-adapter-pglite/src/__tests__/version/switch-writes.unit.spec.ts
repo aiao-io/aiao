@@ -1,5 +1,5 @@
 /**
- * @fileoverview 重放写入多发了哪些语句：没有唯一约束的实体一条不多，没有换手的只多一次读取。
+ * @fileoverview 重放写入多发了哪些语句：没有唯一约束的实体一条不多，没有换手的只多一次读取，每一项删除先读一次要删的行。
  */
 
 import { AiaoRx, Entity, EntityBase, getEntityMetadata, PropertyType, SyncType, WorktreeTableSet } from '@aiao/rx';
@@ -87,12 +87,22 @@ describe('applySwitchWrites：语句数与次序', () => {
     expect(updates.successResults?.rows).toEqual([{ sql: 'WRITE b' }]);
   });
 
-  it('没有子行离开要删的父行：先删除再写入，每一项删除仍是一条语句，不多读', async () => {
-    const { sink, query, statements } = recordingSink();
+  it('没有子行离开要删的父行：先删除再写入，每一项删除仍是一条语句，只多读一次要删的行', async () => {
+    const { sink, query, statements } = recordingSink({ x: '子' });
     const removal = { ...itemOf(SwitchPlain, { x: '子', y: '丑' }), sql: 'DELETE', rows: undefined };
     await applySwitchWrites(sink, [removal], [itemOf(SwitchPlain, { a: '甲' })], target);
-    expect(statements()).toEqual(['DELETE', 'WRITE a']);
-    expect(query.mock.calls[0][1]).toEqual([['x', 'y']]);
-    expect(removal.successResults?.rows).toEqual([{ sql: 'DELETE' }]);
+    expect(statements()).toEqual(['READ', 'DELETE', 'WRITE a']);
+    expect(query.mock.calls.slice(0, 2).map(([, params]) => params)).toEqual([[['x', 'y']], [['x', 'y']]]);
+    expect(removal.successResults?.rows, '只有库里真有的那一行').toEqual([{ id: 'x', f0: '子' }]);
+  });
+
+  it('几项删除：全部读完才开始删，前一项的级联带不走后一项的行', async () => {
+    const { sink, statements } = recordingSink();
+    const [parents, children] = ['父', '子'].map(name => ({
+      ...itemOf(SwitchPlain, { [name]: name }),
+      sql: `DELETE ${name}`
+    }));
+    await applySwitchWrites(sink, [parents, children], [], target);
+    expect(statements()).toEqual(['READ', 'READ', 'DELETE 父', 'DELETE 子']);
   });
 });

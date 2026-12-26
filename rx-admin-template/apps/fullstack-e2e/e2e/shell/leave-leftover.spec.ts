@@ -20,8 +20,8 @@ import {
 import { chooseItem, selectTrigger } from '../support/ui-sdk.js';
 
 /**
- * 成员自己退出工作台之后的遗留（ADMIN-US-254 AC#16 的退出场景；被移出的场景在 `team-branches.spec.ts`）：按 D-30 本轮只在 React 的中文与
- * 英文两个项目上验收。退出确认框是 ADMIN-US-272 的 `leave-confirm`（后果一行 `leave-confirm-effect`，`data-effect="owned"`），通知是
+ * 成员自己退出工作台之后的遗留（ADMIN-US-254 AC#16 的退出场景；被移出的场景在 `team-branches.spec.ts`），三端的中文与英文
+ * 项目各跑一遍。退出确认框是 ADMIN-US-272 的 `leave-confirm`（后果一行 `leave-confirm-effect`，`data-effect="owned"`），通知是
  * `data-notice-kind="member-left"`，铃铛里的逐条处置是 `notice-leftover`（`notice-leftover-open` 展开，行上 `notice-leftover-transfer`、
  * `notice-leftover-close`）。
  */
@@ -64,7 +64,7 @@ const memberLeftRows = (page: Page, fixture: RoleFixture) =>
   );
 
 test(
-  '成员自己退出之后的遗留：退出确认框写明 3 条分支可以由管理员移交、变更请求可以关闭；两名管理员各收到一条、编辑者收不到，通知里没有记录内容；处置之前分支保持原状、所有者显示为已离开的成员；管理员在通知上移交一条给编辑者、编辑者接收后进他的「我的分支」；关闭变更请求后它所在的分支回到「已推送」（AC#16 退出的场景，按 D-30 只在 React 上验收）',
+  '成员自己退出之后的遗留：退出确认框写明 3 条分支可以由管理员移交、变更请求可以关闭；两名管理员各收到一条、编辑者收不到，通知里没有记录内容；处置之前分支保持原状、所有者显示为已离开的成员；管理员在通知上移交一条给编辑者、编辑者接收后进他的「我的分支」；关闭变更请求后它所在的分支回到「已推送」（AC#16 退出的场景）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.setTimeout(360_000);

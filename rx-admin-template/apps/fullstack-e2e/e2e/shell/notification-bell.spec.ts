@@ -25,8 +25,8 @@ import {
 } from '../support/index.js';
 
 /**
- * 变更请求收件箱、顶栏通知铃铛与在线成员（ADMIN-US-265）与在线位置带所在分支（ADMIN-US-254 AC#2）的浏览器用例：按 D-30 本轮只在 React 的
- * 中文与英文两个项目上验收，用例本身不分端。铃铛 `shell-notifications`（`data-unread`）、面板 `notification-panel`、行 `notification-row`
+ * 变更请求收件箱、顶栏通知铃铛与在线成员（ADMIN-US-265）与在线位置带所在分支（ADMIN-US-254 AC#2）的浏览器用例，三端的中文与英文项目
+ * 各跑一遍。铃铛 `shell-notifications`（`data-unread`）、面板 `notification-panel`、行 `notification-row`
  * （`data-notice-kind`、`data-unread`）、无权跳转时展开的详情 `notification-detail`、筛选 `notification-filter`（`data-filter`）、待我审核的行
  * `notification-review-row`（`data-pr-id`）；变更请求列表的分组 `change-request-group`（`data-group`、`data-count`）；在线成员 `presence`
  * （每行 `data-user-id`，显示出所在分支时带 `data-branch-id`）。别人的命令经命令入口发出（与界面上的同一条命令）。
@@ -74,7 +74,7 @@ const filter = (page: Page, key: 'all' | 'unread' | 'review') =>
 const noticeRows = (page: Page) => notificationPanel(page).getByTestId('notification-row');
 
 test(
-  '铃铛：徽标是未读数、「未读」筛选的行数与它相等；点角色变更在面板里展开调整人与原新角色、地址不变；点被提及到达那条变更请求并定位到那条讨论，刷新后仍在；只用键盘可以展开与收起；侧栏没有「通知」，旧地址转到变更请求页（ADMIN-US-265 AC#1，按 D-30 只在 React 上验收）',
+  '铃铛：徽标是未读数、「未读」筛选的行数与它相等；点角色变更在面板里展开调整人与原新角色、地址不变；点被提及到达那条变更请求并定位到那条讨论，刷新后仍在；只用键盘可以展开与收起；侧栏没有「通知」，旧地址转到变更请求页（ADMIN-US-265 AC#1）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.slow();
@@ -163,7 +163,7 @@ test(
 );
 
 test(
-  '待我审核：变更请求页分三组、分组上写条数；合并者批准一条后不刷新减一；铃铛的「待我审核」列出同样几条，点一条到达它；作者的「我发起的」列出自己的（ADMIN-US-265 AC#2，按 D-30 只在 React 上验收）',
+  '待我审核：变更请求页分三组、分组上写条数；合并者批准一条后不刷新减一；铃铛的「待我审核」列出同样几条，点一条到达它；作者的「我发起的」列出自己的（ADMIN-US-265 AC#2）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.slow();
@@ -210,7 +210,7 @@ test(
 );
 
 test(
-  '在线成员在顶栏显示人数与头像，位置实时更新，关闭页面后人数减少，断网时提示无法显示（ADMIN-US-265 AC#5、AC#7，ADMIN-US-254 AC#2，按 D-30 只在 React 上验收）',
+  '在线成员在顶栏显示人数与头像，位置实时更新，关闭页面后人数减少，断网时提示无法显示（ADMIN-US-265 AC#5、AC#7，ADMIN-US-254 AC#2）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.slow();

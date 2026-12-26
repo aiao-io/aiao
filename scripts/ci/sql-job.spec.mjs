@@ -53,6 +53,14 @@ test('sql job 取来发布标签，在 PostgreSQL 15 与 17 上各跑一遍，�
   assert.match(steps[at('127.0.0.1:5417/postgres')], /^ {8}if: success\(\) \|\| failure\(\)$/m);
 });
 
+test('test job 跑用例之前也取来发布标签：真客户端的升级用例从已发布的脚本起步', () => {
+  const steps = jobBlock('test').split(/^ {6}- /m);
+  const fetched = steps.findIndex(step => step.includes('git fetch'));
+  const run = steps.findIndex(step => step.includes('scripts/ci/run-test-lane.mjs'));
+  assert.ok(fetched > 0 && fetched < run, '先取标签，再跑用例');
+  assert.match(steps[fetched], /git fetch --no-tags --depth=1 origin '\+refs\/tags\/v\*:refs\/tags\/v\*'$/m);
+});
+
 test('test-sql 跑全部 supabase 用例，不缓存；输入列全了被测的脚本与用例', async () => {
   const { targets } = JSON.parse(await readFile(new URL('../../project.json', import.meta.url), 'utf8'));
   const target = targets['test-sql'];

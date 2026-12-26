@@ -48,11 +48,13 @@ test('管理台全栈 E2E 覆盖上游实现、外置用例、迁移、平台 SQ
 
 test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {
   const businessTables = 'docker/sql/03-business-tables.sql';
-  const files = [businessTables, 'docker/sql/production/rx-change-grants.sql', 'docker/docker-compose.ci.yml'];
+  const grants = 'docker/sql/production/rx-change-grants.sql';
+  const files = [businessTables, grants, 'docker/docker-compose.ci.yml'];
   const tasks = affected(files);
   const filesOf = task => (tasks[task] ?? []).map(reason => reason.file).sort();
   assert.deepEqual(filesOf('rx-adapter-supabase:test'), [...files].sort());
   assert.deepEqual(filesOf('rx-test:test'), [businessTables]);
+  assert.deepEqual(filesOf('rx-adapter-electron:test'), [grants]);
 });
 
 test('只改平台 SQL 或 CI 栈时，连真实 Supabase 的 e2e-remote 都被选中', () => {

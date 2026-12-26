@@ -7,7 +7,7 @@
  * `spaceLoad`（同一账号的其他标签页照本机记录显示同一进度）。总数未知（上一版服务端不给剩余版本数）时只写已载入的版本数。
  */
 import type { SpaceLoadState } from './controller.js';
-import { button, element, iconTile } from './elements.js';
+import { button, element, iconTile, showToned, toned } from './elements.js';
 import { tx } from './translate.js';
 
 /** 进度页，见 {@link spaceLoadingPage}。 */
@@ -48,7 +48,7 @@ export function spaceLoadingPage(retry: () => void): SpaceLoadingPage {
   status.setAttribute('role', 'status');
   const progress = element('p', '', 'text-sm tabular-nums');
   progress.dataset['testid'] = 'space-loading-progress';
-  const reason = element('p', '', 'max-w-md text-sm text-warning empty:hidden');
+  const reason = toned('p', '', 'warning', 'max-w-md text-sm empty:hidden');
   reason.dataset['testid'] = 'space-loading-reason';
   const next = element('p', '', 'max-w-md text-sm text-base-content/70 empty:hidden');
   status.append(progress, reason, next);
@@ -77,7 +77,7 @@ export function spaceLoadingPage(retry: () => void): SpaceLoadingPage {
         bar.max = Math.max(state.total, 1);
         bar.value = state.loaded;
       }
-      reason.textContent = state.reason === null ? '' : tx(state.reason);
+      showToned(reason, 'warning', state.reason === null ? '' : tx(state.reason));
       next.textContent = state.state === 'paused' ? tx('恢复联网后点「重试」，从已载入的版本继续') : '';
       action.hidden = running;
     }

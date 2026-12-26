@@ -293,7 +293,7 @@ describe('planUniqueWrites：先让出、后接手', () => {
     const schema = entities.map(EntityType => getEntityMetadata(EntityType));
     const attempt = () => plan(swap, schema);
     expect(attempt).toThrow(AiaoRxUniqueHandoverError);
-    for (const part of ['unique-order.OrderTag', 'name', 'id-a', 'id-b', 'member_tag', '临时值']) {
+    for (const part of ['unique-order.OrderTag', 'name', 'id-a', 'id-b', 'member_tag', '都改成临时值']) {
       expect(attempt).toThrow(part);
     }
   });

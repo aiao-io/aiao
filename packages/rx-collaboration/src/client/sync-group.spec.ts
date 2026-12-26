@@ -2,6 +2,7 @@ import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BranchUpdateResult } from './branch-update.js';
 import { versionLabel } from './format.js';
+import { press } from './press.testing.js';
 import { mountSyncGroup, type SyncGroupSource, type SyncToast } from './sync-group.js';
 import { assertSyncGroupContract, installSyncGroupFixture } from './sync-group.testing.js';
 import { syncDisabledReason, type SyncReasonState } from './sync-reasons.js';
@@ -157,6 +158,9 @@ describe('顶栏同步组：单按钮（ADMIN-US-227，D-26 改写）', () => {
     expect(q('sync-action')!.dataset['action']).toBe('pull');
     expect(q('sync-pullable-count')!.textContent).toBe('2');
     expect(q('sync-pushable-count')!.textContent).toBe('3');
+    // 两个徽标都在时，名称以按钮上看得见的整段文字开头：带单位的说法把两个数隔开了，光有它对不上「拉取 ↓2 ↑3」（WCAG 2.5.3，
+    // axe 的 label-content-name-mismatch）
+    expect(q('sync-action')!.getAttribute('aria-label')).toBe('拉取 ↓2 ↑3：待拉取 2 个版本，待推送 3 条记录');
     q('sync-action')!.click();
     expect(workbench.pull).toHaveBeenCalledTimes(2);
     expect(workbench.push).not.toHaveBeenCalled();
@@ -175,6 +179,19 @@ describe('顶栏同步组：单按钮（ADMIN-US-227，D-26 改写）', () => {
     expect(button.getAttribute('aria-disabled')).toBeNull();
     button.click();
     expect(workbench.check).toHaveBeenCalledOnce();
+  });
+
+  it('分批推送时按钮上写着第几批，可访问名称也读得出，次序与按钮上的相同', () => {
+    const { q, workbench } = mount();
+    workbench.fake.set({ running: 'push' }, { uploadProgress: { done: 0, total: 3 } });
+    expect(q('sync-upload-progress')!.textContent).toBe('第 1 批，共 3 批');
+    // 动作名与批次之间有空格：英文里不连成「PushBatch 1 of 3」
+    expect(q('sync-action')!.textContent).toBe('推送 第 1 批，共 3 批↑3');
+    expect(q('sync-action')!.getAttribute('aria-label')).toBe(
+      '推送 第 1 批，共 3 批 ↑3：待推送 3 条记录，待拉取尚未检查'
+    );
+    workbench.fake.set({ running: null }, { uploadProgress: null });
+    expect(q('sync-action')!.getAttribute('aria-label')).toBe('推送：待推送 3 条记录，待拉取尚未检查');
   });
 
   it('检查前后都不占用时间显示槽，进行中用同尺寸图标显示进度', () => {
@@ -560,28 +577,6 @@ describe('顶栏同步组：单按钮（ADMIN-US-227，D-26 改写）', () => {
   });
 });
 
-/**
- * 照浏览器的规则按一下 `testid` 那个元素：按下（pointerdown、mousedown）之后、松开之前先执行 `between`（这期间到来的发布），松开落在
- * 那时同一标识的元素上。click 只派给按下与松开的元素共同的祖先；按下的元素已被换掉、不在文档里时，按钮收不到 click。
- */
-function press(q: (testid: string) => HTMLElement | null, testid: string, between: () => void): void {
-  const find = () => {
-    const node = q(testid);
-    if (!node) throw new Error(`没有 ${testid}`);
-    return node;
-  };
-  const pressed = find();
-  pressed.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }) as unknown as Event);
-  pressed.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as unknown as Event);
-  between();
-  const released = find();
-  released.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }) as unknown as Event);
-  if (!pressed.isConnected) return;
-  let common: HTMLElement | null = pressed;
-  while (common && !common.contains(released)) common = common.parentElement;
-  common?.click();
-}
-
 describe('发布落在按下与松开之间不吞掉点击（usage.spec.ts react-en：点拉取时另一个标签页的进入片段刚好发布）', () => {
   it('同样的现场再发布一次：同步按钮、同步组与外层容器都是原来的元素，不重建', () => {
     const { q, host, workbench } = mount({ pushable: 0 });
@@ -602,7 +597,7 @@ describe('发布落在按下与松开之间不吞掉点击（usage.spec.ts react
     const action = q('sync-action');
     workbench.fake.set({ pushable: 2 }, { pullable: 3 });
     expect(q('sync-action')).toBe(action);
-    expect(action?.getAttribute('aria-label')).toBe('拉取：待推送 2 条记录，待拉取 3 个版本');
+    expect(action?.getAttribute('aria-label')).toBe('拉取 ↓3 ↑2：待拉取 3 个版本，待推送 2 条记录');
     expect(q('sync-pullable-count')?.textContent).toBe('3');
     expect(q('sync-pushable-count')?.textContent).toBe('2');
     workbench.fake.set({ running: 'pull' });

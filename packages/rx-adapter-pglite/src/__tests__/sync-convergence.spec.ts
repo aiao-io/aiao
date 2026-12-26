@@ -19,15 +19,13 @@
  * - 16：在子分支上删清单，别人在 `main` 上又往它下面加。子分支上不删清单。
  * - 18：清单删掉又用同一个 id 重建。清单不重建；放弃会重建清单的，只在最后核对时做。
  *
- * 发布说明（`requirements/release-plan.md`）的「仍有限制」里已经写明的三条也绕开：
+ * 发布说明（`requirements/release-plan.md`）的「仍有限制」里已经写明的两条也绕开：
  *
  * - 本机删了清单还没推，别人又往它下面加：先推再拉。
- * - 在 `main` 上新建、没推就分出子分支，又在子分支上删掉：推送先推全部删除、再推新建，远端日志里先删后建，照日志放的设备
- *   会多出这一行。改推送顺序另案处理，这里在子分支上删掉（或放弃）这样的行之前先推；末尾留了一条 `it.fails`，
- *   修好之后它会变红，那时把它和这里的绕开一起去掉。
  * - 切过分支的库里，别人新建的行拉下来没提交就改了，别人又删了它，本机先推、被拒、再拉（`rx-plugin-working-tree` 的
  *   「别人新建的记录，拉下来没提交就改了它」那条）：会记下一条 HEAD 里没有的删除，放弃时把这一行加回来。修正另案处理，
- *   这里碰到时先提交再推，见 `#commitBeforeRefusal`；末尾同样留了一条 `it.fails`，修好之后一起去掉。
+ *   这里碰到时先提交再推，见 `#commitBeforeRefusal`；末尾留了一条 `it.fails`，修好之后它会变红，
+ *   那时把它和这里的绕开一起去掉。
  *
  * 来回切分支的那一组还绕开「拉来的内容切分支后带过去」（epic-006）：行里带着别的分支拉来的内容时，不在上面改、也不删，
  * 最后只核对条目的旧值，不核对业务表。
@@ -65,6 +63,7 @@ import {
   type ConvergentRow,
   type ConvergentRows
 } from './convergent-remote-fixture.js';
+import { Dice, SEEDS } from './dice-fixture.js';
 import { SCRIPTED_REMOTE_ADAPTER } from './scripted-remote-fixture.js';
 
 @Entity({
@@ -90,41 +89,6 @@ class ConvergentCard extends EntityBase {}
 const FIELDS = { [LIST_ENTITY]: ['title'], [CARD_ENTITY]: ['title', 'note', 'listId'] } as const;
 type EntityName = keyof typeof FIELDS;
 const ENTITY_NAMES = Object.keys(FIELDS) as EntityName[];
-
-/** 固定种子的随机数（mulberry32） */
-class Dice {
-  #state: number;
-
-  constructor(seed: number) {
-    this.#state = seed;
-  }
-
-  next(): number {
-    this.#state = (this.#state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(this.#state ^ (this.#state >>> 15), 1 | this.#state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  }
-
-  chance(probability: number): boolean {
-    return this.next() < probability;
-  }
-
-  pick<T>(items: readonly T[]): T {
-    return items[Math.floor(this.next() * items.length)];
-  }
-
-  /** 按权重挑一个 */
-  weighted<T>(items: readonly (readonly [weight: number, item: T])[]): T {
-    let left = this.next() * items.reduce((sum, [weight]) => sum + weight, 0);
-    return items.find(([weight]) => (left -= weight) < 0)![1];
-  }
-
-  uuid(): string {
-    const hex = Array.from({ length: 32 }, () => Math.floor(this.next() * 16).toString(16)).join('');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-7${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
-  }
-}
 
 const sorted = (rows: ConvergentRows): [string, ConvergentRow][] =>
   [...rows]
@@ -640,16 +604,8 @@ class Run {
 
   async #remove(device: Device, entity: EntityName, id: string): Promise<void> {
     if (this.#scenario.wanders && (await device.isOffBranch(id))) return;
-    await this.#pushBeforeRemoving(device, new Set([id]));
     this.#log(device, `删 ${entity} ${id}`);
     await device.remove(entity, id);
-  }
-
-  /** 推送顺序那一条（见文件头）：`main` 上新建、还没推的，在子分支上删掉之前先推 */
-  async #pushBeforeRemoving(device: Device, ids: ReadonlySet<string>): Promise<void> {
-    if (!device.onChildBranch) return;
-    const unsent = (await device.pending()).get(MAIN_BRANCH_ID) ?? [];
-    if (unsent.some(({ type, entityId }) => type === 'INSERT' && ids.has(String(entityId)))) await this.#push(device);
   }
 
   async #commit(device: Device): Promise<void> {
@@ -666,8 +622,6 @@ class Run {
       ({ operation }) => operation === 'delete' || (device.onChildBranch && operation === 'insert')
     );
     if (skipped) return;
-    const added = entries.filter(({ operation }) => operation === 'insert').map(({ entityId }) => entityId);
-    await this.#pushBeforeRemoving(device, new Set(added));
     this.#log(device, '放弃');
     await (this.#scenario.wanders ? device.discardOverHead() : device.discard());
   }
@@ -764,13 +718,6 @@ const converges = async (scenario: Scenario): Promise<void> => {
     throw error;
   }
 };
-
-/** `起-止`，含两端 */
-const seedsOf = (range: string): number[] => {
-  const [from, to] = range.split('-').map(Number);
-  return Array.from({ length: to - from + 1 }, (_, index) => from + index);
-};
-const SEEDS = seedsOf((import.meta.env['VITE_SYNC_CONVERGENCE_SEEDS'] as string | undefined) ?? '1-4');
 
 describe('全部推完、拉完，各台设备都是远端日志放完的结果', () => {
   it.each(SEEDS.map(scenarioOf))('种子 $seed：$path，一页 $limit 条，有子分支 $forked', converges);
@@ -902,7 +849,7 @@ describe('随机跑出来的，留成固定的', () => {
       await expectConverged(backend, [mine]);
     });
 
-    it.fails('main 上新建、子分支上删掉：远端日志里先建后删', async () => {
+    it('main 上新建、子分支上删掉：远端日志里先建后删', async () => {
       const { backend, mine } = await twoWithCard();
       const fresh = crypto.randomUUID();
       await mine.create(CARD_ENTITY, fresh, { title: '乙1', note: '乙2', listId: null });
