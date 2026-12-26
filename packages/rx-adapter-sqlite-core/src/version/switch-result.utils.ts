@@ -25,12 +25,23 @@
  * `unenvelopePlaintextPatches` 都指向核心 / `@aiao/rx-adapter-encrypted` 的同一份实现，
  * 不是各写一遍。新增逻辑先问一句「这一格与方言有关吗」——无关的往那两处放。
  */
-import type { AiaoRxEntityId, EntityData, EntityMetadata, SwitchVersionActions, WorktreeTableSet } from '@aiao/rx';
+import type {
+  AiaoRxEntityId,
+  ColumnDefaults,
+  EntityColumnDefaults,
+  EntityData,
+  EntityMetadata,
+  SwitchVersionActions,
+  WorktreeTableSet
+} from '@aiao/rx';
 import {
+  columnDefaultsKey,
+  fillReplayedValues,
   getEntityMetadata,
+  lacksColumnValues,
+  NO_COLUMN_DEFAULTS,
   orderExclusionUpdates,
   parseAiaoRxChangeKey,
-  replayedMissingValue,
   writesUpdatesBeforeInserts
 } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
@@ -67,6 +78,17 @@ const decryptEntityDataForApply = async (
     keyring
   });
   return { ...plain, id };
+};
+
+/** 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。 */
+const columnDefaultsFor = async (
+  adapter: AiaoRxAdapterSqliteBase,
+  metadata: EntityMetadata,
+  rows: readonly EntityData[],
+  given: EntityColumnDefaults | undefined
+): Promise<ColumnDefaults> => {
+  if (!rows.some(row => lacksColumnValues(metadata, row))) return NO_COLUMN_DEFAULTS;
+  return given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : adapter.columnDefaults(metadata);
 };
 
 /**
@@ -217,6 +239,13 @@ export interface SwitchSqlOptions {
    * 给可写检出位播种时（US-314 B1.5）实例还挂在主表集上，增量要落进正在建的那套影子表。
    */
   readonly tableSet?: WorktreeTableSet;
+  /**
+   * 主库各表的列给旧行的值；不给就从 `adapter` 的主表读。
+   *
+   * @remarks
+   * 写进快照库时要给：那里的表按现在的声明新建，列上的默认值不是旧行当时得到的那个。
+   */
+  readonly columnDefaults?: EntityColumnDefaults;
 }
 
 export const convertSwitchResultToSql = async (
@@ -279,16 +308,13 @@ export const convertSwitchResultToSql = async (
     const metadata = getMetadata(adapter, key);
     const statements: SqliteStatement[] = [];
     const rows: SwitchWriteRow[] = [];
+    const columnDefaults = await columnDefaultsFor(adapter, metadata, rawEntities, options.columnDefaults);
     for (const rawEntity of rawEntities) {
       const entityData = await prepareEntityData(metadata, rawEntity);
-      for (const [propertyName, property] of metadata.propertyMap) {
-        if (entityData[propertyName] !== undefined) continue;
-        const value = replayedMissingValue(property, now);
-        if (value !== undefined) entityData[propertyName] = value;
-      }
+      const filledColumns = fillReplayedValues(metadata, entityData, columnDefaults, now);
       const statement = await generate_entity_insert_sql(metadata, tableSet, entityData, {
         useReplace: true,
-        defaultsFilled: true,
+        filledColumns,
         encryption
       });
       statements.push(toSqliteStatement(statement));

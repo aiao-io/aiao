@@ -4,6 +4,7 @@ import type {
   AiaoRxBackupResult,
   AiaoRxRestoreResult,
   AiaoRxStorageState,
+  ColumnDefaults,
   EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
@@ -130,6 +131,7 @@ import {
 import { check_entity_constraints_sqlite } from './table/check-entity-constraints.js';
 import { create_tables_sql } from './table/create_tables_sql.js';
 import { find_change_triggers } from './table/find-change-triggers.js';
+import { read_column_defaults } from './table/read-column-defaults.js';
 import { read_entity_columns } from './table/read-entity-columns.js';
 import { remove_all_triggers_sql } from './table/remove_trigger_sql.js';
 import { generate_table_set_trigger_sql, generate_table_trigger_sql } from './table/trigger_sql.js';
@@ -736,7 +738,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
         'importWorktreeSnapshot: 装着捕获运行时的库不能导入快照，快照写不进受信写矩阵'
       );
     }
-    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, { envelopePassthrough: true });
+    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, {
+      envelopePassthrough: true,
+      columnDefaults: snapshot.columnDefaults
+    });
     await this.transaction(async executor => {
       for (const table of snapshot.tables) await importSnapshotTable(executor, table);
       await applySwitchActions(executor, switchAction);
@@ -1350,6 +1355,17 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
 
   async switchBranch(options: SwitchBranchOptions): Promise<void> {
     return switch_branch(this, options);
+  }
+
+  /**
+   * 主表各列给旧行的值；在事务里经门面调用时每张表只读一次。
+   *
+   * @param metadata - 实体元数据
+   *
+   * @internal
+   */
+  columnDefaults(metadata: EntityMetadata): Promise<ColumnDefaults> {
+    return read_column_defaults(this, metadata);
   }
 
   async mergeChanges(

@@ -1,0 +1,237 @@
+/**
+ * @fileoverview 加字段之后导入以前的提交（US-045）：提交里没有这个字段的新增，补成什么值，前像就按什么值核对。
+ *
+ * 工作树插件说明里「给交换提交的应用加字段」的几种补救，都在这里跑一遍。
+ */
+import {
+  AiaoRx,
+  cloneEntityClasses,
+  Entity,
+  EntityBase,
+  type EntityType,
+  type IAiaoRxAdapter,
+  type LocalAiaoRxAdapter,
+  type MigrationType,
+  PropertyType,
+  SyncType
+} from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginWorkingTree, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { migration, REOPENABLE_LOCALS, stopReopenableLocals } from './reopenable-locals.js';
+
+type Row = Record<string, unknown>;
+
+const LEVEL = { name: 'level', type: PropertyType.string } as const;
+
+/** 笔记的一个版本：标题，再加上给的字段 */
+const noteWith = (...added: readonly object[]): EntityType => {
+  @Entity({
+    name: 'Note',
+    namespace: 'app',
+    tableName: 'note',
+    properties: [{ name: 'title', type: PropertyType.string }, ...(added as never[])]
+  })
+  class Note extends EntityBase {}
+  return Note;
+};
+
+const BEFORE = noteWith();
+const REQUIRED = noteWith(LEVEL);
+const REQUIRED_NORMAL = noteWith({ ...LEVEL, default: 'normal' });
+const REQUIRED_HIGH = noteWith({ ...LEVEL, default: 'high' });
+const NULLABLE = noteWith({ ...LEVEL, nullable: true });
+const NULLABLE_NORMAL = noteWith({ ...LEVEL, nullable: true, default: 'normal' });
+
+const AT = '2026-01-02T03:04:05.678Z';
+const LATER = '2030-01-01T00:00:00.000Z';
+const KEY_VALUE = { type: PropertyType.keyValue, properties: [{ name: 'at', type: PropertyType.date }] };
+
+/** 默认值的几种类型：声明，以及改成的另一个值 */
+const TYPED: readonly (readonly [string, object, unknown])[] = [
+  ['小数', { type: PropertyType.number, default: 0.25 }, 9],
+  ['负小数', { type: PropertyType.number, default: -1.5 }, 9],
+  ['很大的数', { type: PropertyType.number, default: 1e21 }, 9],
+  ['小数数组', { type: PropertyType.numberArray, default: [1.5, -2] }, [9]],
+  ['日期', { type: PropertyType.date, default: new Date(AT) }, new Date(LATER)],
+  ['JSON', { type: PropertyType.json, default: { "it's": [1, null, true] } }, {}],
+  ['带日期文本的键值', { ...KEY_VALUE, default: { at: AT } }, { at: new Date(LATER) }],
+  ['带日期对象的键值', { ...KEY_VALUE, default: { at: new Date(AT) } }, { at: new Date(LATER) }]
+];
+
+/** 给旧库补上 `level`，旧行统一填成 `normal` */
+const fillNormal = (Note: EntityType): MigrationType[] => [
+  migration('0001-fill-level', async executor => {
+    if (!(await executor.addColumn(Note, { name: 'level', type: PropertyType.string }))) return;
+    await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'normal'`);
+  })
+];
+
+describe.each(Object.entries(REOPENABLE_LOCALS))(
+  '加字段之后导入以前的提交（%s）',
+  { timeout: PGLITE_TEST_TIMEOUT },
+  (_name, local) => {
+    const opened: AiaoRx[] = [];
+    const closeAll = async (): Promise<void> => {
+      for (const rx of opened.splice(0)) await rx.disconnectAll();
+    };
+    afterEach(closeAll);
+
+    const newName = () => `entity-import-${crypto.randomUUID()}`;
+
+    const open = async (dbName: string, Version: EntityType, migrate: (Note: EntityType) => MigrationType[]) => {
+      const [Note] = cloneEntityClasses([Version]);
+      const rx = new AiaoRx({
+        dbName,
+        context: { clientId: 'device', userId: 'me' },
+        entities: [Note],
+        migrations: migrate(Note),
+        sync: { type: SyncType.None, local: { adapter: local.adapter } }
+      });
+      rx.adapter(local.adapter, db => local.create(db) as unknown as IAiaoRxAdapter);
+      rx.use(aiaoRxPluginHistory);
+      rx.use(aiaoRxPluginWorkingTree);
+      opened.push(rx);
+      const adapter = (await rx.connect(local.adapter)) as unknown as LocalAiaoRxAdapter;
+      const { workingTree } = rx;
+      if (!(await workingTree.isEnabled())) await workingTree.enable();
+
+      const credentials = async () => {
+        const status = await workingTree.status();
+        return {
+          expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+          expectedHeadRevision: status.headRevision,
+          expectedWorkingTreeRevision: status.workingTreeRevision
+        };
+      };
+      const find = async () =>
+        (await adapter.transaction(
+          executor => executor.getRepository(Note).find({ where: { combinator: 'and', rules: [] } }),
+          false
+        )) as (EntityBase & Row)[];
+      return {
+        create: (title: string) => Object.assign(new (Note as new () => EntityBase & Row)(), { title }).save(),
+        update: async (title: string, values: Row) =>
+          Object.assign(
+            (await find()).find(row => row['title'] === title)!,
+            values
+          ).save(),
+        levels: async () => Object.fromEntries((await find()).map(row => [row['title'], row['level']])),
+        commit: async (message: string) =>
+          expect(
+            await workingTree.commit(message, {
+              ...(await credentials()),
+              operationId: crypto.randomUUID(),
+              authorId: 'me'
+            })
+          ).toMatchObject({ ok: true }),
+        history: async () => (await workingTree.exportCommits()).commits,
+        import: async (commits: readonly CommitExchangeRecord[]) => {
+          const result = await workingTree.importCommits(commits, await credentials());
+          return result.ok ? 'ok' : result.reason;
+        }
+      };
+    };
+
+    /** 作者先建两行并提交，再升级到 `Version`，改其中一行的 `level` 并提交 */
+    const authored = async (
+      Version: EntityType,
+      migrate = fillNormal,
+      changed: unknown = 'low'
+    ): Promise<readonly CommitExchangeRecord[]> => {
+      const dbName = newName();
+      const first = await open(dbName, BEFORE, () => []);
+      await first.create('改过的');
+      await first.create('没改的');
+      await first.commit('两行');
+      await closeAll();
+      const second = await open(dbName, Version, migrate);
+      await second.update('改过的', { level: changed });
+      await second.commit('改 level');
+      const history = await second.history();
+      await closeAll();
+      return history;
+    };
+
+    /** 在 `Version` 那一版上建的库，导入失败过 */
+    const failedOn = async (Version: EntityType, history: readonly CommitExchangeRecord[]): Promise<string> => {
+      const dbName = newName();
+      expect(await (await open(dbName, Version, fillNormal)).import(history)).toBe('precondition_mismatch');
+      await closeAll();
+      return dbName;
+    };
+
+    const importedOn = async (dbName: string, Version: EntityType, history: readonly CommitExchangeRecord[]) => {
+      const library = await open(dbName, Version, fillNormal);
+      const outcome = await library.import(history);
+      return { outcome, levels: await library.levels() };
+    };
+    const imported = { outcome: 'ok', levels: { 改过的: 'low', 没改的: 'normal' } };
+
+    it('必填字段补上常量默认值：新建的库与导入失败过的库都能导入', async () => {
+      const history = await authored(REQUIRED);
+      const failed = await failedOn(REQUIRED, history);
+      expect(await importedOn(newName(), REQUIRED_NORMAL, history)).toEqual(imported);
+      expect(await importedOn(failed, REQUIRED_NORMAL, history)).toEqual(imported);
+    });
+
+    it.each([
+      ['必填的那一版', REQUIRED],
+      ['可空的那一版', NULLABLE]
+    ])('已经改成可空的字段补上常量默认值：新建的库能导入，%s上导入失败过的库还是不行', async (_which, Version) => {
+      const history = await authored(REQUIRED);
+      const failed = await failedOn(Version, history);
+      expect(await importedOn(newName(), NULLABLE_NORMAL, history)).toEqual(imported);
+      expect((await importedOn(failed, NULLABLE_NORMAL, history)).outcome).toBe('precondition_mismatch');
+    });
+
+    it('在可空的那一版上导入成功过：再发一条迁移把空着的行填上，之后的改动别人导入得了', async () => {
+      const author = newName();
+      const first = await open(author, BEFORE, () => []);
+      await first.create('改过的');
+      await first.create('没改的');
+      await first.commit('两行');
+      const history = await first.history();
+      await closeAll();
+
+      const phone = newName();
+      expect(await importedOn(phone, NULLABLE, history)).toEqual({
+        outcome: 'ok',
+        levels: { 改过的: null, 没改的: null }
+      });
+      await closeAll();
+      const fillEmpty = (Note: EntityType): MigrationType[] => [
+        ...fillNormal(Note),
+        migration('0002-fill-empty', executor =>
+          executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'normal' WHERE "level" IS NULL`)
+        )
+      ];
+      const upgraded = await open(phone, NULLABLE_NORMAL, fillEmpty);
+      expect(await upgraded.levels()).toEqual({ 改过的: 'normal', 没改的: 'normal' });
+      await upgraded.update('改过的', { level: 'low' });
+      await upgraded.commit('改 level');
+      const continued = await upgraded.history();
+      await closeAll();
+      expect(await importedOn(newName(), NULLABLE_NORMAL, continued)).toEqual(imported);
+    });
+
+    it.each(TYPED)('默认值是%s：平台补列之后的改动，新建的库能导入', async (_what, field, changed) => {
+      const Version = noteWith({ name: 'level', ...field });
+      const history = await authored(Version, () => [], changed);
+      const library = await open(newName(), Version, () => []);
+      expect(await library.import(history)).toBe('ok');
+    });
+
+    it('改了常量默认值：早先建的库照样能导入，新建的库前像对不上', async () => {
+      const history = await authored(REQUIRED_NORMAL, () => []);
+      const dbName = newName();
+      await open(dbName, REQUIRED_NORMAL, () => []);
+      await closeAll();
+      expect(await importedOn(dbName, REQUIRED_HIGH, history)).toEqual(imported);
+      expect((await importedOn(newName(), REQUIRED_HIGH, history)).outcome).toBe('precondition_mismatch');
+    });
+  }
+);
+
+afterAll(stopReopenableLocals);

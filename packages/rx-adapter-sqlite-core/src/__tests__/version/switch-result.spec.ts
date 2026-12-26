@@ -27,6 +27,7 @@ const change = (patch: Record<string, unknown> | null) => ({ patch, inversePatch
 const createAdapter = (metadata = getEntityMetadata(Todo)): AiaoRxAdapterSqliteBase => {
   return {
     tableSet: WorktreeTableSet.MAIN,
+    columnDefaults: async () => new Map(),
     rx: {
       context: { userId: 'review-user' },
       schemaManager: {

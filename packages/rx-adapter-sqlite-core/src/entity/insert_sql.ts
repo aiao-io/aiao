@@ -25,8 +25,12 @@ import { get_table_name_by_metadata } from '../table-name-resolver.js';
  */
 export interface InsertSqlOptions extends IMutationContext {
   useReplace?: boolean;
-  /** 没给值的列已经由调用方补过默认值，剩下的就该留空：重放旧的新增记录时用 */
-  defaultsFilled?: boolean;
+  /**
+   * 重放旧的新增记录时用：调用方补过值的列（物理列名）。
+   *
+   * 给了就不再另外补默认值，还缺的列留空；库里已经有这一行时，这几列保持原样。
+   */
+  filledColumns?: ReadonlySet<string>;
   encryption?: EncryptionContext;
 }
 
@@ -100,7 +104,7 @@ export const generate_entity_insert_sql = async <T extends EntityType>(
   if (updatedAtColumn !== undefined && columns[updatedAtColumn] === undefined) {
     columns[updatedAtColumn] = context?.updatedAt ?? now;
   }
-  if (!context?.defaultsFilled) fill_defaults(metadata, columns, now);
+  if (!context?.filledColumns) fill_defaults(metadata, columns, now);
 
   const needSaveData = await transformEntityValueToSql(metadata, entityData, context?.encryption);
   const setColumns = Object.keys(needSaveData);
@@ -110,7 +114,11 @@ export const generate_entity_insert_sql = async <T extends EntityType>(
   let sql = `INSERT INTO ${quote_sql_identifier(tableName)} (${setColumns.map(quote_sql_identifier).join(',')}) VALUES (${setPlaceholders})`;
   if (context?.useReplace) {
     const primaryKeyColumn = metadata.propertyMap.get('id')?.columnName ?? 'id';
-    sql += generate_upsert_clause(primaryKeyColumn, setColumns);
+    const { filledColumns } = context;
+    sql += generate_upsert_clause(
+      primaryKeyColumn,
+      filledColumns ? setColumns.filter(column => !filledColumns.has(column)) : setColumns
+    );
   }
   if (context?.returning !== false) {
     sql += ` RETURNING rowid as ${ROWID}, *;`;

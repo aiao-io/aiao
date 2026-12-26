@@ -11,7 +11,6 @@
  */
 import {
   AiaoRx,
-  AiaoRxAdapterRemoteBase,
   AiaoRxChange,
   AiaoRxMigration,
   type AiaoRxOptions,
@@ -20,16 +19,11 @@ import {
   EntityBase,
   type EntityType,
   type IAiaoRxAdapter,
-  type IAiaoRxChange,
-  type IRepository,
   type LocalAiaoRxAdapter,
   type MigrationExecutor,
   type MigrationType,
   type Plugin,
   PropertyType,
-  type QueryCacheEntityMetadata,
-  type RemoteChange,
-  type RemoteMergeResult,
   RX_SYSTEM_SCHEMA_WATERMARK,
   type SwitchVersionActions,
   SyncType,
@@ -38,13 +32,12 @@ import {
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
-import { type Observable, of } from 'rxjs';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ADAPTER_NAME as SQLITE } from '../electron-adapter.interface.js';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { RecordingRemote, REMOTE } from './recording-remote.js';
 import { migration, REOPENABLE_LOCALS, type ReopenableLocal, stopReopenableLocals } from './reopenable-locals.js';
 
-const REMOTE = 'recording-remote';
 const NOTE = { name: 'Note', namespace: 'app', tableName: 'note' } as const;
 const TITLE = { name: 'title', type: PropertyType.string } as const;
 
@@ -120,77 +113,6 @@ const moveTable: Migrate = Note => [
     return executor.query(`ALTER TABLE ${previous} RENAME TO ${next}`);
   })
 ];
-
-const neverWrites = (): Promise<never> => Promise.reject(new Error('远端只经 mergeChanges 写入'));
-
-/** 全部接受、只记下推送请求的远端 */
-class RecordingRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdapter {
-  readonly name = REMOTE;
-  readonly pushed: Row[];
-  saveMany = neverWrites;
-  removeMany = neverWrites;
-  mutations = neverWrites;
-
-  constructor(rx: AiaoRx, pushed: Row[]) {
-    super(rx);
-    this.pushed = pushed;
-  }
-
-  connect(): Promise<IAiaoRxAdapter> {
-    return Promise.resolve(this);
-  }
-
-  disconnect(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  version(): Promise<string> {
-    return Promise.resolve(REMOTE);
-  }
-
-  backendId(): Promise<string> {
-    return Promise.resolve(REMOTE);
-  }
-
-  isTableExisted(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  getRepository<T extends EntityType, RT extends IRepository<T> = IRepository<T>>(): RT {
-    return { find: () => Promise.resolve([]), count: () => Promise.resolve(0) } as unknown as RT;
-  }
-
-  mergeChanges(
-    { inserts, updates }: SwitchVersionActions,
-    _branchId?: string,
-    changes: IAiaoRxChange[] = []
-  ): Promise<RemoteMergeResult> {
-    for (const { patch } of [...inserts.values(), ...updates.values()]) this.pushed.push({ ...patch });
-    return Promise.resolve({
-      results: changes.map(({ id }) => ({ localId: id, status: 'applied' as const, remoteId: id }))
-    });
-  }
-
-  pullChanges(): Promise<RemoteChange[]> {
-    return Promise.resolve([]);
-  }
-
-  getChangeCount(sinceId: number) {
-    return Promise.resolve({ count: 0, latestChangeId: sinceId });
-  }
-
-  fetchMetadata(): Observable<QueryCacheEntityMetadata[]> {
-    return of([]);
-  }
-
-  findByIds<T>(): Observable<T[]> {
-    return of([]);
-  }
-
-  override pushBranches(branches: Row[]): Promise<{ synced: number; skipped: string[] }> {
-    return Promise.resolve({ synced: branches.length, skipped: [] });
-  }
-}
 
 interface OpenOptions {
   readonly migrate?: Migrate;

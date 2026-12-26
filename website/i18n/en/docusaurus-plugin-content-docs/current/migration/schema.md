@@ -127,6 +127,11 @@ Adding a field to an existing entity usually needs no migration. When `connect()
 - **Fields with a constant default**: existing rows get the default. If a nullable field is encrypted or binary, or its default is a function or the current time, the default is not written to existing rows. They stay empty, and rows created later get the default as usual.
 - **Nullable many-to-one and one-to-one relations**: the foreign key column is added, and existing rows are empty.
 
+If you change the default later, only rows created after that get the new one. Existing rows keep their value, also after switching branches, restoring a deleted row, or opening a checkout. In two cases, do not change the default once the field is released:
+
+- **The application syncs**: a device installed after the change pulls the old records written before the field existed and gives them the new default, unlike a device that was upgraded from the old version.
+- **The field is required and its column was added with `addColumn` in a migration**: that column has no default in the table, so an old record without the field gets the default that the entity declares now.
+
 **To the database, a field whose name or `columnName` changed is a new field**, even if only the letter case changed. If the old column is nullable or has a default, and the new field can be added automatically, the database opens without a migration, but the new field does not have the old values; they stay in the old column. Otherwise `connect()` reports an error. To keep the old values, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration). Column names in the SQLite family are not case-sensitive, so a change of case adds no column there, but the field reads as empty. It also needs a migration that renames the column.
 
 If the application syncs, two more things matter:

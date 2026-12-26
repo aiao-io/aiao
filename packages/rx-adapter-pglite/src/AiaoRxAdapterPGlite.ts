@@ -5,6 +5,8 @@ import type {
   AiaoRxEvent,
   AiaoRxMutationsMap,
   AiaoRxStorageState,
+  ColumnDefaults,
+  EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
   IRepository,
@@ -94,6 +96,7 @@ import { check_entity_constraints_pglite } from './table/check-entity-constraint
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { readColumnDefaults } from './table/read-column-defaults.js';
 import { readEntityColumns } from './table/read-entity-columns.js';
 import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
 import { upgradeEntityTables } from './table/upgrade-entity-tables.js';
@@ -316,7 +319,10 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
         'importWorktreeSnapshot: 装着捕获运行时的库不能导入快照，快照写不进受信写矩阵'
       );
     }
-    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, { envelopePassthrough: true });
+    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, {
+      envelopePassthrough: true,
+      columnDefaults: snapshot.columnDefaults
+    });
     await this.transaction(async executor => {
       for (const table of snapshot.tables) await importSnapshotTable(executor, table);
       await applySwitchActions((executor as PGliteTransactionExecutor).adapter, switchAction);
@@ -518,6 +524,17 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
       assertMutationsTableSet(this.rx, mutations);
       return executor.mutations(mutations);
     });
+  }
+
+  /**
+   * 主表各列给旧行的值；在事务里经门面调用时每张表只读一次。
+   *
+   * @param metadata - 实体元数据
+   *
+   * @internal
+   */
+  columnDefaults(metadata: EntityMetadata): Promise<ColumnDefaults> {
+    return readColumnDefaults(this, metadata);
   }
 
   /** 合并远程变更。`disableTriggers` 用于 pull，避免再写 AiaoRxChange。 */

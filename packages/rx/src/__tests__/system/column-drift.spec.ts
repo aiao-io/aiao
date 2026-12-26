@@ -17,7 +17,6 @@ import {
   isCurrentTimestampDefault,
   migrationColumnProperty,
   plainIndexesUsing,
-  replayedMissingValue,
   resolveSchemaEntities
 } from '../../system/column-drift.js';
 import { WorktreeTableSet } from '../../system/worktree-table-set.js';
@@ -365,23 +364,6 @@ describe('默认值是当前时刻（US-045）', () => {
   it('只认 CURRENT_TIMESTAMP 与 now() 两种写法', () => {
     expect(['CURRENT_TIMESTAMP', 'now()'].every(isCurrentTimestampDefault)).toBe(true);
     expect(['NOW()', 'now', new Date(), undefined].some(isCurrentTimestampDefault)).toBe(false);
-  });
-
-  it('重放一条没给值的新增记录：可空的留空，必填的取写入时刻，其余照补默认值', () => {
-    const now = new Date();
-    const valueOf = (declaration: object) =>
-      replayedMissingValue({ name: 'added', columnName: 'added', ...declaration } as never, now);
-    const date = { type: PropertyType.date, default: 'CURRENT_TIMESTAMP' };
-
-    // 写明是空：库里的列可能带着这个默认值，不写就会得到现在的时刻
-    expect(valueOf({ ...date, nullable: true })).toBeNull();
-    expect(valueOf({ ...date, nullable: true, encrypted: true })).toBeUndefined();
-    expect(valueOf(date)).toBe(now);
-    expect(valueOf({ ...date, type: PropertyType.string })).toBe(now.toISOString());
-    expect(valueOf({ type: PropertyType.string, nullable: true, default: () => 'x' })).toBeUndefined();
-    expect(valueOf({ type: PropertyType.string, default: () => 'x' })).toBe('x');
-    expect(valueOf({ type: PropertyType.string, nullable: true, default: 'x' })).toBe('x');
-    expect(valueOf({ type: PropertyType.string, nullable: true })).toBeUndefined();
   });
 });
 

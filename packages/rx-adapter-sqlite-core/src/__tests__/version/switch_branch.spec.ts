@@ -103,6 +103,7 @@ const createSwitchAdapter = (options: SwitchAdapterOptions = {}) => {
       run(Object.assign(client, { tableSet: adapter.tableSet, adapter })),
     encryptionContext: { keyring: null, namespace: 'switch-branch-test' },
     cacheRowIdEntity: () => undefined,
+    columnDefaults: async () => new Map(),
     rx: {
       config: options.entities ? { entities: options.entities } : rx.config,
       schemaManager: rx.schemaManager,

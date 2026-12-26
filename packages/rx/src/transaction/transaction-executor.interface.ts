@@ -1,9 +1,11 @@
 import type { EntityType } from '../entity/entity.interface.js';
 import type { PropertyType } from '../entity/metadata-options.interface.js';
+import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { IRepository } from '../repository/repository.interface.js';
 import type { AiaoRxMutationsMap, RawQueryResult } from '../rx-adapter.js';
 import type { SwitchVersionActions } from '../sync-contract/VersionManager.interface.js';
 import type { AiaoRxChange } from '../system/change.js';
+import type { ColumnDefaults } from '../system/replayed-defaults.js';
 import type { WorktreeTableSet } from '../system/worktree-table-set.js';
 
 /**
@@ -159,6 +161,18 @@ export interface TransactionExecutor {
     localChanges?: Omit<AiaoRxChange, 'id'>[],
     disableTriggers?: boolean
   ): Promise<void>;
+
+  /**
+   * 给旧库补列时，主表各列会给旧行什么值，从表结构里读（US-045 AC#12）。
+   *
+   * @param metadata - 实体元数据
+   *
+   * @remarks
+   * 重放加字段之前的新增记录时要用。同一个事务里每张表只读一次，改过表结构之后重读。
+   *
+   * 适配器不实现它，就是说列上没有默认值。
+   */
+  columnDefaults?(metadata: EntityMetadata): Promise<ColumnDefaults>;
 
   /**
    * 嵌套内层工作：复用本事务，不新开，也不入队。

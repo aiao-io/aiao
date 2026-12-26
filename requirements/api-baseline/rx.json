@@ -214,6 +214,10 @@
         "kind": "value"
       },
       {
+        "name": "changesTableStructure",
+        "kind": "value"
+      },
+      {
         "name": "CHECK_NAME_PREFIX",
         "kind": "value"
       },
@@ -256,6 +260,14 @@
       {
         "name": "ColorFormat",
         "kind": "type"
+      },
+      {
+        "name": "ColumnDefaults",
+        "kind": "type"
+      },
+      {
+        "name": "columnDefaultsKey",
+        "kind": "value"
       },
       {
         "name": "ColumnDriftStatements",
@@ -567,6 +579,10 @@
       },
       {
         "name": "EntityCheckMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityColumnDefaults",
         "kind": "type"
       },
       {
@@ -944,6 +960,10 @@
       {
         "name": "FindByCursorOptions",
         "kind": "type"
+      },
+      {
+        "name": "fillReplayedValues",
+        "kind": "value"
       },
       {
         "name": "findCheckByConstraintName",
@@ -1394,6 +1414,10 @@
         "kind": "type"
       },
       {
+        "name": "lacksColumnValues",
+        "kind": "value"
+      },
+      {
         "name": "LiftedUniqueConstraint",
         "kind": "type"
       },
@@ -1524,6 +1548,10 @@
       {
         "name": "NoActiveBranchError",
         "kind": "both"
+      },
+      {
+        "name": "NO_COLUMN_DEFAULTS",
+        "kind": "value"
       },
       {
         "name": "normalizeCreateEntity",
@@ -2043,10 +2071,6 @@
       },
       {
         "name": "replayedMissingValue",
-        "kind": "value"
-      },
-      {
-        "name": "replaysMissingValueAsNull",
         "kind": "value"
       },
       {

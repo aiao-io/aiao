@@ -239,7 +239,11 @@ new AiaoRx({
 
 describe('findImportPreconditionMismatch：批内插入的行没给的列', () => {
   /** 一个只认这一张表的执行器：表里一行都没有，读回来的都是空结果集。 */
-  const emptyTableExecutor = { tableRef: () => '"pre_image_inherited"', query: async () => ({ rows: [] }) };
+  const emptyTableExecutor = {
+    tableRef: () => '"pre_image_inherited"',
+    query: async () => ({ rows: [] }),
+    columnDefaults: async () => new Map([['state', '补列时的值']])
+  };
 
   /** 解析得到 {@link INHERITED} 的上下文；前像核对只用得到 `codec`。 */
   const context = { codec: { resolveTargetMetadata: () => INHERITED } };
@@ -290,8 +294,8 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
     ['必填、默认值是函数：写入时才知道，判成对不上', { stamp: null }, 'unit-delete'],
     ['可空、默认值是当前时刻：适配器留空，按空核对', { seenAt: null }, undefined],
     ['必填、默认值是当前时刻：写入时才知道，判成对不上', { filedAt: 'CURRENT_TIMESTAMP' }, 'unit-delete'],
-    ['常量默认值：按默认值核对', { state: 'draft' }, undefined],
-    ['常量默认值：与默认值不同就对不上', { state: null }, 'unit-delete']
+    ['列上有常量默认值：按它核对', { state: '补列时的值' }, undefined],
+    ['列上有常量默认值：与它不同就对不上，现在声明的默认值也不行', { state: 'draft' }, 'unit-delete']
   ])('%s', async (_case, inversePatch, unitId) => {
     const mismatch = await findImportPreconditionMismatch(
       emptyTableExecutor as unknown as TransactionExecutor,
