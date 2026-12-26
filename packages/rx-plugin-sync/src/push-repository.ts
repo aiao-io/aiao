@@ -43,6 +43,7 @@ import {
 } from '@aiao/rx';
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
 import { firstValueFrom } from 'rxjs';
+import type { BranchReach } from './branch-reach.js';
 import { getAncestorBranchIds } from './branch-utils.js';
 import { REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
 import { exchangeScope } from './bucket-exchange.js';
@@ -60,7 +61,7 @@ import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './
 import { type Row, rowsToRead } from './push-unique-values.js';
 import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
 import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
-import { type AlignedBranch, alignmentOf, type RejectedRow } from './rejected-alignment.js';
+import { alignmentOf, type RejectedRow } from './rejected-alignment.js';
 import {
   type AlignedRow,
   type BranchAlignment,
@@ -1838,7 +1839,7 @@ async function prepareRejections(
   const views = await branches.viewsOf(
     localRows,
     [...rows.keys()].map(rowRefOf),
-    branch => alignedRowsOf(rows, new Set(), branch).size > 0
+    reach => alignedRowsOf(rows, new Set(), reach).size > 0
   );
 
   const isGone = ({ entry }: RejectedPushEntry): boolean =>
@@ -1853,7 +1854,9 @@ async function prepareRejections(
   };
 
   const removedOn = new Map(
-    views.filter(({ isPushed }) => isPushed).map(view => [view, removedRowsOf(view, alignedRowsOf(rows, kept, view))])
+    views
+      .filter(({ isPushed }) => isPushed)
+      .map(view => [view, removedRowsOf(view, alignedRowsOf(rows, kept, view.reach))])
   );
   const isRemoval = (item: RejectedPushEntry): boolean =>
     !kept.has(item) && [...removedOn.values()].some(removed => removed.has(item.entry.key));
@@ -1874,7 +1877,7 @@ async function prepareRejections(
     }
     const aligned = new Map(
       views.map(view => {
-        const left = [...alignedRowsOf(rows, kept, view)].filter(([key]) => !waiting.has(key));
+        const left = [...alignedRowsOf(rows, kept, view.reach)].filter(([key]) => !waiting.has(key));
         return [view, new Map(left)];
       })
     );
@@ -1937,13 +1940,13 @@ async function refusedRowsOf(
  *
  * @param rows - 这一轮被拒的行
  * @param kept - 留到下一次的条目：它们还要再推，写过的字段不退
- * @param branch - 哪条分支
+ * @param reach - 哪条分支
  * @returns 不用退的不在里面
  */
 function alignedRowsOf(
   rows: ReadonlyMap<string, RefusedRow>,
   kept: ReadonlySet<RejectedPushEntry>,
-  branch: AlignedBranch
+  reach: BranchReach
 ): Map<string, AlignedRow> {
   const aligned = new Map<string, AlignedRow>();
   for (const [key, { items, standing, pending, ...rest }] of rows) {
@@ -1960,7 +1963,7 @@ function alignedRowsOf(
       standing: standing.filter(({ id }) => !settled.has(id)),
       pending: new Set([...pending, ...repushed].map(({ id }) => id))
     };
-    const alignment = alignmentOf(row, branch);
+    const alignment = alignmentOf(row, reach);
     if (alignment) aligned.set(key, { row, alignment });
   }
   return aligned;

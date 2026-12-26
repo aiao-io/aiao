@@ -338,5 +338,86 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await expectSteadyMain('work');
       });
     });
+
+    describe('没停在上面的子分支，继承了被拒的改动：一起退', () => {
+      it('子分支自己没动过：切过去和 `main` 一样', async () => {
+        const [renamed, removed] = [
+          await mine.create('ReplayFolder', { title: 'A' }),
+          await mine.create('ReplayFolder', { title: 'B' })
+        ];
+        await mine.push();
+        await mine.update('ReplayFolder', renamed, { title: 'A2' });
+        await mine.remove('ReplayFolder', removed);
+        const fresh = await mine.create('ReplayFolder', { title: 'C' });
+        await mine.fork('work');
+        await mine.fork('leaf');
+        await mine.switchTo('main');
+        for (const id of [renamed, removed, fresh]) await server.lock(id);
+        expect(await mine.push()).toHaveLength(3);
+        await expectSteadyMain('work', 'leaf');
+        for (const name of ['work', 'leaf']) expect(await rowsOn(name)).toEqual(await serverRows(server));
+      });
+
+      it('子分支写过的字段、新建的行不动，其余退掉；孙分支跟着子分支', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A', note: 'n' });
+        await mine.push();
+        await mine.update('ReplayFolder', folder, { title: 'A2', note: 'n2' });
+        const fresh = await mine.create('ReplayFolder', { title: 'C' });
+        await mine.fork('work');
+        await mine.update('ReplayFolder', folder, { note: 'w' });
+        const own = await mine.create('ReplayFolder', { title: 'W' });
+        await mine.fork('leaf');
+        await mine.switchTo('main');
+        for (const id of [folder, fresh]) await server.lock(id);
+        expect(await mine.push()).toHaveLength(2);
+        await expectSteadyMain('work', 'leaf');
+        for (const name of ['work', 'leaf']) {
+          expect(await rowsOn(name)).toEqual([`${folder} A w -`, `${own} W - -`].sort());
+        }
+      });
+
+      it('停在一条子分支上推送，另一条子分支也退', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A' });
+        await mine.push();
+        await mine.update('ReplayFolder', folder, { title: 'A2' });
+        await branch('side');
+        await mine.fork('work');
+        await mine.update('ReplayFolder', folder, { note: 'w' });
+        await server.lock(folder);
+        expect(await mine.push()).toEqual([`${folder} denied`]);
+        expect(await mine.rows()).toEqual([`${folder} A w -`]);
+        expect(await rowsOn('side')).toEqual([`${folder} A - -`]);
+        await mine.switchTo('main');
+        await expectSteadyMain('side', 'work');
+      });
+
+      it.each(INSIDE)('子分支往被拒的新文件夹里放了东西（%s）：那条分支上整个留着', async table => {
+        const home = await mine.create('ReplayFolder', { title: 'H' });
+        const row = await mine.create(table, { title: 'x', folderId: home });
+        await mine.push();
+        const fresh = await mine.create('ReplayFolder', { title: 'N' });
+        await mine.fork('work');
+        await mine.update(table, row, { folderId: fresh });
+        const onWork = await mine.rows();
+        await mine.switchTo('main');
+        await server.lock(fresh);
+        expect(await mine.push()).toEqual([`${fresh} denied`]);
+        await expectSteadyMain('work');
+        expect(await rowsOn('work')).toEqual(onWork);
+      });
+
+      it('退回去要用的名字，子分支上已经给了新行：那条分支上不退，来回都切得动', async () => {
+        const shelf = await mine.create('ReplayShelf', { title: '甲' });
+        await mine.push();
+        await mine.update('ReplayShelf', shelf, { title: '乙' });
+        await mine.fork('work');
+        const taken = await mine.create('ReplayShelf', { title: '甲' });
+        await mine.switchTo('main');
+        await server.lock(shelf);
+        expect(await mine.push()).toEqual([`${shelf} denied`]);
+        await expectSteadyMain('work');
+        expect(await rowsOn('work')).toEqual([`${shelf} 乙 - -`, `${taken} 甲 - -`].sort());
+      });
+    });
   }
 );

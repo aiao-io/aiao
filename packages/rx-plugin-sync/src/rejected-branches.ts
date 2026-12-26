@@ -10,12 +10,19 @@ import { ACTIVE_BRANCH_KEY, AiaoRxBranch, type SwitchVersionActions, type Transa
 import { fold_switch_segments } from '@aiao/rx-plugin-history';
 import { BranchReach } from './branch-reach.js';
 import { dropBlocked } from './rejected-alignment-blocked.js';
-import { addAlignment, type AlignedBranch, type RejectedRow, type RowAlignment } from './rejected-alignment.js';
+import { addAlignment, type RejectedRow, type RowAlignment } from './rejected-alignment.js';
 import { type RejectedLocalRows, rowKeyOf, type RowRef, rowRefOf } from './rejected-local-rows.js';
 import { type AlignmentRecord, recordOf } from './rejected-records.js';
 
+/** 本机有数据的一条分支 */
+interface LocalBranch {
+  readonly reach: BranchReach;
+  /** 当前分支或它的祖先：这次推送连它的改动一起推 */
+  readonly isPushed: boolean;
+}
+
 /** 一条分支，和照它的样子看到的行 */
-export interface BranchView extends AlignedBranch {
+export interface BranchView extends LocalBranch {
   readonly rows: RejectedLocalRows;
   /** 这一轮被拒的行里，这条分支上有的，见 `rowKeyOf` */
   readonly present: ReadonlySet<string>;
@@ -32,7 +39,7 @@ export class LocalBranches {
   readonly #branches: ReadonlyMap<string, AiaoRxBranch>;
   /** 用到哪条算哪条：没用到的分支父链断了，不耽误这次结清 */
   readonly #reaches = new Map<string, BranchReach>();
-  readonly #aligned: readonly AlignedBranch[];
+  readonly #aligned: readonly LocalBranch[];
   readonly #current: BranchReach;
 
   private constructor(branches: readonly AiaoRxBranch[], currentId: string) {
@@ -77,9 +84,9 @@ export class LocalBranches {
   async viewsOf(
     rows: RejectedLocalRows,
     refused: readonly RowRef[],
-    isConcerned: (branch: AlignedBranch) => boolean
+    isConcerned: (reach: BranchReach) => boolean
   ): Promise<BranchView[]> {
-    const concerned = this.#aligned.filter(isConcerned);
+    const concerned = this.#aligned.filter(({ reach }) => isConcerned(reach));
     const switchTo = await this.#switches(
       rows,
       concerned.map(({ reach }) => reach).filter(reach => reach !== this.#current),

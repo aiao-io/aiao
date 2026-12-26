@@ -385,7 +385,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await expectSteady(at, at === 'main' ? 'work' : 'main');
       });
 
-      it('停在 `main` 上推送、子分支接着改过：`main` 上整行退回，子分支上还是离开时的样子', async () => {
+      it('停在 `main` 上推送、子分支接着改过：整行退回，子分支改的切过去还在', async () => {
         const a = await mine.create('ReplayFolder', { title: '旧', note: 'n' });
         await mine.push();
         await mine.update('ReplayFolder', a, { title: '我' });
@@ -396,7 +396,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         expect(await mine.push()).toEqual([`${a} denied`]);
         expect(await mine.rows()).toEqual(await serverRows(server));
         await mine.switchTo('work');
-        expect(await mine.rows()).toEqual([`${a} 我 n2 -`]);
+        expect(await mine.rows()).toEqual([`${a} 旧 n2 -`]);
         await expectSettled();
       });
 

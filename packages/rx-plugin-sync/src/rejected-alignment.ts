@@ -37,13 +37,6 @@ export interface RejectedRow {
   readonly refusedOn: BranchReach;
 }
 
-/** 看的是哪条分支 */
-export interface AlignedBranch {
-  readonly reach: BranchReach;
-  /** 当前分支或它的祖先：这次推送连它的改动一起推 */
-  readonly isPushed: boolean;
-}
-
 /** 一行怎么退：删掉，或者换成远端的样子、`own` 里是这条分支自己后来写过的 */
 export type RowAlignment =
   { readonly kind: 'deletes' } | { readonly kind: 'restores'; readonly remote: Row; readonly own: Row };
@@ -74,34 +67,33 @@ const isEditedElsewhere = ({ refused: [first], standing }: RejectedRow, reach: B
   );
 
 /** 新建没有被收下的，这条分支上删不删；几次被拒的，从新建那次算起有没有写过 */
-function isDropped(row: RejectedRow, { reach, isPushed }: AlignedBranch, created: AiaoRxChange): boolean {
+function isDropped(row: RejectedRow, reach: BranchReach, created: AiaoRxChange): boolean {
   if (created.rejectedAt == null && !row.refused.some(({ id }) => id === created.id)) return false;
   if (row.isOrphan) return true;
-  if (!isPushed) return false;
   return writtenAfter(row, reach, created).length === 0 && !isEditedElsewhere(row, reach);
 }
 
 /** 远端没有这一行，这条分支上删不删 */
-function isRemoved(row: RejectedRow, branch: AlignedBranch, later: readonly AiaoRxChange[]): boolean {
-  const { isPresent, created } = row.log.on(branch.reach);
+function isRemoved(row: RejectedRow, reach: BranchReach, later: readonly AiaoRxChange[]): boolean {
+  const { isPresent, created } = row.log.on(reach);
   if (!isPresent || later.some(({ id }) => row.pending.has(id))) return false;
   if (created === undefined || wasOnRemote(created, row.refusedOn)) return true;
-  return isDropped(row, branch, created);
+  return isDropped(row, reach, created);
 }
 
 /**
  * 一行在一条分支上怎么退
  *
  * @param row - 见 {@link RejectedRow}
- * @param branch - 见 {@link AlignedBranch}
+ * @param reach - 哪条分支
  * @returns 只标记、不动的，和这条分支上本来就没有的，都是 `undefined`
  */
-export function alignmentOf(row: RejectedRow, branch: AlignedBranch): RowAlignment | undefined {
+export function alignmentOf(row: RejectedRow, reach: BranchReach): RowAlignment | undefined {
   // 一行可以连着被拒几条，这条分支的改动可能夹在中间：从最早那条算起
-  const later = writtenAfter(row, branch.reach, row.refused[0]);
+  const later = writtenAfter(row, reach, row.refused[0]);
   if (later.some(({ type }) => type !== 'UPDATE')) return undefined;
-  if (!row.remote) return isRemoved(row, branch, later) ? { kind: 'deletes' } : undefined;
-  if (!branch.isPushed || !row.refused.some(change => branch.reach.sees(change))) return undefined;
+  if (!row.remote) return isRemoved(row, reach, later) ? { kind: 'deletes' } : undefined;
+  if (!row.refused.some(change => reach.sees(change))) return undefined;
   return { kind: 'restores', remote: row.remote, own: Object.assign({}, ...later.map(({ patch }) => patch)) };
 }
 
