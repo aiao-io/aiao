@@ -9,6 +9,7 @@ import type {
   IAiaoRxAdapter,
   IRepository,
   LocalAiaoRxAdapter,
+  MigrationExecutor,
   RawQueryResult,
   RestoreEntityOptions,
   SwitchBranchOptions,
@@ -92,9 +93,10 @@ import { getSchemaName, getTableNameByMetadata } from './table-name-resolver.js'
 import { check_entity_constraints_pglite } from './table/check-entity-constraints.js';
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
-import { entitiesWithAllColumns } from './table/entities-with-all-columns.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { readEntityColumns } from './table/read-entity-columns.js';
 import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
+import { upgradeEntityTables } from './table/upgrade-entity-tables.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -858,26 +860,44 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     }, false);
   }
 
+  /** 打开旧库时，把业务表升级到实体现在的结构（契约见 {@link AiaoRxAdapterLocalBase.upgradeEntityTables}）。 */
+  override async upgradeEntityTables(
+    EntityTypes: EntityType[],
+    migrate: (executor: MigrationExecutor) => Promise<void>
+  ): Promise<void> {
+    await this.bootstrapTransaction(
+      transaction => upgradeEntityTables(this, transaction as PGliteTransactionExecutor, EntityTypes, migrate),
+      false
+    );
+  }
+
   /**
    * 按实体现在的结构重建主表集的变更触发器（契约见 {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers}）。
    *
    * @remarks
    * 这个后端没有每事务自愈：迁移改完表之后，旧触发器一直用到下一次切分支或拉取。引用着改名、删掉的列时，
    * 这张表的每次写入都会报错。
+   *
+   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；收尾再调用一次时列已经齐全。
    */
   override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
     const executor = transaction as PGliteTransactionExecutor;
     const isLogged = (EntityType: EntityType) => getEntityMetadata(EntityType).log !== false;
-    const ready = await entitiesWithAllColumns(executor, WorktreeTableSet.MAIN, EntityTypes.filter(isLogged));
+    const logged = EntityTypes.filter(isLogged);
     const unlogged = EntityTypes.filter(EntityType => !isLogged(EntityType));
     await dropStaleChangeTriggers(
       executor,
       WorktreeTableSet.MAIN,
-      ready.map(EntityType => getEntityMetadata(EntityType)),
+      logged.map(EntityType => getEntityMetadata(EntityType)),
       unlogged.map(EntityType => getEntityMetadata(EntityType))
     );
     const branchId = await readBranchIdForNewTables(executor.adapter);
-    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, ready);
+    const metadatas = logged.map(EntityType => getEntityMetadata(EntityType));
+    const tables = await readEntityColumns(executor.adapter, WorktreeTableSet.MAIN, metadatas);
+    const missing = new Map(tables.map((table, index) => [metadatas[index], table?.missing]));
+    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, logged, metadata =>
+      missing.get(metadata)
+    );
     await executeSwitchStatements(executor.adapter, triggers);
   }
 

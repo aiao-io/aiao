@@ -142,6 +142,8 @@ async function createHarness(): Promise<TestHarness> {
     // 口径同 `AiaoRxAdapterLocalBase` 的默认实现（两者都是 no-op）。
     migrateSystemSchema: vi.fn(async () => undefined),
     completeBootstrap: vi.fn(() => undefined),
+    // 必需成员；首装路径不会真的调到它
+    upgradeEntityTables: vi.fn(async () => undefined),
     transaction: vi.fn(async (run: () => Promise<unknown>) => run()),
     // 引导期事务。本替身走的是首装路径（`isTableExisted` 恒 false），实际不会被调用，
     // 但它在 `assertLocalAdapterCapabilities` 的必需成员里 —— 缺了连 connect() 都进不去。

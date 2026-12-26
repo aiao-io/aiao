@@ -37,6 +37,7 @@ import { upgradeLegacyKeyringTable } from '../keyring/pglite-keyring-storage.js'
 import { AiaoRxAdapterPGliteError, quoteIdentifier } from '../pglite.utils.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import { generateNotifyFunctionSQL, generateNotifyTriggerSQL } from '../table/notify_function_sql.js';
+import { readEntityColumns } from '../table/read-entity-columns.js';
 import { remove_trigger_sql } from '../table/remove_trigger_sql.js';
 import generate_trigger_sql from '../table/trigger_sql.js';
 import {
@@ -243,16 +244,22 @@ const readActiveBranchId = async (tx: PGliteQueryable): Promise<string> => {
 const rebuildMainTableSetTriggers = async (tx: PGliteQueryable, host: SystemSchemaMigrationHost): Promise<void> => {
   const existingTables = await readExistingTables(tx);
   const branchId = await readActiveBranchId(tx);
-  for (const EntityType of host.entities) {
-    const metadata = getEntityMetadata(EntityType);
-    const key = `${getSchemaName(metadata, WorktreeTableSet.MAIN)}\u0000${metadata.tableName}`;
-    if (metadata.log === false || !existingTables.has(key)) continue;
+  const logged = host.entities
+    .map(EntityType => getEntityMetadata(EntityType))
+    .filter(metadata => {
+      const key = `${getSchemaName(metadata, WorktreeTableSet.MAIN)}\u0000${metadata.tableName}`;
+      return metadata.log !== false && existingTables.has(key);
+    });
+  // 业务表这时还没升级：新版本才声明的列不写进触发器，否则应用迁移一写这张表就报没有这一列
+  const tables = await readEntityColumns(tx, WorktreeTableSet.MAIN, logged);
+  for (const [index, metadata] of logged.entries()) {
     await runStatements(tx, remove_trigger_sql(metadata, WorktreeTableSet.MAIN));
     await runStatements(
       tx,
       generate_trigger_sql(metadata, {
         branchId,
         tableSet: WorktreeTableSet.MAIN,
+        missingColumns: tables[index]?.missing,
         resolveEntityMetadata: host.encryptionContext.resolveEntityMetadata
       })
     );

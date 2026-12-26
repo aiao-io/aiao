@@ -17,6 +17,7 @@ import type { EntityStorageOverride } from '../entity/storage-override.js';
 import { getEntityMetadata } from '../rx-utils.js';
 import type { SwitchVersionActions } from '../sync-contract/VersionManager.interface.js';
 import { ACTIVE_BRANCH_KEY } from './active-branch-guard.js';
+import { inheritedColumnNames } from './column-drift.js';
 
 /**
  * 建一套可写检出位的表时铺进去的数据（US-314 B1.5），见适配器的 `createWorktreeTableSet`。
@@ -188,6 +189,7 @@ export class WorktreeTableSet {
    * 影子表与主表一样按实例生效的存储元数据建（`getEntityStorageMetadata`）：实例级声明的生成列、高级索引也在影子表上，
    * 只改它们同样要重建。这一项并在各成员的结构里，没有声明的成员值为 `undefined`、编码时丢掉，
    * 没有实例级存储声明时指纹与不看这一项时逐字相同，已开的检出位不会因此整套重建。
+   * 从应用自己的基类继承来的列同样并进去，没有就没有这个键，见 {@link inheritedColumnNames}。
    */
   static schemaFingerprintOf(
     entities: readonly EntityType[],
@@ -196,7 +198,8 @@ export class WorktreeTableSet {
     const declared = new Map(entityStorage.map(({ entity, ...declaration }) => [entity, declaration] as const));
     return fingerprintSchemaInput(
       pickSchemaFingerprintInput(entities, TABLE_SET_FINGERPRINT_KEYS, entity => ({
-        entityStorage: declared.get(entity)
+        entityStorage: declared.get(entity),
+        inherited: inheritedColumnNames(getEntityMetadata(entity))
       }))
     );
   }

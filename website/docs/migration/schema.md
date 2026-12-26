@@ -7,23 +7,25 @@
 迁移脚本在 `AiaoRx` 配置的 `migrations` 数组中声明，每条迁移实现 `MigrationType`：
 
 ```typescript
-import type { MigrationType, TransactionExecutor } from '@aiao/rx';
+import type { MigrationExecutor, MigrationType } from '@aiao/rx';
 
 interface MigrationType {
   name: string; // 唯一名称，按名称字典序排序执行
-  up(executor: TransactionExecutor): Promise<void>; // 正向迁移
+  up(executor: MigrationExecutor): Promise<void>; // 正向迁移
   down(): Promise<void>; // 回滚（预留）
 }
 ```
 
 执行规则：
 
-1. 迁移在 `connect()` 时自动运行。打开已有的库时，它排在补建缺表**之前**：这一版新加的实体，以及用户跳过的那几版里加的实体，这时表都还没有。全新的库直接按现在的结构建表，只把迁移记为已执行，不运行 `up()`。
+1. 迁移在 `connect()` 时自动运行。打开已有的库时，它排在自动补列、补建缺表**之前**：这一版新加的字段和实体，以及用户跳过的那几版里加的，这时列和表都还没有。迁移里要用它们，先用 `executor.addColumn()` 补列、`executor.ensureSchema()` 建表，见[补列的同时回填](#补列的同时回填)。全新的库直接按现在的结构建表，只把迁移记为已执行，不运行 `up()`。
 2. 按 `name` 字典序排序执行 —— 建议用 `0001-`、`0002-` 前缀保证顺序。
 3. 已执行的迁移记录在内建的 `rx_migration` 表中，**不会重复执行**。
-4. 还没执行过的迁移在同一个事务里依次运行。任何一条抛错，这一批整体回滚，`connect()` 失败；修好之后重新连接，再从头跑这一批。
+4. 还没执行过的迁移依次运行，随后的列比对、补列、补建缺表与约束检查也在同一个事务里。任何一步抛错都整体回滚，`connect()` 失败，库停在升级之前；修好之后重新连接，再从头跑这一批。
 
 > **为什么 `up()` 收 `executor`**：`up()` 是唯一能在迁移事务体内运行的用户代码。迁移里的所有数据写入必须经 `executor.getRepository(X)` 或 `executor.query()` 发出 —— 直接 `entity.save()` 会落回适配器队列并永久挂起（队列的唯一槽位正被本次迁移所在的事务占用）。形参可省略（TS 允许形参更少），不写数据的迁移无需关心它。
+>
+> 已有的表用 `executor.query()` 写 SQL。`getRepository(X)` 按实体**现在**的字段读写，用户跳过几版直接升级时，后来才加的列这时还没有，旧迁移里的仓储读写就会失败。
 
 ## 内建系统迁移
 
@@ -85,54 +87,193 @@ const db = new AiaoRx({
 await db.connect('sqlite');
 ```
 
-这段假定 `todo` 表和 `completed` 列从第一版就有。后来才加的表和列，要像下一节那样先查再动。
+这段假定 `todo` 表和 `completed` 列从第一版就有。后来才加的列，要像[补列的同时回填](#补列的同时回填)那样先补上。
 
-## 在迁移里手写加列
+## 表的列与实体对不上时
 
-给已有实体加字段时，已有库的表里没有这一列，要在迁移里自己补。先看表和列在不在，再决定加不加。有两种库不检查就会每次打开都失败：
+旧库打开时，应用迁移跑完之后会比对每张业务表的列。有下面两种情况就抛 `AiaoRxColumnDriftError`，`connect()` 失败：
 
-- **库里还没有这张表。** 用户跳过了引入这个实体的那一版。这时不用加：迁移跑完之后补建缺表，建出来就带着新列。
-- **表里已经有这一列。** 先发的那一版给实体加了字段却忘了写迁移，在那一版上新建的库就是这样。
+- 实体声明了、表里没有，平台又[补不了](#补不了的列)的列；
+- 表里有、实体没声明，又非空且没有默认值的列。留着它，每次新增都会失败。
 
-SQLite 系列：
+错误一次列出全部实体与列，`drifts` 里每一列都带着可以放进迁移的语句，放进去之前先看[手写 `ALTER TABLE`](#手写-alter-table)里要注意的几件事。`missing` 里也会列出平台能自动补的列，它们没有 `reason`，不用管；有 `reason` 的才要写迁移。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
+
+**同一张表又缺列又多出列，可能是字段改了名。** 照抄语句会补一个空列、删掉旧列，旧值就没了。改名要用 `RENAME COLUMN`，见[在迁移里改名、删列](#在迁移里改名删列)。
+
+有两种列没有语句可给，报错会说明原因：
+
+- **主键**：给主键改列名，看起来就是缺了一列。补一个空列保不住每一行的标识，把 `columnName` 写回原来的列名，或者另建一个实体。
+- **数据库不让删的旧列**：报错里带着数据库的原话。SQLite 系列删不掉建表时就带着取值检查的列（布尔、枚举、JSON、数组），把字段留在实体里、给它一个默认值，或者重建整张表。被应用自己的触发器、视图用着的，先删掉它们。
+
+```typescript
+import { AiaoRxColumnDriftError } from '@aiao/rx';
+
+try {
+  await db.connect('sqlite');
+} catch (error) {
+  if (!(error instanceof AiaoRxColumnDriftError)) throw error;
+  for (const { entity, missing, extra } of error.drifts) {
+    console.error(
+      entity,
+      [...missing.filter(({ reason }) => reason), ...extra].flatMap(({ statements }) => statements)
+    );
+  }
+}
+```
+
+## 给实体加字段
+
+给已有实体加字段，大多不用写迁移。`connect()` 打开旧库时拿表和实体比对，这几种缺列自动补上，普通索引、外键约束和类型自带的取值检查（布尔、枚举、JSON）一起建好：
+
+- **可空的字段**，包括加密字段：旧行为空。
+- **有常量默认值的字段**：旧行得到默认值。可空字段的默认值是函数、二进制、当前时间，或者字段加密时，默认值不写进旧行，旧行为空，之后新建的行照常得到默认值。
+- **可空的多对一、一对一关系**：补外键列，旧行为空。
+
+**字段改了名、改了 `columnName`，对数据库来说就是加了一个新字段**，只改大小写也算。旧列可空或有默认值、新字段又能自动补时，没写迁移也能打开，但新字段里没有旧值，旧值留在旧列里；其余情况 `connect()` 会报错。要保住旧值，见[在迁移里改名、删列](#在迁移里改名删列)。SQLite 系列的列名不分大小写，只改大小写时不会补新列，但读出来是空的，同样要写迁移改列名。
+
+要同步的应用还有两件事：
+
+- 先给远端的表加上这一列，再发布新版本：新列的改动会随推送发到远端。
+- 还在用旧版本的设备，拉取到别人写的新字段时会丢掉它，升级之后也不会再拉一次。要补回来，在新版本上把那一行的字段改成别的值保存，再改回来保存。
+
+用 [QueryCache](../plugins/rx-plugin-querycache/README.md) 的实体，本机早先缓存的行新字段为空，等服务端那一行的 `updatedAt` 变了才会更新。
+
+### 补列的同时回填
+
+自动补列排在迁移之后。要给新字段回填，在迁移里先用 `addColumn` 把它补上。SQLite 系列与 PGlite 写法一样，`PropertyType` 从 `@aiao/rx` 导入：
 
 ```typescript
 {
-  name: '0002-add-note-level',
+  name: '0002-backfill-note-level',
   async up(executor) {
-    const table = executor.tableRef(Note); // 带双引号的物理表名，例如 "app$note"
-    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
-    const columns = rows.map(([name]) => name);
-    if (columns.length === 0 || columns.includes('level')) return;
-    await executor.query(`ALTER TABLE ${table} ADD COLUMN "level" TEXT`);
+    // 返回 false：表还没建，或者已经有这一列
+    if (!(await executor.addColumn(Note, { name: 'level', type: PropertyType.string }))) return;
+    await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'normal'`);
   },
   async down() {}
 }
 ```
 
-PGlite：
+- **列的定义写在迁移里，不看实体现在的样子。** 以后实体改了、删了这个字段，这条迁移照样能跑，跳过几版直接升级的用户也不会卡住。`name` 写数据库里的列名，枚举字段另写 `enum`，加密字段另写 `encrypted: true`。
+- **实体停用之后**，给它补列的旧迁移照样能跑，迁移里用到的实体类要留着。`ensureSchema` 只收还在用的实体，要把旧迁移里对它的 `ensureSchema` 和写入一起删掉。照下面「只填空着的行」写的迁移，改回看 `addColumn` 的返回值：返回 `false` 就跳过 `UPDATE`。
+- **表改了名，要回头改旧迁移。** `addColumn`、`ensureSchema` 和 `tableRef` 用的都是实体现在的表名，从更早的版本直接升级时，旧迁移跑在改名之前，找不到旧表。在那条旧迁移的开头先把旧表改成现在的名字，后来改名的那条也留着。两处都写成「旧表还在才改」，不要写成「新表不在才改」，否则旧数据会留在没人读的旧表里。没有改旧迁移的，会遇到这几种情况：
+  - 用 `addColumn` 的，`connect()` 报错，点名是哪条迁移、哪一列。
+  - 用 `tableRef` 手写语句的，查不到表就跳过去了，**不会报错**，新字段是空的。
+  - 改名的是外键引用的表：`ensureSchema`（SQLite 系列上还有补外键列的 `addColumn`）会按新名字先建一张空表，后面的改名撞上它，`connect()` 报错并点名是哪条迁移先建的。
+- 这条迁移要和新字段在同一版发布。字段早一版就发出去了的，旧行已经自动补成空，`addColumn` 返回 `false`，改在[连接之后](#连接之后给新列回填)回填。
+- 补出来的列一律可空，旧行为空，不会替你填默认值；实体上声明的唯一索引和普通索引，等全部迁移跑完再建。
+- 这样回填的值会进变更日志，能同步到远端。它只记在库停着的那条分支上，用了分支的应用见[连接之后给新列回填](#连接之后给新列回填)。
+- 用[工作树插件](../plugins/rx-plugin-working-tree/README.md)的 `exportCommits()`、`importCommits()` 交换提交的应用，不要在迁移里回填：回填的值不属于任何提交，不会随提交带出去。改在[连接之后](#连接之后给新列回填)回填并提交。这种应用的新字段要可空，或者必填并带常量默认值，否则全新的设备从头导入历史会失败。已经发布了的怎么补救，见[给交换提交的应用加字段](../plugins/rx-plugin-working-tree/README.md#给交换提交的应用加字段)。
+- 迁移写下的内容不进撤销历史，用户撤销不到它。例外是升级前就开着的旧标签页，它还能撤销掉这些值，所以发版时让旧标签页先退出，见[发布顺序](#发布顺序)。
+
+新实体的表用 `executor.ensureSchema([X])` 建，它只建还没有的表，不给已有的表补列。新实体的第一批数据建议等[连接之后](#连接之后给新列回填)再写：表是按实体现在的结构建的，以后给它加了必填字段，从旧版本直接升上来的用户跑到这条迁移时会因为缺值而失败。以后加的是可空字段，这条迁移大多照样能跑，有两种除外：
+
+- 带默认值的加密字段：连接时还没有解锁，写不进去。
+- 唯一又带默认值的字段，或者用在归一化唯一索引里的字段：这条迁移写了不止一行时，第二行会撞上唯一索引。回到这条迁移里，给每一行的这个字段填上不同的值。
+
+可空字段还要留意回填。表建出来就带着这个字段，后来那一版迁移里的 `addColumn` 返回 `false`，照上面的写法会跳过回填，前面的迁移写进去的行就空着。要它们也有值，这一处不看返回值，只填空着的行：
+
+```typescript
+await executor.addColumn(Tag, { name: 'slug', type: PropertyType.string });
+await executor.query(`UPDATE ${executor.tableRef(Tag)} SET "slug" = 'inbox' WHERE "slug" IS NULL`);
+```
+
+只有前面的迁移用 `ensureSchema` 建过这张表，才能这样写。别的表可能还没建，不看返回值就会报错；以后停用这个实体时，也要回来改这一处。
+
+### 补不了的列
+
+下面这些列，平台不替你决定旧行填什么，或者数据库加不了：
+
+| 列                                                        | 处理办法                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------- |
+| 必填，又没有常量默认值                                    | [在迁移里加列](#在迁移里加列)再回填，或者改成可空、给一个常量默认值 |
+| 必填的加密字段                                            | 在迁移里加列，连接并解锁之后再回填，或者改成可空；给默认值没有用    |
+| 必填，默认值是当前时间                                    | 在迁移里加列再回填，或者改成可空，旧行就留空                        |
+| 唯一、又带常量默认值，包括用在唯一索引里的                | 在迁移里加列，给每一行填不同的值，或者去掉默认值、改成可空          |
+| 用在归一化（`normalized`）唯一索引里                      | 在迁移里加列，给每一行填不同的值；归一化索引把空值也当成同一个值    |
+| 必填的关系、带默认值的关系、复合外键（`foreignKeys`）的列 | 在迁移里加列再回填，见[外键列](#外键列)                             |
+| 主键                                                      | 加不了。只是改了列名的，把 `columnName` 写回去；否则另建一个新实体  |
+
+唯一索引那两行不看库里有几行数据：同一个应用在每台设备上结论相同。
+
+`connect()` 遇到它们会抛 `AiaoRxColumnDriftError`，一次列出全部实体与列，附上可以放进迁移的 SQL，库停在升级之前。
+
+另外两种情况报的是别的错误：
+
+- **字段自己声明了 `check`，或者实体新加了检查、条件唯一、区间排他、高级索引**：这些是存储约束，平台不替你加在旧数据上，`connect()` 抛 `AiaoRxConstraintDriftError`。在迁移里补上，见[已有表与约束漂移](../model-definition/constraints.md#已有表与约束漂移)。
+- **全文搜索的字段**：实体原来就有搜索索引，再给别的字段加上 `searchable`，搜索插件会抛 `SearchSchemaMismatchError`，处理见[搜索插件](../plugins/rx-plugin-search/README.md#schema-漂移处理)。实体的第一个 `searchable` 字段不受影响，索引自动建好。
+
+反过来，从实体上删掉一个字段，表里的旧列还在。旧列可空或有默认值时不受影响；必填又没有默认值时，之后每次新增都会失败，所以也在连接时用 `AiaoRxColumnDriftError` 报出来，由你[在迁移里删掉它](#在迁移里改名删列)。
+
+## 在迁移里加列
+
+补不了的列要在迁移里自己加，再回填。下面的 `level` 必填，没有默认值：
 
 ```typescript
 {
-  name: '0002-add-note-level',
+  name: '0003-add-note-level',
   async up(executor) {
-    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ADD COLUMN IF NOT EXISTS "level" TEXT`);
+    if (!(await executor.addColumn(Note, { name: 'level', type: PropertyType.string }))) return;
+    await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'normal'`);
   },
   async down() {}
 }
 ```
+
+这样补上的列在旧库里是可空的，新建的库里是必填。漏填这个字段时，新建的库保存报错，旧库会存成空值，所以必填要由应用自己在保存前检查。
+
+### 外键列
+
+关系的外键列同样用 `addColumn` 补，`type` 写对端主键的类型：
+
+```typescript
+await executor.addColumn(Note, { name: 'folderId', type: PropertyType.uuid });
+```
+
+外键约束、级联和一对一的唯一索引，按实体现在的关系建，和新建的库一样。引用的表不用自己先建，全部迁移跑完时一定有。迁移里要往它写数据的，先调用 `executor.ensureSchema([Folder])`。
+
+PGlite 要等全部迁移跑完才建外键约束，在那之前删掉被引用的行不会级联，要自己先把引用它的行改空或者删掉。
+
+**全部迁移跑完时，这一列里的每个值都要在对端找得到。** 找不到就报错，写明哪个实体、哪一列、有几行，库停在升级之前。普通字段后来改成了关系的，要留意跳过几版直接升级的用户：旧迁移当时填的值也受这个检查，要在后来的迁移里把被引用的行写好，或者把找不到的改成空。
+
+**外键列改名时**，把当初补列的旧迁移改成直接用新列名，改名那条先查旧列还在不在，在才改。不这样做，跳过几版的用户的库里没有这条外键约束。
+
+属于复合外键的列，`addColumn` 只补列。旧库里没有这条外键约束，指向不存在的行也存得进去，要由应用自己检查。
+
+### 手写 `ALTER TABLE`
+
+补列优先用 `addColumn`，下面这些它都会替你做。`AiaoRxColumnDriftError` 给的语句，每一句都可以照抄，但不论照抄还是自己写，都要注意：
+
+- **先查表和列在不在**，写法见[在迁移里改名、删列](#在迁移里改名删列)的示例。有的用户跳过了引入这个实体的那一版，库里还没有表；有的库是在已经带这一列的版本上新建的。不查的话，这些用户的库打不开，而你用自己的旧库测不出来。
+- **外键引用的是这一版新加的实体**，先调用 `executor.ensureSchema([Folder])` 把它的表建出来。报错里这样的列带着 `requiresTable`。
+- **改完表，先调用一次 `executor.ensureSchema([Note])`，再写这张表**。触发器按新结构重建之后，回填才进变更日志。
+- **PGlite 上改表之前先执行 `SET CONSTRAINTS ALL IMMEDIATE`，改完用 `SET CONSTRAINTS ALL DEFERRED` 还原**。前面的迁移写过外键时，不加这句改不了表。报错给的语句里已经带上了。
+- **默认值是当前时间的列，PGlite 上分两句写**：先加没有默认值的列，再设默认值。写成一句 `ADD COLUMN … DEFAULT now()`，全部旧行都会填上升级那一刻的时间。SQLite 系列只要前一句，它加列时不收这种默认值：用实体保存时平台会填，直接写 SQL 新增的行要自己写上这一列。
+- **唯一字段不要手写**。表后来又改过名的话，跳过几版的用户的库里会缺唯一索引，也不报错。把删掉的列再加回来也一样。
+
+PGlite 上加一个默认值是当前时间的列：
+
+```typescript
+await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
+await executor.query(`ALTER TABLE ${table} ADD COLUMN "seenAt" timestamptz`);
+await executor.query(`ALTER TABLE ${table} ALTER COLUMN "seenAt" SET DEFAULT CURRENT_TIMESTAMP`);
+await executor.query('SET CONSTRAINTS ALL DEFERRED');
+await executor.ensureSchema([Note]);
+```
+
+### 重建管不到的事
 
 迁移跑完，连接接着按新结构重建变更触发器，之后新列的改动照常进变更日志，能同步，也能撤销。0.0.31 及更早的版本不重建：新列的改动写进了表，却不进变更日志，也不报错。用那些版本手写加过列的库，升级后第一次打开时重建一次。
 
 有三件事重建管不到：
 
-- **迁移里给新列回填的值不进变更日志。** 远端和其他设备拿不到这些值。只在本机用、但用了分支的应用也会丢值：建分支之后新建的行，切走再切回来，回填的值就空了。这两种应用在迁移里只加列，回填放到连接之后，见[下一节](#连接之后给新列回填)。
+- **手写 `ALTER TABLE` 之后直接回填的值不进变更日志。** 远端和其他设备拿不到这些值。只在本机用、但用了分支的应用也会丢值：建分支之后新建的行，切走再切回来，回填的值就空了。用 `addColumn` 补列没有这个问题，它补完就重建触发器；手写的，回填之前先调用 `executor.ensureSchema([Note])`。
 - **漏记的改动不会自己补上。** 把那一列改成别的值保存，再改回来保存，下一次推送就会带上它。原值再保存一遍不算改动。
-- **不要再用旧版本打开同一个库。** 旧版本打开库、切换分支、拉取到改动时（SQLite 系还包括批量写入），会按旧结构改写触发器。改写之后，新列的改动不进变更日志；停在分支上来回切换，新列的值还会丢。旧版本关掉之后，新版本下一次打开会重建。有一种情况例外：旧标签页一直开着，在新版本打开之后才改写，这时新版本重新打开也不重建，要等它自己切换一次分支，或拉取到一次改动（SQLite 系批量写入一次也行）。所以发版时要让旧标签页先退出，见[发布顺序](#发布顺序)里的旧 bundle 门禁。
+- **不要再用旧版本打开同一个库。** 新列可空或有默认值时，旧版本能照常读写，新列的值也还在；新列在表里是必填又没有默认值时（新版本新建的库就是这样），旧版本连新增都会失败。旧版本打开库、切换分支、拉取到改动时（SQLite 系还包括批量写入），会按旧结构改写触发器。改写之后，新列的改动不进变更日志；停在分支上来回切换，新列的值还会丢。旧版本关掉之后，新版本下一次打开会重建。有一种情况例外：旧标签页一直开着，在新版本打开之后才改写，这时新版本重新打开也不重建，要等它自己切换一次分支，或拉取到一次改动（SQLite 系批量写入一次也行）。所以发版时要让旧标签页先退出，见[发布顺序](#发布顺序)里的旧 bundle 门禁。
 
 ## 连接之后给新列回填
 
-等 `connect()` 完成后用 `save()` 逐条回填，值才会进变更日志。`save()` 只记在当前分支上，所以每条分支都要切过去各写一次。例如给 `Note` 加了可空的 `heading`，用原来的 `title` 填上：
+迁移里的回填只记在库停着的那条分支上，别的分支切过去仍是空的。用了分支的应用，等 `connect()` 完成后再回填，每条分支都切过去各写一次。例如给 `Note` 加了可空的 `heading`，用原来的 `title` 填上：
 
 ```typescript
 import { firstValueFrom } from 'rxjs';
@@ -152,7 +293,7 @@ for (const { id, local } of await versionManager.listBranches()) {
 await versionManager.switchBranch(current.id);
 ```
 
-它会来回切分支，放在应用显示数据之前跑。中途关掉了，下次打开再跑一遍就行。没装历史插件的应用没有分支，也没有 `versionManager`，只要中间那段循环。
+它会来回切分支，放在应用显示数据之前跑。中途关掉了，下次打开再跑一遍就行。分支被[可写检出位](../plugins/rx-plugin-working-tree/README.md)占着时，`switchBranch()` 会抛 `WorktreeBranchHeldError`：可空字段到那个检出位里去填；必填字段先用 `checkouts.remove(id)` 关掉它，没提交的改动会留在分支上，填完再开。没装历史插件的应用没有分支，也没有 `versionManager`，只要中间那段循环。
 
 迁移里已经填成同一个值的，再存原值不算改动，不会进变更日志：先改成别的值保存，再改回来保存，同样每条分支各做一次。
 
@@ -165,7 +306,7 @@ await versionManager.switchBranch(current.id);
 
 这两种应用不要改列名，分三步走：
 
-1. 加一个可空的新列，旧列和实体上的旧字段都留着。旧字段必填的，新建时两个都要写。
+1. 给实体加一个可空的新字段，旧字段留着，连接时自动补列。旧字段必填的，新建时两个都要写。
 2. [连接之后给新列回填](#连接之后给新列回填)，每条分支各写一次。
 3. 旧列可以一直留着。要删，先确认没有用户会从第 1 步之前的版本直接升上来：那样加列和删列在一次连接里跑完，旧值来不及写进新列就没了。远端的旧列再晚一步删，还没推送的旧改动仍带着它。
 
@@ -182,7 +323,7 @@ SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`
   async up(executor) {
     const table = executor.tableRef(Note); // "app$note"
     const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
-    if (!rows.some(([name]) => name === 'title')) return; // 表还没有，或者已经删过
+    if (!rows.some(([name]) => name === 'title')) return; // 表还没有、已经删过，或者表后来改了名
     for (const event of ['insert', 'update', 'delete']) {
       await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
     }
@@ -199,8 +340,10 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
   name: '0003-drop-note-title',
   async up(executor) {
     const table = executor.tableRef(Note); // "app"."note"
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE'); // 前面的迁移写过这张表时，不加这句改不了表
     await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
     await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED'); // 还给后面的迁移：先写子行、再写父行仍然可以
   },
   async down() {}
 }
@@ -208,9 +351,18 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 
 直接改列名时，把 `DROP COLUMN` 那一句换成 `RENAME COLUMN "title" TO "heading"`，其余一样。PGlite 的改名不支持 `IF EXISTS`，要像 SQLite 那段一样先查列在不在。
 
+**改名之前，新列也要查。** 表是这次升级里 `ensureSchema` 刚建的话，新列一开始就在，改名会重名，`connect()` 报错。两列都在时，先把旧列的值写进新列，再删触发器、删旧列。
+
+**换字段的类型**，当成加一个新字段来做：给新类型另起一个字段名，设成可空，旧字段留着，[连接之后](#连接之后给新列回填)每条分支各换算一次。旧列以后要不要删，看上面的第 3 步。不要沿用原来的字段名，只换 `columnName` 也不行：变更日志按字段名记着旧类型的值，切换分支、恢复删掉的行时会把它写进新列。PGlite 会报错，切不过去；SQLite 系列读出来的还是旧类型的值。
+
+**列上有索引时**，两种写法都要多做一步：
+
+- 删列：SQLite 系列要先用 `DROP INDEX IF EXISTS` 删掉用到这一列的索引；同名的索引实体上还声明着的，删完列要按现在的定义建回来。`AiaoRxColumnDriftError` 给的删列语句里已经带上了。
+- 改名：唯一字段的旧索引仍带着旧字段名，新名字的索引会在迁移跑完后建好。把旧索引也用 `DROP INDEX IF EXISTS` 删掉，否则以后再有唯一字段用回旧名字，建索引时会因为重名而失败。旧索引在 SQLite 系列上叫 `idx_<物理表名>_<字段名>`，例如 `"idx_app$note_title"`；在 PGlite 上叫 `idx_<命名空间>_<表名>_<字段名>`，例如 `"app"."idx_app_note_title"`。
+
 **触发器用的是建它时的表名。** 表在迁移里改过名、之后还没有用 0.0.32 或更新的版本打开过的，触发器仍叫旧表名。这时新旧两个名字都要 `DROP TRIGGER IF EXISTS`，只删新名字的，这次升级会失败，重试也一样。
 
-删掉触发器之后，这次迁移里对这张表的写入不进变更日志，与迁移里回填新列一样处理。
+删掉触发器之后，这次迁移里对这张表的写入不进变更日志。改完表再调用一次 `executor.ensureSchema([Note])`，触发器就按新结构建回来，后面的写入照常记录。
 
 > 逐版升级测不出触发器的问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次；用了分支的，再切走、切回来看一遍值在不在。
 
@@ -218,11 +370,11 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 
 - 用零填充的数字前缀（`0001-`、`0002-`）保证字典序即执行序。
 - `name` 一旦发布不要修改 —— 改名会被视为新迁移而重复执行。
-- 每条迁移保持幂等友好：即使部分执行过也能安全重跑。
+- `up()` 只经 `executor` 改这个库。失败时整体回滚后会重跑，发请求一类回滚不掉的事不要放在里面。
 
 ## 注意事项
 
-1. 迁移运行时，库里只有旧版本留下的表和列。还没有的表不能读写；新字段的列先补上，才能经 `executor.getRepository(X)` 写它或按它筛选。
+1. 迁移运行时，库里只有旧版本留下的表和列。要写新字段，先用 `executor.addColumn()` 补上它；要写新实体，先用 `executor.ensureSchema([X])` 建表。
 2. 迁移记录持久化在本地库中，卸载/清空数据库会重置迁移历史。
 3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分几个版本完成，步骤见[在迁移里改名、删列](#在迁移里改名删列)。
 

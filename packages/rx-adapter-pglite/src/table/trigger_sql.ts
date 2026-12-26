@@ -65,6 +65,8 @@ interface TriggerOptions {
   tableSet: WorktreeTableSet;
   /** 事务 ID (可选，用于事务内的变更追踪) */
   transactionId?: string;
+  /** 声明了、表里还没有的列：不写进触发器，否则这张表的每次写入都会报没有这一列 */
+  missingColumns?: readonly string[];
   resolveEntityMetadata?: (entity: string, namespace: string) => EntityMetadata | undefined;
 }
 
@@ -119,8 +121,9 @@ export function generate_trigger_sql(entityMetadata: EntityMetadata, options: Tr
   // 获取所有需要追踪的字段(排除 id,因为 id 作为 entityId 单独记录)
   // 构建 JS 属性名到数据库列名的映射对
   const propPairs: Array<{ jsName: string; dbColumn: string; type?: PropertyType }> = [];
+  const missing = new Set(options.missingColumns);
   for (const [jsName, property] of propertyMap) {
-    if (jsName === 'id') continue;
+    if (jsName === 'id' || missing.has(property.columnName)) continue;
     propPairs.push({
       jsName,
       dbColumn: property.columnName,
@@ -130,7 +133,7 @@ export function generate_trigger_sql(entityMetadata: EntityMetadata, options: Tr
   // 外键：foreignKeyNames 是 JS 属性名，foreignKeyColumnNames 是数据库列名
   const fkColumnNames = foreignKeyColumnNames || foreignKeyNames;
   for (let i = 0; i < foreignKeyNames.length; i++) {
-    if (foreignKeyNames[i] === 'id') continue;
+    if (foreignKeyNames[i] === 'id' || missing.has(fkColumnNames[i])) continue;
     const relation = entityMetadata.foreignKeyRelationMap?.get(foreignKeyNames[i]);
     const type =
       relation ?
@@ -234,7 +237,7 @@ BEGIN
   -- UPDATE 操作
   ELSIF (TG_OP = 'UPDATE') THEN
     -- 只在字段真正变更时记录
-    IF (${safePropPairs.map(p => `OLD."${escapeIdentifier(p.dbColumn)}" IS DISTINCT FROM NEW."${escapeIdentifier(p.dbColumn)}"`).join(' OR ')}) THEN
+    IF (${safePropPairs.map(p => `OLD."${escapeIdentifier(p.dbColumn)}" IS DISTINCT FROM NEW."${escapeIdentifier(p.dbColumn)}"`).join(' OR ') || 'false'}) THEN
       -- 构建变更前的值 (inversePatch - 只包含变更的字段，保留 NULL 值)
       old_values := '{}'::jsonb;
       ${safePropPairs.map(p => `IF OLD."${escapeIdentifier(p.dbColumn)}" IS DISTINCT FROM NEW."${escapeIdentifier(p.dbColumn)}" THEN old_values := old_values || jsonb_build_object('${escapeSqlString(p.jsName)}', ${getPatchValueExpr(p, 'OLD')}); END IF;`).join('\n      ')}

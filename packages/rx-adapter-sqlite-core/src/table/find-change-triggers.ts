@@ -21,7 +21,7 @@ const FIND_CHANGE_TRIGGERS_SQL = `
  *
  * @remarks
  * `ALTER TABLE … RENAME TO` 之后触发器跟着表走，名字仍是旧表名的。只按现在的表名删就删不掉它。
- * 一次查完全部表，理由同 {@link entities_with_all_columns}。
+ * 一次查完全部表：客户端常在 Worker 或另一个进程里，逐表查就是逐表往返。
  */
 export const find_change_triggers = async (executor: SqlExecutor, tableNames: readonly string[]): Promise<string[]> => {
   const changeTable = quote_sql_identifier(

@@ -21,6 +21,8 @@ import {
 } from '../backup/schema-fingerprint-encoding.js';
 import type { EntityType } from '../entity/entity.interface.js';
 import type { EntityStorageOverride } from '../entity/storage-override.js';
+import { getEntityMetadata } from '../rx-utils.js';
+import { inheritedColumnNames } from './column-drift.js';
 import { sqlIntegerLiteral, sqlStringLiteral } from './sql-literal.js';
 
 /**
@@ -38,8 +40,9 @@ const BOOTSTRAP_FINGERPRINT_KEYS = [...FINGERPRINT_KEYS, 'checks', 'exclusions',
  *
  * - 没有版本：0.0.31 及更早
  * - 1：按实体现在的结构重建变更触发器
+ * - 2：比对已有表的列；以前缺着列的库也写下了指纹
  */
-const BOOTSTRAP_STEPS_VERSION = 1;
+const BOOTSTRAP_STEPS_VERSION = 2;
 
 /** 引导指纹行的 `name` 前缀；与迁移行同表，前缀让读侧按形状认出来。 */
 export const BOOTSTRAP_FINGERPRINT_PREFIX = '__rx_bootstrap__';
@@ -101,7 +104,8 @@ export const computeBootstrapFingerprint = (input: BootstrapFingerprintInput): s
   return fingerprintSchemaInput({
     steps: BOOTSTRAP_STEPS_VERSION,
     schema: pickSchemaFingerprintInput(input.entities, BOOTSTRAP_FINGERPRINT_KEYS, entity => ({
-      entityStorage: declared.get(entity)
+      entityStorage: declared.get(entity),
+      inherited: inheritedColumnNames(getEntityMetadata(entity))
     })),
     migrations: {
       system: [...input.systemMigrations].sort(),

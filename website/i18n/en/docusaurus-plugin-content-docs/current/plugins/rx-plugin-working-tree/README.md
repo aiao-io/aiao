@@ -725,6 +725,19 @@ Signature: `exportCommits(options?: CommitExportOptions): Promise<CommitExportPa
 
 `CommitExportPage` carries `branchId`, `headCommitId`, `headRevision` and `commits`: **parents before children** (the reverse of `listCommits()`). The last one is HEAD, and the page can be used unchanged as an import batch on another device. The corruption guard runs first, so a history that fails the check is never sent out. `commits$` only tells which commit was just made, and `commitChanges()` returns decoded details (`bigint` does not survive JSON, and the fingerprint cannot be computed from them), so use this method for uploads.
 
+### Adding a field when you exchange commits
+
+Values that an application migration writes belong to no commit and are not exported. To backfill a new field during an upgrade, wait for `connect()` to finish, write the values, then commit; see [Backfilling a new column after connecting](../../migration/schema.md#backfilling-a-new-column-after-connecting). Make the new field nullable, or required with a constant default. If it is required without a default, or defaults to the current time, a brand-new device fails to import the history from the start. Once a constant default is released, do not change it, and do not add a default to a nullable field later. Otherwise a brand-new device fails to import with `precondition_mismatch`.
+
+If you have already released a required field without a default, the fix depends on how the existing rows got their values:
+
+- **A migration filled every row with the same value**: give the field that value as its constant default, and leave it required or nullable as it is. Brand-new devices can then import, and a device that failed to import can simply try again.
+
+  If you released a nullable version in between and a device imported the history on that version, its old rows are empty. Together with the default, release a migration that fills the empty rows with the same value; rows that users left empty on purpose are filled too. If someone has already changed this field in those rows, or deleted those rows, keep the field nullable and give it no default. If that also happened on an older device, there is no way for a brand-new device to import the history from the start.
+
+- **The values were written and committed after connecting**: make the field nullable and give it no default. Databases created from then on can import. A device that failed to import also needs a new `dbName`, or its old database deleted before importing again.
+- **A migration gave each row a different value**: if any of those rows was changed or deleted later, there is no way for a brand-new device to import the history from the start.
+
 ### The exchange record `CommitExchangeRecord`
 
 | Field                | Description                                                                                                                                                                                                 |
@@ -1016,7 +1029,7 @@ When a plugin needs its own attached objects (such as indexes) per shadow table 
 
 ### Known limitations
 
-- The auto-rebuild cannot layer deltas onto a new structure: a renamed column, or a new required column without a default, fails the whole rebuild (`schema_rebuild_failed`); the checkout stays as it was and cannot be mounted. Newly encrypted columns are plaintext in old changes and are copied as-is by the rebuild; writes on the main checkout that do not log (pull backfills and the like) blend into the rebuilt copy.
+- The auto-rebuild cannot layer deltas onto a new structure: a renamed column, or a new required column without a constant default (one that defaults to the current time counts too), fails the whole rebuild (`schema_rebuild_failed`); the checkout stays as it was and cannot be mounted. Until such a required column has been backfilled on every branch, `add()` fails too. Newly encrypted columns are plaintext in old changes and are copied as-is by the rebuild; writes on the main checkout that do not log (pull backfills and the like) blend into the rebuilt copy.
 - With integer auto-increment primary keys, the two table sets increment independently and may produce identical ids across sets (the sequence is aligned at seeding).
 - A remote branch must first be switched to once on the main checkout, materializing its data locally, before you can create a checkout for it or switch to it inside a checkout.
 - Checkouts are a local concept with no downgrade guarantee: a database opened by the current version is at system schema 10, and clients at 0.0.29 and earlier are refused at connection (`UnsupportedAiaoRxSystemVersionError`).

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 应用在迁移里手写改表之后，变更日志记的是新结构。
+ * @fileoverview 表结构升级之后（应用在迁移里手写改表，或平台自动补列），变更日志记的是新结构。
  *
  * 变更触发器按列清单生成。改完表不重建它，新列的改动照常写进业务表，却不进 `rx_change`：
  * 同步不会推它，撤销也看不见它，而且没有任何报错。
@@ -23,12 +23,14 @@ import {
   type IAiaoRxChange,
   type IRepository,
   type LocalAiaoRxAdapter,
+  type MigrationExecutor,
   type MigrationType,
   type Plugin,
   PropertyType,
   type QueryCacheEntityMetadata,
   type RemoteChange,
   type RemoteMergeResult,
+  RX_SYSTEM_SCHEMA_WATERMARK,
   type SwitchVersionActions,
   SyncType,
   type TransactionExecutor
@@ -50,9 +52,15 @@ const TITLE = { name: 'title', type: PropertyType.string } as const;
 @Entity({ ...NOTE, properties: [TITLE] })
 class NoteBefore extends EntityBase {}
 
+const LEVEL = { name: 'level', type: PropertyType.string } as const;
+
 /** 这一版：多了 `level` */
-@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string, nullable: true }] })
+@Entity({ ...NOTE, properties: [TITLE, { ...LEVEL, nullable: true }] })
 class NoteAfter extends EntityBase {}
+
+/** 这一版：多了必填、带默认值的 `state` */
+@Entity({ ...NOTE, properties: [TITLE, { name: 'state', type: PropertyType.string, default: 'draft' }] })
+class NoteWithDefault extends EntityBase {}
 
 /** 标题改名成 `heading` */
 @Entity({ ...NOTE, properties: [{ name: 'heading', type: PropertyType.string }] })
@@ -70,8 +78,38 @@ type Row = Record<string, unknown>;
 type Migrate = (Note: EntityType) => MigrationType[];
 
 const ADD_LEVEL = '0001-add-level';
+const addLevelSql = (table: string): string => `ALTER TABLE ${table} ADD COLUMN "level" TEXT`;
 const addLevel: Migrate = Note => [
-  migration(ADD_LEVEL, executor => executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "level" TEXT`))
+  migration(ADD_LEVEL, executor => executor.query(addLevelSql(executor.tableRef(Note))))
+];
+
+/** 旧库的 `level` 从哪来：应用自己写迁移，或者平台自动补（US-045） */
+const LEVEL_ADDED: readonly (readonly [string, Migrate | undefined])[] = [
+  ['手写迁移', addLevel],
+  ['自动补列', undefined]
+];
+
+const BACKFILL_LEVEL = `SET "level" = 'normal' WHERE "level" IS NULL`;
+
+/** 迁移里回填：列早就在，或者就在这条迁移里补上 */
+const BACKFILLS: readonly (readonly [string, EntityType, Migrate])[] = [
+  [
+    '回填已有的列',
+    NoteAfter,
+    Note => [
+      migration('0001-backfill', executor => executor.query(`UPDATE ${executor.tableRef(Note)} ${BACKFILL_LEVEL}`))
+    ]
+  ],
+  [
+    '用 addColumn 补列再回填',
+    NoteBefore,
+    Note => [
+      migration('0001-backfill', async executor => {
+        await executor.addColumn(Note, LEVEL);
+        await executor.query(`UPDATE ${executor.tableRef(Note)} ${BACKFILL_LEVEL}`);
+      })
+    ]
+  ]
 ];
 
 const moveTable: Migrate = Note => [
@@ -250,6 +288,18 @@ class Library {
     return row as EntityBase & Row;
   }
 
+  /** 最近一条变更的 id */
+  async newestChangeId(): Promise<string> {
+    const [change] = await this.unlogged(executor =>
+      executor.getRepository(AiaoRxChange).find({
+        where: { combinator: 'and', rules: [] },
+        orderBy: [{ field: 'id', sort: 'desc' }],
+        limit: 1
+      })
+    );
+    return String(change.id);
+  }
+
   /** 笔记的变更日志，按发生顺序；只留断言要看的键 */
   async changes(...keys: string[]): Promise<Row[]> {
     const rows = await this.unlogged(executor =>
@@ -270,7 +320,7 @@ class Library {
 }
 
 describe.each(Object.entries(REOPENABLE_LOCALS))(
-  '迁移手写改表之后，变更日志记的是新结构（%s）',
+  '表结构升级之后，变更日志记的是新结构（%s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
     const opened: Library[] = [];
@@ -286,9 +336,9 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
     };
 
     /** 上一版的应用留下的库：一条笔记；接了远端的已经推上去 */
-    const previousVersion = async (options?: OpenOptions): Promise<string> => {
+    const previousVersion = async (options?: OpenOptions, Version: EntityType = NoteBefore): Promise<string> => {
       const dbName = `change-triggers-${crypto.randomUUID()}`;
-      const library = await open(dbName, NoteBefore, options);
+      const library = await open(dbName, Version, options);
       await library.create({ title: '旧行' });
       if (options?.pushed) await library.rx.syncManager.push();
       await close(library);
@@ -300,8 +350,8 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       for (const { rx } of opened.splice(0)) await rx.disconnectAll();
     });
 
-    it('加列：打开后第一次单独保存就带新列，修改与新增都是', async () => {
-      const library = await open(await previousVersion(), NoteAfter, { migrate: addLevel });
+    it.each(LEVEL_ADDED)('%s，打开后第一次单独保存就带新列，修改与新增都是', async (_how, migrate) => {
+      const library = await open(await previousVersion(), NoteAfter, { migrate });
 
       await library.update(await library.first(), { level: 'high' });
       await library.create({ title: '新行', level: 'low' });
@@ -313,14 +363,177 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ]);
     });
 
-    it('加列：改了新列能撤销', async () => {
-      const library = await open(await previousVersion(), NoteAfter, { migrate: addLevel });
+    it.each(LEVEL_ADDED)('%s，改了新列能撤销', async (_how, migrate) => {
+      const library = await open(await previousVersion(), NoteAfter, { migrate });
       const history = library.rx.versionManager.history();
       await library.update(await library.first(), { level: 'high' });
 
       await history.undo();
 
       expect((await library.first())['level']).toBeNull();
+    });
+
+    it.each(BACKFILLS)('%s：迁移里写的值撤销不掉，之后自己改的能撤销', async (_how, Before, migrate) => {
+      const dbName = await previousVersion(undefined, Before);
+      const library = await open(dbName, NoteAfter, { migrate });
+      // 同一个库再开一份，相当于另一个标签页：它沿用前一份的会话起点
+      const other = await open(dbName, NoteAfter, { migrate });
+      const levelOf = async (opened: Library) => (await opened.first())['level'];
+
+      await library.rx.versionManager.history().undo();
+      await other.rx.versionManager.history().undo();
+      expect(await levelOf(library)).toBe('normal');
+
+      await library.update(await library.first(), { level: 'high' });
+      await library.rx.versionManager.history().undo();
+      expect(await levelOf(library)).toBe('normal');
+    });
+
+    it('没有升级的普通打开：这次的改动能撤销，上次打开时的改动撤销不到', async () => {
+      const dbName = await previousVersion();
+      const upgraded = await open(dbName, NoteAfter);
+      await upgraded.update(await upgraded.first(), { level: 'high' });
+      await close(upgraded);
+
+      const library = await open(dbName, NoteAfter);
+      await library.update(await library.first(), { title: '改过' });
+      const history = library.rx.versionManager.history();
+      await history.undo();
+      await history.undo();
+
+      const row = await library.first();
+      expect([row['title'], row['level']]).toEqual(['旧行', 'high']);
+    });
+
+    it('后开的标签页不截掉先开那个的撤销范围', async () => {
+      const dbName = await previousVersion();
+      const library = await open(dbName, NoteAfter);
+      await library.update(await library.first(), { level: 'high' });
+
+      await open(dbName, NoteAfter);
+      await library.rx.versionManager.history().undo();
+
+      expect((await library.first())['level']).toBeNull();
+    });
+
+    it.each(LEVEL_ADDED)('%s，补列之前删掉的行能恢复，补列之后对旧行的改动能撤销', async (_how, migrate) => {
+      const dbName = await previousVersion();
+      const before = await open(dbName, NoteBefore);
+      const doomed = await before.create({ title: '要删的' });
+      await doomed.remove();
+      await close(before);
+
+      const library = await open(dbName, NoteAfter, { migrate });
+      const { versionManager } = library.rx;
+      const titles = () =>
+        library.unlogged(async (executor, Note) => {
+          const rows = await executor.getRepository(Note).find({ where: { combinator: 'and', rules: [] } });
+          return (rows as unknown as Row[]).map(({ title, level }) => [title, level]).sort();
+        });
+
+      const row = await library.first();
+      await versionManager.restoreEntity(row, { changeId: await library.newestChangeId() });
+      expect(await titles(), '删掉的行回来，新列为空').toEqual([
+        ['旧行', null],
+        ['要删的', null]
+      ]);
+
+      await library.update(row, { title: '改过', level: 'high' });
+      await versionManager.history().undo();
+      expect(await titles()).toEqual([
+        ['旧行', null],
+        ['要删的', null]
+      ]);
+    });
+
+    it('自动补的列带默认值：建分支之后新建的旧行，切走再切回来仍是默认值', async () => {
+      const dbName = await previousVersion();
+      const before = await open(dbName, NoteBefore);
+      await before.rx.versionManager.createBranch('feature');
+      await before.create({ title: '分支之后' });
+      await close(before);
+
+      const library = await open(dbName, NoteWithDefault);
+      await library.rx.versionManager.switchBranch('feature');
+      await library.rx.versionManager.switchBranch('main');
+
+      const rows = await library.unlogged((executor, Note) =>
+        executor.getRepository(Note).find({ where: { combinator: 'and', rules: [] } })
+      );
+      expect((rows as unknown as Row[]).map(({ title, state }) => [title, state]).sort()).toEqual([
+        ['分支之后', 'draft'],
+        ['旧行', 'draft']
+      ]);
+    });
+
+    it('迁移里 addColumn 之后回填：只记在当前分支上，别的分支仍是空的', async () => {
+      const dbName = await previousVersion();
+      const before = await open(dbName, NoteBefore);
+      await before.rx.versionManager.createBranch('feature');
+      await before.create({ title: '分支之后' });
+      await close(before);
+      const library = await open(dbName, NoteAfter, {
+        migrate: Note => [
+          migration('0001-backfill-level', async (executor: MigrationExecutor) => {
+            await executor.addColumn(Note, LEVEL);
+            await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'low'`);
+          })
+        ]
+      });
+      const levels = async () => {
+        const rows = await library.unlogged((executor, Note) =>
+          executor.getRepository(Note).find({ where: { combinator: 'and', rules: [] } })
+        );
+        return (rows as unknown as Row[]).map(({ title, level }) => [title, level]).sort();
+      };
+
+      await library.rx.versionManager.switchBranch('feature');
+      expect(await levels()).toEqual([['旧行', null]]);
+      await library.rx.versionManager.switchBranch('main');
+      expect(await levels()).toEqual([
+        ['分支之后', 'low'],
+        ['旧行', 'low']
+      ]);
+    });
+
+    it('系统表也要一起升级的旧库：迁移写一张正要加列的表，写得进去，也进日志', async () => {
+      const dbName = await previousVersion();
+      const before = await open(dbName, NoteBefore);
+      // 0.0.29 及更早的库没有现在的水位，打开时先按最新的实体重建触发器，再跑应用迁移
+      await before.unlogged(executor =>
+        executor.query(
+          `DELETE FROM ${executor.tableRef(AiaoRxMigration)} WHERE "name" = '${RX_SYSTEM_SCHEMA_WATERMARK}'`
+        )
+      );
+      await close(before);
+
+      const library = await open(dbName, NoteAfter, {
+        migrate: Note => [
+          migration('0001-trim-titles', executor =>
+            executor.query(`UPDATE ${executor.tableRef(Note)} SET "title" = '改过'`)
+          )
+        ]
+      });
+
+      expect((await library.changes('title')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { title: '改过' } });
+    });
+
+    it('迁移里先 addColumn 再回填：回填进日志，也推得出去', async () => {
+      const pushed: Row[] = [];
+      const dbName = await previousVersion({ pushed });
+      pushed.length = 0;
+      const migrate: Migrate = Note => [
+        migration('0001-backfill-level', async (executor: MigrationExecutor) => {
+          await executor.addColumn(Note, LEVEL);
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'low'`);
+        })
+      ];
+
+      const library = await open(dbName, NoteAfter, { migrate, pushed });
+
+      expect((await library.changes('level')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'low' } });
+      await library.rx.syncManager.push();
+      expect(pushed).toEqual([expect.objectContaining({ level: 'low' })]);
     });
 
     it('改名：写得进去，日志用新名字', async () => {
@@ -375,7 +588,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const outdated = await open(dbName, NoteBefore);
       // 0.0.32 之前的版本跑完这条迁移之后的样子：列、迁移行与引导指纹都在，触发器没有重建
       await outdated.unlogged(async (executor, Note) => {
-        await addLevel(Note)[0].up(executor);
+        await executor.query(addLevelSql(executor.tableRef(Note)));
         const migrations = executor.getRepository(AiaoRxMigration);
         for (const name of [ADD_LEVEL, `__rx_bootstrap__${'0'.repeat(64)}`]) {
           await migrations.create(Object.assign(outdated.rx.entityManager.instantiate(AiaoRxMigration), { name }));
@@ -389,7 +602,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect((await library.changes('level')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'high' } });
     });
 
-    it('停在别的分支、还开着第二套检出表：两套表各记到自己的分支', async () => {
+    it.each(LEVEL_ADDED)('%s，停在别的分支、还开着第二套检出表：两套表各记到自己的分支', async (_how, migrate) => {
       const plugins = [aiaoRxPluginWorkingTree];
       const dbName = await previousVersion({ plugins });
       const before = await open(dbName, NoteBefore, { plugins });
@@ -401,7 +614,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await before.rx.workingTree.checkouts.release(checkout.id);
       await close(before);
 
-      const library = await open(dbName, NoteAfter, { migrate: addLevel, plugins });
+      const library = await open(dbName, NoteAfter, { migrate, plugins });
       const newest = async () => (await library.changes('level')).at(-1);
       await library.update(await library.first(), { level: 'high' });
       expect(await newest()).toMatchObject({ branchId: 'feature', patch: { level: 'high' } });
@@ -421,11 +634,11 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await checkouts.release(checkout.id);
     });
 
-    it('迁移提交之后就中断：再次打开补上', async () => {
+    it('升级提交之后就中断：再次打开照常', async () => {
       const dbName = await previousVersion();
       const interrupted = open(dbName, NoteAfter, {
         migrate: addLevel,
-        // 排在应用迁移之后、重建触发器之前的那一步
+        // 紧跟在升级业务表后面的那一步
         prepare: adapter =>
           vi
             .spyOn(adapter as Required<Pick<LocalAiaoRxAdapter, 'checkEntityConstraints'>>, 'checkEntityConstraints')
@@ -454,19 +667,6 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       }
 
       expect(rebuilds.map(calls => calls.length)).toEqual([1, 0]);
-    });
-
-    it('还没写迁移、表里缺列：原来能做的照样能做', async () => {
-      const library = await open(await previousVersion(), NoteAfter);
-      const row = await library.first();
-
-      await library.update(row, { title: '改过' });
-      await row.remove();
-
-      expect((await library.changes('title')).slice(1)).toEqual([
-        { type: 'UPDATE', branchId: 'main', patch: { title: '改过' }, inversePatch: { title: '旧行' } },
-        { type: 'DELETE', branchId: 'main', patch: undefined, inversePatch: { title: '改过' } }
-      ]);
     });
 
     describe('先后用两种结构打开过同一个库', () => {

@@ -4,12 +4,20 @@ import { quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { table_set_logged_metadata } from './trigger_sql.js';
 
-const remove_trigger_sql = (entityMetadata: EntityMetadata, tableSet: WorktreeTableSet): string => {
-  const tableName = get_table_name_by_metadata(entityMetadata, tableSet);
-  return `DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_insert`)};
-DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_update`)};
-DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_delete`)};`;
-};
+/**
+ * 一张表的三个变更触发器的名字，不带引号。
+ *
+ * @param entityMetadata - 实体元数据
+ * @param tableSet - 哪一套表
+ */
+export const change_trigger_names = (entityMetadata: EntityMetadata, tableSet: WorktreeTableSet): string[] =>
+  ['insert', 'update', 'delete'].map(event => `${get_table_name_by_metadata(entityMetadata, tableSet)}_${event}`);
+
+/** 删掉一张表的三个变更触发器：三条语句，一条一行。 */
+export const remove_trigger_sql = (entityMetadata: EntityMetadata, tableSet: WorktreeTableSet): string =>
+  change_trigger_names(entityMetadata, tableSet)
+    .map(name => `DROP TRIGGER IF EXISTS ${quote_sql_identifier(name)};`)
+    .join('\n');
 
 /**
  * 删掉一套表的全部变更触发器。

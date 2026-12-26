@@ -96,7 +96,7 @@ export class AiaoRxQueryCacheCapabilityError extends AiaoRxError {
  *
  * @remarks
  * 继承 `AiaoRxAdapterLocalBase` 的适配器永远走不到这条错误：`migrateSystemSchema()` 与
- * `completeBootstrap()` 在基类上是**有实现的具体方法**，子类不写也继承得到。
+ * `completeBootstrap()`、`upgradeEntityTables()` 在基类上是**有实现的具体方法**，子类不写也继承得到。
  * 它只服务于不继承基类的自定义适配器对象 —— 那里没有编译期约束。
  *
  * 之所以抛而不是跳过：这两步做的是**系统表升级与引导窗收尾**。此前 `connect()` 用
@@ -588,6 +588,168 @@ export class AiaoRxConstraintDriftError extends AiaoRxError {
     );
     this.name = 'AiaoRxConstraintDriftError';
     Object.setPrototypeOf(this, AiaoRxConstraintDriftError.prototype);
+  }
+}
+
+/**
+ * 缺的列为什么不能自动补。
+ *
+ * @remarks
+ * - `required`：非空，没有常量默认值
+ * - `function-default`：非空，默认值是函数或二进制，写不进建表语句
+ * - `current-time-default`：非空，默认值是当前时间；旧行没有值可填，升级的时刻不是它们的时间
+ * - `encrypted-required`：非空的加密字段；默认值写进建表语句会留下明文
+ * - `unique-default`：唯一或属于一个唯一索引，又有默认值，旧行会得到同一个值
+ * - `unique-normalized`：属于一个 `normalized` 的唯一索引；这种索引把空值当作相同的值，旧行补出来都是空
+ * - `relation-default`：有默认值的关系；SQLite 加外键列时默认值必须为空
+ * - `composite-foreign-key`：属于一条复合外键；SQLite 不能给已有的表加表级约束
+ * - `primary-key`：主键列；多半是主键改了名，补一个空列会丢掉全部行的标识，所以没有语句
+ */
+export type AiaoRxColumnDriftReason =
+  | 'required'
+  | 'function-default'
+  | 'current-time-default'
+  | 'encrypted-required'
+  | 'unique-default'
+  | 'unique-normalized'
+  | 'relation-default'
+  | 'composite-foreign-key'
+  | 'primary-key';
+
+/** 一列与实体声明对不上，以及在迁移里怎么处理。 */
+export interface AiaoRxColumnDriftColumn {
+  /** 库里的列名 */
+  readonly column: string;
+  /**
+   * 不能自动补的原因；没有这一项的缺列会自动补，不用写进迁移。
+   * 只说列本身：字段另外声明了 `check` 一类存储约束的，约束仍要写迁移（见 {@link AiaoRxConstraintDriftError}）
+   */
+  readonly reason?: AiaoRxColumnDriftReason;
+  /**
+   * 本后端可以放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
+   * 缺主键列、或者多出来的列删不掉时没有语句。
+   *
+   * 语句只对得上报错的这个库。别的用户的库里表可能还没建，列可能早就在（或早就没了），所以执行之前先查；
+   * 执行之后先调用 `executor.ensureSchema([实体])`，再写这张表，写入才进变更日志。
+   * 补列用 `executor.addColumn()` 更省事，这两件事它都会做
+   */
+  readonly statements: readonly string[];
+  /**
+   * 缺的是外键列、引用的实体又是这一版才加的：它的 `命名空间/名字`。它的表这时还没建，
+   * 执行语句之前先对它调用 `executor.ensureSchema()`
+   */
+  readonly requiresTable?: string;
+  /**
+   * 多出来的列删不掉时，数据库报的原因。SQLite 删不掉表级约束、应用自己的触发器或视图用到的列：
+   * 点名了触发器或视图的，先删掉它；约束用到的只能把字段声明回来，或者重建整张表
+   */
+  readonly blockedBy?: string;
+}
+
+/** 一张已有的表与实体声明对不上的列。 */
+export interface AiaoRxColumnDrift {
+  /** 实体名（元数据里的 `name`） */
+  readonly entity: string;
+  /** 命名空间（元数据里的 `namespace`） */
+  readonly namespace: string;
+  /** 表名（元数据里的 `tableName`） */
+  readonly tableName: string;
+  /** 实体声明了、表里没有的列 */
+  readonly missing: readonly AiaoRxColumnDriftColumn[];
+  /** 表里有、实体没声明，又非空且没有默认值的列：每次新增都会被它拒绝 */
+  readonly extra: readonly AiaoRxColumnDriftColumn[];
+}
+
+const COLUMN_DRIFT_REASONS: Readonly<Record<AiaoRxColumnDriftReason, string>> = {
+  required: 'required, without a constant default',
+  'function-default': 'required, and its default cannot be written into the table definition',
+  'current-time-default': 'required, and defaults to the current time',
+  'encrypted-required': 'required and encrypted',
+  'unique-default': 'unique, or part of a unique index, with a default, so existing rows can collide',
+  'unique-normalized': 'part of a normalized unique index, which treats the empty values of existing rows as equal',
+  'relation-default': 'a relation with a default',
+  'composite-foreign-key': 'part of a composite foreign key',
+  'primary-key':
+    'the primary key; adding an empty column would lose the identity of every row: ' +
+    'set columnName back to the existing column, or declare a new entity'
+};
+
+const describeMissingColumn = (missing: AiaoRxColumnDriftColumn): readonly string[] => {
+  const { column, reason, requiresTable, statements } = missing;
+  if (reason === undefined) return [`missing column "${column}" (added automatically once the others are resolved)`];
+  const problem = `missing column "${column}" (${COLUMN_DRIFT_REASONS[reason]})`;
+  if (requiresTable === undefined) return [problem, ...statements];
+  const target = requiresTable.slice(requiresTable.lastIndexOf('/') + 1);
+  return [
+    `${problem}; ${requiresTable} has no table yet, so call executor.ensureSchema([${target}]) before the statements`,
+    ...statements
+  ];
+};
+
+const describeUndeclaredColumn = ({ column, blockedBy, statements }: AiaoRxColumnDriftColumn): readonly string[] => {
+  const problem = `undeclared column "${column}" is NOT NULL without a default`;
+  if (blockedBy === undefined) return [problem, ...statements];
+  return [
+    `${problem}, and this database cannot drop it (${blockedBy}): drop the trigger or view it names first;` +
+      ' if a table constraint uses the column, declare the field again, or rebuild the table'
+  ];
+};
+
+/** 又缺列又多列时，多半是字段改了名：先补后删会把数据丢掉。 */
+const RENAME_HINT =
+  'if a field was renamed, use ALTER TABLE … RENAME COLUMN "old" TO "new" instead: adding and dropping loses its data';
+
+const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumnDrift): string =>
+  [
+    ...missing.map(describeMissingColumn),
+    ...extra.map(describeUndeclaredColumn),
+    ...(missing.length > 0 && extra.length > 0 ? [[RENAME_HINT]] : [])
+  ]
+    .map(([problem, ...statements]) => [`- ${namespace}/${entity}: ${problem}`, ...statements].join('\n    '))
+    .join('\n');
+
+/**
+ * 已有表的列与实体声明对不上，平台不能替应用处理（US-045，`connect()` 时抛出）。
+ *
+ * @remarks
+ * 缺的列能安全补的自动补，不会抛；只要有一列补不了，就一次列出全部实体与列，能补的那些没有 `reason`。
+ * 抛出时整个升级已经回滚，库停在升级之前，旧数据原样可读；把要写的语句放进 `migrations` 再连接即可。
+ * 只比列在不在，不比类型与可空性。
+ *
+ * @example
+ * ```typescript
+ * try {
+ *   await rx.connect('local');
+ * } catch (error) {
+ *   if (error instanceof AiaoRxColumnDriftError) {
+ *     for (const { entity, missing } of error.drifts) {
+ *       const blocked = missing.filter(({ reason }) => reason !== undefined);
+ *       console.error(entity, blocked.map(({ column, reason }) => `${column}: ${reason}`));
+ *     }
+ *   } else {
+ *     throw error;
+ *   }
+ * }
+ * ```
+ */
+export class AiaoRxColumnDriftError extends AiaoRxError {
+  readonly code = 'RX_COLUMN_DRIFT' as const;
+
+  constructor(
+    /** 对不上的表，每张一项 */
+    readonly drifts: readonly AiaoRxColumnDrift[]
+  ) {
+    super(
+      `Existing tables do not match their entities, and the database was left as it was before this upgrade.\n` +
+        `${drifts.map(describeColumnDrift).join('\n')}\n` +
+        `Fix them in a migration, then connect again. For missing columns prefer executor.addColumn(). ` +
+        `To run the statements instead, first check that the table exists and the column is still missing (or still ` +
+        `there): databases that skipped a version, or were created by a newer one, differ from this one. After the ` +
+        `statements, call executor.ensureSchema([Entity]) before writing to the table, or the writes, backfills ` +
+        `included, are not recorded for sync and branches.`
+    );
+    this.name = 'AiaoRxColumnDriftError';
+    Object.setPrototypeOf(this, AiaoRxColumnDriftError.prototype);
   }
 }
 

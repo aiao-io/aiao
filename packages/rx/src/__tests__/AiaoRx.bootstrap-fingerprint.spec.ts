@@ -9,8 +9,11 @@ import {
   fingerprintSchemaInput,
   pickSchemaFingerprintInput
 } from '../backup/schema-fingerprint-encoding.js';
-import { SyncType } from '../entity/metadata-options.interface.js';
+import { EntityBase } from '../entity/entity-base.js';
+import { Entity } from '../entity/entity.decorator.js';
+import { PropertyType, SyncType } from '../entity/metadata-options.interface.js';
 import type { EntityStorageOverride } from '../entity/storage-override.js';
+import { AiaoRxTabsGateway } from '../gateway/AiaoRxTabsGateway.js';
 import { getEntityMetadata } from '../rx-utils.js';
 import type { AiaoRxOptions } from '../rx.interface.js';
 import {
@@ -152,6 +155,92 @@ describe('引导指纹', () => {
     expect(migrateSystemSchema).toHaveBeenCalledTimes(1);
   });
 
+  it('完整引导升级业务表：应用迁移在里面跑，排在约束检查与写指纹之前；指纹命中时不升级', async () => {
+    const steps: string[] = [];
+    const { database, adapter, migrationRepository } = createExistingDatabase([
+      { name: 'add-column', up: vi.fn(async () => void steps.push('应用迁移')), down: vi.fn(async () => undefined) }
+    ]);
+    adapter.checkEntityConstraints = vi.fn(async () => void steps.push('约束检查'));
+    const upgradeEntityTables = adapter.upgradeEntityTables.bind(adapter);
+    const upgrade = vi.spyOn(adapter, 'upgradeEntityTables').mockImplementation(async (EntityTypes, migrate) => {
+      steps.push('开始升级');
+      await upgradeEntityTables(EntityTypes, migrate);
+      steps.push('升级完');
+    });
+    const save = migrationRepository.create.getMockImplementation()!;
+    migrationRepository.create.mockImplementation(async record => {
+      if (isBootstrapFingerprintRow(record)) steps.push('写指纹');
+      return save(record);
+    });
+
+    await database.connect('local');
+    expect(steps).toEqual(['开始升级', '应用迁移', '升级完', '约束检查', '写指纹']);
+    // 系统表由系统迁移负责，不交给它
+    expect(upgrade).toHaveBeenCalledExactlyOnceWith(TEST_ENTITIES, expect.any(Function));
+
+    await database.disconnectAll();
+    await database.connect('local');
+    expect(upgrade).toHaveBeenCalledOnce();
+  });
+
+  describe('会话起点（撤销只看它之后的改动）', () => {
+    const EARLIER = new Date('2026-01-02T03:04:05.000Z');
+    const connectedAt = (value: Date | undefined) =>
+      vi.spyOn(AiaoRxTabsGateway.prototype, 'firstConnectedAt', 'get').mockReturnValue(value);
+    const fingerprintTime = (stored: { name: string }[]) =>
+      (stored.find(isBootstrapFingerprintRow) as AiaoRxMigration | undefined)?.executedAt;
+
+    it.each([
+      ['网关给了更早的连接时刻', EARLIER],
+      ['网关还没给', undefined]
+    ])('这次打开升级了库：取升级收尾的时刻（%s）', async (_case, value) => {
+      connectedAt(value);
+      const { database, stored } = createExistingDatabase();
+
+      await database.connect('local');
+
+      expect(fingerprintTime(stored)).toBeInstanceOf(Date);
+      expect(database.firstConnectedAt).toBe(fingerprintTime(stored));
+    });
+
+    it('没有升级的普通打开：起点还是连接时刻，不会往前也不会往后挪', async () => {
+      const { database, stored } = createExistingDatabase();
+      await database.connect('local');
+      await database.disconnectAll();
+      expect(database.firstConnectedAt).toBeUndefined();
+      const upgradedAt = fingerprintTime(stored)!;
+
+      const later = new Date(upgradedAt.getTime() + 60_000);
+      const gateway = connectedAt(later);
+      await database.connect('local');
+      expect(database.firstConnectedAt).toBe(later);
+
+      // 网关没给时刻：交给撤销自己的起点，不能退回到上次升级，那会把以前会话的改动也算进来
+      gateway.mockReturnValue(undefined);
+      const { database: reopened } = createExistingDatabase([], {}, [
+        Object.assign(new AiaoRxMigration(), {
+          name: stored.find(isBootstrapFingerprintRow)!.name,
+          executedAt: EARLIER
+        })
+      ]);
+      await reopened.connect('local');
+      expect(reopened.firstConnectedAt).toBeUndefined();
+    });
+
+    it('先开的标签页升级了库：后开的沿用它的连接时刻，但不早于升级收尾', async () => {
+      const first = createExistingDatabase();
+      await first.database.connect('local');
+      const upgradedAt = fingerprintTime(first.stored)!;
+
+      connectedAt(EARLIER);
+      const second = createExistingDatabase([], {}, first.stored);
+      await second.database.connect('local');
+
+      expect(second.database.firstConnectedAt).toBe(upgradedAt);
+      expect(fingerprintTime(first.stored), '走快速路径，不改写').toBe(upgradedAt);
+    });
+  });
+
   it('完整引导收尾：约束检查与索引收敛之后，在同一个事务里重建变更触发器、写指纹；指纹命中时不重建', async () => {
     const steps: string[] = [];
     const executors: TransactionExecutor[] = [];
@@ -224,17 +313,21 @@ describe('引导指纹', () => {
     expect(stored.filter(isBootstrapFingerprintRow)).toHaveLength(1);
   });
 
-  it('重建变更触发器失败：连接失败、不写指纹，下次打开重走', async () => {
-    const { database, adapter, stored } = createExistingDatabase();
-    adapter.rebuildChangeTriggers = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('database is locked'));
+  it.each(['upgradeEntityTables', 'rebuildChangeTriggers'] as const)(
+    '%s 失败：连接失败、不写指纹，下次打开重走',
+    async step => {
+      const { database, adapter, stored } = createExistingDatabase();
+      const run = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('database is locked'));
+      adapter[step] = run;
 
-    await expect(database.connect('local')).rejects.toThrow('database is locked');
-    expect(stored.some(isBootstrapFingerprintRow)).toBe(false);
+      await expect(database.connect('local')).rejects.toThrow('database is locked');
+      expect(stored.some(isBootstrapFingerprintRow)).toBe(false);
 
-    await database.connect('local');
-    expect(adapter.rebuildChangeTriggers).toHaveBeenCalledTimes(2);
-    expect(stored.some(isBootstrapFingerprintRow)).toBe(true);
-  });
+      await database.connect('local');
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(stored.some(isBootstrapFingerprintRow)).toBe(true);
+    }
+  );
 
   it('指纹命中仍补建丢失的业务表', async () => {
     const { database, adapter } = createExistingDatabase();
@@ -380,6 +473,23 @@ describe('computeBootstrapFingerprint / readBootstrapFingerprints', () => {
       migrations: { system: base.systemMigrations, user: base.userMigrations }
     });
     expect(computeBootstrapFingerprint(base)).not.toBe(recordedBy0031);
+  });
+
+  it('基类新加的字段改变指纹；它不在子类自己的 properties 里', () => {
+    const withBase = (extra: readonly Uncapitalize<string>[]) => {
+      @Entity({
+        name: 'FingerprintBase',
+        abstract: true,
+        properties: (['title', ...extra] as const).map(name => ({ name, type: PropertyType.string }))
+      })
+      class FingerprintBase extends EntityBase {}
+
+      @Entity({ name: 'FingerprintChild', properties: [{ name: 'note', type: PropertyType.string }] })
+      class FingerprintChild extends FingerprintBase {}
+      return computeBootstrapFingerprint({ ...base, entities: [FingerprintChild] });
+    };
+    expect(withBase([])).toBe(withBase([]));
+    expect(withBase(['level'])).not.toBe(withBase([]));
   });
 
   it('不同实例的存储声明不污染类元数据或其他实例的指纹', () => {

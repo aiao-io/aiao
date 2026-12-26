@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AiaoRxCheckViolationError,
+  AiaoRxColumnDriftError,
   AiaoRxConstraintDriftError,
   AiaoRxExclusionViolationError,
   AiaoRxLocalAdapterCapabilityError,
@@ -48,6 +49,7 @@ const cases = [
     new AiaoRxExclusionViolationError('Todo', 'ex_todo', [], new Error('constraint')),
     'RX_EXCLUSION_VIOLATION'
   ],
+  ['AiaoRxColumnDriftError', new AiaoRxColumnDriftError([]), 'RX_COLUMN_DRIFT'],
   ['AiaoRxConstraintDriftError', new AiaoRxConstraintDriftError('Todo', 'todo', [], []), 'RX_CONSTRAINT_DRIFT'],
   [
     'AiaoRxPluginAmbiguousDependencyError',

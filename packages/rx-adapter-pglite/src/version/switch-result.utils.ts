@@ -33,6 +33,7 @@ import {
   orderExclusionUpdates,
   parseAiaoRxChangeKey,
   PropertyType,
+  replayedMissingValue,
   SwitchVersionActions,
   type WorktreeTableSet,
   writesUpdatesBeforeInserts
@@ -263,6 +264,7 @@ export const convertSwitchResultToSql = async (
     });
   }
 
+  const now = new Date();
   for (const [key, entityDataArray] of needInsertEntitiesMap) {
     const metadata = getGroupedMetadata(adapter, key);
 
@@ -273,15 +275,11 @@ export const convertSwitchResultToSql = async (
     for (const entityDataRaw of entityDataArray) {
       // FR-006：写入钩子会再次加密，这里先把历史行里的信封字符串解回明文。
       const entityData = await prepareEntityData(metadata, entityDataRaw);
-      // 为缺失的必需字段添加默认值
+      // 为缺失的字段添加默认值；补列时给旧行留空的字段，这里也留空
       for (const [propertyName, property] of metadata.propertyMap) {
-        if (entityData[propertyName] === undefined && property.default !== undefined) {
-          if (typeof property.default === 'function') {
-            entityData[propertyName] = property.default();
-          } else {
-            entityData[propertyName] = property.default;
-          }
-        }
+        if (entityData[propertyName] !== undefined) continue;
+        const value = replayedMissingValue(property, now);
+        if (value !== undefined) entityData[propertyName] = value;
       }
       const {
         columns: insertedColumns,
@@ -289,6 +287,7 @@ export const convertSwitchResultToSql = async (
         params: insertParams
       } = await insert_sql(metadata, tableSet, entityData, {
         returning: false,
+        defaultsFilled: true,
         encryption
       });
       const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns)} RETURNING *;`;

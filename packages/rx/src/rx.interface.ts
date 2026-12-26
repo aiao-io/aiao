@@ -3,7 +3,7 @@ import { SyncOptions } from './entity/metadata-options.interface.js';
 import type { EntityStorageOverride } from './entity/storage-override.js';
 import type { EntitySyncOverride } from './entity/sync-override.js';
 import type { AiaoRxIdentity } from './system/identity-binding.js';
-import type { TransactionExecutor } from './transaction/transaction-executor.interface.js';
+import type { MigrationExecutor } from './transaction/transaction-executor.interface.js';
 
 /**
  * @fileoverview AiaoRx 配置层公共契约
@@ -36,8 +36,11 @@ export interface MigrationType {
    * 于是永久挂起（设计见 `code-reviews/transaction-executor-design.md` 裁决④）。
    *
    * 形参可以省略（TS 允许形参更少的实现），不写数据的迁移无需关心它。
+   *
+   * 要给新字段回填，先调 {@link MigrationExecutor.addColumn} 补上这一列；要给新实体写数据，先调
+   * {@link MigrationExecutor.ensureSchema} 建表。
    */
-  up(executor: TransactionExecutor): Promise<void>;
+  up(executor: MigrationExecutor): Promise<void>;
   /**
    * 向后回滚
    *

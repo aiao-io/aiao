@@ -1,4 +1,5 @@
 import type { EntityType } from '../entity/entity.interface.js';
+import type { PropertyType } from '../entity/metadata-options.interface.js';
 import type { IRepository } from '../repository/repository.interface.js';
 import type { AiaoRxMutationsMap, RawQueryResult } from '../rx-adapter.js';
 import type { SwitchVersionActions } from '../sync-contract/VersionManager.interface.js';
@@ -169,6 +170,100 @@ export interface TransactionExecutor {
    * 拿它开一个语义上独立的并发事务会被静默并进当前事务。
    */
   run<T>(fun: (executor: TransactionExecutor) => Promise<T>): Promise<T>;
+}
+
+/**
+ * 迁移里写明的一列。
+ *
+ * @remarks
+ * 定义就写在迁移里，不取自当前的实体：后来的版本把这个字段改名、删掉或换了类型，已经发布的这条迁移仍照原样执行。
+ * 补出来的列一律可空，不给旧行填默认值。实体现在把这一列声明成关系的外键时，按那个关系补，外键约束一起建上。
+ */
+export interface MigrationColumn {
+  /** 数据库里的列名；字段没有单独声明 `columnName` 时就是字段名 */
+  readonly name: string;
+  /** 字段类型；外键列写对端主键的类型 */
+  readonly type: PropertyType;
+  /** `type` 是枚举时的取值，写进取值检查；不写就没有检查 */
+  readonly enum?: readonly string[];
+  /** 加密字段：按密文的类型建列，没有取值检查 */
+  readonly encrypted?: boolean;
+}
+
+/**
+ * 应用迁移的执行器：在 {@link TransactionExecutor} 之外，还能给已有的表补一列、把还没有的表建出来。
+ *
+ * @remarks
+ * 只有 `migrations` 里的 `up()` 拿得到它。普通事务不该改表结构，所以 {@link TransactionExecutor} 上没有这些方法。
+ *
+ * 用户可能跳过几个版本再升级，那时旧迁移是和最新的实体一起跑的。所以这里的方法都不拿整张表与当前实体比对，
+ * 那一步留到全部迁移跑完之后。
+ */
+export interface MigrationExecutor extends TransactionExecutor {
+  /**
+   * 给已有的表补一列，并让变更触发器认得它；之后对它的写入照常进变更日志。
+   *
+   * @param EntityType - 这一列所在的实体
+   * @param column - 列的定义，见 {@link MigrationColumn}
+   * @returns 这次补上了就是 `true`；列已经有了、或表还没建时什么都不做，返回 `false`
+   *
+   * @remarks
+   * 能安全补的字段，平台在迁移跑完之后本来就会补。要给旧行回填，或者字段必填又没有默认值时，才用它。
+   *
+   * 按返回值决定要不要回填。有两种情况返回 `false`、旧行却还空着，回填要另外写：字段早一版就发布了，旧行已经自动补成
+   * 空；表是这次升级里用 {@link MigrationExecutor.ensureSchema} 建的，后来才加的列一开始就在，前面的迁移却已经写过行。
+   *
+   * 表按实体现在的名字找。后来的迁移给表改过名的话，从更早的版本直接升级时这里找不到旧表：升级会在最后报错，
+   * 点名这条迁移，不会悄悄跳过。实体后来停用了的，照样补列。
+   *
+   * 外键列也照写明的类型补；与对端主键不同的，全部迁移跑完时换成主键的类型。里面的值到那时都要找得到对端的行，否则
+   * 升级失败，报错写明实体、列与行数。引用的表到那时一定有；迁移里要往它写数据，先调用 {@link MigrationExecutor.ensureSchema}。
+   * 复合外键的列只补列，不建约束。
+   *
+   * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
+   *
+   * @throws AiaoRxError 点名的是系统实体，或者适配器不支持
+   *
+   * @example
+   * ```typescript
+   * const migration: MigrationType = {
+   *   name: '0002-todo-priority',
+   *   async up(executor) {
+   *     if (await executor.addColumn(Todo, { name: 'priority', type: PropertyType.string })) {
+   *       await executor.query(`UPDATE ${executor.tableRef(Todo)} SET "priority" = 'low'`);
+   *     }
+   *   },
+   *   async down() {}
+   * };
+   * ```
+   */
+  addColumn(EntityType: EntityType, column: MigrationColumn): Promise<boolean>;
+
+  /**
+   * 把这些实体还没有的表建出来，并按表里现有的列重建它们的变更触发器。
+   *
+   * @param EntityTypes - 本实例注册的业务实体；外键引用到、表还没建的实体会一起建表
+   *
+   * @remarks
+   * 给新实体写第一批数据之前调用它；手写 `ALTER TABLE` 之后调用它，后面的写入才照新结构进变更日志。
+   * 已有的表不补列，补列用 {@link MigrationExecutor.addColumn}。
+   *
+   * 表按最新的实体建。后来的版本给这个实体加了必填字段的话，跳过中间版本的库在这条迁移里新增就会缺值失败，
+   * 所以首批数据更适合在 `connect()` 之后写。表后来改过名的，这里会按新名字先建一张空表，改名要提前到它之前。
+   *
+   * 新表的复合外键引用的列，要在调用之前先用 {@link MigrationExecutor.addColumn} 补到对端的表里。
+   *
+   * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
+   *
+   * @throws AiaoRxError 实体没有在本实例注册（包括已经停用的），复合外键引用的列还没有，或者适配器不支持
+   *
+   * @example
+   * ```typescript
+   * await executor.ensureSchema([Tag]);
+   * await executor.getRepository(Tag).create(Object.assign(new Tag(), { label: 'inbox' }));
+   * ```
+   */
+  ensureSchema(EntityTypes: EntityType[]): Promise<void>;
 }
 
 /**

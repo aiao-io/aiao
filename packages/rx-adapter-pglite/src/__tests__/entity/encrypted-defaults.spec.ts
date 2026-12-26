@@ -3,7 +3,7 @@
  */
 import { PropertyType, transitionMetadata, type EntityMetadataOptions } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import { fillEncryptedDefaults, isCurrentTimestampDefault } from '../../entity/encrypted-defaults.js';
+import { fillEncryptedDefaults, fillInsertDefaults } from '../../entity/encrypted-defaults.js';
 
 const metadata = transitionMetadata({
   name: 'EncDefaultsUnit',
@@ -59,13 +59,46 @@ describe('fillEncryptedDefaults', () => {
   });
 });
 
-describe('isCurrentTimestampDefault', () => {
-  it('只认 CURRENT_TIMESTAMP 与 now() 两种写法，与建表 DDL 的 DEFAULT now() 同一组', () => {
-    expect(isCurrentTimestampDefault('CURRENT_TIMESTAMP')).toBe(true);
-    expect(isCurrentTimestampDefault('now()')).toBe(true);
-    expect(isCurrentTimestampDefault('NOW()')).toBe(false);
-    expect(isCurrentTimestampDefault('now')).toBe(false);
-    expect(isCurrentTimestampDefault(new Date())).toBe(false);
-    expect(isCurrentTimestampDefault(undefined)).toBe(false);
+describe('fillInsertDefaults', () => {
+  const withTimestamps = transitionMetadata({
+    name: 'InsertDefaultsUnit',
+    properties: [
+      { name: 'id', type: PropertyType.uuid, primary: true },
+      { name: 'secret', type: PropertyType.string, encrypted: true, default: 'secret-default' },
+      { name: 'seenAt', columnName: 'seen_at', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' },
+      { name: 'dueAt', type: PropertyType.date, nullable: true, default: new Date(0) },
+      { name: 'label', type: PropertyType.string, default: 'plain-default' }
+    ]
+  } as unknown as EntityMetadataOptions);
+
+  it('在加密列之外补上默认值是当前时刻的列，其余默认值不碰', () => {
+    const now = new Date('2026-01-02T03:04:05.000Z');
+    const columns: Record<string, unknown> = { id: 'row-1' };
+    fillInsertDefaults(withTimestamps, columns, now);
+    expect(columns).toEqual({ id: 'row-1', secret: 'secret-default', seen_at: now });
+  });
+
+  it('文本字段默认当前时刻：存 ISO 时间，和 SQLite 系列一样', () => {
+    const now = new Date('2026-01-02T03:04:05.000Z');
+    const metadata = transitionMetadata({
+      name: 'TextTimeUnit',
+      properties: [
+        { name: 'id', type: PropertyType.uuid, primary: true },
+        { name: 'stamp', type: PropertyType.string, default: 'CURRENT_TIMESTAMP' },
+        { name: 'secretStamp', type: PropertyType.string, encrypted: true, default: 'CURRENT_TIMESTAMP' }
+      ]
+    } as unknown as EntityMetadataOptions);
+    const columns: Record<string, unknown> = {};
+    fillInsertDefaults(metadata, columns, now);
+    expect(columns).toEqual({ stamp: now.toISOString(), secretStamp: now.toISOString() });
+  });
+
+  it('写明是空的、给了值的不动', () => {
+    const given = new Date('2020-01-01T00:00:00.000Z');
+    for (const value of [null, given]) {
+      const columns: Record<string, unknown> = { secret: 'x', seen_at: value };
+      fillInsertDefaults(withTimestamps, columns, new Date());
+      expect(columns).toEqual({ secret: 'x', seen_at: value });
+    }
   });
 });

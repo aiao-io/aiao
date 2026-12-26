@@ -7,7 +7,7 @@ import {
   WorktreeTableSet
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import generate_entity_insert_sql from '../../entity/insert_sql.js';
+import generate_entity_insert_sql, { type InsertSqlOptions } from '../../entity/insert_sql.js';
 
 describe('insert_sql (PGlite)', () => {
   const createMetadata = (properties: Array<[string, PropertyType]>): EntityMetadata =>
@@ -213,5 +213,21 @@ describe('insert_sql (PGlite)', () => {
 
     expect(result.columns).toContain('updatedAt');
     expect(result.params).toContain(null);
+  });
+
+  it('默认值是当前时刻的列没给值：写入时填上；重放旧记录时留空', async () => {
+    const metadata = transitionMetadata({
+      name: 'TestEntity',
+      namespace: 'test',
+      properties: [
+        { name: 'id', type: PropertyType.uuid, primary: true },
+        { name: 'seenAt', columnName: 'seen_at', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }
+      ]
+    });
+    const columnsOf = async (options?: InsertSqlOptions) =>
+      (await generate_entity_insert_sql(metadata, WorktreeTableSet.MAIN, { id: 'row-1' }, options)).columns;
+
+    expect(await columnsOf()).toContain('seen_at');
+    expect(await columnsOf({ defaultsFilled: true })).not.toContain('seen_at');
   });
 });

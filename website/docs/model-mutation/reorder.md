@@ -54,7 +54,7 @@ class Task extends EntityBase implements ISortableEntity {
 
 :::warning 给已有实体启用
 
-已有表的列不会改成 `NOT NULL`——引擎只补建缺失的表、不改列。给已有实体启用时，存量行必须在迁移里显式回填键；要 DDL 层非空只能另建新实体。
+给已有实体启用时，排序键这一列必填又没有默认值，平台不会自动补：要在迁移里用 `executor.addColumn()` 加上它，再给存量行显式回填键，见 [Schema 迁移](../migration/schema.md#在迁移里加列)。这样补上的列在旧库里是可空的；要 DDL 层非空只能另建新实体。
 
 :::
 

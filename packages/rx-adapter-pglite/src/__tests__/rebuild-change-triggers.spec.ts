@@ -86,7 +86,7 @@ describe('PGlite 重建变更触发器', () => {
     return rows.map(row => row.trigger);
   };
 
-  it('列齐的重建，列名超长被截短的也认得；不记变更日志的不动', async () => {
+  it('记变更日志的重建；不记变更日志、也没有残留的不动', async () => {
     const before = await Promise.all(ENTITIES.map(triggers));
 
     await rebuild(ENTITIES);
@@ -97,16 +97,6 @@ describe('PGlite 重建变更触发器', () => {
     expect(book).toHaveLength(before[1].length);
     expect(book).not.toEqual(before[1]);
     expect(quiet).toEqual(before[2]);
-  });
-
-  it('缺普通列、缺外键列的不动', async () => {
-    await adapter.query(`ALTER TABLE ${tableOf(RebuildShelf)} DROP COLUMN "label"`);
-    await adapter.query(`ALTER TABLE ${tableOf(RebuildBook)} DROP COLUMN "shelfId"`);
-    const before = await Promise.all(ENTITIES.map(triggers));
-
-    await rebuild(ENTITIES);
-
-    expect(await Promise.all(ENTITIES.map(triggers))).toEqual(before);
   });
 
   it('只有不记变更日志的实体时什么都不做', async () => {

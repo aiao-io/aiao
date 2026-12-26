@@ -7,10 +7,12 @@ import {
   transformEntityValueToSql
 } from '../pglite.utils.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
-import { fillEncryptedDefaults } from './encrypted-defaults.js';
+import { fillInsertDefaults } from './encrypted-defaults.js';
 
 export interface InsertSqlOptions extends IMutationContext {
   encryption?: EncryptionContext;
+  /** 没给值的列已经由调用方补过默认值，剩下的就该留空：重放旧的新增记录时用 */
+  defaultsFilled?: boolean;
 }
 
 /**
@@ -43,8 +45,8 @@ export default async (
     if (metadata.propertyMap.has('createdBy')) entityData['createdBy'] = context.userId;
     if (metadata.propertyMap.has('updatedBy')) entityData['updatedBy'] = context.userId;
   }
-  // 加密列的 DDL 不带 DEFAULT：缺省的在这里补上，随整行封成信封（见 encrypted-defaults）
-  fillEncryptedDefaults(metadata, entityData, new Date());
+  // 加密列的 DDL 不带 DEFAULT，旧库的列上可能没有当前时刻这个默认值：缺省的在这里补上（见 encrypted-defaults）
+  if (!context?.defaultsFilled) fillInsertDefaults(metadata, entityData, new Date());
 
   // 主键不在这里取：entityData 按物理列名为键，自定义主键列下没有 `id`，由 transformEntityValueToSql 两种键都认
   const transformed = await transformEntityValueToSql(metadata, entityData as Partial<IEntity>, context?.encryption);

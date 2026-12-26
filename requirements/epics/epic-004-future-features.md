@@ -34,7 +34,7 @@ owner: jimmy
 - [x] 三端 demo 的树菜单与文件管理器改用可排序树实体，排序键一律由 core 给出，同一操作三端结果一致
 - [ ] rx-model 表单按属性显示友好错误，可靠归因保存约束，三端保持相同的修正与重试体验
 - [x] 关系模型的推拉同步：跨仓推送按外键依赖排序，多对多关联与双向一对一能同步，dev-rx-supabase 有关系数据的端到端演示
-- [ ] 给已有实体加字段后旧库能直接升级，补不了的列在连接时报错（[US-045](../stories/core/US-045-add-columns-to-existing-tables.md)，立项池）
+- [x] 给已有实体加字段后旧库能直接升级，补不了的列在连接时报错（[US-045](../stories/core/US-045-add-columns-to-existing-tables.md)）
 - [ ] 应用级写入规则：单条、批量与界面写入同口径，派生写入在同一个事务里（[US-046](../stories/core/US-046-app-write-rules.md)，立项池）
 
 ## 当前交付
@@ -91,7 +91,7 @@ owner: jimmy
 - [US-038 双向一对一的实体能开同步：同步层按可空外键断环](../stories/core/US-038-bidirectional-one-to-one-sync.md) — 两侧都持有外键的一对一在依赖图里成环，`Circular dependency` 让全库推拉失败（shop 夹具真栈已复现）；三阶段（依赖图强连通分量与客户端合批 → `rx_mutations` 延迟列 → 拉取补齐与端到端）；前置 US-037
 - [US-228 多对多关联在 Supabase 上可同步：中间表按实体形状建表，关联行 id 由两端确定](../stories/adapter/US-228-supabase-many-to-many-sync.md) — 生成的中间表实体带 `id`，远端中间表是复合主键没有 `id`，关联推不上去；三阶段（确定性关联行 id → 中间表同步类型跟随两端 → DDL 契约与真栈）；前置 US-037
 - [US-227 dev-rx-supabase 关系数据的推拉同步演示与端到端验收](../stories/adapter/US-227-supabase-relational-sync-demo.md) — demo 自有表，订单页演示一对多、多对一、多对多、双向一对一、级联删除与外键被拒，两身份远端 e2e；三阶段分别以 US-037、US-228、US-038 为前置
-- [US-045 给已有实体加字段](../stories/core/US-045-add-columns-to-existing-tables.md) — 连接时补上能安全补的列，其余列出实体与列后报错；改正 Schema 迁移文档的示例与执行时机；立项池
+- [US-045 给已有实体加字段](../stories/core/US-045-add-columns-to-existing-tables.md) — 连接时补上能安全补的列，其余列出实体与列后报错；改正 Schema 迁移文档的示例与执行时机
 - [US-046 应用级写入规则](../stories/core/US-046-app-write-rules.md) — 跨记录的业务规则一处声明，写入前检查、写入后核对，失败整批回滚；不是安全边界；立项池
 
 > 拆分理由：PGlite 的 callback transaction 无法跨 IPC 序列化，需要一套 SQLite 路径不需要的事务 host 协议，

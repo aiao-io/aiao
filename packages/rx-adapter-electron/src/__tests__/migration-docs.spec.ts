@@ -13,6 +13,7 @@ import {
   type EntityType,
   type IAiaoRxAdapter,
   type LocalAiaoRxAdapter,
+  type MigrationExecutor,
   type MigrationType,
   PropertyType,
   SyncType,
@@ -41,6 +42,10 @@ class NoteWithOptionalTitle extends EntityBase {}
 @Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string, nullable: true }] })
 class NoteWithLevel extends EntityBase {}
 
+/** 必填、没有默认值的 `level`：平台补不了 */
+@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string }] })
+class NoteWithRequiredLevel extends EntityBase {}
+
 const HEADING = { name: 'heading', type: PropertyType.string, nullable: true } as const;
 
 /** 改名的第一步：新列加上了，旧列还留着 */
@@ -60,15 +65,15 @@ class Todo extends EntityBase {}
 
 type Row = Record<string, unknown>;
 
-/** 示例所在的文档与标题；`addColumnIn`、`dropColumnIn` 是两种库各自的示例前面那一行 */
+/** 示例所在的文档与标题；`dropColumnIn` 是两种库各自的示例前面那一行 */
 const DOCS = {
   中文: {
     path: 'website/docs/migration/schema.md',
     declare: '声明迁移',
-    addColumn: '在迁移里手写加列',
+    addField: '给实体加字段',
+    addColumn: '在迁移里加列',
     backfill: '连接之后给新列回填',
     dropColumn: '在迁移里改名、删列',
-    addColumnIn: { SQLite: 'SQLite 系列：', PGlite: 'PGlite：' },
     dropColumnIn: {
       SQLite: 'SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：',
       PGlite: 'PGlite 上每张表一个，名字是 `<表名>_change_trigger`：'
@@ -77,10 +82,10 @@ const DOCS = {
   英文: {
     path: 'website/i18n/en/docusaurus-plugin-content-docs/current/migration/schema.md',
     declare: 'Declaring migrations',
-    addColumn: 'Adding a column by hand in a migration',
+    addField: 'Adding a field to an entity',
+    addColumn: 'Adding a column in a migration',
     backfill: 'Backfilling a new column after connecting',
     dropColumn: 'Renaming or dropping a column in a migration',
-    addColumnIn: { SQLite: 'SQLite family:', PGlite: 'PGlite:' },
     dropColumnIn: {
       SQLite:
         'The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:',
@@ -188,11 +193,11 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
 
     /** 示例是一条迁移的对象字面量；`edit` 改掉示例里因应用而异的部分 */
     const migrationIn =
-      (heading: string, after: string, edit = (code: string) => code) =>
+      (heading: string, after = '', edit = (code: string) => code) =>
       async ([Note]: EntityType[]): Promise<MigrationType[]> => [
-        await evaluate<MigrationType>(`return ${edit(exampleIn(doc.path, heading, after))}`, { Note })
+        await evaluate<MigrationType>(`return ${edit(exampleIn(doc.path, heading, after))}`, { Note, PropertyType })
       ];
-    const addColumn = migrationIn(doc.addColumn, doc.addColumnIn[backend]);
+    const addColumn = migrationIn(doc.addColumn);
     const dropColumn = (edit?: (code: string) => string) =>
       migrationIn(doc.dropColumn, doc.dropColumnIn[backend], edit);
     const addHeading = async ([Note]: EntityType[]): Promise<MigrationType[]> => [
@@ -222,17 +227,38 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       expect(await rows(entities[0])).toMatchObject([{ completed: false }]);
     });
 
+    it('补列的同时回填：旧行有值，回填与之后的改动都进日志', async () => {
+      const dbName = await libraryOf(NoteBefore, { title: '旧行' });
+
+      const { entities, rows, save } = await open(dbName, [NoteWithLevel], migrationIn(doc.addField));
+
+      expect(await rows(entities[0])).toMatchObject([{ title: '旧行', level: 'normal' }]);
+      expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ type: 'UPDATE', patch: { level: 'normal' } });
+      await save(entities[0], { title: '新行', level: 'high' });
+      expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ type: 'INSERT', patch: { level: 'high' } });
+    });
+
     it.each([
-      ['表里缺这一列', () => libraryOf(NoteBefore, { title: '旧行' })],
-      ['表里已经有这一列', () => libraryOf(NoteWithLevel, { title: '旧行' })],
-      ['库里还没有这张表', () => libraryOf(Todo)]
-    ])('手写加列：%s，照样打得开，新列的改动进日志', async (_state, previous) => {
-      const { entities, rows, save } = await open(await previous(), [NoteWithLevel], addColumn);
+      ['表里缺这一列', () => libraryOf(NoteBefore, { title: '旧行' }), ['normal']],
+      ['表里已经有这一列', () => libraryOf(NoteWithRequiredLevel, { title: '旧行', level: 'low' }), ['low']],
+      ['库里还没有这张表', () => libraryOf(Todo), []]
+    ])('在迁移里加列：%s，照样打得开，旧行已回填，新列的改动进日志', async (_state, previous, levels) => {
+      const { entities, rows, save } = await open(await previous(), [NoteWithRequiredLevel], addColumn);
+      expect((await rows(entities[0])).map(({ level }) => level)).toEqual(levels);
 
       await save(entities[0], { title: '新行', level: 'high' });
 
-      expect(await rows(entities[0])).toContainEqual(expect.objectContaining({ title: '新行', level: 'high' }));
       expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ entity: 'Note', patch: { level: 'high' } });
+    });
+
+    it('在迁移里补上的必填列：漏填时旧库存成空值，新建的库报错', async () => {
+      const upgraded = await open(await libraryOf(NoteBefore), [NoteWithRequiredLevel], addColumn);
+      await upgraded.save(upgraded.entities[0], { title: '漏填' });
+      expect(await upgraded.rows(upgraded.entities[0])).toMatchObject([{ title: '漏填', level: null }]);
+      await closeAll();
+
+      const fresh = await open(`docs-${crypto.randomUUID()}`, [NoteWithRequiredLevel]);
+      await expect(fresh.save(fresh.entities[0], { title: '漏填' })).rejects.toThrow();
     });
 
     it('连接之后给新列回填，每条分支各写一次，再删旧列：来回切换值都在', async () => {
@@ -331,6 +357,34 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       const resaved = await open(await libraryWithBranch(), [NoteWithBoth], fill);
       await saveAll(resaved, 'other', 'filled');
       expect(await roundTrip(resaved, 'heading')).toEqual({ feature: [['filled']], main: [['filled'], ['filled']] });
+    });
+
+    it('改完表再 ensureSchema：触发器建回来，后面的写入进日志；写在改名之前也不碍事', async () => {
+      const ensure =
+        (entities: EntityType[]) =>
+        (executor: MigrationExecutor): Promise<void> =>
+          executor.ensureSchema(entities);
+      const early = await open(await libraryOf(NoteBefore, { title: '旧行' }), [NoteWithHeading], async entities => [
+        migration('0001-ensure', ensure(entities)),
+        ...(await renameColumn(entities))
+      ]);
+      expect(await early.rows(early.entities[0])).toMatchObject([{ heading: '旧行' }]);
+      await closeAll();
+
+      const dbName = await libraryOf(NoteBefore, { title: '旧行' });
+      const { entities, rows } = await open(dbName, [NoteWithHeading], async entities => [
+        ...(await renameColumn(entities)),
+        migration('0004-ensure', ensure(entities)),
+        migration('0005-write', (executor: TransactionExecutor) =>
+          executor.query(`UPDATE ${executor.tableRef(entities[0])} SET "heading" = '改过'`)
+        )
+      ]);
+
+      expect(await rows(entities[0])).toMatchObject([{ heading: '改过' }]);
+      expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({
+        patch: { heading: '改过' },
+        inversePatch: { heading: '旧行' }
+      });
     });
 
     it('表在同一次升级里先改了名：触发器仍叫旧表名，新旧两个名字都删才打得开', async () => {
