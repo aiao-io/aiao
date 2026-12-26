@@ -38,8 +38,11 @@ export function missingEntries(features: readonly SpaceFeature[], sources: reado
   );
 }
 
-/** 读成员列表里自己那一行的权限：`members.find(m => m.id === …user….id)`（可跨行）。 */
-const memberListRead = /members\s*\.find\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\1\.id\s*===\s*[\w.?!]*user[\w.?!]*\.id\s*\)/g;
+// 本文件核对的是应用交来的源码与文档，长短不由这里定：正则不写会反复回溯的形状（相邻的 `\s*`、找不到收尾时从每个开头各扫一遍）。
+/** 按 id 找成员列表里的一行：`members.find(m => m.id === …)`（可跨行），第 2 组是比较的对象。 */
+const memberListRead = /members\s*\.find\(\s*(?:\(\s*)?(\w+)\s*(?:\)\s*)?=>\s*\1\.id\s*===\s*([\w.?!]+)\s*\)/g;
+/** 比较的对象是当前用户的 id（`…user….id`）：读的是自己那一行的权限。 */
+const isOwnId = (value: string) => value.endsWith('.id') && value.slice(0, -'.id'.length).includes('user');
 /** 绕过功能权限表、直接按单项权限决定入口：`.can('edit')`、`permits('merge')`、`has('review')`。 */
 const directCheck = /(?:\.can|\bpermits|\bhas)\(\s*'(?:read|edit|comment|review|merge|manage)'\s*\)/g;
 
@@ -60,7 +63,7 @@ const lineOf = (text: string, index: number) => text.slice(0, index).split('\n')
  */
 export function permissionScan(sources: readonly Source[], exemptions: readonly MemberListExemption[] = []): string[] {
   return sources.flatMap(({ path, text }) => {
-    const reads = [...text.matchAll(memberListRead)];
+    const reads = [...text.matchAll(memberListRead)].filter(match => isOwnId(match[2]));
     const allowed = exemptions.find(item => item.file === path)?.count ?? 0;
     const overReads = reads.length > allowed ? reads.slice(allowed) : [];
     return [
@@ -78,7 +81,7 @@ export function permissionScan(sources: readonly Source[], exemptions: readonly 
  * @returns 缺负例的位置，形如「功能键 › 命令」
  */
 export function missingBypass(features: readonly SpaceFeature[], spec: string): string[] {
-  const probed = new Set([...spec.matchAll(/^\s*'([a-z-]+ › [a-z_]+)':/gm)].map(match => match[1]));
+  const probed = new Set([...spec.matchAll(/^[^\S\n]*'([a-z-]+ › [a-z_]+)':/gm)].map(match => match[1]));
   return features
     .filter(feature => feature.denied.kind !== 'workbench')
     .flatMap(feature => feature.commands.map(command => `${feature.key} › ${command}`))
@@ -140,6 +143,32 @@ function withoutInlineCode(line: string): string {
 }
 
 /**
+ * 去掉每一段「开头…收尾」（含两端）之后剩下的各段文字；从某个开头起找不到收尾时，后面原样算作最后一段。
+ *
+ * @param text - 原文
+ * @param open - 开头
+ * @param close - 收尾
+ * @returns 剩下的各段，至少一段
+ */
+function outside(text: string, open: string, close: string): string[] {
+  const parts: string[] = [];
+  let from = 0;
+  for (let start = text.indexOf(open); start >= 0; start = text.indexOf(open, from)) {
+    const end = text.indexOf(close, start + open.length);
+    if (end < 0) break;
+    parts.push(text.slice(from, start));
+    from = end + close.length;
+  }
+  return [...parts, text.slice(from)];
+}
+
+/** 注释与标签换成空格。标签按注释隔开的每一段分别找，删掉注释后两侧不会拼成新标签。 */
+const withoutMarkup = (line: string) =>
+  outside(line, '<!--', '-->')
+    .map(part => part.replace(/<\/?[A-Za-z][^<>]*>/g, ' '))
+    .join(' ');
+
+/**
  * 文档里给人读的文字：围栏代码块整块清空，行内代码与链接地址删掉，HTML 注释与标签换成空格（删掉的两侧不会拼成新词或新标签），
  * 代码标识因此不参与核对。
  * 行数不变，报出的行号与原文一致。
@@ -160,9 +189,7 @@ function proseLines(text: string): string[] {
       open = marker;
       return '';
     }
-    return withoutInlineCode(line)
-      .replace(/<!--[\s\S]*?-->|<\/?[A-Za-z][^<>]*>/g, ' ')
-      .replace(/\]\([^)]*\)/g, ']');
+    return outside(withoutMarkup(withoutInlineCode(line)), '](', ')').join(']');
   });
 }
 
@@ -218,6 +245,26 @@ export interface EnabledThemes {
   readonly overrides: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
+const themeHeader = /@plugin 'daisyui\/theme' \{\s*name: '([\w-]+)';/;
+const colorName = /--color-([\w-]{1,64}):/;
+
+/**
+ * 以 `end` 收尾的每一段里，`pattern` 第一处匹配的第 1 组与它后面的文字；没有匹配、后面没有文字、最后没有收尾的一段都不算。
+ *
+ * @param text - 原文
+ * @param end - 收尾
+ * @param pattern - 开头，第 1 组是名字
+ * @returns 每段一项：名字与后面的文字
+ */
+function headedParts(text: string, end: string, pattern: RegExp): (readonly [name: string, rest: string])[] {
+  const parts = text.split(end).slice(0, -1);
+  return parts.flatMap(part => {
+    const match = pattern.exec(part);
+    const rest = match ? part.slice(match.index + match[0].length) : '';
+    return match && rest ? [[match[1], rest] as const] : [];
+  });
+}
+
 /**
  * 读一份 Tailwind 入口（CSS 文本）启用的主题。
  *
@@ -225,13 +272,13 @@ export interface EnabledThemes {
  * @returns 启用的主题与色值覆盖；没有启用主题时报错
  */
 export function themesOf(css: string): EnabledThemes {
-  const list = /themes:([^;]+);/.exec(css);
+  const list = headedParts(css, ';', /(themes):/)[0];
   if (!list) throw new Error('这份样式没有启用 daisyUI 主题');
   const names = list[1].split(',').map(name => name.trim().split(' ')[0]);
   const overrides = Object.fromEntries(
-    [...css.matchAll(/@plugin 'daisyui\/theme' \{\s*name: '([\w-]+)';([^}]+)\}/g)].map(([, name, body]) => [
+    headedParts(css, '}', themeHeader).map(([name, body]) => [
       name,
-      Object.fromEntries([...body.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map(([, color, value]) => [color, value]))
+      Object.fromEntries(headedParts(body, ';', colorName).map(([color, value]) => [color, value.trimStart()]))
     ])
   );
   return { names, overrides };
