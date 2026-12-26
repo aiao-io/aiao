@@ -134,29 +134,6 @@ describe('MigrationSchemaLog（US-045）', () => {
     expect(() => log.assertNothingLost(new Set([LogNote]))).not.toThrow();
   });
 
-  it('列已经在了，回填有没有跑过：只有平台途中建的表、第一次点名、类型没换过的才算没跑过', async () => {
-    const slug = { name: 'slug', type: PropertyType.string };
-    const log = newLog();
-    expect(log.awaitsBackfill(LogNote, slug)).toBe(false);
-
-    await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
-    expect(log.awaitsBackfill(LogNote, slug)).toBe(true);
-    expect(log.awaitsBackfill(LogNote, slug)).toBe(false);
-    expect(log.awaitsBackfill(LogNote, { name: 'title', type: PropertyType.integer })).toBe(false);
-    // 外键列看对端主键的类型
-    expect(log.awaitsBackfill(LogNote, { name: 'folderId', type: PropertyType.uuid })).toBe(true);
-    expect(log.awaitsBackfill(LogNote, { name: 'retired', type: PropertyType.string })).toBe(false);
-
-    log.columnAdded(LogNote, 'legacy');
-    expect(log.awaitsBackfill(LogNote, { name: 'legacy', type: PropertyType.string })).toBe(false);
-  });
-
-  it('外键列的类型换过的，旧迁移的回填填不进去，不算', async () => {
-    const log = newLog();
-    await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
-    expect(log.awaitsBackfill(LogNote, { name: 'folderId', type: PropertyType.string })).toBe(false);
-  });
-
   it('要建的表用复合外键引用着还没有的列：报错点名迁移、外键与列', async () => {
     const executor = executorRunning('0002-attach');
     const attachment = getEntityMetadata(LogAttachment);
@@ -173,6 +150,10 @@ describe('MigrationSchemaLog（US-045）', () => {
   it.each([
     ['SQLite', 'there is already another table or index with this name: log$log_note'],
     ['PostgreSQL', 'relation "log_note" already exists'],
+    [
+      'SQLite 的语句里才有表名',
+      'wa-sqlite execute() failed for SQL "ALTER TABLE "log$log_note" ADD x": duplicate column name: x'
+    ],
     ['不是 Error', 'NOT NULL constraint failed: log$log_note.title']
   ])('迁移撞上平台途中建的表（%s）：补上是哪条迁移建的，原来的错误在 cause 里', async (kind, message) => {
     const log = newLog();
@@ -188,12 +169,23 @@ describe('MigrationSchemaLog（US-045）', () => {
     expect(described).not.toContain('LogFolder');
   });
 
-  it('迁移失败与平台途中建的表无关：原样抛出；跑完了什么都不做', async () => {
+  it.each([
+    ['别的表', 'no such column: log$log_note_archive.title'],
+    ['唯一冲突', 'UNIQUE constraint failed: log$log_note.slug'],
+    ['没有这个函数', 'execute() failed for SQL "UPDATE "log$log_note" SET "slug" = nope()": no such function: nope'],
+    [
+      '语句里碰巧有这几个字',
+      `execute() failed for SQL "UPDATE "log$log_note" SET a = 'already exists'": disk I/O error`
+    ]
+  ])('迁移的失败与平台途中建的表无关（%s）：原样抛出', async (_kind, message) => {
     const log = newLog();
-    const unrelated = new Error('no such table: log$log_note_archive');
+    const unrelated = new Error(message);
     await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
-
     await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
+  });
+
+  it('迁移跑完了什么都不做', async () => {
+    const log = newLog();
     await expect(log.runMigrations(async () => undefined)).resolves.toBeUndefined();
   });
 

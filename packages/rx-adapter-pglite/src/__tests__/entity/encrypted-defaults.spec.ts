@@ -78,6 +78,21 @@ describe('fillInsertDefaults', () => {
     expect(columns).toEqual({ id: 'row-1', secret: 'secret-default', seen_at: now });
   });
 
+  it('文本字段默认当前时刻：存 ISO 时间，和 SQLite 系列一样', () => {
+    const now = new Date('2026-01-02T03:04:05.000Z');
+    const metadata = transitionMetadata({
+      name: 'TextTimeUnit',
+      properties: [
+        { name: 'id', type: PropertyType.uuid, primary: true },
+        { name: 'stamp', type: PropertyType.string, default: 'CURRENT_TIMESTAMP' },
+        { name: 'secretStamp', type: PropertyType.string, encrypted: true, default: 'CURRENT_TIMESTAMP' }
+      ]
+    } as unknown as EntityMetadataOptions);
+    const columns: Record<string, unknown> = {};
+    fillInsertDefaults(metadata, columns, now);
+    expect(columns).toEqual({ stamp: now.toISOString(), secretStamp: now.toISOString() });
+  });
+
   it('写明是空的、给了值的不动', () => {
     const given = new Date('2020-01-01T00:00:00.000Z');
     for (const value of [null, given]) {

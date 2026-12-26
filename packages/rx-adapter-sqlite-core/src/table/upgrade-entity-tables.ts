@@ -141,15 +141,20 @@ const drop_column_statements = async (
  * 新表的复合外键引用着的唯一索引，里面有迁移刚补上的列时先建好它。
  *
  * 迁移补列之后，索引本来等全部迁移跑完才建；可是对端没有这个索引，往新表里写第一行就会报外键对不上。
+ * 应用点名要建的表（`requested`）还要求引用的列都在：缺了也是写第一行才报错，而且看不出缺哪一列。
  */
-const referenced_index_sql = async (upgrade: Upgrade, created: readonly EntityType[]): Promise<string[]> => {
+const referenced_index_sql = async (
+  upgrade: Upgrade,
+  created: readonly EntityType[],
+  requested: readonly EntityType[]
+): Promise<string[]> => {
   const { adapter, executor, registered, log } = upgrade;
   const references = created.flatMap(EntityType => getEntityStorageMetadata(adapter.rx, EntityType).foreignKeys ?? []);
   if (references.length === 0) return [];
   const tables = existing_tables(upgrade, await read_table_states(adapter, executor, registered));
   await log.assertReferencedColumns(
     executor,
-    created.map(EntityType => getEntityStorageMetadata(adapter.rx, EntityType)),
+    requested.map(EntityType => getEntityStorageMetadata(adapter.rx, EntityType)),
     tables
   );
   return references.flatMap(({ mappedNamespace, mappedEntity, mappedProperties }) => {
@@ -162,6 +167,7 @@ const referenced_index_sql = async (upgrade: Upgrade, created: readonly EntityTy
       .filter(({ unique, normalized }) => unique && !normalized)
       .filter(({ columns }) => columns.length === key.size && columns.every(column => key.has(column)))
       .filter(({ columns }) => columns.some(column => target.migrated.includes(column)))
+      .filter(({ columns }) => !columns.some(column => target.missing.includes(column)))
       .flatMap(replace_index_sql);
   });
 };
@@ -171,7 +177,8 @@ const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }:
   const { adapter, executor, log } = upgrade;
   const missing = missing_tables(await read_table_states(adapter, executor, [...requested, ...referenced]));
   if (missing.length > 0) {
-    const indexes = await referenced_index_sql(upgrade, missing);
+    // `addColumn` 顺带建的对端表不在 `requested` 里：应用没说要往里写，它引用的列缺着也不拦，等迁移跑完由平台补
+    const indexes = await referenced_index_sql(upgrade, missing, requested.length > 0 ? missing : []);
     // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
     await executor.execute(
       [...indexes, await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)].join('\n')
@@ -199,12 +206,6 @@ const migration_column_sql = async (
   return add_nullable_column_statements(upgrade.adapter, metadata, column.name, tableSet)[0];
 };
 
-const has_rows = async (executor: SqliteTransactionExecutor, metadata: EntityMetadata): Promise<boolean> => {
-  const table = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
-  const { results } = await executor.execute(`SELECT 1 FROM ${table} LIMIT 1`);
-  return results.some(({ rows }) => rows.length > 0);
-};
-
 /** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
 const add_entity_column = async (
   upgrade: Upgrade,
@@ -216,7 +217,6 @@ const add_entity_column = async (
   const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
   const existed = await has_table_column(executor, tableSet, metadata, column.name);
   if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name);
-  if (existed === true && registered && log.awaitsBackfill(registered, column)) return has_rows(executor, metadata);
   if (existed !== false) return false;
   if (!registered) {
     await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet));

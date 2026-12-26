@@ -128,11 +128,6 @@ const migrationColumnStatements = (metadata: EntityMetadata, column: MigrationCo
   ];
 };
 
-const hasRows = async (executor: PGliteTransactionExecutor, metadata: EntityMetadata): Promise<boolean> => {
-  const { rows } = await executor.queryRaw(`SELECT 1 FROM ${getTableNameByMetadata(metadata, tableSet)} LIMIT 1`);
-  return rows.length > 0;
-};
-
 /** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
 const addEntityColumn = async (
   { adapter, executor, log }: Upgrade,
@@ -143,7 +138,6 @@ const addEntityColumn = async (
   const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
   const existed = await hasTableColumn(executor.adapter, tableSet, metadata, column.name);
   if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name);
-  if (existed === true && registered && log.awaitsBackfill(registered, column)) return hasRows(executor, metadata);
   if (existed !== false) return false;
   await alterDuringMigration(executor, async () => {
     if (!registered) {

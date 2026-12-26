@@ -2,9 +2,8 @@ import { AiaoRxError } from '../AiaoRxError.js';
 import { getEntityColumnName } from '../entity/entity-field.utils.js';
 import type { EntityType } from '../entity/entity.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
-import type { EntityPropertyMetadata } from '../entity/property-types.interface.js';
 import { getEntityMetadata } from '../rx-utils.js';
-import type { MigrationColumn, TransactionExecutor } from '../transaction/transaction-executor.interface.js';
+import type { TransactionExecutor } from '../transaction/transaction-executor.interface.js';
 import { declaredColumnNames, type EntityTableColumns } from './column-drift.js';
 import { AiaoRxMigration } from './migration.js';
 import { isSystemEntity } from './system-entities.js';
@@ -19,7 +18,18 @@ const runningMigrationName = async (executor: TransactionExecutor): Promise<stri
   return record.name;
 };
 
-/** 数据库的原话里有没有点名这张表：PostgreSQL 的表名在引号里，SQLite 的前面带着命名空间。 */
+/**
+ * 迁移写的语句与表的结构对不上：名字已经被占、没有这一列、缺必填值。
+ *
+ * SQLite 系列与 PostgreSQL 的说法不同，两种都列。唯一冲突、取值检查、应用自己抛的错误都不在内。
+ */
+const STRUCTURE_MISMATCH =
+  /already exists|already another table|duplicate column name|no such column|has no column named|column .* does not exist|not[ -]null constraint/i;
+
+/** 数据库的原话。SQLite 系列的适配器把失败的语句放在前面（`… failed for SQL "<语句>": <原话>`），语句里的字不算。 */
+const databaseReason = (message: string): string => message.slice(message.lastIndexOf('": ') + 1);
+
+/** 报错里有没有点名这张表：PostgreSQL 的表名在引号里，SQLite 的前面带着命名空间。 */
 const namesTable = (message: string, tableName: string): boolean =>
   message.includes(`"${tableName}"`) || message.split(/["'\s.:;,()]+/).some(word => word.endsWith(`$${tableName}`));
 
@@ -56,8 +66,6 @@ export class MigrationSchemaLog {
   readonly #added = new Map<EntityType, Set<string>>();
   /** 平台在迁移途中建的表，以及是哪条迁移建的 */
   readonly #created = new Map<EntityType, string>();
-  /** 平台建的表里，迁移点过名的列 */
-  readonly #named = new Map<EntityType, Set<string>>();
   readonly #skipped: { readonly EntityType: EntityType; readonly column: string; readonly migration: string }[] = [];
 
   /**
@@ -128,27 +136,6 @@ export class MigrationSchemaLog {
   }
 
   /**
-   * `addColumn` 点名的列已经在了，它的回填是不是还没跑过。
-   *
-   * @param EntityType - 已注册的业务实体
-   * @param column - 迁移里的列定义
-   * @returns 表是这次升级里平台建的、这一列第一次被点名，就是 `true`
-   *
-   * @remarks
-   * 平台照实体现在的结构建表，后来才加的列一开始就在里面，可前面的迁移写进去的行没有这一列的值。
-   * 逐版升级的库在这里会补列、回填；跳过几版的也要回填，两条路的数据才一样。
-   *
-   * 字段后来换过类型的不算：旧迁移是按旧类型填的，填不进现在的列。
-   */
-  awaitsBackfill(EntityType: EntityType, column: MigrationColumn): boolean {
-    if (!this.#created.has(EntityType) || this.#added.get(EntityType)?.has(column.name)) return false;
-    const named = this.#named.get(EntityType) ?? new Set<string>();
-    if (named.has(column.name)) return false;
-    this.#named.set(EntityType, named.add(column.name));
-    return this.#declaredType(getEntityMetadata(EntityType), column.name) === column.type;
-  }
-
-  /**
    * 确认要建的表，它的复合外键引用的列在对端都有了。
    *
    * @param executor - 迁移所在的事务，用来查是哪条迁移
@@ -183,10 +170,10 @@ export class MigrationSchemaLog {
   }
 
   /**
-   * 跑应用迁移；失败的原话里点名了平台途中建的表时，补上那张表是哪条迁移建的、怎么改。
+   * 跑应用迁移；失败是因为语句与平台途中建的表对不上时，补上那张表是哪条迁移建的、怎么改。
    *
    * @param migrate - 执行应用迁移
-   * @throws {@link AiaoRxError} 失败与平台途中建的表有关；`cause` 是原来的错误。其余的原样抛出
+   * @throws {@link AiaoRxError} 失败的语句与平台途中建的表的结构对不上；`cause` 是原来的错误。其余的原样抛出
    *
    * @remarks
    * 平台照实体现在的结构建表。后来的版本给它改过名的话，跳过几版直接升级时改名那条迁移会撞上这张表，
@@ -197,6 +184,7 @@ export class MigrationSchemaLog {
       await migrate();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (!STRUCTURE_MISMATCH.test(databaseReason(message))) throw error;
       const items = [...this.#created]
         .map(([EntityType, migration]) => ({ metadata: getEntityMetadata(EntityType), migration }))
         .filter(({ metadata }) => namesTable(message, metadata.tableName))
@@ -281,13 +269,5 @@ export class MigrationSchemaLog {
       `迁移补上的外键列里有找不到对端的值，外键建不上，库停在升级之前：\n${items.join('\n')}\n` +
         `在迁移里先把被引用的行写好，或者把这些行的这一列改成空、把这些行删掉，再重新连接。`
     );
-  }
-
-  /** 一列在实体里声明的类型；外键列是对端主键的类型。 */
-  #declaredType(metadata: EntityMetadata, column: string): EntityPropertyMetadata['type'] | undefined {
-    const property = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column);
-    if (property) return property.type;
-    const target = this.referencedEntity(metadata, column);
-    return target && getEntityMetadata(target).propertyMap.get('id')?.type;
   }
 }

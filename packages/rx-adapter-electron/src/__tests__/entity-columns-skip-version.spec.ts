@@ -5,6 +5,7 @@
  */
 import {
   AiaoRx,
+  AiaoRxUniqueViolationError,
   cloneEntityClasses,
   Entity,
   EntityBase,
@@ -118,6 +119,9 @@ class Tag extends EntityBase {}
 @Entity({ ...TAG, properties: [TITLE, { ...SLUG, nullable: true }] })
 class TagWithSlug extends EntityBase {}
 
+@Entity({ ...TAG, properties: [TITLE, { ...SLUG, nullable: true, unique: true }] })
+class TagWithUniqueSlug extends EntityBase {}
+
 @Entity({ ...TAG, properties: [TITLE, { name: 'handle', type: PropertyType.string, nullable: true }] })
 class TagWithHandle extends EntityBase {}
 
@@ -176,6 +180,54 @@ type Version = readonly [EntityType[], Up?];
 const ALL = { combinator: 'and', rules: [] } as const;
 const SPACE_ID = '6f9d0c1e-3a57-4c0c-9a63-0f5f0a6f7d11';
 const FOLDER_ID = '0b7f2a7e-52a4-4a0e-8a53-6a3b1f1f9c02';
+
+@Entity({ name: 'Org', namespace: 'app', tableName: 'org', properties: [TITLE] })
+class Org extends EntityBase {}
+
+const REGION = { name: 'region', type: PropertyType.string, nullable: true } as const;
+
+@Entity({
+  name: 'Org',
+  namespace: 'app',
+  tableName: 'org',
+  properties: [TITLE, REGION],
+  indexes: [{ name: 'region_org', properties: ['region', 'id'], unique: true }]
+})
+class OrgInRegion extends EntityBase {}
+
+/** 复合外键引用 `Org` 的 `(region, id)` */
+@Entity({
+  name: 'Owner',
+  namespace: 'app',
+  tableName: 'owner',
+  properties: [TITLE, REGION, { name: 'orgId', type: PropertyType.uuid, nullable: true }],
+  foreignKeys: [
+    {
+      name: 'owner_org',
+      properties: ['region', 'orgId'],
+      mappedEntity: 'Org',
+      mappedNamespace: 'app',
+      mappedProperties: ['region', 'id']
+    }
+  ]
+})
+class Owner extends EntityBase {}
+
+@Entity({
+  ...NOTE,
+  properties: [TITLE],
+  relations: [
+    {
+      name: 'owner',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'Owner',
+      mappedNamespace: 'app',
+      mappedProperty: 'id',
+      nullable: true
+    }
+  ]
+})
+class NoteWithOwner extends EntityBase {}
 
 describe.each(Object.entries(REOPENABLE_LOCALS))(
   '跳过几版直接升级（%s）',
@@ -566,9 +618,85 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ]
     ];
 
-    it.each(BOTH_WAYS)('迁移里给新实体写过第一行，下一版给它加字段并回填：%s，那一行也有值', async (_how, upgrade) => {
-      const { entities, rows } = await upgrade(await firstVersion([NoteV1]), tagWithSlug);
-      expect(await rows(entities[1])).toMatchObject([{ title: '收件箱', slug: 'inbox' }]);
+    it('迁移里给新实体写过第一行，下一版给它加字段并回填：直接跳过去打得开，那一行的新字段为空', async () => {
+      const { entities, rows } = await upgradeDirectly(await firstVersion([NoteV1]), tagWithSlug);
+      expect(await rows(entities[1])).toMatchObject([{ title: '收件箱', slug: null }]);
+    });
+
+    it.each(BOTH_WAYS)('同上，回填不看返回值、只填空着的行：%s，那一行也有值', async (_how, upgrade) => {
+      const fillEmpty: Up = async (executor, [, NewTag]) => {
+        await executor.addColumn(NewTag, SLUG);
+        await executor.query(`UPDATE ${executor.tableRef(NewTag)} SET "slug" = 'inbox' WHERE "slug" IS NULL`);
+      };
+      const [first, second, [entities]] = tagWithSlug;
+      const opened = await upgrade(await firstVersion([NoteV1]), [first, second, [entities, fillEmpty]]);
+      expect(await opened.rows(opened.entities[1])).toMatchObject([{ title: '收件箱', slug: 'inbox' }]);
+    });
+
+    it.each(BOTH_WAYS)('新实体写过行，之后的迁移从旧字段抄到新字段再删旧字段：%s 都打得开', async (_how, upgrade) => {
+      const table = tableOf('tag');
+      const copyThenDrop: Up = async (executor, [, NewTag]) => {
+        if (!(await executor.addColumn(NewTag, { name: 'handle', type: PropertyType.string }))) return;
+        await executor.query(`UPDATE ${table} SET "handle" = "title"`);
+        await executor.query(`UPDATE ${table} SET "handle" = "slug" WHERE "slug" IS NOT NULL`);
+        await dropTriggers(executor, 'tag');
+        await executor.query(`ALTER TABLE ${table} DROP COLUMN "slug"`);
+      };
+      const [first] = tagWithSlug;
+      const { entities, rows } = await upgrade(await firstVersion([NoteV1]), [
+        first,
+        [
+          [NoteV1, TagWithSlug],
+          async (executor, [, NewTag]) => {
+            await executor.ensureSchema([NewTag]);
+            await create(executor, NewTag, { title: '收件箱' });
+          }
+        ],
+        [[NoteV1, TagWithHandle], copyThenDrop]
+      ]);
+      expect(await rows(entities[1])).toMatchObject([{ title: '收件箱' }]);
+    });
+
+    it('迁移的失败与平台建过的表无关：原来的错误类型不变', async () => {
+      const failing = (up: Up): Version[] => [
+        [[NoteV1]],
+        [
+          [NoteV1, TagWithUniqueSlug],
+          async (executor, entities) => {
+            await executor.ensureSchema([entities[1]]);
+            await up(executor, entities);
+          }
+        ]
+      ];
+      const duplicated = upgradeDirectly(
+        await firstVersion([NoteV1]),
+        failing(async (executor, [, NewTag]) => {
+          await create(executor, NewTag, { title: '甲', slug: 'same' });
+          await create(executor, NewTag, { title: '乙', slug: 'same' });
+        })
+      );
+      await expect(duplicated).rejects.toBeInstanceOf(AiaoRxUniqueViolationError);
+      await closeAll();
+
+      const unknownFunction = upgradeDirectly(
+        await firstVersion([NoteV1]),
+        failing(async executor => executor.query(`UPDATE ${tableOf('tag')} SET "slug" = nope("title")`))
+      );
+      await expect(unknownFunction).rejects.not.toThrow('这次升级里，平台在迁移途中');
+    });
+
+    it('补外键列时，对端新表的复合外键引用着平台会自动补的列：照样打得开', async () => {
+      const { entities, save } = await upgradeDirectly(await firstVersion([NoteV1, Org]), [
+        [[NoteV1, Org]],
+        [
+          [NoteWithOwner, OrgInRegion, Owner],
+          async (executor, [Note]) => executor.addColumn(Note, { name: 'ownerId', type: PropertyType.uuid })
+        ]
+      ]);
+      const org = await save({ title: '组织', region: 'eu' }, entities[1]);
+      const owner = await save({ title: '负责人', region: 'eu', orgId: org.id }, entities[2]);
+      await save({ title: '新笔记', ownerId: owner.id });
+      await expect(save({ title: '悬空', region: 'us', orgId: org.id }, entities[2])).rejects.toThrow();
     });
 
     it('新实体加过的字段又改了名：迁移查过新旧两列就都打得开；只查旧列的，说得出是哪条迁移先建了表', async () => {
