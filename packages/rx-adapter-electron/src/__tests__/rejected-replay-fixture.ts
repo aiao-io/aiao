@@ -307,6 +307,27 @@ export class Device {
     });
   }
 
+  /** 这几条分支上没有回执的变更：`行 分支 类型…`；建了又删、互相抵消的不算 */
+  unanswered(branches: readonly string[]): Promise<string[]> {
+    return this.#read(async executor => {
+      const changes = await executor.getRepository(AiaoRxChange).find({
+        where: {
+          combinator: 'and',
+          rules: [
+            { field: 'branchId', operator: 'in', value: [...branches] },
+            { field: 'remoteId', operator: '=', value: null },
+            { field: 'rejectedAt', operator: '=', value: null },
+            { field: 'revertChangeId', operator: '=', value: null }
+          ]
+        },
+        orderBy: [{ field: 'id', sort: 'asc' }]
+      });
+      return [...Map.groupBy(changes, ({ branchId, entityId }) => `${String(entityId)} ${branchId}`)]
+        .filter(([, sameRow]) => sameRow[0].type !== 'INSERT' || sameRow.at(-1)!.type !== 'DELETE')
+        .map(([row, sameRow]) => [row, ...sameRow.map(({ type }) => type)].join(' '));
+    });
+  }
+
   /** 照推送一侧的写法把一条变更标成被拒，业务行不动 */
   async markRejected(change: AiaoRxChange): Promise<void> {
     const entity = { namespace: change.namespace, entity: change.entity, entityId: String(change.entityId) };

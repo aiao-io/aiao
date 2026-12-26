@@ -1,16 +1,26 @@
+import { type AiaoRxChange, type AiaoRxChangeRuleGroup, isEntityMatchWhere } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import { pushStartOf } from '../push-watermark.js';
+import { beyondPushedRules, isBeyondPushed } from '../push-watermark.js';
+
+const CHANGES = ['work', 'main'].flatMap(branchId => [1, 2, 3, 4].map(id => ({ branchId, id }) as AiaoRxChange));
 
 describe('推送从哪条变更之后挑起', () => {
   it.each([
-    ['没有祖先，推过', 7, [], 7],
-    ['没有祖先，没推过', null, [], null],
-    ['几条分支都推过，取最小的', 9, [7, 8], 7],
-    ['自己最小', 3, [7, 8], 3],
-    ['自己没推过，从祖先推到的地方挑起', null, [7, 8], 7],
-    ['有祖先没推过，从头挑', 9, [7, null], null],
-    ['推到 0 不等于没推过', 0, [7], 0]
-  ] as const)('%s', (_, own, ancestors, expected) => {
-    expect(pushStartOf(own, ancestors)).toBe(expected);
+    ['只有一条分支', { work: 2 }, ['work 3', 'work 4']],
+    ['从没推过：从头挑', { work: 0, main: 0 }, CHANGES.map(({ branchId, id }) => `${branchId} ${id}`)],
+    ['推到同一个地方', { work: 3, main: 3 }, ['work 4', 'main 4']],
+    ['自己没推过，祖先推过', { work: 0, main: 3 }, ['work 1', 'work 2', 'work 3', 'work 4', 'main 4']],
+    ['自己推得比祖先远', { work: 3, main: 1 }, ['work 4', 'main 2', 'main 3', 'main 4']],
+    ['自己推过，祖先没推过', { work: 3, main: 0 }, ['work 4', 'main 1', 'main 2', 'main 3', 'main 4']]
+  ])('%s', (_, pushed, expected) => {
+    const pushedUpTo = new Map(Object.entries(pushed));
+    const mine = CHANGES.filter(({ branchId }) => pushedUpTo.has(branchId!));
+    const where = { combinator: 'and', rules: beyondPushedRules(pushedUpTo) } as AiaoRxChangeRuleGroup;
+    const picked = [
+      mine.filter(change => isBeyondPushed(change, pushedUpTo)),
+      mine.filter(change => isEntityMatchWhere(change as never, where as never))
+    ].map(changes => changes.map(({ branchId, id }) => `${branchId} ${id}`));
+    // 判断与查询是同一条规则
+    expect(picked).toEqual([expected, expected]);
   });
 });

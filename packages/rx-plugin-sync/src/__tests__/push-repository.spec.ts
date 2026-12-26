@@ -509,6 +509,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 每条分支从自己的水位线之后挑起 */
+const beyond = (pushedUpTo: Readonly<Record<string, number>>): object => ({
+  combinator: 'or',
+  rules: Object.entries(pushedUpTo).map(([branchId, id]) => ({
+    combinator: 'and',
+    rules: [
+      { field: 'branchId', operator: '=', value: branchId },
+      { field: 'id', operator: '>', value: id }
+    ]
+  }))
+});
+
 describe('pushRepository', () => {
   it('构造单分支未推送查询，并在空结果时不提交或推进水位线', async () => {
     const harness = createHarness({ currentWatermark: 41 });
@@ -569,7 +581,7 @@ describe('pushRepository', () => {
     expect(rules).toContainEqual({ field: 'rejectedAt', operator: '=', value: null });
   });
 
-  it('多分支查询使用所有祖先分支的最小水位线', async () => {
+  it('多分支查询：每条分支从自己的水位线挑起，先按最小的缩小范围', async () => {
     const harness = createHarness({
       currentBranchId: 'feature',
       branchParents: { feature: 'release', release: 'main', main: null },
@@ -590,14 +602,15 @@ describe('pushRepository', () => {
           { field: 'namespace', operator: '=', value: 'public' },
           { field: 'branchId', operator: 'in', value: ['feature', 'release', 'main'] },
           { field: 'entity', operator: 'in', value: ['User'] },
-          { field: 'id', operator: '>', value: 20 }
+          { field: 'id', operator: '>', value: 20 },
+          beyond({ feature: 50, release: 20, main: 30 })
         ]
       },
       orderBy: [{ field: 'id', sort: 'asc' }]
     });
   });
 
-  it('任一祖先从未推送时取消 change id 水位线过滤', async () => {
+  it('有祖先从未推送：它的从头挑，别的分支照旧从自己的水位线挑起', async () => {
     const harness = createHarness({
       currentBranchId: 'feature',
       branchParents: { feature: 'release', release: 'main', main: null },
@@ -614,12 +627,13 @@ describe('pushRepository', () => {
       { field: 'rejectedAt', operator: '=', value: null },
       { field: 'namespace', operator: '=', value: 'public' },
       { field: 'branchId', operator: 'in', value: ['feature', 'release', 'main'] },
-      { field: 'entity', operator: 'in', value: ['User'] }
+      { field: 'entity', operator: 'in', value: ['User'] },
+      beyond({ feature: 50, release: 0, main: 30 })
     ]);
-    // 3 次读：①资格判定（RXD-029 新增，推之前先确认 AiaoRxSync.enabled 没被关掉）
-    // ②本仓水位线 ③祖先水位线。前两次都读同一条记录，但资格判定必须发生在碰远端之前，
+    // 4 次读：①资格判定（RXD-029 新增，推之前先确认 AiaoRxSync.enabled 没被关掉）
+    // ②本仓水位线 ③④两个祖先的水位线。前两次都读同一条记录，但资格判定必须发生在碰远端之前，
     // 而水位线读取夹在拉取变更之后 —— 合并成一次就等于把「能不能推」推迟到已经动手之后
-    expect(harness.syncFind).toHaveBeenCalledTimes(3);
+    expect(harness.syncFind).toHaveBeenCalledTimes(4);
   });
 
   it('INSERT 后 DELETE 压缩为空提交，不调用远端但必须推进水位线', async () => {

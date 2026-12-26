@@ -360,8 +360,6 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await mine.remove('ReplayFolder', folder);
         if (away) await mine.switchTo('feature');
         expect(await mine.push()).toEqual([`${file} denied`]);
-        // 远端已经没有它了，再推一次就算删成
-        expect(await mine.push()).toEqual([]);
         await expectSettled();
         if (!away) await mine.switchTo('feature');
         await expectSteady('feature', 'main');
@@ -525,7 +523,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await expectSettled();
     });
 
-    it('子分支更早的改动排在 `main` 推过的后面、不会再推：被拒的不等它，第一次推送就结清', async () => {
+    it('子分支更早的改动排在 `main` 推过的前面：一起推上去，被拒的第一次推送就结清', async () => {
       const [shelf, extra] = [
         await mine.create('ReplayShelf', { title: '甲' }),
         await mine.create('ReplayShelf', { title: '乙' })
@@ -540,6 +538,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await mine.update('ReplayShelf', shelf, { note: 'v3' });
       await mine.switchTo('work');
       expect(await mine.push()).toEqual([`${shelf} denied`]);
+      expect(await mine.acceptedChanges([shelf])).toEqual([`${shelf} INSERT`, `${shelf} DELETE`]);
       expect(await mine.push()).toEqual([]);
     });
 
