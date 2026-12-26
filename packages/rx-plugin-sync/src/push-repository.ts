@@ -59,7 +59,7 @@ import { ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { planCycleBatches } from './push-cycle.js';
 import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './push-entries.js';
 import { type Row, rowsToRead } from './push-unique-values.js';
-import { type PushStart, pushStartOf } from './push-watermark.js';
+import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
 import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
 import { dropBlocked } from './rejected-alignment-blocked.js';
 import {
@@ -1291,26 +1291,21 @@ async function loadUnpushedChanges(
     () => instantiateSyncRecord(sm)
   );
 
-  const lastPushedChangeId: number | null = repoSync.lastPushedChangeId;
-
   // 获取祖先分支列表（包含自身），查询所有祖先分支的未推送变更
   const branchIds = await getAncestorBranchIds(sm, branch.id);
 
-  const ancestorWatermarks: (number | null)[] = [];
+  const pushedUpTo = new Map([[branch.id, repoSync.lastPushedChangeId ?? 0]]);
   for (const ancestorBranchId of branchIds.slice(1)) {
     const ancestorSyncId = `${namespace}:${entity}:${ancestorBranchId}`;
     const ancestorSyncResults = await repoSyncRepo.find({
       where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: ancestorSyncId }] },
       limit: 1
     });
-    const ancestorWatermark = ancestorSyncResults[0]?.lastPushedChangeId ?? null;
-    ancestorWatermarks.push(ancestorWatermark);
-    if (ancestorWatermark === null) break;
+    pushedUpTo.set(ancestorBranchId, ancestorSyncResults[0]?.lastPushedChangeId ?? 0);
   }
-  const start = pushStartOf(lastPushedChangeId, ancestorWatermarks);
 
   const changeRepo = localAdapter.getRepository(AiaoRxChange);
-  const selected = await queryUnpushedChanges(changeRepo, branchIds, start, namespace, [entity], upTo);
+  const selected = await queryUnpushedChanges(changeRepo, pushedUpTo, namespace, [entity], upTo);
   if (selected.length === 0) {
     return { emptyResult: { ...emptyPushProgress(), repository: { namespace, entity } } };
   }
@@ -1321,7 +1316,7 @@ async function loadUnpushedChanges(
   //（`rx-plugin-history` 的 `undo-redo-apply.ts`）。认领晚于复查，这一拍就重新暴露给 undo。
   const claimedChangeId = maxChangeIdOf(selected);
   inFlight.claim(`${namespace}:${entity}`, claimedChangeId);
-  const localChanges = await queryUnpushedChanges(changeRepo, branchIds, start, namespace, [entity], claimedChangeId);
+  const localChanges = await queryUnpushedChanges(changeRepo, pushedUpTo, namespace, [entity], claimedChangeId);
 
   if (localChanges.length === 0) {
     return { emptyResult: { ...emptyPushProgress(), repository: { namespace, entity } } };
@@ -2282,20 +2277,19 @@ const maxChangeIdOf = (changes: readonly AiaoRxChange[]): number =>
 /**
  * 查询指定仓库的未推送变更
  *
- * @param branchIds - 当前分支及其全部祖先，当前分支在最前
- * @param start - 从哪条变更之后挑起
+ * @param pushedUpTo - 当前分支及其全部祖先各推到哪条变更
  * @param atMostChangeId - 只查不超过它的变更；认领之后的复查只认认领覆盖的区间
  *
  * @internal
  */
 async function queryUnpushedChanges(
   changeRepo: IRepository<typeof AiaoRxChange>,
-  branchIds: string[],
-  start: PushStart,
+  pushedUpTo: PushedUpTo,
   namespace: string,
   entityFilter: string[],
   atMostChangeId?: number
 ): Promise<AiaoRxChange[]> {
+  const branchIds = [...pushedUpTo.keys()];
   const baseRules: AiaoRxChangeRuleGroup['rules'] = [
     { field: 'revertChangeId', operator: '=', value: null },
     { field: 'remoteId', operator: '=', value: null },
@@ -2320,11 +2314,7 @@ async function queryUnpushedChanges(
   }
 
   // 添加变更 ID 过滤
-  if (start.ancestors !== null) {
-    const later = { field: 'id', operator: '>', value: start.ancestors } as const;
-    const own = { field: 'branchId', operator: '=', value: branchIds[0] } as const;
-    baseRules.push(start.own === null ? { combinator: 'or', rules: [own, later] } : later);
-  }
+  baseRules.push(...beyondPushedRules(pushedUpTo));
   if (atMostChangeId !== undefined) {
     baseRules.push({ field: 'id', operator: '<=', value: atMostChangeId });
   }

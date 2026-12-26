@@ -62,6 +62,25 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await other.rows()).toEqual([`${folder} K2 work 改 -`, `${fresh} X - -`].sort());
     });
 
+    it.each(['ReplayFile', 'ReplayTask'] as const)(
+      '在子分支上新建文件夹和里面的 %s，`main` 上先推过文件夹那张表：别的设备在子分支上拉得下来',
+      async table => {
+        await mine.fork('work');
+        const fresh = await mine.create('ReplayFolder', { title: 'N' });
+        const inside = await mine.create(table, { title: 'x', folderId: fresh });
+        await mine.switchTo('main');
+        await mine.update('ReplayFolder', folder, { title: 'K2' });
+        await mine.push();
+        await mine.switchTo('work');
+        expect(await mine.push()).toEqual([]);
+
+        await other.pull();
+        await other.fork('work');
+        await other.pull();
+        expect(await other.rows()).toEqual([`${folder} K2 - -`, `${fresh} N - -`, `${inside} x - ${fresh}`].sort());
+      }
+    );
+
     it('推过一次之后不再重发', async () => {
       await mine.fork('work');
       await mine.create('ReplayFolder', { title: 'X' });
@@ -87,6 +106,20 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await mine.switchTo('deep');
       expect(await mine.push()).toEqual([]);
       expect((await logged()).slice(2).sort()).toEqual([`deep INSERT ${second}`, `work INSERT ${first}`]);
+    });
+
+    it.each(['work', 'deep'])('在子分支上新建又删掉，两条抵消：停在 %s 上再推，也不会单独发出那条删除', async at => {
+      await mine.fork('work');
+      const gone = await mine.create('ReplayFolder', { title: 'X' });
+      await mine.switchTo('main');
+      await mine.update('ReplayFolder', folder, { title: 'K2' });
+      await mine.push();
+      await mine.switchTo('work');
+      await mine.remove('ReplayFolder', gone);
+      expect(await mine.push()).toEqual([]);
+      if (at === 'deep') await mine.fork('deep');
+      expect(await mine.push()).toEqual([]);
+      expect(await logged()).toEqual([`main INSERT ${folder}`, `main UPDATE ${folder}`]);
     });
 
     it('只有子分支自己的从头挑，`main` 推过的那一段不再翻出来', async () => {

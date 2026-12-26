@@ -381,6 +381,40 @@ describe.each(KINDS)('$kind', { timeout: 60_000 }, ({ folder, file, target: area
     ]);
   });
 
+  it('文件不让删、文件夹却删成了，服务器把文件一起带走：第一次推送就结清，后面的改动照样推得上去', async () => {
+    const mine = await openDevice();
+    const [old, kept] = [await mine.create(folder, { title: '旧' }), await mine.create(folder, { title: '留' })];
+    const locked = await mine.create(file, { title: '文件', parentId: old });
+    await mine.push();
+    await server.lock(locked);
+    await mine.remove(file, locked);
+    await mine.remove(folder, old);
+    expect(await mine.tryPush()).toEqual([]);
+    expect(server.rejections.splice(0)).toEqual([expect.stringContaining(`${file}#${locked}`)]);
+
+    const added = await mine.create(file, { title: '新的', parentId: kept });
+    await mine.push();
+    await expectRows(mine, file, [{ id: added, parentId: kept, area: '甲区' }]);
+    await expectRows(mine, folder, [{ id: kept, parentId: null, area: '甲区' }]);
+  });
+
+  it('在子分支上新建又删掉，`main` 在中间推过：子分支每次都推得完', async () => {
+    const mine = await openDevice();
+    const home = await mine.create(folder, { title: '旧' });
+    const kept = await mine.create(file, { title: '一', parentId: home });
+    await mine.push();
+    await mine.rx.versionManager.createBranch('work');
+    await mine.rx.versionManager.switchBranch('work');
+    const gone = await mine.create(file, { title: '二', parentId: home });
+    await mine.rx.versionManager.switchBranch('main');
+    await mine.edit(file, kept, { title: '改过' });
+    await mine.push();
+    await mine.rx.versionManager.switchBranch('work');
+    await mine.remove(file, gone);
+    for (let time = 0; time < 2; time += 1) await mine.push();
+    expect((await server.log()).filter(({ branchId }) => branchId === 'work')).toEqual([]);
+  });
+
   it.runIf(!isZoned(file))('两台设备都删了同一行：后推的那台也推得完', async () => {
     const { mine, theirs, row } = await openWithSameRow(file);
     await mine.remove(file, row);
