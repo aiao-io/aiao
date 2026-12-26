@@ -40,7 +40,7 @@ sqlite-wasm 主线程 + IndexedDB，三条分支（已存版本与未存修改�
 - 补充观测四：恢复出的库再次打开时 `enableIfEmpty()` 返回 `already_enabled`，分支不变。
 - 补充观测五：300 条记录的归档 403800 字节，导出前后 JS 堆读数无变化（Chromium 只给粗粒度读数）。
 
-复验：`pnpm nx run rx-collaboration-e2e:validation -- e2e/validation/v9-backup-restore.spec.ts`（Admin 的验证项目），数据在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v9-backup-restore.json`。
+复验：`pnpm nx run rx-collaboration-e2e:validation -- e2e/validation/v9-backup-restore.spec.ts`（Admin 的验证项目），重跑的数据写在 `apps/rx-collaboration-e2e/evidence/v9-backup-restore.json`（不进 Git），本故事引用的那一次在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v9-backup-restore.json`。
 
 ## 现状
 

@@ -132,13 +132,13 @@ capabilities: [rx:US-033, rx:US-234]
 - `packages/rx-collaboration/supabase/migrations/202612140288_order_emails.sql` 与 `rx-admin-template/packages/orders/src/order-emails.ts` 按工作台、订单和管理权限读取当前邮箱。
 - `rx-admin-template/packages/orders/src/order-entities.ts` 与 `order-list.ts` 定义独立订单库模型，驱动同步、状态操作、表单校验和列表视图。
 
-- `packages/rx-collaboration/supabase/migrations/202612130284_orders.sql`（与 ADMIN-US-284 共用，已登记进 `deploy/migrations.json`）— 订单的状态、处理备注、来源与下单人，处理订单的命令与用户订单的规则（含防冒充与清理）
+- `packages/rx-collaboration/supabase/migrations/202612130284_orders.sql`（与 ADMIN-US-284 共用，已登记进 `supabase/migrations.json`）— 订单的状态、处理备注、来源与下单人，处理订单的命令与用户订单的规则（含防冒充与清理）
 - `rx-admin-template/packages/orders/src/order-view.ts` — 订单管理的列表、筛选、详情、状态动作、处理备注与删除入口，文字保持正文颜色；`order-book.ts` — 状态机 `transitionTarget()`、改单带状态（`OrderUpdateDraft`，重新编辑时沿用被拒的状态）与按操作的回执；`order.testing.ts` — `FakeOrderServer` 与迁移同一套改单与状态规则；`space-leave.ts` — `markUnsavedInput()`（处理备注拦下切换分支时回到输入）
-- `packages/rx-collaboration/src/messages.ts` — 改单与状态被拒的说明的英文
-- `packages/rx-collaboration/src/space-features.ts` — 功能权限表的 `orders-delete-cancelled` 一行
+- `rx-admin-template/packages/orders/src/order-messages.ts`、`messages.ts` — 改单与状态被拒的说明的英文
+- `rx-admin-template/packages/orders/src/order-features.ts` — 功能权限表的 `orders-delete-cancelled` 一行
 - `rx-admin-template/apps/{react,angular,vue}/src/app/pages/orders-page.*` 与 `space-pages.ts` — 三端只给宿主元素与订单库工厂（ADMIN-US-284）
 - 用例：`packages/rx-collaboration/src/server/orders.integration.spec.ts`（与 ADMIN-US-284 共用）、`rx-admin-template/packages/orders/src/order-book.integration.spec.ts`、`src/server/storefront.integration.spec.ts`（集成）；`src/client/space-leave.spec.ts`、`rx-admin-template/packages/orders/src/{order-book,order-view}.spec.ts`（单元）；`e2e/shell/orders-management.spec.ts`、`orders.spec.ts`、`orders.a11y.spec.ts`、`orders-support.ts`、`mixed-write-gateway.spec.ts` 与 `e2e/fullflow/storefront-admin.spec.ts`（全栈，夹具在 `e2e/fixtures.ts` 的 `customerOrders()`、`scripts/browser-server.mjs`）
-- `rx-admin-template/deploy/README.md` — 订单的状态与用户订单的规则；`deploy/migrations.json` — 本迁移的摘要；`deploy/scripts/migration-check.mjs` — 部署验收第 1 步经订单命令写进一张订单之后比对第二次安装（AC#12）
+- `rx-admin-template/deploy/README.md` — 订单的状态与用户订单的规则；`supabase/migrations.json` — 本迁移的摘要；`deploy/scripts/migration-check.mjs` — 部署验收第 1 步经订单命令写进一张订单之后比对第二次安装（AC#12）
 
 ## References
 

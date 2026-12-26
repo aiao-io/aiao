@@ -45,7 +45,7 @@ sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginS
 - 存量回填 788 毫秒，在连接时完成。缺口 22「搜索存量回填阻塞连接」据此不立项：万条量级的回填在一秒以内，连接等待可以接受；产品在 ADMIN-US-247 AC#6 里写明建立索引期间的提示与安装失败时的出路。
 - 部分实体已建好全文索引时，不装插件打开、写一条、再带插件重开不报错，期间的写入也搜得到。
 
-复验：`pnpm nx run rx-collaboration-e2e:validation -- e2e/validation/v8-search-activity.spec.ts`（Admin 的验证项目），数据在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v8-search-activity.json`。
+复验：`pnpm nx run rx-collaboration-e2e:validation -- e2e/validation/v8-search-activity.spec.ts`（Admin 的验证项目），重跑的数据写在 `apps/rx-collaboration-e2e/evidence/v8-search-activity.json`（不进 Git），本故事引用的那一次在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v8-search-activity.json`。
 
 ## 现状
 

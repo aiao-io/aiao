@@ -223,7 +223,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 
 **迁移与读面**
 
-- 一条迁移：`admin_private.prs` 增加自动合并的三列，只读投影 `public.admin_prs` 带出开启者；幂等，并登记到 `deploy/migrations.json`。专用角色对 `prs` 已有表级读写权限（`supabase/migrations/202611180001_service_role.sql`），不用补授权；ADMIN-US-220 AC#4 的权限清单复验。通知的五个类别不改表。
+- 一条迁移：`admin_private.prs` 增加自动合并的三列，只读投影 `public.admin_prs` 带出开启者；幂等，并登记到 `supabase/migrations.json`。专用角色对 `prs` 已有表级读写权限（`supabase/migrations/202611180001_service_role.sql`），不用补授权；ADMIN-US-220 AC#4 的权限清单复验。通知的五个类别不改表。
 
 **三端对称**
 
@@ -282,7 +282,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 - `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（由 ADMIN-US-242 新增）—— 两条新命令的权限组合；作者撤销阻塞意见与第四类批准并合并的负例
 - `packages/rx-collaboration/src/messages.ts` —— 清单各项、停用原因、两个新动作与五类通知的中英文词条
 - `packages/rx-collaboration/supabase/migrations/`（新增一条迁移）—— 变更请求行的自动合并三列，`admin_prs` 投影带出开启者
-- `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
+- `packages/rx-collaboration/supabase/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/server/engine.spec.ts` —— 多阶段用例改为多名审核者；五类通知的收件人、不通知操作者与同一事件只写一条；批准并合并整笔成功或整笔拒绝，第四类调用被拒而只做二选一的人照常可批；排除名单上的人撤销阻塞意见被拒；自动合并的复核、失效与标记清除
 - `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 两条新命令与撤权、退回修改、讨论重开、来源新版本、主干前进的并发交错
 - `packages/rx-collaboration/src/client/pr-view.spec.ts` —— 页签与审核区用例按新布局重写

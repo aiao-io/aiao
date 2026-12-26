@@ -78,7 +78,7 @@ ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，�
 
 验收证据（分支 `claude/rx-admin-template-features-43826c`，代码截至提交 `8458ed322`）：
 
-- 实现：三端注册商品实体 `catalog/CatalogItem`（各端 `src/app/entities/catalog-entities.ts`，三端逐字相同），数据模式编号提高到 3，清单与指纹表 [`collaboration-schema.json`](../../../schema/collaboration-schema.json)、[`collaboration-schema.lock.json`](../../../schema/collaboration-schema.lock.json) 已重新生成。迁移 [`202612130282_public_catalog.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)，内容是公开投影 `public.published_catalog_items`、BEFORE 触发器 `check_catalog_item`、部分唯一索引 `shared_records_catalog_item_id`、AFTER 触发器 `publish_catalog_item`（含售价放不进投影时的拒绝）与按差集修复；清单里的回滚是一段可执行的 SQL，连同日志登记一起删。仓储 [`repository.ts`](../../../../packages/rx-collaboration/src/server/repository.ts) 把发布拒绝转成可读的合并失败。手册见[部署手册「商品与公开投影」](../../../deploy/README.md#商品与公开投影admin-us-282)。
+- 实现：三端注册商品实体 `catalog/CatalogItem`（各端 `src/app/entities/catalog-entities.ts`，三端逐字相同），数据模式编号提高到 3，清单与指纹表 [`collaboration-schema.json`](../../../schema/collaboration-schema.json)、[`collaboration-schema.lock.json`](../../../schema/collaboration-schema.lock.json) 已重新生成。迁移 [`202612130282_public_catalog.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql) 已登记进 [`supabase/migrations.json`](../../../../packages/rx-collaboration/supabase/migrations.json)，内容是公开投影 `public.published_catalog_items`、BEFORE 触发器 `check_catalog_item`、部分唯一索引 `shared_records_catalog_item_id`、AFTER 触发器 `publish_catalog_item`（含售价放不进投影时的拒绝）与按差集修复；清单里的回滚是一段可执行的 SQL，连同日志登记一起删。仓储 [`repository.ts`](../../../../packages/rx-collaboration/src/server/repository.ts) 把发布拒绝转成可读的合并失败。手册见[部署手册「商品与公开投影」](../../../deploy/README.md#商品与公开投影admin-us-282)。
 - 各层怎么跑：集成用例需要 Docker，由 `rx-collaboration:test-integration` 运行，PR CI 的 `test (integration)` 任务在 `8458ed322` 上通过，本地同样跑通；合并都经协作引擎以真实命令执行。下面不另写文件名的集成用例都在 [`catalog-publish.integration.spec.ts`](../../../../packages/rx-collaboration/src/server/catalog-publish.integration.spec.ts)。全栈 e2e 由 `rx-admin-template-fullstack-e2e` 在一次性栈上运行。产品代码自 `8458ed322` 之后没有变化（之后的提交只改了文档、CI 的分片安排与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 PR CI run [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951)（`3df7946f8`）上通过。
 - AC#1（集成）：「管理员在分支上新增一条公开、一条内部商品并推送：合并之前投影不变；合并之后只多出公开的那一条，只有标识、名称、分类、售价」。经界面的同一流程是 AC#13 的全栈用例，不计入本条。
 - AC#2（集成）：「编辑者在分支上新增公开商品并请求合并，自己合并被拒（没有合并权），主干与投影不变；管理员合并之后进入两边」。
@@ -141,7 +141,7 @@ ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，�
   - 部署的工作台由 `admin_private.deployed_workspace()` 给出，触发器与按差集的修复都按它。
   - 记录标识的相等规则由 `admin_private.canonical_uuid()` 判定：规范写法转成 `uuid` 再转回文本与原文逐字相同。
   - 售价上限（评审之后补）：投影的售价是 `numeric(12, 2)`，数据模式只限非负、不限上界。公开商品的售价按两位小数取整之后绝对值到 100 亿时，发布触发器以 `ZA282` 拒绝（`detail` 为 `price-range`），仓储转成「公开商品的售价超出范围：最多 10 位整数、2 位小数」，英文在 `messages.ts`。补之前这种合并报成服务错误，提示按原请求重试，重试永远失败。内部商品同价照常合并，之后改成公开时同样被拒。
-  - 回滚：`deploy/migrations.json` 里本迁移的回滚是一段可执行的 SQL，在一个事务里删两个触发器、唯一索引、投影表与四个函数，并删掉 `public.rx_sync_entity` 里 `PublishedCatalogItem` 的登记（先回滚 286）。不删登记时，重新部署建出的投影表没有日志触发器，登记的辅助步骤报偏差，整个安装步骤停在这里（评审发现）。
+  - 回滚：`supabase/migrations.json` 里本迁移的回滚是一段可执行的 SQL，在一个事务里删两个触发器、唯一索引、投影表与四个函数，并删掉 `public.rx_sync_entity` 里 `PublishedCatalogItem` 的登记（先回滚 286）。不删登记时，重新部署建出的投影表没有日志触发器，登记的辅助步骤报偏差，整个安装步骤停在这里（评审发现）。
   - 部署的工作台换了之后：发布触发器与按差集的修复都跟着「此刻排在最前的工作区」，换了之后投影不会自己重排：原来那个工作台的公开商品留在投影里，新的那个的商品要等下一次执行安装步骤才发布。真实部署只有一个工作台，部署方清理遗留工作区之后重跑安装步骤（部署手册已写）。全栈用例的 `?deployed=1` 夹具会接管这个位置，所以只在一次性栈上可用：已部署目标上的夹具服务直接拒绝，用到它的 `catalog.spec.ts` 第一条带 `@local-fixture`。一个栈同时只允许一轮接管，靠会话级咨询锁，并要求 `workers` 为 1。接管之后与清理之后，都用 `scripts/e2e-fixtures.mjs` 的 `publishedCatalogRepair` 把投影对齐到部署的工作台，清理时先撤下本轮团队的商品。这两句修复照抄迁移末尾的安装即修复，单元用例核对逐字相同，改迁移的修复语句时要同改。已部署目标上新建的测试团队标识排在部署的工作台之后（`teamAfterDeployed`）。
   - 接受的残余（一）：重跑本迁移仍对 `public.published_catalog_items` 取 AccessExclusive 锁（开行级安全、改读策略的语句每次都执行）。一次全量在线重跑期间，读投影的下单（ADMIN-US-286）会等它。284、286 已改成没有变化就不执行这类语句，所用的辅助函数（`admin_private.ensure_index` 等）定义在 284 里，本迁移先于它执行，用不上；要消掉这一条，得把辅助函数挪到更早的迁移。
   - 接受的残余（二）：部署的工作台换了之后投影要等下一次执行安装步骤才重排（见上面「部署的工作台换了之后」）。真实部署只有一个工作台，换工作台是部署方清理遗留工作区时的一次性动作，手册写明清理之后重跑安装步骤；为它在每次合并时重排投影不值得。
@@ -153,7 +153,7 @@ ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，�
 - `rx-admin-template/schema/collaboration-schema.json`、`collaboration-schema.lock.json` — 清单与指纹表
 - `rx-admin-template/scripts/schema-manifest.mjs`（`schema-manifest-check` 门禁）与三端 `src/app/entities/schema-manifest.spec.ts` — 清单、注册清单与指纹表一致（AC#14）
 - `packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql` — 公开投影、标识校验与发布两个触发器（含售价上限）、商品标识的跨工作台部分唯一索引、存量冲突的报告与按差集修复
-- `rx-admin-template/deploy/migrations.json` — 本迁移的登记与可执行的回滚（连同日志登记）
+- `packages/rx-collaboration/supabase/migrations.json` — 本迁移的登记与可执行的回滚（连同日志登记）
 - `packages/rx-collaboration/src/server/repository.ts` — `ZA282`（`invalid-id`、`id-taken`、`price-range`）与唯一冲突转成可读的合并失败；`src/messages.ts` — 这些原因的英文
 - `packages/rx-collaboration/src/server/catalog-publish.integration.spec.ts` — 发布链路、原子性与不变量（AC#1～AC#10、AC#15～AC#17，AC#11、AC#12 的数据库层，售价上限）；`src/server/install.integration.spec.ts` — 回滚之后重新部署
 - `packages/rx-collaboration/scripts/e2e-fixtures.mjs`、`scripts/deployed-fixtures.mjs`、`scripts/browser-server.mjs`、`e2e/fixtures.ts` — `?deployed=1` 只在一次性栈上接管部署的工作台，接管与清理之后对齐投影；`src/server/e2e-fixtures.integration.spec.ts`、`tests/e2e-fixtures.spec.ts` — 对应的用例

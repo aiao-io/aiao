@@ -9,7 +9,7 @@ const budgetMs = 3000;
 
 /**
  * V2（ADMIN-US-226 AC#2）：主干 1 万条记录、本机落后 100 个版本、工作分支上 100 条未推送修改，完整拉取 10 轮并分步计时，数据写进
- * `requirements/plans/evidence/sync-workbench-validation/v2-pull-latency.json`，结论与处置写在验证记录里（不通过时按超时的步骤处置）。
+ * `apps/rx-collaboration-e2e/evidence/v2-pull-latency.json`（见 `evidence.ts`），结论与处置写在验证记录里（不通过时按超时的步骤处置）。
  * 用例断言的是处置的前提：不带入修改的拉取（切到主干镜像、导入、切回）每一轮都在 3 秒以内——这一步也超时就要改判为
  * 「切换与导入本身超时」（ADMIN-US-230、ADMIN-US-235 标 Blocked）。
  */

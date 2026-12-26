@@ -1,6 +1,6 @@
 /**
  * ADMIN-US-226 测试专用页的入口：把各项验证的页内例程挂到 `window.validation`，Playwright 的验证用例经 `page.evaluate()` 调用。
- * 用 esbuild 打包（`scripts/build-validation-page.mjs`），只在验证项目运行时由协作包的 `scripts/browser-server.mjs` 另开端口托管。
+ * 用 esbuild 打包（`scripts/build-pages.mjs`），只在验证项目运行时由协作包的 `scripts/browser-server.mjs` 另开端口托管。
  */
 import {
   v10Close,
