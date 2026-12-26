@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-adapter-supabase",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Supabase adapter for remote data access and reactive synchronization.",
   "homepage": "https://docs.aiao.io/docs/adapters/supabase",
   "bugs": {

@@ -30,9 +30,8 @@ describe('switch_branch_actions', () => {
       find: vi.fn()
     };
 
-    // 没有逐次给出结果的查询一律查不到
     mockChangeRepository = {
-      find: vi.fn().mockResolvedValue([])
+      find: vi.fn()
     };
 
     mockVersion = {

@@ -68,12 +68,7 @@ const commit = (id: string, parentIds: readonly string[], steps: readonly Step[]
 const change = (
   id: number,
   step: Step,
-  {
-    branchId = SCENE_BRANCH_ID,
-    revertChangeId = null as number | null,
-    rejectedAt = null as Date | null,
-    entity = NOTE
-  } = {}
+  { branchId = SCENE_BRANCH_ID, revertChangeId = null as number | null, entity = NOTE } = {}
 ): void => {
   const row = scene.database.entityManager.instantiate(AiaoRxChange);
   Object.assign(row, {
@@ -85,9 +80,7 @@ const change = (
     entityId: step[0],
     patch: step[1],
     inversePatch: step[2],
-    createdAt: new Date(id * 1000),
-    revertChangeId,
-    rejectedAt
+    revertChangeId
   });
   scene.probe.seed(AiaoRxChange, [row]);
 };
@@ -218,36 +211,6 @@ describe('locateCommitPosition()：同一行删了又建', () => {
   });
 });
 
-describe('locateCommitPosition()：日志里有被远端拒绝的变更', () => {
-  const RENAME = ['n1', { title: 'B' }, { title: 'A' }] as const;
-
-  beforeEach(() => {
-    commit('c1', [], [['n1', { title: 'A' }, null]]);
-    change(1, ['n1', { title: 'A' }, null]);
-  });
-
-  it('不停在被拒的那条上', async () => {
-    commit('c2', ['c1'], [['n2', { title: 'N' }, null]]);
-    change(2, RENAME, { rejectedAt: new Date(2500) });
-    change(3, ['n2', { title: 'N' }, null]);
-
-    await expect(locate('c1', 'c2')).resolves.toEqual(foundAt(1));
-    await expect(locate('c2', 'c2')).resolves.toEqual(foundAt(3));
-  });
-
-  it('后来那条的旧值是被拒的值：退回去时不停在带着它的提交上，更早的提交照样找得到', async () => {
-    commit('c2', ['c1'], [RENAME]);
-    commit('c3', ['c2'], [['n1', { title: 'C' }, { title: 'B' }]]);
-    // 第 3 条写在第 2 条被拒之前
-    change(2, RENAME, { rejectedAt: new Date(3500) });
-    change(3, ['n1', { title: 'C' }, { title: 'B' }]);
-
-    await expect(locate('c3', 'c3')).resolves.toEqual(foundAt(3));
-    await expect(locate('c2', 'c3')).resolves.toEqual({ kind: 'rewritten' });
-    await expect(locate('c1', 'c3')).resolves.toEqual(foundAt(1));
-  });
-});
-
 describe('locateCommitPosition()：一页装不下的变更', () => {
   it('跨页接着读，不漏不重', async () => {
     commit('root', [], []);
@@ -259,8 +222,7 @@ describe('locateCommitPosition()：一页装不下的变更', () => {
     }
 
     await expect(locate('c1', 'c2')).resolves.toEqual(foundAt(1));
-    // 分支末尾一次、有没有被拒的一次、三页
-    expect(scene.probe.trace.filter(call => call === 'find:AiaoRxChange')).toHaveLength(5);
+    expect(scene.probe.trace.filter(call => call === 'find:AiaoRxChange')).toHaveLength(4);
   });
 });
 

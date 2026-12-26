@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "TypeScript local-first data layer with reactive queries and SQLite adapters.",
   "homepage": "https://docs.aiao.io/docs/getting-started",
   "bugs": {

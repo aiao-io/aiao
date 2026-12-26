@@ -1,6 +1,6 @@
 {
   "name": "@aiao/supabase-jwt",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Local verification of Supabase access tokens with WebCrypto: JWKS (ES256 / RS256) or HS256, chosen explicitly at startup; runs unchanged on Node, Deno and Workers.",
   "homepage": "https://docs.aiao.io/docs/",
   "bugs": {

@@ -531,17 +531,17 @@ if (result.ok) {
 
 `checkBranchFromCommit()` writes nothing and lets the UI ask once before asking for a name; the database may have changed between the two calls, so `createBranchFromCommit()` re-judges. Rejections go through the **return value**:
 
-| `reason`             | Meaning                                                                                                                                                                                                                     |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unreachable_target` | The commit is not on the current branch HEAD's reachable parent chain — same name and meaning as `restore()`                                                                                                                |
-| `fork_point_unknown` | The commit has no recorded fork point: commits from before the fork point table existed, or the baseline written when a metadata-only branch first materialized                                                             |
-| `history_rewritten`  | After the commit there was an undo or redo, or the remote rejected one of its changes, so the change log segment the new branch would inherit is different; switching to it would no longer read the data as of that commit |
+| `reason`             | Meaning                                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unreachable_target` | The commit is not on the current branch HEAD's reachable parent chain — same name and meaning as `restore()`                                                                   |
+| `fork_point_unknown` | The commit has no recorded fork point: commits from before the fork point table existed, or the baseline written when a metadata-only branch first materialized                |
+| `history_rewritten`  | There has been an undo or redo after the commit, changing the change log segment the new branch would inherit; switching to it would no longer read the data as of that commit |
 
 On a branch whose history was imported shallowly there is one more cause, `beyond_shallow_boundary`, with the same name and meaning as in `restore()` (see [Shallow import](#shallow-import-load-only-recent-history-first)).
 
 **When the branch the commit was made on has been deleted**: as long as the commit is still in the history of the source branch (the current branch by default), for example because it was imported with `importCommits()`, you can still create a branch from it. The plugin looks through the source branch's change log for the point where the data is identical to that commit, and the new branch forks there. If there is no such point the call is rejected, so you never get a branch whose data does not match the commit:
 
-- If the imported changes were undone, the reason is `history_rewritten`; after a redo the branch can be created again. The reason is the same if the remote rejected one of them, and that does not change later.
+- If the imported changes were undone, the reason is `history_rewritten`; after a redo the branch can be created again.
 - If the commit is reachable only through the side branch of a merge, the reason is `fork_point_unknown`.
 - If a commit **imported** after it changed an encrypted column, the reason is also `fork_point_unknown`: importing produces new ciphertext, and without decrypting it there is no way to tell whether the value is the same.
 

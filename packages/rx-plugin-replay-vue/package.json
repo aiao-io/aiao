@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-replay-vue",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Vue replayer component for the AiaoRX session replay plugin.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

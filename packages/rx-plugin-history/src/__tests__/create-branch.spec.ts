@@ -442,8 +442,7 @@ describe('get_current_branch_last_change', () => {
         combinator: 'and',
         rules: [
           { field: 'branchId', operator: '=', value: 'feature' },
-          { field: 'revertChangeId', operator: '=', value: null },
-          { field: 'rejectedAt', operator: '=', value: null }
+          { field: 'revertChangeId', operator: '=', value: null }
         ]
       },
       orderBy: [{ field: 'id', sort: 'desc' }],
@@ -464,8 +463,7 @@ describe('get_current_branch_last_change', () => {
         combinator: 'and',
         rules: [
           { field: 'branch.activated', operator: '=', value: true },
-          { field: 'revertChangeId', operator: '=', value: null },
-          { field: 'rejectedAt', operator: '=', value: null }
+          { field: 'revertChangeId', operator: '=', value: null }
         ]
       },
       orderBy: [{ field: 'id', sort: 'desc' }],

@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-search",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Reactive full-text search plugin for AiaoRX, backed by SQLite FTS5 or PostgreSQL tsvector.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

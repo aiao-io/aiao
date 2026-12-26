@@ -199,10 +199,9 @@ function createScene(options: SceneOptions = {}): Scene {
     change.id = id;
     change.branchId = SOURCE_BRANCH_ID;
     change.type = 'UPDATE';
-    // 显式写 `null` 而不是留空：tip 查询的条件是 `revertChangeId = null` 与 `rejectedAt = null`，留 `undefined`
+    // 显式写 `null` 而不是留空：tip 查询的条件是 `revertChangeId = null`，留 `undefined`
     // 会让替身一条都匹配不到，于是「源分支没有任何变更」这一支被伪装成了默认场景。
     change.revertChangeId = null;
-    change.rejectedAt = null;
     return change;
   });
   probe.seed(AiaoRxChange, changes);

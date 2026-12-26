@@ -1,13 +1,14 @@
 /**
- * @fileoverview 加密的字段被拒：远端的值不写进变更日志，库文件里没有落下明文。
+ * @fileoverview 加密的字段被拒：本机退回远端的值，子分支自己写过的留着，库文件里没有落下明文。
  *
- * 日志里加密的字段存的是信封，写回执这条路不加密。被拒的变更要把记下的旧值换成远端的值，加密的字段因此跳过，旧值留着。
+ * 远端与变更日志里存的都是信封，退回时一部分字段来自远端的行，一部分来自日志：读出来都要是原来的值。
  */
 import {
   AiaoRx,
-  AiaoRxChange,
+  type AiaoRxChange,
   Entity,
   EntityBase,
+  getAiaoRxChangeKey,
   type IAiaoRxAdapter,
   type LocalAiaoRxAdapter,
   PropertyType,
@@ -29,18 +30,20 @@ import { ReferenceServer, REMOTE, ServerRemote } from './reference-server-fixtur
   name: 'ReplaySecret',
   properties: [
     { name: 'title', type: PropertyType.string },
-    { name: 'secret', type: PropertyType.string, encrypted: true }
+    { name: 'secret', type: PropertyType.string, encrypted: true },
+    { name: 'hint', type: PropertyType.string, encrypted: true }
   ]
 })
 class ReplaySecret extends EntityBase {
   declare title: string;
   declare secret: string;
+  declare hint: string;
 }
 
-const PLAINTEXT = '远端写下的明文';
-
-const server = new ReferenceServer([{ table: 'ReplaySecret', columns: 'title text, secret text' }]);
+const server = new ReferenceServer([{ table: 'ReplaySecret', columns: 'title text, secret text, hint text' }]);
 let rx: AiaoRx;
+
+type LocalAdapter = AiaoRxAdapterElectron & LocalAiaoRxAdapter;
 
 beforeAll(async () => {
   await server.start();
@@ -56,6 +59,8 @@ beforeAll(async () => {
   rx.use(aiaoRxPluginSync);
   await rx.connect(ADAPTER_NAME);
   await rx.connect(REMOTE);
+  const { encryption } = (await rx.getAdapter(ADAPTER_NAME)) as LocalAdapter;
+  await encryption.unlock({ passphrase: 'correct horse battery staple' });
 }, 60_000);
 
 afterAll(async () => {
@@ -64,33 +69,41 @@ afterAll(async () => {
   stopElectronTestHost();
 });
 
-it('记下的旧值还是信封，别的字段换成远端的值，库文件里没有明文', { timeout: 60_000 }, async () => {
-  const local = (await rx.getAdapter(ADAPTER_NAME)) as unknown as AiaoRxAdapterElectron & LocalAiaoRxAdapter;
-  await local.encryption.unlock({ passphrase: 'correct horse battery staple' });
-  const row = Object.assign(new ReplaySecret(), { title: '旧', secret: '原来的' });
+it.each([
+  ['本机还有这一行', false],
+  ['拉取时已经从本机消失', true]
+])('改动被拒，%s：读出来都是原来的值，库文件里没有明文', { timeout: 60_000 }, async (_label, isGone) => {
+  const local = (await rx.getAdapter(ADAPTER_NAME)) as LocalAdapter;
+  await rx.versionManager.switchBranch('main');
+  const [original, refused, own] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const row = Object.assign(new ReplaySecret(), { title: '旧', secret: original, hint: original });
   await row.save();
+  const { id } = row;
   await rx.syncManager.push();
-  await server.lock(row.id);
-  await server.overwrite('ReplaySecret', row.id, 'title', '远');
-  await server.overwrite('ReplaySecret', row.id, 'secret', PLAINTEXT);
-  await Object.assign(row, { title: '我', secret: '改过的' }).save();
-  await rx.versionManager.createBranch('feature');
-  await rx.versionManager.switchBranch('feature');
-  await Object.assign(row, { secret: '子分支的' }).save();
+  await server.lock(id);
+  await server.overwrite('ReplaySecret', id, 'title', '远');
+  await Object.assign(row, { title: '我', secret: refused, hint: refused }).save();
+  await rx.versionManager.createBranch(`feature-${id}`);
+  await rx.versionManager.switchBranch(`feature-${id}`);
+  await Object.assign(row, { hint: own }).save();
+  if (isGone) {
+    const key = getAiaoRxChangeKey({ namespace: 'public', entity: 'ReplaySecret', entityId: id } as AiaoRxChange);
+    const deletes = new Map([[key, { patch: null, inversePatch: null }]]);
+    await local.transaction(executor =>
+      executor.mergeChanges({ deletes, updates: new Map(), inserts: new Map() }, undefined, true)
+    );
+  }
   await rx.syncManager.push();
-  expect(rx.syncState.snapshot.lastRejections).toMatchObject([{ entityId: row.id, reason: 'denied' }]);
+  expect(rx.syncState.snapshot.lastRejections).toMatchObject([{ entityId: id, reason: 'denied' }]);
 
-  const [refused] = await local.transaction(
+  const [stored] = await local.transaction(
     executor =>
-      executor.getRepository(AiaoRxChange).find({
-        where: { combinator: 'and', rules: [{ field: 'rejectedAt', operator: '!=', value: null }] }
+      executor.getRepository(ReplaySecret).find({
+        where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id }] }
       }),
     false
   );
-  expect(refused.inversePatch).toMatchObject({ title: '远' });
-  expect(String(refused.inversePatch!['secret'])).not.toContain(PLAINTEXT);
-  expect(refused.inversePatch!['secret']).not.toBe('原来的');
+  expect(stored).toMatchObject({ title: '远', secret: original, hint: own });
   const bytes = Buffer.from(await readElectronDatabaseFile(local));
-  expect(bytes.includes(Buffer.from('子分支的')), '子分支的').toBe(false);
-  expect(bytes.includes(Buffer.from(PLAINTEXT)), PLAINTEXT).toBe(false);
+  for (const value of [original, refused, own]) expect(bytes.includes(Buffer.from(value)), value).toBe(false);
 });

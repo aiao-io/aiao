@@ -58,8 +58,6 @@ await rx.versionManager.switchBranch('feature-1');
 await rx.versionManager.switchBranch('main');
 ```
 
-被远端拒绝的改动不会随切换回来，合并、对比与合并预览也不算它，见[推送顺序](./sync.md#推送顺序)。
-
 ### 删除分支
 
 ```typescript

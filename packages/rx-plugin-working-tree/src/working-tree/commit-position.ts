@@ -13,9 +13,6 @@
  * 退到两边每一行都相同的那一条，就是能拿来建分支的位置。导入进来的变更被撤销过、日志里再也拼不出那份数据时一处都对不上，
  * 交回「找不到」；宁可拒绝，不交出一个数据对不上的位置。
  *
- * 被远端拒绝的变更不算数，与切分支同一口径（`read_rejected_lineage`）：建出来的分支重放时跳过它们，
- * 把它们算进来找到的位置，切过去就不是那份数据了。提交里带着后来被拒的改动时，日志里拼不出它，一样交回「找不到」。
- *
  * 簿记字段与只读字段不参与比较（口径与导入前像核对同一份，{@link preImageFieldOf}）。
  *
  * **加密列只认信封逐字相同。** 跳过它不行：「只改了密文」的那条变更两侧就看着一样，找到的位置会带着别的提交的密文。
@@ -25,7 +22,6 @@
 
 import type { AiaoRxChange, AiaoRxEntityId, EntityMetadata, TransactionExecutor } from '@aiao/rx';
 import { AiaoRxChange as AiaoRxChangeEntity, getAiaoRxChangeKey } from '@aiao/rx';
-import { read_rejected_lineage, type LineageSegment } from '@aiao/rx-plugin-history';
 import { isEqual } from '@aiao/utils';
 import { resolveFirstParentReplayPath } from '../commit/commit-ancestry.js';
 import { decodeCommitChangeSetUnits } from '../commit/commit-codec.js';
@@ -212,13 +208,12 @@ const traceBackToCommit = async (
   return traces;
 };
 
-/** 一条分支谱系上没回滚、没被拒的变更，从 tip 往根、从新到旧；分页读，找到位置就不再往前读。 */
+/** 一条分支谱系上没回滚的变更，从 tip 往根、从新到旧；分页读，找到位置就不再往前读。 */
 async function* lineageChangesNewestFirst(
   executor: TransactionExecutor,
-  segments: readonly LineageSegment[]
+  segments: readonly { readonly branchId: string; readonly upTo: number }[]
 ): AsyncGenerator<{ readonly branchId: string; readonly change: AiaoRxChange }> {
   const changes = executor.getRepository(AiaoRxChangeEntity);
-  const rejected = await read_rejected_lineage(changes, segments);
   for (const segment of segments) {
     let upTo = segment.upTo;
     while (upTo > 0) {
@@ -234,7 +229,7 @@ async function* lineageChangesNewestFirst(
         orderBy: [{ field: 'id', sort: 'desc' }],
         limit: CHANGES_PER_PAGE
       });
-      for (const change of rejected.undoing(page)) yield { branchId: segment.branchId, change };
+      for (const change of page) yield { branchId: segment.branchId, change };
       upTo = page.length < CHANGES_PER_PAGE ? 0 : page[page.length - 1].id - 1;
     }
   }
