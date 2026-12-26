@@ -222,5 +222,45 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await rx.versionManager.switchBranch('main');
       expect(await localRows()).toEqual([`${other} o2 -`]);
     });
+
+    it('请求还没回来时用原来的 id 重建了那一行：这条删除结清，下一次只推重建的', async () => {
+      const room = await add('AreaRoom', { title: 'H' });
+      const locked = await add('AreaThing', { title: 'x', roomId: room });
+      expect(await push()).toEqual([]);
+      await server.lock(locked);
+      await (await find('AreaRoom', room)).remove();
+      const remote = (await rx.getAdapter(REMOTE)) as unknown as ServerRemote;
+      remote.afterMerge = async () => {
+        remote.afterMerge = undefined;
+        await add('AreaThing', { id: locked, title: 'x2' });
+      };
+      expect(await push()).toEqual([`${locked} denied`]);
+
+      await server.unlock(locked);
+      expect(await push()).toEqual([]);
+      expect(await remoteRows()).toEqual([`${locked} x2 -`]);
+      await rx.syncManager.pull();
+      expect(await localRows()).toEqual([`${locked} x2 -`]);
+    });
+
+    it('`main` 上夹着一对没推的新建和删除：在子分支上连推几次，这张表照常推得上去', async () => {
+      const room = await add('AreaRoom', { title: 'K' });
+      expect(await push()).toEqual([]);
+      await rx.versionManager.createBranch('work');
+      await rx.versionManager.switchBranch('work');
+      const gone = await add('AreaRoom', { title: 'Q' });
+      await rx.versionManager.switchBranch('main');
+      await (await find('AreaRoom', await add('AreaRoom', { title: 'P' }))).remove();
+      await rx.versionManager.switchBranch('work');
+      await (await find('AreaRoom', gone)).remove();
+      for (let round = 0; round < 3; round += 1) expect(await push()).toEqual([]);
+
+      await Object.assign(await find('AreaRoom', room), { title: 'K2' }).save();
+      expect(await push()).toEqual([]);
+      expect((await server.log()).map(({ branchId, type, entityId }) => `${branchId} ${type} ${entityId}`)).toEqual([
+        `main INSERT ${room}`,
+        `work UPDATE ${room}`
+      ]);
+    });
   }
 );

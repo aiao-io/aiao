@@ -122,6 +122,20 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await logged()).toEqual([`main INSERT ${folder}`, `main UPDATE ${folder}`]);
     });
 
+    it('`main` 上夹着一对没推的新建和删除：在子分支上连推几次，什么都不发，也没有待推的', async () => {
+      await mine.fork('work');
+      const gone = await mine.create('ReplayFolder', { title: 'Q' });
+      await mine.switchTo('main');
+      await mine.remove('ReplayFolder', await mine.create('ReplayFolder', { title: 'P' }));
+      await mine.switchTo('work');
+      await mine.remove('ReplayFolder', gone);
+      for (let round = 0; round < 4; round += 1) {
+        expect(await mine.push()).toEqual([]);
+        await expect.poll(() => mine.pendingCount()).toBe(0);
+      }
+      expect(await logged()).toEqual([`main INSERT ${folder}`]);
+    });
+
     it('只有子分支自己的从头挑，`main` 推过的那一段不再翻出来', async () => {
       const gone = await mine.create('ReplayFolder', { title: 'Z' });
       await mine.remove('ReplayFolder', gone);

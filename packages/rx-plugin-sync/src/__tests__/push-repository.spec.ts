@@ -636,6 +636,27 @@ describe('pushRepository', () => {
     expect(harness.syncFind).toHaveBeenCalledTimes(4);
   });
 
+  it.each([
+    ['互相抵消，什么都不发', true],
+    ['发出去、收到回执', false]
+  ])('只选中祖先更早的变更时，当前分支的水位线不往回退：%s', async (_, cancelled) => {
+    const entityId = '11111111-1111-1111-1111-111111111111' as UUID;
+    const insert = createChange({ id: 41, entityId, branchId: 'main', patch: { name: 'parent' } });
+    const remove = createChange({ id: 42, entityId, branchId: 'main', type: 'DELETE', patch: null });
+    const harness = createHarness({
+      currentBranchId: 'feature',
+      branchParents: { feature: 'main', main: null },
+      currentWatermark: 50,
+      ancestorWatermarks: { main: 30 },
+      changes: cancelled ? [insert, remove] : [insert]
+    });
+
+    const { pushed } = await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+
+    expect(pushed).toBe(cancelled ? 0 : 1);
+    expect(harness.currentSync.lastPushedChangeId).toBe(50);
+  });
+
   it('INSERT 后 DELETE 压缩为空提交，不调用远端但必须推进水位线', async () => {
     const entityId = '11111111-1111-1111-1111-111111111111' as UUID;
     const insert = createChange({ id: 1, entityId, patch: { name: 'temporary' } });
