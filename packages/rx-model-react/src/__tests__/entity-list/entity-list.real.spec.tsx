@@ -437,6 +437,25 @@ describe('EntityList（真实组件）', () => {
     }
   });
 
+  it('要重做的改动已被推送越过：重做按钮停用并说明原因（US-302）', async () => {
+    const versionManager = (rx as unknown as { versionManager: { history(): HistoryScopeAPI } }).versionManager;
+    const history = vi.spyOn(versionManager, 'history').mockReturnValue({
+      ...versionManager.history(),
+      redoCount$: of(0),
+      redoBarrier$: of({ reason: 'passed_by_push' as const })
+    });
+    try {
+      const { container } = await renderList();
+      const redo = () => container.querySelector('[aria-label^="重做 (Ctrl+Shift+Z)"]') as HTMLButtonElement;
+      await waitFor(() => {
+        expect(redo().title).toBe('撤销之后推送过，这一步不能再重做；要改回来，请重新改一次');
+      });
+      expect(redo().disabled).toBe(true);
+    } finally {
+      history.mockRestore();
+    }
+  });
+
   /**
    * 弹层内被 aria-hidden 祖先遮蔽的可聚焦控件（正常必须为空）。
    *

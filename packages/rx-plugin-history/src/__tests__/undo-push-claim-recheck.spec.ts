@@ -1,10 +1,12 @@
 /**
- * @fileoverview 选取之后才出现的推送认领：undo 在写事务里按当时的认领与水位线复核
+ * @fileoverview 选取之后才出现的推送认领：undo 与 redo 在写事务里按当时的认领与水位线复核
  *
  * 选候选（`fetchLatestHistories`）只读一次在飞认领的快照。从选取到写事务之间还隔着
  * change sequence 读取、适配器解析与写队列等待，push 可以在这些窗口里认领并发出同一条变更。
  * 撤销只给原变更打 `revertChangeId`、不产生可推出的补偿，于是远端有、本地无，永久分叉。
  * 复核放进 `switchBranch` 的前置钩子：与写入同一个事务，认领与已推水位线越过任一条就整笔中止。
+ *
+ * redo 沿用原来的编号，被越过之后重做回来的改动再也推不上去，也不算待推。所以同样中止；撤销之后推送被拒、退回过远端的也是。
  */
 import {
   AiaoRxBranch,
@@ -60,7 +62,22 @@ interface HarnessOptions {
   readonly beforeWrite?: (registry: PushInFlightRegistry) => void;
   /** 写事务里已经带着回执的变更 */
   readonly answered?: readonly number[];
+  /** 本分支最后一次被拒退回的那条，与在它之前就撤销掉的变更 */
+  readonly putBack?: { readonly id: number; readonly undoneBefore: readonly number[] };
 }
+
+type Rule = { readonly field: string; readonly value: unknown };
+
+/** 变更表的替身：按条件里带的字段认出是哪一种查询 */
+const findChanges =
+  ({ answered = [], putBack }: HarnessOptions) =>
+  async ({ where: { rules } }: { where: { rules: readonly Rule[] } }): Promise<{ id: number }[]> => {
+    if (rules.some(({ field }) => field === 'remoteId')) return putBack ? [{ id: putBack.id }] : [];
+    const undoneBefore = rules.find(({ field }) => field === 'revertChangeId');
+    if (undoneBefore === undefined) return answered.map(id => ({ id }));
+    expect(undoneBefore.value).toBe(putBack?.id);
+    return (putBack?.undoneBefore ?? []).map(id => ({ id }));
+  };
 
 /**
  * 真的在飞登记处 + 会跑前置钩子的 `switchBranch`：钩子抛错即回滚，什么也不写。
@@ -74,7 +91,7 @@ const createHarness = (options: HarnessOptions = {}) => {
     getRepository: (EntityType: unknown) => {
       if (EntityType === AiaoRxBranch) return { find: async () => [] };
       if (EntityType === AiaoRxSync) return { find: async () => syncRows };
-      if (EntityType === AiaoRxChange) return { find: async () => (options.answered ?? []).map(id => ({ id })) };
+      if (EntityType === AiaoRxChange) return { find: findChanges(options) };
       throw new Error(`unexpected repository ${String(EntityType)}`);
     }
   } as unknown as TransactionExecutor;
@@ -184,14 +201,37 @@ describe('选取之后才出现的推送认领', () => {
     expect(host.pushToRedoStack).toHaveBeenCalledWith([history]);
   });
 
-  it('redo 不受认领影响：被撤销的变更本来就不在待推集合里', async () => {
-    const history = createHistoryItem([localInsert(5, { revertChangeId: 42 })]);
-    const { host, written } = createHarness({ lastPushedChangeId: 99 });
-    host.rx.versionManager.pushInFlight.session().claim('public:User', 99);
+  describe('redo', () => {
+    const undone = () => createHistoryItem([localInsert(5, { revertChangeId: 42 })]);
 
-    await applyUndoRedoHistories(host, 'redo', [history]);
+    const redo = async (options: HarnessOptions, claimed?: number) => {
+      const { host, written } = createHarness(options);
+      if (claimed !== undefined) host.rx.versionManager.pushInFlight.session().claim('public:User', claimed);
+      const history = undone();
+      await applyUndoRedoHistories(host, 'redo', [history]);
+      return { host, written, history };
+    };
 
-    expect(written).toHaveBeenCalledTimes(1);
-    expect(host.removeFromRedoStack).toHaveBeenCalledWith([history]);
+    it.each<[string, HarnessOptions, number?]>([
+      ['水位线越过了它', { lastPushedChangeId: 5 }],
+      ['在飞的认领越过了它', {}, 9],
+      ['撤销之后推送被拒、退回过远端', { putBack: { id: 50, undoneBefore: [5] } }]
+    ])('%s：中止，不写、不出栈', async (_, options, claimed) => {
+      const { host, written } = await redo(options, claimed);
+      expect(written).not.toHaveBeenCalled();
+      expect(host.removeFromRedoStack).not.toHaveBeenCalled();
+      expect(host.setRevertStateWatermarks).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, HarnessOptions, number?]>([
+      ['水位线在它之前', { lastPushedChangeId: 4 }],
+      ['在飞的认领在它之前', {}, 4],
+      ['退回之后才撤销', { putBack: { id: 30, undoneBefore: [] } }],
+      ['退回之前撤销的是别的变更', { putBack: { id: 50, undoneBefore: [4] } }]
+    ])('%s：照常重做', async (_, options, claimed) => {
+      const { host, written, history } = await redo(options, claimed);
+      expect(written).toHaveBeenCalledTimes(1);
+      expect(host.removeFromRedoStack).toHaveBeenCalledWith([history]);
+    });
   });
 });

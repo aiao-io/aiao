@@ -160,16 +160,20 @@ export class Device {
     this.#entities = new Map(entities.map((entity, index) => [TABLES[index].table as Table, entity]));
   }
 
-  /** @param plugins - 历史与同步之外还要装的 */
+  /**
+   * @param plugins - 历史与同步之外还要装的
+   * @param dbName - 本地库的名字；与另一台的相同，就是同一个库的另一个标签页
+   */
   static async open(
     clientId: string,
     server: ReferenceServer,
     { adapter, create }: LocalDatabase,
-    plugins: readonly Plugin[] = []
+    plugins: readonly Plugin[] = [],
+    dbName = `rejected-replay-${crypto.randomUUID()}`
   ): Promise<Device> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
-      dbName: `rejected-replay-${crypto.randomUUID()}`,
+      dbName,
       context: { clientId },
       entities,
       sync: { type: SyncType.Full, local: { adapter }, remote: { adapter: REMOTE } }

@@ -23,6 +23,7 @@ import {
 } from '../HistoryManager.js';
 import { durabilityLost } from './fixtures/durability-lost.js';
 import { emptyPushInFlight } from './fixtures/push-inflight.js';
+import { asksForPutBack } from './fixtures/put-back-query.js';
 import { User } from './fixtures/test-entities.js';
 
 describe('HistoryManager - Pure Functions', () => {
@@ -669,7 +670,7 @@ describe('HistoryManager - Class Methods', () => {
       } satisfies AiaoRxChange;
       const cachedChanges$ = new BehaviorSubject<AiaoRxChange[]>([change]);
       mockChangeRepository.findAll.mockReturnValue(cachedChanges$);
-      mockChangeRepository.find.mockResolvedValue([change]);
+      mockChangeRepository.find.mockImplementation(async (query: unknown) => (asksForPutBack(query) ? [] : [change]));
 
       const adapter = {
         getAiaoRxChangeSequence: vi.fn().mockResolvedValue(1),

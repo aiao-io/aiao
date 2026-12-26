@@ -1,4 +1,4 @@
-import { Observable } from 'rxjs';
+import type { Observable, ObservedValueOf } from 'rxjs';
 import { AiaoRxEntityId, EntityType, UUID } from '../entity/entity.interface.js';
 import type { RuleGroup } from '../repository/query.interface.js';
 import { AiaoRxChange } from '../system/change.js';
@@ -274,8 +274,21 @@ export interface HistoryScopeAPI {
     /** 继承了下一步的子分支 id，按 id 升序 */
     readonly branchIds: readonly string[];
   } | null>;
-  /** 重做栈停在哪儿的原因，口径同 {@link HistoryScopeAPI.undoBarrier$} */
-  redoBarrier$: HistoryScopeAPI['undoBarrier$'];
+  /**
+   * 重做栈停在哪儿的原因：再重做一步就碰到下面两种变更之一时给出，否则 `null`。
+   *
+   * @remarks
+   * - `inherited_by_branch`：已被子分支继承，口径同 {@link HistoryScopeAPI.undoBarrier$}。
+   * - `passed_by_push`：撤销之后推送过，已经越过了它。重做沿用变更原来的编号，推送不会再回头看，重做回来的改动只会留在本机。
+   *   要把它改回来，重新改一次。推送还在途中时也会给出这个原因，推送没成功就随之解除。
+   */
+  redoBarrier$: Observable<
+    | ObservedValueOf<HistoryScopeAPI['undoBarrier$']>
+    | {
+        /** 下一步已被推送越过 */
+        readonly reason: 'passed_by_push';
+      }
+  >;
 
   /** 撤销操作；撤到 {@link HistoryScopeAPI.undoBarrier$} 拦住的那一步时什么也不做 */
   undo(step?: number): Promise<void>;

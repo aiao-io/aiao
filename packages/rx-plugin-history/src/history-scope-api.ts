@@ -11,11 +11,12 @@ import {
   type ChildFork,
   filterHistoriesByScope,
   getScopeKey,
-  type HistoryBarrier,
   historyBarrierOf,
   inheritedFloorOf,
   isHistoryShownInScope,
   partitionUndoableHistories,
+  type RedoBarrier,
+  type RedoLimits,
   splitRedoableHistories,
   type UndoablePartition
 } from './history-filters.js';
@@ -26,19 +27,26 @@ export interface UndoState extends UndoablePartition {
   readonly forks: ChildFork[];
 }
 
-/** 原始重做栈（栈顶在前），连同当前分支的子分支分叉点 */
+/** 原始重做栈（栈顶在前），连同它要停在哪儿 */
 export interface RedoState {
   readonly stack: HistoryItem[];
-  readonly forks: ChildFork[];
+  readonly limits: RedoLimits;
 }
 
+/** 继承了下一步的子分支；不是被子分支拦住的为空 */
+const inheritorsOf = (barrier: RedoBarrier): readonly string[] =>
+  barrier.reason === 'inherited_by_branch' ? barrier.branchIds : [];
+
 /** 拦住栈的原因是否相同：同一组子分支就不必再通知一次 */
-const sameBarrier = (a: HistoryBarrier | null, b: HistoryBarrier | null): boolean =>
-  a === b ||
-  (a !== null &&
-    b !== null &&
-    a.branchIds.length === b.branchIds.length &&
-    a.branchIds.every((branchId, index) => branchId === b.branchIds[index]));
+const sameBarrier = <Barrier extends RedoBarrier | null>(a: Barrier, b: Barrier): boolean => {
+  if (a === null || b === null) return a === b;
+  const [before, after] = [inheritorsOf(a), inheritorsOf(b)];
+  return (
+    a.reason === b.reason &&
+    before.length === after.length &&
+    before.every((branchId, index) => branchId === after[index])
+  );
+};
 
 /**
  * `history()` 工厂所需的可变状态与委托。
@@ -60,8 +68,8 @@ export interface HistoryScopeApiHost {
     lastPushedMap: Map<string, number>;
     forks: ChildFork[];
   }>;
-  /** 直接查当前分支的子分支分叉点 */
-  fetchChildForks(): Promise<ChildFork[]>;
+  /** 直接查重做栈现在要停在哪儿 */
+  fetchRedoLimits(): Promise<RedoLimits>;
   isUndoSessionCurrent(session: ActiveUndoSession): boolean;
   selectWholeTransactions(histories: HistoryItem[], scope: HistoryScope, step: number): HistoryItem[];
   applyUndoRedoHistories(
@@ -166,12 +174,9 @@ export function createHistoryScopeApi<T extends EntityType>(
     shareReplay({ bufferSize: 1, refCount: true })
   );
   const scoped_redo_state$ = host.redoState$.pipe(
-    map(({ stack, forks }) => {
-      const { redoable, blockedBy } = splitRedoableHistories(stack, scope, inheritedFloorOf(forks));
-      return {
-        histories: filterHistoriesByScope(redoable, scope),
-        barrier: blockedBy === null ? null : historyBarrierOf(blockedBy, forks)
-      };
+    map(({ stack, limits }) => {
+      const { redoable, barrier } = splitRedoableHistories(stack, scope, limits);
+      return { histories: filterHistoriesByScope(redoable, scope), barrier };
     }),
     shareReplay({ bufferSize: 1, refCount: true })
   );
@@ -255,10 +260,10 @@ export function createHistoryScopeApi<T extends EntityType>(
       host.runSerialized(async () => {
         const undoSession = host.undoSession$.value;
         if (undoSession.state === 'cleared') return;
-        // 分叉点现查：活查询可能还没跟上刚建的子分支
-        const forks = await host.fetchChildForks();
+        // 现查：视图可能还没跟上刚建的子分支、别的标签页刚做完的推送
+        const limits = await host.fetchRedoLimits();
         if (!host.isUndoSessionCurrent(undoSession)) return;
-        const { redoable } = splitRedoableHistories(host.redoStackSnapshot(), scope, inheritedFloorOf(forks));
+        const { redoable } = splitRedoableHistories(host.redoStackSnapshot(), scope, limits);
         const toRedo = host.selectWholeTransactions(redoable, scope, step);
         if (toRedo.length === 0) return;
         await host.applyUndoRedoHistories('redo', toRedo, undoSession);

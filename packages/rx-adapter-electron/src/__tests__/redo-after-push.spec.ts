@@ -1,0 +1,292 @@
+/**
+ * @fileoverview 推送越过了撤销掉的那次改动之后，再点重做。
+ *
+ * 重做沿用变更原来的编号，推送只挑水位线之后的：水位线越过了它，重做回来的改动就再也推不上去，也不算待推。这样的重做不许做，
+ * 本机什么都不写，原因由 `redoBarrier$` 给出。做得成的，改动必须算待推，下一次推得上去。
+ *
+ * 撤销掉的改动会落在水位线后面，是因为可以按单条记录撤销：先改甲、再动乙，撤销甲，推送乙。
+ */
+import type { HistoryScopeAPI } from '@aiao/rx';
+import { firstValueFrom } from 'rxjs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { NOTIFYING_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
+import { Device, serverRows, TABLES } from './rejected-replay-fixture.js';
+
+const PASSED = { reason: 'passed_by_push' };
+
+describe.each(Object.entries(NOTIFYING_DATABASES))(
+  '推送越过之后重做（本地 %s）',
+  { timeout: PGLITE_TEST_TIMEOUT },
+  (_name, local) => {
+    const server = new ReferenceServer(TABLES);
+    const tabs: Device[] = [];
+    let dbName: string;
+    let mine: Device;
+    let a: string;
+    let b: string;
+
+    /** 同一个库的又一个标签页 */
+    const openTab = async (): Promise<Device> => {
+      const tab = await Device.open('甲', server, local, [], dbName);
+      tabs.push(tab);
+      return tab;
+    };
+
+    beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
+    beforeEach(async () => {
+      dbName = `redo-after-push-${crypto.randomUUID()}`;
+      mine = await openTab();
+      a = await mine.create('ReplayFolder', { title: 'A' });
+      b = await mine.create('ReplayFolder', { title: 'B' });
+      await mine.push();
+    }, PGLITE_TEST_TIMEOUT);
+    afterEach(async () => {
+      for (const { rx } of tabs.splice(0)) await rx.disconnectAll();
+      await server.reset();
+    });
+    afterAll(async () => {
+      await server.close();
+      await stopLocalDatabases();
+    });
+
+    /** 一行的操作历史 */
+    const historyOf = (id: string, tab = mine): HistoryScopeAPI =>
+      tab.rx.versionManager.history({ type: 'entity', namespace: 'public', entity: 'ReplayFolder', entityId: id });
+
+    /** 撤销这一行最后一次改动 */
+    const undoLast = async (id: string, count: number, tab = mine): Promise<HistoryScopeAPI> => {
+      const history = historyOf(id, tab);
+      await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(count), 5000);
+      await history.undo();
+      expect(await firstValueFrom(history.redoCount$)).toBe(1);
+      return history;
+    };
+
+    /** 改甲，做点别的，再只撤销甲的那一次 */
+    const editThenUndo = async (between: () => Promise<unknown>, tab = mine): Promise<HistoryScopeAPI> => {
+      await tab.update('ReplayFolder', a, { title: 'A2' });
+      await between();
+      return undoLast(a, 1, tab);
+    };
+
+    /** 建了又删：推送时互相抵消，没有东西可发，水位线照样前进 */
+    const offset = async (): Promise<void> => {
+      await mine.remove('ReplayFolder', await mine.create('ReplayFolder', { title: 'X' }));
+    };
+
+    const editOther = (): Promise<void> => mine.update('ReplayFolder', b, { title: 'B2' });
+
+    /** 点了重做：本机什么都没写，也没有推不出去的改动 */
+    const expectNothingRedone = async (history: HistoryScopeAPI, tab = mine): Promise<void> => {
+      const rows = await tab.rows();
+      await history.redo();
+      expect(await tab.rows()).toEqual(rows);
+      expect(await firstValueFrom(history.redoCount$)).toBe(0);
+      expect(await tab.pendingCount()).toBe(0);
+      expect(await tab.unanswered(['main', 'child'])).toEqual([]);
+    };
+
+    /** 重做不了，就自己把甲改成想要的值：算待推，推得上去 */
+    const expectEditPushed = async (tab = mine): Promise<void> => {
+      const accepted = await tab.acceptedChanges([a]);
+      await tab.update('ReplayFolder', a, { title: 'A2' });
+      expect(await tab.rows()).toContain(`${a} A2 - -`);
+      expect(await tab.pendingCount()).toBe(1);
+      expect(await tab.push()).toEqual([]);
+      expect(await tab.acceptedChanges([a])).toEqual([...accepted, `${a} UPDATE`]);
+      expect(await tab.pendingCount()).toBe(0);
+    };
+
+    /** 点了重做：做成了，算待推，推得上去 */
+    const expectRedoneAndPushed = async (history: HistoryScopeAPI, id: string, pending: number): Promise<void> => {
+      const accepted = await mine.acceptedChanges([id]);
+      await history.redo();
+      expect(await mine.pendingCount()).toBe(pending);
+      expect(await mine.push()).toEqual([]);
+      expect(await mine.acceptedChanges([id])).toHaveLength(accepted.length + 1);
+      expect(await mine.pendingCount()).toBe(0);
+    };
+
+    describe.each(['main', 'child'])('在 %s 上', branch => {
+      beforeEach(async () => {
+        if (branch !== 'main') await mine.fork(branch);
+      });
+
+      it('推送的改动互相抵消：重做不了并给出原因，本机不写；自己再改推得上去', async () => {
+        const history = await editThenUndo(offset);
+        expect(await mine.push()).toEqual([]);
+        await vi.waitFor(async () => expect(await firstValueFrom(history.redoBarrier$)).toEqual(PASSED), 5000);
+        await expectNothingRedone(history);
+        expect(await firstValueFrom(history.redoBarrier$)).toEqual(PASSED);
+        await expectEditPushed();
+      });
+
+      it('请求已经发出、回执还没到：重做不了；自己再改推得上去', async () => {
+        const history = await editThenUndo(editOther);
+        const rows = await mine.rows();
+        const remote = await mine.remote();
+        const during: unknown[] = [];
+        remote.afterMerge = async () => {
+          remote.afterMerge = undefined;
+          await history.redo();
+          during.push(await mine.rows(), await firstValueFrom(history.redoBarrier$));
+        };
+        expect(await mine.push()).toEqual([]);
+        expect(during).toEqual([rows, PASSED]);
+        await expectNothingRedone(history);
+        await expectEditPushed();
+      });
+
+      it('推送被拒、退回远端：没有可重做的；自己再改推得上去', async () => {
+        const history = await editThenUndo(editOther);
+        await server.lock(b);
+        // 子分支的改动远端只记日志、不会拒绝
+        expect(await mine.push()).toEqual(branch === 'main' ? [`${b} denied`] : []);
+        await expectNothingRedone(history);
+        expect(await firstValueFrom(history.redoBarrier$)).toBeNull();
+        await expectEditPushed();
+      });
+
+      it('新建之后撤销，推送没有带上它：重做之后算待推，推得上去', async () => {
+        const id = await mine.create('ReplayFolder', { title: 'N' });
+        const history = await undoLast(id, 1);
+        expect(await mine.push()).toEqual([]);
+        await expectRedoneAndPushed(history, id, 1);
+      });
+
+      it.each([
+        ['互相抵消', offset, false],
+        ['被接受', editOther, false],
+        ['被拒', editOther, true]
+      ])('另一个标签页推送，%s：这边重做不了；自己再改推得上去', async (_kind, between, locked) => {
+        const tab = await openTab();
+        const history = await editThenUndo(between, tab);
+        if (locked) await server.lock(b);
+        await mine.push();
+        await expectNothingRedone(history, tab);
+        await expectEditPushed(tab);
+      });
+    });
+
+    it('停在子分支上推送，祖先的改动被拒：没有可重做的', async () => {
+      await editOther();
+      await mine.fork('child');
+      const history = await editThenUndo(offset);
+      await server.lock(b);
+      expect(await mine.push()).toEqual([`${b} denied`]);
+      await expectNothingRedone(history);
+      await expectEditPushed();
+    });
+
+    it('推送失败、水位线没动：重做恢复可用，推得上去', async () => {
+      const history = await editThenUndo(editOther);
+      const remote = await mine.remote();
+      remote.beforeMerge = async () => {
+        remote.beforeMerge = undefined;
+        await history.redo();
+        throw new Error('断网');
+      };
+      expect((await mine.tryPush()).failures).toHaveLength(1);
+      await vi.waitFor(async () => expect(await firstValueFrom(history.redoBarrier$)).toBeNull(), 5000);
+      expect(await firstValueFrom(history.redoCount$)).toBe(1);
+      await expectRedoneAndPushed(history, a, 2);
+    });
+
+    it('推送途中改了别的行，被拒的退回之后撤销它再重做：算待推，推得上去', async () => {
+      await mine.update('ReplayFolder', a, { title: 'A2' });
+      // 上一次推送清掉的撤销，要等这次改动的通知到了才重新可用；推送途中到的不算
+      await vi.waitFor(async () => expect(await firstValueFrom(historyOf(a).undoCount$)).toBe(1), 5000);
+      await server.lock(a);
+      const remote = await mine.remote();
+      remote.afterMerge = async () => {
+        remote.afterMerge = undefined;
+        await editOther();
+      };
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      await expectRedoneAndPushed(await undoLast(b, 1), b, 1);
+    });
+
+    it('同一行先被拒，另一个标签页推的：这边重做不了，切到更早的分支看不到重做的值', async () => {
+      await mine.rx.versionManager.createBranch('before');
+      const tab = await openTab();
+      await tab.update('ReplayFolder', a, { title: 'A2' });
+      await tab.update('ReplayFolder', a, { title: 'A3' });
+      const history = await undoLast(a, 2, tab);
+      await server.lock(a);
+      expect(await mine.push()).toEqual([`${a} denied`]);
+      await expectNothingRedone(history, tab);
+      const rows = [`${a} A - -`, `${b} B - -`].sort();
+      for (const branch of ['before', 'main']) {
+        await tab.switchTo(branch);
+        expect(await tab.rows()).toEqual(rows);
+      }
+      await server.unlock(a);
+      await expectEditPushed(tab);
+    });
+
+    // 已知限制：别的标签页在途的推送，这边看不到。补救办法与 collaboration/sync.md 写的一致
+    describe('另一个标签页正在推送、还没收到结果时重做', () => {
+      /** 重做在 `tab` 里点，推送的是 `mine`；做成了，却没有推上去，也不算待推 */
+      const redoMidway = async (tab: Device, history: HistoryScopeAPI): Promise<void> => {
+        const remote = await mine.remote();
+        remote.afterMerge = async () => {
+          remote.afterMerge = undefined;
+          await history.redo();
+        };
+        expect(await mine.push()).toEqual([]);
+        expect(await tab.pendingCount()).toBe(0);
+        expect(await tab.rows()).not.toEqual(await serverRows(server));
+      };
+
+      const expectPushed = async (tab: Device): Promise<void> => {
+        expect(await tab.push()).toEqual([]);
+        expect(await tab.rows()).toEqual(await serverRows(server));
+      };
+
+      it('改过的字段：换个值再改回来，推得上去', async () => {
+        const tab = await openTab();
+        await redoMidway(tab, await editThenUndo(editOther, tab));
+        await tab.update('ReplayFolder', a, { title: 'A3' });
+        await tab.update('ReplayFolder', a, { title: 'A2' });
+        await expectPushed(tab);
+        expect(await serverRows(server)).toContain(`${a} A2 - -`);
+      });
+
+      it('新建的行：删掉重新建，推得上去', async () => {
+        const tab = await openTab();
+        const id = await tab.create('ReplayFolder', { title: 'N' });
+        const history = await undoLast(id, 1, tab);
+        await editOther();
+        await redoMidway(tab, history);
+        await tab.remove('ReplayFolder', id);
+        const again = await tab.create('ReplayFolder', { title: 'N' });
+        await expectPushed(tab);
+        expect(await serverRows(server)).toContain(`${again} N - -`);
+      });
+
+      it('删掉的行：用原来的 id 建回来推送，再删一次，推得上去', async () => {
+        const tab = await openTab();
+        await tab.remove('ReplayFolder', a);
+        const history = await undoLast(a, 1, tab);
+        await editOther();
+        await redoMidway(tab, history);
+        await tab.create('ReplayFolder', { title: 'A' }, a);
+        await expectPushed(tab);
+        await tab.remove('ReplayFolder', a);
+        await expectPushed(tab);
+        expect(await serverRows(server)).toEqual([`${b} B2 - -`]);
+      });
+    });
+
+    it('刷新之后没有可重做的', async () => {
+      await editThenUndo(offset);
+      await mine.push();
+      await mine.rx.disconnectAll();
+      const reopened = await openTab();
+      const history = historyOf(a, reopened);
+      await expectNothingRedone(history, reopened);
+      expect(await firstValueFrom(history.redoBarrier$)).toBeNull();
+    });
+  }
+);

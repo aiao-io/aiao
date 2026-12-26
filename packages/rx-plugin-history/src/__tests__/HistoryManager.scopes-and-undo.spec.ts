@@ -17,18 +17,20 @@ import {
   type HistoryScope,
   PropertyType,
   REPOSITORY_SYNC_COMPLETE_EVENT,
+  REPOSITORY_SYNC_ERROR_EVENT,
   type SwitchVersionActions,
   SyncType,
   type UUID,
   WorktreeTableSet
 } from '@aiao/rx';
-import { BehaviorSubject, firstValueFrom, Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, combineLatest, firstValueFrom, Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { convertChangesToHistories } from '../history-item-builder.js';
 import { filterUndoableHistories, HistoryManager } from '../HistoryManager.js';
 import { AiaoRxCrossScopeTransactionError } from '../scope-selection.js';
 import { durabilityLost } from './fixtures/durability-lost.js';
 import { emptyPushInFlight } from './fixtures/push-inflight.js';
+import { asksForPutBack } from './fixtures/put-back-query.js';
 import { Post, Tag, User } from './fixtures/test-entities.js';
 
 type QueryRule = {
@@ -75,6 +77,7 @@ type Harness = {
   localAdapterGetRepository: ReturnType<typeof vi.fn>;
   removeEventListener: ReturnType<typeof vi.fn>;
   repositorySyncComplete: () => void;
+  repositorySyncFailed: () => void;
   rx: AiaoRx;
   switchBranch: ReturnType<typeof vi.fn>;
   syncFind: ReturnType<typeof vi.fn>;
@@ -188,7 +191,10 @@ const createHarness = (
   });
   // findAll 是子分支分叉点的活查询（US-315）：默认没有子分支
   const branchRepository = { find: branchFind, findOne: branchFindOne, findAll: vi.fn(() => of([])) };
-  const changeRepository = { find: changeFind, findAll: findAllMock };
+  const changeRepository = {
+    find: async (query: unknown) => (asksForPutBack(query) ? [] : changeFind(query)),
+    findAll: findAllMock
+  };
   const adapter = { getAiaoRxChangeSequence, switchBranch };
   const getLocalRepositories = vi
     .fn<() => Promise<unknown>>()
@@ -237,8 +243,8 @@ const createHarness = (
   } as unknown as AiaoRx;
   const historyManager = new HistoryManager(rx);
   managers.add(historyManager);
-  const repositorySyncComplete = () => {
-    const listener = listeners.get(REPOSITORY_SYNC_COMPLETE_EVENT);
+  const settleRepositorySync = (type: string) => () => {
+    const listener = listeners.get(type);
     if (!listener) throw new Error('repository sync listener missing');
     listener();
   };
@@ -262,7 +268,8 @@ const createHarness = (
     historyManager,
     localAdapterGetRepository,
     removeEventListener,
-    repositorySyncComplete,
+    repositorySyncComplete: settleRepositorySync(REPOSITORY_SYNC_COMPLETE_EVENT),
+    repositorySyncFailed: settleRepositorySync(REPOSITORY_SYNC_ERROR_EVENT),
     rx,
     switchBranch,
     syncFind
@@ -702,6 +709,31 @@ describe('历史流、作用域与撤销重做执行', () => {
       harness.switchBranch.mockRejectedValueOnce(lost);
       await expect(api.redo()).rejects.toBe(lost);
       await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+    });
+
+    it('推送结束重查重做栈：越过了的停在那里并给出原因，推送没成功的放开', async () => {
+      const harness = createHarness({ connected: true, firstConnectedAt });
+      harness.changeFind.mockResolvedValue([createChange(1)]);
+      const api = harness.historyManager.history();
+      await api.undo();
+      const seen: unknown[] = [];
+      const subscription = combineLatest([api.redoCount$, api.redoBarrier$]).subscribe(state => seen.push(state));
+      expect(seen.at(-1)).toEqual([1, null]);
+
+      const claims = harness.rx.versionManager.pushInFlight.session();
+      claims.claim('public:User', 1);
+      await api.redo();
+      expect(harness.switchBranch).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)).toEqual([0, { reason: 'passed_by_push' }]);
+
+      claims.release();
+      harness.repositorySyncFailed();
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([1, null]));
+
+      harness.syncFind.mockResolvedValue([{ namespace: 'public', entity: 'User', lastPushedChangeId: 1 }]);
+      harness.repositorySyncComplete();
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([0, { reason: 'passed_by_push' }]));
+      subscription.unsubscribe();
     });
 
     it('uses the default single step and skips zero-step or empty operations', async () => {

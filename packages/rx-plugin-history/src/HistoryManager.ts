@@ -15,6 +15,7 @@ import {
   isAdapterShutdownError,
   LOCAL_ONLY_REMOTE_ID,
   REPOSITORY_SYNC_COMPLETE_EVENT,
+  REPOSITORY_SYNC_ERROR_EVENT,
   settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
   TrustedWriteIntent,
@@ -50,6 +51,7 @@ import {
   sameChildForks,
   splitRedoableHistories,
   type ChildFork,
+  type RedoLimits,
   type UndoablePartition
 } from './history-filters.js';
 import { convertChangesToHistories } from './history-item-builder.js';
@@ -75,6 +77,7 @@ import {
   buildPendingPushWhere,
   fetchChildForks,
   fetchLatestHistories,
+  fetchPassedByPush,
   getLocalAiaoRxSyncRepository,
   getPendingPushRepository,
   updatePushableCount,
@@ -226,9 +229,11 @@ export class HistoryManager {
   /** 建、删、合并分支之后补的重查信号，见 {@link refreshChildForks} */
   readonly #childForksRefresh$ = new Subject<void>();
   #childForksQueryGeneration = 0;
+  /** 重做栈里已被推送越过、重做不了的变更 id，与分叉点一起重查；执行时同样现查，写事务里再复核 */
+  readonly #passedByPush$ = new BehaviorSubject<ReadonlySet<number>>(new Set());
   /** 可撤销的与只因被子分支继承而撤销不了的两组历史，连同分叉点 */
   #undoState$!: Observable<UndoState>;
-  /** 原始重做栈连同当前分支的子分支分叉点 */
+  /** 原始重做栈连同它要停在哪儿 */
   #redoState$!: Observable<RedoState>;
 
   private isUndoRedoInProgress = false;
@@ -323,7 +328,7 @@ export class HistoryManager {
           switchMap(connected => (connected ? this.#childForksRefresh$.pipe(startWith(undefined)) : NEVER)),
           // 一次查询失败只报出去、保留上一次的分叉点，不让整条流就此停摆
           switchMap(() =>
-            from(this.#fetch_child_forks()).pipe(
+            from(this.#fetch_redo_limits()).pipe(
               catchError((error: unknown) => {
                 this.#reportStreamError('子分支分叉点的查询', error);
                 return EMPTY;
@@ -436,11 +441,12 @@ export class HistoryManager {
       shareReplay({ bufferSize: 1, refCount: true })
     );
 
-    this.#redoState$ = combineLatest({ stack: this.redoStack.items$, forks: this.#childForks$ }).pipe(
+    this.#redoState$ = combineLatest([this.redoStack.items$, this.#childForks$, this.#passedByPush$]).pipe(
+      map(([stack, forks, passedByPush]) => ({ stack, limits: { forks, passedByPush } })),
       shareReplay({ bufferSize: 1, refCount: true })
     );
     this.redoHistories$ = this.#redoState$.pipe(
-      map(({ stack, forks }) => splitRedoableHistories(stack, { type: 'database' }, inheritedFloorOf(forks)).redoable),
+      map(({ stack, limits }) => splitRedoableHistories(stack, { type: 'database' }, limits).redoable),
       shareReplay({ bufferSize: 1, refCount: true })
     );
 
@@ -488,6 +494,7 @@ export class HistoryManager {
       for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.addEventListener(type, this.#onChangeLogWritten);
     }
     this.rx.addEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
+    this.rx.addEventListener(REPOSITORY_SYNC_ERROR_EVENT, this.#recheckRedoStack);
     this.#updatePushableCount();
   }
 
@@ -502,6 +509,7 @@ export class HistoryManager {
     for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.removeEventListener(type, this.#onChangeLogWritten);
     clearTimeout(this.#changeLogRecount);
     this.rx.removeEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
+    this.rx.removeEventListener(REPOSITORY_SYNC_ERROR_EVENT, this.#recheckRedoStack);
     this.#revertStateWatermarks.clear();
     this.#unwrittenRedoInvalidations = new Map();
     this.#pushableRefresh$.complete();
@@ -580,7 +588,7 @@ export class HistoryManager {
   }
 
   /**
-   * 重查当前分支的子分支分叉点，刷新撤销 / 重做的视图（US-315）。
+   * 重查当前分支的子分支分叉点，刷新撤销 / 重做的视图（US-315）；重做栈里有东西时，连推送越过了哪几步一起查。
    *
    * @remarks
    * 分支表不写变更日志，适配器派不出它的事件，靠不上活查询；建分支、删分支、合并（可能删源分支）之后由 `VersionManager`
@@ -976,21 +984,33 @@ export class HistoryManager {
     return latest;
   }
 
-  /** 直接查当前分支的子分支分叉点，查到的顺手写回视图 */
-  async #fetch_child_forks(): Promise<ChildFork[]> {
+  /** 直接查重做栈现在要停在哪儿，查到的顺手写回视图 */
+  async #fetch_redo_limits(): Promise<RedoLimits> {
     const generation = ++this.#childForksQueryGeneration;
     const tableSet = this.rx.worktreeTableSet;
-    const { branchRepository } = await this.rx.versionManager.getLocalRepositories();
+    const { branchRepository, changeRepository } = await this.rx.versionManager.getLocalRepositories();
+    const localAdapter = await firstValueFrom(this.rx.localAdapter$);
     const [branch] = await branchRepository.find({ where: tableSet.heldBranchWhere, limit: 1 });
     const forks = branch ? await fetchChildForks(branchRepository, branch.id) : [];
+    const undone = this.redoStack.value.flatMap(({ changes }) => changes);
+    const passedByPush: ReadonlySet<number> =
+      branch && undone.length > 0 ?
+        await fetchPassedByPush(
+          this.#applyHost,
+          { syncRepository: getLocalAiaoRxSyncRepository(localAdapter), changeRepository },
+          branch.id,
+          undone
+        )
+      : new Set();
     if (
       generation === this.#childForksQueryGeneration &&
       tableSet === this.rx.worktreeTableSet &&
       (branch?.id ?? null) === this.#currentUndoBranchId
     ) {
       this.#publishChildForks(forks);
+      this.#passedByPush$.next(passedByPush);
     }
-    return forks;
+    return { forks, passedByPush };
   }
 
   /**
@@ -1007,6 +1027,12 @@ export class HistoryManager {
   readonly #onRepositorySyncComplete = () => {
     this.#updatePushableCount();
     this.#pushableCountTrigger$.next(Date.now());
+    this.#recheckRedoStack();
+  };
+
+  /** 推送结束，重查重做栈要停在哪儿：成功了可能越过其中几步，失败了放开途中拦住的 */
+  readonly #recheckRedoStack = () => {
+    if (this.redoStack.value.length > 0) this.refreshChildForks();
   };
 
   /**
@@ -1103,7 +1129,7 @@ export class HistoryManager {
         return result;
       },
       fetchLatestHistories: boundary => manager.#fetch_latest_histories(boundary),
-      fetchChildForks: () => manager.#fetch_child_forks(),
+      fetchRedoLimits: () => manager.#fetch_redo_limits(),
       isUndoSessionCurrent: session => manager.#isUndoSessionCurrent(session),
       selectWholeTransactions: (h, s, n) => manager.#selectWholeTransactions(h, s, n),
       applyUndoRedoHistories: (op, h, s) => manager.#apply_undo_redo_histories(op, h, s)
