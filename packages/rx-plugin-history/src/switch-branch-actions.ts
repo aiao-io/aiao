@@ -7,6 +7,7 @@ import {
   SwitchVersionActions
 } from '@aiao/rx';
 import { find_switch_branch_step } from './find-switch-branch-step.js';
+import { net_switch_actions, type SwitchSegment } from './switch-net-actions.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -48,7 +49,7 @@ export interface SwitchBranchActionReaders {
  * @param readers - 见 {@link SwitchBranchActionReaders}
  * @param branchId - 要切换到的分支 id
  * @param fromBranchId - 起点分支；不给就是主检出位激活的那一条
- * @returns 切换分支所需的操作序列
+ * @returns 切换分支所需的操作序列，只含净变化（见 {@link net_switch_actions}）
  *
  * @remarks
  * 拆出来是给 `@aiao/rx-plugin-working-tree` 的物化屏障用的：屏障要先把来源分支的投影撤掉，
@@ -82,12 +83,13 @@ export const compute_switch_branch_actions = async (
     throw new AiaoRxError('Cannot switch to the same branch');
   }
 
-  return compute_branch_transition_actions(
+  const segments = await read_transition_segments(
     changeRepository,
     all_branches,
     await branch_tip_point(changeRepository, current_branch),
     await branch_tip_point(changeRepository, next_branch)
   );
+  return net_switch_actions(fold_segments(segments), segments);
 };
 
 /**
@@ -150,7 +152,8 @@ export const branch_tip_point = async (
  * @remarks
  * 切分支（active 分支 tip → 目标分支 tip）与分支对比、合并预览（任意两点）共用这一份：路径由
  * {@link find_switch_branch_step} 算，每一段的变更按方向正向或逆向折叠。另写一份同义计算，迟早会在
- * 「回滚标记算不算」「区间开不开」上与切换分叉，表现为对比说「一样」、切过去却不一样。
+ * 「回滚标记算不算」「区间开不开」上与切换分叉，表现为对比说「一样」、切过去却不一样。切分支只多一步：
+ * 去掉起点和终点一样的部分（{@link net_switch_actions}）。
  *
  * 正向段折叠出的 `inversePatch` 不是「起点上的值」：同一字段改过两次时，它会被后一条的反向补丁盖掉。
  * 要起点上的值，就反过来再算一次，取那一次的 `patch`。逆向段（撤回来源分支上的变更）折叠出的 `inversePatch`
@@ -163,7 +166,15 @@ export const compute_branch_transition_actions = async (
   branches: AiaoRxBranch[],
   from: BranchPoint,
   to: BranchPoint
-): Promise<SwitchVersionActions> => {
+): Promise<SwitchVersionActions> => fold_segments(await read_transition_segments(changeRepository, branches, from, to));
+
+/** 从一个变更点走到另一个变更点要经过的变更，按走的次序分段。 */
+const read_transition_segments = async (
+  changeRepository: BranchChangeReader,
+  branches: AiaoRxBranch[],
+  from: BranchPoint,
+  to: BranchPoint
+): Promise<SwitchSegment[]> => {
   const steps = find_switch_branch_step({
     branches,
     currentBranch: from.branch,
@@ -172,17 +183,8 @@ export const compute_branch_transition_actions = async (
     nextChangeId: to.changeId
   });
 
-  const actions: SwitchVersionActions = {
-    deletes: new Map(),
-    updates: new Map(),
-    inserts: new Map()
-  };
-
-  for (let i = 0; i < steps.length; i++) {
-    const { branch, fromChangeId, toChangeId } = steps[i];
-    const is_patch = fromChangeId < toChangeId;
-    const is_inverse_patch = fromChangeId > toChangeId;
-
+  const segments: SwitchSegment[] = [];
+  for (const { branch, fromChangeId, toChangeId } of steps) {
     // 构建查询条件：查询 fromChangeId 和 toChangeId 之间的变更
     // 注意：区间是开区间 (min, max]，不包含起点但包含终点
     // 因为起点代表的状态已经存在，只需要应用之后的变更
@@ -212,31 +214,17 @@ export const compute_branch_transition_actions = async (
         options.where.rules.push({ field: 'id', operator: '>', value: branch.fromChangeId });
       }
     }
-    const changes = await changeRepository.find(options);
-    if (is_inverse_patch) {
-      inverse_patch_all(changes, actions);
-    } else if (is_patch) {
-      patch_all(changes, actions);
-    }
+    segments.push({ changes: await changeRepository.find(options), forward: fromChangeId < toChangeId });
   }
-  return actions;
+  return segments;
 };
 
-/**
- * 应用所有补丁
- * @param changes 需要计算的 changes
- * @param actions 现有的操作结果
- */
-const patch_all = (changes: AiaoRxChange[], actions?: SwitchVersionActions) =>
-  get_switch_version_actions(changes, true, actions);
-
-/**
- * 反向应用所有补丁
- * @param changes 需要计算的 changes
- * @param actions 现有的操作结果
- */
-const inverse_patch_all = (changes: AiaoRxChange[], actions?: SwitchVersionActions) =>
-  get_switch_version_actions(changes, false, actions);
+/** 把每一段的变更按方向折叠到一起。 */
+const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>
+  segments.reduce<SwitchVersionActions>(
+    (actions, { changes, forward }) => get_switch_version_actions(changes, forward, actions),
+    { deletes: new Map(), updates: new Map(), inserts: new Map() }
+  );
 
 /**
  * 把一串变更折叠成切换版本要落的增删改。
