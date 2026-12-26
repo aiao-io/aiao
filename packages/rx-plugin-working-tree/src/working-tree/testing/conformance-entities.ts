@@ -255,3 +255,31 @@ export const WORKING_TREE_CONFORMANCE_ENTITIES: readonly EntityType[] = [
   ConformanceBox,
   ConformanceLabel
 ];
+
+/**
+ * 带 `bigint` 与 `binary` 列的业务实体：两种进不了 JSON 的值，在工作树与提交里都要包成信封。
+ *
+ * @remarks
+ * 单独成一个实体，不往 {@link ConformanceNote} 上加列：别的套件按它的列集断言。只有提交侧的调用点要注册它。
+ *
+ * @public
+ */
+@Entity({
+  name: 'ConformanceBlob',
+  tableName: 'conformance_blobs',
+  properties: [
+    { name: 'label', type: PropertyType.string },
+    { name: 'amount', type: PropertyType.bigint, nullable: true },
+    { name: 'bytes', type: PropertyType.binary, nullable: true }
+  ]
+})
+export class ConformanceBlob extends EntityBase {
+  /** 普通列，与两种特殊列一起改 */
+  label!: string;
+
+  /** 超出安全整数的值也要原样回来 */
+  amount!: bigint | null;
+
+  /** 字节 */
+  bytes!: Uint8Array | null;
+}

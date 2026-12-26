@@ -104,6 +104,7 @@ import {
   type WorkingTreeRestoreTarget
 } from './restore-command.js';
 import { readWorkingTreeStatus, type WorkingTreeStatus } from './status.js';
+import { patchCodecOf, restoreStoredDiff } from './stored-patch.js';
 import type { WorkingTreeCommitEvent } from './working-tree-commit-event.js';
 
 /**
@@ -471,7 +472,8 @@ export class WorkingTreeManager {
   async diff(options: WorkingTreeDiffOptions = {}): Promise<WorkingTreeDiff> {
     return this.runEnabled(async executor => {
       const token = await readActiveBranchToken(executor);
-      const diff = await readWorkingTreeDiff(executor, token.branchId, options);
+      const codec = patchCodecOf(this.#rx.schemaManager);
+      const diff = restoreStoredDiff(codec, await readWorkingTreeDiff(executor, token.branchId, options));
       if (!options.commitLimit) return diff;
       const batches = await readCommitBatches(executor, this.#rx.schemaManager, token.branchId, options.commitLimit);
       return { ...diff, commitBatchCount: batches.length };

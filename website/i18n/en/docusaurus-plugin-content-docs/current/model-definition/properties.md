@@ -161,6 +161,8 @@ If you need nested objects, arrays, or a more flexible structure, use `json` ins
 }
 ```
 
+An empty `Uint8Array` is stored as zero-length bytes, which is not the same as `null` (no value), and reads back as an empty `Uint8Array`. In 0.0.32 and earlier, the wa-sqlite, sqlite-wasm and mini program adapters stored it as `NULL`: a nullable field lost its value, and saving a non-nullable field failed with a constraint error. Since 0.0.33 it is stored as described here. Values already stored as `NULL` cannot be told apart from a real `null`, so they still read as `null`; assign the value again and save if you need it.
+
 In-place mutation of a `Uint8Array` does not trigger entity change tracking. After changing the bytes, reassign the value and then call `save()`:
 
 ```ts

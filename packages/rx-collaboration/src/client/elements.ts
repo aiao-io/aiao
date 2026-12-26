@@ -432,7 +432,22 @@ export function checkControl(checked: boolean, kind: 'checkbox' | 'switch' = 'ch
     control.append(indicator);
   }
   if (checked) control.setAttribute('default-checked', '');
+  focusableOnInsert(control);
   return control;
+}
+
+/**
+ * 让控件一插入文档就接得住焦点。ui-sdk 在插入之后的微任务里才绑定它、写上 `tabindex`，在那之前原生的 `focus()` 不起作用；各页的重绘却是
+ * 换上新控件之后马上把焦点还给它，焦点就掉到 `body`。这里在聚焦之前先写上 ui-sdk 稍后会写的同一个值。
+ *
+ * 不等绑定之后再聚焦：同一刻连着重绘两次时，第二次读到的焦点已经在 `body`。也不在新建时就写：停用的控件 ui-sdk 不给 `tabindex`，
+ * 也不去掉已经写着的，停用的控件就聚焦得到了。
+ */
+function focusableOnInsert(control: CheckControl): void {
+  control.focus = options => {
+    if (!control.disabled) control.setAttribute('tabindex', '0');
+    HTMLElement.prototype.focus.call(control, options);
+  };
 }
 
 /**
