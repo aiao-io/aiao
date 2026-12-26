@@ -692,6 +692,14 @@ CREATE TABLE IF NOT EXISTS public.rls_unique_probe (
     "updatedBy" varchar
 );
 
+-- 推送的表都要登记（US-250）：没登记的整批拒绝，到不了唯一键冲突那一步
+DO $$
+BEGIN
+  IF pg_catalog.to_regprocedure('public.rx_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
+    PERFORM public.rx_enable_sync_for_table('rls_unique_probe', 'public', 'UniqueProbe');
+  END IF;
+END $$;
+
 -- ============================================
 -- 11. 零散收尾项第 8 条：mutations() 直写路径 UPDATE 语义复现夹具表
 -- ============================================

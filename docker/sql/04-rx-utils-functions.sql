@@ -4,6 +4,18 @@
 -- 用途: 提供事务性批量操作支持
 -- ============================================
 
+-- 同步触发器不是配套的那一版就不装，原来的版本照常工作（US-250）
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc
+    WHERE oid = pg_catalog.to_regprocedure('public.rx_log_change_trigger()') AND pg_catalog.strpos(prosrc, 'rx:change-writer=1') > 0
+  ) THEN
+    RAISE EXCEPTION 'rx: 04-rx-utils-functions.sql needs the 02-rx-sync-functions.sql of the same version, run that one first';
+  END IF;
+END
+$$;
+
 /**
  * rx_batch_upsert - 批量 upsert 操作
  *
@@ -23,10 +35,10 @@ SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-  result jsonb := '[]'::jsonb;
+  result jsonb[] := '{}';
   item jsonb;
   row_result jsonb;
-  writable_columns text;
+  given_columns text;
   writable_names text[];
 BEGIN
   -- 验证表名（防止 SQL 注入）
@@ -35,10 +47,8 @@ BEGIN
   END IF;
 
   -- 生成列（例如分区实体的 rx_bucket）由数据库自己算，写入里出现它就是错（428C9）：插入与冲突更新都只写可写列
-  SELECT
-    pg_catalog.string_agg(pg_catalog.format('%I', attribute.attname), ', ' ORDER BY attribute.attnum),
-    pg_catalog.array_agg(attribute.attname::text)
-  INTO writable_columns, writable_names
+  SELECT pg_catalog.array_agg(attribute.attname::text ORDER BY attribute.attnum)
+  INTO writable_names
   FROM pg_catalog.pg_attribute AS attribute
   WHERE attribute.attrelid = pg_catalog.format('%I.%I', p_schema, p_table)::regclass
     AND attribute.attnum > 0
@@ -47,19 +57,23 @@ BEGIN
 
   FOR item IN SELECT * FROM pg_catalog.jsonb_array_elements(p_data)
   LOOP
+    SELECT pg_catalog.string_agg(pg_catalog.format('%I', name), ', ') INTO given_columns
+    FROM pg_catalog.unnest(writable_names) AS name WHERE item ? name;
     EXECUTE pg_catalog.format(
       'INSERT INTO %I.%I (%s) SELECT %s FROM pg_catalog.jsonb_populate_record(null::%I.%I, $1)
        ON CONFLICT (id) DO UPDATE SET %s
        RETURNING pg_catalog.to_jsonb(%I.*)',
-      p_schema, p_table, writable_columns, writable_columns, p_schema, p_table,
-      (SELECT pg_catalog.string_agg(pg_catalog.format('%I = EXCLUDED.%I', key, key), ', ')
-       FROM pg_catalog.jsonb_object_keys(item) AS keys(key) WHERE key != 'id' AND key = ANY(writable_names)),
+      p_schema, p_table, given_columns, given_columns, p_schema, p_table,
+      COALESCE((SELECT pg_catalog.string_agg(pg_catalog.format('%I = EXCLUDED.%I', key, key), ', ')
+       FROM pg_catalog.jsonb_object_keys(item) AS keys(key) WHERE key != 'id' AND key = ANY(writable_names)), 'id = EXCLUDED.id'),
       p_table
     ) INTO row_result USING item;
-    result := result || row_result;
+    IF row_result IS NOT NULL THEN
+      result := pg_catalog.array_append(result, row_result);
+    END IF;
   END LOOP;
 
-  RETURN result;
+  RETURN pg_catalog.to_jsonb(result);
 END;
 $$;
 
@@ -147,14 +161,19 @@ DECLARE
   v_reason text;
   rc int;
   updated_row jsonb;
-  updated_rows jsonb := '[]'::jsonb;
+  updated_rows jsonb[] := '{}';
   updated_count int := 0;
   update_sql text;
+  held_columns text[];
 BEGIN
   IF p_table !~ '^[a-zA-Z_][a-zA-Z0-9_]*$' THEN
     RAISE EXCEPTION 'Invalid table name: %', p_table;
   END IF;
 
+  held_columns := ARRAY(
+    SELECT attname::text FROM pg_catalog.pg_attribute
+    WHERE attrelid = pg_catalog.to_regclass(pg_catalog.format('%I.%I', p_schema, p_table)) AND attnum > 0 AND NOT attisdropped
+  );
   FOR item IN SELECT * FROM pg_catalog.jsonb_array_elements(p_data)
   LOOP
     -- 只有 id 时退化为 SET id = t.id：仍走一次 UPDATE，让 RLS 与零行判定照常生效
@@ -170,14 +189,14 @@ BEGIN
     )
     INTO set_clause
     FROM pg_catalog.jsonb_object_keys(item) AS keys(key)
-    WHERE key != 'id';
+    WHERE key != 'id' AND (key = ANY(held_columns) OR pg_catalog.jsonb_typeof(item->key) <> 'null');
 
     update_sql := pg_catalog.format(
       'UPDATE %I.%I AS t SET %s WHERE t.id = (pg_catalog.jsonb_populate_record(null::%I.%I, $1)).id',
       p_schema, p_table, set_clause, p_schema, p_table
     );
     IF p_return_rows THEN
-      EXECUTE update_sql || ' RETURNING pg_catalog.to_jsonb(t)' INTO updated_row USING item;
+      EXECUTE update_sql || ' RETURNING pg_catalog.to_jsonb(t.*)' INTO updated_row USING item;
     ELSE
       EXECUTE update_sql USING item;
     END IF;
@@ -186,7 +205,7 @@ BEGIN
     IF rc > 0 THEN
       updated_count := updated_count + rc;
       IF p_return_rows THEN
-        updated_rows := updated_rows || pg_catalog.jsonb_build_array(updated_row);
+        updated_rows := pg_catalog.array_append(updated_rows, updated_row);
       END IF;
       CONTINUE;
     END IF;
@@ -434,18 +453,23 @@ $$;
 /**
  * rx_assert_push_integrity - 推送载荷的日志与业务写配对校验（US-218 阶段 A）
  *
- * 只读四个载荷参数，不碰任何表；rx_mutations 在快照与写 rx_change 之前调用，失败时什么都没写。
+ * 只读四个载荷参数与系统目录，不碰任何业务表；rx_mutations 在业务写之前调用，失败时什么都没写。
  * 键 = (COALESCE(schema, 'public'), table, id 文本)；main 日志 = COALESCE(branchId, 'main') = 'main'。
  * 按序检查，报第一处违规（ERRCODE RX002，DETAIL 为 JSON {op, schema, table, entityId, reason}）：
- * 1. explicit_log_in_trigger_mode：p_skip_sync = false 却带了 main 日志
+ * 1. explicit_log_in_trigger_mode：p_skip_sync = false 却带了源变更，哪个分支的都算
  * 2. duplicate_write：同一键在 p_upserts ∪ p_updates ∪ p_deletes 出现多于一次
  * 3. unpaired_change：main 日志的键没有业务写
  * 4. unpaired_write：p_skip_sync = true 时业务写的键没有 main 日志
  * 5. op_mismatch：键的最后一条 main 日志为 DELETE ⇔ 键不在 p_deletes
+ * 日志由服务端按表的登记写（US-250），所以还要看表本身，处理办法写在 HINT 里：
+ * 6. unregistered_table：表没有登记同步；entity_mismatch：日志报的实体不是这张表登记的那个
+ * 7. uppercase_id：新建的 uuid 编号带大写
+ * 8. unknown_column：p_skip_sync = true 时写了表里没有的列，值还不为空（DETAIL 多一项 column）。空值忽略
+ * 9. unknown_type：源变更的 type 不是 INSERT、UPDATE、DELETE，哪个分支的都算
  *
  * 授权给 anon / authenticated（见文末 GRANT）：rx_mutations 是 SECURITY INVOKER，以调用者身份调它，
  * 撤销客户端的 EXECUTE 会让所有推送失败。客户端直接调用它不获得任何额外能力——INVOKER、STABLE、
- * 只校验传入的参数、不读不写任何表。
+ * 只校验传入的参数、不读不写任何业务表。
  */
 CREATE OR REPLACE FUNCTION public.rx_assert_push_integrity(
   p_upserts jsonb,
@@ -462,6 +486,9 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
   v_violation record;
+  v_message text;
+  v_detail text;
+  v_hint text;
 BEGIN
   WITH writes AS (
     SELECT w.*, pg_catalog.row_number() OVER (ORDER BY w.arr, w.grp, w.elem) AS ord
@@ -482,70 +509,139 @@ BEGIN
         pg_catalog.jsonb_array_elements_text(g.value->'ids') WITH ORDINALITY AS e(value, elem)
     ) AS w
   ),
-  logs AS (
-    SELECT c.ord, c.value->>'type' AS op,
+  sources AS (
+    SELECT c.ord, COALESCE(c.value->>'branchId', 'main') = 'main' AS main, c.value->>'type' AS op,
+      c.value->>'namespace' AS namespace, c.value->>'entity' AS entity,
       COALESCE(c.value->>'schema', 'public') AS schema_name, c.value->>'table' AS table_name, c.value->>'entityId' AS entity_id
     FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS c(value, ord)
-    WHERE COALESCE(c.value->>'branchId', 'main') = 'main'
+  ),
+  logs AS (
+    SELECT * FROM sources WHERE main
   ),
   last_logs AS (
     SELECT DISTINCT ON (schema_name, table_name, entity_id) *
     FROM logs
     ORDER BY schema_name, table_name, entity_id, ord DESC
   ),
+  written_tables AS MATERIALIZED (
+    SELECT schema_name, table_name, pg_catalog.to_regclass(pg_catalog.format('%I.%I', schema_name, table_name))::oid AS id
+    FROM (SELECT DISTINCT schema_name, table_name FROM writes WHERE table_name IS NOT NULL) AS named
+  ),
+  -- 要写的表各有哪些列。先把表收成数组再查系统目录，才用得上索引；逐列去连，每次都把整个目录扫一遍
+  held_columns AS MATERIALIZED (
+    SELECT attrelid AS table_id, attname::text AS column_name, atttypid AS type_id
+    FROM pg_catalog.pg_attribute
+    WHERE attrelid = ANY (ARRAY(SELECT id FROM written_tables)) AND attnum > 0 AND NOT attisdropped
+  ),
+  registered AS (
+    SELECT named.schema_name, named.table_name, synced.namespace, synced.entity
+    FROM (SELECT DISTINCT schema_name, table_name FROM logs) AS named
+    LEFT JOIN LATERAL public.rx_synced_entity(
+      pg_catalog.to_regclass(pg_catalog.format('%I.%I', named.schema_name, named.table_name))::oid
+    ) AS synced ON true
+  ),
+  sent_columns AS (
+    SELECT COALESCE(g.value->>'schema', 'public') AS schema_name, g.value->>'table' AS table_name, part.key AS column_name,
+      pg_catalog.min(g.op) AS op, pg_catalog.min(e.value->>'id') AS entity_id
+    FROM (
+      SELECT 'INSERT' AS op, value FROM pg_catalog.jsonb_array_elements(p_upserts)
+      UNION ALL
+      SELECT 'UPDATE', value FROM pg_catalog.jsonb_array_elements(p_updates)
+    ) AS g, pg_catalog.jsonb_array_elements(g.value->'data') AS e(value), pg_catalog.jsonb_each(e.value) AS part
+    WHERE p_skip_sync AND part.value <> 'null'::jsonb
+    GROUP BY 1, 2, 3
+  ),
   violations AS (
-    SELECT 1 AS rule, l.ord, 'explicit_log_in_trigger_mode' AS reason, l.op, l.schema_name, l.table_name, l.entity_id
-    FROM logs AS l
+    SELECT 1 AS rule, s.ord, 'explicit_log_in_trigger_mode' AS reason, s.op, s.schema_name, s.table_name, s.entity_id,
+      NULL::text AS column_name
+    FROM sources AS s
     WHERE NOT p_skip_sync
     UNION ALL
-    SELECT 2, d.ord, 'duplicate_write', d.op, d.schema_name, d.table_name, d.entity_id
+    SELECT 2, d.ord, 'duplicate_write', d.op, d.schema_name, d.table_name, d.entity_id, NULL
     FROM (
       SELECT w.*, pg_catalog.row_number() OVER (PARTITION BY w.schema_name, w.table_name, w.entity_id ORDER BY w.ord) AS seen
       FROM writes AS w
     ) AS d
     WHERE d.seen = 2
     UNION ALL
-    SELECT 3, l.ord, 'unpaired_change', l.op, l.schema_name, l.table_name, l.entity_id
+    SELECT 3, l.ord, 'unpaired_change', l.op, l.schema_name, l.table_name, l.entity_id, NULL
     FROM logs AS l
     WHERE NOT EXISTS (
       SELECT 1 FROM writes AS w
       WHERE (w.schema_name, w.table_name, w.entity_id) = (l.schema_name, l.table_name, l.entity_id)
     )
     UNION ALL
-    SELECT 4, w.ord, 'unpaired_write', w.op, w.schema_name, w.table_name, w.entity_id
+    SELECT 4, w.ord, 'unpaired_write', w.op, w.schema_name, w.table_name, w.entity_id, NULL
     FROM writes AS w
     WHERE p_skip_sync AND NOT EXISTS (
       SELECT 1 FROM logs AS l
       WHERE (l.schema_name, l.table_name, l.entity_id) = (w.schema_name, w.table_name, w.entity_id)
     )
     UNION ALL
-    SELECT 5, l.ord, 'op_mismatch', l.op, l.schema_name, l.table_name, l.entity_id
+    SELECT 5, l.ord, 'op_mismatch', l.op, l.schema_name, l.table_name, l.entity_id, NULL
     FROM last_logs AS l
     WHERE (l.op = 'DELETE') <> EXISTS (
       SELECT 1 FROM writes AS w
       WHERE w.op = 'DELETE'
         AND (w.schema_name, w.table_name, w.entity_id) = (l.schema_name, l.table_name, l.entity_id)
     )
+    UNION ALL
+    SELECT 6, l.ord, CASE WHEN registered.entity IS NULL THEN 'unregistered_table' ELSE 'entity_mismatch' END,
+      l.op, l.schema_name, l.table_name, l.entity_id, NULL
+    FROM logs AS l
+    JOIN registered USING (schema_name, table_name)
+    WHERE (registered.namespace, registered.entity) IS DISTINCT FROM (l.namespace, l.entity)
+    UNION ALL
+    -- 库里存的是小写，设备按文字认记录：带大写的推上去之后，在设备上会变成另一条
+    SELECT 7, l.ord, 'uppercase_id', l.op, l.schema_name, l.table_name, l.entity_id, NULL
+    FROM logs AS l
+    JOIN written_tables AS written USING (schema_name, table_name)
+    WHERE l.op = 'INSERT' AND l.entity_id <> pg_catalog.lower(l.entity_id) AND EXISTS (
+      SELECT 1 FROM held_columns AS held WHERE held.table_id = written.id AND held.column_name = 'id' AND held.type_id = 'uuid'::regtype
+    )
+    UNION ALL
+    -- 写不进去的值，日志里也不会有，别的设备永远收不到
+    SELECT 8, 0, 'unknown_column', sent.op, sent.schema_name, sent.table_name, sent.entity_id, sent.column_name
+    FROM sent_columns AS sent
+    JOIN written_tables AS written USING (schema_name, table_name)
+    WHERE written.id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM held_columns AS held WHERE held.table_id = written.id AND held.column_name = sent.column_name
+    )
+    UNION ALL
+    SELECT 9, s.ord, 'unknown_type', s.op, s.schema_name, s.table_name, s.entity_id, NULL
+    FROM sources AS s
+    WHERE COALESCE(s.op, '') NOT IN ('INSERT', 'UPDATE', 'DELETE')
   )
   SELECT * INTO v_violation
   FROM violations
-  ORDER BY rule, ord
+  ORDER BY rule, ord, column_name
   LIMIT 1;
 
   IF v_violation.rule IS NULL THEN
     RETURN;
   END IF;
 
-  RAISE EXCEPTION USING
-    ERRCODE = 'RX002',
-    MESSAGE = pg_catalog.format(
-      'rx: push integrity violation (%s): %I.%I id=%s',
-      v_violation.reason, v_violation.schema_name, v_violation.table_name, v_violation.entity_id
-    ),
-    DETAIL = pg_catalog.jsonb_build_object(
-      'op', v_violation.op, 'schema', v_violation.schema_name, 'table', v_violation.table_name,
-      'entityId', v_violation.entity_id, 'reason', v_violation.reason
-    )::text;
+  v_message := pg_catalog.format(
+    'rx: push integrity violation (%s): %I.%I%s id=%s',
+    v_violation.reason, v_violation.schema_name, v_violation.table_name,
+    '.' || pg_catalog.quote_ident(v_violation.column_name), v_violation.entity_id
+  );
+  v_detail := pg_catalog.jsonb_build_object(
+    'op', v_violation.op, 'schema', v_violation.schema_name, 'table', v_violation.table_name,
+    'entityId', v_violation.entity_id, 'reason', v_violation.reason
+  ) || CASE WHEN v_violation.column_name IS NULL THEN '{}'::jsonb
+    ELSE pg_catalog.jsonb_build_object('column', v_violation.column_name) END;
+  v_hint := CASE v_violation.reason
+    WHEN 'unregistered_table' THEN 'run the upgrade script generated from your entities: it registers the table for sync'
+    WHEN 'unknown_column' THEN 'run the upgrade script generated from your entities: it adds the column; or stop sending it'
+    WHEN 'entity_mismatch' THEN 'the table is registered as another entity, check its rx_enable_sync_for_table registration'
+    WHEN 'uppercase_id' THEN 'uuid ids are stored in lower case: delete the record on the device and create it again'
+  END;
+  -- HINT 不能是 NULL，没有的就不带
+  IF v_hint IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'RX002', MESSAGE = v_message, DETAIL = v_detail;
+  END IF;
+  RAISE EXCEPTION USING ERRCODE = 'RX002', MESSAGE = v_message, DETAIL = v_detail, HINT = v_hint;
 END;
 $$;
 
@@ -778,299 +874,570 @@ BEGIN
 END;
 $$;
 
+-- 推送的日志改由 rx_finish_push 写（US-250），原来的写入口去掉
+DROP FUNCTION IF EXISTS public.rx_insert_changes(jsonb);
+
+-- ============================================
+-- 推送的回执与收尾（US-250）
+-- ============================================
+-- 源变更的指纹：设备上的编号之外，再认是哪条记录、哪个分支、什么时候改的，重发时都不变。
+-- 时间按毫秒取，跟 rx_change 里存的一致，升级时才能从旧日志补出同样的回执。
+-- 事务号与类型不算：应用中途升级到 0.0.31 重发时会多出事务号，旧日志里记的类型也不一定和当初推的一样。
+CREATE OR REPLACE FUNCTION public.rx_change_fingerprint(
+  p_namespace text, p_entity text, p_entity_id text, p_branch_id text, p_created_at timestamptz
+)
+RETURNS uuid
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT pg_catalog.md5(pg_catalog.jsonb_build_array(
+    p_namespace, p_entity, p_entity_id, COALESCE(p_branch_id, 'main'),
+    pg_catalog.round(EXTRACT(EPOCH FROM p_created_at) * 1000)
+  )::text)::uuid
+$$;
+
+-- 一条源变更的指纹。手写载荷没带编辑时间的，客户端编号、类型、内容都一样才算同一条；
+-- 连客户端编号也没有的没有指纹：认不出是不是重推，每次都照写，不留回执
+CREATE OR REPLACE FUNCTION public.rx_change_fingerprint(p_change jsonb)
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT CASE
+    WHEN p_change->>'createdAt' IS NOT NULL THEN public.rx_change_fingerprint(
+      p_change->>'namespace', p_change->>'entity', p_change->>'entityId', p_change->>'branchId', (p_change->>'createdAt')::timestamptz
+    )
+    WHEN p_change->>'clientId' IS NOT NULL THEN pg_catalog.md5(pg_catalog.jsonb_build_array(
+      p_change->'namespace', p_change->'entity', p_change->'entityId', COALESCE(p_change->>'branchId', 'main'),
+      p_change->'clientId', p_change->'type', p_change->'patch'
+    )::text)::uuid
+  END
+$$;
+
+-- 推送记在谁名下：登录账号；没有账号的服务端角色记角色名
+CREATE OR REPLACE FUNCTION public.rx_push_owner()
+RETURNS text
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE(auth.uid()::text, 'role:' || COALESCE(auth.role(), session_user::text))
+$$;
+
 /**
- * rx_insert_changes - 写 rx_change 的唯一入口（US-218 阶段 C，内部函数）
+ * rx_known_changes - 这批源变更里哪些已经推过（US-250，由 rx_mutations 调用）
  *
- * SECURITY DEFINER：生产权限脚本撤销了客户端对 rx_change 的写权限，日志只能经由本函数落库。
- * 只接受 rx_mutations 的调用：调用前它把事务级设置 rx.insert_changes 置为 'on'，本函数入口校验后立刻消费；
- * 客户端直接调用时设置不是 'on'，抛 42501（PostgREST 不暴露 pg_catalog.set_config，客户端无法预置）。
- * 写入按 ("clientId", "localId") 去重（ON CONFLICT DO NOTHING），重放不重复落库。
+ * SECURITY DEFINER：回执表对客户端不开放。只看调用者自己名下的回执，以及升级时从旧日志补的、查不到归谁的那些。
+ * 先按（账号，客户端编号）拿事务级锁：同一台设备重推时等仍在跑的上一次结束，不会两份同时往下写。重推的那批不一定一样
+ * （设备在这中间可能又改过），所以不按内容认。日志表先锁上（不挡别的推送）：清空它的人也是先锁它、再清回执，次序反了会死锁。
  *
- * @param p_changes 待写的 AiaoRxChange 记录（已由 rx_mutations 规范化并按原顺序筛好）
- * @returns {changes: 新写条数, max_change_id, change_id_mapping: [{localId, remoteId}]}
+ * @param p_changes 源变更（按推送顺序）
+ * @returns {"<序号>": 日志号}，序号从 1 起
  */
-CREATE OR REPLACE FUNCTION public.rx_insert_changes(p_changes jsonb)
+CREATE OR REPLACE FUNCTION public.rx_known_changes(p_changes jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-  changes_count int := 0;
-  max_change_id bigint := NULL;
-  mapped_max_change_id bigint := NULL;
-  change_id_mapping jsonb := '[]'::jsonb;
-  normalized_changes jsonb := '[]'::jsonb;
-  v_change jsonb;
-  v_table_name text;
-  v_bucket_column text;
-  v_bucket text;
-  v_row_bucket text;
-  v_old_bucket text;
-  v_move_key text;
-  v_moved jsonb := '{}'::jsonb;
-  v_id_type text;
-  v_is_main boolean;
-  v_entity_id text;
-  v_branch_id text;
-  v_inserted jsonb;
+  v_owner text := public.rx_push_owner();
+  v_known jsonb;
 BEGIN
-  IF pg_catalog.current_setting('rx.insert_changes', true) IS DISTINCT FROM 'on' THEN
+  LOCK TABLE public.rx_change IN ACCESS SHARE MODE;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_push:' || v_owner), client.lock)
+  FROM (
+    SELECT DISTINCT pg_catalog.hashtext(COALESCE(change->>'clientId', '')) AS lock
+    FROM pg_catalog.jsonb_array_elements(p_changes) AS source(change)
+    ORDER BY 1
+  ) AS client;
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(source.ord, receipt."changeId"), '{}'::jsonb)
+  INTO v_known
+  FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS source(change, ord)
+  JOIN public.rx_push_receipt AS receipt
+    ON receipt."ownerId" IN (v_owner, '')
+   AND receipt."localId" = (source.change->>'localId')::integer
+   AND receipt.fingerprint = public.rx_change_fingerprint(source.change);
+  RETURN v_known;
+END;
+$$;
+
+/**
+ * rx_unsent_groups - 同一条记录的修改里，有的上次已经收过（设备没等到答复）、有的没收过：只留没收过的那几列（US-250，内部函数）
+ *
+ * 设备重推时给的是合并好的整份修改，照写就把别人在这中间改过的列盖回旧值。
+ * 上次已经收过它的新建、这次只剩修改的，按修改写：记录后来被别人删了，就报「已经不在」，不会重新建出来。
+ *
+ * @param p_groups rx_mutations 固化的组 [{schema, table, op, items}]
+ * @param p_changes 源变更（按推送顺序）
+ * @param p_known rx_known_changes 的结果
+ * @returns 同样形状的组，仍按新建、修改、删除的先后
+ */
+CREATE OR REPLACE FUNCTION public.rx_unsent_groups(p_groups jsonb, p_changes jsonb, p_known jsonb)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+  WITH source AS (
+    SELECT pg_catalog.jsonb_build_array(COALESCE(change.value->>'schema', 'public'), change.value->>'table', change.value->>'entityId')::text AS key,
+           p_known ? change.ord::text AS known, change.value->>'type' = 'INSERT' AS created,
+           CASE pg_catalog.jsonb_typeof(change.value->'patch') WHEN 'object' THEN change.value->'patch' ELSE '{}' END AS patch
+    FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS change(value, ord)
+    WHERE COALESCE(change.value->>'branchId', 'main') = 'main'
+  ), partly AS (
+    SELECT key, (
+             SELECT pg_catalog.jsonb_object_agg(part.key, true)
+             FROM pg_catalog.unnest(pg_catalog.array_agg(source.patch) FILTER (WHERE NOT known)) AS fresh(patch)
+             CROSS JOIN LATERAL pg_catalog.jsonb_object_keys(fresh.patch) AS part(key)
+           ) AS columns
+    FROM source
+    GROUP BY key
+    HAVING pg_catalog.bool_or(known) AND NOT pg_catalog.bool_and(known)
+       AND NOT COALESCE(pg_catalog.bool_or(created) FILTER (WHERE NOT known), false)
+  )
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+    pg_catalog.jsonb_build_object('schema', shaped.schema, 'table', shaped.table, 'op', shaped.op, 'items', shaped.items)
+    ORDER BY CASE shaped.op WHEN 'INSERT' THEN 1 WHEN 'UPDATE' THEN 2 ELSE 3 END, shaped.ord
+  ), '[]'::jsonb)
+  FROM (
+    SELECT grp.ord, grp.value->>'schema' AS schema, grp.value->>'table' AS table,
+           CASE WHEN partly.key IS NULL THEN grp.value->>'op' ELSE 'UPDATE' END AS op,
+           pg_catalog.jsonb_agg(CASE WHEN partly.key IS NULL THEN item.value ELSE (
+             SELECT pg_catalog.jsonb_object_agg(part.key, part.value) FROM pg_catalog.jsonb_each(item.value) AS part
+             WHERE part.key IN ('id', 'updatedAt', 'updatedBy') OR partly.columns ? part.key
+           ) END ORDER BY item.ord) AS items
+    FROM pg_catalog.jsonb_array_elements(p_groups) WITH ORDINALITY AS grp(value, ord)
+    CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(grp.value->'items') WITH ORDINALITY AS item(value, ord)
+    LEFT JOIN partly ON grp.value->>'op' <> 'DELETE'
+      AND partly.key = pg_catalog.jsonb_build_array(grp.value->>'schema', grp.value->>'table', item.value->>'id')::text
+    GROUP BY 1, 2, 3, 4
+  ) AS shaped
+$$;
+
+/**
+ * rx_push_requests - 把推送要写的行整理成一张表（US-250，内部函数，只由 rx_finish_push 调用）
+ *
+ * 编号按 id 列的类型跟行变化里的编号比，不比文本（大写的 UUID、写成 1 的 1.00）；没有行变化的按类型读一遍再转回文本。
+ *
+ * @param p_groups rx_mutations 固化的组
+ * @param p_entities 每个实体的最终状态
+ * @returns [{key, tableId, entityId, op, values, status, removed}]；被拒的只留删除：它可能随后被同批的父行级联删掉，那时 removed 为真
+ */
+CREATE OR REPLACE FUNCTION public.rx_push_requests(p_groups jsonb, p_entities jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET enable_nestloop = off -- 收集表没有统计信息，规划器会当它只有一行，选成两两相比
+AS $$
+DECLARE
+  v_group record;
+  v_relation regclass;
+  v_rows jsonb;
+  v_result jsonb := '[]'::jsonb;
+BEGIN
+  FOR v_group IN
+    SELECT value->>'schema' AS schema_name, value->>'table' AS table_name, value->>'op' AS op, value->'items' AS items
+    FROM pg_catalog.jsonb_array_elements(p_groups)
+  LOOP
+    v_relation := pg_catalog.format('%I.%I', v_group.schema_name, v_group.table_name)::regclass;
+    EXECUTE pg_catalog.format($query$
+      SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'key', request.key, 'tableId', $2, 'entityId', COALESCE(moved."entityId", pg_catalog.to_jsonb(request.id::%1$s) #>> '{}'),
+        'op', $3, 'values', request.item, 'status', $6->request.key->>'status', 'removed', moved.removed
+      )), '[]'::jsonb)
+      FROM (
+        SELECT CASE WHEN $3 <> 'DELETE' THEN value END AS item, shaped.id, pg_catalog.jsonb_build_array($4, $5, shaped.id)::text AS key
+        FROM pg_catalog.jsonb_array_elements($1)
+        CROSS JOIN LATERAL (SELECT CASE WHEN $3 = 'DELETE' THEN value #>> '{}' ELSE value->>'id' END AS id) AS shaped
+      ) AS request
+      LEFT JOIN (
+        SELECT "entityId", "entityId"::%1$s AS id, pg_catalog.bool_or("afterData" IS NULL) AS removed
+        FROM public.rx_change_pending WHERE "txId" = pg_catalog.pg_current_xact_id() AND "tableId" = $2
+        GROUP BY "entityId"
+      ) AS moved ON moved.id = request.id::%1$s
+      WHERE $3 = 'DELETE' OR $6->request.key->>'status' = 'applied'
+    $query$, (
+      SELECT pg_catalog.format_type(atttypid, atttypmod) FROM pg_catalog.pg_attribute
+      WHERE attrelid = v_relation AND attname = 'id' AND NOT attisdropped
+    ))
+    INTO v_rows
+    USING v_group.items, COALESCE(pg_catalog.pg_partition_root(v_relation), v_relation)::oid, v_group.op,
+          v_group.schema_name, v_group.table_name, p_entities;
+    v_result := v_result || v_rows;
+  END LOOP;
+  RETURN v_result;
+END;
+$$;
+
+/**
+ * rx_finish_push - 推送收尾：写日志与历史，给每条源变更一个回执（US-250，内部函数）
+ *
+ * SECURITY DEFINER：生产权限脚本撤销了客户端对日志表的写权限，回执表与收集表对客户端也不开放。
+ * 只接受 rx_mutations 的调用：调用前它把事务级设置 rx.finish_push 置为 'on'，本函数入口校验后立刻消费；
+ * 客户端直接调用时设置不是 'on'，抛 42501（PostgREST 不暴露 pg_catalog.set_config，客户端无法预置）。
+ *
+ * 日志内容全部取自收集到的行变化；载荷只用来说明编号、事务号、编辑时间与这次想改哪些列。
+ *
+ * @param p_changes 源变更（按推送顺序；非 main 的已补上前后快照）
+ * @param p_known rx_known_changes 的结果
+ * @param p_groups rx_mutations 固化的组
+ * @param p_entities 每个实体的最终状态
+ * @param p_receipts 客户端要不要逐实体回执：要，没留下来的写入就报被拒；不要，照样算推过
+ * @returns {changes: 新写的日志条数, max_change_id, change_id_mapping: [{localId, remoteId}],
+ *   removed: [随同批父行一起删掉的那些被拒删除的键], dropped: [没留下来的写入的键]}
+ */
+CREATE OR REPLACE FUNCTION public.rx_finish_push(
+  p_changes jsonb, p_known jsonb, p_groups jsonb, p_entities jsonb, p_receipts boolean
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET enable_nestloop = off -- 收集表没有统计信息，规划器会当它只有一行，选成两两相比
+AS $$
+DECLARE
+  v_owner text := public.rx_push_owner();
+  v_clients text[];
+  v_sources jsonb;
+  v_requests jsonb;
+  v_branch jsonb;
+  v_push jsonb;
+  v_dropped jsonb;
+  v_logs jsonb;
+  v_result jsonb;
+BEGIN
+  IF pg_catalog.current_setting('rx.finish_push', true) IS DISTINCT FROM 'on' THEN
     RAISE EXCEPTION USING
       ERRCODE = 'insufficient_privilege',
-      MESSAGE = 'rx: rx_insert_changes may only be called by rx_mutations';
+      MESSAGE = 'rx: rx_finish_push may only be called by rx_mutations';
   END IF;
-  -- 消费守卫：一次授权只够一次调用
-  PERFORM pg_catalog.set_config('rx.insert_changes', '', true);
+  PERFORM pg_catalog.set_config('rx.finish_push', '', true);
 
-  -- 非 main 日志只能写进调用者拥有的分支，第一次写入即认领（US-225）。非 main 推送不做业务写，
-  -- 不经过任何业务表的 RLS，这里是它唯一的授权点。按分支 id 排序认领，并发推送多个分支时加锁顺序一致
+  v_requests := public.rx_push_requests(p_groups, p_entities);
+
+  -- 客户端编号按账号分开记：编号归第一个用它推送的账号，日志里只写推送账号自己名下的。
+  -- 只记写成了的，删除被拒、却随父行一起没了的也算：全部被拒的推送什么都不留下，反复推也撑不大这张表
+  INSERT INTO public.rx_push_client ("clientId", "ownerId")
+  SELECT DISTINCT source.change->>'clientId', v_owner
+  FROM (
+    SELECT change, pg_catalog.jsonb_build_array(COALESCE(change->>'schema', 'public'), change->>'table', change->>'entityId')::text AS key
+    FROM pg_catalog.jsonb_array_elements(p_changes) AS element(change)
+  ) AS source
+  WHERE source.change->>'clientId' IS NOT NULL AND (
+    COALESCE(source.change->>'branchId', 'main') <> 'main' OR p_entities->source.key->>'status' = 'applied'
+    OR source.key IN (SELECT value->>'key' FROM pg_catalog.jsonb_array_elements(v_requests) WHERE (value->>'removed')::boolean)
+  )
+  ORDER BY 1
+  ON CONFLICT ("clientId") DO NOTHING;
+  v_clients := ARRAY(
+    SELECT "clientId" FROM public.rx_push_client
+    WHERE "ownerId" = v_owner AND "clientId" = ANY(ARRAY(
+      SELECT DISTINCT change->>'clientId' FROM pg_catalog.jsonb_array_elements(p_changes) AS source(change)
+    ))
+  );
+
+  -- 还没推过的源变更
+  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    'ord', source.ord, 'main', COALESCE(source.change->>'branchId', 'main') = 'main',
+    'key', pg_catalog.jsonb_build_array(COALESCE(source.change->>'schema', 'public'), source.change->>'table', source.change->>'entityId')::text,
+    'type', source.change->'type', 'entityId', source.change->'entityId',
+    'clientId', CASE WHEN source.change->>'clientId' = ANY(v_clients) THEN source.change->>'clientId' END,
+    'localId', source.change->'localId', 'transactionId', source.change->'transactionId', 'createdAt', source.change->'createdAt',
+    'fingerprint', public.rx_change_fingerprint(source.change)
+  ) ORDER BY source.ord), '[]'::jsonb)
+  INTO v_sources
+  FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS source(change, ord)
+  WHERE NOT p_known ? source.ord::text;
+
+  v_branch := public.rx_insert_branch_changes(p_changes, v_sources);
+
+  -- 每个实体带上它的编辑时间、事务号、最早那条源变更的编号、每一列最后一次改的时间，
+  -- 与推送方改之前看到的值（每列取最早的一次）
+  SELECT COALESCE(pg_catalog.jsonb_agg(request.value || pg_catalog.jsonb_build_object(
+      'clientId', source."clientId", 'localId', source."localId", 'transactionId', source."transactionId", 'createdAt', source."createdAt",
+      'times', edited.times, 'believed', CASE WHEN source.first_type <> 'INSERT' THEN COALESCE(seen.data, '{}'::jsonb) END,
+      -- 设备改它的次序：新建的取新建那一步（指着它的都在后面），别的取最后一步（要用的都齐了）
+      'place', CASE WHEN source.first_type = 'INSERT' THEN source.first_ord ELSE source.last_ord END
+    )), '[]'::jsonb),
+    pg_catalog.jsonb_build_object(
+      -- 数据库顺带新增的行：编辑时间取这批里最晚的。顺带改的行，事务号只在整批同属一个事务时写（US-226）
+      'createdAt', pg_catalog.max(source."createdAt"),
+      'transactionId', CASE WHEN pg_catalog.bool_and(source.single) AND pg_catalog.count(DISTINCT source."transactionId") = 1
+        THEN pg_catalog.min(source."transactionId") END
+    )
+  INTO v_requests, v_push
+  FROM pg_catalog.jsonb_array_elements(v_requests) AS request(value)
+  JOIN (
+    SELECT key, (pg_catalog.array_agg("clientId" ORDER BY "localId"))[1] AS "clientId", pg_catalog.min("localId") AS "localId",
+           pg_catalog.max("createdAt") AS "createdAt", (pg_catalog.array_agg("transactionId" ORDER BY ord DESC))[1] AS "transactionId",
+           pg_catalog.count(*) = pg_catalog.count("transactionId") AND pg_catalog.count(DISTINCT "transactionId") = 1 AS single,
+           (pg_catalog.array_agg(type ORDER BY ord))[1] AS first_type, pg_catalog.min(ord) AS first_ord, pg_catalog.max(ord) AS last_ord
+    FROM pg_catalog.jsonb_to_recordset(v_sources) AS source(
+      ord integer, main boolean, key text, type text, "clientId" text, "localId" integer, "transactionId" text, "createdAt" timestamptz
+    )
+    WHERE main
+    GROUP BY key
+  ) AS source ON source.key = request.value->>'key'
+  LEFT JOIN (
+    SELECT source.key, pg_catalog.jsonb_object_agg(old.key, old.value ORDER BY source.ord DESC) AS data
+    FROM pg_catalog.jsonb_to_recordset(v_sources) AS source(ord integer, main boolean, key text)
+    JOIN pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS change(value, ord) ON change.ord = source.ord
+    CROSS JOIN LATERAL pg_catalog.jsonb_each(
+      CASE WHEN pg_catalog.jsonb_typeof(change.value->'inversePatch') = 'object' THEN change.value->'inversePatch' END
+    ) AS old
+    WHERE source.main
+    GROUP BY source.key
+  ) AS seen ON seen.key = request.value->>'key'
+  LEFT JOIN (
+    -- 只改过一次的不用列：每一列都是那一次改的
+    SELECT part.key, pg_catalog.jsonb_object_agg(part.name, public.rx_edit_time(part.at)) AS times
+    FROM (
+      SELECT source.key, changed.name, pg_catalog.max(COALESCE(source."createdAt", pg_catalog.now())) AS at
+      FROM (
+        SELECT ord, key, "createdAt", pg_catalog.count(*) OVER (PARTITION BY key) AS steps
+        FROM pg_catalog.jsonb_to_recordset(v_sources) AS recorded(ord integer, main boolean, key text, "createdAt" timestamptz)
+        WHERE main
+      ) AS source
+      JOIN pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS change(value, ord) ON change.ord = source.ord
+      CROSS JOIN LATERAL pg_catalog.jsonb_object_keys(
+        CASE WHEN pg_catalog.jsonb_typeof(change.value->'patch') = 'object' THEN change.value->'patch' END
+      ) AS changed(name)
+      WHERE source.steps > 1
+      GROUP BY source.key, changed.name
+    ) AS part
+    GROUP BY part.key
+  ) AS edited ON edited.key = request.value->>'key';
+
+  PERFORM public.rx_merge_pending_changes();
+  v_dropped := public.rx_compare_pushed_rows(v_requests);
+  v_dropped := CASE WHEN p_receipts THEN v_dropped ELSE '[]'::jsonb END;
+  v_logs := public.rx_write_changes(v_push);
+
+  WITH request AS (
+    SELECT * FROM pg_catalog.jsonb_to_recordset(v_requests) AS r(key text, "tableId" oid, "entityId" text, status text)
+  ), log AS (
+    SELECT * FROM pg_catalog.jsonb_to_recordset(v_logs) AS l("tableId" oid, "entityId" text, type text, "changeId" integer)
+  ), settled AS (
+    -- 写成了却没有日志的（没有实际变化）合用一个空号：不借别人那条日志的号，否则推送的设备会把它当成自己推过的跳过。
+    -- 被拒的删除只有真的随父行没了才算成功
+    SELECT request.key, request.status <> 'applied' AS removed,
+           COALESCE(log."changeId", (SELECT pg_catalog.nextval('public.rx_change_id_seq')::integer)) AS "changeId"
+    FROM request
+    LEFT JOIN log ON log."tableId"::text || ':' || log."entityId" = request."tableId"::text || ':' || request."entityId"
+    WHERE (request.status = 'applied' OR log.type = 'DELETE') AND NOT v_dropped ? request.key
+  ), acknowledged AS (
+    SELECT source.ord, CASE WHEN source.main THEN source.key END AS key, source."localId", source.fingerprint, source.type, source."entityId",
+           COALESCE(settled."changeId", (v_branch->>source.ord::text)::integer) AS "changeId"
+    FROM pg_catalog.jsonb_to_recordset(v_sources) AS source(
+      ord integer, main boolean, key text, "localId" integer, fingerprint uuid, type text, "entityId" text
+    )
+    LEFT JOIN settled ON source.main AND settled.key = source.key
+    WHERE source."localId" IS NOT NULL
+  ), receipts AS (
+    INSERT INTO public.rx_push_receipt ("ownerId", "localId", fingerprint, "changeId", type, "entityId")
+    SELECT v_owner, "localId", fingerprint, "changeId", type, "entityId" FROM acknowledged
+    WHERE "changeId" IS NOT NULL AND fingerprint IS NOT NULL
+    ON CONFLICT ("ownerId", "localId", fingerprint) DO NOTHING
+  ), mapping AS (
+    SELECT ord, "localId", "changeId" FROM acknowledged WHERE "changeId" IS NOT NULL
+    UNION ALL
+    SELECT source.ord, (source.change->>'localId')::integer, (p_known->>source.ord::text)::integer
+    FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS source(change, ord)
+    WHERE p_known ? source.ord::text
+      -- 客户端按记录处理答复，一条记录要么全算推过、要么全算被拒：没推过的那部分被拒，推过的也不列
+      AND NOT (COALESCE(source.change->>'branchId', 'main') = 'main' AND EXISTS (
+        SELECT 1 FROM acknowledged AS rest
+        WHERE rest."changeId" IS NULL AND rest.key = pg_catalog.jsonb_build_array(
+          COALESCE(source.change->>'schema', 'public'), source.change->>'table', source.change->>'entityId'
+        )::text
+      ))
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'changes', pg_catalog.jsonb_array_length(v_logs) + (SELECT pg_catalog.count(*) FROM pg_catalog.jsonb_object_keys(v_branch)),
+    'max_change_id', GREATEST((SELECT pg_catalog.max("changeId") FROM mapping), (SELECT pg_catalog.max("changeId") FROM log)),
+    'change_id_mapping', COALESCE((
+      SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('localId', "localId", 'remoteId', "changeId") ORDER BY ord) FROM mapping
+    ), '[]'::jsonb),
+    'removed', COALESCE((SELECT pg_catalog.jsonb_agg(key) FROM settled WHERE removed), '[]'::jsonb), 'dropped', v_dropped
+  )
+  INTO v_result;
+  RETURN v_result;
+END;
+$$;
+
+/**
+ * rx_branch_snapshots - 给非 main 的源变更补上前后快照（以调用者身份读业务行），main 的原样返回（内部函数，由 rx_mutations 调用）
+ *
+ * 分支推送没有业务写，快照由调用者看得到的行加上它自己给的内容拼出来（US-218）。必须是 SECURITY INVOKER：
+ * 以属主身份读，调用者看不见的行在不在、在谁的区，会从报错里漏出来。
+ *
+ * @param p_changes 源变更（按推送顺序）
+ * @returns 同样的数组，非 main 的多出 beforeData 与 afterData
+ */
+CREATE OR REPLACE FUNCTION public.rx_branch_snapshots(p_changes jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_change jsonb;
+  v_result jsonb[] := '{}';
+  v_states jsonb := '{}'::jsonb;
+  v_repeated jsonb;
+  v_key text;
+  v_before jsonb;
+  v_after jsonb;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.jsonb_array_elements(p_changes) AS source(change) WHERE COALESCE(change->>'branchId', 'main') <> 'main'
+  ) THEN
+    RETURN p_changes;
+  END IF;
+  -- 只有改过不止一次的记录才要记住上一步的样子：全记的话，每一条都要重写整个对象，条数一多就慢得不成比例
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(key, true), '{}'::jsonb) INTO v_repeated
+  FROM (
+    SELECT pg_catalog.jsonb_build_array(change->>'namespace', change->>'entity', change->>'entityId')::text AS key
+    FROM pg_catalog.jsonb_array_elements(p_changes) AS source(change)
+    GROUP BY 1
+    HAVING pg_catalog.count(*) > 1
+  ) AS counted;
+
+  FOR v_change IN SELECT value FROM pg_catalog.jsonb_array_elements(p_changes)
+  LOOP
+    IF COALESCE(v_change->>'branchId', 'main') <> 'main' THEN
+      v_key := pg_catalog.jsonb_build_array(v_change->>'namespace', v_change->>'entity', v_change->>'entityId')::text;
+      v_before := NULL;
+      IF v_states ? v_key THEN
+        v_before := NULLIF(v_states->v_key, 'null'::jsonb);
+      ELSIF v_change->>'table' IS NOT NULL THEN
+        EXECUTE pg_catalog.format(
+          'SELECT pg_catalog.to_jsonb(source.*) FROM %I.%I AS source WHERE source.id::text = $1 LIMIT 1',
+          COALESCE(v_change->>'schema', 'public'), v_change->>'table'
+        ) INTO v_before USING v_change->>'entityId';
+      END IF;
+      CASE v_change->>'type'
+        WHEN 'INSERT' THEN
+          v_after := COALESCE(NULLIF(v_change->'patch', 'null'::jsonb), '{}'::jsonb);
+        WHEN 'UPDATE' THEN
+          v_before := COALESCE(v_before, NULLIF(v_change->'inversePatch', 'null'::jsonb));
+          v_after := COALESCE(v_before, '{}'::jsonb) || COALESCE(NULLIF(v_change->'patch', 'null'::jsonb), '{}'::jsonb);
+        WHEN 'DELETE' THEN
+          v_before := COALESCE(v_before, NULLIF(v_change->'inversePatch', 'null'::jsonb));
+          v_after := NULL;
+        ELSE
+          RAISE EXCEPTION 'Unsupported rx change type: %', v_change->>'type';
+      END CASE;
+      IF v_repeated ? v_key THEN
+        v_states := v_states || pg_catalog.jsonb_build_object(v_key, v_after);
+      END IF;
+      v_change := v_change || pg_catalog.jsonb_build_object('beforeData', v_before, 'afterData', v_after);
+    END IF;
+    v_result := v_result || v_change;
+  END LOOP;
+  RETURN pg_catalog.to_jsonb(v_result);
+END;
+$$;
+
+/**
+ * rx_insert_branch_changes - 写非 main 分支的日志（US-250，内部函数，只由 rx_finish_push 调用）
+ *
+ * 分支推送没有业务写，不经过业务表的 RLS，日志内容就是推送方给的；授权看两样：分支归调用者所有
+ * （第一次写入即认领，US-225），分区是调用者自己可读的。
+ *
+ * @param p_changes 源变更，分支的那些已由 rx_branch_snapshots 补上以调用者身份读到的前后快照
+ * @param p_sources rx_finish_push 整理的、还没推过的源变更
+ * @returns {"<序号>": 日志号}
+ */
+CREATE OR REPLACE FUNCTION public.rx_insert_branch_changes(p_changes jsonb, p_sources jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_branch_id text;
+  v_row record;
+  v_buckets text[];
+  v_result jsonb;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(p_sources) AS source(value) WHERE NOT (value->>'main')::boolean) THEN
+    RETURN '{}'::jsonb;
+  END IF;
+
+  -- 按分支 id 排序认领，并发推送多个分支时加锁顺序一致
   FOR v_branch_id IN
-    SELECT DISTINCT c->>'branchId'
-    FROM pg_catalog.jsonb_array_elements(p_changes) AS changes(c)
-    WHERE COALESCE(c->>'branchId', 'main') <> 'main'
+    SELECT DISTINCT change->>'branchId'
+    FROM pg_catalog.jsonb_array_elements(p_changes) AS source(change)
+    WHERE COALESCE(change->>'branchId', 'main') <> 'main'
     ORDER BY 1
   LOOP
     PERFORM public.rx_claim_branch(v_branch_id);
   END LOOP;
 
-  -- 分区日志的 bucket 只认服务端状态，载荷里的 bucket 字段一律不认，未分区实体的日志也不带 bucket。
-  -- main 的业务写已经在调用方事务中完成，SECURITY DEFINER 读得到最终行；行已不在时用 rx_mutations
-  -- 固化的前后快照（前快照是业务写之前读的行，显式删除的换成了触发器捕获的实际 OLD）。
-  -- 非 main 推送不做业务写、不经过业务表的 RLS：不以 definer 回读业务行（否则调用者看不见的行在不在、
-  -- 在谁的区，会从报错里漏出来），只用 rx_mutations 以调用者身份读到的前快照或客户端补的 inversePatch，
-  -- bucket 还必须是调用者自己可读的分区，否则谁都能往别人的分区频道发通知、抬别人的水位。
-  -- entityId 必须能转成业务表 id 列的类型：按区拉取按这个类型找当前行。main 的业务写已经按它转过，
-  -- 这里统一校验一次，转不了就整批拒绝（22P02）。
-  -- 业务表按 namespace 定位：登记时 namespace 就是 schema（rx_enable_sync_for_table），载荷的 schema 字段已被 rx_mutations 去掉。
-  -- 换区与触发器同口径：main 的业务写把行从 A 区挪到 B 区时，A 区先记一条不带内容的移除、本条记成 B 区的写入，
-  -- 否则只能读 A 区的客户端永远不知道这一行已经离开。换区前的区取前快照；同一实体同批多次写入只补一条移除。
-  -- 变更历史（US-229）：main 上落库的每条源日志记一条完整快照的历史，来源取 rxHistorySource（rx_mutations
-  -- 给被级联删除的子行标 cascade，其余为 push）；换区补的那条移除不记。rxHistory / rxHistoryType 是本函数
-  -- 自己打的标，入口一律先摘掉，载荷带进来的不认
-  FOR v_change IN SELECT value FROM pg_catalog.jsonb_array_elements(p_changes)
+  -- 分区取自快照，只认调用者自己可读的。entityId 必须能转成业务表 id 列的类型：按区拉取按这个类型找当前行，
+  -- 转不了就整批拒绝（22P02）
+  v_buckets := public.rx_caller_buckets();
+  FOR v_row IN
+    SELECT source.change, COALESCE(
+             NULLIF(source.change->'afterData'->>entity."bucketColumn", ''), NULLIF(source.change->'beforeData'->>entity."bucketColumn", '')
+           ) AS bucket,
+           (SELECT pg_catalog.format_type(atttypid, atttypmod) FROM pg_catalog.pg_attribute
+            WHERE attrelid = pg_catalog.format('%I.%I', entity.namespace, entity."tableName")::regclass AND attname = 'id' AND NOT attisdropped) AS id_type
+    FROM pg_catalog.jsonb_array_elements(p_changes) AS source(change)
+    JOIN public.rx_sync_entity AS entity
+      ON entity.namespace = source.change->>'namespace' AND entity.entity = source.change->>'entity' AND entity."bucketColumn" IS NOT NULL
+    WHERE COALESCE(source.change->>'branchId', 'main') <> 'main'
   LOOP
-    SELECT "tableName", "bucketColumn"
-    INTO v_table_name, v_bucket_column
-    FROM public.rx_sync_entity
-    WHERE namespace = v_change->>'namespace'
-      AND entity = v_change->>'entity';
-
-    v_change := v_change - 'bucket' - 'rxHistory' - 'rxHistoryType';
-    IF COALESCE(v_change->>'branchId', 'main') = 'main' THEN
-      v_change := v_change || pg_catalog.jsonb_build_object(
-        'rxHistory', COALESCE(v_change->>'rxHistorySource', 'push')
-      );
+    EXECUTE pg_catalog.format('SELECT CAST($1 AS %s)', v_row.id_type) USING v_row.change->>'entityId';
+    IF v_row.bucket IS NULL THEN
+      RAISE EXCEPTION 'rx: bucketed change %.%/% has no bucket', v_row.change->>'namespace', v_row.change->>'entity', v_row.change->>'entityId'
+        USING ERRCODE = 'not_null_violation';
     END IF;
-    IF v_bucket_column IS NOT NULL THEN
-      v_entity_id := v_change->>'entityId';
-      v_row_bucket := NULL;
-      v_is_main := COALESCE(v_change->>'branchId', 'main') = 'main';
-      SELECT pg_catalog.format_type(attribute.atttypid, attribute.atttypmod)
-      INTO v_id_type
-      FROM pg_catalog.pg_attribute AS attribute
-      WHERE attribute.attrelid = pg_catalog.format('%I.%I', v_change->>'namespace', v_table_name)::regclass
-        AND attribute.attname = 'id'
-        AND NOT attribute.attisdropped;
-
-      IF v_is_main AND v_change->>'type' <> 'DELETE' THEN
-        EXECUTE pg_catalog.format(
-          'SELECT NULLIF(%I::text, '''') FROM %I.%I WHERE id = $1::%s LIMIT 1',
-          v_bucket_column,
-          v_change->>'namespace',
-          v_table_name,
-          v_id_type
-        ) INTO v_row_bucket USING v_entity_id;
-      ELSE
-        EXECUTE pg_catalog.format('SELECT CAST($1 AS %s)', v_id_type) USING v_entity_id;
-      END IF;
-
-      v_bucket := COALESCE(
-        v_row_bucket,
-        NULLIF(v_change->'afterData'->>v_bucket_column, ''),
-        NULLIF(v_change->'beforeData'->>v_bucket_column, '')
-      );
-      IF v_bucket IS NULL THEN
-        RAISE EXCEPTION 'rx: bucketed change %.%/% has no bucket',
-          v_change->>'namespace', v_change->>'entity', v_entity_id
-          USING ERRCODE = 'not_null_violation';
-      END IF;
-      IF NOT v_is_main AND NOT (v_bucket = ANY(public.rx_caller_buckets())) THEN
-        RAISE EXCEPTION USING
-          ERRCODE = 'insufficient_privilege',
-          MESSAGE = 'rx: bucket is not authorized for the current caller';
-      END IF;
-      v_change := pg_catalog.jsonb_set(v_change, ARRAY['bucket'], pg_catalog.to_jsonb(v_bucket), true);
-
-      v_old_bucket := NULLIF(v_change->'beforeData'->>v_bucket_column, '');
-      v_move_key := pg_catalog.jsonb_build_array(
-        v_change->>'namespace', v_change->>'entity', v_entity_id, v_old_bucket
-      )::text;
-      IF v_is_main AND v_row_bucket IS NOT NULL AND v_old_bucket IS NOT NULL AND v_old_bucket <> v_row_bucket THEN
-        normalized_changes := normalized_changes || CASE
-          WHEN v_moved ? v_move_key THEN '[]'::jsonb
-          ELSE pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-            'namespace', v_change->>'namespace', 'entity', v_change->>'entity', 'entityId', v_entity_id,
-            'type', 'DELETE', 'branchId', 'main', 'bucket', v_old_bucket, 'transactionId', v_change->'transactionId',
-            'createdAt', v_change->'createdAt', 'updatedAt', v_change->'updatedAt'
-          ))
-        END;
-        v_moved := v_moved || pg_catalog.jsonb_build_object(v_move_key, true);
-        v_change := pg_catalog.jsonb_set(
-          v_change || pg_catalog.jsonb_build_object('rxHistoryType', v_change->'type'), ARRAY['type'], '"INSERT"'::jsonb
-        );
-      END IF;
+    IF NOT v_row.bucket = ANY(v_buckets) THEN
+      RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege', MESSAGE = 'rx: bucket is not authorized for the current caller';
     END IF;
-
-    normalized_changes := normalized_changes || pg_catalog.jsonb_build_array(v_change);
   END LOOP;
 
-  -- 整批一条 INSERT：日志按原顺序拿 id，实时通知按语句分批（rx_change_broadcast 是语句级触发器）。
-  -- transactionId 是客户端事务（US-226），待拉数按它把同一事务的日志算成一条；不是 uuid 整批拒绝（22P02）
-  WITH inserted AS (
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx'), pg_catalog.hashtext('rx_change:append'));
+  WITH numbered AS MATERIALIZED (
+    SELECT pg_catalog.nextval('public.rx_change_id_seq')::integer AS id, ordered.*
+    FROM (
+      SELECT source.ord, source.change, unseen."clientId", entity."bucketColumn" AS bucket_column
+      FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS source(change, ord)
+      JOIN pg_catalog.jsonb_to_recordset(p_sources) AS unseen(ord integer, main boolean, "clientId" text) ON unseen.ord = source.ord AND NOT unseen.main
+      LEFT JOIN public.rx_sync_entity AS entity ON entity.namespace = source.change->>'namespace' AND entity.entity = source.change->>'entity'
+      ORDER BY source.ord
+    ) AS ordered
+  ), logged AS (
     INSERT INTO public.rx_change (
-      namespace, entity, bucket, "entityId", type, patch, "inversePatch",
-      "branchId", "clientId", "localId", "transactionId", "createdAt", "updatedAt",
-      "beforeData", "afterData", "snapshotComplete"
+      id, namespace, entity, bucket, "entityId", type, patch, "inversePatch", "branchId", "clientId", "localId",
+      "transactionId", "createdAt", "beforeData", "afterData", "snapshotComplete"
     )
-    SELECT
-      c->>'namespace',
-      c->>'entity',
-      c->>'bucket',
-      c->>'entityId',
-      c->>'type',
-      CASE WHEN metadata.bucketed THEN NULL ELSE c->'patch' END,
-      CASE WHEN metadata.bucketed THEN NULL ELSE c->'inversePatch' END,
-      COALESCE(c->>'branchId', 'main'),
-      c->>'clientId',
-      (c->>'localId')::integer,
-      (c->>'transactionId')::uuid,
-      COALESCE((c->>'createdAt')::timestamptz, pg_catalog.now()),
-      COALESCE((c->>'updatedAt')::timestamptz, pg_catalog.now()),
-      CASE WHEN metadata.bucketed THEN NULL ELSE c->'beforeData' END,
-      CASE WHEN metadata.bucketed THEN NULL ELSE c->'afterData' END,
-      CASE WHEN metadata.bucketed THEN false ELSE COALESCE((c->>'snapshotComplete')::boolean, false) END
-    FROM pg_catalog.jsonb_array_elements(normalized_changes) WITH ORDINALITY AS changes(c, ordinality)
-    CROSS JOIN LATERAL (
-      SELECT EXISTS (
-        SELECT 1
-        FROM public.rx_sync_entity AS entity
-        WHERE entity.namespace = c->>'namespace'
-          AND entity.entity = c->>'entity'
-          AND entity."bucketColumn" IS NOT NULL
-      ) AS bucketed
-    ) AS metadata
-    ORDER BY ordinality
-    ON CONFLICT ("clientId", "localId")
-      WHERE "clientId" IS NOT NULL AND "localId" IS NOT NULL
-      DO NOTHING
-    RETURNING id, "clientId", "localId", namespace, entity, "entityId", type
-  )
-  SELECT
-    pg_catalog.count(*),
-    pg_catalog.max(id),
-    COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(inserted)), '[]'::jsonb)
-  INTO changes_count, max_change_id, v_inserted
-  FROM inserted;
-
-  -- 历史对上它自己那条日志：客户端的源变更按 ("clientId", "localId")，服务端补的（级联删除）按实体与操作，
-  -- 同键多条按出现顺序配。重放被 ON CONFLICT 跳过的源变更没有日志，也就不记历史
-  INSERT INTO public.rx_change_history (
-    "changeId", namespace, entity, "entityId", bucket, type, patch, "inversePatch",
-    "beforeData", "afterData", actor, role, source, "clientId", "localId", "branchId"
-  )
-  SELECT
-    logged.id,
-    source.c->>'namespace',
-    source.c->>'entity',
-    source.c->>'entityId',
-    source.c->>'bucket',
-    COALESCE(source.c->>'rxHistoryType', source.c->>'type'),
-    -- 规范化后的变更用 JSON null 表示「没有」（新增没有前快照、删除没有后快照），历史里存成 SQL NULL
-    NULLIF(source.c->'patch', 'null'::jsonb),
-    NULLIF(source.c->'inversePatch', 'null'::jsonb),
-    NULLIF(source.c->'beforeData', 'null'::jsonb),
-    NULLIF(source.c->'afterData', 'null'::jsonb),
-    auth.uid(),
-    auth.role(),
-    source.c->>'rxHistory',
-    source.c->>'clientId',
-    (source.c->>'localId')::integer,
-    'main'
-  FROM (
-    SELECT
-      keyed.c,
-      keyed.ordinality,
-      keyed.match_key,
-      pg_catalog.row_number() OVER (PARTITION BY keyed.match_key ORDER BY keyed.ordinality) AS match_rank
+    SELECT id, change->>'namespace', change->>'entity',
+           COALESCE(NULLIF(change->'afterData'->>bucket_column, ''), change->'beforeData'->>bucket_column),
+           change->>'entityId', change->>'type', NULLIF(change->'patch', 'null'::jsonb), NULLIF(change->'inversePatch', 'null'::jsonb),
+           change->>'branchId', CASE WHEN owned THEN "clientId" END, (change->>'localId')::integer,
+           (change->>'transactionId')::uuid,
+           public.rx_edit_time((change->>'createdAt')::timestamptz)::timestamptz,
+           NULLIF(change->'beforeData', 'null'::jsonb), NULLIF(change->'afterData', 'null'::jsonb), false
     FROM (
-      SELECT
-        c,
-        ordinality,
-        CASE
-          WHEN c->>'clientId' IS NOT NULL AND c->>'localId' IS NOT NULL
-            THEN pg_catalog.jsonb_build_array(c->>'clientId', (c->>'localId')::integer)::text
-          ELSE pg_catalog.jsonb_build_array(c->>'namespace', c->>'entity', c->>'entityId', c->>'type')::text
-        END AS match_key
-      FROM pg_catalog.jsonb_array_elements(normalized_changes) WITH ORDINALITY AS changes(c, ordinality)
-    ) AS keyed
-  ) AS source
-  JOIN (
-    SELECT
-      keyed.id,
-      keyed.match_key,
-      pg_catalog.row_number() OVER (PARTITION BY keyed.match_key ORDER BY keyed.id) AS match_rank
-    FROM (
-      SELECT
-        (row->>'id')::integer AS id,
-        CASE
-          WHEN row->>'clientId' IS NOT NULL AND row->>'localId' IS NOT NULL
-            THEN pg_catalog.jsonb_build_array(row->>'clientId', (row->>'localId')::integer)::text
-          ELSE pg_catalog.jsonb_build_array(row->>'namespace', row->>'entity', row->>'entityId', row->>'type')::text
-        END AS match_key
-      FROM pg_catalog.jsonb_array_elements(v_inserted) AS rows(row)
-    ) AS keyed
-  ) AS logged
-    ON logged.match_key = source.match_key AND logged.match_rank = source.match_rank
-  WHERE source.c ? 'rxHistory'
-  ORDER BY source.ordinality;
-
-  WITH requested AS (
-    SELECT
-      c->>'clientId' AS client_id,
-      (c->>'localId')::integer AS local_id,
-      pg_catalog.min(ordinality) AS ordinality
-    FROM pg_catalog.jsonb_array_elements(normalized_changes) WITH ORDINALITY AS changes(c, ordinality)
-    WHERE c->>'clientId' IS NOT NULL AND c->>'localId' IS NOT NULL
-    GROUP BY c->>'clientId', (c->>'localId')::integer
+      -- 撞上已有编号的不写客户端编号，本地序号照写，与 rx_write_changes 相同
+      SELECT numbered.*, NOT EXISTS (
+        SELECT 1 FROM public.rx_change AS earlier
+        WHERE earlier."clientId" = numbered."clientId" AND earlier."localId" = (numbered.change->>'localId')::integer
+      ) AS owned
+      FROM numbered
+    ) AS numbered
+    ORDER BY id
   )
-  SELECT
-    COALESCE(
-      pg_catalog.jsonb_agg(
-        pg_catalog.jsonb_build_object('localId', requested.local_id, 'remoteId', remote.id)
-        ORDER BY requested.ordinality
-      ),
-      '[]'::jsonb
-    ),
-    pg_catalog.max(remote.id)
-  INTO change_id_mapping, mapped_max_change_id
-  FROM requested
-  JOIN public.rx_change AS remote
-    ON remote."clientId" = requested.client_id
-    AND remote."localId" = requested.local_id;
-
-  max_change_id := CASE
-    WHEN max_change_id IS NULL THEN mapped_max_change_id
-    WHEN mapped_max_change_id IS NULL THEN max_change_id
-    WHEN max_change_id > mapped_max_change_id THEN max_change_id
-    ELSE mapped_max_change_id
-  END;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'changes', changes_count,
-    'max_change_id', max_change_id,
-    'change_id_mapping', change_id_mapping
-  );
+  SELECT pg_catalog.jsonb_object_agg(ord, id) INTO v_result FROM numbered;
+  RETURN v_result;
 END;
 $$;
 
@@ -1157,6 +1524,29 @@ END;
 $$;
 
 /**
+ * rx_removed_in_push - 给定的行里，哪些在这次推送里已经被删掉过（内部函数，由 rx_mutations_apply_groups 调用）
+ *
+ * 只看本事务收集到的行变化，编号按文本比。直写没有收集，结果恒为空。
+ *
+ * @param p_table 业务表；分区表取分区根
+ * @param p_ids 待判定的 id（文本形式）
+ * @returns p_ids 中被删掉过的
+ */
+CREATE OR REPLACE FUNCTION public.rx_removed_in_push(p_table regclass, p_ids text[])
+RETURNS text[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT "entityId"::text), '{}')
+  FROM public.rx_change_pending
+  WHERE "txId" = pg_catalog.pg_current_xact_id()
+    AND "tableId" = COALESCE(pg_catalog.pg_partition_root(p_table), p_table)::oid
+    AND "entityId" = ANY(p_ids) AND "afterData" IS NULL
+$$;
+
+/**
  * rx_mutations_apply_groups - rx_mutations 第 3 步：按载荷顺序执行业务写（US-218 阶段 B，US-038 抽出）
  *
  * 只执行 p_ops 里的那几类组，跳过不是 pending 的实体。每组一个子事务，组失败且错误可归类时逐实体重放；p_receipts = false 时
@@ -1165,7 +1555,7 @@ $$;
  *
  * 唯一值换手（改名后或删掉后用旧名新建、接力改名）：占用旧值的写入先于让出旧值的执行，唯一索引逐行检查，会报 23505。
  * 撞上的实体保持 pending、原因记在 waiting 里，由 rx_mutations 等别的写完再跑一遍；引用着它们而报 23503 的一起等，
- * waiting 记它等的那次唯一冲突（chained = true）。等待期间自己那一行被同批的删除级联带走的，再写就丢行或让日志与业务行分叉，
+ * waiting 记它等的那次唯一冲突（chained = true）。等待期间自己那一行被同批的删除级联带走的，再写就丢行，
  * 按它等的唯一冲突整批失败。
  *
  * @param p_groups rx_mutations 固化的组
@@ -1192,20 +1582,21 @@ AS $$
 DECLARE
   v_entities jsonb := p_entities;
   v_phase_group record;
-  v_item jsonb;
+  -- 这一组里这一遍要写的：载荷、实体键与 id 按载荷顺序一一对应
   v_filtered_items jsonb;
-  entity_id text;
-  v_entity_key text;
-  v_entity jsonb;
+  v_keys text[];
+  v_ids text[];
+  v_waited boolean;
+  v_removed text[];
   v_group_result jsonb;
+  v_entity jsonb;
   v_outcome jsonb;
+  v_waiting jsonb;
+  v_settled jsonb[];
   -- 还有实体在等唯一值时，是其中一条撞上的那次冲突；没有时为 NULL
   v_blocked jsonb;
-  v_relation regclass;
   v_lost boolean;
   v_columns text[];
-  v_column text;
-  v_values jsonb;
   v_deferred_values jsonb := '{}'::jsonb;
   v_upserted jsonb := '[]'::jsonb;
   v_updated int := 0;
@@ -1228,36 +1619,38 @@ BEGIN
         COALESCE(p_deferred->(pg_catalog.jsonb_build_array(v_phase_group.schema_name, v_phase_group.table_name)::text), '[]'::jsonb)
       )
     );
-    v_filtered_items := '[]'::jsonb;
-    FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_phase_group.items) AS t(value)
-    LOOP
-      entity_id := CASE WHEN v_phase_group.op = 'DELETE' THEN v_item #>> '{}' ELSE v_item->>'id' END;
-      v_entity_key := pg_catalog.jsonb_build_array(v_phase_group.schema_name, v_phase_group.table_name, entity_id)::text;
-      CONTINUE WHEN v_entities->v_entity_key->>'status' IS DISTINCT FROM 'pending';
-      -- 延迟列：拿掉非空的值（新建即为空、修改即不改），记下来留给补写
-      IF v_phase_group.op != 'DELETE' AND pg_catalog.cardinality(v_columns) > 0 THEN
-        v_values := '{}'::jsonb;
-        FOREACH v_column IN ARRAY v_columns
-        LOOP
-          IF v_item ? v_column AND pg_catalog.jsonb_typeof(v_item->v_column) != 'null' THEN
-            v_values := v_values || pg_catalog.jsonb_build_object(v_column, v_item->v_column);
-            v_item := v_item - v_column;
-          END IF;
-        END LOOP;
-        IF v_values != '{}'::jsonb THEN
-          v_deferred_values := v_deferred_values || pg_catalog.jsonb_build_object(v_entity_key, pg_catalog.jsonb_build_object(
-            'schema', v_phase_group.schema_name, 'table', v_phase_group.table_name, 'entityId', entity_id,
-            'values', COALESCE(v_deferred_values->v_entity_key->'values', '{}'::jsonb) || v_values
-          ));
-        END IF;
-        -- 修改只改了延迟列：拿掉之后只剩 id，这一遍没有可写的，直接留给补写（被拒、已不存在都在补写时判）
-        IF v_phase_group.op = 'UPDATE' AND v_item = pg_catalog.jsonb_build_object('id', v_item->'id') THEN
-          v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_entity_key, 'status'], '"applied"'::jsonb, true);
-          CONTINUE;
-        END IF;
-      END IF;
-      v_filtered_items := v_filtered_items || pg_catalog.jsonb_build_array(v_item);
-    END LOOP;
+    -- 只留还没写的实体，整组一次算完：逐条拼 jsonb，一次推上千条时耗时随条数平方增长。
+    -- 延迟列（US-038）的非空值先拿掉（新建即为空、修改即不改），记下来留给补写；
+    -- 修改只改了延迟列的，拿掉之后只剩 id，这一遍没有可写的，被拒与已不存在都在补写时判
+    SELECT COALESCE(pg_catalog.jsonb_agg(item ORDER BY ord) FILTER (WHERE NOT emptied), '[]'::jsonb),
+           v_deferred_values || COALESCE(pg_catalog.jsonb_object_agg(key, pg_catalog.jsonb_build_object(
+             'schema', v_phase_group.schema_name, 'table', v_phase_group.table_name, 'entityId', id,
+             'values', COALESCE(v_deferred_values->key->'values', '{}'::jsonb) || held
+           )) FILTER (WHERE held IS NOT NULL), '{}'::jsonb),
+           v_entities || COALESCE(pg_catalog.jsonb_object_agg(key, (v_entities->key) || '{"status": "applied"}'::jsonb) FILTER (WHERE emptied), '{}'::jsonb),
+           pg_catalog.array_agg(key ORDER BY ord) FILTER (WHERE NOT emptied),
+           pg_catalog.array_agg(id ORDER BY ord) FILTER (WHERE NOT emptied),
+           COALESCE(pg_catalog.bool_or(v_entities->key ? 'waiting'), false)
+    INTO v_filtered_items, v_deferred_values, v_entities, v_keys, v_ids, v_waited
+    FROM (
+      SELECT named.ord, named.key, named.id, split.held, kept.item,
+             v_phase_group.op = 'UPDATE' AND split.held IS NOT NULL AND kept.item = pg_catalog.jsonb_build_object('id', named.value->'id') AS emptied
+      FROM (
+        SELECT source.ord, source.value, shaped.id,
+               pg_catalog.jsonb_build_array(v_phase_group.schema_name, v_phase_group.table_name, shaped.id)::text AS key
+        FROM pg_catalog.jsonb_array_elements(v_phase_group.items) WITH ORDINALITY AS source(value, ord)
+        CROSS JOIN LATERAL (
+          SELECT CASE WHEN v_phase_group.op = 'DELETE' THEN source.value #>> '{}' ELSE source.value->>'id' END AS id
+        ) AS shaped
+      ) AS named
+      CROSS JOIN LATERAL (
+        SELECT pg_catalog.jsonb_object_agg(name, named.value->name) AS held, pg_catalog.array_agg(name) AS names
+        FROM pg_catalog.unnest(v_columns) AS col(name)
+        WHERE v_phase_group.op <> 'DELETE' AND pg_catalog.jsonb_typeof(named.value->name) <> 'null'
+      ) AS split
+      CROSS JOIN LATERAL (SELECT CASE WHEN split.held IS NULL THEN named.value ELSE named.value - split.names END AS item) AS kept
+      WHERE v_entities->named.key->>'status' = 'pending'
+    ) AS pending;
 
     CONTINUE WHEN pg_catalog.jsonb_array_length(v_filtered_items) = 0;
 
@@ -1280,46 +1673,44 @@ BEGIN
       );
     END IF;
 
-    -- 每个实体的结果合并回 v_entities（保留已有的 localIds 等字段）
-    FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_filtered_items) AS t(value)
+    -- 逐个定结果，攒进数组，整组一次合并回 v_entities（保留已有的 localIds 等字段）。
+    -- 整组一次写成、也没有谁等过的，不用逐个看：都写成了
+    v_settled := '{}';
+    v_removed := CASE WHEN v_waited AND v_phase_group.op != 'DELETE' THEN public.rx_removed_in_push(
+      pg_catalog.format('%I.%I', v_phase_group.schema_name, v_phase_group.table_name)::regclass, v_ids
+    ) ELSE '{}' END;
+    FOR v_index IN 1..CASE WHEN v_waited OR v_group_result ? 'entities' THEN pg_catalog.cardinality(v_keys) ELSE 0 END
     LOOP
-      entity_id := CASE WHEN v_phase_group.op = 'DELETE' THEN v_item #>> '{}' ELSE v_item->>'id' END;
-      v_entity_key := pg_catalog.jsonb_build_array(v_phase_group.schema_name, v_phase_group.table_name, entity_id)::text;
-      v_entity := v_entities->v_entity_key;
-      v_outcome := COALESCE(v_group_result->'entities'->v_entity_key, '{"status": "applied"}'::jsonb);
-
+      v_entity := v_entities->v_keys[v_index];
+      v_outcome := COALESCE(v_group_result->'entities'->v_keys[v_index], '{"status": "applied"}'::jsonb);
       IF v_outcome->>'code' = '23505' THEN
         v_blocked := COALESCE(v_blocked, v_outcome);
-        v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_entity_key, 'waiting'], v_outcome, true);
-        CONTINUE;
+        v_waiting := v_outcome;
       ELSIF v_outcome->>'code' = '23503' AND v_blocked IS NOT NULL THEN
-        v_entities := pg_catalog.jsonb_set(
-          v_entities, ARRAY[v_entity_key, 'waiting'], v_blocked || '{"chained": true}'::jsonb, true
-        );
-        CONTINUE;
+        v_waiting := v_blocked || '{"chained": true}'::jsonb;
+      ELSE
+        v_waiting := NULL;
       END IF;
 
-      -- 等过的实体：它那一行在等待期间被同批的删除级联带走了没有。推送看触发器捕获的实际删除，直写的修改看有没有改到行
-      v_lost := false;
-      IF v_entity ? 'waiting' AND v_phase_group.op != 'DELETE' THEN
-        v_relation := pg_catalog.to_regclass(pg_catalog.format('%I.%I', v_phase_group.schema_name, v_phase_group.table_name));
-        v_lost := COALESCE(v_outcome->>'code' = 'RX001', false) OR COALESCE(
-          NULLIF(pg_catalog.current_setting('rx.captured_deletes', true), '')::jsonb ? pg_catalog.jsonb_build_array(
-            COALESCE(pg_catalog.pg_partition_root(v_relation), v_relation)::oid::text, entity_id
-          )::text, false
-        );
-      END IF;
-      IF v_lost OR (v_outcome->>'status' = 'rejected' AND NOT p_receipts) THEN
+      -- 等过的实体：它那一行在等待期间被同批的删除级联带走了没有。推送看收集到的删除，直写的修改看有没有改到行
+      v_lost := v_waiting IS NULL AND v_entity ? 'waiting' AND v_phase_group.op != 'DELETE'
+        AND COALESCE(v_outcome->>'code' = 'RX001' OR v_ids[v_index] = ANY(v_removed), false);
+      IF v_lost OR (v_waiting IS NULL AND v_outcome->>'status' = 'rejected' AND NOT p_receipts) THEN
         v_outcome := CASE WHEN v_lost THEN v_entity->'waiting' ELSE v_outcome END;
         RAISE EXCEPTION USING
           ERRCODE = v_outcome->>'code', MESSAGE = v_outcome->>'message',
           DETAIL = v_outcome->>'detail', CONSTRAINT = v_outcome->>'constraint';
       END IF;
-
-      v_entities := pg_catalog.jsonb_set(
-        v_entities, ARRAY[v_entity_key], (v_entity - 'waiting') || (v_outcome - 'detail' - 'constraint'), true
-      );
+      v_settled := pg_catalog.array_append(v_settled, CASE
+        WHEN v_waiting IS NULL THEN (v_entity - 'waiting') || (v_outcome - 'detail' - 'constraint')
+        ELSE v_entity || pg_catalog.jsonb_build_object('waiting', v_waiting)
+      END);
     END LOOP;
+    SELECT v_entities || pg_catalog.jsonb_object_agg(settled.key, COALESCE(
+      settled.value, (v_entities->settled.key) || '{"status": "applied"}'::jsonb
+    ))
+    INTO v_entities
+    FROM ROWS FROM (pg_catalog.unnest(v_keys), pg_catalog.unnest(v_settled)) AS settled(key, value);
 
     v_upserted := v_upserted || (v_group_result->'upserted');
     v_updated := v_updated + (v_group_result->>'updated')::int;
@@ -1392,32 +1783,34 @@ $$;
  *
  * 在单个数据库事务中执行：
  * 给了 p_backend_id 时先比一次远端身份（US-245），不是 rx_backend_id() 就抛 RX005，什么都没写
- * 0. 校验日志与业务写一一配对（rx_assert_push_integrity），不配对抛 RX002，什么都没写
- * 1. 固化每条 change 的前后完整快照
- * 2. 按 clientId 排序逐个加咨询锁；本批每个实体若其全部 main 源 (clientId, localId) 已在
- *    rx_change 中，标记该实体 applied 并跳过业务写（幂等重放）
+ * 0. 校验同步触发器与本文件配套（不配套抛 RX006）、日志与业务写一一配对（rx_assert_push_integrity，不配对抛 RX002），什么都没写
+ * 1. 按账号名下的回执认出推过的源变更（rx_known_changes，US-250）
+ * 2. 把业务写固化成组。源变更全部推过的实体标记 applied 并跳过业务写（幂等重放），推过一部分的只写没推过的那几列
  * 3. 业务写按 upsert 组 → update 组 → delete 组、载荷顺序执行，跳过已标记的实体，每组一个子事务：
  *    p_receipts = true 时组失败且错误可归类（42501/RX001/23503）→
  *    回滚该组、组内逐实体各自子事务重放，每个实体各自 applied / rejected；
  *    p_receipts = false 时第一个错误原样上抛（全有或全无，等于阶段 A）；
- *    撞上唯一约束（23505）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、接力改名都写得进去。
+ *    撞上唯一约束（23505）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、接力改名都写得进去；
+ *    旧名让出来之后才看出父行不存在的，照常只拒那一条。
  *    排不开的（互换、真有重复）整批报 23505，不归成逐实体的拒绝：客户端收到被拒会把本地那几行改回远端的样子、不再推送，
  *    用户的修改就没了；整批失败时修改还在本地等着推送
- * 4. 经 rx_insert_changes（SECURITY DEFINER）写 rx_change：按 p_changes 原顺序，只写 applied 实体的 main 日志与全部非 main 日志；
- *    main 上落库的每条日志同时记一条变更历史（rx_change_history，US-229），被级联删除的子行记为服务端级联
+ * 4. 写日志（rx_finish_push，SECURITY DEFINER，US-250）：业务写期间同步触发器把每一步行变化收着，这里合成每条记录的净变化、
+ *    排好先后，一次写进 rx_change 与变更历史（rx_change_history，US-229），并给每条源变更记一条回执。
+ *    没有改到行就没有日志；数据库没报错却没留下来的写入（触发器丢掉了它，或改回了原样）报 denied。非 main 日志没有业务写，照载荷写
  * 5. 给了 p_backend_id 时比对远端身份（US-245）：不是 rx_backend_id() 就抛 RX005，整个事务回滚，DETAIL 是远端当前身份
  * 6. 返回；entity_results 只在 p_receipts = true 时出现，按载荷顺序排列；给了 p_backend_id 时带 backend_id
  *
  * @param p_upserts JSONB 数组，每个元素: {table, schema?, data: [...]}
  * @param p_deletes JSONB 数组，每个元素: {table, schema?, ids: [...]}
  * @param p_changes JSONB 数组，AiaoRxChange 记录（可选，用于同步场景）
- * @param p_skip_sync 是否跳过同步触发器 (默认 false)
+ * @param p_skip_sync true 为推送：日志在第 4 步统一写；false 为直写：同步触发器当场写 (默认 false)
  * @param p_updates JSONB 数组，每个元素: {table, schema?, data: [{id, ...本次修改的列}]}
  * @param p_receipts 是否返回逐实体回执 entity_results（默认 false，向后兼容）
  * @param p_deferred_columns JSONB 数组，每个元素: {schema, table, column}——外键成环（US-038）时先写空、
  *        在 DELETE 之前补写的外键列；必须可空、属于某个外键、不是 id、所在复合外键不是 MATCH FULL，否则 RX003
  * @param p_backend_id 调用方认定的远端身份（US-245）；给了就在写完日志之后与 rx_backend_id() 比对，不给时不比对
- * @returns 操作结果，p_receipts = true 时额外带 entity_results，给了 p_backend_id 时额外带 backend_id
+ * @returns 操作结果 {upserted, updated, deleted, changes, max_change_id, change_id_mapping}，p_receipts = true 时额外带
+ *          entity_results，给了 p_backend_id 时额外带 backend_id
  */
 DROP FUNCTION IF EXISTS public.rx_mutations(jsonb, jsonb);
 DROP FUNCTION IF EXISTS public.rx_mutations(jsonb, jsonb, boolean);
@@ -1442,49 +1835,21 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
+-- 整次推送都不做即时编译：要写的行从 JSON 里展开，收集表没有统计信息，规划器只能猜行数，代价估得很高。
+-- 开着的话，推一条也要先编译上百毫秒到几秒
+SET jit = off
 AS $$
 DECLARE
-  op jsonb;
-  upsert_results jsonb := '[]'::jsonb;
-  update_count int := 0;
-  delete_count int := 0;
-  changes_count int := 0;
-  max_change_id bigint := NULL;
-  change_id_mapping jsonb := '[]'::jsonb;
-  normalized_changes jsonb := '[]'::jsonb;
-  entity_states jsonb := '{}'::jsonb;
-  state_key text;
-  state_entry jsonb;
-  schema_name text;
-  table_name text;
-  entity_id text;
-  change_type text;
-  current_data jsonb;
-  before_data jsonb;
-  after_data jsonb;
-  snapshot_complete boolean;
+  v_changes jsonb;
+  v_known jsonb;
   v_groups jsonb;
   v_entities jsonb;
   v_entity_order text[];
-  v_entity_main_info jsonb;
   v_rec record;
-  v_pairs jsonb;
-  v_all_exist boolean;
-  v_client_id text;
-  v_changes_to_log jsonb;
   v_log_result jsonb;
-  v_entity_results jsonb;
   v_previous_sync text := COALESCE(pg_catalog.current_setting('rx.sync_enabled', true), '');
-  v_previous_deletes text := COALESCE(pg_catalog.current_setting('rx.captured_deletes', true), '');
-  v_explicit_deletes jsonb := '{}'::jsonb;
-  v_delete_context jsonb;
-  v_root_captures jsonb;
+  v_previous_push text := COALESCE(pg_catalog.current_setting('rx.push', true), '');
   v_backend_id uuid;
-  v_group_matches jsonb;
-  v_group_keys text[];
-  v_matched_keys text[] := '{}'::text[];
-  v_relation regclass;
-  v_root_oid oid;
   v_deferred jsonb;
   v_round jsonb;
   v_deletes jsonb;
@@ -1494,100 +1859,40 @@ DECLARE
   v_pending int;
   v_waiting int;
   v_blocked jsonb;
+  v_upserted jsonb := '[]'::jsonb;
+  v_updated int := 0;
+  v_deleted int := 0;
 BEGIN
-  -- 预期的远端身份先比一次（US-245）：远端已换身份时一行业务都不写、不碰日志锁就拒绝，停在身份不匹配的客户端反复推送
-  -- 也不会在服务端留下死元组、序列空洞或业务触发器的非事务副作用。写完日志之后的第 5 步还会再比一次
+  -- 预期的远端身份先比一次（US-245），对不上什么都不写；写完日志之后还会再比一次
   IF p_backend_id IS NOT NULL THEN
     v_backend_id := public.rx_backend_id();
     IF v_backend_id IS DISTINCT FROM p_backend_id THEN
-      RAISE EXCEPTION USING
-        ERRCODE = 'RX005',
-        MESSAGE = 'rx: the remote backend is not the expected one',
-        DETAIL = COALESCE(v_backend_id::text, '');
+      RAISE EXCEPTION USING ERRCODE = 'RX005', MESSAGE = 'rx: the remote backend is not the expected one', DETAIL = COALESCE(v_backend_id::text, '');
     END IF;
   END IF;
 
-  -- 0. 只读载荷校验配对与延迟外键列，失败时快照、日志与业务表都还没动
+  -- 0. 触发器要与本文件配套；载荷与延迟外键列（US-038）只读校验。失败时什么都还没动
+  IF public.rx_server_protocol()->>'changeWriter' IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'RX006', MESSAGE = 'rx: 02-rx-sync-functions.sql is older than 04-rx-utils-functions.sql, run the current version of it';
+  END IF;
   PERFORM public.rx_assert_push_integrity(p_upserts, p_deletes, p_changes, p_skip_sync, p_updates);
   v_deferred := public.rx_mutations_deferred_columns(p_deferred_columns);
-
+  -- rx.push：触发器把行变化收着，由第 4 步统一写成日志；直写时触发器当场写。
+  -- rx.sync_enabled 的口径不变（推送为 'false'），部署方自己的触发器靠它分辨这次写入是不是推送
   PERFORM pg_catalog.set_config('rx.sync_enabled', CASE WHEN p_skip_sync THEN 'false' ELSE 'true' END, true);
-  -- 推送路径打开删除捕获：同步触发器把实际 DELETE 的 OLD 收进事务上下文，业务写之后再与显式删除配对
-  PERFORM pg_catalog.set_config('rx.captured_deletes', CASE WHEN p_skip_sync THEN '{}' ELSE '' END, true);
+  PERFORM pg_catalog.set_config('rx.push', CASE WHEN p_skip_sync THEN 'on' ELSE '' END, true);
 
-  -- 1. 在实体操作前固化每条 change 的前后完整快照
-  FOR op IN SELECT value FROM pg_catalog.jsonb_array_elements(p_changes)
-  LOOP
-    schema_name := COALESCE(op->>'schema', 'public');
-    table_name := op->>'table';
-    entity_id := op->>'entityId';
-    change_type := op->>'type';
-    state_key := pg_catalog.jsonb_build_array(op->>'namespace', op->>'entity', entity_id)::text;
-    current_data := NULL;
+  -- 1. 认出重复推送：这个账号名下、指纹相同的源变更已经有回执
+  v_known := public.rx_known_changes(p_changes);
+  v_changes := public.rx_branch_snapshots(p_changes);
 
-    IF entity_states ? state_key THEN
-      state_entry := entity_states->state_key;
-      IF (state_entry->>'exists')::boolean THEN
-        current_data := state_entry->'value';
-      END IF;
-    ELSIF table_name IS NOT NULL THEN
-      EXECUTE pg_catalog.format(
-        'SELECT pg_catalog.to_jsonb(source) FROM %I.%I AS source WHERE source.id::text = $1 LIMIT 1',
-        schema_name,
-        table_name
-      )
-      INTO current_data
-      USING entity_id;
-    END IF;
-
-    snapshot_complete := COALESCE(op->>'branchId', 'main') = 'main';
-    CASE change_type
-      WHEN 'INSERT' THEN
-        before_data := current_data;
-        after_data := COALESCE(NULLIF(op->'patch', 'null'::jsonb), '{}'::jsonb);
-        snapshot_complete := snapshot_complete AND NULLIF(op->'patch', 'null'::jsonb) IS NOT NULL;
-      WHEN 'UPDATE' THEN
-        before_data := COALESCE(current_data, NULLIF(op->'inversePatch', 'null'::jsonb));
-        after_data := COALESCE(before_data, '{}'::jsonb) || COALESCE(NULLIF(op->'patch', 'null'::jsonb), '{}'::jsonb);
-        snapshot_complete := snapshot_complete AND current_data IS NOT NULL;
-      WHEN 'DELETE' THEN
-        before_data := COALESCE(current_data, NULLIF(op->'inversePatch', 'null'::jsonb));
-        after_data := NULL;
-        snapshot_complete := snapshot_complete AND before_data IS NOT NULL;
-      ELSE
-        RAISE EXCEPTION 'Unsupported rx change type: %', change_type;
-    END CASE;
-
-    -- rxHistorySource 只由本函数给级联删除的子行打（见第 4 步），载荷里带的不认
-    normalized_changes := normalized_changes || pg_catalog.jsonb_build_array(
-      (op - 'schema' - 'table' - 'rxHistorySource') || pg_catalog.jsonb_build_object(
-        'beforeData', before_data,
-        'afterData', after_data,
-        'snapshotComplete', snapshot_complete,
-        'rxEntityKey', pg_catalog.jsonb_build_array(schema_name, table_name, entity_id)::text
-      )
-    );
-    entity_states := pg_catalog.jsonb_set(
-      entity_states,
-      ARRAY[state_key],
-      pg_catalog.jsonb_build_object('exists', after_data IS NOT NULL, 'value', after_data),
-      true
-    );
-  END LOOP;
-
-  -- 1.5 按载荷顺序把 p_upserts/p_updates/p_deletes 的每个元素固化成「组」，
-  --     再按 (schema, table, entityId) 枚举出每个实体（首次出现的 op 为准），初始状态 pending
-  -- 注：下面几个子查询的列别名特意不用 schema_name/table_name/entity_id/op ——
-  -- 这几个名字已经是本函数的 plpgsql 变量，在查询里原样引用会被判定为
-  -- variable/column 歧义（42702），哪怕只是普通的 SELECT 列
-  SELECT pg_catalog.jsonb_agg(
-    pg_catalog.jsonb_build_object('schema', g_schema, 'table', g_table, 'op', g_op, 'items', g_items)
-    ORDER BY phase, grp_ord
-  )
+  -- 2. 按载荷顺序把写操作固化成组，再枚举每个实体；源变更全部推过的实体直接记 applied、不再写，推过一部分的只写没推过的列
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+    pg_catalog.jsonb_build_object('schema', g_schema, 'table', g_table, 'op', g_op, 'items', g_items) ORDER BY phase, grp_ord
+  ), '[]'::jsonb)
   INTO v_groups
   FROM (
-    SELECT 1 AS phase, g.ord AS grp_ord, COALESCE(g.val->>'schema', 'public') AS g_schema,
-           g.val->>'table' AS g_table, 'INSERT' AS g_op, g.val->'data' AS g_items
+    SELECT 1 AS phase, g.ord AS grp_ord, COALESCE(g.val->>'schema', 'public') AS g_schema, g.val->>'table' AS g_table, 'INSERT' AS g_op, g.val->'data' AS g_items
     FROM pg_catalog.jsonb_array_elements(p_upserts) WITH ORDINALITY AS g(val, ord)
     UNION ALL
     SELECT 2, g.ord, COALESCE(g.val->>'schema', 'public'), g.val->>'table', 'UPDATE', g.val->'data'
@@ -1596,109 +1901,43 @@ BEGIN
     SELECT 3, g.ord, COALESCE(g.val->>'schema', 'public'), g.val->>'table', 'DELETE', g.val->'ids'
     FROM pg_catalog.jsonb_array_elements(p_deletes) WITH ORDINALITY AS g(val, ord)
   ) AS all_groups;
-  v_groups := COALESCE(v_groups, '[]'::jsonb);
+  IF v_known <> '{}'::jsonb THEN
+    v_groups := public.rx_unsent_groups(v_groups, p_changes, v_known);
+  END IF;
 
   WITH items AS (
-    SELECT
-      grp.ord AS grp_ord,
-      grp.val->>'schema' AS g_schema,
-      grp.val->>'table' AS g_table,
-      grp.val->>'op' AS g_op,
-      it.ord AS item_ord,
-      CASE WHEN grp.val->>'op' = 'DELETE' THEN it.val #>> '{}' ELSE it.val->>'id' END AS g_entity_id
+    SELECT grp.ord AS grp_ord, it.ord AS item_ord, grp.val->>'schema' AS g_schema, grp.val->>'table' AS g_table, grp.val->>'op' AS g_op,
+           CASE WHEN grp.val->>'op' = 'DELETE' THEN it.val #>> '{}' ELSE it.val->>'id' END AS g_entity_id
     FROM pg_catalog.jsonb_array_elements(v_groups) WITH ORDINALITY AS grp(val, ord)
     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(grp.val->'items') WITH ORDINALITY AS it(val, ord)
-  ),
-  entities AS (
-    SELECT DISTINCT ON (g_schema, g_table, g_entity_id)
-      g_schema, g_table, g_entity_id, g_op, grp_ord, item_ord
+  ), entities AS (
+    SELECT DISTINCT ON (g_schema, g_table, g_entity_id) pg_catalog.jsonb_build_array(g_schema, g_table, g_entity_id)::text AS key, items.*
     FROM items
     ORDER BY g_schema, g_table, g_entity_id, grp_ord, item_ord
+  ), main_changes AS (
+    SELECT pg_catalog.jsonb_build_array(COALESCE(c.value->>'schema', 'public'), c.value->>'table', c.value->>'entityId')::text AS key,
+           COALESCE(pg_catalog.jsonb_agg((c.value->>'localId')::integer ORDER BY c.ord) FILTER (WHERE c.value->>'localId' IS NOT NULL), '[]'::jsonb) AS local_ids,
+           pg_catalog.bool_and(v_known ? c.ord::text) AS all_known
+    FROM pg_catalog.jsonb_array_elements(p_changes) WITH ORDINALITY AS c(value, ord)
+    WHERE COALESCE(c.value->>'branchId', 'main') = 'main'
+    GROUP BY 1
   )
-  SELECT
-    pg_catalog.array_agg(key ORDER BY grp_ord, item_ord),
-    pg_catalog.jsonb_object_agg(key, value)
+  SELECT COALESCE(pg_catalog.array_agg(entities.key ORDER BY grp_ord, item_ord), '{}'::text[]),
+         COALESCE(pg_catalog.jsonb_object_agg(entities.key, pg_catalog.jsonb_build_object(
+           'schema', g_schema, 'table', g_table, 'entityId', g_entity_id, 'op', g_op,
+           'status', CASE WHEN main_changes.all_known THEN 'applied' ELSE 'pending' END,
+           'localIds', COALESCE(main_changes.local_ids, '[]'::jsonb)
+         )), '{}'::jsonb)
   INTO v_entity_order, v_entities
-  FROM (
-    SELECT
-      pg_catalog.jsonb_build_array(g_schema, g_table, g_entity_id)::text AS key,
-      pg_catalog.jsonb_build_object(
-        'schema', g_schema, 'table', g_table, 'entityId', g_entity_id, 'op', g_op,
-        'status', 'pending', 'localIds', '[]'::jsonb
-      ) AS value,
-      grp_ord, item_ord
-    FROM entities
-  ) AS keyed;
-  v_entity_order := COALESCE(v_entity_order, '{}'::text[]);
-  v_entities := COALESCE(v_entities, '{}'::jsonb);
-
-  -- 2. 按 clientId 排序加咨询锁，避免同一客户端的并发批次交错写日志
-  FOR v_client_id IN
-    SELECT DISTINCT c->>'clientId'
-    FROM pg_catalog.jsonb_array_elements(normalized_changes) AS t(c)
-    WHERE c->>'clientId' IS NOT NULL
-    ORDER BY 1
-  LOOP
-    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_mutations:' || v_client_id));
-  END LOOP;
-
-  -- 本批每个实体的 main 源变更 localId 列表与 (clientId, localId) 对；全部已落库则跳过业务写、直接记 applied
-  -- 分两层聚合：per_entity 先把 localIds/pairs 聚合成普通列，外层再聚合成一个 jsonb 对象——
-  -- jsonb_object_agg 的参数里不能直接嵌 jsonb_agg（Postgres 不允许聚合调用嵌套聚合调用）
-  WITH main_logs AS (
-    SELECT
-      c->>'rxEntityKey' AS entity_key,
-      c->>'clientId' AS client_id,
-      (c->>'localId')::integer AS local_id,
-      ordinality
-    FROM pg_catalog.jsonb_array_elements(normalized_changes) WITH ORDINALITY AS t(c, ordinality)
-    WHERE COALESCE(c->>'branchId', 'main') = 'main'
-      AND c->>'clientId' IS NOT NULL AND c->>'localId' IS NOT NULL
-  ),
-  per_entity AS (
-    SELECT
-      entity_key,
-      pg_catalog.jsonb_agg(local_id ORDER BY ordinality) AS local_ids,
-      pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('clientId', client_id, 'localId', local_id) ORDER BY ordinality) AS pairs
-    FROM main_logs
-    GROUP BY entity_key
-  )
-  SELECT pg_catalog.jsonb_object_agg(
-    entity_key,
-    pg_catalog.jsonb_build_object('localIds', local_ids, 'pairs', pairs)
-  )
-  INTO v_entity_main_info
-  FROM per_entity;
-  v_entity_main_info := COALESCE(v_entity_main_info, '{}'::jsonb);
-
-  FOR v_rec IN SELECT * FROM pg_catalog.jsonb_each(v_entity_main_info)
-  LOOP
-    CONTINUE WHEN NOT (v_entities ? v_rec.key);
-
-    v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key, 'localIds'], v_rec.value->'localIds', true);
-
-    v_pairs := v_rec.value->'pairs';
-    IF pg_catalog.jsonb_array_length(v_pairs) > 0 THEN
-      SELECT pg_catalog.bool_and(
-        EXISTS (
-          SELECT 1 FROM public.rx_change AS rc
-          WHERE rc."clientId" = p.value->>'clientId' AND rc."localId" = (p.value->>'localId')::integer
-        )
-      )
-      INTO v_all_exist
-      FROM pg_catalog.jsonb_array_elements(v_pairs) AS p(value);
-
-      IF v_all_exist THEN
-        v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key, 'status'], '"applied"'::jsonb, true);
-      END IF;
-    END IF;
-  END LOOP;
+  FROM entities
+  LEFT JOIN main_changes ON main_changes.key = entities.key;
 
   -- 3. 按载荷顺序分组执行业务写；跳过已判定为 applied 的实体（幂等重放）。
   --    外键成环（US-038）时客户端带 p_deferred_columns：分三遍执行——写 INSERT / UPDATE 时这些列先拿掉（新建即为空、
   --    修改即不改），在执行 DELETE 之前补写，最后执行 DELETE。补写失败时整轮回滚，把该实体按补写的错误标为被拒后重来；
   --    排除集只增不减，循环必然收敛。
-  --    有实体在等唯一值时再跑一遍，只写还在等的；每一遍至少要少等一个，否则按第一个等着的冲突整批失败
+  --    有实体在等唯一值时再跑一遍，只写还在等的；每一遍至少要少等一个，否则按第一个真撞上唯一值的冲突整批失败。
+  --    回滚掉的写入，收集到的行变化跟着一起回滚（都在同一个子事务里），所以重来多少遍都不会多记
   v_round_entities := v_entities;
   SELECT pg_catalog.count(*) INTO v_pending
   FROM pg_catalog.jsonb_each(v_entities) WHERE value->>'status' = 'pending';
@@ -1747,7 +1986,7 @@ BEGIN
         );
       EXCEPTION
         WHEN SQLSTATE 'RX004' THEN
-          -- 补写失败的实体：整轮已回滚（含本轮的业务写与删除捕获），下一轮不再写它
+          -- 补写失败的实体：整轮已回滚（含本轮的业务写与收集到的行变化），下一轮不再写它
           IF v_excluded ? (v_retry_outcome->>'key') THEN
             RAISE EXCEPTION 'rx: deferred foreign key retry did not converge for %', v_retry_outcome->>'key';
           END IF;
@@ -1757,9 +1996,9 @@ BEGIN
     END IF;
 
     v_round_entities := v_round->'entities';
-    upsert_results := upsert_results || (v_round->'upserted');
-    update_count := update_count + (v_round->>'updated')::int;
-    delete_count := delete_count + (v_round->>'deleted')::int;
+    v_upserted := v_upserted || (v_round->'upserted');
+    v_updated := v_updated + (v_round->>'updated')::int;
+    v_deleted := v_deleted + (v_round->>'deleted')::int;
 
     SELECT pg_catalog.count(*) INTO v_waiting
     FROM pg_catalog.jsonb_each(v_round_entities) WHERE value ? 'waiting';
@@ -1767,140 +2006,61 @@ BEGIN
     IF v_waiting = v_pending THEN
       SELECT v_round_entities->key->'waiting' INTO v_blocked
       FROM pg_catalog.unnest(v_entity_order) WITH ORDINALITY AS t(key, ord)
-      WHERE v_round_entities->key ? 'waiting'
+      WHERE v_round_entities->key ? 'waiting' AND NOT (v_round_entities->key->'waiting' ? 'chained')
       ORDER BY ord
       LIMIT 1;
-      RAISE EXCEPTION USING
-        ERRCODE = v_blocked->>'code', MESSAGE = v_blocked->>'message',
-        DETAIL = v_blocked->>'detail', CONSTRAINT = v_blocked->>'constraint';
+      -- 剩下的都只是跟着等：要的值早已让出来，外键错误与唯一值无关。再跑一遍，没有撞名的在等，就各自按父行不存在处理
+      IF v_blocked IS NOT NULL THEN
+        RAISE EXCEPTION USING
+          ERRCODE = v_blocked->>'code', MESSAGE = v_blocked->>'message',
+          DETAIL = v_blocked->>'detail', CONSTRAINT = v_blocked->>'constraint';
+      END IF;
     END IF;
     v_pending := v_waiting;
   END LOOP;
   v_entities := v_round_entities;
 
-  -- 显式删除与捕获的实际删除按 id 列类型的等值配对，与 rx_batch_delete 的 id = ANY($1::类型[]) 同一判据：
-  -- uuid 大小写、numeric 的精度与小数位（"1" 与存储的 1.00）这类拼写差异都认成同一行，不比文本。
-  -- 只拿同一分区根的捕获来配——别的表的 id 文本未必能转成本表的类型。同一行以两种拼写同批列出时
-  -- 两条源日志都配到这一行；客户端按规范 id 推送不会出现，不为此把 duplicate_write 的文本比较改成按类型比较
-  v_delete_context := COALESCE(NULLIF(pg_catalog.current_setting('rx.captured_deletes', true), '')::jsonb, '{}'::jsonb);
-  FOR op IN SELECT value FROM pg_catalog.jsonb_array_elements(p_deletes) WHERE v_delete_context != '{}'::jsonb
-  LOOP
-    schema_name := COALESCE(op->>'schema', 'public');
-    table_name := op->>'table';
-    v_relation := pg_catalog.to_regclass(pg_catalog.format('%I.%I', schema_name, table_name));
-    v_root_oid := COALESCE(pg_catalog.pg_partition_root(v_relation), v_relation)::oid;
-    SELECT COALESCE(pg_catalog.jsonb_object_agg(key, value), '{}'::jsonb)
-    INTO v_root_captures
-    FROM pg_catalog.jsonb_each(v_delete_context)
-    WHERE (key::jsonb)->>0 = v_root_oid::text;
-    CONTINUE WHEN v_root_captures = '{}'::jsonb;
-
-    EXECUTE pg_catalog.format(
-      'SELECT COALESCE(pg_catalog.jsonb_object_agg(
-          pg_catalog.jsonb_build_array($2, $3, ids.value)::text, captured.value->''beforeData''), ''{}''::jsonb),
-        COALESCE(pg_catalog.array_agg(captured.key), ''{}''::text[])
-      FROM pg_catalog.jsonb_array_elements_text($1) AS ids(value)
-      JOIN pg_catalog.jsonb_each($4) AS captured(key, value)
-        ON (ARRAY[(captured.key::jsonb)->>1]::%1$s)[1] = (ARRAY[ids.value]::%1$s)[1]',
-      public.rx_id_array_type(table_name, schema_name)
-    ) INTO v_group_matches, v_group_keys USING op->'ids', schema_name, table_name, v_root_captures;
-    v_explicit_deletes := v_explicit_deletes || v_group_matches;
-    v_matched_keys := v_matched_keys || v_group_keys;
-  END LOOP;
-
-  -- 显式删除可能先被拒绝，随后被同批允许的父行级联删除；以触发器捕获的真实结果为准。
-  FOR v_rec IN
-    SELECT key, value FROM pg_catalog.jsonb_each(v_explicit_deletes)
-    WHERE pg_catalog.jsonb_typeof(value) = 'object'
-  LOOP
-    v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key, 'status'], '"applied"'::jsonb, true);
-    v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key],
-      (v_entities->v_rec.key) - 'code' - 'reason' - 'message' - 'dependsOn');
-  END LOOP;
-
-  -- 4. 保留源日志的映射；最终显式 DELETE 一律以触发器捕获的实际 OLD 为快照。
-  --    不能只补 snapshotComplete = false 的：客户端 DELETE 的 inversePatch 按协议不含 id，规范化阶段
-  --    仅凭它非空就判了完整，调用方读不到的行（RLS 隐藏）只剩这份缺 id 的快照，按 id 过滤的拉取会漏删
-  SELECT COALESCE(pg_catalog.jsonb_agg(
-    CASE WHEN COALESCE(c->>'branchId', 'main') = 'main' AND c->>'type' = 'DELETE'
-      AND pg_catalog.jsonb_typeof(v_explicit_deletes->(c->>'rxEntityKey')) = 'object'
-      AND ord = (SELECT pg_catalog.max(last_ord)
-        FROM pg_catalog.jsonb_array_elements(normalized_changes) WITH ORDINALITY AS last_change(value, last_ord)
-        WHERE value->>'rxEntityKey' = c->>'rxEntityKey' AND COALESCE(value->>'branchId', 'main') = 'main')
-    THEN c || pg_catalog.jsonb_build_object(
-      'beforeData', v_explicit_deletes->(c->>'rxEntityKey'), 'afterData', NULL, 'snapshotComplete', true
-    ) ELSE c END ORDER BY ord
-  ), '[]'::jsonb)
-  INTO v_changes_to_log
-  FROM pg_catalog.jsonb_array_elements(normalized_changes) WITH ORDINALITY AS t(c, ord)
-  WHERE COALESCE(c->>'branchId', 'main') != 'main'
-     OR (v_entities->(c->>'rxEntityKey')->>'status') = 'applied';
-
-  -- 隐式删除必须排在源 INSERT / UPDATE 之后，避免拉取端把同批已删子行重新插回。
-  -- 变更历史按 rxHistorySource 把它们记成服务端级联（US-229）。
-  -- 整批源日志同属一个客户端事务时，级联删除也记进这个事务，待拉数里仍是一条记录（US-226）
-  SELECT v_changes_to_log || COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'namespace', value->>'namespace', 'entity', value->>'entity', 'entityId', value->'beforeData'->>'id',
-    'type', 'DELETE', 'patch', value->'beforeData', 'branchId', 'main',
-    'clientId', NULL, 'localId', NULL, 'beforeData', value->'beforeData', 'snapshotComplete', true,
-    'rxHistorySource', 'cascade', 'transactionId', batch.transaction_id
-  ) ORDER BY key), '[]'::jsonb)
-  INTO v_changes_to_log
-  FROM pg_catalog.jsonb_each(v_delete_context)
-  CROSS JOIN (
-    SELECT CASE
-      WHEN pg_catalog.count(*) = pg_catalog.count(source.c->>'transactionId')
-        AND pg_catalog.count(DISTINCT source.c->>'transactionId') = 1
-      THEN pg_catalog.min(source.c->>'transactionId')
-    END AS transaction_id
-    FROM pg_catalog.jsonb_array_elements(v_changes_to_log) AS source(c)
-  ) AS batch
-  WHERE NOT (key = ANY(v_matched_keys));
-
-  -- 落库交给 rx_insert_changes（SECURITY DEFINER）：生产权限下调用方没有 rx_change 写权限（US-218 阶段 C）
-  IF pg_catalog.jsonb_array_length(v_changes_to_log) > 0 THEN
-    PERFORM pg_catalog.set_config('rx.insert_changes', 'on', true);
-    v_log_result := public.rx_insert_changes(v_changes_to_log);
-    PERFORM pg_catalog.set_config('rx.insert_changes', '', true);
-    changes_count := (v_log_result->>'changes')::int;
-    max_change_id := (v_log_result->>'max_change_id')::bigint;
-    change_id_mapping := v_log_result->'change_id_mapping';
+  -- 4. 写日志与历史、记回执。内容取自真正的行变化；载荷只用来判断结果是不是推送方要的样子。
+  -- 触发器模式（p_skip_sync = false）的日志由触发器当场写，与直接改表相同
+  IF p_skip_sync THEN
+    PERFORM pg_catalog.set_config('rx.finish_push', 'on', true);
+    v_log_result := public.rx_finish_push(v_changes, v_known, v_groups, v_entities, p_receipts);
+    -- 被拒的删除随后被同批允许的父行级联删掉了：以真正发生的为准
+    SELECT v_entities || COALESCE(pg_catalog.jsonb_object_agg(
+      key, ((v_entities->key) - 'code' - 'reason' - 'message' - 'dependsOn') || '{"status": "applied"}'::jsonb
+    ), '{}'::jsonb)
+    INTO v_entities
+    FROM pg_catalog.jsonb_array_elements_text(v_log_result->'removed') AS removed(key);
+    -- 数据库没报错、却没留下来的写入：报被拒，设备把自己那份换回数据库里的
+    SELECT v_entities || COALESCE(pg_catalog.jsonb_object_agg(key, (v_entities->key) || '{
+      "status": "rejected", "code": "42501", "reason": "denied", "message": "rx: the database did not keep this write"
+    }'::jsonb), '{}'::jsonb)
+    INTO v_entities
+    FROM pg_catalog.jsonb_array_elements_text(v_log_result->'dropped') AS dropped(key);
+  ELSE
+    v_log_result := '{"changes": 0, "max_change_id": null, "change_id_mapping": []}'::jsonb;
   END IF;
 
-  -- 5. 预期的远端身份（US-245）：写完日志才比，这时本事务持有 rx_change 上的锁，换身份的唯一途径
-  --    TRUNCATE rx_change 要等本事务结束；在此之前提交的轮换，这条语句读得到。对不上整个事务回滚：
-  --    业务行、日志、变更历史与实时通知一条不留，客户端按 DETAIL 里的当前身份报远端已重建。
-  --    两个前提：一是 READ COMMITTED（PostgREST 的默认），每条语句取新快照，读得到入口比过之后才提交的轮换；
-  --    二是这批写了日志。全部被拒时没有写日志、也没有业务写入，这次比较不与 TRUNCATE 互斥，
-  --    由客户端兜底：有被拒的行时它要读远端当前行，回执落库之前照旧单独核对远端身份
+  -- 5. 预期的远端身份（US-245）：写完日志再比，对不上整个事务回滚
   IF p_backend_id IS NOT NULL THEN
     v_backend_id := public.rx_backend_id();
     IF v_backend_id IS DISTINCT FROM p_backend_id THEN
-      RAISE EXCEPTION USING
-        ERRCODE = 'RX005',
-        MESSAGE = 'rx: the remote backend is not the expected one',
-        DETAIL = COALESCE(v_backend_id::text, '');
+      RAISE EXCEPTION USING ERRCODE = 'RX005', MESSAGE = 'rx: the remote backend is not the expected one', DETAIL = COALESCE(v_backend_id::text, '');
     END IF;
   END IF;
 
-  -- 6. 返回；entity_results 只在 p_receipts = true 时出现，按载荷顺序排列
-  IF p_receipts THEN
-    SELECT COALESCE(pg_catalog.jsonb_agg(v_entities->key ORDER BY ord), '[]'::jsonb)
-    INTO v_entity_results
-    FROM pg_catalog.unnest(v_entity_order) WITH ORDINALITY AS t(key, ord);
-  END IF;
-
+  -- 两项都还原成进来时的值：业务触发器自己也调本函数时，外层那次推送接着收行变化
   PERFORM pg_catalog.set_config('rx.sync_enabled', v_previous_sync, true);
-  PERFORM pg_catalog.set_config('rx.captured_deletes', v_previous_deletes, true);
+  PERFORM pg_catalog.set_config('rx.push', v_previous_push, true);
 
+  -- 6. 返回；entity_results 只在 p_receipts = true 时出现，按载荷顺序排列
   RETURN pg_catalog.jsonb_build_object(
-    'upserted', upsert_results,
-    'updated', update_count,
-    'deleted', delete_count,
-    'changes', changes_count,
-    'max_change_id', max_change_id,
-    'change_id_mapping', change_id_mapping
-  ) || CASE WHEN p_receipts THEN pg_catalog.jsonb_build_object('entity_results', v_entity_results) ELSE '{}'::jsonb END
+    'upserted', v_upserted, 'updated', v_updated, 'deleted', v_deleted
+  ) || (v_log_result - 'removed' - 'dropped')
+    || CASE WHEN p_receipts THEN pg_catalog.jsonb_build_object('entity_results', (
+         SELECT COALESCE(pg_catalog.jsonb_agg(v_entities->key ORDER BY ord), '[]'::jsonb)
+         FROM pg_catalog.unnest(v_entity_order) WITH ORDINALITY AS t(key, ord)
+       )) ELSE '{}'::jsonb END
     || CASE WHEN p_backend_id IS NULL THEN '{}'::jsonb ELSE pg_catalog.jsonb_build_object('backend_id', v_backend_id) END;
 END;
 $$;
@@ -2131,7 +2291,16 @@ GRANT EXECUTE ON FUNCTION public.rx_assert_push_integrity(jsonb, jsonb, jsonb, b
 GRANT EXECUTE ON FUNCTION public.rx_mutations_apply_group(text, text, text, jsonb, boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_mutations_depends_on(text, text, text, jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_mutations_replay_group(text, text, text, jsonb, boolean) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.rx_insert_changes(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_known_changes(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_unsent_groups(jsonb, jsonb, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_branch_snapshots(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_removed_in_push(regclass, text[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_finish_push(jsonb, jsonb, jsonb, jsonb, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.rx_push_requests(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_insert_branch_changes(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_push_owner() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_change_fingerprint(text, text, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_change_fingerprint(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_mutations_deferred_columns(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_mutations_apply_groups(jsonb, jsonb, text[], boolean, boolean, jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_mutations_fill_deferred(jsonb, jsonb, boolean) TO authenticated;
@@ -2315,17 +2484,23 @@ GRANT EXECUTE ON FUNCTION public.rx_mutations_reconcile(uuid, jsonb, integer, bo
 -- 不再兼容时加一；release 是带来这一版参考 SQL 的发布，只作诊断。其余键是可选能力，客户端连接时探一次、按它选协议：
 -- bucketExchange 是 rx_sync_exchange 批读，pushBackendCheck 是 rx_mutations 的 p_backend_id（US-245），
 -- mutationsReconcile 是 rx_mutations_reconcile：写入带回对账读取（US-044）与条件写入（US-247）。
+-- pushLog 与 changeWriter 说明推送的日志由服务端按落库的行写（US-250），两份脚本各一个：pushLog 是本文件，changeWriter 是
+-- 02 的同步触发器，认的是它函数体里的标记，所以单独重跑旧版 02 之后就没有值。本函数因此要读 pg_proc，是 STABLE。
 -- 与 rx_server_version() 同口径授给 anon 与 authenticated
 CREATE OR REPLACE FUNCTION public.rx_server_protocol()
 RETURNS jsonb
 LANGUAGE sql
-IMMUTABLE
+STABLE
 SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT pg_catalog.jsonb_build_object(
     'protocol', 1, 'release', '0.0.31', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1,
-    'pullRecordCount', 1
+    'pullRecordCount', 1, 'pushLog', 1,
+    'changeWriter', (
+      SELECT 1 FROM pg_catalog.pg_proc
+      WHERE oid = pg_catalog.to_regprocedure('public.rx_log_change_trigger()') AND pg_catalog.strpos(prosrc, 'rx:change-writer=1') > 0
+    )
   )
 $$;
 

@@ -114,10 +114,11 @@ const groupsOf = (writes: readonly Write[], op: Write[1]) => {
   });
 };
 
-/** 推送要带的源变更日志，次序就是用户当初操作的次序 */
-const changesOf = (writes: readonly Write[]) =>
+/** 推送要带的源变更日志，次序就是用户当初操作的次序；删除带着删之前的整行 */
+const changesOf = (writes: readonly Write[], seed: readonly Write[]) =>
   writes.map((write, index) => {
     const [table, type, target] = write;
+    const seeded = seed.find(row => row[0] === table && idOf(row) === idOf(write));
     return {
       namespace: 'public',
       entity: TABLES[table],
@@ -126,7 +127,7 @@ const changesOf = (writes: readonly Write[]) =>
       entityId: idOf(write),
       type,
       patch: type === 'DELETE' ? null : target,
-      inversePatch: type === 'DELETE' ? { title: null } : null,
+      inversePatch: type === 'DELETE' ? (seeded?.[2] ?? null) : null,
       branchId: 'main',
       clientId: 'device-1',
       localId: index + 1
@@ -157,7 +158,7 @@ const push = async (seed: readonly Write[], writes: readonly Write[], options: C
     groupsOf(writes, 'INSERT'),
     groupsOf(writes, 'UPDATE'),
     groupsOf(writes, 'DELETE'),
-    direct ? [] : changesOf(writes),
+    direct ? [] : changesOf(writes, seed),
     deferred
   ].map(value => JSON.stringify(value));
   const call = `
@@ -210,20 +211,28 @@ const titlesOf = (rows: readonly Record<string, unknown>[]) => rows.map(row => `
 const statusesOf = ({ result }: Outcome) =>
   Object.fromEntries((result.entity_results ?? []).map(item => [item['entityId'], item['reason'] ?? item['status']]));
 
-/** 能排开的换手：起始行、一批净变更（按用户操作的次序）、写完之后的文件夹 */
-const HANDOVERS: readonly [title: string, seed: Write[], writes: Write[], folders: string[]][] = [
+/** 能排开的换手：起始行、一批净变更（按用户操作的次序）、写完之后的文件夹、日志的次序（让出名字的在前，占用的在后） */
+const HANDOVERS: readonly [title: string, seed: Write[], writes: Write[], folders: string[], log: string[]][] = [
   [
     '改名后用旧名新建',
     [folder('a', '办公')],
     [change('folders', 'a', { title: '旧办公' }), folder('c', '办公')],
-    ['a=旧办公', 'c=办公']
+    ['a=旧办公', 'c=办公'],
+    ['UPDATE a', 'INSERT c']
   ],
-  ['删掉后用旧名新建', [folder('a', '办公')], [remove('folders', 'a'), folder('c', '办公')], ['c=办公']],
+  [
+    '删掉后用旧名新建',
+    [folder('a', '办公')],
+    [remove('folders', 'a'), folder('c', '办公')],
+    ['c=办公'],
+    ['DELETE a', 'INSERT c']
+  ],
   [
     '删掉一条，另一条改成它的名字',
     [folder('a', '办公'), folder('b', '仓储')],
     [remove('folders', 'a'), change('folders', 'b', { title: '办公' })],
-    ['b=办公']
+    ['b=办公'],
+    ['DELETE a', 'UPDATE b']
   ],
   [
     '接力改名，空出来的名字再新建',
@@ -234,20 +243,21 @@ const HANDOVERS: readonly [title: string, seed: Write[], writes: Write[], folder
       change('folders', 'c', { title: 'D' }),
       folder('d', 'A')
     ],
-    ['a=B', 'b=C', 'c=D', 'd=A']
+    ['a=B', 'b=C', 'c=D', 'd=A'],
+    ['UPDATE c', 'UPDATE b', 'UPDATE a', 'INSERT d']
   ]
 ];
 
 describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_000 }, () => {
   for (const receipts of [true, false]) {
     describe(`p_receipts = ${receipts}`, () => {
-      for (const [title, seed, writes, folders] of HANDOVERS) {
+      for (const [title, seed, writes, folders, log] of HANDOVERS) {
         it(`推送：${title}`, async () => {
           const outcome = await push(seed, writes, { receipts });
           expect(outcome.error).toBeUndefined();
           expect(titlesOf(outcome.rows.folders)).toEqual(folders);
-          // 日志按用户操作的次序，每条恰好一次，不随重试的次序变
-          expect(outcome.log).toEqual(writes.map(write => `${write[1]} ${idOf(write)}`));
+          // 每条恰好一次；一条条照着做，停在哪一条之后名字都不重复
+          expect(outcome.log).toEqual(log);
           expect(outcome.result['changes']).toBe(writes.length);
         });
 
@@ -417,6 +427,50 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
       expect(outcome.log).toEqual(['UPDATE a', 'INSERT c']);
     });
 
+    it('接手旧名的那条父行不存在：旧名让出来之后只拒它，其余写入', async () => {
+      const outcome = await push(
+        [folder('x', '柜子'), file('a', '说明', 'x')],
+        [change('files', 'a', { title: '旧说明' }), file('c', '说明', 'missing')]
+      );
+      expect(outcome.error).toBeUndefined();
+      expect(statusesOf(outcome)).toEqual({ a: 'applied', c: 'dependency' });
+      expect(outcome.result.entity_results?.find(item => item['entityId'] === 'c')).toMatchObject({
+        code: '23503',
+        message: expect.stringContaining('files_folderId_fkey'),
+        dependsOn: { schema: 'public', table: 'folders', entityId: 'missing' }
+      });
+      expect(titlesOf(outcome.rows.files)).toEqual(['a=旧说明']);
+      expect(outcome.log).toEqual(['UPDATE a']);
+    });
+
+    it('接手旧名的那条父行不存在，下面还有新行：一层层拒，各自说清引用了谁', async () => {
+      const outcome = await push(
+        [['people', 'INSERT', { id: 'p', title: '张三' }]],
+        [
+          change('people', 'p', { title: '旧张三' }),
+          ['people', 'INSERT', { id: 'q', title: '张三', cardId: 'missing' }],
+          ['cards', 'INSERT', { id: 'm', title: '证一', ownerId: 'q' }],
+          ['cards', 'INSERT', { id: 'n', title: '证二', ownerId: 'p' }]
+        ]
+      );
+      expect(outcome.error).toBeUndefined();
+      expect(statusesOf(outcome)).toEqual({ p: 'applied', q: 'dependency', m: 'dependency', n: 'applied' });
+      expect(outcome.result.entity_results?.map(item => item['dependsOn'])).toEqual([
+        { schema: 'public', table: 'cards', entityId: 'missing' },
+        { schema: 'public', table: 'people', entityId: 'q' },
+        undefined,
+        undefined
+      ]);
+    });
+
+    it('还有真撞名的：整批报 23505，说的是撞名的那条', async () => {
+      const { error } = await push(
+        [folder('x', '柜子'), file('a', '说明', 'x')],
+        [change('files', 'a', { title: '旧说明' }), file('c', '说明', 'missing'), folder('y', '柜子')]
+      );
+      expect(error).toMatchObject({ code: '23505', message: expect.stringContaining('folders_title_key') });
+    });
+
     it('让出旧名的那条被拒，接手的排不开：整批报 23505', async () => {
       const { error } = await push(
         [folder('a', '办公', true)],
@@ -453,6 +507,7 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
     });
     expect(titlesOf(outcome.rows.people)).toEqual(['p=旧张三']);
     expect(titlesOf(outcome.rows.cards)).toEqual(['n=证二']);
+    // 证二先落库，日志照设备自己改的先后：两条互不相干，哪条在前别的设备都存得下
     expect(outcome.log).toEqual(['UPDATE p', 'INSERT n']);
   });
 
@@ -486,5 +541,8 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
       const together = await push(seed, [...handover, write], { receipts: false });
       expect(together.error).toEqual(alone.error);
     }
+    const [moved, kept] = [file('g', '说明', 'missing'), [folder('b', '柜子'), file('f', '说明', 'b')]];
+    const { error } = await push(kept, [change('files', 'f', { title: '旧说明' }), moved], { receipts: false });
+    expect(error, '接手旧名的那条自己父行不存在').toMatchObject({ code: '23503' });
   });
 });
