@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
  */
 export type TemplateValues = Readonly<Record<string, string | boolean>>;
 
-/** 本包附带的五套模板（外加审计归档的 pg_cron 调度脚本）。 */
+/** 本包附带的六套模板（外加审计归档的 pg_cron 调度脚本）。 */
 export type TemplateName =
-  'caller-grants' | 'members' | 'audit-archive' | 'audit-archive-cron' | 'invitations' | 'quota';
+  'caller-grants' | 'members' | 'audit-archive' | 'audit-archive-cron' | 'invitations' | 'quota' | 'entity-tables';
 
 /** 模板渲染失败：占位符没有取值、块没有闭合、取值类型不对，或参数不合规。 */
 export class SqlTemplateError extends Error {
