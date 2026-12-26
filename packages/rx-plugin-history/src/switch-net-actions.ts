@@ -15,9 +15,18 @@
  * 删掉之后用同一个 id 另建的行仍是先删再建：创建时间这类只读字段也得换，原地改换不了。父行真删一次，挂在它下面的行
  * 会被级联带走，所以路径上只要有一行是另建的，恢复回来的行也照旧先删再建，不当成没变。
  *
+ * 起点上的值按日志算，表里不一定是那个的行，沿路折叠出来什么就写什么：推送被拒、业务表退回了远端，日志里却没有
+ * 退回的那一步，0.0.31 留下的库就是这样。
+ *
  * 分支对比与合并预览不经这里：它们只比较、不写库，要的是两端完整的值。
  */
-import { getAiaoRxChangeKey, type AiaoRxChange, type SwitchVersionActions, type SwitchVersionChange } from '@aiao/rx';
+import {
+  getAiaoRxChangeKey,
+  LOCAL_ONLY_REMOTE_ID,
+  type AiaoRxChange,
+  type SwitchVersionActions,
+  type SwitchVersionChange
+} from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -67,6 +76,21 @@ const startRowsOf = (segments: readonly SwitchSegment[]): ReadonlyMap<string, St
   return rows;
 };
 
+/**
+ * 起点上有被拒的变更、之后又没有退回那一步的行。
+ *
+ * 只看往回撤的那几段：起点上的样子由它们决定。往前做的是要去的分支，它上面被拒的与现在表里的值无关。
+ */
+const unrecordedRowsOf = (segments: readonly SwitchSegment[]): ReadonlySet<string> => {
+  const rows = new Set<string>();
+  const undone = segments.filter(({ forward }) => !forward).flatMap(({ changes }) => changes);
+  for (const change of undone.sort((a, b) => a.id - b.id)) {
+    if (change.rejectedAt) rows.add(getAiaoRxChangeKey(change));
+    if (change.remoteId === LOCAL_ONLY_REMOTE_ID) rows.delete(getAiaoRxChangeKey(change));
+  }
+  return rows;
+};
+
 /** 日志里的时刻：同一个时刻两种库写法不同，按时间比 */
 const timeOf = (value: unknown): number | undefined =>
   typeof value === 'string' || value instanceof Date ? new Date(value).getTime() : undefined;
@@ -75,6 +99,14 @@ const timeOf = (value: unknown): number | undefined =>
 const isRestored = (before: Row, after: Row): boolean => {
   const createdAt = timeOf(before['createdAt']);
   return createdAt !== undefined && createdAt === timeOf(after['createdAt']);
+};
+
+/** 这一行的增删改原样搬过去 */
+const copyRow = (key: string, from: SwitchVersionActions, to: SwitchVersionActions): void => {
+  for (const kind of ['deletes', 'updates', 'inserts'] as const) {
+    const change = from[kind].get(key);
+    if (change) to[kind].set(key, change);
+  }
 };
 
 /** 与起点不同的字段，连同它们在起点上的值；没有不同的给 `null` */
@@ -101,16 +133,22 @@ const netUpdate = (before: Row, patch: Row): SwitchVersionChange | null => {
  * @internal
  */
 export const net_switch_actions = (
-  { inserts, updates, deletes }: SwitchVersionActions,
+  actions: SwitchVersionActions,
   segments: readonly SwitchSegment[]
 ): SwitchVersionActions => {
+  const { inserts, updates, deletes } = actions;
   const net: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
   const start = startRowsOf(segments);
+  const unrecorded = unrecordedRowsOf(segments);
   const rebuilding = [...inserts].some(([key, { patch }]) => {
     const before = start.get(key)!;
-    return before.present && !isRestored(before.values, patch as Row);
+    return before.present && (unrecorded.has(key) || !isRestored(before.values, patch as Row));
   });
   for (const [key, { present, values }] of start) {
+    if (unrecorded.has(key)) {
+      copyRow(key, actions, net);
+      continue;
+    }
     const inserted = inserts.get(key);
     const removed = deletes.get(key);
     const written = inserted && (rebuilding || !present);

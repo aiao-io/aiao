@@ -85,6 +85,50 @@ describe('切换只写净变化', () => {
     expect(written(await switching(history, 'feature', 'main'))).toEqual(nothing);
   });
 
+  describe('0.0.31 留下的库：被拒之后业务表退回了远端，日志里没有这一步', () => {
+    it('要去的分支上是同一个值：照写，表里不一定是日志说的那个', async () => {
+      const history = seeded();
+      history.update('feature', 't1', { title: 'same' });
+      history.reject(history.update('main', 't1', { title: 'same' }));
+
+      expect(written(await switching(history, 'main', 'feature')).updates).toEqual({
+        [key('t1')]: { patch: { title: 'same' }, inversePatch: { title: 'a' } }
+      });
+    });
+
+    it('两边都删了它：照删', async () => {
+      const history = seeded();
+      history.delete('feature', 't1');
+      history.reject(history.delete('main', 't1'));
+
+      expect(written(await switching(history, 'main', 'feature'))).toMatchObject({ deletes: [key('t1')] });
+    });
+
+    it('退回已经进了日志、或者被拒的在要去的分支上：照旧只写净变化', async () => {
+      const recorded = seeded();
+      recorded.reject(recorded.update('main', 't1', { title: 'same' }));
+      recorded.undoRefused('main', 'UPDATE', 't1', { title: 'a' });
+      expect(written(await switching(recorded, 'main', 'feature'))).toEqual(nothing);
+
+      const refusedThere = seeded();
+      refusedThere.update('feature', 't1', { title: 'same' });
+      refusedThere.reject(refusedThere.update('main', 't1', { title: 'same' }));
+      expect(written(await switching(refusedThere, 'feature', 'main'))).toEqual(nothing);
+    });
+
+    it('别的行不受牵连', async () => {
+      const history = seeded();
+      history.insert('main', 't2', { title: 'x' });
+      history.branch('late', 'main');
+      history.update('late', 't1', { title: 'same' });
+      history.update('late', 't2', { title: 'y' });
+      history.reject(history.update('main', 't1', { title: 'same' }));
+      history.update('main', 't2', { title: 'y' });
+
+      expect(Object.keys(written(await switching(history, 'main', 'late')).updates)).toEqual([key('t1')]);
+    });
+  });
+
   it('删掉又原样恢复的行：不删也不重建；恢复时有字段不同，只改这几个字段', async () => {
     const history = seeded();
     const row = history.stateOf('main').get('t1')!;

@@ -433,6 +433,36 @@ describe.each(Object.entries(LOCAL_DATABASES))(
           ['main', [`${folder} A4 - -`]]
         ]);
       });
+
+      it('0.0.31 留下的库：`main` 上被拒的值与子分支上收下的一样，切过去仍是子分支的', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A', note: 'todo' });
+        await mine.push();
+        await mine.fork('work');
+        await mine.update('ReplayFolder', folder, { note: 'done' });
+        expect(await mine.push()).toEqual([]);
+        await mine.switchTo('main');
+        await server.lock(folder);
+        await mine.update('ReplayFolder', folder, { note: 'done' });
+        await mine.withoutPutBackLog(async () => expect(await mine.push()).toEqual([`${folder} denied`]));
+        expect(await mine.rows()).toEqual([`${folder} A todo -`]);
+        await mine.switchTo('work');
+        expect(await mine.rows()).toEqual([`${folder} A done -`]);
+      });
+
+      it('0.0.31 留下的库：`main` 上被拒的删除，子分支上收下了，切过去没有这一行', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A' });
+        await mine.push();
+        await mine.fork('work');
+        await mine.remove('ReplayFolder', folder);
+        expect(await mine.push()).toEqual([]);
+        await mine.switchTo('main');
+        await server.lock(folder);
+        await mine.remove('ReplayFolder', folder);
+        await mine.withoutPutBackLog(async () => expect(await mine.push()).toHaveLength(1));
+        expect(await mine.rows()).toEqual([`${folder} A - -`]);
+        await mine.switchTo('work');
+        expect(await mine.rows()).toEqual([]);
+      });
     });
 
     describe('写在文档里的限制', () => {
