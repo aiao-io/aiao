@@ -1522,6 +1522,10 @@
         "kind": "both"
       },
       {
+        "name": "opaqueUniqueIndexesOf",
+        "kind": "value"
+      },
+      {
         "name": "OperatorName",
         "kind": "type"
       },
@@ -2023,6 +2027,10 @@
       },
       {
         "name": "RichTextFormat",
+        "kind": "type"
+      },
+      {
+        "name": "RowPatch",
         "kind": "type"
       },
       {
