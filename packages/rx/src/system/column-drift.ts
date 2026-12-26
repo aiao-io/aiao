@@ -83,6 +83,17 @@ const relationReason = (relation: ForeignKeyRelation): AiaoRxColumnDriftReason |
 export const isCurrentTimestampDefault = (value: unknown): boolean =>
   value === 'CURRENT_TIMESTAMP' || value === 'now()';
 
+/**
+ * 默认值是当前时刻的字段，写入时存什么：时间字段存 `Date`，其余存 ISO 时间的文本。
+ *
+ * @param property - 属性元数据
+ * @param now - 这次写入的时刻
+ *
+ * @internal
+ */
+export const currentTimestampValue = ({ type }: EntityPropertyMetadata, now: Date): Date | string =>
+  type === PropertyType.date ? now : now.toISOString();
+
 /** 补出来的列，旧行得到的是不是常量默认值；加密、函数、二进制与当前时刻的默认值不写进旧行，旧行是空。 */
 const fillsExistingRows = ({ encrypted, default: value, type }: EntityPropertyMetadata): boolean =>
   encrypted !== true &&
@@ -124,7 +135,7 @@ export const replayedMissingValue = (property: EntityPropertyMetadata, now: Date
     // 库里的列可能带着当前时刻的默认值，不写这一列库就会把现在的时刻填进去，所以写明是空
     return currentTimestamp && property.encrypted !== true ? null : undefined;
   }
-  if (currentTimestamp) return now;
+  if (currentTimestamp) return currentTimestampValue(property, now);
   return isFunction(value) ? value() : value;
 };
 

@@ -213,6 +213,10 @@ class OrgInRegion extends EntityBase {}
 })
 class Owner extends EntityBase {}
 
+/** 上一版的 `Owner`：还没有复合外键 */
+@Entity({ name: 'Owner', namespace: 'app', tableName: 'owner', properties: [TITLE] })
+class OwnerV1 extends EntityBase {}
+
 @Entity({
   ...NOTE,
   properties: [TITLE],
@@ -683,6 +687,85 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         failing(async executor => executor.query(`UPDATE ${tableOf('tag')} SET "slug" = nope("title")`))
       );
       await expect(unknownFunction).rejects.not.toThrow('这次升级里，平台在迁移途中');
+    });
+
+    const addOwnerId: Up = async (executor, [Note]) =>
+      executor.addColumn(Note, { name: 'ownerId', type: PropertyType.uuid });
+    const addRegion: Up = async (executor, [, OrgType]) => {
+      if (!(await executor.addColumn(OrgType, { name: 'region', type: PropertyType.string }))) return;
+      await executor.query(`UPDATE ${executor.tableRef(OrgType)} SET "region" = 'eu'`);
+    };
+    /** 第一版的库，`Note`、`Org` 里各有一行 */
+    const withOrg = async (): Promise<string> => {
+      const dbName = await firstVersion([NoteV1, Org]);
+      const { entities, save } = await open(dbName, [NoteV1, Org]);
+      await save({ title: '组织' }, entities[1]);
+      await closeAll();
+      return dbName;
+    };
+
+    it.each(BOTH_WAYS)('补过外键列之后，对端才加上复合外键、再补它引用的列并回填：%s', async (_how, upgrade) => {
+      const { entities, rows, save } = await upgrade(await withOrg(), [
+        [[NoteV1, Org]],
+        [[NoteWithOwner, Org, OwnerV1], addOwnerId],
+        [
+          [NoteWithOwner, OrgInRegion, Owner],
+          async (executor, versions) => {
+            await executor.addColumn(versions[2], { name: 'region', type: PropertyType.string });
+            await executor.addColumn(versions[2], { name: 'orgId', type: PropertyType.uuid });
+            await addRegion(executor, versions);
+          }
+        ]
+      ]);
+      const [org] = await rows(entities[1]);
+      expect(org).toMatchObject({ title: '组织', region: 'eu' });
+      const owner = await save({ title: '负责人', region: 'eu', orgId: org['id'] }, entities[2]);
+      await save({ title: '新笔记', ownerId: owner.id });
+    });
+
+    it('同一条迁移里补外键列、补对端引用的列，再写这几张表：都写得进去', async () => {
+      const { entities, rows } = await upgradeDirectly(await withOrg(), [
+        [[NoteV1, Org]],
+        [
+          [NoteWithOwner, OrgInRegion, Owner],
+          async (executor, versions) => {
+            await addOwnerId(executor, versions);
+            await addRegion(executor, versions);
+            await executor.ensureSchema([versions[2]]);
+            const [org] = await executor.getRepository(versions[1]).find({ where: ALL });
+            await create(executor, versions[2], { title: '负责人', region: 'eu', orgId: org.id });
+          }
+        ]
+      ]);
+      expect(await rows(entities[2])).toMatchObject([{ title: '负责人', region: 'eu' }]);
+    });
+
+    it('对端新表引用的列还没补就要写它：报错点名缺的列和要改的迁移', async () => {
+      const versions = (second: Up): Version[] => [[[NoteV1, Org]], [[NoteWithOwner, OrgInRegion, Owner], second]];
+      const createOwner = upgradeDirectly(
+        await withOrg(),
+        versions(async (executor, entities) => {
+          await addOwnerId(executor, entities);
+          await executor.ensureSchema([entities[2]]);
+          await create(executor, entities[2], { title: '负责人' });
+        })
+      );
+      await expect(createOwner).rejects.toThrow(
+        /迁移 0002 建不了 app\/Owner 的表：复合外键 owner_org 引用了 app\/Org 的 region/
+      );
+      await closeAll();
+
+      const createOrg = upgradeDirectly(
+        await withOrg(),
+        versions(async (executor, entities) => {
+          await addOwnerId(executor, entities);
+          await executor.query(`UPDATE ${executor.tableRef(entities[1])} SET "id" = "id"`);
+          await executor.query(`DELETE FROM ${executor.tableRef(entities[1])}`);
+        })
+      );
+      // SQLite 补外键列时就建好了 `Owner`，删被它引用的行要查外键；PGlite 等迁移跑完才建
+      if (name === 'SQLite') await expect(createOrg).rejects.toThrow(/迁移 0002.*app\/Owner.*app\/Org 的 region、id/s);
+      else expect(await (await createOrg).rows()).toHaveLength(1);
     });
 
     it('补外键列时，对端新表的复合外键引用着平台会自动补的列：照样打得开', async () => {

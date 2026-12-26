@@ -26,6 +26,9 @@ const runningMigrationName = async (executor: TransactionExecutor): Promise<stri
 const STRUCTURE_MISMATCH =
   /already exists|already another table|duplicate column name|no such column|has no column named|column .* does not exist|not[ -]null constraint/i;
 
+/** SQLite 写一张表时，发现引用它的表（第一个名字）的外键在它这里对不上。 */
+const FOREIGN_KEY_MISMATCH = /foreign key mismatch - "([^"]+)" referencing/;
+
 /** 数据库的原话。SQLite 系列的适配器把失败的语句放在前面（`… failed for SQL "<语句>": <原话>`），语句里的字不算。 */
 const databaseReason = (message: string): string => message.slice(message.lastIndexOf('": ') + 1);
 
@@ -135,6 +138,11 @@ export class MigrationSchemaLog {
     for (const EntityType of EntityTypes) this.#created.set(EntityType, migration);
   }
 
+  /** 平台在迁移途中建了表的实体。 */
+  createdTables(): EntityType[] {
+    return [...this.#created.keys()];
+  }
+
   /**
    * 确认要建的表，它的复合外键引用的列在对端都有了。
    *
@@ -170,36 +178,26 @@ export class MigrationSchemaLog {
   }
 
   /**
-   * 跑应用迁移；失败是因为语句与平台途中建的表对不上时，补上那张表是哪条迁移建的、怎么改。
+   * 跑应用迁移；失败的原因在平台途中建的表上时，补上那张表是哪条迁移建的、怎么改。
    *
    * @param migrate - 执行应用迁移
-   * @throws {@link AiaoRxError} 失败的语句与平台途中建的表的结构对不上；`cause` 是原来的错误。其余的原样抛出
+   * @throws {@link AiaoRxError} 失败的语句与平台途中建的表的结构对不上，或者那张表的外键引用着还没有的列；
+   * `cause` 是原来的错误。其余的原样抛出
    *
    * @remarks
    * 平台照实体现在的结构建表。后来的版本给它改过名的话，跳过几版直接升级时改名那条迁移会撞上这张表，
    * 而数据库只说名字重复，看不出是哪条迁移先建的。
+   *
+   * 要报错里看得出是哪张表才补得上。PostgreSQL 查询或改名一个不存在的列时只说列名，那种原样抛出。
    */
   async runMigrations(migrate: () => Promise<void>): Promise<void> {
     try {
       await migrate();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!STRUCTURE_MISMATCH.test(databaseReason(message))) throw error;
-      const items = [...this.#created]
-        .map(([EntityType, migration]) => ({ metadata: getEntityMetadata(EntityType), migration }))
-        .filter(({ metadata }) => namesTable(message, metadata.tableName))
-        .map(
-          ({ metadata: { namespace, name, tableName }, migration }) =>
-            `- 迁移 ${migration}：${namespace}/${name}（表 ${tableName}）`
-        );
-      if (items.length === 0) throw error;
-      throw new AiaoRxError(
-        `${message}\n这次升级里，平台在迁移途中按实体现在的结构建过这张表：\n${items.join('\n')}\n` +
-          `后来的版本改过这个实体的话，迁移会和它对不上。表改过名的，在上面这条迁移的开头先把旧表改成现在的名字` +
-          `（旧表还在才改）；字段改过名的，改名之前先看新列在不在，已经在的就把旧列的值搬过去，再删掉旧列；` +
-          `加过必填字段的，第一批数据改到 connect() 之后写。`,
-        { cause: error }
-      );
+      const explanation = this.#explainFailure(message);
+      if (explanation === undefined) throw error;
+      throw new AiaoRxError(`${message}\n${explanation}`, { cause: error });
     }
   }
 
@@ -268,6 +266,55 @@ export class MigrationSchemaLog {
     throw new AiaoRxError(
       `迁移补上的外键列里有找不到对端的值，外键建不上，库停在升级之前：\n${items.join('\n')}\n` +
         `在迁移里先把被引用的行写好，或者把这些行的这一列改成空、把这些行删掉，再重新连接。`
+    );
+  }
+
+  /** 迁移的失败与平台途中建的表有什么关系；没有关系就是 `undefined`。 */
+  #explainFailure(message: string): string | undefined {
+    const reason = databaseReason(message);
+    const referencing = FOREIGN_KEY_MISMATCH.exec(reason)?.[1];
+    if (referencing !== undefined) return this.#explainForeignKeyMismatch(`"${referencing}"`);
+    return STRUCTURE_MISMATCH.test(reason) ? this.#explainStructureMismatch(message) : undefined;
+  }
+
+  /** 报错里点了名的、平台途中建的表。 */
+  #createdTablesIn(message: string): { readonly metadata: EntityMetadata; readonly migration: string }[] {
+    return [...this.#created]
+      .map(([EntityType, migration]) => ({ metadata: getEntityMetadata(EntityType), migration }))
+      .filter(({ metadata }) => namesTable(message, metadata.tableName));
+  }
+
+  #explainStructureMismatch(message: string): string | undefined {
+    const items = this.#createdTablesIn(message).map(
+      ({ metadata: { namespace, name, tableName }, migration }) =>
+        `- 迁移 ${migration}：${namespace}/${name}（表 ${tableName}）`
+    );
+    if (items.length === 0) return undefined;
+    return (
+      `这次升级里，平台在迁移途中按实体现在的结构建过这张表：\n${items.join('\n')}\n` +
+      `后来的版本改过这个实体的话，迁移会和它对不上。表改过名的，在上面这条迁移的开头先把旧表改成现在的名字` +
+      `（旧表还在才改）；字段改过名的，改名之前先看新列在不在，已经在的就把旧列的值搬过去，再删掉旧列；` +
+      `加过必填字段的，第一批数据改到 connect() 之后写。`
+    );
+  }
+
+  /** `addColumn` 补外键列时，SQLite 要先建对端的表；那张表自己的复合外键引用的列可能还没补上。 */
+  #explainForeignKeyMismatch(referencing: string): string | undefined {
+    const [created] = this.#createdTablesIn(referencing);
+    if (!created) return undefined;
+    const { metadata, migration } = created;
+    const references = (metadata.foreignKeys ?? []).map(({ mappedNamespace, mappedEntity, mappedProperties }) => {
+      const target = findEntity(this.#registered, mappedNamespace, mappedEntity);
+      const columns = mappedProperties.map(
+        field => (target && getEntityColumnName(getEntityMetadata(target), field)) ?? field
+      );
+      return `${mappedNamespace}/${mappedEntity} 的 ${columns.join('、')}`;
+    });
+    return (
+      `迁移 ${migration} 里，平台建了 ${metadata.namespace}/${metadata.name} 的表。它的复合外键引用了 ${references.join('，')}，` +
+      `其中有的列旧表里还没有，补上之前，外键两头的表都写不了。\n` +
+      `在迁移 ${migration} 的开头先用 addColumn 把这些列补上。后来的迁移要给它们回填的，回填也挪过来：` +
+      `列已经有了，那边的 addColumn 会返回 false。`
     );
   }
 }

@@ -394,6 +394,10 @@
         "kind": "type"
       },
       {
+        "name": "currentTimestampValue",
+        "kind": "value"
+      },
+      {
         "name": "CurrentRowsReader",
         "kind": "type"
       },

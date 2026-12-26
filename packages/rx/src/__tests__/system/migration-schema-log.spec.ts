@@ -184,6 +184,21 @@ describe('MigrationSchemaLog（US-045）', () => {
     await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
   });
 
+  it('平台建的表，外键引用的列在对端还没有：说明缺哪些列、改哪条迁移', async () => {
+    const log = new MigrationSchemaLog([LogFolder, LogNote, LogAttachment]);
+    const mismatch = (child: string) =>
+      new Error(
+        `execute() failed for SQL "DELETE FROM x": foreign key mismatch - "${child}" referencing "log$log_note"`
+      );
+    await log.tablesCreated(executorRunning('0002-attach'), [LogAttachment]);
+
+    await expect(log.runMigrations(() => Promise.reject(mismatch('log$log_attachment')))).rejects.toThrow(
+      /foreign key mismatch[\s\S]*迁移 0002-attach[\s\S]*log\/LogAttachment[\s\S]*log\/LogNote 的 slug、id/
+    );
+    const unrelated = mismatch('log$log_note');
+    await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
+  });
+
   it('迁移跑完了什么都不做', async () => {
     const log = newLog();
     await expect(log.runMigrations(async () => undefined)).resolves.toBeUndefined();

@@ -84,11 +84,13 @@ const read_table_states = async (
 const missing_tables = (states: readonly TableState[]): EntityType[] =>
   states.filter(([, columns]) => columns === undefined).map(([EntityType]) => EntityType);
 
-/** 已有的表与应用迁移这一次给它补上的列。 */
-const existing_tables = (
-  { before, log }: Upgrade,
-  states: readonly TableState[]
-): (EntityTableColumns & { readonly EntityType: EntityType; readonly migrated: readonly string[] })[] =>
+/** 已有的表，与应用迁移这一次给它补上的列。 */
+interface ExistingTable extends EntityTableColumns {
+  readonly EntityType: EntityType;
+  readonly migrated: readonly string[];
+}
+
+const existing_tables = ({ before, log }: Upgrade, states: readonly TableState[]): ExistingTable[] =>
   states.flatMap(([EntityType, columns]) =>
     columns ?
       [{ ...columns, EntityType, migrated: log.migratedColumns(EntityType, before.get(EntityType), columns) }]
@@ -138,30 +140,27 @@ const drop_column_statements = async (
 };
 
 /**
- * 新表的复合外键引用着的唯一索引，里面有迁移刚补上的列时先建好它。
+ * 平台途中建的表，复合外键引用着的唯一索引里有迁移刚补上的列时，先建好它。
  *
- * 迁移补列之后，索引本来等全部迁移跑完才建；可是对端没有这个索引，往新表里写第一行就会报外键对不上。
- * 应用点名要建的表（`requested`）还要求引用的列都在：缺了也是写第一行才报错，而且看不出缺哪一列。
+ * 迁移补列之后，索引本来等全部迁移跑完才建；可是外键在对端找不到唯一索引，两头的表都写不了。列没有补齐的先不建。
+ *
+ * @param created - 平台途中建的表，包括马上要建的
+ * @param changed - 只看与它们有关的外键：刚补了列的、马上要建的，或者迁移点了名的
  */
-const referenced_index_sql = async (
-  upgrade: Upgrade,
+const referenced_index_sql = (
+  { adapter }: Upgrade,
+  tables: readonly ExistingTable[],
   created: readonly EntityType[],
-  requested: readonly EntityType[]
-): Promise<string[]> => {
-  const { adapter, executor, registered, log } = upgrade;
-  const references = created.flatMap(EntityType => getEntityStorageMetadata(adapter.rx, EntityType).foreignKeys ?? []);
-  if (references.length === 0) return [];
-  const tables = existing_tables(upgrade, await read_table_states(adapter, executor, registered));
-  await log.assertReferencedColumns(
-    executor,
-    requested.map(EntityType => getEntityStorageMetadata(adapter.rx, EntityType)),
-    tables
+  changed: readonly EntityType[]
+): string[] => {
+  const references = created.flatMap(EntityType =>
+    (getEntityStorageMetadata(adapter.rx, EntityType).foreignKeys ?? []).map(foreignKey => ({ EntityType, foreignKey }))
   );
-  return references.flatMap(({ mappedNamespace, mappedEntity, mappedProperties }) => {
+  return references.flatMap(({ EntityType, foreignKey: { mappedNamespace, mappedEntity, mappedProperties } }) => {
     const target = tables.find(
       ({ metadata }) => metadata.namespace === mappedNamespace && metadata.name === mappedEntity
     );
-    if (!target) return [];
+    if (!target || !changed.some(entity => entity === EntityType || entity === target.EntityType)) return [];
     const key = new Set(mappedProperties.map(field => getEntityColumnName(target.metadata, field)));
     return declared_indexes(target.metadata, tableSet)
       .filter(({ unique, normalized }) => unique && !normalized)
@@ -172,19 +171,33 @@ const referenced_index_sql = async (
   });
 };
 
-/** 应用迁移里的 `ensureSchema`（契约见 `MigrationExecutor.ensureSchema`）：只建还没有的表，已有的表不比对。 */
+/**
+ * 应用迁移里的 `ensureSchema`（契约见 `MigrationExecutor.ensureSchema`）：只建还没有的表，已有的表不比对。
+ *
+ * 应用点名要建的表，复合外键引用的列还没补上就报错：不拦的话写第一行才失败，而且看不出缺哪一列。`addColumn` 顺带
+ * 建的对端表（`requested` 是空的）不拦，应用没说要往里写，缺的列等迁移跑完由平台补；之后再点名它，照样要查。
+ */
 const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }: SchemaEntities): Promise<void> => {
-  const { adapter, executor, log } = upgrade;
-  const missing = missing_tables(await read_table_states(adapter, executor, [...requested, ...referenced]));
-  if (missing.length > 0) {
-    // `addColumn` 顺带建的对端表不在 `requested` 里：应用没说要往里写，它引用的列缺着也不拦，等迁移跑完由平台补
-    const indexes = await referenced_index_sql(upgrade, missing, requested.length > 0 ? missing : []);
-    // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
-    await executor.execute(
-      [...indexes, await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)].join('\n')
+  const { adapter, executor, registered, log } = upgrade;
+  const wanted = new Set([...requested, ...referenced]);
+  const states = await read_table_states(adapter, executor, [...new Set([...registered, ...wanted])]);
+  const missing = missing_tables(states).filter(EntityType => wanted.has(EntityType));
+  const tables = existing_tables(upgrade, states);
+  const earlier = log.createdTables();
+  if (requested.length > 0) {
+    await log.assertReferencedColumns(
+      executor,
+      [...missing, ...requested.filter(EntityType => earlier.includes(EntityType))].map(EntityType =>
+        getEntityStorageMetadata(adapter.rx, EntityType)
+      ),
+      tables
     );
-    await log.tablesCreated(executor, missing);
   }
+  const statements = referenced_index_sql(upgrade, tables, [...earlier, ...missing], [...requested, ...missing]);
+  // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
+  if (missing.length > 0) statements.push(await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID));
+  if (statements.length > 0) await executor.execute(statements.join('\n'));
+  if (missing.length > 0) await log.tablesCreated(executor, missing);
   await adapter.rebuildChangeTriggers([...new Set([...requested, ...missing])], executor, DURING_MIGRATION);
 };
 
@@ -224,6 +237,9 @@ const add_entity_column = async (
   }
   await executor.execute(await migration_column_sql(upgrade, metadata, column));
   log.columnAdded(registered, column.name);
+  const tables = existing_tables(upgrade, await read_table_states(adapter, executor, upgrade.registered));
+  const indexes = referenced_index_sql(upgrade, tables, log.createdTables(), [registered]);
+  if (indexes.length > 0) await executor.execute(indexes.join('\n'));
   await adapter.rebuildChangeTriggers([registered], executor, DURING_MIGRATION);
   return true;
 };

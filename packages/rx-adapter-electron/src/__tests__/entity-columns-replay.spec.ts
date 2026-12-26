@@ -64,6 +64,15 @@ class NoteMaybeSeen extends EntityBase {}
 @Entity({ ...NOTE, properties: [TITLE, SEEN_AT] })
 class NoteSeen extends EntityBase {}
 
+const STAMP = { type: PropertyType.string, default: 'CURRENT_TIMESTAMP' } as const;
+
+/** 文本字段的默认值也可以是当前时刻，列由迁移补 */
+@Entity({
+  ...NOTE,
+  properties: [TITLE, { ...STAMP, name: 'stamp' }, { ...STAMP, name: 'secretStamp', encrypted: true }]
+})
+class NoteStamped extends EntityBase {}
+
 type Row = Record<string, unknown>;
 const ALL = { combinator: 'and', rules: [] } as const;
 
@@ -112,6 +121,10 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           await row.save();
           return row;
         },
+        createMany: (titles: readonly string[]) =>
+          read(executor =>
+            executor.saveMany(titles.map(title => Object.assign(new (Note as new () => EntityBase & Row)(), { title })))
+          ),
         forgetSystemWatermark: () =>
           read(executor =>
             executor.query(
@@ -207,6 +220,29 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const restored = (await find()).find(candidate => candidate['title'] === '要删的');
       expect(restored?.['seenAt']).toBeInstanceOf(Date);
       expect(Math.abs(Number(restored?.['seenAt']) - Date.now())).toBeLessThan(60_000);
+    });
+
+    it('文本字段默认当前时刻：单条、批量新建和恢复的行，存的都是 ISO 时间', async () => {
+      const dbName = await deletedBefore();
+      const { rx, find, create, createMany, newestChangeId } = await open(dbName, NoteStamped, {
+        unlock: true,
+        migrate: Note => [
+          migration('0001-add-stamps', async executor => {
+            await executor.addColumn(Note, { name: 'stamp', type: PropertyType.string });
+            await executor.addColumn(Note, { name: 'secretStamp', type: PropertyType.string, encrypted: true });
+          })
+        ]
+      });
+      const [row] = await find();
+      await rx.versionManager.restoreEntity(row, { changeId: await newestChangeId() });
+      await create('单条');
+      await createMany(['批量']);
+
+      const added = (await find()).filter(({ title }) => title !== '留着的');
+      expect(added).toHaveLength(3);
+      const iso = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+      for (const { stamp, secretStamp } of added)
+        expect({ stamp, secretStamp }).toEqual({ stamp: iso, secretStamp: iso });
     });
 
     it('恢复补列之前删掉的行：新字段与补列时一样', async () => {

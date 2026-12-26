@@ -377,6 +377,7 @@ describe('默认值是当前时刻（US-045）', () => {
     expect(valueOf({ ...date, nullable: true })).toBeNull();
     expect(valueOf({ ...date, nullable: true, encrypted: true })).toBeUndefined();
     expect(valueOf(date)).toBe(now);
+    expect(valueOf({ ...date, type: PropertyType.string })).toBe(now.toISOString());
     expect(valueOf({ type: PropertyType.string, nullable: true, default: () => 'x' })).toBeUndefined();
     expect(valueOf({ type: PropertyType.string, default: () => 'x' })).toBe('x');
     expect(valueOf({ type: PropertyType.string, nullable: true, default: 'x' })).toBe('x');

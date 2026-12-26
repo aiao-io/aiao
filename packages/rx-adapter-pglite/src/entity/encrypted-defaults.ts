@@ -1,9 +1,5 @@
-import { isCurrentTimestampDefault, PropertyType, type EntityMetadata, type EntityPropertyMetadata } from '@aiao/rx';
+import { currentTimestampValue, isCurrentTimestampDefault, PropertyType, type EntityMetadata } from '@aiao/rx';
 import { isFunction } from '@aiao/utils';
-
-/** 默认值是当前时刻的列要写的值：文本字段存 ISO 时间，与 SQLite 系列一样。 */
-const currentTime = ({ type }: EntityPropertyMetadata, now: Date): Date | string =>
-  type === PropertyType.date ? now : now.toISOString();
 
 /**
  * 补上缺省的加密列默认值。
@@ -23,7 +19,7 @@ export const fillEncryptedDefaults = (metadata: EntityMetadata, columns: Record<
     if (property.encrypted !== true || columns[property.columnName] !== undefined) continue;
     const value = property.default;
     if (value === undefined || isFunction(value) || property.type === PropertyType.binary) continue;
-    columns[property.columnName] = isCurrentTimestampDefault(value) ? currentTime(property, now) : value;
+    columns[property.columnName] = isCurrentTimestampDefault(value) ? currentTimestampValue(property, now) : value;
   }
 };
 
@@ -42,6 +38,6 @@ export const fillInsertDefaults = (metadata: EntityMetadata, columns: Record<str
   fillEncryptedDefaults(metadata, columns, now);
   for (const property of metadata.propertyMap.values()) {
     if (columns[property.columnName] !== undefined || !isCurrentTimestampDefault(property.default)) continue;
-    columns[property.columnName] = currentTime(property, now);
+    columns[property.columnName] = currentTimestampValue(property, now);
   }
 };

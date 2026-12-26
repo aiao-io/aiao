@@ -723,9 +723,17 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 
 Signature: `exportCommits(options?: CommitExportOptions): Promise<CommitExportPage>`. It selects the commits reachable from HEAD of the current branch along all parent chains, minus those reachable from `afterCommitId` (git's `after..HEAD`). Merged side branches are included. Without `afterCommitId` it returns the whole reachable history (for the first upload, root node included). `afterCommitId` does not have to be on the current branch, but it must be a commit in this database, otherwise the call throws: exporting from the start would upload the whole history again.
 
-Values that an application migration writes belong to no commit and are not exported. To backfill a new field during an upgrade, wait for `connect()` to finish, write the values, then commit; see [Backfilling a new column after connecting](../../migration/schema.md#backfilling-a-new-column-after-connecting). Make the new field nullable, or required with a constant default. If it is required without a default, or defaults to the current time, a brand-new device fails to import the history from the start. If you have already released it that way, make the field nullable: databases created from then on can import. A device that created its database on the version with the required field, and failed to import, also needs a new `dbName`, or its old database deleted before importing again. Once a constant default is released, do not change it, and do not add a default to a nullable field later. Otherwise a brand-new device fails to import with `precondition_mismatch`.
-
 `CommitExportPage` carries `branchId`, `headCommitId`, `headRevision` and `commits`: **parents before children** (the reverse of `listCommits()`). The last one is HEAD, and the page can be used unchanged as an import batch on another device. The corruption guard runs first, so a history that fails the check is never sent out. `commits$` only tells which commit was just made, and `commitChanges()` returns decoded details (`bigint` does not survive JSON, and the fingerprint cannot be computed from them), so use this method for uploads.
+
+### Adding a field when you exchange commits
+
+Values that an application migration writes belong to no commit and are not exported. To backfill a new field during an upgrade, wait for `connect()` to finish, write the values, then commit; see [Backfilling a new column after connecting](../../migration/schema.md#backfilling-a-new-column-after-connecting). Make the new field nullable, or required with a constant default. If it is required without a default, or defaults to the current time, a brand-new device fails to import the history from the start. Once a constant default is released, do not change it, and do not add a default to a nullable field later. Otherwise a brand-new device fails to import with `precondition_mismatch`.
+
+If you have already released a required field without a default, the fix depends on how the existing rows got their values:
+
+- **A migration filled every row with the same value**: give the field that value as its constant default, and leave it required or nullable as it is. Brand-new devices can then import, and a device that failed to import can simply try again. If you have already made the field nullable, you can still add this default; the rule above does not apply here.
+- **The values were written and committed after connecting**: make the field nullable and give it no default. Databases created from then on can import. A device that failed to import also needs a new `dbName`, or its old database deleted before importing again.
+- **A migration gave each row a different value**: if any of those rows was changed or deleted later, there is no way for a brand-new device to import the history from the start.
 
 ### The exchange record `CommitExchangeRecord`
 

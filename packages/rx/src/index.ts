@@ -145,6 +145,7 @@ export {
 // 旧库补列（US-045）的共享核心：两后端按同一口径判断哪些列能补、报错怎么写。
 export {
   assertEntityColumns,
+  currentTimestampValue,
   declaredColumnNames,
   isCurrentTimestampDefault,
   migrationColumnProperty,

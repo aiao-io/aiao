@@ -1,4 +1,5 @@
 import {
+  currentTimestampValue,
   isCurrentTimestampDefault,
   PropertyType,
   type EntityMetadata,
@@ -55,7 +56,7 @@ const fill_defaults = (metadata: EntityMetadata, columns: Record<string, unknown
     if (columns[property.columnName] !== undefined) continue;
     const value: unknown = property.default;
     if (isCurrentTimestampDefault(value)) {
-      columns[property.columnName] = now;
+      columns[property.columnName] = currentTimestampValue(property, now);
       continue;
     }
     if (property.encrypted !== true || value === undefined) continue;
