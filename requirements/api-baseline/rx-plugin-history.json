@@ -62,6 +62,10 @@
         "kind": "value"
       },
       {
+        "name": "LoggedRow",
+        "kind": "type"
+      },
+      {
         "name": "MAX_SWITCH_ACTION_ATTEMPTS",
         "kind": "value"
       },
