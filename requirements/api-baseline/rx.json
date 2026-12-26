@@ -258,10 +258,6 @@
         "kind": "type"
       },
       {
-        "name": "columnDriftReason",
-        "kind": "value"
-      },
-      {
         "name": "ColumnDriftStatements",
         "kind": "type"
       },
@@ -1170,10 +1166,6 @@
         "kind": "value"
       },
       {
-        "name": "inheritedColumnNames",
-        "kind": "value"
-      },
-      {
         "name": "installWorkingTreeCapture",
         "kind": "value"
       },
@@ -1468,6 +1460,18 @@
       {
         "name": "MetadataValidationRule",
         "kind": "type"
+      },
+      {
+        "name": "migratedColumns",
+        "kind": "value"
+      },
+      {
+        "name": "MigrationColumn",
+        "kind": "type"
+      },
+      {
+        "name": "migrationColumnProperty",
+        "kind": "value"
       },
       {
         "name": "MigrationExecutor",
@@ -2020,6 +2024,10 @@
       {
         "name": "RepositorySyncType",
         "kind": "type"
+      },
+      {
+        "name": "replaysMissingValueAsNull",
+        "kind": "value"
       },
       {
         "name": "resolve_current_branch",

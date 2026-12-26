@@ -54,6 +54,7 @@ export class Order extends EntityBase {}
 - `displayName`：显示名，可选
 - `unique`：是否唯一
 - `properties`：字段数组
+- `normalized`：唯一索引不分大小写，并把空值当成同一个值；要和 `unique: true` 一起用，并写明 `properties`，单个字段也要写，否则 SQLite 系列会建成普通的唯一索引
 
 其中最重要的是 `properties` 的顺序。组合索引不是集合，而是有顺序的列前缀。
 
