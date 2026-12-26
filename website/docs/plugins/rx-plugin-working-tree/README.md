@@ -270,6 +270,8 @@ const diff = await db.workingTree.diff({
 
 `WorkingTreeDiffEntry` 与 `CommitChangeSet` 的列逐一对齐——提交时这批单元原样变成变更集：`unitId`、`transactionId`（单次 `save()` 为 `null`）、`namespace`、`entity`、`entityId`、`operation`、`patch`、`inversePatch`、`origin`（`'local' | 'remote_sync'`）。
 
+`patch` / `inversePatch` 是落库形态：`bigint` / `binary` 列是 `{ $rxdbChangeValue: … }` 包装，加密列是信封字符串。要原值就读业务行；提交之后 `commitChanges()` 给的是还原好的值。
+
 ## 提交与丢弃
 
 ### `commit(message, options)`
@@ -730,6 +732,12 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 | `units`              | 全部变更单元，按 `sequence` 升序，**落库形态**：`bigint` / `binary` 列是 `{ $rxdbChangeValue: … }` 包装，加密列是信封字符串；每个值都是 JSON 值 |
 
 每个单元九个字段：`unitId`、`transactionId`（uuid 或 `null`）、`namespace`、`entity`、`entityId`、`operation`（`insert` 只有 `patch`、`delete` 只有 `inversePatch`、`update` 两份都有）、`patch`、`inversePatch`、`origin`（`local` / `remote_sync`）。
+
+**0.0.32 及更早留下的 `binary` 值**：那些版本把字节存成了 `{ "0": 9, "1": 0 }` 这种对象，`bigint` 列则一保存就报错。0.0.33 起两种都按上面的包装存，旧值在读的时候自动还原，不用迁移：
+
+- 没提交的改动：`diff()` 看到的、`commit()` 写进去的都已经是包装，`discard()` 照常退回 HEAD。
+- 已经提交的：在本库读明细、恢复、切分支都是原值；0.0.33 起的设备也导得进。提交不可变，`contentFingerprint` 算在当时存下的内容上，所以再导出时原样交出去，**0.0.32 及更早的设备仍然导不进这些提交**，要先升级。
+- `binary` 列上既不是包装、也不是从 `"0"` 起连续编号的字节：读到它的命令抛 `TypeError`，消息里写明 `命名空间.实体.字段`，不会跳过或清空它。
 
 ### 服务端：`./exchange` 子路径
 

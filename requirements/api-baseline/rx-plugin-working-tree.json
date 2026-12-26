@@ -1034,6 +1034,10 @@
         "kind": "value"
       },
       {
+        "name": "ConformanceBlob",
+        "kind": "both"
+      },
+      {
         "name": "ConformanceCache",
         "kind": "both"
       },
@@ -1170,11 +1174,15 @@
         "kind": "value"
       },
       {
-        "name": "workingTreeUniqueHandoverConformanceSuite",
+        "name": "workingTreeSpecialValuesConformanceSuite",
         "kind": "value"
       },
       {
         "name": "workingTreeSwitchWindowConformanceSuite",
+        "kind": "value"
+      },
+      {
+        "name": "workingTreeUniqueHandoverConformanceSuite",
         "kind": "value"
       },
       {
