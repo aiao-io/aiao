@@ -193,7 +193,7 @@ describe('MigrationSchemaLog（US-045）', () => {
     await log.tablesCreated(executorRunning('0002-attach'), [LogAttachment]);
 
     await expect(log.runMigrations(() => Promise.reject(mismatch('log$log_attachment')))).rejects.toThrow(
-      /foreign key mismatch[\s\S]*迁移 0002-attach[\s\S]*log\/LogAttachment[\s\S]*log\/LogNote 的 slug、id/
+      /foreign key mismatch[\s\S]*迁移 0002-attach[\s\S]*log\/LogAttachment[\s\S]*log\/LogNote 的 slug、id[\s\S]*缺列[\s\S]*唯一索引/
     );
     const unrelated = mismatch('log$log_note');
     await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);

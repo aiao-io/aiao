@@ -298,7 +298,11 @@ export class MigrationSchemaLog {
     );
   }
 
-  /** `addColumn` 补外键列时，SQLite 要先建对端的表；那张表自己的复合外键引用的列可能还没补上。 */
+  /**
+   * `addColumn` 补外键列时，SQLite 要先建对端的表；那张表自己的复合外键引用的列可能还没补上，或者早就有、只是没有唯一索引。
+   *
+   * 回填不能让应用跟着补列一起挪：已经跑过这条迁移的设备不会再跑它，后来那条里的回填一挪走，它们的值就没了。
+   */
   #explainForeignKeyMismatch(referencing: string): string | undefined {
     const [created] = this.#createdTablesIn(referencing);
     if (!created) return undefined;
@@ -312,9 +316,11 @@ export class MigrationSchemaLog {
     });
     return (
       `迁移 ${migration} 里，平台建了 ${metadata.namespace}/${metadata.name} 的表。它的复合外键引用了 ${references.join('，')}，` +
-      `其中有的列旧表里还没有，补上之前，外键两头的表都写不了。\n` +
-      `在迁移 ${migration} 的开头先用 addColumn 把这些列补上。后来的迁移要给它们回填的，回填也挪过来：` +
-      `列已经有了，那边的 addColumn 会返回 false。`
+      `那边的旧表里还缺其中的列，或者这几列上还没有唯一索引，补好之前，外键两头的表都写不了。\n` +
+      `在迁移 ${migration} 的开头先补好：\n` +
+      `- 缺列的，用 addColumn 补上，只补列。后来的迁移要给它们回填的，回填留在原处，但不看 addColumn 的返回值：` +
+      `先用 ensureSchema 点名这个实体，再只填空着的行。\n` +
+      `- 列都在的，用 CREATE UNIQUE INDEX IF NOT EXISTS 给这几列建唯一索引。`
     );
   }
 }
