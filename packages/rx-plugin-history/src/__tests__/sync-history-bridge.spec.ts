@@ -21,6 +21,7 @@ function createManagerDouble() {
   return {
     syncing: vi.fn(<T>(fn: () => Promise<T>) => fn()),
     clearUndoHistory: vi.fn<() => void>(),
+    clearRedoStack: vi.fn<() => void>(),
     captureUndoHistory: vi.fn<(branchId: string) => () => void>(() => vi.fn<() => void>()),
     beginPullableSettlement: vi.fn<() => number>(() => 11),
     settlePullableCount: vi.fn<(token: number, settlement: Settlement) => void>(),
@@ -67,6 +68,10 @@ describe('createSyncHistoryBridge', () => {
     expect(manager.syncing).toHaveBeenCalledWith(operation);
 
     bridge.clearUndoHistory();
+    expect(manager.clearUndoHistory).toHaveBeenCalledOnce();
+
+    bridge.clearRedoHistory();
+    expect(manager.clearRedoStack).toHaveBeenCalledOnce();
     expect(manager.clearUndoHistory).toHaveBeenCalledOnce();
 
     expect(bridge.beginPullableSettlement()).toBe(11);

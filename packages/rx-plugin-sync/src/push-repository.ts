@@ -1535,6 +1535,9 @@ function splitPushBatches(entries: readonly CompactedPushEntry[], batchSize: num
  * 被拒的要先读远端的当前行，还要改业务表，可能落不下去（读不到、切了分支、与本机别的改动冲突）。这时整个事务没有提交，
  * 被接受的单独再落一次：它们只写回执，不该跟着作废。被拒的留着待推，下一轮重推、再拿一次回执。
  *
+ * 有被拒的落了库，重做栈就清空，与推上去之后一样，见 `SyncHistoryBridge.clearRedoHistory`。变更通知也会让它作废，可通知要过
+ * 一会儿才到，还可能到在同步途中而被忽略；这里清掉，推送交回时就只有一种结果。
+ *
  * 落库成功后把被拒清单追加进 `rejections`，由调用方在整次推送结束时统一上报：
  * `reportRejections` 是整体替换语义，逐仓上报只会留下最后一个仓库的清单。
  *
@@ -1562,6 +1565,7 @@ async function commitPushPlans(
     save.rolledBack && refused.length > 0 ?
       await savePushState(accepted, () => persistPushReceipts(sm, accepted, [], pushedAt, settled))
     : save;
+  if (refused.length > 0 && !save.rolledBack) sm.history.clearRedoHistory();
 
   const results = new Map<RepositoryPushPlan, PushRepositoryResult>();
   for (const plan of plans) {

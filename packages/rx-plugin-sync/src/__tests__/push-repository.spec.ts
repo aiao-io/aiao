@@ -413,6 +413,9 @@ function createHarness(options: HarnessOptions = {}) {
       getRepository,
       saveMany,
       mergeChanges: localMergeChanges,
+      tableRef: () => '"rx_change"',
+      // 日志里没有别的行挂在退掉的行下面
+      query: async () => ({ columns: ['id'], rows: [] }),
       tableSet: options.tableSet ?? WorktreeTableSet.MAIN
     } as unknown as TransactionExecutor;
     return await fun(executor);
@@ -446,6 +449,7 @@ function createHarness(options: HarnessOptions = {}) {
   // 写入在请求里核对过远端身份（US-245）
   const confirmRemoteBackend = vi.fn<(backendId: string) => void>();
   const reportError = vi.fn<(error: Error) => void>();
+  const clearRedoHistory = vi.fn<() => void>();
 
   const vm = {
     remoteBackendId: options.boundBackendId ?? null,
@@ -468,7 +472,7 @@ function createHarness(options: HarnessOptions = {}) {
     },
     getLocalRepositories: vi.fn(async () => ({ adapter: localAdapter })),
     getRemoteRepositories: vi.fn(async () => ({ adapter: remoteAdapter })),
-    history: { captureUndoHistory: () => () => undefined },
+    history: { captureUndoHistory: () => () => undefined, clearRedoHistory },
     getCurrentBranch: vi.fn(async () => currentBranch),
     pushInFlight,
     verifyRemoteBackend
@@ -486,6 +490,7 @@ function createHarness(options: HarnessOptions = {}) {
     currentSync,
     dispatchEvent,
     findByIds,
+    clearRedoHistory,
     localMergeChanges,
     mergeChanges,
     reportRejections,
@@ -2545,6 +2550,42 @@ describe('pushRepository 对齐被拒实体', () => {
 
     expect(harness.findByIds).not.toHaveBeenCalled();
     expect(harness.localMergeChanges).not.toHaveBeenCalled();
+  });
+});
+
+/** 退回远端的那一步进了变更日志，重做会排在它前面：有被拒的落了库，重做栈就清空，只此一种结果 */
+describe('pushRepository 有被拒时清空重做栈', () => {
+  const rejecting = (saveChanges?: SaveChanges) =>
+    createHarness({
+      changes: [createChange({ id: 1 })],
+      mergeChanges: mergeWithRejections([1]),
+      findByIds: () => of([]),
+      saveChanges
+    });
+
+  it('落库之后清一次', async () => {
+    const harness = rejecting();
+
+    await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+
+    expect(harness.clearRedoHistory).toHaveBeenCalledOnce();
+    expect(harness.clearRedoHistory.mock.invocationCallOrder[0]).toBeGreaterThan(
+      harness.localMergeChanges.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('没落成库、或者本轮没有被拒的：不清', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing = rejecting(async () => {
+      throw new Error('disk full');
+    });
+    const accepted = createHarness({ changes: [createChange({ id: 1 })] });
+
+    await expect(pushRepository(failing.vm, 'public', 'User', { includeRelated: false })).rejects.toThrow();
+    await pushRepository(accepted.vm, 'public', 'User', { includeRelated: false });
+
+    expect(failing.clearRedoHistory).not.toHaveBeenCalled();
+    expect(accepted.clearRedoHistory).not.toHaveBeenCalled();
   });
 });
 

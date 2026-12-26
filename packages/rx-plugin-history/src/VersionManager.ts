@@ -55,7 +55,12 @@ import {
 import { switch_branch_actions } from './switch-branch-actions.js';
 import { createSyncHistoryBridge, type SyncHistoryBridge } from './sync-history-bridge.js';
 import { keep_table_set_actions, table_set_scope } from './table-set-scope.js';
-import { getAiaoRxChangeEventBranchId, getAiaoRxChangeEventId, getEarliestRecordAt } from './version-manager.utils.js';
+import {
+  getAiaoRxChangeEventBranchId,
+  getAiaoRxChangeEventId,
+  getEarliestRecordAt,
+  isPutBackEvent
+} from './version-manager.utils.js';
 /**
  * 一次切分支的参数，交给每一次切换事务（{@link VersionManager} 的重来循环）。
  */
@@ -262,14 +267,18 @@ export class VersionManager {
           // 带上 id：变更表通知可能跨进程迟到（Tauri stdio 宿主），时间窗守卫挡不住，
           // 由 invalidateRedoStack 按序列水位判定是否真是 undo 之后的新写入
           this.#runDetachedEventTask(this.historyManager.invalidateRedoStack(changeIds), 'invalidateRedoStack');
-          const recordAt = getEarliestRecordAt(rxChanges);
+          // 退回远端的那一步不是用户的改动，清掉的撤销不因它重新可用；它照样让重做栈作废，见 `clearRedoHistory`
+          const edits = rxChanges.filter(change => !isPutBackEvent(change));
+          if (edits.length === 0) return;
+          const editIds = edits.flatMap(change => getAiaoRxChangeEventId(change) ?? []);
+          const recordAt = getEarliestRecordAt(edits);
           if (this.#transactionGeneration !== null || recordAt !== null) {
-            this.historyManager.resetSyncCleared(changeIds, {
+            this.historyManager.resetSyncCleared(editIds, {
               generation: this.#transactionGeneration,
               recordAt
             });
           } else {
-            this.historyManager.resetSyncCleared(changeIds);
+            this.historyManager.resetSyncCleared(editIds);
           }
         }
       }

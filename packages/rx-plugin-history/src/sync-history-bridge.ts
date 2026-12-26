@@ -52,6 +52,14 @@ export interface SyncHistoryBridge {
   clearUndoHistory(): void;
 
   /**
+   * 清空当前分支的重做栈，撤销不动。推送被拒、退回远端的那一步进了变更日志之后调。
+   *
+   * @remarks
+   * 重做沿用变更原来的编号，会排在退回的那一条前面：重做之后切换分支，照日志重放得出的就是另一种结果。
+   */
+  clearRedoHistory(): void;
+
+  /**
    * 捕获来源分支当前撤销会话；回调在换挂后仍只使该代会话失效。
    *
    * @param branchId - 同步读取的来源分支
@@ -129,6 +137,7 @@ export const createSyncHistoryBridge = (
   pushInFlight,
   syncing: fn => historyManager().syncing(fn),
   clearUndoHistory: () => historyManager().clearUndoHistory(),
+  clearRedoHistory: () => historyManager().clearRedoStack(),
   captureUndoHistory: branchId => historyManager().captureUndoHistory(branchId),
   beginPullableSettlement: () => historyManager().beginPullableSettlement(),
   settlePull: (token, options, result) =>

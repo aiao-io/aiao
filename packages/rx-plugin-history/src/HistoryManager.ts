@@ -13,6 +13,7 @@ import {
   HistoryScope,
   HistoryScopeAPI,
   isAdapterShutdownError,
+  LOCAL_ONLY_REMOTE_ID,
   REPOSITORY_SYNC_COMPLETE_EVENT,
   settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
@@ -366,7 +367,8 @@ export class HistoryManager {
     );
 
     const persistedHistories$ = this.#all_changes$.pipe(
-      map(changes => convertChangesToHistories(changes)),
+      // 推送被拒之后退回远端的那一步不是用户的改动，不列出来
+      map(changes => convertChangesToHistories(changes.filter(({ remoteId }) => remoteId !== LOCAL_ONLY_REMOTE_ID))),
       shareReplay({ bufferSize: 1, refCount: true })
     );
     this.histories$ = combineLatest([persistedHistories$, this.#revertStateWatermarkTrigger$]).pipe(
