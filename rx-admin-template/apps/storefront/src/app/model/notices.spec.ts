@@ -56,7 +56,7 @@ describe('被拒时的一句提示（ADMIN-US-285 AC#7、AC#18，ADMIN-US-286）
   it('服务端迁移里每一条带上限值的拒绝消息都认得出是哪一种：迁移改了消息原文，这里就对不上', () => {
     const recognised = cartLimitMessages().map(message => [
       message,
-      cartRejectionNotice({ code: '42501', reason: 'denied', message: message.replace('%', '7') }, '甲')
+      cartRejectionNotice({ code: '42501', reason: 'denied', message: message.replaceAll('%', '7') }, '甲')
     ]);
     expect(recognised).toEqual([
       ['cart can hold at most % items', { key: 'notice.cart.rows', params: { name: '甲', limit: 7 } }],
