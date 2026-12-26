@@ -32,8 +32,9 @@ class CtsParent extends EntityBase {}
     { name: 'score', type: PropertyType.number, default: 3 },
     { name: 'status', type: PropertyType.enum, enum: ["a'", 'b'], nullable: true },
     { name: 'weird', type: PropertyType.json, default: { x: "it's" }, nullable: true },
-    { name: 'emptyList', type: PropertyType.json, default: [], nullable: true },
-    { name: 'word', type: PropertyType.json, default: 'a', nullable: true },
+    // 类型只许写对象，运行时数组与文本也收
+    { name: 'emptyList', type: PropertyType.json, default: [] as never, nullable: true },
+    { name: 'word', type: PropertyType.json, default: 'a' as never, nullable: true },
     { name: 'uniqueCol', type: PropertyType.string, unique: true, nullable: true }
   ],
   indexes: [{ name: 'title_idx', properties: ['title'], unique: true }],

@@ -122,6 +122,14 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           ).save(),
         remove: async (title: string) => (await find()).find(row => row['title'] === title)!.remove(),
         levels: async () => Object.fromEntries((await find()).map(row => [row['title'], row['level']])),
+        /** 主表的行，每一列都是库里存着的样子 */
+        stored: async (): Promise<Row[]> => {
+          const { columns, rows } = await adapter.transaction(
+            executor => executor.query(`SELECT * FROM ${executor.tableRef(Note)} ORDER BY "id"`),
+            false
+          );
+          return rows.map(row => Object.fromEntries(columns.map((column, index) => [column, row[index]])));
+        },
         commit: async (message: string) =>
           expect(
             await workingTree.commit(message, {
@@ -173,6 +181,15 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
     };
     const imported = { outcome: 'ok', levels: { 改过的: 'low', 没改的: 'normal' } };
 
+    /** 导入之后主表的行。被改过的那一行，`updatedAt` 是各台设备导入的时刻，不比 */
+    const rowsAfterImport = async (dbName: string, Version: EntityType, history: readonly CommitExchangeRecord[]) => {
+      const library = await open(dbName, Version, fillNormal);
+      expect(await library.import(history)).toBe('ok');
+      return (await library.stored()).map(row =>
+        row['title'] === '改过的' ? { ...row, updatedAt: '导入的时刻' } : row
+      );
+    };
+
     it('必填字段补上常量默认值：新建的库与导入失败过的库都能导入', async () => {
       const history = await authored(REQUIRED);
       const failed = await failedOn(REQUIRED, history);
@@ -197,6 +214,29 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       // 那个库里的列还是非空的，写不了空，补的是现在声明的默认值
       expect(await importedOn(failedRequired, NULLABLE_NORMAL, history)).toEqual(imported);
       expect((await importedOn(failedNullable, NULLABLE_NORMAL, history)).outcome).toBe('precondition_mismatch');
+    });
+
+    it.each<[string, EntityType]>([
+      ['字段仍是必填', REQUIRED_NORMAL],
+      ['字段已经改成可空', NULLABLE_NORMAL]
+    ])('必填的那一版上导入失败过的库，%s：导入的行与新建的库逐列一样', async (_what, Version) => {
+      const history = await authored(REQUIRED);
+      const failed = await failedOn(REQUIRED, history);
+      const expected = await rowsAfterImport(newName(), Version, history);
+      expect(expected).toHaveLength(2);
+      expect(await rowsAfterImport(failed, Version, history)).toEqual(expected);
+    });
+
+    it('字段改成可空之后有人清空过它：必填的那一版上建的库，列还是非空的，导入报错、什么都没写；新建的库能导入', async () => {
+      const failed = await failedOn(REQUIRED, await authored(REQUIRED));
+      const history = await authored(NULLABLE_NORMAL, fillNormal, null);
+      expect(await importedOn(newName(), NULLABLE_NORMAL, history)).toEqual({
+        outcome: 'ok',
+        levels: { 改过的: null, 没改的: 'normal' }
+      });
+      const library = await open(failed, NULLABLE_NORMAL, fillNormal);
+      await expect(library.import(history)).rejects.toThrow(/not[ -]null constraint/i);
+      expect(await library.stored()).toEqual([]);
     });
 
     it('在可空的那一版上导入成功过：再发一条迁移把空着的行填上，之后的改动别人导入得了', async () => {

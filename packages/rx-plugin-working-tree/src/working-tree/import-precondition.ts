@@ -479,7 +479,8 @@ const unwrittenValueOf = (property: EntityPropertyMetadata, columnDefaults: Colu
  * 批内插入的一行写完之后的样子：补丁里有的列取补丁的值，没给的列按 `mergeChanges` 补默认值的口径。
  *
  * @remarks
- * 适配器插入时按 {@link replayedMissingValue} 补没给值的列：列上有默认值的按它，没有的可空字段留空。
+ * 适配器插入时按 {@link replayedMissingValue} 补没给值的列：列上有默认值的按它，没有的可空字段留空；
+ * 字段后来改成可空、这个库里的列还是非空的，取现在声明的默认值。
  * 必填字段的默认值是函数或当前时刻的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
  * 记一个与任何值都不等的 `Symbol`——之后真有单元拿它核对，就判成对不上，而不是猜一个值放过去。外键列没有默认值，没给即 `null`。
  * 补丁里认不出的列不记：之后拿它核对的单元在 {@link preImageFieldOf} 那一步就判成 `unknown` 了。
