@@ -6,7 +6,7 @@
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
 - **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
-- **全栈浏览器用例不在这里**，在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)：它们测的是模板的应用。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
+- **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
 
@@ -1000,11 +1000,26 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 退出之后的无权访问页沿用 ADMIN-US-233 的 `space-left-notice`，`data-reason` 取 `left`（被移出时是 `removed`），带 `data-unpushed`；给管理员的「成员离开后的遗留」通知行带 `data-notice-kind="member-left"`、`data-branches` 与 `data-requests`，名下没有进行中的分支与变更请求时不发。
 
+## 应用自己的页面与本机数据
+
+协作包不认识任何业务。应用要在工作台里放自己的页面、另开自己的本机库，用下面几个公开入口接进来，不改协作包的源码。例子是模板的订单包 [`rx-admin-template/packages/orders/`](../../rx-admin-template/packages/orders/)；不带框架的最小用法见 [`apps/rx-collaboration-e2e/page/`](../../apps/rx-collaboration-e2e/page/)。
+
+| 要做的事               | 入口                                                                                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登记页面               | 一份 `WorkbenchPageEntry[]`，交给 `SpaceRouteBridge`、`spaceRouteOf()` 与菜单；`offlineShell: offlineShellFor(pages)` 让这些页面离线也打得开（页面的段写在离线外壳脚本地址的 `pages` 参数里） |
+| 登记另开的本机库       | `/auth` 的 `registerAppLocalData()`，在挂载账号菜单之前调用：它列进「此设备上的数据」，随工作台副本一起移除，未推送的条数写进退出账号与退出工作台的确认框                                     |
+| 补词条                 | `/auth` 的 `registerMessages()`：登记之后 `tx()` 才把这些中文原文交给应用翻译；译文由应用放进自己的翻译运行时，键是 `collaboration.<中文原文>`                                                |
+| 判定自己的功能可不可用 | `/page` 的 `appFeatureState(feature, snapshotGrants(…))`：与内置功能同一套规则。界面不是安全边界，应用的服务端入口要自己判权限                                                                |
+| 用同一套控件画页面     | `/page`：对话框、按钮、表单控件、日期、图标、状态栏右侧的页面信息、未保存输入的登记、每个工作台的锁名与库名                                                                                   |
+
+**测试支持**（都不进 tgz）：`/testing` 是 Node 单测的夹具与三端契约断言；`/testing/source` 核对源码与文档（功能入口、权限组合、停用说法、安装入口、启用的主题）；`/testing/server` 是一次性 PostgreSQL 的集成用例夹具（要 Docker）；`/testing/e2e` 是 Playwright 用例的命令驱动与夹具服务客户端。全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
+
 ## 验证
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:test
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:test-integration
+NX_NO_CLOUD=true pnpm nx run rx-collaboration-e2e:e2e
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --grep ADMIN-US-224 --project=react
