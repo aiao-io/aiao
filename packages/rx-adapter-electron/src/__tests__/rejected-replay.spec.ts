@@ -1,20 +1,22 @@
 /**
- * @fileoverview 被远端拒绝的改动，切走分支再切回来不再落回本机，也切得回去；合并、对比、撤销重做同一口径。
+ * @fileoverview 推送被拒之后切换、合并分支：切得过去，行一条不少，子分支接着改过的内容都在。
  *
- * 推送被拒的变更还留在变更日志里，本机的业务行已经对齐成远端的样子。切分支按日志重放：照样重放它的话，
- * 远端拒绝过的值就又回来了，待推数是零，再推再拉都改不掉；它若是新建在别人已经删掉的文件夹下面，
- * 重放撞上外键，这条分支再也切不进去。
+ * 被拒的变更还留在变更日志里，本机退回远端的样子却只改业务表。切换与合并照日志原样重放，所以切走再切回来，
+ * 被拒的值可能又出现，见「写在文档里的限制」那一组。
  *
- * 远端是装了真实参考 SQL（`docker/sql`）的 PGlite 库；本地库 SQLite 与 PGlite 各跑一遍。
+ * 远端是装了真实参考 SQL（`docker/sql`）的 PGlite 库；本地库 SQLite 与 PGlite 各跑一遍。推送当场怎么退见
+ * `rejected-alignment.spec.ts`。
  */
-import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
 import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
 import { Device, serverRows, TABLES } from './rejected-replay-fixture.js';
 
+/** 装在文件夹里的：文件夹删掉时跟着删掉的，与还挂着就不让删的 */
+const INSIDE = ['ReplayFile', 'ReplayTask'] as const;
+
 describe.each(Object.entries(LOCAL_DATABASES))(
-  '被远端拒绝的改动，切分支不再重放（本地 %s）',
+  '推送被拒之后切换与合并分支（本地 %s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
     const server = new ReferenceServer(TABLES);
@@ -22,23 +24,10 @@ describe.each(Object.entries(LOCAL_DATABASES))(
     let mine: Device;
     let other: Device;
 
-    const open = async (name: string): Promise<Device> => {
-      const device = await Device.open(name, server, local);
-      devices.push(device);
-      return device;
-    };
-
-    /** 本机与远端相同；再拉一次也还是这样 */
-    const expectLikeServer = async (): Promise<void> => {
-      expect(await mine.rows()).toEqual(await serverRows(server));
-      await mine.pull();
-      expect(await mine.rows()).toEqual(await serverRows(server));
-    };
-
     beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
     beforeEach(async () => {
-      mine = await open('甲');
-      other = await open('乙');
+      for (const name of ['甲', '乙']) devices.push(await Device.open(name, server, local));
+      [mine, other] = devices;
     }, PGLITE_TEST_TIMEOUT);
     afterEach(async () => {
       for (const { rx } of devices.splice(0)) await rx.disconnectAll();
@@ -49,340 +38,328 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await stopLocalDatabases();
     });
 
-    it('新建在别人删掉的文件夹下、被拒：切走之后切得回来', async () => {
-      const folder = await mine.create('ReplayFolder', { title: 'K' });
-      await mine.push();
-      await mine.fork('feature');
-      await mine.switchTo('main');
-      await other.pull();
-      await other.remove('ReplayFolder', folder);
-      await other.push();
-      const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
-      expect(await mine.push()).toEqual([`${file} dependency`]);
-      await mine.pull();
-      expect(await mine.rows()).toEqual([]);
-      await mine.switchTo('feature');
-      await mine.switchTo('main');
-      expect(await mine.rows()).toEqual([]);
-      await expectLikeServer();
-    });
-
-    it('旧版本已经卡在 feature 上的库：升级后切得回 main', async () => {
-      const folder = await mine.create('ReplayFolder', { title: 'K' });
-      await mine.push();
-      await mine.rx.versionManager.createBranch('feature');
-      await mine.create('ReplayFile', { title: 'x', folderId: folder });
-      const refused = await mine.lastChange();
-      await mine.switchTo('feature');
-      // 卡住的库就是这个样子：停在 feature 上，main 的日志末尾是被拒的新建，它的上级已经随拉取删掉了
-      await mine.markRejected(refused);
-      await mine.dropQuietly('ReplayFolder', folder);
-      await mine.switchTo('main');
-      expect(await mine.rows()).toEqual([]);
-      await mine.switchTo('feature');
-      await mine.switchTo('main');
-      expect(await mine.rows()).toEqual([]);
-    });
-
-    it('修改、删除、新建各被拒一条：切走再切回，还是对齐后的样子', async () => {
-      const [a, b, gone] = [
-        await mine.create('ReplayFolder', { title: 'A' }),
-        await mine.create('ReplayFolder', { title: 'B' }),
-        await mine.create('ReplayFolder', { title: 'P' })
-      ];
-      await mine.push();
-      await other.pull();
-      await other.remove('ReplayFolder', gone);
-      await other.push();
-      await mine.rx.versionManager.createBranch('feature');
-      await server.lock(a);
-      await server.lock(b);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      await mine.remove('ReplayFolder', b);
-      await mine.create('ReplayFile', { title: 'n', folderId: gone });
-      expect(await mine.push()).toHaveLength(3);
-      await mine.pull();
-      const aligned = await mine.rows();
-      await mine.switchTo('feature');
-      await mine.switchTo('main');
-      expect(await mine.rows()).toEqual(aligned);
-      expect(await mine.pendingCount()).toBe(0);
-      await expectLikeServer();
-    });
-
-    it('修改被拒，又拉到别人改的值：切走再切回，留着别人改的', async () => {
-      const a = await mine.create('ReplayFolder', { title: 'A' });
-      await mine.push();
-      await mine.rx.versionManager.createBranch('feature');
-      await server.lock(a);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      expect(await mine.push()).toEqual([`${a} denied`]);
-      await server.unlock(a);
-      await other.pull();
-      await other.update('ReplayFolder', a, { title: '别人改的' });
-      await other.push();
-      await mine.pull();
-      await mine.switchTo('feature');
-      await mine.switchTo('main');
-      await expectLikeServer();
-    });
-
-    it.each(['squash', 'normal'] as const)('被拒的值不合并到别的分支，也不推给别的设备（%s）', async strategy => {
-      const [a, b] = [
-        await mine.create('ReplayFolder', { title: 'A' }),
-        await mine.create('ReplayFolder', { title: 'B' })
-      ];
-      await mine.push();
-      await mine.rx.versionManager.createBranch('feature');
-      await server.lock(a);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      await mine.update('ReplayFolder', b, { title: 'B2' });
-      expect(await mine.push()).toEqual([`${a} denied`]);
-      const { versionManager } = mine.rx;
-      const { entries } = await versionManager.compareBranches('feature', 'main');
-      expect(entries.map(({ entityId }) => entityId)).toEqual([b]);
-      await mine.switchTo('feature');
-      // `main` 上算数的只有「新建 A、新建 B、B 改名」，折叠起来是两条
-      const merged = strategy === 'normal' ? 3 : 2;
-      const preview = await versionManager.previewMerge('main', { strategy });
-      expect(preview.merged).toBe(merged);
-      expect(preview.entries.find(({ entityId }) => entityId === a)?.patch).toMatchObject({ title: 'A' });
-      expect((await versionManager.mergeBranch('main', { strategy })).merged).toBe(merged);
-      expect(await mine.rows()).toEqual([`${a} A - -`, `${b} B2 - -`].sort());
-      await mine.push();
-      expect((await server.log()).some(({ branchId, patch }) => branchId === 'feature' && patch?.title === 'A2')).toBe(
-        false
-      );
-    });
-
-    it('被拒之后在两条分支上改、撤销、切换、重做：被拒的值不出现', async () => {
-      const a = await mine.create('ReplayFolder', { title: 'A', note: 'n' });
-      await mine.push();
-      await server.lock(a);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      expect(await mine.push()).toEqual([`${a} denied`]);
-      await mine.fork('feature');
-      await mine.update('ReplayFolder', a, { note: 'n2' });
-      await mine.rx.versionManager.history().undo();
-      expect(await mine.rows()).toEqual([`${a} A n -`]);
-      await mine.rx.versionManager.history().redo();
-      await mine.switchTo('main');
-      expect(await mine.rows()).toEqual([`${a} A n -`]);
-      await mine.switchTo('feature');
-      expect(await mine.rows()).toEqual([`${a} A n2 -`]);
-      await mine.rx.versionManager.history().undo();
-      expect(await mine.rows()).toEqual([`${a} A n -`]);
-      await mine.switchTo('main');
-      await expectLikeServer();
-    });
-
-    it('子分支也改过同一行：切回 main 是远端的样子，文件回到恢复的旧文件夹下', async () => {
-      const [from, to] = [
-        await mine.create('ReplayFolder', { title: 'H' }),
-        await mine.create('ReplayFolder', { title: 'N' })
-      ];
-      const file = await mine.create('ReplayFile', { title: 'x', folderId: from });
-      await mine.push();
-      await server.lock(file);
-      await mine.update('ReplayFile', file, { folderId: to });
-      await mine.remove('ReplayFolder', from);
-      await mine.fork('feature');
-      await mine.update('ReplayFile', file, { title: 'x2' });
-      expect(await mine.push()).toEqual([`${file} denied`, `${from} dependency`].sort());
-      await mine.switchTo('main');
-      expect(await mine.push()).toEqual([]);
-      await expectLikeServer();
-      expect(await mine.rows()).toContain(`${file} x - ${from}`);
-    });
-
-    /** 远端的标题是别人改的「远」，本机停在 main 上、还是自己没推的「我」，`before` 在这之前就分出去了；这一行已经锁住 */
-    const createContested = async (): Promise<string> => {
-      const id = await mine.create('ReplayFolder', { title: '旧', note: 'n' });
-      await mine.push();
-      await mine.rx.versionManager.createBranch('before');
-      await other.pull();
-      await other.update('ReplayFolder', id, { title: '远' });
-      await other.push();
-      // 本机改得更晚，拉取时留下本机的
-      await mine.update('ReplayFolder', id, { title: '我' });
-      await mine.pull();
-      expect(await mine.rows()).toContain(`${id} 我 n -`);
-      await server.lock(id);
-      return id;
+    /** 依次切过去，每条分支上都是给出的行 */
+    const expectTour = async (stops: readonly (readonly [branch: string, rows: readonly string[]])[]) => {
+      for (const [branch, rows] of stops) {
+        await mine.switchTo(branch);
+        expect(await mine.rows(), branch).toEqual([...rows].sort());
+      }
     };
 
-    it('在子分支上推送，父分支的改动被拒：子分支没改过的字段是远端的值，来回切换都不变', async () => {
-      const a = await createContested();
-      await mine.fork('work');
-      await mine.update('ReplayFolder', a, { note: 'n2' });
-      expect(await mine.push()).toEqual([`${a} denied`]);
-      expect(await mine.rows()).toEqual([`${a} 远 n2 -`]);
-      for (let round = 0; round < 2; round++) {
-        await mine.switchTo('main');
-        expect(await mine.rows()).toEqual([`${a} 远 n -`]);
-        await mine.switchTo('work');
-        expect(await mine.rows()).toEqual([`${a} 远 n2 -`]);
-      }
-      await mine.switchTo('main');
-      await expectLikeServer();
-    });
-
-    it('在子分支上推送，远端没有这一行可对齐：切回 main 没有被拒的值，新建的也不在', async () => {
-      const [gone, folder] = [
-        await mine.create('ReplayFolder', { title: 'A', note: 'n' }),
-        await mine.create('ReplayFolder', { title: 'K' })
-      ];
-      await mine.push();
-      await mine.rx.versionManager.createBranch('before');
+    const removedElsewhere = async (folder: string): Promise<void> => {
       await other.pull();
-      await other.remove('ReplayFolder', gone);
       await other.remove('ReplayFolder', folder);
       await other.push();
-      await mine.update('ReplayFolder', gone, { title: 'A2' });
-      const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
-      await mine.fork('work');
-      await mine.update('ReplayFolder', gone, { note: 'n2' });
-      await mine.update('ReplayFile', file, { note: 'n2' });
-      expect(await mine.push()).toEqual([`${gone} gone`, `${file} dependency`].sort());
-      await mine.switchTo('main');
-      expect(await mine.rows()).toEqual([`${gone} A n -`, `${folder} K - -`].sort());
-      await mine.switchTo('before');
-      await mine.switchTo('main');
-      await mine.pull();
-      expect(await mine.rows()).toEqual([]);
-    });
+    };
 
-    it.each(['后来又改了别的记录', '后来新建又删掉一条'])(
-      '别的分支上没推的改动写在这次推送的最后一条之前（%s）：照样对齐，来回切换都不变',
-      async later => {
-        const b = await mine.create('ReplayFolder', { title: 'B', note: 'n' });
-        const a = await createContested();
-        await mine.switchTo('before');
-        await mine.update('ReplayFolder', a, { note: 'n2' });
+    describe('`main` 上的新建被拒，子分支接着改过它', () => {
+      it('文件夹和里面的文件都被拒，子分支只改过文件：两条都留着，切得过去', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'X' });
+        const file = await mine.create('ReplayFile', { title: 'y', folderId: folder });
+        await server.lock(folder);
+        await mine.fork('work');
+        await mine.update('ReplayFile', file, { note: 'n2' });
+        const own = await mine.create('ReplayFile', { title: 'w' });
         await mine.switchTo('main');
-        if (later === '后来又改了别的记录') await mine.update('ReplayFolder', b, { note: 'b2' });
-        else await mine.remove('ReplayFolder', await mine.create('ReplayFolder', { title: 'C' }));
-        expect(await mine.push()).toEqual([`${a} denied`]);
-        const aligned = await mine.rows();
-        expect(aligned).toContain(`${a} 远 n -`);
-        for (let round = 0; round < 2; round++) {
-          await mine.switchTo('before');
-          expect(await mine.rows()).toContain(`${a} 远 n2 -`);
+        expect(await mine.push()).toEqual([`${folder} denied`, `${file} dependency`].sort());
+        const onMain = [`${folder} X - -`, `${file} y - ${folder}`];
+        expect(await mine.rows()).toEqual([...onMain].sort());
+        const onWork = [`${folder} X - -`, `${file} y n2 ${folder}`, `${own} w - -`];
+        await expectTour([
+          ['work', onWork],
+          ['main', onMain],
+          ['work', onWork]
+        ]);
+      });
+
+      it.each(INSIDE)('上级文件夹已被别人删掉（%s）：推送、拉取之后切得过去，子分支别的内容都在', async table => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        await removedElsewhere(folder);
+        const row = await mine.create(table, { title: 'x', folderId: folder });
+        await mine.fork('work');
+        await mine.update(table, row, { note: 'n2' });
+        const own = await mine.create('ReplayFile', { title: 'w' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${row} dependency`]);
+        await mine.pull();
+        await expectTour([
+          ['main', []],
+          ['work', [`${own} w - -`]],
+          ['main', []]
+        ]);
+      });
+
+      it('两条子分支都改过这个新文件夹、都把远端已有的文件挪进去：互相切换，文件一直在', async () => {
+        const [file, task] = [
+          await mine.create('ReplayFile', { title: 'y' }),
+          await mine.create('ReplayTask', { title: 't' })
+        ];
+        await mine.push();
+        const folder = await mine.create('ReplayFolder', { title: 'X' });
+        await server.lock(folder);
+        const rowsWith = (note: string): string[] => [
+          `${folder} X ${note} -`,
+          `${file} y - ${folder}`,
+          `${task} t - ${folder}`
+        ];
+        for (const note of ['1', '2']) {
           await mine.switchTo('main');
-          expect(await mine.rows()).toEqual(aligned);
+          await mine.fork(`w${note}`);
+          await mine.update('ReplayFolder', folder, { note });
+          await mine.update('ReplayFile', file, { folderId: folder });
+          await mine.update('ReplayTask', task, { folderId: folder });
         }
-        await expectLikeServer();
-      }
-    );
-
-    it('别的分支上还有同一行没推的改动，本机没有对齐：切过去看不到被拒的值', async () => {
-      const [a, b] = [
-        await mine.create('ReplayFolder', { title: 'A', note: 'n' }),
-        await mine.create('ReplayFolder', { title: 'B', note: 'n' })
-      ];
-      await mine.push();
-      await mine.rx.versionManager.createBranch('feature');
-      await server.lock(a);
-      await server.lock(b);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      await mine.remove('ReplayFolder', b);
-      await mine.switchTo('feature');
-      await mine.update('ReplayFolder', a, { note: 'n2' });
-      await mine.update('ReplayFolder', b, { note: 'n2' });
-      await mine.switchTo('main');
-      expect(await mine.push()).toEqual([`${a} denied`, `${b} denied`].sort());
-      for (let round = 0; round < 2; round++) {
-        await mine.switchTo('feature');
-        expect(await mine.rows()).toEqual([`${a} A n2 -`, `${b} B n2 -`].sort());
         await mine.switchTo('main');
-        await expectLikeServer();
-      }
-    });
-
-    it('被拒的那条排在日志末尾：新分支的分叉点落在它前面，别的设备看到的也是', async () => {
-      const a = await mine.create('ReplayFolder', { title: 'A' });
-      await mine.push();
-      const kept = (await mine.lastChange()).id;
-      await server.lock(a);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      await mine.push();
-      const branch = await mine.rx.versionManager.createBranch('feature');
-      expect(branch.fromChangeId).toBe(kept);
-    });
-  }
-);
-
-describe.each(Object.entries(LOCAL_DATABASES))(
-  '被远端拒绝的改动，提交与从提交建分支（本地 %s）',
-  { timeout: PGLITE_TEST_TIMEOUT },
-  (_name, local) => {
-    const server = new ReferenceServer(TABLES);
-    let mine: Device;
-
-    beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
-    beforeEach(async () => {
-      mine = await Device.open('甲', server, local, [aiaoRxPluginWorkingTree]);
-      await mine.rx.workingTree.enable();
-    }, PGLITE_TEST_TIMEOUT);
-    afterEach(async () => {
-      await mine.rx.disconnectAll();
-      await server.reset();
-    });
-    afterAll(async () => {
-      await server.close();
-      await stopLocalDatabases();
-    });
-
-    /** 建成了；没建成时报错里带着成因 */
-    const CREATED = { ok: true, branch: expect.anything() };
-
-    const commit = async (message: string): Promise<string> => {
-      const { workingTree } = mine.rx;
-      const { branchId, activationRevision, headRevision, workingTreeRevision } = await workingTree.status();
-      const result = await workingTree.commit(message, {
-        expectedBranch: { branchId, activationRevision },
-        expectedHeadRevision: headRevision,
-        expectedWorkingTreeRevision: workingTreeRevision,
-        authorId: '甲',
-        operationId: crypto.randomUUID()
+        expect(await mine.push()).toEqual([`${folder} denied`]);
+        const onMain = [`${folder} X - -`, `${file} y - -`, `${task} t - -`];
+        await expectTour([
+          ['main', onMain],
+          ['w1', rowsWith('1')],
+          ['w2', rowsWith('2')],
+          ['w1', rowsWith('1')],
+          ['main', onMain]
+        ]);
       });
-      if (!result.ok) throw new Error(`提交「${message}」没有成功`);
-      return result.commitId;
-    };
 
-    it('提交之后才被拒：不能从那个提交建分支，更早的提交照样能', async () => {
-      const a = await mine.create('ReplayFolder', { title: 'A' });
-      const before = await commit('建好');
-      await mine.push();
-      await server.lock(a);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      const refused = await commit('改名');
-      expect(await mine.push()).toEqual([`${a} denied`]);
-      await expect(mine.rx.workingTree.checkBranchFromCommit(refused)).resolves.toEqual({
-        ok: false,
-        reason: 'history_rewritten'
+      it.each(['main', 'work'])('新建之后改过名、挪过位置，停在 %s 上推送：子分支上的内容和离开时一样', async at => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        const file = await mine.create('ReplayFile', { title: 'x' });
+        await mine.update('ReplayFile', file, { title: '改过的' });
+        await mine.update('ReplayFile', file, { folderId: folder });
+        await mine.fork('work');
+        await mine.update('ReplayFile', file, { note: 'n2' });
+        const onWork = [`${folder} K - -`, `${file} 改过的 n2 ${folder}`];
+        await server.lock(file);
+        await mine.switchTo(at);
+        expect(await mine.push()).toEqual([`${file} denied`]);
+        await expectTour([
+          ['work', onWork],
+          ['main', [`${folder} K - -`, `${file} 改过的 - ${folder}`]],
+          ['work', onWork]
+        ]);
       });
-      await expect(mine.rx.workingTree.createBranchFromCommit('again', before)).resolves.toEqual(CREATED);
-      await mine.switchTo('again');
-      expect(await mine.rows()).toEqual([`${a} A - -`]);
+
+      it.each(['squash', 'normal'] as const)('合并回 `main`（%s）：子分支写的内容都合过来', async strategy => {
+        const folder = await mine.create('ReplayFolder', { title: 'X' });
+        await server.lock(folder);
+        await mine.fork('work');
+        await mine.update('ReplayFolder', folder, { note: '写了很多' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${folder} denied`]);
+        const { merged } = await mine.rx.versionManager.mergeBranch('work', { strategy, deleteSource: true });
+        expect(merged).toBe(1);
+        expect(await mine.rows()).toEqual([`${folder} X 写了很多 -`]);
+      });
     });
 
-    it('被拒之后再提交：从它建的分支、照常建的分支都读到对齐后的样子', async () => {
-      const a = await mine.create('ReplayFolder', { title: 'A' });
-      await mine.push();
-      await commit('建好');
-      await server.lock(a);
-      await mine.update('ReplayFolder', a, { title: 'A2' });
-      expect(await mine.push()).toEqual([`${a} denied`]);
-      const b = await mine.create('ReplayFolder', { title: 'B' });
-      const head = await commit('又建一个');
-      const rows = [`${a} A - -`, `${b} B - -`].sort();
-      await expect(mine.rx.workingTree.createBranchFromCommit('from-commit', head)).resolves.toEqual(CREATED);
-      await mine.rx.versionManager.createBranch('plain');
-      for (const branchId of ['from-commit', 'main', 'plain', 'main']) {
-        await mine.switchTo(branchId);
-        expect(await mine.rows(), branchId).toEqual(rows);
-      }
+    describe('被拒的挪动、改名没有退回去：切到更早的分支', () => {
+      it.each(INSIDE)(
+        '远端的上级是别人刚建的、本机还没有（%s）：更早的分支上它在原处，拉取之后到新的上级',
+        async table => {
+          const [home, away] = [
+            await mine.create('ReplayFolder', { title: 'K1' }),
+            await mine.create('ReplayFolder', { title: 'K2' })
+          ];
+          const row = await mine.create(table, { title: 't', folderId: home });
+          await mine.push();
+          await mine.rx.versionManager.createBranch('before');
+          await other.pull();
+          const theirs = await other.create('ReplayFolder', { title: 'K9' });
+          await other.update(table, row, { folderId: theirs });
+          await other.push();
+          await server.lock(row);
+          await mine.update(table, row, { folderId: away });
+          expect(await mine.push()).toEqual([`${row} denied`]);
+          const folders = [`${home} K1 - -`, `${away} K2 - -`];
+          await expectTour([
+            ['before', [...folders, `${row} t - ${home}`]],
+            ['main', [...folders, `${row} t - ${away}`]]
+          ]);
+          await mine.pull();
+          expect(await mine.rows()).toEqual(await serverRows(server));
+        }
+      );
+
+      it.each(INSIDE)('自己又挪回原处、推送成功（%s）：更早的分支照样切得过去', async table => {
+        const home = await mine.create('ReplayFolder', { title: 'K1' });
+        const row = await mine.create(table, { title: 't', folderId: home });
+        await mine.push();
+        await mine.rx.versionManager.createBranch('before');
+        await other.pull();
+        await other.update(table, row, { folderId: await other.create('ReplayFolder', { title: 'K9' }) });
+        await other.push();
+        const away = await mine.create('ReplayFolder', { title: 'K2' });
+        await mine.update(table, row, { folderId: away });
+        await server.lock(row);
+        expect(await mine.push()).toEqual([`${row} denied`]);
+        await server.unlock(row);
+        await mine.update(table, row, { folderId: home });
+        expect(await mine.push()).toEqual([]);
+        await expectTour([['before', [`${home} K1 - -`, `${row} t - ${home}`]]]);
+      });
+
+      it('远端的名字被子分支的新行占着：更早的分支上还是原来的名字', async () => {
+        const shelf = await mine.create('ReplayShelf', { title: '甲' });
+        await mine.push();
+        await mine.rx.versionManager.createBranch('before');
+        await server.lock(shelf);
+        await mine.update('ReplayShelf', shelf, { title: '乙' });
+        await mine.fork('work');
+        const taken = await mine.create('ReplayShelf', { title: '甲' });
+        expect(await mine.push()).toEqual([`${shelf} denied`]);
+        await expectTour([
+          ['before', [`${shelf} 甲 - -`]],
+          ['work', [`${shelf} 乙 - -`, `${taken} 甲 - -`]],
+          ['before', [`${shelf} 甲 - -`]]
+        ]);
+      });
+
+      it('0.0.31 留下的、没有对齐过的库：再改名推送成功，更早的分支上还是原来的名字', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A' });
+        await mine.push();
+        await mine.rx.versionManager.createBranch('before');
+        await mine.update('ReplayFolder', folder, { title: 'A2' });
+        await mine.markRejected(await mine.lastChange());
+        await mine.update('ReplayFolder', folder, { title: 'A4' });
+        expect(await mine.push()).toEqual([]);
+        await expectTour([
+          ['before', [`${folder} A - -`]],
+          ['main', [`${folder} A4 - -`]]
+        ]);
+      });
+    });
+
+    describe('写在文档里的限制', () => {
+      it('切走再切回来，被拒的改动又出现；再推送不会发出去', async () => {
+        const [renamed, removed] = [
+          await mine.create('ReplayFolder', { title: 'A' }),
+          await mine.create('ReplayFolder', { title: 'B' })
+        ];
+        await mine.push();
+        await mine.rx.versionManager.createBranch('before');
+        await server.lock(renamed);
+        await server.lock(removed);
+        await mine.update('ReplayFolder', renamed, { title: 'A2' });
+        await mine.remove('ReplayFolder', removed);
+        expect(await mine.push()).toEqual([`${renamed} denied`, `${removed} denied`].sort());
+        expect(await mine.rows()).toEqual(await serverRows(server));
+        await expectTour([
+          ['before', [`${renamed} A - -`, `${removed} B - -`]],
+          ['main', [`${renamed} A2 - -`]]
+        ]);
+        await server.unlock(renamed);
+        await server.unlock(removed);
+        expect(await mine.push()).toEqual([]);
+        expect(await serverRows(server)).toEqual([`${renamed} A - -`, `${removed} B - -`].sort());
+      });
+
+      it('在子分支上撤销更晚的那次改动：被拒的值回到子分支', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A' });
+        await mine.push();
+        await mine.update('ReplayFolder', folder, { title: 'A2' });
+        await mine.fork('work');
+        await mine.update('ReplayFolder', folder, { title: 'A3' });
+        await mine.switchTo('main');
+        await server.lock(folder);
+        expect(await mine.push()).toEqual([`${folder} denied`]);
+        expect(await mine.rows()).toEqual([`${folder} A - -`]);
+        await mine.switchTo('work');
+        await mine.rx.versionManager.history().undo();
+        expect(await mine.rows()).toEqual([`${folder} A2 - -`]);
+      });
+
+      it('删除被拒的任务切走切回又没了，再删它的文件夹：推送停住，别人删掉那个任务就推得完', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        const task = await mine.create('ReplayTask', { title: 'x', folderId: folder });
+        await mine.push();
+        await other.pull();
+        await mine.rx.versionManager.createBranch('before');
+        await server.lock(task);
+        await mine.remove('ReplayTask', task);
+        expect(await mine.push()).toEqual([`${task} denied`]);
+        await mine.switchTo('before');
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual([`${folder} K - -`]);
+        await server.unlock(task);
+        await mine.remove('ReplayFolder', folder);
+        expect((await mine.tryPush()).failures).toEqual([expect.stringMatching(/foreign key/i)]);
+        await other.remove('ReplayTask', task);
+        await other.push();
+        expect(await mine.push()).toEqual([]);
+        expect(await serverRows(server)).toEqual([]);
+      });
+
+      it('在别人已经删掉的文件夹下新建、被拒：切走之后切不回来，留在原来的分支上', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        await mine.rx.versionManager.createBranch('before');
+        await removedElsewhere(folder);
+        const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
+        expect(await mine.push()).toEqual([`${file} dependency`]);
+        await mine.pull();
+        expect(await mine.rows()).toEqual([]);
+        await mine.switchTo('before');
+        await expect(mine.switchTo('main')).rejects.toThrow();
+        expect(await mine.rows()).toEqual([]);
+      });
+
+      it('删除被拒、名字已经在子分支上给了新行：切不到子分支，在 `main` 上改名再合并回来，新行就到了', async () => {
+        const old = await mine.create('ReplayShelf', { title: '甲' });
+        await mine.push();
+        await server.lock(old);
+        await mine.remove('ReplayShelf', old);
+        await mine.fork('work');
+        const fresh = await mine.create('ReplayShelf', { title: '甲' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${old} denied`]);
+        expect(await mine.rows()).toEqual([`${old} 甲 - -`]);
+        await expect(mine.switchTo('work')).rejects.toThrow();
+        expect(await mine.rows()).toEqual([`${old} 甲 - -`]);
+        await mine.update('ReplayShelf', old, { title: '旧甲' });
+        await mine.rx.versionManager.mergeBranch('work', { strategy: 'squash', deleteSource: false });
+        expect(await mine.rows()).toEqual([`${old} 旧甲 - -`, `${fresh} 甲 - -`].sort());
+      });
+
+      it('新建没有权限、子分支改过它，之后别人删掉它的文件夹：拉取报错，在 `main` 上挪走再拉取就好', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        const task = await mine.create('ReplayTask', { title: 't', folderId: folder });
+        await server.lock(task);
+        await mine.fork('work');
+        await mine.update('ReplayTask', task, { note: 'n2' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${task} denied`]);
+        await removedElsewhere(folder);
+        await expect(mine.pull()).rejects.toThrow();
+        await mine.update('ReplayTask', task, { folderId: null });
+        await mine.pull();
+        await mine.push();
+        await expectTour([
+          ['work', []],
+          ['main', []]
+        ]);
+      });
+
+      it('新建没有权限、子分支改过它，之后别人用了同一个名字：拉取报错，在 `main` 上改名再拉取就好', async () => {
+        const shelf = await mine.create('ReplayShelf', { title: '甲' });
+        await server.lock(shelf);
+        await mine.fork('work');
+        await mine.update('ReplayShelf', shelf, { note: 'n2' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${shelf} denied`]);
+        const theirs = await other.create('ReplayShelf', { title: '甲' });
+        await other.push();
+        await expect(mine.pull()).rejects.toThrow();
+        await mine.update('ReplayShelf', shelf, { title: '让名' });
+        await mine.pull();
+        await mine.push();
+        await expectTour([
+          ['work', [`${theirs} 甲 - -`]],
+          ['main', [`${theirs} 甲 - -`]]
+        ]);
+      });
     });
   }
 );

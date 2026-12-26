@@ -101,7 +101,7 @@ export interface UniqueClaim {
 }
 
 /**
- * 一行占着哪些唯一值；有空值、不合条件的约束不占，不在里面
+ * 一行占着哪些唯一值；不合条件的约束不占，不在里面。有空值的也不占，除非约束把空值算成同一个值（`normalized`）
  *
  * @param metadata - 这张表
  * @param row - 整行
@@ -109,7 +109,7 @@ export interface UniqueClaim {
 export const uniqueClaimsOf = (metadata: EntityMetadata, row: Row): UniqueClaim[] =>
   uniqueKeysOf(metadata).flatMap(({ name, columns, valueOf }) => {
     const value = valueOf(row);
-    return value === undefined || columns.some(field => row[field] == null) ? [] : [{ name, columns, value, row }];
+    return value === undefined ? [] : [{ name, columns, value, row }];
   });
 
 /**

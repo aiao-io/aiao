@@ -782,8 +782,7 @@ describe('merge_branch', () => {
           combinator: 'and',
           rules: [
             { field: 'branchId', operator: '=', value: 'feature' },
-            { field: 'revertChangeId', operator: '=', value: null },
-            { field: 'rejectedAt', operator: '=', value: null }
+            { field: 'revertChangeId', operator: '=', value: null }
           ]
         }
       })

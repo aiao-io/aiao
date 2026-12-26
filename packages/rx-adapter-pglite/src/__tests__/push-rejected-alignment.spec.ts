@@ -369,6 +369,39 @@ describe('同一行后来的改动已经收下，过时的那一条不再重发'
   });
 });
 
+it('同一行一次推送里被拒两次、前一次要等别的行：两次一起留着，下一次都推得上去', { timeout: 60_000 }, async () => {
+  const mine = await open('甲');
+  const [s, h, k, p] = [
+    await mine.create('Shelf', 'S'),
+    await mine.create('Shelf', '历史'),
+    await mine.create('Shelf', 'K'),
+    await mine.create('Shelf', 'P')
+  ];
+  const [r, b] = [await mine.create('Book', 'r', s), await mine.create('Book', 'b', h)];
+  await mine.push();
+  await removedElsewhere('Shelf', p);
+  const x = await mine.create('Shelf', 'X', p);
+  await mine.move('Book', r, x);
+  await mine.move('Book', b, k);
+  await mine.remove('Shelf', h);
+  const h2 = await mine.create('Shelf', '历史');
+  await mine.move('Book', r, h2);
+  // X 途中挪出了已经没了的 P，留到下一次；书的第二次挪动这时才被锁住
+  const stop = await afterRequest(mine, {
+    1: () => mine.move('Shelf', x, null),
+    2: () => server.lock(r)
+  });
+  const { failures, rejected } = await mine.push();
+  stop();
+  expect(failures).toEqual([]);
+  expect(rejected.sort()).toEqual([`Book#${r} denied`, `Book#${r} dependency`, `Shelf#${x} dependency`]);
+  expect(await mine.rows()).toContain(`Book ${r} r < ${h2}`);
+  await server.unlock(r);
+  expect(await mine.push()).toEqual(DONE);
+  expect(await serverRows(server)).toContain(`Book ${r} r < ${h2}`);
+  await expectSettled(mine);
+});
+
 describe('被拒的新文件夹留到下一次再推，它下面的也一起留着', { timeout: 60_000 }, () => {
   it('途中把它挪到了别处：文件夹、里层文件夹与文件都推得上去', async () => {
     const mine = await open('甲');
@@ -423,7 +456,7 @@ describe('挪动被拒，子分支也改过这一行', { timeout: 60_000 }, () =
     await expectSettled(mine);
   });
 
-  it('改的是同一个字段：切回主分支是远端的样子，切回子分支还是子分支的', async () => {
+  it('改的是同一个字段：子分支的不动，切走再切回来还是子分支的', async () => {
     const mine = await open('甲');
     const x = await mine.create('File', 'x');
     await mine.push();
@@ -434,7 +467,6 @@ describe('挪动被拒，子分支也改过这一行', { timeout: 60_000 }, () =
     expect((await mine.push()).rejected).toEqual([`File#${x} denied`]);
     expect(await mine.rows()).toEqual([`File ${x} 子分支的 < -`]);
     await mine.switchTo('main');
-    expect(await mine.rows()).toEqual(await serverRows(server));
     await mine.switchTo('feature');
     expect(await mine.rows()).toEqual([`File ${x} 子分支的 < -`]);
   });

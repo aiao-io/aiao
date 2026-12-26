@@ -1,5 +1,5 @@
 /**
- * @fileoverview 推送被拒的用例共用的部分：四张表，与装着历史、同步两个插件的设备。
+ * @fileoverview 推送被拒的用例共用的部分：六张表，与装着历史、同步两个插件的设备。
  *
  * 远端是装了真实参考 SQL 的 PGlite 库，本地库 SQLite 与 PGlite 各一种，见 `reference-server-fixture.ts`。
  */
@@ -41,7 +41,8 @@ const TEXTS = [
   properties: [...TEXTS],
   relations: [
     { name: 'files', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ReplayFile', mappedProperty: 'folder' },
-    { name: 'tasks', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ReplayTask', mappedProperty: 'folder' }
+    { name: 'tasks', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ReplayTask', mappedProperty: 'folder' },
+    { name: 'cards', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'ReplayCard', mappedProperty: 'folder' }
   ]
 })
 class ReplayFolder extends EntityBase {}
@@ -83,8 +84,36 @@ class ReplayTask extends EntityBase {}
 @Entity({ name: 'ReplayShelf', properties: [{ ...TEXTS[0], unique: true }, TEXTS[1]] })
 class ReplayShelf extends EntityBase {}
 
-const ENTITIES = [ReplayFolder, ReplayFile, ReplayTask, ReplayShelf];
-export type Table = 'ReplayFolder' | 'ReplayFile' | 'ReplayTask' | 'ReplayShelf';
+/** 同一个文件夹里名字不能重，不在文件夹里的也算 */
+@Entity({
+  name: 'ReplayCard',
+  properties: [...TEXTS],
+  relations: [
+    {
+      name: 'folder',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'ReplayFolder',
+      mappedProperty: 'cards',
+      nullable: true,
+      onDelete: OnDeleteAction.CASCADE
+    }
+  ],
+  indexes: [{ name: 'replay_card_title', properties: ['folderId', 'title'], unique: true, normalized: true }]
+})
+class ReplayCard extends EntityBase {}
+
+/** 两个字段一起受约束 */
+@Entity({
+  name: 'ReplaySpan',
+  properties: [...TEXTS],
+  checks: [
+    { name: 'span_order', rule: { combinator: 'and', rules: [{ field: 'title', operator: '<=', ref: 'note' }] } }
+  ]
+})
+class ReplaySpan extends EntityBase {}
+
+const ENTITIES = [ReplayFolder, ReplayFile, ReplayTask, ReplayShelf, ReplayCard, ReplaySpan];
+export type Table = 'ReplayFolder' | 'ReplayFile' | 'ReplayTask' | 'ReplayShelf' | 'ReplayCard' | 'ReplaySpan';
 
 export const TABLES = [
   { table: 'ReplayFolder', columns: 'title text, note text' },
@@ -96,7 +125,14 @@ export const TABLES = [
     table: 'ReplayTask',
     columns: 'title text, note text, "folderId" uuid REFERENCES public."ReplayFolder" ON DELETE RESTRICT'
   },
-  { table: 'ReplayShelf', columns: 'title text UNIQUE, note text' }
+  { table: 'ReplayShelf', columns: 'title text UNIQUE, note text' },
+  {
+    table: 'ReplayCard',
+    columns:
+      'title text, note text, "folderId" uuid REFERENCES public."ReplayFolder" ON DELETE CASCADE, ' +
+      'UNIQUE NULLS NOT DISTINCT ("folderId", title)'
+  },
+  { table: 'ReplaySpan', columns: 'title text, note text, CHECK (title <= note)' }
 ];
 
 /** 服务器上现在的行，与 {@link Device.rows} 同形 */
@@ -155,6 +191,11 @@ export class Device {
 
   async update(table: Table, id: string, values: Row): Promise<void> {
     await Object.assign(await this.#find(table, id), values).save();
+  }
+
+  /** 界面上改了、还没保存 */
+  async editUnsaved(table: Table, id: string, values: Row): Promise<void> {
+    Object.assign(await this.#find(table, id), values);
   }
 
   async remove(table: Table, id: string): Promise<void> {
@@ -234,7 +275,7 @@ export class Device {
   }
 
   /**
-   * 算数的改动写过哪些行：没撤销、没被拒的，推没推都算
+   * 本机的改动写过哪些行：没撤销的都算，被拒的也在内，切换分支照样重放它
    *
    * @returns 行的 id，与它们待过的文件夹的 id
    */
@@ -243,10 +284,7 @@ export class Device {
       const changes = await executor.getRepository(AiaoRxChange).find({
         where: {
           combinator: 'and',
-          rules: [
-            { field: 'revertChangeId', operator: '=', value: null },
-            { field: 'rejectedAt', operator: '=', value: null }
-          ]
+          rules: [{ field: 'revertChangeId', operator: '=', value: null }]
         }
       });
       return new Set(

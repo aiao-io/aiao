@@ -3,22 +3,24 @@
  *
  * 每个种子是一串固定的操作：甲在几条分支上建、改、挪、删，乙另外改远端，推送时锁住几行。每次推完核对：
  *
- * - 切到别的每一条分支再切回来，业务表不变；
- * - 停在 `main` 上、推完再拉一次，和服务器一致。
+ * - 原地拉一次，远端还在、本机推之前也有的行，一条不少；
+ * - 还没有分支时，本机和服务器一致；有了分支，停在 `main` 上时没被拒过的行一致；
+ * - 切到别的每一条分支再切回来，没被拒过的行不变。被拒过的行只要求每个字段是远端或者本机有过的值，也可以整行不在：
+ *   切换照日志原样重放，被拒的改动可能又出现，见 `rejected-replay.spec.ts`；
+ * - 每次切换都要切得过去。
  *
  * **绕开的**，是原有的问题，与被拒无关：
  *
  * - 拉到的别人的值不进变更日志，本机也改过同一行时，切走再切回会变回本机的旧值；在别人删掉的文件夹里建过、已经推上去的文件，
- *   切回来时撞上外键。所以乙只碰甲没有留下算数改动的行。
+ *   切回来时撞上外键。所以乙只碰甲没有改过的行，被拒的改动也算改过。
  * - 从自己没有改动的分支上再分一条，切到没有改动的 `main` 时什么都不撤。所以只从改过的分支上分。
  * - 在一条分支上拉到别人的新建、在另一条上拉到它的删除，两条抵消，那一行留在本机。所以乙不删分出分支之后才建的行。
  *
  * **不去碰的**是写在文档里的限制，各有固定的用例：
  *
  * - 停在 `main` 上推送、新建被拒，子分支有行挂在它下面：切不到那条子分支。所以那时不锁还没推过的行。
+ * - 删除被拒的任务，切走再切回来又没了，本机再删它的文件夹，`RESTRICT` 让推送停住。所以不删这样的文件夹。
  * - 文件夹删了、里面有一行不让删：`CASCADE` 由远端一起删掉，`RESTRICT` 在 PostgreSQL 18 上推送停住。所以不锁这样的行。
- *
- * **放行的**：停在子分支上推送、新建被拒，下面还挂着子分支的行，它留在本机，切回 `main` 也还在。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
@@ -60,7 +62,12 @@ class Dice {
 const OWN_TABLES: readonly Table[] = ['ReplayFolder', 'ReplayFile', 'ReplayFile', 'ReplayTask', 'ReplayShelf'];
 /** 装在文件夹里的 */
 const INSIDE: ReadonlySet<Table> = new Set(['ReplayFile', 'ReplayTask']);
-const LABELS = { ReplayFolder: '夹', ReplayFile: '件', ReplayTask: '任务', ReplayShelf: '架' } as const;
+const LABELS: Readonly<Partial<Record<Table, string>>> = {
+  ReplayFolder: '夹',
+  ReplayFile: '件',
+  ReplayTask: '任务',
+  ReplayShelf: '架'
+};
 
 interface Item {
   readonly table: Table;
@@ -75,6 +82,12 @@ const itemOf = (table: Table, line: string): Item => {
   return { table, id, title, note, folder };
 };
 
+const idOf = (line: string): string => line.split(' ')[0];
+
+/** 一行的每个字段：`行 第几列` 与它的值 */
+const fieldsOf = (line: string): [key: string, value: string][] =>
+  line.split(' ').map((value, index) => [`${idOf(line)} ${index}`, value]);
+
 /** 一个种子 */
 class Run {
   readonly #dice: Dice;
@@ -86,8 +99,10 @@ class Run {
   readonly #branches = ['main'];
   /** 有自己的改动的分支，见文件头 */
   readonly #edited = new Set(['main']);
-  /** 被拒的新建里，下面还挂着行、留在本机的 */
-  readonly #stranded = new Set<string>();
+  /** 被拒过的行 */
+  readonly #refused = new Set<string>();
+  /** `行 第几列` → 远端与本机有过的值 */
+  readonly #seen = new Map<string, Set<string>>();
   /** 分出分支之后乙才建的 */
   readonly #late = new Set<string>();
   /** 上级文件夹已经被甲删掉的 */
@@ -134,10 +149,11 @@ class Run {
       // 还挂着任务的文件夹删不掉
       if (items.some(item => item.table === 'ReplayTask' && item.folder === id)) return;
       if (this.#branch !== 'main' && [...this.#foreign].some(key => key.startsWith(id))) return;
+      const inside = (await serverRows(this.#server)).filter(line => line.endsWith(` ${id}`)).map(idOf);
+      if (inside.some(child => this.#refused.has(child) && this.#tables.get(child) === 'ReplayTask')) return;
       this.#log(`删 ${this.#nameOf(id)}`);
       this.#edited.add(this.#branch);
-      for (const line of await serverRows(this.#server))
-        if (line.endsWith(` ${id}`)) this.#doomed.add(line.split(' ')[0]);
+      for (const child of inside) this.#doomed.add(child);
       await this.#mine.remove(table, id);
       return;
     }
@@ -186,8 +202,9 @@ class Run {
   async #switch(branch: string): Promise<void> {
     if (branch === this.#branch) return;
     this.#log(`切 ${this.#branch} → ${branch}`);
-    this.#branch = branch;
+    this.#remember(await this.#mine.rows());
     await this.#mine.switchTo(branch);
+    this.#branch = branch;
   }
 
   /** 乙改一处，推上去；还没有别的分支时，甲有时抢着也改同一处，见文件头。之后甲拉取 */
@@ -231,9 +248,11 @@ class Run {
     const isFresh = (id: string): boolean => !onServer.some(line => line.startsWith(id));
     const isAvoided = (id: string): boolean =>
       this.#doomed.has(id) || (this.#branch === 'main' && this.#branches.length > 1 && isFresh(id));
-    const ids = new Set([...onServer, ...(await this.#mine.rows())].map(line => line.split(' ')[0]));
+    const before = await this.#mine.rows();
+    const ids = new Set([...onServer, ...before].map(idOf));
     const locked = [...ids].filter(id => this.#dice.chance(0.4) && !isAvoided(id));
     for (const id of locked) await this.#server.lock(id);
+    this.#remember([...onServer, ...before]);
     this.#log(`推；锁住 ${locked.map(id => this.#nameOf(id)).join('、') || '无'}`);
     const { failures, refused } = await this.#mine.tryPush();
     // 名字要给别人、改名却被拒：推送停下，解锁之后推得完
@@ -247,28 +266,51 @@ class Run {
     await expect.poll(() => this.#mine.pendingCount()).toBe(0);
     for (const id of locked) await this.#server.unlock(id);
     this.#log(`推；被拒 ${refused.map(line => line.replace(/^\S+/, id => this.#nameOf(id))).join('、') || '无'}`);
-    const [home, rows, pushed] = [this.#branch, await this.#mine.rows(), await serverRows(this.#server)];
+    for (const line of refused) this.#refused.add(idOf(line));
+    await this.#checkPulled(before);
+    await this.#checkSwitching();
+  }
+
+  /** 原地拉一次，见文件头 */
+  async #checkPulled(before: readonly string[]): Promise<void> {
+    await this.#mine.pull();
+    const [rows, pushed] = [await this.#mine.rows(), await serverRows(this.#server)];
     this.#log(`  服务器 ${this.#show(pushed)}`);
     this.#log(`  本机 ${this.#show(rows)}`);
-    const isThere = (lines: readonly string[], id: string): boolean => lines.some(line => line.startsWith(id));
-    for (const id of refused.map(line => line.split(' ')[0])) {
-      if (isThere(rows, id) && !isThere(pushed, id)) this.#stranded.add(id);
-    }
+    this.#remember([...pushed, ...rows]);
+    const [had, left] = [new Set(before.map(idOf)), new Set(rows.map(idOf))];
+    const lost = pushed.filter(line => had.has(idOf(line)) && !left.has(idOf(line)));
+    expect(this.#show(lost), '远端还在，本机少了').toEqual('');
+    if (this.#branches.length === 1) expect(this.#show(rows)).toEqual(this.#show(pushed));
+    else if (this.#branch === 'main') this.#expectAlike(pushed, rows, '`main` 与服务器');
+  }
+
+  /** 切到别的每一条分支再切回来，见文件头 */
+  async #checkSwitching(): Promise<void> {
+    const home = this.#branch;
+    const rows = await this.#mine.rows();
     for (const branch of this.#branches) {
       if (branch === home) continue;
       await this.#switch(branch);
       await this.#switch(home);
-      expect(this.#missing(rows, await this.#mine.rows()), `${home} → ${branch} → ${home}`).toEqual('');
-      expect(this.#missing(await this.#mine.rows(), rows), `${home} → ${branch} → ${home}，多出来的`).toEqual('');
+      this.#expectAlike(rows, await this.#mine.rows(), `${home} → ${branch} → ${home}`);
     }
-    await this.#switch('main');
-    await this.#mine.pull();
-    const remote = await serverRows(this.#server);
-    const onMain = (await this.#mine.rows()).filter(line => !this.#stranded.has(line.split(' ')[0]));
-    this.#log(`  main 上 ${this.#show(onMain)}`);
-    expect(this.#missing(remote, onMain), 'main 与服务器，少了的').toEqual('');
-    expect(this.#missing(onMain, remote), 'main 与服务器，多出来的').toEqual('');
-    await this.#switch(home);
+  }
+
+  /** 没被拒过的行一样；被拒过的，每个字段都是有过的值 */
+  #expectAlike(expected: readonly string[], actual: readonly string[], label: string): void {
+    const settled = (lines: readonly string[]): string =>
+      this.#show(lines.filter(line => !this.#refused.has(idOf(line))));
+    expect(settled(actual), label).toEqual(settled(expected));
+    const strange = actual.filter(line => fieldsOf(line).some(([key, value]) => !this.#seen.get(key)?.has(value)));
+    expect(this.#show(strange), `${label}，从来没有过的值`).toEqual('');
+  }
+
+  #remember(lines: readonly string[]): void {
+    for (const [key, value] of lines.flatMap(fieldsOf)) {
+      const values = this.#seen.get(key) ?? new Set();
+      this.#seen.set(key, values.add(value));
+    }
   }
 
   async #items(device: Device): Promise<Item[]> {
@@ -283,11 +325,6 @@ class Run {
         .join(' ')
     );
     return named.sort().join('；');
-  }
-
-  /** `rows` 里有、`actual` 里没有的 */
-  #missing(rows: readonly string[], actual: readonly string[]): string {
-    return this.#show(rows.filter(row => !actual.includes(row)));
   }
 
   #nameOf(id: string): string {
@@ -318,7 +355,7 @@ class Run {
 }
 
 describe.each(Object.entries(LOCAL_DATABASES))(
-  '随机：推送被拒之后切来切去都不变（本地 %s）',
+  '随机：推送被拒之后，拉取与切换都不丢行（本地 %s）',
   { timeout: 120_000 },
   (name, local) => {
     const server = new ReferenceServer(TABLES);
