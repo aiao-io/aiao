@@ -20,6 +20,7 @@ import {
   AiaoRxChange,
   Entity,
   EntityBase,
+  LOCAL_ONLY_REMOTE_ID,
   OnDeleteAction,
   PropertyType,
   RelationKind,
@@ -332,7 +333,15 @@ describe('级联被拒的本地对齐', () => {
 
       expect(result.failures).toEqual([]);
       expect(result.rejected + (result.relatedResults ?? []).reduce((sum, r) => sum + r.rejected, 0)).toBe(2);
-      expect((await localChanges(database)).every(change => change.rejectedAt instanceof Date)).toBe(true);
+      const logged = await localChanges(database);
+      const refused = logged.filter(change => change.rejectedAt instanceof Date);
+      expect(refused.map(({ type }) => type)).toEqual(['INSERT', 'INSERT']);
+      // 其余两条是退回的那一步，不再推
+      const undone = logged.filter(change => !refused.includes(change));
+      expect(undone.map(({ type, remoteId }) => [type, remoteId])).toEqual([
+        ['DELETE', LOCAL_ONLY_REMOTE_ID],
+        ['DELETE', LOCAL_ONLY_REMOTE_ID]
+      ]);
       expect(await localRows(database, Parent)).toEqual([]);
       expect(await localRows(database, Child)).toEqual([]);
       expect(database.syncState.snapshot.lastRejections).toHaveLength(2);
