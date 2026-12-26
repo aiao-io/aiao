@@ -673,6 +673,7 @@ describe('HistoryManager - Class Methods', () => {
       mockChangeRepository.find.mockImplementation(async (query: unknown) => (asksForPutBack(query) ? [] : [change]));
 
       const adapter = {
+        getRepository: vi.fn(() => ({ find: mockSyncFind })),
         getAiaoRxChangeSequence: vi.fn().mockResolvedValue(1),
         switchBranch: vi.fn().mockResolvedValue(undefined)
       };

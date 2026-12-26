@@ -988,8 +988,8 @@ export class HistoryManager {
   async #fetch_redo_limits(): Promise<RedoLimits> {
     const generation = ++this.#childForksQueryGeneration;
     const tableSet = this.rx.worktreeTableSet;
-    const { branchRepository, changeRepository } = await this.rx.versionManager.getLocalRepositories();
-    const localAdapter = await firstValueFrom(this.rx.localAdapter$);
+    // 适配器用这里交回的，不再取一次 localAdapter$：断开途中再取，会新开一个实例去占同一个库
+    const { adapter, branchRepository, changeRepository } = await this.rx.versionManager.getLocalRepositories();
     const [branch] = await branchRepository.find({ where: tableSet.heldBranchWhere, limit: 1 });
     const forks = branch ? await fetchChildForks(branchRepository, branch.id) : [];
     const undone = this.redoStack.value.flatMap(({ changes }) => changes);
@@ -997,7 +997,7 @@ export class HistoryManager {
       branch && undone.length > 0 ?
         await fetchPassedByPush(
           this.#applyHost,
-          { syncRepository: getLocalAiaoRxSyncRepository(localAdapter), changeRepository },
+          { syncRepository: getLocalAiaoRxSyncRepository(adapter), changeRepository },
           branch.id,
           undone
         )

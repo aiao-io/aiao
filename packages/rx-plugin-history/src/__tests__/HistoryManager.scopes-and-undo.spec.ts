@@ -23,7 +23,7 @@ import {
   type UUID,
   WorktreeTableSet
 } from '@aiao/rx';
-import { BehaviorSubject, combineLatest, firstValueFrom, Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, combineLatest, defer, firstValueFrom, Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { convertChangesToHistories } from '../history-item-builder.js';
 import { filterUndoableHistories, HistoryManager } from '../HistoryManager.js';
@@ -75,6 +75,8 @@ type Harness = {
   getAiaoRxChangeSequence: ReturnType<typeof vi.fn>;
   historyManager: HistoryManager;
   localAdapterGetRepository: ReturnType<typeof vi.fn>;
+  /** 按名字重新解析本地适配器了几次 */
+  localAdapterResolutions: () => number;
   removeEventListener: ReturnType<typeof vi.fn>;
   repositorySyncComplete: () => void;
   repositorySyncFailed: () => void;
@@ -195,10 +197,6 @@ const createHarness = (
     find: async (query: unknown) => (asksForPutBack(query) ? [] : changeFind(query)),
     findAll: findAllMock
   };
-  const adapter = { getAiaoRxChangeSequence, switchBranch };
-  const getLocalRepositories = vi
-    .fn<() => Promise<unknown>>()
-    .mockResolvedValue({ adapter, branchRepository, changeRepository });
   const syncRepository = { find: syncFind };
   // 待推数与待推清单直接查本地库的变更表，不经活查询
   const localChangeRepository = {
@@ -211,6 +209,11 @@ const createHarness = (
     return null;
   });
   const localAdapter = { getRepository: localAdapterGetRepository };
+  let resolutions = 0;
+  const adapter = { ...localAdapter, getAiaoRxChangeSequence, switchBranch };
+  const getLocalRepositories = vi
+    .fn<() => Promise<unknown>>()
+    .mockResolvedValue({ adapter, branchRepository, changeRepository });
   const getRepository = vi.fn((entity: unknown) => {
     if (entity === AiaoRxBranch) return branchRepository;
     if (entity === AiaoRxChange) return changeRepository;
@@ -237,7 +240,10 @@ const createHarness = (
       junctionEndpointsOf: () => undefined
     },
     firstConnectedAt: options.firstConnectedAt,
-    localAdapter$: of(localAdapter),
+    localAdapter$: defer(() => {
+      resolutions += 1;
+      return of(localAdapter);
+    }),
     removeEventListener,
     versionManager: { getCurrentBranch, getLocalRepositories, pushInFlight: emptyPushInFlight() }
   } as unknown as AiaoRx;
@@ -267,6 +273,7 @@ const createHarness = (
     getAiaoRxChangeSequence,
     historyManager,
     localAdapterGetRepository,
+    localAdapterResolutions: () => resolutions,
     removeEventListener,
     repositorySyncComplete: settleRepositorySync(REPOSITORY_SYNC_COMPLETE_EVENT),
     repositorySyncFailed: settleRepositorySync(REPOSITORY_SYNC_ERROR_EVENT),
@@ -709,6 +716,26 @@ describe('历史流、作用域与撤销重做执行', () => {
       harness.switchBranch.mockRejectedValueOnce(lost);
       await expect(api.redo()).rejects.toBe(lost);
       await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+    });
+
+    // 断开途中适配器已经拆掉、名字还没解绑，这时再按名字解析会新开一个实例去占同一个库，下一次连接就抢不到迁移锁
+    it.each([
+      ['重做栈是空的', false],
+      ['重做栈里有东西', true]
+    ])('重查子分支分叉点，%s：用查到的那个适配器，不按名字再解析一次', async (_kind, undone) => {
+      const harness = createHarness({ connected: true, entities: [], firstConnectedAt });
+      harness.changeFind.mockResolvedValue([createChange(1)]);
+      if (undone) await harness.historyManager.history().undo();
+      const subscription = harness.historyManager.undoHistories$.subscribe();
+      await vi.waitFor(() => expect(harness.branchFind).toHaveBeenCalled());
+      const resolved = harness.localAdapterResolutions();
+      const synced = harness.syncFind.mock.calls.length;
+      const queried = harness.branchFind.mock.calls.length;
+      harness.historyManager.refreshChildForks();
+      await vi.waitFor(() => expect(harness.branchFind.mock.calls.length).toBeGreaterThan(queried));
+      if (undone) await vi.waitFor(() => expect(harness.syncFind.mock.calls.length).toBeGreaterThan(synced));
+      expect(harness.localAdapterResolutions()).toBe(resolved);
+      subscription.unsubscribe();
     });
 
     it('推送结束重查重做栈：越过了的停在那里并给出原因，推送没成功的放开', async () => {
