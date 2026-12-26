@@ -86,6 +86,8 @@ const change = (
     patch: step[1],
     inversePatch: step[2],
     createdAt: new Date(id * 1000),
+    // 记下被拒的那次写入，两个时刻一起变
+    updatedAt: rejectedAt ?? new Date(id * 1000),
     revertChangeId,
     rejectedAt
   });
