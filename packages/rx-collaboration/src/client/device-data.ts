@@ -9,8 +9,9 @@
  * 工作台副本那一行的占用读平台的按库占用（根 US-242，不打开团队库）。
  *
  * 移除工作台副本的顺序固定：经账号通道询问各标签页（任一有未保存的输入即拦下并指出页面）→ 确认框写明将永久丢失的项数与开着工作台的
- * 标签页个数 → 让开着工作台的标签页（含本页）关库、停在说明页 → 平台的按身份移除（根 US-042）→ 成功之后才清本机记录与协作包自有存储。删库
- * 失败时什么都不清，通知离开过的标签页回到工作台，那一行标为失败并写明原因与下一步，可重试（AC#6）。
+ * 标签页个数 → 让开着工作台的标签页（含本页）关库、停在说明页 → 平台的按身份移除（根 US-042）→ 成功之后才清本机记录与协作包自有存储。应用
+ * 自己的库（ADMIN-US-284 AC#12）逐个先删，删掉一个就清它的记录。任一个库删不掉即停：没删掉的库与记录都不动，通知离开过的标签页回到
+ * 工作台，那一行标为失败，写明原因、已经移除了哪几份与下一步，可重试（AC#6）。
  *
  * 全部移除并退出（AC#7）逐项进行：工作台副本 → 该账号的本机记录 → 退出账号；任何一步失败即停，已移除的不恢复，逐项显示结果，从
  * 失败的那一项重试，账号不退出。此设备上的旧本机库（按账号派生的与此前版本的设备共用库）按 D-11 第 4 条不打开、不删除，确认框不提它们。
@@ -99,6 +100,8 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
   box.append(usage, content);
   /** 工作台副本那一行的失败原因（AC#6）；没有失败时为 null */
   let failure: string | null = null;
+  /** 工作台副本还没删掉时，已经删掉的应用数据的名称：失败提示里写明，重试时不再删它们 */
+  const removedAppData = new Set<string>();
   /** 对话框里最近一条结果（成功或拦下的原因） */
   let notice: HTMLElement | null = null;
   /** 全部移除并退出的进度（AC#7）：已完成的步与失败的那一步 */
@@ -167,7 +170,12 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     row.append(text);
     if (failure) {
       const failed = alert(
-        tx('移除未完成：{v0}。副本与本机记录保持原样，仍可打开；关闭仍占用它的标签页后重试', { v0: failure }),
+        removedAppData.size ?
+          tx('移除未完成：{v0}。已移除：{v1}；工作台副本与它的记录保持原样，仍可打开；关闭仍占用它的标签页后重试', {
+            v0: failure,
+            v1: [...removedAppData].map(name => tx(name)).join(tx('、'))
+          })
+        : tx('移除未完成：{v0}。副本与本机记录保持原样，仍可打开；关闭仍占用它的标签页后重试', { v0: failure }),
         'error'
       );
       failed.dataset['testid'] = 'device-data-failure';
@@ -261,7 +269,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     return null;
   };
 
-  /** 让开着工作台的标签页离开、删库；成功之后才清本机记录。失败时什么都不清，离开过的标签页回到工作台。 */
+  /** 让开着工作台的标签页离开、删库；删掉一个库才清它的记录。失败时没删掉的都不动，离开过的标签页回到工作台。 */
   const dropCopy = async (copy: WorkbenchCopy, channel: AccountChannel | undefined, answers: readonly TabAnswer[]) => {
     const open = answers.filter(answer => answer.workbench).map(answer => answer.from);
     if (channel) await leaveTabs(channel, open, options.leaveWait ?? 5000);
@@ -270,19 +278,24 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
       const locks = options.locks ?? (globalThis.navigator as { locks?: SpaceLocks } | undefined)?.locks;
       demand(locks, 'configuration', '此设备的存储不支持移除工作台副本');
       // 仍有页面开着这个库时不发出删除：IndexedDB 被挡住的删除取消不了，库一放开就会被删掉，副本与记录就对不上了
-      const appFactories = await Promise.all(
-        appDataOf(copy).flatMap(({ data }) => (data.database ? [data.database()] : []))
+      const appDatabases = await Promise.all(
+        appDataOf(copy).map(async ({ data }) => ({ data, factory: await data.database() }))
       );
       await whenSpaceClosed(locks, scopeOf(copy), options.closeWait ?? 3000, async () => {
-        // 应用的库先删（ADMIN-US-284 AC#12）：删不掉时工作台副本与记录都不动，可以重试
-        for (const appFactory of appFactories) await dropWorkbenchCopy(appFactory, scopeOf(copy), options.identity());
+        // 应用的库先删（ADMIN-US-284 AC#12）：删不掉时工作台副本与记录都不动，可以重试。删掉一个就清它的记录，后面的库删不掉时
+        // 不会还列着一份已经不在的数据
+        for (const { data, factory: appFactory } of appDatabases) {
+          await dropWorkbenchCopy(appFactory, scopeOf(copy), options.identity());
+          data.clear(options.storage, scopeOf(copy));
+          removedAppData.add(data.texts.name);
+        }
         await dropWorkbenchCopy(factory, scopeOf(copy), options.identity());
       });
     } catch (error) {
       if (channel) keepTabs(channel);
       throw error;
     }
-    for (const data of appLocalData()) if (data.database) data.clear(options.storage, scopeOf(copy));
+    removedAppData.clear();
     clearWorkbenchStorage(options.storage, scopeOf(copy));
   };
 

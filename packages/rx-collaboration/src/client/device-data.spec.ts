@@ -17,7 +17,7 @@ interface LocalCopy {
 }
 
 import { answerTabs, type TabState } from './account-channel.js';
-import type { AppLocalData } from './app-local-data.js';
+import { appLocalData, registerAppLocalData, type AppLocalData } from './app-local-data.js';
 import { recordStock, registerStock, stockCopies } from './app-local-data.testing.js';
 import { openDeviceData, type DeviceDataOptions } from './device-data.js';
 import { SpaceLock, spaceKey } from './space-lock.js';
@@ -345,14 +345,13 @@ describe('全部移除并退出（ADMIN-US-234 AC#7）', () => {
 
 describe('应用自己的本机数据（ADMIN-US-284 AC#12）', () => {
   /** alice 打开过应用的页面：应用的库里有 2 个未推送的操作；bob 也有一份应用的库记录。 */
-  function withStock(withDatabase = true, prepare?: (ledger: TaskLedger) => void) {
+  function withStock(prepare?: (ledger: TaskLedger) => void) {
     const dropStock = vi.fn(async () => undefined);
     const stock = vi.fn(() => ({
       config: { sync: { local: { adapter: 'sqlite-wasm' } } },
       getAdapter: async () => ({ dropStorage: dropStock })
     }));
-    const factory = async () => stock as unknown as Awaited<ReturnType<NonNullable<AppLocalData['database']>>>;
-    onTestFinished(registerStock(withDatabase ? factory : undefined));
+    onTestFinished(registerStock(async () => stock as unknown as Awaited<ReturnType<AppLocalData['database']>>));
     const view = scene({}, storage => {
       recordStock(storage, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
       recordStock(storage, { userId: 'bob', teamId: 'team', appId: 'app' }, 4);
@@ -373,7 +372,7 @@ describe('应用自己的本机数据（ADMIN-US-284 AC#12）', () => {
   });
 
   it('被移出或退出账号之后（工作台副本已锁定）：应用的库那一行同样写明已锁定、仍列出未推送条数，可以随工作台副本移除（AC#11）', async () => {
-    const { all, q, dropStock } = withStock(true, ledger => ledger.lock('alice'));
+    const { all, q, dropStock } = withStock(ledger => ledger.lock('alice'));
     await settle();
     const rows = all('device-data-row');
     expect(rows.map(row => [row.dataset['rowKind'], row.dataset['state'], row.dataset['unpushed']])).toEqual([
@@ -415,9 +414,58 @@ describe('应用自己的本机数据（ADMIN-US-284 AC#12）', () => {
     await settle();
     q('device-data-confirm', q('device-data-remove-confirm')!)!.click();
     await vi.waitFor(() => expect(q('device-data-failure')).not.toBeNull());
+    expect(q('device-data-failure')!.textContent).toContain('副本与本机记录保持原样');
     expect(dropStorage).not.toHaveBeenCalled();
     expect(stockCopies(storage, 'alice')).toHaveLength(1);
     expect(ledger.list('alice')).toHaveLength(1);
+  });
+
+  it('应用的库已经删掉、工作台副本删不掉：应用的记录随它的库清掉，提示写明已移除哪一份、不说记录都没动；重试只删工作台副本', async () => {
+    const { q, all, dropStorage, dropStock, storage, ledger } = withStock();
+    dropStorage.mockRejectedValueOnce(new Error('删不掉'));
+    q('device-data-remove')!.click();
+    await settle();
+    q('device-data-confirm', q('device-data-remove-confirm')!)!.click();
+    await vi.waitFor(() => expect(q('device-data-failure')).not.toBeNull());
+    expect(q('device-data-failure')!.textContent).toContain('已移除：库存库；工作台副本与它的记录保持原样');
+    expect(q('device-data-failure')!.textContent).not.toContain('副本与本机记录保持原样');
+    expect(stockCopies(storage, 'alice')).toEqual([]);
+    expect(all('device-data-row').map(row => row.dataset['rowKind'])).toEqual(['workbench']);
+    expect(ledger.list('alice')).toHaveLength(1);
+    q('device-data-retry')!.click();
+    await vi.waitFor(() => expect(q('device-data-removed')).not.toBeNull());
+    expect(dropStock).toHaveBeenCalledOnce();
+    expect(dropStorage).toHaveBeenCalledTimes(2);
+    expect(ledger.list('alice')).toEqual([]);
+  });
+
+  it('两份应用数据里第二份删不掉：第一份的记录已清，第二份与工作台副本都不动', async () => {
+    const { q, all, dropStorage, dropStock } = withStock();
+    const [first] = appLocalData();
+    const refuse = async () => {
+      throw new Error('删不掉');
+    };
+    const second = () => ({
+      config: { sync: { local: { adapter: 'sqlite-wasm' } } },
+      getAdapter: async () => ({ dropStorage: refuse })
+    });
+    onTestFinished(
+      registerAppLocalData({
+        ...first,
+        key: 'ledger',
+        copies: () => [{ teamId: 'team', appId: 'app', unpushed: 1 }],
+        clear: () => expect.unreachable('第二份没有删掉，记录不能清'),
+        database: async () => second as unknown as Awaited<ReturnType<AppLocalData['database']>>
+      })
+    );
+    q('device-data-remove')!.click();
+    await settle();
+    q('device-data-confirm', q('device-data-remove-confirm')!)!.click();
+    await vi.waitFor(() => expect(q('device-data-failure')).not.toBeNull());
+    expect(q('device-data-failure')!.textContent).toContain('已移除：库存库；');
+    expect(all('device-data-row').map(row => row.dataset['rowKind'])).toEqual(['workbench', 'ledger']);
+    expect(dropStock).toHaveBeenCalledOnce();
+    expect(dropStorage).not.toHaveBeenCalled();
   });
 
   it('全部移除并退出：确认框另列应用的库将丢失的条数，移除之后清掉当前账号的应用的库记录', async () => {

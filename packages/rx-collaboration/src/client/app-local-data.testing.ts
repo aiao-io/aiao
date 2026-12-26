@@ -20,8 +20,12 @@ export function stockCopies(storage: LedgerStorage, userId: string): AppLocalCop
     });
 }
 
-/** 登记「库存」；`database` 不给时只列、不移除。返回取消登记。 */
-export const registerStock = (database?: AppLocalData['database']): (() => void) =>
+const unused: AppLocalData['database'] = async () => {
+  throw new Error('test stock: this case does not remove data, pass a database factory');
+};
+
+/** 登记「库存」；`database` 是它的库工厂，用例不移除数据时可以不给。返回取消登记。 */
+export const registerStock = (database = unused): (() => void) =>
   registerAppLocalData({
     key: 'stock',
     page: '/stock',

@@ -1527,6 +1527,8 @@ export const collaborationEnglish: Record<string, string> = {
   还没有打开过: 'Not opened yet',
   '移除未完成：{v0}。副本与本机记录保持原样，仍可打开；关闭仍占用它的标签页后重试':
     "Removal didn't finish: {v0}. The copy and its records are unchanged and can still be opened; close the tabs still using it, then retry",
+  '移除未完成：{v0}。已移除：{v1}；工作台副本与它的记录保持原样，仍可打开；关闭仍占用它的标签页后重试':
+    "Removal didn't finish: {v0}. Already removed: {v1}. The workbench copy and its records are unchanged and can still be opened; close the tabs still using it, then retry",
   移除: 'Remove',
   '失败：{v0}。{v1}': 'Failed: {v0}. {v1}',
   关闭其他标签页后从这一项重试: 'Close other tabs, then retry from this step',

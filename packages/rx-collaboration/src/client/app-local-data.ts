@@ -42,12 +42,10 @@ export interface AppLocalData {
   readonly page: string;
   /** 读这个账号在此设备上的记录；别的账号的不返回 */
   readonly copies: (storage: LedgerStorage, userId: string) => readonly AppLocalCopy[];
-  /** 删掉一个工作台的记录：库已经删掉之后、清当前账号的本机记录时调用 */
+  /** 删掉一个工作台的记录：这份数据的库删掉之后立即调用，清当前账号的本机记录时也调用 */
   readonly clear: (storage: LedgerStorage, scope: SpaceScope) => void;
-  /**
-   * 建一个未连接的库实例的工厂（按需加载），移除工作台副本时用它一起删库。不给时那一行照常列出，移除工作台副本时不动这份数据
-   */
-  readonly database?: () => Promise<(scope: SpaceScope, identity: AiaoRxIdentity) => AiaoRx>;
+  /** 建一个未连接的库实例的工厂（按需加载）：移除工作台副本时用它删库，所以必须给出，否则界面说已移除而库还留在设备上 */
+  readonly database: () => Promise<(scope: SpaceScope, identity: AiaoRxIdentity) => AiaoRx>;
 }
 
 /** 有未推送操作的一份应用数据与它的条数。 */
