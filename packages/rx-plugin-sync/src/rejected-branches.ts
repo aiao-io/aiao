@@ -6,12 +6,18 @@
  *
  * 不补的分支：只有元数据、还没物化的；被可写检出位占着的，它有自己的一套业务表，日志补了、表没跟着变，反而对不上。
  */
-import { ACTIVE_BRANCH_KEY, AiaoRxBranch, type SwitchVersionActions, type TransactionExecutor } from '@aiao/rx';
-import { BranchReach, fold_switch_segments } from '@aiao/rx-plugin-history';
+import {
+  ACTIVE_BRANCH_KEY,
+  AiaoRxBranch,
+  repositoryKey,
+  type SwitchVersionActions,
+  type TransactionExecutor
+} from '@aiao/rx';
+import { BranchReach, fold_switch_segments, type LoggedRow, RowLog } from '@aiao/rx-plugin-history';
 import { dropBlocked } from './rejected-alignment-blocked.js';
 import { addAlignment, type RejectedRow, type RowAlignment } from './rejected-alignment.js';
 import { type RejectedLocalRows, rowKeyOf, type RowRef, rowRefOf } from './rejected-local-rows.js';
-import { type AlignmentRecord, recordOf } from './rejected-records.js';
+import { type AlignmentRecord, recordOf, strandedRecordOf } from './rejected-records.js';
 
 /** 本机有数据的一条分支 */
 interface LocalBranch {
@@ -176,8 +182,56 @@ export async function recordsOf({ view, aligned }: BranchAlignment): Promise<Ali
     const record = recordOf(metadata, row, alignment, view.reach, stored.get(rowKeyOf(ref)));
     return record ? [record] : [];
   });
+  const removals = records.filter(({ type }) => type === 'DELETE');
+  const removed = [...aligned.values()].filter(({ alignment }) => alignment.kind === 'deletes');
+  const after = createdAfter(removed.map(({ row }) => row.log.on(view.reach)));
   return [
-    ...records.filter(({ type }) => type === 'DELETE').toReversed(),
+    ...(await strandedRecordsOf(view, removals, records, after)),
+    ...removals.toReversed(),
     ...records.filter(({ type }) => type !== 'DELETE')
   ];
+}
+
+const refOf = (record: AlignmentRecord): RowRef => ({ repository: repositoryKey(record), id: record.entityId });
+
+/** 这几行都是在哪条变更之后新建的；有一行不是在日志里新建的，就从头算 */
+const createdAfter = (rows: readonly LoggedRow[]): number =>
+  rows.reduce((after, { created }) => Math.min(after, created ? created.id - 1 : 0), Infinity);
+
+/**
+ * 退掉几行之后，日志里还挂在它们下面、本机已经不在那里的行，见 `rejected-records.ts`；它们下面的也找全
+ *
+ * @param view - 哪条分支
+ * @param removals - 退掉的行，日志里要补的删除
+ * @param records - 这条分支要补的全部：已经有一条的行不再补
+ * @param after - 退掉的行都是在哪条变更之后新建的
+ * @returns 下级在前
+ */
+async function strandedRecordsOf(
+  { rows, reach }: BranchView,
+  removals: readonly AlignmentRecord[],
+  records: readonly AlignmentRecord[],
+  after: number
+): Promise<AlignmentRecord[]> {
+  const found: AlignmentRecord[] = [];
+  const known = new Set(records.map(record => rowKeyOf(refOf(record))));
+  for (let parents = removals.map(refOf), since = after; parents.length > 0;) {
+    const removed = new Set(parents.map(rowKeyOf));
+    const stranded = [...(await rows.logUnder(parents, since))].flatMap(([key, changes]) => {
+      const logged = new RowLog(changes).on(reach);
+      const ref: RowRef = { repository: repositoryKey(changes[0]), id: changes[0].entityId };
+      const isUnder = rows.parentsOf(ref.repository, logged.values).some(parent => removed.has(rowKeyOf(parent)));
+      return logged.isPresent && isUnder && !known.has(key) ? [{ key, ref, logged }] : [];
+    });
+    const stored = await rows.loggedFormOf(stranded.map(({ ref }) => ref));
+    const added = stranded.flatMap(({ key, ref, logged }) => {
+      const record = strandedRecordOf(rows.metadataOf(ref.repository), logged, reach, stored.get(key));
+      return record ? [record] : [];
+    });
+    for (const { key } of stranded) known.add(key);
+    found.unshift(...added);
+    parents = added.filter(({ type }) => type === 'DELETE').map(refOf);
+    since = createdAfter(stranded.filter(({ key }) => !stored.has(key)).map(({ logged }) => logged));
+  }
+  return found;
 }

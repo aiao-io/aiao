@@ -10,9 +10,11 @@
  *
  * 远端没有这一行，分两种：
  *
- * - 原来有、被别人删掉了，或者它的上级已经被别人删掉、推不上去：哪条分支上都留不住，拉取也会把它带走，一律删掉。
+ * - 原来有、被别人删掉了：哪条分支上都留不住，拉取也会把它带走，一律删掉。是自己在另一条分支上删的不算：子行的删除被拒、
+ *   上级的删除被收下，远端按外键把子行带走，看不到那次删除的分支上它还在，和没有被拒时一样。
  * - 新建没有被收下：这条分支自己接着写过的留着，删掉的话那几次改动就没有行可落；没写过的删。别的分支写过不算：
- *   那几次改动在那条分支上，行也在那里，合并回来时整行带过来、再推一次。
+ *   那几次改动在那条分支上，行也在那里，合并回来时整行带过来、再推一次。它在这条分支上还挂在别人已经删掉的上级下面的，
+ *   写过也删：拉取会把它连同上级一起带走。
  */
 import { type AiaoRxChange, LOCAL_ONLY_REMOTE_ID, type SwitchVersionActions } from '@aiao/rx';
 import type { BranchReach, RowLog } from '@aiao/rx-plugin-history';
@@ -30,8 +32,8 @@ export interface RejectedRow {
   readonly pending: ReadonlySet<number>;
   /** 远端现在的这一行，按属性名；没有时为 `undefined` */
   readonly remote: Row | undefined;
-  /** 被拒是因为它的上级已经不在远端，不是上级自己这一次也被拒 */
-  readonly isOrphan: boolean;
+  /** 照这样的值，它挂在已经不在远端的上级下面：被拒就是因为没有那个上级，不是上级自己这一次也被拒 */
+  readonly isOrphanWith: (values: Row) => boolean;
   readonly log: RowLog;
   /** 被拒的变更所在的那条分支 */
   readonly refusedOn: BranchReach;
@@ -59,18 +61,22 @@ const writtenAfter = ({ standing, pending }: RejectedRow, reach: BranchReach, st
 const wasOnRemote = (created: AiaoRxChange, refusedOn: BranchReach): boolean =>
   created.remoteId === LOCAL_ONLY_REMOTE_ID || (created.remoteId != null && refusedOn.sees(created));
 
+/** 远端没有它，是自己在被拒的那条分支上删的，这条分支看不到那次删除 */
+const isDeletedElsewhere = ({ refused, standing, refusedOn }: RejectedRow, reach: BranchReach): boolean =>
+  [...refused, ...standing].some(change => change.type === 'DELETE' && refusedOn.sees(change) && !reach.sees(change));
+
 /** 新建没有被收下的，这条分支上删不删；几次被拒的，从新建那次算起有没有写过 */
-function isDropped(row: RejectedRow, reach: BranchReach, created: AiaoRxChange): boolean {
+function isDropped(row: RejectedRow, reach: BranchReach, created: AiaoRxChange, values: Row): boolean {
   if (created.rejectedAt == null && !row.refused.some(({ id }) => id === created.id)) return false;
-  return row.isOrphan || writtenAfter(row, reach, created).length === 0;
+  return row.isOrphanWith(values) || writtenAfter(row, reach, created).length === 0;
 }
 
 /** 远端没有这一行，这条分支上删不删 */
 function isRemoved(row: RejectedRow, reach: BranchReach, later: readonly AiaoRxChange[]): boolean {
-  const { isPresent, created } = row.log.on(reach);
+  const { isPresent, created, values } = row.log.on(reach);
   if (!isPresent || later.some(({ id }) => row.pending.has(id))) return false;
-  if (created === undefined || wasOnRemote(created, row.refusedOn)) return true;
-  return isDropped(row, reach, created);
+  if (created === undefined || wasOnRemote(created, row.refusedOn)) return !isDeletedElsewhere(row, reach);
+  return isDropped(row, reach, created, values);
 }
 
 /**

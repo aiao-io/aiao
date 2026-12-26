@@ -310,6 +310,32 @@ export class Device {
     return reads;
   }
 
+  /** 跑一段，退回远端的那一步只改业务表、不进日志：0.0.31 就是这样写的 */
+  async withoutPutBackLog(run: () => Promise<unknown>): Promise<void> {
+    const adapter = await this.#adapter();
+    const { transaction } = adapter;
+    const unlogged = (
+      work: (executor: TransactionExecutor) => Promise<unknown>,
+      ...rest: [boolean?]
+    ): Promise<unknown> =>
+      transaction.call(
+        adapter,
+        executor => {
+          const mergeChanges = executor.mergeChanges.bind(executor);
+          const isPutBack = ({ remoteId }: { remoteId?: number | null }): boolean => remoteId === LOCAL_ONLY_REMOTE_ID;
+          Object.assign(executor, {
+            mergeChanges: (...[actions, changes, isSilent]: Parameters<TransactionExecutor['mergeChanges']>) =>
+              mergeChanges(actions, changes?.some(isPutBack) ? undefined : changes, isSilent)
+          });
+          return work(executor);
+        },
+        ...rest
+      );
+    adapter.transaction = unlogged as typeof transaction;
+    await run();
+    adapter.transaction = transaction;
+  }
+
   /** 还有几条没推上去：与界面上的待推数同一个来源 */
   pendingCount(): Promise<number> {
     return firstValueFrom(this.rx.versionManager.pushableHistories$.pipe(map(({ length }) => length)));

@@ -261,6 +261,93 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         for (const name of ['before', 'work']) expect(await rowsOn(name)).toEqual([`${plain} P - -`]);
       });
 
+      it('远端没有这一行，日志里却是自己删掉的（别人用原来的 id 重建过）：改它被拒，照样删掉', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        await branch('before');
+        await mine.remove('ReplayFolder', folder);
+        await mine.push();
+        await other.create('ReplayFolder', { title: '重建' }, folder);
+        await other.push();
+        await mine.pull();
+        await other.remove('ReplayFolder', folder);
+        await other.push();
+        await mine.update('ReplayFolder', folder, { note: 'n' });
+        await mine.pull();
+        expect(await mine.push()).toEqual([`${folder} gone`]);
+        await expectSteadyMain('before');
+      });
+
+      it('0.0.31 的库里删除被拒、没有补记，别人后来删掉了它：改它被拒，照样删掉', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        await branch('before');
+        await server.lock(folder);
+        await mine.remove('ReplayFolder', folder);
+        await mine.withoutPutBackLog(async () => expect(await mine.push()).toEqual([`${folder} denied`]));
+        expect(await mine.rows()).toEqual([`${folder} K - -`]);
+        await server.unlock(folder);
+        await other.pull();
+        await other.remove('ReplayFolder', folder);
+        await other.push();
+        await mine.update('ReplayFolder', folder, { note: 'n' });
+        await mine.pull();
+        expect(await mine.push()).toEqual([`${folder} gone`]);
+        await expectSteadyMain('before');
+      });
+
+      it.each(INSIDE.flatMap(table => ['删掉', '挪走'].map(how => [table, how] as const)))(
+        '里面的 %s 先被别人%s、本机拉取过，再改这个已经没有的文件夹：切得回来',
+        async (table, how) => {
+          await branch('before');
+          const [folder, kept] = [
+            await mine.create('ReplayFolder', { title: 'K' }),
+            await mine.create('ReplayFolder', { title: 'G' })
+          ];
+          const row = await mine.create(table, { title: 'x', folderId: folder });
+          await mine.push();
+          await branch('work');
+          await other.pull();
+          if (how === '删掉') await other.remove(table, row);
+          else await other.update(table, row, { folderId: kept });
+          await other.push();
+          await mine.pull();
+          await other.remove('ReplayFolder', folder);
+          await other.push();
+          await mine.update('ReplayFolder', folder, { note: 'n' });
+          expect(await mine.push()).toEqual([`${folder} gone`]);
+          await expectSteadyMain('before', 'work');
+          expect(await rowsOn('work')).toEqual(await serverRows(server));
+          expect(await rowsOn('before')).toEqual([]);
+        }
+      );
+
+      it.each(INSIDE)('里面的 %s 是别人建的、自己挪进来过，后来别人又挪走了：切得回来', async table => {
+        const kept = await mine.create('ReplayFolder', { title: 'G' });
+        await mine.push();
+        await branch('before');
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        await other.pull();
+        const row = await other.create(table, { title: 'x', folderId: kept });
+        await other.push();
+        await mine.pull();
+        await mine.update(table, row, { folderId: folder });
+        await mine.push();
+        await branch('work');
+        await other.pull();
+        await other.update(table, row, { folderId: kept });
+        await other.push();
+        await mine.pull();
+        await other.remove('ReplayFolder', folder);
+        await other.push();
+        await mine.update('ReplayFolder', folder, { note: 'n' });
+        expect(await mine.push()).toEqual([`${folder} gone`]);
+        await expectSteadyMain('work');
+        await expectSteadyMain('before', 'work');
+        expect(await rowsOn('work')).toEqual(await serverRows(server));
+      });
+
       it('往返期间用原来的 id 重建：重建的照常推上去，分支上也看得到', async () => {
         const folder = await mine.create('ReplayFolder', { title: 'K' });
         const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
@@ -280,6 +367,68 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await expectSteadyMain('work');
         expect(await rowsOn('work')).toEqual([`${file} 重建 - -`]);
       });
+    });
+
+    describe('`main` 上删掉子行、再删父行：子行的删除被拒，远端按外键把它带走了', () => {
+      const setUp = async (): Promise<readonly [folder: string, file: string]> => {
+        const folder = await mine.create('ReplayFolder', { title: 'F' });
+        const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
+        await mine.push();
+        await branch('before');
+        await mine.fork('work');
+        await mine.update('ReplayFile', file, { title: 'w' });
+        await mine.switchTo('main');
+        await mine.remove('ReplayFile', file);
+        await mine.remove('ReplayFolder', folder);
+        await server.lock(file);
+        return [folder, file];
+      };
+
+      it.each(['main', 'work'])('停在 %s 上推送：更早分出的分支上这两行都在，子分支改过的也在', async at => {
+        const [folder, file] = await setUp();
+        if (at === 'work') await mine.switchTo('work');
+        expect(await mine.push()).toEqual([`${file} denied`]);
+        const onWork = [`${folder} F - -`, `${file} w - ${folder}`].sort();
+        if (at === 'work') expect(await mine.rows()).toEqual(onWork);
+        await mine.switchTo(at === 'work' ? 'before' : 'work');
+        await mine.switchTo('main');
+        await expectSteadyMain('before', 'work');
+        expect(await rowsOn('before')).toEqual([`${folder} F - -`, `${file} x - ${folder}`].sort());
+        expect(await rowsOn('work')).toEqual(onWork);
+      });
+
+      it('删之前改过它、分支在两次之间分出：那条分支上也留着', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'F' });
+        const file = await mine.create('ReplayFile', { title: 'x', folderId: folder });
+        await mine.push();
+        await mine.update('ReplayFile', file, { title: 'x2' });
+        await branch('work');
+        await mine.remove('ReplayFile', file);
+        await mine.remove('ReplayFolder', folder);
+        await server.lock(file);
+        expect(await mine.push()).toEqual([`${file} denied`]);
+        await expectSteadyMain('work');
+        expect(await rowsOn('work')).toEqual([`${folder} F - -`, `${file} x2 - ${folder}`].sort());
+      });
+    });
+
+    it('第一次被拒退不回去、只标记了，拉取之后改别的字段又被拒：两个字段都退，切回来也是', async () => {
+      const home = await mine.create('ReplayFolder', { title: 'H' });
+      const file = await mine.create('ReplayFile', { title: 'x', folderId: home });
+      await mine.push();
+      await branch('before');
+      await other.pull();
+      const fresh = await other.create('ReplayFolder', { title: 'P' });
+      await other.update('ReplayFile', file, { folderId: fresh });
+      await other.push();
+      await server.lock(file);
+      await mine.update('ReplayFile', file, { title: 'T1' });
+      expect(await mine.push()).toEqual([`${file} denied`]);
+      await mine.pull();
+      expect(await mine.rows()).toContain(`${file} T1 - ${fresh}`);
+      await mine.update('ReplayFile', file, { note: 'n1' });
+      expect(await mine.push()).toEqual([`${file} denied`]);
+      await expectSteadyMain('before');
     });
 
     describe('停在子分支上推送：`main` 上被拒的，切回 `main` 也是远端的样子', () => {

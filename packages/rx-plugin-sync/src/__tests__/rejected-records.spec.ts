@@ -49,7 +49,7 @@ const rowOf = (changes: readonly AiaoRxChange[]): RejectedRow => ({
   standing: changes.slice(0, -1),
   pending: new Set(),
   remote: undefined,
-  isOrphan: false,
+  isOrphanWith: () => false,
   log: new RowLog(changes),
   refusedOn: reach
 });

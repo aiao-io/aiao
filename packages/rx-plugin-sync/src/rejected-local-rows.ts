@@ -83,11 +83,18 @@ export const toPropertyNames = (metadata: EntityMetadata, row: Row): Row => {
   );
 };
 
-function* chunksOf<T>(items: readonly T[]): Generator<T[]> {
-  for (let start = 0; start < items.length; start += REFERENCE_QUERY_CHUNK) {
-    yield items.slice(start, start + REFERENCE_QUERY_CHUNK);
-  }
+function* chunksOf<T>(items: readonly T[], size: number = REFERENCE_QUERY_CHUNK): Generator<T[]> {
+  for (let start = 0; start < items.length; start += size) yield items.slice(start, start + size);
 }
+
+/** 一次查询最多连着写几个 `LIKE`：SQLite 的表达式有层数上限 */
+const LIKE_CHUNK = 200;
+
+/** 日志里的 JSON 提到过这个主键，`LIKE` 的写法；两种库对反斜杠的解释不同，要转义的字符都写成通配 */
+const mentionOf = (id: unknown): string =>
+  `%${JSON.stringify(String(id))
+    .slice(1, -1)
+    .replace(/["\\%]/g, '_')}%`;
 
 /** 库里的那一行；交回的实例是共用的，上面可能还有界面上没保存的改动 */
 const storedRowOf = (entity: object): { readonly id: unknown; readonly row: Row } => {
@@ -359,6 +366,29 @@ export class RejectedLocalRows {
   }
 
   /**
+   * 日志里提到过这几行的子行
+   *
+   * @remarks
+   * 拉取删掉、挪走的行不进日志，照日志看它们可能还挂在这几行下面。只按文字找，多出来的由调用方照外键再认。
+   *
+   * @param parents - 要查的行
+   * @param after - 从哪条变更之后找起：引用一行的变更总在新建它之后
+   * @returns 与 {@link logOf} 同形
+   */
+  async logUnder(parents: readonly RowRef[], after: number): Promise<ReadonlyMap<string, readonly AiaoRxChange[]>> {
+    const children = new Map<string, RowRef>();
+    for (const [repository, refs] of Map.groupBy(parents, parent => parent.repository)) {
+      const names = this.#childrenNamesOf(repository);
+      if (names.length === 0) continue;
+      for (const { entityId, ...change } of await this.#changesNaming(names, refs, after)) {
+        const child = { repository: repositoryKey(change), id: entityId };
+        children.set(rowKeyOf(child), child);
+      }
+    }
+    return this.logOf([...children.values()]);
+  }
+
+  /**
    * 一条变更之后，这几条分支上没撤销的变更
    *
    * @param after - 从哪条变更之后算起
@@ -487,5 +517,32 @@ export class RejectedLocalRows {
         new Map(sameRepository.map(({ branchId, lastPushedChangeId }) => [branchId, lastPushedChangeId ?? 0]))
       ])
     );
+  }
+
+  /** 引用这个仓库的实体名 */
+  #childrenNamesOf(repository: string): string[] {
+    return [...this.#parents]
+      .filter(([, references]) => references.some(({ to }) => to === repository))
+      .map(([child]) => this.metadataOf(child).name);
+  }
+
+  /** 这几个实体的变更里，写进去的值提到过这几行的 */
+  async #changesNaming(entities: readonly string[], rows: readonly RowRef[], after: number): Promise<AiaoRxChange[]> {
+    const names = entities.map(name => sqlStringLiteral(name)).join(', ');
+    const table = this.#executor.tableRef(AiaoRxChange);
+    const ids: unknown[] = [];
+    for (const chunk of chunksOf(rows, LIKE_CHUNK)) {
+      const mentioned = chunk.map(({ id }) => `CAST("patch" AS TEXT) LIKE ${sqlStringLiteral(mentionOf(id))}`);
+      const sql =
+        `SELECT "id" FROM ${table} WHERE "id" > ${after} AND "entity" IN (${names}) ` +
+        `AND (${mentioned.join(' OR ')})`;
+      for (const [id] of (await this.#executor.query(sql)).rows) ids.push(id);
+    }
+    const changes: AiaoRxChange[] = [];
+    for (const value of chunksOf(ids)) {
+      const where = { combinator: 'and', rules: [{ field: 'id', operator: 'in', value }] };
+      changes.push(...(await this.#executor.getRepository(AiaoRxChange).find({ where } as never)));
+    }
+    return changes;
   }
 }

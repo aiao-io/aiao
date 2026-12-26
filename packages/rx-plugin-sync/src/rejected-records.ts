@@ -6,9 +6,12 @@
  *
  * 补的是「日志里这一行现在的样子 → 退回之后的样子」，不是业务表动了什么：行可能早被拉取带走、只有日志里还在，
  * 也可能业务表退不退都一样。远端号记 `LOCAL_ONLY_REMOTE_ID`：不推送、不算待推、不能撤销，也不会过期清掉。
+ *
+ * 退回时删掉的行，日志里可能还有别的行挂在它下面、本机却早就不在那里了：拉取删掉、挪走的都不进日志。只补上级的删除，
+ * 照日志重放时它们的外键就不成立，切走之后切不回来。所以它们也补到本机现在的样子。
  */
 import { type AiaoRxChange, type EntityMetadata, LOCAL_ONLY_REMOTE_ID } from '@aiao/rx';
-import type { BranchReach } from '@aiao/rx-plugin-history';
+import type { BranchReach, LoggedRow } from '@aiao/rx-plugin-history';
 import { isEqual } from '@aiao/utils';
 import type { Row } from './push-unique-values.js';
 import type { RejectedRow, RowAlignment } from './rejected-alignment.js';
@@ -27,10 +30,20 @@ const loggedPartOf = ({ propertyMap, foreignKeyNames }: EntityMetadata, row: Row
     )
   );
 
-/** 这条分支看得到的被拒变更碰过的字段，不算它自己后来写过的 */
-const refusedFieldsOf = ({ refused }: RejectedRow, reach: BranchReach, own: Row): string[] => {
-  const seen = refused.filter(change => reach.sees(change));
-  const fields = new Set(seen.flatMap(({ patch, inversePatch }) => Object.keys({ ...patch, ...inversePatch })));
+/**
+ * 这条分支看得到的被拒变更碰过、还没退过的字段，不算它自己后来写过的
+ *
+ * @remarks
+ * 以前被拒、那次退不回去、只标记了的也算：业务表这一次整行换成远端的样子，日志不一起退，切走再切回来它们又回来了。
+ */
+const refusedFieldsOf = ({ refused, log }: RejectedRow, reach: BranchReach, own: Row): string[] => {
+  const settling = new Set(refused.map(({ id }) => id));
+  const fields = new Set<string>();
+  for (const { id, remoteId, rejectedAt, patch, inversePatch } of log.changesOn(reach)) {
+    const written = Object.keys({ ...patch, ...inversePatch });
+    if (remoteId === LOCAL_ONLY_REMOTE_ID) for (const field of written) fields.delete(field);
+    else if (rejectedAt != null || settling.has(id)) for (const field of written) fields.add(field);
+  }
   return [...fields].filter(field => !(field in own));
 };
 
@@ -66,16 +79,39 @@ export function recordOf(
   stored: Row | undefined
 ): AlignmentRecord | undefined {
   const patches = patchesOf(metadata, row, alignment, reach, stored);
-  if (!patches) return undefined;
-  const { namespace, entity, entityId } = row.refused[0];
-  return {
-    ...patches,
-    namespace,
-    entity,
-    entityId,
-    branchId: reach.id,
-    remoteId: LOCAL_ONLY_REMOTE_ID
-  } as AlignmentRecord;
+  return patches && toRecord(row.refused[0], patches, reach);
+}
+
+/** 补在哪条分支上的一条；`change` 是同一行的任意一条变更 */
+const toRecord = (
+  { namespace, entity, entityId }: AiaoRxChange,
+  patches: Patches,
+  { id: branchId }: BranchReach
+): AlignmentRecord =>
+  ({ ...patches, namespace, entity, entityId, branchId, remoteId: LOCAL_ONLY_REMOTE_ID }) as AlignmentRecord;
+
+/**
+ * 上级退掉了，日志里还挂在它下面、本机已经不在那里的一行，要补的那一条
+ *
+ * @param metadata - 这张表
+ * @param logged - 照这条分支的日志看，它是什么样
+ * @param reach - 哪条分支
+ * @param stored - 这条分支上现在的这一行；没有时为 `undefined`
+ * @returns 本机没有的补删除，挪走了的补它现在的上级。日志里没有新建的不补：重放只会修改它，没有行可改就什么都不做
+ */
+export function strandedRecordOf(
+  metadata: EntityMetadata,
+  { created, last, values }: LoggedRow,
+  reach: BranchReach,
+  stored: Row | undefined
+): AlignmentRecord | undefined {
+  if (!stored) {
+    if (!created) return undefined;
+    return toRecord(created, { type: 'DELETE', patch: null, inversePatch: loggedPartOf(metadata, values) }, reach);
+  }
+  const references = [...metadata.foreignKeyNames, ...metadata.foreignKeys.flatMap(({ properties }) => properties)];
+  const patches = updateOf(metadata, [...new Set(references)], values, stored);
+  return patches && last && toRecord(last, patches, reach);
 }
 
 function patchesOf(

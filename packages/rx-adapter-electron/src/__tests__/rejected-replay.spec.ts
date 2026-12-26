@@ -89,6 +89,26 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         ]);
       });
 
+      it.each(INSIDE)('子分支已经把它挪到还在的文件夹（%s）：上级被别人删掉，子分支上也留着', async table => {
+        const [gone, kept] = [
+          await mine.create('ReplayFolder', { title: 'K' }),
+          await mine.create('ReplayFolder', { title: 'G' })
+        ];
+        await mine.push();
+        await other.pull();
+        await other.remove('ReplayFolder', gone);
+        await other.push();
+        const row = await mine.create(table, { title: 'x', folderId: gone });
+        await mine.fork('work');
+        await mine.update(table, row, { folderId: kept, note: 'w' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${row} dependency`]);
+        await mine.pull();
+        expect(await mine.rows()).toEqual([`${kept} G - -`]);
+        await mine.switchTo('work');
+        expect(await mine.rows()).toEqual([`${kept} G - -`, `${row} x w ${kept}`].sort());
+      });
+
       it('两条子分支都改过这个新文件夹、都把远端已有的文件挪进去：互相切换，文件一直在', async () => {
         const [file, task] = [
           await mine.create('ReplayFile', { title: 'y' }),

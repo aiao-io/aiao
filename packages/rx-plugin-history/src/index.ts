@@ -60,7 +60,7 @@ export type { SyncHistoryBridge } from './sync-history-bridge.js';
 // 推送被拒之后要给没停在上面的分支补日志，得先算出切过去会看到什么：与切分支共用同一份折叠；
 // 一条分支看得到哪些变更、一行照它看是什么样，与合并共用。
 export { BranchReach } from './branch-reach.js';
-export { RowLog } from './row-log.js';
+export { RowLog, type LoggedRow } from './row-log.js';
 export { fold_switch_segments } from './switch-branch-actions.js';
 export type { SwitchSegment } from './switch-net-actions.js';
 

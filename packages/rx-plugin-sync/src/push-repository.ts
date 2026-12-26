@@ -1889,7 +1889,7 @@ async function prepareRejections(
 }
 
 /** 这一轮被拒的一行：日志切开推时可以被拒几次，远端的当前行只有一份，合在一起退 */
-interface RefusedRow extends Pick<RejectedRow, 'key' | 'remote' | 'isOrphan' | 'log' | 'refusedOn'> {
+interface RefusedRow extends Pick<RejectedRow, 'key' | 'remote' | 'isOrphanWith' | 'log' | 'refusedOn'> {
   readonly items: readonly RejectedPushEntry[];
   /** 没标记过被拒的变更，这一轮被拒的也在内 */
   readonly standing: readonly AiaoRxChange[];
@@ -1907,8 +1907,11 @@ async function refusedRowsOf(
   const refusedKeys = new Set(
     [...rowsByPlan.keys()].flatMap(({ rejectedEntries }) => rejectedEntries.map(item => rejectedRowKey(item.rejection)))
   );
-  const isOrphan = ({ rejection: { dependsOn } }: RejectedPushEntry): boolean =>
-    dependsOn !== undefined && 'entityId' in dependsOn && !refusedKeys.has(entityRefKey(dependsOn));
+  const isOrphanWith = ({ rejection: { entity, dependsOn } }: RejectedPushEntry): RejectedRow['isOrphanWith'] => {
+    if (!dependsOn || !('entityId' in dependsOn) || refusedKeys.has(entityRefKey(dependsOn))) return () => false;
+    const missing = rowKeyOf({ repository: repositoryKey(dependsOn), id: dependsOn.entityId });
+    return values => localRows.parentsOf(repositoryKey(entity), values).some(parent => rowKeyOf(parent) === missing);
+  };
   const rows = new Map<string, RefusedRow>();
   for (const [plan, remoteRows] of rowsByPlan) {
     const refs = plan.rejectedEntries.map(({ entry }) => rowRefOf(entry.key));
@@ -1924,7 +1927,7 @@ async function refusedRowsOf(
         standing: changes.filter(({ rejectedAt }) => rejectedAt == null),
         pending: pending.get(row) ?? [],
         remote: remoteRows.get(rejectedRowKey(last.rejection)),
-        isOrphan: isOrphan(last),
+        isOrphanWith: isOrphanWith(last),
         log: new RowLog(changes),
         refusedOn: branches.reachOf(items[0].entry.branchId)
       });

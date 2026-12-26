@@ -25,7 +25,8 @@ const after = (row: LoggedRow, change: AiaoRxChange): LoggedRow => {
   if (change.type === 'INSERT') {
     return { isPresent: true, created: change, values: { ...change.patch }, last: change };
   }
-  return { ...row, values: { ...row.values, ...change.patch }, last: change };
+  // 改得到，说明有这一行：日志里删掉过的，是拉取又带了回来，拉取不进日志
+  return { ...row, isPresent: true, values: { ...row.values, ...change.patch }, last: change };
 };
 
 /**
@@ -42,6 +43,11 @@ export class RowLog {
     this.#changes = changes;
   }
 
+  /** 一条分支看得到的，按变更号升序 */
+  changesOn(branch: Sight): readonly AiaoRxChange[] {
+    return this.#changes.filter(change => branch.sees(change));
+  }
+
   /**
    * 照一条分支看，这一行是什么样
    *
@@ -54,7 +60,7 @@ export class RowLog {
     const known = this.#seen.get(branch);
     if (known) return known;
     const isPulled = this.#changes[0]?.type !== 'INSERT';
-    const row = this.#changes.filter(change => branch.sees(change)).reduce(after, { isPresent: isPulled, values: {} });
+    const row = this.changesOn(branch).reduce(after, { isPresent: isPulled, values: {} });
     this.#seen.set(branch, row);
     return row;
   }
