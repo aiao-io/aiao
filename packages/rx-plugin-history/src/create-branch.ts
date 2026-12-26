@@ -211,7 +211,7 @@ export const create_branch = async (version: VersionManager, branchId: string, f
 };
 
 /**
- * 获取分支最新一笔可作为分叉点的变更记录；撤销了的、被远端拒绝的都不算
+ * 获取分支最新一笔可作为分叉点的变更记录
  *
  * @param changeRepository - 变更仓库。由调用方决定它属于哪个事务 ——
  * `create_branch` 传的是事务内的那一份，不能在这里自己去 `getLocalRepositories()`。
@@ -231,9 +231,11 @@ export const get_current_branch_last_change = async (
           currentBranchId ?
             { field: 'branchId', operator: '=', value: currentBranchId }
           : { field: 'branch.activated', operator: '=', value: true },
-          { field: 'revertChangeId', operator: '=', value: null },
-          // 被拒的那条永远没有远端 id，拿它当分叉点推不对；它也不参与重放，跳过它数据不变
-          { field: 'rejectedAt', operator: '=', value: null }
+          {
+            field: 'revertChangeId',
+            operator: '=',
+            value: null
+          }
         ]
       },
       orderBy: [{ field: 'id', sort: 'desc' }],

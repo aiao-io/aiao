@@ -6,8 +6,7 @@ import {
   getAiaoRxChangeKey,
   SwitchVersionActions
 } from '@aiao/rx';
-import { find_branch_path_to_root, find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
-import { type LineageSegment, read_rejected_lineage, type RejectedLineage } from './rejected-changes.js';
+import { find_switch_branch_step } from './find-switch-branch-step.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -157,8 +156,6 @@ export const branch_tip_point = async (
  * 要起点上的值，就反过来再算一次，取那一次的 `patch`。逆向段（撤回来源分支上的变更）折叠出的 `inversePatch`
  * 是起点上的值：撤销插入得到的删除带着删除前的整行，与 DELETE 事件「删除前的完整快照」的契约一致。
  *
- * 被远端拒绝的变更两个方向都跳过，后来的改动记下的被拒的值也不写回去，见 `rejected-changes.ts`。
- *
  * @internal
  */
 export const compute_branch_transition_actions = async (
@@ -216,33 +213,14 @@ export const compute_branch_transition_actions = async (
       }
     }
     const changes = await changeRepository.find(options);
-    const rejected = await rejected_lineage_of(changeRepository, lineage_segments(branches, branch, maxId), changes);
-    if (is_inverse_patch) inverse_patch_all(rejected.undoing(changes), actions);
-    else if (is_patch) patch_all(rejected.doing(changes), actions);
+    if (is_inverse_patch) {
+      inverse_patch_all(changes, actions);
+    } else if (is_patch) {
+      patch_all(changes, actions);
+    }
   }
   return actions;
 };
-
-/** 停在 `branch` 的 `changeId` 上时，数据由哪几段变更叠出来：自己这一段在前，往根走 */
-const lineage_segments = (branches: AiaoRxBranch[], branch: AiaoRxBranch, changeId: number): LineageSegment[] => {
-  const path = find_branch_path_to_root(branch, new Map(branches.map(candidate => [candidate.id, candidate])));
-  return path.map(({ id }, index) => ({
-    branchId: id,
-    upTo: index === 0 ? changeId : forkPointOf(path[index - 1])
-  }));
-};
-
-/** 这一段的变更碰过的行里，被拒的怎样影响重放；一条变更都没有时不查 */
-const rejected_lineage_of = (
-  changeRepository: BranchChangeReader,
-  lineage: readonly LineageSegment[],
-  changes: readonly AiaoRxChange[]
-): Promise<RejectedLineage> =>
-  read_rejected_lineage(
-    changeRepository,
-    changes.length === 0 ? [] : lineage,
-    new Set(changes.map(change => getAiaoRxChangeKey(change)))
-  );
 
 /**
  * 应用所有补丁
@@ -295,8 +273,6 @@ export const get_switch_version_actions = (
             patch: { ...change.patch! },
             inversePatch: null
           });
-          // 来源分支改过一行、而新建它的那条被拒，退回时只留下一条 updates：整行都在这里了，不能再盖上来
-          actions.updates.delete(changeKey);
           break;
         case 'UPDATE':
           {
@@ -374,8 +350,6 @@ export const get_switch_version_actions = (
             patch: { ...change.inversePatch! },
             inversePatch: null
           });
-          // 重建被改写成修改时（删除被拒，见 `rejected-changes.ts`）已经落了一条 updates：整行都在这里了，不留两份
-          actions.updates.delete(changeKey);
           break;
       }
     }
@@ -403,18 +377,16 @@ export interface BranchChangeReader {
 }
 
 /**
- * 读一条分支当前的 tip：它自己那些算数的变更里 id 最大的那条。撤销了的、被远端拒绝的都不算。
+ * 读一条分支当前的 tip：它自己那些未被回滚的变更里 id 最大的那条。
  *
  * @param changeRepository - 见 {@link BranchChangeReader}
  * @param branchId - 分支 id
- * @returns tip 变更行；该分支一条算数的自有变更都没有时为 `undefined`（调用方据此退回分叉点）
+ * @returns tip 变更行；该分支一条自有变更都没有时为 `undefined`（调用方据此退回分叉点）
  *
  * @remarks
  * 导出是给 `enable-migration.ts` 复用的：「一条分支现在停在哪」这一问必须全局只有一个
  * 答案（research.md R11）。迁移期另写一条同义查询，迟早会在「回滚标记算不算」
  * 或「排序列是哪一个」上与切换路径分叉，表现为迁移放行了一条 `switchBranch` 走不通的分支。
- *
- * 新分支的分叉点也取它：被拒的那条永远没有远端 id，拿它当分叉点，别的设备看到的就是一条从根上分出来的分支。
  *
  * @internal
  */
@@ -422,17 +394,16 @@ export const get_branch_max_change = async (
   changeRepository: BranchChangeReader,
   branchId: string
 ): Promise<AiaoRxChange | undefined> => {
-  const [last] = await changeRepository.find({
+  const changes = await changeRepository.find({
     where: {
       combinator: 'and',
       rules: [
         { field: 'branchId', operator: '=', value: branchId },
-        { field: 'revertChangeId', operator: '=', value: null },
-        { field: 'rejectedAt', operator: '=', value: null }
+        { field: 'revertChangeId', operator: '=', value: null }
       ]
     },
     orderBy: [{ field: 'id', sort: 'desc' }],
     limit: 1
   });
-  return last;
+  return changes[0];
 };

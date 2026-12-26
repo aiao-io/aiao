@@ -48,14 +48,13 @@ const branchRow = (id: string, parentId: string | null, fromChangeId: number | n
   return branch;
 };
 
-/** 一条变更行；`revertChangeId`、`rejectedAt` 显式写出来，替身的 `!=` 不把 `undefined` 当成 `null`。 */
+/** 一条变更行；`revertChangeId` 显式写出来，替身的 `!=` 不把 `undefined` 当成 `null`。 */
 const changeRow = (id: number, branchId: string, revertChangeId: number | null = null): AiaoRxChange => {
   const change = entityManager.instantiate(AiaoRxChange);
   change.id = id;
   change.branchId = branchId;
   change.type = 'UPDATE';
   change.revertChangeId = revertChangeId;
-  change.rejectedAt = null;
   return change;
 };
 
@@ -163,17 +162,6 @@ describe('readCommitForkPoint', () => {
   });
 });
 
-describe('recordCommitForkPoint：被拒的不当分叉点', () => {
-  it('末尾那条被拒了，记前一条', async () => {
-    seedLineage();
-    changeOf(7).rejectedAt = new Date(0);
-
-    await recordCommitForkPoint(probe.executor, entityManager, 'commit-1', 'feature');
-
-    expect(recordedOf('commit-1').changeId).toBe(4);
-  });
-});
-
 describe('isForkPointLineageRewritten', () => {
   const recordFeature = async (): Promise<CommitForkPoint> => {
     seedLineage();
@@ -222,52 +210,6 @@ describe('isForkPointLineageRewritten', () => {
     // feature 的 8 被重做、main 的 6 被重做：两条都晚于各自那一段的分叉点
     changeOf(8).revertChangeId = null;
     changeOf(6).revertChangeId = null;
-
-    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
-  });
-});
-
-describe('isForkPointLineageRewritten：提交之后被远端拒绝', () => {
-  const day = (date: number): Date => new Date(Date.UTC(2026, 5, date));
-
-  /** 布景里的变更写在 `changedOn` 那天，提交写在 `committedOn` 那天 */
-  const recordCommit = async (changedOn: number, committedOn: number): Promise<CommitForkPoint> => {
-    seedLineage();
-    for (const change of probe.rowsOf(AiaoRxChange) as AiaoRxChange[]) change.createdAt = day(changedOn);
-    const commit = entityManager.instantiate(Commit);
-    Object.assign(commit, { id: 'commit-1', createdAt: day(committedOn) });
-    probe.seed(Commit, [commit]);
-    await recordCommitForkPoint(probe.executor, entityManager, 'commit-1', 'feature');
-    return recordedOf('commit-1');
-  };
-
-  it.each([
-    ['分叉点那条', 7],
-    ['父分支那一段里的一条', 1]
-  ])('%s在提交之后被拒：改过', async (_which, changeId) => {
-    const forkPoint = await recordCommit(1, 2);
-    changeOf(changeId).rejectedAt = day(3);
-
-    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(true);
-  });
-
-  it('提交之前就被拒了：没改过', async () => {
-    const forkPoint = await recordCommit(1, 3);
-    changeOf(4).rejectedAt = day(2);
-
-    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
-  });
-
-  it('提交是导入的，写在被拒之前、导入在被拒之后：没改过', async () => {
-    const forkPoint = await recordCommit(3, 1);
-    changeOf(4).rejectedAt = day(2);
-
-    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
-  });
-
-  it('被拒的那条晚于分叉点：没改过', async () => {
-    const forkPoint = await recordCommit(1, 2);
-    changeOf(6).rejectedAt = day(3);
 
     await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
   });
