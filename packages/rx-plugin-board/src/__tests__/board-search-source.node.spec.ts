@@ -1,4 +1,4 @@
-import { AiaoRx, SyncType, type UUID } from '@aiao/rx';
+import { AiaoRx, PeerLeftEvent, SyncType, type UUID } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { createSearchHandle, type SearchHandle, type SearchResult } from '@aiao/rx-plugin-search';
 import { filter, firstValueFrom, take } from 'rxjs';
@@ -184,6 +184,19 @@ describe('BoardSearchSource 板级搜索源（US-538）', () => {
     const results = await settledResults(handle);
     // 迟到结果被丢弃：旧板命中不回填
     expect(results).toHaveLength(0);
+    handle.destroy();
+  });
+
+  it('别的标签页离开：重查一次，它最后几笔写入可能没来得及通知', async () => {
+    ctx.boardId = RELEASE_BOARD_ID;
+    const { upstream, calls } = stubUpstream([hit(mainTaskIds[0], 0)]);
+    const handle = new BoardSearchSource(rx, () => ctx, upstream, { debounceMs: 0 }).search('同步');
+    await settledResults(handle);
+    const before = calls();
+
+    rx.dispatchEvent(new PeerLeftEvent('other-tab'));
+
+    await expect.poll(calls).toBeGreaterThan(before);
     handle.destroy();
   });
 

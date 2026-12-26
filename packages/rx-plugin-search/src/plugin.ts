@@ -6,6 +6,7 @@ import {
   ENTITY_LOCAL_REMOVE_EVENT,
   ENTITY_LOCAL_UPDATE_EVENT,
   getEntityMetadata,
+  PEER_LEFT_EVENT,
   WorktreeTableSet,
   type EntityLocalCreatedEvent,
   type EntityLocalRemovedEvent,
@@ -826,6 +827,12 @@ export class AiaoRxPluginSearch extends AiaoRxPluginBase implements IAiaoRxPlugi
         return () => this.rx.removeEventListener(type as never, dispatch as never);
       }, `search:entityEvents:${type}`);
     }
+    // 别的标签页离开：它最后几笔写入可能没来得及转发，不知道是哪几张表，已注册的全部重查
+    scope.acquire(() => {
+      const reread = () => this.#refreshRegisteredHandles();
+      this.rx.addEventListener(PEER_LEFT_EVENT, reread);
+      return () => this.rx.removeEventListener(PEER_LEFT_EVENT, reread);
+    }, 'search:peerLeft');
   }
 
   /**

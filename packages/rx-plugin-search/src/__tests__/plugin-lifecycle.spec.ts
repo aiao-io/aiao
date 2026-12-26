@@ -13,6 +13,7 @@ import {
   ENTITY_LOCAL_REMOVE_EVENT,
   ENTITY_LOCAL_UPDATE_EVENT,
   EntityBase,
+  PEER_LEFT_EVENT,
   PropertyType,
   WorktreeTableSet,
   type AiaoRx,
@@ -373,7 +374,7 @@ describe('search plugin lifecycle', () => {
     await expect(plugin.ready).rejects.toThrow(/does not implement rawQuery/);
 
     await scope.dispose();
-    expect(fake.rx.removeEventListener).toHaveBeenCalledTimes(3);
+    expect(fake.rx.removeEventListener).toHaveBeenCalledTimes(4);
     expect(fake.listeners.get(ENTITY_LOCAL_CREATE_EVENT)).toHaveLength(0);
   });
 
@@ -396,7 +397,7 @@ describe('search plugin lifecycle', () => {
     expect(consoleError).not.toHaveBeenCalled();
     // 半途失败的插件自己不收尾：宿主握着清单，替它逆序退回去（`#discard_plugin_scope`）
     await scope.dispose();
-    expect(fake.rx.removeEventListener).toHaveBeenCalledTimes(3);
+    expect(fake.rx.removeEventListener).toHaveBeenCalledTimes(4);
     expect(fake.listeners.get(ENTITY_LOCAL_CREATE_EVENT)).toHaveLength(0);
     expect(() => plugin.search('later')).toThrow(failure);
     expect(() => plugin.searchCollection('Article', 'later')).toThrow(failure);
@@ -651,6 +652,24 @@ describe('search plugin lifecycle', () => {
     expect(fake.listeners.get(ENTITY_LOCAL_CREATE_EVENT)).toHaveLength(0);
   });
 
+  it('别的标签页离开：已注册的 handle 全部重查，它最后几笔写入可能没来得及通知', async () => {
+    const fake = buildFakeAiaoRx();
+    const search = vi.fn(async () => []);
+    createSearchEngine.mockReturnValueOnce({ search } as never);
+    const plugin = aiaoRxPluginSearch(fake.rx, { debounce: 0 }) as AiaoRxPluginSearch;
+    installScoped(plugin);
+    await plugin.ready;
+    const handle = plugin.search('hello');
+    await vi.waitFor(() => expect(search).toHaveBeenCalled());
+    await vi.waitFor(async () => expect(await firstValueFrom(handle.state$)).toBe('empty'));
+    const before = search.mock.calls.length;
+
+    for (const listener of fake.listeners.get(PEER_LEFT_EVENT) ?? []) (listener as () => void)();
+
+    await vi.waitFor(() => expect(search.mock.calls.length).toBeGreaterThan(before));
+    handle.destroy();
+  });
+
   // 拆卸一步到位：插件声明了 `lifecycle: 'scoped'`，宿主释放完作用域就收手，
   // 状态复位挂在作用域最先登记、因而最后执行的那条 `search:state` 条目上。
   it('releasing the scope unsubscribes entity events and rejects ready', async () => {
@@ -663,7 +682,7 @@ describe('search plugin lifecycle', () => {
 
     await scope.dispose();
 
-    expect(fake.rx.removeEventListener).toHaveBeenCalledTimes(3);
+    expect(fake.rx.removeEventListener).toHaveBeenCalledTimes(4);
     expect(fake.listeners.get(ENTITY_LOCAL_CREATE_EVENT)?.length ?? 0).toBe(0);
 
     // 已经 resolve 的那一格改不动，换一格 rejected 顶上：纪元没了，`search()` 一定抛，

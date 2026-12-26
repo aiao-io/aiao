@@ -2,6 +2,7 @@ import {
   ENTITY_LOCAL_CREATE_EVENT,
   ENTITY_LOCAL_REMOVE_EVENT,
   ENTITY_LOCAL_UPDATE_EVENT,
+  PEER_LEFT_EVENT,
   type AiaoRx,
   type UUID
 } from '@aiao/rx';
@@ -154,7 +155,7 @@ export class BoardSearchSource implements SearchSourceLike {
     return tasks.map(task => task.id);
   }
 
-  /** 任务 / 列的数据变更使本次请求失效并重查（事务内的事件在 COMMIT 后派发）。 */
+  /** 任务 / 列的数据变更、别的标签页离开，使本次请求失效并重查（事务内的事件在 COMMIT 后派发）。 */
   private subscribeBoardChanges(onChange: () => void): () => void {
     const listener = (event: {
       readonly type: string;
@@ -168,10 +169,13 @@ export class BoardSearchSource implements SearchSourceLike {
     this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, listener);
     this.rx.addEventListener(ENTITY_LOCAL_UPDATE_EVENT, listener);
     this.rx.addEventListener(ENTITY_LOCAL_REMOVE_EVENT, listener);
+    // 它最后几笔写入可能没来得及转发
+    this.rx.addEventListener(PEER_LEFT_EVENT, onChange);
     return () => {
       this.rx.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, listener);
       this.rx.removeEventListener(ENTITY_LOCAL_UPDATE_EVENT, listener);
       this.rx.removeEventListener(ENTITY_LOCAL_REMOVE_EVENT, listener);
+      this.rx.removeEventListener(PEER_LEFT_EVENT, onChange);
     };
   }
 }
