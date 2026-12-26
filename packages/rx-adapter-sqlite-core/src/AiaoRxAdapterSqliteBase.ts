@@ -130,9 +130,10 @@ import {
 import { check_entity_constraints_sqlite } from './table/check-entity-constraints.js';
 import { create_tables_sql } from './table/create_tables_sql.js';
 import { find_change_triggers } from './table/find-change-triggers.js';
+import { read_entity_columns } from './table/read-entity-columns.js';
 import { remove_all_triggers_sql } from './table/remove_trigger_sql.js';
 import { generate_table_set_trigger_sql, generate_table_trigger_sql } from './table/trigger_sql.js';
-import { ensure_entity_tables, upgrade_entity_tables } from './table/upgrade-entity-tables.js';
+import { upgrade_entity_tables } from './table/upgrade-entity-tables.js';
 import { SqliteTransactionExecutor } from './transaction/SqliteTransactionExecutor.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from './transaction_sqlite_result.js';
 import { applySwitchActions, execute_switch_actions } from './version/execute_switch_actions.js';
@@ -908,12 +909,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     }
     await this.#enqueue(() =>
       this.#run_transaction(
-        async (executor: SqliteTransactionExecutor) => {
-          const ensureSchema = (requested: EntityType[]) =>
-            ensure_entity_tables(this, executor, requested, EntityTypes);
-          await migrate(Object.assign(executor, { ensureSchema }));
-          await upgrade_entity_tables(this, executor, EntityTypes);
-        },
+        (executor: SqliteTransactionExecutor) => upgrade_entity_tables(this, executor, EntityTypes, migrate),
         false,
         'upgrade'
       )
@@ -925,10 +921,13 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    *
    * @remarks
    * 记日志的事务首尾本来就重挂触发器，但单条保存不开那种事务：迁移改完表之后只有单条保存的话，一直用着旧触发器。
+   *
+   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；收尾再调用一次时列已经齐全。
    */
   override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
     const executor = transaction as SqliteTransactionExecutor;
-    const isLogged = (EntityType: EntityType) => getEntityMetadata(EntityType).log !== false;
+    const logged = EntityTypes.map(EntityType => getEntityMetadata(EntityType)).filter(({ log }) => log !== false);
+    const tables = await read_entity_columns(executor, WorktreeTableSet.MAIN, logged);
     const outdated = await find_change_triggers(
       executor,
       EntityTypes.map(EntityType => get_table_name_by_entity_type(EntityType, WorktreeTableSet.MAIN))
@@ -936,10 +935,11 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     const branchId = await readActiveBranchIdOrMain(executor);
     const statements = [
       ...outdated.map(trigger => `DROP TRIGGER ${quote_sql_identifier(trigger)};`),
-      ...EntityTypes.filter(isLogged).map(EntityType =>
-        generate_table_trigger_sql(getEntityMetadata(EntityType), {
+      ...logged.map((metadata, index) =>
+        generate_table_trigger_sql(metadata, {
           branchId,
           tableSet: WorktreeTableSet.MAIN,
+          missingColumns: tables[index]?.missing,
           resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
         })
       )
@@ -1268,11 +1268,14 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           const migrationBranchId = await readActiveBranchIdOrMain(client);
           const removeTriggersSql = remove_all_triggers_sql(this, WorktreeTableSet.MAIN);
           if (removeTriggersSql) await client.execute(removeTriggersSql);
-          for (const metadata of existingLoggedMetadata) {
+          // 业务表这时还没升级：新版本才声明的列不写进触发器，否则应用迁移一写这张表就报没有这一列
+          const tables = await read_entity_columns(client, WorktreeTableSet.MAIN, existingLoggedMetadata);
+          for (const [index, metadata] of existingLoggedMetadata.entries()) {
             await client.execute(
               generate_table_trigger_sql(metadata, {
                 branchId: migrationBranchId,
                 tableSet: WorktreeTableSet.MAIN,
+                missingColumns: tables[index]?.missing,
                 resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
               })
             );

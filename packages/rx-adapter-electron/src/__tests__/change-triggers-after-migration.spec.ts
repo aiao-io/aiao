@@ -30,6 +30,7 @@ import {
   type QueryCacheEntityMetadata,
   type RemoteChange,
   type RemoteMergeResult,
+  RX_SYSTEM_SCHEMA_WATERMARK,
   type SwitchVersionActions,
   SyncType,
   type TransactionExecutor
@@ -51,8 +52,10 @@ const TITLE = { name: 'title', type: PropertyType.string } as const;
 @Entity({ ...NOTE, properties: [TITLE] })
 class NoteBefore extends EntityBase {}
 
+const LEVEL = { name: 'level', type: PropertyType.string } as const;
+
 /** 这一版：多了 `level` */
-@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string, nullable: true }] })
+@Entity({ ...NOTE, properties: [TITLE, { ...LEVEL, nullable: true }] })
 class NoteAfter extends EntityBase {}
 
 /** 这一版：多了必填、带默认值的 `state` */
@@ -98,11 +101,11 @@ const BACKFILLS: readonly (readonly [string, EntityType, Migrate])[] = [
     ]
   ],
   [
-    '补列再回填',
+    '用 addColumn 补列再回填',
     NoteBefore,
     Note => [
       migration('0001-backfill', async executor => {
-        await executor.ensureSchema([Note]);
+        await executor.addColumn(Note, LEVEL);
         await executor.query(`UPDATE ${executor.tableRef(Note)} ${BACKFILL_LEVEL}`);
       })
     ]
@@ -463,7 +466,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ]);
     });
 
-    it('迁移里 ensureSchema 之后回填：只记在当前分支上，别的分支仍是空的', async () => {
+    it('迁移里 addColumn 之后回填：只记在当前分支上，别的分支仍是空的', async () => {
       const dbName = await previousVersion();
       const before = await open(dbName, NoteBefore);
       await before.rx.versionManager.createBranch('feature');
@@ -472,7 +475,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const library = await open(dbName, NoteAfter, {
         migrate: Note => [
           migration('0001-backfill-level', async (executor: MigrationExecutor) => {
-            await executor.ensureSchema([Note]);
+            await executor.addColumn(Note, LEVEL);
             await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'low'`);
           })
         ]
@@ -493,13 +496,35 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ]);
     });
 
-    it('迁移里先 ensureSchema 再回填：回填进日志，也推得出去', async () => {
+    it('系统表也要一起升级的旧库：迁移写一张正要加列的表，写得进去，也进日志', async () => {
+      const dbName = await previousVersion();
+      const before = await open(dbName, NoteBefore);
+      // 0.0.29 及更早的库没有现在的水位，打开时先按最新的实体重建触发器，再跑应用迁移
+      await before.unlogged(executor =>
+        executor.query(
+          `DELETE FROM ${executor.tableRef(AiaoRxMigration)} WHERE "name" = '${RX_SYSTEM_SCHEMA_WATERMARK}'`
+        )
+      );
+      await close(before);
+
+      const library = await open(dbName, NoteAfter, {
+        migrate: Note => [
+          migration('0001-trim-titles', executor =>
+            executor.query(`UPDATE ${executor.tableRef(Note)} SET "title" = '改过'`)
+          )
+        ]
+      });
+
+      expect((await library.changes('title')).at(-1)).toMatchObject({ type: 'UPDATE', patch: { title: '改过' } });
+    });
+
+    it('迁移里先 addColumn 再回填：回填进日志，也推得出去', async () => {
       const pushed: Row[] = [];
       const dbName = await previousVersion({ pushed });
       pushed.length = 0;
       const migrate: Migrate = Note => [
         migration('0001-backfill-level', async (executor: MigrationExecutor) => {
-          await executor.ensureSchema([Note]);
+          await executor.addColumn(Note, LEVEL);
           await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'low'`);
         })
       ];

@@ -89,13 +89,14 @@ export const isLocalAdapter = (adapterName: AiaoRxAdapterName, options: AiaoRxOp
  * 只有在接入方自己配了 migrations 时才会走到它；`0004-working-tree-commits` 之后**每一次**
  * 在既有库上的 `connect()` 都必经此路。判定摆在本地分支入口、而不是分首装/既有两条路，
  * 是因为缺了它的适配器对任何一个库都只能撑到第二次启动——首装当场报错远好过在用户
- * 第二次打开应用时抛一条读不出主语的 `TypeError`。
+ * 第二次打开应用时抛一条读不出主语的 `TypeError`。`upgradeEntityTables` 同理：实体或迁移一有变化就要调它。
  */
 const LOCAL_BOOTSTRAP_MEMBERS = [
   'migrateSystemSchema',
   'completeBootstrap',
   'createTables',
-  'bootstrapTransaction'
+  'bootstrapTransaction',
+  'upgradeEntityTables'
 ] as const;
 
 /**

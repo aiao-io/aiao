@@ -197,6 +197,19 @@ const column_declaration = (
   return declaration;
 };
 
+/** 加一个可空列：没有默认值，带列类型自带的取值检查；不带分号。 */
+export const add_nullable_property_sql = (
+  metadata: EntityMetadata,
+  property: EntityPropertyMetadata,
+  tableSet: WorktreeTableSet
+): string => {
+  const check = property_check_sql({ ...property, nullable: true } as EntityPropertyMetadata);
+  return (
+    `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN ` +
+    `${quote_sql_identifier(property.columnName)} ${aiaoRxColumnTypeToSqliteType(property)}${check ? ` ${check}` : ''}`
+  );
+};
+
 /**
  * 把一列补成可空列的语句：没有默认值，取值检查、外键引用与唯一索引和新建的表一样。
  *
@@ -212,17 +225,15 @@ export const add_nullable_column_statements = (
   columnName: string,
   tableSet: WorktreeTableSet
 ): string[] => {
-  const alter = `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN`;
   const declaration = column_declaration(metadata, columnName);
   const index = column_unique_index_sql(metadata, declaration, tableSet)?.replace(/;$/, '');
   const withUniqueIndex = (sql: string): string[] => (index ? [sql, index] : [sql]);
-  if ('kind' in declaration) {
-    const { type, references } = relation_target_sql(adapter, metadata, declaration, tableSet);
-    return withUniqueIndex(`${alter} ${quote_sql_identifier(columnName)} ${type}${references}`);
-  }
-  const check = property_check_sql({ ...declaration, nullable: true } as EntityPropertyMetadata);
-  const definition = `${quote_sql_identifier(columnName)} ${aiaoRxColumnTypeToSqliteType(declaration)}`;
-  return withUniqueIndex(`${alter} ${definition}${check ? ` ${check}` : ''}`);
+  if (!('kind' in declaration)) return withUniqueIndex(add_nullable_property_sql(metadata, declaration, tableSet));
+  const { type, references } = relation_target_sql(adapter, metadata, declaration, tableSet);
+  const tableName = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
+  return withUniqueIndex(
+    `ALTER TABLE ${tableName} ADD COLUMN ${quote_sql_identifier(columnName)} ${type}${references}`
+  );
 };
 
 /** 实体声明的一个普通索引（含组合索引）。 */
@@ -249,7 +260,7 @@ const entity_index_sql = (
  * @param metadata - 实体元数据
  * @param columnName - 声明里的列名；必须是能自动补的（核心的 `columnDriftReason` 说了算）
  * @param tableSet - 补在哪一套业务表上
- * @returns 一条语句，带分号；索引另见 {@link added_column_index_sql}
+ * @returns 一条语句，带分号；索引另见 {@link new_column_index_sql}
  */
 export const add_column_sql = (
   adapter: AiaoRxAdapterSqliteBase,
@@ -265,28 +276,39 @@ export const add_column_sql = (
 };
 
 /**
- * 补完列之后要建的索引：新列自己的唯一索引，以及用到新列的普通索引。
+ * 有了新列之后要建的索引：新列自己的唯一索引，以及用到新列的普通索引。
  *
  * @param metadata - 实体元数据
- * @param columns - 刚补上的列
+ * @param added - 平台刚补上的列
+ * @param migrated - 应用迁移这一次补上的列；迁移可能照报错给的语句建过它的唯一索引，先删再建
  * @param tableSet - 建在哪一套业务表上
  *
  * @remarks
- * 同名的旧索引先删掉：新列刚补上，库里同名的那个一定是不含新列的旧定义。
+ * 普通索引同名的先删掉：库里那个可能是不含新列的旧定义。平台刚补上的列不会有自己的唯一索引，
+ * 名字被占就是别的列在用（字段改过名），让它报错，不替应用删。
  */
-export const added_column_index_sql = (
+export const new_column_index_sql = (
   metadata: EntityMetadata,
-  columns: readonly string[],
+  added: readonly string[],
+  migrated: readonly string[],
   tableSet: WorktreeTableSet
-): string[] => [
-  ...columns
-    .map(column => column_unique_index_sql(metadata, column_declaration(metadata, column), tableSet))
-    .filter(sql => sql !== undefined),
-  ...plainIndexesUsing(metadata, columns).flatMap(index => [
-    `DROP INDEX IF EXISTS ${quote_sql_identifier(get_entity_index_name(metadata, index.name, tableSet))};`,
-    entity_index_sql(metadata, index, tableSet)
-  ])
-];
+): string[] => {
+  const unique_index_sql = (columns: readonly string[]): string[] =>
+    columns
+      .map(column => column_unique_index_sql(metadata, column_declaration(metadata, column), tableSet))
+      .filter(sql => sql !== undefined);
+  const drop_index_sql = (name: string): string => `DROP INDEX IF EXISTS ${quote_sql_identifier(name)};`;
+  return [
+    ...migrated.map(column =>
+      drop_index_sql(getTableColumnIndexName(metadata, column_declaration(metadata, column), tableSet))
+    ),
+    ...unique_index_sql([...added, ...migrated]),
+    ...plainIndexesUsing(metadata, [...added, ...migrated]).flatMap(index => [
+      drop_index_sql(get_entity_index_name(metadata, index.name, tableSet)),
+      entity_index_sql(metadata, index, tableSet)
+    ])
+  ];
+};
 
 /**
  * 创建表的列的 SQL（包含外键约束）

@@ -16,7 +16,7 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../../AiaoRxAdapterPGlite.js';
-import { addColumnStatements } from '../../table/create_table_sql.js';
+import { addColumnStatements, newColumnIndexStatements } from '../../table/create_table_sql.js';
 
 @Entity({ name: 'AcParent', properties: [{ name: 'title', type: PropertyType.string }] })
 class AcParent extends EntityBase {}
@@ -57,6 +57,7 @@ const metadata = transitionMetadata({
     { name: 'pinned', type: PropertyType.boolean, default: true },
     { name: 'kind', type: PropertyType.enum, enum: ['memo', 'task'], default: 'memo' },
     { name: 'secret', type: PropertyType.json, encrypted: true, nullable: true },
+    { name: 'grade', type: PropertyType.enum, enum: ['a', 'b'], encrypted: true, nullable: true },
     { name: 'dueAt', columnName: 'due_at', type: PropertyType.date, nullable: true },
     { name: 'slug', type: PropertyType.string, nullable: true, unique: true }
   ],
@@ -67,6 +68,8 @@ const metadata = transitionMetadata({
 });
 
 const add = (...columns: string[]) => addColumnStatements(adapter, metadata, columns, WorktreeTableSet.MAIN);
+const indexes = (added: string[], migrated: string[] = []) =>
+  newColumnIndexStatements(adapter, metadata, added, migrated, WorktreeTableSet.MAIN);
 const ALTER = 'ALTER TABLE "test"."ac_types" ADD COLUMN';
 
 describe('addColumnStatements', () => {
@@ -75,20 +78,20 @@ describe('addColumnStatements', () => {
   });
 
   it('常量默认值与非空、取值检查一起带上', () => {
-    const { columns, constraints } = add('pinned', 'kind');
+    const { columns, foreignKeys } = add('pinned', 'kind');
 
     expect(columns[0]).toMatch(/"pinned" boolean .*DEFAULT true/);
     expect(columns[0]).toContain('NOT NULL');
     expect(columns[1]).toContain('NOT NULL');
     expect(columns[1]).toContain("DEFAULT 'memo'");
     expect(columns[1]).toMatch(/CHECK .*'memo'.*'task'/);
-    expect(constraints).toEqual([]);
+    expect(foreignKeys).toEqual([]);
   });
 
-  it('可空的加密字段：没有默认值，也没有取值检查', () => {
-    const [column] = add('secret').columns;
+  it.each(['secret', 'grade'])('可空的加密字段 %s：没有默认值，也没有取值检查', name => {
+    const [column] = add(name).columns;
 
-    expect(column).toContain(`${ALTER} "secret" `);
+    expect(column).toContain(`${ALTER} "${name}" `);
     expect(column).not.toMatch(/CHECK|DEFAULT/);
   });
 
@@ -97,23 +100,8 @@ describe('addColumnStatements', () => {
     expect(() => add('dueAt')).toThrow('没有声明列 dueAt');
   });
 
-  it('唯一字段建唯一索引；用到新列的普通索引先删同名的旧索引再建', () => {
-    expect(add('slug').constraints).toEqual([
-      'CREATE UNIQUE INDEX "idx_test_ac_types_slug" on "test"."ac_types" ("slug" bpchar_ops);',
-      'DROP INDEX IF EXISTS "test"."idx_ac_types_by_body";',
-      'CREATE INDEX "idx_ac_types_by_body" ON "test"."ac_types"("body", "slug");'
-    ]);
-  });
-
-  it('索引写的是属性名，按物理列名也找得到', () => {
-    expect(add('due_at').constraints).toEqual([
-      'DROP INDEX IF EXISTS "test"."idx_ac_types_by_due";',
-      'CREATE UNIQUE INDEX "idx_ac_types_by_due" ON "test"."ac_types"("due_at");'
-    ]);
-  });
-
-  it('可空关系：外键约束与列分开，一对一另带唯一索引', () => {
-    const { columns, constraints } = addColumnStatements(
+  it('可空关系：外键约束、列与一对一的唯一索引分开', () => {
+    const { columns, foreignKeys } = addColumnStatements(
       adapter,
       getEntityMetadata(AcChild),
       ['parentId', 'cardId'],
@@ -124,10 +112,36 @@ describe('addColumnStatements', () => {
       expect.stringContaining('ADD COLUMN "parentId" '),
       expect.stringContaining('ADD COLUMN "cardId" ')
     ]);
-    expect(constraints).toEqual([
+    expect(foreignKeys).toEqual([
       expect.stringMatching(/FOREIGN KEY \("parentId"\) REFERENCES "public"\."AcParent"\("id"\) ON DELETE CASCADE/),
-      expect.stringMatching(/FOREIGN KEY \("cardId"\) REFERENCES "public"\."AcParent"/),
-      expect.stringMatching(/^CREATE UNIQUE INDEX .*\("cardId"\);$/)
+      expect.stringMatching(/FOREIGN KEY \("cardId"\) REFERENCES "public"\."AcParent"/)
+    ]);
+    expect(
+      newColumnIndexStatements(adapter, getEntityMetadata(AcChild), ['cardId'], [], WorktreeTableSet.MAIN)
+    ).toEqual([expect.stringMatching(/^CREATE UNIQUE INDEX .*\("cardId"\);$/)]);
+  });
+});
+
+describe('newColumnIndexStatements', () => {
+  it('唯一字段建唯一索引；用到新列的普通索引先删同名的旧索引再建', () => {
+    expect(indexes(['slug'])).toEqual([
+      'CREATE UNIQUE INDEX "idx_test_ac_types_slug" on "test"."ac_types" ("slug" bpchar_ops);',
+      'DROP INDEX IF EXISTS "test"."idx_ac_types_by_body";',
+      'CREATE INDEX "idx_ac_types_by_body" ON "test"."ac_types"("body", "slug");'
+    ]);
+  });
+
+  it('索引写的是属性名，按物理列名也找得到', () => {
+    expect(indexes(['due_at'])).toEqual([
+      'DROP INDEX IF EXISTS "test"."idx_ac_types_by_due";',
+      'CREATE UNIQUE INDEX "idx_ac_types_by_due" ON "test"."ac_types"("due_at");'
+    ]);
+  });
+
+  it('迁移补上的列：迁移可能自己建过唯一索引，先删再建', () => {
+    expect(indexes([], ['slug']).slice(0, 2)).toEqual([
+      'DROP INDEX IF EXISTS "test"."idx_test_ac_types_slug";',
+      'CREATE UNIQUE INDEX "idx_test_ac_types_slug" on "test"."ac_types" ("slug" bpchar_ops);'
     ]);
   });
 });

@@ -98,6 +98,7 @@ function createExecutorProbe(
       return entities;
     });
   const executor: MigrationExecutor = {
+    addColumn: () => Promise.reject(new Error('系统迁移不能用 addColumn')),
     ensureSchema: () => Promise.reject(new Error('系统迁移不能用 ensureSchema')),
     id: 'probe-executor',
     state: 'active',

@@ -7,6 +7,7 @@
 import { isFunction } from '@aiao/utils';
 import {
   type AiaoRxColumnDrift,
+  type AiaoRxColumnDriftColumn,
   AiaoRxColumnDriftError,
   type AiaoRxColumnDriftReason,
   AiaoRxError
@@ -21,6 +22,7 @@ import type { EntityIndexMetadata, EntityMetadata } from '../entity/metadata.int
 import type { EntityPropertyMetadata } from '../entity/property-types.interface.js';
 import type { EntityRelationMetadata } from '../entity/relation-types.interface.js';
 import { getEntityMetadata } from '../rx-utils.js';
+import type { MigrationColumn } from '../transaction/transaction-executor.interface.js';
 
 /** 实体声明的全部物理列名：属性在前、外键在后，与建表的列序一致；不含 `gc_` 生成列。 */
 export const declaredColumnNames = (metadata: EntityMetadata): string[] => [
@@ -53,10 +55,29 @@ export const inheritedColumnNames = (metadata: EntityMetadata): readonly string[
 /** 外键列落在本表上的关系。 */
 type ForeignKeyRelation = Extract<EntityRelationMetadata, { kind: RelationKind.ONE_TO_ONE | RelationKind.MANY_TO_ONE }>;
 
+/**
+ * 旧行在这一列上全是同一个值（默认值或空），它参与的唯一索引会不会因此撞上。
+ *
+ * 组合索引也算：撞不撞要看别的列存了什么，那是数据的事，同一个应用不该在有的设备上打得开、有的打不开。
+ */
+const uniqueIndexReason = (
+  metadata: EntityMetadata,
+  column: string,
+  filled: boolean
+): AiaoRxColumnDriftReason | undefined => {
+  const unique = plainIndexesUsing(metadata, [column]).filter(index => index.unique);
+  if (filled && unique.length > 0) return 'unique-default';
+  return unique.some(({ normalized }) => normalized) ? 'unique-normalized' : undefined;
+};
+
 const relationReason = (relation: ForeignKeyRelation): AiaoRxColumnDriftReason | undefined => {
   if (!relation.nullable) return 'required';
   return 'default' in relation && relation.default !== undefined ? 'relation-default' : undefined;
 };
+
+/** 补出来的列，旧行得到的是不是常量默认值；加密、函数与二进制的默认值写不进建表语句，旧行是空。 */
+const fillsExistingRows = ({ encrypted, default: value, type }: EntityPropertyMetadata): boolean =>
+  encrypted !== true && value !== undefined && value !== null && !isFunction(value) && type !== PropertyType.binary;
 
 const propertyReason = (property: EntityPropertyMetadata): AiaoRxColumnDriftReason | undefined => {
   if ('primary' in property && property.primary) return 'primary-key';
@@ -65,9 +86,7 @@ const propertyReason = (property: EntityPropertyMetadata): AiaoRxColumnDriftReas
   const value: unknown = property.default;
   if (value === 'CURRENT_TIMESTAMP' || value === 'now()') return 'current-time-default';
   if (value === undefined || value === null) return property.nullable ? undefined : 'required';
-  if (isFunction(value) || property.type === PropertyType.binary) {
-    return property.nullable ? undefined : 'function-default';
-  }
+  if (!fillsExistingRows(property)) return property.nullable ? undefined : 'function-default';
   return property.unique ? 'unique-default' : undefined;
 };
 
@@ -84,10 +103,12 @@ export const columnDriftReason = (metadata: EntityMetadata, column: string): Aia
   const composite = (metadata.foreignKeys ?? []).flatMap(({ properties }) => properties);
   if (composite.some(name => getEntityColumnName(metadata, name) === column)) return 'composite-foreign-key';
   const relation = Array.from(metadata.foreignKeyRelationMap.values()).find(({ columnName }) => columnName === column);
-  if (relation) return relationReason(relation as ForeignKeyRelation);
+  if (relation) {
+    return relationReason(relation as ForeignKeyRelation) ?? uniqueIndexReason(metadata, column, false);
+  }
   const property = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column);
   if (!property) throw new AiaoRxError(`实体 ${metadata.namespace}/${metadata.name} 没有声明列 ${column}`);
-  return propertyReason(property);
+  return propertyReason(property) ?? uniqueIndexReason(metadata, column, fillsExistingRows(property));
 };
 
 /**
@@ -106,11 +127,33 @@ export const plainIndexesUsing = (metadata: EntityMetadata, columns: readonly st
     return fields.some(field => columns.includes(getEntityColumnName(metadata, field) ?? field));
   });
 
+/**
+ * 把迁移里写明的一列写成属性声明，适配器据此按建表的同一套规则生成列类型与取值检查。
+ *
+ * @param metadata - 这一列所在的实体
+ * @param column - 迁移里的列定义
+ * @param foreignKeyStatements - 这一列是外键时，补它要执行的语句；写进报错
+ * @throws {@link AiaoRxError} 实体把这一列声明成关系的外键：定义里没有引用谁，补出来就少了外键约束
+ */
+export const migrationColumnProperty = (
+  metadata: EntityMetadata,
+  column: MigrationColumn,
+  foreignKeyStatements: () => readonly string[]
+): EntityPropertyMetadata => {
+  if (metadata.foreignKeyColumnNames.includes(column.name)) {
+    throw new AiaoRxError(
+      `addColumn 补不了外键列 ${metadata.namespace}/${metadata.name}.${column.name}，` +
+        `改用 executor.query 依次执行：\n${foreignKeyStatements().join('\n')}`
+    );
+  }
+  return { ...column, columnName: column.name, nullable: true } as EntityPropertyMetadata;
+};
+
 const entityKey = (namespace: string, name: string): string => `${namespace}/${name}`;
 
 /** `ensureSchema` 要看的实体。 */
 export interface SchemaEntities {
-  /** 迁移点名的实体，补列也补表 */
+  /** 迁移点名的实体：表还没建的建表，都按表里现有的列重建变更触发器 */
   readonly requested: readonly EntityType[];
   /** 它们的外键与中间表一路引用到的其余实体，只在表还没建时建 */
   readonly referenced: readonly EntityType[];
@@ -168,13 +211,50 @@ export interface EntityTableColumns {
   readonly extra: readonly string[];
 }
 
+/**
+ * 应用迁移这一次补上的列：迁移之前缺、现在有了，不管是用 `addColumn`、手写 `ALTER TABLE` 还是改名得来的。
+ *
+ * @param before - 迁移之前的现状；那时表还没建（或还叫别的名字）就是 `undefined`
+ * @param after - 迁移之后的现状
+ *
+ * @remarks
+ * 迁移只管加列，声明里要求的索引由平台在收尾时补建。以前的升级就补上的列不在内：那时没建的唯一索引，
+ * 旧数据可能早就不满足了。
+ */
+export const migratedColumns = (before: EntityTableColumns | undefined, after: EntityTableColumns): string[] =>
+  (before?.missing ?? []).filter(column => !after.missing.includes(column));
+
 /** 两种语句的写法，由适配器给出。 */
 export interface ColumnDriftStatements {
   /** 把缺的列补成可空列 */
   readonly add: (metadata: EntityMetadata, column: string) => readonly string[];
-  /** 删掉多出来的列 */
-  readonly drop: (metadata: EntityMetadata, column: string) => readonly string[];
+  /** 删掉多出来的列；这个库删不掉它就给空数组。只在一定会抛错时调用 */
+  readonly drop: (metadata: EntityMetadata, column: string) => Promise<readonly string[]>;
 }
+
+const missingColumn = (
+  metadata: EntityMetadata,
+  column: string,
+  statements: ColumnDriftStatements
+): AiaoRxColumnDriftColumn => {
+  const reason = columnDriftReason(metadata, column);
+  return { column, ...(reason && { reason }), statements: statements.add(metadata, column) };
+};
+
+const describeDrift = async (
+  { metadata, missing, extra }: EntityTableColumns,
+  statements: ColumnDriftStatements
+): Promise<AiaoRxColumnDrift> => {
+  const undeclared: AiaoRxColumnDriftColumn[] = [];
+  for (const column of extra) undeclared.push({ column, statements: await statements.drop(metadata, column) });
+  return {
+    entity: metadata.name,
+    namespace: metadata.namespace,
+    tableName: metadata.tableName,
+    missing: missing.map(column => missingColumn(metadata, column, statements)),
+    extra: undeclared
+  };
+};
 
 /**
  * 有平台处理不了的列就抛错，一次列全；缺的列都能自动补时不抛。
@@ -183,20 +263,16 @@ export interface ColumnDriftStatements {
  * @param statements - 本方言的语句写法
  * @throws {@link AiaoRxColumnDriftError} 至少有一列缺着又不能自动补，或者多出来又会拒绝新增
  */
-export const assertEntityColumns = (tables: readonly EntityTableColumns[], statements: ColumnDriftStatements): void => {
-  const drifts = tables
-    .filter(({ missing, extra }) => missing.length > 0 || extra.length > 0)
-    .map(({ metadata, missing, extra }): AiaoRxColumnDrift => ({
-      entity: metadata.name,
-      namespace: metadata.namespace,
-      tableName: metadata.tableName,
-      missing: missing.map(column => {
-        const reason = columnDriftReason(metadata, column);
-        return { column, ...(reason && { reason }), statements: statements.add(metadata, column) };
-      }),
-      extra: extra.map(column => ({ column, statements: statements.drop(metadata, column) }))
-    }));
-  const isBlocked = ({ missing, extra }: AiaoRxColumnDrift) =>
-    extra.length > 0 || missing.some(({ reason }) => reason !== undefined);
-  if (drifts.some(isBlocked)) throw new AiaoRxColumnDriftError(drifts);
+export const assertEntityColumns = async (
+  tables: readonly EntityTableColumns[],
+  statements: ColumnDriftStatements
+): Promise<void> => {
+  const isBlocked = ({ metadata, missing, extra }: EntityTableColumns) =>
+    extra.length > 0 || missing.some(column => columnDriftReason(metadata, column) !== undefined);
+  if (!tables.some(isBlocked)) return;
+  const drifts: AiaoRxColumnDrift[] = [];
+  for (const table of tables) {
+    if (table.missing.length > 0 || table.extra.length > 0) drifts.push(await describeDrift(table, statements));
+  }
+  throw new AiaoRxColumnDriftError(drifts);
 };

@@ -1,8 +1,11 @@
 /**
- * @fileoverview 迁移的执行器（US-045）：`ensureSchema` 只在打开旧库、跑应用迁移时可用，别处调用当场报错。
+ * @fileoverview 迁移的执行器（US-045）：`addColumn`、`ensureSchema` 只在打开旧库、跑应用迁移时可用，别处调用当场报错。
  */
 import { describe, expect, it, vi } from 'vitest';
+import { EntityBase } from '../../entity/entity-base.js';
 import type { EntityManager } from '../../entity/entity-manager.js';
+import type { EntityType } from '../../entity/entity.interface.js';
+import { PropertyType } from '../../entity/metadata-options.interface.js';
 import { AiaoRxAdapterLocalBase } from '../../rx-adapter.js';
 import type { MigrationType } from '../../rx.interface.js';
 import { runMigrations } from '../../system/migration-runner.js';
@@ -22,8 +25,16 @@ const adapterOf = (executor: TransactionExecutor) =>
 
 const entityManager = { instantiate: () => ({}) } as unknown as EntityManager;
 
+const SCHEMA_CHANGES: [string, (executor: MigrationExecutor) => Promise<unknown>][] = [
+  [
+    'addColumn',
+    executor => executor.addColumn(EntityBase as unknown as EntityType, { name: 'level', type: PropertyType.string })
+  ],
+  ['ensureSchema', executor => executor.ensureSchema([])]
+];
+
 describe('迁移的执行器（US-045）', () => {
-  it('没有覆写 upgradeEntityTables 的适配器：迁移照跑，调 ensureSchema 报不支持', async () => {
+  it.each(SCHEMA_CHANGES)('没有覆写 upgradeEntityTables 的适配器：迁移照跑，调 %s 报用不了', async (method, change) => {
     const executor = executorOf();
     const adapter = adapterOf(executor);
     const upgrade = (migrate: (executor: MigrationExecutor) => Promise<void>) =>
@@ -31,23 +42,25 @@ describe('迁移的执行器（US-045）', () => {
     const received: TransactionExecutor[] = [];
 
     await upgrade(async given => void received.push(given));
-    await expect(upgrade(given => given.ensureSchema([]))).rejects.toThrow('不支持 ensureSchema');
+    await expect(upgrade(async given => void (await change(given)))).rejects.toThrow(
+      `${method} 在这个本地适配器上用不了`
+    );
 
     // 同一个对象：按对象标识判断「是不是在本事务内」的代码不受影响
     expect(received).toEqual([executor]);
     expect(received[0]).toBe(executor);
   });
 
-  it('系统迁移里没有 ensureSchema', async () => {
+  it.each(SCHEMA_CHANGES)('系统迁移里用不了 %s', async (method, change) => {
     const migration: MigrationType = {
       name: '__system__',
-      up: executor => executor.ensureSchema([]),
+      up: async executor => void (await change(executor)),
       down: async () => undefined
     };
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(runMigrations([migration], adapterOf(executorOf()), entityManager)).rejects.toThrow(
-      'ensureSchema 只能在应用的 migrations 里用'
+      `${method} 只能在应用的 migrations 里用`
     );
 
     logged.mockRestore();

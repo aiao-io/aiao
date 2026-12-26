@@ -37,7 +37,8 @@ export interface MigrationType {
    *
    * 形参可以省略（TS 允许形参更少的实现），不写数据的迁移无需关心它。
    *
-   * 要给新字段回填、给新实体写数据时，先调 {@link MigrationExecutor.ensureSchema} 把列和表补上。
+   * 要给新字段回填，先调 {@link MigrationExecutor.addColumn} 补上这一列；要给新实体写数据，先调
+   * {@link MigrationExecutor.ensureSchema} 建表。
    */
   up(executor: MigrationExecutor): Promise<void>;
   /**

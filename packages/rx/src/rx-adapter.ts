@@ -17,7 +17,7 @@ import { AiaoRxChange } from './system/change.js';
 import type { AiaoRxIdentity } from './system/identity-binding.js';
 import { IAiaoRxChange, RemoteChange } from './system/system.interface.js';
 import type { WorktreeTableSet, WorktreeTableSetSeed } from './system/worktree-table-set.js';
-import { withoutEnsureSchema } from './transaction/migration-executor.js';
+import { withoutSchemaChanges } from './transaction/migration-executor.js';
 import type { MigrationExecutor, TransactionExecutor } from './transaction/transaction-executor.interface.js';
 import type {
   WorktreeSnapshotCursor,
@@ -851,7 +851,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * 打开旧库时，把业务表升级到实体现在的结构；`AiaoRx.connect()` 在完整引导里调用一次，引导指纹命中时不调用。
    *
    * @param EntityTypes - 全部业务实体；系统表由系统迁移负责，不在里面
-   * @param migrate - 执行应用迁移；必须最先跑，且只跑一次。传给它的执行器要带上 {@link MigrationExecutor.ensureSchema}
+   * @param migrate - 执行应用迁移；必须最先跑，且只跑一次。传给它的执行器要带上 {@link MigrationExecutor} 比普通事务多出来的方法
    *
    * @remarks
    * SQLite 系列与 PGlite 在**一个事务**里依次执行应用迁移、比对列、补上缺的列与表、检查存储约束：
@@ -859,7 +859,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers} 负责，与引导指纹一起提交。
    * 可写检出位的第二套表不归这里：实体结构一变，挂上检出位时整套表按新结构重建。
    *
-   * 这里的默认实现给没有覆写它的适配器用：分步执行，不比对也不补列；迁移里调 `ensureSchema` 会报不支持。
+   * 这里的默认实现给没有覆写它的适配器用：分步执行，不比对也不补列；迁移里调 `addColumn`、`ensureSchema` 会报用不了。
    *
    * @throws {@link AiaoRxColumnDriftError} 表的列与实体声明对不上，又不能自动补（默认实现不抛）
    */
@@ -867,8 +867,8 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
     EntityTypes: EntityType[],
     migrate: (executor: MigrationExecutor) => Promise<void>
   ): Promise<void> {
-    const unsupported = '这个本地适配器不支持 ensureSchema：它没有实现 upgradeEntityTables';
-    await this.bootstrapTransaction(executor => migrate(withoutEnsureSchema(executor, unsupported)), false);
+    const unsupported = '在这个本地适配器上用不了：它没有实现 upgradeEntityTables';
+    await this.bootstrapTransaction(executor => migrate(withoutSchemaChanges(executor, unsupported)), false);
     const missing: EntityType[] = [];
     for (const EntityType of EntityTypes) {
       if (!(await this.isTableExisted(EntityType))) missing.push(EntityType);
@@ -879,7 +879,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   /**
    * 按实体现在的结构重建主表集的变更触发器，仍记到库此刻停着的分支。
    *
-   * @param EntityTypes - 全部注册实体；表里的列必须已经齐全；不记变更日志的只删掉以前留下的触发器
+   * @param EntityTypes - 要重建的实体；还没有的列不写进触发器，不记变更日志的只删掉以前留下的触发器
    * @param executor - 所在的事务。引导指纹在同一个事务里写下，两者一起提交
    *
    * @remarks

@@ -96,7 +96,7 @@ export class AiaoRxQueryCacheCapabilityError extends AiaoRxError {
  *
  * @remarks
  * 继承 `AiaoRxAdapterLocalBase` 的适配器永远走不到这条错误：`migrateSystemSchema()` 与
- * `completeBootstrap()` 在基类上是**有实现的具体方法**，子类不写也继承得到。
+ * `completeBootstrap()`、`upgradeEntityTables()` 在基类上是**有实现的具体方法**，子类不写也继承得到。
  * 它只服务于不继承基类的自定义适配器对象 —— 那里没有编译期约束。
  *
  * 之所以抛而不是跳过：这两步做的是**系统表升级与引导窗收尾**。此前 `connect()` 用
@@ -599,7 +599,8 @@ export class AiaoRxConstraintDriftError extends AiaoRxError {
  * - `function-default`：非空，默认值是函数或二进制，写不进建表语句
  * - `current-time-default`：默认值是当前时间；SQLite 加不了这种列，PGlite 会把升级时刻填给旧行
  * - `encrypted-required`：非空的加密字段；默认值写进建表语句会留下明文
- * - `unique-default`：唯一又有默认值，旧行会得到同一个值
+ * - `unique-default`：唯一或属于一个唯一索引，又有默认值，旧行会得到同一个值
+ * - `unique-normalized`：属于一个 `normalized` 的唯一索引；这种索引把空值当作相同的值，旧行补出来都是空
  * - `relation-default`：有默认值的关系；SQLite 加外键列时默认值必须为空
  * - `composite-foreign-key`：属于一条复合外键；SQLite 不能给已有的表加表级约束
  * - `primary-key`：主键列
@@ -610,6 +611,7 @@ export type AiaoRxColumnDriftReason =
   | 'current-time-default'
   | 'encrypted-required'
   | 'unique-default'
+  | 'unique-normalized'
   | 'relation-default'
   | 'composite-foreign-key'
   | 'primary-key';
@@ -618,9 +620,15 @@ export type AiaoRxColumnDriftReason =
 export interface AiaoRxColumnDriftColumn {
   /** 库里的列名 */
   readonly column: string;
-  /** 不能自动补的原因；没有这一项的缺列会自动补，不用写进迁移 */
+  /**
+   * 不能自动补的原因；没有这一项的缺列会自动补，不用写进迁移。
+   * 只说列本身：字段另外声明了 `check` 一类存储约束的，约束仍要写迁移（见 {@link AiaoRxConstraintDriftError}）
+   */
   readonly reason?: AiaoRxColumnDriftReason;
-  /** 本后端可以直接放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写 */
+  /**
+   * 本后端可以直接放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
+   * 多出来的列有时没有语句：SQLite 删不掉表级约束用到的列，只能把字段声明回来，或者重建整张表
+   */
   readonly statements: readonly string[];
 }
 
@@ -643,7 +651,8 @@ const COLUMN_DRIFT_REASONS: Readonly<Record<AiaoRxColumnDriftReason, string>> = 
   'function-default': 'required, and its default cannot be written into the table definition',
   'current-time-default': 'defaults to the current time',
   'encrypted-required': 'required and encrypted',
-  'unique-default': 'unique with a default, so existing rows would collide',
+  'unique-default': 'unique, or part of a unique index, with a default, so existing rows can collide',
+  'unique-normalized': 'part of a normalized unique index, which treats the empty values of existing rows as equal',
   'relation-default': 'a relation with a default',
   'composite-foreign-key': 'part of a composite foreign key',
   'primary-key': 'part of the primary key'
@@ -658,7 +667,11 @@ const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumn
   [
     ...missing.map(describeMissingColumn),
     ...extra.map(({ column, statements }) => [
-      `undeclared column "${column}" is NOT NULL without a default`,
+      `undeclared column "${column}" is NOT NULL without a default` +
+        (statements.length > 0 ?
+          ''
+        : ', and this database cannot drop it because a table constraint uses it:' +
+          ' declare the field again, or rebuild the table'),
       ...statements
     ])
   ]

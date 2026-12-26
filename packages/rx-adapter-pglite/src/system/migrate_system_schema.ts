@@ -30,6 +30,7 @@ import {
 } from '../pglite.utils.js';
 import type { IPGliteClient } from '../PGliteClient.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
+import { readEntityColumns } from '../table/read-entity-columns.js';
 import { remove_trigger_sql } from '../table/remove_trigger_sql.js';
 import generate_trigger_sql from '../table/trigger_sql.js';
 
@@ -379,10 +380,13 @@ export async function migrateSystemSchema(host: SystemSchemaMigrationHost): Prom
           await tx.query(`ALTER TABLE ${changeTable} ALTER COLUMN "entityId" TYPE text USING "entityId"::text`);
         }
 
-        for (const metadata of loggedMetadata) {
+        // 业务表这时还没升级：新版本才声明的列不写进触发器，否则应用迁移一写这张表就报没有这一列
+        const tables = await readEntityColumns(tx, WorktreeTableSet.MAIN, loggedMetadata);
+        for (const [index, metadata] of loggedMetadata.entries()) {
           const triggerSql = generate_trigger_sql(metadata, {
             branchId: activeBranchId,
             tableSet: WorktreeTableSet.MAIN,
+            missingColumns: tables[index]?.missing,
             resolveEntityMetadata: host.encryptionContext.resolveEntityMetadata
           });
           for (const statement of triggerSql.split('---STATEMENT_SEPARATOR---')) {

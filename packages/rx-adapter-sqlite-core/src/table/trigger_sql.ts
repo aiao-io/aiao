@@ -41,6 +41,8 @@ interface TriggerOptions {
    * 事务 ID
    */
   transactionId?: string;
+  /** 声明了、表里还没有的列：不写进触发器，否则这张表的每次写入都会报没有这一列 */
+  missingColumns?: readonly string[];
   resolveEntityMetadata?: (entity: string, namespace: string) => EntityMetadata | undefined;
 }
 
@@ -75,8 +77,9 @@ export const generate_table_trigger_sql = (entityMetadata: EntityMetadata, optio
     type?: PropertyType;
   }
   const propPairs: PropPair[] = [];
+  const missing = new Set(options.missingColumns);
   for (const [jsName, property] of propertyMap) {
-    if (jsName === 'id') continue;
+    if (jsName === 'id' || missing.has(property.columnName)) continue;
     propPairs.push({
       jsName,
       jsNameSql: get_sql_value(jsName) as string,
@@ -96,7 +99,7 @@ export const generate_table_trigger_sql = (entityMetadata: EntityMetadata, optio
   // 外键：foreignKeyNames 是 JS 属性名，foreignKeyColumnNames 是数据库列名
   const fkColumnNames = foreignKeyColumnNames || foreignKeyNames;
   for (let i = 0; i < foreignKeyNames.length; i++) {
-    if (foreignKeyNames[i] === 'id') continue;
+    if (foreignKeyNames[i] === 'id' || missing.has(fkColumnNames[i])) continue;
     const relation = entityMetadata.foreignKeyRelationMap?.get(foreignKeyNames[i]);
     const type =
       relation ?
@@ -211,8 +214,12 @@ export const generate_table_trigger_sql = (entityMetadata: EntityMetadata, optio
       })
       .join('\n UNION ');
 
-  const update_trigger = `
-  DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_update`)};
+  const drop_update_trigger = `
+  DROP TRIGGER IF EXISTS ${quote_sql_identifier(`${tableName}_update`)};`;
+  const update_trigger =
+    propPairs.length === 0 ?
+      drop_update_trigger
+    : `${drop_update_trigger}
   CREATE TRIGGER ${quote_sql_identifier(`${tableName}_update`)} AFTER UPDATE ON ${quote_sql_identifier(tableName)}
     WHEN ( ${propPairs.map(p => `OLD.${p.dbColumn} IS NOT NEW.${p.dbColumn}`).join(' OR\n')} )
   BEGIN

@@ -60,9 +60,9 @@ const getPropertyDefaultSql = (property: EntityPropertyMetadata): string | undef
   throw new AiaoRxAdapterPGliteError(`Property "${property.name}" has an unsupported literal default value.`);
 };
 
-/** 列类型自带的取值检查；没有就是 `undefined`。 */
+/** 列类型自带的取值检查；没有就是 `undefined`。加密列存的是密文，对不上明文清单。 */
 const getPropertyCheckSql = (property: EntityPropertyMetadata): string | undefined => {
-  if (property.type !== PropertyType.enum) return undefined;
+  if (property.type !== PropertyType.enum || property.encrypted === true) return undefined;
   const values = (property as unknown as EnumProperty).enum;
   if (!values || values.length === 0) return undefined;
   const enumValues = values.map(v => `'${String(v).replace(/'/g, "''")}'`).join(', ');
@@ -342,6 +342,19 @@ const getColumnDeclaration = (
   return declaration;
 };
 
+/** 加一个可空列：没有默认值，带列类型自带的取值检查；不带分号。 */
+export const addNullablePropertySql = (
+  metadata: EntityMetadata,
+  property: EntityPropertyMetadata,
+  tableSet: WorktreeTableSet
+): string => {
+  const check = getPropertyCheckSql(property);
+  return (
+    `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} ADD COLUMN ` +
+    `${quoteIdentifier(property.columnName)} ${aiaoRxColumnTypeToPGliteType(property)}${check ? ` ${check}` : ''}`
+  );
+};
+
 /**
  * 把一列补成可空列的语句：没有默认值，取值检查、外键约束与唯一索引和新建的表一样。
  *
@@ -366,32 +379,28 @@ export const addNullableColumnStatements = (
     const { nullableColumn, constraint, uniqueIndex } = getRelationSql(adapter, metadata, declaration, tableSet);
     return statementsOf(nullableColumn, constraint, uniqueIndex);
   }
-  const check = getPropertyCheckSql(declaration);
-  const definition = `${quoteIdentifier(columnName)} ${aiaoRxColumnTypeToPGliteType(declaration)}${check ? ` ${check}` : ''}`;
   return statementsOf(
-    `ALTER TABLE ${tableName} ADD COLUMN ${definition}`,
+    addNullablePropertySql(metadata, declaration, tableSet),
     getPropertyUniqueIndexSql(metadata, declaration, tableName)
   );
 };
 
-/** 补一批列要执行的语句，分成建表之前与之后两段。 */
+/** 按声明补一批列要执行的语句。 */
 export interface AddedColumnStatements {
   /** 加列；排在建缺的表之前 */
   readonly columns: readonly string[];
-  /** 外键约束与索引；外键引用的表可能这一次才建，所以排在建表之后 */
-  readonly constraints: readonly string[];
+  /** 外键约束；引用的表可能这一次才建，所以排在建表之后 */
+  readonly foreignKeys: readonly string[];
 }
 
 /**
- * 把一批列按声明补进已有的表：默认值、非空、取值检查、外键约束与索引都和新建的表一样。
+ * 把一批列按声明补进已有的表：默认值、非空、取值检查与外键约束都和新建的表一样。
  *
  * @param adapter - 适配器实例
  * @param metadata - 实体元数据
  * @param columnNames - 声明里的列名；必须是能自动补的（核心的 `columnDriftReason` 说了算）
  * @param tableSet - 补在哪一套业务表上
- *
- * @remarks
- * 用到新列的普通索引一起建，同名的旧索引先删掉：新列刚补上，库里同名的那个一定是不含新列的旧定义。
+ * @returns 每条语句带分号；索引另见 {@link newColumnIndexStatements}
  */
 export const addColumnStatements = (
   adapter: AiaoRxAdapterPGlite,
@@ -401,29 +410,63 @@ export const addColumnStatements = (
 ): AddedColumnStatements => {
   const tableName = getTableNameByMetadata(metadata, tableSet);
   const columns: string[] = [];
-  const constraints: (string | undefined)[] = [];
+  const foreignKeys: string[] = [];
   for (const columnName of columnNames) {
     const declaration = getColumnDeclaration(metadata, columnName);
     if ('kind' in declaration) {
-      const { column, constraint, uniqueIndex } = getRelationSql(adapter, metadata, declaration, tableSet);
+      const { column, constraint } = getRelationSql(adapter, metadata, declaration, tableSet);
       columns.push(column);
-      constraints.push(constraint, uniqueIndex);
+      foreignKeys.push(constraint);
       continue;
     }
     const check = getPropertyCheckSql(declaration);
     columns.push(
       `ALTER TABLE ${tableName} ADD COLUMN ${getPropertyColumnSql(declaration)}${check ? ` ${check}` : ''};`
     );
-    constraints.push(getPropertyUniqueIndexSql(metadata, declaration, tableName));
   }
+  return { columns, foreignKeys };
+};
+
+/**
+ * 有了新列之后要建的索引：新列自己的唯一索引，以及用到新列的普通索引。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param added - 平台刚补上的列
+ * @param migrated - 应用迁移这一次补上的列；迁移可能照报错给的语句建过它的唯一索引，先删再建
+ * @param tableSet - 建在哪一套业务表上
+ * @returns 每条语句带分号
+ *
+ * @remarks
+ * 排在建缺的表之前：新实体的复合外键可能引用这里的唯一索引，PostgreSQL 要求它先存在。
+ *
+ * 普通索引同名的先删掉：库里那个可能是不含新列的旧定义。平台刚补上的列不会有自己的唯一索引，
+ * 名字被占就是别的列在用（字段改过名），让它报错，不替应用删。
+ */
+export const newColumnIndexStatements = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  added: readonly string[],
+  migrated: readonly string[],
+  tableSet: WorktreeTableSet
+): string[] => {
+  const tableName = getTableNameByMetadata(metadata, tableSet);
   const schema = quoteIdentifier(getSchemaName(metadata, tableSet));
-  for (const index of plainIndexesUsing(metadata, columnNames)) {
-    constraints.push(
-      `DROP INDEX IF EXISTS ${schema}.${quoteIdentifier(entityIndexName(metadata, index))};`,
+  const dropIndex = (name: string): string => `DROP INDEX IF EXISTS ${schema}.${quoteIdentifier(name)};`;
+  const uniqueIndexes = [...added, ...migrated].map(columnName => {
+    const declaration = getColumnDeclaration(metadata, columnName);
+    return 'kind' in declaration ?
+        getRelationSql(adapter, metadata, declaration, tableSet).uniqueIndex
+      : getPropertyUniqueIndexSql(metadata, declaration, tableName);
+  });
+  return [
+    ...migrated.map(column => dropIndex(getTableColumnIndexName(metadata, getColumnDeclaration(metadata, column)))),
+    ...uniqueIndexes.filter(sql => sql !== undefined),
+    ...plainIndexesUsing(metadata, [...added, ...migrated]).flatMap(index => [
+      dropIndex(entityIndexName(metadata, index)),
       getEntityIndexSql(metadata, index, tableName, false)
-    );
-  }
-  return { columns, constraints: constraints.filter(sql => sql !== undefined) };
+    ])
+  ];
 };
 
 const _create_table_foreign_keys_sql = (

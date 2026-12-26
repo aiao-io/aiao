@@ -59,6 +59,50 @@ class NoteAfter extends EntityBase {}
 @Entity({ ...FOLDER, properties: [LABEL, { name: 'color', type: PropertyType.string, unique: true }] })
 class FolderAfter extends EntityBase {}
 
+/** 删列时各有各的牵连：唯一索引、归一化索引、两列共用的索引、取值检查 */
+@Entity({
+  ...NOTE,
+  properties: [
+    TITLE,
+    { name: 'code', type: PropertyType.string, unique: true },
+    { name: 'slug', type: PropertyType.string },
+    { name: 'space', type: PropertyType.string }
+  ],
+  indexes: [
+    { name: 'by_slug', properties: ['slug'], unique: true, normalized: true },
+    { name: 'by_space_slug', properties: ['space', 'slug'] }
+  ]
+})
+class NoteWithIndexes extends EntityBase {}
+
+@Entity({ ...NOTE, properties: [TITLE, { name: 'done', type: PropertyType.boolean }] })
+class NoteWithBoolean extends EntityBase {}
+
+/** 唯一性写在实体级索引上的新字段，旧行会补上同一个默认值 */
+@Entity({
+  ...NOTE,
+  properties: [TITLE, { name: 'color', type: PropertyType.string, default: 'red' }],
+  indexes: [{ name: 'by_color', properties: ['color'], unique: true }]
+})
+class NoteWithUniqueIndex extends EntityBase {}
+
+/** 唯一字段改了名，下一版又有新字段用回旧名字 */
+@Entity({ ...NOTE, properties: [TITLE, { name: 'slug', type: PropertyType.string, unique: true }] })
+class NoteWithSlug extends EntityBase {}
+
+@Entity({ ...NOTE, properties: [TITLE, { name: 'handle', type: PropertyType.string, unique: true }] })
+class NoteWithHandle extends EntityBase {}
+
+@Entity({
+  ...NOTE,
+  properties: [
+    TITLE,
+    { name: 'handle', type: PropertyType.string, unique: true },
+    { name: 'slug', type: PropertyType.string, nullable: true, unique: true }
+  ]
+})
+class NoteWithBoth extends EntityBase {}
+
 type Row = Record<string, unknown>;
 type Migrate = (entities: EntityType[]) => MigrationType[];
 const ALL = { combinator: 'and', rules: [] } as const;
@@ -227,10 +271,92 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ]);
       expect(message).toContain('app/Note: undeclared column "level"');
 
-      // SQLite 不让删带索引或外键的列，那两列换成应用自己留着、改成可空的写法不在这里试
-      const level = drifts.map(drift => ({ ...drift, extra: drift.extra.filter(({ column }) => column === 'level') }));
-      const { drifts: rest } = await driftOf(open(dbName, [NoteBefore, FolderBefore], migrateBy(level)));
-      expect(rest.flatMap(drift => drift.extra.map(({ column }) => column))).toEqual(['folderId', 'color']);
+      const { entities, rows } = await open(dbName, [NoteBefore, FolderBefore], migrateBy(drifts));
+      await save(entities[0], { title: '删列之后' });
+      expect((await rows(entities[0])).map(row => row['title']).sort()).toEqual(['删列之后', '笔记']);
+    });
+
+    it('AC#3 不再声明的列带着索引：报错给的语句照抄就能删掉', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteWithIndexes]);
+      await save(before.entities[0], { title: '笔记', code: 'a', slug: 'b', space: 'c' });
+      await closeAll();
+
+      const { drifts } = await driftOf(open(dbName, [NoteBefore]));
+      expect(drifts.flatMap(({ extra }) => extra.map(({ column }) => column)).sort()).toEqual([
+        'code',
+        'slug',
+        'space'
+      ]);
+
+      const { entities, rows } = await open(dbName, [NoteBefore], migrateBy(drifts));
+      await save(entities[0], { title: '删列之后' });
+      expect(await rows(entities[0])).toHaveLength(2);
+    });
+
+    it('AC#3 不再声明的布尔列：能删就给语句，SQLite 删不掉就说明怎么办', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteWithBoolean]);
+      await save(before.entities[0], { title: '笔记', done: true });
+      await closeAll();
+
+      const { drifts, message } = await driftOf(open(dbName, [NoteBefore]));
+      const [{ extra }] = drifts;
+      if (extra[0].statements.length === 0) {
+        expect(message).toContain('this database cannot drop it because a table constraint uses it');
+        const { entities, rows } = await open(dbName, [NoteWithBoolean]);
+        expect(await rows(entities[0])).toMatchObject([{ title: '笔记', done: true }]);
+        return;
+      }
+      const { entities, rows } = await open(dbName, [NoteBefore], migrateBy(drifts));
+      expect(await rows(entities[0])).toMatchObject([{ title: '笔记' }]);
+    });
+
+    it.each([1, 2])('实体级唯一索引加上有默认值的新字段：%i 行旧数据都点名，不看行数', async count => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteBefore]);
+      for (let index = 0; index < count; index++) await save(before.entities[0], { title: `笔记 ${index}` });
+      await closeAll();
+
+      const { drifts } = await driftOf(open(dbName, [NoteWithUniqueIndex]));
+
+      expect(drifts.flatMap(({ missing }) => missing.map(({ column, reason }) => [column, reason]))).toEqual([
+        ['color', 'unique-default']
+      ]);
+      const { entities, rows } = await open(dbName, [NoteBefore]);
+      expect(await rows(entities[0])).toHaveLength(count);
+    });
+
+    it.each([
+      ['逐版升级', [NoteWithHandle, NoteWithBoth]],
+      ['跳过一版', [NoteWithBoth]]
+    ])('唯一字段改名时连旧索引一起删：之后用回旧名字也建得出索引（%s）', async (_how, versions) => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteWithSlug]);
+      await save(before.entities[0], { title: '旧行', slug: 'a' });
+      await closeAll();
+      const rename: Migrate = ([Note]) => [
+        migration('0001-rename-slug', async executor => {
+          const table = executor.tableRef(Note);
+          const isSqlite = local === REOPENABLE_LOCALS.SQLite;
+          for (const event of ['insert', 'update', 'delete']) {
+            if (isSqlite) await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+          }
+          if (!isSqlite) await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
+          await executor.query(isSqlite ? 'DROP INDEX "idx_app$note_slug"' : 'DROP INDEX "app"."idx_app_note_slug"');
+          await executor.query(`ALTER TABLE ${table} RENAME COLUMN "slug" TO "handle"`);
+        })
+      ];
+
+      for (const Version of versions) {
+        await closeAll();
+        await open(dbName, [Version], rename);
+      }
+
+      const [Note] = opened[0].config.entities;
+      await expect(save(Note, { title: '重名', handle: 'a' })).rejects.toThrow();
+      await save(Note, { title: '新行', handle: 'b', slug: 'a' });
+      await expect(save(Note, { title: '重名', handle: 'c', slug: 'a' })).rejects.toThrow();
     });
 
     it('AC#9 迁移跑完之后的步骤失败：停在升级之前，补齐后能打开', async () => {

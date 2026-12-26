@@ -94,8 +94,9 @@ import { check_entity_constraints_pglite } from './table/check-entity-constraint
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { readEntityColumns } from './table/read-entity-columns.js';
 import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
-import { ensureEntityTables, upgradeEntityTables } from './table/upgrade-entity-tables.js';
+import { upgradeEntityTables } from './table/upgrade-entity-tables.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -864,12 +865,10 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     EntityTypes: EntityType[],
     migrate: (executor: MigrationExecutor) => Promise<void>
   ): Promise<void> {
-    await this.bootstrapTransaction(async transaction => {
-      const executor = transaction as PGliteTransactionExecutor;
-      const ensureSchema = (requested: EntityType[]) => ensureEntityTables(this, executor, requested, EntityTypes);
-      await migrate(Object.assign(executor, { ensureSchema }));
-      await upgradeEntityTables(this, executor, EntityTypes);
-    }, false);
+    await this.bootstrapTransaction(
+      transaction => upgradeEntityTables(this, transaction as PGliteTransactionExecutor, EntityTypes, migrate),
+      false
+    );
   }
 
   /**
@@ -878,6 +877,8 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
    * @remarks
    * 这个后端没有每事务自愈：迁移改完表之后，旧触发器一直用到下一次切分支或拉取。引用着改名、删掉的列时，
    * 这张表的每次写入都会报错。
+   *
+   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；收尾再调用一次时列已经齐全。
    */
   override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
     const executor = transaction as PGliteTransactionExecutor;
@@ -891,7 +892,12 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
       unlogged.map(EntityType => getEntityMetadata(EntityType))
     );
     const branchId = await readBranchIdForNewTables(executor.adapter);
-    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, logged);
+    const metadatas = logged.map(EntityType => getEntityMetadata(EntityType));
+    const tables = await readEntityColumns(executor.adapter, WorktreeTableSet.MAIN, metadatas);
+    const missing = new Map(tables.map((table, index) => [metadatas[index], table?.missing]));
+    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, logged, metadata =>
+      missing.get(metadata)
+    );
     await executeSwitchStatements(executor.adapter, triggers);
   }
 

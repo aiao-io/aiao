@@ -119,6 +119,8 @@ export const createLocalAdapter = (initial: LocalRow[] = []): LocalAdapterFixtur
     // `connect()` 的本地引导，两个都取 `AiaoRxAdapterLocalBase` 的默认 no-op。
     migrateSystemSchema: vi.fn(() => Promise.resolve()),
     completeBootstrap: vi.fn(),
+    // 必需成员；替身恒走首装（`isTableExisted` 为 false），不会真的调到它
+    upgradeEntityTables: vi.fn(() => Promise.resolve()),
     mutations: vi.fn(() => Promise.resolve([])),
     getRepository,
     // 真适配器在这里排队并开事务；替身同步执行，本套件没有并发窗口要验。

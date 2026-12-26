@@ -13,6 +13,8 @@ import {
   columnDriftReason,
   declaredColumnNames,
   inheritedColumnNames,
+  migratedColumns,
+  migrationColumnProperty,
   plainIndexesUsing,
   resolveSchemaEntities
 } from '../../system/column-drift.js';
@@ -52,7 +54,7 @@ const note = getEntityMetadata(DriftNote);
 const folder = getEntityMetadata(DriftFolder);
 const statements = {
   add: (_: unknown, column: string) => [`ADD ${column}`, `INDEX ${column}`],
-  drop: (_: unknown, column: string) => [`DROP ${column}`]
+  drop: async (_: unknown, column: string) => (column === 'stuck' ? [] : [`DROP ${column}`])
 };
 
 describe('列比对（US-045）', () => {
@@ -83,17 +85,21 @@ describe('列比对（US-045）', () => {
     expect(child(true)).not.toBe(child(false));
   });
 
-  it('都对得上时不抛', () => {
-    expect(() => assertEntityColumns([{ metadata: note, missing: [], extra: [] }], statements)).not.toThrow();
+  it('都对得上，或者缺的列都能自动补时不抛', async () => {
+    await assertEntityColumns([{ metadata: note, missing: [], extra: [] }], statements);
+    await assertEntityColumns([{ metadata: note, missing: ['due_at', 'folder_id'], extra: [] }], statements);
   });
 
-  it('缺的列都能自动补时不抛', () => {
-    expect(() =>
-      assertEntityColumns([{ metadata: note, missing: ['due_at', 'folder_id'], extra: [] }], statements)
-    ).not.toThrow();
+  it('删不掉的列没有语句，报错里说清楚怎么办', async () => {
+    await expect(
+      assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements)
+    ).rejects.toThrow(
+      'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it because a table ' +
+        'constraint uses it: declare the field again, or rebuild the table'
+    );
   });
 
-  it('一次列出全部实体与列，带上可以放进迁移的语句', () => {
+  it('一次列出全部实体与列，带上可以放进迁移的语句', async () => {
     const check = () =>
       assertEntityColumns(
         [
@@ -104,9 +110,9 @@ describe('列比对（US-045）', () => {
         statements
       );
 
-    expect(check).toThrow(AiaoRxColumnDriftError);
+    await expect(check()).rejects.toThrow(AiaoRxColumnDriftError);
     try {
-      check();
+      await check();
     } catch (error) {
       const { drifts, message } = error as AiaoRxColumnDriftError;
       expect(drifts).toEqual([
@@ -235,8 +241,82 @@ describe('哪些列能自动补（US-045）', () => {
     expect(reasonOf(options, 'other')).toBeUndefined();
   });
 
+  /** `added` 另外还在一个实体级的索引里 */
+  const indexed = (declaration: object, index: object) =>
+    reasonOf({
+      properties: [
+        { name: 'other', type: PropertyType.string },
+        { name: 'added', ...declaration }
+      ],
+      indexes: [{ name: 'with_added', properties: ['other', 'added'], ...index }]
+    } as Omit<EntityMetadataOptions, 'name'>);
+
+  it.each([
+    ['唯一索引，有默认值', 'unique-default', { ...text, default: 'x' }, { unique: true }],
+    ['唯一索引，可空又有默认值', 'unique-default', { ...text, nullable: true, default: 'x' }, { unique: true }],
+    ['归一化的唯一索引，可空', 'unique-normalized', { ...text, nullable: true }, { unique: true, normalized: true }],
+    [
+      '归一化的唯一索引，默认值不写进旧行',
+      'unique-normalized',
+      { ...text, nullable: true, default: () => 'x' },
+      { unique: true, normalized: true }
+    ]
+  ])('进了实体级索引就不能补：%s', (_, reason, declaration, index) => {
+    expect(indexed(declaration, index)).toBe(reason);
+  });
+
+  it.each([
+    ['唯一索引，可空', { ...text, nullable: true }, { unique: true }],
+    ['唯一索引，默认值是函数，旧行为空', { ...text, nullable: true, default: () => 'x' }, { unique: true }],
+    ['普通索引，有默认值', { ...text, default: 'x' }, {}]
+  ])('进了实体级索引仍能补：%s', (_, declaration, index) => {
+    expect(indexed(declaration, index)).toBeUndefined();
+  });
+
+  it('可空的关系进了归一化的唯一索引就不能补', () => {
+    const options = (index: object) =>
+      ({
+        properties: [{ name: 'other', type: PropertyType.string }],
+        relations: [
+          {
+            name: 'added',
+            columnName: 'added_id',
+            kind: RelationKind.MANY_TO_ONE,
+            mappedEntity: 'DriftFolder',
+            mappedProperty: 'added',
+            nullable: true
+          }
+        ],
+        indexes: [{ name: 'siblings', properties: ['addedId', 'other'], unique: true, ...index }]
+      }) as Omit<EntityMetadataOptions, 'name'>;
+    expect(reasonOf(options({}), 'added_id')).toBeUndefined();
+    expect(reasonOf(options({ normalized: true }), 'added_id')).toBe('unique-normalized');
+  });
+
   it('主键列不能补', () => {
     expect(columnDriftReason(note, 'id')).toBe('primary-key');
+  });
+});
+
+describe('迁移里写明的列（US-045）', () => {
+  const level = { name: 'level', type: PropertyType.enum, enum: ['low', 'high'] } as const;
+
+  it('按写明的定义补成可空列，不看实体有没有声明它', () => {
+    expect(migrationColumnProperty(note, level, () => [])).toEqual({ ...level, columnName: 'level', nullable: true });
+  });
+
+  it('实体的外键列补不了：报错里带上要执行的语句', () => {
+    const folderId = { name: 'folder_id', type: PropertyType.uuid } as const;
+    expect(() => migrationColumnProperty(note, folderId, () => ['ADD folder_id', 'INDEX folder_id'])).toThrow(
+      'drift/DriftNote.folder_id，改用 executor.query 依次执行：\nADD folder_id\nINDEX folder_id'
+    );
+  });
+
+  it('迁移补上的列：之前缺、现在有的；那时表还没建的不算', () => {
+    const state = (...missing: string[]) => ({ metadata: note, missing, extra: [] });
+    expect(migratedColumns(state('due_at', 'folder_id'), state('folder_id'))).toEqual(['due_at']);
+    expect(migratedColumns(state(), state())).toEqual([]);
+    expect(migratedColumns(undefined, state())).toEqual([]);
   });
 });
 

@@ -1,4 +1,5 @@
 import type { EntityType } from '../entity/entity.interface.js';
+import type { PropertyType } from '../entity/metadata-options.interface.js';
 import type { IRepository } from '../repository/repository.interface.js';
 import type { AiaoRxMutationsMap, RawQueryResult } from '../rx-adapter.js';
 import type { SwitchVersionActions } from '../sync-contract/VersionManager.interface.js';
@@ -172,38 +173,81 @@ export interface TransactionExecutor {
 }
 
 /**
- * 应用迁移的执行器：在 {@link TransactionExecutor} 之外，还能把实体的表补到现在的结构。
+ * 迁移里写明的一列。
  *
  * @remarks
- * 只有 `migrations` 里的 `up()` 拿得到它。普通事务不该改表结构，所以 {@link TransactionExecutor} 上没有这个方法。
+ * 定义就写在迁移里，不取自当前的实体：后来的版本把这个字段改名、删掉或换了类型，已经发布的这条迁移仍照原样执行。
+ * 补出来的列一律可空、没有默认值，也不带外键。
+ */
+export interface MigrationColumn {
+  /** 数据库里的列名；字段没有单独声明 `columnName` 时就是字段名 */
+  readonly name: string;
+  readonly type: PropertyType;
+  /** `type` 是枚举时的取值，写进取值检查；不写就没有检查 */
+  readonly enum?: readonly string[];
+  /** 加密字段：按密文的类型建列，没有取值检查 */
+  readonly encrypted?: boolean;
+}
+
+/**
+ * 应用迁移的执行器：在 {@link TransactionExecutor} 之外，还能给已有的表补一列、把还没有的表建出来。
+ *
+ * @remarks
+ * 只有 `migrations` 里的 `up()` 拿得到它。普通事务不该改表结构，所以 {@link TransactionExecutor} 上没有这些方法。
+ *
+ * 用户可能跳过几个版本再升级，那时旧迁移是和最新的实体一起跑的。所以这里的方法都不拿整张表与当前实体比对，
+ * 那一步留到全部迁移跑完之后。
  */
 export interface MigrationExecutor extends TransactionExecutor {
   /**
-   * 立刻补上这些实体缺的列与表，并按新结构重建它们的变更触发器。
+   * 给已有的表补一列，并让变更触发器认得它；之后对它的写入照常进变更日志。
    *
-   * @param EntityTypes - 本实例注册的业务实体；外键引用到、表还没建的实体会一起建表
+   * @param EntityType - 这一列所在的实体
+   * @param column - 列的定义，见 {@link MigrationColumn}
+   * @returns 这次补上了就是 `true`；列已经有了、或表还没建时什么都不做，返回 `false`
    *
    * @remarks
-   * 应用迁移跑完之后，平台本来就会补上全部实体能安全补的列与表。迁移要给新字段回填、
-   * 给新实体写数据时先调用它，后面的写入照常进变更日志。
+   * 能安全补的字段，平台在迁移跑完之后本来就会补。要给旧行回填，或者字段必填又没有默认值时，才用它。
    *
-   * 改名写在它之前：先把旧列改成新名字，否则会另外补出一个空列。它不管多出来的列，那些由随后的列比对检查。
+   * 按返回值决定要不要回填：`false` 说明没有要填的旧行，或者早就填过了。
    *
    * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
-   *
-   * @throws AiaoRxColumnDriftError 有不能自动补的缺列，例如非空又没有常量默认值；先在迁移里手写加上它
-   * @throws AiaoRxError 实体没有在本实例注册，或者适配器不支持
    *
    * @example
    * ```typescript
    * const migration: MigrationType = {
    *   name: '0002-todo-priority',
    *   async up(executor) {
-   *     await executor.ensureSchema([Todo]);
-   *     await executor.query(`UPDATE ${executor.tableRef(Todo)} SET "priority" = 'low'`);
+   *     if (await executor.addColumn(Todo, { name: 'priority', type: PropertyType.string })) {
+   *       await executor.query(`UPDATE ${executor.tableRef(Todo)} SET "priority" = 'low'`);
+   *     }
    *   },
    *   async down() {}
    * };
+   * ```
+   */
+  addColumn(EntityType: EntityType, column: MigrationColumn): Promise<boolean>;
+
+  /**
+   * 把这些实体还没有的表建出来，并按表里现有的列重建它们的变更触发器。
+   *
+   * @param EntityTypes - 本实例注册的业务实体；外键引用到、表还没建的实体会一起建表
+   *
+   * @remarks
+   * 给新实体写第一批数据之前调用它；手写 `ALTER TABLE` 之后调用它，后面的写入才照新结构进变更日志。
+   * 已有的表不补列，补列用 {@link MigrationExecutor.addColumn}。
+   *
+   * 表按最新的实体建。后来的版本给这个实体加了必填字段的话，跳过中间版本的库在这条迁移里新增就会缺值失败，
+   * 所以首批数据更适合在 `connect()` 之后写。
+   *
+   * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
+   *
+   * @throws AiaoRxError 实体没有在本实例注册，或者适配器不支持
+   *
+   * @example
+   * ```typescript
+   * await executor.ensureSchema([Tag]);
+   * await executor.getRepository(Tag).create(Object.assign(new Tag(), { label: 'inbox' }));
    * ```
    */
   ensureSchema(EntityTypes: EntityType[]): Promise<void>;

@@ -1,7 +1,7 @@
 import { EntityManager } from '../entity/entity-manager.js';
 import { AiaoRxAdapterLocalBase } from '../rx-adapter.js';
 import { MigrationType } from '../rx.interface.js';
-import { withoutEnsureSchema } from '../transaction/migration-executor.js';
+import { withoutSchemaChanges } from '../transaction/migration-executor.js';
 import type { MigrationExecutor } from '../transaction/transaction-executor.interface.js';
 import { AiaoRxMigration, AiaoRxMigrationClaimConflictError, isUniqueConstraintViolation } from './migration.js';
 
@@ -56,7 +56,7 @@ export async function retryMigrationClaims(transact: () => Promise<void>): Promi
  * 还不存在的表 `CREATE TRIGGER`，整条 `connect()` 以 `no such table` 失败。系统迁移自
  * `0004-working-tree-commits` 起每次 `connect()` 都会走到这里。
  * 迁移里的写入照样由表上已有的触发器记进 `rx_change`，少的只是共享的 `transactionId`：
- * 若对迁移写入做 history 撤销，粒度是逐条而不是整次迁移（UI 的撤销路径碰不到迁移写入）。
+ * 若对迁移写入做 history 撤销，粒度是逐条而不是整次迁移（UI 的撤销路径碰不到迁移写入：起点在升级收尾之后）。
  */
 export async function runMigrations(
   migrations: MigrationType[] | undefined,
@@ -69,7 +69,7 @@ export async function runMigrations(
       executor =>
         applyMigrations(
           migrations,
-          withoutEnsureSchema(executor, 'ensureSchema 只能在应用的 migrations 里用，系统迁移自己建表'),
+          withoutSchemaChanges(executor, '只能在应用的 migrations 里用，系统迁移自己改表'),
           entityManager
         ),
       false

@@ -53,3 +53,26 @@ export const read_entity_columns = async (
     };
   });
 };
+
+/**
+ * 表里有没有这一列；不看实体怎么声明。
+ *
+ * @param executor - 当前事务的执行器
+ * @param tableSet - 看哪一套表
+ * @param metadata - 表所属的实体
+ * @param column - 物理列名，按 SQLite 的规则不分大小写
+ * @returns 表还没建时是 `undefined`
+ */
+export const has_table_column = async (
+  executor: SqlExecutor,
+  tableSet: WorktreeTableSet,
+  metadata: EntityMetadata,
+  column: string
+): Promise<boolean | undefined> => {
+  const { results } = await executor.execute(
+    'SELECT count(*), total(name = ? COLLATE NOCASE) FROM pragma_table_xinfo(?)',
+    [column, get_table_name_by_metadata(metadata, tableSet)]
+  );
+  const [columns, matches] = results[0].rows[0].map(Number);
+  return columns === 0 ? undefined : matches > 0;
+};

@@ -1,11 +1,12 @@
 /**
- * @fileoverview 实体加了字段之后打开旧库（US-045）：能安全补的列自动补上，迁移里可以先补列、补表再回填。
+ * @fileoverview 实体加了字段之后打开旧库（US-045）：能安全补的列自动补上，迁移里可以自己补列、建表再写数据。
  *
  * SQLite 与 PGlite 跑同一组用例（AC#14）。补不了的列怎么报错见 `entity-columns-upgrade.spec.ts`。
  */
 import {
   AiaoRx,
   AiaoRxColumnDriftError,
+  AiaoRxConstraintDriftError,
   cloneEntityClasses,
   Entity,
   EntityBase,
@@ -56,6 +57,62 @@ class NoteWithDefaults extends EntityBase {}
 @Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string }] })
 class NoteWithLevel extends EntityBase {}
 
+/** 第三版：`level` 之外又多一个必填的 `owner`，和一个平台能自动补的 `body` */
+@Entity({
+  ...NOTE,
+  properties: [
+    TITLE,
+    { name: 'level', type: PropertyType.string },
+    { name: 'owner', type: PropertyType.string },
+    { name: 'body', type: PropertyType.string, nullable: true }
+  ]
+})
+class NoteWithOwner extends EntityBase {}
+
+/** 另一种第三版：`level` 改名成 `rank` */
+@Entity({
+  ...NOTE,
+  properties: [
+    TITLE,
+    { name: 'rank', type: PropertyType.string },
+    { name: 'body', type: PropertyType.string, nullable: true }
+  ]
+})
+class NoteWithRank extends EntityBase {}
+
+/** 每种类型的可空字段各一个；加密字段只看列类型，写入另有用例 */
+const EVERY_TYPE = [
+  { name: 'text', type: PropertyType.string },
+  { name: 'size', type: PropertyType.integer },
+  { name: 'ratio', type: PropertyType.number },
+  { name: 'total', type: PropertyType.bigint },
+  { name: 'pinned', type: PropertyType.boolean },
+  { name: 'dueAt', columnName: 'due_at', type: PropertyType.date },
+  { name: 'kind', type: PropertyType.enum, enum: ['memo', 'task'] },
+  { name: 'tags', type: PropertyType.stringArray },
+  { name: 'scores', type: PropertyType.numberArray },
+  { name: 'meta', type: PropertyType.json },
+  { name: 'labels', type: PropertyType.keyValue, properties: [] },
+  { name: 'token', type: PropertyType.uuid },
+  { name: 'thumbnail', type: PropertyType.binary }
+] as const;
+
+@Entity({ ...NOTE, properties: [TITLE, ...EVERY_TYPE.map(property => ({ ...property, nullable: true }))] as never })
+class NoteWithEveryType extends EntityBase {}
+
+const SECRET_KIND = { name: 'kind', type: PropertyType.enum, enum: ['memo', 'task'], encrypted: true } as const;
+
+/** 加密的枚举字段：库里存的是密文，不能按明文清单检查 */
+@Entity({ ...NOTE, properties: [TITLE, { ...SECRET_KIND, nullable: true }] as never })
+class NoteWithSecretKind extends EntityBase {}
+
+/** 可空，但声明了 `check`：列补得上，约束补不上 */
+@Entity({
+  ...NOTE,
+  properties: [TITLE, { name: 'size', type: PropertyType.integer, nullable: true, check: { operator: '>', value: 0 } }]
+})
+class NoteWithCheckedSize extends EntityBase {}
+
 /** `title` 改名成 `heading` */
 @Entity({ ...NOTE, properties: [{ name: 'heading', type: PropertyType.string }] })
 class NoteRenamed extends EntityBase {}
@@ -98,6 +155,34 @@ class Folder extends EntityBase {}
   ]
 })
 class NoteInFolder extends EntityBase {}
+
+/** 新加的可空列进了一个唯一索引，`Attachment` 的复合外键引用它 */
+@Entity({
+  ...NOTE,
+  properties: [TITLE, { name: 'spaceId', type: PropertyType.uuid, nullable: true }],
+  indexes: [{ name: 'space_note', properties: ['spaceId', 'id'], unique: true }]
+})
+class NoteWithSpace extends EntityBase {}
+
+@Entity({
+  name: 'Attachment',
+  namespace: 'app',
+  tableName: 'attachment',
+  properties: [
+    { name: 'spaceId', type: PropertyType.uuid },
+    { name: 'noteId', type: PropertyType.uuid }
+  ],
+  foreignKeys: [
+    {
+      name: 'attachment_note',
+      properties: ['spaceId', 'noteId'],
+      mappedEntity: 'Note',
+      mappedNamespace: 'app',
+      mappedProperties: ['spaceId', 'id']
+    }
+  ]
+})
+class Attachment extends EntityBase {}
 
 type Row = Record<string, unknown>;
 type Migrate = (entities: EntityType[]) => MigrationType[];
@@ -272,27 +357,24 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(await rows(Note)).toHaveLength(2);
     });
 
-    it('AC#7 迁移里先补列、补表，再回填、给新实体写第一行：只执行一次', async () => {
+    it('AC#7 迁移里先补列再回填、先建表再写第一行：只执行一次，结构和新建的库一样', async () => {
       const dbName = await previousVersion();
       let runs = 0;
       const migrate: Migrate = ([Note, NewFolder]) => [
-        migration('0001-file-the-notes', async (executor: MigrationExecutor) => {
+        migration('0001-fill-slug', async (executor: MigrationExecutor) => {
           runs += 1;
-          // 只点名笔记：它的外键引用文件夹，那张表一起建
-          await executor.ensureSchema([Note]);
+          if (await executor.addColumn(Note, { name: 'slug', type: PropertyType.string })) {
+            await executor.query(`UPDATE ${executor.tableRef(Note)} SET "slug" = 'first'`);
+          }
+          await executor.ensureSchema([NewFolder]);
           const folder = Object.assign(new (NewFolder as new () => EntityBase & Row)(), { label: '收件箱' });
           await executor.getRepository(NewFolder).create(folder);
-          const [note] = await executor.getRepository(Note).find({ where: ALL });
-          await executor.getRepository(Note).update(note, { slug: 'first', folderId: folder.id } as never);
         })
       ];
 
       const first = await open(dbName, [NoteInFolder, Folder], migrate);
-      const [folder] = await first.rows(first.entities[1]);
-      expect(folder).toMatchObject({ label: '收件箱' });
-      expect(await first.rows(first.entities[0])).toMatchObject([
-        { title: '旧笔记', slug: 'first', folderId: folder['id'] }
-      ]);
+      expect(await first.rows(first.entities[1])).toMatchObject([{ label: '收件箱' }]);
+      expect(await first.rows(first.entities[0])).toMatchObject([{ title: '旧笔记', slug: 'first', folderId: null }]);
       const upgraded = await first.structure();
       await closeAll();
 
@@ -304,38 +386,205 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(runs).toBe(1);
     });
 
-    it('迁移里先写了数据再补列：照样能补，之后的写入仍可以先写子行再写父行', async () => {
+    /** 第二版发布的迁移：给必填的 `level` 补列并回填 */
+    const addLevel = ([Note]: EntityType[]): MigrationType =>
+      migration('0002-add-level', async (executor: MigrationExecutor) => {
+        if (await executor.addColumn(Note, { name: 'level', type: PropertyType.string })) {
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'normal'`);
+        }
+      });
+    const alterNote = (id: string, clause: string) => (entities: EntityType[]) =>
+      migration(id, async (executor: MigrationExecutor) => {
+        // SQLite 不让删触发器还引用着的列
+        const triggers = name === 'SQLite' ? ['insert', 'update', 'delete'] : [];
+        for (const type of triggers) await executor.query(`DROP TRIGGER IF EXISTS "app$note_${type}"`);
+        await executor.query(`ALTER TABLE ${executor.tableRef(entities[0])} ${clause}`);
+      });
+
+    it.each<[string, EntityType, (entities: EntityType[]) => MigrationType, Row]>([
+      [
+        '又加了一个必填字段',
+        NoteWithOwner,
+        ([Note]) =>
+          migration('0003-add-owner', async (executor: MigrationExecutor) => {
+            if (await executor.addColumn(Note, { name: 'owner', type: PropertyType.string })) {
+              await executor.query(`UPDATE ${executor.tableRef(Note)} SET "owner" = "level"`);
+            }
+          }),
+        { title: '旧笔记', level: 'normal', owner: 'normal', body: null }
+      ],
+      [
+        '把它改了名',
+        NoteWithRank,
+        alterNote('0003-rename-level', 'RENAME COLUMN "level" TO "rank"'),
+        { title: '旧笔记', rank: 'normal', body: null }
+      ],
+      ['把它删了', NoteWithBody, alterNote('0003-drop-level', 'DROP COLUMN "level"'), { title: '旧笔记', body: null }]
+    ])('跳过第二版直接升到第三版，第三版%s：两条迁移依次跑完，结果和逐版升级一样', async (_, Third, next, expected) => {
+      const both: Migrate = entities => [addLevel(entities), next(entities)];
+      const direct = await open(await previousVersion(), [Third], both);
+      expect(await direct.rows(direct.entities[0])).toMatchObject([expected]);
+      await save(direct.entities[0], { ...expected, title: '新笔记' });
+      const skipped = await direct.structure();
+      await closeAll();
+
+      const dbName = await previousVersion();
+      await open(dbName, [NoteWithLevel], entities => [addLevel(entities)]);
+      await closeAll();
+      const stepped = await open(dbName, [Third], both);
+      expect(await stepped.rows(stepped.entities[0])).toMatchObject([expected]);
+      expect(await stepped.structure()).toEqual(skipped);
+    });
+
+    it('addColumn：刚补上才返回 true；列已经有了、表还没建时什么都不做', async () => {
+      const results: boolean[] = [];
+      const add = (EntityType: EntityType, name: string) => async (executor: MigrationExecutor) =>
+        void results.push(await executor.addColumn(EntityType, { name, type: PropertyType.string }));
+      const { entities, rows } = await open(await previousVersion(), [NoteWithBody, Folder], ([Note, NewFolder]) => [
+        migration('0001', add(Note, 'body')),
+        migration('0002', add(Note, 'body')),
+        migration('0003', add(Note, 'title')),
+        migration('0004', add(NewFolder, 'label'))
+      ]);
+
+      expect(results).toEqual([true, false, false, false]);
+      await save(entities[1], { label: '文件夹' });
+      expect(await rows(entities[1])).toMatchObject([{ label: '文件夹' }]);
+    });
+
+    it('addColumn 补的每种类型都和平台自动补的一样，枚举仍拦住清单之外的值', async () => {
+      const automatic = await (await open(await previousVersion(), [NoteWithEveryType])).structure();
+      await closeAll();
+
+      const { entities, structure } = await open(await previousVersion(), [NoteWithEveryType], ([Note]) => [
+        migration('0001', async (executor: MigrationExecutor) => {
+          for (const column of EVERY_TYPE) {
+            const name = 'columnName' in column ? column.columnName : column.name;
+            expect(await executor.addColumn(Note, { ...column, name })).toBe(true);
+          }
+        })
+      ]);
+
+      expect(await structure()).toEqual(automatic);
+      await expect(save(entities[0], { title: '新笔记', kind: 'other' })).rejects.toThrow();
+      await save(entities[0], { title: '新笔记', kind: 'memo', pinned: true, meta: { depth: 1 } });
+    });
+
+    it.each([
+      ['平台自动补', () => []],
+      ['addColumn 补', ([Note]: EntityType[]) => [migration('0001', executor => executor.addColumn(Note, SECRET_KIND))]]
+    ])('加密的枚举字段，%s：写得进去，读回来是原值', async (_how, migrate) => {
+      const { entities, adapter, rows } = await open(await previousVersion(), [NoteWithSecretKind], migrate);
+      const { encryption } = adapter as unknown as {
+        encryption: { unlock(options: { keyBytes: Uint8Array; idleTimeoutMs: number }): Promise<void> };
+      };
+      await encryption.unlock({ keyBytes: new Uint8Array(32).fill(17), idleTimeoutMs: 0 });
+
+      await save(entities[0], { title: '新笔记', kind: 'task' });
+
+      expect((await rows(entities[0])).at(-1)).toMatchObject({ title: '新笔记', kind: 'task' });
+    });
+
+    it('外键列用不了 addColumn：报错里的语句照抄就行，结构和新建的库一样', async () => {
+      const folderColumn = { name: 'folderId', type: PropertyType.uuid } as const;
+      const dbName = await previousVersion();
+      const failure = await open(dbName, [NoteInFolder, Folder], ([Note]) => [
+        migration('0001', async (executor: MigrationExecutor) => void (await executor.addColumn(Note, folderColumn)))
+      ]).catch((error: unknown) => error as Error);
+      const [reason, ...statements] = String((failure as Error).message).split('\n');
+      expect(reason).toContain('addColumn 补不了外键列 app/Note.folderId');
+      await closeAll();
+
+      const { structure } = await open(dbName, [NoteInFolder, Folder], ([Note, NewFolder]) => [
+        migration('0001', async (executor: MigrationExecutor) => {
+          await executor.ensureSchema([NewFolder]);
+          for (const sql of statements) await executor.query(sql);
+          await executor.ensureSchema([Note]);
+        })
+      ]);
+      const upgraded = await structure();
+      await closeAll();
+      expect(upgraded).toEqual(await (await open(newLibrary(), [NoteInFolder, Folder])).structure());
+    });
+
+    it('迁移里先写了数据再改结构：照样能改', async () => {
       const { entities, rows } = await open(await previousVersion(), [NoteInFolder, Folder], ([Note, NewFolder]) => [
-        migration('0001-write-then-ensure', async (executor: MigrationExecutor) => {
+        migration('0001-write-then-alter', async (executor: MigrationExecutor) => {
           await executor.query(`UPDATE ${executor.tableRef(Note)} SET "title" = '改过'`);
-          await executor.ensureSchema([Note, NewFolder]);
+          await executor.addColumn(Note, { name: 'slug', type: PropertyType.string });
           await executor.query(`UPDATE ${executor.tableRef(Note)} SET "slug" = 'after'`);
+          await executor.ensureSchema([Note, NewFolder]);
         })
       ]);
       expect(await rows(entities[0])).toMatchObject([{ title: '改过', slug: 'after' }]);
     });
 
-    it('ensureSchema 里有补不了的列：报清楚，库停在升级之前；先手写加上它就能用', async () => {
-      const dbName = await previousVersion();
-      const ensure: Migrate = ([Note]) => [
-        migration('0001-ensure', (executor: MigrationExecutor) => executor.ensureSchema([Note]))
-      ];
-      const failure = await open(dbName, [NoteWithLevel], ensure).catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(AiaoRxColumnDriftError);
-      const { drifts } = failure as AiaoRxColumnDriftError;
-      expect(drifts.flatMap(({ missing }) => missing.map(({ column, reason }) => [column, reason]))).toEqual([
-        ['level', 'required']
-      ]);
+    it('迁移里改过结构之后：仍可以先写子行再写父行', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      await open(dbName, [NoteInFolder, Folder]);
       await closeAll();
 
-      const { entities, rows } = await open(dbName, [NoteWithLevel], ([Note]) => [
-        migration('0001-ensure', async (executor: MigrationExecutor) => {
-          for (const sql of drifts[0].missing[0].statements) await executor.query(sql);
-          await executor.ensureSchema([Note]);
-          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'low'`);
+      const { entities, rows } = await open(dbName, [NoteInFolder, Folder], ([Note, NewFolder]) => [
+        migration('0001-child-first', async (executor: MigrationExecutor) => {
+          await executor.addColumn(NewFolder, { name: 'memo', type: PropertyType.string });
+          await executor.ensureSchema([Note, NewFolder]);
+          const folder = Object.assign(new (NewFolder as new () => EntityBase & Row)(), { label: '收件箱' });
+          const note = Object.assign(new (Note as new () => EntityBase & Row)(), {
+            title: '子行',
+            folderId: folder.id
+          });
+          await executor.getRepository(Note).create(note);
+          await executor.getRepository(NewFolder).create(folder);
         })
       ]);
-      expect(await rows(entities[0])).toMatchObject([{ title: '旧笔记', level: 'low' }]);
+
+      const [folder] = await rows(entities[1]);
+      expect(await rows(entities[0])).toMatchObject([{ title: '子行', folderId: folder['id'] }]);
+    });
+
+    it('ensureSchema 不比对已有的表：缺必填列时迁移照跑，跑完才报；补上就能打开', async () => {
+      const dbName = await previousVersion();
+      let reached = false;
+      const ensure = async (Note: EntityType, executor: MigrationExecutor): Promise<void> => {
+        await executor.ensureSchema([Note]);
+        await executor.query(`UPDATE ${executor.tableRef(Note)} SET "title" = '改过'`);
+        reached = true;
+      };
+      const failure = await open(dbName, [NoteWithLevel], ([Note]) => [
+        migration('0001-ensure', (executor: MigrationExecutor) => ensure(Note, executor))
+      ]).catch((error: unknown) => error);
+      expect(reached).toBe(true);
+      expect(failure).toBeInstanceOf(AiaoRxColumnDriftError);
+      await closeAll();
+
+      const { entities, rows } = await open(dbName, [NoteWithLevel], entities => [
+        migration('0001-ensure', (executor: MigrationExecutor) => ensure(entities[0], executor)),
+        addLevel(entities)
+      ]);
+      expect(await rows(entities[0])).toMatchObject([{ title: '改过', level: 'normal' }]);
+    });
+
+    it('AC#9 自动补完列之后的步骤失败：补上的列一起撤回，旧行可读，修好能打开', async () => {
+      const dbName = await previousVersion();
+      await expect(open(dbName, [NoteWithCheckedSize])).rejects.toBeInstanceOf(AiaoRxConstraintDriftError);
+      await closeAll();
+
+      const before = await open(dbName, [NoteBefore]);
+      expect(await before.rows(before.entities[0])).toMatchObject([{ title: '旧笔记' }]);
+      expect(JSON.stringify(await before.structure())).not.toContain('size');
+      await closeAll();
+
+      const { entities, rows } = await open(dbName, [NoteWithBody]);
+      expect(await rows(entities[0])).toMatchObject([{ title: '旧笔记', body: null }]);
+    });
+
+    it('新实体的复合外键引用旧实体新加的唯一索引：能打开，悬空的写不进去', async () => {
+      const { entities } = await open(await previousVersion(), [NoteWithSpace, Attachment]);
+      const [Note, NewAttachment] = entities;
+      const spaceId = crypto.randomUUID();
+      const note = await save(Note, { title: '有空间', spaceId });
+      await save(NewAttachment, { spaceId, noteId: note['id'] });
+      await expect(save(NewAttachment, { spaceId: crypto.randomUUID(), noteId: note['id'] })).rejects.toThrow();
     });
 
     it('AC#8 迁移把旧列改名为新字段：旧数据在新字段里，没有多补一个空列', async () => {
