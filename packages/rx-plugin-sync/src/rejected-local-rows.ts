@@ -19,6 +19,7 @@ import { foreignKeysTo, REFERENCE_QUERY_CHUNK } from './bucket-cleanup-reference
 import { buildDependencyGraph } from './dependency-graph.js';
 import { compactPushEntries } from './push-entries.js';
 import type { Row } from './push-unique-values.js';
+import { pushStartOf } from './push-watermark.js';
 
 /** 本机的一行，不一定还在 */
 export interface RowRef {
@@ -108,7 +109,7 @@ export class RejectedLocalRows {
   /**
    * @param executor - 写回执的事务
    * @param entities - 全部实体
-   * @param branchIds - 当前分支及其全部祖先
+   * @param branchIds - 当前分支及其全部祖先，当前分支在最前
    * @param pushable - 会推送的仓库；别的仓库的改动一直待推，等不到它们
    */
   constructor(
@@ -277,18 +278,17 @@ export class RejectedLocalRows {
     return found;
   }
 
-  /** 每个仓库推到哪条变更为止：几条分支取最小的，缺一条就从头算起，与推送挑变更时相同 */
+  /** 每个仓库下一次推送从哪条变更之后挑起，见 {@link pushStartOf} */
   async #pushedUpTo(): Promise<ReadonlyMap<string, number>> {
     const records = await this.#executor.getRepository(AiaoRxSync).find({
       where: { combinator: 'and', rules: [{ field: 'branchId', operator: 'in', value: [...this.#branchIds] }] }
     } as never);
-    return new Map(
-      [...Map.groupBy(records, repositoryKey)].map(([repository, sameRepository]) => [
-        repository,
-        sameRepository.length < this.#branchIds.length ?
-          0
-        : sameRepository.reduce((min, { lastPushedChangeId }) => Math.min(min, lastPushedChangeId ?? 0), Infinity)
-      ])
-    );
+    const starts = new Map<string, number>();
+    for (const [repository, sameRepository] of Map.groupBy(records, repositoryKey)) {
+      const pushed = new Map(sameRepository.map(({ branchId, lastPushedChangeId }) => [branchId, lastPushedChangeId]));
+      const [own, ...ancestors] = this.#branchIds.map(branchId => pushed.get(branchId) ?? null);
+      starts.set(repository, pushStartOf(own, ancestors) ?? 0);
+    }
+    return starts;
   }
 }

@@ -59,6 +59,7 @@ import { ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { planCycleBatches } from './push-cycle.js';
 import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './push-entries.js';
 import { type Row, rowsToRead } from './push-unique-values.js';
+import { pushStartOf } from './push-watermark.js';
 import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
 import { dropBlocked } from './rejected-alignment-blocked.js';
 import {
@@ -1295,8 +1296,7 @@ async function loadUnpushedChanges(
   // 获取祖先分支列表（包含自身），查询所有祖先分支的未推送变更
   const branchIds = await getAncestorBranchIds(sm, branch.id);
 
-  // 查询水位线：单分支（main 或无父分支）就是本分支的；多分支取各祖先分支水位线的最小值，任一缺位即从头查
-  let watermark: number | null = lastPushedChangeId;
+  const ancestorWatermarks: (number | null)[] = [];
   for (const ancestorBranchId of branchIds.slice(1)) {
     const ancestorSyncId = `${namespace}:${entity}:${ancestorBranchId}`;
     const ancestorSyncResults = await repoSyncRepo.find({
@@ -1304,12 +1304,10 @@ async function loadUnpushedChanges(
       limit: 1
     });
     const ancestorWatermark = ancestorSyncResults[0]?.lastPushedChangeId ?? null;
-    if (ancestorWatermark === null) {
-      watermark = null;
-      break;
-    }
-    if (watermark === null || ancestorWatermark < watermark) watermark = ancestorWatermark;
+    ancestorWatermarks.push(ancestorWatermark);
+    if (ancestorWatermark === null) break;
   }
+  const watermark = pushStartOf(lastPushedChangeId, ancestorWatermarks);
 
   const changeRepo = localAdapter.getRepository(AiaoRxChange);
   const selected = await queryUnpushedChanges(changeRepo, branchIds, watermark, namespace, [entity], upTo);

@@ -525,6 +525,24 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await expectSettled();
     });
 
+    it('子分支更早的改动排在 `main` 推过的后面、不会再推：被拒的不等它，第一次推送就结清', async () => {
+      const [shelf, extra] = [
+        await mine.create('ReplayShelf', { title: '甲' }),
+        await mine.create('ReplayShelf', { title: '乙' })
+      ];
+      await mine.push();
+      await mine.fork('work');
+      await mine.remove('ReplayShelf', shelf);
+      await mine.switchTo('main');
+      await mine.update('ReplayShelf', extra, { note: 'v2' });
+      expect(await mine.push()).toEqual([]);
+      await server.lock(shelf);
+      await mine.update('ReplayShelf', shelf, { note: 'v3' });
+      await mine.switchTo('work');
+      expect(await mine.push()).toEqual([`${shelf} denied`]);
+      expect(await mine.push()).toEqual([]);
+    });
+
     describe('写在文档里的限制', () => {
       it('远端的上级别人刚建、本机还没拉取：被拒的值留在本机；先拉取再推送就一致', async () => {
         const home = await mine.create('ReplayFolder', { title: 'H' });
