@@ -2425,24 +2425,31 @@ describe('pushRepository 对齐被拒实体', () => {
       expect(changes.map(({ rejectedAt }) => rejectedAt instanceof Date)).toEqual(
         changes.map(({ id }) => localIds.includes(id))
       );
-      return harness.localMergeChanges.mock.calls.map(([{ deletes, updates }]) => ({
+      return harness.localMergeChanges.mock.calls.map(([{ deletes, updates }, records]) => ({
         deleted: [...deletes.keys()],
-        patches: [...updates.values()].map(({ patch }) => patch)
+        patches: [...updates.values()].map(({ patch }) => patch),
+        recorded: records!.map(({ branchId, type }) => `${branchId} ${type}`)
       }));
     };
 
     it('`main` 那条被拒：子分支写过的字段不动，其余退成远端的值', async () => {
       const remote = [{ id: ENTITY_B, name: 'theirs', age: 9 }];
-      expect(await pushRejecting([1], { remote })).toEqual([{ deleted: [], patches: [{ id: ENTITY_B, age: 9 }] }]);
+      expect(await pushRejecting([1], { remote })).toEqual([
+        { deleted: [], patches: [{ id: ENTITY_B, age: 9 }], recorded: ['feature UPDATE', 'main UPDATE'] }
+      ]);
     });
 
-    it('`main` 的新建被拒、子分支接着改过：留着', async () => {
-      expect(await pushRejecting([1], { type: 'INSERT' })).toEqual([]);
+    it('`main` 的新建被拒、子分支接着改过：停着的子分支上留着，只记下 `main` 上删掉了它', async () => {
+      expect(await pushRejecting([1], { type: 'INSERT' })).toEqual([
+        { deleted: [], patches: [], recorded: ['main DELETE'] }
+      ]);
     });
 
     it('两条都被拒，远端没有这一行：删掉', async () => {
       const [key] = changesOf('INSERT').map(getAiaoRxChangeKey);
-      expect(await pushRejecting([1, 2], { type: 'INSERT' })).toEqual([{ deleted: [key], patches: [] }]);
+      expect(await pushRejecting([1, 2], { type: 'INSERT' })).toEqual([
+        { deleted: [key], patches: [], recorded: ['feature DELETE', 'main DELETE'] }
+      ]);
     });
   });
 

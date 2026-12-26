@@ -53,7 +53,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
     };
 
     describe('`main` 上的新建被拒，子分支接着改过它', () => {
-      it('文件夹和里面的文件都被拒，子分支只改过文件：两条都留着，切得过去', async () => {
+      it('文件夹和里面的文件都被拒，子分支只改过文件：`main` 上都退掉，子分支上两条都在', async () => {
         const folder = await mine.create('ReplayFolder', { title: 'X' });
         const file = await mine.create('ReplayFile', { title: 'y', folderId: folder });
         await server.lock(folder);
@@ -62,12 +62,11 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         const own = await mine.create('ReplayFile', { title: 'w' });
         await mine.switchTo('main');
         expect(await mine.push()).toEqual([`${folder} denied`, `${file} dependency`].sort());
-        const onMain = [`${folder} X - -`, `${file} y - ${folder}`];
-        expect(await mine.rows()).toEqual([...onMain].sort());
+        expect(await mine.rows()).toEqual([]);
         const onWork = [`${folder} X - -`, `${file} y n2 ${folder}`, `${own} w - -`];
         await expectTour([
           ['work', onWork],
-          ['main', onMain],
+          ['main', []],
           ['work', onWork]
         ]);
       });
@@ -112,7 +111,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         }
         await mine.switchTo('main');
         expect(await mine.push()).toEqual([`${folder} denied`]);
-        const onMain = [`${folder} X - -`, `${file} y - -`, `${task} t - -`];
+        const onMain = [`${file} y - -`, `${task} t - -`];
         await expectTour([
           ['main', onMain],
           ['w1', rowsWith('1')],
@@ -136,12 +135,12 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         expect(await mine.push()).toEqual([`${file} denied`]);
         await expectTour([
           ['work', onWork],
-          ['main', [`${folder} K - -`, `${file} 改过的 - ${folder}`]],
+          ['main', [`${folder} K - -`]],
           ['work', onWork]
         ]);
       });
 
-      it.each(['squash', 'normal'] as const)('合并回 `main`（%s）：子分支写的内容都合过来', async strategy => {
+      it.each(['squash', 'normal'] as const)('合并回 `main`（%s）：整行带过来，再推一次', async strategy => {
         const folder = await mine.create('ReplayFolder', { title: 'X' });
         await server.lock(folder);
         await mine.fork('work');
@@ -149,8 +148,11 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await mine.switchTo('main');
         expect(await mine.push()).toEqual([`${folder} denied`]);
         const { merged } = await mine.rx.versionManager.mergeBranch('work', { strategy, deleteSource: true });
-        expect(merged).toBe(1);
+        expect(merged).toBe(strategy === 'squash' ? 1 : 2);
         expect(await mine.rows()).toEqual([`${folder} X 写了很多 -`]);
+        await server.unlock(folder);
+        expect(await mine.push()).toEqual([]);
+        expect(await serverRows(server)).toEqual(await mine.rows());
       });
     });
 
@@ -294,7 +296,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         expect(await mine.rows()).toEqual([`${folder} A2 - -`]);
       });
 
-      it('新建没有权限、子分支改过它，之后别人删掉它的文件夹：拉取报错，在 `main` 上挪走再拉取就好，子分支切不过去', async () => {
+      it('新建没有权限、子分支改过它，之后别人删掉它的文件夹：`main` 照常拉取，子分支切不过去', async () => {
         const folder = await mine.create('ReplayFolder', { title: 'K' });
         await mine.push();
         const task = await mine.create('ReplayTask', { title: 't', folderId: folder });
@@ -304,16 +306,13 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await mine.switchTo('main');
         expect(await mine.push()).toEqual([`${task} denied`]);
         await removedElsewhere(folder);
-        await expect(mine.pull()).rejects.toThrow();
-        await mine.update('ReplayTask', task, { folderId: null });
         await mine.pull();
-        await mine.push();
         expect(await mine.rows()).toEqual([]);
         await expect(mine.switchTo('work')).rejects.toThrow();
         expect(await mine.rows()).toEqual([]);
       });
 
-      it('新建没有权限、子分支改过它，之后别人用了同一个名字：拉取报错，在 `main` 上改名再拉取就好，子分支切不过去', async () => {
+      it('新建没有权限、子分支改过它，之后别人用了同一个名字：`main` 照常拉取，子分支切不过去', async () => {
         const shelf = await mine.create('ReplayShelf', { title: '甲' });
         await server.lock(shelf);
         await mine.fork('work');
@@ -322,10 +321,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         expect(await mine.push()).toEqual([`${shelf} denied`]);
         const theirs = await other.create('ReplayShelf', { title: '甲' });
         await other.push();
-        await expect(mine.pull()).rejects.toThrow();
-        await mine.update('ReplayShelf', shelf, { title: '让名' });
         await mine.pull();
-        await mine.push();
         expect(await mine.rows()).toEqual([`${theirs} 甲 - -`]);
         await expect(mine.switchTo('work')).rejects.toThrow();
         expect(await mine.rows()).toEqual([`${theirs} 甲 - -`]);

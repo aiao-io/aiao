@@ -11,7 +11,8 @@
  * 远端没有这一行，分两种：
  *
  * - 原来有、被别人删掉了，或者它的上级已经被别人删掉、推不上去：哪条分支上都留不住，拉取也会把它带走，一律删掉。
- * - 新建没有被收下：没人动过才删。分支自己接着写过的留着，删掉的话那几次改动就没有行可落。
+ * - 新建没有被收下：这条分支自己接着写过的留着，删掉的话那几次改动就没有行可落；没写过的删。别的分支写过不算：
+ *   那几次改动在那条分支上，行也在那里，合并回来时整行带过来、再推一次。
  */
 import { type AiaoRxChange, LOCAL_ONLY_REMOTE_ID, type SwitchVersionActions } from '@aiao/rx';
 import type { BranchReach, RowLog } from '@aiao/rx-plugin-history';
@@ -58,18 +59,10 @@ const writtenAfter = ({ standing, pending }: RejectedRow, reach: BranchReach, st
 const wasOnRemote = (created: AiaoRxChange, refusedOn: BranchReach): boolean =>
   created.remoteId === LOCAL_ONLY_REMOTE_ID || (created.remoteId != null && refusedOn.sees(created));
 
-/** 别的分支接着改过这次没被收下的新行 */
-const isEditedElsewhere = ({ refused: [first], standing }: RejectedRow, reach: BranchReach): boolean =>
-  standing.some(
-    change =>
-      change.type === 'UPDATE' && change.id > first.id && change.branchId !== first.branchId && !reach.sees(change)
-  );
-
 /** 新建没有被收下的，这条分支上删不删；几次被拒的，从新建那次算起有没有写过 */
 function isDropped(row: RejectedRow, reach: BranchReach, created: AiaoRxChange): boolean {
   if (created.rejectedAt == null && !row.refused.some(({ id }) => id === created.id)) return false;
-  if (row.isOrphan) return true;
-  return writtenAfter(row, reach, created).length === 0 && !isEditedElsewhere(row, reach);
+  return row.isOrphan || writtenAfter(row, reach, created).length === 0;
 }
 
 /** 远端没有这一行，这条分支上删不删 */
