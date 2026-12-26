@@ -167,6 +167,19 @@ class OrderTree extends EntityBase {}
 })
 class OrderDoc extends EntityBase {}
 
+/** 置顶的不能重名 */
+@Entity({
+  name: 'OrderPin',
+  properties: [title, { name: 'pinned', type: PropertyType.boolean }],
+  indexes: [
+    {
+      ...{ name: 'order_pin_title', properties: ['title'], unique: true },
+      where: { combinator: 'and', rules: [{ field: 'pinned', operator: '=', value: true }] }
+    }
+  ]
+})
+class OrderPin extends EntityBase {}
+
 @Entity({
   name: 'OrderPage',
   properties: [title],
@@ -767,6 +780,19 @@ describe('唯一值要等最后才删的行让出来', () => {
       expect(arrange(log, OrderDoc, OrderPage)).toEqual([['建 新', '改 页'], ['删 旧']]);
     });
 
+    it.each([
+      [true, false],
+      [1, 0]
+    ])('条件看布尔，变更里写成 %s 与 %s：先取消置顶的在前', (on, off) => {
+      const log = new Log()
+        .now('旧', { title: '甲', pinned: off })
+        .now('新', { title: '甲', pinned: on })
+        .edit(OrderPin, '新', { note: 1 }, { note: 2 })
+        .edit(OrderPin, '旧', { pinned: on }, { pinned: off })
+        .edit(OrderPin, '新', { pinned: off }, { pinned: on });
+      expect(arrange(log, OrderPin)).toEqual([['改 旧', '改 新']]);
+    });
+
     it('条件拿两列互相比：有一列是空的就不满足', () => {
       const replaced = (author: string | null): Log =>
         new Log()
@@ -913,7 +939,7 @@ describe('变更很多时不逐行比', () => {
     ]);
   });
 
-  it('同一个名字接连换手：对半切，不是一次只切下一小段', () => {
+  it('同一个名字接连换手：中间的都抵消掉，只剩几步', () => {
     const log = new Log();
     for (let index = 0; index < COUNT; index += 1) {
       const [current, next] = [`书架${index}`, `书架${index + 1}`];
@@ -926,6 +952,37 @@ describe('变更很多时不逐行比', () => {
     const steps = arrange(log, OrderShelf, OrderBook);
     expect(steps.at(-1)).toEqual([`改 书架${COUNT}`]);
     expect(steps.length).toBeLessThan(50);
+  });
+
+  it('两组书架交错着接连换手：对半切，看变更的次数随长度增长，不随长度的平方', () => {
+    /** 排一次，旧值被读了多少次 */
+    const readsOf = (count: number): number => {
+      const log = new Log();
+      for (let index = 0; index < count; index += 1) {
+        for (const name of ['甲', '乙']) {
+          const [current, next] = [`${name}${index}`, `${name}${index + 1}`];
+          log
+            .edit(OrderBook, `书${name}`, { shelfId: current }, { shelfId: '别处' })
+            .remove(OrderShelf, current, { title: name })
+            .create(OrderShelf, next, { title: name })
+            .edit(OrderBook, `书${name}`, { shelfId: '别处' }, { shelfId: next });
+        }
+      }
+      const tables = log.tables(OrderShelf, OrderBook);
+      let reads = 0;
+      for (const change of tables.flatMap(({ localChanges }) => localChanges)) {
+        const { inversePatch } = change;
+        Object.defineProperty(change, 'inversePatch', {
+          get: () => {
+            reads += 1;
+            return inversePatch;
+          }
+        });
+      }
+      arrangePushSteps(tables, ['main']);
+      return reads;
+    };
+    expect(readsOf(400) / readsOf(100)).toBeLessThan(6);
   });
 });
 
