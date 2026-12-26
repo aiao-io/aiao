@@ -153,6 +153,27 @@ class OrderRoster extends EntityBase {}
 })
 class OrderDuty extends EntityBase {}
 
+/** 值班牌：父行改了被引用的值，数据库不让改 */
+@Entity({
+  name: 'OrderBadge',
+  namespace: 'unique-order',
+  log: false,
+  properties: [
+    { name: 'line', type: PropertyType.integer, nullable: true },
+    { name: 'shift', type: PropertyType.enum, enum: ['早', '晚'], nullable: true }
+  ],
+  foreignKeys: [
+    {
+      name: 'badge_roster',
+      properties: ['line', 'shift'],
+      mappedEntity: 'OrderRoster',
+      mappedProperties: ['line', 'shift'],
+      onUpdate: OnUpdateAction.RESTRICT
+    }
+  ]
+})
+class OrderBadge extends EntityBase {}
+
 /** 三种高级唯一索引：写明 `method` 的占着什么值算得出来，表达式与生成列的算不出来 */
 @Entity({
   name: 'OrderSerial',
@@ -178,7 +199,17 @@ class OrderDuty extends EntityBase {}
 })
 class OrderSerial extends EntityBase {}
 
-const entities = [OrderTag, OrderAddress, OrderFolder, OrderPlain, OrderMember, OrderRoster, OrderDuty, OrderSerial];
+const entities = [
+  OrderTag,
+  OrderAddress,
+  OrderFolder,
+  OrderPlain,
+  OrderMember,
+  OrderRoster,
+  OrderDuty,
+  OrderBadge,
+  OrderSerial
+];
 // 只借它的 entityManager 造带状态的实体，不连接
 const rx = new AiaoRx({
   dbName: 'unique-write-order',
@@ -192,6 +223,7 @@ const address = getEntityMetadata(OrderAddress);
 const folder = getEntityMetadata(OrderFolder);
 const roster = getEntityMetadata(OrderRoster);
 const duty = getEntityMetadata(OrderDuty);
+const badge = getEntityMetadata(OrderBadge);
 const serial = getEntityMetadata(OrderSerial);
 const schema = entities.map(EntityType => getEntityMetadata(EntityType));
 
@@ -521,7 +553,8 @@ describe('orderUniqueWrites：父行改了被引用的值，子行再写', () =>
         r3: { line: 3, shift: '早', floor: 0 }
       }
     ],
-    [duty, { d1: { line: 1, shift: '早' }, d3: { line: 3, shift: '早' } }]
+    [duty, { d1: { line: 1, shift: '早' }, d3: { line: 3, shift: '早' } }],
+    [badge, { b1: { line: 1, shift: '早' }, b3: { line: 3, shift: '早' } }]
   ]);
   const plan = async (steps: ReturnType<typeof step>[]) => {
     const { order } = await orderUniqueWrites([], steps, readerOf(stored), () => schema);
@@ -551,6 +584,21 @@ describe('orderUniqueWrites：父行改了被引用的值，子行再写', () =>
       'r2'
     ]);
     expect(await plan([kept, step(roster, 'r1', { line: 9 })])).toEqual(['r1', 'd1']);
+  });
+
+  it('RESTRICT 不让父行改值：子行先松手，父行改完再写成最终的值', async () => {
+    expect(
+      await plan([step(badge, 'b1', { line: 2 }), step(roster, 'r1', { line: 9 }), step(badge, 'b3', { line: 2 })])
+    ).toEqual([{ b1: { line: null } }, 'r1', 'b1', 'b3']);
+  });
+
+  it('RESTRICT：松手时动的那一列自己不写，先补成原来的值', async () => {
+    expect(await plan([step(badge, 'b1', { shift: '晚' }), step(roster, 'r1', { line: 9 })])).toEqual([
+      { b1: { line: null } },
+      'r1',
+      { b1: { line: 1 } },
+      'b1'
+    ]);
   });
 
   it('父行没改被引用的值：次序不变', async () => {
