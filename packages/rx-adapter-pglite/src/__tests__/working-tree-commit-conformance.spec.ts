@@ -28,11 +28,13 @@ import { AiaoRx, SyncType } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import {
+  ConformanceBlob,
   ConformanceNote,
   workingTreeBranchesConformanceSuite,
   workingTreeCommitConformanceSuite,
   workingTreeImportToBranchConformanceSuite,
   workingTreeShallowImportConformanceSuite,
+  workingTreeSpecialValuesConformanceSuite,
   workingTreeSwitchWindowConformanceSuite,
   workingTreeWritePreconditionsConformanceSuite
 } from '@aiao/rx-plugin-working-tree/testing';
@@ -52,7 +54,7 @@ const context = {
   createDatabase: async () => {
     const database = new AiaoRx({
       dbName: `working-tree-commit-conformance-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      entities: [ConformanceNote],
+      entities: [ConformanceNote, ConformanceBlob],
       sync: { local: { adapter: 'pglite' }, type: SyncType.None }
     });
     database.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
@@ -78,3 +80,5 @@ workingTreeBranchesConformanceSuite(context);
 workingTreeImportToBranchConformanceSuite(context);
 // 同一个库再问：导入支持已知浅边界（US-329）
 workingTreeShallowImportConformanceSuite(context);
+// 同一个库再问：bigint 与 binary 列保存、提交、放弃、导入导出、切分支都是原值，旧版本存坏的字节读得回来
+workingTreeSpecialValuesConformanceSuite(context);
