@@ -7,7 +7,8 @@
  * - 还没有分支时，本机和服务器一致；有了分支，停在 `main` 上时没被拒过的行一致；
  * - 切到别的每一条分支再切回来，没被拒过的行不变。被拒过的行只要求每个字段是远端或者本机有过的值，也可以整行不在：
  *   切换照日志原样重放，被拒的改动可能又出现，见 `rejected-replay.spec.ts`；
- * - 每次切换都要切得过去。
+ * - 每次切换都要切得过去；
+ * - 当前分支和它的祖先上，没有哪条改动推完了还没有回执。建了又删、互相抵消的除外。
  *
  * **绕开的**，是原有的问题，与被拒无关：
  *
@@ -97,6 +98,8 @@ class Run {
   readonly #tables = new Map<string, Table>();
   readonly #names = new Map<string, string>();
   readonly #branches = ['main'];
+  /** 分支 → 从哪条分出来 */
+  readonly #parents = new Map<string, string>();
   /** 有自己的改动的分支，见文件头 */
   readonly #edited = new Set(['main']);
   /** 被拒过的行 */
@@ -194,9 +197,17 @@ class Run {
     if (this.#branches.length > 3 || !this.#edited.has(this.#branch)) return;
     const branch = `b${this.#branches.length}`;
     this.#branches.push(branch);
+    this.#parents.set(branch, this.#branch);
     this.#log(`分出 ${branch}`);
     await this.#mine.rx.versionManager.createBranch(branch);
     if (this.#dice.chance(0.6)) await this.#switch(branch);
+  }
+
+  /** 当前分支和它的祖先：推送管的是这几条 */
+  #lineage(): string[] {
+    const lineage = [this.#branch];
+    for (let parent = this.#parents.get(this.#branch); parent; parent = this.#parents.get(parent)) lineage.push(parent);
+    return lineage;
   }
 
   async #switch(branch: string): Promise<void> {
@@ -261,9 +272,9 @@ class Run {
     if (failures.length > 0) for (const id of locked) await this.#server.unlock(id);
     // 往返期间没人改，第二次把留下的结清
     refused.push(...(await this.#mine.push()));
-    // 上级已经带走的删除，第三次才算接受
-    refused.push(...(await this.#mine.push()));
     await expect.poll(() => this.#mine.pendingCount()).toBe(0);
+    const unanswered = await this.#mine.unanswered(this.#lineage());
+    expect(unanswered.map(line => line.replace(/^\S+/, id => this.#nameOf(id)))).toEqual([]);
     for (const id of locked) await this.#server.unlock(id);
     this.#log(`推；被拒 ${refused.map(line => line.replace(/^\S+/, id => this.#nameOf(id))).join('、') || '无'}`);
     for (const line of refused) this.#refused.add(idOf(line));

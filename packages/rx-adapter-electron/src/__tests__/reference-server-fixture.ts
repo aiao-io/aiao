@@ -183,6 +183,14 @@ export class ReferenceServer {
     return (await this.#db.query<Row>(sql, [ids])).rows;
   }
 
+  /** 以登录用户的身份调一个函数：`rx_xxx($1, $2)` */
+  async call<T>(expression: string, params: readonly unknown[] = []): Promise<T[]> {
+    return this.#db.transaction(async tx => {
+      await tx.exec('SET LOCAL ROLE authenticated');
+      return (await tx.query<T>(`SELECT * FROM public.${expression}`, [...params])).rows;
+    });
+  }
+
   async log(sinceId = 0): Promise<RemoteChange[]> {
     const sql = 'SELECT * FROM public.rx_change WHERE id > $1 ORDER BY id';
     return (await this.#db.query<RemoteChange>(sql, [sinceId])).rows;
