@@ -637,9 +637,16 @@ Two more limits:
 
 #### Commits that swap unique values cannot be imported
 
-When several rows in one commit swap, rotate, or pass along a unique value, other devices can still import it, and so can a brand-new device. Only one case cannot be imported: a composite foreign key references the unique index, and none of its columns can take a temporary value. For example, they are all enum, boolean or encrypted columns, or a CHECK rejects temporary values.
+When several rows in one commit swap, rotate, or pass along a unique value, other devices can still import it, and so can a brand-new device. A commit cannot be imported when it swaps or rotates values on a unique index that a composite foreign key references, and:
 
-In that case `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. The device that creates the commit gets no warning.
+- none of the columns can take a temporary value, for example they are all enum or boolean columns, or a CHECK rejects temporary values;
+- or the column that could take one is also in another referenced unique index, and the values on that index do not change this time;
+- or one of the records in the swap is being deleted;
+- or the foreign key references the same table, for example departments that store their parent by code.
+
+PGlite has one more case: the device has records that are not in the commit, for example in a table that is not versioned, and they reference the old values with `onUpdate: RESTRICT`. Clear those references or point them somewhere else, import, then set them back. No detour is needed.
+
+When a commit cannot be imported, `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. The device that creates the commit gets no warning.
 
 **To avoid it:** commit twice. Change all the affected rows to temporary values and commit, then change them to the final values and commit again. Saving the temporary values without committing does not help: a commit only holds the last state of each row.
 

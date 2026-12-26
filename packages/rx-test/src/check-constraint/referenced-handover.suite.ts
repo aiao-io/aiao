@@ -15,8 +15,10 @@ import {
   type EntityBase,
   type EntityType,
   type IAiaoRxChange,
+  type IRepository,
   type LocalAiaoRxAdapter,
-  type SwitchVersionActions
+  type SwitchVersionActions,
+  type TransactionExecutor
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import {
@@ -303,6 +305,15 @@ const localAdapterOf = async (rx: AiaoRx): Promise<LocalAiaoRxAdapter> =>
 
 const ALL = { where: { combinator: 'and', rules: [] } } as const;
 
+/** 一张表的全部行，按主键 */
+const readRows = async (
+  source: { getRepository(Type: EntityType): Pick<IRepository<EntityType>, 'find'> },
+  Type: EntityType
+): Promise<Map<string, EntityBase>> => {
+  const rows = (await source.getRepository(Type).find(ALL)) as EntityBase[];
+  return new Map(rows.map(row => [String(row.id), row]));
+};
+
 const errorOf = (work: Promise<unknown>): Promise<unknown> =>
   work.then(
     () => undefined,
@@ -322,20 +333,17 @@ class NamedRows {
     for (const [name, [Type, values]] of Object.entries(rows)) await this.apply([name, Type, values]);
   }
 
-  /** 做一步修改；先重新读，级联改动已经改过的列才算得对 */
-  async apply([name, ...edit]: Edit): Promise<void> {
-    if (edit.length === 2) {
-      const [Type, values] = edit;
-      const row = Object.assign(new Type() as EntityBase, this.#resolve(values));
-      await this.#rx.entityManager.save(row);
-      this.#rows.set(name, [Type, String(row.id)]);
-      return;
-    }
-    const [Type, id] = this.#rows.get(name)!;
-    const row = (await this.#read(Type)).get(id)!;
-    const [values] = edit;
-    if (values) await this.#rx.entityManager.save(Object.assign(row, this.#resolve(values)));
-    else await this.#rx.entityManager.remove(row);
+  /** 做一步修改，自成一个事务 */
+  apply(edit: Edit): Promise<void> {
+    return this.applyTogether([edit]);
+  }
+
+  /** 几步修改放进同一个事务，撤销时是一整组 */
+  async applyTogether(edits: readonly Edit[]): Promise<void> {
+    const adapter = await localAdapterOf(this.#rx);
+    await adapter.transaction(async executor => {
+      for (const edit of edits) await this.#write(executor, edit);
+    });
   }
 
   /** 全部行现在的样子，按名字 */
@@ -372,9 +380,23 @@ class NamedRows {
   }
 
   async #read(Type: EntityType): Promise<Map<string, EntityBase>> {
-    const adapter = await localAdapterOf(this.#rx);
-    const rows = (await adapter.getRepository(Type).find(ALL)) as EntityBase[];
-    return new Map(rows.map(row => [String(row.id), row]));
+    return readRows(await localAdapterOf(this.#rx), Type);
+  }
+
+  /** 先重新读，级联改动已经改过的列才算得对 */
+  async #write(executor: TransactionExecutor, [name, ...edit]: Edit): Promise<void> {
+    if (edit.length === 2) {
+      const [Type, values] = edit;
+      const row = Object.assign(new Type() as EntityBase, this.#resolve(values));
+      await executor.saveMany([row]);
+      this.#rows.set(name, [Type, String(row.id)]);
+      return;
+    }
+    const [Type, id] = this.#rows.get(name)!;
+    const row = (await readRows(executor, Type)).get(id)!;
+    const [values] = edit;
+    if (values) await executor.saveMany([Object.assign(row, this.#resolve(values))]);
+    else await executor.removeMany([row]);
   }
 
   /** `parentId` 写的是名字 */
@@ -452,6 +474,21 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
       })
     );
 
+    it.each(SCENARIOS)('整组撤销再重做：$title', ({ rows: seed, edits, refused = [] }) =>
+      withDatabase(async (rows, versionManager) => {
+        await rows.seed(seed);
+        const initial = await rows.state();
+        await rows.applyTogether(edits);
+        const edited = await rows.state();
+
+        const isStuck = refused.includes('back');
+        await expectOutcome(rows, () => versionManager.history().undo(), isStuck ? undefined : initial);
+        if (isStuck) return;
+        const wanted = refused.includes('forth') ? undefined : edited;
+        await expectOutcome(rows, () => versionManager.history().redo(), wanted);
+      })
+    );
+
     it.each(PULLED)('拉取：$title', ({ rows: seed, batch, expected }) =>
       withDatabase(async rows => {
         await rows.seed(seed);
@@ -463,6 +500,33 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
         );
       })
     );
+
+    // SQLite 把 RESTRICT 也推迟到提交时；PostgreSQL 当场拦下，占不了临时值
+    it('拉取：互换的房间上另有本机的锁挂着，写不进去的点名外键，照说的摘下就写得进去（10）', () =>
+      withDatabase(async rows => {
+        await rows.seed({
+          a: [HandoverRoom, at('S', '1')],
+          b: [HandoverRoom, at('S', '2')],
+          k: [HandoverLock, at('S', '1')]
+        });
+        const before = await rows.state();
+        const swap = () => rows.pull({ a: { slot: '2' }, b: { slot: '1' } });
+        const swapped = { a: at('S', '2'), b: at('S', '1') };
+        if (factory.name !== 'pglite') {
+          await swap();
+          expect(await rows.state()).toEqual({ ...swapped, k: at('S', '1') });
+          return;
+        }
+
+        const failure = await errorOf(swap());
+        expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
+        expect((failure as Error).message).toMatch(/外键 HandoverLock_by_site_slot\w* 不让改.*不再引用它们/);
+        expect(await rows.state()).toEqual(before);
+        await rows.apply(['k', at(null, null)]);
+        await swap();
+        await rows.apply(['k', at('S', '1')]);
+        expect(await rows.state()).toEqual({ ...swapped, k: at('S', '1') });
+      }));
   });
 };
 

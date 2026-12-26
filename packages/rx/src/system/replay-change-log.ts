@@ -30,17 +30,6 @@ export interface MergedRowChanges {
   readonly rewritten: readonly LoggedRowChange[];
 }
 
-const isEqual = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
-
-/** 只留前后不同的列 */
-const netOf = (change: LoggedRowChange): LoggedRowChange => {
-  const { patch, inversePatch } = change;
-  const changed = Object.keys(patch ?? {}).filter(field => !isEqual(patch![field], inversePatch?.[field]));
-  const pick = (values: RowValues | null): RowValues =>
-    Object.fromEntries(changed.map(field => [field, values?.[field]]));
-  return { ...change, patch: pick(patch), inversePatch: pick(inversePatch) };
-};
-
 /** 前一条改过的行，后一条又改或删了：写之前的值取最早的 */
 const mergeInto = (earlier: LoggedRowChange, later: LoggedRowChange): LoggedRowChange => ({
   ...later,
@@ -55,8 +44,10 @@ const mergeInto = (earlier: LoggedRowChange, later: LoggedRowChange): LoggedRowC
  * @returns 要删掉与要改写的条目；没有哪一行记了两条时都为空
  *
  * @remarks
- * 合并到同一行最后的那一条：上级的在前、下级的在后，与写下去的次序一致。改来改去又回到原样的行，一条也不留。
- * 插入不参与合并：新插入的行写的就是最后的样子。
+ * 合并到同一行最后的那一条：上级的在前、下级的在后，与写下去的次序一致。插入不参与合并：新插入的行写的就是最后的样子。
+ *
+ * 改来改去又回到原样的列照样留着，两份补丁里是同一个值。上级换了号、下级留在原来的号，这时号下面已经换了主人：
+ * 撤销、推送或再切换分支时上级还要换一次，日志里没有这一列，下级就被带走了。
  */
 export const mergeRowChanges = (changes: readonly LoggedRowChange[]): MergedRowChanges => {
   const removed: number[] = [];
@@ -73,11 +64,5 @@ export const mergeRowChanges = (changes: readonly LoggedRowChange[]): MergedRowC
     merged.set(change.row, joined);
     rewritten.set(change.row, joined);
   }
-  const kept: LoggedRowChange[] = [];
-  for (const change of rewritten.values()) {
-    const net = change.type === 'UPDATE' ? netOf(change) : change;
-    if (net.type === 'UPDATE' && Object.keys(net.patch!).length === 0) removed.push(net.id);
-    else kept.push(net);
-  }
-  return { removed, rewritten: kept };
+  return { removed, rewritten: [...rewritten.values()] };
 };

@@ -35,7 +35,7 @@ describe('mergeRowChanges', () => {
     ).toEqual({ removed: [1], rewritten: [update(3, 'b', { code: '1', note: 'n' }, { code: '2', note: 'm' })] });
   });
 
-  it('占过临时值、最后又回到原样的行：一条也不留；只有几列回到原样的，只留变了的列', () => {
+  it('跟着上级走、又写回原来的号：留一条，两份补丁都是原来的号', () => {
     expect(
       mergeRowChanges([
         update(1, 'child', { code: '2~x' }, { code: '2' }),
@@ -43,7 +43,13 @@ describe('mergeRowChanges', () => {
         update(3, 'b', { line: 9, ext: { k: 1 } }, { line: 7, ext: { k: 0 } }),
         update(4, 'b', { line: 7 }, { line: 9 })
       ])
-    ).toEqual({ removed: [1, 3, 2], rewritten: [update(4, 'b', { ext: { k: 1 } }, { ext: { k: 0 } })] });
+    ).toEqual({
+      removed: [1, 3],
+      rewritten: [
+        update(2, 'child', { code: '2' }, { code: '2' }),
+        update(4, 'b', { line: 7, ext: { k: 1 } }, { line: 7, ext: { k: 0 } })
+      ]
+    });
   });
 
   it('占过临时值的行随后删掉：删除记下的是写这一批之前的样子', () => {

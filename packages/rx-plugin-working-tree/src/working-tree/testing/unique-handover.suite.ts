@@ -294,6 +294,58 @@ export const workingTreeUniqueHandoverConformanceSuite = (context: WorkingTreeCo
       }
     );
 
+    // 每个原来的号后来都有人接手，子记录才挪得回去
+    it.each(SHAPES.slice(0, 2))(
+      '%s：换手之后子记录又挪回原来的号，恢复、放弃、提交给别的设备，它都留在原来的号',
+      async (_shape, from, to) => {
+        const [places] = KINDS;
+        const ids: string[] = [];
+        const parcels: string[] = [];
+        for (const value of from) {
+          ids.push(await add(remote, HandoverPlace, places.fieldsOf(value)));
+          parcels.push(await add(remote, HandoverParcel, { label: value, ...places.fieldsOf(value) }));
+        }
+        const base = await commitAll(remote, '基线');
+        await importInto(local, await exportAfter(remote));
+        await handOver(remote, places, ids, to);
+        for (const [index, id] of parcels.entries()) {
+          await change(remote, HandoverParcel, id, places.fieldsOf(from[index]));
+        }
+        await change(remote, HandoverParcel, parcels[0], { label: '改过名' });
+        await commitAll(remote, '换手，子记录留在原来的号');
+        const slots = async (rx: AiaoRx) =>
+          ((await rowsOf(rx, HandoverParcel)) as HandoverParcel[]).map(({ label, slot }) => [label, slot]).sort();
+
+        const renamed = from.map((value, index) => [index === 0 ? '改过名' : value, value]).sort();
+
+        await importInto(local, await exportAfter(remote, base));
+        await local.versionManager.history().undo();
+        expect(await valuesOf(local, places, ids)).toEqual(from);
+        expect(await slots(local)).toEqual(from.map(value => [value, value]).sort());
+        await local.versionManager.history().redo();
+        expect(await valuesOf(local, places, ids)).toEqual(to);
+        expect(await slots(local)).toEqual(renamed);
+
+        expect(await remote.workingTree.restore({ commitId: base }, await commitOptionsOf(remote))).toMatchObject({
+          ok: true,
+          restoredCount: ids.length + parcels.length
+        });
+        expect(await valuesOf(remote, places, ids)).toEqual(from);
+        expect(await slots(remote)).toEqual(from.map(value => [value, value]).sort());
+
+        expect(await remote.workingTree.discard(await commitOptionsOf(remote))).toMatchObject({ ok: true });
+        expect(await valuesOf(remote, places, ids)).toEqual(to);
+        expect(await slots(remote)).toEqual(renamed);
+
+        await remote.workingTree.restore({ commitId: base }, await commitOptionsOf(remote));
+        await commitAll(remote, '恢复到换手之前');
+        const fresh = await context.createDatabase();
+        expect(await importInto(fresh, await exportAfter(remote))).toMatchObject({ ok: true });
+        expect(await valuesOf(fresh, places, ids)).toEqual(from);
+        expect(await slots(fresh)).toEqual(from.map(value => [value, value]).sort());
+      }
+    );
+
     it.each(SHAPES)(
       '%s：挂着就不让改号的子记录，先摘下、改完再挂上，别的设备也导入得进来',
       async (_shape, from, to) => {
