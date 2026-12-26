@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
  * 应用与 rx-model 的目录在运行时按路径读源文件解析，不静态导入应用的源码。目录都是「键: '文案'」的对象字面量，解析不到某条时 {@link t} 直接报错，不会静默落空。
  */
 
-/** 用例在英文项目里也跑一遍（三端比对按语言分组，见`scripts/framework-parity.mjs`）。 */
+/** 用例在英文项目里也跑一遍（三端比对按语言分组，见 `rx-admin-template/scripts/framework-parity.mjs`）。 */
 export const bilingual = { tag: '@bilingual' } as const;
 
 /** 当前 Playwright 项目的界面语言。 */

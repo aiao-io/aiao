@@ -31,7 +31,7 @@ const guard = process.env['ADMIN_E2E_GUARD'] === '1';
 const storefrontOnly = /storefront\/.*\.spec\.ts$/;
 /**
  * 管理端配用户端的全流程（ADMIN-US-286 AC#18，`e2e/fullflow/`）：只由 `fullflow-react`、`fullflow-angular`、`fullflow-vue` 三个项目运行，
- * `baseURL` 是管理端那一端、`storefrontURL` 是同一个用户端；三端项目不跑它，三端比对把这三个项目另算一组（scripts/framework-parity.mjs）。
+ * `baseURL` 是管理端那一端、`storefrontURL` 是同一个用户端；三端项目不跑它，三端比对把这三个项目另算一组（rx-admin-template/scripts/framework-parity.mjs）。
  * 只在本机拓扑：已部署目标没有用户端。
  */
 const fullflowOnly = /fullflow\/.*\.spec\.ts$/;
@@ -67,7 +67,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
           use: { baseURL: local(index) }
         })),
         // 英文一遍（各故事 AC 的「界面语言中文与英文各一遍」）：浏览器语言 en-US，只跑带 @bilingual 标签的用例，
-        // 三端比对按语言分组（scripts/framework-parity.mjs）
+        // 三端比对按语言分组（rx-admin-template/scripts/framework-parity.mjs）
         ...frameworks.map((name, index) => ({
           name: `${name}-en`,
           grep: /@bilingual/,

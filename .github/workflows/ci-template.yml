@@ -1860,7 +1860,7 @@ jobs:
           for key in $keys; do
             reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
           done
-          node rx-admin-template/apps/fullstack-e2e/scripts/framework-parity.mjs "${reports[@]}"
+          node rx-admin-template/scripts/framework-parity.mjs "${reports[@]}"
 
       # 前面的断言与三端比对都通过才留。内容与基线写在名字里，main 按名字查（scripts/ci/verified-e2e.mjs），文件本身不读。
       - name: Record the verified content

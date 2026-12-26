@@ -24,5 +24,5 @@ export default {
     { port: 7, directory: angular, mount: { prefix: '/shop', directory: build('storefront-e2e-shop/browser') } }
   ],
   // 三端执行的用例文件、标题与结果一致（ADMIN-US-225 AC#7）
-  reportCheck: fileURLToPath(new URL('./scripts/framework-parity.mjs', import.meta.url))
+  reportCheck: fileURLToPath(new URL('../../scripts/framework-parity.mjs', import.meta.url))
 };

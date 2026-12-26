@@ -2,10 +2,15 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-// @ts-expect-error 纯 JS 的 Node 脚本，没有类型声明
-import { compareBilingualFrameworks, compareFrameworks } from '../scripts/framework-parity.mjs';
+
+/** 比对脚本在模板根（部署验收也用它），按地址载入：它是纯 JS 的 Node 脚本，没有类型声明。 */
+const script = fileURLToPath(new URL('../../../scripts/framework-parity.mjs', import.meta.url));
+const { compareBilingualFrameworks, compareFrameworks } = (await import(pathToFileURL(script).href)) as Record<
+  'compareBilingualFrameworks' | 'compareFrameworks',
+  (...reports: object[]) => string[]
+>;
 
 type Status = 'expected' | 'unexpected' | 'flaky' | 'skipped';
 /** 一份 Playwright JSON 报告：`cases` 是 [文件, 用例标题, 项目, 结果]。 */
@@ -158,7 +163,6 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
   });
 
   describe('命令行入口（scripts/e2e.mjs 与 CI 的三端比对都走它）', () => {
-    const script = fileURLToPath(new URL('../scripts/framework-parity.mjs', import.meta.url));
     const directory = mkdtempSync(join(tmpdir(), 'framework-parity-'));
     afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -261,7 +265,6 @@ describe('全流程一组（ADMIN-US-286 AC#18：管理端三端各配同一个�
   });
 
   describe('命令行入口', () => {
-    const script = fileURLToPath(new URL('../scripts/framework-parity.mjs', import.meta.url));
     const directory = mkdtempSync(join(tmpdir(), 'framework-parity-flow-'));
     afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
