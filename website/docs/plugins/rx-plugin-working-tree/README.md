@@ -627,6 +627,41 @@ if (!result.ok) console.warn(result.reason);
 - **加密列**：信封绑在写下它的那个库的密钥环身份（kid）上，同一份密钥在两个库里也是两个 kid。另一台设备导入时解不开，叠业务表这一步抛错、整笔回滚。跨设备交换加密列要先有共享的密钥环，不在本插件的范围里；
 - **跨后端**：单元是写下它的那台设备的落库形态（布尔、日期在 JSON 里的写法随后端不同），叠业务表时由本机适配器按列类型转换。
 
+#### 含互换的提交导入不了
+
+同一个提交里，几条记录互换了唯一值，别的设备可能导入不了。`importCommits()` 抛 `AiaoRxUniqueHandoverError`，整批不写，本机停在导入之前。这个提交不进来，它后面的也进不来；全新的设备从头导入也一样。产生它的设备提交时没有提示。
+
+会不会这样，看唯一索引是哪一种：
+
+| 唯一索引                                        | 两条互换，或几条轮换 | 几条接力改名，不成圈                 |
+| ----------------------------------------------- | -------------------- | ------------------------------------ |
+| 普通的唯一索引                                  | 能导入               | 能导入                               |
+| 被复合外键引用的                                | 导入不了             | 能导入                               |
+| 用表达式、生成列、`method` 或 `dialects` 声明的 | 导入不了             | 接手的那条排在让出的前面时，导入不了 |
+
+**事先避开：** 分两次提交。先把涉及的几条都改成临时值，提交一次；再改成最终的值，提交一次。只保存临时值、不提交没有用，提交里只有每条记录最后的样子。
+
+**已经有这种提交：** 导入到非激活分支时不写业务表，所以能绕过去。本机已经有数据的设备这样做，全新的设备省掉第 2 步：
+
+1. 从要导入的分支建一条临时分支，切过去。
+2. 在临时分支上把涉及的几条都改成临时值，提交。
+3. 用 `importCommitsToBranch()` 导入原来的分支，再切回去。数据是最终的值，临时分支可以删掉。
+
+```typescript
+const trunk = (await db.versionManager.getCurrentBranch()).id;
+await db.versionManager.createBranch('import-detour');
+await db.versionManager.switchBranch('import-detour');
+// 本机已经有数据的：在这里把涉及的几条改成临时值，保存并 commit()
+
+const { branches } = await db.workingTree.branchSummary(trunk);
+const { headRevision } = branches.find(branch => branch.branchId === trunk)!;
+await db.workingTree.importCommitsToBranch(trunk, batchFromServer, { expectedHeadRevision: headRevision });
+await db.versionManager.switchBranch(trunk);
+await db.versionManager.removeBranch('import-detour');
+```
+
+0.0.31 上范围更大：普通的唯一索引，互换和接力改名也可能导入不了，抛的是数据库的唯一冲突错误。把导入的设备升级到 0.0.32，上表里写着能导入的，不用重新提交就能导入。
+
 ### 浅导入：首次载入只取最近一段历史
 
 历史很长的库第一次打开时，不必下载主干的全部提交（US-329）。导入时带上 `shallow`：

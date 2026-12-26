@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-model",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Framework-agnostic entity model core for AiaoRX: metadata-driven forms, details, editable tables and query builder.",
   "homepage": "https://docs.aiao.io/docs",
   "bugs": {

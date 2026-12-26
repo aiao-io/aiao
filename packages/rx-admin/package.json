@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-admin",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Framework-agnostic admin shell core for AiaoRX: preferences, theme, layout, tabs, shortcuts, command palette and extensions.",
   "homepage": "https://docs.aiao.io/docs",
   "bugs": {

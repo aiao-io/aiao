@@ -18,6 +18,7 @@ import {
   type IRepository,
   isAdapterShutdownError,
   type LocalAiaoRxBranchRepository,
+  type LocalAiaoRxChangeRepository,
   type RuleGroup,
   settleCommitted,
   type SwitchBranchPrepareContext,
@@ -161,6 +162,9 @@ export async function fetchLatestHistories(
   return { histories: convertChangesToHistories(allChanges), lastPushedMap, forks };
 }
 
+const minOf = (ids: readonly number[]): number => ids.reduce((least, id) => Math.min(least, id));
+const maxOf = (ids: readonly number[]): number => ids.reduce((most, id) => Math.max(most, id));
+
 /**
  * 写事务里复核：选取之后被 push 认领、或回执已落库的变更不能再撤销。
  *
@@ -183,7 +187,27 @@ const pushedSinceSelected = async (
     where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: branchId }] }
   });
   const lastPushedMap = buildLastPushedMap(repoSyncs, host.rx.versionManager.pushInFlight.snapshot());
-  return changes.some(change => isChangePushed(change, lastPushedMap));
+  if (changes.some(change => isChangePushed(change, lastPushedMap))) return true;
+  // 推到一半停下的：收下了回执，水位线还在它们前面
+  const ids = changes.map(({ id }) => id);
+  const answered = await (executor.getRepository(AiaoRxChange) as unknown as LocalAiaoRxChangeRepository).find({
+    where: {
+      combinator: 'and',
+      rules: [
+        { field: 'id', operator: 'between', value: [minOf(ids), maxOf(ids)] },
+        { field: 'branchId', operator: '=', value: branchId },
+        {
+          combinator: 'or',
+          rules: [
+            { field: 'remoteId', operator: '!=', value: null },
+            { field: 'rejectedAt', operator: '!=', value: null }
+          ]
+        }
+      ]
+    }
+  });
+  const selected = new Set(ids);
+  return answered.some(({ id }) => selected.has(id));
 };
 
 /**
@@ -339,7 +363,8 @@ export async function applyUndoRedoHistories(
  *
  * @remarks
  * `pushableCount$` 的计数与 `pushableHistories$` 的清单都用它（US-317）：口径只有这一处，
- * 各拼一份的那一刻就是两个数对不上的那一刻。被拒的变更推送时水位线已越过它们，不靠 `rejectedAt` 排除。
+ * 各拼一份的那一刻就是两个数对不上的那一刻。拿到回执的（`remoteId`、`rejectedAt`）要单独排除：推到一半停下时，
+ * 水位线还没越过它们。
  */
 export async function buildPendingPushWhere(rx: AiaoRx): Promise<RuleGroup<AiaoRxChange> | null> {
   const connected = await firstValueFrom(rx.connected$);
@@ -365,6 +390,7 @@ export async function buildPendingPushWhere(rx: AiaoRx): Promise<RuleGroup<AiaoR
       { field: 'branchId', operator: '=', value: branch.id },
       { field: 'revertChangeId', operator: '=', value: null },
       { field: 'remoteId', operator: '=', value: null },
+      { field: 'rejectedAt', operator: '=', value: null },
       { combinator: 'or', rules: repoRules }
     ]
   };

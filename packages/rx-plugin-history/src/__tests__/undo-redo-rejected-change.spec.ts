@@ -1,32 +1,20 @@
 /**
  * 被拒变更 × undo / redo 的交互
  *
- * US-218 阶段 B 之后，「待推」查询都加了 `rejectedAt = null`，唯独 `undo-redo-apply.ts`
- * 按故事 Out of Scope 没改。本文件固定撤销 / 重做遇到被拒变更时的行为，观察逐条写进用例注释。
+ * 被拒的变更已经有了结局：本地退回了远端的样子，它不再待推。所以撤销、待推计数与待推清单都直接看 `rejectedAt`，
+ * 和看 `remoteId` 一样，不等水位线越过它。推到一半停下时（`rx-plugin-sync` 的 `persistPushReceipts`），
+ * 收下的回执先落库、水位线留在原处，只靠水位线会把被拒的变更重新算成可撤销、待推。
  *
- * 评估结论：下面第 4 条经公开入口不可达，不改代码（roadmap 的零散收尾项据此关闭）。
- * - 被拒标记只在推进水位线的同一个本地事务里写下，同一事务还把被拒实体对齐到远端当前行：rx-plugin-sync
- *   `push-repository.spec.ts`「applied 写 remoteId，被拒实体的全部源变更写 rejectedAt / rejection，水位线越过两者」
- *   与「本地提交事务失败：remoteId 与被拒标记都不留，水位线不动」。
- * - undo 选候选时与写事务里各按水位线排除一次（本文件「HistoryManager.history().undo() 对被拒变更」，
- *   `undo-push-claim-recheck.spec.ts`「选取之后回执已落库、水位线越过这条变更：undo 同样中止」），被拒变更进不了 redo 栈；
- *   redo 栈里只有本会话撤销过的变更，撤销期间它们不在待推集合里，不会在栈上被拒。
- * - 待推计数与待推清单共用 `buildPendingPushWhere`（US-317），同样靠水位线排除，与推送规划的结果一致。
- * 只有水位线退到被拒变更之下，第 2、3 条的间接排除才会失效。今天写水位线的路径只会前移
- * （`push-repository.ts`、`query-cache-outbox.ts`），新同步记录从 null 起步；改水位线语义之前先回到这里。
- *
- * 观察到的实际行为（与下方用例一一对应）：
- * 1. `applyUndoRedoHistories` 对被拒变更一视同仁：undo 照常落 inversePatch 并打
- *    `revertChangeId`，redo 照常重放 patch 并清 `revertChangeId`；`rejectedAt` /
- *    `rejection` 从头到尾不被触碰、也不进任何 update patch —— 被拒标记**永远不会被撤销清掉**。
- * 2. 公开入口 `history().undo()` 今天到不了被拒变更：回执落库与水位线推进是同一个事务
- *    （`persistPushReceipts`），`filterUndoableHistories` 的 `id > lastPushedChangeId`
- *    已经把它排掉。但排除是**间接的** —— 谓词完全不看 `rejectedAt`，水位线一旦缺位
- *    （比如未来改成逐条回执、水位线不再整批推进），被拒变更就会重新变得可撤销。
- * 3. `updatePushableCount` 的计数查询同样没有 `rejectedAt` 规则，靠
- *    `buildPushableRepositoryRules` 的 `id > watermark` 间接排除。
- * 4. 因此「redo 一条被拒变更」的净效果：本地实体状态重新应用了远端拒绝过的编辑，
- *    而这条变更永远不会再被推送 —— 本地与远端就此静默分叉，且没有兜底提示。
+ * 逐条说明（与下方用例一一对应）：
+ * 1. `applyUndoRedoHistories` 自己不分被拒没被拒：交给它什么就撤销、重做什么，`rejectedAt` / `rejection`
+ *    从头到尾不被触碰、也不进任何 update patch —— 被拒标记**永远不会被撤销清掉**。所以关口要设在它前面与写事务里。
+ * 2. 公开入口 `history().undo()` 到不了被拒变更：选候选时 `partitionUndoableHistories` 按 `rejectedAt` 排除，
+ *    写事务里按库里的回执再核对一次（`undo-push-claim-recheck.spec.ts`「选取之后拿到了回执、水位线还没越过它」）。
+ * 3. `pushableCount$` 与 `pushableHistories$` 共用 `buildPendingPushWhere`（US-317），条件里有 `rejectedAt = null`，
+ *    与推送规划的待推查询一致；注销设备数据前的计数（`@aiao/rx` 的 `remove-identity-data.ts`）同一口径。
+ * 4. 放行一条被拒变更的后果：撤销把本地改成反向补丁的值，重做又写回远端拒绝过的值，这条变更却永远不会再推，
+ *    本地与远端就此不一致。redo 没有另设关口：被拒的变更进不了重做栈，但栈里更晚的那条，反向补丁带着被拒的值。推送全部被拒时
+ *    栈不清空，这时重做它再撤销，被拒的值就写回本机，这是已知限制。
  */
 import {
   AiaoRxBranch,
@@ -186,20 +174,23 @@ describe('applyUndoRedoHistories 对被拒变更', () => {
 });
 
 describe('filterUndoableHistories 对被拒变更的判定', () => {
-  it('回执推进水位线后被拒变更不可撤销 —— 但排除是间接的，靠 id > lastPushedChangeId 而不是 rejectedAt', () => {
+  it('水位线越过了被拒变更：不可撤销', () => {
     const history = createHistoryItem([createRejectedChange(5)]);
-    // 回执落库与水位线推进是同一个事务（persistPushReceipts）：被拒变更所在仓库的
-    // lastPushedChangeId 必然 >= 它的 id，公开入口 history().undo() 因此够不到被拒变更。
-    const lastPushedMap = new Map([['public:User', 7]]);
-    expect(filterUndoableHistories([history], lastPushedMap)).toEqual([]);
+    expect(filterUndoableHistories([history], new Map([['public:User', 7]]))).toEqual([]);
   });
 
-  it('水位线缺位时被拒变更重新变得可撤销 —— 过滤谓词完全不看 rejectedAt', () => {
-    // 观察（疑似脆弱点）：谓词只查 remoteId / 水位线 / undo 边界，被拒标记不在其中。
-    // 今天的回执语义保证「被拒 ⇔ 水位线已越过它」，两者是同一事务写下的；
-    // 一旦水位线语义变化（如逐条回执、部分推进），被拒变更会再次进入可撤销列表。
-    const history = createHistoryItem([createRejectedChange(5)]);
-    expect(filterUndoableHistories([history], new Map())).toEqual([history]);
+  it('推到一半停下、水位线还没越过被拒变更：同样不可撤销，没拿到回执的照常可撤销', () => {
+    const rejected = createHistoryItem([createRejectedChange(5)]);
+    const pending = createHistoryItem([createRejectedChange(6, { rejectedAt: null, rejection: null })]);
+    expect(filterUndoableHistories([pending, rejected], new Map())).toEqual([pending]);
+  });
+
+  it('一笔事务里有一条被拒：整笔都不可撤销', () => {
+    const history = createHistoryItem([
+      createRejectedChange(5),
+      createRejectedChange(6, { rejectedAt: null, rejection: null })
+    ]);
+    expect(filterUndoableHistories([history], new Map())).toEqual([]);
   });
 });
 
@@ -250,7 +241,7 @@ const pendingWhereOf = (count: ReturnType<typeof vi.fn>): { rules: unknown[] } =
   (count.mock.calls[0][0] as { where: { rules: { rules: unknown[] }[] } }).where.rules[0];
 
 describe('updatePushableCount 的计数查询与被拒变更', () => {
-  it('有水位线时靠 repoRules 的 id > watermark 间接排除被拒变更，查询本身没有 rejectedAt 规则', async () => {
+  it('有水位线时：待推条件带 rejectedAt = null，与水位线各管各的', async () => {
     const { count, host } = createCountHarness(7);
 
     await updatePushableCount(host);
@@ -261,23 +252,17 @@ describe('updatePushableCount 的计数查询与被拒变更', () => {
     expect(where.rules).toContainEqual({ field: 'branchId', operator: '=', value: 'main' });
     expect(where.rules).toContainEqual({ field: 'revertChangeId', operator: '=', value: null });
     expect(where.rules).toContainEqual({ field: 'remoteId', operator: '=', value: null });
+    expect(where.rules).toContainEqual({ field: 'rejectedAt', operator: '=', value: null });
 
     const orGroup = where.rules.find(
       rule => typeof rule === 'object' && rule !== null && (rule as { combinator?: string }).combinator === 'or'
     );
     expect(orGroup).toBeDefined();
     const repoRules = (orGroup as { rules: { rules: unknown[] }[] }).rules[0]!.rules;
-    // 被拒变更（id 5 < 水位线 7）被 id > watermark 排掉 —— 与 filterUndoableHistories 同一个间接机制
     expect(repoRules).toContainEqual({ field: 'id', operator: '>', value: 7 });
-
-    // 观察（疑似缺陷，见文件头第 3 条）：这条计数查询与「待推」查询不同，没有 rejectedAt 过滤。
-    const flat = JSON.stringify(where.rules);
-    expect(flat).not.toContain('rejectedAt');
   });
 
-  it('水位线缺位时计数查询没有 id 上界 —— 被拒变更会被计为待推', async () => {
-    // 与 filter 层的缺位情形同源：真实流程里被拒必然伴随水位线推进，此缺口今天不可达；
-    // 但它说明「不再推送被拒变更」这件事在两处都只由水位线这一个机制扛着。
+  it('还没有水位线（第一次推送就停在半路）：条件里没有编号下限，被拒的仍靠 rejectedAt 排除', async () => {
     const { count, host } = createCountHarness(null);
 
     await updatePushableCount(host);
@@ -291,9 +276,7 @@ describe('updatePushableCount 的计数查询与被拒变更', () => {
       { field: 'namespace', operator: '=', value: 'public' },
       { field: 'entity', operator: '=', value: 'User' }
     ]);
-    expect(repoRules).not.toContainEqual(expect.objectContaining({ field: 'id' }));
-    const flat = JSON.stringify(where.rules);
-    expect(flat).not.toContain('rejectedAt');
+    expect(where.rules).toContainEqual({ field: 'rejectedAt', operator: '=', value: null });
   });
 });
 
@@ -386,7 +369,7 @@ describe('HistoryManager.history().undo() 对被拒变更（公开入口）', ()
 describe('HistoryItem 描述', () => {
   it('被拒变更照常出现在历史列表里（不带被拒标记的展示差异）', () => {
     // 观察：fetchLatestHistories 的查询没有 rejectedAt 过滤，被拒变更与普通变更同样进
-    // histories$ / undoHistories$ 的输入，只是随后被水位线判定挡在可撤销列表外。
+    // histories$ / undoHistories$ 的输入，只是随后被挡在可撤销列表外。
     const history = createHistoryItem([createRejectedChange(5)]);
     expect(history.type).toBe('INSERT');
     expect(history.description).toBe('创建 User');

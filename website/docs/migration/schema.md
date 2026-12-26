@@ -18,10 +18,10 @@ interface MigrationType {
 
 执行规则：
 
-1. 迁移在数据库连接阶段自动运行（建表之后）。
+1. 迁移在 `connect()` 时自动运行。打开已有的库时，它排在补建缺表**之前**：这一版新加的实体，以及用户跳过的那几版里加的实体，这时表都还没有。全新的库直接按现在的结构建表，只把迁移记为已执行，不运行 `up()`。
 2. 按 `name` 字典序排序执行 —— 建议用 `0001-`、`0002-` 前缀保证顺序。
 3. 已执行的迁移记录在内建的 `rx_migration` 表中，**不会重复执行**。
-4. 某条迁移 `up()` 抛错会记录错误并中断，修复后重连继续。
+4. 还没执行过的迁移在同一个事务里依次运行。任何一条抛错，这一批整体回滚，`connect()` 失败；修好之后重新连接，再从头跑这一批。
 
 > **为什么 `up()` 收 `executor`**：`up()` 是唯一能在迁移事务体内运行的用户代码。迁移里的所有数据写入必须经 `executor.getRepository(X)` 或 `executor.query()` 发出 —— 直接 `entity.save()` 会落回适配器队列并永久挂起（队列的唯一槽位正被本次迁移所在的事务占用）。形参可省略（TS 允许形参更少），不写数据的迁移无需关心它。
 
@@ -64,7 +64,6 @@ SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新�
 
 ```typescript
 import { AiaoRx } from '@aiao/rx';
-import { firstValueFrom } from 'rxjs';
 
 const db = new AiaoRx({
   dbName: 'myapp',
@@ -73,19 +72,8 @@ const db = new AiaoRx({
     {
       name: '0001-backfill-todo-completed',
       async up(executor) {
-        // 持有 executor 才算「在迁移事务内」
-        const todoRepo = executor.getRepository(Todo);
-
-        // 1. 查询历史数据
-        const todos = await todoRepo.find({});
-
-        // 2. 回填：把缺失的 completed 字段补为 false
-        for (const todo of todos) {
-          if (todo.completed === undefined) {
-            todo.completed = false;
-            await todoRepo.update(todo);
-          }
-        }
+        // 把缺失的 completed 补为 false。持有 executor 才算「在迁移事务内」
+        await executor.query(`UPDATE ${executor.tableRef(Todo)} SET "completed" = false WHERE "completed" IS NULL`);
       },
       async down() {
         // 预留：如需回滚在此实现
@@ -97,6 +85,135 @@ const db = new AiaoRx({
 await db.connect('sqlite');
 ```
 
+这段假定 `todo` 表和 `completed` 列从第一版就有。后来才加的表和列，要像下一节那样先查再动。
+
+## 在迁移里手写加列
+
+给已有实体加字段时，已有库的表里没有这一列，要在迁移里自己补。先看表和列在不在，再决定加不加。有两种库不检查就会每次打开都失败：
+
+- **库里还没有这张表。** 用户跳过了引入这个实体的那一版。这时不用加：迁移跑完之后补建缺表，建出来就带着新列。
+- **表里已经有这一列。** 先发的那一版给实体加了字段却忘了写迁移，在那一版上新建的库就是这样。
+
+SQLite 系列：
+
+```typescript
+{
+  name: '0002-add-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // 带双引号的物理表名，例如 "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    const columns = rows.map(([name]) => name);
+    if (columns.length === 0 || columns.includes('level')) return;
+    await executor.query(`ALTER TABLE ${table} ADD COLUMN "level" TEXT`);
+  },
+  async down() {}
+}
+```
+
+PGlite：
+
+```typescript
+{
+  name: '0002-add-note-level',
+  async up(executor) {
+    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ADD COLUMN IF NOT EXISTS "level" TEXT`);
+  },
+  async down() {}
+}
+```
+
+迁移跑完，连接接着按新结构重建变更触发器，之后新列的改动照常进变更日志，能同步，也能撤销。0.0.31 及更早的版本不重建：新列的改动写进了表，却不进变更日志，也不报错。用那些版本手写加过列的库，升级后第一次打开时重建一次。
+
+有三件事重建管不到：
+
+- **迁移里给新列回填的值不进变更日志。** 远端和其他设备拿不到这些值。只在本机用、但用了分支的应用也会丢值：建分支之后新建的行，切走再切回来，回填的值就空了。这两种应用在迁移里只加列，回填放到连接之后，见[下一节](#连接之后给新列回填)。
+- **漏记的改动不会自己补上。** 把那一列改成别的值保存，再改回来保存，下一次推送就会带上它。原值再保存一遍不算改动。
+- **不要再用旧版本打开同一个库。** 旧版本打开库、切换分支、拉取到改动时（SQLite 系还包括批量写入），会按旧结构改写触发器。改写之后，新列的改动不进变更日志；停在分支上来回切换，新列的值还会丢。旧版本关掉之后，新版本下一次打开会重建。有一种情况例外：旧标签页一直开着，在新版本打开之后才改写，这时新版本重新打开也不重建，要等它自己切换一次分支，或拉取到一次改动（SQLite 系批量写入一次也行）。所以发版时要让旧标签页先退出，见[发布顺序](#发布顺序)里的旧 bundle 门禁。
+
+## 连接之后给新列回填
+
+等 `connect()` 完成后用 `save()` 逐条回填，值才会进变更日志。`save()` 只记在当前分支上，所以每条分支都要切过去各写一次。例如给 `Note` 加了可空的 `heading`，用原来的 `title` 填上：
+
+```typescript
+import { firstValueFrom } from 'rxjs';
+
+const { versionManager } = db;
+const current = await versionManager.getCurrentBranch();
+for (const { id, local } of await versionManager.listBranches()) {
+  if (!local) continue; // 只在远端的分支
+  await versionManager.switchBranch(id);
+  const notes = await firstValueFrom(Note.findAll({ where: { combinator: 'and', rules: [] } }));
+  for (const note of notes) {
+    if (note.heading !== null) continue; // 已经填过
+    note.heading = note.title;
+    await note.save();
+  }
+}
+await versionManager.switchBranch(current.id);
+```
+
+它会来回切分支，放在应用显示数据之前跑。中途关掉了，下次打开再跑一遍就行。没装历史插件的应用没有分支，也没有 `versionManager`，只要中间那段循环。
+
+迁移里已经填成同一个值的，再存原值不算改动，不会进变更日志：先改成别的值保存，再改回来保存，同样每条分支各做一次。
+
+## 在迁移里改名、删列
+
+**直接改列名只适合没有分支、也不同步的库。** 已经记下的变更日志仍用旧列名：
+
+- 用了分支的，切走再切回来，建分支之后新建的行拿不到新列的值。列必填时切不回来，列可空时值变空。
+- 要同步的，还没推送的改动推出去仍是旧列名。
+
+这两种应用不要改列名，分三步走：
+
+1. 加一个可空的新列，旧列和实体上的旧字段都留着。旧字段必填的，新建时两个都要写。
+2. [连接之后给新列回填](#连接之后给新列回填)，每条分支各写一次。
+3. 旧列可以一直留着。要删，先确认没有用户会从第 1 步之前的版本直接升上来：那样加列和删列在一次连接里跑完，旧值来不及写进新列就没了。远端的旧列再晚一步删，还没推送的旧改动仍带着它。
+
+改名和删列都要先删变更触发器。迁移运行时，表上还挂着按旧结构生成的触发器，连接要等全部迁移跑完才重建。它引用着被改名、删掉的列，会挡住两种写法：
+
+- **PGlite**：改名或删列之后，同一次 `connect()` 里再写这张表就会失败，写在同一条迁移里、写在后面的迁移里都一样。
+- **SQLite 系列**：删列那一句 `ALTER TABLE … DROP COLUMN` 自己就会失败。
+
+SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：
+
+```typescript
+{
+  name: '0003-drop-note-title',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (!rows.some(([name]) => name === 'title')) return; // 表还没有，或者已经删过
+    for (const event of ['insert', 'update', 'delete']) {
+      await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+    }
+    await executor.query(`ALTER TABLE ${table} DROP COLUMN "title"`);
+  },
+  async down() {}
+}
+```
+
+PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
+
+```typescript
+{
+  name: '0003-drop-note-title',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app"."note"
+    await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
+    await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+  },
+  async down() {}
+}
+```
+
+直接改列名时，把 `DROP COLUMN` 那一句换成 `RENAME COLUMN "title" TO "heading"`，其余一样。PGlite 的改名不支持 `IF EXISTS`，要像 SQLite 那段一样先查列在不在。
+
+**触发器用的是建它时的表名。** 表在迁移里改过名、之后还没有用 0.0.32 或更新的版本打开过的，触发器仍叫旧表名。这时新旧两个名字都要 `DROP TRIGGER IF EXISTS`，只删新名字的，这次升级会失败，重试也一样。
+
+删掉触发器之后，这次迁移里对这张表的写入不进变更日志，与迁移里回填新列一样处理。
+
+> 逐版升级测不出触发器的问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次；用了分支的，再切走、切回来看一遍值在不在。
+
 ## 命名与顺序建议
 
 - 用零填充的数字前缀（`0001-`、`0002-`）保证字典序即执行序。
@@ -105,9 +222,9 @@ await db.connect('sqlite');
 
 ## 注意事项
 
-1. 迁移在**建表之后、应用查询之前**运行，此时可安全读写实体仓库。
+1. 迁移运行时，库里只有旧版本留下的表和列。还没有的表不能读写；新字段的列先补上，才能经 `executor.getRepository(X)` 写它或按它筛选。
 2. 迁移记录持久化在本地库中，卸载/清空数据库会重置迁移历史。
-3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分多条迁移完成。
+3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分几个版本完成，步骤见[在迁移里改名、删列](#在迁移里改名删列)。
 
 ## 参考
 

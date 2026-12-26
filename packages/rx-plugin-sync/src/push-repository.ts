@@ -10,16 +10,15 @@ import {
   AiaoRxChange,
   AiaoRxChangeRuleGroup,
   AiaoRxDependencyFailedError,
+  type AiaoRxEntityId,
   AiaoRxError,
   AiaoRxPartialSyncError,
   AiaoRxSync,
   assertSingleActiveBranch,
-  compactChanges,
   declareTrustedWrite,
   type EntityType,
-  getAiaoRxChangeEntityIdQueryValues,
-  getAiaoRxChangeKey,
   getEntityMetadata,
+  getEntityStatus,
   getOrCreateSyncRecord,
   getSyncType,
   IRepository,
@@ -27,6 +26,7 @@ import {
   type PushRepositoryResult,
   type RemoteChangeRejection,
   type RemoteChangeResult,
+  type RemoteEntityRef,
   type RemoteMergeOptions,
   type RemoteMergeResult,
   repositoryKey,
@@ -35,15 +35,16 @@ import {
   RepositorySyncErrorEvent,
   resolvePushIneligibility,
   type SwitchVersionActions,
-  type SwitchVersionChange,
   type SyncFailure,
   type SyncRejection,
   type TransactionExecutor,
-  TrustedWriteIntent
+  TrustedWriteIntent,
+  tryGetEntityStatus
 } from '@aiao/rx';
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
 import { firstValueFrom } from 'rxjs';
 import { getAncestorBranchIds } from './branch-utils.js';
+import { REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
 import { exchangeScope } from './bucket-exchange.js';
 import { findBlockingDependency } from './cascade-blocking.js';
 import {
@@ -54,7 +55,21 @@ import {
   type RepositoryIdentifier
 } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
+import { ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { planCycleBatches } from './push-cycle.js';
+import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './push-entries.js';
+import { type Row, rowsToRead } from './push-unique-values.js';
+import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
+import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
+import { dropBlocked } from './rejected-alignment-blocked.js';
+import {
+  addAlignment,
+  alignmentOf,
+  type ChangeVisibility,
+  type RejectedRow,
+  type RowAlignment
+} from './rejected-alignment.js';
+import { RejectedLocalRows, rowKeyOf, rowRefOf, toPropertyNames } from './rejected-local-rows.js';
 import { instantiateSyncRecord, settleRemoteBackend, stopOnRemoteBackendMismatch } from './remote-backend.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
@@ -254,8 +269,8 @@ export async function pushRepository(
   // 本次调用已落库的被拒；先于完成/错误事件交出去，监听者看到事件时清单已是最新
   const rejections: SyncRejection[] = [];
   const settleRejections = (): void => {
-    if (rejectionSink) rejectionSink.push(...rejections);
-    else reportPushRejections(sm, rejections);
+    if (!rejectionSink) reportPushRejections(sm, rejections);
+    else for (const rejection of rejections) rejectionSink.push(rejection);
   };
 
   try {
@@ -380,7 +395,7 @@ async function pushWithCascade(
 }
 
 /**
- * 一次推完一组仓库：一张依赖图、两个相位、回执同一个本地事务落库
+ * 一次推完一组仓库：一张依赖图、一份排好的次序、回执同一个本地事务落库
  *
  * @param sm - SyncManager 实例
  * @param repositories - 点名推送的仓库，调用方已确认它们有推送资格
@@ -446,7 +461,7 @@ function cascadeFailures(results: readonly PushRepositoryResult[]): SyncFailure[
 }
 
 /**
- * 按两个相位推完一组仓库，全部相位跑完后统一提交
+ * 按步骤推完一组仓库，全部推完后统一提交
  *
  * @param sm - SyncManager 实例
  * @param graph - 依赖图，排序与依赖闸门都读它
@@ -457,14 +472,13 @@ function cascadeFailures(results: readonly PushRepositoryResult[]): SyncFailure[
  * @returns 每个仓库一条结果，按 INSERT 拓扑序（父先子后）
  *
  * @remarks
- * 这里**按相位**扫两遍仓库，而不是按单一拓扑序扫一遍。
- * 理由见 {@link topologicalSortForAction} —— INSERT 要父先、DELETE 要子先，
- * 一个顺序不可能同时满足。
+ * 先把全部仓库的待推变更查齐，再一起排次序（{@link arrangePushSteps}）：一行能不能删，要看别的表里有没有行刚从它下面离开。
+ * 每一步扫一遍仓库，INSERT 父先、DELETE 子先（{@link topologicalSortForAction}），一个顺序不可能同时满足。
  *
- * 每个仓库的「查变更 + 压缩」只做一次（{@link planRepositoryPush}），两个相位共用同一份
- * 计划；落库（写 `remoteId` + 推进水位线）也只做一次，在全部相位跑完后统一提交
- * （{@link commitPushPlans}）。否则 `originalCount` / `compacted` 会被算两遍，
- * 且第一个相位就把水位线推到最大 change id，第二个相位的变更会被整批吞掉。
+ * 各仓先后查询，途中用户还在改：都只查到同一个变更号为止，不会看到「删文件夹」却没看到它之前的「移走文件」。
+ *
+ * 每个仓库只查一次、只压缩一次；落库（写 `remoteId` + 推进水位线）在全部推完、或推到一半停下之后统一做
+ * （{@link commitPushPlans}）。中途推进水位线会把后面几步的变更整批吞掉。
  *
  * @internal
  */
@@ -476,114 +490,272 @@ async function runCascade(
   inFlight: PushInFlightSession,
   rejections: SyncRejection[]
 ): Promise<PushRepositoryResult[]> {
-  const orderRepos = (action: SortActionKind): RepositoryIdentifier[] =>
-    topologicalSortForAction(graph, action).filter(repo => repoKeys.has(repositoryKey(repo)));
-
-  const nodes = new Map<string, CascadeNode>();
-  const failedRepos = new Map<string, Error>();
-
-  for (const phase of PUSH_PHASES) {
-    const ordered = orderRepos(phase.action);
-    for (let index = 0; index < ordered.length;) {
-      // 外键成环的仓库在排序里连续排列，整个环一起走这个相位（US-038）
-      const cycle = graph.get(repositoryKey(ordered[index]))?.cycle;
-      if (!cycle) {
-        await runCascadePhase(sm, graph, ordered[index], phase, options, nodes, failedRepos, inFlight);
-        index += 1;
-        continue;
-      }
-      let end = index + 1;
-      while (end < ordered.length && graph.get(repositoryKey(ordered[end]))?.cycle === cycle) end += 1;
-      const unit: CycleUnit = { graph, cycle, members: ordered.slice(index, end) };
-      await runCyclePhase(sm, unit, phase, options, nodes, failedRepos, inFlight);
-      index = end;
-    }
+  const run = createCascadeRun(sm, graph, repoKeys, options, inFlight);
+  const upTo = await latestLocalChangeId(sm);
+  for (const unit of run.unitsFor('DELETE')) await loadUnit(run, unit, upTo);
+  const sources = [...run.nodes.values()].flatMap(node => (node.source && !node.result ? [node.source] : []));
+  const steps = arrangePushSteps(sources, branchIdsOf(sources));
+  for (const unit of run.unitsFor('DELETE')) await planUnit(run, unit, steps);
+  // 推到一半停下的仓库也在里面：它已经拿到的回执照样算数
+  const insertOrder = run.unitsFor('INSERT').flatMap(unit => unit.nodes);
+  const plans = insertOrder.flatMap(node => (node.plan ? [node.plan] : []));
+  for (const [index, step] of steps.entries()) {
+    keepParentsOfRefused(plans, step);
+    for (const unit of run.unitsFor(step.action)) await pushUnit(run, unit, step, index === 0);
   }
+  // 停在半路时，后面几步还没轮到：该留下的上级现在就定下来，与下面那一行的退回一起落库
+  for (const step of steps) keepParentsOfRefused(plans, step);
 
-  // 相位全部跑完才落库：水位线必须一次推到位，中途推进会吞掉后一个相位的变更
-  const insertOrder = orderRepos('INSERT').map(repo => {
-    const node = nodes.get(repositoryKey(repo));
-    // 每个相位都会遍历全部仓库，节点必然已建好
-    if (!node) throw new AiaoRxError(`Internal error: cascade node missing for ${repositoryKey(repo)}`);
-    return node;
-  });
-  // 未定案的仓库一起提交：被拒对齐的删除要子先父后、恢复要父先子后，逐仓各开一个事务做不到
-  const committed = await commitPushPlans(
-    sm,
-    insertOrder.flatMap(node => (node.result ? [] : [node.plan!])),
-    rejections
-  );
+  // 各仓库一起提交：被拒对齐的删除要子先父后、恢复要父先子后，逐仓各开一个事务做不到
+  const committed = await commitPushPlans(sm, plans, rejections);
+  return insertOrder.map(node => settledResult(node, node.plan && committed.get(node.plan)));
+}
 
-  return insertOrder.map(node => {
-    const result = node.result ?? committed.get(node.plan!);
-    if (!result) throw new AiaoRxError(`Internal error: push result missing for ${repositoryKey(node.repo)}`);
-    return result;
-  });
+/** 一个仓库的最终结果：提前定案的保留它的原因，条数按实际落库的算 */
+function settledResult(node: CascadeNode, committed: PushRepositoryResult | undefined): PushRepositoryResult {
+  if (node.result) {
+    return committed ? { ...node.result, rejected: committed.rejected, failed: committed.failed } : node.result;
+  }
+  if (!committed) throw new AiaoRxError(`Internal error: push result missing for ${repositoryKey(node.repo)}`);
+  return committed;
 }
 
 /**
- * 级联推送中一个仓库的跨相位状态
+ * 这一轮要推的分支，祖先在后
  *
- * `result` 一旦落定就不再进入后续相位：可能是被闸门挡下（跳过 / 依赖失败）、
- * 无变更可推、或某个相位推失败了。否则 `plan` 一直留到所有相位跑完再统一提交。
+ * @remarks
+ * 各仓库逐个查变更，查到一半用户切了分支，后查的带着另一条分支的变更。几条分支同出一根，从根往下接起来，祖先仍在前。
+ */
+const branchIdsOf = (sources: readonly RepositoryPushSource[]): string[] =>
+  [...new Set(sources.flatMap(({ branchIds }) => branchIds.toReversed()))].toReversed();
+
+/**
+ * 级联推送中一个仓库的状态
+ *
+ * `result` 一旦落定就不再往下推：可能是被闸门挡下（跳过 / 依赖失败）、无变更可推、或某一步推失败了。
+ * `plan` 一直留到最后统一提交：推到一半停下的，已经拿到的回执也要落库。
  *
  * @internal
  */
 interface CascadeNode {
   readonly repo: RepositoryIdentifier;
+  source?: RepositoryPushSource;
   plan?: RepositoryPushPlan;
   result?: PushRepositoryResult;
 }
 
-/**
- * 让一个仓库走完某一个相位：先过依赖闸门，再过同步资格闸门，然后只推本相位那几类动作
- *
- * @internal
- */
-async function runCascadePhase(
-  sm: SyncManager,
-  graph: DependencyGraph,
-  repo: RepositoryIdentifier,
-  phase: PushPhase,
-  options: Required<PushRepositoryOptions>,
-  nodes: Map<string, CascadeNode>,
-  failedRepos: Map<string, Error>,
-  inFlight: PushInFlightSession
-): Promise<void> {
-  const node = cascadeNodeOf(nodes, repo);
-
-  // 上一个相位已经定案（跳过 / 无变更 / 推失败），不再往下推
-  if (node.result) return;
-
-  // 阻断边随相位翻转：DELETE 相位子先父后（被 requiredBy 阻断），
-  // INSERT 相位父先子后（被 dependsOn 阻断）。理由见 findBlockingDependency 的 @remarks。
-  const blocked = findBlockingDependency(
-    graph,
-    repositoryKey(repo),
-    failedRepos,
-    dependencyEdgeForAction(phase.action)
-  );
-  if (blocked) {
-    settleBlocked(node, blocked.dependency, blocked.cause, failedRepos);
-    return;
-  }
-
-  const plan = await prepareCascadeNode(sm, node, inFlight, failedRepos);
-  if (!plan) return;
-
-  await pushPlanEntries(sm, plan, phase.kinds, options.batchSize);
-  settleFailedPlan(node, failedRepos);
+/** 排序里一起走的一组：一个仓库，或外键成环的几个（US-038） */
+interface CascadeUnit {
+  readonly nodes: readonly CascadeNode[];
+  readonly cycle?: DependencyCycle;
 }
 
-/** 取（或建）一个仓库的级联节点 */
-function cascadeNodeOf(nodes: Map<string, CascadeNode>, repo: RepositoryIdentifier): CascadeNode {
-  const repoKey = repositoryKey(repo);
-  let node = nodes.get(repoKey);
-  if (!node) {
-    node = { repo };
-    nodes.set(repoKey, node);
+/** 一次级联推送共用的状态 */
+interface CascadeRun {
+  readonly sm: SyncManager;
+  readonly graph: DependencyGraph;
+  readonly options: Required<PushRepositoryOptions>;
+  readonly inFlight: PushInFlightSession;
+  readonly nodes: ReadonlyMap<string, CascadeNode>;
+  readonly failedRepos: Map<string, Error>;
+  /** 按一种动作的先后排好的各组 */
+  readonly unitsFor: (action: SortActionKind) => readonly CascadeUnit[];
+}
+
+function createCascadeRun(
+  sm: SyncManager,
+  graph: DependencyGraph,
+  repoKeys: ReadonlySet<string>,
+  options: Required<PushRepositoryOptions>,
+  inFlight: PushInFlightSession
+): CascadeRun {
+  const nodes = new Map<string, CascadeNode>([...repoKeys].map(key => [key, { repo: graph.get(key)!.repository }]));
+  const unitsFor = (action: SortActionKind): CascadeUnit[] => {
+    const units: { nodes: CascadeNode[]; cycle?: DependencyCycle }[] = [];
+    for (const repo of topologicalSortForAction(graph, action)) {
+      const node = nodes.get(repositoryKey(repo));
+      if (!node) continue;
+      const cycle = graph.get(repositoryKey(repo))!.cycle;
+      // 外键成环的仓库在排序里连续排列，整个环一起走
+      if (cycle && units.at(-1)?.cycle === cycle) units.at(-1)!.nodes.push(node);
+      else units.push({ nodes: [node], cycle });
+    }
+    return units;
+  };
+  return { sm, graph, options, inFlight, nodes, failedRepos: new Map(), unitsFor };
+}
+
+/**
+ * 过依赖闸门
+ *
+ * @returns 这一组里还要往下推的仓库；环外的依赖失败时整组都以依赖失败定案，返回空
+ *
+ * @remarks
+ * 阻断边随动作翻转：DELETE 子先父后（被 requiredBy 阻断），INSERT 父先子后（被 dependsOn 阻断）。
+ * 理由见 {@link findBlockingDependency} 的 `@remarks`。
+ */
+function openNodes(run: CascadeRun, unit: CascadeUnit, action: SortActionKind): CascadeNode[] {
+  const active = unit.nodes.filter(node => !node.result);
+  const memberKeys = new Set(unit.nodes.map(node => repositoryKey(node.repo)));
+  const edge = dependencyEdgeForAction(action);
+  const blocked = active
+    .map(node => findBlockingDependency(run.graph, repositoryKey(node.repo), run.failedRepos, edge))
+    .find(block => block !== undefined && !memberKeys.has(repositoryKey(block.dependency)));
+  if (!blocked) return active;
+  for (const node of active) settleBlocked(node, blocked.dependency, blocked.cause, run.failedRepos);
+  return [];
+}
+
+/** 环内有一个仓库失败，其余没定案的按依赖失败定案：同一批里可能有它们各自的行 */
+function settleCycleFailure(run: CascadeRun, unit: CascadeUnit): void {
+  const failed = unit.nodes.find(node => node.result?.error);
+  if (!failed) return;
+  for (const node of unit.nodes) {
+    if (!node.result) settleBlocked(node, failed.repo, failed.result!.error!, run.failedRepos);
   }
-  return node;
+}
+
+/** 过资格闸门，查出这一组仓库的待推变更 */
+async function loadUnit(run: CascadeRun, unit: CascadeUnit, upTo: number): Promise<void> {
+  for (const node of openNodes(run, unit, 'DELETE')) {
+    await settleOnError(run, node, async () => {
+      // 级联节点必须走和单仓路径同一份资格校验，否则 `remote` / `local` / `none`
+      // 的关联仓会被无差别推去远端
+      const ineligible = await cascadeNodeIneligibility(run.sm, node.repo);
+      if (ineligible) {
+        node.result = { ...emptyPushProgress(), repository: node.repo, success: true, skipped: ineligible };
+        return;
+      }
+      const loaded = await loadUnpushedChanges(run.sm, node.repo.namespace, node.repo.entity, run.inFlight, upTo);
+      if ('emptyResult' in loaded) node.result = { ...loaded.emptyResult, success: true };
+      else node.source = loaded;
+    });
+  }
+  settleCycleFailure(run, unit);
+}
+
+/** 排好次序之后，为这一组仓库各建一份推送计划 */
+async function planUnit(
+  run: CascadeRun,
+  unit: CascadeUnit,
+  steps: readonly PushStep<RepositoryPushSource>[]
+): Promise<void> {
+  for (const node of openNodes(run, unit, 'DELETE')) {
+    await settleOnError(run, node, async () => {
+      const planned = await planRepositoryPush(run.sm, node.source!, steps);
+      if ('emptyResult' in planned) node.result = { ...planned.emptyResult, success: true };
+      else node.plan = planned;
+    });
+  }
+  settleCycleFailure(run, unit);
+  if (unit.cycle?.breakEdges !== null || !unit.nodes.some(node => node.plan && !node.result)) return;
+  // 断不开：环上有资格推的仓库都失败（包括这一轮恰好没有变更的成员），下游由依赖闸门挡下
+  for (const node of unit.nodes) {
+    if (node.result?.skipped !== undefined && node.result.success) continue;
+    failCycleNode(node, new AiaoRxForeignKeyCycleError(node.repo, unit.cycle, 'unbreakable'), run.failedRepos);
+  }
+}
+
+/** 准备阶段抛错：这个仓库以零进度失败定案，并传导给依赖它的仓库 */
+async function settleOnError(run: CascadeRun, node: CascadeNode, prepare: () => Promise<void>): Promise<void> {
+  try {
+    await prepare();
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
+    const failures = [{ repository: node.repo, error }];
+    node.result = { ...emptyPushProgress(), repository: node.repo, success: false, error, failures };
+    run.failedRepos.set(repositoryKey(node.repo), error);
+  }
+}
+
+/**
+ * 让一组仓库走一步：先过依赖闸门，再推这一步的条目
+ *
+ * @remarks
+ * 第一步的删除之后，没有东西要推的仓库不过闸门：别的表失败了，已经推完的照常落库。
+ */
+async function pushUnit(
+  run: CascadeRun,
+  unit: CascadeUnit,
+  step: PushStep<RepositoryPushSource>,
+  isFirst: boolean
+): Promise<void> {
+  const entriesOf = (node: CascadeNode): readonly CompactedPushEntry[] =>
+    (node.source && step.entries.get(node.source)) ?? [];
+  const isGate = step.action === 'DELETE' && isFirst;
+  if (!isGate && unit.nodes.every(node => entriesOf(node).length === 0)) return;
+  const active = openNodes(run, unit, step.action);
+  if (active.length === 0) return;
+  if (unit.cycle) {
+    const entries = new Map(active.map(node => [node.plan!, unsettledEntries(node.plan!, entriesOf(node))]));
+    await pushCyclePlans(run, unit.cycle, entries);
+  } else {
+    const [{ plan }] = active;
+    await pushPlanEntries(run.sm, plan!, unsettledEntries(plan!, entriesOf(active[0])), run.options.batchSize);
+  }
+  for (const node of active) settleFailedPlan(node, run.failedRepos);
+}
+
+/** 条目有没有拿到回执：被接受、被拒，或上级不能删而判成被拒 */
+const receiptChecker = (plan: RepositoryPushPlan): ((entry: CompactedPushEntry) => boolean) => {
+  const rejected = new Set(plan.rejectedEntries.map(({ entry }) => entry));
+  return entry => rejected.has(entry) || plan.remoteIdsByChange.has(entry.sourceChanges[0]);
+};
+
+/** 去掉已经有结论的：上级不能删的那几条在推送之前就判成了被拒 */
+const unsettledEntries = (
+  plan: RepositoryPushPlan,
+  entries: readonly CompactedPushEntry[]
+): readonly CompactedPushEntry[] => {
+  const hasReceipt = receiptChecker(plan);
+  return entries.filter(entry => !hasReceipt(entry));
+};
+
+/**
+ * 该离开的行被远端拒绝、还留在原处：它的上级不发删除，也按被拒处理，两样一起退回本机
+ *
+ * @param plans - 这一轮的全部计划，推到一半停下的也在内
+ * @param step - 要删上级的那一步；不删别的行离开过的上级时什么都不做
+ *
+ * @remarks
+ * 发出去的话，远端按外键把那一行一起删掉，所有设备都没有了。里层留下，外层也得留下。已经不在远端的（`gone`）不会再被
+ * 带走，不算。拿不准的都算还在，宁可多留一个上级：新建的可能推过一次、回执丢了，也可能是删掉之后用原来的 id 重建的，
+ * 去远端问又分不清「没有」和「看不到」；只在本机中途经过的上级，也看不出远端到过没有。
+ */
+function keepParentsOfRefused(plans: readonly RepositoryPushPlan[], step: PushStep<RepositoryPushSource>): void {
+  const { leaves } = step;
+  if (!leaves) return;
+  const staying = plans.flatMap(plan =>
+    plan.rejectedEntries.filter(({ rejection }) => rejection.reason !== 'gone').map(({ entry }) => entry)
+  );
+  if (staying.length === 0) return;
+  const ownerOf = new Map(
+    plans.flatMap(plan =>
+      unsettledEntries(plan, step.entries.get(plan.source) ?? []).map(entry => [entry, plan] as const)
+    )
+  );
+  for (const child of staying) {
+    for (const parent of leaves.get(child) ?? []) {
+      const plan = ownerOf.get(parent);
+      if (!plan) continue;
+      ownerOf.delete(parent);
+      staying.push(parent);
+      plan.rejectedEntries.push({ entry: parent, rejection: keptRejection(parent, child) });
+    }
+  }
+}
+
+/** 上级没有发删除的原因，与远端因外键拒绝删除时同一种说法 */
+function keptRejection(parent: CompactedPushEntry, child: CompactedPushEntry): RemoteChangeRejection {
+  const refOf = (entry: CompactedPushEntry) => {
+    const { namespace, entity } = entry.sourceChanges[0];
+    return { namespace, entity, entityId: entryIdOf(entry) };
+  };
+  const [entity, dependsOn] = [refOf(parent), refOf(child)];
+  const message =
+    `${entity.namespace}.${entity.entity} ${entity.entityId} was not deleted: ` +
+    `${dependsOn.namespace}.${dependsOn.entity} ${dependsOn.entityId} may still be under it, its change was rejected`;
+  return { code: '23503', reason: 'dependency', message, entity, dependsOn };
 }
 
 /** 依赖失败：这个仓库整个不推，并把失败传导给依赖它的仓库 */
@@ -604,118 +776,13 @@ function settleBlocked(
   failedRepos.set(repositoryKey(node.repo), error);
 }
 
-/**
- * 过资格闸门并规划一次（后续相位复用同一份计划）
- *
- * @returns 可以推的计划；没有资格、无变更或规划失败时为 `undefined`，`node.result` 已定案
- */
-async function prepareCascadeNode(
-  sm: SyncManager,
-  node: CascadeNode,
-  inFlight: PushInFlightSession,
-  failedRepos: Map<string, Error>
-): Promise<RepositoryPushPlan | undefined> {
-  if (node.plan) return node.plan;
-  const repo = node.repo;
-  // 级联节点必须走和单仓路径同一份资格校验，否则 `remote` / `local` / `none`
-  // 的关联仓会被无差别推去远端
-  const ineligible = await cascadeNodeIneligibility(sm, repo);
-  if (ineligible) {
-    node.result = { ...emptyPushProgress(), repository: repo, success: true, skipped: ineligible };
-    return undefined;
-  }
-
-  try {
-    const planned = await planRepositoryPush(sm, repo.namespace, repo.entity, inFlight);
-    if ('emptyResult' in planned) {
-      node.result = { ...planned.emptyResult, success: planned.emptyResult.success ?? true };
-      return undefined;
-    }
-    node.plan = planned;
-    return planned;
-  } catch (error) {
-    const normalized = error instanceof Error ? error : new Error(String(error));
-    node.result = {
-      ...emptyPushProgress(),
-      repository: repo,
-      success: false,
-      error: normalized,
-      failures: [{ repository: repo, error: normalized }]
-    };
-    failedRepos.set(repositoryKey(repo), normalized);
-    return undefined;
-  }
-}
-
-/** 本相位推失败：立刻定案，后续相位不再推，并把失败传导给依赖它的仓库 */
+/** 这一步推失败：立刻定案，后面几步不再推，并把失败传导给依赖它的仓库 */
 function settleFailedPlan(node: CascadeNode, failedRepos: Map<string, Error>): void {
   const plan = node.plan;
   if (!plan?.error) return;
-  // 有条目没拿到回执：什么都不落，被拒也不算，下一轮整批重推
+  // 被拒几条要等落库之后才知道，见 settledResult
   node.result = pushRepositoryResult(plan, plan.pushed, 0, plan.error);
   failedRepos.set(repositoryKey(node.repo), plan.error);
-}
-
-/** 一个环在当前相位里要一起走的仓库 */
-interface CycleUnit {
-  readonly graph: DependencyGraph;
-  readonly cycle: DependencyCycle;
-  /** 环上本次要推的仓库，按本相位的顺序 */
-  readonly members: readonly RepositoryIdentifier[];
-}
-
-/**
- * 让外键成环的一组仓库一起走一个相位（US-038）
- *
- * @remarks
- * - 环外的依赖失败时整个环被阻断；环内任一仓库规划失败，其余成员按依赖失败定案。
- * - 断不开的环（{@link DependencyCycle.breakEdges} 为 `null`）只要有待推变更，环上的仓库都以
- *   `unbreakable` 失败，下游照常被依赖闸门挡下，环外的仓库照常推。
- * - 断得开时，环上各仓库这一相位的条目合起来切批（{@link planCycleBatches}），互相引用的行放进同一次
- *   `mergeChanges` 并带上延迟外键；远端不支持延迟外键时整个环以 `remote-unsupported` 失败，不发请求、不动本地。
- */
-async function runCyclePhase(
-  sm: SyncManager,
-  unit: CycleUnit,
-  phase: PushPhase,
-  options: Required<PushRepositoryOptions>,
-  nodes: Map<string, CascadeNode>,
-  failedRepos: Map<string, Error>,
-  inFlight: PushInFlightSession
-): Promise<void> {
-  const memberKeys = new Set(unit.members.map(repositoryKey));
-  const active = unit.members.map(repo => cascadeNodeOf(nodes, repo)).filter(node => !node.result);
-  if (active.length === 0) return;
-
-  const edge = dependencyEdgeForAction(phase.action);
-  const blocked = active
-    .map(node => findBlockingDependency(unit.graph, repositoryKey(node.repo), failedRepos, edge))
-    .find(block => block !== undefined && !memberKeys.has(repositoryKey(block.dependency)));
-  if (blocked) {
-    for (const node of active) settleBlocked(node, blocked.dependency, blocked.cause, failedRepos);
-    return;
-  }
-
-  for (const node of active) await prepareCascadeNode(sm, node, inFlight, failedRepos);
-  const failedMember = active.find(node => node.result?.error);
-  const planned = active.filter(node => node.plan && !node.result);
-  if (failedMember?.result?.error) {
-    for (const node of planned) settleBlocked(node, failedMember.repo, failedMember.result.error, failedRepos);
-    return;
-  }
-  if (planned.length === 0) return;
-
-  if (unit.cycle.breakEdges === null) {
-    // 断不开：环上有资格推的仓库都失败（包括这一轮恰好没有变更的成员），下游由依赖闸门挡下
-    for (const node of active) {
-      if (node.result?.skipped !== undefined && node.result.success) continue;
-      failCycleNode(node, new AiaoRxForeignKeyCycleError(node.repo, unit.cycle, 'unbreakable'), failedRepos);
-    }
-    return;
-  }
-
-  await pushCyclePlans(sm, unit, planned, phase, options.batchSize);
-  for (const node of planned) settleFailedPlan(node, failedRepos);
 }
 
 /** 环上的一个仓库以环的原因失败：已规划的按计划交出进度，没有计划的计数全为 0 */
@@ -734,49 +801,48 @@ function failCycleNode(node: CascadeNode, error: AiaoRxForeignKeyCycleError, fai
 }
 
 /**
- * 把环上各仓库这一相位的条目合起来推，回执分发回各自的计划
+ * 把环上各仓库这一步的条目合起来推，回执分发回各自的计划（US-038）
+ *
+ * @param entriesByPlan - 各仓库这一步的条目，按这一步的先后
  *
  * @remarks
- * 任一批失败（远端抛错、回执不全）时环上所有计划都记失败：同一批里有它们各自的行，哪一个都不能单独落库。
+ * 环上各仓库的条目合起来切批（{@link planCycleBatches}），互相引用的行放进同一次 `mergeChanges` 并带上延迟外键；
+ * 远端不支持延迟外键时整个环以 `remote-unsupported` 失败，不发请求、不动本地。
+ * 任一批失败（远端抛错、回执不全）时环上所有计划都记失败，后面的批不再推；前面几批已经拿到的回执照样落库。
  */
 async function pushCyclePlans(
-  sm: SyncManager,
-  unit: CycleUnit,
-  planned: readonly CascadeNode[],
-  phase: PushPhase,
-  batchSize: number
+  run: CascadeRun,
+  cycle: DependencyCycle,
+  entriesByPlan: ReadonlyMap<RepositoryPushPlan, readonly CompactedPushEntry[]>
 ): Promise<void> {
-  const owners = new Map<CompactedPushEntry, RepositoryPushPlan>();
-  for (const node of planned) {
-    for (const entry of node.plan!.entries) if (phase.kinds.has(entry.actionKind)) owners.set(entry, node.plan!);
-  }
+  const { sm, graph, options: runOptions } = run;
+  const owners = new Map([...entriesByPlan].flatMap(([plan, entries]) => entries.map(entry => [entry, plan] as const)));
   if (owners.size === 0) return;
 
-  const memberKeys = new Set(unit.cycle.members.map(repositoryKey));
-  const cycleEdges = unit.cycle.members.flatMap(member =>
-    (unit.graph.get(repositoryKey(member))?.foreignKeys ?? []).filter(edge => memberKeys.has(repositoryKey(edge.to)))
+  const memberKeys = new Set(cycle.members.map(repositoryKey));
+  const cycleEdges = cycle.members.flatMap(member =>
+    (graph.get(repositoryKey(member))?.foreignKeys ?? []).filter(edge => memberKeys.has(repositoryKey(edge.to)))
   );
   const batches = planCycleBatches(
     [...owners].map(([entry, plan]) => ({
       entry,
       repository: plan.repository,
-      // 条目键里的 id 段是编码过的身份键，外键值是原始 id：取源变更上的原始 id
-      entityId: String(entry.sourceChanges[0].entityId),
+      entityId: entryIdOf(entry),
       branchId: entry.branchId,
       values: entry.action.patch as Record<string, unknown> | null
     })),
     cycleEdges,
-    unit.cycle.breakEdges ?? [],
-    batchSize
+    cycle.breakEdges ?? [],
+    runOptions.batchSize
   );
 
-  const plans = planned.map(node => node.plan!);
+  const plans = [...entriesByPlan.keys()];
   const { remoteAdapter } = plans[0];
   const deferredNeeded = batches.flatMap(batch => batch.deferredForeignKeys);
   if (deferredNeeded.length > 0 && !remoteAdapter.supportsDeferredForeignKeys) {
     const detail = `needs ${[...new Set(deferredNeeded.map(key => `${key.namespace}.${key.entity}.${key.property}`))].join(', ')}`;
-    for (const node of planned) {
-      node.plan!.error = new AiaoRxForeignKeyCycleError(node.repo, unit.cycle, 'remote-unsupported', detail);
+    for (const plan of plans) {
+      plan.error = new AiaoRxForeignKeyCycleError(plan.repository, cycle, 'remote-unsupported', detail);
     }
     return;
   }
@@ -788,10 +854,10 @@ async function pushCyclePlans(
       const options = batch.deferredForeignKeys.length > 0 ? { deferredForeignKeys: batch.deferredForeignKeys } : {};
       const classified = await mergePushBatch(sm, plans, batch.branchId, entries, options);
       distributeCycleReceipts(entries, owners, classified);
-    } catch (error) {
-      const normalized = error instanceof Error ? error : new Error(String(error));
-      console.error(`Error pushing foreign key cycle [${unit.cycle.members.map(repositoryKey).join(', ')}]:`, error);
-      for (const node of planned) node.plan!.error = normalized;
+    } catch (cause) {
+      const error = explainUniqueConflict(cause, plans, entries);
+      console.error(`Error pushing foreign key cycle [${cycle.members.map(repositoryKey).join(', ')}]:`, error);
+      for (const plan of plans) plan.error = error;
       return;
     }
   }
@@ -858,15 +924,15 @@ function emptyPushProgress(): Omit<PushRepositoryResult, 'repository'> {
 /**
  * 依赖失败时，把这个节点**已经发给远端**的进度如实交出去。
  *
- * 阻断是逐相位判定的：DELETE 相位可能已经把删除动作推上去了，
- * 到 INSERT 相位才撞上依赖失败。此前这里无条件铺 {@link emptyPushProgress}，
- * 于是「远端确实收到了几条，结果里记作 0」—— 而水位线又因为本轮失败不会推进，
- * 调用方从计数上完全看不出发生过部分推送，回头对账「远端为什么多出几条」时无从查起。
+ * 阻断是逐步判定的：前面的删除可能已经推上去了，
+ * 到写入那一步才撞上依赖失败。此前这里无条件铺 {@link emptyPushProgress}，
+ * 于是「远端确实收到了几条，结果里记作 0」，调用方从计数上完全看不出发生过部分推送，
+ * 回头对账「远端为什么多出几条」时无从查起。
  *
  * `failed` 与 {@link pushRepositoryResult} 同一个算式（`effectiveCount - pushed`），
  * 保证「阻断」和「提交失败」两条路径交出的计数可以直接相加。
  *
- * 第一个相位就被阻断时没有 `plan`，各计数本就该是 0。
+ * 规划之前就被阻断时没有 `plan`，各计数本就该是 0。
  *
  * @param plan - 该节点已完成的推送计划；尚未进入规划阶段时为 `undefined`
  * @returns 除 `repository` 外的进度字段
@@ -878,7 +944,7 @@ function blockedPushProgress(plan: RepositoryPushPlan | undefined): Omit<PushRep
 
   return {
     pushed: plan.pushed,
-    // 没落库的被拒不算被拒：标记没写、对齐没做，下一轮会原样重推
+    // 被拒几条要等落库之后才知道，见 settledResult
     rejected: 0,
     failed: plan.effectiveCount - plan.pushed,
     compacted: plan.compacted,
@@ -887,141 +953,12 @@ function blockedPushProgress(plan: RepositoryPushPlan | undefined): Omit<PushRep
   };
 }
 
-type CompactedActionKind = 'deletes' | 'updates' | 'inserts';
-
-interface CompactedPushEntry {
-  /** 源变更所属分支，也是这一条推送时的目标分支，见 {@link compactPushEntriesByBranch} */
-  branchId: string;
-  actionKind: CompactedActionKind;
-  key: string;
-  action: SwitchVersionChange;
-  sourceChanges: AiaoRxChange[];
-}
-
 interface CompactedPushBatch {
   actions: SwitchVersionActions;
   sourceChanges: AiaoRxChange[];
 }
 
-/**
- * 一个推送相位：本相位提交哪些动作类型，以及仓库该按什么顺序走。
- *
- * 分相位的理由见 {@link topologicalSortForAction}：INSERT 要父先、DELETE 要子先，
- * 一遍扫描不可能同时满足，只能拆成两趟。DELETE 先走完再走 INSERT/UPDATE ——
- * 反过来的话，「删掉旧父行 + 新建子行指向新父行」这种批次会在中途出现
- * 子行指向一个即将被删的父行的瞬态。
- */
-interface PushPhase {
-  readonly action: SortActionKind;
-  readonly kinds: ReadonlySet<CompactedActionKind>;
-}
-
-const PUSH_PHASES: readonly PushPhase[] = [
-  { action: 'DELETE', kinds: new Set<CompactedActionKind>(['deletes']) },
-  { action: 'INSERT', kinds: new Set<CompactedActionKind>(['updates', 'inserts']) }
-];
-
-/** 单仓路径不涉及跨仓顺序，三类一次推完。 */
-const ALL_ACTION_KINDS: ReadonlySet<CompactedActionKind> = new Set<CompactedActionKind>([
-  'deletes',
-  'updates',
-  'inserts'
-]);
-
-/**
- * 按源变更**自己的**分支分组压缩，祖先在前（main 最先）。
- *
- * @remarks
- * 不能把祖先分支上未推送的变更与当前分支的并在一起压缩、再以当前分支为目标推送：
- * 远端只在目标为 main 时写业务表，其余分支只写日志；而 main 的配对校验要求每条 main 变更
- * 都有对应的业务写入（RX002 `unpaired_change`）。以 feature 为目标会丢掉 main 变更的业务写入，
- * 以 main 为目标又会把 feature 的改动写进 main，还要改写变更的 branchId——两条路都不对。
- * 各自成组、按各自分支推送，两边才都成立。
- *
- * 祖先在前：后代分支的变更建立在祖先状态之上，远端也应先见到祖先那一段。
- * 同一实体在不同分支上的变更因此各成一条，`effectiveCount` 按条累计。
- *
- * @param localChanges - 待推变更，`branchId` 都在 `branchIds` 内（查询时已按它过滤）
- * @param branchIds - 当前分支及其祖先，自身在前（{@link getAncestorBranchIds} 的顺序）
- *
- * @internal
- */
-function compactPushEntriesByBranch(localChanges: AiaoRxChange[], branchIds: readonly string[]): CompactedPushEntry[] {
-  const changesByBranch = new Map<string, AiaoRxChange[]>();
-  for (const change of localChanges) {
-    const { branchId } = change;
-    // 查询按 branchId =/IN 过滤，NULL 分支的行进不来；走到这里说明查询与本函数的约定被打破
-    if (branchId === undefined) throw new AiaoRxError(`Internal error: unpushed change ${change.id} has no branchId`);
-    const group = changesByBranch.get(branchId) ?? [];
-    group.push(change);
-    changesByBranch.set(branchId, group);
-  }
-  return [...branchIds].reverse().flatMap(branchId => {
-    const changes = changesByBranch.get(branchId);
-    return changes ? compactBranchChanges(branchId, changes) : [];
-  });
-}
-
-/** 单个分支内的压缩：与分组前的逻辑相同，只是范围限定在这一个分支的变更上。 */
-function compactBranchChanges(branchId: string, changes: AiaoRxChange[]): CompactedPushEntry[] {
-  const actions: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
-  compactChanges(
-    changes.map(c => ({
-      id: c.id,
-      namespace: c.namespace,
-      entity: c.entity,
-      entityId: c.entityId,
-      type: c.type as 'INSERT' | 'UPDATE' | 'DELETE',
-      branchId: c.branchId,
-      patch: c.patch,
-      inversePatch: c.inversePatch,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt
-    })),
-    actions
-  );
-  return buildCompactedPushEntries(branchId, changes, actions);
-}
-
-function buildCompactedPushEntries(
-  branchId: string,
-  localChanges: AiaoRxChange[],
-  actions: SwitchVersionActions
-): CompactedPushEntry[] {
-  const changesByKey = new Map<string, AiaoRxChange[]>();
-  for (const change of localChanges) {
-    const key = getAiaoRxChangeKey(change);
-    const groupedChanges = changesByKey.get(key) ?? [];
-    groupedChanges.push(change);
-    changesByKey.set(key, groupedChanges);
-  }
-
-  const pushEntries: CompactedPushEntry[] = [];
-  const appendEntries = (actionKind: CompactedActionKind, entries: SwitchVersionActions['inserts']): void => {
-    for (const [key, action] of entries) {
-      const sourceChanges = changesByKey.get(key);
-      if (!sourceChanges?.length) {
-        throw new AiaoRxError(`Missing source changes for compacted action: ${key}`);
-      }
-
-      pushEntries.push({
-        branchId,
-        actionKind,
-        key,
-        action,
-        sourceChanges
-      });
-    }
-  };
-
-  appendEntries('deletes', actions.deletes);
-  appendEntries('updates', actions.updates);
-  appendEntries('inserts', actions.inserts);
-
-  return pushEntries;
-}
-
-function createCompactedPushBatch(entries: CompactedPushEntry[]): CompactedPushBatch {
+function createCompactedPushBatch(entries: readonly CompactedPushEntry[]): CompactedPushBatch {
   const actions: SwitchVersionActions = {
     deletes: new Map(),
     updates: new Map(),
@@ -1149,7 +1086,7 @@ function assertMergedOnBackend(sm: SyncManager, result: RemoteMergeResult, expec
  * @throws AiaoRxError 编号换了：这一轮停下，库还在的话没推完的变更下一轮重新规划
  */
 function assertPlannedClientId(sm: SyncManager, plans: readonly RepositoryPushPlan[]): void {
-  if (plans.every(plan => plan.clientId === sm.rx.context.clientId)) return;
+  if (plans.every(plan => plan.source.clientId === sm.rx.context.clientId)) return;
   throw new AiaoRxError('Push stopped: the client id changed after the local changes were read; push again.');
 }
 
@@ -1162,7 +1099,7 @@ async function mergePushBatch(
   sm: SyncManager,
   plans: readonly RepositoryPushPlan[],
   branchId: string,
-  entries: CompactedPushEntry[],
+  entries: readonly CompactedPushEntry[],
   options?: RemoteMergeOptions,
   reconcile?: RemoteMergeOptions['reconcile']
 ): Promise<ClassifiedPushBatch> {
@@ -1217,36 +1154,48 @@ async function mergePushBatch(
 }
 
 /**
- * 一个仓库这一次推送的全部状态：查一次、压缩一次，之后各相位只从这里取自己那部分。
+ * 一个仓库查出来的待推变更，还没压缩、没排次序
  *
- * 拆出这层是分相位的前提。若让两个相位各自调一遍
- * 「查变更 → 压缩 → 推 → 推进水位线」，`originalCount` / `compacted` 会被算两遍，
- * 水位线也会在第一个相位就提前推进，把第二个相位的变更整批吞掉。
+ * @internal
+ */
+interface RepositoryPushSource extends PushTable {
+  /** 读本地变更之前的客户端编号；发送之前据此识别本地库重新连过，见 {@link assertPlannedClientId} */
+  readonly clientId: string | undefined;
+  readonly repository: RepositoryIdentifier;
+  readonly entityType: EntityType;
+  readonly repoSync: AiaoRxSync;
+  readonly localAdapter: Awaited<ReturnType<SyncManager['getLocalRepositories']>>['adapter'];
+  readonly branchId: string;
+  /** 当前分支及其祖先，自身在前 */
+  readonly branchIds: readonly string[];
+  /** 规划时的 {@link SyncManager.branchSwitchGeneration}；提交时据此识别远端往返期间的分支切换。 */
+  readonly branchGeneration: number;
+}
+
+/**
+ * 一个仓库这一次推送的全部状态：查一次、压缩一次，之后每一步只从排好的步骤里取自己那部分。
+ *
+ * 拆出这层是分步推送的前提。若让每一步各自调一遍
+ * 「查变更 → 压缩 → 推 → 推进水位线」，`originalCount` / `compacted` 会被重复计算，
+ * 水位线也会在第一步就提前推进，把后面几步的变更整批吞掉。
  *
  * @internal
  */
 interface RepositoryPushPlan {
-  /** 读本地变更之前的客户端编号；发送之前据此识别本地库重新连过，见 {@link assertPlannedClientId} */
-  readonly clientId: string | undefined;
+  readonly source: RepositoryPushSource;
   readonly invalidateHistory: () => void;
   readonly repository: RepositoryIdentifier;
-  readonly entityType: EntityType;
-  readonly entries: CompactedPushEntry[];
-  readonly localChanges: AiaoRxChange[];
-  readonly repoSync: AiaoRxSync;
-  readonly localAdapter: Awaited<ReturnType<SyncManager['getLocalRepositories']>>['adapter'];
+  /** 各步的条目，按推送的先后 */
+  readonly entries: readonly CompactedPushEntry[];
   readonly remoteAdapter: AiaoRxAdapterRemoteBase;
-  readonly branchId: string;
-  /** 规划时的 {@link SyncManager.branchSwitchGeneration}；提交时据此识别远端往返期间的分支切换。 */
-  readonly branchGeneration: number;
   readonly originalCount: number;
   readonly effectiveCount: number;
   readonly compacted: number;
-  /** 各相位累积被远端接受（applied）的条目数；被拒的不算。 */
+  /** 各步累积被远端接受（applied）的条目数；被拒的不算。 */
   pushed: number;
-  /** 各相位累积拿到的远端 id，最终一并落库。 */
+  /** 各步累积拿到的远端 id，最终一并落库。 */
   readonly remoteIdsByChange: Map<AiaoRxChange, number>;
-  /** 各相位累积被远端拒绝的条目，最终与远端 id 同一个事务落库。 */
+  /** 各步累积被远端拒绝的条目，最终与远端 id 同一个事务落库。 */
   readonly rejectedEntries: RejectedPushEntry[];
   /** 有一批写入没在请求里核对远端身份（US-245）：回执落库之前要单独问 */
   backendUnverified: boolean;
@@ -1255,20 +1204,50 @@ interface RepositoryPushPlan {
   error?: Error;
 }
 
+/** 本地最新一条变更的编号；一条都没有时为 0，这一轮就什么都不推 */
+async function latestLocalChangeId(sm: SyncManager): Promise<number> {
+  const { adapter } = await sm.getLocalRepositories();
+  const [latest] = await adapter.getRepository(AiaoRxChange).find({
+    where: { combinator: 'and', rules: [] },
+    orderBy: [{ field: 'id', sort: 'desc' }],
+    limit: 1
+  });
+  return latest?.id ?? 0;
+}
+
+/** 这几行在本机已经落库的样子，给排次序时看唯一值；本机没有的行不在结果里 */
+async function currentRowsOf(
+  localAdapter: RepositoryPushSource['localAdapter'],
+  entityType: EntityType,
+  ids: readonly AiaoRxEntityId[]
+): Promise<ReadonlyMap<string, Row>> {
+  const rows = new Map<string, Row>();
+  for (let start = 0; start < ids.length; start += REFERENCE_QUERY_CHUNK) {
+    const chunk = ids.slice(start, start + REFERENCE_QUERY_CHUNK);
+    const found = await localAdapter.getRepository(entityType).find({
+      where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value: chunk }] }
+    } as never);
+    // 实例上可能还有没保存的改动，那不是日志之后的样子
+    for (const row of found) rows.set(String(row.id), getEntityStatus(row).origin as Row);
+  }
+  return rows;
+}
+
 /**
- * 阶段一：查出待推变更并压缩，但**一条都不推**。
+ * 阶段一：查出并认领一个仓库的待推变更，**一条都不推**。
  *
- * 返回 `{ emptyResult }` 表示这个仓库这一轮无事可做 —— 要么本就没有未推变更，
- * 要么整批被本地压缩抵消；后者该推进的水位线已在此推进。
+ * @param upTo - 只查到这个变更号为止；几个仓库一起推时各仓用同一个
+ * @returns 本就没有未推变更时为 `{ emptyResult }`
  *
  * @internal
  */
-async function planRepositoryPush(
+async function loadUnpushedChanges(
   sm: SyncManager,
   namespace: string,
   entity: string,
-  inFlight: PushInFlightSession
-): Promise<RepositoryPushPlan | { emptyResult: PushRepositoryResult }> {
+  inFlight: PushInFlightSession,
+  upTo?: number
+): Promise<RepositoryPushSource | { emptyResult: PushRepositoryResult }> {
   const rx = sm.rx;
   // 先于本地适配器与变更读取：两者之间若重新连过，发送时编号对不上，宁可多拒一轮也不错配
   const { clientId } = rx.context;
@@ -1312,29 +1291,21 @@ async function planRepositoryPush(
     () => instantiateSyncRecord(sm)
   );
 
-  const lastPushedChangeId: number | null = repoSync.lastPushedChangeId;
-
   // 获取祖先分支列表（包含自身），查询所有祖先分支的未推送变更
   const branchIds = await getAncestorBranchIds(sm, branch.id);
 
-  // 查询水位线：单分支（main 或无父分支）就是本分支的；多分支取各祖先分支水位线的最小值，任一缺位即从头查
-  let watermark: number | null = lastPushedChangeId;
+  const pushedUpTo = new Map([[branch.id, repoSync.lastPushedChangeId ?? 0]]);
   for (const ancestorBranchId of branchIds.slice(1)) {
     const ancestorSyncId = `${namespace}:${entity}:${ancestorBranchId}`;
     const ancestorSyncResults = await repoSyncRepo.find({
       where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: ancestorSyncId }] },
       limit: 1
     });
-    const ancestorWatermark = ancestorSyncResults[0]?.lastPushedChangeId ?? null;
-    if (ancestorWatermark === null) {
-      watermark = null;
-      break;
-    }
-    if (watermark === null || ancestorWatermark < watermark) watermark = ancestorWatermark;
+    pushedUpTo.set(ancestorBranchId, ancestorSyncResults[0]?.lastPushedChangeId ?? 0);
   }
 
   const changeRepo = localAdapter.getRepository(AiaoRxChange);
-  const selected = await queryUnpushedChanges(changeRepo, branchIds, watermark, namespace, [entity]);
+  const selected = await queryUnpushedChanges(changeRepo, pushedUpTo, namespace, [entity], upTo);
   if (selected.length === 0) {
     return { emptyResult: { ...emptyPushProgress(), repository: { namespace, entity } } };
   }
@@ -1345,25 +1316,43 @@ async function planRepositoryPush(
   //（`rx-plugin-history` 的 `undo-redo-apply.ts`）。认领晚于复查，这一拍就重新暴露给 undo。
   const claimedChangeId = maxChangeIdOf(selected);
   inFlight.claim(`${namespace}:${entity}`, claimedChangeId);
-  const localChanges = await queryUnpushedChanges(
-    changeRepo,
-    branchIds,
-    watermark,
-    namespace,
-    [entity],
-    claimedChangeId
-  );
+  const localChanges = await queryUnpushedChanges(changeRepo, pushedUpTo, namespace, [entity], claimedChangeId);
 
-  const originalCount = localChanges.length;
-
-  if (originalCount === 0) {
+  if (localChanges.length === 0) {
     return { emptyResult: { ...emptyPushProgress(), repository: { namespace, entity } } };
   }
 
-  // 压缩变更：按变更自己的分支分组，见 compactPushEntriesByBranch
-  const entries = compactPushEntriesByBranch(localChanges, branchIds);
+  return {
+    metadata,
+    localChanges,
+    currentRows: await currentRowsOf(localAdapter, EntityType, rowsToRead(metadata, localChanges)),
+    clientId,
+    repository: { namespace, entity },
+    entityType: EntityType,
+    repoSync,
+    localAdapter,
+    branchId: branch.id,
+    branchIds,
+    branchGeneration
+  };
+}
+
+/**
+ * 阶段二：从排好的步骤里收齐一个仓库的条目，建它的推送计划。
+ *
+ * @returns 整批被本地压缩抵消时为 `{ emptyResult }`，该推进的水位线已在此推进
+ *
+ * @internal
+ */
+async function planRepositoryPush(
+  sm: SyncManager,
+  source: RepositoryPushSource,
+  steps: readonly PushStep<RepositoryPushSource>[]
+): Promise<RepositoryPushPlan | { emptyResult: PushRepositoryResult }> {
+  const { repository, localChanges, localAdapter, repoSync } = source;
+  const entries = steps.flatMap(step => step.entries.get(source) ?? []);
+  const originalCount = localChanges.length;
   const effectiveCount = entries.length;
-  const compacted = originalCount - effectiveCount;
 
   // 无有效变更：整批被本地压缩抵消（如 INSERT → DELETE 且服务器从未见过这条数据）。
   //
@@ -1375,13 +1364,13 @@ async function planRepositoryPush(
   //
   // 不写 `lastPushedAt`：没有任何数据真的发到远端，那是纯展示字段，不该被伪造。
   if (effectiveCount === 0) {
-    const maxChangeId = maxChangeIdOf(localChanges);
-    await repoSyncRepo.update(repoSync, { lastPushedChangeId: maxChangeId, updatedAt: new Date() });
+    const repoSyncRepo = localAdapter.getRepository(AiaoRxSync);
+    await repoSyncRepo.update(repoSync, { lastPushedChangeId: advancedWatermark(source), updatedAt: new Date() });
 
     return {
       emptyResult: {
         ...emptyPushProgress(),
-        repository: { namespace, entity },
+        repository,
         compacted: originalCount,
         originalCount
       }
@@ -1395,20 +1384,14 @@ async function planRepositoryPush(
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
 
   return {
-    clientId,
-    invalidateHistory: sm.history.captureUndoHistory(branch.id),
-    repository: { namespace, entity },
-    entityType: EntityType,
+    source,
+    invalidateHistory: sm.history.captureUndoHistory(source.branchId),
+    repository,
     entries,
-    localChanges,
-    repoSync,
-    localAdapter,
     remoteAdapter,
-    branchId: branch.id,
-    branchGeneration,
     originalCount,
     effectiveCount,
-    compacted,
+    compacted: originalCount - effectiveCount,
     pushed: 0,
     remoteIdsByChange: new Map<AiaoRxChange, number>(),
     rejectedEntries: [],
@@ -1417,26 +1400,23 @@ async function planRepositoryPush(
 }
 
 /**
- * 阶段二：把计划里属于本相位的条目发给远端，**不落库**。
+ * 阶段三：把一个仓库在这一步的条目发给远端，**不落库**。
  *
  * applied 的条目累加进 `plan.pushed`，拿到的远端 id 累加进 `plan.remoteIdsByChange`，
  * 被拒的条目累加进 `plan.rejectedEntries`，都留给 {@link commitPushPlans} 一次性提交。
  *
- * 前一个相位已失败时直接返回：继续推只会在一个已知不会落库的批次上白跑一趟远端。
+ * 前一步已失败时直接返回：继续推只会在一个已知不会落库的批次上白跑一趟远端。
  *
  * @internal
  */
 async function pushPlanEntries(
   sm: SyncManager,
   plan: RepositoryPushPlan,
-  kinds: ReadonlySet<CompactedActionKind>,
+  entries: readonly CompactedPushEntry[],
   batchSize: number,
   reconcile?: RemoteMergeOptions['reconcile']
 ): Promise<void> {
-  if (plan.error) return;
-
-  const entries = plan.entries.filter(entry => kinds.has(entry.actionKind));
-  if (entries.length === 0) return;
+  if (plan.error || entries.length === 0) return;
 
   const { namespace, entity } = plan.repository;
 
@@ -1457,12 +1437,54 @@ async function pushPlanEntries(
       for (const rejected of classified.rejected) plan.rejectedEntries.push(rejected);
       plan.pushed += batchEntries.length - classified.rejected.length;
       if (classified.applied.length > 0) plan.invalidateHistory();
-    } catch (error) {
+    } catch (cause) {
+      const error = explainUniqueConflict(cause, [plan], batchEntries);
       console.error(`Error pushing changes to remote for repository [${namespace}/${entity}]:`, error);
-      plan.error = error instanceof Error ? error : new Error(String(error));
+      plan.error = error;
       return;
     }
   }
+}
+
+/**
+ * 远端报唯一冲突、而要用的值正被一行没删成的占着时，说清楚是哪两行、怎么走出来；别的错误原样交回
+ *
+ * @param plans - 这一批条目所属的计划
+ * @param batch - 没写成的这一批
+ *
+ * @remarks
+ * 占着的那一行要么被远端拒绝了删除，要么要等别的行离开、排在后面才删；就在这一批里删的不算，远端会先删它再重试。
+ * 这一批一行没写，本机的修改都留着；不改数据、原样再推还是撞在同一处。只在拿得准时才点名：远端报的可能是别的行。
+ */
+function explainUniqueConflict(
+  cause: unknown,
+  plans: readonly RepositoryPushPlan[],
+  batch: readonly CompactedPushEntry[]
+): Error {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
+  if ((error as { code?: unknown }).code !== '23505') return error;
+  const inBatch = new Set(batch);
+  const claims = plans.flatMap(plan => {
+    const isDeleted = (entry: CompactedPushEntry): boolean =>
+      inBatch.has(entry) || plan.remoteIdsByChange.has(entry.sourceChanges[0]);
+    const holders = plan.entries.filter(
+      entry => entry.actionKind === 'deletes' && entry.branchId === batch[0].branchId && !isDeleted(entry)
+    );
+    const writes = plan.entries.filter(entry => entry.actionKind !== 'deletes' && inBatch.has(entry));
+    if (holders.length === 0 || writes.length === 0) return [];
+    const claim = uniqueValuesOf(plan.source, plan.source.branchIds, batch[0].branchId).claimOn(holders, writes);
+    return claim ? [{ ...claim, plan }] : [];
+  });
+  if (claims.length === 0) return error;
+  const [{ write, holder, columns, plan }] = claims;
+  const explained = new AiaoRxError(
+    `${repositoryKey(plan.repository)} ${entryIdOf(write)} needs ${columns.join(', ')} still held on the remote by ` +
+      `${entryIdOf(holder)}, whose deletion is not applied there. Nothing was lost locally: ` +
+      `give ${entryIdOf(write)} another value and push again. Remote error: ${error.message}`,
+    { cause: error }
+  );
+  // 调用方按 `code` 认唯一冲突，说明换了，代码不变
+  return Object.assign(explained, { code: '23505' });
 }
 
 /**
@@ -1479,8 +1501,8 @@ interface PushBatchSlice {
  * 切批：一批只含一个分支的条目（一次 `mergeChanges` 只有一个目标分支），且不超过 `batchSize`。
  *
  * @remarks
- * 依赖条目已按分支成段排列（{@link compactPushEntriesByBranch} 的输出，按动作类型过滤后仍成段），
- * 因此只需在分支变化处断开，批次顺序即祖先在前。
+ * 依赖条目已按分支成段排列（{@link arrangePushSteps} 一步只含一条分支；单仓合起来推时祖先在前），
+ * 因此只需在分支变化处断开。
  *
  * @internal
  */
@@ -1498,21 +1520,25 @@ function splitPushBatches(entries: readonly CompactedPushEntry[], batchSize: num
 }
 
 /**
- * 阶段三：全部相位跑完后，把一组仓库的回执（远端 id + 被拒标记）、被拒实体的本地对齐和水位线一次性落库。
+ * 阶段四：把一组仓库这一轮的回执落库：远端 id、被拒标记、被拒实体的本地对齐、水位线。
  *
  * @remarks
- * 只有每个条目都拿到了回执的仓库才落库：部分成功就推进水位线会让没推上去的那些永远丢失。
- * 被拒是回执的一种，不是失败——被拒条目照样越过水位线，标记为终态，不再重发（data-model §7）。
+ * **推到一半停下的仓库也落库**，只有水位线不动：下一轮照旧从原来的水位线查起，拿到过回执的按 `remoteId` / `rejectedAt`
+ * 排除，没推的一条不漏。不落的话，本机忘了远端已经写过什么：用户接着改，旧的和新的压在一起再推，会把别人后来的值盖回去，
+ * 或者认不出一行已经在远端，先删了它的上级。
  *
- * 可落库的仓库**共用一个本地事务**，全有或全无：被拒新建要在本地删除（子先父后），被拒删除要在本地
- * 恢复（父先子后），两个方向相反，逐仓各开一个事务必然有一个方向先撞上本地外键。代价是同批任一仓库
- * 落库失败，其他仓库也一起不落库、下一轮重推。
+ * 各仓库**共用**一个本地事务：被拒新建要在本地删除（子先父后），被拒删除要在本地恢复（父先子后），两个方向相反，逐仓各开
+ * 一个事务必然有一个方向先撞上本地外键；挪动退回去、旧上级也留下，更不能只落一半。被拒是回执的一种，不是失败：照样越过
+ * 水位线，标记为终态，不再重发（data-model §7）。
+ *
+ * 被拒的要先读远端的当前行，还要改业务表，可能落不下去（读不到、切了分支、与本机别的改动冲突）。这时整个事务没有提交，
+ * 被接受的单独再落一次：它们只写回执，不该跟着作废。被拒的留着待推，下一轮重推、再拿一次回执。
  *
  * 落库成功后把被拒清单追加进 `rejections`，由调用方在整次推送结束时统一上报：
  * `reportRejections` 是整体替换语义，逐仓上报只会留下最后一个仓库的清单。
  *
  * @param sm - SyncManager 实例
- * @param plans - 已跑完全部相位的推送计划，按 INSERT 拓扑序（父先子后）
+ * @param plans - 这一轮的推送计划，按 INSERT 拓扑序（父先子后）
  * @param rejections - 落库成功后追加被拒清单的收集器
  * @returns 每个计划的推送结果
  *
@@ -1523,37 +1549,59 @@ async function commitPushPlans(
   plans: readonly RepositoryPushPlan[],
   rejections: SyncRejection[]
 ): Promise<Map<RepositoryPushPlan, PushRepositoryResult>> {
-  const results = new Map<RepositoryPushPlan, PushRepositoryResult>();
-  const ready: RepositoryPushPlan[] = [];
-  for (const plan of plans) {
-    // 还有条目没拿到回执（某批失败）：什么都不落，被拒也不算，下一轮整批重推
-    if (plan.effectiveCount - plan.pushed - plan.rejectedEntries.length > 0) {
-      results.set(plan, pushRepositoryResult(plan, plan.pushed, 0, plan.error));
-    } else {
-      ready.push(plan);
-    }
-  }
-  if (ready.length === 0) return results;
+  const pushedAt = new Date();
+  // 停在半路、本地库又重新连过的不落：变更编号只配规划时的客户端编号，库可能已经换新，写进去会落在别的变更上
+  const known = plans.filter(plan => isFullyPushed(plan) || plan.source.clientId === sm.rx.context.clientId);
+  const refused = known.filter(plan => plan.rejectedEntries.length > 0);
+  const accepted = known.filter(plan => plan.pushed > 0);
+  const answered = known.filter(plan => plan.pushed > 0 || plan.rejectedEntries.length > 0);
+  const settled = new Map<RepositoryPushPlan, readonly RejectedPushEntry[]>();
+  const save = await savePushState(answered, () => persistPushReceipts(sm, answered, refused, pushedAt, settled));
+  const acceptedSave =
+    save.rolledBack && refused.length > 0 ?
+      await savePushState(accepted, () => persistPushReceipts(sm, accepted, [], pushedAt, settled))
+    : save;
 
-  const reportSaveError = (error: unknown): void => {
-    const repositories = ready.map(plan => repositoryKey(plan.repository)).join(', ');
-    console.error(`Error saving push state for repositories [${repositories}]:`, error);
-  };
-  try {
-    const committed = await persistPushReceipts(sm, ready);
-    if (committed.durabilityLost) reportSaveError(committed.durabilityLost);
-    for (const rejection of committed.rejections) rejections.push(rejection);
-    for (const plan of ready) {
-      results.set(plan, pushRepositoryResult(plan, plan.pushed, plan.rejectedEntries.length, committed.durabilityLost));
-    }
-  } catch (error) {
-    reportSaveError(error);
-    const normalized = error instanceof Error ? error : new Error(String(error));
-    // 本地回执与水位线随事务回滚、下一轮原样重推；远端已 applied 的条数是事实，与某批失败的出口同一口径照报。
-    // 被拒标记没落库，不算 rejected，算进 failed
-    for (const plan of ready) results.set(plan, pushRepositoryResult(plan, plan.pushed, 0, normalized));
+  const results = new Map<RepositoryPushPlan, PushRepositoryResult>();
+  for (const plan of plans) {
+    // 没落库的被拒不算被拒，算进 failed；远端已 applied 的条数是事实，本地没记下也照报。
+    // 都推完了、只是有几条留到下一轮再对齐的，远端确实拒绝了，照报
+    const reported = isFullyPushed(plan) ? plan.rejectedEntries : (settled.get(plan) ?? []);
+    const entries = save.rolledBack ? [] : reported;
+    for (const rejection of toSyncRejections(entries, pushedAt)) rejections.push(rejection);
+    const saves = [...(refused.includes(plan) ? [save] : []), ...(accepted.includes(plan) ? [acceptedSave] : [])];
+    const error = plan.error ?? saves.find(({ error }) => error)?.error;
+    results.set(plan, pushRepositoryResult(plan, plan.pushed, entries.length, error));
   }
   return results;
+}
+
+/** 每个条目都拿到了回执 */
+const isFullyPushed = (plan: RepositoryPushPlan): boolean =>
+  plan.pushed + plan.rejectedEntries.length === plan.effectiveCount;
+
+/** 一次本地落库的结局 */
+interface SaveOutcome {
+  /** 没有提交，内存里的改动已还原；提交了、只是没写进持久存储时为假，回执与水位都已生效，只有刷新才会丢 */
+  readonly rolledBack: boolean;
+  readonly error?: Error;
+}
+
+/** 执行一次落库，失败时还原内存里的变更与同步记录；没有计划要落时什么都不做 */
+async function savePushState(plans: readonly RepositoryPushPlan[], save: () => Promise<void>): Promise<SaveOutcome> {
+  if (plans.length === 0) return { rolledBack: false };
+  const restorers = plans.map(snapshotPushState);
+  try {
+    await save();
+    return { rolledBack: false };
+  } catch (cause) {
+    const repositories = plans.map(plan => repositoryKey(plan.repository)).join(', ');
+    console.error(`Error saving push state for repositories [${repositories}]:`, cause);
+    const error = cause instanceof Error ? cause : new Error(String(cause));
+    if (isDurabilityLostError(error)) return { rolledBack: false, error };
+    for (const restore of restorers) restore();
+    return { rolledBack: true, error };
+  }
 }
 
 /**
@@ -1583,74 +1631,374 @@ function pushRepositoryResult(
   };
 }
 
-/** 提交了的回执 */
-interface PersistedReceipts {
-  readonly rejections: SyncRejection[];
-  /** 提交了、没写进持久存储时的错误：回执与水位都已生效，只有刷新才会丢 */
-  readonly durabilityLost: Error | undefined;
-}
-
 /**
- * 回执落库：applied 写 `remoteId`，被拒写 `rejectedAt` / `rejection`，对齐被拒实体，推进水位线——同一个本地事务。
+ * 写下回执：被接受的写 `remoteId`，被拒的标记 `rejectedAt` / `rejection` 并对齐本地，回执都记下了的仓库推进水位线——同一个本地事务。
  *
  * @remarks
- * 被拒实体的远端当前行在**事务外**先取齐（远端往返不能夹在本地事务里）；取不到就整轮不提交，
- * 与提交失败同一个出口：内存里的标记回滚，水位线不动，下一轮重推会再拿一次回执。
+ * 被拒实体的远端当前行在**事务外**先取齐（远端往返不能夹在本地事务里）；取不到就不提交，与提交失败同一个出口。
  *
- * 对齐分两段：本地删除按计划逆序（子先父后），本地恢复按计划顺序（父先子后）。父行先删会撞上
- * RESTRICT，或经 CASCADE 带走子行、让子仓的删除拿不到前像（删除事件的前像取自删除时返回的本地行）。
- * 同一仓库内的自引用外键不在此列，仍按单次 `mergeChanges` 的顺序执行。
+ * 各仓库的对齐并成一次合并，先后由适配器排，见 {@link settleRejections}。
  *
  * @param sm - SyncManager 实例
- * @param plans - 回执齐全的推送计划，按 INSERT 拓扑序（父先子后）
- * @returns 提交之后的被拒清单；没写进持久存储也算提交了，错误放在结果里
- * @throws 没有提交：内存里的标记已回滚
+ * @param plans - 有回执的推送计划，按 INSERT 拓扑序（父先子后）
+ * @param refused - 其中要连被拒一起落的；有被拒、却不在里面的只落被接受的那些，水位线不动
+ * @param pushedAt - 这一轮落库的时刻
+ * @param settled - 收下每个计划实际落库的被拒条目；抛错且没有提交时不算数
+ * @throws 没有提交；没写进持久存储时也抛，那时已经提交，见 {@link savePushState}
  *
  * @internal
  */
-async function persistPushReceipts(sm: SyncManager, plans: readonly RepositoryPushPlan[]): Promise<PersistedReceipts> {
-  const prepared: { plan: RepositoryPushPlan; remoteRows: Map<string, Record<string, unknown>> }[] = [];
-  for (const plan of plans) prepared.push({ plan, remoteRows: await fetchRejectedRemoteRows(plan) });
-
+async function persistPushReceipts(
+  sm: SyncManager,
+  plans: readonly RepositoryPushPlan[],
+  refused: readonly RepositoryPushPlan[],
+  pushedAt: Date,
+  settled: Map<RepositoryPushPlan, readonly RejectedPushEntry[]>
+): Promise<void> {
+  const remoteRows = new Map<RepositoryPushPlan, RemoteRows>();
+  for (const plan of refused) remoteRows.set(plan, await fetchRejectedRemoteRows(plan));
+  const reach = await ownChangeReach(sm, plans[0].source.branchIds);
+  const pushable = refused.length > 0 ? await pushableRepositories(sm) : new Set<string>();
   // 回执与水位记的是「这些变更已经在这个远端上」。入口那次核对之后可能隔着整趟拉取与前面的批次，
   // 远端在这期间被重建，这一批就写进了新库：此时记账，这些变更就再也不会推给用户最终认定的那个远端。
   // 远端往返全部结束之后再核对一次，对不上就整轮不落，水位不动，下一次同步按同一水位重推。
-  // 每一批都在写入事务里核对过远端身份（US-245）、也没为被拒的行读远端当前行时，回执本身就是证明，不再单独问
-  const fetchedRemoteRows = plans.some(plan => plan.rejectedEntries.length > 0);
-  if (fetchedRemoteRows || plans.some(plan => plan.backendUnverified)) await sm.verifyRemoteBackend();
+  // 每一批都在写入事务里核对过远端身份（US-245）时，回执本身就是证明，不再单独问；上面取当前行的那次读取没有核对，要再问
+  if (refused.length > 0 || plans.some(plan => plan.backendUnverified)) await sm.verifyRemoteBackend();
 
-  const pushedAt = new Date();
-  const restorers = plans.map(snapshotPushState);
-  let durabilityLost: Error | undefined;
-
-  try {
-    // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
-    await plans[0].localAdapter.transaction(async executor => {
-      await assertPlansOnActiveBranch(sm, executor, plans);
-      const alignments: RejectionAlignment[] = [];
-      for (const { plan, remoteRows } of prepared) {
-        await writePushReceipts(executor, plan, pushedAt);
-        alignments.push(await collectRejectionAlignment(executor, plan, remoteRows));
-      }
-      for (const { removals } of [...alignments].reverse()) await alignRejectedEntities(executor, removals);
-      for (const { restores } of alignments) await alignRejectedEntities(executor, restores);
-      for (const plan of plans) {
-        await executor.getRepository(AiaoRxSync).update(plan.repoSync, {
-          lastPushedChangeId: maxPlanChangeId(plan),
-          lastPushedAt: pushedAt,
-          updatedAt: pushedAt
-        });
-      }
-    });
-  } catch (error) {
-    if (!isDurabilityLostError(error)) {
-      for (const restore of restorers) restore();
-      throw error;
+  // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
+  await plans[0].source.localAdapter.transaction(async executor => {
+    if (refused.length > 0) await assertPlansOnActiveBranch(sm, executor, refused);
+    for (const { remoteIdsByChange } of plans) {
+      for (const [change, remoteId] of remoteIdsByChange) change.remoteId = remoteId;
+      if (remoteIdsByChange.size > 0) await executor.saveMany([...remoteIdsByChange.keys()]);
     }
-    durabilityLost = error as Error;
-  }
+    const { branchIds } = plans[0].source;
+    const localRows = new RejectedLocalRows(executor, sm.rx.config.entities, branchIds, pushable);
+    const rejections = await prepareRejections(localRows, reach, remoteRows);
+    const prepared = await settleRejections(executor, localRows, rejections, pushedAt);
+    const recorded = new Map(prepared.map(({ plan, entries }) => [plan, entries]));
+    for (const [plan, entries] of recorded) settled.set(plan, entries);
+    for (const plan of plans) {
+      const isRecorded = plan.rejectedEntries.length === (recorded.get(plan)?.length ?? 0);
+      if (isFullyPushed(plan) && isRecorded) await advanceWatermark(executor, plan, pushedAt);
+    }
+  });
+}
 
-  return { rejections: plans.flatMap(plan => toSyncRejections(plan.rejectedEntries, pushedAt)), durabilityLost };
+/** 有推送资格的仓库；要另开查询，在写回执的事务之外读 */
+async function pushableRepositories(sm: SyncManager): Promise<ReadonlySet<string>> {
+  const pushable = new Set<string>();
+  for (const entity of sm.rx.config.entities) {
+    const { namespace, name } = getEntityMetadata(entity);
+    const repository = { namespace, entity: name };
+    if ((await cascadeNodeIneligibility(sm, repository)) === undefined) pushable.add(repositoryKey(repository));
+  }
+  return pushable;
+}
+
+/**
+ * 在事务内标记被拒、对齐本地
+ *
+ * @remarks
+ * 移除与恢复并成一次合并，不能拆成先删后恢复：一行挪进了被拒的新上级，先删上级，`CASCADE` 就把它连同下面没动过的行一起
+ * 带走，`RESTRICT` 则让这一轮每次都落不了库。反过来先恢复也不行，要退回的唯一值可能正占在要移除的行上。
+ * 放在一次里，适配器会让子行先离开、上级后删，唯一值先让出、后用上。
+ *
+ * @returns 这一次记下的；没记下的留着待推
+ */
+async function settleRejections(
+  executor: TransactionExecutor,
+  localRows: RejectedLocalRows,
+  rejections: RoundRejections,
+  pushedAt: Date
+): Promise<PreparedRejections[]> {
+  let round = rejections.keep(new Set());
+  const { prepared: first } = round;
+  if (first.every(({ entries }) => entries.length === 0)) return first;
+  let alignment = await planAlignment(localRows, round, rejections.keepable);
+  // 留下几行，别的行又可能因此退不回去，重算一遍；每一遍都会少几行
+  while (alignment.waiting.size > 0) {
+    round = rejections.keep(alignment.waiting);
+    alignment = await planAlignment(localRows, round, rejections.keepable);
+  }
+  const { prepared } = round;
+  await markRejected(
+    executor,
+    prepared.flatMap(({ entries }) => entries),
+    pushedAt
+  );
+  await alignRejectedEntities(executor, alignment.actions);
+  return prepared;
+}
+
+/** 这几条被拒要怎么落到本机；还没有写 */
+interface RejectionAlignment {
+  readonly actions: SwitchVersionActions;
+  /** 要等别的行推完才退得回去的行，见 {@link dropBlocked} */
+  readonly waiting: ReadonlySet<string>;
+}
+
+async function planAlignment(
+  localRows: RejectedLocalRows,
+  { prepared, alignments }: SettledRound,
+  keepable: ReadonlySet<string>
+): Promise<RejectionAlignment> {
+  const planned: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
+  const settling = new Set<number>();
+  for (const { entries } of prepared) {
+    for (const { entry } of entries) {
+      for (const { id } of entry.sourceChanges) settling.add(id);
+      const alignment = alignments.get(entry.key);
+      if (alignment) addAlignment(planned, entry.key, alignment);
+    }
+  }
+  // 计划按父先子后排：写入照这个次序，移除反过来
+  const actions = { ...planned, deletes: new Map([...planned.deletes].toReversed()) };
+  return { actions, waiting: await dropBlocked(localRows, actions, settling, keepable) };
+}
+
+/** 见 {@link fetchRejectedRemoteRows} */
+type RemoteRows = ReadonlyMap<string, Row>;
+
+/** 这一轮的被拒，哪些落库、哪些留着 */
+interface RoundRejections {
+  /** 能留到下一次的行，见 `getAiaoRxChangeKey`；后面已经有一条被收下的、要删的远端已经没有的，都留不了 */
+  readonly keepable: ReadonlySet<string>;
+  /**
+   * 再留下几行，连同牵连到的；以前留下的照旧
+   *
+   * @param rows - 现在退不回去、要等下一次的行，见 `getAiaoRxChangeKey`；以后不再算它们怎么退
+   */
+  keep(rows: ReadonlySet<string>): SettledRound;
+}
+
+/** 这一轮要落库的 */
+interface SettledRound {
+  readonly prepared: PreparedRejections[];
+  /** 哪些行要退、怎么退；不在里面的只标记，见 `rejected-alignment.ts` */
+  readonly alignments: ReadonlyMap<string, RowAlignment>;
+}
+
+/** 一个计划这一轮要落库的被拒 */
+interface PreparedRejections {
+  readonly plan: RepositoryPushPlan;
+  readonly entries: readonly RejectedPushEntry[];
+}
+
+/**
+ * 这一轮要落库的被拒；其余的先留着待推，下一轮连同后面的改动再推一次、再拿一次回执
+ *
+ * @remarks
+ * 四种要留着：
+ *
+ * - 同一行还有别的改动待推，或者同一行有一条留着：远端往返期间用户又改过，或者日志切开推、还没推到后面那段。现在对齐会盖掉
+ *   那次改动；只标记不对齐，本机就一直停在远端没有收下的值上，剩下的改动里也看不出这一行在远端原来的位置，它的旧上级再删
+ *   就会带走它。
+ * - 退回本机就是删掉那一行，它的表却推到一半停下、或者下面挂着的行还有没推上去的改动：现在删，那几行会被一起带走，或者拦住
+ *   这次删除。别的表的请求失败、往返期间又挪进来的，都是这样。
+ * - 被拒是因为引用的行不在远端，而那一行这一轮留着：下一轮它推上去了，这一条也推得上去；现在退回就是从本机删掉它。
+ * - 退回去要用的唯一值或上级，被一行还没推完的改动挡着，见 {@link dropBlocked}：等它推完再一起结清。
+ *
+ * 同一行后面已经有一条被收下的，不论哪种都不留：这一条已经过时，再推就把远端退回旧值。它照样退，待推的改动写过的字段除外；
+ * 退不回去、要等的只标记。
+ *
+ * 删除被拒，远端却已经没有这一行（上级删成了，按外键把它也带走了）：不论后面还有没有待推的都不留。按区同步的表定不出这一行
+ * 原来在哪个区，再推一次会让这张表的请求每次都失败。
+ *
+ * 有留着的，水位线就不动。为被拒的挪动留下的上级同一个规矩：它后面还有待推的，只会是用原来的 id 重建，不会把删除再发出去。
+ * 要在写回执的事务里、写完回执之后算：那时还待推的才是真的待推，也不会漏掉刚写进来的改动。
+ *
+ * @internal
+ */
+async function prepareRejections(
+  localRows: RejectedLocalRows,
+  reach: OwnChangeReach,
+  rowsByPlan: ReadonlyMap<RepositoryPushPlan, RemoteRows>
+): Promise<RoundRejections> {
+  const rejected = [...rowsByPlan.keys()].flatMap(({ rejectedEntries }) => rejectedEntries);
+  const refusedNow = new Set(rejected.flatMap(({ entry }) => entry.sourceChanges.map(({ id }) => id)));
+  const rows = await refusedRowsOf(localRows, rowsByPlan, refusedNow);
+  const isInData: ChangeVisibility = ({ id, branchId }) => id <= (reach.get(branchId!) ?? 0);
+
+  const isGone = ({ entry }: RejectedPushEntry): boolean =>
+    entry.actionKind === 'deletes' && rows.get(entry.key)!.remote === undefined;
+  const outdated = new Set([...[...rowsByPlan.keys()].flatMap(supersededEntries), ...rejected.filter(isGone)]);
+  const keepable = rejected.filter(item => !outdated.has(item));
+  const kept = new Set<RejectedPushEntry>(keepable.filter(({ entry }) => rows.get(entry.key)!.pending.length > 0));
+  const waiting = new Set<string>();
+  const wait = (item: RejectedPushEntry): void => {
+    waiting.add(item.entry.key);
+    if (!outdated.has(item)) kept.add(item);
+  };
+
+  const atFirst = alignmentsOf(rows, kept, isInData);
+  const isRemoval = (item: RejectedPushEntry): boolean =>
+    !kept.has(item) && atFirst.get(item.entry.key)?.kind === 'deletes';
+  const removals = rejected.filter(isRemoval);
+  for (const plan of rowsByPlan.keys()) {
+    if (!isFullyPushed(plan)) plan.rejectedEntries.filter(isRemoval).forEach(wait);
+  }
+  const isAwaited = await awaitingChildren(localRows, removals, rejected, refusedNow);
+  const keep = (blocked: ReadonlySet<string>): SettledRound => {
+    rejected.filter(({ entry }) => blocked.has(entry.key)).forEach(wait);
+    // 留下一条，引用它的跟着留；引用它的留下了，它就不能删
+    for (let count = -1; count !== kept.size;) {
+      count = kept.size;
+      keepDependents(keepable, kept);
+      removals.filter(item => isAwaited(item, kept)).forEach(wait);
+      const keptRows = new Set([...kept].map(({ entry }) => entry.key));
+      for (const item of keepable) if (keptRows.has(item.entry.key)) kept.add(item);
+    }
+    const alignments = alignmentsOf(rows, kept, isInData);
+    for (const key of waiting) alignments.delete(key);
+    const prepared = [...rowsByPlan.keys()].map(plan => ({
+      plan,
+      entries: plan.rejectedEntries.filter(item => !kept.has(item))
+    }));
+    return { prepared, alignments };
+  };
+  return { keep, keepable: new Set(keepable.map(({ entry }) => entry.key)) };
+}
+
+/** 这一轮被拒的一行：日志切开推时可以被拒几次，远端的当前行只有一份，合在一起退 */
+interface RefusedRow extends Pick<RejectedRow, 'key' | 'remote' | 'isLocal' | 'isOrphan'> {
+  readonly items: readonly RejectedPushEntry[];
+  /** 没标记过被拒的变更，这一轮被拒的也在内 */
+  readonly standing: readonly AiaoRxChange[];
+  /** 除了这一轮被拒的，还要再推的 */
+  readonly pending: readonly AiaoRxChange[];
+}
+
+/** 见 {@link RefusedRow}；键是 `getAiaoRxChangeKey` */
+async function refusedRowsOf(
+  localRows: RejectedLocalRows,
+  rowsByPlan: ReadonlyMap<RepositoryPushPlan, RemoteRows>,
+  refusedNow: ReadonlySet<number>
+): Promise<ReadonlyMap<string, RefusedRow>> {
+  const refusedKeys = new Set(
+    [...rowsByPlan.keys()].flatMap(({ rejectedEntries }) => rejectedEntries.map(item => rejectedRowKey(item.rejection)))
+  );
+  const isOrphan = ({ rejection: { dependsOn } }: RejectedPushEntry): boolean =>
+    dependsOn !== undefined && 'entityId' in dependsOn && !refusedKeys.has(entityRefKey(dependsOn));
+  const rows = new Map<string, RefusedRow>();
+  for (const [plan, remoteRows] of rowsByPlan) {
+    const refs = plan.rejectedEntries.map(({ entry }) => rowRefOf(entry.key));
+    const standing = await localRows.standingOn(refs);
+    const pending = await localRows.pendingOn(refs, refusedNow);
+    const found = await localRows.find(repositoryKey(plan.repository), { id: refs.map(({ id }) => id) });
+    const local = new Set(found.map(rowKeyOf));
+    for (const [key, items] of Map.groupBy(plan.rejectedEntries, ({ entry }) => entry.key)) {
+      const row = rowKeyOf(rowRefOf(key));
+      const last = items.at(-1)!;
+      rows.set(key, {
+        key,
+        items,
+        standing: standing.get(row) ?? [],
+        pending: pending.get(row) ?? [],
+        remote: remoteRows.get(rejectedRowKey(last.rejection)),
+        isLocal: local.has(row),
+        isOrphan: isOrphan(last)
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * 每一行怎么退，见 {@link alignmentOf}
+ *
+ * @param rows - 这一轮被拒的行
+ * @param kept - 留到下一次的条目：它们还要再推，写过的字段不退
+ * @param isInData - 见 {@link ChangeVisibility}
+ * @returns 不用退的不在里面
+ */
+function alignmentsOf(
+  rows: ReadonlyMap<string, RefusedRow>,
+  kept: ReadonlySet<RejectedPushEntry>,
+  isInData: ChangeVisibility
+): Map<string, RowAlignment> {
+  const alignments = new Map<string, RowAlignment>();
+  for (const [key, { items, standing, pending, ...row }] of rows) {
+    const refused = items
+      .filter(item => !kept.has(item))
+      .flatMap(({ entry }) => entry.sourceChanges)
+      .toSorted((left, right) => left.id - right.id);
+    if (refused.length === 0) continue;
+    const settled = new Set(refused.map(({ id }) => id));
+    const repushed = items.filter(item => kept.has(item)).flatMap(({ entry }) => entry.sourceChanges);
+    const alignment = alignmentOf(
+      {
+        ...row,
+        refused,
+        standing: standing.filter(({ id }) => !settled.has(id)),
+        pending: new Set([...pending, ...repushed].map(({ id }) => id))
+      },
+      isInData
+    );
+    if (alignment) alignments.set(key, alignment);
+  }
+  return alignments;
+}
+
+/**
+ * 要从本机删掉的行，下面挂着的有没有还要再推的：没推上去的改动，或者这一轮被拒、留到下一次的
+ *
+ * @param localRows - 写回执的事务里看到的本机的行
+ * @param removals - 退回本机就是删掉那一行的
+ * @param rejected - 这一轮被拒的全部条目
+ * @param refusedNow - 它们的源变更
+ */
+async function awaitingChildren(
+  localRows: RejectedLocalRows,
+  removals: readonly RejectedPushEntry[],
+  rejected: readonly RejectedPushEntry[],
+  refusedNow: ReadonlySet<number>
+): Promise<(item: RejectedPushEntry, kept: ReadonlySet<RejectedPushEntry>) => boolean> {
+  const rowKey = ({ entry }: RejectedPushEntry): string => rowKeyOf(rowRefOf(entry.key));
+  const children = await localRows.childrenOf(removals.map(({ entry }) => rowRefOf(entry.key)));
+  const unpushed = await localRows.unpushedAmong([...children.values()].flat(), refusedNow);
+  const byRow = Map.groupBy(rejected, rowKey);
+  return (item, kept) =>
+    (children.get(rowKey(item)) ?? [])
+      .map(rowKeyOf)
+      .some(child => unpushed.has(child) || (byRow.get(child) ?? []).some(entry => kept.has(entry)));
+}
+
+/** 被拒之后，同一条分支上这一行后面已经有一条被远端收下的 */
+function supersededEntries({ entries, rejectedEntries, remoteIdsByChange }: RepositoryPushPlan): RejectedPushEntry[] {
+  const byKey = Map.groupBy(entries, ({ key }) => key);
+  return rejectedEntries.filter(({ entry }) => {
+    const siblings = byKey.get(entry.key)!;
+    return siblings
+      .slice(siblings.indexOf(entry) + 1)
+      .some(
+        ({ branchId, sourceChanges }) =>
+          branchId === entry.branchId && sourceChanges.every(change => remoteIdsByChange.has(change))
+      );
+  });
+}
+
+/** 引用的行留着，因为它不在远端而被拒的也留着，一层层往下传；删除被拒说的是还有行引用它，不在此列 */
+function keepDependents(rejected: readonly RejectedPushEntry[], kept: Set<RejectedPushEntry>): void {
+  const dependents = Map.groupBy(
+    rejected.filter(({ entry }) => entry.actionKind !== 'deletes'),
+    ({ rejection: { dependsOn } }) => (dependsOn && 'entityId' in dependsOn ? entityRefKey(dependsOn) : undefined)
+  );
+  // Set 一边遍历一边追加，走到没有新的为止
+  for (const { rejection } of kept) for (const item of dependents.get(rejectedRowKey(rejection)) ?? []) kept.add(item);
+}
+
+/** 水位线推到这一轮查出来的最后一条变更；只在每个条目都拿到了回执时才能调用 */
+async function advanceWatermark(
+  executor: TransactionExecutor,
+  plan: RepositoryPushPlan,
+  pushedAt: Date
+): Promise<void> {
+  await executor.getRepository(AiaoRxSync).update(plan.source.repoSync, {
+    lastPushedChangeId: advancedWatermark(plan.source),
+    lastPushedAt: pushedAt,
+    updatedAt: pushedAt
+  });
 }
 
 /**
@@ -1663,13 +2011,16 @@ function pushTouchedChanges(plan: RepositoryPushPlan): AiaoRxChange[] {
 }
 
 /**
- * 本计划全部源变更里最大的 change id，即落库后的水位线。
+ * 落库后的水位线：这一次全部源变更里最大的 change id，不比原来的小。
+ *
+ * @remarks
+ * 在子分支上推送会带上祖先的变更，这一次可能只选中它们，号比子分支自己推到的地方小。写小了，子分支处理过的那一段又翻出来，
+ * 建了又删、互相抵消的只挑到半对，就单独发出去一条删除。
  *
  * @internal
  */
-function maxPlanChangeId(plan: RepositoryPushPlan): number {
-  // 使用 reduce 求最大值，避免 Math.max(...arr) 在超大数组上触发调用栈溢出
-  return plan.localChanges.reduce((max, c) => (c.id > max ? c.id : max), plan.localChanges[0].id);
+function advancedWatermark({ repoSync, localChanges }: RepositoryPushSource): number {
+  return Math.max(repoSync.lastPushedChangeId ?? 0, maxChangeIdOf(localChanges));
 }
 
 /**
@@ -1678,43 +2029,47 @@ function maxPlanChangeId(plan: RepositoryPushPlan): number {
  * @internal
  */
 function snapshotPushState(plan: RepositoryPushPlan): () => void {
-  const { repoSync } = plan;
-  const previousChanges = pushTouchedChanges(plan).map(change => ({
-    change,
-    remoteId: change.remoteId,
-    rejectedAt: change.rejectedAt,
-    rejection: change.rejection
-  }));
-  const previousSyncState = {
-    lastPushedChangeId: repoSync.lastPushedChangeId,
-    lastPushedAt: repoSync.lastPushedAt,
-    updatedAt: repoSync.updatedAt
-  };
+  const { repoSync } = plan.source;
+  const { lastPushedChangeId, lastPushedAt, updatedAt } = repoSync;
+  const restorers = pushTouchedChanges(plan).map(change => {
+    const { remoteId, rejectedAt, rejection } = change;
+    return () => restoreInMemory(change, { remoteId, rejectedAt, rejection });
+  });
   return () => {
-    for (const previous of previousChanges) {
-      previous.change.remoteId = previous.remoteId;
-      previous.change.rejectedAt = previous.rejectedAt;
-      previous.change.rejection = previous.rejection;
-    }
-    Object.assign(repoSync, previousSyncState);
+    for (const restore of restorers) restore();
+    restoreInMemory(repoSync, { lastPushedChangeId, lastPushedAt, updatedAt });
   };
 }
 
 /**
- * 在事务内写回执：applied 写 `remoteId`，被拒的源变更写 `rejectedAt` / `rejection`。
+ * 事务没有提交，把实例退回写之前的样子，连同它用来比差异的基线
+ *
+ * @remarks
+ * 写入一执行基线就跟着走了，不等提交。只退属性的话，被接受的单独再落一次时又写上同样的 `remoteId`，与基线比不出差异，
+ * 什么也不写、也不报错：这些改动下一轮会重发，把别人后来的值盖回去。
+ */
+const restoreInMemory = <T extends object>(entity: T, previous: Partial<T>): void => {
+  Object.assign(entity, previous);
+  tryGetEntityStatus(entity)?.replace({ ...previous });
+};
+
+/**
+ * 在事务内标记被拒：条目的全部源变更写 `rejectedAt` / `rejection`。
  *
  * @internal
  */
-async function writePushReceipts(executor: TransactionExecutor, plan: RepositoryPushPlan, at: Date): Promise<void> {
-  for (const [change, remoteId] of plan.remoteIdsByChange) change.remoteId = remoteId;
-  for (const { entry, rejection } of plan.rejectedEntries) {
+async function markRejected(
+  executor: TransactionExecutor,
+  entries: readonly RejectedPushEntry[],
+  at: Date
+): Promise<void> {
+  for (const { entry, rejection } of entries) {
     for (const change of entry.sourceChanges) {
       change.rejectedAt = at;
       change.rejection = rejection;
     }
   }
-  const touched = pushTouchedChanges(plan);
-  if (touched.length > 0) await executor.saveMany(touched);
+  if (entries.length > 0) await executor.saveMany(entries.flatMap(({ entry }) => entry.sourceChanges));
 }
 
 /**
@@ -1723,7 +2078,7 @@ async function writePushReceipts(executor: TransactionExecutor, plan: Repository
  * @remarks
  * 远端往返期间切过分支时，把旧分支的被拒对齐写下去会覆盖另一个分支的投影（切到 feature），
  * 或改写一份被切走又重建过的投影（main→feature→main：分支 id 对得上，激活代际对不上）。
- * 此时在任何本地写入之前让整轮提交失败：内存标记回滚、水位线不动，回到该分支后的下一轮推送会再拿一次回执。
+ * 此时一条被拒都不落：内存标记回滚、这些仓库的水位线不动，回到该分支后的下一轮推送会再拿一次回执。
  *
  * active 分支经**本事务**读：走 `sm.getCurrentBranch()` 会排在已持有的事务后面。
  * 激活代际只覆盖本实例内的切换；跨标签页的切换只由持久化的 active 分支兜住，A→B→A 不可见。
@@ -1731,7 +2086,7 @@ async function writePushReceipts(executor: TransactionExecutor, plan: Repository
  * 远端往返期间实例换挂到了可写检出位（US-314 B1.4）同样整轮失败：换挂不动 active 分支，上面两项都对得上，
  * 但本事务落在检出位那套表上，被拒对齐会把远端值写进检出位的表。
  *
- * 没有被拒时不校验：只写回执与水位线、不碰业务投影，不值得为一次分支切换让正常推送整轮重推。
+ * 只在有被拒要落时校验：被接受的只写回执与水位线、不碰业务投影，不值得为一次分支切换让正常推送整轮重推。
  *
  * @internal
  */
@@ -1740,15 +2095,13 @@ async function assertPlansOnActiveBranch(
   executor: TransactionExecutor,
   plans: readonly RepositoryPushPlan[]
 ): Promise<void> {
-  if (!plans.some(plan => plan.rejectedEntries.length > 0)) return;
-
   assertSyncOnMainCheckout(executor.tableSet, 'push');
   const active = await assertSingleActiveBranch(executor);
   const generation = sm.branchSwitchGeneration;
-  const stale = plans.find(plan => plan.branchId !== active.id || plan.branchGeneration !== generation);
+  const stale = plans.find(({ source }) => source.branchId !== active.id || source.branchGeneration !== generation);
   if (stale) {
     throw new AiaoRxError(
-      `Branch switched while pushing ${repositoryKey(stale.repository)} from branch ${stale.branchId}; ` +
+      `Branch switched while pushing ${repositoryKey(stale.repository)} from branch ${stale.source.branchId}; ` +
         `rejected receipts are not applied to active branch ${active.id}.`
     );
   }
@@ -1759,12 +2112,12 @@ async function assertPlansOnActiveBranch(
  *
  * @remarks
  * 按回执里的实体引用分组查（`namespace:entity` 作为 `findByIds` 的实体名），不假设被拒实体都属于本仓。
- * 本轮无被拒时不查远端。
  *
  * @internal
  */
-async function fetchRejectedRemoteRows(plan: RepositoryPushPlan): Promise<Map<string, Record<string, unknown>>> {
-  const rows = new Map<string, Record<string, unknown>>();
+async function fetchRejectedRemoteRows(plan: RepositoryPushPlan): Promise<RemoteRows> {
+  const { metadata } = plan.source;
+  const rows = new Map<string, Row>();
   const idsByScope = new Map<string, string[]>();
   for (const { rejection } of plan.rejectedEntries) {
     const scope = `${rejection.entity.namespace}:${rejection.entity.entity}`;
@@ -1775,7 +2128,7 @@ async function fetchRejectedRemoteRows(plan: RepositoryPushPlan): Promise<Map<st
 
   for (const [scope, ids] of idsByScope) {
     const found = await firstValueFrom(plan.remoteAdapter.findByIds<Record<string, unknown>>(scope, ids));
-    for (const row of found) rows.set(`${scope}:${String(row['id'])}`, row);
+    for (const row of found) rows.set(`${scope}:${String(row['id'])}`, toPropertyNames(metadata, row));
   }
   return rows;
 }
@@ -1785,100 +2138,9 @@ async function fetchRejectedRemoteRows(plan: RepositoryPushPlan): Promise<Map<st
  *
  * @internal
  */
-function rejectedRowKey(rejection: RemoteChangeRejection): string {
-  const { namespace, entity, entityId } = rejection.entity;
-  return `${namespace}:${entity}:${entityId}`;
-}
+const rejectedRowKey = ({ entity }: RemoteChangeRejection): string => entityRefKey(entity);
 
-/**
- * 一个仓库被拒实体的本地对齐动作，按方向拆开：移除与恢复要分处两段执行，见 {@link persistPushReceipts}。
- *
- * @internal
- */
-interface RejectionAlignment {
-  /** 远端无行：本地行移除（被拒的新建 / 更新） */
-  readonly removals: SwitchVersionActions;
-  /** 远端有行：本地行覆盖成远端值，被拒的删除即重建 */
-  readonly restores: SwitchVersionActions;
-}
-
-const emptyActions = (): SwitchVersionActions => ({ deletes: new Map(), updates: new Map(), inserts: new Map() });
-
-/**
- * 算出被拒实体的本地对齐动作：远端有行就覆盖（被拒的删除即恢复），远端无行就移除；本地也已经没有的，无事可做。
- *
- * @remarks
- * 被拒实体在本批之外还有更新的待推变更（远端往返期间用户又改过）时**不对齐它**：
- * 覆盖掉会吞掉用户那次还没推的改动；它的下一轮推送会拿到自己的回执。这里不按分支过滤，
- * 任一分支上有更新的待推变更都算——宁可少对齐一次，也不覆盖用户改动。
- * 同一批里子分支也写了这一行时同理：本地的行是子分支的样子，祖先分支那条被拒不去动它。
- *
- * @internal
- */
-async function collectRejectionAlignment(
-  executor: TransactionExecutor,
-  plan: RepositoryPushPlan,
-  remoteRows: ReadonlyMap<string, Record<string, unknown>>
-): Promise<RejectionAlignment> {
-  const alignment: RejectionAlignment = { removals: emptyActions(), restores: emptyActions() };
-  if (plan.rejectedEntries.length === 0) return alignment;
-
-  const { namespace, entity } = plan.repository;
-  const newerPending = await executor.getRepository(AiaoRxChange).find({
-    where: {
-      combinator: 'and',
-      rules: [
-        { field: 'namespace', operator: '=', value: namespace },
-        { field: 'entity', operator: '=', value: entity },
-        {
-          field: 'entityId',
-          operator: 'in',
-          value: getAiaoRxChangeEntityIdQueryValues(
-            plan.rejectedEntries.map(({ rejection }) => rejection.entity.entityId)
-          )
-        },
-        { field: 'id', operator: '>', value: maxPlanChangeId(plan) },
-        { field: 'revertChangeId', operator: '=', value: null },
-        { field: 'remoteId', operator: '=', value: null },
-        { field: 'rejectedAt', operator: '=', value: null }
-      ]
-    } as never
-  });
-  const skipped = new Set(newerPending.map(change => getAiaoRxChangeKey(change)));
-  // 条目按祖先在前排，同一行留下的是最靠后那条分支的
-  const latest = new Map(plan.entries.map(entry => [entry.key, entry]));
-  const rejected = plan.rejectedEntries.filter(
-    ({ entry }) => !skipped.has(entry.key) && latest.get(entry.key) === entry
-  );
-  const removable = await localRowIds(executor, plan.entityType, rejected);
-
-  for (const { entry, rejection } of rejected) {
-    const remoteRow = remoteRows.get(rejectedRowKey(rejection));
-    if (remoteRow || removable.has(rejection.entity.entityId)) addAlignmentAction(alignment, entry, remoteRow);
-  }
-  return alignment;
-}
-
-/**
- * 被拒的实体里，本地业务表还有哪些行。
- *
- * @remarks
- * 被拒的修改，本地的行不一定还在：在 `main` 上改了没推、分出子分支，子分支又拉到别人的删除，之后才一起推。
- *
- * @internal
- */
-async function localRowIds(
-  executor: TransactionExecutor,
-  EntityType: EntityType,
-  rejected: readonly RejectedPushEntry[]
-): Promise<ReadonlySet<string>> {
-  if (rejected.length === 0) return new Set();
-  const ids = rejected.map(({ rejection }) => rejection.entity.entityId);
-  const rows = await executor.getRepository(EntityType).find({
-    where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value: ids }] }
-  } as never);
-  return new Set(rows.map(row => String((row as { id: unknown }).id)));
-}
+const entityRefKey = ({ namespace, entity, entityId }: RemoteEntityRef): string => `${namespace}:${entity}:${entityId}`;
 
 /**
  * 把一段对齐动作写进本地业务表。
@@ -1899,33 +2161,6 @@ async function alignRejectedEntities(executor: TransactionExecutor, actions: Swi
     intent: TrustedWriteIntent.remote_sync
   });
   await executor.mergeChanges(actions, undefined, true);
-}
-
-/**
- * 一个被拒条目对应的对齐动作：本地行要变成远端行（或在远端无行时消失）。
- *
- * @remarks
- * 移除动作不带前像：本地行此刻还在（删除子先父后保证它不会先被父行的 CASCADE 带走），
- * 前像由适配器在删除时从本地行取得，不在这里伪造。
- *
- * @internal
- */
-function addAlignmentAction(
-  alignment: RejectionAlignment,
-  entry: CompactedPushEntry,
-  remoteRow: Record<string, unknown> | undefined
-): void {
-  if (remoteRow) {
-    // 被拒的删除：本地行已经没了，按远端值重建；其余：本地行还在，覆盖成远端值
-    const { restores } = alignment;
-    const target = entry.actionKind === 'deletes' ? restores.inserts : restores.updates;
-    target.set(entry.key, { patch: remoteRow, inversePatch: null });
-    return;
-  }
-  // 远端无行且被拒的就是删除：两边都没有，无事可做
-  if (entry.actionKind !== 'deletes') {
-    alignment.removals.deletes.set(entry.key, { patch: null, inversePatch: null });
-  }
 }
 
 const ACTION_KIND_OP = {
@@ -1969,7 +2204,7 @@ export function reportPushRejections(sm: SyncManager, rejections: readonly SyncR
 /**
  * 单仓库推送变更（内部实现）
  *
- * 不涉及跨仓顺序，三类动作一趟推完。
+ * 看不到别的表，只按本表的外键排次序；一段里开头的删除与写入合成一趟，最后才删的另起一趟。
  *
  * @internal
  */
@@ -1981,18 +2216,50 @@ async function pushSingleRepository(
   inFlight: PushInFlightSession,
   rejections: SyncRejection[]
 ): Promise<PushRepositoryOutcome> {
-  const planned = await planRepositoryPush(sm, namespace, entity, inFlight);
+  const source = await loadUnpushedChanges(sm, namespace, entity, inFlight);
+  if ('emptyResult' in source) return source.emptyResult;
+  const steps = arrangePushSteps([source], source.branchIds);
+  const planned = await planRepositoryPush(sm, source, steps);
   if ('emptyResult' in planned) return planned.emptyResult;
 
   const reconcile = options.conditional ? await conditionalRead(sm, planned) : undefined;
   if (options.conditional && !reconcile) return unwritten(planned.repository, 'ineligible');
-  await pushPlanEntries(sm, planned, ALL_ACTION_KINDS, options.batchSize, reconcile);
+  for (const [index, round] of singleRepositoryRounds(steps).entries()) {
+    for (const step of round) keepParentsOfRefused([planned], step);
+    const entries = unsettledEntries(
+      planned,
+      round.flatMap(step => step.entries.get(source) ?? [])
+    );
+    // 条件只加在第一批上，见 pushPlanEntries
+    const read = reconcile && { ...reconcile, conditional: index === 0 };
+    await pushPlanEntries(sm, planned, entries, options.batchSize, read);
+    if (planned.conflict) break;
+  }
   if (planned.conflict) return unwritten(planned.repository, 'remote');
+  for (const step of steps) keepParentsOfRefused([planned], step);
   const result = (await commitPushPlans(sm, [planned], rejections)).get(planned);
   if (!result) throw new AiaoRxError(`Internal error: push result missing for ${namespace}:${entity}`);
   // 与级联路径同一个失败出口，见 throwPushFailure 的 @remarks
   if (!result.success) throwPushFailure(result);
   return result;
+}
+
+/**
+ * 同一段里相邻的「先删」与「写入」合成一趟，请求数与只有一张表时一样；「最后才删」要先看写入的回执，另起一趟
+ *
+ * @remarks
+ * 两段不能合：同一行在两段里可以各有一条，一次请求里每行只能有一条。
+ */
+function singleRepositoryRounds(
+  steps: readonly PushStep<RepositoryPushSource>[]
+): (readonly PushStep<RepositoryPushSource>[])[] {
+  const rounds: PushStep<RepositoryPushSource>[][] = [];
+  for (const step of steps) {
+    const last = rounds.at(-1);
+    if (last && last[0].part === step.part && !step.leaves && !last.at(-1)!.leaves) last.push(step);
+    else rounds.push([step]);
+  }
+  return rounds;
 }
 
 /**
@@ -2008,25 +2275,26 @@ async function conditionalRead(sm: SyncManager, plan: RepositoryPushPlan): Promi
   return { requests: scope.requests, limit: RECONCILE_PAGE_LIMIT, conditional: true };
 }
 
-/** 一组变更里最大的 change id（调用方保证非空） */
+/** 一组变更里最大的 change id（调用方保证非空）；用 `reduce`，`Math.max(...)` 在超大数组上会撑破调用栈 */
 const maxChangeIdOf = (changes: readonly AiaoRxChange[]): number =>
   changes.reduce((max, change) => (change.id > max ? change.id : max), changes[0].id);
 
 /**
  * 查询指定仓库的未推送变更
  *
+ * @param pushedUpTo - 当前分支及其全部祖先各推到哪条变更
  * @param atMostChangeId - 只查不超过它的变更；认领之后的复查只认认领覆盖的区间
  *
  * @internal
  */
 async function queryUnpushedChanges(
   changeRepo: IRepository<typeof AiaoRxChange>,
-  branchIds: string[],
-  lastPushedChangeId: number | null,
+  pushedUpTo: PushedUpTo,
   namespace: string,
   entityFilter: string[],
   atMostChangeId?: number
 ): Promise<AiaoRxChange[]> {
+  const branchIds = [...pushedUpTo.keys()];
   const baseRules: AiaoRxChangeRuleGroup['rules'] = [
     { field: 'revertChangeId', operator: '=', value: null },
     { field: 'remoteId', operator: '=', value: null },
@@ -2051,9 +2319,7 @@ async function queryUnpushedChanges(
   }
 
   // 添加变更 ID 过滤
-  if (lastPushedChangeId !== null) {
-    baseRules.push({ field: 'id', operator: '>', value: lastPushedChangeId });
-  }
+  baseRules.push(...beyondPushedRules(pushedUpTo));
   if (atMostChangeId !== undefined) {
     baseRules.push({ field: 'id', operator: '<=', value: atMostChangeId });
   }

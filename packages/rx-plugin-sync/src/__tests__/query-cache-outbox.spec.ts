@@ -286,6 +286,34 @@ beforeEach(() => {
   nextChangeId = 1;
 });
 
+/** 远端的一张表，删上级时连下级一起删（服务端外键是 `ON DELETE CASCADE`）；`rows` 是行 id → 上级 id */
+const cascadingRemote = (ctx: ReturnType<typeof setup>, rows: Map<string, string | null>) => {
+  const drop = (id: string): void => {
+    rows.delete(id);
+    for (const [child, parentId] of [...rows]) if (parentId === id) drop(child);
+  };
+  ctx.remoteAdapter.fetchMetadata.mockImplementation(() =>
+    defer(() => of([...rows.keys()].map(id => ({ id, updatedAt: '2026-01-01T00:00:00.000Z' }))))
+  );
+  ctx.remoteAdapter.delete.mockImplementation(((_entity: string, [id]: string[]) =>
+    defer(() => {
+      drop(id);
+      return of(undefined);
+    })) as never);
+  ctx.remoteAdapter.create.mockImplementation(((_entity: string, data: { id: string; parentId: string | null }) =>
+    defer(() => {
+      if (data.parentId !== null && !rows.has(data.parentId)) return throwError(() => new Error('409 上级不存在'));
+      rows.set(data.id, data.parentId);
+      return of(data);
+    })) as never);
+  ctx.remoteAdapter.update.mockImplementation(((_entity: string, id: string, patch: { parentId: string }) =>
+    defer(() => {
+      if (!rows.has(id)) return throwError(() => new Error('404 没有这一行'));
+      rows.set(id, patch.parentId);
+      return of({ id, ...patch });
+    })) as never);
+};
+
 describe('flushQueryCacheOutbox', () => {
   describe('取待推行', () => {
     it('只查当前分支、本命名空间、未推送且未回滚的行', async () => {
@@ -1283,5 +1311,77 @@ describe('countQueryCacheOutbox', () => {
     await countQueryCacheOutbox(ctx.rx);
 
     expect(countRulesOf(ctx.countQueries[0])).toContainEqual({ field: 'rejectedAt', operator: '=', value: null });
+  });
+});
+
+// 推送变更日志的那条路已经按外键排好次序（`push-write-order.ts`），这条路没有：每个仓库各自先删后写，写入按新建的先后。
+// 这里钉的是现状，哪天排了次序，下面的断言要跟着改
+describe('现状：离线期间挪动、删上级，重放时不看外键', () => {
+  const moved = (from: string | null, to: string) => ({ patch: { parentId: to }, inversePatch: { parentId: from } });
+
+  it('子行挪走、旧上级删掉：先发删除，远端连子行一起删；下一轮把本地那份也清掉', async () => {
+    const rows = new Map<string, string | null>([
+      ['old', null],
+      ['new', null],
+      ['child', 'old']
+    ]);
+    const ctx = setup({
+      changes: [
+        change({ type: 'UPDATE', entityId: 'child', ...moved('old', 'new') }),
+        change({ type: 'DELETE', entityId: 'old', inversePatch: { parentId: null } })
+      ],
+      sync: {}
+    });
+    cascadingRemote(ctx, rows);
+
+    const first = await flush(ctx);
+    expect([...rows.keys()]).toEqual(['new']);
+    expect(first.failures.map(({ entityId }) => entityId)).toEqual(['child']);
+    expect(ctx.localAdapter.deleteByIds).not.toHaveBeenCalled();
+
+    const second = await flush(ctx);
+    expect(second).toMatchObject({ failures: [], conflicts: [], discarded: 1 });
+    expect(ctx.localAdapter.deleteByIds.mock.calls.flat()).toContainEqual(['child']);
+  });
+
+  it('上级与子行在两张表里：上级那张先重放时一样丢，子行那张先重放就不丢', async () => {
+    const replay = async (order: readonly ('folders' | 'files')[]): Promise<string[]> => {
+      const rows = new Map<string, string | null>([
+        ['old', null],
+        ['new', null],
+        ['child', 'old']
+      ]);
+      const folders = change({ type: 'DELETE', entityId: 'old', inversePatch: { parentId: null } });
+      const files = change({ type: 'UPDATE', entityId: 'child', ...moved('old', 'new') });
+      const pending = { folders, files };
+      for (const table of order) {
+        const ctx = setup({ changes: [pending[table]], sync: {} });
+        cascadingRemote(ctx, rows);
+        await flush(ctx);
+      }
+      return [...rows.keys()];
+    };
+    expect(await replay(['folders', 'files'])).toEqual(['new']);
+    expect(await replay(['files', 'folders'])).toEqual(['new', 'child']);
+  });
+
+  it('先建的挪进后建的：先发先建的，远端说上级不存在，之后每一轮都停在这里，不丢', async () => {
+    const rows = new Map<string, string | null>();
+    const ctx = setup({
+      changes: [
+        change({ type: 'INSERT', entityId: 'inner', patch: { parentId: null } }),
+        change({ type: 'INSERT', entityId: 'outer', patch: { parentId: null } }),
+        change({ type: 'UPDATE', entityId: 'inner', ...moved(null, 'outer') })
+      ],
+      sync: {}
+    });
+    cascadingRemote(ctx, rows);
+
+    for (let round = 0; round < 2; round += 1) {
+      const { failures } = await flush(ctx);
+      expect(failures.map(({ entityId }) => entityId)).toEqual(['inner']);
+      expect(rows.size).toBe(0);
+    }
+    expect(ctx.localAdapter.deleteByIds).not.toHaveBeenCalled();
   });
 });
