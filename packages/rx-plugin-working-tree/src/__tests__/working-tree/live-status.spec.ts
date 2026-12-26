@@ -6,7 +6,7 @@
  * 应答里故意混进驱动可能交回的字符串计数，钉住结果里的条数是数值。
  */
 
-import { EntityLocalCreatedEvent, EntityLocalUpdatedEvent } from '@aiao/rx';
+import { EntityLocalCreatedEvent, EntityLocalUpdatedEvent, PeerLeftEvent } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildWorkingTreeEntityCountsSql,
@@ -115,6 +115,20 @@ describe('workingTree.status$（US-330）', () => {
     scene.database.dispatchEvent(new EntityLocalUpdatedEvent([]));
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(seen).toHaveLength(2);
+    subscription.unsubscribe();
+  });
+
+  it('别的标签页离开之后重读：它最后几笔写入可能没来得及转发，等不到实体事件', async () => {
+    const scene = sceneWithEntityCounts();
+    const seen: WorkingTreeLiveStatus[] = [];
+    const subscription = scene.manager.status$.subscribe(status => seen.push(status));
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+
+    scene.addEntry();
+    scene.database.dispatchEvent(new PeerLeftEvent(['other-tab']));
+
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]).toMatchObject({ entryCount: 1 });
     subscription.unsubscribe();
   });
 

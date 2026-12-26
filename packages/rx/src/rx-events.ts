@@ -166,12 +166,13 @@ export const REMOTE_ENTITY_INVALIDATED_EVENT = 'REMOTE_ENTITY_INVALIDATED' as co
 export const CAPABILITY_ENABLED_EVENT = 'CAPABILITY_ENABLED' as const;
 
 /**
- * 同一个库上的另一个连接离开了：它断开了，或者它所在的标签页被关掉、刷新、崩溃
+ * 同一个库上的别的连接离开了：断开了，或者所在的标签页被关掉、刷新、崩溃
  *
  * @remarks
  * 变更提交之后先攒批、再派事件，派出时才广播给别的标签页。离开得早一步，它最后几笔写入已经在库里，
  * 通知却再也不会来。收到这条事件，凡是靠实体事件跟着别的标签页走的状态，都要从库里重读一次；
- * 核心自己重跑全部活查询。事件不说明有没有漏掉通知：留着的一头无从知道。
+ * 核心自己重跑全部活查询。事件不说明有没有漏掉通知：留着的一头无从知道，所以每次都重读。
+ * 差不多同时离开的并成一次，一次关很多标签页不会各重读一遍。
  *
  * 只在本连接上派，不跨标签页转发：每个连接各自发现。
  */
@@ -701,14 +702,14 @@ export class CapabilityEnabledEvent {
 }
 
 /**
- * 另一个连接离开的事件，见 {@link PEER_LEFT_EVENT}。
+ * 别的连接离开的事件，见 {@link PEER_LEFT_EVENT}。
  */
 export class PeerLeftEvent {
   readonly type = PEER_LEFT_EVENT;
 
   constructor(
-    /** 离开的那个连接的 `rx.context.clientId` */
-    public readonly clientId: string
+    /** 离开的那几个连接的 `rx.context.clientId`，至少一个 */
+    public readonly clientIds: readonly string[]
   ) {}
 }
 

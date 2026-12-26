@@ -1,5 +1,5 @@
 /**
- * @fileoverview 一个标签页保存完马上被关掉，别的标签页的活查询也要看到那一行。
+ * @fileoverview 一个标签页保存完马上被关掉，别的标签页的活查询与工作树状态流也要跟上那一行。
  *
  * @remarks
  * 变更提交之后先攒批、再派事件，派出时才广播给同源的其他标签页；`save()` 不等这一步。标签页在这段空当里被关掉
@@ -22,6 +22,8 @@ afterEach(async () => {
   for (const database of opened.splice(0)) await database.disconnectAll();
 });
 
+const freshDbName = (): string => `lq-closing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 const open = async (dbName: string): Promise<AiaoRx> => {
   const database = await openDatabase(dbName);
   opened.push(database);
@@ -41,7 +43,7 @@ const watchTitles = (database: AiaoRx): string[][] => {
 
 describe('标签页保存完马上关掉', () => {
   it('那一行已经落库、通知还没派出：别的标签页的活查询照样看到它', async () => {
-    const dbName = `lq-closing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const dbName = freshDbName();
     const staying = await open(dbName);
     const titles = watchTitles(staying);
     await expect.poll(() => titles.at(-1)).toEqual([]);
@@ -53,5 +55,22 @@ describe('标签页保存完马上关掉', () => {
 
     page.close();
     await expect.poll(() => titles.at(-1), { timeout: 10_000 }).toEqual(['关掉之前存的']);
+  });
+
+  it('工作树的 status$ 也跟上，不用等下一次写入', async () => {
+    const dbName = freshDbName();
+    const staying = await open(dbName);
+    await staying.workingTree.enable();
+    const counts: number[] = [];
+    const subscription = staying.workingTree.status$.subscribe(status => counts.push(status.entryCount));
+    cleanups.push(() => subscription.unsubscribe());
+    await expect.poll(() => counts).toEqual([0]);
+
+    const { page, report } = await runInNewPage({ kind: 'save', dbName, title: '关掉之前存的' }, pages);
+    expect(report).toEqual({ reached: 'saved' });
+    expect(counts).toEqual([0]);
+
+    page.close();
+    await expect.poll(() => counts, { timeout: 10_000 }).toEqual([0, 1]);
   });
 });

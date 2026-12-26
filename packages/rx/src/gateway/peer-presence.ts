@@ -11,12 +11,21 @@
 
 import { rethrowUnlessAborted } from '../device-data/storage-presence.js';
 
+/**
+ * 第一个实例离开之后，再等多久一起报。
+ *
+ * @remarks
+ * 收到的一头要重跑全部活查询：关掉整个窗口、一次关很多标签页时，一个报一次就是重跑很多遍。
+ * 间隔从第一个离开算起、不因后来的顺延，陆续不停地关也按这个间隔报。
+ */
+export const PEER_LEFT_WINDOW_MS = 100;
+
 /** 在场与离开时各做什么 */
 export interface PeerPresenceHandlers {
   /** 自己的锁拿到了：告诉别的实例可以开始等它 */
   readonly present: () => void;
-  /** 别的实例放开了锁：它断开了，或者整个页面没了 */
-  readonly left: (clientId: string) => void;
+  /** 这几个实例放开了锁：断开了，或者整个页面没了；{@link PEER_LEFT_WINDOW_MS} 之内的并成一次 */
+  readonly left: (clientIds: readonly string[]) => void;
 }
 
 /**
@@ -36,6 +45,9 @@ export class PeerPresence {
   readonly #abort = new AbortController();
   /** 正排着队等它离开的实例 */
   readonly #watched = new Set<string>();
+  /** 已经离开、还没报的实例 */
+  readonly #left = new Set<string>();
+  #reporting?: ReturnType<typeof setTimeout>;
   #release?: () => void;
 
   constructor(dbName: string, clientId: string, handlers: PeerPresenceHandlers) {
@@ -82,7 +94,7 @@ export class PeerPresence {
       .request(this.#prefix + clientId, { mode: 'shared', signal: this.#abort.signal }, () => {
         // 先摘名单再放锁：对方用同一个编号重新连上时会再宣布一次，那时要能重新排队
         this.#watched.delete(clientId);
-        if (!this.#abort.signal.aborted) this.#handlers.left(clientId);
+        if (!this.#abort.signal.aborted) this.#noteLeft(clientId);
       })
       .catch(rethrowUnlessAborted);
   }
@@ -95,6 +107,18 @@ export class PeerPresence {
   stop(closed: Promise<unknown>): void {
     if (this.#abort.signal.aborted) return;
     this.#abort.abort();
+    clearTimeout(this.#reporting);
     void closed.finally(() => this.#release?.());
+  }
+
+  /** 记下一个离开的，间隔到了和同一批的一起报 */
+  #noteLeft(clientId: string): void {
+    this.#left.add(clientId);
+    this.#reporting ??= setTimeout(() => {
+      this.#reporting = undefined;
+      const clientIds = [...this.#left];
+      this.#left.clear();
+      this.#handlers.left(clientIds);
+    }, PEER_LEFT_WINDOW_MS);
   }
 }

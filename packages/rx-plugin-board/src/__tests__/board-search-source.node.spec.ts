@@ -194,7 +194,7 @@ describe('BoardSearchSource 板级搜索源（US-538）', () => {
     await settledResults(handle);
     const before = calls();
 
-    rx.dispatchEvent(new PeerLeftEvent('other-tab'));
+    rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
 
     await expect.poll(calls).toBeGreaterThan(before);
     handle.destroy();

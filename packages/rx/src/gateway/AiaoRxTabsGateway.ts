@@ -207,7 +207,7 @@ export class AiaoRxTabsGateway {
     this.#removeEventListener = removeEventListener;
     const presence = new PeerPresence(this.#dbName, this.#clientId, {
       present: () => this.#sendPresent(),
-      left: clientId => dispatchEvent(new PeerLeftEvent(clientId))
+      left: clientIds => dispatchEvent(new PeerLeftEvent(clientIds))
     });
     this.#presence = presence;
     this.#setupMessageHandler(dispatchEvent, presence);

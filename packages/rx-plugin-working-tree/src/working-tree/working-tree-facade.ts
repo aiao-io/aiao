@@ -21,7 +21,8 @@ import {
   assertUsableBranchId,
   ENTITY_LOCAL_CREATE_EVENT,
   ENTITY_LOCAL_REMOVE_EVENT,
-  ENTITY_LOCAL_UPDATE_EVENT
+  ENTITY_LOCAL_UPDATE_EVENT,
+  PEER_LEFT_EVENT
 } from '@aiao/rx';
 import { assert_branch_id_free_on_remote, write_new_branch } from '@aiao/rx-plugin-history';
 import {
@@ -247,7 +248,8 @@ export class WorkingTreeManager {
    * 当前分支的工作树状态流（US-330）：订阅时推一次，之后每次本地写入与经本入口的命令之后重读，内容变了才推。
    *
    * @remarks
-   * - **触发**：本库的实体事件（业务表写入、撤销、切分支、导入，以及网关从同一个库的其他标签页转发来的写入），
+   * - **触发**：本库的实体事件（业务表写入、撤销、切分支、导入，以及网关从同一个库的其他标签页转发来的写入）、
+   *   别的标签页离开（它最后几笔写入可能没来得及转发），
    *   与本入口的 `commit()` / `discard()` / `restore()` / `importCommits()` / `enable()`——这几样不一定写变更日志，
    *   没有实体事件可等。同一轮里的多次触发合成一次读。
    * - **另一个标签页里的 `commit()`** 不写变更日志、网关也不转发，本标签页要等下一次写入或命令才跟上。
@@ -955,13 +957,19 @@ export class WorkingTreeManager {
 
   /**
    * 本库的实体事件，状态流的写入触发；同一个库其他标签页的写入由网关转发成同样的事件。
+   * 别的标签页离开也算一次：它最后几笔写入可能没来得及转发。
    *
-   * @returns 每收到一次实体事件发一次的流；退订即摘掉监听
+   * @returns 每收到一次上述事件发一次的流；退订即摘掉监听
    */
   #localWrites(): Observable<void> {
     return new Observable<void>(subscriber => {
       const listener = (): void => subscriber.next();
-      const types = [ENTITY_LOCAL_CREATE_EVENT, ENTITY_LOCAL_UPDATE_EVENT, ENTITY_LOCAL_REMOVE_EVENT] as const;
+      const types = [
+        ENTITY_LOCAL_CREATE_EVENT,
+        ENTITY_LOCAL_UPDATE_EVENT,
+        ENTITY_LOCAL_REMOVE_EVENT,
+        PEER_LEFT_EVENT
+      ] as const;
       for (const type of types) this.#rx.addEventListener(type, listener);
       return () => {
         for (const type of types) this.#rx.removeEventListener(type, listener);

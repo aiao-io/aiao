@@ -35,14 +35,15 @@ tags: [core, sync, broadcast]
 - 事件：复用 `AiaoRxEvent` 体系，本地 CREATE / UPDATE / REMOVE 实体事件跨 tab 广播，接收端标记 `origin: 'cross-tab'` 且不再转发；另有 `CAPABILITY_ENABLED` 消息通知其他 tab 接通刚启用的能力
 
 - 通知比落库晚：变更提交之后先攒批（16ms 起、最多 100ms）再派事件，派出时才广播，`save()` 不等这一步。写入的 tab 在这段空当里没了，就没有谁来通知
-- 所以每个连接独占一把以自己 `clientId` 命名的 Web Lock，别的连接排在后面等；排到就说明它走了，派 `PEER_LEFT_EVENT`，核心重跑全部活查询，历史、搜索与看板搜索各自重读。自己断开时，锁等适配器关完才放
+- 所以每个连接独占一把以自己 `clientId` 命名的 Web Lock，别的连接排在后面等；排到就说明它走了，派 `PEER_LEFT_EVENT`，核心重跑全部活查询，历史、工作树的 `status$`、搜索与看板搜索各自重读。自己断开时，锁等适配器关完才放
+- 代价：每有标签页离开，留着的每个标签页都把正在订阅的查询整个重跑一遍，不管对方写没写过——留着的一头无从知道。100ms 之内离开的并成一次，一次关很多标签页只重跑一遍
 - 没有 Web Locks 的环境（非 HTTPS 也非 localhost）不做这一步，上面那段空当照旧存在
-- 还没接上 `PEER_LEFT_EVENT` 的：工作区的 `status$`，以及推送之后被清掉的撤销记录。它们等下一次写入才跟上
+- 还没接上 `PEER_LEFT_EVENT` 的：推送之后被清掉的撤销记录，等下一次写入才恢复
 
 ## 实现文件
 
 - `packages/rx/src/gateway/` — TabsGateway 核心实现；`peer-presence.ts` 是在场锁
-- `packages/rx-adapter-wa-sqlite/src/__tests__/live-query-closing-page.spec.ts` — 真页面保存完马上关掉
+- `packages/rx-adapter-wa-sqlite/src/__tests__/live-query-closing-page.spec.ts` — 真页面保存完马上关掉，活查询与 `status$` 都跟上
 
 ## 参考
 

@@ -1043,11 +1043,11 @@ describe('AiaoRx', () => {
       rx.addEventListener(PEER_LEFT_EVENT, listener);
 
       rx.dispatchEvent(new TransactionBeginEvent());
-      rx.dispatchEvent(new PeerLeftEvent('other-tab'));
+      rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
       expect(listener).not.toHaveBeenCalled();
       rx.dispatchEvent(new TransactionRollbackEvent());
 
-      expect(listener.mock.calls.map(([event]) => event.clientId)).toEqual(['other-tab']);
+      expect(listener.mock.calls.map(([event]) => event.clientIds)).toEqual([['other-tab']]);
       rx.removeEventListener(PEER_LEFT_EVENT, listener);
     });
 

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PeerPresence } from '../../gateway/peer-presence.js';
+import { PEER_LEFT_WINDOW_MS, PeerPresence } from '../../gateway/peer-presence.js';
 
 /** 在场锁用的是运行时真的 Web Locks：同一进程里的两个实例与两个标签页走同一套排队 */
 interface Tab {
   readonly presence: PeerPresence;
-  readonly left: string[];
+  /** 每次报「离开」各带了哪几个 */
+  readonly left: string[][];
 }
 
 const started: PeerPresence[] = [];
@@ -21,12 +22,12 @@ const room = (dbName = `peer-${Date.now()}-${(sequence += 1)}`) => {
   return {
     dbName,
     join: (clientId: string): Tab => {
-      const left: string[] = [];
+      const left: string[][] = [];
       const presence = new PeerPresence(dbName, clientId, {
         present: () => {
           for (const [other, tab] of tabs) if (other !== clientId) tab.watch(clientId);
         },
-        left: id => left.push(id)
+        left: ids => left.push([...ids].sort())
       });
       tabs.set(clientId, presence);
       started.push(presence);
@@ -45,7 +46,8 @@ const lockNames = async (dbName: string): Promise<string[]> => {
   return [...held, ...pending].map(({ name = '' }) => name).filter(name => name.includes(JSON.stringify(dbName)));
 };
 
-const settled = () => new Promise(resolve => setTimeout(resolve, 20));
+/** 比合并的间隔长：等这么久还没报离开，就是不会报了 */
+const settled = () => new Promise(resolve => setTimeout(resolve, PEER_LEFT_WINDOW_MS + 50));
 
 describe('PeerPresence', () => {
   it('后来的与先来的互相都等得到：谁离开，另一个都知道一次', async () => {
@@ -57,13 +59,13 @@ describe('PeerPresence', () => {
     expect([first.left, second.left]).toEqual([[], []]);
 
     leave('second');
-    await expect.poll(() => first.left).toEqual(['second']);
+    await expect.poll(() => first.left).toEqual([['second']]);
 
     const third = join('third');
     await settled();
     leave('first');
-    await expect.poll(() => third.left).toEqual(['first']);
-    expect(first.left).toEqual(['second']);
+    await expect.poll(() => third.left).toEqual([['first']]);
+    expect(first.left).toEqual([['second']]);
   });
 
   it('同时进来的几个也不漏', async () => {
@@ -71,8 +73,55 @@ describe('PeerPresence', () => {
     const tabs = ['a', 'b', 'c'].map(join);
     await settled();
     leave('b');
-    await expect.poll(() => [tabs[0].left, tabs[2].left]).toEqual([['b'], ['b']]);
+    await expect.poll(() => [tabs[0].left, tabs[2].left]).toEqual([[['b']], [['b']]]);
     expect(tabs[1].left).toEqual([]);
+  });
+
+  it('一次关掉很多个：只报一次，带上全部编号；之后再走的另报一次', async () => {
+    const { join, leave } = room();
+    const staying = join('staying');
+    const others = Array.from({ length: 10 }, (_, index) => `tab-${index}`);
+    for (const id of [...others, 'later']) join(id);
+    await settled();
+
+    for (const id of others) leave(id);
+    await settled();
+    expect(staying.left).toEqual([others]);
+
+    leave('later');
+    await expect.poll(() => staying.left).toEqual([others, ['later']]);
+  });
+
+  it('陆续离开、一直不停：按间隔报，不等到停下来', async () => {
+    const { join, leave } = room();
+    const staying = join('staying');
+    const others = Array.from({ length: 8 }, (_, index) => `tab-${index}`);
+    for (const id of others) join(id);
+    await settled();
+
+    let reportedWhileLeaving = 0;
+    for (const id of others) {
+      leave(id);
+      await new Promise(resolve => setTimeout(resolve, PEER_LEFT_WINDOW_MS / 2));
+      reportedWhileLeaving = staying.left.length;
+    }
+    expect(reportedWhileLeaving).toBeGreaterThan(1);
+    await settled();
+    expect(staying.left.flat().sort()).toEqual(others);
+    expect(staying.left.length).toBeLessThan(others.length);
+  });
+
+  it('有的离开了、还没报，自己就停下：不再报', async () => {
+    const { join, leave } = room();
+    const stopping = join('stopping');
+    join('other');
+    await settled();
+    leave('other');
+    // 锁已经放开、合并的间隔还没到
+    await new Promise(resolve => setTimeout(resolve, PEER_LEFT_WINDOW_MS / 4));
+    leave('stopping');
+    await settled();
+    expect(stopping.left).toEqual([]);
   });
 
   it('连接关掉之前不算离开：停机途中提交的写入，别人重查时才读得到', async () => {
@@ -87,7 +136,7 @@ describe('PeerPresence', () => {
     expect(staying.left).toEqual([]);
 
     close();
-    await expect.poll(() => staying.left).toEqual(['leaving']);
+    await expect.poll(() => staying.left).toEqual([['leaving']]);
   });
 
   it('同一个编号离开之后又回来，再离开时照样知道', async () => {
