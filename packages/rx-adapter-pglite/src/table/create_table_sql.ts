@@ -49,7 +49,8 @@ const getPropertyDefaultSql = (property: EntityPropertyMetadata): string | undef
     if (!isString(transformed)) {
       throw new AiaoRxAdapterPGliteError(`Property "${property.name}" has an invalid JSON default value.`);
     }
-    return ` DEFAULT ${getSqlValue(JSON.parse(transformed))}`;
+    // 写 JSON 的原文：`getSqlValue` 把数组写成数组列的字面量，空数组的 '{}' 在 jsonb 列上是空对象
+    return ` DEFAULT ${quoteLiteral(transformed)}::jsonb`;
   }
   if (property.type === PropertyType.stringArray || property.type === PropertyType.numberArray) {
     return ` DEFAULT ${getSqlValue(transformed)}`;
@@ -415,6 +416,15 @@ export const addNullablePropertySql = (
   );
 };
 
+/** 给已有的列设上字段的默认值，旧行不变；带分号。 */
+export const columnDefaultStatement = (
+  metadata: EntityMetadata,
+  property: EntityPropertyMetadata,
+  tableSet: WorktreeTableSet
+): string =>
+  `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} ` +
+  `ALTER COLUMN ${quoteIdentifier(property.columnName)} SET${getPropertyDefaultSql(property)};`;
+
 /**
  * 给默认值是当前时刻的列设上库里的默认值：旧行不变，以后新增时由库补上。
  *
@@ -431,11 +441,7 @@ export const currentTimestampDefaultStatements = (
   Array.from(metadata.propertyMap.values())
     .filter(({ columnName, encrypted }) => encrypted !== true && columnNames.includes(columnName))
     .filter(property => isCurrentTimestampDefault(property.default))
-    .map(
-      property =>
-        `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} ` +
-        `ALTER COLUMN ${quoteIdentifier(property.columnName)} SET${getPropertyDefaultSql(property)};`
-    );
+    .map(property => columnDefaultStatement(metadata, property, tableSet));
 
 /**
  * 把一列加成可空列的语句：没有常量默认值，取值检查和新建的表一样；外键约束与唯一索引不在内。

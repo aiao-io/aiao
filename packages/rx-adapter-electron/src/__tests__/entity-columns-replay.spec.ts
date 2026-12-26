@@ -17,6 +17,7 @@ import {
   type LocalAiaoRxAdapter,
   type MigrationType,
   PropertyType,
+  RelationKind,
   type RemoteChange,
   RX_SYSTEM_SCHEMA_WATERMARK,
   type SwitchVersionActions,
@@ -120,6 +121,10 @@ const TYPED = [
   ['tags', { type: PropertyType.stringArray }, ["it's", 'a,b', '{}'], []],
   ['scores', { type: PropertyType.numberArray }, [1.5, -2], [3]],
   ['meta', { type: PropertyType.json }, { "it's": [1, null, true] }, {}],
+  ['emptyList', { type: PropertyType.json }, [], ['改过']],
+  ['list', { type: PropertyType.json }, [1, "it's", { a: null }], []],
+  ['word', { type: PropertyType.json }, `it's "好"\\n`, '改过'],
+  ['pairs', { type: PropertyType.keyValue }, { "it's": '{}' }, {}],
   ['count', { type: PropertyType.integer }, -3, 4],
   ['ratio', { type: PropertyType.number }, 0.25, 1],
   ['total', { type: PropertyType.bigint }, 9007199254740993n, 1n],
@@ -143,6 +148,8 @@ const all = () => ({ combinator: 'and' as const, rules: [] });
 interface OpenOptions {
   readonly migrate?: (Note: EntityType) => MigrationType[];
   readonly unlock?: boolean;
+  /** 笔记之外的实体 */
+  readonly others?: readonly EntityType[];
   /** 传了就接上远端，拉取交出这些变更 */
   readonly log?: readonly RemoteChange[];
   /** 收到发给宿主的每个请求 */
@@ -155,8 +162,9 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
   (name, local) => {
     const opened: AiaoRx[] = [];
 
-    const open = async (dbName: string, Version: EntityType, { migrate, unlock, log, observe }: OpenOptions = {}) => {
-      const [Note] = cloneEntityClasses([Version]);
+    const open = async (dbName: string, Version: EntityType, options: OpenOptions = {}) => {
+      const { migrate, unlock, log, observe, others = [] } = options;
+      const [Note, ...rest] = cloneEntityClasses([Version, ...others]);
       const sync: AiaoRxOptions['sync'] =
         log ?
           { type: SyncType.Full, local: { adapter: local.adapter }, remote: { adapter: REMOTE } }
@@ -164,7 +172,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const rx = new AiaoRx({
         dbName,
         context: { clientId: 'device' },
-        entities: [Note],
+        entities: [Note, ...rest],
         migrations: migrate?.(Note) ?? [],
         sync
       });
@@ -229,7 +237,35 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
     const closeAll = async (): Promise<void> => {
       for (const rx of opened.splice(0)) await rx.disconnectAll();
     };
+    /** 应用自己的触发器记下改过的行 */
+    const touched = name === 'SQLite' ? '"touched"' : '"app"."touched"';
+    const TOUCH = `INSERT INTO ${touched} (title) VALUES (NEW."title");`;
+    const touchTrigger =
+      name === 'SQLite' ?
+        [`CREATE TRIGGER "touch" AFTER UPDATE ON "app$note" BEGIN ${TOUCH} END`]
+      : [
+          `CREATE FUNCTION "app"."touch"() RETURNS trigger AS $$ BEGIN ${TOUCH} RETURN NEW; END; $$ LANGUAGE plpgsql`,
+          `CREATE TRIGGER "touch" AFTER UPDATE ON "app"."note" FOR EACH ROW EXECUTE FUNCTION "app"."touch"()`
+        ];
     const newName = () => `entity-replay-${crypto.randomUUID()}`;
+    const table = name === 'SQLite' ? '"app$note"' : '"app"."note"';
+
+    /** 别的设备在加字段之前新建的一行 */
+    const pulledLog = [
+      {
+        id: 1,
+        branchId: 'main',
+        namespace: 'app',
+        entity: 'Note',
+        entityId: crypto.randomUUID(),
+        type: 'INSERT',
+        patch: { title: '别人的旧记录' },
+        inversePatch: null,
+        clientId: 'other',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }
+    ] as unknown as RemoteChange[];
 
     /** main 上比 feature 多一行，切走再切回来就要重放它的新增记录 */
     const branchedLibrary = async (): Promise<string> => {
@@ -496,6 +532,58 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(typed(await find())).toEqual({ 分支之前: filled, 分支之后: filled });
       });
 
+      it('同一版发布，旧库由迁移补列、旧行没有填，新库自带这一列：拉取加字段之前的旧记录，两台设备一样', async () => {
+        const Version = levelVersion({ nullable: true, default: '普通' });
+        const migrate: OpenOptions['migrate'] = Note => [
+          migration('0001-add-level', executor =>
+            executor.addColumn(Note, { name: 'level', type: PropertyType.string })
+          )
+        ];
+        const upgraded = await open(await branchedLibrary(), Version, { migrate, log: pulledLog });
+        // 旧行该填什么由迁移定，平台不替它填
+        expect(levels(await upgraded.find())).toEqual({ 分支之前: null, 分支之后: null });
+        await upgraded.rx.syncManager.pull();
+        expect(levels(await upgraded.find())).toEqual({ 分支之前: null, 分支之后: null, 别人的旧记录: '普通' });
+
+        const installed = await open(newName(), Version, { migrate, log: pulledLog });
+        await installed.rx.syncManager.pull();
+        expect(levels(await installed.find())).toEqual({ 别人的旧记录: '普通' });
+      });
+
+      it('可空字段由迁移补列、旧行填成默认值：切走再切回来不变；补列不记变更，也不触发应用自己的触发器', async () => {
+        const Version = levelVersion({ nullable: true, default: '普通' });
+        const dbName = await branchedLibrary();
+        const first = await open(dbName, NoteBefore);
+        await first.read(executor => executor.query(`CREATE TABLE ${touched} (title text)`));
+        for (const sql of touchTrigger) await first.read(executor => executor.query(sql));
+        const newest = await first.newestChangeId();
+        await closeAll();
+        const migrate: OpenOptions['migrate'] = Note => [
+          migration('0001-add-level', async executor => {
+            await executor.addColumn(Note, { name: 'level', type: PropertyType.string });
+          })
+        ];
+        const added = await open(dbName, Version, { migrate });
+        expect(await added.newestChangeId()).toBe(newest);
+        const count = async (library: typeof added) =>
+          (await library.read(executor => executor.query(`SELECT title FROM ${touched}`))).rows.length;
+        expect(await count(added)).toBe(0);
+        const [row] = await added.find();
+        await Object.assign(row, { level: '普通' }).save();
+        expect(await count(added)).toBe(1);
+        await closeAll();
+
+        const { rx, find } = await open(dbName, Version, {
+          migrate: Note => [
+            ...migrate(Note),
+            migration('0002-fill', executor => executor.query(`UPDATE ${table} SET "level" = '普通'`))
+          ]
+        });
+        await rx.versionManager.switchBranch('feature');
+        await rx.versionManager.switchBranch('main');
+        expect(levels(await find())).toEqual({ 分支之前: '普通', 分支之后: '普通' });
+      });
+
       describe('读表结构的次数', () => {
         /** 打开着的第三版，数它读了几次列默认值 */
         const counting = async (dbName: string) => {
@@ -553,21 +641,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       });
 
       it('拉取加字段之前的旧记录：从旧版升上来的设备得到补列时的值，新装的设备得到现在的默认值', async () => {
-        const log = [
-          {
-            id: 1,
-            branchId: 'main',
-            namespace: 'app',
-            entity: 'Note',
-            entityId: crypto.randomUUID(),
-            type: 'INSERT',
-            patch: { title: '别人的旧记录' },
-            inversePatch: null,
-            clientId: 'other',
-            createdAt: new Date(),
-            updatedAt: new Date()
-          }
-        ] as unknown as RemoteChange[];
+        const log = pulledLog;
         const upgraded = await open(await levelled(await branchedLibrary()), NoteLevelledHigh, { log });
         await upgraded.rx.syncManager.pull();
         expect(levels(await upgraded.find())).toEqual({ 分支之前: '普通', 分支之后: '普通', 别人的旧记录: '普通' });
@@ -603,6 +677,23 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await rx.versionManager.mergeBranch('feature');
       expect(await levels()).toEqual({ 主线: '普通', 分支行: '用户改的', 分支又一行: level ?? null });
     });
+
+    // 以前的版本建表时，把 JSON 字段的 [] 写成了 '{}'
+    it.runIf(name === 'PGlite')(
+      'JSON 字段默认是空数组，旧版建的表上存成了空对象：拉取旧记录得到的还是空数组',
+      async () => {
+        const Version = levelVersion({ type: PropertyType.json, default: [] });
+        const dbName = newName();
+        const first = await open(dbName, Version);
+        await first.read(executor => executor.query(`ALTER TABLE ${table} ALTER COLUMN "level" SET DEFAULT '{}'`));
+        await closeAll();
+
+        const { rx, find } = await open(dbName, Version, { log: pulledLog });
+        await rx.syncManager.pull();
+
+        expect(await find()).toMatchObject([{ title: '别人的旧记录', level: [] }]);
+      }
+    );
 
     describe('列上留着的默认值已经用不上', () => {
       /** 只有 feature 上有一行：切过去就要重放它的新增记录 */
@@ -671,6 +762,37 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ])('小数换成了整数，%s', async (_what, second, third, expected) => {
         const [number, integer] = [{ type: PropertyType.number }, { type: PropertyType.integer }];
         expect(await switchedValue({ ...number, ...second }, { ...integer, ...third })).toBe(expected);
+      });
+
+      it.each<[string, object, object, unknown]>([
+        ['可空', { nullable: true }, {}, null],
+        ['现在是常量', {}, { default: '0198c0de-0000-7000-8000-000000000001' }, '0198c0de-0000-7000-8000-000000000001']
+      ])('空文本换成了 UUID，%s', async (_what, second, third, expected) => {
+        const uuid = { type: PropertyType.uuid, ...second };
+        expect(await switchedValue({ default: '', ...second }, { ...uuid, ...third })).toBe(expected);
+      });
+
+      it('空文本换成了可空的外键：切过去是空，不会指着不存在的行', async () => {
+        const dbName = await rowOnFeature();
+        await open(dbName, levelVersion({ name: 'folderId', nullable: true, default: '' }));
+        await closeAll();
+        @Entity({ name: 'Folder', namespace: 'app', tableName: 'folder', properties: [TITLE] })
+        class Folder extends EntityBase {}
+        const folder = {
+          name: 'folder',
+          kind: RelationKind.MANY_TO_ONE,
+          mappedEntity: 'Folder',
+          mappedNamespace: 'app',
+          mappedProperty: 'id',
+          nullable: true
+        } as const;
+        @Entity({ ...NOTE, properties: [TITLE], relations: [folder] })
+        class NoteInFolder extends EntityBase {}
+        const { rx, find } = await open(dbName, NoteInFolder, { others: [Folder] });
+
+        await rx.versionManager.switchBranch('feature');
+
+        expect(await find()).toMatchObject([{ title: '分支行', folderId: null }]);
       });
 
       /** 必填、现在又没有默认值的：旧库的列非空，列上还留着旧类型的默认值 */
@@ -774,21 +896,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       });
 
       it('加密的列上留着明文默认值：切分支、拉取时可空字段留空，不解锁也行', async () => {
-        const log = [
-          {
-            id: 1,
-            branchId: 'main',
-            namespace: 'app',
-            entity: 'Note',
-            entityId: crypto.randomUUID(),
-            type: 'INSERT',
-            patch: { title: '别人的旧记录' },
-            inversePatch: null,
-            clientId: 'other',
-            createdAt: new Date(),
-            updatedAt: new Date()
-          }
-        ] as unknown as RemoteChange[];
+        const log = pulledLog;
         const switching = await open(await rowOnFeature(), SecretLevel, { migrate: withPlaintextDefault });
         await switching.rx.versionManager.switchBranch('feature');
         expect(await switching.find()).toMatchObject([{ title: '分支行', level: null }]);

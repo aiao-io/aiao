@@ -53,13 +53,22 @@ export const read_stored_names = async (executor: SqlExecutor): Promise<SqliteSt
 };
 
 /** 条件唯一索引的名字以定义的哈希结尾，见核心的 `storageConstraintName`；去掉它，结尾就是声明时的名字。 */
-const CONDITIONAL_UNIQUE_INDEX = /^(uq_.*)_[0-9a-f]{8}$/s;
+const CONDITIONAL_UNIQUE_INDEX = /^uq_(.*)_[0-9a-f]{8}$/s;
+const PLAIN_INDEX = /^idx_(.*)$/s;
 
-/** 不见了的索引是不是这个声明以前的样子：声明只会比它少几列；声明是唯一的，它也得是。 */
-const was_declared_as = (lost: NamedIndex, { unique, ofColumn, columns }: DeclaredIndex): boolean => {
-  const declared = columns.map(column => column.toLowerCase());
+/** 去掉命名空间的表名；条件唯一索引的名字里只有这一段。 */
+const without_namespace = (table: string): string => table.slice(table.indexOf('$') + 1);
+
+/** 不见了的索引能不能是这个声明以前的样子：声明是唯一的，它也得是；单列的列名就是它的声明，换不了列。 */
+const could_be_declared_as = (lost: NamedIndex, { unique, ofColumn, columns }: DeclaredIndex): boolean => {
   if (unique && !lost.unique) return false;
-  return ofColumn ? sameColumns(declared, lost.columns) : declared.every(column => lost.columns.includes(column));
+  return (
+    !ofColumn ||
+    sameColumns(
+      columns.map(column => column.toLowerCase()),
+      lost.columns
+    )
+  );
 };
 
 /**
@@ -68,7 +77,11 @@ const was_declared_as = (lost: NamedIndex, { unique, ofColumn, columns }: Declar
  * - 表在以前的升级里改过名，索引的名字不跟着改，还带着更早的表名；
  * - 原来是条件唯一索引，现在同一个名字声明成普通的。
  *
- * 光看结尾会认错：`…_user_name` 也以 `_name` 结尾。所以还要看它管哪几列、是不是唯一的。
+ * 光看结尾会认错：`idx_app$note_user_pair` 也以 `_pair` 结尾。去掉结尾，剩下的应当是这张表叫过的名字：现在的、升级之前的，
+ * 以及刚建表时的，写在主键的索引名里。剩下的是其中一个又多出一段的，是名字更长的另一个索引，不算。都对不上的，可能是中间
+ * 用过的名字，分不清就算它丢了：建回来，建不了就报错，好过唯一性悄悄没了。
+ *
+ * 管的列对不上照样算：声明可以留着名字换列，删掉的那一列换成了已经有的，看不出少了什么。
  *
  * @param table - 物理表名，小写
  * @param declared - 实体声明的索引
@@ -84,16 +97,30 @@ export const lost_under_other_names = (
   const rootpage = after.tables.get(table);
   const former = before.tables.has(table) ? table : [...before.tables].find(([, page]) => page === rootpage)?.[0];
   if (former === undefined) return [];
+  const stored = before.indexes.get(former) ?? [];
   const ending_of = ({ name }: DeclaredIndex): string => name.slice(`idx_${table}`.length).toLowerCase();
-  const byEnding = [...declared].sort((a, b) => ending_of(b).length - ending_of(a).length);
-  const conditionalTable = former.slice(former.indexOf('$') + 1);
-  const has_name = (stored: string, index: DeclaredIndex): boolean => {
-    const conditional = CONDITIONAL_UNIQUE_INDEX.exec(stored)?.[1];
-    if (conditional === undefined) return stored.endsWith(ending_of(index));
-    return !index.ofColumn && conditional === `uq_${conditionalTable}${ending_of(index)}`;
+  /** 索引名去掉声明时的名字之后剩下的；名字对不上就是 `undefined` */
+  const table_in = ({ name }: NamedIndex, index: DeclaredIndex): string | undefined => {
+    const conditional = CONDITIONAL_UNIQUE_INDEX.exec(name)?.[1];
+    if (conditional !== undefined && index.ofColumn) return undefined;
+    const rest = conditional ?? PLAIN_INDEX.exec(name)?.[1];
+    return rest?.endsWith(ending_of(index)) ? without_namespace(rest.slice(0, -ending_of(index).length)) : undefined;
   };
-  const lost = (before.indexes.get(former) ?? [])
+  const primaryKey = declared.find(index => index.ofColumn && ending_of(index) === '_id');
+  const created = stored.map(
+    index => primaryKey && could_be_declared_as(index, primaryKey) && table_in(index, primaryKey)
+  );
+  const known = [table, former].map(without_namespace).concat(created.filter(name => typeof name === 'string'));
+  const byEnding = [...declared].sort((a, b) => ending_of(b).length - ending_of(a).length);
+  const lost = stored
     .filter(({ name }) => !after.hasIndex(name))
-    .map(index => byEnding.find(candidate => has_name(index.name, candidate) && was_declared_as(index, candidate)));
+    .map(index => {
+      const named = (accepts: (name: string) => boolean): DeclaredIndex | undefined =>
+        byEnding.find(candidate => {
+          const name = could_be_declared_as(index, candidate) ? table_in(index, candidate) : undefined;
+          return name !== undefined && accepts(name);
+        });
+      return named(name => known.includes(name)) ?? named(name => !known.some(other => name.startsWith(`${other}_`)));
+    });
   return declared.filter(index => lost.includes(index) && !after.hasIndex(index.name));
 };

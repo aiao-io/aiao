@@ -3,6 +3,7 @@ import {
   assertEntityColumns,
   assertUniqueValues,
   type DanglingReferences,
+  declaredColumnNames,
   type EntityMetadata,
   type EntityTableColumns,
   type EntityType,
@@ -10,6 +11,7 @@ import {
   getEntityStorageMetadata,
   lostIndexes,
   type MigrationColumn,
+  migrationColumnDefault,
   migrationColumnProperty,
   type MigrationExecutor,
   MigrationSchemaLog,
@@ -33,6 +35,7 @@ import {
   addColumnStatements,
   addNullableColumnStatements,
   addNullablePropertySql,
+  columnDefaultStatement,
   currentTimestampDefaultStatements,
   danglingReferencesSql,
   declaredForeignKeys,
@@ -44,7 +47,7 @@ import {
 } from './create_table_sql.js';
 import { create_tables_statements } from './create_tables_sql.js';
 import { plaintextEnumCheckStatements } from './encrypted-enum-checks.js';
-import { foreignKeyConstraintStatements } from './foreign-key-constraints.js';
+import { declaredForeignKeysUsing, foreignKeyConstraintStatements } from './foreign-key-constraints.js';
 import { hasTableColumn, readEntityColumns } from './read-entity-columns.js';
 import { readStoredNames } from './read-stored-names.js';
 import { rebuildIndexes } from './rebuild-indexes.js';
@@ -108,11 +111,17 @@ const execute = async (executor: PGliteTransactionExecutor, statements: readonly
 /**
  * 在迁移途中改表结构：先把推迟的外键检查做完再改，改完还给迁移，后面的写入仍可以先写子行、再写父行。
  *
- * 中途出错不用还原：这个后端上任何一条语句失败，没有保存点的话，整个事务都不能再用了。
+ * 不肯改的（如列删不掉）也要还原：迁移可能接住这个错误，再往下写。有语句失败、又没有退回保存点的，整个事务都不能再用了，
+ * 这时还原不了，也用不着还原，抛的还是原来的错误。
  */
 const alterDuringMigration = async (executor: PGliteTransactionExecutor, alter: () => Promise<void>): Promise<void> => {
   await executor.queryRaw(CHECK_CONSTRAINTS_NOW);
-  await alter();
+  try {
+    await alter();
+  } catch (error) {
+    await executor.queryRaw(CHECK_CONSTRAINTS_AT_COMMIT).catch(() => undefined);
+    throw error;
+  }
   await executor.queryRaw(CHECK_CONSTRAINTS_AT_COMMIT);
 };
 
@@ -150,6 +159,7 @@ const nullableColumnStatements = (adapter: AiaoRxAdapterPGlite, metadata: Entity
  * 删掉一列。触发器的函数里点着列名，不先摘掉它，之后写这张表就会报没有这一列；用到它的索引由 PostgreSQL 一起删。
  *
  * 平台自己的触发器跟着摘掉。别的表的外键引用着的列，PostgreSQL 不让删；应用自己的触发器还用着的列，平台不替应用删触发器。
+ * 这张表自己的外键用着、实体又还声明着的，PostgreSQL 会悄悄一起删掉，与 SQLite 系列一样算删不掉。
  * 视图、生成列用着的也删不掉，跑一遍才知道，原因里带上数据库的原话和用着它的东西。
  *
  * @param mode - `trial` 是只看删不删得掉，不改库
@@ -164,6 +174,8 @@ const dropColumn = async (
   const bindings = [getSchemaName(metadata, tableSet), metadata.tableName, column];
   const { rows } = await executor.adapter.query<{ table: string }>(REFERENCING_TABLES_SQL, bindings);
   if (rows.length > 0) return referencedColumnReason(rows.map(({ table }) => table));
+  const foreignKeys = await declaredForeignKeysUsing(executor.adapter, metadata, column, tableSet);
+  if (foreignKeys.length > 0) return `used by foreign key ${foreignKeys.join(', ')}, which the entity still declares`;
   const { platform, others } = await triggersUsingColumn(executor.adapter, metadata, column, tableSet);
   if (others.length > 0) return `used by trigger ${others.join(', ')}`;
   const tableName = getTableNameByMetadata(metadata, tableSet);
@@ -186,15 +198,17 @@ const dropColumn = async (
 
 /**
  * 补一列的语句，照迁移里写明的定义补。实体现在给它的默认值是当前时刻、类型又没变的，默认值一起设上，
- * 之后在迁移里新增的行才不会缺它。
+ * 之后在迁移里新增的行才不会缺它；常量默认值见 `migrationColumnDefault`。加完列再设，旧行仍是空。
  *
  * 实体现在把它声明成外键的也一样：回填是照迁移里的类型写的，换成对端主键的类型、建约束与索引都等全部迁移跑完。
  */
 const migrationColumnStatements = (metadata: EntityMetadata, column: MigrationColumn): string[] => {
   const declared = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column.name);
+  const defaulted = migrationColumnDefault(metadata, column);
   return [
     addNullablePropertySql(metadata, migrationColumnProperty(column), tableSet),
-    ...(declared?.type === column.type ? currentTimestampDefaultStatements(metadata, [column.name], tableSet) : [])
+    ...(declared?.type === column.type ? currentTimestampDefaultStatements(metadata, [column.name], tableSet) : []),
+    ...(defaulted ? [columnDefaultStatement(metadata, defaulted, tableSet)] : [])
   ];
 };
 
@@ -221,18 +235,28 @@ const addEntityColumn = async (
   return true;
 };
 
-/** 应用迁移里的 `dropColumn`（契约见 `MigrationExecutor.dropColumn`）。 */
-const dropEntityColumn = async (
+/** 表是平台途中照最新的实体建的，实体又声明着这一列：迁移要删的是更早那个同名的，这张表里从来没有过。 */
+const isCreatedWith = async (
   { adapter, executor, log }: Upgrade,
   EntityType: EntityType,
   column: string
 ): Promise<boolean> => {
+  const declared = declaredColumnNames(getEntityStorageMetadata(adapter.rx, EntityType)).map(asStoredIdentifier);
+  if (!declared.includes(asStoredIdentifier(column))) return false;
+  const names = await readStoredNames(executor.adapter, schemasOf([EntityType]));
+  return log.isCreatedTable(EntityType, tableIds(names, [EntityType]).get(EntityType));
+};
+
+/** 应用迁移里的 `dropColumn`（契约见 `MigrationExecutor.dropColumn`）。 */
+const dropEntityColumn = async (upgrade: Upgrade, EntityType: EntityType, column: string): Promise<boolean> => {
+  const { adapter, executor, log } = upgrade;
   const registered = log.registeredEntity(EntityType);
   const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
   const existed = await hasTableColumn(executor.adapter, tableSet, metadata, column);
   if (existed === undefined && registered) await log.columnSkipped(executor, registered, column, 'dropColumn');
   if (existed === false && registered) log.columnDropped(registered, column);
   if (!existed) return false;
+  if (registered && (await isCreatedWith(upgrade, registered, column))) return false;
   await alterDuringMigration(executor, async () => {
     const reason = await dropColumn(executor, metadata, column, 'drop');
     if (reason !== undefined) throw undroppableColumnError(metadata, column, reason);

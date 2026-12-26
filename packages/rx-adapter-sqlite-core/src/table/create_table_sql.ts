@@ -231,16 +231,22 @@ const column_declaration = (
   return declaration;
 };
 
-/** 加一个可空列：没有默认值，带列类型自带的取值检查；不带分号。 */
+/**
+ * 加一个可空列：带列类型自带的取值检查；不带分号。
+ *
+ * @param defaulted - 默认值取自哪个字段，旧行会一起得到它；不给就没有默认值
+ */
 export const add_nullable_property_sql = (
   metadata: EntityMetadata,
   property: EntityPropertyMetadata,
-  tableSet: WorktreeTableSet
+  tableSet: WorktreeTableSet,
+  defaulted?: EntityPropertyMetadata
 ): string => {
   const check = property_check_sql({ ...property, nullable: true } as EntityPropertyMetadata);
   return (
     `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN ` +
-    `${quote_sql_identifier(property.columnName)} ${aiaoRxColumnTypeToSqliteType(property)}${check ? ` ${check}` : ''}`
+    `${quote_sql_identifier(property.columnName)} ${aiaoRxColumnTypeToSqliteType(property)}${check ? ` ${check}` : ''}` +
+    (defaulted ? property_default_sql(defaulted) : '')
   );
 };
 

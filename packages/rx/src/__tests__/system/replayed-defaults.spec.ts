@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EntityBase } from '../../entity/entity-base.js';
 import { Entity } from '../../entity/entity.decorator.js';
-import { PropertyType } from '../../entity/metadata-options.interface.js';
+import { PropertyType, RelationKind } from '../../entity/metadata-options.interface.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import {
   type ColumnDefaults,
@@ -24,6 +24,19 @@ import {
 })
 class ReplayedNote extends EntityBase {}
 
+const LINK = { kind: RelationKind.MANY_TO_ONE, mappedEntity: 'ReplayedNote', mappedProperty: 'id' } as const;
+
+@Entity({
+  name: 'ReplayedLink',
+  namespace: 'replay',
+  relations: [
+    { ...LINK, name: 'from', columnName: 'from_id', nullable: true },
+    { ...LINK, name: 'to' },
+    { ...LINK, name: 'by', nullable: true, default: 'a' }
+  ]
+})
+class ReplayedLink extends EntityBase {}
+
 describe('重放旧的新增记录时缺的字段写什么（US-045 AC#12）', () => {
   const now = new Date('2026-12-26T00:00:00.000Z');
   /** 只有一列 `added` 的表：列上的默认值，或者另外说明 */
@@ -36,7 +49,7 @@ describe('重放旧的新增记录时缺的字段写什么（US-045 AC#12）', (
   const replay = (declaration: Record<string, unknown>, columnDefaults: ColumnDefaults = NO_COLUMN_DEFAULTS) => {
     const row: Record<string, unknown> = {};
     const added = { name: 'added', columnName: 'added', type: PropertyType.string, ...declaration };
-    const metadata = { propertyMap: new Map([[added.name, added]]) } as never;
+    const metadata = { propertyMap: new Map([[added.name, added]]), foreignKeyNames: [] } as never;
     return { row, ...fillReplayedValues(metadata, row, columnDefaults, now) };
   };
   const valueOf = (...given: Parameters<typeof replay>) => replay(...given).row['added'];
@@ -99,6 +112,38 @@ describe('重放旧的新增记录时缺的字段写什么（US-045 AC#12）', (
     // 没有默认值的不用管：不写它，非空的列自己会拦下
     expect(replay({})).toEqual({ row: {}, filled: new Set(), kept: [] });
     expect(replay({ default: '高' }, unusable)).toEqual({ row: { added: '高' }, filled: ADDED, kept: [] });
+  });
+
+  it('列上留着的文本不是 UUID：对 UUID 字段算用不上；是的照用，大小写都认', () => {
+    const uuid = { type: PropertyType.uuid };
+    const id = '0198C0DE-0000-7000-8000-00000000000a';
+    const text = columnWith({ added: '' });
+    expect(valueOf({ ...uuid, nullable: true }, text)).toBeNull();
+    expect(valueOf({ ...uuid, default: id }, text)).toBe(id);
+    expect(replay(uuid, text)).toEqual({ row: {}, filled: ADDED, kept: ['added'] });
+    expect(valueOf(uuid, columnWith({ added: id }))).toBe(id);
+    expect(valueOf({ ...uuid, nullable: true }, columnWith({ added: null }))).toBeNull();
+    expect(valueOf({ nullable: true }, text)).toBe('');
+  });
+
+  it('记录里没有外键：写明是空；声明了默认值的、旧表上空不了的，照旧不写', () => {
+    const metadata = getEntityMetadata(ReplayedLink);
+    const linksOf = (given: Record<string, unknown>, columnDefaults: ColumnDefaults = NO_COLUMN_DEFAULTS) => {
+      const row = { ...given };
+      const { filled } = fillReplayedValues(metadata, row, columnDefaults, now);
+      const { fromId, toId, byId } = row;
+      return [
+        { fromId, toId, byId },
+        [...filled].filter(column => /from|to|by/i.test(column) && !/d_?by/i.test(column))
+      ];
+    };
+    expect(linksOf({})).toEqual([{ fromId: null, toId: null }, ['from_id', 'toId']]);
+    expect(linksOf({ fromId: 'b', toId: 'c', byId: 'd' })).toEqual([{ fromId: 'b', toId: 'c', byId: 'd' }, []]);
+    const notNull = { ...NO_COLUMN_DEFAULTS, notNull: new Set(['fromId', 'toId']) };
+    expect(linksOf({}, notNull)).toEqual([{}, []]);
+    const complete = Object.fromEntries([...metadata.propertyMap.keys()].map(name => [name, null]));
+    expect(lacksColumnValues(metadata, complete), '要读表结构，才知道旧表上空不空得了').toBe(true);
+    expect(lacksColumnValues(metadata, { ...complete, fromId: null, toId: null, byId: null })).toBe(false);
   });
 
   it('补上的 updatedAt：是这次写入的时刻，已有的行也要跟着变；是空或者固定的值，不能盖掉已有的', () => {

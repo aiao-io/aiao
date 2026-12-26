@@ -23,6 +23,16 @@ export const truncateIdentifier = (value: string, maxBytes: number): string => {
   return result;
 };
 
+/** 截断处最多空出不到一个字符（UTF-8 最长 4 字节），所以名字到了这么长，就可能是截短过的。 */
+const MAYBE_TRUNCATED_BYTES = MAX_IDENTIFIER_BYTES - 3;
+
+/**
+ * 库里的这个名字有没有可能是截短过的。
+ *
+ * @param name - 库里存的名字，不带引号
+ */
+export const isMaybeTruncated = (name: string): boolean => utf8.encode(name).length >= MAYBE_TRUNCATED_BYTES;
+
 /**
  * 名字存进库里之后的样子，与 PostgreSQL 建对象时的截断一致。
  *

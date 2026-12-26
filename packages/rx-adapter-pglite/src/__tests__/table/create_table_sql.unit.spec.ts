@@ -31,7 +31,9 @@ class CtsParent extends EntityBase {}
     { name: 'flag', type: PropertyType.boolean, default: false },
     { name: 'score', type: PropertyType.number, default: 3 },
     { name: 'status', type: PropertyType.enum, enum: ["a'", 'b'], nullable: true },
-    { name: 'weird', type: PropertyType.json, default: { x: 1 }, nullable: true },
+    { name: 'weird', type: PropertyType.json, default: { x: "it's" }, nullable: true },
+    { name: 'emptyList', type: PropertyType.json, default: [], nullable: true },
+    { name: 'word', type: PropertyType.json, default: 'a', nullable: true },
     { name: 'uniqueCol', type: PropertyType.string, unique: true, nullable: true }
   ],
   indexes: [{ name: 'title_idx', properties: ['title'], unique: true }],
@@ -111,7 +113,9 @@ describe('create_table_sql pure unit edges', () => {
     expect(sql).toContain('DEFAULT false');
     expect(sql).toContain('DEFAULT 3');
     expect(sql).toContain("'a'''");
-    expect(sql).toContain(`DEFAULT E'{"x":1}'::jsonb`);
+    expect(sql).toContain(`DEFAULT '{"x":"it''s"}'::jsonb`);
+    expect(sql).toContain(`"emptyList" jsonb DEFAULT '[]'::jsonb`);
+    expect(sql).toContain(`"word" jsonb DEFAULT '"a"'::jsonb`);
     expect(sql).toContain('CREATE UNIQUE INDEX');
     expect(sql).toContain('idx_');
     expect(sql).toContain('ON DELETE CASCADE');

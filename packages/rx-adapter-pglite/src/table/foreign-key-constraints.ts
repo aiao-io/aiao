@@ -1,7 +1,7 @@
 import type { EntityMetadata, WorktreeTableSet } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier } from '../pglite.utils.js';
-import { asStoredIdentifier } from '../stored-identifier.js';
+import { asStoredIdentifier, isMaybeTruncated } from '../stored-identifier.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import type { PGliteRowReader } from '../version/read_current_branch_id.js';
 import { declaredForeignKeys, foreignKeyConstraintName } from './create_table_sql.js';
@@ -69,4 +69,50 @@ export const foreignKeyConstraintStatements = async (
     wanted.add(target);
   }
   return [...moved.reverse(), ...declared.map(({ create }) => create)];
+};
+
+/** 表上用着这一列的外键，不管有几列。 */
+const FOREIGN_KEYS_USING_SQL = `
+  SELECT k.conname::text AS "name"
+  FROM pg_catalog.pg_constraint AS k
+  JOIN pg_catalog.pg_class AS t ON t.oid = k.conrelid AND t.relname = $2::text::name
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = t.relnamespace AND n.nspname = $1::text::name
+  JOIN pg_catalog.pg_attribute AS a ON a.attrelid = t.oid AND a.attnum = ANY (k.conkey) AND a.attname = $3::text::name
+  WHERE k.contype = 'f'
+  ORDER BY 1
+`;
+
+/**
+ * 用着这一列的外键里，实体的 `foreignKeys` 仍用同一个名字声明着的。
+ *
+ * @param reader - 当前事务的连接
+ * @param metadata - 列所在的实体
+ * @param column - 物理列名
+ * @param tableSet - 哪一套业务表
+ * @returns 约束名
+ *
+ * @remarks
+ * 删掉这一列，PostgreSQL 会把约束一起删掉，级联也没了，不报错；平台不给已有的表补复合外键，所以不会建回来。
+ *
+ * 约束名里带着建表时的表名，表改了名它不变。名字的开头是现在的表名又多出一段的，是名字更长的另一条外键，不算；其余对不上
+ * 表名的，与截短过、看不出结尾的，都当成仍声明着的。
+ */
+export const declaredForeignKeysUsing = async (
+  reader: PGliteRowReader,
+  metadata: EntityMetadata,
+  column: string,
+  tableSet: WorktreeTableSet
+): Promise<string[]> => {
+  const { tableName, foreignKeys = [] } = metadata;
+  if (foreignKeys.length === 0) return [];
+  const bindings = [getSchemaName(metadata, tableSet), tableName, column];
+  const { rows } = await reader.query<{ name: string }>(FOREIGN_KEYS_USING_SQL, bindings);
+  const isDeclared = (stored: string): boolean =>
+    foreignKeys.some(({ name }) => {
+      const ending = `_${name}_fk`;
+      if (stored === asStoredIdentifier(`${tableName}${ending}`)) return true;
+      if (stored.startsWith(`${tableName}_`)) return false;
+      return stored.endsWith(ending) || isMaybeTruncated(stored);
+    });
+  return rows.map(({ name }) => name).filter(isDeclared);
 };

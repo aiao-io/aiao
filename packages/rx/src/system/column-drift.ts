@@ -60,18 +60,6 @@ export const inheritedColumns = (
   return inherited.sort((a, b) => (a.name < b.name ? -1 : 1)).map(({ column }) => column);
 };
 
-/** `INSERT INTO … SELECT *`、`VALUES (OLD.*)`；`count(*)` 与乘号不算。 */
-const INSERTS_ALL_COLUMNS = /\binsert\s+into\b[^;]*(?:\b(?:select|distinct|all)|[,.])\s*\*/i;
-
-/**
- * 语句里有没有用 `*` 把整行抄进一张表：没有写明列名，表少一列就对不上了，看列名看不出来。
- *
- * @param sql - 触发器的语句，或者它的函数的正文
- *
- * @internal
- */
-export const insertsAllColumns = (sql: string): boolean => INSERTS_ALL_COLUMNS.test(sql);
-
 /** 外键列落在本表上的关系。 */
 type ForeignKeyRelation = Extract<EntityRelationMetadata, { kind: RelationKind.ONE_TO_ONE | RelationKind.MANY_TO_ONE }>;
 
@@ -179,6 +167,32 @@ export const plainIndexesUsing = (metadata: EntityMetadata, columns: readonly st
  */
 export const migrationColumnProperty = (column: MigrationColumn): EntityPropertyMetadata =>
   ({ ...column, columnName: column.name, nullable: true }) as EntityPropertyMetadata;
+
+/**
+ * 迁移补的这一列，默认值要不要也写在列上：实体把它声明成可空、带着常量默认值的，要写。
+ *
+ * 新装的设备上，建表时列就带着这个默认值，重放加字段之前的旧记录时按它补；补出来的列上没有的话，同一版发布，
+ * 两台设备就不一样。必填的不用写，没有就取现在声明的。
+ *
+ * @param metadata - 实体元数据
+ * @param column - 迁移里的列定义；类型与声明不同的、取值里没有这个默认值的不写
+ * @returns 要取默认值的那个字段；不用写就是 `undefined`
+ *
+ * @internal
+ */
+export const migrationColumnDefault = (
+  metadata: EntityMetadata,
+  column: MigrationColumn
+): EntityPropertyMetadata | undefined => {
+  const declared = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column.name);
+  if (!declared?.nullable || declared.type !== column.type) return undefined;
+  if (declared.encrypted === true || column.encrypted === true || declared.type === PropertyType.binary)
+    return undefined;
+  const value: unknown = declared.default;
+  if (value === undefined || value === null || isFunction(value) || isCurrentTimestampDefault(value)) return undefined;
+  const isAllowed = column.enum === undefined || column.enum.some(option => option === value);
+  return isAllowed ? declared : undefined;
+};
 
 const entityKey = (namespace: string, name: string): string => `${namespace}/${name}`;
 

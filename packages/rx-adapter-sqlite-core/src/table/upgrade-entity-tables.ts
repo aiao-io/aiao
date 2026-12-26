@@ -2,13 +2,16 @@ import {
   assertEntityColumns,
   assertUniqueValues,
   type DanglingReferences,
+  declaredColumnNames,
   type EntityMetadata,
+  type EntityPropertyMetadata,
   type EntityTableColumns,
   type EntityType,
   getEntityStorageMetadata,
   lostIndexes,
   MAIN_BRANCH_ID,
   type MigrationColumn,
+  migrationColumnDefault,
   migrationColumnProperty,
   type MigrationExecutor,
   MigrationSchemaLog,
@@ -27,7 +30,7 @@ import { quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata, get_table_name_info } from '../table-name-resolver.js';
 import type { SqliteTransactionExecutor } from '../transaction/SqliteTransactionExecutor.js';
 import { check_entity_constraints_sqlite } from './check-entity-constraints.js';
-import { read_column_users } from './column-users.js';
+import { read_broken_objects, read_column_users } from './column-users.js';
 import {
   add_column_sql,
   add_nullable_column_sql,
@@ -68,6 +71,10 @@ const FOREIGN_KEY_COLUMNS_SQL = `
   JOIN pragma_table_info(f."table") AS p
     ON CASE WHEN f."to" IS NULL THEN p.pk = 1 ELSE p.name = f."to" COLLATE NOCASE END
   WHERE NOT EXISTS (SELECT 1 FROM pragma_foreign_key_list(?) AS o WHERE o.id = f.id AND o.seq > 0)`;
+
+/** 挂在一张表上的触发器，按建的先后。 */
+const TABLE_TRIGGERS_SQL = `
+  SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE ORDER BY rowid`;
 
 /** 一个实体与它那张表的现状；表还没建时是 `undefined`。 */
 type TableState = readonly [EntityType, EntityTableColumns | undefined];
@@ -115,8 +122,8 @@ const existing_tables = ({ before, log }: Upgrade, states: readonly TableState[]
  * 删掉一列。SQLite 不让删触发器、索引还引用着的列，先摘掉用到它的索引与平台自己的触发器。
  *
  * 表级约束用到的列删不掉（建表时布尔、枚举、JSON 字段的取值检查就是表级的），生成列用到的也是；目录里看不出来，跑一遍才知道。
- * 别的表的外键引用着的，应用自己的触发器、视图用着的，SQLite 不一定拦，删完就写不了表、读不了视图，所以先查。
- * 平台不替应用删触发器与视图。
+ * 别的表的外键引用着的，应用自己的触发器、视图用着的，SQLite 不一定拦，删完就写不了表、读不了视图，所以先查；
+ * 看不出来的（抄整行的），删完编译一遍，坏了就退回去。平台不替应用删触发器与视图。
  *
  * @param mode - `trial` 是只看删不删得掉，不改库
  * @returns 删不掉的原因，这时什么都没动；删得掉就是 `undefined`
@@ -133,14 +140,20 @@ const drop_column = async (
   await executor.execute(`SAVEPOINT ${DROP_COLUMN}`);
   let failure: string | undefined;
   try {
-    const { indexes, platformTriggers, others } = await read_column_users(executor, tableName, column);
+    const { indexes, platformTriggers, ...users } = await read_column_users(executor, tableName, column);
+    const others = [...users.others];
     const statements = [
       ...platformTriggers.map(name => `DROP TRIGGER ${quote_sql_identifier(name)}`),
       ...indexes.map(name => `DROP INDEX ${quote_sql_identifier(name)}`),
       `ALTER TABLE ${quote_sql_identifier(tableName)} DROP COLUMN ${quote_sql_identifier(column)}`
     ];
+    if (others.length === 0) {
+      const before = await read_broken_objects(executor);
+      for (const statement of statements) await executor.execute(statement);
+      const after = await read_broken_objects(executor);
+      others.push(...new Set([...after].filter(([use]) => !before.has(use)).map(([, object]) => object)));
+    }
     if (others.length > 0) failure = `used by ${others.join(', ')}`;
-    else for (const statement of statements) await executor.execute(statement);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
@@ -290,21 +303,46 @@ const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }:
 };
 
 /**
- * 补一列的语句：实体现在把它声明成外键的按关系补，其余照迁移里写明的定义补。
+ * 加一列，列上带着默认值，旧行仍是空。
+ *
+ * SQLite 只有加列时能写默认值，旧行会一起得到它，回填写着「还空着的才填」的就不填了，所以加完再改回空。这不是应用的改动：
+ * 表上的触发器先全部摘掉，之后照原来的先后建回来。
+ */
+const add_defaulted_column = async (
+  { executor }: Upgrade,
+  metadata: EntityMetadata,
+  column: MigrationColumn,
+  defaulted: EntityPropertyMetadata
+): Promise<void> => {
+  const tableName = get_table_name_by_metadata(metadata, tableSet);
+  const { results } = await executor.execute(TABLE_TRIGGERS_SQL, [tableName]);
+  const triggers = results.flatMap(({ rows }) => rows).map(([name, sql]) => ({ name: String(name), sql: String(sql) }));
+  for (const { name } of triggers) await executor.execute(`DROP TRIGGER ${quote_sql_identifier(name)}`);
+  await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet, defaulted));
+  await executor.execute(`UPDATE ${quote_sql_identifier(tableName)} SET ${quote_sql_identifier(column.name)} = NULL`);
+  for (const { sql } of triggers) await executor.execute(sql);
+};
+
+/**
+ * 补一列：实体现在把它声明成外键的按关系补，其余照迁移里写明的定义补，默认值见 `migrationColumnDefault`。
  *
  * SQLite 不能给已有的列加外键，只能在补列时带上；对端的表还没建的话，之后每次写这一列都会报错，所以先建好它。
  */
-const migration_column_sql = async (
+const add_migration_column = async (
   upgrade: Upgrade,
   metadata: EntityMetadata,
   column: MigrationColumn
-): Promise<string> => {
-  if (!metadata.foreignKeyColumnNames.includes(column.name)) {
-    return add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet);
+): Promise<void> => {
+  const { adapter, executor, log } = upgrade;
+  if (metadata.foreignKeyColumnNames.includes(column.name)) {
+    const target = log.referencedEntity(metadata, column.name);
+    if (target) await ensure_entity_tables(upgrade, { requested: [], referenced: [target] });
+    await executor.execute(add_nullable_column_sql(adapter, metadata, column.name, tableSet));
+    return;
   }
-  const target = upgrade.log.referencedEntity(metadata, column.name);
-  if (target) await ensure_entity_tables(upgrade, { requested: [], referenced: [target] });
-  return add_nullable_column_sql(upgrade.adapter, metadata, column.name, tableSet);
+  const defaulted = migrationColumnDefault(metadata, column);
+  if (defaulted) await add_defaulted_column(upgrade, metadata, column, defaulted);
+  else await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet));
 };
 
 /** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
@@ -323,13 +361,29 @@ const add_entity_column = async (
     await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet));
     return true;
   }
-  await executor.execute(await migration_column_sql(upgrade, metadata, column));
+  await add_migration_column(upgrade, metadata, column);
   log.columnAdded(registered, column.name);
   const tables = existing_tables(upgrade, await read_table_states(adapter, executor, upgrade.registered));
   const { build } = await plan_created_references(upgrade, tables);
   await log.indexesBuilt(await build_indexes(executor, build), executor);
   await adapter.rebuildChangeTriggers([registered], executor, DURING_MIGRATION);
   return true;
+};
+
+/**
+ * 表是平台途中照最新的实体建的，实体又声明着这一列：迁移要删的是更早那个同名的，这张表里从来没有过。
+ *
+ * 不跳过的话，跳过几版直接升级的用户打不开：现在这一列带着表级的取值检查，SQLite 不让删。
+ */
+const is_created_with = async (
+  { adapter, executor, log }: Upgrade,
+  EntityType: EntityType,
+  column: string
+): Promise<boolean> => {
+  const declared = declaredColumnNames(getEntityStorageMetadata(adapter.rx, EntityType));
+  if (!declared.some(name => name.toLowerCase() === column.toLowerCase())) return false;
+  const { tables } = await read_stored_names(executor);
+  return log.isCreatedTable(EntityType, table_ids(adapter, tables, [EntityType]).get(EntityType));
 };
 
 /** 应用迁移里的 `dropColumn`（契约见 `MigrationExecutor.dropColumn`）。 */
@@ -341,6 +395,7 @@ const drop_entity_column = async (upgrade: Upgrade, EntityType: EntityType, colu
   if (existed === undefined && registered) await log.columnSkipped(executor, registered, column, 'dropColumn');
   if (existed === false && registered) log.columnDropped(registered, column);
   if (!existed) return false;
+  if (registered && (await is_created_with(upgrade, registered, column))) return false;
   const reason = await drop_column(executor, metadata, column, 'drop');
   if (reason !== undefined) throw undroppableColumnError(metadata, column, reason);
   if (registered) {

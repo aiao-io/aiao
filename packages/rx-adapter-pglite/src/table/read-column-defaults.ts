@@ -1,4 +1,10 @@
-import { type ColumnDefaults, type EntityMetadata, WorktreeTableSet } from '@aiao/rx';
+import {
+  type ColumnDefaults,
+  type EntityMetadata,
+  type EntityPropertyMetadata,
+  PropertyType,
+  WorktreeTableSet
+} from '@aiao/rx';
 import { transformValuePGliteToJs } from '../pglite.utils.js';
 import { getSchemaName } from '../table-name-resolver.js';
 import type { PGliteRowReader } from '../version/read_current_branch_id.js';
@@ -30,6 +36,18 @@ const EVALUATED = /\w\s*\((?![\d\s,]+\))|\b(?:current_\w+|localtime\w*|session_u
 const isConstant = (expression: string): boolean => !EVALUATED.test(expression.replace(QUOTED, "''"));
 
 /**
+ * 列上的默认值转成属性的值。
+ *
+ * 0.0.32 及更早的版本建表时，把 JSON 字段默认的空数组写成了 `'{}'`，存进去是空对象；那里的旧记录要补的还是空数组。
+ */
+const readValue = (property: EntityPropertyMetadata, stored: unknown): unknown => {
+  const value: unknown = transformValuePGliteToJs(stored, property);
+  const declared: unknown = property.default;
+  const isEmptyList = property.type === PropertyType.json && Array.isArray(declared) && declared.length === 0;
+  return isEmptyList && JSON.stringify(value) === '{}' ? [] : value;
+};
+
+/**
  * 从表结构里读出主表各列在重放旧记录时要用到的情况（见 {@link ColumnDefaults}）。
  *
  * @param reader - 要读的库
@@ -47,16 +65,24 @@ export const readColumnDefaults = async (
   metadata: EntityMetadata
 ): Promise<ColumnDefaults> => {
   const properties = Array.from(metadata.propertyMap.values());
+  const foreignKeys = metadata.foreignKeyNames.map((name, index) => ({
+    name,
+    columnName: metadata.foreignKeyColumnNames[index]
+  }));
+  const fields = [...properties, ...foreignKeys];
   const { rows } = await reader.query<ColumnRow>(DEFAULTS_SQL, [
     getSchemaName(metadata, WorktreeTableSet.MAIN),
     metadata.tableName,
-    JSON.stringify(properties.map(({ columnName }, position) => ({ position, column: columnName })))
+    JSON.stringify(fields.map(({ columnName }, position) => ({ position, column: columnName })))
   ]);
-  const columns = rows.map(row => ({ ...row, property: properties[row.position] }));
-  const namesOf = (matched: typeof columns): Set<string> => new Set(matched.map(({ property }) => property.name));
-  const notNull = namesOf(columns.filter(column => column.notNull));
-  const unusable = namesOf(
-    columns.filter(({ property, expression }) => property.encrypted === true && expression !== null)
+  const notNull = new Set(rows.filter(row => row.notNull).map(({ position }) => fields[position].name));
+  const columns = rows
+    .filter(({ position }) => position < properties.length)
+    .map(row => ({ ...row, property: properties[row.position] }));
+  const unusable = new Set(
+    columns
+      .filter(({ property, expression }) => property.encrypted === true && expression !== null)
+      .map(({ property }) => property.name)
   );
   const readable = columns.flatMap(({ position, property, expression, type }) => {
     if (expression === null || property.encrypted === true) return [];
@@ -69,7 +95,7 @@ export const readColumnDefaults = async (
   const list = readable.map(({ sql }) => sql).join(', ');
   const [evaluated] = (await reader.query<Record<string, unknown>>(`SELECT ${list}`)).rows;
   const values = new Map(
-    readable.map(({ property, position }) => [property.name, transformValuePGliteToJs(evaluated[position], property)])
+    readable.map(({ property, position }) => [property.name, readValue(property, evaluated[position])])
   );
   return { values, unusable, notNull };
 };

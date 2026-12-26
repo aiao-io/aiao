@@ -152,6 +152,16 @@ describe('MigrationSchemaLog（US-045）', () => {
     expect(skippedNames(log, [LogNote])).toEqual([]);
   });
 
+  it('认得出表是不是平台途中建的：没建过的、后来换成了改过名的旧表的都不是', async () => {
+    const log = newLog();
+    expect(log.isCreatedTable(LogNote, 7)).toBe(false);
+    expect(log.isCreatedTable(LogNote, undefined)).toBe(false);
+    await log.tablesCreated(executorRunning('0003-create'), tablesOf([LogNote], 7));
+    expect(log.isCreatedTable(LogNote, 7)).toBe(true);
+    expect(log.isCreatedTable(LogNote, 8)).toBe(false);
+    expect(log.isCreatedTable(LogFolder, 7)).toBe(false);
+  });
+
   it('平台建出来的表后来被换成了改过名的旧表：旧表里有旧行，照样算跳过', async () => {
     const log = await skipping(['addColumn', 'slug'], ['dropColumn', 'legacy']);
     await log.tablesCreated(executorRunning('0003-create'), tablesOf([LogNote], 7));

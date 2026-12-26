@@ -14,8 +14,8 @@ import {
   columnDriftReason,
   declaredColumnNames,
   inheritedColumns,
-  insertsAllColumns,
   isCurrentTimestampDefault,
+  migrationColumnDefault,
   migrationColumnProperty,
   plainIndexesUsing,
   resolveSchemaEntities,
@@ -97,19 +97,6 @@ describe('列比对（US-045）', () => {
     expect(inheritedColumns(note)).toBeUndefined();
     expect(inheritedColumns(folder)).toBeUndefined();
     expect(inheritedColumns(getEntityMetadata(DriftTask))).toMatchObject([{ columnName: 'owner_id' }]);
-  });
-
-  it.each([
-    ['INSERT INTO archive SELECT * FROM note', true],
-    ['insert into archive\n  select distinct * from note', true],
-    ['INSERT INTO archive SELECT OLD.*', true],
-    ['INSERT INTO archive VALUES (now(), OLD.*)', true],
-    ['INSERT INTO archive (id) SELECT count(*) FROM note', false],
-    ['INSERT INTO archive (total) VALUES (NEW.price * NEW.count)', false],
-    ['INSERT INTO archive (id) VALUES (NEW.id); SELECT * FROM note', false],
-    ['UPDATE note SET title = title', false]
-  ])('有没有用 `*` 抄整行：%s', (sql, expected) => {
-    expect(insertsAllColumns(sql)).toBe(expected);
   });
 
   it('表集指纹随基类的字段变化：多了一个，或者声明变了', () => {
@@ -438,6 +425,32 @@ describe('迁移里写明的列（US-045）', () => {
 
   it('按写明的定义补成可空列', () => {
     expect(migrationColumnProperty(level)).toEqual({ ...level, columnName: 'level', nullable: true });
+  });
+
+  it('可空、带着常量默认值的字段，默认值也写在列上；其余的不写', () => {
+    const TEXT = { type: PropertyType.string } as const;
+    const isWritten = (declared: object, column: object = {}): boolean => {
+      const property = { ...TEXT, name: 'level', columnName: 'level', nullable: true, default: '普通', ...declared };
+      const metadata = { propertyMap: new Map([['level', property]]) } as never;
+      return migrationColumnDefault(metadata, { ...TEXT, name: 'level', ...column }) === (property as unknown);
+    };
+    expect(isWritten({})).toBe(true);
+    expect(isWritten({ default: '' })).toBe(true);
+    const KIND = { type: PropertyType.enum, enum: ['low', 'high'], default: 'high' };
+    expect(isWritten(KIND, { type: PropertyType.enum })).toBe(true);
+    expect(isWritten(KIND, { type: PropertyType.enum, enum: ['low', 'high'] })).toBe(true);
+    expect(isWritten(KIND, { type: PropertyType.enum, enum: ['low'] }), '迁移里的取值检查不收它').toBe(false);
+
+    expect(isWritten({}, { name: 'other' }), '实体没有声明').toBe(false);
+    expect(isWritten({}, { type: PropertyType.integer }), '换过类型').toBe(false);
+    expect(isWritten({ nullable: false }), '必填').toBe(false);
+    expect(isWritten({ encrypted: true }, { encrypted: true })).toBe(false);
+    expect(isWritten({}, { encrypted: true })).toBe(false);
+    const BINARY = { type: PropertyType.binary, default: new Uint8Array([1]) };
+    expect(isWritten(BINARY, { type: PropertyType.binary })).toBe(false);
+    for (const value of [undefined, null, () => 'x', 'CURRENT_TIMESTAMP']) {
+      expect(isWritten({ default: value })).toBe(false);
+    }
   });
 });
 

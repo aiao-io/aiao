@@ -237,11 +237,9 @@ export class MigrationSchemaLog {
    * 有没有这一列，由适配器去查
    */
   skippedColumns(existing: ReadonlyMap<EntityType, number | undefined>): SkippedColumn[] {
-    return this.#skipped.filter(({ EntityType }) => {
-      if (!existing.has(EntityType)) return false;
-      const created = this.#created.get(EntityType);
-      return created === undefined || created.id !== existing.get(EntityType);
-    });
+    return this.#skipped.filter(
+      ({ EntityType }) => existing.has(EntityType) && !this.isCreatedTable(EntityType, existing.get(EntityType))
+    );
   }
 
   /**
@@ -271,6 +269,17 @@ export class MigrationSchemaLog {
     if (build.length === 0) return;
     const migration = await runningMigrationName(executor);
     this.#indexed.push(...build.map(({ target, index: { name, columns } }) => ({ target, name, columns, migration })));
+  }
+
+  /**
+   * 实体现在的这张表，是不是平台在迁移途中建的那一张；后来的迁移把它换成了改过名的旧表的，不是。
+   *
+   * @param EntityType - 已注册的业务实体
+   * @param id - 表的标识（见 `StoredNames.tables`）
+   */
+  isCreatedTable(EntityType: EntityType, id: number | undefined): boolean {
+    const created = this.#created.get(EntityType);
+    return created !== undefined && created.id === id;
   }
 
   /** 平台在迁移途中建了表的实体。 */

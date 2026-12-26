@@ -10,6 +10,7 @@ import {
   Entity,
   EntityBase,
   type EntityType,
+  getEntityMetadata,
   type IAiaoRxAdapter,
   type LocalAiaoRxAdapter,
   type MigrationExecutor,
@@ -445,8 +446,9 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       `CREATE TRIGGER app_audit ${timing} UPDATE ON ${onTable} FOR EACH ROW EXECUTE FUNCTION app.audit()`
     ];
 
-    it('列名同时是 SQL 的关键字：手写的倒序索引、触发器里的语法都不算用着它', async () => {
-      const Keyed = noteWith([TITLE, text('desc'), text('end')]);
+    it('列名同时是 SQL 的关键字、触发器的语法：手写的倒序索引、触发器里的语法都不算用着它', async () => {
+      const KEYWORDS = ['desc', 'end', 'begin', 'return', 'if', 'new'];
+      const Keyed = noteWith([TITLE, ...KEYWORDS.map(keyword => text(keyword))]);
       const dbName = newLibrary();
       const { save, query } = await open(dbName, [Keyed]);
       await query(`CREATE UNIQUE INDEX "by_newest" ON ${table} ("title" DESC)`);
@@ -455,13 +457,13 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           [`CREATE TRIGGER app_audit AFTER UPDATE ON ${table} BEGIN SELECT CASE WHEN 1 THEN 2 END; END`]
         : pgTrigger('BEFORE', table, `IF NEW."title" = '' THEN NEW."title" := '空'; END IF;`);
       for (const sql of statements) await query(sql);
-      await save({ title: '旧笔记', desc: 'a', end: 'b' });
+      await save({ title: '旧笔记', ...Object.fromEntries(KEYWORDS.map(keyword => [keyword, 'a'])) });
       await closeAll();
-      const dropBoth: Up = async (executor, Note) => {
-        for (const column of ['desc', 'end']) await executor.dropColumn(Note, column);
+      const dropAll: Up = async (executor, Note) => {
+        for (const column of KEYWORDS) await executor.dropColumn(Note, column);
       };
 
-      const library = await open(dbName, [NoteWithoutLegacy], [dropBoth]);
+      const library = await open(dbName, [NoteWithoutLegacy], [dropAll]);
 
       await expect(library.save({ title: '旧笔记' })).rejects.toThrow();
       await Object.assign((await library.rows())[0], { title: '改过' }).save();
@@ -504,6 +506,47 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
       await library.save({ title: '新的' });
       await expect(library.save({ title: '旧笔记' })).rejects.toThrow();
+    });
+
+    it('同名的唯一索引换成了另一列，表在更早的一版改过名，或者原来是条件唯一索引：删列之后唯一性还在', async () => {
+      const memo = { name: 'Memo', tableName: 'memo' };
+      const fields = [TITLE, LEGACY, KIND];
+      const by = (...properties: string[]) => ({ indexes: [pair(...properties)] });
+      const where = { combinator: 'and', rules: [{ field: 'legacy', operator: 'notNull' }] };
+      const conditional = noteWith(fields, { indexes: [{ ...pair('title', 'legacy'), where }] });
+      const last = noteWith([TITLE, KIND], by('title', 'kind'));
+      const histories: readonly (readonly (readonly [EntityType, readonly Up[]])[])[] = [
+        [
+          [noteWith(fields, by('title', 'legacy')), []],
+          [noteWith(fields, { ...memo, ...by('title', 'legacy') }), [renameTable]],
+          [noteWith([TITLE, KIND], { ...memo, ...by('title', 'kind') }), [renameTable, dropLegacy]]
+        ],
+        [
+          [conditional, []],
+          [last, [dropLegacy]]
+        ]
+      ];
+      for (const history of histories) {
+        const dbName = newLibrary();
+        for (const [Version, ups] of history) {
+          await open(dbName, [Version], ups);
+          if (Version !== history.at(-1)![0]) await closeAll();
+        }
+        const { save } = await open(dbName, [history.at(-1)![0]], history.at(-1)![1]);
+        await save({ title: '一样', kind: 'k' });
+        await expect(save({ title: '一样', kind: 'k' })).rejects.toThrow();
+        await closeAll();
+      }
+    });
+
+    // PGlite 每次连接都补建声明了的索引，这样的旧数据本来就打不开
+    it.runIf(isSqlite)('删掉的唯一索引名字更长，新声明的只是结尾和它一样：不替它建，旧数据有重复也打得开', async () => {
+      const Before = noteWith([TITLE, LEGACY], { indexes: [{ ...pair('title', 'legacy'), name: 'user_pair' }] });
+      const dbName = await libraryOf(Before, { title: '一样', legacy: 'a' }, { title: '一样', legacy: 'b' });
+
+      const library = await open(dbName, [NoteWithNarrowPair], [dropLegacy]);
+
+      expect(await library.titles()).toEqual(['一样', '一样']);
     });
 
     // PGlite 的区间排他是约束，跟着列走；这里的库没有装它要的 btree_gist
@@ -593,6 +636,14 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
     });
 
     const folderTable = isSqlite ? '"app$folder"' : '"app"."folder"';
+    const archive = isSqlite ? 'archive' : 'app.archive';
+    /** 存下整行的表：列名与笔记的都不一样，看列名看不出来 */
+    const ARCHIVED = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'];
+    const createArchive = `CREATE TABLE ${archive} (${ARCHIVED.map(column => `${column} text`).join(', ')})`;
+    const appTrigger = (timing: string, onTable: string, body: string): string[] =>
+      isSqlite ?
+        [`CREATE TRIGGER app_audit ${timing} UPDATE ON ${onTable} BEGIN ${body} END`]
+      : pgTrigger(timing, onTable, body);
     it.each([
       [
         '读它',
@@ -626,6 +677,39 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
             ...pgTrigger('AFTER', table, 'INSERT INTO app.archive SELECT OLD.*;')
           ]
       ],
+      [
+        '整行赋值',
+        [
+          createArchive,
+          ...appTrigger(
+            'AFTER',
+            table,
+            `UPDATE ${archive} SET (${ARCHIVED.join(', ')}) = (SELECT * FROM ${table} WHERE "id" = NEW."id");`
+          )
+        ]
+      ],
+      [
+        '从别的表插行、不写列名',
+        appTrigger('AFTER', folderTable, `INSERT INTO ${table} VALUES (NEW."id", NULL, NULL, NULL, NULL, 'a', 'b');`)
+      ],
+      ...(isSqlite ?
+        (['INSERT OR REPLACE INTO', 'INSERT OR IGNORE INTO', 'REPLACE INTO'] as const).map(
+          (insert): [string, string[]] => [
+            `${insert} 抄整行`,
+            [createArchive, ...appTrigger('AFTER', table, `${insert} archive SELECT * FROM ${table};`)]
+          ]
+        )
+      : []),
+      [
+        '经过视图抄整行',
+        isSqlite ?
+          [
+            createArchive,
+            `CREATE VIEW everything AS SELECT * FROM ${table}`,
+            ...appTrigger('AFTER', folderTable, 'INSERT INTO archive SELECT * FROM everything;')
+          ]
+        : [`CREATE VIEW "app"."app_audit" AS SELECT * FROM ${table}`]
+      ],
       ['是视图', [`CREATE VIEW ${isSqlite ? 'app_audit' : '"app"."app_audit"'} AS SELECT "legacy" FROM ${table}`]]
     ])('应用自己的触发器或视图用着这一列，%s：删不掉，报错点名是哪个，照旧打得开', async (_how, statements) => {
       @Entity({ name: 'Folder', namespace: 'app', tableName: 'folder', properties: [text('label')] })
@@ -643,6 +727,203 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(message).toContain('app_audit');
       const before = await open(dbName, [NoteWithLegacy, Folder]);
       await before.save({ title: '新的', legacy: 'a' });
+    });
+
+    const tagTable = isSqlite ? '"app$note_tag"' : '"app"."note_tag"';
+    const log = isSqlite ? 'app_log' : 'app.app_log';
+    it.each<[string, string[]]>([
+      [
+        '只看有没有这一行',
+        appTrigger(
+          'AFTER',
+          table,
+          `INSERT INTO ${log}(id) SELECT NEW."title" WHERE EXISTS (SELECT * FROM ${table} WHERE "id" = NEW."id");`
+        )
+      ],
+      ['抄的是别的表', appTrigger('AFTER', table, `INSERT INTO ${log} SELECT * FROM ${log};`)],
+      [
+        '在别的表上，表名以这张表的名字开头',
+        [
+          `CREATE TABLE ${tagTable} (id text)`,
+          ...appTrigger('AFTER', tagTable, `INSERT INTO ${log} SELECT * FROM ${tagTable};`)
+        ]
+      ],
+      ['写的是别的列', appTrigger('AFTER', folderTable, `INSERT INTO ${table} ("id", "title") VALUES (NEW."id", 'a');`)]
+    ])('应用自己的触发器里有 * 或者插行，没用到这一列，%s：照样删得掉，之后写得了', async (_how, statements) => {
+      @Entity({ name: 'Folder', namespace: 'app', tableName: 'folder', properties: [text('label')] })
+      class Folder extends EntityBase {}
+      const dbName = newLibrary();
+      const { query, save } = await open(dbName, [NoteWithLegacy, Folder]);
+      await query(`CREATE TABLE ${log} (id text)`);
+      for (const sql of statements) await query(sql);
+      await save({ title: '旧笔记', legacy: 'a' });
+      await closeAll();
+
+      const library = await open(dbName, [NoteWithoutLegacy, Folder], [dropLegacy]);
+
+      await Object.assign((await library.rows())[0], { title: '改过' }).save();
+      expect(await library.titles()).toEqual(['改过']);
+    });
+
+    // PGlite 看文字，分不出原来就写不了
+    it.runIf(isSqlite)('触发器抄整行，列数原来就对不上：不是删列弄坏的，不拦', async () => {
+      const dbName = newLibrary();
+      const { query } = await open(dbName, [NoteWithLegacy]);
+      await query(`CREATE TABLE ${log} (id text)`);
+      for (const sql of appTrigger('AFTER', table, `INSERT INTO ${log} SELECT * FROM ${table};`)) await query(sql);
+      await closeAll();
+
+      const library = await open(dbName, [NoteWithoutLegacy], [dropLegacy]);
+
+      await library.save({ title: '新的' });
+      expect(await library.titles()).toEqual(['新的']);
+    });
+
+    describe('仍声明着的复合外键用着这一列', () => {
+      const folderOf = (...fields: readonly string[]): EntityType => {
+        @Entity({
+          name: 'Folder',
+          namespace: 'app',
+          tableName: 'folder',
+          properties: fields.map(field => text(field)),
+          indexes: [{ name: 'scope', properties: [...fields], unique: true }]
+        })
+        class Folder extends EntityBase {}
+        return Folder;
+      };
+      const noteOf = (mapped: readonly [string, ...string[]], options: object = {}): EntityType =>
+        noteWith([TITLE, text('region'), text('tenant'), text('folderCode')], {
+          foreignKeys: [
+            {
+              name: 'folder',
+              properties: [...mapped.slice(0, -1), 'folderCode'],
+              mappedEntity: 'Folder',
+              mappedNamespace: 'app',
+              mappedProperties: [...mapped],
+              onDelete: 'CASCADE'
+            }
+          ],
+          ...options
+        });
+      const withoutRegion = (options: object = {}): EntityType => {
+        const { properties, foreignKeys } = getEntityMetadata(noteOf(['tenant', 'code']));
+        return noteWith(properties.filter(({ name: field }) => field !== 'region') as never[], {
+          foreignKeys,
+          ...options
+        });
+      };
+      const dropRegion: Up = async (executor, ...entities) => {
+        for (const EntityType of entities) await executor.dropColumn(EntityType, 'region');
+      };
+      const before = [noteOf(['region', 'tenant', 'code']), folderOf('region', 'tenant', 'code')];
+      const oldLibrary = async (): Promise<string> => {
+        const dbName = newLibrary();
+        const { save, entities } = await open(dbName, before);
+        await save({ region: 'eu', tenant: 't', code: 'a' }, entities[1]);
+        await save({ title: '旧笔记', region: 'eu', tenant: 't', folderCode: 'a' });
+        await closeAll();
+        return dbName;
+      };
+
+      it('换了列：删不掉，报错点名那条外键；库停在升级之前，外键还管用', async () => {
+        const dbName = await oldLibrary();
+
+        const { message } = await failureOf(open(dbName, [withoutRegion(), folderOf('tenant', 'code')], [dropRegion]));
+
+        expect(message).toContain('app/Note');
+        expect(message).toContain('region');
+        if (!isSqlite) expect(message).toContain('note_folder_fk');
+        const library = await open(dbName, before);
+        await expect(library.save({ title: '悬空', region: 'eu', tenant: 't', folderCode: 'x' })).rejects.toThrow();
+      });
+
+      it.runIf(!isSqlite)('表在更早的一版改过名，外键还叫旧名字：一样拦下', async () => {
+        const memo = { name: 'Memo', tableName: 'memo' };
+        const dbName = await oldLibrary();
+        await open(dbName, [noteOf(['region', 'tenant', 'code'], memo), before[1]], [renameTable]);
+        await closeAll();
+
+        const { message } = await failureOf(
+          open(dbName, [withoutRegion(memo), folderOf('tenant', 'code')], [renameTable, dropRegion])
+        );
+
+        expect(message).toContain('note_folder_fk');
+      });
+
+      // SQLite 的复合外键写在建表语句里，不管还声不声明都删不掉
+      it.runIf(!isSqlite)('外键已经不声明了：跟着列一起删', async () => {
+        const dbName = await oldLibrary();
+
+        const library = await open(
+          dbName,
+          [withoutRegion({ foreignKeys: [] }), folderOf('tenant', 'code')],
+          [dropRegion]
+        );
+
+        await library.save({ title: '新的', tenant: 't', folderCode: 'x' });
+        expect(await library.titles()).toEqual(['新的', '旧笔记']);
+      });
+    });
+
+    it.each([
+      ['布尔', { type: PropertyType.boolean, default: true }, true],
+      ['枚举', { type: PropertyType.enum, enum: ['a', 'b'], default: 'b' }, 'b'],
+      ['JSON', { type: PropertyType.json, default: { a: 1 } }, { a: 1 }]
+    ])(
+      '建表、删列、又加回同名的列，后来是带取值检查的%s：从建表之前直接升上来也打得开',
+      async (_what, declared, value) => {
+        @Entity({ name: 'Folder', namespace: 'app', tableName: 'folder', properties: [text('label')] })
+        class Folder extends EntityBase {}
+        const dbName = newLibrary();
+        await open(dbName, [Folder]);
+        await closeAll();
+        const dropped: boolean[] = [];
+        const steps: Up[] = [
+          (executor, Note) => executor.ensureSchema([Note]),
+          async (executor, Note) => dropped.push(await executor.dropColumn(Note, 'status'))
+        ];
+
+        const library = await open(
+          dbName,
+          [noteWith([TITLE, { name: 'status', ...declared } as never]), Folder],
+          steps
+        );
+
+        expect(dropped).toEqual([false]);
+        await library.save({ title: '新的' });
+        expect(await library.rows()).toMatchObject([{ title: '新的', status: value }]);
+      }
+    );
+
+    // SQLite 的外键不推迟检查，本来就得先写父行
+    it.runIf(!isSqlite)('迁移接住了删不掉的报错：什么都没动，后面照样可以先写子行、再写父行', async () => {
+      const note = {
+        name: 'note',
+        kind: RelationKind.MANY_TO_ONE,
+        mappedEntity: 'Note',
+        mappedNamespace: 'app',
+        mappedProperty: 'id',
+        nullable: true
+      } as const;
+      @Entity({ name: 'Tag', namespace: 'app', tableName: 'tag', properties: [text('label')], relations: [note] })
+      class Tag extends EntityBase {}
+      const dbName = newLibrary();
+      const { query } = await open(dbName, [noteWith([TITLE, text('legacy', { nullable: true })]), Tag]);
+      await query(`CREATE VIEW "app"."titles" AS SELECT "legacy" FROM ${table}`);
+      await closeAll();
+      const refused: unknown[] = [];
+      const childFirst: Up = async (executor, Note, TagType) => {
+        await executor.dropColumn(Note, 'legacy').catch((error: unknown) => refused.push(error));
+        const parent = Object.assign(new (Note as new () => EntityBase & Row)(), { title: '父行' });
+        const child = Object.assign(new (TagType as new () => EntityBase & Row)(), { label: 'a', noteId: parent.id });
+        await executor.getRepository(TagType).create(child);
+        await executor.getRepository(Note).create(parent);
+      };
+
+      const library = await open(dbName, [NoteWithoutLegacy, Tag], [childFirst]);
+
+      expect(refused).toHaveLength(1);
+      expect(await library.titles()).toEqual(['父行']);
     });
 
     it('建表时就有的布尔列：PGlite 删得掉；SQLite 删不掉，报错说明怎么办', async () => {

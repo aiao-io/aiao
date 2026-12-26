@@ -1214,10 +1214,6 @@
         "kind": "value"
       },
       {
-        "name": "insertsAllColumns",
-        "kind": "value"
-      },
-      {
         "name": "installWorkingTreeCapture",
         "kind": "value"
       },
@@ -1528,6 +1524,10 @@
       {
         "name": "MigrationColumn",
         "kind": "type"
+      },
+      {
+        "name": "migrationColumnDefault",
+        "kind": "value"
       },
       {
         "name": "migrationColumnProperty",

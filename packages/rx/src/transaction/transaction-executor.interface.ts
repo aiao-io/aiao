@@ -191,7 +191,8 @@ export interface TransactionExecutor {
  *
  * @remarks
  * 定义就写在迁移里，不取自当前的实体：后来的版本把这个字段改名、删掉或换了类型，已经发布的这条迁移仍照原样执行。
- * 补出来的列一律可空，不给旧行填默认值。实体现在把这一列声明成关系的外键时，按那个关系补，外键约束一起建上。
+ * 补出来的列一律可空，旧行为空。实体现在把这一列声明成关系的外键时，按那个关系补，外键约束一起建上；
+ * 声明成可空、带常量默认值的字段时，默认值也设到列上，以后重放旧记录按它补，与新装的设备一致。
  */
 export interface MigrationColumn {
   /** 数据库里的列名；字段没有单独声明 `columnName` 时就是字段名 */
@@ -223,6 +224,8 @@ export interface MigrationExecutor extends TransactionExecutor {
    *
    * @remarks
    * 能安全补的字段，平台在迁移跑完之后本来就会补。要给旧行回填，或者字段必填又没有默认值时，才用它。
+   *
+   * 旧行由迁移回填。可空字段带着常量默认值的，回填就填这个默认值：旧行留空的，切走再切回来会变成默认值。
    *
    * 按返回值决定要不要回填。有两种情况返回 `false`、旧行却还空着，回填要另外写：字段早一版就发布了，旧行已经自动补成
    * 空；表是这次升级里用 {@link MigrationExecutor.ensureSchema} 建的，后来才加的列一开始就在，前面的迁移却已经写过行。
@@ -258,9 +261,13 @@ export interface MigrationExecutor extends TransactionExecutor {
    *
    * @param EntityType - 这一列所在的实体；后来停用了的也行
    * @param column - 物理列名：字段写了 `columnName` 的是它，关系是外键列
-   * @returns 这次删掉了就是 `true`；没有这一列、或表还没建时什么都不做，返回 `false`
+   * @returns 这次删掉了就是 `true`；没有这一列、或表还没建时什么都不做，返回 `false`。表是这次升级里平台照最新的实体建的，
+   * 实体又声明着同名的字段时也一样：迁移要删的是更早的那个，这张表里从来没有过
    *
    * @remarks
+   * 应用用 `exportCommits()`、`importCommits()` 交换提交的，不要删列，实体里也要留着这个字段：历史里改过它的提交，
+   * 全新的设备会导入不了。
+   *
    * 用到这一列的索引、触发器，每台设备上可能都不一样：有的用户跳过了几个版本，有的装过全文搜索。所以在每台设备上现查，
    * 不要把别处看到的 `DROP INDEX`、`DROP TRIGGER` 抄进迁移。
    *
@@ -275,8 +282,8 @@ export interface MigrationExecutor extends TransactionExecutor {
    *
    * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
    *
-   * @throws AiaoRxError 点名的是系统实体，适配器不支持，或者删不掉：应用自己的触发器、视图或生成列还用着它，应用的触发器用 `*` 把整行
-   * 抄进另一张表，别的表的外键引用着它；SQLite 上还有表级约束用着的（建表时就有的布尔、枚举、JSON 字段都带着一条）
+   * @throws AiaoRxError 点名的是系统实体，适配器不支持，或者删不掉：应用自己的触发器、视图或生成列还用着它，应用的触发器靠着这张表
+   * 有几列（用 `*` 抄整行、插行不写列名），别的表的外键引用着它，实体还声明着的复合外键用着它；SQLite 上还有表级约束用着的（建表时就有的布尔、枚举、JSON 字段都带着一条）
    *
    * @example
    * ```typescript

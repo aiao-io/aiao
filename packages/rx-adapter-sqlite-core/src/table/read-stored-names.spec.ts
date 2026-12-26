@@ -74,13 +74,34 @@ describe('lost_under_other_names', () => {
     expect(await lost([declared], before, `DROP INDEX "${name}"`)).toEqual([]);
   });
 
-  it('条件唯一索引现在声明成普通的，名字一样：认得出；名字里的表不对、字段自己的唯一都不算', async () => {
+  it('留着名字换成了别的列：还是同一个声明', async () => {
+    const before = unique('idx_app$note_pair', 'title, legacy');
+    expect(await lost([declare('pair', ['title', 'Name'])], before, 'DROP INDEX "idx_app$note_pair"')).toEqual([
+      'idx_app$memo_pair'
+    ]);
+  });
+
+  it('去掉结尾剩下的是表叫过的名字又多出一段：是名字更长的另一个索引；刚建表时的名字写在主键的索引里', async () => {
+    db.exec('ALTER TABLE "app$memo" ADD COLUMN "id" TEXT');
+    const primaryKey = declare('id', ['id'], { ofColumn: true });
+    const pair = declare('pair', ['title']);
+    const [longer, named] = ['idx_app$note_user_pair', 'idx_app$note_pair'];
+
+    expect(await lost([primaryKey, pair], unique('idx_app$memo_user_pair', 'title'), '')).toEqual([]);
+    expect(await lost([primaryKey, pair], '', 'DROP INDEX "idx_app$memo_user_pair"')).toEqual([]);
+    const before = unique('idx_app$note_id', 'id') + unique(longer, 'title') + unique(named, 'title');
+    expect(await lost([primaryKey, pair], before, `DROP INDEX "${longer}"`)).toEqual([]);
+    expect(await lost([primaryKey, pair], '', `DROP INDEX "${named}"`)).toEqual(['idx_app$memo_pair']);
+  });
+
+  it('条件唯一索引现在声明成普通的，名字一样：认得出，换了列也算；字段自己的唯一不算', async () => {
     const drop = (name: string) => `DROP INDEX "${name}"`;
     const declared = [declare('by_title', ['title'])];
 
-    const [own, other] = ['uq_memo_by_title_0123abcd', 'uq_note_by_title_0123abcd'];
+    const [own, longer] = ['uq_memo_by_title_0123abcd', 'uq_memo_user_by_title_0123abcd'];
     expect(await lost(declared, unique(own, 'title'), drop(own))).toEqual(['idx_app$memo_by_title']);
-    expect(await lost(declared, unique(other, 'title'), drop(other))).toEqual([]);
+    expect(await lost(declared, unique(own, 'legacy'), drop(own))).toEqual(['idx_app$memo_by_title']);
+    expect(await lost(declared, unique(longer, 'title'), drop(longer))).toEqual([]);
     const ofColumn = [declare('by_title', ['title'], { ofColumn: true })];
     expect(await lost(ofColumn, unique(own, 'title'), drop(own))).toEqual([]);
   });

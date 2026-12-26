@@ -95,29 +95,35 @@ const readValue = (property: EntityPropertyMetadata, [value, storage, json]: rea
   return isValueOf(property.type, value, storage, json) ? transformValueSqliteToJs(value, property) : undefined;
 };
 
-/** 主表里的一列：非空与否，与默认值求值的语句。 */
+/** 主表里的一列与默认值求值的语句；列上没有默认值就是 `undefined`。 */
 interface StoredColumn {
   readonly property: EntityPropertyMetadata;
-  readonly notNull: boolean;
-  /** 列上没有默认值就是 `undefined` */
   readonly sql: string | undefined;
 }
 
-const readColumns = async (reader: SqliteReader, metadata: EntityMetadata): Promise<StoredColumn[]> => {
+/** 主表的列；`notNull` 是其中非空的字段，外键也在内。 */
+const readColumns = async (
+  reader: SqliteReader,
+  metadata: EntityMetadata
+): Promise<{ columns: StoredColumn[]; notNull: Set<string> }> => {
   const { results } = await reader.query('SELECT name, "notnull", dflt_value, type FROM pragma_table_xinfo(?)', [
     get_table_name_by_metadata(metadata, WorktreeTableSet.MAIN)
   ]);
   // 大小写在这里转：SQLite 的 lower() 只认英文字母，与下面查的时候对不上
   const stored = new Map(results.flatMap(({ rows }) => rows).map(row => [String(row[0]).toLowerCase(), row]));
-  return Array.from(metadata.propertyMap.values()).flatMap(property => {
+  const columns = Array.from(metadata.propertyMap.values()).flatMap(property => {
     const row = stored.get(property.columnName.toLowerCase());
     if (!row) return [];
-    const [, notNull, sql, type] = row;
+    const [, , sql, type] = row;
     const isDefaulted = sql !== null && sql !== undefined;
-    return [
-      { property, notNull: Number(notNull) === 1, sql: isDefaulted ? storedSql(String(type), String(sql)) : undefined }
-    ];
+    return [{ property, sql: isDefaulted ? storedSql(String(type), String(sql)) : undefined }];
   });
+  const isNotNull = (columnName: string): boolean => Number(stored.get(columnName.toLowerCase())?.[1]) === 1;
+  const notNull = [
+    ...columns.filter(({ property }) => isNotNull(property.columnName)).map(({ property }) => property.name),
+    ...metadata.foreignKeyNames.filter((_, index) => isNotNull(metadata.foreignKeyColumnNames[index]))
+  ];
+  return { columns, notNull: new Set(notNull) };
 };
 
 /**
@@ -135,8 +141,7 @@ const readColumns = async (reader: SqliteReader, metadata: EntityMetadata): Prom
  * SQLite 改不了已有列的默认值，字段换过类型的，留着的还是旧类型的。它不是现在这个类型的值就算用不上，与没有默认值分开记。
  */
 export const read_column_defaults = async (reader: SqliteReader, metadata: EntityMetadata): Promise<ColumnDefaults> => {
-  const columns = await readColumns(reader, metadata);
-  const notNull = new Set(columns.filter(column => column.notNull).map(({ property }) => property.name));
+  const { columns, notNull } = await readColumns(reader, metadata);
   const defaulted = columns.filter(({ sql }) => sql !== undefined);
   const unusable = new Set(
     defaulted.filter(({ property }) => property.encrypted === true).map(({ property }) => property.name)

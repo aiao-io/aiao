@@ -5,11 +5,13 @@
  * 按现在的声明补的话，应用改过默认值之后，同一行切一次分支就换一个值。
  */
 import { isFunction } from '@aiao/utils';
+import { PropertyType } from '../entity/metadata-options.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { EntityPropertyMetadata } from '../entity/property-types.interface.js';
+import { isUuidText } from '../entity/uuid-text.js';
 import { currentTimestampValue, isCurrentTimestampDefault } from './column-drift.js';
 
-/** 主表的各列在重放旧记录时要用到的情况，都按属性名记。 */
+/** 主表的各列在重放旧记录时要用到的情况，都按属性名记，外键列按外键的字段名。 */
 export interface ColumnDefaults {
   /**
    * 给一张表补列时，各列给旧行的值。列上有常量默认值的，就是它；默认值要在写入时才算得出来的，可空列是空，非空的列不在里面。
@@ -21,7 +23,7 @@ export interface ColumnDefaults {
    * 以前的版本把默认值明文写在了列上
    */
   readonly unusable: ReadonlySet<string>;
-  /** 表里仍是非空的列：字段后来改成可空的，旧表上的列还是非空 */
+  /** 表里仍是非空的列，外键列也算：字段后来改成可空的，旧表上的列还是非空 */
   readonly notNull: ReadonlySet<string>;
 }
 
@@ -41,6 +43,10 @@ export const NO_COLUMN_DEFAULTS: ColumnDefaults = { values: new Map(), unusable:
 export const columnDefaultsKey = ({ namespace, name }: { readonly namespace: string; readonly name: string }): string =>
   `${namespace}:${name}`;
 
+/** 记录里给了这个字段。只认自有键：字段名恰好叫 `valueOf` 时，直接取值会读到继承来的函数。 */
+const isGiven = (row: Readonly<Record<string, unknown>>, name: string): boolean =>
+  Object.hasOwn(row, name) && row[name] !== undefined;
+
 /**
  * 一条新增记录里有没有要补的字段；没有就不用去读表结构。
  *
@@ -50,11 +56,9 @@ export const columnDefaultsKey = ({ namespace, name }: { readonly namespace: str
  * @internal
  */
 export const lacksColumnValues = (metadata: EntityMetadata, row: Readonly<Record<string, unknown>>): boolean =>
-  Array.from(metadata.propertyMap.values()).some(property => {
-    if ('primary' in property && property.primary) return false;
-    // 只认自有键：字段名恰好叫 `valueOf` 时，直接取值会读到继承来的函数
-    return !Object.hasOwn(row, property.name) || row[property.name] === undefined;
-  });
+  Array.from(metadata.propertyMap.values()).some(
+    property => !('primary' in property && property.primary) && !isGiven(row, property.name)
+  ) || metadata.foreignKeyNames.some(name => !isGiven(row, name));
 
 /**
  * 写入时才算得出来的默认值：函数，或者当前时刻。
@@ -69,6 +73,15 @@ const evaluatedDefault = (property: EntityPropertyMetadata, now: Date): unknown 
 const isDeclaredValue = (property: EntityPropertyMetadata, value: unknown): boolean => {
   const options = 'enum' in property ? property.enum : undefined;
   return value === null || options === undefined || options.some(option => option === value);
+};
+
+/**
+ * 列上有默认值，但不能用：适配器认出来的，以及不是 UUID 的文本。UUID 也按文本存，适配器看存储的类型分不出来。
+ */
+const isUnusable = ({ name, type }: EntityPropertyMetadata, { values, unusable }: ColumnDefaults): boolean => {
+  if (unusable.has(name)) return true;
+  const value = values.get(name);
+  return type === PropertyType.uuid && typeof value === 'string' && !isUuidText(value);
 };
 
 /**
@@ -92,11 +105,12 @@ const isDeclaredValue = (property: EntityPropertyMetadata, value: unknown): bool
  */
 export const replayedMissingValue = (
   property: EntityPropertyMetadata,
-  { values, notNull }: ColumnDefaults,
+  columnDefaults: ColumnDefaults,
   evaluate: (property: EntityPropertyMetadata) => unknown
 ): unknown => {
   const { default: declared, name, nullable } = property;
-  const filled = values.get(name);
+  const { values, notNull } = columnDefaults;
+  const filled = isUnusable(property, columnDefaults) ? undefined : values.get(name);
   if (filled !== undefined && isDeclaredValue(property, filled)) return filled;
   if (nullable && !notNull.has(name)) return null;
   return isFunction(declared) || isCurrentTimestampDefault(declared) ? evaluate(property) : declared;
@@ -125,6 +139,9 @@ export interface ReplayedColumns {
  * @remarks
  * 补成这次写入的时刻的 `updatedAt` 不算补的：已有的行也要跟着变。补成空、补成固定的值的照算，不能盖掉已有的。
  *
+ * 外键没给就是空，写明是空的理由同上：这一列以前可能是普通的文本字段，列上还留着它的默认值，不指着任何一行。
+ * 关系声明了默认值的、旧表上的列空不了的，照旧不写。
+ *
  * @internal
  */
 export const fillReplayedValues = (
@@ -138,15 +155,22 @@ export const fillReplayedValues = (
   const evaluated = new Set<string>();
   for (const property of metadata.propertyMap.values()) {
     const { name, columnName } = property;
-    if (Object.hasOwn(row, name) && row[name] !== undefined) continue;
+    if (isGiven(row, name)) continue;
     const value = replayedMissingValue(property, columnDefaults, missing => {
       evaluated.add(missing.name);
       return evaluatedDefault(missing, now);
     });
     if (value !== undefined) row[name] = value;
-    else if (columnDefaults.unusable.has(name)) kept.push(columnName);
+    else if (isUnusable(property, columnDefaults)) kept.push(columnName);
     else continue;
     if (name !== 'updatedAt' || !evaluated.has(name)) filled.add(columnName);
+  }
+  for (const [index, name] of metadata.foreignKeyNames.entries()) {
+    if (isGiven(row, name) || columnDefaults.notNull.has(name)) continue;
+    const relation = metadata.foreignKeyRelationMap.get(name);
+    if (relation && 'default' in relation && relation.default !== undefined) continue;
+    row[name] = null;
+    filled.add(metadata.foreignKeyColumnNames[index]);
   }
   return { filled, kept };
 };
