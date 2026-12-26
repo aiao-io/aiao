@@ -1726,8 +1726,9 @@ jobs:
       # 下列 Codecov 步骤是全仓唯一同时拿到 CODECOV_TOKEN 和 id-token 的地方，
       # 所以更要遵守文件头那条「第三方 action 一律钉 commit SHA」——
       # 之前挂在可变 tag `v7` 上，上游 tag 被强推就等于把 secret 和 OIDC 一起交出去。
+      # 只在本仓库发：fork 没在 Codecov 登记，发通知那一步必红。覆盖率门禁在上一步，fork 里照样拦。
       - name: Upload coverage to Codecov
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1736,7 +1737,7 @@ jobs:
           codecov_yml_path: .github/codecov.yml
 
       - name: Upload test results to Codecov
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1746,7 +1747,7 @@ jobs:
           report_type: test_results
 
       - name: Send Codecov notifications after all uploads
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true

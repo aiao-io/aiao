@@ -14,7 +14,7 @@ $ARGUMENTS
 
 ## 为什么
 
-`aiao-io` 所有仓库共用 20 个并发，几个 PR 同时跑就要排队。每个 fork 的 CI 算在 fork 主人的账号上，各有 20 个并发。
+`aiao-io` 所有仓库共用 20 个并发，几个 PR 同时跑就要排队。每个 fork 的 CI 算在 fork 主人的账号上，不占这 20 个。
 所以：**来回修的那几轮在 fork 里跑，`aiao-io` 只跑合并前的最后一轮。**
 
 ## 步骤
@@ -42,7 +42,8 @@ $ARGUMENTS
 
 ## 用哪个 fork
 
-- `aiao-fans`、`aiao-family`、`onemoon`、`hero63418`：六个仓库都有，名字和上游相同。`hero63418` 实测只能同时跑 7 个，别的都忙时再用。
+- `aiao-fans`、`aiao-family`、`onemoon`、`hero63418`：六个仓库都有，名字和上游相同。
+- 官方上限都是 20 个并发，实测 `Jimmysh` 和 `onemoon` 能跑满 20 个，`aiao-fans` 约 8 个，`hero63418` 7 个，`aiao-family` 5 个。跑 aiao 全套优先用前两个。
 - `Jimmysh`：只有 `aiao`、`aiao-desktop` 和 `aiao-media-ci`。`Jimmysh/aiao-media` 不是 fork，是私有仓库，不要推。
 
 ## 不能做的
