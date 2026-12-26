@@ -65,6 +65,23 @@ test('只改平台 SQL 或 CI 栈时，连真实 Supabase 的 e2e-remote 都被�
   }
 });
 
+test('docker/sql 或它的用例变了，才在真 PostgreSQL 上再跑一遍；别的脚本与文档不算', () => {
+  const sql = [
+    'docker/sql/02-rx-sync-functions.sql',
+    'docker/sql/production/rx-change-grants.sql',
+    'scripts/supabase-change-log-policy.spec.mjs',
+    'scripts/test-database.testkit.mjs'
+  ];
+  const others = [
+    'docker/docker-compose.ci.yml',
+    'scripts/check-migration-release-gate.mjs',
+    'website/docs/adapters/supabase.md'
+  ];
+  const files = (affected([...sql, ...others], 'test-sql')['@aiao/source:test-sql'] ?? []).map(reason => reason.file);
+  assert.deepEqual(files.sort(), sql.sort());
+  assert.deepEqual(affected(others, 'test-sql'), {});
+});
+
 test('一次查询按目标拆开，保留 Angular 默认配置、作用域包名和空集，不把前置任务当成变更', () => {
   const plan = projectsByTarget({
     requested: { targets: ['test', 'lint', 'build', 'e2e'] },

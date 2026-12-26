@@ -32,6 +32,20 @@
         "command": "node --test \"scripts/**/*.spec.mjs\""
       }
     },
+    "test-sql": {
+      "// inputs": "docker/sql 的用例：设了 RX_TEST_POSTGRES_URL 就在那台真 PostgreSQL 上跑，否则用 PGlite。结果随连的是哪个库、git 里有没有发布标签而变，两样都不在 Nx 输入里，所以不缓存；inputs 只用来判断 CI 的 sql job 要不要跑。",
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": [
+        "{workspaceRoot}/docker/sql/**/*.sql",
+        "{workspaceRoot}/scripts/supabase-*.mjs",
+        "{workspaceRoot}/scripts/test-database.testkit.mjs",
+        "{workspaceRoot}/scripts/__fixtures__/*.sql"
+      ],
+      "options": {
+        "command": "node --test \"scripts/supabase-*.spec.mjs\""
+      }
+    },
     "audit-package-graph": {
       "// cache": "门禁读登记发布标签的树（git），标签内容不在任何 Nx 输入里；与 audit:api-surface 等同类门禁一样不缓存。",
       "executor": "nx:run-commands",
