@@ -11,6 +11,7 @@ import {
   EntityBase,
   type EntityType,
   getAiaoRxChangeKey,
+  LOCAL_ONLY_REMOTE_ID,
   type LocalAiaoRxAdapter,
   OnDeleteAction,
   type Plugin,
@@ -350,7 +351,7 @@ export class Device {
       );
       const [idAt, typeAt, remoteAt] = ['entityId', 'type', 'remoteId'].map(name => columns.indexOf(name));
       return rows
-        .filter(row => row[remoteAt] !== null)
+        .filter(row => row[remoteAt] !== null && row[remoteAt] !== LOCAL_ONLY_REMOTE_ID)
         .map(row => ({ id: ids.find(id => String(row[idAt]).includes(id)), type: row[typeAt] }))
         .flatMap(({ id, type }) => (id === undefined ? [] : [`${id} ${type}`]));
     });

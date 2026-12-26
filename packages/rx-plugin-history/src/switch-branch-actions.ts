@@ -89,7 +89,7 @@ export const compute_switch_branch_actions = async (
     await branch_tip_point(changeRepository, current_branch),
     await branch_tip_point(changeRepository, next_branch)
   );
-  return net_switch_actions(fold_segments(segments), segments);
+  return fold_switch_segments(segments);
 };
 
 /**
@@ -218,6 +218,20 @@ const read_transition_segments = async (
   }
   return segments;
 };
+
+/**
+ * 沿切换路径走一遍要落的增删改，只含净变化
+ *
+ * @param segments - 路径上的变更，按走的次序分段
+ * @returns 切换分支真正写进业务表的操作
+ *
+ * @remarks
+ * 导出给 `@aiao/rx-plugin-sync`：推送被拒之后，没停在上面的分支也要在日志里补一条，补之前得知道切过去看到的是什么。
+ *
+ * @internal
+ */
+export const fold_switch_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>
+  net_switch_actions(fold_segments(segments), segments);
 
 /** 把每一段的变更按方向折叠到一起。 */
 const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>

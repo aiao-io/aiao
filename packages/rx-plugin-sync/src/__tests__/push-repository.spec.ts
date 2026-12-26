@@ -366,11 +366,12 @@ function createHarness(options: HarnessOptions = {}) {
   });
   const changeRepo = { find: changeFind } as unknown as IRepository<typeof AiaoRxChange>;
 
-  // 三种查询打在同一个 `find` 上：
+  // 四种查询打在同一个 `find` 上：
   // - `activated = true` 是 `getCurrentBranch()` 的热路径（US-025 阶段 C 后，推送资格判定
   //   经核心的 `resolvePushIneligibility(rx, …)` 走到这儿，不再由替身直接返回分支）；
   // - `id = X` 是 `getAncestorBranchIds()` 沿 parentId 逐级上溯；
-  // - `id in […]` 是 `ownChangeReach()` 读分叉点，这里都分在父分支的 1 号变更上。
+  // - `id in […]` 是 `ownChangeReach()` 读分叉点，这里都分在父分支的 1 号变更上；
+  // - 不带条件是结清被拒时读全部分支。
   // 热路径必须答得出来，否则 `getCurrentBranch` 会掉进冷路径去开事务建 main。
   const branchFind = vi.fn(async (findOptions: BranchFindOptions): Promise<AiaoRxBranch[]> => {
     if (ruleValue(findOptions.where, 'activated') === true) {
@@ -378,8 +379,8 @@ function createHarness(options: HarnessOptions = {}) {
     }
 
     const id = ruleValue(findOptions.where, 'id');
-    const ids = (Array.isArray(id) ? id : [id]) as string[];
-    return ids
+    const ids = id === undefined ? Object.keys(branchParents) : [id].flat();
+    return (ids as string[])
       .filter(each => each in branchParents)
       .map(each => Object.assign(createBranch(each, branchParents[each] ?? null), { fromChangeId: 1 }));
   });
@@ -2330,7 +2331,17 @@ describe('pushRepository 对齐被拒实体', () => {
     expect(harness.localMergeChanges).toHaveBeenCalledTimes(1);
     const [actions, localChanges, disableTriggers] = harness.localMergeChanges.mock.calls[0] ?? [];
     expect(disableTriggers).toBe(true);
-    expect(localChanges).toBeUndefined();
+    // 退回的那一步也进日志，远端号是 0：不再推，切换分支时照它重放
+    expect(localChanges).toEqual([
+      expect.objectContaining({ entityId: ENTITY_C, type: 'INSERT', branchId: 'main', remoteId: 0 }),
+      expect.objectContaining({
+        entityId: ENTITY_B,
+        type: 'UPDATE',
+        branchId: 'main',
+        remoteId: 0,
+        patch: { name: 'theirs' }
+      })
+    ]);
     expect(actions?.updates.get(getAiaoRxChangeKey(changes[0]))).toEqual({ patch: remoteB, inversePatch: null });
     expect(actions?.inserts.get(getAiaoRxChangeKey(changes[1]))).toEqual({ patch: remoteC, inversePatch: null });
     expect(actions?.deletes.size).toBe(0);

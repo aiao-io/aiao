@@ -55,22 +55,24 @@ import {
   type RepositoryIdentifier
 } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
-import { ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { planCycleBatches } from './push-cycle.js';
 import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './push-entries.js';
 import { type Row, rowsToRead } from './push-unique-values.js';
 import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
 import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
-import { dropBlocked } from './rejected-alignment-blocked.js';
+import { type AlignedBranch, alignmentOf, type RejectedRow } from './rejected-alignment.js';
 import {
-  addAlignment,
-  alignmentOf,
-  type ChangeVisibility,
-  type RejectedRow,
-  type RowAlignment
-} from './rejected-alignment.js';
-import { RejectedLocalRows, rowKeyOf, rowRefOf, toPropertyNames } from './rejected-local-rows.js';
+  type AlignedRow,
+  type BranchAlignment,
+  type BranchView,
+  LocalBranches,
+  planBranch,
+  recordsOf
+} from './rejected-branches.js';
+import { type LocalRow, RejectedLocalRows, rowKeyOf, rowRefOf, toPropertyNames } from './rejected-local-rows.js';
+import type { AlignmentRecord } from './rejected-records.js';
 import { instantiateSyncRecord, settleRemoteBackend, stopOnRemoteBackendMismatch } from './remote-backend.js';
+import { RowLog } from './row-log.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { dependencyEdgeForAction, type SortActionKind, topologicalSortForAction } from './topological-sort.js';
@@ -1657,7 +1659,6 @@ async function persistPushReceipts(
 ): Promise<void> {
   const remoteRows = new Map<RepositoryPushPlan, RemoteRows>();
   for (const plan of refused) remoteRows.set(plan, await fetchRejectedRemoteRows(plan));
-  const reach = await ownChangeReach(sm, plans[0].source.branchIds);
   const pushable = refused.length > 0 ? await pushableRepositories(sm) : new Set<string>();
   // 回执与水位记的是「这些变更已经在这个远端上」。入口那次核对之后可能隔着整趟拉取与前面的批次，
   // 远端在这期间被重建，这一批就写进了新库：此时记账，这些变更就再也不会推给用户最终认定的那个远端。
@@ -1674,8 +1675,8 @@ async function persistPushReceipts(
     }
     const { branchIds } = plans[0].source;
     const localRows = new RejectedLocalRows(executor, sm.rx.config.entities, branchIds, pushable);
-    const rejections = await prepareRejections(localRows, reach, remoteRows);
-    const prepared = await settleRejections(executor, localRows, rejections, pushedAt);
+    const prepared =
+      refused.length > 0 ? await settleRefused(executor, localRows, branchIds[0], remoteRows, pushedAt) : [];
     const recorded = new Map(prepared.map(({ plan, entries }) => [plan, entries]));
     for (const [plan, entries] of recorded) settled.set(plan, entries);
     for (const plan of plans) {
@@ -1704,58 +1705,73 @@ async function pushableRepositories(sm: SyncManager): Promise<ReadonlySet<string
  * 带走，`RESTRICT` 则让这一轮每次都落不了库。反过来先恢复也不行，要退回的唯一值可能正占在要移除的行上。
  * 放在一次里，适配器会让子行先离开、上级后删，唯一值先让出、后用上。
  *
+ * 退回的那一步也进变更日志，看得到被拒的行的每条分支各记各的，见 `rejected-branches.ts`。
+ *
  * @returns 这一次记下的；没记下的留着待推
  */
-async function settleRejections(
+async function settleRefused(
   executor: TransactionExecutor,
   localRows: RejectedLocalRows,
-  rejections: RoundRejections,
+  currentId: string,
+  remoteRows: ReadonlyMap<RepositoryPushPlan, RemoteRows>,
   pushedAt: Date
 ): Promise<PreparedRejections[]> {
+  const branches = await LocalBranches.read(executor, currentId);
+  const rejections = await prepareRejections(localRows, branches, remoteRows);
   let round = rejections.keep(new Set());
   const { prepared: first } = round;
   if (first.every(({ entries }) => entries.length === 0)) return first;
-  let alignment = await planAlignment(localRows, round, rejections.keepable);
+  let alignments = await planPushedBranches(round, rejections.keepable);
   // 留下几行，别的行又可能因此退不回去，重算一遍；每一遍都会少几行
-  while (alignment.waiting.size > 0) {
-    round = rejections.keep(alignment.waiting);
-    alignment = await planAlignment(localRows, round, rejections.keepable);
+  for (let waiting = waitingOf(alignments, rejections.keepable, currentId); waiting.size > 0;) {
+    round = rejections.keep(waiting);
+    alignments = await planPushedBranches(round, rejections.keepable);
+    waiting = waitingOf(alignments, rejections.keepable, currentId);
   }
   const { prepared } = round;
+  // 不在这次推送里的分支不用等谁：挡着的行不归这次推送管，等不来，那条分支上就不退
+  for (const [view, rows] of round.aligned) {
+    if (!view.isPushed) alignments.push(await planBranch(view, rows, settlingOf(round), rejections.keepable));
+  }
+  const records: AlignmentRecord[] = [];
+  for (const alignment of alignments) records.push(...(await recordsOf(alignment)));
   await markRejected(
     executor,
     prepared.flatMap(({ entries }) => entries),
     pushedAt
   );
-  await alignRejectedEntities(executor, alignment.actions);
+  const current = alignments.find(({ view }) => view.reach.id === currentId);
+  await alignRejectedEntities(executor, current?.actions ?? NO_ACTIONS, records);
   return prepared;
 }
 
-/** 这几条被拒要怎么落到本机；还没有写 */
-interface RejectionAlignment {
-  readonly actions: SwitchVersionActions;
-  /** 要等别的行推完才退得回去的行，见 {@link dropBlocked} */
-  readonly waiting: ReadonlySet<string>;
+const NO_ACTIONS: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
+
+/** 这一轮要结清的变更 */
+const settlingOf = ({ prepared }: SettledRound): ReadonlySet<number> =>
+  new Set(prepared.flatMap(({ entries }) => entries.flatMap(({ entry }) => entry.sourceChanges.map(({ id }) => id))));
+
+/** 当前分支与它的祖先各要怎么退：这次推送推的是它们的改动 */
+async function planPushedBranches(round: SettledRound, keepable: ReadonlySet<string>): Promise<BranchAlignment[]> {
+  const settling = settlingOf(round);
+  const alignments: BranchAlignment[] = [];
+  for (const [view, rows] of round.aligned) {
+    if (view.isPushed) alignments.push(await planBranch(view, rows, settling, keepable));
+  }
+  return alignments;
 }
 
-async function planAlignment(
-  localRows: RejectedLocalRows,
-  { prepared, alignments }: SettledRound,
-  keepable: ReadonlySet<string>
-): Promise<RejectionAlignment> {
-  const planned: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
-  const settling = new Set<number>();
-  for (const { entries } of prepared) {
-    for (const { entry } of entries) {
-      for (const { id } of entry.sourceChanges) settling.add(id);
-      const alignment = alignments.get(entry.key);
-      if (alignment) addAlignment(planned, entry.key, alignment);
-    }
-  }
-  // 计划按父先子后排：写入照这个次序，移除反过来
-  const actions = { ...planned, deletes: new Map([...planned.deletes].toReversed()) };
-  return { actions, waiting: await dropBlocked(localRows, actions, settling, keepable) };
-}
+/** 要等别的行推完的；祖先上留不到下一次的那几行，只是那条分支不退，不耽误当前分支 */
+const waitingOf = (
+  alignments: readonly BranchAlignment[],
+  keepable: ReadonlySet<string>,
+  currentId: string
+): ReadonlySet<string> =>
+  new Set(
+    alignments.flatMap(({ view, waiting }) =>
+      [...waiting].filter(key => view.reach.id === currentId || keepable.has(key))
+    )
+  );
 
 /** 见 {@link fetchRejectedRemoteRows} */
 type RemoteRows = ReadonlyMap<string, Row>;
@@ -1775,8 +1791,8 @@ interface RoundRejections {
 /** 这一轮要落库的 */
 interface SettledRound {
   readonly prepared: PreparedRejections[];
-  /** 哪些行要退、怎么退；不在里面的只标记，见 `rejected-alignment.ts` */
-  readonly alignments: ReadonlyMap<string, RowAlignment>;
+  /** 每条分支上哪些行要退、怎么退，父行在前；不在里面的只标记，见 `rejected-alignment.ts` */
+  readonly aligned: ReadonlyMap<BranchView, ReadonlyMap<string, AlignedRow>>;
 }
 
 /** 一个计划这一轮要落库的被拒 */
@@ -1797,7 +1813,7 @@ interface PreparedRejections {
  * - 退回本机就是删掉那一行，它的表却推到一半停下、或者下面挂着的行还有没推上去的改动：现在删，那几行会被一起带走，或者拦住
  *   这次删除。别的表的请求失败、往返期间又挪进来的，都是这样。
  * - 被拒是因为引用的行不在远端，而那一行这一轮留着：下一轮它推上去了，这一条也推得上去；现在退回就是从本机删掉它。
- * - 退回去要用的唯一值或上级，被一行还没推完的改动挡着，见 {@link dropBlocked}：等它推完再一起结清。
+ * - 退回去要用的唯一值或上级，被一行还没推完的改动挡着，见 `dropBlocked`：等它推完再一起结清。
  *
  * 同一行后面已经有一条被收下的，不论哪种都不留：这一条已经过时，再推就把远端退回旧值。它照样退，待推的改动写过的字段除外；
  * 退不回去、要等的只标记。
@@ -1812,13 +1828,18 @@ interface PreparedRejections {
  */
 async function prepareRejections(
   localRows: RejectedLocalRows,
-  reach: OwnChangeReach,
+  branches: LocalBranches,
   rowsByPlan: ReadonlyMap<RepositoryPushPlan, RemoteRows>
 ): Promise<RoundRejections> {
   const rejected = [...rowsByPlan.keys()].flatMap(({ rejectedEntries }) => rejectedEntries);
   const refusedNow = new Set(rejected.flatMap(({ entry }) => entry.sourceChanges.map(({ id }) => id)));
-  const rows = await refusedRowsOf(localRows, rowsByPlan, refusedNow);
-  const isInData: ChangeVisibility = ({ id, branchId }) => id <= (reach.get(branchId!) ?? 0);
+  const rows = await refusedRowsOf(localRows, branches, rowsByPlan, refusedNow);
+  // 留下几条只会让要退的更少：一条都不留时没有要退的分支，后面也不会有
+  const views = await branches.viewsOf(
+    localRows,
+    [...rows.keys()].map(rowRefOf),
+    branch => alignedRowsOf(rows, new Set(), branch).size > 0
+  );
 
   const isGone = ({ entry }: RejectedPushEntry): boolean =>
     entry.actionKind === 'deletes' && rows.get(entry.key)!.remote === undefined;
@@ -1831,14 +1852,16 @@ async function prepareRejections(
     if (!outdated.has(item)) kept.add(item);
   };
 
-  const atFirst = alignmentsOf(rows, kept, isInData);
+  const removedOn = new Map(
+    views.filter(({ isPushed }) => isPushed).map(view => [view, removedRowsOf(view, alignedRowsOf(rows, kept, view))])
+  );
   const isRemoval = (item: RejectedPushEntry): boolean =>
-    !kept.has(item) && atFirst.get(item.entry.key)?.kind === 'deletes';
+    !kept.has(item) && [...removedOn.values()].some(removed => removed.has(item.entry.key));
   const removals = rejected.filter(isRemoval);
   for (const plan of rowsByPlan.keys()) {
     if (!isFullyPushed(plan)) plan.rejectedEntries.filter(isRemoval).forEach(wait);
   }
-  const isAwaited = await awaitingChildren(localRows, removals, rejected, refusedNow);
+  const isAwaited = await awaitingChildren(localRows, removedOn, rejected, refusedNow);
   const keep = (blocked: ReadonlySet<string>): SettledRound => {
     rejected.filter(({ entry }) => blocked.has(entry.key)).forEach(wait);
     // 留下一条，引用它的跟着留；引用它的留下了，它就不能删
@@ -1849,19 +1872,23 @@ async function prepareRejections(
       const keptRows = new Set([...kept].map(({ entry }) => entry.key));
       for (const item of keepable) if (keptRows.has(item.entry.key)) kept.add(item);
     }
-    const alignments = alignmentsOf(rows, kept, isInData);
-    for (const key of waiting) alignments.delete(key);
+    const aligned = new Map(
+      views.map(view => {
+        const left = [...alignedRowsOf(rows, kept, view)].filter(([key]) => !waiting.has(key));
+        return [view, new Map(left)];
+      })
+    );
     const prepared = [...rowsByPlan.keys()].map(plan => ({
       plan,
       entries: plan.rejectedEntries.filter(item => !kept.has(item))
     }));
-    return { prepared, alignments };
+    return { prepared, aligned };
   };
   return { keep, keepable: new Set(keepable.map(({ entry }) => entry.key)) };
 }
 
 /** 这一轮被拒的一行：日志切开推时可以被拒几次，远端的当前行只有一份，合在一起退 */
-interface RefusedRow extends Pick<RejectedRow, 'key' | 'remote' | 'isLocal' | 'isOrphan'> {
+interface RefusedRow extends Pick<RejectedRow, 'key' | 'remote' | 'isOrphan' | 'log' | 'refusedOn'> {
   readonly items: readonly RejectedPushEntry[];
   /** 没标记过被拒的变更，这一轮被拒的也在内 */
   readonly standing: readonly AiaoRxChange[];
@@ -1872,6 +1899,7 @@ interface RefusedRow extends Pick<RejectedRow, 'key' | 'remote' | 'isLocal' | 'i
 /** 见 {@link RefusedRow}；键是 `getAiaoRxChangeKey` */
 async function refusedRowsOf(
   localRows: RejectedLocalRows,
+  branches: LocalBranches,
   rowsByPlan: ReadonlyMap<RepositoryPushPlan, RemoteRows>,
   refusedNow: ReadonlySet<number>
 ): Promise<ReadonlyMap<string, RefusedRow>> {
@@ -1883,21 +1911,21 @@ async function refusedRowsOf(
   const rows = new Map<string, RefusedRow>();
   for (const [plan, remoteRows] of rowsByPlan) {
     const refs = plan.rejectedEntries.map(({ entry }) => rowRefOf(entry.key));
-    const standing = await localRows.standingOn(refs);
+    const logs = await localRows.logOf(refs);
     const pending = await localRows.pendingOn(refs, refusedNow);
-    const found = await localRows.find(repositoryKey(plan.repository), { id: refs.map(({ id }) => id) });
-    const local = new Set(found.map(rowKeyOf));
     for (const [key, items] of Map.groupBy(plan.rejectedEntries, ({ entry }) => entry.key)) {
       const row = rowKeyOf(rowRefOf(key));
       const last = items.at(-1)!;
+      const changes = logs.get(row) ?? [];
       rows.set(key, {
         key,
         items,
-        standing: standing.get(row) ?? [],
+        standing: changes.filter(({ rejectedAt }) => rejectedAt == null),
         pending: pending.get(row) ?? [],
         remote: remoteRows.get(rejectedRowKey(last.rejection)),
-        isLocal: local.has(row),
-        isOrphan: isOrphan(last)
+        isOrphan: isOrphan(last),
+        log: new RowLog(changes),
+        refusedOn: branches.reachOf(items[0].entry.branchId)
       });
     }
   }
@@ -1905,20 +1933,20 @@ async function refusedRowsOf(
 }
 
 /**
- * 每一行怎么退，见 {@link alignmentOf}
+ * 一条分支上每一行怎么退，见 {@link alignmentOf}
  *
  * @param rows - 这一轮被拒的行
  * @param kept - 留到下一次的条目：它们还要再推，写过的字段不退
- * @param isInData - 见 {@link ChangeVisibility}
+ * @param branch - 哪条分支
  * @returns 不用退的不在里面
  */
-function alignmentsOf(
+function alignedRowsOf(
   rows: ReadonlyMap<string, RefusedRow>,
   kept: ReadonlySet<RejectedPushEntry>,
-  isInData: ChangeVisibility
-): Map<string, RowAlignment> {
-  const alignments = new Map<string, RowAlignment>();
-  for (const [key, { items, standing, pending, ...row }] of rows) {
+  branch: AlignedBranch
+): Map<string, AlignedRow> {
+  const aligned = new Map<string, AlignedRow>();
+  for (const [key, { items, standing, pending, ...rest }] of rows) {
     const refused = items
       .filter(item => !kept.has(item))
       .flatMap(({ entry }) => entry.sourceChanges)
@@ -1926,40 +1954,51 @@ function alignmentsOf(
     if (refused.length === 0) continue;
     const settled = new Set(refused.map(({ id }) => id));
     const repushed = items.filter(item => kept.has(item)).flatMap(({ entry }) => entry.sourceChanges);
-    const alignment = alignmentOf(
-      {
-        ...row,
-        refused,
-        standing: standing.filter(({ id }) => !settled.has(id)),
-        pending: new Set([...pending, ...repushed].map(({ id }) => id))
-      },
-      isInData
-    );
-    if (alignment) alignments.set(key, alignment);
+    const row: RejectedRow = {
+      ...rest,
+      refused,
+      standing: standing.filter(({ id }) => !settled.has(id)),
+      pending: new Set([...pending, ...repushed].map(({ id }) => id))
+    };
+    const alignment = alignmentOf(row, branch);
+    if (alignment) aligned.set(key, { row, alignment });
   }
-  return alignments;
+  return aligned;
 }
+
+/** 退回这条分支就是删掉的行：现在有、要删的 */
+const removedRowsOf = ({ present }: BranchView, aligned: ReadonlyMap<string, AlignedRow>): ReadonlySet<string> =>
+  new Set(
+    [...aligned]
+      .filter(([key, { alignment }]) => alignment.kind === 'deletes' && present.has(rowKeyOf(rowRefOf(key))))
+      .map(([key]) => key)
+  );
 
 /**
  * 要从本机删掉的行，下面挂着的有没有还要再推的：没推上去的改动，或者这一轮被拒、留到下一次的
  *
  * @param localRows - 写回执的事务里看到的本机的行
- * @param removals - 退回本机就是删掉那一行的
+ * @param removedOn - 每条分支上要删的行
  * @param rejected - 这一轮被拒的全部条目
  * @param refusedNow - 它们的源变更
  */
 async function awaitingChildren(
   localRows: RejectedLocalRows,
-  removals: readonly RejectedPushEntry[],
+  removedOn: ReadonlyMap<BranchView, ReadonlySet<string>>,
   rejected: readonly RejectedPushEntry[],
   refusedNow: ReadonlySet<number>
 ): Promise<(item: RejectedPushEntry, kept: ReadonlySet<RejectedPushEntry>) => boolean> {
   const rowKey = ({ entry }: RejectedPushEntry): string => rowKeyOf(rowRefOf(entry.key));
-  const children = await localRows.childrenOf(removals.map(({ entry }) => rowRefOf(entry.key)));
-  const unpushed = await localRows.unpushedAmong([...children.values()].flat(), refusedNow);
+  const childrenOn: ReadonlyMap<string, readonly LocalRow[]>[] = [];
+  for (const [{ rows }, removed] of removedOn) childrenOn.push(await rows.childrenOf([...removed].map(rowRefOf)));
+  const unpushed = await localRows.unpushedAmong(
+    childrenOn.flatMap(children => [...children.values()].flat()),
+    refusedNow
+  );
   const byRow = Map.groupBy(rejected, rowKey);
   return (item, kept) =>
-    (children.get(rowKey(item)) ?? [])
+    childrenOn
+      .flatMap(children => children.get(rowKey(item)) ?? [])
       .map(rowKeyOf)
       .some(child => unpushed.has(child) || (byRow.get(child) ?? []).some(entry => kept.has(entry)));
 }
@@ -2143,24 +2182,28 @@ const rejectedRowKey = ({ entity }: RemoteChangeRejection): string => entityRefK
 const entityRefKey = ({ namespace, entity, entityId }: RemoteEntityRef): string => `${namespace}:${entity}:${entityId}`;
 
 /**
- * 把一段对齐动作写进本地业务表。
+ * 把一段对齐动作写进本地业务表，补记写进变更日志。
  *
  * @remarks
  * 走 `executor.mergeChanges(…, true)` 关触发器写入：对齐是「把远端投影抄回本地」，不是一次用户改动，
- * 不能产生 `AiaoRxChange`，否则下一轮会把远端拒绝过的值又推一次。
+ * 触发器记下的会被当成待推，下一轮又推一次。日志由 `records` 补，带着「远端没有这一条」的号，不会再推。
  * 受信写入声明是一次性的，每次 `mergeChanges` 前都要重新声明。
  *
  * @internal
  */
-async function alignRejectedEntities(executor: TransactionExecutor, actions: SwitchVersionActions): Promise<void> {
-  if (actions.inserts.size + actions.updates.size + actions.deletes.size === 0) return;
+async function alignRejectedEntities(
+  executor: TransactionExecutor,
+  actions: SwitchVersionActions,
+  records: AlignmentRecord[]
+): Promise<void> {
+  if (actions.inserts.size + actions.updates.size + actions.deletes.size + records.length === 0) return;
 
   declareTrustedWrite(executor, {
     file: 'push-repository.ts',
     symbol: 'alignRejectedEntities',
     intent: TrustedWriteIntent.remote_sync
   });
-  await executor.mergeChanges(actions, undefined, true);
+  await executor.mergeChanges(actions, records, true);
 }
 
 const ACTION_KIND_OP = {

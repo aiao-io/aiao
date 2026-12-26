@@ -34,6 +34,10 @@
         "kind": "value"
       },
       {
+        "name": "fold_switch_segments",
+        "kind": "value"
+      },
+      {
         "name": "forkPointOf",
         "kind": "value"
       },
@@ -107,6 +111,10 @@
       },
       {
         "name": "SwitchBranchStep",
+        "kind": "type"
+      },
+      {
+        "name": "SwitchSegment",
         "kind": "type"
       },
       {

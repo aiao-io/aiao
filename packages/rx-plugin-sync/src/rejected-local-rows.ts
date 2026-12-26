@@ -1,5 +1,8 @@
 /**
  * @fileoverview 在写回执的事务里读本机的行：一行引用谁、谁引用它，哪些还有没推上去的改动。
+ *
+ * @remarks
+ * 业务表只有当前分支的一份。别的分支看到的行，是它加上切过去要落的增删改，见 {@link RejectedLocalRows.seenAfter}。
  */
 import {
   AiaoRxChange,
@@ -8,11 +11,15 @@ import {
   type EntityMetadata,
   type EntityType,
   getAiaoRxChangeEntityIdQueryValues,
+  getEntityColumnName,
   getEntityMetadata,
   getEntityStatus,
   parseAiaoRxChangeKey,
   PropertyType,
+  quoteSqlIdentifier,
   repositoryKey,
+  sqlStringLiteral,
+  type SwitchVersionActions,
   type TransactionExecutor
 } from '@aiao/rx';
 import { foreignKeysTo, REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
@@ -95,6 +102,48 @@ const isAmong = (field: string, values: readonly unknown[]): object => {
   return { combinator: 'or', rules: [among, { field, operator: '=', value: null }] };
 };
 
+/** 每个字段的值都在给出的里面 */
+type Wanted = Readonly<Record<string, readonly unknown[]>>;
+
+type ReadRows = (repository: string, wanted: Wanted) => Promise<LocalRow[]>;
+
+/** 切到另一条分支，这一行会变成什么样 */
+interface SwitchedRow extends RowRef {
+  /** 新建的是整行，修改的只有改了的字段，删掉的没有 */
+  readonly patch?: Row;
+  readonly isNew: boolean;
+}
+
+/** 仓库 → {@link rowKeyOf} → 会变的行 */
+type SwitchedRows = ReadonlyMap<string, ReadonlyMap<string, SwitchedRow>>;
+
+const switchedRowsOf = ({ deletes, updates, inserts }: SwitchVersionActions): SwitchedRows => {
+  const switched = [
+    ...[...deletes.keys()].map(key => ({ ...rowRefOf(key), isNew: false })),
+    ...[...updates].map(([key, { patch }]) => ({ ...rowRefOf(key), patch: patch as Row, isNew: false })),
+    ...[...inserts].map(([key, { patch }]) => ({ ...rowRefOf(key), patch: patch as Row, isNew: true }))
+  ];
+  return new Map(
+    [...Map.groupBy(switched, ({ repository }) => repository)].map(([repository, rows]) => [
+      repository,
+      new Map(rows.map(row => [rowKeyOf(row), row]))
+    ])
+  );
+};
+
+/** 同一个值，业务表里与日志里的写法不同，按本机的类型比 */
+const comparableOf = (metadata: EntityMetadata, field: string, value: unknown): string | null => {
+  const local = toLocalValue(metadata, field, value);
+  if (local === null) return null;
+  return local instanceof Date ? String(local.getTime()) : String(local);
+};
+
+const isWanted = (metadata: EntityMetadata, row: Row, wanted: Wanted): boolean =>
+  Object.entries(wanted).every(([field, values]) => {
+    const value = comparableOf(metadata, field, row[field]);
+    return values.some(each => comparableOf(metadata, field, each) === value);
+  });
+
 const tupleOf = (row: Row, fields: readonly string[]): string =>
   JSON.stringify(fields.map(field => (row[field] == null ? null : String(row[field]))));
 
@@ -105,22 +154,30 @@ export class RejectedLocalRows {
   readonly #branchIds: readonly string[];
   readonly #pushable: ReadonlySet<string>;
   readonly #parents: ReadonlyMap<string, readonly { readonly to: string; readonly field: string }[]>;
+  /** 仓库 → 引用它的与它引用的 */
+  readonly #related = new Map<string, Set<string>>();
+  readonly #switched: SwitchedRows;
+  /** 仓库 → 切过去会改的那几行，改之前的样子；只读一次 */
+  readonly #beforeSwitch = new Map<string, Promise<LocalRow[]>>();
 
   /**
    * @param executor - 写回执的事务
    * @param entities - 全部实体
    * @param branchIds - 当前分支及其全部祖先，当前分支在最前
    * @param pushable - 会推送的仓库；别的仓库的改动一直待推，等不到它们
+   * @param switched - 看的是另一条分支时，切过去会变的行；缺省是当前分支
    */
   constructor(
     executor: TransactionExecutor,
     entities: readonly EntityType[],
     branchIds: readonly string[],
-    pushable: ReadonlySet<string>
+    pushable: ReadonlySet<string>,
+    switched: SwitchedRows = new Map()
   ) {
     this.#executor = executor;
     this.#branchIds = branchIds;
     this.#pushable = pushable;
+    this.#switched = switched;
     this.#entities = new Map(
       entities.map(entity => {
         const { namespace, name } = getEntityMetadata(entity);
@@ -136,6 +193,31 @@ export class RejectedLocalRows {
         )
       ])
     );
+    const relate = (from: string, to: string): void => {
+      this.#related.set(from, (this.#related.get(from) ?? new Set()).add(to));
+    };
+    for (const [repository, { foreignKeys }] of graph) {
+      for (const { to } of foreignKeys ?? []) {
+        relate(repository, repositoryKey(to));
+        relate(repositoryKey(to), repository);
+      }
+    }
+  }
+
+  /**
+   * 照另一条分支的样子看
+   *
+   * @param actions - 从当前分支切过去要落的增删改
+   */
+  seenAfter(actions: SwitchVersionActions): RejectedLocalRows {
+    const entities = [...this.#entities.values()];
+    return new RejectedLocalRows(this.#executor, entities, this.#branchIds, this.#pushable, switchedRowsOf(actions));
+  }
+
+  /** 这几个仓库，连同引用它们的与它们引用的 */
+  withRelated(repositories: Iterable<string>): ReadonlySet<string> {
+    const given = [...repositories];
+    return new Set([...given, ...given.flatMap(repository => [...(this.#related.get(repository) ?? [])])]);
   }
 
   metadataOf(repository: string): EntityMetadata {
@@ -152,15 +234,38 @@ export class RejectedLocalRows {
   }
 
   /** 每个字段的值都在给出的里面的行 */
-  async find(repository: string, wanted: Readonly<Record<string, readonly unknown[]>>): Promise<LocalRow[]> {
-    const [[first, values], ...rest] = Object.entries(wanted);
-    const rules = rest.map(([field, value]) => isAmong(field, [...new Set(value)]));
-    const found: LocalRow[] = [];
-    for (const value of chunksOf([...new Set(values)])) {
-      const rows = await this.#executor
-        .getRepository(this.#entities.get(repository)!)
-        .find({ where: { combinator: 'and', rules: [isAmong(first, value), ...rules] } } as never);
-      for (const { id, row } of rows.map(storedRowOf)) found.push({ repository, id, row });
+  async find(repository: string, wanted: Wanted): Promise<LocalRow[]> {
+    const switched = this.#switched.get(repository);
+    if (!switched) return this.#read(repository, wanted);
+    let before = this.#beforeSwitch.get(repository);
+    if (!before) this.#beforeSwitch.set(repository, (before = this.#readUpdated(repository, switched, this.#read)));
+    return this.#afterSwitch(repository, wanted, await this.#read(repository, wanted), await before);
+  }
+
+  /** 这几行里本机有的，见 {@link rowKeyOf} */
+  async presentAmong(rows: readonly RowRef[]): Promise<ReadonlySet<string>> {
+    const present = new Set<string>();
+    for (const [repository, refs] of Map.groupBy(rows, row => row.repository)) {
+      for (const row of await this.find(repository, { id: refs.map(({ id }) => id) })) present.add(rowKeyOf(row));
+    }
+    return present;
+  }
+
+  /**
+   * 这几行现在的样子，照变更日志的写法：加密的字段是信封，不是明文
+   *
+   * @returns {@link rowKeyOf} → 那一行；没有的不在里面
+   */
+  async loggedFormOf(rows: readonly RowRef[]): Promise<ReadonlyMap<string, Row>> {
+    const found = new Map<string, Row>();
+    for (const [repository, refs] of Map.groupBy(rows, row => row.repository)) {
+      const wanted = { id: refs.map(({ id }) => id) };
+      const switched = this.#switched.get(repository) ?? new Map<string, SwitchedRow>();
+      const asked = new Set(refs.map(rowKeyOf));
+      const mine = new Map([...switched].filter(([key]) => asked.has(key)));
+      const before = await this.#readUpdated(repository, mine, this.#readSealed);
+      const stored = await this.#readSealed(repository, wanted);
+      for (const each of this.#afterSwitch(repository, wanted, stored, before)) found.set(rowKeyOf(each), each.row);
     }
     return found;
   }
@@ -248,10 +353,103 @@ export class RejectedLocalRows {
     return pending;
   }
 
-  /** 这几行没标记过被拒的改动，哪条分支上的都算，这一次被拒的也在内：{@link rowKeyOf} → 按变更号升序 */
-  standingOn(rows: readonly RowRef[]): Promise<ReadonlyMap<string, readonly AiaoRxChange[]>> {
-    return this.#changesOn(rows, [{ field: 'rejectedAt', operator: '=', value: null }]);
+  /** 这几行没撤销的改动，哪条分支上的都算，被拒的也在内：{@link rowKeyOf} → 按变更号升序 */
+  logOf(rows: readonly RowRef[]): Promise<ReadonlyMap<string, readonly AiaoRxChange[]>> {
+    return this.#changesOn(rows, []);
   }
+
+  /**
+   * 一条变更之后，这几条分支上没撤销的变更
+   *
+   * @param after - 从哪条变更之后算起
+   * @param branchIds - 哪几条分支
+   * @param repositories - 哪几个仓库
+   * @returns 按变更号升序
+   */
+  async changesAfter(
+    after: number,
+    branchIds: readonly string[],
+    repositories: ReadonlySet<string>
+  ): Promise<AiaoRxChange[]> {
+    const names = new Set([...repositories].map(repository => this.metadataOf(repository).name));
+    const changes = await this.#executor.getRepository(AiaoRxChange).find({
+      where: {
+        combinator: 'and',
+        rules: [
+          { field: 'id', operator: '>', value: after },
+          { field: 'branchId', operator: 'in', value: [...branchIds] },
+          { field: 'entity', operator: 'in', value: [...names] },
+          { field: 'revertChangeId', operator: '=', value: null }
+        ]
+      },
+      orderBy: [{ field: 'id', sort: 'asc' }]
+    } as never);
+    return changes.filter(change => repositories.has(repositoryKey(change)));
+  }
+
+  /** 切过去会改的那几行，改之前的样子 */
+  readonly #readUpdated = async (
+    repository: string,
+    switched: ReadonlyMap<string, SwitchedRow>,
+    read: ReadRows
+  ): Promise<LocalRow[]> => {
+    const id = [...switched.values()].filter(({ patch, isNew }) => patch && !isNew).map(row => row.id);
+    return id.length === 0 ? [] : read(repository, { id });
+  };
+
+  /** 现有的行换成切过去之后的样子 */
+  #afterSwitch(
+    repository: string,
+    wanted: Wanted,
+    stored: readonly LocalRow[],
+    updated: readonly LocalRow[]
+  ): LocalRow[] {
+    const switched = this.#switched.get(repository);
+    if (!switched) return [...stored];
+    const before = new Map(updated.map(local => [rowKeyOf(local), local.row]));
+    const changed = [...switched].flatMap(([key, { id, patch, isNew }]) => {
+      const row = isNew ? { id } : before.get(key);
+      return patch && row ? [{ repository, id, row: { ...row, ...patch } }] : [];
+    });
+    const metadata = this.metadataOf(repository);
+    return [
+      ...stored.filter(local => !switched.has(rowKeyOf(local))),
+      ...changed.filter(({ row }) => isWanted(metadata, row, wanted))
+    ];
+  }
+
+  /** 业务表里的行，加密的字段换成存着的信封 */
+  readonly #readSealed: ReadRows = async (repository, wanted) => {
+    const rows = await this.#read(repository, wanted);
+    const metadata = this.metadataOf(repository);
+    const fields = [...metadata.encryptedPropertyMap.keys()];
+    if (fields.length === 0 || rows.length === 0) return rows;
+    const columns = ['id', ...fields].map(field => quoteSqlIdentifier(getEntityColumnName(metadata, field)!));
+    const table = this.#executor.tableRef(this.#entities.get(repository)!);
+    const sealed = new Map<string, Row>();
+    for (const chunk of chunksOf(rows)) {
+      const ids = chunk.map(({ id }) => sqlStringLiteral(String(id))).join(', ');
+      const sql = `SELECT ${columns.join(', ')} FROM ${table} WHERE ${columns[0]} IN (${ids})`;
+      for (const [id, ...values] of (await this.#executor.query(sql)).rows) {
+        sealed.set(String(id), Object.fromEntries(fields.map((field, index) => [field, values[index]])));
+      }
+    }
+    return rows.map(local => ({ ...local, row: { ...local.row, ...sealed.get(String(local.id)) } }));
+  };
+
+  /** 业务表里的行 */
+  readonly #read: ReadRows = async (repository, wanted) => {
+    const [[first, values], ...rest] = Object.entries(wanted);
+    const rules = rest.map(([field, value]) => isAmong(field, [...new Set(value)]));
+    const found: LocalRow[] = [];
+    for (const value of chunksOf([...new Set(values)])) {
+      const rows = await this.#executor
+        .getRepository(this.#entities.get(repository)!)
+        .find({ where: { combinator: 'and', rules: [isAmong(first, value), ...rules] } } as never);
+      for (const { id, row } of rows.map(storedRowOf)) found.push({ repository, id, row });
+    }
+    return found;
+  };
 
   /** 这几行没撤销的变更里符合条件的，按变更号升序 */
   async #changesOn(rows: readonly RowRef[], rules: readonly object[]): Promise<Map<string, AiaoRxChange[]>> {
