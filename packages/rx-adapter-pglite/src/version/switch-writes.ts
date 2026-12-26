@@ -17,8 +17,8 @@ import {
   type LiftedUniqueConstraint,
   opaqueUniqueIndexesOf,
   orderUniqueWrites,
-  type RowPatch,
-  uniqueWriteFieldsOf
+  uniqueWriteFieldsOf,
+  type UniqueWriteRowPatch
 } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier, transformValueJsToPGlite, transformValuePGliteToJs } from '../pglite.utils.js';
@@ -153,7 +153,7 @@ const readRemovedRows = (
 /** 补写一行的几列：腾出旧值，或补回被数据库顺手改掉的列 */
 const runPatch = async (
   sink: AiaoRxAdapterPGlite,
-  { metadata, id, values, vacates }: RowPatch,
+  { metadata, id, values, vacates }: UniqueWriteRowPatch,
   { tableSet }: SwitchWriteTarget
 ): Promise<void> => {
   const assignments = Object.keys(values).map(

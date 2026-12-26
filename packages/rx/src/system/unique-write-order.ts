@@ -53,7 +53,7 @@ export interface LiftedUniqueConstraint {
 }
 
 /** 只写一行的几列，不属于任何一条变更：腾出旧值，或补回被数据库顺手改掉的列。 */
-export interface RowPatch {
+export interface UniqueWriteRowPatch {
   /** 写入的实体 */
   readonly metadata: EntityMetadata;
   /** 写入的行，库里一定有 */
@@ -364,9 +364,9 @@ class HandoverConcessions implements Concessions {
   /** 要在写入期间拆掉索引的约束 */
   readonly lifted = new Set<CompiledConstraint>();
   /** 要在全部写入之前写下的临时值 */
-  readonly vacated: RowPatch[] = [];
+  readonly vacated: UniqueWriteRowPatch[] = [];
   /** 占了临时值、自己那条写入又不写那一列的行：写它之前先写成的值 */
-  readonly resumed = new Map<number, RowPatch>();
+  readonly resumed = new Map<number, UniqueWriteRowPatch>();
 
   constructor(writes: ReadonlyArray<UniqueWrite | undefined>, schema: () => readonly EntityMetadata[]) {
     this.#writes = writes;
@@ -443,9 +443,9 @@ class HandoverConcessions implements Concessions {
 /** {@link planUniqueWrites} 的结果：次序之外，还有要先写下的临时值。 */
 export interface HandoverPlan<T> extends UniqueWritePlan<T> {
   /** 全部写入之前先写下的临时值；通常为空 */
-  readonly vacated: readonly RowPatch[];
+  readonly vacated: readonly UniqueWriteRowPatch[];
   /** 某一条写入之前先补写的列：它占过临时值，自己又不写那一列；通常为空 */
-  readonly resumed: ReadonlyMap<T, RowPatch>;
+  readonly resumed: ReadonlyMap<T, UniqueWriteRowPatch>;
 }
 
 /**
@@ -498,7 +498,7 @@ export interface UniqueWriteRemoval {
 export type OrderedWrite<R, T> =
   | { readonly write: T }
   | { readonly removal: R; readonly ids: readonly AiaoRxEntityId[] }
-  | { readonly patch: RowPatch };
+  | { readonly patch: UniqueWriteRowPatch };
 
 /** 排次序时的一格：一条写入，或者要等子行先离开的一行删除 */
 type Slot<R, T> = { readonly write: T } | { readonly removal: R; readonly id: AiaoRxEntityId };
@@ -552,7 +552,9 @@ const keepOrderBefore = <T extends UniqueWriteStep>(
 };
 
 /** 排在一起的同一组删除并回一步，仍是一条语句 */
-const joinRemovals = <R, T>(slots: ReadonlyArray<Slot<R, T> | { readonly patch: RowPatch }>): OrderedWrite<R, T>[] => {
+const joinRemovals = <R, T>(
+  slots: ReadonlyArray<Slot<R, T> | { readonly patch: UniqueWriteRowPatch }>
+): OrderedWrite<R, T>[] => {
   const order: OrderedWrite<R, T>[] = [];
   let joined: { readonly removal: R; readonly ids: AiaoRxEntityId[] } | undefined;
   for (const slot of slots) {
@@ -618,7 +620,7 @@ export const orderUniqueWrites = async <R extends UniqueWriteRemoval, T extends 
     }))
   ];
   const { order, lifted, vacated, resumed } = planUniqueWrites(slots, slot => writes.get(slot), schema, required);
-  const patchOf = (index: number, values: RowValues): { readonly patch: RowPatch } => {
+  const patchOf = (index: number, values: RowValues): { readonly patch: UniqueWriteRowPatch } => {
     const { metadata, row } = steps[index];
     return { patch: { metadata, id: row!.id, values } };
   };

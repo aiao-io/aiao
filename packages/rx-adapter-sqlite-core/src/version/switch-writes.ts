@@ -15,8 +15,8 @@ import {
   type LiftedUniqueConstraint,
   opaqueUniqueIndexesOf,
   orderUniqueWrites,
-  type RowPatch,
   uniqueWriteFieldsOf,
+  type UniqueWriteRowPatch,
   type WorktreeTableSet
 } from '@aiao/rx';
 import {
@@ -25,6 +25,7 @@ import {
   toWriteViolationError,
   uniqueIndexNameOf
 } from '../repository/unique-violation.js';
+import type { SQLiteCompatibleType } from '../sqlite-core.interface.js';
 import {
   chunkBySqliteBindLimit,
   get_primary_key_column,
@@ -158,16 +159,23 @@ const runRemoval = async (
 };
 
 /** 补写一行的几列：腾出旧值，或补回被数据库顺手改掉的列 */
-const runPatch = async (tx: SqlStatementSink, patch: RowPatch, tableSet: WorktreeTableSet): Promise<void> => {
+const runPatch = async (
+  tx: SqlStatementSink,
+  patch: UniqueWriteRowPatch,
+  tableSet: WorktreeTableSet
+): Promise<void> => {
   const { metadata, id, values, vacates } = patch;
   const table = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
   const primaryKey = quote_sql_identifier(get_primary_key_column(metadata));
   const assignments = Object.keys(values).map(
     field => `${quote_sql_identifier(getEntityColumnName(metadata, field)!)} = ?`
   );
-  const params = Object.entries(values).map(([field, value]) => toStorage(metadata, field, value));
+  const params = [
+    ...Object.entries(values).map(([field, value]) => toStorage(metadata, field, value)),
+    id
+  ] as SQLiteCompatibleType[];
   try {
-    await tx.execute(`UPDATE ${table} SET ${assignments.join(', ')} WHERE ${primaryKey} = ?;`, [...params, id]);
+    await tx.execute(`UPDATE ${table} SET ${assignments.join(', ')} WHERE ${primaryKey} = ?;`, params);
   } catch (error) {
     if (vacates === undefined) throw toWriteViolationError(error, metadata, tableSet, [values]);
     const reason = '它被外键引用着、不能暂时拆开，先占一个临时值又被数据库拒绝';

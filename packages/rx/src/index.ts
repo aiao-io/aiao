@@ -140,8 +140,8 @@ export {
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
   type LiftedUniqueConstraint,
-  type RowPatch,
   type UniqueWritePlan,
+  type UniqueWriteRowPatch,
   type UniqueWriteStep
 } from './system/unique-write-order.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，

@@ -2030,10 +2030,6 @@
         "kind": "type"
       },
       {
-        "name": "RowPatch",
-        "kind": "type"
-      },
-      {
         "name": "Rule",
         "kind": "type"
       },
@@ -2971,6 +2967,10 @@
       },
       {
         "name": "UniqueWritePlan",
+        "kind": "type"
+      },
+      {
+        "name": "UniqueWriteRowPatch",
         "kind": "type"
       },
       {
