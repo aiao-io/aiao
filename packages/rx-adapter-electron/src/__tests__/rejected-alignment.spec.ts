@@ -360,8 +360,6 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await mine.remove('ReplayFolder', folder);
         if (away) await mine.switchTo('feature');
         expect(await mine.push()).toEqual([`${file} denied`]);
-        // 远端已经没有它了，再推一次就算删成
-        expect(await mine.push()).toEqual([]);
         await expectSettled();
         if (!away) await mine.switchTo('feature');
         await expectSteady('feature', 'main');

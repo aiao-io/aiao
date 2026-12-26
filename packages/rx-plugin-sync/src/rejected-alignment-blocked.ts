@@ -9,7 +9,7 @@
  * - 要从本机删掉它，下面却还挂着别的行：不许删上级的会报错，会一起带走的则丢掉那几行。
  *
  * 挡路的那一行多半是途中才改出来的：它还有没推的改动时先不结清，下一轮连它一起推、一起结清；只标记不退的话，
- * 本机就一直停在远端没有收下的样子上。
+ * 本机就一直停在远端没有收下的样子上。挡路的那一行自己也留到下一轮的，跟着留。
  *
  * 看不出来的：算不出占着什么值的唯一约束（表达式索引、区间排他），与引用上级的多列外键。
  */
@@ -148,6 +148,44 @@ const readMoves = async (
   return moves;
 };
 
+/** 退不回去的一行，和挡着它的 */
+interface Blocked {
+  readonly move: Move;
+  readonly blocking: readonly RowRef[];
+}
+
+/**
+ * 退不回去的行里要等的：挡路的有改动要推，或者自己也留到下一次，一行接一行往后传
+ *
+ * @param blocked - 退不回去的行
+ * @param unpushed - 有改动要推的行，见 `rowKeyOf`
+ * @param keepable - 能留到下一次的行，见 `getAiaoRxChangeKey`
+ */
+const waitingAmong = (
+  blocked: readonly Blocked[],
+  unpushed: ReadonlySet<string>,
+  keepable: ReadonlySet<string>
+): ReadonlySet<string> => {
+  const heldBy = new Map<string, Move[]>();
+  for (const { move, blocking } of blocked) {
+    for (const row of new Set(blocking.map(rowKeyOf))) {
+      const held = heldBy.get(row);
+      if (held) held.push(move);
+      else heldBy.set(row, [move]);
+    }
+  }
+  const staying = new Set(unpushed);
+  const waiting = new Set<string>();
+  // Set 一边遍历一边追加，走到没有新的为止
+  for (const row of staying) {
+    for (const move of heldBy.get(row) ?? []) {
+      waiting.add(move.key);
+      if (keepable.has(move.key)) staying.add(rowKeyOf(move));
+    }
+  }
+  return waiting;
+};
+
 const leaveAlone = ({ updates, inserts, deletes }: SwitchVersionActions, { key }: Move): void => {
   for (const kind of [updates, inserts, deletes]) kind.delete(key);
 };
@@ -158,17 +196,19 @@ const leaveAlone = ({ updates, inserts, deletes }: SwitchVersionActions, { key }
  * @param rows - 写回执的事务里看到的本机的行
  * @param actions - 要写的对齐动作，就地改
  * @param settling - 这一次要结清的变更，不算没推的改动
+ * @param keepable - 能留到下一次的行，见 `getAiaoRxChangeKey`；别的这一次就结清，等不到它们让开
  * @returns 要等挡路的那一行推完才退得回去的，见 `getAiaoRxChangeKey`；要留到下一次，动作里也已经去掉
  */
 export async function dropBlocked(
   rows: RejectedLocalRows,
   actions: SwitchVersionActions,
-  settling: ReadonlySet<number>
+  settling: ReadonlySet<number>,
+  keepable: ReadonlySet<string>
 ): Promise<ReadonlySet<string>> {
   if (actions.updates.size + actions.inserts.size + actions.deletes.size === 0) return new Set();
   let moves = await readMoves(rows, actions);
   const blockers = await Blockers.read(rows, actions, moves);
-  const blocked: { readonly move: Move; readonly blocking: readonly RowRef[] }[] = [];
+  const blocked: Blocked[] = [];
 
   // 一行不退，挂在它下面的、等它让出唯一值的也就退不了，再看一遍
   for (let count = -1; count !== blocked.length;) {
@@ -183,13 +223,12 @@ export async function dropBlocked(
       leaveAlone(actions, move);
       blocked.push({ move, blocking });
     }
-    moves = left;
+    // 一行挡一行的，倒着走一遍就认完，不用每遍只认出一行
+    moves = left.toReversed();
   }
   const unpushed = await rows.unpushedAmong(
     blocked.flatMap(({ blocking }) => blocking),
     settling
   );
-  return new Set(
-    blocked.filter(({ blocking }) => blocking.some(row => unpushed.has(rowKeyOf(row)))).map(({ move }) => move.key)
-  );
+  return waitingAmong(blocked, unpushed, keepable);
 }
