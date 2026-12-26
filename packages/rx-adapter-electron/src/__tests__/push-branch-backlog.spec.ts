@@ -1,0 +1,108 @@
+/**
+ * @fileoverview 子分支还没推过、`main` 已经推到更大的变更号：子分支更早的改动照样推得上去。
+ *
+ * 远端是装了真实参考 SQL（`docker/sql`）的 PGlite 库；本地库 SQLite 与 PGlite 各跑一遍。
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
+import { Device, serverRows, TABLES } from './rejected-replay-fixture.js';
+
+describe.each(Object.entries(LOCAL_DATABASES))(
+  '子分支推送自己更早的改动（本地 %s）',
+  { timeout: PGLITE_TEST_TIMEOUT },
+  (_name, local) => {
+    const server = new ReferenceServer(TABLES);
+    const devices: Device[] = [];
+    let mine: Device;
+    let other: Device;
+    let folder: string;
+
+    beforeAll(() => server.start(), PGLITE_TEST_TIMEOUT);
+    beforeEach(async () => {
+      for (const name of ['甲', '乙']) devices.push(await Device.open(name, server, local));
+      [mine, other] = devices;
+      folder = await mine.create('ReplayFolder', { title: 'K' });
+      expect(await mine.push()).toEqual([]);
+    }, PGLITE_TEST_TIMEOUT);
+    afterEach(async () => {
+      for (const { rx } of devices.splice(0)) await rx.disconnectAll();
+      await server.reset();
+    }, PGLITE_TEST_TIMEOUT);
+    afterAll(async () => {
+      await server.close();
+      await stopLocalDatabases();
+    }, PGLITE_TEST_TIMEOUT);
+
+    /** 远端日志：`分支 类型 行`，照写进去的先后 */
+    const logged = async (): Promise<string[]> =>
+      (await server.log()).map(({ branchId, type, entityId }) => `${branchId} ${type} ${entityId}`);
+
+    it('在子分支上新建、修改，切回 `main` 改了再推，之后推子分支：别的设备看得到', async () => {
+      await mine.fork('work');
+      const fresh = await mine.create('ReplayFolder', { title: 'X' });
+      await mine.update('ReplayFolder', folder, { note: 'work 改' });
+      await mine.switchTo('main');
+      await mine.update('ReplayFolder', folder, { title: 'K2' });
+      expect(await mine.push()).toEqual([]);
+      await mine.switchTo('work');
+      expect(await mine.push()).toEqual([]);
+      await expect.poll(() => mine.pendingCount()).toBe(0);
+      expect(await logged()).toEqual([
+        `main INSERT ${folder}`,
+        `main UPDATE ${folder}`,
+        `work INSERT ${fresh}`,
+        `work UPDATE ${folder}`
+      ]);
+      expect(await serverRows(server)).toEqual([`${folder} K2 - -`]);
+
+      await other.pull();
+      await other.fork('work');
+      await other.pull();
+      expect(await other.rows()).toEqual([`${folder} K2 work 改 -`, `${fresh} X - -`].sort());
+    });
+
+    it('推过一次之后不再重发', async () => {
+      await mine.fork('work');
+      await mine.create('ReplayFolder', { title: 'X' });
+      await mine.switchTo('main');
+      await mine.update('ReplayFolder', folder, { title: 'K2' });
+      await mine.push();
+      await mine.switchTo('work');
+      await mine.push();
+      const before = await logged();
+      expect(before).toHaveLength(3);
+      expect(await mine.push()).toEqual([]);
+      expect(await logged()).toEqual(before);
+    });
+
+    it('从没推过的子分支再分一条：两条的改动都推得上去', async () => {
+      await mine.fork('work');
+      const first = await mine.create('ReplayFolder', { title: 'X' });
+      await mine.fork('deep');
+      const second = await mine.create('ReplayFolder', { title: 'Y' });
+      await mine.switchTo('main');
+      await mine.update('ReplayFolder', folder, { title: 'K2' });
+      await mine.push();
+      await mine.switchTo('deep');
+      expect(await mine.push()).toEqual([]);
+      expect((await logged()).slice(2).sort()).toEqual([`deep INSERT ${second}`, `work INSERT ${first}`]);
+    });
+
+    it('只有子分支自己的从头挑，`main` 推过的那一段不再翻出来', async () => {
+      const gone = await mine.create('ReplayFolder', { title: 'Z' });
+      await mine.remove('ReplayFolder', gone);
+      await mine.update('ReplayFolder', folder, { title: 'K2' });
+      await mine.push();
+      await mine.fork('work');
+      const fresh = await mine.create('ReplayFolder', { title: 'X' });
+      await mine.switchTo('main');
+      await mine.update('ReplayFolder', folder, { title: 'K3' });
+      await mine.push();
+      await mine.switchTo('work');
+      const { originalCount, pushed } = await mine.rx.syncManager.push();
+      expect({ originalCount, pushed }).toEqual({ originalCount: 1, pushed: 1 });
+      expect((await logged()).at(-1)).toBe(`work INSERT ${fresh}`);
+    });
+  }
+);

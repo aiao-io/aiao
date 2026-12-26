@@ -19,7 +19,7 @@ import { foreignKeysTo, REFERENCE_QUERY_CHUNK } from './bucket-cleanup-reference
 import { buildDependencyGraph } from './dependency-graph.js';
 import { compactPushEntries } from './push-entries.js';
 import type { Row } from './push-unique-values.js';
-import { pushStartOf } from './push-watermark.js';
+import { type PushStart, pushStartOf } from './push-watermark.js';
 
 /** 本机的一行，不一定还在 */
 export interface RowRef {
@@ -234,12 +234,14 @@ export class RejectedLocalRows {
       { field: 'remoteId', operator: '=', value: null },
       { field: 'rejectedAt', operator: '=', value: null }
     ]);
-    const watermarks = await this.#pushedUpTo();
+    const starts = await this.#pushStarts();
     const pending = new Map<string, AiaoRxChange[]>();
     for (const [key, changes] of unanswered) {
-      const later = changes.filter(
-        change => change.id > (watermarks.get(repositoryKey(change)) ?? 0) && !refused.has(change.id)
-      );
+      const later = changes.filter(change => {
+        const start = starts.get(repositoryKey(change));
+        const after = change.branchId === this.#branchIds[0] ? start?.own : start?.ancestors;
+        return change.id > (after ?? 0) && !refused.has(change.id);
+      });
       const sent = [...Map.groupBy(later, ({ branchId }) => branchId!)]
         .flatMap(([branchId, sameBranch]) => compactPushEntries(branchId, sameBranch))
         .flatMap(({ sourceChanges }) => sourceChanges);
@@ -279,15 +281,15 @@ export class RejectedLocalRows {
   }
 
   /** 每个仓库下一次推送从哪条变更之后挑起，见 {@link pushStartOf} */
-  async #pushedUpTo(): Promise<ReadonlyMap<string, number>> {
+  async #pushStarts(): Promise<ReadonlyMap<string, PushStart>> {
     const records = await this.#executor.getRepository(AiaoRxSync).find({
       where: { combinator: 'and', rules: [{ field: 'branchId', operator: 'in', value: [...this.#branchIds] }] }
     } as never);
-    const starts = new Map<string, number>();
+    const starts = new Map<string, PushStart>();
     for (const [repository, sameRepository] of Map.groupBy(records, repositoryKey)) {
       const pushed = new Map(sameRepository.map(({ branchId, lastPushedChangeId }) => [branchId, lastPushedChangeId]));
       const [own, ...ancestors] = this.#branchIds.map(branchId => pushed.get(branchId) ?? null);
-      starts.set(repository, pushStartOf(own, ancestors) ?? 0);
+      starts.set(repository, pushStartOf(own, ancestors));
     }
     return starts;
   }
