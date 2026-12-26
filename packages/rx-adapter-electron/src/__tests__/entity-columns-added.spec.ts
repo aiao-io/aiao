@@ -133,6 +133,16 @@ class NoteMaybeSeen extends EntityBase {}
 @Entity({ ...NOTE, properties: [TITLE, SEEN_AT] })
 class NoteSeen extends EntityBase {}
 
+/** 上一版的 `seenAt`：默认值还不是当前时刻 */
+const noteSeenBefore = (nullable: boolean, value: Date | (() => Date) | undefined): EntityType => {
+  @Entity({
+    ...NOTE,
+    properties: [TITLE, { ...SEEN_AT, default: value, nullable }]
+  })
+  class NoteSeenBefore extends EntityBase {}
+  return NoteSeenBefore;
+};
+
 /** 新实体，`NoteInFolder` 引用它 */
 @Entity({
   name: 'Folder',
@@ -583,6 +593,45 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(Math.abs(Number(seenAt) - start)).toBeLessThan(60_000);
       }
     });
+
+    it.each(
+      [
+        ['没有默认值', undefined],
+        ['默认值是函数', () => new Date()],
+        ['默认值是常量', new Date('2020-01-01T00:00:00.000Z')]
+      ].flatMap(([how, value]) => [
+        [how, '必填', value, NoteSeen] as const,
+        [how, '可空', value, NoteMaybeSeen] as const
+      ])
+    )(
+      '已有的字段上一版%s，这一版改成当前时刻（%s）：以后新建的都有当前时刻',
+      async (_how, required, value, Version) => {
+        const dbName = newLibrary();
+        const before = await open(dbName, [noteSeenBefore(required === '可空', value as never)]);
+        await save(before.entities[0], { title: '旧笔记', seenAt: DAY });
+        await closeAll();
+        const start = Date.now();
+
+        const { entities, adapter, rows } = await open(dbName, [Version]);
+        const [Note] = entities;
+        const saved = await save(Note, { title: '单条' });
+        await adapter.transaction(executor =>
+          executor.saveMany(
+            ['批量一', '批量二'].map(title => Object.assign(new (Note as new () => EntityBase & Row)(), { title }))
+          )
+        );
+
+        const all = await rows(Note);
+        expect(all.find(({ title }) => title === '旧笔记')).toMatchObject({ seenAt: DAY });
+        expect(all.find(({ title }) => title === '单条')).toMatchObject({ seenAt: saved['seenAt'] });
+        const created = all.filter(({ title }) => title !== '旧笔记');
+        expect(created).toHaveLength(3);
+        for (const { seenAt } of created) {
+          expect(seenAt).toBeInstanceOf(Date);
+          expect(Math.abs(Number(seenAt) - start)).toBeLessThan(60_000);
+        }
+      }
+    );
 
     it('默认值是当前时刻的可空字段：用户写明是空的，照存空', async () => {
       const { entities, rows } = await open(await previousVersion(), [NoteMaybeSeen]);

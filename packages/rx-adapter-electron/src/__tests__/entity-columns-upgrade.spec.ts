@@ -6,6 +6,7 @@
  */
 import {
   AiaoRx,
+  AiaoRxChange,
   type AiaoRxColumnDrift,
   AiaoRxColumnDriftError,
   AiaoRxMigration,
@@ -15,6 +16,7 @@ import {
   type EntityType,
   type IAiaoRxAdapter,
   type LocalAiaoRxAdapter,
+  type MigrationExecutor,
   type MigrationType,
   PropertyType,
   RelationKind,
@@ -90,6 +92,24 @@ class NoteWithPair extends EntityBase {}
 /** 去掉了 `legacy`，同名的唯一索引还在，只剩 `title` */
 @Entity({ ...NOTE, properties: [TITLE], indexes: [{ ...PAIR, properties: ['title'] }] })
 class NoteWithNarrowPair extends EntityBase {}
+
+/** 去掉必填的 `legacy`，加上必填的 `level` */
+@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string }] })
+class NoteWithLevel extends EntityBase {}
+
+const IN_FOLDER = {
+  name: 'folder',
+  kind: RelationKind.MANY_TO_ONE,
+  mappedEntity: 'Folder',
+  mappedNamespace: 'app',
+  mappedProperty: 'id'
+} as const;
+
+@Entity({ ...NOTE, properties: [TITLE], relations: [IN_FOLDER] })
+class NoteInFolder extends EntityBase {}
+
+@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string }], relations: [IN_FOLDER] })
+class NoteInFolderWithLevel extends EntityBase {}
 
 /** 主键的列名改了 */
 @Entity({
@@ -368,6 +388,95 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
       expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
       expect(message).toContain('drop the trigger or view it names first');
+    });
+
+    const statementsOf = (drifts: readonly AiaoRxColumnDrift[]): string[] =>
+      drifts.flatMap(({ missing, extra }) => [...missing, ...extra]).flatMap(({ statements }) => statements);
+    const run = async (executor: MigrationExecutor, statements: readonly string[]): Promise<void> => {
+      for (const sql of statements) await executor.query(sql);
+    };
+    const instance = (EntityType: EntityType, values: Row) =>
+      Object.assign(new (EntityType as new () => EntityBase & Row)(), values);
+
+    it('必填关系引用这一版新加的实体：报错说要先建它的表，照做就能打开', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteBefore]);
+      await save(before.entities[0], { title: '旧笔记' });
+      await closeAll();
+
+      const { drifts, message } = await driftOf(open(dbName, [NoteInFolder, FolderBefore]));
+      expect(drifts).toMatchObject([
+        { missing: [{ column: 'folderId', reason: 'required', requiresTable: 'app/Folder' }] }
+      ]);
+      expect(message).toContain('executor.ensureSchema([Folder])');
+
+      const { entities, rows } = await open(dbName, [NoteInFolder, FolderBefore], ([Note, Folder]) => [
+        migration('0001-follow-the-error', async executor => {
+          await executor.ensureSchema([Folder]);
+          await run(executor, statementsOf(drifts));
+          await executor.ensureSchema([Note]);
+          const folder = instance(Folder, { label: '收件箱' });
+          await executor.getRepository(Folder).create(folder);
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "folderId" = '${folder.id}'`);
+        })
+      ]);
+      const [folder] = await rows(entities[1]);
+      expect(await rows(entities[0])).toMatchObject([{ title: '旧笔记', folderId: folder['id'] }]);
+      await expect(save(entities[0], { title: '悬空', folderId: crypto.randomUUID() })).rejects.toThrow();
+    });
+
+    it('又缺列又多列，照报错做：语句跑完能接着写，调过 ensureSchema 之后的回填进变更日志', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteWithPair]);
+      await save(before.entities[0], { title: '旧笔记', legacy: 'a' });
+      await closeAll();
+
+      const { drifts, message } = await driftOf(open(dbName, [NoteWithLevel]));
+      expect(message).toContain('executor.addColumn()');
+      expect(message).toContain('executor.ensureSchema([Entity])');
+
+      const { entities, rows } = await open(dbName, [NoteWithLevel], ([Note]) => [
+        migration('0001-follow-the-error', async executor => {
+          await run(executor, statementsOf(drifts));
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "title" = '语句刚跑完'`);
+        }),
+        migration('0002-backfill', async executor => {
+          await executor.ensureSchema([Note]);
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'normal'`);
+        })
+      ]);
+
+      expect(await rows(entities[0])).toMatchObject([{ title: '语句刚跑完', level: 'normal' }]);
+      const patches = (await rows(AiaoRxChange)).map(({ patch }) => patch as Row | null);
+      expect(patches).toContainEqual(expect.objectContaining({ level: 'normal' }));
+    });
+
+    it('前面的迁移写过外键，再照抄报错给的语句：改得了表，后面仍可以先写子行再写父行', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteInFolder, FolderBefore]);
+      const folder = instance(before.entities[1], { label: '文件夹' });
+      await folder.save();
+      await save(before.entities[0], { title: '旧笔记', folderId: folder.id });
+      await closeAll();
+      const { drifts } = await driftOf(open(dbName, [NoteInFolderWithLevel, FolderBefore]));
+
+      const { entities, rows } = await open(dbName, [NoteInFolderWithLevel, FolderBefore], ([Note, Folder]) => [
+        migration('0001-write-foreign-key', async executor => {
+          const other = instance(Folder, { label: '另一个' });
+          await executor.getRepository(Folder).create(other);
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "folderId" = '${other.id}'`);
+        }),
+        migration('0002-follow-the-error', executor => run(executor, statementsOf(drifts))),
+        migration('0003-child-first', async executor => {
+          const later = instance(Folder, { label: '后写的' });
+          await executor.ensureSchema([Note]);
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = 'low', "folderId" = '${later.id}'`);
+          await executor.getRepository(Folder).create(later);
+        })
+      ]);
+
+      expect(await rows(entities[0])).toMatchObject([{ title: '旧笔记', level: 'low' }]);
+      expect(await rows(entities[1])).toHaveLength(3);
     });
 
     it('主键的列名改了：不给补空列、删旧主键的语句，改回列名就能打开', async () => {

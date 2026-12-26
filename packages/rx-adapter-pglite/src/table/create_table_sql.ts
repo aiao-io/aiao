@@ -253,8 +253,8 @@ interface RelationSql {
   readonly constraint: string;
   /** 约束名，不带引号 */
   readonly constraintName: string;
-  /** 引用的表（已加引号）与主键列 */
-  readonly target: { readonly table: string; readonly column: string };
+  /** 引用的表（已加引号）与主键列、主键的类型 */
+  readonly target: { readonly table: string; readonly column: string; readonly type: string };
   readonly uniqueIndex?: string;
 }
 
@@ -298,7 +298,8 @@ const getRelationSql = (
 
   const { columnName } = relation;
   const tableName = getTableNameByMetadata(metadata, tableSet);
-  const nullableColumn = `ALTER TABLE ${tableName} ADD COLUMN "${columnName}" ${aiaoRxColumnTypeToPGliteType(primaryProperty)}`;
+  const type = aiaoRxColumnTypeToPGliteType(primaryProperty);
+  const nullableColumn = `ALTER TABLE ${tableName} ADD COLUMN "${columnName}" ${type}`;
 
   // 约束名取主表集那一份：外键约束名只在同一张表内唯一，影子表集原样沿用不会撞（US-314）。拿影子 schema 拼的话
   // 名字更长，63 字节截断提前落到表名中间，同一张中间表的两条外键会截成同一个名字
@@ -318,7 +319,7 @@ const getRelationSql = (
       ` REFERENCES ${mappedTableName}("${primaryProperty.columnName}")${getRelationOnDeleteSql(relation)}` +
       ` DEFERRABLE INITIALLY DEFERRED;`,
     constraintName: fkName,
-    target: { table: mappedTableName, column: primaryProperty.columnName },
+    target: { table: mappedTableName, column: primaryProperty.columnName, type },
     ...(unique && {
       uniqueIndex: `CREATE UNIQUE INDEX "${getTableColumnIndexName(metadata, relation)}" ON ${tableName}("${columnName}"${opclass});`
     })
@@ -441,6 +442,47 @@ export const foreignKeyConstraintStatements = (
       constraint
     ]);
 
+const getForeignKeyRelation = (metadata: EntityMetadata, columnName: string): ForeignKeyRelation => {
+  const relation = getForeignKeyRelations(metadata).find(candidate => candidate.columnName === columnName);
+  if (!relation) throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 没有声明外键列 ${columnName}`);
+  return relation;
+};
+
+/** 把外键列换成对端主键的类型要用的语句。 */
+export interface ForeignKeyTypeSql {
+  /** 对端主键的类型 */
+  readonly type: string;
+  /** 类型不同时查得到一行 */
+  readonly differs: string;
+  readonly convert: string;
+}
+
+/**
+ * 已有的外键列与对端主键类型是否一致，以及怎么换过来。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param columnName - 外键的物理列名
+ * @param tableSet - 哪一套业务表
+ */
+export const foreignKeyTypeSql = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  columnName: string,
+  tableSet: WorktreeTableSet
+): ForeignKeyTypeSql => {
+  const { type } = getRelationSql(adapter, metadata, getForeignKeyRelation(metadata, columnName), tableSet).target;
+  const tableName = getTableNameByMetadata(metadata, tableSet);
+  const column = quoteIdentifier(columnName);
+  return {
+    type,
+    differs:
+      `SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = ${quoteLiteral(tableName)}::regclass ` +
+      `AND attname = ${quoteLiteral(columnName)}::name AND atttypid <> ${quoteLiteral(type)}::regtype`,
+    convert: `ALTER TABLE ${tableName} ALTER COLUMN ${column} TYPE ${type} USING ${column}::${type}`
+  };
+};
+
 /**
  * 外键列里引用不到对端的行数，每列一条查询，结果列是 `rows`。
  *
@@ -455,9 +497,7 @@ export const danglingReferencesSql = (
   columnName: string,
   tableSet: WorktreeTableSet
 ): string => {
-  const relation = getForeignKeyRelations(metadata).find(candidate => candidate.columnName === columnName);
-  if (!relation) throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 没有声明外键列 ${columnName}`);
-  const { target } = getRelationSql(adapter, metadata, relation, tableSet);
+  const { target } = getRelationSql(adapter, metadata, getForeignKeyRelation(metadata, columnName), tableSet);
   const column = `c.${quoteIdentifier(columnName)}`;
   return (
     `SELECT count(*)::int AS "rows" FROM ${getTableNameByMetadata(metadata, tableSet)} AS c WHERE ${column} IS NOT NULL ` +

@@ -35,6 +35,27 @@ class LogFolder extends EntityBase {}
 })
 class LogNote extends EntityBase {}
 
+/** 复合外键引用 `LogNote` 的 `(slug, id)` */
+@Entity({
+  name: 'LogAttachment',
+  namespace: 'log',
+  tableName: 'log_attachment',
+  properties: [
+    { name: 'noteSlug', type: PropertyType.string },
+    { name: 'noteId', type: PropertyType.uuid }
+  ],
+  foreignKeys: [
+    {
+      name: 'attachment_note',
+      properties: ['noteSlug', 'noteId'],
+      mappedEntity: 'LogNote',
+      mappedNamespace: 'log',
+      mappedProperties: ['slug', 'id']
+    }
+  ]
+})
+class LogAttachment extends EntityBase {}
+
 const metadata = getEntityMetadata(LogNote);
 const state = (...missing: string[]) => ({ metadata, missing, extra: [] });
 const newLog = () => new MigrationSchemaLog([LogFolder, LogNote]);
@@ -100,8 +121,80 @@ describe('MigrationSchemaLog（US-045）', () => {
     await log.columnSkipped(executorRunning('0002-add-slug'), LogNote, 'slug');
 
     expect(() => log.assertNothingLost(new Set([LogFolder]))).not.toThrow();
-    log.tablesCreated([LogNote]);
+    await log.tablesCreated(executorRunning('0003-create'), [LogNote]);
     expect(() => log.assertNothingLost(new Set([LogNote]))).not.toThrow();
+  });
+
+  it('那一列后来又由 addColumn 补上了：没有东西被跳过，不报错', async () => {
+    const log = newLog();
+    await log.columnSkipped(executorRunning('0002-add-slug'), LogNote, 'slug');
+    log.columnAdded(LogNote, 'title');
+    expect(() => log.assertNothingLost(new Set([LogNote]))).toThrow('log/LogNote.slug');
+    log.columnAdded(LogNote, 'slug');
+    expect(() => log.assertNothingLost(new Set([LogNote]))).not.toThrow();
+  });
+
+  it('列已经在了，回填有没有跑过：只有平台途中建的表、第一次点名、类型没换过的才算没跑过', async () => {
+    const slug = { name: 'slug', type: PropertyType.string };
+    const log = newLog();
+    expect(log.awaitsBackfill(LogNote, slug)).toBe(false);
+
+    await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
+    expect(log.awaitsBackfill(LogNote, slug)).toBe(true);
+    expect(log.awaitsBackfill(LogNote, slug)).toBe(false);
+    expect(log.awaitsBackfill(LogNote, { name: 'title', type: PropertyType.integer })).toBe(false);
+    // 外键列看对端主键的类型
+    expect(log.awaitsBackfill(LogNote, { name: 'folderId', type: PropertyType.uuid })).toBe(true);
+    expect(log.awaitsBackfill(LogNote, { name: 'retired', type: PropertyType.string })).toBe(false);
+
+    log.columnAdded(LogNote, 'legacy');
+    expect(log.awaitsBackfill(LogNote, { name: 'legacy', type: PropertyType.string })).toBe(false);
+  });
+
+  it('外键列的类型换过的，旧迁移的回填填不进去，不算', async () => {
+    const log = newLog();
+    await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
+    expect(log.awaitsBackfill(LogNote, { name: 'folderId', type: PropertyType.string })).toBe(false);
+  });
+
+  it('要建的表用复合外键引用着还没有的列：报错点名迁移、外键与列', async () => {
+    const executor = executorRunning('0002-attach');
+    const attachment = getEntityMetadata(LogAttachment);
+    await expect(newLog().assertReferencedColumns(executor, [attachment], [state('slug')])).rejects.toThrow(
+      '迁移 0002-attach 建不了 log/LogAttachment 的表：复合外键 attachment_note 引用了 log/LogNote 的 slug，' +
+        '旧表里还没有。先用 addColumn 给 log/LogNote 补上，再建这张表。'
+    );
+    await newLog().assertReferencedColumns(executor, [attachment], [state('folderId')]);
+    // 对端也还没有表：和它一起建
+    await newLog().assertReferencedColumns(executor, [attachment], []);
+    await newLog().assertReferencedColumns(executor, [metadata], [state('slug')]);
+  });
+
+  it.each([
+    ['SQLite', 'there is already another table or index with this name: log$log_note'],
+    ['PostgreSQL', 'relation "log_note" already exists'],
+    ['不是 Error', 'NOT NULL constraint failed: log$log_note.title']
+  ])('迁移撞上平台途中建的表（%s）：补上是哪条迁移建的，原来的错误在 cause 里', async (kind, message) => {
+    const log = newLog();
+    await log.tablesCreated(executorRunning('0002-create'), [LogNote, LogFolder]);
+    const cause: unknown = kind === '不是 Error' ? message : new Error(message);
+
+    const failure: unknown = await log.runMigrations(() => Promise.reject(cause)).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({ cause });
+    const { message: described } = failure as Error;
+    expect(described.startsWith(`${message}\n`)).toBe(true);
+    expect(described).toContain('- 迁移 0002-create：log/LogNote（表 log_note）\n');
+    expect(described).not.toContain('LogFolder');
+  });
+
+  it('迁移失败与平台途中建的表无关：原样抛出；跑完了什么都不做', async () => {
+    const log = newLog();
+    const unrelated = new Error('no such table: log$log_note_archive');
+    await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
+
+    await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
+    await expect(log.runMigrations(async () => undefined)).resolves.toBeUndefined();
   });
 
   it('外键列里有值、对端没有那一行：报错点名哪张表、哪一列、有几行', () => {

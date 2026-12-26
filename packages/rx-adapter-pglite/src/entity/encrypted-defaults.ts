@@ -22,3 +22,21 @@ export const fillEncryptedDefaults = (metadata: EntityMetadata, columns: Record<
     columns[property.columnName] = isCurrentTimestampDefault(value) ? now : value;
   }
 };
+
+/**
+ * 新增一行之前，补上不能留给库的默认值：缺省的加密列，以及默认值是当前时刻的列。
+ *
+ * @param metadata - 实体元数据
+ * @param columns - 以物理列名为键的待写入字段（`normalizeCreateEntity` 的产物），就地补齐
+ * @param now - 本次写入的时刻
+ *
+ * @remarks
+ * 当前时刻不能只靠列的默认值：字段早就有、后来才把默认值改成当前时刻的，旧库的列上没有这个默认值，
+ * 或者还是以前的常量。给了值（含 `null`）的列不动。
+ */
+export const fillInsertDefaults = (metadata: EntityMetadata, columns: Record<string, unknown>, now: Date): void => {
+  fillEncryptedDefaults(metadata, columns, now);
+  for (const { columnName, default: value } of metadata.propertyMap.values()) {
+    if (columns[columnName] === undefined && isCurrentTimestampDefault(value)) columns[columnName] = now;
+  }
+};

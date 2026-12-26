@@ -1487,7 +1487,7 @@
       },
       {
         "name": "MigrationSchemaLog",
-        "kind": "value"
+        "kind": "both"
       },
       {
         "name": "MigrationType",

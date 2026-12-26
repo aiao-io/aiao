@@ -143,10 +143,15 @@ const drop_column_statements = async (
  * 迁移补列之后，索引本来等全部迁移跑完才建；可是对端没有这个索引，往新表里写第一行就会报外键对不上。
  */
 const referenced_index_sql = async (upgrade: Upgrade, created: readonly EntityType[]): Promise<string[]> => {
-  const { adapter, executor, registered } = upgrade;
+  const { adapter, executor, registered, log } = upgrade;
   const references = created.flatMap(EntityType => getEntityStorageMetadata(adapter.rx, EntityType).foreignKeys ?? []);
   if (references.length === 0) return [];
   const tables = existing_tables(upgrade, await read_table_states(adapter, executor, registered));
+  await log.assertReferencedColumns(
+    executor,
+    created.map(EntityType => getEntityStorageMetadata(adapter.rx, EntityType)),
+    tables
+  );
   return references.flatMap(({ mappedNamespace, mappedEntity, mappedProperties }) => {
     const target = tables.find(
       ({ metadata }) => metadata.namespace === mappedNamespace && metadata.name === mappedEntity
@@ -171,7 +176,7 @@ const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }:
     await executor.execute(
       [...indexes, await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)].join('\n')
     );
-    log.tablesCreated(missing);
+    await log.tablesCreated(executor, missing);
   }
   await adapter.rebuildChangeTriggers([...new Set([...requested, ...missing])], executor, DURING_MIGRATION);
 };
@@ -194,6 +199,12 @@ const migration_column_sql = async (
   return add_nullable_column_statements(upgrade.adapter, metadata, column.name, tableSet)[0];
 };
 
+const has_rows = async (executor: SqliteTransactionExecutor, metadata: EntityMetadata): Promise<boolean> => {
+  const table = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
+  const { results } = await executor.execute(`SELECT 1 FROM ${table} LIMIT 1`);
+  return results.some(({ rows }) => rows.length > 0);
+};
+
 /** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
 const add_entity_column = async (
   upgrade: Upgrade,
@@ -205,6 +216,7 @@ const add_entity_column = async (
   const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
   const existed = await has_table_column(executor, tableSet, metadata, column.name);
   if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name);
+  if (existed === true && registered && log.awaitsBackfill(registered, column)) return has_rows(executor, metadata);
   if (existed !== false) return false;
   if (!registered) {
     await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet));
@@ -258,7 +270,7 @@ const assert_references_exist = async (
  * @param migrate - 执行应用迁移
  * @throws AiaoRxColumnDriftError 有平台处理不了的列；抛出前平台自己的改表语句一条都没执行
  * @throws AiaoRxConstraintDriftError 存储约束对不上
- * @throws AiaoRxError 有迁移的 `addColumn` 因为表后来改了名而被跳过，或者补上的外键列引用不到对端
+ * @throws AiaoRxError 有迁移的 `addColumn` 因为表后来改了名而被跳过，补上的外键列引用不到对端，或者迁移撞上了平台途中建的表
  *
  * @remarks
  * 新表的变更触发器先记到根分支：引导收尾会按库此刻停着的分支重建它们。
@@ -272,15 +284,19 @@ export const upgrade_entity_tables = async (
   const before = new Map(await read_table_states(adapter, executor, EntityTypes));
   const log = new MigrationSchemaLog(EntityTypes);
   const upgrade: Upgrade = { adapter, executor, registered: EntityTypes, before, log };
-  await migrate(with_schema_changes(upgrade));
+  await log.runMigrations(() => migrate(with_schema_changes(upgrade)));
   const states = await read_table_states(adapter, executor, EntityTypes);
   const existing = existing_tables(upgrade, states);
   log.assertNothingLost(new Set(existing.map(({ EntityType }) => EntityType)));
-  await assertEntityColumns(existing, {
-    add: (metadata, column) => add_nullable_column_statements(adapter, metadata, column, tableSet),
-    drop: (table, column) => drop_column_statements(executor, table, column)
-  });
   const missing = missing_tables(states);
+  await assertEntityColumns(
+    existing,
+    {
+      add: (metadata, column) => add_nullable_column_statements(adapter, metadata, column, tableSet),
+      drop: (table, column) => drop_column_statements(executor, table, column)
+    },
+    missing
+  );
   const statements = [
     ...existing.flatMap(table =>
       table.missing.map(column => add_column_sql(adapter, table.metadata, column, tableSet))

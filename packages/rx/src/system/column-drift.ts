@@ -262,20 +262,45 @@ export interface ColumnDriftStatements {
   readonly drop: (table: EntityTableColumns, column: string) => Promise<DropColumnStatements>;
 }
 
+/** 外键列引用的实体还没有表时，它的 `命名空间/名字`。 */
+const tableToCreate = (
+  { namespace, foreignKeyRelationMap }: EntityMetadata,
+  column: string,
+  missingTables: readonly EntityType[]
+): string | undefined => {
+  const relation = Array.from(foreignKeyRelationMap.values()).find(
+    candidate => 'columnName' in candidate && candidate.columnName === column
+  );
+  if (!relation) return undefined;
+  const target = entityKey(relation.mappedNamespace ?? namespace, relation.mappedEntity);
+  return missingTables
+    .map(EntityType => getEntityMetadata(EntityType))
+    .map(metadata => entityKey(metadata.namespace, metadata.name))
+    .find(key => key === target);
+};
+
 const missingColumn = (
   metadata: EntityMetadata,
   column: string,
-  statements: ColumnDriftStatements
+  statements: ColumnDriftStatements,
+  missingTables: readonly EntityType[]
 ): AiaoRxColumnDriftColumn => {
   const reason = columnDriftReason(metadata, column);
   // 缺主键列多半是主键改了名。补一个可空列、再删掉旧的，全部行的标识就没了，所以不给语句
   if (reason === 'primary-key') return { column, reason, statements: [] };
-  return { column, ...(reason && { reason }), statements: statements.add(metadata, column) };
+  const requiresTable = tableToCreate(metadata, column, missingTables);
+  return {
+    column,
+    ...(reason && { reason }),
+    ...(requiresTable && { requiresTable }),
+    statements: statements.add(metadata, column)
+  };
 };
 
 const describeDrift = async (
   table: EntityTableColumns,
-  statements: ColumnDriftStatements
+  statements: ColumnDriftStatements,
+  missingTables: readonly EntityType[]
 ): Promise<AiaoRxColumnDrift> => {
   const { metadata, missing, extra } = table;
   const undeclared: AiaoRxColumnDriftColumn[] = [];
@@ -284,7 +309,7 @@ const describeDrift = async (
     entity: metadata.name,
     namespace: metadata.namespace,
     tableName: metadata.tableName,
-    missing: missing.map(column => missingColumn(metadata, column, statements)),
+    missing: missing.map(column => missingColumn(metadata, column, statements, missingTables)),
     extra: undeclared
   };
 };
@@ -294,18 +319,22 @@ const describeDrift = async (
  *
  * @param tables - 每张已有的表的现状
  * @param statements - 本方言的语句写法
+ * @param missingTables - 表还没建的实体；外键引用到它们的，报错里说先建表
  * @throws {@link AiaoRxColumnDriftError} 至少有一列缺着又不能自动补，或者多出来又会拒绝新增
  */
 export const assertEntityColumns = async (
   tables: readonly EntityTableColumns[],
-  statements: ColumnDriftStatements
+  statements: ColumnDriftStatements,
+  missingTables: readonly EntityType[]
 ): Promise<void> => {
   const isBlocked = ({ metadata, missing, extra }: EntityTableColumns) =>
     extra.length > 0 || missing.some(column => columnDriftReason(metadata, column) !== undefined);
   if (!tables.some(isBlocked)) return;
   const drifts: AiaoRxColumnDrift[] = [];
   for (const table of tables) {
-    if (table.missing.length > 0 || table.extra.length > 0) drifts.push(await describeDrift(table, statements));
+    if (table.missing.length > 0 || table.extra.length > 0) {
+      drifts.push(await describeDrift(table, statements, missingTables));
+    }
   }
   throw new AiaoRxColumnDriftError(drifts);
 };

@@ -3,7 +3,7 @@
  */
 import { PropertyType, transitionMetadata, type EntityMetadataOptions } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import { fillEncryptedDefaults } from '../../entity/encrypted-defaults.js';
+import { fillEncryptedDefaults, fillInsertDefaults } from '../../entity/encrypted-defaults.js';
 
 const metadata = transitionMetadata({
   name: 'EncDefaultsUnit',
@@ -56,5 +56,34 @@ describe('fillEncryptedDefaults', () => {
     expect(columns['secret']).toBeNull();
     expect(columns['renamed_col']).toBe(0);
     expect(columns['stampedAt']).toEqual(new Date('2026-01-02T03:04:05.000Z'));
+  });
+});
+
+describe('fillInsertDefaults', () => {
+  const withTimestamps = transitionMetadata({
+    name: 'InsertDefaultsUnit',
+    properties: [
+      { name: 'id', type: PropertyType.uuid, primary: true },
+      { name: 'secret', type: PropertyType.string, encrypted: true, default: 'secret-default' },
+      { name: 'seenAt', columnName: 'seen_at', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' },
+      { name: 'dueAt', type: PropertyType.date, nullable: true, default: new Date(0) },
+      { name: 'label', type: PropertyType.string, default: 'plain-default' }
+    ]
+  } as unknown as EntityMetadataOptions);
+
+  it('在加密列之外补上默认值是当前时刻的列，其余默认值不碰', () => {
+    const now = new Date('2026-01-02T03:04:05.000Z');
+    const columns: Record<string, unknown> = { id: 'row-1' };
+    fillInsertDefaults(withTimestamps, columns, now);
+    expect(columns).toEqual({ id: 'row-1', secret: 'secret-default', seen_at: now });
+  });
+
+  it('写明是空的、给了值的不动', () => {
+    const given = new Date('2020-01-01T00:00:00.000Z');
+    for (const value of [null, given]) {
+      const columns: Record<string, unknown> = { secret: 'x', seen_at: value };
+      fillInsertDefaults(withTimestamps, columns, new Date());
+      expect(columns).toEqual({ secret: 'x', seen_at: value });
+    }
   });
 });

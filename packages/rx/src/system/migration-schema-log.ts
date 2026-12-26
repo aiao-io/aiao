@@ -1,8 +1,10 @@
 import { AiaoRxError } from '../AiaoRxError.js';
+import { getEntityColumnName } from '../entity/entity-field.utils.js';
 import type { EntityType } from '../entity/entity.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
+import type { EntityPropertyMetadata } from '../entity/property-types.interface.js';
 import { getEntityMetadata } from '../rx-utils.js';
-import type { TransactionExecutor } from '../transaction/transaction-executor.interface.js';
+import type { MigrationColumn, TransactionExecutor } from '../transaction/transaction-executor.interface.js';
 import { declaredColumnNames, type EntityTableColumns } from './column-drift.js';
 import { AiaoRxMigration } from './migration.js';
 import { isSystemEntity } from './system-entities.js';
@@ -16,6 +18,10 @@ const runningMigrationName = async (executor: TransactionExecutor): Promise<stri
   });
   return record.name;
 };
+
+/** 数据库的原话里有没有点名这张表：PostgreSQL 的表名在引号里，SQLite 的前面带着命名空间。 */
+const namesTable = (message: string, tableName: string): boolean =>
+  message.includes(`"${tableName}"`) || message.split(/["'\s.:;,()]+/).some(word => word.endsWith(`$${tableName}`));
 
 /** 外键列里有值、对端却没有那一行。 */
 export interface DanglingReferences {
@@ -48,7 +54,10 @@ const foreignKeyRelation = (metadata: EntityMetadata, column: string) =>
 export class MigrationSchemaLog {
   readonly #registered: readonly EntityType[];
   readonly #added = new Map<EntityType, Set<string>>();
-  readonly #created = new Set<EntityType>();
+  /** 平台在迁移途中建的表，以及是哪条迁移建的 */
+  readonly #created = new Map<EntityType, string>();
+  /** 平台建的表里，迁移点过名的列 */
+  readonly #named = new Map<EntityType, Set<string>>();
   readonly #skipped: { readonly EntityType: EntityType; readonly column: string; readonly migration: string }[] = [];
 
   /**
@@ -110,10 +119,100 @@ export class MigrationSchemaLog {
   /**
    * 记下平台在迁移途中建出来的表。
    *
+   * @param executor - 迁移所在的事务，用来查是哪条迁移
    * @param EntityTypes - 刚建了表的实体
    */
-  tablesCreated(EntityTypes: readonly EntityType[]): void {
-    for (const EntityType of EntityTypes) this.#created.add(EntityType);
+  async tablesCreated(executor: TransactionExecutor, EntityTypes: readonly EntityType[]): Promise<void> {
+    const migration = await runningMigrationName(executor);
+    for (const EntityType of EntityTypes) this.#created.set(EntityType, migration);
+  }
+
+  /**
+   * `addColumn` 点名的列已经在了，它的回填是不是还没跑过。
+   *
+   * @param EntityType - 已注册的业务实体
+   * @param column - 迁移里的列定义
+   * @returns 表是这次升级里平台建的、这一列第一次被点名，就是 `true`
+   *
+   * @remarks
+   * 平台照实体现在的结构建表，后来才加的列一开始就在里面，可前面的迁移写进去的行没有这一列的值。
+   * 逐版升级的库在这里会补列、回填；跳过几版的也要回填，两条路的数据才一样。
+   *
+   * 字段后来换过类型的不算：旧迁移是按旧类型填的，填不进现在的列。
+   */
+  awaitsBackfill(EntityType: EntityType, column: MigrationColumn): boolean {
+    if (!this.#created.has(EntityType) || this.#added.get(EntityType)?.has(column.name)) return false;
+    const named = this.#named.get(EntityType) ?? new Set<string>();
+    if (named.has(column.name)) return false;
+    this.#named.set(EntityType, named.add(column.name));
+    return this.#declaredType(getEntityMetadata(EntityType), column.name) === column.type;
+  }
+
+  /**
+   * 确认要建的表，它的复合外键引用的列在对端都有了。
+   *
+   * @param executor - 迁移所在的事务，用来查是哪条迁移
+   * @param created - 马上要建表的实体
+   * @param tables - 已有的表
+   * @throws {@link AiaoRxError} 缺列：那一列由更晚的迁移补，或者要等全部迁移跑完才自动补
+   */
+  async assertReferencedColumns(
+    executor: TransactionExecutor,
+    created: readonly EntityMetadata[],
+    tables: readonly EntityTableColumns[]
+  ): Promise<void> {
+    const problems = created.flatMap(({ namespace, name, foreignKeys = [] }) =>
+      foreignKeys.flatMap(({ name: foreignKey, mappedNamespace, mappedEntity, mappedProperties }) => {
+        const target = tables.find(
+          ({ metadata }) => metadata.namespace === mappedNamespace && metadata.name === mappedEntity
+        );
+        const missing = mappedProperties
+          .map(field => target && getEntityColumnName(target.metadata, field))
+          .filter(column => column !== undefined && target?.missing.includes(column));
+        if (missing.length === 0) return [];
+        const targetName = `${mappedNamespace}/${mappedEntity}`;
+        return [
+          `${namespace}/${name} 的表：复合外键 ${foreignKey} 引用了 ${targetName} 的 ${missing.join('、')}，` +
+            `旧表里还没有。先用 addColumn 给 ${targetName} 补上，再建这张表。`
+        ];
+      })
+    );
+    if (problems.length === 0) return;
+    const migration = await runningMigrationName(executor);
+    throw new AiaoRxError(problems.map(problem => `迁移 ${migration} 建不了 ${problem}`).join('\n'));
+  }
+
+  /**
+   * 跑应用迁移；失败的原话里点名了平台途中建的表时，补上那张表是哪条迁移建的、怎么改。
+   *
+   * @param migrate - 执行应用迁移
+   * @throws {@link AiaoRxError} 失败与平台途中建的表有关；`cause` 是原来的错误。其余的原样抛出
+   *
+   * @remarks
+   * 平台照实体现在的结构建表。后来的版本给它改过名的话，跳过几版直接升级时改名那条迁移会撞上这张表，
+   * 而数据库只说名字重复，看不出是哪条迁移先建的。
+   */
+  async runMigrations(migrate: () => Promise<void>): Promise<void> {
+    try {
+      await migrate();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const items = [...this.#created]
+        .map(([EntityType, migration]) => ({ metadata: getEntityMetadata(EntityType), migration }))
+        .filter(({ metadata }) => namesTable(message, metadata.tableName))
+        .map(
+          ({ metadata: { namespace, name, tableName }, migration }) =>
+            `- 迁移 ${migration}：${namespace}/${name}（表 ${tableName}）`
+        );
+      if (items.length === 0) throw error;
+      throw new AiaoRxError(
+        `${message}\n这次升级里，平台在迁移途中按实体现在的结构建过这张表：\n${items.join('\n')}\n` +
+          `后来的版本改过这个实体的话，迁移会和它对不上。表改过名的，在上面这条迁移的开头先把旧表改成现在的名字` +
+          `（旧表还在才改）；字段改过名的，改名之前先看新列在不在，已经在的就把旧列的值搬过去，再删掉旧列；` +
+          `加过必填字段的，第一批数据改到 connect() 之后写。`,
+        { cause: error }
+      );
+    }
   }
 
   /**
@@ -147,17 +246,19 @@ export class MigrationSchemaLog {
    * 确认没有哪条迁移的 `addColumn` 是被表名晃过去的。
    *
    * @param existing - 迁移跑完之后已经有表的实体
-   * @throws {@link AiaoRxError} 补列时按现在的表名找不到表，后来的迁移才把旧表改成这个名字：这一列与它的回填都被跳过了
+   * @throws {@link AiaoRxError} 补列时按现在的表名找不到表，后来的迁移才把旧表改成这个名字，又没有再补这一列
    */
   assertNothingLost(existing: ReadonlySet<EntityType>): void {
-    const lost = this.#skipped.filter(({ EntityType }) => existing.has(EntityType) && !this.#created.has(EntityType));
+    const lost = this.#skipped
+      .filter(({ EntityType }) => existing.has(EntityType) && !this.#created.has(EntityType))
+      .filter(({ EntityType, column }) => !this.#added.get(EntityType)?.has(column));
     if (lost.length === 0) return;
     const items = lost.map(({ EntityType, column, migration }) => {
       const { namespace, name, tableName } = getEntityMetadata(EntityType);
       return `- 迁移 ${migration}：${namespace}/${name}.${column}，那时还没有表 ${tableName}`;
     });
     throw new AiaoRxError(
-      `有迁移的 addColumn 没找到表，后来的迁移才把表改成现在的名字，这些列和它们的回填都被跳过了，库停在升级之前：\n` +
+      `有迁移的 addColumn 没找到表，后来的迁移才把表改成现在的名字，这些列没有在那时补上，回填也跟着跳过了，库停在升级之前：\n` +
         `${items.join('\n')}\n` +
         `addColumn 与 tableRef 用的是实体现在的表名。在这几条迁移的开头先把旧表改成现在的名字（旧表还在才改），后来改名的那条迁移也加上同样的检查，再重新连接。`
     );
@@ -178,7 +279,15 @@ export class MigrationSchemaLog {
     });
     throw new AiaoRxError(
       `迁移补上的外键列里有找不到对端的值，外键建不上，库停在升级之前：\n${items.join('\n')}\n` +
-        `在迁移里先把被引用的行写好，或者把这些行的这一列改成空，再重新连接。`
+        `在迁移里先把被引用的行写好，或者把这些行的这一列改成空、把这些行删掉，再重新连接。`
     );
+  }
+
+  /** 一列在实体里声明的类型；外键列是对端主键的类型。 */
+  #declaredType(metadata: EntityMetadata, column: string): EntityPropertyMetadata['type'] | undefined {
+    const property = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column);
+    if (property) return property.type;
+    const target = this.referencedEntity(metadata, column);
+    return target && getEntityMetadata(target).propertyMap.get('id')?.type;
   }
 }

@@ -96,7 +96,7 @@ await db.connect('sqlite');
 - 实体声明了、表里没有，平台又[补不了](#补不了的列)的列；
 - 表里有、实体没声明，又非空且没有默认值的列。留着它，每次新增都会失败。
 
-错误一次列出全部实体与列，`drifts` 里每一列都带着可以直接放进迁移的语句。`missing` 里也会列出平台能自动补的列，它们没有 `reason`，不用管；有 `reason` 的才要写迁移。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
+错误一次列出全部实体与列，`drifts` 里每一列都带着可以放进迁移的语句，放进去之前先看[手写 `ALTER TABLE`](#手写-alter-table)里要注意的几件事。`missing` 里也会列出平台能自动补的列，它们没有 `reason`，不用管；有 `reason` 的才要写迁移。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
 
 **同一张表又缺列又多出列，可能是字段改了名。** 照抄语句会补一个空列、删掉旧列，旧值就没了。改名要用 `RENAME COLUMN`，见[在迁移里改名、删列](#在迁移里改名删列)。
 
@@ -156,14 +156,17 @@ try {
 
 - **列的定义写在迁移里，不看实体现在的样子。** 以后实体改了、删了这个字段，这条迁移照样能跑，跳过几版直接升级的用户也不会卡住。`name` 写数据库里的列名，枚举字段另写 `enum`，加密字段另写 `encrypted: true`。
 - **实体停用之后**，给它补列的旧迁移照样能跑，迁移里用到的实体类要留着。`ensureSchema` 只收还在用的实体，要把旧迁移里对它的 `ensureSchema` 和写入一起删掉。
-- **表改了名，要回头改旧迁移。** `addColumn` 和 `tableRef` 用的是实体现在的表名，从更早的版本直接升级时，旧迁移找不到改名之前的表，`connect()` 会报错并点名是哪条迁移、哪一列。在那条迁移的开头先把旧表改成现在的名字，再 `addColumn`；后来改名的那条也留着，两处都先查旧表还在不在，在才改。
+- **表改了名，要回头改旧迁移。** `addColumn`、`ensureSchema` 和 `tableRef` 用的都是实体现在的表名，从更早的版本直接升级时，旧迁移跑在改名之前，找不到旧表。在那条旧迁移的开头先把旧表改成现在的名字，后来改名的那条也留着。两处都写成「旧表还在才改」，不要写成「新表不在才改」，否则旧数据会留在没人读的旧表里。没有改旧迁移的，会遇到这几种情况：
+  - 用 `addColumn` 的，`connect()` 报错，点名是哪条迁移、哪一列。
+  - 用 `tableRef` 手写语句的，查不到表就跳过去了，**不会报错**，新字段是空的。
+  - 改名的是外键引用的表：`ensureSchema`（SQLite 系列上还有补外键列的 `addColumn`）会按新名字先建一张空表，后面的改名撞上它，`connect()` 报错并点名是哪条迁移先建的。
 - 这条迁移要和新字段在同一版发布。字段早一版就发出去了的，旧行已经自动补成空，`addColumn` 返回 `false`，改在[连接之后](#连接之后给新列回填)回填。
 - 补出来的列一律可空，旧行为空，不会替你填默认值；实体上声明的唯一索引和普通索引，等全部迁移跑完再建。
 - 这样回填的值会进变更日志，能同步到远端。它只记在库停着的那条分支上，用了分支的应用见[连接之后给新列回填](#连接之后给新列回填)。
-- 用[工作树插件](../plugins/rx-plugin-working-tree/README.md)的 `exportCommits()`、`importCommits()` 交换提交的应用，不要在迁移里回填：回填的值不属于任何提交，不会随提交带出去。改在[连接之后](#连接之后给新列回填)回填并提交。
+- 用[工作树插件](../plugins/rx-plugin-working-tree/README.md)的 `exportCommits()`、`importCommits()` 交换提交的应用，不要在迁移里回填：回填的值不属于任何提交，不会随提交带出去。改在[连接之后](#连接之后给新列回填)回填并提交。这种应用的新字段要可空，或者必填并带常量默认值。必填又没有默认值，或者默认值是当前时间的，全新的设备从头导入历史会失败；已经发布了的，把字段改成可空就能导入。
 - 迁移写下的内容不进撤销历史，用户撤销不到它。例外是升级前就开着的旧标签页，它还能撤销掉这些值，所以发版时让旧标签页先退出，见[发布顺序](#发布顺序)。
 
-新实体的表用 `executor.ensureSchema([X])` 建，它只建还没有的表，不给已有的表补列。新实体的第一批数据建议等[连接之后](#连接之后给新列回填)再写：表是按实体现在的结构建的，以后给它加了必填字段，从旧版本直接升上来的用户跑到这条迁移时会因为缺值而失败。
+新实体的表用 `executor.ensureSchema([X])` 建，它只建还没有的表，不给已有的表补列。新实体的第一批数据建议等[连接之后](#连接之后给新列回填)再写：表是按实体现在的结构建的，以后给它加了必填字段，从旧版本直接升上来的用户跑到这条迁移时会因为缺值而失败。以后加的是可空字段就没有关系：表里已经写过行的，那一版迁移里的 `addColumn` 照样返回 `true`，让你回填。
 
 ### 补不了的列
 
@@ -215,25 +218,36 @@ try {
 await executor.addColumn(Note, { name: 'folderId', type: PropertyType.uuid });
 ```
 
-外键约束、级联和一对一的唯一索引，按实体现在的关系建，和新建的库一样。引用的表还没有时，平台会先把它建出来。
+外键约束、级联和一对一的唯一索引，按实体现在的关系建，和新建的库一样。引用的表不用自己先建，全部迁移跑完时一定有。迁移里要往它写数据的，先调用 `executor.ensureSchema([Folder])`。
+
+PGlite 要等全部迁移跑完才建外键约束，在那之前删掉被引用的行不会级联，要自己先把引用它的行改空或者删掉。
 
 **全部迁移跑完时，这一列里的每个值都要在对端找得到。** 找不到就报错，写明哪个实体、哪一列、有几行，库停在升级之前。普通字段后来改成了关系的，要留意跳过几版直接升级的用户：旧迁移当时填的值也受这个检查，要在后来的迁移里把被引用的行写好，或者把找不到的改成空。
+
+**外键列改名时**，把当初补列的旧迁移改成直接用新列名，改名那条先查旧列还在不在，在才改。不这样做，跳过几版的用户的库里没有这条外键约束。
 
 属于复合外键的列，`addColumn` 只补列。旧库里没有这条外键约束，指向不存在的行也存得进去，要由应用自己检查。
 
 ### 手写 `ALTER TABLE`
 
-`AiaoRxColumnDriftError` 给的语句可以照抄。自己写的话，有两处容易漏：
+补列优先用 `addColumn`，下面这些它都会替你做。`AiaoRxColumnDriftError` 给的语句，每一句都可以照抄，但不论照抄还是自己写，都要注意：
 
-- **先查表和列在不在**，写法见[在迁移里改名、删列](#在迁移里改名删列)的示例。有的用户跳过了引入这个实体的那一版，库里还没有表；有的库是在已经带这一列的版本上新建的。
-- **默认值是当前时间的列，PGlite 上分两句写**：先加没有默认值的列，再设默认值。写成一句 `ADD COLUMN … DEFAULT now()`，全部旧行都会填上升级那一刻的时间。SQLite 系列只要前一句：它加列时不收这种默认值，平台会在新建时填。
+- **先查表和列在不在**，写法见[在迁移里改名、删列](#在迁移里改名删列)的示例。有的用户跳过了引入这个实体的那一版，库里还没有表；有的库是在已经带这一列的版本上新建的。不查的话，这些用户的库打不开，而你用自己的旧库测不出来。
+- **外键引用的是这一版新加的实体**，先调用 `executor.ensureSchema([Folder])` 把它的表建出来。报错里这样的列带着 `requiresTable`。
+- **改完表，先调用一次 `executor.ensureSchema([Note])`，再写这张表**。触发器按新结构重建之后，回填才进变更日志。
+- **PGlite 上改表之前先执行 `SET CONSTRAINTS ALL IMMEDIATE`，改完用 `SET CONSTRAINTS ALL DEFERRED` 还原**。前面的迁移写过外键时，不加这句改不了表。报错给的语句里已经带上了。
+- **默认值是当前时间的列，PGlite 上分两句写**：先加没有默认值的列，再设默认值。写成一句 `ADD COLUMN … DEFAULT now()`，全部旧行都会填上升级那一刻的时间。SQLite 系列只要前一句，它加列时不收这种默认值：用实体保存时平台会填，直接写 SQL 新增的行要自己写上这一列。
+- **唯一字段不要手写**。表后来又改过名的话，跳过几版的用户的库里会缺唯一索引，也不报错。把删掉的列再加回来也一样。
+
+PGlite 上加一个默认值是当前时间的列：
 
 ```typescript
+await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
 await executor.query(`ALTER TABLE ${table} ADD COLUMN "seenAt" timestamptz`);
 await executor.query(`ALTER TABLE ${table} ALTER COLUMN "seenAt" SET DEFAULT CURRENT_TIMESTAMP`);
+await executor.query('SET CONSTRAINTS ALL DEFERRED');
+await executor.ensureSchema([Note]);
 ```
-
-加完列再调用一次 `executor.ensureSchema([Note])`，触发器按新结构重建，然后才回填。
 
 ### 重建管不到的事
 
@@ -267,7 +281,7 @@ for (const { id, local } of await versionManager.listBranches()) {
 await versionManager.switchBranch(current.id);
 ```
 
-它会来回切分支，放在应用显示数据之前跑。中途关掉了，下次打开再跑一遍就行。没装历史插件的应用没有分支，也没有 `versionManager`，只要中间那段循环。
+它会来回切分支，放在应用显示数据之前跑。中途关掉了，下次打开再跑一遍就行。分支被[可写检出位](../plugins/rx-plugin-working-tree/README.md)占着时，`switchBranch()` 会抛 `WorktreeBranchHeldError`：可空字段到那个检出位里去填；必填字段先用 `checkouts.remove(id)` 关掉它，没提交的改动会留在分支上，填完再开。没装历史插件的应用没有分支，也没有 `versionManager`，只要中间那段循环。
 
 迁移里已经填成同一个值的，再存原值不算改动，不会进变更日志：先改成别的值保存，再改回来保存，同样每条分支各做一次。
 
@@ -297,7 +311,7 @@ SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`
   async up(executor) {
     const table = executor.tableRef(Note); // "app$note"
     const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
-    if (!rows.some(([name]) => name === 'title')) return; // 表还没有，或者已经删过
+    if (!rows.some(([name]) => name === 'title')) return; // 表还没有、已经删过，或者表后来改了名
     for (const event of ['insert', 'update', 'delete']) {
       await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
     }
@@ -317,12 +331,17 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
     await executor.query('SET CONSTRAINTS ALL IMMEDIATE'); // 前面的迁移写过这张表时，不加这句改不了表
     await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
     await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED'); // 还给后面的迁移：先写子行、再写父行仍然可以
   },
   async down() {}
 }
 ```
 
 直接改列名时，把 `DROP COLUMN` 那一句换成 `RENAME COLUMN "title" TO "heading"`，其余一样。PGlite 的改名不支持 `IF EXISTS`，要像 SQLite 那段一样先查列在不在。
+
+**改名之前，新列也要查。** 表是这次升级里 `ensureSchema` 刚建的话，新列一开始就在，改名会重名，`connect()` 报错。两列都在时，先把旧列的值写进新列，再删触发器、删旧列。
+
+**换字段的类型**，先把旧列改名让开，用 `addColumn` 补一个同名的新列，写入换算后的值，最后删掉旧列。直接在原来的列上换算的，变更日志里留下的还是旧类型的值，用了分支的应用切走再切回来，值会变。
 
 **列上有索引时**，两种写法都要多做一步：
 

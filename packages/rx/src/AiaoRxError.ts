@@ -626,10 +626,19 @@ export interface AiaoRxColumnDriftColumn {
    */
   readonly reason?: AiaoRxColumnDriftReason;
   /**
-   * 本后端可以直接放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
-   * 缺主键列、或者多出来的列删不掉时没有语句
+   * 本后端可以放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
+   * 缺主键列、或者多出来的列删不掉时没有语句。
+   *
+   * 语句只对得上报错的这个库。别的用户的库里表可能还没建，列可能早就在（或早就没了），所以执行之前先查；
+   * 执行之后先调用 `executor.ensureSchema([实体])`，再写这张表，写入才进变更日志。
+   * 补列用 `executor.addColumn()` 更省事，这两件事它都会做
    */
   readonly statements: readonly string[];
+  /**
+   * 缺的是外键列、引用的实体又是这一版才加的：它的 `命名空间/名字`。它的表这时还没建，
+   * 执行语句之前先对它调用 `executor.ensureSchema()`
+   */
+  readonly requiresTable?: string;
   /**
    * 多出来的列删不掉时，数据库报的原因。SQLite 删不掉表级约束、应用自己的触发器或视图用到的列：
    * 点名了触发器或视图的，先删掉它；约束用到的只能把字段声明回来，或者重建整张表
@@ -665,10 +674,17 @@ const COLUMN_DRIFT_REASONS: Readonly<Record<AiaoRxColumnDriftReason, string>> = 
     'set columnName back to the existing column, or declare a new entity'
 };
 
-const describeMissingColumn = ({ column, reason, statements }: AiaoRxColumnDriftColumn): readonly string[] =>
-  reason === undefined ?
-    [`missing column "${column}" (added automatically once the others are resolved)`]
-  : [`missing column "${column}" (${COLUMN_DRIFT_REASONS[reason]})`, ...statements];
+const describeMissingColumn = (missing: AiaoRxColumnDriftColumn): readonly string[] => {
+  const { column, reason, requiresTable, statements } = missing;
+  if (reason === undefined) return [`missing column "${column}" (added automatically once the others are resolved)`];
+  const problem = `missing column "${column}" (${COLUMN_DRIFT_REASONS[reason]})`;
+  if (requiresTable === undefined) return [problem, ...statements];
+  const target = requiresTable.slice(requiresTable.lastIndexOf('/') + 1);
+  return [
+    `${problem}; ${requiresTable} has no table yet, so call executor.ensureSchema([${target}]) before the statements`,
+    ...statements
+  ];
+};
 
 const describeUndeclaredColumn = ({ column, blockedBy, statements }: AiaoRxColumnDriftColumn): readonly string[] => {
   const problem = `undeclared column "${column}" is NOT NULL without a default`;
@@ -726,7 +742,11 @@ export class AiaoRxColumnDriftError extends AiaoRxError {
     super(
       `Existing tables do not match their entities, and the database was left as it was before this upgrade.\n` +
         `${drifts.map(describeColumnDrift).join('\n')}\n` +
-        `Put the statements in a migration, backfill the added columns there if needed, then connect again.`
+        `Fix them in a migration, then connect again. For missing columns prefer executor.addColumn(). ` +
+        `To run the statements instead, first check that the table exists and the column is still missing (or still ` +
+        `there): databases that skipped a version, or were created by a newer one, differ from this one. After the ` +
+        `statements, call executor.ensureSchema([Entity]) before writing to the table, or the writes, backfills ` +
+        `included, are not recorded for sync and branches.`
     );
     this.name = 'AiaoRxColumnDriftError';
     Object.setPrototypeOf(this, AiaoRxColumnDriftError.prototype);

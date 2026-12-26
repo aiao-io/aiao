@@ -6,6 +6,7 @@ import { AiaoRxColumnDriftError } from '../../AiaoRxError.js';
 import { EntityBase } from '../../entity/entity-base.js';
 import type { EntityMetadataOptions } from '../../entity/entity-options.interface.js';
 import { Entity } from '../../entity/entity.decorator.js';
+import type { EntityType } from '../../entity/entity.interface.js';
 import { PropertyType, RelationKind } from '../../entity/metadata-options.interface.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import {
@@ -90,13 +91,13 @@ describe('列比对（US-045）', () => {
   });
 
   it('都对得上，或者缺的列都能自动补时不抛', async () => {
-    await assertEntityColumns([{ metadata: note, missing: [], extra: [] }], statements);
-    await assertEntityColumns([{ metadata: note, missing: ['due_at', 'folder_id'], extra: [] }], statements);
+    await assertEntityColumns([{ metadata: note, missing: [], extra: [] }], statements, []);
+    await assertEntityColumns([{ metadata: note, missing: ['due_at', 'folder_id'], extra: [] }], statements, []);
   });
 
   it('删不掉的列没有语句，报错里说清楚怎么办', async () => {
     await expect(
-      assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements)
+      assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements, [])
     ).rejects.toThrow(
       'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it ' +
         '(error in table drift$folder): drop the trigger or view it names first; if a table constraint uses the ' +
@@ -105,7 +106,7 @@ describe('列比对（US-045）', () => {
   });
 
   it('缺主键列：多半是改了名，不给会丢掉全部行标识的语句', async () => {
-    const check = assertEntityColumns([{ metadata: folder, missing: ['id'], extra: [] }], statements);
+    const check = assertEntityColumns([{ metadata: folder, missing: ['id'], extra: [] }], statements, []);
     await expect(check).rejects.toThrow('set columnName back to the existing column, or declare a new entity');
     await expect(check).rejects.not.toThrow('ADD id');
     await expect(check).rejects.toMatchObject({
@@ -113,13 +114,41 @@ describe('列比对（US-045）', () => {
     });
   });
 
+  it('缺的外键列引用的实体还没有表：报错里说先建它的表', async () => {
+    @Entity({
+      name: 'DriftFiled',
+      namespace: 'drift',
+      relations: [{ name: 'folder', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'DriftFolder', mappedProperty: 'id' }]
+    })
+    class DriftFiled extends EntityBase {}
+    const filed = getEntityMetadata(DriftFiled);
+    const check = (missingTables: EntityType[]) =>
+      assertEntityColumns([{ metadata: filed, missing: ['folderId'], extra: [] }], statements, missingTables);
+
+    await expect(check([DriftNote, DriftFolder])).rejects.toMatchObject({
+      drifts: [{ missing: [{ column: 'folderId', reason: 'required', requiresTable: 'drift/DriftFolder' }] }]
+    });
+    await expect(check([DriftFolder])).rejects.toThrow(
+      'missing column "folderId" (required, without a constant default); drift/DriftFolder has no table yet, ' +
+        'so call executor.ensureSchema([DriftFolder]) before the statements\n    ADD folderId'
+    );
+    await expect(check([DriftNote])).rejects.not.toThrow('has no table yet');
+  });
+
+  it('报错末尾说清楚：补列优先用 addColumn，用语句要先查、跑完先调 ensureSchema', async () => {
+    const check = assertEntityColumns([{ metadata: folder, missing: ['label'], extra: [] }], statements, []);
+    await expect(check).rejects.toThrow('For missing columns prefer executor.addColumn().');
+    await expect(check).rejects.toThrow('first check that the table exists and the column is still missing');
+    await expect(check).rejects.toThrow('call executor.ensureSchema([Entity]) before writing to the table');
+  });
+
   it('同一张表又缺列又多列：提醒可能是改名', async () => {
     const hint = 'if a field was renamed, use ALTER TABLE … RENAME COLUMN "old" TO "new" instead';
     await expect(
-      assertEntityColumns([{ metadata: folder, missing: ['label'], extra: ['name'] }], statements)
+      assertEntityColumns([{ metadata: folder, missing: ['label'], extra: ['name'] }], statements, [])
     ).rejects.toThrow(hint);
     await expect(
-      assertEntityColumns([{ metadata: folder, missing: [], extra: ['name'] }], statements)
+      assertEntityColumns([{ metadata: folder, missing: [], extra: ['name'] }], statements, [])
     ).rejects.not.toThrow(hint);
   });
 
@@ -131,7 +160,8 @@ describe('列比对（US-045）', () => {
           { metadata: getEntityMetadata(DriftTask), missing: ['done'], extra: [] },
           { metadata: folder, missing: [], extra: ['legacy'] }
         ],
-        statements
+        statements,
+        []
       );
 
     await expect(check()).rejects.toThrow(AiaoRxColumnDriftError);

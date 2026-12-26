@@ -94,7 +94,7 @@ When an existing database is opened, the columns of every business table are com
 - The entity declares a column that the table does not have, and the platform [cannot add it](#columns-that-cannot-be-added-automatically).
 - The table has a column that the entity does not declare, and that column is NOT NULL without a default. Every insert would fail because of it.
 
-The error lists every entity and column at once, and each column in `drifts` carries statements you can put straight into a migration. `missing` also lists the columns that the platform can add by itself. Those have no `reason` and need nothing from you; write a migration only for the ones that have a `reason`. By the time it is thrown, everything the migrations wrote has been rolled back and the old data is untouched. Add the migration and connect again. Only the presence of a column is compared, not its type or nullability.
+The error lists every entity and column at once, and each column in `drifts` carries statements you can put into a migration. Before you use them, read the points under [Writing `ALTER TABLE` by hand](#writing-alter-table-by-hand). `missing` also lists the columns that the platform can add by itself. Those have no `reason` and need nothing from you; write a migration only for the ones that have a `reason`. By the time it is thrown, everything the migrations wrote has been rolled back and the old data is untouched. Add the migration and connect again. Only the presence of a column is compared, not its type or nullability.
 
 **If a table is both missing a column and has an extra one, a field may have been renamed.** Running the statements as they are adds an empty column and drops the old one, and the old values are gone. Use `RENAME COLUMN` for a rename, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
 
@@ -154,14 +154,17 @@ Columns are added automatically after the migrations. To backfill a new field, a
 
 - **The column is defined in the migration, not taken from the entity as it is now.** If a later version changes or removes the field, this migration still runs, so users who skip versions are not blocked. `name` is the column name in the database. For an enum field also pass `enum`, and for an encrypted field `encrypted: true`.
 - **After an entity is retired**, old migrations that add columns to it still run; keep the entity class that they use. `ensureSchema` only accepts entities that are still in use, so remove the `ensureSchema` call for that entity from the old migration, together with what it writes to it.
-- **If you rename a table, go back and change the old migrations.** `addColumn` and `tableRef` use the table name that the entity has now. When a user upgrades directly from an older version, an old migration does not find the table under its previous name, and `connect()` fails with an error that names the migration and the column. At the start of that migration, rename the old table to its current name, then call `addColumn`. Keep the later migration that renames the table, and in both places rename it only if the old table is still there.
+- **If you rename a table, go back and change the old migrations.** `addColumn`, `ensureSchema`, and `tableRef` all use the table name that the entity has now. When a user upgrades directly from an older version, an old migration runs before the rename and does not find the old table. At the start of that old migration, rename the old table to its current name, and keep the later migration that renames it. In both places, rename the table only if the old one is still there. Do not write it as "if the new one is missing": the old rows would stay in the old table, which nothing reads. If you do not change the old migration, this is what happens:
+  - With `addColumn`, `connect()` fails with an error that names the migration and the column.
+  - With hand-written statements that use `tableRef`, the check finds no table and the migration skips its work. **No error is reported**, and the new field is empty.
+  - If the renamed table is one that a foreign key references, `ensureSchema` (and, on the SQLite family, `addColumn` for a foreign key column) creates an empty table under the new name first. The later rename collides with it, and `connect()` fails with an error that names the migration that created the table.
 - Release this migration in the same version as the new field. If the field was released earlier, existing rows already have an empty column and `addColumn` returns `false`; backfill [after connecting](#backfilling-a-new-column-after-connecting) instead.
 - The added column always allows NULL, and existing rows are empty: no default is filled in for you. The unique and plain indexes declared on the entity are created after all migrations have run.
 - Values backfilled this way go into the change log and sync to the remote. They are recorded only on the branch the database is on; if the application uses branches, see [Backfilling a new column after connecting](#backfilling-a-new-column-after-connecting).
-- If the application exchanges commits with `exportCommits()` and `importCommits()` from the [working tree plugin](../plugins/rx-plugin-working-tree/README.md), do not backfill in a migration: the values belong to no commit and are not carried along with one. Backfill and commit [after connecting](#backfilling-a-new-column-after-connecting) instead.
+- If the application exchanges commits with `exportCommits()` and `importCommits()` from the [working tree plugin](../plugins/rx-plugin-working-tree/README.md), do not backfill in a migration: the values belong to no commit and are not carried along with one. Backfill and commit [after connecting](#backfilling-a-new-column-after-connecting) instead. In such an application, make a new field nullable, or required with a constant default. If it is required without a default, or defaults to the current time, a brand-new device fails to import the history from the start. If you have already released it that way, making the field nullable fixes the import.
 - What a migration writes does not go into the undo history, so users cannot undo it. The exception is an old tab that was already open before the upgrade: it can still undo these values. Make old tabs exit first when you release; see [Release order](#release-order).
 
-Create the table of a new entity with `executor.ensureSchema([X])`. It only creates tables that do not exist yet and adds no columns to existing ones. Write the first rows of a new entity [after connecting](#backfilling-a-new-column-after-connecting) if you can. The table is created from the entity as it is now, so if you later add a required field, users who upgrade directly from an old version would run this migration without a value for that field, and it would fail.
+Create the table of a new entity with `executor.ensureSchema([X])`. It only creates tables that do not exist yet and adds no columns to existing ones. Write the first rows of a new entity [after connecting](#backfilling-a-new-column-after-connecting) if you can. The table is created from the entity as it is now, so if you later add a required field, users who upgrade directly from an old version would run this migration without a value for that field, and it would fail. A nullable field added later is not a problem: if the table already has rows, `addColumn` in that later migration still returns `true`, so your backfill runs.
 
 ### Columns that cannot be added automatically
 
@@ -213,25 +216,36 @@ Add the foreign key column of a relation with `addColumn` too. For `type`, pass 
 await executor.addColumn(Note, { name: 'folderId', type: PropertyType.uuid });
 ```
 
-The foreign key constraint, its cascades, and the unique index of a one-to-one relation follow the relation as the entity declares it now, the same as in a new database. If the referenced table does not exist yet, the platform creates it first.
+The foreign key constraint, its cascades, and the unique index of a one-to-one relation follow the relation as the entity declares it now, the same as in a new database. You do not have to create the referenced table first: it is there by the time all migrations have run. If a migration needs to write to it, call `executor.ensureSchema([Folder])` first.
+
+PGlite creates the foreign key constraint only after all migrations have run. Until then, deleting a referenced row does not cascade, so clear or delete the rows that reference it yourself first.
 
 **When all migrations have run, every value in this column must exist on the other side.** If one does not, `connect()` fails with an error that names the entity, the column, and the number of rows, and the database stays as it was before the upgrade. If a plain field later became a relation, think of users who skip versions: the values that the old migration filled in are checked too. In a later migration, create the referenced rows, or set the values that have no match to NULL.
+
+**If you rename a foreign key column**, change the old migration that adds it to use the new column name, and let the migration that renames it check that the old column is still there. Otherwise, databases of users who skip versions do not get this foreign key constraint.
 
 For a column that belongs to a composite foreign key, `addColumn` adds only the column. Existing databases do not get the foreign key constraint and accept references to rows that do not exist, so check them in the application.
 
 ### Writing `ALTER TABLE` by hand
 
-You can use the statements in `AiaoRxColumnDriftError` as they are. If you write your own, two things are easy to miss:
+To add a column, prefer `addColumn`: it takes care of everything below. Each statement in `AiaoRxColumnDriftError` can be used as it is, but whether you copy them or write your own, keep these points in mind:
 
-- **Check whether the table and the column are there first**, as the examples in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration) do. Some users skipped the version that introduced this entity, so their database has no table yet, and some databases were created on a version that already has the column.
-- **On PGlite, a column whose default is the current time takes two statements**: add the column without a default, then set the default. A single `ADD COLUMN … DEFAULT now()` fills every existing row with the time of the upgrade. The SQLite family needs only the first statement: it does not accept this default when adding a column, and the platform fills it in when a row is created.
+- **Check whether the table and the column are there first**, as the examples in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration) do. Some users skipped the version that introduced this entity, so their database has no table yet, and some databases were created on a version that already has the column. Without the check, those databases fail to open, and testing with your own old database does not show it.
+- **If the foreign key references an entity that is new in this version**, call `executor.ensureSchema([Folder])` first to create its table. In the error, such a column carries `requiresTable`.
+- **After changing the table, call `executor.ensureSchema([Note])` before you write to it.** A backfill goes into the change log only after the triggers have been rebuilt for the new structure.
+- **On PGlite, run `SET CONSTRAINTS ALL IMMEDIATE` before you change a table, and `SET CONSTRAINTS ALL DEFERRED` afterwards to restore it.** Without it, the table cannot be changed if an earlier migration wrote a foreign key. The statements in the error already include both.
+- **On PGlite, a column whose default is the current time takes two statements**: add the column without a default, then set the default. A single `ADD COLUMN … DEFAULT now()` fills every existing row with the time of the upgrade. The SQLite family needs only the first statement, because it does not accept this default when adding a column. The platform fills it in when you save an entity; rows inserted with raw SQL have to set the column themselves.
+- **Do not add unique fields by hand.** If the table is renamed later, databases of users who skip versions end up without the unique index, and no error is reported. The same goes for adding back a column that was dropped.
+
+On PGlite, to add a column whose default is the current time:
 
 ```typescript
+await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
 await executor.query(`ALTER TABLE ${table} ADD COLUMN "seenAt" timestamptz`);
 await executor.query(`ALTER TABLE ${table} ALTER COLUMN "seenAt" SET DEFAULT CURRENT_TIMESTAMP`);
+await executor.query('SET CONSTRAINTS ALL DEFERRED');
+await executor.ensureSchema([Note]);
 ```
-
-After adding the column, call `executor.ensureSchema([Note])` to rebuild the triggers for the new structure, and only then backfill.
 
 ### What the rebuild does not cover
 
@@ -265,7 +279,7 @@ for (const { id, local } of await versionManager.listBranches()) {
 await versionManager.switchBranch(current.id);
 ```
 
-This switches between branches, so run it before the application shows any data. If it is interrupted, run it again the next time the database is opened. An application without the history plugin has no branches and no `versionManager`; it only needs the inner part of the loop.
+This switches between branches, so run it before the application shows any data. If it is interrupted, run it again the next time the database is opened. If a [writable checkout](../plugins/rx-plugin-working-tree/README.md) holds a branch, `switchBranch()` throws `WorktreeBranchHeldError`. For a nullable field, backfill inside that checkout. For a required field, close the checkout with `checkouts.remove(id)` first (uncommitted changes stay on the branch), backfill, then open it again. An application without the history plugin has no branches and no `versionManager`; it only needs the inner part of the loop.
 
 If the migration already filled in the same value, saving that value again does not count as a change and does not go into the change log. Set a different value and save, then set it back and save, again once on every branch.
 
@@ -295,7 +309,7 @@ The SQLite family has three triggers per table, named `<physical table>_insert`,
   async up(executor) {
     const table = executor.tableRef(Note); // "app$note"
     const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
-    if (!rows.some(([name]) => name === 'title')) return; // the table does not exist yet, or the column is already gone
+    if (!rows.some(([name]) => name === 'title')) return; // no table yet, the column is already gone, or the table was renamed later
     for (const event of ['insert', 'update', 'delete']) {
       await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
     }
@@ -315,12 +329,17 @@ PGlite has one per table, named `<table>_change_trigger`:
     await executor.query('SET CONSTRAINTS ALL IMMEDIATE'); // needed if an earlier migration wrote to this table
     await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
     await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED'); // later migrations can again write a child row before its parent
   },
   async down() {}
 }
 ```
 
 To rename the column in place, replace the `DROP COLUMN` statement with `RENAME COLUMN "title" TO "heading"` and leave the rest as it is. PGlite has no `IF EXISTS` for renaming a column, so check whether the column is there first, as the SQLite example does.
+
+**Before a rename, check for the new column too.** If `ensureSchema` created the table during this same upgrade, the new column is there from the start, the rename hits a duplicate name, and `connect()` fails. If both columns are there, copy the old values into the new column, then drop the triggers and the old column.
+
+**To change the type of a field**, rename the old column out of the way, add a new column with the same name using `addColumn`, write the converted values, and drop the old column last. If you convert the values in the original column, the change log keeps the values of the old type, and in an application with branches the values change after you switch away and back.
 
 **If the column has an index**, both need one more step:
 

@@ -23,6 +23,7 @@ tags: [core, schema, migration, sqlite, pglite]
 2. **旧库里多出来、非空又没有默认值的列，连接时一并报错。** 字段从实体上删掉后，每次新增都会违反这一列的非空约束。这一条按故事建议实现，负责人未单独确认。
 3. **迁移里补列用 `addColumn(实体, 列定义)`，`ensureSchema` 只建还没有的表。** 列的定义写在迁移里，不查实体现在的样子。原先的做法是 `ensureSchema` 按最新的实体补列，跳过几版直接升级的用户会打不开：旧迁移跑的时候，后来那一版才加的必填字段也被当成缺列报错。协调会话于 2026-12-25 选定，负责人未单独确认。
 4. **`addColumn` 也能补外键列；默认值是当前时间的列，旧行留空。** 早先的版本在 `addColumn` 遇到外键列时报错，可是普通字段后来改成关系时，从更早版本直接升级的用户会卡在那条已经发布的旧迁移上。当前时间的默认值，PGlite 用「先加列、再设默认值」补上，SQLite 系列由平台写入时填。协调会话于 2026-12-26 同意，负责人未单独确认。
+5. **PGlite 新增记录时，默认值是当前时间的字段没给值，也由平台填。** 早先只靠表上的默认值。可是旧库的这一列可能是以前补的、没有默认值，或者默认值还是上一版的常量，结果是必填的报非空，可空的存成空或旧常量。改成写入时填之后与 SQLite 系列一致，时间取自客户端；写明是空的、重放旧记录的不受影响。协调会话于 2026-12-26 同意，负责人未单独确认。
 
 ## 现状
 
@@ -60,8 +61,10 @@ tags: [core, schema, migration, sqlite, pglite]
 
 - 适配器提供 `upgradeEntityTables(EntityTypes, migrate)`，核心把「执行应用迁移」交给它在事务里先跑。基类有默认实现，按原来的顺序分步做，不补列；继承基类的自定义适配器不改也能用，只是在它上面调 `addColumn`、`ensureSchema` 会报不支持；不继承基类的要自己实现它，缺了 `connect()` 当场报出方法名。
 - `addColumn` 与 `ensureSchema` 只在迁移的执行器 `MigrationExecutor` 上，普通事务的 `TransactionExecutor` 没有它们：普通事务里不该改表结构。
-- `addColumn` 补出来的列一律可空，旧行为空；表还没建或已有这一列时返回 `false`，什么都不做。
-- 实体现在声明成外键的列，`addColumn` 按现在的关系补。SQLite 不能给已有的列加外键，所以补列时就带上，对端的表还没建的先建；PGlite 先补列，外键约束与唯一索引等迁移跑完再建。约束建上之前先查一遍，有找不到对端的值就报错，写明实体、列与行数。复合外键仍只补列。
+- `addColumn` 补出来的列一律可空，旧行为空；表还没建或已有这一列时返回 `false`，什么都不做。例外：表是这次升级里平台照最新的实体建的，后来才加的列一开始就在，而前面的迁移已经往里写过行。这时第一次点名这一列返回 `true`，回填照常跑；字段后来换过类型的除外。
+- `ensureSchema` 照最新的实体建表。新表的复合外键引用着旧表还没有的列时，报错点名迁移、外键与列，要先用 `addColumn` 补上。
+- 迁移失败，而数据库的原话点名了平台在这次升级里建的表时，报错补上是哪条迁移建的、怎么改。常见的是表后来改过名，新名字的空表已经先建出来了。
+- 实体现在声明成外键的列，`addColumn` 按现在的关系补。SQLite 不能给已有的列加外键，所以补列时就带上，对端的表还没建的先建；PGlite 先补列，外键约束与唯一索引等迁移跑完再建。约束建上之前先查一遍，有找不到对端的值就报错，写明实体、列与行数。PGlite 上迁移写明的类型与对端主键不同的，建约束之前换成主键的类型，换不了就点名报错。复合外键仍只补列。
 - `addColumn` 按实体现在的表名找表。表后来改过名、旧迁移因此跳过了补列的，升级报错并点名那条迁移与那一列。实体停用后，给它补列的旧迁移照跑。
 - 迁移途中重建的变更触发器，对还没换成新类型的旧数据照原样记，不因为它不是合法的 JSON 而让迁移失败。
 - 迁移运行时，变更触发器只写「声明了、表里也有」的列：0.0.29 及更早的库会先升级系统表、重建触发器，这时新加的列还没有。
@@ -92,6 +95,8 @@ tags: [core, schema, migration, sqlite, pglite]
 | 同时声明了新的 CHECK 或条件唯一、排他 | 列照补；约束仍按 US-030 报漂移，由迁移处理，整个事务回滚       |
 
 可空字段的默认值是函数、二进制、当前时间，或者字段加密时，旧行为空。重放加字段之前写下的新增记录（切分支、恢复删掉的行、挂上可写检出位、拉取）时，函数、当前时间与加密默认值同样留空，不另外生成一个值；必填字段照旧补默认值，当前时间取重放的时刻。
+
+报错里补列优先建议用 `addColumn`；给的语句放进迁移之前要先查表和列在不在，跑完先调 `ensureSchema` 再写数据。外键引用的实体还没有表的，`requiresTable` 写明是哪个。PGlite 的语句前后带着 `SET CONSTRAINTS`，前面的迁移写过外键时也改得了表。
 
 报错里删列的语句先删触发器与用到这一列的索引。实体仍用同一个名字声明着的索引，删完列按现在的定义建回来。SQLite 删不掉建表时带着取值检查的列（表级 `CHECK` 引用着它），也删不掉应用自己的触发器、视图用着的列，这时没有语句，报错带上数据库的原话和改法。缺的是主键列时也不给语句：多半是改了列名，补空列、删旧列会丢掉每一行的标识。
 
@@ -152,12 +157,12 @@ A 可以单独发布：它不改用户的库，只把「保存时才失败」提
 
 验收证据，都在 SQLite 与 PGlite 上跑同一组：
 
-- AC#1、#3、#9、#13，以及唯一索引用到的新列、删列与改名的语句：[`entity-columns-upgrade.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-upgrade.spec.ts)
+- AC#1、#3、#9、#13，以及唯一索引用到的新列、删列与改名的语句、照报错给的语句改完能打开：[`entity-columns-upgrade.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-upgrade.spec.ts)
 - AC#2：[`migration-docs.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/migration-docs.spec.ts)，直接执行中英两份文档里的示例代码
-- AC#4～#8、#10、#11，以及补过列的库再用上一版打开：[`entity-columns-added.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-added.spec.ts)
+- AC#4～#8、#10、#11，以及补过列的库再用上一版打开、已有的字段改成默认当前时间：[`entity-columns-added.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-added.spec.ts)
 - AC#9 自动补列之后约束检查失败、AC#7 跳过几版直接升级的三种情形：也在 [`entity-columns-added.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-added.spec.ts)
 - AC#12，以及补列之后的变更日志、推送与切换分支：[`change-triggers-after-migration.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/change-triggers-after-migration.spec.ts)
-- 跳过几版直接升级，与逐版升级对照：普通字段改成关系、文本换成数组、停用实体、表改名、唯一字段改名、复合外键引用的索引：[`entity-columns-skip-version.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-skip-version.spec.ts)
+- 跳过几版直接升级，与逐版升级对照：普通字段改成关系、文本换成数组、停用实体、表改名、唯一字段改名、外键引用的表改名、新实体写过行之后又加字段、复合外键引用的索引与列：[`entity-columns-skip-version.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-skip-version.spec.ts)
 - AC#12 重放旧的新增记录，新字段与补列时一致：[`entity-columns-replay.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/entity-columns-replay.spec.ts)
 - 升级一开始就拿写锁：[`upgrade-write-lock.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/upgrade-write-lock.spec.ts)
 - 浏览器里的 sqlite-wasm：[`existing-db-new-entity.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/existing-db-new-entity.spec.ts)
@@ -165,7 +170,7 @@ A 可以单独发布：它不改用户的库，只把「保存时才失败」提
 ## 实现文件
 
 - `packages/rx/` — 引导顺序、`addColumn`、`ensureSchema`、`AiaoRxColumnDriftError`
-- `packages/rx-adapter-sqlite-core/`、`packages/rx-adapter-pglite/` — 读取现有列、生成加列 SQL、重放新增记录
+- `packages/rx-adapter-sqlite-core/`、`packages/rx-adapter-pglite/` — 读取现有列、生成加列 SQL、重放新增记录；PGlite 新增时填当前时间
 - `packages/rx-plugin-working-tree/src/working-tree/import-precondition.ts` — 导入提交时按同一口径核对没给值的字段
 - `website/docs/migration/schema.md`
 

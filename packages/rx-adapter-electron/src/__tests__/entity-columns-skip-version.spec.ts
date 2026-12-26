@@ -102,9 +102,36 @@ class Folder extends EntityBase {}
 })
 class NoteInFolder extends EntityBase {}
 
+/** `folderId` 起初是文本 */
+@Entity({ ...NOTE, properties: [TITLE, { name: 'folderId', type: PropertyType.string, nullable: true }] })
+class NoteWithTextFolderId extends EntityBase {}
+
+/** 同一个实体，表改名成 `directory` */
+@Entity({ name: 'Folder', namespace: 'app', tableName: 'directory', properties: [TITLE] })
+class FolderInDirectory extends EntityBase {}
+
+const TAG = { name: 'Tag', namespace: 'app', tableName: 'tag' } as const;
+
+@Entity({ ...TAG, properties: [TITLE] })
+class Tag extends EntityBase {}
+
+@Entity({ ...TAG, properties: [TITLE, { ...SLUG, nullable: true }] })
+class TagWithSlug extends EntityBase {}
+
+@Entity({ ...TAG, properties: [TITLE, { name: 'handle', type: PropertyType.string, nullable: true }] })
+class TagWithHandle extends EntityBase {}
+
 /** 停用 `Note` 之后剩下的实体 */
 @Entity({ name: 'Task', namespace: 'app', tableName: 'task', properties: [TITLE] })
 class Task extends EntityBase {}
+
+@Entity({
+  name: 'Attachment',
+  namespace: 'app',
+  tableName: 'attachment',
+  properties: [{ name: 'noteId', type: PropertyType.uuid }]
+})
+class AttachmentV1 extends EntityBase {}
 
 type SpaceField = 'spaceId' | 'workspaceId';
 
@@ -243,6 +270,26 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       );
     const renameTable: Up = executor =>
       executor.query(`ALTER TABLE ${tableOf('note')} RENAME TO ${isSqlite ? '"app$memo"' : '"memo"'}`);
+    const hasTable = async (executor: MigrationExecutor, tableName: string): Promise<boolean> => {
+      const { rows } = await executor.query(
+        isSqlite ?
+          `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app$${tableName}'`
+        : `SELECT 1 FROM pg_tables WHERE schemaname = 'app' AND tablename = '${tableName}'`
+      );
+      return rows.length > 0;
+    };
+    const hasColumn = async (executor: MigrationExecutor, tableName: string, column: string): Promise<boolean> => {
+      const { rows } = await executor.query(
+        isSqlite ?
+          `SELECT 1 FROM pragma_table_info('app$${tableName}') WHERE name = '${column}'`
+        : `SELECT 1 FROM information_schema.columns WHERE table_schema = 'app' AND table_name = '${tableName}' AND column_name = '${column}'`
+      );
+      return rows.length > 0;
+    };
+    const create = (executor: MigrationExecutor, EntityType: EntityType, values: Row) =>
+      executor
+        .getRepository(EntityType)
+        .create(Object.assign(new (EntityType as new () => EntityBase & Row)(), values));
 
     afterEach(closeAll);
 
@@ -360,12 +407,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
     /** 旧表还在才改名：先跑到的那条迁移改，后一条不再改 */
     const renameTableOnce: Up = async (executor, entities) => {
-      const { rows } = await executor.query(
-        isSqlite ?
-          `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app$note'`
-        : `SELECT 1 FROM pg_tables WHERE schemaname = 'app' AND tablename = 'note'`
-      );
-      if (rows.length > 0) await renameTable(executor, entities);
+      if (await hasTable(executor, 'note')) await renameTable(executor, entities);
     };
     /** 发布第三版时改写的第二条迁移：先改名，再补列、回填 */
     const renameThenBackfill: Up = async (executor, entities) => {
@@ -390,6 +432,175 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(await rows()).toMatchObject([{ title: '旧笔记', level: 'normal' }]);
         await closeAll();
       }
+    });
+
+    it('表后来改了名，改名的迁移自己又补了一遍列：没有东西被跳过，直接跳过去也打得开', async () => {
+      const { rows } = await upgradeDirectly(await firstVersion([NoteV1]), [
+        [[NoteV1]],
+        [[NoteWithLevel], backfill(LEVEL, `'normal'`)],
+        [[NoteInMemoTable], renameThenBackfill]
+      ]);
+      expect(await rows()).toMatchObject([{ title: '旧笔记', level: 'normal' }]);
+    });
+
+    const addFolderId = async (executor: MigrationExecutor, Note: EntityType): Promise<void> => {
+      if (!(await executor.addColumn(Note, { name: 'folderId', type: PropertyType.uuid }))) return;
+      await executor.query(`UPDATE ${tableOf('note')} SET "folderId" = '${FOLDER_ID}'`);
+    };
+    const renameFolder = async (executor: MigrationExecutor): Promise<void> => {
+      if (!(await hasTable(executor, 'folder'))) return;
+      await executor.query(
+        `ALTER TABLE ${tableOf('folder')} RENAME TO ${isSqlite ? '"app$directory"' : '"directory"'}`
+      );
+    };
+    /** 第一版：一个文件夹；`Note` 有没有看用例 */
+    const folderLibrary = async (entities: EntityType[]): Promise<string> => {
+      const dbName = `entity-skip-${crypto.randomUUID()}`;
+      const { entities: opening, save } = await open(dbName, entities);
+      await save({ id: FOLDER_ID, title: '夹' }, opening[0]);
+      if (opening[1]) await save({ title: '旧笔记' }, opening[1]);
+      await closeAll();
+      return dbName;
+    };
+
+    it.each<[string, EntityType[], Up]>([
+      ['补外键列', [Folder, NoteV1], (executor, [, Note]) => addFolderId(executor, Note)],
+      [
+        '用 ensureSchema 建引用它的新表',
+        [Folder],
+        async (executor, [, Note]) => {
+          await executor.ensureSchema([Note]);
+          await create(executor, Note, { title: '旧笔记', folderId: FOLDER_ID });
+        }
+      ]
+    ])(
+      '%s，被引用的表后来改了名：改名提前就都在；没提前的，打不开时说得出是哪条迁移先建了表',
+      async (_how, first, up) => {
+        const versions = (second: Up): Version[] => [
+          [first],
+          [[Folder, NoteInFolder], second],
+          [[FolderInDirectory, NoteInFolder], renameFolder]
+        ];
+        const expectBoth = async ({ entities, rows }: Awaited<ReturnType<typeof open>>): Promise<void> => {
+          expect(await rows(entities[0])).toMatchObject([{ id: FOLDER_ID, title: '夹' }]);
+          expect(await rows(entities[1])).toMatchObject([{ title: '旧笔记', folderId: FOLDER_ID }]);
+          await closeAll();
+        };
+        await expectBoth(await upgradeStepwise(await folderLibrary(first), versions(up)));
+        const renameFirst: Up = async (executor, entities) => {
+          await renameFolder(executor);
+          await up(executor, entities);
+        };
+        await expectBoth(await upgradeDirectly(await folderLibrary(first), versions(renameFirst)));
+
+        const upgrading = upgradeDirectly(await folderLibrary(first), versions(up));
+        // PGlite 补外键列时不用先建对端的表
+        if (!isSqlite && first.length === 2) {
+          await expectBoth(await upgrading);
+          return;
+        }
+        await expect(upgrading).rejects.toThrow(/迁移 0002：app\/Folder（表 directory）/);
+      }
+    );
+
+    it.each(BOTH_WAYS)('文本字段后来改成了关系，值从别的文本列回填：%s，值都在', async (_how, upgrade) => {
+      const { entities, rows, save } = await upgrade(await firstVersion([NoteV1], { title: FOLDER_ID }), [
+        [[NoteV1]],
+        [[NoteWithTextFolderId], backfill({ name: 'folderId', type: PropertyType.string }, '"title"')],
+        [
+          [NoteInFolder, Folder],
+          async (executor, [, NewFolder]) => {
+            await executor.ensureSchema([NewFolder]);
+            await create(executor, NewFolder, { id: FOLDER_ID, title: '夹' });
+            if (isSqlite) return;
+            await executor.query(
+              `ALTER TABLE ${tableOf('note')} ALTER COLUMN "folderId" TYPE uuid USING "folderId"::uuid`
+            );
+          }
+        ]
+      ]);
+
+      expect(await rows()).toMatchObject([{ folderId: FOLDER_ID }]);
+      const { id } = await save({ title: '另一个夹' }, entities[1]);
+      await save({ title: '新笔记', folderId: id });
+      expect(await rows()).toHaveLength(2);
+    });
+
+    it('文本字段后来改成了关系，没有写改类型的迁移：直接跳过去时平台换成对端主键的类型，换不了就点名', async () => {
+      const versions: Version[] = [
+        [[NoteV1]],
+        [[NoteWithTextFolderId], backfill({ name: 'folderId', type: PropertyType.string }, '"title"')],
+        [
+          [NoteInFolder, Folder],
+          async (executor, [, NewFolder]) => {
+            await executor.ensureSchema([NewFolder]);
+            await create(executor, NewFolder, { id: FOLDER_ID, title: '夹' });
+          }
+        ]
+      ];
+      const { rows, save } = await upgradeDirectly(await firstVersion([NoteV1], { title: FOLDER_ID }), versions);
+      expect(await rows()).toMatchObject([{ folderId: FOLDER_ID }]);
+      await expect(save({ title: '悬空', folderId: crypto.randomUUID() })).rejects.toThrow();
+      await closeAll();
+
+      const broken = upgradeDirectly(await firstVersion([NoteV1], { title: '不是标识' }), versions);
+      await expect(broken).rejects.toThrow(/app\/Note\.folderId/);
+    });
+
+    /** 第二版新建 `Tag` 并写了第一行，第三版给它加 `slug` 并回填 */
+    const tagWithSlug: Version[] = [
+      [[NoteV1]],
+      [
+        [NoteV1, Tag],
+        async (executor, [, NewTag]) => {
+          await executor.ensureSchema([NewTag]);
+          await create(executor, NewTag, { title: '收件箱' });
+        }
+      ],
+      [
+        [NoteV1, TagWithSlug],
+        async (executor, [, NewTag]) => {
+          if (!(await executor.addColumn(NewTag, SLUG))) return;
+          await executor.query(`UPDATE ${executor.tableRef(NewTag)} SET "slug" = 'inbox'`);
+        }
+      ]
+    ];
+
+    it.each(BOTH_WAYS)('迁移里给新实体写过第一行，下一版给它加字段并回填：%s，那一行也有值', async (_how, upgrade) => {
+      const { entities, rows } = await upgrade(await firstVersion([NoteV1]), tagWithSlug);
+      expect(await rows(entities[1])).toMatchObject([{ title: '收件箱', slug: 'inbox' }]);
+    });
+
+    it('新实体加过的字段又改了名：迁移查过新旧两列就都打得开；只查旧列的，说得出是哪条迁移先建了表', async () => {
+      const table = tableOf('tag');
+      const rename: Up = async executor => {
+        await dropTriggers(executor, 'tag');
+        await executor.query(`ALTER TABLE ${table} RENAME COLUMN "slug" TO "handle"`);
+      };
+      const renameOrMove: Up = async (executor, entities) => {
+        if (!(await hasColumn(executor, 'tag', 'slug'))) return;
+        if (!(await hasColumn(executor, 'tag', 'handle'))) {
+          await rename(executor, entities);
+          return;
+        }
+        await executor.query(`UPDATE ${table} SET "handle" = "slug"`);
+        await dropTriggers(executor, 'tag');
+        await executor.query(`ALTER TABLE ${table} DROP COLUMN "slug"`);
+      };
+      for (const [, upgrade] of BOTH_WAYS) {
+        const { entities, rows } = await upgrade(await firstVersion([NoteV1]), [
+          ...tagWithSlug,
+          [[NoteV1, TagWithHandle], renameOrMove]
+        ]);
+        expect(await rows(entities[1])).toMatchObject([{ title: '收件箱', handle: 'inbox' }]);
+        await closeAll();
+      }
+
+      const upgrading = upgradeDirectly(await firstVersion([NoteV1]), [
+        ...tagWithSlug,
+        [[NoteV1, TagWithHandle], rename]
+      ]);
+      await expect(upgrading).rejects.toThrow(/迁移 0002：app\/Tag（表 tag）/);
     });
 
     it('同一次升级里表改了名、再补唯一字段：重复的值写不进去', async () => {
@@ -457,6 +668,32 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const [note] = await rows();
       expect(note).toMatchObject({ workspaceId: SPACE_ID });
       await save({ spaceId: SPACE_ID, noteId: note['id'] }, entities[1]);
+      await expect(save({ spaceId: SPACE_ID, noteId: crypto.randomUUID() }, entities[1])).rejects.toThrow();
+    });
+
+    it('新表的复合外键引用的列还没补：报错点名外键与缺的列；先补列就打得开', async () => {
+      const addSpace: Up = async (executor, [Note]) =>
+        executor.addColumn(Note, { name: 'spaceId', type: PropertyType.uuid });
+      const createAttachment: Up = async (executor, [, Attachment]) => executor.ensureSchema([Attachment]);
+      const versions = (second: Up): Version[] => [
+        [[NoteV1]],
+        [[NoteV1, AttachmentV1], second],
+        [[NoteInSpace, AttachmentInSpace], addSpace]
+      ];
+
+      const upgrading = upgradeDirectly(await firstVersion([NoteV1]), versions(createAttachment));
+      await expect(upgrading).rejects.toThrow(
+        /迁移 0002 建不了 app\/Attachment 的表：复合外键 attachment_note 引用了 app\/Note 的 spaceId/
+      );
+      await closeAll();
+
+      const addThenCreate: Up = async (executor, entities) => {
+        await addSpace(executor, entities);
+        await createAttachment(executor, entities);
+      };
+      const { entities, save } = await upgradeDirectly(await firstVersion([NoteV1]), versions(addThenCreate));
+      const { id } = await save({ title: '新笔记', spaceId: SPACE_ID });
+      await save({ spaceId: SPACE_ID, noteId: id }, entities[1]);
       await expect(save({ spaceId: SPACE_ID, noteId: crypto.randomUUID() }, entities[1])).rejects.toThrow();
     });
 
