@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { migrationsRoot, productRoot, teamSqlRoot, workspaceRoot } from './lib/paths.mjs';
+import { pathToFileURL } from 'node:url';
+import { collaborationRoot, migrationsRoot, teamSqlRoot, workspaceRoot } from './lib/paths.mjs';
 import { migrationManifest, migrationNotes, teamManifestPrefix, teamSqlFiles } from './lib/stack.mjs';
 
 /**
  * 迁移的回滚说明门禁（ADMIN-US-217 AC#8）：安装集里的每个迁移——团队 SQL 01～07（ADMIN-US-290 阶段 A）与 `supabase/migrations/`
- * 里的产品迁移——都必须在 `deploy/migrations.json` 登记能否回滚、对数据的影响、回滚办法与前向修复办法，且不多不少、顺序与安装顺序一致。
+ * 里的产品迁移——都必须在协作包的 `supabase/migrations.json` 登记能否回滚、对数据的影响、回滚办法与前向修复办法，且不多不少、顺序与安装顺序一致。
  * 新增迁移不补说明，产品根的 test 就不通过。
  */
 const fields = ['name', 'summary', 'reversible', 'previousRelease', 'dataImpact', 'rollback', 'forwardFix'];
@@ -35,11 +36,20 @@ describe('迁移清单（ADMIN-US-290 AC#1）', () => {
     assert.equal(manifest[0].sha256, await sha256(path.join(teamSqlRoot, team[0])));
     assert.equal(manifest.at(-1).sha256, await sha256(path.join(migrationsRoot, files.at(-1))));
   });
+
+  it('清单里的团队 SQL 就是协作包的安装清单装的那七个文件，目录也是同一个包', async () => {
+    const installer = path.join(collaborationRoot, 'dist', 'server', 'server', 'install.js');
+    const { teamScripts, teamSqlDirectory } = await import(pathToFileURL(installer).href);
+    assert.deepEqual(await teamSqlFiles(), teamScripts);
+    assert.equal(teamSqlRoot, await teamSqlDirectory());
+  });
 });
 
 describe('迁移的回滚说明', () => {
   it('每个迁移都有完整的说明，与迁移清单一一对应（团队 SQL 在前、产品迁移在后）', async () => {
-    const { migrations } = JSON.parse(await readFile(path.join(productRoot, 'deploy', 'migrations.json'), 'utf8'));
+    const { migrations } = JSON.parse(
+      await readFile(path.join(collaborationRoot, 'supabase', 'migrations.json'), 'utf8')
+    );
     assert.deepEqual(
       migrations.map(note => note.name),
       (await migrationManifest()).map(entry => entry.name)

@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -15,11 +16,11 @@ const targets = (
 ).targets;
 const inputs = targets.test.inputs;
 
-const product = '{workspaceRoot}/rx-admin-template';
-
 const crossProjectReads: [string, string[]][] = [
-  ['协作包自己的全栈用例的应用配置（e2e-app 核对它）', ['{workspaceRoot}/apps/rx-collaboration-e2e/e2e-app.mjs']],
-  ['部署脚本的库名解析（install.spec 导入 stack.mjs、paths.mjs）', [`${product}/deploy/scripts/**/*`]],
+  [
+    '协作包自己的全栈用例（e2e-app 核对它的应用配置；install-entries、role-consistency、e2e-cases 扫它的源码）',
+    ['{workspaceRoot}/apps/rx-collaboration-e2e/**/*']
+  ],
   [
     '三端实体列表组件的源码（space-features 在其中找只读说明）',
     ['react', 'angular', 'vue'].map(app => `{workspaceRoot}/packages/rx-model-${app}/src/**/*`)
@@ -54,19 +55,14 @@ describe('协作包 test 目标的缓存 inputs 覆盖用例实际读取的包�
  * `nx show projects --affected --withTarget=test-integration` 决定跑不跑 integration job。用例读取的包外文件不列进 inputs，
  * 只改这些文件（例如只改一个迁移或平台 SQL）的 PR 就不会跑集成用例。清单来自集成用例与它们用到的夹具
  * （`test-database.testing.ts`、`install.ts`、`install-check.ts`、`migrate.ts`、`edge-fixture.ts`、`schema.testing.ts`）读取的文件。
- * 迁移、安装基线与函数目录在包自己的 `supabase/` 里，由默认输入覆盖。
+ * 迁移、迁移的回滚说明、安装基线与函数目录在包自己的 `supabase/` 里，由默认输入覆盖。
  */
 const integrationReads: [string, string[]][] = [
-  [
-    '产品的数据模式清单与迁移清单（install-host、install 读取）',
-    [`${product}/schema/**/*`, `${product}/deploy/migrations.json`]
-  ],
   ['平台 SQL（安装清单的 docker/sql：01、02、04 与 production/ 下的权限脚本）', ['{workspaceRoot}/docker/sql/**/*']],
   [
     'demo 的 SQL（install.integration 在一次性库的回滚事务里执行 dev-rx-supabase 的两份 demo，核对种子数据，ADMIN-US-281 AC#2）',
     ['{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*']
-  ],
-  ['用户端的提示文案（storefront-cart 对照服务端的错误码）', [`${product}/apps/storefront/src/app/model/notices.ts`]]
+  ]
 ];
 
 describe('协作包 test-integration 目标的 inputs 覆盖集成用例读取的包外文件（CI 的 affected 据此选中它）', () => {
@@ -82,5 +78,41 @@ describe('协作包 test-integration 目标的 inputs 覆盖集成用例读取�
 
   it('先构建服务端产物：夹具脚本导入 dist/server 的 roles.js（干净的 CI 检出里没有它就找不到模块）', () => {
     expect(targets['test-integration'].dependsOn).toEqual(expect.arrayContaining(['build-edge', 'build-server']));
+  });
+});
+
+/** 一个文件里不在注释中、指向管理端模板目录的行：`文件:行`。 */
+const templateReads = (path: string, source: string): string[] =>
+  source
+    .split('\n')
+    .flatMap((line, index) =>
+      line.includes('rx-admin-template/') && !/^\s*(?:\/\/|\/?\*)/.test(line) ? [`${path}:${index + 1}`] : []
+    );
+
+describe('协作包不读管理端模板的文件：模板依赖协作包，不反过来', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  /** 从 git 历史里取改成生成物之前的手写迁移：读的是旧提交，不是模板现在的文件。 */
+  const history = 'scripts/sql-templates-parity.mjs';
+
+  it('源码、脚本、用例与项目配置里都没有指向模板目录的路径', () => {
+    const files = ['src', 'scripts', 'tests', 'bench'].flatMap(directory =>
+      readdirSync(`${root}${directory}`, { recursive: true, encoding: 'utf8' })
+        .map(path => `${directory}/${path.replaceAll('\\', '/')}`)
+        .filter(path => /\.(?:ts|mts|mjs|js|json)$/.test(path) && path !== 'tests/test-inputs.spec.ts')
+    );
+    expect(files.length).toBeGreaterThan(300);
+    const found = ['project.json', ...files].flatMap(path =>
+      templateReads(path, readFileSync(`${root}${path}`, 'utf8'))
+    );
+    expect(found.filter(line => !line.startsWith(`${history}:`))).toEqual([]);
+  });
+
+  it('只在注释里提到模板的不算，写进代码的算', () => {
+    const source = [
+      ' * 见 `rx-admin-template/deploy/README.md`',
+      '// rx-admin-template/schema',
+      "new URL('../../../rx-admin-template/schema/a.json', import.meta.url);"
+    ].join('\n');
+    expect(templateReads('a.ts', source)).toEqual(['a.ts:3']);
   });
 });

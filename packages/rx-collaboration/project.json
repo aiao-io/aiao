@@ -23,8 +23,7 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
-        "{workspaceRoot}/apps/rx-collaboration-e2e/e2e-app.mjs",
+        "{workspaceRoot}/apps/rx-collaboration-e2e/**/*",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
         "{workspaceRoot}/packages/rx-model-vue/src/**/*",
@@ -160,9 +159,6 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/schema/**/*",
-        "{workspaceRoot}/rx-admin-template/deploy/migrations.json",
-        "{workspaceRoot}/rx-admin-template/apps/storefront/src/app/model/notices.ts",
         "{workspaceRoot}/docker/sql/**/*",
         "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*"
       ],
