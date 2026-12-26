@@ -1364,9 +1364,8 @@ async function planRepositoryPush(
   //
   // 不写 `lastPushedAt`：没有任何数据真的发到远端，那是纯展示字段，不该被伪造。
   if (effectiveCount === 0) {
-    const maxChangeId = maxChangeIdOf(localChanges);
     const repoSyncRepo = localAdapter.getRepository(AiaoRxSync);
-    await repoSyncRepo.update(repoSync, { lastPushedChangeId: maxChangeId, updatedAt: new Date() });
+    await repoSyncRepo.update(repoSync, { lastPushedChangeId: advancedWatermark(source), updatedAt: new Date() });
 
     return {
       emptyResult: {
@@ -1763,7 +1762,7 @@ type RemoteRows = ReadonlyMap<string, Row>;
 
 /** 这一轮的被拒，哪些落库、哪些留着 */
 interface RoundRejections {
-  /** 能留到下一次的行，见 `getAiaoRxChangeKey`；后面已经有一条被收下的留不了 */
+  /** 能留到下一次的行，见 `getAiaoRxChangeKey`；后面已经有一条被收下的、要删的远端已经没有的，都留不了 */
   readonly keepable: ReadonlySet<string>;
   /**
    * 再留下几行，连同牵连到的；以前留下的照旧
@@ -1803,8 +1802,8 @@ interface PreparedRejections {
  * 同一行后面已经有一条被收下的，不论哪种都不留：这一条已经过时，再推就把远端退回旧值。它照样退，待推的改动写过的字段除外；
  * 退不回去、要等的只标记。
  *
- * 删除被拒，上级却删成了，远端按外键把这一行也带走了：不留，和别的一样结清。按区同步的表定不出这一行原来在哪个区，再推一次
- * 会让这张表的请求每次都失败。
+ * 删除被拒，远端却已经没有这一行（上级删成了，按外键把它也带走了）：不论后面还有没有待推的都不留。按区同步的表定不出这一行
+ * 原来在哪个区，再推一次会让这张表的请求每次都失败。
  *
  * 有留着的，水位线就不动。为被拒的挪动留下的上级同一个规矩：它后面还有待推的，只会是用原来的 id 重建，不会把删除再发出去。
  * 要在写回执的事务里、写完回执之后算：那时还待推的才是真的待推，也不会漏掉刚写进来的改动。
@@ -1821,7 +1820,9 @@ async function prepareRejections(
   const rows = await refusedRowsOf(localRows, rowsByPlan, refusedNow);
   const isInData: ChangeVisibility = ({ id, branchId }) => id <= (reach.get(branchId!) ?? 0);
 
-  const outdated = new Set([...rowsByPlan.keys()].flatMap(supersededEntries));
+  const isGone = ({ entry }: RejectedPushEntry): boolean =>
+    entry.actionKind === 'deletes' && rows.get(entry.key)!.remote === undefined;
+  const outdated = new Set([...[...rowsByPlan.keys()].flatMap(supersededEntries), ...rejected.filter(isGone)]);
   const keepable = rejected.filter(item => !outdated.has(item));
   const kept = new Set<RejectedPushEntry>(keepable.filter(({ entry }) => rows.get(entry.key)!.pending.length > 0));
   const waiting = new Set<string>();
@@ -1994,7 +1995,7 @@ async function advanceWatermark(
   pushedAt: Date
 ): Promise<void> {
   await executor.getRepository(AiaoRxSync).update(plan.source.repoSync, {
-    lastPushedChangeId: maxPlanChangeId(plan),
+    lastPushedChangeId: advancedWatermark(plan.source),
     lastPushedAt: pushedAt,
     updatedAt: pushedAt
   });
@@ -2010,12 +2011,16 @@ function pushTouchedChanges(plan: RepositoryPushPlan): AiaoRxChange[] {
 }
 
 /**
- * 本计划全部源变更里最大的 change id，即落库后的水位线。
+ * 落库后的水位线：这一次全部源变更里最大的 change id，不比原来的小。
+ *
+ * @remarks
+ * 在子分支上推送会带上祖先的变更，这一次可能只选中它们，号比子分支自己推到的地方小。写小了，子分支处理过的那一段又翻出来，
+ * 建了又删、互相抵消的只挑到半对，就单独发出去一条删除。
  *
  * @internal
  */
-function maxPlanChangeId(plan: RepositoryPushPlan): number {
-  return maxChangeIdOf(plan.source.localChanges);
+function advancedWatermark({ repoSync, localChanges }: RepositoryPushSource): number {
+  return Math.max(repoSync.lastPushedChangeId ?? 0, maxChangeIdOf(localChanges));
 }
 
 /**

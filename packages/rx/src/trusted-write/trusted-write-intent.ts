@@ -317,7 +317,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 2158
+    verifiedAtLine: 2163
   },
   {
     file: 'bucketed-pull.ts',
