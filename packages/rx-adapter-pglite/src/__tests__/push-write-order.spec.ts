@@ -889,6 +889,49 @@ describe('只在本机中途经过的文件夹', { timeout: 60_000 }, () => {
   });
 });
 
+// 先删旧上级，远端会把里层一起删掉；只有这样才推得完时才先删，不然里层没写成就丢了
+describe('用原来的 id 重建到别处的那一行没写成：旧上级不能已经先删了', { timeout: 60_000 }, () => {
+  it('里层用原来的 id 重建到别处被拒，它的名字给了新书架：停下，里层和旧的外层都还在，给新书架换个名字就推完', async () => {
+    const mine = await open('甲');
+    const [outer, target] = [await mine.create('Shelf', '外'), await mine.create('Shelf', '别处')];
+    const inner = await mine.create('Shelf', '里', outer);
+    await mine.push();
+    const before = await serverRows(server);
+    await mine.remove('Shelf', outer);
+    await mine.create('Shelf', '里（改）', target, inner);
+    const fresh = await mine.create('Shelf', '里');
+    await server.lock(inner);
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await serverRows(server)).toEqual(before);
+    await mine.rename('Shelf', fresh, '新里');
+    expect((await mine.push()).rejected.sort()).toEqual([`Shelf#${inner} denied`, `Shelf#${outer} dependency`].sort());
+    await server.unlock(inner);
+    expect(await serverRows(server)).toEqual([...before, `Shelf ${fresh} 新里 < -`].sort());
+    await expectAllAgree(server, [mine]);
+  });
+
+  it('一个事务里把里层用原来的 id 重建到别处、又让两个书架互换名字：停下，旧的外层没有先删，里层还在', async () => {
+    const mine = await open('甲');
+    const [outer, target] = [await mine.create('Shelf', '外'), await mine.create('Shelf', '别处')];
+    const inner = await mine.create('Shelf', '里', outer);
+    const [first, second] = [await mine.create('Shelf', '一'), await mine.create('Shelf', '二')];
+    await mine.push();
+    const before = await serverRows(server);
+    await mine.together([
+      ['remove', 'Shelf', inner, {}],
+      ['remove', 'Shelf', outer, {}],
+      ['create', 'Shelf', inner, { title: '里', parentId: target }],
+      ['update', 'Shelf', first, { title: '临时' }],
+      ['update', 'Shelf', second, { title: '一' }],
+      ['update', 'Shelf', first, { title: '二' }]
+    ]);
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await serverRows(server)).toEqual(before);
+    await mine.rename('Shelf', first, '三');
+    await pushAndAgree(mine);
+  });
+});
+
 // 都不是先推什么后推什么的事，这一版不改；改好了这里会红，连同 `website/docs/collaboration/sync.md` 的「已知限制」一起改
 describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
   it.each([true, false])(
