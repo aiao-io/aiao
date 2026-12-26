@@ -46,4 +46,4 @@ export {
 export { focusOpenForm } from './client/space-leave.js';
 export { disposeUiSdkDom, installUiSdkDom } from './client/ui-sdk-dom.testing.js';
 /** 停用说法的核对（ADMIN-US-228）：应用自己的词条与协作包的词条同一套用词。 */
-export { retiredTermsEn, retiredTermsZh } from './glossary.js';
+export { retiredTermsEn, retiredTermsZh, wordingHits } from './glossary.js';

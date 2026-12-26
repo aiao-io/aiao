@@ -1,6 +1,7 @@
 /**
  * 源码与文档的核对函数，子入口 `@aiao/rx-collaboration/testing/source`：协作包核对自己的源码与文档，使用协作包的应用拿同一组函数核对
- * 应用自己的（功能权限的入口与绕过界面负例 ADMIN-US-242、权限组合 ADMIN-US-241、停用说法 ADMIN-US-228、安装入口 ADMIN-US-281）。
+ * 应用自己的（功能权限的入口与绕过界面负例 ADMIN-US-242、权限组合 ADMIN-US-241、停用说法 ADMIN-US-228、安装入口 ADMIN-US-281；应用自己的
+ * 页面还有漏翻译的文案、文字的对比度、站内链接与命令的去向）。
  * 只在 Node 的单测里用。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -120,6 +121,167 @@ export function permissionArrays(file: string, source: string): number[] {
   return lines;
 }
 
+/** 一处允许的带插值汉字模板：不会显示在界面上，写明理由，只对指定文件的原文生效。 */
+export interface InterpolatedExemption {
+  readonly file: string;
+  readonly source: string;
+  readonly reason: string;
+}
+
+const han = /\p{Script=Han}/u;
+const isText = (node: ts.Node): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
+  ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+const isTx = (node: ts.Node): node is ts.CallExpression =>
+  ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'tx';
+
+/**
+ * 一个源文件里漏翻译的文案：含汉字的字面量必须是词条表的键；带插值的汉字模板无法作键；`tx` 的占位符取值不会再被翻译，其中直接出现的
+ * 汉字字面量必须先包一层 `tx`。
+ *
+ * @param file - 报告里显示的路径
+ * @param source - 源码
+ * @param catalog - 词条表：中文原文到英文
+ * @param exemptions - 允许的带插值模板
+ * @returns 违规位置，形如「文件:行 说明」
+ */
+export function untranslatedTexts(
+  file: string,
+  source: string,
+  catalog: Readonly<Record<string, string>>,
+  exemptions: readonly InterpolatedExemption[] = []
+): string[] {
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const problems: string[] = [];
+  const report = (node: ts.Node, message: string) => {
+    const line = parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1;
+    problems.push(`${file}:${line} ${message}`);
+  };
+  const untranslatedValues = (node: ts.Node): void => {
+    if (isTx(node)) return;
+    if (isText(node) && han.test(node.text))
+      report(node, `占位符取值里的汉字字面量没有先经 tx 翻译：${JSON.stringify(node.text)}`);
+    ts.forEachChild(node, untranslatedValues);
+  };
+  const visit = (node: ts.Node): void => {
+    if (isText(node) && han.test(node.text)) {
+      if (!Object.hasOwn(catalog, node.text)) report(node, `缺少英文词条：${JSON.stringify(node.text)}`);
+    } else if (ts.isTemplateExpression(node)) {
+      const text = [node.head.text, ...node.templateSpans.map(span => span.literal.text)].join('');
+      const code = node.getText(parsed);
+      const allowed = exemptions.some(item => item.file === file && item.source === code);
+      if (han.test(text) && !allowed) report(node, `带插值的汉字模板字符串无法作词条键：${code}`);
+    } else if (isTx(node) && node.arguments[1] && ts.isObjectLiteralExpression(node.arguments[1])) {
+      ts.forEachChild(node.arguments[1], untranslatedValues);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return problems;
+}
+
+/** 语气色：浅色主题里它们在白底上的对比度只有 1.8～2.9，不到 WCAG AA 的 4.5:1，只能给不读出来的装饰图标。 */
+const toneText = /(?<![\w:-])text-(?:warning|info|success|error)(?:\/\d+)?(?![\w-])/;
+/** 比 70% 更淡的正文色：emerald、retro、nord 主题里不到 4.5:1。 */
+const faintText = /(?<![\w:-])text-base-content\/(?:[1-6]\d|\d)(?!\d)/;
+/** 语气底色配套的前景色：只在同一种实心底色上够对比，离开它（没有底色，或底色带透明度）在深色主题里看不清。 */
+const pairedText = /(?<![\w:-])text-(warning|info|success|error)-content(?![\w-])/;
+/** daisyUI 的浅底样式默认拿语气色写字，要一并写上正文色。 */
+const softStyle = /(?<![\w-])(?:badge|alert)-soft(?![\w-])/;
+/**
+ * 主色写字（含悬停时变主色与 daisyUI 的 `link-*`；掺了主色的混色另查）：cupcake、emerald、retro 等主题的主色在自己的底色上只有 1.2～3.4，
+ * 用户还能在外观设置里把主色改成任意颜色。
+ */
+const primaryText =
+  /(?<![\w-])(?:text-primary|link-(?:primary|secondary|accent|neutral|info|success|warning|error))(?![\w-])/;
+/** 混色写字，第 1 组是混色的写法。 */
+const mixedText = /(?<![\w-])text-\[color-mix\(([^\]]*)/g;
+/** daisyUI 菜单的标题行默认是 40% 的正文色（light 主题里 2.5），要一并写上够深的正文色。 */
+const menuTitle = /(?<![\w-])menu-title(?![\w-])/;
+
+/** 一段类名写的文字对比度不够的原因；够时没有。 */
+function contrastProblem(classes: string): string | null {
+  if (toneText.test(classes)) return '语气色写字';
+  if (faintText.test(classes)) return '正文色太淡';
+  const mixes = [...classes.matchAll(mixedText)].map(match => match[1]);
+  if (primaryText.test(classes) || mixes.some(mix => mix.includes('--color-primary'))) return '主色写字';
+  const paired = pairedText.exec(classes)?.[1];
+  if (paired && !new RegExp(`(?<![\\w-])(?:bg|badge|btn|alert)-${paired}(?![\\w/-])`).test(classes))
+    return '前景色没有配套的底色';
+  if (menuTitle.test(classes) && !/(?<![\w-])text-base-content(?![\w-])/.test(classes)) return '菜单标题太淡';
+  if (softStyle.test(classes) && !/(?<![\w-])text-base-content(?![\w/-])/.test(classes)) return '浅底样式用语气色写字';
+  return null;
+}
+
+/** 类名交给了谁：跨过条件表达式、模板串与括号，取外面那个调用的函数名；不在调用里（图标表里的一项）时没有。 */
+function receiverOf(node: ts.Node): string | null {
+  let at = node.parent;
+  while (
+    ts.isConditionalExpression(at) ||
+    ts.isTemplateExpression(at) ||
+    ts.isTemplateSpan(at) ||
+    ts.isParenthesizedExpression(at)
+  )
+    at = at.parent;
+  if (ts.isVariableDeclaration(at)) return at.name.getText();
+  if (!ts.isCallExpression(at)) return null;
+  return ts.isPropertyAccessExpression(at.expression) ? at.expression.name.text : at.expression.getText();
+}
+
+/** 图标是装饰（`icon()` 一律带 `aria-hidden`），`classList.remove` 是去掉颜色：这两处不算写字。 */
+const notText = new Set(['icon', 'remove']);
+
+/**
+ * 一个源文件里文字对比度不够的地方：语气与主色只体现在图标、边框与底色上，文字保持正文颜色，不比 70% 更淡。
+ *
+ * @param file - 报告里显示的路径
+ * @param source - 源码
+ * @returns 违规位置，形如「文件:行 原因」
+ */
+export function contrastProblems(file: string, source: string): string[] {
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    ts.forEachChild(node, visit);
+    if (!ts.isStringLiteralLike(node) && !ts.isTemplateHead(node) && !ts.isTemplateMiddleOrTemplateTail(node)) return;
+    const problem = contrastProblem(node.text);
+    if (!problem) return;
+    const receiver = receiverOf(node);
+    if (receiver === null || notText.has(receiver)) return;
+    found.push(`${file}:${parsed.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${problem}`);
+  };
+  visit(parsed);
+  return found;
+}
+
+/**
+ * 一个源文件里没有经 `siteHref()` 写的站内链接与没有经 `routerPath()` 读的地址路径：应用部署在子路径下时会打不开。
+ *
+ * @param file - 报告里显示的路径
+ * @param source - 源码
+ * @param allowed - 逐条列出的例外：整行原文（去掉首尾空白）
+ * @returns 违规位置，形如「文件:行 原文」
+ */
+export function linkProblems(file: string, source: string, allowed: readonly string[] = []): string[] {
+  return source.split('\n').flatMap((text, index) => {
+    const line = text.trim();
+    if (!/\.href = |setAttribute\('href'|location\.pathname/.test(line)) return [];
+    return /siteHref\(|routerPath\(/.test(line) || allowed.includes(line) ? [] : [`${file}:${index + 1} ${line}`];
+  });
+}
+
+/** 一份用例里跳过、待修或只跑一条的声明；用例里按条件跳过的 `test.skip(条件, …)` 不算。 */
+export const disabledCase = /\b(?:test|describe)\.(?:fixme|only)\(|\b(?:test|describe)\.skip\(\s*['`]/;
+
+/** 发协作命令与读回执的写法：只有 `CommandRoute` 能用，别处一律经控制器（ADMIN-US-290）。 */
+export const commandCalls = {
+  /** 用命令入口的客户端发命令 */
+  send: /\bapi\s*\.\s*command\s*\(/,
+  /** 读 Admin 的回执 */
+  receipt: /\b(?:reader|reads)\s*\.\s*receipt\s*\(/,
+  /** 自己拼命令入口的地址 */
+  address: /\/commands[`'"]/
+} as const;
+
 /** 行首的围栏（三个以上反引号或波浪号，允许缩进，列表里的代码块也算）。 */
 const fence = /^\s*(`{3,}|~{3,})/;
 
@@ -207,13 +369,18 @@ export function documentProblems(path: string, text: string): string[] {
   });
 }
 
-const bypasses: readonly [string, RegExp][] = [
-  ['导入 applyMigrations', /import\s*\{[^}]*\bapplyMigrations\b[^}]*\}\s*from/],
-  ['调用 applyMigrations', /\.applyMigrations\s*\(/],
-  ['旧的 migrate 目标', /(admin|rx)-collaboration:migrate\b/],
-  ['旧的 bootstrap --migrate', /bootstrap\.js['"]?\s*,?\s*['"]?--migrate\b/],
-  ['平台的整套初始化脚本 init-db.sh', /init-db\.sh/],
-  ['平台的测试夹具 03-business-tables.sql', /03-business-tables\.sql/]
+/** 一条具名导入，第 1 组是花括号里的名字。 */
+const namedImport = /import\s*\{([^{}]*)\}\s*from/g;
+const importsMigrations = (text: string) =>
+  [...text.matchAll(namedImport)].some(([, names]) => /\bapplyMigrations\b/.test(names));
+
+const bypasses: readonly [string, (text: string) => boolean][] = [
+  ['导入 applyMigrations', importsMigrations],
+  ['调用 applyMigrations', text => /\.applyMigrations\s*\(/.test(text)],
+  ['旧的 migrate 目标', text => /(admin|rx)-collaboration:migrate\b/.test(text)],
+  ['旧的 bootstrap --migrate', text => /bootstrap\.js['"]?(?:\s*,)?\s*['"]?--migrate\b/.test(text)],
+  ['平台的整套初始化脚本 init-db.sh', text => text.includes('init-db.sh')],
+  ['平台的测试夹具 03-business-tables.sql', text => text.includes('03-business-tables.sql')]
 ];
 const sourceFile = /\.(ts|mts|mjs|js|sh)$/;
 
@@ -231,7 +398,7 @@ export function findBypasses(root: string, directories: readonly string[], allow
       if (statSync(path.join(root, child)).isDirectory()) walk(child);
       else if (sourceFile.test(name) && !allow.has(child)) {
         const text = readFileSync(path.join(root, child), 'utf8');
-        for (const [reason, pattern] of bypasses) if (pattern.test(text)) found.push(`${child}：${reason}`);
+        for (const [reason, bypassed] of bypasses) if (bypassed(text)) found.push(`${child}：${reason}`);
       }
     }
   };

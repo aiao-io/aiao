@@ -49,6 +49,13 @@ test('管理台全栈 E2E 覆盖上游实现、外置用例、迁移、平台 SQ
   );
 });
 
+test('只改订单包时，读它源码的核对都跟着跑：密钥扫描、用户端标记、用例的源码核对', () => {
+  const orders = 'rx-admin-template/packages/orders/src/order-list.ts';
+  const tasks = affected([orders]);
+  for (const project of ['', '-orders', '-storefront', '-fullstack-e2e', '-react', '-angular', '-vue'])
+    assert.ok(tasks[`rx-admin-template${project}:test`], `rx-admin-template${project}:test 没有被选中`);
+});
+
 test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，不随管理台的改动跑', () => {
   const files = [
     ...runtime.filter(file => !file.startsWith('rx-admin-template/')),

@@ -20,7 +20,7 @@ import {
   type TeamScope
 } from '../../../../../packages/rx-collaboration/src/client/team-database.js';
 import { assetEntities } from '../../../../../packages/rx-collaboration/src/client/team-entities.testing.js';
-import { teamAccessScope, type Records } from '../../../../../packages/rx-collaboration/src/model.js';
+import { permissions, teamAccessScope, type Records } from '../../../../../packages/rx-collaboration/src/model.js';
 
 /** 页内托管的 sqlite-wasm（异步构建，IndexedDB 文件系统要用它）。 */
 const wasmUrl = new URL('./wa-sqlite-async.wasm', location.href).href;
@@ -71,7 +71,7 @@ export async function openSpace(scope: TeamScope, prefix: string, options: Space
         return adapter;
       });
   return openTeamDatabase(factory, scope, identity, {
-    auth: grantsClient(scope, ['read', 'edit', 'comment', 'review', 'merge', 'manage']),
+    auth: grantsClient(scope, permissions),
     online: true
   });
 }

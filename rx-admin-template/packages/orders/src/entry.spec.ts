@@ -1,15 +1,12 @@
 import { appLocalData } from '@aiao/rx-collaboration/auth';
 import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
 import { tx, useTranslation } from '@aiao/rx-collaboration/page';
-import { retiredTermsEn, retiredTermsZh } from '@aiao/rx-collaboration/testing';
-import { readdirSync, readFileSync } from 'node:fs';
-import ts from 'typescript';
+import { retiredTermsEn, retiredTermsZh, wordingHits } from '@aiao/rx-collaboration/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { orderEnglish, orderEnMessages, orderZhMessages, registerOrders } from './entry.js';
 import { clearOrderCopy, orderCopies, recordOrderCopy } from './order-copy.js';
 import { orderWords } from './order-words.js';
 
-const han = /\p{Script=Han}/u;
 const placeholders = (text: string) => [...text.matchAll(/\{v\d+\}/g)].map(match => match[0]).sort();
 
 afterEach(() => useTranslation(undefined));
@@ -49,33 +46,14 @@ describe('订单库登记成应用自己的本机数据（ADMIN-US-284 AC#11、A
 });
 
 describe('订单的词条', () => {
-  it('中英文消息表键集一致，占位符对应，没有停用说法；不与协作包的词条重复', () => {
+  it('中英文消息表键集一致，占位符对应，没有停用说法，用词合约定；不与协作包的词条重复', () => {
     expect(Object.keys(orderEnMessages)).toEqual(Object.keys(orderZhMessages));
     for (const [zh, en] of Object.entries(orderEnglish)) {
       expect(placeholders(en), zh).toEqual(placeholders(zh));
       expect([...retiredTermsZh(zh), ...retiredTermsEn(en)], zh).toEqual([]);
       expect(Object.hasOwn(collaborationEnglish, zh), zh).toBe(false);
     }
-  });
-
-  it('源码里每个含汉字的字面量都有英文词条', () => {
-    const root = new URL('.', import.meta.url);
-    const missing: string[] = [];
-    const known = { ...collaborationEnglish, ...orderEnglish };
-    for (const name of readdirSync(root).filter(file => file.endsWith('.ts') && !/\.(spec|testing)\.ts$/.test(file))) {
-      if (name === 'messages.ts') continue;
-      const file = ts.createSourceFile(name, readFileSync(new URL(name, root), 'utf8'), ts.ScriptTarget.Latest, true);
-      const visit = (node: ts.Node): void => {
-        const text =
-          ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text
-          : ts.isTemplateExpression(node) ? node.getText(file)
-          : '';
-        if (han.test(text) && !Object.hasOwn(known, text)) missing.push(`${name}: ${text}`);
-        ts.forEachChild(node, visit);
-      };
-      visit(file);
-    }
-    expect(missing).toEqual([]);
+    expect(wordingHits(Object.keys(orderEnglish))).toEqual([]);
   });
 
   it('订单入口的用词（ADMIN-US-284 技术笔记）：推送订单与拉取订单、入口旁的「直接生效，不经变更请求」，英文与词条表一致，没有停用说法', () => {

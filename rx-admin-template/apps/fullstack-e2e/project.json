@@ -113,7 +113,7 @@
         "{workspaceRoot}/rx-admin-template/deploy/README.md",
         "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
         "{workspaceRoot}/rx-admin-template/scripts/**/*",
-        "{workspaceRoot}/rx-admin-template/packages/orders/src/**/*",
+        "{workspaceRoot}/rx-admin-template/packages/orders/**/*",
         "{workspaceRoot}/packages/rx-collaboration/tests/fixtures/themes.css",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",

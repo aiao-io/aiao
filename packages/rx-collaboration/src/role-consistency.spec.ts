@@ -124,8 +124,18 @@ describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8
     );
   });
 
-  /** 扫描范围（相对仓库根）：协作包的 src、scripts。应用自己的源码由应用核对（`@aiao/rx-collaboration/testing/source`）。 */
-  const roots = ['packages/rx-collaboration/src', 'packages/rx-collaboration/scripts'];
+  /**
+   * 扫描范围（相对仓库根）：协作包的 src、scripts 与它自己的全栈用例。应用自己的源码由应用核对
+   * （`@aiao/rx-collaboration/testing/source`）。
+   */
+  const roots = [
+    'packages/rx-collaboration/src',
+    'packages/rx-collaboration/scripts',
+    'apps/rx-collaboration-e2e/e2e',
+    'apps/rx-collaboration-e2e/page'
+  ];
+  /** 全栈用例共用的夹具：文件名按测试支撑起，内容是给每个应用的用例用的角色，要扫。 */
+  const e2eSupport = 'packages/rx-collaboration/src/e2e/';
   /** 角色常量与权限全集的定义处，以及测试数据（`*.spec.*`、`*.testing.ts`）不在扫描之内。 */
   const definitions = ['packages/rx-collaboration/src/model.ts', 'packages/rx-collaboration/src/roles.ts'];
   const ignored = /(^|\/)(node_modules|dist|out-tsc|test-results|coverage)\//;
@@ -139,7 +149,8 @@ describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8
       if (!statSync(base, { throwIfNoEntry: false })?.isDirectory()) return [];
       return readdirSync(base, { recursive: true, encoding: 'utf8' })
         .map(path => `${root}/${path.replaceAll('\\', '/')}`)
-        .filter(path => sources.test(path) && !tests.test(path) && !ignored.test(path) && !definitions.includes(path))
+        .filter(path => sources.test(path) && !ignored.test(path) && !definitions.includes(path))
+        .filter(path => !tests.test(path) || (path.startsWith(e2eSupport) && path.endsWith('.testing.ts')))
         .map(path => ({ path, source: readFileSync(`${workspaceRoot}${path}`, 'utf8') }));
     });
   }
@@ -152,9 +163,9 @@ describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8
     expect(offenders, '这些位置另写了一份权限组合，改为引用 roles.ts 或 model.ts 的导出').toEqual([]);
   });
 
-  it('扫描范围覆盖了应有的目录：协作包的源码与脚本都扫得到文件', () => {
+  it('扫描范围覆盖了应有的目录：协作包的源码、脚本与全栈用例都扫得到文件', () => {
     const paths = scanned().map(file => file.path);
-    for (const prefix of roots)
+    for (const prefix of [...roots, e2eSupport.slice(0, -1)])
       expect(
         paths.some(path => path.startsWith(`${prefix}/`)),
         prefix

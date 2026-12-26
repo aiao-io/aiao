@@ -6,23 +6,24 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { findBypasses } from '../src/source-checks.testing.js';
 
 /**
- * 入口核对（ADMIN-US-281 AC#13）：协作包的集成用例、契约栈夹具、基准脚本与全栈用例的测试服务，
+ * 入口核对（ADMIN-US-281 AC#13）：协作包的集成用例、契约栈夹具、基准脚本、全栈用例的测试服务与它自己的全栈用例，
  * 都经安装清单（`src/server/install.ts`）先装平台的日志同步 SQL、再装产品迁移。没有任何入口绕过它只装产品迁移，
  * 也没有任何入口装平台的测试夹具或 demo 的 SQL。应用的开发与部署脚本由应用拿同一个函数核对。
  *
  * 判定「绕过」：导入或成员调用 `applyMigrations`、调用旧的 `migrate` 目标（现名与改名前的项目名都算）或 `bootstrap.js --migrate`、
  * 引用平台的整套初始化脚本 `init-db.sh` 或测试夹具 `03-business-tables.sql`。放行的只有迁移函数自己的定义与单测、安装清单，
- * 安装用例里故意造「只装了产品迁移的库」的那一处夹具，以及核对函数自己。
+ * 安装用例里故意造「只装了产品迁移的库」的那一处夹具，以及核对函数自己与它的单测。
  */
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
-const scanned = ['packages/rx-collaboration/src', 'packages/rx-collaboration/scripts'];
+const scanned = ['packages/rx-collaboration/src', 'packages/rx-collaboration/scripts', 'apps/rx-collaboration-e2e'];
 const allowed = new Set([
   'packages/rx-collaboration/src/server/migrate.ts',
   'packages/rx-collaboration/src/server/migrate.spec.ts',
   'packages/rx-collaboration/src/server/install.ts',
   'packages/rx-collaboration/src/server/install.integration.spec.ts',
-  // 核对函数自己：判定用的文件名写在它的表里
-  'packages/rx-collaboration/src/source-checks.testing.ts'
+  // 核对函数自己与它的单测：判定用的文件名写在表里与样例里
+  'packages/rx-collaboration/src/source-checks.testing.ts',
+  'packages/rx-collaboration/src/source-checks.spec.ts'
 ]);
 const scratch: string[] = [];
 afterEach(() => {
@@ -30,7 +31,7 @@ afterEach(() => {
 });
 
 describe('入口核对：没有任何入口绕过安装清单（ADMIN-US-281 AC#13）', () => {
-  it('协作包里的每个入口都经安装清单', () => {
+  it('协作包与它自己的全栈用例里的每个入口都经安装清单', () => {
     expect(findBypasses(workspace, scanned, allowed)).toEqual([]);
   });
 
