@@ -339,6 +339,26 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       });
     });
 
+    it('几百行一起被拒、有几条子分支：每条都退对，日志查几次与行数、分支数无关', async () => {
+      const titled = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, index) => ({ title: `${prefix}${index}` }));
+      const [single, ...folders] = await mine.createMany('ReplayFolder', titled('旧', 201));
+      await mine.push();
+      await mine.update('ReplayFolder', single, { note: '被拒' });
+      await branch('b0');
+      await server.lock(single);
+      const forOne = await mine.logReadsDuring(async () => expect(await mine.push()).toHaveLength(1));
+
+      await mine.updateMany('ReplayFolder', folders, { note: '被拒' });
+      const fresh = await mine.createMany('ReplayFolder', titled('新', 100));
+      for (const name of ['b1', 'b2', 'b3']) await branch(name);
+      for (const id of [...folders, ...fresh]) await server.lock(id);
+      const forMany = await mine.logReadsDuring(async () => expect(await mine.push()).toHaveLength(300));
+      expect(forMany).toBe(forOne);
+      await expectSteadyMain('b0', 'b1', 'b3');
+      expect(await rowsOn('b2')).toEqual(await serverRows(server));
+    });
+
     describe('没停在上面的子分支，继承了被拒的改动：一起退', () => {
       it('子分支自己没动过：切过去和 `main` 一样', async () => {
         const [renamed, removed] = [

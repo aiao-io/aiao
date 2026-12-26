@@ -190,6 +190,24 @@ export class Device {
     return id;
   }
 
+  /** 一次建好几行 */
+  async createMany(table: Table, rows: readonly Row[]): Promise<string[]> {
+    const EntityClass = this.#entities.get(table)!;
+    const ids = rows.map(() => crypto.randomUUID());
+    const entities = rows.map((values, index) =>
+      Object.assign(new EntityClass() as EntityBase, { id: ids[index], ...values })
+    );
+    await (await this.#adapter()).transaction(executor => executor.saveMany(entities as never));
+    return ids;
+  }
+
+  /** 一次改好几行，改成同样的值 */
+  async updateMany(table: Table, ids: readonly string[], values: Row): Promise<void> {
+    const entities: EntityBase[] = [];
+    for (const id of ids) entities.push(Object.assign(await this.#find(table, id), values));
+    await (await this.#adapter()).transaction(executor => executor.saveMany(entities as never));
+  }
+
   async update(table: Table, id: string, values: Row): Promise<void> {
     await Object.assign(await this.#find(table, id), values).save();
   }
@@ -255,6 +273,41 @@ export class Device {
       );
     };
     adapter.transaction = failing as typeof transaction;
+  }
+
+  /** 跑一段，数它在写事务里查了几次变更日志 */
+  async logReadsDuring(run: () => Promise<unknown>): Promise<number> {
+    const adapter = await this.#adapter();
+    const { transaction } = adapter;
+    let reads = 0;
+    const counting = (
+      work: (executor: TransactionExecutor) => Promise<unknown>,
+      ...rest: [boolean?]
+    ): Promise<unknown> =>
+      transaction.call(
+        adapter,
+        executor => {
+          const getRepository = executor.getRepository.bind(executor) as (entity: EntityType) => { find: unknown };
+          const counted = (entity: EntityType): { find: unknown } => {
+            const repository = getRepository(entity);
+            if ((entity as unknown) !== AiaoRxChange) return repository;
+            const find = (repository.find as (options: unknown) => unknown).bind(repository);
+            return Object.assign(repository, {
+              find: (options: unknown) => {
+                reads += 1;
+                return find(options);
+              }
+            });
+          };
+          Object.assign(executor, { getRepository: counted });
+          return work(executor);
+        },
+        ...rest
+      );
+    adapter.transaction = counting as typeof transaction;
+    await run();
+    adapter.transaction = transaction;
+    return reads;
   }
 
   /** 还有几条没推上去：与界面上的待推数同一个来源 */

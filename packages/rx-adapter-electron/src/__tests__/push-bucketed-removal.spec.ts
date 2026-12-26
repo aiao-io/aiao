@@ -1,5 +1,6 @@
 /**
  * @fileoverview 按区同步的表：子行不让删、父行删成了，远端按外键把子行一起带走。第一次推送就结清，后面的改动照常推得上去。
+ * 被拒、退回之后来回切换，仍与远端一致。
  *
  * @remarks
  * 分区表上的删除，远端要靠还在的那一行认出它属于哪个区；行已经没有了还再推一次，这张表的请求就每次都失败。
@@ -221,6 +222,32 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await rx.versionManager.switchBranch('work');
       await rx.versionManager.switchBranch('main');
       expect(await localRows()).toEqual([`${other} o2 -`]);
+    });
+
+    it('改名、删除、新建被拒：退回之后来回切换仍与远端一致，后面的改动照常推得上去', async () => {
+      const room = await add('AreaRoom', { title: 'H' });
+      const [renamed, removed] = [
+        await add('AreaThing', { title: 'a', roomId: room }),
+        await add('AreaThing', { title: 'b' })
+      ];
+      expect(await push()).toEqual([]);
+      await rx.versionManager.createBranch('before');
+      await Object.assign(await find('AreaThing', renamed), { title: 'a2', roomId: null }).save();
+      await (await find('AreaThing', removed)).remove();
+      const fresh = await add('AreaThing', { title: 'c', roomId: room });
+      await rx.versionManager.createBranch('after');
+      for (const id of [renamed, removed, fresh]) await server.lock(id);
+      expect(await push()).toHaveLength(3);
+      for (const branch of ['main', 'before', 'main', 'after', 'main']) {
+        await rx.versionManager.switchBranch(branch);
+        expect(await localRows(), branch).toEqual(await remoteRows());
+      }
+      await server.unlock(renamed);
+      await Object.assign(await find('AreaThing', renamed), { title: 'a3' }).save();
+      expect(await push()).toEqual([]);
+      await rx.syncManager.pull();
+      expect(await localRows()).toEqual(await remoteRows());
+      expect(await remoteRows()).toContain(`${renamed} a3 ${room}`);
     });
 
     it('请求还没回来时用原来的 id 重建了那一行：这条删除结清，下一次只推重建的', async () => {
