@@ -270,6 +270,27 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         expect(await mine.rows()).toEqual([`${folder} A2 - -`]);
       });
 
+      it('删除被拒的任务切走切回又没了，再删它的文件夹：推送停住，别人删掉那个任务就推得完', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        const task = await mine.create('ReplayTask', { title: 'x', folderId: folder });
+        await mine.push();
+        await other.pull();
+        await mine.rx.versionManager.createBranch('before');
+        await server.lock(task);
+        await mine.remove('ReplayTask', task);
+        expect(await mine.push()).toEqual([`${task} denied`]);
+        await mine.switchTo('before');
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual([`${folder} K - -`]);
+        await server.unlock(task);
+        await mine.remove('ReplayFolder', folder);
+        expect((await mine.tryPush()).failures).toEqual([expect.stringMatching(/foreign key/i)]);
+        await other.remove('ReplayTask', task);
+        await other.push();
+        expect(await mine.push()).toEqual([]);
+        expect(await serverRows(server)).toEqual([]);
+      });
+
       it('在别人已经删掉的文件夹下新建、被拒：切走之后切不回来，留在原来的分支上', async () => {
         const folder = await mine.create('ReplayFolder', { title: 'K' });
         await mine.push();

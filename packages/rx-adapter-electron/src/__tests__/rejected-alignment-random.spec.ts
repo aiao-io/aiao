@@ -7,7 +7,7 @@
  * - 还没有分支时，本机和服务器一致；有了分支，停在 `main` 上时没被拒过的行一致；
  * - 切到别的每一条分支再切回来，没被拒过的行不变。被拒过的行只要求每个字段是远端或者本机有过的值，也可以整行不在：
  *   切换照日志原样重放，被拒的改动可能又出现，见 `rejected-replay.spec.ts`；
- * - 切不过去的，只会是外键或唯一值不许，本机停在原来的分支上、一行不动。这个种子就到此为止。
+ * - 每次切换都要切得过去。
  *
  * **绕开的**，是原有的问题，与被拒无关：
  *
@@ -19,6 +19,7 @@
  * **不去碰的**是写在文档里的限制，各有固定的用例：
  *
  * - 停在 `main` 上推送、新建被拒，子分支有行挂在它下面：切不到那条子分支。所以那时不锁还没推过的行。
+ * - 删除被拒的任务，切走再切回来又没了，本机再删它的文件夹，`RESTRICT` 让推送停住。所以不删这样的文件夹。
  * - 文件夹删了、里面有一行不让删：`CASCADE` 由远端一起删掉，`RESTRICT` 在 PostgreSQL 18 上推送停住。所以不锁这样的行。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -109,8 +110,6 @@ class Run {
   /** 乙写过的 `行 字段`；整行删掉的记 `行 *` */
   readonly #foreign = new Set<string>();
   #branch = 'main';
-  /** 有一条分支切不过去了，见文件头 */
-  #isStuck = false;
   #written = 0;
   readonly steps: string[] = [];
 
@@ -125,8 +124,8 @@ class Run {
     for (let index = 0; index < 3; index++) await this.#create(this.#other, index < 2 ? 'ReplayFolder' : 'ReplayFile');
     await this.#other.push();
     await this.#mine.pull();
-    for (let step = 0; step < STEPS && !this.#isStuck; step++) await this.#step();
-    if (!this.#isStuck) await this.#push();
+    for (let step = 0; step < STEPS; step++) await this.#step();
+    await this.#push();
   }
 
   #step(): Promise<unknown> {
@@ -150,10 +149,11 @@ class Run {
       // 还挂着任务的文件夹删不掉
       if (items.some(item => item.table === 'ReplayTask' && item.folder === id)) return;
       if (this.#branch !== 'main' && [...this.#foreign].some(key => key.startsWith(id))) return;
+      const inside = (await serverRows(this.#server)).filter(line => line.endsWith(` ${id}`)).map(idOf);
+      if (inside.some(child => this.#refused.has(child) && this.#tables.get(child) === 'ReplayTask')) return;
       this.#log(`删 ${this.#nameOf(id)}`);
       this.#edited.add(this.#branch);
-      for (const line of await serverRows(this.#server))
-        if (line.endsWith(` ${id}`)) this.#doomed.add(line.split(' ')[0]);
+      for (const child of inside) this.#doomed.add(child);
       await this.#mine.remove(table, id);
       return;
     }
@@ -202,17 +202,9 @@ class Run {
   async #switch(branch: string): Promise<void> {
     if (branch === this.#branch) return;
     this.#log(`切 ${this.#branch} → ${branch}`);
-    const rows = await this.#mine.rows();
-    try {
-      await this.#mine.switchTo(branch);
-      this.#branch = branch;
-    } catch (error) {
-      const reasons = `${String(error)} ${String((error as Error).cause)}`;
-      if (this.#refused.size === 0 || !/foreign key|unique/i.test(reasons)) throw error;
-      this.#log(`切不过去：${reasons}`);
-      expect(await this.#mine.rows(), '切不过去，本机不动').toEqual(rows);
-      this.#isStuck = true;
-    }
+    this.#remember(await this.#mine.rows());
+    await this.#mine.switchTo(branch);
+    this.#branch = branch;
   }
 
   /** 乙改一处，推上去；还没有别的分支时，甲有时抢着也改同一处，见文件头。之后甲拉取 */
@@ -300,9 +292,7 @@ class Run {
     for (const branch of this.#branches) {
       if (branch === home) continue;
       await this.#switch(branch);
-      if (this.#isStuck) return;
       await this.#switch(home);
-      if (this.#isStuck) return;
       this.#expectAlike(rows, await this.#mine.rows(), `${home} → ${branch} → ${home}`);
     }
   }
