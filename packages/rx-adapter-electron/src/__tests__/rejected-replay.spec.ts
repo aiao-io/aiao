@@ -154,6 +154,53 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       });
     });
 
+    describe.each(['squash', 'normal'] as const)('退回远端之后合并（%s）', strategy => {
+      it.each(INSIDE)('子分支往被拒的新文件夹里放了东西（%s）：文件夹一起带过去，再推一次', async table => {
+        const [top, folder] = [
+          await mine.create('ReplayFolder', { title: 'T' }),
+          await mine.create('ReplayFolder', { title: 'N', note: 'n' })
+        ];
+        await server.lock(top);
+        await server.lock(folder);
+        await mine.fork('work');
+        const row = await mine.create(table, { title: 'x', folderId: folder });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${top} denied`, `${folder} denied`].sort());
+        expect(await mine.rows()).toEqual([]);
+        const { entries, merged } = await mine.rx.versionManager.previewMerge('work', { strategy });
+        expect(entries.map(({ entityId, operation }) => `${String(entityId)} ${operation}`).sort()).toEqual(
+          [`${folder} INSERT`, `${row} INSERT`].sort()
+        );
+        expect(await mine.rx.versionManager.mergeBranch('work', { strategy })).toMatchObject({ merged });
+        expect(await mine.rows()).toEqual([`${folder} N n -`, `${row} x - ${folder}`].sort());
+        await server.unlock(folder);
+        expect(await mine.push()).toEqual([]);
+        expect(await serverRows(server)).toEqual(await mine.rows());
+      });
+
+      it('子分支上退掉的改名不当成新改动：别人后来改的名字留着，推上去的只有子分支写的', async () => {
+        const folder = await mine.create('ReplayFolder', { title: 'A' });
+        await mine.push();
+        await other.pull();
+        await server.lock(folder);
+        await mine.update('ReplayFolder', folder, { title: 'A2' });
+        await mine.fork('work');
+        await mine.update('ReplayFolder', folder, { note: '子分支写的' });
+        await mine.switchTo('main');
+        expect(await mine.push()).toEqual([`${folder} denied`]);
+        await server.unlock(folder);
+        await other.update('ReplayFolder', folder, { title: 'A9' });
+        await other.push();
+        await mine.pull();
+        const { entries } = await mine.rx.versionManager.compareBranches('main', 'work');
+        expect(entries).toMatchObject([{ entityId: folder, operation: 'UPDATE', patch: { note: '子分支写的' } }]);
+        await mine.rx.versionManager.mergeBranch('work', { strategy });
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toEqual([`${folder} A9 子分支写的 -`]);
+        expect(await serverRows(server)).toEqual(await mine.rows());
+      });
+    });
+
     describe('被拒的挪动、改名没有退回去：切到更早的分支', () => {
       it.each(INSIDE)(
         '远端的上级是别人刚建的、本机还没有（%s）：更早的分支上它在原处，拉取之后到新的上级',

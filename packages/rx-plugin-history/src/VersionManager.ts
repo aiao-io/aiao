@@ -580,7 +580,10 @@ export class VersionManager {
       throw new AiaoRxError('No active branch found');
     }
     return preview_merge(
-      await this.getLocalRepositories(),
+      {
+        ...(await this.getLocalRepositories()),
+        findMetadata: (entity, namespace) => this.rx.schemaManager.getEntityMetadata(entity, namespace)
+      },
       sourceBranchId,
       currentBranch.id,
       options,

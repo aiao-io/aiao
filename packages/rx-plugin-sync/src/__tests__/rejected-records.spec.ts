@@ -10,11 +10,10 @@ import {
   LOCAL_ONLY_REMOTE_ID,
   PropertyType
 } from '@aiao/rx';
+import { BranchReach, RowLog } from '@aiao/rx-plugin-history';
 import { describe, expect, it } from 'vitest';
-import { BranchReach } from '../branch-reach.js';
 import type { RejectedRow, RowAlignment } from '../rejected-alignment.js';
 import { recordOf } from '../rejected-records.js';
-import { RowLog } from '../row-log.js';
 
 @Entity({
   name: 'RecordedItem',

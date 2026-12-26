@@ -19,12 +19,8 @@ import {
 } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { find_branch_path_to_root, forkPointOf } from './find-switch-branch-step.js';
-import {
-  branch_not_found_error,
-  find_source_changes,
-  merge_into_itself_error,
-  squash_source_changes
-} from './merge-branch.js';
+import { branch_not_found_error, merge_into_itself_error, squash_source_changes } from './merge-branch.js';
+import { read_merge_source, type MergeReaders } from './merge-source.js';
 import {
   branch_tip_point,
   compute_branch_transition_actions,
@@ -88,7 +84,8 @@ export interface BranchComparison {
  * - `delete_edited`：源删了这个实体，目标分叉以来改过它；`fields` 是目标改过的业务字段，会随实体一起没了
  * - `update_deleted`：源改了这个实体，目标里却没有这一行——目标分叉以来删了它，或者它是两边分开之后
  *   由源的上游分支建的（合并只搬源分支自有的变更，建它的那一条带不过去）；UPDATE 找不到行，这次更新落空
- * - `revive_deleted`：源删后重建了这个实体，目标分叉以来删了它；合并会把它重新建出来
+ * - `revive_deleted`：源删后重建了这个实体，目标分叉以来删了它；合并会把它重新建出来。推送被拒、目标上已经退掉的
+ *   新行，源还写着它或者往它下面放了东西时，合并把它整行带回来，也算这一种
  */
 export type MergePreviewConflict =
   | { readonly kind: 'overwrite'; readonly fields: readonly string[] }
@@ -143,7 +140,7 @@ export interface MergePreview {
   /** 预览所按的策略 */
   readonly strategy: MergeStrategy;
 
-  /** 与随后 `mergeBranch()` 返回的 `merged` 一致：压缩为净操作数，逐条为源分支变更条数 */
+  /** 与随后 `mergeBranch()` 返回的 `merged` 一致：压缩为净操作数，逐条为源分支变更条数加整行带过去的行数 */
   readonly merged: number;
 
   /**
@@ -414,7 +411,7 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
 /**
  * 预览把一条分支合并进另一条会落什么。
  *
- * @param readers - 见 {@link SwitchBranchActionReaders}
+ * @param readers - 见 {@link MergeReaders}
  * @param sourceBranchId - 源分支
  * @param targetBranchId - 目标分支（`VersionManager.previewMerge()` 传当前 active 分支）
  * @param options - 见 {@link MergePreviewOptions}
@@ -423,7 +420,7 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
  * @throws {@link AiaoRxError} 合并进自己、或任一分支不存在时，与 `mergeBranch()` 同一句报错
  *
  * @remarks
- * 源分支的改动与合并取法相同（{@link find_source_changes}）。压缩策略复用 {@link squash_source_changes}；
+ * 源分支的改动与合并取法相同（{@link read_merge_source}）。压缩策略复用 {@link squash_source_changes}；
  * 逐条策略保留最终删除，仅在目标当前也不存在时滤掉幽灵条目，实际重放的变更仍全部计入 `merged`。
  *
  * 基准是源 tip 与目标 tip 的最近公共祖先点（merge base）：目标「分叉以来的改动」是基准到目标 tip 的增量，
@@ -439,18 +436,24 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
  * @internal
  */
 export const preview_merge = async (
-  readers: SwitchBranchActionReaders,
+  readers: MergeReaders,
   sourceBranchId: string,
   targetBranchId: string,
   options?: MergePreviewOptions,
-  inTableSet?: ChangeInTableSet
+  inTableSet: ChangeInTableSet = () => true
 ): Promise<MergePreview> => {
   const strategy = options?.strategy ?? 'squash';
   if (sourceBranchId === targetBranchId) throw merge_into_itself_error(sourceBranchId);
   const branches = await allBranches(readers);
   const source = branchOf(branches, sourceBranchId);
   const targetBranch = branchOf(branches, targetBranchId);
-  const sourceChanges = await find_source_changes(readers.changeRepository, source, inTableSet);
+  const { restored, changes } = await read_merge_source(readers, {
+    sourceBranch: source,
+    targetBranchId,
+    strategy,
+    inTableSet
+  });
+  const sourceChanges = [...restored, ...changes];
   const squashed = squash_source_changes(sourceChanges);
   const incoming = strategy === 'normal' ? get_switch_version_actions(sourceChanges, true) : squashed;
   const netCount = incoming.inserts.size + incoming.updates.size + incoming.deletes.size;

@@ -8,8 +8,8 @@
  * 也可能业务表退不退都一样。远端号记 `LOCAL_ONLY_REMOTE_ID`：不推送、不算待推、不能撤销，也不会过期清掉。
  */
 import { type AiaoRxChange, type EntityMetadata, LOCAL_ONLY_REMOTE_ID } from '@aiao/rx';
+import type { BranchReach } from '@aiao/rx-plugin-history';
 import { isEqual } from '@aiao/utils';
-import type { BranchReach } from './branch-reach.js';
 import type { Row } from './push-unique-values.js';
 import type { RejectedRow, RowAlignment } from './rejected-alignment.js';
 import { toLocalValue } from './rejected-local-rows.js';

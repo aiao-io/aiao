@@ -18,6 +18,10 @@
         "kind": "type"
       },
       {
+        "name": "BranchReach",
+        "kind": "both"
+      },
+      {
         "name": "BranchSwitchInterruptedError",
         "kind": "both"
       },
@@ -104,6 +108,10 @@
       {
         "name": "AiaoRxPluginHistoryOptions",
         "kind": "type"
+      },
+      {
+        "name": "RowLog",
+        "kind": "both"
       },
       {
         "name": "SwitchBranchActionReaders",

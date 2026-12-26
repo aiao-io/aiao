@@ -1,7 +1,8 @@
 /**
  * @fileoverview 一条分支的数据由变更日志里的哪些变更组成。
  */
-import { type AiaoRxBranch, type AiaoRxChange, AiaoRxError } from '@aiao/rx';
+import type { AiaoRxBranch, AiaoRxChange } from '@aiao/rx';
+import { find_branch_path_to_root, forkPointOf } from './find-switch-branch-step.js';
 
 /** 一条变更在日志里的位置 */
 export type ChangePosition = Pick<AiaoRxChange, 'id' | 'branchId'>;
@@ -11,11 +12,13 @@ export type ChangePosition = Pick<AiaoRxChange, 'id' | 'branchId'>;
  *
  * @remarks
  * 分叉点总是父分支自己的一条变更；没有分叉点，是停在父分支自己的分叉点上：父分支的变更一条都不算，
- * 再往上那条的截止点由父分支的分叉点给出。与 `ownChangeReach` 同一个口径，那一个只算当前分支。
+ * 再往上那条的截止点由父分支的分叉点给出。
+ *
+ * @internal
  */
 export class BranchReach {
   /** 自己、父分支、再往上，各看得到哪一条为止 */
-  readonly #through = new Map<string, number>();
+  readonly #through: ReadonlyMap<string, number>;
   readonly id: string;
 
   /** 这条分支与它的全部祖先 */
@@ -30,13 +33,8 @@ export class BranchReach {
    */
   constructor(branch: AiaoRxBranch, branches: ReadonlyMap<string, AiaoRxBranch>) {
     this.id = branch.id;
-    this.#through.set(branch.id, Infinity);
-    for (let current = branch; current.parentId;) {
-      const parent = branches.get(current.parentId);
-      if (!parent || this.#through.has(parent.id)) throw new AiaoRxError(`分支 ${branch.id} 的父链走不到根`);
-      this.#through.set(parent.id, current.fromChangeId ?? 0);
-      current = parent;
-    }
+    const path = find_branch_path_to_root(branch, branches);
+    this.#through = new Map(path.map(({ id }, index) => [id, index === 0 ? Infinity : forkPointOf(path[index - 1])]));
   }
 
   /** 这条变更在不在这条分支的数据里 */

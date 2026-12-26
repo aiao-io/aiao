@@ -41,9 +41,8 @@ import {
   TrustedWriteIntent,
   tryGetEntityStatus
 } from '@aiao/rx';
-import type { PushInFlightSession } from '@aiao/rx-plugin-history';
+import { type BranchReach, type PushInFlightSession, RowLog } from '@aiao/rx-plugin-history';
 import { firstValueFrom } from 'rxjs';
-import type { BranchReach } from './branch-reach.js';
 import { getAncestorBranchIds } from './branch-utils.js';
 import { REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
 import { exchangeScope } from './bucket-exchange.js';
@@ -73,7 +72,6 @@ import {
 import { type LocalRow, RejectedLocalRows, rowKeyOf, rowRefOf, toPropertyNames } from './rejected-local-rows.js';
 import type { AlignmentRecord } from './rejected-records.js';
 import { instantiateSyncRecord, settleRemoteBackend, stopOnRemoteBackendMismatch } from './remote-backend.js';
-import { RowLog } from './row-log.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { dependencyEdgeForAction, type SortActionKind, topologicalSortForAction } from './topological-sort.js';

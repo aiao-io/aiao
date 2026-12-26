@@ -14,9 +14,8 @@
  * - 新建没有被收下：没人动过才删。分支自己接着写过的留着，删掉的话那几次改动就没有行可落。
  */
 import { type AiaoRxChange, LOCAL_ONLY_REMOTE_ID, type SwitchVersionActions } from '@aiao/rx';
-import type { BranchReach } from './branch-reach.js';
+import type { BranchReach, RowLog } from '@aiao/rx-plugin-history';
 import type { Row } from './push-unique-values.js';
-import type { RowLog } from './row-log.js';
 
 /** 被拒的一行 */
 export interface RejectedRow {

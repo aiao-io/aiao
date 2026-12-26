@@ -7,8 +7,7 @@
  * 不补的分支：只有元数据、还没物化的；被可写检出位占着的，它有自己的一套业务表，日志补了、表没跟着变，反而对不上。
  */
 import { ACTIVE_BRANCH_KEY, AiaoRxBranch, type SwitchVersionActions, type TransactionExecutor } from '@aiao/rx';
-import { fold_switch_segments } from '@aiao/rx-plugin-history';
-import { BranchReach } from './branch-reach.js';
+import { BranchReach, fold_switch_segments } from '@aiao/rx-plugin-history';
 import { dropBlocked } from './rejected-alignment-blocked.js';
 import { addAlignment, type RejectedRow, type RowAlignment } from './rejected-alignment.js';
 import { type RejectedLocalRows, rowKeyOf, type RowRef, rowRefOf } from './rejected-local-rows.js';
