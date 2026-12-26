@@ -37,7 +37,13 @@
  * 不必猜一个字符串是 JSON 文本还是 JSON 里的字符串。
  */
 
-import type { AiaoRxEntityId, EntityMetadata, SwitchVersionActions, TransactionExecutor } from '@aiao/rx';
+import type {
+  AiaoRxEntityId,
+  EntityMetadata,
+  EntityPropertyMetadata,
+  SwitchVersionActions,
+  TransactionExecutor
+} from '@aiao/rx';
 import {
   AiaoRxError,
   decodeAiaoRxChangeEntityId,
@@ -46,6 +52,7 @@ import {
   parseAiaoRxChangeKey,
   PropertyType,
   quoteSqlIdentifier,
+  replaysMissingValueAsNull,
   sqlIntegerLiteral,
   sqlStringLiteral
 } from '@aiao/rx';
@@ -454,11 +461,19 @@ const fieldTypeOf = (
   field: string
 ): PreImageColumnType | undefined => metadata.propertyMap.get(field)?.type ?? foreignKeyTypeOf(codec, metadata, field);
 
+/** 补丁里没给的列，写完之后是什么值；写入时才求值的给一个与任何值都不等的 `Symbol`。 */
+const unwrittenValueOf = (property: EntityPropertyMetadata): unknown => {
+  if (replaysMissingValueAsNull(property)) return comparablePreImageValue(property.type, null, 'unit');
+  if (typeof property.default === 'function') return Symbol('default-evaluated-at-write');
+  return comparablePreImageValue(property.type, property.default, 'unit');
+};
+
 /**
  * 批内插入的一行写完之后的样子：补丁里有的列取补丁的值，没给的列按 `mergeChanges` 补默认值的口径。
  *
  * @remarks
- * 适配器插入时给没给值的列补上属性的默认值；默认值是函数的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
+ * 适配器插入时给没给值的列补上属性的默认值，只有 {@link replaysMissingValueAsNull} 的字段留空；
+ * 其余默认值是函数的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
  * 记一个与任何值都不等的 `Symbol`——之后真有单元拿它核对，就判成对不上，而不是猜一个值放过去。外键列没有默认值，没给即 `null`。
  * 补丁里认不出的列不记：之后拿它核对的单元在 {@link preImageFieldOf} 那一步就判成 `unknown` 了。
  *
@@ -472,13 +487,11 @@ const insertedValuesOf = (
 ): Map<string, unknown> => {
   const values = new Map<string, unknown>();
   for (const [name, property] of metadata.propertyMap) {
-    const unwritten =
-      typeof property.default === 'function' ?
-        Symbol('default-evaluated-at-write')
-      : comparablePreImageValue(property.type, property.default, 'unit');
     values.set(
       name,
-      Object.hasOwn(patch, name) ? comparablePreImageValue(property.type, patch[name], 'unit') : unwritten
+      Object.hasOwn(patch, name) ?
+        comparablePreImageValue(property.type, patch[name], 'unit')
+      : unwrittenValueOf(property)
     );
   }
   for (const name of metadata.foreignKeyRelationMap.keys()) {

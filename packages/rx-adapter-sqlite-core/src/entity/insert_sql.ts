@@ -23,6 +23,8 @@ import { get_table_name_by_metadata } from '../table-name-resolver.js';
  */
 export interface InsertSqlOptions extends IMutationContext {
   useReplace?: boolean;
+  /** 没给值的列已经由调用方补过默认值，剩下的就该留空：重放旧的新增记录时用 */
+  defaultsFilled?: boolean;
   encryption?: EncryptionContext;
 }
 
@@ -88,7 +90,7 @@ export const generate_entity_insert_sql = async <T extends EntityType>(
   if (updatedAtColumn !== undefined && columns[updatedAtColumn] === undefined) {
     columns[updatedAtColumn] = context?.updatedAt ?? now;
   }
-  fill_encrypted_defaults(metadata, columns, now);
+  if (!context?.defaultsFilled) fill_encrypted_defaults(metadata, columns, now);
 
   const needSaveData = await transformEntityValueToSql(metadata, entityData, context?.encryption);
   const setColumns = Object.keys(needSaveData);

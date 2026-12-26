@@ -26,7 +26,13 @@
  * 不是各写一遍。新增逻辑先问一句「这一格与方言有关吗」——无关的往那两处放。
  */
 import type { AiaoRxEntityId, EntityData, EntityMetadata, SwitchVersionActions, WorktreeTableSet } from '@aiao/rx';
-import { getEntityMetadata, orderExclusionUpdates, parseAiaoRxChangeKey, writesUpdatesBeforeInserts } from '@aiao/rx';
+import {
+  getEntityMetadata,
+  orderExclusionUpdates,
+  parseAiaoRxChangeKey,
+  replaysMissingValueAsNull,
+  writesUpdatesBeforeInserts
+} from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
 import { generate_entity_insert_sql } from '../entity/insert_sql.js';
 import { update_sql } from '../entity/update_sql.js';
@@ -275,12 +281,14 @@ export const convertSwitchResultToSql = async (
     for (const rawEntity of rawEntities) {
       const entityData = await prepareEntityData(metadata, rawEntity);
       for (const [propertyName, property] of metadata.propertyMap) {
+        if (replaysMissingValueAsNull(property)) continue;
         if (entityData[propertyName] === undefined && property.default !== undefined) {
           entityData[propertyName] = typeof property.default === 'function' ? property.default() : property.default;
         }
       }
       const statement = await generate_entity_insert_sql(metadata, tableSet, entityData, {
         useReplace: true,
+        defaultsFilled: true,
         encryption
       });
       statements.push(toSqliteStatement(statement));

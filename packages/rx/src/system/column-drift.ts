@@ -79,6 +79,21 @@ const relationReason = (relation: ForeignKeyRelation): AiaoRxColumnDriftReason |
 const fillsExistingRows = ({ encrypted, default: value, type }: EntityPropertyMetadata): boolean =>
   encrypted !== true && value !== undefined && value !== null && !isFunction(value) && type !== PropertyType.binary;
 
+/**
+ * 重放一条没给这个字段的新增记录时，该不该留空，而不是补默认值。
+ *
+ * @param property - 属性元数据
+ *
+ * @remarks
+ * 没给值的多半是加字段之前写下的记录。可空字段的函数默认值与加密默认值在补列时写不进旧行，旧行是空；
+ * 重放时再算一个，同一行每切一次分支就换一个值，加密的还要先解锁才写得进去。必填字段不能为空，照旧补默认值。
+ * 用户新建记录不经过这里，默认值由 `save()` 补。
+ *
+ * @internal
+ */
+export const replaysMissingValueAsNull = (property: EntityPropertyMetadata): boolean =>
+  property.nullable === true && (property.encrypted === true || isFunction(property.default));
+
 const propertyReason = (property: EntityPropertyMetadata): AiaoRxColumnDriftReason | undefined => {
   if ('primary' in property && property.primary) return 'primary-key';
   // 加密字段的默认值从来不写进建表语句：可空的补出来是空，非空的没有值可填

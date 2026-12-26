@@ -211,14 +211,17 @@ describe('comparablePreImageValue：业务行与单元放到同一个刻度上',
   });
 });
 
-/** 一个列名撞上 `Object.prototype` 成员（`valueOf`）的实体。 */
+/** 一个列名撞上 `Object.prototype` 成员（`valueOf`）的实体，另带三种默认值各一列。 */
 @Entity({
   name: 'PreImageInherited',
   namespace: 'app',
   tableName: 'pre_image_inherited',
   properties: [
     { name: 'title', type: PropertyType.string },
-    { name: 'valueOf', type: PropertyType.string, nullable: true }
+    { name: 'valueOf', type: PropertyType.string, nullable: true },
+    { name: 'token', type: PropertyType.string, nullable: true, default: () => crypto.randomUUID() },
+    { name: 'stamp', type: PropertyType.string, default: () => crypto.randomUUID() },
+    { name: 'state', type: PropertyType.string, nullable: true, default: 'draft' }
   ]
 })
 class PreImageInherited extends EntityBase {}
@@ -251,8 +254,8 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
 
   /** 这一行上的一个单元。 */
   const unitOf = (
-    operation: 'insert' | 'update',
-    patch: Record<string, unknown>,
+    operation: 'insert' | 'update' | 'delete',
+    patch: Record<string, unknown> | null,
     inversePatch: Record<string, unknown> | null
   ) => ({
     unitId: `unit-${operation}`,
@@ -278,5 +281,24 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
     );
 
     expect(mismatch).toBeUndefined();
+  });
+
+  it.each([
+    ['可空、默认值是函数：适配器留空，按空核对', { token: null }, undefined],
+    ['必填、默认值是函数：写入时才知道，判成对不上', { stamp: null }, 'unit-delete'],
+    ['常量默认值：按默认值核对', { state: 'draft' }, undefined],
+    ['常量默认值：与默认值不同就对不上', { state: null }, 'unit-delete']
+  ])('%s', async (_case, inversePatch, unitId) => {
+    const mismatch = await findImportPreconditionMismatch(
+      emptyTableExecutor as unknown as TransactionExecutor,
+      context as unknown as CommitWriteContext,
+      domain,
+      [
+        { commitId: 'c1', units: [unitOf('insert', { title: 'a' }, null)] },
+        { commitId: 'c2', units: [unitOf('delete', null, inversePatch)] }
+      ]
+    );
+
+    expect(mismatch?.unitId).toBe(unitId);
   });
 });
