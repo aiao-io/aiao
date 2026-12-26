@@ -180,15 +180,16 @@ CREATE TABLE public.rx_change (
   "localId"     integer,
   "clientId"    varchar,
   "createdAt"   timestamptz(3) NOT NULL DEFAULT now(),
-  "updatedAt"   timestamptz(3) NOT NULL DEFAULT now()
+  "updatedAt"   timestamptz(3) NOT NULL DEFAULT now(),
+  "columnTimes" jsonb  -- 每一列最后改的时间；和 createdAt 相同的不写
 );
-
-CREATE UNIQUE INDEX idx_rx_change_local_id_client_id
-ON public.rx_change("clientId", "localId")
-WHERE "clientId" IS NOT NULL AND "localId" IS NOT NULL;
 ```
 
-`clientId + localId` 是本地 push 到远端的幂等键。从尚无此索引的旧库升级时，须按系统表迁移执行 `docker/sql/01-rx-system-tables.sql`；它为每个重复键保留最早的远端 change、删除后续重复记录，再建立部分唯一索引。本次函数升级还须将 02 与 04 放在同一数据库事务内执行，见下方[级联删除](#级联删除)及[迁移说明](https://docs.aiao.io/docs/migration/supabase-update-push)。
+这里只列主要的列。推送的日志由服务端照真正落库的行写，不经推送直接改表的由同步触发器写，见[日志照落库的行写](https://docs.aiao.io/docs/adapters/supabase#日志照落库的行写)。
+
+重推靠回执表 `rx_push_receipt` 认出来：收下的每条源变更留一行，按推送的账号分开记，换了 `clientId` 也认得出，不会写第二遍。
+
+已经在用的库用一条命令升级，在一个事务里做完，见[升级 Supabase 服务端到 0.1.0](https://docs.aiao.io/docs/migration/supabase-server-change-log)。先升级服务端，再升级客户端。
 
 ### `rx_branch`（分支元数据）
 
@@ -218,7 +219,7 @@ CREATE TABLE public.rx_branch (
 > 生产部署在 01～04 之后执行 `docker/sql/production/rx-change-grants.sql`：anon 默认只能读取分区日志的 `public` 区，authenticated 按 caller buckets 读取，通用拉取与推送仍需已登录身份。非 main 分支由首个写入者认领、只有所有者能写，详见[生产部署](https://docs.aiao.io/docs/adapters/supabase#日志同步只对已登录身份开放)。
 > 同步事务依赖 RPC：`rx_mutations`（内部调用 `rx_batch_upsert`、`rx_batch_update_rows`、`rx_batch_delete`、`rx_existing_ids`）、`rx_check_rls`、`rx_enable_sync_for_branch`、`rx_backend_id`。`rx_batch_update` 保留原有整数计数返回值。
 >
-> `rx_backend_id` 读单行表 `rx_backend` 里的远端身份：库重建或 `TRUNCATE rx_change` 后换新值，同步插件发现它变了就停止同步并报 `RemoteBackendMismatchError`。已有部署的升级步骤见[迁移说明](https://docs.aiao.io/docs/migration/supabase-remote-backend)。
+> `rx_backend_id` 读单行表 `rx_backend` 里的远端身份：库重建或 `TRUNCATE rx_change` 后换新值，同步插件发现它变了就停止同步并报 `RemoteBackendMismatchError`。已有部署照[升级 Supabase 服务端](https://docs.aiao.io/docs/migration/supabase-server-change-log)的命令升级，恢复办法见[迁移说明](https://docs.aiao.io/docs/migration/supabase-remote-backend)。
 > 树查询**不依赖任何数据库函数**：`SupabaseTreeRepository` 按层发 `select`（每层一次 `in('parentId', ...)`）逐级展开，
 > 因此深树会产生与深度成正比的往返次数。
 
@@ -323,20 +324,20 @@ class SupabaseTreeRepository<T> extends SupabaseRepository<T> {
 
 1. 收集本地未推送变更（`remoteId = null`）
 2. 变更压缩：`INSERT→UPDATE*` → `INSERT`；`INSERT→DELETE` → 丢弃；`UPDATE*→DELETE` → `DELETE`
-3. 调用 RPC `rx_mutations`，在单事务内写 `rx_change` + 实体表（`p_skip_sync=true`，触发器捕获实际删除，RPC 先写源日志再写隐式级联 DELETE），参数见下表
+3. 调用 RPC `rx_mutations`，在单事务内写实体表 + `rx_change`（`p_skip_sync=true`：触发器先收着每一行的变化，业务写全部做完之后，RPC 照落库的行合并、排好先后，统一写日志），参数见下表
 4. 返回 `maxChangeId` 与 `changeIdMapping`（localId → remoteId）
-5. 相同 `(clientId, localId)` 重试时返回首次提交的 remoteId，不重复写 change，也不重复执行实体副作用
+5. 收下过的变更再推一次，返回第一次的 remoteId，不重复写日志，也不重复执行实体副作用
 6. 全部远端批次成功后，在一个本地事务内同时保存 mapping 和推送水位；本地事务失败时可重试整个未确认批次
 
 `rx_mutations` 参数（实体表按 `p_upserts` → `p_updates` → `p_deletes` 顺序执行；非 main 分支三个写数组为空，只写变更记录）：
 
-| 参数          | 形状                                               | 落库方式                                                                                   |
-| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `p_upserts`   | `[{ table, schema, data: [{ id, ...全部列 }] }]`   | 新增实体：`INSERT … ON CONFLICT (id) DO UPDATE`                                            |
-| `p_updates`   | `[{ table, schema, data: [{ id, ...修改的列 }] }]` | 修改实体：普通 `UPDATE`，只改出现的列，未出现的列保持原值                                  |
-| `p_deletes`   | `[{ table, schema, ids: [...] }]`                  | 删除实体                                                                                   |
-| `p_changes`   | `AiaoRxChange[]`                                   | 写入 `rx_change`；`(clientId, localId)` 重复时整批实体操作跳过                             |
-| `p_skip_sync` | `boolean`                                          | `true` 时显式变更使用 `p_changes`，触发器捕获实际删除，RPC 在源日志之后统一写入隐式 DELETE |
+| 参数          | 形状                                               | 落库方式                                                                                         |
+| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `p_upserts`   | `[{ table, schema, data: [{ id, ...全部列 }] }]`   | 新增实体：`INSERT … ON CONFLICT (id) DO UPDATE`                                                  |
+| `p_updates`   | `[{ table, schema, data: [{ id, ...修改的列 }] }]` | 修改实体：普通 `UPDATE`，只改出现的列，未出现的列保持原值                                        |
+| `p_deletes`   | `[{ table, schema, ids: [...] }]`                  | 删除实体                                                                                         |
+| `p_changes`   | `AiaoRxChange[]`                                   | 源变更：和上面三个数组核对、认出重推、取编辑时间；日志的内容取自落库的行。非 main 分支照它写日志 |
+| `p_skip_sync` | `boolean`                                          | `true`（推送）时日志在业务写做完之后统一写；`false`（直写）时触发器当场写                        |
 
 推送返回对象含 `upserted`（新增行）/ `updated`（修改计数）/ `deleted` / `changes` / `max_change_id` / `change_id_mapping`；直写事务的 `upserted` 另包含修改的服务器行，推送不返回这些修改行。
 
@@ -347,17 +348,19 @@ class SupabaseTreeRepository<T> extends SupabaseRepository<T> {
 | `42501`  | `denied` | 行仍存在，但调用方的行级权限不允许修改       |
 | `RX001`  | `gone`   | 行已不存在（被删除），不会插入残缺行把它复活 |
 
-错误码口径见 [US-220 sqlstate-registry](https://github.com/aiao-io/aiao/blob/8cc005bb2dda3de51ab0eabb0cdea7e833395c35/specs/006-us220-update-push-semantics/contracts/sqlstate-registry.md)。从旧版本升级须先执行新版 SQL 再升级客户端，见 [迁移说明](https://docs.aiao.io/docs/migration/supabase-update-push)。
+带回执的推送（同步插件都是这样推），数据库没有留下来的写入也报被拒，同样是 `42501` / `denied`：新建被触发器丢掉、修改被改回原样、删除被拦下。推送之前核对不上的整批拒绝，错误码 `RX002`，说出是哪张表哪一列，见[推送报 RX002](https://docs.aiao.io/docs/adapters/supabase#推送报-rx002)。
+
+错误码口径见 [US-220 sqlstate-registry](https://github.com/aiao-io/aiao/blob/8cc005bb2dda3de51ab0eabb0cdea7e833395c35/specs/006-us220-update-push-semantics/contracts/sqlstate-registry.md)。
 
 ### 级联删除
 
-推送父行删除后，数据库按 `ON DELETE CASCADE` 实际删除的子行各有一条 DELETE 日志。同批已显式删除的子行沿用客户端日志与 `clientId + localId` 映射，RPC 不再追加重复的隐式日志；显式删除与实际删除按 id 列类型的等值关系配对（与 DELETE 同一判据，uuid 大小写、`numeric` 的 `1` 与 `1.00` 认成同一行），并按分区根表归并，经分区根表或叶分区删除同样只记一条。若子行先被 RLS 拒绝、随后被允许的父删除级联，最终回执按实际结果记为 `applied`。最后一条显式 DELETE 的快照一律取被删行的 `OLD`（客户端 DELETE 的 `inversePatch` 不含 `id`，不能替代），重试成功批次不重复记日志。
+推送删掉父行之后，随外键删掉的子行各有一条 DELETE 日志，外键被置空的子行各有一条 UPDATE 日志。它们的 `clientId` / `localId` 为空，推送的那台设备自己也拉得到。
 
-触发器先在事务上下文中捕获实际删除；RPC 将隐式 DELETE 追加在客户端源日志之后，统一写入。同批先新增或修改子行、再删父行时，其他端按 INSERT / UPDATE → 隐式 DELETE 的顺序拉取，最终子行不会被较晚的源日志复活；全部日志与业务写一同提交或回滚。
+- 同批已经显式删除的子行只记一条，带着自己的编号映射。显式删除与实际删除按 id 列类型的等值关系配对（uuid 大小写、`numeric` 的 `1` 与 `1.00` 认成同一行），并按分区根表归并。子行先被 RLS 拒绝、随后被允许的父删除带走的，回执按实际结果记为 `applied`。
+- 同批先新增或修改子行、再删父行的，合并之后只剩真正的变化，别的设备拉取之后子行不会复活。全部日志与业务写一同提交或回滚。
+- 外键动作可以动到按业务表 RLS 看不见的子行，业务表 RLS 不会自动给日志提供逐行授权隔离。
 
-隐式级联日志保留完整 `OLD`（`beforeData`）、空 `afterData` 与 `snapshotComplete = true`，`clientId` / `localId` 为 NULL，因此推送端自己也能拉回子行删除。外键可删除按业务表 RLS 不可见的子行；日志沿用触发器模式现有的读取边界，业务表 RLS 不会自动给变更日志提供逐行授权隔离。
-
-升级本次直写 UPDATE 与级联日志修复时，先在同一数据库事务中按 02 → 04 执行 `docker/sql/02-rx-sync-functions.sql`、`docker/sql/04-rx-utils-functions.sql` 并一起提交，再升级客户端。使用 `psql --single-transaction` 同时传入两个 `-f`；使用 Supabase SQL Editor 时，在同一次执行中以 `BEGIN` / `COMMIT` 包住两份文件的完整内容。不能原子执行时须在维护窗口禁止写入，避免新触发器与旧 RPC 混用。`01-rx-system-tables.sql` 无变化；已安装系统表及幂等索引的数据库无需为这两项修复重跑它。完整命令见[迁移说明](https://docs.aiao.io/docs/migration/supabase-update-push)。
+完整规则见[级联删除的日志](https://docs.aiao.io/docs/adapters/supabase#级联删除的日志)。
 
 ### Pull（`pullChanges` / `pullChangesBatch`）
 

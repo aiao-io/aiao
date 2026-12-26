@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-015-identity-scoped-sync
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-26
 tags: [core, sync, push, bucket, supabase, performance]
 ---
 
@@ -83,6 +83,8 @@ INVEST 检查清单:
 | 7   | Admin 用户端只改了购物车，同步过一轮；普通用户与有一个、三个可读工作台的账号 | 加购一轮（条件推送，再拉一次购物车） | 一个请求（`rx_mutations_reconcile`），推后拉取用带回的那一页；全栈请求预算的加购段只有它                             | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+AC#5 里「服务端没声明 `mutationsReconcile`」的一半由 [US-250](../adapter/US-250-server-written-change-log.md) 接替：从 0.1.0 起（计划中），客户端连到没升级的服务端 SQL 就拒绝同步。
 
 验收证据：
 

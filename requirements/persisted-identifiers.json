@@ -357,6 +357,7 @@
     "legacyModules": [
       "**/*legacy*",
       "**/*rename-upgrade*",
+      "scripts/supabase-upgrade.testkit.mjs",
       "packages/rx/src/__tests__/backup/backup-manifest.spec.ts",
       "packages/rx/src/backup/backup-manifest.ts",
       "packages/rx-adapter-electron/src/__tests__/pglite-data-directory.spec.ts",

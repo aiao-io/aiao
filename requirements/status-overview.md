@@ -9,18 +9,19 @@
 | 状态           | 数量 |
 | :------------- | :--- |
 | ✅ Done        | 183  |
-| 🚧 In Progress | 1    |
+| 🚧 In Progress | 2    |
 | 👀 In Review   | 3    |
 | 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 205  |
+| **合计**       | 206  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（1 条）
+## 进行中（2 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
+- [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)：未通过 AC#4、#7～#9、#13、#16、#18～#20、#32、#33、#35（12/35）
 
 ## 待评审（3 条）
 
@@ -260,6 +261,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](stories/adapter/US-246-subscription-check-settled-by-exchange.md)
 - ✅ [US-247 条件写入代替推前读取：远端在本机游标之后有别的客户端的改动时一行不写、交回那一段，本机裁决之后再推](stories/adapter/US-247-conditional-push-replaces-pre-pull.md)
 - ✅ [US-248 公开目录按版本共享快照：访客先看版本清单，本机已是最新就不发请求，第一次打开取能被 CDN 缓存的快照](stories/adapter/US-248-public-snapshot-by-version.md)
+- 🚧 [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)
 
 ### [本机修改工作台：推送、拉取、撤销与历史的统一交互](epics/epic-016-local-change-workbench.md)
 

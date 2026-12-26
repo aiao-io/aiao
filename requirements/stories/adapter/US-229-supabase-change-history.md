@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-26
 tags: [adapter, supabase, sql, history, audit, security]
 ---
 
@@ -84,6 +84,8 @@ INVEST 检查清单:
 | 14  | dev-rx-supabase，Alice 编辑过一件星河零售的商品 | 打开这件商品的「变更历史」             | 按时间列出每次修改的前后值与操作者；访客与 Bob 看不到入口                                                         | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+AC#2 的粒度由 [US-250](./US-250-server-written-change-log.md) 接替：一次推送里同一条记录改几次，历史合成一条，快照取自真正落库的行；没有改到行就没有历史。
 
 验收证据：
 

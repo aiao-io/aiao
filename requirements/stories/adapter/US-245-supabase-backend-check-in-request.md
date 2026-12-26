@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-015-identity-scoped-sync
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-26
 tags: [adapter, supabase, sync, remote-backend, performance]
 ---
 
@@ -99,6 +99,8 @@ P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次
 | 12  | 实现完成                                                                                                             | 独立安全评审（写入 RPC、执行授权、错误内容） | 结论通过，记录可复验                                                                                                                               | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+AC#6 的「新客户端连旧服务端照旧」由 [US-250](./US-250-server-written-change-log.md) 接替：从 0.1.0 起（计划中），客户端连到没升级的服务端 SQL 就拒绝同步，不再逐项协商。
 
 验收证据：
 

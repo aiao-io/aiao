@@ -37,6 +37,7 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 ### 同步协议
 
 - **分区日志与旧日志同表、按区隔离。** 分区实体的变更照样记进 `rx_change`，带上 `bucket` 列；读取与实时频道按 `rx_caller_buckets()` 放行，未分区的旧日志保持 [US-225](../stories/adapter/US-225-supabase-sync-protocol-access-baseline.md) 的授权。试验时定的是单独成表，实现改成了加列，以 [US-033](../stories/core/US-033-identity-scoped-read-sync.md) 与参考 SQL 为准。
+- **日志由服务端按落库的行写。** 源变更里只取编号、事务号、编辑时间与这次要改的列；日志、历史与逐实体回执都看真正变了的行，没有改到行就没有日志（[US-250](../stories/adapter/US-250-server-written-change-log.md)）。
 - **变更历史与同步日志分开。** 同步日志（含分区日志）不带正文的规则不变；完整前后快照、操作者与来源只进独立的历史表，覆盖所有登记同步的表，只对当前能编辑该行的成员经受控 RPC 按列权限开放（[US-229](../stories/adapter/US-229-supabase-change-history.md)）。
 - **一行换区时旧区只记移除。** 换租户、公开改私有时，旧区的成员只收到「移除」，新区收到一条写入。
 - **公开数据也走分区同步，按实体同步规则只取一部分。** 登录用户与 anon 都能订阅公开区，但只同步实体规则选中的行（例如关注的分类、近期的、收藏的），这部分离线可用；不做公开数据的全量下载。
@@ -69,6 +70,7 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 - [x] 租户内成员权限：管理员能改、员工只能看；越权的写在服务端被拒、在本机对齐，本地写入口当场拒绝，三端按行显隐（服务端与演示 [US-234](../stories/adapter/US-234-supabase-tenant-member-permissions.md)，本地判定与三端界面 [US-029](../stories/core/US-029-rbac-owner-role-permission.md)）
 - [x] 三端验收：实体列表与详情的权限矩阵（[US-029](../stories/core/US-029-rbac-owner-role-permission.md) 阶段 D）；身份切换的平台能力（[US-237](../stories/adapter/US-237-supabase-session-layer.md)），三端业务验收由 Admin 的 ADMIN-US-222～224 承接。同步流程的三端验收同样由 Admin 承接：三端应用各自的 `rx/order-database.ts` 都装 `aiaoRxPluginSync`，由 Admin 的三端全栈 e2e 覆盖；平台自己没有三端的同步流程用例
 - [x] 只接身份与授权：自带数据协议、不走日志同步的库也能用平台的身份核对与授权快照，服务端只需授权函数（[US-238](../stories/adapter/US-238-supabase-adapter-identity-grants-only.md)）
+- [ ] 日志取自落库的行：变更日志与历史由服务端按真正落库的行写，别的设备收到的就是数据库里的样子；已有的库一条命令升好（[US-250](../stories/adapter/US-250-server-written-change-log.md)）
 - [ ] 区内按行细分：同一个区里成员可读的行不同时，分区日志不向成员暴露他读不到的行的 id 与变更时间（尚无故事认领）
 - [ ] 存在性信号：推送对调用方不可见的行按「不存在」回执，不再区分「被拒绝」与「已不存在」（尚无故事认领）
 
@@ -111,6 +113,7 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 - [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](../stories/adapter/US-246-subscription-check-settled-by-exchange.md) (Medium) — Storefront 计划 §3.3
 - [US-247 条件写入代替推前读取：远端在本机游标之后有别的客户端的改动时一行不写、交回那一段，本机裁决之后再推](../stories/adapter/US-247-conditional-push-replaces-pre-pull.md) (Medium) — Storefront 计划 P7
 - [US-248 公开目录按版本共享快照：访客先看版本清单，本机已是最新就不发请求，第一次打开取能被 CDN 缓存的快照](../stories/adapter/US-248-public-snapshot-by-version.md) (Medium) — Storefront 计划 P8
+- [US-250 推送日志由服务端按真正落库的行产生](../stories/adapter/US-250-server-written-change-log.md) (High) — A 服务端脚本 → B 升级、退回与文档 → C Admin → D 0.1.0 的客户端
 
 US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，改公共包与平台 SQL，所以登记在平台、不挂 Admin（Admin 的 ADMIN-EPIC-011 不改公共包）。三条共用一个基线：Admin 购物车集成用例里 ADMIN-US-288 AC#8 的请求预算。立项时只改了购物车的一轮普通用户 16 次、有一个可读工作台的成员 18 次；US-245 之后两类账号都是 3 次，US-044 与 US-247 之后是 1 次。
 

@@ -10,13 +10,13 @@
 | 状态           | 数量   |
 | :------------- | :----- |
 | ✅ Done        | 183    |
-| 🚧 In Progress | 1      |
+| 🚧 In Progress | 2      |
 | 👀 In Review   | 3      |
 | 📝 Backlog     | 18     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **22** |
+| **未完成合计** | **23** |
 
-仓库还剩 **22 条**未关闭故事（1 In Progress + 3 In Review + 18 Backlog + 0 Blocked）。
+仓库还剩 **23 条**未关闭故事（2 In Progress + 3 In Review + 18 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -33,6 +33,7 @@
 | 2    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md)        | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装）                             | 真机与人工走查；owner 已定暂不安排                                                                                                                                                                                 |
 | 3    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                     | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                         | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                                                                                                                           |
 | 4    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md) | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                           |
+| 5    | [US-250](stories/adapter/US-250-server-written-change-log.md)                                                            | 🚧 In Progress                | 服务端脚本、升级与退回、Admin 已写好；差真客户端的几种情形、已发布的客户端各跑一遍，以及 0.1.0 的客户端（AC#20、#32、#33、#35）                                                                                                 | 0.0.33 发布之后合进主线；客户端等推送次序的修复                                                                                                                                                                    |
 
 ### 立项池（待 owner 决策，未进任何批次）
 
