@@ -635,15 +635,9 @@ Two more limits:
 
 #### Commits that swap unique values cannot be imported
 
-When several rows swap unique values in the same commit, other devices may be unable to import it. `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. A brand-new device importing from the start fails the same way. The device that creates the commit gets no warning.
+When several rows in one commit swap, rotate, or pass along a unique value, other devices can still import it, and so can a brand-new device. Only one case cannot be imported: a composite foreign key references the unique index, and none of its columns can take a temporary value. For example, they are all enum, boolean or encrypted columns, or a CHECK rejects temporary values.
 
-Whether this happens depends on the kind of unique index:
-
-| Unique index                                                             | Two rows swap, or several rotate | Several rows rename in a chain, no cycle                                         |
-| ------------------------------------------------------------------------ | -------------------------------- | -------------------------------------------------------------------------------- |
-| Ordinary unique index                                                    | Imports                          | Imports                                                                          |
-| Referenced by a composite foreign key                                    | Cannot be imported               | Imports                                                                          |
-| Declared with an expression, a generated column, `method`, or `dialects` | Cannot be imported               | Cannot be imported when the row taking a value comes before the row releasing it |
+In that case `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. The device that creates the commit gets no warning.
 
 **To avoid it:** commit twice. Change all the affected rows to temporary values and commit, then change them to the final values and commit again. Saving the temporary values without committing does not help: a commit only holds the last state of each row.
 
@@ -666,7 +660,10 @@ await db.versionManager.switchBranch(trunk);
 await db.versionManager.removeBranch('import-detour');
 ```
 
-Version 0.0.31 is affected more widely: with an ordinary unique index, swaps and rename chains may also fail to import, and the error is the database's own unique violation. Upgrade the importing device to 0.0.32, and the commits marked "Imports" in the table can be imported without being committed again.
+Earlier versions are affected more widely. Upgrade the importing device to 0.0.33, and these existing commits can be imported without being committed again:
+
+- **0.0.32:** on an index that a composite foreign key references, swaps and rotations cannot be imported. On an index declared with an expression, a generated column, `method` or `dialects`, swaps, rotations and some rename chains cannot be imported.
+- **0.0.31:** with an ordinary unique index, swaps and rename chains may also fail to import, and the error is the database's own unique violation.
 
 ### Shallow import: load only recent history first
 
