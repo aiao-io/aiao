@@ -1366,6 +1366,10 @@
         "kind": "type"
       },
       {
+        "name": "LOCAL_ONLY_REMOTE_ID",
+        "kind": "value"
+      },
+      {
         "name": "LocalAiaoRxAdapter",
         "kind": "type"
       },

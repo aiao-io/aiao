@@ -1,4 +1,4 @@
-import { AiaoRx, AiaoRxChange, getEntityMetadata, SyncType } from '@aiao/rx';
+import { AiaoRx, AiaoRxChange, getEntityMetadata, SyncType, type UUID } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { Todo } from '@aiao/rx-test/entities';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -26,7 +26,7 @@ describe('切分支只写净变化', () => {
     if (rx) await rx.disconnectAll();
   });
 
-  const titleOf = async (id: string) =>
+  const titleOf = async (id: UUID) =>
     (
       await adapter.getRepository(Todo).find({
         where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id }] }
@@ -81,7 +81,7 @@ describe('切分支只写净变化', () => {
   });
 
   it('删掉之后用同一个 id 另建的行：两边各看到自己的那一行，创建时间也是', async () => {
-    const createdAtOf = async (id: string) =>
+    const createdAtOf = async (id: UUID) =>
       (
         await adapter.getRepository(Todo).find({
           where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id }] }
@@ -92,9 +92,7 @@ describe('切分支只写净变化', () => {
     const first = await createdAtOf(id);
     await todo.remove();
     await new Promise(resolve => setTimeout(resolve, 5));
-    const rebuilt = new Todo();
-    rebuilt.id = id;
-    rebuilt.title = 'rebuilt';
+    const rebuilt = Object.assign(new Todo(), { id, title: 'rebuilt' });
     await rebuilt.save();
     const second = await createdAtOf(id);
     expect(second).not.toBe(first);
