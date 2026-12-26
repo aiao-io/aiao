@@ -3,7 +3,7 @@
  * `browser-server.mjs`、`deployed-fixtures.mjs`）只读这份配置，不写死任何应用的目录。
  *
  * @typedef {object} E2eSite 一个端口托管的静态产物
- * @property {number} port 相对起始端口（`ADMIN_E2E_PORT_BASE`，默认 8306）的偏移；3 是夹具、4 是命令入口，不能占用
+ * @property {number} port 相对起始端口（`ADMIN_E2E_PORT_BASE`，由应用的 `playwright.config.ts` 定）的偏移；3 是夹具、4 是命令入口，不能占用
  * @property {string} directory 产物目录（绝对路径）
  * @property {{ prefix: string, directory: string }} [mount] 同一个源的子路径下另托管一份产物，例如 `{ prefix: '/shop', … }`
  *

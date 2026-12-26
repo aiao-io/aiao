@@ -76,11 +76,14 @@ if (mode !== 'node' && mode !== 'edge') throw new Error(`ADMIN_E2E_COMMANDS must
 /** 被测的应用：托管哪些产物、数据模式清单在哪（`ADMIN_E2E_APP`，见 `e2e-app.mjs`）。 */
 const app = await loadE2eApp();
 /**
- * 本机端口：夹具、命令入口与应用登记的各个产物，都从起始端口（默认 8306）起按偏移占用。另起一组端口（`ADMIN_E2E_PORT_BASE`，与
- * `playwright.config.ts` 同一个变量）可以与另一次运行并行，各连自己的一次性栈。
+ * 本机端口：夹具、命令入口与应用登记的各个产物，都从起始端口起按偏移占用。起始端口由应用的 `playwright.config.ts` 定，经
+ * `ADMIN_E2E_PORT_BASE` 传来，每个应用一段；另给一个值可以与另一次运行并行，各连自己的一次性栈。
  */
-const portBase = Number(process.env['ADMIN_E2E_PORT_BASE'] ?? '8306');
-if (!Number.isInteger(portBase)) throw new Error('ADMIN_E2E_PORT_BASE must be an integer port');
+const portBase = Number(process.env['ADMIN_E2E_PORT_BASE']);
+if (!Number.isInteger(portBase) || portBase <= 0)
+  throw new Error(
+    'ADMIN_E2E_PORT_BASE must be an integer port: set it in the playwright.config.ts of the app under test'
+  );
 const ports = { fixtures: portBase + reservedPorts.fixtures, commands: portBase + reservedPorts.commands };
 const origins = app.sites.map(site => `http://127.0.0.1:${portBase + site.port}`).join(',');
 // 应用的数据模式清单：每个测试工作区初始化时登记为第一个数据模式版本，与正式初始化相同

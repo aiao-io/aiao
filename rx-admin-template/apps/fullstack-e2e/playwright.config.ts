@@ -38,9 +38,10 @@ const fullflowOnly = /fullflow\/.*\.spec\.ts$/;
 
 /**
  * 本机拓扑的起始端口（`ADMIN_E2E_PORT_BASE`，默认 8306）：三端、夹具、命令入口、验证页、用户端与同源部署依次占用之后的八个，
- * 见 `browser-server.mjs`。
+ * 见 `browser-server.mjs`；测试服务从同一个环境变量读它。
  */
-const portBase = Number(process.env['ADMIN_E2E_PORT_BASE'] ?? '8306');
+process.env['ADMIN_E2E_PORT_BASE'] ??= '8306';
+const portBase = Number(process.env['ADMIN_E2E_PORT_BASE']);
 const local = (offset: number) => `http://127.0.0.1:${portBase + offset}`;
 
 function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'projects'> {
