@@ -95,6 +95,24 @@ class OrderLoan extends EntityBase {}
 })
 class OrderLabel extends EntityBase {}
 
+/** 用租户加 id 两列引用书架 */
+@Entity({
+  name: 'OrderSeat',
+  properties: [
+    { name: 'tenant', type: PropertyType.string },
+    { name: 'shelfId', type: PropertyType.uuid }
+  ],
+  foreignKeys: [
+    {
+      name: 'order_seat_shelf',
+      properties: ['tenant', 'shelfId'],
+      mappedEntity: 'OrderShelf',
+      mappedProperties: ['tenant', 'id']
+    }
+  ]
+})
+class OrderSeat extends EntityBase {}
+
 /** 空值也算重复的唯一索引 */
 @Entity({
   name: 'OrderSlot',
@@ -346,6 +364,15 @@ describe('先删还是后删', () => {
       .remove(OrderShelf, '旧书架', { title: '旧', tenant: '甲', code: 'A1' })
       .remove(OrderShelf, '别的书架', { title: '别的', tenant: '甲', code: 'C3' });
     expect(arrange(log, OrderShelf, OrderLabel)).toEqual([['删 别的书架'], ['改 标签'], ['删 旧书架']]);
+  });
+
+  it('外键里有 id 的只按 id 认上级：书架换过租户之后才挂上去、又连租户一起挪走的，照样等它', () => {
+    const log = new Log()
+      .edit(OrderShelf, '旧书架', { tenant: '甲' }, { tenant: '乙' })
+      .edit(OrderSeat, '座位', { tenant: '甲', shelfId: '别处' }, { tenant: '乙', shelfId: '旧书架' })
+      .edit(OrderSeat, '座位', { tenant: '乙', shelfId: '旧书架' }, { tenant: '丙', shelfId: '新书架' })
+      .remove(OrderShelf, '旧书架', { title: '旧', tenant: '乙', code: null });
+    expect(arrange(log, OrderShelf, OrderSeat)).toEqual([['改 座位'], ['删 旧书架']]);
   });
 
   it('复合外键有一列是空的，就没有引用谁', () => {
