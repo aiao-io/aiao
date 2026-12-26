@@ -19,6 +19,7 @@ import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { evaluate, exampleIn } from './doc-examples.js';
 import { migration, REOPENABLE_LOCALS, stopReopenableLocals } from './reopenable-locals.js';
 
 type Row = Record<string, unknown>;
@@ -74,7 +75,7 @@ const fillNormal = (Note: EntityType): MigrationType[] => [
 describe.each(Object.entries(REOPENABLE_LOCALS))(
   '加字段之后导入以前的提交（%s）',
   { timeout: PGLITE_TEST_TIMEOUT },
-  (_name, local) => {
+  (name, local) => {
     const opened: AiaoRx[] = [];
     const closeAll = async (): Promise<void> => {
       for (const rx of opened.splice(0)) await rx.disconnectAll();
@@ -239,6 +240,55 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(await library.stored()).toEqual([]);
     });
 
+    describe('照文档「必填改成可空」放开旧列', () => {
+      const SCHEMA_DOC = 'website/docs/migration/schema.md';
+      const before = name === 'SQLite' ? 'SQLite 系列改不了列的约束，要换成一个新列：' : 'PGlite 可以直接放开：';
+      const relaxed =
+        (columnDefault?: string) =>
+        async (Note: EntityType): Promise<MigrationType> => {
+          const code = exampleIn(SCHEMA_DOC, '在迁移里改名、删列', before);
+          const relax = await evaluate<MigrationType>(
+            `return ${columnDefault ? code.replace(/const byDefault = .*;/, `const byDefault = " DEFAULT ${columnDefault}";`) : code}`,
+            { Note, PropertyType }
+          );
+          if (!columnDefault || name === 'SQLite') return relax;
+          return migration(relax.name, async executor => {
+            await relax.up(executor);
+            await executor.query(
+              `ALTER TABLE ${executor.tableRef(Note)} ALTER COLUMN "level" SET DEFAULT ${columnDefault}`
+            );
+          });
+        };
+      /** 必填的那一版上导入失败过的库，升级到 `Version` 并放开旧列，再导入 */
+      const importRelaxed = async (
+        Version: EntityType,
+        history: readonly CommitExchangeRecord[],
+        columnDefault?: string
+      ) => {
+        const failed = await failedOn(REQUIRED, await authored(REQUIRED));
+        const [Declared] = cloneEntityClasses([Version]);
+        const relax = await relaxed(columnDefault)(Declared);
+        const library = await open(failed, Version, Note => [...fillNormal(Note), relax]);
+        return { outcome: await library.import(history), levels: await library.levels() };
+      };
+
+      it('迁移里统一填成默认值、后来有人清空过：不用换库', async () => {
+        const history = await authored(NULLABLE_NORMAL, fillNormal, null);
+        expect(await importRelaxed(NULLABLE_NORMAL, history, "'normal'")).toEqual({
+          outcome: 'ok',
+          levels: { 改过的: null, 没改的: 'normal' }
+        });
+      });
+
+      it('连接之后回填并提交的：不用换库', async () => {
+        const history = await authored(NULLABLE, () => []);
+        expect(await importRelaxed(NULLABLE, history)).toEqual({
+          outcome: 'ok',
+          levels: { 改过的: 'low', 没改的: null }
+        });
+      });
+    });
+
     it('在可空的那一版上导入成功过：再发一条迁移把空着的行填上，之后的改动别人导入得了', async () => {
       const author = newName();
       const first = await open(author, BEFORE, () => []);
@@ -307,11 +357,11 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ];
 
       /** 新建一行、改过 `level`、又删了一行的历史，与只导入了第一个提交的旧设备 */
-      const exchanged = async () => {
-        const author = await open(newName(), NULLABLE, () => []);
+      const exchanged = async (Version = NULLABLE) => {
+        const author = await open(newName(), Version, () => []);
         await author.create('改过的');
         await author.create('删掉的');
-        await author.update('改过的', { level: 'normal' });
+        if (Version === NULLABLE) await author.update('改过的', { level: 'normal' });
         await author.commit('两行');
         const earlier = await author.history();
         await author.update('改过的', { level: 'low' });
@@ -321,33 +371,43 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         const history = await author.history();
         await closeAll();
         const behind = newName();
-        expect(await (await open(behind, NULLABLE, () => [])).import(earlier)).toBe('ok');
+        expect(await (await open(behind, Version, () => [])).import(earlier)).toBe('ok');
         await closeAll();
         return { behind, rest: history.slice(earlier.length), history };
       };
 
-      it('实体不再声明它：全新的设备、落后的设备都导入不了；列还在的，把声明加回来就能导入', async () => {
-        const { behind, rest, history } = await exchanged();
-        expect(await (await open(newName(), BEFORE, () => [])).import(history)).toBe('precondition_mismatch');
-        expect(await (await open(behind, BEFORE, () => [])).import(rest)).toBe('precondition_mismatch');
-        await closeAll();
+      it.each([
+        ['可空', NULLABLE],
+        ['必填、带常量默认值', REQUIRED_NORMAL]
+      ])(
+        '不再声明%s的字段：全新的设备、落后的设备都导入不了；列还在的，照原样加回来就能导入',
+        async (_what, Version) => {
+          const { behind, rest, history } = await exchanged(Version);
+          expect(await (await open(newName(), BEFORE, () => [])).import(history)).toBe('precondition_mismatch');
+          expect(await (await open(behind, BEFORE, () => [])).import(rest)).toBe('precondition_mismatch');
+          await closeAll();
 
-        const restored = await open(behind, NULLABLE, () => []);
-        expect(await restored.import(rest)).toBe('ok');
-        expect(await restored.levels()).toEqual({ 改过的: 'low' });
-      });
+          const restored = await open(behind, Version, () => []);
+          expect(await restored.import(rest)).toBe('ok');
+          expect(await restored.levels()).toEqual({ 改过的: 'low' });
+        }
+      );
 
       it('列已经在迁移里删了，再把声明加回来：全新的设备能导入，落后的设备换一个库才行', async () => {
-        const { behind, rest, history } = await exchanged();
+        const { behind, rest } = await exchanged();
         await open(behind, BEFORE, dropLevel);
         await closeAll();
         // 重新补出来的列是空的，对不上提交里记的旧值
         expect(await (await open(behind, NULLABLE, dropLevel)).import(rest)).toBe('precondition_mismatch');
         await closeAll();
 
-        const installed = await open(newName(), NULLABLE, dropLevel);
-        expect(await installed.import(history)).toBe('ok');
-        expect(await installed.levels()).toEqual({ 改过的: 'low' });
+        for (const Version of [NULLABLE, REQUIRED_NORMAL]) {
+          const { history } = await exchanged(Version);
+          const installed = await open(newName(), Version, dropLevel);
+          expect(await installed.import(history)).toBe('ok');
+          expect(await installed.levels()).toEqual({ 改过的: 'low' });
+          await closeAll();
+        }
       });
     });
 

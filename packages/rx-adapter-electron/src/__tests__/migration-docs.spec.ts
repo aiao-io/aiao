@@ -2,7 +2,7 @@
  * @fileoverview 公开文档「Schema 迁移」里的迁移示例，原样执行。
  *
  * 照抄示例的应用，库要在每一种用户手里都打得开：逐版升级的、跳过几版直接升的、表里早就有那一列的。
- * 文档写明的限制与绕开办法也各跑一遍：用了分支的回填、直接改列名、表先改过名。
+ * 文档写明的限制与绕开办法也各跑一遍：用了分支的回填、直接改列名、表先改过名、必填改成可空。
  */
 import {
   AiaoRx,
@@ -16,17 +16,18 @@ import {
   type MigrationExecutor,
   type MigrationType,
   PropertyType,
+  RelationKind,
+  type RemoteChange,
   SyncType,
   type TransactionExecutor
 } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { firstValueFrom } from 'rxjs';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { evaluate, exampleIn } from './doc-examples.js';
+import { RecordingRemote, REMOTE } from './recording-remote.js';
 import { migration, REOPENABLE_LOCALS, type ReopenableLocal, stopReopenableLocals } from './reopenable-locals.js';
 
 const NOTE = { name: 'Note', namespace: 'app', tableName: 'note' } as const;
@@ -65,7 +66,25 @@ class Todo extends EntityBase {}
 
 type Row = Record<string, unknown>;
 
-/** 示例所在的文档与标题；`renameColumnIn` 是两种库各自的改名示例前面那一行 */
+/** 必填改成可空：`level` 的一种声明，以及另起的字段 */
+const noteLevelled = (level: object, ...added: readonly object[]): EntityType => {
+  @Entity({
+    ...NOTE,
+    properties: [TITLE, { name: 'level', type: PropertyType.string, ...level }, ...(added as never[])]
+  })
+  class NoteLevelled extends EntityBase {}
+  return NoteLevelled;
+};
+
+/** `level` 是指向待办的外键列 */
+const noteLinked = (nullable: boolean): EntityType => {
+  const target = { kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Todo', mappedProperty: 'id' } as const;
+  @Entity({ ...NOTE, properties: [TITLE], relations: [{ ...target, name: 'todo', columnName: 'level', nullable }] })
+  class NoteLinked extends EntityBase {}
+  return NoteLinked;
+};
+
+/** 示例所在的文档与标题；`renameColumnIn`、`relaxColumnIn` 是两种库各自的示例前面那一行 */
 const DOCS = {
   中文: {
     path: 'website/docs/migration/schema.md',
@@ -77,7 +96,8 @@ const DOCS = {
     renameColumnIn: {
       SQLite: 'SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：',
       PGlite: 'PGlite 上每张表一个，名字是 `<表名>_change_trigger`：'
-    }
+    },
+    relaxColumnIn: { SQLite: 'SQLite 系列改不了列的约束，要换成一个新列：', PGlite: 'PGlite 可以直接放开：' }
   },
   英文: {
     path: 'website/i18n/en/docusaurus-plugin-content-docs/current/migration/schema.md',
@@ -90,34 +110,13 @@ const DOCS = {
       SQLite:
         'The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:',
       PGlite: 'PGlite has one per table, named `<table>_change_trigger`:'
+    },
+    relaxColumnIn: {
+      SQLite: 'The SQLite family cannot change the constraint of a column, so replace the column with a new one:',
+      PGlite: 'PGlite can relax it directly:'
     }
   }
 } as const;
-
-/** 标题下、`after` 那一行之后的第一段示例代码 */
-const exampleIn = (path: string, heading: string, after = ''): string => {
-  const markdown = readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8');
-  const start = markdown.indexOf(`\n## ${heading}\n`);
-  const from = start < 0 ? -1 : markdown.indexOf(`${after}\n`, start);
-  const [, code] = (from < 0 ? null : /```typescript\n([\s\S]*?)```/.exec(markdown.slice(from))) ?? [];
-  if (!code) throw new Error(`${path} 的「${heading}」里没有示例代码`);
-  return code;
-};
-
-/** 把示例代码写成模块执行；`names` 是示例里直接用到的名字 */
-const evaluate = async <T>(code: string, names: Record<string, unknown>): Promise<T> => {
-  const directory = mkdtempSync(join(tmpdir(), 'rx-docs-'));
-  try {
-    const file = join(directory, 'example.mjs');
-    writeFileSync(file, `export default async (${Object.keys(names).join(', ')}) => {${code}\n};`);
-    const { default: run } = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as {
-      default: (...args: unknown[]) => Promise<T>;
-    };
-    return await run(...Object.values(names));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-};
 
 type Backend = keyof typeof REOPENABLE_LOCALS;
 const BACKENDS = Object.entries(REOPENABLE_LOCALS) as [Backend, ReopenableLocal][];
@@ -133,20 +132,30 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
     const open = async (
       dbName: string,
       versions: EntityType[],
-      declare: (entities: EntityType[]) => Promise<MigrationType[]> = async () => []
+      declare: (entities: EntityType[]) => Promise<MigrationType[]> = async () => [],
+      log?: readonly RemoteChange[]
     ) => {
       const entities = cloneEntityClasses(versions);
+      const pushed: Row[] = [];
       const rx = new AiaoRx({
         dbName,
         context: { clientId: 'device' },
         entities,
         migrations: await declare(entities),
-        sync: { type: SyncType.None, local: { adapter: local.adapter } }
+        sync:
+          log ?
+            { type: SyncType.Full, local: { adapter: local.adapter }, remote: { adapter: REMOTE } }
+          : { type: SyncType.None, local: { adapter: local.adapter } }
       });
       rx.adapter(local.adapter, db => local.create(db) as unknown as IAiaoRxAdapter);
       rx.use(aiaoRxPluginHistory);
+      if (log) {
+        rx.adapter(REMOTE, db => new RecordingRemote(db, pushed, log));
+        rx.use(aiaoRxPluginSync);
+      }
       opened.push(rx);
       const adapter = (await rx.connect(local.adapter)) as unknown as LocalAiaoRxAdapter;
+      if (log) await rx.connect(REMOTE);
       const rows = (EntityType: EntityType): Promise<Row[]> =>
         adapter.transaction(
           executor =>
@@ -158,7 +167,9 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       const save = async (EntityType: EntityType, values: Row): Promise<void> => {
         await Object.assign(new (EntityType as new () => EntityBase & Row)(), values).save();
       };
-      return { rx, entities, rows, save };
+      const query = async (sql: string): Promise<unknown[][]> =>
+        (await adapter.transaction(executor => executor.query(sql), false)).rows;
+      return { rx, entities, rows, save, query, pushed };
     };
 
     /** 用这些实体建一个库，写进给定的行，关掉 */
@@ -379,6 +390,188 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({
         patch: { heading: '改过' },
         inversePatch: { heading: '旧行' }
+      });
+    });
+
+    describe('必填改成可空', () => {
+      const REQUIRED = noteLevelled({});
+      const NULLABLE = noteLevelled({ nullable: true });
+      const relaxColumn = (edit?: (code: string) => string) =>
+        migrationIn(doc.dropColumn, doc.relaxColumnIn[backend], edit);
+      const table = backend === 'SQLite' ? '"app$note"' : '"app"."note"';
+      const newName = () => `docs-${crypto.randomUUID()}`;
+      const NOT_NULL = /not[ -]null constraint/i;
+
+      /** 别的设备在 `Version` 上依次写下的变更，照它的变更日志原样交给远端；最后还写了另一个实体 */
+      const writtenBy = async (Version: EntityType, write: (note: EntityType) => Promise<void>) => {
+        const { entities, rows, save } = await open(newName(), [Version, Todo]);
+        await write(entities[0]);
+        await save(entities[1], { completed: true });
+        const changes = await rows(AiaoRxChange);
+        await closeAll();
+        return changes.map((change, index) => ({
+          ...change,
+          id: index + 1,
+          clientId: 'other'
+        })) as unknown as RemoteChange[];
+      };
+      const noteOf = async (Note: EntityType, values: Row): Promise<EntityBase & Row> => {
+        const note = Object.assign(new (Note as new () => EntityBase & Row)(), values);
+        await note.save();
+        return note;
+      };
+      const leftEmpty = async (Note: EntityType): Promise<void> => void (await noteOf(Note, { title: '没填的' }));
+      const cleared = (field: string) => async (Note: EntityType) => {
+        const note = await noteOf(Note, { title: '清空的', [field]: 'high' });
+        await Object.assign(note, { [field]: null }).save();
+      };
+      const levels = async ({ entities, rows }: Awaited<ReturnType<typeof open>>) =>
+        Object.fromEntries((await rows(entities[0])).map(({ title, level }) => [title, level]));
+
+      it.each([
+        ['别的设备没填', leftEmpty],
+        ['别的设备清空了', cleared('level')]
+      ])('直接改，%s：旧库整轮拉取都不写，重试也一样；本机照样推得上去，自己也存不了空值', async (_what, write) => {
+        const log = await writtenBy(NULLABLE, write);
+        const dbName = await libraryOf(REQUIRED, { title: '旧行', level: 'low' });
+        const library = await open(dbName, [NULLABLE, Todo], undefined, log);
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await expect(library.rx.syncManager.pull()).rejects.toThrow(NOT_NULL);
+          expect(await levels(library)).toEqual({ 旧行: 'low' });
+          expect(await library.rows(library.entities[1])).toEqual([]);
+        }
+        await expect(library.save(library.entities[0], { title: '没填' })).rejects.toThrow(NOT_NULL);
+        await library.rx.syncManager.push();
+        expect(library.pushed).toMatchObject([{ title: '旧行', level: 'low' }]);
+      });
+
+      it.each([
+        ['普通字段', {}],
+        ['唯一字段', { unique: true }]
+      ])('照示例放开旧列，%s：拉得下来，存得了空值，分支、唯一约束和变更日志都照旧', async (_what, declared) => {
+        const Version = noteLevelled({ ...declared, nullable: true });
+        const log = await writtenBy(Version, async Note => {
+          await leftEmpty(Note);
+          await cleared('level')(Note);
+        });
+        const dbName = newName();
+        const before = await open(dbName, [noteLevelled(declared)]);
+        await before.save(before.entities[0], { title: '分支之前', level: 'a' });
+        await before.rx.versionManager.createBranch('feature');
+        await before.save(before.entities[0], { title: '分支之后', level: 'b' });
+        const recorded = (await before.rows(AiaoRxChange)).length;
+        await closeAll();
+
+        const library = await open(dbName, [Version, Todo], relaxColumn(), log);
+        expect(await library.rows(AiaoRxChange), '换列不是应用的改动').toHaveLength(recorded);
+        expect((await library.rx.syncManager.pull()).failures).toEqual([]);
+        const expected = { 分支之前: 'a', 分支之后: 'b', 没填的: null, 清空的: null };
+        expect(await levels(library)).toEqual(expected);
+        expect(await library.rows(library.entities[1])).toHaveLength(1);
+        await roundTrip(library, 'level');
+        expect(await levels(library)).toEqual(expected);
+
+        await noteOf(library.entities[0], { title: '新行' });
+        expect((await library.rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { title: '新行', level: null } });
+        const duplicate = library.save(library.entities[0], { title: '重复', level: 'a' });
+        if ('unique' in declared) await expect(duplicate).rejects.toThrow(/unique/i);
+        else await duplicate;
+        await closeAll();
+
+        const again = await open(dbName, [Version, Todo], relaxColumn(), log);
+        expect(await levels(again)).toMatchObject({ ...expected, 新行: null });
+      });
+
+      it('列上原来的默认值跟着换过去：加字段之前的旧行切走再切回来不变', async () => {
+        const dbName = await libraryWithBranch();
+        await open(dbName, [noteLevelled({ default: 'normal' })]);
+        await closeAll();
+        const library = await open(dbName, [NULLABLE], relaxColumn());
+        await roundTrip(library, 'level');
+        expect(await levels(library)).toEqual({ 分支之前: 'normal', 分支之后: 'normal' });
+      });
+
+      it('字段现在带着默认值，也写到列上：拉取加字段之前的旧记录，与新装的设备一样', async () => {
+        const Version = noteLevelled({ nullable: true, default: 'normal' });
+        const log = await writtenBy(NoteBefore, leftEmpty);
+        const withDefault = (code: string) => {
+          const edited =
+            backend === 'SQLite' ?
+              code.replace(/const byDefault = .*;/, `const byDefault = " DEFAULT 'normal'";`)
+            : code.replace(
+                /await executor\.query\(`ALTER TABLE .*\n/,
+                `$&await executor.query(\`ALTER TABLE ${table} ALTER COLUMN "level" SET DEFAULT 'normal'\`);\n`
+              );
+          if (edited === code) throw new Error('示例里没有要改的那一句');
+          return edited;
+        };
+        const upgraded = await open(await libraryOf(REQUIRED), [Version, Todo], relaxColumn(withDefault), log);
+        await upgraded.rx.syncManager.pull();
+        expect(await levels(upgraded)).toEqual({ 没填的: 'normal' });
+        await closeAll();
+        const installed = await open(newName(), [Version, Todo], relaxColumn(withDefault), log);
+        await installed.rx.syncManager.pull();
+        expect(await levels(installed)).toEqual({ 没填的: 'normal' });
+      });
+
+      it.each([
+        ['必填的那一版上建的库', REQUIRED, { title: '旧行', level: 'low' }, 'low'],
+        ['可空的那一版上建的库', NULLABLE, { title: '旧行' }, null]
+      ])('另起一个可空字段，旧字段给默认值，%s：拉得下来，存得了空值', async (_what, Previous, values, old) => {
+        const Version = noteLevelled({ default: '' }, HEADING);
+        const log = await writtenBy(Version, async Note => {
+          await leftEmpty(Note);
+          await cleared('heading')(Note);
+        });
+        const library = await open(await libraryOf(Previous, values), [Version, Todo], undefined, log);
+        const [row] = (await library.rows(library.entities[0])) as (EntityBase & Row)[];
+        await Object.assign(row, { heading: row['level'] ?? 'moved' }).save();
+        expect((await library.rx.syncManager.pull()).failures).toEqual([]);
+        await noteOf(library.entities[0], { title: '新行' });
+        expect(
+          (await library.rows(library.entities[0])).map(note => [note['title'], note['level'], note['heading']])
+        ).toEqual(
+          expect.arrayContaining([
+            ['旧行', old, old ?? 'moved'],
+            ['没填的', '', null],
+            ['清空的', '', null],
+            ['新行', '', null]
+          ])
+        );
+        await closeAll();
+
+        const notUpgraded = await open(newName(), [REQUIRED, Todo], undefined, log);
+        expect((await notUpgraded.rx.syncManager.pull()).failures).toEqual([]);
+        expect(await levels(notUpgraded)).toEqual({ 没填的: '', 清空的: '' });
+      });
+
+      it('建表时就带着取值检查的列：SQLite 换不了，旧数据没动；PGlite 放得开', async () => {
+        const kind = { type: PropertyType.enum, enum: ['low', 'high'] };
+        const Before = noteLevelled(kind);
+        const dbName = await libraryOf(Before, { title: '旧行', level: 'low' });
+        const relaxed = open(dbName, [noteLevelled({ ...kind, nullable: true })], relaxColumn());
+        if (backend === 'PGlite') {
+          const { entities, save } = await relaxed;
+          await save(entities[0], { title: '新行' });
+          return;
+        }
+        await expect(relaxed).rejects.toThrow('删不掉 app/Note 的列 level');
+        await closeAll();
+        expect(await levels(await open(dbName, [Before]))).toEqual({ 旧行: 'low' });
+      });
+
+      it('关系的外键列：SQLite 换完外键约束就没了，不报错；PGlite 还在', async () => {
+        const dbName = newName();
+        await open(dbName, [noteLinked(false), Todo]);
+        await closeAll();
+        const { query } = await open(dbName, [noteLinked(true), Todo], relaxColumn());
+        const constraints = await query(
+          backend === 'SQLite' ?
+            `SELECT "from" FROM pragma_foreign_key_list('app$note')`
+          : `SELECT conname FROM pg_constraint WHERE conrelid = 'app.note'::regclass AND contype = 'f'`
+        );
+        expect(constraints).toHaveLength(backend === 'SQLite' ? 0 : 1);
       });
     });
 

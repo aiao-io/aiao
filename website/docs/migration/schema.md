@@ -96,7 +96,7 @@ await db.connect('sqlite');
 - 实体声明了、表里没有，平台又[补不了](#补不了的列)的列；
 - 表里有、实体没声明，又非空且没有默认值的列。留着它，每次新增都会失败。
 
-错误一次列出全部实体与列。`drifts` 里 `missing` 是缺的列，大多带着可以放进迁移的语句，放进去之前先看[手写 `ALTER TABLE`](#手写-alter-table)里要注意的几件事；其中平台能自动补的没有 `reason`，不用管，有 `reason` 的才要写迁移。`extra` 是多出来的旧列，在迁移里用 `executor.dropColumn()` 删，见[在迁移里改名、删列](#在迁移里改名删列)。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
+错误一次列出全部实体与列。`drifts` 里 `missing` 是缺的列，大多带着可以放进迁移的语句，放进去之前先看[手写 `ALTER TABLE`](#手写-alter-table)里要注意的几件事；其中平台能自动补的没有 `reason`，不用管，有 `reason` 的才要写迁移。`extra` 是多出来的旧列，在迁移里用 `executor.dropColumn()` 删，见[在迁移里改名、删列](#在迁移里改名删列)。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性：字段从必填改成可空的，旧库里的列仍是非空的，连接时不报错，之后才出问题，见[必填改成可空](#必填改成可空)。
 
 **同一张表又缺列又多出列，可能是字段改了名。** 照着报错做会补一个空列、删掉旧列，旧值就没了。改名要用 `RENAME COLUMN`，见[在迁移里改名、删列](#在迁移里改名删列)。
 
@@ -201,6 +201,8 @@ await executor.query(`UPDATE ${executor.tableRef(Tag)} SET "slug" = 'inbox' WHER
 | 用在归一化（`normalized`）唯一索引里                      | 在迁移里用 `addColumn` 加列，给每一行填不同的值；归一化索引把空值也当成同一个值 |
 | 必填的关系、带默认值的关系、复合外键（`foreignKeys`）的列 | 在迁移里加列再回填，见[外键列](#外键列)                                         |
 | 主键                                                      | 加不了。只是改了列名的，把 `columnName` 写回去；否则另建一个新实体              |
+
+表里说的「改成可空」，只用于必填的那一版还没有发布过的字段。已经发布过的，见[必填改成可空](#必填改成可空)。
 
 唯一索引那两行不看库里有几行数据：同一个应用在每台设备上结论相同。
 
@@ -411,6 +413,74 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 ### 换字段的类型
 
 当成加一个新字段来做：给新类型另起一个字段名，设成可空，旧字段留着，[连接之后](#连接之后给新列回填)每条分支各换算一次。旧列以后要不要删，看[本节开头](#在迁移里改名删列)的第 3 步。不要沿用原来的字段名，只换 `columnName` 也不行：变更日志按字段名记着旧类型的值，切换分支、恢复删掉的行时会把它写进新列。PGlite 会报错，切不过去；SQLite 系列读出来的还是旧类型的值。
+
+### 必填改成可空
+
+已经发布过的必填字段，不要直接改成可空。平台不改旧列的约束：在必填的那一版上建的库，这一列一直是非空的。`connect()` 不报错，之后才出问题：
+
+- 在这些设备上，新建时不填这个字段，或者把它清空，`save()` 会报数据库的非空约束错误。
+- 应用要同步的，别的设备新建一行没填它、或者清空了它，这些设备拉取到那条记录就失败。**这一轮拉取的内容全部不写，别的实体也一样**，重试还是失败，之后什么都拉不下来。单独调用 `push()` 仍能把本机的改动推上去。
+
+**可空的那一版还没有发布的**，另起一个可空的新字段：
+
+1. 旧字段保持必填，给它一个常量默认值，应用不用再填它。
+2. 新字段设成可空，连接时自动补列，[连接之后](#连接之后给新列回填)每条分支各把旧值搬过来一次。应用以后只读写新字段。
+
+新字段留空、清空，旧设备都能照常拉取。还没升级的设备也拉得下来，它们看到的旧字段是那个默认值。旧列以后要不要删，看[本节开头](#在迁移里改名删列)的第 3 步。
+
+**可空的那一版已经发布了的**，另起字段救不了拉不下来的设备。再发一版，在迁移里把旧列放开，连接之后就能接着拉取；远端的这一列也要允许为空。SQLite 系列改不了列的约束，要换成一个新列：
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query(
+      `SELECT type, dflt_value FROM pragma_table_info(?) WHERE name = 'level' AND "notnull" = 1`,
+      [table.slice(1, -1)]
+    );
+    if (rows.length === 0) return; // 表还没有，或者这一列已经可空
+    const [type, value] = rows[0];
+    for (const event of ['insert', 'update', 'delete']) {
+      await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+    }
+    const byDefault = value === null ? '' : ` DEFAULT ${value}`;
+    await executor.query(`ALTER TABLE ${table} ADD COLUMN "level_next" ${type}${byDefault}`);
+    await executor.query(`UPDATE ${table} SET "level_next" = "level"`);
+    await executor.dropColumn(Note, 'level');
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "level_next" TO "level"`);
+    await executor.ensureSchema([Note]);
+  },
+  async down() {}
+}
+```
+
+PGlite 可以直接放开：
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const { rows } = await executor.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'app' AND table_name = 'note' AND column_name = 'level' AND is_nullable = 'NO'`
+    );
+    if (rows.length === 0) return; // 表还没有，或者这一列已经可空
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
+    await executor.query(`ALTER TABLE ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED');
+  },
+  async down() {}
+}
+```
+
+- 字段现在带着常量默认值、旧列上没有的，也要写到列上，重放加字段之前的旧记录时才和新装的设备一致。以默认值 `normal` 为例，SQLite 系列把 `byDefault` 直接写成 `" DEFAULT 'normal'"`，PGlite 在放开之后再执行一句 `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'`。
+- 表改过名的，删触发器时要留意旧表名，见[直接改列名](#直接改列名)。
+- SQLite 系列有两种列不能这样换：
+  - 建表时就带着取值检查的（布尔、枚举、JSON、数组），`dropColumn` 会报错，整个升级回滚。
+  - 关系的外键列，换完之后外键约束就没有了，**不会报错**。
+
+  这两种，要同步的应用先调用 `push()` 推完本机的改动，再换一个 `dbName` 重新拉取。不同步的应用照上面另起一个可空的字段或关系，旧的保持必填。
 
 ### 全文搜索的字段
 
