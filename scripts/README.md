@@ -376,6 +376,8 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   有 Docker 的池领最长的管理台分片，没有 Docker 的池领 angular / vue / react 的 e2e，每个池最多领 `jobs` 个；其余照旧用 GitHub 托管机器。
   - 只有本仓库自己的 PR 会用，fork、Dependabot 与 main 都不用。
   - Mac 拉代码失败时，自己隔 2 分钟再试一次；再失败才判红。
+  - 一台 Mac 可以装几个 runner：管理台分片按 runner 名字末尾的编号各用一组端口（`mac-2` 从 8346 起，没有编号的从 8306 起），
+    所以同一台上的编号不能重复；演示应用的端口写死，同一个应用排队跑，最多等一小时。
   - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
   - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
 
