@@ -3,7 +3,7 @@
  *
  * 远端是装了真实参考 SQL（`docker/sql`）的 PGlite 库；本地库 SQLite 与 PGlite 各跑一遍。
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
 import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
 import { Device, serverRows, TABLES } from './rejected-replay-fixture.js';
@@ -136,47 +136,21 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await logged()).toEqual([`main INSERT ${folder}`]);
     });
 
-    describe('报给远端的分叉点', () => {
-      /** 推一次；交回先后报给远端的分叉点 */
-      const pushedForkPoints = async (): Promise<unknown[]> => {
-        const remote = await mine.remote();
-        const pushBranches = vi.spyOn(remote, 'pushBranches');
-        await mine.push();
-        return pushBranches.mock.calls.map(([[branch]]) => branch['fromChangeId']);
-      };
-      /** `main` 上远端收下的最后一条 */
-      const lastAccepted = async (): Promise<unknown> =>
-        (await server.log()).findLast(({ branchId }) => branchId === 'main')?.['id'];
-
-      it('`main` 上退回被拒的改动之后才分出去：是远端收下的最后一条', async () => {
-        await server.lock(folder);
-        await mine.update('ReplayFolder', folder, { note: '被拒' });
-        await mine.create('ReplayFolder', { title: '收下的' });
-        expect(await mine.push()).toEqual([`${folder} denied`]);
-        await mine.fork('work');
-        await mine.create('ReplayFolder', { title: 'X' });
-        expect(await pushedForkPoints()).toEqual([await lastAccepted()]);
-      });
-
-      it('退回的那一步前面还有没推的：先报空的，推完补上', async () => {
-        await server.lock(folder);
-        await mine.update('ReplayFolder', folder, { note: '被拒' });
-        const remote = await mine.remote();
-        remote.afterMerge = async () => {
-          remote.afterMerge = undefined;
-          await mine.create('ReplayFolder', { title: '请求途中建的' });
-        };
-        expect(await mine.push()).toEqual([`${folder} denied`]);
-        await mine.fork('work');
-        expect(await pushedForkPoints()).toEqual([null, await lastAccepted()]);
-      });
-
-      it('停在被拒的那一条上：这次推送推完就补上它之前收下的', async () => {
-        await server.lock(folder);
-        await mine.update('ReplayFolder', folder, { note: '被拒' });
-        await mine.fork('work');
-        expect(await pushedForkPoints()).toEqual([null, await lastAccepted()]);
-      });
+    it.each([
+      ['推完再分出去，停在退回的那一步上', true],
+      ['没推就分出去，停在被拒的那一条上', false]
+    ])('`main` 上的改动被拒，%s：别的设备打得开这条分支', async (_, pushedFirst) => {
+      await server.lock(folder);
+      await mine.update('ReplayFolder', folder, { note: '被拒' });
+      if (pushedFirst) expect(await mine.push()).toEqual([`${folder} denied`]);
+      await mine.fork('work');
+      const own = await mine.create('ReplayFolder', { title: 'X' });
+      await mine.push();
+      await other.pull();
+      expect(await other.rx.syncManager.syncBranches()).toMatchObject({ skipped: [] });
+      await other.switchTo('work');
+      await other.pull();
+      expect(await other.rows()).toContain(`${own} X - -`);
     });
 
     it('只有子分支自己的从头挑，`main` 推过的那一段不再翻出来', async () => {

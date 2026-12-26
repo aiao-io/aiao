@@ -177,7 +177,7 @@ describe('push-branch', () => {
     expect(pushBranches).toHaveBeenCalledWith([expect.objectContaining({ fromChangeId: null })]);
   });
 
-  it('分叉点是本机自己退回的那一步（远端号 0），前面也没有远端收下的：发 null，不把 0 当远端 id 发出去', async () => {
+  it('分叉点是本机自己退回的那一步（远端号 0）：远端没有这一条，发 null，不把 0 当远端 id 发出去', async () => {
     const pushBranches = vi.fn(async () => ({ synced: 1, skipped: [] }));
     const harness = createPushManager(
       { id: 'feature', fromChangeId: 42, local: true, remote: true, parentId: 'main' },

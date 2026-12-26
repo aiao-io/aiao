@@ -14,6 +14,7 @@ import {
   MAIN_BRANCH_ID,
   parseAiaoRxChangeKey,
   type QueryCacheEntityMetadata,
+  type RemoteBranchInfo,
   type RemoteChange,
   type RemoteChangeRejection,
   type RemoteChangeResult,
@@ -126,6 +127,8 @@ interface MutationsResult {
 export class ReferenceServer {
   readonly #db = new PGlite();
   readonly #tables: readonly ReferenceTable[];
+  /** 各台设备推上来的分支行，后推的盖掉先推的 */
+  readonly branches = new Map<string, RemoteBranchInfo>();
 
   /** @param tables - 业务表，被引用的在前 */
   constructor(tables: readonly ReferenceTable[]) {
@@ -149,6 +152,7 @@ export class ReferenceServer {
 
   /** 清空业务数据与日志，换下一个用例 */
   async reset(): Promise<void> {
+    this.branches.clear();
     const tables = this.#tables.map(({ table }) => `public."${table}"`).join(', ');
     await this.#db.exec(`TRUNCATE ${tables}, public.locked_rows, public.hidden_rows, public.rx_change CASCADE`);
   }
@@ -333,7 +337,12 @@ export class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdap
 
   override async pushBranches(branches: Record<string, unknown>[]): Promise<{ synced: number; skipped: string[] }> {
     await this.beforePushBranches?.();
+    for (const branch of branches as unknown as RemoteBranchInfo[]) this.#server.branches.set(branch.id, branch);
     return { synced: branches.length, skipped: [] };
+  }
+
+  override pullBranches(): Promise<RemoteBranchInfo[]> {
+    return Promise.resolve([...this.#server.branches.values()]);
   }
 
   async #logAfter(

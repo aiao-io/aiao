@@ -90,8 +90,7 @@ export async function push(sm: SyncManager, options?: PushOptions): Promise<Push
 
     // 分叉点在本轮推送前还没有 remoteId 时，上一步只能带 null 上行。
     // 实体变更推完后分叉点已拿到 remoteId，补推一次把远端那一行补全。
-    // 被拒也算有了结果：分叉点改用它前面收下的那一条。
-    if (branchPush.forkPointPending && pushResult.pushed + pushResult.rejected > 0) {
+    if (branchPush.forkPointPending && pushResult.pushed > 0) {
       await pushBranch(sm);
     }
 
