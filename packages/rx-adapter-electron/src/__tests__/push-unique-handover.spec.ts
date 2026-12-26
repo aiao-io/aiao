@@ -2,8 +2,9 @@
  * @fileoverview 唯一值换手推不上去、拉不下来时，照文档与报错说的做，就真的写得进去。
  *
  * 推送：在一个事务里互换唯一值的，折叠之后整批报 `23505`，一行不写，修改留在本地。
- * 拉取：互换的值所在的唯一索引被外键引用着，本地拆不开，报 `AiaoRxUniqueHandoverError`。
- * 两边的办法相同：把涉及的几条都改成临时值，停在这一步推送、拉取，成功后再改成最终的值。
+ * 拉取：互换的值所在的唯一索引被外键引用着，本地拆不开。平台先让其中一条占一个临时值，照样拉得下来；枚举这类给不出
+ * 临时值的，报 `AiaoRxUniqueHandoverError`。
+ * 报错的，两边的办法相同：把涉及的几条都改成临时值，停在这一步推送、拉取，成功后再改成最终的值。
  *
  * 服务端排不开的另外两种（子行改挂到接手旧名的新父行、外键成环）直接调 `rx_mutations` 验，
  * 见 `rx-test` 的 `supabase-mutations-unique.spec.ts`。
@@ -69,8 +70,24 @@ class HandoverPlace extends EntityBase {}
 })
 class HandoverBooking extends EntityBase {}
 
-const ENTITIES = [HandoverFolder, HandoverPlace, HandoverBooking];
-type Table = 'HandoverFolder' | 'HandoverPlace';
+/** 唯一索引同样被外键引用着，枚举列又给不出临时值 */
+@Entity({
+  name: 'HandoverShift',
+  properties: [{ name: 'shift', type: PropertyType.enum, enum: ['早', '晚', '备一', '备二'], unique: true }]
+})
+class HandoverShift extends EntityBase {}
+
+@Entity({
+  name: 'HandoverDuty',
+  properties: [{ name: 'shift', type: PropertyType.enum, enum: ['早', '晚', '备一', '备二'], nullable: true }],
+  foreignKeys: [
+    { name: 'duty_shift', properties: ['shift'], mappedEntity: 'HandoverShift', mappedProperties: ['shift'] }
+  ]
+})
+class HandoverDuty extends EntityBase {}
+
+const ENTITIES = [HandoverFolder, HandoverPlace, HandoverBooking, HandoverShift, HandoverDuty];
+type Table = 'HandoverFolder' | 'HandoverPlace' | 'HandoverShift';
 
 const TABLES = [
   { table: 'HandoverFolder', columns: 'title text UNIQUE' },
@@ -78,7 +95,9 @@ const TABLES = [
   {
     table: 'HandoverBooking',
     columns: `site text, slot text, FOREIGN KEY (site, slot) REFERENCES public."HandoverPlace" (site, slot)`
-  }
+  },
+  { table: 'HandoverShift', columns: 'shift text UNIQUE' },
+  { table: 'HandoverDuty', columns: 'shift text REFERENCES public."HandoverShift" (shift)' }
 ];
 
 /** 一台设备：自己的库，和别人共用一个远端 */
@@ -250,20 +269,40 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       );
     });
 
-    it('拉取，互换的值所在的索引被外键引用着：改的那台停在临时值上推送，这台拉到之后再改成最终的值', async () => {
+    it('拉取，互换的值所在的索引被外键引用着：这台直接拉得下来', async () => {
       const [mine, other] = [await open('甲'), await open('乙')];
       const a = await mine.create('HandoverPlace', { site: 'S', slot: '1' });
       const b = await mine.create('HandoverPlace', { site: 'S', slot: '2' });
       expect(await mine.push()).toBeUndefined();
       await other.pull();
+      await update(a, { slot: '临时' });
+      await update(b, { slot: '1' });
+      await update(a, { slot: '2' });
+      expect(await mine.push()).toBeUndefined();
+
+      await other.pull();
+      const swapped = [
+        [a.id, 'S', '2'],
+        [b.id, 'S', '1']
+      ];
+      await expectEverywhere(mine, 'HandoverPlace', ['site', 'slot'], swapped);
+      expect(await other.values('HandoverPlace', ['site', 'slot'])).toEqual(swapped);
+    });
+
+    it('拉取，给不出临时值的枚举列：改的那台停在临时值上推送，这台拉到之后再改成最终的值', async () => {
+      const [mine, other] = [await open('甲'), await open('乙')];
+      const a = await mine.create('HandoverShift', { shift: '早' });
+      const b = await mine.create('HandoverShift', { shift: '晚' });
+      expect(await mine.push()).toBeUndefined();
+      await other.pull();
       const finish = async () => {
-        await update(a, { slot: '2' });
-        await update(b, { slot: '1' });
+        await update(a, { shift: '晚' });
+        await update(b, { shift: '早' });
         expect(await mine.push()).toBeUndefined();
       };
       const vacate = async () => {
-        await update(a, { slot: '临时 1' });
-        await update(b, { slot: '临时 2' });
+        await update(a, { shift: '备一' });
+        await update(b, { shift: '备二' });
         expect(await mine.push()).toBeUndefined();
       };
       await vacate();
@@ -275,11 +314,11 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await finish();
       await other.pull();
       const swapped = [
-        [a.id, 'S', '2'],
-        [b.id, 'S', '1']
+        [a.id, '晚'],
+        [b.id, '早']
       ];
-      expect(await other.values('HandoverPlace', ['site', 'slot'])).toEqual(swapped);
-      await expectEverywhere(mine, 'HandoverPlace', ['site', 'slot'], swapped);
+      await expectEverywhere(mine, 'HandoverShift', ['shift'], swapped);
+      expect(await other.values('HandoverShift', ['shift'])).toEqual(swapped);
     });
   }
 );
