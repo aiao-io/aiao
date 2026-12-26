@@ -143,7 +143,7 @@ export const workingTreeUniqueHandoverConformanceSuite = (context: WorkingTreeCo
 
     /** 几条记录现在各占着哪个值，按给出的主键排 */
     const valuesOf = async (rx: AiaoRx, kind: HandoverKind, ids: readonly string[]): Promise<string[]> => {
-      const rows = new Map((await rowsOf(rx, kind.EntityType)).map(row => [row.id, row]));
+      const rows = new Map((await rowsOf(rx, kind.EntityType)).map(row => [String(row.id), row]));
       return ids.map(id => (rows.has(id) ? kind.valueOf(rows.get(id)!) : '没有这一条'));
     };
 

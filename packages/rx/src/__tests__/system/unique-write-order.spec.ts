@@ -544,7 +544,7 @@ describe('orderUniqueWrites：父行改了被引用的值，子行再写', () =>
         return row ? [[id, Object.fromEntries(fields.map(field => [field, row[field] ?? null]))] as const] : [];
       });
   const step = (metadata: EntityMetadata, id: string, values: Row) => ({ metadata, row: { id, values } });
-  const stored = new Map([
+  const stored = new Map<EntityMetadata, Record<string, Row>>([
     [
       roster,
       {
