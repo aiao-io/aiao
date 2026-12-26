@@ -24,6 +24,7 @@ import {
   type TransactionExecutor
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
+import { describeReferencedHandover } from './referenced-handover.suite.js';
 import { describeReparentWriteOrder } from './reparent-write-order.suite.js';
 import { describeReplayedRemoval } from './replayed-removal.suite.js';
 import type { CheckConstraintSuiteFactory, CheckConstraintSuiteVersionManager } from './types.js';
@@ -280,6 +281,7 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
   describeReparentWriteOrder(factory);
   describeReplayedRemoval(factory);
   describeUniqueRotation(factory);
+  describeReferencedHandover(factory);
 
   describe(`唯一约束的重放次序（${factory.name}）`, () => {
     for (const scenario of SCENARIOS) {

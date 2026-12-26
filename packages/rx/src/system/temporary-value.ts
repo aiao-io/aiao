@@ -39,6 +39,12 @@ const CANDIDATES = new Map<string, (current: unknown) => readonly unknown[]>([
   [PropertyType.date, () => [farDate(), pastDate()]]
 ]);
 
+/** 提到了这几个字段里任何一个的 CHECK */
+const checksOn = (metadata: EntityMetadata, fields: readonly string[]) =>
+  Array.from(metadata.checkMap.values(), ({ rule }) => ({ rule, used: ruleFieldsOf(rule) })).filter(({ used }) =>
+    used.some(field => fields.includes(field))
+  );
+
 /**
  * 判断临时值合不合法要看的字段：提到了这几个字段的 CHECK 里的全部字段。
  *
@@ -47,9 +53,7 @@ const CANDIDATES = new Map<string, (current: unknown) => readonly unknown[]>([
  * @returns 字段名；没有相关的 CHECK 时为空
  */
 export const temporaryValueFieldsOf = (metadata: EntityMetadata, fields: readonly string[]): string[] =>
-  Array.from(metadata.checkMap.values(), ({ rule }) => ruleFieldsOf(rule))
-    .filter(used => used.some(field => fields.includes(field)))
-    .flat();
+  checksOn(metadata, fields).flatMap(({ used }) => used);
 
 /**
  * 给一行挑一个没人用的临时值：让出它在一条唯一约束里占着的值，或松开它引用着的父行。
@@ -57,7 +61,7 @@ export const temporaryValueFieldsOf = (metadata: EntityMetadata, fields: readonl
  * @param metadata - 实体元数据
  * @param row - 库里现在的这一行，至少含 `fields` 与 {@link temporaryValueFieldsOf} 列出的字段
  * @param fields - 约束或外键涉及的字段，改其中一个就让出来了；按先后试
- * @param allowNull - 可空的列先试 `NULL`；只有别人不会跟着它变的列才行
+ * @param allowNull - 可空的列先试 `NULL`；只有没人引用的列才行：带 `CASCADE` 的下级跟着变成 `NULL` 就回不来了
  * @returns 只含改掉的那个字段；每一列都给不出合法的临时值时为 `undefined`
  */
 export const temporaryValuesOf = (
@@ -66,11 +70,11 @@ export const temporaryValuesOf = (
   fields: readonly string[],
   allowNull = false
 ): RowValues | undefined => {
-  const rules = Array.from(metadata.checkMap.values(), ({ rule }) => rule);
-  // CHECK 判出来是 unknown 也算通过，与两个后端一致
-  const isLegal = (values: RowValues): boolean =>
-    rules.every(rule => matchCheckRuleGroup(metadata, rule, { ...row, ...values }) !== false);
   for (const field of fields) {
+    // 只看提到了这一列的 CHECK：别的不会因为它变，这里也没读齐它们的列。判出来是 unknown 也算通过，与两个后端一致
+    const checks = checksOn(metadata, [field]);
+    const isLegal = (values: RowValues): boolean =>
+      checks.every(({ rule }) => matchCheckRuleGroup(metadata, rule, { ...row, ...values }) !== false);
     const property = metadata.propertyMap.get(field);
     // 加密列落库的是密文，这里没有密钥
     if (!property || property.encrypted === true) continue;

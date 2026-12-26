@@ -156,7 +156,7 @@ export const projectionActionsOf = (
   direction: WorkingTreeProjectionDirection
 ): SwitchVersionActions => {
   const actions = get_switch_version_actions(units.map(toProjectionChange), direction === 'apply');
-  return { deletes: actions.deletes, updates: stripBookkeepingUpdates(actions.updates), inserts: actions.inserts };
+  return { ...actions, updates: stripBookkeepingUpdates(actions.updates) };
 };
 
 /** 这份增删改里有没有要写的。 */

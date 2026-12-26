@@ -9,7 +9,6 @@ import {
   Entity,
   EntityBase,
   getEntityStatus,
-  OnUpdateAction,
   PropertyType,
   SyncType,
   type AiaoRxMutationsMap,
@@ -20,12 +19,11 @@ import { getEntityMetadata } from '../../rx-utils.js';
 import { planMutationWrites } from '../../system/exclusion-write-order.js';
 import {
   opaqueUniqueIndexesOf,
-  orderUniqueWrites,
-  planUniqueWrites,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
   type UniqueWrite
-} from '../../system/unique-write-order.js';
+} from '../../system/unique-handover.js';
+import { orderUniqueWrites, planUniqueWrites } from '../../system/unique-write-order.js';
 
 @Entity({
   name: 'OrderTag',
@@ -116,64 +114,6 @@ class OrderMember extends EntityBase {
   tagName!: string | null;
 }
 
-/** 排班：`(line, shift)` 被 {@link OrderDuty} 的外键引用着；`shift` 是枚举，给不出临时值 */
-@Entity({
-  name: 'OrderRoster',
-  namespace: 'unique-order',
-  log: false,
-  properties: [
-    { name: 'line', type: PropertyType.integer, check: { operator: '<=', value: 100 } },
-    { name: 'shift', type: PropertyType.enum, enum: ['早', '晚'] },
-    { name: 'floor', type: PropertyType.integer }
-  ],
-  checks: [
-    { name: 'above_floor', rule: { combinator: 'and', rules: [{ field: 'line', operator: '>=', ref: 'floor' }] } }
-  ],
-  indexes: [{ name: 'line_shift', properties: ['line', 'shift'], unique: true }]
-})
-class OrderRoster extends EntityBase {}
-
-@Entity({
-  name: 'OrderDuty',
-  namespace: 'unique-order',
-  log: false,
-  properties: [
-    { name: 'line', type: PropertyType.integer, nullable: true },
-    { name: 'shift', type: PropertyType.enum, enum: ['早', '晚'], nullable: true }
-  ],
-  foreignKeys: [
-    {
-      name: 'duty_roster',
-      properties: ['line', 'shift'],
-      mappedEntity: 'OrderRoster',
-      mappedProperties: ['line', 'shift'],
-      onUpdate: OnUpdateAction.SET_NULL
-    }
-  ]
-})
-class OrderDuty extends EntityBase {}
-
-/** 值班牌：父行改了被引用的值，数据库不让改 */
-@Entity({
-  name: 'OrderBadge',
-  namespace: 'unique-order',
-  log: false,
-  properties: [
-    { name: 'line', type: PropertyType.integer, nullable: true },
-    { name: 'shift', type: PropertyType.enum, enum: ['早', '晚'], nullable: true }
-  ],
-  foreignKeys: [
-    {
-      name: 'badge_roster',
-      properties: ['line', 'shift'],
-      mappedEntity: 'OrderRoster',
-      mappedProperties: ['line', 'shift'],
-      onUpdate: OnUpdateAction.RESTRICT
-    }
-  ]
-})
-class OrderBadge extends EntityBase {}
-
 /** 三种高级唯一索引：写明 `method` 的占着什么值算得出来，表达式与生成列的算不出来 */
 @Entity({
   name: 'OrderSerial',
@@ -199,17 +139,7 @@ class OrderBadge extends EntityBase {}
 })
 class OrderSerial extends EntityBase {}
 
-const entities = [
-  OrderTag,
-  OrderAddress,
-  OrderFolder,
-  OrderPlain,
-  OrderMember,
-  OrderRoster,
-  OrderDuty,
-  OrderBadge,
-  OrderSerial
-];
+const entities = [OrderTag, OrderAddress, OrderFolder, OrderPlain, OrderMember, OrderSerial];
 // 只借它的 entityManager 造带状态的实体，不连接
 const rx = new AiaoRx({
   dbName: 'unique-write-order',
@@ -221,9 +151,6 @@ rx.init();
 const tag = getEntityMetadata(OrderTag);
 const address = getEntityMetadata(OrderAddress);
 const folder = getEntityMetadata(OrderFolder);
-const roster = getEntityMetadata(OrderRoster);
-const duty = getEntityMetadata(OrderDuty);
-const badge = getEntityMetadata(OrderBadge);
 const serial = getEntityMetadata(OrderSerial);
 const schema = entities.map(EntityType => getEntityMetadata(EntityType));
 
@@ -397,77 +324,24 @@ describe('planUniqueWrites：先让出、后接手', () => {
     ).toEqual({ order: ['a', 'b'], lifted: ['serial_method'] });
   });
 
-  describe('索引被外键引用着，拆不得', () => {
-    const planPinned = (writes: readonly UniqueWrite[]) => {
-      const { order, lifted, vacated, resumed } = planUniqueWrites(
-        writes,
-        item => item,
-        () => schema
-      );
-      expect(lifted).toEqual([]);
-      return {
-        order: order.map(({ id }) => id),
-        vacated,
-        resumed: Array.from(resumed, ([{ id }, { values }]) => [id, values])
-      };
+  it('索引被外键引用着：不能拆，报错说清表、索引、记录与绕开的办法', () => {
+    const swap = [write(tag, 'id-a', { name: 'A' }, { name: 'B' }), write(tag, 'id-b', { name: 'B' }, { name: 'A' })];
+    const attempt = () => plan(swap, schema);
+    expect(attempt).toThrow(AiaoRxUniqueHandoverError);
+    for (const part of ['unique-order.OrderTag', 'name', 'id-a', 'id-b', 'member_tag', '都改成临时值']) {
+      expect(attempt).toThrow(part);
+    }
+  });
+
+  it('圈里夹着没有唯一约束的实体的删除：同样报换手拆不开，只列占着值的行', () => {
+    // taker 要 parent 的名字；parent 等它的子行 plain 先删；plain 又等 taker 先从它下面离开
+    const items = ['taker', 'plain', 'parent'];
+    const writes: Record<string, UniqueWrite | undefined> = {
+      taker: write(tag, 'taker', { name: 'A' }, { name: 'B' }),
+      parent: { metadata: tag, id: 'parent', before: { name: 'B' }, values: null }
     };
-
-    it('互换：让一行先占临时值，再照次序写', () => {
-      const { order, vacated, resumed } = planPinned([
-        write(tag, 'a', { name: 'A' }, { name: 'B' }),
-        write(tag, 'b', { name: 'B' }, { name: 'A' })
-      ]);
-      expect(vacated).toEqual([
-        { metadata: tag, id: 'b', values: { name: expect.stringMatching(/^B~.{36}$/) }, vacates: 'name' }
-      ]);
-      expect(order).toEqual(['a', 'b']);
-      expect(resumed).toEqual([]);
-    });
-
-    it('许多组互换：每一圈只让出一行', () => {
-      const count = 2_000;
-      const swaps = Array.from({ length: count }, (_, pair) => [
-        write(tag, `a${pair}`, { name: `A${pair}` }, { name: `B${pair}` }),
-        write(tag, `b${pair}`, { name: `B${pair}` }, { name: `A${pair}` })
-      ]).flat();
-      const { order, vacated } = planPinned(swaps);
-      expect(vacated).toHaveLength(count);
-      expect(new Set(order).size).toBe(count * 2);
-    });
-
-    it('临时值要过得了 CHECK；改的那一列自己不写，写它之前先补成最终的值', () => {
-      const { order, vacated, resumed } = planPinned([
-        write(roster, 'a', { line: 7, shift: '早', floor: -(2 ** 31) }, { shift: '晚' }),
-        write(roster, 'b', { line: 7, shift: '晚', floor: -(2 ** 31) }, { shift: '早' })
-      ]);
-      const [{ values, vacates }] = vacated;
-      expect(vacates).toBe('line_shift');
-      expect(Object.keys(values)).toEqual(['line']);
-      expect(values['line']).toBeLessThan(-(2 ** 29));
-      expect(order).toEqual(['a', 'b']);
-      expect(resumed).toEqual([['b', { line: 7, shift: '早' }]]);
-    });
-
-    it('一列也给不出合法的临时值：报错说清表、索引、记录与绕开的办法', () => {
-      const attempt = () =>
-        planPinned([
-          write(roster, 'id-a', { line: 7, shift: '早', floor: 0 }, { shift: '晚' }),
-          write(roster, 'id-b', { line: 7, shift: '晚', floor: 0 }, { shift: '早' })
-        ]);
-      expect(attempt).toThrow(AiaoRxUniqueHandoverError);
-      for (const part of ['unique-order.OrderRoster', 'line_shift', 'id-a', 'id-b', 'duty_roster', '都改成临时值']) {
-        expect(attempt).toThrow(part);
-      }
-    });
-
-    it('圈里夹着没有唯一约束的实体的删除：照样让占着值的那一行先让出', () => {
-      // taker 要 parent 的名字；parent 等它的子行 plain 先删；plain 又等 taker 先从它下面离开
-      const items = ['taker', 'plain', 'parent'];
-      const writes: Record<string, UniqueWrite | undefined> = {
-        taker: write(tag, 'taker', { name: 'A' }, { name: 'B' }),
-        parent: { metadata: tag, id: 'parent', before: { name: 'B' }, values: null }
-      };
-      const { order, vacated, resumed } = planUniqueWrites(
+    const attempt = () =>
+      planUniqueWrites(
         items,
         item => writes[item],
         () => schema,
@@ -476,10 +350,8 @@ describe('planUniqueWrites：先让出、后接手', () => {
           { holder: 0, claimant: 1 }
         ]
       );
-      expect(order).toEqual(items);
-      expect(vacated.map(({ id }) => id)).toEqual(['parent']);
-      expect(resumed.size, '要删的行不用改回来').toBe(0);
-    });
+    expect(attempt).toThrow(AiaoRxUniqueHandoverError);
+    for (const part of ['unique-order.OrderTag', 'taker', 'parent', 'member_tag']) expect(attempt).toThrow(part);
   });
 
   it('与唯一约束无关的写入留在原来的相对位置', () => {
@@ -528,81 +400,13 @@ describe('orderUniqueWrites：占着什么值从库里读', () => {
       reads.push([metadata.name, ids, fields]);
       return [[7n, { name: 'A' }]] as const;
     };
-    const { order } = await orderUniqueWrites([], steps, read, () => []);
-    expect(order.map(step => 'write' in step && step.write.row!.id)).toEqual([7, 9, 'f1']);
+    const planned = await orderUniqueWrites([], steps, read, () => []);
+    expect('order' in planned && planned.order.map(step => 'write' in step && step.write.row!.id)).toEqual([
+      7,
+      9,
+      'f1'
+    ]);
     expect(reads).toEqual([['OrderTag', [9, 7], ['name', 'list', 'position']]]);
-  });
-});
-
-describe('orderUniqueWrites：父行改了被引用的值，子行再写', () => {
-  /** 库里的行，按实体与主键 */
-  const readerOf =
-    (stored: ReadonlyMap<EntityMetadata, Record<string, Row>>) =>
-    async (metadata: EntityMetadata, ids: readonly unknown[], fields: readonly string[]) =>
-      ids.flatMap(id => {
-        const row = stored.get(metadata)?.[String(id)];
-        return row ? [[id, Object.fromEntries(fields.map(field => [field, row[field] ?? null]))] as const] : [];
-      });
-  const step = (metadata: EntityMetadata, id: string, values: Row) => ({ metadata, row: { id, values } });
-  const stored = new Map<EntityMetadata, Record<string, Row>>([
-    [
-      roster,
-      {
-        r1: { line: 1, shift: '早', floor: 0 },
-        r2: { line: 2, shift: '早', floor: 0 },
-        r3: { line: 3, shift: '早', floor: 0 }
-      }
-    ],
-    [duty, { d1: { line: 1, shift: '早' }, d3: { line: 3, shift: '早' } }],
-    [badge, { b1: { line: 1, shift: '早' }, b3: { line: 3, shift: '早' } }]
-  ]);
-  const plan = async (steps: ReturnType<typeof step>[]) => {
-    const { order } = await orderUniqueWrites([], steps, readerOf(stored), () => schema);
-    return order.map(item => {
-      if ('patch' in item) return { [String(item.patch.id)]: item.patch.values };
-      return 'write' in item ? item.write.row.id : undefined;
-    });
-  };
-
-  it('子行指到的值正要被父行让出：等它让出再写，并补回自己没写、会被清空的列', async () => {
-    expect(
-      await plan([
-        step(duty, 'd1', { line: 2 }),
-        step(roster, 'r1', { line: 2 }),
-        step(roster, 'r2', { line: 9 }),
-        step(duty, 'fresh', { line: 2, shift: '早' })
-      ])
-    ).toEqual(['r2', 'r1', { d1: { shift: '早' } }, 'd1', 'fresh']);
-  });
-
-  it('外键一列没写、值换了主人：补成原来的值；没人接手就跟着父行走', async () => {
-    const kept = step(duty, 'd1', {});
-    expect(await plan([kept, step(roster, 'r1', { line: 9 }), step(roster, 'r2', { line: 1 })])).toEqual([
-      'r1',
-      { d1: { line: 1, shift: '早' } },
-      'd1',
-      'r2'
-    ]);
-    expect(await plan([kept, step(roster, 'r1', { line: 9 })])).toEqual(['r1', 'd1']);
-  });
-
-  it('RESTRICT 不让父行改值：子行先松手，父行改完再写成最终的值', async () => {
-    expect(
-      await plan([step(badge, 'b1', { line: 2 }), step(roster, 'r1', { line: 9 }), step(badge, 'b3', { line: 2 })])
-    ).toEqual([{ b1: { line: null } }, 'r1', 'b1', 'b3']);
-  });
-
-  it('RESTRICT：松手时动的那一列自己不写，先补成原来的值', async () => {
-    expect(await plan([step(badge, 'b1', { shift: '晚' }), step(roster, 'r1', { line: 9 })])).toEqual([
-      { b1: { line: null } },
-      'r1',
-      { b1: { line: 1 } },
-      'b1'
-    ]);
-  });
-
-  it('父行没改被引用的值：次序不变', async () => {
-    expect(await plan([step(duty, 'd3', { line: 1 }), step(roster, 'r3', { line: 3 })])).toEqual(['d3', 'r3']);
   });
 });
 
@@ -619,7 +423,6 @@ describe('uniqueWriteFieldsOf / writesUpdatesBeforeInserts', () => {
     expect(uniqueWriteFieldsOf(address)).toEqual(['owner', 'preferred', 'closedAt']);
     expect(uniqueWriteFieldsOf(getEntityMetadata(OrderPlain))).toEqual([]);
     expect(uniqueWriteFieldsOf(serial)).toEqual(['serial']);
-    expect(uniqueWriteFieldsOf(duty), '跟着父行改的外键').toEqual(['line', 'shift']);
   });
 
   it('普通唯一约束不必整组提前', () => {

@@ -1,5 +1,6 @@
 /**
- * @fileoverview 重放里的删除、插入与更新：唯一值先让出、后接手，子行先离开、父行再删；排不开时暂时拆掉唯一索引。
+ * @fileoverview 重放里的删除、插入与更新：唯一值先让出、后接手，子行先离开、父行再删；排不开时暂时拆掉唯一索引，
+ * 索引被外键引用着拆不得的，经临时值写。
  *
  * 次序由核心 `unique-write-order` 排，这里给它库里现在的值，再按排好的次序写。占着什么值算不出来的唯一索引
  * （表达式、生成列）排不了次序：写到撞上再整批退回，拆掉它重写一遍，写完重建时才知道是不是真的重复。对照的是
@@ -17,6 +18,7 @@ import {
   orderUniqueWrites,
   uniqueWriteFieldsOf,
   type UniqueWriteRowPatch,
+  type UniqueWriteTarget,
   type WorktreeTableSet
 } from '@aiao/rx';
 import {
@@ -39,6 +41,7 @@ import {
   executeSqliteStatements,
   type SqlStatementSink
 } from './execute-sql-statements.js';
+import { withMergedChangeLog } from './replay-change-log.js';
 import {
   buildDeleteStatements,
   type SqliteStatement,
@@ -158,13 +161,12 @@ const runRemoval = async (
   await executeSqliteStatements(tx, whole ? item.statements : buildDeleteStatements(item.metadata, tableSet, ids));
 };
 
-/** 补写一行的几列：腾出旧值，或补回被数据库顺手改掉的列 */
+/** 补写一行的几列：占临时值，或把占过临时值的列写回去 */
 const runPatch = async (
   tx: SqlStatementSink,
-  patch: UniqueWriteRowPatch,
+  { metadata, id, values }: UniqueWriteRowPatch,
   tableSet: WorktreeTableSet
 ): Promise<void> => {
-  const { metadata, id, values, vacates } = patch;
   const table = quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet));
   const primaryKey = quote_sql_identifier(get_primary_key_column(metadata));
   const assignments = Object.keys(values).map(
@@ -177,9 +179,7 @@ const runPatch = async (
   try {
     await tx.execute(`UPDATE ${table} SET ${assignments.join(', ')} WHERE ${primaryKey} = ?;`, params);
   } catch (error) {
-    if (vacates === undefined) throw toWriteViolationError(error, metadata, tableSet, [values]);
-    const reason = '它被外键引用着、不能暂时拆开，先占一个临时值又被数据库拒绝';
-    throw new AiaoRxUniqueHandoverError(metadata.namespace, metadata.name, vacates, [id], reason, { cause: error });
+    throw toWriteViolationError(error, metadata, tableSet, [values]);
   }
 };
 
@@ -303,33 +303,39 @@ const readLiftedIndexes = async (
  * @remarks
  * 没有先后要求时，先删除、再逐条照原次序写入，删除仍按绑定上限分段。为排次序按主键多读一两次：
  * 有唯一约束的实体读一次；这一批删了父行、又改了子行的外键时，再读子行原来挂在谁下面。
+ * 要经临时值写的，还要读这一批写到的行，写完再读一遍核对。
  */
 export const applySwitchWrites = async (
   tx: SqlStatementSink,
   removals: readonly SwitchVersionSqlItem[],
   items: readonly SwitchVersionSqlItem[],
-  { tableSet, schema }: SwitchWriteTarget
+  { tableSet, schema, includesCascades }: SwitchWriteTarget
 ): Promise<void> => {
   // 删除事件只发给库里真有的行，并带上它们删之前的样子（见 `dispatch_switch_events`）。在这一批落库之前就读：
   // 同一批里父行先删、子行被级联带走时，轮到子行已经读不到它，和本来就没有这一行分不开
   for (const removal of removals) {
     removal.successResults = await executeSqliteSelectStatements(tx, removal.selectStatements);
   }
-  const { order, lifted } = await orderUniqueWrites(
-    removals,
-    items.flatMap(stepsOf),
-    currentRowsReader(tx, tableSet),
-    schema
-  );
-  const indexes = await readLiftedIndexes(tx, lifted, items, tableSet);
+  const read = currentRowsReader(tx, tableSet);
+  const plan = await orderUniqueWrites(removals, items.flatMap(stepsOf), read, schema);
+  const indexes = await readLiftedIndexes(tx, plan.lifted, items, tableSet);
   const opaque = opaqueIndexesOf([...removals, ...items]);
+  if ('write' in plan) {
+    const target: UniqueWriteTarget<SwitchVersionSqlItem, SwitchStep> = {
+      read,
+      includesCascades,
+      write: step => runStep(tx, step, tableSet),
+      patch: patch => runPatch(tx, patch, tableSet),
+      remove: (removal, ids) => runRemoval(tx, removal, ids, tableSet)
+    };
+    return writeUntilSettled(tx, indexes, opaque, tableSet, () => withMergedChangeLog(tx, () => plan.write(target)));
+  }
   const write = async (): Promise<void> => {
-    for (const step of order) {
+    for (const step of plan.order) {
       if ('write' in step) await runStep(tx, step.write, tableSet);
-      else if ('patch' in step) await runPatch(tx, step.patch, tableSet);
       else await runRemoval(tx, step.removal, step.ids, tableSet);
     }
   };
-  const needsHandover = indexes.length > 0 || opaque.length > 0 || order.some(step => 'patch' in step);
+  const needsHandover = indexes.length > 0 || opaque.length > 0;
   await (needsHandover ? writeUntilSettled(tx, indexes, opaque, tableSet, write) : write());
 };

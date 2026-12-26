@@ -266,29 +266,33 @@ export const workingTreeUniqueHandoverConformanceSuite = (context: WorkingTreeCo
       });
     }
 
-    it.each(SHAPES)('%s：跟着改号的子记录，在别的设备上也挂在同一条父记录下面', async (_shape, from, to) => {
-      const [places] = KINDS;
-      const ids: string[] = [];
-      for (const value of from) {
-        ids.push(await add(remote, HandoverPlace, places.fieldsOf(value)));
-        await add(remote, HandoverParcel, { label: `原来在 ${value}`, ...places.fieldsOf(value) });
-      }
-      const base = await commitAll(remote, '基线');
-      await importInto(local, await exportAfter(remote));
-      await handOver(remote, places, ids, to);
-      await add(remote, HandoverParcel, { label: '新来的', ...places.fieldsOf(to[0]) });
-      await commitAll(remote, '换手');
-      expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
+    // 接力的次序排得开，不经临时值
+    it.each(SHAPES.slice(0, 2))(
+      '%s：跟着改号的子记录，在别的设备上也挂在同一条父记录下面',
+      async (_shape, from, to) => {
+        const [places] = KINDS;
+        const ids: string[] = [];
+        for (const value of from) {
+          ids.push(await add(remote, HandoverPlace, places.fieldsOf(value)));
+          await add(remote, HandoverParcel, { label: `原来在 ${value}`, ...places.fieldsOf(value) });
+        }
+        const base = await commitAll(remote, '基线');
+        await importInto(local, await exportAfter(remote));
+        await handOver(remote, places, ids, to);
+        await add(remote, HandoverParcel, { label: '新来的', ...places.fieldsOf(to[0]) });
+        await commitAll(remote, '换手');
+        expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
 
-      const expected = [
-        ...from.map((value, index) => [`原来在 ${value}`, SITE, to[index]]),
-        ['新来的', SITE, to[0]]
-      ].sort();
-      for (const rx of [remote, local]) {
-        const parcels = (await rowsOf(rx, HandoverParcel)) as HandoverParcel[];
-        expect(parcels.map(({ label, site, slot }) => [label, site, slot]).sort()).toEqual(expected);
+        const expected = [
+          ...from.map((value, index) => [`原来在 ${value}`, SITE, to[index]]),
+          ['新来的', SITE, to[0]]
+        ].sort();
+        for (const rx of [remote, local]) {
+          const parcels = (await rowsOf(rx, HandoverParcel)) as HandoverParcel[];
+          expect(parcels.map(({ label, site, slot }) => [label, site, slot]).sort()).toEqual(expected);
+        }
       }
-    });
+    );
 
     it.each(SHAPES)(
       '%s：挂着就不让改号的子记录，先摘下、改完再挂上，别的设备也导入得进来',

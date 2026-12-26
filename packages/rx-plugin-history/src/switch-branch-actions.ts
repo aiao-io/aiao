@@ -172,11 +172,7 @@ export const compute_branch_transition_actions = async (
     nextChangeId: to.changeId
   });
 
-  const actions: SwitchVersionActions = {
-    deletes: new Map(),
-    updates: new Map(),
-    inserts: new Map()
-  };
+  const actions = createSwitchActions();
 
   for (let i = 0; i < steps.length; i++) {
     const { branch, fromChangeId, toChangeId } = steps[i];
@@ -222,6 +218,14 @@ export const compute_branch_transition_actions = async (
   return actions;
 };
 
+/** 还没有任何变更的增删改 */
+const createSwitchActions = (): SwitchVersionActions => ({
+  deletes: new Map(),
+  updates: new Map(),
+  inserts: new Map(),
+  includesCascades: true
+});
+
 /**
  * 应用所有补丁
  * @param changes 需要计算的 changes
@@ -255,12 +259,10 @@ const inverse_patch_all = (changes: AiaoRxChange[], actions?: SwitchVersionActio
 export const get_switch_version_actions = (
   changes: AiaoRxChange[],
   isPatch: boolean,
-  actions: SwitchVersionActions = {
-    deletes: new Map(),
-    updates: new Map(),
-    inserts: new Map()
-  }
+  actions: SwitchVersionActions = createSwitchActions()
 ): SwitchVersionActions => {
+  // 本机的触发器连级联改动一起记；有远端编号的可能是拉来的，服务端的级联不进日志
+  actions.includesCascades &&= changes.every(({ remoteId }) => remoteId === null || remoteId === undefined);
   if (isPatch) {
     const need_changes = [...changes].sort((a, b) => a.id - b.id);
     for (const change of need_changes) {

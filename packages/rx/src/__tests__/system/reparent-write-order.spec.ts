@@ -17,19 +17,19 @@ import {
 } from '../../index.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import type { CurrentRowsReader } from '../../system/current-rows.js';
-import { orderUniqueWrites, uniqueWriteFieldsOf } from '../../system/unique-write-order.js';
+import { uniqueWriteFieldsOf } from '../../system/unique-handover.js';
+import { orderUniqueWrites } from '../../system/unique-write-order.js';
 
 const namespace = 'reparent-order';
 
-/** 名称唯一的树；`code` 与 `shift` 被 {@link LeaveBadge} 的外键引用着，索引拆不得 */
+/** 名称唯一的树；`code` 被 {@link LeaveBadge} 的外键引用着，索引拆不得 */
 @Entity({
   name: 'LeaveNode',
   namespace,
   log: false,
   properties: [
     { name: 'title', type: PropertyType.string, unique: true, nullable: true },
-    { name: 'code', type: PropertyType.string, unique: true, nullable: true },
-    { name: 'shift', type: PropertyType.enum, enum: ['早', '晚'], unique: true, nullable: true }
+    { name: 'code', type: PropertyType.string, unique: true, nullable: true }
   ],
   relations: [
     {
@@ -49,14 +49,8 @@ class LeaveNode extends EntityBase {}
   name: 'LeaveBadge',
   namespace,
   log: false,
-  properties: [
-    { name: 'code', type: PropertyType.string },
-    { name: 'shift', type: PropertyType.enum, enum: ['早', '晚'] }
-  ],
-  foreignKeys: [
-    { name: 'badge_node', properties: ['code'], mappedEntity: 'LeaveNode', mappedProperties: ['code'] },
-    { name: 'badge_shift', properties: ['shift'], mappedEntity: 'LeaveNode', mappedProperties: ['shift'] }
-  ]
+  properties: [{ name: 'code', type: PropertyType.string }],
+  foreignKeys: [{ name: 'badge_node', properties: ['code'], mappedEntity: 'LeaveNode', mappedProperties: ['code'] }]
 })
 class LeaveBadge extends EntityBase {}
 
@@ -135,7 +129,7 @@ type Stored = ReadonlyMap<EntityMetadata, Record<string, Values>>;
 const writeOf = (metadata: EntityMetadata, id: string, values: Values) => ({ metadata, row: { id, values } });
 const removalOf = (metadata: EntityMetadata, ...ids: string[]) => ({ metadata, ids: new Set(ids) });
 
-/** 排出来的次序写成文本：写入是主键，删除是 `-主键,主键`，补写是 `~主键`；另记下读了哪些实体 */
+/** 排出来的次序写成文本：写入是主键，删除是 `-主键,主键`；另记下读了哪些实体 */
 const plan = async (stored: Stored, removals: ReturnType<typeof removalOf>[], writes: ReturnType<typeof writeOf>[]) => {
   const reads: string[] = [];
   const read: CurrentRowsReader = async (metadata, ids, fields) => {
@@ -146,12 +140,11 @@ const plan = async (stored: Stored, removals: ReturnType<typeof removalOf>[], wr
       return row ? [[id, Object.fromEntries(fields.map(field => [field, row[field] ?? null]))] as const] : [];
     });
   };
-  const { order, lifted } = await orderUniqueWrites(removals, writes, read, () => entities.map(getEntityMetadata));
+  const planned = await orderUniqueWrites(removals, writes, read, () => entities.map(getEntityMetadata));
+  if ('write' in planned) throw new Error('这一批排得开，不该经临时值写');
+  const { order, lifted } = planned;
   return {
-    order: order.map(step => {
-      if ('patch' in step) return `~${String(step.patch.id)}`;
-      return 'write' in step ? step.write.row.id : `-${step.ids.join(',')}`;
-    }),
+    order: order.map(step => ('write' in step ? step.write.row.id : `-${step.ids.join(',')}`)),
     lifted: lifted.map(({ constraint }) => constraint.name),
     reads
   };
@@ -261,28 +254,17 @@ describe('orderUniqueWrites：子行先离开，父行再删', () => {
     expect(lifted).toEqual(['title']);
   });
 
-  it('接手旧上级的编号，而编号的索引被外键引用着：旧上级先改成临时编号，子行离开、接手，再删旧上级', async () => {
+  it('接手旧上级的编号，而编号的索引被外键引用着：整批不排，说清是哪几条', async () => {
     const stored = new Map([[node, { p: { code: '1' }, c: { code: '2', parentId: 'p' } }]]);
-    const { order, lifted } = await plan(
-      stored,
-      [removalOf(node, 'p')],
-      [writeOf(node, 'c', { code: '1', parentId: null })]
-    );
-    expect(order).toEqual(['~p', 'c', '-p']);
-    expect(lifted).toEqual([]);
-  });
-
-  it('接手旧上级的班次，班次给不出临时值：整批不排，说清是哪几条', async () => {
-    const stored = new Map([[node, { p: { shift: '早' }, c: { shift: '晚', parentId: 'p' } }]]);
     const failure = await plan(
       stored,
       [removalOf(node, 'p')],
-      [writeOf(node, 'c', { shift: '早', parentId: null })]
+      [writeOf(node, 'c', { code: '1', parentId: null })]
     ).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
     expect(new Set((failure as AiaoRxUniqueHandoverError).entityIds)).toEqual(new Set(['c', 'p']));
     expect(String(failure)).toContain('c 从 p');
-    expect(String(failure)).toContain('badge_shift');
+    expect(String(failure)).toContain('badge_node');
   });
 
   it('有区间排他的实体：提前挪走一条，排在它前面的收窄也一起提前', async () => {
@@ -304,9 +286,9 @@ describe('orderUniqueWrites：子行先离开，父行再删', () => {
 });
 
 describe('uniqueWriteFieldsOf', () => {
-  it('列出删父行会连累这一行的外键，SET NULL 的不列', () => {
+  it('列出全部外键：删父行会连累它们，改父行会带动它们', () => {
     expect(uniqueWriteFieldsOf(note)).toEqual(['nodeId']);
-    expect(uniqueWriteFieldsOf(label)).toEqual([]);
-    expect(uniqueWriteFieldsOf(node)).toEqual(['title', 'code', 'shift', 'parentId']);
+    expect(uniqueWriteFieldsOf(label)).toEqual(['nodeId']);
+    expect(uniqueWriteFieldsOf(node)).toEqual(['title', 'code', 'parentId']);
   });
 });

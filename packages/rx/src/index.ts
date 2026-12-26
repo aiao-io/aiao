@@ -134,16 +134,15 @@ export * from './system/unique-violation.js';
 export * from './system/exclusion-write-order.js';
 // 重放次序（唯一值先让出、后接手；子行先离开、父行再删）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
 export { type CurrentRowsReader } from './system/current-rows.js';
+export { mergeRowChanges, type LoggedRowChange, type MergedRowChanges } from './system/replay-change-log.js';
+export { type UniqueWriteRowPatch, type UniqueWriteStep, type UniqueWriteTarget } from './system/temporary-handover.js';
 export {
   opaqueUniqueIndexesOf,
-  orderUniqueWrites,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
-  type LiftedUniqueConstraint,
-  type UniqueWritePlan,
-  type UniqueWriteRowPatch,
-  type UniqueWriteStep
-} from './system/unique-write-order.js';
+  type LiftedUniqueConstraint
+} from './system/unique-handover.js';
+export { orderUniqueWrites, type TemporaryHandoverPlan, type UniqueWritePlan } from './system/unique-write-order.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
 export * from './system/constraint-drift.js';

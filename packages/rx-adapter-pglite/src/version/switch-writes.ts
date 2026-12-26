@@ -1,5 +1,6 @@
 /**
- * @fileoverview 重放里的删除、插入与更新：唯一值先让出、后接手，子行先离开、父行再删；排不开时暂时拆掉唯一索引。
+ * @fileoverview 重放里的删除、插入与更新：唯一值先让出、后接手，子行先离开、父行再删；排不开时暂时拆掉唯一索引，
+ * 索引被外键引用着拆不得的，经临时值写。
  *
  * 次序由核心 `unique-write-order` 排，这里给它库里现在的值，再按排好的次序写。占着什么值算不出来的唯一索引
  * （表达式、生成列）排不了次序：写到撞上再整批退回，拆掉它重写一遍，写完重建时才知道是不是真的重复。对照的是
@@ -18,7 +19,8 @@ import {
   opaqueUniqueIndexesOf,
   orderUniqueWrites,
   uniqueWriteFieldsOf,
-  type UniqueWriteRowPatch
+  type UniqueWriteRowPatch,
+  type UniqueWriteTarget
 } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier, transformValueJsToPGlite, transformValuePGliteToJs } from '../pglite.utils.js';
@@ -31,6 +33,7 @@ import {
 } from '../repository/unique-violation.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import { executeSwitchStatements, splitSwitchStatements } from './execute_switch_statements.js';
+import { withMergedChangeLog } from './replay-change-log.js';
 import type { SwitchVersionSqlItem, SwitchWriteRow, SwitchWriteTarget } from './switch-result.interface.js';
 
 const FOREIGN_KEYS_SAVEPOINT = '"rx_unique_handover"';
@@ -150,10 +153,10 @@ const readRemovedRows = (
     [[...ids]]
   );
 
-/** 补写一行的几列：腾出旧值，或补回被数据库顺手改掉的列 */
+/** 补写一行的几列：占临时值，或把占过临时值的列写回去 */
 const runPatch = async (
   sink: AiaoRxAdapterPGlite,
-  { metadata, id, values, vacates }: UniqueWriteRowPatch,
+  { metadata, id, values }: UniqueWriteRowPatch,
   { tableSet }: SwitchWriteTarget
 ): Promise<void> => {
   const assignments = Object.keys(values).map(
@@ -167,10 +170,17 @@ const runPatch = async (
       [[id], ...params]
     );
   } catch (error) {
-    if (vacates === undefined) throw toWriteViolationError(error, metadata, [values]);
-    const reason = '它被外键引用着、不能暂时拆开，先占一个临时值又被数据库拒绝';
-    throw new AiaoRxUniqueHandoverError(metadata.namespace, metadata.name, vacates, [id], reason, { cause: error });
+    throw toWriteViolationError(error, metadata, [values]);
   }
+};
+
+/** 当场就报的外键错误：外键检查都推迟到提交，写入时只有 `RESTRICT` 会拦。错误经 worker 或桌面端转发会丢掉别的字段，只认消息 */
+const RESTRICTED_PATTERN =
+  /update or delete on table .+ violates (?:RESTRICT setting of )?foreign key constraint "([^"]+)"/;
+
+const restrictedBy = (error: unknown): string | undefined => {
+  const [, name] = (error instanceof Error && RESTRICTED_PATTERN.exec(error.message)) || [];
+  return name && `外键 ${name}`;
 };
 
 /** 读出一条索引的定义；库里没有的交回空，没有就无从拆起 */
@@ -257,7 +267,7 @@ const inSavepoint = async (sink: AiaoRxAdapterPGlite, write: () => Promise<void>
  *
  * @param indexes - 已知要在写入期间拆掉的索引
  * @param opaque - 撞上了再拆的索引；拆过的不再列，重建时还撞上就是真的重复
- * @param write - 整批写入，可以重来
+ * @param write - 整批写入，可以重来；失败时整批退回
  */
 const writeUntilSettled = async (
   sink: AiaoRxAdapterPGlite,
@@ -266,7 +276,6 @@ const writeUntilSettled = async (
   target: SwitchWriteTarget,
   write: () => Promise<void>
 ): Promise<void> => {
-  if (opaque.length === 0) return withIndexesLifted(sink, indexes, write);
   try {
     await inSavepoint(sink, () => withIndexesLifted(sink, indexes, write));
   } catch (error) {
@@ -317,6 +326,7 @@ const readLiftedIndexes = async (
  * @remarks
  * 没有先后要求时，先删除、再逐条照原次序写入，每一项删除仍是一条语句。为排次序按主键多读一两次：
  * 有唯一约束的实体读一次；这一批删了父行、又改了子行的外键时，再读子行原来挂在谁下面。
+ * 要经临时值写的，还要读这一批写到的行，写完再读一遍核对。
  */
 export const applySwitchWrites = async (
   sink: AiaoRxAdapterPGlite,
@@ -325,19 +335,38 @@ export const applySwitchWrites = async (
   target: SwitchWriteTarget
 ): Promise<void> => {
   for (const removal of removals) removal.successResults = await readRemovedRows(sink, removal, target);
-  const { order, lifted } = await orderUniqueWrites(
-    removals,
-    items.flatMap(stepsOf),
-    currentRowsReader(sink, target),
-    target.schema
-  );
-  const indexes = await readLiftedIndexes(sink, lifted, items, target);
-  await writeUntilSettled(sink, indexes, opaqueIndexesOf([...removals, ...items]), target, async () => {
+  const read = currentRowsReader(sink, target);
+  const plan = await orderUniqueWrites(removals, items.flatMap(stepsOf), read, target.schema);
+  const indexes = await readLiftedIndexes(sink, plan.lifted, items, target);
+  const opaque = opaqueIndexesOf([...removals, ...items]);
+  const clearResults = (): void => {
     for (const item of items) item.successResults = { rows: [], affectedRows: 0, fields: [] };
-    for (const step of order) {
+  };
+  const remove = async (removal: SwitchVersionSqlItem, ids: readonly AiaoRxEntityId[]): Promise<void> => {
+    await executeSwitchStatements(sink, removal.sql, [ids]);
+  };
+  if ('write' in plan) {
+    const relay: UniqueWriteTarget<SwitchVersionSqlItem, SwitchStep> = {
+      read,
+      includesCascades: target.includesCascades,
+      write: step => runStep(sink, step),
+      patch: patch => runPatch(sink, patch, target),
+      remove,
+      restrictedBy
+    };
+    return writeUntilSettled(sink, indexes, opaque, target, () => {
+      clearResults();
+      return withMergedChangeLog(sink, () => plan.write(relay));
+    });
+  }
+  const write = async (): Promise<void> => {
+    clearResults();
+    for (const step of plan.order) {
       if ('write' in step) await runStep(sink, step.write);
-      else if ('patch' in step) await runPatch(sink, step.patch, target);
-      else await executeSwitchStatements(sink, step.removal.sql, [step.ids]);
+      else await remove(step.removal, step.ids);
     }
-  });
+  };
+  await (opaque.length === 0 ?
+    withIndexesLifted(sink, indexes, write)
+  : writeUntilSettled(sink, indexes, opaque, target, write));
 };
