@@ -41,8 +41,9 @@ const BOOTSTRAP_FINGERPRINT_KEYS = [...FINGERPRINT_KEYS, 'checks', 'exclusions',
  * - 没有版本：0.0.31 及更早
  * - 1：按实体现在的结构重建变更触发器
  * - 2：比对已有表的列；以前缺着列的库也写下了指纹
+ * - 3：补上复合外键引用着的唯一索引；以前缺着它的库也写下了指纹
  */
-const BOOTSTRAP_STEPS_VERSION = 2;
+const BOOTSTRAP_STEPS_VERSION = 3;
 
 /** 引导指纹行的 `name` 前缀；与迁移行同表，前缀让读侧按形状认出来。 */
 export const BOOTSTRAP_FINGERPRINT_PREFIX = '__rx_bootstrap__';

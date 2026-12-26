@@ -195,10 +195,6 @@ const REGION = { name: 'region', type: PropertyType.string, nullable: true } as 
 })
 class OrgInRegion extends EntityBase {}
 
-/** 已经有 `region`，还没有唯一索引 */
-@Entity({ name: 'Org', namespace: 'app', tableName: 'org', properties: [TITLE, REGION] })
-class OrgWithRegion extends EntityBase {}
-
 /** 复合外键引用 `Org` 的 `(region, id)` */
 @Entity({
   name: 'Owner',
@@ -802,37 +798,6 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         ['组织', 'eu'],
         ['迁移写的', 'eu']
       ]);
-    });
-
-    it('对端新表引用的列早就有、只缺唯一索引：报错也说到索引，手写建好就打得开', async () => {
-      const versions = (prepare: Up): Version[] => [
-        [[NoteV1, OrgWithRegion]],
-        [
-          [NoteV1, OrgInRegion, Owner],
-          async (executor, entities) => {
-            await prepare(executor, entities);
-            await executor.ensureSchema([entities[2]]);
-            await create(executor, entities[2], { title: '负责人' });
-          }
-        ]
-      ];
-      const indexRegion: Up = async (executor, [, OrgType]) =>
-        executor.query(
-          `CREATE UNIQUE INDEX IF NOT EXISTS "org_region_id" ON ${executor.tableRef(OrgType)} ("region", "id")`
-        );
-      const { entities, rows } = await upgradeDirectly(
-        await firstVersion([NoteV1, OrgWithRegion]),
-        versions(indexRegion)
-      );
-      expect(await rows(entities[2])).toMatchObject([{ title: '负责人' }]);
-      await closeAll();
-      if (name !== 'SQLite') return;
-
-      const upgrading = upgradeDirectly(
-        await firstVersion([NoteV1, OrgWithRegion]),
-        versions(async () => undefined)
-      );
-      await expect(upgrading).rejects.toThrow(/迁移 0002.*app\/Owner.*还没有唯一索引/s);
     });
 
     it('补外键列时，对端新表的复合外键引用着平台会自动补的列：照样打得开', async () => {

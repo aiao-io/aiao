@@ -70,6 +70,10 @@
         "kind": "value"
       },
       {
+        "name": "assertIndexesReplaceable",
+        "kind": "value"
+      },
+      {
         "name": "assertMutationsAllowed",
         "kind": "value"
       },
@@ -1694,6 +1698,10 @@
         "kind": "value"
       },
       {
+        "name": "planReferencedIndexes",
+        "kind": "value"
+      },
+      {
         "name": "Plugin",
         "kind": "type"
       },
@@ -1863,6 +1871,42 @@
       },
       {
         "name": "referencedCheckFields",
+        "kind": "value"
+      },
+      {
+        "name": "referencedColumnDrop",
+        "kind": "value"
+      },
+      {
+        "name": "ReferencedColumns",
+        "kind": "type"
+      },
+      {
+        "name": "referencedColumnsOf",
+        "kind": "value"
+      },
+      {
+        "name": "ReferencedIndexBuild",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedIndexDeclaration",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedIndexPlan",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedIndexReader",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedKey",
+        "kind": "type"
+      },
+      {
+        "name": "referencedKeyOf",
         "kind": "value"
       },
       {
@@ -2179,6 +2223,10 @@
       },
       {
         "name": "RX_SYSTEM_SCHEMA_WATERMARK_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "sameColumns",
         "kind": "value"
       },
       {
@@ -3036,6 +3084,14 @@
       {
         "name": "UnclaimedAiaoRxCapabilityError",
         "kind": "both"
+      },
+      {
+        "name": "UnindexedReason",
+        "kind": "type"
+      },
+      {
+        "name": "UnindexedReference",
+        "kind": "type"
       },
       {
         "name": "uninstallWorkingTreeCapture",

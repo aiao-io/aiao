@@ -20,7 +20,7 @@ const PG_UNIQUE_VIOLATION_PATTERN =
   /(?:duplicate key value violates unique constraint|could not create unique index) "([^"]+)"/;
 
 /** 按 UTF-8 字节截到 PG 标识符上限、不拆字符，与 PG 建索引时的截断一致。 */
-const asStoredIdentifier = (name: string): string => {
+export const asStoredIdentifier = (name: string): string => {
   let result = '';
   let bytes = 0;
   for (const character of name) {

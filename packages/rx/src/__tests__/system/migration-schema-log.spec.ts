@@ -193,10 +193,60 @@ describe('MigrationSchemaLog（US-045）', () => {
     await log.tablesCreated(executorRunning('0002-attach'), [LogAttachment]);
 
     await expect(log.runMigrations(() => Promise.reject(mismatch('log$log_attachment')))).rejects.toThrow(
-      /foreign key mismatch[\s\S]*迁移 0002-attach[\s\S]*log\/LogAttachment[\s\S]*log\/LogNote 的 slug、id[\s\S]*缺列[\s\S]*唯一索引/
+      /foreign key mismatch[\s\S]*迁移 0002-attach[\s\S]*log\/LogAttachment[\s\S]*log\/LogNote 的 slug、id[\s\S]*缺列[\s\S]*唯一索引[\s\S]*method[\s\S]*用 ensureSchema 点名 log\/LogAttachment/
     );
-    const unrelated = mismatch('log$log_note');
-    await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
+    // 不是这次建的表：以前的版本留下的，照样说明怎么救
+    await expect(log.runMigrations(() => Promise.reject(mismatch('log$retired')))).rejects.toThrow(
+      /foreign key mismatch[\s\S]*log\$retired 的复合外键引用的列上现在没有唯一索引[\s\S]*DROP TABLE/
+    );
+  });
+
+  it('撞上平台途中补建的唯一索引：说明是哪条迁移里建的；别的唯一冲突原样抛出', async () => {
+    const log = new MigrationSchemaLog([LogFolder, LogNote]);
+    await log.indexesBuilt([], executorRunning('0001-none'));
+    await log.indexesBuilt(
+      [
+        {
+          target: getEntityMetadata(LogNote),
+          index: { name: 'idx_note_key', columns: ['slug', 'code'], unique: true, normalized: false }
+        }
+      ],
+      executorRunning('0002-owner')
+    );
+    const failing = (reason: string) =>
+      log.runMigrations(() => Promise.reject(new Error(`execute() failed for SQL "UPDATE x": ${reason}`)));
+    const origin = /迁移 0002-owner 里[\s\S]*log\/LogNote 的 slug、code[\s\S]*idx_note_key/;
+    await expect(failing('UNIQUE constraint failed: log$log_note.slug, log$log_note.code')).rejects.toThrow(origin);
+    await expect(failing('duplicate key value violates unique constraint "idx_note_key"')).rejects.toThrow(origin);
+    await expect(failing('index idx_note_key already exists')).rejects.toThrow(origin);
+    await expect(failing('relation "idx_note_key" already exists')).rejects.toThrow(origin);
+    await expect(failing('error in index idx_note_key after drop column: no such column: code')).rejects.toThrow(
+      /0002-owner 里[\s\S]*DROP INDEX IF EXISTS/
+    );
+    for (const reason of [
+      'UNIQUE constraint failed: log$log_note.slug',
+      'UNIQUE constraint failed: log$log_folder.slug, log$log_folder.code',
+      'UNIQUE constraint failed: log$log_note.slug, log$log_note.codeName',
+      'UNIQUE constraint failed: other$log_note.slug, other$log_note.code',
+      'index idx_note_key_2 already exists'
+    ])
+      await expect(failing(reason)).rejects.not.toThrow(/0002-owner/);
+  });
+
+  it('两个命名空间里有同名的表：PostgreSQL 的报错分不出是哪一个的索引，不归给补建的那个', async () => {
+    @Entity({ name: 'OtherNote', namespace: 'other', tableName: 'log_note', properties: [] })
+    class OtherNote extends EntityBase {}
+    const log = new MigrationSchemaLog([LogNote, OtherNote]);
+    const index = { name: 'idx_log_note_slug', columns: ['slug'], unique: true, normalized: false };
+    await log.indexesBuilt([{ target: getEntityMetadata(LogNote), index }], executorRunning('0002-owner'));
+    const failing = (reason: string) => log.runMigrations(() => Promise.reject(new Error(reason)));
+    await expect(failing('violates unique constraint "idx_log_note_slug"')).rejects.not.toThrow(/0002-owner/);
+    await expect(failing('UNIQUE constraint failed: log$log_note.slug')).rejects.toThrow(/0002-owner/);
+
+    // SQLite 的索引名里带着命名空间，分得清
+    const qualified = { ...index, name: 'idx_log$log_note_slug' };
+    await log.indexesBuilt([{ target: getEntityMetadata(LogNote), index: qualified }], executorRunning('0003-owner'));
+    await expect(failing('index idx_log$log_note_slug already exists')).rejects.toThrow(/0003-owner/);
   });
 
   it('迁移跑完了什么都不做', async () => {

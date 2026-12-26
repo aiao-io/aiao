@@ -640,8 +640,8 @@ export interface AiaoRxColumnDriftColumn {
    */
   readonly requiresTable?: string;
   /**
-   * 多出来的列删不掉时，数据库报的原因。SQLite 删不掉表级约束、应用自己的触发器或视图用到的列：
-   * 点名了触发器或视图的，先删掉它；约束用到的只能把字段声明回来，或者重建整张表
+   * 多出来的列删不掉时的原因。SQLite 删不掉表级约束、应用自己的触发器或视图用到的列，两种后端都删不掉
+   * 别的表的外键引用着的列：点名了触发器或视图的，先删掉它；约束与外键用到的，只能把字段声明回来，或者重建那张表
    */
   readonly blockedBy?: string;
 }
@@ -691,7 +691,8 @@ const describeUndeclaredColumn = ({ column, blockedBy, statements }: AiaoRxColum
   if (blockedBy === undefined) return [problem, ...statements];
   return [
     `${problem}, and this database cannot drop it (${blockedBy}): drop the trigger or view it names first;` +
-      ' if a table constraint uses the column, declare the field again, or rebuild the table'
+      ' if a table constraint or a foreign key of another table uses the column, declare the field again,' +
+      ' or rebuild that table'
   ];
 };
 

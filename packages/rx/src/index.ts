@@ -150,14 +150,31 @@ export {
   isCurrentTimestampDefault,
   migrationColumnProperty,
   plainIndexesUsing,
+  referencedColumnDrop,
   resolveSchemaEntities,
   type ColumnDriftStatements,
   type DropColumnStatements,
   type EntityTableColumns,
   type SchemaEntities
 } from './system/column-drift.js';
-// 重放旧的新增记录时，记录里没有的字段写什么：两后端与 `@aiao/rx-plugin-working-tree` 的导入核对同一口径。
 export { MigrationSchemaLog, type DanglingReferences } from './system/migration-schema-log.js';
+// 复合外键引用的唯一索引旧表上还没有：两后端按同一口径判断能不能补、报错怎么写（US-045）。
+export {
+  assertIndexesReplaceable,
+  planReferencedIndexes,
+  referencedColumnsOf,
+  referencedKeyOf,
+  sameColumns,
+  type ReferencedColumns,
+  type ReferencedIndexBuild,
+  type ReferencedIndexDeclaration,
+  type ReferencedIndexPlan,
+  type ReferencedIndexReader,
+  type ReferencedKey,
+  type UnindexedReason,
+  type UnindexedReference
+} from './system/referenced-index.js';
+// 重放旧的新增记录时，记录里没有的字段写什么：两后端与 `@aiao/rx-plugin-working-tree` 的导入核对同一口径。
 export {
   NO_COLUMN_DEFAULTS,
   changesTableStructure,

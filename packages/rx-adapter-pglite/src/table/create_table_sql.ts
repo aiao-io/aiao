@@ -1,5 +1,6 @@
 import {
   advancedIndexStatements,
+  assertIndexesReplaceable,
   compileCheckConstraint,
   compileConditionalUniqueIndex,
   compileExclusionConstraint,
@@ -19,6 +20,7 @@ import {
   plainIndexesUsing,
   PropertyType,
   RelationKind,
+  sameColumns,
   UUIDProperty,
   WorktreeTableSet
 } from '@aiao/rx';
@@ -636,6 +638,38 @@ const UP_TO_DATE_INDEXES_SQL = `
     )
 `;
 
+/** 这些索引里有外键正靠着的，与它们在库里的列。 */
+const OCCUPIED_INDEXES_SQL = `
+  SELECT r."name", ARRAY(
+    SELECT a.attname::text FROM unnest(x.indkey::int2[]) WITH ORDINALITY AS k("attnum", "position")
+    JOIN pg_catalog.pg_attribute AS a ON a.attrelid = x.indrelid AND a.attnum = k."attnum" ORDER BY k."position"
+  ) AS "columns"
+  FROM jsonb_array_elements_text($2::jsonb) AS r("name")
+  JOIN pg_catalog.pg_namespace AS n ON n.nspname = $1::text::name
+  JOIN pg_catalog.pg_class AS i ON i.relnamespace = n.oid AND i.relname = r."name"::name
+  JOIN pg_catalog.pg_index AS x ON x.indexrelid = i.oid
+  WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.contype = 'f' AND k.conindid = i.oid)
+`;
+
+/**
+ * 这些索引里，有外键正靠着的，与它们在库里的列。有外键靠着，PostgreSQL 就不让删。
+ *
+ * @param reader - 当前事务的连接
+ * @param metadata - 索引所在的实体
+ * @param names - 索引名，不带命名空间
+ * @param tableSet - 哪一套业务表
+ */
+export const readOccupiedIndexes = async (
+  reader: PGliteRowReader,
+  metadata: EntityMetadata,
+  names: readonly string[],
+  tableSet: WorktreeTableSet
+): Promise<{ readonly name: string; readonly columns: string[] }[]> => {
+  if (names.length === 0) return [];
+  const bindings = [getSchemaName(metadata, tableSet), JSON.stringify(names)];
+  return (await reader.query<{ name: string; columns: string[] }>(OCCUPIED_INDEXES_SQL, bindings)).rows;
+};
+
 /**
  * 让库里的索引与声明一致：已经一样的不动，其余先删掉同名的再建。
  *
@@ -647,7 +681,10 @@ const UP_TO_DATE_INDEXES_SQL = `
  *
  * @remarks
  * 一样的不能照样删了重建：有别的表的外键引用着它时，PostgreSQL 不让删。迁移给列改名就是这种情况，索引跟着列走。
- * 归一化的索引里是表达式，目录里读不出它用了哪些列，总是重建；外键引用不了它，删得掉。
+ * 归一化的索引里是表达式，目录里读不出它用了哪些列，总是重建。
+ *
+ * 有外键正靠着库里那个的，换不掉。只是换了列的先后的留着不换，管的是同样几列；换了列的报错说明怎么改：照着删的话，
+ * PostgreSQL 只说有别的对象依赖它。
  */
 export const reconcileIndexStatements = async (
   reader: PGliteRowReader,
@@ -667,7 +704,17 @@ export const reconcileIndexStatements = async (
         JSON.stringify(wanted)
       ]);
   const upToDate = new Set(rows.map(({ position }) => position));
-  return indexes.filter((_, position) => !upToDate.has(position)).flatMap(({ drop, create }) => [drop, create]);
+  const stale = indexes.filter((_, position) => !upToDate.has(position));
+  const names = stale.map(({ name }) => name);
+  const occupied = await readOccupiedIndexes(reader, metadata, names, tableSet);
+  const isReordered = ({ name, columns, unique, normalized }: DeclaredIndex): boolean =>
+    unique && !normalized && occupied.some(index => index.name === name && sameColumns(index.columns, columns));
+  const reordered = stale.filter(isReordered).map(({ name }) => name);
+  assertIndexesReplaceable(
+    metadata,
+    occupied.filter(({ name }) => !reordered.includes(name))
+  );
+  return stale.filter(({ name }) => !reordered.includes(name)).flatMap(({ drop, create }) => [drop, create]);
 };
 
 /**

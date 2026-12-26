@@ -99,8 +99,8 @@ describe('列比对（US-045）', () => {
       assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements, [])
     ).rejects.toThrow(
       'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it ' +
-        '(error in table drift$folder): drop the trigger or view it names first; if a table constraint uses the ' +
-        'column, declare the field again, or rebuild the table'
+        '(error in table drift$folder): drop the trigger or view it names first; if a table constraint or a ' +
+        'foreign key of another table uses the column, declare the field again, or rebuild that table'
     );
   });
 

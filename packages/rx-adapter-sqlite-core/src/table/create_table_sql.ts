@@ -346,12 +346,30 @@ export const new_column_index_sql = (
   added: readonly string[],
   migrated: readonly string[],
   tableSet: WorktreeTableSet
-): string[] => {
+): string[] =>
+  new_column_indexes(metadata, added, migrated, tableSet).flatMap(({ index, replaces }) =>
+    replaces ? replace_index_sql(index) : [index.create]
+  );
+
+/**
+ * 有了新列之后要建的索引，以及要不要先删掉同名的，见 {@link new_column_index_sql}。
+ *
+ * @param metadata - 实体元数据
+ * @param added - 平台刚补上的列
+ * @param migrated - 应用迁移这一次补上的列
+ * @param tableSet - 建在哪一套业务表上
+ */
+export const new_column_indexes = (
+  metadata: EntityMetadata,
+  added: readonly string[],
+  migrated: readonly string[],
+  tableSet: WorktreeTableSet
+): { readonly index: DeclaredIndex; readonly replaces: boolean }[] => {
   const uses = ({ columns }: DeclaredIndex, candidates: readonly string[]): boolean =>
     columns.some(column => candidates.includes(column));
   return declared_indexes(metadata, tableSet)
     .filter(index => uses(index, [...added, ...migrated]))
-    .flatMap(index => (index.ofColumn && uses(index, added) ? [index.create] : replace_index_sql(index)));
+    .map(index => ({ index, replaces: !(index.ofColumn && uses(index, added)) }));
 };
 
 /**

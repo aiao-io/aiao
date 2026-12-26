@@ -6,6 +6,13 @@ import { getEntityMetadata } from '../rx-utils.js';
 import type { TransactionExecutor } from '../transaction/transaction-executor.interface.js';
 import { declaredColumnNames, type EntityTableColumns } from './column-drift.js';
 import { AiaoRxMigration } from './migration.js';
+import type {
+  ReferencedIndexBuild,
+  ReferencedIndexDeclaration,
+  ReferencedKey,
+  UnindexedReason,
+  UnindexedReference
+} from './referenced-index.js';
 import { isSystemEntity } from './system-entities.js';
 
 /** 正在跑的迁移：每条迁移执行之前先在同一个事务里登记自己，最新的一条就是它。 */
@@ -28,6 +35,57 @@ const STRUCTURE_MISMATCH =
 
 /** SQLite 写一张表时，发现引用它的表（第一个名字）的外键在它这里对不上。 */
 const FOREIGN_KEY_MISMATCH = /foreign key mismatch - "([^"]+)" referencing/;
+
+/** SQLite 写出了重复的值，点名的是表与列：`<表>.<列>, <表>.<列>`。 */
+const SQLITE_UNIQUE_VIOLATION = /UNIQUE constraint failed: (.+)$/s;
+
+/** PostgreSQL 写出了重复的值，点名的是索引。 */
+const POSTGRES_UNIQUE_VIOLATION = /violates unique constraint "([^"]+)"/;
+
+/** 建不了唯一索引的原因与办法，接在「引用了哪几列」后面。 */
+const unindexedReasonText = (target: string, reason: UnindexedReason): string => {
+  if (reason.kind === 'duplicated') {
+    return (
+      `这几列上还没有唯一索引，旧数据里又有 ${reason.groups} 组重复的值，建不上。` +
+      `在迁移里先把重复的值改成不同的，或者删掉多余的行，再重新连接。`
+    );
+  }
+  if (reason.kind === 'advanced') {
+    return (
+      `这几列上没有唯一索引。${target} 把它声明成了高级索引（写了 method 或 dialects），平台不给已有的表补建。` +
+      `在迁移里自己建，名字用 ${reason.name}；或者声明成普通的唯一索引，再重新连接。`
+    );
+  }
+  if (reason.kind === 'occupied') {
+    return (
+      `这几列上还没有唯一索引。库里已经有个同名的 ${reason.name}，是另外几列，又有别的外键正靠着它，换不掉。` +
+      `给新的换一个名字；引用它的实体还在用的，原来的索引也要照旧声明。再重新连接。`
+    );
+  }
+  return (
+    `这几列上没有唯一索引，${target} 也没有声明外键用得上的唯一索引。` +
+    `给它声明一个恰好由这几列组成的，不要用 normalized，再重新连接。`
+  );
+};
+
+/** 平台在迁移途中给旧表补建的唯一索引，以及是哪条迁移里建的。 */
+interface BuiltIndex extends ReferencedKey {
+  readonly name: string;
+  readonly migration: string;
+}
+
+const indexedText = ({ target, columns, name, migration }: BuiltIndex): string =>
+  `迁移 ${migration} 里，平台建了复合外键引用 ${target.namespace}/${target.name} 的 ${columns.join('、')} 的表，` +
+  `给这几列补建了唯一索引 ${name}。`;
+
+/** SQLite 点名的是不是正好这张表的这几列。 */
+const violatesColumns = (violated: string, { target, columns }: BuiltIndex): boolean => {
+  const names = violated.split(', ');
+  return (
+    names.length === columns.length &&
+    columns.every(column => names.includes(`${target.namespace}$${target.tableName}.${column}`))
+  );
+};
 
 /** 数据库的原话。SQLite 系列的适配器把失败的语句放在前面（`… failed for SQL "<语句>": <原话>`），语句里的字不算。 */
 const databaseReason = (message: string): string => message.slice(message.lastIndexOf('": ') + 1);
@@ -69,6 +127,7 @@ export class MigrationSchemaLog {
   readonly #added = new Map<EntityType, Set<string>>();
   /** 平台在迁移途中建的表，以及是哪条迁移建的 */
   readonly #created = new Map<EntityType, string>();
+  readonly #indexed: BuiltIndex[] = [];
   readonly #skipped: { readonly EntityType: EntityType; readonly column: string; readonly migration: string }[] = [];
 
   /**
@@ -138,6 +197,21 @@ export class MigrationSchemaLog {
     for (const EntityType of EntityTypes) this.#created.set(EntityType, migration);
   }
 
+  /**
+   * 记下平台在迁移途中给旧表补建的唯一索引：之后的迁移与它冲突时，说明它是哪来的。
+   *
+   * @param build - 刚建的索引，名字是库里存的那个
+   * @param executor - 迁移所在的事务，用来查是哪条迁移
+   */
+  async indexesBuilt(
+    build: readonly ReferencedIndexBuild<ReferencedIndexDeclaration>[],
+    executor: TransactionExecutor
+  ): Promise<void> {
+    if (build.length === 0) return;
+    const migration = await runningMigrationName(executor);
+    this.#indexed.push(...build.map(({ target, index: { name, columns } }) => ({ target, name, columns, migration })));
+  }
+
   /** 平台在迁移途中建了表的实体。 */
   createdTables(): EntityType[] {
     return [...this.#created.keys()];
@@ -172,17 +246,33 @@ export class MigrationSchemaLog {
         ];
       })
     );
-    if (problems.length === 0) return;
-    const migration = await runningMigrationName(executor);
-    throw new AiaoRxError(problems.map(problem => `迁移 ${migration} 建不了 ${problem}`).join('\n'));
+    await this.#refuseTables(problems, executor);
   }
 
   /**
-   * 跑应用迁移；失败的原因在平台途中建的表上时，补上那张表是哪条迁移建的、怎么改。
+   * 确认要建的表，它的复合外键引用的旧列上都有唯一索引，或者能照声明建上。
+   *
+   * @param blocked - 建不了索引的；没有就是空数组
+   * @param executor - 迁移所在的事务，用来查是哪条迁移；迁移都跑完了就不给
+   * @throws {@link AiaoRxError} 旧数据有重复的值，实体没有声明唯一索引，或者声明的那个平台不能建
+   */
+  async assertReferencesIndexed(blocked: readonly UnindexedReference[], executor?: TransactionExecutor): Promise<void> {
+    const problems = blocked.map(({ metadata, foreignKey, target, columns, reason }) => {
+      const targetName = `${target.namespace}/${target.name}`;
+      return (
+        `${metadata.namespace}/${metadata.name} 的表：复合外键 ${foreignKey} 引用了 ${targetName} 的 ` +
+        `${columns.join('、')}，${unindexedReasonText(targetName, reason)}`
+      );
+    });
+    await this.#refuseTables(problems, executor);
+  }
+
+  /**
+   * 跑应用迁移；失败的原因在平台途中建的表、索引上，或者在以前的版本留下的外键上时，补上来历与怎么改。
    *
    * @param migrate - 执行应用迁移
-   * @throws {@link AiaoRxError} 失败的语句与平台途中建的表的结构对不上，或者那张表的外键引用着还没有的列；
-   * `cause` 是原来的错误。其余的原样抛出
+   * @throws {@link AiaoRxError} 失败的语句与平台途中建的表的结构对不上，外键引用的列还没有或者没有唯一索引，
+   * 或者写出了平台途中建的唯一索引不许有的重复值；`cause` 是原来的错误。其余的原样抛出
    *
    * @remarks
    * 平台照实体现在的结构建表。后来的版本给它改过名的话，跳过几版直接升级时改名那条迁移会撞上这张表，
@@ -269,12 +359,21 @@ export class MigrationSchemaLog {
     );
   }
 
+  /** 有建不了的表就报错；还在跑迁移的话，点名是哪一条。 */
+  async #refuseTables(problems: readonly string[], executor: TransactionExecutor | undefined): Promise<void> {
+    if (problems.length === 0) return;
+    const prefix = executor ? `迁移 ${await runningMigrationName(executor)} 建不了` : '建不了';
+    throw new AiaoRxError(problems.map(problem => `${prefix} ${problem}`).join('\n'));
+  }
+
   /** 迁移的失败与平台途中建的表有什么关系；没有关系就是 `undefined`。 */
   #explainFailure(message: string): string | undefined {
     const reason = databaseReason(message);
     const referencing = FOREIGN_KEY_MISMATCH.exec(reason)?.[1];
-    if (referencing !== undefined) return this.#explainForeignKeyMismatch(`"${referencing}"`);
-    return STRUCTURE_MISMATCH.test(reason) ? this.#explainStructureMismatch(message) : undefined;
+    if (referencing !== undefined) return this.#explainForeignKeyMismatch(referencing);
+    if (STRUCTURE_MISMATCH.test(reason))
+      return this.#explainStructureMismatch(message) ?? this.#explainExistingIndex(reason);
+    return this.#explainUniqueViolation(reason);
   }
 
   /** 报错里点了名的、平台途中建的表。 */
@@ -282,6 +381,45 @@ export class MigrationSchemaLog {
     return [...this.#created]
       .map(([EntityType, migration]) => ({ metadata: getEntityMetadata(EntityType), migration }))
       .filter(({ metadata }) => namesTable(message, metadata.tableName));
+  }
+
+  /**
+   * 途中补建的、叫这个名字的索引。
+   *
+   * PostgreSQL 的索引名每个命名空间各算各的，报错里又不带命名空间：别的命名空间里有同名的表，就分不出说的是哪一个。
+   * SQLite 的索引名里写着命名空间，分得清。
+   */
+  #builtIndexNamed(name: string): BuiltIndex | undefined {
+    return this.#indexed.find(
+      ({ target, name: built }) =>
+        built === name &&
+        (name.includes(`${target.namespace}$`) ||
+          !this.#registered
+            .map(getEntityMetadata)
+            .some(other => other.tableName === target.tableName && other.namespace !== target.namespace))
+    );
+  }
+
+  #explainUniqueViolation(reason: string): string | undefined {
+    const columns = SQLITE_UNIQUE_VIOLATION.exec(reason)?.[1];
+    const name = POSTGRES_UNIQUE_VIOLATION.exec(reason)?.[1];
+    const violated =
+      columns === undefined ?
+        name && this.#builtIndexNamed(name)
+      : this.#indexed.find(index => violatesColumns(columns, index));
+    if (!violated) return undefined;
+    return `${indexedText(violated)}之后的迁移不能再写出重复的值，中途暂时重复也不行：直接改成最后各不相同的值，再重新连接。`;
+  }
+
+  #explainExistingIndex(reason: string): string | undefined {
+    const [existing] = reason.split(/["\s]+/).flatMap(word => this.#builtIndexNamed(word) ?? []);
+    if (!existing) return undefined;
+    const { target } = existing;
+    const advice =
+      reason.includes('already exists') ? '再建同名的索引，要加上 IF NOT EXISTS' : (
+        `删掉它用到的列，要先用 DROP INDEX IF EXISTS 删掉它；换完列再用 ensureSchema 点名引用 ${target.namespace}/${target.name} 的实体，索引会当场建回来`
+      );
+    return `${indexedText(existing)}之后的迁移${advice}。改好再重新连接。`;
   }
 
   #explainStructureMismatch(message: string): string | undefined {
@@ -299,13 +437,25 @@ export class MigrationSchemaLog {
   }
 
   /**
-   * `addColumn` 补外键列时，SQLite 要先建对端的表；那张表自己的复合外键引用的列可能还没补上，或者早就有、只是没有唯一索引。
+   * `addColumn` 补外键列时，SQLite 要先建对端的表；那张表自己的复合外键引用的列可能还没补上，或者早就有、唯一索引却建不上。
    *
    * 回填不能让应用跟着补列一起挪：已经跑过这条迁移的设备不会再跑它，后来那条里的回填一挪走，它们的值就没了。
+   *
+   * 不是这次建的，分不出是迁移刚删了索引，还是以前的版本没有查索引就建了表，两种都写。有重复的值时要先删掉那张表：
+   * 外键还在，被引用的那几列一行也改不了。
    */
-  #explainForeignKeyMismatch(referencing: string): string | undefined {
-    const [created] = this.#createdTablesIn(referencing);
-    if (!created) return undefined;
+  #explainForeignKeyMismatch(referencing: string): string {
+    const [created] = this.#createdTablesIn(`"${referencing}"`);
+    if (!created) {
+      return (
+        `${referencing} 的复合外键引用的列上现在没有唯一索引，外键两头的表都写不了。\n` +
+        `- 这条迁移刚删掉它的：不要删，直接把值改成最后各不相同的。\n` +
+        `- 以前就没有的（0.0.32 及更早的版本建表时不查）：在这条迁移的开头用 CREATE UNIQUE INDEX IF NOT EXISTS 按声明的名字与列先建上。` +
+        `库里有同名、列不同的，先用 DROP INDEX IF EXISTS 删掉它；它正被别的外键用着的不能删，给新的换一个名字。` +
+        `有重复的值建不上，先查 ${referencing}：是空的就用 DROP TABLE 删掉，再改重复的值；还要用的表与索引，迁移跑完后平台会建好。` +
+        `里面有数据的不要删。`
+      );
+    }
     const { metadata, migration } = created;
     const references = (metadata.foreignKeys ?? []).map(({ mappedNamespace, mappedEntity, mappedProperties }) => {
       const target = findEntity(this.#registered, mappedNamespace, mappedEntity);
@@ -320,7 +470,9 @@ export class MigrationSchemaLog {
       `在迁移 ${migration} 的开头先补好：\n` +
       `- 缺列的，用 addColumn 补上，只补列。后来的迁移要给它们回填的，回填留在原处，但不看 addColumn 的返回值：` +
       `先用 ensureSchema 点名这个实体，再只填空着的行。\n` +
-      `- 列都在的，用 CREATE UNIQUE INDEX IF NOT EXISTS 给这几列建唯一索引。`
+      `- 列都在的，先把重复的值改好；实体没有声明唯一索引的，声明一个恰好由这几列组成的；` +
+      `声明里写了 method 或 dialects 的，平台不替旧表建，在迁移里自己建。\n` +
+      `- 后来的迁移删掉过这个索引的，再写这几列之前，先用 ensureSchema 点名 ${metadata.namespace}/${metadata.name}，索引会当场建回来。`
     );
   }
 }

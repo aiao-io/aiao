@@ -348,7 +348,9 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       if (extra[0].statements.length === 0) {
         expect(extra[0].blockedBy).toMatch(/done/);
         expect(message).toContain(`this database cannot drop it (${extra[0].blockedBy})`);
-        expect(message).toContain('if a table constraint uses the column, declare the field again');
+        expect(message).toContain(
+          'if a table constraint or a foreign key of another table uses the column, declare the field again'
+        );
         const { entities, rows } = await open(dbName, [NoteWithBoolean]);
         expect(await rows(entities[0])).toMatchObject([{ title: '笔记', done: true }]);
         return;

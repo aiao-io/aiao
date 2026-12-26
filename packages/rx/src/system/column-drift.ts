@@ -226,8 +226,20 @@ export interface EntityTableColumns {
   readonly extra: readonly string[];
 }
 
-/** 删掉一列的语句；这个库删不掉它时没有语句，另给数据库报的原因。 */
+/** 删掉一列的语句；这个库删不掉它时没有语句，另给原因。 */
 export type DropColumnStatements = Pick<AiaoRxColumnDriftColumn, 'statements' | 'blockedBy'>;
+
+/**
+ * 要删的列还被外键引用着时的结果：删了它，外键两头的表都写不了，或者根本删不掉。
+ *
+ * @param tables - 外键在哪些表上
+ *
+ * @internal
+ */
+export const referencedColumnDrop = (tables: readonly string[]): DropColumnStatements => ({
+  statements: [],
+  blockedBy: `referenced by a foreign key of ${tables.join(', ')}`
+});
 
 /** 两种语句的写法，由适配器给出。 */
 export interface ColumnDriftStatements {
