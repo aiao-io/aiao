@@ -17,6 +17,7 @@ import {
   type RemoteChange,
   type RemoteChangeRejection,
   type RemoteChangeResult,
+  type RemoteEntityRef,
   type RemoteMergeResult,
   type SwitchVersionActions
 } from '@aiao/rx';
@@ -112,6 +113,8 @@ interface EntityReceipt {
   readonly reason: RemoteChangeRejection['reason'];
   readonly message: string;
   readonly localIds: readonly number[];
+  /** 因为引用的行不在而被拒：是哪一行；认不出来时只有约束名 */
+  readonly dependsOn?: { readonly table: string; readonly entityId: string } | { readonly constraint: string };
 }
 
 interface MutationsResult {
@@ -212,6 +215,8 @@ export class ReferenceServer {
   }
 }
 
+const refOf = (entity: string, entityId: string): RemoteEntityRef => ({ namespace: 'public', entity, entityId });
+
 /** 每条源变更要么写入成功，要么在被拒的行里 */
 const receiptsOf = (result: MutationsResult, changes: readonly IAiaoRxChange[]): RemoteChangeResult[] => {
   const remoteIds = new Map(result.change_id_mapping.map(({ localId, remoteId }) => [localId, remoteId]));
@@ -221,9 +226,14 @@ const receiptsOf = (result: MutationsResult, changes: readonly IAiaoRxChange[]):
     if (remoteId !== undefined) return { localId, status: 'applied', remoteId };
     const receipt = refused.find(({ localIds }) => localIds.includes(localId));
     if (!receipt) throw new Error(`本地变更 ${localId} 没有写入`);
-    const { code, reason, message, table, entityId } = receipt;
-    const entity = { namespace: 'public', entity: table, entityId };
-    return { localId, status: 'rejected', rejection: { code, reason, message, entity } };
+    const { code, reason, message, table, entityId, dependsOn: raw } = receipt;
+    const entity = refOf(table, entityId);
+    const dependsOn = raw && 'table' in raw ? refOf(raw.table, raw.entityId) : raw;
+    return {
+      localId,
+      status: 'rejected',
+      rejection: { code, reason, message, entity, ...(dependsOn && { dependsOn }) }
+    };
   });
 };
 
