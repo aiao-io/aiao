@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-adapter-sqliteai",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "SQLiteAI adapter with vector search SQL functions for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/adapters/sqliteai",
   "bugs": {

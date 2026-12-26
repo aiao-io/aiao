@@ -8,7 +8,7 @@
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
 - `0.0.31` 是当前已发布基线：`v0.0.31` 打在 `main` 的提交上，`packages/*` 的 73 个包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30` 相同；其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
-- `migration-release.json` 是 0.0.31 的声明，下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
+- `migration-release.json` 是待发布的 0.0.32 的声明，再下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
 - 下一次发布的版本、范围与时点还没有登记，由 owner 决定，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；两条入口在替身 registry 上都验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
@@ -301,7 +301,7 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsInHistory` / 
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单是 0.0.31 的 `normal`，不走桥接钩子。`v0.0.31` 已在 `main` 的历史里，门禁把这份清单当历史记录，不再拿源码常量与上一个 tag 比对；清单改成下一个版本之后恢复比对，对照的是 `v0.0.31`。
+当前清单是 0.0.32 的 `normal`，不走桥接钩子。`v0.0.32` 还没打，门禁拿源码常量与 `v0.0.31` 比对；打了 tag 并进入 `main` 的历史之后，门禁把这份清单当历史记录，不再比对。
 0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
 单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 

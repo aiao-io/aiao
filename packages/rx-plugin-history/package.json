@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-history",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "History, undo/redo and branch management for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

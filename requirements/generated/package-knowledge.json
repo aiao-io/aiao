@@ -2308,7 +2308,7 @@
         "name": "@aiao/code-editor",
         "role": "standalone",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "基于 CodeMirror 6 的 standalone Angular 代码编辑器，支持 Angular Forms、动态语言、主题与编辑状态配置。",
@@ -2328,7 +2328,7 @@
         "name": "@aiao/code-editor-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "基于 CodeMirror 6 的 React 代码编辑器组件。",
@@ -2348,7 +2348,7 @@
         "name": "@aiao/code-editor-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "基于 CodeMirror 6 的 Vue 3 代码编辑器组件。",
@@ -2368,7 +2368,7 @@
         "name": "@aiao/code-editor-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "服务端脱敏错误上报：先脱敏再交出，控制台（AIAO_ERROR 单行）与 HTTP 收集器两种上报器，零依赖。",
@@ -2382,7 +2382,7 @@
         "notes": "服务端包，不依赖任何 @aiao 包；只用 fetch 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。",
         "role": "standalone",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "Web 应用隔离运行内核：把独立部署的 B/S 应用以微前端方式放进桌面外壳的窗口里运行，每个应用一个原生 iframe 文档，带协作 SDK 与 Angular / React / Vue 适配。",
@@ -2398,7 +2398,7 @@
         "notes": "设计参考 Tencent/wujie 后独立重写，来源与许可见包内 UPSTREAM.md、THIRD-PARTY-LICENSE.txt。",
         "role": "standalone",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "面向 Local-first 应用的 TypeScript 数据库核心。通过装饰器驱动的实体定义，自动生成类型安全的 Repository 与响应式查询 API，让你在浏览器中直接运行 SQLite，以接近原生 App 的方式构建离线优先、数据驱动的 Web 应用。",
@@ -2422,7 +2422,7 @@
         "name": "@aiao/rx",
         "role": "core",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 适配器，把数据落到 **Electron 应用私有目录里的真实文件**。本包提供两个并列的适配器，可同时注册：",
@@ -2462,7 +2462,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "Local field-level **AES-GCM-256** envelope encryption for [`@aiao/rx`](../rx).",
@@ -2486,7 +2486,7 @@
         "notes": "依赖 WebCrypto（crypto.subtle）。小程序宿主会随 sqlite-core 加载本包，但没有 crypto.subtle，加密能力不可用。",
         "role": "capability",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX HTTP 适配器 — 让**你自己的 REST API** 充当 QueryCache 的远端事实源。",
@@ -2509,7 +2509,7 @@
         "slots": [
           "remote"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "实验性的微信 / 抖音 / 支付宝小程序单连接 AiaoRX adapter。它复用 `rx-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，",
@@ -2544,7 +2544,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。",
@@ -2585,7 +2585,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx` 的官方 SQLite 适配器，基于 SQLite 官方 WASM 构建，为核心引擎提供 SQLite 存储后端。",
@@ -2613,7 +2613,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx` 的 SQLite 适配器共享内核。它把「实体 → SQL」的映射、表名解析、规则组构建、基础 Repository 与变更事件等能力抽象为后端无关的基类，供各具体 SQLite 适配器复用。",
@@ -2667,7 +2667,7 @@
         "name": "@aiao/rx-adapter-sqlite-core",
         "role": "shared-impl",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX SQLite 适配器，基于 [@subframe7536/sqlite-wasm](https://github.com/subframe7536/sqlite-wasm)。",
@@ -2701,7 +2701,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx` 的 [sqliteai](https://github.com/sqliteai) 存储适配器，为核心引擎提供基于 sqliteai 运行时的 SQLite 后端。",
@@ -2729,7 +2729,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。",
@@ -2758,7 +2758,7 @@
         "slots": [
           "remote"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 适配器，把数据落到 **Tauri 应用私有目录里的真实 SQLite 文件**。",
@@ -2786,7 +2786,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 适配器，使用 wa-sqlite 在浏览器中运行 SQLite。",
@@ -2820,7 +2820,7 @@
         "slots": [
           "local"
         ],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "后台外壳无头核心：偏好中心（声明式 schema、主题、布局、页签、快捷键、命令面板、扩展、锁屏、水印、时区），与路由库和 UI 框架无关（epic-010）。",
@@ -2841,7 +2841,7 @@
         "name": "@aiao/rx-admin",
         "role": "model",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "后台外壳的 Angular 绑定：AdminLayout、偏好抽屉、页签栏、命令面板与锁屏（epic-010）。",
@@ -2861,7 +2861,7 @@
         "name": "@aiao/rx-admin-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "后台外壳的 React 绑定：AdminLayout、偏好抽屉、页签栏、命令面板与锁屏（epic-010）。",
@@ -2881,7 +2881,7 @@
         "name": "@aiao/rx-admin-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "后台外壳的 Vue 绑定：AdminLayout、偏好抽屉、页签栏、命令面板与锁屏（epic-010）。",
@@ -2901,7 +2901,7 @@
         "name": "@aiao/rx-admin-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "Angular 框架集成库，为 Angular 应用提供 AiaoRX 支持。基于 Angular Signals 实现响应式数据流。",
@@ -2933,7 +2933,7 @@
         "name": "@aiao/rx-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 客户端代码生成器，从实体定义生成 JavaScript 实体入口和 TypeScript 声明。",
@@ -2959,7 +2959,7 @@
         "name": "@aiao/rx-client-generator",
         "role": "tool",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 与浏览器 DevTools Extension 之间的开发期连接器。它通过当前页面的 `window.postMessage` 发送事件、数据库摘要、实体查询结果和分支操作结果。",
@@ -2979,7 +2979,7 @@
         "name": "@aiao/rx-devtools",
         "role": "tool",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "框架无关的 ICU 客户端国际化运行时，语言偏好与目录覆盖存入本地 AiaoRX。",
@@ -3003,7 +3003,7 @@
         "notes": "依赖宿主 Intl 系列 API；小程序运行时不支持。静态目录模式不需要数据库。",
         "role": "capability",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "客户端国际化的 Angular 原生响应式绑定，提供 useI18n() 与组件树注入。",
@@ -3023,7 +3023,7 @@
         "name": "@aiao/rx-i18n-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "客户端国际化的 React 原生响应式绑定，提供 useI18n() 与组件树注入。",
@@ -3043,7 +3043,7 @@
         "name": "@aiao/rx-i18n-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "客户端国际化的 Vue 原生响应式绑定，提供 useI18n() 与组件树注入。",
@@ -3063,7 +3063,7 @@
         "name": "@aiao/rx-i18n-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "框架无关的 AiaoRX 实体模型核心库：从实体元数据（`EntityMetadata`）派生表单、详情页、可编辑表格与可视化查询构建器所需的全部纯逻辑，并配套 VTable 表格运行时基础设施。",
@@ -3102,7 +3102,7 @@
         "name": "@aiao/rx-model",
         "role": "model",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-model-angular",
@@ -3146,7 +3146,7 @@
         "name": "@aiao/rx-model-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-model-react",
@@ -3190,7 +3190,7 @@
         "name": "@aiao/rx-model-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-model-vue",
@@ -3234,7 +3234,7 @@
         "name": "@aiao/rx-model-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "看板领域模型：Board / Column / Task 实体、排序域与跨列移动、删除级联、详情草稿、恢复编排等单人看板领域服务，附确定性种子（epic-011）。",
@@ -3273,7 +3273,7 @@
         "name": "@aiao/rx-plugin-board",
         "role": "model",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "看板插件（rx-plugin-board）的 Angular 绑定：useBoard() 领域数据 signal 桥接与领域动作集合（epic-011 / US-539）。",
@@ -3300,7 +3300,7 @@
         "name": "@aiao/rx-plugin-board-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "看板插件（rx-plugin-board）的 React 绑定：useBoard() 领域数据 state 桥接与领域动作集合（epic-011 / US-539）。",
@@ -3327,7 +3327,7 @@
         "name": "@aiao/rx-plugin-board-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "看板插件（rx-plugin-board）的 Vue 绑定：useBoard() 领域数据 ref 桥接与领域动作集合（epic-011 / US-539）。",
@@ -3354,7 +3354,7 @@
         "name": "@aiao/rx-plugin-board-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/aiao/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
@@ -3398,7 +3398,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
@@ -3430,7 +3430,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "局域网 P2P：一对设备一条会话、多协议复用；内置大文件共享（清单发现、分块校验、多源续传与服务器回退）。",
@@ -3458,7 +3458,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
@@ -3502,7 +3502,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx` 的会话录制回放插件，**默认不录**，由应用显式开始。它用 rrweb 录下页面 DOM，事件写进一个**独立的录制库**，被录的应用库里不多一行数据。回放时间轴上会标出工作树的 commit，点一下标记，就能把工作树恢复到那次提交。",
@@ -3540,7 +3540,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-replay-angular",
@@ -3560,7 +3560,7 @@
         "name": "@aiao/rx-plugin-replay-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-replay-react",
@@ -3580,7 +3580,7 @@
         "name": "@aiao/rx-plugin-replay-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-replay-vue",
@@ -3600,7 +3600,7 @@
         "name": "@aiao/rx-plugin-replay-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx` 的全局搜索插件。为标注 `searchable: true` 字段的 collection 提供响应式全文检索，SQLite 走 FTS5，PGlite 走 `tsvector` / GIN。",
@@ -3650,7 +3650,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-search-angular",
@@ -3676,7 +3676,7 @@
         "name": "@aiao/rx-plugin-search-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-search-react",
@@ -3702,7 +3702,7 @@
         "name": "@aiao/rx-plugin-search-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-search-vue",
@@ -3728,7 +3728,7 @@
         "name": "@aiao/rx-plugin-search-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-storage",
@@ -3772,7 +3772,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
@@ -3810,7 +3810,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "团队成员、邀请、协作实时与提交图的远端交换（Supabase）：参考 SQL（六项权限的授予与撤回、rx_caller_grants() 从成员表派生、邀请绑定已验证邮箱且只能消费一次、按团队 × 应用隔离的提交与引用）、按团队授权的私有频道（变更通知、撤权广播、在线成员）、提交交换的客户端（上传经命令入口按预期头比较交换，下载按页父先于子、与 working-tree 的导入导出直接对接）与框架无关的订阅接口。",
@@ -3861,7 +3861,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-team 的 Angular 绑定：useTeamChannel 与 useTeamCommitSync 把团队私有频道与提交交换的状态接成 signal。",
@@ -3881,7 +3881,7 @@
         "name": "@aiao/rx-plugin-team-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-team 的 React 绑定：useTeamChannel 与 useTeamCommitSync 把团队私有频道与提交交换的状态接到渲染快照。",
@@ -3901,7 +3901,7 @@
         "name": "@aiao/rx-plugin-team-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-team 的 Vue 绑定：useTeamChannel 与 useTeamCommitSync 把团队私有频道与提交交换的状态接成 ComputedRef。",
@@ -3921,7 +3921,7 @@
         "name": "@aiao/rx-plugin-team-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
@@ -3959,7 +3959,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-tree-angular",
@@ -3991,7 +3991,7 @@
         "name": "@aiao/rx-plugin-tree-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-tree-react",
@@ -4023,7 +4023,7 @@
         "name": "@aiao/rx-plugin-tree-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-tree-vue",
@@ -4055,7 +4055,7 @@
         "name": "@aiao/rx-plugin-tree-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 本地工作树与提交历史插件：把「未提交的改动」与「提交历史」作为一等概念加进 `@aiao/rx`。",
@@ -4093,7 +4093,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-working-tree-angular",
@@ -4125,7 +4125,7 @@
         "name": "@aiao/rx-plugin-working-tree-angular",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-working-tree-react",
@@ -4157,7 +4157,7 @@
         "name": "@aiao/rx-plugin-working-tree-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "@aiao/rx-plugin-working-tree-vue",
@@ -4189,7 +4189,7 @@
         "name": "@aiao/rx-plugin-working-tree-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX Workspace 插件为**尚未入库的 NEW 实体草稿**提供本地恢复能力：草稿保存在内存和 IndexedDB 中，并通过 BroadcastChannel 同步同源标签页。刷新或重开页面后，草稿会自动恢复，可继续编辑、保存或丢弃。",
@@ -4220,7 +4220,7 @@
         },
         "role": "plugin",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx-react` 把 `@aiao/rx` 的响应式仓库查询接入 React 19。",
@@ -4252,7 +4252,7 @@
         "name": "@aiao/rx-react",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "**实验性。** 给 Taro 4.3（vite 编译器）项目一行接入",
@@ -4273,7 +4273,7 @@
         "name": "@aiao/rx-taro",
         "role": "tool",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "AiaoRX 测试资源包，集中放测试实体、跨 adapter 契约套件、跨框架行为夹具和可复用的测试辅助函数。",
@@ -4300,7 +4300,7 @@
         "name": "@aiao/rx-test",
         "role": "tool",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "`@aiao/rx-vue` 把 `@aiao/rx` 的实时查询接入 Vue 3 Composition API。该包提供依赖注入、响应式查询 hooks 和游标无限滚动，不包含 UI 组件。",
@@ -4332,7 +4332,7 @@
         "name": "@aiao/rx-vue",
         "role": "binding",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "Supabase 本地开发与验收配套：稳定键幂等初始化与 SCRAM 角色口令、跑完即删的一次性隔离栈、只监听 127.0.0.1 的开发导航与固定端口检查。",
@@ -4346,7 +4346,7 @@
         "notes": "开发期工具，不进产品构建产物；子入口 ./sql 只用 WebCrypto 与标准库，Edge Function 里也能导入。",
         "role": "tool",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "Supabase access token 的服务端本地验签：WebCrypto 验 JWKS（ES256 / RS256）或 HS256，签名方式启动时显式二选一，稳态不访问 Auth。",
@@ -4360,7 +4360,7 @@
         "notes": "服务端包，不依赖任何 @aiao 包；只用 WebCrypto 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。",
         "role": "standalone",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "参数化的 Supabase SQL 模板：授权快照 rx_caller_grants()、审计归档（热表、分批 archive_audit()、合并只读投影、pg_cron 调度）、邀请（令牌只存摘要、原子一次性消费、邮箱已验证）与配额（用量 + 限额、原子计量），每套在干净库上验收。",
@@ -4374,7 +4374,7 @@
         "notes": "生成期工具：按参数渲染出迁移 SQL，由使用方提交进自己的迁移目录；不进产品构建产物。",
         "role": "tool",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       },
       {
         "description": "Aiao 项目通用工具库，提供常用的工具函数。",
@@ -4391,7 +4391,7 @@
         "name": "@aiao/utils",
         "role": "standalone",
         "slots": [],
-        "version": "0.0.31"
+        "version": "0.0.32"
       }
     ],
     "scenarios": [
@@ -4591,7 +4591,7 @@
       }
     ]
   },
-  "digest": "63ca3e283ae8e4d5904d3c8a5d8310ce9da15a418f34461946b5182d7e9b375f",
+  "digest": "a25bc611f1dd41956b1d411ee71b306b964c233793bb11f689fdedb13d1d336e",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-adapter-sqlite",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Official SQLite WASM adapter for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/adapters/sqlite",
   "bugs": {
