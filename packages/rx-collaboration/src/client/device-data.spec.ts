@@ -1,5 +1,5 @@
 import { Window } from 'happy-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 // 平台的按身份移除（US-042）换成直接调本地适配器删库：这里只看对话框的顺序与失败处理，平台那一侧的释放、核对与独占由平台的用例覆盖
 vi.mock('@aiao/rx', async original => ({
@@ -17,9 +17,9 @@ interface LocalCopy {
 }
 
 import { answerTabs, type TabState } from './account-channel.js';
+import type { AppLocalData } from './app-local-data.js';
+import { recordStock, registerStock, stockCopies } from './app-local-data.testing.js';
 import { openDeviceData, type DeviceDataOptions } from './device-data.js';
-import { orderCopies, recordOrderCopy } from './order-copy.js';
-import type { OrderDatabaseFactory } from './order-database.js';
 import { SpaceLock, spaceKey } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
@@ -343,98 +343,97 @@ describe('全部移除并退出（ADMIN-US-234 AC#7）', () => {
   });
 });
 
-describe('订单库（ADMIN-US-284 AC#12）', () => {
-  /** alice 打开过订单页：订单库里有 2 个未推送的订单操作；bob 也有一份订单库记录。 */
-  function withOrders(orderDatabase = true, prepare?: (ledger: TaskLedger) => void) {
-    const dropOrders = vi.fn(async () => undefined);
-    const orders = vi.fn(() => ({
+describe('应用自己的本机数据（ADMIN-US-284 AC#12）', () => {
+  /** alice 打开过应用的页面：应用的库里有 2 个未推送的操作；bob 也有一份应用的库记录。 */
+  function withStock(withDatabase = true, prepare?: (ledger: TaskLedger) => void) {
+    const dropStock = vi.fn(async () => undefined);
+    const stock = vi.fn(() => ({
       config: { sync: { local: { adapter: 'sqlite-wasm' } } },
-      getAdapter: async () => ({ dropStorage: dropOrders })
+      getAdapter: async () => ({ dropStorage: dropStock })
     }));
-    const view = scene(
-      orderDatabase ? { orderDatabase: async () => orders as unknown as OrderDatabaseFactory } : {},
-      storage => {
-        recordOrderCopy(storage, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
-        recordOrderCopy(storage, { userId: 'bob', teamId: 'team', appId: 'app' }, 4);
-        prepare?.(new TaskLedger(storage));
-      }
-    );
-    return { ...view, dropOrders, orders };
+    const factory = async () => stock as unknown as Awaited<ReturnType<NonNullable<AppLocalData['database']>>>;
+    onTestFinished(registerStock(withDatabase ? factory : undefined));
+    const view = scene({}, storage => {
+      recordStock(storage, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+      recordStock(storage, { userId: 'bob', teamId: 'team', appId: 'app' }, 4);
+      prepare?.(new TaskLedger(storage));
+    });
+    return { ...view, dropStock, stock };
   }
 
-  it('列出订单库与它的未推送条数，状态跟随工作台副本；别的账号的不列', async () => {
-    const { all } = withOrders();
+  it('列出应用的库与它的未推送条数，状态跟随工作台副本；别的账号的不列', async () => {
+    const { all } = withStock();
     await settle();
     const rows = all('device-data-row');
     expect(rows.map(row => [row.dataset['rowKind'], row.dataset['state'], row.dataset['unpushed']])).toEqual([
       ['workbench', 'normal', '3'],
-      ['orders', 'normal', '2']
+      ['stock', 'normal', '2']
     ]);
-    expect(rows[1].textContent).toContain('未推送的订单操作 2 个');
+    expect(rows[1].textContent).toContain('未推送的盘点 2 条');
   });
 
-  it('被移出或退出账号之后（工作台副本已锁定）：订单库那一行同样写明已锁定、仍列出未推送条数，可以随工作台副本移除（AC#11）', async () => {
-    const { all, q, dropOrders } = withOrders(true, ledger => ledger.lock('alice'));
+  it('被移出或退出账号之后（工作台副本已锁定）：应用的库那一行同样写明已锁定、仍列出未推送条数，可以随工作台副本移除（AC#11）', async () => {
+    const { all, q, dropStock } = withStock(true, ledger => ledger.lock('alice'));
     await settle();
     const rows = all('device-data-row');
     expect(rows.map(row => [row.dataset['rowKind'], row.dataset['state'], row.dataset['unpushed']])).toEqual([
       ['workbench', 'locked', '3'],
-      ['orders', 'locked', '2']
+      ['stock', 'locked', '2']
     ]);
     expect(rows[1].textContent).toContain('已锁定');
     q('device-data-remove')!.click();
     await settle();
     const confirm = q('device-data-remove-confirm')!;
-    expect(q('device-data-remove-orders', confirm)?.dataset['unpushed']).toBe('2');
+    expect(q('device-data-remove-stock', confirm)?.dataset['unpushed']).toBe('2');
     q('device-data-confirm', confirm)!.click();
     await vi.waitFor(() => expect(q('device-data-removed')).not.toBeNull());
-    expect(dropOrders).toHaveBeenCalledOnce();
+    expect(dropStock).toHaveBeenCalledOnce();
   });
 
-  it('移除工作台副本时两个库一起移除：确认框写明将丢失的订单操作条数；订单库先删，之后清订单库的记录', async () => {
-    const { q, all, dropStorage, dropOrders, orders, storage } = withOrders();
+  it('移除工作台副本时两个库一起移除：确认框写明将丢失的操作条数；应用的库先删，之后清应用数据的记录', async () => {
+    const { q, all, dropStorage, dropStock, stock, storage } = withStock();
     q('device-data-remove')!.click();
     await settle();
     const confirm = q('device-data-remove-confirm')!;
-    expect(q('device-data-remove-orders', confirm)?.dataset['unpushed']).toBe('2');
+    expect(q('device-data-remove-stock', confirm)?.dataset['unpushed']).toBe('2');
     q('device-data-confirm', confirm)!.click();
     await vi.waitFor(() => expect(q('device-data-removed')).not.toBeNull());
-    expect(orders).toHaveBeenCalledWith(
+    expect(stock).toHaveBeenCalledWith(
       { userId: 'alice', teamId: 'team', appId: 'app' },
       { scope: 'https://backend.example', subject: 'alice' }
     );
-    expect(dropOrders.mock.invocationCallOrder[0]).toBeLessThan(dropStorage.mock.invocationCallOrder[0]);
+    expect(dropStock.mock.invocationCallOrder[0]).toBeLessThan(dropStorage.mock.invocationCallOrder[0]);
     expect(all('device-data-row')).toEqual([]);
-    expect(orderCopies(storage, 'alice')).toEqual([]);
-    expect(orderCopies(storage, 'bob')).toHaveLength(1);
+    expect(stockCopies(storage, 'alice')).toEqual([]);
+    expect(stockCopies(storage, 'bob')).toHaveLength(1);
   });
 
-  it('订单库删不掉时工作台副本与两边的记录都不动，可以重试', async () => {
-    const { q, dropStorage, dropOrders, storage, ledger } = withOrders();
-    dropOrders.mockRejectedValueOnce(new Error('删不掉'));
+  it('应用的库删不掉时工作台副本与两边的记录都不动，可以重试', async () => {
+    const { q, dropStorage, dropStock, storage, ledger } = withStock();
+    dropStock.mockRejectedValueOnce(new Error('删不掉'));
     q('device-data-remove')!.click();
     await settle();
     q('device-data-confirm', q('device-data-remove-confirm')!)!.click();
     await vi.waitFor(() => expect(q('device-data-failure')).not.toBeNull());
     expect(dropStorage).not.toHaveBeenCalled();
-    expect(orderCopies(storage, 'alice')).toHaveLength(1);
+    expect(stockCopies(storage, 'alice')).toHaveLength(1);
     expect(ledger.list('alice')).toHaveLength(1);
   });
 
-  it('全部移除并退出：确认框另列订单库将丢失的条数，移除之后清掉当前账号的订单库记录', async () => {
-    const { q, logout, storage, dropOrders } = withOrders();
+  it('全部移除并退出：确认框另列应用的库将丢失的条数，移除之后清掉当前账号的应用的库记录', async () => {
+    const { q, logout, storage, dropStock } = withStock();
     q('device-data-remove-all')!.click();
     await settle();
     const confirm = q('device-data-remove-all-confirm')!;
     const items = [...confirm.querySelectorAll<HTMLElement>('[data-testid="device-data-remove-all-item"]')];
     expect(items.map(item => [item.dataset['rowKind'], item.dataset['unpushed']])).toEqual([
       ['workbench', '3'],
-      ['orders', '2']
+      ['stock', '2']
     ]);
     q('device-data-confirm', confirm)!.click();
     await vi.waitFor(() => expect(logout).toHaveBeenCalledOnce());
-    expect(dropOrders).toHaveBeenCalledOnce();
-    expect(orderCopies(storage, 'alice')).toEqual([]);
-    expect(orderCopies(storage, 'bob')).toHaveLength(1);
+    expect(dropStock).toHaveBeenCalledOnce();
+    expect(stockCopies(storage, 'alice')).toEqual([]);
+    expect(stockCopies(storage, 'bob')).toHaveLength(1);
   });
 });

@@ -1,7 +1,6 @@
 import { Window } from 'happy-dom';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CollaborationController } from './client/controller.js';
 import { membersView } from './client/members-view.js';
@@ -17,6 +16,7 @@ import {
 import { canGrant, roleIds, rolePresets } from './roles.js';
 import { assetSchema } from './schema.testing.js';
 import { AdminTestStack } from './server/admin-stack.testing.js';
+import { permissionArrays } from './source-checks.testing.js';
 
 /**
  * 角色常量的一致性（ADMIN-US-241 AC#8，契约 C08）：成员页的角色下拉与可否授予的判断、服务端的初始管理员、开发种子、E2E 角色夹具都取自
@@ -105,54 +105,6 @@ describe('界面的可否授予与初始管理员（AC#8）', () => {
   });
 });
 
-describe('开发种子与角色夹具的权限组合与角色常量逐项相同（AC#8）', () => {
-  it('scripts/dev/accounts.mjs 的五个角色预设（E2E 角色夹具从它取）与 roles.ts 完全一致，种子账号的权限取自它', async () => {
-    const seeds = (await import(
-      new URL('../../../rx-admin-template/scripts/dev/accounts.mjs', import.meta.url).href
-    )) as {
-      rolePresets: Record<string, readonly string[]>;
-      developmentAccounts: { key: string; permissions: readonly string[] }[];
-    };
-    expect(seeds.rolePresets).toEqual(rolePresets);
-    for (const account of seeds.developmentAccounts)
-      expect(account.permissions, account.key).toEqual(
-        rolePresets[account.key === 'owner' ? 'admin' : (account.key as keyof typeof rolePresets)]
-      );
-  });
-});
-
-/**
- * 一个源文件里由权限名组成的数组字面量所在的行号（元素全是权限名、至少一个；展开已有常量 `[...rolePresets.admin]` 不算）。
- * 属性 `commands` 的值不算：功能权限表在那里列服务端命令名，`review`、`merge` 两条命令与权限同名，不是权限组合。
- */
-function permissionArrays(file: string, source: string): number[] {
-  const kind =
-    /\.tsx$/.test(file) ? ts.ScriptKind.TSX
-    : /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS
-    : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
-  const names: readonly string[] = permissions;
-  const isName = (node: ts.Expression) =>
-    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && names.includes(node.text);
-  const isCommandList = (node: ts.ArrayLiteralExpression) =>
-    ts.isPropertyAssignment(node.parent) &&
-    node.parent.initializer === node &&
-    node.parent.name.getText(sourceFile) === 'commands';
-  const lines: number[] = [];
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isArrayLiteralExpression(node) &&
-      node.elements.length > 0 &&
-      node.elements.every(isName) &&
-      !isCommandList(node)
-    )
-      lines.push(sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1);
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return lines;
-}
-
 describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8）', () => {
   it('负例夹具：能扫出各种写法的数组字面量，也不误报', () => {
     expect(permissionArrays('a.ts', "const editor = ['read', 'edit', 'comment'];")).toEqual([1]);
@@ -172,31 +124,13 @@ describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8
     );
   });
 
-  /** 扫描范围（相对仓库根）：协作包的 src、scripts，模板的全栈用例与 scripts/dev，三端应用的 src。 */
-  const roots = [
-    'packages/rx-collaboration/src',
-    'packages/rx-collaboration/scripts',
-    'rx-admin-template/apps/fullstack-e2e/e2e',
-    'rx-admin-template/scripts/dev',
-    'rx-admin-template/apps/react/src',
-    'rx-admin-template/apps/angular/src',
-    'rx-admin-template/apps/vue/src'
-  ];
+  /** 扫描范围（相对仓库根）：协作包的 src、scripts。应用自己的源码由应用核对（`@aiao/rx-collaboration/testing/source`）。 */
+  const roots = ['packages/rx-collaboration/src', 'packages/rx-collaboration/scripts'];
   /** 角色常量与权限全集的定义处，以及测试数据（`*.spec.*`、`*.testing.ts`）不在扫描之内。 */
   const definitions = ['packages/rx-collaboration/src/model.ts', 'packages/rx-collaboration/src/roles.ts'];
   const ignored = /(^|\/)(node_modules|dist|out-tsc|test-results|coverage)\//;
   const sources = /\.(ts|tsx|mjs|js)$/;
   const tests = /\.(spec|test|testing)\.[cm]?[jt]sx?$|\.d\.ts$/;
-  /**
-   * 还没有改为引用角色常量的位置，每条写明什么时候清掉：改动后门禁会对「已不再违规」的豁免报错，要求同批删掉这一行。
-   * 种子与夹具是 `.mjs`，要从协作包的服务端产物 `dist/server/roles.js` 取常量，前提是 `rx-collaboration:build-server` 先于
-   * `dev-test` 与三端 e2e 的夹具服务（ADMIN-US-241 技术笔记）；这一步随构建次序一并改。
-   */
-  const pending: Readonly<Record<string, string>> = {
-    'rx-admin-template/apps/fullstack-e2e/e2e/validation/page/space.ts':
-      '技术验证页的授权桩：改为引用 model.ts 的 permissions（ADMIN-US-226）'
-  };
-
   const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
   /** 扫描范围里每个文件的相对路径与原文。 */
   function scanned(): { path: string; source: string }[] {
@@ -210,27 +144,15 @@ describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8
     });
   }
 
-  it('范围内没有另写的权限组合：每一处都引用角色常量或权限全集，仅有的例外写在豁免清单里', () => {
+  it('范围内没有另写的权限组合：每一处都引用角色常量或权限全集', () => {
     const found = scanned()
       .map(file => ({ path: file.path, lines: permissionArrays(file.path, file.source) }))
       .filter(file => file.lines.length > 0);
-    const offenders = found
-      .filter(file => !Object.hasOwn(pending, file.path))
-      .map(file => `${file.path}:${file.lines.join(',')}`);
+    const offenders = found.map(file => `${file.path}:${file.lines.join(',')}`);
     expect(offenders, '这些位置另写了一份权限组合，改为引用 roles.ts 或 model.ts 的导出').toEqual([]);
   });
 
-  it('豁免清单不留陈旧行：每一条的文件都还在、仍含权限名数组，并写明由哪条故事处理', () => {
-    const files = new Map(scanned().map(file => [file.path, file.source]));
-    const stale = Object.keys(pending).filter(path => {
-      const source = files.get(path);
-      return source === undefined || permissionArrays(path, source).length === 0;
-    });
-    expect(stale, '这些豁免已不再违规，删掉对应的行').toEqual([]);
-    expect(Object.values(pending).every(reason => /ADMIN-US-\d{3}/.test(reason))).toBe(true);
-  });
-
-  it('扫描范围覆盖了应有的目录：协作包的源码、种子与三端应用都扫得到文件', () => {
+  it('扫描范围覆盖了应有的目录：协作包的源码与脚本都扫得到文件', () => {
     const paths = scanned().map(file => file.path);
     for (const prefix of roots)
       expect(

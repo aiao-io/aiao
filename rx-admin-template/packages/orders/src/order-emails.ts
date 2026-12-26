@@ -1,5 +1,5 @@
+import { type TeamScope } from '@aiao/rx-collaboration/page';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { TeamScope } from './team-database.js';
 
 /** 完整邮箱按订单查询，限制每批结果以免超过网关分页上限。 */
 export async function readOrderEmails(

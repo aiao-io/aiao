@@ -1,35 +1,20 @@
 import { TeamPullClient } from '@aiao/rx-plugin-team';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import {
-  CommandRoute,
-  type CommandRouteOptions
-} from '../../../../../packages/rx-collaboration/src/client/command-route.js';
-import type { AdminTeamFetch } from '../../../../../packages/rx-collaboration/src/client/team-transport.js';
-import { CollaborationError, type Command } from '../../../../../packages/rx-collaboration/src/model.js';
-import { supabaseReadSource } from '../../../../../packages/rx-collaboration/src/read-source.js';
-import { CollaborationReader, type WorkspaceEntry } from '../../../../../packages/rx-collaboration/src/reader.js';
-import { namespaceOf } from '../../../../../packages/rx-collaboration/src/schema.js';
-import { parseTeamCommand } from '../../../../../packages/rx-collaboration/src/server/input.js';
-import {
-  adminMessages,
-  teamCodeTable,
-  type TransportOutcome
-} from '../../../../../packages/rx-collaboration/src/team-commands/errors.js';
-import { isTeamCommandType } from '../../../../../packages/rx-collaboration/src/team-commands/families.js';
-import {
-  requestFingerprint,
-  taskRef,
-  type TeamCommandRequest
-} from '../../../../../packages/rx-collaboration/src/team-commands/request.js';
-import {
-  platformResolutionOf,
-  recordIndexOf,
-  type TeamRecordIndex
-} from '../../../../../packages/rx-collaboration/src/team-commands/resolutions.js';
-import { adminFailure, parsed } from './commands.js';
-import { currentAccount, pageFetch, pageStack, retryingGateway } from './members.js';
-import type { StackKeys, WorkspaceKey } from './types.js';
+import { CommandRoute, type CommandRouteOptions } from '../client/command-route.js';
+import type { AdminTeamFetch } from '../client/team-transport.js';
+import { CollaborationError, type Command } from '../model.js';
+import { supabaseReadSource } from '../read-source.js';
+import { CollaborationReader, type WorkspaceEntry } from '../reader.js';
+import { namespaceOf } from '../schema.js';
+import { parseTeamCommand } from '../server/input.js';
+import { adminMessages, teamCodeTable, type TransportOutcome } from '../team-commands/errors.js';
+import { isTeamCommandType } from '../team-commands/families.js';
+import { requestFingerprint, taskRef, type TeamCommandRequest } from '../team-commands/request.js';
+import { platformResolutionOf, recordIndexOf, type TeamRecordIndex } from '../team-commands/resolutions.js';
+import { adminFailure, parsed } from './commands.testing.js';
+import { currentAccount, pageFetch, pageStack, retryingGateway } from './members.testing.js';
+import type { StackKeys, WorkspaceKey } from './types.testing.js';
 
 /**
  * 走平台的十三种命令的支持层（ADMIN-US-290 阶段 E2，构建计划 §6.3、T53；D-49 第 3 项）。

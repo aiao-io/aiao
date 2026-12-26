@@ -1,11 +1,11 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { Audit, ChangeSet, Commit } from '../../../../../packages/rx-collaboration/src/model.js';
-import { commandRoutes, parsed } from './commands.js';
-import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
-import { isTeamCommand, pageCaller, teamCall } from './team-commands.js';
-import type { StackKeys, WorkspaceKey } from './types.js';
+import type { Audit, ChangeSet, Commit } from '../model.js';
+import { commandRoutes, parsed } from './commands.testing.js';
+import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.testing.js';
+import { isTeamCommand, pageCaller, teamCall } from './team-commands.testing.js';
+import type { StackKeys, WorkspaceKey } from './types.testing.js';
 
 /**
  * 以页面里的会话提交一条命令，结果都是命令入口的状态与正文。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC

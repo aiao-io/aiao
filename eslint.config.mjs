@@ -46,9 +46,11 @@ export default [
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/ag-grid-locale\\.mjs$',
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/file-history-locale\\.mjs$',
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/workspace-locale\\.mjs$',
-            // 模板的全栈用例用到协作包没有导出的内部模块（类型、权限预设、测试标识）：为它们加导出会改变包的 API，
-            // 所以以相对路径取源码，依赖边由 implicitDependencies 与这条 import 给出
-            '^(\\.\\./)+packages/rx-collaboration/src/'
+            // 协作包自己的全栈用例与验证页（apps/rx-collaboration-e2e）用到它没有导出的内部模块与测试助手：为它们加导出会改变包的
+            // API，所以以相对路径取源码，依赖边由 implicitDependencies 与这条 import 给出。应用（含管理端模板）只走公开入口
+            '^(\\.\\./)+packages/rx-collaboration/src/',
+            // 协作包自己的测试页用它自带的数据模式清单（JSON，不是代码），不为测试数据加导出
+            '^\\.\\./\\.\\./\\.\\./packages/rx-collaboration/tests/fixtures/collaboration-schema\\.json$'
           ],
           depConstraints: [
             {

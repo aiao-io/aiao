@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { gatewayAttempts, memberCall, retryingGateway, serverToken, withServerToken } from '../e2e/support/members.js';
+import { gatewayAttempts, memberCall, retryingGateway, serverToken, withServerToken } from './members.testing.js';
 
 /**
  * 全栈用例的成员支持层（`e2e/support/members.ts`，ADMIN-US-290 阶段 M 评审）：成员与邀请 RPC 经 Kong 与 PostgREST，网关偶尔回 502、503、

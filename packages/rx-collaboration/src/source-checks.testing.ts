@@ -1,0 +1,242 @@
+/**
+ * 源码与文档的核对函数，子入口 `@aiao/rx-collaboration/testing/source`：协作包核对自己的源码与文档，使用协作包的应用拿同一组函数核对
+ * 应用自己的（功能权限的入口与绕过界面负例 ADMIN-US-242、权限组合 ADMIN-US-241、停用说法 ADMIN-US-228、安装入口 ADMIN-US-281）。
+ * 只在 Node 的单测里用。
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import { retiredTermsZh } from './glossary.js';
+import { permissions } from './model.js';
+import type { SpaceFeature } from './space-features.js';
+
+/** 一份源码：相对路径与内容。 */
+export interface Source {
+  readonly path: string;
+  readonly text: string;
+}
+
+/** 一个目录下的非测试源码（`.ts`、`.tsx`、`.vue`，不含 `*.spec.*` 与 `*.testing.ts`）。 */
+export function sourcesIn(root: string, prefix: string): Source[] {
+  return readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .map(path => path.replaceAll('\\', '/'))
+    .filter(path => /\.(ts|tsx|vue)$/.test(path) && !/\.spec\.|\.testing\.ts$|\.d\.ts$/.test(path))
+    .sort()
+    .map(path => ({ path: `${prefix}${path}`, text: readFileSync(`${root}${path}`, 'utf8') }));
+}
+
+/**
+ * 登记完整性（AC#7）：表里每一行登记的入口标识都在源码里（作为 testid 或菜单标识的字面量），改了入口没改表就失败。
+ *
+ * @returns 找不到的入口，形如「功能键: 入口标识」
+ */
+export function missingEntries(features: readonly SpaceFeature[], sources: readonly Source[]): string[] {
+  return features.flatMap(feature =>
+    feature.entries
+      .filter(id => !sources.some(source => source.text.includes(`'${id}'`) || source.text.includes(`"${id}"`)))
+      .map(id => `${feature.key}: ${id}`)
+  );
+}
+
+/** 读成员列表里自己那一行的权限：`members.find(m => m.id === …user….id)`（可跨行）。 */
+const memberListRead = /members\s*\.find\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\1\.id\s*===\s*[\w.?!]*user[\w.?!]*\.id\s*\)/g;
+/** 绕过功能权限表、直接按单项权限决定入口：`.can('edit')`、`permits('merge')`、`has('review')`。 */
+const directCheck = /(?:\.can|\bpermits|\bhas)\(\s*'(?:read|edit|comment|review|merge|manage)'\s*\)/g;
+
+/** 一处按个数豁免的读成员列表：不是入口显隐，写明理由。 */
+export interface MemberListExemption {
+  readonly file: string;
+  readonly count: number;
+  readonly reason: string;
+}
+
+/** 一处匹配所在的行号（从 1 起）。 */
+const lineOf = (text: string, index: number) => text.slice(0, index).split('\n').length;
+
+/**
+ * 源码扫描（AC#7）：工作台内没有入口再读成员列表判定权限，也没有入口绕过功能权限表直接看单项权限。
+ *
+ * @returns 违规位置，形如「文件:行 说明」
+ */
+export function permissionScan(sources: readonly Source[], exemptions: readonly MemberListExemption[] = []): string[] {
+  return sources.flatMap(({ path, text }) => {
+    const reads = [...text.matchAll(memberListRead)];
+    const allowed = exemptions.find(item => item.file === path)?.count ?? 0;
+    const overReads = reads.length > allowed ? reads.slice(allowed) : [];
+    return [
+      ...overReads.map(match => `${path}:${lineOf(text, match.index)} 读成员列表判定权限，改为按功能判定（feature）`),
+      ...[...text.matchAll(directCheck)].map(
+        match => `${path}:${lineOf(text, match.index)} 入口直接判定单项权限 ${match[0]}，没有经功能权限表`
+      )
+    ];
+  });
+}
+
+/**
+ * 绕过界面负例的登记（AC#5、AC#7）：表里隐藏或停用的每一行的每条命令，都要在全栈用例的探针表里有一项。
+ *
+ * @returns 缺负例的位置，形如「功能键 › 命令」
+ */
+export function missingBypass(features: readonly SpaceFeature[], spec: string): string[] {
+  const probed = new Set([...spec.matchAll(/^\s*'([a-z-]+ › [a-z_]+)':/gm)].map(match => match[1]));
+  return features
+    .filter(feature => feature.denied.kind !== 'workbench')
+    .flatMap(feature => feature.commands.map(command => `${feature.key} › ${command}`))
+    .filter(key => !probed.has(key));
+}
+
+/**
+ * 一个源文件里由权限名组成的数组字面量所在的行号（元素全是权限名、至少一个；展开已有常量 `[...rolePresets.admin]` 不算）。
+ * 属性 `commands` 的值不算：功能权限表在那里列服务端命令名，`review`、`merge` 两条命令与权限同名，不是权限组合。
+ */
+export function permissionArrays(file: string, source: string): number[] {
+  const kind =
+    /\.tsx$/.test(file) ? ts.ScriptKind.TSX
+    : /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS
+    : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const names: readonly string[] = permissions;
+  const isName = (node: ts.Expression) =>
+    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && names.includes(node.text);
+  const isCommandList = (node: ts.ArrayLiteralExpression) =>
+    ts.isPropertyAssignment(node.parent) &&
+    node.parent.initializer === node &&
+    node.parent.name.getText(sourceFile) === 'commands';
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isArrayLiteralExpression(node) &&
+      node.elements.length > 0 &&
+      node.elements.every(isName) &&
+      !isCommandList(node)
+    )
+      lines.push(sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1);
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return lines;
+}
+
+/** 行首的围栏（三个以上反引号或波浪号，允许缩进，列表里的代码块也算）。 */
+const fence = /^\s*(`{3,}|~{3,})/;
+
+/**
+ * 删掉一行里的行内代码：一串 n 个反引号到下一串恰好 n 个反引号为止；找不到收尾的反引号原样保留。
+ *
+ * @param line - 一行原文
+ * @returns 去掉行内代码之后的文字
+ */
+function withoutInlineCode(line: string): string {
+  let result = '';
+  let rest = line;
+  for (let open = /`+/.exec(rest); open; open = /`+/.exec(rest)) {
+    const ticks = open[0];
+    const after = rest.slice(open.index + ticks.length);
+    const close = new RegExp(`(?<!\`)${ticks}(?!\`)`).exec(after);
+    result += rest.slice(0, open.index) + (close ? '' : ticks);
+    rest = close ? after.slice(close.index + ticks.length) : after;
+  }
+  return result + rest;
+}
+
+/**
+ * 文档里给人读的文字：围栏代码块整块清空，行内代码与链接地址删掉，HTML 注释与标签换成空格（删掉的两侧不会拼成新词或新标签），
+ * 代码标识因此不参与核对。
+ * 行数不变，报出的行号与原文一致。
+ *
+ * @param text - 文档原文
+ * @returns 每一行的正文
+ */
+function proseLines(text: string): string[] {
+  let open: string | undefined;
+  return text.split('\n').map(line => {
+    const marker = fence.exec(line)?.[1];
+    if (open) {
+      const closes = marker?.[0] === open[0] && marker.length >= open.length;
+      if (closes) open = undefined;
+      return '';
+    }
+    if (marker) {
+      open = marker;
+      return '';
+    }
+    return withoutInlineCode(line)
+      .replace(/<!--[\s\S]*?-->|<\/?[A-Za-z][^<>]*>/g, ' ')
+      .replace(/\]\([^)]*\)/g, ']');
+  });
+}
+
+/**
+ * 一份文档里含停用说法的行。
+ *
+ * @param path - 报告里显示的路径
+ * @param text - 文档原文
+ * @returns 每行一条：`路径:行号 「停用说法」 正文`
+ */
+export function documentProblems(path: string, text: string): string[] {
+  return proseLines(text).flatMap((line, index) => {
+    const retired = [...new Set(retiredTermsZh(line).map(hit => hit.retired))];
+    return retired.length ? [`${path}:${index + 1} 「${retired.join('」「')}」 ${line.trim()}`] : [];
+  });
+}
+
+const bypasses: readonly [string, RegExp][] = [
+  ['导入 applyMigrations', /import\s*\{[^}]*\bapplyMigrations\b[^}]*\}\s*from/],
+  ['调用 applyMigrations', /\.applyMigrations\s*\(/],
+  ['旧的 migrate 目标', /(admin|rx)-collaboration:migrate\b/],
+  ['旧的 bootstrap --migrate', /bootstrap\.js['"]?\s*,?\s*['"]?--migrate\b/],
+  ['平台的整套初始化脚本 init-db.sh', /init-db\.sh/],
+  ['平台的测试夹具 03-business-tables.sql', /03-business-tables\.sql/]
+];
+const sourceFile = /\.(ts|mts|mjs|js|sh)$/;
+
+/** 功能权限表里由应用自己的外壳渲染、不在协作包源码里的入口标识（侧栏的实体菜单项）：应用要自己核对它在。 */
+export const appRenderedEntries: readonly string[] = ['space-entity-nav-link'];
+
+/** 逐个文件找绕过安装清单的入口，返回「文件：原因」。 */
+export function findBypasses(root: string, directories: readonly string[], allow: ReadonlySet<string>): string[] {
+  const found: string[] = [];
+  const walk = (relative: string) => {
+    const absolute = path.join(root, relative);
+    for (const name of readdirSync(absolute)) {
+      if (name === 'node_modules' || name === 'dist' || name.startsWith('.')) continue;
+      const child = path.posix.join(relative, name);
+      if (statSync(path.join(root, child)).isDirectory()) walk(child);
+      else if (sourceFile.test(name) && !allow.has(child)) {
+        const text = readFileSync(path.join(root, child), 'utf8');
+        for (const [reason, pattern] of bypasses) if (pattern.test(text)) found.push(`${child}：${reason}`);
+      }
+    }
+  };
+  for (const directory of directories) walk(directory);
+  return found;
+}
+
+/** 一份 Tailwind 入口里启用的 daisyUI 主题，以及对主题色值的覆盖（色名不带 `--color-`）。 */
+export interface EnabledThemes {
+  readonly names: readonly string[];
+  readonly overrides: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+
+/**
+ * 读一份 Tailwind 入口（CSS 文本）启用的主题。
+ *
+ * @param css - 含 `@plugin 'daisyui/index.js'` 的样式入口
+ * @returns 启用的主题与色值覆盖；没有启用主题时报错
+ */
+export function themesOf(css: string): EnabledThemes {
+  const list = /themes:([^;]+);/.exec(css);
+  if (!list) throw new Error('这份样式没有启用 daisyUI 主题');
+  const names = list[1].split(',').map(name => name.trim().split(' ')[0]);
+  const overrides = Object.fromEntries(
+    [...css.matchAll(/@plugin 'daisyui\/theme' \{\s*name: '([\w-]+)';([^}]+)\}/g)].map(([, name, body]) => [
+      name,
+      Object.fromEntries([...body.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map(([, color, value]) => [color, value]))
+    ])
+  );
+  return { names, overrides };
+}
+
+/** 协作界面核对过对比度的主题（`theme-contrast.spec.ts`）：应用启用的主题与覆盖值不能超出它。 */
+export const testedThemes = (): EnabledThemes =>
+  themesOf(readFileSync(new URL('../tests/fixtures/themes.css', import.meta.url), 'utf8'));

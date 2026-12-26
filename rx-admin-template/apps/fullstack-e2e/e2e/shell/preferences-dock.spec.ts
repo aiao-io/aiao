@@ -1,5 +1,5 @@
+import { roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { roleFixture } from '../fixtures.js';
 import { bilingual, enterWorkbench, login, presetPreferences } from '../support/index.js';
 
 /**

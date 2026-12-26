@@ -1,7 +1,6 @@
+import type { Permission } from '@aiao/rx-collaboration/testing/e2e';
+import { roleFixture, roleLabel, type RoleId } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
-import type { Permission } from '../../../../../packages/rx-collaboration/src/model.js';
-import { roleLabel, type RoleId } from '../../../../../packages/rx-collaboration/src/roles.js';
-import { roleFixture } from '../fixtures.js';
 import { accountMenu, bilingual, editor, enterWorkbench, freshOtp, login, t } from '../support/index.js';
 
 /**

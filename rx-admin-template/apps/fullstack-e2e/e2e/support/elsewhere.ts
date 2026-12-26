@@ -1,8 +1,7 @@
+import type { ChangeSet } from '@aiao/rx-collaboration/testing/e2e';
+import { act, exchangeCommit, fixtures, state, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { ChangeSet } from '../../../../../packages/rx-collaboration/src/model.js';
-import { fixtures, type RoleFixture } from '../fixtures.js';
-import { act, exchangeCommit, state } from './api.js';
 
 /**
  * 绕过界面在「另一处」形成云端版本：以某个账号的会话直接登记分支、推送并一键合并（ADMIN-US-229、ADMIN-US-262 的命令），

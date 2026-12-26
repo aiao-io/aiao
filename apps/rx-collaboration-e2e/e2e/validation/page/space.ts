@@ -12,15 +12,15 @@ import {
   type CommitExchangeRecord
 } from '@aiao/rx-plugin-working-tree/exchange';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { diffRecords } from '../../../../../../packages/rx-collaboration/src/changes.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
 import {
   openTeamDatabase,
   teamDatabaseOptions,
   type TeamDatabase,
   type TeamScope
-} from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
-import { assetEntities } from '../../../../../../packages/rx-collaboration/src/client/team-entities.testing.js';
-import { teamAccessScope, type Records } from '../../../../../../packages/rx-collaboration/src/model.js';
+} from '../../../../../packages/rx-collaboration/src/client/team-database.js';
+import { assetEntities } from '../../../../../packages/rx-collaboration/src/client/team-entities.testing.js';
+import { teamAccessScope, type Records } from '../../../../../packages/rx-collaboration/src/model.js';
 
 /** 页内托管的 sqlite-wasm（异步构建，IndexedDB 文件系统要用它）。 */
 const wasmUrl = new URL('./wa-sqlite-async.wasm', location.href).href;

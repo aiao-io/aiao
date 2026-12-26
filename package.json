@@ -275,6 +275,7 @@
     "packages/*",
     "apps/*",
     "rx-admin-template/apps/*",
+    "rx-admin-template/packages/*",
     "modules/orbit",
     "modules/recipes-domain",
     "website",

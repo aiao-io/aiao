@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { compareFrameworks } from '../../../packages/rx-collaboration/scripts/framework-parity.mjs';
+import { compareFrameworks } from '../../apps/fullstack-e2e/scripts/framework-parity.mjs';
 import { frameworks } from './lib/paths.mjs';
 import { request, run } from './lib/process.mjs';
 import { releasePattern } from './lib/releases.mjs';

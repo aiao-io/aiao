@@ -18,17 +18,40 @@
  * 的订单操作留在库里）、不展示订单；重新加入并在线验证之后重新打开。换了账号同样关掉上一个账号的订单库。
  */
 import { getEntityMetadata, type AiaoRxIdentity } from '@aiao/rx';
+import { authSession, registerMessages, type AuthSession } from '@aiao/rx-collaboration/auth';
+import {
+  alert,
+  appFeatureState,
+  button,
+  CollaborationError,
+  element,
+  icon,
+  markUnsavedInput,
+  openLockName,
+  pageStatusSlot,
+  permissions,
+  reportSpaceUnsaved,
+  showToned,
+  spaceKey,
+  toned,
+  tx,
+  useTranslation,
+  workbenchToasts,
+  type createPageSlot,
+  type IconName,
+  type LedgerStorage,
+  type SpaceLocks,
+  type SpaceScope,
+  type TeamGrantsSession,
+  type Translate
+} from '@aiao/rx-collaboration/page';
 import {
   extractEntityFields,
   validateEntityFieldValue,
   type EntityFieldConfig,
   type EntityListDataSource
 } from '@aiao/rx-model';
-import { orderWords } from '../glossary.js';
-import { CollaborationError, permissions } from '../model.js';
-import { spaceFeatureState } from '../space-features.js';
-import { alert, button, element, showToned, toned, workbenchToasts } from './elements.js';
-import { icon, type IconName } from './icons.js';
+import { orderEnglish } from './messages.js';
 import {
   OrderBook,
   orderFeature,
@@ -51,15 +74,10 @@ import {
 } from './order-database.js';
 import { readOrderEmails } from './order-emails.js';
 import { AdminOrder, AdminOrderItem, ORDER_MODEL } from './order-entities.js';
+import { orderFeatures } from './order-features.js';
 import { orderListSchema, orderListSource } from './order-list.js';
 import { orderMessage } from './order-messages.js';
-import { pageStatusSlot, type createPageSlot } from './page-slot.js';
-import { authSession, type AuthSession } from './session.js';
-import { markUnsavedInput, reportSpaceUnsaved } from './space-leave.js';
-import { openLockName, spaceKey, type SpaceLocks } from './space-lock.js';
-import type { LedgerStorage, SpaceScope } from './task-ledger.js';
-import type { TeamGrantsSession } from './team-database.js';
-import { tx, useTranslation, type Translate } from './translate.js';
+import { orderWords } from './order-words.js';
 
 /** 订单页读的工作台部分：进入的是哪个工作台，与工作台副本的授权快照。 */
 export interface OrderPageWorkbench {
@@ -174,6 +192,7 @@ interface PageState {
  * @returns 卸载函数：关闭订单库、放开锁
  */
 export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): () => void {
+  registerMessages(orderEnglish);
   if (options.translate) useTranslation(options.translate);
   const session = options.session ?? authSession();
   const storage = options.storage ?? localStorage;
@@ -236,7 +255,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     if (
       !database ||
       !online() ||
-      spaceFeatureState('orders-customer-email', access).state !== 'available' ||
+      appFeatureState(orderFeatures['orders-customer-email'], access).state !== 'available' ||
       !orderFeature(database, 'orders-customer-email')
     ) {
       if (emailRequest.length) clearEmails();

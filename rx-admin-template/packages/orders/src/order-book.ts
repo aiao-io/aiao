@@ -21,9 +21,15 @@
  * 即重算写入口，不用拉取（AC#10、AC#20）。推送汇总说的是那一次推送：之后未推送的操作变了（记下、撤销、重做）就撤下，页面随之重新
  * 提示有未推送的订单操作（AC#8）。
  */
-import { CollaborationError, demand, type Permission } from '../model.js';
-import { snapshotGrants, spaceFeatureState, type SpaceFeatureKey } from '../space-features.js';
+import {
+  appFeatureState,
+  CollaborationError,
+  demand,
+  snapshotGrants,
+  type Permission
+} from '@aiao/rx-collaboration/page';
 import { ORDER_MODEL, type OrderSource, type OrderStatus } from './order-entities.js';
+import { orderFeatures, type OrderFeatureKey } from './order-features.js';
 
 /** 订单（只读副本里的一行，换成界面用的形态）。 */
 export interface OrderRecord {
@@ -966,11 +972,8 @@ export class OrderBook {
  * @param key - 订单的功能键
  * @returns 是否可用
  */
-export function orderFeature(
-  store: Pick<OrderStore, 'grantsStatus' | 'permits'>,
-  key: Extract<SpaceFeatureKey, `orders-${string}`>
-): boolean {
-  return spaceFeatureState(key, snapshotGrants(store)).state === 'available';
+export function orderFeature(store: Pick<OrderStore, 'grantsStatus' | 'permits'>, key: OrderFeatureKey): boolean {
+  return appFeatureState(orderFeatures[key], snapshotGrants(store)).state === 'available';
 }
 
 /** 未推送的操作（标识按记下的顺序）的比较键：记下、撤销、重做与推送都会改变它，拉取与核对被拒清单不会。 */

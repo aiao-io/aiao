@@ -331,6 +331,9 @@
       "path": "./rx-admin-template/apps/storefront"
     },
     {
+      "path": "./rx-admin-template/packages/orders"
+    },
+    {
       "path": "./apps/dev-rx-miniprogram"
     },
     {

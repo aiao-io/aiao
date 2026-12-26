@@ -1,12 +1,16 @@
+import { CollaborationRepository } from '@aiao/rx-collaboration/server';
+import {
+  assetSchema,
+  joinTeam,
+  registerUsers,
+  rolePresets,
+  startTestDatabase,
+  type Identity,
+  type TestDatabase
+} from '@aiao/rx-collaboration/testing/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../model.js';
-import { rolePresets } from '../roles.js';
-import { assetSchema } from '../schema.testing.js';
-import { CollaborationRepository } from '../server/repository.js';
-import { joinTeam } from '../server/team-members.testing.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { OrderBook, type OrderView } from './order-book.js';
 import { orderCommandSender } from './order-database.js';
 import { MemoryOrderStore } from './order.testing.js';

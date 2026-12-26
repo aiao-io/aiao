@@ -3,7 +3,7 @@
  * `order_reject()`），回执原样带回、进被拒清单。固定的说明是词条表的键，直接经 {@link tx} 翻译；带值的（第几条订单项、品名、上限）
  * 按模式认出来，取出值，交给词条表里对应的模板翻译。服务端的原文不改；认不出的说明原样显示。
  */
-import { tx } from './translate.js';
+import { tx } from '@aiao/rx-collaboration/page';
 
 /** 带值的说明：服务端说明的模式与它在词条表里的模板（捕获的值按出现的顺序是 v0、v1…）。品名是用户内容，可能带括号。 */
 const templates: readonly { readonly pattern: RegExp; readonly template: string }[] = [

@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/** 产品三端应用的目录（本文件 → collaboration → packages → 产品根）。 */
-const appsRoot = fileURLToPath(new URL('../../../rx-admin-template/apps/', import.meta.url));
+/** 三端应用的目录（本文件 → tests → fullstack-e2e → apps）。 */
+const appsRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 /** 绑定文件相对应用目录的路径。 */
 const bindingPath = 'src/app/shell/sync-workbench.ts';

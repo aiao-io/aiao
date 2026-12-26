@@ -1,5 +1,5 @@
+import { roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   bilingual,

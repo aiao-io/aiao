@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
  * 没跟上，即失败，并指出是哪一端、哪个文件、从第几行起不同。
  */
 
-/** 产品三端应用的目录（本文件 → collaboration → packages → 产品根）。 */
-const appsRoot = fileURLToPath(new URL('../../../rx-admin-template/apps/', import.meta.url));
+/** 产品三端应用的目录（本文件 → orders → packages → 产品根）。 */
+const appsRoot = fileURLToPath(new URL('../../../apps/', import.meta.url));
 
 const frameworks = ['react', 'angular', 'vue'] as const;
 type Framework = (typeof frameworks)[number];

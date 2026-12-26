@@ -5,7 +5,7 @@
  * @remarks
  * 菜单名经应用的词条表翻译：取协作词条的键（`collaboration.订单`），中英文两种界面语言都有译文。
  */
-import type { WorkbenchPageEntry } from './space-directory.js';
+import { type WorkbenchPageEntry } from '@aiao/rx-collaboration/auth';
 
 /** 协作词条表里一条中文原文对应的应用消息键。 */
 const collaborationKey = (text: string): string => `collaboration.${text}`;

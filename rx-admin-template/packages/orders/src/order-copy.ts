@@ -8,7 +8,7 @@
  * 调用），锁定跟随工作台副本：「此设备上的数据」里订单库那一行取工作台副本的锁定状态，订单页在移出工作台、没有查看权时关掉订单库、
  * 不展示订单（`order-view.ts`），重新加入并在线验证之后才重新打开。
  */
-import type { LedgerStorage, SpaceScope } from './task-ledger.js';
+import { type LedgerStorage, type SpaceScope } from '@aiao/rx-collaboration/page';
 
 /** 本机记录的键前缀。 */
 const prefix = 'admin-collaboration-orders:';

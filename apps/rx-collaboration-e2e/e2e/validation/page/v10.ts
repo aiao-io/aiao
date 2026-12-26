@@ -10,10 +10,14 @@ import { WorktreeUnavailableError } from '@aiao/rx-plugin-working-tree';
 import { parseCommitExchangeRecord, serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { createClient } from '@supabase/supabase-js';
 import { firstValueFrom } from 'rxjs';
-import type { TeamDatabase, TeamScope } from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
-import type { Records } from '../../../../../../packages/rx-collaboration/src/model.js';
-import { bearerFetch } from '../../support/members.js';
-import { sessionCaller, teamCall, type TeamCaller } from '../../support/team-commands.js';
+import type { TeamDatabase, TeamScope } from '../../../../../packages/rx-collaboration/src/client/team-database.js';
+import { bearerFetch } from '../../../../../packages/rx-collaboration/src/e2e/members.testing.js';
+import {
+  sessionCaller,
+  teamCall,
+  type TeamCaller
+} from '../../../../../packages/rx-collaboration/src/e2e/team-commands.testing.js';
+import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
 import { credentials, exchangeRecord, openSpace } from './space.js';
 
 let space: TeamDatabase | undefined;

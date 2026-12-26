@@ -9,10 +9,11 @@ import {
   type AiaoRxIdentity
 } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { teamAccessScope, teamDatabaseName, type TeamScope } from '@aiao/rx-collaboration/page';
+import { grantsSession, teamIdentity } from '@aiao/rx-collaboration/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { teamAccessScope } from '../model.js';
 import { OrderBook } from './order-book.js';
 import {
   openOrderDatabase,
@@ -25,8 +26,6 @@ import {
 } from './order-database.js';
 import { AdminOrder, AdminOrderOperation } from './order-entities.js';
 import { FakeOrderServer } from './order.testing.js';
-import { teamDatabaseName, type TeamScope } from './team-database.js';
-import { grantsSession, teamIdentity } from './team-fixture.testing.js';
 
 /**
  * 订单库（ADMIN-US-284）：三端工厂共用的配置（库名、身份、库级作用域、副本只许系统写、订单操作记下要 edit、同步方式），打开时核对工厂

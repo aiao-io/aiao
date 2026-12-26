@@ -168,6 +168,7 @@ export const WEIGHTS = {
   'rx-admin-react': 11,
   'rx-admin-template': 15,
   'rx-admin-template-angular': 181,
+  'rx-admin-template-orders': 30,
   'rx-admin-template-storefront': 22,
   'rx-admin-template-vue': 38,
   'rx-admin-vue': 13,

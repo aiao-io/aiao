@@ -1,7 +1,7 @@
+import type { ChangeSet } from '@aiao/rx-collaboration/testing/e2e';
+import { roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { ChangeSet } from '../../../../../packages/rx-collaboration/src/model.js';
-import { roleFixture } from '../fixtures.js';
 import {
   accountContext,
   branchChip,

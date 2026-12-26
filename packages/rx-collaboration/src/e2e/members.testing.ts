@@ -1,14 +1,9 @@
 import { TeamMembersClient } from '@aiao/rx-plugin-team';
 import type { Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { memberWireError } from '../../../../../packages/rx-collaboration/src/client/member-errors.js';
-import {
-  memberActions,
-  permissions,
-  type MemberAction,
-  type Permission
-} from '../../../../../packages/rx-collaboration/src/model.js';
-import type { StackKeys } from './types.js';
+import { memberWireError } from '../client/member-errors.js';
+import { memberActions, permissions, type MemberAction, type Permission } from '../model.js';
+import type { StackKeys } from './types.testing.js';
 
 /**
  * 成员与邀请动作的支持层（ADMIN-US-290 阶段 M，构建计划 M18）。

@@ -1,0 +1,23 @@
+/* 协作界面核对过对比度的主题（theme-contrast.spec.ts）：启用的 daisyUI 主题与应用对色值的覆盖，写法与应用的 Tailwind 入口相同。
+   应用启用别的主题、或另外覆盖色值时，先在这里补上再核对；管理端模板的 theme-support.spec.ts 比对三端与这一份 */
+@plugin 'daisyui/index.js' {
+  themes:
+    light --default,
+    dark --prefersdark,
+    cupcake,
+    emerald,
+    corporate,
+    retro,
+    nord,
+    dracula,
+    night,
+    business;
+  root: ':is(:host, :root)';
+}
+
+/* retro 的正文色 oklch(41% …) 偏浅：工作台的次要文字是正文色的 70%（`text-base-content/70`，外壳的 `--admin-muted` 为 72%），
+   落在 retro 的底色上对比度只有 3.7，不到 WCAG AA 的 4.5:1。这里只压暗正文色、色相与彩度不变，70% 次要文字在 base-100 / base-200 上为 4.8 / 4.6 */
+@plugin 'daisyui/theme' {
+  name: 'retro';
+  --color-base-content: oklch(32% 0.112 45.904);
+}

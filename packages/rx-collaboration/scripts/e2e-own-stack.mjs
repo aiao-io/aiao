@@ -1,4 +1,4 @@
-// 三端协作 E2E 在一次性 Supabase 栈上跑（负责人 2026-11-29 定，ADMIN-US-224）。起栈、按步骤执行与删栈的编排是
+// 协作的全栈用例在一次性 Supabase 栈上跑（负责人 2026-11-29 定，ADMIN-US-224）。起栈、按步骤执行与删栈的编排是
 // `@aiao/supabase-dev` 的 `runIsolatedStack`（US-916）：成功、失败与收到 SIGINT / SIGTERM 时都只删一次自己起的栈，不碰别的栈。
 //
 // 产品迁移覆盖了平台的 public.rx_caller_grants() 与 rx_caller_buckets()，而本 checkout 的共享测试栈上，平台演示
@@ -10,11 +10,10 @@
 // 真实的空 Supabase 项目本来就有这些。安装由 scripts/browser-server.mjs 在启动时按安装清单执行（ADMIN-US-281）：平台的日志同步 SQL
 // （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
 //
-// 三端全栈用例入口（ADMIN-US-225）：外壳用例（rx-admin-template/apps/fullstack-e2e/e2e/shell/）与协作用例三端各跑一遍，跑完按 JSON 报告比对三端的用例文件、
-// 标题与结果（scripts/framework-parity.mjs），某端缺用例、独有用例、按端跳过或结果不一致都算失败。
+// 跑哪个应用的用例由 `ADMIN_E2E_APP` 给出（见 e2e-app.mjs）；应用登记了报告的核对脚本时，跑完再读 JSON 报告核对一遍（管理端模板用它比对三端的
+// 用例文件、标题与结果，ADMIN-US-225）。
 //
-// 用法：pnpm nx run rx-admin-template-fullstack-e2e:e2e [-- <playwright 参数>]；
-// Edge 命令入口：rx-admin-template-fullstack-e2e:e2e:edge。
+// 用法：ADMIN_E2E_APP=<配置模块> node scripts/e2e-own-stack.mjs [<playwright 参数>]；ADMIN_E2E_COMMANDS=edge 时用 Edge 命令入口。
 // 退出码非 0 = 用例或核对失败。
 import { runIsolatedStack } from '@aiao/supabase-dev';
 import { execFile, spawn } from 'node:child_process';
@@ -23,14 +22,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { loadE2eApp } from './e2e-app.mjs';
 import { gatewayFailures, isolatedStackNames } from './isolated-stack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageDir = path.resolve(here, '..');
 const workspace = path.resolve(packageDir, '../..');
 const dockerDir = path.join(workspace, 'docker');
-/** 用例与 playwright.config.ts 在三端全栈用例项目里，不在本包。 */
-const e2eDir = path.join(workspace, 'rx-admin-template/apps/fullstack-e2e');
+/** 用例、playwright.config.ts 与报告的核对都是被测应用的（`ADMIN_E2E_APP`，见 e2e-app.mjs），不在本包。 */
+const app = await loadE2eApp();
 const args = process.argv.slice(2);
 
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
@@ -107,9 +107,9 @@ async function printServiceErrors() {
   console.error(rest.slice(-200).join('\n'));
 }
 
-// 三端比对读 JSON 报告：调用方没指定报告位置时写到临时目录
+// 核对脚本读 JSON 报告：调用方没指定报告位置时写到临时目录
 process.env['ADMIN_E2E_REPORT'] ??= path.join(await mkdtemp(path.join(tmpdir(), 'admin-e2e-')), 'fullstack-e2e.json');
-// 只调试一端（参数里带 --project）时没有可比的另两端，跳过比对并写明；完整入口始终比对
+// 只跑部分项目（参数里带 --project）时报告不全，跳过核对并写明；完整入口始终核对
 const onlyProject = args.some(argument => argument === '--project' || argument.startsWith('--project='));
 
 const result = await runIsolatedStack({
@@ -120,21 +120,22 @@ const result = await runIsolatedStack({
     {
       name: 'playwright',
       run: () =>
-        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: e2eDir }).catch(
-          async error => {
-            // 取日志失败只写一行：结果仍是用例失败，不换成取日志的报错
-            await printServiceErrors().catch(cause => console.error(`🔴 取不到服务的日志：${cause.message}`));
-            throw error;
-          }
-        )
+        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], {
+          cwd: app.directory
+        }).catch(async error => {
+          // 取日志失败只写一行：结果仍是用例失败，不换成取日志的报错
+          await printServiceErrors().catch(cause => console.error(`🔴 取不到服务的日志：${cause.message}`));
+          throw error;
+        })
     },
     {
-      name: 'framework-parity',
+      name: 'report-check',
       run: async () => {
+        if (!app.reportCheck) return;
         if (onlyProject)
-          return console.info('⚠️ 指定了 --project：只跑了部分端，跳过三端比对（完整入口不带 --project）');
-        console.info('🔎 核对：三端执行的用例文件、标题与结果一致（ADMIN-US-225 AC#7）');
-        await run(process.execPath, [path.join(here, 'framework-parity.mjs'), process.env['ADMIN_E2E_REPORT']]);
+          return console.info('⚠️ 指定了 --project：只跑了部分项目，跳过报告的核对（完整入口不带 --project）');
+        console.info(`🔎 核对：${path.basename(app.reportCheck)} 读这一轮的 JSON 报告`);
+        await run(process.execPath, [app.reportCheck, process.env['ADMIN_E2E_REPORT']]);
       }
     },
     {

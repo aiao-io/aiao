@@ -1,14 +1,13 @@
 import { getEntityMetadata, PropertyType } from '@aiao/rx';
+import { dateTime, tx } from '@aiao/rx-collaboration/page';
 import {
   extractEntityFields,
   validateEntityFieldValue,
   type EntityListDataSource,
   type FieldMetadata
 } from '@aiao/rx-model';
-import { dateTime } from './format.js';
 import type { OrderBook, OrderBookState, OrderView } from './order-book.js';
 import { AdminOrder, ORDER_MODEL } from './order-entities.js';
-import { tx } from './translate.js';
 
 /** 本机标记的显示名。 */
 const markerLabels: Readonly<Record<Exclude<OrderView['marker'], 'none'>, string>> = {

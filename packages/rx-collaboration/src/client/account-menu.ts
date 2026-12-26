@@ -1,6 +1,7 @@
 import { demand } from '../model.js';
 import { roleLabel, type Role } from '../roles.js';
 import { askTabs, browserAccountChannel, pageId, type AccountChannel } from './account-channel.js';
+import { unpushedAppData } from './app-local-data.js';
 import { siteHref } from './base-path.js';
 import { dropWorkbenchCopy, registerWorkbenchDropper } from './device-copy.js';
 import { registerDeviceDataLogout, registerDeviceDataOpener } from './device-data-entry.js';
@@ -8,9 +9,6 @@ import { alert, avatar, button, dropdown, element, plainClick, statusDot } from 
 import { icon } from './icons.js';
 import { leaveWorkbenchItem, subscribeWorkbenchLeaver, workbenchLeaver } from './leave-workbench-entry.js';
 import { loginUrl } from './login-url.js';
-import { unpushedOrders } from './order-copy.js';
-import type { OrderDatabaseFactory } from './order-database.js';
-import { ORDER_PAGE } from './order-page-entry.js';
 import { authSession, type AuthSession } from './session.js';
 import { shellLocation, type ShellLocationSignal } from './shell-location.js';
 import { confirmSignOut, requestGotoPush, unpushedBranches } from './sign-out-confirm.js';
@@ -66,8 +64,6 @@ export interface AccountMenuOptions {
    */
   deviceData: {
     readonly teamDatabase: () => Promise<TeamDatabaseFactory>;
-    /** 应用的订单库工厂（按需加载，ADMIN-US-284 AC#12）：移除工作台副本时一起移除订单库；不给时只列、不移除订单库 */
-    readonly orderDatabase?: () => Promise<OrderDatabaseFactory>;
   };
   /** 按账号派生的标签页通道（ADMIN-US-234 AC#2），默认 BroadcastChannel；单测替换 */
   channel?: (userId: string) => AccountChannel | undefined;
@@ -240,14 +236,14 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     const storage = options.storage ?? { ledger: localStorage, intents: sessionStorage };
     const asked = await askSignOut(user?.id, storage.ledger);
     if (!asked) return;
-    const { choice, branches } = asked;
+    const { choice, branches, appData } = asked;
     if (choice === 'device-data') return openDeviceData();
     if (choice === 'anyway') return openDeviceData(true);
     if (choice === 'push') {
       const details = host.querySelector('details');
       if (details) details.open = false;
-      // 先去推送：有分支的未推送修改时到「我的修改」页，只有订单操作时到订单页
-      if (!branches.length) return options.navigate(`/${ORDER_PAGE.segment}`);
+      // 先去推送：有分支的未推送修改时到「我的修改」页，只有应用数据的操作时到应用的页面
+      if (!branches.length) return options.navigate(appData[0].data.page);
       requestGotoPush(storage.intents, user!.id, branches[0].taskId);
       options.navigate(workbenchPath('my-changes'));
       return;
@@ -257,18 +253,19 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   async function askSignOut(userId: string | undefined, ledger: LedgerStorage) {
     if (userId && (await otherTabUnsaved(userId))) return null;
     const branches = userId ? unpushedBranches(ledger, userId) : [];
-    // 订单库里未推送的订单操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开订单库
-    const orders = userId ? unpushedOrders(ledger, userId) : 0;
+    // 应用自己的本机数据里未推送的操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开应用的库
+    const appData = userId ? unpushedAppData(ledger, userId) : [];
     // 从邀请卡片换用账号、或等待时已经走开的，菜单是收起的：焦点由确认框交还原处
     const fromMenu = host.querySelector('details')?.open ?? false;
-    const choice = branches.length || orders ? await confirmSignOut(branches, online(), true, orders) : 'anyway';
+    const choice =
+      branches.length || appData.length ? await confirmSignOut(branches, online(), true, appData) : 'anyway';
     if (choice === 'cancel' && fromMenu) {
       // 菜单随确认框收起，焦点交回开关：留在收起的菜单里会掉到 body，键盘用户得从页头重来
       const details = host.querySelector('details');
       if (details) details.open = false;
       details?.querySelector('summary')?.focus();
     }
-    return { choice, branches };
+    return { choice, branches, appData };
   }
   /** 在菜单里写明为什么没做成；等待期间菜单可能已经收起，重新展开才看得到。 */
   function report(reason: string): void {
@@ -364,7 +361,6 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
         storage,
         session: sessionStorage,
         teamDatabase: removal.teamDatabase,
-        orderDatabase: removal.orderDatabase,
         channel: () => (options.channel ?? browserAccountChannel)(user.id),
         online,
         assertCanLogout: () => session.assertCanLogout(),

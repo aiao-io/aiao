@@ -3,37 +3,22 @@ import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { taskCommit } from '../../../../packages/rx-collaboration/src/commit.testing.js';
-import { candidateSummary, locatedIssues } from '../../../../packages/rx-collaboration/src/derive.js';
-import {
-  type Command,
-  type Identity,
-  type QuotaSettings,
-  type Records
-} from '../../../../packages/rx-collaboration/src/model.js';
-import { rolePresets } from '../../../../packages/rx-collaboration/src/roles.js';
-import { assetSchema, diffAssets } from '../../../../packages/rx-collaboration/src/schema.testing.js';
-import {
-  commitStoreOf,
-  directPolicy,
-  headOf,
-  loadedState,
-  reviewPolicy
-} from '../../../../packages/rx-collaboration/src/server/admin-desk.testing.js';
-import { Labels, relabel } from '../../../../packages/rx-collaboration/src/server/command-golden.testing.js';
-import { defaultQuota } from '../../../../packages/rx-collaboration/src/server/quota.js';
-import { adminKey } from '../../../../packages/rx-collaboration/src/server/team-app-store.js';
-import { adminEntry } from '../../../../packages/rx-collaboration/src/server/team-entry.testing.js';
-import { adminRefusal, extensionAdminCodes } from '../../../../packages/rx-collaboration/src/server/team-errors.js';
-import { completeResult } from '../../../../packages/rx-collaboration/src/server/team-finish.testing.js';
-import {
-  deskMembers,
-  deskPartition,
-  trunkRef
-} from '../../../../packages/rx-collaboration/src/server/team-server.testing.js';
-import { teamCommandTypes } from '../../../../packages/rx-collaboration/src/team-commands/families.js';
-import { requestFingerprint, taskRef } from '../../../../packages/rx-collaboration/src/team-commands/request.js';
-import { api, exchangeRows } from '../e2e/support/api.js';
+import { taskCommit } from '../commit.testing.js';
+import { candidateSummary, locatedIssues } from '../derive.js';
+import { type Command, type Identity, type QuotaSettings, type Records } from '../model.js';
+import { rolePresets } from '../roles.js';
+import { assetSchema, diffAssets } from '../schema.testing.js';
+import { commitStoreOf, directPolicy, headOf, loadedState, reviewPolicy } from '../server/admin-desk.testing.js';
+import { Labels, relabel } from '../server/command-golden.testing.js';
+import { defaultQuota } from '../server/quota.js';
+import { adminKey } from '../server/team-app-store.js';
+import { adminEntry } from '../server/team-entry.testing.js';
+import { adminRefusal, extensionAdminCodes } from '../server/team-errors.js';
+import { completeResult } from '../server/team-finish.testing.js';
+import { deskMembers, deskPartition, trunkRef } from '../server/team-server.testing.js';
+import { teamCommandTypes } from '../team-commands/families.js';
+import { requestFingerprint, taskRef } from '../team-commands/request.js';
+import { api, exchangeRows } from './api.testing.js';
 import {
   commandRoutes,
   commandTypeIn,
@@ -47,8 +32,8 @@ import {
   rewriteDownloadLimit,
   uploadBodyOf,
   type CommandErrorCode
-} from '../e2e/support/commands.js';
-import { teamCall, tokenCaller, type TeamCaller } from '../e2e/support/team-commands.js';
+} from './commands.testing.js';
+import { teamCall, tokenCaller, type TeamCaller } from './team-commands.testing.js';
 
 /**
  * 全栈用例的命令支持层（`e2e/support/commands.ts`，ADMIN-US-290 阶段 E2，D-49 第 3 项）：客户端改发平台的团队路由
@@ -318,7 +303,7 @@ type Sent = Record<string, unknown>;
  * 的全名到状态与正文，标识与时刻换成占位（{@link placeholders}）。在 f3e76ca4 上经旧入口录下一次，此后不再重录：它是走平台的命令与旧入口
  * 回答相同的依据，有意的差异要在用例里写明。用例里说的「两边」就是录下的那一边与平台这一边。
  */
-const recorded = JSON.parse(readFileSync(new URL('./e2e-commands.recorded.json', import.meta.url), 'utf8')) as Record<
+const recorded = JSON.parse(readFileSync(new URL('./commands.recorded.json', import.meta.url), 'utf8')) as Record<
   string,
   Reply[]
 >;

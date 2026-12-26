@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
-import { fixtures, roleFixture } from '../fixtures.js';
+import { fixtures, roleFixture } from '../../../../packages/rx-collaboration/src/e2e/fixtures.testing.js';
 import { saveEvidence } from './evidence.js';
 import type { ValidationApi } from './page/main.js';
 

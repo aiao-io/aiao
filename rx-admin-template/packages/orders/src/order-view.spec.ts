@@ -1,17 +1,15 @@
+import { registerSpaceUnsavedSink, type AuthSession } from '@aiao/rx-collaboration/auth';
+import { collaborationEnMessages } from '@aiao/rx-collaboration/messages';
+import { createPageSlot, pageStatusSlot, useTranslation, type SpaceLocks } from '@aiao/rx-collaboration/page';
+import { disposeUiSdkDom, focusOpenForm, installUiSdkDom } from '@aiao/rx-collaboration/testing';
 import { createListViewState, projectEntityList, updateSourceRows, type EntityListDataSource } from '@aiao/rx-model';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { collaborationEnMessages } from '../messages.js';
+import { orderEnMessages } from './messages.js';
 import { orderCopyKey } from './order-copy.js';
 import type { OrderDatabase } from './order-database.js';
 import { mountOrderPage } from './order-view.js';
 import { FakeOrderServer, MemoryOrderStore, testUuid } from './order.testing.js';
-import { createPageSlot, pageStatusSlot } from './page-slot.js';
-import type { AuthSession } from './session.js';
-import { focusOpenForm, registerSpaceUnsavedSink } from './space-leave.js';
-import type { SpaceLocks } from './space-lock.js';
-import { useTranslation } from './translate.js';
-import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
 
 /**
  * 订单页（ADMIN-US-284、ADMIN-US-287）：三端共用的订单数据源。列表、筛选与待处理的用户订单数，详情与处理备注的可见提示，按权限与状态
@@ -87,7 +85,10 @@ class TestWorkbench {
 
 /** 英文界面的翻译函数：按 `collaboration.<中文原文>` 查英文目录，再填占位符。 */
 const english = (key: string, values: Record<string, string>) =>
-  collaborationEnMessages[key].replace(/\{(v\d+)\}/g, (_match, name: string) => values[name]);
+  ({ ...collaborationEnMessages, ...orderEnMessages })[key].replace(
+    /\{(v\d+)\}/g,
+    (_match, name: string) => values[name]
+  );
 
 /** Web Locks 的替身：记下持锁与放锁。 */
 function fakeLocks() {

@@ -243,7 +243,7 @@ test('从分片里拿掉的独占用例由同一端的全流程任务跑：分�
 
 test('工作流按 tests 字段筛用例，标签与用例里写的一致', () => {
   const read = file => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
-  const [, tag] = read('rx-admin-template/apps/fullstack-e2e/e2e/fixtures.ts').match(
+  const [, tag] = read('packages/rx-collaboration/src/e2e/fixtures.testing.ts').match(
     /export const exclusive = '(@\w+)'/
   );
   const ci = read('.github/workflows/ci-template.yml');

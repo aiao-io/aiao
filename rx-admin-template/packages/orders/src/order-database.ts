@@ -28,11 +28,18 @@ import {
   type EntityType
 } from '@aiao/rx';
 import { AiaoRxAdapterSupabase, SupabaseDataError } from '@aiao/rx-adapter-supabase';
+import {
+  CollaborationError,
+  demand,
+  teamAccessScope,
+  teamDatabaseName,
+  type TeamGrantsSession,
+  type TeamScope
+} from '@aiao/rx-collaboration/page';
 import type { VersionManager } from '@aiao/rx-plugin-history';
 import type { SyncManager } from '@aiao/rx-plugin-sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { firstValueFrom, skip, type Subscription } from 'rxjs';
-import { CollaborationError, demand, teamAccessScope } from '../model.js';
 import type {
   NewOrderOperation,
   OrderChange,
@@ -46,7 +53,6 @@ import type {
   OrderStore
 } from './order-book.js';
 import { ORDER_ENTITIES, ORDER_MODEL, type OrderSource, type OrderStatus } from './order-entities.js';
-import { teamDatabaseName, type TeamGrantsSession, type TeamScope } from './team-database.js';
 
 /**
  * 应用提供的订单库工厂：按作用域返回一个**尚未初始化**的 AiaoRx。三端的实现逐字相同：

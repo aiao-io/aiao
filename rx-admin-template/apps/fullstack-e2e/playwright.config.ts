@@ -1,4 +1,5 @@
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
 import type { FullflowOptions } from './e2e/fullflow/support.js';
 
 /**
@@ -13,15 +14,13 @@ import type { FullflowOptions } from './e2e/fullflow/support.js';
  *   需要 `ADMIN_E2E_SMOKE_*`）。带 `@local-fixture` 的用例使用预演数据或专用前端构建，仅在本机拓扑运行。
  * 用例经 `ADMIN_E2E_FIXTURES` 找到夹具服务，这里按目标设好，worker 进程继承。
  */
-/** 测试服务、夹具服务与三端比对的脚本在协作包里（相对本文件所在目录，Playwright 以它为 webServer 的工作目录）。 */
+/** 测试服务与夹具服务的脚本在协作包里（相对本文件所在目录，Playwright 以它为 webServer 的工作目录），按这份配置托管三端与用户端。 */
 const scripts = '../../../packages/rx-collaboration/scripts';
+process.env['ADMIN_E2E_APP'] = fileURLToPath(new URL('./e2e-app.mjs', import.meta.url));
 const deployed = process.env['ADMIN_E2E_TARGET'] === 'deployed';
 const frameworks = ['react', 'angular', 'vue'];
 /** 只在已部署目标下运行的用例文件。 */
 const deployedOnly = /deployed-(rls|otp|smoke)\.spec\.ts$/;
-/** ADMIN-US-226 的验证用例（`e2e/validation/`）：只由验证入口运行。 */
-const validationOnly = /validation\/.*\.spec\.ts$/;
-const validation = process.env['ADMIN_E2E_VALIDATION'] === '1';
 /** ADMIN-US-279 的误授权用例：对整个一次性栈做整库授权，只在单独的入口（`ADMIN_E2E_GUARD=1`）下出现，不与浏览器用例同栈并行。 */
 const guardOnly = /projection-guard\.spec\.ts$/;
 const guard = process.env['ADMIN_E2E_GUARD'] === '1';
@@ -64,7 +63,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
       projects: [
         ...frameworks.map((name, index) => ({
           name,
-          testIgnore: [deployedOnly, validationOnly, guardOnly, storefrontOnly, fullflowOnly],
+          testIgnore: [deployedOnly, guardOnly, storefrontOnly, fullflowOnly],
           use: { baseURL: local(index) }
         })),
         // 英文一遍（各故事 AC 的「界面语言中文与英文各一遍」）：浏览器语言 en-US，只跑带 @bilingual 标签的用例，
@@ -72,7 +71,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
         ...frameworks.map((name, index) => ({
           name: `${name}-en`,
           grep: /@bilingual/,
-          testIgnore: [deployedOnly, validationOnly, guardOnly, storefrontOnly, fullflowOnly],
+          testIgnore: [deployedOnly, guardOnly, storefrontOnly, fullflowOnly],
           use: { baseURL: local(index), locale: 'en-US' }
         })),
         // 用户端：一端、中英文各一遍（ADMIN-US-283 AC#12、ADMIN-US-285 AC#16、ADMIN-US-286 AC#19）
@@ -89,8 +88,6 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
           testMatch: fullflowOnly,
           use: { baseURL: local(index), storefrontURL: local(6) }
         })),
-        // ADMIN-US-226 的技术验证：只在验证入口（ADMIN_E2E_VALIDATION=1）下出现，打测试专用页，不计入三端比对
-        ...(validation ? [{ name: 'validation', testMatch: validationOnly, use: { baseURL: local(5) } }] : []),
         // ADMIN-US-279 AC#1～AC#3：经 PostgREST 的误授权用例，只在它自己的入口（ADMIN_E2E_GUARD=1）下出现，不计入三端比对
         ...(guard ? [{ name: 'guard', testMatch: guardOnly, use: { baseURL: local(0) } }] : [])
       ]
@@ -115,7 +112,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
     projects: [
       ...frameworks.map((name, index) => ({
         name,
-        testIgnore: [deployedOnly, validationOnly, guardOnly, storefrontOnly, fullflowOnly],
+        testIgnore: [deployedOnly, guardOnly, storefrontOnly, fullflowOnly],
         grepInvert: /@local-fixture\b/,
         use: { baseURL: urls[index] }
       })),
