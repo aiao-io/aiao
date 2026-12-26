@@ -56,13 +56,20 @@ Edge Function 的三个身份校验变量用 `ADMIN_` 前缀：Supabase 不接�
 2. **账号删除后的残留窗口**：在 Auth 里删除账号不会让已签发的 access token 失效。它在过期前仍能通过本服务、PostgREST 与 Realtime 的本地验签，残留窗口最长等于 access token 有效期；缩短有效期即收窄窗口。需要立即切断时，先在工作台里撤销该成员（见下一条）。
 3. **工作台级撤权即时生效**：撤权命令的事务完成后，下一条命令的成员校验、PostgREST 的每次读取（投影条件按成员行判定）立即拒绝；同一事务广播撤权事件，其他成员的页面立即把他移出在线列表，他自己的页面立即锁定；他若绕过页面继续监听频道，Realtime 在他下次刷新令牌或重连时按 RLS 重新鉴权并关闭频道，最迟到令牌过期为止，期间频道里只有修订号、类别与标识，没有业务内容。
 
-安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级，平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本）同一个事务，再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
+安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:install
 # 只做安装集核对
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:verify-install
 ```
+
+从旧版平台升级当成停机来安排：平台 SQL 的事务结束之前，`public` 里的表读和写都在等，Supabase 上登录、刷新令牌、上传文件也在等。小库一两秒，旧日志每一万条大约三四秒。有人一直占着表，等满一分钟就停下来，库里什么都没改：让那个会话结束，再跑一次。平台没落后的平常发布也会这样锁一两百毫秒。
+
+升级时，日志照业务表重做一次。旧日志里有表里对不上的内容，或者有表没分区、又不是登录账号都能读，安装就停下来逐条列出，库里没有任何变化。看过之后，只在下一次运行里设这两个变量之一或都设：
+
+- `ADMIN_INSTALL_CHANGE_LOG_FILL='public.items."giftNote",public.items.size'`：把旧日志里的值填回这几列，名字照报错里印的抄，逗号隔开。整段用单引号包，列名上的双引号才留得住；
+- `ADMIN_INSTALL_CHANGE_LOG_CONFIRMED=on`：列出来的每一行都照数据库现在的样子就行。安装不替人确认：没有分区的日志，登录账号都读得到，确认之后那些表的每一行都会写进去。
 
 迁移只建 NOLOGIN、无口令的专用角色；部署步骤设置它的口令并允许登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM-SHA-256 校验值发给数据库，明文不进 SQL 与数据库日志；也可以在 Supabase 的 SQL 编辑器里执行 `ALTER ROLE admin_collaboration WITH LOGIN PASSWORD '<口令>'`）：
 
@@ -155,7 +162,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
 
-- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。01 会放开宿主自己的表，跑它之前先看[先记下自己的授权](#先记下自己的授权)。
+- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级。没装齐就停止；是旧版也停止，并按次序写出要执行哪几份，见[升级平台 SQL](#升级平台-sql)。安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。01 会放开宿主自己的表，跑它之前先看[先记下自己的授权](#先记下自己的授权)。
 - 首次安装时，`public` 里已有协作包要用的名字（例如宿主自己的 `admin_notifications`）就停止并列出它们，库里没有任何变化。改名或挪开之后再装。
 - 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本；自己装过 `rx_team` SQL 的，再看[已经在用 `rx_team` 的库](#已经在用-rx_team-的库)。
 - 宿主自己的视图、函数与策略不受管：名字以 `admin_` 开头的视图照旧能写，直接读 `rx_team` 或成员表的函数不挡安装，放在 `admin_private` 里的函数也一样。不要用协作包已有的函数名建自己的函数，参数不同也不行：核对按名字认，会把它当成协作包的而停下安装。自己的表不要放进 `admin_private`：每次安装都会收回访客与登录账号在这个模式全部表上的权限。
@@ -163,6 +170,8 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
 
 顺序是：平台 SQL → 这里的安装 → 宿主自己的 SQL。安装可以重复执行；宿主重放平台的 04 会把 `rx_caller_grants()` 换回平台默认，重放 `rx_team` 的 03 会去掉平台那个邀请预览的准入，所以每次升级平台 SQL 之后都要再装一次。
+
+有人在用时重装，个别请求会多等一会儿或报一次错。`rx_team` SQL 与产品迁移逐个文件执行，某个文件被数据库当成死锁退掉时，安装只把那一个再执行一遍，输出里有一行 `<文件名>: deadlock with other sessions`；连着十遍都这样才报 `deadlock detected` 停下，再装一次就接着装完。
 
 从早先的版本升级：那时给宿主的 `admin_*` 视图也挂了拒写触发器，重装时摘掉。视图归别的角色所有、安装的连接摘不掉时，安装停下并列出每个视图要由所有者执行的 `DROP TRIGGER` 语句，执行之后再装一次。
 
@@ -221,7 +230,8 @@ RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DET
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
        -- 平台自己的表与序列不记，它们的授权由平台的脚本定
        AND c.relname NOT IN ('rx_change', 'rx_branch', 'rx_branch_owner', 'rx_sync_entity', 'rx_backend',
-         'rx_change_history', 'rx_change_id_seq', 'rx_change_history_id_seq');
+         'rx_change_history', 'rx_change_pending', 'rx_push_receipt', 'rx_push_client', 'rx_change_before_rebuild',
+         'rx_change_id_seq', 'rx_change_history_id_seq', 'rx_change_pending_seq_seq');
    CREATE VIEW host_grants.now AS
      SELECT r.target, g.columns, pg_get_userbyid(a.grantee) AS role, a.privilege_type AS privilege, a.is_grantable
      FROM host_grants.relations r
@@ -273,7 +283,24 @@ RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DET
    DROP SCHEMA host_grants CASCADE;
    ```
 
-五步都用自己那些表的所有者执行。以后升级平台 SQL 不要重跑 01，照仓库里 `website/docs/adapters/supabase.md` 的「从旧版本升级」做。
+五步都用自己那些表的所有者执行。以后升级平台 SQL 不要重跑 01，见下一节。
+
+#### 升级平台 SQL
+
+宿主的平台日志 SQL 比包里的旧，安装就停下来，先由宿主自己升级。用包里 `docker/sql` 的脚本，按次序放进同一个事务，事务开头写 `SET LOCAL statement_timeout = 0;`：
+
+1. `production/rx-sync-access-upgrade.sql`、`02-rx-sync-functions.sql`、`04-rx-utils-functions.sql`；
+2. 这几份把 `rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 换回平台默认，照升级之前的定义重建（事先用 `pg_get_functiondef()` 记下）。装过协作包的，`rx_caller_grants()` 是协作包的版本，一样要重建。自己也有登记了日志的表的，再执行 `@aiao/supabase-sql` 的 `entityTablesSql()` 照实体生成的补齐脚本；
+3. `production/rx-change-log-rebuild.sql`：照业务表重做日志。做过的不再做，除非上一步的补齐脚本这次又改动了有记录的表，或者升级之后自己登记过表、加过列。它停下来列出内容时，看过之后照提示在事务开头加上 `SET LOCAL rx.change_log_fill = 'public.items."giftNote", public.items.size';` 或 `SET LOCAL rx.change_log_confirmed = 'on';`；
+4. `production/rx-change-grants.sql`。
+
+之后再装一次协作包。更多说明在仓库的 `website/docs/adapters/supabase.md`「从旧版本升级」。
+
+这个事务当成停机来安排：从第一份脚本起，`public` 里的表都锁着，宿主自己的也在内，事务结束之前读和写都在等，Supabase 上登录也在等，旧日志每一万条大约三四秒。有人一直占着表，等满一分钟就停下来，什么都没改：让那个会话结束，再执行一遍。
+
+误跑过 01 的旧版平台也照这四步升级，不要先单独跑权限脚本，它在旧版平台上跑不了。这四步只收回平台自己的对象，自己那些表的授权照上一节找回来。
+
+退回旧版也是同一个事务：旧版的 02、04，照第 2 步重建三个函数，包里的 `production/rx-change-log-downgrade.sql`，旧版的 `production/rx-change-grants.sql`。碰上正在推送、报 `deadlock detected` 或 `lock timeout` 时什么都没改，再执行一遍。
 
 #### 已经在用 `rx_team` 的库
 

@@ -26,6 +26,7 @@ import {
   InstallRefused,
   platformScripts,
   platformSqlDirectory,
+  platformTables,
   teamScripts,
   teamSqlDirectory,
   type InstallConnection
@@ -262,7 +263,7 @@ describe('起点判定（AC#11）', () => {
   it('public 里已有别的对象（不是空库）：停止并报告，不执行平台脚本，访客与登录角色对它没有多出权限（安全评审）', async () => {
     await main.pool.query('CREATE TABLE public.biz_secret (id int PRIMARY KEY, secret text)');
     await main.pool.query('REVOKE ALL ON public.biz_secret FROM PUBLIC, anon, authenticated');
-    // 名字以 rx_ 开头的业务表同样算别的对象：只豁免平台自己的六张系统表（安全评审复核）
+    // 名字以 rx_ 开头的业务表同样算别的对象：只豁免平台自己的系统表（安全评审复核）
     await main.pool.query('CREATE TABLE public.rx_business (id int PRIMARY KEY)');
     try {
       const point = await detectStartPoint(main.pool);
@@ -779,7 +780,7 @@ describe('登记同步的辅助步骤（AC#14）', () => {
 });
 
 describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对抓得到多出来的执行权（AC#9）', () => {
-  it('再走一遍安装步骤（已装好的库走升级：平台增量脚本与同步、工具函数、生产权限同一个事务，再全量产品迁移）与只重跑产品迁移：不报错、结构与数据（含时间戳）都不变', async () => {
+  it('再走一遍安装步骤（已装好的库走升级：平台增量脚本、同步与工具函数、重做日志、生产权限同一个事务，再全量产品迁移）与只重跑产品迁移：不报错、结构与数据（含时间戳）都不变', async () => {
     const before = { structure: await structure(main.pool), data: await dataDigest(main.pool, true) };
     const report = await installOn(main.pool);
     expect(report.mode).toBe('upgrade');
@@ -850,20 +851,18 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
   }, 180_000);
 
   it('让访客、登录账号或专用角色多出一个可执行的平台函数：核对失败并指出函数与角色', async () => {
-    await main.pool.query('GRANT EXECUTE ON FUNCTION public.rx_insert_changes(jsonb) TO anon');
+    await main.pool.query('GRANT EXECUTE ON FUNCTION public.rx_write_changes(jsonb) TO anon');
     await main.pool.query('GRANT EXECUTE ON FUNCTION public.rx_claim_branch(text) TO admin_collaboration');
     const deviations = await verify();
     expect(
-      deviations.find(
-        line => line.startsWith('function rx_insert_changes(') && line.endsWith('gained execute for anon')
-      )
+      deviations.find(line => line.startsWith('function rx_write_changes(') && line.endsWith('gained execute for anon'))
     ).toBeDefined();
     expect(
       deviations.find(
         line => line.startsWith('function rx_claim_branch(') && line.endsWith('gained execute for admin_collaboration')
       )
     ).toBeDefined();
-    await main.pool.query('REVOKE EXECUTE ON FUNCTION public.rx_insert_changes(jsonb) FROM anon');
+    await main.pool.query('REVOKE EXECUTE ON FUNCTION public.rx_write_changes(jsonb) FROM anon');
     await main.pool.query('REVOKE EXECUTE ON FUNCTION public.rx_claim_branch(text) FROM admin_collaboration');
     expect(await verify()).toEqual([]);
   });
@@ -944,6 +943,12 @@ describe('按回滚说明撤销之后重新部署（评审：回滚要连同日�
       synced.map(([, entity]) => entity)
     ]);
     expect(left).toEqual([]);
+    // 平台的表留着，产品挂在上面的触发器一个不留
+    const { rows: triggers } = await main.pool.query(
+      "SELECT tgrelid::regclass::text || '.' || tgname AS name FROM pg_trigger WHERE tgrelid::regclass::text = ANY($1) AND tgname LIKE 'admin\\_%'",
+      [platformTables]
+    );
+    expect(triggers).toEqual([]);
     const report = await installOn(main.pool);
     expect(report.mode).toBe('upgrade');
     expect(await verify()).toEqual([]);

@@ -237,7 +237,7 @@ async function hostGrants(): Promise<string[]> {
     ORDER BY 1`);
   return rows.map(row => row.item);
 }
-/** 访客与登录账号在平台六张系统表上有的权限。 */
+/** 访客与登录账号在平台的系统表上有的权限。 */
 const platformGrants = async (client: pg.PoolClient): Promise<string[]> =>
   (
     await client.query<{ item: string }>(

@@ -1,16 +1,31 @@
-import { junctionEntityId, type SyncRejection, type UUID } from '@aiao/rx';
+import { junctionEntityId, type SyncRejection } from '@aiao/rx';
 import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
-import { distinctUntilChanged, firstValueFrom, map, skip } from 'rxjs';
+import { distinctUntilChanged, map, skip } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { teamAccessScope, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { openStorefrontDevice, type StorefrontDevice } from './storefront-device.testing.js';
+import {
+  asCaller,
+  cartPayload,
+  cartRowId,
+  cartTable,
+  cartWritesOf,
+  logLock,
+  nextLocalId,
+  pinCartWindow,
+  pushCart,
+  queuedBehind,
+  type CartBatch,
+  type CartPayload,
+  type Outcome
+} from './storefront-cart.testing.js';
+import { edit, openStorefrontDevice, quantities, round, type StorefrontDevice } from './storefront-device.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
@@ -24,6 +39,9 @@ import {
  * `AiaoRxAdapterSupabase` 相同），以调用者身份执行，行级安全与触发器照常生效。
  * - 上限的拒绝（AC#7、AC#18）：超出的改动按记录拒绝，同一批其余的改动照常生效；被拒记录的消息原文能被用户端
  *   （`apps/storefront/src/app/model/notices.ts`）认出是哪一种上限。推送写下的删除同样按记录拒绝，不让整批推送失败。
+ * - 写入次数（AC#18）：一次推送里每条记录至少计一次，删的行已经不在（空删除，不写日志、只留回执）的也算，没见过的客户端编号有几个
+ *   就至少计几次；留得下行的推送都计过次数，超过「每分钟上限加行数上限」时整批拒绝。同一个账号的几次推送同时到、又有人直接在表上
+ *   写，也不会互相等死。
  * - 两台设备离线各改同一行（AC#4）：两台设备跑平台真实的日志同步，照用户端一轮的次序先拉取购物车、再推送，数量取编辑时刻靠后的
  *   那一次，与联网的先后无关。
  * - 探不出别人的购物车（AC#17）：按平台关联行的公式与别的公开规则算出的标识，探针与经推送入口改写的结果都与一条不存在的行相同，
@@ -38,40 +56,13 @@ const person = (name: string): Identity => ({
   verified: true
 });
 const products = { lamp: randomUUID(), bulb: randomUUID(), fan: randomUUID() };
-const table = 'storefront_cart_items';
+const table = cartTable;
 
-type Outcome = { rows: Record<string, unknown>[] } | { error: string; detail?: string; code?: string };
-/** 以 PostgREST 的方式扮演登录用户执行一条语句并提交；`pool` 默认是夹具的连接池（AC#14 换成另一条连接）。 */
-async function as(who: Identity, sql: string, values: unknown[] = [], pool = db.pool): Promise<Outcome> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SET LOCAL ROLE authenticated');
-    await client.query(
-      "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
-      [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
-    );
-    try {
-      const result = await client.query(sql, values);
-      await client.query('COMMIT');
-      return { rows: result.rows };
-    } catch (error) {
-      await client.query('ROLLBACK');
-      const failure = error as Error & { detail?: string; code?: string };
-      return { error: failure.message, detail: failure.detail, code: failure.code };
-    }
-  } finally {
-    client.release();
-  }
-}
+/** 以登录账号执行一条语句；`pool` 默认是夹具的连接池（AC#14 换成另一条连接）。 */
+const as = (who: Identity, sql: string, values: unknown[] = [], pool = db.pool) => asCaller(pool, who, sql, values);
 const rows = (outcome: Outcome) => ('rows' in outcome ? outcome.rows : []);
 const keyOf = async (who: Identity) =>
   String(rows(await as(who, 'SELECT public.storefront_cart_key() AS key'))[0]['key']);
-/** 购物车行标识：由账号自己的购物车密钥与商品派生（与用户端的算法相同：SHA-256 的前 16 字节按 UUID 写出）。 */
-const cartRowId = (key: string, productId: string) => {
-  const hex = createHash('sha256').update(`${key}:${productId}`).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-};
 const cartOf = async (who: Identity) =>
   (
     await db.pool.query<{ productId: string; quantity: number }>(
@@ -81,23 +72,9 @@ const cartOf = async (who: Identity) =>
   ).rows;
 const sortedCart = (entries: { productId: string; quantity: number }[]) =>
   [...entries].sort((a, b) => a.productId.localeCompare(b.productId));
-const writesOf = async (who: Identity) =>
-  Number(
-    (await db.pool.query('SELECT writes FROM admin_private.cart_writes WHERE user_id = $1', [who.id])).rows[0]?.[
-      'writes'
-    ] ?? 0
-  );
-/**
- * 把这个账号的写入计数钉在一个时间窗里：窗口起点放在一小时之后，测试期间的每次写入都落在同一个窗里，跨过整分钟也不会重新计数。
- * `writes` 是窗里已经数过的次数。
- */
-const pinWindow = (who: Identity, writes: number) =>
-  db.pool.query(
-    `INSERT INTO admin_private.cart_writes (user_id, window_start, writes)
-     VALUES ($1, pg_catalog.date_trunc('minute', pg_catalog.now()) + interval '1 hour', $2)
-     ON CONFLICT (user_id) DO UPDATE SET window_start = EXCLUDED.window_start, writes = EXCLUDED.writes`,
-    [who.id, writes]
-  );
+const writesOf = (who: Identity) => cartWritesOf(db.pool, who);
+/** 把这个账号的写入计数钉在一个时间窗里，`writes` 是窗里已经数过的次数（{@link pinCartWindow}）。 */
+const pinWindow = (who: Identity, writes: number) => pinCartWindow(db.pool, who, writes);
 /** 时间窗过去：窗口起点退到上一分钟，下一次写入重新计数。 */
 const windowPassed = (who: Identity) =>
   db.pool.query(
@@ -112,82 +89,43 @@ const setLimits = (limits: { rows: number; quantity: number; rate: number }) =>
   ]);
 const defaultLimits = { rows: 50, quantity: 999, rate: 60 };
 
-/** 一台设备推上来的一批改动（与用户端同一种形状）。 */
-interface Batch {
-  inserts?: { id: string; productId: string; quantity: number }[];
-  updates?: { id: string; quantity: number }[];
-  deletes?: string[];
-}
-let localId = 0;
-/**
- * 一批购物车改动在平台推送入口上的参数（`p_upserts`、`p_deletes`、`p_changes`、`p_updates` 的 JSON）：业务写与日志一一配对，
- * 与用户端相同。
- */
-function mutationPayload(who: Identity, batch: Batch, clientId: string): [string, string, string, string] {
-  const change = (entityId: string, type: string, extra: Record<string, unknown>) => ({
-    namespace: 'public',
-    entity: 'CartItem',
-    schema: 'public',
-    table,
-    entityId,
-    type,
-    branchId: 'main',
-    clientId,
-    localId: ++localId,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    ...extra
-  });
-  const at = new Date().toISOString();
-  const inserts = (batch.inserts ?? []).map(item => ({
-    ...item,
-    userId: who.id,
-    createdAt: at,
-    updatedAt: at,
-    createdBy: who.id,
-    updatedBy: who.id
-  }));
-  const updates = (batch.updates ?? []).map(item => ({ ...item, updatedAt: at, updatedBy: who.id }));
-  const deletes = batch.deletes ?? [];
-  const changes = [
-    ...inserts.map(item => change(item.id, 'INSERT', { patch: item, inversePatch: null })),
-    ...updates.map(item => change(item.id, 'UPDATE', { patch: item, inversePatch: { quantity: 1 } })),
-    // 删除的前快照带分区列：行已经不在服务端时（空删除），平台按它给日志定分区
-    ...deletes.map(id =>
-      change(id, 'DELETE', {
-        patch: null,
-        inversePatch: { userId: who.id, quantity: 1, rx_bucket: `user:${who.id}` }
-      })
-    )
-  ];
-  return [
-    JSON.stringify(inserts.length ? [{ schema: 'public', table, data: inserts }] : []),
-    JSON.stringify(deletes.length ? [{ schema: 'public', table, ids: deletes }] : []),
-    JSON.stringify(changes),
-    JSON.stringify(updates.length ? [{ schema: 'public', table, data: updates }] : [])
-  ];
-}
-/** 经平台的推送入口推一批购物车改动：`p_skip_sync = true`、`p_receipts = true`，与用户端相同。 */
-async function push(who: Identity, batch: Batch, pool = db.pool, clientId = `cart-spec-${who.id.slice(0, 8)}`) {
-  const outcome = await as(
-    who,
-    'SELECT public.rx_mutations($1::jsonb, $2::jsonb, $3::jsonb, true, $4::jsonb, true) AS r',
-    mutationPayload(who, batch, clientId),
-    pool
+/** 一条源变更：设备上的编号、改动时刻、客户端标识与内容。 */
+type SourceChange = Record<string, unknown>;
+/** 原样推一份载荷：重发，或把源变更改成别的样子再推。 */
+const pushPayload = (who: Identity, payload: CartPayload, pool = db.pool) => pushCart(pool, who, payload);
+/** 经平台的推送入口推一批购物车改动。 */
+const push = (who: Identity, batch: CartBatch, pool = db.pool, clientId = `cart-spec-${who.id.slice(0, 8)}`) =>
+  pushPayload(who, cartPayload(who, batch, clientId), pool);
+/** 同一份业务写，源变更换成 `edit` 给出的那几条。 */
+const withSources = (
+  [upserts, deletes, changes, updates]: CartPayload,
+  edit: (changes: SourceChange[]) => SourceChange[]
+): CartPayload => [upserts, deletes, JSON.stringify(edit(JSON.parse(changes))), updates];
+
+/** 平台自己的每张表（日志、变更历史、收集表、回执、客户端编号……）现在各有几行。 */
+async function platformRows(): Promise<Map<string, number>> {
+  const tables = await db.pool.query<{ name: string }>(
+    `SELECT relname AS name FROM pg_catalog.pg_class
+     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname LIKE 'rx\\_%'`
   );
-  if ('error' in outcome) return outcome;
-  const result = outcome.rows[0]['r'] as { entity_results: Record<string, unknown>[] };
+  const counts = tables.rows.map(({ name }) => `SELECT '${name}' AS name, count(*)::int AS rows FROM public."${name}"`);
+  const { rows } = await db.pool.query<{ name: string; rows: number }>(counts.join(' UNION ALL '));
+  return new Map(rows.map(row => [row.name, row.rows]));
+}
+/** 一次推送的结果、它在平台的表里各留下几行（没多出来的表不列），以及给这个账号计了几次写入。 */
+async function traceOf<T>(who: Identity, work: () => Promise<T>) {
+  const [before, writes] = [await platformRows(), await writesOf(who)];
+  const outcome = await work();
+  const grown = [...(await platformRows())].map(([name, rows]) => [name, rows - (before.get(name) ?? 0)] as const);
   return {
-    receipts: Object.fromEntries(
-      result.entity_results.map(receipt => [
-        String(receipt['entityId']),
-        receipt['status'] === 'applied' ?
-          'applied'
-        : { code: receipt['code'], reason: receipt['reason'], message: receipt['message'] }
-      ])
-    )
+    outcome,
+    left: Object.fromEntries(grown.filter(([, rows]) => rows !== 0)),
+    counted: (await writesOf(who)) - writes
   };
 }
+
+/** 什么都没留下、也没计次数。与 {@link traceOf} 的后两项用 `toEqual` 比：放进 `toMatchObject` 的空对象什么都对得上。 */
+const nothingLeft = { left: {}, counted: 0 };
 
 /** 用户端认上限的正则（`notices.ts` 的 cartLimits）：从源码里读出来，迁移改了消息原文这里就对不上。 */
 async function storefrontLimitPatterns(): Promise<Map<string, RegExp>> {
@@ -206,33 +144,6 @@ const recognised = (patterns: Map<string, RegExp>, message: string) => {
   }
   return null;
 };
-
-/** 一台设备本机的购物车：商品 → 数量。 */
-const quantities = async ({ rx, CartItem }: StorefrontDevice) =>
-  Object.fromEntries(
-    (
-      await firstValueFrom(
-        rx.entityManager.getRepository(CartItem).findAll({ where: { combinator: 'and', rules: [] } })
-      )
-    ).map(row => [row.productId, row.quantity])
-  );
-/** 在一台设备上改一行的数量（没有就加入），与用户端的加入与改数量相同：按行标识找到那一行，改了再保存。 */
-async function edit(
-  { rx, CartItem }: StorefrontDevice,
-  who: Identity,
-  id: string,
-  productId: string,
-  quantity: number
-) {
-  const existing = await firstValueFrom(
-    rx.entityManager
-      .getRepository(CartItem)
-      .findOne({ where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id as UUID }] } })
-  );
-  const row = existing ?? rx.entityManager.instantiate(CartItem, { id: id as UUID, userId: who.id, productId });
-  row.quantity = quantity;
-  await row.save();
-}
 
 /** 一台设备的同步状态里先后上报的被拒清单（开始订阅之前的那一份不算），直到 `stop()`。 */
 function watchRejections({ rx }: StorefrontDevice): { readonly reported: SyncRejection[][]; stop(): void } {
@@ -414,28 +325,408 @@ describe('经平台的推送入口写购物车：上限按记录拒绝（AC#7、
     }
   });
 
-  it('推送删除一条已经不在的行（空删除）：照常回执生效并计入写入次数；超出「每分钟上限加行数上限」的整批推送被拒（只有滥用走得到）', async () => {
+  it('推送删除一条已经不在的行（空删除）：照常回执生效、计入写入次数，不写日志；超出「每分钟上限加行数上限」的整批推送被拒，什么都不留下', async () => {
     const shopper = person('cart-empty-delete');
     await registerUsers(db, [shopper]);
     await setLimits({ rows: 2, quantity: 999, rate: 3 });
     try {
       await pinWindow(shopper, 3);
       const gone = [randomUUID(), randomUUID(), randomUUID()];
-      expect(await push(shopper, { deletes: [gone[0], gone[1]] })).toEqual({
-        receipts: { [gone[0]]: 'applied', [gone[1]]: 'applied' }
+      const [first, second, third] = gone;
+      expect(await traceOf(shopper, () => push(shopper, { deletes: [first, second] }))).toEqual({
+        outcome: { receipts: { [first]: 'applied', [second]: 'applied' } },
+        left: { rx_push_client: 1, rx_push_receipt: 2 },
+        counted: 2
       });
       expect(await writesOf(shopper)).toBe(5);
-      const abuse = await push(shopper, { deletes: [gone[2]] });
-      expect(abuse).toMatchObject({ code: '42501', detail: 'cart-rate' });
-      expect(await writesOf(shopper)).toBe(5);
-      const { rows: logged } = await db.pool.query(
-        'SELECT "entityId" FROM public.rx_change WHERE entity = $1 AND bucket = $2 ORDER BY id',
-        ['CartItem', `user:${shopper.id}`]
+      const { outcome, ...kept } = await traceOf(shopper, () => push(shopper, { deletes: [third] }));
+      expect(outcome).toMatchObject({ code: '42501', detail: 'cart-rate' });
+      expect(kept).toEqual(nothingLeft);
+      const { rows: receipts } = await db.pool.query(
+        'SELECT "entityId", type FROM public.rx_push_receipt WHERE "ownerId" = $1 ORDER BY "localId"',
+        [shopper.id]
       );
-      expect(logged.map(row => row['entityId'])).toEqual([gone[0], gone[1]]);
+      expect(receipts).toEqual([first, second].map(entityId => ({ entityId, type: 'DELETE' })));
     } finally {
       await setLimits(defaultLimits);
     }
+  });
+
+  it('一批里真的删掉几行、又删几条已经不在的行：每条记录各计一次；越过每分钟上限的那一行按记录拒绝，已经不在的照常回执', async () => {
+    const shopper = person('cart-mixed-deletes');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const [lamp, bulb, fan] = [products.lamp, products.bulb, products.fan].map(product => cartRowId(key, product));
+    await push(shopper, {
+      inserts: Object.values(products).map(productId => ({ id: cartRowId(key, productId), productId, quantity: 1 }))
+    });
+    const gone = [randomUUID(), randomUUID(), randomUUID()];
+    await setLimits({ rows: 10, quantity: 999, rate: 2 });
+    try {
+      await pinWindow(shopper, 0);
+      // 标识写成大写也是同一条记录
+      const mixed = await traceOf(shopper, () => push(shopper, { deletes: [lamp.toUpperCase(), gone[0], gone[1]] }));
+      expect(mixed).toEqual({
+        outcome: { receipts: { [lamp.toUpperCase()]: 'applied', [gone[0]]: 'applied', [gone[1]]: 'applied' } },
+        left: { rx_change: 1, rx_change_history: 1, rx_push_receipt: 3 },
+        counted: 3
+      });
+      await pinWindow(shopper, 1);
+      const limited = await push(shopper, { deletes: [bulb, gone[2], fan] });
+      const denied = { code: '42501', reason: 'denied', message: 'cart writes are limited to 2 per minute' };
+      expect(limited).toEqual({ receipts: { [bulb]: 'applied', [gone[2]]: 'applied', [fan]: denied } });
+      expect(await writesOf(shopper)).toBe(3);
+      expect(await cartOf(shopper)).toEqual([{ productId: products.fan, quantity: 1 }]);
+    } finally {
+      await setLimits(defaultLimits);
+    }
+  });
+
+  describe('留得下行的推送都计入写入次数', () => {
+    /** 一个账号、它的一台设备，与「一条记录删过一次、行已经不在」的那份载荷：下面几种推送从这里变出来。 */
+    async function deletedOnce(name: string) {
+      const shopper = person(name);
+      await registerUsers(db, [shopper]);
+      const device = `${name}-${shopper.id.slice(0, 8)}`;
+      await pinWindow(shopper, 0);
+      const gone = randomUUID();
+      const sent = cartPayload(shopper, { deletes: [gone] }, device);
+      const applied = { receipts: { [gone]: 'applied' } };
+      expect(await pushPayload(shopper, sent)).toEqual(applied);
+      return { shopper, device, gone, sent, applied };
+    }
+    /** 源变更补一条同一条记录更早的修改，设备上的编号是新的。 */
+    const withEarlierUpdate = (sent: CartPayload) =>
+      withSources(sent, ([deleted]) => [
+        { ...deleted, type: 'UPDATE', localId: nextLocalId(), patch: { quantity: 2 }, inversePatch: { quantity: 1 } },
+        deleted
+      ]);
+    /** 每一种没有改到行、却留下回执或客户端编号的推送。 */
+    const withoutRows: { title: string; left: Record<string, number>; payload: (given: Given) => CartPayload }[] = [
+      {
+        title: '删一条已经不在的行',
+        left: { rx_push_receipt: 1 },
+        payload: ({ shopper, device }) => cartPayload(shopper, { deletes: [randomUUID()] }, device)
+      },
+      {
+        title: '同一条记录离线删了、加了、又删了，行已经不在：三条源变更各一行回执，计一次',
+        left: { rx_push_receipt: 3 },
+        payload: ({ shopper, device }) =>
+          withSources(cartPayload(shopper, { deletes: [randomUUID()] }, device), ([deleted]) => [
+            { ...deleted, localId: nextLocalId() },
+            { ...deleted, type: 'INSERT', localId: nextLocalId(), patch: { quantity: 1 }, inversePatch: null },
+            { ...deleted, localId: nextLocalId() }
+          ])
+      },
+      {
+        title: '重发收过的删除，前面多出一条没收过的修改',
+        left: { rx_push_receipt: 1 },
+        payload: ({ sent }) => withEarlierUpdate(sent)
+      },
+      {
+        title: '重发收过的删除，换了一个客户端编号',
+        left: { rx_push_client: 1 },
+        payload: ({ sent }) => withSources(sent, ([deleted]) => [{ ...deleted, clientId: `again-${randomUUID()}` }])
+      },
+      {
+        title: '新的客户端编号删一条已经不在的行，源变更不带设备上的编号',
+        left: { rx_push_client: 1 },
+        payload: ({ shopper }) =>
+          withSources(cartPayload(shopper, { deletes: [randomUUID()] }, `bare-${randomUUID()}`), ([deleted]) => [
+            { ...deleted, localId: null }
+          ])
+      },
+      {
+        title: '新的客户端编号删一条已经不在的行，源变更不带编辑时间',
+        left: { rx_push_client: 1, rx_push_receipt: 1 },
+        payload: ({ shopper }) =>
+          withSources(cartPayload(shopper, { deletes: [randomUUID()] }, `undated-${randomUUID()}`), ([deleted]) => [
+            { ...deleted, createdAt: null }
+          ])
+      }
+    ];
+    type Given = Awaited<ReturnType<typeof deletedOnce>>;
+
+    it.each(withoutRows)('$title：计一次；到了上限整批拒绝，什么都不留下', async ({ left, payload }) => {
+      const given = await deletedOnce('cart-no-row');
+      const { shopper } = given;
+      const accepted = await traceOf(shopper, () => pushPayload(shopper, payload(given)));
+      expect(accepted).toEqual({ outcome: { receipts: expect.any(Object) }, left, counted: 1 });
+      await pinWindow(shopper, defaultLimits.rate + defaultLimits.rows);
+      const { outcome, ...kept } = await traceOf(shopper, () => pushPayload(shopper, payload(given)));
+      expect(outcome).toMatchObject({ code: '42501', detail: 'cart-rate' });
+      expect(kept).toEqual(nothingLeft);
+    });
+
+    it('改到行的推送按记录计一次，同一条记录离线改了几次就留几行回执', async () => {
+      const { shopper, device } = await deletedOnce('cart-with-row');
+      const id = cartRowId(await keyOf(shopper), products.lamp);
+      const applied = { receipts: { [id]: 'applied' } };
+      const add = cartPayload(shopper, { inserts: [{ id, productId: products.lamp, quantity: 1 }] }, device);
+      expect(await traceOf(shopper, () => pushPayload(shopper, add))).toEqual({
+        outcome: applied,
+        left: { rx_change: 1, rx_change_history: 1, rx_push_receipt: 1 },
+        counted: 1
+      });
+      const edits = withSources(cartPayload(shopper, { updates: [{ id, quantity: 4 }] }, device), ([edited]) =>
+        [2, 3, 4].map(quantity => ({ ...edited, localId: nextLocalId(), patch: { quantity } }))
+      );
+      expect(await traceOf(shopper, () => pushPayload(shopper, edits))).toEqual({
+        outcome: applied,
+        left: { rx_change: 1, rx_change_history: 1, rx_push_receipt: 3 },
+        counted: 1
+      });
+      expect(await traceOf(shopper, () => push(shopper, { deletes: [id] }, db.pool, device))).toEqual({
+        outcome: applied,
+        left: { rx_change: 1, rx_change_history: 1, rx_push_receipt: 1 },
+        counted: 1
+      });
+    });
+
+    it('一次推送带着几个没见过的客户端编号：每个编号至少计一次，与记录取多的一边；越过上限整批拒绝，什么都不留下', async () => {
+      const { shopper, device } = await deletedOnce('cart-many-clients');
+      const id = cartRowId(await keyOf(shopper), products.lamp);
+      await push(shopper, { inserts: [{ id, productId: products.lamp, quantity: 1 }] }, db.pool, device);
+      /** 每条源变更写成 `copies` 条，各用一个没见过的客户端编号，不带设备上的编号（没有回执）。 */
+      const newClients = (batch: CartBatch, copies: number) =>
+        withSources(cartPayload(shopper, batch, device), changes =>
+          changes.flatMap(change =>
+            Array.from({ length: copies }, () => ({ ...change, localId: null, clientId: `new-${randomUUID()}` }))
+          )
+        );
+      const gone = (count: number) => Array.from({ length: count }, () => randomUUID());
+      const logged = { rx_change: 1, rx_change_history: 1 };
+      const pushes: [string, CartPayload, Record<string, number>, number][] = [
+        ['删五条已经不在的行，各用一个编号', newClients({ deletes: gone(5) }, 1), { rx_push_client: 5 }, 5],
+        ['删一条已经不在的行，五个编号', newClients({ deletes: gone(1) }, 5), { rx_push_client: 5 }, 5],
+        ['改到一行，五个编号', newClients({ updates: [{ id, quantity: 2 }] }, 5), { ...logged, rx_push_client: 5 }, 5],
+        [
+          '改到一行、又删三条已经不在的行，一个编号',
+          cartPayload(shopper, { updates: [{ id, quantity: 3 }], deletes: gone(3) }, `new-${randomUUID()}`),
+          { ...logged, rx_push_client: 1, rx_push_receipt: 4 },
+          4
+        ]
+      ];
+      for (const [title, payload, left, counted] of pushes) {
+        const { outcome, ...kept } = await traceOf(shopper, () => pushPayload(shopper, payload));
+        expect(outcome, title).toHaveProperty('receipts');
+        expect(kept, title).toEqual({ left, counted });
+      }
+      const limit = defaultLimits.rate + defaultLimits.rows;
+      const over: [string, number, CartPayload][] = [
+        ['窗里还剩四次，五个编号', limit - 4, newClients({ deletes: gone(1) }, 5)],
+        ['一次就比上限多一个编号', 0, newClients({ updates: [{ id, quantity: 4 }] }, limit + 1)]
+      ];
+      for (const [title, writes, payload] of over) {
+        await pinWindow(shopper, writes);
+        const { outcome, ...kept } = await traceOf(shopper, () => pushPayload(shopper, payload));
+        expect(outcome, title).toMatchObject({ code: '42501', detail: 'cart-rate' });
+        expect(kept, title).toEqual(nothingLeft);
+      }
+      expect(await cartOf(shopper)).toEqual([{ productId: products.lamp, quantity: 3 }]);
+    });
+
+    it('不计次数的推送什么都不留下：原样重发、全部被拒、写别的表、非主干分支、认不出类型的、空的一批、认不出是哪一次的空删除、直接写', async () => {
+      const { shopper, device, gone, sent, applied } = await deletedOnce('cart-nothing-left');
+      const other = person('cart-nothing-left-other');
+      await registerUsers(db, [other]);
+      const theirs = cartRowId(await keyOf(other), products.lamp);
+      await push(other, { inserts: [{ id: theirs, productId: products.lamp, quantity: 1 }] });
+      const fresh = (batch: CartBatch) => cartPayload(shopper, batch, `fresh-${randomUUID()}`);
+      const order = randomUUID();
+      const elsewhere = JSON.parse(JSON.stringify(fresh({ deletes: [order] })).replaceAll(table, 'admin_orders'));
+      const draft = withSources(sent, ([deleted]) => [{ ...deleted, localId: nextLocalId(), branchId: 'draft' }])[2];
+      const undated = withSources(cartPayload(shopper, { deletes: [gone] }, device), ([deleted]) => [
+        { ...deleted, createdAt: null }
+      ]);
+      expect(await pushPayload(shopper, undated)).toEqual(applied);
+      const nothing: [string, CartPayload, object][] = [
+        ['原样重发', sent, applied],
+        ['原样重发，两次都不带编辑时间', undated, applied],
+        [
+          '改一条已经不在的行',
+          fresh({ updates: [{ id: gone, quantity: 2 }] }),
+          { receipts: { [gone]: { code: 'RX001' } } }
+        ],
+        ['删别人的行', fresh({ deletes: [theirs] }), { receipts: { [theirs]: { code: '42501' } } }],
+        [
+          '写别的表',
+          withSources(elsewhere, ([deleted]) => [{ ...deleted, entity: 'AdminOrder' }]),
+          { receipts: { [order]: { code: '42501' } } }
+        ],
+        ['非主干分支', ['[]', '[]', draft, '[]'], { code: '42501' }],
+        [
+          '源变更的类型认不出',
+          withSources(fresh({ deletes: [gone] }), ([deleted]) => [
+            { ...deleted, type: 'TOUCH', localId: nextLocalId() },
+            deleted
+          ]),
+          { code: 'RX002' }
+        ],
+        ['空的一批', ['[]', '[]', '[]', '[]'], { receipts: {} }],
+        [
+          '不带任何编号的空删除',
+          withSources(fresh({ deletes: [gone] }), ([deleted]) => [{ ...deleted, localId: null, clientId: null }]),
+          applied
+        ],
+        [
+          '不带编辑时间、也不带客户端编号的空删除',
+          withSources(undated, ([deleted]) => [{ ...deleted, localId: nextLocalId(), clientId: null }]),
+          applied
+        ]
+      ];
+      for (const [title, payload, expected] of nothing) {
+        const { outcome, ...kept } = await traceOf(shopper, () => pushPayload(shopper, payload));
+        expect(outcome, title).toMatchObject(expected);
+        expect(kept, title).toEqual(nothingLeft);
+      }
+      // 直接写（p_skip_sync = false）没有收尾，也不收源变更，哪个分支的都一样
+      const direct = (changes: string) => () =>
+        as(shopper, "SELECT public.rx_mutations('[]', $1::jsonb, $2::jsonb, false, '[]', true) AS r", [
+          sent[1],
+          changes
+        ]);
+      const written = { rows: [{ r: { entity_results: [{ entityId: gone, status: 'applied' }] } }] };
+      for (const [changes, expected] of [
+        ['[]', written],
+        [draft, { code: 'RX002' }]
+      ] as const) {
+        const { outcome, ...kept } = await traceOf(shopper, direct(changes));
+        expect(outcome).toMatchObject(expected);
+        expect(kept).toEqual(nothingLeft);
+      }
+    });
+
+    it('没有登录账号的推送留不下行：回执与客户端编号都不收，整批被拒', async () => {
+      const { shopper } = await deletedOnce('cart-no-account');
+      const payload = cartPayload(shopper, { deletes: [randomUUID()] }, `service-${randomUUID()}`);
+      const service = async () => {
+        const client = await db.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT set_config(\'request.jwt.claims\', \'{"role": "service_role"}\', true)');
+          await client.query(
+            'SELECT public.rx_mutations($1::jsonb, $2::jsonb, $3::jsonb, true, $4::jsonb, true)',
+            payload
+          );
+          await client.query('COMMIT');
+          return 'pushed';
+        } catch (error) {
+          await client.query('ROLLBACK');
+          return (error as { code?: string }).code;
+        } finally {
+          client.release();
+        }
+      };
+      expect(await traceOf(shopper, service)).toEqual({ outcome: '42501', ...nothingLeft });
+    });
+  });
+
+  describe('同一个账号的两次推送同时到：先拿到购物车锁的先写，另一次排在后面，两次都写成', () => {
+    /** 一个账号的购物车锁：推送写第一行、记客户端编号之前都先拿它。 */
+    const cartLock = (who: Identity) => `pg_catalog.hashtextextended('admin-cart:${who.id}', 0)`;
+
+    it('一次改数量排在平台的日志锁后面，一次只删已经不在的行排在它后面', async () => {
+      const shopper = person('cart-lock-append');
+      await registerUsers(db, [shopper]);
+      const id = cartRowId(await keyOf(shopper), products.lamp);
+      await push(shopper, { inserts: [{ id, productId: products.lamp, quantity: 1 }] });
+      const gone = randomUUID();
+      const outcomes = await queuedBehind(db.pool, logLock, [
+        () => push(shopper, { updates: [{ id, quantity: 2 }] }),
+        () => push(shopper, { deletes: [gone] })
+      ]);
+      expect(outcomes).toEqual([{ receipts: { [id]: 'applied' } }, { receipts: { [gone]: 'applied' } }]);
+      expect(await cartOf(shopper)).toEqual([{ productId: products.lamp, quantity: 2 }]);
+    });
+
+    it('一次先加一件再改另一件、一次只改那另一件，都排在购物车锁后面', async () => {
+      const shopper = person('cart-lock-rows');
+      await registerUsers(db, [shopper]);
+      const key = await keyOf(shopper);
+      const [lamp, bulb] = [products.lamp, products.bulb].map(product => cartRowId(key, product));
+      await push(shopper, { inserts: [{ id: lamp, productId: products.lamp, quantity: 1 }] });
+      const outcomes = await queuedBehind(db.pool, cartLock(shopper), [
+        () =>
+          push(shopper, {
+            inserts: [{ id: bulb, productId: products.bulb, quantity: 1 }],
+            updates: [{ id: lamp, quantity: 2 }]
+          }),
+        () => push(shopper, { updates: [{ id: lamp, quantity: 3 }] })
+      ]);
+      expect(outcomes).toEqual([
+        { receipts: { [bulb]: 'applied', [lamp]: 'applied' } },
+        { receipts: { [lamp]: 'applied' } }
+      ]);
+      expect(await cartOf(shopper)).toEqual(
+        sortedCart([
+          { productId: products.lamp, quantity: 3 },
+          { productId: products.bulb, quantity: 1 }
+        ])
+      );
+    });
+
+    it('一次改数量、一次重发收过的改动，带着同一个没见过的客户端编号，都排在购物车锁后面', async () => {
+      const shopper = person('cart-lock-client');
+      await registerUsers(db, [shopper]);
+      const id = cartRowId(await keyOf(shopper), products.lamp);
+      const applied = { receipts: { [id]: 'applied' } };
+      const added = cartPayload(shopper, { inserts: [{ id, productId: products.lamp, quantity: 1 }] }, 'first-device');
+      expect(await pushPayload(shopper, added)).toEqual(applied);
+      const device = `second-${randomUUID()}`;
+      const outcomes = await queuedBehind(db.pool, cartLock(shopper), [
+        () => push(shopper, { updates: [{ id, quantity: 2 }] }, db.pool, device),
+        () =>
+          pushPayload(
+            shopper,
+            withSources(added, ([change]) => [{ ...change, clientId: device }])
+          )
+      ]);
+      expect(outcomes).toEqual([applied, applied]);
+      expect(await cartOf(shopper)).toEqual([{ productId: products.lamp, quantity: 2 }]);
+    });
+
+    it('一次推送改数量、一次直接在表上改同一行，都排在购物车锁后面', async () => {
+      const shopper = person('cart-lock-table');
+      await registerUsers(db, [shopper]);
+      const id = cartRowId(await keyOf(shopper), products.lamp);
+      await push(shopper, { inserts: [{ id, productId: products.lamp, quantity: 1 }] });
+      const outcomes = await queuedBehind<unknown>(db.pool, cartLock(shopper), [
+        () => push(shopper, { updates: [{ id, quantity: 2 }] }),
+        () => as(shopper, 'UPDATE public.storefront_cart_items SET quantity = 3 WHERE id = $1 RETURNING quantity', [id])
+      ]);
+      expect(outcomes).toEqual([{ receipts: { [id]: 'applied' } }, { rows: [{ quantity: 3 }] }]);
+      expect(await cartOf(shopper)).toEqual([{ productId: products.lamp, quantity: 3 }]);
+    });
+  });
+
+  it('别的事务占着平台的日志锁时，一行都没改到的推送不用等：删已经不在的行、原样重发、每条都被拒，当场答复', async () => {
+    const shopper = person('cart-idle-push');
+    await registerUsers(db, [shopper]);
+    const id = cartRowId(await keyOf(shopper), products.lamp);
+    const [gone, missing] = [randomUUID(), randomUUID()];
+    const sent = cartPayload(shopper, { inserts: [{ id, productId: products.lamp, quantity: 1 }] }, 'idle-device');
+    const applied = { receipts: { [id]: 'applied' } };
+    expect(await pushPayload(shopper, sent)).toEqual(applied);
+    // 等锁超过一秒就报错（55P03），不会一直等下去
+    const impatient = new pg.Pool({ ...db.connection, user: 'postgres', max: 1, lock_timeout: 1000 });
+    const holder = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT pg_catalog.pg_advisory_xact_lock(${logLock})`);
+      expect(await push(shopper, { deletes: [gone] }, impatient)).toEqual({ receipts: { [gone]: 'applied' } });
+      expect(await pushPayload(shopper, sent, impatient)).toEqual(applied);
+      expect(await push(shopper, { updates: [{ id: missing, quantity: 2 }] }, impatient)).toMatchObject({
+        receipts: { [missing]: { code: 'RX001' } }
+      });
+      // 改到行的那一次要写日志，得等
+      expect(await push(shopper, { updates: [{ id, quantity: 2 }] }, impatient)).toMatchObject({ code: '55P03' });
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+      await impatient.end();
+    }
+    expect(await cartOf(shopper)).toEqual([{ productId: products.lamp, quantity: 1 }]);
   });
 });
 
@@ -452,14 +743,6 @@ describe('同一个账号的两台设备离线各自改同一行，先后联网�
     for (const device of devices.splice(0)) await device.rx.destroy();
   });
 
-  /** 用户端一轮里的同步：连上远端，先拉取购物车、再推送购物车，最后拉取个人分区；每一步都不该有失败或被拒。 */
-  async function round(device: StorefrontDevice): Promise<void> {
-    const { syncManager } = device.rx;
-    await device.rx.connect('supabase');
-    expect((await syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
-    expect(await syncManager.pushRepository('public', 'CartItem')).toMatchObject({ rejected: 0, failures: [] });
-    expect((await syncManager.pull({ fetchAll: true })).failures).toEqual([]);
-  }
   /** 等时钟走过当前这一毫秒：之后的编辑时刻一定晚于之前的。 */
   async function nextMillisecond(): Promise<void> {
     const now = Date.now();
@@ -895,18 +1178,20 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
       const key = await keyOf(shopper);
       const [lamp, bulb] = [products.lamp, products.bulb].map(productId => cartRowId(key, productId));
       const bucket = `user:${shopper.id}`;
-      await push(shopper, { inserts: [{ id: lamp, productId: products.lamp, quantity: 1 }] }, db.pool, 'this-device');
+      // 客户端编号按账号分开记：每个账号用自己的两台设备，日志里才写得出是哪一台
+      const [thisDevice, otherDevice] = ['this', 'other'].map(name => `${name}-device-${shopper.id.slice(0, 8)}`);
+      await push(shopper, { inserts: [{ id: lamp, productId: products.lamp, quantity: 1 }] }, db.pool, thisDevice);
       const point = await as(
         shopper,
         "SELECT public.rx_bucket_snapshot_point('public', 'CartItem', $1, ARRAY['main']) AS point",
         [bucket]
       );
       const cursor = Number(rows(point)[0]['point']);
-      await push(shopper, { inserts: [{ id: bulb, productId: products.bulb, quantity: 1 }] }, db.pool, 'other-device');
-      const [upserts, deletes, changes, updates] = mutationPayload(
+      await push(shopper, { inserts: [{ id: bulb, productId: products.bulb, quantity: 1 }] }, db.pool, otherDevice);
+      const [upserts, deletes, changes, updates] = cartPayload(
         shopper,
         { updates: [{ id: lamp, quantity: 4 }] },
-        'this-device'
+        thisDevice
       );
 
       const outcome = await as(
@@ -938,9 +1223,7 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
       if (conditional) {
         expect(response).toMatchObject({ conflict: true });
         expect(response.mutations).toBeUndefined();
-        expect(page.rows.map(row => [row.entityId, row.clientId, row.type])).toEqual([
-          [bulb, 'other-device', 'INSERT']
-        ]);
+        expect(page.rows.map(row => [row.entityId, row.clientId, row.type])).toEqual([[bulb, otherDevice, 'INSERT']]);
         expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual({
           [products.lamp]: 1,
           [products.bulb]: 1
@@ -949,8 +1232,8 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
         expect(response.conflict).toBeUndefined();
         expect(response.mutations?.entity_results).toMatchObject([{ entityId: lamp, status: 'applied' }]);
         expect(page.rows.map(row => [row.entityId, row.clientId, row.type])).toEqual([
-          [bulb, 'other-device', 'INSERT'],
-          [lamp, 'this-device', 'UPDATE']
+          [bulb, otherDevice, 'INSERT'],
+          [lamp, thisDevice, 'UPDATE']
         ]);
         expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual({
           [products.lamp]: 4,
@@ -983,7 +1266,7 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
         bucket,
         cursor
       }));
-      const [upserts, deletes, changes, updates] = mutationPayload(
+      const [upserts, deletes, changes, updates] = cartPayload(
         shopper,
         { updates: [{ id: lamp, quantity: 9 }] },
         'guard-device'

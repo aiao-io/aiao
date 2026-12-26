@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { platformScripts } from '../src/server/platform-sql.js';
 
 /**
  * `test` 目标开了 Nx 缓存：用例读取的、协作包之外的文件必须列进它的 `inputs`。不列，改这些文件既不改变任务哈希、也不让本项目进
@@ -45,6 +46,12 @@ const crossProjectReads: [string, string[]][] = [
     [`${product}/scripts/dev/**/*`, `${product}/deploy/scripts/lib/paths.mjs`]
   ],
   ['数据模式清单与指纹表（schema 用例读取）', [`${product}/schema/**/*`]],
+  [
+    '平台 SQL（install.spec 照安装清单读首次安装与升级用到的每一份，核对登记的平台表与认版本的记号）',
+    [...new Set([...platformScripts.first, ...platformScripts.upgrade])].map(
+      script => `{workspaceRoot}/docker/sql/${script}`
+    )
+  ],
   [
     '产品脚本与部署脚本（install-entries 扫描绕过安装清单的入口，ADMIN-US-281 AC#13）',
     [`${product}/scripts/**/*`, `${product}/deploy/scripts/**/*`]

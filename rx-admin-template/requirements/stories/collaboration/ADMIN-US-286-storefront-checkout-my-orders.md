@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-011
 created: 2026-12-12
-updated: 2026-12-13
+updated: 2026-12-26
 tags: [admin, storefront, orders, checkout, projection, permission, e2e]
 dependsOn: [ADMIN-US-285, ADMIN-US-287, ADMIN-US-282]
 capabilities: [rx:US-033, rx:US-035, rx:US-218]
@@ -132,7 +132,7 @@ capabilities: [rx:US-033, rx:US-035, rx:US-218]
   - AC#22：单元同 AC#21 那一条与 `orders-view.spec.ts` 的「排着取消的订单标为取消待提交，不能再取消；被拒的操作不叠加」；e2e `checkout.spec.ts` 的「离线取消一张订单期间编辑者已把它确认：联网后取消被拒、写明订单已在处理，「我的订单」里它显示已确认（AC#22）」（`storefront`、`storefront-en`）。用例断网之前等订单副本拉回来、显示待处理且取消入口可点：回执刚到时这张订单显示为待提交（带着订单号、不能取消）。
 - AC#18（✅，`fullflow-react`、`fullflow-angular`、`fullflow-vue` 三片与 `gate` 任务的三端比对在 run 49127494951 里通过）：`storefront-admin.spec.ts` 的九步，管理端每一端配同一个用户端各跑一遍；`packages/rx-collaboration/scripts/framework-parity.mjs` 新增全流程一组，逐步比对三端，某一端少一步、跳过一步或结果不同都算失败（[`framework-parity.spec.ts`](../../../../packages/rx-collaboration/tests/framework-parity.spec.ts) 的分组「全流程一组（ADMIN-US-286 AC#18：管理端三端各配同一个用户端）」）；CI 里一端一片。运行假设由这三片核实：一次完整的分支、推送、合并（约 60～90 秒）期间暂停用户端的自动同步、页面照常可用；可见范围下拉里内部一项名为 `internal`；按导航链接找得到商品页；登录之前点的加入在登录之后保留。
 - AC#19（✅，标签已齐，`storefront`、`storefront-en` 在 run 49127494951 里通过）：`checkout.spec.ts` 里 AC#1、AC#3～AC#6、AC#10、AC#11、AC#14、AC#15、AC#20～AC#23 的用例都带 `@bilingual`，中英文各跑一遍（AC#4 的那一条按文案断言的只有订单号，其余按 testid 定位）。无障碍检查（`expectAccessible`）覆盖结算确认框、「我的订单」、被拒的提示（价格已变、订单已在处理）与取消确认框，退出确认框在 [ADMIN-US-285](ADMIN-US-285-storefront-login-cart.md) 的用例里。单元 [`messages.spec.ts`](../../../apps/storefront/src/app/i18n/messages.spec.ts) 的「两种语言逐键对齐，没有空词条」「两种语言都能格式化每个词条（ICU 语法正确），英文里没有中文」，[`app.spec.ts`](../../../apps/storefront/src/app/app.spec.ts) 的「列出提示（可以关掉），关掉交给页面模型」（提示与容器是 `div`，`role="alert"` 不放在列表项上，axe `aria-allowed-role`），[`text-contrast.spec.ts`](../../../apps/storefront/src/app/text-contrast.spec.ts) 的「页面模板里有文字的元素都不用 text-warning / text-info / text-success / text-error，语气色只给装饰图标」。全流程只有中文、不做无障碍检查。
-- 独立安全评审：仓库根 `requirements/reviews/admin-collaboration/` 下与本故事相关的两条，`RV-01a26df654947f…`（结算的上限先查后写，并发能一起越过）与 `RV-01a26df65509…`（订单副本与它的变更历史把处理订单的成员标识交给下单的用户），都已复核，状态 Resolved；回归是「同一个账号并发结算：待处理的订单数上限不会被一起越过」「成员处理之后，订单副本的写入人仍是下单的用户；订单副本的变更历史对用户不开放，看不到处理订单的成员」「日志只在主干上：往非主干分支写日志被拒（任何账号都不能借推送入口往 public 分区追加日志）」。之后的分支复审又发现几处，已在本分支修复并有回归：被拒的结算占着全库的日志锁、不计入上限（「结算因商品不公开或价格已变被拒：在拿平台的日志锁之前就被拒，不等别人的合并，也不占订单号」）；订单号的序号过六位被截断（「订单号的序号超过六位时写全，不截断：相邻两张订单的订单号不同」）；在途重发拿不到原回执（见 AC#9 的第二条）；金额溢出报数据库错误（见 AC#8）；副本修复不改下单人与 AC#17 的用例只比行数（见 AC#17）；重跑迁移与在途的结算互锁（「在线重跑订单与下单的迁移：停在提交之前的结算与排在日志锁后面的结算都不挡重跑，重跑不拿它们要的锁，两边照常完成」）。
+- 独立安全评审：仓库根 `requirements/reviews/admin-collaboration/` 下与本故事相关的两条，`RV-01a26df654947f…`（结算的上限先查后写，并发能一起越过）与 `RV-01a26df65509…`（订单副本与它的变更历史把处理订单的成员标识交给下单的用户），都已复核，状态 Resolved；回归是「同一个账号并发结算：待处理的订单数上限不会被一起越过」「成员处理之后，订单副本的写入人仍是下单的用户；订单副本的变更历史对用户不开放，看不到处理订单的成员」「日志只在主干上：往非主干分支写日志被拒」。之后的分支复审又发现几处，已在本分支修复并有回归：被拒的结算占着全库的日志锁、不计入上限（「结算因商品不公开或价格已变被拒：在拿平台的日志锁之前就被拒，不等别人的合并，也不占订单号」）；订单号的序号过六位被截断（「订单号的序号超过六位时写全，不截断：相邻两张订单的订单号不同」）；在途重发拿不到原回执（见 AC#9 的第二条）；金额溢出报数据库错误（见 AC#8）；副本修复不改下单人与 AC#17 的用例只比行数（见 AC#17）；重跑迁移与在途的结算互锁（「在线重跑订单与下单的迁移：停在提交之前的结算与排在日志锁后面的结算都不挡重跑，重跑不拿它们要的锁，两边照常完成」）。
 - 复验：
   - `cd packages/rx-collaboration && pnpm exec vitest run --config vitest.integration.config.mts src/server/storefront.integration.spec.ts`（需要 Docker）
   - `pnpm nx run rx-admin-template-storefront:test`
@@ -173,7 +173,7 @@ capabilities: [rx:US-033, rx:US-035, rx:US-218]
   - 按安全评审收紧：结算按账号取事务级咨询锁再数上限。订单副本的写入人记成下单的用户，明细按品名排序。迁移覆盖平台的 `rx_caller_can_edit()`，让订单副本的变更历史不对用户开放，安装集核对守住这个覆盖（[ADMIN-US-281](ADMIN-US-281-mixed-install-set.md)）。
   - 分支复审之后（2026-12-13）：
     - 锁外先核对：每件商品先经 `admin_private.checkout_product(jsonb)` 核对在不在公开投影里、价格对不对，然后才取账号的锁、取序号、写订单（见上文「校验在锁内」）。被拒的结算在锁外就以 `unavailable` 或 `price_changed` 拒绝，序列不动。
-    - 在途重发：下单先按订单标识取事务级咨询锁（`admin-checkout-order:<标识>`）再经 `admin_private.checkout_prior(uuid, uuid)` 查以前的结果，取锁的顺序是订单标识、账号、平台的日志锁；取消与成员的订单命令按幂等键取同一种锁（`admin-order-key:<键>`）再查回执。重发等第一次提交之后返回同一份回执，不再撞主键、也不被算进上限。
+    - 在途重发：下单先按订单标识取事务级咨询锁（`admin-checkout-order:<标识>`）再经 `admin_private.checkout_prior(uuid, uuid)` 查以前的结果，取锁的顺序是订单标识、账号、本人分区、本人的购物车（与推送购物车同一把，见 [ADMIN-US-285](ADMIN-US-285-storefront-login-cart.md)）、平台的日志锁；取消与成员的订单命令按幂等键取同一种锁（`admin-order-key:<键>`）再查回执。重发等第一次提交之后返回同一份回执，不再撞主键、也不被算进上限。
     - 新的拒绝原因 `exists`：以下过、之后被删除的订单标识重发下单（按 `admin_private.checkout_placements` 判定），本人得到 `exists`（说明是「这张订单已经下过，之后已被删除」），别的账号仍得到 `invalid`。`message` 里的 `product=` 为空。用户端没有为它单设提示，落到下单被拒的默认提示，购物车按被拒恢复原样。
     - 金额上限：单价或合计放不进金额列（`numeric(12,2)`，到 1e10）时以 `invalid` 拒绝（说明「订单合计超出上限」），不再冒出数据库的溢出错误。
     - 副本修复连下单人一起改：`admin_private.my_order_in_sync(uuid)` 判定一张副本要不要写；落在别人个人分区里的副本先删掉、再在下单人的分区里重建，平台的日志随之记下从错的分区移除、在对的分区插入；写入人与创建人一并按下单人改。副本本来一致时 `order_changed()` 什么都不写、也不拿副本的行锁。

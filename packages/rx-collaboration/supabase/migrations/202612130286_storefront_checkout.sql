@@ -306,6 +306,9 @@ BEGIN
   -- 「游标之后没有别人的改动」到写完之间，结算清空购物车插不进来，不会把刚清掉的行又写回去。
   -- 锁序与条件写入相同：分区锁在下面写订单拿平台日志锁之前
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_bucket'), pg_catalog.hashtext('user:' || v_user::text));
+  -- 本人购物车的锁，与推送写购物车同一把（202612130285 的 lock_cart_push）：推送先写购物车的行、后拿日志锁，结算先拿日志锁、后清
+  -- 购物车的行，次序相反；两边都先拿这一把，同时到的就一先一后，不会互相等死
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('admin-cart:' || v_user::text, 0));
   SELECT * INTO v_limits FROM admin_private.checkout_limits WHERE singleton;
   IF (SELECT pg_catalog.count(*) FROM public.admin_orders o
       WHERE o.source = 'customer' AND o."customerId" = v_user AND o.status = 'pending') >= v_limits.max_pending THEN

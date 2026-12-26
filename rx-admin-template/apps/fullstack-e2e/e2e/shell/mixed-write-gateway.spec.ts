@@ -410,10 +410,7 @@ async function ordersOf(gateway: Gateway, member: Session, workbench: RoleSpace)
   };
 }
 
-/**
- * 推送入口（平台的 `rx_mutations`）上「删除一条不存在的购物车行」并附一条主干的删除日志：日志的实体与分区取自载荷
- * （安全评审复核 RV-01a26df6546b…：伪造公开商品、工作台订单或别人购物车的删除）。
- */
+/** 推送入口（平台的 `rx_mutations`）上「删除一条不存在的购物车行」：源变更写哪个实体、哪个分区由参数给出，日志只取自真正改到的行。 */
 const pushedDelete = (gateway: Gateway, who: Caller, entity: string, bucket: string, entityId: string) =>
   gateway.rpc(who, 'rx_mutations', {
     p_deletes: [{ table: 'storefront_cart_items', schema: 'public', ids: [entityId] }],
@@ -563,7 +560,7 @@ test(
     expectDenied(
       await pushedDelete(gateway, visitor, 'PublishedCatalogItem', 'public', shop.lamp.id),
       visitor,
-      '访客经推送入口写日志'
+      '访客调用推送入口'
     );
     expectDenied(await placeOrder(gateway, visitor, [line(shop.lamp, 1)]), visitor, '访客下单');
     expectDenied(await cancelOrder(gateway, visitor, customerOrder), visitor, '访客取消');
@@ -782,7 +779,7 @@ test(
 );
 
 test(
-  '购物车只归本人：B 读写不到 A 的购物车行、拉不到 A 的个人分区；成员同样读不到，另有自己的购物车；访客与邮箱未验证的账号写不进购物车，授权函数对访客拒绝执行、对邮箱未验证的账号不交出个人分区；按平台关联行的公式由 A 的标识与公开商品算出的标识，探针都回答不存在，经推送入口改写与改写一条不存在的行结果相同；推送入口只收调用者自己的购物车日志（ADMIN-US-285 AC#8、AC#10、AC#11、AC#17 的绕过界面部分；安全评审复核）',
+  '购物车只归本人：B 读写不到 A 的购物车行、拉不到 A 的个人分区；成员同样读不到，另有自己的购物车；访客与邮箱未验证的账号写不进购物车，授权函数对访客拒绝执行、对邮箱未验证的账号不交出个人分区；按平台关联行的公式由 A 的标识与公开商品算出的标识，探针都回答不存在，经推送入口改写与改写一条不存在的行结果相同；推送入口的日志取自真正改到的行（ADMIN-US-285 AC#8、AC#10、AC#11、AC#17 的绕过界面部分）',
   local,
   async ({ request }) => {
     test.setTimeout(180_000);
@@ -906,21 +903,23 @@ test(
         expect(masked(await pushedRewrite(gateway, who, guess), guess), `改写 ${guess}`).toEqual(baseline);
     }
 
-    // 安全评审复核：推送入口写下的日志只收调用者自己的购物车。伪造公开商品、工作台订单与别人购物车的删除都被拒，
-    // 拉取主干的访客、成员与 B 都拉不到伪造的删除；本人的购物车照常
+    // 推送入口的日志取自真正改到的行（平台 US-250）：源变更的实体与它要写的表对不上，整批被拒；删除一条不存在的购物车行照常接受、
+    // 不写日志，与源变更写的是谁的分区无关。拉取主干的访客与成员、A 与 B 都看不到多出来的删除
     for (const [who, entity, bucket, entityId] of [
       [alice, 'PublishedCatalogItem', 'public', shop.lamp.id],
       [unverified, 'PublishedCatalogItem', 'public', shop.bulb.id],
-      [alice, 'AdminOrder', teamBucket(workbench), aliceOrder],
-      [alice, 'CartItem', userBucket(bob), randomUUID()]
+      [alice, 'AdminOrder', teamBucket(workbench), aliceOrder]
     ] as const) {
       const pushed = await pushedDelete(gateway, who, entity, bucket, entityId);
-      expectDenied(pushed, who, `推送伪造 ${entity} 的删除（${bucket}）`);
-      expect(errorOf(pushed).message).toContain("caller's own cart");
+      expect([pushed.status, errorOf(pushed).code], `${entity}（${bucket}）：${pushed.text}`).toEqual([400, 'RX002']);
     }
-    const own = await pushedDelete(gateway, alice, 'CartItem', userBucket(alice), randomUUID());
-    expect(own.status, own.text).toBe(200);
-    expect(own.body).toMatchObject({ changes: 1 });
+    for (const owner of [alice, bob]) {
+      const gone = randomUUID();
+      const pushed = await pushedDelete(gateway, alice, 'CartItem', userBucket(owner), gone);
+      expect(pushed.status, pushed.text).toBe(200);
+      expect(pushed.body).toMatchObject({ changes: 0 });
+      expect(await logTypes(gateway, owner, 'CartItem', userBucket(owner), gone)).toEqual([]);
+    }
     for (const product of [shop.lamp, shop.bulb])
       expect(await logTypes(gateway, visitor, 'PublishedCatalogItem', 'public', product.id)).not.toContain('DELETE');
     expect(await logTypes(gateway, admin, 'AdminOrder', teamBucket(workbench), aliceOrder)).not.toContain('DELETE');

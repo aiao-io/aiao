@@ -121,11 +121,12 @@ $$;
 REVOKE ALL ON FUNCTION admin_private.repair_sync_registration(text, text) FROM PUBLIC;
 
 -- ============================================
--- 日志只在主干上（安全评审：任何登录账号都能经平台的推送入口往非主干分支的日志里写 public 分区）
+-- 日志表上的两条规矩：只在主干上，推送只收调用者自己的购物车
 -- ============================================
--- 平台对非主干分支的日志只核对分区可读，而分区函数把 public 交给每个会话：任何登录账号（含邮箱未验证的）都能经推送入口往
--- public 分区追加日志、触发广播，绕过购物车的写入频率上限去占全库的日志锁。Admin 的日志同步实体（公开商品、订单、购物车、订单副本）
--- 都只在主干上，所以产品在日志表上挂一个拒绝非主干分支的触发器；平台 SQL 不改。
+-- 平台的日志由服务端照真正变了的行写，设备推上来的内容只用来说明编号与编辑时间。产品在日志表上另挂两个触发器，写进来的每一行
+-- 再核对一次；平台 SQL 不改。
+--
+-- 只在主干上：Admin 的日志同步实体（公开商品、订单、购物车、订单副本）都只在主干上，不用平台的分支，非主干分支的日志一律拒绝。
 CREATE OR REPLACE FUNCTION admin_private.reject_branch_log()
 RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
@@ -136,21 +137,18 @@ REVOKE ALL ON FUNCTION admin_private.reject_branch_log() FROM PUBLIC, anon, auth
 CREATE OR REPLACE TRIGGER admin_reject_branch_log BEFORE INSERT OR UPDATE ON public.rx_change
   FOR EACH ROW WHEN (NEW."branchId" IS DISTINCT FROM 'main') EXECUTE FUNCTION admin_private.reject_branch_log();
 
--- 推送入口写下的日志只收调用者自己的购物车（安全评审复核）：平台的推送对「删除一条不存在的行」照样记日志，实体与分区取自客户端，
--- 任何登录账号都能借它往 public、别的工作台或别人的个人分区写一条删除，让拉取主干的客户端删掉还在的商品或订单。推送期间
--- （rx_mutations 在事务内设置 rx.sync_enabled）写下的日志，Admin 只认一种：public 命名空间的 CartItem、调用者自己的 user: 分区。
+-- 推送只收调用者自己的购物车：能由客户端直接改的同步表只有购物车，行级安全又只放行本人的行，所以推送期间（rx_mutations 在事务内
+-- 设置 rx.sync_enabled）写下的日志只有一种：public 命名空间的 CartItem、调用者自己的 user: 分区。别的一律拒绝，整批推送随之失败。
 -- 数据库自己的触发器与命令写下的日志不经推送，不受影响。
--- 推送写下的删除计入购物车的写入次数（与增改共用每分钟的上限）：
--- - 真的删掉了一行：购物车表上的删除触发器（202612130285 的 count_cart_delete）在业务写里数过、超限时按记录拒绝，这里按事务级设置
---   admin.cart_counted_deletes 跳过，不再数一次；
--- - 删的行已经不在（空删除）：不改任何数据，平台照样当成功并在推送的最后一步记日志，这一步已经没法按记录拒绝，只能整批失败。
---   这里照样计数，但只有窗里的次数超过「每分钟上限加行数上限」才拒绝：合法的客户端一批里最多只有行数上限那么多条已经不在
---   服务端的行，按记录计数的增删改又在每分钟上限处就被拒，碰不到这条线；只有反复推空删除刷日志才会走到。
+--
+-- 删除在这里另补计一次写入次数，已经数过的（事务级设置 admin.cart_counted，见 202612130285）跳过。这一版的平台只给真正删掉的行
+-- 写日志，那些行在购物车表的触发器里都数过，没有改到行的推送由购物车的迁移在回执上数。平台 SQL 照部署手册退回旧版之后没有回执，
+-- 删除在这里计数：不管行在不在，每条都计一次。写日志时已经没法按记录拒绝，只能整批失败，所以拒绝的那条线与回执上的相同：
+-- 「每分钟上限加行数上限」。
 CREATE OR REPLACE FUNCTION admin_private.guard_pushed_log()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_limit integer;
-  v_writes integer;
 BEGIN
   IF pg_catalog.current_setting('rx.sync_enabled', true) IS NULL
     OR pg_catalog.current_setting('rx.sync_enabled', true) NOT IN ('true', 'false') THEN
@@ -160,13 +158,11 @@ BEGIN
     OR NEW.bucket IS DISTINCT FROM 'user:' || auth.uid()::text THEN
     RAISE EXCEPTION 'pushed changes may only touch the caller''s own cart' USING ERRCODE = '42501';
   END IF;
-  IF NEW.type = 'DELETE' AND pg_catalog.to_regprocedure('admin_private.tally_cart_write(uuid)') IS NOT NULL
-    AND pg_catalog.strpos(
-      COALESCE(pg_catalog.current_setting('admin.cart_counted_deletes', true), ''), ',' || NEW."entityId" || ','
-    ) = 0 THEN
-    EXECUTE 'SELECT max_writes_per_minute + max_rows FROM admin_private.cart_limits WHERE singleton' INTO v_limit;
-    v_writes := admin_private.tally_cart_write(auth.uid());
-    IF v_writes > v_limit THEN
+  IF NEW.type = 'DELETE' AND pg_catalog.strpos(
+    COALESCE(pg_catalog.current_setting('admin.cart_counted', true), ''), ',' || pg_catalog.lower(NEW."entityId") || ','
+  ) = 0 THEN
+    SELECT l.max_writes_per_minute + l.max_rows INTO v_limit FROM admin_private.cart_limits l WHERE l.singleton;
+    IF admin_private.tally_cart_write(auth.uid()) > v_limit THEN
       RAISE EXCEPTION 'cart deletes of missing rows are limited to % per minute', v_limit
         USING ERRCODE = '42501', DETAIL = 'cart-rate';
     END IF;

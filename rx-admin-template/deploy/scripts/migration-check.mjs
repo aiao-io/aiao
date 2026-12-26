@@ -1,7 +1,7 @@
 /**
  * 迁移幂等验收（ADMIN-US-217 AC#1、ADMIN-US-281 AC#8），Nx 目标 `rx-admin-template:migration-check`：在**干净的**本地预演栈上
- * 按安装清单连续安装两次（第一次是首次安装：平台的日志同步 SQL 再产品迁移；第二次走升级：平台的增量脚本与同步、工具函数、生产权限脚本，
- * 再全量重跑产品迁移），断言第二次不报错、不产生任何变更。
+ * 按安装清单连续安装两次（第一次是首次安装：平台的日志同步 SQL 再产品迁移；第二次走升级：平台的增量脚本、同步与工具函数、重做日志、
+ * 生产权限脚本，再全量重跑产品迁移），断言第二次不报错、不产生任何变更。首次安装的库没有旧日志，第二次执行重做日志时它什么都不做。
  *
  * 1. 前提：库是空库（没有 `admin_private`，也没有任何平台对象，即干净的 Supabase 项目）；否则提示先 `local-down -- --volumes` 再 `local-up`；
  * 2. 第一次安装（与发布流水线第 1 步同一个命令 `rx-collaboration:install`，迁移所有者连接；安装集核对不通过时这一步就失败）；
@@ -9,7 +9,7 @@
  *    它们由 Realtime 的定时任务增删，与迁移无关），以及只含产品对象的导出（`public`、`admin_private`、团队 SQL 的 `rx_team` 与 `realtime.messages`
  *    上的策略），另查目录得到 RLS 开关、策略、授权、publication 成员与专用角色属性；
  * 4. 写入一份数据（初始化一个工作区，与流水线第 4 步相同；初始管理员再经订单命令建一张订单，日志表里因此有这个工作台分区的日志行，
- *    后面的比对比的是真的日志而不是两张空表），记下产品各表与平台的同步登记表、日志表、远端身份表的行数与内容摘要（含时间戳）；
+ *    后面的比对比的是真的日志而不是两张空表），记下产品各表与平台的数据表（{@link platformDataTables}）的行数与内容摘要（含时间戳）；
  * 5. 第二次安装；导出结构 B 与数据摘要；
  * 6. 断言：两次导出逐字节相同、目录查询结果相同、数据摘要相同；产品表全部开着 RLS，产品表都不在 publication 里（失效通知走 Broadcast）；
  *    `public` 里每个 `admin_*` 视图恰好有一个生效的拒写触发器（ADMIN-US-279），否则列出视图名。
@@ -30,7 +30,7 @@
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
  * - AC#12：第一次安装之前，在平台四份脚本的每一份之后注入失败（`ADMIN_INSTALL_FAIL_AFTER`），断言整个事务回滚、库仍是空库、
  *   访客与登录角色在 `public` 里没有多出表权限、产品迁移没有执行；
- * - AC#5：第二次安装之后只执行平台升级的那一半（增量脚本、同步函数、工具函数与生产权限脚本同一个事务），断言安装集核对失败并指出
+ * - AC#5：第二次安装之后只执行平台升级的那一半（增量脚本、同步与工具函数、重做日志、生产权限脚本同一个事务），断言安装集核对失败并指出
  *   三个覆盖（授权函数、分区函数、变更历史的编辑判定）都不是产品的版本；再走一遍安装步骤，核对通过；
  * - AC#6：误跑平台的系统表脚本，断言核对逐表指出行级安全被关掉与多出的表权限；按手册先重跑生产权限脚本、再走安装步骤，
  *   核对通过、数据（日志行不计更新时间）与误操作之前相同；访客与登录的非成员读不到那几条工作台分区的日志、改不了远端身份。
@@ -98,7 +98,8 @@ const catalogQueries = {
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal
       AND (c.relname LIKE 'admin\\_%' OR c.relname LIKE 'storefront\\_%'
-        OR c.relname IN ('rx_team_refs', 'published_catalog_items', 'rx_change')) ORDER BY 1, 2`,
+        OR c.relname IN ('rx_team_refs', 'published_catalog_items', 'rx_change', 'rx_push_receipt', 'rx_push_client'))
+    ORDER BY 1, 2`,
   /**
    * 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。这里的库只装 Admin，名单
    * own_projections() 之外的 admin_* 视图也报出。
@@ -120,16 +121,23 @@ async function catalog(owner) {
   for (const [name, sql] of Object.entries(catalogQueries)) snapshot[name] = (await owner.query(sql)).rows;
   return snapshot;
 }
-/** 平台的同步登记表、日志表与远端身份表（ADMIN-US-281 AC#8）：重跑不能改写已有日志的内容与时间戳。 */
-const platformDataTables = ['rx_sync_entity', 'rx_change', 'rx_change_history', 'rx_branch', 'rx_backend'].map(
-  name => ({
-    schema: 'public',
-    name
-  })
-);
 /**
- * 产品各表、团队 SQL 的表（ADMIN-US-290：团队与成员的镜像、团队修订号）与平台登记表、日志表的行数与内容摘要（按整行文本排序后取 md5，
- * 含时间戳），用来证明第二次安装不改数据。
+ * 平台的同步登记表、日志表（含换下来的旧日志）、推送回执、客户端编号归属、分支表与远端身份表（ADMIN-US-281 AC#8）：重跑不能改写已有
+ * 日志的内容与时间戳。
+ */
+const platformDataTables = [
+  'rx_sync_entity',
+  'rx_change',
+  'rx_change_history',
+  'rx_change_before_rebuild',
+  'rx_push_receipt',
+  'rx_push_client',
+  'rx_branch',
+  'rx_backend'
+].map(name => ({ schema: 'public', name }));
+/**
+ * 产品各表、团队 SQL 的表（ADMIN-US-290：团队与成员的镜像、团队修订号）与平台的数据表（{@link platformDataTables}）的行数与内容摘要
+ * （按整行文本排序后取 md5，含时间戳），用来证明第二次安装不改数据。
  */
 async function dataDigest(owner) {
   const tables = [

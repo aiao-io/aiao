@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { contentVersion, packageProblems, packedManifest } from '../scripts/package-manifest.mjs';
+import { platformScripts } from '../src/server/platform-sql.js';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const source = read('../package.json');
@@ -70,6 +71,8 @@ describe('包内容核对', () => {
     'docker/sql/02-rx-sync-functions.sql',
     'docker/sql/04-rx-utils-functions.sql',
     'docker/sql/production/rx-change-grants.sql',
+    'docker/sql/production/rx-change-log-rebuild.sql',
+    'docker/sql/production/rx-change-log-downgrade.sql',
     'docker/sql/production/rx-sync-access-upgrade.sql',
     ...migrations.map(name => `supabase/migrations/${name}`),
     ...Object.values(manifest.exports).flatMap(target =>
@@ -89,6 +92,10 @@ describe('包内容核对', () => {
     expect(problems(complete.filter(file => !missing.includes(file)))).toEqual(
       expect.arrayContaining(missing.map(file => `missing ${file}`))
     );
+  });
+  it('缺任何一份平台 SQL 都报出：首次安装与升级用到的，还有退回旧版用的', () => {
+    const used = [...platformScripts.first, ...platformScripts.upgrade, 'production/rx-change-log-downgrade.sql'];
+    expect(problems([])).toEqual(expect.arrayContaining(used.map(script => `missing docker/sql/${script}`)));
   });
   it('缺任何一份安装基线都报出', () => {
     for (const file of ['supabase/install-baseline.json', 'supabase/install-baseline-host.json'])

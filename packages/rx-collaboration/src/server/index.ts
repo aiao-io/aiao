@@ -27,6 +27,7 @@ export {
   type VerifyInstallOptions
 } from './install-check.js';
 export {
+  ChangeLogReview,
   InstallRefused,
   detectStartPoint,
   installAdmin,

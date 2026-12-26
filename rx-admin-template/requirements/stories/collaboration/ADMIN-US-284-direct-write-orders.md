@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-011
 created: 2026-12-11
-updated: 2026-12-17
+updated: 2026-12-26
 tags: [admin, orders, server-first, offline, sync, permission, collaboration]
 dependsOn: [ADMIN-US-281, ADMIN-US-234, ADMIN-US-242]
 capabilities: [rx:US-029, rx:US-033, rx:US-035, rx:US-039, rx:US-224, rx:US-234]
@@ -164,7 +164,7 @@ capabilities: [rx:US-029, rx:US-033, rx:US-035, rx:US-039, rx:US-224, rx:US-234]
   - 命令只有一个入口 `public.admin_order_command(jsonb)`，按 `type` 分 `create`、`update`、`delete`、`confirm`、`complete`、`cancel`、`note`。改单的 `order` 只收 `number`、`amount` 与 `status`，`status` 只对成员建的订单生效（ADMIN-US-287），别的字段写明「改单只能改订单号、金额与状态；工作台归属不能修改」。按规则被拒的以回执返回并记下，原因是 `not_found`（云端已不存在）、`stale`（已被他人修改）、`state`（状态不允许）、`invalid`（不合规则，`message` 写明是哪一条）、`exists` 与 `forbidden`（删除已取消的用户订单而没有 manage，ADMIN-US-287 AC#15）；它们在命令内部以 SQLSTATE `ZA284` 抛出并捕获。没有编辑权、发起人不是调用者以权限错误 42501 报出（`detail` 为 `forbidden`、`initiator`），不记回执。
   - 金额由 `admin_private.order_check_amount()` 校验，建单与改单同一个口径：不是数字写明「金额要是数字」，负数「金额不能为负」，四舍五入到分之后不小于 10¹⁰ 写明「金额超出上限」；建单不给金额时为 0。单价不小于 10¹⁰ 同样按不合规则拒绝。原来建单把字符串或 null 的金额静默记成 0、改单把非数字报成「金额不能为负」，已改。
   - 用户订单的副本经 `admin_private.order_changed()` 维护：本迁移只在首次安装（这个函数还不存在）时建空版本，[ADMIN-US-286](ADMIN-US-286-storefront-checkout-my-orders.md) 的迁移 `202612130286` 覆盖它；重跑本迁移不会把它换回空版本。
-  - 重跑不拿业务表的锁：索引、行级安全与读策略经 `admin_private.ensure_index()`、`ensure_row_security()`、`ensure_read_policy()` 只在有偏差时改（读策略按空搜索路径下的 `pg_get_expr` 与登记的形式比对，登记的形式写错时以 55000 失败，不会每次重跑都重建策略），触发器先查 `pg_trigger`，上限表只在空表时插入默认行。重跑本迁移与 `202612130286` 只拿 AccessShare 锁，在途的订单命令与下单不挡重跑。接受的残余：其余迁移（`202611160001`、`202611170001`、`202611170002`、`202611170004`、`202611180001`、`202612050253`、`202612070257`、`202612100259`、`202612130282`、`202612130285`）重跑仍拿 AccessExclusive 锁（含 `auth.users` 等平台表），在线全量重跑仍可能挡住下单与订单命令，甚至死锁；迁移执行器也没有加等锁超时与重试。
+  - 重跑不拿业务表的锁：索引、行级安全与读策略经 `admin_private.ensure_index()`、`ensure_row_security()`、`ensure_read_policy()` 只在有偏差时改（读策略按空搜索路径下的 `pg_get_expr` 与登记的形式比对，登记的形式写错时以 55000 失败，不会每次重跑都重建策略），触发器先查 `pg_trigger`，上限表只在空表时插入默认行。重跑本迁移与 `202612130286` 只拿 AccessShare 锁，在途的订单命令与下单不挡重跑。接受的残余：其余迁移（`202611160001`、`202611170002`、`202611180001`、`202612050253`、`202612070257`、`202612100259`、`202612130282`、`202612130285`）重跑仍拿 AccessExclusive 锁（含 `auth.users` 等平台表），在线全量重跑仍可能挡住下单与订单命令，甚至死锁。迁移执行器没有加等锁超时；被数据库当成死锁退掉的文件，它再执行一遍（最多十遍，ADMIN-US-281）。
   - 回滚：`deploy/migrations.json` 里本迁移的回滚是一段可执行的 SQL（删表、按名删函数，含新加的 `order_check_amount` 与三个 `ensure_*`，并删掉 `AdminOrder`、`AdminOrderItem` 的同步登记，否则重新部署时登记的辅助步骤报偏差），由 `install.integration.spec.ts`「倒序执行 202612130286～202612130281 的回滚语句与平台脚本：日志登记一起删掉；之后照常走安装步骤，核对通过、每张登记日志的表都一致」执行。
   - 单行数量与明细行数的上限在 `admin_private.order_limits`，AC#23 的夹具 `/__order-limits`（`scripts/e2e-fixtures.mjs` 的 `orderLimits()`）改它，不给参数即恢复默认（每张订单至多 20 条订单项、单行数量至多 999）。
 
