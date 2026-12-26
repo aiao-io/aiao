@@ -32,12 +32,15 @@ const findOneChange = async (
  *
  * @param repository - 本地 `AiaoRxChange` 仓库
  * @param localFromChangeId - 本地分支的 `fromChangeId`
- * @returns 远端 id；分叉点尚未推送（`remoteId` 为空），或是本机自己退回的那一步（{@link LOCAL_ONLY_REMOTE_ID}）时返回 `null`
+ * @returns 远端 id；分叉点或它之前还有没推的，或者这条父分支上远端一条都没收下过，返回 `null`
  * @throws AiaoRxError 本地压根不存在这条变更 —— 这是分支表与变更表已经不一致，不能猜
  *
  * @remarks
  * 返回 `null` 表示「远端此刻确实不知道这个分叉点」，而不是「分叉点在根」。调用方要据此
  * 决定是否在实体变更推送完成后重推一次分支，见 {@link pushBranch}。
+ *
+ * 被拒的变更、本机自己退回的那一步（{@link LOCAL_ONLY_REMOTE_ID}）远端永远不会有：在远端看来，从那里分出去
+ * 就是从它前面收下的那一条分出去。发空的话，别的设备会当成从根上分出去的，父分支上收下的改动一条都看不到。
  */
 export const toRemoteFromChangeId = async (
   repository: ChangeFinder,
@@ -49,8 +52,41 @@ export const toRemoteFromChangeId = async (
       `分支分叉点翻译失败：本地不存在 AiaoRxChange id=${localFromChangeId}，分支表与变更表已不一致`
     );
   }
-  const { remoteId } = change;
-  return remoteId === LOCAL_ONLY_REMOTE_ID ? null : (remoteId ?? null);
+  if (!isAbsentOnRemote(change)) return change.remoteId ?? null;
+  const accepted = await findLastBefore(repository, change, [
+    { field: 'remoteId', operator: '>', value: LOCAL_ONLY_REMOTE_ID }
+  ]);
+  const pending = await findLastBefore(repository, change, [
+    { field: 'remoteId', operator: '=', value: null },
+    { field: 'rejectedAt', operator: '=', value: null },
+    { field: 'revertChangeId', operator: '=', value: null }
+  ]);
+  return accepted && accepted.id > (pending?.id ?? 0) ? accepted.remoteId! : null;
+};
+
+/** 远端没有、以后也不会有的变更 */
+const isAbsentOnRemote = ({ remoteId, rejectedAt }: AiaoRxChange): boolean =>
+  remoteId === LOCAL_ONLY_REMOTE_ID || rejectedAt != null;
+
+/** 同一条分支上，在它之前、符合条件的最后一条 */
+const findLastBefore = async (
+  repository: ChangeFinder,
+  { id, branchId }: AiaoRxChange,
+  rules: readonly object[]
+): Promise<AiaoRxChange | undefined> => {
+  const [last] = await repository.find({
+    where: {
+      combinator: 'and',
+      rules: [
+        { field: 'branchId', operator: '=', value: branchId },
+        { field: 'id', operator: '<', value: id },
+        ...rules
+      ]
+    },
+    orderBy: [{ field: 'id', sort: 'desc' }],
+    limit: 1
+  } as never);
+  return last;
 };
 
 /**
