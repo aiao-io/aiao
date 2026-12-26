@@ -13,11 +13,13 @@ import {
   assertEntityColumns,
   columnDriftReason,
   declaredColumnNames,
-  inheritedColumnNames,
+  inheritedColumns,
+  insertsAllColumns,
   isCurrentTimestampDefault,
   migrationColumnProperty,
   plainIndexesUsing,
-  resolveSchemaEntities
+  resolveSchemaEntities,
+  undroppableColumnError
 } from '../../system/column-drift.js';
 import { WorktreeTableSet } from '../../system/worktree-table-set.js';
 
@@ -81,10 +83,7 @@ const note = getEntityMetadata(DriftNote);
 const folder = getEntityMetadata(DriftFolder);
 const statements = {
   add: (_: unknown, column: string) => [`ADD ${column}`, `INDEX ${column}`],
-  drop: async (_: unknown, column: string) =>
-    column === 'stuck' ?
-      { statements: [], blockedBy: 'error in table drift$folder' }
-    : { statements: [`DROP ${column}`] }
+  undroppable: async (_: unknown, column: string) => (column === 'stuck' ? 'error in table drift$folder' : undefined)
 };
 
 describe('列比对（US-045）', () => {
@@ -95,24 +94,36 @@ describe('列比对（US-045）', () => {
   });
 
   it('只继承 EntityBase 的没有另外要带的列；有别的基类时带上它的列', () => {
-    expect(inheritedColumnNames(note)).toBeUndefined();
-    expect(inheritedColumnNames(folder)).toBeUndefined();
-    expect(inheritedColumnNames(getEntityMetadata(DriftTask))).toEqual(['owner_id']);
+    expect(inheritedColumns(note)).toBeUndefined();
+    expect(inheritedColumns(folder)).toBeUndefined();
+    expect(inheritedColumns(getEntityMetadata(DriftTask))).toMatchObject([{ columnName: 'owner_id' }]);
   });
 
-  it('表集指纹随基类的字段变化', () => {
-    const child = (level: boolean) => {
-      @Entity({
-        name: 'DriftBase',
-        abstract: true,
-        properties: level ? [{ name: 'level', type: PropertyType.string }] : []
-      })
+  it.each([
+    ['INSERT INTO archive SELECT * FROM note', true],
+    ['insert into archive\n  select distinct * from note', true],
+    ['INSERT INTO archive SELECT OLD.*', true],
+    ['INSERT INTO archive VALUES (now(), OLD.*)', true],
+    ['INSERT INTO archive (id) SELECT count(*) FROM note', false],
+    ['INSERT INTO archive (total) VALUES (NEW.price * NEW.count)', false],
+    ['INSERT INTO archive (id) VALUES (NEW.id); SELECT * FROM note', false],
+    ['UPDATE note SET title = title', false]
+  ])('有没有用 `*` 抄整行：%s', (sql, expected) => {
+    expect(insertsAllColumns(sql)).toBe(expected);
+  });
+
+  it('表集指纹随基类的字段变化：多了一个，或者声明变了', () => {
+    const level = { name: 'level', type: PropertyType.string } as const;
+    const child = (...properties: NonNullable<EntityMetadataOptions['properties']>) => {
+      @Entity({ name: 'DriftBase', abstract: true, properties })
       class DriftBase extends EntityBase {}
       @Entity({ name: 'DriftChild', properties: [{ name: 'title', type: PropertyType.string }] })
       class DriftChild extends DriftBase {}
       return WorktreeTableSet.schemaFingerprintOf([DriftChild]);
     };
-    expect(child(true)).not.toBe(child(false));
+    const versions = [child(), child(level), child({ ...level, nullable: true }), child({ ...level, default: '普通' })];
+    expect(new Set(versions).size).toBe(versions.length);
+    expect(child(level)).toBe(child(level));
   });
 
   it('都对得上，或者缺的列都能自动补时不抛', async () => {
@@ -120,13 +131,17 @@ describe('列比对（US-045）', () => {
     await assertEntityColumns([{ metadata: note, missing: ['due_at', 'folder_id'], extra: [] }], statements, []);
   });
 
-  it('删不掉的列没有语句，报错里说清楚怎么办', async () => {
-    await expect(
-      assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements, [])
-    ).rejects.toThrow(
+  it('删不掉的列不让用 dropColumn，报错里说清楚怎么办', async () => {
+    const check = assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements, []);
+    await expect(check).rejects.toMatchObject({
+      drifts: [{ extra: [{ column: 'stuck', blockedBy: 'error in table drift$folder' }] }]
+    });
+    await expect(check).rejects.not.toThrow('executor.dropColumn(DriftFolder');
+    await expect(check).rejects.toThrow(
       'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it ' +
-        '(error in table drift$folder): drop the trigger or view it names first; if a table constraint or a ' +
-        'foreign key of another table uses the column, declare the field again, or rebuild that table'
+        '(error in table drift$folder): drop the trigger or view it names first; if a generated column uses the column, ' +
+        'drop the generated column first; if a table constraint or a foreign key of another table uses the column, ' +
+        'declare the field again, or rebuild that table'
     );
   });
 
@@ -162,32 +177,48 @@ describe('列比对（US-045）', () => {
     );
   });
 
-  it('缺的外键列引用的实体还没有表：报错里说先建它的表', async () => {
+  it('缺的外键列引用别的业务实体：不管这个库里它的表建没建，都说先建它的表', async () => {
     @Entity({
       name: 'DriftFiled',
       namespace: 'drift',
-      relations: [{ name: 'folder', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'DriftFolder', mappedProperty: 'id' }]
+      relations: [
+        { name: 'folder', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'DriftFolder', mappedProperty: 'id' },
+        { name: 'parent', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'DriftFiled', mappedProperty: 'id' }
+      ]
     })
     class DriftFiled extends EntityBase {}
     const filed = getEntityMetadata(DriftFiled);
-    const check = (missingTables: EntityType[]) =>
-      assertEntityColumns([{ metadata: filed, missing: ['folderId'], extra: [] }], statements, missingTables);
+    const check = (registered: EntityType[], column = 'folderId') =>
+      assertEntityColumns([{ metadata: filed, missing: [column], extra: [] }], statements, registered);
+    const registered = [DriftFiled, DriftNote, DriftFolder];
 
-    await expect(check([DriftNote, DriftFolder])).rejects.toMatchObject({
+    await expect(check(registered)).rejects.toMatchObject({
       drifts: [{ missing: [{ column: 'folderId', reason: 'required', requiresTable: 'drift/DriftFolder' }] }]
     });
-    await expect(check([DriftFolder])).rejects.toThrow(
-      'missing column "folderId" (required, without a constant default); drift/DriftFolder has no table yet, ' +
-        'so call executor.ensureSchema([DriftFolder]) before the statements\n    ADD folderId'
+    await expect(check(registered)).rejects.toThrow(
+      'missing column "folderId" (required, without a constant default); databases that skipped a version may have ' +
+        'no table for drift/DriftFolder yet, so call executor.ensureSchema([DriftFolder]) before the statements\n' +
+        '    ADD folderId'
     );
-    await expect(check([DriftNote])).rejects.not.toThrow('has no table yet');
+    await expect(check([DriftNote]), '没有注册的，是系统实体').rejects.not.toThrow('may have no table');
+    await expect(check(registered, 'parentId'), '引用自己').rejects.not.toThrow('may have no table');
   });
 
   it('报错末尾说清楚：补列优先用 addColumn，用语句要先查、跑完先调 ensureSchema', async () => {
     const check = assertEntityColumns([{ metadata: folder, missing: ['label'], extra: [] }], statements, []);
+    await expect(check).rejects.toThrow(
+      'executor.dropColumn() looks up the indexes and the triggers of this library on each database'
+    );
+    await expect(check).rejects.not.toThrow('works on every database');
     await expect(check).rejects.toThrow('For missing columns prefer executor.addColumn().');
     await expect(check).rejects.toThrow('first check that the table exists and the column is still missing');
     await expect(check).rejects.toThrow('call executor.ensureSchema([Entity]) before writing to the table');
+  });
+
+  it('dropColumn 删不掉一列：写明实体、列、原因与两种办法', () => {
+    expect(undroppableColumnError(folder, 'code', 'used by trigger app_audit').message).toMatch(
+      /^删不掉 drift\/DriftFolder 的列 code：used by trigger app_audit。.*先删掉它.*声明回来/
+    );
   });
 
   it('同一张表又缺列又多列：提醒可能是改名', async () => {
@@ -240,7 +271,7 @@ describe('列比对（US-045）', () => {
           namespace: 'drift',
           tableName: folder.tableName,
           missing: [],
-          extra: [{ column: 'legacy', statements: ['DROP legacy'] }]
+          extra: [{ column: 'legacy' }]
         }
       ]);
       // 能自动补的只说明会补，不给语句：照抄进迁移是多余的
@@ -251,7 +282,8 @@ describe('列比对（US-045）', () => {
         '- drift/DriftTask: missing column "done" (required, without a constant default)\n    ADD done\n    INDEX done'
       );
       expect(message).toContain(
-        '- drift/DriftFolder: undeclared column "legacy" is NOT NULL without a default\n    DROP legacy'
+        '- drift/DriftFolder: undeclared column "legacy" is NOT NULL without a default\n' +
+          '    executor.dropColumn(DriftFolder, "legacy")'
       );
     }
   });

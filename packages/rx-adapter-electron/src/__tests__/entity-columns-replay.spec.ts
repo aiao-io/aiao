@@ -604,6 +604,201 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(await levels()).toEqual({ 主线: '普通', 分支行: '用户改的', 分支又一行: level ?? null });
     });
 
+    describe('列上留着的默认值已经用不上', () => {
+      /** 只有 feature 上有一行：切过去就要重放它的新增记录 */
+      const rowOnFeature = async (): Promise<string> => {
+        const dbName = newName();
+        const { rx, create } = await open(dbName, NoteBefore);
+        await rx.versionManager.createBranch('feature');
+        await rx.versionManager.switchBranch('feature');
+        await create('分支行');
+        await rx.versionManager.switchBranch('main');
+        await closeAll();
+        return dbName;
+      };
+
+      /** 那一行已经合并进 main */
+      const rowMerged = async (): Promise<string> => {
+        const dbName = await rowOnFeature();
+        await (await open(dbName, NoteBefore)).rx.versionManager.mergeBranch('feature');
+        await closeAll();
+        return dbName;
+      };
+
+      /** 库先经过第二版的声明，再由第三版打开、切到 feature，看那一行的值 */
+      const switchedValue = async (second: object, third: object): Promise<unknown> => {
+        const dbName = await rowOnFeature();
+        await open(dbName, levelVersion(second));
+        await closeAll();
+        const { rx, find } = await open(dbName, levelVersion(third));
+        await rx.versionManager.switchBranch('feature');
+        const [row] = await find();
+        return row['level'];
+      };
+
+      const KIND = { type: PropertyType.enum, enum: ['normal', 'low'], default: 'normal' };
+      const NEXT_KIND = { type: PropertyType.enum, enum: ['low', 'high'], nullable: true };
+
+      it.each<[string, object, object, unknown]>([
+        ['旧列可空，现在没有默认值', { nullable: true }, {}, null],
+        ['旧列可空，现在是函数', { nullable: true }, { default: () => 'low' }, null],
+        ['旧列可空，现在是常量', { nullable: true }, { default: 'low' }, null],
+        ['旧列非空，现在是函数', {}, { default: () => 'low' }, 'low'],
+        ['旧列非空，现在是常量', {}, { default: 'low' }, 'low'],
+        ['旧列非空，现在没有默认值，空不了', {}, {}, 'normal']
+      ])('枚举去掉了那个值，字段改成可空，%s', async (_what, second, third, expected) => {
+        expect(await switchedValue({ ...KIND, ...second }, { ...NEXT_KIND, ...third })).toBe(expected);
+      });
+
+      // SQLite 改不了已有列的默认值，换了类型还留着旧的
+      it.runIf(name === 'SQLite').each<[string, object, object, unknown]>([
+        ['旧列可空，现在没有默认值', { nullable: true }, {}, null],
+        ['旧列可空，现在是函数', { nullable: true }, { default: () => ['算的'] }, null],
+        ['旧列可空，现在是常量', { nullable: true }, { default: ['常量'] }, null],
+        ['旧列非空，现在是函数', {}, { default: () => ['算的'] }, ['算的']],
+        ['旧列非空，现在是常量', {}, { default: ['常量'] }, ['常量']]
+      ])('空文本换成了可空的数组，%s', async (_what, second, third, expected) => {
+        const tags = { type: PropertyType.stringArray, nullable: true };
+        expect(await switchedValue({ default: '', ...second }, { ...tags, ...third })).toEqual(expected);
+      });
+
+      // 浮点列上的 1 读出来是 1.0，对整数照样是一个值；带小数的不是
+      it.runIf(name === 'SQLite').each<[string, object, object, unknown]>([
+        ['必填，现在没有默认值', { default: 1 }, {}, 1],
+        ['必填，默认值后来改了', { default: 1 }, { default: 2 }, 1],
+        ['可空', { default: 1, nullable: true }, { nullable: true }, 1],
+        ['默认值带小数，整数用不了', { default: 0.5 }, { default: 3 }, 3]
+      ])('小数换成了整数，%s', async (_what, second, third, expected) => {
+        const [number, integer] = [{ type: PropertyType.number }, { type: PropertyType.integer }];
+        expect(await switchedValue({ ...number, ...second }, { ...integer, ...third })).toBe(expected);
+      });
+
+      /** 必填、现在又没有默认值的：旧库的列非空，列上还留着旧类型的默认值 */
+      const converting =
+        (converted: string): OpenOptions['migrate'] =>
+        () => [migration('0001-convert', executor => executor.query(`UPDATE "app$note" SET "level" = ${converted}`))];
+      const REQUIRED = [
+        ['数组', { type: PropertyType.stringArray }, `'["改过"]'`, ['改过']],
+        ['json', { type: PropertyType.json }, `'{"a":1}'`, { a: 1 }],
+        ['布尔', { type: PropertyType.boolean }, '1', true],
+        ['日期', { type: PropertyType.date }, `'2025-01-01T00:00:00.000Z'`, new Date('2025-01-01T00:00:00.000Z')]
+      ] as const;
+
+      it.runIf(name === 'SQLite').each(REQUIRED)(
+        '空文本换成了必填的%s，又没有默认值：切过去就失败，不留下读不出来的值',
+        async (_type, declared, converted) => {
+          const dbName = await rowOnFeature();
+          await open(dbName, levelVersion({ default: '' }));
+          await closeAll();
+          const { rx, find } = await open(dbName, levelVersion(declared), { migrate: converting(converted) });
+
+          await expect(rx.versionManager.switchBranch('feature')).rejects.toMatchObject({
+            cause: { message: expect.stringContaining('NOT NULL') }
+          });
+
+          expect(await find()).toEqual([]);
+        }
+      );
+
+      it.runIf(name === 'SQLite').each(REQUIRED)(
+        '空文本换成了必填的%s，又没有默认值：再合并一次同一条分支，已经有的行不变',
+        async (_type, declared, converted, value) => {
+          const dbName = await rowMerged();
+          await open(dbName, levelVersion({ default: '' }));
+          await closeAll();
+          const { rx, find } = await open(dbName, levelVersion(declared), { migrate: converting(converted) });
+
+          await rx.versionManager.mergeBranch('feature');
+
+          expect((await find()).map(row => row['level'])).toEqual([value]);
+        }
+      );
+
+      // PGlite 的桌面适配器删不掉自己的存储，开不了只读检出位
+      it.runIf(name === 'SQLite')('加密字段后来改成可空，主表的列还是非空：只读检出位打得开，那一行是空', async () => {
+        const dbName = await rowOnFeature();
+        await open(dbName, levelVersion({ default: '' }));
+        await closeAll();
+        const { rx } = await open(dbName, levelVersion({ encrypted: true, nullable: true, default: '密文' }));
+        await rx.workingTree.enable();
+
+        const view = await rx.workingTree.checkouts.open({ branchId: 'feature' });
+
+        const [Viewed] = view.rx.config.entities;
+        const adapter = await firstValueFrom(view.rx.localAdapter$);
+        const viewed = await adapter.transaction(
+          executor => executor.getRepository(Viewed).find({ where: all() }),
+          false
+        );
+        await view.close();
+        expect(viewed).toMatchObject([{ title: '分支行', level: null }]);
+      });
+
+      /** 0.0.28 及更早的版本建表时，把加密字段的默认值明文写在列上 */
+      const withPlaintextDefault: OpenOptions['migrate'] = () => [
+        migration('0001-add-level', executor =>
+          executor.query(
+            `ALTER TABLE ${name === 'SQLite' ? '"app$note"' : '"app"."note"'} ADD COLUMN "level" text DEFAULT '明文'`
+          )
+        )
+      ];
+      const SecretLevel = levelVersion({ encrypted: true, nullable: true, default: '密文' });
+
+      it('加密的必填字段没有默认值，列上留着明文的：再合并一次，已经有的行不变；新的行写不进去', async () => {
+        const table = name === 'SQLite' ? '"app$note"' : '"app"."note"';
+        const Version = levelVersion({ encrypted: true });
+        const merging = await open(await rowMerged(), Version, {
+          unlock: true,
+          migrate: () => [
+            migration('0001-add-level', async executor => {
+              await executor.query(`ALTER TABLE ${table} ADD COLUMN "level" text DEFAULT '明文'`);
+              await executor.query(`UPDATE ${table} SET "level" = NULL`);
+            })
+          ]
+        });
+        const [merged] = await merging.find();
+        await Object.assign(merged, { level: '应用写的' }).save();
+        await merging.rx.versionManager.mergeBranch('feature');
+        expect(await merging.find()).toMatchObject([{ title: '分支行', level: '应用写的' }]);
+
+        const switching = await open(await rowOnFeature(), Version, {
+          migrate: () => [
+            migration('0001-add-level', executor =>
+              executor.query(`ALTER TABLE ${table} ADD COLUMN "level" text NOT NULL DEFAULT '明文'`)
+            )
+          ]
+        });
+        const error = await switching.rx.versionManager.switchBranch('feature').catch((reason: unknown) => reason);
+        const { message, cause } = error as Error;
+        expect(`${message} ${(cause as Error | undefined)?.message}`).toMatch(/not[- ]null/i);
+      });
+
+      it('加密的列上留着明文默认值：切分支、拉取时可空字段留空，不解锁也行', async () => {
+        const log = [
+          {
+            id: 1,
+            branchId: 'main',
+            namespace: 'app',
+            entity: 'Note',
+            entityId: crypto.randomUUID(),
+            type: 'INSERT',
+            patch: { title: '别人的旧记录' },
+            inversePatch: null,
+            clientId: 'other',
+            createdAt: new Date(),
+            updatedAt: new Date()
+          }
+        ] as unknown as RemoteChange[];
+        const switching = await open(await rowOnFeature(), SecretLevel, { migrate: withPlaintextDefault });
+        await switching.rx.versionManager.switchBranch('feature');
+        expect(await switching.find()).toMatchObject([{ title: '分支行', level: null }]);
+
+        const pulling = await open(await rowOnFeature(), SecretLevel, { migrate: withPlaintextDefault, log });
+        await pulling.rx.syncManager.pull();
+        expect(await pulling.find()).toMatchObject([{ title: '别人的旧记录', level: null }]);
+      });
+    });
+
     // PGlite 不收这样的列名
     it.runIf(name === 'SQLite')('列名里有英文以外的大写字母：切走再切回来，旧行不变', async () => {
       const cases = [
@@ -684,6 +879,8 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         [`INTEGER DEFAULT '5'`, ZERO, 5],
         ['DEFAULT (- 1)', ZERO, -1],
         ['DEFAULT 0x10', ZERO, 16],
+        ['REAL NOT NULL DEFAULT 0', { type: PropertyType.integer, default: 7 }, 0],
+        ['REAL NOT NULL DEFAULT 0', { type: PropertyType.boolean, default: true }, false],
         ['REAL DEFAULT 1152921504606847000', { type: PropertyType.number, default: 7 }, 2 ** 60]
       ])('手写的 %s：切走再切回来，旧行不变', async (written, declared, expected) => {
         const dbName = await branchedLibrary();

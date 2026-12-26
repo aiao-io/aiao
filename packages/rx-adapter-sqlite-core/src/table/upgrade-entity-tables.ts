@@ -1,28 +1,33 @@
 import {
   assertEntityColumns,
+  assertUniqueValues,
   type DanglingReferences,
-  type DropColumnStatements,
   type EntityMetadata,
   type EntityTableColumns,
   type EntityType,
   getEntityStorageMetadata,
+  lostIndexes,
   MAIN_BRANCH_ID,
   type MigrationColumn,
   migrationColumnProperty,
   type MigrationExecutor,
   MigrationSchemaLog,
-  referencedColumnDrop,
+  type RebuiltIndexes,
+  referencedColumnReason,
   type ReferencedIndexBuild,
   type ReferencedIndexPlan,
   resolveSchemaEntities,
   type SchemaEntities,
+  type StoredNames,
+  undroppableColumnError,
   WorktreeTableSet
 } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
 import { quote_sql_identifier } from '../sqlite-core.utils.js';
-import { get_table_name_by_metadata } from '../table-name-resolver.js';
+import { get_table_name_by_metadata, get_table_name_info } from '../table-name-resolver.js';
 import type { SqliteTransactionExecutor } from '../transaction/SqliteTransactionExecutor.js';
 import { check_entity_constraints_sqlite } from './check-entity-constraints.js';
+import { read_column_users } from './column-users.js';
 import {
   add_column_sql,
   add_nullable_column_sql,
@@ -32,16 +37,16 @@ import {
   new_column_indexes
 } from './create_table_sql.js';
 import { create_tables_sql } from './create_tables_sql.js';
-import { find_change_triggers } from './find-change-triggers.js';
 import { has_table_column, read_entity_columns } from './read-entity-columns.js';
+import { lost_under_other_names, read_stored_names, type SqliteStoredNames } from './read-stored-names.js';
 import { can_rebuild_index, rebuild_indexes } from './rebuild-indexes.js';
 import {
+  count_duplicates,
   has_foreign_keys,
   plan_constraint_indexes,
   plan_referenced_indexes,
   read_referencing_tables
 } from './referenced-index.js';
-import { change_trigger_names } from './remove_trigger_sql.js';
 
 /** 引导只动主表集：可写检出位的第二套表在挂上时整套重建。 */
 const tableSet = WorktreeTableSet.MAIN;
@@ -49,15 +54,8 @@ const tableSet = WorktreeTableSet.MAIN;
 /** 迁移途中重建变更触发器：表里的数据可能还是旧类型。 */
 const DURING_MIGRATION = { duringMigration: true } as const;
 
-/** 试跑删列语句用的保存点。 */
-const DROP_TRIAL = 'rx_drop_column_trial';
-
-/** 用到这一列的索引。归一化索引里是表达式，目录不给列名，只能看建索引语句括号里的部分。 */
-const INDEXES_USING_COLUMN_SQL = `
-  SELECT name FROM sqlite_master AS m
-  WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL
-    AND (instr(substr(sql, instr(sql, '(')), ?) > 0
-      OR EXISTS (SELECT 1 FROM pragma_index_info(m.name) AS i WHERE i.name = ? COLLATE NOCASE))`;
+/** 删列用的保存点：删不掉时，先摘掉的索引与触发器要还原。 */
+const DROP_COLUMN = 'rx_drop_column';
 
 /**
  * 这几列里真的带着外键的：列、对端的表、对端的列；没写对端的列就是引用主键。
@@ -114,49 +112,51 @@ const existing_tables = ({ before, log }: Upgrade, states: readonly TableState[]
   );
 
 /**
- * 删掉一列的语句：SQLite 不让删触发器、索引还引用着的列，先摘掉它们；触发器在升级收尾时按新结构重建。
+ * 删掉一列。SQLite 不让删触发器、索引还引用着的列，先摘掉用到它的索引与平台自己的触发器。
  *
- * 表级约束用到的列删不掉（建表时布尔、枚举、JSON 字段的取值检查就是表级的），目录里看不出来，所以在保存点里试跑
- * 一遍再还原，跑不通就没有语句可给。两列共用一个索引时两边都会列出它，所以带 `IF EXISTS`。
+ * 表级约束用到的列删不掉（建表时布尔、枚举、JSON 字段的取值检查就是表级的），生成列用到的也是；目录里看不出来，跑一遍才知道。
+ * 别的表的外键引用着的，应用自己的触发器、视图用着的，SQLite 不一定拦，删完就写不了表、读不了视图，所以先查。
+ * 平台不替应用删触发器与视图。
  *
- * 别的表的外键引用着的列不给语句：SQLite 让删，删完外键两头的表都写不了。
- *
- * 摘掉的索引里，实体仍用同一个名字声明着的，按现在的定义建回来：它不含这一列，收尾时不会再建。
+ * @param mode - `trial` 是只看删不删得掉，不改库
+ * @returns 删不掉的原因，这时什么都没动；删得掉就是 `undefined`
  */
-const drop_column_statements = async (
+const drop_column = async (
   executor: SqliteTransactionExecutor,
-  { metadata, missing }: EntityTableColumns,
-  column: string
-): Promise<DropColumnStatements> => {
+  metadata: EntityMetadata,
+  column: string,
+  mode: 'drop' | 'trial'
+): Promise<string | undefined> => {
   const tableName = get_table_name_by_metadata(metadata, tableSet);
   const referencing = await read_referencing_tables(executor, tableName, column);
-  if (referencing.length > 0) return referencedColumnDrop(referencing);
-  const quotedColumn = quote_sql_identifier(column);
-  const { results } = await executor.execute(INDEXES_USING_COLUMN_SQL, [tableName, quotedColumn, column]);
-  const indexes = results.flatMap(({ rows }) => rows).map(([name]) => String(name));
-  // 这一次升级里表改过名的话，触发器还叫旧名字；别的设备上可能已经是新名字，两种都列出来
-  const triggers = new Set([
-    ...(metadata.log === false ? [] : change_trigger_names(metadata, tableSet)),
-    ...(await find_change_triggers(executor, [tableName]))
-  ]);
-  const statements = [
-    ...Array.from(triggers, name => `DROP TRIGGER IF EXISTS ${quote_sql_identifier(name)}`),
-    ...indexes.map(name => `DROP INDEX IF EXISTS ${quote_sql_identifier(name)}`),
-    `ALTER TABLE ${quote_sql_identifier(tableName)} DROP COLUMN ${quotedColumn}`
-  ];
-  const redeclared = declared_indexes(metadata, tableSet).filter(
-    index => indexes.includes(index.name) && !index.columns.some(name => missing.includes(name))
-  );
-  await executor.execute(`SAVEPOINT ${DROP_TRIAL}`);
+  if (referencing.length > 0) return referencedColumnReason(referencing);
+  await executor.execute(`SAVEPOINT ${DROP_COLUMN}`);
+  let failure: string | undefined;
   try {
-    for (const statement of statements) await executor.execute(statement);
-    return { statements: [...statements, ...redeclared.map(({ create }) => create.replace(/;$/, ''))] };
+    const { indexes, platformTriggers, others } = await read_column_users(executor, tableName, column);
+    const statements = [
+      ...platformTriggers.map(name => `DROP TRIGGER ${quote_sql_identifier(name)}`),
+      ...indexes.map(name => `DROP INDEX ${quote_sql_identifier(name)}`),
+      `ALTER TABLE ${quote_sql_identifier(tableName)} DROP COLUMN ${quote_sql_identifier(column)}`
+    ];
+    if (others.length > 0) failure = `used by ${others.join(', ')}`;
+    else for (const statement of statements) await executor.execute(statement);
   } catch (error) {
-    return { statements: [], blockedBy: error instanceof Error ? error.message : String(error) };
-  } finally {
-    await executor.execute(`ROLLBACK TO ${DROP_TRIAL}`);
-    await executor.execute(`RELEASE ${DROP_TRIAL}`);
+    failure = error instanceof Error ? error.message : String(error);
   }
+  if (mode === 'trial' || failure !== undefined) await executor.execute(`ROLLBACK TO ${DROP_COLUMN}`);
+  await executor.execute(`RELEASE ${DROP_COLUMN}`);
+  return failure;
+};
+
+/** 建好一个实体的这些索引；旧数据里有重复的值就报错。 */
+const create_indexes = async (
+  executor: SqliteTransactionExecutor,
+  metadata: EntityMetadata,
+  rebuilt: RebuiltIndexes<DeclaredIndex>
+): Promise<void> => {
+  await assertUniqueValues(metadata, rebuilt, index => count_duplicates(executor, metadata, index, tableSet));
+  await executor.execute(rebuilt.statements.join('\n'));
 };
 
 /** 建好这些索引；返回真的建了哪些，名字被占着时会多出让开的那几个。 */
@@ -168,21 +168,63 @@ const build_indexes = async (
   for (const { target, index } of build) wanted.set(target, [...(wanted.get(target) ?? []), index]);
   const built: IndexBuild[] = [];
   for (const [target, declared] of wanted) {
-    const { indexes, statements } = await rebuild_indexes(executor, target, declared, tableSet);
-    await executor.execute(statements.join('\n'));
-    built.push(...indexes.map(index => ({ target, index })));
+    const rebuilt = await rebuild_indexes(executor, target, declared, tableSet);
+    await create_indexes(executor, target, rebuilt);
+    built.push(...rebuilt.indexes.map(index => ({ target, index })));
   }
   return built;
 };
 
-/** 补上的列要用的索引，以及怎么建。 */
-const new_column_index_statements = async (
+/** 迁移前后库里的表与索引。 */
+interface NamesAround {
+  readonly before: SqliteStoredNames;
+  readonly after: SqliteStoredNames;
+}
+
+/**
+ * 迁移跑完之后这张表要建的索引：补上的列要用的，以及途中不见了、仍声明着的。
+ *
+ * 只出计划，不查旧数据：新列这时还没有补上。
+ */
+const plan_table_indexes = async (
   executor: SqliteTransactionExecutor,
-  { metadata, missing, migrated }: ExistingTable
-): Promise<readonly string[]> => {
-  const indexes = new_column_indexes(metadata, [...missing, ...migrated], tableSet);
-  return (await rebuild_indexes(executor, metadata, indexes, tableSet)).statements;
+  { metadata, missing, migrated }: ExistingTable,
+  { before, after }: NamesAround
+): Promise<RebuiltIndexes<DeclaredIndex>> => {
+  const indexes_on = (table: string): DeclaredIndex[] => {
+    const [namespace, tableName] = get_table_name_info(table);
+    // 元数据的字段可能在原型上，不能展开
+    const former: EntityMetadata = Object.create(metadata, {
+      namespace: { value: namespace },
+      tableName: { value: tableName }
+    });
+    return declared_indexes(former, tableSet);
+  };
+  const table = get_table_name_by_metadata(metadata, tableSet).toLowerCase();
+  const declared = declared_indexes(metadata, tableSet);
+  const names = new Set(
+    [
+      ...lostIndexes(table, indexes_on, before, after),
+      ...lost_under_other_names(table, declared, before, after),
+      ...new_column_indexes(metadata, [...missing, ...migrated], tableSet)
+    ].map(({ name }) => name.toLowerCase())
+  );
+  const wanted = declared.filter(({ name }) => names.has(name.toLowerCase()));
+  return rebuild_indexes(executor, metadata, wanted, tableSet);
 };
+
+/** 这些实体的表，与表改名之后也不变的标识。 */
+const table_ids = (
+  adapter: AiaoRxAdapterSqliteBase,
+  tables: StoredNames['tables'],
+  EntityTypes: readonly EntityType[]
+): Map<EntityType, number | undefined> =>
+  new Map(
+    EntityTypes.map(EntityType => {
+      const metadata = getEntityStorageMetadata(adapter.rx, EntityType);
+      return [EntityType, tables.get(get_table_name_by_metadata(metadata, tableSet).toLowerCase())];
+    })
+  );
 
 /**
  * 平台这次建的表，复合外键引用着的旧列上缺哪些唯一索引：外键在对端找不到唯一索引，两头的表都写不了。
@@ -241,7 +283,8 @@ const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }:
   if (missing.length > 0) {
     // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
     await executor.execute(await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID));
-    await log.tablesCreated(executor, missing);
+    const { tables: stored } = await read_stored_names(executor);
+    await log.tablesCreated(executor, table_ids(adapter, stored, missing));
   }
   await adapter.rebuildChangeTriggers([...new Set([...requested, ...missing])], executor, DURING_MIGRATION);
 };
@@ -274,7 +317,7 @@ const add_entity_column = async (
   const registered = log.registeredEntity(EntityType);
   const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
   const existed = await has_table_column(executor, tableSet, metadata, column.name);
-  if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name);
+  if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name, 'addColumn');
   if (existed !== false) return false;
   if (!registered) {
     await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet));
@@ -289,10 +332,29 @@ const add_entity_column = async (
   return true;
 };
 
+/** 应用迁移里的 `dropColumn`（契约见 `MigrationExecutor.dropColumn`）。 */
+const drop_entity_column = async (upgrade: Upgrade, EntityType: EntityType, column: string): Promise<boolean> => {
+  const { adapter, executor, log } = upgrade;
+  const registered = log.registeredEntity(EntityType);
+  const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
+  const existed = await has_table_column(executor, tableSet, metadata, column);
+  if (existed === undefined && registered) await log.columnSkipped(executor, registered, column, 'dropColumn');
+  if (existed === false && registered) log.columnDropped(registered, column);
+  if (!existed) return false;
+  const reason = await drop_column(executor, metadata, column, 'drop');
+  if (reason !== undefined) throw undroppableColumnError(metadata, column, reason);
+  if (registered) {
+    log.columnDropped(registered, column);
+    await adapter.rebuildChangeTriggers([registered], executor, DURING_MIGRATION);
+  }
+  return true;
+};
+
 /** 在普通事务的执行器上加上只有应用迁移能用的方法；返回的是同一个对象。 */
 const with_schema_changes = (upgrade: Upgrade): MigrationExecutor => {
-  const methods: Pick<MigrationExecutor, 'addColumn' | 'ensureSchema'> = {
+  const methods: Pick<MigrationExecutor, 'addColumn' | 'dropColumn' | 'ensureSchema'> = {
     addColumn: async (EntityType, column) => add_entity_column(upgrade, EntityType, column),
+    dropColumn: async (EntityType, column) => drop_entity_column(upgrade, EntityType, column),
     ensureSchema: async EntityTypes =>
       ensure_entity_tables(upgrade, resolveSchemaEntities(EntityTypes, upgrade.registered))
   };
@@ -343,6 +405,30 @@ const assert_references_exist = async ({ executor, log }: Upgrade, tables: reado
 };
 
 /**
+ * 确认没有哪条迁移的 `addColumn`、`dropColumn` 是被表名晃过去的。
+ *
+ * 要补的列，表里已经有了的不算：更早的版本发布过这个字段，那时迁移找得到表，也只是什么都不做。实体不再声明的也不算。
+ * 要删的列，表里已经没有了的不算。
+ */
+const assert_nothing_skipped = async (
+  { adapter, executor, log }: Upgrade,
+  existing: readonly ExistingTable[],
+  { tables }: SqliteStoredNames
+): Promise<void> => {
+  const states = new Map(existing.map(table => [table.EntityType, table]));
+  const lost: ReturnType<MigrationSchemaLog['skippedColumns']> = [];
+  for (const skipped of log.skippedColumns(table_ids(adapter, tables, [...states.keys()]))) {
+    const { metadata, missing } = states.get(skipped.EntityType)!;
+    const isLost =
+      skipped.method === 'addColumn' ?
+        missing.some(column => column.toLowerCase() === skipped.column.toLowerCase())
+      : await has_table_column(executor, tableSet, metadata, skipped.column);
+    if (isLost) lost.push(skipped);
+  }
+  log.assertNothingLost(lost);
+};
+
+/**
  * 在调用方的事务里跑完应用迁移，再把已有的业务表升级到实体现在的结构（契约见 `AiaoRxAdapterLocalBase.upgradeEntityTables`）。
  *
  * @param adapter - 适配器实例
@@ -351,8 +437,8 @@ const assert_references_exist = async ({ executor, log }: Upgrade, tables: reado
  * @param migrate - 执行应用迁移
  * @throws AiaoRxColumnDriftError 有平台处理不了的列；抛出前平台自己的改表语句一条都没执行
  * @throws AiaoRxConstraintDriftError 存储约束对不上
- * @throws AiaoRxError 有迁移的 `addColumn` 因为表后来改了名而被跳过，补上的外键列引用不到对端，新表的复合外键引用的旧列上
- * 建不了唯一索引，或者迁移撞上了平台途中建的表
+ * @throws AiaoRxError 有迁移的 `addColumn`、`dropColumn` 因为表后来改了名而被跳过，补上的外键列引用不到对端，新表的复合外键引用的旧列上
+ * 建不了唯一索引，补上的列、删掉的列用到的唯一索引在旧数据里有重复的值，`dropColumn` 删不掉一列，或者迁移撞上了平台途中建的表
  *
  * @remarks
  * 新表的变更触发器先记到根分支：引导收尾会按库此刻停着的分支重建它们。
@@ -364,37 +450,43 @@ export const upgrade_entity_tables = async (
   migrate: (executor: MigrationExecutor) => Promise<void>
 ): Promise<void> => {
   const before = new Map(await read_table_states(adapter, executor, EntityTypes));
+  const namesBefore = await read_stored_names(executor);
   const log = new MigrationSchemaLog(EntityTypes);
   const upgrade: Upgrade = { adapter, executor, registered: EntityTypes, before, log };
   await log.runMigrations(() => migrate(with_schema_changes(upgrade)));
   const states = await read_table_states(adapter, executor, EntityTypes);
+  const names: NamesAround = { before: namesBefore, after: await read_stored_names(executor) };
   const existing = existing_tables(upgrade, states);
-  log.assertNothingLost(new Set(existing.map(({ EntityType }) => EntityType)));
+  await assert_nothing_skipped(upgrade, existing, names.after);
   const missing = missing_tables(states);
   await assertEntityColumns(
     existing,
     {
       add: (metadata, column) => [add_nullable_column_sql(adapter, metadata, column, tableSet)],
-      drop: (table, column) => drop_column_statements(executor, table, column)
+      undroppable: (metadata, column) => drop_column(executor, metadata, column, 'trial')
     },
-    missing
+    EntityTypes
   );
   // 换不掉的先报错，再动别的；下面建好引用的索引之后，占着名字的可能变了，到时候再算一遍
-  for (const table of existing) await new_column_index_statements(executor, table);
+  for (const table of existing) await plan_table_indexes(executor, table, names);
   await build_referenced_indexes(upgrade, existing, missing);
-  const indexes: string[] = [];
-  for (const table of existing) indexes.push(...(await new_column_index_statements(executor, table)));
+  // 先算好再建缺的表：表建好了，它的外键就靠着同名的旧索引，换不掉了
+  const indexes: [EntityMetadata, RebuiltIndexes<DeclaredIndex>][] = [];
+  for (const table of existing) {
+    const rebuilt = await plan_table_indexes(executor, table, names);
+    if (rebuilt.indexes.length > 0) indexes.push([table.metadata, rebuilt]);
+  }
   const statements = [
     ...existing.flatMap(table =>
       table.missing.map(column => add_column_sql(adapter, table.metadata, column, tableSet))
     ),
-    ...(missing.length > 0 ? [await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)] : []),
-    ...indexes
+    ...(missing.length > 0 ? [await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)] : [])
   ];
   if (statements.length > 0) await executor.execute(statements.join('\n'));
+  for (const [metadata, rebuilt] of indexes) await create_indexes(executor, metadata, rebuilt);
   const complete = existing.map(table => ({ ...table, missing: [] }));
   await build_referenced_indexes(upgrade, complete, missing);
-  // 名字让不开的跳过，不报错：这样的库一直打得开、读得出
+  // 名字让不开、旧数据不满足的跳过，不报错：这样的库一直打得开、读得出
   const { build } = await plan_constraint_indexes(executor, tableSet, complete);
   const repairs: IndexBuild[] = [];
   for (const repair of build) {

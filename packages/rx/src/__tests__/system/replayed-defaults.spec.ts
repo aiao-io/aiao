@@ -4,10 +4,12 @@ import { Entity } from '../../entity/entity.decorator.js';
 import { PropertyType } from '../../entity/metadata-options.interface.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import {
+  type ColumnDefaults,
   changesTableStructure,
   columnDefaultsKey,
   fillReplayedValues,
   lacksColumnValues,
+  NO_COLUMN_DEFAULTS,
   replayedMissingValue
 } from '../../system/replayed-defaults.js';
 
@@ -24,34 +26,37 @@ class ReplayedNote extends EntityBase {}
 
 describe('重放旧的新增记录时缺的字段写什么（US-045 AC#12）', () => {
   const now = new Date('2026-12-26T00:00:00.000Z');
-  const valueOf = (declaration: Record<string, unknown>, columnDefaults: Record<string, unknown> = {}) => {
+  /** 只有一列 `added` 的表：列上的默认值，或者另外说明 */
+  const columnWith = (values: Record<string, unknown>, others: Partial<ColumnDefaults> = {}): ColumnDefaults => ({
+    ...NO_COLUMN_DEFAULTS,
+    values: new Map(Object.entries(values)),
+    ...others
+  });
+  const ADDED = new Set(['added']);
+  const replay = (declaration: Record<string, unknown>, columnDefaults: ColumnDefaults = NO_COLUMN_DEFAULTS) => {
     const row: Record<string, unknown> = {};
     const added = { name: 'added', columnName: 'added', type: PropertyType.string, ...declaration };
-    fillReplayedValues(
-      { propertyMap: new Map([['added', added]]) } as never,
-      row,
-      new Map(Object.entries(columnDefaults)),
-      now
-    );
-    return row['added'];
+    const metadata = { propertyMap: new Map([[added.name, added]]) } as never;
+    return { row, ...fillReplayedValues(metadata, row, columnDefaults, now) };
   };
+  const valueOf = (...given: Parameters<typeof replay>) => replay(...given).row['added'];
 
   it('列上有常量默认值：不管现在怎么声明都取它', () => {
-    const column = { added: '普通' };
+    const column = columnWith({ added: '普通' });
     expect(valueOf({ default: '高' }, column)).toBe('普通');
     expect(valueOf({ default: '高', nullable: true }, column)).toBe('普通');
     expect(valueOf({ nullable: true }, column)).toBe('普通');
-    expect(valueOf({ nullable: true }, { added: null })).toBeNull();
+    expect(valueOf({ nullable: true }, columnWith({ added: null }))).toBeNull();
     expect(valueOf({ default: () => '算出来的' }, column)).toBe('普通');
     expect(valueOf({ default: 'CURRENT_TIMESTAMP' }, column)).toBe('普通');
   });
 
   it('列上没有默认值：可空的留空，必填的取现在声明的', () => {
-    // 新建的检出位表带着现在声明的默认值，不写就会得到它，所以写明是空
+    // 新建的检出位表带着现在声明的默认值，列上也可能留着用不上的，不写就会得到它们，所以写明是空
     expect(valueOf({ default: '高', nullable: true })).toBeNull();
     expect(valueOf({ type: PropertyType.date, default: 'CURRENT_TIMESTAMP', nullable: true })).toBeNull();
-    expect(valueOf({ nullable: true })).toBeUndefined();
-    expect(valueOf({ default: () => 'x', nullable: true })).toBeUndefined();
+    expect(valueOf({ nullable: true })).toBeNull();
+    expect(valueOf({ default: () => 'x', nullable: true })).toBeNull();
     expect(valueOf({ default: '高' })).toBe('高');
     expect(valueOf({ default: () => 'x' })).toBe('x');
     expect(valueOf({ type: PropertyType.date, default: 'CURRENT_TIMESTAMP' })).toBe(now);
@@ -61,35 +66,79 @@ describe('重放旧的新增记录时缺的字段写什么（US-045 AC#12）', (
 
   it('枚举后来不再有列上的那个值：当作列上没有默认值', () => {
     const kind = { type: PropertyType.enum, enum: ['low', 'high'] };
-    expect(valueOf({ ...kind, default: 'low' }, { added: 'high' })).toBe('high');
-    expect(valueOf({ ...kind, default: 'low' }, { added: 'normal' })).toBe('low');
-    expect(valueOf({ ...kind, default: 'low', nullable: true }, { added: 'normal' })).toBeNull();
-    expect(valueOf({ ...kind, nullable: true }, { added: null })).toBeNull();
+    expect(valueOf({ ...kind, default: 'low' }, columnWith({ added: 'high' }))).toBe('high');
+    expect(valueOf({ ...kind, default: 'low' }, columnWith({ added: 'normal' }))).toBe('low');
+    expect(valueOf({ ...kind, default: 'low', nullable: true }, columnWith({ added: 'normal' }))).toBeNull();
+    expect(valueOf({ ...kind, nullable: true }, columnWith({ added: null }))).toBeNull();
   });
 
-  it('加密字段不看列上的默认值：可空的不写这一列，必填的取现在声明的', () => {
-    expect(valueOf({ encrypted: true, nullable: true, default: '密文' }, { added: '明文' })).toBeUndefined();
-    expect(valueOf({ encrypted: true, default: '密文' }, { added: '明文' })).toBe('密文');
+  it('字段后来改成可空，旧表上的列还是非空：写不了空，取现在声明的', () => {
+    const notNull = columnWith({}, { notNull: ADDED });
+    expect(valueOf({ nullable: true, default: '高' }, notNull)).toBe('高');
+    expect(valueOf({ nullable: true, default: () => 'x' }, notNull)).toBe('x');
+    expect(valueOf({ nullable: true }, notNull)).toBeUndefined();
+    expect(valueOf({ nullable: true, default: '高' }, { ...notNull, values: new Map([['added', '普通']]) })).toBe(
+      '普通'
+    );
+  });
+
+  it('列上的默认值用不上：可空的写明是空，必填的取现在声明的', () => {
+    const unusable = columnWith({}, { unusable: ADDED });
+    expect(valueOf({ nullable: true }, unusable)).toBeNull();
+    expect(valueOf({ default: '高' }, unusable)).toBe('高');
+    expect(valueOf({ encrypted: true, nullable: true, default: '密文' }, unusable)).toBeNull();
+    expect(valueOf({ encrypted: true, default: '密文' }, unusable)).toBe('密文');
+  });
+
+  it('列上的默认值用不上，又空不了、没有别的值：交给写入侧取这一行现在的值，新的行写不进去', () => {
+    const unusable = columnWith({}, { unusable: ADDED });
+    const kept = { row: {}, filled: new Set(['added']), kept: ['added'] };
+    expect(replay({}, unusable)).toEqual(kept);
+    expect(replay({ nullable: true }, { ...unusable, notNull: ADDED })).toEqual(kept);
+    expect(replay({ encrypted: true }, unusable)).toEqual(kept);
+    // 没有默认值的不用管：不写它，非空的列自己会拦下
+    expect(replay({})).toEqual({ row: {}, filled: new Set(), kept: [] });
+    expect(replay({ default: '高' }, unusable)).toEqual({ row: { added: '高' }, filled: ADDED, kept: [] });
+  });
+
+  it('补上的 updatedAt：是这次写入的时刻，已有的行也要跟着变；是空或者固定的值，不能盖掉已有的', () => {
+    const updatedAt = { name: 'updatedAt', columnName: 'updated_at', type: PropertyType.date };
+    const filledOf = (...given: Parameters<typeof replay>) => [...replay(...given).filled];
+    expect(filledOf({ ...updatedAt, default: 'CURRENT_TIMESTAMP' })).toEqual([]);
+    expect(filledOf({ ...updatedAt, default: () => now })).toEqual([]);
+    expect(filledOf({ ...updatedAt, nullable: true })).toEqual(['updated_at']);
+    expect(filledOf({ ...updatedAt, nullable: true, default: () => now })).toEqual(['updated_at']);
+    expect(filledOf({ ...updatedAt }, columnWith({ updatedAt: now }))).toEqual(['updated_at']);
   });
 
   it('交回补了哪些列；记录里给了的、没补的不算，补上的 updatedAt 也不算', () => {
     const metadata = getEntityMetadata(ReplayedNote);
     const row: Record<string, unknown> = { id: 'a', title: undefined, createdAt: null };
-    const filled = fillReplayedValues(metadata, row, new Map([['title', '普通']]), now);
-    expect([...filled]).toEqual(['note_title']);
-    expect(row).toEqual({ id: 'a', title: '普通', createdAt: null, updatedAt: expect.any(Date) });
+    const { filled, kept } = fillReplayedValues(metadata, row, columnWith({ title: '普通' }), now);
+    expect([...filled].sort()).toEqual(['createdBy', 'note_title', 'secret', 'updatedBy', 'valueOf']);
+    expect(kept).toEqual([]);
+    expect(row).toEqual({
+      id: 'a',
+      title: '普通',
+      createdAt: null,
+      updatedAt: expect.any(Date),
+      createdBy: null,
+      updatedBy: null,
+      secret: null,
+      valueOf: null
+    });
   });
 
   it('写入时才求值的必填字段，由调用方给值', () => {
     const added = { name: 'added', columnName: 'added', type: PropertyType.string, default: () => 'x' } as never;
-    expect(replayedMissingValue(added, new Map(), () => '调用方给的')).toBe('调用方给的');
+    expect(replayedMissingValue(added, NO_COLUMN_DEFAULTS, () => '调用方给的')).toBe('调用方给的');
   });
 
-  it('只有缺了非加密字段的记录才要读表结构', () => {
+  it('缺了主键之外的字段才要读表结构，加密的也算：列上可能是非空的', () => {
     const metadata = getEntityMetadata(ReplayedNote);
     const complete = Object.fromEntries([...metadata.propertyMap.keys()].map(name => [name, null]));
     expect(lacksColumnValues(metadata, complete)).toBe(false);
-    expect(lacksColumnValues(metadata, { ...complete, secret: undefined })).toBe(false);
+    expect(lacksColumnValues(metadata, { ...complete, secret: undefined })).toBe(true);
     expect(lacksColumnValues(metadata, { ...complete, id: undefined })).toBe(false);
     expect(lacksColumnValues(metadata, { ...complete, title: undefined })).toBe(true);
     const inherited = Object.fromEntries(Object.entries(complete).filter(([name]) => name !== 'valueOf'));

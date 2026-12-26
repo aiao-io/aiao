@@ -96,15 +96,15 @@ await db.connect('sqlite');
 - 实体声明了、表里没有，平台又[补不了](#补不了的列)的列；
 - 表里有、实体没声明，又非空且没有默认值的列。留着它，每次新增都会失败。
 
-错误一次列出全部实体与列，`drifts` 里大多数列都带着可以放进迁移的语句，放进去之前先看[手写 `ALTER TABLE`](#手写-alter-table)里要注意的几件事。`missing` 里也会列出平台能自动补的列，它们没有 `reason`，不用管；有 `reason` 的才要写迁移。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
+错误一次列出全部实体与列。`drifts` 里 `missing` 是缺的列，大多带着可以放进迁移的语句，放进去之前先看[手写 `ALTER TABLE`](#手写-alter-table)里要注意的几件事；其中平台能自动补的没有 `reason`，不用管，有 `reason` 的才要写迁移。`extra` 是多出来的旧列，在迁移里用 `executor.dropColumn()` 删，见[在迁移里改名、删列](#在迁移里改名删列)。抛出时迁移写下的内容已经一起回滚，旧数据没有动过；加上迁移再连接即可。只比列在不在，不比类型与可空性。
 
-**同一张表又缺列又多出列，可能是字段改了名。** 照抄语句会补一个空列、删掉旧列，旧值就没了。改名要用 `RENAME COLUMN`，见[在迁移里改名、删列](#在迁移里改名删列)。
+**同一张表又缺列又多出列，可能是字段改了名。** 照着报错做会补一个空列、删掉旧列，旧值就没了。改名要用 `RENAME COLUMN`，见[在迁移里改名、删列](#在迁移里改名删列)。
 
-有三种列没有语句可给，报错会说明原因：
+有三种列不能照上面的办法处理，报错会说明原因：
 
 - **唯一的列**：字段或关系自己唯一，或者用在唯一索引里。用 `executor.addColumn()` 补，唯一索引由平台建。索引要用的名字，在有的用户的库里可能还被改过名的旧字段占着，写不出一条在每台设备上都对的语句。
 - **主键**：给主键改列名，看起来就是缺了一列。补一个空列保不住每一行的标识，把 `columnName` 写回原来的列名，或者另建一个实体。
-- **数据库不让删的旧列**：报错里带着数据库的原话。SQLite 系列删不掉建表时就带着取值检查的列（布尔、枚举、JSON、数组），把字段留在实体里、给它一个默认值，或者重建整张表。被应用自己的触发器、视图（PGlite 上还有生成列）用着的，先删掉它们，或者改成不用这一列。PGlite 只看得出触发器自己的函数里提没提到列名：注释里提到的也算，这个函数再去调用的函数看不到。
+- **删不掉的旧列**：带着 `blockedBy`，写明是什么用着它。别的表的外键引用着的，把字段留在实体里。SQLite 系列删不掉建表时就带着取值检查的列（布尔、枚举、JSON、数组），把字段留在实体里、给它一个默认值，或者重建整张表。被应用自己的触发器、视图或者生成列用着的，先删掉它们，或者改成不用这一列。触发器里用 `*` 把整行抄进另一张表的（例如 `INSERT INTO archive SELECT * …`）也算用着：少了一列就对不上了，改成写明列名。触发器用没用这一列，SQLite 系列认得准；PGlite 只在触发器自己的函数里按文字找，注释里提到的、别的表的同名列也算，这个函数再去调用的函数看不到。
 
 ```typescript
 import { AiaoRxColumnDriftError } from '@aiao/rx';
@@ -114,10 +114,8 @@ try {
 } catch (error) {
   if (!(error instanceof AiaoRxColumnDriftError)) throw error;
   for (const { entity, missing, extra } of error.drifts) {
-    console.error(
-      entity,
-      [...missing.filter(({ reason }) => reason), ...extra].flatMap(({ statements }) => statements)
-    );
+    for (const { column, reason, statements } of missing) if (reason) console.error(entity, column, reason, statements);
+    for (const { column, blockedBy } of extra) console.error(entity, column, blockedBy ?? '用 dropColumn 删掉');
   }
 }
 ```
@@ -134,6 +132,8 @@ try {
 
 - **应用要同步**：改了之后才安装的设备，拉取到加这个字段之前的旧记录，得到的是新的默认值，和从旧版升级上来的设备不一样。
 - **字段必填，列又是在迁移里用 `addColumn` 补的**：表里的这一列没有默认值，旧记录里没有这个字段时，按实体现在声明的默认值补。
+
+枚举字段也不要去掉原来当默认值的那个选项。去掉之后，旧行切走再切回来，可空的变成空，必填的变成现在的默认值。
 
 **字段改了名、改了 `columnName`，对数据库来说就是加了一个新字段**，只改大小写也算。旧列可空或有默认值、新字段又能自动补时，没写迁移也能打开，但新字段里没有旧值，旧值留在旧列里；其余情况 `connect()` 会报错。要保住旧值，见[在迁移里改名、删列](#在迁移里改名删列)。SQLite 系列的列名不分大小写，只改大小写时不会补新列，但读出来是空的，同样要写迁移改列名。
 
@@ -163,7 +163,7 @@ try {
 - **列的定义写在迁移里，不看实体现在的样子。** 以后实体改了、删了这个字段，这条迁移照样能跑，跳过几版直接升级的用户也不会卡住。`name` 写数据库里的列名，枚举字段另写 `enum`，加密字段另写 `encrypted: true`。
 - **实体停用之后**，给它补列的旧迁移照样能跑，迁移里用到的实体类要留着。`ensureSchema` 只收还在用的实体，要把旧迁移里对它的 `ensureSchema` 和写入一起删掉。照下面「只填空着的行」写的迁移，改回看 `addColumn` 的返回值：返回 `false` 就跳过 `UPDATE`。
 - **表改了名，要回头改旧迁移。** `addColumn`、`ensureSchema` 和 `tableRef` 用的都是实体现在的表名，从更早的版本直接升级时，旧迁移跑在改名之前，找不到旧表。在那条旧迁移的开头先把旧表改成现在的名字，后来改名的那条也留着。两处都写成「旧表还在才改」，不要写成「新表不在才改」，否则旧数据会留在没人读的旧表里。没有改旧迁移的，会遇到这几种情况：
-  - 用 `addColumn` 的，`connect()` 报错，点名是哪条迁移、哪一列。
+  - 用 `addColumn`、`dropColumn` 的，到最后那一列还缺着、或者还没删掉，`connect()` 就报错，点名是哪条迁移、哪一列。
   - 用 `tableRef` 手写语句的，查不到表就跳过去了，**不会报错**，新字段是空的。
   - 改名的是外键引用的表：`ensureSchema`（SQLite 系列上还有补外键列的 `addColumn`）会按新名字先建一张空表，后面的改名撞上它，`connect()` 报错并点名是哪条迁移先建的。
 - 这条迁移要和新字段在同一版发布。字段早一版就发出去了的，旧行已经自动补成空，`addColumn` 返回 `false`，改在[连接之后](#连接之后给新列回填)回填。
@@ -204,7 +204,7 @@ await executor.query(`UPDATE ${executor.tableRef(Tag)} SET "slug" = 'inbox' WHER
 
 唯一索引那两行不看库里有几行数据：同一个应用在每台设备上结论相同。
 
-`connect()` 遇到它们会抛 `AiaoRxColumnDriftError`，一次列出全部实体与列，附上可以放进迁移的 SQL（唯一的列和主键没有），库停在升级之前。
+`connect()` 遇到它们会抛 `AiaoRxColumnDriftError`，一次列出全部实体与列，附上处理办法，库停在升级之前。
 
 另外三种情况报的是别的错误：
 
@@ -261,8 +261,8 @@ PGlite 要等全部迁移跑完才建外键约束，在那之前删掉被引用�
 
 补列优先用 `addColumn`，下面这些它都会替你做。`AiaoRxColumnDriftError` 给的语句不照报错那台设备的情况写，抄进迁移后在每台设备上都适用，但不论照抄还是自己写，都要注意：
 
-- **先查表和列在不在**，写法见[在迁移里改名、删列](#在迁移里改名删列)的示例。有的用户跳过了引入这个实体的那一版，库里还没有表；有的库是在已经带这一列的版本上新建的。不查的话，这些用户的库打不开，而你用自己的旧库测不出来。
-- **外键引用的是这一版新加的实体**，先调用 `executor.ensureSchema([Folder])` 把它的表建出来。报错里这样的列带着 `requiresTable`。
+- **先查表和列在不在**，写法见[直接改列名](#直接改列名)的示例。有的用户跳过了引入这个实体的那一版，库里还没有表；有的库是在已经带这一列的版本上新建的。不查的话，这些用户的库打不开，而你用自己的旧库测不出来。
+- **外键引用的是别的实体**，先调用 `executor.ensureSchema([Folder])`，不管那个实体是不是这一版才加的：有的用户跳过了加它的那一版，库里还没有它的表；表已经有时，这一句什么也不做。报错里这样的列带着 `requiresTable`。
 - **改完表，先调用一次 `executor.ensureSchema([Note])`，再写这张表**。触发器按新结构重建之后，回填才进变更日志。
 - **PGlite 上改表之前先执行 `SET CONSTRAINTS ALL IMMEDIATE`，改完用 `SET CONSTRAINTS ALL DEFERRED` 还原**。前面的迁移写过外键时，不加这句改不了表。报错给的语句里已经带上了。
 - **默认值是当前时间的列，PGlite 上分两句写**：先加没有默认值的列，再设默认值。写成一句 `ADD COLUMN … DEFAULT now()`，全部旧行都会填上升级那一刻的时间。SQLite 系列只要前一句，它加列时不收这种默认值：用实体保存时平台会填，直接写 SQL 新增的行要自己写上这一列。
@@ -327,24 +327,45 @@ await versionManager.switchBranch(current.id);
 2. [连接之后给新列回填](#连接之后给新列回填)，每条分支各写一次。
 3. 旧列可以一直留着。要删，先确认没有用户会从第 1 步之前的版本直接升上来：那样加列和删列在一次连接里跑完，旧值来不及写进新列就没了。远端的旧列再晚一步删，还没推送的旧改动仍带着它。
 
-改名和删列都要先删变更触发器。迁移运行时，表上还挂着按旧结构生成的触发器，连接要等全部迁移跑完才重建。它引用着被改名、删掉的列，会挡住两种写法：
+### 删列
 
-- **PGlite**：改名或删列之后，同一次 `connect()` 里再写这张表就会失败，写在同一条迁移里、写在后面的迁移里都一样。
-- **SQLite 系列**：删列那一句 `ALTER TABLE … DROP COLUMN` 自己就会失败。
-
-SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：
+实体去掉字段之后，表里的旧列用 `dropColumn` 删，SQLite 系列与 PGlite 写法一样：
 
 ```typescript
 {
   name: '0003-drop-note-title',
   async up(executor) {
+    await executor.dropColumn(Note, 'title');
+  },
+  async down() {}
+}
+```
+
+- 第二个参数是数据库里的列名：字段写了 `columnName` 的写它，关系写外键列名。没有这一列、表还没建时什么都不做，返回 `false`。
+- **不要手写 `DROP COLUMN`，也不要把某个库里的 `DROP INDEX` 抄进迁移。** 用到这一列的索引和触发器，每台设备上可能都不一样。`dropColumn` 在每台设备上现查，用到这一列的索引、平台自己的触发器一起删掉，再按新结构重建变更触发器，后面的写入照常进变更日志。
+- 删掉的索引里，实体还用同一个名字声明着的，等全部迁移跑完按现在的声明建回来，唯一性不会丢。例如唯一索引 `pair` 原来管 `title`、`legacy` 两列，现在只管 `title`。剩下的列里已经有重复的值时建不回来，`connect()` 报错，写明实体、索引和重复的组数，整个升级回滚，旧列还在。在这条迁移里先把重复的值改好，再删列。
+- 用着这一列的索引里，写了 `where`、`expression`、`method` 或 `dialects` 的不会自动建回来。实体还声明着的，在同一条迁移里删列之后自己建，不建的话 `connect()` 抛 `AiaoRxConstraintDriftError`，整个升级回滚。
+- **删不掉时 `connect()` 报错，整个升级回滚。** 别的表的外键还引用着它、应用自己的触发器或视图还用着它的，报错会点名；生成列用着的也删不掉；SQLite 系列还删不掉建表时就带着取值检查的列（布尔、枚举、JSON、数组）。处理办法见[表的列与实体对不上时](#表的列与实体对不上时)。
+- 表按实体现在的名字找。后来的迁移才把表改成这个名字的，从更早的版本直接升级时这里找不到旧表，`connect()` 报错并点名这条迁移，整个升级回滚。不替你补着删：这条迁移里搬旧值的语句也跳过去了，删掉旧值就没了。改法见上面的[补列的同时回填](#补列的同时回填)，在这条旧迁移的开头先把旧表改成现在的名字。
+- 实体停用之后，迁移里用到的实体类要留着。
+
+### 直接改列名
+
+改名没有对应的方法，要手写，并且先删变更触发器。迁移运行时，表上还挂着按旧结构生成的触发器，连接要等全部迁移跑完才重建。PGlite 上不删的话，改名之后同一次 `connect()` 里再写这张表就会失败，写在同一条迁移里、写在后面的迁移里都一样；SQLite 系列上不删的话，后面的写入会按旧字段名记进变更日志。
+
+SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：
+
+```typescript
+{
+  name: '0003-rename-note-title',
+  async up(executor) {
     const table = executor.tableRef(Note); // "app$note"
     const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
-    if (!rows.some(([name]) => name === 'title')) return; // 表还没有、已经删过，或者表后来改了名
+    if (!rows.some(([name]) => name === 'title')) return; // 表还没有、已经改过，或者表后来改了名
     for (const event of ['insert', 'update', 'delete']) {
       await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
     }
-    await executor.query(`ALTER TABLE ${table} DROP COLUMN "title"`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
   },
   async down() {}
 }
@@ -354,40 +375,51 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 
 ```typescript
 {
-  name: '0003-drop-note-title',
+  name: '0003-rename-note-title',
   async up(executor) {
     const table = executor.tableRef(Note); // "app"."note"
+    const { rows } = await executor.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'app' AND table_name = 'note' AND column_name = 'title'`
+    );
+    if (rows.length === 0) return; // 表还没有、已经改过，或者表后来改了名
     await executor.query('SET CONSTRAINTS ALL IMMEDIATE'); // 前面的迁移写过这张表时，不加这句改不了表
     await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
-    await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
     await executor.query('SET CONSTRAINTS ALL DEFERRED'); // 还给后面的迁移：先写子行、再写父行仍然可以
   },
   async down() {}
 }
 ```
 
-直接改列名时，把 `DROP COLUMN` 那一句换成 `RENAME COLUMN "title" TO "heading"`，其余一样。PGlite 的改名不支持 `IF EXISTS`，要像 SQLite 那段一样先查列在不在。
+**改名之前，新列也要查。** 表是这次升级里 `ensureSchema` 刚建的话，新列一开始就在，改名会重名，`connect()` 报错。两列都在时，先把旧列的值写进新列，再用 `dropColumn` 删旧列。
 
-**改名之前，新列也要查。** 表是这次升级里 `ensureSchema` 刚建的话，新列一开始就在，改名会重名，`connect()` 报错。两列都在时，先把旧列的值写进新列，再删触发器、删旧列。
+**列上有索引时**，唯一字段的旧索引仍带着旧字段名，新名字的索引会在迁移跑完后建好，两个都在也不影响使用。以后再加字段、关系，用回旧名字时，平台补列会先让旧索引、旧外键约束让出名字，改过名的字段照样唯一、照样引用得上。有两种情况会报错：
 
-**换字段的类型**，当成加一个新字段来做：给新类型另起一个字段名，设成可空，旧字段留着，[连接之后](#连接之后给新列回填)每条分支各换算一次。旧列以后要不要删，看上面的第 3 步。不要沿用原来的字段名，只换 `columnName` 也不行：变更日志按字段名记着旧类型的值，切换分支、恢复删掉的行时会把它写进新列。PGlite 会报错，切不过去；SQLite 系列读出来的还是旧类型的值。
+- 名字让不开：它是另一张表的唯一索引；占着它的是带条件、按表达式建的唯一索引；PGlite 上还有一种，旧索引正被别的表的外键靠着。报错会点名。
+- 旧索引管着的那几列，现在只由一个归一化（`normalized`，不分大小写、空值也算相同）的唯一索引管着，它还没有建，而旧数据里有按它算重复的值。报错写明实体、索引和重复的组数，在迁移里先把重复的值改好，或者给新加的字段换一个名字。PGlite 上还有一种：那几列现在只由字段自己的 `unique` 管着，它不管末尾的空格，旧数据里有只差末尾空格的值。
 
-**列上有索引时**，两种写法都要多做一步：
+想把旧索引删掉的，它在 SQLite 系列上叫 `idx_<物理表名>_<字段名>`，例如 `"idx_app$note_title"`；在 PGlite 上叫 `idx_<命名空间>_<表名>_<字段名>`，例如 `"app"."idx_app_note_title"`。
 
-- 删列：别的表的外键引用着的列不要删，删完两张表都写不了，要把字段留着。SQLite 系列要先用 `DROP INDEX IF EXISTS` 删掉用到这一列的索引；同名的索引实体上还声明着的，删完列要按现在的定义建回来。`AiaoRxColumnDriftError` 给的删列语句里已经带上了。
-- 改名：唯一字段的旧索引仍带着旧字段名，新名字的索引会在迁移跑完后建好，两个都在也不影响使用。以后再加字段、关系，用回旧名字时，平台补列会先让旧索引、旧外键约束让出名字，改过名的字段照样唯一、照样引用得上。让不开的会报错点名：名字是另一张表的唯一索引；占着它的是带条件、按表达式建的唯一索引；PGlite 上还有一种，旧索引正被别的表的外键靠着。想把旧索引删掉的，它在 SQLite 系列上叫 `idx_<物理表名>_<字段名>`，例如 `"idx_app$note_title"`；在 PGlite 上叫 `idx_<命名空间>_<表名>_<字段名>`，例如 `"app"."idx_app_note_title"`。
-
-**删掉或改名的是全文搜索的字段时**，搜索插件的触发器和索引也用着它，改表之前先把它们连同安装记录一起删掉，语句见[搜索插件](../plugins/rx-plugin-search/README.md#schema-漂移处理)。索引在连接时按新的字段重新建好。不删的话：
-
-- 删列：SQLite 系列上 `DROP COLUMN` 那一句就失败；PGlite 上删得掉，之后写这张表会失败。`AiaoRxColumnDriftError` 在 PGlite 上给的删列语句已经带着删触发器，安装记录仍要自己删。
-- 改名：PGlite 上改完之后写这张表会失败。
-- 只要实体还有 `searchable` 字段，两种后端都会在连接时抛 `SearchSchemaMismatchError`。
-
-**触发器用的是建它时的表名。** 表在迁移里改过名、之后还没有用 0.0.32 或更新的版本打开过的，触发器仍叫旧表名。这时新旧两个名字都要 `DROP TRIGGER IF EXISTS`，只删新名字的，这次升级会失败，重试也一样。
+**触发器用的是建它时的表名。** 表在迁移里改过名、之后还没有用 0.0.32 或更新的版本打开过的，触发器仍叫旧表名。这时新旧两个名字都要 `DROP TRIGGER IF EXISTS`。只删新名字的，之后的迁移再写这张表时，PGlite 报错、升级失败，重试也一样；SQLite 系列不报错，但这些改动记在旧的实体名、字段名下，推不出去。`dropColumn` 不受影响，它按触发器的内容找。
 
 删掉触发器之后，这次迁移里对这张表的写入不进变更日志。改完表再调用一次 `executor.ensureSchema([Note])`，触发器就按新结构建回来，后面的写入照常记录。
 
-> 逐版升级测不出触发器的问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次；用了分支的，再切走、切回来看一遍值在不在。
+### 换字段的类型
+
+当成加一个新字段来做：给新类型另起一个字段名，设成可空，旧字段留着，[连接之后](#连接之后给新列回填)每条分支各换算一次。旧列以后要不要删，看[本节开头](#在迁移里改名删列)的第 3 步。不要沿用原来的字段名，只换 `columnName` 也不行：变更日志按字段名记着旧类型的值，切换分支、恢复删掉的行时会把它写进新列。PGlite 会报错，切不过去；SQLite 系列读出来的还是旧类型的值。
+
+### 全文搜索的字段
+
+删掉或改名的是全文搜索的字段时，搜索插件的索引和安装记录也要处理。改表之前先把它们连同触发器一起删掉，语句见[搜索插件](../plugins/rx-plugin-search/README.md#schema-漂移处理)，索引在连接时按新的字段重新建好。不删的话：
+
+- 删列：`dropColumn` 会摘掉用着这一列的搜索触发器，旧的索引和安装记录还留着。
+- 改名：PGlite 上改完之后写这张表会失败。
+- 只要实体还有 `searchable` 字段，两种后端都会在连接时抛 `SearchSchemaMismatchError`。
+
+### 发版前试一次
+
+逐版升级测不出触发器的问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次；用了分支的，再切走、切回来看一遍值在不在。
 
 ## 命名与顺序建议
 

@@ -9,6 +9,7 @@ import {
   type AiaoRxColumnDrift,
   type AiaoRxColumnDriftColumn,
   AiaoRxColumnDriftError,
+  type AiaoRxColumnDriftExtraColumn,
   type AiaoRxColumnDriftReason,
   AiaoRxError
 } from '../AiaoRxError.js';
@@ -31,26 +32,45 @@ export const declaredColumnNames = (metadata: EntityMetadata): string[] => [
 ];
 
 /**
- * 从 `EntityBase` 之外的基类继承来的列名，排好序；没有就是 `undefined`。
+ * 从 `EntityBase` 之外的基类继承来的列的声明，按列名排好序；没有就是 `undefined`。
  *
  * @param metadata - 实体元数据
  *
  * @remarks
- * 结构指纹取实体的 `properties` 与 `relations`，那只是本类声明的。只给基类加字段时子类的指纹不变，
+ * 结构指纹取实体的 `properties` 与 `relations`，那只是本类声明的。只改基类的字段时子类的指纹不变，
  * 旧库一直走快速路径，可写检出位的第二套表也不重建，所以引导指纹与表集指纹要另外带上这一份。
+ * 要整个声明，不能只要列名：字段从必填改成可空，第二套表不重建的话还是非空的，重放旧记录时写空就失败。
  * 只继承 `EntityBase` 的实体没有这一份，表集指纹与以前逐字相同，已经开着的检出位不会因此整套重建。
  *
  * @internal
  */
-export const inheritedColumnNames = (metadata: EntityMetadata): readonly string[] | undefined => {
+export const inheritedColumns = (
+  metadata: EntityMetadata
+): readonly (EntityPropertyMetadata | EntityRelationMetadata)[] | undefined => {
   const own = new Set([
     ...(ENTITY_BASE_METADATA_OPTIONS.properties ?? []).map(({ name }) => name),
     ...metadata.properties.map(({ columnName }) => columnName),
     ...metadata.relations.map(relation => ('columnName' in relation ? relation.columnName : undefined))
   ]);
-  const inherited = declaredColumnNames(metadata).filter(column => !own.has(column));
-  return inherited.length > 0 ? inherited.sort() : undefined;
+  const inherited = [...metadata.propertyMap.values(), ...metadata.foreignKeyRelationMap.values()].flatMap(column => {
+    const name = 'columnName' in column ? column.columnName : undefined;
+    return name === undefined || own.has(name) ? [] : [{ name, column }];
+  });
+  if (inherited.length === 0) return undefined;
+  return inherited.sort((a, b) => (a.name < b.name ? -1 : 1)).map(({ column }) => column);
 };
+
+/** `INSERT INTO … SELECT *`、`VALUES (OLD.*)`；`count(*)` 与乘号不算。 */
+const INSERTS_ALL_COLUMNS = /\binsert\s+into\b[^;]*(?:\b(?:select|distinct|all)|[,.])\s*\*/i;
+
+/**
+ * 语句里有没有用 `*` 把整行抄进一张表：没有写明列名，表少一列就对不上了，看列名看不出来。
+ *
+ * @param sql - 触发器的语句，或者它的函数的正文
+ *
+ * @internal
+ */
+export const insertsAllColumns = (sql: string): boolean => INSERTS_ALL_COLUMNS.test(sql);
 
 /** 外键列落在本表上的关系。 */
 type ForeignKeyRelation = Extract<EntityRelationMetadata, { kind: RelationKind.ONE_TO_ONE | RelationKind.MANY_TO_ONE }>;
@@ -226,41 +246,61 @@ export interface EntityTableColumns {
   readonly extra: readonly string[];
 }
 
-/** 删掉一列的语句；这个库删不掉它时没有语句，另给原因。 */
-export type DropColumnStatements = Pick<AiaoRxColumnDriftColumn, 'statements' | 'blockedBy'>;
-
 /**
- * 要删的列还被外键引用着时的结果：删了它，外键两头的表都写不了，或者根本删不掉。
+ * 列还被外键引用着时，删不掉它的原因：PostgreSQL 不让删；SQLite 让删，删完外键两头的表都写不了。
  *
  * @param tables - 外键在哪些表上
  *
  * @internal
  */
-export const referencedColumnDrop = (tables: readonly string[]): DropColumnStatements => ({
-  statements: [],
-  blockedBy: `referenced by a foreign key of ${tables.join(', ')}`
-});
+export const referencedColumnReason = (tables: readonly string[]): string =>
+  `referenced by a foreign key of ${tables.join(', ')}`;
 
-/** 两种语句的写法，由适配器给出。 */
+/**
+ * 迁移里的 `dropColumn` 删不掉一列时的报错。
+ *
+ * @param metadata - 列所在的实体
+ * @param column - 物理列名
+ * @param reason - 数据库的原话，或者 {@link referencedColumnReason}
+ *
+ * @internal
+ */
+export const undroppableColumnError = (
+  { namespace, name }: EntityMetadata,
+  column: string,
+  reason: string
+): AiaoRxError =>
+  new AiaoRxError(
+    `删不掉 ${namespace}/${name} 的列 ${column}：${reason}。库停在升级之前。` +
+      `点名了触发器、视图或索引的，在迁移里先删掉它；生成列用着的，先删掉那个生成列；表上的约束、别的表的外键用着这一列的，把字段声明回来，或者重建那张表。` +
+      `再重新连接。`
+  );
+
+/** 本方言的写法与判断，由适配器给出。 */
 export interface ColumnDriftStatements {
   /** 把缺的列补成可空列，外键也带上。应用会抄进迁移，在每台设备上跑，所以不能照这一台库的现状写；唯一的列不会来问 */
   readonly add: (metadata: EntityMetadata, column: string) => readonly string[];
-  /** 删掉多出来的列。只在一定会抛错时调用 */
-  readonly drop: (table: EntityTableColumns, column: string) => Promise<DropColumnStatements>;
+  /** 这个库删不掉多出来的这一列的原因；删得掉就是 `undefined`。只在一定会抛错时调用，不改库 */
+  readonly undroppable: (metadata: EntityMetadata, column: string) => Promise<string | undefined>;
 }
 
-/** 外键列引用的实体还没有表时，它的 `命名空间/名字`。 */
-const tableToCreate = (
-  { namespace, foreignKeyRelationMap }: EntityMetadata,
+/**
+ * 外键列引用的是另一个业务实体时，它的 `命名空间/名字`。
+ *
+ * 不管报错的这个库里它的表建没建：语句会在别的设备上跑，跳过了几个版本的库里可能还没有。
+ */
+const tableToEnsure = (
+  { namespace, name, foreignKeyRelationMap }: EntityMetadata,
   column: string,
-  missingTables: readonly EntityType[]
+  registered: readonly EntityType[]
 ): string | undefined => {
   const relation = Array.from(foreignKeyRelationMap.values()).find(
     candidate => 'columnName' in candidate && candidate.columnName === column
   );
   if (!relation) return undefined;
   const target = entityKey(relation.mappedNamespace ?? namespace, relation.mappedEntity);
-  return missingTables
+  if (target === entityKey(namespace, name)) return undefined;
+  return registered
     .map(EntityType => getEntityMetadata(EntityType))
     .map(metadata => entityKey(metadata.namespace, metadata.name))
     .find(key => key === target);
@@ -284,14 +324,14 @@ const missingColumn = (
   metadata: EntityMetadata,
   column: string,
   statements: ColumnDriftStatements,
-  missingTables: readonly EntityType[]
+  registered: readonly EntityType[]
 ): AiaoRxColumnDriftColumn => {
   const reason = columnDriftReason(metadata, column);
   // 缺主键列多半是主键改了名。补一个可空列、再删掉旧的，全部行的标识就没了，所以不给语句
   if (reason === 'primary-key') return { column, reason, statements: [] };
   // 唯一索引的名字可能还被改过名的旧列占着，占没占每台设备不一样，写不出一条都对的语句：只能用 `addColumn`
   if (isUniqueColumn(metadata, column)) return { column, ...(reason && { reason }), statements: [] };
-  const requiresTable = tableToCreate(metadata, column, missingTables);
+  const requiresTable = tableToEnsure(metadata, column, registered);
   return {
     column,
     ...(reason && { reason }),
@@ -300,19 +340,27 @@ const missingColumn = (
   };
 };
 
+const undeclaredColumn = async (
+  metadata: EntityMetadata,
+  column: string,
+  statements: ColumnDriftStatements
+): Promise<AiaoRxColumnDriftExtraColumn> => {
+  const blockedBy = await statements.undroppable(metadata, column);
+  return { column, ...(blockedBy !== undefined && { blockedBy }) };
+};
+
 const describeDrift = async (
-  table: EntityTableColumns,
+  { metadata, missing, extra }: EntityTableColumns,
   statements: ColumnDriftStatements,
-  missingTables: readonly EntityType[]
+  registered: readonly EntityType[]
 ): Promise<AiaoRxColumnDrift> => {
-  const { metadata, missing, extra } = table;
-  const undeclared: AiaoRxColumnDriftColumn[] = [];
-  for (const column of extra) undeclared.push({ column, ...(await statements.drop(table, column)) });
+  const undeclared: AiaoRxColumnDriftExtraColumn[] = [];
+  for (const column of extra) undeclared.push(await undeclaredColumn(metadata, column, statements));
   return {
     entity: metadata.name,
     namespace: metadata.namespace,
     tableName: metadata.tableName,
-    missing: missing.map(column => missingColumn(metadata, column, statements, missingTables)),
+    missing: missing.map(column => missingColumn(metadata, column, statements, registered)),
     extra: undeclared
   };
 };
@@ -321,14 +369,14 @@ const describeDrift = async (
  * 有平台处理不了的列就抛错，一次列全；缺的列都能自动补时不抛。
  *
  * @param tables - 每张已有的表的现状
- * @param statements - 本方言的语句写法
- * @param missingTables - 表还没建的实体；外键引用到它们的，报错里说先建表
+ * @param statements - 本方言的写法与判断
+ * @param registered - 全部业务实体；缺的外键列引用到它们的，报错里说先建表
  * @throws {@link AiaoRxColumnDriftError} 至少有一列缺着又不能自动补，或者多出来又会拒绝新增
  */
 export const assertEntityColumns = async (
   tables: readonly EntityTableColumns[],
   statements: ColumnDriftStatements,
-  missingTables: readonly EntityType[]
+  registered: readonly EntityType[]
 ): Promise<void> => {
   const isBlocked = ({ metadata, missing, extra }: EntityTableColumns) =>
     extra.length > 0 || missing.some(column => columnDriftReason(metadata, column) !== undefined);
@@ -336,7 +384,7 @@ export const assertEntityColumns = async (
   const drifts: AiaoRxColumnDrift[] = [];
   for (const table of tables) {
     if (table.missing.length > 0 || table.extra.length > 0) {
-      drifts.push(await describeDrift(table, statements, missingTables));
+      drifts.push(await describeDrift(table, statements, registered));
     }
   }
   throw new AiaoRxColumnDriftError(drifts);

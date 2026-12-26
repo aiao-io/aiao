@@ -13,6 +13,7 @@ import { GenerateSqlResult } from '../query/query_sql.js';
 import type { SQLiteCompatibleType } from '../sqlite-core.interface.js';
 import {
   EncryptionContext,
+  get_primary_key_column,
   normalizeCreateEntity,
   quote_sql_identifier,
   ROWID,
@@ -31,6 +32,8 @@ export interface InsertSqlOptions extends IMutationContext {
    * 给了就不再另外补默认值，还缺的列留空；库里已经有这一行时，这几列保持原样。
    */
   filledColumns?: ReadonlySet<string>;
+  /** 没有值可写的列（物理列名）：沿用库里这一行现在的值；没有这一行就是空，非空的列会拦下这次写入 */
+  keptColumns?: readonly string[];
   encryption?: EncryptionContext;
 }
 
@@ -108,12 +111,19 @@ export const generate_entity_insert_sql = async <T extends EntityType>(
 
   const needSaveData = await transformEntityValueToSql(metadata, entityData, context?.encryption);
   const setColumns = Object.keys(needSaveData);
-  const setPlaceholders = Array(setColumns.length).fill('?').join(',');
-  const params = Object.values(needSaveData) as SQLiteCompatibleType[];
+  const primaryKeyColumn = get_primary_key_column(metadata);
+  const keptColumns = (context?.keptColumns ?? []).filter(column => !Object.hasOwn(needSaveData, column));
+  const current_value_sql = (column: string): string =>
+    `(SELECT ${quote_sql_identifier(column)} FROM ${quote_sql_identifier(tableName)} WHERE ${quote_sql_identifier(primaryKeyColumn)} = ?)`;
+  const insertedColumns = [...setColumns, ...keptColumns].map(quote_sql_identifier).join(',');
+  const values = [...setColumns.map(() => '?'), ...keptColumns.map(current_value_sql)].join(',');
+  const params = [
+    ...Object.values(needSaveData),
+    ...keptColumns.map(() => needSaveData[primaryKeyColumn])
+  ] as SQLiteCompatibleType[];
 
-  let sql = `INSERT INTO ${quote_sql_identifier(tableName)} (${setColumns.map(quote_sql_identifier).join(',')}) VALUES (${setPlaceholders})`;
+  let sql = `INSERT INTO ${quote_sql_identifier(tableName)} (${insertedColumns}) VALUES (${values})`;
   if (context?.useReplace) {
-    const primaryKeyColumn = metadata.propertyMap.get('id')?.columnName ?? 'id';
     const { filledColumns } = context;
     sql += generate_upsert_clause(
       primaryKeyColumn,

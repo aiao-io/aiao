@@ -147,13 +147,14 @@ export {
   assertEntityColumns,
   currentTimestampValue,
   declaredColumnNames,
+  insertsAllColumns,
   isCurrentTimestampDefault,
   migrationColumnProperty,
   plainIndexesUsing,
-  referencedColumnDrop,
+  referencedColumnReason,
   resolveSchemaEntities,
+  undroppableColumnError,
   type ColumnDriftStatements,
-  type DropColumnStatements,
   type EntityTableColumns,
   type SchemaEntities
 } from './system/column-drift.js';
@@ -176,12 +177,17 @@ export {
 } from './system/referenced-index.js';
 // 旧表上建索引时名字还被旧的占着：两后端按同一口径让开或者报错（US-045）。
 export {
-  canReplaceIndex,
+  assertUniqueValues,
+  canRebuildIndex,
+  hasUniqueValues,
   planIndexRebuild,
+  type CountDuplicates,
   type RebuildableIndex,
   type RebuiltIndexes,
   type StoredIndex
 } from './system/index-rebuild.js';
+// 迁移跑完之后不见了的索引：两后端按同一口径找出来，在升级的事务里建回去（US-045）。
+export { lostIndexes, type StoredNames } from './system/lost-indexes.js';
 // 重放旧的新增记录时，记录里没有的字段写什么：两后端与 `@aiao/rx-plugin-working-tree` 的导入核对同一口径。
 export {
   NO_COLUMN_DEFAULTS,

@@ -1,4 +1,4 @@
-import type { EntityMetadata, WorktreeTableSet } from '@aiao/rx';
+import { type EntityMetadata, insertsAllColumns, type WorktreeTableSet } from '@aiao/rx';
 import { asStoredIdentifier, MAX_IDENTIFIER_BYTES } from '../stored-identifier.js';
 import { getSchemaName } from '../table-name-resolver.js';
 import type { PGliteRowReader } from '../version/read_current_branch_id.js';
@@ -18,7 +18,8 @@ const TRIGGERS_SQL = `
       JOIN pg_catalog.pg_attribute AS a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
       WHERE d.classid = 'pg_catalog.pg_trigger'::regclass AND d.objid = g.oid
         AND d.refclassid = 'pg_catalog.pg_class'::regclass AND d.refobjid = t.oid AND a.attname = $3::text::name
-    ) AS "depends"
+    ) AS "depends",
+    EXISTS (SELECT 1 FROM pg_get_keywords() AS k WHERE k.word = $3::text AND k.catcode = 'R') AS "isReserved"
   FROM pg_catalog.pg_class AS t
   JOIN pg_catalog.pg_namespace AS n ON n.oid = t.relnamespace AND n.nspname = $1::text::name
   CROSS JOIN pg_catalog.pg_trigger AS g
@@ -33,6 +34,8 @@ interface TriggerRow {
   readonly logsChanges: boolean;
   readonly text: string;
   readonly depends: boolean;
+  /** 列名是保留字，如 `end`、`limit`、`desc`：每个函数里都有它们 */
+  readonly isReserved: boolean;
 }
 
 /** 搜索插件的触发器叫什么，见 `buildFtsTriggersSql`。 */
@@ -40,7 +43,7 @@ const SEARCH_TRIGGER_SUFFIX = '__fts_trg';
 
 /** 删一列之前要管的触发器，按名字；都不带引号。 */
 export interface TriggersUsingColumn {
-  /** 平台自己的，在语句里一起删：变更触发器，与搜索插件的触发器。这一台库里没有的也列出来 */
+  /** 平台自己的，跟着列一起删：变更触发器，与搜索插件的触发器 */
   readonly platform: readonly string[];
   /** 应用自己的、用着这一列的 */
   readonly others: readonly string[];
@@ -49,13 +52,18 @@ export interface TriggersUsingColumn {
 /** 名字到了这么长，就可能是截短过的：截断处最多空出不到一个字符（UTF-8 最长 4 字节）。 */
 const MAYBE_TRUNCATED_BYTES = MAX_IDENTIFIER_BYTES - 3;
 
-/** 文字里有没有这个标识符。不加引号的不分大小写，存成小写；截短过的，正文里写的还是全名，后面可以接着有。 */
-const mentions = (text: string, name: string): boolean => {
+/**
+ * 文字里有没有这个标识符。不加引号的不分大小写，存成小写；截短过的，正文里写的还是全名，后面可以接着有。
+ *
+ * 保留字当列名用时，要么带着引号，要么跟在点的后面（`NEW.end`），别处的是语法。
+ */
+const mentions = (text: string, name: string, isReserved = false): boolean => {
   const escaped = name.replace(/[\\^$.*+?()[\]{}|]/g, String.raw`\$&`);
   const flags = name === name.toLowerCase() ? 'iu' : 'u';
   const maybeTruncated = new TextEncoder().encode(name).length >= MAYBE_TRUNCATED_BYTES;
   const end = maybeTruncated ? '' : String.raw`(?![\p{L}\p{N}_$])`;
-  return new RegExp(String.raw`(?<![\p{L}\p{N}_$])${escaped}${end}`, flags).test(text);
+  const start = isReserved ? String.raw`(?<="|\.\s*)` : String.raw`(?<![\p{L}\p{N}_$])`;
+  return new RegExp(`${start}${escaped}${end}`, flags).test(text);
 };
 
 /**
@@ -67,11 +75,10 @@ const mentions = (text: string, name: string): boolean => {
  * @param tableSet - 哪一套业务表
  *
  * @remarks
- * 平台自己的不能只列这一台库里有的：语句会被抄进迁移，在别的设备上跑，那里可能装过搜索、变更触发器可能还是旧的。
- * 搜索的触发器在、却没用这一列的不删，删了要重算整张表的索引。
+ * 搜索的触发器没用这一列的不删，删了要重算整张表的索引。
  *
- * 应用自己的只看文字，注释与字符串里提到列名的也算；别的表上的，还要提到这张表。宁可请应用自己看一眼，也不给
- * 照做之后写不了表的语句。函数再调用的函数看不到。
+ * 应用自己的只看文字，注释与字符串里提到列名的、用 `*` 把整行抄进另一张表的都算；别的表上的，还要提到这张表。
+ * 宁可请应用自己看一眼，也不给照做之后写不了表的语句。函数再调用的函数看不到。
  */
 export const triggersUsingColumn = async (
   reader: PGliteRowReader,
@@ -86,16 +93,17 @@ export const triggersUsingColumn = async (
     column,
     changeLogInsertSql()
   ]);
-  const uses = ({ onTable, depends, text }: TriggerRow): boolean =>
-    depends || (mentions(text, column) && (onTable || mentions(text, tableName)));
   const searchTrigger = asStoredIdentifier(`${tableName}${SEARCH_TRIGGER_SUFFIX}`);
   const isPlatform = ({ name, logsChanges }: TriggerRow): boolean =>
     logsChanges || name === searchTrigger || name.endsWith(SEARCH_TRIGGER_SUFFIX);
-  const platform = new Set(rows.filter(row => row.onTable && isPlatform(row) && uses(row)).map(({ name }) => name));
-  if (metadata.log !== false) platform.add(asStoredIdentifier(`${tableName}_change_trigger`));
-  if (!rows.some(({ onTable, name }) => onTable && name === searchTrigger)) platform.add(searchTrigger);
+  const uses = (row: TriggerRow): boolean => {
+    const { onTable, depends, isReserved, text } = row;
+    const isUsed = mentions(text, column, isReserved) || (!isPlatform(row) && insertsAllColumns(text));
+    return depends || (isUsed && (onTable || mentions(text, tableName)));
+  };
+  const used = rows.filter(uses);
   return {
-    platform: [...platform],
-    others: rows.filter(row => !isPlatform(row) && uses(row)).map(({ name }) => name)
+    platform: used.filter(row => row.onTable && isPlatform(row)).map(({ name }) => name),
+    others: used.filter(row => !isPlatform(row)).map(({ name }) => name)
   };
 };

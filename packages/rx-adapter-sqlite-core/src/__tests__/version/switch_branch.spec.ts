@@ -5,6 +5,7 @@ import {
   EntityLocalCreatedEvent,
   EntityLocalRemovedEvent,
   EntityLocalUpdatedEvent,
+  NO_COLUMN_DEFAULTS,
   SyncType,
   WorktreeBranchHeldError,
   WorktreeTableSet,
@@ -103,7 +104,7 @@ const createSwitchAdapter = (options: SwitchAdapterOptions = {}) => {
       run(Object.assign(client, { tableSet: adapter.tableSet, adapter })),
     encryptionContext: { keyring: null, namespace: 'switch-branch-test' },
     cacheRowIdEntity: () => undefined,
-    columnDefaults: async () => new Map(),
+    columnDefaults: async () => NO_COLUMN_DEFAULTS,
     rx: {
       config: options.entities ? { entities: options.entities } : rx.config,
       schemaManager: rx.schemaManager,

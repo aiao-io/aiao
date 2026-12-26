@@ -6,7 +6,7 @@ import {
   WorktreeTableSet
 } from '@aiao/rx';
 import type { SQLiteCompatibleType, SqliteResult } from '../sqlite-core.interface.js';
-import { transformValueSqliteToJs } from '../sqlite-core.utils.js';
+import { parseSqliteDate, transformValueSqliteToJs } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 
 /** 能读表结构的一方：适配器，或者它在事务里的门面。 */
@@ -58,16 +58,21 @@ const storedSql = (type: string, expression: string): string => {
   return `CASE WHEN ${constant} IS ${converted} THEN ${converted} ELSE ${constant} END`;
 };
 
-/** 存着的是不是这个字段的值。`json` 是文本里那段 JSON 的类型，不是合法的 JSON 时为空。 */
+/**
+ * 存着的是不是这个字段的值。`json` 是文本里那段 JSON 的类型，不是合法的 JSON 时为空。
+ *
+ * 整数存进浮点类型的列会变成浮点（字段从 `number` 换过来的、手写成 `REAL` 的），读出来还是那个整数，照样算。
+ */
 const isValueOf = (type: EntityPropertyMetadata['type'], value: unknown, storage: unknown, json: unknown): boolean => {
+  const isNumber = storage === 'integer' || storage === 'real';
   switch (type) {
     case PropertyType.boolean:
-      return storage === 'integer' && (Number(value) === 0 || Number(value) === 1);
+      return isNumber && (Number(value) === 0 || Number(value) === 1);
     case PropertyType.integer:
     case PropertyType.bigint:
-      return storage === 'integer';
+      return storage === 'integer' || (isNumber && Number.isSafeInteger(value));
     case PropertyType.number:
-      return storage === 'integer' || storage === 'real';
+      return isNumber;
     case PropertyType.binary:
       return storage === 'blob';
     case PropertyType.json:
@@ -77,59 +82,80 @@ const isValueOf = (type: EntityPropertyMetadata['type'], value: unknown, storage
     case PropertyType.numberArray:
     case PropertyType.stringArray:
       return json === 'array';
+    case PropertyType.date:
+      return storage === 'text' && !Number.isNaN(parseSqliteDate(String(value)).getTime());
     default:
       return storage === 'text';
   }
 };
 
-/** `undefined` 是当作列上没有默认值。 */
+/** 这一列上的默认值转成属性的值；空是 `null`，不是现在这个类型的值就是 `undefined`。 */
 const readValue = (property: EntityPropertyMetadata, [value, storage, json]: readonly unknown[]): unknown => {
-  if (value === null) return property.nullable ? null : undefined;
-  if (!isValueOf(property.type, value, storage, json)) return undefined;
-  return transformValueSqliteToJs(value, property) ?? undefined;
+  if (value === null) return null;
+  return isValueOf(property.type, value, storage, json) ? transformValueSqliteToJs(value, property) : undefined;
+};
+
+/** 主表里的一列：非空与否，与默认值求值的语句。 */
+interface StoredColumn {
+  readonly property: EntityPropertyMetadata;
+  readonly notNull: boolean;
+  /** 列上没有默认值就是 `undefined` */
+  readonly sql: string | undefined;
+}
+
+const readColumns = async (reader: SqliteReader, metadata: EntityMetadata): Promise<StoredColumn[]> => {
+  const { results } = await reader.query('SELECT name, "notnull", dflt_value, type FROM pragma_table_xinfo(?)', [
+    get_table_name_by_metadata(metadata, WorktreeTableSet.MAIN)
+  ]);
+  // 大小写在这里转：SQLite 的 lower() 只认英文字母，与下面查的时候对不上
+  const stored = new Map(results.flatMap(({ rows }) => rows).map(row => [String(row[0]).toLowerCase(), row]));
+  return Array.from(metadata.propertyMap.values()).flatMap(property => {
+    const row = stored.get(property.columnName.toLowerCase());
+    if (!row) return [];
+    const [, notNull, sql, type] = row;
+    const isDefaulted = sql !== null && sql !== undefined;
+    return [
+      { property, notNull: Number(notNull) === 1, sql: isDefaulted ? storedSql(String(type), String(sql)) : undefined }
+    ];
+  });
 };
 
 /**
- * 从表结构里读出主表各列给旧行的值（见 {@link ColumnDefaults}）。
+ * 从表结构里读出主表各列在重放旧记录时要用到的情况（见 {@link ColumnDefaults}）。
  *
  * @param reader - 要读的库
  * @param metadata - 实体元数据
- * @returns 值已经转成属性的 JS 类型；加密字段不在里面
+ * @returns 值已经转成属性的 JS 类型
  *
  * @remarks
  * 总是读主表集：可写检出位的表按现在的声明新建，列上的默认值不是旧行当时得到的那个。
  *
  * 目录里存的是 SQL 文本，交给库自己求值；按列在库里的类型转一次，与写进表里得到的值一样。
  *
- * SQLite 改不了已有列的默认值，字段换过类型的，留着的还是旧类型的。它不是现在这个类型的值就不列，当作列上没有默认值。
+ * SQLite 改不了已有列的默认值，字段换过类型的，留着的还是旧类型的。它不是现在这个类型的值就算用不上，与没有默认值分开记。
  */
 export const read_column_defaults = async (reader: SqliteReader, metadata: EntityMetadata): Promise<ColumnDefaults> => {
-  const { results } = await reader.query(
-    'SELECT name, dflt_value, type FROM pragma_table_xinfo(?) WHERE dflt_value IS NOT NULL',
-    [get_table_name_by_metadata(metadata, WorktreeTableSet.MAIN)]
+  const columns = await readColumns(reader, metadata);
+  const notNull = new Set(columns.filter(column => column.notNull).map(({ property }) => property.name));
+  const defaulted = columns.filter(({ sql }) => sql !== undefined);
+  const unusable = new Set(
+    defaulted.filter(({ property }) => property.encrypted === true).map(({ property }) => property.name)
   );
-  // 大小写在这里转：SQLite 的 lower() 只认英文字母，与下面查的时候对不上
-  const stored = new Map(
-    results
-      .flatMap(({ rows }) => rows)
-      .map(([name, sql, type]) => [String(name).toLowerCase(), storedSql(String(type), String(sql))])
-  );
-  const filled = Array.from(metadata.propertyMap.values()).flatMap(property => {
-    const sql = stored.get(property.columnName.toLowerCase());
-    return property.encrypted === true || sql === undefined ? [] : [{ property, sql }];
-  });
-  if (filled.length === 0) return new Map();
-  const values = await reader.query(
+  const readable = defaulted.filter(({ property }) => !unusable.has(property.name));
+  const values = new Map<string, unknown>();
+  if (readable.length === 0) return { values, unusable, notNull };
+  const evaluated = await reader.query(
     'SELECT value, typeof(value), ' +
       `CASE WHEN typeof(value) = 'text' AND json_valid(value) THEN json_type(value) END FROM (` +
-      filled.map(({ sql }, position) => `SELECT ${position} AS position, ${sql} AS value`).join(' UNION ALL ') +
+      readable.map(({ sql }, position) => `SELECT ${position} AS position, ${sql} AS value`).join(' UNION ALL ') +
       ') ORDER BY position'
   );
-  const rows = values.results.flatMap(result => result.rows);
-  return new Map(
-    filled.flatMap(({ property }, position) => {
-      const value = readValue(property, rows[position]);
-      return value === undefined ? [] : [[property.name, value] as const];
-    })
-  );
+  const rows = evaluated.results.flatMap(result => result.rows);
+  for (const [position, { property }] of readable.entries()) {
+    const value = readValue(property, rows[position]);
+    if (value === undefined) unusable.add(property.name);
+    // 非空的列上，写入时才算得出来的默认值给不了旧行
+    else if (value !== null || (property.nullable && !notNull.has(property.name))) values.set(property.name, value);
+  }
+  return { values, unusable, notNull };
 };

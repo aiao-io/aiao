@@ -1,6 +1,7 @@
 import {
   getAiaoRxChangeKey,
   getEntityMetadata,
+  NO_COLUMN_DEFAULTS,
   PropertyType,
   type SwitchVersionActions,
   transitionMetadata,
@@ -27,7 +28,7 @@ const change = (patch: Record<string, unknown> | null) => ({ patch, inversePatch
 const createAdapter = (metadata = getEntityMetadata(Todo)): AiaoRxAdapterSqliteBase => {
   return {
     tableSet: WorktreeTableSet.MAIN,
-    columnDefaults: async () => new Map(),
+    columnDefaults: async () => NO_COLUMN_DEFAULTS,
     rx: {
       context: { userId: 'review-user' },
       schemaManager: {

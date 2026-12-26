@@ -616,33 +616,38 @@ export type AiaoRxColumnDriftReason =
   | 'composite-foreign-key'
   | 'primary-key';
 
-/** 一列与实体声明对不上，以及在迁移里怎么处理。 */
+/** 实体声明了、表里没有的一列，以及在迁移里怎么处理。 */
 export interface AiaoRxColumnDriftColumn {
-  /** 库里的列名 */
+  /** 声明里的物理列名 */
   readonly column: string;
   /**
-   * 不能自动补的原因；没有这一项的缺列会自动补，不用写进迁移。
+   * 不能自动补的原因；没有这一项的会自动补，不用写进迁移。
    * 只说列本身：字段另外声明了 `check` 一类存储约束的，约束仍要写迁移（见 {@link AiaoRxConstraintDriftError}）
    */
   readonly reason?: AiaoRxColumnDriftReason;
   /**
-   * 本后端可以放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
-   * 缺主键列、或者多出来的列删不掉时没有语句。缺的列唯一、或者用在唯一索引里的也没有，只能用
-   * `executor.addColumn()`：索引要用的名字在有的库里可能还被改过名的旧列占着
+   * 本后端可以放进迁移的语句，按顺序执行；补出来的是可空列，回填由应用自己写。
+   * 主键列没有语句。唯一的列、用在唯一索引里的列也没有，只能用 `executor.addColumn()`：索引要用的名字在有的库里
+   * 可能还被改过名的旧列占着
    *
-   * 语句只对得上报错的这个库。别的用户的库里表可能还没建，列可能早就在（或早就没了），所以执行之前先查；
-   * 执行之后先调用 `executor.ensureSchema([实体])`，再写这张表，写入才进变更日志。
-   * 补列用 `executor.addColumn()` 更省事，这两件事它都会做
+   * 别的用户的库里表可能还没建，列可能早就在，所以执行之前先查；执行之后先调用 `executor.ensureSchema([实体])`，
+   * 再写这张表，写入才进变更日志。用 `executor.addColumn()` 更省事，这两件事它都会做
    */
   readonly statements: readonly string[];
   /**
-   * 缺的是外键列、引用的实体又是这一版才加的：它的 `命名空间/名字`。它的表这时还没建，
-   * 执行语句之前先对它调用 `executor.ensureSchema()`
+   * 缺的是外键列、引用着另一个业务实体时，它的 `命名空间/名字`。跳过了几个版本的库里，它的表可能还没建，
+   * 执行语句之前先对它调用 `executor.ensureSchema()`；表已经有了的，什么也不会做
    */
   readonly requiresTable?: string;
+}
+
+/** 表里有、实体没有声明的一列；在迁移里用 `executor.dropColumn()` 删掉。 */
+export interface AiaoRxColumnDriftExtraColumn {
+  /** 库里的列名 */
+  readonly column: string;
   /**
-   * 多出来的列删不掉时的原因。应用自己的触发器、视图用到的列，别的表的外键引用着的列，两种后端都删不掉；
-   * SQLite 还删不掉表级约束用到的，PGlite 还删不掉生成列用到的。点名了触发器、视图的，先删掉它；约束与外键用到的，只能把字段声明回来，或者重建那张表
+   * 这个库删不掉它的原因；删得掉的没有这一项。应用自己的触发器、视图与生成列用到的列，别的表的外键引用着的列，两种后端都
+   * 删不掉；SQLite 还删不掉表级约束用到的。触发器、视图与生成列，先删掉它；约束与外键用到的，只能把字段声明回来，或者重建那张表
    */
   readonly blockedBy?: string;
 }
@@ -658,7 +663,7 @@ export interface AiaoRxColumnDrift {
   /** 实体声明了、表里没有的列 */
   readonly missing: readonly AiaoRxColumnDriftColumn[];
   /** 表里有、实体没声明，又非空且没有默认值的列：每次新增都会被它拒绝 */
-  readonly extra: readonly AiaoRxColumnDriftColumn[];
+  readonly extra: readonly AiaoRxColumnDriftExtraColumn[];
 }
 
 const COLUMN_DRIFT_REASONS: Readonly<Record<AiaoRxColumnDriftReason, string>> = {
@@ -685,16 +690,21 @@ const describeMissingColumn = (missing: AiaoRxColumnDriftColumn): readonly strin
   if (requiresTable === undefined) return [problem, ...statements];
   const target = requiresTable.slice(requiresTable.lastIndexOf('/') + 1);
   return [
-    `${problem}; ${requiresTable} has no table yet, so call executor.ensureSchema([${target}]) before the statements`,
+    `${problem}; databases that skipped a version may have no table for ${requiresTable} yet, ` +
+      `so call executor.ensureSchema([${target}]) before the statements`,
     ...statements
   ];
 };
 
-const describeUndeclaredColumn = ({ column, blockedBy, statements }: AiaoRxColumnDriftColumn): readonly string[] => {
+const describeUndeclaredColumn = (
+  entity: string,
+  { column, blockedBy }: AiaoRxColumnDriftExtraColumn
+): readonly string[] => {
   const problem = `undeclared column "${column}" is NOT NULL without a default`;
-  if (blockedBy === undefined) return [problem, ...statements];
+  if (blockedBy === undefined) return [problem, `executor.dropColumn(${entity}, ${JSON.stringify(column)})`];
   return [
     `${problem}, and this database cannot drop it (${blockedBy}): drop the trigger or view it names first;` +
+      ' if a generated column uses the column, drop the generated column first;' +
       ' if a table constraint or a foreign key of another table uses the column, declare the field again,' +
       ' or rebuild that table'
   ];
@@ -707,7 +717,7 @@ const RENAME_HINT =
 const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumnDrift): string =>
   [
     ...missing.map(describeMissingColumn),
-    ...extra.map(describeUndeclaredColumn),
+    ...extra.map(column => describeUndeclaredColumn(entity, column)),
     ...(missing.length > 0 && extra.length > 0 ? [[RENAME_HINT]] : [])
   ]
     .map(([problem, ...statements]) => [`- ${namespace}/${entity}: ${problem}`, ...statements].join('\n    '))
@@ -718,7 +728,7 @@ const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumn
  *
  * @remarks
  * 缺的列能安全补的自动补，不会抛；只要有一列补不了，就一次列出全部实体与列，能补的那些没有 `reason`。
- * 抛出时整个升级已经回滚，库停在升级之前，旧数据原样可读；把要写的语句放进 `migrations` 再连接即可。
+ * 抛出时整个升级已经回滚，库停在升级之前，旧数据原样可读；照报错写好 `migrations` 再连接即可。
  * 只比列在不在，不比类型与可空性。
  *
  * @example
@@ -747,11 +757,14 @@ export class AiaoRxColumnDriftError extends AiaoRxError {
     super(
       `Existing tables do not match their entities, and the database was left as it was before this upgrade.\n` +
         `${drifts.map(describeColumnDrift).join('\n')}\n` +
-        `Fix them in a migration, then connect again. For missing columns prefer executor.addColumn(). ` +
-        `To run the statements instead, first check that the table exists and the column is still missing (or still ` +
-        `there): databases that skipped a version, or were created by a newer one, differ from this one. After the ` +
-        `statements, call executor.ensureSchema([Entity]) before writing to the table, or the writes, backfills ` +
-        `included, are not recorded for sync and branches.`
+        `Fix them in a migration, then connect again. executor.dropColumn() looks up the indexes and the triggers ` +
+        `of this library on each database, so one call fits all of them; where a trigger or view of the app, a ` +
+        `foreign key of another table or a table constraint still uses the column, it fails and that database stays ` +
+        `as it was. For missing columns prefer executor.addColumn(). To run the statements ` +
+        `instead, first check that the table exists and the column is still missing: databases that skipped a ` +
+        `version, or were created by a newer one, differ from this one. After the statements, call ` +
+        `executor.ensureSchema([Entity]) before writing to the table, or the writes, backfills included, are not ` +
+        `recorded for sync and branches.`
     );
     this.name = 'AiaoRxColumnDriftError';
     Object.setPrototypeOf(this, AiaoRxColumnDriftError.prototype);

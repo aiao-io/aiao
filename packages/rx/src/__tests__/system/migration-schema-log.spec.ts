@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cloneEntityClasses } from '../../entity/clone-entity-classes.js';
 import { EntityBase } from '../../entity/entity-base.js';
 import { Entity } from '../../entity/entity.decorator.js';
+import type { EntityType } from '../../entity/entity.interface.js';
 import { PropertyType, RelationKind } from '../../entity/metadata-options.interface.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import { MigrationSchemaLog } from '../../system/migration-schema-log.js';
@@ -107,31 +108,69 @@ describe('MigrationSchemaLog（US-045）', () => {
     expect(log.addedColumns(LogNote, state())).toEqual(['slug']);
   });
 
-  it('表那时不存在、后来却有了：报错点名迁移、列与表', async () => {
+  it('dropColumn 删掉的列又加了回来：前后比对看不出来，照样算补上的；没有加回来的不算', () => {
     const log = newLog();
-    await log.columnSkipped(executorRunning('0002-add-slug'), LogNote, 'slug');
+    log.columnAdded(LogNote, 'slug');
+    log.columnDropped(LogNote, 'slug');
+    expect(log.addedColumns(LogNote, state())).toEqual([]);
+    expect(log.migratedColumns(LogNote, state(), state())).toEqual(['slug']);
+    expect(log.migratedColumns(LogNote, state(), state('slug'))).toEqual([]);
 
-    expect(() => log.assertNothingLost(new Set([LogNote, LogFolder]))).toThrow(
-      '- 迁移 0002-add-slug：log/LogNote.slug，那时还没有表 log_note'
+    log.columnDropped(LogNote, 'retired');
+    expect(log.migratedColumns(LogNote, state(), state('slug')), '实体不再声明的').toEqual([]);
+  });
+
+  /** 迁移 `0002` 要加、要删这几列时，表还不存在 */
+  const skipping = async (...columns: readonly (readonly ['addColumn' | 'dropColumn', string])[]) => {
+    const log = newLog();
+    for (const [method, column] of columns)
+      await log.columnSkipped(executorRunning('0002-change'), LogNote, column, method);
+    return log;
+  };
+  /** 这些实体的表，标识都是同一个 */
+  const tablesOf = (EntityTypes: readonly EntityType[], id = 1): Map<EntityType, number> =>
+    new Map(EntityTypes.map(EntityType => [EntityType, id]));
+  const skippedNames = (log: MigrationSchemaLog, EntityTypes: readonly EntityType[], id?: number) =>
+    log.skippedColumns(tablesOf(EntityTypes, id)).map(({ column }) => column);
+
+  it('加列、删列时表还不存在，后来却有了：报错点名迁移、方法、列与表', async () => {
+    const log = await skipping(['addColumn', 'slug'], ['dropColumn', 'legacy']);
+    const skipped = log.skippedColumns(tablesOf([LogNote, LogFolder]));
+
+    expect(() => log.assertNothingLost([])).not.toThrow();
+    expect(() => log.assertNothingLost(skipped)).toThrow(
+      '- 迁移 0002-change 的 addColumn：log/LogNote.slug，那时还没有表 log_note\n' +
+        '- 迁移 0002-change 的 dropColumn：log/LogNote.legacy，那时还没有表 log_note\n'
     );
   });
 
-  it('表一直没有、或者是平台自己建出来的：那就没有旧行，不报错', async () => {
-    const log = newLog();
-    await log.columnSkipped(executorRunning('0002-add-slug'), LogNote, 'slug');
+  it('表一直没有、或者是平台自己建出来的：那就没有旧行，不算跳过', async () => {
+    const log = await skipping(['addColumn', 'slug'], ['dropColumn', 'legacy']);
 
-    expect(() => log.assertNothingLost(new Set([LogFolder]))).not.toThrow();
-    await log.tablesCreated(executorRunning('0003-create'), [LogNote]);
-    expect(() => log.assertNothingLost(new Set([LogNote]))).not.toThrow();
+    expect(skippedNames(log, [LogFolder])).toEqual([]);
+    await log.tablesCreated(executorRunning('0003-create'), tablesOf([LogNote]));
+    expect(skippedNames(log, [LogNote])).toEqual([]);
   });
 
-  it('那一列后来又由 addColumn 补上了：没有东西被跳过，不报错', async () => {
-    const log = newLog();
-    await log.columnSkipped(executorRunning('0002-add-slug'), LogNote, 'slug');
+  it('平台建出来的表后来被换成了改过名的旧表：旧表里有旧行，照样算跳过', async () => {
+    const log = await skipping(['addColumn', 'slug'], ['dropColumn', 'legacy']);
+    await log.tablesCreated(executorRunning('0003-create'), tablesOf([LogNote], 7));
+
+    expect(skippedNames(log, [LogNote], 7)).toEqual([]);
+    expect(skippedNames(log, [LogNote], 8)).toEqual(['slug', 'legacy']);
+  });
+
+  it('那一列后来由 addColumn 补上了，或者由 dropColumn 删掉了：没有东西被跳过', async () => {
+    const log = await skipping(['addColumn', 'slug'], ['dropColumn', 'legacy']);
     log.columnAdded(LogNote, 'title');
-    expect(() => log.assertNothingLost(new Set([LogNote]))).toThrow('log/LogNote.slug');
+    log.columnDropped(LogNote, 'title');
+    expect(skippedNames(log, [LogNote])).toEqual(['slug', 'legacy']);
+
     log.columnAdded(LogNote, 'slug');
-    expect(() => log.assertNothingLost(new Set([LogNote]))).not.toThrow();
+    expect(skippedNames(log, [LogNote])).toEqual(['legacy']);
+    log.columnDropped(LogNote, 'slug');
+    log.columnDropped(LogNote, 'legacy');
+    expect(skippedNames(log, [LogNote])).toEqual([]);
   });
 
   it('要建的表用复合外键引用着还没有的列：报错点名迁移、外键与列', async () => {
@@ -157,7 +196,7 @@ describe('MigrationSchemaLog（US-045）', () => {
     ['不是 Error', 'NOT NULL constraint failed: log$log_note.title']
   ])('迁移撞上平台途中建的表（%s）：补上是哪条迁移建的，原来的错误在 cause 里', async (kind, message) => {
     const log = newLog();
-    await log.tablesCreated(executorRunning('0002-create'), [LogNote, LogFolder]);
+    await log.tablesCreated(executorRunning('0002-create'), tablesOf([LogNote, LogFolder]));
     const cause: unknown = kind === '不是 Error' ? message : new Error(message);
 
     const failure: unknown = await log.runMigrations(() => Promise.reject(cause)).catch((error: unknown) => error);
@@ -180,7 +219,7 @@ describe('MigrationSchemaLog（US-045）', () => {
   ])('迁移的失败与平台途中建的表无关（%s）：原样抛出', async (_kind, message) => {
     const log = newLog();
     const unrelated = new Error(message);
-    await log.tablesCreated(executorRunning('0002-create'), [LogNote]);
+    await log.tablesCreated(executorRunning('0002-create'), tablesOf([LogNote]));
     await expect(log.runMigrations(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
   });
 
@@ -190,7 +229,7 @@ describe('MigrationSchemaLog（US-045）', () => {
       new Error(
         `execute() failed for SQL "DELETE FROM x": foreign key mismatch - "${child}" referencing "log$log_note"`
       );
-    await log.tablesCreated(executorRunning('0002-attach'), [LogAttachment]);
+    await log.tablesCreated(executorRunning('0002-attach'), tablesOf([LogAttachment]));
 
     await expect(log.runMigrations(() => Promise.reject(mismatch('log$log_attachment')))).rejects.toThrow(
       /foreign key mismatch[\s\S]*迁移 0002-attach[\s\S]*log\/LogAttachment[\s\S]*log\/LogNote 的 slug、id[\s\S]*缺列[\s\S]*唯一索引[\s\S]*method[\s\S]*用 ensureSchema 点名 log\/LogAttachment/

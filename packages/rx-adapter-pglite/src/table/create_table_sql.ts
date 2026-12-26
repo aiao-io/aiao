@@ -142,6 +142,48 @@ const _create_table_column_sql = (metadata: EntityMetadata, tableSet: WorktreeTa
  */
 const normalizeIndexColumn = (columnSql: string): string => `lower(COALESCE(CAST(${columnSql} AS TEXT), ''))`;
 
+/** 归一化的一列在目录里的写法，见 {@link normalizeIndexColumn}：文本列不带类型转换，要加引号的列名带着引号。 */
+const NORMALIZED_COLUMN = /^lower\(COALESCE\((?:"((?:[^"]|"")*)"|([^\s"'():,]+))(?:::text)?, ''::text\)\)$/;
+
+/**
+ * 归一化的索引管的是哪几列。
+ *
+ * @param expressions - `pg_get_indexdef` 给出的每一列，不多加括号的写法
+ * @returns 按索引里的先后；不是每一列都由平台归一化的，是 `undefined`
+ */
+export const normalizedIndexColumns = (expressions: readonly string[]): string[] | undefined => {
+  const columns = expressions.flatMap(expression => {
+    const [, quoted, plain] = NORMALIZED_COLUMN.exec(expression) ?? [];
+    return quoted?.replaceAll('""', '"') ?? plain ?? [];
+  });
+  return columns.length === expressions.length ? columns : undefined;
+};
+
+/**
+ * 数一个唯一索引眼里有几组重复的值，结果列叫 `count`。
+ *
+ * @param table - 物理表，已加引号
+ * @param index - 索引管的物理列与比较的规则。归一化的，空值也算相同；不归一化的，带空值的行不算
+ */
+export const duplicateGroupsSql = (
+  table: string,
+  {
+    columns,
+    normalized,
+    ignoresTrailingSpaces
+  }: Pick<DeclaredIndex, 'columns' | 'normalized' | 'ignoresTrailingSpaces'>
+): string => {
+  const keys = columns.map(quoteIdentifier).map(column => {
+    if (normalized) return normalizeIndexColumn(column);
+    return ignoresTrailingSpaces ? `${column}::bpchar` : column;
+  });
+  const filled = normalized ? '' : `WHERE ${keys.map(key => `${key} IS NOT NULL`).join(' AND ')} `;
+  return (
+    `SELECT count(*)::integer AS "count" FROM (SELECT 1 FROM ${table} ${filled}` +
+    `GROUP BY ${keys.join(', ')} HAVING count(*) > 1) AS d`
+  );
+};
+
 const getIndexColumnSql = (metadata: EntityMetadata, propertyName: string, normalized?: boolean): string => {
   const property = metadata.propertyMap.get(propertyName);
   if (!property) {
@@ -572,8 +614,21 @@ export const declaredIndexes = (
       : getPropertyUniqueIndexSql(metadata, declaration, tableName);
     if (!create) return [];
     const name = getTableColumnIndexName(metadata, declaration);
-    const columns = [declaration.columnName];
-    return [{ name, columns, unique: true, normalized: false, ofColumn: true, drop: dropSql(name), create }];
+    const isText =
+      !('kind' in declaration) && (declaration.type === PropertyType.string || declaration.type === PropertyType.enum);
+    return [
+      {
+        name,
+        columns: [declaration.columnName],
+        unique: true,
+        normalized: false,
+        ofColumn: true,
+        // 文本的单列唯一索引用的是 `bpchar_ops`
+        ...(isText && { ignoresTrailingSpaces: true }),
+        drop: dropSql(name),
+        create
+      }
+    ];
   });
   const plain = plainIndexesUsing(
     metadata,

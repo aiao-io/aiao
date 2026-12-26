@@ -6,6 +6,7 @@ import {
   quoteIdentifier,
   transformEntityValueToSql
 } from '../pglite.utils.js';
+import { primaryKeyColumnSql } from '../primary-key-column.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
 import { fillInsertDefaults } from './encrypted-defaults.js';
 
@@ -13,6 +14,8 @@ export interface InsertSqlOptions extends IMutationContext {
   encryption?: EncryptionContext;
   /** 没给值的列已经由调用方补过默认值，剩下的就该留空：重放旧的新增记录时用 */
   defaultsFilled?: boolean;
+  /** 没有值可写的列（物理列名）：沿用库里这一行现在的值；没有这一行就是空，非空的列会拦下这次写入 */
+  keptColumns?: readonly string[];
 }
 
 /**
@@ -56,15 +59,22 @@ export default async (
     if (value === null && isSequenceAssignedPrimaryColumn(metadata, column)) return false;
     return true;
   });
-  const columns = entries.map(([column]) => quoteIdentifier(column)).join(',');
+  const tableName = getTableNameByMetadata(metadata, tableSet);
+  const currentValueSql = (column: string): string => {
+    const primaryKey = primaryKeyColumnSql(metadata);
+    const position = entries.findIndex(([key]) => quoteIdentifier(key) === primaryKey) + 1;
+    return `(SELECT ${column} FROM ${tableName} WHERE ${primaryKey} = $${position})`;
+  };
+  const keptColumns = (context?.keptColumns ?? []).map(quoteIdentifier);
+  const columns = [...entries.map(([column]) => quoteIdentifier(column)), ...keptColumns].join(',');
   const params = entries.map(([, value]) => value);
-  const placeholders = params.map((_, index) => `$${index + 1}`).join(',');
+  const values = [...params.map((_, index) => `$${index + 1}`), ...keptColumns.map(currentValueSql)].join(',');
   const returning = context?.returning === false ? '' : ' RETURNING *';
 
   return {
-    sql: `INSERT INTO ${getTableNameByMetadata(metadata, tableSet)} (${columns}) VALUES (${placeholders})${returning};`,
+    sql: `INSERT INTO ${tableName} (${columns}) VALUES (${values})${returning};`,
     params,
-    // 实际写入的物理列名（未加引号）。upsert 的 ON CONFLICT 列集合必须由它决定，
+    // 按给的值写入的物理列名（未加引号）。upsert 的 ON CONFLICT 列集合必须由它决定，
     // 而不是另行从 metadata 推算 —— 两边各算各的就会对不上（PGL-010）。
     columns: entries.map(([column]) => column)
   };

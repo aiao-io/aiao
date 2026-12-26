@@ -164,15 +164,22 @@ const transformPatch = (patch: object | null, metadata: EntityMetadata): EntityD
 const hasNoWritableColumn = (metadata: EntityMetadata, patch: EntityData): boolean =>
   Object.keys(normalizeUpdateEntity(metadata, patch)).length === 0;
 
-/** 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。 */
+/**
+ * 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。
+ *
+ * 可写检出位与快照库的表按现在的声明新建，可空的字段在那里就是可空的，与主表的列是不是非空无关。
+ */
 const columnDefaultsFor = async (
   adapter: AiaoRxAdapterPGlite,
   metadata: EntityMetadata,
+  tableSet: WorktreeTableSet,
   rows: readonly EntityData[],
   given: EntityColumnDefaults | undefined
 ): Promise<ColumnDefaults> => {
   if (!rows.some(row => lacksColumnValues(metadata, row))) return NO_COLUMN_DEFAULTS;
-  return given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : adapter.columnDefaults(metadata);
+  const defaults =
+    given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : await adapter.columnDefaults(metadata);
+  return given || !tableSet.isMain ? { ...defaults, notNull: NO_COLUMN_DEFAULTS.notNull } : defaults;
 };
 
 /** {@link convertSwitchResultToSql} 的选项。 */
@@ -295,12 +302,18 @@ export const convertSwitchResultToSql = async (
     // 为了批量处理，合并所有 INSERT 语句，用 ---STATEMENT_SEPARATOR--- 分隔
     const sqlStatements: string[] = [];
     const rows: SwitchWriteRow[] = [];
-    const columnDefaults = await columnDefaultsFor(adapter, metadata, entityDataArray, options.columnDefaults);
+    const columnDefaults = await columnDefaultsFor(
+      adapter,
+      metadata,
+      tableSet,
+      entityDataArray,
+      options.columnDefaults
+    );
     for (const entityDataRaw of entityDataArray) {
       // FR-006：写入钩子会再次加密，这里先把历史行里的信封字符串解回明文。
       const entityData = await prepareEntityData(metadata, entityDataRaw);
       // 缺的多半是写下记录之后才加的字段：补成给旧库补列时旧行得到的值
-      const filledColumns = fillReplayedValues(metadata, entityData, columnDefaults, now);
+      const { filled, kept } = fillReplayedValues(metadata, entityData, columnDefaults, now);
       const {
         columns: insertedColumns,
         sql: insertSql,
@@ -308,9 +321,10 @@ export const convertSwitchResultToSql = async (
       } = await insert_sql(metadata, tableSet, entityData, {
         returning: false,
         defaultsFilled: true,
+        keptColumns: kept,
         encryption
       });
-      const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns, filledColumns)} RETURNING *;`;
+      const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns, filled)} RETURNING *;`;
       sqlStatements.push(getSqlWithParams(upsertSql, insertParams));
       rows.push({ id: entityDataRaw['id'] as EntityId, values: uniqueWriteValuesOf(metadata, entityData) });
     }

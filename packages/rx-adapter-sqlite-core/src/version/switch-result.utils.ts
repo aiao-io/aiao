@@ -80,15 +80,22 @@ const decryptEntityDataForApply = async (
   return { ...plain, id };
 };
 
-/** 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。 */
+/**
+ * 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。
+ *
+ * 可写检出位与快照库的表按现在的声明新建，可空的字段在那里就是可空的，与主表的列是不是非空无关。
+ */
 const columnDefaultsFor = async (
   adapter: AiaoRxAdapterSqliteBase,
   metadata: EntityMetadata,
+  tableSet: WorktreeTableSet,
   rows: readonly EntityData[],
   given: EntityColumnDefaults | undefined
 ): Promise<ColumnDefaults> => {
   if (!rows.some(row => lacksColumnValues(metadata, row))) return NO_COLUMN_DEFAULTS;
-  return given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : adapter.columnDefaults(metadata);
+  const defaults =
+    given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : await adapter.columnDefaults(metadata);
+  return given || !tableSet.isMain ? { ...defaults, notNull: NO_COLUMN_DEFAULTS.notNull } : defaults;
 };
 
 /**
@@ -308,13 +315,14 @@ export const convertSwitchResultToSql = async (
     const metadata = getMetadata(adapter, key);
     const statements: SqliteStatement[] = [];
     const rows: SwitchWriteRow[] = [];
-    const columnDefaults = await columnDefaultsFor(adapter, metadata, rawEntities, options.columnDefaults);
+    const columnDefaults = await columnDefaultsFor(adapter, metadata, tableSet, rawEntities, options.columnDefaults);
     for (const rawEntity of rawEntities) {
       const entityData = await prepareEntityData(metadata, rawEntity);
-      const filledColumns = fillReplayedValues(metadata, entityData, columnDefaults, now);
+      const { filled, kept } = fillReplayedValues(metadata, entityData, columnDefaults, now);
       const statement = await generate_entity_insert_sql(metadata, tableSet, entityData, {
         useReplace: true,
-        filledColumns,
+        filledColumns: filled,
+        keptColumns: kept,
         encryption
       });
       statements.push(toSqliteStatement(statement));

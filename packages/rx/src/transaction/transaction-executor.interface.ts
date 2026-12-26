@@ -205,7 +205,7 @@ export interface MigrationColumn {
 }
 
 /**
- * 应用迁移的执行器：在 {@link TransactionExecutor} 之外，还能给已有的表补一列、把还没有的表建出来。
+ * 应用迁移的执行器：在 {@link TransactionExecutor} 之外，还能给已有的表补一列、删一列，把还没有的表建出来。
  *
  * @remarks
  * 只有 `migrations` 里的 `up()` 拿得到它。普通事务不该改表结构，所以 {@link TransactionExecutor} 上没有这些方法。
@@ -252,6 +252,44 @@ export interface MigrationExecutor extends TransactionExecutor {
    * ```
    */
   addColumn(EntityType: EntityType, column: MigrationColumn): Promise<boolean>;
+
+  /**
+   * 从已有的表里删掉实体不再声明的一列，连同这台设备上用到它的索引与平台的触发器；列里的值就此没了。
+   *
+   * @param EntityType - 这一列所在的实体；后来停用了的也行
+   * @param column - 物理列名：字段写了 `columnName` 的是它，关系是外键列
+   * @returns 这次删掉了就是 `true`；没有这一列、或表还没建时什么都不做，返回 `false`
+   *
+   * @remarks
+   * 用到这一列的索引、触发器，每台设备上可能都不一样：有的用户跳过了几个版本，有的装过全文搜索。所以在每台设备上现查，
+   * 不要把别处看到的 `DROP INDEX`、`DROP TRIGGER` 抄进迁移。
+   *
+   * 删掉的索引里，实体仍用同一个名字声明着的，全部迁移跑完时按现在的声明建回来，唯一约束不会丢。
+   * 剩下的列里已经有重复的值时建不回来，整个升级回滚，报错写明实体、索引与重复的组数。带条件的唯一索引与高级索引不建回来：
+   * 实体还声明着的，在同一条迁移里删列之后自己建，否则升级以约束漂移失败。
+   *
+   * 要留着旧值的，先搬到别的列再删。字段只是改了名的，用 `ALTER TABLE … RENAME COLUMN`，不要删了再补。
+   *
+   * 表按实体现在的名字找。后来的迁移才把表改成这个名字的，从更早的版本直接升级时这里找不到旧表：到最后这一列还在，
+   * 升级就报错，点名这条迁移。不补着删，因为迁移里搬旧值的语句也跳过去了。
+   *
+   * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
+   *
+   * @throws AiaoRxError 点名的是系统实体，适配器不支持，或者删不掉：应用自己的触发器、视图或生成列还用着它，应用的触发器用 `*` 把整行
+   * 抄进另一张表，别的表的外键引用着它；SQLite 上还有表级约束用着的（建表时就有的布尔、枚举、JSON 字段都带着一条）
+   *
+   * @example
+   * ```typescript
+   * const migration: MigrationType = {
+   *   name: '0003-drop-todo-legacy',
+   *   async up(executor) {
+   *     await executor.dropColumn(Todo, 'legacy');
+   *   },
+   *   async down() {}
+   * };
+   * ```
+   */
+  dropColumn(EntityType: EntityType, column: string): Promise<boolean>;
 
   /**
    * 把这些实体还没有的表建出来，并按表里现有的列重建它们的变更触发器。

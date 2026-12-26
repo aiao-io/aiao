@@ -230,4 +230,28 @@ describe('insert_sql (PGlite)', () => {
     expect(await columnsOf()).toContain('seen_at');
     expect(await columnsOf({ defaultsFilled: true })).not.toContain('seen_at');
   });
+
+  it('没有值可写的列：写成库里这一行现在的值，不算在按给的值写的列里', async () => {
+    const metadata = transitionMetadata({
+      name: 'TestEntity',
+      namespace: 'test',
+      properties: [
+        { name: 'id', columnName: 'row_key', type: PropertyType.uuid, primary: true },
+        { name: 'title', type: PropertyType.string },
+        { name: 'level', type: PropertyType.string }
+      ]
+    });
+    const entity = { title: '标题', id: 'row-1' };
+    const { sql, params, columns } = await generate_entity_insert_sql(metadata, WorktreeTableSet.MAIN, entity, {
+      returning: false,
+      defaultsFilled: true,
+      keptColumns: ['level']
+    });
+
+    const position = columns.indexOf('row_key') + 1;
+    expect(sql).toContain(',"level") VALUES ($1,$2,(SELECT "level" FROM "test"."TestEntity" WHERE "row_key" = ');
+    expect(sql).toContain(`"row_key" = $${position}));`);
+    expect(params[position - 1]).toBe('row-1');
+    expect(columns).not.toContain('level');
+  });
 });

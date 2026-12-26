@@ -4,14 +4,12 @@ import {
   planReferencedIndexes,
   referencedColumnsOf,
   type ReferencedIndexPlan,
-  type ReferencedKey,
   type WorktreeTableSet
 } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
-import { quoteIdentifier } from '../pglite.utils.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import type { PGliteRowReader } from '../version/read_current_branch_id.js';
-import { type DeclaredIndex, declaredIndexes } from './create_table_sql.js';
+import { type DeclaredIndex, declaredIndexes, duplicateGroupsSql } from './create_table_sql.js';
 import { readStoredIndexes } from './rebuild-indexes.js';
 
 /**
@@ -33,14 +31,6 @@ const UNIQUE_INDEXES_SQL = `
       WHERE k."position" <= x.indnkeyatts ORDER BY a.attname
     ) = ARRAY(SELECT c."name"::name FROM jsonb_array_elements_text($3::jsonb) AS c("name") ORDER BY c."name"::name)
 `;
-
-const duplicatesSql = ({ target, columns }: ReferencedKey, tableSet: WorktreeTableSet): string => {
-  const names = columns.map(quoteIdentifier);
-  return (
-    `SELECT count(*)::integer AS "count" FROM (SELECT 1 FROM ${getTableNameByMetadata(target, tableSet)} ` +
-    `WHERE ${names.map(name => `${name} IS NOT NULL`).join(' AND ')} GROUP BY ${names.join(', ')} HAVING count(*) > 1) AS d`
-  );
-};
 
 /**
  * 这些实体的复合外键引用着的旧列上，缺哪些唯一索引、能不能建。
@@ -70,8 +60,11 @@ export const planReferencedIndexStatements = async (
       return (await count(UNIQUE_INDEXES_SQL, [getSchemaName(target, tableSet), target.tableName, ...names])) > 0;
     },
     isOccupied: async (target, name) =>
-      (await readStoredIndexes(reader, target, [name], tableSet)).some(({ referenced }) => referenced),
+      (await readStoredIndexes(reader, target, [name], tableSet)).some(
+        stored => stored.name === name && stored.referenced
+      ),
     declared: target => declaredIndexes(adapter, target, tableSet),
-    countDuplicates: key => count(duplicatesSql(key, tableSet))
+    countDuplicates: ({ target, columns }) =>
+      count(duplicateGroupsSql(getTableNameByMetadata(target, tableSet), { columns, normalized: false }))
   });
 };

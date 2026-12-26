@@ -355,7 +355,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       );
     });
 
-    it('要删的列还被别的表的外键引用着：不给删列语句，说明是哪张表', async () => {
+    it('要删的列还被别的表的外键引用着：删不掉，说明是哪张表', async () => {
       const required = { name: 'code', type: PropertyType.string } as const;
       const before = versionOf({ ...ORG, properties: [text('title'), text('region'), required], indexes: [PAIR] });
       const dbName = await oldLibrary([EU_A], [before, Owner]);
@@ -365,7 +365,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       ];
       const opening = open(dbName, versions);
       await expect(opening).rejects.toMatchObject({
-        drifts: [{ extra: [{ column: 'code', statements: [], blockedBy: expect.stringMatching(/owner/) }] }]
+        drifts: [{ extra: [{ column: 'code', blockedBy: expect.stringMatching(/owner/) }] }]
       });
       await expect(opening).rejects.toThrow(/foreign key of another table uses the column, declare the field again/);
     });
@@ -540,6 +540,24 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(
           await library.query(`SELECT tbl_name FROM sqlite_master WHERE name = 'idx_app$org_region_code'`)
         ).toEqual([['app$other']]);
+      });
+
+      it('让名字要连带换掉的索引，正被另一条外键靠着：补不了，照样打得开、读得到', async () => {
+        const dbName = await brokenLibrary([EU_A, EU_B]);
+        const { query } = await open(dbName, [Org]);
+        await query('CREATE UNIQUE INDEX "idx_app$org_region_code" ON "app$org" ("title")');
+        await query('CREATE UNIQUE INDEX "idx_app$org_by_title" ON "app$org" ("code")');
+        await query('CREATE TABLE "app$label" ("code" TEXT REFERENCES "app$org" ("code"))');
+        await query(`INSERT INTO "app$label" VALUES ('a')`);
+        await closeAll();
+        const indexes: EntityIndexMetadataOptions[] = [
+          { ...PAIR, name: 'region_code' },
+          { name: 'by_title', properties: ['title'], unique: true }
+        ];
+
+        const library = await open(dbName, [versionOf({ ...ORG, indexes }), Owner]);
+
+        expect(await library.orgs()).toHaveLength(2);
       });
 
       it('旧数据有重复：迁移里先删掉那张写不进去的空表，再改好重复的值，就好了；好的库里有数据，不删', async () => {

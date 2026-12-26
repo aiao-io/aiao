@@ -114,6 +114,10 @@
         "kind": "value"
       },
       {
+        "name": "assertUniqueValues",
+        "kind": "value"
+      },
+      {
         "name": "assertUsableBranchId",
         "kind": "value"
       },
@@ -206,7 +210,7 @@
         "kind": "value"
       },
       {
-        "name": "canReplaceIndex",
+        "name": "canRebuildIndex",
         "kind": "value"
       },
       {
@@ -402,6 +406,10 @@
         "kind": "value"
       },
       {
+        "name": "CountDuplicates",
+        "kind": "type"
+      },
+      {
         "name": "createEntitySyncResolver",
         "kind": "value"
       },
@@ -479,10 +487,6 @@
       },
       {
         "name": "DiffResult",
-        "kind": "type"
-      },
-      {
-        "name": "DropColumnStatements",
         "kind": "type"
       },
       {
@@ -1162,6 +1166,10 @@
         "kind": "value"
       },
       {
+        "name": "hasUniqueValues",
+        "kind": "value"
+      },
+      {
         "name": "hasAiaoRxBackupWebLocks",
         "kind": "value"
       },
@@ -1203,6 +1211,10 @@
       },
       {
         "name": "inDriftScope",
+        "kind": "value"
+      },
+      {
+        "name": "insertsAllColumns",
         "kind": "value"
       },
       {
@@ -1440,6 +1452,10 @@
       {
         "name": "LocalAiaoRxChangeRepository",
         "kind": "type"
+      },
+      {
+        "name": "lostIndexes",
+        "kind": "value"
       },
       {
         "name": "LWWConflictResolver",
@@ -1890,7 +1906,7 @@
         "kind": "value"
       },
       {
-        "name": "referencedColumnDrop",
+        "name": "referencedColumnReason",
         "kind": "value"
       },
       {
@@ -2442,6 +2458,10 @@
         "kind": "both"
       },
       {
+        "name": "AiaoRxColumnDriftExtraColumn",
+        "kind": "type"
+      },
+      {
         "name": "AiaoRxColumnDriftReason",
         "kind": "type"
       },
@@ -2814,6 +2834,10 @@
         "kind": "type"
       },
       {
+        "name": "StoredNames",
+        "kind": "type"
+      },
+      {
         "name": "StringArrayProperty",
         "kind": "type"
       },
@@ -3104,6 +3128,10 @@
       {
         "name": "UnclaimedAiaoRxCapabilityError",
         "kind": "both"
+      },
+      {
+        "name": "undroppableColumnError",
+        "kind": "value"
       },
       {
         "name": "UnindexedReason",

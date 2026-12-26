@@ -104,11 +104,33 @@ export interface DanglingReferences {
   readonly rows: number;
 }
 
+/** 迁移要加、要删的一列，那时按现在的表名还找不到表，什么也没做。 */
+export interface SkippedColumn {
+  readonly EntityType: EntityType;
+  /** 物理列名 */
+  readonly column: string;
+  readonly method: 'addColumn' | 'dropColumn';
+  /** 是哪条迁移 */
+  readonly migration: string;
+}
+
+/** 平台在迁移途中建的一张表。 */
+interface CreatedTable {
+  /** 是哪条迁移建的 */
+  readonly migration: string;
+  /** 表改名之后也不变的标识，见 `StoredNames.tables` */
+  readonly id: number | undefined;
+}
+
 const findEntity = (EntityTypes: readonly EntityType[], namespace: string, name: string): EntityType | undefined =>
   EntityTypes.find(EntityType => {
     const metadata = getEntityMetadata(EntityType);
     return metadata.namespace === namespace && metadata.name === name;
   });
+
+/** 实体声明了这一列，表里也有。 */
+const declaresColumn = ({ metadata, missing }: EntityTableColumns, column: string): boolean =>
+  declaredColumnNames(metadata).includes(column) && !missing.includes(column);
 
 const foreignKeyRelation = (metadata: EntityMetadata, column: string) =>
   Array.from(metadata.foreignKeyRelationMap.values()).find(
@@ -116,7 +138,7 @@ const foreignKeyRelation = (metadata: EntityMetadata, column: string) =>
   );
 
 /**
- * 一次升级里，应用迁移经 `addColumn`、`ensureSchema` 动过哪些表与列，两种后端共用（US-045）。
+ * 一次升级里，应用迁移经 `addColumn`、`dropColumn`、`ensureSchema` 动过哪些表与列，两种后端共用（US-045）。
  *
  * @remarks
  * 只比对迁移前后的列会漏掉两种情况：表在中途改了名，迁移之前按新名字读不到它；旧列改名让开之后又补了同名的列，
@@ -125,10 +147,10 @@ const foreignKeyRelation = (metadata: EntityMetadata, column: string) =>
 export class MigrationSchemaLog {
   readonly #registered: readonly EntityType[];
   readonly #added = new Map<EntityType, Set<string>>();
-  /** 平台在迁移途中建的表，以及是哪条迁移建的 */
-  readonly #created = new Map<EntityType, string>();
+  readonly #dropped = new Map<EntityType, Set<string>>();
+  readonly #created = new Map<EntityType, CreatedTable>();
   readonly #indexed: BuiltIndex[] = [];
-  readonly #skipped: { readonly EntityType: EntityType; readonly column: string; readonly migration: string }[] = [];
+  #skipped: readonly SkippedColumn[] = [];
 
   /**
    * @param registered - 已注册的业务实体
@@ -171,30 +193,69 @@ export class MigrationSchemaLog {
    * @param column - 物理列名
    */
   columnAdded(EntityType: EntityType, column: string): void {
+    this.#settleSkipped(EntityType, column);
     const columns = this.#added.get(EntityType) ?? new Set<string>();
     this.#added.set(EntityType, columns.add(column));
   }
 
   /**
-   * 记下因为表还不存在而没有补的一列。
+   * 记下因为表还不存在而没有补、没有删的一列。
    *
    * @param executor - 迁移所在的事务，用来查是哪条迁移
    * @param EntityType - 已注册的业务实体
    * @param column - 物理列名
+   * @param method - 迁移调用的是哪个方法
    */
-  async columnSkipped(executor: TransactionExecutor, EntityType: EntityType, column: string): Promise<void> {
-    this.#skipped.push({ EntityType, column, migration: await runningMigrationName(executor) });
+  async columnSkipped(
+    executor: TransactionExecutor,
+    EntityType: EntityType,
+    column: string,
+    method: SkippedColumn['method']
+  ): Promise<void> {
+    const migration = await runningMigrationName(executor);
+    this.#skipped = [...this.#skipped, { EntityType, column, method, migration }];
+  }
+
+  /**
+   * 记下跑过 `dropColumn` 之后表里没有了的一列，本来就没有的也算；后来的迁移又加了同名的，它的索引照样要建。
+   *
+   * @param EntityType - 已注册的业务实体
+   * @param column - 物理列名
+   */
+  columnDropped(EntityType: EntityType, column: string): void {
+    this.#settleSkipped(EntityType, column);
+    this.#added.get(EntityType)?.delete(column);
+    const columns = this.#dropped.get(EntityType) ?? new Set<string>();
+    this.#dropped.set(EntityType, columns.add(column));
+  }
+
+  /**
+   * 被表名晃过去的列：迁移要加、要删它时按现在的表名找不到表，后来的迁移才把旧表改成这个名字，又没有再管它。
+   *
+   * @param existing - 迁移跑完之后已经有表的实体，与表的标识（见 `StoredNames.tables`）
+   * @returns 平台途中建的表不算，它没有旧行；后来的迁移把它换成了改过名的旧表的，照样算。有没有丢东西还要看表里现在
+   * 有没有这一列，由适配器去查
+   */
+  skippedColumns(existing: ReadonlyMap<EntityType, number | undefined>): SkippedColumn[] {
+    return this.#skipped.filter(({ EntityType }) => {
+      if (!existing.has(EntityType)) return false;
+      const created = this.#created.get(EntityType);
+      return created === undefined || created.id !== existing.get(EntityType);
+    });
   }
 
   /**
    * 记下平台在迁移途中建出来的表。
    *
    * @param executor - 迁移所在的事务，用来查是哪条迁移
-   * @param EntityTypes - 刚建了表的实体
+   * @param tables - 刚建了表的实体，与表的标识（见 `StoredNames.tables`）
    */
-  async tablesCreated(executor: TransactionExecutor, EntityTypes: readonly EntityType[]): Promise<void> {
+  async tablesCreated(
+    executor: TransactionExecutor,
+    tables: ReadonlyMap<EntityType, number | undefined>
+  ): Promise<void> {
     const migration = await runningMigrationName(executor);
-    for (const EntityType of EntityTypes) this.#created.set(EntityType, migration);
+    for (const [EntityType, id] of tables) this.#created.set(EntityType, { migration, id });
   }
 
   /**
@@ -299,11 +360,12 @@ export class MigrationSchemaLog {
    */
   addedColumns(EntityType: EntityType, after: EntityTableColumns): string[] {
     const added = this.#added.get(EntityType) ?? new Set<string>();
-    return declaredColumnNames(after.metadata).filter(column => added.has(column) && !after.missing.includes(column));
+    return declaredColumnNames(after.metadata).filter(column => added.has(column) && declaresColumn(after, column));
   }
 
   /**
-   * 应用迁移这一次补上的列：`addColumn` 补的，加上迁移之前缺、现在有了的（手写 `ALTER TABLE` 或改名得来）。
+   * 应用迁移这一次补上的列：`addColumn` 补的，加上迁移之前缺、或者途中 `dropColumn` 删过，现在有了的
+   * （手写 `ALTER TABLE` 或改名得来）。
    *
    * @param EntityType - 已注册的业务实体
    * @param before - 迁移之前的现状；那时表还没建（或还叫别的名字）就是 `undefined`
@@ -314,29 +376,29 @@ export class MigrationSchemaLog {
    * 旧数据可能早就不满足了。
    */
   migratedColumns(EntityType: EntityType, before: EntityTableColumns | undefined, after: EntityTableColumns): string[] {
-    const appeared = (before?.missing ?? []).filter(column => !after.missing.includes(column));
+    const absent = [...(before?.missing ?? []), ...(this.#dropped.get(EntityType) ?? [])];
+    const appeared = absent.filter(column => declaresColumn(after, column));
     return [...new Set([...this.addedColumns(EntityType, after), ...appeared])];
   }
 
   /**
-   * 确认没有哪条迁移的 `addColumn` 是被表名晃过去的。
+   * 确认没有哪条迁移的 `addColumn`、`dropColumn` 是被表名晃过去的。
    *
-   * @param existing - 迁移跑完之后已经有表的实体
-   * @throws {@link AiaoRxError} 补列时按现在的表名找不到表，后来的迁移才把旧表改成这个名字，又没有再补这一列
+   * @param lost - {@link MigrationSchemaLog.skippedColumns} 里的，去掉要删而表里已经没有的
+   * @throws {@link AiaoRxError} 有这样的列。不能等迁移跑完再替应用补、替应用删：同一条迁移里回填、搬走旧值的语句，
+   * 那时也没找到表，多半跟着跳过了，这时再删就把旧值丢了
    */
-  assertNothingLost(existing: ReadonlySet<EntityType>): void {
-    const lost = this.#skipped
-      .filter(({ EntityType }) => existing.has(EntityType) && !this.#created.has(EntityType))
-      .filter(({ EntityType, column }) => !this.#added.get(EntityType)?.has(column));
+  assertNothingLost(lost: readonly SkippedColumn[]): void {
     if (lost.length === 0) return;
-    const items = lost.map(({ EntityType, column, migration }) => {
+    const items = lost.map(({ EntityType, column, method, migration }) => {
       const { namespace, name, tableName } = getEntityMetadata(EntityType);
-      return `- 迁移 ${migration}：${namespace}/${name}.${column}，那时还没有表 ${tableName}`;
+      return `- 迁移 ${migration} 的 ${method}：${namespace}/${name}.${column}，那时还没有表 ${tableName}`;
     });
     throw new AiaoRxError(
-      `有迁移的 addColumn 没找到表，后来的迁移才把表改成现在的名字，这些列没有在那时补上，回填也跟着跳过了，库停在升级之前：\n` +
+      `有迁移的 addColumn、dropColumn 没找到表，后来的迁移才把表改成现在的名字。这些列没有在那时加上、删掉，` +
+        `同一条迁移里回填、搬走旧值的语句也可能跟着跳过了，库停在升级之前：\n` +
         `${items.join('\n')}\n` +
-        `addColumn 与 tableRef 用的是实体现在的表名。在这几条迁移的开头先把旧表改成现在的名字（旧表还在才改），后来改名的那条迁移也加上同样的检查，再重新连接。`
+        `addColumn、dropColumn 与 tableRef 用的是实体现在的表名。在这几条迁移的开头先把旧表改成现在的名字（旧表还在才改），后来改名的那条迁移也加上同样的检查，再重新连接。`
     );
   }
 
@@ -359,6 +421,11 @@ export class MigrationSchemaLog {
     );
   }
 
+  /** 这一列后来又加上、又删掉了：之前跳过的都不算数了。 */
+  #settleSkipped(EntityType: EntityType, column: string): void {
+    this.#skipped = this.#skipped.filter(skipped => skipped.EntityType !== EntityType || skipped.column !== column);
+  }
+
   /** 有建不了的表就报错；还在跑迁移的话，点名是哪一条。 */
   async #refuseTables(problems: readonly string[], executor: TransactionExecutor | undefined): Promise<void> {
     if (problems.length === 0) return;
@@ -379,7 +446,7 @@ export class MigrationSchemaLog {
   /** 报错里点了名的、平台途中建的表。 */
   #createdTablesIn(message: string): { readonly metadata: EntityMetadata; readonly migration: string }[] {
     return [...this.#created]
-      .map(([EntityType, migration]) => ({ metadata: getEntityMetadata(EntityType), migration }))
+      .map(([EntityType, { migration }]) => ({ metadata: getEntityMetadata(EntityType), migration }))
       .filter(({ metadata }) => namesTable(message, metadata.tableName));
   }
 

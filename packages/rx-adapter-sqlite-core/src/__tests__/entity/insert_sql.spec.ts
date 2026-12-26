@@ -491,4 +491,24 @@ describe('insert_sql', () => {
     expect(result.sql).toContain('capturedAt');
     expect(result.params).toContain(null);
   });
+
+  it('没有值可写的列：写成库里这一行现在的值；已经补上了值的不用', async () => {
+    const metadata = createMetadata([
+      { name: 'id', columnName: 'row_key', type: PropertyType.uuid, primary: true },
+      { name: 'level', type: PropertyType.string },
+      { name: 'createdAt', type: PropertyType.date }
+    ]);
+    const tableName = '"test$TestEntity"';
+    const { sql, params } = await insert_sql(metadata, WorktreeTableSet.MAIN, { id: 'row-1' } as never, {
+      returning: false,
+      useReplace: true,
+      filledColumns: new Set(['level', 'createdAt']),
+      keptColumns: ['level', 'createdAt']
+    });
+
+    expect(insertedColumns(sql)).toEqual(['row_key', 'createdAt', 'level']);
+    expect(sql).toContain(`VALUES (?,?,(SELECT "level" FROM ${tableName} WHERE "row_key" = ?))`);
+    expect(sql).not.toContain('"level" = excluded');
+    expect(params).toEqual(['row-1', expect.any(String), 'row-1']);
+  });
 });

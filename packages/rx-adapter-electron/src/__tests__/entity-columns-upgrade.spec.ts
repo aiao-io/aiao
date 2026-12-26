@@ -152,7 +152,7 @@ type Row = Record<string, unknown>;
 type Migrate = (entities: EntityType[]) => MigrationType[];
 const ALL = { combinator: 'and', rules: [] } as const;
 
-/** 把报错里给的语句原样放进迁移，必填的列随后回填 */
+/** 照报错说的写迁移，必填的列随后回填 */
 const migrateBy =
   (
     drifts: readonly AiaoRxColumnDrift[],
@@ -165,8 +165,8 @@ const migrateBy =
         const Entity = entities.find(EntityType => getEntityMetadata(EntityType).name === entity) as EntityType;
         const unique = missing.filter(({ reason, statements }) => reason && statements.length === 0);
         for (const { column } of unique) await executor.addColumn(Entity, { name: column, type: PropertyType.string });
-        const statements = [...missing, ...extra].flatMap(column => column.statements);
-        for (const sql of statements) await executor.query(sql);
+        for (const sql of missing.flatMap(({ statements }) => statements)) await executor.query(sql);
+        for (const { column } of extra) await executor.dropColumn(Entity, column);
       }
       await backfill?.(executor, entities);
     })
@@ -328,7 +328,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect((await rows(entities[0])).map(row => row['title']).sort()).toEqual(['删列之后', '笔记']);
     });
 
-    it('AC#3 不再声明的列带着索引：报错给的语句照抄就能删掉', async () => {
+    it('AC#3 不再声明的列带着索引：照报错说的就能删掉', async () => {
       const dbName = `entity-columns-${crypto.randomUUID()}`;
       const before = await open(dbName, [NoteWithIndexes]);
       await save(before.entities[0], { title: '笔记', code: 'a', slug: 'b', space: 'c' });
@@ -346,7 +346,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(await rows(entities[0])).toHaveLength(2);
     });
 
-    it('AC#3 不再声明的布尔列：能删就给语句，SQLite 删不掉就说明怎么办', async () => {
+    it('AC#3 不再声明的布尔列：能删就让用 dropColumn，SQLite 删不掉就说明怎么办', async () => {
       const dbName = `entity-columns-${crypto.randomUUID()}`;
       const before = await open(dbName, [NoteWithBoolean]);
       await save(before.entities[0], { title: '笔记', done: true });
@@ -354,7 +354,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
       const { drifts, message } = await driftOf(open(dbName, [NoteBefore]));
       const [{ extra }] = drifts;
-      if (extra[0].statements.length === 0) {
+      if (extra[0].blockedBy !== undefined) {
         expect(extra[0].blockedBy).toMatch(/done/);
         expect(message).toContain(`this database cannot drop it (${extra[0].blockedBy})`);
         expect(message).toContain(
@@ -368,7 +368,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect(await rows(entities[0])).toMatchObject([{ title: '笔记' }]);
     });
 
-    it('AC#3 删掉的列在一个仍声明着的同名唯一索引里：照抄语句之后，唯一性还在', async () => {
+    it('AC#3 删掉的列在一个仍声明着的同名唯一索引里：照报错说的删掉之后，唯一性还在', async () => {
       const dbName = `entity-columns-${crypto.randomUUID()}`;
       const before = await open(dbName, [NoteWithPair]);
       await save(before.entities[0], { title: '笔记', legacy: 'a' });
@@ -396,7 +396,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
       const { drifts, message } = await driftOf(open(dbName, [NoteBefore]));
 
-      expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+      expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
       expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
       expect(message).toContain('drop the trigger or view it names first');
     });
@@ -426,7 +426,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const functionWith = (body: string): string =>
         `CREATE FUNCTION app.audit() RETURNS trigger AS $$ BEGIN ${body} RETURN NEW; END; $$ LANGUAGE plpgsql`;
 
-      /** 照抄报错给的语句，之后写得进去、改得了旧行 */
+      /** 照报错说的做，之后写得进去、改得了旧行 */
       const expectWritable = async (dbName: string, drifts: readonly AiaoRxColumnDrift[]): Promise<Library> => {
         const library = await open(dbName, [NoteBefore], migrateBy(drifts));
         const [Note] = library.entities;
@@ -443,7 +443,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           )
         ).rows.length;
 
-      it('搜索插件的触发器读着这一列：语句里一起删掉', async () => {
+      it('搜索插件的触发器读着这一列：跟着一起删掉', async () => {
         const dbName = await withTriggers(searchOn('legacy'));
         const { drifts } = await driftOf(open(dbName, [NoteBefore]));
 
@@ -458,20 +458,16 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(await searchTriggers(await expectWritable(dbName, drifts))).toBe(1);
       });
 
-      it('语句取自没装过搜索的库，用在装过的库上：照样写得进去', async () => {
-        const { drifts } = await driftOf(open(await withTriggers([]), [NoteBefore]));
+      it('同一次升级里先补过列，变更触发器已经按新结构重建过：照样删得掉', async () => {
+        const dbName = await withTriggers([]);
 
-        await expectWritable(await withTriggers(searchOn('legacy')), drifts);
-      });
+        const { entities, rows } = await open(dbName, [NoteBefore], ([Note]) => [
+          migration('0001', executor => executor.addColumn(Note, { name: 'extra', type: PropertyType.string })),
+          migration('0002', executor => executor.dropColumn(Note, 'legacy'))
+        ]);
 
-      it('这次升级里变更触发器已经按新结构重建过：语句里照样删它，别的库上可能还是旧的', async () => {
-        const { drifts } = await driftOf(
-          open(await withTriggers([]), [NoteBefore], ([Note]) => [
-            migration('0001', executor => executor.addColumn(Note, { name: 'extra', type: PropertyType.string }))
-          ])
-        );
-
-        expect(drifts[0].extra[0].statements).toContain('DROP TRIGGER IF EXISTS "note_change_trigger" ON "app"."note"');
+        await save(entities[0], { title: '删列之后' });
+        expect(await rows(entities[0])).toHaveLength(2);
       });
 
       it.each([
@@ -481,15 +477,15 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           'ALTER TABLE "app"."note" ADD COLUMN "gc_legacy" text GENERATED ALWAYS AS (upper("legacy")) STORED',
           'gc_legacy'
         ]
-      ])('%s用着这一列，数据库不让删：不给语句，报错里带着它的名字', async (_what, statement, name) => {
+      ])('%s用着这一列，数据库不让删：报错里带着它的名字', async (_what, statement, name) => {
         const { drifts, message } = await driftOf(open(await withTriggers([statement]), [NoteBefore]));
 
-        expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
         expect(drifts[0].extra[0].blockedBy).toContain(name);
         expect(message).toContain(name);
       });
 
-      it('别的表的触发器写着这一列：不给语句，点名是哪个触发器', async () => {
+      it('别的表的触发器写着这一列：删不掉，点名是哪个触发器', async () => {
         const statements = [
           'CREATE TABLE "app"."comment" ("id" int)',
           functionWith(`UPDATE app.note SET "legacy" = 'x';`),
@@ -497,11 +493,11 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         ];
         const { drifts } = await driftOf(open(await withTriggers(statements), [NoteBefore]));
 
-        expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
         expect(drifts[0].extra[0].blockedBy).toContain('comment_audit');
       });
 
-      it('应用自己的触发器没用这一列：照样给语句', async () => {
+      it('应用自己的触发器没用这一列：照样删得掉', async () => {
         const dbName = await withTriggers([
           functionWith(`IF NEW."title" = 'legacy_title' THEN RAISE EXCEPTION 'x'; END IF;`),
           `${APP_TRIGGER} EXECUTE FUNCTION app.audit()`
@@ -525,17 +521,17 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           ]
         ],
         ['触发条件里用着它', [functionWith(''), `${APP_TRIGGER} WHEN (NEW."legacy" = '') EXECUTE FUNCTION app.audit()`]]
-      ])('应用自己的触发器用着它，%s：不给语句，点名是哪个触发器', async (_how, statements) => {
+      ])('应用自己的触发器用着它，%s：删不掉，点名是哪个触发器', async (_how, statements) => {
         const { drifts, message } = await driftOf(open(await withTriggers(statements), [NoteBefore]));
 
-        expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+        expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
         expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
         expect(message).toContain('drop the trigger or view it names first');
       });
     });
 
     const statementsOf = (drifts: readonly AiaoRxColumnDrift[]): string[] =>
-      drifts.flatMap(({ missing, extra }) => [...missing, ...extra]).flatMap(({ statements }) => statements);
+      drifts.flatMap(({ missing }) => missing).flatMap(({ statements }) => statements);
     const run = async (executor: MigrationExecutor, statements: readonly string[]): Promise<void> => {
       for (const sql of statements) await executor.query(sql);
     };
@@ -569,6 +565,33 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await expect(save(entities[0], { title: '悬空', folderId: crypto.randomUUID() })).rejects.toThrow();
     });
 
+    it('必填关系引用上一版加的实体，报错取自上一版的库：跳过那一版的库照着做也打得开', async () => {
+      const second = `entity-columns-${crypto.randomUUID()}`;
+      await open(second, [NoteBefore, FolderBefore]);
+      await closeAll();
+      const { drifts, message } = await driftOf(open(second, [NoteInFolder, FolderBefore]));
+      expect(drifts).toMatchObject([{ missing: [{ column: 'folderId', requiresTable: 'app/Folder' }] }]);
+      expect(message).toContain('executor.ensureSchema([Folder])');
+      const first = `entity-columns-${crypto.randomUUID()}`;
+      await save((await open(first, [NoteBefore])).entities[0], { title: '旧笔记' });
+      await closeAll();
+
+      for (const dbName of [first, second]) {
+        const { entities, rows } = await open(dbName, [NoteInFolder, FolderBefore], ([Note, Folder]) => [
+          migration('0001-follow-the-error', async executor => {
+            await executor.ensureSchema([Folder]);
+            await run(executor, statementsOf(drifts));
+            await executor.ensureSchema([Note]);
+          })
+        ]);
+        const folder = instance(entities[1], { label: '收件箱' });
+        await folder.save();
+        await save(entities[0], { title: '新笔记', folderId: folder.id });
+        expect((await rows(entities[0])).map(row => row['title'])).toContain('新笔记');
+        await closeAll();
+      }
+    });
+
     it('又缺列又多列，照报错做：语句跑完能接着写，调过 ensureSchema 之后的回填进变更日志', async () => {
       const dbName = `entity-columns-${crypto.randomUUID()}`;
       const before = await open(dbName, [NoteWithPair]);
@@ -576,11 +599,13 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await closeAll();
 
       const { drifts, message } = await driftOf(open(dbName, [NoteWithLevel]));
+      expect(message).toContain('executor.dropColumn(Note, "legacy")');
       expect(message).toContain('executor.addColumn()');
       expect(message).toContain('executor.ensureSchema([Entity])');
 
       const { entities, rows } = await open(dbName, [NoteWithLevel], ([Note]) => [
         migration('0001-follow-the-error', async executor => {
+          await executor.dropColumn(Note, 'legacy');
           await run(executor, statementsOf(drifts));
           await executor.query(`UPDATE ${executor.tableRef(Note)} SET "title" = '语句刚跑完'`);
         }),

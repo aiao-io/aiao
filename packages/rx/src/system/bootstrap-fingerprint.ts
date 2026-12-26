@@ -22,7 +22,7 @@ import {
 import type { EntityType } from '../entity/entity.interface.js';
 import type { EntityStorageOverride } from '../entity/storage-override.js';
 import { getEntityMetadata } from '../rx-utils.js';
-import { inheritedColumnNames } from './column-drift.js';
+import { inheritedColumns } from './column-drift.js';
 import { sqlIntegerLiteral, sqlStringLiteral } from './sql-literal.js';
 
 /**
@@ -106,7 +106,7 @@ export const computeBootstrapFingerprint = (input: BootstrapFingerprintInput): s
     steps: BOOTSTRAP_STEPS_VERSION,
     schema: pickSchemaFingerprintInput(input.entities, BOOTSTRAP_FINGERPRINT_KEYS, entity => ({
       entityStorage: declared.get(entity),
-      inherited: inheritedColumnNames(getEntityMetadata(entity))
+      inherited: inheritedColumns(getEntityMetadata(entity))
     })),
     migrations: {
       system: [...input.systemMigrations].sort(),

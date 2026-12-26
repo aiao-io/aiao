@@ -1,5 +1,5 @@
 /**
- * @fileoverview 迁移的执行器（US-045）：`addColumn`、`ensureSchema` 只在打开旧库、跑应用迁移时可用，别处调用当场报错。
+ * @fileoverview 迁移的执行器（US-045）：`addColumn`、`dropColumn`、`ensureSchema` 只在打开旧库、跑应用迁移时可用，别处调用当场报错。
  */
 import { describe, expect, it, vi } from 'vitest';
 import { EntityBase } from '../../entity/entity-base.js';
@@ -30,6 +30,7 @@ const SCHEMA_CHANGES: [string, (executor: MigrationExecutor) => Promise<unknown>
     'addColumn',
     executor => executor.addColumn(EntityBase as unknown as EntityType, { name: 'level', type: PropertyType.string })
   ],
+  ['dropColumn', executor => executor.dropColumn(EntityBase as unknown as EntityType, 'level')],
   ['ensureSchema', executor => executor.ensureSchema([])]
 ];
 

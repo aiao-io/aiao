@@ -455,7 +455,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await closeAll();
 
       const dbName = await firstVersion([NoteV1]);
-      await expect(upgradeDirectly(dbName, versions)).rejects.toThrow(/迁移 0002：app\/Note\.level/);
+      await expect(upgradeDirectly(dbName, versions)).rejects.toThrow(/迁移 0002 的 addColumn：app\/Note\.level/);
       await closeAll();
       const before = await open(dbName, [NoteV1]);
       expect(await before.rows()).toMatchObject([{ title: '旧笔记' }]);

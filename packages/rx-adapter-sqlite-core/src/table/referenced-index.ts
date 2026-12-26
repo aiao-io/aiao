@@ -1,5 +1,4 @@
 import {
-  assertIndexesReplaceable,
   declaredColumnNames,
   type EntityMetadata,
   type EntityTableColumns,
@@ -14,10 +13,9 @@ import {
   type WorktreeTableSet
 } from '@aiao/rx';
 import type { SQLiteCompatibleType } from '../sqlite-core.interface.js';
-import { quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import type { SqliteTransactionExecutor } from '../transaction/SqliteTransactionExecutor.js';
-import { declared_indexes, type DeclaredIndex } from './create_table_sql.js';
+import { declared_indexes, type DeclaredIndex, duplicate_groups_sql } from './create_table_sql.js';
 
 /**
  * 恰好由这几列组成的唯一索引有几个，不算点了名的那几个。
@@ -69,13 +67,21 @@ const read_rows = async (
 const count = async (executor: SqliteTransactionExecutor, sql: string, bindings?: string[]): Promise<number> =>
   Number((await read_rows(executor, sql, bindings))[0][0]);
 
-const duplicates_sql = ({ target, columns }: ReferencedKey, tableSet: WorktreeTableSet): string => {
-  const names = columns.map(quote_sql_identifier);
-  return (
-    `SELECT count(*) FROM (SELECT 1 FROM ${quote_sql_identifier(get_table_name_by_metadata(target, tableSet))} ` +
-    `WHERE ${names.map(name => `${name} IS NOT NULL`).join(' AND ')} GROUP BY ${names.join(', ')} HAVING count(*) > 1)`
-  );
-};
+/**
+ * 数一个唯一索引眼里有几组重复的值；不归一化的，带空值的行不算。
+ *
+ * @param executor - 当前事务的执行器
+ * @param metadata - 索引所在的实体
+ * @param index - 索引管的列，表里要已经有了
+ * @param tableSet - 哪一套业务表
+ */
+export const count_duplicates = (
+  executor: SqliteTransactionExecutor,
+  metadata: EntityMetadata,
+  { columns, normalized }: Pick<ReferencedIndexDeclaration, 'columns' | 'normalized'>,
+  tableSet: WorktreeTableSet
+): Promise<number> =>
+  count(executor, duplicate_groups_sql(get_table_name_by_metadata(metadata, tableSet), columns, normalized));
 
 /**
  * 引用着这一列的外键在哪些表上：删了这一列，外键两头的表都写不了，SQLite 却照样让删。
@@ -163,11 +169,11 @@ const index_reader = (
   isIndexed: (key, except) => is_indexed(executor, tableSet, key, except),
   isOccupied: async (target, name) => (await read_dependent_keys(executor, tableSet, tables, target, name)).length > 0,
   declared: target => declared_indexes(target, tableSet),
-  countDuplicates: key => count(executor, duplicates_sql(key, tableSet))
+  countDuplicates: ({ target, columns }) => count_duplicates(executor, target, { columns, normalized: false }, tableSet)
 });
 
 /**
- * 给新列建索引时要换掉的索引里，有外键正靠着、换完就对不上的就报错。
+ * 给新列建索引时要换掉的索引里，有外键正靠着、换完就对不上的。
  *
  * 外键用的几列另有声明着的唯一索引的不算：旧的那个保证了没有重复，换掉之后由 {@link plan_constraint_indexes} 补上那一个。
  *
@@ -175,13 +181,14 @@ const index_reader = (
  * @param tableSet - 看哪一套表
  * @param metadata - 索引所在的实体
  * @param replaced - 要先删掉同名的再建的索引
+ * @returns 换不掉的，列是外键引用的那几列
  */
-export const assert_indexes_replaceable = async (
+export const read_occupied_indexes = async (
   executor: SqliteTransactionExecutor,
   tableSet: WorktreeTableSet,
   metadata: EntityMetadata,
   replaced: readonly DeclaredIndex[]
-): Promise<void> => {
+): Promise<ReferencedIndexDeclaration[]> => {
   const table: EntityTableColumns = { metadata, missing: [], extra: [] };
   const declared = declared_indexes(metadata, tableSet).filter(({ unique, normalized }) => unique && !normalized);
   const occupied: ReferencedIndexDeclaration[] = [];
@@ -190,7 +197,7 @@ export const assert_indexes_replaceable = async (
     const broken = dependent.filter(key => !declared.some(({ columns }) => sameColumns(columns, key.columns)));
     if (broken.length > 0) occupied.push({ ...index, columns: broken.flatMap(({ columns }) => columns) });
   }
-  assertIndexesReplaceable(metadata, occupied);
+  return occupied;
 };
 
 /**

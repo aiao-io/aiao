@@ -403,6 +403,264 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         await expect(library.save({ title: '重名', slug: 'first' })).rejects.toThrow();
       });
 
+      const HANDLE = { name: 'handle', type: PropertyType.string, nullable: true };
+      const handleCi = { name: 'handleCi', properties: ['handle'], unique: true, normalized: true };
+
+      it.each([
+        ['普通的', false],
+        ['归一化的', true]
+      ])(
+        '同名的唯一索引多了新的一列，原来的规则换了名字照旧声明（%s）：重复的标题还是写不进去',
+        async (_kind, normalized) => {
+          const byTitle = { properties: ['title'], unique: true, normalized };
+          const dbName = await oldNote(noteWith([], { indexes: [{ ...byTitle, name: 'key' }] }));
+          const kind = { name: 'kind', type: PropertyType.string, nullable: true };
+          const Version = noteWith([kind], {
+            indexes: [
+              { name: 'key', properties: ['title', 'kind'], unique: true },
+              { ...byTitle, name: 'title' }
+            ]
+          });
+
+          const library = await open(dbName, Version);
+
+          await expect(library.save({ title: '旧笔记', kind: '另一种' })).rejects.toThrow();
+          await library.save({ title: '新的' });
+        }
+      );
+
+      it('归一化唯一索引的字段改了名，0.0.31 上没有建过新名字的索引，旧名字又给了新字段：两个字段都还是唯一', async () => {
+        const slug = { name: 'slug', type: PropertyType.string, nullable: true };
+        const slugCi = { ...handleCi, name: 'slugCi', properties: ['slug'] };
+        const dbName = await oldNote(noteWith([slug], { indexes: [slugCi] }), { slug: 'first' });
+        const ups = [rename(['slug', 'handle'])];
+        const { query } = await open(dbName, noteWith([HANDLE], { indexes: [handleCi] }), ups);
+        await query(`DROP INDEX IF EXISTS ${isSqlite ? '"idx_app$note_handleCi"' : '"app"."idx_note_handleCi"'}`);
+        await closeAll();
+
+        const Version = noteWith([HANDLE, slug], { indexes: [handleCi, slugCi] });
+        const library = await open(dbName, Version, [...ups, addColumn('slug')]);
+
+        await library.save({ title: '新的', handle: 'second', slug: 'first' });
+        await expect(library.save({ title: '重名', handle: 'First', slug: 'x' })).rejects.toThrow();
+        await expect(library.save({ title: '重名', handle: 'third', slug: 'FIRST' })).rejects.toThrow();
+      });
+
+      it('归一化的唯一索引改管别的列，原来那一列改由字段自己的唯一管：重复的还是写不进去', async () => {
+        const titleKey = { name: 'key', properties: ['title'], unique: true, normalized: true };
+        const dbName = await oldNote(noteWith([], { indexes: [titleKey] }));
+        const kind = { name: 'kind', type: PropertyType.string, nullable: true };
+
+        @Entity({
+          ...NOTE,
+          properties: [{ ...TITLE, unique: true }, kind as never],
+          indexes: [{ name: 'key', properties: ['title', 'kind'], unique: true }]
+        })
+        class Version extends EntityBase {}
+        const library = await open(dbName, Version);
+
+        await expect(library.save({ title: '旧笔记', kind: '另一种' })).rejects.toThrow();
+        await library.save({ title: '新的' });
+      });
+
+      it('几个归一化的唯一索引轮换了名字：每一列都还是唯一', async () => {
+        const [handle, slug, kind] = ['handle', 'slug', 'kind'].map(name => ({
+          name,
+          type: PropertyType.string,
+          nullable: true
+        }));
+        const key = (name: string, ...properties: string[]) => ({ name, properties, unique: true, normalized: true });
+        const dbName = await oldNote(noteWith([handle, slug], { indexes: [key('a', 'handle'), key('b', 'slug')] }), {
+          handle: 'h',
+          slug: 's'
+        });
+        const Version = noteWith([handle, slug, kind], {
+          indexes: [key('a', 'handle', 'kind'), key('b', 'handle'), key('c', 'slug')]
+        });
+
+        const library = await open(dbName, Version, [addColumn('kind')]);
+
+        await expect(library.save({ title: '一', handle: 'H', slug: 'x', kind: 'k' })).rejects.toThrow();
+        await expect(library.save({ title: '二', handle: 'x', slug: 'S', kind: 'k' })).rejects.toThrow();
+        await library.save({ title: '三', handle: 'x', slug: 'x', kind: 'k' });
+      });
+
+      it('改过名的字段早就有一个唯一索引，那个索引后来才声明成归一化的：旧值都是空的，新字段用回旧名字照样打得开', async () => {
+        const dbName = newLibrary();
+        const { save } = await open(dbName, noteWith(['slug']));
+        for (const title of ['一', '二']) await save({ title });
+        await closeAll();
+        const ups = [rename(['slug', 'handle'])];
+        const key = { name: 'handleKey', properties: ['handle'], unique: true };
+        for (const indexes of [[key], [{ ...key, normalized: true }]]) {
+          await open(dbName, noteWith([HANDLE], { indexes }), ups);
+          await closeAll();
+        }
+
+        const library = await open(
+          dbName,
+          noteWith([HANDLE, 'slug'], { indexes: [{ ...key, normalized: true }] }),
+          ups
+        );
+
+        await library.save({ title: '新的', handle: 'bar', slug: 'Foo' });
+        await expect(library.save({ title: '重名', handle: 'bar' })).rejects.toThrow();
+        await expect(library.save({ title: '重名', slug: 'Foo' })).rejects.toThrow();
+      });
+
+      // SQLite 系列不写 `properties` 的归一化索引建出来是普通的唯一索引，见 `model-definition/indexes.md`
+      it.runIf(isSqlite)('没写 properties 的归一化索引：按真正建出来的查重复，旧行都是空的也打得开', async () => {
+        const dbName = newLibrary();
+        const { save } = await open(dbName, noteWith([]));
+        for (const title of ['一', '二']) await save({ title });
+        await closeAll();
+        const slug = { name: 'slug', type: PropertyType.string, nullable: true };
+        const Version = noteWith([slug], { indexes: [{ name: 'slug', unique: true, normalized: true }] });
+
+        const library = await open(dbName, Version, [addColumn('slug')]);
+
+        await library.save({ title: '三', slug: 'a' });
+        await expect(library.save({ title: '四', slug: 'a' })).rejects.toThrow();
+      });
+
+      // PostgreSQL 的唯一字段按 `bpchar` 比，SQLite 照原样比
+      it('唯一的新字段，回填的值只差末尾的空格：PGlite 报错写明实体、索引与办法，SQLite 照样打得开', async () => {
+        const dbName = newLibrary();
+        const { save } = await open(dbName, noteWith([]));
+        for (const title of ['a', 'a ']) await save({ title });
+        await closeAll();
+        const fill: Up = async (executor, Note) => {
+          await addColumn('code')(executor, Note);
+          await executor.query(`UPDATE ${table} SET "code" = "title"`);
+        };
+
+        const opening = open(dbName, noteWith(['code']), [fill]);
+
+        if (isSqlite) {
+          expect(await (await opening).rows()).toHaveLength(2);
+          return;
+        }
+        const error = (await opening.catch((reason: unknown) => reason)) as Error;
+        expect(error.message).toContain('建不了 app/Note 的唯一索引 idx_app_note_code');
+        expect(error.message).toContain('code 里有 1 组重复的值（末尾的空格不算）');
+      });
+
+      /** `slug` 唯一的旧库，两行的值原样不同；改名成 `handle` 之后才声明归一化的索引 */
+      const looseHandles = async (values: readonly (string | null)[]) => {
+        const dbName = newLibrary();
+        const { save } = await open(dbName, noteWith(['slug']));
+        for (const slug of values) await save({ title: '旧笔记', slug });
+        await closeAll();
+        return dbName;
+      };
+
+      // PGlite 每次连接都补建声明了的索引，这样的旧数据在声明它的那一版就打不开
+      it.runIf(isSqlite).each([
+        ['只有大小写不同', ['Foo', 'foo']],
+        ['都是空的', [null, null]]
+      ])(
+        '改过名的字段有自己的唯一索引，后来又声明了归一化的，旧值%s：新字段用回旧名字照样打得开',
+        async (_what, values) => {
+          const dbName = await looseHandles(values);
+          const ups = [rename(['slug', 'handle'])];
+          for (const indexes of [[], [handleCi]]) {
+            await open(dbName, noteWith(['handle'], { indexes }), ups);
+            await closeAll();
+          }
+
+          const library = await open(dbName, noteWith(['handle', 'slug'], { indexes: [handleCi] }), ups);
+
+          await library.save({ title: '新的', handle: 'bar', slug: 'Foo' });
+          await expect(library.save({ title: '重名', handle: 'bar' })).rejects.toThrow();
+          await expect(library.save({ title: '重名', slug: 'Foo' })).rejects.toThrow();
+        }
+      );
+
+      it.runIf(isSqlite)(
+        '改过名的字段还留着一个不再声明的唯一索引，后来又声明了归一化的，旧值只有大小写不同：新字段用回旧名字照样打得开',
+        async () => {
+          const dbName = newLibrary();
+          const slugKey = { name: 'slugKey', properties: ['slug'], unique: true };
+          const { save } = await open(dbName, noteWith(['slug'], { indexes: [slugKey] }));
+          for (const slug of ['Foo', 'foo']) await save({ title: '旧笔记', slug });
+          await closeAll();
+          const ups = [rename(['slug', 'handle'])];
+          for (const indexes of [[], [handleCi]]) {
+            await open(dbName, noteWith([HANDLE], { indexes }), ups);
+            await closeAll();
+          }
+
+          const library = await open(dbName, noteWith([HANDLE, 'slug'], { indexes: [handleCi] }), ups);
+
+          await library.save({ title: '新的', handle: 'bar', slug: 'Foo' });
+          await expect(library.save({ title: '重名', handle: 'foo' })).rejects.toThrow();
+        }
+      );
+
+      // PostgreSQL 的唯一字段按 `bpchar` 比，实体自己的唯一索引照原样比
+      it.runIf(!isSqlite)(
+        '改过名的唯一字段另有一个实体自己的唯一索引，新字段用回旧名字：末尾的空格照样不算',
+        async () => {
+          const dbName = await looseHandles(['first']);
+          const handleKey = { name: 'handleKey', properties: ['handle'], unique: true };
+          const Version = noteWith(['handle', 'slug'], { indexes: [handleKey] });
+
+          const library = await open(dbName, Version, [rename(['slug', 'handle'])]);
+
+          await expect(library.save({ title: '重名', handle: 'first ' })).rejects.toThrow();
+          await library.save({ title: '新的', handle: 'second', slug: 'first' });
+        }
+      );
+
+      it('实体自己的唯一索引多管一列，原来那一列改由字段的 unique 管，旧值只差末尾的空格：PGlite 报错，SQLite 打得开', async () => {
+        const key = (...properties: string[]) => ({ name: 'key', properties, unique: true });
+        const dbName = newLibrary();
+        const { save } = await open(dbName, noteWith([HANDLE], { indexes: [key('handle')] }));
+        for (const handle of ['A', 'A ']) await save({ title: '旧笔记', handle });
+        await closeAll();
+        const kind = { name: 'kind', type: PropertyType.string, nullable: true };
+
+        const opening = open(dbName, noteWith(['handle', kind], { indexes: [key('handle', 'kind')] }));
+
+        if (isSqlite) {
+          expect(await (await opening).rows()).toHaveLength(2);
+          return;
+        }
+        const error = (await opening.catch((reason: unknown) => reason)) as Error;
+        expect(error.message).toContain('建不了 app/Note 的唯一索引 idx_app_note_handle');
+        expect(error.message).toContain('handle 里有 1 组重复的值（末尾的空格不算）');
+      });
+
+      it.each([
+        ['只有大小写不同', ['Foo', 'foo']],
+        ['都是空的', [null, null]]
+      ])('改过名的字段只剩归一化的索引，旧值%s：报错写明实体、索引与办法，改好值就打得开', async (_what, values) => {
+        const dbName = await looseHandles(values);
+        const ups = [rename(['slug', 'handle'])];
+        // 改名那一版就声明的话，当时就要建它；SQLite 系列不给已有的列补建后来才声明的
+        for (const indexes of isSqlite ? [[], [handleCi]] : [[]]) {
+          await open(dbName, noteWith([HANDLE], { indexes }), ups);
+          await closeAll();
+        }
+        const Version = noteWith([HANDLE, 'slug'], { indexes: [handleCi] });
+
+        const error = (await open(dbName, Version, ups).catch((reason: unknown) => reason)) as Error;
+        await closeAll();
+
+        expect(error.message).toContain('app/Note');
+        expect(error.message).toMatch(/idx_(?:app\$)?note_handleCi/);
+        // PGlite 不管名字让不让，都要补建这个索引：换个名字没有用，不提
+        expect(error.message.includes('idx_app$note_slug')).toBe(isSqlite);
+        expect(error.message).toContain('1 组重复的值');
+        expect(error.message).toContain('在迁移里');
+        const library = await open(dbName, Version, [
+          ...ups,
+          executor => executor.query(`UPDATE ${table} SET "handle" = CAST("id" AS TEXT)`)
+        ]);
+        await library.save({ title: '新的', handle: 'Bar', slug: 'Foo' });
+        await expect(library.save({ title: '重名', handle: 'bar' })).rejects.toThrow();
+      });
+
       it.runIf(!isSqlite)('两个唯一字段的索引名截短后一样：报错点名两个索引，不动原来的', async () => {
         const options = { tableName: 'customer_subscription_billing_statement' };
         const Before = noteWith(['externalReferenceId'], options);
@@ -498,10 +756,10 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       });
 
       it.runIf(isSqlite)('同名的旧唯一索引看不出管的是哪几列：报错点名，不替应用删', async () => {
-        const Before = noteWith([], {
-          indexes: [{ name: 'code', properties: ['title'], unique: true, normalized: true }]
-        });
-        const dbName = await oldNote(Before);
+        const dbName = newLibrary();
+        const { query } = await open(dbName, noteWith([]));
+        await query('CREATE UNIQUE INDEX "idx_app$note_code" ON "app$note" (upper("title"))');
+        await closeAll();
 
         const error = (await open(dbName, noteWith(['code'])).catch((reason: unknown) => reason)) as Error;
         await closeAll();

@@ -94,15 +94,15 @@ When an existing database is opened, the columns of every business table are com
 - The entity declares a column that the table does not have, and the platform [cannot add it](#columns-that-cannot-be-added-automatically).
 - The table has a column that the entity does not declare, and that column is NOT NULL without a default. Every insert would fail because of it.
 
-The error lists every entity and column at once, and most columns in `drifts` carry statements you can put into a migration. Before you use them, read the points under [Writing `ALTER TABLE` by hand](#writing-alter-table-by-hand). `missing` also lists the columns that the platform can add by itself. Those have no `reason` and need nothing from you; write a migration only for the ones that have a `reason`. By the time it is thrown, everything the migrations wrote has been rolled back and the old data is untouched. Add the migration and connect again. Only the presence of a column is compared, not its type or nullability.
+The error lists every entity and column at once. In `drifts`, `missing` holds the columns that are not there, and most of them carry statements you can put into a migration. Before you use them, read the points under [Writing `ALTER TABLE` by hand](#writing-alter-table-by-hand). `missing` also lists the columns that the platform can add by itself. Those have no `reason` and need nothing from you; write a migration only for the ones that have a `reason`. `extra` holds the leftover old columns. Drop them in a migration with `executor.dropColumn()`, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration). By the time it is thrown, everything the migrations wrote has been rolled back and the old data is untouched. Add the migration and connect again. Only the presence of a column is compared, not its type or nullability.
 
-**If a table is both missing a column and has an extra one, a field may have been renamed.** Running the statements as they are adds an empty column and drops the old one, and the old values are gone. Use `RENAME COLUMN` for a rename, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
+**If a table is both missing a column and has an extra one, a field may have been renamed.** Doing what the error says adds an empty column and drops the old one, and the old values are gone. Use `RENAME COLUMN` for a rename, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
 
-Three kinds of column come without statements, and the error says why:
+Three kinds of column cannot be handled this way, and the error says why:
 
 - **Unique columns**: the field or relation is unique itself, or belongs to a unique index. Add it with `executor.addColumn()`, and Aiao creates the unique index. In some users' databases a renamed old field may still hold the name that the index needs, so no single statement is right on every device.
 - **Primary keys**: changing the column name of a primary key looks like a missing column. An empty column would lose the identity of every row, so set `columnName` back to the old name, or create a new entity.
-- **Old columns that the database will not drop**: the error includes the message from the database. The SQLite family cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). Keep the field in the entity and give it a default, or rebuild the whole table. If a trigger or view of your own (or, on PGlite, a generated column) uses the column, drop that first, or change it so that it no longer uses the column. PGlite can only tell whether the trigger's own function mentions the column name. A mention in a comment counts too, and functions called by that function are not checked.
+- **Old columns that cannot be dropped**: these carry `blockedBy`, which says what is using the column. If a foreign key of another table references it, keep the field in the entity. The SQLite family cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). Keep the field in the entity and give it a default, or rebuild the whole table. If a trigger or view of your own, or a generated column, uses the column, drop that first, or change it so that it no longer uses the column. A trigger that copies whole rows into another table with `*` (for example `INSERT INTO archive SELECT * …`) counts as well, because the columns no longer line up once one is gone; list the columns by name instead. The SQLite family knows exactly which triggers use the column. PGlite only searches the text of the trigger's own function: a mention in a comment and a column of the same name in another table count too, and functions called by that function are not checked.
 
 ```typescript
 import { AiaoRxColumnDriftError } from '@aiao/rx';
@@ -112,10 +112,8 @@ try {
 } catch (error) {
   if (!(error instanceof AiaoRxColumnDriftError)) throw error;
   for (const { entity, missing, extra } of error.drifts) {
-    console.error(
-      entity,
-      [...missing.filter(({ reason }) => reason), ...extra].flatMap(({ statements }) => statements)
-    );
+    for (const { column, reason, statements } of missing) if (reason) console.error(entity, column, reason, statements);
+    for (const { column, blockedBy } of extra) console.error(entity, column, blockedBy ?? 'drop it with dropColumn');
   }
 }
 ```
@@ -132,6 +130,8 @@ If you change the default later, only rows created after that get the new one. E
 
 - **The application syncs**: a device installed after the change pulls the old records written before the field existed and gives them the new default, unlike a device that was upgraded from the old version.
 - **The field is required and its column was added with `addColumn` in a migration**: that column has no default in the table, so an old record without the field gets the default that the entity declares now.
+
+Do not remove the option of an enum field that used to be its default either. After that, when you switch away and back, a nullable field of an old row becomes empty, and a required one becomes the current default.
 
 **To the database, a field whose name or `columnName` changed is a new field**, even if only the letter case changed. If the old column is nullable or has a default, and the new field can be added automatically, the database opens without a migration, but the new field does not have the old values; they stay in the old column. Otherwise `connect()` reports an error. To keep the old values, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration). Column names in the SQLite family are not case-sensitive, so a change of case adds no column there, but the field reads as empty. It also needs a migration that renames the column.
 
@@ -161,7 +161,7 @@ Columns are added automatically after the migrations. To backfill a new field, a
 - **The column is defined in the migration, not taken from the entity as it is now.** If a later version changes or removes the field, this migration still runs, so users who skip versions are not blocked. `name` is the column name in the database. For an enum field also pass `enum`, and for an encrypted field `encrypted: true`.
 - **After an entity is retired**, old migrations that add columns to it still run; keep the entity class that they use. `ensureSchema` only accepts entities that are still in use, so remove the `ensureSchema` call for that entity from the old migration, together with what it writes to it. If a migration fills only the empty rows, as shown below, change it back to check what `addColumn` returns, and skip the `UPDATE` when it returns `false`.
 - **If you rename a table, go back and change the old migrations.** `addColumn`, `ensureSchema`, and `tableRef` all use the table name that the entity has now. When a user upgrades directly from an older version, an old migration runs before the rename and does not find the old table. At the start of that old migration, rename the old table to its current name, and keep the later migration that renames it. In both places, rename the table only if the old one is still there. Do not write it as "if the new one is missing": the old rows would stay in the old table, which nothing reads. If you do not change the old migration, this is what happens:
-  - With `addColumn`, `connect()` fails with an error that names the migration and the column.
+  - With `addColumn` or `dropColumn`, `connect()` fails if the column is still missing, or still there, at the end. The error names the migration and the column.
   - With hand-written statements that use `tableRef`, the check finds no table and the migration skips its work. **No error is reported**, and the new field is empty.
   - If the renamed table is one that a foreign key references, `ensureSchema` (and, on the SQLite family, `addColumn` for a foreign key column) creates an empty table under the new name first. The later rename collides with it, and `connect()` fails with an error that names the migration that created the table.
 - Release this migration in the same version as the new field. If the field was released earlier, existing rows already have an empty column and `addColumn` returns `false`; backfill [after connecting](#backfilling-a-new-column-after-connecting) instead.
@@ -202,7 +202,7 @@ For these columns, either the platform will not decide for you what existing row
 
 The two unique cases do not depend on how many rows the database has: the same application gets the same result on every device.
 
-When `connect()` finds one of these, it throws `AiaoRxColumnDriftError`. The error lists every affected entity and column at once, with SQL you can put into a migration (except for unique columns and primary keys), and the database stays as it was before the upgrade.
+When `connect()` finds one of these, it throws `AiaoRxColumnDriftError`. The error lists every affected entity and column at once, and says how to handle each one, and the database stays as it was before the upgrade.
 
 Three other cases throw a different error:
 
@@ -259,8 +259,8 @@ For a column that belongs to a composite foreign key, `addColumn` adds only the 
 
 To add a column, prefer `addColumn`: it takes care of everything below. The statements in `AiaoRxColumnDriftError` do not depend on the device that reported the error, so you can copy them into a migration that runs on every device. Whether you copy them or write your own, keep these points in mind:
 
-- **Check whether the table and the column are there first**, as the examples in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration) do. Some users skipped the version that introduced this entity, so their database has no table yet, and some databases were created on a version that already has the column. Without the check, those databases fail to open, and testing with your own old database does not show it.
-- **If the foreign key references an entity that is new in this version**, call `executor.ensureSchema([Folder])` first to create its table. In the error, such a column carries `requiresTable`.
+- **Check whether the table and the column are there first**, as the examples in [Renaming a column in place](#renaming-a-column-in-place) do. Some users skipped the version that introduced this entity, so their database has no table yet, and some databases were created on a version that already has the column. Without the check, those databases fail to open, and testing with your own old database does not show it.
+- **If the foreign key references another entity**, call `executor.ensureSchema([Folder])` first, whether or not that entity is new in this version. Some users skipped the version that added it, so their database has no table for it yet. If the table is already there, the call does nothing. In the error, such a column carries `requiresTable`.
 - **After changing the table, call `executor.ensureSchema([Note])` before you write to it.** A backfill goes into the change log only after the triggers have been rebuilt for the new structure.
 - **On PGlite, run `SET CONSTRAINTS ALL IMMEDIATE` before you change a table, and `SET CONSTRAINTS ALL DEFERRED` afterwards to restore it.** Without it, the table cannot be changed if an earlier migration wrote a foreign key. The statements in the error already include both.
 - **On PGlite, a column whose default is the current time takes two statements**: add the column without a default, then set the default. A single `ADD COLUMN … DEFAULT now()` fills every existing row with the time of the upgrade. The SQLite family needs only the first statement, because it does not accept this default when adding a column. The platform fills it in when you save an entity; rows inserted with raw SQL have to set the column themselves.
@@ -325,24 +325,45 @@ In both cases, do not rename the column. Take three steps instead:
 2. [Backfill the new column after connecting](#backfilling-a-new-column-after-connecting), once on every branch.
 3. The old column can stay for good. Before you drop it, make sure no user will upgrade directly from a version older than step 1: the column would be added and the old one dropped in a single connection, and the old values would be gone before they could be copied. Drop the old column on the remote later still, because old changes that have not been pushed yet carry it.
 
-Both a rename and a drop require dropping the change triggers first. While migrations run, the triggers generated for the old structure are still on the table; the connection rebuilds them only after all migrations have finished. They reference the renamed or dropped column, which blocks two things:
+### Dropping a column
 
-- **PGlite**: after a rename or a drop, any later write to that table during the same `connect()` fails, whether it is in the same migration or in a later one.
-- **SQLite family**: the `ALTER TABLE … DROP COLUMN` statement itself fails.
-
-The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:
+After you remove a field from the entity, drop the old column with `dropColumn`. It works the same on the SQLite family and PGlite:
 
 ```typescript
 {
   name: '0003-drop-note-title',
   async up(executor) {
+    await executor.dropColumn(Note, 'title');
+  },
+  async down() {}
+}
+```
+
+- The second argument is the column name in the database: the `columnName` if the field sets one, or the foreign key column of a relation. If the column is not there, or the table has not been created yet, nothing happens and the call returns `false`.
+- **Do not write `DROP COLUMN` by hand, and do not copy a `DROP INDEX` from one database into a migration.** The indexes and triggers that use the column can differ from device to device. `dropColumn` looks them up on each device, removes the indexes that use the column and the platform's own triggers together with it, and rebuilds the change triggers for the new structure, so later writes go into the change log as usual.
+- If the entity still declares one of the removed indexes under the same name, it is created again from the current declaration after all migrations have run, so uniqueness is not lost. For example, the unique index `pair` used to cover `title` and `legacy` and now covers only `title`. If the remaining columns already hold duplicate values, the index cannot be created: `connect()` fails with an error that names the entity, the index, and the number of duplicate groups, the whole upgrade is rolled back, and the old column is still there. Fix the duplicates in the same migration, then drop the column.
+- Among the indexes that use the column, those declared with `where`, `expression`, `method`, or `dialects` are not created again for you. If the entity still declares such an index, create it yourself in the same migration after dropping the column. Otherwise `connect()` throws `AiaoRxConstraintDriftError` and the whole upgrade is rolled back.
+- **If the column cannot be dropped, `connect()` fails and the whole upgrade is rolled back.** The error names what is using the column when it is a foreign key of another table, or a trigger or view of your own. A column that a generated column uses cannot be dropped either. The SQLite family also cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). See [When a table's columns do not match its entity](#when-a-tables-columns-do-not-match-its-entity) for what to do.
+- The table is looked up by the name the entity has now. If a later migration renames the table to that name, the old table cannot be found here when a user upgrades directly from an older version: `connect()` fails with an error that names this migration, and the whole upgrade is rolled back. Aiao does not drop the column afterwards for you, because the statements in this migration that copy the old values were skipped as well, and the values would be lost. To fix it, rename the old table to its current name at the start of this older migration, as described under [Backfilling while adding the column](#backfilling-while-adding-the-column).
+- If you retire the entity later, keep the entity class that the migration uses.
+
+### Renaming a column in place
+
+There is no method for a rename. Write it by hand, and drop the change triggers first. While migrations run, the triggers generated for the old structure are still on the table; the connection rebuilds them only after all migrations have finished. If you leave them in place on PGlite, any later write to that table during the same `connect()` fails after the rename, whether it is in the same migration or in a later one. On the SQLite family, later writes go into the change log under the old field name.
+
+The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:
+
+```typescript
+{
+  name: '0003-rename-note-title',
+  async up(executor) {
     const table = executor.tableRef(Note); // "app$note"
     const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
-    if (!rows.some(([name]) => name === 'title')) return; // no table yet, the column is already gone, or the table was renamed later
+    if (!rows.some(([name]) => name === 'title')) return; // no table yet, already renamed, or the table was renamed later
     for (const event of ['insert', 'update', 'delete']) {
       await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
     }
-    await executor.query(`ALTER TABLE ${table} DROP COLUMN "title"`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
   },
   async down() {}
 }
@@ -352,40 +373,51 @@ PGlite has one per table, named `<table>_change_trigger`:
 
 ```typescript
 {
-  name: '0003-drop-note-title',
+  name: '0003-rename-note-title',
   async up(executor) {
     const table = executor.tableRef(Note); // "app"."note"
+    const { rows } = await executor.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'app' AND table_name = 'note' AND column_name = 'title'`
+    );
+    if (rows.length === 0) return; // no table yet, already renamed, or the table was renamed later
     await executor.query('SET CONSTRAINTS ALL IMMEDIATE'); // needed if an earlier migration wrote to this table
     await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
-    await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "title" TO "heading"`);
     await executor.query('SET CONSTRAINTS ALL DEFERRED'); // later migrations can again write a child row before its parent
   },
   async down() {}
 }
 ```
 
-To rename the column in place, replace the `DROP COLUMN` statement with `RENAME COLUMN "title" TO "heading"` and leave the rest as it is. PGlite has no `IF EXISTS` for renaming a column, so check whether the column is there first, as the SQLite example does.
+**Before a rename, check for the new column too.** If `ensureSchema` created the table during this same upgrade, the new column is there from the start, the rename hits a duplicate name, and `connect()` fails. If both columns are there, copy the old values into the new column, then drop the old column with `dropColumn`.
 
-**Before a rename, check for the new column too.** If `ensureSchema` created the table during this same upgrade, the new column is there from the start, the rename hits a duplicate name, and `connect()` fails. If both columns are there, copy the old values into the new column, then drop the triggers and the old column.
+**If the column has an index**, the old index of a unique field still carries the old field name, and an index with the new name is created after the migrations have run. Having both does no harm. If you later add a field or relation that takes the old name again, Aiao moves the old index or foreign key constraint out of the way when it adds the column, so the renamed field stays unique and keeps its foreign key. `connect()` reports an error in two cases:
 
-**To change the type of a field**, treat it as adding a new field. Give the new type a new field name, make it nullable, keep the old field, and convert the values once on each branch [after connecting](#backfilling-a-new-column-after-connecting). Step 3 above covers when the old column can be dropped. Do not reuse the old field name, and changing only `columnName` is not enough: the change log stores values of the old type under the field name, and writes them into the new column when you switch branches or restore a deleted row. PGlite then reports an error and cannot switch; the SQLite family reads back values of the old type.
+- The name cannot be freed: it belongs to a unique index of another table, the index holding it is a unique index with a condition or built on an expression, or, on PGlite, a foreign key of another table relies on the old index. The error names the index.
+- The columns that the old index covers are now covered only by a normalized unique index (`normalized`, which ignores case and treats empty values as equal), that index has not been created yet, and the existing rows hold values it counts as duplicates. The error names the entity, the index, and the number of duplicate groups. Fix the duplicates in a migration first, or give the new field a different name. PGlite has one more case: the columns are now covered only by the field's own `unique`, which ignores trailing spaces, and the existing rows hold values that differ only in trailing spaces.
 
-**If the column has an index**, both need one more step:
+If you want to remove the old index yourself, it is named `idx_<physical table>_<field>` on the SQLite family, for example `"idx_app$note_title"`, and `idx_<namespace>_<table>_<field>` on PGlite, for example `"app"."idx_app_note_title"`.
 
-- Dropping: do not drop a column that a foreign key of another table references. Neither table can be written afterwards, so keep the field. On the SQLite family, first remove every index that uses the column with `DROP INDEX IF EXISTS`. If the entity still declares an index with the same name, create it again from the current definition after dropping the column. The statements in `AiaoRxColumnDriftError` already include this.
-- Renaming: the old index of a unique field still carries the old field name, and an index with the new name is created after the migrations have run. Having both does no harm. If you later add a field or relation that takes the old name again, Aiao moves the old index or foreign key constraint out of the way when it adds the column, so the renamed field stays unique and keeps its foreign key. If the name cannot be freed, `connect()` reports an error that names the index. This happens when the name belongs to a unique index of another table, when the index holding it is a unique index with a condition or built on an expression, and, on PGlite, when a foreign key of another table relies on the old index. If you want to remove the old index yourself, it is named `idx_<physical table>_<field>` on the SQLite family, for example `"idx_app$note_title"`, and `idx_<namespace>_<table>_<field>` on PGlite, for example `"app"."idx_app_note_title"`.
-
-**If the column you drop or rename belongs to a full-text search field**, the triggers and the index of the search plugin use it too. Before you change the table, drop them together with the installation records; the statements are in the [search plugin](../plugins/rx-plugin-search/README.md#schema-drift-handling) documentation. The index is rebuilt for the new fields when you connect. If you leave them in place:
-
-- Dropping: on the SQLite family the `DROP COLUMN` statement itself fails. PGlite drops the column, but every later write to the table fails. On PGlite, the statements in `AiaoRxColumnDriftError` already drop the trigger, but you still have to delete the installation records.
-- Renaming: on PGlite, every write to the table fails after the rename.
-- If the entity still has `searchable` fields, both backends throw `SearchSchemaMismatchError` when you connect.
-
-**A trigger is named after the table as it was called when the trigger was created.** If a migration renamed the table and the database has not been opened with 0.0.32 or later since, the triggers still carry the old table name. Run `DROP TRIGGER IF EXISTS` for both the old and the new name. If you only drop the new name, the upgrade fails, and so does every retry.
+**A trigger is named after the table as it was called when the trigger was created.** If a migration renamed the table and the database has not been opened with 0.0.32 or later since, the triggers still carry the old table name. Run `DROP TRIGGER IF EXISTS` for both the old and the new name. If you only drop the new name and a later migration writes to the table, PGlite reports an error and the upgrade fails, and so does every retry. The SQLite family reports no error, but records those changes under the old entity and field names, and they cannot be pushed. `dropColumn` is not affected: it finds the triggers by what they do.
 
 Once the triggers are dropped, writes to that table during the same migration run do not go into the change log. After changing the table, call `executor.ensureSchema([Note])`: it rebuilds the triggers for the new structure, and later writes are recorded as usual.
 
-> Upgrading one version at a time does not reveal the trigger problem: every time the database is opened, the triggers are rebuilt for the structure at that point. Users who skip versions run all migrations in one `connect()`, and only they hit it. Before a release, create a database with the oldest version still in use and open it directly with the new version. If you use branches, also switch away and back, and check that the values are still there.
+### Changing the type of a field
+
+Treat it as adding a new field. Give the new type a new field name, make it nullable, keep the old field, and convert the values once on each branch [after connecting](#backfilling-a-new-column-after-connecting). Step 3 at the [start of this section](#renaming-or-dropping-a-column-in-a-migration) covers when the old column can be dropped. Do not reuse the old field name, and changing only `columnName` is not enough: the change log stores values of the old type under the field name, and writes them into the new column when you switch branches or restore a deleted row. PGlite then reports an error and cannot switch; the SQLite family reads back values of the old type.
+
+### Full-text search fields
+
+If the column you drop or rename belongs to a full-text search field, the index and the installation records of the search plugin need attention too. Before you change the table, delete them together with the triggers; the statements are in the [search plugin](../plugins/rx-plugin-search/README.md#schema-drift-handling) documentation. The index is rebuilt for the new fields when you connect. If you leave them in place:
+
+- Dropping: `dropColumn` removes the search triggers that use the column, but the old index and the installation records stay.
+- Renaming: on PGlite, every write to the table fails after the rename.
+- If the entity still has `searchable` fields, both backends throw `SearchSchemaMismatchError` when you connect.
+
+### Try it before a release
+
+Upgrading one version at a time does not reveal the trigger problem: every time the database is opened, the triggers are rebuilt for the structure at that point. Users who skip versions run all migrations in one `connect()`, and only they hit it. Before a release, create a database with the oldest version still in use and open it directly with the new version. If you use branches, also switch away and back, and check that the values are still there.
 
 ## Naming and ordering advice
 

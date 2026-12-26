@@ -12,7 +12,17 @@
  */
 
 import type { TransactionExecutor } from '@aiao/rx';
-import { AiaoRx, Entity, EntityBase, getEntityMetadata, PropertyType, RelationKind, SyncType } from '@aiao/rx';
+import {
+  AiaoRx,
+  Entity,
+  EntityBase,
+  getEntityMetadata,
+  NO_COLUMN_DEFAULTS,
+  PropertyType,
+  RelationKind,
+  SyncType,
+  WorktreeTableSet
+} from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { describe, expect, it } from 'vitest';
 import type { CommitWriteContext } from '../../commit/commit-context.js';
@@ -241,8 +251,9 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
   /** 一个只认这一张表的执行器：表里一行都没有，读回来的都是空结果集。 */
   const emptyTableExecutor = {
     tableRef: () => '"pre_image_inherited"',
+    tableSet: WorktreeTableSet.MAIN,
     query: async () => ({ rows: [] }),
-    columnDefaults: async () => new Map([['state', '补列时的值']])
+    columnDefaults: async () => ({ ...NO_COLUMN_DEFAULTS, values: new Map([['state', '补列时的值']]) })
   };
 
   /** 解析得到 {@link INHERITED} 的上下文；前像核对只用得到 `codec`。 */

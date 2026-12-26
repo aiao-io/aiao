@@ -65,7 +65,7 @@ class Todo extends EntityBase {}
 
 type Row = Record<string, unknown>;
 
-/** 示例所在的文档与标题；`dropColumnIn` 是两种库各自的示例前面那一行 */
+/** 示例所在的文档与标题；`renameColumnIn` 是两种库各自的改名示例前面那一行 */
 const DOCS = {
   中文: {
     path: 'website/docs/migration/schema.md',
@@ -74,7 +74,7 @@ const DOCS = {
     addColumn: '在迁移里加列',
     backfill: '连接之后给新列回填',
     dropColumn: '在迁移里改名、删列',
-    dropColumnIn: {
+    renameColumnIn: {
       SQLite: 'SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：',
       PGlite: 'PGlite 上每张表一个，名字是 `<表名>_change_trigger`：'
     }
@@ -86,7 +86,7 @@ const DOCS = {
     addColumn: 'Adding a column in a migration',
     backfill: 'Backfilling a new column after connecting',
     dropColumn: 'Renaming or dropping a column in a migration',
-    dropColumnIn: {
+    renameColumnIn: {
       SQLite:
         'The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:',
       PGlite: 'PGlite has one per table, named `<table>_change_trigger`:'
@@ -198,8 +198,9 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         await evaluate<MigrationType>(`return ${edit(exampleIn(doc.path, heading, after))}`, { Note, PropertyType })
       ];
     const addColumn = migrationIn(doc.addColumn);
-    const dropColumn = (edit?: (code: string) => string) =>
-      migrationIn(doc.dropColumn, doc.dropColumnIn[backend], edit);
+    const dropColumn = migrationIn(doc.dropColumn);
+    const renameColumn = (edit?: (code: string) => string) =>
+      migrationIn(doc.dropColumn, doc.renameColumnIn[backend], edit);
     const addHeading = async ([Note]: EntityType[]): Promise<MigrationType[]> => [
       migration('0002-add-note-heading', (executor: TransactionExecutor) =>
         executor.query(`ALTER TABLE ${executor.tableRef(Note)} ADD COLUMN "heading" TEXT`)
@@ -279,7 +280,7 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
 
       const dropped = await open(dbName, [NoteWithHeading], async entities => [
         ...(await addHeading(entities)),
-        ...(await dropColumn()(entities))
+        ...(await dropColumn(entities))
       ]);
       expect(await roundTrip(dropped, 'heading')).toEqual({
         feature: [['分支之前']],
@@ -294,7 +295,7 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       const dbName = await libraryOf(Previous, values);
       const migrate = async (entities: EntityType[]) => [
         ...(Previous === NoteBefore ? await addHeading(entities) : []),
-        ...(await dropColumn()(entities))
+        ...(await dropColumn(entities))
       ];
 
       const { entities, rows, save } = await open(dbName, [NoteWithHeading], migrate);
@@ -304,28 +305,22 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { heading: '新行' } });
     });
 
-    const renameColumn = dropColumn(code =>
-      code
-        .replace(/DROP COLUMN (IF EXISTS )?"title"/, 'RENAME COLUMN "title" TO "heading"')
-        .replace('ALTER TABLE IF EXISTS', 'ALTER TABLE')
-    );
-
     it('直接改列名，没有分支：数据都在', async () => {
       const { entities, rows } = await open(
         await libraryOf(NoteBefore, { title: '旧行' }),
         [NoteWithHeading],
-        renameColumn
+        renameColumn()
       );
       expect(await rows(entities[0])).toMatchObject([{ heading: '旧行' }]);
     });
 
     it('直接改列名，有分支：列必填时切不回来，列可空时值变空', async () => {
-      const required = await open(await libraryWithBranch(), [NoteWithHeading], renameColumn);
+      const required = await open(await libraryWithBranch(), [NoteWithHeading], renameColumn());
       expect(await required.rows(required.entities[0])).toHaveLength(2);
       await expect(roundTrip(required, 'heading')).rejects.toThrow('switch branch main failed');
       await closeAll();
 
-      const optional = await open(await libraryWithBranch(NoteWithOptionalTitle), [NoteWithHeading], renameColumn);
+      const optional = await open(await libraryWithBranch(NoteWithOptionalTitle), [NoteWithHeading], renameColumn());
       expect(await roundTrip(optional, 'heading')).toEqual({
         feature: [['分支之前']],
         main: [['分支之前'], [null]]
@@ -366,14 +361,14 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
           executor.ensureSchema(entities);
       const early = await open(await libraryOf(NoteBefore, { title: '旧行' }), [NoteWithHeading], async entities => [
         migration('0001-ensure', ensure(entities)),
-        ...(await renameColumn(entities))
+        ...(await renameColumn()(entities))
       ]);
       expect(await early.rows(early.entities[0])).toMatchObject([{ heading: '旧行' }]);
       await closeAll();
 
       const dbName = await libraryOf(NoteBefore, { title: '旧行' });
       const { entities, rows } = await open(dbName, [NoteWithHeading], async entities => [
-        ...(await renameColumn(entities)),
+        ...(await renameColumn()(entities)),
         migration('0004-ensure', ensure(entities)),
         migration('0005-write', (executor: TransactionExecutor) =>
           executor.query(`UPDATE ${executor.tableRef(entities[0])} SET "heading" = '改过'`)
@@ -387,7 +382,7 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       });
     });
 
-    it('表在同一次升级里先改了名：触发器仍叫旧表名，新旧两个名字都删才打得开', async () => {
+    describe('表在同一次升级里先改了名，触发器仍叫旧表名', () => {
       const renameTable = migration('0001-rename-table', (executor: TransactionExecutor) =>
         executor.query(
           backend === 'SQLite' ?
@@ -395,33 +390,51 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
           : 'ALTER TABLE "app"."note" RENAME TO "memo"'
         )
       );
-      const newName = (code: string) => code.replaceAll('app$note_', 'app$memo_').replaceAll('"note_', '"memo_');
-      const bothNames = (code: string) => {
-        const [drop] = /await executor\.query\(`DROP TRIGGER IF EXISTS .*\n/.exec(code) ?? [];
-        if (!drop) throw new Error('示例里没有删触发器的那一句');
-        return newName(code).replace(newName(drop), `${newName(drop)}${drop}`);
-      };
-      const upgrade = (edit: (code: string) => string) => async (entities: EntityType[]) => [
-        renameTable,
-        ...(await addHeading(entities)),
-        ...(await dropColumn(edit)(entities)),
+      const write = ([Note]: EntityType[]) =>
         migration('0004-write', (executor: TransactionExecutor) =>
-          executor.query(`UPDATE ${executor.tableRef(entities[0])} SET "heading" = 'kept'`)
-        )
-      ];
-      const dbName = await libraryOf(NoteBefore, { title: '旧行' });
-
-      const failsToOpen = async () => {
-        await expect(open(dbName, [NoteMoved], upgrade(newName))).rejects.toThrow();
-        await closeAll();
+          executor.query(`UPDATE ${executor.tableRef(Note)} SET "heading" = 'kept'`)
+        );
+      const expectKept = async ({ entities, rows, save }: Awaited<ReturnType<typeof open>>) => {
+        expect(await rows(entities[0])).toMatchObject([{ heading: 'kept' }]);
+        await save(entities[0], { heading: '新行' });
+        expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { heading: '新行' } });
       };
-      await failsToOpen();
-      await failsToOpen();
-      const { entities, rows, save } = await open(dbName, [NoteMoved], upgrade(bothNames));
 
-      expect(await rows(entities[0])).toMatchObject([{ heading: 'kept' }]);
-      await save(entities[0], { heading: '新行' });
-      expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { heading: '新行' } });
+      it('删列的示例照抄就行', async () => {
+        const dbName = await libraryOf(NoteBefore, { title: '旧行' });
+
+        await expectKept(
+          await open(dbName, [NoteMoved], async entities => [
+            renameTable,
+            ...(await addHeading(entities)),
+            ...(await dropColumn(entities)),
+            write(entities)
+          ])
+        );
+      });
+
+      it('改列名：新旧两个名字都删才写得进去', async () => {
+        const newName = (code: string) =>
+          code.replaceAll('app$note_', 'app$memo_').replaceAll('"note_', '"memo_').replaceAll("'note'", "'memo'");
+        const bothNames = (code: string) => {
+          const [drop] = /await executor\.query\(`DROP TRIGGER IF EXISTS .*\n/.exec(code) ?? [];
+          if (!drop) throw new Error('示例里没有删触发器的那一句');
+          return newName(code).replace(newName(drop), `${newName(drop)}${drop}`);
+        };
+        const upgrade = (edit: (code: string) => string) => async (entities: EntityType[]) => [
+          renameTable,
+          ...(await renameColumn(edit)(entities)),
+          write(entities)
+        ];
+        const dbName = await libraryOf(NoteBefore, { title: '旧行' });
+
+        // SQLite 改列名时会把触发器里的列名一起改掉，漏删也打得开
+        for (let attempt = 0; backend === 'PGlite' && attempt < 2; attempt++) {
+          await expect(open(dbName, [NoteMoved], upgrade(newName))).rejects.toThrow();
+          await closeAll();
+        }
+        await expectKept(await open(dbName, [NoteMoved], upgrade(bothNames)));
+      });
     });
   });
 });

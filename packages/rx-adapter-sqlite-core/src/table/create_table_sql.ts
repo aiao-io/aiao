@@ -55,6 +55,38 @@ import { exclusion_trigger_sql } from './exclusion_trigger_sql.js';
 const normalize_index_column = (quotedColumn: string, normalized: boolean | undefined): string =>
   normalized ? `lower(COALESCE(CAST(${quotedColumn} AS TEXT), ''))` : quotedColumn;
 
+/** 归一化的一列，与 {@link normalize_index_column} 写出来的一样；列名总是带双引号。 */
+const NORMALIZED_COLUMN = /lower\(COALESCE\(CAST\("((?:[^"]|"")*)" AS TEXT\), ''\)\)/g;
+
+/**
+ * 归一化的索引管的是哪几列：目录里只记着表达式，要从建索引的语句里认。
+ *
+ * @param sql - `sqlite_master` 里的建索引语句；给列、表改名时 SQLite 会改写里面的名字
+ * @returns 按索引里的先后；不是整个索引都由平台的归一化列组成的，是 `undefined`
+ */
+export const normalized_index_columns = (sql: string): string[] | undefined => {
+  const matches = [...sql.matchAll(NORMALIZED_COLUMN)];
+  const list = matches.map(([expression]) => expression).join(', ');
+  if (matches.length === 0 || !sql.endsWith(`(${list})`)) return undefined;
+  return matches.map(([, column]) => column.replaceAll('""', '"'));
+};
+
+/**
+ * 数一个唯一索引眼里有几组重复的值。
+ *
+ * @param tableName - 物理表名
+ * @param columns - 索引里的物理列名
+ * @param normalized - 归一化的：空值也算相同；不归一化的，带空值的行不算
+ */
+export const duplicate_groups_sql = (tableName: string, columns: readonly string[], normalized: boolean): string => {
+  const keys = columns.map(column => normalize_index_column(quote_sql_identifier(column), normalized));
+  const filled = normalized ? '' : `WHERE ${keys.map(key => `${key} IS NOT NULL`).join(' AND ')} `;
+  return (
+    `SELECT count(*) FROM (SELECT 1 FROM ${quote_sql_identifier(tableName)} ${filled}` +
+    `GROUP BY ${keys.join(', ')} HAVING count(*) > 1)`
+  );
+};
+
 /** 写进 DDL 的默认值；没有就是空串。 */
 const property_default_sql = (property: EntityPropertyMetadata): string => {
   // UUID 主键需要在数据库端生成默认值
@@ -311,7 +343,8 @@ export const declared_indexes = (metadata: EntityMetadata, tableSet: WorktreeTab
         field => getEntityColumnName(metadata, field) ?? field
       ),
       unique: index.unique === true,
-      normalized: index.normalized === true,
+      // 没写 `properties` 的，建出来是普通的索引，见 {@link entity_index_sql}
+      normalized: index.normalized === true && index.properties !== undefined && index.properties.length > 0,
       ofColumn: false,
       drop: drop_sql(get_entity_index_name(metadata, index.name, tableSet)),
       create: entity_index_sql(metadata, index, tableSet)
