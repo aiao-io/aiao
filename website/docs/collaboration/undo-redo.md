@@ -14,7 +14,7 @@ Undo/Redo 由 [@aiao/rx-plugin-history](../plugins/rx-plugin-history/README.md) 
 
 ## 核心原则
 
-本节描述 Undo/Redo 功能的 3 个核心设计原则，这些原则确保了功能的正确性、一致性和可预测性。
+本节描述 Undo/Redo 功能的 4 个核心设计原则，这些原则确保了功能的正确性、一致性和可预测性。
 
 ### 1. 时间边界限制
 
@@ -32,7 +32,15 @@ Undo/Redo 由 [@aiao/rx-plugin-history](../plugins/rx-plugin-history/README.md) 
 - 撤销时：必须同时撤销该事务中的所有变更，保持数据一致性
 - 重做时：必须按照原始顺序恢复所有变更，避免状态错乱
 
-### 3. 状态标记机制
+### 3. 重做的改动必须推得上去
+
+**推送已经越过的改动不能重做。**
+
+- 重做沿用变更原来的编号，推送只看上次推到的位置之后的改动；被越过的再重做，只会留在本机，也不算待推
+- 这时 `redo()` 什么也不写，原因由 `redoBarrier$` 给出（`{ reason: 'passed_by_push' }`）；要改回来，就再改一次
+- 推送有被接受或被拒的改动时，重做历史直接清空
+
+### 4. 状态标记机制
 
 **通过 `revertChangeId` 和 `revertChangedAt` 两个字段追踪变更的撤销状态。**
 

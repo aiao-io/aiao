@@ -32,7 +32,15 @@ This section describes the three core design principles of Undo/Redo, which ensu
 - Undo: all changes in the transaction must be undone together, keeping data consistent
 - Redo: all changes must be restored in their original order, avoiding state corruption
 
-### 3. State markers
+### 3. A redone change must be pushable
+
+**A change that a push has already passed cannot be redone.**
+
+- Redo keeps the change's original number, and a push only looks at changes after the position it last reached. A change that was passed and then redone would stay on this device only, and would not count as pending
+- In that case `redo()` writes nothing, and `redoBarrier$` gives the reason (`{ reason: 'passed_by_push' }`). To change it back, make the change again
+- When a push has accepted or rejected changes, the redo history is cleared
+
+### 4. State markers
 
 **The `revertChangeId` and `revertChangedAt` fields track a change's undo state.**
 

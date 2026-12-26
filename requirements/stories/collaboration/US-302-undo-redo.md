@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-002-data-sync
 created: 2025-12-08
-updated: 2026-12-01
+updated: 2026-12-26
 tags: [collaboration, undo]
 ---
 
@@ -38,14 +38,16 @@ tags: [collaboration, undo]
 
 ## 验收标准
 
-| #   | 前置条件                    | 操作          | 预期结果                   | 状态 |
-| --- | --------------------------- | ------------- | -------------------------- | ---- |
-| 1   | 执行了一系列 CRUD 操作      | 调用 `undo()` | 最后一个操作被反转         | ✅   |
-| 2   | 执行了 undo                 | 调用 `redo()` | 之前撤销的操作被重新应用   | ✅   |
-| 3   | 执行 undo 后进行了新操作    | 检查 redo 栈  | redo 栈被清空（失效逻辑）  | ✅   |
-| 4   | 历史按 `transactionId` 分组 | undo 一个事务 | 该事务内所有变更一起撤销   | ✅   |
-| 5   | `inversePatch` 记录         | 执行 undo     | 通过反转补丁恢复数据       | ✅   |
-| 6   | redo 栈为会话级（内存）     | 页面刷新      | redo 栈清空（undo 仍可用） | ✅   |
+| #   | 前置条件                    | 操作          | 预期结果                                             | 状态 |
+| --- | --------------------------- | ------------- | ---------------------------------------------------- | ---- |
+| 1   | 执行了一系列 CRUD 操作      | 调用 `undo()` | 最后一个操作被反转                                   | ✅   |
+| 2   | 执行了 undo                 | 调用 `redo()` | 之前撤销的操作被重新应用                             | ✅   |
+| 3   | 执行 undo 后进行了新操作    | 检查 redo 栈  | redo 栈被清空（失效逻辑）                            | ✅   |
+| 4   | 历史按 `transactionId` 分组 | undo 一个事务 | 该事务内所有变更一起撤销                             | ✅   |
+| 5   | `inversePatch` 记录         | 执行 undo     | 通过反转补丁恢复数据                                 | ✅   |
+| 6   | redo 栈为会话级（内存）     | 页面刷新      | redo 栈清空（undo 仍可用）                           | ✅   |
+| 7   | 撤销之后推送越过了那次改动  | 调用 `redo()` | 本机什么都不写，`redoBarrier$` 给出 `passed_by_push` | ✅   |
+| 8   | 撤销之后推送没有越过它      | 调用 `redo()` | 改动算待推，下一次推得上去                           | ✅   |
 
 ## 技术笔记
 
@@ -56,6 +58,13 @@ tags: [collaboration, undo]
 - 存储：undo 历史来自数据库中的 `AiaoRxChange` 表（刷新后仍可 undo）；redo 栈仅存在于内存，刷新即清空
 - 子分支分叉点：当前分支上不晚于某条子分支分叉点的变更已被子分支继承，undo / redo 都停在那里，原因由 `undoBarrier$` / `redoBarrier$` 给出；
   删掉继承它们的子分支之后限制解除（[US-315](US-315-undo-inherited-change-switch-corruption.md)）
+- 推送已经越过的不能重做：redo 沿用变更原来的编号，推送只挑水位线之后的，被越过之后重做回来的改动推不上去、也不算待推。
+  点重做时现查一次，写事务里按同一个判定（`undo-redo-apply.ts` 的 `fetchPassedByPush`）再复核，过不去就整笔回滚：
+  - 水位线或本标签页的在飞认领越过了它；推送没成功，认领撤掉，限制随之解除
+  - 撤销之后推送被拒、退回过远端：重做的编号排在退回那条之前，切换分支照日志重放会得出另一种结果
+- 本标签页推送有被接受或被拒的，重做栈当场清空，不给原因；整轮互相抵消、没有东西可发的，只有上面这道判定拦得住
+- 已知缺口：别的标签页的在飞认领看不见。它正在推送、还没落库时在这边重做，那次改动仍可能漏推；要堵住得有跨标签页的租约。
+  补救办法写在用户文档的同步一页，三种改动各有用例
 
 ## 清空撤销会话在刷新后的效果（Admin 场景）
 
@@ -80,4 +89,6 @@ Admin [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaborati
 
 - 测试：`packages/rx-plugin-history/src/__tests__/sync-undo.spec.ts` — Undo/Redo 测试
 - 测试：`packages/rx-plugin-history/src/__tests__/HistoryManager.spec.ts` — HistoryManager 主流程测试
+- 测试：`packages/rx-plugin-history/src/__tests__/undo-push-claim-recheck.spec.ts` — 写事务里按推送认领与水位线复核
+- 测试：`packages/rx-adapter-electron/src/__tests__/redo-after-push.spec.ts` — 推送越过之后重做，SQLite 与 PGlite、main 与子分支（AC 7、8）
 - [文档: 撤销/重做](../../../website/docs/collaboration/undo-redo.md)
