@@ -8,7 +8,8 @@
  * 有的几步写在一个事务里。唯一值的让出与用上全在一个事务里、排不出先后的会停下：本机一条不少，照文档说的先换个名字就推得完。
  *
  * 两台设备轮流改，改之前都拉齐了：几台同时改、同时推归 `push-order-concurrent.spec.ts` 管。这里只有一种不轮流的：
- * 一台改完还没推，另一台先删掉一行。中途待过的上级没了不要紧，看的是最后的样子：最后的上级都在的行一条不少、一处不差。
+ * 一台改完还没推，另一台先删掉一行。原来就有的行一条不少；最后的上级都在的新行，要么推上去、一处不差，要么在被拒清单里
+ * （中途待过的上级没了、中间又换过手的，是写在文档里的限制，固定用例在 `push-removed-parent.spec.ts`）。
  *
  * **多跑**：见 `dice-fixture.ts`。失败时打出这个种子做过的每一步；查实是缺陷的，在 `push-write-order.spec.ts` 里写成固定用例。
  *
@@ -29,7 +30,7 @@ import {
 } from './push-order-fixture.js';
 import type { ReferenceServer } from './reference-sql-remote-fixture.js';
 
-type EntityName = Exclude<AnyEntityName, 'Card' | 'Plan' | 'Item'>;
+type EntityName = Exclude<AnyEntityName, 'Card' | 'Album' | 'Plan' | 'Item'>;
 
 /** 上级是哪张表；删上级时这一行怎么办 */
 const PARENTS = {
@@ -207,7 +208,7 @@ class Run {
     await this.#pushThrough(device, batchSize, () => rows);
   }
 
-  /** 另一台先删掉一行、推上去，这一台再推到推完：最后的上级都在的行都在，值也对 */
+  /** 另一台先删掉一行、推上去，这一台再推到推完：最后的上级都在的行都在、值也对，不然就是报过被拒的 */
   async #pushAfterRemoval(device: PushOrderDevice, batchSize: number): Promise<void> {
     const before = new Map((await serverRows(server)).map(itemOf));
     await this.#removeElsewhere(
@@ -216,10 +217,12 @@ class Run {
     );
     const remaining = new Set((await serverRows(server)).map(line => itemOf(line)[0]));
     const expected = this.#expectedAfter(before, remaining);
-    const isUntouched = await this.#pushUntilDone(device, batchSize);
+    const { isUntouched, refused } = await this.#pushUntilDone(device, batchSize);
     const after = new Map((await serverRows(server)).map(itemOf));
-    expect([...expected.keys()].filter(id => !after.has(id)).map(id => this.#nameOf(id))).toEqual([]);
-    const exact = [...expected].filter(([, isExact]) => isExact && isUntouched).map(([id]) => id);
+    const isExcused = (id: string): boolean => refused.has(id) && !before.has(id);
+    const lost = [...expected.keys()].filter(id => !after.has(id) && !isExcused(id));
+    expect(lost.map(id => this.#nameOf(id))).toEqual([]);
+    const exact = [...expected].filter(([id, isExact]) => isExact && isUntouched && !refused.has(id)).map(([id]) => id);
     expect(exact.map(id => [this.#nameOf(id), after.get(id)])).toEqual(
       exact.map(id => [this.#nameOf(id), this.#items.get(id)])
     );
@@ -256,14 +259,19 @@ class Run {
     return new Map(kept.map(([id, { parent }]) => [id, parent === null || !gone.has(parent)]));
   }
 
-  /** 推到什么都不用发为止；停在唯一冲突就照文档说的换个名字，换过了交回假 */
-  async #pushUntilDone(device: PushOrderDevice, batchSize: number): Promise<boolean> {
+  /** 推到什么都不用发为止；停在唯一冲突就照文档说的换个名字，换过了 `isUntouched` 是假。`refused` 是报过被拒的行 */
+  async #pushUntilDone(
+    device: PushOrderDevice,
+    batchSize: number
+  ): Promise<{ isUntouched: boolean; refused: ReadonlySet<string> }> {
     let isUntouched = true;
+    const refused = new Set<string>();
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const sent = server.requests.length;
       const { failures, rejected } = await device.push(batchSize);
       if (rejected.length > 0) this.steps.push(`被拒：${rejected.join('；')}`);
-      if (failures.length === 0 && server.requests.length === sent) return isUntouched;
+      for (const line of rejected) refused.add(line.split(/[# ]/)[1]);
+      if (failures.length === 0 && server.requests.length === sent) return { isUntouched, refused };
       if (failures.length === 0) continue;
       this.steps.push(`停下：${failures.join('；')}`);
       expect(failures.filter(failure => !/unique|dependency/i.test(failure))).toEqual([]);
@@ -446,5 +454,5 @@ describe('随便攒几步再推，服务器、推的那台、另一台设备三�
 
   it.each(SEEDS)('种子 %s：有的行改不动、删不掉，没删过的一条不少', seed => converges(seed, '锁住几行'));
 
-  it.each(SEEDS)('种子 %s：另一台先删掉一行，最后的上级都在的一条不少', seed => converges(seed, '另一台先删一行'));
+  it.each(SEEDS)('种子 %s：另一台先删掉一行，少了的新行都报过被拒', seed => converges(seed, '另一台先删一行'));
 });

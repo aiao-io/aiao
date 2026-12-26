@@ -832,13 +832,13 @@ const { data } = await client.rpc('rx_mutations', {
 
 Entity tables execute in the order `p_upserts` → `p_updates` → `p_deletes`. The returned object's `upserted` array contains the inserted rows; direct-write transactions (`p_skip_sync = false`) additionally contain the modified server rows, while push does not return modified rows. `updated` / `deleted` are counts; push also returns the change-id mapping, and with push receipts enabled additionally per-entity results.
 
-A batch in which a unique value changes hands can be written (since 0.0.32, after re-running `04-rx-utils-functions.sql`): creating a row under the old name after a rename or a delete, or a chain of renames. Rows that hit the unique constraint are set aside and retried once the rest of the batch is written, together with the rows that reference them. A push without such a handover takes no extra pass. The order of the change log is not affected.
+A batch in which a unique value changes hands can be written (since 0.0.32, after re-running `04-rx-utils-functions.sql`): creating a row under the old name after a rename or a delete, or a chain of renames. Rows that hit the unique constraint are set aside and retried once the rest of the batch is written, together with the rows that reference them. A push without such a handover takes no extra pass. If the old name has been released but the row that takes it over references a parent that is gone, only that row (and the rows that reference it) is rejected with `dependency`; the rest is written. The order of the change log is not affected.
 
 A batch that cannot be ordered fails as a whole with `23505`. Nothing is written, and the changes stay local, waiting to be pushed:
 
 - Several rows swap unique values.
 - A child row moves to the new parent that takes over the old name, the old parent is deleted in the same batch, and the foreign key is `ON DELETE CASCADE`: deleting the old parent first would take the child with it. `@aiao/rx-plugin-sync` pushes these steps in separate requests, so this only happens when all of them, including the move, were written in one local transaction.
-- With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name.
+- With a foreign key cycle, a column that is filled in later points to a row still waiting for the old name. The same happens when a row in the batch takes over an old name and another column filled in later points to a row someone else deleted: the whole batch fails, not just that row.
 - There is a real duplicate.
 
 For the first three, give every row that takes over a unique value (the rows being swapped, the new parent, the row waiting for the old name) a temporary value and push, then set the final values and push again. A push only looks at the final state of each record, so setting the final values before that first push changes nothing. For a real duplicate, change the duplicated value and push again.

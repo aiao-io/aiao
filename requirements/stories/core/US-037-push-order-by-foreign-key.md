@@ -47,11 +47,10 @@ INVEST 检查清单:
 
 3. 远端按外键违例拒绝这一条：Supabase 的 [`rx_mutations_replay_group`](../../../docker/sql/04-rx-utils-functions.sql) 把 23503 记成 `'reason', 'dependency'` 并附上 `dependsOn`。
 
-4. 客户端把被拒当成终态。被拒的源变更写上 `rejectedAt`，[`queryUnpushedChanges`](../../../packages/rx-plugin-sync/src/push-repository.ts) 不再把它当待推变更（`{ field: 'rejectedAt', operator: '=', value: null }`）；远端没有这一行时，[`addAlignmentAction`](../../../packages/rx-plugin-sync/src/push-repository.ts) 删掉本地行：
+4. 客户端把被拒当成终态。被拒的源变更写上 `rejectedAt`，[`queryUnpushedChanges`](../../../packages/rx-plugin-sync/src/push-repository.ts) 不再把它当待推变更（`{ field: 'rejectedAt', operator: '=', value: null }`）；远端没有这一行时，[`addAlignment`](../../../packages/rx-plugin-sync/src/rejected-alignment.ts) 删掉本地行：
 
    ```ts
-   if (entry.actionKind !== 'deletes') {
-     alignment.removals.deletes.set(entry.key, { patch: null, inversePatch: null });
+   else if (isLocal && last.type !== 'DELETE') deletes.set(key, { patch: null, inversePatch: null });
    ```
 
 5. 汇总少计、失败丢失。[`push`](../../../packages/rx-plugin-sync/src/push.ts) 只累加每个目标仓自己的 `result.result?.pushResult`；级联顺带推上去的仓库挂在 `relatedResults` 上，不进汇总，轮到它自己时又已经没有待推变更。失败也只在目标仓失败时才记：

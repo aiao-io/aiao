@@ -27,11 +27,10 @@ type OccupiedValue = string | undefined;
 
 /** 一条唯一约束，给一行就算得出它占着什么 */
 interface UniqueKey {
+  readonly name: string;
   readonly columns: readonly string[];
   /** 算的时候要看的字段：约束的列，加上条件里用到的 */
   readonly reads: readonly string[];
-  /** 空值也算重复 */
-  readonly countsNull: boolean;
   readonly valueOf: (row: Row) => OccupiedValue;
 }
 
@@ -76,9 +75,9 @@ const uniqueKeyOf = (metadata: EntityMetadata, { kind, name, fields }: EntityUni
   const where = index?.where;
   const countsNull = index?.normalized === true;
   return {
+    name,
     columns: fields,
     reads: [...new Set([...fields, ...(where ? conditionFieldsOf(where) : [])])],
-    countsNull,
     valueOf: row => {
       if (where && !meets(metadata, where, row)) return undefined;
       const parts = fields.map(field => textOf(typeOf(metadata, field), row[field]));
@@ -91,16 +90,27 @@ const uniqueKeyOf = (metadata: EntityMetadata, { kind, name, fields }: EntityUni
 const uniqueKeysOf = (metadata: EntityMetadata): UniqueKey[] =>
   uniqueConstraintsOf(metadata).map(constraint => uniqueKeyOf(metadata, constraint));
 
+/** 一行在一条唯一约束里占着的值 */
+export interface UniqueClaim {
+  /** 约束的名字 */
+  readonly name: string;
+  readonly columns: readonly string[];
+  readonly value: string;
+  /** 占着它的那一行 */
+  readonly row: Row;
+}
+
 /**
- * 删上级时把这一列外键改掉，这一行会不会占上别的唯一值
+ * 一行占着哪些唯一值；有空值、不合条件的约束不占，不在里面
  *
- * @param isNull - 改成空；否则是改成默认值
- * @returns 改成空时，只有空值也算重复、或条件要看这一列的约束才会
+ * @param metadata - 这张表
+ * @param row - 整行
  */
-export const claimsWhenReleased = (metadata: EntityMetadata, field: string, isNull: boolean): boolean =>
-  uniqueKeysOf(metadata).some(
-    ({ columns, reads, countsNull }) => reads.includes(field) && (!isNull || countsNull || !columns.includes(field))
-  );
+export const uniqueClaimsOf = (metadata: EntityMetadata, row: Row): UniqueClaim[] =>
+  uniqueKeysOf(metadata).flatMap(({ name, columns, valueOf }) => {
+    const value = valueOf(row);
+    return value === undefined || columns.some(field => row[field] == null) ? [] : [{ name, columns, value, row }];
+  });
 
 /**
  * 这些变更之前的那一行：各个字段取最早那条变更之前的值
@@ -108,8 +118,12 @@ export const claimsWhenReleased = (metadata: EntityMetadata, field: string, isNu
  * @param changes - 同一行的变更，按变更号升序
  * @param later - 这些变更之后的行，补上变更没写到的字段
  */
-export const rowBefore = (changes: readonly AiaoRxChange[], later?: Row): Row =>
-  Object.assign({}, later, ...changes.toReversed().map(({ inversePatch }) => inversePatch));
+export const rowBefore = (changes: readonly AiaoRxChange[], later?: Row): Row => {
+  const row: Record<string, unknown> = { ...later };
+  // 逐条写：同一行可以攒下十几万次改动，展开成参数会撑破调用栈
+  for (const { inversePatch } of changes.toReversed()) Object.assign(row, inversePatch);
+  return row;
+};
 
 const writtenFieldsOf = ({ patch, inversePatch }: AiaoRxChange): string[] => [
   ...Object.keys(patch ?? {}),

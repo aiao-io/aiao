@@ -139,20 +139,46 @@ describe('移走之后删掉旧的上级', { timeout: 60_000 }, () => {
   });
 });
 
-describe('删上级时置空的外键，空值也算重复', { timeout: 60_000 }, () => {
-  it.each(['挪走', '改名'])('文件夹外面已经有一张同名的，里面那张%s之后才删文件夹：先推这一张，再删', async kind => {
+describe('删上级时置空的外键，空值也算重复：先删上级，远端自己置空', { timeout: 60_000 }, () => {
+  it('删掉「照片」，里面也有一个「照片」：一次推完', async () => {
     const mine = await open('甲');
-    const [old, target] = [await mine.create('Folder', '旧'), await mine.create('Folder', '新')];
-    await mine.create('Card', '说明');
-    const card = await mine.create('Card', '说明', old);
+    const outer = await mine.create('Album', '照片');
+    const inner = await mine.create('Album', '照片', outer);
+    const leaf = await mine.create('Album', '春', inner);
     await mine.push();
-    if (kind === '挪走') await mine.move('Card', card, target);
-    else await mine.rename('Card', card, '说明二');
-    await mine.remove('Folder', old);
+    server.requests.length = 0;
+    await mine.remove('Album', outer);
     await pushAndAgree(mine);
-    expect(await serverRows(server)).toContain(
-      kind === '挪走' ? `Card ${card} 说明 < ${target}` : `Card ${card} 说明二 < -`
-    );
+    expect(server.requests).toEqual([[`删 Album#${outer}`], [`改 Album#${inner}`]]);
+    expect(await serverRows(server)).toEqual([`Album ${inner} 照片 < -`, `Album ${leaf} 春 < ${inner}`].sort());
+  });
+
+  it.each([true, false])('一个事务里删掉「资料」、再建同名的，里面的「说明」挪进新的：%s', async isMoved => {
+    const mine = await open('甲');
+    const old = await mine.create('Album', '资料');
+    const inner = await mine.create('Album', '说明', old);
+    await mine.push();
+    const fresh = crypto.randomUUID();
+    await mine.together([
+      ['remove', 'Album', old, {}],
+      ['create', 'Album', fresh, { title: '资料' }],
+      ...(isMoved ? [['update', 'Album', inner, { parentId: fresh }] as const] : [])
+    ]);
+    await pushAndAgree(mine);
+    expect(await serverRows(server)).toContain(`Album ${inner} 说明 < ${isMoved ? fresh : '-'}`);
+  });
+
+  it('下面的卡片不许改：文件夹照样删得掉，只有卡片被拒', async () => {
+    const mine = await open('甲');
+    const folder = await mine.create('Folder', '资料');
+    const card = await mine.create('Card', '说明', folder);
+    await mine.push();
+    await server.lock(card);
+    await mine.remove('Folder', folder);
+    expect(await mine.push()).toEqual({ failures: [], rejected: [`Card#${card} denied`] });
+    await server.unlock(card);
+    expect(await serverRows(server)).toEqual([`Card ${card} 说明 < -`]);
+    await expectAllAgree(server, [mine, await open('乙')]);
   });
 });
 
@@ -888,6 +914,129 @@ describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
       await expectAllAgree(server, [mine, theirs]);
     }
   );
+
+  it('挪动被拒，里层又随外层删掉、用原来的 id 重建，外层的名字给了新书架：外层照样先删，书跟着没了', async () => {
+    const mine = await open('甲');
+    const [outer, target] = [await mine.create('Shelf', '外'), await mine.create('Shelf', '别处')];
+    const inner = await mine.create('Shelf', '里', outer);
+    const book = await mine.create('Book', '书', inner);
+    await mine.push();
+    await mine.move('Book', book, target);
+    await mine.together([
+      ['remove', 'Shelf', inner, {}],
+      ['remove', 'Shelf', outer, {}],
+      ['create', 'Shelf', inner, { title: '里', parentId: null }],
+      ['create', 'Shelf', crypto.randomUUID(), { title: '外', parentId: null }]
+    ]);
+    await server.lock(book);
+    const { failures, rejected } = await mine.push();
+    await server.unlock(book);
+    expect({ failures, rejected }).toEqual({ failures: [], rejected: [`Book#${book} denied`] });
+    expect((await serverRows(server)).filter(row => row.startsWith('Book'))).toEqual([]);
+    await expectAllAgree(server, [mine, await open('乙')]);
+  });
+
+  it('书架和里层一起删掉、都用原来的 id 重建，外层接手里层的名字：一批装不下就停下，调大就推完', async () => {
+    const mine = await open('甲', { batchSize: 1 });
+    const outer = await mine.create('Shelf', '外');
+    const inner = await mine.create('Shelf', '里', outer);
+    await mine.push();
+    await mine.together([
+      ['remove', 'Shelf', inner, {}],
+      ['remove', 'Shelf', outer, {}],
+      ['create', 'Shelf', outer, { title: '里', parentId: null }]
+    ]);
+    await mine.create('Shelf', '新里', outer, inner);
+    const kept = await mine.rows();
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await mine.rows()).toEqual(kept);
+    expect(await mine.push(1000)).toEqual(DONE);
+    expect(await serverRows(server)).toEqual(kept);
+  });
+
+  it.each(['挪走', '改名'])(
+    '文件夹外面已经有一张同名的卡片，里面那张%s之后删文件夹：唯一冲突停下，先只推卡片再推就推完',
+    async kind => {
+      const mine = await open('甲');
+      const [old, target] = [await mine.create('Folder', '旧'), await mine.create('Folder', '新')];
+      await mine.create('Card', '说明');
+      const card = await mine.create('Card', '说明', old);
+      await mine.push();
+      if (kind === '挪走') await mine.move('Card', card, target);
+      else await mine.rename('Card', card, '说明二');
+      await mine.remove('Folder', old);
+      const kept = await mine.rows();
+      expect((await mine.push()).failures.join()).toMatch(/unique/i);
+      expect(await mine.rows()).toEqual(kept);
+      expect(await mine.pushOnly('Card')).toEqual(DONE);
+      await pushAndAgree(mine);
+      expect(await mine.rows()).toEqual(kept);
+    }
+  );
+
+  it('同上，相册套相册、挪去的也是新建的：单独推这张表就推完', async () => {
+    const mine = await open('甲');
+    const old = await mine.create('Album', '旧');
+    await mine.create('Album', '说明');
+    const moved = await mine.create('Album', '说明', old);
+    await mine.push();
+    await mine.move('Album', moved, await mine.create('Album', '新'));
+    await mine.remove('Album', old);
+    const kept = await mine.rows();
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await mine.pushOnly('Album')).toEqual(DONE);
+    await pushAndAgree(mine);
+    expect(await mine.rows()).toEqual(kept);
+  });
+
+  it('同上，卡片挪去的文件夹还没推送过：单独推卡片也推不完，撤销删除、推完再删就行', async () => {
+    const mine = await open('甲');
+    const old = await mine.create('Folder', '旧');
+    await mine.create('Card', '说明');
+    const card = await mine.create('Card', '说明', old);
+    await mine.push();
+    await mine.move('Card', card, await mine.create('Folder', '新'));
+    await mine.remove('Folder', old);
+    const kept = await mine.rows();
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await mine.pushOnly('Card')).toEqual({ failures: [], rejected: [`Card#${card} dependency`] });
+    expect(await mine.rows()).toEqual(kept);
+    await expect.poll(() => mine.undoableCount()).toBeGreaterThan(0);
+    await mine.undo();
+    expect(await mine.push()).toEqual(DONE);
+    await mine.remove('Folder', old);
+    await pushAndAgree(mine);
+    expect(await mine.rows()).toEqual(kept);
+  });
+
+  it('互换名字的两个书架自己也挪进了被拒的新书架：唯一冲突停下，给其中一个换个名字就推完', async () => {
+    const [mine, theirs] = [await open('甲'), await open('乙')];
+    const [k, l] = [await mine.create('Shelf', 'K'), await mine.create('Shelf', 'L')];
+    const [a, b] = [await mine.create('Shelf', 'A'), await mine.create('Shelf', 'B')];
+    await mine.push();
+    await theirs.pull();
+    await theirs.remove('Shelf', k);
+    await theirs.push();
+    const fresh = await mine.create('Shelf', '新来的', k);
+    for (const id of [a, b]) await mine.move('Shelf', id, fresh);
+    await mine.rename('Shelf', a, '临时');
+    await mine.rename('Shelf', b, 'A');
+    await mine.rename('Shelf', a, 'B');
+    await mine.move('Shelf', fresh, l);
+    const kept = await mine.rows();
+    expect((await mine.push()).failures.join()).toMatch(/unique/i);
+    expect(await mine.rows()).toEqual(kept);
+    await mine.rename('Shelf', a, '没人用的');
+    expect(await mine.push()).toEqual(DONE);
+    expect(await serverRows(server)).toEqual(
+      [
+        `Shelf ${l} L < -`,
+        `Shelf ${fresh} 新来的 < ${l}`,
+        `Shelf ${a} 没人用的 < ${fresh}`,
+        `Shelf ${b} A < ${fresh}`
+      ].sort()
+    );
+  });
 
   it('同一张表里两条新行互相引用：都被拒，本机都删掉', async () => {
     const mine = await open('甲');
