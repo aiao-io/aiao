@@ -33,7 +33,7 @@ import {
   orderExclusionUpdates,
   parseAiaoRxChangeKey,
   PropertyType,
-  replaysMissingValueAsNull,
+  replayedMissingValue,
   SwitchVersionActions,
   type WorktreeTableSet,
   writesUpdatesBeforeInserts
@@ -264,6 +264,7 @@ export const convertSwitchResultToSql = async (
     });
   }
 
+  const now = new Date();
   for (const [key, entityDataArray] of needInsertEntitiesMap) {
     const metadata = getGroupedMetadata(adapter, key);
 
@@ -276,14 +277,9 @@ export const convertSwitchResultToSql = async (
       const entityData = await prepareEntityData(metadata, entityDataRaw);
       // 为缺失的字段添加默认值；补列时给旧行留空的字段，这里也留空
       for (const [propertyName, property] of metadata.propertyMap) {
-        if (replaysMissingValueAsNull(property)) continue;
-        if (entityData[propertyName] === undefined && property.default !== undefined) {
-          if (typeof property.default === 'function') {
-            entityData[propertyName] = property.default();
-          } else {
-            entityData[propertyName] = property.default;
-          }
-        }
+        if (entityData[propertyName] !== undefined) continue;
+        const value = replayedMissingValue(property, now);
+        if (value !== undefined) entityData[propertyName] = value;
       }
       const {
         columns: insertedColumns,

@@ -597,13 +597,13 @@ export class AiaoRxConstraintDriftError extends AiaoRxError {
  * @remarks
  * - `required`：非空，没有常量默认值
  * - `function-default`：非空，默认值是函数或二进制，写不进建表语句
- * - `current-time-default`：默认值是当前时间；SQLite 加不了这种列，PGlite 会把升级时刻填给旧行
+ * - `current-time-default`：非空，默认值是当前时间；旧行没有值可填，升级的时刻不是它们的时间
  * - `encrypted-required`：非空的加密字段；默认值写进建表语句会留下明文
  * - `unique-default`：唯一或属于一个唯一索引，又有默认值，旧行会得到同一个值
  * - `unique-normalized`：属于一个 `normalized` 的唯一索引；这种索引把空值当作相同的值，旧行补出来都是空
  * - `relation-default`：有默认值的关系；SQLite 加外键列时默认值必须为空
  * - `composite-foreign-key`：属于一条复合外键；SQLite 不能给已有的表加表级约束
- * - `primary-key`：主键列
+ * - `primary-key`：主键列；多半是主键改了名，补一个空列会丢掉全部行的标识，所以没有语句
  */
 export type AiaoRxColumnDriftReason =
   | 'required'
@@ -627,9 +627,14 @@ export interface AiaoRxColumnDriftColumn {
   readonly reason?: AiaoRxColumnDriftReason;
   /**
    * 本后端可以直接放进迁移的语句，按顺序执行；补列的语句补出来的是可空列，回填由应用自己写。
-   * 多出来的列有时没有语句：SQLite 删不掉表级约束用到的列，只能把字段声明回来，或者重建整张表
+   * 缺主键列、或者多出来的列删不掉时没有语句
    */
   readonly statements: readonly string[];
+  /**
+   * 多出来的列删不掉时，数据库报的原因。SQLite 删不掉表级约束、应用自己的触发器或视图用到的列：
+   * 点名了触发器或视图的，先删掉它；约束用到的只能把字段声明回来，或者重建整张表
+   */
+  readonly blockedBy?: string;
 }
 
 /** 一张已有的表与实体声明对不上的列。 */
@@ -649,13 +654,15 @@ export interface AiaoRxColumnDrift {
 const COLUMN_DRIFT_REASONS: Readonly<Record<AiaoRxColumnDriftReason, string>> = {
   required: 'required, without a constant default',
   'function-default': 'required, and its default cannot be written into the table definition',
-  'current-time-default': 'defaults to the current time',
+  'current-time-default': 'required, and defaults to the current time',
   'encrypted-required': 'required and encrypted',
   'unique-default': 'unique, or part of a unique index, with a default, so existing rows can collide',
   'unique-normalized': 'part of a normalized unique index, which treats the empty values of existing rows as equal',
   'relation-default': 'a relation with a default',
   'composite-foreign-key': 'part of a composite foreign key',
-  'primary-key': 'part of the primary key'
+  'primary-key':
+    'the primary key; adding an empty column would lose the identity of every row: ' +
+    'set columnName back to the existing column, or declare a new entity'
 };
 
 const describeMissingColumn = ({ column, reason, statements }: AiaoRxColumnDriftColumn): readonly string[] =>
@@ -663,17 +670,24 @@ const describeMissingColumn = ({ column, reason, statements }: AiaoRxColumnDrift
     [`missing column "${column}" (added automatically once the others are resolved)`]
   : [`missing column "${column}" (${COLUMN_DRIFT_REASONS[reason]})`, ...statements];
 
+const describeUndeclaredColumn = ({ column, blockedBy, statements }: AiaoRxColumnDriftColumn): readonly string[] => {
+  const problem = `undeclared column "${column}" is NOT NULL without a default`;
+  if (blockedBy === undefined) return [problem, ...statements];
+  return [
+    `${problem}, and this database cannot drop it (${blockedBy}): drop the trigger or view it names first;` +
+      ' if a table constraint uses the column, declare the field again, or rebuild the table'
+  ];
+};
+
+/** 又缺列又多列时，多半是字段改了名：先补后删会把数据丢掉。 */
+const RENAME_HINT =
+  'if a field was renamed, use ALTER TABLE … RENAME COLUMN "old" TO "new" instead: adding and dropping loses its data';
+
 const describeColumnDrift = ({ entity, namespace, missing, extra }: AiaoRxColumnDrift): string =>
   [
     ...missing.map(describeMissingColumn),
-    ...extra.map(({ column, statements }) => [
-      `undeclared column "${column}" is NOT NULL without a default` +
-        (statements.length > 0 ?
-          ''
-        : ', and this database cannot drop it because a table constraint uses it:' +
-          ' declare the field again, or rebuild the table'),
-      ...statements
-    ])
+    ...extra.map(describeUndeclaredColumn),
+    ...(missing.length > 0 && extra.length > 0 ? [[RENAME_HINT]] : [])
   ]
     .map(([problem, ...statements]) => [`- ${namespace}/${entity}: ${problem}`, ...statements].join('\n    '))
     .join('\n');

@@ -96,7 +96,12 @@ When an existing database is opened, the columns of every business table are com
 
 The error lists every entity and column at once, and each column in `drifts` carries statements you can put straight into a migration. `missing` also lists the columns that the platform can add by itself. Those have no `reason` and need nothing from you; write a migration only for the ones that have a `reason`. By the time it is thrown, everything the migrations wrote has been rolled back and the old data is untouched. Add the migration and connect again. Only the presence of a column is compared, not its type or nullability.
 
-One kind of column comes without statements: the SQLite family cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). Keep the field in the entity and give it a default, or rebuild the whole table.
+**If a table is both missing a column and has an extra one, a field may have been renamed.** Running the statements as they are adds an empty column and drops the old one, and the old values are gone. Use `RENAME COLUMN` for a rename, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
+
+Two kinds of column come without statements, and the error says why:
+
+- **Primary keys**: changing the column name of a primary key looks like a missing column. An empty column would lose the identity of every row, so set `columnName` back to the old name, or create a new entity.
+- **Old columns that the database will not drop**: the error includes the message from the database. The SQLite family cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). Keep the field in the entity and give it a default, or rebuild the whole table. If a trigger or view of your own uses the column, drop that first.
 
 ```typescript
 import { AiaoRxColumnDriftError } from '@aiao/rx';
@@ -119,10 +124,10 @@ try {
 Adding a field to an existing entity usually needs no migration. When `connect()` opens an existing database, it compares the tables with the entities and adds these missing columns automatically, together with their plain indexes, foreign key constraints, and the value checks that come with the type (boolean, enum, JSON):
 
 - **Nullable fields**, including encrypted ones: existing rows are empty.
-- **Fields with a constant default**: existing rows get the default. If a nullable field is encrypted or binary, or its default is a function, the default cannot be written to existing rows. They stay empty, and rows created later get the default as usual.
+- **Fields with a constant default**: existing rows get the default. If a nullable field is encrypted or binary, or its default is a function or the current time, the default is not written to existing rows. They stay empty, and rows created later get the default as usual.
 - **Nullable many-to-one and one-to-one relations**: the foreign key column is added, and existing rows are empty.
 
-**To the database, a field whose name or `columnName` changed is a new field**, even if only the letter case changed. The database opens without a migration, but the new field is empty and the old values stay in the old column. To keep the old values, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration). Column names in the SQLite family are not case-sensitive, so a change of case adds no column there, but the field reads as empty. It also needs a migration that renames the column.
+**To the database, a field whose name or `columnName` changed is a new field**, even if only the letter case changed. If the old column is nullable or has a default, and the new field can be added automatically, the database opens without a migration, but the new field does not have the old values; they stay in the old column. Otherwise `connect()` reports an error. To keep the old values, see [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration). Column names in the SQLite family are not case-sensitive, so a change of case adds no column there, but the field reads as empty. It also needs a migration that renames the column.
 
 If the application syncs, two more things matter:
 
@@ -148,10 +153,13 @@ Columns are added automatically after the migrations. To backfill a new field, a
 ```
 
 - **The column is defined in the migration, not taken from the entity as it is now.** If a later version changes or removes the field, this migration still runs, so users who skip versions are not blocked. `name` is the column name in the database. For an enum field also pass `enum`, and for an encrypted field `encrypted: true`.
+- **After an entity is retired**, old migrations that add columns to it still run; keep the entity class that they use. `ensureSchema` only accepts entities that are still in use, so remove the `ensureSchema` call for that entity from the old migration, together with what it writes to it.
+- **If you rename a table, go back and change the old migrations.** `addColumn` and `tableRef` use the table name that the entity has now. When a user upgrades directly from an older version, an old migration does not find the table under its previous name, and `connect()` fails with an error that names the migration and the column. At the start of that migration, rename the old table to its current name, then call `addColumn`. Keep the later migration that renames the table, and in both places rename it only if the old table is still there.
 - Release this migration in the same version as the new field. If the field was released earlier, existing rows already have an empty column and `addColumn` returns `false`; backfill [after connecting](#backfilling-a-new-column-after-connecting) instead.
-- The added column always allows NULL and has no default. The unique and plain indexes declared on the entity are created after all migrations have run.
+- The added column always allows NULL, and existing rows are empty: no default is filled in for you. The unique and plain indexes declared on the entity are created after all migrations have run.
 - Values backfilled this way go into the change log and sync to the remote. They are recorded only on the branch the database is on; if the application uses branches, see [Backfilling a new column after connecting](#backfilling-a-new-column-after-connecting).
-- What a migration writes does not go into the undo history, so users cannot undo it.
+- If the application exchanges commits with `exportCommits()` and `importCommits()` from the [working tree plugin](../plugins/rx-plugin-working-tree/README.md), do not backfill in a migration: the values belong to no commit and are not carried along with one. Backfill and commit [after connecting](#backfilling-a-new-column-after-connecting) instead.
+- What a migration writes does not go into the undo history, so users cannot undo it. The exception is an old tab that was already open before the upgrade: it can still undo these values. Make old tabs exit first when you release; see [Release order](#release-order).
 
 Create the table of a new entity with `executor.ensureSchema([X])`. It only creates tables that do not exist yet and adds no columns to existing ones. Write the first rows of a new entity [after connecting](#backfilling-a-new-column-after-connecting) if you can. The table is created from the entity as it is now, so if you later add a required field, users who upgrade directly from an old version would run this migration without a value for that field, and it would fail.
 
@@ -163,11 +171,11 @@ For these columns, either the platform will not decide for you what existing row
 | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Required, without a constant default                                                                 | [Add the column in a migration](#adding-a-column-in-a-migration) and backfill it, or make the field nullable or give it a constant default |
 | Required and encrypted                                                                               | Add the column in a migration and backfill it after connecting and unlocking, or make the field nullable; a default does not help          |
-| The current time as the default, nullable or not                                                     | Add the column in a migration and backfill it, or remove the default and make the field nullable                                           |
+| Required, with the current time as the default                                                       | Add the column in a migration and backfill it, or make the field nullable and leave existing rows empty                                    |
 | Unique with a constant default, including fields used in a unique index                              | Add the column in a migration and give every row a different value, or remove the default and make the field nullable                      |
 | Used in a `normalized` unique index                                                                  | Add the column in a migration and give every row a different value; a normalized index treats empty values as equal                        |
-| Required relations, relations with a default, and columns of a composite foreign key (`foreignKeys`) | Run the statements from the error in a migration, see [Foreign key columns](#foreign-key-columns)                                          |
-| Primary keys                                                                                         | Cannot be added; create a new entity                                                                                                       |
+| Required relations, relations with a default, and columns of a composite foreign key (`foreignKeys`) | Add the column in a migration and backfill it, see [Foreign key columns](#foreign-key-columns)                                             |
+| Primary keys                                                                                         | Cannot be added. If only the column name changed, set `columnName` back; otherwise create a new entity                                     |
 
 The two unique cases do not depend on how many rows the database has: the same application gets the same result on every device.
 
@@ -199,11 +207,31 @@ A column added this way allows NULL in existing databases but is required in new
 
 ### Foreign key columns
 
-`addColumn` cannot add a foreign key column. It throws an error with the statements to run in order; `AiaoRxColumnDriftError` carries the same statements. Run them with `executor.query`, call `executor.ensureSchema([Note])` to rebuild the change triggers for the new structure, then backfill.
+Add the foreign key column of a relation with `addColumn` too. For `type`, pass the type of the primary key it references:
 
-Check whether the table and the column are there before you run them, as the examples in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration) do. Some users skipped the version that introduced this entity, so their database has no table yet, and some databases were created on a version that already has the column.
+```typescript
+await executor.addColumn(Note, { name: 'folderId', type: PropertyType.uuid });
+```
 
-For a column that belongs to a composite foreign key, the statements add only the column. Existing databases do not get the foreign key constraint and accept references to rows that do not exist, so check them in the application.
+The foreign key constraint, its cascades, and the unique index of a one-to-one relation follow the relation as the entity declares it now, the same as in a new database. If the referenced table does not exist yet, the platform creates it first.
+
+**When all migrations have run, every value in this column must exist on the other side.** If one does not, `connect()` fails with an error that names the entity, the column, and the number of rows, and the database stays as it was before the upgrade. If a plain field later became a relation, think of users who skip versions: the values that the old migration filled in are checked too. In a later migration, create the referenced rows, or set the values that have no match to NULL.
+
+For a column that belongs to a composite foreign key, `addColumn` adds only the column. Existing databases do not get the foreign key constraint and accept references to rows that do not exist, so check them in the application.
+
+### Writing `ALTER TABLE` by hand
+
+You can use the statements in `AiaoRxColumnDriftError` as they are. If you write your own, two things are easy to miss:
+
+- **Check whether the table and the column are there first**, as the examples in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration) do. Some users skipped the version that introduced this entity, so their database has no table yet, and some databases were created on a version that already has the column.
+- **On PGlite, a column whose default is the current time takes two statements**: add the column without a default, then set the default. A single `ADD COLUMN … DEFAULT now()` fills every existing row with the time of the upgrade. The SQLite family needs only the first statement: it does not accept this default when adding a column, and the platform fills it in when a row is created.
+
+```typescript
+await executor.query(`ALTER TABLE ${table} ADD COLUMN "seenAt" timestamptz`);
+await executor.query(`ALTER TABLE ${table} ALTER COLUMN "seenAt" SET DEFAULT CURRENT_TIMESTAMP`);
+```
+
+After adding the column, call `executor.ensureSchema([Note])` to rebuild the triggers for the new structure, and only then backfill.
 
 ### What the rebuild does not cover
 
@@ -284,6 +312,7 @@ PGlite has one per table, named `<table>_change_trigger`:
   name: '0003-drop-note-title',
   async up(executor) {
     const table = executor.tableRef(Note); // "app"."note"
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE'); // needed if an earlier migration wrote to this table
     await executor.query(`DROP TRIGGER IF EXISTS "note_change_trigger" ON ${table}`);
     await executor.query(`ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS "title"`);
   },
@@ -295,8 +324,8 @@ To rename the column in place, replace the `DROP COLUMN` statement with `RENAME 
 
 **If the column has an index**, both need one more step:
 
-- Dropping: on the SQLite family, `DROP INDEX` every index that uses the column first. The statements in `AiaoRxColumnDriftError` already include this.
-- Renaming: the old index of a unique field still carries the old field name, and an index with the new name is created after the migrations have run. `DROP INDEX` the old one too. Otherwise, if another unique field takes the old name later, creating its index fails because the name is taken. The old index is named `idx_<physical table>_<field>` on the SQLite family, for example `"idx_app$note_title"`, and `idx_<namespace>_<table>_<field>` on PGlite, for example `"app"."idx_app_note_title"`.
+- Dropping: on the SQLite family, first remove every index that uses the column with `DROP INDEX IF EXISTS`. If the entity still declares an index with the same name, create it again from the current definition after dropping the column. The statements in `AiaoRxColumnDriftError` already include this.
+- Renaming: the old index of a unique field still carries the old field name, and an index with the new name is created after the migrations have run. Remove the old one too, with `DROP INDEX IF EXISTS`. Otherwise, if another unique field takes the old name later, creating its index fails because the name is taken. The old index is named `idx_<physical table>_<field>` on the SQLite family, for example `"idx_app$note_title"`, and `idx_<namespace>_<table>_<field>` on PGlite, for example `"app"."idx_app_note_title"`.
 
 **A trigger is named after the table as it was called when the trigger was created.** If a migration renamed the table and the database has not been opened with 0.0.32 or later since, the triggers still carry the old table name. Run `DROP TRIGGER IF EXISTS` for both the old and the new name. If you only drop the new name, the upgrade fails, and so does every retry.
 

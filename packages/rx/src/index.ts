@@ -146,15 +146,18 @@ export {
 export {
   assertEntityColumns,
   declaredColumnNames,
-  migratedColumns,
+  isCurrentTimestampDefault,
   migrationColumnProperty,
   plainIndexesUsing,
+  replayedMissingValue,
   replaysMissingValueAsNull,
   resolveSchemaEntities,
   type ColumnDriftStatements,
+  type DropColumnStatements,
   type EntityTableColumns,
   type SchemaEntities
 } from './system/column-drift.js';
+export { MigrationSchemaLog, type DanglingReferences } from './system/migration-schema-log.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
 export * from './system/constraint-drift.js';

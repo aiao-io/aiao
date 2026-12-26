@@ -3,7 +3,7 @@
  */
 import { PropertyType, transitionMetadata, type EntityMetadataOptions } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import { fillEncryptedDefaults, isCurrentTimestampDefault } from '../../entity/encrypted-defaults.js';
+import { fillEncryptedDefaults } from '../../entity/encrypted-defaults.js';
 
 const metadata = transitionMetadata({
   name: 'EncDefaultsUnit',
@@ -56,16 +56,5 @@ describe('fillEncryptedDefaults', () => {
     expect(columns['secret']).toBeNull();
     expect(columns['renamed_col']).toBe(0);
     expect(columns['stampedAt']).toEqual(new Date('2026-01-02T03:04:05.000Z'));
-  });
-});
-
-describe('isCurrentTimestampDefault', () => {
-  it('只认 CURRENT_TIMESTAMP 与 now() 两种写法，与建表 DDL 的 DEFAULT now() 同一组', () => {
-    expect(isCurrentTimestampDefault('CURRENT_TIMESTAMP')).toBe(true);
-    expect(isCurrentTimestampDefault('now()')).toBe(true);
-    expect(isCurrentTimestampDefault('NOW()')).toBe(false);
-    expect(isCurrentTimestampDefault('now')).toBe(false);
-    expect(isCurrentTimestampDefault(new Date())).toBe(false);
-    expect(isCurrentTimestampDefault(undefined)).toBe(false);
   });
 });

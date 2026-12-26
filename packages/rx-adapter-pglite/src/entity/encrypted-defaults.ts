@@ -1,15 +1,5 @@
-import { PropertyType, type EntityMetadata } from '@aiao/rx';
+import { isCurrentTimestampDefault, PropertyType, type EntityMetadata } from '@aiao/rx';
 import { isFunction } from '@aiao/utils';
-
-/**
- * 默认值是否是数据库侧的「当前时刻」：`CURRENT_TIMESTAMP` 与 `now()` 两种写法。
- *
- * @remarks
- * 建表 DDL 把两种写法都写成 `DEFAULT now()`（见 `create_table_sql`）；加密列没有 DDL 默认值，
- * {@link fillEncryptedDefaults} 要认同一组写法，两处共用这一个判据才不会漂移。
- */
-export const isCurrentTimestampDefault = (value: unknown): boolean =>
-  value === 'CURRENT_TIMESTAMP' || value === 'now()';
 
 /**
  * 补上缺省的加密列默认值。

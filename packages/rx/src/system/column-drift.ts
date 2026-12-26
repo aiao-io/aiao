@@ -75,9 +75,22 @@ const relationReason = (relation: ForeignKeyRelation): AiaoRxColumnDriftReason |
   return 'default' in relation && relation.default !== undefined ? 'relation-default' : undefined;
 };
 
-/** 补出来的列，旧行得到的是不是常量默认值；加密、函数与二进制的默认值写不进建表语句，旧行是空。 */
+/**
+ * 默认值是不是「当前时刻」：`'CURRENT_TIMESTAMP'` 与 `'now()'` 两种写法。它们不是要存进去的文本。
+ *
+ * @param value - 属性声明的默认值
+ */
+export const isCurrentTimestampDefault = (value: unknown): boolean =>
+  value === 'CURRENT_TIMESTAMP' || value === 'now()';
+
+/** 补出来的列，旧行得到的是不是常量默认值；加密、函数、二进制与当前时刻的默认值不写进旧行，旧行是空。 */
 const fillsExistingRows = ({ encrypted, default: value, type }: EntityPropertyMetadata): boolean =>
-  encrypted !== true && value !== undefined && value !== null && !isFunction(value) && type !== PropertyType.binary;
+  encrypted !== true &&
+  value !== undefined &&
+  value !== null &&
+  !isFunction(value) &&
+  !isCurrentTimestampDefault(value) &&
+  type !== PropertyType.binary;
 
 /**
  * 重放一条没给这个字段的新增记录时，该不该留空，而不是补默认值。
@@ -85,21 +98,43 @@ const fillsExistingRows = ({ encrypted, default: value, type }: EntityPropertyMe
  * @param property - 属性元数据
  *
  * @remarks
- * 没给值的多半是加字段之前写下的记录。可空字段的函数默认值与加密默认值在补列时写不进旧行，旧行是空；
+ * 没给值的多半是加字段之前写下的记录。可空字段的函数默认值、加密默认值与当前时刻在补列时不写进旧行，旧行是空；
  * 重放时再算一个，同一行每切一次分支就换一个值，加密的还要先解锁才写得进去。必填字段不能为空，照旧补默认值。
  * 用户新建记录不经过这里，默认值由 `save()` 补。
  *
  * @internal
  */
 export const replaysMissingValueAsNull = (property: EntityPropertyMetadata): boolean =>
-  property.nullable === true && (property.encrypted === true || isFunction(property.default));
+  property.nullable === true &&
+  (property.encrypted === true || isFunction(property.default) || isCurrentTimestampDefault(property.default));
+
+/**
+ * 重放一条没给这个字段的新增记录时，这一列写什么。
+ *
+ * @param property - 属性元数据
+ * @param now - 这次写入的时刻，默认值是当前时刻的必填字段取它
+ * @returns `undefined` 是不写这一列
+ *
+ * @internal
+ */
+export const replayedMissingValue = (property: EntityPropertyMetadata, now: Date): unknown => {
+  const value: unknown = property.default;
+  const currentTimestamp = isCurrentTimestampDefault(value);
+  if (replaysMissingValueAsNull(property)) {
+    // 库里的列可能带着当前时刻的默认值，不写这一列库就会把现在的时刻填进去，所以写明是空
+    return currentTimestamp && property.encrypted !== true ? null : undefined;
+  }
+  if (currentTimestamp) return now;
+  return isFunction(value) ? value() : value;
+};
 
 const propertyReason = (property: EntityPropertyMetadata): AiaoRxColumnDriftReason | undefined => {
   if ('primary' in property && property.primary) return 'primary-key';
   // 加密字段的默认值从来不写进建表语句：可空的补出来是空，非空的没有值可填
   if (property.encrypted === true) return property.nullable ? undefined : 'encrypted-required';
   const value: unknown = property.default;
-  if (value === 'CURRENT_TIMESTAMP' || value === 'now()') return 'current-time-default';
+  // 可空的补成空，不把升级时刻当成旧行的时间；以后新建的行照样得到当前时刻
+  if (isCurrentTimestampDefault(value)) return property.nullable ? undefined : 'current-time-default';
   if (value === undefined || value === null) return property.nullable ? undefined : 'required';
   if (!fillsExistingRows(property)) return property.nullable ? undefined : 'function-default';
   return property.unique ? 'unique-default' : undefined;
@@ -145,24 +180,10 @@ export const plainIndexesUsing = (metadata: EntityMetadata, columns: readonly st
 /**
  * 把迁移里写明的一列写成属性声明，适配器据此按建表的同一套规则生成列类型与取值检查。
  *
- * @param metadata - 这一列所在的实体
  * @param column - 迁移里的列定义
- * @param foreignKeyStatements - 这一列是外键时，补它要执行的语句；写进报错
- * @throws {@link AiaoRxError} 实体把这一列声明成关系的外键：定义里没有引用谁，补出来就少了外键约束
  */
-export const migrationColumnProperty = (
-  metadata: EntityMetadata,
-  column: MigrationColumn,
-  foreignKeyStatements: () => readonly string[]
-): EntityPropertyMetadata => {
-  if (metadata.foreignKeyColumnNames.includes(column.name)) {
-    throw new AiaoRxError(
-      `addColumn 补不了外键列 ${metadata.namespace}/${metadata.name}.${column.name}，` +
-        `改用 executor.query 依次执行：\n${foreignKeyStatements().join('\n')}`
-    );
-  }
-  return { ...column, columnName: column.name, nullable: true } as EntityPropertyMetadata;
-};
+export const migrationColumnProperty = (column: MigrationColumn): EntityPropertyMetadata =>
+  ({ ...column, columnName: column.name, nullable: true }) as EntityPropertyMetadata;
 
 const entityKey = (namespace: string, name: string): string => `${namespace}/${name}`;
 
@@ -195,7 +216,11 @@ export const resolveSchemaEntities = (
     EntityTypes.map(EntityType => {
       const { namespace, name } = getEntityMetadata(EntityType);
       const registeredType = known.get(entityKey(namespace, name));
-      if (!registeredType) throw new AiaoRxError(`${entityKey(namespace, name)} 不是这个实例注册的业务实体`);
+      if (!registeredType) {
+        throw new AiaoRxError(
+          `${entityKey(namespace, name)} 不是这个实例注册的业务实体；实体已经停用的话，把旧迁移里对它的 ensureSchema 和写入一起删掉`
+        );
+      }
       return registeredType;
     })
   );
@@ -226,25 +251,15 @@ export interface EntityTableColumns {
   readonly extra: readonly string[];
 }
 
-/**
- * 应用迁移这一次补上的列：迁移之前缺、现在有了，不管是用 `addColumn`、手写 `ALTER TABLE` 还是改名得来的。
- *
- * @param before - 迁移之前的现状；那时表还没建（或还叫别的名字）就是 `undefined`
- * @param after - 迁移之后的现状
- *
- * @remarks
- * 迁移只管加列，声明里要求的索引由平台在收尾时补建。以前的升级就补上的列不在内：那时没建的唯一索引，
- * 旧数据可能早就不满足了。
- */
-export const migratedColumns = (before: EntityTableColumns | undefined, after: EntityTableColumns): string[] =>
-  (before?.missing ?? []).filter(column => !after.missing.includes(column));
+/** 删掉一列的语句；这个库删不掉它时没有语句，另给数据库报的原因。 */
+export type DropColumnStatements = Pick<AiaoRxColumnDriftColumn, 'statements' | 'blockedBy'>;
 
 /** 两种语句的写法，由适配器给出。 */
 export interface ColumnDriftStatements {
   /** 把缺的列补成可空列 */
   readonly add: (metadata: EntityMetadata, column: string) => readonly string[];
-  /** 删掉多出来的列；这个库删不掉它就给空数组。只在一定会抛错时调用 */
-  readonly drop: (metadata: EntityMetadata, column: string) => Promise<readonly string[]>;
+  /** 删掉多出来的列。只在一定会抛错时调用 */
+  readonly drop: (table: EntityTableColumns, column: string) => Promise<DropColumnStatements>;
 }
 
 const missingColumn = (
@@ -253,15 +268,18 @@ const missingColumn = (
   statements: ColumnDriftStatements
 ): AiaoRxColumnDriftColumn => {
   const reason = columnDriftReason(metadata, column);
+  // 缺主键列多半是主键改了名。补一个可空列、再删掉旧的，全部行的标识就没了，所以不给语句
+  if (reason === 'primary-key') return { column, reason, statements: [] };
   return { column, ...(reason && { reason }), statements: statements.add(metadata, column) };
 };
 
 const describeDrift = async (
-  { metadata, missing, extra }: EntityTableColumns,
+  table: EntityTableColumns,
   statements: ColumnDriftStatements
 ): Promise<AiaoRxColumnDrift> => {
+  const { metadata, missing, extra } = table;
   const undeclared: AiaoRxColumnDriftColumn[] = [];
-  for (const column of extra) undeclared.push({ column, statements: await statements.drop(metadata, column) });
+  for (const column of extra) undeclared.push({ column, ...(await statements.drop(table, column)) });
   return {
     entity: metadata.name,
     namespace: metadata.namespace,

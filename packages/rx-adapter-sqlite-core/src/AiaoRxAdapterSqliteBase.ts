@@ -401,22 +401,21 @@ const rebuildWorktreeTableSetTriggers = async (
       throw new AiaoRxAdapterSqliteError(`分支 ${String(branchId)} 上的持有键 ${String(holderKey)} 认不出是哪一套表`);
     }
     const candidates = WorktreeTableSet.of(suffix, adapter.rx.config.entities);
-    const members: EntityType[] = [];
-    for (const EntityType of adapter.rx.config.entities) {
-      const metadata = getEntityMetadata(EntityType);
-      if (metadata.log === false) continue;
-      const memberResult = await client.execute(
-        `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1`,
-        [get_table_name_by_metadata(metadata, candidates)]
-      );
-      if (memberResult.results.some(result => result.rows.length > 0)) members.push(EntityType);
-    }
-    const rebuildTriggers = generate_table_set_trigger_sql(
-      adapter,
-      WorktreeTableSet.of(suffix, members),
-      String(branchId)
+    const logged = adapter.rx.config.entities
+      .map(EntityType => getEntityMetadata(EntityType))
+      .filter(({ log }) => log !== false);
+    // 这套表还是旧结构：新版本才声明的列不写进触发器，数据也可能还是旧类型
+    const members = (await read_entity_columns(client, candidates, logged)).filter(columns => columns !== undefined);
+    const rebuildTriggers = members.map(({ metadata, missing }) =>
+      generate_table_trigger_sql(metadata, {
+        branchId: String(branchId),
+        tableSet: candidates,
+        missingColumns: missing,
+        duringMigration: true,
+        resolveEntityMetadata: adapter.encryptionContext.resolveEntityMetadata
+      })
     );
-    if (rebuildTriggers) await client.execute(rebuildTriggers);
+    if (rebuildTriggers.length > 0) await client.execute(rebuildTriggers.join('\n'));
   }
 };
 
@@ -922,9 +921,14 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    * @remarks
    * 记日志的事务首尾本来就重挂触发器，但单条保存不开那种事务：迁移改完表之后只有单条保存的话，一直用着旧触发器。
    *
-   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；收尾再调用一次时列已经齐全。
+   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；数据也可能还是旧类型，所以另外说明
+   * `duringMigration`。收尾再调用一次时列与类型都已经是新的。
    */
-  override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
+  override async rebuildChangeTriggers(
+    EntityTypes: EntityType[],
+    transaction: TransactionExecutor,
+    options: { readonly duringMigration?: boolean } = {}
+  ): Promise<void> {
     const executor = transaction as SqliteTransactionExecutor;
     const logged = EntityTypes.map(EntityType => getEntityMetadata(EntityType)).filter(({ log }) => log !== false);
     const tables = await read_entity_columns(executor, WorktreeTableSet.MAIN, logged);
@@ -940,6 +944,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           branchId,
           tableSet: WorktreeTableSet.MAIN,
           missingColumns: tables[index]?.missing,
+          duringMigration: options.duringMigration,
           resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
         })
       )
@@ -1268,7 +1273,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           const migrationBranchId = await readActiveBranchIdOrMain(client);
           const removeTriggersSql = remove_all_triggers_sql(this, WorktreeTableSet.MAIN);
           if (removeTriggersSql) await client.execute(removeTriggersSql);
-          // 业务表这时还没升级：新版本才声明的列不写进触发器，否则应用迁移一写这张表就报没有这一列
+          // 业务表这时还没升级：新版本才声明的列不写进触发器，换过类型的列照旧数据记，否则应用迁移一写这张表就报错
           const tables = await read_entity_columns(client, WorktreeTableSet.MAIN, existingLoggedMetadata);
           for (const [index, metadata] of existingLoggedMetadata.entries()) {
             await client.execute(
@@ -1276,6 +1281,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
                 branchId: migrationBranchId,
                 tableSet: WorktreeTableSet.MAIN,
                 missingColumns: tables[index]?.missing,
+                duringMigration: true,
                 resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
               })
             );

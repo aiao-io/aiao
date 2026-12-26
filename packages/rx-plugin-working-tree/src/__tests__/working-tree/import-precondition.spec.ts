@@ -221,7 +221,9 @@ describe('comparablePreImageValue：业务行与单元放到同一个刻度上',
     { name: 'valueOf', type: PropertyType.string, nullable: true },
     { name: 'token', type: PropertyType.string, nullable: true, default: () => crypto.randomUUID() },
     { name: 'stamp', type: PropertyType.string, default: () => crypto.randomUUID() },
-    { name: 'state', type: PropertyType.string, nullable: true, default: 'draft' }
+    { name: 'state', type: PropertyType.string, nullable: true, default: 'draft' },
+    { name: 'seenAt', type: PropertyType.date, nullable: true, default: 'CURRENT_TIMESTAMP' },
+    { name: 'filedAt', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }
   ]
 })
 class PreImageInherited extends EntityBase {}
@@ -286,6 +288,8 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
   it.each([
     ['可空、默认值是函数：适配器留空，按空核对', { token: null }, undefined],
     ['必填、默认值是函数：写入时才知道，判成对不上', { stamp: null }, 'unit-delete'],
+    ['可空、默认值是当前时刻：适配器留空，按空核对', { seenAt: null }, undefined],
+    ['必填、默认值是当前时刻：写入时才知道，判成对不上', { filedAt: 'CURRENT_TIMESTAMP' }, 'unit-delete'],
     ['常量默认值：按默认值核对', { state: 'draft' }, undefined],
     ['常量默认值：与默认值不同就对不上', { state: null }, 'unit-delete']
   ])('%s', async (_case, inversePatch, unitId) => {

@@ -6,6 +6,7 @@
 import {
   AiaoRx,
   AiaoRxChange,
+  AiaoRxMigration,
   cloneEntityClasses,
   Entity,
   EntityBase,
@@ -14,6 +15,7 @@ import {
   type LocalAiaoRxAdapter,
   type MigrationType,
   PropertyType,
+  RX_SYSTEM_SCHEMA_WATERMARK,
   SyncType,
   type TransactionExecutor
 } from '@aiao/rx';
@@ -45,9 +47,22 @@ class NoteBefore extends EntityBase {}
 })
 class NoteAfter extends EntityBase {}
 
+/** `title` 改名成 `heading`，另外多了一列 */
+@Entity({ ...NOTE, properties: [{ name: 'heading', type: PropertyType.string }, STATE] })
+class NoteRenamed extends EntityBase {}
+
 /** 必填字段的默认值是函数，列由迁移补 */
 @Entity({ ...NOTE, properties: [TITLE, { name: 'token', type: PropertyType.string, default: generate }, STATE] })
 class NoteWithRequiredToken extends EntityBase {}
+
+const SEEN_AT = { name: 'seenAt', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' } as const;
+
+/** 默认值是当前时刻：可空的由平台补列，必填的由迁移补 */
+@Entity({ ...NOTE, properties: [TITLE, { ...SEEN_AT, nullable: true }] })
+class NoteMaybeSeen extends EntityBase {}
+
+@Entity({ ...NOTE, properties: [TITLE, SEEN_AT] })
+class NoteSeen extends EntityBase {}
 
 type Row = Record<string, unknown>;
 const ALL = { combinator: 'and', rules: [] } as const;
@@ -97,6 +112,12 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           await row.save();
           return row;
         },
+        forgetSystemWatermark: () =>
+          read(executor =>
+            executor.query(
+              `DELETE FROM ${executor.tableRef(AiaoRxMigration)} WHERE "name" = '${RX_SYSTEM_SCHEMA_WATERMARK}'`
+            )
+          ),
         newestChangeId: async () => {
           const [change] = await read(executor =>
             executor
@@ -156,6 +177,38 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       }
     });
 
+    it('默认值是当前时刻的可空字段：切走再切回来，旧行仍是空，新建的行保住保存时的时刻', async () => {
+      const dbName = await branchedLibrary();
+      const { rx, find, create } = await open(dbName, NoteMaybeSeen);
+      const { seenAt } = (await create('新建')) as Row;
+      expect(seenAt).toBeInstanceOf(Date);
+      const seen = async () => Object.fromEntries((await find()).map(row => [row['title'], row['seenAt']]));
+      const before = await seen();
+      expect(before).toEqual({ 分支之前: null, 分支之后: null, 新建: seenAt });
+
+      await rx.versionManager.switchBranch('feature');
+      expect(await seen()).toEqual({ 分支之前: null });
+      await rx.versionManager.switchBranch('main');
+      expect(await seen()).toEqual(before);
+    });
+
+    it('默认值是当前时刻的必填字段：恢复旧行时取恢复的时刻，读出来是时间', async () => {
+      const dbName = await deletedBefore();
+      const { rx, find, newestChangeId } = await open(dbName, NoteSeen, {
+        migrate: Note => [
+          migration('0001-add-seen-at', executor =>
+            executor.addColumn(Note, { name: 'seenAt', type: PropertyType.date })
+          )
+        ]
+      });
+      const [row] = await find();
+      await rx.versionManager.restoreEntity(row, { changeId: await newestChangeId() });
+
+      const restored = (await find()).find(candidate => candidate['title'] === '要删的');
+      expect(restored?.['seenAt']).toBeInstanceOf(Date);
+      expect(Math.abs(Number(restored?.['seenAt']) - Date.now())).toBeLessThan(60_000);
+    });
+
     it('恢复补列之前删掉的行：新字段与补列时一样', async () => {
       const dbName = await deletedBefore();
       const { rx, rows, find, newestChangeId } = await open(dbName, NoteAfter);
@@ -194,6 +247,35 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       await checkouts.release(id);
       const other = await checkouts.add('other');
       await checkouts.release(other.id);
+    });
+
+    it('0.0.29 的旧库带着可写检出位：迁移里照样能给列改名，检出位挂得上', async () => {
+      const dbName = newName();
+      const previous = await open(dbName, NoteBefore);
+      const { workingTree, versionManager } = previous.rx;
+      await workingTree.enable();
+      await previous.create('共有的');
+      await versionManager.createBranch('held');
+      const { id } = await workingTree.checkouts.add('held');
+      await workingTree.checkouts.mount(id);
+      await workingTree.checkouts.mountMain();
+      await workingTree.checkouts.release(id);
+      // 那一版的库没有现在的水位：打开时先重建两套表的变更触发器，再跑应用迁移
+      await previous.forgetSystemWatermark();
+      await closeAll();
+
+      const { rx, find } = await open(dbName, NoteRenamed, {
+        migrate: Note => [
+          migration('0001-rename-title', executor =>
+            executor.query(`ALTER TABLE ${executor.tableRef(Note)} RENAME COLUMN "title" TO "heading"`)
+          )
+        ]
+      });
+      expect(await find()).toMatchObject([{ heading: '共有的', state: 'draft' }]);
+      await rx.workingTree.checkouts.mount(id);
+      expect(await find()).toHaveLength(1);
+      await rx.workingTree.checkouts.mountMain();
+      await rx.workingTree.checkouts.release(id);
     });
 
     it('必填字段的默认值是函数：重放时照旧补，不会留空', async () => {

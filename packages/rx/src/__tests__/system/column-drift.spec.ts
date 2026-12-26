@@ -13,9 +13,10 @@ import {
   columnDriftReason,
   declaredColumnNames,
   inheritedColumnNames,
-  migratedColumns,
+  isCurrentTimestampDefault,
   migrationColumnProperty,
   plainIndexesUsing,
+  replayedMissingValue,
   resolveSchemaEntities
 } from '../../system/column-drift.js';
 import { WorktreeTableSet } from '../../system/worktree-table-set.js';
@@ -54,7 +55,10 @@ const note = getEntityMetadata(DriftNote);
 const folder = getEntityMetadata(DriftFolder);
 const statements = {
   add: (_: unknown, column: string) => [`ADD ${column}`, `INDEX ${column}`],
-  drop: async (_: unknown, column: string) => (column === 'stuck' ? [] : [`DROP ${column}`])
+  drop: async (_: unknown, column: string) =>
+    column === 'stuck' ?
+      { statements: [], blockedBy: 'error in table drift$folder' }
+    : { statements: [`DROP ${column}`] }
 };
 
 describe('列比对（US-045）', () => {
@@ -94,9 +98,29 @@ describe('列比对（US-045）', () => {
     await expect(
       assertEntityColumns([{ metadata: folder, missing: [], extra: ['stuck'] }], statements)
     ).rejects.toThrow(
-      'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it because a table ' +
-        'constraint uses it: declare the field again, or rebuild the table'
+      'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it ' +
+        '(error in table drift$folder): drop the trigger or view it names first; if a table constraint uses the ' +
+        'column, declare the field again, or rebuild the table'
     );
+  });
+
+  it('缺主键列：多半是改了名，不给会丢掉全部行标识的语句', async () => {
+    const check = assertEntityColumns([{ metadata: folder, missing: ['id'], extra: [] }], statements);
+    await expect(check).rejects.toThrow('set columnName back to the existing column, or declare a new entity');
+    await expect(check).rejects.not.toThrow('ADD id');
+    await expect(check).rejects.toMatchObject({
+      drifts: [{ missing: [{ column: 'id', reason: 'primary-key', statements: [] }] }]
+    });
+  });
+
+  it('同一张表又缺列又多列：提醒可能是改名', async () => {
+    const hint = 'if a field was renamed, use ALTER TABLE … RENAME COLUMN "old" TO "new" instead';
+    await expect(
+      assertEntityColumns([{ metadata: folder, missing: ['label'], extra: ['name'] }], statements)
+    ).rejects.toThrow(hint);
+    await expect(
+      assertEntityColumns([{ metadata: folder, missing: [], extra: ['name'] }], statements)
+    ).rejects.not.toThrow(hint);
   });
 
   it('一次列出全部实体与列，带上可以放进迁移的语句', async () => {
@@ -191,7 +215,9 @@ describe('哪些列能自动补（US-045）', () => {
     ['可空又唯一', { ...text, nullable: true, unique: true }],
     ['可空的加密字段', { ...text, nullable: true, encrypted: true }],
     ['可空的加密字段，有默认值：不写进建表语句', { ...text, nullable: true, encrypted: true, default: 'x' }],
-    ['可空的二进制字段', { type: PropertyType.binary, nullable: true }]
+    ['可空的二进制字段', { type: PropertyType.binary, nullable: true }],
+    ['可空，默认值是当前时间', { type: PropertyType.date, nullable: true, default: 'CURRENT_TIMESTAMP' }],
+    ['可空又唯一，默认值是当前时间', { type: PropertyType.date, nullable: true, unique: true, default: 'now()' }]
   ])('能补：%s', (_, declaration) => {
     expect(property(declaration)).toBeUndefined();
   });
@@ -205,8 +231,7 @@ describe('哪些列能自动补（US-045）', () => {
       'function-default',
       { type: PropertyType.binary, default: new Uint8Array([1]) }
     ],
-    ['默认值是当前时间', 'current-time-default', { type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }],
-    ['可空，默认值是当前时间', 'current-time-default', { type: PropertyType.date, nullable: true, default: 'now()' }],
+    ['非空，默认值是当前时间', 'current-time-default', { type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }],
     ['非空的加密字段，有默认值', 'encrypted-required', { ...text, encrypted: true, default: 'x' }],
     ['唯一，又有默认值', 'unique-default', { ...text, nullable: true, unique: true, default: 'x' }]
   ])('不能补：%s', (_, reason, declaration) => {
@@ -301,22 +326,31 @@ describe('哪些列能自动补（US-045）', () => {
 describe('迁移里写明的列（US-045）', () => {
   const level = { name: 'level', type: PropertyType.enum, enum: ['low', 'high'] } as const;
 
-  it('按写明的定义补成可空列，不看实体有没有声明它', () => {
-    expect(migrationColumnProperty(note, level, () => [])).toEqual({ ...level, columnName: 'level', nullable: true });
+  it('按写明的定义补成可空列', () => {
+    expect(migrationColumnProperty(level)).toEqual({ ...level, columnName: 'level', nullable: true });
+  });
+});
+
+describe('默认值是当前时刻（US-045）', () => {
+  it('只认 CURRENT_TIMESTAMP 与 now() 两种写法', () => {
+    expect(['CURRENT_TIMESTAMP', 'now()'].every(isCurrentTimestampDefault)).toBe(true);
+    expect(['NOW()', 'now', new Date(), undefined].some(isCurrentTimestampDefault)).toBe(false);
   });
 
-  it('实体的外键列补不了：报错里带上要执行的语句', () => {
-    const folderId = { name: 'folder_id', type: PropertyType.uuid } as const;
-    expect(() => migrationColumnProperty(note, folderId, () => ['ADD folder_id', 'INDEX folder_id'])).toThrow(
-      'drift/DriftNote.folder_id，改用 executor.query 依次执行：\nADD folder_id\nINDEX folder_id'
-    );
-  });
+  it('重放一条没给值的新增记录：可空的留空，必填的取写入时刻，其余照补默认值', () => {
+    const now = new Date();
+    const valueOf = (declaration: object) =>
+      replayedMissingValue({ name: 'added', columnName: 'added', ...declaration } as never, now);
+    const date = { type: PropertyType.date, default: 'CURRENT_TIMESTAMP' };
 
-  it('迁移补上的列：之前缺、现在有的；那时表还没建的不算', () => {
-    const state = (...missing: string[]) => ({ metadata: note, missing, extra: [] });
-    expect(migratedColumns(state('due_at', 'folder_id'), state('folder_id'))).toEqual(['due_at']);
-    expect(migratedColumns(state(), state())).toEqual([]);
-    expect(migratedColumns(undefined, state())).toEqual([]);
+    // 写明是空：库里的列可能带着这个默认值，不写就会得到现在的时刻
+    expect(valueOf({ ...date, nullable: true })).toBeNull();
+    expect(valueOf({ ...date, nullable: true, encrypted: true })).toBeUndefined();
+    expect(valueOf(date)).toBe(now);
+    expect(valueOf({ type: PropertyType.string, nullable: true, default: () => 'x' })).toBeUndefined();
+    expect(valueOf({ type: PropertyType.string, default: () => 'x' })).toBe('x');
+    expect(valueOf({ type: PropertyType.string, nullable: true, default: 'x' })).toBe('x');
+    expect(valueOf({ type: PropertyType.string, nullable: true })).toBeUndefined();
   });
 });
 

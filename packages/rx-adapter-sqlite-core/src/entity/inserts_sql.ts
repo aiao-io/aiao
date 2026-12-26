@@ -1,4 +1,11 @@
-import type { EntityMetadata, EntityType, IEntity, IQueryContext, WorktreeTableSet } from '@aiao/rx';
+import {
+  isCurrentTimestampDefault,
+  type EntityMetadata,
+  type EntityType,
+  type IEntity,
+  type IQueryContext,
+  type WorktreeTableSet
+} from '@aiao/rx';
 import type { SQLiteCompatibleType } from '../sqlite-core.interface.js';
 import {
   EncryptionContext,
@@ -72,7 +79,7 @@ export const generate_entity_inserts_sql = async <T extends EntityType>(
       if (columns[property.columnName] === undefined) {
         const resolvedDefault = typeof property.default === 'function' ? property.default() : property.default;
         // 'CURRENT_TIMESTAMP' 是数据库端默认值的哨兵值，批量 insert 绕过了 DB DEFAULT，需在此转成真实时间戳
-        columns[property.columnName] = resolvedDefault === 'CURRENT_TIMESTAMP' ? now : resolvedDefault;
+        columns[property.columnName] = isCurrentTimestampDefault(resolvedDefault) ? now : resolvedDefault;
       }
     }
     if (createdByColumn !== undefined) columns[createdByColumn] = userId;

@@ -12,6 +12,7 @@ import {
   getEntityColumnName,
   isAdvancedIndex,
   isConditionalUniqueIndex,
+  isCurrentTimestampDefault,
   plainIndexesUsing,
   PropertyType,
   RelationKind,
@@ -66,7 +67,7 @@ const property_default_sql = (property: EntityPropertyMetadata): string => {
     property.type === PropertyType.binary
   )
     return '';
-  if (property.default === 'CURRENT_TIMESTAMP') return ` DEFAULT(${SQLITE_NOW_ISO_SQL})`;
+  if (isCurrentTimestampDefault(property.default)) return ` DEFAULT(${SQLITE_NOW_ISO_SQL})`;
   const defaultValue = transformValueJsToSqlite(property.default, property);
   // 数字类型（INTEGER/REAL）不加引号
   const numeric =
@@ -261,6 +262,9 @@ const entity_index_sql = (
  * @param columnName - 声明里的列名；必须是能自动补的（核心的 `columnDriftReason` 说了算）
  * @param tableSet - 补在哪一套业务表上
  * @returns 一条语句，带分号；索引另见 {@link new_column_index_sql}
+ *
+ * @remarks
+ * 默认值是当前时刻的列补成没有默认值：SQLite 加列时不收这种表达式。新增时由写入侧补上（见 `insert_sql`）。
  */
 export const add_column_sql = (
   adapter: AiaoRxAdapterSqliteBase,
@@ -271,8 +275,58 @@ export const add_column_sql = (
   const alter = `ALTER TABLE ${quote_sql_identifier(get_table_name_by_metadata(metadata, tableSet))} ADD COLUMN`;
   const declaration = column_declaration(metadata, columnName);
   if ('kind' in declaration) return `${alter} ${relation_column_sql(adapter, metadata, declaration, tableSet)};`;
+  if (isCurrentTimestampDefault(declaration.default)) {
+    return `${add_nullable_property_sql(metadata, declaration, tableSet)};`;
+  }
   const check = property_check_sql(declaration);
   return `${alter} ${property_column_sql(declaration)}${check ? ` ${check}` : ''};`;
+};
+
+/** 实体声明的一个唯一索引或普通索引，以及怎么建它。 */
+export interface DeclaredIndex {
+  /** 物理名，不带引号 */
+  readonly name: string;
+  /** 用到的物理列名，按声明的先后 */
+  readonly columns: readonly string[];
+  readonly unique: boolean;
+  /** 索引里是归一化之后的表达式，不是列本身：外键引用不了它 */
+  readonly normalized: boolean;
+  /** 单列唯一索引：字段、关系自己的 `unique`，或一对一关系 */
+  readonly ofColumn: boolean;
+  /** 带分号 */
+  readonly create: string;
+}
+
+/**
+ * 实体声明的单列唯一索引与普通索引（含组合索引），给已有的表补建用。
+ *
+ * @param metadata - 实体元数据
+ * @param tableSet - 建在哪一套业务表上
+ *
+ * @remarks
+ * 条件唯一索引与高级索引不在内：它们是存储约束，已有的表上只查漂移，由迁移处理（US-030）。
+ */
+export const declared_indexes = (metadata: EntityMetadata, tableSet: WorktreeTableSet): DeclaredIndex[] => {
+  const declarations = [...metadata.propertyMap.values(), ...foreign_key_relations(metadata)];
+  const columns = declarations.map(({ columnName }) => columnName);
+  return [
+    ...declarations.flatMap(declaration => {
+      const create = column_unique_index_sql(metadata, declaration, tableSet);
+      if (!create) return [];
+      const name = getTableColumnIndexName(metadata, declaration, tableSet);
+      return [{ name, columns: [declaration.columnName], unique: true, normalized: false, ofColumn: true, create }];
+    }),
+    ...plainIndexesUsing(metadata, columns).map(index => ({
+      name: get_entity_index_name(metadata, index.name, tableSet),
+      columns: (index.properties?.length ? index.properties : [index.name]).map(
+        field => getEntityColumnName(metadata, field) ?? field
+      ),
+      unique: index.unique === true,
+      normalized: index.normalized === true,
+      ofColumn: false,
+      create: entity_index_sql(metadata, index, tableSet)
+    }))
+  ];
 };
 
 /**
@@ -293,22 +347,22 @@ export const new_column_index_sql = (
   migrated: readonly string[],
   tableSet: WorktreeTableSet
 ): string[] => {
-  const unique_index_sql = (columns: readonly string[]): string[] =>
-    columns
-      .map(column => column_unique_index_sql(metadata, column_declaration(metadata, column), tableSet))
-      .filter(sql => sql !== undefined);
-  const drop_index_sql = (name: string): string => `DROP INDEX IF EXISTS ${quote_sql_identifier(name)};`;
-  return [
-    ...migrated.map(column =>
-      drop_index_sql(getTableColumnIndexName(metadata, column_declaration(metadata, column), tableSet))
-    ),
-    ...unique_index_sql([...added, ...migrated]),
-    ...plainIndexesUsing(metadata, [...added, ...migrated]).flatMap(index => [
-      drop_index_sql(get_entity_index_name(metadata, index.name, tableSet)),
-      entity_index_sql(metadata, index, tableSet)
-    ])
-  ];
+  const uses = ({ columns }: DeclaredIndex, candidates: readonly string[]): boolean =>
+    columns.some(column => candidates.includes(column));
+  return declared_indexes(metadata, tableSet)
+    .filter(index => uses(index, [...added, ...migrated]))
+    .flatMap(index => (index.ofColumn && uses(index, added) ? [index.create] : replace_index_sql(index)));
 };
+
+/**
+ * 先删掉同名的索引，再按声明建；两条语句，都带分号。
+ *
+ * @param index - 实体声明的索引
+ */
+export const replace_index_sql = ({ name, create }: DeclaredIndex): string[] => [
+  `DROP INDEX IF EXISTS ${quote_sql_identifier(name)};`,
+  create
+];
 
 /**
  * 创建表的列的 SQL（包含外键约束）

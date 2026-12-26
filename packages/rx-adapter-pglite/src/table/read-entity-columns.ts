@@ -14,7 +14,9 @@ const COLUMNS_SQL = `
       AS d("position" integer, "schema" name, "table" name, "column" name, "label" text)
   ), existing AS (
     SELECT t."position", a.attname,
-      a.attnotnull AND NOT a.atthasdef AND a.attidentity = '' AS "required"
+      a.attnotnull AND NOT a.atthasdef AND a.attidentity = '' AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_index AS x WHERE x.indrelid = c.oid AND x.indisprimary AND a.attnum = ANY (x.indkey)
+      ) AS "required"
     FROM (SELECT DISTINCT "position", "schema", "table" FROM declared) AS t
     JOIN pg_catalog.pg_namespace AS n ON n.nspname = t."schema"
     JOIN pg_catalog.pg_class AS c ON c.relnamespace = n.oid AND c.relname = t."table" AND c.relkind IN ('r', 'p')
@@ -30,7 +32,7 @@ interface ColumnRow {
   readonly position: number;
   readonly declared: string | null;
   readonly existing: string | null;
-  /** 非空又没有默认值：没列出它的新增一律失败 */
+  /** 非空又没有默认值：没列出它的新增一律失败。主键不算：它改了名时报缺主键列，不能让人把旧的删掉 */
   readonly required: boolean;
 }
 

@@ -723,6 +723,8 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 
 Signature: `exportCommits(options?: CommitExportOptions): Promise<CommitExportPage>`. It selects the commits reachable from HEAD of the current branch along all parent chains, minus those reachable from `afterCommitId` (git's `after..HEAD`). Merged side branches are included. Without `afterCommitId` it returns the whole reachable history (for the first upload, root node included). `afterCommitId` does not have to be on the current branch, but it must be a commit in this database, otherwise the call throws: exporting from the start would upload the whole history again.
 
+Values that an application migration writes belong to no commit and are not exported. To backfill a new field during an upgrade, wait for `connect()` to finish, write the values, then commit; see [Backfilling a new column after connecting](../../migration/schema.md#backfilling-a-new-column-after-connecting).
+
 `CommitExportPage` carries `branchId`, `headCommitId`, `headRevision` and `commits`: **parents before children** (the reverse of `listCommits()`). The last one is HEAD, and the page can be used unchanged as an import batch on another device. The corruption guard runs first, so a history that fails the check is never sent out. `commits$` only tells which commit was just made, and `commitChanges()` returns decoded details (`bigint` does not survive JSON, and the fingerprint cannot be computed from them), so use this method for uploads.
 
 ### The exchange record `CommitExchangeRecord`

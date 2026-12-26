@@ -15,6 +15,7 @@ import {
   getEntityColumnName,
   isAdvancedIndex,
   isConditionalUniqueIndex,
+  isCurrentTimestampDefault,
   plainIndexesUsing,
   PropertyType,
   RelationKind,
@@ -23,7 +24,6 @@ import {
 } from '@aiao/rx';
 import { isFunction, isString } from '@aiao/utils';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
-import { isCurrentTimestampDefault } from '../entity/encrypted-defaults.js';
 import {
   AiaoRxAdapterPGliteError,
   aiaoRxColumnTypeToPGliteType,
@@ -35,6 +35,7 @@ import {
   transformValueJsToPGlite
 } from '../pglite.utils.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
+import type { PGliteRowReader } from '../version/read_current_branch_id.js';
 
 const getPropertyDefaultSql = (property: EntityPropertyMetadata): string | undefined => {
   const defaultValue = property.default;
@@ -250,6 +251,10 @@ interface RelationSql {
   /** 加成可空列，没有默认值 */
   readonly nullableColumn: string;
   readonly constraint: string;
+  /** 约束名，不带引号 */
+  readonly constraintName: string;
+  /** 引用的表（已加引号）与主键列 */
+  readonly target: { readonly table: string; readonly column: string };
   readonly uniqueIndex?: string;
 }
 
@@ -312,6 +317,8 @@ const getRelationSql = (
       `ALTER TABLE ${tableName} ADD CONSTRAINT "${fkName}" FOREIGN KEY ("${columnName}")` +
       ` REFERENCES ${mappedTableName}("${primaryProperty.columnName}")${getRelationOnDeleteSql(relation)}` +
       ` DEFERRABLE INITIALLY DEFERRED;`,
+    constraintName: fkName,
+    target: { table: mappedTableName, column: primaryProperty.columnName },
     ...(unique && {
       uniqueIndex: `CREATE UNIQUE INDEX "${getTableColumnIndexName(metadata, relation)}" ON ${tableName}("${columnName}"${opclass});`
     })
@@ -356,13 +363,38 @@ export const addNullablePropertySql = (
 };
 
 /**
- * 把一列补成可空列的语句：没有默认值，取值检查、外键约束与唯一索引和新建的表一样。
+ * 给默认值是当前时刻的列设上库里的默认值：旧行不变，以后新增时由库补上。
+ *
+ * @param metadata - 实体元数据
+ * @param columnNames - 刚补上的物理列名；默认值不是当前时刻的不出语句
+ * @param tableSet - 哪一套业务表
+ * @returns 每列一条，带分号
+ */
+export const currentTimestampDefaultStatements = (
+  metadata: EntityMetadata,
+  columnNames: readonly string[],
+  tableSet: WorktreeTableSet
+): string[] =>
+  Array.from(metadata.propertyMap.values())
+    .filter(({ columnName, encrypted }) => encrypted !== true && columnNames.includes(columnName))
+    .filter(property => isCurrentTimestampDefault(property.default))
+    .map(
+      property =>
+        `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} ` +
+        `ALTER COLUMN ${quoteIdentifier(property.columnName)} SET${getPropertyDefaultSql(property)};`
+    );
+
+/**
+ * 把一列补成可空列的语句：没有常量默认值，取值检查、外键约束与唯一索引和新建的表一样。
  *
  * @param adapter - 适配器实例
  * @param metadata - 实体元数据
  * @param columnName - 声明里的列名
  * @param tableSet - 补在哪一套业务表上
  * @returns 按顺序执行的语句，不带分号；给应用写进迁移
+ *
+ * @remarks
+ * 默认值是当前时刻的，加完列再设默认值：写在 `ADD COLUMN` 里会把升级的时刻填给旧行。
  */
 export const addNullableColumnStatements = (
   adapter: AiaoRxAdapterPGlite,
@@ -381,7 +413,55 @@ export const addNullableColumnStatements = (
   }
   return statementsOf(
     addNullablePropertySql(metadata, declaration, tableSet),
+    ...currentTimestampDefaultStatements(metadata, [columnName], tableSet),
     getPropertyUniqueIndexSql(metadata, declaration, tableName)
+  );
+};
+
+/**
+ * 给已有的外键列建外键约束；同名的先删掉，迁移可能手写过一条。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param columnNames - 物理列名；不是外键的不出语句
+ * @param tableSet - 哪一套业务表
+ * @returns 每条语句带分号
+ */
+export const foreignKeyConstraintStatements = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  columnNames: readonly string[],
+  tableSet: WorktreeTableSet
+): string[] =>
+  getForeignKeyRelations(metadata)
+    .filter(({ columnName }) => columnNames.includes(columnName))
+    .map(relation => getRelationSql(adapter, metadata, relation, tableSet))
+    .flatMap(({ constraint, constraintName }) => [
+      `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} DROP CONSTRAINT IF EXISTS "${constraintName}";`,
+      constraint
+    ]);
+
+/**
+ * 外键列里引用不到对端的行数，每列一条查询，结果列是 `rows`。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param columnName - 外键的物理列名
+ * @param tableSet - 哪一套业务表
+ */
+export const danglingReferencesSql = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  columnName: string,
+  tableSet: WorktreeTableSet
+): string => {
+  const relation = getForeignKeyRelations(metadata).find(candidate => candidate.columnName === columnName);
+  if (!relation) throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 没有声明外键列 ${columnName}`);
+  const { target } = getRelationSql(adapter, metadata, relation, tableSet);
+  const column = `c.${quoteIdentifier(columnName)}`;
+  return (
+    `SELECT count(*)::int AS "rows" FROM ${getTableNameByMetadata(metadata, tableSet)} AS c WHERE ${column} IS NOT NULL ` +
+    `AND NOT EXISTS (SELECT 1 FROM ${target.table} AS p WHERE p.${quoteIdentifier(target.column)} = ${column})`
   );
 };
 
@@ -419,6 +499,11 @@ export const addColumnStatements = (
       foreignKeys.push(constraint);
       continue;
     }
+    if (isCurrentTimestampDefault(declaration.default)) {
+      columns.push(`${addNullablePropertySql(metadata, declaration, tableSet)};`);
+      columns.push(...currentTimestampDefaultStatements(metadata, [columnName], tableSet));
+      continue;
+    }
     const check = getPropertyCheckSql(declaration);
     columns.push(
       `ALTER TABLE ${tableName} ADD COLUMN ${getPropertyColumnSql(declaration)}${check ? ` ${check}` : ''};`
@@ -427,13 +512,132 @@ export const addColumnStatements = (
   return { columns, foreignKeys };
 };
 
+/** 实体声明的一个唯一索引或普通索引，以及怎么建它。 */
+export interface DeclaredIndex {
+  /** 索引名，不带引号；超过 63 字节时 PostgreSQL 会截短 */
+  readonly name: string;
+  /** 用到的物理列名，按声明的先后 */
+  readonly columns: readonly string[];
+  readonly unique: boolean;
+  /** 索引里是归一化之后的表达式，不是列本身：外键引用不了它 */
+  readonly normalized: boolean;
+  /** 单列唯一索引：字段、关系自己的 `unique`，或一对一关系 */
+  readonly ofColumn: boolean;
+  /** 删掉同名的索引，带分号 */
+  readonly drop: string;
+  /** 带分号 */
+  readonly create: string;
+}
+
+/**
+ * 实体声明的单列唯一索引与普通索引（含组合索引），给已有的表补建用。
+ *
+ * @param adapter - 适配器实例
+ * @param metadata - 实体元数据
+ * @param tableSet - 建在哪一套业务表上
+ *
+ * @remarks
+ * 条件唯一索引与高级索引不在内：它们是存储约束，已有的表上只查漂移，由迁移处理（US-030）。
+ */
+export const declaredIndexes = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  tableSet: WorktreeTableSet
+): DeclaredIndex[] => {
+  const tableName = getTableNameByMetadata(metadata, tableSet);
+  const schema = quoteIdentifier(getSchemaName(metadata, tableSet));
+  const dropSql = (name: string): string => `DROP INDEX IF EXISTS ${schema}.${quoteIdentifier(name)};`;
+  const declarations = [...metadata.propertyMap.values(), ...getForeignKeyRelations(metadata)];
+  const ofColumn = declarations.flatMap((declaration): DeclaredIndex[] => {
+    const create =
+      'kind' in declaration ?
+        getRelationSql(adapter, metadata, declaration, tableSet).uniqueIndex
+      : getPropertyUniqueIndexSql(metadata, declaration, tableName);
+    if (!create) return [];
+    const name = getTableColumnIndexName(metadata, declaration);
+    const columns = [declaration.columnName];
+    return [{ name, columns, unique: true, normalized: false, ofColumn: true, drop: dropSql(name), create }];
+  });
+  const plain = plainIndexesUsing(
+    metadata,
+    declarations.map(({ columnName }) => columnName)
+  );
+  return [
+    ...ofColumn,
+    ...plain.map(index => ({
+      name: entityIndexName(metadata, index),
+      columns: (index.properties?.length ? index.properties : [index.name]).map(
+        field => getEntityColumnName(metadata, field) ?? field
+      ),
+      unique: index.unique === true,
+      normalized: index.normalized === true,
+      ofColumn: false,
+      drop: dropSql(entityIndexName(metadata, index)),
+      create: getEntityIndexSql(metadata, index, tableName, false)
+    }))
+  ];
+};
+
+/** 库里的索引与声明一不一样：都是表自己的列、没有谓词，列的先后与唯一性相同。列名按 `name` 类型比，超长的按同一条规则截短。 */
+const UP_TO_DATE_INDEXES_SQL = `
+  SELECT w."position"
+  FROM jsonb_to_recordset($3::jsonb) AS w("position" integer, "name" name, "unique" boolean, "columns" jsonb)
+  JOIN pg_catalog.pg_namespace AS n ON n.nspname = $1::text::name
+  JOIN pg_catalog.pg_class AS t ON t.relnamespace = n.oid AND t.relname = $2::text::name
+  JOIN pg_catalog.pg_class AS i ON i.relnamespace = n.oid AND i.relname = w."name"
+  JOIN pg_catalog.pg_index AS x ON x.indexrelid = i.oid AND x.indrelid = t.oid
+  WHERE x.indisvalid AND x.indexprs IS NULL AND x.indpred IS NULL AND x.indisunique = w."unique"
+    AND ARRAY(
+      SELECT a.attname FROM unnest(x.indkey::int2[]) WITH ORDINALITY AS k("attnum", "position")
+      JOIN pg_catalog.pg_attribute AS a ON a.attrelid = t.oid AND a.attnum = k."attnum" ORDER BY k."position"
+    ) = ARRAY(
+      SELECT c."name"::name FROM jsonb_array_elements_text(w."columns") WITH ORDINALITY AS c("name", "position")
+      ORDER BY c."position"
+    )
+`;
+
+/**
+ * 让库里的索引与声明一致：已经一样的不动，其余先删掉同名的再建。
+ *
+ * @param reader - 当前事务的连接
+ * @param metadata - 索引所在的实体
+ * @param indexes - 实体声明的索引
+ * @param tableSet - 哪一套业务表
+ * @returns 每条语句带分号
+ *
+ * @remarks
+ * 一样的不能照样删了重建：有别的表的外键引用着它时，PostgreSQL 不让删。迁移给列改名就是这种情况，索引跟着列走。
+ * 归一化的索引里是表达式，目录里读不出它用了哪些列，总是重建；外键引用不了它，删得掉。
+ */
+export const reconcileIndexStatements = async (
+  reader: PGliteRowReader,
+  metadata: EntityMetadata,
+  indexes: readonly DeclaredIndex[],
+  tableSet: WorktreeTableSet
+): Promise<string[]> => {
+  const wanted = indexes.flatMap(({ name, unique, normalized, columns }, position) =>
+    normalized ? [] : [{ position, name, unique, columns }]
+  );
+  const { rows } =
+    wanted.length === 0 ?
+      { rows: [] }
+    : await reader.query<{ position: number }>(UP_TO_DATE_INDEXES_SQL, [
+        getSchemaName(metadata, tableSet),
+        metadata.tableName,
+        JSON.stringify(wanted)
+      ]);
+  const upToDate = new Set(rows.map(({ position }) => position));
+  return indexes.filter((_, position) => !upToDate.has(position)).flatMap(({ drop, create }) => [drop, create]);
+};
+
 /**
  * 有了新列之后要建的索引：新列自己的唯一索引，以及用到新列的普通索引。
  *
  * @param adapter - 适配器实例
+ * @param reader - 当前事务的连接
  * @param metadata - 实体元数据
- * @param added - 平台刚补上的列
- * @param migrated - 应用迁移这一次补上的列；迁移可能照报错给的语句建过它的唯一索引，先删再建
+ * @param added - 平台要补上的列
+ * @param migrated - 应用迁移这一次补上的列；迁移可能照报错给的语句建过它的唯一索引
  * @param tableSet - 建在哪一套业务表上
  * @returns 每条语句带分号
  *
@@ -443,29 +647,26 @@ export const addColumnStatements = (
  * 普通索引同名的先删掉：库里那个可能是不含新列的旧定义。平台刚补上的列不会有自己的唯一索引，
  * 名字被占就是别的列在用（字段改过名），让它报错，不替应用删。
  */
-export const newColumnIndexStatements = (
+export const newColumnIndexStatements = async (
   adapter: AiaoRxAdapterPGlite,
+  reader: PGliteRowReader,
   metadata: EntityMetadata,
   added: readonly string[],
   migrated: readonly string[],
   tableSet: WorktreeTableSet
-): string[] => {
-  const tableName = getTableNameByMetadata(metadata, tableSet);
-  const schema = quoteIdentifier(getSchemaName(metadata, tableSet));
-  const dropIndex = (name: string): string => `DROP INDEX IF EXISTS ${schema}.${quoteIdentifier(name)};`;
-  const uniqueIndexes = [...added, ...migrated].map(columnName => {
-    const declaration = getColumnDeclaration(metadata, columnName);
-    return 'kind' in declaration ?
-        getRelationSql(adapter, metadata, declaration, tableSet).uniqueIndex
-      : getPropertyUniqueIndexSql(metadata, declaration, tableName);
-  });
+): Promise<string[]> => {
+  const uses = ({ columns }: DeclaredIndex, candidates: readonly string[]): boolean =>
+    columns.some(column => candidates.includes(column));
+  const indexes = declaredIndexes(adapter, metadata, tableSet).filter(index => uses(index, [...added, ...migrated]));
+  const isNew = (index: DeclaredIndex): boolean => index.ofColumn && uses(index, added);
   return [
-    ...migrated.map(column => dropIndex(getTableColumnIndexName(metadata, getColumnDeclaration(metadata, column)))),
-    ...uniqueIndexes.filter(sql => sql !== undefined),
-    ...plainIndexesUsing(metadata, [...added, ...migrated]).flatMap(index => [
-      dropIndex(entityIndexName(metadata, index)),
-      getEntityIndexSql(metadata, index, tableName, false)
-    ])
+    ...indexes.filter(isNew).map(({ create }) => create),
+    ...(await reconcileIndexStatements(
+      reader,
+      metadata,
+      indexes.filter(index => !isNew(index)),
+      tableSet
+    ))
   ];
 };
 

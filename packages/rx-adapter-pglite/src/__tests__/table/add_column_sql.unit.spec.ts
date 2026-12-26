@@ -17,6 +17,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../../AiaoRxAdapterPGlite.js';
 import { addColumnStatements, newColumnIndexStatements } from '../../table/create_table_sql.js';
+import type { PGliteRowReader } from '../../version/read_current_branch_id.js';
 
 @Entity({ name: 'AcParent', properties: [{ name: 'title', type: PropertyType.string }] })
 class AcParent extends EntityBase {}
@@ -59,7 +60,8 @@ const metadata = transitionMetadata({
     { name: 'secret', type: PropertyType.json, encrypted: true, nullable: true },
     { name: 'grade', type: PropertyType.enum, enum: ['a', 'b'], encrypted: true, nullable: true },
     { name: 'dueAt', columnName: 'due_at', type: PropertyType.date, nullable: true },
-    { name: 'slug', type: PropertyType.string, nullable: true, unique: true }
+    { name: 'slug', type: PropertyType.string, nullable: true, unique: true },
+    { name: 'seenAt', type: PropertyType.date, nullable: true, default: 'CURRENT_TIMESTAMP' }
   ],
   indexes: [
     { name: 'by_body', properties: ['body', 'slug'] },
@@ -68,8 +70,10 @@ const metadata = transitionMetadata({
 });
 
 const add = (...columns: string[]) => addColumnStatements(adapter, metadata, columns, WorktreeTableSet.MAIN);
+/** 库里没有一个索引与声明一致 */
+const noMatch = { query: async () => ({ rows: [], fields: [] }) } as unknown as PGliteRowReader;
 const indexes = (added: string[], migrated: string[] = []) =>
-  newColumnIndexStatements(adapter, metadata, added, migrated, WorktreeTableSet.MAIN);
+  newColumnIndexStatements(adapter, noMatch, metadata, added, migrated, WorktreeTableSet.MAIN);
 const ALTER = 'ALTER TABLE "test"."ac_types" ADD COLUMN';
 
 describe('addColumnStatements', () => {
@@ -95,12 +99,20 @@ describe('addColumnStatements', () => {
     expect(column).not.toMatch(/CHECK|DEFAULT/);
   });
 
+  it('默认值是当前时刻：先补成空，再设默认值，不把升级的时刻填给旧行', () => {
+    expect(add('seenAt').columns).toEqual([
+      expect.stringMatching(/ADD COLUMN "seenAt" [\w() ]+;$/),
+      'ALTER TABLE "test"."ac_types" ALTER COLUMN "seenAt" SET DEFAULT now();'
+    ]);
+    expect(add('seenAt').columns[0]).not.toContain('DEFAULT');
+  });
+
   it('按物理列名找字段', () => {
     expect(add('due_at').columns[0]).toContain(`${ALTER} "due_at" `);
     expect(() => add('dueAt')).toThrow('没有声明列 dueAt');
   });
 
-  it('可空关系：外键约束、列与一对一的唯一索引分开', () => {
+  it('可空关系：外键约束、列与一对一的唯一索引分开', async () => {
     const { columns, foreignKeys } = addColumnStatements(
       adapter,
       getEntityMetadata(AcChild),
@@ -117,29 +129,36 @@ describe('addColumnStatements', () => {
       expect.stringMatching(/FOREIGN KEY \("cardId"\) REFERENCES "public"\."AcParent"/)
     ]);
     expect(
-      newColumnIndexStatements(adapter, getEntityMetadata(AcChild), ['cardId'], [], WorktreeTableSet.MAIN)
+      await newColumnIndexStatements(
+        adapter,
+        noMatch,
+        getEntityMetadata(AcChild),
+        ['cardId'],
+        [],
+        WorktreeTableSet.MAIN
+      )
     ).toEqual([expect.stringMatching(/^CREATE UNIQUE INDEX .*\("cardId"\);$/)]);
   });
 });
 
 describe('newColumnIndexStatements', () => {
-  it('唯一字段建唯一索引；用到新列的普通索引先删同名的旧索引再建', () => {
-    expect(indexes(['slug'])).toEqual([
+  it('唯一字段建唯一索引；用到新列的普通索引先删同名的旧索引再建', async () => {
+    expect(await indexes(['slug'])).toEqual([
       'CREATE UNIQUE INDEX "idx_test_ac_types_slug" on "test"."ac_types" ("slug" bpchar_ops);',
       'DROP INDEX IF EXISTS "test"."idx_ac_types_by_body";',
       'CREATE INDEX "idx_ac_types_by_body" ON "test"."ac_types"("body", "slug");'
     ]);
   });
 
-  it('索引写的是属性名，按物理列名也找得到', () => {
-    expect(indexes(['due_at'])).toEqual([
+  it('索引写的是属性名，按物理列名也找得到', async () => {
+    expect(await indexes(['due_at'])).toEqual([
       'DROP INDEX IF EXISTS "test"."idx_ac_types_by_due";',
       'CREATE UNIQUE INDEX "idx_ac_types_by_due" ON "test"."ac_types"("due_at");'
     ]);
   });
 
-  it('迁移补上的列：迁移可能自己建过唯一索引，先删再建', () => {
-    expect(indexes([], ['slug']).slice(0, 2)).toEqual([
+  it('迁移补上的列：迁移可能自己建过唯一索引，先删再建', async () => {
+    expect((await indexes([], ['slug'])).slice(0, 2)).toEqual([
       'DROP INDEX IF EXISTS "test"."idx_test_ac_types_slug";',
       'CREATE UNIQUE INDEX "idx_test_ac_types_slug" on "test"."ac_types" ("slug" bpchar_ops);'
     ]);

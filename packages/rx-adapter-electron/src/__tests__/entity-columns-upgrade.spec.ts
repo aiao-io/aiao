@@ -78,6 +78,29 @@ class NoteWithIndexes extends EntityBase {}
 @Entity({ ...NOTE, properties: [TITLE, { name: 'done', type: PropertyType.boolean }] })
 class NoteWithBoolean extends EntityBase {}
 
+const PAIR = { name: 'pair' as const, unique: true };
+
+@Entity({
+  ...NOTE,
+  properties: [TITLE, { name: 'legacy', type: PropertyType.string }],
+  indexes: [{ ...PAIR, properties: ['title', 'legacy'] }]
+})
+class NoteWithPair extends EntityBase {}
+
+/** 去掉了 `legacy`，同名的唯一索引还在，只剩 `title` */
+@Entity({ ...NOTE, properties: [TITLE], indexes: [{ ...PAIR, properties: ['title'] }] })
+class NoteWithNarrowPair extends EntityBase {}
+
+/** 主键的列名改了 */
+@Entity({
+  ...NOTE,
+  properties: [
+    { name: 'id', columnName: 'note_id', type: PropertyType.uuid, primary: true, default: () => crypto.randomUUID() },
+    TITLE
+  ]
+})
+class NoteWithRenamedId extends EntityBase {}
+
 /** 唯一性写在实体级索引上的新字段，旧行会补上同一个默认值 */
 @Entity({
   ...NOTE,
@@ -303,13 +326,60 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       const { drifts, message } = await driftOf(open(dbName, [NoteBefore]));
       const [{ extra }] = drifts;
       if (extra[0].statements.length === 0) {
-        expect(message).toContain('this database cannot drop it because a table constraint uses it');
+        expect(extra[0].blockedBy).toMatch(/done/);
+        expect(message).toContain(`this database cannot drop it (${extra[0].blockedBy})`);
+        expect(message).toContain('if a table constraint uses the column, declare the field again');
         const { entities, rows } = await open(dbName, [NoteWithBoolean]);
         expect(await rows(entities[0])).toMatchObject([{ title: '笔记', done: true }]);
         return;
       }
       const { entities, rows } = await open(dbName, [NoteBefore], migrateBy(drifts));
       expect(await rows(entities[0])).toMatchObject([{ title: '笔记' }]);
+    });
+
+    it('AC#3 删掉的列在一个仍声明着的同名唯一索引里：照抄语句之后，唯一性还在', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteWithPair]);
+      await save(before.entities[0], { title: '笔记', legacy: 'a' });
+      await closeAll();
+
+      const { drifts } = await driftOf(open(dbName, [NoteWithNarrowPair]));
+      const { entities } = await open(dbName, [NoteWithNarrowPair], migrateBy(drifts));
+
+      await save(entities[0], { title: '另一条' });
+      await expect(save(entities[0], { title: '笔记' })).rejects.toThrow();
+    });
+
+    it.runIf(local === REOPENABLE_LOCALS.SQLite)('应用自己的触发器用着要删的列：报错说出是哪个触发器', async () => {
+      const dbName = `entity-columns-${crypto.randomUUID()}`;
+      const before = await open(dbName, [NoteWithPair]);
+      await before.adapter.transaction(
+        executor =>
+          executor.query(
+            `CREATE TRIGGER app_audit AFTER UPDATE ON ${executor.tableRef(before.entities[0])}
+             WHEN NEW."legacy" = '' BEGIN SELECT 1; END`
+          ),
+        false
+      );
+      await closeAll();
+
+      const { drifts, message } = await driftOf(open(dbName, [NoteBefore]));
+
+      expect(drifts[0].extra).toMatchObject([{ column: 'legacy', statements: [] }]);
+      expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
+      expect(message).toContain('drop the trigger or view it names first');
+    });
+
+    it('主键的列名改了：不给补空列、删旧主键的语句，改回列名就能打开', async () => {
+      const dbName = await previousVersion();
+
+      const { drifts, message } = await driftOf(open(dbName, [NoteWithRenamedId, FolderBefore]));
+
+      expect(drifts).toMatchObject([
+        { entity: 'Note', missing: [{ column: 'note_id', reason: 'primary-key', statements: [] }], extra: [] }
+      ]);
+      expect(message).toContain('set columnName back to the existing column');
+      await expectUntouched(dbName);
     });
 
     it.each([1, 2])('实体级唯一索引加上有默认值的新字段：%i 行旧数据都点名，不看行数', async count => {

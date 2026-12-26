@@ -257,14 +257,17 @@ const rebuildWorktreeTableSetTriggers = async (
       );
     });
     const tableSet = WorktreeTableSet.of(suffix, members);
-    for (const EntityType of members) {
-      const metadata = getEntityMetadata(EntityType);
+    const metadatas = members.map(EntityType => getEntityMetadata(EntityType));
+    // 这套表还是旧结构：新版本才声明的列不写进触发器
+    const tables = await readEntityColumns(tx, tableSet, metadatas);
+    for (const [index, metadata] of metadatas.entries()) {
       for (const statement of remove_trigger_sql(metadata, tableSet).split('---STATEMENT_SEPARATOR---')) {
         await tx.query(statement.trim());
       }
       const triggerSql = generate_trigger_sql(metadata, {
         branchId,
         tableSet,
+        missingColumns: tables[index]?.missing,
         resolveEntityMetadata: host.encryptionContext.resolveEntityMetadata
       });
       for (const statement of triggerSql.split('---STATEMENT_SEPARATOR---')) {

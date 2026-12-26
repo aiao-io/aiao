@@ -717,6 +717,8 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 
 签名：`exportCommits(options?: CommitExportOptions): Promise<CommitExportPage>`。选的是当前分支 HEAD 沿全部父链可达、`afterCommitId` 自己不可达的提交（git 的 `after..HEAD`），合并进来的侧枝也在里面；不给 `afterCommitId` 就是整条可达历史（第一次上传时用，含根节点）。`afterCommitId` 不要求在当前分支上，但必须是本库里有的提交，否则抛错——从头导出会把整条历史重新传一遍。
 
+应用迁移里写下的值不属于任何提交，不会随提交导出。升级时要给新字段回填的，等 `connect()` 完成后再写，然后提交，见[连接之后给新列回填](../../migration/schema.md#连接之后给新列回填)。
+
 `CommitExportPage` 带 `branchId`、`headCommitId`、`headRevision` 与 `commits`：**父先于子**（就是 `listCommits()` 的倒序），最后一个是 HEAD，可以原样作为另一台设备的导入批次。先跑损坏守卫：校验不过的历史不往外传。`commits$` 只说「刚才提交了哪个」，`commitChanges()` 交的是解码后的明细（`bigint` 过不了 JSON、指纹也复算不出来），要上传就用这里。
 
 ### 交换记录 `CommitExchangeRecord`

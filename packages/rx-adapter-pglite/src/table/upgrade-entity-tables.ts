@@ -1,12 +1,15 @@
 import {
   assertEntityColumns,
+  type DanglingReferences,
+  type EntityMetadata,
   type EntityTableColumns,
   type EntityType,
+  getEntityColumnName,
   getEntityStorageMetadata,
-  migratedColumns,
   type MigrationColumn,
   migrationColumnProperty,
   type MigrationExecutor,
+  MigrationSchemaLog,
   resolveSchemaEntities,
   type SchemaEntities,
   WorktreeTableSet
@@ -20,7 +23,12 @@ import {
   addColumnStatements,
   addNullableColumnStatements,
   addNullablePropertySql,
-  newColumnIndexStatements
+  currentTimestampDefaultStatements,
+  danglingReferencesSql,
+  declaredIndexes,
+  foreignKeyConstraintStatements,
+  newColumnIndexStatements,
+  reconcileIndexStatements
 } from './create_table_sql.js';
 import { create_tables_statements } from './create_tables_sql.js';
 import { hasTableColumn, readEntityColumns } from './read-entity-columns.js';
@@ -33,6 +41,23 @@ const CHECK_CONSTRAINTS_NOW = 'SET CONSTRAINTS ALL IMMEDIATE';
 
 /** 一个实体与它那张表的现状；表还没建时是 `undefined`。 */
 type TableState = readonly [EntityType, EntityTableColumns | undefined];
+
+/** 已有的表，以及应用迁移这一次给它补上的列。 */
+interface ExistingTable extends EntityTableColumns {
+  readonly EntityType: EntityType;
+  readonly migrated: readonly string[];
+}
+
+/** 一次升级里各步共用的东西。 */
+interface Upgrade {
+  readonly adapter: AiaoRxAdapterPGlite;
+  readonly executor: PGliteTransactionExecutor;
+  /** 全部业务实体 */
+  readonly registered: readonly EntityType[];
+  /** 迁移之前每张表的现状 */
+  readonly before: ReadonlyMap<EntityType, EntityTableColumns | undefined>;
+  readonly log: MigrationSchemaLog;
+}
 
 const readTableStates = async (
   adapter: AiaoRxAdapterPGlite,
@@ -47,6 +72,17 @@ const readTableStates = async (
 const missingTables = (states: readonly TableState[]): EntityType[] =>
   states.filter(([, columns]) => columns === undefined).map(([EntityType]) => EntityType);
 
+const existingTables = ({ before, log }: Upgrade, states: readonly TableState[]): ExistingTable[] =>
+  states.flatMap(([EntityType, columns]) =>
+    columns ?
+      [{ ...columns, EntityType, migrated: log.migratedColumns(EntityType, before.get(EntityType), columns) }]
+    : []
+  );
+
+const execute = async (executor: PGliteTransactionExecutor, statements: readonly string[]): Promise<void> => {
+  for (const statement of statements) await executor.queryRaw(statement);
+};
+
 /**
  * 在迁移途中改表结构：先把推迟的外键检查做完再改，改完还给迁移，后面的写入仍可以先写子行、再写父行。
  *
@@ -58,55 +94,121 @@ const alterDuringMigration = async (executor: PGliteTransactionExecutor, alter: 
   await executor.queryRaw('SET CONSTRAINTS ALL DEFERRED');
 };
 
+/**
+ * 补一列的语句：实体现在把它声明成外键的，按对端主键的类型补，约束与唯一索引等全部迁移跑完再建；其余照迁移里写明的
+ * 定义补。实体现在给它的默认值是当前时刻、类型又没变的，默认值一起设上，之后在迁移里新增的行才不会缺它。
+ */
+const migrationColumnStatements = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  column: MigrationColumn
+): string[] => {
+  if (metadata.foreignKeyColumnNames.includes(column.name)) {
+    return addNullableColumnStatements(adapter, metadata, column.name, tableSet).slice(0, 1);
+  }
+  const declared = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column.name);
+  return [
+    addNullablePropertySql(metadata, migrationColumnProperty(column), tableSet),
+    ...(declared?.type === column.type ? currentTimestampDefaultStatements(metadata, [column.name], tableSet) : [])
+  ];
+};
+
 /** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
 const addEntityColumn = async (
-  adapter: AiaoRxAdapterPGlite,
-  executor: PGliteTransactionExecutor,
+  { adapter, executor, log }: Upgrade,
   EntityType: EntityType,
   column: MigrationColumn
 ): Promise<boolean> => {
-  const metadata = getEntityStorageMetadata(adapter.rx, EntityType);
-  if ((await hasTableColumn(executor.adapter, tableSet, metadata, column.name)) !== false) return false;
-  const property = migrationColumnProperty(metadata, column, () =>
-    addNullableColumnStatements(adapter, metadata, column.name, tableSet)
-  );
+  const registered = log.registeredEntity(EntityType);
+  const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
+  const existed = await hasTableColumn(executor.adapter, tableSet, metadata, column.name);
+  if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name);
+  if (existed !== false) return false;
   await alterDuringMigration(executor, async () => {
-    await executor.queryRaw(addNullablePropertySql(metadata, property, tableSet));
-    await adapter.rebuildChangeTriggers([EntityType], executor);
+    if (!registered) {
+      await executor.queryRaw(addNullablePropertySql(metadata, migrationColumnProperty(column), tableSet));
+      return;
+    }
+    await execute(executor, migrationColumnStatements(adapter, metadata, column));
+    log.columnAdded(registered, column.name);
+    await adapter.rebuildChangeTriggers([registered], executor);
   });
   return true;
 };
 
+/**
+ * 新表的复合外键引用着的唯一索引，里面有迁移刚补上的列时先建好它。
+ *
+ * 迁移补列之后，索引本来等全部迁移跑完才建；可是对端没有这个索引，PostgreSQL 不让建外键。
+ */
+const referencedIndexStatements = async (upgrade: Upgrade, created: readonly EntityType[]): Promise<string[]> => {
+  const { adapter, executor, registered } = upgrade;
+  const references = created.flatMap(EntityType => getEntityStorageMetadata(adapter.rx, EntityType).foreignKeys ?? []);
+  if (references.length === 0) return [];
+  const statements: string[] = [];
+  for (const { metadata, migrated } of existingTables(upgrade, await readTableStates(adapter, executor, registered))) {
+    const keys = references
+      .filter(
+        ({ mappedNamespace, mappedEntity }) => mappedNamespace === metadata.namespace && mappedEntity === metadata.name
+      )
+      .map(({ mappedProperties }) => mappedProperties.map(field => getEntityColumnName(metadata, field)));
+    const indexes = declaredIndexes(adapter, metadata, tableSet)
+      .filter(({ unique, normalized }) => unique && !normalized)
+      .filter(({ columns }) => columns.some(column => migrated.includes(column)))
+      .filter(({ columns }) =>
+        keys.some(key => key.length === columns.length && columns.every(column => key.includes(column)))
+      );
+    statements.push(...(await reconcileIndexStatements(executor.adapter, metadata, indexes, tableSet)));
+  }
+  return statements;
+};
+
 /** 应用迁移里的 `ensureSchema`（契约见 `MigrationExecutor.ensureSchema`）：只建还没有的表，已有的表不比对。 */
-const ensureEntityTables = async (
-  adapter: AiaoRxAdapterPGlite,
-  executor: PGliteTransactionExecutor,
-  { requested, referenced }: SchemaEntities
-): Promise<void> => {
+const ensureEntityTables = async (upgrade: Upgrade, { requested, referenced }: SchemaEntities): Promise<void> => {
+  const { adapter, executor, log } = upgrade;
   const missing = missingTables(await readTableStates(adapter, executor, [...requested, ...referenced]));
   await alterDuringMigration(executor, async () => {
-    // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
-    const statements = missing.length > 0 ? await create_tables_statements(adapter, tableSet, missing) : [];
-    for (const statement of statements) await executor.queryRaw(statement);
+    if (missing.length > 0) {
+      await execute(executor, await referencedIndexStatements(upgrade, missing));
+      // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
+      await execute(executor, await create_tables_statements(adapter, tableSet, missing));
+      log.tablesCreated(missing);
+    }
     await adapter.rebuildChangeTriggers([...new Set([...requested, ...missing])], executor);
   });
 };
 
 /** 在普通事务的执行器上加上只有应用迁移能用的方法；返回的是同一个对象。 */
-const withSchemaChanges = (
-  adapter: AiaoRxAdapterPGlite,
-  executor: PGliteTransactionExecutor,
-  registered: readonly EntityType[]
-): MigrationExecutor => {
+const withSchemaChanges = (upgrade: Upgrade): MigrationExecutor => {
   const methods: Pick<MigrationExecutor, 'addColumn' | 'ensureSchema'> = {
-    addColumn: async (EntityType, column) => {
-      const [requested] = resolveSchemaEntities([EntityType], registered).requested;
-      return addEntityColumn(adapter, executor, requested, column);
-    },
+    addColumn: async (EntityType, column) => addEntityColumn(upgrade, EntityType, column),
     ensureSchema: async EntityTypes =>
-      ensureEntityTables(adapter, executor, resolveSchemaEntities(EntityTypes, registered))
+      ensureEntityTables(upgrade, resolveSchemaEntities(EntityTypes, upgrade.registered))
   };
-  return Object.assign(executor, methods);
+  return Object.assign(upgrade.executor, methods);
+};
+
+/** `addColumn` 补上的外键列：先查有没有引用不到对端的值，再建约束。手写语句补的外键列，约束由那些语句自己建。 */
+const addForeignKeyConstraints = async (
+  { adapter, executor, log }: Upgrade,
+  tables: readonly ExistingTable[]
+): Promise<void> => {
+  const dangling: DanglingReferences[] = [];
+  const statements: string[] = [];
+  for (const table of tables) {
+    const { metadata, EntityType } = table;
+    const columns = log
+      .addedColumns(EntityType, table)
+      .filter(column => metadata.foreignKeyColumnNames.includes(column));
+    for (const column of columns) {
+      const sql = danglingReferencesSql(adapter, metadata, column, tableSet);
+      const [{ rows }] = (await executor.queryRaw<{ rows: number }>(sql)).rows;
+      if (rows > 0) dangling.push({ metadata, column, rows });
+    }
+    statements.push(...foreignKeyConstraintStatements(adapter, metadata, columns, tableSet));
+  }
+  log.assertReferencesExist(dangling);
+  await execute(executor, statements);
 };
 
 /**
@@ -118,6 +220,7 @@ const withSchemaChanges = (
  * @param migrate - 执行应用迁移
  * @throws AiaoRxColumnDriftError 有平台处理不了的列；抛出前平台自己的改表语句一条都没执行
  * @throws AiaoRxConstraintDriftError 存储约束对不上
+ * @throws AiaoRxError 有迁移的 `addColumn` 因为表后来改了名而被跳过，或者补上的外键列引用不到对端
  *
  * @remarks
  * 新表的变更触发器先记到根分支：引导收尾会按库此刻停着的分支重建它们。
@@ -128,30 +231,45 @@ export const upgradeEntityTables = async (
   EntityTypes: readonly EntityType[],
   migrate: (executor: MigrationExecutor) => Promise<void>
 ): Promise<void> => {
-  const before = await readTableStates(adapter, executor, EntityTypes);
-  await migrate(withSchemaChanges(adapter, executor, EntityTypes));
+  const before = new Map(await readTableStates(adapter, executor, EntityTypes));
+  const log = new MigrationSchemaLog(EntityTypes);
+  const upgrade: Upgrade = { adapter, executor, registered: EntityTypes, before, log };
+  await migrate(withSchemaChanges(upgrade));
   await executor.queryRaw(CHECK_CONSTRAINTS_NOW);
   const states = await readTableStates(adapter, executor, EntityTypes);
-  const existing = states.flatMap(([, columns], index) =>
-    columns ? [{ ...columns, migrated: migratedColumns(before[index][1], columns) }] : []
-  );
+  const existing = existingTables(upgrade, states);
+  log.assertNothingLost(new Set(existing.map(({ EntityType }) => EntityType)));
   await assertEntityColumns(existing, {
     add: (metadata, column) => addNullableColumnStatements(adapter, metadata, column, tableSet),
-    drop: async (metadata, column) => [
-      `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} DROP COLUMN ${quoteIdentifier(column)}`
-    ]
+    drop: async ({ metadata }, column) => ({
+      statements: [`ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} DROP COLUMN ${quoteIdentifier(column)}`]
+    })
   });
   const missing = missingTables(states);
   const added = existing.map(table => addColumnStatements(adapter, table.metadata, table.missing, tableSet));
-  const statements = [
-    ...added.flatMap(({ columns }) => columns),
-    ...existing.flatMap(table =>
-      newColumnIndexStatements(adapter, table.metadata, table.missing, table.migrated, tableSet)
-    ),
-    ...(missing.length > 0 ? await create_tables_statements(adapter, tableSet, missing) : []),
-    ...added.flatMap(({ foreignKeys }) => foreignKeys)
-  ];
-  for (const statement of statements) await executor.queryRaw(statement);
+  await execute(
+    executor,
+    added.flatMap(({ columns }) => columns)
+  );
+  for (const table of existing) {
+    await execute(executor, [
+      ...currentTimestampDefaultStatements(table.metadata, table.migrated, tableSet),
+      ...(await newColumnIndexStatements(
+        adapter,
+        executor.adapter,
+        table.metadata,
+        table.missing,
+        table.migrated,
+        tableSet
+      ))
+    ]);
+  }
+  if (missing.length > 0) await execute(executor, await create_tables_statements(adapter, tableSet, missing));
+  await addForeignKeyConstraints(upgrade, existing);
+  await execute(
+    executor,
+    added.flatMap(({ foreignKeys }) => foreignKeys)
+  );
   await check_entity_constraints_pglite(executor, tableSet, [...EntityTypes], EntityType =>
     getEntityStorageMetadata(adapter.rx, EntityType)
   );

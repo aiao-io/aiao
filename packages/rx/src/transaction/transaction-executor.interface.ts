@@ -177,11 +177,12 @@ export interface TransactionExecutor {
  *
  * @remarks
  * 定义就写在迁移里，不取自当前的实体：后来的版本把这个字段改名、删掉或换了类型，已经发布的这条迁移仍照原样执行。
- * 补出来的列一律可空、没有默认值，也不带外键。
+ * 补出来的列一律可空，不给旧行填默认值。实体现在把这一列声明成关系的外键时，按那个关系补，外键约束一起建上。
  */
 export interface MigrationColumn {
   /** 数据库里的列名；字段没有单独声明 `columnName` 时就是字段名 */
   readonly name: string;
+  /** 字段类型；外键列写对端主键的类型 */
   readonly type: PropertyType;
   /** `type` 是枚举时的取值，写进取值检查；不写就没有检查 */
   readonly enum?: readonly string[];
@@ -211,7 +212,15 @@ export interface MigrationExecutor extends TransactionExecutor {
    *
    * 按返回值决定要不要回填：`false` 说明没有要填的旧行，或者早就填过了。
    *
+   * 表按实体现在的名字找。后来的迁移给表改过名的话，从更早的版本直接升级时这里找不到旧表：升级会在最后报错，
+   * 点名这条迁移，不会悄悄跳过。实体后来停用了的，照样补列。
+   *
+   * 外键列补上之后，里面的值要在全部迁移跑完时都找得到对端的行，否则升级失败，报错写明实体、列与行数。
+   * 复合外键的列只补列，不建约束。
+   *
    * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
+   *
+   * @throws AiaoRxError 点名的是系统实体，或者适配器不支持
    *
    * @example
    * ```typescript
@@ -242,7 +251,7 @@ export interface MigrationExecutor extends TransactionExecutor {
    *
    * PGlite 上调用时会先查一遍这个事务里已经写下的外键：引用的行要已经写好。
    *
-   * @throws AiaoRxError 实体没有在本实例注册，或者适配器不支持
+   * @throws AiaoRxError 实体没有在本实例注册（包括已经停用的），或者适配器不支持
    *
    * @example
    * ```typescript

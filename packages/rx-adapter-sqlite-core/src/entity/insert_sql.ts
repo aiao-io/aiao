@@ -1,4 +1,5 @@
 import {
+  isCurrentTimestampDefault,
   PropertyType,
   type EntityMetadata,
   type EntityType,
@@ -39,19 +40,27 @@ export const generate_upsert_clause = (primaryKeyColumn: string, columns: readon
 };
 
 /**
- * 补上缺省的加密列默认值
+ * 补上缺省的、库里不一定带着的默认值：加密列的，以及当前时刻
  *
  * @remarks
  * 加密列不在 DDL 里写 DEFAULT（那是明文，见 create_table_sql），而单条 INSERT 只写定义了的列：
  * 缺省的加密列只能在这里按元数据补上、随整行封成信封。补的正是 DDL 原先会写的那类默认值
  * （非函数、非 binary；`'CURRENT_TIMESTAMP'` 取本次写入的时刻），与批量 INSERT 写全列时的补法同一口径。
+ *
+ * 默认值是当前时刻的列也在这里补：新建的表带着这个默认值，但给已有的表加列时 SQLite 不收它，
+ * 后来加的列没有默认值，不补就一直是空。
  */
-const fill_encrypted_defaults = (metadata: EntityMetadata, columns: Record<string, unknown>, now: Date): void => {
+const fill_defaults = (metadata: EntityMetadata, columns: Record<string, unknown>, now: Date): void => {
   for (const property of metadata.propertyMap.values()) {
-    if (property.encrypted !== true || columns[property.columnName] !== undefined) continue;
-    const value = property.default;
-    if (value === undefined || isFunction(value) || property.type === PropertyType.binary) continue;
-    columns[property.columnName] = value === 'CURRENT_TIMESTAMP' ? now : value;
+    if (columns[property.columnName] !== undefined) continue;
+    const value: unknown = property.default;
+    if (isCurrentTimestampDefault(value)) {
+      columns[property.columnName] = now;
+      continue;
+    }
+    if (property.encrypted !== true || value === undefined) continue;
+    if (isFunction(value) || property.type === PropertyType.binary) continue;
+    columns[property.columnName] = value;
   }
 };
 
@@ -90,7 +99,7 @@ export const generate_entity_insert_sql = async <T extends EntityType>(
   if (updatedAtColumn !== undefined && columns[updatedAtColumn] === undefined) {
     columns[updatedAtColumn] = context?.updatedAt ?? now;
   }
-  if (!context?.defaultsFilled) fill_encrypted_defaults(metadata, columns, now);
+  if (!context?.defaultsFilled) fill_defaults(metadata, columns, now);
 
   const needSaveData = await transformEntityValueToSql(metadata, entityData, context?.encryption);
   const setColumns = Object.keys(needSaveData);

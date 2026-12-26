@@ -7,6 +7,7 @@ import {
   AiaoRx,
   AiaoRxColumnDriftError,
   AiaoRxConstraintDriftError,
+  AiaoRxMigration,
   cloneEntityClasses,
   Entity,
   EntityBase,
@@ -116,6 +117,21 @@ class NoteWithCheckedSize extends EntityBase {}
 /** `title` 改名成 `heading` */
 @Entity({ ...NOTE, properties: [{ name: 'heading', type: PropertyType.string }] })
 class NoteRenamed extends EntityBase {}
+
+const SEEN_AT = {
+  name: 'seenAt',
+  columnName: 'seen_at',
+  type: PropertyType.date,
+  default: 'CURRENT_TIMESTAMP'
+} as const;
+
+/** 默认值是当前时刻，可空 */
+@Entity({ ...NOTE, properties: [TITLE, { ...SEEN_AT, nullable: true }] })
+class NoteMaybeSeen extends EntityBase {}
+
+/** 默认值是当前时刻，必填 */
+@Entity({ ...NOTE, properties: [TITLE, SEEN_AT] })
+class NoteSeen extends EntityBase {}
 
 /** 新实体，`NoteInFolder` 引用它 */
 @Entity({
@@ -485,26 +501,93 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect((await rows(entities[0])).at(-1)).toMatchObject({ title: '新笔记', kind: 'task' });
     });
 
-    it('外键列用不了 addColumn：报错里的语句照抄就行，结构和新建的库一样', async () => {
-      const folderColumn = { name: 'folderId', type: PropertyType.uuid } as const;
-      const dbName = await previousVersion();
-      const failure = await open(dbName, [NoteInFolder, Folder], ([Note]) => [
-        migration('0001', async (executor: MigrationExecutor) => void (await executor.addColumn(Note, folderColumn)))
-      ]).catch((error: unknown) => error as Error);
-      const [reason, ...statements] = String((failure as Error).message).split('\n');
-      expect(reason).toContain('addColumn 补不了外键列 app/Note.folderId');
-      await closeAll();
-
-      const { structure } = await open(dbName, [NoteInFolder, Folder], ([Note, NewFolder]) => [
+    it('addColumn 补外键列：引用的表还没建也行，结构和新建的库一样，悬空的写不进去', async () => {
+      const { entities, rows, structure } = await open(await previousVersion(), [NoteInFolder, Folder], ([Note]) => [
         migration('0001', async (executor: MigrationExecutor) => {
-          await executor.ensureSchema([NewFolder]);
-          for (const sql of statements) await executor.query(sql);
-          await executor.ensureSchema([Note]);
+          for (const name of ['folderId', 'coverId']) {
+            expect(await executor.addColumn(Note, { name, type: PropertyType.uuid })).toBe(true);
+          }
+          await executor.query(`UPDATE ${executor.tableRef(Note)} SET "folderId" = NULL, "title" = '改过'`);
         })
       ]);
       const upgraded = await structure();
+      const [Note, NewFolder] = entities;
+      expect(await rows(Note)).toMatchObject([{ title: '改过', folderId: null }]);
+      const folder = await save(NewFolder, { label: '文件夹' });
+      await save(Note, { title: '新笔记', folderId: folder['id'], coverId: folder['id'] });
+      await expect(save(Note, { title: '悬空', folderId: crypto.randomUUID() })).rejects.toThrow();
+      await expect(save(Note, { title: '一对一重复', coverId: folder['id'] })).rejects.toThrow();
       await closeAll();
       expect(upgraded).toEqual(await (await open(newLibrary(), [NoteInFolder, Folder])).structure());
+    });
+
+    it('addColumn 不能改系统表', async () => {
+      const opening = open(await previousVersion(), [NoteBefore], () => [
+        migration('0001', async (executor: MigrationExecutor) =>
+          executor.addColumn(AiaoRxMigration, { name: 'note', type: PropertyType.string })
+        )
+      ]);
+      await expect(opening).rejects.toThrow('是系统实体');
+    });
+
+    const addSeenAt: Migrate = ([Note]) => [
+      migration('0001-add-seen-at', async (executor: MigrationExecutor) => {
+        await executor.addColumn(Note, { name: 'seen_at', type: PropertyType.date });
+        const row = Object.assign(new (Note as new () => EntityBase & Row)(), { title: '迁移里新建' });
+        await executor.getRepository(Note).create(row);
+      })
+    ];
+
+    /** 照报错给的语句手写 */
+    const followError: Migrate = ([Note]) => [
+      migration('0001-follow-the-error', async (executor: MigrationExecutor) => {
+        for (const sql of seenAtStatements) await executor.query(sql);
+        const row = Object.assign(new (Note as new () => EntityBase & Row)(), { title: '迁移里新建' });
+        await executor.getRepository(Note).create(row);
+      })
+    ];
+    let seenAtStatements: readonly string[] = [];
+
+    it.each<[string, EntityType, Migrate | undefined]>([
+      ['可空，平台自动补', NoteMaybeSeen, undefined],
+      ['可空，用 addColumn 补', NoteMaybeSeen, addSeenAt],
+      ['必填，用 addColumn 补', NoteSeen, addSeenAt],
+      ['必填，照报错给的语句补', NoteSeen, followError]
+    ])('默认值是当前时刻的新字段，%s：旧行不填升级的时刻，以后新建的都有', async (_how, Version, migrate) => {
+      const dbName = await previousVersion();
+      if (migrate === followError) {
+        const error = await open(dbName, [Version]).catch((reason: unknown) => reason);
+        const [{ missing }] = (error as AiaoRxColumnDriftError).drifts;
+        expect(missing).toMatchObject([{ column: 'seen_at', reason: 'current-time-default' }]);
+        seenAtStatements = missing[0].statements;
+        await closeAll();
+      }
+      const start = Date.now();
+
+      const { entities, adapter, rows } = await open(dbName, [Version], migrate);
+      const [Note] = entities;
+      const saved = await save(Note, { title: '单条' });
+      await adapter.transaction(executor =>
+        executor.saveMany(
+          ['批量一', '批量二'].map(title => Object.assign(new (Note as new () => EntityBase & Row)(), { title }))
+        )
+      );
+
+      const [old, ...created] = await rows(Note);
+      expect(old).toMatchObject({ title: '旧笔记', seenAt: null });
+      expect(created.map(row => row['title']).sort()).toEqual(
+        ['单条', '批量一', '批量二', ...(migrate ? ['迁移里新建'] : [])].sort()
+      );
+      for (const { seenAt } of [saved, ...created]) {
+        expect(seenAt).toBeInstanceOf(Date);
+        expect(Math.abs(Number(seenAt) - start)).toBeLessThan(60_000);
+      }
+    });
+
+    it('默认值是当前时刻的可空字段：用户写明是空的，照存空', async () => {
+      const { entities, rows } = await open(await previousVersion(), [NoteMaybeSeen]);
+      await save(entities[0], { title: '没看过', seenAt: null });
+      expect((await rows(entities[0])).at(-1)).toMatchObject({ title: '没看过', seenAt: null });
     });
 
     it('迁移里先写了数据再改结构：照样能改', async () => {

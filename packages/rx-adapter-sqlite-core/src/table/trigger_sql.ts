@@ -43,6 +43,11 @@ interface TriggerOptions {
   transactionId?: string;
   /** 声明了、表里还没有的列：不写进触发器，否则这张表的每次写入都会报没有这一列 */
   missingColumns?: readonly string[];
+  /**
+   * 应用迁移还没跑完：表里的数据可能还是旧类型。后来换成 JSON、数组的字段，这时存着的是普通文本，
+   * 按现在的类型解析会让每次写入都失败，所以不是合法 JSON 的照原样记。
+   */
+  duringMigration?: boolean;
   resolveEntityMetadata?: (entity: string, namespace: string) => EntityMetadata | undefined;
 }
 
@@ -117,7 +122,10 @@ export const generate_table_trigger_sql = (entityMetadata: EntityMetadata, optio
     });
   }
   const columns = ` type, namespace, entity, branchId, tableSetSuffix, transactionId, entityId, inversePatch, patch`;
-  const { transactionId, branchId } = options;
+  const { transactionId, branchId, duringMigration } = options;
+  /** 值能按 JSON 记的条件；`is_json` 与 `value` 是 UPDATE 触发器子查询里的列名 */
+  const updatedValueIsJson = duringMigration ? 'is_json AND json_valid(value)' : 'is_json AND value IS NOT NULL';
+  const updatedValueExpr = `CASE WHEN ${updatedValueIsJson} THEN json(value) ELSE value END`;
   // 类型上已经必填，这里挡的是绕过类型的 JS 调用方：本函数是包的公开导出。
   if (!branchId) {
     throw new AiaoRxAdapterSqliteError('generate_table_trigger_sql requires options.branchId.');
@@ -173,7 +181,10 @@ export const generate_table_trigger_sql = (entityMetadata: EntityMetadata, optio
       return `CASE WHEN ${prefix}.${pair.dbColumn} IS NULL THEN NULL WHEN ${prefix}.${pair.dbColumn} = 1 THEN 1 ELSE 0 END`;
     }
     if (pair.isJson) {
-      return `CASE WHEN ${prefix}.${pair.dbColumn} IS NOT NULL THEN json(${prefix}.${pair.dbColumn}) ELSE NULL END`;
+      const reference = `${prefix}.${pair.dbColumn}`;
+      return duringMigration ?
+          `CASE WHEN json_valid(${reference}) THEN json(${reference}) ELSE ${reference} END`
+        : `CASE WHEN ${reference} IS NOT NULL THEN json(${reference}) ELSE NULL END`;
     }
     return `${prefix}.${pair.dbColumn}`;
   };
@@ -226,12 +237,12 @@ export const generate_table_trigger_sql = (entityMetadata: EntityMetadata, optio
     INSERT INTO ${aiaoRxChangeTableName} (${columns}) VALUES (
      'UPDATE',${ids}, ${getEntityIdExpr('NEW')},
       (
-        SELECT json_group_object(key, CASE WHEN is_json AND value IS NOT NULL THEN json(value) ELSE value END) FROM (
+        SELECT json_group_object(key, ${updatedValueExpr}) FROM (
           ${buildUpdateUnion('OLD')}
         )
       ),
       (
-        SELECT json_group_object(key, CASE WHEN is_json AND value IS NOT NULL THEN json(value) ELSE value END) FROM (
+        SELECT json_group_object(key, ${updatedValueExpr}) FROM (
           ${buildUpdateUnion('NEW')}
         )
       )

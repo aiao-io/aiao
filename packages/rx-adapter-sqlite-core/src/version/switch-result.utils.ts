@@ -30,7 +30,7 @@ import {
   getEntityMetadata,
   orderExclusionUpdates,
   parseAiaoRxChangeKey,
-  replaysMissingValueAsNull,
+  replayedMissingValue,
   writesUpdatesBeforeInserts
 } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
@@ -274,6 +274,7 @@ export const convertSwitchResultToSql = async (
     });
   }
 
+  const now = new Date();
   for (const [key, rawEntities] of insertDataByEntity) {
     const metadata = getMetadata(adapter, key);
     const statements: SqliteStatement[] = [];
@@ -281,10 +282,9 @@ export const convertSwitchResultToSql = async (
     for (const rawEntity of rawEntities) {
       const entityData = await prepareEntityData(metadata, rawEntity);
       for (const [propertyName, property] of metadata.propertyMap) {
-        if (replaysMissingValueAsNull(property)) continue;
-        if (entityData[propertyName] === undefined && property.default !== undefined) {
-          entityData[propertyName] = typeof property.default === 'function' ? property.default() : property.default;
-        }
+        if (entityData[propertyName] !== undefined) continue;
+        const value = replayedMissingValue(property, now);
+        if (value !== undefined) entityData[propertyName] = value;
       }
       const statement = await generate_entity_insert_sql(metadata, tableSet, entityData, {
         useReplace: true,

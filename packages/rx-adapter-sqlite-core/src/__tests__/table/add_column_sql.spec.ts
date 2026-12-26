@@ -67,7 +67,8 @@ const metadata = transitionMetadata({
     { name: 'meta', type: PropertyType.json, nullable: true },
     { name: 'secret', type: PropertyType.json, encrypted: true, nullable: true },
     { name: 'dueAt', columnName: 'due_at', type: PropertyType.date, nullable: true },
-    { name: 'slug', type: PropertyType.string, nullable: true, unique: true }
+    { name: 'slug', type: PropertyType.string, nullable: true, unique: true },
+    { name: 'seenAt', type: PropertyType.date, nullable: true, default: 'CURRENT_TIMESTAMP' }
   ],
   indexes: [
     { name: 'by_body', properties: ['body', 'slug'] },
@@ -97,6 +98,12 @@ describe('add_column_sql', () => {
   it('按物理列名找字段', () => {
     expect(add('due_at')).toContain(`${ALTER} "due_at" `);
     expect(() => add('dueAt')).toThrow('没有声明列 dueAt');
+  });
+
+  it('默认值是当前时刻：SQLite 加列时不收它，补成没有默认值的可空列', () => {
+    const sql = add_column_sql(adapter, metadata, 'seenAt', WorktreeTableSet.MAIN);
+
+    expect(sql).toMatch(/^ALTER TABLE "test\$ac_types" ADD COLUMN "seenAt" \w+;$/);
   });
 
   it('可空关系：补外键列，级联配置与新建的表一致', () => {

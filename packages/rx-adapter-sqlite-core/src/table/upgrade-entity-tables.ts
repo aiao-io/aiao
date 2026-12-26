@@ -1,14 +1,16 @@
 import {
   assertEntityColumns,
+  type DropColumnStatements,
   type EntityMetadata,
   type EntityTableColumns,
   type EntityType,
+  getEntityColumnName,
   getEntityStorageMetadata,
   MAIN_BRANCH_ID,
-  migratedColumns,
   type MigrationColumn,
   migrationColumnProperty,
   type MigrationExecutor,
+  MigrationSchemaLog,
   resolveSchemaEntities,
   type SchemaEntities,
   WorktreeTableSet
@@ -22,14 +24,20 @@ import {
   add_column_sql,
   add_nullable_column_statements,
   add_nullable_property_sql,
-  new_column_index_sql
+  declared_indexes,
+  new_column_index_sql,
+  replace_index_sql
 } from './create_table_sql.js';
 import { create_tables_sql } from './create_tables_sql.js';
+import { find_change_triggers } from './find-change-triggers.js';
 import { has_table_column, read_entity_columns } from './read-entity-columns.js';
-import { remove_trigger_sql } from './remove_trigger_sql.js';
+import { change_trigger_names } from './remove_trigger_sql.js';
 
 /** 引导只动主表集：可写检出位的第二套表在挂上时整套重建。 */
 const tableSet = WorktreeTableSet.MAIN;
+
+/** 迁移途中重建变更触发器：表里的数据可能还是旧类型。 */
+const DURING_MIGRATION = { duringMigration: true } as const;
 
 /** 试跑删列语句用的保存点。 */
 const DROP_TRIAL = 'rx_drop_column_trial';
@@ -41,45 +49,27 @@ const INDEXES_USING_COLUMN_SQL = `
     AND (instr(substr(sql, instr(sql, '(')), ?) > 0
       OR EXISTS (SELECT 1 FROM pragma_index_info(m.name) AS i WHERE i.name = ? COLLATE NOCASE))`;
 
-/**
- * 删掉一列的语句：SQLite 不让删触发器、索引还引用着的列，先摘掉它们；触发器在升级收尾时按新结构重建。
- *
- * 表级约束用到的列删不掉（建表时布尔、枚举、JSON 字段的取值检查就是表级的），目录里看不出来，所以在保存点里试跑
- * 一遍再还原，跑不通就没有语句可给。两列共用一个索引时两边都会列出它，所以带 `IF EXISTS`。
- */
-const drop_column_statements = async (
-  executor: SqliteTransactionExecutor,
-  metadata: EntityMetadata,
-  column: string
-): Promise<string[]> => {
-  const tableName = get_table_name_by_metadata(metadata, tableSet);
-  const quotedColumn = quote_sql_identifier(column);
-  const { results } = await executor.execute(INDEXES_USING_COLUMN_SQL, [tableName, quotedColumn, column]);
-  const statements = [
-    ...(metadata.log === false ?
-      []
-    : remove_trigger_sql(metadata, tableSet)
-        .split('\n')
-        .map(sql => sql.replace(/;$/, ''))),
-    ...results
-      .flatMap(({ rows }) => rows)
-      .map(([name]) => `DROP INDEX IF EXISTS ${quote_sql_identifier(String(name))}`),
-    `ALTER TABLE ${quote_sql_identifier(tableName)} DROP COLUMN ${quotedColumn}`
-  ];
-  await executor.execute(`SAVEPOINT ${DROP_TRIAL}`);
-  try {
-    for (const statement of statements) await executor.execute(statement);
-    return statements;
-  } catch {
-    return [];
-  } finally {
-    await executor.execute(`ROLLBACK TO ${DROP_TRIAL}`);
-    await executor.execute(`RELEASE ${DROP_TRIAL}`);
-  }
-};
+/** 外键列里引用不到对端的行数。只有真的带着外键的列才查得出来。 */
+const DANGLING_REFERENCES_SQL = `
+  SELECT t.value, f."from", count(*)
+  FROM json_each(?) AS t
+  JOIN pragma_foreign_key_check(t.value) AS v
+  JOIN pragma_foreign_key_list(t.value) AS f ON f.id = v.fkid
+  GROUP BY t.value, f."from"`;
 
 /** 一个实体与它那张表的现状；表还没建时是 `undefined`。 */
 type TableState = readonly [EntityType, EntityTableColumns | undefined];
+
+/** 一次升级里各步共用的东西。 */
+interface Upgrade {
+  readonly adapter: AiaoRxAdapterSqliteBase;
+  readonly executor: SqliteTransactionExecutor;
+  /** 全部业务实体 */
+  readonly registered: readonly EntityType[];
+  /** 迁移之前每张表的现状 */
+  readonly before: ReadonlyMap<EntityType, EntityTableColumns | undefined>;
+  readonly log: MigrationSchemaLog;
+}
 
 const read_table_states = async (
   adapter: AiaoRxAdapterSqliteBase,
@@ -94,50 +84,169 @@ const read_table_states = async (
 const missing_tables = (states: readonly TableState[]): EntityType[] =>
   states.filter(([, columns]) => columns === undefined).map(([EntityType]) => EntityType);
 
-/** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
-const add_entity_column = async (
-  adapter: AiaoRxAdapterSqliteBase,
-  executor: SqliteTransactionExecutor,
-  EntityType: EntityType,
-  column: MigrationColumn
-): Promise<boolean> => {
-  const metadata = getEntityStorageMetadata(adapter.rx, EntityType);
-  if ((await has_table_column(executor, tableSet, metadata, column.name)) !== false) return false;
-  const property = migrationColumnProperty(metadata, column, () =>
-    add_nullable_column_statements(adapter, metadata, column.name, tableSet)
+/** 已有的表与应用迁移这一次给它补上的列。 */
+const existing_tables = (
+  { before, log }: Upgrade,
+  states: readonly TableState[]
+): (EntityTableColumns & { readonly EntityType: EntityType; readonly migrated: readonly string[] })[] =>
+  states.flatMap(([EntityType, columns]) =>
+    columns ?
+      [{ ...columns, EntityType, migrated: log.migratedColumns(EntityType, before.get(EntityType), columns) }]
+    : []
   );
-  await executor.execute(add_nullable_property_sql(metadata, property, tableSet));
-  await adapter.rebuildChangeTriggers([EntityType], executor);
-  return true;
+
+/**
+ * 删掉一列的语句：SQLite 不让删触发器、索引还引用着的列，先摘掉它们；触发器在升级收尾时按新结构重建。
+ *
+ * 表级约束用到的列删不掉（建表时布尔、枚举、JSON 字段的取值检查就是表级的），目录里看不出来，所以在保存点里试跑
+ * 一遍再还原，跑不通就没有语句可给。两列共用一个索引时两边都会列出它，所以带 `IF EXISTS`。
+ *
+ * 摘掉的索引里，实体仍用同一个名字声明着的，按现在的定义建回来：它不含这一列，收尾时不会再建。
+ */
+const drop_column_statements = async (
+  executor: SqliteTransactionExecutor,
+  { metadata, missing }: EntityTableColumns,
+  column: string
+): Promise<DropColumnStatements> => {
+  const tableName = get_table_name_by_metadata(metadata, tableSet);
+  const quotedColumn = quote_sql_identifier(column);
+  const { results } = await executor.execute(INDEXES_USING_COLUMN_SQL, [tableName, quotedColumn, column]);
+  const indexes = results.flatMap(({ rows }) => rows).map(([name]) => String(name));
+  // 这一次升级里表改过名的话，触发器还叫旧名字；别的设备上可能已经是新名字，两种都列出来
+  const triggers = new Set([
+    ...(metadata.log === false ? [] : change_trigger_names(metadata, tableSet)),
+    ...(await find_change_triggers(executor, [tableName]))
+  ]);
+  const statements = [
+    ...Array.from(triggers, name => `DROP TRIGGER IF EXISTS ${quote_sql_identifier(name)}`),
+    ...indexes.map(name => `DROP INDEX IF EXISTS ${quote_sql_identifier(name)}`),
+    `ALTER TABLE ${quote_sql_identifier(tableName)} DROP COLUMN ${quotedColumn}`
+  ];
+  const redeclared = declared_indexes(metadata, tableSet).filter(
+    index => indexes.includes(index.name) && !index.columns.some(name => missing.includes(name))
+  );
+  await executor.execute(`SAVEPOINT ${DROP_TRIAL}`);
+  try {
+    for (const statement of statements) await executor.execute(statement);
+    return { statements: [...statements, ...redeclared.map(({ create }) => create.replace(/;$/, ''))] };
+  } catch (error) {
+    return { statements: [], blockedBy: error instanceof Error ? error.message : String(error) };
+  } finally {
+    await executor.execute(`ROLLBACK TO ${DROP_TRIAL}`);
+    await executor.execute(`RELEASE ${DROP_TRIAL}`);
+  }
+};
+
+/**
+ * 新表的复合外键引用着的唯一索引，里面有迁移刚补上的列时先建好它。
+ *
+ * 迁移补列之后，索引本来等全部迁移跑完才建；可是对端没有这个索引，往新表里写第一行就会报外键对不上。
+ */
+const referenced_index_sql = async (upgrade: Upgrade, created: readonly EntityType[]): Promise<string[]> => {
+  const { adapter, executor, registered } = upgrade;
+  const references = created.flatMap(EntityType => getEntityStorageMetadata(adapter.rx, EntityType).foreignKeys ?? []);
+  if (references.length === 0) return [];
+  const tables = existing_tables(upgrade, await read_table_states(adapter, executor, registered));
+  return references.flatMap(({ mappedNamespace, mappedEntity, mappedProperties }) => {
+    const target = tables.find(
+      ({ metadata }) => metadata.namespace === mappedNamespace && metadata.name === mappedEntity
+    );
+    if (!target) return [];
+    const key = new Set(mappedProperties.map(field => getEntityColumnName(target.metadata, field)));
+    return declared_indexes(target.metadata, tableSet)
+      .filter(({ unique, normalized }) => unique && !normalized)
+      .filter(({ columns }) => columns.length === key.size && columns.every(column => key.has(column)))
+      .filter(({ columns }) => columns.some(column => target.migrated.includes(column)))
+      .flatMap(replace_index_sql);
+  });
 };
 
 /** 应用迁移里的 `ensureSchema`（契约见 `MigrationExecutor.ensureSchema`）：只建还没有的表，已有的表不比对。 */
-const ensure_entity_tables = async (
-  adapter: AiaoRxAdapterSqliteBase,
-  executor: SqliteTransactionExecutor,
-  { requested, referenced }: SchemaEntities
-): Promise<void> => {
+const ensure_entity_tables = async (upgrade: Upgrade, { requested, referenced }: SchemaEntities): Promise<void> => {
+  const { adapter, executor, log } = upgrade;
   const missing = missing_tables(await read_table_states(adapter, executor, [...requested, ...referenced]));
-  // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
-  if (missing.length > 0) await executor.execute(await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID));
-  await adapter.rebuildChangeTriggers([...new Set([...requested, ...missing])], executor);
+  if (missing.length > 0) {
+    const indexes = await referenced_index_sql(upgrade, missing);
+    // 触发器先记到根分支，紧接着就按库此刻停着的分支重建
+    await executor.execute(
+      [...indexes, await create_tables_sql(adapter, tableSet, missing, MAIN_BRANCH_ID)].join('\n')
+    );
+    log.tablesCreated(missing);
+  }
+  await adapter.rebuildChangeTriggers([...new Set([...requested, ...missing])], executor, DURING_MIGRATION);
+};
+
+/**
+ * 补一列的语句：实体现在把它声明成外键的按关系补，其余照迁移里写明的定义补。
+ *
+ * SQLite 不能给已有的列加外键，只能在补列时带上；对端的表还没建的话，之后每次写这一列都会报错，所以先建好它。
+ */
+const migration_column_sql = async (
+  upgrade: Upgrade,
+  metadata: EntityMetadata,
+  column: MigrationColumn
+): Promise<string> => {
+  if (!metadata.foreignKeyColumnNames.includes(column.name)) {
+    return add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet);
+  }
+  const target = upgrade.log.referencedEntity(metadata, column.name);
+  if (target) await ensure_entity_tables(upgrade, { requested: [], referenced: [target] });
+  return add_nullable_column_statements(upgrade.adapter, metadata, column.name, tableSet)[0];
+};
+
+/** 应用迁移里的 `addColumn`（契约见 `MigrationExecutor.addColumn`）。 */
+const add_entity_column = async (
+  upgrade: Upgrade,
+  EntityType: EntityType,
+  column: MigrationColumn
+): Promise<boolean> => {
+  const { adapter, executor, log } = upgrade;
+  const registered = log.registeredEntity(EntityType);
+  const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
+  const existed = await has_table_column(executor, tableSet, metadata, column.name);
+  if (existed === undefined && registered) await log.columnSkipped(executor, registered, column.name);
+  if (existed !== false) return false;
+  if (!registered) {
+    await executor.execute(add_nullable_property_sql(metadata, migrationColumnProperty(column), tableSet));
+    return true;
+  }
+  await executor.execute(await migration_column_sql(upgrade, metadata, column));
+  log.columnAdded(registered, column.name);
+  await adapter.rebuildChangeTriggers([registered], executor, DURING_MIGRATION);
+  return true;
 };
 
 /** 在普通事务的执行器上加上只有应用迁移能用的方法；返回的是同一个对象。 */
-const with_schema_changes = (
-  adapter: AiaoRxAdapterSqliteBase,
-  executor: SqliteTransactionExecutor,
-  registered: readonly EntityType[]
-): MigrationExecutor => {
+const with_schema_changes = (upgrade: Upgrade): MigrationExecutor => {
   const methods: Pick<MigrationExecutor, 'addColumn' | 'ensureSchema'> = {
-    addColumn: async (EntityType, column) => {
-      const [requested] = resolveSchemaEntities([EntityType], registered).requested;
-      return add_entity_column(adapter, executor, requested, column);
-    },
+    addColumn: async (EntityType, column) => add_entity_column(upgrade, EntityType, column),
     ensureSchema: async EntityTypes =>
-      ensure_entity_tables(adapter, executor, resolveSchemaEntities(EntityTypes, registered))
+      ensure_entity_tables(upgrade, resolveSchemaEntities(EntityTypes, upgrade.registered))
   };
-  return Object.assign(executor, methods);
+  return Object.assign(upgrade.executor, methods);
+};
+
+/** 迁移补上的外键列里引用不到对端的：提交时 SQLite 也会拦下，但只说外键不对，不说是哪张表。 */
+const assert_references_exist = async (
+  { executor, log }: Upgrade,
+  tables: readonly (EntityTableColumns & { readonly migrated: readonly string[] })[]
+): Promise<void> => {
+  const changed = tables.filter(({ metadata, migrated }) =>
+    migrated.some(column => metadata.foreignKeyColumnNames.includes(column))
+  );
+  if (changed.length === 0) return;
+  const names = changed.map(({ metadata }) => get_table_name_by_metadata(metadata, tableSet));
+  const { results } = await executor.execute(DANGLING_REFERENCES_SQL, [JSON.stringify(names)]);
+  log.assertReferencesExist(
+    results
+      .flatMap(({ rows }) => rows)
+      .map(([table, column, rows]) => ({
+        ...changed[names.indexOf(String(table))],
+        column: String(column),
+        rows: Number(rows)
+      }))
+      .filter(({ migrated, column }) => migrated.includes(column))
+  );
 };
 
 /**
@@ -149,6 +258,7 @@ const with_schema_changes = (
  * @param migrate - 执行应用迁移
  * @throws AiaoRxColumnDriftError 有平台处理不了的列；抛出前平台自己的改表语句一条都没执行
  * @throws AiaoRxConstraintDriftError 存储约束对不上
+ * @throws AiaoRxError 有迁移的 `addColumn` 因为表后来改了名而被跳过，或者补上的外键列引用不到对端
  *
  * @remarks
  * 新表的变更触发器先记到根分支：引导收尾会按库此刻停着的分支重建它们。
@@ -159,15 +269,16 @@ export const upgrade_entity_tables = async (
   EntityTypes: readonly EntityType[],
   migrate: (executor: MigrationExecutor) => Promise<void>
 ): Promise<void> => {
-  const before = await read_table_states(adapter, executor, EntityTypes);
-  await migrate(with_schema_changes(adapter, executor, EntityTypes));
+  const before = new Map(await read_table_states(adapter, executor, EntityTypes));
+  const log = new MigrationSchemaLog(EntityTypes);
+  const upgrade: Upgrade = { adapter, executor, registered: EntityTypes, before, log };
+  await migrate(with_schema_changes(upgrade));
   const states = await read_table_states(adapter, executor, EntityTypes);
-  const existing = states.flatMap(([, columns], index) =>
-    columns ? [{ ...columns, migrated: migratedColumns(before[index][1], columns) }] : []
-  );
+  const existing = existing_tables(upgrade, states);
+  log.assertNothingLost(new Set(existing.map(({ EntityType }) => EntityType)));
   await assertEntityColumns(existing, {
     add: (metadata, column) => add_nullable_column_statements(adapter, metadata, column, tableSet),
-    drop: (metadata, column) => drop_column_statements(executor, metadata, column)
+    drop: (table, column) => drop_column_statements(executor, table, column)
   });
   const missing = missing_tables(states);
   const statements = [
@@ -178,6 +289,7 @@ export const upgrade_entity_tables = async (
     ...existing.flatMap(table => new_column_index_sql(table.metadata, table.missing, table.migrated, tableSet))
   ];
   if (statements.length > 0) await executor.execute(statements.join('\n'));
+  await assert_references_exist(upgrade, existing);
   await check_entity_constraints_sqlite(executor, tableSet, EntityTypes, EntityType =>
     getEntityStorageMetadata(adapter.rx, EntityType)
   );

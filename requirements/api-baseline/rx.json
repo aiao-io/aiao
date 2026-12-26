@@ -398,6 +398,10 @@
         "kind": "type"
       },
       {
+        "name": "DanglingReferences",
+        "kind": "type"
+      },
+      {
         "name": "DateProperty",
         "kind": "type"
       },
@@ -451,6 +455,10 @@
       },
       {
         "name": "DiffResult",
+        "kind": "type"
+      },
+      {
+        "name": "DropColumnStatements",
         "kind": "type"
       },
       {
@@ -1234,6 +1242,10 @@
         "kind": "value"
       },
       {
+        "name": "isCurrentTimestampDefault",
+        "kind": "value"
+      },
+      {
         "name": "isDurabilityLostError",
         "kind": "value"
       },
@@ -1462,10 +1474,6 @@
         "kind": "type"
       },
       {
-        "name": "migratedColumns",
-        "kind": "value"
-      },
-      {
         "name": "MigrationColumn",
         "kind": "type"
       },
@@ -1476,6 +1484,10 @@
       {
         "name": "MigrationExecutor",
         "kind": "type"
+      },
+      {
+        "name": "MigrationSchemaLog",
+        "kind": "value"
       },
       {
         "name": "MigrationType",
@@ -2024,6 +2036,10 @@
       {
         "name": "RepositorySyncType",
         "kind": "type"
+      },
+      {
+        "name": "replayedMissingValue",
+        "kind": "value"
       },
       {
         "name": "replaysMissingValueAsNull",

@@ -49,6 +49,7 @@ import {
   decodeAiaoRxChangeEntityId,
   getEntityColumnName,
   getEntityType,
+  isCurrentTimestampDefault,
   parseAiaoRxChangeKey,
   PropertyType,
   quoteSqlIdentifier,
@@ -464,7 +465,8 @@ const fieldTypeOf = (
 /** 补丁里没给的列，写完之后是什么值；写入时才求值的给一个与任何值都不等的 `Symbol`。 */
 const unwrittenValueOf = (property: EntityPropertyMetadata): unknown => {
   if (replaysMissingValueAsNull(property)) return comparablePreImageValue(property.type, null, 'unit');
-  if (typeof property.default === 'function') return Symbol('default-evaluated-at-write');
+  if (typeof property.default === 'function' || isCurrentTimestampDefault(property.default))
+    return Symbol('default-evaluated-at-write');
   return comparablePreImageValue(property.type, property.default, 'unit');
 };
 
@@ -473,7 +475,7 @@ const unwrittenValueOf = (property: EntityPropertyMetadata): unknown => {
  *
  * @remarks
  * 适配器插入时给没给值的列补上属性的默认值，只有 {@link replaysMissingValueAsNull} 的字段留空；
- * 其余默认值是函数的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
+ * 其余默认值是函数或当前时刻的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
  * 记一个与任何值都不等的 `Symbol`——之后真有单元拿它核对，就判成对不上，而不是猜一个值放过去。外键列没有默认值，没给即 `null`。
  * 补丁里认不出的列不记：之后拿它核对的单元在 {@link preImageFieldOf} 那一步就判成 `unknown` 了。
  *

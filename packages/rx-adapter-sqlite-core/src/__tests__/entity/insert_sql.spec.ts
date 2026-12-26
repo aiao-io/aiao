@@ -454,24 +454,27 @@ describe('insert_sql', () => {
     expect(result.params!.filter(p => p === 'user-999')).toHaveLength(2);
   });
 
-  it('值为 undefined 的属性整列不写，交给建表时的 DB 端默认值', async () => {
+  it('值为 undefined 的属性不写成 null：常量默认值交给库，当前时刻取本次写入的时刻', async () => {
     // 实体实例上「没赋值」长什么样：`capturedAt?: Date` 这行字段声明本身就会装出一个
     // 值为 `undefined` 的自有属性（target es2025 默认开启 useDefineForClassFields），
-    // 所以 `key in entity` 恒真——判定只能看值。写成 NULL 的后果是建表时那句
-    // `DEFAULT (strftime(...))` 永远不生效，NOT NULL + DEFAULT 的列直接插不进去。
+    // 所以 `key in entity` 恒真——判定只能看值。写成 NULL 的话，NOT NULL + DEFAULT 的列直接插不进去。
+    // 当前时刻不交给库：后来加的列上没有这个默认值，SQLite 加列时不收它（US-045）。
     // 这里特意不用 createdAt / updatedAt：那两列被 insert_sql 按列名单独兜了本机时间，
     // 遮住的正是本条规则。
     const metadata = createMetadata([
       { name: 'id', type: PropertyType.uuid },
       { name: 'name', type: PropertyType.string },
+      { name: 'state', type: PropertyType.string, default: 'draft' },
       { name: 'capturedAt', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }
     ]);
 
-    const entity = { id: 'test-id', name: 'Test Name', capturedAt: undefined };
+    const entity = { id: 'test-id', name: 'Test Name', state: undefined, capturedAt: undefined };
+    const before = new Date().toISOString();
     const result = await insert_sql(metadata, WorktreeTableSet.MAIN, entity);
 
-    expect(result.sql).not.toContain('capturedAt');
-    expect(result.params).not.toContain(null);
+    expect(result.sql).toContain('("id","name","capturedAt")');
+    expect(result.params).toEqual(['test-id', 'Test Name', expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/)]);
+    expect(String(result.params?.[2]) >= before).toBe(true);
   });
 
   it('显式写 null 仍然照写，不与 undefined 混为一谈', async () => {
@@ -479,7 +482,7 @@ describe('insert_sql', () => {
     const metadata = createMetadata([
       { name: 'id', type: PropertyType.uuid },
       { name: 'name', type: PropertyType.string },
-      { name: 'capturedAt', type: PropertyType.date }
+      { name: 'capturedAt', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }
     ]);
 
     const entity = { id: 'test-id', name: 'Test Name', capturedAt: null };
