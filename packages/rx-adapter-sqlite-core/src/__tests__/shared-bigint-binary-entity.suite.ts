@@ -237,6 +237,28 @@ export function bigintBinaryEntitySuite(factory: AdapterFactory): void {
       expect(indexes.results[0].rows).toEqual([[TYPED_VALUES_INDEX]]);
     });
 
+    it('saves a zero-length binary value and reads it back as zero-length', async () => {
+      const id = 9_007_199_254_741_100n;
+      const record = new BigIntEntityContractParent();
+      record.id = id;
+      record.rank = 1100;
+      record.amount = id;
+      record.payload = new Uint8Array(0);
+      await record.save();
+      adapter.rx.entityManager.cleanAllCache();
+      adapter.cleanAllCache();
+
+      const created = await firstValueFrom(BigIntEntityContractParent.get(id));
+      expect(created.payload).toEqual(new Uint8Array(0));
+
+      created.constantPayload = new Uint8Array(0);
+      await created.save();
+      adapter.rx.entityManager.cleanAllCache();
+      adapter.cleanAllCache();
+      const updated = await firstValueFrom(BigIntEntityContractParent.get(id));
+      expect(updated.constantPayload).toEqual(new Uint8Array(0));
+    });
+
     it('hydrates bigint foreign keys and preserves cascade delete', async () => {
       const parentIds = [1n, 9_007_199_254_740_997n];
       const parents = parentIds.map((id, index) => {
