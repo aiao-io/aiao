@@ -101,7 +101,7 @@ export function topologicalOrder(packages) {
  * @returns {Promise<{ versions: object, 'dist-tags': Record<string, string> }>}
  */
 async function queryPackage(name, registry) {
-  const url = `${registry.replace(/\/$/, '')}/${name.replace('/', '%2f')}`;
+  const url = `${registry.replace(/\/$/, '')}/${name.replaceAll('/', '%2f')}`;
   const response = await fetch(url, {
     headers: { accept: 'application/vnd.npm.install-v1+json' },
     signal: AbortSignal.timeout(30_000)
