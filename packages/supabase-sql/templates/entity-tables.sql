@@ -216,6 +216,7 @@ DECLARE
     v_hint text;
     v_kept text := COALESCE(current_setting('rx.keep_change_log', true), '');
     v_entities jsonb := COALESCE(NULLIF(current_setting('rx.declared_entities', true), ''), '{}'); -- 同一个事务里前几份补齐脚本声明的：表名 → 实体名
+    v_types jsonb := COALESCE(NULLIF(current_setting('rx.declared_types', true), ''), '{}'); -- 同上：表名.列名 → 声明的类型
     v_table record;
 BEGIN
     -- 每个实体的表；服务器上没有的 relation 为空，没有 id 列的 id_type 为空
@@ -502,6 +503,12 @@ BEGIN
             UNION ALL
             SELECT table_place, place, format('%s.%I now has the default %s', title, name, declared)
             FROM rx_required_column WHERE bare AND declared IS NOT NULL
+            UNION ALL
+            -- 只提一声：有的类型两边都读得了（uuid 与 text），停下来会挡住本来能用的部署
+            SELECT table_place, place, format(
+                '%s.%I is declared as %s here and as %s by another script of this command, check that every application can read the column',
+                title, name, type, v_types ->> format('%s.%I', title, name)
+            ) FROM rx_declared_column WHERE v_types ->> format('%s.%I', title, name) <> type
         ) a ORDER BY a.table_place, a.place, a.line
     LOOP
         RAISE NOTICE 'rx: %', v_text;
@@ -569,6 +576,9 @@ BEGIN
         FROM rx_required_column
     )::text, true);
     PERFORM set_config('rx.declared_entities', (v_entities || COALESCE((SELECT jsonb_object_agg(title, entity) FROM rx_entity_table), '{}'))::text, true);
+    PERFORM set_config('rx.declared_types', (
+        COALESCE((SELECT jsonb_object_agg(format('%s.%I', title, name), type) FROM rx_declared_column), '{}') || v_types
+    )::text, true);
     -- 设备认得哪些列，照什么规则：日志从没提过这一列的行，设备自己填声明的默认值。前面别的应用也声明了同一列的，
     -- 有一边要求必填就算必填，默认值两边一样才算有
     PERFORM set_config('rx.declared_columns', (

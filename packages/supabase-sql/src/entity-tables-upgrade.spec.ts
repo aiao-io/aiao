@@ -1204,6 +1204,23 @@ describe('停下来：一次列全，什么都不改', { timeout: 30_000 }, () =
     expect(await everything('public.twice')).toEqual(before);
   });
 
+  it('同一条命令里，几个应用把同一列声明成了不同类型：不停下来，说出各是什么类型', async () => {
+    await db.exec(`CREATE TABLE public.mixed (id uuid PRIMARY KEY, ${systemColumns})`);
+    const declared = (type: PropertyType.integer | PropertyType.string) =>
+      declare({ name: 'Mixed', tableName: 'mixed', properties: [{ name: 'extra', type, nullable: true }] });
+    await db.exec('BEGIN');
+    try {
+      await complete(declared(PropertyType.integer));
+      const differs = (lines: string[]) => lines.filter(line => line.includes('another script'));
+      expect(differs(await complete(declared(PropertyType.integer)))).toEqual([]);
+      expect(differs(await complete(declared(PropertyType.string)))).toEqual([
+        'NOTICE: rx: public.mixed.extra is declared as varchar here and as integer by another script of this command, check that every application can read the column'
+      ]);
+    } finally {
+      await db.exec('ROLLBACK');
+    }
+  });
+
   it('继承别的表的，缺列、要改类型都请人自己动手：上级那张表改了，它跟着变，单独改不了', async () => {
     await db.exec(`
       CREATE TABLE public.papers (id uuid PRIMARY KEY, data text, ${systemColumns});
