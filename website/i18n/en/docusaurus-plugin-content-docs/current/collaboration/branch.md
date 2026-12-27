@@ -58,6 +58,8 @@ await rx.versionManager.switchBranch('feature-1');
 await rx.versionManager.switchBranch('main');
 ```
 
+Known limitation: pulled values are not in the change log. Suppose a field differs between two branches, and you then pull a newer change of that field made by someone else. After you switch away and back, the field has the old value from the local change log again. There is no error, the pending count is 0, and pulling again does not restore the new value. Rows that you created on this device after the branch was forked go back to how they were created if someone else edited them later, and show up again if someone else deleted them. Check the values after a switch, and do not overwrite the remote with an old one: set the field to the value the remote has now, save and push, and later switches keep it. Or push your local changes and pull into a new database. `0.0.32` and earlier are affected more widely: fields that are the same on both branches can go back too.
+
 Known limitation: suppose you move a child row away, delete its parent, create the parent again with its old id, and move the child back. With a `CASCADE` foreign key, the child row disappears locally when you switch to a branch that was forked before this. Switching back and pulling again do not bring it back; the remote is not affected. To avoid this, create the parent with a new id. If rows are already missing, pull into a new database. With a `RESTRICT` foreign key, PGlite cannot switch to that branch and reports a foreign key error; no data is lost. `0.0.32` does the same.
 
 ### Delete a branch
