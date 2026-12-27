@@ -692,6 +692,22 @@ export class HistoryManager {
     this.#unwrittenRedoInvalidations = new Map();
   }
 
+  /**
+   * 撤销清空之后还没恢复时，这条变更是不是清空之前记下的。
+   *
+   * @param recordAt - 变更的记录时间；没有时无从判断，返回 false
+   * @param generation - 派这条通知的事务开始时的会话代次，不在事务里为 null
+   *
+   * @internal 供 VersionManager 从一条通知里剔掉清空之前的变更
+   */
+  isRecordedBeforeClear(recordAt: unknown, generation: number | null): boolean {
+    const session = this.#undoSession$.value;
+    if (session.state === 'active' || !(recordAt instanceof Date)) return false;
+    const elapsed = recordAt.getTime() - session.clearedAt.getTime();
+    // 同一毫秒分不出先后：清空之后才开始的事务里记下的算之后，别的算之前
+    return generation === session.generation ? elapsed < 0 : elapsed <= 0;
+  }
+
   /** 用属于当前 clear session 的本地写入事件恢复 undo */
   resetSyncCleared(changeIds: readonly number[] = [], event?: UndoSessionEvent): void {
     const session = this.#undoSession$.value;
