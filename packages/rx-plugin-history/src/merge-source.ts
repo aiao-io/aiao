@@ -3,8 +3,8 @@
  *
  * @remarks
  * 推送被拒之后，退回远端的那一步也记在变更日志里（远端号是 `LOCAL_ONLY_REMOTE_ID`），每条分支各记各的。那不是用户写的，
- * 合并不搬：搬过去就成了目标分支上的一次新改动，把别人后来的值盖回旧值，还会推上去。它盖掉的那些改动也不搬，
- * 源分支上已经看不到它们了。
+ * 合并不搬：搬过去就成了目标分支上的一次新改动，把别人后来的值盖回旧值，还会推上去。它盖掉的改动，被拒的、远端收下过的
+ * 也不搬，源分支上已经看不到它们了；还没推过的照搬，写成现在的值，见 `withPutBack`。
  *
  * 没被远端收下的新行，目标上已经退掉，源分支却接着写过它、或者往它下面放过东西。只搬源分支的那几条，修改没有行可落，
  * 引用它的行外键不成立。所以这样的行整行带过去新建，下一次推送再推一次。别人删掉的、用户自己删掉的、
@@ -33,14 +33,22 @@ const isPutBack = ({ remoteId }: AiaoRxChange): boolean => remoteId === LOCAL_ON
 const without = (patch: Patch | null, fields: ReadonlySet<string>): Patch | null =>
   patch && Object.fromEntries(Object.entries(patch).filter(([field]) => !fields.has(field)));
 
-/** 一条改动里，后来退回时写成了别的值的字段换掉：新建的取退回后的值，修改的不再写它；什么都不剩的不搬 */
+/**
+ * 一条没被拒的改动里，后来退回时写成了别的值的字段换掉；什么都不剩的不搬
+ *
+ * @remarks
+ * - 远端收下过的修改不再写它：退回后的值是别人后来改的，不是用户的。
+ * - 还没推过、也没被拒的修改换成退回后的值：盖住它的不是它自己被拒，是上级改号被拒、退回原号，外键跟着上级退了回去。
+ *   用户往那个上级下面挪的这一次还算数，要搬的是上级现在的号。
+ * - 新建的一样换成退回后的值，整行少一列就建不出来。
+ */
 const withPutBack = (change: AiaoRxChange, putBack: Patch): AiaoRxChange[] => {
   const patch = change.patch as Patch;
   const replaced = new Set(
     Object.keys(patch).filter(field => Object.hasOwn(putBack, field) && !isEqual(patch[field], putBack[field]))
   );
   if (replaced.size === 0) return [change];
-  if (change.type === 'INSERT') {
+  if (change.type === 'INSERT' || change.remoteId == null) {
     const values = Object.fromEntries([...replaced].map(field => [field, putBack[field]]));
     return [{ ...change, patch: { ...patch, ...values } } as AiaoRxChange];
   }
@@ -77,7 +85,7 @@ const standing_changes = (sameRow: readonly AiaoRxChange[]): AiaoRxChange[] => {
  * 挂在可写检出位上合并时，源分支里不进影子表集的实体（QueryCache 同步的实体）落不进这套表：照写会改主检出位的表、
  * 记在主检出位的分支名下（US-314 B2.1），所以在这里一并滤掉，`merged` 也只数真正落下的。
  *
- * 退回远端的那一步不算，它盖掉的也不算，两边一起去掉才是没改过。没退掉的被拒变更还显示在源分支上，照搬。
+ * 退回远端的那一步不算，它盖掉的见 {@link standing_changes}。没退掉的被拒变更还显示在源分支上，照搬。
  */
 const find_source_changes = async (
   changeRepository: BranchChangeReader,

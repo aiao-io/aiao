@@ -28,7 +28,8 @@ interface MemoryChange {
   revertChangeId: number | null;
   /** 被远端拒绝同样只改这一列（{@link MemoryBranchHistory.reject}） */
   rejectedAt: Date | null;
-  readonly remoteId: number | null;
+  /** 远端收下时写上（{@link MemoryBranchHistory.accept}） */
+  remoteId: number | null;
 }
 
 /** 夹具实体的元数据：`parentId` 指向同一张表里的上级 */
@@ -168,16 +169,17 @@ export class MemoryBranchHistory {
    * 此后所有按 `revertChangeId = null` 过滤的查询都看不见这一行。
    */
   revert(changeId: number): void {
-    const change = this.#changes.find(candidate => candidate.id === changeId);
-    if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-    change.revertChangeId = this.#nextChangeId++;
+    this.#change(changeId).revertChangeId = this.#nextChangeId++;
+  }
+
+  /** 远端收下了这条变更：只给原行写上远端号 */
+  accept(changeId: number): void {
+    this.#change(changeId).remoteId = changeId;
   }
 
   /** 远端没收下这条变更：只给原行打上标记 */
   reject(changeId: number): void {
-    const change = this.#changes.find(candidate => candidate.id === changeId);
-    if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-    change.rejectedAt = new Date(0);
+    this.#change(changeId).rejectedAt = new Date(0);
   }
 
   /** 推送被拒之后退回远端的那一步，远端没有这一条 */
@@ -272,6 +274,12 @@ export class MemoryBranchHistory {
       remoteId
     });
     return id;
+  }
+
+  #change(id: number): MemoryChange {
+    const change = this.#changes.find(candidate => candidate.id === id);
+    if (!change) throw new Error(`夹具：没有变更 ${id}`);
+    return change;
   }
 
   #branch(id: string): MemoryBranch {

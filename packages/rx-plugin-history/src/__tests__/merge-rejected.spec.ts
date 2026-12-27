@@ -170,9 +170,9 @@ describe.each(['squash', 'normal'] as const)('被拒之后合并（%s）', strat
     const history = new MemoryBranchHistory();
     history.insert('main', 'a', { title: '旧', note: null });
     history.branch('work', 'main');
-    history.update('work', 'a', { title: '收下的', note: '收下的' });
-    history.update('work', 'a', { title: '只写了标题' });
-    history.insert('work', 'b', { title: '收下的', note: null });
+    history.accept(history.update('work', 'a', { title: '收下的', note: '收下的' }));
+    history.accept(history.update('work', 'a', { title: '只写了标题' }));
+    history.accept(history.insert('work', 'b', { title: '收下的', note: null }));
     for (const id of ['a', 'b']) {
       history.reject(history.update('work', id, { title: '被拒' }));
       history.undoRefused('work', 'UPDATE', id, { title: '别人改的' });
@@ -186,12 +186,48 @@ describe.each(['squash', 'normal'] as const)('被拒之后合并（%s）', strat
     const history = new MemoryBranchHistory();
     history.insert('main', 'a', { title: '旧' });
     history.branch('work', 'main');
-    history.update('work', 'a', { title: '收下的' });
+    history.accept(history.update('work', 'a', { title: '收下的' }));
     history.reject(history.update('work', 'a', { title: '被拒' }));
     history.undoRefused('work', 'UPDATE', 'a', { title: '收下的' });
     const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
     expect(rows).toEqual({ a: { title: '收下的' } });
     expect(merged).toBe(1);
+  });
+
+  /** `main` 上的货位 p 从 a 改到 z，还没推；`work` 从这里分出，k 原来挂在 b 上 */
+  const renamed = (): { history: MemoryBranchHistory; refused: number } => {
+    const history = new MemoryBranchHistory();
+    history.accept(history.insert('main', 'p', { slot: 'a' }));
+    history.accept(history.insert('main', 'q', { slot: 'b' }));
+    history.accept(history.insert('main', 'k', { site: 's', placeSlot: 'b' }));
+    const refused = history.update('main', 'p', { slot: 'z' });
+    history.branch('work', 'main');
+    return { history, refused };
+  };
+
+  it.each([
+    ['只改了号', {}, 's'],
+    ['同时改了别的列', { site: 's2' }, 's2']
+  ])('子分支把旧下级挪到改了号的上级下面、那次改号被拒（%s）：跟着上级落在原号上', async (_name, others, site) => {
+    const { history, refused } = renamed();
+    history.update('work', 'k', { placeSlot: 'z', ...others });
+    history.reject(refused);
+    for (const id of ['main', 'work']) history.undoRefused(id, 'UPDATE', 'p', { slot: 'a' });
+    history.undoRefused('work', 'UPDATE', 'k', { placeSlot: 'a' });
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows['k']).toEqual({ site, placeSlot: 'a' });
+    expect(merged).toBe(1);
+  });
+
+  it('那次挪动自己也被拒了：不搬，`main` 上还在原处', async () => {
+    const { history, refused } = renamed();
+    history.reject(history.update('work', 'k', { placeSlot: 'z' }));
+    history.reject(refused);
+    for (const id of ['main', 'work']) history.undoRefused(id, 'UPDATE', 'p', { slot: 'a' });
+    history.undoRefused('work', 'UPDATE', 'k', { placeSlot: 'b' });
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows['k']).toEqual({ site: 's', placeSlot: 'b' });
+    expect(merged).toBe(0);
   });
 
   it('要带的行上级不在：它、挂在它下面的都不合，只为它们带的也不带', async () => {
