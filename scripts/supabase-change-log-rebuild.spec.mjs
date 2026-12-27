@@ -296,7 +296,7 @@ describe('0.0.31 的库一次升好', { skip }, () => {
     assert.deepEqual(never.patch, {
       id: id(9),
       name: '也是',
-      updatedAt: at(0).replace('Z', '+00:00').replace('.000', '')
+      updatedAt: at(0)
     });
   });
 

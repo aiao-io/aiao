@@ -188,12 +188,9 @@ AS $$
 DECLARE
     v_type text := CASE WHEN p_before IS NULL THEN 'INSERT' WHEN p_after IS NULL THEN 'DELETE' ELSE 'UPDATE' END;
     v_id text := COALESCE(p_after, p_before)->>'id';
-    v_wall text[] := ARRAY(
-        SELECT attname::text FROM pg_catalog.pg_attribute
-        WHERE attrelid = p_table AND atttypid = 'timestamp'::regtype AND attnum > 0 AND NOT attisdropped
-    );
-    v_before jsonb := public.rx_mark_utc(p_before, v_wall);
-    v_after jsonb := public.rx_mark_utc(p_after, v_wall);
+    v_times text[] := public.rx_time_columns(p_table);
+    v_before jsonb := public.rx_mark_utc(p_before, v_times);
+    v_after jsonb := public.rx_mark_utc(p_after, v_times);
     v_old_bucket text := COALESCE(p_before->>'rx_bucket', p_before->>'rxdb_bucket');
     v_bucket text := COALESCE(p_after->>'rx_bucket', p_after->>'rxdb_bucket', v_old_bucket);
     v_moved boolean := v_type = 'UPDATE' AND v_old_bucket <> v_bucket;
@@ -884,17 +881,51 @@ BEGIN
 END;
 $$;
 
--- 不带时区的时间列存的是 UTC（客户端总是推 ISO 的 Z 时间，数据库丢掉时区），日志里补上 Z，否则设备按本地时区读
+-- 日志里的时间点跟客户端自己写的一个样：UTC、毫秒、带 Z。SQLite 本地库把时间按文本存、按文本比较，
+-- 照数据库的写法（+00:00、微秒）落到设备上，按时间查询与排序就错了。多出来的微秒截掉，跟客户端读到它时一样。
+-- 不带时区的时间列存的是 UTC（客户端总是推 ISO 的 Z 时间，数据库丢掉时区）。infinity 这类写不成这个样子的原样留着
+CREATE OR REPLACE FUNCTION public.rx_utc_time(p_value jsonb)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT CASE WHEN p_value #>> '{}' ~ '^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-][\d:]+)?$' THEN pg_catalog.to_jsonb(pg_catalog.to_char(
+        CASE WHEN p_value #>> '{}' ~ '(Z|[+-]\d\d(:\d\d)*)$' THEN (p_value #>> '{}')::timestamptz AT TIME ZONE 'UTC'
+             ELSE (p_value #>> '{}')::timestamp END,
+        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+    )) ELSE p_value END
+$$;
+
+-- 一张表里存时间点的列：timestamptz、timestamp，以及它们的数组与域。date、time 列与 JSON 里的内容不算
+CREATE OR REPLACE FUNCTION public.rx_time_columns(p_table oid)
+RETURNS text[]
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT pg_catalog.array_agg(col.attname::text)
+    FROM pg_catalog.pg_attribute AS col
+    JOIN pg_catalog.pg_type AS declared ON declared.oid = col.atttypid
+    JOIN pg_catalog.pg_type AS base ON base.oid = COALESCE(NULLIF(declared.typbasetype, 0), declared.oid)
+    WHERE col.attrelid = p_table AND col.attnum > 0 AND NOT col.attisdropped
+      AND CASE WHEN base.typcategory = 'A' THEN base.typelem ELSE base.oid END IN ('timestamp'::regtype, 'timestamptz'::regtype)
+$$;
+
+-- 一行里的时间列换成上面的写法；p_columns 取自 rx_time_columns
 CREATE OR REPLACE FUNCTION public.rx_mark_utc(p_row jsonb, p_columns text[])
 RETURNS jsonb
 LANGUAGE sql
-IMMUTABLE
+STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT CASE WHEN p_columns IS NULL OR p_row IS NULL THEN p_row ELSE p_row || COALESCE((
-        SELECT pg_catalog.jsonb_object_agg(name, (p_row->>name) || 'Z')
+        SELECT pg_catalog.jsonb_object_agg(name, CASE WHEN pg_catalog.jsonb_typeof(p_row->name) = 'array' THEN COALESCE((
+            SELECT pg_catalog.jsonb_agg(public.rx_utc_time(item) ORDER BY place)
+            FROM pg_catalog.jsonb_array_elements(p_row->name) WITH ORDINALITY AS items(item, place)
+        ), '[]') ELSE public.rx_utc_time(p_row->name) END)
         FROM pg_catalog.unnest(p_columns) AS names(name)
-        WHERE p_row->>name ~ '^\d'
+        WHERE p_row ? name
     ), '{}'::jsonb) END
 $$;
 
@@ -988,6 +1019,7 @@ DECLARE
         WHERE value <> p_before->key AND key NOT IN ('createdAt', 'updatedAt')
     );
     v_typed jsonb;
+    v_times text[];
 BEGIN
     IF v_other IS NULL THEN
         RETURN false;
@@ -996,7 +1028,9 @@ BEGIN
     v_other := v_other - public.rx_hidden_columns(p_table);
     EXECUTE pg_catalog.format('SELECT pg_catalog.to_jsonb(pg_catalog.jsonb_populate_record(NULL::%s, $1))', p_table)
     INTO v_typed USING v_other;
-    RETURN public.rx_wanted_row(p_before, v_typed, v_other) <> p_before;
+    -- 时间按日志里的写法比：推送方的旧值是从日志里拉到的，只到毫秒
+    v_times := public.rx_time_columns(p_table);
+    RETURN public.rx_mark_utc(public.rx_wanted_row(p_before, v_typed, v_other), v_times) <> public.rx_mark_utc(p_before, v_times);
 EXCEPTION WHEN data_exception OR integrity_constraint_violation OR syntax_error THEN
     RETURN true;
 END;
@@ -1162,22 +1196,17 @@ BEGIN
 
     WITH taken AS (
         DELETE FROM public.rx_change_pending WHERE "txId" = pg_catalog.pg_current_xact_id() RETURNING *
-    ), wall AS (
-        SELECT attrelid, pg_catalog.array_agg(attname::text) AS columns
-        FROM pg_catalog.pg_attribute
-        WHERE attrelid = ANY (ARRAY(SELECT "tableId" FROM taken)) -- 写成 IN 就要连接，每次都把整个目录扫一遍
-          AND atttypid = 'timestamp'::regtype AND attnum > 0 AND NOT attisdropped
-        GROUP BY attrelid
-    ), hidden AS (
-        SELECT "tableId", public.rx_hidden_columns("tableId") AS columns FROM taken GROUP BY "tableId"
+    ), per_table AS (
+        SELECT "tableId", public.rx_hidden_columns("tableId") AS hidden, public.rx_time_columns("tableId") AS times
+        FROM taken GROUP BY "tableId"
     ), net AS MATERIALIZED ( -- 只被引用一次，不写明的话规划器把它并进下面的查询，整行的换算每用到一处就重做一遍
         SELECT taken.seq, taken.rank, taken.later, taken."laterRank", taken.emptied, taken."emptiedRank",
                taken."tableId", taken.namespace, taken.entity, taken."entityId", taken.actor, taken.role,
                taken.correction, taken.op, taken.requested, taken.times, taken.stale, taken.missing, taken."clientId", taken."localId",
-               hidden.columns AS hidden,
-               public.rx_mark_utc(taken."beforeData", wall.columns) AS before,
-               public.rx_mark_utc(taken."afterData", wall.columns) AS after,
-               public.rx_mark_utc(taken.wanted, wall.columns) AS wanted,
+               per_table.hidden,
+               public.rx_mark_utc(taken."beforeData", per_table.times) AS before,
+               public.rx_mark_utc(taken."afterData", per_table.times) AS after,
+               public.rx_mark_utc(taken.wanted, per_table.times) AS wanted,
                (SELECT pg_catalog.jsonb_object_agg(name, taken."afterData"->>name) FROM pg_catalog.unnest(taken.texts) AS names(name)) AS texts,
                CASE WHEN taken."beforeData" IS NULL THEN 'INSERT' WHEN taken."afterData" IS NULL THEN 'DELETE' ELSE 'UPDATE' END AS type,
                COALESCE(taken."beforeData"->>'rx_bucket', taken."beforeData"->>'rxdb_bucket') AS old_bucket,
@@ -1198,8 +1227,7 @@ BEGIN
                    ), 'epoch'::timestamptz)
                END) AS edited_at
         FROM taken
-        JOIN hidden ON hidden."tableId" = taken."tableId"
-        LEFT JOIN wall ON wall.attrelid = taken."tableId"
+        JOIN per_table ON per_table."tableId" = taken."tableId"
     ), numbered AS MATERIALIZED (
         SELECT pg_catalog.nextval('public.rx_change_id_seq')::integer AS id, placed.*
         FROM (
@@ -1358,7 +1386,6 @@ REVOKE ALL ON FUNCTION public.rx_order_pending_changes() FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public.rx_compare_pushed_rows(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_write_changes(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_log_row_change(oid, text, text, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.rx_mark_utc(jsonb, text[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_edit_time(timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_wanted_row(jsonb, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_hidden_columns(oid) FROM PUBLIC, anon, authenticated;
@@ -2094,6 +2121,10 @@ GRANT EXECUTE ON FUNCTION public.rx_is_follow_up_change(integer) TO authenticate
 GRANT EXECUTE ON FUNCTION public.rx_selectable_columns(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_assert_snapshot_filter_columns(jsonb, text[]) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_selectable_row_expression(text[]) TO anon, authenticated;
+-- 按授权分区拉取与推到分支都以调用者身份换时间的写法；这三个不读业务表
+GRANT EXECUTE ON FUNCTION public.rx_time_columns(oid) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_mark_utc(jsonb, text[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_utc_time(jsonb) TO anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.rx_pull_bucket_changes(
     p_since_id integer,
@@ -2139,7 +2170,12 @@ BEGIN
             MESSAGE = 'rx: id and bucket columns must be readable for bucket sync';
     END IF;
     PERFORM public.rx_assert_snapshot_filter_columns(p_filter, v_columns);
-    v_row_expression := public.rx_selectable_row_expression(v_columns);
+    -- 行里的时间写法跟日志的一样，条件也照这个写法比
+    v_row_expression := pg_catalog.format(
+        'public.rx_mark_utc(%s, %L::text[])',
+        public.rx_selectable_row_expression(v_columns),
+        public.rx_time_columns(pg_catalog.format('%I.%I', p_namespace, v_table_name)::regclass)
+    );
 
     -- 当前行按 id 列自己的类型找：id::text 比文本用不上主键索引，每条日志都要扫一遍业务表；
     -- 文本还认不出同一个 id 的不同写法（大写的 uuid），会把还在的行当成已删除。
@@ -2252,7 +2288,11 @@ BEGIN
             MESSAGE = 'rx: id and bucket columns must be readable for bucket sync';
     END IF;
     PERFORM public.rx_assert_snapshot_filter_columns(p_filter, v_columns);
-    v_row_expression := public.rx_selectable_row_expression(v_columns);
+    v_row_expression := pg_catalog.format(
+        'public.rx_mark_utc(%s, %L::text[])',
+        public.rx_selectable_row_expression(v_columns),
+        public.rx_time_columns(pg_catalog.format('%I.%I', p_namespace, v_table_name)::regclass)
+    );
 
     -- 游标按 id 列自己的类型比较，与 ORDER BY 同一个序（整数 id 按文本比较时 '10' < '9'）
     SELECT pg_catalog.format_type(attribute.atttypid, attribute.atttypmod)

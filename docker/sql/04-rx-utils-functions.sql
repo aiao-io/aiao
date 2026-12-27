@@ -1317,7 +1317,8 @@ BEGIN
         v_before := NULLIF(v_states->v_key, 'null'::jsonb);
       ELSIF v_change->>'table' IS NOT NULL THEN
         EXECUTE pg_catalog.format(
-          'SELECT pg_catalog.to_jsonb(source.*) FROM %I.%I AS source WHERE source.id::text = $1 LIMIT 1',
+          'SELECT public.rx_mark_utc(pg_catalog.to_jsonb(source.*), public.rx_time_columns(source.tableoid))
+           FROM %I.%I AS source WHERE source.id::text = $1 LIMIT 1',
           COALESCE(v_change->>'schema', 'public'), v_change->>'table'
         ) INTO v_before USING v_change->>'entityId';
       END IF;

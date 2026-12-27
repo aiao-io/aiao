@@ -662,7 +662,7 @@ test('编号以前用大写写过的记录，自己加的列空着：跟表里�
 
 test('域类型、枚举、数组、金额、日期、时间间隔：日志里的写法跟表里的对得上，再跑一遍什么都不变', { skip }, async t => {
   const columns = (kind, mail, state) =>
-    `id uuid PRIMARY KEY, kind ${kind}, mail ${mail}, state ${state}, tags text[], price numeric(10,2), due timestamp, day date, span interval`;
+    `id uuid PRIMARY KEY, kind ${kind}, mail ${mail}, state ${state}, tags text[], price numeric(10,2), due timestamp, seen timestamptz, day date, span interval`;
   const [stored, plain] = [columns('kind_name', 'mail_address', 'progress'), columns('text', 'text', 'text')];
   const server = await createServer({
     tables: '',
@@ -689,6 +689,7 @@ test('域类型、枚举、数组、金额、日期、时间间隔：日志里�
     tags: ['x', 'y'],
     price: '12.50',
     due: '2026-12-01T08:00:00',
+    seen: '2026-12-01T08:00:00.000Z',
     day: '2026-12-01',
     span: '1 day'
   };
@@ -700,7 +701,12 @@ test('域类型、枚举、数组、金额、日期、时间间隔：日志里�
     );
     await amy.push();
     await server.db.exec(`INSERT INTO public.${table} (id, kind) VALUES ('${id(3)}', '丙')`);
-    await quietly(server, table, `UPDATE public.${table} SET state = 'open', price = 3 WHERE id = '${id(1)}'`);
+    // 带微秒的时间：日志只到毫秒，再跑一遍不能当成对不上
+    await quietly(
+      server,
+      table,
+      `UPDATE public.${table} SET state = 'open', price = 3, seen = '2026-12-01T09:00:00.123456Z' WHERE id = '${id(1)}'`
+    );
   }
   const scripts = await upgradeScripts({ overrides });
   await runBatch(server.db, scripts);
@@ -708,6 +714,10 @@ test('域类型、枚举、数组、金额、日期、时间间隔：日志里�
   const device = await server.device(BEN);
   await device.pull();
   await pullBucket(device, 'cards', 'team:east', 0);
+  // 拉到的时间只到毫秒：比之前把库里的也截到毫秒
+  for (const table of ['things', 'cards']) {
+    await quietly(server, table, `UPDATE public.${table} SET seen = date_trunc('milliseconds', seen)`);
+  }
   await assertSynced(device, 'things', 'cards');
 });
 

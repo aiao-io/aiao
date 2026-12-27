@@ -238,7 +238,7 @@
       "securityDefiner": true
     },
     "rx_mark_utc(p_row jsonb, p_columns text[])": {
-      "executableBy": [],
+      "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
       "securityDefiner": false
     },
     "rx_merge_pending_changes()": {
@@ -449,6 +449,10 @@
       "executableBy": [],
       "securityDefiner": false
     },
+    "rx_time_columns(p_table oid)": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
+      "securityDefiner": false
+    },
     "rx_unique_values(p_index oid)": {
       "executableBy": [],
       "securityDefiner": true
@@ -458,6 +462,10 @@
       "securityDefiner": false
     },
     "rx_update_timestamp_trigger()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
+      "securityDefiner": false
+    },
+    "rx_utc_time(p_value jsonb)": {
       "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
       "securityDefiner": false
     },

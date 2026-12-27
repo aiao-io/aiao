@@ -189,6 +189,10 @@ GRANT EXECUTE ON FUNCTION public.rx_jsonb_matches_filter(jsonb, jsonb) TO anon, 
 GRANT EXECUTE ON FUNCTION public.rx_selectable_columns(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_assert_snapshot_filter_columns(jsonb, text[]) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_selectable_row_expression(text[]) TO anon, authenticated;
+-- 分区拉取与推到分支以调用者身份换时间的写法
+GRANT EXECUTE ON FUNCTION public.rx_time_columns(oid) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_mark_utc(jsonb, text[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_utc_time(jsonb) TO anon, authenticated;
 
 -- 部署时调用的建表辅助函数不对 anon 开放
 REVOKE ALL ON FUNCTION public.rx_enable_sync_for_table(text, text, text) FROM PUBLIC, anon;
@@ -214,7 +218,6 @@ REVOKE ALL ON FUNCTION public.rx_order_pending_changes() FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public.rx_compare_pushed_rows(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_write_changes(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_edit_time(timestamptz) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.rx_mark_utc(jsonb, text[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_wanted_row(jsonb, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_hidden_columns(oid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_old_values_differ(regclass, jsonb, jsonb) FROM PUBLIC, anon, authenticated;

@@ -101,6 +101,14 @@ after(() => server.close());
 
 const without = (row, ...names) => Object.fromEntries(Object.entries(row).filter(([name]) => !names.includes(name)));
 const iso = value => new Date(value).toISOString();
+/** 表里的一行换成日志里的写法：时间是 UTC、毫秒、带 Z */
+const asLogged = row => ({
+  ...row,
+  ...Object.fromEntries(
+    ['createdAt', 'updatedAt'].filter(name => row[name]).map(name => [name, new Date(row[name]).toISOString()])
+  )
+});
+
 const minutesAgo = minutes => new Date(Date.now() - minutes * 60_000).toISOString();
 
 test('有默认值、有触发器改别的列：日志与历史记落库的值，别的设备与推送的设备拉取后都等于数据库', async () => {
@@ -114,8 +122,8 @@ test('有默认值、有触发器改别的列：日志与历史记落库的值�
   assert.equal(created.slug, 'hello');
   assert.equal(created.status, 'draft');
   const [insert] = await server.logs(mark);
-  assert.deepEqual(insert.patch, created);
-  assert.deepEqual(insert.afterData, created);
+  assert.deepEqual(insert.patch, asLogged(created));
+  assert.deepEqual(insert.afterData, asLogged(created));
   assert.equal(insert.clientId, amy.clientId);
 
   await amy.edit(['notes', 'UPDATE', id(1), { title: 'World', updatedAt: minutesAgo(2) }]);
@@ -126,8 +134,8 @@ test('有默认值、有触发器改别的列：日志与历史记落库的值�
   assert.deepEqual(
     history.map(entry => [entry.type, entry.source, entry.beforeData, entry.afterData]),
     [
-      ['INSERT', 'push', null, created],
-      ['UPDATE', 'push', created, updated]
+      ['INSERT', 'push', null, asLogged(created)],
+      ['UPDATE', 'push', asLogged(created), asLogged(updated)]
     ]
   );
   assert.deepEqual(Object.keys(history[1].patch).sort(), ['slug', 'title', 'updatedAt']);
@@ -182,7 +190,7 @@ test('只有更新时间跟推送的不一样：只有一条日志，记落库�
   await amy.push();
   const logs = await server.logs(mark);
   assert.deepEqual(logs.map(lineOf), ['UPDATE Draft 3']);
-  assert.deepEqual(logs[0].patch, without((await server.table('drafts'))[3], 'id'));
+  assert.deepEqual(logs[0].patch, without(asLogged((await server.table('drafts'))[3]), 'id'));
 });
 
 test('没有改到行就没有日志：删不存在的记录算成功，改和删自己看不到的记录报 denied', async () => {

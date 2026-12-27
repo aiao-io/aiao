@@ -75,5 +75,5 @@ DROP FUNCTION IF EXISTS public.rx_finish_push(jsonb, jsonb, jsonb, jsonb, boolea
     public.rx_old_values_differ(regclass, jsonb, jsonb), public.rx_known_row(jsonb, jsonb, text, text, text),
     public.rx_is_follow_up_change(integer),
     public.rx_text_numbers(jsonb, jsonb), public.rx_wanted_row(jsonb, jsonb, jsonb), public.rx_edit_time(timestamptz),
-    public.rx_mark_utc(jsonb, text[]), public.rx_synced_entity(oid), public.rx_log_row_change(oid, text, text, jsonb, jsonb),
+    public.rx_mark_utc(jsonb, text[]), public.rx_utc_time(jsonb), public.rx_time_columns(oid), public.rx_synced_entity(oid), public.rx_log_row_change(oid, text, text, jsonb, jsonb),
     public.rx_hidden_columns(oid), public.rx_kept_change_logs();

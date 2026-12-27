@@ -385,9 +385,7 @@ CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_differs(
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_wall text[] := ARRAY(
-        SELECT attname::text FROM pg_attribute WHERE attrelid = p_table AND atttypid = 'timestamp'::regtype AND attnum > 0 AND NOT attisdropped
-    );
+    v_times text[] := public.rx_time_columns(p_table);
 BEGIN
     EXECUTE format($query$
         SELECT count(*), min(record_id)
@@ -405,7 +403,7 @@ BEGIN
                WHERE CASE WHEN logged.data ? part.key THEN part.value #>> '{}' IS DISTINCT FROM logged.data->>part.key
                    ELSE part.value NOT IN ('null', COALESCE($5->part.key, 'null')) END
            )
-    $query$, pg_temp.rx_rebuild_own_rows(p_table)) INTO wrong, example USING p_namespace, p_entity, v_wall, p_skipped, public.rx_mark_utc(p_own, v_wall);
+    $query$, pg_temp.rx_rebuild_own_rows(p_table)) INTO wrong, example USING p_namespace, p_entity, v_times, p_skipped, public.rx_mark_utc(p_own, v_times);
 END;
 $$;
 
