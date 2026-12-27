@@ -163,7 +163,13 @@ export async function planBranch(
   settling: ReadonlySet<number>,
   keepable: ReadonlySet<string>
 ): Promise<BranchAlignment> {
-  const planned: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
+  const planned: SwitchVersionActions = {
+    deletes: new Map(),
+    updates: new Map(),
+    inserts: new Map(),
+    // 数据库会顺手改到的下级，下面由 followCascades 一并写进来
+    includesCascades: true
+  };
   for (const [key, { alignment }] of rows) {
     addAlignment(planned, key, alignment, view.present.has(rowKeyOf(rowRefOf(key))));
   }

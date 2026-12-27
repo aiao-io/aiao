@@ -155,5 +155,68 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await d.switchTo('feature');
       expect((await d.rows()).filter(row => row.includes(parcel))).toEqual([`Parcel ${parcel} 分支上 b`]);
     });
+
+    /** 经临时值互换两个货位号，下面各挂一个包裹与标签；推上去过，两个货位的改动会被拒 */
+    const swappedPlaces = async (lockChildren = false) => {
+      const d = await device();
+      const first = await d.create('Place', { label: '一', slot: 'a' });
+      const second = await d.create('Place', { label: '二', slot: 'b' });
+      const p = await d.create('Parcel', { label: 'p', slot: 'a' });
+      const q = await d.create('Parcel', { label: 'q', slot: 'b' });
+      const tag = await d.create('Tag', { label: 'q', slot: 'b' });
+      await d.push();
+      await d.rx.versionManager.createBranch('before');
+      const pushed = await d.rows();
+      for (const id of [first, second, ...(lockChildren ? [p, q, tag] : [])]) await server.lock(id);
+      await d.update('Place', first, { slot: 'tmp' });
+      await d.update('Place', second, { slot: 'a' });
+      await d.update('Place', first, { slot: 'b' });
+      return { d, p, q, tag, pushed };
+    };
+
+    it('互换货位号被拒、下级被收下了：本机与远端一致', async () => {
+      const { d } = await swappedPlaces();
+      await d.push();
+
+      expect(await d.rows()).toEqual(await serverRows(server));
+      await expectReplayable(d, 'before');
+    });
+
+    it('互换货位号被拒、下级一起被拒：退回推送前的样子', async () => {
+      const { d, pushed } = await swappedPlaces(true);
+      await d.push();
+
+      expect(await d.rows()).toEqual(pushed);
+      expect(await serverRows(server)).toEqual(pushed);
+      await expectReplayable(d, 'before');
+    });
+
+    it('互换货位号被拒、途中又挂上来一个下级：跟着它原来的上级走', async () => {
+      const { d } = await swappedPlaces();
+      const remote = await d.remote();
+      let parcel = '';
+      remote.beforeMerge = async () => {
+        remote.beforeMerge = undefined;
+        parcel = await d.create('Parcel', { label: '途中', slot: 'a' });
+      };
+      await d.push();
+
+      expect((await d.rows()).filter(row => row.includes(parcel))).toEqual([`Parcel ${parcel} 途中 b`]);
+      await expectReplayable(d, 'before');
+    });
+
+    it('互换货位号被拒、别的分支上又挂了下级：切过去对得上', async () => {
+      const { d } = await swappedPlaces();
+      await d.rx.versionManager.createBranch('feature');
+      await d.switchTo('feature');
+      const parcel = await d.create('Parcel', { label: '分支上', slot: 'a' });
+      await d.switchTo('main');
+      await d.push();
+
+      await d.switchTo('feature');
+      expect((await d.rows()).filter(row => row.includes(parcel))).toEqual([`Parcel ${parcel} 分支上 b`]);
+      await d.switchTo('main');
+      expect(await d.rows()).toEqual(await serverRows(server));
+    });
   }
 );

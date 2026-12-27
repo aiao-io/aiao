@@ -250,4 +250,26 @@ describe('改号被拒，退回时数据库顺手改到的下级', { timeout: 60
     await d.switchTo('feature');
     expect((await d.rows()).filter(row => row.includes(parcel))).toEqual([`Parcel ${parcel} 分支上 b`]);
   });
+
+  it('互换货位号被拒、下级被收下了：本机与远端一致', async () => {
+    const d = await open();
+    const first = await d.create('Place', { label: '一', slot: 'a' });
+    const second = await d.create('Place', { label: '二', slot: 'b' });
+    await d.create('Parcel', { label: 'p', slot: 'a' });
+    await d.create('Parcel', { label: 'q', slot: 'b' });
+    await d.create('Tag', { label: 'q', slot: 'b' });
+    await d.push();
+    await d.rx.versionManager.createBranch('before');
+    await server.lock(first);
+    await server.lock(second);
+    await d.update('Place', first, { slot: 'tmp' });
+    await d.update('Place', second, { slot: 'a' });
+    await d.update('Place', first, { slot: 'b' });
+    await d.push();
+
+    const remoteRows: string[] = [];
+    for (const name of NAMES) remoteRows.push(...(await server.rows(name)).map(row => describeRow(name, row)));
+    expect(await d.rows()).toEqual(remoteRows.sort());
+    await expectReplayable(d, 'before');
+  });
 });
