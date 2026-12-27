@@ -261,6 +261,33 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       ]);
     });
 
+    /** 改号会被拒的货位，下面有一个跟着它一起被拒的新包裹；子分支改过这个包裹 */
+    const rejectedParcel = async () => {
+      const { d, place } = await lockedPlace();
+      await d.update('Place', place, { slot: 'z' });
+      const parcel = await d.create('Parcel', { label: '新包裹', slot: 'z' });
+      await d.rx.versionManager.createBranch('feature');
+      await d.switchTo('feature');
+      await d.update('Parcel', parcel, { label: '改过' });
+      await d.switchTo('main');
+      await d.push();
+      expect(await d.rows()).toEqual(await serverRows(server));
+      return { d, parcel };
+    };
+
+    it('一起被拒、已经退掉的新下级：去一次留着它的子分支再回来，主分支上没有它', async () => {
+      const { d } = await rejectedParcel();
+
+      await expectReplayable(d, 'feature');
+    });
+
+    it('一起被拒的新下级，子分支改过它：合并回来时跟着退回原号的上级', async () => {
+      const { d, parcel } = await rejectedParcel();
+
+      expect(await d.rx.versionManager.mergeBranch('feature')).toMatchObject({ merged: 1 });
+      expect((await d.rows()).filter(row => row.startsWith('Parcel'))).toEqual([`Parcel ${parcel} 改过 a`]);
+    });
+
     it('接力改号被拒：远端收下了的下级留在原号上，不跟着旧上级走', async () => {
       const d = await device();
       const first = await d.create('Place', { label: '一', slot: 'a' });

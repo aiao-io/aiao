@@ -9,7 +9,8 @@
  *
  * 一种下级不跟着走：远端手里就是它现在这个号（写这几列的最后一笔有回执），号又由这次退回的另一个上级接手。写回原值。
  *
- * 删除不用管：下面还挂着不走的行时，上级根本不删，见 `rejected-alignment-blocked.ts`。
+ * 删除不用管：下面还挂着不走的行时，上级根本不删，见 `rejected-alignment-blocked.ts`。同一批里要删的下级也不跟着改：
+ * 又删又改，日志里就多出一笔修改，照日志重放会把删掉的行算回来。
  */
 import { getAiaoRxChangeKey, OnUpdateAction, repositoryKey, type SwitchVersionActions } from '@aiao/rx';
 import type { BranchReach } from '@aiao/rx-plugin-history';
@@ -60,7 +61,11 @@ class Cascades {
   /** {@link rowKeyOf} → 那一行 */
   readonly #touched: Map<string, Touched>;
   /** 清单写完之后的行：上级让出的号由谁接手，看它们 */
-  readonly #incoming: readonly { readonly repository: string; readonly row: Row }[];
+  readonly #incoming: ReadonlyMap<string, readonly Row[]>;
+  /** 仓库与几列 → 清单写完之后占着的号，用到时才算 */
+  readonly #taken = new Map<string, ReadonlySet<string>>();
+  /** 清单要删的行 */
+  readonly #leaving: ReadonlySet<string>;
   /** 改过、还没看下级的行 */
   readonly #queue: Touched[];
 
@@ -68,15 +73,22 @@ class Cascades {
     rows: RejectedLocalRows,
     reach: BranchReach,
     written: readonly Touched[],
-    { inserts }: SwitchVersionActions
+    { inserts, deletes }: SwitchVersionActions
   ) {
     this.#rows = rows;
     this.#reach = reach;
     this.#touched = new Map(written.map(row => [rowKeyOf(row), row]));
-    this.#incoming = [
+    const incoming = [
       ...written.map(row => ({ repository: row.repository, row: afterOf(row) })),
       ...[...inserts].map(([key, { patch }]) => ({ repository: rowRefOf(key).repository, row: patch as Row }))
     ];
+    this.#incoming = new Map(
+      [...Map.groupBy(incoming, ({ repository }) => repository)].map(([repository, same]) => [
+        repository,
+        same.map(({ row }) => row)
+      ])
+    );
+    this.#leaving = new Set([...deletes.keys()].map(key => rowKeyOf(rowRefOf(key))));
     this.#queue = [...written];
   }
 
@@ -98,12 +110,9 @@ class Cascades {
 
     const repository = repositoryKey(reference.repository);
     const wanted = properties.map((field, index) => [field, [parent.before[mappedProperties[index]]]]);
-    const children = await this.#rows.find(repository, Object.fromEntries(wanted));
-    const isTaken = this.#incoming.some(
-      other =>
-        other.repository === parent.repository &&
-        tupleOf(this.#rows, parent.repository, other.row, mappedProperties) === held
-    );
+    const found = await this.#rows.find(repository, Object.fromEntries(wanted));
+    const children = found.filter(child => !this.#leaving.has(rowKeyOf(child)));
+    const isTaken = this.#takenIn(parent.repository, mappedProperties).has(held);
     const staying = isTaken ? await this.#rows.remoteHeldAmong(children, properties, this.#reach) : new Set<string>();
     const values = properties.map((field, index) => {
       return [field, onUpdate === OnUpdateAction.SET_NULL ? null : after[mappedProperties[index]]] as const;
@@ -124,6 +133,18 @@ class Cascades {
       node.cascaded = { ...node.cascaded, ...Object.fromEntries(changed) };
       this.#queue.push(node);
     }
+  }
+
+  /** 清单写完之后，这几列上占着的号 */
+  #takenIn(repository: string, fields: readonly string[]): ReadonlySet<string> {
+    const key = JSON.stringify([repository, ...fields]);
+    const known = this.#taken.get(key);
+    if (known) return known;
+    const taken = new Set(
+      (this.#incoming.get(repository) ?? []).map(row => tupleOf(this.#rows, repository, row, fields))
+    );
+    this.#taken.set(key, taken);
+    return taken;
   }
 
   #nodeOf(ref: RowRef, before: Row): Touched {

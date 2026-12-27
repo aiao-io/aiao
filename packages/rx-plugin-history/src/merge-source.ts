@@ -103,6 +103,14 @@ const find_source_changes = async (
     .sort((a, b) => a.id - b.id);
 };
 
+/** 一行在源分支上退回时改写过的列：引用的上级改号被拒，外键跟着上级退了回去，源分支上留着的是这个值 */
+const put_back_values = (sameRow: readonly AiaoRxChange[], sourceBranchId: string): Patch => {
+  const putBacks = sameRow.filter(
+    change => change.branchId === sourceBranchId && change.type === 'UPDATE' && isPutBack(change)
+  );
+  return Object.assign({}, ...putBacks.map(({ patch }) => patch)) as Patch;
+};
+
 /**
  * 目标上被拒之后退掉的行：键 → 要用到时整行带过去的那一条，值是源分支动它之前的；不能带的为 `null`
  *
@@ -156,7 +164,8 @@ const find_dropped_rows = async (
     const inserted = onTarget.findLast(({ type }) => type === 'INSERT');
     const { created, values } = log.on(atFork);
     const isCarriable = inserted?.rejectedAt != null && created !== undefined && log.on(source).isPresent;
-    rows.set(key, isCarriable ? ({ ...created, patch: values, inversePatch: null } as AiaoRxChange) : null);
+    const patch = { ...values, ...put_back_values(log.changesOn(source), sourceBranchId) };
+    rows.set(key, isCarriable ? ({ ...created, patch, inversePatch: null } as AiaoRxChange) : null);
   }
   return rows;
 };
