@@ -84,7 +84,7 @@ const noteLinked = (nullable: boolean): EntityType => {
   return NoteLinked;
 };
 
-/** 示例所在的文档与标题；`renameColumnIn`、`relaxColumnIn` 是两种库各自的示例前面那一行 */
+/** 示例所在的文档与标题；`renameColumnIn`、`relaxColumnIn` 是各种库的示例前面那一行 */
 const DOCS = {
   中文: {
     path: 'website/docs/migration/schema.md',
@@ -97,7 +97,13 @@ const DOCS = {
       SQLite: 'SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：',
       PGlite: 'PGlite 上每张表一个，名字是 `<表名>_change_trigger`：'
     },
-    relaxColumnIn: { SQLite: 'SQLite 系列改不了列的约束，要换成一个新列：', PGlite: 'PGlite 可以直接放开：' }
+    relaxColumnIn: {
+      PGlite: 'PGlite 直接放开：',
+      SQLite:
+        'SQLite 3.53 及以上（`rx-adapter-sqlite-wasm`、`rx-adapter-wa-sqlite` 自带的都够；Electron 用 `SELECT sqlite_version()` 看）：',
+      'SQLite 低于 3.53':
+        '更低的 SQLite 没有这一句（`rx-adapter-sqliteai` 是 3.50.4，`rx-adapter-tauri` 是 3.48.0），要换成一个新列：'
+    }
   },
   英文: {
     path: 'website/i18n/en/docusaurus-plugin-content-docs/current/migration/schema.md',
@@ -112,8 +118,11 @@ const DOCS = {
       PGlite: 'PGlite has one per table, named `<table>_change_trigger`:'
     },
     relaxColumnIn: {
-      SQLite: 'The SQLite family cannot change the constraint of a column, so replace the column with a new one:',
-      PGlite: 'PGlite can relax it directly:'
+      PGlite: 'PGlite can relax it directly:',
+      SQLite:
+        'SQLite 3.53 and later (the versions bundled with `rx-adapter-sqlite-wasm` and `rx-adapter-wa-sqlite` are recent enough; on Electron, check with `SELECT sqlite_version()`):',
+      'SQLite 低于 3.53':
+        'Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:'
     }
   }
 } as const;
@@ -396,8 +405,15 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
     describe('必填改成可空', () => {
       const REQUIRED = noteLevelled({});
       const NULLABLE = noteLevelled({ nullable: true });
-      const relaxColumn = (edit?: (code: string) => string) =>
-        migrationIn(doc.dropColumn, doc.relaxColumnIn[backend], edit);
+      const REPLACE = 'SQLite 低于 3.53';
+      /** 这种库能用的写法；换成新列的那一种，新引擎上也跑得通 */
+      const ways = backend === 'SQLite' ? ([backend, REPLACE] as const) : ([backend] as const);
+      const relaxColumn = (way: keyof typeof doc.relaxColumnIn, edit?: (code: string) => string) =>
+        migrationIn(doc.dropColumn, doc.relaxColumnIn[way], edit);
+      const edited = (code: string, pattern: RegExp, replacement: string) => {
+        if (!pattern.test(code)) throw new Error('示例里没有要改的那一句');
+        return code.replace(pattern, replacement);
+      };
       const table = backend === 'SQLite' ? '"app$note"' : '"app"."note"';
       const newName = () => `docs-${crypto.randomUUID()}`;
       const NOT_NULL = /not[ -]null constraint/i;
@@ -446,48 +462,48 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         expect(library.pushed).toMatchObject([{ title: '旧行', level: 'low' }]);
       });
 
-      it.each([
-        ['普通字段', {}],
-        ['唯一字段', { unique: true }]
-      ])('照示例放开旧列，%s：拉得下来，存得了空值，分支、唯一约束和变更日志都照旧', async (_what, declared) => {
-        const Version = noteLevelled({ ...declared, nullable: true });
-        const log = await writtenBy(Version, async Note => {
-          await leftEmpty(Note);
-          await cleared('level')(Note);
-        });
-        const dbName = newName();
-        const before = await open(dbName, [noteLevelled(declared)]);
-        await before.save(before.entities[0], { title: '分支之前', level: 'a' });
-        await before.rx.versionManager.createBranch('feature');
-        await before.save(before.entities[0], { title: '分支之后', level: 'b' });
-        const recorded = (await before.rows(AiaoRxChange)).length;
-        await closeAll();
+      it.each(ways.flatMap(way => [[way, '普通字段', {}] as const, [way, '唯一字段', { unique: true }] as const]))(
+        '照示例放开旧列（%s），%s：拉得下来，存得了空值，分支、唯一约束和变更日志都照旧',
+        async (way, _what, declared) => {
+          const Version = noteLevelled({ ...declared, nullable: true });
+          const log = await writtenBy(Version, async Note => {
+            await leftEmpty(Note);
+            await cleared('level')(Note);
+          });
+          const dbName = newName();
+          const before = await open(dbName, [noteLevelled(declared)]);
+          await before.save(before.entities[0], { title: '分支之前', level: 'a' });
+          await before.rx.versionManager.createBranch('feature');
+          await before.save(before.entities[0], { title: '分支之后', level: 'b' });
+          const recorded = (await before.rows(AiaoRxChange)).length;
+          await closeAll();
 
-        const library = await open(dbName, [Version, Todo], relaxColumn(), log);
-        expect(await library.rows(AiaoRxChange), '换列不是应用的改动').toHaveLength(recorded);
-        expect((await library.rx.syncManager.pull()).failures).toEqual([]);
-        const expected = { 分支之前: 'a', 分支之后: 'b', 没填的: null, 清空的: null };
-        expect(await levels(library)).toEqual(expected);
-        expect(await library.rows(library.entities[1])).toHaveLength(1);
-        await roundTrip(library, 'level');
-        expect(await levels(library)).toEqual(expected);
+          const library = await open(dbName, [Version, Todo], relaxColumn(way), log);
+          expect(await library.rows(AiaoRxChange), '放开旧列不是应用的改动').toHaveLength(recorded);
+          expect((await library.rx.syncManager.pull()).failures).toEqual([]);
+          const expected = { 分支之前: 'a', 分支之后: 'b', 没填的: null, 清空的: null };
+          expect(await levels(library)).toEqual(expected);
+          expect(await library.rows(library.entities[1])).toHaveLength(1);
+          await roundTrip(library, 'level');
+          expect(await levels(library)).toEqual(expected);
 
-        await noteOf(library.entities[0], { title: '新行' });
-        expect((await library.rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { title: '新行', level: null } });
-        const duplicate = library.save(library.entities[0], { title: '重复', level: 'a' });
-        if ('unique' in declared) await expect(duplicate).rejects.toThrow(/unique/i);
-        else await duplicate;
-        await closeAll();
+          await noteOf(library.entities[0], { title: '新行' });
+          expect((await library.rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { title: '新行', level: null } });
+          const duplicate = library.save(library.entities[0], { title: '重复', level: 'a' });
+          if ('unique' in declared) await expect(duplicate).rejects.toThrow(/unique/i);
+          else await duplicate;
+          await closeAll();
 
-        const again = await open(dbName, [Version, Todo], relaxColumn(), log);
-        expect(await levels(again)).toMatchObject({ ...expected, 新行: null });
-      });
+          const again = await open(dbName, [Version, Todo], relaxColumn(way), log);
+          expect(await levels(again)).toMatchObject({ ...expected, 新行: null });
+        }
+      );
 
-      it('列上原来的默认值跟着换过去：加字段之前的旧行切走再切回来不变', async () => {
+      it.each(ways)('列上原来的默认值留着（%s）：加字段之前的旧行切走再切回来不变', async way => {
         const dbName = await libraryWithBranch();
         await open(dbName, [noteLevelled({ default: 'normal' })]);
         await closeAll();
-        const library = await open(dbName, [NULLABLE], relaxColumn());
+        const library = await open(dbName, [NULLABLE], relaxColumn(way));
         await roundTrip(library, 'level');
         expect(await levels(library)).toEqual({ 分支之前: 'normal', 分支之后: 'normal' });
       });
@@ -495,22 +511,20 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       it('字段现在带着默认值，也写到列上：拉取加字段之前的旧记录，与新装的设备一样', async () => {
         const Version = noteLevelled({ nullable: true, default: 'normal' });
         const log = await writtenBy(NoteBefore, leftEmpty);
-        const withDefault = (code: string) => {
-          const edited =
-            backend === 'SQLite' ?
-              code.replace(/const byDefault = .*;/, `const byDefault = " DEFAULT 'normal'";`)
-            : code.replace(
-                /await executor\.query\(`ALTER TABLE .*\n/,
-                `$&await executor.query(\`ALTER TABLE ${table} ALTER COLUMN "level" SET DEFAULT 'normal'\`);\n`
-              );
-          if (edited === code) throw new Error('示例里没有要改的那一句');
-          return edited;
-        };
-        const upgraded = await open(await libraryOf(REQUIRED), [Version, Todo], relaxColumn(withDefault), log);
+        const relaxed = relaxColumn(backend === 'SQLite' ? REPLACE : backend, code =>
+          backend === 'SQLite' ?
+            edited(code, /const byDefault = .*;/, `const byDefault = " DEFAULT 'normal'";`)
+          : edited(
+              code,
+              /await executor\.query\(`ALTER TABLE .*\n/,
+              `$&await executor.query(\`ALTER TABLE ${table} ALTER COLUMN "level" SET DEFAULT 'normal'\`);\n`
+            )
+        );
+        const upgraded = await open(await libraryOf(REQUIRED), [Version, Todo], relaxed, log);
         await upgraded.rx.syncManager.pull();
         expect(await levels(upgraded)).toEqual({ 没填的: 'normal' });
         await closeAll();
-        const installed = await open(newName(), [Version, Todo], relaxColumn(withDefault), log);
+        const installed = await open(newName(), [Version, Todo], relaxed, log);
         await installed.rx.syncManager.pull();
         expect(await levels(installed)).toEqual({ 没填的: 'normal' });
       });
@@ -546,12 +560,12 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         expect(await levels(notUpgraded)).toEqual({ 没填的: '', 清空的: '' });
       });
 
-      it('建表时就带着取值检查的列：SQLite 换不了，旧数据没动；PGlite 放得开', async () => {
+      it.each(ways)('建表时就带着取值检查的列（%s）：换成新列的写法换不了，旧数据没动；别的放得开', async way => {
         const kind = { type: PropertyType.enum, enum: ['low', 'high'] };
         const Before = noteLevelled(kind);
         const dbName = await libraryOf(Before, { title: '旧行', level: 'low' });
-        const relaxed = open(dbName, [noteLevelled({ ...kind, nullable: true })], relaxColumn());
-        if (backend === 'PGlite') {
+        const relaxed = open(dbName, [noteLevelled({ ...kind, nullable: true })], relaxColumn(way));
+        if (way !== REPLACE) {
           const { entities, save } = await relaxed;
           await save(entities[0], { title: '新行' });
           return;
@@ -561,17 +575,48 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         expect(await levels(await open(dbName, [Before]))).toEqual({ 旧行: 'low' });
       });
 
-      it('关系的外键列：SQLite 换完外键约束就没了，不报错；PGlite 还在', async () => {
+      const withReference = (code: string) =>
+        edited(code, /\$\{byDefault\}`/, '${byDefault} REFERENCES "app$todo"("id")`');
+      it.each([
+        ...ways.map(way => [way, '原样照抄', undefined, way === REPLACE ? 0 : 1] as const),
+        ...(backend === 'SQLite' ? [[REPLACE, '补上 REFERENCES', withReference, 1] as const] : [])
+      ])('关系的外键列（%s，%s）：换成新列时漏了 REFERENCES，外键约束就没了', async (way, _what, edit, left) => {
         const dbName = newName();
         await open(dbName, [noteLinked(false), Todo]);
         await closeAll();
-        const { query } = await open(dbName, [noteLinked(true), Todo], relaxColumn());
+        const { query } = await open(dbName, [noteLinked(true), Todo], relaxColumn(way, edit));
         const constraints = await query(
           backend === 'SQLite' ?
             `SELECT "from" FROM pragma_foreign_key_list('app$note')`
           : `SELECT conname FROM pg_constraint WHERE conrelid = 'app.note'::regclass AND contype = 'f'`
         );
-        expect(constraints).toHaveLength(backend === 'SQLite' ? 0 : 1);
+        expect(constraints).toHaveLength(left);
+      });
+
+      it.each(ways)('同一次升级里先写过这张带外键的表，再放开（%s）', async way => {
+        const relations = [
+          { name: 'todo', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Todo', mappedProperty: 'id', nullable: true }
+        ] as const;
+        const linked = (nullable: boolean): EntityType => {
+          const level = { name: 'level', type: PropertyType.string, nullable } as const;
+          @Entity({ ...NOTE, properties: [TITLE, level], relations: [...relations] })
+          class NoteWithTodo extends EntityBase {}
+          return NoteWithTodo;
+        };
+        const dbName = newName();
+        const before = await open(dbName, [linked(false), Todo]);
+        await before.save(before.entities[0], { title: '旧行', level: 'low' });
+        const todo = await noteOf(before.entities[1], { completed: true });
+        await closeAll();
+
+        const library = await open(dbName, [linked(true), Todo], async entities => [
+          migration('0001-link', (executor: TransactionExecutor) =>
+            executor.query(`UPDATE ${executor.tableRef(entities[0])} SET "todoId" = '${String(todo['id'])}'`)
+          ),
+          ...(await relaxColumn(way)(entities))
+        ]);
+        await library.save(library.entities[0], { title: '新行' });
+        expect(await levels(library)).toEqual({ 旧行: 'low', 新行: null });
       });
     });
 

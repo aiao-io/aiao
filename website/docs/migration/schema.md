@@ -416,19 +416,44 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 
 ### 必填改成可空
 
-已经发布过的必填字段，不要直接改成可空。平台不改旧列的约束：在必填的那一版上建的库，这一列一直是非空的。`connect()` 不报错，之后才出问题：
+已经发布过的必填字段改成可空（`nullable: true`），要在同一版里加一条迁移，把旧库里的这一列也放开。平台不改旧列的约束：在必填的那一版上建的库，这一列一直是非空的。`connect()` 不报错，之后才出问题：
 
 - 在这些设备上，新建时不填这个字段，或者把它清空，`save()` 会报数据库的非空约束错误。
-- 应用要同步的，别的设备新建一行没填它、或者清空了它，这些设备拉取到那条记录就失败。**这一轮拉取的内容全部不写，别的实体也一样**，重试还是失败，之后什么都拉不下来。单独调用 `push()` 仍能把本机的改动推上去。
+- 应用要同步的，别的设备把它留空或者清空之后，这些设备的 `pull()`、`sync()` 每次都失败。**这一轮拉取的内容全部不写，别的实体也一样**，之后什么都拉不下来。单独调用 `push()` 仍能把本机的改动推上去。
 
-**可空的那一版还没有发布的**，另起一个可空的新字段：
+已经发布了可空的那一版、有设备卡住了的，再发一版带上这条迁移就行：设备升级之后接着拉取，没推送的改动还在，迁移本身不进变更日志。
 
-1. 旧字段保持必填，给它一个常量默认值，应用不用再填它。
-2. 新字段设成可空，连接时自动补列，[连接之后](#连接之后给新列回填)每条分支各把旧值搬过来一次。应用以后只读写新字段。
+PGlite 直接放开：
 
-新字段留空、清空，旧设备都能照常拉取。还没升级的设备也拉得下来，它们看到的旧字段是那个默认值。旧列以后要不要删，看[本节开头](#在迁移里改名删列)的第 3 步。
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    // 前面的迁移写过这张表的，不先结清外键检查就改不了表
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
+    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED');
+  },
+  async down() {}
+}
+```
 
-**可空的那一版已经发布了的**，另起字段救不了拉不下来的设备。再发一版，在迁移里把旧列放开，连接之后就能接着拉取；远端的这一列也要允许为空。SQLite 系列改不了列的约束，要换成一个新列：
+SQLite 3.53 及以上（`rx-adapter-sqlite-wasm`、`rx-adapter-wa-sqlite` 自带的都够；Electron 用 `SELECT sqlite_version()` 看）：
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (rows.length === 0) return; // 表还没有
+    await executor.query(`ALTER TABLE ${table} ALTER COLUMN "level" DROP NOT NULL`);
+  },
+  async down() {}
+}
+```
+
+更低的 SQLite 没有这一句（`rx-adapter-sqliteai` 是 3.50.4，`rx-adapter-tauri` 是 3.48.0），要换成一个新列：
 
 ```typescript
 {
@@ -455,32 +480,22 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 }
 ```
 
-PGlite 可以直接放开：
+换成新列的写法要留意：
 
-```typescript
-{
-  name: '0004-relax-note-level',
-  async up(executor) {
-    const { rows } = await executor.query(
-      `SELECT 1 FROM information_schema.columns
-       WHERE table_schema = 'app' AND table_name = 'note' AND column_name = 'level' AND is_nullable = 'NO'`
-    );
-    if (rows.length === 0) return; // 表还没有，或者这一列已经可空
-    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
-    await executor.query(`ALTER TABLE ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
-    await executor.query('SET CONSTRAINTS ALL DEFERRED');
-  },
-  async down() {}
-}
-```
+- **布尔、枚举、JSON、数组**：换不了，`DROP COLUMN` 会报错，整个升级回滚，旧数据不动。要同步的应用先调用 `push()` 推完本机的改动，再换一个 `dbName` 重新拉取。
+- **关系的外键列**：`ADD COLUMN` 那一句末尾要按关系的声明补上 `REFERENCES "app$todo"("id")`，声明了 `onDelete`、`onUpdate` 的也写上。漏了不报错，但外键约束就没有了。
+- **表改过名的**：删触发器时要留意旧表名，见[直接改列名](#直接改列名)。
 
-- 字段现在带着常量默认值、旧列上没有的，也要写到列上，重放加字段之前的旧记录时才和新装的设备一致。以默认值 `normal` 为例，SQLite 系列把 `byDefault` 直接写成 `" DEFAULT 'normal'"`，PGlite 在放开之后再执行一句 `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'`。
-- 表改过名的，删触发器时要留意旧表名，见[直接改列名](#直接改列名)。
-- SQLite 系列有两种列不能这样换：
-  - 建表时就带着取值检查的（布尔、枚举、JSON、数组），`dropColumn` 会报错，整个升级回滚。
-  - 关系的外键列，换完之后外键约束就没有了，**不会报错**。
+三种写法都一样：远端的这一列要先允许为空，再发布客户端。还在用旧版本的设备，拉取到空值同样会卡住，升级到带着迁移的版本才恢复。
 
-  这两种，要同步的应用先调用 `push()` 推完本机的改动，再换一个 `dbName` 重新拉取。不同步的应用照上面另起一个可空的字段或关系，旧的保持必填。
+字段改成可空的同时加了常量默认值、旧列上没有的，也要把默认值写到列上，重放加字段之前的旧记录时才和新装的设备一致。以默认值 `normal` 为例，PGlite 在放开之后再执行一句 `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'`；SQLite 不能给已有的列加默认值，3.53 及以上也用换成新列的写法，把 `byDefault` 直接写成 `" DEFAULT 'normal'"`。
+
+不能让还没升级的设备卡住的，不要改这个字段，另起一个可空的新字段，要赶在可空的那一版发布之前：
+
+1. 旧字段保持必填，给它一个常量默认值，应用不用再填它。
+2. 新字段设成可空，连接时自动补列，[连接之后](#连接之后给新列回填)每条分支各把旧值搬过来一次。应用以后只读写新字段。
+
+新字段留空、清空，没升级的设备都能照常拉取，它们看到的旧字段是那个默认值。旧列以后要不要删，看[本节开头](#在迁移里改名删列)的第 3 步。
 
 ### 全文搜索的字段
 

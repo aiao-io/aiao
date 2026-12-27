@@ -242,7 +242,10 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
     describe('照文档「必填改成可空」放开旧列', () => {
       const SCHEMA_DOC = 'website/docs/migration/schema.md';
-      const before = name === 'SQLite' ? 'SQLite 系列改不了列的约束，要换成一个新列：' : 'PGlite 可以直接放开：';
+      const before =
+        name === 'SQLite' ?
+          '更低的 SQLite 没有这一句（`rx-adapter-sqliteai` 是 3.50.4，`rx-adapter-tauri` 是 3.48.0），要换成一个新列：'
+        : 'PGlite 直接放开：';
       const relaxed =
         (columnDefault?: string) =>
         async (Note: EntityType): Promise<MigrationType> => {

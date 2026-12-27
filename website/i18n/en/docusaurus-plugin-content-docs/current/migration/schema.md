@@ -414,19 +414,44 @@ Treat it as adding a new field. Give the new type a new field name, make it null
 
 ### Making a required field nullable
 
-Do not simply make a required field nullable once it has been released. The platform does not change the constraint on an existing column: in a database created while the field was required, the column never accepts an empty value. `connect()` reports nothing, and the problems appear later:
+If you make a field nullable (`nullable: true`) after releasing it as required, add a migration in the same release that relaxes the column in existing databases. The platform does not change the constraint on an existing column: in a database created while the field was required, the column never accepts an empty value. `connect()` reports nothing, and the problems appear later:
 
 - On those devices, creating a row without the field, or clearing the field, makes `save()` fail with the database's not-null constraint error.
-- If the application syncs, those devices fail as soon as they pull a record in which another device created a row without the field or cleared it. **Nothing from that pull is written, including other entities.** Trying again fails the same way, so the device can no longer pull anything. Calling `push()` on its own still sends the local changes.
+- If the application syncs, once another device leaves the field empty or clears it, every `pull()` and `sync()` on those devices fails. **Nothing from that pull is written, including other entities**, so the device can no longer pull anything. Calling `push()` on its own still sends the local changes.
 
-**If you have not released the nullable version yet**, add a new nullable field instead:
+If you have already released the nullable version and some devices are stuck, release another version with this migration. After the upgrade, those devices carry on pulling. Changes that have not been pushed are kept, and the migration itself is not recorded in the change log.
 
-1. Keep the old field required and give it a constant default, so that the application no longer has to fill it in.
-2. Make the new field nullable. The column is added when connecting. Copy the old values over once on each branch [after connecting](#backfilling-a-new-column-after-connecting). From then on, the application reads and writes only the new field.
+PGlite can relax it directly:
 
-Existing devices can pull rows in which the new field is empty or was cleared. Devices that have not been upgraded can pull them too; there, the old field shows the default. Step 3 at the [start of this section](#renaming-or-dropping-a-column-in-a-migration) covers when the old column can be dropped.
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    // Settle pending foreign key checks first: rows written by earlier migrations would block ALTER TABLE
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
+    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED');
+  },
+  async down() {}
+}
+```
 
-**If you have already released the nullable version**, a new field does not help the devices that can no longer pull. Release another version that relaxes the old column in a migration; after connecting, they carry on pulling. The column on the remote has to accept empty values too. The SQLite family cannot change the constraint of a column, so replace the column with a new one:
+SQLite 3.53 and later (the versions bundled with `rx-adapter-sqlite-wasm` and `rx-adapter-wa-sqlite` are recent enough; on Electron, check with `SELECT sqlite_version()`):
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (rows.length === 0) return; // no table yet
+    await executor.query(`ALTER TABLE ${table} ALTER COLUMN "level" DROP NOT NULL`);
+  },
+  async down() {}
+}
+```
+
+Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:
 
 ```typescript
 {
@@ -453,32 +478,22 @@ Existing devices can pull rows in which the new field is empty or was cleared. D
 }
 ```
 
-PGlite can relax it directly:
+When you replace the column, watch out for the following:
 
-```typescript
-{
-  name: '0004-relax-note-level',
-  async up(executor) {
-    const { rows } = await executor.query(
-      `SELECT 1 FROM information_schema.columns
-       WHERE table_schema = 'app' AND table_name = 'note' AND column_name = 'level' AND is_nullable = 'NO'`
-    );
-    if (rows.length === 0) return; // no table yet, or the column is already nullable
-    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
-    await executor.query(`ALTER TABLE ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
-    await executor.query('SET CONSTRAINTS ALL DEFERRED');
-  },
-  async down() {}
-}
-```
+- **Boolean, enum, JSON and array columns** cannot be replaced. `DROP COLUMN` reports an error, the whole upgrade is rolled back and the old data is untouched. An application that syncs should call `push()` to send the local changes, then switch to a new `dbName` and pull again.
+- **Foreign key columns of a relation**: end the `ADD COLUMN` statement with the relation's reference, `REFERENCES "app$todo"("id")`, including `onDelete` and `onUpdate` if you declared them. If you leave it out, no error is reported, but the foreign key constraint is gone.
+- **Tables that were renamed at some point**: watch out for the old table name when you drop the triggers, see [Renaming a column in place](#renaming-a-column-in-place).
 
-- If the field now has a constant default that the old column does not have, put it on the column too. Otherwise, replaying records from before the field existed gives a different result than on a newly installed device. For the default `normal`, on the SQLite family set `byDefault` to `" DEFAULT 'normal'"`; on PGlite, also run `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'` after relaxing the column.
-- If the table was renamed at some point, watch out for the old table name when you drop the triggers, see [Renaming a column in place](#renaming-a-column-in-place).
-- On the SQLite family, two kinds of column cannot be replaced this way:
-  - Columns that the table was created with and that carry a value check (boolean, enum, JSON, arrays): `dropColumn` reports an error and the whole upgrade is rolled back.
-  - Foreign key columns of a relation: the foreign key constraint is gone afterwards, and **no error is reported**.
+In all three cases, the column on the remote has to accept empty values before you release the client. Devices still running the old version also get stuck once they pull an empty value, and recover when they upgrade to the version with the migration.
 
-  For these two, an application that syncs should call `push()` to send the local changes, then switch to a new `dbName` and pull again. An application that does not sync should add a new nullable field or relation as described above and keep the old one required.
+If the field also gets a constant default that the old column does not have, put the default on the column too. Otherwise, replaying records from before the field existed gives a different result than on a newly installed device. For the default `normal`, on PGlite also run `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'` after relaxing the column. SQLite cannot add a default to an existing column, so replace the column even on 3.53 and later, and set `byDefault` to `" DEFAULT 'normal'"`.
+
+If devices that have not been upgraded must not get stuck, leave the field as it is and add a new nullable field instead. This only works before the nullable version is released:
+
+1. Keep the old field required and give it a constant default, so that the application no longer has to fill it in.
+2. Make the new field nullable. The column is added when connecting. Copy the old values over once on each branch [after connecting](#backfilling-a-new-column-after-connecting). From then on, the application reads and writes only the new field.
+
+Devices that have not been upgraded can pull rows in which the new field is empty or was cleared; there, the old field shows the default. Step 3 at the [start of this section](#renaming-or-dropping-a-column-in-a-migration) covers when the old column can be dropped.
 
 ### Full-text search fields
 
