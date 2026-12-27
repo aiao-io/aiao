@@ -734,6 +734,37 @@ test('列名叫 source、t、data，有一列是 hstore，新建时只有编号�
   assert.equal((await server.table('odd'))[60].t, 't');
 });
 
+test('按条件同步：不经推送直接删掉的、补给推送设备的删除，不符合条件的也只说删了，不带内容', async () => {
+  const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
+  await amy.edit(
+    ['tasks', 'INSERT', id(90), { title: '机密', body: '正文', status: 'closed' }],
+    ['tasks', 'INSERT', id(91), { title: '改过', body: '正文', status: 'closed' }]
+  );
+  await amy.push();
+  await ben.pull();
+  await ben.edit(['tasks', 'UPDATE', id(91), { body: '别人的正文' }]);
+  await ben.push();
+  const mark = await server.mark();
+  await server.db.exec(`DELETE FROM public.tasks WHERE id = '${id(90)}'`);
+  // 没拉到别人的修改就删了：服务端补一条删除
+  await amy.edit(['tasks', 'DELETE', id(91)]);
+  await amy.push();
+
+  const rows = await server.as(BEN, async tx => {
+    const filter = { combinator: 'and', rules: [{ field: 'status', operator: '=', value: 'doing' }] };
+    return (
+      await tx.query(`SELECT * FROM public.rx_pull_changes($1, 100, 'public', 'Task', 'main', $2)`, [
+        mark,
+        JSON.stringify(filter)
+      ])
+    ).rows;
+  });
+  assert.deepEqual(rows.map(lineOf), ['DELETE Task 90', 'DELETE Task 91', 'DELETE Task 91']);
+  for (const row of rows) {
+    assert.deepEqual([row.patch, row.inversePatch, row.beforeData, row.afterData], [null, {}, null, null]);
+  }
+});
+
 test('不经推送直接改表：触发器当场写，一步一条，内容是改完的样子', async () => {
   const mark = await server.mark();
   await server.db.exec(`

@@ -2045,12 +2045,15 @@ SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT CASE
+        WHEN p_filter IS NULL OR change.type = 'INSERT' THEN change
+        -- 删的时候不符合条件（补写、重建出来的删除说不准当时的样子，一样算）：只说删了，不带内容。inversePatch 写成空对象：
+        -- 设备看到空值会当它没有过，同一页里又建又删的，手里的旧行就删不掉
+        WHEN change.type = 'DELETE' THEN CASE
+            WHEN change."snapshotComplete" AND public.rx_jsonb_matches_filter(change."beforeData", p_filter) THEN change
+            ELSE pg_catalog.jsonb_populate_record(change, '{"patch": null, "inversePatch": {}, "beforeData": null, "afterData": null}')
+        END
         -- 改之前就符合条件的，原样给，不必逐行转换
-        WHEN p_filter IS NULL OR NOT change."snapshotComplete" OR change.type = 'INSERT'
-          OR public.rx_jsonb_matches_filter(change."beforeData", p_filter) THEN change
-        -- 删的时候不符合条件：只说删了，不带内容。写成空对象：设备看到空值会当它没有过，同一页里又建又删的，手里的旧行就删不掉
-        WHEN change.type = 'DELETE'
-        THEN pg_catalog.jsonb_populate_record(change, '{"inversePatch": {}, "beforeData": null}')
+        WHEN NOT change."snapshotComplete" OR public.rx_jsonb_matches_filter(change."beforeData", p_filter) THEN change
         -- 这条修改让记录开始符合条件：按条件同步的设备上还没有它，给一条整行的新增（US-250）。
         -- 同一次推送里补的不算（带本地序号的都不是补的），整行已经由它前面那条给过；推送的设备再收到整行，会盖掉它随后又推的修改
         WHEN change."localId" IS NOT NULL OR NOT public.rx_is_follow_up_change(change.id)
