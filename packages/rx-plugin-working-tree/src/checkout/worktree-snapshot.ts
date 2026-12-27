@@ -27,6 +27,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxMigration,
+  AiaoRxSync,
   cloneEntityClasses,
   getEntityMetadata,
   parseAiaoRxChangeKey,
@@ -241,7 +242,11 @@ const deltaOf = async (
   }
   if (target.branchId === activeBranchId) return emptyActions();
   return compute_switch_branch_actions(
-    { branchRepository: executor.getRepository(AiaoRxBranch), changeRepository: executor.getRepository(AiaoRxChange) },
+    {
+      branchRepository: executor.getRepository(AiaoRxBranch),
+      changeRepository: executor.getRepository(AiaoRxChange),
+      syncRepository: executor.getRepository(AiaoRxSync)
+    },
     target.branchId,
     activeBranchId
   );
@@ -316,7 +321,11 @@ async function* readPages(
 
 const emptyActions = (): SwitchVersionActions => ({ deletes: new Map(), updates: new Map(), inserts: new Map() });
 
-/** 只留快照里有的实体：增量里别的表（系统表、查询缓存）在快照库里没有。 */
+/**
+ * 只留快照里有的实体：增量里别的表（系统表、查询缓存）在快照库里没有。
+ *
+ * 级联改动记齐了没有原样带过去：外键只连着业务表，去掉的那几张不会被谁带动。
+ */
 const onlyCopied = (actions: SwitchVersionActions, copied: readonly EntityType[]): SwitchVersionActions => {
   const identities = new Set(
     copied.map(EntityClass => {
@@ -331,5 +340,10 @@ const onlyCopied = (actions: SwitchVersionActions, copied: readonly EntityType[]
         return identities.has(`${namespace}:${name}`);
       })
     );
-  return { deletes: keep(actions.deletes), updates: keep(actions.updates), inserts: keep(actions.inserts) };
+  return {
+    deletes: keep(actions.deletes),
+    updates: keep(actions.updates),
+    inserts: keep(actions.inserts),
+    includesCascades: actions.includesCascades
+  };
 };

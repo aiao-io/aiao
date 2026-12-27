@@ -150,6 +150,8 @@ const stripBookkeepingUpdates = (updates: Map<string, SwitchVersionChange>): Map
  * 里同一行写了两次），折叠按下标正向应用、逆向撤销，交进来的顺序就是语义——调用方按 `sequence` 排好。
  * 仍然走切分支那一份折叠而不是就地手写三个分支——补丁要不要拷贝、`inserts` 与 `deletes` 撞键时谁让谁、
  * 「插入之后又修改」怎么并成一条插入，这些细节在那一份里已经被切分支的用例钉过一遍。
+ *
+ * 结果不带 `includesCascades`：数据库的级联改动记齐了没有，单元里看不出来，由调用方照 `recorded-cascades.ts` 判断后补上。
  */
 export const projectionActionsOf = (
   units: readonly WorkingTreeProjectionUnit[],

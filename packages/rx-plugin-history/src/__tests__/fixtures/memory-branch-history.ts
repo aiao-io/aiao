@@ -1,4 +1,4 @@
-import { getAiaoRxEntityIdentityKey, type AiaoRxBranch, type AiaoRxChange } from '@aiao/rx';
+import { getAiaoRxEntityIdentityKey, type AiaoRxBranch, type AiaoRxChange, type AiaoRxSync } from '@aiao/rx';
 import type { SwitchBranchActionReaders } from '../../switch-branch-actions.js';
 
 /** 夹具里的实体都挂在这一个命名空间与实体名下。 */
@@ -20,6 +20,11 @@ interface MemoryChange {
   readonly inversePatch: MemoryRow | null;
   /** 撤销只改这一列（{@link MemoryBranchHistory.revert}），所以它不是只读的 */
   revertChangeId: number | null;
+  /** 第 n 条写在第 n 毫秒 */
+  readonly createdAt: Date;
+  /** 远端拒绝了它（{@link MemoryBranchHistory.reject}）的时刻 */
+  rejectedAt: Date | null;
+  readonly tableSetSuffix: string | null;
 }
 
 /** 夹具里一条分支行用到的字段。 */
@@ -48,10 +53,13 @@ const matches = (row: Record<string, unknown>, rule: QueryRule): boolean => {
   switch (rule.operator) {
     case '=':
       return value === rule.value;
+    case '!=':
+      return value !== rule.value;
     case '>':
       return (value as number) > (rule.value as number);
     case '>=':
-      return (value as number) >= (rule.value as number);
+      // SQL 里空值和什么比都不成立
+      return value !== null && (value as number) >= (rule.value as number);
     case '<':
       return (value as number) < (rule.value as number);
     case '<=':
@@ -88,6 +96,7 @@ const query = <T extends object>(rows: readonly T[], options: QueryOptions): T[]
 export class MemoryBranchHistory {
   readonly #branches: MemoryBranch[] = [];
   readonly #changes: MemoryChange[] = [];
+  readonly #pulls: { readonly lastPulledAt: Date }[] = [];
   #nextChangeId = 1;
 
   constructor(rootBranchId = 'main') {
@@ -154,6 +163,21 @@ export class MemoryBranchHistory {
     change.revertChangeId = this.#nextChangeId++;
   }
 
+  /** 拉取一次：不记变更日志，只在同步记录里留下时刻，算在下一条变更之前。 */
+  pull(): void {
+    this.#pulls.push({ lastPulledAt: new Date(this.#nextChangeId - 0.5) });
+  }
+
+  /** 推送一条变更时被远端拒绝，算在下一条变更之前。 */
+  reject(changeId: number): void {
+    this.#changes.find(({ id }) => id === changeId)!.rejectedAt = new Date(this.#nextChangeId - 1);
+  }
+
+  /** 导入一条插入到没有激活的分支：直接写进日志，不碰业务表。 */
+  importInsert(branchId: string, entityId: string, row: MemoryRow, suffix = 'inactive_branch'): number {
+    return this.#push(branchId, 'INSERT', entityId, { ...row }, null, suffix);
+  }
+
   /**
    * 重放出一条分支在某个变更点的真实数据。
    *
@@ -196,6 +220,9 @@ export class MemoryBranchHistory {
             patch: row.patch && { ...row.patch },
             inversePatch: row.inversePatch && { ...row.inversePatch }
           })) as unknown as AiaoRxChange[]
+      },
+      syncRepository: {
+        find: async options => query(this.#pulls, options as unknown as QueryOptions) as unknown as AiaoRxSync[]
       }
     };
   }
@@ -210,7 +237,8 @@ export class MemoryBranchHistory {
     type: MemoryChange['type'],
     entityId: string,
     patch: MemoryRow | null,
-    inversePatch: MemoryRow | null
+    inversePatch: MemoryRow | null,
+    tableSetSuffix: string | null = null
   ): number {
     this.#branch(branchId);
     const id = this.#nextChangeId++;
@@ -223,7 +251,10 @@ export class MemoryBranchHistory {
       entityId,
       patch,
       inversePatch,
-      revertChangeId: null
+      revertChangeId: null,
+      createdAt: new Date(id),
+      rejectedAt: null,
+      tableSetSuffix
     });
     return id;
   }

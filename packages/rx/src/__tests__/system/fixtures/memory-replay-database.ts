@@ -150,7 +150,8 @@ export class MemoryReplayDatabase {
     const after = { ...before, ...values };
     const metadata = this.#metadataOf(key.split(' ')[0]);
     for (const { name, rule } of metadata.checkMap.values()) {
-      if (matchCheckRuleGroup(metadata, rule, after) === false) throw new Error(`CHECK ${name}：${key}`);
+      if (matchCheckRuleGroup(metadata, rule, after) === false)
+        throw new Error(`CHECK constraint failed: ${name}（${key}）`);
     }
     this.rows.set(key, after);
     if (this.#options.countsOnly) return;
@@ -169,7 +170,7 @@ export class MemoryReplayDatabase {
         ([other, theirs]) =>
           other !== key && properties.every(field => !isNull(row[field]) && theirs[field] === row[field])
       );
-      if (isTaken) throw new Error(`UNIQUE ${metadata.name}.${name}：${key}`);
+      if (isTaken) throw new Error(`UNIQUE constraint failed: ${metadata.name}.${name}（${key}）`);
     }
   }
 

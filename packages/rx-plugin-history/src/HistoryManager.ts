@@ -733,6 +733,12 @@ export class HistoryManager {
     return session.state === 'cleared' && recordAt instanceof Date && recordAt.getTime() > session.clearedAt.getTime();
   }
 
+  /** 变更的写入时间早于当前撤销会话的清空时间。 */
+  isUndoWriteBeforeClear(recordAt: Date | null): boolean {
+    const session = this.#undoSession$.value;
+    return session.state === 'cleared' && recordAt instanceof Date && recordAt.getTime() < session.clearedAt.getTime();
+  }
+
   /** 清空后、同步前写入的变更，通知迟到也能恢复撤销会话。 */
   canRestoreUndoDuringSync(recordAt: Date): boolean {
     const sync = this.#syncContext;

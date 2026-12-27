@@ -76,10 +76,11 @@ export { assert_branch_id_free_on_remote, write_new_branch } from './create-bran
 export type { NewBranchRowInput } from './create-branch.js';
 export { find_branch_path_to_root, find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
 export type { SwitchBranchStep } from './find-switch-branch-step.js';
+export { RECORDED_CASCADES_SUFFIX, type SyncRecordReader } from './logged-cascades.js';
 export {
   compute_switch_branch_actions,
   get_branch_max_change,
   get_switch_version_actions
 } from './switch-branch-actions.js';
-export type { SwitchBranchActionReaders } from './switch-branch-actions.js';
+export type { BranchHistoryReaders, SwitchBranchActionReaders } from './switch-branch-actions.js';
 export { keep_table_set_actions } from './table-set-scope.js';

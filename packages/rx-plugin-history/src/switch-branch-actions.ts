@@ -2,11 +2,13 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   EntityStaticType,
   getAiaoRxChangeKey,
   SwitchVersionActions
 } from '@aiao/rx';
 import { find_switch_branch_step } from './find-switch-branch-step.js';
+import { logs_every_cascade, type LoggedReplay, type SyncRecordReader } from './logged-cascades.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -15,17 +17,20 @@ import { VersionManager } from './VersionManager.js';
  * @param fromBranchId 从哪条分支切过去，缺省是主检出位激活的那一条；挂在可写检出位上时传那套表持有的分支（US-314 B2.2）
  * @returns 返回切换分支所需的操作序列
  */
-export const switch_branch_actions = async (version: VersionManager, branchId: string, fromBranchId?: string) =>
-  compute_switch_branch_actions(await version.getLocalRepositories(), branchId, fromBranchId);
+export const switch_branch_actions = async (version: VersionManager, branchId: string, fromBranchId?: string) => {
+  const { adapter, branchRepository, changeRepository } = await version.getLocalRepositories();
+  const syncRepository = adapter.getRepository(AiaoRxSync);
+  return compute_switch_branch_actions({ branchRepository, changeRepository, syncRepository }, branchId, fromBranchId);
+};
 
 /**
- * 算切换分支所需操作要用到的最小仓库能力。
+ * 读分支与它们的变更所需要的最小仓库能力。
  *
  * @remarks
  * 与 {@link BranchChangeReader} 同一个理由写成结构化接口：本地仓库与事务执行器给出的
  * `IRepository` 都接得住，两边的 `find` 入参本就是同一个类型。
  */
-export interface SwitchBranchActionReaders {
+export interface BranchHistoryReaders {
   /** 读分支行 */
   readonly branchRepository: {
     /**
@@ -39,6 +44,12 @@ export interface SwitchBranchActionReaders {
 
   /** 读变更行；见 {@link BranchChangeReader} */
   readonly changeRepository: BranchChangeReader;
+}
+
+/** 算切换分支所需操作要用到的最小仓库能力。 */
+export interface SwitchBranchActionReaders extends BranchHistoryReaders {
+  /** 读同步记录：拉取不记变更日志，要靠它看出这期间拉取过没有 */
+  readonly syncRepository: SyncRecordReader;
 }
 
 /**
@@ -82,12 +93,13 @@ export const compute_switch_branch_actions = async (
     throw new AiaoRxError('Cannot switch to the same branch');
   }
 
-  return compute_branch_transition_actions(
+  const replay = await fold_branch_transition(
     changeRepository,
     all_branches,
     await branch_tip_point(changeRepository, current_branch),
     await branch_tip_point(changeRepository, next_branch)
   );
+  return { ...replay.actions, includesCascades: await logs_every_cascade(readers, replay) };
 };
 
 /**
@@ -156,6 +168,8 @@ export const branch_tip_point = async (
  * 要起点上的值，就反过来再算一次，取那一次的 `patch`。逆向段（撤回来源分支上的变更）折叠出的 `inversePatch`
  * 是起点上的值：撤销插入得到的删除带着删除前的整行，与 DELETE 事件「删除前的完整快照」的契约一致。
  *
+ * 只用来比较，不判断级联改动记齐了没有；要写进库的走 {@link compute_switch_branch_actions}。
+ *
  * @internal
  */
 export const compute_branch_transition_actions = async (
@@ -163,7 +177,15 @@ export const compute_branch_transition_actions = async (
   branches: AiaoRxBranch[],
   from: BranchPoint,
   to: BranchPoint
-): Promise<SwitchVersionActions> => {
+): Promise<SwitchVersionActions> => (await fold_branch_transition(changeRepository, branches, from, to)).actions;
+
+/** {@link compute_branch_transition_actions} 的本体，连同折进去的变更与它们所在的那几段 */
+const fold_branch_transition = async (
+  changeRepository: BranchChangeReader,
+  branches: AiaoRxBranch[],
+  from: BranchPoint,
+  to: BranchPoint
+): Promise<LoggedReplay & { readonly actions: SwitchVersionActions }> => {
   const steps = find_switch_branch_step({
     branches,
     currentBranch: from.branch,
@@ -173,6 +195,12 @@ export const compute_branch_transition_actions = async (
   });
 
   const actions = createSwitchActions();
+  const replayed: AiaoRxChange[] = [];
+  const ranges = steps.map(({ branch, fromChangeId, toChangeId }) => ({
+    branchId: branch.id,
+    fromId: Math.max(Math.min(fromChangeId, toChangeId), branch.fromChangeId ?? 0) + 1,
+    stray: 'undone' as const
+  }));
 
   for (let i = 0; i < steps.length; i++) {
     const { branch, fromChangeId, toChangeId } = steps[i];
@@ -209,27 +237,21 @@ export const compute_branch_transition_actions = async (
       }
     }
     const changes = await changeRepository.find(options);
+    replayed.push(...changes);
     if (is_inverse_patch) {
       inverse_patch_all(changes, actions);
     } else if (is_patch) {
       patch_all(changes, actions);
     }
   }
-  return actions;
+  return { actions, changes: replayed, ranges };
 };
 
-/**
- * 还没有任何变更的增删改。
- *
- * @remarks
- * `includesCascades` 恒为真：变更日志里的行都是本机触发器记下的，级联改动一起记了；拉取落库时关着触发器，一行不记。
- * `remoteId` 非空是推送回执、自推回填或被远端改动盖过时写上的，不代表这一行是拉来的。
- */
+/** 还没有任何变更的增删改。 */
 const createSwitchActions = (): SwitchVersionActions => ({
   deletes: new Map(),
   updates: new Map(),
-  inserts: new Map(),
-  includesCascades: true
+  inserts: new Map()
 });
 
 /**
@@ -259,6 +281,9 @@ const inverse_patch_all = (changes: AiaoRxChange[], actions?: SwitchVersionActio
  * @remarks
  * 导出给 `@aiao/rx-plugin-working-tree` 的只读检出位：提交视图把提交里的变更单元编好号交给这里逆向折叠，
  * 与切分支、对比用同一份规则。
+ *
+ * 结果不带 `includesCascades`：只看这几条变更，说不出数据库的级联改动记齐了没有。要写进库的由调用方判断，
+ * 见 {@link logs_every_cascade}。
  *
  * @internal
  */

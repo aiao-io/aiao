@@ -213,6 +213,89 @@ export const HandoverSticker = define('HandoverSticker', {
   foreignKeys: [foreignKey('HandoverNode', ['code'], CASCADE, OnDeleteAction.CASCADE)]
 });
 
+/** 箱子；删掉时里面的物件与令牌跟着删 */
+export const HandoverCrate = define('HandoverCrate', {
+  properties: text('code'),
+  relations: [
+    { name: 'pieces', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'HandoverPiece', mappedProperty: 'parent' },
+    { name: 'tokens', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'HandoverToken', mappedProperty: 'parent' }
+  ]
+});
+
+/** 跟着房间改号，又跟着箱子（`parentId`）一起删 */
+export const HandoverPiece = define('HandoverPiece', {
+  properties: nullable(...ROOM),
+  foreignKeys: [foreignKey('HandoverRoom', ROOM, CASCADE)],
+  relations: [
+    {
+      name: 'parent',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'HandoverCrate',
+      mappedProperty: 'pieces',
+      nullable: true,
+      onDelete: OnDeleteAction.CASCADE
+    }
+  ]
+});
+
+/** 跟着房间改号、跟着房间删，又跟着箱子（`parentId`）一起删 */
+export const HandoverToken = define('HandoverToken', {
+  properties: nullable(...ROOM),
+  foreignKeys: [foreignKey('HandoverRoom', ROOM, CASCADE, OnDeleteAction.CASCADE)],
+  relations: [
+    {
+      name: 'parent',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'HandoverCrate',
+      mappedProperty: 'tokens',
+      nullable: true,
+      onDelete: OnDeleteAction.CASCADE
+    }
+  ]
+});
+
+/** 只认这三个编号的车：仓库换号时占不了临时值 */
+export const HandoverCart = define('HandoverCart', {
+  properties: nullable('code'),
+  foreignKeys: [foreignKey('HandoverDepot', ['code'], CASCADE)],
+  checks: [
+    { name: 'known', rule: { combinator: 'and', rules: [{ field: 'code', operator: 'in', value: ['A', 'B', 'C'] }] } }
+  ]
+});
+
+/** 两条 CHECK 经 `crew` 连着；`shift` 给不出临时值 */
+export const HandoverWatch = define('HandoverWatch', {
+  properties: [
+    ...text('line'),
+    { name: 'shift', type: PropertyType.enum, enum: ['day', 'night', 'eve'] },
+    integer('crew'),
+    integer('least')
+  ],
+  indexes: [uniqueOn('shift', 'line')],
+  checks: [
+    {
+      name: 'night_crew',
+      rule: {
+        combinator: 'or',
+        rules: [
+          { field: 'shift', operator: '!=', value: 'night' },
+          { field: 'crew', operator: '>=', value: 5 }
+        ]
+      }
+    },
+    { name: 'least_crew', rule: { combinator: 'and', rules: [{ field: 'crew', operator: '>=', ref: 'least' }] } }
+  ]
+});
+
+/** 按班次站的岗 */
+export const HandoverGuard = define('HandoverGuard', {
+  properties: [
+    ...nullable('line'),
+    { name: 'shift', type: PropertyType.enum, enum: ['day', 'night', 'eve'], nullable: true }
+  ],
+  foreignKeys: [foreignKey('HandoverWatch', ['shift', 'line'], CASCADE)]
+});
+
 /** 建库清单 */
 export const referencedHandoverFixtures: readonly EntityType[] = [
   HandoverRoom,
@@ -232,5 +315,11 @@ export const referencedHandoverFixtures: readonly EntityType[] = [
   HandoverRoster,
   HandoverDuty,
   HandoverNode,
-  HandoverSticker
+  HandoverSticker,
+  HandoverCrate,
+  HandoverPiece,
+  HandoverToken,
+  HandoverCart,
+  HandoverWatch,
+  HandoverGuard
 ];

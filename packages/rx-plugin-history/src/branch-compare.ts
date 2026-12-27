@@ -29,8 +29,8 @@ import {
   branch_tip_point,
   compute_branch_transition_actions,
   get_switch_version_actions,
-  type BranchPoint,
-  type SwitchBranchActionReaders
+  type BranchHistoryReaders,
+  type BranchPoint
 } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
 
@@ -204,7 +204,7 @@ const branchOf = (branches: readonly AiaoRxBranch[], branchId: string): AiaoRxBr
   return branch;
 };
 
-const allBranches = (readers: SwitchBranchActionReaders): Promise<AiaoRxBranch[]> =>
+const allBranches = (readers: BranchHistoryReaders): Promise<AiaoRxBranch[]> =>
   readers.branchRepository.find({ where: { combinator: 'and', rules: [] }, limit: Number.MAX_SAFE_INTEGER });
 
 /** 一个实体在起点、终点各自的值，折成一条差异；两侧一样时没有条目。 */
@@ -221,7 +221,7 @@ const diffEntry = (key: string, before: Row | undefined, after: Row | undefined)
 /**
  * 两条分支当前状态之间的实体差异。
  *
- * @param readers - 见 {@link SwitchBranchActionReaders}
+ * @param readers - 见 {@link BranchHistoryReaders}
  * @param fromBranchId - 起点分支
  * @param toBranchId - 终点分支
  * @param inTableSet - 只对比落在挂着那套表里的实体，与 `previewMerge()` 传同一份判定；缺省全比
@@ -239,7 +239,7 @@ const diffEntry = (key: string, before: Row | undefined, after: Row | undefined)
  * @internal
  */
 export const compare_branches = async (
-  readers: SwitchBranchActionReaders,
+  readers: BranchHistoryReaders,
   fromBranchId: string,
   toBranchId: string,
   inTableSet: ChangeInTableSet = () => true
@@ -414,7 +414,7 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
 /**
  * 预览把一条分支合并进另一条会落什么。
  *
- * @param readers - 见 {@link SwitchBranchActionReaders}
+ * @param readers - 见 {@link BranchHistoryReaders}
  * @param sourceBranchId - 源分支
  * @param targetBranchId - 目标分支（`VersionManager.previewMerge()` 传当前 active 分支）
  * @param options - 见 {@link MergePreviewOptions}
@@ -439,7 +439,7 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
  * @internal
  */
 export const preview_merge = async (
-  readers: SwitchBranchActionReaders,
+  readers: BranchHistoryReaders,
   sourceBranchId: string,
   targetBranchId: string,
   options?: MergePreviewOptions,

@@ -25,6 +25,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   computeAiaoRxSchemaFingerprint,
   sha256Hex,
   uuid,
@@ -594,7 +595,9 @@ export class WorktreeManager {
     const changeRepository = executor.getRepository(AiaoRxChange);
     const [main] = await branchRepository.find({ where: WorktreeTableSet.MAIN.heldBranchWhere, limit: 1 });
     if (!main) throw new AiaoRxError('主检出位没有 active 分支：建不了可写检出位的表');
-    const actions = await compute_switch_branch_actions({ branchRepository, changeRepository }, branchId, main.id);
+    const syncRepository = executor.getRepository(AiaoRxSync);
+    const readers = { branchRepository, changeRepository, syncRepository };
+    const actions = await compute_switch_branch_actions(readers, branchId, main.id);
     await host.createWorktreeTableSet(executor, tableSet, {
       branchId,
       actions: keep_table_set_actions(this.#rx, actions, tableSet)

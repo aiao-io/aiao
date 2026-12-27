@@ -18,6 +18,10 @@
         "kind": "type"
       },
       {
+        "name": "BranchHistoryReaders",
+        "kind": "type"
+      },
+      {
         "name": "BranchSwitchInterruptedError",
         "kind": "both"
       },
@@ -102,6 +106,10 @@
         "kind": "type"
       },
       {
+        "name": "RECORDED_CASCADES_SUFFIX",
+        "kind": "value"
+      },
+      {
         "name": "SwitchBranchActionReaders",
         "kind": "type"
       },
@@ -111,6 +119,10 @@
       },
       {
         "name": "SyncHistoryBridge",
+        "kind": "type"
+      },
+      {
+        "name": "SyncRecordReader",
         "kind": "type"
       },
       {

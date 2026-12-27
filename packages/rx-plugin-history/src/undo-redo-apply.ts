@@ -35,6 +35,7 @@ import {
 } from './history-filters.js';
 import { convertChangesToHistories } from './history-item-builder.js';
 import type { ActiveUndoSession, UndoBoundary } from './history-undo-session.types.js';
+import { logs_every_cascade } from './logged-cascades.js';
 import { get_switch_version_actions } from './switch-branch-actions.js';
 type LocalAiaoRxSyncRepository = IRepository<typeof AiaoRxSync> & {
   find(options: FindOptions<typeof AiaoRxSync, AiaoRxSyncRuleGroup, AiaoRxSyncOrderByField>): Promise<AiaoRxSync[]>;
@@ -240,6 +241,24 @@ const staleReasonOf = async (
 };
 
 /**
+ * 撤销 / 重做这一批，级联改动记齐了没有。
+ *
+ * @remarks
+ * 只有这几条后面的改动都撤销掉了，库才停在它们前后的那一刻，见 {@link logs_every_cascade}。
+ *
+ * 只认同一个事务里的：逐条保存的，SQLite 上被带动的下级自成一条，选几步撤销、重做时会漏掉它。
+ */
+const logsEveryCascade = async (executor: TransactionExecutor, changes: readonly AiaoRxChange[]): Promise<boolean> => {
+  const [{ branchId, transactionId }] = changes;
+  if (!transactionId || changes.some(change => change.transactionId !== transactionId)) return false;
+  const fromId = minOf(changes.map(({ id }) => id));
+  return logs_every_cascade(
+    { changeRepository: executor.getRepository(AiaoRxChange), syncRepository: executor.getRepository(AiaoRxSync) },
+    { changes, ranges: [{ branchId: branchId!, fromId, stray: 'active' }] }
+  );
+};
+
+/**
  * 应用 undo/redo：提取排序 → switchBranch actions → 元数据 → 身份检查 → 切分支 → 栈。
  *
  * undo 在 `adapter.switchBranch` 前必须做 session 对象身份检查。
@@ -264,12 +283,12 @@ export async function applyUndoRedoHistories(
       .flatMap(h => h.changes)
       .sort((a, b) => (operation === 'undo' ? b.id - a.id : a.id - b.id));
 
+    const { adapter } = await host.rx.versionManager.getLocalRepositories();
     const actions = get_switch_version_actions(changes, operation === 'redo');
     const stateUpdatedAt = host.getNextRevertStateUpdatedAt(changes);
     let redoInvalidationFloor: number | null = null;
 
     if (operation === 'undo') {
-      const { adapter } = await host.rx.versionManager.getLocalRepositories();
       const seq = await adapter.getAiaoRxChangeSequence();
       const revertChangedAt = new Date();
 
@@ -304,7 +323,6 @@ export async function applyUndoRedoHistories(
       });
     }
 
-    const { adapter } = await host.rx.versionManager.getLocalRepositories();
     if (undoSession !== undefined && !host.isUndoSessionCurrent(undoSession)) return;
     if (operation === 'undo' && undoSession === undefined) return;
     // undo/redo 是用户可感知的编辑，矩阵行 6 要求它**产生**单元（origin='undo_redo'）。
@@ -323,9 +341,10 @@ export async function applyUndoRedoHistories(
       actions,
       prepare: async context => {
         const reason = await staleReasonOf(host, operation, changes, undoSession, context);
-        if (reason === null) return;
-        stale = true;
-        throw new AiaoRxError(`${operation} aborted: ${reason}`);
+        stale = reason !== null;
+        if (stale) throw new AiaoRxError(`${operation} aborted: ${reason}`);
+        // 在写事务里判断：选好候选到写入之间，另一个标签页可能刚拉取过
+        actions.includesCascades = await logsEveryCascade(context.executor, changes);
       }
     });
     const settle = (): void => {

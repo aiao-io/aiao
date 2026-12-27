@@ -9,13 +9,13 @@
  *
  * 所以切换事务的前置钩子里用执行器上的仓库再算一次增量（{@link compute_switch_branch_actions} 本就为执行器写成），
  * 与要套用的那份比指纹：一致才往下走；不一致就整笔回滚（此刻一行都还没动），带着事务里算出的新增量交给调用方重来。
- * 增量是变更日志与分支行的纯函数，事务里读到的就是这笔事务会改的现场，因此「指纹一致」就是「套用的增量对得上现场」。
+ * 增量是变更日志、分支行与同步记录的纯函数，事务里读到的就是这笔事务会改的现场，因此「指纹一致」就是「套用的增量对得上现场」。
  *
  * Admin 的阶段 0 技术验证（V4）在浏览器里踩中这段窗口：整段落在 `switchBranch()` 进行中的保存，106 次里 36 次既不在
  * 主干也不在分支上。
  */
 import type { AiaoRx, SwitchVersionActions, TransactionExecutor, WorktreeTableSet } from '@aiao/rx';
-import { AiaoRxBranch, AiaoRxChange, AiaoRxError } from '@aiao/rx';
+import { AiaoRxBranch, AiaoRxChange, AiaoRxError, AiaoRxSync } from '@aiao/rx';
 import { compute_switch_branch_actions } from './switch-branch-actions.js';
 import { keep_table_set_actions } from './table-set-scope.js';
 
@@ -55,7 +55,7 @@ export class BranchSwitchInterruptedError extends AiaoRxError {
 }
 
 /**
- * 增量的规范化指纹：三张表按键排序，序列号原样，`bigint` 写成带 `n` 的字符串。
+ * 增量的规范化指纹：三张表按键排序，序列号与级联改动记齐了没有原样，`bigint` 写成带 `n` 的字符串。
  *
  * @param actions - 切分支增量
  * @returns 内容相同则相同的字符串
@@ -68,7 +68,8 @@ export const switch_actions_fingerprint = (actions: SwitchVersionActions): strin
       inserts: [...actions.inserts].sort(([a], [b]) => a.localeCompare(b)),
       updates: [...actions.updates].sort(([a], [b]) => a.localeCompare(b)),
       deletes: [...actions.deletes].sort(([a], [b]) => a.localeCompare(b)),
-      sequence: actions.updateAiaoRxChangeSequence ?? null
+      sequence: actions.updateAiaoRxChangeSequence ?? null,
+      includesCascades: actions.includesCascades === true
     },
     (_key, value: unknown) => (typeof value === 'bigint' ? `${value}n` : value)
   );
@@ -104,7 +105,8 @@ export const assert_switch_actions_fresh = async (
 ): Promise<void> => {
   const readers = {
     branchRepository: executor.getRepository(AiaoRxBranch),
-    changeRepository: executor.getRepository(AiaoRxChange)
+    changeRepository: executor.getRepository(AiaoRxChange),
+    syncRepository: executor.getRepository(AiaoRxSync)
   };
   const fresh = keep_table_set_actions(
     rx,

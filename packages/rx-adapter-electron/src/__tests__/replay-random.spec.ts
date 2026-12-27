@@ -3,7 +3,7 @@
  *
  * 种子固定，每次跑的都是同样的几千批。模型见 `replay-random-model.ts`，旧排法见 `replay-original-order.ts`。
  */
-import { OnUpdateAction, orderUniqueWrites } from '@aiao/rx';
+import { AiaoRxUniqueHandoverError, OnUpdateAction, orderUniqueWrites } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { writeInOriginalOrder } from './replay-original-order.js';
 import { ModelWorld, Random, type ModelBatch, type ModelTable, type ModelTarget } from './replay-random-model.js';
@@ -86,6 +86,8 @@ describe('重放次序的随机对照', () => {
         const isKept = !current.failure && !original.failure && current.state === original.state;
         if (current.failure && current.state !== start) report('拒绝了，却留下了改动');
         else if (wasRight && !isRight) report('以前写得对，现在写错或被拒绝');
+        else if (logsCascades && current.failure && !(current.failure instanceof AiaoRxUniqueHandoverError))
+          report('抛的是数据库的原始错误，不是换手错误');
         else if (original.failure && !current.failure && !isRight) report('以前拒绝，现在写错');
         else if (isKept && !isRight && logsCascades) report('以前写错，现在还是错的');
         else if (!original.failure && !current.failure && !isRight && !isKept) report('以前写错，现在错成另一样');

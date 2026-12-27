@@ -274,11 +274,16 @@ export class VersionManager {
       const generation = this.#transactionGeneration;
       const localChanges = rxChanges.filter(change => !hasRemoteId(change.patch));
       const firstRecordAt = getEarliestRecordAt(localChanges);
-      // 同一批通知可能跨过清空边界。没有事务代次时逐行判定，撤销边界取本批合格写入中最小的变更号。
+      // 同一批通知可能跨过清空边界，逐行判定，撤销边界取本批合格写入中最小的变更号。没有事务代次时要明确晚于清空；
+      // 有的也不收清空之前写下的：合并自己的通知可能到下一个事务里才来，那时的代次已经是清空之后的。
       const undoChanges =
-        generation === null && firstRecordAt !== null ?
-          localChanges.filter(change => this.historyManager.isUndoWriteAfterClear(change.recordAt))
-        : localChanges;
+        firstRecordAt === null ? localChanges : (
+          localChanges.filter(({ recordAt }) =>
+            generation === null ?
+              this.historyManager.isUndoWriteAfterClear(recordAt)
+            : !this.historyManager.isUndoWriteBeforeClear(recordAt)
+          )
+        );
       if (undoChanges.length === 0) return;
 
       const changeIds = undoChanges.flatMap(toChangeId);

@@ -18,6 +18,7 @@ import {
   type LiftedUniqueConstraint,
   opaqueUniqueIndexesOf,
   orderUniqueWrites,
+  PropertyType,
   uniqueWriteFieldsOf,
   type UniqueWriteRowPatch,
   type UniqueWriteTarget
@@ -25,12 +26,7 @@ import {
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { quoteIdentifier, transformValueJsToPGlite, transformValuePGliteToJs } from '../pglite.utils.js';
 import { primaryKeyColumnSql, primaryKeyInArraySql } from '../primary-key-column.js';
-import {
-  advancedIndexNameOf,
-  storedUniqueIndexNameOf,
-  toReplayWriteError,
-  toWriteViolationError
-} from '../repository/unique-violation.js';
+import { advancedIndexNameOf, storedUniqueIndexNameOf, toReplayWriteError } from '../repository/unique-violation.js';
 import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js';
 import { executeSwitchStatements, splitSwitchStatements } from './execute_switch_statements.js';
 import { withMergedChangeLog } from './replay-change-log.js';
@@ -76,6 +72,14 @@ const toStorage = (metadata: EntityMetadata, field: string, value: unknown): unk
   return property ? transformValueJsToPGlite(value, property) : value;
 };
 
+/** 写下去的值变成从库里读出来的样子：JSON 列写的是文本，读出来的是对象 */
+const asStored = (metadata: EntityMetadata, field: string, value: unknown): unknown => {
+  const stored = toStorage(metadata, field, value);
+  const type = metadata.propertyMap.get(field)?.type;
+  const isJson = type === PropertyType.json || type === PropertyType.keyValue;
+  return fromStorage(metadata, field, isJson && stored !== null ? JSON.parse(String(stored)) : stored);
+};
+
 /**
  * 一行写下去的、排次序要看的字段，变成从库里读出来的样子，才好和库里现在的值比。
  *
@@ -88,9 +92,7 @@ export const uniqueWriteValuesOf = (
   entity: Readonly<Record<string, unknown>>
 ): Record<string, unknown> => {
   const written = uniqueWriteFieldsOf(metadata).filter(field => entity[field] !== undefined);
-  return Object.fromEntries(
-    written.map(field => [field, fromStorage(metadata, field, toStorage(metadata, field, entity[field]))])
-  );
+  return Object.fromEntries(written.map(field => [field, asStored(metadata, field, entity[field])]));
 };
 
 const currentRowsReader =
@@ -170,7 +172,7 @@ const runPatch = async (
       [[id], ...params]
     );
   } catch (error) {
-    throw toWriteViolationError(error, metadata, [values]);
+    throw toReplayWriteError(error, metadata, [values], [id]);
   }
 };
 

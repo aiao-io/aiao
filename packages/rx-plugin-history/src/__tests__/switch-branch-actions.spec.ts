@@ -16,7 +16,7 @@ const emptyActions = () => ({
   deletes: new Map(),
   updates: new Map(),
   inserts: new Map(),
-  includesCascades: true
+  includesCascades: false
 });
 
 const USER_KEY = `public:User:${getAiaoRxEntityIdentityKey('user-1')}`;
@@ -38,7 +38,8 @@ describe('switch_branch_actions', () => {
     mockVersion = {
       getLocalRepositories: vi.fn().mockResolvedValue({
         branchRepository: mockBranchRepository,
-        changeRepository: mockChangeRepository
+        changeRepository: mockChangeRepository,
+        adapter: { getRepository: () => ({ find: vi.fn().mockResolvedValue([]) }) }
       })
     } as unknown as VersionManager;
   });
@@ -502,13 +503,9 @@ describe('get_switch_version_actions（逆向分支）', () => {
     expect(actions.inserts.get(USER_KEY)?.patch).not.toBe(remove.inversePatch);
   });
 
-  it('变更日志里的行都算记齐了级联：有远端编号的是本机记下后推送过的', () => {
-    const local = change({ id: 8, type: 'UPDATE', patch: { name: 'Jane' }, inversePatch: { name: 'John' } });
-    const pushed = change({ id: 9, type: 'UPDATE', remoteId: 3, patch: { age: 25 }, inversePatch: { age: 20 } });
-
-    const mixed = get_switch_version_actions([local, pushed], true);
-    expect(mixed.includesCascades).toBe(true);
-    expect(get_switch_version_actions([pushed], false, mixed).includesCascades).toBe(true);
+  it('只折叠，不声称级联改动记齐了：光看几条变更证明不了', () => {
+    const update = change({ id: 8, type: 'UPDATE', patch: { name: 'Jane' }, inversePatch: { name: 'John' } });
+    expect(get_switch_version_actions([update], true).includesCascades).toBeUndefined();
   });
 
   it('合并逆向 UPDATE 时不得原地改写源 change', () => {

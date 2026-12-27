@@ -46,6 +46,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   declareTrustedWrite,
   isDurabilityLostError,
   takeDeclaredWrite,
@@ -393,7 +394,11 @@ const materializePages = async (
   pages: readonly BranchMaterializationPage[]
 ): Promise<void> => {
   const revert = await compute_switch_branch_actions(
-    { branchRepository: executor.getRepository(AiaoRxBranch), changeRepository: executor.getRepository(AiaoRxChange) },
+    {
+      branchRepository: executor.getRepository(AiaoRxBranch),
+      changeRepository: executor.getRepository(AiaoRxChange),
+      syncRepository: executor.getRepository(AiaoRxSync)
+    },
     target.targetBranchId
   );
   const projected: SwitchVersionActions[] = [];

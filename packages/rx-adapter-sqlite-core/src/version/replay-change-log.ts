@@ -1,11 +1,21 @@
 /**
  * @fileoverview 经临时值写一批，写完把这一批新增的变更日志按行合并：临时值不是使用者写的，不留在日志里。
  *
+ * 新增的条目还要归到同一个事务号下：从上级到下级写的一批，逐行撤销会先动下级，那时它的旧号还没人占着，撤不回去。
+ * 归在一起，撤销就是一整组，照同一套次序写回去。压缩合并本来不带事务号，只有这样写的才补。
+ *
  * 怎么合并由核心 `mergeRowChanges` 定，这里只管读写日志表。对照的是
  * `packages/rx-adapter-pglite/src/version/replay-change-log.ts`。
  */
 
-import { AiaoRxChange, getEntityMetadata, type LoggedRowChange, mergeRowChanges, WorktreeTableSet } from '@aiao/rx';
+import {
+  AiaoRxChange,
+  getEntityMetadata,
+  type LoggedRowChange,
+  mergeRowChanges,
+  uuid,
+  WorktreeTableSet
+} from '@aiao/rx';
 import { chunkBySqliteBindLimit, quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import type { SqlStatementSink } from './execute-sql-statements.js';
@@ -38,7 +48,7 @@ const readChangesAfter = async (tx: SqlStatementSink, table: string, id: number)
 };
 
 /**
- * 写一批，再把它新增的变更日志按行合并。
+ * 写一批，再把它新增的变更日志按行合并，归到同一个事务号下。
  *
  * @param tx - 当前事务的执行器
  * @param write - 写这一批；触发器关着时没有新增的日志，不用合并
@@ -61,4 +71,8 @@ export const withMergedChangeLog = async (tx: SqlStatementSink, write: () => Pro
       id
     ]);
   }
+  await tx.execute(`UPDATE ${table} SET "transactionId" = ? WHERE "id" > ? AND "transactionId" IS NULL;`, [
+    uuid(),
+    latest
+  ]);
 };
