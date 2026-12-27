@@ -92,11 +92,13 @@ The remote merges per entity and lands the whole batch or rejects it as a whole.
 Two semantics:
 
 - **Not cleared by later success** — if the following rounds all succeed, the list stays as is;
-- **Wholly replaced by the next round with rejections** — never merged with the previous round.
+- **Wholly replaced by the next round with rejections** — never merged with the previous round. Changes held back for the next push are listed too, and stay listed even if they are accepted later; for the final result, check `rejectedAt` and `remoteId` on the change.
 
 All three frameworks read it through `useSyncState().lastRejections` (Angular `Signal`, Vue `ComputedRef`, React snapshot field).
 
-`lastRejections` lives only in memory and is empty after a restart. To inspect rejected changes across restarts, query `AiaoRxChange` rows with a non-null `rejectedAt`:
+A rejected row then goes back to the remote values. This step is written in the same transaction as the receipts and is logged as well, with `remoteId` `0` (since `0.0.33`). `remoteId` therefore has three kinds of values: empty means not pushed yet or rejected, greater than 0 is the change number on the remote, and `0` is a step back that exists only locally. That entry is not pushed, does not count as pending, cannot be undone and does not appear in the operation history. If you query `AiaoRxChange` yourself, do not treat it as pushed. Child branches that contain the rejected change go back too; see [Push order](../../collaboration/sync.md#push-order) for the rules.
+
+`lastRejections` lives only in memory and is empty after a restart. To inspect rejected changes across restarts, query `AiaoRxChange` rows with a non-null `rejectedAt`. The rejected values are still there: if creating a row was rejected and the row is gone locally, its content is in `patch` (encrypted fields stay encrypted):
 
 ```ts
 import { AiaoRxChange } from '@aiao/rx';

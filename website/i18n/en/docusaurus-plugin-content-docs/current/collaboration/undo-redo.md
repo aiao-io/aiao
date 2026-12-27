@@ -23,6 +23,7 @@ This section describes the four core design principles of Undo/Redo, which ensur
 - Historical data from before Aiao initialization has no change records, so it cannot be tracked or restored
 - The system records the Aiao initialization time as the starting boundary for undo/redo
 - This guarantees every undoable operation has a complete change log behind it
+- Pushed changes cannot be undone either, accepted or rejected. After a rejected push, the step that brings the local row back to the remote values cannot be undone and does not appear in the operation history
 
 ### 2. Transaction integrity
 

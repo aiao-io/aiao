@@ -99,6 +99,7 @@ This one surprises people often, so it gets its own callout: **changes pulled by
 - The next `commit()` commits them along — `commit()` commits **all** uncommitted units in the working tree; there is no subset;
 - The author is **this `commit()`'s `authorId`**, not the remote author. v1 deliberately does not forge the remote author's identity;
 - So "the working tree suddenly became dirty after a sync" is **normal behavior**, not a defect. To tell who wrote what, read each `diff()` entry's `origin`;
+- When a push is rejected, the step that brings the local row back to the remote values also counts as `remote_sync`. If a child branch goes back too, you see these entries when you switch to it, even if you were not on it during the push;
 - When the remote deletes a row, the child rows that local foreign keys set to null or delete along with it are included, each with its own entry. The exception is a deletion you first pulled on another branch before switching here: the child rows are then missing from the working tree.
 
 If your UI has an "uncommitted changes" indicator, remember that background sync can light it up.

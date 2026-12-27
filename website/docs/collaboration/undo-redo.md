@@ -23,6 +23,7 @@ Undo/Redo 由 [@aiao/rx-plugin-history](../plugins/rx-plugin-history/README.md) 
 - Aiao 初始化之前的历史数据无变更记录，无法追踪和还原
 - 系统记录 Aiao 初始化时间作为 undo/redo 操作的起始边界
 - 确保所有可撤销的操作都有完整的变更日志支持
+- 推送过的改动也不能撤销，被接受、被拒都算。推送被拒之后本地退回远端的那一步同样不能撤销，也不出现在操作历史里
 
 ### 2. 事务完整性
 

@@ -158,7 +158,7 @@ erDiagram
 **AiaoRxChange**
 
 - `id`: change sequence number (auto-increment)
-- `remoteId`: remote change id
+- `remoteId`: remote change id. Empty: not pushed yet, or rejected by a push (`rejectedAt` is set). `0`: the step that went back to the remote values after a rejected push; it exists only locally
 - `branchId`: the branch the change belongs to
 - `type`: `insert` | `update` | `delete`
 - `patch`: forward change (JSON Patch)
@@ -206,19 +206,21 @@ for (const entry of preview.entries) {
 ```
 
 - `compareBranches(from, to)`: entities that exist only on `to` are `INSERT` (`patch` is the whole row); entities that exist only on `from` are `DELETE` (`inversePatch` is the whole row); entities on both sides whose business fields differ are `UPDATE` (each side carries its own values). Comparing a branch with itself returns no entries; a branch that does not exist raises the same error as `mergeBranch()`. When mounted on a writable checkout, only that table set's members are listed — the same scope as `previewMerge()`.
-- `previewMerge(source, options?)`: entries summarize the operations a merge would land under the chosen strategy; `patch` is the value the merge would write, `inversePatch` the current value on the current branch. The squash strategy filters out source rows created and then deleted; the normal strategy lists a delete when the target already has a record with the same primary key — the two strategies can end in different final states. Ghost entities that do not currently exist on the target produce no entries. `merged` is the net operation count under squash and the source-branch change count under normal, still including ghost operations that were not listed as entries.
+- `previewMerge(source, options?)`: entries summarize the operations a merge would land under the chosen strategy; `patch` is the value the merge would write, `inversePatch` the current value on the current branch. The squash strategy filters out source rows created and then deleted; the normal strategy lists a delete when the target already has a record with the same primary key — the two strategies can end in different final states. Ghost entities that do not currently exist on the target produce no entries. `merged` is the net operation count under squash and the source-branch change count under normal, still including ghost operations that were not listed as entries, plus the new rows that are brought along whole (see "Merging after a rejected push" below).
 
 A merge overwrites in one direction. The preview flags entries that collide with changes made on the current branch since the fork, and entries that cannot be merged because a parent is missing (`conflict`):
 
-| `conflict.kind`  | Situation                                                                                          | After the merge                                             |
-| ---------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `overwrite`      | The source writes a field that the current branch changed to another value since the fork          | The fields in `fields` are overwritten by the source values |
-| `delete_edited`  | The source deleted it; the current branch edited it since the fork                                 | The edits in `fields` are deleted along with the entity     |
-| `update_deleted` | The source edited it; the current branch has no such row (deleted since the fork, or never had it) | The update lands nowhere; the source changes do not appear  |
-| `revive_deleted` | The source deleted and recreated it; the current branch deleted it since the fork                  | It is recreated                                             |
-| `missing_parent` | It references a parent the current branch does not have and the merge cannot bring along           | It is left out and not counted in `merged`; the rest merges |
+| `conflict.kind`  | Situation                                                                                                                                                                                  | After the merge                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `overwrite`      | The source writes a field that the current branch changed to another value since the fork                                                                                                  | The fields in `fields` are overwritten by the source values |
+| `delete_edited`  | The source deleted it; the current branch edited it since the fork                                                                                                                         | The edits in `fields` are deleted along with the entity     |
+| `update_deleted` | The source edited it; the current branch has no such row (deleted since the fork, or never had it)                                                                                         | The update lands nowhere; the source changes do not appear  |
+| `revive_deleted` | The source deleted and recreated it; the current branch deleted it since the fork. Or its creation was rejected by a push and removed from the current branch, and the source still has it | It is recreated                                             |
+| `missing_parent` | It references a parent the current branch does not have and the merge cannot bring along                                                                                                   | It is left out and not counted in `merged`; the rest merges |
 
 `missing_parent` only appears when the merge involves rows that were refused by a push and already put back on the current branch; `fields` lists the fields whose parent is missing. Any other merge with a missing parent is stopped as a whole by the foreign key constraint.
+
+**Merging after a rejected push**: when creating a row is rejected, the row is gone from `main`, but a child branch that edited it or put rows under it still has it. Merging that branch back into `main` brings the whole row along, together with the parents it needs, and the next push sends it again. The step that went back to the remote values is not merged, so it does not overwrite what others changed later. For what each branch looks like after a rejection, see [Push order](./sync.md#push-order).
 
 Only business fields count: bookkeeping fields such as `remoteId`, `createdAt`, and `updatedAt` (`ENTITY_BOOKKEEPING_FIELDS`) count neither as differences nor as overwrites. Patches are not decoded — values come verbatim from the change log, so encrypted fields stay ciphertext.
 
