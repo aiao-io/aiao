@@ -302,6 +302,45 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
     expect(await titles(OTHER_ID)).toEqual(['later-B', 'later-B']);
   });
 
+  /** 改两次、撤销第二次、补发完，再重做 */
+  const redoAfterReplay = async (beforeRedo: () => Promise<unknown> = async () => undefined) => {
+    await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
+    await tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { title: 'offline-2' });
+    const history = await undoInTab(TARGET_ID, 2);
+    expect(await flush()).toMatchObject({ replayed: 1, failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-1', 'offline-1']);
+    await beforeRedo();
+    await history.redo();
+    return flush();
+  };
+
+  it('补发完再重做同一行：以重做回来的值为准，不拿自己刚写的时间判它输', async () => {
+    expect(await redoAfterReplay()).toMatchObject({ replayed: 1, discarded: 0, conflicts: [], failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-2', 'offline-2']);
+    expect(await countQueryCacheOutbox(ctx.rx)).toBe(0);
+  });
+
+  it('补发完、重做之前别的客户端改过这一行：按冲突规则收敛到它', async () => {
+    const result = await redoAfterReplay(() => ctx.patchRemote('remote-newer'));
+    expect(result).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['remote-newer', 'remote-newer']);
+  });
+
+  it('这一行的请求还没发出时又改了一次：下一轮发出去，不拿自己刚写的时间判它输', async () => {
+    await tab.updateOffline(OTHER, { title: 'offline-B' });
+    await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
+    // 乙先发；扣住乙时改甲，甲这一轮发出去的仍是 offline-1，远端记的时间比 offline-2 晚
+    const result = await duringRequest(patching, () =>
+      tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { title: 'offline-2' })
+    );
+    expect(result).toMatchObject({ replayed: 2, failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-2', 'offline-1']);
+
+    expect(await flush()).toMatchObject({ replayed: 1, discarded: 0, conflicts: [], failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-2', 'offline-2']);
+    expect(await countQueryCacheOutbox(ctx.rx)).toBe(0);
+  });
+
   it('重做的那一行这一轮判负：按冲突规则收敛到别的客户端的新值', async () => {
     await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
     await tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { title: 'offline-2' });

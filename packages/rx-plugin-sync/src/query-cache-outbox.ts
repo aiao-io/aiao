@@ -231,15 +231,21 @@ const REPLAY_PHASES: readonly ReadonlySet<OutboxKind>[] = [
  */
 const inflight = new WeakMap<AiaoRx, Map<string, Promise<QueryCacheOutboxResult>>>();
 
-/** 一个仓库里没跑完的补发留下的回执。REST 没有逐条回执、`rx_change` 上也没有地方记，只能记在内存里 */
+/** 一个仓库的补发留下的回执。REST 没有逐条回执、`rx_change` 上也没有地方记，只能记在内存里 */
 interface OutboxReceipts {
-  /** 已经发到远端、水位线还没越过的变更号：不重判、不重发 */
+  /** 已经发到远端、水位线还没越过的变更号：不重判、不重发。整批跑完就清空 */
   readonly sent: Set<number>;
-  /** 本机写过的远端行：冲突判定的键 → 写完时远端的 `updatedAt`（毫秒） */
+  /**
+   * 本机写过的远端行：冲突判定的键 → 写完时远端的 `updatedAt`（毫秒）
+   *
+   * @remarks
+   * 整批跑完也留着：重做沿用原来的时间，补发途中的新写也可能早于这一行写到远端的时刻，下一轮都会被自己刚写的时间判输。
+   * 每行一个数，随实例回收。
+   */
   readonly written: Map<string, number>;
 }
 
-/** 按 `AiaoRx` 实例 + 分支 + 仓库分组；整批跑完就丢掉 */
+/** 按 `AiaoRx` 实例 + 分支 + 仓库分组 */
 const receiptsByRx = new WeakMap<AiaoRx, Map<string, OutboxReceipts>>();
 
 /**
@@ -263,7 +269,8 @@ const receiptsByRx = new WeakMap<AiaoRx, Map<string, OutboxReceipts>>();
  *
  * **别的标签页途中重做**：重做沿用原来的编号，这一轮没读到它、水位线却可能越过它。所以推进水位线的事务里发现这样的改动
  * 就不推进，在同一轮里接着认领、判定、补发，发完再推进。远端行还是本机写的那一版时直接以本地为准，别人改过或删掉了照原来的
- * 冲突规则。没跑完的那一轮发过什么记在本实例里，下一次补发不重发；换一个实例（刷新页面、别的标签页）读不到这份记录。
+ * 冲突规则。没跑完的那一轮发过什么、把哪一行写成了哪一版，都记在本实例里：下一次补发不重发，也不拿自己写的时间判本地输；
+ * 换一个实例（刷新页面、别的标签页）读不到这份记录。
  *
  * **重放完有两笔本地写：先推水位线，再修判负行的本地缓存**。做不成时看水位线停在哪里：
  *
@@ -481,7 +488,7 @@ async function replayOutbox(
     });
 
     if (!again()) {
-      if (revived.length === 0 && run.failures.length === 0) byRepository.delete(receiptsKey);
+      if (revived.length === 0 && run.failures.length === 0) receipts.sent.clear();
       // 复活的改动还没读到时水位线没动；写水位线没落盘也走到这里，那时它已经提交
       return { ...toResult(run), watermark: revived.length > 0 ? null : watermark };
     }
