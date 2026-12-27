@@ -111,7 +111,8 @@ export class LocalBranches {
     others: readonly BranchReach[],
     repositories: ReadonlySet<string>
   ): Promise<(to: BranchReach) => SwitchVersionActions> {
-    if (others.length === 0) return () => fold_switch_segments([]);
+    const findMetadata = (entity: string, namespace: string) => rows.metadataOf(repositoryKey({ namespace, entity }));
+    if (others.length === 0) return () => fold_switch_segments([], findMetadata);
     const from = this.#current;
     const changes = await rows.changesAfter(
       Math.min(...others.map(other => from.commonWith(other))),
@@ -119,10 +120,13 @@ export class LocalBranches {
       rows.withRelated(repositories)
     );
     return to =>
-      fold_switch_segments([
-        { changes: changes.filter(change => from.sees(change) && !to.sees(change)), forward: false },
-        { changes: changes.filter(change => to.sees(change) && !from.sees(change)), forward: true }
-      ]);
+      fold_switch_segments(
+        [
+          { changes: changes.filter(change => from.sees(change) && !to.sees(change)), forward: false },
+          { changes: changes.filter(change => to.sees(change) && !from.sees(change)), forward: true }
+        ],
+        findMetadata
+      );
   }
 }
 

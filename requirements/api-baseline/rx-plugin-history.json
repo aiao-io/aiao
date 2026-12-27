@@ -38,6 +38,10 @@
         "kind": "value"
       },
       {
+        "name": "FindSwitchMetadata",
+        "kind": "type"
+      },
+      {
         "name": "fold_switch_segments",
         "kind": "value"
       },

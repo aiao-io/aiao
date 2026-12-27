@@ -156,7 +156,8 @@ export class WorkingTreeCapabilityDisabledError extends AiaoRxError {
 const importEnvironmentOf = (rx: AiaoRx, adapter: LocalAiaoRxAdapter): CommitImportEnvironment => ({
   domain: buildDatabaseVersionedDomain(adapter, rx.config.entities, rx.entitySync),
   businessEntities: businessEntitiesOf(rx.config.entities),
-  entitySync: rx.entitySync
+  entitySync: rx.entitySync,
+  findMetadata: (entity, namespace) => rx.schemaManager.getEntityMetadata(entity, namespace)
 });
 
 /**

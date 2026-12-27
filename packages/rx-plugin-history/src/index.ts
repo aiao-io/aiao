@@ -63,6 +63,7 @@ export { BranchReach } from './branch-reach.js';
 export { RowLog, type LoggedRow } from './row-log.js';
 export { fold_switch_segments } from './switch-branch-actions.js';
 export type { SwitchSegment } from './switch-net-actions.js';
+export type { FindSwitchMetadata } from './switch-net-references.js';
 
 // ---------------------------------------------------------------------------
 // 以下十二项只为 `@aiao/rx-plugin-working-tree` 而导出，全部标了 `@internal`：

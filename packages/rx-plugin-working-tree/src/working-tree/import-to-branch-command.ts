@@ -159,13 +159,18 @@ const readTargetBranch = async (executor: TransactionExecutor, branchId: string)
 };
 
 /** 业务表（激活分支）切到目标分支要落的增删改，按需算一次。 */
-const overlayOf = (executor: TransactionExecutor, branchId: string): (() => Promise<SwitchVersionActions>) => {
+const overlayOf = (
+  executor: TransactionExecutor,
+  branchId: string,
+  { findMetadata }: CommitImportEnvironment
+): (() => Promise<SwitchVersionActions>) => {
   let computed: Promise<SwitchVersionActions> | undefined;
   return () =>
     (computed ??= compute_switch_branch_actions(
       {
         branchRepository: executor.getRepository(AiaoRxBranchEntity),
-        changeRepository: executor.getRepository(AiaoRxChange)
+        changeRepository: executor.getRepository(AiaoRxChange),
+        findMetadata
       },
       branchId
     ));
@@ -320,7 +325,7 @@ export const importWorkingTreeCommitsToBranch = async (
   const shallow = await planShallowImport(executor, commits, shallowRoots);
   if (shallow.deepening) return writeDeepen(executor, context, fresh, shallow, ref);
 
-  const overlay = overlayOf(executor, branchId);
+  const overlay = overlayOf(executor, branchId, environment);
   const plan = await planFastForward(
     executor,
     commits,

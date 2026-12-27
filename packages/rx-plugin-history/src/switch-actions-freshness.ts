@@ -104,7 +104,8 @@ export const assert_switch_actions_fresh = async (
 ): Promise<void> => {
   const readers = {
     branchRepository: executor.getRepository(AiaoRxBranch),
-    changeRepository: executor.getRepository(AiaoRxChange)
+    changeRepository: executor.getRepository(AiaoRxChange),
+    findMetadata: (entity: string, namespace: string) => rx.schemaManager.getEntityMetadata(entity, namespace)
   };
   const fresh = keep_table_set_actions(
     rx,

@@ -12,6 +12,8 @@
  * - 起点和终点都没有的行，不删；
  * - 删掉又恢复的行不删也不重建，只改不一样的字段。
  *
+ * 例外是会被上级牵连的外键列，没变也照写，见 `switch-net-references.ts`。
+ *
  * 删掉之后用同一个 id 另建的行仍是先删再建：创建时间这类只读字段也得换，原地改换不了。父行真删一次，挂在它下面的行
  * 会被级联带走，所以路径上只要有一行是另建的，恢复回来的行也照旧先删再建，不当成没变。
  *
@@ -28,6 +30,7 @@ import {
   type SwitchVersionChange
 } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
+import { keep_disturbed_references, type FindSwitchMetadata, type TouchedRow } from './switch-net-references.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -40,11 +43,7 @@ export interface SwitchSegment {
 }
 
 /** 一行在起点上的样子 */
-interface StartRow {
-  /** 起点上有这一行 */
-  readonly present: boolean;
-  /** 起点上的值；只有路径上碰过的字段 */
-  readonly values: Row;
+interface StartRow extends TouchedRow {
   /** 走到这里它已经不是起点上那一行了：之后的旧值属于另建的行 */
   readonly gone: boolean;
 }
@@ -56,11 +55,11 @@ const appears = ({ type }: AiaoRxChange, forward: boolean): boolean => type === 
 const disappears = ({ type }: AiaoRxChange, forward: boolean): boolean => type === (forward ? 'DELETE' : 'INSERT');
 
 const startAfter = (known: StartRow | undefined, change: AiaoRxChange, forward: boolean): StartRow => {
-  if (!known && appears(change, forward)) return { present: false, values: {}, gone: true };
+  if (!known && appears(change, forward)) return { change, present: false, values: {}, gone: true };
   if (known?.gone) return known;
   const before = (forward ? change.inversePatch : change.patch) as Row | null;
   // 先碰到的离起点最近，后碰到的只补它没有的字段
-  return { present: true, values: { ...before, ...known?.values }, gone: disappears(change, forward) };
+  return { change, present: true, values: { ...before, ...known?.values }, gone: disappears(change, forward) };
 };
 
 /** 路径上碰过的每一行，在起点上各是什么样 */
@@ -128,13 +127,15 @@ const netUpdate = (before: Row, patch: Row): SwitchVersionChange | null => {
  *
  * @param actions - 沿切换路径折叠出来的增删改
  * @param segments - 同一条路径，按走的次序
+ * @param findMetadata - 取实体元数据：认外键
  * @returns 只含净变化的增删改；修改的 `inversePatch` 是起点上的值
  *
  * @internal
  */
 export const net_switch_actions = (
   actions: SwitchVersionActions,
-  segments: readonly SwitchSegment[]
+  segments: readonly SwitchSegment[],
+  findMetadata: FindSwitchMetadata
 ): SwitchVersionActions => {
   const { inserts, updates, deletes } = actions;
   const net: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
@@ -161,5 +162,6 @@ export const net_switch_actions = (
       if (update) net.updates.set(key, update);
     }
   }
+  keep_disturbed_references(actions, net, start, findMetadata);
   return net;
 };

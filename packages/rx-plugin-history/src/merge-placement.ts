@@ -19,15 +19,17 @@ import {
   parseAiaoRxChangeKey,
   PropertyType
 } from '@aiao/rx';
-import { get_switch_version_actions, type SwitchBranchActionReaders } from './switch-branch-actions.js';
+import {
+  type BranchReaders,
+  get_switch_version_actions,
+  type SwitchBranchActionReaders
+} from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
 
 type Patch = Readonly<Record<string, unknown>>;
 
 /** 合并与合并预览要读的 */
 export interface MergeReaders extends SwitchBranchActionReaders {
-  /** 按实体名查元数据，认外键用；没有注册的实体为 `undefined` */
-  readonly findMetadata: (entity: string, namespace: string) => EntityMetadata | undefined;
   /**
    * 目标那套表里，这几个主键里有哪些
    *
@@ -61,7 +63,7 @@ const PRESENT_CHUNK = 500;
 /** 从本地适配器读 {@link MergeReaders} */
 export const merge_readers = (
   rx: Pick<AiaoRx, 'schemaManager'>,
-  { adapter, ...repositories }: SwitchBranchActionReaders & { readonly adapter: LocalAiaoRxAdapter }
+  { adapter, ...repositories }: BranchReaders & { readonly adapter: LocalAiaoRxAdapter }
 ): MergeReaders => ({
   ...repositories,
   findMetadata: (entity, namespace) => rx.schemaManager.getEntityMetadata(entity, namespace),

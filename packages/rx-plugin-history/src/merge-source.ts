@@ -22,7 +22,7 @@ import { isEqual } from '@aiao/utils';
 import { BranchReach } from './branch-reach.js';
 import { type MergeReaders, type MergeSource, place_rows } from './merge-placement.js';
 import { RowLog } from './row-log.js';
-import type { BranchChangeReader, SwitchBranchActionReaders } from './switch-branch-actions.js';
+import type { BranchChangeReader, BranchReaders } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
 
 type Patch = Readonly<Record<string, unknown>>;
@@ -110,7 +110,7 @@ const find_source_changes = async (
  * 退掉的是哪一次新建，看目标上的：上次合并带过去的那一次远端收下了，后来又被别人删掉，就不是没被收下的新行。
  */
 const find_dropped_rows = async (
-  { branchRepository, changeRepository }: SwitchBranchActionReaders,
+  { branchRepository, changeRepository }: BranchReaders,
   sourceBranchId: string,
   targetBranchId: string
 ): Promise<ReadonlyMap<string, AiaoRxChange | null>> => {

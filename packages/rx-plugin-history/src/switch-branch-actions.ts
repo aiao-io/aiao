@@ -8,6 +8,7 @@ import {
 } from '@aiao/rx';
 import { find_switch_branch_step } from './find-switch-branch-step.js';
 import { net_switch_actions, type SwitchSegment } from './switch-net-actions.js';
+import type { FindSwitchMetadata } from './switch-net-references.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -17,7 +18,14 @@ import { VersionManager } from './VersionManager.js';
  * @returns 返回切换分支所需的操作序列
  */
 export const switch_branch_actions = async (version: VersionManager, branchId: string, fromBranchId?: string) =>
-  compute_switch_branch_actions(await version.getLocalRepositories(), branchId, fromBranchId);
+  compute_switch_branch_actions(
+    {
+      ...(await version.getLocalRepositories()),
+      findMetadata: (entity, namespace) => version.rx.schemaManager.getEntityMetadata(entity, namespace)
+    },
+    branchId,
+    fromBranchId
+  );
 
 /**
  * 算切换分支所需操作要用到的最小仓库能力。
@@ -40,7 +48,13 @@ export interface SwitchBranchActionReaders {
 
   /** 读变更行；见 {@link BranchChangeReader} */
   readonly changeRepository: BranchChangeReader;
+
+  /** 取实体元数据：净变化里要认外键 */
+  readonly findMetadata: FindSwitchMetadata;
 }
+
+/** 只读分支与变更的调用方（对比、合并）要的那部分：它们不做净变化，用不到元数据 */
+export type BranchReaders = Pick<SwitchBranchActionReaders, 'branchRepository' | 'changeRepository'>;
 
 /**
  * 用给定的仓库算「从当前 active 分支切到 `branchId`」要落的增删改——
@@ -66,7 +80,7 @@ export const compute_switch_branch_actions = async (
   branchId: string,
   fromBranchId?: string
 ): Promise<SwitchVersionActions> => {
-  const { branchRepository, changeRepository } = readers;
+  const { branchRepository, changeRepository, findMetadata } = readers;
   const sourceBranchId = fromBranchId ?? (await activeBranchIdOf(branchRepository));
   const all_branches = await branchRepository.find({
     where: {
@@ -89,7 +103,7 @@ export const compute_switch_branch_actions = async (
     await branch_tip_point(changeRepository, current_branch),
     await branch_tip_point(changeRepository, next_branch)
   );
-  return fold_switch_segments(segments);
+  return fold_switch_segments(segments, findMetadata);
 };
 
 /**
@@ -223,6 +237,7 @@ const read_transition_segments = async (
  * 沿切换路径走一遍要落的增删改，只含净变化
  *
  * @param segments - 路径上的变更，按走的次序分段
+ * @param findMetadata - 取实体元数据
  * @returns 切换分支真正写进业务表的操作
  *
  * @remarks
@@ -230,8 +245,10 @@ const read_transition_segments = async (
  *
  * @internal
  */
-export const fold_switch_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>
-  net_switch_actions(fold_segments(segments), segments);
+export const fold_switch_segments = (
+  segments: readonly SwitchSegment[],
+  findMetadata: FindSwitchMetadata
+): SwitchVersionActions => net_switch_actions(fold_segments(segments), segments, findMetadata);
 
 /** 把每一段的变更按方向折叠到一起。 */
 const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>

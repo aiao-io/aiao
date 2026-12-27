@@ -35,6 +35,7 @@ interface MemoryChange {
 const MEMORY_METADATA = {
   foreignKeyRelationMap: new Map([['parentId', { mappedEntity: MEMORY_ENTITY }]]),
   foreignKeys: [],
+  foreignKeyRelations: [],
   propertyMap: new Map()
 } as unknown as EntityMetadata;
 
