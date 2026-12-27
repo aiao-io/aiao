@@ -82,7 +82,26 @@ describe('被拒的删除没有退回的记录，之后又改过那一行', () =
       .readers()
       .changeRepository.find({ where: { combinator: 'and', rules: [] } });
     const row = new RowLog(changes).on({ sees: () => true });
-    expect(row).toMatchObject({ isPresent: true, values: { title: 'C', note: '收下的', createdAt: AT } });
+    expect(row).toMatchObject({
+      isPresent: true,
+      created: { type: 'INSERT' },
+      values: { title: 'C', note: '收下的', createdAt: AT }
+    });
+  });
+
+  it.each(['before', 'none'])('删除之前还没推的改名和它一起被拒（%s）：改名也不算数', async earlier => {
+    const history = new MemoryBranchHistory();
+    history.branch('none', 'main', 0);
+    history.accept(history.insert('main', 'a', { title: 'A', note: null, createdAt: AT }));
+    history.branch('before', 'main');
+    history.accept(history.update('main', 'a', { note: '收下的' }));
+    history.undoQuietly(history.update('main', 'a', { title: '被拒的' }));
+    history.undoQuietly(history.delete('main', 'a'));
+    history.accept(history.update('main', 'a', { note: '后来改的' }));
+    await expectSwitch(history, 'main', earlier);
+    await expectSwitch(history, earlier, 'main');
+    const { entries } = await compare_branches(history.readers(), 'before', 'main');
+    expect(entries.map(({ patch }) => patch)).toEqual([{ note: '后来改的' }]);
   });
 
   it('之后没有改过：照旧当作删掉了', async () => {

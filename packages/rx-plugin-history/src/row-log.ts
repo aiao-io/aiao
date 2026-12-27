@@ -3,6 +3,7 @@
  */
 import type { AiaoRxChange } from '@aiao/rx';
 import type { ChangePosition } from './branch-reach.js';
+import { undone_refusals } from './undone-refusals.js';
 
 /** 照哪些变更看，见 `BranchReach` */
 interface Sight {
@@ -25,10 +26,8 @@ const after = (row: LoggedRow, change: AiaoRxChange): LoggedRow => {
   if (change.type === 'INSERT') {
     return { isPresent: true, created: change, values: { ...change.patch }, last: change };
   }
-  // 改得到，说明有这一行：日志里删掉过的，是拉取又带了回来，拉取不进日志；删除被拒、退回来却没有记的，还是删之前那一行
-  const { last } = row;
-  const kept = last?.type === 'DELETE' && last.rejectedAt != null ? last.inversePatch : row.values;
-  return { ...row, isPresent: true, values: { ...kept, ...change.patch }, last: change };
+  // 改得到，说明有这一行：日志里删掉过的，是拉取又带了回来，拉取不进日志
+  return { ...row, isPresent: true, values: { ...row.values, ...change.patch }, last: change };
 };
 
 /**
@@ -56,13 +55,16 @@ export class RowLog {
    * @param branch - 哪条分支
    *
    * @remarks
-   * 最早的一条不是新建，说明这一行是拉取来的：拉取不进日志，每条分支上一开始就有它。
+   * - 最早的一条不是新建，说明这一行是拉取来的：拉取不进日志，每条分支上一开始就有它。
+   * - 没有生效的删除不算，与切换、合并同一份规则，见 `undone-refusals.ts`。
    */
   on(branch: Sight): LoggedRow {
     const known = this.#seen.get(branch);
     if (known) return known;
     const isPulled = this.#changes[0]?.type !== 'INSERT';
-    const row = this.changesOn(branch).reduce(after, { isPresent: isPulled, values: {} });
+    const changes = this.changesOn(branch);
+    const undone = undone_refusals(changes);
+    const row = changes.filter(change => !undone.has(change)).reduce(after, { isPresent: isPulled, values: {} });
     this.#seen.set(branch, row);
     return row;
   }

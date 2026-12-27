@@ -192,21 +192,43 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await device.parcels()).toEqual([`${parcel} s2 a`]);
     });
 
-    it('挪动和改号一起被拒：不搬，`main` 上还在原处', async () => {
-      const place = await device.create('Place', 's', 'a');
+    it.each(['squash', 'normal'] as const)(
+      '停在子分支上推送，挪动推上去了、改号被拒（%s）：一样落在原号上，推得上去',
+      async strategy => {
+        const place = await device.create('Place', 's', 'a');
+        await device.create('Place', 's', 'b');
+        const parcel = await device.create('Parcel', 's', 'b');
+        await device.push();
+        await server.lock(place);
+        await device.update('Place', place, { slot: 'z' });
+        await device.rx.versionManager.createBranch('feature');
+        await device.switchTo('feature');
+        await device.update('Parcel', parcel, { slot: 'z' });
+        await device.push();
+        await device.switchTo('main');
+
+        await device.rx.versionManager.mergeBranch('feature', { strategy, deleteSource: true });
+        expect(await device.parcels()).toEqual([`${parcel} s a`]);
+        await device.push();
+        expect((await server.rows('Parcel')).map(describeRow)).toEqual([`${parcel} s a`]);
+      }
+    );
+
+    it('上级的库房和号一起改，挪动只写了号：两列一起落在上级原来的位置', async () => {
+      const place = await device.create('Place', 's2', 'a');
       await device.create('Place', 's', 'b');
       const parcel = await device.create('Parcel', 's', 'b');
       await device.push();
       await server.lock(place);
-      await device.update('Place', place, { slot: 'z' });
+      await device.update('Place', place, { site: 's', slot: 'z' });
       await device.rx.versionManager.createBranch('feature');
       await device.switchTo('feature');
       await device.update('Parcel', parcel, { slot: 'z' });
-      await device.push();
       await device.switchTo('main');
+      await device.push();
 
-      expect(await device.rx.versionManager.mergeBranch('feature')).toMatchObject({ merged: 0 });
-      expect(await device.parcels()).toEqual([`${parcel} s b`]);
+      await device.rx.versionManager.mergeBranch('feature');
+      expect(await device.parcels()).toEqual([`${parcel} s2 a`]);
     });
   }
 );

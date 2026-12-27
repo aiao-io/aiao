@@ -9,7 +9,7 @@ import {
 import { find_switch_branch_step } from './find-switch-branch-step.js';
 import { net_switch_actions, type SwitchSegment } from './switch-net-actions.js';
 import type { FindSwitchMetadata } from './switch-net-references.js';
-import { undone_deletes } from './undone-deletes.js';
+import { undone_refusals } from './undone-refusals.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -182,7 +182,7 @@ export const compute_branch_transition_actions = async (
   from: BranchPoint,
   to: BranchPoint
 ): Promise<SwitchVersionActions> =>
-  fold_segments(without_undone_deletes(await read_transition_segments(changeRepository, branches, from, to)));
+  fold_segments(without_undone_refusals(await read_transition_segments(changeRepository, branches, from, to)));
 
 /** 从一个变更点走到另一个变更点要经过的变更，按走的次序分段。 */
 const read_transition_segments = async (
@@ -265,14 +265,14 @@ export const fold_switch_segments = (
   segments: readonly SwitchSegment[],
   findMetadata: FindSwitchMetadata
 ): SwitchVersionActions => {
-  const effective = without_undone_deletes(segments);
+  const effective = without_undone_refusals(segments);
   return net_switch_actions(fold_segments(effective), effective, findMetadata);
 };
 
-/** 去掉没有生效的删除，见 `undone-deletes.ts`；往回撤的几段连成一条线，往前做的几段是另一条 */
-const without_undone_deletes = (segments: readonly SwitchSegment[]): readonly SwitchSegment[] => {
+/** 去掉没有生效的删除，见 `undone-refusals.ts`；往回撤的几段连成一条线，往前做的几段是另一条 */
+const without_undone_refusals = (segments: readonly SwitchSegment[]): readonly SwitchSegment[] => {
   const undoneAlong = (isForward: boolean): ReadonlySet<AiaoRxChange> =>
-    undone_deletes(segments.filter(({ forward }) => forward === isForward).flatMap(({ changes }) => changes));
+    undone_refusals(segments.filter(({ forward }) => forward === isForward).flatMap(({ changes }) => changes));
   const undone = new Set([...undoneAlong(true), ...undoneAlong(false)]);
   if (undone.size === 0) return segments;
   return segments.map(({ changes, forward }) => ({ changes: changes.filter(change => !undone.has(change)), forward }));

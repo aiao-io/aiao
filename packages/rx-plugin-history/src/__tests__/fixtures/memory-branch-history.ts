@@ -32,10 +32,10 @@ interface MemoryChange {
   remoteId: number | null;
 }
 
-/** 夹具实体的元数据：`parentId` 指向同一张表里的上级 */
+/** 夹具实体的元数据：`parentId` 指向同一张表里的上级，`site` 与 `placeSlot` 合起来指向一个货位 */
 const MEMORY_METADATA = {
   foreignKeyRelationMap: new Map([['parentId', { mappedEntity: MEMORY_ENTITY }]]),
-  foreignKeys: [],
+  foreignKeys: [{ properties: ['site', 'placeSlot'], mappedEntity: MEMORY_ENTITY, mappedProperties: ['site', 'slot'] }],
   foreignKeyRelations: [],
   propertyMap: new Map()
 } as unknown as EntityMetadata;
@@ -196,6 +196,11 @@ export class MemoryBranchHistory {
     if (!current) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，没有可退的`);
     const inversePatch = patch ? Object.fromEntries(Object.keys(patch).map(field => [field, current[field]])) : current;
     return this.#push(branchId, type, entityId, patch, inversePatch, LOCAL_ONLY_REMOTE_ID);
+  }
+
+  /** 删除被拒之后，照远端补回整行的那一步，远端没有这一条 */
+  restoreRefused(branchId: string, entityId: string, row: MemoryRow): number {
+    return this.#push(branchId, 'INSERT', entityId, { ...row }, null, LOCAL_ONLY_REMOTE_ID);
   }
 
   /**
