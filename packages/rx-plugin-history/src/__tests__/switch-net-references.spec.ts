@@ -1,7 +1,7 @@
 import { OnDeleteAction, OnUpdateAction, type EntityMetadata } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { compute_switch_branch_actions } from '../switch-branch-actions.js';
-import { MemoryBranchHistory, MEMORY_ENTITY, MEMORY_NAMESPACE } from './fixtures/memory-branch-history.js';
+import { MEMORY_ENTITY, MEMORY_NAMESPACE, MemoryBranchHistory } from './fixtures/memory-branch-history.js';
 
 const key = MemoryBranchHistory.keyOf;
 
