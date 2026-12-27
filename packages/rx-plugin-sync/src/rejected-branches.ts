@@ -16,7 +16,6 @@ import {
 import { BranchReach, fold_switch_segments, type LoggedRow, RowLog } from '@aiao/rx-plugin-history';
 import { dropBlocked } from './rejected-alignment-blocked.js';
 import { addAlignment, type RejectedRow, type RowAlignment } from './rejected-alignment.js';
-import { followCascades } from './rejected-cascades.js';
 import { type RejectedLocalRows, rowKeyOf, type RowRef, rowRefOf } from './rejected-local-rows.js';
 import { type AlignmentRecord, recordOf, strandedRecordOf } from './rejected-records.js';
 
@@ -171,9 +170,9 @@ export async function planBranch(
   // 写入照父先子后的次序，移除反过来
   const actions = { ...planned, deletes: new Map([...planned.deletes].toReversed()) };
   const blocked = new Set(keysOf(actions));
-  const waiting = await dropBlocked(view.rows, actions, settling, keepable);
+  const { waiting, cascades } = await dropBlocked(view.rows, view.reach, actions, settling, keepable);
   for (const key of keysOf(actions)) blocked.delete(key);
-  const cascaded = await followCascades(view.rows, view.reach, actions);
+  const cascaded = cascades.writeInto(actions);
   return { view, actions, aligned: new Map([...rows].filter(([key]) => !blocked.has(key))), waiting, cascaded };
 }
 
