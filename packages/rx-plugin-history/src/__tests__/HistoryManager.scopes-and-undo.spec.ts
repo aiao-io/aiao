@@ -15,6 +15,7 @@ import {
   getEntityMetadata,
   type HistoryItem,
   type HistoryScope,
+  LOCAL_ONLY_REMOTE_ID,
   PEER_LEFT_EVENT,
   PropertyType,
   REPOSITORY_SYNC_COMPLETE_EVENT,
@@ -78,6 +79,8 @@ type Harness = {
   localAdapterGetRepository: ReturnType<typeof vi.fn>;
   /** 按名字重新解析本地适配器了几次 */
   localAdapterResolutions: () => number;
+  /** 当前分支上最近一条退回远端的变更，缺省没有 */
+  putBackFind: ReturnType<typeof vi.fn>;
   removeEventListener: ReturnType<typeof vi.fn>;
   repositorySyncComplete: () => void;
   repositorySyncFailed: () => void;
@@ -181,6 +184,7 @@ const createHarness = (
   const branchFindOne = vi.fn(() => activeBranch$.asObservable());
   const branchFind = vi.fn().mockResolvedValue(options.branch === null ? [] : [activeBranch]);
   const changeFind = vi.fn().mockResolvedValue([]);
+  const putBackFind = vi.fn().mockResolvedValue([]);
   const syncFind = vi.fn().mockResolvedValue([]);
   const switchBranch = vi.fn().mockResolvedValue(undefined);
   const getAiaoRxChangeSequence = vi.fn().mockResolvedValue(100);
@@ -195,7 +199,7 @@ const createHarness = (
   // findAll 是子分支分叉点的活查询（US-315）：默认没有子分支
   const branchRepository = { find: branchFind, findOne: branchFindOne, findAll: vi.fn(() => of([])) };
   const changeRepository = {
-    find: async (query: unknown) => (asksForPutBack(query) ? [] : changeFind(query)),
+    find: async (query: unknown) => (asksForPutBack(query) ? putBackFind(query) : changeFind(query)),
     findAll: findAllMock
   };
   const syncRepository = { find: syncFind };
@@ -275,6 +279,7 @@ const createHarness = (
     historyManager,
     localAdapterGetRepository,
     localAdapterResolutions: () => resolutions,
+    putBackFind,
     removeEventListener,
     repositorySyncComplete: settleRepositorySync(REPOSITORY_SYNC_COMPLETE_EVENT),
     repositorySyncFailed: settleRepositorySync(REPOSITORY_SYNC_ERROR_EVENT),
@@ -1132,6 +1137,30 @@ describe('历史流、作用域与撤销重做执行', () => {
 
         await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(1);
         expect(harness.switchBranch).not.toHaveBeenCalled();
+      });
+
+      it('它推送被拒、写了退回的那一步就关掉：撤销过的不能再重做', async () => {
+        const harness = createHarness({ connected: true });
+        await vi.waitFor(() => expect(harness.historyManager.currentUndoBranchId).toBe(activeBranch.id));
+        const undone = createChange(2, { revertChangeId: 5 });
+        harness.historyManager.pushToRedoStack([createHistory(undone)]);
+        // 连上时的那次重查先跑完，不让它替这一次查到退回的那一步
+        await new Promise(resolve => setTimeout(resolve, 20));
+        // 退回的那一步 `remoteId` 是 0，不算新写入；它排在撤销之后
+        harness.putBackFind.mockResolvedValue([createChange(9, { remoteId: LOCAL_ONLY_REMOTE_ID })]);
+        harness.changeFind.mockImplementation(async (query: unknown) =>
+          getRule(asQuery(query), 'revertChangeId') ? [undone] : []
+        );
+        await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(1);
+
+        harness.changeLogWritten(PEER_LEFT_EVENT);
+
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+        });
+        await expect(firstValueFrom(harness.historyManager.history().redoBarrier$)).resolves.toEqual({
+          reason: 'passed_by_push'
+        });
       });
     });
 
