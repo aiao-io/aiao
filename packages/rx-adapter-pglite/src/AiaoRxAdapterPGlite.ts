@@ -75,7 +75,13 @@ import {
   pgliteServerExtensionRequirementsOf,
   quoteIdentifier
 } from './pglite.utils.js';
-import { asPGliteChangeEventSource, IPGliteClient, PGliteClient, resolvePGliteInitOptions } from './PGliteClient.js';
+import {
+  asPGliteChangeEventSource,
+  IPGliteClient,
+  PGliteClient,
+  resolvePGliteInitOptions,
+  shouldUsePGliteWorker
+} from './PGliteClient.js';
 import {
   queryCacheRowId,
   readQueryCacheRows,
@@ -247,6 +253,19 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     };
     this.#encryption_facade = facade;
     return facade;
+  }
+
+  /**
+   * 别的标签页提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns `opfs-ahp://` 为 `true`：几个标签页经 `PGliteWorker` 用的是同一个实例。其余为 `false`
+   *
+   * @remarks
+   * 其余的都在自己这一头开一个实例，整个库放在内存里；`idb://` 只在打开时读一次 IndexedDB，之后只往里写，
+   * 别的标签页后来写的行到不了这一份，只能靠转发来的事件看到。
+   */
+  override get seesPeerCommits(): boolean {
+    return shouldUsePGliteWorker(resolvePGliteInitOptions(this.rx.config.dbName, this.options));
   }
 
   constructor(

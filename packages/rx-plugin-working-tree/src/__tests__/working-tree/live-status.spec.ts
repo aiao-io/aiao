@@ -33,6 +33,23 @@ const sceneWithEntityCounts = (): WorkingTreeScene =>
     onQuery: sql => [ENTITY_COUNTS_SQL].filter(expected => expected === sql).flatMap(() => ENTITY_COUNT_ROWS)
   });
 
+/** 分组计数那一条可以读不出来的场景：`failNext(n)` 让接下来 n 次读失败，`failures()` 是已失败的次数 */
+const sceneWithFailingReads = () => {
+  let due = 0;
+  let failed = 0;
+  const scene = createWorkingTreeScene({
+    onQuery: sql => {
+      if (sql !== ENTITY_COUNTS_SQL) return [];
+      if (due === 0) return ENTITY_COUNT_ROWS;
+      due -= 1;
+      failed += 1;
+      throw new Error('读不出来');
+    }
+  });
+  scene.addEntry();
+  return { scene, failNext: (times: number) => (due = times), failures: () => failed };
+};
+
 describe('readWorkingTreeLiveStatus()（US-330）', () => {
   it('干净的工作树：按实体的分布为空，不发分组计数', async () => {
     const scene = sceneWithEntityCounts();
@@ -130,6 +147,40 @@ describe('workingTree.status$（US-330）', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(2));
     expect(seen[1]).toMatchObject({ entryCount: 1 });
     subscription.unsubscribe();
+  });
+
+  it('别的标签页离开引起的重读失败：流不结束、保留原来那份，下一次写入照常跟上；平常的重读失败照旧结束', async () => {
+    const { scene, failNext, failures } = sceneWithFailingReads();
+    const seen: WorkingTreeLiveStatus[] = [];
+    const failed = vi.fn();
+    const subscription = scene.manager.status$.subscribe({ next: status => seen.push(status), error: failed });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+
+    failNext(1);
+    scene.database.dispatchEvent(new PeerLeftEvent(['other-tab']));
+    await vi.waitFor(() => expect(failures()).toBe(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(failed).not.toHaveBeenCalled();
+
+    scene.addEntry();
+    scene.database.dispatchEvent(new EntityLocalCreatedEvent([]));
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]).toMatchObject({ entryCount: 2 });
+
+    failNext(1);
+    scene.database.dispatchEvent(new EntityLocalCreatedEvent([]));
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+    subscription.unsubscribe();
+  });
+
+  it('第一份还没读到，别的标签页就离开了：读失败照旧报错，不会一直等下去', async () => {
+    const { scene, failNext } = sceneWithFailingReads();
+    failNext(Number.POSITIVE_INFINITY);
+    const failed = vi.fn();
+    scene.manager.status$.subscribe({ error: failed });
+    scene.database.dispatchEvent(new PeerLeftEvent(['other-tab']));
+
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
   });
 
   it('经本入口的命令之后重读（命令被拒也算）：不写变更日志的那几样也跟得上', async () => {

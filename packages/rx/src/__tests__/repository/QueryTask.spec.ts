@@ -277,3 +277,141 @@ describe('QueryTask - 运行器失败', () => {
     expect(task.result).toEqual([{ id: 'a' }]);
   });
 });
+
+describe('QueryTask.reread() —— 别的标签页离开之后的重读', () => {
+  type Rows = readonly string[];
+
+  /** 每一轮查询交出一个 Subject，由用例决定它何时出结果、何时失败 */
+  const setup = () => {
+    const rounds: { readonly localOnly: boolean; readonly rows$: Subject<Rows> }[] = [];
+    const task = new QueryTask<EntityType, Rows>({
+      options: { type: 'findAll', options: { where: { combinator: 'and', rules: [] } } },
+      runner: (localOnly = false) => {
+        const rows$ = new Subject<Rows>();
+        rounds.push({ localOnly, rows$ });
+        return rows$;
+      },
+      cacheKey: 'reread',
+      entityType: TestEntityType,
+      rx: {} as AiaoRx,
+      depEntityTypeMap: new Map(),
+      serialize: (v: unknown) => v,
+      onClean: vi.fn(),
+      autoCache: false,
+      getFingerprint: rows => [...rows]
+    } as QueryTaskOptions<EntityType, Rows>);
+    const values: Rows[] = [];
+    const errors: unknown[] = [];
+    task.observers.add({ next: rows => values.push(rows), error: e => errors.push(e), complete: () => undefined });
+    return { task, rounds, values, errors };
+  };
+
+  /** 第一份结果已经交出的任务 */
+  const settled = () => {
+    const context = setup();
+    context.task.run();
+    context.rounds[0].rows$.next(['a']);
+    return context;
+  };
+
+  it('读到新的就发，没变就不发', () => {
+    const { task, rounds, values } = settled();
+
+    task.reread();
+    expect(rounds.map(({ localOnly }) => localOnly)).toEqual([false, true]);
+    rounds[1].rows$.next(['a']);
+    expect(values).toEqual([['a']]);
+
+    task.reread();
+    rounds[2].rows$.next(['a', 'b']);
+    expect(values).toEqual([['a'], ['a', 'b']]);
+  });
+
+  it('失败不送给观察者，下一次并进事件时补上', () => {
+    const { task, rounds, values, errors } = settled();
+
+    task.reread();
+    rounds[1].rows$.error(new Error('读不出来'));
+    expect({ values, errors, rounds: rounds.length }).toEqual({ values: [['a']], errors: [], rounds: 2 });
+
+    task.next(['a', 'c']);
+    rounds[2].rows$.next(['a', 'b', 'c']);
+    expect(values).toEqual([['a'], ['a', 'c'], ['a', 'b', 'c']]);
+    expect(errors).toEqual([]);
+
+    // 已经补上，之后的事件不再重读
+    task.next(['a', 'b', 'c', 'd']);
+    expect(rounds).toHaveLength(3);
+  });
+
+  it('失败之后，正常的一轮照旧报错', () => {
+    const { task, rounds, errors } = settled();
+    task.reread();
+    rounds[1].rows$.error(new Error('重读'));
+
+    task.refresh();
+    rounds[2].rows$.error(new Error('正常'));
+
+    expect(errors).toEqual([new Error('正常')]);
+  });
+
+  it('正常的一轮还没出结果：等它出了再读，先开始的旧结果盖不掉重读的', () => {
+    const { task, rounds, values } = setup();
+    task.run();
+
+    task.reread();
+    expect(rounds).toHaveLength(1);
+
+    rounds[0].rows$.next(['a']);
+    expect(rounds).toHaveLength(2);
+    rounds[1].rows$.next(['a', 'b']);
+    expect(values).toEqual([['a'], ['a', 'b']]);
+  });
+
+  it('重读途中并进了事件：那次读到的作废，再读一次', () => {
+    const { task, rounds, values } = settled();
+
+    task.reread();
+    task.next(['a', 'c']);
+    rounds[1].rows$.next(['a', 'b']);
+    expect(values).toEqual([['a'], ['a', 'c']]);
+
+    rounds[2].rows$.next(['a', 'b', 'c']);
+    expect(values.at(-1)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('重读途中正常的一轮开始：重读作废，由那一轮补上', () => {
+    const { task, rounds, values } = settled();
+
+    task.reread();
+    task.refresh();
+    expect(rounds[1].rows$.observed).toBe(false);
+
+    rounds[2].rows$.next(['a', 'b']);
+    expect(values).toEqual([['a'], ['a', 'b']]);
+    expect(rounds).toHaveLength(3);
+  });
+
+  it('不打断正常的一轮：它之后再出结果照收，适配器重连后靠的就是这个', () => {
+    const { task, rounds, values } = settled();
+
+    task.reread();
+    rounds[1].rows$.next(['a', 'b']);
+    rounds[0].rows$.next(['a', 'b', 'c']);
+
+    expect(values.at(-1)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('还没有人订阅、已经清理掉的任务都不读；清理时撤掉在跑的重读', () => {
+    const idle = setup();
+    idle.task.reread();
+    expect(idle.rounds).toEqual([]);
+
+    const { task, rounds } = settled();
+    task.reread();
+    task.clean();
+    expect(rounds[1].rows$.observed).toBe(false);
+    task.reread();
+    expect(rounds).toHaveLength(2);
+  });
+});

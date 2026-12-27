@@ -14,7 +14,7 @@
  * 说的是**不调用它就什么都没发生**，不是调用了要假装成功。
  */
 
-import type { AiaoRx, LocalAiaoRxAdapter, TransactionExecutor } from '@aiao/rx';
+import type { AiaoRx, AiaoRxEventMap, LocalAiaoRxAdapter, TransactionExecutor } from '@aiao/rx';
 import {
   AiaoRxChange,
   AiaoRxError,
@@ -27,8 +27,10 @@ import {
 import { assert_branch_id_free_on_remote, write_new_branch } from '@aiao/rx-plugin-history';
 import {
   auditTime,
+  catchError,
   defer,
   distinctUntilChanged,
+  EMPTY,
   firstValueFrom,
   fromEvent,
   merge,
@@ -255,18 +257,20 @@ export class WorkingTreeManager {
    * - **另一个标签页里的 `commit()`** 不写变更日志、网关也不转发，本标签页要等下一次写入或命令才跟上。
    * - **与 `status()` 同一个读**：未提交条数等于同一时刻 `status().entryCount`；加上按实体的分布 `byEntity`。
    * - **未启用的库上**以 {@link WorkingTreeCapabilityDisabledError} 结束；读失败同样结束这条流，重新订阅即重试。
+   *   只有别的标签页离开引起的那次例外：失败时留着原来那份，等下一次触发。
    * - 多个订阅者共用一次读；最后一个退订时摘掉事件监听。
    *
    * 是实例字段而不是 getter：门禁测试枚举原型成员，原型上的每一个都必须是受管命令。
    */
   readonly status$: Observable<WorkingTreeLiveStatus> = defer(() =>
-    merge(of(undefined), this.#localWrites(), this.#touched)
-  ).pipe(
-    auditTime(0),
-    switchMap(() => this.runEnabled(executor => readWorkingTreeLiveStatus(executor))),
-    distinctUntilChanged(isSameWorkingTreeLiveStatus),
-    shareReplay({ bufferSize: 1, refCount: true })
-  );
+    merge(
+      merge(of(undefined), this.#localWrites(), this.#touched).pipe(
+        auditTime(0),
+        switchMap(() => this.#liveStatus())
+      ),
+      this.#eventsOf(PEER_LEFT_EVENT).pipe(switchMap(() => this.#liveStatus().pipe(catchError(() => EMPTY))))
+    )
+  ).pipe(distinctUntilChanged(isSameWorkingTreeLiveStatus), shareReplay({ bufferSize: 1, refCount: true }));
 
   /**
    * 由插件构造器调用，一个 AiaoRx 实例一个。
@@ -955,21 +959,23 @@ export class WorkingTreeManager {
     }
   }
 
-  /**
-   * 本库的实体事件，状态流的写入触发；同一个库其他标签页的写入由网关转发成同样的事件。
-   * 别的标签页离开也算一次：它最后几笔写入可能没来得及转发。
-   *
-   * @returns 每收到一次上述事件发一次的流；退订即摘掉监听
-   */
+  /** 读一份状态，每次订阅读一次 */
+  #liveStatus(): Observable<WorkingTreeLiveStatus> {
+    return defer(() => this.runEnabled(executor => readWorkingTreeLiveStatus(executor)));
+  }
+
+  /** 本库的实体事件，状态流的写入触发；同一个库其他标签页的写入由网关转发成同样的事件。 */
   #localWrites(): Observable<void> {
+    return this.#eventsOf(ENTITY_LOCAL_CREATE_EVENT, ENTITY_LOCAL_UPDATE_EVENT, ENTITY_LOCAL_REMOVE_EVENT);
+  }
+
+  /**
+   * @param types - 事件类型
+   * @returns 每收到一次其中任一种事件发一次的流；退订即摘掉监听
+   */
+  #eventsOf(...types: readonly (keyof AiaoRxEventMap)[]): Observable<void> {
     return new Observable<void>(subscriber => {
       const listener = (): void => subscriber.next();
-      const types = [
-        ENTITY_LOCAL_CREATE_EVENT,
-        ENTITY_LOCAL_UPDATE_EVENT,
-        ENTITY_LOCAL_REMOVE_EVENT,
-        PEER_LEFT_EVENT
-      ] as const;
       for (const type of types) this.#rx.addEventListener(type, listener);
       return () => {
         for (const type of types) this.#rx.removeEventListener(type, listener);
