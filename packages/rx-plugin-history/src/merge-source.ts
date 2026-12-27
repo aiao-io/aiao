@@ -24,6 +24,7 @@ import { type MergeReaders, type MergeSource, place_rows } from './merge-placeme
 import { RowLog } from './row-log.js';
 import type { BranchChangeReader, BranchReaders } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
+import { undone_deletes } from './undone-deletes.js';
 
 type Patch = Readonly<Record<string, unknown>>;
 
@@ -85,7 +86,8 @@ const standing_changes = (sameRow: readonly AiaoRxChange[]): AiaoRxChange[] => {
  * 挂在可写检出位上合并时，源分支里不进影子表集的实体（QueryCache 同步的实体）落不进这套表：照写会改主检出位的表、
  * 记在主检出位的分支名下（US-314 B2.1），所以在这里一并滤掉，`merged` 也只数真正落下的。
  *
- * 退回远端的那一步不算，它盖掉的见 {@link standing_changes}。没退掉的被拒变更还显示在源分支上，照搬。
+ * 退回远端的那一步不算，它盖掉的见 {@link standing_changes}。没退掉的被拒变更还显示在源分支上，照搬；没有生效的删除不搬，
+ * 见 `undone-deletes.ts`。
  */
 const find_source_changes = async (
   changeRepository: BranchChangeReader,
@@ -105,7 +107,9 @@ const find_source_changes = async (
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
   });
-  return [...Map.groupBy(changes, getAiaoRxChangeKey).values()]
+  const undone = undone_deletes(changes);
+  const effective = changes.filter(change => !undone.has(change));
+  return [...Map.groupBy(effective, getAiaoRxChangeKey).values()]
     .flatMap(standing_changes)
     .filter(({ namespace, entity }) => inTableSet(namespace, entity))
     .sort((a, b) => a.id - b.id);

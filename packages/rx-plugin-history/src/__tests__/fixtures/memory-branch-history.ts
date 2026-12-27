@@ -108,6 +108,8 @@ const query = <T extends object>(rows: readonly T[], options: QueryOptions): T[]
 export class MemoryBranchHistory {
   readonly #branches: MemoryBranch[] = [];
   readonly #changes: MemoryChange[] = [];
+  /** 见 {@link undoQuietly} */
+  readonly #undone = new Set<number>();
   #nextChangeId = 1;
 
   constructor(rootBranchId = 'main') {
@@ -182,6 +184,12 @@ export class MemoryBranchHistory {
     this.#change(changeId).rejectedAt = new Date(0);
   }
 
+  /** 远端没收下，表里退掉了，日志里没有退回的那一步：0.0.32 及更早的版本就是这样 */
+  undoQuietly(changeId: number): void {
+    this.reject(changeId);
+    this.#undone.add(changeId);
+  }
+
   /** 推送被拒之后退回远端的那一步，远端没有这一条 */
   undoRefused(branchId: string, type: 'UPDATE' | 'DELETE', entityId: string, patch: MemoryRow | null = null): number {
     const current = this.stateOf(branchId).get(entityId);
@@ -206,7 +214,8 @@ export class MemoryBranchHistory {
         change.branchId === branchId &&
         change.id > (branch.fromChangeId ?? 0) &&
         change.id <= uptoChangeId &&
-        change.revertChangeId === null
+        change.revertChangeId === null &&
+        !this.#undone.has(change.id)
     );
     for (const change of own) {
       if (change.type === 'INSERT') state.set(change.entityId, { ...change.patch });

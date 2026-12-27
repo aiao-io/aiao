@@ -230,6 +230,19 @@ describe.each(['squash', 'normal'] as const)('被拒之后合并（%s）', strat
     expect(merged).toBe(0);
   });
 
+  it('旧版本留下的、被拒的删除，行退回来之后又改过：目标上不删，只搬那次修改', async () => {
+    const history = new MemoryBranchHistory();
+    history.accept(history.insert('main', 'a', { title: '旧', note: null }));
+    history.branch('work', 'main');
+    history.accept(history.update('work', 'a', { note: '收下的' }));
+    history.undoQuietly(history.delete('work', 'a'));
+    history.accept(history.update('work', 'a', { title: '后来改的' }));
+    history.update('main', 'a', { other: '目标上写的' });
+    const { merged, rows } = await mergeInto(history, 'work', 'main', strategy);
+    expect(rows).toEqual({ a: { title: '后来改的', note: '收下的', other: '目标上写的' } });
+    expect(merged).toBe(strategy === 'squash' ? 1 : 2);
+  });
+
   it('要带的行上级不在：它、挂在它下面的都不合，只为它们带的也不带', async () => {
     const history = new MemoryBranchHistory();
     const refused = [

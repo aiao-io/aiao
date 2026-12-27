@@ -25,8 +25,10 @@ const after = (row: LoggedRow, change: AiaoRxChange): LoggedRow => {
   if (change.type === 'INSERT') {
     return { isPresent: true, created: change, values: { ...change.patch }, last: change };
   }
-  // 改得到，说明有这一行：日志里删掉过的，是拉取又带了回来，拉取不进日志
-  return { ...row, isPresent: true, values: { ...row.values, ...change.patch }, last: change };
+  // 改得到，说明有这一行：日志里删掉过的，是拉取又带了回来，拉取不进日志；删除被拒、退回来却没有记的，还是删之前那一行
+  const { last } = row;
+  const kept = last?.type === 'DELETE' && last.rejectedAt != null ? last.inversePatch : row.values;
+  return { ...row, isPresent: true, values: { ...kept, ...change.patch }, last: change };
 };
 
 /**
