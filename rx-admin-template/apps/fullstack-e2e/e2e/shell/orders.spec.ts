@@ -1,6 +1,6 @@
+import { customerOrders, exclusive, orderLimits, roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { customerOrders, exclusive, orderLimits, roleFixture } from '../fixtures.js';
 import {
   accountMenu,
   bilingual,

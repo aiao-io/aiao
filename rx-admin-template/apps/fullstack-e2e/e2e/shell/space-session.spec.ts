@@ -1,6 +1,5 @@
+import { roleFixture, workbenchHome } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
-import { workbenchHome } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
-import { roleFixture } from '../fixtures.js';
 import {
   accountMenu,
   bilingual,

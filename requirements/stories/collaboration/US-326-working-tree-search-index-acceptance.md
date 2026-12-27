@@ -38,14 +38,14 @@ Admin 已经在用这个组合：[ADMIN-US-247](../../../rx-admin-template/requi
 
 ## Admin 的实测（V8）
 
-sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与验证夹具自带的活动索引插件（`rx-admin-template/apps/fullstack-e2e/e2e/validation/page/v8.ts`）：
+sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与验证夹具自带的活动索引插件（`apps/rx-collaboration-e2e/e2e/validation/page/v8.ts`）：
 
 - 切分支、导入、放弃修改、恢复历史版本之后共 12 次搜索，都与当前分支的数据逐条一致。
 - 活动索引建得上，按分支查询的最近活动都只属于当前分支（ADMIN-US-226 把这一半记为另记结论，不计入判定）。
 - 存量回填 788 毫秒，在连接时完成。缺口 22「搜索存量回填阻塞连接」据此不立项：万条量级的回填在一秒以内，连接等待可以接受；产品在 ADMIN-US-247 AC#6 里写明建立索引期间的提示与安装失败时的出路。
 - 部分实体已建好全文索引时，不装插件打开、写一条、再带插件重开不报错，期间的写入也搜得到。
 
-复验：`pnpm nx run rx-admin-template-fullstack-e2e:validation -- e2e/validation/v8-search-activity.spec.ts`（Admin 的验证项目），数据在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v8-search-activity.json`。
+复验：`pnpm nx run rx-collaboration-e2e:validation -- e2e/validation/v8-search-activity.spec.ts`（Admin 的验证项目），重跑的数据写在 `apps/rx-collaboration-e2e/evidence/v8-search-activity.json`（不进 Git），本故事引用的那一次在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v8-search-activity.json`。
 
 ## 现状
 

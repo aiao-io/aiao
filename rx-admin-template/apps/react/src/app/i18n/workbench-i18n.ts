@@ -1,4 +1,5 @@
 import { adminMessages } from '@aiao/rx-admin';
+import { orderEnMessages, orderZhMessages } from '@aiao/rx-admin-template-orders/entry';
 import { collaborationEnMessages, collaborationZhMessages } from '@aiao/rx-collaboration/messages';
 import { I18n, resolveUiLocale, type MessageCatalog } from '@aiao/rx-i18n';
 import { modelEnMessages, modelMessages } from '@aiao/rx-model';
@@ -11,6 +12,7 @@ const applicationMessages = [
     locale: 'zh-Hans',
     messages: {
       ...collaborationZhMessages,
+      ...orderZhMessages,
       ...pageZhMessages,
       ...domainZhMessages,
       'app.loading': '加载中'
@@ -20,6 +22,7 @@ const applicationMessages = [
     locale: 'en',
     messages: {
       ...collaborationEnMessages,
+      ...orderEnMessages,
       ...pageEnMessages,
       ...domainEnMessages,
       'app.loading': 'Loading'

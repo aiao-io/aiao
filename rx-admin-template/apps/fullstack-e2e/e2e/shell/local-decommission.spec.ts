@@ -1,5 +1,5 @@
+import { roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { roleFixture } from '../fixtures.js';
 import { expectUnpushed, openSearch } from '../support/collaboration.js';
 import {
   accountMenu,

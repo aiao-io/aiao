@@ -42,3 +42,8 @@ export {
   type SchemaLock,
   type SchemaLockEntry
 } from './schema-lock.js';
+/** 应用自己的页面的单测：给 `@aiao/rx-collaboration/page` 的控件装一个 happy-dom 窗口，以及切换分支等动作被拦下时把焦点交回表单。 */
+export { focusOpenForm } from './client/space-leave.js';
+export { disposeUiSdkDom, installUiSdkDom } from './client/ui-sdk-dom.testing.js';
+/** 停用说法的核对（ADMIN-US-228）：应用自己的词条与协作包的词条同一套用词。 */
+export { retiredTermsEn, retiredTermsZh, wordingHits } from './glossary.js';

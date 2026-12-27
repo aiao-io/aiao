@@ -1,8 +1,6 @@
+import { localCopyItem, roleFixture, testPointsKey, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { localCopyItem } from '../../../../../packages/rx-collaboration/src/client/local-copy-item.js';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   bilingual,
   blocked,

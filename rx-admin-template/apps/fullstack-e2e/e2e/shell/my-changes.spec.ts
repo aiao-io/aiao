@@ -1,6 +1,5 @@
+import { roleFixture, testPointsKey, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   act,
   anotherDevice,

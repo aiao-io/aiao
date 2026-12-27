@@ -38,7 +38,8 @@ export const getAiaoRxChangeEventBranchId = (change: { patch?: unknown }): strin
   return typeof change.patch.branchId === 'string' ? change.patch.branchId : null;
 };
 
-const hasRemoteId = (patch: unknown): boolean =>
+/** 变更事件的补丁是否带有远端编号。 */
+export const hasRemoteId = (patch: unknown): boolean =>
   typeof patch === 'object' &&
   patch !== null &&
   'remoteId' in patch &&

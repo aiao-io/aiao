@@ -47,9 +47,7 @@ const changedPerCommit = 5;
 const batchSize = 50;
 
 const schema = parseSchemaManifest(
-  JSON.parse(
-    await readFile(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
-  )
+  JSON.parse(await readFile(new URL('../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
 );
 export const namespaces = namespaceOf(schema);
 export const admin = { id: randomUUID(), email: 'edge-bench@example.test', verified: true };

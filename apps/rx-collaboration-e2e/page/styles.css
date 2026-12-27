@@ -1,0 +1,15 @@
+@import 'tailwindcss';
+@import '@aiao/rx-collaboration/tailwind.css';
+
+@plugin 'daisyui/index.js' {
+  themes: light --default;
+  root: ':is(:host, :root)';
+}
+
+@source './**/*.ts';
+
+html,
+body,
+#app {
+  height: 100%;
+}

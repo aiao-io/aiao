@@ -1,10 +1,15 @@
+import {
+  act,
+  commandRoutes,
+  isCollaborationWrite,
+  memberCommandOf,
+  memberRpcRoute,
+  rolePresets,
+  type RoleId
+} from '@aiao/rx-collaboration/testing/e2e';
 import { expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { rolePresets, type RoleId } from '../../../../../packages/rx-collaboration/src/roles.js';
-import { act } from './api.js';
-import { commandRoutes, isCollaborationWrite } from './commands.js';
 import { t } from './i18n.js';
-import { memberCommandOf, memberRpcRoute } from './members.js';
 import { firstOpenOnNewDevice } from './session.js';
 
 /**

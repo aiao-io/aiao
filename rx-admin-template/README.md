@@ -9,6 +9,7 @@
 | Vue 应用       | [`rx-admin-template-vue`](apps/vue/README.md)               |
 | 用户端         | [`rx-admin-template-storefront`](apps/storefront/README.md) |
 | 三端浏览器验收 | `rx-admin-template-fullstack-e2e`                           |
+| 订单（业务包） | `rx-admin-template-orders`（`packages/orders/`）            |
 
 ## 产品目录
 
@@ -19,6 +20,8 @@ rx-admin-template/
 ├── project.json
 ├── requirements/          # 产品级需求唯一真相源，统一 ADMIN-* 编号
 ├── scripts/               # 产品需求校验
+├── packages/
+│   └── orders/            # 订单页与订单库：三端共用，经协作包的公开接口登记进工作台
 └── apps/
     ├── angular/
     ├── react/

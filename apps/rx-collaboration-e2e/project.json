@@ -1,0 +1,101 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["rx-collaboration"],
+  "name": "rx-collaboration-e2e",
+  "projectType": "application",
+  "sourceRoot": "apps/rx-collaboration-e2e/e2e",
+  "tags": ["scope:private", "type:e2e"],
+  "targets": {
+    "build-pages": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "apps/rx-collaboration-e2e",
+        "command": "node scripts/build-pages.mjs"
+      }
+    },
+    "e2e": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"],
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["rx-collaboration"]
+        },
+        {
+          "target": "build-edge",
+          "projects": ["rx-collaboration"]
+        },
+        "build-pages"
+      ],
+      "options": {
+        "cwd": "apps/rx-collaboration-e2e",
+        "command": "node ../../packages/rx-collaboration/scripts/e2e-own-stack.mjs",
+        "env": {
+          "ADMIN_E2E_APP": "e2e-app.mjs"
+        }
+      },
+      "metadata": {
+        "description": "Collaboration package full-stack E2E on a framework-free page (one Chinese suite) against a throwaway Supabase stack; the three framework apps are covered by the admin template"
+      },
+      "configurations": {
+        "edge": {
+          "env": {
+            "ADMIN_E2E_APP": "e2e-app.mjs",
+            "ADMIN_E2E_COMMANDS": "edge"
+          }
+        }
+      }
+    },
+    "validation": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["rx-collaboration"]
+        },
+        {
+          "target": "build-edge",
+          "projects": ["rx-collaboration"]
+        },
+        "build-pages"
+      ],
+      "options": {
+        "cwd": "apps/rx-collaboration-e2e",
+        "command": "node ../../packages/rx-collaboration/scripts/e2e-own-stack.mjs --project=validation",
+        "env": {
+          "ADMIN_E2E_APP": "e2e-app.mjs",
+          "ADMIN_E2E_VALIDATION": "1"
+        }
+      },
+      "metadata": {
+        "description": "ADMIN-US-226 technical validations (e2e/validation/) against the test-only page on the same throwaway Supabase stack"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        "^build",
+        {
+          "target": "build-server",
+          "projects": ["rx-collaboration"]
+        }
+      ],
+      "options": {
+        "command": "tsc -p apps/rx-collaboration-e2e/e2e/tsconfig.json --noEmit"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "apps/rx-collaboration-e2e",
+        "command": "eslint . --max-warnings=0"
+      }
+    }
+  }
+}

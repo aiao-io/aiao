@@ -9,14 +9,16 @@
  * 工作台副本那一行的占用读平台的按库占用（根 US-242，不打开团队库）。
  *
  * 移除工作台副本的顺序固定：经账号通道询问各标签页（任一有未保存的输入即拦下并指出页面）→ 确认框写明将永久丢失的项数与开着工作台的
- * 标签页个数 → 让开着工作台的标签页（含本页）关库、停在说明页 → 平台的按身份移除（根 US-042）→ 成功之后才清本机记录与协作包自有存储。删库
- * 失败时什么都不清，通知离开过的标签页回到工作台，那一行标为失败并写明原因与下一步，可重试（AC#6）。
+ * 标签页个数 → 让开着工作台的标签页（含本页）关库、停在说明页 → 平台的按身份移除（根 US-042）→ 成功之后才清本机记录与协作包自有存储。应用
+ * 自己的库（ADMIN-US-284 AC#12）逐个先删，删掉一个就清它的记录。任一个库删不掉即停：没删掉的库与记录都不动，通知离开过的标签页回到
+ * 工作台，那一行标为失败，写明原因、已经移除了哪几份与下一步，可重试（AC#6）。
  *
  * 全部移除并退出（AC#7）逐项进行：工作台副本 → 该账号的本机记录 → 退出账号；任何一步失败即停，已移除的不恢复，逐项显示结果，从
  * 失败的那一项重试，账号不退出。此设备上的旧本机库（按账号派生的与此前版本的设备共用库）按 D-11 第 4 条不打开、不删除，确认框不提它们。
  */
 import type { AiaoRxIdentity } from '@aiao/rx';
 import { demand } from '../model.js';
+import { appLocalData, type UnpushedAppData } from './app-local-data.js';
 
 import { askTabs, keepTabs, leaveTabs, pageId, type AccountChannel, type TabAnswer } from './account-channel.js';
 import type { AttentionStorage } from './attention.js';
@@ -29,8 +31,6 @@ import {
 } from './device-copy.js';
 import { alert, button, element, modal, modalActions, toned } from './elements.js';
 import { dateTime } from './format.js';
-import { clearOrderCopy, orderCopies, type OrderCopy } from './order-copy.js';
-import type { OrderDatabaseFactory } from './order-database.js';
 import { whenSpaceClosed, type SpaceLocks } from './space-lock.js';
 import { persistenceNote, persistenceOf } from './storage-persistence.js';
 import { TaskLedger, type LedgerStorage, type SpaceScope } from './task-ledger.js';
@@ -50,11 +50,6 @@ export interface DeviceDataOptions {
   readonly session: Pick<Storage, 'key' | 'length' | 'removeItem'>;
   /** 应用的团队库工厂（按需加载）：移除工作台副本用它建未连接的实例删库；不给时工作台副本那一行不能移除 */
   readonly teamDatabase?: () => Promise<TeamDatabaseFactory>;
-  /**
-   * 应用的订单库工厂（按需加载，ADMIN-US-284 AC#12）：移除工作台副本时用它建未连接的实例、一起删掉这个工作台的订单库。不给时订单库那一行
-   * 照常列出，移除工作台副本时不动订单库
-   */
-  readonly orderDatabase?: () => Promise<OrderDatabaseFactory>;
   /** 按账号派生的标签页通道；运行时没有时不询问 */
   readonly channel: () => AccountChannel | undefined;
   /** 是否在线 */
@@ -105,6 +100,8 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
   box.append(usage, content);
   /** 工作台副本那一行的失败原因（AC#6）；没有失败时为 null */
   let failure: string | null = null;
+  /** 工作台副本还没删掉时，已经删掉的应用数据的名称：失败提示里写明，重试时不再删它们 */
+  const removedAppData = new Set<string>();
   /** 对话框里最近一条结果（成功或拦下的原因） */
   let notice: HTMLElement | null = null;
   /** 全部移除并退出的进度（AC#7）：已完成的步与失败的那一步 */
@@ -134,9 +131,8 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     const persisted = persistenceOf(options.storage, options.userId);
     const rows = element('ul', '', 'divide-y divide-base-300 rounded-box border border-base-300');
     if (copy) rows.append(workbenchRow(copy));
-    // 订单库（ADMIN-US-284 AC#12）：与工作台副本一起移除、一起锁定，只列出条数，不单独移除
-    const orders = copy && ordersOf(copy);
-    if (copy && orders) rows.append(orderRow(orders, copy.locked));
+    // 应用自己的本机数据（ADMIN-US-284 AC#12）：与工作台副本一起移除、一起锁定，只列出条数，不单独移除
+    if (copy) for (const item of appDataOf(copy)) rows.append(appDataRow(item, copy.locked));
     const parts: HTMLElement[] = [];
     if (persisted !== null) {
       const note = element('p', '', 'text-sm text-base-content/70');
@@ -174,7 +170,12 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     row.append(text);
     if (failure) {
       const failed = alert(
-        tx('移除未完成：{v0}。副本与本机记录保持原样，仍可打开；关闭仍占用它的标签页后重试', { v0: failure }),
+        removedAppData.size ?
+          tx('移除未完成：{v0}。已移除：{v1}；工作台副本与它的记录保持原样，仍可打开；关闭仍占用它的标签页后重试', {
+            v0: failure,
+            v1: [...removedAppData].map(name => tx(name)).join(tx('、'))
+          })
+        : tx('移除未完成：{v0}。副本与本机记录保持原样，仍可打开；关闭仍占用它的标签页后重试', { v0: failure }),
         'error'
       );
       failed.dataset['testid'] = 'device-data-failure';
@@ -195,21 +196,26 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     return row;
   };
 
-  /** 这个工作台的订单库记录（打开过订单页才有）。 */
-  const ordersOf = (copy: WorkbenchCopy): OrderCopy | null =>
-    orderCopies(options.storage, options.userId).find(
-      item => item.teamId === copy.teamId && item.appId === copy.appId
-    ) ?? null;
+  /** 这个工作台在此设备上的各份应用数据（应用写过记录才有），没有未推送操作的也在内。 */
+  const appDataOf = (copy: WorkbenchCopy): UnpushedAppData[] =>
+    appLocalData().flatMap(data => {
+      const found = data
+        .copies(options.storage, options.userId)
+        .find(item => item.teamId === copy.teamId && item.appId === copy.appId);
+      return found ? [{ data, unpushed: found.unpushed }] : [];
+    });
+  /** 其中有未推送操作的：确认框里各写一行将丢失的条数。 */
+  const appLosses = (copy: WorkbenchCopy) => appDataOf(copy).filter(item => item.unpushed > 0);
 
-  const orderRow = (orders: OrderCopy, locked: boolean) => {
+  const appDataRow = ({ data, unpushed }: UnpushedAppData, locked: boolean) => {
     const row = element('li', '', 'flex flex-wrap items-center gap-2 px-3 py-2');
     row.dataset['testid'] = 'device-data-row';
-    row.dataset['rowKind'] = 'orders';
+    row.dataset['rowKind'] = data.key;
     row.dataset['state'] = locked ? 'locked' : 'normal';
-    row.dataset['unpushed'] = String(orders.unpushed);
+    row.dataset['unpushed'] = String(unpushed);
     const text = element('div', '', 'min-w-0 flex-1 space-y-0.5');
-    text.append(element('p', '订单库', 'font-medium'));
-    const facts = [tx('未推送的订单操作 {v0} 个', { v0: orders.unpushed }), tx(locked ? '已锁定' : '正常')];
+    text.append(element('p', data.texts.name, 'font-medium'));
+    const facts = [tx(data.texts.unpushed, { v0: unpushed }), tx(locked ? '已锁定' : '正常')];
     text.append(element('p', facts.join(tx('；')), 'text-sm text-base-content/70', true));
     text.append(element('p', '移除工作台副本时一起移除', 'text-xs text-base-content/70'));
     row.append(text);
@@ -263,7 +269,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     return null;
   };
 
-  /** 让开着工作台的标签页离开、删库；成功之后才清本机记录。失败时什么都不清，离开过的标签页回到工作台。 */
+  /** 让开着工作台的标签页离开、删库；删掉一个库才清它的记录。失败时没删掉的都不动，离开过的标签页回到工作台。 */
   const dropCopy = async (copy: WorkbenchCopy, channel: AccountChannel | undefined, answers: readonly TabAnswer[]) => {
     const open = answers.filter(answer => answer.workbench).map(answer => answer.from);
     if (channel) await leaveTabs(channel, open, options.leaveWait ?? 5000);
@@ -272,18 +278,24 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
       const locks = options.locks ?? (globalThis.navigator as { locks?: SpaceLocks } | undefined)?.locks;
       demand(locks, 'configuration', '此设备的存储不支持移除工作台副本');
       // 仍有页面开着这个库时不发出删除：IndexedDB 被挡住的删除取消不了，库一放开就会被删掉，副本与记录就对不上了
-      const orders = ordersOf(copy);
-      const orderFactory = orders && options.orderDatabase ? await options.orderDatabase() : null;
+      const appDatabases = await Promise.all(
+        appDataOf(copy).map(async ({ data }) => ({ data, factory: await data.database() }))
+      );
       await whenSpaceClosed(locks, scopeOf(copy), options.closeWait ?? 3000, async () => {
-        // 订单库先删（ADMIN-US-284 AC#12）：它删不掉时工作台副本与记录都不动，可以重试
-        if (orderFactory) await dropWorkbenchCopy(orderFactory, scopeOf(copy), options.identity());
+        // 应用的库先删（ADMIN-US-284 AC#12）：删不掉时工作台副本与记录都不动，可以重试。删掉一个就清它的记录，后面的库删不掉时
+        // 不会还列着一份已经不在的数据
+        for (const { data, factory: appFactory } of appDatabases) {
+          await dropWorkbenchCopy(appFactory, scopeOf(copy), options.identity());
+          data.clear(options.storage, scopeOf(copy));
+          removedAppData.add(data.texts.name);
+        }
         await dropWorkbenchCopy(factory, scopeOf(copy), options.identity());
       });
     } catch (error) {
       if (channel) keepTabs(channel);
       throw error;
     }
-    if (options.orderDatabase) clearOrderCopy(options.storage, scopeOf(copy));
+    removedAppData.clear();
     clearWorkbenchStorage(options.storage, scopeOf(copy));
   };
 
@@ -294,8 +306,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
       const answers = await askOthers(channel);
       if (!answers) return;
       const others = answers.filter(answer => answer.workbench && answer.from !== pageId).length;
-      const orders = ordersOf(copy)?.unpushed ?? 0;
-      if (!retry && !(await confirmRemove(copy, others, options.online(), orders))) return;
+      if (!retry && !(await confirmRemove(copy, others, options.online(), appLosses(copy)))) return;
       busy = true;
       render();
       await dropCopy(copy, channel, answers);
@@ -363,7 +374,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
 
   const confirmAll = async () => {
     const copy = workbenchCopy(options.storage, options.userId);
-    if (!(await confirmRemoveAll(copy, (copy && ordersOf(copy)?.unpushed) ?? 0))) return;
+    if (!(await confirmRemoveAll(copy, copy ? appLosses(copy) : []))) return;
     await removeAll();
   };
 
@@ -398,7 +409,8 @@ function clearAccount(options: DeviceDataOptions): void {
     scopes.set(JSON.stringify([teamId, appId]), { userId, teamId, appId });
   }
   for (const scope of scopes.values()) clearWorkbenchStorage(storage, scope);
-  for (const orders of orderCopies(storage, userId)) clearOrderCopy(storage, { userId, ...orders });
+  for (const data of appLocalData())
+    for (const { teamId, appId } of data.copies(storage, userId)) data.clear(storage, { userId, teamId, appId });
   storage.removeItem(`admin-collaboration-persistence:${userId}`);
   const drafts: string[] = [];
   for (let index = 0; index < session.length; index++) {
@@ -423,8 +435,13 @@ function ownerOfFormDraft(key: string): string | null {
   }
 }
 
-/** 移除工作台副本前的确认（AC#5、AC#6）；订单库一起移除，写明将丢失的订单操作条数（ADMIN-US-284 AC#12）。 */
-function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean, orders: number): Promise<boolean> {
+/** 移除工作台副本前的确认（AC#5、AC#6）；应用自己的本机数据一起移除，写明将丢失的操作条数（ADMIN-US-284 AC#12）。 */
+function confirmRemove(
+  copy: WorkbenchCopy,
+  others: number,
+  online: boolean,
+  appData: readonly UnpushedAppData[]
+): Promise<boolean> {
   return new Promise(resolve => {
     const { dialog, box, close } = modal('移除工作台副本', {
       icon: 'trash-2',
@@ -441,10 +458,10 @@ function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean, ord
       rebuild.dataset['testid'] = 'device-data-remove-rebuild';
       lines.append(loss, rebuild);
     }
-    if (orders) {
-      const loss = element('li', tx('订单库一起移除：将永久丢失 {v0} 个未推送的订单操作', { v0: orders }), '', true);
-      loss.dataset['testid'] = 'device-data-remove-orders';
-      loss.dataset['unpushed'] = String(orders);
+    for (const { data, unpushed } of appData) {
+      const loss = element('li', tx(data.texts.removed, { v0: unpushed }), '', true);
+      loss.dataset['testid'] = `device-data-remove-${data.key}`;
+      loss.dataset['unpushed'] = String(unpushed);
       lines.append(loss);
     }
     if (others) {
@@ -481,8 +498,8 @@ function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean, ord
   });
 }
 
-/** 全部移除并退出前的二次确认（AC#7）；订单库的未推送订单操作另列一行（ADMIN-US-284 AC#12）。 */
-function confirmRemoveAll(copy: WorkbenchCopy | null, orders: number): Promise<boolean> {
+/** 全部移除并退出前的二次确认（AC#7）；应用自己的本机数据里未推送的操作各另列一行（ADMIN-US-284 AC#12）。 */
+function confirmRemoveAll(copy: WorkbenchCopy | null, appData: readonly UnpushedAppData[]): Promise<boolean> {
   return new Promise(resolve => {
     const { dialog, box, close } = modal('全部移除并退出', {
       icon: 'log-out',
@@ -502,11 +519,11 @@ function confirmRemoveAll(copy: WorkbenchCopy | null, orders: number): Promise<b
       item.dataset['unpushed'] = String(copy.unpushed);
       lines.append(item);
     }
-    if (orders) {
-      const item = element('li', tx('订单库：将永久丢失 {v0} 个未推送的订单操作', { v0: orders }), '', true);
+    for (const { data, unpushed } of appData) {
+      const item = element('li', tx(data.texts.removedAll, { v0: unpushed }), '', true);
       item.dataset['testid'] = 'device-data-remove-all-item';
-      item.dataset['rowKind'] = 'orders';
-      item.dataset['unpushed'] = String(orders);
+      item.dataset['rowKind'] = data.key;
+      item.dataset['unpushed'] = String(unpushed);
       lines.append(item);
     }
     box.append(lines);

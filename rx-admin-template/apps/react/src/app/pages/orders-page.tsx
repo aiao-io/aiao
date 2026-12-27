@@ -1,4 +1,5 @@
-import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@aiao/rx-collaboration';
+import { mountOrderPage } from '@aiao/rx-admin-template-orders';
+import { createPageSlot, defaultSyncWorkbench } from '@aiao/rx-collaboration';
 import { authSession } from '@aiao/rx-collaboration/auth';
 import type { EntityListDataSource } from '@aiao/rx-model';
 import { EntityList } from '@aiao/rx-model-react';

@@ -1,7 +1,6 @@
 import { junctionEntityId, type SyncRejection, type UUID } from '@aiao/rx';
 import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { distinctUntilChanged, firstValueFrom, map, skip } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -189,24 +188,6 @@ async function push(who: Identity, batch: Batch, pool = db.pool, clientId = `car
   };
 }
 
-/** 用户端认上限的正则（`notices.ts` 的 cartLimits）：从源码里读出来，迁移改了消息原文这里就对不上。 */
-async function storefrontLimitPatterns(): Promise<Map<string, RegExp>> {
-  const source = await readFile(
-    new URL('../../../../rx-admin-template/apps/storefront/src/app/model/notices.ts', import.meta.url),
-    'utf8'
-  );
-  const found = [...source.matchAll(/\[\/(.+?)\/, '(notice\.cart\.\w+)'\]/g)];
-  return new Map(found.map(match => [match[2], new RegExp(match[1])]));
-}
-/** 用户端按消息原文认出的上限：词条键与上限值；认不出时为 null。 */
-const recognised = (patterns: Map<string, RegExp>, message: string) => {
-  for (const [key, pattern] of patterns) {
-    const limit = pattern.exec(message)?.[1];
-    if (limit) return { key, limit: Number(limit) };
-  }
-  return null;
-};
-
 /** 一台设备本机的购物车：商品 → 数量。 */
 const quantities = async ({ rx, CartItem }: StorefrontDevice) =>
   Object.fromEntries(
@@ -264,9 +245,7 @@ afterAll(async () => {
 });
 
 describe('经平台的推送入口写购物车：上限按记录拒绝（AC#7、AC#18）', () => {
-  it('超出行数、单行数量与写入频率的改动按记录拒绝，消息原文能被用户端认出是哪一种上限；同一批其余的改动照常生效', async () => {
-    const patterns = await storefrontLimitPatterns();
-    expect([...patterns.keys()].sort()).toEqual(['notice.cart.quantity', 'notice.cart.rate', 'notice.cart.rows']);
+  it('超出行数、单行数量与写入频率的改动按记录拒绝，消息原文带着是哪一种上限与上限值（用户端按它认，见用户端的 notices.spec.ts）；同一批其余的改动照常生效', async () => {
     const shopper = person('cart-limits');
     await registerUsers(db, [shopper]);
     const key = await keyOf(shopper);
@@ -318,15 +297,6 @@ describe('经平台的推送入口写购物车：上限按记录拒绝（AC#7、
           { productId: products.bulb, quantity: 2 }
         ])
       );
-      expect(recognised(patterns, 'cart can hold at most 2 items')).toEqual({ key: 'notice.cart.rows', limit: 2 });
-      expect(recognised(patterns, 'cart quantity must be between 1 and 5')).toEqual({
-        key: 'notice.cart.quantity',
-        limit: 5
-      });
-      expect(recognised(patterns, 'cart writes are limited to 4 per minute')).toEqual({
-        key: 'notice.cart.rate',
-        limit: 4
-      });
       // 时间窗过去之后，被拒的那一处照常同步
       await windowPassed(shopper);
       expect(await push(shopper, { updates: [{ id: id(products.bulb), quantity: 3 }] })).toEqual({

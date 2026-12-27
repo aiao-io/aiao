@@ -1,15 +1,15 @@
 import { Window } from 'happy-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Identity } from '../model.js';
 import type { Role } from '../roles.js';
 import { answerTabs } from './account-channel.js';
 import { mountAccount, type AccountMenuOptions } from './account-menu.js';
+import { recordStock, registerStock } from './app-local-data.testing.js';
 import { setBasePath } from './base-path.js';
 import { workbenchDropper } from './device-copy.js';
 import { deviceDataLogout } from './device-data-entry.js';
 import type { ModalDialog } from './elements.js';
 import { registerWorkbenchLeaver } from './leave-workbench-entry.js';
-import { recordOrderCopy } from './order-copy.js';
 import type { AuthSession } from './session.js';
 import { ShellLocationSignal, type ShellLocation } from './shell-location.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
@@ -258,20 +258,21 @@ describe('顶栏账号菜单', () => {
     press('sign-out-anyway');
     await vi.waitFor(() => expect(fake.logout).toHaveBeenCalledOnce());
   });
-  it('只有未推送的订单操作时也先弹退出确认：另起一行写明条数；先去推送到订单页（ADMIN-US-284 AC#12）', async () => {
+  it('只有应用自己的本机数据里未推送的操作时也先弹退出确认：另起一行写明条数；先去推送到应用的页面（ADMIN-US-284 AC#12）', async () => {
     const storage = { ledger: memoryStorage(), intents: memoryStorage() };
-    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
-    recordOrderCopy(storage.ledger, { userId: 'bob', teamId: 'team', appId: 'app' }, 5);
+    onTestFinished(registerStock());
+    recordStock(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    recordStock(storage.ledger, { userId: 'bob', teamId: 'team', appId: 'app' }, 5);
     const { item, fake, navigate } = setup(undefined, undefined, undefined, storage);
     const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
     item('退出账号').click();
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     expect(dialog()!.querySelectorAll('[data-testid="sign-out-confirm-row"]')).toHaveLength(0);
-    const orders = dialog()!.querySelector<HTMLElement>('[data-testid="sign-out-confirm-orders"]')!;
-    expect(orders.dataset['unpushed']).toBe('2');
-    expect(orders.textContent).toBe('订单：2 个未推送的订单操作');
+    const stock = dialog()!.querySelector<HTMLElement>('[data-testid="sign-out-confirm-stock"]')!;
+    expect(stock.dataset['unpushed']).toBe('2');
+    expect(stock.textContent).toBe('库存：2 条未推送的盘点');
     dialog()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-goto-push"]')!.click();
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/orders'));
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/stock'));
     expect(storage.intents.getItem('admin-collaboration-goto-push:alice')).toBeNull();
     expect(fake.logout).not.toHaveBeenCalled();
   });
@@ -433,7 +434,8 @@ describe('账号菜单与键盘焦点（ADMIN-US-291 AC#18）', () => {
   });
   it('「退出账号」的确认框拿走焦点时菜单保持展开；取消或按 Esc 之后收起，焦点回到开关', async () => {
     const storage = { ledger: memoryStorage(), intents: memoryStorage() };
-    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    onTestFinished(registerStock());
+    recordStock(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
     const { details, item, tab, summary, open, expand } = page(storage);
     const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
     const cancel = () => dialog()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-cancel"]')!;
@@ -453,7 +455,8 @@ describe('账号菜单与键盘焦点（ADMIN-US-291 AC#18）', () => {
   });
   it('取消退出时只有菜单还开着才把焦点交回开关：从别处换用账号、或等待询问时已经 Tab 走开的，焦点回到原来的地方', async () => {
     const storage = { ledger: memoryStorage(), intents: memoryStorage() };
-    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    onTestFinished(registerStock());
+    recordStock(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
     const hub = accountHub();
     const { item, tab, after, expand } = page(storage, { channel: () => hub.open(), askWait: 20 });
     const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
@@ -548,7 +551,8 @@ describe('账号菜单与键盘焦点（ADMIN-US-291 AC#18）', () => {
   });
   it('连按两次「退出账号」只弹一个确认框；关掉之后可以再退出', async () => {
     const storage = { ledger: memoryStorage(), intents: memoryStorage() };
-    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    onTestFinished(registerStock());
+    recordStock(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
     const hub = accountHub();
     const { item } = page(storage, { channel: () => hub.open(), askWait: 20 });
     const dialogs = () => document.querySelectorAll<ModalDialog>('[data-testid="sign-out-confirm"]');

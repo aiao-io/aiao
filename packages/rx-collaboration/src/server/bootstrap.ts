@@ -112,7 +112,7 @@ try {
     console.info(`Collaboration audit events archived: ${await archiveAudit(pool, policy)}`, policy);
   } else {
     const admin = await confirmedAccount(pool, required('ADMIN_INITIAL_USER_ID'));
-    // 第一个数据模式版本：应用实体定义生成的清单文件（产品的清单在 rx-admin-template/schema/collaboration-schema.json）
+    // 第一个数据模式版本：应用实体定义生成的清单文件（清单由产品自己维护，`ADMIN_SCHEMA_FILE` 给出位置）
     const schema = parseSchemaManifest(JSON.parse(await readFile(required('ADMIN_SCHEMA_FILE'), 'utf8')));
     console.info(
       await new CollaborationRepository(pool).initialize({

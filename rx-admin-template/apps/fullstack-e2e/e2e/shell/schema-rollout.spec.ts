@@ -1,9 +1,7 @@
+import { diffRecords, registerSchema, roleFixture, testPointsKey } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import { registerSchema, roleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,

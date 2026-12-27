@@ -37,7 +37,7 @@ capabilities: []
 - 同口径核对：对 ADMIN-US-224 AC#7 的八类人，读取判定放行与授权函数交出这个工作台逐项一致
 - 全量重跑不回退：旧迁移里定义或改写读取判定的语句不再覆盖加固后的版本，新迁移负责升级已有的库；重跑到任何一个文件、或在任何一个文件之后中止，判定都是加固后的版本
 - 三端：重新确认身份（刷新、重开、令牌刷新）时会话层照旧拒绝邮箱未验证的会话、回到登录页，用验证码重新登录即重新验证；仍持有效会话而服务端已不授予查看权的，按失去查看权处理。不为了页面断言放松认证策略
-- 新的幂等产品迁移，登记进 `deploy/migrations.json`
+- 新的幂等产品迁移，登记进 `supabase/migrations.json`
 - 集成用例的夹具：读取判定查邮箱验证之后，临时库里的成员都要有已验证的用户行
 
 ### Out of Scope
@@ -70,7 +70,7 @@ capabilities: []
 
 验收证据（分支 `claude/rx-admin-template-features-43826c`；实现提交 `b2342c589`、`44d31746e`、`88ee5d542`，AC#6 的副本锁定 `fd4054799`、`691eb00a8`、`8458ed322`，用例补齐 `abb812925`、`56dbcc9b1`；截至 `8458ed322`）：
 
-- 实现：走技术笔记的第一种做法。`admin_private.caller_verified()` 定义在首个迁移 [`202611160001_collaboration.sql`](../../../../packages/rx-collaboration/supabase/migrations/202611160001_collaboration.sql)，加固版本直接写在定义读取判定的六个旧迁移里；新迁移 [`202612130280_read_policy_verified.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130280_read_policy_verified.sql) 只做核对（`admin_private.unverified_read_paths()`），已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)。迁移核对 [`migration-check.mjs`](../../../deploy/scripts/migration-check.mjs) 加了 `readChecksVerifyEmail`。临时库的成员行由共用夹具 [`test-database.testing.ts`](../../../../packages/rx-collaboration/src/server/test-database.testing.ts) 的 `registerUsers()` 补齐已验证的用户行。AC#6 的副本锁定在客户端：冷启动没有确认出本机记下的账号时，会话层锁定这个账号在此设备上的分支记录；联网读到工作台的团队页之后，控制器按读取发出之前的锁定戳解锁整个工作台，做法见技术笔记「AC#6 的副本锁定」。
+- 实现：走技术笔记的第一种做法。`admin_private.caller_verified()` 定义在首个迁移 [`202611160001_collaboration.sql`](../../../../packages/rx-collaboration/supabase/migrations/202611160001_collaboration.sql)，加固版本直接写在定义读取判定的六个旧迁移里；新迁移 [`202612130280_read_policy_verified.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130280_read_policy_verified.sql) 只做核对（`admin_private.unverified_read_paths()`），已登记进 [`supabase/migrations.json`](../../../../packages/rx-collaboration/supabase/migrations.json)。迁移核对 [`migration-check.mjs`](../../../deploy/scripts/migration-check.mjs) 加了 `readChecksVerifyEmail`。临时库的成员行由共用夹具 [`test-database.testing.ts`](../../../../packages/rx-collaboration/src/server/test-database.testing.ts) 的 `registerUsers()` 补齐已验证的用户行。AC#6 的副本锁定在客户端：冷启动没有确认出本机记下的账号时，会话层锁定这个账号在此设备上的分支记录；联网读到工作台的团队页之后，控制器按读取发出之前的锁定戳解锁整个工作台，做法见技术笔记「AC#6 的副本锁定」。
 - 各层的运行情况：单元用例随 `rx-collaboration:test` 跑，`8458ed322` 上 PR CI 的单元任务（`ci / test (admin-collaboration +28)`）通过。集成用例需要 Docker，`rx-collaboration:test-integration` 在本地与 `8458ed322` 上 PR CI 的「test (integration)」任务都跑通。`8458ed322` 之后产品代码没有改动（之后的提交只改了文档、CI 的分片安排与 bom 的 spec-typecheck 配置）；全栈 e2e（项目 `rx-admin-template-fullstack-e2e`）与 gate 的三端比对（`framework-parity.mjs`）在 `3df7946f8` 上 PR CI 的运行 [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951) 里全部通过，下面引用的 e2e 用例在所列的每个 Playwright 项目里都通过。部署验收「Admin deploy acceptance」在 `8458ed322` 上的运行 [49111420981](https://github.com/aiao-io/aiao/actions/runs/49111420981) 九步全部成功。
 - AC#3、AC#4、AC#10 ✅（集成与单元，与故事写的层级相同）：
   - AC#3：集成 [`read-policy.integration.spec.ts`](../../../../packages/rx-collaboration/src/server/read-policy.integration.spec.ts) 的「can_read、频道判定与工作区投影放行 ⇔ 授权函数交出这个工作台」。八类人在这个文件里按 ADMIN-US-224 AC#7 重建，两个工作台。
@@ -146,7 +146,7 @@ capabilities: []
 
 ## 实现文件
 
-- `packages/rx-collaboration/supabase/migrations/202612130280_read_policy_verified.sql`（登记进 `deploy/migrations.json`）— 只做核对：`admin_private.unverified_read_paths()`，有遗漏时迁移失败
+- `packages/rx-collaboration/supabase/migrations/202612130280_read_policy_verified.sql`（登记进 `supabase/migrations.json`）— 只做核对：`admin_private.unverified_read_paths()`，有遗漏时迁移失败
 - `packages/rx-collaboration/supabase/migrations/` 的六个旧迁移 — 加固版本直接写在定义处：`202611160001`（`caller_verified()` 与 `can_read()`）、`202611170004`（`can_manage()`、`can_read_topic()`）、`202611180002`、`202612070248`、`202612090264`（`admin_workspaces` 的三处定义）、`202612080265`（`admin_review_inbox()`）
 - `rx-admin-template/deploy/scripts/migration-check.mjs` — `readChecksVerifyEmail`
 - `packages/rx-collaboration/src/server/read-policy.integration.spec.ts` — AC#1～AC#5、AC#7、AC#10～AC#14 的数据库层

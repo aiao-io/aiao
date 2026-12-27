@@ -16,6 +16,11 @@
       "import": "./src/auth.ts",
       "default": "./src/auth.ts"
     },
+    "./page": {
+      "types": "./src/page.ts",
+      "import": "./src/page.ts",
+      "default": "./src/page.ts"
+    },
     "./offline-shell": {
       "types": "./src/client/offline-shell.ts",
       "import": "./src/client/offline-shell.ts",
@@ -35,6 +40,21 @@
       "types": "./src/testing.ts",
       "import": "./src/testing.ts",
       "default": "./src/testing.ts"
+    },
+    "./testing/e2e": {
+      "types": "./src/e2e.testing.ts",
+      "import": "./src/e2e.testing.ts",
+      "default": "./src/e2e.testing.ts"
+    },
+    "./testing/server": {
+      "types": "./src/server.testing.ts",
+      "import": "./src/server.testing.ts",
+      "default": "./src/server.testing.ts"
+    },
+    "./testing/source": {
+      "types": "./src/source-checks.testing.ts",
+      "import": "./src/source-checks.testing.ts",
+      "default": "./src/source-checks.testing.ts"
     },
     "./package.json": "./package.json",
     "./tailwind.css": "./tailwind.css",

@@ -1,4 +1,4 @@
-import type { AccountMenuOptions } from '@aiao/rx-collaboration/auth';
+import { appLocalData, type AccountMenuOptions } from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
@@ -55,10 +55,12 @@ describe('顶栏的账号菜单（ADMIN-US-237 AC#12）', () => {
     await mountMenu();
     const { options } = lastMount();
     expect(Object.keys(options)).not.toContain('localDataPath');
-    // 订单库（ADMIN-US-284 AC#12）与工作台副本一起移除：两个工厂都按需加载，交出的就是本应用的工厂
-    expect(Object.keys(options.deviceData ?? {})).toEqual(['teamDatabase', 'orderDatabase']);
+    // 订单库（ADMIN-US-284 AC#12）由本模块登记成应用自己的本机数据，与工作台副本一起移除：两个工厂都按需加载，交出的就是本应用的工厂
+    expect(Object.keys(options.deviceData ?? {})).toEqual(['teamDatabase']);
     expect(await options.deviceData!.teamDatabase!()).toBe(createTeamDatabase);
-    expect(await options.deviceData!.orderDatabase!()).toBe(createOrderDatabase);
+    const [orders] = appLocalData();
+    expect(orders.key).toBe('orders');
+    expect(await orders.database!()).toBe(createOrderDatabase);
   });
 
   it('侧栏模式：placement 是 sidebar，触发器带侧栏样式', async () => {

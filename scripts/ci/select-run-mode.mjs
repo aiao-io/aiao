@@ -40,7 +40,8 @@ const bilingualE2eSpec = (file, base, head) => {
  */
 const englishRelevant = (file, base, head) =>
   /^rx-admin-template\/apps\/(react|angular|vue|storefront)\/(?:src\/|app\.config\.json$|index\.html$)/.test(file) ||
-  /^packages\/rx-collaboration\/src\/(?:client\/|messages\.ts$)/.test(file) ||
+  /^rx-admin-template\/packages\/orders\/src\//.test(file) ||
+  /^packages\/rx-collaboration\/src\/(?:client\/|e2e\/|messages\.ts$)/.test(file) ||
   /^rx-admin-template\/apps\/fullstack-e2e\/e2e\/(?:support|storefront)\//.test(file) ||
   bilingualE2eSpec(file, base, head) ||
   (!file.startsWith('website/') && /(^|\/)(i18n|locales?|translations?)(\/|\.)/i.test(file)) ||
