@@ -46,7 +46,7 @@
     "pre-push": "pnpm check-commit",
     "preinstall": "node ./scripts/audit/wa-sqlite-integrity.mjs && node ./scripts/preinstall.mjs",
     "prepare": "is-ci || husky",
-    "publish": "node scripts/release-preflight.mjs -- pnpm exec nx release publish --registry=https://registry.npmjs.org",
+    "publish": "node scripts/publish-sequential.mjs",
     "publish-local": "nx release publish --registry=http://localhost:4873",
     "publish:sequential": "node scripts/publish-sequential.mjs",
     "release:preflight": "node scripts/release-preflight.mjs",

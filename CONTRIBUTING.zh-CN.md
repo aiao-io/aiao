@@ -152,22 +152,31 @@ pnpm test-all --skip-nx-cache
 
 ### 正式发布入口
 
-发布由 owner 手工执行，版本与时点见[发布计划](requirements/release-plan.md)。仓库支持两个发布入口，二者先走同一个发布前置（`scripts/release-preflight.mjs`）：
+发布由 owner 手工执行，版本与时点见[发布计划](requirements/release-plan.md)。在系统终端或编辑器的集成终端里运行：
 
 ```sh
-pnpm run publish              # nx release publish，非交互
-pnpm publish:sequential       # 按依赖顺序逐包 pnpm publish，可走网页 2FA；中断后重跑会跳过已发布的包
-pnpm run release:preflight    # 只跑发布前置，不发包
+npm login                     # 登录只有约 2 小时有效，发布前先登录
+pnpm run publish --dry-run    # 看这次会发哪些包，不发布
+pnpm run publish              # 正式发布；pnpm publish:sequential 是同一条命令
 ```
+
+`pnpm run publish`（`scripts/publish-sequential.mjs`）依次做这几步，任一步失败就停下，说明原因与下一步：
+
+1. 确认 npm 登录有效、当前是交互终端（2FA 要用）。
+2. 查 registry，列出要发与已发的包。
+3. 跑发布前置（`scripts/release-preflight.mjs`，可用 `pnpm run release:preflight` 单独跑）。
+4. 按依赖顺序逐包发布。第一次弹出 2FA 时按回车，在浏览器里确认并勾选「5 分钟内不再验证」；超过 5 分钟会再要一次。
+5. 等 registry 能查到每个包。npm 收下之后还要处理几分钟才显示，这一步通过才算发完。
+
+中途失败按提示处理后重跑，已发布的包会自动跳过。过程记在 `tmp/publish/<时间>.log`。
 
 发布前置要求工作区干净，依次跑迁移发布清单、包组合清单、全量包构建（跳过 Nx 缓存）与 `pnpm test-packages`，再核对校验期间提交、工作区、版本、发布项目配置与发布产物都没有变化。任一步失败或有变化就停下，不写 registry。这几步自动带 `CI=true`，用例上限与 CI 相同，不用自己加；发布命令本身不带，网页 2FA 需要交互。
 
 - 用 `pnpm run publish`，不要用 `pnpm publish`：后者是 pnpm 自带的发布命令，不经过发布前置。
-- `pnpm publish:sequential` 发到 npm 时会先确认登录有效，失效就在发布前置之前停下；按提示 `npm login` 后重跑。`pnpm run publish` 不查登录，登录失效时要到发包才报错，npm 回的是 404。
-- `--dry-run` 跳过发布前置，只模拟发布命令，不写 registry。
-- `--registry=<url>` 把发布指到别的 registry（如下文的本地 Verdaccio），前置规则不变。
+- `--dry-run` 只列出将要发布与跳过的包，不跑前置、不写 registry；发布后也可以用它查哪些包还没上线。
+- `--registry=<url>` 把发布指到别的 registry（如下文的本地 Verdaccio），前置规则不变，不查 npm 登录与终端。
 - `pnpm publish-local` 只用于本地 Verdaccio 测试，不经过发布前置。
-- 发布前置只约束这两个入口：直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 都会绕过它，仓库拦不住仓库外的发布命令。
+- 发布前置只约束这个入口：直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 都会绕过它，仓库拦不住。`nx release publish` 还过不了 npm 的 2FA，发到 npm 一定失败。
 
 ### 本地测试
 

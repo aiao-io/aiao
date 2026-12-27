@@ -97,30 +97,12 @@ export function assertStableInputs(before, after) {
 }
 
 export function parseArgs(argv) {
-  const separator = argv.indexOf('--');
-  const ownArgs = separator === -1 ? argv : argv.slice(0, separator);
-  const command = separator === -1 ? [] : argv.slice(separator + 1);
-  const options = { help: false, dryRun: false, command };
-  for (const argument of ownArgs) {
+  const options = { help: false };
+  for (const argument of argv) {
     if (argument === '--help' || argument === '-h') options.help = true;
-    else if (argument === '--dry-run') options.dryRun = true;
     else throw new Error(`未知参数：${argument}`);
   }
-  if (command.includes('--dry-run')) options.dryRun = true;
   return options;
-}
-
-export function normalizeRegistryArgs(args) {
-  const registryArgs = args.filter(argument => argument.startsWith('--registry='));
-  if (registryArgs.length < 2) return args;
-  const lastRegistry = registryArgs.at(-1);
-  return [...args.filter(argument => !argument.startsWith('--registry=')), lastRegistry];
-}
-
-export function normalizeDryRunArgs(command) {
-  if (command.includes('--dry-run')) return command;
-  const publishes = command.some(argument => argument === 'publish' || /(?:^|[/\\])publish[^/\\]*$/.test(argument));
-  return publishes ? [...command, '--dry-run'] : command;
 }
 
 /**
@@ -152,16 +134,18 @@ const CHECKS = [
   ['pnpm', ['test-packages'], '全量包校验']
 ];
 
-function defaultRunner(command, args, cwd, env = process.env) {
-  return spawnSync(command, args, { cwd, env, stdio: 'inherit', shell: process.platform === 'win32' });
-}
-
 /**
  * 门禁一律带 `CI=true`：各包的用例上限按它分两档，本机那档更紧（如 `rx-plugin-search` 的 hook 15 秒对 30 秒），
  * 不带的话 CI 已经判绿的提交，会在发布机器忙的时候因用例超时被拦下。
  * 只给门禁，不给随后的发布命令：发布要留在交互模式里走网页 2FA。
  */
-const checkRunner = (command, args, cwd) => defaultRunner(command, args, cwd, { ...process.env, CI: 'true' });
+const checkRunner = (command, args, cwd) =>
+  spawnSync(command, args, {
+    cwd,
+    env: { ...process.env, CI: 'true' },
+    stdio: 'inherit',
+    shell: process.platform === 'win32'
+  });
 
 export function runPreflight({ cwd = process.cwd(), runCommand = checkRunner, snapshot = collectSnapshot } = {}) {
   const before = snapshot(cwd, { includeArtifacts: false });
@@ -173,7 +157,12 @@ export function runPreflight({ cwd = process.cwd(), runCommand = checkRunner, sn
       throw new Error(`${label}无法启动，已停止发布`);
     }
     const status = result.status ?? result.code ?? 0;
-    if (status !== 0) throw new Error(`${label}失败（exit ${status}），已停止发布`);
+    if (status !== 0) {
+      throw new Error(
+        `${label}失败（exit ${status}），已停止发布，没有写 registry。\n` +
+          '失败的任务与报错在上面的输出里。先单独复跑它：pnpm nx run <项目>:<任务>；单独能过多半是机器忙造成的假失败，重跑发布即可。'
+      );
+    }
   }
 
   const after = snapshot(cwd, { includeArtifacts: false });
@@ -183,13 +172,9 @@ export function runPreflight({ cwd = process.cwd(), runCommand = checkRunner, sn
   return validated;
 }
 
-const USAGE = `用法：
-  pnpm run release:preflight
-  node scripts/release-preflight.mjs -- pnpm exec nx release publish --registry=<url>
+const USAGE = `用法：pnpm run release:preflight
 
-无命令时只执行发布前置；传入 -- 后会在校验通过后执行发布命令。
-发布入口可用 pnpm run publish -- --registry=<url> 覆盖默认 registry。
---dry-run 跳过发布前置，并强制发布命令使用 dry-run。`;
+只执行发布前置，不发包。正式发布用 pnpm run publish，它会先跑同一个前置。`;
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
@@ -197,23 +182,8 @@ function main() {
     console.log(USAGE);
     return;
   }
-  if (options.command.length === 0) {
-    runPreflight();
-    console.log('发布前置校验通过；当前提交、清单、产物和工作树在校验期间保持一致。');
-    return;
-  }
-  if (!options.dryRun) {
-    const validated = runPreflight();
-    assertStableInputs(validated, collectSnapshot());
-  } else {
-    console.log('dry-run：跳过发布前置，不写入 registry。');
-  }
-
-  const [command, ...args] = options.dryRun ? normalizeDryRunArgs(options.command) : options.command;
-  const commandArgs = args;
-  const result = defaultRunner(command, normalizeRegistryArgs(commandArgs), process.cwd());
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
+  runPreflight();
+  console.log('发布前置校验通过；当前提交、清单、产物和工作树在校验期间保持一致。');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

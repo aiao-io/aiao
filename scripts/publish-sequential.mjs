@@ -1,41 +1,49 @@
 /**
- * 顺序发布 `packages/*`：按依赖拓扑序逐个 `pnpm publish`，把 stdin/stdout 留给 npm 12 的网页 2FA。
+ * 发布 `packages/*` 的唯一入口：按依赖拓扑序逐个 `pnpm publish`，网页 2FA 可用。
  *
- * 为什么需要它：`nx release publish` 非交互地跑 `pnpm publish`，遇到开启 2FA 的账号
- * 会退回「Open this URL」的网页验证，而那个流程拿不到交互终端，直接失败（EOTP）。
- * 本脚本用 `spawnSync(..., { stdio: 'inherit' })` 逐个发布，第一个包触发网页验证时，
- * 你在浏览器里认证并勾「5 分钟内不再验证」，之后 5 分钟内的其余包都不再要 2FA。
+ * 流程，任一步失败即停：
+ *   1. 发到 npm 时确认登录有效、当前是交互终端（2FA 要用）。都在耗时的步骤之前查；
+ *   2. 查 registry，列出要发与已发的包；全部已发就直接到第 5 步；
+ *   3. 发布前置（`release-preflight.mjs`）；
+ *   4. 逐个发布。失败时给出原因、下一步与没发的包，重跑从失败处继续；
+ *   5. 等 registry 能查到每个包：npm 收下之后要在后台处理几分钟才显示，发布命令成功不等于已上线。
  *
- * 与 `nx release publish` 的差异：
- *   - 顺序（依赖先于依赖者），不是并行；
- *   - 发布前用 `linkReleasePeers` 给 `dist/packages/*`（Angular 系）补 `@aiao/*` 兄弟链接，
- *     否则 `pnpm publish` 改写在 dist 根里的 `workspace:^` 会抛 `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`；
- *   - 发到 npm 官方 registry 时，最先确认登录有效，失效就不跑耗时的发布前置；
- *   - 已发布的版本自动跳过（并行预检一次 registry），中途失败后重跑即可续上（幂等）。
+ * 过程记在 `tmp/publish/<时间>.log`，终端关了也能查到停在哪、为什么。
+ *
+ * 不用 `nx release publish`：它非交互地跑 `pnpm publish`，账号开了 2FA 就一定失败。
+ *
+ * 发布前用 `linkReleasePeers` 给 `dist/packages/*`（Angular 系）补 `@aiao/*` 兄弟链接，
+ * 否则 `pnpm publish` 改写在 dist 根里的 `workspace:^` 会抛 `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`。
  *
  * @example
  * ```bash
- * pnpm publish:sequential                         # 正式发布到 npmjs
- * pnpm publish:sequential --dry-run               # 只列出将要发布/跳过的包，不发
- * pnpm publish:sequential --otp=123456            # 认证器 App 的 6 位码（30 秒过期，不推荐批量用）
- * pnpm publish:sequential --registry=http://localhost:4873
+ * pnpm run publish                         # 正式发布到 npmjs
+ * pnpm run publish --dry-run               # 只列出将要发布/跳过的包，也可用来查哪些包还没上线
+ * pnpm run publish --otp=123456            # 认证器 App 的 6 位码（30 秒过期，不推荐批量用）
+ * pnpm run publish --registry=http://localhost:4873
  * ```
  */
 
-import { execFile, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { dependencyEdges, scanPackages } from './audit/lib/package-discovery.mjs';
 import { linkReleasePeers, resolvePackageRoot } from './audit/link-release-peers.mjs';
+import { explainPublishFailure } from './publish-diagnosis.mjs';
 import { assertStableInputs, collectSnapshot, runPreflight } from './release-preflight.mjs';
 
-const execFileAsync = promisify(execFile);
+const PNPM = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+const VISIBLE_INTERVAL_MS = 20_000;
+const VISIBLE_ROUNDS = 45;
+const QUERY_BATCH = 10;
 
-const NPM_REGISTRY_HOST = 'registry.npmjs.org';
+const isNpm = registry => new URL(registry).hostname === 'registry.npmjs.org';
+const label = ({ name, version }) => `${name}@${version}`;
 
 /**
- * 解析命令行参数。未知参数抛错，不静默忽略。
+ * 解析命令行参数。未知参数抛错，不静默忽略；`pnpm run publish -- <参数>` 会把 `--` 原样传进来，跳过它。
  *
  * @param {string[]} argv 例如 `process.argv.slice(2)`
  * @returns {{ registry: string, access?: string, tag?: string, otp?: string, dryRun: boolean, help: boolean }}
@@ -49,7 +57,7 @@ export function parseArgs(argv) {
     dryRun: false,
     help: false
   };
-  for (const arg of argv) {
+  for (const arg of argv.filter(argument => argument !== '--')) {
     if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg.startsWith('--registry=')) options.registry = arg.slice('--registry='.length);
@@ -86,34 +94,67 @@ export function topologicalOrder(packages) {
 }
 
 /**
- * 并行探测哪些包已在 registry 上发布（幂等续跑用）。查询失败一律视为「未发布」。
+ * 查一个包在 registry 上的版本与标签。没发过（404）是正常结果；别的错误抛出，不当成没发过。
  *
- * @param {Array<{ name: string, manifest: object }>} packages
+ * @param {string} name
  * @param {string} registry
- * @returns {Promise<Set<string>>} 已发布的包名集合
+ * @returns {Promise<{ versions: object, 'dist-tags': Record<string, string> }>}
  */
-async function publishedSet(packages, registry) {
-  const checks = await Promise.all(
-    packages.map(async pkg => {
-      const { name } = pkg;
-      const { version } = pkg.manifest;
-      try {
-        const { stdout } = await execFileAsync(
-          process.platform === 'win32' ? 'npm.cmd' : 'npm',
-          ['view', `${name}@${version}`, 'version', '--registry', registry],
-          { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', shell: process.platform === 'win32' }
-        );
-        return stdout.trim() === version ? name : null;
-      } catch {
-        return null;
-      }
-    })
-  );
-  return new Set(checks.filter(Boolean));
+async function queryPackage(name, registry) {
+  const url = `${registry.replace(/\/$/, '')}/${name.replace('/', '%2f')}`;
+  const response = await fetch(url, {
+    headers: { accept: 'application/vnd.npm.install-v1+json' },
+    signal: AbortSignal.timeout(30_000)
+  }).catch(error => {
+    throw new Error(`查询 ${name} 失败，连不上 registry：${error.cause?.message ?? error.message}`);
+  });
+  if (response.status === 404) return { versions: {}, 'dist-tags': {} };
+  if (!response.ok) throw new Error(`查询 ${name} 失败，registry 回 ${response.status}`);
+  return response.json();
+}
+
+async function mapInBatches(items, task) {
+  const results = [];
+  for (let start = 0; start < items.length; start += QUERY_BATCH) {
+    results.push(...(await Promise.all(items.slice(start, start + QUERY_BATCH).map(task))));
+  }
+  return results;
+}
+
+/**
+ * 等到每个包的当前版本都能查到、且标签指向它。单次查询出错只影响这一轮，到时限仍没成功才列出来。
+ *
+ * @param {Array<{ manifest: { name: string, version: string } }>} records
+ * @param {object} options
+ * @param {(name: string) => Promise<{ versions: object, 'dist-tags': Record<string, string> }>} options.query
+ * @param {string} [options.tag]
+ * @param {number} [options.rounds]
+ * @param {() => Promise<unknown>} [options.sleep]
+ * @returns {Promise<Array<{ name: string, version: string, reason: string }>>} 到时限仍没上线的包；全部上线时为空
+ */
+export async function waitUntilVisible(
+  records,
+  { query, tag = 'latest', rounds = VISIBLE_ROUNDS, sleep = () => delay(VISIBLE_INTERVAL_MS) }
+) {
+  const check = async ({ name, version }) => {
+    try {
+      const { versions, 'dist-tags': tags } = await query(name);
+      if (!versions[version]) return { name, version, reason: '还查不到这个版本' };
+      return tags[tag] === version ? undefined : { name, version, reason: `${tag} 标签还指向 ${tags[tag]}` };
+    } catch (error) {
+      return { name, version, reason: error.message };
+    }
+  };
+  let missing = records.map(({ manifest }) => manifest);
+  for (let round = 1; missing.length > 0 && round <= rounds; round++) {
+    if (round > 1) await sleep();
+    missing = (await mapInBatches(missing, check)).filter(Boolean);
+  }
+  return missing;
 }
 
 function runWhoami(registry) {
-  return spawnSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['whoami', '--registry', registry], {
+  return spawnSync(PNPM, ['whoami', '--registry', registry], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: process.platform === 'win32'
@@ -131,7 +172,7 @@ function runWhoami(registry) {
  * @returns {string | undefined} 登录的账号名；不需要登录的 registry 返回 `undefined`
  */
 export function assertNpmLogin(registry, runCommand = runWhoami) {
-  if (new URL(registry).hostname !== NPM_REGISTRY_HOST) return undefined;
+  if (!isNpm(registry)) return undefined;
   const result = runCommand(registry);
   if (result.error) throw new Error(`无法查询 npm 登录状态，已停止发布：${result.error.message}`);
   if (result.status !== 0) {
@@ -142,14 +183,151 @@ export function assertNpmLogin(registry, runCommand = runWhoami) {
   return result.stdout.trim();
 }
 
-const USAGE = `用法：pnpm publish:sequential [--dry-run] [--registry=<url>] [--access=public|restricted] [--tag=<tag>] [--otp=<码>]
+/**
+ * 发到 npm 要过网页 2FA，pnpm 只在输入输出都是终端时才弹验证，接管道或重定向都会失败。
+ *
+ * @param {{ registry: string, otp?: string }} options
+ * @param {{ input: boolean, output: boolean }} [terminal]
+ */
+export function assertInteractive(
+  { registry, otp },
+  terminal = { input: Boolean(process.stdin.isTTY), output: Boolean(process.stdout.isTTY) }
+) {
+  if (!isNpm(registry) || otp || (terminal.input && terminal.output)) return;
+  throw new Error(
+    '当前不是交互终端，npm 的 2FA 验证弹不出来，已停止发布。\n' +
+      '请在系统终端或编辑器的集成终端里直接运行，不要接管道或重定向输出。'
+  );
+}
 
-按依赖拓扑序顺序发布 packages/*（交互式网页 2FA 可用）。
-  --dry-run            只列出将要发布/跳过的包，不真正发布
+/** 同时写终端与日志文件；逐行落盘，进程被中断时也留下停在哪一步。 */
+function openJournal(workspaceRoot) {
+  const directory = join(workspaceRoot, 'tmp', 'publish');
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, `${new Date().toISOString().replaceAll(':', '-')}.log`);
+  const write = text => appendFileSync(path, `[${new Date().toISOString()}] ${text}\n`);
+  const log = text => {
+    console.log(text);
+    write(text);
+  };
+  return { path: relative(workspaceRoot, path), write, log };
+}
+
+/** 发布一个包。只截下 stderr：stdin 与 stdout 留给终端，网页 2FA 才能用。 */
+function publishPackage(root, options) {
+  const args = ['publish', '--registry', options.registry, '--no-git-checks'];
+  if (options.access) args.push('--access', options.access);
+  if (options.tag) args.push('--tag', options.tag);
+  if (options.otp) args.push('--otp', options.otp);
+  const result = spawnSync(PNPM, args, {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['inherit', 'inherit', 'pipe'],
+    shell: process.platform === 'win32'
+  });
+  if (result.error) throw new Error(`无法启动 pnpm publish：${result.error.message}`);
+  return result;
+}
+
+/**
+ * 逐个发布，遇到第一个失败就停：后面的包可能依赖它。
+ *
+ * @returns {{ published: number, failed: boolean }}
+ */
+function publishAll({ pending, options, workspaceRoot, validated, journal }) {
+  let published = 0;
+  for (const [index, record] of pending.entries()) {
+    const directory = relative(workspaceRoot, record.directory);
+    assertStableInputs(validated, collectSnapshot(workspaceRoot, { includeArtifacts: false }));
+    linkReleasePeers(workspaceRoot, directory);
+    const root = resolve(workspaceRoot, resolvePackageRoot(workspaceRoot, directory));
+    assertStableInputs(validated, collectSnapshot(workspaceRoot));
+
+    journal.log(
+      `▶  [${index + 1}/${pending.length}] 发布 ${label(record.manifest)}（${relative(workspaceRoot, root)}）`
+    );
+    const { status, signal, stderr } = publishPackage(root, options);
+    if (status === 0) {
+      journal.write(`✅ registry 已收下 ${label(record.manifest)}`);
+      published++;
+      continue;
+    }
+
+    const failure = explainPublishFailure({ stderr, queryLogin: () => assertNpmLogin(options.registry) });
+    if (failure.alreadyPublished) {
+      journal.log(`⏭️  跳过（已发布，registry 刚才还没显示）${label(record.manifest)}`);
+      continue;
+    }
+    const rest = pending.slice(index).map(({ name }) => name);
+    journal.log(
+      [
+        stderr.trim(),
+        '',
+        `❌ ${label(record.manifest)} 发布失败（exit ${status ?? signal}）`,
+        `   原因：${failure.reason}`,
+        `   下一步：${failure.next}`,
+        `   本次已发 ${published} 个，还没发的 ${rest.length} 个：${rest.join('、')}`
+      ].join('\n')
+    );
+    return { published, failed: true };
+  }
+  return { published, failed: false };
+}
+
+const USAGE = `用法：pnpm run publish [--dry-run] [--registry=<url>] [--access=public|restricted] [--tag=<tag>] [--otp=<码>]
+
+按依赖拓扑序顺序发布 packages/*（交互式网页 2FA 可用），等 registry 能查到每个包才算完成。
+  --dry-run            只列出将要发布/跳过的包，不真正发布；也可用来查哪些包还没上线
   --registry=<url>     发布目标 registry（默认 https://registry.npmjs.org）
   --access=public      覆盖发布访问级别（默认取各包 publishConfig）
   --tag=<tag>          分发标签（默认 latest）
   --otp=<码>           认证器 App 的 6 位码（30 秒过期，批量发布建议走网页验证勾「5 分钟」）`;
+
+/** 列出发布顺序里还没发布的包，并逐个打印计划。 */
+async function planRelease(order, query, log) {
+  const states = await mapInBatches(order, ({ name }) => query(name));
+  const pending = order.filter(({ manifest }, index) => !states[index].versions[manifest.version]);
+  for (const record of order) {
+    log(`${pending.includes(record) ? '🟡 将发布 ' : '⏭️  跳过（已发布）'}${label(record.manifest)}`);
+  }
+  return pending;
+}
+
+/** @returns {Promise<boolean>} 是否全部发布并确认上线 */
+async function release(options, workspaceRoot, journal) {
+  const user = assertNpmLogin(options.registry);
+  if (user) journal.log(`🔑 npm 账号：${user}`);
+  assertInteractive(options);
+
+  const query = name => queryPackage(name, options.registry);
+  const order = topologicalOrder(scanPackages(join(workspaceRoot, 'packages')));
+  const pending = await planRelease(order, query, journal.log);
+
+  let published = 0;
+  if (pending.length > 0) {
+    journal.log(`▶  发布前置校验，通过后发布 ${pending.length} 个包`);
+    const validated = runPreflight({ cwd: workspaceRoot });
+    journal.log(`📌 发布提交 ${validated.head}`);
+    const result = publishAll({ pending, options, workspaceRoot, validated, journal });
+    if (result.failed) return false;
+    published = result.published;
+  }
+
+  journal.log('⏳ 等 registry 显示每个包，通常要几分钟');
+  const missing = await waitUntilVisible(order, { query, tag: options.tag });
+  if (missing.length > 0) {
+    journal.log(
+      [
+        `⚠️  发布命令都成功了，但 registry 上还有 ${missing.length} 个包没上线：`,
+        ...missing.map(item => `   ${label(item)}：${item.reason}`),
+        '   下一步：先不要重发，过一会用 pnpm run publish --dry-run 再查；一直不出现就到 npm 包页面确认。'
+      ].join('\n')
+    );
+    return false;
+  }
+  journal.log(`✅ 完成：发布 ${published}，跳过 ${order.length - published}；registry 上 ${order.length} 个包都能查到`);
+  return true;
+}
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
@@ -158,66 +336,23 @@ async function main() {
     return;
   }
 
-  if (!options.dryRun) {
-    const user = assertNpmLogin(options.registry);
-    if (user) console.log(`🔑 npm 账号：${user}`);
-  }
-
   const workspaceRoot = process.cwd();
-  const validated = options.dryRun ? null : runPreflight({ cwd: workspaceRoot });
   if (options.dryRun) {
     console.log('dry-run：跳过发布前置，不写入 registry。');
-  }
-  const packages = scanPackages(join(workspaceRoot, 'packages'));
-  const order = topologicalOrder(packages);
-  const published = await publishedSet(order, options.registry);
-  if (validated) assertStableInputs(validated, collectSnapshot(workspaceRoot));
-
-  let count = 0;
-  let skipped = 0;
-
-  for (const record of order) {
-    const { name, version } = record.manifest;
-    const directory = relative(workspaceRoot, record.directory);
-
-    if (published.has(name)) {
-      console.log(`⏭️  跳过（已发布）${name}@${version}`);
-      skipped++;
-      continue;
-    }
-
-    if (validated) assertStableInputs(validated, collectSnapshot(workspaceRoot, { includeArtifacts: false }));
-    linkReleasePeers(workspaceRoot, directory, { dryRun: options.dryRun });
-
-    const root = resolve(workspaceRoot, resolvePackageRoot(workspaceRoot, directory));
-    if (validated) assertStableInputs(validated, collectSnapshot(workspaceRoot));
-    if (options.dryRun) {
-      console.log(`🟡 将发布 ${name}@${version}（${relative(workspaceRoot, root)}）`);
-      count++;
-      continue;
-    }
-
-    console.log(`▶  发布 ${name}@${version}（${relative(workspaceRoot, root)}）`);
-    const args = ['publish', '--registry', options.registry, '--no-git-checks'];
-    if (options.access) args.push('--access', options.access);
-    if (options.tag) args.push('--tag', options.tag);
-    if (options.otp) args.push('--otp', options.otp);
-
-    const result = spawnSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', args, {
-      cwd: root,
-      stdio: 'inherit',
-      shell: process.platform === 'win32'
-    });
-    if (result.status !== 0) {
-      console.error(`\n❌ ${name}@${version} 发布失败（exit ${result.status}）。`);
-      console.error('已发布的包不会重发，下次重跑会自动跳过、从失败处继续。');
-      process.exitCode = 1;
-      return;
-    }
-    count++;
+    const order = topologicalOrder(scanPackages(join(workspaceRoot, 'packages')));
+    const pending = await planRelease(order, name => queryPackage(name, options.registry), console.log);
+    console.log(`\n将发布 ${pending.length}，跳过 ${order.length - pending.length}`);
+    return;
   }
 
-  console.log(`\n完成：发布 ${count}，跳过 ${skipped}`);
+  const journal = openJournal(workspaceRoot);
+  try {
+    if (!(await release(options, workspaceRoot, journal))) process.exitCode = 1;
+  } catch (error) {
+    journal.log(`❌ ${error.message}`);
+    process.exitCode = 1;
+  }
+  console.log(`📄 发布记录：${journal.path}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
