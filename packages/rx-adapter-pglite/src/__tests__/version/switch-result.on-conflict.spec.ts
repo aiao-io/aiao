@@ -116,6 +116,17 @@ describe('PGL-010 ON CONFLICT 列集合', () => {
     expect(setColumns).not.toContain('updatedBy');
   });
 
+  // 别人删掉的一行，又由另一个人重新建到远端：远端记在后一个人名下，还留着这一行的设备要跟着换
+  it('行还在：作者换成写进来的，创建时间留着原来的', async () => {
+    const sql = await upsertSqlFor('public:ConflictBare:4e1f6f7c-0000-4000-8000-0000000000b3', {
+      createdAt: '2026-01-02T03:04:05.000Z',
+      createdBy: 'recreator'
+    });
+
+    expect(sql).toContain('"createdBy" = EXCLUDED."createdBy"');
+    expect(sql).not.toContain('"createdAt" = EXCLUDED."createdAt"');
+  });
+
   it('生成的 upsert SQL 必须真的能在库上执行两次（第二次命中冲突）', async () => {
     const sql = await upsertSqlFor('public:ConflictBare:4e1f6f7c-0000-4000-8000-0000000000b2', {});
     const statements = sql.split('---STATEMENT_SEPARATOR---').filter(statement => statement.trim());

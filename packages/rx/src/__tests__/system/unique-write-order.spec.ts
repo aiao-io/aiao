@@ -17,9 +17,11 @@ import {
 } from '../../index.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import { planMutationWrites } from '../../system/exclusion-write-order.js';
+import { uniqueConstraintsOf } from '../../system/unique-violation.js';
 import {
   orderUniqueWrites,
   planUniqueWrites,
+  uniqueKeyOf,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
   type UniqueWrite
@@ -142,6 +144,31 @@ const plan = (writes: readonly UniqueWrite[], schema: readonly EntityMetadata[] 
   );
   return { order: order.map(({ id }) => id), lifted: lifted.map(({ constraint }) => constraint.name) };
 };
+
+describe('uniqueKeyOf：一行占的唯一值', () => {
+  const keysOf = (metadata: EntityMetadata, row: Row) =>
+    uniqueConstraintsOf(metadata).map(constraint => uniqueKeyOf(metadata, constraint, row));
+
+  it('每条约束各算各的：值一样就一样，有一列是空的就不占', () => {
+    const [name, position] = keysOf(tag, { name: 'A', list: 'L', position: 1 });
+    expect(keysOf(tag, { name: 'A', list: 'L', position: 2 })[0]).toBe(name);
+    expect(keysOf(tag, { name: 'B', list: 'L', position: 1 })[1]).toBe(position);
+    expect(keysOf(tag, { name: 'A', list: 'L', position: 2 })[1]).not.toBe(position);
+    expect(keysOf(tag, { name: null, list: 'L', position: null })).toEqual([undefined, undefined]);
+  });
+
+  it('条件唯一索引只管命中的行', () => {
+    const row = { owner: 'o', preferred: true, closedAt: null };
+    expect(keysOf(address, row)[0]).toBeDefined();
+    expect(keysOf(address, { ...row, preferred: false })).toEqual([undefined]);
+    expect(keysOf(address, { ...row, closedAt: new Date(0) })).toEqual([undefined]);
+  });
+
+  it('不分大小写的索引：只差大小写的占同一个', () => {
+    expect(keysOf(folder, { title: 'Red' })).toEqual(keysOf(folder, { title: 'rED' }));
+    expect(keysOf(folder, { title: 'Red' })).not.toEqual(keysOf(folder, { title: 'Blue' }));
+  });
+});
 
 describe('planUniqueWrites：先让出、后接手', () => {
   it('没有换手的写入次序不变', () => {

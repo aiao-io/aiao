@@ -196,6 +196,27 @@ describe('entriesOverOwn', () => {
     expect(await written([removed], [change(2)])).toEqual([['DELETE', null]]);
   });
 
+  it('别处建了又删：压缩时整个抵消，可本机也建过同一个编号，这一行还在，照样删掉', async () => {
+    const pair = [
+      change(2, { type: 'INSERT' }),
+      change(3, { type: 'DELETE', patch: null, inversePatch: { title: '第 2 条' } })
+    ];
+    const mine = change(1, { type: 'INSERT' });
+    const [entry, ...others] = await entriesOf(pair, [mine]);
+    expect(others).toEqual([]);
+    expect(entry).toMatchObject({ type: 'DELETE', foreign: true, remote: { id: 3 } });
+    expect(entry.change).toEqual({ patch: null, inversePatch: { title: '第 2 条' } });
+    // 本地没有这一行：没有什么要删；本机删掉之后又建的，更早的不落
+    expect(await entriesOf(pair, [mine], { rows: rowsWith() })).toEqual([]);
+    expect(await entriesOf(pair, [mine, change(4, { type: 'INSERT' })])).toEqual([]);
+  });
+
+  it('没有整个抵消的，不去读本地的行', async () => {
+    const rows = vi.fn();
+    await entriesOf([change(2, { type: 'INSERT' }), change(3, { entityId: 'b' })], [], { rows });
+    expect(rows).not.toHaveBeenCalled();
+  });
+
   it('别的行、当前分支数据里没有的自推变更，都不参与', async () => {
     const own = [
       change(2, { entityId: 'b' }),
@@ -363,8 +384,8 @@ describe('本机还有没推的改动', () => {
     expect(await appliedWhen('KEEP_REMOTE')).toEqual([{ title: '推过的', note: '别人的备注' }]);
   });
 
-  it('判本机赢：什么都不写', async () => {
-    expect(await appliedWhen('KEEP_LOCAL')).toEqual([]);
+  it('判本机赢：别人改过、本机没动过的字段照样写', async () => {
+    expect(await appliedWhen('KEEP_LOCAL')).toEqual([{ note: '别人的备注' }]);
   });
 
   it('整数主键：按远端那一侧的写法出键，两边对得上', async () => {

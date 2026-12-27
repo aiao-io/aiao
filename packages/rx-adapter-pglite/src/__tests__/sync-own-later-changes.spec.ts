@@ -492,7 +492,7 @@ describe('父行只是本地没有，远端还在', () => {
   });
 });
 
-describe('本机删了父行还没推，别人又往它下面加了子行：先推再拉，落下来的外键是空的', () => {
+describe('本机删了父行还没推，别人又往它下面加了子行', () => {
   type Opened = Awaited<ReturnType<typeof open>>;
   const origins: [string, (opened: Opened) => Promise<string>][] = [
     [
@@ -515,16 +515,30 @@ describe('本机删了父行还没推，别人又往它下面加了子行：先�
     ]
   ];
 
-  it.each(origins)('%s', async (_name, build) => {
+  /** 本机删掉父行，别人往它下面加一条子行 */
+  const removedThenFilled = async (build: (opened: Opened) => Promise<string>) => {
     const opened = await open();
-    const { rx, script } = opened;
+    const { script } = opened;
     const item = uuid();
     const list = await build(opened);
     await (await find(LaterList, list)).remove();
     theirs(script, LaterItem, item, { title: '条目', note: '', listId: list }, 'INSERT');
     script.rows.set(`public:LaterItem:${item}`, { id: item, listId: list });
-    // 已写明的限制：远端这时还指着它，直接拉会撞外键
-    await expect(rx.syncManager.pull()).rejects.toThrow(/foreign key/);
+    return { ...opened, item, list };
+  };
+
+  it.each(origins)('%s：父行补回来，本机的删除不再推', async (_name, build) => {
+    const { rx, script, item, list } = await removedThenFilled(build);
+    await rx.syncManager.pull();
+    expect(await rowsOf(rx, LaterList)).toEqual([['清单', '']]);
+    expect(await rowsOf(rx, LaterItem)).toEqual([['条目', '']]);
+    expect(await find(LaterItem, item)).toMatchObject({ listId: list });
+    await rx.syncManager.push();
+    expect(script.log.at(-1)).toMatchObject({ entity: 'LaterItem', type: 'INSERT' });
+  });
+
+  it.each(origins)('%s：先推再拉，父行已经没有了，落下来的外键是空的', async (_name, build) => {
+    const { rx, script, item } = await removedThenFilled(build);
     await rx.syncManager.push();
     expect(script.log.at(-1)).toMatchObject({ entity: 'LaterList', type: 'DELETE' });
     script.rows.set(`public:LaterItem:${item}`, { id: item, listId: null });

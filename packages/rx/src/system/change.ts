@@ -84,13 +84,11 @@ import { AiaoRxChangeOrderByField, AiaoRxChangeRuleGroup, AiaoRxChangeStaticType
     {
       name: 'inversePatch',
       type: PropertyType.json,
-      readonly: true,
       nullable: true
     },
     {
       name: 'patch',
       type: PropertyType.json,
-      readonly: true,
       nullable: true
     },
     {

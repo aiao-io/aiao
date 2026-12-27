@@ -44,7 +44,7 @@ import {
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
 import { firstValueFrom } from 'rxjs';
 import { getAncestorBranchIds } from './branch-utils.js';
-import { REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
+import { foreignKeysTo, REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
 import { exchangeScope } from './bucket-exchange.js';
 import { findBlockingDependency } from './cascade-blocking.js';
 import {
@@ -55,9 +55,12 @@ import {
   type RepositoryIdentifier
 } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
+import { postponed, retimed } from './log-time.js';
 import { ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
+import { isRestated } from './pending-merge.js';
 import { planCycleBatches } from './push-cycle.js';
-import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './push-entries.js';
+import { type CompactedActionKind, type CompactedPushEntry, compactPushEntries, entryIdOf } from './push-entries.js';
+import { pushBatch, type RefusalCause } from './push-refused-rows.js';
 import { type Row, rowsToRead } from './push-unique-values.js';
 import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
 import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
@@ -849,11 +852,23 @@ async function pushCyclePlans(
 
   for (const batch of batches) {
     const entries = batch.entries.map(item => item.entry);
+    // 单独送的一行没有谁和它互相引用，不用先写空
+    const optionsFor = (some: readonly CompactedPushEntry[]): RemoteMergeOptions =>
+      batch.deferredForeignKeys.length > 0 && some.length > 1 ? { deferredForeignKeys: batch.deferredForeignKeys } : {};
     try {
       assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'pushRepository');
-      const options = batch.deferredForeignKeys.length > 0 ? { deferredForeignKeys: batch.deferredForeignKeys } : {};
-      const classified = await mergePushBatch(sm, plans, batch.branchId, entries, options);
-      distributeCycleReceipts(entries, owners, classified);
+      await pushBatch(entries, {
+        isRestatement,
+        takePutBack: entry => {
+          const plan = owners.get(entry)!;
+          const putBack = takePutBack(plan, entry);
+          if (putBack) owners.set(putBack, plan);
+          return putBack;
+        },
+        send: some => mergePushBatch(sm, plans, batch.branchId, some, optionsFor(some)),
+        record: (some, classified) => distributeCycleReceipts(some, owners, classified),
+        refuse: (entry, cause) => refuseRestatement(owners.get(entry)!, entry, cause)
+      });
     } catch (cause) {
       const error = explainUniqueConflict(cause, plans, entries);
       console.error(`Error pushing foreign key cycle [${cycle.members.map(repositoryKey).join(', ')}]:`, error);
@@ -958,26 +973,72 @@ interface CompactedPushBatch {
   sourceChanges: AiaoRxChange[];
 }
 
+/** 别人删掉、本机留着，重新建到远端的一行，见 `pending-parents.ts` */
+const isRecreation = ({ actionKind, sourceChanges: [first] }: CompactedPushEntry): boolean =>
+  actionKind === 'inserts' && isRestated(first);
+
+/**
+ * 本机补记的，没有人动手写过：重新建的行、跟着父行放回去的子行、再删一次的
+ *
+ * @remarks
+ * 重新建的行上本机可以又改过：改的是已经没有的记录，和它一起算。
+ */
+const isRestatement = (entry: CompactedPushEntry): boolean =>
+  isRecreation(entry) || entry.sourceChanges.every(isRestated);
+
+/**
+ * 源变更照写下的先后排，远端照这个次序写日志；重新建的行例外，排在最前，外面的先、里面的后
+ *
+ * @param entries - 同一批的条目，被引用的新行在前
+ *
+ * @remarks
+ * 重新建是从里往外补记的：先留下里面的，才看出外面的也要留。照写下的先后，日志里子行就在父行前面；别人拉的一页
+ * 正好截在中间，父行还是删掉的样子，子行刚建好就跟着没了，后面拉到的也不会把它带回来。
+ */
+function inLogOrder(entries: readonly CompactedPushEntry[]): AiaoRxChange[] {
+  const recreations = new Set(entries.filter(isRecreation).map(({ sourceChanges: [first] }) => first));
+  const others = entries.flatMap(({ sourceChanges }) => sourceChanges.filter(change => !recreations.has(change)));
+  return [...recreations, ...others.sort((left, right) => left.id - right.id)];
+}
+
+/**
+ * 这一轮重新建到远端的行上的每一条改动：推上去的时间都要往后挪，见 {@link postponed}
+ *
+ * @param sm - SyncManager 实例
+ * @param repository - 这些条目的仓库
+ * @param entries - 这一轮的全部条目
+ *
+ * @remarks
+ * 日志切开推的，同一行后面的改动在另一次请求里，也要挪：没升级的客户端比的是这一行的最后一条。
+ * 没有外键指着的表不挪：没有东西会因为它不在就写不下去，没升级的客户端照旧比谁后改。
+ */
+function postponedChanges(
+  sm: SyncManager,
+  repository: RepositoryIdentifier,
+  entries: readonly CompactedPushEntry[]
+): ReadonlySet<AiaoRxChange> {
+  const rowOf = ({ branchId, key }: CompactedPushEntry): string => JSON.stringify([branchId, key]);
+  const recreated = new Set(entries.filter(isRecreation).map(rowOf));
+  if (recreated.size === 0 || foreignKeysTo(sm.rx.config.entities, repository, () => true).length === 0) {
+    return new Set();
+  }
+  return new Set(entries.filter(entry => recreated.has(rowOf(entry))).flatMap(({ sourceChanges }) => sourceChanges));
+}
+
+/** 源变更交给远端记日志时的样子，与入参一一对应 */
+const asLogged = (plans: readonly RepositoryPushPlan[], { sourceChanges }: CompactedPushBatch): AiaoRxChange[] =>
+  sourceChanges.map(change =>
+    plans.some(plan => plan.postponedChanges.has(change)) ? retimed(change, postponed(change.createdAt)) : change
+  );
+
 function createCompactedPushBatch(entries: readonly CompactedPushEntry[]): CompactedPushBatch {
   const actions: SwitchVersionActions = {
     deletes: new Map(),
     updates: new Map(),
     inserts: new Map()
   };
-  const sourceChanges: AiaoRxChange[] = [];
-
-  for (const entry of entries) {
-    actions[entry.actionKind].set(entry.key, entry.action);
-    for (const sourceChange of entry.sourceChanges) {
-      sourceChanges.push(sourceChange);
-    }
-  }
-
-  sourceChanges.sort((left, right) => left.id - right.id);
-  return {
-    actions,
-    sourceChanges
-  };
+  for (const entry of entries) actions[entry.actionKind].set(entry.key, entry.action);
+  return { actions, sourceChanges: inLogOrder(entries) };
 }
 
 /**
@@ -1120,11 +1181,12 @@ async function mergePushBatch(
     : withRead ? { ...options, expectedBackendId, reconcile }
     : { ...options, expectedBackendId };
   assertPlannedClientId(sm, plans);
+  const logged = asLogged(plans, batch);
   // 只有环内的批与写入核对才带第四个参数（US-038、US-245），其余调用与从前逐字相同
   const mergeResult =
     mergeOptions ?
-      await remoteAdapter.mergeChanges(batch.actions, branchId, batch.sourceChanges, mergeOptions)
-    : await remoteAdapter.mergeChanges(batch.actions, branchId, batch.sourceChanges);
+      await remoteAdapter.mergeChanges(batch.actions, branchId, logged, mergeOptions)
+    : await remoteAdapter.mergeChanges(batch.actions, branchId, logged);
   if (expectedBackendId !== undefined) assertMergedOnBackend(sm, mergeResult, expectedBackendId);
   // 写入请求里带回的那一段留给紧接着的拉取（没写成时是本该先拉的那一段）
   if (withRead && mergeResult.reconcile) sm.stashRead(reconcile.requests, mergeResult.reconcile);
@@ -1185,12 +1247,15 @@ interface RepositoryPushPlan {
   readonly source: RepositoryPushSource;
   readonly invalidateHistory: () => void;
   readonly repository: RepositoryIdentifier;
-  /** 各步的条目，按推送的先后 */
-  readonly entries: readonly CompactedPushEntry[];
+  /** 各步的条目，按推送的先后；推送途中拆开了一条就多一条，见 {@link takePutBack} */
+  readonly entries: CompactedPushEntry[];
+  /** 见 {@link postponedChanges} */
+  readonly postponedChanges: ReadonlySet<AiaoRxChange>;
   readonly remoteAdapter: AiaoRxAdapterRemoteBase;
   readonly originalCount: number;
-  readonly effectiveCount: number;
-  readonly compacted: number;
+  /** 条目数，跟着 `entries` 变 */
+  effectiveCount: number;
+  compacted: number;
   /** 各步累积被远端接受（applied）的条目数；被拒的不算。 */
   pushed: number;
   /** 各步累积拿到的远端 id，最终一并落库。 */
@@ -1388,6 +1453,7 @@ async function planRepositoryPush(
     invalidateHistory: sm.history.captureUndoHistory(source.branchId),
     repository,
     entries,
+    postponedChanges: postponedChanges(sm, repository, entries),
     remoteAdapter,
     originalCount,
     effectiveCount,
@@ -1419,24 +1485,25 @@ async function pushPlanEntries(
   if (plan.error || entries.length === 0) return;
 
   const { namespace, entity } = plan.repository;
+  let isConditional = reconcile?.conditional === true;
+  const send = (branchId: string, some: readonly CompactedPushEntry[]): Promise<ClassifiedPushBatch> => {
+    // 条件推送（US-247）：只有第一次请求带条件；每一次都带回读取，留下的是最后一次写完之后的那一段
+    const read = reconcile && { ...reconcile, conditional: isConditional };
+    isConditional = false;
+    return mergePushBatch(sm, [plan], branchId, some, undefined, read);
+  };
 
-  for (const [index, { branchId, entries: batchEntries }] of splitPushBatches(entries, batchSize).entries()) {
+  for (const { branchId, entries: batchEntries } of splitPushBatches(entries, batchSize)) {
     try {
       assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'pushRepository');
-      // 条件推送（US-247）：只有第一批带条件；每一批都带回读取，留下的是最后一批写完之后的那一段
-      const read = reconcile && { ...reconcile, conditional: reconcile.conditional === true && index === 0 };
-      const classified = await mergePushBatch(sm, [plan], branchId, batchEntries, undefined, read);
-      if (classified.conflict) {
-        plan.conflict = true;
-        return;
-      }
-      plan.backendUnverified ||= !classified.backendVerified;
-      for (const { change, remoteId } of classified.applied) {
-        plan.remoteIdsByChange.set(change, remoteId);
-      }
-      for (const rejected of classified.rejected) plan.rejectedEntries.push(rejected);
-      plan.pushed += batchEntries.length - classified.rejected.length;
-      if (classified.applied.length > 0) plan.invalidateHistory();
+      await pushBatch(batchEntries, {
+        isRestatement,
+        takePutBack: entry => takePutBack(plan, entry),
+        send: some => send(branchId, some),
+        record: (some, classified) => recordReceipts(plan, some, classified),
+        refuse: (entry, cause) => refuseRestatement(plan, entry, cause)
+      });
+      if (plan.conflict) return;
     } catch (cause) {
       const error = explainUniqueConflict(cause, [plan], batchEntries);
       console.error(`Error pushing changes to remote for repository [${namespace}/${entity}]:`, error);
@@ -1444,6 +1511,58 @@ async function pushPlanEntries(
       return;
     }
   }
+}
+
+/** 把一批的回执累加进计划；条件没有成立的，一行都没写 */
+function recordReceipts(
+  plan: RepositoryPushPlan,
+  entries: readonly CompactedPushEntry[],
+  classified: ClassifiedPushBatch
+): void {
+  if (classified.conflict) {
+    plan.conflict = true;
+    return;
+  }
+  plan.backendUnverified ||= !classified.backendVerified;
+  for (const { change, remoteId } of classified.applied) plan.remoteIdsByChange.set(change, remoteId);
+  for (const rejected of classified.rejected) plan.rejectedEntries.push(rejected);
+  plan.pushed += entries.length - classified.rejected.length;
+  if (classified.applied.length > 0) plan.invalidateHistory();
+}
+
+/**
+ * 一条修改里补记的部分，见 `push-refused-rows.ts` 的 `takePutBack`
+ *
+ * @remarks
+ * 用户在补记之后又改过同一个字段的不拆：最后是什么样由他定，整条都算他写的。
+ */
+function takePutBack(plan: RepositoryPushPlan, entry: CompactedPushEntry): CompactedPushEntry | undefined {
+  if (entry.actionKind !== 'updates' || !entry.sourceChanges.some(isRestated)) return undefined;
+  const own = entry.sourceChanges.filter(change => !isRestated(change));
+  if (own.length === 0) return entry;
+  const [putBack] = compactPushEntries(entry.branchId, entry.sourceChanges.filter(isRestated));
+  const [left] = compactPushEntries(entry.branchId, own);
+  if (Object.keys(putBack.action.patch!).some(field => field in left.action.patch!)) return undefined;
+  Object.assign(entry, { action: left.action, sourceChanges: left.sourceChanges });
+  // 紧跟在原来那条后面推；这一行后面几段的改动仍然排在它之后，见 supersededEntries
+  plan.entries.splice(plan.entries.indexOf(entry) + 1, 0, putBack);
+  plan.effectiveCount += 1;
+  plan.compacted -= 1;
+  return putBack;
+}
+
+/** 服务端不肯收本机补记的一行，见 `push-refused-rows.ts`；重新建的，别人删掉它之后就没有了 */
+function refuseRestatement(plan: RepositoryPushPlan, entry: CompactedPushEntry, { code, message }: RefusalCause): void {
+  const { namespace, entity } = plan.repository;
+  plan.rejectedEntries.push({
+    entry,
+    rejection: {
+      code,
+      reason: isRecreation(entry) ? 'gone' : 'denied',
+      message,
+      entity: { namespace, entity, entityId: entryIdOf(entry) }
+    }
+  });
 }
 
 /**

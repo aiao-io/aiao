@@ -33,6 +33,7 @@ import {
 } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { localIdCandidates, storedEntityIds } from './entity-id-candidates.js';
+import { cancelsOut } from './pending-merge.js';
 import {
   createConflictActionEntries,
   createEmptyActions,
@@ -79,7 +80,8 @@ export async function ownChangeReach(sm: SyncManager, branchIds: readonly string
 const rowKey = ({ namespace, entity, entityId }: Pick<IAiaoRxChange, 'namespace' | 'entity' | 'entityId'>): string =>
   `${namespace}:${entity}:${String(entityId)}`;
 
-const entityIdsOf = (changes: readonly RemoteChange[]): AiaoRxEntityId[] => changes.map(({ entityId }) => entityId);
+const entityIdsOf = (rows: readonly Pick<RemoteChange, 'entityId'>[]): AiaoRxEntityId[] =>
+  rows.map(({ entityId }) => entityId);
 
 /** {@link OwnChangeLookup} 的入参 */
 export interface OwnChangeLookupOptions {
@@ -183,12 +185,6 @@ interface LaterChange {
   readonly type: ActionType;
   readonly patch: IAiaoRxChange['patch'];
 }
-
-/** 一行的这些变更压缩之后什么都不剩：没推过的新建又删掉，推送时整个抵消 */
-const cancelsOut = (changes: readonly AiaoRxChange[]): boolean => {
-  const { inserts, updates, deletes } = compactChanges([...changes], createEmptyActions());
-  return inserts.size + updates.size + deletes.size === 0;
-};
 
 /**
  * 推送真的会带上的那些
@@ -297,6 +293,24 @@ export type OwnLaterEntry = ConflictActionEntry & { readonly foreign: boolean };
 const compact = (changes: readonly RemoteChange[]): ConflictActionEntry[] =>
   createConflictActionEntries([...changes], compactChanges([...changes], createEmptyActions()));
 
+/** 删掉过的行，删除之外的那几条，按变更键：压成一条之后只剩删除，看不出删之前改过什么 */
+function editsOfRemoved(changes: readonly RemoteChange[]): ReadonlyMap<string, readonly RemoteChange[]> {
+  const removed = new Set(changes.filter(({ type }) => type === 'DELETE').map(change => getAiaoRxChangeKey(change)));
+  const isEdit = (change: RemoteChange): boolean => change.type !== 'DELETE' && removed.has(getAiaoRxChangeKey(change));
+  return Map.groupBy(removed.size > 0 ? changes.filter(isEdit) : [], change => getAiaoRxChangeKey(change));
+}
+
+/** 一行先后几条改动合成一条；没有改过什么的为 `undefined` */
+function folded(changes: readonly RemoteChange[]): SwitchVersionChange | undefined {
+  const patch: Record<string, unknown> = Object.assign({}, ...changes.map(change => change.patch));
+  if (Object.keys(patch).length === 0) return undefined;
+  const inversePatch: Record<string, unknown> = Object.assign(
+    {},
+    ...changes.map(change => change.inversePatch).reverse()
+  );
+  return { patch, inversePatch } as SwitchVersionChange;
+}
+
 /** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后总不一样 */
 const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
 
@@ -307,15 +321,39 @@ const isSameValue = (local: unknown, remote: unknown): boolean => {
   return isEqual(local ?? null, remote ?? null);
 };
 
+/** 本地有的那几行，按行编号；一行都不问时不读库 */
+async function localRows(
+  { rows }: Pick<OwnLaterRequest, 'rows'>,
+  ids: readonly AiaoRxEntityId[]
+): Promise<ReadonlyMap<string, object>> {
+  if (ids.length === 0) return new Map();
+  const value = ids.flatMap(localIdCandidates);
+  const found = await rows().find({ where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value }] } });
+  return new Map(found.map(row => [String(Reflect.get(row, 'id')), row]));
+}
+
+/**
+ * 别处建了又删、压缩时整个抵消的行里，本地还有的，按行编号
+ *
+ * @remarks
+ * 抵消的前提是本地从来没有过它。本机要是也推过同一个编号的新建（多对多的关联行，编号是算出来的），
+ * 或者之前就有这一行，删除还是要落，不然远端没有了、本机一直留着。
+ */
+async function outlivedRows(
+  request: Pick<OwnLaterRequest, 'rows'>,
+  changes: readonly RemoteChange[]
+): Promise<ReadonlySet<string>> {
+  const compacted = new Set(compact(changes).map(({ key }) => key));
+  const cancelled = changes.filter(change => !compacted.has(getAiaoRxChangeKey(change)));
+  return new Set((await localRows(request, [...new Set(entityIdsOf(cancelled))])).keys());
+}
+
 /** 这些新建里，哪些写成对本地那一行的修改也不丢东西：本地已经有这一行，只读字段也都一样 */
 async function writableAsUpdate(
   { EntityType, rows }: Pick<OwnLaterRequest, 'EntityType' | 'rows'>,
   inserts: readonly ConflictActionEntry[]
 ): Promise<ReadonlySet<string>> {
-  if (inserts.length === 0) return new Set();
-  const value = inserts.flatMap(({ entityId }) => localIdCandidates(entityId));
-  const found = await rows().find({ where: { combinator: 'and', rules: [{ field: 'id', operator: 'in', value }] } });
-  const local = new Map(found.map(row => [String(Reflect.get(row, 'id')), row]));
+  const local = await localRows({ rows }, entityIdsOf(inserts));
   const readonlyFields = [...getEntityMetadata(EntityType).propertyMap]
     .filter(([field, property]) => property.readonly === true && !BOOKKEEPING.has(field))
     .map(([field]) => field);
@@ -348,7 +386,10 @@ export async function entriesOverOwn(request: OwnLaterRequest): Promise<OwnLater
 
   const laterThan = (change: RemoteChange): LaterChange[] =>
     (byRow.get(rowKey(change)) ?? []).filter(({ position }) => position > change.id);
-  const stands = (change: RemoteChange): boolean => laterThan(change).every(({ type }) => type === 'UPDATE');
+  const isLast = (change: RemoteChange): boolean => laterThan(change).every(({ type }) => type === 'UPDATE');
+  const outlived = await outlivedRows(request, changes.filter(isLast));
+  const stands = (change: RemoteChange): boolean =>
+    isLast(change) && (change.type === 'DELETE' || !outlived.has(String(change.entityId)));
 
   const standing = changes.filter(stands);
   const seen = new Map(compact(foreign.filter(stands)).map(({ key, remote }) => [key, remote]));
@@ -356,6 +397,10 @@ export async function entriesOverOwn(request: OwnLaterRequest): Promise<OwnLater
     compact(standing.map(change => withoutLater(change, laterThan(change)))).map(e => [e.key, e])
   );
   const touched = new Set(standing.filter(change => laterThan(change).length > 0).map(getAiaoRxChangeKey));
+
+  const edits = editsOfRemoved(foreign);
+  const lastEditsOf = (key: string): SwitchVersionChange | undefined =>
+    folded((edits.get(key) ?? []).filter(isLast).map(change => withoutLater(change, laterThan(change))));
 
   const complete = compact(standing.map(change => withLater(change, laterThan(change))));
   const existing = await writableAsUpdate(
@@ -365,6 +410,7 @@ export async function entriesOverOwn(request: OwnLaterRequest): Promise<OwnLater
   return complete.map(entry => {
     const { key, type, change } = entry;
     const shown = { ...entry, remote: seen.get(key) ?? entry.remote, foreign: seen.has(key) };
+    if (type === 'DELETE') return { ...shown, lastEdits: lastEditsOf(key) };
     const isUpdate = type === 'UPDATE' || existing.has(key);
     if (!touched.has(key) || !isUpdate) return shown;
     return { ...shown, type: 'UPDATE', change: asUpdate(reduced.get(key)!.change), whenRemoteWins: asUpdate(change) };

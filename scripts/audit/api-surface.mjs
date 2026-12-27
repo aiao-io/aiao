@@ -663,7 +663,14 @@ const NAMING = {
     'AiaoRxIdentityDataRemoval',
     'AiaoRxIdentityDataRemovalOptions',
     'AiaoRxPendingDatabase',
-    'AiaoRxStorageState'
+    'AiaoRxStorageState',
+    // 拉到的改动与本机没推的合成一行之后，同步插件要在写库之前判它落不落得下：满不满足检查规则、占的唯一值别的行有没有、
+    // 与别的行撞不撞区间排他。判错一次，整批拉取就撞上约束回滚，所以口径只能有一份：条件唯一索引的 `where`、
+    // 写入排序比的唯一值与区间端点，核心早就这样算。它们说的是实体声明的约束，理由与上面的 `uniqueConstraintsOf` 同族，
+    // 叫 `Commit*` / `WorkingTree*` 等于宣称约束是提交能力的一部分。
+    'matchCheckRuleGroup',
+    'uniqueKeyOf',
+    'breaksExclusion'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],
