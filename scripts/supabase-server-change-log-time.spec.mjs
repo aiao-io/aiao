@@ -165,3 +165,40 @@ test('按授权分区拉取与推到分支：行里的时间同样的写法', as
   const [branch] = (await server.logs()).filter(log => log.branchId === 'draft');
   assert.deepEqual([branch.beforeData.due, branch.afterData.due], [given.due, given.due]);
 });
+
+test('换时间写法的两个函数不挂 search_path，照样不受调用者的 search_path 影响', async t => {
+  const server = await start(t);
+  // 调用者的 search_path 里排在前面的同名运算符、函数、类型：函数体里有一个名字没写全，就会用到它们
+  await server.db.exec(`
+    CREATE SCHEMA trap;
+    CREATE FUNCTION trap.wrong(jsonb, text[]) RETURNS text LANGUAGE sql AS $$ SELECT 'trap' $$;
+    CREATE OPERATOR trap.#>> (LEFTARG = jsonb, RIGHTARG = text[], FUNCTION = trap.wrong);
+    CREATE FUNCTION trap.wrong(jsonb, text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '"trap"'::jsonb $$;
+    CREATE OPERATOR trap.-> (LEFTARG = jsonb, RIGHTARG = text, FUNCTION = trap.wrong);
+    CREATE FUNCTION trap.never(text, text) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+    CREATE OPERATOR trap.~ (LEFTARG = text, RIGHTARG = text, FUNCTION = trap.never);
+    CREATE OPERATOR trap.= (LEFTARG = text, RIGHTARG = text, FUNCTION = trap.never);
+    CREATE FUNCTION trap.wrong(jsonb, jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '"trap"'::jsonb $$;
+    CREATE OPERATOR trap.|| (LEFTARG = jsonb, RIGHTARG = jsonb, FUNCTION = trap.wrong);
+    CREATE DOMAIN trap.timestamptz AS pg_catalog.text;
+    CREATE DOMAIN trap.jsonb AS pg_catalog.text;
+    GRANT USAGE ON SCHEMA trap TO authenticated;
+  `);
+
+  const [row] = await server.as(BEN, async tx => {
+    await tx.exec('SET LOCAL search_path = trap, pg_catalog');
+    return (
+      await tx.query(`SELECT public.rx_mark_utc(
+        '{"at": "2026-01-01T18:00:00.5009+08:00", "list": ["2026-01-01T10:00:00", null], "none": null}'::pg_catalog.jsonb,
+        '{at,list,none,missing}'
+      ) AS marked`)
+    ).rows;
+  });
+  assert.deepEqual(row.marked, { at: '2026-01-01T10:00:00.500Z', list: ['2026-01-01T10:00:00.000Z', null], none: null });
+
+  // 挂着 search_path 的 SQL 函数不会内联，批量写表时每一行都要切一次设置
+  const plan = await server.rows(
+    `EXPLAIN (VERBOSE, COSTS OFF) SELECT public.rx_utc_time(patch) FROM public.rx_change`
+  );
+  assert.doesNotMatch(JSON.stringify(plan), /rx_utc_time/);
+});

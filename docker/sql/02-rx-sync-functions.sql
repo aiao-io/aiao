@@ -891,45 +891,78 @@ CREATE OR REPLACE FUNCTION public.rx_utc_time(p_value jsonb)
 RETURNS jsonb
 LANGUAGE sql
 STABLE
-SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT CASE WHEN p_value #>> '{}' ~ '^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-][\d:]+)?$' THEN pg_catalog.to_jsonb(pg_catalog.to_char(
-        CASE WHEN p_value #>> '{}' ~ '(Z|[+-]\d\d(:\d\d)*)$' THEN (p_value #>> '{}')::timestamptz AT TIME ZONE 'UTC'
-             ELSE (p_value #>> '{}')::timestamp END,
-        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
-    )) ELSE p_value END
+    -- 批量写表时每行每个时间列调一次：不设 search_path 才能内联。所以这里的每个函数、运算符、类型都要带 pg_catalog
+    SELECT CASE WHEN (p_value OPERATOR(pg_catalog.#>>) '{}') OPERATOR(pg_catalog.~) '^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-][\d:]+)?$'
+        THEN pg_catalog.to_jsonb(pg_catalog.to_char(
+            CASE WHEN (p_value OPERATOR(pg_catalog.#>>) '{}') OPERATOR(pg_catalog.~) '(Z|[+-]\d\d(:\d\d)*)$'
+                 THEN (p_value OPERATOR(pg_catalog.#>>) '{}')::pg_catalog.timestamptz AT TIME ZONE 'UTC'
+                 ELSE (p_value OPERATOR(pg_catalog.#>>) '{}')::pg_catalog.timestamp END,
+            'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+        ))
+        ELSE p_value END
 $$;
 
 -- 一张表里存时间点的列：timestamptz、timestamp，以及它们的数组与域。date、time 列与 JSON 里的内容不算
 CREATE OR REPLACE FUNCTION public.rx_time_columns(p_table oid)
 RETURNS text[]
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT pg_catalog.array_agg(col.attname::text)
-    FROM pg_catalog.pg_attribute AS col
-    JOIN pg_catalog.pg_type AS declared ON declared.oid = col.atttypid
-    JOIN pg_catalog.pg_type AS base ON base.oid = COALESCE(NULLIF(declared.typbasetype, 0), declared.oid)
-    WHERE col.attrelid = p_table AND col.attnum > 0 AND NOT col.attisdropped
-      AND CASE WHEN base.typcategory = 'A' THEN base.typelem ELSE base.oid END IN ('timestamp'::regtype, 'timestamptz'::regtype)
+DECLARE
+    v_columns text[];
+    v_custom boolean;
+BEGIN
+    -- 直接改表时每行调一次，只查 pg_attribute；连 pg_type 要贵几倍，只有表里有自建类型（域可能建在时间类型上）才连
+    SELECT pg_catalog.array_agg(attname::text) FILTER (WHERE atttypid IN (
+               'timestamp'::regtype, 'timestamptz'::regtype, 'timestamp[]'::regtype, 'timestamptz[]'::regtype
+           )), pg_catalog.bool_or(atttypid >= 16384) -- 16384 起是自建对象的 oid
+    INTO v_columns, v_custom
+    FROM pg_catalog.pg_attribute
+    WHERE attrelid = p_table AND attnum > 0 AND NOT attisdropped;
+    IF v_custom THEN
+        RETURN (
+            SELECT pg_catalog.array_agg(col.attname::text)
+            FROM pg_catalog.pg_attribute AS col
+            JOIN pg_catalog.pg_type AS declared ON declared.oid = col.atttypid
+            JOIN pg_catalog.pg_type AS base ON base.oid = COALESCE(NULLIF(declared.typbasetype, 0), declared.oid)
+            WHERE col.attrelid = p_table AND col.attnum > 0 AND NOT col.attisdropped
+              AND CASE WHEN base.typcategory = 'A' THEN base.typelem ELSE base.oid END IN ('timestamp'::regtype, 'timestamptz'::regtype)
+        );
+    END IF;
+    RETURN v_columns;
+END;
 $$;
 
--- 一行里的时间列换成上面的写法；p_columns 取自 rx_time_columns
+-- 一行里的时间列换成上面的写法；p_columns 取自 rx_time_columns。
+-- 逐行调用，同样不设 search_path（切换设置比换写法本身还贵），函数体里的名字全带 pg_catalog
 CREATE OR REPLACE FUNCTION public.rx_mark_utc(p_row jsonb, p_columns text[])
 RETURNS jsonb
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
-SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT CASE WHEN p_columns IS NULL OR p_row IS NULL THEN p_row ELSE p_row || COALESCE((
-        SELECT pg_catalog.jsonb_object_agg(name, CASE WHEN pg_catalog.jsonb_typeof(p_row->name) = 'array' THEN COALESCE((
-            SELECT pg_catalog.jsonb_agg(public.rx_utc_time(item) ORDER BY place)
-            FROM pg_catalog.jsonb_array_elements(p_row->name) WITH ORDINALITY AS items(item, place)
-        ), '[]') ELSE public.rx_utc_time(p_row->name) END)
-        FROM pg_catalog.unnest(p_columns) AS names(name)
-        WHERE p_row ? name
-    ), '{}'::jsonb) END
+DECLARE
+    v_row pg_catalog.jsonb := p_row;
+    v_name pg_catalog.text;
+    v_value pg_catalog.jsonb;
+BEGIN
+    IF p_columns IS NULL OR p_row IS NULL THEN
+        RETURN p_row;
+    END IF;
+    FOREACH v_name IN ARRAY p_columns LOOP
+        v_value := p_row OPERATOR(pg_catalog.->) v_name;
+        IF pg_catalog.jsonb_typeof(v_value) OPERATOR(pg_catalog.=) 'string' THEN
+            v_row := pg_catalog.jsonb_set(v_row, ARRAY[v_name], public.rx_utc_time(v_value));
+        ELSIF pg_catalog.jsonb_typeof(v_value) OPERATOR(pg_catalog.=) 'array' THEN
+            v_row := pg_catalog.jsonb_set(v_row, ARRAY[v_name], COALESCE((
+                SELECT pg_catalog.jsonb_agg(public.rx_utc_time(item) ORDER BY place)
+                FROM pg_catalog.jsonb_array_elements(v_value) WITH ORDINALITY AS items(item, place)
+            ), '[]'::pg_catalog.jsonb));
+        END IF;
+    END LOOP;
+    RETURN v_row;
+END;
 $$;
 
 -- 一个时刻在日志里的写法：收进 1970 年到服务器当前时间，精确到毫秒，跟 rx_change 的 createdAt 一致。没给的当作现在
@@ -2279,6 +2312,8 @@ DECLARE
     v_columns text[];
     v_row_expression text;
     v_id_type text;
+    v_source text;
+    v_row_json text;
     v_rows jsonb;
 BEGIN
     IF p_bucket IS NULL OR NOT (p_bucket = ANY(public.rx_caller_buckets())) THEN
@@ -2317,18 +2352,27 @@ BEGIN
       AND attribute.attname = 'id'
       AND NOT attribute.attisdropped;
 
+    -- 带过滤条件时，条件与返回值用的是同一行：放进子查询只算一次（OFFSET 0 不让规划器摊回两处）。
+    -- 不带条件时不套子查询：套了就得把分区里的行全算完才能排序取一页
+    v_source := pg_catalog.format('%I.%I AS table_data', p_namespace, v_table_name);
+    v_row_json := v_row_expression;
+    IF p_filter IS NOT NULL THEN
+        v_source := v_source || pg_catalog.format(' CROSS JOIN LATERAL (SELECT %s AS row_json OFFSET 0) AS built', v_row_expression);
+        v_row_json := 'built.row_json';
+    END IF;
+
     EXECUTE pg_catalog.format(
         'SELECT COALESCE(pg_catalog.jsonb_agg(row_data.row_json ORDER BY row_data.row_id), ''[]''::jsonb)
          FROM (
              SELECT table_data.id AS row_id, %1$s AS row_json
-             FROM %2$I.%3$I AS table_data
-             WHERE table_data.%4$I::text = $1
-               AND ($3 IS NULL OR table_data.id > $3::%5$s)
+             FROM %2$s
+             WHERE table_data.%3$I::text = $1
+               AND ($3 IS NULL OR table_data.id > $3::%4$s)
                AND ($2 IS NULL OR public.rx_jsonb_matches_filter(%1$s, $2))
              ORDER BY table_data.id
              LIMIT GREATEST($4, 0)
          ) AS row_data',
-        v_row_expression, p_namespace, v_table_name, v_bucket_column, v_id_type
+        v_row_json, v_source, v_bucket_column, v_id_type
     ) INTO v_rows USING p_bucket, p_filter, p_after_id, p_limit;
 
     RETURN v_rows;
