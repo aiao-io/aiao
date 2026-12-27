@@ -70,7 +70,8 @@ SET
 WHERE "bucket" IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_rx_change_entity ON public.rx_change(entity);
-CREATE INDEX IF NOT EXISTS idx_rx_change_entity_id ON public.rx_change("entityId");
+-- 从最近的往回找一条记录的日志。写成 id + 0，查询也这样写：只有这个索引对得上，规划器不会改用主键，把整张日志倒着翻一遍
+CREATE INDEX IF NOT EXISTS idx_rx_change_record ON public.rx_change("entityId", (id + 0));
 CREATE INDEX IF NOT EXISTS idx_rx_change_created_at ON public.rx_change("createdAt");
 CREATE INDEX IF NOT EXISTS idx_rx_change_branch_id ON public.rx_change("branchId");
 CREATE INDEX IF NOT EXISTS idx_rx_change_type ON public.rx_change(type);
@@ -228,7 +229,10 @@ CREATE UNLOGGED TABLE IF NOT EXISTS public.rx_change_pending (
   -- 引用的记录排在它后面才写：这几列先写成 later，排到 "laterRank" 再补上真的
   later jsonb,
   "laterRank" integer,
-  -- 只进日志、不进历史的行：不是谁改了数据，是让设备能一条条照着做而补的
+  -- 原来引用的记录排在它前面就没了：排到 "emptiedRank" 先补一条，把这几列改成 emptied
+  emptied jsonb,
+  "emptiedRank" integer,
+  -- 只进日志、不进历史的行：不是谁改了数据，是升级脚本重做日志时替设备补的
   correction boolean NOT NULL DEFAULT false,
   -- 以下由 rx_compare_pushed_rows 填在推送方自己要写的行上；数据库顺带改的行都是空的
   op varchar,
@@ -236,7 +240,10 @@ CREATE UNLOGGED TABLE IF NOT EXISTS public.rx_change_pending (
   wanted jsonb,
   texts text[],
   times jsonb,
-  stale boolean,
+  -- 推送的设备接着拉，会被早先的日志盖回旧值的那几列；要删的行会被带回来的，是空数组。没有就是空的
+  stale text[],
+  -- 要写的行会被早先的日志删掉
+  missing boolean,
   "clientId" varchar,
   "localId" integer,
   "transactionId" uuid,

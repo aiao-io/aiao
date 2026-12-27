@@ -522,21 +522,235 @@ test('推送期间不做即时编译，推完恢复原样', async () => {
 });
 
 // 库里的表越多，系统目录越长。跟它连接的查询用不上索引，每推一次都要从头扫到尾
-test('推一次不把系统目录从头扫到尾：表再多，推送也不变慢', async () => {
-  const { upserts, changes } = creating('tasks', 'Task', [
-    { id: id(310), title: '甲' },
-    { id: id(311), title: '乙' }
+test('推一次不把系统目录从头扫到尾：表再多，推送也不变慢', async t => {
+  const own = await createServer({
+    // 外键、几种唯一索引与排他约束都有：排先后时要看它们各用到哪几列
+    tables: `
+      CREATE TABLE shelves (id uuid PRIMARY KEY, title text NOT NULL UNIQUE);
+      CREATE TABLE books (
+        id uuid PRIMARY KEY, title text, code text UNIQUE, "shelfId" uuid REFERENCES shelves, "fromAt" integer, "toAt" integer,
+        EXCLUDE USING gist (int4range("fromAt", "toAt") WITH &&)
+      );
+      CREATE UNIQUE INDEX ON books ("shelfId", lower(title)) WHERE title IS NOT NULL`,
+    entities: { shelves: 'Shelf', books: 'Book' }
+  });
+  t.after(() => own.close());
+  await own.db.exec('ANALYZE');
+  const { upserts, changes } = creating('books', 'Book', [
+    { id: id(310), title: '甲', code: 'a', fromAt: 1, toAt: 2 },
+    { id: id(311), title: '乙', code: 'b', fromAt: 3, toAt: 4 }
   ]);
-  const scans = await server.as(AMY, async tx => {
+  const scans = await own.as(AMY, async tx => {
     await tx.query(`SELECT public.rx_mutations(p_upserts => $1::jsonb, p_changes => $2::jsonb, p_skip_sync => true)`, [
       JSON.stringify(upserts),
       JSON.stringify(changes)
     ]);
-    // 这张视图只数当前事务里的
-    return (await tx.query(`SELECT seq_scan::integer AS n FROM pg_stat_xact_sys_tables WHERE relname = 'pg_attribute'`))
-      .rows;
+    // 这张视图只数当前事务里的。只看最长的两张：很短的那些，规划器本来就会挑从头扫
+    return (
+      await tx.query(`SELECT relname AS name, seq_scan::integer AS n FROM pg_stat_xact_sys_tables
+        WHERE relname IN ('pg_attribute', 'pg_depend') AND seq_scan > 0`)
+    ).rows;
   });
-  assert.deepEqual(scans, [{ n: 0 }]);
+  assert.deepEqual(scans, []);
+});
+
+// 按记录找日志的地方，日志表上还有别的索引可用。没有统计信息时规划器估不准哪个好，挑错了，每条记录都把整张日志翻一遍
+test('日志表还没有统计信息：推送、按条件拉取找一条记录以前的日志，只看它自己的', async t => {
+  const own = await createServer({
+    tables: `CREATE TABLE notes (id uuid PRIMARY KEY, title text, color text, seen integer NOT NULL DEFAULT 0);`,
+    entities: { notes: 'Note' },
+    serverOnly: `
+      -- 有新的，就把第一条的计数加一
+      CREATE FUNCTION public.count_notes() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE public.notes SET seen = seen + 1 WHERE id = '${id(1)}';
+        RETURN NULL;
+      END $$;`
+  });
+  t.after(() => own.close());
+  await own.db.exec(`
+    INSERT INTO public.notes (id, title) SELECT (lpad(n::text, 8, '0') || '-1111-4111-8111-111111111111')::uuid, '旧的' FROM generate_series(1, 3000) AS n;
+    CREATE TRIGGER count_notes AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.count_notes()`);
+  assert.deepEqual(await own.rows(`SELECT count(*)::int AS n FROM pg_stats WHERE tablename = 'rx_change'`), [{ n: 0 }]);
+  const mark = await own.mark();
+  const { upserts, changes } = creating('notes', 'Note', [{ id: id(4000), title: '新的', seen: 0 }]);
+  const edited = sourceChange({
+    entity: 'Note',
+    table: 'notes',
+    type: 'UPDATE',
+    entityId: id(2),
+    patch: { title: '改过' },
+    inversePatch: { title: '旧的' },
+    clientId: 'c1',
+    localId: 90
+  });
+  const read = await own.as(AMY, async tx => {
+    await tx.query(
+      `SELECT public.rx_mutations(p_upserts => $1::jsonb, p_updates => $2::jsonb, p_changes => $3::jsonb, p_skip_sync => true)`,
+      [
+        JSON.stringify(upserts),
+        JSON.stringify([{ table: 'notes', data: [{ id: id(2), title: '改过' }] }]),
+        JSON.stringify([...changes, edited])
+      ]
+    );
+    const pushed = await tx.query(`SELECT * FROM public.rx_pull_changes($1, 100, 'public', 'Note', 'main', $2)`, [
+      mark,
+      JSON.stringify({ combinator: 'and', rules: [{ field: 'seen', operator: '>', value: 0 }] })
+    ]);
+    assert.deepEqual(pushed.rows.map(lineOf), ['INSERT Note 1']);
+    // 这张视图只数当前事务里的
+    return (
+      await tx.query(
+        `SELECT (seq_tup_read + idx_tup_fetch)::integer AS n FROM pg_stat_xact_user_tables WHERE relname = 'rx_change'`
+      )
+    ).rows;
+  });
+  assert.ok(read[0].n < 100, `读了 ${read[0].n} 条日志`);
+});
+
+// 反复自动保存的笔记、触发器维护的计数，一条记录的日志会越积越多。每推一次都从头翻，就越推越慢
+test('整个列表往后挪一格，占着位置的都排在后面：重试的次数跟着条数涨，不按平方涨', async t => {
+  const own = await createServer({
+    tables: 'CREATE TABLE stops (id uuid PRIMARY KEY, place integer NOT NULL UNIQUE)',
+    // 每写一行就取一个号，写失败退回去也不还：最后的号就是一共试过几行
+    serverOnly: `
+      CREATE SEQUENCE public.tries;
+      CREATE FUNCTION public.count_try() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+      BEGIN PERFORM nextval('public.tries'); RETURN NEW; END $$;
+      CREATE TRIGGER count_try BEFORE UPDATE ON public.stops FOR EACH ROW EXECUTE FUNCTION public.count_try();`,
+    entities: { stops: 'Stop' }
+  });
+  t.after(() => own.close());
+  const count = 40;
+  await own.db.exec(
+    `INSERT INTO public.stops SELECT ('0000' || to_char(n, 'FM0000') || '${id(0).slice(8)}')::uuid, n FROM generate_series(1, ${count}) AS n`
+  );
+  const [amy, ben] = [await own.device(AMY), await own.device(BEN)];
+  for (const device of [amy, ben]) await device.restore();
+  const places = Array.from({ length: count }, (_, index) => index + 1);
+  // 本机也逐行查重：先都挪到负数，再从头放回去。折叠成一条之后，每一条要的位置都还被后一条占着
+  await amy.edit(
+    ...places.map(n => ['stops', 'UPDATE', id(n), { place: -n }]),
+    ...places.map(n => ['stops', 'UPDATE', id(n), { place: n + 1 }])
+  );
+  await amy.push();
+  const [{ tries }] = await own.rows('SELECT last_value::int AS tries FROM public.tries');
+  assert.ok(tries <= 4 * count, `${count} 条一共写了 ${tries} 次`);
+  await ben.pull();
+  assert.deepEqual(await ben.table('stops'), await own.table('stops'));
+  assert.deepEqual(await amy.table('stops'), await own.table('stops'));
+});
+
+test('外键成环、封面先写空再补，又有两次接力改名：能写的一遍里都写上，补封面时它已经在了', async t => {
+  const own = await createServer({
+    tables: `
+      CREATE TABLE albums (id uuid PRIMARY KEY, name text UNIQUE, "parentId" uuid REFERENCES albums ON DELETE SET NULL, "coverId" uuid);
+      CREATE TABLE photos (id uuid PRIMARY KEY, title text, "albumId" uuid REFERENCES albums ON DELETE SET NULL);
+      ALTER TABLE albums ADD FOREIGN KEY ("coverId") REFERENCES photos ON DELETE SET NULL`,
+    entities: { albums: 'Album', photos: 'Photo' }
+  });
+  t.after(() => own.close());
+  await own.db.exec(`INSERT INTO public.albums VALUES ('${id(1)}', '春', NULL, NULL), ('${id(2)}', '夏', NULL, NULL)`);
+  const [amy, ben] = [await own.device(AMY), await own.device(BEN)];
+  for (const device of [amy, ben]) await device.restore();
+  // 新的「春」等旧的改名，新的「夏」也等；旧的「春」要挪进新的「夏」里，得再等一遍
+  await amy.edit(
+    ['albums', 'UPDATE', id(2), { name: '夏（旧）' }],
+    ['albums', 'INSERT', id(3), { name: '夏' }],
+    ['albums', 'INSERT', id(4), { name: '海边', parentId: id(3) }],
+    ['photos', 'INSERT', id(5), { title: '浪', albumId: id(4) }],
+    ['albums', 'UPDATE', id(3), { coverId: id(5) }],
+    ['albums', 'UPDATE', id(1), { name: '春（旧）', parentId: id(3) }],
+    ['albums', 'INSERT', id(6), { name: '春' }]
+  );
+  await amy.push({ deferred: [{ schema: 'public', table: 'albums', column: 'coverId' }] });
+  for (const device of [amy, ben]) {
+    await device.pull();
+    for (const table of ['albums', 'photos']) assert.deepEqual(await device.table(table), await own.table(table));
+  }
+  assert.equal((await own.table('albums'))[3].coverId, id(5));
+});
+
+test('一条记录的日志有几千条：再推它、数据库顺带改它、按条件拉它，都只看最近的；日志表有没有统计信息都一样', async t => {
+  const own = await createServer({
+    tables: `CREATE TABLE notes (id uuid PRIMARY KEY, title text, seen integer NOT NULL DEFAULT 0);`,
+    entities: { notes: 'Note' },
+    serverOnly: `
+      -- 标题最多留三个字
+      CREATE FUNCTION public.cut_note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.title := left(NEW.title, 3); RETURN NEW; END $$;
+      CREATE TRIGGER cut_note BEFORE INSERT OR UPDATE ON public.notes FOR EACH ROW EXECUTE FUNCTION public.cut_note();
+      -- 有新的，就把第一条的计数加一
+      CREATE FUNCTION public.count_notes() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE public.notes SET seen = seen + 1 WHERE id = '${id(1)}';
+        RETURN NULL;
+      END $$;
+      CREATE TRIGGER count_notes AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.count_notes();`
+  });
+  t.after(() => own.close());
+  const amy = await own.device(AMY);
+  for (const n of [1, 2]) {
+    await amy.edit(['notes', 'INSERT', id(n), { title: 'A', seen: 0 }]);
+    await amy.push();
+  }
+  await amy.pull();
+  await amy.edit(['notes', 'UPDATE', id(2), { title: 'Banana' }]);
+  await amy.push();
+  // 照这几条修改抄出三千份更早的
+  await own.db.exec(`
+    WITH edited AS (DELETE FROM public.rx_change WHERE type = 'UPDATE' RETURNING *)
+    INSERT INTO public.rx_change (
+      namespace, entity, "entityId", type, patch, "inversePatch", "branchId", "beforeData", "afterData", "snapshotComplete",
+      "clientId", "localId", "transactionId", "createdAt"
+    )
+    SELECT namespace, entity, "entityId", type, patch, "inversePatch", "branchId", "beforeData", "afterData", "snapshotComplete",
+           "clientId", "localId" + 10 * copy, "transactionId", "createdAt" - (3000 - copy) * interval '1 minute'
+    FROM edited, generate_series(1, 3000) AS copy ORDER BY copy, id;
+  `);
+
+  const mark = await own.mark();
+  const pushed = creating('notes', 'Note', [{ id: id(3), title: 'C', seen: 0 }], { clientId: 'c1' });
+  const edited = sourceChange({
+    ...{ entity: 'Note', table: 'notes', type: 'UPDATE', entityId: id(2), clientId: 'c1', localId: 90 },
+    ...{ patch: { title: 'D' }, inversePatch: { title: 'Ban' } }
+  });
+  const readAfterwards = async tx => {
+    await tx.query(
+      `SELECT public.rx_mutations(p_upserts => $1::jsonb, p_updates => $2::jsonb, p_changes => $3::jsonb, p_skip_sync => true)`,
+      [
+        JSON.stringify(pushed.upserts),
+        JSON.stringify([{ table: 'notes', data: [{ id: id(2), title: 'D' }] }]),
+        JSON.stringify([...pushed.changes, edited])
+      ]
+    );
+    const [{ seen }] = (await tx.query(`SELECT seen FROM public.notes WHERE id = $1`, [id(1)])).rows;
+    const pulled = await tx.query(`SELECT * FROM public.rx_pull_changes($1, 100, 'public', 'Note', 'main', $2)`, [
+      mark,
+      JSON.stringify({ combinator: 'and', rules: [{ field: 'seen', operator: '=', value: seen }] })
+    ]);
+    assert.deepEqual(pulled.rows.map(lineOf), ['INSERT Note 1']);
+    // 这张视图只数当前事务里的
+    const sql = `SELECT (seq_tup_read + idx_tup_fetch)::integer AS n FROM pg_stat_xact_user_tables WHERE relname = 'rx_change'`;
+    return (await tx.query(sql)).rows[0].n;
+  };
+  const read = [];
+  // 头一遍退回去，有了统计信息再推一遍
+  const undone = own.as(AMY, async tx => {
+    read.push(await readAfterwards(tx));
+    throw new Error('退回');
+  });
+  await assert.rejects(undone, { message: '退回' });
+  await own.db.exec('ANALYZE public.rx_change');
+  read.push(await own.as(AMY, readAfterwards));
+  assert.ok(Math.max(...read) < 500, `没有、有统计信息时各读了 ${read.join('、')} 条日志`);
+  // 上一次推送给它补过标题，它可能还没拉到：这次改的标题也补一遍
+  assert.deepEqual(
+    (await own.logs(mark)).filter(log => log.entityId === id(2)).map(log => [log.localId, log.patch]),
+    [
+      [90, { title: 'D' }],
+      [null, { title: 'D' }]
+    ]
+  );
 });
 
 test('02 与 04 要配套：只换了其中一份时，推送写业务表、写日志都停下来点名，什么都不留；配套的服务端报得出来', async () => {

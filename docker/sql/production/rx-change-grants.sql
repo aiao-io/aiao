@@ -154,6 +154,7 @@ BEGIN
     'public.rx_finish_push(jsonb, jsonb, jsonb, jsonb, boolean)',
     'public.rx_synced_entity(oid)',
     'public.rx_known_row(jsonb, jsonb, text, text, text)',
+    'public.rx_is_follow_up_change(integer)',
     'public.rx_batch_upsert(text, text, jsonb)',
     'public.rx_execute_batch_update(text, text, jsonb, boolean)',
     'public.rx_batch_update_rows(text, text, jsonb)',
@@ -202,10 +203,13 @@ REVOKE ALL ON FUNCTION public.rx_record_change_history(
 REVOKE ALL ON FUNCTION public.rx_caller_can_edit(text, text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_caller_can_edit_default(text, text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_jsonb_pick(jsonb, text[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_kept_change_logs() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_merge_pending_changes() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_walk_needs(integer, integer[], integer[], boolean[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_order_by_needs(integer, integer[], integer[], integer[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_index_columns(oid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_unique_values(oid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_excluded_rows() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_order_pending_changes() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_compare_pushed_rows(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_write_changes(jsonb) FROM PUBLIC, anon, authenticated;
@@ -258,12 +262,19 @@ BEGIN
 END $$;
 
 -- 5. 从旧版升级的库要把升级之前的日志照业务表重做一次（US-250），新设备首次同步才跟数据库一致。
--- rx_change_before_rebuild 在就是重做过（新库由 01 建好空的）；补齐脚本留着 rx.completed_tables，是它改了表、后面却没跟着重做。
+-- rx_change_before_rebuild 在就是重做过（新库由 01 建好空的）；补齐脚本留着 rx.completed_tables，是它改了表、后面却没跟着重做；
+-- 有分区的表还有没写分区的日志，是升级途中才声明的分区，那些日志要等重做时移走。
 -- 没重做也照常推拉，只提醒。要重跑整条命令：单独补跑重做那一份，不知道补齐脚本改过什么
 DO $$
 BEGIN
   IF pg_catalog.to_regclass('public.rx_change_before_rebuild') IS NULL
-    OR COALESCE(NULLIF(pg_catalog.current_setting('rx.completed_tables', true), ''), '[]') <> '[]' THEN
+    OR COALESCE(NULLIF(pg_catalog.current_setting('rx.completed_tables', true), ''), '[]') <> '[]'
+    OR EXISTS (
+      SELECT FROM public.rx_sync_entity AS listed
+      JOIN pg_catalog.pg_attribute AS held ON held.attrelid = pg_catalog.to_regclass(pg_catalog.format('%I.%I', listed.namespace, listed."tableName"))
+        AND held.attname IN ('rx_bucket', 'rxdb_bucket') AND NOT held.attisdropped
+      JOIN public.rx_change AS log ON log.namespace = listed.namespace AND log.entity = listed.entity AND log.bucket IS NULL
+    ) THEN
     RAISE WARNING 'rx: the change log written before this upgrade has not been rebuilt yet'
       USING HINT = 'run the whole upgrade again, with every script in one transaction: the script of entityTablesSql() before production/rx-change-log-rebuild.sql';
   END IF;

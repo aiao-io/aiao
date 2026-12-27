@@ -219,7 +219,9 @@ const summarize = (tables: ReadonlyMap<EntityName, readonly Row[]>): Outline =>
     )
     .sort();
 
-export const openPushOrderServer = (): Promise<ReferenceServer> => ReferenceServer.open(TABLES, CONSTRAINTS);
+/** @param extra - 建完表之后再执行的语句，例如触发器 */
+export const openPushOrderServer = (extra = ''): Promise<ReferenceServer> =>
+  ReferenceServer.open(TABLES, CONSTRAINTS + extra);
 
 export const serverRows = async (server: ReferenceServer): Promise<Outline> => {
   const tables = new Map<EntityName, readonly Row[]>();

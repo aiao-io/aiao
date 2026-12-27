@@ -787,7 +787,7 @@ $$;
  *
  * rx_mutations 在 p_receipts = true、整组子事务因可归类错误回滚后调用。每个实体单独
  * 一个子事务调 rx_mutations_apply_group：42501 → denied、RX001 → gone、
- * 23503 → dependency（并解析 dependsOn）；23505 不是拒绝，记成 waiting 交给 rx_mutations_apply_groups 往后放；
+ * 23503 → dependency（并解析 dependsOn）；23505 与 23P01 不是拒绝，记成 waiting 交给 rx_mutations_apply_groups 往后放；
  * 其他错误原样上抛，让整轮失败。
  * 单独成函数是为了让 rx_mutations 的嵌套保持在 3 层以内。
  *
@@ -799,7 +799,7 @@ $$;
  * @returns {upserted, updated, deleted, entities}；entities 以 rx_mutations 内部的实体键
  *          jsonb_build_array(schema, table, entityId)::text 为键，值为
  *          {status: 'applied'}、{status: 'rejected', code, reason, message, dependsOn?} 或
- *          {status: 'waiting', code: '23505', message}；没写进去的另带 detail 与 constraint，不进回执
+ *          {status: 'waiting', code: '23505' | '23P01', message}；没写进去的另带 detail 与 constraint，不进回执
  */
 CREATE OR REPLACE FUNCTION public.rx_mutations_replay_group(
   p_op text,
@@ -855,9 +855,9 @@ BEGIN
           'status', 'rejected', 'code', '23503', 'reason', 'dependency', 'message', v_message,
           'dependsOn', public.rx_mutations_depends_on(p_schema, p_table, v_constraint, v_item)
         );
-      WHEN unique_violation THEN
+      WHEN unique_violation OR exclusion_violation THEN
         GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT, v_constraint = CONSTRAINT_NAME, v_detail = PG_EXCEPTION_DETAIL;
-        v_outcome := pg_catalog.jsonb_build_object('status', 'waiting', 'code', '23505', 'message', v_message);
+        v_outcome := pg_catalog.jsonb_build_object('status', 'waiting', 'code', SQLSTATE, 'message', v_message);
     END;
     IF v_outcome->>'status' != 'applied' THEN
       v_outcome := v_outcome || pg_catalog.jsonb_build_object('detail', v_detail, 'constraint', v_constraint);
@@ -1553,7 +1553,8 @@ $$;
  * 只有唯一冲突（以及有实体在等时的其他错误）才重放，否则第一个错误原样上抛。INSERT / UPDATE 组里属于 p_deferred 的列先拿掉，
  * 记进返回值的 deferred。
  *
- * 唯一值换手（改名后或删掉后用旧名新建、接力改名）：占用旧值的写入先于让出旧值的执行，唯一索引逐行检查，会报 23505。
+ * 唯一值换手（改名后或删掉后用旧名新建、接力改名）：占用旧值的写入先于让出旧值的执行，唯一索引逐行检查，会报 23505；
+ * 排他约束也一样（挪开一个会议，再占它的时段），报 23P01，下面说的唯一冲突都包括它。
  * 撞上的实体保持 pending、原因记在 waiting 里，由 rx_mutations 等别的写完再跑一遍；引用着它们而报 23503 的一起等，
  * waiting 记它等的那次唯一冲突（chained = true）。等待期间自己那一行被同批的删除级联带走的，再写就丢行，
  * 按它等的唯一冲突整批失败。
@@ -1659,9 +1660,9 @@ BEGIN
         v_phase_group.op, v_phase_group.schema_name, v_phase_group.table_name, v_filtered_items, p_skip_sync
       );
     EXCEPTION
-      WHEN insufficient_privilege OR SQLSTATE 'RX001' OR foreign_key_violation OR unique_violation THEN
+      WHEN insufficient_privilege OR SQLSTATE 'RX001' OR foreign_key_violation OR unique_violation OR exclusion_violation THEN
         -- p_receipts = false：除了唯一值换手，第一个错误原样上抛（全有或全无，等于阶段 A）
-        IF NOT p_receipts AND v_blocked IS NULL AND SQLSTATE != '23505' THEN
+        IF NOT p_receipts AND v_blocked IS NULL AND SQLSTATE NOT IN ('23505', '23P01') THEN
           RAISE;
         END IF;
         v_group_result := NULL;
@@ -1683,7 +1684,7 @@ BEGIN
     LOOP
       v_entity := v_entities->v_keys[v_index];
       v_outcome := COALESCE(v_group_result->'entities'->v_keys[v_index], '{"status": "applied"}'::jsonb);
-      IF v_outcome->>'code' = '23505' THEN
+      IF v_outcome->>'code' IN ('23505', '23P01') THEN
         v_blocked := COALESCE(v_blocked, v_outcome);
         v_waiting := v_outcome;
       ELSIF v_outcome->>'code' = '23503' AND v_blocked IS NOT NULL THEN
@@ -1790,9 +1791,10 @@ $$;
  *    p_receipts = true 时组失败且错误可归类（42501/RX001/23503）→
  *    回滚该组、组内逐实体各自子事务重放，每个实体各自 applied / rejected；
  *    p_receipts = false 时第一个错误原样上抛（全有或全无，等于阶段 A）；
- *    撞上唯一约束（23505）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、接力改名都写得进去；
+ *    撞上唯一约束（23505）、排他约束（23P01）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、
+ *    接力改名、挪开一个会议再占它的时段，都写得进去；
  *    旧名让出来之后才看出父行不存在的，照常只拒那一条。
- *    排不开的（互换、真有重复）整批报 23505，不归成逐实体的拒绝：客户端收到被拒会把本地那几行改回远端的样子、不再推送，
+ *    排不开的（互换、真有重复）整批照原来的错误码报错，不归成逐实体的拒绝：客户端收到被拒会把本地那几行改回远端的样子、不再推送，
  *    用户的修改就没了；整批失败时修改还在本地等着推送
  * 4. 写日志（rx_finish_push，SECURITY DEFINER，US-250）：业务写期间同步触发器把每一步行变化收着，这里合成每条记录的净变化、
  *    排好先后，一次写进 rx_change 与变更历史（rx_change_history，US-229），并给每条源变更记一条回执。
@@ -1859,6 +1861,8 @@ DECLARE
   v_pending int;
   v_waiting int;
   v_blocked jsonb;
+  -- 这一遍倒着改时，是修改的次序倒过来的组；照载荷顺序写时为 NULL
+  v_backward jsonb;
   v_upserted jsonb := '[]'::jsonb;
   v_updated int := 0;
   v_deleted int := 0;
@@ -1943,7 +1947,7 @@ BEGIN
   FROM pg_catalog.jsonb_each(v_entities) WHERE value->>'status' = 'pending';
   LOOP
     v_entities := v_round_entities;
-    -- 排除的实体已经有了结果，不再等：留着 waiting 会被当成没有进展，整批报 23505
+    -- 排除的实体已经有了结果，不再等：留着 waiting 会被当成没有进展，整批报错
     FOR v_rec IN SELECT key, value FROM pg_catalog.jsonb_each(v_excluded)
     LOOP
       v_entities := pg_catalog.jsonb_set(
@@ -1953,7 +1957,7 @@ BEGIN
     v_retry_outcome := NULL;
     IF v_deferred = '{}'::jsonb THEN
       v_round := public.rx_mutations_apply_groups(
-        v_groups, v_entities, ARRAY['INSERT', 'UPDATE', 'DELETE'], p_skip_sync, p_receipts, '{}'::jsonb
+        COALESCE(v_backward, v_groups), v_entities, ARRAY['INSERT', 'UPDATE', 'DELETE'], p_skip_sync, p_receipts, '{}'::jsonb
       );
     ELSE
       BEGIN
@@ -2017,6 +2021,17 @@ BEGIN
       END IF;
     END IF;
     v_pending := v_waiting;
+    -- 下一遍倒着改，再下一遍又正着改：整个列表往后挪一格，每一条要的位置都还被后一条占着，正着改一遍只改得成最后那条。
+    -- 两种情况不倒：有延迟列，要补写的列指着谁，得等谁在同一遍里写上；只剩跟着等的，要先父后子
+    SELECT pg_catalog.jsonb_agg(CASE WHEN grp.val->>'op' = 'UPDATE' THEN grp.val || pg_catalog.jsonb_build_object('items', (
+      SELECT pg_catalog.jsonb_agg(item ORDER BY place DESC)
+      FROM pg_catalog.jsonb_array_elements(grp.val->'items') WITH ORDINALITY AS part(item, place)
+    )) ELSE grp.val END ORDER BY grp.ord)
+    INTO v_backward
+    FROM pg_catalog.jsonb_array_elements(v_groups) WITH ORDINALITY AS grp(val, ord)
+    WHERE v_deferred = '{}'::jsonb AND v_backward IS NULL AND EXISTS (
+      SELECT 1 FROM pg_catalog.jsonb_each(v_round_entities) WHERE value ? 'waiting' AND NOT (value->'waiting' ? 'chained')
+    );
   END LOOP;
   v_entities := v_round_entities;
 

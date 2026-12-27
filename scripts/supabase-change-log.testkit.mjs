@@ -1,3 +1,4 @@
+import { citext } from '@electric-sql/pglite/contrib/citext';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +66,25 @@ export const REFERENCE_SQL = [
 /** 一条日志的简写：`UPDATE File 1`，编号只留开头的数字 */
 export const lineOf = ({ type, entity, entityId }) => `${type} ${entity} ${shortId(entityId)}`;
 const shortId = entityId => (/^\d{8}-/.test(entityId) ? String(Number(entityId.slice(0, 8))) : entityId);
+
+/** 写法不同、数据库也当成一样的列：`values` 的头尾两个就是。先跑 `setup`，再建用到 `type` 的表 */
+export const alike = [
+  {
+    name: 'citext 列',
+    setup: 'CREATE EXTENSION IF NOT EXISTS citext SCHEMA public;',
+    type: 'public.citext',
+    extensions: { citext },
+    values: ['About', 'Home', 'Team', 'about']
+  },
+  {
+    name: '不分大小写的排序规则',
+    setup: `CREATE COLLATION IF NOT EXISTS public.caseless (provider = icu, locale = 'und-u-ks-level2', deterministic = false);`,
+    type: 'text COLLATE public.caseless',
+    skip: !postgresUrl && 'PGlite 没带 ICU，在真 PostgreSQL 上跑',
+    values: ['About', 'Home', 'Team', 'about']
+  },
+  { name: 'numeric 列', setup: '', type: 'numeric', values: ['1.5', '2', '3', '1.50'] }
+];
 
 /**
  * 装好参考 SQL，建好业务表并登记同步
@@ -189,6 +209,8 @@ export class Device {
   #localId = 0;
   #cursor = 0;
   #unsent = [];
+  /** 推上去的源变更，服务端答复的日志号：本地序号 → 日志号 */
+  #sent = new Map();
   #deleting = [];
   #columns;
 
@@ -263,11 +285,25 @@ export class Device {
   push = async ({ lost = false, ...options } = {}) => {
     const changes = this.#unsent;
     const result = await this.server.call(this.user, { ...payloadOf(changes), changes, ...options });
-    if (!lost) this.#unsent = [];
+    if (lost) return result;
+    this.#unsent = [];
+    this.acknowledge(result);
     return result;
   };
 
-  /** 拉取：一条日志一个事务，跳过带自己编号的。有分区的表日志里没有内容，客户端按区另拉，这里不拉 */
+  /** 记下服务端的答复：推上去的每一条，日志号是多少 */
+  acknowledge = ({ change_id_mapping: mapping }) => {
+    for (const { localId, remoteId } of mapping) this.#sent.set(localId, remoteId);
+  };
+
+  /** 关掉再开：数据、没推的操作、答复过的日志号都还在，客户端编号换新的。以前补的那些不带本地序号，不再认得是自己的 */
+  reopen = () => {
+    this.clientId = crypto.randomUUID();
+  };
+
+  /**
+   * 拉取：一条日志一个事务，跳过自己的：带着现在这个编号的，和答复里说过的。有分区的表日志里没有内容，客户端按区另拉，这里不拉
+   */
   pull = () =>
     this.#receive(
       `SELECT * FROM public.rx_change WHERE id > $1 AND "branchId" = 'main' AND bucket IS NULL ORDER BY id`
@@ -313,7 +349,8 @@ export class Device {
     const page = await this.server.as(this.user, async tx => (await tx.query(sql, [this.#cursor, ...params])).rows);
     for (const change of page) {
       const table = Object.entries(this.server.entities).find(([, entity]) => entity === change.entity)?.[0];
-      if (change.clientId !== this.clientId) await this.apply({ ...change, table });
+      const own = change.clientId === this.clientId || (change.localId && this.#sent.get(change.localId) === change.id);
+      if (!own) await this.apply({ ...change, table });
       this.#cursor = change.id;
     }
     return page;

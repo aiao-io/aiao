@@ -448,10 +448,55 @@ BEGIN
 END;
 $$;
 
--- 收集表里每一行改之前（removed）与改之后各占着哪些唯一值，写成文本。照索引自己的定义算：建在表达式上的
--- （实体上写 normalized 的，空的上级也算一级、不分大小写）、带条件的都认得；有一列是空的、不合条件的不占。
--- 算出来只用来排先后，不能反过来让推送报错。所以只读索引用到的列，下面几种索引不看：
--- 用到的列转成 JSON 就转不回来的（hstore）；表达式里读整行的；用到自己写的函数的，它不一定能在这里跑；没建成、数据库也不查的
+-- 索引用到哪几列，definition 写成 jsonb_to_record 要的样子：从收集到的 JSON 里照索引的定义算，只读这几列。
+-- 算出来只用来排先后，不能反过来让推送报错。有两种索引算不了，definition 是空的：用到的列转成 JSON 就转不回来的（hstore）；
+-- 用到自己写的函数的，它不一定能在这里跑。表达式里读整行的，用到哪几列也说不准，两样都是空的。
+-- 每次推送按索引各问几遍，所以用 plpgsql：执行计划留着下次用，写成 sql 的每一遍都要重新规划
+CREATE OR REPLACE FUNCTION public.rx_index_columns(p_index oid, OUT names text[], OUT definition text)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET enable_nestloop = on -- 排先后时关着（见 rx_order_pending_changes）；关着的话，每看一个索引都要把系统目录从头扫到尾
+AS $$
+BEGIN
+    SELECT pg_catalog.array_agg(col.attname::text),
+           CASE WHEN NOT pg_catalog.bool_or(EXISTS (
+               SELECT 1 FROM pg_catalog.pg_cast WHERE castsource = col.atttypid AND casttarget = 'json'::regtype
+           )) AND NOT EXISTS (
+               -- 自带的函数与运算符不登记依赖，登记了的就是自己写的
+               SELECT 1 FROM pg_catalog.pg_depend
+               WHERE classid = 'pg_class'::regclass AND objid = p_index AND refclassid IN ('pg_proc'::regclass, 'pg_operator'::regclass)
+           ) THEN pg_catalog.string_agg(
+               pg_catalog.format('%I %s%s', col.attname, pg_catalog.format_type(col.atttypid, col.atttypmod), sorted.clause), ', '
+           ) END
+    INTO names, definition
+    FROM pg_catalog.pg_index AS idx
+    JOIN pg_catalog.pg_class AS rel ON rel.oid = idx.indrelid
+    JOIN pg_catalog.pg_attribute AS col ON col.attrelid = idx.indrelid AND col.attnum > 0
+    LEFT JOIN LATERAL (
+        -- 不分大小写的排序规则，表达式与条件里比较时也要照它
+        SELECT pg_catalog.format(' COLLATE %I.%I', space.nspname, rule.collname) AS clause
+        FROM pg_catalog.pg_collation AS rule
+        JOIN pg_catalog.pg_namespace AS space ON space.oid = rule.collnamespace
+        WHERE rule.oid = col.attcollation AND NOT rule.collisdeterministic
+    ) AS sorted ON true
+    WHERE idx.indexrelid = p_index AND (
+        col.attnum = ANY (idx.indkey::smallint[])
+        -- 表达式与条件里用到的列
+        OR col.attnum = ANY (ARRAY(
+            SELECT refobjsubid FROM pg_catalog.pg_depend
+            WHERE classid = 'pg_class'::regclass AND objid = p_index AND refclassid = 'pg_class'::regclass
+        ))
+    )
+      -- 读整行的，定义里写作「表名.*」
+      AND pg_catalog.strpos(pg_catalog.pg_get_indexdef(idx.indexrelid), pg_catalog.format('%I.*', rel.relname)) = 0;
+END;
+$$;
+
+-- 收集表里每一行改之前（removed）与改之后各占着哪些唯一值，写成文本，文本一样就是同一个。照索引自己的定义算（见 rx_index_columns）：
+-- 建在表达式上的（实体上写 normalized 的，空的上级也算一级、不分大小写）、带条件的都认得；不合条件的不占，有一列是空的也不占，
+-- 索引写明空值也算重复的除外。没建成、数据库也不查的不看
 --
 -- @param p_index 只问这一个索引；不给就问全部
 CREATE OR REPLACE FUNCTION public.rx_unique_values(p_index oid DEFAULT NULL)
@@ -460,6 +505,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
+SET enable_nestloop = on -- 同上
 AS $$
 DECLARE
     v_query text;
@@ -473,44 +519,32 @@ BEGIN
                 SELECT CASE WHEN %4$s THEN pg_catalog.jsonb_build_array(%2$s) END AS key
                 FROM pg_catalog.jsonb_to_record(side.data) AS source(%3$s)
             ) AS held
-            WHERE side."tableId" = %5$s AND NOT held.key @> '[null]'
+            WHERE side."tableId" = %5$s AND held.key IS NOT NULL AND (%6$L OR NOT held.key @> '[null]')
         $query$,
-        idx.indexrelid, parts.list, used.list, COALESCE(pg_catalog.pg_get_expr(idx.indpred, idx.indrelid), 'true'), idx.indrelid
+        idx.indexrelid, parts.list, used.definition, COALESCE(pg_catalog.pg_get_expr(idx.indpred, idx.indrelid), 'true'), idx.indrelid,
+        COALESCE((pg_catalog.to_jsonb(idx.*)->>'indnullsnotdistinct')::boolean, false) -- PostgreSQL 15 起才有这一列
     ), ' UNION ALL ')
     INTO v_query
     FROM pg_catalog.pg_index AS idx
-    JOIN pg_catalog.pg_class AS rel ON rel.oid = idx.indrelid
     CROSS JOIN LATERAL (
-        SELECT pg_catalog.string_agg(pg_catalog.pg_get_indexdef(idx.indexrelid, place, false), ', ' ORDER BY place) AS list
-        FROM pg_catalog.generate_series(1, idx.indnkeyatts) AS place
+        -- 写法不同、数据库也当成一样的，换成同一个写法：numeric 去掉末尾的零，citext 都写成小写；
+        -- 不分大小写的排序规则取它自己的散列值，当成一样的，散列值也一样
+        SELECT pg_catalog.string_agg(pg_catalog.format(
+                   CASE WHEN kind.typname = 'numeric' THEN 'pg_catalog.trim_scale(%s)'
+                        WHEN kind.typname = 'citext' THEN 'pg_catalog.lower((%s)::text)'
+                        WHEN rule.oid IS NOT NULL THEN 'pg_catalog.hashtextextended((%s)::text COLLATE %I.%I, 0)'
+                        ELSE '%s' END,
+                   pg_catalog.pg_get_indexdef(idx.indexrelid, place::integer, false), space.nspname, rule.collname
+               ), ', ' ORDER BY place) AS list
+        FROM ROWS FROM (pg_catalog.unnest(idx.indclass::oid[]), pg_catalog.unnest(idx.indcollation::oid[])) WITH ORDINALITY AS part(class, rule, place)
+        JOIN pg_catalog.pg_opclass AS class ON class.oid = part.class
+        JOIN pg_catalog.pg_type AS kind ON kind.oid = class.opcintype
+        LEFT JOIN pg_catalog.pg_collation AS rule ON rule.oid = part.rule AND NOT rule.collisdeterministic
+        LEFT JOIN pg_catalog.pg_namespace AS space ON space.oid = rule.collnamespace
     ) AS parts
-    CROSS JOIN LATERAL (
-        SELECT pg_catalog.string_agg(
-                   pg_catalog.format('%I %s', col.attname, pg_catalog.format_type(col.atttypid, col.atttypmod)), ', '
-               ) AS list,
-               pg_catalog.bool_or(EXISTS (
-                   SELECT 1 FROM pg_catalog.pg_cast WHERE castsource = col.atttypid AND casttarget = 'json'::regtype
-               )) AS opaque
-        FROM pg_catalog.pg_attribute AS col
-        WHERE col.attrelid = idx.indrelid AND col.attnum > 0 AND (
-            col.attnum = ANY (idx.indkey::smallint[])
-            -- 表达式与条件里用到的列
-            OR EXISTS (
-                SELECT 1 FROM pg_catalog.pg_depend
-                WHERE classid = 'pg_class'::regclass AND objid = idx.indexrelid
-                  AND refclassid = 'pg_class'::regclass AND refobjid = idx.indrelid AND refobjsubid = col.attnum
-            )
-        )
-    ) AS used
-    WHERE idx.indisunique AND idx.indisready AND NOT idx.indisprimary AND NOT used.opaque AND idx.indexrelid = COALESCE(p_index, idx.indexrelid)
-      -- 读整行的，定义里写作「表名.*」
-      AND pg_catalog.strpos(pg_catalog.pg_get_indexdef(idx.indexrelid), pg_catalog.format('%I.*', rel.relname)) = 0
-      -- 自带的函数与运算符不登记依赖，登记了的就是自己写的
-      AND NOT EXISTS (
-          SELECT 1 FROM pg_catalog.pg_depend
-          WHERE classid = 'pg_class'::regclass AND objid = idx.indexrelid
-            AND refclassid IN ('pg_proc'::regclass, 'pg_operator'::regclass)
-      )
+    CROSS JOIN LATERAL public.rx_index_columns(idx.indexrelid) AS used
+    WHERE idx.indisunique AND idx.indisready AND NOT idx.indisprimary AND used.definition IS NOT NULL
+      AND idx.indexrelid = COALESCE(p_index, idx.indexrelid)
       AND idx.indrelid = ANY (ARRAY(SELECT "tableId" FROM public.rx_change_pending WHERE "txId" = pg_catalog.pg_current_xact_id()));
     IF v_query IS NULL THEN
         RETURN;
@@ -526,18 +560,84 @@ BEGIN
 END;
 $$;
 
--- 设备一页一页地拉，一页一个本地事务，可能停在任何一条日志之后；停下时外键与唯一值都要成立。平时就按推送的设备自己改的
--- 先后：它上面可能有数据库没建的约束，照这个次序都存得下。数据库顺带改的行，跟在它之前写的那些后面。违反下面任何一条才重排：
--- - 指向新增行的，排在那行新增之后；删掉一行，排在原来指向它的行都改掉或删掉之后；
--- - 占用一个唯一值的，排在让出它的之后（改名后用旧名新建、接力改名）。
+-- 排他约束（EXCLUDE，实体上的 exclusions，例如时段不能重叠）下谁接过了谁的：taken 改完占着的，跟 given 改之前占着的冲突。
+-- 照约束自己的表达式、条件与运算符比；算不了的不看，同上。只比改到了那几列的行：最后占着的数据库已经查过，没改到的跟谁都不冲突
+CREATE OR REPLACE FUNCTION public.rx_excluded_rows()
+RETURNS TABLE (taken bigint, given bigint)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_query text;
+BEGIN
+    SELECT pg_catalog.string_agg(pg_catalog.format(
+        $query$
+            SELECT taken.seq, given.seq
+            FROM (SELECT side.seq, held.* FROM side CROSS JOIN LATERAL (%1$s) AS held WHERE %2$s AND NOT side.removed) AS taken
+            JOIN (SELECT side.seq, held.* FROM side CROSS JOIN LATERAL (%1$s) AS held WHERE %2$s AND side.removed) AS given
+              ON taken.seq <> given.seq AND %3$s
+        $query$,
+        pg_catalog.format('SELECT %s FROM pg_catalog.jsonb_to_record(side.data) AS source(%s)', parts.list, used.definition),
+        pg_catalog.format(
+            'side."tableId" = %s AND EXISTS (SELECT 1 FROM pg_catalog.unnest(%L::text[]) AS name WHERE side.data->name IS DISTINCT FROM side.other->name)',
+            con.conrelid, used.names
+        ),
+        parts.clash
+    ), ' UNION ALL ')
+    INTO v_query
+    FROM pg_catalog.pg_constraint AS con
+    JOIN pg_catalog.pg_index AS idx ON idx.indexrelid = con.conindid
+    CROSS JOIN LATERAL public.rx_index_columns(idx.indexrelid) AS used
+    CROSS JOIN LATERAL (
+        -- 不合条件的不占：几部分都算成空的，跟谁都不冲突
+        SELECT pg_catalog.string_agg(pg_catalog.format(
+                   'CASE WHEN %s THEN %s END AS part_%s', COALESCE(pg_catalog.pg_get_expr(idx.indpred, idx.indrelid), 'true'),
+                   pg_catalog.pg_get_indexdef(idx.indexrelid, place::integer, false), place
+               ), ', ') AS list,
+               pg_catalog.string_agg(pg_catalog.format(
+                   'taken.part_%1$s OPERATOR(%2$I.%3$s) given.part_%1$s', place, space.nspname, op.oprname
+               ), ' AND ') AS clash
+        FROM pg_catalog.unnest(con.conexclop) WITH ORDINALITY AS part(operator, place)
+        JOIN pg_catalog.pg_operator AS op ON op.oid = part.operator
+        JOIN pg_catalog.pg_namespace AS space ON space.oid = op.oprnamespace
+    ) AS parts
+    WHERE con.contype = 'x' AND used.definition IS NOT NULL
+      AND con.conrelid = ANY (ARRAY(SELECT "tableId" FROM public.rx_change_pending WHERE "txId" = pg_catalog.pg_current_xact_id()));
+    IF v_query IS NULL THEN
+        RETURN;
+    END IF;
+    RETURN QUERY EXECUTE $query$
+        WITH side AS MATERIALIZED (
+            SELECT pending.seq, pending."tableId", part.*
+            FROM public.rx_change_pending AS pending
+            CROSS JOIN LATERAL (
+                VALUES (false, pending."afterData", pending."beforeData"), (true, pending."beforeData", pending."afterData")
+            ) AS part(removed, data, other)
+            WHERE pending."txId" = pg_catalog.pg_current_xact_id() AND part.data IS NOT NULL
+        )
+    $query$ || v_query;
+END;
+$$;
+
+-- 设备一页一页地拉，一页一个本地事务，可能停在任何一条日志之后；停下时外键、唯一值与排他约束都要成立。平时就按推送的设备
+-- 自己改的先后：设备上可能有数据库没建的约束，照这个次序最可能存得下。数据库顺带改的行，跟在它之前写的那些后面。
+-- 违反下面任何一条才重排：
+-- - 指向新增行的，排在那行新增之后；删掉一行，排在原来指向它的行都改掉或删掉之后。被引用的不是编号、那一列又改了的，
+--   新的值当作新增、旧的值当作删掉；
+-- - 占用一个唯一值的，排在让出它的之后（改名后用旧名新建、接力改名）；排他约束也一样（挪开一个会议，再占它的时段）。
 -- 引用从两处认：数据库的外键；以及没有外键的列，值正好是本次新增或删掉的某一行的编号（关系只在客户端声明的）。
 -- 后一种只看跟本次动到的某张表的编号同类型的列；整数的值到处都是（数量、次序），只看名字以 id 结尾的。
 -- 凑不齐的时候（互相引用；子记录接过了父记录让出的唯一值），级别低的先让步：
 --   5 外键，引用的列空不出来；4 唯一值；3 外键，引用的列能为空；2 外键，数据库删掉被引用的行时会把它置空：设备上一定也能为空；
---   1 值跟编号相同，只是线索；文本、整数的值可能碰巧相同，编号是 uuid 的才当真去空它。
--- 前三级让了步的，引用先空着（必填、引用同一张表的先指向自己）：指向新增行的，先写成空的，等那行写完再补一条写上真的（later）；
--- 原来指向删掉的行的，删之前先补一条把它改成空。补的只进日志、不进历史。分区表不补：按区拉取给的是业务表里眼下的行。
--- 避不开的一种：唯一索引把空的引用也算进去（normalized、只管顶层的），引用空着的时候可能跟另一条顶层记录同名
+--   1 只是线索：值跟编号相同（文本、整数的可能碰巧，编号是 uuid 的才当真去空它）；唯一值只差大小写（设备上可能算重复）。
+-- 前三级让了步的，引用先换成别的（stand-in）：指向新增行的，它自己那条里先写成改之前的（later）；原来指向删掉的行的，
+-- 删之前先补一条改成最后的（emptied）。那一头这时候也指不到的，空着；必填、引用同一张表的指向自己。归唯一约束管的也空着，
+-- 空的不算重复；空的也算的、不许空的，才写那一头的。设备删掉被引用的行时自己会置空的（ON DELETE SET NULL），归约束管的不补。
+-- 写的不是真的，最后再补一条真的。补的只进日志、不进历史。分区表不补：按区拉取给的是业务表里眼下的行。
+-- 避不开的几种，设备刚好停在补的那条之后就存不下：引用换成别的、空着的时候，跟那里的另一条同名；检查约束不许空，又没有别的
+-- 可指；几条互换唯一值（数据库的约束可推迟，才写得进来）；只在实体上声明、数据库里没有建的唯一约束与排他约束
 CREATE OR REPLACE FUNCTION public.rx_order_pending_changes()
 RETURNS void
 LANGUAGE plpgsql
@@ -551,7 +651,7 @@ DECLARE
     v_needs integer[];
     v_level integer[];
     v_removed boolean[];
-    v_blank jsonb[];
+    v_stand_in jsonb[];
     v_wrong boolean;
     v_rank integer[];
 BEGIN
@@ -582,11 +682,14 @@ BEGIN
                ARRAY(SELECT col.attname::text FROM pg_catalog.unnest(fk.confkey) WITH ORDINALITY AS part(num, place)
                      JOIN pg_catalog.pg_attribute AS col ON col.attrelid = fk.confrelid AND col.attnum = part.num
                      ORDER BY part.place) AS parent_columns,
-               -- 有一列能为空就够了：任何一列是空的，数据库就不查这条外键
-               (SELECT col.attname::text FROM pg_catalog.unnest(fk.conkey) WITH ORDINALITY AS part(num, place)
+               -- 有一列能为空就够了：任何一列是空的，数据库就不查这条外键。先挑指着编号的；两边同名的（租户）放到最后，
+               -- 引用这条记录的多半也用着它，空了它们就指不到了
+               (SELECT col.attname::text
+                FROM ROWS FROM (pg_catalog.unnest(fk.conkey), pg_catalog.unnest(fk.confkey)) WITH ORDINALITY AS part(num, parent, place)
                 JOIN pg_catalog.pg_attribute AS col ON col.attrelid = fk.conrelid AND col.attnum = part.num
+                JOIN pg_catalog.pg_attribute AS held ON held.attrelid = fk.confrelid AND held.attnum = part.parent
                 WHERE NOT col.attnotnull
-                ORDER BY part.place DESC LIMIT 1) AS blank_column
+                ORDER BY held.attname = 'id' DESC, col.attname = held.attname, part.place DESC LIMIT 1) AS blank_column
         FROM referring AS fk
         WHERE fk.confrelid = ANY ((SELECT ids FROM touched)::oid[])
     ), id_column AS MATERIALIZED (
@@ -617,14 +720,41 @@ BEGIN
             VALUES (false, moved."afterData", moved."beforeData"), (true, moved."beforeData", moved."afterData")
         ) AS part(removed, data, other)
         WHERE part.data IS NOT NULL
+    ), opaque AS MATERIALIZED (
+        -- 算不了的唯一索引，和它的键里写到的那几列（keys）；条件用到的列只在 names 里
+        SELECT idx.indexrelid, idx.indrelid, idx.indpred IS NULL AS whole, used.names, ARRAY(
+                   SELECT name FROM pg_catalog.unnest(used.names) AS names(name) WHERE EXISTS (
+                       SELECT 1 FROM pg_catalog.generate_series(1, idx.indnkeyatts) AS place
+                       WHERE pg_catalog.strpos(pg_catalog.pg_get_indexdef(idx.indexrelid, place, false), pg_catalog.quote_ident(name)) > 0
+                   )
+               ) AS keys
+        FROM pg_catalog.pg_index AS idx
+        CROSS JOIN LATERAL public.rx_index_columns(idx.indexrelid) AS used
+        WHERE idx.indrelid = ANY ((SELECT ids FROM touched)::oid[]) AND idx.indisunique AND idx.indisready AND NOT idx.indisprimary
+          AND used.names IS NOT NULL AND used.definition IS NULL
     ), held AS MATERIALIZED (
-        SELECT moved.n, value.removed, value.key FROM public.rx_unique_values() AS value JOIN moved USING (seq)
-    ), link AS (
-        SELECT CASE WHEN child.removed THEN parent.n ELSE child.n END AS node,
-               CASE WHEN child.removed THEN child.n ELSE parent.n END AS needs,
-               CASE WHEN child.blank IS NULL THEN 5 WHEN child.emptied THEN 2 ELSE 3 END AS level, child.removed, child.blank
+        -- 谁让出（removed）、谁接过了哪个唯一值。改之前、改之后都占着的没有换手。sure：两条一样就一定冲突；
+        -- guessed：是猜的，只差大小写的也当作一样
+        SELECT n, pg_catalog.bool_or(removed) AS removed, key, true AS sure, false AS guessed
+        FROM (SELECT moved.n, value.removed, value.key FROM public.rx_unique_values() AS value JOIN moved USING (seq)) AS value
+        GROUP BY n, key HAVING pg_catalog.count(*) = 1
+        UNION ALL
+        -- 算不了的比原来的值：键里写到的几列都一样，算出来的也一样
+        SELECT side.n, side.removed, opaque.indexrelid || part.key::text, opaque.whole AND NOT part.key @> '[null]', true
+        FROM opaque
+        JOIN side ON side."tableId" = opaque.indrelid AND EXISTS (
+            SELECT 1 FROM pg_catalog.unnest(opaque.names) AS names(name) WHERE side.data->name IS DISTINCT FROM side.other->name
+        )
+        CROSS JOIN LATERAL (
+            SELECT pg_catalog.jsonb_agg(side.data->name) AS key FROM pg_catalog.unnest(opaque.keys) AS names(name)
+        ) AS part
+    ), pointing AS (
+        -- child 引用着 parent（removed：说的是改之前）。other_end：这条引用另一头的值，removed 的是改之后的，不是的话是改之前的；
+        -- 有几列都改了的不给，别的外键可能也用着其中一列
+        SELECT child.n, child.removed, child.reference, CASE WHEN child.blank IS NULL THEN 5 WHEN child.emptied THEN 2 ELSE 3 END AS level,
+               child.blank, child.other_end, parent.n AS parent, child.emptied AND parent.gone AS emptied
         FROM (
-            SELECT side.n, side.removed, foreign_key.emptied,
+            SELECT side.n, side.removed, foreign_key.oid::text AS reference, foreign_key.emptied,
                    ARRAY[foreign_key.oid::text, side.removed::text]
                      || ARRAY(SELECT side.data->>name FROM pg_catalog.unnest(foreign_key.child_columns) AS names(name)) AS key,
                    CASE
@@ -632,44 +762,67 @@ BEGIN
                        WHEN foreign_key.blank_column IS NOT NULL THEN pg_catalog.jsonb_build_object(foreign_key.blank_column, NULL)
                        WHEN foreign_key.same_table AND foreign_key.parent_columns = ARRAY['id']
                        THEN pg_catalog.jsonb_build_object(foreign_key.child_columns[1], side.data->'id')
-                   END AS blank
+                   END AS blank,
+                   CASE WHEN side.other IS NOT NULL THEN (
+                       SELECT pg_catalog.jsonb_object_agg(name, side.other->name) FROM pg_catalog.unnest(foreign_key.child_columns) AS names(name)
+                       WHERE side.data->name IS DISTINCT FROM side.other->name HAVING pg_catalog.count(*) = 1
+                   ) END AS other_end
             FROM foreign_key
             JOIN side ON side."tableId" = foreign_key.conrelid
         ) AS child
         JOIN (
-            SELECT target.n,
-                   ARRAY[foreign_key.oid::text, target.removed::text]
-                     || ARRAY(SELECT target.data->>name FROM pg_catalog.unnest(foreign_key.parent_columns) AS names(name)) AS key
+            SELECT side.n, side.other IS NULL AS gone,
+                   ARRAY[foreign_key.oid::text, side.removed::text]
+                     || ARRAY(SELECT side.data->>name FROM pg_catalog.unnest(foreign_key.parent_columns) AS names(name)) AS key
             FROM foreign_key
-            JOIN target ON target."tableId" = foreign_key.confrelid
+            JOIN side ON side."tableId" = foreign_key.confrelid
+            WHERE side.other IS NULL OR foreign_key.parent_columns <> ARRAY['id'] AND EXISTS (
+                SELECT 1 FROM pg_catalog.unnest(foreign_key.parent_columns) AS names(name) WHERE side.data->name IS DISTINCT FROM side.other->name
+            )
         ) AS parent USING (key)
         WHERE pg_catalog.array_position(key, NULL) IS NULL
         UNION ALL
-        SELECT taken.n, given.n, 4, false, NULL
-        FROM held AS taken
-        JOIN held AS given USING (key)
-        WHERE NOT taken.removed AND given.removed
-        UNION ALL
-        SELECT CASE WHEN side.removed THEN target.n ELSE side.n END, CASE WHEN side.removed THEN side.n ELSE target.n END, 1, side.removed,
-               CASE WHEN side.loose AND id_column.loose THEN pg_catalog.jsonb_build_object(id_column.name, NULL) END
+        -- 没建外键的
+        SELECT side.n, side.removed, id_column.name, 1,
+               CASE WHEN side.loose AND id_column.loose THEN pg_catalog.jsonb_build_object(id_column.name, NULL) END,
+               CASE WHEN side.other IS NOT NULL THEN pg_catalog.jsonb_build_object(id_column.name, side.other->id_column.name) END,
+               target.n, false
         FROM id_column
         JOIN side ON side."tableId" = id_column.attrelid
         JOIN target ON target.key = side.removed::text || ':' || (side.data->>id_column.name)
         -- 这一列没变的，早就这样指着了，先后不由它定
         WHERE side.data->id_column.name IS DISTINCT FROM side.other->id_column.name
+    ), link AS (
+        SELECT CASE WHEN removed THEN parent ELSE n END AS node, CASE WHEN removed THEN n ELSE parent END AS needs, level, removed,
+               CASE WHEN blank IS NOT NULL THEN pg_catalog.jsonb_build_object(
+                   'blank', blank, 'emptied', removed AND emptied,
+                   -- 改之后指着的那一行这次才新增，要等它（awaits）；改之前指着的那一行这次就没了，用不了
+                   'other_end', CASE WHEN removed OR NOT pg_catalog.bool_or(removed) OVER same THEN other_end END,
+                   'awaits', CASE WHEN removed THEN pg_catalog.max(parent) FILTER (WHERE NOT removed) OVER same END
+               ) END AS stand_in
+        FROM pointing
+        WINDOW same AS (PARTITION BY n, reference)
+        UNION ALL
+        SELECT taken.n, given.n, CASE WHEN given.sure AND (given.guessed OR given.key = taken.key) THEN 4 ELSE 1 END, false, NULL
+        FROM held AS taken
+        JOIN held AS given ON pg_catalog.lower(given.key) = pg_catalog.lower(taken.key)
+        WHERE NOT taken.removed AND given.removed
+        UNION ALL
+        SELECT taken.n, given.n, 4, false, NULL
+        FROM public.rx_excluded_rows() AS handed
+        JOIN moved AS taken ON taken.seq = handed.taken
+        JOIN moved AS given ON given.seq = handed.given
     ), edge AS (
-        SELECT node, needs, pg_catalog.max(level) AS level, pg_catalog.bool_or(removed) AS removed,
-               pg_catalog.jsonb_object_agg(part.key, part.value) FILTER (WHERE part.key IS NOT NULL) AS blank
+        SELECT node, needs, removed, pg_catalog.max(level) AS level, pg_catalog.jsonb_agg(stand_in) FILTER (WHERE stand_in IS NOT NULL) AS stand_in
         FROM link
-        LEFT JOIN LATERAL pg_catalog.jsonb_each(link.blank) AS part ON true
         WHERE node <> needs
-        GROUP BY node, needs
+        GROUP BY node, needs, removed -- 要先换掉的列，removed 是 needs 那一行的，不是的话是 node 那一行的，不能混在一起
     )
     SELECT (SELECT pg_catalog.array_agg(seq ORDER BY n) FROM moved),
            pg_catalog.array_agg(node ORDER BY node, level DESC, needs), pg_catalog.array_agg(needs ORDER BY node, level DESC, needs),
            pg_catalog.array_agg(level ORDER BY node, level DESC, needs), pg_catalog.array_agg(removed ORDER BY node, level DESC, needs),
-           pg_catalog.array_agg(blank ORDER BY node, level DESC, needs), pg_catalog.bool_or(needs > node)
-    INTO v_seq, v_node, v_needs, v_level, v_removed, v_blank, v_wrong
+           pg_catalog.array_agg(stand_in ORDER BY node, level DESC, needs), pg_catalog.bool_or(needs > node)
+    INTO v_seq, v_node, v_needs, v_level, v_removed, v_stand_in, v_wrong
     FROM edge;
 
     IF v_wrong IS NOT TRUE THEN
@@ -679,35 +832,55 @@ BEGIN
     v_rank := public.rx_order_by_needs(pg_catalog.cardinality(v_seq), v_node, v_needs, v_level);
 
     WITH unmet AS MATERIALIZED (
-        SELECT edge.node, edge.needs, edge.removed, part.key, part.value
+        -- 引用要换掉的那一行（n），和换到什么时候：removed 的在 rank 之前换掉，不是的话到 rank 之后才写真的
+        SELECT pending."tableId", held.n, removed, part.value AS stand_in,
+               CASE WHEN removed THEN pg_catalog.min(v_rank[node]) OVER same ELSE pg_catalog.max(v_rank[needs]) OVER same END AS rank
         FROM ROWS FROM (
-            pg_catalog.unnest(v_node), pg_catalog.unnest(v_needs), pg_catalog.unnest(v_level), pg_catalog.unnest(v_removed), pg_catalog.unnest(v_blank)
-        ) AS edge(node, needs, level, removed, blank)
-        CROSS JOIN LATERAL pg_catalog.jsonb_each(edge.blank) AS part
-        WHERE edge.level <= 3 AND v_rank[edge.needs] > v_rank[edge.node]
-    ), placed AS (
-        -- 名次乘二，留出空位给补的那条
-        UPDATE public.rx_change_pending AS pending
-        SET rank = 2 * placed.rank, later = held.later, "laterRank" = 2 * held.rank + 1
-        FROM ROWS FROM (pg_catalog.unnest(v_seq), pg_catalog.unnest(v_rank)) WITH ORDINALITY AS placed(seq, rank, n)
-        LEFT JOIN (
-            SELECT node, pg_catalog.jsonb_object_agg(key, value) AS later, pg_catalog.max(v_rank[needs]) AS rank
-            FROM unmet WHERE NOT removed GROUP BY node
-        ) AS held ON held.node = placed.n
-        WHERE pending."txId" = pg_catalog.pg_current_xact_id() AND pending.seq = placed.seq
+            pg_catalog.unnest(v_node), pg_catalog.unnest(v_needs), pg_catalog.unnest(v_level), pg_catalog.unnest(v_removed), pg_catalog.unnest(v_stand_in)
+        ) AS edge(node, needs, level, removed, stand_in)
+        CROSS JOIN LATERAL (SELECT CASE WHEN removed THEN needs ELSE node END AS n) AS held
+        JOIN public.rx_change_pending AS pending ON pending."txId" = pg_catalog.pg_current_xact_id() AND pending.seq = v_seq[held.n]
+        CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(edge.stand_in) AS part
+        WHERE edge.level <= 3 AND v_rank[needs] > v_rank[node]
+        WINDOW same AS (PARTITION BY held.n, removed)
+    ), guard AS MATERIALIZED (
+        -- 归约束管的列（哪几列说不准的是空的）。strict：空着也可能存不下
+        SELECT idx.indrelid AS relation, used.names, idx.indexprs IS NOT NULL OR idx.indpred IS NOT NULL
+                 OR COALESCE((pg_catalog.to_jsonb(idx.*)->>'indnullsnotdistinct')::boolean, false) AS strict -- PostgreSQL 15 起才有这一列
+        FROM pg_catalog.pg_index AS idx
+        CROSS JOIN LATERAL public.rx_index_columns(idx.indexrelid) AS used
+        WHERE idx.indrelid = ANY (ARRAY(SELECT "tableId" FROM unmet)) AND (idx.indisunique OR idx.indisexclusion)
+        UNION ALL
+        SELECT con.conrelid, ARRAY(
+                   SELECT attname::text FROM pg_catalog.pg_attribute WHERE attrelid = con.conrelid AND attnum = ANY (con.conkey)
+               ), true
+        FROM pg_catalog.pg_constraint AS con
+        WHERE con.conrelid = ANY (ARRAY(SELECT "tableId" FROM unmet)) AND con.contype = 'c'
+    ), swapped AS (
+        -- 同一列两样都有的，空着
+        SELECT n, removed, rank, pg_catalog.jsonb_object_agg(part.key, part.value ORDER BY part.value = 'null') AS stand_in
+        FROM unmet
+        CROSS JOIN LATERAL (
+            SELECT pg_catalog.count(*) > 0 AS guarded,
+                   COALESCE(pg_catalog.bool_or(strict), false) OR NOT stand_in->'blank' @? '$.* ? (@ == null)' AS strict,
+                   pg_catalog.jsonb_typeof(stand_in->'other_end') = 'object' AND COALESCE(v_rank[(stand_in->>'awaits')::integer] < rank, true) AS ready
+            FROM guard
+            WHERE relation = unmet."tableId" AND COALESCE(stand_in->'blank' ?| names OR stand_in->'other_end' ?| names, true)
+        ) AS held
+        CROSS JOIN LATERAL pg_catalog.jsonb_each(CASE
+            WHEN ready AND (NOT guarded OR strict AND stand_in->'other_end' <> stand_in->'blank') THEN stand_in->'other_end'
+            WHEN NOT (guarded AND (stand_in->>'emptied')::boolean) THEN stand_in->'blank'
+        END) AS part
+        GROUP BY n, removed, rank
     )
-    -- 编辑时间、事务号与客户端编号沿用原来指着它的那条的：推送的设备自己已经改了，照样跳过这一条
-    INSERT INTO public.rx_change_pending (
-        "tableId", namespace, entity, "entityId", "beforeData", "afterData", rank, correction, "clientId", "transactionId", "createdAt"
-    )
-    SELECT pending."tableId", pending.namespace, pending.entity, pending."entityId", pending."beforeData",
-           pending."beforeData" || emptied.blank, 2 * emptied.rank - 1, true,
-           pending."clientId", pending."transactionId", COALESCE(pending."createdAt", pg_catalog.now())
-    FROM (
-        SELECT v_seq[needs] AS seq, pg_catalog.min(v_rank[node]) AS rank, pg_catalog.jsonb_object_agg(key, value) AS blank
-        FROM unmet WHERE removed GROUP BY needs
-    ) AS emptied
-    JOIN public.rx_change_pending AS pending ON pending."txId" = pg_catalog.pg_current_xact_id() AND pending.seq = emptied.seq;
+    -- 名次乘二，留出空位给补的那条
+    UPDATE public.rx_change_pending AS pending
+    SET rank = 2 * placed.rank, later = waiting.stand_in, "laterRank" = 2 * waiting.rank + 1,
+        emptied = leaving.stand_in, "emptiedRank" = 2 * leaving.rank - 1
+    FROM ROWS FROM (pg_catalog.unnest(v_seq), pg_catalog.unnest(v_rank)) WITH ORDINALITY AS placed(seq, rank, n)
+    LEFT JOIN swapped AS waiting ON waiting.n = placed.n AND NOT waiting.removed
+    LEFT JOIN swapped AS leaving ON leaving.n = placed.n AND leaving.removed
+    WHERE pending."txId" = pg_catalog.pg_current_xact_id() AND pending.seq = placed.seq;
 END;
 $$;
 
@@ -766,6 +939,9 @@ AS $$
     WHERE pg_catalog.jsonb_typeof(value) = 'string' AND pg_catalog.jsonb_typeof(p_row->key) = 'number'
 $$;
 
+-- 从日志里找一条记录的，下面几处都把别的列拼上空串再比：那几列也有索引，日志表还没有统计信息时规划器会挑中它们，
+-- 每次都把整张日志翻一遍。只许按 entityId 找
+--
 -- 整行日志去掉「值为空、又从没有谁提过」的列。这些列多半是新版应用才加的：新版把它声明成必填带默认值，服务端列可空，
 -- 旧版推上来的行这一列就是空的；写成明确的空值，新版的设备存不下。不写，设备自己填默认值。
 -- p_known 是已知提过的列；给了实体与编号，还拿不准的再去它以前的日志里找（只看调用者读得到的）
@@ -788,8 +964,8 @@ BEGIN
             SELECT part.key FROM pg_catalog.unnest(v_unknown) AS part(key)
             WHERE NOT EXISTS (
                 SELECT 1 FROM public.rx_change AS logged
-                WHERE logged."entityId" = p_entity_id AND logged.namespace = p_namespace AND logged.entity = p_entity
-                  AND logged."branchId" = 'main' AND pg_catalog.jsonb_typeof(logged.patch) = 'object' AND logged.patch ? part.key
+                WHERE logged."entityId" = p_entity_id AND logged.namespace || '' = p_namespace AND logged.entity || '' = p_entity
+                  AND logged."branchId" || '' = 'main' AND pg_catalog.jsonb_typeof(logged.patch) = 'object' AND logged.patch ? part.key
             )
         );
     END IF;
@@ -840,8 +1016,11 @@ SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 SET timezone = 'UTC'
 SET enable_nestloop = off -- 收集表没有统计信息，规划器会当它只有一行，选成两两相比
+SET enable_seqscan = off -- 这两项：找一条记录最近的一百条日志，照索引从后往前取，不把它的日志全取出来再排
+SET enable_bitmapscan = off
 AS $$
 DECLARE
+    v_owner text := public.rx_push_owner();
     v_table record;
     v_ignored text[];
     v_keys jsonb;
@@ -888,24 +1067,47 @@ BEGIN
                 wanted = CASE WHEN entity.op <> 'DELETE' AND pending."afterData" IS NOT NULL THEN public.rx_wanted_row(
                     pending."afterData", pg_catalog.to_jsonb(pg_catalog.jsonb_populate_record(NULL::%1$s, entity.values)), entity.values
                 ) END,
-                -- 推送方以为的旧行（believed，新建的为空）跟真正的旧行对不上：它没看到别人的修改就改了。
-                -- 它拉到别人那条旧的之后，要再收到一条才改得回来，不会停在旧值上
-                stale = CASE WHEN pending."beforeData" IS NULL OR entity.believed IS NULL
-                    THEN (pending."beforeData" IS NULL) <> (entity.believed IS NULL)
-                    ELSE public.rx_old_values_differ($2::regclass, pending."beforeData", entity.believed) END
-                    -- 这个连接以前推这条记录时补过不带编号的日志，它不一定拉到了：之后拉到，会把这次写的同几列盖回那时的值
-                    OR EXISTS (
-                        SELECT 1
-                        FROM public.rx_change AS own
+                (stale, missing) = (
+                    SELECT CASE
+                               WHEN entity.op = 'DELETE' THEN CASE
+                                   WHEN unseen.found OR pg_catalog.bool_or(added.type = 'INSERT' OR added.repeated) THEN ARRAY[]::text[] END
+                               WHEN unseen.found THEN ARRAY(SELECT pg_catalog.jsonb_object_keys(pending."afterData"))
+                               ELSE pg_catalog.array_agg(added.key) FILTER (WHERE entity.values ? added.key AND added.key NOT IN ('createdAt', 'updatedAt'))
+                           END,
+                           entity.op = 'INSERT' AND (unseen.vanished OR pg_catalog.bool_or(added.type = 'DELETE') IS TRUE)
+                    FROM (
+                        -- 推送方以为的旧行（believed，新建的为空）跟真正的旧行对不上：它没看到别人的修改就改了，
+                        -- 拉到别人那几条旧的，手里就成了旧的样子
+                        SELECT vanished, vanished OR pending."beforeData" IS NOT NULL
+                            AND public.rx_old_values_differ($2::regclass, pending."beforeData", entity.believed) AS found
+                        FROM (SELECT (pending."beforeData" IS NULL) <> (entity.believed IS NULL) AS vanished) AS known
+                    ) AS unseen
+                    LEFT JOIN LATERAL (
+                        -- 这个账号以前推这条记录时，日志里补过几条（没有本地序号的）。推送的可能就是那台设备，还没拉到它们：
+                        -- 之后拉到，会把同几列盖回那时的值，补过删除的连行都没了，补过新建的又把删掉的带回来。
+                        -- 带着它这次用的编号的，它拉到会跳过；关掉再开就换了编号，跳不过。
+                        -- repeated：补的是它自己写的值，说明那时它还有别人的修改没拉到，按条件同步的可能收成整行新增。
+                        -- 只看这条记录最近的一百条：反复改的记录有几万条，全翻一遍，越推越慢。客户端先拉后推，
+                        -- 没拉到的只会是最后那几条；一直不拉的，上一次补的那条也还在这一百条里
+                        WITH recent AS MATERIALIZED (
+                            SELECT logged.type, logged.patch, logged."inversePatch", logged."clientId", logged."localId",
+                                   logged."transactionId", logged."createdAt"
+                            FROM public.rx_change AS logged
+                            WHERE logged."entityId" = pending."entityId"
+                              AND logged.namespace || '' = pending.namespace AND logged.entity || '' = pending.entity
+                            ORDER BY logged.id + 0 DESC LIMIT 100
+                        )
+                        SELECT added.type, written.key, written.value = added."inversePatch"->written.key AS repeated
+                        FROM recent AS own
                         -- 同一次推送里给同一条记录写的，编辑时间与事务号都一样
-                        JOIN public.rx_change AS added ON added."entityId" = own."entityId" AND added.id > own.id
-                          AND added."createdAt" = own."createdAt" AND added."transactionId" IS NOT DISTINCT FROM own."transactionId"
-                        WHERE own."entityId" = pending."entityId" AND own.namespace = pending.namespace AND own.entity = pending.entity
-                          AND own."clientId" = entity."clientId"
-                          AND added.namespace = own.namespace AND added.entity = own.entity AND added."clientId" IS NULL
-                          AND (entity.op = 'DELETE' OR added.type <> 'UPDATE' OR (added.patch - ARRAY['createdAt', 'updatedAt'])
-                               ?| ARRAY(SELECT pg_catalog.jsonb_object_keys(entity.values)))
-                    ),
+                        JOIN recent AS added ON added."createdAt" = own."createdAt" AND added."transactionId" IS NOT DISTINCT FROM own."transactionId"
+                        LEFT JOIN LATERAL pg_catalog.jsonb_each(added.patch) AS written ON true
+                        WHERE own."localId" IS NOT NULL AND added."localId" IS NULL
+                          AND (added."clientId" = entity."clientId") IS NOT TRUE
+                          AND (SELECT "ownerId" FROM public.rx_push_client WHERE "clientId" = own."clientId") = $4
+                    ) AS added ON true
+                    GROUP BY unseen.found, unseen.vanished
+                ),
                 texts = public.rx_text_numbers(pending."afterData", entity.values)
             FROM pg_catalog.jsonb_to_recordset($1) AS entity(
                 "tableId" oid, key text, "entityId" text, op text, status text, "values" jsonb, believed jsonb, times jsonb, place integer,
@@ -917,7 +1119,7 @@ BEGIN
               AND (entity.status = 'applied' OR pending."afterData" IS NULL)
               -- 没留下来的写入不算它改的：剩下的那点变化（更新时间）按数据库自己改的记
               AND NOT COALESCE($3 ? entity.key, false)
-        $query$, v_table.id::regclass) USING p_entities, v_table.id, v_keys;
+        $query$, v_table.id::regclass) USING p_entities, v_table.id, v_keys, v_owner;
 
         v_dropped := v_dropped || COALESCE(v_keys, '[]'::jsonb);
     END LOOP;
@@ -969,8 +1171,9 @@ BEGIN
     ), hidden AS (
         SELECT "tableId", public.rx_hidden_columns("tableId") AS columns FROM taken GROUP BY "tableId"
     ), net AS MATERIALIZED ( -- 只被引用一次，不写明的话规划器把它并进下面的查询，整行的换算每用到一处就重做一遍
-        SELECT taken.seq, taken.rank, taken.later, taken."laterRank", taken."tableId", taken.namespace, taken.entity, taken."entityId", taken.actor, taken.role,
-               taken.correction, taken.op, taken.requested, taken.times, taken.stale, taken."clientId", taken."localId",
+        SELECT taken.seq, taken.rank, taken.later, taken."laterRank", taken.emptied, taken."emptiedRank",
+               taken."tableId", taken.namespace, taken.entity, taken."entityId", taken.actor, taken.role,
+               taken.correction, taken.op, taken.requested, taken.times, taken.stale, taken.missing, taken."clientId", taken."localId",
                hidden.columns AS hidden,
                public.rx_mark_utc(taken."beforeData", wall.columns) AS before,
                public.rx_mark_utc(taken."afterData", wall.columns) AS after,
@@ -987,9 +1190,11 @@ BEGIN
                    -- 没人要改、数据库顺带改的行：沿用这条记录上一次的编辑时间。设备按编辑时间决定留谁的，写成现在，
                    -- 别人攒着没推的修改就全被它盖掉了（删一个标签，挂着它的任务上写好的内容都没了）
                    ELSE COALESCE((
-                       SELECT (pg_catalog.array_agg(earlier."createdAt" ORDER BY earlier.id DESC))[1] FROM public.rx_change AS earlier
-                       WHERE earlier."entityId" = taken."entityId" AND earlier.namespace = taken.namespace
-                         AND earlier.entity = taken.entity AND earlier."branchId" = 'main'
+                       SELECT earlier."createdAt" FROM public.rx_change AS earlier
+                       -- 写法见 rx_is_follow_up_change
+                       WHERE earlier."entityId" = taken."entityId" AND COALESCE(earlier.namespace = taken.namespace, false)
+                         AND COALESCE(earlier.entity = taken.entity, false) AND COALESCE(earlier."branchId" = 'main', false)
+                       ORDER BY earlier.id + 0 DESC LIMIT 1
                    ), 'epoch'::timestamptz)
                END) AS edited_at
         FROM taken
@@ -999,37 +1204,47 @@ BEGIN
         SELECT pg_catalog.nextval('public.rx_change_id_seq')::integer AS id, placed.*
         FROM (
             SELECT net.*, piece.part, piece.bucket, kind.pushed,
-                   CASE piece.part WHEN 2 THEN COALESCE(diff.aside, '{}') - held.names WHEN 3 THEN held.data ELSE diff.patch END AS patch,
-                   CASE piece.part WHEN 2 THEN COALESCE(diff.aside_inverse, '{}') - held.names WHEN 3 THEN net.later ELSE diff.inverse END AS inverse,
-                   -- 按条件同步的设备靠改之前、改之后的整行判断要不要收：补给推送设备的那条，改之前是它手里的样子
-                   CASE WHEN piece.part = 2 THEN net.after || COALESCE(diff.aside_inverse, '{}') END AS seen,
-                   -- 补上的正是推送的设备自己写的：它拉到就跳过
-                   piece.part = 3 AND kind.pushed AND NOT COALESCE(diff.aside ?| held.names, false) AS known,
+                   CASE piece.part WHEN 2 THEN diff.aside - held.names
+                       WHEN 3 THEN held.data WHEN 4 THEN net.emptied ELSE diff.patch END AS patch,
+                   CASE piece.part WHEN 2 THEN diff.aside_inverse - held.names
+                       WHEN 3 THEN held.stand_in WHEN 4 THEN held.before ELSE diff.inverse END AS inverse,
+                   -- 按条件同步的设备靠改之前、改之后的整行判断要不要收：补给推送设备的那条，改之前是它手里的样子；
+                   -- 提前换掉引用的那条不写，都收：早先离开条件的它手里可能还有，没有这条记录的收了也不会多出来
+                   CASE WHEN piece.part = 2 AND net.after IS NOT NULL THEN net.after || COALESCE(diff.aside_inverse, '{}')
+                       WHEN piece.part <> 4 THEN net.before END AS seen,
+                   CASE WHEN piece.part <> 4 THEN net.after END AS shown,
+                   -- 换掉的引用，最后的值都是推送的设备自己写的：补的那两条它拉到就跳过。有一列不是，两条都给它
+                   piece.part >= 3 AND kind.pushed AND NOT COALESCE(diff.aside ?| held.columns, false) AS known,
                    -- 推送方要删、最后却还在的行：它本地已经没有，给整行。它当新建推的，也给整行，读取范围变了的设备才收得全
                    CASE WHEN net.op IN ('DELETE', 'INSERT') AND net.after IS NOT NULL AND piece.part = 1
                        THEN 'INSERT' ELSE piece.log_type END AS log_type
             FROM net
             CROSS JOIN LATERAL (
-                -- 引用先空着的那几列，和它们真正的值
-                SELECT COALESCE(pg_catalog.array_agg(key), '{}') AS names, pg_catalog.jsonb_object_agg(key, net.after->key) AS data
-                FROM pg_catalog.jsonb_object_keys(net.later) AS part(key)
+                -- 引用先换成别的那几列（columns），提前换掉的那几列改之前的值；其中换的不是真的（names），换成了什么、真的是什么
+                SELECT COALESCE(pg_catalog.array_agg(key), '{}') AS columns,
+                       pg_catalog.jsonb_object_agg(key, net.before->key) FILTER (WHERE net.emptied ? key) AS before,
+                       COALESCE(pg_catalog.array_agg(key) FILTER (WHERE value <> net.after->key), '{}') AS names,
+                       pg_catalog.jsonb_object_agg(key, value) FILTER (WHERE value <> net.after->key) AS stand_in,
+                       pg_catalog.jsonb_object_agg(key, net.after->key) FILTER (WHERE value <> net.after->key) AS data
+                FROM pg_catalog.jsonb_each(COALESCE(net.emptied, '{}') || COALESCE(net.later, '{}'))
             ) AS held
             CROSS JOIN LATERAL (
                 -- patch：改了的列；推送方要改、数据库改回原样的列也写进去。
-                -- aside：推送的设备还不知道的那几列（数据库另外改的；它没看到别人的修改就改了的，它要写的列全算），
+                -- aside：推送的设备还不知道的那几列（数据库另外改的；它拉完会停在旧值上的），
                 -- 改之前的值是它手里的：要写的列是它写的值，别的列是推送之前的
                 SELECT pg_catalog.jsonb_object_agg(key, value) FILTER (WHERE moved OR altered) AS patch,
                        pg_catalog.jsonb_object_agg(key, COALESCE(net.before->key, 'null'::jsonb)) FILTER (WHERE moved OR altered) AS inverse,
                        pg_catalog.jsonb_object_agg(key, value)
-                         FILTER (WHERE extra OR altered OR net.stale AND (moved OR net.requested ? key)) AS aside,
+                         FILTER (WHERE extra OR altered OR refresh) AS aside,
                        pg_catalog.jsonb_object_agg(key, COALESCE(CASE WHEN net.requested ? key THEN net.wanted ELSE net.before END->key, 'null'::jsonb))
-                         FILTER (WHERE extra OR altered OR net.stale AND (moved OR net.requested ? key)) AS aside_inverse,
+                         FILTER (WHERE extra OR altered OR refresh) AS aside_inverse,
                        COALESCE(pg_catalog.bool_or(extra), false) AS extra
                 FROM (
                     SELECT key, value, net.type = 'UPDATE' AND value IS DISTINCT FROM net.before->key AS moved,
                            net.wanted IS NOT NULL AND value IS DISTINCT FROM net.wanted->key AS altered,
                            net.type = 'UPDATE' AND value IS DISTINCT FROM net.before->key AND NOT net.requested ? key
-                             AND key NOT IN ('createdAt', 'updatedAt', 'rx_bucket', 'rxdb_bucket') AND key <> ALL (net.hidden) AS extra
+                             AND key NOT IN ('createdAt', 'updatedAt', 'rx_bucket', 'rxdb_bucket') AND key <> ALL (net.hidden) AS extra,
+                           key = ANY (net.stale) AND (net.requested ? key OR net.type = 'UPDATE' AND value IS DISTINCT FROM net.before->key) AS refresh
                     FROM pg_catalog.jsonb_each(CASE WHEN net.type = 'UPDATE' OR net.wanted IS NOT NULL THEN net.after END)
                     WHERE key <> 'id'
                 ) AS changed
@@ -1040,7 +1255,7 @@ BEGIN
             ) AS kind
             CROSS JOIN LATERAL (
                 -- 落库的正是推送方要的样子。登录用户读不到的列不比，编号之间也看不出差别
-                SELECT kind.pushed AND net.stale IS NOT TRUE AND (net.op = 'DELETE' OR (net.op = 'INSERT' OR NOT diff.extra)
+                SELECT kind.pushed AND net.stale IS NULL AND NOT net.missing AND (net.op = 'DELETE' OR (net.op = 'INSERT' OR NOT diff.extra)
                     AND net.wanted - net.hidden - 'createdAt' - 'updatedAt' = net.after - net.hidden - 'createdAt' - 'updatedAt'
                 ) AS as_requested
             ) AS verdict
@@ -1054,14 +1269,19 @@ BEGIN
                 UNION ALL
                 -- 推送的设备拉到自己编号的日志会跳过。落库的不是它要的样子，就再补一条不带编号的，只写它不知道的那几列：
                 -- 写整行的话，它随后又推的修改会被这条较早的盖回去。分区表不用补，拉取时不跳过自己的。
-                -- 它当新建推、库里却有过这条记录的，前面可能有别人的新建或删除没拉到，补整行
-                SELECT 2, CASE WHEN net.op = 'DELETE' THEN 'DELETE' WHEN net.op = 'INSERT' AND net.stale THEN 'INSERT' ELSE 'UPDATE' END, NULL
+                -- 拉完连行都会没了的才写成新建：它随后又删掉、把唯一值让给别的，这条较早的新建就存不下了
+                SELECT 2, CASE WHEN net.op = 'DELETE' THEN 'DELETE' WHEN net.missing THEN 'INSERT' ELSE 'UPDATE' END, NULL
                 WHERE kind.pushed AND NOT verdict.as_requested AND COALESCE(net.new_bucket, net.old_bucket) IS NULL
                 UNION ALL
-                -- 先空着的引用，等被引用的那条写完再补上
-                SELECT 3, 'UPDATE', NULL WHERE net.later IS NOT NULL
+                -- 换掉的引用，等它指着的那条写完再写真的。早先空出来的也再写一遍，它自己那条里写过了也一样：
+                -- 推送的设备关掉再开，会收下空出来的那条、跳过自己那条
+                SELECT 3, 'UPDATE', NULL WHERE held.names <> '{}'
+                UNION ALL
+                -- 原来引用的记录没了之前，先把引用换掉
+                SELECT 4, 'UPDATE', NULL WHERE net.emptied IS NOT NULL
             ) AS piece
-            ORDER BY CASE piece.part WHEN 3 THEN net."laterRank" ELSE net.rank END, net.seq, piece.part
+            ORDER BY CASE piece.part WHEN 3 THEN COALESCE(net."laterRank", net.rank) WHEN 4 THEN net."emptiedRank" ELSE net.rank END,
+                     net.seq, piece.part
         ) AS placed
     ), logged AS (
         INSERT INTO public.rx_change (
@@ -1079,7 +1299,8 @@ BEGIN
                -- 同一页里再遇到它的删除就两条抵消，手里的旧行删不掉
                (CASE log_type WHEN 'DELETE' THEN before WHEN 'UPDATE' THEN inverse
                    ELSE CASE WHEN correction OR part = 2 OR before IS NOT NULL THEN '{}'::jsonb END END) - hidden,
-               'main', COALESCE(seen, before) - hidden, after - hidden, bucket IS NULL,
+               -- 补的那条删除，按条件同步的设备也都收：推送的那台手里的，不一定是删之前的样子
+               'main', seen - hidden, shown - hidden, bucket IS NULL AND part <> 4 AND NOT (part = 2 AND log_type = 'DELETE'),
                CASE WHEN owned OR known OR correction THEN "clientId" END, CASE WHEN pushed AND part = 1 THEN "localId" END,
                transaction_id, edited_at::timestamptz, edits.times
         FROM (
@@ -1130,7 +1351,9 @@ $$;
 REVOKE ALL ON FUNCTION public.rx_merge_pending_changes() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_walk_needs(integer, integer[], integer[], boolean[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_order_by_needs(integer, integer[], integer[], integer[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_index_columns(oid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_unique_values(oid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_excluded_rows() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_order_pending_changes() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_compare_pushed_rows(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_write_changes(jsonb) FROM PUBLIC, anon, authenticated;
@@ -1286,15 +1509,55 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
+DECLARE
+    v_kept integer := (SELECT pg_catalog.max(last_id) FROM public.rx_kept_change_logs());
 BEGIN
     UPDATE public.rx_backend
     SET id = pg_catalog.gen_random_uuid(), "createdAt" = pg_catalog.now()
     WHERE singleton;
     -- 推送回执（US-250）跟着日志清空：留着的话，设备往清空后的远端重推，会被当成已经推过
     TRUNCATE public.rx_push_receipt;
+    -- 换下来的旧日志还留着，编号接着它往下数：再升级时两边一起看，先后只靠编号认
+    IF v_kept IS NOT NULL THEN
+        PERFORM pg_catalog.setval('public.rx_change_id_seq', GREATEST(last_value, v_kept)) FROM public.rx_change_id_seq;
+    END IF;
     RETURN NULL;
 END;
 $$;
+
+-- 升级时换下来的旧日志（US-250），从新到旧：rx_change_before_rebuild，和退回旧版时改了名、后面带着时间的那几份。
+-- 改了名的，编号要接得上后来的日志才算：接不上就是退回期间清空过日志、又从头编号，那一份说的是重建远端以前的事。
+-- 没有分区的主线日志升级时全部换下来，只拿它们比：别的留在原处，编号本来就交错着
+CREATE OR REPLACE FUNCTION public.rx_kept_change_logs(OUT log regclass, OUT last_id integer)
+RETURNS SETOF record
+LANGUAGE plpgsql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_next integer := (SELECT pg_catalog.min(id) FROM public.rx_change WHERE "branchId" = 'main' AND bucket IS NULL);
+    v_first integer;
+    v_current boolean;
+    v_reused boolean;
+BEGIN
+    FOR log, v_current IN
+        SELECT oid::regclass, relname = 'rx_change_before_rebuild' FROM pg_catalog.pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname ~ '^rx_change_before_rebuild(_[0-9]+)?$'
+        ORDER BY 2 DESC, relname DESC
+    LOOP
+        EXECUTE pg_catalog.format('SELECT min(id) FILTER (WHERE "branchId" = ''main'' AND bucket IS NULL), max(id) FROM %s', log)
+        INTO v_first, last_id;
+        IF NOT v_current THEN
+            EXECUTE pg_catalog.format('SELECT EXISTS (SELECT FROM %s JOIN public.rx_change USING (id))', log) INTO v_reused;
+            EXIT WHEN last_id >= v_next OR v_reused;
+        END IF;
+        v_next := LEAST(v_first, v_next);
+        RETURN NEXT;
+    END LOOP;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.rx_kept_change_logs() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE TRIGGER rx_change_rotate_backend_id
 AFTER TRUNCATE ON public.rx_change
@@ -1745,6 +2008,28 @@ BEGIN
 END;
 $$;
 
+-- 这条日志是不是同一次推送里补的（见 rx_write_changes）：跟这条记录上一条日志改完的样子相同（内部函数，只由 rx_pull_changes 调用）。
+-- 以属主的身份读，只答是不是：照登录用户的读取策略读，规划器估成只有一行，会把这条记录的日志全取出来再排。
+-- 加 0、套上 COALESCE，也是为了规划器：只剩 idx_rx_change_record 用得上，不会把整张日志倒着翻，也不会按别的列找；
+-- 套上之后它估一半的行符合，知道翻到第一条就能停
+CREATE OR REPLACE FUNCTION public.rx_is_follow_up_change(p_id integer)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT change."afterData" IS NOT DISTINCT FROM (
+        SELECT earlier."afterData" FROM public.rx_change AS earlier
+        WHERE earlier."entityId" = change."entityId" AND earlier.id + 0 < change.id
+          AND COALESCE(earlier.namespace = change.namespace, false) AND COALESCE(earlier.entity = change.entity, false)
+          AND COALESCE(earlier."branchId" = change."branchId", false)
+        ORDER BY earlier.id + 0 DESC
+        LIMIT 1
+    )
+    FROM public.rx_change AS change WHERE change.id = p_id
+$$;
+
 CREATE OR REPLACE FUNCTION public.rx_pull_changes(
     p_since_id integer,
     p_limit integer,
@@ -1760,18 +2045,11 @@ SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
     -- 这条修改让记录开始符合条件：按条件同步的设备上还没有它，给一条整行的新增（US-250）。别的日志原样给，不必逐行转换。
-    -- 跟这条记录上一条日志改完的样子相同的，是同一次推送里补的（见 rx_write_changes），整行已经由上一条给过；
-    -- 推送的设备再收到整行，会盖掉它随后又推的修改
+    -- 同一次推送里补的不算（带本地序号的都不是补的），整行已经由它前面那条给过；推送的设备再收到整行，会盖掉它随后又推的修改
     SELECT CASE
         WHEN p_filter IS NOT NULL AND change."snapshotComplete" AND change.type = 'UPDATE'
           AND NOT public.rx_jsonb_matches_filter(change."beforeData", p_filter)
-          AND change."afterData" IS DISTINCT FROM (
-              SELECT earlier."afterData" FROM public.rx_change AS earlier
-              WHERE earlier."entityId" = change."entityId" AND earlier.id < change.id
-                AND earlier.namespace = change.namespace AND earlier.entity = change.entity AND earlier."branchId" = change."branchId"
-              ORDER BY earlier.id + 0 DESC -- 加 0：不许倒着翻整张日志表去找，只看这条记录自己的
-              LIMIT 1
-          )
+          AND (change."localId" IS NOT NULL OR NOT public.rx_is_follow_up_change(change.id))
         THEN pg_catalog.jsonb_populate_record(change, pg_catalog.jsonb_build_object('type', 'INSERT', 'patch', public.rx_known_row(
                -- 改了的列照日志的写法：引用可能要先空着，数字可能写成字符串
                change."afterData" || COALESCE(change.patch, '{}'), change.patch, change.namespace::text, change.entity::text, change."entityId"::text)))
@@ -1786,7 +2064,8 @@ AS $$
         p_filter IS NULL
         OR NOT change."snapshotComplete"
         OR public.rx_jsonb_matches_filter(change."beforeData", p_filter)
-        OR public.rx_jsonb_matches_filter(change."afterData", p_filter)
+        -- 删除没有改之后，当作各列都空：只要「某列为空」的设备，手里可能还留着早先离开条件的记录，每一条删除都给它
+        OR public.rx_jsonb_matches_filter(COALESCE(change."afterData", 'null'), p_filter)
       )
     ORDER BY change.id ASC
     LIMIT GREATEST(p_limit, 0)
@@ -1796,6 +2075,7 @@ $$;
 GRANT EXECUTE ON FUNCTION public.rx_jsonb_matches_rule(jsonb, jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_jsonb_matches_filter(jsonb, jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_pull_changes(integer, integer, text, text, text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_is_follow_up_change(integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_selectable_columns(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_assert_snapshot_filter_columns(jsonb, text[]) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_selectable_row_expression(text[]) TO anon, authenticated;
@@ -2065,10 +2345,11 @@ BEGIN
         "bucketScope" = CASE WHEN rx_sync_entity."tableName" = EXCLUDED."tableName"
                               AND rx_sync_entity."bucketColumn" = EXCLUDED."bucketColumn"
                              THEN rx_sync_entity."bucketScope" END,
-        "updatedAt" = EXCLUDED."updatedAt";
+        "updatedAt" = EXCLUDED."updatedAt"
+    WHERE (rx_sync_entity."tableName", rx_sync_entity."bucketColumn") IS DISTINCT FROM (EXCLUDED."tableName", EXCLUDED."bucketColumn");
 
     -- 有分区的表，日志要写明分区、不带内容。没写分区的旧日志按区拉取用不上，登记时删掉；
-    -- 补齐脚本登记时（rx.keep_change_log）先留着：后一步重建日志照它们认出升级前推过的修改，再移去留底
+    -- 升级途中登记的（rx.keep_change_log）先留着：后一步重做日志照它们认出升级前推过的修改、填回丢了的值，再移去留底
     IF v_has_bucket_column THEN
         IF NOT v_keeps_log THEN
             DELETE FROM public.rx_change
@@ -2080,7 +2361,8 @@ BEGIN
             "beforeData" = NULL,
             "afterData" = NULL,
             "snapshotComplete" = false
-        WHERE namespace = p_namespace AND entity = v_entity_name AND bucket IS NOT NULL;
+        WHERE namespace = p_namespace AND entity = v_entity_name AND bucket IS NOT NULL
+          AND (pg_catalog.num_nonnulls(patch, "inversePatch", "beforeData", "afterData") > 0 OR "snapshotComplete" IS DISTINCT FROM false);
     END IF;
 
     -- 2. 如果存在 updatedAt，创建自动更新触发器 (BEFORE UPDATE)

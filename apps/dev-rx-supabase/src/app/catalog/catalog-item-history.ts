@@ -24,7 +24,7 @@ export interface HistoryTarget {
 let nextHistoryId = 0;
 
 /**
- * 一件商品的远端变更历史（US-229）：每次修改的时间、谁改的、从哪条路径改的、改之前与改之后。
+ * 一件商品的远端变更历史（US-229）：修改的时间、谁改的、从哪条路径改的、改之前与改之后。一次推送里改几次合成一条。
  *
  * @remarks
  * 历史只经服务端的 `rx_entity_history` 读取，只对当前能编辑这件商品的成员开放（demo 里是所属租户的成员）；
@@ -38,7 +38,7 @@ let nextHistoryId = 0;
         <div class="modal-box flex flex-col gap-3">
           <h3 class="text-lg font-bold" [id]="titleId">变更历史 · {{ item.name }}</h3>
           <p class="text-base-content/60 text-sm">
-            远端记下的每一次修改：谁改的、从哪条路径改的、改之前与改之后。只对能编辑这件商品的成员开放，
+            远端记下的修改：谁改的、从哪条路径改的、改之前与改之后。一次推送里改几次记成一条。只对能编辑这件商品的成员开放，
             本机还没推送的修改不在这里。
           </p>
           @if ($loading()) {

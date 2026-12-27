@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { AMY, BEN, createServer, failure, id, lineOf, outcomes, sourceChange } from './supabase-change-log.testkit.mjs';
+import {
+  alike,
+  AMY,
+  BEN,
+  createServer,
+  failure,
+  id,
+  lineOf,
+  outcomes,
+  sourceChange
+} from './supabase-change-log.testkit.mjs';
 
 // 推送的变更日志由服务端按真正落库的行来写（US-250）：这一份管日志的先后，以及推送内部重来时每条变化只记一次。
 // 设备一页一页地拉，可能停在任何一条日志之后；测试里的设备一条一个事务地照做，停下时外键与唯一值不成立就会报错。
@@ -44,6 +54,38 @@ const tables = `
   CREATE TABLE badges (id uuid PRIMARY KEY, title text, "fromId" uuid);
   CREATE TABLE chats (id uuid PRIMARY KEY, title text, "lastId" uuid);
   CREATE TABLE lines (id uuid PRIMARY KEY, title text, "chatId" uuid);
+  -- 上级要在同一个租户里：两列一起引用，两列都能为空。提交时才查
+  CREATE TABLE spaces (
+    id uuid PRIMARY KEY, slug text UNIQUE, "parentId" uuid, "tenantId" uuid, UNIQUE (id, "tenantId"),
+    FOREIGN KEY ("parentId", "tenantId") REFERENCES spaces (id, "tenantId") DEFERRABLE INITIALLY DEFERRED
+  );
+  -- 同一间屋子，时段不能重叠
+  CREATE TABLE bookings (
+    id uuid PRIMARY KEY, title text, "from" integer NOT NULL, "to" integer NOT NULL, void boolean NOT NULL DEFAULT false,
+    EXCLUDE USING gist (int4range("from", "to") WITH &&) WHERE (NOT void)
+  );
+  -- 引用的不是编号，是另一个唯一的列
+  CREATE TABLE brands (id uuid PRIMARY KEY, code text UNIQUE, title text);
+  CREATE TABLE goods (id uuid PRIMARY KEY, title text, brand text REFERENCES brands (code) ON UPDATE CASCADE);
+  CREATE TABLE wares (
+    id uuid PRIMARY KEY, title text, brand text NOT NULL REFERENCES brands (code) DEFERRABLE INITIALLY DEFERRED
+  );
+  -- 上级必填，最上面的一条指着自己；同一个上级下不重名
+  CREATE TABLE dirs (
+    id uuid PRIMARY KEY, name text, "parentId" uuid NOT NULL REFERENCES dirs, UNIQUE ("parentId", name) DEFERRABLE INITIALLY DEFERRED
+  );
+  -- 不是根的，一定要有上级
+  CREATE TABLE menus (
+    id uuid PRIMARY KEY, slug text UNIQUE, "parentId" uuid REFERENCES menus DEFERRABLE INITIALLY DEFERRED, root boolean NOT NULL DEFAULT false,
+    CHECK (root OR "parentId" IS NOT NULL)
+  );
+  -- 同级不重名，空的上级也算一级；上级删掉，下级挪到最上面
+  CREATE TABLE drawers (
+    id uuid PRIMARY KEY, name text, "parentId" uuid REFERENCES drawers ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  );
+  CREATE UNIQUE INDEX ON drawers (COALESCE("parentId"::text, ''), name);
+  -- 设备上不分大小写，数据库里分
+  CREATE TABLE stamps (id uuid PRIMARY KEY, name text UNIQUE, note text);
 `;
 
 // 实体上声明了、数据库里没建的约束
@@ -52,6 +94,7 @@ const deviceOnly = `
   ALTER TABLE badges ADD UNIQUE (title);
   ALTER TABLE lines ADD FOREIGN KEY ("chatId") REFERENCES chats ON DELETE CASCADE;
   ALTER TABLE chats ADD FOREIGN KEY ("lastId") REFERENCES lines ON DELETE SET NULL;
+  CREATE UNIQUE INDEX ON stamps (lower(name));
 `;
 
 const entities = {
@@ -77,7 +120,16 @@ const entities = {
   members: 'Member',
   badges: 'Badge',
   chats: 'Chat',
-  lines: 'Line'
+  lines: 'Line',
+  spaces: 'Space',
+  bookings: 'Booking',
+  brands: 'Brand',
+  goods: 'Good',
+  wares: 'Ware',
+  dirs: 'Dir',
+  menus: 'Menu',
+  drawers: 'Drawer',
+  stamps: 'Stamp'
 };
 
 const serverOnly = `
@@ -123,6 +175,21 @@ const serverOnly = `
     RETURN NULL;
   END $$;
   CREATE TRIGGER z_pass_title AFTER UPDATE OF title ON public.badges FOR EACH ROW EXECUTE FUNCTION public.pass_title();
+
+  -- 标题写成「归到 X 下面」的，由数据库挪过去、删掉原来的上级、接过它的编码
+  CREATE FUNCTION public.move_topic() RETURNS trigger LANGUAGE plpgsql AS $$
+  DECLARE
+    v_target uuid := (SELECT id FROM public.topics WHERE '归到' || slug || '下面' = NEW.slug);
+    v_slug text := (SELECT slug FROM public.topics WHERE id = OLD."parentId");
+  BEGIN
+    IF v_target IS NOT NULL THEN
+      UPDATE public.topics SET "parentId" = v_target WHERE id = NEW.id;
+      DELETE FROM public.topics WHERE id = OLD."parentId";
+      UPDATE public.topics SET slug = v_slug WHERE id = NEW.id;
+    END IF;
+    RETURN NULL;
+  END $$;
+  CREATE TRIGGER z_move_topic AFTER UPDATE OF slug ON public.topics FOR EACH ROW EXECUTE FUNCTION public.move_topic();
 
   -- 读整行的；条件之外的行算不出来的，条件又写得比表达式长
   CREATE FUNCTION public.sticker_code(sticker public.stickers) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower($1.name) $$;
@@ -532,6 +599,401 @@ test('删掉上级，下级接过它的唯一编码：先补一条把引用空�
   assert.deepEqual(logs[0].patch, { parentId: null });
   assert.equal((await server.history(mark)).length, 2);
   await converge([amy, ben], 'topics');
+});
+
+test('按条件同步的设备：补的那条「改成空」不会让它以为记录开始符合条件；本来就有这条记录的照样收到', async () => {
+  await server.db.exec(`INSERT INTO public.topics VALUES
+    ('${id(150)}', '关于', NULL), ('${id(151)}', '首页', NULL), ('${id(152)}', '团队', '${id(150)}')`);
+  const [amy, top, under] = [await synced(AMY), await synced(BEN), await synced(BEN)];
+  // 一台只要顶层的，一台只要「关于」下面的：引用只在按条件同步的设备上不成立，它们的表不建外键
+  for (const [device, condition] of [
+    [top, '"parentId" IS NOT NULL'],
+    [under, `"parentId" IS DISTINCT FROM '${id(150)}'`]
+  ]) {
+    await server.db.exec(`
+      ALTER TABLE ${device.schema}.topics DROP CONSTRAINT "topics_parentId_fkey";
+      DELETE FROM ${device.schema}.topics WHERE ${condition}`);
+  }
+  await amy.edit(
+    ['topics', 'UPDATE', id(152), { parentId: id(151) }],
+    ['topics', 'DELETE', id(150)],
+    ['topics', 'UPDATE', id(152), { slug: '关于' }]
+  );
+  await amy.push();
+  await top.pullWhere('topics', 'parentId', null);
+  assert.deepEqual(
+    Object.keys(await top.table('topics')).filter(n => [150, 151, 152].includes(Number(n))),
+    ['151']
+  );
+  await under.pullWhere('topics', 'parentId', id(150));
+  assert.deepEqual(await under.table('topics'), { 152: (await server.table('topics'))[152] });
+});
+
+test('按条件同步的设备还留着早先离开条件的两条，它们互相引用着一起删掉：设备上也删得掉', async () => {
+  await server.db.exec(`INSERT INTO public.nodes VALUES
+    ('${id(156)}', '左', '${id(157)}'), ('${id(157)}', '右', '${id(156)}'), ('${id(158)}', '中', NULL)`);
+  const [amy, eve] = [await synced(AMY), await synced(BEN)];
+  await amy.edit(['nodes', 'DELETE', id(156)], ['nodes', 'DELETE', id(157)]);
+  await amy.push();
+  await eve.pullWhere('nodes', 'nextId', null);
+  assert.deepEqual(await eve.table('nodes'), await server.table('nodes'));
+});
+
+test('唯一索引用到自己写的函数：不去跑它，原样的值换了手也排得好', async t => {
+  const own = await createServer({
+    tables: `
+      CREATE FUNCTION spelled(value text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(value)';
+      CREATE TABLE labels (id uuid PRIMARY KEY, title text, name text);
+      CREATE UNIQUE INDEX ON labels (spelled(name)) WHERE title IS NOT NULL`,
+    entities: { labels: 'Label' }
+  });
+  t.after(() => own.close());
+  await own.db.exec(`INSERT INTO public.labels VALUES ('${id(1)}', '甲', '合同'), ('${id(2)}', '乙', '发票')`);
+  const [amy, ben] = [await own.device(AMY), await own.device(BEN)];
+  for (const device of [amy, ben]) await device.restore();
+  const mark = await own.mark();
+  await amy.edit(
+    ['labels', 'UPDATE', id(1), { name: '合同（旧）' }],
+    ['labels', 'UPDATE', id(2), { name: '合同' }],
+    ['labels', 'UPDATE', id(1), { title: '甲，改过' }]
+  );
+  await amy.push();
+  assert.deepEqual((await own.logs(mark)).map(lineOf), ['UPDATE Label 1', 'UPDATE Label 2']);
+  await ben.pull();
+  assert.deepEqual(await ben.table('labels'), await own.table('labels'));
+});
+
+test('唯一索引用到自己写的函数：接过来的名字只差大小写，也当作同一个，等原来那条让出', async t => {
+  const own = await createServer({
+    tables: `
+      CREATE FUNCTION spelled(value text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(value)';
+      CREATE TABLE tags (id uuid PRIMARY KEY, name text, "parentId" uuid REFERENCES tags ON DELETE SET NULL);
+      CREATE UNIQUE INDEX ON tags (spelled(name))`,
+    entities: { tags: 'Tag' }
+  });
+  t.after(() => own.close());
+  await own.db.exec(`INSERT INTO public.tags VALUES
+    ('${id(1)}', 'About', NULL), ('${id(2)}', 'Home', NULL), ('${id(3)}', 'Team', '${id(1)}')`);
+  const [amy, ben] = [await own.device(AMY), await own.device(BEN)];
+  for (const device of [amy, ben]) await device.restore();
+  await amy.edit(
+    ['tags', 'UPDATE', id(3), { parentId: id(2) }],
+    ['tags', 'DELETE', id(1)],
+    ['tags', 'UPDATE', id(3), { name: 'about' }]
+  );
+  await amy.push();
+  for (const device of [ben, amy]) {
+    await device.pull();
+    assert.deepEqual(await device.table('tags'), await own.table('tags'));
+  }
+});
+
+for (const { name, setup, type, extensions, skip, values } of alike) {
+  test(`唯一值按数据库自己的比法：${name}，接过来的写法不同，也等原来那条让出`, { skip }, async t => {
+    const own = await createServer({
+      tables: `${setup} CREATE TABLE tags (id uuid PRIMARY KEY, name ${type} UNIQUE, "parentId" uuid REFERENCES tags ON DELETE SET NULL);`,
+      entities: { tags: 'Tag' },
+      extensions
+    });
+    t.after(() => own.close());
+    await own.db.exec(`INSERT INTO public.tags VALUES
+      ('${id(1)}', '${values[0]}', NULL), ('${id(2)}', '${values[1]}', NULL), ('${id(3)}', '${values[2]}', '${id(1)}')`);
+    const [amy, ben] = [await own.device(AMY), await own.device(BEN)];
+    for (const device of [amy, ben]) await device.restore();
+    const mark = await own.mark();
+    await amy.edit(
+      ['tags', 'UPDATE', id(3), { parentId: id(2) }],
+      ['tags', 'DELETE', id(1)],
+      ['tags', 'UPDATE', id(3), { name: values[3] }]
+    );
+    await amy.push();
+    assert.deepEqual((await own.logs(mark)).map(lineOf), ['UPDATE Tag 3', 'DELETE Tag 1', 'UPDATE Tag 3']);
+    for (const device of [ben, amy]) {
+      await device.pull();
+      assert.deepEqual(await device.table('tags'), await own.table('tags'));
+    }
+  });
+}
+
+test('数据库挪走下级、删掉原来的上级、又把编码给了下级：推送的设备不知道，补的那几条它也收', async () => {
+  await server.db.exec(`INSERT INTO public.topics VALUES
+    ('${id(153)}', '旧栏目', NULL), ('${id(154)}', '新栏目', NULL), ('${id(155)}', '稿件', '${id(153)}')`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(['topics', 'UPDATE', id(155), { slug: '归到新栏目下面' }]);
+  await amy.push();
+  assert.deepEqual((await server.table('topics'))[155], { id: id(155), slug: '旧栏目', parentId: id(154) });
+  const [blanked, removed] = await server.logs(mark);
+  assert.deepEqual([lineOf(blanked), lineOf(removed)], ['UPDATE Topic 155', 'DELETE Topic 153']);
+  // 新的上级早就在，直接写上
+  assert.deepEqual([blanked.patch, blanked.clientId], [{ parentId: id(154) }, null]);
+  await converge([amy, ben], 'topics');
+});
+
+test('几列一起的外键：先换掉的是指着编号的那一列，被别的记录引用着的列不动', async () => {
+  const tenant = id(160);
+  await server.db.exec(`INSERT INTO public.spaces VALUES
+    ('${id(161)}', '关于', NULL, '${tenant}'), ('${id(162)}', '首页', NULL, '${tenant}'),
+    ('${id(163)}', '团队', '${id(161)}', '${tenant}'), ('${id(164)}', '小组', '${id(163)}', '${tenant}')`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(
+    ['spaces', 'UPDATE', id(163), { parentId: id(162) }],
+    ['spaces', 'DELETE', id(161)],
+    ['spaces', 'UPDATE', id(163), { slug: '关于' }]
+  );
+  await amy.push();
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['UPDATE Space 163', 'DELETE Space 161', 'UPDATE Space 163']);
+  assert.deepEqual(logs[0].patch, { parentId: id(162) });
+  await converge([amy, ben], 'spaces');
+});
+
+test('空出来的那一列，记录自己这次没有改：最后也写回真的', async () => {
+  const tenant = id(165);
+  await server.db.exec(`INSERT INTO public.spaces VALUES
+    ('${id(166)}', '总部', NULL, '${tenant}'), ('${id(167)}', '分部', '${id(166)}', '${tenant}')`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  // 退出租户，两列里空了一列，数据库就不查这条外键：上级的编号还留着
+  await amy.edit(
+    ['spaces', 'UPDATE', id(167), { tenantId: null }],
+    ['spaces', 'DELETE', id(166)],
+    ['spaces', 'UPDATE', id(167), { slug: '总部' }]
+  );
+  await amy.push();
+  assert.equal((await server.table('spaces'))[167].parentId, id(166));
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['UPDATE Space 167', 'DELETE Space 166', 'UPDATE Space 167', 'UPDATE Space 167']);
+  assert.deepEqual([logs[0].patch, logs[3].patch], [{ parentId: null }, { parentId: id(166) }]);
+  await converge([amy, ben], 'spaces');
+  // 历史里只写它真的改了的
+  const written = (await server.history(mark)).find(entry => entry.type === 'UPDATE');
+  assert.deepEqual(written.patch, { tenantId: null, slug: '总部' });
+  assert.deepEqual(written.inversePatch, { tenantId: tenant, slug: '分部' });
+});
+
+test('时段不能重叠的预订：让出时段的在前，接过它的在后，让出之后又改过备注的也一样', async () => {
+  await server.db.exec(`INSERT INTO public.bookings VALUES
+    ('${id(170)}', '甲', 9, 10, false), ('${id(171)}', '乙', 11, 12, false),
+    ('${id(172)}', '丙', 13, 14, false), ('${id(173)}', '丁', 9, 10, true)`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  /** 推一次，看日志的先后；两台设备都照着做得完 */
+  const pushed = async (...edits) => {
+    const mark = await server.mark();
+    await amy.edit(...edits.map(([op, n, row]) => ['bookings', op, id(n), row]));
+    await amy.push();
+    await converge([amy, ben], 'bookings');
+    return (await server.logs(mark)).map(lineOf);
+  };
+  // 接手的写在让出的后面，让出的又改了备注
+  assert.deepEqual(
+    await pushed(
+      ['UPDATE', 170, { from: 15, to: 16 }],
+      ['UPDATE', 171, { from: 9, to: 10 }],
+      ['UPDATE', 170, { title: '甲，带投影仪' }]
+    ),
+    ['UPDATE Booking 170', 'UPDATE Booking 171']
+  );
+  // 接手的先改过备注：写进数据库的时候它排在让出的前面
+  assert.deepEqual(
+    await pushed(
+      ['UPDATE', 170, { title: '甲，要投影' }],
+      ['UPDATE', 171, { from: 17, to: 18 }],
+      ['UPDATE', 170, { from: 9, to: 10 }]
+    ),
+    ['UPDATE Booking 171', 'UPDATE Booking 170']
+  );
+  // 挪走，原来的时段新建一条；取消的不占时段
+  assert.deepEqual(
+    await pushed(
+      ['UPDATE', 172, { from: 19, to: 20 }],
+      ['INSERT', 174, { title: '戊', from: 13, to: 14, void: false }]
+    ),
+    ['UPDATE Booking 172', 'INSERT Booking 174']
+  );
+  assert.deepEqual(
+    await pushed(
+      ['UPDATE', 174, { void: true }],
+      ['UPDATE', 173, { from: 13, to: 14, void: false }],
+      ['UPDATE', 174, { title: '戊，取消了' }]
+    ),
+    ['UPDATE Booking 174', 'UPDATE Booking 173']
+  );
+});
+
+test('外键引用的是另一个唯一的列：那一列改了、换了主人，引用它的跟着排', async () => {
+  await server.db.exec(`
+    INSERT INTO public.brands VALUES ('${id(180)}', 'A', '甲'), ('${id(181)}', 'B', '乙');
+    INSERT INTO public.goods VALUES ('${id(182)}', '杯子', 'A');
+    INSERT INTO public.wares VALUES ('${id(183)}', '盘子', 'B')`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  // 数据库会跟着改引用，另一台设备上不会：先空出来，品牌改完再写上真的
+  await server.db.exec(`ALTER TABLE ${ben.schema}.goods DROP CONSTRAINT goods_brand_fkey;
+    ALTER TABLE ${ben.schema}.goods ADD FOREIGN KEY (brand) REFERENCES ${ben.schema}.brands (code)`);
+  let mark = await server.mark();
+  await amy.edit(['brands', 'UPDATE', id(180), { code: 'C' }]);
+  await amy.push();
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['UPDATE Good 182', 'UPDATE Brand 180', 'UPDATE Good 182', 'UPDATE Good 182']);
+  assert.deepEqual([logs[0].patch, logs[2].patch], [{ brand: null }, { brand: 'C' }]);
+  await converge([amy, ben], 'brands', 'goods');
+  // 引用必填的空不出来：品牌先有了新编码，它才指过去；旧编码没人用了才收回
+  mark = await server.mark();
+  await amy.edit(
+    ['wares', 'UPDATE', id(183), { title: '盘子，换品牌' }],
+    ['brands', 'UPDATE', id(180), { code: 'D' }],
+    ['wares', 'UPDATE', id(183), { brand: 'D' }],
+    ['brands', 'UPDATE', id(181), { code: 'E' }],
+    ['brands', 'UPDATE', id(180), { title: '甲，改过' }]
+  );
+  await amy.push();
+  assert.deepEqual(
+    (await server.logs(mark)).map(lineOf).filter(line => !line.includes('Good')),
+    ['UPDATE Brand 180', 'UPDATE Ware 183', 'UPDATE Brand 181']
+  );
+  await converge([amy, ben], 'brands', 'goods', 'wares');
+});
+
+test('上级删掉、用旧名重建，下级归到重建的那条下面：推送的设备关掉再开，认不出补的那几条，拉完仍跟数据库一样', async () => {
+  await server.db.exec(
+    `INSERT INTO public.topics VALUES ('${id(190)}', '活动', NULL), ('${id(192)}', '海报', '${id(190)}')`
+  );
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(
+    ['topics', 'UPDATE', id(192), { parentId: null }],
+    ['topics', 'DELETE', id(190)],
+    ['topics', 'INSERT', id(193), { slug: '活动' }],
+    ['topics', 'UPDATE', id(192), { parentId: id(193) }]
+  );
+  await amy.push();
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), [
+    'UPDATE Topic 192',
+    'DELETE Topic 190',
+    'INSERT Topic 193',
+    'UPDATE Topic 192',
+    'UPDATE Topic 192'
+  ]);
+  assert.deepEqual(
+    [logs[0].patch, logs[3].patch, logs[4].patch],
+    [{ parentId: null }, { parentId: id(193) }, { parentId: id(193) }]
+  );
+  assert.ok(logs.every(log => log.clientId === amy.clientId));
+  amy.reopen();
+  await converge([amy, ben], 'topics');
+});
+
+test('推送时补过几条，设备没拉就关掉再开，又改了同一列推上去：之后拉到补的那几条，不会把它盖回去', async () => {
+  await server.db.exec(`INSERT INTO public.topics VALUES
+    ('${id(194)}', '展览', NULL), ('${id(195)}', '门票', '${id(194)}'), ('${id(196)}', '归档', NULL)`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  await amy.edit(
+    ['topics', 'UPDATE', id(195), { parentId: null }],
+    ['topics', 'DELETE', id(194)],
+    ['topics', 'INSERT', id(197), { slug: '展览' }],
+    ['topics', 'UPDATE', id(195), { parentId: id(197) }]
+  );
+  await amy.push();
+  amy.reopen();
+  await amy.edit(['topics', 'UPDATE', id(195), { parentId: id(196) }]);
+  await amy.push();
+  await converge([amy, ben], 'topics');
+});
+
+test('唯一值换手时改了大小写：数据库分大小写，设备上可能不分，也让出在前、接过在后', async () => {
+  await server.db.exec(`INSERT INTO public.stamps VALUES ('${id(200)}', 'Docs'), ('${id(201)}', 'Notes')`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(
+    ['stamps', 'UPDATE', id(200), { name: 'Old' }],
+    ['stamps', 'UPDATE', id(201), { name: 'docs' }],
+    ['stamps', 'UPDATE', id(200), { note: '又改过' }]
+  );
+  await amy.push();
+  assert.deepEqual((await server.logs(mark)).map(lineOf), ['UPDATE Stamp 200', 'UPDATE Stamp 201']);
+  await converge([amy, ben], 'stamps');
+});
+
+test('上级必填的，把下级提上来顶替上级，它下面有一条跟它同名：先挂到新的上级，不指着自己', async () => {
+  await server.db.exec(`INSERT INTO public.dirs VALUES
+    ('${id(202)}', '根', '${id(202)}'), ('${id(203)}', 'lib', '${id(202)}'), ('${id(204)}', 'src', '${id(203)}'), ('${id(205)}', 'src', '${id(204)}')`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(
+    ['dirs', 'UPDATE', id(204), { parentId: id(202) }],
+    ['dirs', 'DELETE', id(203)],
+    ['dirs', 'UPDATE', id(204), { name: 'lib' }]
+  );
+  await amy.push();
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['UPDATE Dir 204', 'DELETE Dir 203', 'UPDATE Dir 204']);
+  assert.deepEqual(logs[0].patch, { parentId: id(202) });
+  await converge([amy, ben], 'dirs');
+});
+
+test('不是根的一定要有上级：顶替上级的那条先挂到新的上级，不空着', async () => {
+  await server.db.exec(`INSERT INTO public.menus VALUES
+    ('${id(206)}', '首页', NULL, true), ('${id(207)}', '关于', '${id(206)}', false), ('${id(208)}', '团队', '${id(207)}', false)`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  await amy.edit(
+    ['menus', 'UPDATE', id(208), { parentId: id(206) }],
+    ['menus', 'DELETE', id(207)],
+    ['menus', 'UPDATE', id(208), { slug: '关于' }]
+  );
+  await amy.push();
+  await converge([amy, ben], 'menus');
+});
+
+test('拆掉外层，里层同名的挪到最上面：删除时设备自己会把引用置空，不提前空出来', async () => {
+  await server.db.exec(
+    `INSERT INTO public.drawers VALUES ('${id(210)}', '合同', NULL), ('${id(211)}', '合同', '${id(210)}')`
+  );
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(['drawers', 'DELETE', id(210)]);
+  await amy.push();
+  assert.deepEqual((await server.logs(mark)).map(lineOf), ['DELETE Drawer 210', 'UPDATE Drawer 211']);
+  await converge([amy, ben], 'drawers');
+});
+
+test('改名后套上一层用旧名新建的：等新的那层写完再归过去，之前留在原来的上级下面，不撞上最上面的同名', async () => {
+  await server.db.exec(`INSERT INTO public.drawers VALUES
+    ('${id(212)}', '一楼', NULL), ('${id(213)}', '杂志', '${id(212)}'), ('${id(214)}', '杂志（旧）', NULL)`);
+  const [amy, ben] = [await synced(AMY), await synced(BEN)];
+  const mark = await server.mark();
+  await amy.edit(
+    ['drawers', 'UPDATE', id(213), { name: '杂志（旧）' }],
+    ['drawers', 'INSERT', id(215), { name: '杂志', parentId: id(212) }],
+    ['drawers', 'UPDATE', id(213), { parentId: id(215) }]
+  );
+  await amy.push();
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['UPDATE Drawer 213', 'INSERT Drawer 215', 'UPDATE Drawer 213']);
+  assert.deepEqual([logs[0].patch, logs[2].patch], [{ name: '杂志（旧）', parentId: id(212) }, { parentId: id(215) }]);
+  await converge([amy, ben], 'drawers');
+});
+
+test('空值也算重复的唯一约束：让出空值的在前，占用空值的在后', async t => {
+  const own = await createServer({
+    tables: 'CREATE TABLE desks (id uuid PRIMARY KEY, title text, code text, UNIQUE NULLS NOT DISTINCT (code))',
+    entities: { desks: 'Desk' }
+  });
+  t.after(() => own.close());
+  await own.db.exec(`INSERT INTO public.desks VALUES ('${id(1)}', '甲', NULL), ('${id(2)}', '乙', 'x')`);
+  const [amy, ben] = [await own.device(AMY), await own.device(BEN)];
+  for (const device of [amy, ben]) await device.restore();
+  const mark = await own.mark();
+  await amy.edit(
+    ['desks', 'UPDATE', id(1), { code: 'y' }],
+    ['desks', 'UPDATE', id(2), { code: null }],
+    ['desks', 'UPDATE', id(1), { title: '甲，改过' }]
+  );
+  await amy.push();
+  assert.deepEqual((await own.logs(mark)).map(lineOf), ['UPDATE Desk 1', 'UPDATE Desk 2']);
+  await ben.pull();
+  assert.deepEqual(await ben.table('desks'), await own.table('desks'));
 });
 
 test('数据库补出来的互相引用：新建的先空着引用，等对方写完再补上，停在哪一条之后都存得下', async () => {

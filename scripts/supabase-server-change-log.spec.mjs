@@ -20,6 +20,7 @@ const tables = `
   CREATE TABLE files (id uuid PRIMARY KEY, title text, "folderId" uuid REFERENCES folders ON DELETE SET NULL);
   CREATE TABLE comments (id uuid PRIMARY KEY, body text, "fileId" uuid NOT NULL REFERENCES files ON DELETE CASCADE);
   CREATE TABLE boards (id uuid PRIMARY KEY, title text, note text, rx_bucket text NOT NULL);
+  CREATE TABLE shelves (id uuid PRIMARY KEY, title text NOT NULL UNIQUE, slug text);
 `;
 
 const entities = {
@@ -33,7 +34,8 @@ const entities = {
   folders: 'Folder',
   files: 'File',
   comments: 'Comment',
-  boards: 'Board'
+  boards: 'Board',
+  shelves: 'Shelf'
 };
 
 const serverOnly = `
@@ -41,7 +43,7 @@ const serverOnly = `
   CREATE EXTENSION hstore;
   ALTER TABLE public.odd ADD tags hstore DEFAULT 'color=>red';
 
-  -- 笔记：一列由触发器算，一列只有服务端有、带默认值
+  -- 笔记与书架：一列由触发器算；笔记还有一列只有服务端有、带默认值
   ALTER TABLE public.notes ADD status text NOT NULL DEFAULT 'draft';
   CREATE FUNCTION public.fill_note() RETURNS trigger LANGUAGE plpgsql AS $$
   BEGIN
@@ -49,6 +51,7 @@ const serverOnly = `
     RETURN NEW;
   END $$;
   CREATE TRIGGER fill_note BEFORE INSERT OR UPDATE ON public.notes FOR EACH ROW EXECUTE FUNCTION public.fill_note();
+  CREATE TRIGGER fill_shelf BEFORE INSERT OR UPDATE ON public.shelves FOR EACH ROW EXECUTE FUNCTION public.fill_note();
 
   -- 任务：正文写成「完成」的，状态跟着改成 done；状态不许改成 archived，改了就改回原样
   CREATE FUNCTION public.settle_task() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -216,6 +219,13 @@ test('数据库没报错却没留下来的写入：新建、修改被丢掉，�
   const result = await amy.push();
   assert.deepEqual(outcomes(result), { 5: 'denied', 6: 'denied', 7: 'denied', 8: 'denied' });
   assert.deepEqual(result.change_id_mapping, []);
+  // 拦下写入和删除的，跟行级安全拦下的分不出来；写进去又变了样的，说数据库没有留下
+  assert.deepEqual(result.entity_results.map(item => item.message).sort(), [
+    `rx: DELETE denied by row-level security: public.drafts id=${id(7)}`,
+    `rx: UPDATE denied by row-level security: public.drafts id=${id(5)}`,
+    'rx: the database did not keep this write',
+    'rx: the database did not keep this write'
+  ]);
 
   const after = await server.table('drafts');
   assert.deepEqual(Object.keys(after), Object.keys(before));
@@ -482,6 +492,86 @@ test('按条件同步：推上去的被数据库改回符合条件的，补给�
   const stored = (await server.table('tasks'))[44];
   assert.deepEqual([stored.title, stored.body, stored.status], ['后来改的', '改过', 'doing']);
   for (const device of [amy, ben]) assert.deepEqual((await device.table('tasks'))[44], stored);
+});
+
+for (const [n, name, ...edits] of [
+  [39, '没拉就删了'],
+  [45, '没拉就改了那一列、又删了', ['tasks', 'UPDATE', id(45), { status: 'todo' }]]
+]) {
+  test(`按条件同步：别人把记录改成符合条件的，设备${name}：之后拉到整行，也拉得到补的删除，不会一直留着`, async () => {
+    const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
+    await amy.edit(['tasks', 'INSERT', id(n), { title: '甲', body: '正文', status: 'doing' }]);
+    await amy.push();
+    await ben.pull();
+    await ben.edit(['tasks', 'UPDATE', id(n), { status: 'review' }]);
+    await ben.push();
+    for (const step of [...edits, ['tasks', 'DELETE', id(n)]]) {
+      await amy.edit(step);
+      await amy.push();
+    }
+    const rows = await amy.pullWhere('tasks', 'status', 'review');
+    assert.deepEqual(rows.filter(row => row.entityId === id(n) && row.clientId !== amy.clientId).map(lineOf), [
+      `INSERT Task ${n}`,
+      `DELETE Task ${n}`
+    ]);
+    assert.equal((await amy.table('tasks'))[n], undefined);
+  });
+}
+
+test('数据库另外改过列的记录，设备拉到之后再删只有一条删除；撤销删除，补的只是那几列', async () => {
+  const amy = await server.device(AMY);
+  await amy.edit(['shelves', 'INSERT', id(46), { title: 'Novels' }]);
+  await amy.push();
+  await amy.pull();
+  const mark = await server.mark();
+  await amy.edit(['shelves', 'DELETE', id(46)]);
+  await amy.push();
+  await amy.edit(['shelves', 'INSERT', id(46), { title: 'Novels' }]);
+  await amy.push();
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['DELETE Shelf 46', 'INSERT Shelf 46', 'UPDATE Shelf 46']);
+  assert.deepEqual(logs[2].patch, { slug: 'novels' });
+  await amy.pull();
+  assert.deepEqual(await amy.table('shelves'), await server.table('shelves'));
+});
+
+test('删掉又重建过的记录，没拉就又删掉、名字让给了别的：之后拉到补的那条，存得下，也不会把它带回来', async () => {
+  const amy = await server.device(AMY);
+  await amy.edit(['shelves', 'INSERT', id(47), { title: 'Old' }]);
+  await amy.push();
+  await amy.pull();
+  await amy.edit(['shelves', 'DELETE', id(47)], ['shelves', 'INSERT', id(47), { title: 'New' }]);
+  await amy.push();
+  await amy.edit(['shelves', 'DELETE', id(47)], ['shelves', 'INSERT', id(48), { title: 'New' }]);
+  await amy.push();
+  await amy.pull();
+  const stored = await server.table('shelves');
+  assert.deepEqual([stored[47], stored[48].slug], [undefined, 'new']);
+  assert.deepEqual(await amy.table('shelves'), stored);
+});
+
+test('没看到别人的修改就删了，没拉又撤销删除：之后拉到补的那条删除，记录还在', async () => {
+  const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
+  await amy.edit(['tasks', 'INSERT', id(49), { title: '甲', body: '正文' }]);
+  await amy.push();
+  await ben.pull();
+  await ben.edit(['tasks', 'UPDATE', id(49), { title: '乙改的' }]);
+  await ben.push();
+  const mark = await server.mark();
+  await amy.edit(['tasks', 'DELETE', id(49)]);
+  await amy.push();
+  await amy.edit(['tasks', 'INSERT', id(49), { title: '甲', body: '正文' }]);
+  await amy.push();
+  assert.deepEqual((await server.logs(mark)).map(lineOf), [
+    'DELETE Task 49',
+    'DELETE Task 49',
+    'INSERT Task 49',
+    'INSERT Task 49'
+  ]);
+  await amy.pull();
+  const stored = (await server.table('tasks'))[49];
+  assert.equal(stored.title, '甲');
+  assert.deepEqual((await amy.table('tasks'))[49], stored);
 });
 
 test('登录用户没有读取权限的列：不进日志，历史里有；只改了这种列的没有日志', async () => {

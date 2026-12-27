@@ -6,7 +6,9 @@ import { AMY, BEN, createServer, id, lineOf, payloadOf, sourceChange } from './s
 // 推送的变更日志由服务端按真正落库的行来写（US-250）：各种表结构上的随机推送。
 // 一台设备离线随便改，攒几步推一次；另一台一条一个事务地照做。一条一页是最严的断法：停在哪一条之后外键、唯一值与检查约束
 // 都成立，页怎么切就都存得下。推完两台设备都要等于数据库。
+// 推的那台有时推完就关掉再开，补的那几条不再认得是自己的；有时没拉就接着改、接着推。
 // 随机数的种子是固定的，失败了照原样重来；想多跑几轮，用 RX_TEST_RANDOM_PUSHES 设每种结构推几次。
+// 换了种子、推得多了也可能红：几条互相引用、一起删掉，引用又不许空，先换成别的那条正好撞上同名的，是 US-250 写明的已知限制。
 
 const PUSHES = Number(process.env.RX_TEST_RANDOM_PUSHES ?? 5);
 // 种子挑过：从 SQL 里拿掉「排先后」「唯一值先让出再占用」「互相引用的一起删时补一条」里的任何一样，默认这几次就会红
@@ -262,6 +264,40 @@ const structures = {
     `,
     deviceOnly: `ALTER TABLE links ADD FOREIGN KEY ("targetId") REFERENCES targets;`,
     values: { targets: { title: TEXTS }, links: { targetId: to('targets'), title: TEXTS } }
+  },
+  '必填的上级：最上面的指着自己，同一个上级下不重名': {
+    tables: `
+      CREATE TABLE dirs (
+        id uuid PRIMARY KEY, "parentId" uuid NOT NULL REFERENCES dirs ON DELETE CASCADE, name text NOT NULL, note text,
+        UNIQUE ("parentId", name)
+      );
+    `,
+    values: { dirs: { parentId: to('dirs', { required: true }), name: ['a', 'b', 'c'], note: TEXTS } }
+  },
+  不是根的一定要有上级: {
+    tables: `
+      CREATE TABLE menus (
+        id uuid PRIMARY KEY, "parentId" uuid REFERENCES menus ON DELETE CASCADE, root boolean NOT NULL,
+        slug text NOT NULL UNIQUE, CHECK (root OR "parentId" IS NOT NULL)
+      );
+    `,
+    values: { menus: { parentId: to('menus'), root: [true, false], slug: ['a', 'b', 'c', 'd', 'e'] } }
+  },
+  '上级删掉就挪到最上面，同级不重名，顶层也算一级': {
+    tables: `
+      CREATE TABLE drawers (id uuid PRIMARY KEY, "parentId" uuid REFERENCES drawers ON DELETE SET NULL, name text NOT NULL);
+      CREATE UNIQUE INDEX ON drawers (COALESCE("parentId"::text, ''), name);
+    `,
+    values: { drawers: { parentId: to('drawers'), name: ['a', 'b', 'c', 'd'] } }
+  },
+  '区间排他：时段不重叠': {
+    tables: `
+      CREATE TABLE stays (
+        id uuid PRIMARY KEY, day integer NOT NULL, days integer NOT NULL, note text,
+        EXCLUDE USING gist (int4range(day, day + days) WITH &&)
+      );
+    `,
+    values: { stays: { day: upTo(6), days: [1, 1, 2], note: TEXTS } }
   }
 };
 
@@ -484,9 +520,10 @@ const orderedPayload = (changes, structure) => {
 const push = async payload => {
   try {
     const result = await server.call(AMY, payload);
+    amy.acknowledge(result);
     return result.entity_results.every(item => item.status === 'applied');
   } catch (error) {
-    if (error.code === '23505') return false;
+    if (['23505', '23P01'].includes(error.code)) return false;
     throw error;
   }
 };
@@ -518,7 +555,12 @@ for (const [index, [name, structure]] of Object.entries(structures).entries()) {
       assert.deepEqual(await contents(ben.schema, structure), expected, `拉取的设备和数据库不同，${about}`);
       // 有没收下的：客户端会撤回本地的改动，这里重新装上服务端的样子
       if (!whole) await amy.restore(tables);
-      await amy.pull();
+      if (round % 2 === 0) amy.reopen();
+      // 有时没拉就接着改，最后一次一定拉。日志里有它手里没有的新行，就先拉：没拉到就把上级删掉、把唯一值让给别的，
+      // 设备走到了日志前面，那条新行怎么排都存不下。客户端每次推送之前都先拉
+      const unknown = logs.some(log => log.type === 'INSERT' && !log.localId);
+      if (round % 3 === 0 && round < PUSHES && !unknown) continue;
+      await assert.doesNotReject(amy.pull, `推送的设备存不下，${about}`);
       assert.deepEqual(await contents(amy.schema, structure), expected, `推送的设备和数据库不同，${about}`);
     }
     t.diagnostic(`推了 ${PUSHES} 次，全收下 ${accepted} 次，日志 ${written} 条`);
