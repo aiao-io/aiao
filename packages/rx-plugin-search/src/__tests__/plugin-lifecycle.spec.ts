@@ -652,21 +652,40 @@ describe('search plugin lifecycle', () => {
     expect(fake.listeners.get(ENTITY_LOCAL_CREATE_EVENT)).toHaveLength(0);
   });
 
-  it('别的标签页离开：已注册的 handle 全部重查，它最后几笔写入可能没来得及通知', async () => {
+  it('别的标签页离开：翻到第几页就重读几页，不闪加载中；没变不发，多了一条才发', async () => {
     const fake = buildFakeAiaoRx();
-    const search = vi.fn(async () => []);
+    const rows = Array.from({ length: 7 }, (_, index) => ({ id: `a${index}`, rank: index, matchedField: 'title' }));
+    const search = vi.fn(async ({ pageSize, table }: { pageSize: number; table: string }) =>
+      rows.slice(0, pageSize).map(hit => ({ ...hit, entity: 'Article', collection: table, snippet: hit.id }))
+    );
     createSearchEngine.mockReturnValueOnce({ search } as never);
-    const plugin = aiaoRxPluginSearch(fake.rx, { debounce: 0 }) as AiaoRxPluginSearch;
+    const plugin = aiaoRxPluginSearch(fake.rx, { debounce: 0, pageSize: 2 }) as AiaoRxPluginSearch;
     installScoped(plugin);
     await plugin.ready;
     const handle = plugin.search('hello');
-    await vi.waitFor(() => expect(search).toHaveBeenCalled());
-    await vi.waitFor(async () => expect(await firstValueFrom(handle.state$)).toBe('empty'));
+    const states: SearchState[] = [];
+    const seen: string[][] = [];
+    handle.state$.subscribe(state => states.push(state));
+    handle.results$.subscribe(results => seen.push(results.map(({ id }) => id)));
+    await vi.waitFor(() => expect(states.at(-1)).toBe('success'));
+    await handle.loadMore();
+    await handle.loadMore();
+    expect(seen.at(-1)).toHaveLength(6);
+    const peerLeft = () => fake.listeners.get(PEER_LEFT_EVENT)?.forEach(listener => (listener as () => void)());
     const before = search.mock.calls.length;
+    states.length = 0;
+    seen.length = 0;
 
-    for (const listener of fake.listeners.get(PEER_LEFT_EVENT) ?? []) (listener as () => void)();
-
+    peerLeft();
     await vi.waitFor(() => expect(search.mock.calls.length).toBeGreaterThan(before));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    expect({ states, seen }).toEqual({ states: [], seen: [] });
+
+    // 离开的标签页存的，没来得及通知
+    rows.unshift({ id: 'missed', rank: -1, matchedField: 'title' });
+    peerLeft();
+    await vi.waitFor(() => expect(seen).toEqual([['missed', 'a0', 'a1', 'a2', 'a3', 'a4']]));
+    expect(states).toEqual([]);
     handle.destroy();
   });
 

@@ -91,6 +91,11 @@ export class BoardSearchSource implements SearchSourceLike {
       isSearchableQuery: q => q.trim().length > 0,
       debounceMs: this.options.debounceMs ?? 300,
       subscribeDataChanges: onChange => this.subscribeBoardChanges(onChange),
+      // 别的标签页离开：它最后几笔写入可能没来得及转发
+      subscribeRereads: onReread => {
+        this.rx.addEventListener(PEER_LEFT_EVENT, onReread);
+        return () => this.rx.removeEventListener(PEER_LEFT_EVENT, onReread);
+      },
       refreshAuditMs: this.options.refreshAuditMs ?? 80
     });
     // SearchSourceLike 契约：search() 返回已执行查询的句柄
@@ -155,7 +160,7 @@ export class BoardSearchSource implements SearchSourceLike {
     return tasks.map(task => task.id);
   }
 
-  /** 任务 / 列的数据变更、别的标签页离开，使本次请求失效并重查（事务内的事件在 COMMIT 后派发）。 */
+  /** 任务 / 列的数据变更使本次请求失效并重查（事务内的事件在 COMMIT 后派发）。 */
   private subscribeBoardChanges(onChange: () => void): () => void {
     const listener = (event: {
       readonly type: string;
@@ -169,13 +174,10 @@ export class BoardSearchSource implements SearchSourceLike {
     this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, listener);
     this.rx.addEventListener(ENTITY_LOCAL_UPDATE_EVENT, listener);
     this.rx.addEventListener(ENTITY_LOCAL_REMOVE_EVENT, listener);
-    // 它最后几笔写入可能没来得及转发
-    this.rx.addEventListener(PEER_LEFT_EVENT, onChange);
     return () => {
       this.rx.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, listener);
       this.rx.removeEventListener(ENTITY_LOCAL_UPDATE_EVENT, listener);
       this.rx.removeEventListener(ENTITY_LOCAL_REMOVE_EVENT, listener);
-      this.rx.removeEventListener(PEER_LEFT_EVENT, onChange);
     };
   }
 }
