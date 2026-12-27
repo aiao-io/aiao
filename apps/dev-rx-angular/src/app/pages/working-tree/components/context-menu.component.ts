@@ -1,9 +1,9 @@
 import { CommonModule } from '@angular/common';
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   ElementRef,
   HostListener,
   input,
@@ -46,7 +46,8 @@ const SEPARATOR_HEIGHT = 9;
  * Escape 走 document 级监听。菜单项是 `<button role="menuitem">`，键盘可达。
  * 位置按视口夹回：贴边右键时菜单不会伸出窗口（GitHub Desktop 的同款行为）。
  *
- * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；关闭时焦点还给打开它的那一行。
+ * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；Tab 关闭菜单；关闭时焦点还给打开它的那一行。
+ * 菜单开着时又在别处打开一次，焦点进新菜单，关闭后还给新的那一行。
  * 菜单自己不再弹浏览器的右键菜单：Windows 上菜单键在松开时才派发 `contextmenu`，那时焦点已经在菜单里。
  */
 @Component({
@@ -72,7 +73,7 @@ const SEPARATOR_HEIGHT = 9;
         [style.top.px]="clampedY()"
         [style.width.px]="MENU_WIDTH"
         (contextmenu)="$event.preventDefault()"
-        (keydown)="moveMenuFocus(menuPanel, $event)"
+        (keydown)="onMenuKeydown(menuPanel, $event)"
         aria-label="Context menu"
         role="menu"
         tabindex="-1"
@@ -118,7 +119,6 @@ export class WorkingTreeContextMenuComponent {
   });
 
   protected readonly MENU_WIDTH = MENU_WIDTH;
-  protected readonly moveMenuFocus = moveMenuFocus;
 
   readonly menu = input<WorkingTreeContextMenuState | null>(null);
 
@@ -126,14 +126,17 @@ export class WorkingTreeContextMenuComponent {
   readonly closeRequested = output<void>();
 
   constructor() {
-    effect(() => {
+    // 渲染之后再挪焦点：菜单开着时换了内容，新的菜单项要等模板更新完才在
+    afterRenderEffect(() => {
+      const menu = this.menu();
       const panel = this.menuPanel()?.nativeElement;
-      if (panel === undefined) {
+      if (menu === null || panel === undefined) {
         restoreFocus(this.#opener);
         this.#opener = null;
         return;
       }
-      this.#opener = document.activeElement;
+      // 焦点已在菜单里则保留原来那个打开者
+      if (!panel.contains(document.activeElement)) this.#opener = document.activeElement;
       panel.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     });
   }
@@ -141,5 +144,12 @@ export class WorkingTreeContextMenuComponent {
   @HostListener('document:keydown.escape')
   onDocumentEscape(): void {
     if (this.menu() !== null) this.closeRequested.emit();
+  }
+
+  /** Tab 离开菜单即关闭，焦点回原行；方向键与 Home / End 在菜单项之间移动。 */
+  protected onMenuKeydown(panel: HTMLElement, event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return moveMenuFocus(panel, event);
+    event.preventDefault();
+    this.closeRequested.emit();
   }
 }

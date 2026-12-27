@@ -17,7 +17,8 @@ const SEPARATOR_HEIGHT = 9;
  * Escape 走 document 级监听。菜单项是 `<button role="menuitem">`，键盘可达。
  * 位置按视口夹回：贴边右键时菜单不会伸出窗口（GitHub Desktop 的同款行为）。
  *
- * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；关闭时焦点还给打开它的那一行。
+ * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；Tab 关闭菜单；关闭时焦点还给打开它的那一行。
+ * 菜单开着时又在别处打开一次，焦点进新菜单，关闭后还给新的那一行。
  * 菜单自己不再弹浏览器的右键菜单：Windows 上菜单键在松开时才派发 `contextmenu`，那时焦点已经在菜单里。
  */
 const props = defineProps<{
@@ -48,18 +49,26 @@ const panel = ref<HTMLElement | null>(null);
 /** 打开菜单的那一行：焦点移进菜单之前记下，关闭时还给它 */
 let opener: Element | null = null;
 watch(
-  () => props.menu !== null,
-  open => {
-    if (!open) {
+  () => props.menu,
+  menu => {
+    if (menu === null) {
       restoreFocus(opener);
       opener = null;
       return;
     }
-    opener = document.activeElement;
+    // 菜单开着时换了内容也要重记；焦点已在菜单里则保留原来那个
+    if (!panel.value?.contains(document.activeElement)) opener = document.activeElement;
     panel.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   },
   { flush: 'post' }
 );
+
+/** Tab 离开菜单即关闭，焦点回原行；方向键与 Home / End 在菜单项之间移动。 */
+const onMenuKeydown = (event: KeyboardEvent): void => {
+  if (event.key !== 'Tab') return moveMenuFocus(event.currentTarget as HTMLElement, event);
+  event.preventDefault();
+  emit('closeRequested');
+};
 
 /** Escape 走 document 级监听而不是挂在容器上：焦点在菜单任意子元素上时事件都能冒泡到 document。
  *  只认 Escape（Angular 侧是 key 过滤的 `keydown.escape` 监听）：其余按键不关菜单。 */
@@ -87,7 +96,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown)
       ref="panel"
       :style="{ left: clampedX + 'px', top: clampedY + 'px', width: MENU_WIDTH + 'px' }"
       @contextmenu.prevent
-      @keydown="moveMenuFocus($event.currentTarget as HTMLElement, $event)"
+      @keydown="onMenuKeydown"
       aria-label="Context menu"
       role="menu"
       tabindex="-1"

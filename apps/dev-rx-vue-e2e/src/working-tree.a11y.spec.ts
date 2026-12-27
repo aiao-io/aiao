@@ -508,11 +508,13 @@ test.describe('Working Tree Page A11y', () => {
     await expect(page.getByTestId('wt-branch-menu-popup')).toBeVisible({ timeout: 10000 });
     await page.locator('[data-testid="wt-branch-item"][data-branch-id="main"]').click({ button: 'right' });
     await expect(page.getByTestId('wt-branch-menu-copy')).toBeVisible({ timeout: 10000 });
-    // 右键不聚焦行：把焦点锚在菜单背板上（菜单项的前一个 Tab 停靠点），走查才收得到菜单项。
-    await page.locator('[aria-label="Close context menu"]').focus();
-    const branchActions = ['wt-branch-menu-copy', 'wt-branch-menu-worktree', 'wt-branch-menu-delete'] as const;
-    const actionsReached = await walkPanelWithTab(page, branchActions);
-    expectReachedWithIndicator(actionsReached, branchActions);
+    // 打开即聚焦第一项；菜单项之间用方向键走（Tab 关闭菜单）。先按一下 Home，让焦点环按键盘操作显示
+    await page.keyboard.press('Home');
+    await expectFocusVisible(page.getByTestId('wt-branch-menu-copy'));
+    await page.keyboard.press('ArrowDown');
+    await expectFocusVisible(page.getByTestId('wt-branch-menu-worktree'));
+    await page.keyboard.press('ArrowDown');
+    await expectFocusVisible(page.getByTestId('wt-branch-menu-delete'));
     await page.keyboard.press('Escape');
 
     // 变更列表的行（数据来自 /todo 页的一条 Todo）要能被走到。
@@ -771,6 +773,35 @@ test.describe('Working Tree Page A11y', () => {
     await expect(page.getByTestId('wt-status-branch')).toHaveText('feature/stale', { timeout: 30000 });
     await expect(page.getByTestId('wt-status-entry-count')).toHaveText('2', { timeout: 30000 });
     await other.close();
+  });
+
+  test('菜单里按 Tab 关闭菜单、焦点回原行；菜单开着时在别的行再开一次，焦点跟着走', async ({ page }) => {
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'tab-first');
+    await writeTodo(page, 'tab-second');
+    const rows = page.getByTestId('wt-diff-item');
+    await expect(rows).toHaveCount(2, { timeout: 30000 });
+    const menu = page.getByRole('menu', { name: 'Context menu' });
+    const discard = page.getByTestId('wt-discard');
+
+    await rows.nth(0).focus();
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await page.keyboard.press('Shift+F10');
+      await expect(discard).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(menu).toHaveCount(0);
+      await expect(rows.nth(0)).toBeFocused();
+    }
+
+    await page.keyboard.press('Shift+F10');
+    await expect(discard).toBeFocused();
+    // 菜单还开着，焦点被移到另一行（读屏的浏览光标会这样做）
+    await rows.nth(1).focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(discard).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(rows.nth(1)).toBeFocused();
   });
 
   test('另一个标签页抢先写入：提交、放弃、恢复撞上冲突都有 alert 播报，随后重试成功', async ({ page }) => {
