@@ -228,8 +228,14 @@ describe.each(Object.entries(NOTIFYING_DATABASES))(
         await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(1), 5000);
         await history.undo();
         const rows = await mine.rows();
-        await mine.beforePushReads('ReplayFolder', () => history.redo());
+        // 钩子没触发时这一条要红：下面几条断言在「途中根本没重做」时也成立
+        let during: unknown;
+        await mine.beforePushReads('ReplayFolder', async () => {
+          await history.redo();
+          during = await firstValueFrom(history.redoBarrier$);
+        });
         expect(await mine.push()).toEqual([]);
+        expect(during).toEqual(PASSED);
         expect(await mine.rows()).toEqual(rows);
         await vi.waitFor(async () => expect(await firstValueFrom(history.redoBarrier$)).toBeNull(), 5000);
         expect(await firstValueFrom(history.redoCount$)).toBe(1);
