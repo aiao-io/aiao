@@ -919,6 +919,39 @@ describe('补齐脚本', { skip }, () => {
     for (const scripts of [ofCinema, ofShop, ofCinema]) await settle(server, scripts);
   });
 
+  test('每个版本给有分区的表多加一列，设备平常写它，历史定期清理：每次部署都再跑一遍，不会每个版本重做一次', async t => {
+    const server = await createServer({
+      tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, color text, size text)',
+      serverOnly: `
+        ALTER TABLE public.cards DROP COLUMN color, DROP COLUMN size; ${bucketed('cards', 'Card')} ${overrides}`,
+      entities: { cards: 'Card' },
+      platform: released
+    });
+    t.after(() => server.close());
+    const amy = await server.device(AMY);
+    await amy.edit(['cards', 'INSERT', id(1), { title: '一' }]);
+    await amy.push();
+    const columns = [['title', 'text']];
+    const release = () =>
+      upgradeScripts({ overrides, completion: completionOf({ cards: { entity: 'Card', columns } }) });
+    await runBatch(server.db, await release());
+
+    for (const name of ['color', 'size']) {
+      columns.push([name, 'text']);
+      const scripts = await release();
+      assert.equal(announced(await runBatch(server.db, scripts)).at(-1), NOTHING);
+      await amy.edit(['cards', 'UPDATE', id(1), { [name]: '设备写的' }]);
+      await amy.push();
+      await server.db.exec('DELETE FROM public.rx_change_history');
+      await settle(server, scripts);
+    }
+
+    // 清理之后才由部署方自己加的，日志没说过：还是要补
+    await server.db.exec(`ALTER TABLE public.cards ADD mark text DEFAULT '新'`);
+    columns.push(['mark', 'text']);
+    await rebuildAgain(server, await release(), 'cards');
+  });
+
   test('没带补齐脚本，有分区的表，设备每次只写几列：没写过的列不当成刚加的，不再每次都重做', async t => {
     const server = await createServer({
       tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, color text)',

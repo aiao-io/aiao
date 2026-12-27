@@ -428,8 +428,10 @@ $$;
 -- 写它时记进历史的整行比：该在的不在、该没的还在、分区不对、内容不同，都是停着触发器改的。返回设备手里的在哪个分区，没有的为空。
 -- 停着触发器换过分区、随后又照常改过、换过、删过的，最后一条日志说的是新的分区：再看别的分区里最后是新增还是移除，
 -- 是新增，那里的设备还留着它（stray）。
--- 重做时补的日志、历史清理过的，说不出当时的样子，只看上次重做时设备上还没有的列。历史没提过的列，设备手里是它自己填的
--- 默认值，或者是空；表里空着的不算不同。上次重做之前写的历史，那时设备上还没有的列也算没提过：旧版照推送方说的记，表里不一定有。
+-- 重做时补的日志、历史清理过的，说不出当时的样子，只看上次重做时设备上还没有的列，还得是最后一条日志之后才加的：
+-- 日志比这一列新，设备照它拉到的行里已经有这一列。
+-- 历史没提过的列，设备手里是它自己填的默认值，或者是空；表里空着的不算不同。上次重做之前写的历史，那时设备上还没有的列
+-- 也算没提过：旧版照推送方说的记，表里不一定有。
 -- 上次重做时还没有的表，登记之前就在的行没有日志也不用补：设备第一次打开分区时直接取业务表。登记之后才写进来的（那一行比
 -- 登记的那条新）、又从没有日志的，是停着触发器导入的，设备可能已经打开过分区，要补
 CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_unsaid(p_table oid)
@@ -446,11 +448,11 @@ BEGIN
             FROM (SELECT to_jsonb(source.*) AS data, source.xmin AS written FROM %s AS source) AS stored
         ) AS live
         FULL JOIN (
-            SELECT DISTINCT ON (record_id) record_id, "entityId", id, type, bucket,
+            SELECT DISTINCT ON (record_id) record_id, "entityId", id, type, bucket, written,
                    max(id) FILTER (WHERE type = 'INSERT' AND bucket IS NOT NULL) OVER same > COALESCE(max(id) FILTER (WHERE type = 'DELETE') OVER same, 0) AS sent,
                    array_agg(bucket::text) FILTER (WHERE type = 'INSERT' AND bucket IS NOT NULL AND id > COALESCE(removed, 0)) OVER same AS places
             FROM (
-                SELECT spelling.record_id, log."entityId", log.id, log.type, log.bucket,
+                SELECT spelling.record_id, log."entityId", log.id, log.type, log.bucket, log.xmin AS written,
                        max(log.id) FILTER (WHERE log.type = 'DELETE') OVER (PARTITION BY spelling.record_id, log.bucket) AS removed
                 FROM public.rx_change AS log
                 JOIN rx_rebuild_table AS registered USING (namespace, entity)
@@ -486,6 +488,9 @@ BEGIN
             ELSE live.data || COALESCE(said.data, '{}') <> live.data AND public.rx_old_values_differ($1::regclass, live.data, said.data) OR EXISTS (
                 SELECT FROM unnest(CASE WHEN said.data IS NULL THEN registered.fresh ELSE registered.known END) AS part(name)
                 WHERE NOT COALESCE(said.data, '{}') ? part.name AND live.data->part.name NOT IN ('null', registered.own->part.name)
+                  AND (said.data IS NOT NULL OR age(logged.written) > (
+                      SELECT age(col.xmin) FROM pg_attribute AS col WHERE col.attrelid = $1 AND col.attname = part.name
+                  ))
             )
         END
     $query$, pg_temp.rx_rebuild_own_rows(p_table)) USING p_table;
