@@ -229,11 +229,11 @@ export class HistoryManager {
   #undoState$!: Observable<UndoState>;
   /** 原始重做栈连同当前分支的子分支分叉点 */
   #redoState$!: Observable<RedoState>;
+  /** 进行中的 pull/push，重入时沿用最早的开始时刻。 */
+  #syncContext: { startedAt: number; depth: number } | null = null;
 
   private isUndoRedoInProgress = false;
   private isInvalidatingRedo = false;
-  /** 进行中的 pull/push 深度（可重入，避免并发同步提前清标志） */
-  private syncDepth = 0;
   private readonly redoStack = new RedoStack();
   private history_cache = new Map<string, HistoryScopeAPI>();
   private history_ref_counts = new Map<string, number>();
@@ -693,11 +693,7 @@ export class HistoryManager {
     }
 
     const belongsToCurrentSession =
-      event.generation === null ?
-        event.recordAt !== null &&
-        Number.isFinite(event.recordAt.getTime()) &&
-        event.recordAt.getTime() > session.clearedAt.getTime()
-      : event.generation === session.generation;
+      event.generation === null ? this.isUndoWriteAfterClear(event.recordAt) : event.generation === session.generation;
     if (!belongsToCurrentSession) return;
 
     const firstPostClearChangeId = validChangeIds.length > 0 ? minChangeId(validChangeIds) : null;
@@ -725,16 +721,36 @@ export class HistoryManager {
 
   /** 正在执行 undo/redo 或同步 */
   isExecutingUndoRedo(): boolean {
-    return this.isUndoRedoInProgress || this.isInvalidatingRedo || this.syncDepth > 0;
+    return this.isUndoRedoInProgress || this.isInvalidatingRedo || this.#syncContext !== null;
+  }
+
+  /** 变更的写入时间晚于当前撤销会话的清空时间。 */
+  isUndoWriteAfterClear(recordAt: Date | null): boolean {
+    const session = this.#undoSession$.value;
+    return session.state === 'cleared' && recordAt instanceof Date && recordAt.getTime() > session.clearedAt.getTime();
+  }
+
+  /** 清空后、同步前写入的变更，通知迟到也能恢复撤销会话。 */
+  canRestoreUndoDuringSync(recordAt: Date): boolean {
+    const sync = this.#syncContext;
+    return (
+      sync !== null &&
+      !this.isUndoRedoInProgress &&
+      !this.isInvalidatingRedo &&
+      this.isUndoWriteAfterClear(recordAt) &&
+      recordAt.getTime() < sync.startedAt
+    );
   }
 
   /** 在可重入同步上下文中执行：期间变更不影响 undo/redo 栈 */
   async syncing<T>(fn: () => Promise<T>): Promise<T> {
-    this.syncDepth += 1;
+    const sync = (this.#syncContext ??= { startedAt: Date.now(), depth: 0 });
+    sync.depth += 1;
     try {
       return await fn();
     } finally {
-      this.syncDepth -= 1;
+      sync.depth -= 1;
+      if (sync.depth === 0) this.#syncContext = null;
     }
   }
 
@@ -747,7 +763,7 @@ export class HistoryManager {
    * 再复位，因此轮到本任务时它们必然已复位——查了也是一条走不到的分支。下面那句
    * `isInvalidatingRedo = true` 留着是给 {@link HistoryManager.isExecutingUndoRedo} 读的，
    * 真正生效的守卫在调用方 `VersionManager` 的 `if (!historyManager.isExecutingUndoRedo())`，
-   * 它连 `syncDepth` 一起看，覆盖比这里严。
+   * 它也检查是否正在同步，覆盖比这里严。
    *
    * 存储写满、标记写不进库时照样清栈，不抛错：触发作废的写入已经提交，旧的重做项不能再点。标记记在
    * {@link HistoryManager.#unwrittenRedoInvalidations}，之后每次调用先补写，迟到通知那一支也补。

@@ -135,6 +135,7 @@ pnpm run release:preflight    # run only the preflight, publish nothing
 The preflight requires a clean working tree. It runs the migration release manifest gate, the package composition gate, a full package build that skips the Nx cache, and `pnpm test-packages`, then checks that the commit, working tree, version, release project config, and release artifacts did not change while it ran. Any failure or change stops the release before anything is written to a registry. These steps set `CI=true` themselves, so test time limits match CI and you do not need to add it; the publish command runs without it because web 2FA needs an interactive session.
 
 - Use `pnpm run publish`, not `pnpm publish`. The latter is pnpm's built-in publish command and skips the preflight.
+- When releasing to npm, `pnpm publish:sequential` first confirms that your login is valid and stops before the preflight if it is not; run `npm login` as prompted and rerun. `pnpm run publish` does not check the login, so an expired one only surfaces at publish time, as a 404 from npm.
 - `--dry-run` skips the preflight and only simulates the publish command; nothing is written to a registry.
 - `--registry=<url>` points the release at another registry, such as the local Verdaccio below; the preflight rules stay the same.
 - `pnpm publish-local` is for the local Verdaccio only and does not run the preflight.

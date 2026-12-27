@@ -163,6 +163,7 @@ pnpm run release:preflight    # 只跑发布前置，不发包
 发布前置要求工作区干净，依次跑迁移发布清单、包组合清单、全量包构建（跳过 Nx 缓存）与 `pnpm test-packages`，再核对校验期间提交、工作区、版本、发布项目配置与发布产物都没有变化。任一步失败或有变化就停下，不写 registry。这几步自动带 `CI=true`，用例上限与 CI 相同，不用自己加；发布命令本身不带，网页 2FA 需要交互。
 
 - 用 `pnpm run publish`，不要用 `pnpm publish`：后者是 pnpm 自带的发布命令，不经过发布前置。
+- `pnpm publish:sequential` 发到 npm 时会先确认登录有效，失效就在发布前置之前停下；按提示 `npm login` 后重跑。`pnpm run publish` 不查登录，登录失效时要到发包才报错，npm 回的是 404。
 - `--dry-run` 跳过发布前置，只模拟发布命令，不写 registry。
 - `--registry=<url>` 把发布指到别的 registry（如下文的本地 Verdaccio），前置规则不变。
 - `pnpm publish-local` 只用于本地 Verdaccio 测试，不经过发布前置。

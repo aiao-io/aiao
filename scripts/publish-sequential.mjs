@@ -10,6 +10,7 @@
  *   - 顺序（依赖先于依赖者），不是并行；
  *   - 发布前用 `linkReleasePeers` 给 `dist/packages/*`（Angular 系）补 `@aiao/*` 兄弟链接，
  *     否则 `pnpm publish` 改写在 dist 根里的 `workspace:^` 会抛 `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL`；
+ *   - 发到 npm 官方 registry 时，最先确认登录有效，失效就不跑耗时的发布前置；
  *   - 已发布的版本自动跳过（并行预检一次 registry），中途失败后重跑即可续上（幂等）。
  *
  * @example
@@ -30,6 +31,8 @@ import { linkReleasePeers, resolvePackageRoot } from './audit/link-release-peers
 import { assertStableInputs, collectSnapshot, runPreflight } from './release-preflight.mjs';
 
 const execFileAsync = promisify(execFile);
+
+const NPM_REGISTRY_HOST = 'registry.npmjs.org';
 
 /**
  * 解析命令行参数。未知参数抛错，不静默忽略。
@@ -109,6 +112,36 @@ async function publishedSet(packages, registry) {
   return new Set(checks.filter(Boolean));
 }
 
+function runWhoami(registry) {
+  return spawnSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['whoami', '--registry', registry], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    shell: process.platform === 'win32'
+  });
+}
+
+/**
+ * 确认 npm 登录有效，失效就抛错。
+ *
+ * 登录失效时 npm 对发布请求回 404 而不是 401，看着像包不存在；而且要等发布前置全跑完、发第一个包时才暴露。
+ * 只查 npm 官方 registry：本地 Verdaccio 允许匿名发布，没登录也能发，但 `whoami` 会回 401。
+ *
+ * @param {string} registry
+ * @param {(registry: string) => { status: number | null, stdout?: string, stderr?: string, error?: Error }} [runCommand]
+ * @returns {string | undefined} 登录的账号名；不需要登录的 registry 返回 `undefined`
+ */
+export function assertNpmLogin(registry, runCommand = runWhoami) {
+  if (new URL(registry).hostname !== NPM_REGISTRY_HOST) return undefined;
+  const result = runCommand(registry);
+  if (result.error) throw new Error(`无法查询 npm 登录状态，已停止发布：${result.error.message}`);
+  if (result.status !== 0) {
+    throw new Error(
+      `无法确认 npm 登录，已停止发布：\n${result.stderr.trim()}\n请先运行 npm login --registry=${registry}，再重跑发布。`
+    );
+  }
+  return result.stdout.trim();
+}
+
 const USAGE = `用法：pnpm publish:sequential [--dry-run] [--registry=<url>] [--access=public|restricted] [--tag=<tag>] [--otp=<码>]
 
 按依赖拓扑序顺序发布 packages/*（交互式网页 2FA 可用）。
@@ -123,6 +156,11 @@ async function main() {
   if (options.help) {
     console.log(USAGE);
     return;
+  }
+
+  if (!options.dryRun) {
+    const user = assertNpmLogin(options.registry);
+    if (user) console.log(`🔑 npm 账号：${user}`);
   }
 
   const workspaceRoot = process.cwd();

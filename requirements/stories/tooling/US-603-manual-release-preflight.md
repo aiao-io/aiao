@@ -60,6 +60,7 @@ tags: [tooling, release, preflight]
 - `scripts/release-preflight.mjs` 要求工作区干净，依次跑迁移发布清单门禁、包组合门禁、跳过 Nx 缓存的全量包构建与 `pnpm test-packages`，任一步失败即停；
   两道清单门禁不读构建产物，排在最前，Nx 命令一律内联失败输出。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；发布命令不带，网页 2FA 照常交互。门禁跑完后复核提交、工作区、版本、发布项目配置与产物摘要都没有变化。
 - 根 `publish` 与 `publish:sequential` 接入同一前置；顺序发布在每个包发布前再比对一次。dry-run 只模拟发布命令、不写 registry，可跳过耗时门禁；真实发布入口没有绕过开关。
+- `publish:sequential` 发到 npm 官方 registry 时，在前置之前先用 `pnpm whoami` 确认登录，失效即停；别的 registry 不查，本地 Verdaccio 允许匿名发布但 `whoami` 回 401。回归见 `scripts/publish-sequential.spec.mjs`。
 - 本地 registry（`.verdaccio/config.yml`）的 `@aiao/*` 只从本地存储提供、不代理到 npm：代理时 npm 上已有的版本会被两条入口判为已发布而跳过，退出码为 0 却一个包没发。
 - `scripts/release-preflight.spec.mjs` 覆盖门禁顺序、门禁带 `CI=true`、失败短路、脏工作区、输入漂移、入口接线与本地 registry 的作用域配置。
 
