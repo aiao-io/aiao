@@ -75,3 +75,18 @@ export const trapTabKey = (panel: HTMLElement, event: TabKeyEvent): void => {
 export const restoreFocus = (opener: Element | null): void => {
   if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
 };
+
+/**
+ * 命令让列表行消失之后，把焦点挪到稳定的落点。
+ *
+ * @param rows - 行所在容器的选择器
+ * @param landing - 落点的选择器
+ *
+ * @remarks
+ * 只在焦点掉到 body、或还停在容器里时挪：命令返回时列表可能还没重绘；用户已经走到别处就不抢。
+ */
+export const moveFocusOffRemovedRows = (rows: string, landing: string): void => {
+  const active = document.activeElement;
+  if (active !== document.body && !active?.closest(rows)) return;
+  document.querySelector<HTMLElement>(landing)?.focus();
+};

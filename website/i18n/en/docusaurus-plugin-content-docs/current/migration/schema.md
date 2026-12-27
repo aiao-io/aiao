@@ -212,6 +212,85 @@ Once the triggers are dropped, writes to that table during the same migration ru
 
 > Upgrading one version at a time does not reveal the trigger problem: every time the database is opened, the triggers are rebuilt for the structure at that point. Users who skip versions run all migrations in one `connect()`, and only they hit it. Before a release, create a database with the oldest version still in use and open it directly with the new version. If you use branches, also switch away and back, and check that the values are still there.
 
+### Making a required field nullable
+
+If you make a field nullable (`nullable: true`) after releasing it as required, add a migration in the same release that relaxes the column in existing databases. The platform does not change the constraint on an existing column: in a database created while the field was required, the column never accepts an empty value. `connect()` reports nothing, and the problems appear later:
+
+- On those devices, creating a row without the field, or clearing the field, makes `save()` fail with the database's not-null constraint error.
+- If the application syncs, once another device leaves the field empty or clears it, every `pull()` and `sync()` on those devices fails. **Nothing from that pull is written, including other entities**, so the device can no longer pull anything. Calling `push()` on its own still sends the local changes.
+
+If you have already released the nullable version and some devices are stuck, release another version with this migration. After the upgrade, those devices carry on pulling. Changes that have not been pushed are kept, and the migration itself is not recorded in the change log.
+
+PGlite:
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    // Settle pending foreign key checks first: rows written by earlier migrations would block ALTER TABLE
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
+    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED');
+  },
+  async down() {}
+}
+```
+
+SQLite 3.53 and later (the versions bundled with `rx-adapter-wa-sqlite`, `rx-adapter-sqlite-wasm`, `rx-adapter-sqlite` and the Mini Program adapter are recent enough; on Electron, check with `SELECT sqlite_version()` first):
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (rows.length === 0) return; // no table yet
+    await executor.query(`ALTER TABLE ${table} ALTER COLUMN "level" DROP NOT NULL`);
+  },
+  async down() {}
+}
+```
+
+Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const name = table.slice(1, -1);
+    const { rows } = await executor.query(
+      `SELECT type, dflt_value FROM pragma_table_info(?) WHERE name = 'level' AND "notnull" = 1`,
+      [name]
+    );
+    if (rows.length === 0) return; // no table yet, or the column is already nullable
+    const [type, value] = rows[0];
+    const { rows: indexes } = await executor.query(
+      `SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL`,
+      [name]
+    );
+    for (const event of ['insert', 'update', 'delete']) {
+      await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+    }
+    for (const [index] of indexes) await executor.query(`DROP INDEX "${index}"`);
+    const byDefault = value === null ? '' : ` DEFAULT ${value}`;
+    await executor.query(`ALTER TABLE ${table} ADD COLUMN "level_next" ${type}${byDefault}`);
+    await executor.query(`UPDATE ${table} SET "level_next" = "level"`);
+    await executor.query(`ALTER TABLE ${table} DROP COLUMN "level"`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "level_next" TO "level"`);
+    for (const [, sql] of indexes) await executor.query(sql);
+  },
+  async down() {}
+}
+```
+
+Two kinds of column need care when you replace the column:
+
+- **Boolean, enum, JSON and array columns** cannot be replaced. `DROP COLUMN` reports an error, the whole upgrade is rolled back and the old data is untouched. An application that syncs should call `push()` to send the local changes, then switch to a new `dbName` and pull again.
+- **Foreign key columns of a relation**: end the `ADD COLUMN` statement with the relation's reference, `REFERENCES "app$todo"("id")`, including `onDelete` and `onUpdate` if you declared them. If you leave it out, no error is reported, but the foreign key constraint is gone.
+
+In all three cases, the column on the remote has to accept empty values before you release the client. Devices still running the old version also get stuck once they pull an empty value, and recover when they upgrade to the version with the migration.
+
 ## Naming and ordering advice
 
 - Use zero-padded numeric prefixes (`0001-`, `0002-`) so lexicographic order equals execution order.
@@ -223,6 +302,7 @@ Once the triggers are dropped, writes to that table during the same migration ru
 1. While migrations run, the database only has the tables and columns left by the old version. A table that does not exist yet cannot be read or written, and a new field's column has to be added before you write it or filter by it through `executor.getRepository(X)`.
 2. Migration records persist in the local database; uninstalling or wiping the database resets migration history.
 3. For complex structural changes (field renames, table splits), the recommended approach is: add fields → backfill → retire old fields gradually, across several releases. The steps are in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
+4. Do not just make a required field nullable once it has been released. The column in existing databases still does not accept an empty value; relax it with a migration in the same release, see [Making a required field nullable](#making-a-required-field-nullable).
 
 ## See also
 

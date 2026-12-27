@@ -214,6 +214,85 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 
 > 逐版升级测不出触发器的问题：每打开一次，触发器就按当时的结构重建一次。跳过几个版本的用户，全部迁移在一次 `connect()` 里跑完，才会碰到。发版前拿还有人在用的最早版本建一个库，直接用新版本打开试一次；用了分支的，再切走、切回来看一遍值在不在。
 
+### 必填改成可空
+
+已经发布过的必填字段改成可空（`nullable: true`），要在同一版里加一条迁移，把旧库里的这一列也放开。平台不改旧列的约束：在必填的那一版上建的库，这一列一直是非空的。`connect()` 不报错，之后才出问题：
+
+- 在这些设备上，新建时不填这个字段，或者把它清空，`save()` 会报数据库的非空约束错误。
+- 应用要同步的，别的设备把它留空或者清空之后，这些设备的 `pull()`、`sync()` 每次都失败。**这一轮拉取的内容全部不写，别的实体也一样**，之后什么都拉不下来。单独调用 `push()` 仍能把本机的改动推上去。
+
+已经发布了可空的那一版、有设备卡住了的，再发一版带上这条迁移就行：设备升级之后接着拉取，没推送的改动还在，迁移本身不进变更日志。
+
+PGlite：
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    // 前面的迁移写过这张表的，不先结清外键检查就改不了表
+    await executor.query('SET CONSTRAINTS ALL IMMEDIATE');
+    await executor.query(`ALTER TABLE IF EXISTS ${executor.tableRef(Note)} ALTER COLUMN "level" DROP NOT NULL`);
+    await executor.query('SET CONSTRAINTS ALL DEFERRED');
+  },
+  async down() {}
+}
+```
+
+SQLite 3.53 及以上（`rx-adapter-wa-sqlite`、`rx-adapter-sqlite-wasm`、`rx-adapter-sqlite` 与小程序自带的都够；Electron 先用 `SELECT sqlite_version()` 查）：
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (rows.length === 0) return; // 表还没有
+    await executor.query(`ALTER TABLE ${table} ALTER COLUMN "level" DROP NOT NULL`);
+  },
+  async down() {}
+}
+```
+
+更低的 SQLite 没有这一句（`rx-adapter-sqliteai` 是 3.50.4，`rx-adapter-tauri` 是 3.48.0），要换成一个新列：
+
+```typescript
+{
+  name: '0004-relax-note-level',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const name = table.slice(1, -1);
+    const { rows } = await executor.query(
+      `SELECT type, dflt_value FROM pragma_table_info(?) WHERE name = 'level' AND "notnull" = 1`,
+      [name]
+    );
+    if (rows.length === 0) return; // 表还没有，或者这一列已经可空
+    const [type, value] = rows[0];
+    const { rows: indexes } = await executor.query(
+      `SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL`,
+      [name]
+    );
+    for (const event of ['insert', 'update', 'delete']) {
+      await executor.query(`DROP TRIGGER IF EXISTS "app$note_${event}"`);
+    }
+    for (const [index] of indexes) await executor.query(`DROP INDEX "${index}"`);
+    const byDefault = value === null ? '' : ` DEFAULT ${value}`;
+    await executor.query(`ALTER TABLE ${table} ADD COLUMN "level_next" ${type}${byDefault}`);
+    await executor.query(`UPDATE ${table} SET "level_next" = "level"`);
+    await executor.query(`ALTER TABLE ${table} DROP COLUMN "level"`);
+    await executor.query(`ALTER TABLE ${table} RENAME COLUMN "level_next" TO "level"`);
+    for (const [, sql] of indexes) await executor.query(sql);
+  },
+  async down() {}
+}
+```
+
+换成新列的写法有两种列要留意：
+
+- **布尔、枚举、JSON、数组**：换不了，`DROP COLUMN` 会报错，整个升级回滚，旧数据不动。要同步的应用先调用 `push()` 推完本机的改动，再换一个 `dbName` 重新拉取。
+- **关系的外键列**：`ADD COLUMN` 那一句末尾要按关系的声明补上 `REFERENCES "app$todo"("id")`，声明了 `onDelete`、`onUpdate` 的也写上。漏了不报错，但外键约束就没有了。
+
+三种写法都一样：远端的这一列要先允许为空，再发布客户端。还在用旧版本的设备，拉取到空值同样会卡住，升级到带着迁移的版本才恢复。
+
 ## 命名与顺序建议
 
 - 用零填充的数字前缀（`0001-`、`0002-`）保证字典序即执行序。
@@ -225,6 +304,7 @@ PGlite 上每张表一个，名字是 `<表名>_change_trigger`：
 1. 迁移运行时，库里只有旧版本留下的表和列。还没有的表不能读写；新字段的列先补上，才能经 `executor.getRepository(X)` 写它或按它筛选。
 2. 迁移记录持久化在本地库中，卸载/清空数据库会重置迁移历史。
 3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分几个版本完成，步骤见[在迁移里改名、删列](#在迁移里改名删列)。
+4. 不要只把已经发布过的必填字段改成可空：旧库里的列仍是非空的，要在同一版里用迁移放开，见[必填改成可空](#必填改成可空)。
 
 ## 参考
 

@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import { LucideHistory as History, LucideDynamicIcon, LucideMoreVertical as MoreVertical } from '@lucide/angular';
 import { I18nPipe } from '../../../pipes/i18n.pipe';
 import { gdAvatarColor, gdAvatarInitial, gdRelativeTime } from '../working-tree.gd';
+import { isMenuKey } from '../working-tree.menu-keys';
 import type { WorkingTreeContextMenuRequest } from './changes-list.component';
 
 /**
@@ -57,6 +58,7 @@ import type { WorkingTreeContextMenuRequest } from './changes-list.component';
                     (click)="selectEntry.emit(entry)"
                     (contextmenu)="menuRequest.emit({ target: entry, event: $event })"
                     (keydown.enter)="selectEntry.emit(entry)"
+                    (keydown)="onRowKeydown($event, entry)"
                     data-testid="wt-commit-item"
                     role="button"
                     tabindex="0"
@@ -133,11 +135,18 @@ export class WorkingTreeHistoryListComponent {
   readonly gdAvatarInitial = gdAvatarInitial;
   readonly gdRelativeTime = gdRelativeTime;
 
+  /** 行上的菜单键与 Shift+F10：打开与右键相同的菜单（macOS 的浏览器不会由按键派发 contextmenu）。 */
+  onRowKeydown(event: KeyboardEvent, entry: CommitLogEntry): void {
+    if (!isMenuKey(event)) return;
+    event.preventDefault();
+    this.openRowMenu(event, entry);
+  }
+
   /**
    * 触屏没有右键：行尾 ⋯ 按钮按自身位置合成一次 contextmenu 请求，
    * 打开与右键相同的菜单（桌面端按钮隐藏，仍走原生右键）。
    */
-  openRowMenu(event: MouseEvent, entry: CommitLogEntry): void {
+  openRowMenu(event: Event, entry: CommitLogEntry): void {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     this.menuRequest.emit({

@@ -8,6 +8,10 @@
  * 应答就放行 import，于是紧跟着的第一个请求偶尔漏过拦截，拿到真模块——用例里排在最前的多半是 `@aiao/*`，
  * 2026-12 的 CI 就这样红过三次（`rx-plugin-sync` 的 `sync-repository.boundaries` 两次、`pull-cycle-gate` 一次）。
  *
+ * 确认时还要取对 iframe：换文件时旧 iframe 已经从页面删掉，Playwright 可能还没收到通知，按名字取到的仍是旧的，
+ * 在里面 import 会报 `Frame was detached`。用例全过、整轮却判红，2026-12-27 发 0.0.32 时
+ * `rx-adapter-wa-sqlite` 连着两次停在这里。
+ *
  * 升级 vitest 后补丁对不上版本，`pnpm install` 会报错：先看上游修了没有，没修就对着新版本重打。
  *
  * 这里不启动浏览器：用假的页面对象驱动真实的 provider，让页面「晚一点」才换上通道。
@@ -28,7 +32,9 @@ const MOCKED = {
 /** 假页面：`context.route` 立刻应答，但要等 `swap()` 之后，页面里发出的请求才会经过拦截 */
 const createTester = () => {
   const routes = new Set();
+  const frames = [];
   let swapped = false;
+  let closed = false;
   let probes = 0;
   const intercept = async url => {
     const matched = [...routes].reverse().find(({ predicate }) => predicate(new URL(url)));
@@ -37,7 +43,8 @@ const createTester = () => {
     await matched.handler({ request: () => ({ url: () => url }), fulfill: response => (fulfilled = response) });
     return fulfilled;
   };
-  const frame = {
+  const live = {
+    name: () => 'vitest-iframe',
     url: () => 'http://localhost:63315/?sessionId=session',
     evaluate: async (_probe, url) => {
       probes++;
@@ -45,6 +52,17 @@ const createTester = () => {
       return (await intercept(url)) !== undefined;
     }
   };
+  // 上一个文件的 iframe：页面里已经换掉了，Playwright 到有人用它时才发现
+  const stale = {
+    name: () => 'vitest-iframe',
+    url: () => 'http://localhost:63315/?sessionId=session',
+    evaluate: async () => {
+      await nextTurn();
+      frames.splice(0, frames.length, live);
+      throw new Error('frame.evaluate: Frame was detached');
+    }
+  };
+  frames.push(live);
   const context = {
     route: async (predicate, handler) => void routes.add({ predicate, handler }),
     unroute: async predicate => {
@@ -52,10 +70,17 @@ const createTester = () => {
     }
   };
   return {
-    page: { context: () => context, frame: () => frame },
+    page: { context: () => context, frame: () => frames[0], frames: () => [...frames], isClosed: () => closed },
     context,
     intercept,
     swap: () => (swapped = true),
+    leaveStaleFrame: () => frames.splice(0, frames.length, stale),
+    close: () => {
+      closed = true;
+      live.evaluate = async () => {
+        throw new Error('Target page, context or browser has been closed');
+      };
+    },
     probes: () => probes,
     routes: () => routes.size
   };
@@ -105,6 +130,23 @@ describe('vitest 浏览器模式的 vi.mock 注册', () => {
     await mocker.register(SESSION, { ...MOCKED, url: '/src/pull-repository.ts' });
 
     assert.equal(tester.probes(), 1);
+  });
+
+  it('取到的是已经换掉的旧 iframe 时，改到新的 iframe 里确认，不报错', async () => {
+    const tester = createTester();
+    tester.swap();
+    tester.leaveStaleFrame();
+
+    await createMocker(tester).register(SESSION, MOCKED);
+
+    assert.equal(tester.probes(), 1, '必须在新的 iframe 里确认过');
+  });
+
+  it('页面已经关了就马上报原来的错，不等满 10 秒', async () => {
+    const tester = createTester();
+    tester.close();
+
+    await assert.rejects(createMocker(tester).register(SESSION, MOCKED), /has been closed/);
   });
 
   it('文件跑完清掉全部拦截；下一个文件重新确认', async () => {

@@ -28,7 +28,7 @@ await rx.connect('pglite');
 await rx.disconnect('pglite');
 ```
 
-Choose `store: 'idb'` for persistent browser storage. Register your entity classes in `entities` before connecting. Inside a transaction, use the callback executor’s `getRepository(Entity)` for all reads and writes that belong to that transaction.
+Choose `store: 'idb'` for persistent browser storage, and open a database in only one tab: with two tabs, the one that writes to storage last overwrites what the other has saved, without an error. [Open a database in only one tab](https://docs.aiao.io/en/docs/adapters/pglite#open-a-database-in-only-one-tab) Register your entity classes in `entities` before connecting. Inside a transaction, use the callback executor’s `getRepository(Entity)` for all reads and writes that belong to that transaction.
 
 From 0.0.32 on, with `store: 'idb'`, the data is already in IndexedDB when `save()` or a transaction returns. If it cannot be written there (for example, when the quota is used up), the call throws an `AiaoRxAdapterPGliteError` with code `DURABILITY_LOST`: the transaction is committed, but a reload loses it. Do not save again; once there is space, the next read or write, or disconnecting, writes it. Until then, reads still work, but writes do not run and throw code `STORAGE_NOT_WRITABLE`; repeat those after freeing up space. Pass `relaxedDurability: true` to write in the background instead, if you can accept losing the last few writes on reload. [When writes reach storage](https://docs.aiao.io/en/docs/adapters/pglite#when-writes-reach-storage)
 

@@ -23,10 +23,8 @@ import {
   credentialsOf,
   hasPendingTransaction,
   openDatabase,
-  pageChannelName,
-  type CommitStop,
-  type PageReport,
-  type PageTask
+  runInNewPage,
+  type CommitStop
 } from './working-tree-closing-page.js';
 
 const opened: AiaoRx[] = [];
@@ -117,28 +115,6 @@ const locksOf = async (storageName: string): Promise<string[]> => {
 /** 写事务拿着的那把锁 */
 const writeLockOf = (storageName: string): string => `lock##IDB(IDBBatchAtomicVFS):/${storageName}.sqlite##reserved`;
 
-const PAGE_MODULE = new URL('./working-tree-closing-page.ts', import.meta.url).href;
-
-/** 开一个新页面做一件事，等它停住并回报；交回这个页面 */
-const runInNewPage = async (task: PageTask): Promise<{ page: Window; report: PageReport }> => {
-  const channel = new BroadcastChannel(pageChannelName(task.dbName));
-  const reported = new Promise<PageReport>(resolve => {
-    channel.onmessage = (event: MessageEvent<PageReport>) => resolve(event.data);
-  });
-  const page = window.open('about:blank', '_blank');
-  if (!page) throw new Error('浏览器没有放行新页面');
-  pages.push(page);
-  // vitest 把动态 import 改写成经这个全局调用；它只存在于测试页面里，新页面要自己有一份
-  Object.assign(page, { __vitest_browser_runner__: { wrapDynamicImport: (load: () => unknown) => load() } });
-  const script = page.document.createElement('script');
-  script.type = 'module';
-  script.textContent = `import { runPageTask } from ${JSON.stringify(PAGE_MODULE)}; void runPageTask(${JSON.stringify(task)});`;
-  page.document.head.append(script);
-  const report = await reported;
-  channel.close();
-  return { page, report };
-};
-
 /** 关掉页面，等浏览器收走它在这个库上的锁：锁还在就说明它还活着 */
 const closePage = async (page: Window, storageName: string): Promise<void> => {
   expect(await locksOf(storageName)).not.toEqual([]);
@@ -191,7 +167,7 @@ describe('提交途中关掉页面，再重开同一个库（门禁 3）', () =>
       const dbName = freshDbName();
       const { before, storageName } = await seedDrafts(dbName);
 
-      const { page, report } = await runInNewPage({ kind: 'commit', dbName, message: '没提交完的', stopAt });
+      const { page, report } = await runInNewPage({ kind: 'commit', dbName, message: '没提交完的', stopAt }, pages);
       expect(report).toEqual({ reached: stopAt });
       // 页面还拿着写锁：关的时候这笔事务确实在途
       expect(await locksOf(storageName)).toContain(writeLockOf(storageName));
@@ -217,7 +193,10 @@ describe('提交途中关掉页面，再重开同一个库（门禁 3）', () =>
     const dbName = freshDbName();
     const { before, storageName } = await seedDrafts(dbName);
 
-    const { page, report } = await runInNewPage({ kind: 'commit', dbName, message: '提交完的', stopAt: 'returned' });
+    const { page, report } = await runInNewPage(
+      { kind: 'commit', dbName, message: '提交完的', stopAt: 'returned' },
+      pages
+    );
     expect(report).toEqual({ reached: 'returned' });
     await closePage(page, storageName);
 
@@ -267,7 +246,7 @@ describe('恢复之后刷新页面（门禁 3，US-307 US1-AC3）', () => {
     const before = await snapshotOf(seeding);
     await seeding.disconnectAll();
 
-    const { page, report } = await runInNewPage({ kind: 'restore', dbName, commitId: target });
+    const { page, report } = await runInNewPage({ kind: 'restore', dbName, commitId: target }, pages);
     expect(report).toEqual({ reached: 'restored' });
     await closePage(page, seeding.config.dbName);
 

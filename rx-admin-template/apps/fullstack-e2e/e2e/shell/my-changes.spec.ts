@@ -552,8 +552,13 @@ test('离线：修改与字段的改前→改后照常显示、「放弃修改�
   await expect(pullableBadge(page)).toHaveText('2');
   // 离线之前读过一次待拉取的版本
   await openMyChanges(page);
+  // 行先出来，来源（合并预览 → 变更请求 → 分支名）随后在后台分三步读：等最后一步回来再断网，否则它会在断网之后才发出
+  const branchNames = page.waitForResponse(response => response.url().includes('/admin_tasks?select=id%2Cname&'), {
+    timeout: 30_000
+  });
   await tabOf(page, 'history').click();
   await expect(page$(page).getByTestId('my-changes-incoming-row')).toHaveCount(2, { timeout: 30_000 });
+  await branchNames;
   await tabOf(page, 'changes').click();
   await page.context().setOffline(true);
   // 断网生效之后才开始记：每 10 秒一次的修订号核对可能正好赶在断网前一刻发出，那一条不是离线期间发的

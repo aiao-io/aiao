@@ -59,9 +59,10 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 - 增量脚本补上分区同步所需的 `rxdb_change.bucket`、游标索引、`rxdb_sync_entity` 与分支所有者表 `rxdb_branch_owner`，并把 `rxdb_change` 移出 `supabase_realtime` 发布。它不清理日志：升级时还没有实体登记为分区实体，已有日志都是未分区旧日志；
 - 02 加分支认领函数 `rxdb_claim_branch` 与通知触发器 `rxdb_change_broadcast`，分支登记开始校验所有者；
 - 04 让推送在写非 main 日志前校验分支所有者；
+- 02 会把 `rx_caller_buckets()`、04 会把 `rx_caller_grants()` 与 `rx_caller_can_edit()` 恢复成平台默认。覆盖过它们的，在 04 之后、生产权限脚本之前加一行 `-f`，重新加载自己的覆盖；
 - 生产权限脚本收回 anon 的协议入口与客户端对分支表的直写，并在 `realtime.messages` 上建接收策略。它必须最后执行。
 
-整批重复执行时注意：02 会把 `rxdb_caller_buckets()` 恢复成平台默认（只有 `public` 与 `user:<auth.uid()>`），04 会把 `rxdb_caller_can_edit` 恢复成平台默认。按租户授权的部署覆盖过前者（见<a href="/docs/adapters/supabase#配置-caller-buckets">配置 caller buckets</a>），覆盖装回之前客户端会把租户区当成已撤销、清掉本机这些区的数据，事后再整块重拉，期间没有报错。把自己的覆盖放进同一个事务、生产权限脚本之前执行，就没有这段窗口：
+整批重复执行时，上面三个函数同样会恢复成平台默认（`rx_caller_buckets()` 只剩 `public` 与 `user:<auth.uid()>`）。按租户授权的部署覆盖过 `rx_caller_buckets()`（见<a href="/docs/adapters/supabase#配置-caller-buckets">配置 caller buckets</a>），覆盖装回之前客户端会把租户区当成已撤销、清掉本机这些区的数据，事后再整块重拉，期间没有报错。把自己的覆盖放进同一个事务、生产权限脚本之前执行，就没有这段窗口：
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \

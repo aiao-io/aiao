@@ -63,7 +63,7 @@ const harness = vi.hoisted(() => {
     listCommits: vi.fn(async () => ({ entries: [] })),
     commitChanges: vi.fn(async () => undefined),
     checkBranchFromCommit: vi.fn(async () => ({ ok: true })),
-    discard: vi.fn(async () => undefined)
+    discard: vi.fn(async () => ({ ok: true, discardedCount: 1, workingTreeRevision: 2 }))
   };
   const database = { versionManager: { compareBranches } };
   return { tree, commitEntry, database, comparison, compareBranches, mountWorktree: vi.fn(async () => undefined) };
@@ -153,7 +153,8 @@ describe('WorkingTreePage 的分支对比刷新', () => {
 
     fireEvent.click(screen.getByTestId('wt-tab-changes'));
     fireEvent.contextMenu(screen.getByTestId('wt-diff-item'));
-    fireEvent.click(screen.getByTestId('wt-discard'));
+    // 确认框要等现读完状态才打开
+    await act(async () => fireEvent.click(screen.getByTestId('wt-discard')));
     await act(async () => fireEvent.click(screen.getByTestId('wt-confirm-ok')));
     expect(harness.tree.discard).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTestId('wt-tab-history'));

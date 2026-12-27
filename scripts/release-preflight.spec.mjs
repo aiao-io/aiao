@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -131,6 +131,32 @@ test('秒级的清单门禁先跑，构建与全量校验在后，全部通过�
     ],
     ['pnpm', ['test-packages'], '/workspace']
   ]);
+});
+
+// Windows 上可执行的是 `pnpm.cmd`，下面的 shell 替身顶不上去
+test('每道门禁都带 CI=true 运行，且不改动当前进程的 CI', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-preflight-ci-'));
+  const log = join(root, 'calls.log');
+  const { CI, PATH } = process.env;
+  try {
+    writeFileSync(join(root, 'pnpm'), `#!/bin/sh\necho "CI=$CI $1" >> "${log}"\n`, { mode: 0o755 });
+    process.env.PATH = `${root}${delimiter}${PATH}`;
+    delete process.env.CI;
+
+    runPreflight({ cwd: root, snapshot: () => snapshot() });
+
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+      'CI=true nx',
+      'CI=true nx',
+      'CI=true nx',
+      'CI=true test-packages'
+    ]);
+    assert.equal(process.env.CI, undefined);
+  } finally {
+    process.env.PATH = PATH;
+    if (CI !== undefined) process.env.CI = CI;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('任一门禁失败都短路，后续门禁不会运行', () => {

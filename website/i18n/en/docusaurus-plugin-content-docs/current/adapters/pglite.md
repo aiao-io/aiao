@@ -33,6 +33,29 @@ PGlite supports several storage options:
 - **Memory**: in-memory storage, for temporary data or tests only
 - **OPFS**: Origin Private File System, better performance (experimental)
 
+### Open a database in only one tab
+
+With IndexedDB, each tab reads the whole database into memory when it opens it. After that it does not see what other tabs write, and when it writes to storage, it writes its own copy. **If two tabs have the same database open, the tab that writes to storage last overwrites what the other tab has already saved.** There is no error, and the data cannot be recovered. A tab that only reads and never saves does this too, when it runs a query or disconnects. 0.0.31 and earlier behave the same way.
+
+The adapter does not stop a second tab yet, so your app has to. For example, hold a Web Lock on the database name, and if you cannot get it, ask the user to go back to the first tab:
+
+```typescript
+/** Returns false if another tab has this database open; do not connect in that case */
+const openInOneTab = (dbName: string, connect: () => Promise<unknown>): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    navigator.locks
+      .request(`my-app:${dbName}`, { ifAvailable: true }, async lock => {
+        if (!lock) return resolve(false);
+        await connect();
+        resolve(true);
+        await new Promise(() => undefined); // keep holding it; the browser releases it when the tab closes or reloads
+      })
+      .catch(reject);
+  });
+```
+
+If your app needs several tabs at once, use a [SQLite adapter](./sqlite.md). OPFS mode is also limited to one tab, see [below](#opfs-mode-experimental).
+
 ### When writes reach storage
 
 > This section describes the behavior from 0.0.32 on. In 0.0.31 and earlier, the data is not in IndexedDB yet when `save()` or a transaction returns: it is usually written within about 0.1 seconds, and entities with the change log turned off (`log: false`) wait for the next read or write on the same database, or for disconnecting. With those versions, wait for `rx.disconnect('pglite')` before leaving the page, otherwise you can lose what was just saved.
