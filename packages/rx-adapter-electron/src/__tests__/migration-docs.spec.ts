@@ -2,7 +2,7 @@
  * @fileoverview 公开文档「Schema 迁移」里的迁移示例，原样执行。
  *
  * 照抄示例的应用，库要在每一种用户手里都打得开：逐版升级的、跳过几版直接升的、表里早就有那一列的。
- * 文档写明的限制与绕开办法也各跑一遍：用了分支的回填、直接改列名、表先改过名。
+ * 文档写明的限制与绕开办法也各跑一遍：用了分支的回填、直接改列名、表先改过名、必填改成可空。
  */
 import {
   AiaoRx,
@@ -41,6 +41,15 @@ class NoteWithOptionalTitle extends EntityBase {}
 @Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string, nullable: true }] })
 class NoteWithLevel extends EntityBase {}
 
+@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.string }] })
+class NoteWithRequiredLevel extends EntityBase {}
+
+@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.boolean }] })
+class NoteWithRequiredFlag extends EntityBase {}
+
+@Entity({ ...NOTE, properties: [TITLE, { name: 'level', type: PropertyType.boolean, nullable: true }] })
+class NoteWithOptionalFlag extends EntityBase {}
+
 const HEADING = { name: 'heading', type: PropertyType.string, nullable: true } as const;
 
 /** 改名的第一步：新列加上了，旧列还留着 */
@@ -60,7 +69,7 @@ class Todo extends EntityBase {}
 
 type Row = Record<string, unknown>;
 
-/** 示例所在的文档与标题；`addColumnIn`、`dropColumnIn` 是两种库各自的示例前面那一行 */
+/** 示例所在的文档与标题；`addColumnIn`、`dropColumnIn`、`relaxIn` 是两种库各自的示例前面那一行 */
 const DOCS = {
   中文: {
     path: 'website/docs/migration/schema.md',
@@ -72,6 +81,13 @@ const DOCS = {
     dropColumnIn: {
       SQLite: 'SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：',
       PGlite: 'PGlite 上每张表一个，名字是 `<表名>_change_trigger`：'
+    },
+    relaxIn: {
+      SQLite: [
+        'SQLite 3.53 及以上（`rx-adapter-wa-sqlite`、`rx-adapter-sqlite-wasm`、`rx-adapter-sqlite` 与小程序自带的都够；Electron 先用 `SELECT sqlite_version()` 查）：',
+        '更低的 SQLite 没有这一句（`rx-adapter-sqliteai` 是 3.50.4，`rx-adapter-tauri` 是 3.48.0），要换成一个新列：'
+      ],
+      PGlite: ['PGlite：']
     }
   },
   英文: {
@@ -85,6 +101,13 @@ const DOCS = {
       SQLite:
         'The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:',
       PGlite: 'PGlite has one per table, named `<table>_change_trigger`:'
+    },
+    relaxIn: {
+      SQLite: [
+        'SQLite 3.53 and later (the versions bundled with `rx-adapter-wa-sqlite`, `rx-adapter-sqlite-wasm`, `rx-adapter-sqlite` and the Mini Program adapter are recent enough; on Electron, check with `SELECT sqlite_version()` first):',
+        'Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:'
+      ],
+      PGlite: ['PGlite:']
     }
   }
 } as const;
@@ -369,6 +392,73 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
       await save(entities[0], { heading: '新行' });
       expect((await rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { heading: '新行' } });
     });
+
+    describe.each(doc.relaxIn[backend].map((after, index) => [index + 1, after] as const))(
+      '必填改成可空，第 %i 种写法',
+      (way, after) => {
+        const relax = migrationIn(doc.dropColumn, after);
+
+        it('不带迁移存不了空值；带上之后存得了，旧值还在，改动进日志，切换分支不受影响', async () => {
+          const dbName = `docs-${crypto.randomUUID()}`;
+          const old = await open(dbName, [NoteWithRequiredLevel]);
+          await old.save(old.entities[0], { title: '分支之前', level: 'a' });
+          await old.rx.versionManager.createBranch('feature');
+          await old.save(old.entities[0], { title: '分支之后', level: 'b' });
+          await closeAll();
+          const stuck = await open(dbName, [NoteWithLevel]);
+          await expect(stuck.save(stuck.entities[0], { title: '没填' })).rejects.toThrow(/not[ -]null constraint/i);
+          const logged = await stuck.rows(AiaoRxChange);
+          await closeAll();
+
+          const relaxed = await open(dbName, [NoteWithLevel], relax);
+
+          expect(await relaxed.rows(AiaoRxChange)).toEqual(logged);
+          await relaxed.save(relaxed.entities[0], { title: '没填' });
+          expect((await relaxed.rows(AiaoRxChange)).at(-1)).toMatchObject({ patch: { title: '没填' } });
+          expect(await roundTrip(relaxed, 'title', 'level')).toEqual({
+            feature: [['分支之前', 'a']],
+            main: [
+              ['分支之前', 'a'],
+              ['分支之后', 'b'],
+              ['没填', null]
+            ]
+          });
+        });
+
+        it.each([
+          ['这一列本来就可空', () => libraryOf(NoteWithLevel, { title: '旧行' })],
+          ['库里还没有这张表', () => libraryOf(Todo)]
+        ])('%s，照样打得开', async (_state, previous) => {
+          const { entities, save } = await open(await previous(), [NoteWithLevel], relax);
+          await expect(save(entities[0], { title: '没填' })).resolves.toBeUndefined();
+        });
+
+        it('同一次升级里先写过这张表，照样放得开', async () => {
+          const dbName = await libraryOf(NoteWithRequiredLevel, { title: '旧行', level: 'a' });
+          const { entities, rows } = await open(dbName, [NoteWithLevel], async versions => [
+            migration('0001-write', (executor: TransactionExecutor) =>
+              executor.query(`UPDATE ${executor.tableRef(versions[0])} SET "level" = 'b'`)
+            ),
+            ...(await relax(versions))
+          ]);
+          expect(await rows(entities[0])).toMatchObject([{ title: '旧行', level: 'b' }]);
+        });
+
+        it('布尔列：换成新列的写法打不开，旧数据不动；另外两种放得开', async () => {
+          const dbName = await libraryOf(NoteWithRequiredFlag, { title: '旧行', level: true });
+          const upgrade = open(dbName, [NoteWithOptionalFlag], relax);
+          if (way === 2) {
+            await expect(upgrade).rejects.toThrow('drop column');
+            await closeAll();
+            const { entities, rows } = await open(dbName, [NoteWithRequiredFlag]);
+            expect(await rows(entities[0])).toMatchObject([{ title: '旧行', level: true }]);
+            return;
+          }
+          const { entities, save } = await upgrade;
+          await expect(save(entities[0], { title: '没填' })).resolves.toBeUndefined();
+        });
+      }
+    );
   });
 });
 

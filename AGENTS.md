@@ -67,6 +67,7 @@ pnpm test-all                               # 全量门禁（affected: lint/type
 
 ## 全量测试坑
 
+- 改动还要来回修、跑 CI 时，先用 skill `fork-ci` 在 fork 里跑绿，再推到 `aiao-io`：`aiao-io` 所有仓库共用 20 个并发，每个 fork 账号另有 20 个。
 - `pnpm test-all` 是 `nx affected`，基线通常是 `main`。失败先看 `Failed tasks`，再单独 `pnpm nx run <project>:<target>` 复跑；EPIPE / `The service was stopped` / worker 崩溃优先当并发假失败，不要直接改业务。
 - `--parallel=4` 在本机 32GB 上仍会把 vitest forks 和 Angular 构建打崩。假失败先串行复跑；不要为了「稳」把并行调到 8。
 - 共享套件删了就同步删所有后端入口（尤其 `packages/rx-adapter-tauri/conformance/`）。`rowsAffectedConformanceSuite` 已随 writer lease 删除，不要再加回来。
