@@ -206,6 +206,8 @@ DECLARE
     v_log text := 'SELECT id, namespace, entity, "entityId", type, bucket, patch, "branchId", "clientId" FROM ';
     v_text text;
     v_hint text;
+    v_kept text := COALESCE(current_setting('rx.keep_change_log', true), '');
+    v_entities jsonb := COALESCE(NULLIF(current_setting('rx.declared_entities', true), ''), '{}'); -- 同一个事务里前几份补齐脚本声明的：表名 → 实体名
     v_table record;
 BEGIN
     -- 每个实体的表；服务器上没有的 relation 为空，没有 id 列的 id_type 为空
@@ -273,24 +275,32 @@ BEGIN
         EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', v_text);
     END LOOP;
 
-    -- 重建过日志的库，重建之前的旧日志在留底表里：那一次漏跑了这一份的，值只在那里
+    -- 重建过日志的库，重建之前的旧日志在留底表里，退回过旧版的有好几份：那时漏跑了这一份的，值只在那里
     EXECUTE concat_ws(' UNION ALL ', 'CREATE TEMP VIEW rx_old_log AS ' || v_log || 'public.rx_change',
-        v_log || to_regclass('public.rx_change_before_rebuild')::text);
+        (SELECT string_agg(v_log || kept.log, ' UNION ALL ') FROM public.rx_kept_change_logs() AS kept));
 
-    -- 日志里每条记录、每个要动的列最后的值。分区表的日志不带内容，内容在历史里；删掉又重新建过的，只看重新建之后的；
+    -- 日志里每条记录、每个要动的列最后的值。有分区的表日志不带内容，内容在历史里；换分区在日志里是一条删除加一条新增，
+    -- 在历史里是一次修改，以历史的为准。编号对得上，还得是同一条记录：清空过日志的库，编号又从头数过。
+    -- 删掉又重新建过的，只看重新建之后的（上次重建时给编号的旧写法补的那条删除不算，记录没有删过）；
     -- 文本列只看设备写的，触发器记的是列里那段文本，说明不了应用存的是什么。
     CREATE TEMP TABLE rx_logged_value AS
     WITH entry AS (
-        SELECT t.relation, pg_temp.rx_record_id(l."entityId", t.id_type) AS record_id, l.id, l.type, l."clientId",
-               COALESCE(l.patch, h.patch) AS patch
+        SELECT t.relation, r.record_id, l.id, s.type, l."clientId", COALESCE(l.patch, h.patch) AS patch,
+               s.type = 'DELETE' AND (l."clientId" IS NOT NULL OR l."entityId" = r.record_id) AS removes
         FROM rx_old_log l
         JOIN rx_entity_table t ON t.schema = l.namespace AND t.entity = l.entity
-        LEFT JOIN public.rx_change_history h ON h."changeId" = l.id AND l.bucket IS NOT NULL
+        CROSS JOIN LATERAL (SELECT pg_temp.rx_record_id(l."entityId", t.id_type) AS record_id) r
+        LEFT JOIN (
+            SELECT DISTINCT ON ("changeId", namespace, entity, "entityId") "changeId", namespace, entity, "entityId", type, patch
+            FROM public.rx_change_history WHERE "changeId" IS NOT NULL ORDER BY "changeId", namespace, entity, "entityId", id DESC
+        ) h ON h."changeId" = l.id AND l.bucket IS NOT NULL
+             AND h.namespace = l.namespace AND h.entity = l.entity AND h."entityId" = l."entityId"
+        CROSS JOIN LATERAL (SELECT COALESCE(h.type, l.type) AS type) s
         WHERE l."branchId" = 'main' AND t.relation IN (SELECT relation FROM rx_changing_column)
     ), created AS (
         SELECT *, max(id) FILTER (WHERE type = 'INSERT') OVER (PARTITION BY relation, record_id) AS created_at FROM entry
     ), removed AS (
-        SELECT *, max(id) FILTER (WHERE type = 'DELETE' AND id < created_at) OVER (PARTITION BY relation, record_id) AS removed_at
+        SELECT *, max(id) FILTER (WHERE removes AND id < created_at) OVER (PARTITION BY relation, record_id) AS removed_at
         FROM created
     )
     SELECT DISTINCT ON (r.relation, r.record_id, c.name) r.relation, r.record_id, c.name, r.patch -> c.name AS value
@@ -321,7 +331,8 @@ BEGIN
     -- 名单和默认值留给它
     CREATE TEMP TABLE rx_required_column AS
     SELECT table_place, place, title, name, rules, CASE work WHEN 'convert' THEN 'jsonb' ELSE plain END AS type,
-           computed, work IS NOT DISTINCT FROM 'convert' AS converted, held_default IS NULL AS bare, NULL::text AS declared, false AS empty
+           computed, work IS NOT DISTINCT FROM 'convert' AS converted, COALESCE(held_default, 'NULL') ~ '^NULL(::|$)' AS bare,
+           NULL::text AS declared, false AS empty
     FROM rx_declared_column WHERE rules ? 'required' AND NOT filled_always AND work IS DISTINCT FROM 'clash';
 
     -- 每种列类型一列，借它把日志里的值、声明的默认值换算成列的类型，与设备推送时同一套换算
@@ -357,6 +368,19 @@ BEGIN
                format('%s (%s): %s', title, entity, CASE WHEN relation IS NULL THEN 'no such table' ELSE 'no "id" column' END) AS line,
                'create the tables' AS remedy
         FROM rx_entity_table WHERE id_type IS NULL
+        UNION ALL
+        SELECT place, 0, format('%s: declared as %s, another script of this command declares it as %s', title, entity, v_entities ->> title),
+               'declare a table as the same entity in every application'
+        FROM rx_entity_table WHERE v_entities ->> title <> entity
+        UNION ALL
+        SELECT c.table_place, 0, format(
+            '%s: inherits from %s, change these columns yourself first: %s', c.title,
+            (SELECT string_agg(i.inhparent::regclass::text, ', ' ORDER BY i.inhseqno) FROM pg_inherits i WHERE i.inhrelid = c.relation),
+            string_agg(format('%I %s', c.name, CASE c.work WHEN 'add' THEN c.type ELSE 'jsonb' END), ', ' ORDER BY c.place)
+        ), 'change the columns of tables that inherit from another one'
+        FROM rx_changing_column c
+        WHERE EXISTS (SELECT FROM pg_inherits i JOIN pg_class t ON t.oid = i.inhrelid WHERE t.oid = c.relation AND NOT t.relispartition)
+        GROUP BY c.table_place, c.relation, c.title
         UNION ALL
         SELECT table_place, place, format('%s.%I: %s', title, name, problem), CASE
             WHEN problem LIKE 'required%'
@@ -410,7 +434,8 @@ BEGIN
             WHEN work = 'convert' THEN format('ALTER COLUMN %1$I DROP DEFAULT, ALTER COLUMN %1$I TYPE jsonb USING %2$s', name, value)
                 || COALESCE(format(', ALTER COLUMN %I SET DEFAULT (', name) || held_default || ')::text::jsonb', '')
             WHEN rules ? 'required' THEN format('ALTER COLUMN %1$I TYPE %2$s USING COALESCE(%3$s, %1$I)', name, type, value)
-            ELSE format('ALTER COLUMN %1$I TYPE %2$s USING CASE WHEN %4$s IS NULL THEN %1$I ELSE %3$s END', name, type, value, logged)
+            -- 日志里没有值的保持原样。不写 IS NULL：分成几块的表，PostgreSQL 换算第二块时会报 unrecognized node type
+            ELSE format('ALTER COLUMN %1$I TYPE %2$s USING CASE COALESCE(jsonb_typeof(%4$s), '''') WHEN '''' THEN %1$I ELSE %3$s END', name, type, value, logged)
         END, ', ' ORDER BY place))
         FROM rx_tried_column WHERE rewrite GROUP BY table_place, title ORDER BY table_place
     LOOP
@@ -468,7 +493,8 @@ BEGIN
     END LOOP;
 
     -- 触发器记的实体名、登记表里的表名都对才算登记过；刚补上更新时间的也要再登记一次，才有自动改时间的触发器。
-    -- 平时登记有分区的表，会删掉它没写分区的旧日志；这里先留着，重建日志那一步照它们认出推过的修改，再移去留底
+    -- 平时登记有分区的表，会删掉它没写分区的旧日志；这里先留着，重建日志那一步照它们认出推过的修改，再移去留底。
+    -- 登记了哪些也留给那一步：限制了谁能读、又没有分区的，要问过人
     PERFORM set_config('rx.keep_change_log', 'on', true);
     FOR v_table IN
         SELECT t.* FROM rx_entity_table t
@@ -484,12 +510,15 @@ BEGIN
     LOOP
         PERFORM public.rx_enable_sync_for_table(v_table."table", v_table.schema, v_table.entity);
         RAISE NOTICE 'rx: registered % as %', v_table.title, v_table.entity;
+        PERFORM set_config('rx.registered_tables', (
+            COALESCE(NULLIF(current_setting('rx.registered_tables', true), ''), '[]')::jsonb || to_jsonb(v_table.title)
+        )::text, true);
         EXECUTE format(
             'UPDATE rx_entity_table t SET stale = EXISTS (SELECT FROM %s) OR EXISTS ('
             'SELECT FROM rx_old_log l WHERE l.namespace = t.schema AND l.entity = t.entity) WHERE t.place = %s', v_table.title, v_table.place
         );
     END LOOP;
-    PERFORM set_config('rx.keep_change_log', '', true);
+    PERFORM set_config('rx.keep_change_log', v_kept, true);
 
     -- 重建日志时要问人：列空着、旧日志里却有别的值，要哪个？这次加上的列已经照日志填过，没填的是有意留空的，不用再问
     PERFORM set_config('rx.completed_columns', (
@@ -505,11 +534,21 @@ BEGIN
         ) ORDER BY table_place, place), '[]')
         FROM rx_required_column
     )::text, true);
-    -- 设备认得哪些列；日志从没提过这一列的行，设备自己填的是声明的默认值。创建、更新时间每台设备填的不一样，这里算没有
+    PERFORM set_config('rx.declared_entities', (v_entities || COALESCE((SELECT jsonb_object_agg(title, entity) FROM rx_entity_table), '{}'))::text, true);
+    -- 设备认得哪些列，照什么规则：日志从没提过这一列的行，设备自己填声明的默认值。前面别的应用也声明了同一列的，
+    -- 有一边要求必填就算必填，默认值两边一样才算有
     PERFORM set_config('rx.declared_columns', (
-        SELECT COALESCE(NULLIF(current_setting('rx.declared_columns', true), ''), '{}')::jsonb
-            || COALESCE(jsonb_object_agg(format('%s.%I', title, name), rules -> 'default'), '{}')
-        FROM rx_declared_column
+        SELECT v.declared || COALESCE((
+            SELECT jsonb_object_agg(c.title, CASE WHEN c.earlier IS NULL THEN c.rules ELSE (
+                SELECT COALESCE(jsonb_object_agg(key, value), '{}') FROM jsonb_each(c.earlier || c.rules)
+                WHERE key = 'required' OR c.earlier -> key = c.rules -> key
+            ) END)
+            FROM (
+                SELECT d.title, d.rules, v.declared -> d.title AS earlier
+                FROM (SELECT format('%s.%I', title, name) AS title, rules - ARRAY['parent', 'onDelete'] AS rules FROM rx_declared_column) d
+            ) c
+        ), '{}')
+        FROM (SELECT COALESCE(NULLIF(current_setting('rx.declared_columns', true), ''), '{}')::jsonb AS declared) v
     )::text, true);
     -- 日志跟不上的表：刚登记的，照日志填过值、改过类型的，有空行要填的。以前重建过日志的库，照这个名单认出要再重建一次。
     -- 只多了带默认值的列不算：日志里没提过这一列，设备自己就填上同一个默认值。创建、更新时间除外，每台设备填的不一样
@@ -528,10 +567,12 @@ $$;
 
 -- 应用声明的表和列；中间表由两端的关系推出来，只存本机的实体不在里面
 DO $do$
-BEGIN
-    PERFORM pg_temp.rx_complete_tables($tables$[
+DECLARE
+    v_tables jsonb := $tables$[
 {{tables}}
-]$tables$);
+]$tables$; -- 先放进变量：写在调用里的话，停下来时报错后面会跟着整份声明
+BEGIN
+    PERFORM pg_temp.rx_complete_tables(v_tables);
 END;
 $do$;
 

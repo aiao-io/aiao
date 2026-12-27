@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { AMY, BEN, createServer, failure, id, lineOf, outcomes } from './supabase-change-log.testkit.mjs';
 import {
+  announced,
   assertSynced,
   downgradeScripts,
   everything,
@@ -184,14 +185,16 @@ describe('退回旧版，之后再升级', { skip }, () => {
     assert.deepEqual(await everything(server.db), settled);
   });
 
-  test('退回期间清空过日志：等于重建了远端，再升级时以前的回执不算数', async () => {
+  test('退回期间清空过日志：等于重建了远端，再升级时以前的回执不算数；清空前就有、现在没有了的记录照样写删除', async () => {
     await runBatch(server.db, downgrade);
     await server.db.exec('TRUNCATE public.rx_change');
     await runBatch(server.db, upgrade);
     assert.deepEqual(await server.rows('SELECT "localId" FROM public.rx_push_receipt'), []);
+    // 改绑之后从头拉的设备，手里可能还有它
     assert.deepEqual((await logContent(server.db)).filter(log => log.entity === 'Note').map(lineOf), [
       'INSERT Note 2',
-      'INSERT Note 3'
+      'INSERT Note 3',
+      'DELETE Note 1'
     ]);
   });
 });
@@ -214,7 +217,13 @@ test('没跑退回脚本、直接换回旧版 02、04 用了一阵：再升级�
     await server.db.exec(`
       BEGIN; SET LOCAL rx.sync_enabled = 'false'; UPDATE public.notes SET title = '没记日志' WHERE id = '${id(1)}'; COMMIT;`);
 
-    await runBatch(server.db, upgrade);
+    // 每台设备又要整份重拉一次，说一声
+    assert.deepEqual(
+      announced(await runBatch(server.db, upgrade)).filter(line => line.includes('once more')),
+      [
+        'NOTICE: rx: scripts of an earlier version have been run since the change log was rebuilt, it is rebuilt once more'
+      ]
+    );
     const fresh = await server.device(BEN);
     await fresh.pull();
     await assertSynced(fresh, 'notes');
@@ -230,6 +239,67 @@ test('没跑退回脚本、直接换回旧版 02、04 用了一阵：再升级�
     await server.close();
   }
 });
+
+test(
+  '误跑了旧版的 02、04，又在这时给表加了分区：整条命令带着分区再跑一遍，推过没等到答复的仍认得出来',
+  { skip },
+  async () => {
+    const server = await createServer({ tables, serverOnly, entities, platform: released });
+    try {
+      const [, syncFunctions, utilsFunctions, grants] = released;
+      const amy = await server.device(AMY, 'amy-phone');
+      await amy.edit(['notes', 'INSERT', id(1), { title: '一' }]);
+      await amy.push();
+      await runBatch(server.db, await upgradeScripts({ overrides }));
+      await runBatch(server.db, [syncFunctions, utilsFunctions, overrides, grants]);
+      await amy.edit(['notes', 'UPDATE', id(1), { title: '二' }], ['notes', 'UPDATE', id(1), { title: '三' }]);
+      await amy.push({ lost: true });
+      await server.db.exec(`UPDATE public.notes SET title = '别人后来改的'`);
+
+      const bucket = `
+      ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS rx_bucket text GENERATED ALWAYS AS ('team:east') STORED;
+      SELECT public.rx_enable_sync_for_table('notes', 'public', 'Note');`;
+      await runBatch(server.db, await upgradeScripts({ overrides: overrides + bucket }));
+      assert.deepEqual(outcomes(await amy.push()), { 1: 'applied' });
+      assert.equal((await server.table('notes'))[1].title, '别人后来改的');
+    } finally {
+      await server.close();
+    }
+  }
+);
+
+test(
+  '只误跑了旧版的 02：推送停下，直接改表照旧记日志；整条命令再跑一遍，日志重做，设备都跟数据库一样',
+  { skip },
+  async () => {
+    const server = await createServer({ tables, serverOnly, entities, platform: released });
+    try {
+      const upgrade = await upgradeScripts({ overrides });
+      const amy = await server.device(AMY, 'amy-phone');
+      await amy.edit(['notes', 'INSERT', id(1), { title: '一' }]);
+      await amy.push();
+      await runBatch(server.db, upgrade);
+      await runBatch(server.db, [released[1], overrides]);
+      await amy.edit(['notes', 'UPDATE', id(1), { body: '没推上去' }]);
+      await failure('RX006', () => amy.push());
+      await server.db.exec(`INSERT INTO public.notes VALUES ('${id(2)}', '直接写的')`);
+
+      const said = announced(await runBatch(server.db, upgrade));
+      assert.ok(
+        said.some(line => line.includes('scripts of an earlier version have been run since the change log was rebuilt'))
+      );
+      assert.deepEqual(outcomes(await amy.push()), { 1: 'applied' });
+      const fresh = await server.device(BEN);
+      await fresh.pull();
+      await assertSynced(fresh, 'notes');
+      const settled = await everything(server.db);
+      await runBatch(server.db, upgrade);
+      assert.deepEqual(await everything(server.db), settled);
+    } finally {
+      await server.close();
+    }
+  }
+);
 
 test('升级、退回各两次：升级前推过、没等到答复的，再推仍认得出来，不盖别人后来的修改', { skip }, async () => {
   const server = await createServer({ tables, serverOnly, entities, platform: released });
@@ -250,6 +320,29 @@ test('升级、退回各两次：升级前推过、没等到答复的，再推�
       [1, 2].map(localId => ({ localId, bucket: `rx:void:${AMY}` }))
     );
     assert.deepEqual(outcomes(await amy.push()), { 1: 'applied' });
+    assert.equal((await server.table('notes'))[1].title, '别人后来改的');
+  } finally {
+    await server.close();
+  }
+});
+
+test('升级后又整份重做过一次再退回：一次推了几步、没等到答复的，每一步都认得出来', { skip }, async () => {
+  const server = await createServer({ tables, serverOnly, entities, platform: released });
+  try {
+    await server.db.exec(`INSERT INTO public.notes VALUES ('${id(1)}', '一')`);
+    const upgrade = await upgradeScripts({ overrides });
+    await runBatch(server.db, upgrade);
+    const amy = await server.device(AMY, 'amy-phone');
+    await amy.pull();
+    await amy.edit(['notes', 'UPDATE', id(1), { title: '二' }], ['notes', 'UPDATE', id(1), { title: '三' }]);
+    await amy.push({ lost: true });
+    await server.db.exec(`
+      BEGIN; SET LOCAL rx.sync_enabled = 'false'; INSERT INTO public.notes VALUES ('${id(2)}', '没记日志'); COMMIT;`);
+    assert.ok((await runBatch(server.db, upgrade)).some(line => line.includes('it is rebuilt once more')));
+    await server.db.exec(`UPDATE public.notes SET title = '别人后来改的' WHERE id = '${id(1)}'`);
+
+    await runBatch(server.db, await downgradeScripts(released, { overrides }));
+    await amy.push();
     assert.equal((await server.table('notes'))[1].title, '别人后来改的');
   } finally {
     await server.close();

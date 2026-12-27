@@ -79,7 +79,7 @@ const complete = (...entities: EntityType[]): Promise<string[]> =>
   run(entities.map(entity => getEntityMetadata(entity)));
 
 /** 执行脚本并取回报错；没报错就让用例失败。 */
-async function refusal(...entities: EntityType[]): Promise<Error & { hint?: string }> {
+async function refusal(...entities: EntityType[]): Promise<Error & { hint?: string; where?: string }> {
   return complete(...entities).then(
     lines => expect.fail(`应当停下来，却跑完了：${lines.join('; ')}`),
     (reason: Error) => reason
@@ -402,7 +402,7 @@ describe('表和列的写法', { timeout: 30_000 }, () => {
       CREATE TABLE public.measured_high PARTITION OF public.measured FOR VALUES FROM (10) TO (20);
       INSERT INTO public.measured (id, data) VALUES (1, '[1]'), (11, '[2]')`);
     await log(
-      { entity: 'Measured', id: '1', patch: { note: 'a' } },
+      { entity: 'Measured', id: '1', patch: { note: 'a', level: 3 } },
       { entity: 'Measured', id: '11', patch: { note: 'b' } }
     );
     const measured = declare({
@@ -411,13 +411,14 @@ describe('表和列的写法', { timeout: 30_000 }, () => {
       properties: [
         { name: 'id', type: PropertyType.integer, primary: true },
         { name: 'data', type: PropertyType.json },
-        { name: 'note', type: PropertyType.string }
+        { name: 'note', type: PropertyType.string },
+        { name: 'level', type: PropertyType.integer, nullable: true }
       ]
     });
     await complete(measured);
     expect(await content('public.measured')).toMatchObject([
-      { id: 1, data: [1], note: 'a' },
-      { id: 11, data: [2], note: 'b' }
+      { id: 1, data: [1], note: 'a', level: 3 },
+      { id: 11, data: [2], note: 'b', level: null }
     ]);
     expect(await complete(measured)).toEqual([]);
   });
@@ -516,6 +517,109 @@ describe('日志里的值怎么取', { timeout: 30_000 }, () => {
     ]);
     expect((await content('public.zoned')).map(row => row['note'])).toEqual(['x', null]);
     expect(await complete(zoned)).toEqual([]);
+  });
+
+  it('换过分区的：日志里是一条删除加一条新增，历史里是一次修改，之前写的值照样算；真删掉重建的不算', async () => {
+    await db.exec(`
+      CREATE TABLE public.crossed (
+        id uuid PRIMARY KEY, zone varchar NOT NULL, data text, ${systemColumns}, rx_bucket text GENERATED ALWAYS AS (zone) STORED
+      );
+      SELECT public.rx_enable_sync_for_table('crossed', 'public', 'Crossed');
+      SET rx.sync_enabled = 'false';
+      INSERT INTO public.crossed (id, zone, data) VALUES ('${first}', 'north', '12'), ('${second}', 'north', '12');
+      RESET rx.sync_enabled;
+      WITH logged AS (
+        INSERT INTO public.rx_change (namespace, entity, "entityId", type, bucket, "clientId")
+        SELECT 'public', 'Crossed', id, 'INSERT', 'north', 'device-a' FROM unnest(ARRAY['${first}', '${second}']) AS id RETURNING *
+      )
+      INSERT INTO public.rx_change_history ("changeId", namespace, entity, "entityId", bucket, type, patch, source)
+      SELECT id, namespace, entity, "entityId", bucket, type, '{"zone": "north", "note": "x", "data": "12"}', 'push' FROM logged;
+      UPDATE public.crossed SET zone = 'south' WHERE id = '${first}';
+      DELETE FROM public.crossed WHERE id = '${second}';
+      INSERT INTO public.crossed (id, zone, data) VALUES ('${second}', 'south', '34')`);
+    const logged = await rows<{ types: string[] }>(
+      `SELECT array_agg(type ORDER BY id) AS types FROM public.rx_change WHERE entity = 'Crossed' GROUP BY "entityId"`
+    );
+    expect(logged.map(({ types }) => types)).toEqual([
+      ['INSERT', 'DELETE', 'INSERT'],
+      ['INSERT', 'DELETE', 'INSERT']
+    ]);
+    const crossed = declare({
+      name: 'Crossed',
+      tableName: 'crossed',
+      properties: [
+        { name: 'zone', type: PropertyType.string },
+        { name: 'data', type: PropertyType.json, nullable: true },
+        { name: 'note', type: PropertyType.string, nullable: true }
+      ]
+    });
+    await complete(crossed);
+    expect(await content('public.crossed')).toMatchObject([
+      { zone: 'south', data: '12', note: 'x' },
+      { zone: 'south', data: 34, note: null }
+    ]);
+  });
+
+  it('清空过日志、编号从头数起：编号碰巧一样的历史说的是别的记录，不拿来填', async () => {
+    await db.exec(`
+      CREATE TABLE public.renumbered (
+        id uuid PRIMARY KEY, zone varchar NOT NULL, ${systemColumns}, rx_bucket text GENERATED ALWAYS AS (zone) STORED
+      );
+      SELECT public.rx_enable_sync_for_table('renumbered', 'public', 'Renumbered');
+      SET rx.sync_enabled = 'false';
+      INSERT INTO public.renumbered (id, zone) VALUES ('${first}', 'north'), ('${second}', 'north');
+      RESET rx.sync_enabled;
+      WITH logged AS (
+        INSERT INTO public.rx_change (namespace, entity, "entityId", type, bucket)
+        VALUES ('public', 'Renumbered', '${second}', 'UPDATE', 'north') RETURNING *
+      )
+      INSERT INTO public.rx_change_history ("changeId", namespace, entity, "entityId", bucket, type, patch, source)
+      SELECT id, namespace, entity, '${first}', bucket, 'INSERT', '{"note": "第一条的"}', 'push' FROM logged`);
+    await complete(
+      declare({
+        name: 'Renumbered',
+        tableName: 'renumbered',
+        properties: [
+          { name: 'zone', type: PropertyType.string },
+          { name: 'note', type: PropertyType.string, nullable: true }
+        ]
+      })
+    );
+    expect((await content('public.renumbered')).map(row => row['note'])).toEqual([null, null]);
+  });
+
+  it('清空过日志、编号从头数起：同一条记录有两条历史编号相同，只认后写的那条', async () => {
+    await db.exec(`
+      CREATE TABLE public.rewritten (
+        id uuid PRIMARY KEY, zone varchar NOT NULL, ${systemColumns}, rx_bucket text GENERATED ALWAYS AS (zone) STORED
+      );
+      SELECT public.rx_enable_sync_for_table('rewritten', 'public', 'Rewritten');
+      SET rx.sync_enabled = 'false';
+      INSERT INTO public.rewritten (id, zone) VALUES ('${first}', 'north'), ('${second}', 'north');
+      RESET rx.sync_enabled;
+      WITH logged AS (
+        INSERT INTO public.rx_change (namespace, entity, "entityId", type, bucket) VALUES
+          ('public', 'Rewritten', '${first}', 'UPDATE', 'north'), ('public', 'Rewritten', '${second}', 'UPDATE', 'north') RETURNING *
+      )
+      INSERT INTO public.rx_change_history ("changeId", namespace, entity, "entityId", bucket, type, patch, source)
+      SELECT logged.id, namespace, entity, "entityId", bucket, 'UPDATE', written.patch::jsonb, 'push'
+      FROM logged
+      JOIN (VALUES
+        (1, '${first}', '{"note": "清空之前的"}'), (2, '${first}', '{"zone": "north"}'),
+        (3, '${second}', '{"note": "清空之前的"}'), (4, '${second}', '{"note": "后写的"}')
+      ) AS written(place, id, patch) ON written.id = logged."entityId"
+      ORDER BY written.place`);
+    await complete(
+      declare({
+        name: 'Rewritten',
+        tableName: 'rewritten',
+        properties: [
+          { name: 'zone', type: PropertyType.string },
+          { name: 'note', type: PropertyType.string, nullable: true }
+        ]
+      })
+    );
+    expect((await content('public.rewritten')).map(row => row['note'])).toEqual([null, '后写的']);
   });
 
   it('重建过日志的库，那一次漏跑了补齐：值还在留底的旧日志里，照样填回去', async () => {
@@ -826,22 +930,25 @@ describe('接着重建日志', { timeout: 30_000 }, () => {
     return value ? (JSON.parse(value) as unknown) : null;
   }
 
-  /** 在一个事务里跑补齐，返回它留下的几份名单。 */
-  async function handover(...entities: EntityType[]): Promise<Record<'required' | 'completed' | 'declared', unknown>> {
+  /** 在一个事务里跑补齐，几个应用的各跑一份，返回留下的几份名单。 */
+  async function handover(
+    ...apps: EntityType[][]
+  ): Promise<Record<'required' | 'completed' | 'declared' | 'registered', unknown>> {
     await db.exec('BEGIN');
     try {
-      await complete(...entities);
+      for (const entities of apps) await complete(...entities);
       return {
         required: await left('rx.required_columns'),
         completed: await left('rx.completed_tables'),
-        declared: await left('rx.declared_columns')
+        declared: await left('rx.declared_columns'),
+        registered: await left('rx.registered_tables')
       };
     } finally {
       await db.exec('COMMIT');
     }
   }
 
-  it('应用声明的列和默认值交给后一步；必填、表里却允许为空的另列一份：空着的行由它填上，或者停下来', async () => {
+  it('应用声明的列和规则交给后一步；必填、表里却允许为空的另列一份：空着的行由它填上，或者停下来', async () => {
     await db.exec(`CREATE TABLE public.lenient (
         id uuid PRIMARY KEY, title varchar, state varchar(8), done boolean, level smallint NOT NULL DEFAULT 1, tags text, note varchar,
         flag varchar GENERATED ALWAYS AS (title) STORED, stamp varchar, "createdAt" timestamptz(3), "updatedAt" timestamptz NOT NULL DEFAULT now()
@@ -864,7 +971,7 @@ describe('接着重建日志', { timeout: 30_000 }, () => {
     const title = 'public.lenient';
     const given = { title, defaulted: true, converted: false };
     const none = { title, value: null, defaulted: false, converted: false };
-    const { required, declared } = await handover(lenient);
+    const { required, declared } = await handover([lenient]);
     expect(required).toEqual([
       { ...given, name: 'createdAt', value: 'now()' },
       { ...none, name: 'title' },
@@ -874,37 +981,79 @@ describe('接着重建日志', { timeout: 30_000 }, () => {
       { ...none, name: 'flag' },
       { ...none, name: 'stamp' }
     ]);
-    // 写入的时刻每台设备都不一样，算没有
-    const unset = {
-      id: null,
-      createdAt: null,
-      updatedAt: null,
-      createdBy: null,
-      updatedBy: null,
-      title: null,
-      stamp: null
+    // 写入的时刻每台设备都不一样，不是默认值
+    const now = { required: true, now: true };
+    const filled = (value: unknown) => ({ required: true, default: value });
+    const rules = {
+      id: {},
+      title: { required: true },
+      state: filled(`it's`),
+      done: filled(false),
+      level: filled(3),
+      tags: filled(['a']),
+      note: { default: 'n' },
+      flag: filled('f'),
+      stamp: now,
+      fresh: filled(1),
+      createdAt: now,
+      updatedAt: now,
+      createdBy: {},
+      updatedBy: {}
     };
-    const defaults = { state: `it's`, done: false, level: 3, tags: ['a'], note: 'n', flag: 'f', fresh: 1 };
     expect(declared).toEqual(
       Object.fromEntries(
-        Object.entries({ ...unset, ...defaults }).map(([name, value]) => [
-          `${title}.${/[A-Z]/.test(name) ? `"${name}"` : name}`,
-          value
-        ])
+        Object.entries(rules).map(([name, rule]) => [`${title}.${/[A-Z]/.test(name) ? `"${name}"` : name}`, rule])
       )
     );
     expect(await left('rx.required_columns')).toBeNull();
     expect(await left('rx.declared_columns')).toBeNull();
   });
 
+  it('几个应用声明同一张表：有一边要求必填就算必填，默认值两边一样才算有，只有一边声明的照那一边', async () => {
+    await db.exec(`CREATE TABLE public.shared (id uuid PRIMARY KEY, ${systemColumns})`);
+    const shared = (...properties: NonNullable<EntityMetadataOptions['properties']>) =>
+      declare({ name: 'Shared', tableName: 'shared', properties });
+    const { declared } = await handover(
+      [
+        shared(
+          { name: 'same', type: PropertyType.integer, default: 1 },
+          { name: 'other', type: PropertyType.integer, default: 1 },
+          { name: 'open', type: PropertyType.string, nullable: true },
+          { name: 'mine', type: PropertyType.string, default: 'm' }
+        )
+      ],
+      [
+        shared(
+          { name: 'same', type: PropertyType.integer, default: 1 },
+          { name: 'other', type: PropertyType.integer, default: 2 },
+          { name: 'open', type: PropertyType.string, default: 'o' },
+          { name: 'yours', type: PropertyType.string, nullable: true }
+        )
+      ]
+    );
+    expect(declared).toMatchObject({
+      'public.shared.same': { required: true, default: 1 },
+      'public.shared.mine': { required: true, default: 'm' }
+    });
+    const {
+      'public.shared.other': other,
+      'public.shared.open': open,
+      'public.shared.yours': yours
+    } = declared as Record<string, unknown>;
+    expect({ other, open, yours }).toEqual({ other: { required: true }, open: { required: true }, yours: {} });
+  });
+
   it('必填、表里却允许为空又没有默认值的列，带上声明的默认值：以后没写这一列的行不会空着；已经有默认值的不动', async () => {
-    await db.exec(`CREATE TABLE public.relaxed (id uuid PRIMARY KEY, done boolean, level integer DEFAULT 7, tags text, note varchar, ${systemColumns});
+    await db.exec(`CREATE TABLE public.relaxed (
+        id uuid PRIMARY KEY, done boolean, kind varchar DEFAULT NULL, level integer DEFAULT 7, tags text, note varchar, ${systemColumns}
+      );
       INSERT INTO public.relaxed (id) VALUES ('${first}')`);
     const relaxed = declare({
       name: 'Relaxed',
       tableName: 'relaxed',
       properties: [
         { name: 'done', type: PropertyType.boolean, default: false },
+        { name: 'kind', type: PropertyType.string, default: 'k' },
         { name: 'level', type: PropertyType.integer, default: 3 },
         { name: 'tags', type: PropertyType.stringArray, default: ['a'] },
         { name: 'note', type: PropertyType.string, default: 'n', nullable: true }
@@ -912,14 +1061,15 @@ describe('接着重建日志', { timeout: 30_000 }, () => {
     });
     expect(await complete(relaxed)).toEqual([
       `NOTICE: rx: public.relaxed.done now has the default 'false'::boolean`,
+      `NOTICE: rx: public.relaxed.kind now has the default 'k'::character varying`,
       'NOTICE: rx: changed public.relaxed.tags from text to jsonb',
       `NOTICE: rx: public.relaxed.tags now has the default '["a"]'::jsonb`,
       'NOTICE: rx: registered public.relaxed as Relaxed'
     ]);
     await db.exec(`INSERT INTO public.relaxed (id) VALUES ('${second}')`);
     expect(await content('public.relaxed')).toMatchObject([
-      { done: null, level: 7, tags: null, note: null },
-      { done: false, level: 7, tags: ['a'], note: null }
+      { done: null, kind: null, level: 7, tags: null, note: null },
+      { done: false, kind: 'k', level: 7, tags: ['a'], note: null }
     ]);
     expect(await complete(relaxed)).toEqual([]);
   });
@@ -949,10 +1099,13 @@ describe('接着重建日志', { timeout: 30_000 }, () => {
       declare({ name: 'Steady', tableName: 'steady', properties: [note, kind] }),
       declare({ name: 'Dated', tableName: 'dated' })
     ];
-    const completed = ['public.fresh', 'public.gone', 'public.grown', 'public.hollow', 'public.dated'];
-    expect((await handover(...entities)).completed).toEqual(completed);
+    // 登记了哪些另列一份，空表也算：限制了谁能读的，后一步要先问过人
+    expect(await handover(entities)).toMatchObject({
+      completed: ['public.fresh', 'public.gone', 'public.grown', 'public.hollow', 'public.dated'],
+      registered: ['public.fresh', 'public.vacant', 'public.gone', 'public.dated']
+    });
     // 空着的行由后一步填，这里没有跑它
-    expect((await handover(...entities)).completed).toEqual(['public.hollow']);
+    expect(await handover(entities)).toMatchObject({ completed: ['public.hollow'], registered: null });
   });
 
   it('这次加上的列告诉后一步，它不用再问日志里别的值要不要；出了这个事务就没有了', async () => {
@@ -1034,6 +1187,47 @@ describe('停下来：一次列全，什么都不改', { timeout: 30_000 }, () =
     expect(message).not.toContain('present');
     expect(await everything('public.present')).toEqual(before);
     expect(await rows(`SELECT 1 FROM pg_class WHERE relname IN ('invoices', 'refunds')`)).toEqual([]);
+  });
+
+  it('同一条命令里，另一个应用把同一张表声明成了别的实体：一张表只能登记成一个，说出各叫什么', async () => {
+    await db.exec(`CREATE TABLE public.twice (id uuid PRIMARY KEY)`);
+    const before = await everything('public.twice');
+    await db.exec('BEGIN');
+    try {
+      await complete(declare({ name: 'Task', tableName: 'twice' }));
+      expect(await refused(declare({ name: 'Todo', tableName: 'twice' }))).toContain(
+        'public.twice: declared as Todo, another script of this command declares it as Task'
+      );
+    } finally {
+      await db.exec('ROLLBACK');
+    }
+    expect(await everything('public.twice')).toEqual(before);
+  });
+
+  it('继承别的表的，缺列、要改类型都请人自己动手：上级那张表改了，它跟着变，单独改不了', async () => {
+    await db.exec(`
+      CREATE TABLE public.papers (id uuid PRIMARY KEY, data text, ${systemColumns});
+      CREATE TABLE public.memos (PRIMARY KEY (id)) INHERITS (public.papers)`);
+    const entities = (['Paper', 'Memo'] as const).map(name =>
+      declare({
+        name,
+        tableName: `${name.toLowerCase()}s`,
+        properties: [
+          { name: 'data', type: PropertyType.json, nullable: true },
+          { name: 'level', type: PropertyType.integer, nullable: true }
+        ]
+      })
+    );
+    const before = await everything('public.papers', 'public.memos');
+    expect(await refused(...entities)).toContain(
+      'public.memos: inherits from public.papers, change these columns yourself first: data jsonb, level integer'
+    );
+    expect(await everything('public.papers', 'public.memos')).toEqual(before);
+    await db.exec(`ALTER TABLE public.papers ADD COLUMN level integer, ALTER COLUMN data TYPE jsonb USING data::jsonb`);
+    expect(await complete(...entities)).toEqual([
+      'NOTICE: rx: registered public.papers as Paper',
+      'NOTICE: rx: registered public.memos as Memo'
+    ]);
   });
 
   it('同名的视图不算表', async () => {
@@ -1309,6 +1503,18 @@ describe('权限', { timeout: 30_000 }, () => {
     }
   );
 
+  it('停下来时，报错后面的上下文里没有整份声明：表多了会把要看的几行顶出屏幕', async () => {
+    const missing = declare({
+      name: 'Missing',
+      tableName: 'missing',
+      properties: [{ name: 'note', type: PropertyType.string }]
+    });
+    const { message, where } = await refusal(missing);
+    expect(message).toContain('public.missing (Missing): no such table');
+    expect(where).toContain('rx_complete_tables');
+    expect(where).not.toContain('note');
+  });
+
   it('登录用户对整张表有权限，或者一点权限都没有：加列不用问，别的角色按列授权的不管', async () => {
     const whole = await granted(
       'Whole',
@@ -1332,6 +1538,7 @@ describe('权限', { timeout: 30_000 }, () => {
     await db.exec(`
       CREATE ROLE owner_only; GRANT ALL ON SCHEMA public TO owner_only;
       GRANT ALL ON public.rx_change, public.rx_change_history, public.rx_change_before_rebuild, public.rx_sync_entity TO owner_only;
+      GRANT EXECUTE ON FUNCTION public.rx_kept_change_logs() TO owner_only;
       SET ROLE owner_only;
       CREATE TABLE public.owned (id uuid PRIMARY KEY, data text, ${systemColumns});
       INSERT INTO public.owned (id, data) VALUES ('${first}', '{"k": 1}');

@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AMY, BEN, createServer, outcomes, payloadOf, sourceChange } from './supabase-change-log.testkit.mjs';
-import { assertSynced, releasedPlatform, runBatch, upgradeScripts } from './supabase-upgrade.testkit.mjs';
+import {
+  assertSynced,
+  bucketAccess,
+  bucketed,
+  releasedPlatform,
+  runBatch,
+  upgradeScripts
+} from './supabase-upgrade.testkit.mjs';
 import { postgresUrl } from './test-database.testkit.mjs';
 
 // 旧库升级（US-250）碰上数据很多、还有人在用：费的工夫跟旧日志的条数成比例；推到一半的先让他推完，升级一次做完。
@@ -57,7 +64,7 @@ test('升级之后日志表的统计信息是新的，头几次拉取不会照�
  * 升级一次，交回数据库那边花掉的处理器时间（秒）。不看钟：跑用例的机器忙起来，同一件事等多久都有可能。
  * Linux 的 /proc/self/stat：进程名写在括号里，它后面第 12、13 项是用户态与内核态花掉的，每秒 100 格
  */
-const upgradeCost = async (server, t) => {
+const upgradeCost = async (server, t, scripts) => {
   const spent = async () => {
     const [{ stat }] = await server.rows(`SELECT pg_read_file('/proc/self/stat') AS stat`);
     const [user, system] = stat
@@ -67,7 +74,7 @@ const upgradeCost = async (server, t) => {
     return (Number(user) + Number(system)) / 100;
   };
   const before = await spent();
-  await runBatch(server.db, await upgradeScripts());
+  await runBatch(server.db, scripts ?? (await upgradeScripts()));
   const seconds = (await spent()) - before;
   t.diagnostic(`处理器时间 ${seconds.toFixed(1)} 秒`);
   return seconds;
@@ -83,6 +90,32 @@ test('四千对互相引用的记录：升级花的处理器时间不到半分�
     await server.close();
   }
 });
+
+// 应用每发一版就把整条命令再跑一遍：没有要做的，也要把日志跟业务表对一遍。这期间推拉都等着
+test(
+  '重做过的库，一张有分区、二十来列的表，五万条日志：整条命令再跑一遍，花的处理器时间不到十秒',
+  { skip: live },
+  async t => {
+    const names = Array.from({ length: 20 }, (_, n) => `c${n}`);
+    const server = await createServer({
+      tables: `CREATE TABLE cards (id uuid PRIMARY KEY, title text, ${names.map(name => `${name} text`).join(', ')})`,
+      serverOnly: `${bucketed('cards', 'Card')} ${bucketAccess}`,
+      entities: { cards: 'Card' },
+      platform: released
+    });
+    t.after(() => server.close());
+    await server.db.exec(`INSERT INTO public.cards (id, title) VALUES (gen_random_uuid(), '一')`);
+    const scripts = await upgradeScripts({ overrides: bucketAccess });
+    await runBatch(server.db, scripts);
+    await server.db.exec(`
+    INSERT INTO public.cards (id, title, ${names.join(', ')})
+    SELECT gen_random_uuid(), n::text, ${names.map(() => `'x'`).join(', ')} FROM generate_series(1, 10000) AS n;
+    ${[1, 2, 3, 4].map(n => `UPDATE public.cards SET title = '第${n}遍';`).join('')}
+  `);
+    // 平常三秒左右；要是每一列都把历史翻一遍，就要三十秒以上
+    assert.ok((await upgradeCost(server, t, scripts)) < 10);
+  }
+);
 
 /**
  * 排序号不许重复的清单，来回拖动过很多遍：每条记录以前占过的位置，别的记录多半也占过。

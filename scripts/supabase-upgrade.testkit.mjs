@@ -28,6 +28,24 @@ export const withoutProtocol = utilsFunctions => {
   return utilsFunctions.replace(protocolSection, '\n');
 };
 
+/** 部署方自己的覆盖：登录用户进得了这几个分区 */
+export const bucketAccess = `
+  CREATE OR REPLACE FUNCTION public.rx_caller_buckets() RETURNS text[]
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ SELECT ARRAY['public', 'team:east', 'team:west']::text[] $$;
+`;
+
+/** 登记成有分区的表：这一行归哪个分区由数据库算 */
+export const bucketed = (table, entity, bucket = `'team:east'`) => `
+  ALTER TABLE public.${table} ADD rx_bucket text GENERATED ALWAYS AS (${bucket}) STORED;
+  SELECT public.rx_enable_sync_for_table('${table}', 'public', '${entity}');
+`;
+
+/** 停着同步触发器写几行：这些改动没有日志 */
+export const quietly = (server, table, sql) =>
+  server.db.exec(
+    `ALTER TABLE public.${table} DISABLE TRIGGER rx_sync_trigger; ${sql}; ALTER TABLE public.${table} ENABLE TRIGGER rx_sync_trigger;`
+  );
+
 /** 某个已发布版本的全套参考 SQL，给 `createServer({ platform })`；没有那个标签（浅克隆）时是 null，用例写明原因跳过 */
 export const releasedPlatform = tag => releasedSql(tag, REFERENCE_SQL);
 
@@ -112,6 +130,9 @@ export const rehearse = (db, scripts, settings, look) =>
     await db.exec('ROLLBACK');
     return seen;
   });
+
+/** `runBatch` 交回的消息里，脚本自己说的那几句 */
+export const announced = messages => messages.filter(line => line.includes(': rx: '));
 
 /** 期待整批停下来，交回错误的消息与提示 */
 export const refusal = async (db, scripts, settings) => {

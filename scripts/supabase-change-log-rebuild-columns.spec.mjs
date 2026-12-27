@@ -144,9 +144,17 @@ describe('推过之后才加的列', { skip: skipWithout(released) }, () => {
     // 列名外面的双引号常被命令行去掉
     assert.match(fill, /"/);
     assert.deepEqual(await lines({ 'rx.change_log_fill': fill.replaceAll('"', '') }), left.map(later));
-    assert.deepEqual(await lines({ 'rx.change_log_fill': 'public.todos.colour', 'rx.change_log_confirmed': 'on' }), [
+    const settings = { 'rx.change_log_fill': 'public.todos.colour', 'rx.change_log_confirmed': 'on' };
+    const message = (await refusal(server.db, scripts, settings)).split('\n');
+    assert.deepEqual(message.slice(1), [
       ...found.map(later),
-      '  public.todos.colour: named in rx.change_log_fill, but there is nothing to fill'
+      '  public.todos.colour: named in rx.change_log_fill, but there is nothing to fill',
+      [
+        'for names with nothing to fill, correct them or leave them out of rx.change_log_fill',
+        'run the whole upgrade again',
+        `to keep the values devices wrote, after SET rx.change_log_fill = '${found.join(', ')}'`,
+        "when the other lines are fine as the database has them, after SET rx.change_log_confirmed = 'on'"
+      ].join('; ')
     ]);
   });
 

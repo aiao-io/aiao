@@ -110,7 +110,7 @@ sql/
 
 01 / 03 的整库授权只用于开发与测试库，会连同 public 下的业务表一起放宽，生产权限脚本只收回 AiaoRX 自己的对象。已有业务表的生产库升级时不重跑 01，改用 `production/rx-sync-access-upgrade.sql` 这类增量脚本，与 02、04、日志重做脚本、生产权限脚本在同一个事务里执行，命令在下面。`init-db.sh` 不加载增量脚本。
 
-已有的库升级到 0.1.0，在仓库根执行这一条命令，连接串用直连或会话模式的。先后次序、补齐脚本怎么生成、停下来怎么处理，见[升级 Supabase 服务端到 0.1.0](../website/docs/migration/supabase-server-change-log.md)。其中 `production/rx-change-log-rebuild.sql` 照业务表把旧日志重做一次：排在 02、04、自己的覆盖脚本与补齐脚本之后，生产权限脚本之前。做过一次的库再跑什么都不变，新库不用跑。
+已有的库升级到 0.1.0，在仓库根执行这一条命令，连接串用直连或会话模式的。先后次序、补齐脚本怎么生成、停下来怎么处理，见[升级 Supabase 服务端到 0.1.0](../website/docs/migration/supabase-server-change-log.md)。其中 `production/rx-change-log-rebuild.sql` 照业务表把旧日志重做一次：排在 02、04、自己的覆盖脚本与补齐脚本之后，生产权限脚本之前。做过一次的库再跑，它跟业务表核对一遍，对得上就什么都不变；误跑过旧的 02，或者自己动过表的，再重做一次。新库不用跑。
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statement_timeout = 0" \

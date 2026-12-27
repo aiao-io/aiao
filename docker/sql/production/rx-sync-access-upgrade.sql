@@ -93,6 +93,9 @@ $$;
 DO $$ BEGIN PERFORM pg_temp.rx_upgrade_lock_all(); END $$;
 DROP FUNCTION pg_temp.rx_upgrade_lock_all(), pg_temp.rx_upgrade_lock(text, timestamptz);
 
+-- 这条命令里登记分区的表（自己的覆盖脚本、补齐脚本），没写分区的旧日志先不删：重做脚本要用，用完移去留底
+SELECT set_config('rx.keep_change_log', 'on', true);
+
 -- 重做过日志、函数却是旧版：升级之后又换回旧版用过一阵，没跑退回脚本。那段时间的日志也要重做：存档改名留底，重做脚本就会再做一遍
 DO $$
 BEGIN
@@ -103,6 +106,7 @@ BEGIN
       'ALTER TABLE public.rx_change_before_rebuild RENAME TO %I',
       'rx_change_before_rebuild_' || pg_catalog.to_char(pg_catalog.clock_timestamp() AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS')
     );
+    RAISE NOTICE 'rx: scripts of an earlier version have been run since the change log was rebuilt, it is rebuilt once more';
   END IF;
 END $$;
 
@@ -110,6 +114,10 @@ ALTER TABLE public.rx_change ADD COLUMN IF NOT EXISTS "bucket" varchar;
 
 CREATE INDEX IF NOT EXISTS idx_rx_change_bucket_cursor
 ON public.rx_change(namespace, entity, "bucket", id);
+
+-- 从最近的往回找一条记录的日志（见 01），代替原来只按记录编号建的那个
+CREATE INDEX IF NOT EXISTS idx_rx_change_record ON public.rx_change("entityId", (id + 0));
+DROP INDEX IF EXISTS public.idx_rx_change_entity_id;
 
 CREATE TABLE IF NOT EXISTS public.rx_sync_entity (
   namespace varchar NOT NULL,
@@ -217,7 +225,10 @@ CREATE UNLOGGED TABLE IF NOT EXISTS public.rx_change_pending (
   -- 引用的记录排在它后面才写：这几列先写成 later，排到 "laterRank" 再补上真的
   later jsonb,
   "laterRank" integer,
-  -- 只进日志、不进历史的行：不是谁改了数据，是让设备能一条条照着做而补的
+  -- 原来引用的记录排在它前面就没了：排到 "emptiedRank" 先补一条，把这几列改成 emptied
+  emptied jsonb,
+  "emptiedRank" integer,
+  -- 只进日志、不进历史的行：不是谁改了数据，是升级脚本重做日志时替设备补的
   correction boolean NOT NULL DEFAULT false,
   -- 以下由 rx_compare_pushed_rows 填在推送方自己要写的行上；数据库顺带改的行都是空的
   op varchar,
@@ -225,7 +236,10 @@ CREATE UNLOGGED TABLE IF NOT EXISTS public.rx_change_pending (
   wanted jsonb,
   texts text[],
   times jsonb,
-  stale boolean,
+  -- 推送的设备接着拉，会被早先的日志盖回旧值的那几列；要删的行会被带回来的，是空数组。没有就是空的
+  stale text[],
+  -- 要写的行会被早先的日志删掉
+  missing boolean,
   "clientId" varchar,
   "localId" integer,
   "transactionId" uuid,

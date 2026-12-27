@@ -39,12 +39,15 @@ BEGIN
     WHERE old."clientId" IS NOT NULL AND old."localId" IS NOT NULL
     ORDER BY old.id
     ON CONFLICT DO NOTHING;
-    -- 新版把一次推送里同一条记录的几步合成一条日志，日志上只有第一步的编号，其余的在回执里
+    -- 新版把一次推送里同一条记录的几步合成一条日志，日志上只有第一步的编号，其余的在回执里。
+    -- 又整份重做过一次的，那条日志已经换下来了
     INSERT INTO public.rx_change (namespace, entity, "entityId", type, bucket, "branchId", "clientId", "localId", "createdAt")
     SELECT 'rx:void', log.entity, receipt."entityId", receipt.type, 'rx:void:' || receipt."ownerId", log."branchId",
            log."clientId", receipt."localId", receipt."createdAt"
     FROM public.rx_push_receipt AS receipt
-    JOIN public.rx_change AS log ON log.id = receipt."changeId"
+    JOIN (
+        SELECT * FROM public.rx_change UNION ALL SELECT * FROM public.rx_change_before_rebuild
+    ) AS log ON log.id = receipt."changeId"
     WHERE log."clientId" IS NOT NULL AND log."localId" <> receipt."localId"
     ORDER BY receipt."changeId", receipt."localId"
     ON CONFLICT DO NOTHING;
@@ -65,10 +68,12 @@ DROP FUNCTION IF EXISTS public.rx_finish_push(jsonb, jsonb, jsonb, jsonb, boolea
     public.rx_change_fingerprint(jsonb), public.rx_change_fingerprint(text, text, text, text, timestamptz),
     public.rx_removed_in_push(regclass, text[]),
     public.rx_insert_branch_changes(jsonb, jsonb), public.rx_branch_snapshots(jsonb),
-    public.rx_write_changes(jsonb), public.rx_compare_pushed_rows(jsonb), public.rx_order_pending_changes(), public.rx_unique_values(oid),
+    public.rx_write_changes(jsonb), public.rx_compare_pushed_rows(jsonb), public.rx_order_pending_changes(),
+    public.rx_excluded_rows(), public.rx_unique_values(oid), public.rx_index_columns(oid),
     public.rx_order_by_needs(integer, integer[], integer[], integer[]), public.rx_walk_needs(integer, integer[], integer[], boolean[]),
     public.rx_merge_pending_changes(),
     public.rx_old_values_differ(regclass, jsonb, jsonb), public.rx_known_row(jsonb, jsonb, text, text, text),
+    public.rx_is_follow_up_change(integer),
     public.rx_text_numbers(jsonb, jsonb), public.rx_wanted_row(jsonb, jsonb, jsonb), public.rx_edit_time(timestamptz),
     public.rx_mark_utc(jsonb, text[]), public.rx_synced_entity(oid), public.rx_log_row_change(oid, text, text, jsonb, jsonb),
-    public.rx_hidden_columns(oid);
+    public.rx_hidden_columns(oid), public.rx_kept_change_logs();

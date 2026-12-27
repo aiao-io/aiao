@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { AMY, BEN, createServer, id, lineOf, outcomes, sourceChange } from './supabase-change-log.testkit.mjs';
 import {
+  announced,
   assertSynced,
+  bucketed,
   completionOf,
   everything,
+  bucketAccess as overrides,
   pullBucket,
+  quietly,
   refusal,
   releasedPlatform,
   runBatch,
@@ -20,22 +24,6 @@ const skip = !released && 'git 里没有这个发布标签（浅克隆），旧�
 
 /** 编辑时间：某天八点过几分 */
 const at = minute => new Date(Date.UTC(2026, 11, 1, 8, minute)).toISOString();
-
-const overrides = `
-  CREATE OR REPLACE FUNCTION public.rx_caller_buckets() RETURNS text[]
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ SELECT ARRAY['public', 'team:east', 'team:west']::text[] $$;
-`;
-/** 登记成有分区的表：这一行归哪个分区由数据库算 */
-const bucketed = (table, entity, bucket = `'team:east'`) => `
-  ALTER TABLE public.${table} ADD rx_bucket text GENERATED ALWAYS AS (${bucket}) STORED;
-  SELECT public.rx_enable_sync_for_table('${table}', 'public', '${entity}');
-`;
-/** 停着同步触发器写几行：这些改动没有日志 */
-const quietly = (server, table, sql) =>
-  server.db.exec(
-    `ALTER TABLE public.${table} DISABLE TRIGGER rx_sync_trigger; ${sql}; ALTER TABLE public.${table} ENABLE TRIGGER rx_sync_trigger;`
-  );
-const announced = messages => messages.filter(line => line.includes(': rx: '));
 
 describe('应用要求必填的列，表里允许为空', { skip }, () => {
   /** 应用要的样子：设备上照它建 */
@@ -119,7 +107,7 @@ describe('应用要求必填的列，表里允许为空', { skip }, () => {
 
 describe('填不了的列', { skip }, () => {
   const tables = `
-    CREATE TABLE todos (id uuid PRIMARY KEY, title text NOT NULL, code text UNIQUE, owner text NOT NULL);
+    CREATE TABLE todos (id uuid PRIMARY KEY, title text NOT NULL, code text UNIQUE, color text, owner text NOT NULL);
     CREATE TABLE diaries (id uuid PRIMARY KEY, text text);
   `;
   const completion = completionOf({
@@ -128,6 +116,7 @@ describe('填不了的列', { skip }, () => {
       columns: [
         ['title', 'text', { required: true }],
         ['code', 'text'],
+        ['color', 'text'],
         ['owner', 'text', { required: true }]
       ]
     },
@@ -140,14 +129,14 @@ describe('填不了的列', { skip }, () => {
   before(async () => {
     server = await createServer({
       tables,
-      serverOnly: `ALTER TABLE public.todos ALTER owner DROP NOT NULL, DROP COLUMN code; ALTER TABLE public.diaries ENABLE ROW LEVEL SECURITY;`,
+      serverOnly: `ALTER TABLE public.todos ALTER owner DROP NOT NULL, DROP COLUMN code, DROP COLUMN color; ALTER TABLE public.diaries ENABLE ROW LEVEL SECURITY;`,
       entities: { todos: 'Todo', diaries: 'Diary' },
       platform: released
     });
     amy = await server.device(AMY);
-    await amy.edit(['todos', 'INSERT', id(1), { title: '一', code: 'A', owner: 'amy' }]);
+    await amy.edit(['todos', 'INSERT', id(1), { title: '一', code: 'A', color: 'red', owner: 'amy' }]);
     await amy.push();
-    await server.db.exec(`ALTER TABLE public.todos ADD code text UNIQUE`);
+    await server.db.exec(`ALTER TABLE public.todos ADD code text UNIQUE, ADD color text`);
     await quietly(
       server,
       'todos',
@@ -160,19 +149,22 @@ describe('填不了的列', { skip }, () => {
   const limited =
     '  public.diaries: its read policies do not open every row to every signed-in user, the change log does';
   const empty = `  public.todos.owner: required by the application, 1 of 3 rows have no value, for example id ${id(2)}`;
+  const later = name =>
+    `  public.todos.${name}: the table is empty or at the default in 1 rows where devices last wrote something else, for example id ${id(1)}`;
 
   test('没有声明默认值的，和别的要人看的一次列全再停下；确认过也不放行，什么都没改', async () => {
     const held = await everything(server.db);
     for (const settings of [{}, { 'rx.change_log_confirmed': 'on' }]) {
       const [, ...lines] = (await refusal(server.db, scripts, settings)).split('\n');
       assert.deepEqual(lines, [
-        `  public.todos.code: the table is empty or at the default in 1 rows where devices last wrote something else, for example id ${id(1)}`,
+        later('code'),
+        later('color'),
         limited,
         empty,
         [
           'for required columns, declare a default value and generate the script of entityTablesSql() again, or fill the column yourself, or delete these rows',
           'run the whole upgrade again',
-          `to keep the values devices wrote, after SET rx.change_log_fill = 'public.todos.code'`,
+          `to keep the values devices wrote, after SET rx.change_log_fill = 'public.todos.code, public.todos.color'`,
           `when the other lines are fine as the database has them, after SET rx.change_log_confirmed = 'on'`
         ].join('; ')
       ]);
@@ -185,6 +177,7 @@ describe('填不了的列', { skip }, () => {
     const [, ...lines] = (await refusal(server.db, scripts, settings)).split('\n');
     assert.deepEqual(lines.slice(0, -1), [
       '  public.todos.code: cannot be filled from the change log, duplicate key value violates unique constraint "todos_code_key", Key (code)=(A) already exists.',
+      later('color'),
       limited,
       empty
     ]);
@@ -192,12 +185,19 @@ describe('填不了的列', { skip }, () => {
       lines.at(-1),
       /; for values that cannot be filled, correct the rows they collide with, or leave the column out of rx\.change_log_fill; /
     );
+    // 整句抄走就能用：刚填不了的不再写进去
+    assert.match(
+      lines.at(-1),
+      /; to keep the values devices wrote, after SET rx\.change_log_fill = 'public\.todos\.color'; /
+    );
   });
 
   test('改好之后接着升，设备跟数据库一样', async () => {
     await quietly(server, 'todos', `UPDATE public.todos SET owner = 'ben', code = 'B' WHERE id = '${id(2)}'`);
-    await runBatch(server.db, scripts, { 'rx.change_log_fill': 'public.todos.code', 'rx.change_log_confirmed': 'on' });
-    assert.equal((await server.table('todos'))[1].code, 'A');
+    const fill = 'public.todos.code, public.todos.color';
+    await runBatch(server.db, scripts, { 'rx.change_log_fill': fill, 'rx.change_log_confirmed': 'on' });
+    const { 1: todo } = await server.table('todos');
+    assert.deepEqual([todo.code, todo.color], ['A', 'red']);
     for (const device of [amy, await server.device(BEN)]) {
       await device.pull();
       await assertSynced(device, 'todos');
@@ -330,157 +330,6 @@ test('补齐了却没有接着重做：有警告；补跑整条命令之后设�
   const device = await server.device(AMY);
   await device.pull();
   await assertSynced(device, 'marks');
-});
-
-describe('升级之后没走升级脚本、自己动手补的，整条命令再跑一遍就补齐', { skip }, () => {
-  const settle = async (server, scripts) => {
-    const settled = await everything(server.db);
-    const again = announced(await runBatch(server.db, scripts));
-    assert.equal(again.at(-1), 'NOTICE: rx: the change log has been rebuilt before, nothing to do');
-    assert.deepEqual(await everything(server.db), settled);
-  };
-
-  test('自己登记的表，登记之前就有的行没有日志；停着触发器加的、删的也没有：再重做一次，新设备、原设备都跟数据库一样', async t => {
-    const server = await createServer({
-      tables: `
-        CREATE TABLE teams (id uuid PRIMARY KEY, name text);
-        CREATE TABLE people (id uuid PRIMARY KEY, nick text, "teamId" uuid NOT NULL REFERENCES teams (id));
-        CREATE TABLE marks (id uuid PRIMARY KEY, label text);
-      `,
-      serverOnly: `DROP TRIGGER rx_sync_trigger ON public.teams; DELETE FROM public.rx_sync_entity WHERE entity = 'Team'`,
-      entities: { teams: 'Team', people: 'Person', marks: 'Mark' },
-      platform: released
-    });
-    t.after(() => server.close());
-    const ben = await server.device(BEN);
-    await server.db.exec(`INSERT INTO public.marks VALUES ('${id(1)}', '急'), ('${id(2)}', '缓')`);
-    const scripts = await upgradeScripts();
-    await runBatch(server.db, scripts);
-    await ben.pull();
-    await settle(server, scripts);
-
-    await server.db.exec(`
-      INSERT INTO public.teams VALUES ('${id(1)}', '东');
-      INSERT INTO public.people VALUES ('${id(1)}', '甲', '${id(1)}');
-      SELECT public.rx_enable_sync_for_table('teams', 'public', 'Team');
-    `);
-    await quietly(
-      server,
-      'marks',
-      `DELETE FROM public.marks WHERE id = '${id(1)}'; INSERT INTO public.marks VALUES ('${id(3)}', '悄悄加的')`
-    );
-
-    assert.equal(
-      announced(await runBatch(server.db, scripts))[0],
-      'NOTICE: rx: the change log no longer matches public.marks, public.teams, it is rebuilt once more'
-    );
-    for (const device of [ben, await server.device(AMY)]) {
-      await device.pull();
-      await assertSynced(device, 'teams', 'people', 'marks');
-    }
-    await settle(server, scripts);
-  });
-
-  test('自己登记的表，登记之前就有的行后来改过，日志里只有修改；设备以前用过、行已经删光：再重做一次，都跟数据库一样', async t => {
-    const server = await createServer({
-      tables: `
-        CREATE TABLE marks (id uuid PRIMARY KEY, label text);
-        CREATE TABLE notes (id uuid PRIMARY KEY, text text);
-      `,
-      serverOnly: `
-        DROP TRIGGER rx_sync_trigger ON public.marks; DROP TRIGGER rx_sync_trigger ON public.notes;
-        DELETE FROM public.rx_sync_entity`,
-      entities: { marks: 'Mark', notes: 'Note' },
-      platform: released
-    });
-    t.after(() => server.close());
-    const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
-    await server.db.exec(`INSERT INTO public.marks VALUES ('${id(1)}', '急')`);
-    await amy.edit(['notes', 'INSERT', id(1), { text: '一' }, at(1)]);
-    await amy.push();
-    await ben.pull();
-    const scripts = await upgradeScripts();
-    await runBatch(server.db, scripts, { 'rx.change_log_confirmed': 'on' });
-    await server.db.exec(`
-      DELETE FROM public.notes;
-      SELECT public.rx_enable_sync_for_table('marks', 'public', 'Mark'), public.rx_enable_sync_for_table('notes', 'public', 'Note');
-      UPDATE public.marks SET label = '缓';
-    `);
-
-    assert.equal(
-      announced(await runBatch(server.db, scripts))[0],
-      'NOTICE: rx: the change log no longer matches public.marks, public.notes, it is rebuilt once more'
-    );
-    for (const device of [amy, ben, await server.device(AMY)]) {
-      await device.pull();
-      await assertSynced(device, 'marks', 'notes');
-    }
-    await settle(server, scripts);
-  });
-
-  for (const kept of [true, false]) {
-    const outcome = kept ? '点名就填上' : '确认按数据库的，设备也换成数据库里的样子';
-    test(`自己加的列是空的，设备以前写过值：再跑一遍列出来，${outcome}`, async t => {
-      const tables = ['notes', 'cards'];
-      const server = await createServer({
-        tables: tables.map(table => `CREATE TABLE ${table} (id uuid PRIMARY KEY, text text, size integer);`).join(''),
-        serverOnly: `
-          ALTER TABLE public.notes DROP COLUMN size; ALTER TABLE public.cards DROP COLUMN size;
-          ${bucketed('cards', 'Card')} ${overrides}`,
-        entities: { notes: 'Note', cards: 'Card' },
-        platform: released
-      });
-      t.after(() => server.close());
-      const amy = await server.device(AMY);
-      const insert = (table, n) => [table, 'INSERT', id(n), { text: `第${n}条`, size: n }, at(n)];
-      await amy.edit(...tables.flatMap(table => [1, 2, 3].map(n => insert(table, n))));
-      await amy.push();
-      const scripts = await upgradeScripts({ overrides });
-      await runBatch(server.db, scripts, { 'rx.change_log_confirmed': 'on' });
-      await server.db.exec(
-        'ALTER TABLE public.notes ADD size integer; ALTER TABLE public.cards ADD size integer DEFAULT 0'
-      );
-      // 加列之后写过的，以写的为准
-      await amy.edit(...tables.map(table => [table, 'UPDATE', id(2), { size: 7 }, at(5)]));
-      await amy.push();
-      for (const table of tables) await server.db.exec(`UPDATE public.${table} SET size = 8 WHERE id = '${id(3)}'`);
-      const seen = await server.mark();
-
-      const stopped = await refusal(server.db, scripts);
-      for (const table of tables) {
-        assert.match(stopped, new RegExp(`public\\.${table}\\.size: .* in 1 rows .* for example id ${id(1)}`));
-      }
-      assert.match(stopped, /SET rx\.change_log_fill = 'public\.cards\.size, public\.notes\.size'/);
-      const fill = { 'rx.change_log_fill': 'public.cards.size, public.notes.size' };
-      await runBatch(server.db, scripts, kept ? fill : { 'rx.change_log_confirmed': 'on' });
-      const sizes = async table => Object.values(await server.table(table)).map(({ size }) => size);
-      assert.deepEqual(
-        [await sizes('notes'), await sizes('cards')],
-        kept ?
-          [
-            [1, 7, 8],
-            [1, 7, 8]
-          ]
-        : [
-            [null, 7, 8],
-            [0, 7, 8]
-          ]
-      );
-      for (const [device, since] of [
-        [amy, seen],
-        [await server.device(BEN), 0]
-      ]) {
-        await device.pull();
-        await pullBucket(device, 'cards', 'team:east', since);
-        await assertSynced(device, 'notes', 'cards');
-      }
-      await settle(server, scripts);
-      // 以后为别的事再重做，答过的不再问
-      await quietly(server, 'notes', `INSERT INTO public.notes VALUES ('${id(4)}', '悄悄加的')`);
-      await runBatch(server.db, scripts);
-      await settle(server, scripts);
-    });
-  }
 });
 
 describe('有分区的表，设备手里跟数据库不一样的都补给它', { skip }, () => {

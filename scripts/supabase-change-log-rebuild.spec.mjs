@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
+  alike,
   AMY,
   BEN,
   createServer,
@@ -26,8 +27,9 @@ import {
 } from './supabase-upgrade.testkit.mjs';
 
 // 旧库升级（US-250）：一条命令、一个事务，跑完日志就照业务表重做好。这一份用 0.0.31 的库验重做的结果、停下来等人确认的
-// 几种情况、中途断掉与漏跑；后来才加的列与补齐脚本在 supabase-change-log-rebuild-columns.spec.mjs，退回旧版在
-// supabase-change-log-downgrade.spec.mjs。
+// 几种情况、中途断掉与漏跑。后来才加的列在 supabase-change-log-rebuild-columns.spec.mjs，补齐脚本在
+// supabase-change-log-rebuild-completion.spec.mjs，升级过的库再跑一遍在 supabase-change-log-rebuild-again.spec.mjs，
+// 退回旧版在 supabase-change-log-downgrade.spec.mjs。
 
 const released = await releasedPlatform('v0.0.31');
 const skip = !released && 'git 里没有 v0.0.31 标签（浅克隆），旧库造不出来';
@@ -468,6 +470,31 @@ test('两条记录换过唯一值：停在哪一步的设备接着拉，每一�
     await assertSynced(device, 'shelves');
   }
 });
+
+for (const { name, setup, type, extensions, skip: unavailable, values } of alike) {
+  test(
+    `唯一值按数据库自己的比法：${name}，换过手的编码写法不同，让出的那条照样排在前面`,
+    { skip: skip || unavailable },
+    async t => {
+      const server = await createServer({
+        ...shelves,
+        tables: `${setup} CREATE TABLE shelves (id uuid PRIMARY KEY, code ${type} UNIQUE);`,
+        extensions
+      });
+      t.after(() => server.close());
+      await server.db.exec(`INSERT INTO public.shelves VALUES ('${id(1)}', '${values[1]}')`);
+      await server.db.exec(`INSERT INTO public.shelves VALUES ('${id(2)}', '${values[0]}')`);
+      const behind = await stopped(server);
+      await server.db.exec(`${recode(2, values[2])}; ${recode(1, values[3])}`);
+      await runBatch(server.db, await upgradeScripts());
+      assert.deepEqual((await server.logs()).map(lineOf), ['INSERT Shelf 2', 'INSERT Shelf 1']);
+      for (const device of [behind, await server.device(BEN)]) {
+        await device.pull();
+        await assertSynced(device, 'shelves');
+      }
+    }
+  );
+}
 
 /** 只同步某一个编码的设备，从头拉一遍之后手里有的记录 */
 const heldWith = async (server, code) => {
