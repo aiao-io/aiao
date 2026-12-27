@@ -494,6 +494,31 @@ test('按条件同步：推上去的被数据库改回符合条件的，补给�
   for (const device of [amy, ben]) assert.deepEqual((await device.table('tasks'))[44], stored);
 });
 
+test('按条件同步：记录离开条件之后才删掉，设备照样收到；删的时候不符合条件的，只说删了，不带内容', async () => {
+  const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
+  await ben.restore(['tasks']);
+  await amy.edit(
+    ['tasks', 'INSERT', id(48), { title: '甲', body: '正文', status: 'doing' }],
+    ['tasks', 'INSERT', id(49), { title: '乙', body: '正文', status: 'doing' }]
+  );
+  await amy.push();
+  await ben.pullWhere('tasks', 'status', 'doing');
+  await amy.edit(['tasks', 'UPDATE', id(48), { status: 'done' }]);
+  await amy.push();
+  await ben.pullWhere('tasks', 'status', 'doing');
+  assert.equal((await ben.table('tasks'))[48].status, 'done');
+
+  await amy.edit(['tasks', 'DELETE', id(48)], ['tasks', 'DELETE', id(49)]);
+  await amy.push();
+  const [left, matching, ...rest] = await ben.pullWhere('tasks', 'status', 'doing');
+  assert.deepEqual([left, matching, ...rest].map(lineOf), ['DELETE Task 48', 'DELETE Task 49']);
+  // 空对象，不是空值：同一页里又建又删的，设备看到空值会当它没有过，手里的旧行就删不掉
+  assert.deepEqual([left.inversePatch, left.beforeData], [{}, null]);
+  assert.equal(matching.inversePatch.title, '乙');
+  const held = await ben.table('tasks');
+  assert.deepEqual([held[48], held[49]], [undefined, undefined]);
+});
+
 for (const [n, name, ...edits] of [
   [39, '没拉就删了'],
   [45, '没拉就改了那一列、又删了', ['tasks', 'UPDATE', id(45), { status: 'todo' }]]

@@ -7,10 +7,20 @@
  * SQLite 上的同一组在 `rx-adapter-supabase`：`server-written-log.spec.ts` 与 `fk-cycle-sync.spec.ts`。
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { expectAllAgree, openPushOrderServer, PushOrderDevice, serverRows } from './push-order-fixture.js';
+import {
+  type DeviceOptions,
+  expectAllAgree,
+  openPushOrderServer,
+  PushOrderDevice,
+  serverRows
+} from './push-order-fixture.js';
 import type { ReferenceServer } from './reference-sql-remote-fixture.js';
 
 const DONE = { failures: [], rejected: [] };
+
+const UNFINISHED: DeviceOptions = {
+  filter: { combinator: 'and', rules: [{ field: 'title', operator: '!=', value: '做完' }] }
+};
 
 /**
  * 便签表的触发器看标题，三种都不报错：「丢掉」开头的新建和修改不落库；改成「改回」开头的，落库的还是原来的标题；
@@ -46,8 +56,8 @@ describe('服务端写的推送日志，真客户端走一遍', { timeout: 60_00
     for (const device of devices.splice(0)) await device.close();
   });
 
-  const open = async (name: string): Promise<PushOrderDevice> => {
-    const device = await PushOrderDevice.open(name, server);
+  const open = async (name: string, options?: DeviceOptions): Promise<PushOrderDevice> => {
+    const device = await PushOrderDevice.open(name, server, options);
     devices.push(device);
     return device;
   };
@@ -112,5 +122,27 @@ describe('服务端写的推送日志，真客户端走一遍', { timeout: 60_00
     expect(await mine.push()).toEqual(DONE);
     expect(server.requests).toHaveLength(requests);
     await expectAllAgree(server, [mine, await open('核对')]);
+  });
+
+  it('AC#11：按条件同步的设备，记录离开条件之后删掉、它的上级也删掉：接着拉得动，新设备从头也拉得动', async () => {
+    const [mine, unfinished] = [await open('甲'), await open('只要没做完的', UNFINISHED)];
+    const project = await mine.create('Folder', '项目');
+    const task = await mine.create('Task', '在做', project);
+    expect(await mine.push()).toEqual(DONE);
+    await unfinished.pull();
+    await mine.rename('Task', task, '做完');
+    expect(await mine.push()).toEqual(DONE);
+    await unfinished.pull();
+    // 离开条件的不会自己清掉，任务又不许上级先删
+    expect(await unfinished.rows()).toEqual([`Folder ${project} 项目 < -`, `Task ${task} 做完 < ${project}`]);
+
+    await mine.remove('Task', task);
+    expect(await mine.push()).toEqual(DONE);
+    await mine.remove('Folder', project);
+    expect(await mine.push()).toEqual(DONE);
+    for (const device of [unfinished, await open('新的一台，也只要没做完的', UNFINISHED)]) {
+      await device.pull();
+      expect(await device.rows()).toEqual([]);
+    }
   });
 });

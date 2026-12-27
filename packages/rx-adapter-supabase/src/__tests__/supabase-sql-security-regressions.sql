@@ -3800,7 +3800,7 @@ END;
 $$;
 
 -- 隐藏子行带 inversePatch 时，它被允许的父删除级联删掉，最终 DELETE 快照必须是服务端真实 OLD（含 id）。
--- 只靠客户端 inversePatch 拼出的快照缺 id，按 id 过滤的拉取会漏掉这条删除。
+-- 只靠客户端 inversePatch 拼出的快照缺 id，按 id 过滤的拉取会当它不符合条件，给出的删除不带内容。
 CREATE FUNCTION rx_sql_regression.test_cascade_hidden_inverse_patch()
 RETURNS void
 LANGUAGE plpgsql
@@ -3846,8 +3846,8 @@ BEGIN
     (SELECT pg_catalog.count(*) FROM public.rx_pull_changes(
       0, 100, 'rx_sql_regression', 'CascadeHiddenChild', 'main',
       '{"combinator":"and","rules":[{"field":"id","operator":"=","value":"hidden-inverse-child"}]}'
-    ) WHERE type = 'DELETE') = 1,
-    'filtered pull by id must return the hidden child DELETE'
+    ) WHERE type = 'DELETE' AND "beforeData"->>'id' = 'hidden-inverse-child') = 1,
+    'filtered pull by id must return the hidden child DELETE with its content'
   );
 END;
 $$;

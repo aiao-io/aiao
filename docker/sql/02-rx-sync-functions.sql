@@ -2044,12 +2044,16 @@ STABLE
 SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
-    -- 这条修改让记录开始符合条件：按条件同步的设备上还没有它，给一条整行的新增（US-250）。别的日志原样给，不必逐行转换。
-    -- 同一次推送里补的不算（带本地序号的都不是补的），整行已经由它前面那条给过；推送的设备再收到整行，会盖掉它随后又推的修改
     SELECT CASE
-        WHEN p_filter IS NOT NULL AND change."snapshotComplete" AND change.type = 'UPDATE'
-          AND NOT public.rx_jsonb_matches_filter(change."beforeData", p_filter)
-          AND (change."localId" IS NOT NULL OR NOT public.rx_is_follow_up_change(change.id))
+        -- 改之前就符合条件的，原样给，不必逐行转换
+        WHEN p_filter IS NULL OR NOT change."snapshotComplete" OR change.type = 'INSERT'
+          OR public.rx_jsonb_matches_filter(change."beforeData", p_filter) THEN change
+        -- 删的时候不符合条件：只说删了，不带内容。写成空对象：设备看到空值会当它没有过，同一页里又建又删的，手里的旧行就删不掉
+        WHEN change.type = 'DELETE'
+        THEN pg_catalog.jsonb_populate_record(change, '{"inversePatch": {}, "beforeData": null}')
+        -- 这条修改让记录开始符合条件：按条件同步的设备上还没有它，给一条整行的新增（US-250）。
+        -- 同一次推送里补的不算（带本地序号的都不是补的），整行已经由它前面那条给过；推送的设备再收到整行，会盖掉它随后又推的修改
+        WHEN change."localId" IS NOT NULL OR NOT public.rx_is_follow_up_change(change.id)
         THEN pg_catalog.jsonb_populate_record(change, pg_catalog.jsonb_build_object('type', 'INSERT', 'patch', public.rx_known_row(
                -- 改了的列照日志的写法：引用可能要先空着，数字可能写成字符串
                change."afterData" || COALESCE(change.patch, '{}'), change.patch, change.namespace::text, change.entity::text, change."entityId"::text)))
@@ -2063,9 +2067,11 @@ AS $$
       AND (
         p_filter IS NULL
         OR NOT change."snapshotComplete"
+        -- 删除都给：设备手里可能还留着早先离开条件的记录，收不到就一直留着，等它的上级也删掉、它的名字给了别人，就再也拉不动。
+        -- 服务端不知道手里有没有，没有的收了也不变
+        OR change.type = 'DELETE'
         OR public.rx_jsonb_matches_filter(change."beforeData", p_filter)
-        -- 删除没有改之后，当作各列都空：只要「某列为空」的设备，手里可能还留着早先离开条件的记录，每一条删除都给它
-        OR public.rx_jsonb_matches_filter(COALESCE(change."afterData", 'null'), p_filter)
+        OR public.rx_jsonb_matches_filter(change."afterData", p_filter)
       )
     ORDER BY change.id ASC
     LIMIT GREATEST(p_limit, 0)

@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import { AMY, BEN, createServer, id, lineOf, payloadOf, sourceChange } from './supabase-change-log.testkit.mjs';
+import { AMY, BEN, createServer, Device, id, lineOf, payloadOf, sourceChange } from './supabase-change-log.testkit.mjs';
 
 // 推送的变更日志由服务端按真正落库的行来写（US-250）：各种表结构上的随机推送。
 // 一台设备离线随便改，攒几步推一次；另一台一条一个事务地照做。一条一页是最严的断法：停在哪一条之后外键、唯一值与检查约束
 // 都成立，页怎么切就都存得下。推完两台设备都要等于数据库。
 // 推的那台有时推完就关掉再开，补的那几条不再认得是自己的；有时没拉就接着改、接着推。
+// 另有几台按条件同步的，每次拉完也跟数据库比。
 // 随机数的种子是固定的，失败了照原样重来；想多跑几轮，用 RX_TEST_RANDOM_PUSHES 设每种结构推几次。
 // 换了种子、推得多了也可能红：几条互相引用、一起删掉，引用又不许空，先换成别的那条正好撞上同名的，是 US-250 写明的已知限制。
 
 const PUSHES = Number(process.env.RX_TEST_RANDOM_PUSHES ?? 5);
-// 种子挑过：从 SQL 里拿掉「排先后」「唯一值先让出再占用」「互相引用的一起删时补一条」里的任何一样，默认这几次就会红
+// 种子挑过：从 SQL 里拿掉「排先后」「唯一值先让出再占用」「互相引用的一起删时补一条」里的任何一样，默认这几次就会红；
+// 按条件拉取的「删除都给」「开始符合条件的给整行」也一样
 const SEED = 6;
 
 /**
@@ -517,15 +519,72 @@ const orderedPayload = (changes, structure) => {
 };
 
 /** 推一次，交回是不是全收下了。同一张表里互相引用的两条新建、互换唯一值的两条，数据库收不下：前者逐条被拒，后者整批退回 */
-const push = async payload => {
+const push = async (payload, partials) => {
   try {
     const result = await server.call(AMY, payload);
-    amy.acknowledge(result);
+    for (const device of [amy, ...partials.map(item => item.device)]) device.acknowledge(result);
     return result.entity_results.every(item => item.status === 'applied');
   } catch (error) {
     if (['23505', '23P01'].includes(error.code)) return false;
     throw error;
   }
+};
+
+/** 按条件同步的设备开过几台 */
+let partial = 0;
+
+/** 筛随便一列：等于、不等于随便一个值，或者为空、不为空 */
+const ruleOf = (columns, pick) => {
+  const [field, allowed] = pick(Object.entries(columns).filter(([, allowed]) => allowed.length > 0));
+  const value = pick(allowed);
+  const plain = value === null || typeof value === 'object';
+  return { field, value, operator: pick(plain ? ['null', 'notNull'] : ['=', '!=', 'null', 'notNull']) };
+};
+
+/**
+ * 按条件同步的设备，一台只管一张表：每张表一台只看的、一台推的（`pusher`，和离线改的那台是同一台）。
+ * 不建外键与唯一约束：条件外的记录它们本来就没有，存不存得下由应用的条件决定，这里只看内容
+ */
+const partialDevices = async (structure, pick) => {
+  const opened = [];
+  for (const [table, columns] of Object.entries(structure.values)) {
+    for (const pusher of [false, true]) {
+      const schema = `partial_${++partial}`;
+      await server.db.exec(`
+        CREATE SCHEMA ${schema};
+        CREATE TABLE ${schema}.${table} (LIKE public.${table} INCLUDING GENERATED, PRIMARY KEY (id));
+      `);
+      const names = new Map([[table, amy.columns(table)]]);
+      const device = new Device(server, schema, pusher ? AMY : BEN, schema, names);
+      opened.push({ table, rule: ruleOf(columns, pick), pusher, device });
+    }
+  }
+  return opened;
+};
+
+/** 推的那台按条件同步时，手里也有自己刚改的；没收下的，换回服务端的样子 */
+const takeOver = async ({ device, table }, changes) => {
+  const names = device.columns(table).map(name => `"${name}"`);
+  const ids = changes.filter(change => change.table === table).map(change => change.entityId);
+  await server.db.query(`DELETE FROM ${device.schema}.${table} WHERE id::text = ANY($1)`, [ids]);
+  await server.db.query(
+    `INSERT INTO ${device.schema}.${table} (${names}) SELECT ${names} FROM ${amy.schema}.${table} WHERE id::text = ANY($1)`,
+    [ids]
+  );
+};
+
+/** 按条件拉一次：符合条件的都在、内容和数据库一样，数据库里已经没有的一条不留。早先符合、现在不符合的旧样子可以留着 */
+const assertPartial = async ({ device, table, rule, pusher }, about) => {
+  await device.pullWhere(table, rule.field, rule.value, rule.operator);
+  const wrong = await server.rows(
+    `SELECT id, live.row AS live, held.row AS held
+     FROM (SELECT id::text, to_jsonb(source.*) AS row FROM public.${table} AS source) AS live
+     FULL JOIN (SELECT id::text, to_jsonb(source.*) AS row FROM ${device.schema}.${table} AS source) AS held USING (id)
+     WHERE live.row IS NULL OR public.rx_jsonb_matches_rule(live.row, $1) AND live.row IS DISTINCT FROM held.row`,
+    [JSON.stringify(rule)]
+  );
+  const who = `${pusher ? '推的' : '只看的'}设备，${table} 只要 ${rule.field} ${rule.operator} ${JSON.stringify(rule.value)}`;
+  assert.deepEqual(wrong, [], `${who}，${about}`);
 };
 
 let localIds = 0;
@@ -536,14 +595,18 @@ for (const [index, [name, structure]] of Object.entries(structures).entries()) {
     // 从眼下的日志接着往后拉：前一种结构失败了，不连累这一种
     for (const device of [amy, ben]) await device.restore(tables);
     const scribbler = new Scribbler(structure, SEED + index, localIds);
+    const dice = seeded(SEED * 100 + index);
+    const partials = await partialDevices(structure, list => list[Math.floor(dice() * list.length)]);
+    const [viewers, pushers] = [partials.filter(item => !item.pusher), partials.filter(item => item.pusher)];
     let accepted = 0;
     let written = 0;
     for (let round = 1; round <= PUSHES; round++) {
       const changes = await scribbler.work(scribbler.number(4, 16));
       if (changes.length === 0) continue;
       localIds = changes.at(-1).localId;
+      for (const item of pushers) await takeOver(item, changes);
       const mark = await server.mark();
-      const whole = await push(orderedPayload(changes, structure));
+      const whole = await push(orderedPayload(changes, structure), pushers);
       const logs = await server.logs(mark);
       written += logs.length;
       accepted += whole ? 1 : 0;
@@ -553,8 +616,13 @@ for (const [index, [name, structure]] of Object.entries(structures).entries()) {
       const expected = await contents('public', structure);
       await assert.doesNotReject(ben.pull, `拉取的设备存不下，${about}`);
       assert.deepEqual(await contents(ben.schema, structure), expected, `拉取的设备和数据库不同，${about}`);
+      for (const item of viewers.filter(() => round === PUSHES || dice() < 0.6)) await assertPartial(item, about);
       // 有没收下的：客户端会撤回本地的改动，这里重新装上服务端的样子
       if (!whole) await amy.restore(tables);
+      for (const item of whole ? [] : pushers) {
+        await takeOver(item, changes);
+        await assertPartial(item, about);
+      }
       if (round % 2 === 0) amy.reopen();
       // 有时没拉就接着改，最后一次一定拉。日志里有它手里没有的新行，就先拉：没拉到就把上级删掉、把唯一值让给别的，
       // 设备走到了日志前面，那条新行怎么排都存不下。客户端每次推送之前都先拉
@@ -562,6 +630,7 @@ for (const [index, [name, structure]] of Object.entries(structures).entries()) {
       if (round % 3 === 0 && round < PUSHES && !unknown) continue;
       await assert.doesNotReject(amy.pull, `推送的设备存不下，${about}`);
       assert.deepEqual(await contents(amy.schema, structure), expected, `推送的设备和数据库不同，${about}`);
+      for (const item of pushers) await assertPartial(item, about);
     }
     t.diagnostic(`推了 ${PUSHES} 次，全收下 ${accepted} 次，日志 ${written} 条`);
     assert.ok(written >= PUSHES, '日志太少，这组随机数不顶用');

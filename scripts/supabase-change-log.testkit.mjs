@@ -309,12 +309,12 @@ export class Device {
       `SELECT * FROM public.rx_change WHERE id > $1 AND "branchId" = 'main' AND bucket IS NULL ORDER BY id`
     );
 
-  /** 拉取一张按条件同步的表：只要 `field` 等于 `value` 的，由服务端来挑，其余同 `pull` */
-  pullWhere = (table, field, value) =>
+  /** 拉取一张按条件同步的表：只要 `field` 等于 `value` 的（或者按 `operator` 比），由服务端来挑，其余同 `pull` */
+  pullWhere = (table, field, value, operator = '=') =>
     this.#receive(
       `SELECT * FROM public.rx_pull_changes($1, 1000, 'public', $2, 'main', $3)`,
       this.server.entities[table],
-      JSON.stringify({ combinator: 'and', rules: [{ field, operator: '=', value }] })
+      JSON.stringify({ combinator: 'and', rules: [{ field, operator, value }] })
     );
 
   /** 照一条变化改本地的表；`deleted` 给了几条，就用一句删掉它们 */
