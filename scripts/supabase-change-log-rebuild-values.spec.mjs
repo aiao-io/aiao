@@ -408,34 +408,30 @@ test('有分区的表，创建时间是补齐脚本加上、填好的：别的�
   assert.equal(announced(await runBatch(server.db, scripts)).at(-1), NOTHING);
 });
 
-test(
-  '后来去掉了的时间默认值，执行升级的连接在别的时区：旧行的默认值照样认得出，停下来问',
-  { skip },
-  async t => {
-    const server = await oldServer(t, {
-      tables: 'CREATE TABLE notes (id uuid PRIMARY KEY, title text, due timestamptz, size integer)',
-      serverOnly: 'ALTER TABLE public.notes DROP COLUMN due, DROP COLUMN size',
-      entities: { notes: 'Note' }
-    });
-    const amy = await server.device(AMY);
-    await amy.edit(['notes', 'INSERT', id(1), { title: '一', due: at(5), size: 7 }, at(1)]);
-    await amy.push();
-    await server.db.exec(`
+test('后来去掉了的时间默认值，执行升级的连接在别的时区：旧行的默认值照样认得出，停下来问', { skip }, async t => {
+  const server = await oldServer(t, {
+    tables: 'CREATE TABLE notes (id uuid PRIMARY KEY, title text, due timestamptz, size integer)',
+    serverOnly: 'ALTER TABLE public.notes DROP COLUMN due, DROP COLUMN size',
+    entities: { notes: 'Note' }
+  });
+  const amy = await server.device(AMY);
+  await amy.edit(['notes', 'INSERT', id(1), { title: '一', due: at(5), size: 7 }, at(1)]);
+  await amy.push();
+  await server.db.exec(`
     ALTER TABLE public.notes ADD due timestamptz DEFAULT '2026-12-01T09:00:00Z';
     ALTER TABLE public.notes ALTER due DROP DEFAULT`);
 
-    const columns = [
-      ['title', 'text'],
-      ['due', 'timestamptz'],
-      ['size', 'integer']
-    ];
-    const scripts = await upgradeScripts({ completion: completionOf({ notes: { entity: 'Note', columns } }) });
-    await assert.rejects(
-      runBatch(server.db, scripts, { timezone: 'Asia/Shanghai' }),
-      /public\.notes\.due: the table is empty or at the default in 1 rows where devices last wrote something else/
-    );
-  }
-);
+  const columns = [
+    ['title', 'text'],
+    ['due', 'timestamptz'],
+    ['size', 'integer']
+  ];
+  const scripts = await upgradeScripts({ completion: completionOf({ notes: { entity: 'Note', columns } }) });
+  await assert.rejects(
+    runBatch(server.db, scripts, { timezone: 'Asia/Shanghai' }),
+    /public\.notes\.due: the table is empty or at the default in 1 rows where devices last wrote something else/
+  );
+});
 
 test('设备写过的时间，跟后来加列时给旧行的默认值只差微秒：是同一个时间，不拿来问', { skip }, async t => {
   const server = await oldServer(t, {
@@ -452,10 +448,7 @@ test('设备写过的时间，跟后来加列时给旧行的默认值只差微�
     ['title', 'text'],
     ['due', 'timestamptz']
   ];
-  await runBatch(
-    server.db,
-    await upgradeScripts({ completion: completionOf({ notes: { entity: 'Note', columns } }) })
-  );
+  await runBatch(server.db, await upgradeScripts({ completion: completionOf({ notes: { entity: 'Note', columns } }) }));
 
   await amy.pull();
   assert.equal((await server.logs()).at(-1).patch.due, '2026-12-01T09:00:00.123Z');

@@ -194,11 +194,13 @@ test('换时间写法的两个函数不挂 search_path，照样不受调用者�
       ) AS marked`)
     ).rows;
   });
-  assert.deepEqual(row.marked, { at: '2026-01-01T10:00:00.500Z', list: ['2026-01-01T10:00:00.000Z', null], none: null });
+  assert.deepEqual(row.marked, {
+    at: '2026-01-01T10:00:00.500Z',
+    list: ['2026-01-01T10:00:00.000Z', null],
+    none: null
+  });
 
   // 挂着 search_path 的 SQL 函数不会内联，批量写表时每一行都要切一次设置
-  const plan = await server.rows(
-    `EXPLAIN (VERBOSE, COSTS OFF) SELECT public.rx_utc_time(patch) FROM public.rx_change`
-  );
+  const plan = await server.rows(`EXPLAIN (VERBOSE, COSTS OFF) SELECT public.rx_utc_time(patch) FROM public.rx_change`);
   assert.doesNotMatch(JSON.stringify(plan), /rx_utc_time/);
 });
