@@ -352,6 +352,8 @@ if (result.ok) {
 
 After a discard, the business tables equal HEAD row by row: created rows are deleted, changed rows are changed back, and deleted rows are inserted again (many-to-many junction tables and encrypted fields included). The write-back runs in the **same transaction** as deleting the entries and advancing the revision. If any step fails, everything rolls back, and the business tables, the working tree and the revision all stay as they were before the discard. When the working tree is already clean, the call is a real no-op: it issues no write statement and the revision does not grow. For the details and limits of the write-back, see [Discard and restore write back to business tables](#discard-and-restore-write-back-to-business-tables).
 
+Known limitation: suppose a record was pulled on another branch before you enabled commits, and the current branch has not pulled it yet. When the current branch pulls it, the working tree records it as newly created. `discard()` then deletes it on this device, and the next push deletes it on the remote too. To avoid this, on every branch you switch to, pull everything and commit once before you use `discard()`. A commit only covers the current branch and branches created later from its latest state. After that commit, do not use `restore()` to go back to an earlier commit as a whole.
+
 ### `listCommits(options?)`
 
 The commit history reachable from HEAD along the complete parent chain on the current branch. Like `status()` / `diff()`, it takes no `branchId`.

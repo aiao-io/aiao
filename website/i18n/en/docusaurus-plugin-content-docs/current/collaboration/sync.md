@@ -190,6 +190,8 @@ A custom conflict resolver is still called.
 
 - Known limitation: the record of which changes were sent, and what each row was written as, lives only in the memory of the page that ran the replay. After a reload, or when another tab runs the replay, that record is gone and the time of the replay is used. A redone change, or an edit made during the replay, can then be judged older than the remote: both sides go back to the last value sent and the row appears in `conflicts`. Edit the row again to fix it.
 - Known limitation: if the previous replay did not finish (for example the network dropped) and the page has changed since, the changes it sent are judged again, and a sent create is created again if another client deleted it in the meantime.
+- Known limitation: when a replay stops partway because one change failed, some of the changes already sent can still be undone, but that only reverts this device. The remote does not change and no error is reported. If you undo a create or a delete, the next online query reverses the undo. If you undo an edit, this device keeps the old value while the remote has the new one, and querying again does not fix it. To go back, edit, delete or create the row again instead of using undo. If you already undid an edit, change that field to another value and save, then change it to the value you want and save. `0.0.32` does the same.
+- Known limitation: if a create reached the remote but its response was lost, and you delete the row on this device before you are back online, the delete is not sent, and the row shows up again with the next online query. Delete it once more. `0.0.32` does the same.
 
 ### Conflict resolution
 
