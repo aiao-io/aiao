@@ -325,11 +325,13 @@ const readTime = (value: unknown): unknown => {
  *
  * @remarks
  * 读到不能再读为止：SQLite 里存着文本 `"5"` 的列，本地读出来已经是数字 5。
+ * 读成数字就写不回原样的，也原样留着：`1.10` 与 `1.1`、超出精度的两个长编号，读成数字就分不出了。
  */
 const readJson = (value: unknown): unknown => {
   if (typeof value !== 'string') return value;
   try {
-    return readJson(JSON.parse(value));
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'number' && String(parsed) !== value ? value : readJson(parsed);
   } catch {
     return value;
   }

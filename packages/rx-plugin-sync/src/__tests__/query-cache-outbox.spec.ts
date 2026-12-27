@@ -1103,6 +1103,30 @@ describe('flushQueryCacheOutbox', () => {
         expect(await rereading({ reread: rest })).toMatchObject(YIELDED);
       });
 
+      it('声明过的计数列变了：改别的列照发，要发的是删除就不删', async () => {
+        const reread = { ...OWN, servings: 3 };
+
+        expect(await rereading({ reread })).toMatchObject(KEPT);
+        expect(await rereading({ reread, second: removing(OWN) })).toMatchObject(YIELDED);
+      });
+
+      it.each([
+        ['删除', removing(RECIPE)],
+        ['再填上空着的那一列', { type: 'UPDATE' as const, patch: { note: '甜' }, inversePatch: { note: null } }]
+      ])('远端从不交回值为空的列：%s照发', async (_what, second) => {
+        const { title, servings } = RECIPE;
+        const row = { id: 'r1', title, servings, updatedAt: writtenAt };
+        const changes = [change({ type: 'INSERT', entityId: 'r1', patch: { ...RECIPE } })];
+        const ctx = setup({ changes, sync: {} });
+        ctx.remoteAdapter.create.mockReturnValue(of(row) as never);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1 });
+
+        changes.push(change({ ...second, entityId: 'r1' }));
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: writtenAt }]));
+        ctx.remoteAdapter.findByIds.mockReturnValue(of([row]));
+        expect(await flush(ctx)).toMatchObject(KEPT);
+      });
+
       it('回执只有时间：拿上次发出去的值对，对得上照发，对不上不盖掉', async () => {
         expect(await rereading({ receipt: {}, reread: OWN })).toMatchObject(KEPT);
         expect(await rereading({ receipt: {}, reread: { ...OWN, title: '别人的粥' } })).toMatchObject(YIELDED);

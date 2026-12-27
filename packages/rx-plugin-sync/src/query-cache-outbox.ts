@@ -1177,11 +1177,12 @@ function writtenAtOf(
 }
 
 /**
- * 再读到的整行是不是本机写的那一版
+ * 再读到的整行，在这条改动要动的列上是不是本机写的那一版
  *
  * @remarks
- * 只比实体声明过的列：远端常带上评论数这类派生的键，它们变了，这一行并没有被改过。只有一边带着的列比不了，
- * 这条改动不动它就不要紧，动它就不能当成没人改过。
+ * 只比要动的列：修改只发改过的列，别的列变没变都盖不掉别人的，例如远端自己重算的评论数。要发的是删除时，
+ * 动的是整行，每一列都比。有的远端不交回值为空的列，没带就按空值比。改的人不同，也是别人写过的；
+ * 只有一边带着改的人，比不了，不算。
  */
 function isStillOwn(
   entry: OutboxEntry,
@@ -1189,12 +1190,9 @@ function isStillOwn(
   row: RowFields,
   metadata: EntityMetadata
 ): boolean {
-  const touched = new Set(columnsOf(entry));
-  return [...metadata.propertyMap.keys(), ...metadata.foreignKeyNames].every(column =>
-    Object.hasOwn(own, column) && Object.hasOwn(row, column) ?
-      isSameColumn(metadata, column, own[column], row[column])
-    : !touched.has(column)
-  );
+  const isSame = (column: string) => isSameColumn(metadata, column, own[column], row[column]);
+  const isWriterKnown = [own, row].every(version => Object.hasOwn(version, 'updatedBy'));
+  return [...columnsOf(entry), 'updatedAt'].every(isSame) && (!isWriterKnown || isSame('updatedBy'));
 }
 
 /** 远端回的一行，键名统一成变更日志里的字段名：远端可以用物理列名，外键还可以用关系名 */
