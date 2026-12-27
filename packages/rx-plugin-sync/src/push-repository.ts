@@ -2464,7 +2464,11 @@ async function queryUnpushedOfAll(
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
   });
-  const unpushed = changes.filter(change => isBeyondPushed(change, pushedUpToOf.get(repositoryKey(change))));
+  const unpushed = changes.filter(change => {
+    const pushedUpTo = pushedUpToOf.get(repositoryKey(change));
+    // 途中切了分支，各仓库查的分支就不一样：并集里别的仓库带来的那几条分支，这个仓库这一轮不推
+    return pushedUpTo?.has(change.branchId!) === true && isBeyondPushed(change, pushedUpTo);
+  });
   return Map.groupBy(unpushed, repositoryKey);
 }
 

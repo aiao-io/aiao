@@ -1605,6 +1605,36 @@ describe('pushRepository 级联提交顺序按 action 类型分流（RXD-060）'
     ).toEqual([3, 6]);
   });
 
+  it('读完一个仓库的分支之后切走：各仓库只推自己查的那条分支', async () => {
+    const harness = createCascadeHarness(
+      ['work', 'side'].flatMap((branchId, index) => [
+        createChange({ id: index * 2 + 1, entity: 'User', branchId }),
+        createChange({ id: index * 2 + 2, entity: 'Post', branchId })
+      ]),
+      { currentBranchId: 'work', branchParents: { work: null, side: null } }
+    );
+    for (const [entity, branchId] of [
+      ['User', 'side'],
+      ['Post', 'work'],
+      ['Post', 'side']
+    ]) {
+      const record = createSyncRecord(entity, branchId, null);
+      harness.syncRecords.set(record.id, record);
+    }
+    // 先读下级 Post，再读上级 User
+    vi.mocked(harness.vm.getCurrentBranch)
+      .mockResolvedValueOnce(createBranch('work', null))
+      .mockResolvedValue(createBranch('side', null));
+
+    await pushRepository(harness.vm, 'public', 'User');
+
+    expect(
+      harness.mergeChanges.mock.calls.flatMap(([, , sourceChanges]) =>
+        sourceChanges!.map(({ entity, branchId }) => `${entity} ${branchId}`)
+      )
+    ).toEqual(['User side', 'Post work']);
+  });
+
   /** 计数是跨相位聚合的，不能因为分两趟推就把同一批变更算两遍。 */
   it('分相位不改变每个仓库的推送计数', async () => {
     const harness = createCascadeHarness([
