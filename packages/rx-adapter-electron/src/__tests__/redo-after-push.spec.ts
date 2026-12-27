@@ -225,6 +225,20 @@ describe.each(Object.entries(NOTIFYING_DATABASES))(
       await expectEditPushed(tab);
     });
 
+    it.each(['本标签页', '另一个标签页'])(
+      '被拒的是不相干的表，%s推的：之前撤销的一样重做不了，自己再改推得上去',
+      async pusher => {
+        const tab = pusher === '本标签页' ? mine : await openTab();
+        const history = await editThenUndo(async () => {
+          const shelf = await mine.create('ReplayShelf', { title: 'S' });
+          await server.lock(shelf);
+        }, tab);
+        expect(await mine.push()).toEqual([expect.stringContaining('denied')]);
+        await expectNothingRedone(history, tab);
+        await expectEditPushed(tab);
+      }
+    );
+
     // 已知限制：别的标签页在途的推送，这边看不到。补救办法与 collaboration/sync.md 写的一致
     describe('另一个标签页正在推送、还没收到结果时重做', () => {
       /** 重做在 `tab` 里点，推送的是 `mine`；做成了，却没有推上去，也不算待推 */

@@ -279,13 +279,14 @@ export interface HistoryScopeAPI {
    *
    * @remarks
    * - `inherited_by_branch`：已被子分支继承，口径同 {@link HistoryScopeAPI.undoBarrier$}。
-   * - `passed_by_push`：撤销之后推送过，已经越过了它。重做沿用变更原来的编号，推送不会再回头看，重做回来的改动只会留在本机。
-   *   要把它改回来，重新改一次。推送还在途中时也会给出这个原因，推送没成功就随之解除。
+   * - `passed_by_push`：撤销之后推送过。要么推送已经越过了它：重做沿用变更原来的编号，推送不会再回头看，重做回来的改动只会留在本机；
+   *   要么有改动被拒、退回了远端的内容，这之前撤销的都不能再重做。要把它改回来，重新改一次。
+   *   推送还在途中时，调用过一次 `redo()` 才给出这个原因；推送没成功就随之解除。
    */
   redoBarrier$: Observable<
     | ObservedValueOf<HistoryScopeAPI['undoBarrier$']>
     | {
-        /** 下一步已被推送越过 */
+        /** 撤销之后推送过，下一步不能再重做 */
         readonly reason: 'passed_by_push';
       }
   >;

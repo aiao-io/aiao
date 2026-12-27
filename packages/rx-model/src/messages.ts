@@ -350,7 +350,8 @@ export const modelEnMessages = {
   'text.e9045a7d8f': 'Updated by',
   'text.6bd1dcd84d': 'Earlier changes are inherited by branches {p0} and cannot be undone',
   'text.7c9c29f280': 'Changes are inherited by branches {p0} and cannot be redone',
-  'history.redoPassed': 'A push has passed this change since it was undone, so it cannot be redone. Edit it again.',
+  'history.redoPassed':
+    'There has been a push since this change was undone, so it cannot be redone. Make the change again.',
   'text.c1493300cf': 'Keep at least one field',
   'text.7f05190592': 'Not provided',
   'common.yes': 'Yes',

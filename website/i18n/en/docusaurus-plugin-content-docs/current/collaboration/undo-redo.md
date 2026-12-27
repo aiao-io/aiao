@@ -14,7 +14,7 @@ The core logic is implemented in `VersionManager` and `HistoryManager`.
 
 ## Core principles
 
-This section describes the three core design principles of Undo/Redo, which ensure correctness, consistency, and predictability.
+This section describes the four core design principles of Undo/Redo, which ensure correctness, consistency, and predictability.
 
 ### 1. Time boundary
 
@@ -38,7 +38,7 @@ This section describes the three core design principles of Undo/Redo, which ensu
 
 - Redo keeps the change's original number, and a push only looks at changes after the position it last reached. A change that was passed and then redone would stay on this device only, and would not count as pending
 - In that case `redo()` writes nothing, and `redoBarrier$` gives the reason (`{ reason: 'passed_by_push' }`). To change it back, make the change again
-- When a push has accepted or rejected changes, the redo history is cleared
+- When a push has accepted or rejected changes, the redo history is cleared and no reason is given. This is what an ordinary push does. The reason above appears when the redo history was not cleared, for example when the pushed changes cancel each other out and there is nothing to send
 
 ### 4. State markers
 
