@@ -52,6 +52,7 @@ import {
   getAiaoRxChangeKey,
   getEntityMetadata,
   isSystemEntity,
+  recordRemoteRebind,
   SKIP_BRANCH_SWITCH_PREPARE,
   SYSTEM_ENTITIES,
   TrustedWriteIntent,
@@ -789,6 +790,50 @@ export const workingTreeCaptureConformanceSuite = (context: WorkingTreeConforman
         expect(entries.map(entry => entry.origin)).toEqual(['remote_sync']);
         expect(entries.map(entry => entry.operation)).toEqual(['insert']);
         await expectColdReplayIntact(database);
+      });
+
+      it('改绑远端之后从头重拉：早就有的行不落单元，真的新增照旧落，discard 只退掉新增', async () => {
+        const [known, carried, added] = [newEntityId(), newEntityId(), newEntityId()];
+        const pullAsNew = (entityId: string, title: string): Promise<void> =>
+          withTransaction(database, async executor => {
+            declareTrustedWrite(executor, CALLSITE.pull_batch);
+            await executor.mergeChanges(
+              insertActions(ConformanceNote, entityId, noteFields(title, null)),
+              undefined,
+              true
+            );
+          });
+        const origin = (await database.workingTree.status()).branchId;
+        // 启用提交能力之前就有的行也是这样：业务表里有，提交与条目里都没有
+        await materializeNote(known, noteFields('早就有', null));
+        await database.versionManager.createBranch('conformance-rebound');
+        await database.versionManager.switchBranch('conformance-rebound');
+        await pullAsNew(carried, '别的分支拉来的');
+        await database.versionManager.switchBranch(origin);
+
+        await withTransaction(database, executor => recordRemoteRebind(executor, database.entityManager));
+        await pullAsNew(known, '早就有');
+        await pullAsNew(carried, '别的分支拉来的');
+        await pullAsNew(added, '头一回来的');
+
+        const entries = await withTransaction(database, readEntries);
+        expect(entries.map(({ entityId, operation }) => [entityId, operation]).sort()).toEqual(
+          [
+            [carried, 'insert'],
+            [added, 'insert']
+          ].sort()
+        );
+        const { branchId, activationRevision, headRevision, workingTreeRevision } = await database.workingTree.status();
+        const discarded = await database.workingTree.discard({
+          expectedBranch: { branchId, activationRevision },
+          expectedHeadRevision: headRevision,
+          expectedWorkingTreeRevision: workingTreeRevision
+        });
+        expect(discarded).toMatchObject({ ok: true, discardedCount: 2 });
+        const notes = await firstValueFrom(
+          database.entityManager.getRepository(ConformanceNote).find({ where: { combinator: 'and', rules: [] } })
+        );
+        expect(notes.map(({ id }) => id)).toEqual([known]);
       });
 
       describe('删父行时，外键连带改写的子行也落单元', () => {

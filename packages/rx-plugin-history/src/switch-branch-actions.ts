@@ -234,6 +234,20 @@ const read_transition_segments = async (
 };
 
 /**
+ * 还没有任何变更的增删改。
+ *
+ * @remarks
+ * `includesCascades` 恒为真：变更日志里的行都是本机触发器记下的，级联改动一起记了；拉取落库时关着触发器，一行不记。
+ * `remoteId` 非空是推送回执、自推回填或被远端改动盖过时写上的，不代表这一行是拉来的。
+ */
+const createSwitchActions = (): SwitchVersionActions => ({
+  deletes: new Map(),
+  updates: new Map(),
+  inserts: new Map(),
+  includesCascades: true
+});
+
+/**
  * 沿切换路径走一遍要落的增删改，只含净变化
  *
  * @param segments - 路径上的变更，按走的次序分段
@@ -254,7 +268,7 @@ export const fold_switch_segments = (
 const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>
   segments.reduce<SwitchVersionActions>(
     (actions, { changes, forward }) => get_switch_version_actions(changes, forward, actions),
-    { deletes: new Map(), updates: new Map(), inserts: new Map() }
+    createSwitchActions()
   );
 
 /**
@@ -274,11 +288,7 @@ const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions
 export const get_switch_version_actions = (
   changes: AiaoRxChange[],
   isPatch: boolean,
-  actions: SwitchVersionActions = {
-    deletes: new Map(),
-    updates: new Map(),
-    inserts: new Map()
-  }
+  actions: SwitchVersionActions = createSwitchActions()
 ): SwitchVersionActions => {
   if (isPatch) {
     const need_changes = [...changes].sort((a, b) => a.id - b.id);

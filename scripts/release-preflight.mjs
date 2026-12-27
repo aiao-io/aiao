@@ -153,11 +153,18 @@ const CHECKS = [
   ['pnpm', ['test-packages'], '全量包校验']
 ];
 
-function defaultRunner(command, args, cwd) {
-  return spawnSync(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+function defaultRunner(command, args, cwd, env = process.env) {
+  return spawnSync(command, args, { cwd, env, stdio: 'inherit', shell: process.platform === 'win32' });
 }
 
-export function runPreflight({ cwd = process.cwd(), runCommand = defaultRunner, snapshot = collectSnapshot } = {}) {
+/**
+ * 门禁一律带 `CI=true`：各包的用例上限按它分两档，本机那档更紧（如 `rx-plugin-search` 的 hook 15 秒对 30 秒），
+ * 不带的话 CI 已经判绿的提交，会在发布机器忙的时候因用例超时被拦下。
+ * 只给门禁，不给随后的发布命令：发布要留在交互模式里走网页 2FA。
+ */
+const checkRunner = (command, args, cwd) => defaultRunner(command, args, cwd, { ...process.env, CI: 'true' });
+
+export function runPreflight({ cwd = process.cwd(), runCommand = checkRunner, snapshot = collectSnapshot } = {}) {
   const before = snapshot(cwd, { includeArtifacts: false });
   assertCleanSnapshot(before);
 

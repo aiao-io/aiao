@@ -10,14 +10,16 @@
  * 由调用方退回远端日志记的旧值；有没有这一行，看旁证：
  *
  * - 清单说是新建、本地却已经有：照变更日志同步的表，一条新建只会拉到一次，本地有只能是别的分支带过来的，对这条分支是新的。
- *   按分区同步的快照会把早就有的行再给一遍，要别的分支也把它记成新建才算新的，不然启用提交能力之前就有的行，放弃时会被删掉。
+ *   有两种情况会把早就有的行再给一遍：按分区同步的快照，和改绑远端之后从头重拉（`hasRemoteRebind`）。这时要别的分支也把它
+ *   记成新建才算新的，不然启用提交能力之前就有的行，放弃时会被删掉。带它过来的分支连同没提交的条目一起删掉了的，
+ *   就没有证据了，当成早就有的：少记一条新增，好过删掉不该删的行。
  * - 清单说是修改或删除、本地却没有：多半是启用提交能力之前就有、删除被别的分支带过来的，照清单当成有。
  *   别的分支新建过它，或者本机对它做的最后一步是删除（没提交的新建，在分出来的分支上放弃了），才是这条分支从来没有它；
  *   那样还当成有，会记下一条 HEAD 里找不到的修改，工作树从此重放不了。
  */
 
 import type { TransactionExecutor } from '@aiao/rx';
-import { AiaoRxChange, getAiaoRxChangeEntityIdQueryValues } from '@aiao/rx';
+import { AiaoRxChange, getAiaoRxChangeEntityIdQueryValues, hasRemoteRebind } from '@aiao/rx';
 import type { CommittedUnitIndex } from '../commit/committed-unit-index.js';
 import { chunksOf } from '../commit/list-commits.js';
 import type { ChangeCaptureSource } from './capture-runtime.js';
@@ -73,7 +75,7 @@ export class BranchRows {
    * @param executor - 业务写所在的事务
    * @param branchId - 当前分支
    * @param committed - 这个库的提交单元目录
-   * @param repeatsRows - 这次写会不会把早就有的行当成新建再给一遍；按分区同步的快照会
+   * @param repeatsRows - 这次写本身会不会把早就有的行当成新建再给一遍；按分区同步的快照会，改绑过的库由这里自己查
    */
   constructor(executor: TransactionExecutor, branchId: string, committed: CommittedUnitIndex, repeatsRows: boolean) {
     this.#executor = executor;
@@ -99,15 +101,16 @@ export class BranchRows {
       (source, index) => committed[index].exists === undefined && !entries.has(rowKeyOf(source))
     );
     const missing = strangers.filter(source => !isNewcomer(source) && !local.has(rowKeyOf(source)));
-    const elsewhere = await this.#entriesOf([...missing, ...(this.#repeatsRows ? strangers.filter(isNewcomer) : [])]);
+    const newcomers = strangers.filter(isNewcomer);
+    const repeatsRows = newcomers.length > 0 && (this.#repeatsRows || (await hasRemoteRebind(this.#executor)));
+    const elsewhere = await this.#entriesOf([...missing, ...(repeatsRows ? newcomers : [])]);
     const removed = await this.#removedHere(missing);
     return new Map(
       sources.map((source, index) => {
         const key = rowKeyOf(source);
         const { exists, values, insertedElsewhere } = committed[index];
         const isBorn = insertedElsewhere || elsewhere.get(key)?.operation === 'insert';
-        const isKnown =
-          isNewcomer(source) ? this.#repeatsRows && !isBorn : local.has(key) || !(isBorn || removed.has(key));
+        const isKnown = isNewcomer(source) ? repeatsRows && !isBorn : local.has(key) || !(isBorn || removed.has(key));
         return [key, overlay({ exists: exists ?? isKnown, values }, entries.get(key))];
       })
     );

@@ -157,8 +157,12 @@ export class AiaoRxChange implements IAiaoRxChange {
   id!: number;
 
   /**
-   * 远程变更 ID
-   * 说明这个变更是远程同步过来的；{@link LOCAL_ONLY_REMOTE_ID} 除外，它表示远端没有这一条
+   * 远程变更 ID：远端给这条变更编的号
+   *
+   * @remarks
+   * 本机变更日志里的行都是本机记下的，拉取落库不写日志。推送回执、拉回自己推过的变更、本机改动被远端改动盖过时
+   * 写下这一列；非空表示这条不再待推，不表示它是拉来的。
+   * {@link LOCAL_ONLY_REMOTE_ID} 表示远端没有这一条。
    */
   remoteId?: number | null;
 

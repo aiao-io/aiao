@@ -23,7 +23,7 @@ import type { WorktreeTableSet } from '../system/worktree-table-set.js';
 import { restoreEventDates } from './event-date-payload.utils.js';
 import { Fingerprint } from './fingerprint.utils.js';
 import { QueryOptions } from './QueryManager.interface.js';
-import { QueryTask } from './QueryTask.js';
+import { QueryTask, type QueryTaskOptions } from './QueryTask.js';
 
 /**
  * 判断一份增量负载相对缓存实体是否改动了**可见值**。
@@ -136,9 +136,9 @@ interface CreateTaskOptions<T extends EntityType, RT> {
    */
   options: QueryOptions<T>;
   /**
-   * 查询执行函数
+   * 查询执行函数，见 {@link QueryTaskOptions.runner}
    */
-  runner: (options?: QueryOptions<T>) => Observable<RT>;
+  runner: QueryTaskOptions<T, RT>['runner'];
   /**
    * 结果指纹计算方法
    */
@@ -291,6 +291,17 @@ export class QueryManager<T extends EntityType> {
    */
   refreshAllTasks(): void {
     for (const task of Array.from(this.#query_task_map.values())) task.refresh();
+  }
+
+  /**
+   * 重读全部查询任务：别的标签页离开，它最后几笔写入可能没来得及通知（US-009）。
+   *
+   * @remarks
+   * 与 {@link QueryManager.refreshAllTasks} 的差别见 {@link QueryTask.reread}：失败时保留当前结果与订阅。
+   * 内部接口：给 `Repository.rereadAllQueries` 调用，不属于公开 API。
+   */
+  rereadAllTasks(): void {
+    for (const task of Array.from(this.#query_task_map.values())) task.reread();
   }
 
   registerMergeCreateFn(taskType: string, fn: MergeQueryTaskCreateFn<T>) {

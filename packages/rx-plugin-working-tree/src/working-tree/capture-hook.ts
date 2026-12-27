@@ -327,7 +327,7 @@ const splitQualifiedEntityName = (entityName: string): { readonly name: string; 
   return { name: entityName.slice(separatorIndex + 1), namespace: entityName.slice(0, separatorIndex) };
 };
 
-/** 按分区拉取的调用点，见核心包 `TRUSTED_CALLSITE_REGISTRY`；只有它会把早就有的行当成新建再给一遍 */
+/** 按分区拉取的调用点，见核心包 `TRUSTED_CALLSITE_REGISTRY`；没改绑过远端时，只有它会把早就有的行当成新建再给一遍 */
 const BUCKETED_PULL_FILE = 'bucketed-pull.ts';
 
 /**

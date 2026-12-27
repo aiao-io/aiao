@@ -1,16 +1,20 @@
 import {
   BehaviorSubject,
   catchError,
+  defer,
   distinctUntilChanged,
   EMPTY,
   Observable,
   Observer,
   ReplaySubject,
+  Subscription,
   switchMap,
+  take,
   takeUntil,
   tap
 } from 'rxjs';
 import { AiaoRx } from '../AiaoRx.js';
+import { AiaoRxError } from '../AiaoRxError.js';
 import { silentChangeSeq } from '../entity/entity-status.js';
 import type { EntityStaticType, EntityType } from '../entity/entity.interface.js';
 import query_entity_type_dependencies from '../query/entity_type_dependencies.js';
@@ -35,6 +39,19 @@ const isDeepRuleGroup = <T extends object>(value: unknown): value is RuleGroup<T
   isRuleGroup(value) && value.rules.every(rule => isRule(rule) || isDeepRuleGroup<T>(rule));
 
 /**
+ * 要取的那一行不在：查询本身成功，答案是「没有」（`get` / `findOneOrFail`）。
+ *
+ * @remarks
+ * 对外仍是 {@link AiaoRxError}，`name` 不变；单独一个类只为让 {@link QueryTask.reread} 把它与「没读成」分开。
+ */
+export class QueriedRowMissingError extends AiaoRxError {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, QueriedRowMissingError.prototype);
+  }
+}
+
+/**
  * 查询任务选项接口
  */
 export interface QueryTaskOptions<T extends EntityType, RT> {
@@ -49,8 +66,12 @@ export interface QueryTaskOptions<T extends EntityType, RT> {
 
   /**
    * 查询执行函数
+   *
+   * @remarks
+   * `localOnly` 为 `true` 是别的标签页离开引起的重读（{@link QueryTask.reread}）：漏掉的行已经在本机，
+   * 能从本机答出来的就不要去远端。
    */
-  runner: () => Observable<RT>;
+  runner: (localOnly?: boolean) => Observable<RT>;
 
   /**
    * 实体类型
@@ -161,7 +182,16 @@ export class QueryTask<T extends EntityType, RT = unknown> {
 
   #local_result_version = 0;
 
-  private readonly runner: () => Observable<RT>;
+  /** 正常的一轮已经开始、还没有交出第一份结果 */
+  #is_loading = false;
+
+  /** 欠着一次重读：正常的一轮还没跑完，或者上一次重读失败了 */
+  #reread_due = false;
+
+  /** 正在跑的那次重读 */
+  #reread_subscription = Subscription.EMPTY;
+
+  private readonly runner: QueryTaskOptions<T, RT>['runner'];
   private readonly onClean!: (cacheKey: string, task: QueryTask<T, RT>) => void;
   private readonly onError?: (cacheKey: string, task: QueryTask<T, RT>) => void;
   /**
@@ -357,8 +387,16 @@ export class QueryTask<T extends EntityType, RT = unknown> {
         tap(() => this.refreshCount++),
         switchMap(() => {
           const startedAtVersion = this.#local_result_version;
+          // 这一轮从头读起，欠着的和正在跑的重读都由它补上
+          this.#reread_subscription.unsubscribe();
+          this.#reread_due = false;
+          this.#is_loading = true;
           return this.runner().pipe(
-            tap(data => this.#next_from_runner(data, startedAtVersion)),
+            tap(data => {
+              this.#is_loading = false;
+              this.#next_from_runner(data, startedAtVersion);
+              this.#settle_reread();
+            }),
             // 一轮查询失败只终结这一轮。错误照常送达观察者（RxJS 契约要求，
             // 观察者由此关闭并触发退订清理），但**不能**顺着 switchMap 冒到外层：
             // 冒上去整条 `refresh$` 管道就被终结，此后 `refresh()` 静默空转 ——
@@ -393,6 +431,7 @@ export class QueryTask<T extends EntityType, RT = unknown> {
   next = (result: RT, autoCache = true): void => {
     this.#local_result_version++;
     this.#next(result, autoCache);
+    this.#settle_reread();
   };
 
   /**
@@ -413,6 +452,43 @@ export class QueryTask<T extends EntityType, RT = unknown> {
   refresh = (): void => {
     this.#refresh_sub.next(this.refreshCount + 1);
   };
+
+  /**
+   * 别的标签页离开之后重读一次：它最后几笔写入可能已经在库里，通知却没来。
+   *
+   * @remarks
+   * 与 {@link QueryTask.refresh} 的差别在失败时：谁也没有要这次重读，当前结果又还是好的，所以失败不送给观察者、
+   * 订阅照旧，欠着等下一次正常的更新再补。加密库锁着、远端连不上时都会走到这里。
+   *
+   * 正常的一轮还没交出结果时排在它后面：两边一起跑的话，先开始的那一轮可能后到，拿旧结果盖掉重读的。
+   */
+  reread = (): void => {
+    if (this.#is_first_run !== true || this.#cleaned) return;
+    this.#reread_due = true;
+    this.#settle_reread();
+  };
+
+  /** 补上欠着的那次重读；正常的一轮还没交出结果时先等着。 */
+  #settle_reread(): void {
+    if (!this.#reread_due || this.#is_loading) return;
+    this.#reread_due = false;
+    this.#reread_subscription.unsubscribe();
+    const startedAtVersion = this.#local_result_version;
+    this.#reread_subscription = defer(() => this.runner(true))
+      .pipe(take(1), takeUntil(this.destroy$))
+      .subscribe({
+        next: data => {
+          // 途中有事件并进了结果，读到的已经旧了
+          if (startedAtVersion !== this.#local_result_version) this.reread();
+          else this.#next(data, this.autoCache);
+        },
+        error: error => {
+          // 读到了，只是那一行没了：对方离开之前删的。与收到删除通知时一样重跑，由正常的一轮答复
+          if (error instanceof QueriedRowMissingError) this.refresh();
+          else this.#reread_due = true;
+        }
+      });
+  }
 
   #next_from_runner = (result: RT, startedAtVersion: number): void => {
     if (startedAtVersion !== this.#local_result_version) {

@@ -138,7 +138,12 @@ export const net_switch_actions = (
   findMetadata: FindSwitchMetadata
 ): SwitchVersionActions => {
   const { inserts, updates, deletes } = actions;
-  const net: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
+  const net: SwitchVersionActions = {
+    deletes: new Map(),
+    updates: new Map(),
+    inserts: new Map(),
+    includesCascades: actions.includesCascades
+  };
   const start = startRowsOf(segments);
   const unrecorded = unrecordedRowsOf(segments);
   const rebuilding = [...inserts].some(([key, { patch }]) => {

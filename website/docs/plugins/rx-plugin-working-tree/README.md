@@ -271,6 +271,8 @@ const diff = await db.workingTree.diff({
 
 `WorkingTreeDiffEntry` 与 `CommitChangeSet` 的列逐一对齐——提交时这批单元原样变成变更集：`unitId`、`transactionId`（单次 `save()` 为 `null`）、`namespace`、`entity`、`entityId`、`operation`、`patch`、`inversePatch`、`origin`（`'local' | 'remote_sync'`）。
 
+`patch` / `inversePatch` 是落库形态：`bigint` / `binary` 列是 `{ $rxdbChangeValue: … }` 包装，加密列是信封字符串。要原值就读业务行；提交之后 `commitChanges()` 给的是还原好的值。
+
 ## 提交与丢弃
 
 ### `commit(message, options)`
@@ -632,15 +634,18 @@ if (!result.ok) console.warn(result.reason);
 
 #### 含互换的提交导入不了
 
-同一个提交里，几条记录互换了唯一值，别的设备可能导入不了。`importCommits()` 抛 `AiaoRxUniqueHandoverError`，整批不写，本机停在导入之前。这个提交不进来，它后面的也进不来；全新的设备从头导入也一样。产生它的设备提交时没有提示。
+同一个提交里几条记录互换、轮换或接力同一个唯一值，别的设备照样导入得进来，全新的设备也一样。互换或轮换导入不了的，都是那条唯一索引被复合外键引用，并且：
 
-会不会这样，看唯一索引是哪一种：
+- 几列都给不出临时值，例如都是枚举或布尔，或者 CHECK 不收临时值；
+- 或者给得出临时值的那一列还在另一条被引用的唯一索引里，那条索引上的值这次又不变；
+- 或者互换的几条里有要删掉的；
+- 或者外键引用的是同一张表，例如部门按编号记上级。
 
-| 唯一索引                                        | 两条互换，或几条轮换 | 几条接力改名，不成圈                 |
-| ----------------------------------------------- | -------------------- | ------------------------------------ |
-| 普通的唯一索引                                  | 能导入               | 能导入                               |
-| 被复合外键引用的                                | 导入不了             | 能导入                               |
-| 用表达式、生成列、`method` 或 `dialects` 声明的 | 导入不了             | 接手的那条排在让出的前面时，导入不了 |
+外键引用同一张表时，不是互换也可能导入不了：例如部门改了编号，又把旧编号给了它的上级。避开与绕过的办法和互换相同。
+
+PGlite 上还有一种：本机有提交里没有的记录，用 `onUpdate: RESTRICT` 引用着它们原来的值，例如不进提交的表。先让这些记录清空或改挂到别处，导入之后再改回来，不用绕路。
+
+导入不了时，`importCommits()` 抛 `AiaoRxUniqueHandoverError`，整批不写，本机停在导入之前。这个提交不进来，它后面的也进不来。产生它的设备提交时没有提示。
 
 **事先避开：** 分两次提交。先把涉及的几条都改成临时值，提交一次；再改成最终的值，提交一次。只保存临时值、不提交没有用，提交里只有每条记录最后的样子。
 
@@ -663,7 +668,10 @@ await db.versionManager.switchBranch(trunk);
 await db.versionManager.removeBranch('import-detour');
 ```
 
-0.0.31 上范围更大：普通的唯一索引，互换和接力改名也可能导入不了，抛的是数据库的唯一冲突错误。把导入的设备升级到 0.0.32，上表里写着能导入的，不用重新提交就能导入。
+以前的版本范围更大。把导入的设备升级到 0.0.33，已有的这些提交不用重新提交就能导入：
+
+- **0.0.32：** 被复合外键引用的索引上，互换和轮换都导入不了。用表达式、生成列、`method` 或 `dialects` 声明的索引上，互换、轮换和一部分接力改名导入不了。
+- **0.0.31：** 普通的唯一索引，互换和接力改名也可能导入不了，抛的是数据库的唯一冲突错误。
 
 ### 浅导入：首次载入只取最近一段历史
 
@@ -736,6 +744,12 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 | `units`              | 全部变更单元，按 `sequence` 升序，**落库形态**：`bigint` / `binary` 列是 `{ $rxdbChangeValue: … }` 包装，加密列是信封字符串；每个值都是 JSON 值 |
 
 每个单元九个字段：`unitId`、`transactionId`（uuid 或 `null`）、`namespace`、`entity`、`entityId`、`operation`（`insert` 只有 `patch`、`delete` 只有 `inversePatch`、`update` 两份都有）、`patch`、`inversePatch`、`origin`（`local` / `remote_sync`）。
+
+**0.0.32 及更早留下的 `binary` 值**：那些版本把字节存成了 `{ "0": 9, "1": 0 }` 这种对象，`bigint` 列则一保存就报错。0.0.33 起两种都按上面的包装存，旧值在读的时候自动还原，不用迁移：
+
+- 没提交的改动：`diff()` 看到的、`commit()` 写进去的都已经是包装，`discard()` 照常退回 HEAD。
+- 已经提交的：在本库读明细、恢复、切分支都是原值；0.0.33 起的设备也导得进。提交不可变，`contentFingerprint` 算在当时存下的内容上，所以再导出时原样交出去，**0.0.32 及更早的设备仍然导不进这些提交**，要先升级。
+- `binary` 列上既不是包装、也不是从 `"0"` 起连续编号的字节：读到它的命令抛 `TypeError`，消息里写明 `命名空间.实体.字段`，不会跳过或清空它。
 
 ### 服务端：`./exchange` 子路径
 

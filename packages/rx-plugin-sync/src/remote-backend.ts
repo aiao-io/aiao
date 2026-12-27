@@ -22,6 +22,7 @@ import {
   AiaoRxError,
   AiaoRxIdentityMismatchError,
   AiaoRxSync,
+  recordRemoteRebind,
   settleCommitted,
   type AiaoRxAdapterRemoteBase,
   type IRepository
@@ -330,6 +331,9 @@ export async function bindRemoteBackend(sm: SyncManager): Promise<string> {
  * @remarks
  * 一个事务里改完：改到一半失败时整体回滚，重调即可。推送水位不动，已推到旧远端的本地变更不会重推。
  *
+ * 进度清零之后，早就有的行会以新建的样子再拉到一遍。同一个事务里留下改绑水位（`recordRemoteRebind`），
+ * 工作树据此不把它们记成新增：那样的话 `discard()` 会删掉它们，下次推送还会删到远端。
+ *
  * @internal
  */
 export async function rebindRemoteBackend(sm: SyncManager): Promise<RebindRemoteBackendResult> {
@@ -363,6 +367,7 @@ export async function rebindRemoteBackend(sm: SyncManager): Promise<RebindRemote
     for (const record of records) {
       await repository.update(record, { remoteBackendId: backendId, lastPullRemoteChangeId: null, updatedAt });
     }
+    if (records.length > 0) await recordRemoteRebind(executor, sm.rx.entityManager);
     for (const progress of progresses) {
       const EntityType = sm.rx.schemaManager.getEntityType(progress.entity, progress.namespace);
       const repoSync =

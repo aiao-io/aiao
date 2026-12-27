@@ -166,6 +166,23 @@ export const REMOTE_ENTITY_INVALIDATED_EVENT = 'REMOTE_ENTITY_INVALIDATED' as co
 export const CAPABILITY_ENABLED_EVENT = 'CAPABILITY_ENABLED' as const;
 
 /**
+ * 同一个库上的别的连接离开了：断开了，或者所在的标签页被关掉、刷新、崩溃
+ *
+ * @remarks
+ * 变更提交之后先攒批、再派事件，派出时才广播给别的标签页。离开得早一步，它最后几笔写入已经在库里，
+ * 通知却再也不会来。收到这条事件，凡是靠实体事件跟着别的标签页走的状态，都要从库里重读一次；
+ * 核心自己重读全部活查询。事件不说明有没有漏掉通知：留着的一头无从知道，所以每次都重读。
+ * 差不多同时离开的并成一次，一次关很多标签页不会各重读一遍。
+ *
+ * 重读不是谁要来的，所以不能让界面变差：读失败时保留原来的结果与订阅，不报错；结果没变就不发。
+ *
+ * 本地适配器读不到别的标签页提交的内容时（{@link AiaoRxAdapterLocalBase.seesPeerCommits}）不派：重读会让转发来的行消失。
+ *
+ * 只在本连接上派，不跨标签页转发：每个连接各自发现。
+ */
+export const PEER_LEFT_EVENT = 'PEER_LEFT' as const;
+
+/**
  * 单个仓库的同步开始
  *
  * @remarks
@@ -688,6 +705,18 @@ export class CapabilityEnabledEvent {
   ) {}
 }
 
+/**
+ * 别的连接离开的事件，见 {@link PEER_LEFT_EVENT}。
+ */
+export class PeerLeftEvent {
+  readonly type = PEER_LEFT_EVENT;
+
+  constructor(
+    /** 离开的那几个连接的 `rx.context.clientId`，至少一个 */
+    public readonly clientIds: readonly string[]
+  ) {}
+}
+
 /** AiaoRx 实体事件映射接口 */
 export interface AiaoRxEntityEventMap {
   [ENTITY_LOCAL_NEW_EVENT]: EntityLocalNewEvent;
@@ -720,6 +749,7 @@ export interface AiaoRxEventMap extends AiaoRxEntityEventMap {
   [REPOSITORY_SYNC_ERROR_EVENT]: RepositorySyncErrorEvent;
   [REMOTE_ENTITY_INVALIDATED_EVENT]: RemoteEntityInvalidatedEvent;
   [CAPABILITY_ENABLED_EVENT]: CapabilityEnabledEvent;
+  [PEER_LEFT_EVENT]: PeerLeftEvent;
 }
 
 /** AiaoRx 实体事件联合类型 */

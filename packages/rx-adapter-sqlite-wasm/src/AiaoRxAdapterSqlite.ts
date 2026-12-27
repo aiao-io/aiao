@@ -35,6 +35,18 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
   readonly #transport: SqliteWasmTransport;
   override readonly name: string = ADAPTER_NAME;
 
+  /**
+   * 别的标签页提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns `memory` 不走 SharedWorker 时为 `false`：每个标签页各有一份；其余为 `true`
+   *
+   * @remarks
+   * `idb-memory` 也把库放在内存里，但每笔提交都由 VFS 自己广播给别的连接、补进它们那一份，读得到。
+   */
+  override get seesPeerCommits(): boolean {
+    return this.#transport.sharedWorker || this.options.vfs !== 'memory';
+  }
+
   constructor(
     rx: AiaoRx,
     readonly options: SqliteOptions
