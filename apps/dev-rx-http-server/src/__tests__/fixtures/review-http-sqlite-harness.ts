@@ -64,6 +64,8 @@ interface Exchange {
   body: string;
 }
 
+type RequestMatcher = (request: Pick<Exchange, 'path' | 'method'>) => boolean;
+
 const listen = async (server: Server): Promise<string> => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -79,7 +81,7 @@ const closeServer = (server: Server): Promise<void> =>
 const createDelayProxy = (origin: string) => {
   const exchanges: Exchange[] = [];
   const errors: unknown[] = [];
-  let nextGate: ReturnType<typeof makeGate> | undefined;
+  let nextGate: { readonly matches: RequestMatcher; readonly gate: ReturnType<typeof makeGate> } | undefined;
   const held = new Set<ReturnType<typeof makeGate>>();
   function makeGate() {
     const started = deferred<Exchange>();
@@ -108,7 +110,7 @@ const createDelayProxy = (origin: string) => {
     });
     const exchange = { path, method, status: upstream.status, body: await upstream.text() };
     exchanges.push(exchange);
-    const gate = path.endsWith('/recipes/by-ids') ? nextGate : undefined;
+    const gate = nextGate?.matches(exchange) ? nextGate.gate : undefined;
     if (gate) {
       nextGate = undefined;
       held.add(gate);
@@ -125,16 +127,19 @@ const createDelayProxy = (origin: string) => {
       response.destroy(error instanceof Error ? error : new Error(String(error)));
     });
   });
-  const holdNextByIds = () => {
+  /** 扣住下一个对得上的请求：服务端已经处理完，响应等放行才交回 */
+  const holdNext = (matches: RequestMatcher) => {
     if (nextGate) throw new Error('上一份响应尚未开始');
-    nextGate = makeGate();
-    return { started: nextGate.started, release: nextGate.release };
+    const gate = makeGate();
+    nextGate = { matches, gate };
+    return { started: gate.started, release: gate.release };
   };
+  const holdNextByIds = () => holdNext(({ path }) => path.endsWith('/recipes/by-ids'));
   const releaseAll = () => {
-    nextGate?.release();
+    nextGate?.gate.release();
     held.forEach(gate => gate.release());
   };
-  return { server, exchanges, errors, holdNextByIds, releaseAll };
+  return { server, exchanges, errors, holdNext, holdNextByIds, releaseAll };
 };
 
 let sequence = 0;
@@ -213,10 +218,10 @@ export const createReviewHttpSqlite = async () => {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     await vi.waitFor(() => expect(rx.syncState.snapshot.syncing).toBe(false));
     const repository = rx.entityManager.getRepository(ReviewHttpCacheRecipe);
-    const readSqliteTitle = () => {
+    const readSqliteTitle = (id: string = TARGET_ID) => {
       const database = new DatabaseSync(sqlitePath, { readOnly: true });
       try {
-        return database.prepare('SELECT title FROM "public$review_http_cache" WHERE id = ?').get(TARGET_ID)?.['title'];
+        return database.prepare('SELECT title FROM "public$review_http_cache" WHERE id = ?').get(id)?.['title'];
       } finally {
         database.close();
       }
@@ -233,11 +238,11 @@ export const createReviewHttpSqlite = async () => {
       rx.entityManager.createEntityRef(ReviewHttpCacheRecipe, data as EntityUpdateData<typeof ReviewHttpCacheRecipe>, {
         local: true
       });
-    const remoteRows = async (): Promise<RecipeRow[]> => {
+    const remoteRows = async (ids: readonly string[] = [TARGET_ID]): Promise<RecipeRow[]> => {
       const response = await fetch(`${origin}/v1/recipes/by-ids`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ids: [TARGET_ID] })
+        body: JSON.stringify({ ids })
       });
       expect(response.status).toBe(200);
       return (await response.json()) as RecipeRow[];

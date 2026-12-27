@@ -60,7 +60,9 @@ import {
   SYNC_DISABLED_REASON,
   WorktreeTableSet
 } from '@aiao/rx';
+import type { PushInFlightSession } from '@aiao/rx-plugin-history';
 import { firstValueFrom, type Observable } from 'rxjs';
+import { maxChangeIdOf } from './push-repository.js';
 import { queryCacheEntityIdentifier } from './query-cache-entity-identifier.js';
 
 /** 压缩后每条净操作的类型 */
@@ -279,6 +281,17 @@ export function flushQueryCacheOutbox(
   return started;
 }
 
+/** 一轮重放的对象：哪个仓库、哪条分支、推到了哪儿 */
+interface OutboxTarget {
+  readonly namespace: string;
+  readonly entity: string;
+  readonly branchId: string;
+  readonly repoSync: AiaoRxSync;
+  readonly repoSyncRepo: IRepository<typeof AiaoRxSync>;
+  readonly changeRepo: IRepository<typeof AiaoRxChange>;
+  readonly localAdapter: OutboxLocalAdapter;
+}
+
 /** 一轮的空结果基线 */
 const emptyResult = (namespace: string, entity: string): QueryCacheOutboxResult => ({
   repository: { namespace, entity },
@@ -299,6 +312,8 @@ async function runOutboxFlush(
   conflictResolver: ConflictResolver
 ): Promise<QueryCacheOutboxResult> {
   const syncType = resolveQueryCacheSyncType(rx, namespace, entity);
+  // 开头就取：补发途中断开，`versionManager` 会跟着历史插件一起拿走
+  const { syncBridge } = rx.versionManager;
 
   const branch = await getCurrentBranch(rx, WorktreeTableSet.MAIN);
   const { adapter } = await getLocalSystemRepositories(rx);
@@ -314,12 +329,52 @@ async function runOutboxFlush(
   }
 
   const changeRepo = localAdapter.getRepository(AiaoRxChange);
-  const pending = await queryOutboxChanges(changeRepo, namespace, entity, branch.id, repoSync.lastPushedChangeId);
-  if (pending.length === 0) {
+  const selected = await queryOutboxChanges(changeRepo, namespace, entity, branch.id, repoSync.lastPushedChangeId);
+  if (selected.length === 0) {
     return emptyResult(namespace, entity);
   }
 
-  const maxChangeId = pending.reduce((max, change) => (change.id > max ? change.id : max), pending[0].id);
+  const inFlight = syncBridge.pushInFlight.session();
+  try {
+    const target = { namespace, entity, branchId: branch.id, repoSync, repoSyncRepo, changeRepo, localAdapter };
+    const pending = await claimOutboxChanges(target, selected, inFlight);
+    return pending.length === 0 ?
+        emptyResult(namespace, entity)
+      : await replayOutbox(rx, target, pending, conflictResolver);
+  } finally {
+    // 先放开再重查：反过来查到的还是补发途中的样子
+    inFlight.release();
+    syncBridge.refreshPushProgress();
+  }
+}
+
+/**
+ * 认领选出的这批变更，再按同一口径复查，往远端发的只是复查的结果。
+ *
+ * @returns 认领之后还在队里的；认领之前选出、随后被撤销的不在其中
+ *
+ * @remarks
+ * 撤销与重做按「水位线 + 在飞认领」判断一条变更推没推，而水位线到重放结束才写。先认领再复查，与 `pushRepository` 同一个次序：
+ * 认领之前已经提交的撤销，复查读得到它的标记；之后才开始的，写事务里看得到认领，自己中止。
+ */
+async function claimOutboxChanges(
+  { namespace, entity, branchId, repoSync, changeRepo }: OutboxTarget,
+  selected: readonly AiaoRxChange[],
+  inFlight: PushInFlightSession
+): Promise<AiaoRxChange[]> {
+  const claimedChangeId = maxChangeIdOf(selected);
+  inFlight.claim(`${namespace}:${entity}`, claimedChangeId);
+  return queryOutboxChanges(changeRepo, namespace, entity, branchId, repoSync.lastPushedChangeId, claimedChangeId);
+}
+
+/** 重放认领好的一批变更（非空），再推进水位线、修判负行的本地缓存 */
+async function replayOutbox(
+  rx: AiaoRx,
+  { namespace, entity, branchId, repoSync, repoSyncRepo, changeRepo, localAdapter }: OutboxTarget,
+  pending: AiaoRxChange[],
+  conflictResolver: ConflictResolver
+): Promise<QueryCacheOutboxResult> {
+  const maxChangeId = maxChangeIdOf(pending);
   const entries = buildOutboxEntries(pending);
   const base = { ...emptyResult(namespace, entity), originalCount: pending.length };
 
@@ -369,7 +424,7 @@ async function runOutboxFlush(
       changeRepo,
       namespace,
       entity,
-      branchId: branch.id,
+      branchId,
       maxChangeId
     });
 
@@ -377,8 +432,8 @@ async function runOutboxFlush(
   // 已经推上去的行重新判定一次 —— 那时远端的 `updatedAt` 是我们自己写的，LWW 判本地输，
   // 一次成功的推送就被报成冲突。
   const completed = run.failures.length === 0;
-  const watermark = completed ? maxChangeId : settledWatermark(entries, run.settled, maxChangeId);
-  if (watermark <= (repoSync.lastPushedChangeId ?? 0)) {
+  const watermark = completed ? maxChangeId : settledWatermark(pending, entries, run.settled);
+  if (watermark === undefined) {
     await repair();
     return toResult(run);
   }
@@ -606,13 +661,16 @@ function resolveQueryCacheSyncType(rx: AiaoRx, namespace: string, entity: string
  *
  * 水位线为 `null` 时**不加** `id` 条件：`id > null` 在 SQL 里恒为 NULL，会把整批筛空，
  * 于是「从未推送过」的仓库永远推不出第一批。
+ *
+ * @param upTo - 只查到这个变更号为止；认领之后的复查用它，不把认领之后才写的带进这一轮
  */
 async function queryOutboxChanges(
   changeRepo: IRepository<typeof AiaoRxChange>,
   namespace: string,
   entity: string,
   branchId: string,
-  lastPushedChangeId: number | null
+  lastPushedChangeId: number | null,
+  upTo?: number
 ): Promise<AiaoRxChange[]> {
   const rules: AiaoRxChangeRuleGroup['rules'] = [
     { field: 'namespace', operator: '=', value: namespace },
@@ -627,6 +685,9 @@ async function queryOutboxChanges(
 
   if (lastPushedChangeId !== null) {
     rules.push({ field: 'id', operator: '>', value: lastPushedChangeId });
+  }
+  if (upTo !== undefined) {
+    rules.push({ field: 'id', operator: '<=', value: upTo });
   }
 
   return changeRepo.find({
@@ -764,13 +825,14 @@ async function replayPhases(
 /**
  * 失败轮次里水位线还能推到哪。
  *
- * @param entries - 本轮的全部净操作
- * @param maxChangeId - 本批变更行的最大 id
- * @returns 可安全写回的 `lastPushedChangeId`
+ * @param pending - 本轮取出的变更行，按 id 升序
+ * @param entries - 它们压缩出的全部净操作
+ * @returns 可安全写回的 `lastPushedChangeId`；最早那条就没结算时为 `undefined`，水位线不动
  *
  * @remarks
- * 取「最早那条**没结算**的变更行 id 减一」：这个位置之前的行全都已经有了归宿，再查出来
- * 只会被重判一次；这个位置之后的行一条都不能被越过。全部结算完时直接给 `maxChangeId`。
+ * 取「最早那条**没结算**的变更行」前面的那一条：到它为止的行全都已经有了归宿，再查出来
+ * 只会被重判一次；它之后的行一条都不能被越过。不取「没结算的那条 id 减一」：两者之间可能夹着
+ * 撤销掉的变更，越过了它，重做就再也推不上去，而这一轮根本没有把它后面的东西推出去。
  *
  * 残留的一段：同一批里 A、B 两个实体的变更行交错（A₁ B₁ A₂），B 没结算而 A 结算了，
  * 下界被 B₁ 钉住，A₂ 下一轮照样要重判一次。彻底消掉它需要**逐行**的已推标记，而
@@ -778,13 +840,15 @@ async function replayPhases(
  * 借用它会污染拉取侧的判据。真正的出路是加一个属于出站的持久标记 —— 那是一次 schema
  * 变更，不在本次修复的范围里。
  */
-function settledWatermark(entries: readonly OutboxEntry[], settled: ReadonlySet<OutboxEntry>, maxChangeId: number) {
-  let lowestPending: number | undefined;
-  for (const entry of entries) {
-    if (settled.has(entry)) continue;
-    if (lowestPending === undefined || entry.minChangeId < lowestPending) lowestPending = entry.minChangeId;
-  }
-  return lowestPending === undefined ? maxChangeId : lowestPending - 1;
+function settledWatermark(
+  pending: readonly AiaoRxChange[],
+  entries: readonly OutboxEntry[],
+  settled: ReadonlySet<OutboxEntry>
+): number | undefined {
+  const lowestUnsettled = entries
+    .filter(entry => !settled.has(entry))
+    .reduce((lowest, { minChangeId }) => Math.min(lowest, minChangeId), Infinity);
+  return pending.findLast(({ id }) => id < lowestUnsettled)?.id;
 }
 
 /** 判定单条净操作的去向并执行 */

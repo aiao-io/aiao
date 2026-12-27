@@ -14,6 +14,7 @@ import {
   SyncType,
   WorktreeTableSet
 } from '@aiao/rx';
+import { PushInFlightRegistry } from '@aiao/rx-plugin-history';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { flushQueryCacheOutbox } from '../query-cache-outbox.js';
@@ -105,6 +106,9 @@ const createHarness = (failure?: Error) => {
     entityManager: { getRepository: () => ({ count: () => of(pending().length) }) },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
+    versionManager: {
+      syncBridge: { pushInFlight: new PushInFlightRegistry(), refreshPushProgress: () => undefined }
+    },
     ...noIdentityDeclared
   } as unknown as AiaoRx;
   const manager = { rx } as SyncManager;

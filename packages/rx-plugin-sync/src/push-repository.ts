@@ -2327,7 +2327,7 @@ async function conditionalRead(sm: SyncManager, plan: RepositoryPushPlan): Promi
 }
 
 /** 一组变更里最大的 change id（调用方保证非空）；用 `reduce`，`Math.max(...)` 在超大数组上会撑破调用栈 */
-const maxChangeIdOf = (changes: readonly AiaoRxChange[]): number =>
+export const maxChangeIdOf = (changes: readonly AiaoRxChange[]): number =>
   changes.reduce((max, change) => (change.id > max ? change.id : max), changes[0].id);
 
 /**

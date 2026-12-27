@@ -763,6 +763,67 @@ describe('历史流、作用域与撤销重做执行', () => {
       subscription.unsubscribe();
     });
 
+    // 撤销也现查子分支分叉点，会让途中那次重查的分叉点过期；推送位置只有重查才查，不能跟着一起作废
+    it('重查重做栈途中点了撤销：推送位置照样更新，不停在推送失败之前的样子', async () => {
+      const harness = createHarness({ connected: true, firstConnectedAt });
+      harness.changeFind.mockResolvedValue([createChange(2), createChange(1)]);
+      const api = harness.historyManager.history();
+      await api.undo();
+      const seen: unknown[] = [];
+      const subscription = combineLatest([api.redoCount$, api.redoBarrier$]).subscribe(state => seen.push(state));
+      const claims = harness.rx.versionManager.pushInFlight.session();
+      claims.claim('public:User', 2);
+      await api.redo();
+      expect(seen.at(-1)).toEqual([0, { reason: 'passed_by_push' }]);
+
+      claims.release();
+      harness.repositorySyncFailed();
+      await api.undo();
+
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([2, null]));
+      subscription.unsubscribe();
+    });
+
+    it('离线补发结束后重查推送进度：撤销和重做的视图都跟着变', async () => {
+      const changes = [createChange(2), createChange(1)];
+      findAllMock.mockReturnValue(of(changes));
+      const harness = createHarness({ connected: true, firstConnectedAt });
+      harness.changeFind.mockResolvedValue(changes);
+      const api = harness.historyManager.history();
+      await api.undo();
+      const seen: unknown[] = [];
+      const subscription = combineLatest([api.undoCount$, api.redoCount$, api.redoBarrier$]).subscribe(state =>
+        seen.push(state)
+      );
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([1, 1, null]));
+
+      harness.syncFind.mockResolvedValue([{ namespace: 'public', entity: 'User', lastPushedChangeId: 2 }]);
+      harness.historyManager.refreshPushProgress();
+
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([0, 0, { reason: 'passed_by_push' }]));
+      subscription.unsubscribe();
+    });
+
+    it('管理器已经销毁：补发晚到的重查什么也不查', async () => {
+      const changes = [createChange(2), createChange(1)];
+      findAllMock.mockReturnValue(of(changes));
+      const harness = createHarness({ connected: true, firstConnectedAt });
+      harness.changeFind.mockResolvedValue(changes);
+      const api = harness.historyManager.history();
+      await api.undo();
+      let undoable = 0;
+      const subscription = api.undoCount$.subscribe(count => (undoable = count));
+      await vi.waitFor(() => expect(undoable).toBe(1));
+      harness.historyManager.destroy();
+      const resolved = harness.localAdapterResolutions();
+
+      harness.historyManager.refreshPushProgress();
+      await new Promise<void>(resolve => setTimeout(resolve, 20));
+
+      expect(harness.localAdapterResolutions()).toBe(resolved);
+      subscription.unsubscribe();
+    });
+
     it('uses the default single step and skips zero-step or empty operations', async () => {
       const harness = createHarness({ firstConnectedAt });
       harness.changeFind.mockResolvedValue([createChange(2), createChange(1)]);

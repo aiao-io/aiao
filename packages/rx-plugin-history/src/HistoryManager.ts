@@ -229,6 +229,8 @@ export class HistoryManager {
   /** 建、删、合并分支之后补的重查信号，见 {@link refreshChildForks} */
   readonly #childForksRefresh$ = new Subject<void>();
   #childForksQueryGeneration = 0;
+  /** 与子分支分叉点分开计：`undo()` 只重查分叉点，不能让途中那次推送位置的查询跟着作废 */
+  #passedByPushQueryGeneration = 0;
   /** 重做栈里已被推送越过、重做不了的变更 id，与分叉点一起重查；执行时同样现查，写事务里再复核 */
   readonly #passedByPush$ = new BehaviorSubject<ReadonlySet<number>>(new Set());
   /** 可撤销的与只因被子分支继承而撤销不了的两组历史，连同分叉点 */
@@ -600,6 +602,14 @@ export class HistoryManager {
     this.#childForksRefresh$.next();
   }
 
+  /** 推送进度变了，撤销与重做的视图跟着重查，见 `SyncHistoryBridge.refreshPushProgress` */
+  refreshPushProgress(): void {
+    // 补发可能在断开之后才结束：这时重查会按名字再取一次适配器，新开的实例占住同一个库
+    if (this.#destroyed) return;
+    this.#pushableCountTrigger$.next(Date.now());
+    this.#recheckRedoStack();
+  }
+
   /** 推入 redo 栈（新项在前，超容量丢尾） */
   pushToRedoStack(items: HistoryItem[]): void {
     this.redoStack.push(items);
@@ -888,6 +898,7 @@ export class HistoryManager {
 
     if (this.#currentUndoBranchId !== null) this.clearRedoStack();
     this.#childForksQueryGeneration += 1;
+    this.#passedByPushQueryGeneration += 1;
     if (this.#childForks$.value.length > 0) this.#childForks$.next([]);
     if (this.#currentUndoBranchId === null && branchId !== null && !this.#undoSessions.has(branchId)) {
       this.#undoSessions.set(branchId, this.#undoSession$.value);
@@ -986,7 +997,8 @@ export class HistoryManager {
 
   /** 直接查重做栈现在要停在哪儿，查到的顺手写回视图 */
   async #fetch_redo_limits(): Promise<RedoLimits> {
-    const generation = ++this.#childForksQueryGeneration;
+    const forksGeneration = ++this.#childForksQueryGeneration;
+    const passedGeneration = ++this.#passedByPushQueryGeneration;
     const tableSet = this.rx.worktreeTableSet;
     // 适配器用这里交回的，不再取一次 localAdapter$：断开途中再取，会新开一个实例去占同一个库
     const { adapter, branchRepository, changeRepository } = await this.rx.versionManager.getLocalRepositories();
@@ -1002,13 +1014,9 @@ export class HistoryManager {
           undone
         )
       : new Set();
-    if (
-      generation === this.#childForksQueryGeneration &&
-      tableSet === this.rx.worktreeTableSet &&
-      (branch?.id ?? null) === this.#currentUndoBranchId
-    ) {
-      this.#publishChildForks(forks);
-      this.#passedByPush$.next(passedByPush);
+    if (tableSet === this.rx.worktreeTableSet && (branch?.id ?? null) === this.#currentUndoBranchId) {
+      if (forksGeneration === this.#childForksQueryGeneration) this.#publishChildForks(forks);
+      if (passedGeneration === this.#passedByPushQueryGeneration) this.#passedByPush$.next(passedByPush);
     }
     return { forks, passedByPush };
   }
@@ -1026,8 +1034,7 @@ export class HistoryManager {
 
   readonly #onRepositorySyncComplete = () => {
     this.#updatePushableCount();
-    this.#pushableCountTrigger$.next(Date.now());
-    this.#recheckRedoStack();
+    this.refreshPushProgress();
   };
 
   /** 推送结束，重查重做栈要停在哪儿：成功了可能越过其中几步，失败了放开途中拦住的 */

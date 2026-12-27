@@ -144,6 +144,8 @@ export interface PushProgressRepositories {
  *   得出的是另一种结果。撤销标记取的是撤销那一刻的序号，与退回那条的编号一比就知道谁先谁后。退回之后才撤销的不受影响。
  *
  * 本标签页推送被拒时重做栈当场清空（`SyncHistoryBridge.clearRedoHistory`），第二种防的是别的标签页推的。
+ * 第二种不分是哪张表哪一行，与清空重做栈同一个范围；只比同一行不够：重做删掉的父行，会把刚退回它下面的子行一起删掉，
+ * 而这一步不进日志，切到别的分支那个子行就没了。
  */
 export async function fetchPassedByPush(
   host: Pick<UndoRedoApplyHost, 'rx'>,
