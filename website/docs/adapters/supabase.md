@@ -1268,7 +1268,7 @@ main 推送的分区取写完之后业务表那一行的 `rx_bucket`。这次写
 
 #### 从旧版本升级
 
-在同一个事务里（`psql --single-transaction`）依次执行增量脚本 `production/rx-sync-access-upgrade.sql`（建所有者表、把日志表移出 Realtime 发布）、`02-rx-sync-functions.sql`（所有者校验、通知触发器）、`04-rx-utils-functions.sql`（推送时校验分支所有者），最后执行生产权限脚本；然后升级客户端。不要为此重跑整份 01：它的整库授权会放宽业务表的权限。任一步失败整批回滚，库停在升级前的状态。02 与 04 会把 `rx_caller_buckets()` 与 `rx_caller_can_edit` 恢复成平台默认，覆盖过它们的部署在同一个事务里、生产权限脚本之前重新加载自己的覆盖。旧客户端订阅的是日志表的 `postgres_changes`，升级 SQL 之后收不到实时通知；把实体改成分区实体之前，拉取与推送不受影响（之后旧客户端会拉到不带正文的分区日志，先升级全部客户端）。依赖 anon key 同步的应用要先接入登录（或匿名登录）再升级。按区实体还要部署生成列、caller buckets 和对应 RLS。完整命令与旧分支补登见[迁移说明](../migration/supabase-sync-access.md)。
+在同一个事务里（`psql --single-transaction`）依次执行增量脚本 `production/rx-sync-access-upgrade.sql`（建所有者表、把日志表移出 Realtime 发布）、`02-rx-sync-functions.sql`（所有者校验、通知触发器）、`04-rx-utils-functions.sql`（推送时校验分支所有者），最后执行生产权限脚本；然后升级客户端。不要为此重跑整份 01：它的整库授权会放宽业务表的权限。任一步失败整批回滚，库停在升级前的状态。库里还是 `rxdb_*` 旧名（0.0.29 及更早）的，在最前面先执行 `production/rx-rename-upgrade.sql`，见[从改名前的服务端升级](#从改名前的服务端升级0030)。02 会把 `rx_caller_buckets()`、04 会把 `rx_caller_grants()` 与 `rx_caller_can_edit()` 恢复成平台默认，覆盖过它们的部署在同一个事务里、生产权限脚本之前重新加载自己的覆盖。旧客户端订阅的是日志表的 `postgres_changes`，升级 SQL 之后收不到实时通知；把实体改成分区实体之前，拉取与推送不受影响（之后旧客户端会拉到不带正文的分区日志，先升级全部客户端）。依赖 anon key 同步的应用要先接入登录（或匿名登录）再升级。按区实体还要部署生成列、caller buckets 和对应 RLS。完整命令与旧分支补登见[迁移说明](../migration/supabase-sync-access.md)。
 
 收紧后，日志只剩两条写入路径：
 
