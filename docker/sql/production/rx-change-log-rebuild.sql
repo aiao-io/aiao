@@ -28,9 +28,10 @@
 --     几个应用共用一个库的，每个应用的补齐脚本都要放进来。
 --   逐行看过、照数据库里现在的样子就行的，执行前确认：
 --       SET rx.change_log_confirmed = 'on';
---   下面两种确认不了，要先改好：
+--   下面三种确认不了，要先改好：
 --   - 应用要求必填的列，有的行空着，应用又没有声明默认值：设备存不下这样的行。声明了默认值的，脚本替这些行填上；
---   - 点名要填的值，表上的约束（唯一、检查）不让填。
+--   - 要填的值（点名的，或者声明的默认值），表上的约束（唯一、检查）不让填；
+--   - 点名的列写错了名字，或者没有要填的。以前重做过、那次填过的不算。
 -- ============================================
 
 -- 日志里的编号是文本，照 id 列的类型写成库里的样子（同一个 uuid 可能有大小写之分）；这个类型存不下的返回空
@@ -109,6 +110,15 @@ DECLARE
     v_defaults jsonb[] := ARRAY(
         SELECT to_jsonb(attmissingval)->0 FROM pg_attribute
         WHERE attname = p_name AND atthasmissing AND attrelid IN (SELECT p_table UNION SELECT relid FROM pg_partition_tree(p_table))
+        UNION ALL
+        -- 补齐脚本重写过的表，系统表里已经没有了，它动手之前记下来的
+        SELECT given.value
+        FROM pg_class AS held
+        JOIN pg_namespace AS nsp ON nsp.oid = held.relnamespace
+        CROSS JOIN LATERAL (
+            SELECT COALESCE(NULLIF(current_setting('rx.given_defaults', true), ''), '{}')::jsonb->format('%I.%I.%I', nsp.nspname, held.relname, p_name)
+        ) AS given(value)
+        WHERE held.oid = p_table AND given.value IS NOT NULL
     );
     v_expression text;
     v_value jsonb;
@@ -225,7 +235,7 @@ AS $$
 $$;
 
 -- 上次重做时是什么样子，记在留底表的说明里，没重做过的为空。
--- columns：有哪些表、各有哪些列（表名 → 列名 → 设备上有没有）；lastId：那时日志编到几号
+-- columns：有哪些表、各有哪些列（表名 → 列名 → 设备上有没有，说不准的为空）；lastId：那时日志编到几号
 CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_state()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -292,7 +302,8 @@ BEGIN
 
     -- since：上次重做时日志编到几号；late：那时还没有这张表；added：那以后才加的列，和它的类型。下面几样说的都是设备：
     --   skipped 它收不到、用不上的列；own 日志从没提过的列，它自己填什么；required 不许空着的列，和日志没写它时设备填不填得上；
-    --   known 设备上有的列，fresh 其中上次重做时还没有的（那时还没有这张表的，是空的）：只有有分区的表才看，编号、分区和时间不算。
+    --   known 设备上有的列，fresh 其中上次重做时还没有的（那时还没有这张表的，是空的），kept_known 连同以前重做时就有的（几个应用
+    --   轮流部署，这次的命令里没声明）：只有有分区的表才看，编号、分区和时间不算。
     -- 用这一版新装、从没重做过的库，没有「上次重做之后才加的列」：日志从头就照业务表写
     v_state := pg_temp.rx_rebuild_state();
     v_rebuilt := v_state ? 'lastId' OR EXISTS (SELECT FROM rx_rebuild_kept);
@@ -310,7 +321,11 @@ BEGIN
                jsonb_object_agg(name, own) AS own,
                COALESCE(jsonb_object_agg(name, COALESCE(rules ?| ARRAY['default', 'now'], false)) FILTER (WHERE needed AND NOT hidden), '{}') AS required,
                COALESCE(array_agg(name) FILTER (WHERE known), '{}') AS known,
-               COALESCE(array_agg(name) FILTER (WHERE v_state->'columns' ? registered.title AND known AND held IS DISTINCT FROM 'true'), '{}') AS fresh
+               -- 说不准的（那次没有补齐脚本，设备也还没写过），这次声明了才看：设备头一回写它，不等于这一列是新的
+               COALESCE(array_agg(name) FILTER (WHERE v_state->'columns' ? registered.title AND known AND (
+                   held IS DISTINCT FROM 'true' AND (rules IS NOT NULL OR held IS DISTINCT FROM 'null')
+               )), '{}') AS fresh,
+               COALESCE(array_agg(name) FILTER (WHERE known OR held = 'true'), '{}') AS kept_known
         FROM (
             SELECT part.*, name = ANY (device.names) AND NOT hidden AND NOT unused AND NOT stamped
                            AND name NOT IN ('id', registered.bucket_column) AS known
@@ -409,26 +424,37 @@ $$;
 
 -- 有分区的表，哪些记录变过、日志却没说。日志里没有内容，设备拉到的是业务表里当时的行，所以拿表里的行跟这条记录最后一条日志、
 -- 写它时记进历史的整行比：该在的不在、该没的还在、分区不对、内容不同，都是停着触发器改的。返回设备手里的在哪个分区，没有的为空。
--- 重做时补的日志、历史清理过的，说不出当时的样子，只看上次重做时设备上还没有的列。历史没提过的列，设备手里是它自己填的
--- 默认值，或者是空；表里空着的不算不同。上次重做之前写的历史，那时设备上还没有的列也算没提过：旧版照推送方说的记，表里不一定有。
--- 上次重做时还没有的表，登记之前就在的行没有日志也不用补：设备第一次打开分区时直接取业务表
+-- 停着触发器换过分区、随后又照常改过、换过、删过的，最后一条日志说的是新的分区：再看别的分区里最后是新增还是移除，
+-- 是新增，那里的设备还留着它（stray）。
+-- 重做时补的日志、历史清理过的，说不出当时的样子，只看上次重做时设备上还没有的列，还得是最后一条日志之后才加的：
+-- 日志比这一列新，设备照它拉到的行里已经有这一列。
+-- 历史没提过的列，设备手里是它自己填的默认值，或者是空；表里空着的不算不同。上次重做之前写的历史，那时设备上还没有的列
+-- 也算没提过：旧版照推送方说的记，表里不一定有。
+-- 上次重做时还没有的表，登记之前就在的行没有日志也不用补：设备第一次打开分区时直接取业务表。登记之后才写进来的（那一行比
+-- 登记的那条新）、又从没有日志的，是停着触发器导入的，设备可能已经打开过分区，要补
 CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_unsaid(p_table oid)
 RETURNS TABLE (record_id text, held text)
 LANGUAGE plpgsql
 AS $$
 BEGIN
     RETURN QUERY EXECUTE format($query$
-        SELECT record_id, CASE WHEN place.bucket IS NULL OR (logged.sent OR said.sent) AND logged.type <> 'DELETE' THEN logged.bucket::text END
+        SELECT record_id, COALESCE(stray.bucket, CASE
+            WHEN place.bucket IS NULL OR (logged.sent OR said.sent) AND logged.type <> 'DELETE' THEN logged.bucket::text
+        END)
         FROM (
-            SELECT data->>'id' AS record_id, data FROM (SELECT to_jsonb(source.*) AS data FROM %s AS source) AS stored
+            SELECT data->>'id' AS record_id, data, written
+            FROM (SELECT to_jsonb(source.*) AS data, source.xmin AS written FROM %s AS source) AS stored
         ) AS live
         FULL JOIN (
-            SELECT DISTINCT ON (record_id) record_id, "entityId", id, type, bucket,
-                   max(id) FILTER (WHERE type = 'INSERT' AND bucket IS NOT NULL) OVER same > COALESCE(max(id) FILTER (WHERE type = 'DELETE') OVER same, 0) AS sent
+            SELECT DISTINCT ON (record_id) record_id, "entityId", id, type, bucket, written,
+                   max(id) FILTER (WHERE type = 'INSERT' AND bucket IS NOT NULL) OVER same > COALESCE(max(id) FILTER (WHERE type = 'DELETE') OVER same, 0) AS sent,
+                   array_agg(bucket::text) FILTER (WHERE type = 'INSERT' AND bucket IS NOT NULL AND id > COALESCE(removed, 0)) OVER same AS places
             FROM (
-                SELECT pg_temp.rx_rebuild_id(registered.id_type, log."entityId") AS record_id, log."entityId", log.id, log.type, log.bucket
+                SELECT spelling.record_id, log."entityId", log.id, log.type, log.bucket, log.xmin AS written,
+                       max(log.id) FILTER (WHERE log.type = 'DELETE') OVER (PARTITION BY spelling.record_id, log.bucket) AS removed
                 FROM public.rx_change AS log
                 JOIN rx_rebuild_table AS registered USING (namespace, entity)
+                CROSS JOIN LATERAL pg_temp.rx_rebuild_id(registered.id_type, log."entityId") AS spelling(record_id)
                 WHERE registered.relation = $1 AND log."branchId" = 'main'
             ) AS spelled
             WHERE record_id IS NOT NULL
@@ -436,23 +462,33 @@ BEGIN
             ORDER BY record_id, id DESC
         ) AS logged USING (record_id)
         JOIN rx_rebuild_table AS registered ON registered.relation = $1
+        JOIN public.rx_sync_entity AS listed ON listed.namespace = registered.namespace AND listed.entity = registered.entity
         CROSS JOIN LATERAL (SELECT NULLIF(live.data->>registered.bucket_column, '') AS bucket) AS place
+        LEFT JOIN LATERAL (
+            SELECT part.bucket FROM unnest(logged.places) AS part(bucket) WHERE part.bucket IS DISTINCT FROM place.bucket LIMIT 1
+        ) AS stray ON true
         LEFT JOIN LATERAL (
             SELECT (array_agg(written."afterData" - registered.skipped - CASE WHEN logged.id <= registered.since THEN registered.fresh ELSE '{}' END ORDER BY written.id DESC)
                        FILTER (WHERE written."changeId" = logged.id AND jsonb_typeof(written."afterData") = 'object'))[1] AS data,
                    max(written.id) FILTER (WHERE written.type = 'INSERT' AND written.bucket IS NOT NULL)
-                       > COALESCE(max(written.id) FILTER (WHERE written.type = 'DELETE'), 0) AS sent
+                       > COALESCE(max(written.id) FILTER (WHERE written.type = 'DELETE'), 0) AS sent,
+                   count(*) > 0 AS told
             FROM public.rx_change_history AS written
             WHERE written.namespace = registered.namespace AND written.entity = registered.entity
               AND written."entityId" = COALESCE(logged."entityId", record_id) AND written."branchId" = 'main'
         ) AS said ON true
         WHERE CASE
+            WHEN stray.bucket IS NOT NULL THEN true
             WHEN place.bucket IS NULL THEN logged.type <> 'DELETE' AND logged.bucket IS NOT NULL
-            WHEN (logged.sent OR said.sent) IS NOT TRUE THEN NOT registered.late
+            WHEN (logged.sent OR said.sent) IS NOT TRUE
+            THEN NOT registered.late OR logged.id IS NULL AND NOT said.told AND age(live.written) < age(listed.xmin)
             WHEN logged.type = 'DELETE' OR logged.bucket <> place.bucket THEN true
             ELSE live.data || COALESCE(said.data, '{}') <> live.data AND public.rx_old_values_differ($1::regclass, live.data, said.data) OR EXISTS (
                 SELECT FROM unnest(CASE WHEN said.data IS NULL THEN registered.fresh ELSE registered.known END) AS part(name)
                 WHERE NOT COALESCE(said.data, '{}') ? part.name AND live.data->part.name NOT IN ('null', registered.own->part.name)
+                  AND (said.data IS NOT NULL OR age(logged.written) > (
+                      SELECT age(col.xmin) FROM pg_attribute AS col WHERE col.attrelid = $1 AND col.attname = part.name
+                  ))
             )
         END
     $query$, pg_temp.rx_rebuild_own_rows(p_table)) USING p_table;
@@ -537,6 +573,7 @@ $$;
 CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_read()
 RETURNS void
 LANGUAGE plpgsql
+SET enable_nestloop = off -- 两份日志合成的视图没有列的统计信息，条数估成一行，会选成两两相比
 AS $$
 BEGIN
     -- 旧日志里的每个编号：它在库里的写法（这张表不可能有的为空），和它最后一条日志
@@ -549,14 +586,20 @@ BEGIN
     JOIN rx_rebuild_table AS registered USING (namespace, entity);
     ANALYZE rx_rebuild_spelling;
 
-    -- 每条旧日志。换分区在日志里是一条删除加一条新增，在历史里是一次修改，以历史的为准。
-    -- alive：说的是现在这条记录；删掉又重新建过的，重建之前的不算。
+    -- 每条旧日志。换分区在日志里是一条删除加一条新增，在历史里是一次修改，以历史的为准；上次重做补的没有历史，
+    -- 同一次重做里同一条记录一删一增的就是。
+    -- alive：说的是现在这条记录；删掉又重新建过的，重建之前的不算。触发器记的新增（reborn），那一刻表里没有这一行：
+    -- 它前面说的都是另一条，哪怕没有删除（清空过表、停着触发器删过）。
     -- respelled：上次重做给编号的旧写法补的那条删除，记录没有删过。
     -- continued：同一次推送里，这条记录前面还有一条。同一次推送的几条，历史的 createdAt 相同
     CREATE TEMP TABLE rx_rebuild_entry ON COMMIT DROP AS
     WITH entry AS (
-        SELECT log.id, spelling.relation, spelling.record_id, COALESCE(history.type, log.type) AS type,
+        SELECT log.id, spelling.relation, spelling.record_id, COALESCE(history.type, CASE
+                   WHEN log.bucket IS NOT NULL AND log."clientId" IS NULL AND log."transactionId" IS NOT NULL
+                       AND bool_or(log.type = 'DELETE') OVER same AND bool_or(log.type = 'INSERT') OVER same THEN 'UPDATE'
+               END, log.type) AS type,
                log."clientId" IS NOT NULL AS by_device, log."clientId" IS NULL AND spelling.spelling <> spelling.record_id AS respelled,
+               COALESCE(history.type, log.type) = 'INSERT' AND log."clientId" IS NULL AND log."transactionId" IS NULL AS reborn,
                history.id AS history_id, COALESCE(history."createdAt", log."updatedAt") AS written_at
         FROM rx_rebuild_log AS log
         JOIN rx_rebuild_table AS registered USING (namespace, entity)
@@ -568,14 +611,16 @@ BEGIN
           ON history."changeId" = log.id AND history.namespace = log.namespace AND history.entity = log.entity
              AND history."entityId" = log."entityId"
         WHERE log."branchId" = 'main' AND spelling.record_id IS NOT NULL
+        WINDOW same AS (PARTITION BY spelling.relation, log."entityId", log."transactionId")
     ), created AS (
         SELECT *, max(id) FILTER (WHERE type = 'INSERT') OVER (PARTITION BY relation, record_id) AS created_id,
                lag(written_at) OVER (PARTITION BY relation, record_id ORDER BY id) IS NOT DISTINCT FROM written_at AS continued
         FROM entry
     )
     SELECT id, relation, record_id, type, by_device, continued, history_id,
-           type <> 'DELETE' AND id > COALESCE(
-               max(id) FILTER (WHERE type = 'DELETE' AND NOT respelled AND id < created_id) OVER (PARTITION BY relation, record_id), 0
+           type <> 'DELETE' AND id > GREATEST(
+               max(id) FILTER (WHERE type = 'DELETE' AND NOT respelled AND id < created_id) OVER (PARTITION BY relation, record_id),
+               max(id) FILTER (WHERE reborn) OVER (PARTITION BY relation, record_id) - 1, 0
            ) AS alive
     FROM created;
     ALTER TABLE rx_rebuild_entry ADD PRIMARY KEY (id);
@@ -816,8 +861,8 @@ BEGIN
 END;
 $$;
 
--- 重做之前要人先看过的。应用不再声明的，报 NOTICE 接着做。p_chosen 是点名要填的列；p_again：以前重做过
-CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_check(p_chosen text[], p_again boolean)
+-- 重做之前要人先看过的。应用不再声明的，报 NOTICE 接着做。p_chosen 是点名要填的列；p_ever：以前重做过，后来退回了也算
+CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_check(p_chosen text[], p_ever boolean)
 RETURNS void
 LANGUAGE plpgsql
 AS $$
@@ -839,10 +884,12 @@ BEGIN
         WHEN held.attname IS NULL THEN 'the change log has values for it, the table has no such column'
         ELSE 'devices write JSON, the column is text' END
     FROM (
+        -- 上次重做之前的日志，那时问过了；后来才登记的表没问过
         SELECT content.relation, part.key AS name, bool_or(jsonb_typeof(part.value) IN ('object', 'array')) AS structured
         FROM rx_rebuild_content AS content
+        JOIN rx_rebuild_table AS asked USING (relation)
         CROSS JOIN LATERAL jsonb_each(CASE jsonb_typeof(content.patch) WHEN 'object' THEN content.patch END) AS part
-        WHERE part.value <> 'null'
+        WHERE part.value <> 'null' AND (asked.since IS NULL OR asked.late OR content.id > asked.since)
         GROUP BY 1, 2
     ) AS sent
     JOIN rx_rebuild_table AS registered USING (relation)
@@ -884,7 +931,7 @@ BEGIN
         SELECT FROM rx_rebuild_lost AS lost
         JOIN rx_rebuild_table AS registered USING (relation)
         WHERE format('%s.%I', registered.title, lost.name) = given.name
-    ) AND NOT (p_again AND EXISTS (
+    ) AND NOT (p_ever AND EXISTS (
         SELECT FROM rx_rebuild_table AS registered
         JOIN pg_attribute AS col ON col.attrelid = registered.relation AND col.attnum > 0 AND NOT col.attisdropped
         WHERE replace(format('%s.%I', registered.title, col.attname), '"', '') = replace(given.name, '"', '')
@@ -1083,6 +1130,7 @@ RETURNS void
 LANGUAGE plpgsql
 AS $$
 DECLARE
+    v_declared jsonb := COALESCE(NULLIF(current_setting('rx.declared_columns', true), ''), '{}');
     v_table record;
     v_texts text[];
     v_lines text;
@@ -1092,6 +1140,16 @@ BEGIN
         place integer, -- 从哪个次序排起：现有的记录照新建的先后，没有了的照删掉的先后
         first jsonb, moved boolean NOT NULL DEFAULT false -- 要写两条的，先写的那条是什么样子；其中的唯一值是不是换过
     ) ON COMMIT DROP;
+    -- 删掉又用同一个编号建回来的，以前提过哪些列：落后的设备手里还是以前那一条，这些列现在空着也要写明。
+    -- 补齐脚本没声明的说不准，不写：应用要是要求它必填，写成空的，每台设备都存不下；不写，设备自己填默认值
+    CREATE TEMP TABLE rx_rebuild_earlier ON COMMIT DROP AS
+    SELECT content.relation, content.record_id, jsonb_object_agg(part.name, NULL::text) AS names
+    FROM rx_rebuild_content AS content
+    JOIN rx_rebuild_table AS registered USING (relation)
+    CROSS JOIN LATERAL jsonb_object_keys(CASE jsonb_typeof(content.patch) WHEN 'object' THEN content.patch END) AS part(name)
+    WHERE NOT content.alive AND content.type <> 'DELETE' AND v_declared ? format('%s.%I', registered.title, part.name)
+    GROUP BY 1, 2;
+    ANALYZE rx_rebuild_earlier;
     FOR v_table IN SELECT * FROM rx_rebuild_table WHERE bucket_column IS NULL LOOP
         -- 设备一直用字符串写的数字列（金额、长整数），重做后照样写成字符串
         v_texts := ARRAY(
@@ -1104,12 +1162,13 @@ BEGIN
         );
         EXECUTE format($query$
             INSERT INTO rx_rebuild_row
-            SELECT $1, live.data->>'id', NULL, live.data, record.times,
+            SELECT $1, live.data->>'id', NULL, live.data, COALESCE(earlier.names || COALESCE(record.times, '{}'), record.times),
                    ARRAY(SELECT name FROM unnest($2) AS names(name) WHERE jsonb_typeof(live.data->name) = 'number'),
                    pg_temp.rx_rebuild_times(live.data, record.times, record.edited_at),
                    COALESCE(record.edited_at, pg_temp.rx_rebuild_edited($1, live.data)), COALESCE(record.created_id, 0)
             FROM (SELECT to_jsonb(source.*) AS data FROM %s AS source) AS live
             LEFT JOIN rx_rebuild_record AS record ON record.relation = $1 AND record.record_id = live.data->>'id'
+            LEFT JOIN rx_rebuild_earlier AS earlier ON earlier.relation = $1 AND earlier.record_id = live.data->>'id'
         $query$, pg_temp.rx_rebuild_own_rows(v_table.relation)) USING v_table.relation, v_texts;
     END LOOP;
 
@@ -1157,7 +1216,8 @@ BEGIN
     INSERT INTO public.rx_change_before_rebuild SELECT * FROM moved;
     ANALYZE public.rx_change_before_rebuild;
     -- 记下现在的样子（见 rx_rebuild_state）。没有分区的表，列都算设备上有：整行写进日志，设备都收到。
-    -- 有分区、从没写过日志的也一样：设备手里没有它的行，以后拉到的都是业务表里的整行
+    -- 有分区、从没写过日志的也一样：设备手里没有它的行，以后拉到的都是业务表里的整行。
+    -- 用不上、收不到的列肯定没有；别的，没有补齐脚本声明、设备也没写过的，说不准
     EXECUTE format(
         'COMMENT ON TABLE public.rx_change_before_rebuild IS %L',
         'The change log before rx-change-log-rebuild.sql replaced it. Keep it: running the upgrade again reads it. State at that time: ' || (
@@ -1167,9 +1227,12 @@ BEGIN
             )::text
             FROM rx_rebuild_table AS registered
             CROSS JOIN LATERAL (
-                SELECT jsonb_object_agg(attname, registered.bucket_column IS NULL OR attname = ANY (registered.known) OR NOT EXISTS (
-                    SELECT FROM rx_rebuild_spelling WHERE relation = registered.relation
-                )) AS columns
+                SELECT jsonb_object_agg(attname, CASE
+                    WHEN registered.bucket_column IS NULL OR attname = ANY (registered.kept_known) OR NOT EXISTS (
+                        SELECT FROM rx_rebuild_spelling WHERE relation = registered.relation
+                    ) THEN true
+                    WHEN attname = ANY (registered.skipped) THEN false
+                END) AS columns
                 FROM pg_attribute WHERE attrelid = registered.relation AND attnum > 0 AND NOT attisdropped
             ) AS held
         )
@@ -1578,7 +1641,8 @@ END;
 $$;
 
 -- 有分区的表：设备手里最后的样子（照历史）跟业务表对不上的，补一条。没有分区的行不写：它不属于哪一个分区，
--- 没有设备会拉到；它从原来的分区里离开了，在那里补一条删除。rx_rebuild_unsaid 认出来的一定补：不补的话每次再跑都认出它们
+-- 没有设备会拉到；它从原来的分区里离开了，在那里补一条删除。rx_rebuild_unsaid 认出来的一定补：不补的话每次再跑都认出它们。
+-- 设备写过别的值、问过人才照数据库的（rx_rebuild_lost 里没选中的）也一定补：值没进过表，历史里看不出设备手里有它
 CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_correct()
 RETURNS void
 LANGUAGE plpgsql
@@ -1654,8 +1718,11 @@ BEGIN
             ), filled AS (
                 SELECT record_id, jsonb_object_agg(name, held) AS data FROM rx_rebuild_filled WHERE relation = $1 GROUP BY 1
             )
-            SELECT $1, $2, $3, record_id, pg_temp.rx_rebuild_fitted($1, CASE WHEN unsaid.record_id IS NULL THEN believed.data
-                       WHEN unsaid.held IS NOT NULL THEN jsonb_build_object('id', record_id, $5, unsaid.held) END), live.data, true,
+            SELECT $1, $2, $3, record_id, pg_temp.rx_rebuild_fitted($1, CASE
+                       WHEN unsaid.record_id IS NOT NULL THEN CASE WHEN unsaid.held IS NOT NULL THEN jsonb_build_object('id', record_id, $5, unsaid.held) END
+                       WHEN asked.record_id IS NOT NULL AND believed.data IS NOT NULL
+                       THEN jsonb_build_object('id', record_id, $5, COALESCE(last.bucket, live.data->>$5))
+                       ELSE believed.data END), live.data, true,
                    pg_temp.rx_rebuild_times(live.data, record.times, record.edited_at),
                    COALESCE(record.edited_at, pg_temp.rx_rebuild_edited($1, live.data))
             FROM live
@@ -1664,6 +1731,7 @@ BEGIN
             LEFT JOIN (SELECT * FROM rx_rebuild_record WHERE relation = $1) AS record USING (record_id)
             LEFT JOIN sent USING (record_id)
             LEFT JOIN pg_temp.rx_rebuild_unsaid($1) AS unsaid USING (record_id)
+            LEFT JOIN (SELECT DISTINCT record_id FROM rx_rebuild_lost WHERE relation = $1 AND NOT chosen) AS asked USING (record_id)
             CROSS JOIN LATERAL (
                 -- 历史里的内容不一定带着分区，分区以历史自己那一列为准
                 -- 历史没提过的列，表里空着就按声明的默认值比，有值就按空的比：设备手里两种都可能
@@ -1675,9 +1743,13 @@ BEGIN
             ) AS believed
             WHERE CASE
                 WHEN live.data IS NULL THEN last.type <> 'DELETE' AND last.bucket IS NOT NULL
-                WHEN believed.data IS NULL THEN true
-                -- 创建、更新时间不同的不算，这次刚填上的才算
+                WHEN believed.data IS NULL OR asked.record_id IS NOT NULL THEN true
+                -- 创建、更新时间不同的不算，这次刚填上、刚加上的才算
                 ELSE filled.data IS NOT NULL OR live.data->>$5 IS DISTINCT FROM last.bucket OR public.rx_old_values_differ($1, live.data, believed.data)
+                    OR EXISTS (
+                        SELECT FROM unnest(ARRAY['createdAt', 'updatedAt']) AS stamp(name)
+                        WHERE $6 ? stamp.name AND live.data->stamp.name IS DISTINCT FROM believed.data->stamp.name
+                    )
             END OR unsaid.record_id IS NOT NULL
             ORDER BY record_id
         $query$, pg_temp.rx_rebuild_own_rows(v_table.relation))
@@ -1718,7 +1790,10 @@ RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 SET row_security = off -- 历史表对没有策略的角色返回零行。关掉以后，权限不够就直接报错，不会把看不见当成没有
-SET timezone = 'UTC'
+SET timezone = 'UTC' -- 这几项跟 rx_log_change_trigger 一样：值写成文本，跟日志里的是同一种写法
+SET intervalstyle = 'postgres'
+SET bytea_output = 'hex'
+SET extra_float_digits = 1
 SET jit = off -- 临时表多，代价估得高，不关的话每条语句都要先编译一遍
 AS $$
 DECLARE
@@ -1735,6 +1810,10 @@ DECLARE
     v_broadcast jsonb;
     v_outdated text[];
     v_again boolean := to_regclass('public.rx_change_before_rebuild') IS NOT NULL;
+    -- 退回过、误跑过旧脚本的，那一份改了名，要照第一次的重做；上次点名填过的列，仍然不算写错
+    v_ever boolean := EXISTS (
+        SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname ~ '^rx_change_before_rebuild(_[0-9]+)?$'
+    );
 BEGIN
     IF to_regclass('public.rx_push_receipt') IS NULL OR to_regprocedure('public.rx_write_changes(jsonb)') IS NULL
         OR to_regprocedure('public.rx_change_fingerprint(text,text,text,text,timestamptz)') IS NULL THEN
@@ -1775,7 +1854,7 @@ BEGIN
     WHERE registered.relation = lost.relation AND lost.value IS NOT NULL AND format('%s.%I', registered.title, lost.name) = ANY (v_chosen);
     -- 先填再查：填不了的、填完还空着的，跟别的一起列出来。查不过就报错，填的也一起退回
     v_filled := pg_temp.rx_rebuild_fill();
-    PERFORM pg_temp.rx_rebuild_check(v_chosen, v_again);
+    PERFORM pg_temp.rx_rebuild_check(v_chosen, v_ever);
     FOREACH v_line IN ARRAY v_filled LOOP
         RAISE NOTICE 'rx: %', v_line;
     END LOOP;

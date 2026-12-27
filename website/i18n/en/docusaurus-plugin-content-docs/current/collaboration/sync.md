@@ -331,10 +331,24 @@ When a record is deleted on the server, devices that still have it delete it too
 
 When others change a record after it stopped matching, devices do not learn about it and keep the old copy:
 
-- The record is renamed or moved to another parent, and another record then takes its old name, or its old parent is deleted. Every pull fails until you call `cleanupExpired` once.
-- The user edits the record on that device so that it matches again. Columns that others changed keep their old values until the record changes again.
+- The record is renamed or moved to another parent, and another record then takes its old name, or its old parent is deleted. Every pull fails from then on.
+- The user edits the record on that device so that it matches again. Columns that others changed keep their old values until those columns are changed again.
 
-If your data often changes this way, call `cleanupExpired` before each pull. Records with changes that were not pushed are never removed.
+Calling `cleanupExpired` before each pull avoids most of these cases. Records with changes that were not pushed are never removed.
+
+Devices that were offline for a while and new devices can still run into the first case: all these steps arrive in one pull, before the record that stopped matching can be cleaned up. If `cleanupExpired` removes nothing and pulls still fail, pull the table once without the filter, clean up, then sync as usual:
+
+```ts
+// An empty filter downloads every record of this table that the user can read, once
+await sync.pullRepository('public', 'Todo', {
+  filter: { combinator: 'and', rules: [] },
+  fetchAll: true,
+  includeRelated: false
+});
+await sync.cleanupExpired('public', 'Todo');
+```
+
+If the parent table also syncs by filter, pull both tables once this way, the parent first. Then clean up both, the child first. If a client of 0.0.31 or earlier still fails, add `limit: 1` to this pull and try again.
 
 ### Complex filters
 

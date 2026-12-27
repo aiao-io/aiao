@@ -27,9 +27,9 @@ import {
 } from './supabase-upgrade.testkit.mjs';
 
 // 旧库升级（US-250）：一条命令、一个事务，跑完日志就照业务表重做好。这一份用 0.0.31 的库验重做的结果、停下来等人确认的
-// 几种情况、中途断掉与漏跑。后来才加的列在 supabase-change-log-rebuild-columns.spec.mjs，补齐脚本在
-// supabase-change-log-rebuild-completion.spec.mjs，升级过的库再跑一遍在 supabase-change-log-rebuild-again.spec.mjs，
-// 退回旧版在 supabase-change-log-downgrade.spec.mjs。
+// 几种情况、中途断掉与漏跑。后来才加的列在 supabase-change-log-rebuild-columns.spec.mjs，该填哪个值在
+// supabase-change-log-rebuild-values.spec.mjs，补齐脚本在 supabase-change-log-rebuild-completion.spec.mjs，升级过的库再跑一遍在
+// supabase-change-log-rebuild-again.spec.mjs，退回旧版在 supabase-change-log-downgrade.spec.mjs。
 
 const released = await releasedPlatform('v0.0.31');
 const skip = !released && 'git 里没有 v0.0.31 标签（浅克隆），旧库造不出来';

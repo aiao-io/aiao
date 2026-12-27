@@ -583,6 +583,32 @@ test('删掉又重建过的记录，没拉就又删掉、名字让给了别的�
   assert.deepEqual(await amy.table('shelves'), stored);
 });
 
+test('旧版应用删掉一条，又用同一个编号建回来，没提后来才加的列：要求它必填的新版应用拉得动，自己填默认值', async t => {
+  const levels = await createServer({
+    tables: 'CREATE TABLE notes (id uuid PRIMARY KEY, title text)',
+    serverOnly: 'ALTER TABLE public.notes ADD level integer',
+    entities: { notes: 'Note' }
+  });
+  t.after(() => levels.close());
+  const old = await levels.device(AMY);
+  levels.tables = 'CREATE TABLE notes (id uuid PRIMARY KEY, title text, level integer NOT NULL DEFAULT 3)';
+  const ben = await levels.device(BEN);
+  await ben.edit(['notes', 'INSERT', id(1), { title: '原来的', level: 10 }]);
+  await ben.push();
+  await old.pull();
+  for (const edit of [
+    ['notes', 'DELETE', id(1)],
+    ['notes', 'INSERT', id(1), { title: '建回来的' }]
+  ]) {
+    await old.edit(edit);
+    await old.push();
+  }
+  for (const device of [ben, await levels.device(BEN)]) {
+    await device.pull();
+    assert.deepEqual((await device.table('notes'))[1], { id: id(1), title: '建回来的', level: 3 });
+  }
+});
+
 test('没看到别人的修改就删了，没拉又撤销删除：之后拉到补的那条删除，记录还在', async () => {
   const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
   await amy.edit(['tasks', 'INSERT', id(49), { title: '甲', body: '正文' }]);
@@ -816,4 +842,23 @@ test('不经推送直接改表：触发器当场写，一步一条，内容是�
     (await server.history(mark)).map(entry => entry.source),
     ['trigger', 'trigger', 'trigger']
   );
+});
+
+test('直接改表的连接自己设了时区、时间间隔与二进制的写法、小数位数：日志里照样只有一种写法', async () => {
+  await server.db.exec(`
+    CREATE TABLE public.readings (id uuid PRIMARY KEY, moment timestamptz, wait interval, raw bytea, ratio double precision);
+    SELECT public.rx_enable_sync_for_table('readings', 'public', 'Reading');`);
+  const insert = n =>
+    `INSERT INTO public.readings VALUES ('${id(n)}', '2026-12-01T08:00:00Z', '1 day 02:00', '\\x00ff', 0.1::float8 + 0.2::float8);`;
+  const mark = await server.mark();
+  await server.db.exec(`
+    ${insert(1)}
+    BEGIN;
+    SET LOCAL timezone = 'Asia/Shanghai'; SET LOCAL intervalstyle = 'iso_8601';
+    SET LOCAL bytea_output = 'escape'; SET LOCAL extra_float_digits = 0;
+    ${insert(2)}
+    COMMIT;`);
+  const [plain, other] = (await server.logs(mark)).map(({ patch }) => ({ ...patch, id: null }));
+  assert.deepEqual(other, plain);
+  assert.deepEqual([plain.wait, plain.ratio], ['1 day 02:00:00', 0.30000000000000004]);
 });
