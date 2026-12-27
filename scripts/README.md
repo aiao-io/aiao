@@ -381,6 +381,19 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
   - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
 
+### 自有 Mac 跑桌面检查
+
+托管的 macOS 机器常常分不到，`release-desktop.yml` 里 macOS 的三项（`electron-smoke`、`tauri-smoke`、`backup-cross-os`）
+可以派给自有 Mac。仓库变量 `MAC_DESKTOP_RUNNER` 写要匹配的标签，例如 `["self-hosted","macOS","ARM64","desktop"]`。
+
+- 只有本仓库自己的 PR 会用。fork、Dependabot、发布和手动触发都用托管机器，**Re-run failed jobs** 也是。
+- 机器要满足：Apple 芯片；装了 Xcode 命令行工具（`xcode-select -p` 有输出）；测试服务在登录后的桌面会话里运行，因为用例要打开真实窗口。
+  Rust 和 Electron 由检查自己下载，放在 runner 的工具目录里，不动机器上已有的。
+- 满足条件的机器，在 GitHub 的 runner 设置里加上 `desktop` 标签。一台机器装了几个 runner 时只给其中一个加，窗口就不会互相挡住。
+- 跑的时候会弹出应用窗口。机器上正开着 `dev-rx-tauri` 的开发服务器（1420 端口）时，调试窗口那一项会失败。
+- 没有带这个标签的机器在线时，任务会一直等：取消这一轮，再点 **Re-run failed jobs**。
+- 停用：删掉变量 `MAC_DESKTOP_RUNNER`，不用改代码。
+
 ### `ci/plan-e2e-jobs.spec.mjs`
 
 - **触发**：`node --test scripts/ci/plan-e2e-jobs.spec.mjs`。
