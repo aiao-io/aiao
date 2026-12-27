@@ -156,6 +156,13 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         return { d, old, fresh, kept };
       };
 
+      it('上级一删、下级跟着删的：远端还在的下级不丢', async () => {
+        const { d, kept } = await inherited('Parcel');
+
+        expect(await rowsOf(d, kept)).toEqual([`Parcel ${kept} 下级 a`]);
+        expect(await d.pending()).toEqual({});
+      });
+
       it('同一张表里，上级一删、下级跟着删的：远端还在的下级不丢', async () => {
         const d = await device();
         const old = await d.create('Node', { label: '旧', slot: 'a' });
@@ -173,7 +180,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         expect(await d.pending()).toEqual({});
       });
 
-      it.each(['Parcel', 'Ticket', 'Slip'] as const)('下级还在旧号上（%s）：三行都退回远端的样子', async child => {
+      it.each(['Ticket', 'Slip'] as const)('上级一删、下级不会跟着没的（%s）：三行都退回远端的样子', async child => {
         const { d } = await inherited(child);
 
         expect(await d.rows()).toEqual(await serverRows(server, CLASSES));
