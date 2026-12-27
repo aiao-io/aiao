@@ -1329,6 +1329,8 @@ Run the [upgrade command](../migration/supabase-server-change-log.md#the-upgrade
 
 - Do not re-run the whole 01 for this: its schema-wide grant loosens the permissions of the business tables.
 - If any step fails, the whole batch rolls back and the database stays in its state from before the upgrade.
+- If the database still has the `rxdb_*` names (0.0.29 or earlier), put the rename script in front of the command. See [Upgrade a pre-rename server (0.0.30)](#upgrade-a-pre-rename-server-0030).
+- 02 resets `rx_caller_buckets()`, and 04 resets `rx_caller_grants()` and `rx_caller_can_edit()`, to the platform default. If you have overridden them, pass your overrides in the `your-overrides.sql` line of the command.
 
 When you upgrade from a version in which branches had no owners yet (before US-225), also note:
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { restoreFocus, tabbableIn, trapTabKey } from './focus-trap';
+import { moveFocusOffRemovedRows, restoreFocus, tabbableIn, trapTabKey } from './focus-trap';
 
 /**
  * @fileoverview 对话框外壳的焦点陷阱：可聚焦元素的判定、Tab 首尾回绕与关闭时还焦点（Angular / React 端同名 spec 的移植）。
@@ -147,5 +147,35 @@ describe('restoreFocus', () => {
     restoreFocus(opener);
 
     expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+describe('moveFocusOffRemovedRows', () => {
+  const mount = (): void => {
+    document.body.innerHTML =
+      '<button id="tab">tab</button><ul id="rows"><li tabindex="0" id="row">row</li></ul><input id="other" />';
+  };
+  const run = (): void => moveFocusOffRemovedRows('#rows', '#tab');
+
+  it('焦点还停在要消失的行上，挪到落点', () => {
+    mount();
+    byId('row').focus();
+    run();
+    expect(document.activeElement).toBe(byId('tab'));
+  });
+
+  it('行已经没了、焦点掉到 body，挪到落点', () => {
+    mount();
+    byId('row').focus();
+    byId('rows').remove();
+    run();
+    expect(document.activeElement).toBe(byId('tab'));
+  });
+
+  it('用户已经走到别处，不抢焦点', () => {
+    mount();
+    byId('other').focus();
+    run();
+    expect(document.activeElement).toBe(byId('other'));
   });
 });

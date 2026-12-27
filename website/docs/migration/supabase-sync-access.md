@@ -51,9 +51,10 @@ rxdb.adapter('supabase', db => new AiaoRxAdapterSupabase(db, { client: supabase 
 - `production/rx-sync-access-upgrade.sql` 补上分区同步所需的 `rxdb_change.bucket`、游标索引、`rxdb_sync_entity` 与分支所有者表 `rxdb_branch_owner`，并把 `rxdb_change` 移出 `supabase_realtime` 发布；
 - 02 加分支认领函数 `rxdb_claim_branch` 与通知触发器 `rxdb_change_broadcast`，分支登记开始校验所有者；
 - 04 让推送在写非 main 日志前校验分支所有者；
+- 02 会把 `rx_caller_buckets()`、04 会把 `rx_caller_grants()` 与 `rx_caller_can_edit()` 恢复成平台默认。覆盖过它们的，都要放进命令里 `your-overrides.sql` 那一行；
 - 生产权限脚本收回 anon 的协议入口与客户端对分支表的直写，并在 `realtime.messages` 上建接收策略。它必须最后执行。
 
-02 每次执行都会把 `rxdb_caller_buckets()` 恢复成平台默认（只有 `public` 与 `user:<auth.uid()>`），04 会把 `rxdb_caller_can_edit` 恢复成平台默认。覆盖过的都要放进命令里 `your-overrides.sql` 那一行。漏了前者（见<a href="/docs/adapters/supabase#配置-caller-buckets">配置 caller buckets</a>），覆盖装回之前客户端会把租户区当成已撤销、清掉本机这些区的数据，事后再整块重拉，期间没有报错。
+整批重复执行时，上面三个函数同样会恢复成平台默认（`rx_caller_buckets()` 只剩 `public` 与 `user:<auth.uid()>`）。按租户授权的部署覆盖过 `rx_caller_buckets()`（见<a href="/docs/adapters/supabase#配置-caller-buckets">配置 caller buckets</a>），漏放的话，覆盖装回之前客户端会把租户区当成已撤销、清掉本机这些区的数据，事后再整块重拉，期间没有报错。
 
 业务表的权限保持原样。不要重跑整份 `01-rx-system-tables.sql`：它末尾给开发与测试库用的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把 public 下业务表的权限一并放宽给 `anon` / `authenticated`，生产权限脚本只收回 Aiao 自己的对象，放宽的业务表权限不会被收回。
 
