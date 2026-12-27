@@ -54,7 +54,7 @@ const harness = vi.hoisted(() => {
     diff: vi.fn(async () => ({ entries: [] })),
     listCommits: vi.fn(async () => ({ entries: [] })),
     checkBranchFromCommit: vi.fn(async () => ({ ok: true })),
-    discard: vi.fn(async () => undefined),
+    discard: vi.fn(async () => ({ ok: true, discardedCount: 1, workingTreeRevision: 2 })),
     commit: vi.fn(async () => ({ ok: true }))
   };
   return {
@@ -148,7 +148,7 @@ describe('WorkingTreePage 的分支对比刷新', () => {
   it('丢弃当前工作树后，保留对比分支并重读字段值', async () => {
     const page = await openComparison();
     harness.compareBranches.mockResolvedValue(harness.comparison('base'));
-    page.requestDiscard();
+    await page.requestDiscard();
     await page.confirmRequest();
 
     expect(harness.tree.discard).toHaveBeenCalledOnce();
