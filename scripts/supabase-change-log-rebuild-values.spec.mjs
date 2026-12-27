@@ -158,6 +158,77 @@ test(
   }
 );
 
+test(
+  '有分区的表，升级时填的正是分区要看的列、记录换了分区：第二个应用的补齐脚本后到，照样找得到设备写过的值',
+  {
+    skip
+  },
+  async t => {
+    const server = await oldServer(t, {
+      tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, team text, level integer)',
+      serverOnly: `ALTER TABLE public.cards DROP COLUMN team, DROP COLUMN level; ${bucketed('cards', 'Card')} ${overrides}`,
+      entities: { cards: 'Card' }
+    });
+    const amy = await server.device(AMY);
+    await amy.edit(
+      ['cards', 'INSERT', id(1), { title: '一', team: 'west', level: 10 }, at(1)],
+      ['cards', 'INSERT', id(2), { title: '二', team: 'east', level: 20 }, at(2)]
+    );
+    await amy.push();
+    // 部署方自己加上 team，旧行全是默认值，再照它分区。从头到尾没停过触发器
+    await server.db.exec(`
+    ALTER TABLE public.cards ADD team text DEFAULT 'east';
+    ALTER TABLE public.cards DROP COLUMN rx_bucket;
+    ${bucketed('cards', 'Card', TEAMS)}`);
+    await runBatch(server.db, await upgradeScripts({ overrides }), {
+      ...confirmed,
+      'rx.change_log_fill': 'public.cards.team'
+    });
+
+    const columns = [
+      ['title', 'text'],
+      ['team', 'text'],
+      ['level', 'integer']
+    ];
+    const scripts = await upgradeScripts({
+      overrides,
+      completion: completionOf({ cards: { entity: 'Card', columns } })
+    });
+    const [first] = announced(await runBatch(server.db, scripts));
+    assert.equal(first, 'NOTICE: rx: added public.cards.level as integer, 2 of 2 rows filled from the change log');
+    for (const bucket of [EAST, 'team:west']) await pullBucket(amy, 'cards', bucket, 0);
+    await assertSynced(amy, 'cards');
+    assert.equal(announced(await runBatch(server.db, scripts)).at(-1), NOTHING);
+  }
+);
+
+test('有分区的表照数据库的确认过：再跑一遍，没有分区的表不跟着重新下载', { skip }, async t => {
+  const server = await oldServer(t, {
+    tables: `
+      CREATE TABLE cards (id uuid PRIMARY KEY, title text, level integer);
+      CREATE TABLE notes (id uuid PRIMARY KEY, body text);
+    `,
+    serverOnly: `ALTER TABLE public.cards DROP COLUMN level; ${bucketed('cards', 'Card')} ${overrides}`,
+    entities: { cards: 'Card', notes: 'Note' }
+  });
+  const amy = await server.device(AMY);
+  await amy.edit(
+    ['cards', 'INSERT', id(1), { title: '一', level: 10 }, at(1)],
+    ['notes', 'INSERT', id(9), { body: '笔记' }, at(2)]
+  );
+  await amy.push();
+  const scripts = await upgradeScripts({ overrides });
+  await runBatch(server.db, scripts, confirmed);
+  await server.db.exec('ALTER TABLE public.cards ADD level integer');
+  assert.match(await refusal(server.db, scripts), /public\.cards\.level: the table is empty/);
+  await runBatch(server.db, scripts, confirmed);
+
+  const logged = () => server.rows(`SELECT id FROM public.rx_change WHERE entity = 'Note'`);
+  const before = await logged();
+  assert.equal(announced(await runBatch(server.db, scripts)).at(-1), NOTHING);
+  assert.deepEqual(await logged(), before);
+});
+
 test('删掉又用同一个编号建回来、这次没提某一列：那时离线的设备，手里那一列换成空的', { skip }, async t => {
   const server = await oldServer(t, {
     tables: 'CREATE TABLE notes (id uuid PRIMARY KEY, title text, level integer)',
@@ -241,6 +312,39 @@ test('清空过表（不记日志），又用同样的编号灌进新的行：�
   await amy.pull();
   await assertSynced(amy, 'marks');
 });
+
+test(
+  '有分区的表，清空过（不记日志）、又用同样的编号灌进新的行：旧记录的值不填进新记录，也不拿来问',
+  { skip },
+  async t => {
+    const server = await oldServer(t, {
+      tables: 'CREATE TABLE marks (id integer PRIMARY KEY, title text, level integer, size integer)',
+      serverOnly: `ALTER TABLE public.marks DROP COLUMN level, DROP COLUMN size; ${bucketed('marks', 'Mark')} ${overrides}`,
+      entities: { marks: 'Mark' }
+    });
+    const amy = await server.device(AMY);
+    await amy.edit(['marks', 'INSERT', '1', { title: '旧的', level: 10, size: 1 }, at(1)]);
+    await amy.push();
+    await server.db.exec(`
+    TRUNCATE public.marks;
+    INSERT INTO public.marks (id, title) VALUES (1, '新的');
+    ALTER TABLE public.marks ADD size integer`);
+
+    const columns = [
+      ['title', 'text'],
+      ['level', 'integer'],
+      ['size', 'integer']
+    ];
+    const scripts = await upgradeScripts({
+      overrides,
+      completion: completionOf({ marks: { entity: 'Mark', columns } })
+    });
+    const [first] = announced(await runBatch(server.db, scripts));
+    assert.equal(first, 'NOTICE: rx: added public.marks.level as integer, 0 of 1 rows filled from the change log');
+    await pullBucket(amy, 'marks', EAST, 0);
+    await assertSynced(amy, 'marks');
+  }
+);
 
 test(
   '自己加的列给过默认值、后来去掉了，同一张表又有别的列要填：旧行的默认值照样认得出，停下来问',
