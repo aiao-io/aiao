@@ -2,6 +2,7 @@ import { AiaoRx, AiaoRxBranch, type MergeStrategy } from '@aiao/rx';
 import { useFindAll } from '@aiao/rx-angular';
 import type { MergePreview } from '@aiao/rx-plugin-history';
 import type {
+  CommitConflict,
   CommitLogEntry,
   CommitResult,
   CommitValidationReason,
@@ -9,6 +10,7 @@ import type {
   WorkingTreeDiffEntry,
   WorkingTreeRestoreFailureReason,
   WorkingTreeRestoreSessionInfo,
+  WorkingTreeStatus,
   Worktree
 } from '@aiao/rx-plugin-working-tree';
 import { CommitValidationError, WorkingTreeDirtyError } from '@aiao/rx-plugin-working-tree';
@@ -56,6 +58,7 @@ import {
   WorkingTreeCreateBranchDialogComponent,
   type CreateBranchDialogState
 } from './components/create-branch-dialog.component';
+import { WorkingTreeDialogShellComponent } from './components/dialog-shell.component';
 import { WorkingTreeDiffViewerComponent } from './components/diff-viewer.component';
 import { WorkingTreeHistoryCompareComponent, type HistoryCompareState } from './components/history-compare.component';
 import { WorkingTreeHistoryListComponent } from './components/history-list.component';
@@ -69,11 +72,19 @@ import { WorkingTreeWorktreeMenuComponent } from './components/worktree-menu.com
 import type { BranchDiffLoad } from './working-tree.branch-diff';
 import { diffEntryKey } from './working-tree.diff-format';
 import { startDragResize } from './working-tree.drag';
+import { moveFocusOffRemovedRows } from './working-tree.focus-trap';
 import { gdEntryPath } from './working-tree.gd';
 import { keepLastGood } from './working-tree.keep-last-good';
 import { currentBranchOf, WorktreeCreation } from './working-tree.worktrees';
 
 const AUTHOR_ID = 'demo-author';
+
+/** 一份 status 里的三个捕获位：命令拿它做并发比较。 */
+const credentialsOf = (status: WorkingTreeStatus): WorkingTreeCredentials => ({
+  expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+  expectedHeadRevision: status.headRevision,
+  expectedWorkingTreeRevision: status.workingTreeRevision
+});
 
 /** 左栏宽度下限 / 上限：太窄列表读不了，太宽把右栏挤没。 */
 const ASIDE_WIDTH_MIN = 240;
@@ -82,9 +93,14 @@ const ASIDE_WIDTH_MAX = 560;
 /** 下拉面板的最小宽度：跟触发按钮同宽，但窄到读不了时保底一整列的宽度。 */
 const MIN_DROPDOWN_WIDTH = 320;
 
+/** 命令撞上别处的写入时的提示：分支在别的标签页被切走，要说出现在停在哪条分支上；其余是同一条分支上的内容变了。 */
+const conflictText = (conflict: CommitConflict): string =>
+  conflict.kind === 'activation_revision' ?
+    `The branch was switched in another tab. You are now on "${conflict.branchId}". Review it and retry.`
+  : 'Concurrent conflict: the working tree changed. Retry.';
+
 /** `restore()` 的六个被拒成因 → 用户能看懂的提示（`side_branch_target` 随导入远端提交的合并提交而来，US-319；`beyond_shallow_boundary` 随浅导入而来，US-329）。 */
-const RESTORE_REJECTION_TEXT: Record<WorkingTreeRestoreFailureReason, string> = {
-  conflict: 'Concurrent conflict: the working tree changed. Retry.',
+const RESTORE_REJECTION_TEXT: Record<Exclude<WorkingTreeRestoreFailureReason, 'conflict'>, string> = {
   dirty_working_tree: 'The working tree has uncommitted changes. Commit or discard them before restoring.',
   incompatible_schema: 'This commit contains entities the current client cannot read.',
   unreachable_target: 'This commit is not reachable from the current branch.',
@@ -135,6 +151,7 @@ const COMMIT_REJECTION_TEXT: Record<CommitValidationReason, string> = {
     WorkingTreeCommitDetailComponent,
     WorkingTreeContextMenuComponent,
     WorkingTreeCreateBranchDialogComponent,
+    WorkingTreeDialogShellComponent,
     WorkingTreeDiffViewerComponent,
     WorkingTreeHistoryCompareComponent,
     WorkingTreeHistoryListComponent,
@@ -201,9 +218,11 @@ export default class WorkingTreePage implements OnInit {
   readonly $switchDialog = signal<SwitchBranchDialogState | null>(null);
   readonly $switching = signal(false);
   /** 应用内确认框请求（替代原生 confirm）。 */
-  readonly $confirm = signal<{ kind: 'discard'; message: string } | { kind: 'delete-branch'; branchId: string } | null>(
-    null
-  );
+  readonly $confirm = signal<
+    | { kind: 'discard'; message: string; credentials: WorkingTreeCredentials }
+    | { kind: 'delete-branch'; branchId: string }
+    | null
+  >(null);
   readonly $mergeError = signal<string | null>(null);
   readonly $toast = signal<{ type: 'success' | 'error'; message: string } | null>(null);
   readonly $notice = signal<string | null>(null);
@@ -236,7 +255,12 @@ export default class WorkingTreePage implements OnInit {
         readonly entity: string;
         readonly entityId: string;
       }
-    | { readonly kind: 'commit'; readonly entry: CommitLogEntry }
+    | {
+        readonly kind: 'commit';
+        readonly entry: CommitLogEntry;
+        /** 打开菜单那一刻读的捕获位：菜单开着时别处动过，恢复会被拒 */
+        readonly credentials: Promise<WorkingTreeCredentials | null>;
+      }
     | { readonly kind: 'branch'; readonly branchId: string }
     | { readonly kind: 'worktree'; readonly worktreeId: string }
     | null
@@ -603,7 +627,7 @@ export default class WorkingTreePage implements OnInit {
       { id: 'sep-2', label: '', separator: true },
       { id: 'copy-commit', label: 'Copy Commit ID' }
     );
-    this.$contextMenuTarget.set({ kind: 'commit', entry: request.target });
+    this.$contextMenuTarget.set({ kind: 'commit', entry: request.target, credentials: this.freshCredentials() });
     this.$contextMenu.set({ x: request.event.clientX, y: request.event.clientY, items });
   }
 
@@ -614,7 +638,7 @@ export default class WorkingTreePage implements OnInit {
     this.$contextMenuTarget.set(null);
     if (target === null) return;
     if (item.id === 'discard') {
-      this.requestDiscard();
+      void this.requestDiscard();
       return;
     }
     if (item.id === 'copy-path') {
@@ -650,7 +674,7 @@ export default class WorkingTreePage implements OnInit {
     }
     if (target.kind !== 'commit') return;
     const entry = target.entry;
-    if (item.id === 'restore') void this.restoreEntry(entry);
+    if (item.id === 'restore') void this.restoreEntry(entry, target.credentials);
     else if (item.id === 'create-branch') void this.openCreateBranch(entry, 'commit');
   }
 
@@ -762,12 +786,7 @@ export default class WorkingTreePage implements OnInit {
    */
   async freshCredentials(): Promise<WorkingTreeCredentials | null> {
     const status = await this.tree.status().catch(() => null);
-    if (status === null) return null;
-    return {
-      expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
-      expectedHeadRevision: status.headRevision,
-      expectedWorkingTreeRevision: status.workingTreeRevision
-    };
+    return status === null ? null : credentialsOf(status);
   }
 
   async runCommit(): Promise<void> {
@@ -801,7 +820,7 @@ export default class WorkingTreePage implements OnInit {
         result = null;
       }
       if (result !== null && !result.ok) {
-        this.showToast('error', 'Concurrent conflict: the working tree changed. Retry.');
+        this.showToast('error', conflictText(result.conflict));
       }
       if (result?.ok) {
         this.$commitSummary.set('');
@@ -815,20 +834,24 @@ export default class WorkingTreePage implements OnInit {
   }
 
   /**
-   * 丢弃整棵工作树的未提交改动
+   * 打开应用内确认框（替代原生 confirm：移动端样式割裂、iOS 文案截断）。
    *
    * @remarks
-   * 先确认再读凭证：`discard()` 不可撤销且粒度是整棵树，而它唯一的入口是某一行上的右键菜单——
-   * 「我只右键了这一行」与「丢的是全部」之间的落差，只有这一步能拦住。条数来自
-   * {@link $changesCount}（与 diff 条目同源），读不到时说「所有未提交改动」而不是编一个数字。
+   * `discard()` 不可撤销且粒度是整棵树，而它唯一的入口是某一行上的右键菜单——「我只右键了这一行」与
+   * 「丢的是全部」之间的落差，只有这一步能拦住。凭证、条数与分支名取自打开这一刻的同一份 status：
+   * 确认框开着时别处写入或切走分支，点确认会被拒，丢不到用户没看过的改动。
    */
-  /** 打开应用内确认框（替代原生 confirm：移动端样式割裂、iOS 文案截断）。 */
-  requestDiscard(): void {
-    const count = this.$changesCount();
-    const scope = count === null ? 'all uncommitted changes' : `all ${count} uncommitted changes`;
+  async requestDiscard(): Promise<void> {
+    const fresh = await this.tree.status().catch(() => null);
+    if (fresh === null) {
+      this.$notice.set('Cannot read the working tree — refresh status before discarding.');
+      return;
+    }
+    this.$notice.set(null);
     this.$confirm.set({
       kind: 'discard',
-      message: `Discard ${scope} in the working tree? This covers the whole tree, not just the selected row, and cannot be undone.`
+      credentials: credentialsOf(fresh),
+      message: `Discard all ${fresh.entryCount} uncommitted changes in the working tree of "${fresh.branchId}"? This covers the whole tree, not just the selected row, and cannot be undone.`
     });
   }
 
@@ -838,11 +861,11 @@ export default class WorkingTreePage implements OnInit {
    * 恢复完的工作树是**脏的**，下一步是 commit() 或 discard()——与手写变更走同一条路，
    * 因此这里刷新 status 与 diff、不刷历史：历史在 commit 之后才会多一行。
    */
-  async restoreEntry(entry: CommitLogEntry): Promise<void> {
+  async restoreEntry(entry: CommitLogEntry, captured: Promise<WorkingTreeCredentials | null>): Promise<void> {
     if (this.$worktreeCommandBusy()) return;
     this.pendingWrites.update(count => count + 1);
     try {
-      const credentials = await this.freshCredentials();
+      const credentials = await captured;
       if (credentials === null) {
         this.$notice.set('Cannot read the working tree — refresh status before restoring.');
         return;
@@ -852,7 +875,10 @@ export default class WorkingTreePage implements OnInit {
       // 「拒绝」与「两份都留着」，没有入参可承载）——不带 authorId / operationId。
       const result = await this.tree.restore({ commitId: entry.commitId }, credentials).catch(() => null);
       if (result !== null && !result.ok) {
-        this.showToast('error', RESTORE_REJECTION_TEXT[result.reason] ?? `Restore rejected: ${result.reason}`);
+        this.showToast(
+          'error',
+          result.reason === 'conflict' ? conflictText(result.conflict) : RESTORE_REJECTION_TEXT[result.reason]
+        );
       }
       await this.refreshStatus();
     } finally {
@@ -1037,7 +1063,7 @@ export default class WorkingTreePage implements OnInit {
       this.$confirm.set(null);
       if (!request) return;
       if (request.kind === 'discard') {
-        await this.#performDiscard();
+        await this.#performDiscard(request.credentials);
       } else {
         await this.#performRemoveBranch(request.branchId);
       }
@@ -1198,15 +1224,11 @@ export default class WorkingTreePage implements OnInit {
     );
   }
 
-  async #performDiscard(): Promise<void> {
-    const credentials = await this.freshCredentials();
-    if (credentials === null) {
-      this.$notice.set('Cannot read the working tree — refresh status before discarding.');
-      return;
-    }
-    this.$notice.set(null);
-    await this.tree.discard(credentials).catch(() => undefined);
+  async #performDiscard(credentials: WorkingTreeCredentials): Promise<void> {
+    const result = await this.tree.discard(credentials).catch(() => null);
+    if (result !== null && !result.ok) this.showToast('error', conflictText(result.conflict));
     await this.refreshStatus();
+    if (result?.ok) moveFocusOffRemovedRows('[data-testid="wt-diff-list"]', '[data-testid="wt-tab-changes"]');
   }
 
   async #performRemoveBranch(branchId: string): Promise<void> {

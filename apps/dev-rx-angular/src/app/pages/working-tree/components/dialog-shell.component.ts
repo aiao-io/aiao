@@ -43,12 +43,13 @@ import { isImeComposing } from '../working-tree.ime';
       <div
         class="relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-md border border-[var(--gd-border)] p-5 shadow-2xl outline-none"
         #panel
+        [attr.aria-describedby]="describedBy()"
         [attr.aria-labelledby]="labelledBy()"
         [attr.data-testid]="testId()"
+        [attr.role]="dialogRole()"
         [style.background]="'var(--gd-panel)'"
         (keydown)="onPanelKeydown($event)"
         aria-modal="true"
-        role="dialog"
         tabindex="-1"
       >
         <ng-content />
@@ -65,6 +66,10 @@ export class WorkingTreeDialogShellComponent {
   readonly testId = input.required<string>();
   /** 标题元素的 id：对话框的可读名 */
   readonly labelledBy = input.required<string>();
+  /** 说明元素的 id：读屏在可读名之后念它；破坏性确认要给 */
+  readonly describedBy = input<string | null>(null);
+  /** 对话框语义；破坏性确认使用 alertdialog。不叫 `role`：那样写在标签上的静态属性会连宿主元素一起带上角色 */
+  readonly dialogRole = input<'dialog' | 'alertdialog'>('dialog');
 
   readonly closeRequested = output<void>();
 
