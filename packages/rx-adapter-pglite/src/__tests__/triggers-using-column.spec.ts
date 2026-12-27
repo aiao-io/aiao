@@ -1,13 +1,14 @@
 /**
  * @fileoverview 删列之前查谁用着它（US-045）：应用自己的触发器提到这张表、这一列的都要让开，在真实 PostgreSQL 上读。
  */
-import { Entity, EntityBase, getEntityMetadata, PropertyType, WorktreeTableSet } from '@aiao/rx';
+import { AiaoRx, Entity, EntityBase, getEntityMetadata, PropertyType, SyncType, WorktreeTableSet } from '@aiao/rx';
 import { PGlite } from '@electric-sql/pglite';
-import { live } from '@electric-sql/pglite/live';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { buildFtsTriggersSql } from '../fts/build-fts-triggers.js';
 import { generateNotifyFunctionSQL, generateNotifyTriggerSQL } from '../table/notify_function_sql.js';
 import { triggersUsingColumn } from '../table/triggers-using-column.js';
+import { generateDbName } from './test-utils.js';
 
 @Entity({
   name: 'Note',
@@ -126,16 +127,75 @@ it('系统表上的通知触发器是平台自己的：函数里有和列同名�
   await db.close();
 });
 
-it('`liveQuery()` 在查过的表上留下的触发器是平台自己的：没用到任何一列，不挡着删列', async () => {
-  const db = await PGlite.create({ extensions: { live } });
-  await db.exec('CREATE SCHEMA app; CREATE TABLE app.note (id text, title text, legacy text)');
-  const { unsubscribe } = await db.live.query('SELECT title FROM app.note');
-  await unsubscribe();
-  const { rows } = await db.query<{ tgname: string }>('SELECT tgname FROM pg_trigger');
-  expect(rows).toEqual([{ tgname: expect.stringMatching(/^_notify_trigger_\d+_\d+$/) }]);
+describe('`liveQuery()` 在查过的表上留下的触发器', () => {
+  let rx: AiaoRx;
+  let adapter: AiaoRxAdapterPGlite;
+  beforeEach(async () => {
+    rx = new AiaoRx({
+      dbName: generateDbName(),
+      entities: [Note],
+      sync: { local: { adapter: 'pglite' }, type: SyncType.None }
+    });
+    rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
+    adapter = (await rx.connect('pglite')) as AiaoRxAdapterPGlite;
+    await (await adapter.liveQuery('SELECT "title" FROM "app"."note"')).unsubscribe();
+  });
+  afterEach(() => rx.disconnectAll());
 
-  const found = await triggersUsingColumn(db, getEntityMetadata(Note), 'legacy', WorktreeTableSet.MAIN);
+  /** 退订之后还留在表上的那一个：它的名字，与建它、建它的函数的语句 */
+  const left = async () => {
+    const { rows } = await adapter.internalQuery<{ name: string; trigger: string; function: string }>(`
+      SELECT tgname::text AS name, pg_get_triggerdef(oid) AS trigger, pg_get_functiondef(tgfoid) AS function
+      FROM pg_trigger WHERE tgrelid = 'app.note'::regclass AND tgname LIKE '\\_notify\\_trigger\\_%'`);
+    expect(rows).toEqual([expect.objectContaining({ name: expect.stringMatching(/^_notify_trigger_\d+_\d+$/) })]);
+    return rows[0];
+  };
+  const read = async () =>
+    triggersUsingColumn(
+      { query: (sql, bindings) => adapter.internalQuery(sql, bindings) },
+      getEntityMetadata(Note),
+      'title',
+      WorktreeTableSet.MAIN
+    );
 
-  expect(found).toEqual({ platform: [], appObjects: [] });
-  await db.close();
+  it('是平台自己的，不挡着删列；留着它删了列，照样写得进去', async () => {
+    const { name } = await left();
+    const { platform, appObjects } = await read();
+    expect(appObjects).toEqual([]);
+    expect(platform).not.toContain(name);
+
+    for (const changed of platform) await adapter.internalQuery(`DROP TRIGGER "${changed}" ON "app"."note"`);
+    await adapter.internalQuery('ALTER TABLE "app"."note" DROP COLUMN "title"');
+    await adapter.internalQuery(
+      `INSERT INTO "app"."note" ("id", "createdAt", "updatedAt") VALUES (gen_random_uuid(), now(), now())`
+    );
+    await left();
+  });
+
+  it('表重新建过，名字里还是原来的编号（恢复备份之后就是这样）：照样认得', async () => {
+    const { trigger } = await left();
+    await adapter.internalQuery('DROP TABLE "app"."note"');
+    await adapter.internalQuery('CREATE TABLE "app"."note" ("id" uuid, "title" text)');
+    await adapter.internalQuery(trigger);
+
+    expect(await read()).toEqual({ platform: [], appObjects: [] });
+  });
+
+  it.each([
+    ['多做了一件事', (body: string) => body.replace('RETURN NULL;', 'NEW."title" := 1; RETURN NULL;')],
+    ['发到别的频道', (body: string) => body.replace(/table_change__\d+__\d+/, 'app_channel')]
+  ])('名字像它，函数%s：是应用自己的，要让开', async (_what, change) => {
+    const created = await left();
+    const changed = change(created.function);
+    expect(changed).not.toBe(created.function);
+    await adapter.internalQuery(changed);
+
+    expect((await read()).appObjects).toEqual([`trigger ${created.name} on app.note`]);
+  });
+
+  it('函数一样，名字不像它：是应用自己的，要让开', async () => {
+    await adapter.internalQuery(`ALTER TRIGGER "${(await left()).name}" ON "app"."note" RENAME TO "note_ping"`);
+
+    expect((await read()).appObjects).toEqual(['trigger note_ping on app.note']);
+  });
 });

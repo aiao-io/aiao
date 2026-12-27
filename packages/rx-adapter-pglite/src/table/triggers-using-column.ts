@@ -13,15 +13,15 @@ import { changeLogInsertSql } from './stale-change-triggers.js';
  * `isGenerated` 是平台按字段生成的：变更触发器，与搜索插件的。
  *
  * `notifies` 是只发通知、不看哪一列的：系统表上的（见 `generateNotifyFunctionSQL`），与 `liveQuery()` 留下的。后一种由扩展
- * 在查到的每张表上建一个，不会删，名字里是 schema 与表的标识，每台设备都不一样，应用没法在迁移里先删掉它。
+ * 在查到的每张表上建一个，不会删，名字里是 schema 与表的编号，每台设备都不一样，应用没法在迁移里先删掉它。名字与整段函数都要
+ * 对上：应用自己的函数里也可能有同样的一句通知。编号不核对是不是这张表的：恢复备份之后表的编号会变，名字还是原来的。
  */
 const TRIGGERS_SQL = `
   SELECT g.tgname::text AS "name", format('%I.%I', n.nspname, c.relname) AS "table",
     n.nspname = $1::text::name AND c.relname = $2::text::name AS "onTable",
     strpos(p.prosrc, $3::text) > 0 OR strpos(p.prosrc, $4::text) > 0 AS "isGenerated",
     p.proname = 'notify_change' AND strpos(p.prosrc, 'pg_notify(notification_channel') > 0
-      OR g.tgname = format('_notify_trigger_%s_%s', n.oid, c.oid)::name AND strpos(p.prosrc, 'pg_notify(''table_change__') > 0
-      AS "notifies",
+      OR g.tgname ~ '^_notify_trigger_[0-9]+_[0-9]+$' AND p.prosrc ~ $5::text AS "notifies",
     concat_ws(' ', pg_get_triggerdef(g.oid), p.prosrc) AS "text"
   FROM pg_catalog.pg_trigger AS g
   JOIN pg_catalog.pg_class AS c ON c.oid = g.tgrelid
@@ -30,6 +30,12 @@ const TRIGGERS_SQL = `
   WHERE NOT g.tgisinternal
   ORDER BY g.tgname
 `;
+
+/** `liveQuery()` 建的函数，从头到尾只有这些；它的写法由 PGlite 的 live 扩展定。 */
+const LIVE_QUERY_FUNCTION =
+  '^[[:space:]]*BEGIN[[:space:]]+' +
+  "PERFORM pg_notify[(]'table_change__[0-9]+__[0-9]+', ''[)];[[:space:]]+" +
+  'RETURN NULL;[[:space:]]+END;[[:space:]]*$';
 
 interface TriggerRow {
   readonly name: string;
@@ -73,7 +79,8 @@ export const triggersUsingColumn = async (
     getSchemaName(metadata, tableSet),
     tableName,
     changeLogInsertSql(),
-    FTS_ASSIGNMENT_SQL
+    FTS_ASSIGNMENT_SQL,
+    LIVE_QUERY_FUNCTION
   ]);
   // 截短过的，函数里写的还是全名
   const quoted = isMaybeTruncated(columnName) ? quoteIdentifier(columnName).slice(0, -1) : quoteIdentifier(columnName);
