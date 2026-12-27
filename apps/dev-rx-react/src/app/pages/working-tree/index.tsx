@@ -42,6 +42,7 @@ import { WorkingTreeWorktreeMenu } from './components/WorktreeMenu';
 import type { BranchDiffLoad } from './utils/branch-diff';
 import { diffEntryKey } from './utils/diff-format';
 import { startDragResize } from './utils/drag';
+import { moveFocusOffRemovedRows } from './utils/focus-trap';
 import { gdEntryPath } from './utils/gd';
 import { useKeepLastGood } from './utils/keep-last-good';
 import { currentBranchOf, WorktreeCreation } from './utils/worktrees';
@@ -826,6 +827,7 @@ export default function WorkingTreePage(): React.JSX.Element {
       const result = await tree.discard(credentials).catch(() => null);
       if (result !== null && !result.ok) showToast('error', conflictText(result.conflict));
       await refreshStatus();
+      if (result?.ok) moveFocusOffRemovedRows('[data-testid="wt-diff-list"]', '[data-testid="wt-tab-changes"]');
     } finally {
       pendingWrites.current--;
       setPendingWriteCount(pendingWrites.current);

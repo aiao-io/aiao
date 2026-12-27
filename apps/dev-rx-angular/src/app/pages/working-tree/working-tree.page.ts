@@ -72,6 +72,7 @@ import { WorkingTreeWorktreeMenuComponent } from './components/worktree-menu.com
 import type { BranchDiffLoad } from './working-tree.branch-diff';
 import { diffEntryKey } from './working-tree.diff-format';
 import { startDragResize } from './working-tree.drag';
+import { moveFocusOffRemovedRows } from './working-tree.focus-trap';
 import { gdEntryPath } from './working-tree.gd';
 import { keepLastGood } from './working-tree.keep-last-good';
 import { currentBranchOf, WorktreeCreation } from './working-tree.worktrees';
@@ -1227,6 +1228,7 @@ export default class WorkingTreePage implements OnInit {
     const result = await this.tree.discard(credentials).catch(() => null);
     if (result !== null && !result.ok) this.showToast('error', conflictText(result.conflict));
     await this.refreshStatus();
+    if (result?.ok) moveFocusOffRemovedRows('[data-testid="wt-diff-list"]', '[data-testid="wt-tab-changes"]');
   }
 
   async #performRemoveBranch(branchId: string): Promise<void> {

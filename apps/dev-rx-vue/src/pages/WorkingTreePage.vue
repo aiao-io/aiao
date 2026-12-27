@@ -40,6 +40,7 @@ import type {
 } from './working-tree/utils/context-menu';
 import type { BranchDiffLoad } from './working-tree/utils/branch-diff';
 import { diffEntryKey } from './working-tree/utils/diff-format';
+import { moveFocusOffRemovedRows } from './working-tree/utils/focus-trap';
 import { startDragResize } from './working-tree/utils/drag';
 import { gdEntryPath } from './working-tree/utils/gd';
 import { currentBranchOf, WorktreeCreation } from './working-tree/utils/worktrees';
@@ -714,6 +715,7 @@ async function runDiscard(credentials: WorkingTreeCredentials): Promise<void> {
     const result = await tree.discard(credentials).catch(() => null);
     if (result !== null && !result.ok) showToast('error', conflictText(result.conflict));
     await refreshStatus();
+    if (result?.ok) moveFocusOffRemovedRows('[data-testid="wt-diff-list"]', '[data-testid="wt-tab-changes"]');
   } finally {
     pendingWrites.value--;
   }

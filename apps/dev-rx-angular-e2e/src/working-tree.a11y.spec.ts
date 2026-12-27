@@ -707,6 +707,8 @@ test.describe('Working Tree Page A11y', () => {
     await expect(live).toContainText('干净', { timeout: 30000 });
     await expect(live).not.toContainText('恢复中');
     await expect(banner).toHaveCount(0);
+    // 原行没了，焦点落到「变更」标签页上，不掉到 body
+    await expectFocusVisible(page.getByTestId('wt-tab-changes'));
   });
 
   test('确认框或恢复菜单开着时这条分支又有新写入：确认被拒，新改动不丢', async ({ page }) => {
