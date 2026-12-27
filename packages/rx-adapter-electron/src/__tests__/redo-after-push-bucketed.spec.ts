@@ -1,8 +1,7 @@
 /**
- * @fileoverview 按区同步的表，另一个标签页正在推送时在这边重做新建：那一行只留在本机，怎样补上。
+ * @fileoverview 按区同步的表，另一个标签页正在推送时在这边重做新建：那一行仍算待推，下一次推得上去。
  *
- * 一般的表删掉它重新建就行。按区同步的表不能删：远端没有这一行，认不出这条删除属于哪个区，整张表从此推不上去。
- * 补救办法与 collaboration/sync.md 写的一致。
+ * 按区同步的表里，只留在本机的行删不掉：远端认不出这条删除属于哪个区，整张表从此推不上去。所以这样的行一条都不能留下。
  */
 import { AiaoRx, cloneEntityClasses, Entity, EntityBase, type EntityType, PropertyType, SyncType } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
@@ -75,14 +74,13 @@ const openTab = async (server: ReferenceServer, { adapter, create }: LocalDataba
 };
 
 describe.each(Object.entries(NOTIFYING_DATABASES))(
-  '按区同步的表，新建重做回来只留在本机（本地 %s）',
+  '按区同步的表，推送途中重做新建（本地 %s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
     const server = new ReferenceServer(TABLES);
     let mine: Awaited<ReturnType<typeof openTab>>;
     let tab: typeof mine;
     let other: string;
-    let stranded: string;
 
     const titles = async (): Promise<unknown[]> => (await server.rows('AreaTag')).map(({ title }) => title).sort();
 
@@ -100,8 +98,8 @@ describe.each(Object.entries(NOTIFYING_DATABASES))(
       other = await mine.add('O');
       await mine.push();
       tab = await openTab(server, local, dbName);
-      stranded = await tab.add('N');
-      const history = tab.historyOf(stranded);
+      const added = await tab.add('N');
+      const history = tab.historyOf(added);
       await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(1), 5000);
       await history.undo();
       await mine.rename(other, 'O2');
@@ -122,25 +120,8 @@ describe.each(Object.entries(NOTIFYING_DATABASES))(
       await stopLocalDatabases();
     }, PGLITE_TEST_TIMEOUT);
 
-    it('删掉它重新建：整张表都推不上去', async () => {
-      await tab.remove(stranded);
-      await tab.add('N');
-      const { failures } = await tab.push();
-      expect(failures).toEqual([expect.stringContaining('has no bucket')]);
-      expect(await titles()).toEqual(['O2']);
-    });
-
-    it('不删，另建一行：推得上去', async () => {
-      await tab.add('N2');
+    it('下一次推送把它带上，这张表后面的改动照常推得上去', async () => {
       expect(await tab.push()).toEqual({ failures: [], refused: [] });
-      expect(await titles()).toEqual(['N2', 'O2']);
-      await expectTableStillPushes();
-    });
-
-    it('唯一字段占着：先给原来那一行换个值，再另建一行，推得上去；换值的那次被拒', async () => {
-      await tab.rename(stranded, 'N（作废）');
-      await tab.add('N');
-      expect(await tab.push()).toEqual({ failures: [], refused: [`${stranded} gone`] });
       expect(await titles()).toEqual(['N', 'O2']);
       await expectTableStillPushes();
     });

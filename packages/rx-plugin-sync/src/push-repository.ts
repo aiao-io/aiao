@@ -476,7 +476,7 @@ function cascadeFailures(results: readonly PushRepositoryResult[]): SyncFailure[
  * 先把全部仓库的待推变更查齐，再一起排次序（{@link arrangePushSteps}）：一行能不能删，要看别的表里有没有行刚从它下面离开。
  * 每一步扫一遍仓库，INSERT 父先、DELETE 子先（{@link topologicalSortForAction}），一个顺序不可能同时满足。
  *
- * 各仓先后查询，途中用户还在改：都只看到开始那一刻的样子（{@link loadUnits}），不会看到「删文件夹」却没看到它之前的「移走文件」。
+ * 全部仓库的变更在同一条查询里读出（{@link loadUnits}），不会看到「删文件夹」却没看到它之前的「移走文件」。
  *
  * 每个仓库只查一次、只压缩一次；落库（写 `remoteId` + 推进水位线）在全部推完、或推到一半停下之后统一做
  * （{@link commitPushPlans}）。中途推进水位线会把后面几步的变更整批吞掉。
@@ -541,6 +541,7 @@ interface CascadeNode {
   readonly repo: RepositoryIdentifier;
   /** 没有推送资格的原因；轮到它时按跳过定案 */
   ineligible?: string;
+  load?: RepositoryLoad;
   source?: RepositoryPushSource;
   plan?: RepositoryPushPlan;
   result?: PushRepositoryResult;
@@ -621,11 +622,12 @@ function settleCycleFailure(run: CascadeRun, unit: CascadeUnit): void {
  * 查齐全部仓库的待推变更
  *
  * @remarks
- * 只查到同一个变更号为止，挡得住途中的新写入，挡不住重做：重做沿用原来的编号，落在这个变更号之内。
- * 所以读第一张表之前，要推的每张表都先认领到这个变更号，读的这段时间里撤销与重做一律不放行。等各表读到时再各自认领就晚了：
- * 移走文件、删掉文件夹，撤销，推送读完了文件，这时重做；接着读到「删文件夹」，却没有「移走文件」，远端把文件一起删掉。
+ * 重做沿用变更原来的编号，一步操作可以跨几张表（移走文件、删掉文件夹）。逐表查的话，查到一半重做，会读到「删文件夹」
+ * 却没有「移走文件」，远端按外键把文件一起删掉。所以各仓库先备好自己的水位线与分支，再用一条查询读出全部变更，
+ * 别的标签页也插不进来。读完之后、落库之前又被重做复活的变更，见 {@link advanceWatermark}。
  *
- * 读完就放开，各表只留自己那一批的认领（{@link loadUnpushedChanges}）。没有推送资格的表不认领，推送不该拦住它们的撤销。
+ * 本实例里的撤销与重做另外拦住：读之前要推的每张表都认领到同一个变更号，读完放开，各表只留自己那一批的认领。
+ * 没有推送资格的表不认领，推送不该拦住它们的撤销。
  */
 async function loadUnits(run: CascadeRun): Promise<void> {
   const nodes = [...run.nodes.values()];
@@ -641,23 +643,46 @@ async function loadUnits(run: CascadeRun): Promise<void> {
     const upTo = await latestLocalChangeId(run.sm);
     const pushable = nodes.filter(node => !node.result && node.ineligible === undefined);
     for (const { repo } of pushable) reading.claim(repositoryKey(repo), upTo);
-    for (const unit of run.unitsFor('DELETE')) await loadUnit(run, unit, upTo);
+    const units = run.unitsFor('DELETE');
+    for (const unit of units) await prepareUnit(run, unit);
+    const loads = nodes.flatMap(node => (node.load && !node.result ? [node.load] : []));
+    const changes = queryUnpushedOfAll(loads, upTo);
+    for (const unit of units) await loadUnit(run, unit, changes);
   } finally {
     reading.release();
   }
 }
 
-/** 查出这一组仓库的待推变更；没有推送资格的按跳过定案 */
-async function loadUnit(run: CascadeRun, unit: CascadeUnit, upTo: number): Promise<void> {
+/** 备好这一组仓库的水位线与分支；没有推送资格的按跳过定案 */
+async function prepareUnit(run: CascadeRun, unit: CascadeUnit): Promise<void> {
   for (const node of openNodes(run, unit, 'DELETE')) {
     await settleOnError(run, node, async () => {
       if (node.ineligible !== undefined) {
         node.result = { ...emptyPushProgress(), repository: node.repo, success: true, skipped: node.ineligible };
         return;
       }
-      const loaded = await loadUnpushedChanges(run.sm, node.repo.namespace, node.repo.entity, run.inFlight, upTo);
-      if ('emptyResult' in loaded) node.result = { ...loaded.emptyResult, success: true };
-      else node.source = loaded;
+      node.load = await prepareLoad(run.sm, node.repo.namespace, node.repo.entity);
+    });
+  }
+  settleCycleFailure(run, unit);
+}
+
+/** 从那一次查询里取出这一组仓库各自的变更，认领下来 */
+async function loadUnit(
+  run: CascadeRun,
+  unit: CascadeUnit,
+  changes: Promise<ReadonlyMap<string, AiaoRxChange[]>>
+): Promise<void> {
+  for (const node of openNodes(run, unit, 'DELETE')) {
+    await settleOnError(run, node, async () => {
+      const key = repositoryKey(node.repo);
+      const localChanges = (await changes).get(key);
+      if (!localChanges) {
+        node.result = { ...emptyPushProgress(), repository: node.repo, success: true };
+        return;
+      }
+      run.inFlight.claim(key, maxChangeIdOf(localChanges));
+      node.source = await pushSourceOf(node.load!, localChanges);
     });
   }
   settleCycleFailure(run, unit);
@@ -1197,6 +1222,8 @@ interface RepositoryPushSource extends PushTable {
   readonly branchId: string;
   /** 当前分支及其祖先，自身在前 */
   readonly branchIds: readonly string[];
+  /** 读变更时各分支推到哪了 */
+  readonly pushedUpTo: PushedUpTo;
   /** 规划时的 {@link SyncManager.branchSwitchGeneration}；提交时据此识别远端往返期间的分支切换。 */
   readonly branchGeneration: number;
 }
@@ -1262,21 +1289,11 @@ async function currentRowsOf(
   return rows;
 }
 
-/**
- * 阶段一：查出并认领一个仓库的待推变更，**一条都不推**。
- *
- * @param upTo - 只查到这个变更号为止；几个仓库一起推时各仓用同一个
- * @returns 本就没有未推变更时为 `{ emptyResult }`
- *
- * @internal
- */
-async function loadUnpushedChanges(
-  sm: SyncManager,
-  namespace: string,
-  entity: string,
-  inFlight: PushInFlightSession,
-  upTo?: number
-): Promise<RepositoryPushSource | { emptyResult: PushRepositoryResult }> {
+/** 读变更之前备好的一个仓库：它的同步记录、分支与各分支推到哪了 */
+type RepositoryLoad = Omit<RepositoryPushSource, 'localChanges' | 'currentRows'>;
+
+/** 见 {@link RepositoryLoad} */
+async function prepareLoad(sm: SyncManager, namespace: string, entity: string): Promise<RepositoryLoad> {
   const rx = sm.rx;
   // 先于本地适配器与变更读取：两者之间若重新连过，发送时编号对不上，宁可多拒一轮也不错配
   const { clientId } = rx.context;
@@ -1333,28 +1350,8 @@ async function loadUnpushedChanges(
     pushedUpTo.set(ancestorBranchId, ancestorSyncResults[0]?.lastPushedChangeId ?? 0);
   }
 
-  const changeRepo = localAdapter.getRepository(AiaoRxChange);
-  const selected = await queryUnpushedChanges(changeRepo, pushedUpTo, namespace, [entity], upTo);
-  if (selected.length === 0) {
-    return { emptyResult: { ...emptyPushProgress(), repository: { namespace, entity } } };
-  }
-
-  // 先认领、再按同一口径复查，往远端发的只是复查的结果。认领之前选出、随后被撤销的变更由这次复查剔除：
-  // 本地适配器的查询与事务走同一条串行通道，认领之前已经过了认领复核的 undo 写事务排在复查前面，
-  // 复查读得到它的撤销标记；认领之后才开始的 undo 在写事务里看得到认领，自己中止
-  //（`rx-plugin-history` 的 `undo-redo-apply.ts`）。认领晚于复查，这一拍就重新暴露给 undo。
-  const claimedChangeId = maxChangeIdOf(selected);
-  inFlight.claim(`${namespace}:${entity}`, claimedChangeId);
-  const localChanges = await queryUnpushedChanges(changeRepo, pushedUpTo, namespace, [entity], claimedChangeId);
-
-  if (localChanges.length === 0) {
-    return { emptyResult: { ...emptyPushProgress(), repository: { namespace, entity } } };
-  }
-
   return {
     metadata,
-    localChanges,
-    currentRows: await currentRowsOf(localAdapter, EntityType, rowsToRead(metadata, localChanges)),
     clientId,
     repository: { namespace, entity },
     entityType: EntityType,
@@ -1362,8 +1359,47 @@ async function loadUnpushedChanges(
     localAdapter,
     branchId: branch.id,
     branchIds,
+    pushedUpTo,
     branchGeneration
   };
+}
+
+/** 读出变更之后补上排次序要看的本机行 */
+async function pushSourceOf(load: RepositoryLoad, localChanges: AiaoRxChange[]): Promise<RepositoryPushSource> {
+  const { localAdapter, entityType, metadata } = load;
+  const currentRows = await currentRowsOf(localAdapter, entityType, rowsToRead(metadata, localChanges));
+  return { ...load, localChanges, currentRows };
+}
+
+/**
+ * 阶段一（只推一个仓库时）：查出并认领它的待推变更，**一条都不推**。
+ *
+ * @returns 本就没有未推变更时为 `{ emptyResult }`
+ *
+ * @internal
+ */
+async function loadUnpushedChanges(
+  sm: SyncManager,
+  namespace: string,
+  entity: string,
+  inFlight: PushInFlightSession
+): Promise<RepositoryPushSource | { emptyResult: PushRepositoryResult }> {
+  const load = await prepareLoad(sm, namespace, entity);
+  const emptyResult = { ...emptyPushProgress(), repository: load.repository };
+  const changeRepo = load.localAdapter.getRepository(AiaoRxChange);
+  const selected = await queryUnpushedChanges(changeRepo, load.pushedUpTo, namespace, [entity]);
+  if (selected.length === 0) return { emptyResult };
+
+  // 先认领、再按同一口径复查，往远端发的只是复查的结果。认领之前选出、随后被撤销的变更由这次复查剔除：
+  // 本地适配器的查询与事务走同一条串行通道，认领之前已经过了认领复核的 undo 写事务排在复查前面，
+  // 复查读得到它的撤销标记；认领之后才开始的 undo 在写事务里看得到认领，自己中止
+  //（`rx-plugin-history` 的 `undo-redo-apply.ts`）。认领晚于复查，这一拍就重新暴露给 undo。
+  const claimedChangeId = maxChangeIdOf(selected);
+  inFlight.claim(`${namespace}:${entity}`, claimedChangeId);
+  const localChanges = await queryUnpushedChanges(changeRepo, load.pushedUpTo, namespace, [entity], claimedChangeId);
+  if (localChanges.length === 0) return { emptyResult };
+
+  return pushSourceOf(load, localChanges);
 }
 
 /**
@@ -1378,7 +1414,7 @@ async function planRepositoryPush(
   source: RepositoryPushSource,
   steps: readonly PushStep<RepositoryPushSource>[]
 ): Promise<RepositoryPushPlan | { emptyResult: PushRepositoryResult }> {
-  const { repository, localChanges, localAdapter, repoSync } = source;
+  const { repository, localChanges, localAdapter } = source;
   const entries = steps.flatMap(step => step.entries.get(source) ?? []);
   const originalCount = localChanges.length;
   const effectiveCount = entries.length;
@@ -1393,8 +1429,7 @@ async function planRepositoryPush(
   //
   // 不写 `lastPushedAt`：没有任何数据真的发到远端，那是纯展示字段，不该被伪造。
   if (effectiveCount === 0) {
-    const repoSyncRepo = localAdapter.getRepository(AiaoRxSync);
-    await repoSyncRepo.update(repoSync, { lastPushedChangeId: advancedWatermark(source), updatedAt: new Date() });
+    await localAdapter.transaction(executor => advanceWatermark(executor, source, { updatedAt: new Date() }));
 
     return {
       emptyResult: {
@@ -1712,7 +1747,8 @@ async function persistPushReceipts(
     for (const [plan, entries] of recorded) settled.set(plan, entries);
     for (const plan of plans) {
       const isRecorded = plan.rejectedEntries.length === (recorded.get(plan)?.length ?? 0);
-      if (isFullyPushed(plan) && isRecorded) await advanceWatermark(executor, plan, pushedAt);
+      if (!isFullyPushed(plan) || !isRecorded) continue;
+      await advanceWatermark(executor, plan.source, { lastPushedAt: pushedAt, updatedAt: pushedAt });
     }
   });
 }
@@ -2063,17 +2099,32 @@ function keepDependents(rejected: readonly RejectedPushEntry[], kept: Set<Reject
   for (const { rejection } of kept) for (const item of dependents.get(rejectedRowKey(rejection)) ?? []) kept.add(item);
 }
 
-/** 水位线推到这一轮查出来的最后一条变更；只在每个条目都拿到了回执时才能调用 */
+/**
+ * 水位线推到这一轮查出来的最后一条变更；只在每个条目都拿到了回执时才能调用
+ *
+ * @remarks
+ * 别的标签页的重做拦不住（认领只在本实例里），它沿用原来的编号：读表之后复活的变更不在这一批里，编号却可能在新水位线
+ * 之下。越过它，它就再也推不上去，也不算待推。所以在写水位线的同一个事务里复查，有这样的变更就整个不推进，不压到
+ * 它前面一条：那样可能把建了又删、互相抵消的切成半对。重做要么先于这个事务提交、在这里查到，要么排在它后面、读到
+ * 新水位线而放弃。已经收下的记着 `remoteId`，不会因为水位线没动而重发。
+ */
 async function advanceWatermark(
   executor: TransactionExecutor,
-  plan: RepositoryPushPlan,
-  pushedAt: Date
+  source: RepositoryPushSource,
+  stamps: Partial<Pick<AiaoRxSync, 'lastPushedAt' | 'updatedAt'>>
 ): Promise<void> {
-  await executor.getRepository(AiaoRxSync).update(plan.source.repoSync, {
-    lastPushedChangeId: advancedWatermark(plan.source),
-    lastPushedAt: pushedAt,
-    updatedAt: pushedAt
-  });
+  const { repository, pushedUpTo, localChanges, repoSync } = source;
+  const lastPushedChangeId = advancedWatermark(source);
+  const unpushed = await queryUnpushedChanges(
+    executor.getRepository(AiaoRxChange),
+    pushedUpTo,
+    repository.namespace,
+    [repository.entity],
+    lastPushedChangeId
+  );
+  const read = new Set(localChanges.map(({ id }) => id));
+  if (unpushed.some(({ id }) => !read.has(id))) return;
+  await executor.getRepository(AiaoRxSync).update(repoSync, { lastPushedChangeId, ...stamps });
 }
 
 /**
@@ -2373,6 +2424,47 @@ async function queryUnpushedChanges(
   entityFilter: string[],
   atMostChangeId?: number
 ): Promise<AiaoRxChange[]> {
+  const rules = unpushedRules(pushedUpTo, namespace, entityFilter);
+  if (atMostChangeId !== undefined) {
+    rules.push({ field: 'id', operator: '<=', value: atMostChangeId });
+  }
+
+  return await changeRepo.find({
+    where: { combinator: 'and', rules },
+    orderBy: [{ field: 'id', sort: 'asc' }]
+  });
+}
+
+/** 几个仓库的待推变更一条查询读完，按仓库分好；各仓库按自己的分支与水位线挑 */
+async function queryUnpushedOfAll(
+  loads: readonly RepositoryLoad[],
+  atMostChangeId: number
+): Promise<ReadonlyMap<string, AiaoRxChange[]>> {
+  if (loads.length === 0) return new Map();
+  const perRepository: AiaoRxChangeRuleGroup['rules'] = loads.map(({ repository, pushedUpTo }) => ({
+    combinator: 'and',
+    rules: unpushedRules(pushedUpTo, repository.namespace, [repository.entity])
+  }));
+  // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
+  const changes = await loads[0].localAdapter.getRepository(AiaoRxChange).find({
+    where: {
+      combinator: 'and',
+      rules: [
+        { combinator: 'or', rules: perRepository },
+        { field: 'id', operator: '<=', value: atMostChangeId }
+      ]
+    },
+    orderBy: [{ field: 'id', sort: 'asc' }]
+  });
+  return Map.groupBy(changes, repositoryKey);
+}
+
+/** 一个仓库里什么算还没推 */
+function unpushedRules(
+  pushedUpTo: PushedUpTo,
+  namespace: string,
+  entityFilter: string[]
+): AiaoRxChangeRuleGroup['rules'] {
   const branchIds = [...pushedUpTo.keys()];
   const baseRules: AiaoRxChangeRuleGroup['rules'] = [
     { field: 'revertChangeId', operator: '=', value: null },
@@ -2397,17 +2489,6 @@ async function queryUnpushedChanges(
     baseRules.push({ field: 'entity', operator: 'in', value: entityFilter });
   }
 
-  // 添加变更 ID 过滤
   baseRules.push(...beyondPushedRules(pushedUpTo));
-  if (atMostChangeId !== undefined) {
-    baseRules.push({ field: 'id', operator: '<=', value: atMostChangeId });
-  }
-
-  return await changeRepo.find({
-    where: {
-      combinator: 'and',
-      rules: baseRules
-    },
-    orderBy: [{ field: 'id', sort: 'asc' }]
-  });
+  return baseRules;
 }

@@ -250,6 +250,45 @@ function idBoundsOf(group: unknown): { after?: number; atMost?: number } {
   return bounds;
 }
 
+/** 几个仓库合成一条查询时的那一组「或」：每个成员是一个仓库自己的条件 */
+const isPerRepository = (rule: unknown): rule is { rules: unknown[] } =>
+  isRecord(rule) &&
+  rule['combinator'] === 'or' &&
+  Array.isArray(rule['rules']) &&
+  rule['rules'].every(member => ruleValue(member, 'namespace') !== undefined);
+
+/** 变更查询的过滤条件；几个仓库合成一条时，外层条件与某一个仓库的条件同时满足 */
+function matcherOf(where: unknown): (change: AiaoRxChange) => boolean {
+  const rules = isRecord(where) && Array.isArray(where['rules']) ? (where['rules'] as unknown[]) : [];
+  const perRepository = rules.find(isPerRepository);
+  if (!perRepository) return groupMatcher(where);
+  const common = groupMatcher({ rules: rules.filter(rule => rule !== perRepository) });
+  const members = perRepository.rules.map(groupMatcher);
+  return change => common(change) && members.some(member => member(change));
+}
+
+function groupMatcher(where: unknown): (change: AiaoRxChange) => boolean {
+  const entities = ruleValue(where, 'entity');
+  const entityIds = ruleValue(where, 'entityId');
+  const branchIds = ruleValue(where, 'branchId');
+  const idBounds = idBoundsOf(where);
+  // 待推口径的三个空值条件只在查询带上时才过滤，与真实适配器一致
+  const pendingOnly = (field: 'remoteId' | 'rejectedAt' | 'revertChangeId', change: AiaoRxChange): boolean =>
+    ruleValue(where, field) !== null || change[field] == null;
+  return change =>
+    (Array.isArray(entities) ? entities.includes(change.entity)
+    : typeof entities === 'string' ? entities === change.entity
+    : true) &&
+    (!Array.isArray(entityIds) || entityIds.includes(String(change.entityId))) &&
+    (!Array.isArray(branchIds) || branchIds.includes(change.branchId)) &&
+    (typeof branchIds !== 'string' || branchIds === change.branchId) &&
+    (idBounds.after === undefined || change.id > idBounds.after) &&
+    (idBounds.atMost === undefined || change.id <= idBounds.atMost) &&
+    pendingOnly('remoteId', change) &&
+    pendingOnly('rejectedAt', change) &&
+    pendingOnly('revertChangeId', change);
+}
+
 function createChange(input: ChangeInput): AiaoRxChange {
   const type = input.type ?? 'INSERT';
   const entityId = input.entityId ?? (`00000000-0000-0000-0000-${String(input.id).padStart(12, '0')}` as UUID);
@@ -339,27 +378,7 @@ function createHarness(options: HarnessOptions = {}) {
   >;
 
   const changeFind = vi.fn(async (findOptions: ChangeFindOptions): Promise<AiaoRxChange[]> => {
-    const where = findOptions.where;
-    const entities = ruleValue(where, 'entity');
-    const entityIds = ruleValue(where, 'entityId');
-    const branchIds = ruleValue(where, 'branchId');
-    const idBounds = idBoundsOf(where);
-    // 待推口径的三个空值条件只在查询带上时才过滤，与真实适配器一致
-    const pendingOnly = (field: 'remoteId' | 'rejectedAt' | 'revertChangeId', change: AiaoRxChange): boolean =>
-      ruleValue(where, field) !== null || change[field] == null;
-    const found = changes.filter(
-      change =>
-        (Array.isArray(entities) ? entities.includes(change.entity)
-        : typeof entities === 'string' ? entities === change.entity
-        : true) &&
-        (!Array.isArray(entityIds) || entityIds.includes(String(change.entityId))) &&
-        (!Array.isArray(branchIds) || branchIds.includes(change.branchId)) &&
-        (idBounds.after === undefined || change.id > idBounds.after) &&
-        (idBounds.atMost === undefined || change.id <= idBounds.atMost) &&
-        pendingOnly('remoteId', change) &&
-        pendingOnly('rejectedAt', change) &&
-        pendingOnly('revertChangeId', change)
-    );
+    const found = changes.filter(matcherOf(findOptions.where));
     // 查最后一条变更时按 id 倒序取一条，其余查询按 id 升序
     if (findOptions.orderBy?.[0]?.sort === 'desc') found.sort((left, right) => right.id - left.id);
     return found.slice(0, findOptions.limit);

@@ -306,57 +306,227 @@ describe.each(Object.entries(NOTIFYING_DATABASES))(
       }
     );
 
-    // 已知限制：别的标签页在途的推送，这边看不到。补救办法与 collaboration/sync.md 写的一致
-    describe('另一个标签页正在推送、还没收到结果时重做', () => {
-      /** 重做在 `tab` 里点，推送的是 `mine`；做成了，却没有推上去，也不算待推 */
+    describe('另一个标签页正在推送时重做', () => {
+      /** 重做在 `tab` 里点，推送的是 `mine`：做成了，这一次没带上它，之后仍算待推、推得上去 */
       const redoMidway = async (tab: Device, history: HistoryScopeAPI): Promise<void> => {
         const remote = await mine.remote();
+        let redone = false;
         remote.afterMerge = async () => {
           remote.afterMerge = undefined;
           await history.redo();
+          redone = true;
         };
         expect(await mine.push()).toEqual([]);
-        expect(await tab.pendingCount()).toBe(0);
-        expect(await tab.rows()).not.toEqual(await serverRows(server));
-      };
-
-      const expectPushed = async (tab: Device): Promise<void> => {
+        expect(redone).toBe(true);
+        expect(await tab.pendingCount()).toBeGreaterThan(0);
         expect(await tab.push()).toEqual([]);
+        expect(await tab.pendingCount()).toBe(0);
         expect(await tab.rows()).toEqual(await serverRows(server));
       };
 
-      it('改过的字段：换个值再改回来，推得上去', async () => {
+      it('改过的字段', async () => {
         const tab = await openTab();
         await redoMidway(tab, await editThenUndo(editOther, tab));
-        await tab.update('ReplayFolder', a, { title: 'A3' });
-        await tab.update('ReplayFolder', a, { title: 'A2' });
-        await expectPushed(tab);
         expect(await serverRows(server)).toContain(`${a} A2 - -`);
       });
 
-      it('新建的行：删掉重新建，推得上去', async () => {
+      it('新建的行', async () => {
         const tab = await openTab();
         const id = await tab.create('ReplayFolder', { title: 'N' });
         const history = await undoLast(id, 1, tab);
         await editOther();
         await redoMidway(tab, history);
-        await tab.remove('ReplayFolder', id);
-        const again = await tab.create('ReplayFolder', { title: 'N' });
-        await expectPushed(tab);
-        expect(await serverRows(server)).toContain(`${again} N - -`);
+        expect(await serverRows(server)).toContain(`${id} N - -`);
       });
 
-      it('删掉的行：用原来的 id 建回来推送，再删一次，推得上去', async () => {
+      it('删掉的行', async () => {
         const tab = await openTab();
         await tab.remove('ReplayFolder', a);
         const history = await undoLast(a, 1, tab);
         await editOther();
         await redoMidway(tab, history);
-        await tab.create('ReplayFolder', { title: 'A' }, a);
-        await expectPushed(tab);
-        await tab.remove('ReplayFolder', a);
-        await expectPushed(tab);
         expect(await serverRows(server)).toEqual([`${b} B2 - -`]);
+      });
+    });
+
+    // 已知限制：别的标签页在途的推送，撤销拦不住。补救办法与 collaboration/sync.md 写的一致
+    describe('另一个标签页正在推送时撤销正在推的改动', () => {
+      /** 撤销在 `tab` 里点，推送的是 `mine`：做成了，远端却收下了，两边对不上也不算待推 */
+      const undoMidway = async (tab: Device, id: string): Promise<void> => {
+        const history = historyOf(id, tab);
+        await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(1), 5000);
+        const remote = await mine.remote();
+        remote.afterMerge = async () => {
+          remote.afterMerge = undefined;
+          await history.undo();
+        };
+        expect(await mine.push()).toEqual([]);
+        await tab.pull();
+        expect(await tab.pendingCount()).toBe(0);
+        expect(await tab.rows()).not.toEqual(await serverRows(server));
+      };
+
+      /** 推送之后两边一致，远端正是这些行 */
+      const expectPushed = async (tab: Device, rows: readonly string[]): Promise<void> => {
+        expect(await tab.push()).toEqual([]);
+        expect(await serverRows(server)).toEqual([...rows].sort());
+        expect(await tab.rows()).toEqual(await serverRows(server));
+      };
+
+      it('改过的字段：换个值再改回来，推得上去', async () => {
+        const tab = await openTab();
+        await tab.update('ReplayFolder', a, { title: 'A2' });
+        await undoMidway(tab, a);
+        await tab.update('ReplayFolder', a, { title: 'A3' });
+        await tab.update('ReplayFolder', a, { title: 'A' });
+        await expectPushed(tab, [`${a} A - -`, `${b} B - -`]);
+      });
+
+      it('新建的行：用原来的 id 建回来推送，不想要再删', async () => {
+        const tab = await openTab();
+        const id = await tab.create('ReplayFolder', { title: 'N' });
+        await undoMidway(tab, id);
+        await tab.create('ReplayFolder', { title: 'N' }, id);
+        await expectPushed(tab, [`${a} A - -`, `${b} B - -`, `${id} N - -`]);
+        await tab.remove('ReplayFolder', id);
+        await expectPushed(tab, [`${a} A - -`, `${b} B - -`]);
+      });
+
+      it('删掉的行：再删一次，要留着就用原来的 id 建回来', async () => {
+        const tab = await openTab();
+        await tab.remove('ReplayFolder', a);
+        await undoMidway(tab, a);
+        await tab.remove('ReplayFolder', a);
+        await expectPushed(tab, [`${b} B - -`]);
+        await tab.create('ReplayFolder', { title: 'A' }, a);
+        await expectPushed(tab, [`${a} A - -`, `${b} B - -`]);
+      });
+    });
+
+    describe.each(['main', 'child'])('在 %s 上，另一个标签页撤销了「移走文件、删掉文件夹」', branch => {
+      let file: string;
+      let other: string;
+
+      beforeEach(async () => {
+        file = await mine.create('ReplayFile', { title: 'F', folderId: a });
+        other = await mine.create('ReplayFile', { title: 'G' });
+        await mine.push();
+      });
+
+      const editOtherFile = (): Promise<void> => mine.update('ReplayFile', other, { title: 'G2' });
+
+      /**
+       * 在另一个标签页里移走文件、删掉文件夹，做点别的，再按行撤销这两步
+       *
+       * @returns 那个标签页，与把两步一起重做
+       */
+      const undoneInTab = async (after: () => Promise<unknown>) => {
+        if (branch !== 'main') await mine.fork(branch);
+        const tab = await openTab();
+        await tab.update('ReplayFile', file, { folderId: null });
+        await tab.remove('ReplayFolder', a);
+        await after();
+        const folderHistory = historyOf(a, tab);
+        const fileHistory = tab.rx.versionManager.history({
+          type: 'entity',
+          namespace: 'public',
+          entity: 'ReplayFile',
+          entityId: file
+        });
+        for (const history of [folderHistory, fileHistory]) {
+          await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBeGreaterThan(0), 5000);
+          await history.undo();
+        }
+        const redo = vi.fn(async () => {
+          await fileHistory.redo();
+          await folderHistory.redo();
+        });
+        return { tab, redo };
+      };
+
+      /** 途中重做过了：下一次推送之后文件两边都在，移走与删除都有回执 */
+      const expectBothKept = async (tab: Device, redo: () => Promise<void>): Promise<void> => {
+        expect(redo).toHaveBeenCalledTimes(1);
+        expect(await mine.push()).toEqual([]);
+        expect(await tab.pendingCount()).toBe(0);
+        expect(await tab.unanswered(['main', 'child'])).toEqual([]);
+        expect(await tab.acceptedChanges([file, a])).toEqual(expect.arrayContaining([`${file} UPDATE`, `${a} DELETE`]));
+        // 子分支的改动远端只记日志、不写业务表
+        if (branch === 'main') {
+          await mine.pull();
+          expect(await serverRows(server)).toEqual(await tab.rows());
+        }
+        expect(await tab.rows()).toContain(`${file} F - -`);
+        expect(await tab.rows()).not.toContain(`${a} A - -`);
+      };
+
+      /** 别的行只推一次 */
+      const expectSentOnce = async (): Promise<void> => {
+        expect(await mine.acceptedChanges([other])).toEqual([`${other} INSERT`, `${other} UPDATE`]);
+      };
+
+      it('推送读表途中重做', async () => {
+        const { tab, redo } = await undoneInTab(editOtherFile);
+        await mine.beforePushReads('ReplayFolder', redo);
+        expect(await mine.push()).toEqual([]);
+        await expectBothKept(tab, redo);
+        await expectSentOnce();
+      });
+
+      it('远端往返途中重做：这一次没带上，仍算待推', async () => {
+        const { tab, redo } = await undoneInTab(editOtherFile);
+        const remote = await mine.remote();
+        remote.afterMerge = async () => {
+          remote.afterMerge = undefined;
+          await redo();
+        };
+        expect(await mine.push()).toEqual([]);
+        expect(await tab.pendingCount()).toBe(2);
+        await expectBothKept(tab, redo);
+        await expectSentOnce();
+      });
+
+      it('这张表整批互相抵消、什么都不发，读完之后重做', async () => {
+        const { tab, redo } = await undoneInTab(async () => {
+          await mine.remove('ReplayFile', await mine.create('ReplayFile', { title: 'X' }));
+        });
+        await mine.afterPushReads('ReplayFile', redo);
+        expect(await mine.push()).toEqual([]);
+        // 这张表的水位线没动，建了又删的那两条连同两步重做都还算待推，下一次推送一起结清
+        expect(await tab.pendingCount()).toBe(4);
+        await expectBothKept(tab, redo);
+      });
+
+      it('同一轮里还有别的行被拒', async () => {
+        const { tab, redo } = await undoneInTab(async () => {
+          await editOtherFile();
+          await editOther();
+          await server.lock(b);
+        });
+        const remote = await mine.remote();
+        remote.afterMerge = async () => {
+          remote.afterMerge = undefined;
+          await redo();
+        };
+        // 子分支的改动远端只记日志、不会拒绝
+        expect(await mine.push()).toEqual(branch === 'main' ? [`${b} denied`] : []);
+        await expectBothKept(tab, redo);
+        await expectSentOnce();
+        expect(await tab.rows()).toContain(branch === 'main' ? `${b} B - -` : `${b} B2 - -`);
+      });
+
+      it('还有分叉之前没推送的改动：只推一次', async () => {
+        await editOther();
+        const { tab, redo } = await undoneInTab(editOtherFile);
+        const remote = await mine.remote();
+        remote.afterMerge = async () => {
+          remote.afterMerge = undefined;
+          await redo();
+        };
+        expect(await mine.push()).toEqual([]);
+        await expectBothKept(tab, redo);
+        await expectSentOnce();
+        expect(await mine.acceptedChanges([b])).toEqual([`${b} INSERT`, `${b} UPDATE`]);
       });
     });
 

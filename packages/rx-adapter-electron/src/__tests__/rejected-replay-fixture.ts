@@ -293,19 +293,20 @@ export class Device {
   }
 
   /** 推送读到这张表的待推变更之前，先做完一件事；只等下一次 */
-  async beforePushReads(table: Table, run: () => Promise<unknown>): Promise<void> {
-    const log = (await this.#adapter()).getRepository(AiaoRxChange);
-    const { find } = log;
-    const waiting = async (options: Parameters<typeof find>[0]): ReturnType<typeof find> => {
-      const { rules } = options.where as { rules: readonly { field?: string; value?: unknown }[] };
-      const asked = rules.find(({ field }) => field === 'entity')?.value;
-      if (Array.isArray(asked) && asked.length === 1 && asked[0] === table) {
-        log.find = find;
-        await run();
-      }
-      return find.call(log, options);
-    };
-    log.find = waiting as typeof find;
+  beforePushReads(table: Table, run: () => Promise<unknown>): Promise<void> {
+    return this.#aroundPushRead(table, async read => {
+      await run();
+      return read();
+    });
+  }
+
+  /** 推送读到这张表的待推变更之后、拿去用之前，先做完一件事；只等下一次 */
+  afterPushReads(table: Table, run: () => Promise<unknown>): Promise<void> {
+    return this.#aroundPushRead(table, async read => {
+      const changes = await read();
+      await run();
+      return changes;
+    });
   }
 
   /** 跑一段，数它在写事务里查了几次变更日志 */
@@ -482,6 +483,25 @@ export class Device {
     await adapter.transaction(executor =>
       executor.mergeChanges({ deletes, updates: new Map(), inserts: new Map() }, undefined, true)
     );
+  }
+
+  /** 插在下一次问到这张表变更的查询前后；几张表合成一条查询时，条件嵌在里层 */
+  async #aroundPushRead(
+    table: Table,
+    around: (read: () => Promise<AiaoRxChange[]>) => Promise<AiaoRxChange[]>
+  ): Promise<void> {
+    const log = (await this.#adapter()).getRepository(AiaoRxChange);
+    const { find } = log;
+    type Rule = { readonly field?: string; readonly value?: unknown; readonly rules?: readonly Rule[] };
+    const asks = ({ field, value, rules }: Rule): boolean =>
+      (field === 'entity' && [value].flat().includes(table)) || (rules ?? []).some(asks);
+    const waiting = (options: Parameters<typeof find>[0]): ReturnType<typeof find> => {
+      const read = (): ReturnType<typeof find> => find.call(log, options);
+      if (!asks(options.where as Rule)) return read();
+      log.find = find;
+      return around(read) as ReturnType<typeof find>;
+    };
+    log.find = waiting as typeof find;
   }
 
   async #read<T>(run: (executor: TransactionExecutor) => Promise<T>): Promise<T> {
