@@ -1,12 +1,12 @@
 ---
 name: aiao-rx
-description: AiaoRX（@aiao/rx）包选型、槽位组合、插件时序与事务规则，覆盖 v0.0.31 发布范围。
+description: AiaoRX（@aiao/rx）包选型、槽位组合、插件时序与事务规则，覆盖 v0.0.32 发布范围。
 license: MIT
 ---
 
 # AiaoRX 组合指南
 
-事实摘要：`8428c53d4cdf847be3f45518cb627e79658a464876337ed49805a83d31dc5a38`。由事实源、manifest、插件源码与已验证样例生成，仅列 v0.0.31 已发布包。
+事实摘要：`38d575124ef1d5a8d8bddb46d4deaf66b2d4244959dd577c5e504280f308fe66`。由事实源、manifest、插件源码与已验证样例生成，仅列 v0.0.32 已发布包。
 
 ## 何时使用
 
@@ -162,7 +162,7 @@ license: MIT
 ## Node 离线样例
 
 ```sh
-pnpm add @aiao/rx@^0.0.31 @aiao/rx-adapter-pglite@^0.0.31 @aiao/rx-plugin-history@^0.0.31
+pnpm add @aiao/rx@^0.0.32 @aiao/rx-adapter-pglite@^0.0.32 @aiao/rx-plugin-history@^0.0.32
 pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6
 ```
 
