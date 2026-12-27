@@ -22,7 +22,7 @@ import {
   type SwitchVersionActions,
   type TransactionExecutor
 } from '@aiao/rx';
-import { foreignKeysTo, REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
+import { foreignKeysTo, REFERENCE_QUERY_CHUNK, type ReferencingForeignKey } from './bucket-cleanup-references.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { compactPushEntries } from './push-entries.js';
 import type { Row } from './push-unique-values.js';
@@ -139,7 +139,7 @@ const switchedRowsOf = ({ deletes, updates, inserts }: SwitchVersionActions): Sw
 };
 
 /** 同一个值，业务表里与日志里的写法不同，按本机的类型比 */
-const comparableOf = (metadata: EntityMetadata, field: string, value: unknown): string | null => {
+export const comparableOf = (metadata: EntityMetadata, field: string, value: unknown): string | null => {
   const local = toLocalValue(metadata, field, value);
   if (local === null) return null;
   return local instanceof Date ? String(local.getTime()) : String(local);
@@ -231,6 +231,12 @@ export class RejectedLocalRows {
     return getEntityMetadata(this.#entities.get(repository)!);
   }
 
+  /** 引用这个仓库的全部外键 */
+  referencesTo(repository: string): ReferencingForeignKey[] {
+    const { namespace, name: entity } = this.metadataOf(repository);
+    return foreignKeysTo([...this.#entities.values()], { namespace, entity }, () => true);
+  }
+
   /** 这一行引用的上级；多列的外键不看 */
   parentsOf(repository: string, row: Row): RowRef[] {
     return this.#parents.get(repository)!.flatMap(({ to, field }) => {
@@ -292,9 +298,7 @@ export class RejectedLocalRows {
     };
     for (const [repository, refs] of Map.groupBy(parents, parent => parent.repository)) {
       const rows = await this.find(repository, { id: refs.map(({ id }) => id) });
-      const { namespace, name: entity } = this.metadataOf(repository);
-      const references = foreignKeysTo([...this.#entities.values()], { namespace, entity }, () => true);
-      for (const { repository: from, properties, mappedProperties } of references) {
+      for (const { repository: from, properties, mappedProperties } of this.referencesTo(repository)) {
         // 被引用的列有空值的，谁也引用不到
         const referenced = rows.filter(({ row }) => mappedProperties.every(property => row[property] != null));
         if (referenced.length === 0) continue;
@@ -325,6 +329,19 @@ export class RejectedLocalRows {
       refused
     );
     return new Set(pending.keys());
+  }
+
+  /**
+   * 这几行里，哪些会推送、又没有改动要推：远端的它就是本机现在的样子
+   *
+   * @param rows - 要查的行
+   * @param refused - 这一次被拒、还没标记的变更，不算在内
+   * @returns 见 {@link rowKeyOf}
+   */
+  async settledAmong(rows: readonly RowRef[], refused: ReadonlySet<number>): Promise<ReadonlySet<string>> {
+    const unpushed = await this.unpushedAmong(rows, refused);
+    const pushable = rows.filter(({ repository }) => this.#pushable.has(repository)).map(rowKeyOf);
+    return new Set(pushable.filter(key => !unpushed.has(key)));
   }
 
   /**

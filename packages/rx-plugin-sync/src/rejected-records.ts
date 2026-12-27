@@ -82,13 +82,34 @@ export function recordOf(
   return patches && toRecord(row.refused[0], patches, reach);
 }
 
-/** 补在哪条分支上的一条；`change` 是同一行的任意一条变更 */
+/** 补在哪条分支上的一条；`change` 说的是哪一行 */
 const toRecord = (
-  { namespace, entity, entityId }: AiaoRxChange,
+  { namespace, entity, entityId }: Pick<AiaoRxChange, 'namespace' | 'entity' | 'entityId'>,
   patches: Patches,
   { id: branchId }: BranchReach
 ): AlignmentRecord =>
   ({ ...patches, namespace, entity, entityId, branchId, remoteId: LOCAL_ONLY_REMOTE_ID }) as AlignmentRecord;
+
+/**
+ * 上级改了被引用的列，数据库顺手改到的下级，要补的那一条，见 `rejected-cascades.ts`
+ *
+ * @param metadata - 这张表
+ * @param id - 哪一行
+ * @param before - 写表之前的样子
+ * @param cascaded - 数据库改到的字段与改成的值
+ * @param reach - 哪条分支
+ */
+export function cascadedRecordOf(
+  metadata: EntityMetadata,
+  id: unknown,
+  before: Row,
+  cascaded: Row,
+  reach: BranchReach
+): AlignmentRecord | undefined {
+  const patches = updateOf(metadata, Object.keys(cascaded), before, { ...before, ...cascaded });
+  const { namespace, name: entity } = metadata;
+  return patches && toRecord({ namespace, entity, entityId: id as AiaoRxChange['entityId'] }, patches, reach);
+}
 
 /**
  * 上级退掉了，日志里还挂在它下面、本机已经不在那里的一行，要补的那一条
