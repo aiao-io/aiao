@@ -76,7 +76,10 @@ const createHarness = (failure?: Error) => {
       throw new Error('未授权的测试仓储');
     },
     upsertMany: vi.fn(() => of(undefined)),
-    deleteByIds: vi.fn(() => of(undefined))
+    deleteByIds: vi.fn(() => of(undefined)),
+    // 推进水位线在事务里先复查队列
+    transaction: (run: (executor: unknown) => Promise<unknown>) =>
+      run({ getRepository: (type: unknown) => local.getRepository(type) })
   };
   const remote = {
     fetchMetadata: vi.fn(() => of<{ id: string; updatedAt: string }[]>([])),

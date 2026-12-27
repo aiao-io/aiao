@@ -154,8 +154,10 @@ const setup = (options: SetupOptions = {}) => {
       changeQueries.push(query);
       const rules = (query as { where: { rules: Array<{ field: string; operator: string; value: unknown }> } }).where
         .rules;
-      const watermark = rules.find(rule => rule.field === 'id' && rule.operator === '>');
-      return watermark ? changeRows.filter(row => row.id > (watermark.value as number)) : changeRows;
+      const boundOf = (operator: string) =>
+        rules.find(rule => rule.field === 'id' && rule.operator === operator)?.value as number | undefined;
+      const [after, atMost] = [boundOf('>') ?? -Infinity, boundOf('<=') ?? Infinity];
+      return changeRows.filter(row => row.id > after && row.id <= atMost);
     }),
     update: vi.fn(async (entity: AiaoRxChange, patch: Partial<AiaoRxChange>) => Object.assign(entity, patch))
   };
@@ -196,7 +198,11 @@ const setup = (options: SetupOptions = {}) => {
     }),
     getMetadataByIds: vi.fn(() => of(new Map<string, string>())),
     upsertMany: vi.fn(() => of(undefined)),
-    deleteByIds: vi.fn(() => of(undefined))
+    deleteByIds: vi.fn(() => of(undefined)),
+    // 推进水位线在事务里先复查队列，复查与写走的是同一套仓储
+    transaction: vi.fn(async (run: (executor: unknown) => Promise<unknown>) =>
+      run({ getRepository: (EntityType: unknown) => localAdapter.getRepository(EntityType) })
+    )
   };
 
   const remoteAdapter = {
@@ -963,6 +969,19 @@ describe('flushQueryCacheOutbox', () => {
     });
 
     // 撤销掉的变更不在这一轮里，查不到它，编号上却是空着的一格。白白越过它，重做就再也推不上去
+    it('整批抵消时重做复活了一条更早的：水位线不动', async () => {
+      const revived = change({ type: 'UPDATE', entityId: 'r0', patch: { title: '重做回来的' } });
+      const offset = [
+        change({ type: 'INSERT', entityId: 'r1', patch: { id: 'r1' } }),
+        change({ type: 'DELETE', entityId: 'r1' })
+      ];
+      const ctx = setup({ changes: [revived, ...offset] });
+      ctx.changeRepo.find.mockResolvedValueOnce([...offset]).mockResolvedValueOnce([...offset]);
+
+      expect(await flush(ctx)).toMatchObject({ compacted: 2, watermark: null });
+      expect(ctx.syncRepo.update).not.toHaveBeenCalled();
+    });
+
     it('失败轮次的水位线停在结清的那条上，不越过后面撤销掉的变更', async () => {
       const [settled, , failed] = ['r1', 'undone', 'r3'].map(entityId =>
         change({ type: 'INSERT', entityId, patch: { id: entityId } })
@@ -972,6 +991,26 @@ describe('flushQueryCacheOutbox', () => {
       ctx.remoteAdapter.create.mockImplementationOnce(() => throwError(() => new Error('422')));
 
       expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: settled.id });
+    });
+
+    // 读队列时撤销着、之后被别的标签页重做回来的：编号照旧，排在结清的那条前面
+    it.each([
+      ['排在水位线之下：水位线不动', 1, null],
+      ['排在水位线之上：照常推进', 4, 2]
+    ])('失败轮次里重做复活的变更%s', async (_where, revivedAt, expected) => {
+      const rows = ['r1', 'r2', 'r3', 'r4'].map((_, index) =>
+        change({ id: index + 1, type: 'INSERT', entityId: `r${index + 1}`, patch: { id: `r${index + 1}` } })
+      );
+      const read = rows.filter((_, index) => index !== revivedAt - 1);
+      const ctx = setup({ changes: rows });
+      // 选取与认领之后的复查都读不到它，推进水位线之前的那次读到了
+      ctx.changeRepo.find.mockResolvedValueOnce([...read]).mockResolvedValueOnce([...read]);
+      ctx.remoteAdapter.create
+        .mockImplementationOnce((_entity, data) => of(data))
+        .mockImplementationOnce((_entity, data) => of(data))
+        .mockImplementationOnce(() => throwError(() => new Error('422')));
+
+      expect(await flush(ctx)).toMatchObject({ replayed: 2, watermark: expected });
     });
 
     it('最早那条就失败了：水位线不动，不越过它前面撤销掉的变更', async () => {
@@ -1342,8 +1381,8 @@ describe('flushQueryCacheOutbox', () => {
       expect(ctx.localAdapter.deleteByIds).toHaveBeenCalledWith(TENANT_IDENTIFIER, ['r2']);
       // 本地系统表的条件仍按独立的 namespace / entity 两列查：取待推行与修复前的复核都是
       const changeRules = ctx.changeQueries.map(query => rulesOf(query).filter(rule => rule.field !== 'id'));
-      // 选取、认领之后的复查、修缓存之前再看有没有更新的写入
-      expect(changeRules).toHaveLength(3);
+      // 选取、认领之后的复查、推进水位线之前查重做复活的、修缓存之前再看有没有更新的写入
+      expect(changeRules).toHaveLength(4);
       for (const rules of changeRules) {
         expect(rules).toEqual(
           expect.arrayContaining([

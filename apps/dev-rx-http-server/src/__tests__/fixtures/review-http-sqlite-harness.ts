@@ -1,6 +1,7 @@
 import {
   AiaoRx,
   AiaoRxChange,
+  cloneEntityClasses,
   Entity,
   EntityBase,
   getAiaoRxChangeEntityIdQueryValues,
@@ -274,7 +275,46 @@ export const createReviewHttpSqlite = async () => {
       rx.reachability.report(new NetworkOfflineError(new Error('受控离线状态')));
       expect(rx.reachability.online).toBe(false);
     };
+    /** 同一个库的又一个标签页：自己的实例与实体类，共用宿主里的那一份 SQLite */
+    const openTab = async () => {
+      const [TabRecipe] = cloneEntityClasses([ReviewHttpCacheRecipe]);
+      const tab = new AiaoRx({
+        dbName: rx.config.dbName,
+        entities: [TabRecipe],
+        sync: { type: SyncType.Full, local: { adapter: 'sqlite-electron' }, remote: { adapter: 'http' } }
+      });
+      releases.push(() => tab.destroy());
+      tab.adapter(
+        'sqlite-electron',
+        () => new AiaoRxAdapterElectron(tab, { transport, databaseName: 'client.sqlite3', batchTimeout: 0 })
+      );
+      tab.adapter(
+        'http',
+        () =>
+          new AiaoRxAdapterHttp(tab, {
+            baseUrl: `${proxyUrl}/v1`,
+            handlers: createRestHandlers({ resources: { [META.name]: 'recipes' } })
+          })
+      );
+      tab.use(aiaoRxPluginHistory);
+      tab.use(aiaoRxPluginQueryCache);
+      tab.use(aiaoRxPluginSync);
+      // 不连远端：连上的标签页自己也会补发，这里要的是只改本地、补发由第一个实例来
+      await tab.connect('sqlite-electron');
+      return {
+        rx: tab,
+        /** 离线改一行 */
+        updateOffline: async (row: RecipeRow, data: Partial<RecipeRow>) => {
+          tab.reachability.report(new NetworkOfflineError(new Error('受控离线状态')));
+          const entity = tab.entityManager.createEntityRef(TabRecipe, row as EntityUpdateData<typeof TabRecipe>, {
+            local: true
+          });
+          await tab.entityManager.getRepository(TabRecipe).update(entity, data);
+        }
+      };
+    };
     return {
+      openTab,
       stopOrigin,
       rx,
       local,

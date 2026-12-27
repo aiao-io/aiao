@@ -107,3 +107,64 @@ describe('离线补发与撤销、重做', { timeout: 30000 }, () => {
     expect([ctx.readSqliteTitle(), await remoteTitle(TARGET_ID)]).toEqual(['offline-A', 'offline-A']);
   });
 });
+
+describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, () => {
+  let ctx: Awaited<ReturnType<typeof createReviewHttpSqlite>>;
+  let tab: Awaited<ReturnType<typeof ctx.openTab>>;
+
+  const flush = () => flushQueryCacheOutbox(ctx.rx, META.namespace, META.name);
+  const titles = async (id: string) => [ctx.readSqliteTitle(id), (await ctx.remoteRows([id]))[0].title];
+  const historyInTab = (id: string) =>
+    tab.rx.versionManager.history({ type: 'entity', namespace: META.namespace, entity: META.name, entityId: id });
+  const undoInTab = async (id: string, count: number) => {
+    const history = historyInTab(id);
+    await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(count));
+    await history.undo();
+    return history;
+  };
+
+  beforeEach(async () => {
+    ctx = await createReviewHttpSqlite();
+    await firstValueFrom(ctx.local.upsertMany(META.name, [ORIGINAL, OTHER]));
+    tab = await ctx.openTab();
+    ctx.goOffline();
+  });
+  afterEach(() => ctx.close());
+
+  it('水位线不动，重做的那一步下一轮补发得上去', async () => {
+    await tab.updateOffline(ORIGINAL, { title: 'offline-A' });
+    await ctx.repository.update(ctx.toEntity(OTHER), { title: 'offline-B' });
+    const history = await undoInTab(TARGET_ID, 1);
+
+    const gate = ctx.proxy.holdNext(({ method }) => method === 'PATCH');
+    const flushing = flush();
+    await gate.started;
+    await history.redo().finally(gate.release);
+
+    expect(await flushing).toMatchObject({ replayed: 1, watermark: null, failures: [] });
+    expect(await countQueryCacheOutbox(ctx.rx)).toBe(2);
+    // REST 没有逐条回执，发过的乙再判一次：远端已经是本机写的值
+    expect(await flush()).toMatchObject({ replayed: 1, discarded: 1, conflicts: [OTHER_ID], failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-A', 'offline-A']);
+    expect(await titles(OTHER_ID)).toEqual(['offline-B', 'offline-B']);
+    expect(await countQueryCacheOutbox(ctx.rx)).toBe(0);
+  });
+
+  it('重做的那一行这一轮判负：修本地缓存时不盖掉重做回来的值', async () => {
+    await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
+    await tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { title: 'offline-2' });
+    // 这一轮读到的最大编号在重做的那条后面
+    await ctx.repository.update(ctx.toEntity(OTHER), { title: 'offline-B' });
+    const history = await undoInTab(TARGET_ID, 2);
+    await ctx.patchRemote('remote-newer');
+
+    const gate = ctx.proxy.holdNextByIds();
+    const flushing = flush();
+    await gate.started;
+    await history.redo().finally(gate.release);
+
+    expect(await flushing).toMatchObject({ replayed: 1, discarded: 1, watermark: null, failures: [] });
+    expect(ctx.readSqliteTitle()).toBe('offline-2');
+    expect(await countQueryCacheOutbox(ctx.rx)).toBe(3);
+  });
+});
