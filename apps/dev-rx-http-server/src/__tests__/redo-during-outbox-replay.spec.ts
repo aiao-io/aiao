@@ -8,7 +8,7 @@ import type { ConflictResolver, QueryCacheEntity } from '@aiao/rx';
 import { countQueryCacheOutbox, flushQueryCacheOutbox } from '@aiao/rx-plugin-sync';
 import { combineLatest, firstValueFrom, map, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { seedIdAt, seedRowAt } from '../seed.ts';
+import { seedIdAt, seedRowAt, type RecipeRow } from '../seed.ts';
 import {
   createReviewHttpSqlite,
   META,
@@ -389,6 +389,38 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
   it('补发完再重做删除：远端也删掉', async () => {
     expect(await redoDelete()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
     expect(await ctx.remoteRows()).toEqual([]);
+  });
+
+  it('远端把数字写成文本交回来：补发完再重做删除，照样删掉', async () => {
+    const remote = ctx.remote as Required<typeof ctx.remote>;
+    const asText = (row: object) => ({ ...row, price: (row as RecipeRow).price.toFixed(2) });
+    const update = remote.update.bind(remote);
+    vi.spyOn(remote, 'update').mockImplementation(((name: string, id: string, patch: Partial<QueryCacheEntity>) =>
+      update<QueryCacheEntity>(name, id, patch).pipe(map(asText))) as never);
+    const findByIds = remote.findByIds.bind(remote);
+    vi.spyOn(remote, 'findByIds').mockImplementation(((name: string, ids: string[]) =>
+      findByIds<QueryCacheEntity>(name, ids).pipe(map(rows => rows.map(asText)))) as never);
+
+    expect(await redoDelete()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await ctx.remoteRows()).toEqual([]);
+  });
+
+  it('再读整行时远端报错：只有这一行没发成，下一次补发接着发', async () => {
+    await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
+    expect(await flush()).toMatchObject({ replayed: 1, failures: [] });
+    await tab.updateOffline(OTHER, { title: 'offline-B' });
+    await tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { title: 'offline-2' });
+    const refused = Object.assign(new Error('500'), { status: 500 });
+    vi.spyOn(ctx.remote, 'findByIds').mockReturnValueOnce(throwError(() => refused));
+
+    const failed = await flush();
+    expect(failed).toMatchObject({ replayed: 1, conflicts: [], failures: [{ entityId: TARGET_ID, error: refused }] });
+    expect(failed.watermark).not.toBeNull();
+    expect(await countQueryCacheOutbox(ctx.rx)).toBe(1);
+
+    expect(await flush()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-2', 'offline-2']);
+    expect(await titles(OTHER_ID)).toEqual(['offline-B', 'offline-B']);
   });
 
   it('补发完再重做两步，先改另一列再删掉：远端也删掉', async () => {

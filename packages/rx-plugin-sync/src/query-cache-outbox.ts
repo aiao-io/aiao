@@ -62,7 +62,6 @@ import {
   WorktreeTableSet
 } from '@aiao/rx';
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
-import { isEqual } from '@aiao/utils';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { BOOKKEEPING, isSameValue } from './own-later-changes.js';
 import { maxChangeIdOf } from './push-repository.js';
@@ -186,6 +185,8 @@ type Disposition =
   | { kind: 'replay'; verb: RemoteWriteVerb }
   | { kind: 'discard'; repair: 'restore' | 'drop' }
   | { kind: 'noop' }
+  /** 要再读一次整行才判得了，却没读成 */
+  | { kind: 'unread'; error: unknown }
   | { kind: 'unresolved'; resolution: string };
 
 /**
@@ -263,8 +264,8 @@ interface WrittenVersion {
   readonly authoredAt: Date;
   /** 这一次写了哪些列 */
   readonly columns: ReadonlySet<string>;
-  /** 写完时远端回的整行，键名见 {@link fieldsOf} */
-  readonly row: Readonly<Record<string, unknown>>;
+  /** 写完时远端是什么样：回执里的，回执没交回的取这一次发出去的 */
+  readonly row: RowFields;
 }
 
 /**
@@ -577,9 +578,10 @@ async function replayBatch(batch: readonly AiaoRxChange[], context: ReplayContex
   if (entries.length === 0 || run.failures.length > 0) return;
 
   const remoteAdapter = await context.openRemote();
-  const metadata = await probeRemoteMetadata(remoteAdapter, entries, context);
-  if (metadata) {
-    await replayPhases(entries, metadata, context);
+  const remoteTimes = await probeRemoteMetadata(remoteAdapter, entries, context);
+  if (remoteTimes) {
+    const ownRows = await readOwnRows(remoteAdapter, entries, remoteTimes, context);
+    await replayPhases(entries, { ...context, remoteTimes, ownRows });
   }
 }
 
@@ -924,8 +926,9 @@ function chunkIds(ids: readonly string[], size: number): string[][] {
 async function probeRemoteMetadata(
   remoteAdapter: QueryCacheRemoteAdapter,
   entries: OutboxEntry[],
-  { identifier, rx, run }: ReplayContext
+  context: ReplayContext
 ): Promise<Map<string, string> | null> {
+  const { identifier, rx } = context;
   const ids = entries.map(entry => entry.entityId);
   const found = new Map<string, string>();
   for (const batch of chunkIds(ids, METADATA_PROBE_CHUNK_SIZE)) {
@@ -938,8 +941,7 @@ async function probeRemoteMetadata(
       );
       for (const row of metadata) found.set(row.id, row.updatedAt);
     } catch (error) {
-      rx.reachability.report(error);
-      run.failures.push({ entityId: null, error: error instanceof Error ? error : new Error(String(error)) });
+      failRequest(context, null, error);
       return null;
     }
   }
@@ -959,17 +961,62 @@ interface ReplayContext {
   receipts: OutboxReceipts;
 }
 
-/** 按 DELETE → INSERT/UPDATE 的相位顺序判定并重放；任一失败即整轮中止 */
-async function replayPhases(
-  entries: OutboxEntry[],
-  metadata: Map<string, string>,
+/** 一次远端请求没成：上报可达性，记进这一轮的失败；整批性的请求 `entityId` 是 `null` */
+function failRequest({ rx, run }: ReplayContext, entityId: string | null, error: unknown): void {
+  rx.reachability.report(error);
+  run.failures.push({ entityId, error: error instanceof Error ? error : new Error(String(error)) });
+}
+
+/** 一行的内容，键名见 {@link fieldsOf} */
+type RowFields = Readonly<Record<string, unknown>>;
+
+/** 再读一次整行的结果：行 id → 内容，没读到的行不在里面 */
+type OwnRowsRead = { readonly rows: ReadonlyMap<string, RowFields> } | { readonly error: unknown };
+
+/** 判定一批净操作时，这一批共用的远端状态 */
+interface BatchContext extends ReplayContext {
+  /** 行 id → 探测到的远端 `updatedAt` */
+  remoteTimes: ReadonlyMap<string, string>;
+  /** 见 {@link readOwnRows} */
+  ownRows: OwnRowsRead;
+}
+
+/**
+ * 看时间还是本机写的那些行，再读一次整行
+ *
+ * @returns 读不成时交回错误而不抛出：排在这些行前面的改动用不着它，照常发；轮到用它的那一行才算失败
+ *
+ * @remarks
+ * 一批只读一次，发第一条之前就读。一行一读，补发过的行再改多少行就多等多少个来回；边发边读，本机刚删掉的上级会让远端把
+ * 下级的外键一起置空，读到的就像别人改过。读完到写出去之间别人又改了，这里看不出来，与探测时间之后的那一段一样：
+ * REST 没有带条件的写。
+ */
+async function readOwnRows(
+  remoteAdapter: QueryCacheRemoteAdapter,
+  entries: readonly OutboxEntry[],
+  remoteTimes: ReadonlyMap<string, string>,
   context: ReplayContext
-): Promise<void> {
+): Promise<OwnRowsRead> {
+  const { identifier, metadata } = context;
+  const own = entries.filter(entry => ownVersionOf(entry, remoteTimes.get(entry.entityId), context));
+  if (own.length === 0) return { rows: new Map() };
+  const ids = own.map(({ entityId }) => entityId);
+  try {
+    const found = await firstValueFrom(remoteAdapter.findByIds<QueryCacheEntity>(identifier, ids));
+    const rows = found.map(row => fieldsOf(metadata, row));
+    return { rows: new Map(rows.map(row => [String(row['id']), row])) };
+  } catch (error) {
+    return { error };
+  }
+}
+
+/** 按 DELETE → INSERT/UPDATE 的相位顺序判定并重放；任一失败即整轮中止 */
+async function replayPhases(entries: OutboxEntry[], context: BatchContext): Promise<void> {
   for (const kinds of REPLAY_PHASES) {
     for (const entry of entries.filter(candidate => kinds.has(candidate.kind))) {
       if (context.run.failures.length > 0) return;
       const before = context.run.failures.length;
-      await settleEntry(entry, metadata.get(entry.entityId), context);
+      await settleEntry(entry, context);
       // 本条自己没添失败才算结算掉。结算过的净操作绝不能在下一轮再被判定一次：
       // 那时远端的 `updatedAt` 已经是**我们自己**这一次写进去的时刻，LWW 一比就判本地输，
       // 于是一次成功的推送被报成冲突，本地缓存还要被「修复」回远端行。
@@ -1008,12 +1055,8 @@ function settledWatermark(
 }
 
 /** 判定单条净操作的去向并执行 */
-async function settleEntry(
-  entry: OutboxEntry,
-  remoteUpdatedAt: string | undefined,
-  context: ReplayContext
-): Promise<void> {
-  const disposition = await decide(entry, remoteUpdatedAt, context);
+async function settleEntry(entry: OutboxEntry, context: BatchContext): Promise<void> {
+  const disposition = await decide(entry, context);
   const { run } = context;
 
   if (disposition.kind === 'noop') {
@@ -1024,6 +1067,11 @@ async function settleEntry(
   if (disposition.kind === 'discard') {
     run.discarded += 1;
     (disposition.repair === 'restore' ? run.restoreIds : run.dropIds).add(entry.entityId);
+    return;
+  }
+
+  if (disposition.kind === 'unread') {
+    failRequest(context, entry.entityId, disposition.error);
     return;
   }
 
@@ -1045,24 +1093,26 @@ async function settleEntry(
  * 决定一条净操作的去向。
  *
  * @param entry - 压缩后的净操作
- * @param remoteUpdatedAt - 远端该行的 `updatedAt`；远端没有这一行时为 `undefined`
- * @param context - 冲突解决器与本机写过的远端版本
+ * @param context - 冲突解决器、远端各行的时间与本机写过的远端版本
  *
  * @remarks
  * 只要远端有这一行就一律过一遍解决器 —— 包括远端更旧、以及远端还是本机写的那一版（见 {@link writtenAtOf}）的情况。
  * 这里不自己先比一次时间戳再决定要不要问：那会让「谁赢」由两处代码共同决定，自定义解决器只能在本模块已经认定
  * 有冲突的子集上生效。
  */
-async function decide(
-  entry: OutboxEntry,
-  remoteUpdatedAt: string | undefined,
-  context: ReplayContext
-): Promise<Disposition> {
+async function decide(entry: OutboxEntry, context: BatchContext): Promise<Disposition> {
+  const remoteUpdatedAt = context.remoteTimes.get(entry.entityId);
   if (remoteUpdatedAt === undefined) {
     return MISSING_REMOTE[entry.kind];
   }
 
-  const writtenAt = await writtenAtOf(entry, new Date(remoteUpdatedAt), context);
+  let writtenAt = new Date(remoteUpdatedAt);
+  const own = ownVersionOf(entry, remoteUpdatedAt, context);
+  if (own) {
+    const { ownRows, metadata } = context;
+    if ('error' in ownRows) return { kind: 'unread', error: ownRows.error };
+    writtenAt = writtenAtOf(entry, own, ownRows.rows.get(entry.entityId), metadata);
+  }
   const resolution = await context.conflictResolver.resolve({
     entityKey: entry.key,
     local: entry.lastChange,
@@ -1078,38 +1128,73 @@ async function decide(
   return { kind: 'unresolved', resolution: resolution.type };
 }
 
+/** 同一列的两个值是不是同一个；外键不在 `propertyMap` 里，没有自己的类型 */
+const isSameColumn = ({ propertyMap }: EntityMetadata, column: string, left: unknown, right: unknown): boolean =>
+  isSameValue(propertyMap.get(column)?.type, left, right);
+
 /**
- * 远端这一版的内容是什么时候定下的，供冲突判定比先后。
+ * 看时间，远端还是本机补发写的那一版，而这条改动要动的列在那一版里都没有别人的改动：交回那一版
  *
- * @returns 一般是远端的 `updatedAt`；还是本机补发写的那一版时，取写它的那条本地改动自己的时间
+ * @remarks
+ * 版本对得上还不够。别的客户端可能赶在探测之后、本机写之前改了别的列，它的改动就混在本机写出的那一版里。所以这条改动
+ * 要动的每一列，都得是本机写的，或者写完时远端的值正是这条改动从它改起的值；不是的话照远端的时间判，不盖掉别人的。
+ * 回执里没有的列不知道是什么值，同样照远端的时间判。
+ */
+function ownVersionOf(
+  entry: OutboxEntry,
+  remoteUpdatedAt: string | undefined,
+  { receipts, metadata }: ReplayContext
+): WrittenVersion | undefined {
+  const own = receipts.written.get(entry.key);
+  if (remoteUpdatedAt === undefined || own?.updatedAt !== new Date(remoteUpdatedAt).getTime()) return undefined;
+  const isSeen = (column: string) =>
+    own.columns.has(column) ||
+    (Object.hasOwn(own.row, column) && isSameColumn(metadata, column, entry.base[column], own.row[column]));
+  return columnsOf(entry).every(isSeen) ? own : undefined;
+}
+
+/**
+ * 时间上还是本机写的那一版时，远端的内容究竟是什么时候定下的，供冲突判定比先后。
+ *
+ * @param row - 再读到的整行；没读到这一行时为 `undefined`
+ * @returns 内容也没变，取写它的那条本地改动自己的时间；变了或没读到，取远端的时间
  *
  * @remarks
  * 本机写的那一版，`updatedAt` 是补发的时刻，不是用户改的时刻：拿它去比，重做回来的、补发途中新写的改动都会输给自己。
  *
- * 版本对得上还不够。别的客户端可能赶在探测之后、本机写之前改了别的列，它的改动就混在本机写出的那一版里。所以这条改动
- * 要动的每一列，都得是本机上次写的，或者写完时远端的值正是这条改动从它改起的值；不是的话照远端的时间判，不盖掉别人的。
- * 回执里没有的列不知道是什么值，同样照远端的时间判。
+ * 只对时间不够：远端的时间有的只记到秒，记到毫秒的也可能撞上，别的客户端在同一刻里后写的那一版，时间一模一样。
+ * 探测之后别人又写了一版的，这次读到的时间更晚，就按更晚的比。
  */
-async function writtenAtOf(entry: OutboxEntry, updatedAt: Date, context: ReplayContext): Promise<Date> {
-  const own = context.receipts.written.get(entry.key);
-  if (own?.updatedAt !== updatedAt.getTime()) return updatedAt;
-  const isSeen = (column: string) =>
-    own.columns.has(column) || (Object.hasOwn(own.row, column) && isSameValue(entry.base[column], own.row[column]));
-  if (!columnsOf(entry).every(isSeen)) return updatedAt;
-  return (await isStillOwn(entry, own, context)) ? own.authoredAt : updatedAt;
+function writtenAtOf(
+  entry: OutboxEntry,
+  own: WrittenVersion,
+  row: RowFields | undefined,
+  metadata: EntityMetadata
+): Date {
+  if (row && isStillOwn(entry, own, row, metadata)) return own.authoredAt;
+  const readAt = new Date(row?.['updatedAt'] as string).getTime();
+  return new Date(readAt > own.updatedAt ? readAt : own.updatedAt);
 }
 
 /**
- * 远端的时间与本机写的那一版一样时，内容是不是也还是那一版
+ * 再读到的整行是不是本机写的那一版
  *
  * @remarks
- * 有的远端时间只记到秒：别的客户端在同一秒里后写的那一版，时间也一样。只有时间正好是整秒时才认不出，再读一次整行来比。
+ * 只比实体声明过的列：远端常带上评论数这类派生的键，它们变了，这一行并没有被改过。只有一边带着的列比不了，
+ * 这条改动不动它就不要紧，动它就不能当成没人改过。
  */
-async function isStillOwn(entry: OutboxEntry, own: WrittenVersion, context: ReplayContext): Promise<boolean> {
-  if (own.updatedAt % 1000 !== 0) return true;
-  const remote = await context.openRemote();
-  const [row] = await firstValueFrom(remote.findByIds<QueryCacheEntity>(context.identifier, [entry.entityId]));
-  return row !== undefined && isEqual(fieldsOf(context.metadata, row), own.row);
+function isStillOwn(
+  entry: OutboxEntry,
+  { row: own }: WrittenVersion,
+  row: RowFields,
+  metadata: EntityMetadata
+): boolean {
+  const touched = new Set(columnsOf(entry));
+  return [...metadata.propertyMap.keys(), ...metadata.foreignKeyNames].every(column =>
+    Object.hasOwn(own, column) && Object.hasOwn(row, column) ?
+      isSameColumn(metadata, column, own[column], row[column])
+    : !touched.has(column)
+  );
 }
 
 /** 远端回的一行，键名统一成变更日志里的字段名：远端可以用物理列名，外键还可以用关系名 */
@@ -1175,23 +1260,23 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
     for (const change of entry.changes) context.receipts.sent.add(sentKey(change));
     recordWritten(context, entry, row);
   } catch (error) {
-    rx.reachability.report(error);
-    run.failures.push({ entityId: entry.entityId, error: error instanceof Error ? error : new Error(String(error)) });
+    failRequest(context, entry.entityId, error);
   }
 }
 
 /** 记下这次写完远端行是哪一版；删除与不回行的适配器没有版本可记 */
-function recordWritten({ receipts: { written }, metadata }: ReplayContext, entry: OutboxEntry, row: unknown): void {
-  const remote = row ? fieldsOf(metadata, row) : undefined;
+function recordWritten({ receipts: { written }, metadata }: ReplayContext, entry: OutboxEntry, receipt: unknown): void {
+  const remote = receipt ? fieldsOf(metadata, receipt) : undefined;
   if (remote?.['updatedAt'] === undefined) {
     written.delete(entry.key);
     return;
   }
+  const sent = columnsOf(entry);
   written.set(entry.key, {
     updatedAt: new Date(remote['updatedAt'] as string).getTime(),
     authoredAt: entry.lastChange.createdAt,
-    columns: new Set(columnsOf(entry)),
-    row: remote
+    columns: new Set(sent),
+    row: { ...Object.fromEntries(sent.map(column => [column, entry.action.patch?.[column]])), ...remote }
   });
 }
 
