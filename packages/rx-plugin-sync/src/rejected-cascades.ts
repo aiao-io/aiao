@@ -7,7 +7,7 @@
  *
  * 改到的值也写进清单：退回清单说的就是这几行写完之后的样子，不留给数据库自己算。
  *
- * 一种下级不跟着走：没有改动要推、挂着的号又由这次退回的另一个上级接手。远端收下的就是它现在这个号，写回原值。
+ * 一种下级不跟着走：远端手里就是它现在这个号（写这几列的最后一笔有回执），号又由这次退回的另一个上级接手。写回原值。
  *
  * 删除不用管：下面还挂着不走的行时，上级根本不删，见 `rejected-alignment-blocked.ts`。
  */
@@ -56,7 +56,7 @@ async function writtenRowsOf(rows: RejectedLocalRows, { updates }: SwitchVersion
 /** 清单与数据库的外键动作一路往下走 */
 class Cascades {
   readonly #rows: RejectedLocalRows;
-  readonly #settling: ReadonlySet<number>;
+  readonly #reach: BranchReach;
   /** {@link rowKeyOf} → 那一行 */
   readonly #touched: Map<string, Touched>;
   /** 清单写完之后的行：上级让出的号由谁接手，看它们 */
@@ -66,12 +66,12 @@ class Cascades {
 
   constructor(
     rows: RejectedLocalRows,
-    settling: ReadonlySet<number>,
+    reach: BranchReach,
     written: readonly Touched[],
     { inserts }: SwitchVersionActions
   ) {
     this.#rows = rows;
-    this.#settling = settling;
+    this.#reach = reach;
     this.#touched = new Map(written.map(row => [rowKeyOf(row), row]));
     this.#incoming = [
       ...written.map(row => ({ repository: row.repository, row: afterOf(row) })),
@@ -104,7 +104,7 @@ class Cascades {
         other.repository === parent.repository &&
         tupleOf(this.#rows, parent.repository, other.row, mappedProperties) === held
     );
-    const staying = isTaken ? await this.#rows.settledAmong(children, this.#settling) : new Set<string>();
+    const staying = isTaken ? await this.#rows.remoteHeldAmong(children, properties, this.#reach) : new Set<string>();
     const values = properties.map((field, index) => {
       return [field, onUpdate === OnUpdateAction.SET_NULL ? null : after[mappedProperties[index]]] as const;
     });
@@ -142,17 +142,15 @@ class Cascades {
  * @param rows - 这条分支上的行，还没写过
  * @param reach - 哪条分支
  * @param actions - 退回清单，就地改
- * @param settling - 这一次要结清的变更，不算没推的改动
  * @returns 日志里要补的
  */
 export async function followCascades(
   rows: RejectedLocalRows,
   reach: BranchReach,
-  actions: SwitchVersionActions,
-  settling: ReadonlySet<number>
+  actions: SwitchVersionActions
 ): Promise<AlignmentRecord[]> {
   const written = await writtenRowsOf(rows, actions);
-  const touched = await new Cascades(rows, settling, written, actions).walk();
+  const touched = await new Cascades(rows, reach, written, actions).walk();
   const records: AlignmentRecord[] = [];
   for (const row of touched.values()) {
     const patch = { ...row.cascaded, ...row.written };

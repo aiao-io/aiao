@@ -173,7 +173,7 @@ export async function planBranch(
   const blocked = new Set(keysOf(actions));
   const waiting = await dropBlocked(view.rows, actions, settling, keepable);
   for (const key of keysOf(actions)) blocked.delete(key);
-  const cascaded = await followCascades(view.rows, view.reach, actions, settling);
+  const cascaded = await followCascades(view.rows, view.reach, actions);
   return { view, actions, aligned: new Map([...rows].filter(([key]) => !blocked.has(key))), waiting, cascaded };
 }
 

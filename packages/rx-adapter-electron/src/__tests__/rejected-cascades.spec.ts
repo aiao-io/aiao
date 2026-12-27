@@ -250,11 +250,15 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await d.rx.versionManager.createBranch('feature');
       await d.switchTo('feature');
       const parcel = await d.create('Parcel', { label: '分支上', slot: 'z' });
+      const tag = await d.create('Tag', { label: '分支上', slot: 'z' });
       await d.switchTo('main');
       await d.push();
 
       await d.switchTo('feature');
-      expect((await d.rows()).filter(row => row.includes(parcel))).toEqual([`Parcel ${parcel} 分支上 a`]);
+      expect((await d.rows()).filter(row => row.includes('分支上'))).toEqual([
+        `Parcel ${parcel} 分支上 a`,
+        `Tag ${tag} 分支上 a`
+      ]);
     });
 
     it('接力改号被拒：远端收下了的下级留在原号上，不跟着旧上级走', async () => {
@@ -275,6 +279,25 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect((await d.rows()).filter(row => row.includes(q))).toEqual([`Parcel ${q} q a`]);
       expect(await d.rows()).toEqual(await serverRows(server));
       await expectReplayable(d, 'before');
+    });
+
+    it('接力改号被拒、别的分支上又挂了下级：跟着它原来的上级走', async () => {
+      const d = await device();
+      const first = await d.create('Place', { label: '一', slot: 'a' });
+      const second = await d.create('Place', { label: '二', slot: 'b' });
+      await d.push();
+      await server.lock(first);
+      await server.lock(second);
+      await d.update('Place', first, { slot: 'c' });
+      await d.update('Place', second, { slot: 'a' });
+      await d.rx.versionManager.createBranch('feature');
+      await d.switchTo('feature');
+      const parcel = await d.create('Parcel', { label: '分支上', slot: 'a' });
+      await d.switchTo('main');
+      await d.push();
+
+      await d.switchTo('feature');
+      expect((await d.rows()).filter(row => row.includes(parcel))).toEqual([`Parcel ${parcel} 分支上 b`]);
     });
   }
 );

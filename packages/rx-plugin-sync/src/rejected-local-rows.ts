@@ -22,6 +22,7 @@ import {
   type SwitchVersionActions,
   type TransactionExecutor
 } from '@aiao/rx';
+import { type BranchReach, RowLog } from '@aiao/rx-plugin-history';
 import { foreignKeysTo, REFERENCE_QUERY_CHUNK, type ReferencingForeignKey } from './bucket-cleanup-references.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { compactPushEntries } from './push-entries.js';
@@ -221,10 +222,15 @@ export class RejectedLocalRows {
     return new RejectedLocalRows(this.#executor, entities, this.#branchIds, this.#pushable, switchedRowsOf(actions));
   }
 
-  /** 这几个仓库，连同引用它们的与它们引用的 */
+  /** 这几个仓库，连同它们引用的，和一层层引用着它们的：级联能走多远，就要看到多远 */
   withRelated(repositories: Iterable<string>): ReadonlySet<string> {
     const given = [...repositories];
-    return new Set([...given, ...given.flatMap(repository => [...(this.#related.get(repository) ?? [])])]);
+    const referencing = new Set(given);
+    // Set 一边遍历一边追加，走到没有新的下级为止
+    for (const repository of referencing) {
+      for (const reference of this.referencesTo(repository)) referencing.add(repositoryKey(reference.repository));
+    }
+    return new Set([...referencing, ...given.flatMap(repository => [...(this.#related.get(repository) ?? [])])]);
   }
 
   metadataOf(repository: string): EntityMetadata {
@@ -332,16 +338,29 @@ export class RejectedLocalRows {
   }
 
   /**
-   * 这几行里，哪些会推送、又没有改动要推：远端的它就是本机现在的样子
+   * 这几行里，远端手里的这几列就是本机现在的值的：会推送，这条分支上最后一次写它们的改动也有回执
+   *
+   * @remarks
+   * 别的分支上的改动不归这次推送，不能用 {@link pendingOn} 判；没写过它们的行，是拉来的。
    *
    * @param rows - 要查的行
-   * @param refused - 这一次被拒、还没标记的变更，不算在内
+   * @param fields - 哪几列
+   * @param reach - 哪条分支
    * @returns 见 {@link rowKeyOf}
    */
-  async settledAmong(rows: readonly RowRef[], refused: ReadonlySet<number>): Promise<ReadonlySet<string>> {
-    const unpushed = await this.unpushedAmong(rows, refused);
-    const pushable = rows.filter(({ repository }) => this.#pushable.has(repository)).map(rowKeyOf);
-    return new Set(pushable.filter(key => !unpushed.has(key)));
+  async remoteHeldAmong(
+    rows: readonly RowRef[],
+    fields: readonly string[],
+    reach: BranchReach
+  ): Promise<ReadonlySet<string>> {
+    const pushable = rows.filter(({ repository }) => this.#pushable.has(repository));
+    const logs = await this.logOf(pushable);
+    const writes = ({ patch }: AiaoRxChange): boolean => fields.some(field => field in (patch ?? {}));
+    const isHeld = (key: string): boolean => {
+      const last = new RowLog(logs.get(key) ?? []).changesOn(reach).findLast(writes);
+      return !last || last.remoteId != null;
+    };
+    return new Set(pushable.map(rowKeyOf).filter(isHeld));
   }
 
   /**
