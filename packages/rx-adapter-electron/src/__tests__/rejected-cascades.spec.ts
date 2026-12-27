@@ -4,205 +4,34 @@
  * @remarks
  * 远端是装了真实参考 SQL 的 PGlite 库，本地库 SQLite 与 PGlite 各一种，见 `reference-server-fixture.ts`。
  */
-import {
-  AiaoRx,
-  cloneEntityClasses,
-  Entity,
-  EntityBase,
-  type EntityType,
-  type LocalAiaoRxAdapter,
-  OnDeleteAction,
-  OnUpdateAction,
-  PropertyType,
-  SyncType
-} from '@aiao/rx';
-import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
-import { firstValueFrom, type Observable } from 'rxjs';
+import type { EntityType } from '@aiao/rx';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './reference-server-fixture.js';
 import {
-  LOCAL_DATABASES,
-  type LocalDatabase,
-  ReferenceServer,
-  REMOTE,
-  type Row,
-  ServerRemote,
-  stopLocalDatabases
-} from './reference-server-fixture.js';
+  type Device,
+  expectReplayable,
+  openDevice,
+  Parcel,
+  Place,
+  serverRows as rowsOnServer,
+  serverTablesOf,
+  Slip,
+  Tag
+} from './rejected-cascades-fixture.js';
 
-const TEXT = PropertyType.string;
-const SLOT = [
-  { name: 'label', type: TEXT },
-  { name: 'site', type: TEXT, nullable: true },
-  { name: 'slot', type: TEXT, nullable: true }
-] as const;
+const CLASSES = [Place, Parcel, Tag, Slip] as unknown as EntityType[];
 
-@Entity({
-  name: 'Place',
-  tableName: 'Place',
-  properties: [
-    { name: 'label', type: TEXT },
-    { name: 'site', type: TEXT },
-    { name: 'slot', type: TEXT }
-  ],
-  indexes: [{ name: 'place_site_slot', properties: ['site', 'slot'], unique: true }]
-})
-class Place extends EntityBase {}
-
-/** 跟着货位改号；下面还挂着标签 */
-@Entity({
-  name: 'Parcel',
-  tableName: 'Parcel',
-  properties: [...SLOT],
-  indexes: [{ name: 'parcel_site_slot_label', properties: ['site', 'slot', 'label'], unique: true }],
-  foreignKeys: [
-    {
-      name: 'parcel_place',
-      properties: ['site', 'slot'],
-      mappedEntity: 'Place',
-      mappedProperties: ['site', 'slot'],
-      onUpdate: OnUpdateAction.CASCADE,
-      onDelete: OnDeleteAction.CASCADE
-    }
-  ]
-})
-class Parcel extends EntityBase {}
-
-/** 跟着包裹改号：货位改号时是第二级 */
-@Entity({
-  name: 'Tag',
-  tableName: 'Tag',
-  properties: [...SLOT],
-  foreignKeys: [
-    {
-      name: 'tag_parcel',
-      properties: ['site', 'slot', 'label'],
-      mappedEntity: 'Parcel',
-      mappedProperties: ['site', 'slot', 'label'],
-      onUpdate: OnUpdateAction.CASCADE,
-      onDelete: OnDeleteAction.CASCADE
-    }
-  ]
-})
-class Tag extends EntityBase {}
-
-/** 货位改号时清空 */
-@Entity({
-  name: 'Slip',
-  tableName: 'Slip',
-  properties: [...SLOT],
-  foreignKeys: [
-    {
-      name: 'slip_place',
-      properties: ['site', 'slot'],
-      mappedEntity: 'Place',
-      mappedProperties: ['site', 'slot'],
-      onUpdate: OnUpdateAction.SET_NULL
-    }
-  ]
-})
-class Slip extends EntityBase {}
-
-const ENTITIES = [Place, Parcel, Tag, Slip];
-type Name = 'Place' | 'Parcel' | 'Tag' | 'Slip';
-const NAMES: readonly Name[] = ['Place', 'Parcel', 'Tag', 'Slip'];
-
-const referencing = (parent: string, columns: string, action: string): string =>
-  `label text, site text, slot text, FOREIGN KEY (${columns}) REFERENCES public."${parent}"(${columns}) ${action}`;
-
-const SERVER_TABLES = [
-  { table: 'Place', columns: 'label text, site text, slot text, UNIQUE (site, slot)' },
-  {
-    table: 'Parcel',
-    columns: `${referencing('Place', 'site, slot', 'ON UPDATE CASCADE ON DELETE CASCADE')}, UNIQUE (site, slot, label)`
-  },
-  { table: 'Tag', columns: referencing('Parcel', 'site, slot, label', 'ON UPDATE CASCADE ON DELETE CASCADE') },
-  { table: 'Slip', columns: referencing('Place', 'site, slot', 'ON UPDATE SET NULL') }
-];
-
-const describeRow = (table: Name, { id, label, slot }: Row): string => `${table} ${id} ${label} ${slot ?? '-'}`;
-
-async function open(server: ReferenceServer, { adapter, create }: LocalDatabase) {
-  const entities = cloneEntityClasses(ENTITIES);
-  const rx = new AiaoRx({
-    dbName: `rejected-cascades-${crypto.randomUUID()}`,
-    context: { clientId: '甲' },
-    entities,
-    sync: { type: SyncType.Full, local: { adapter }, remote: { adapter: REMOTE } }
-  });
-  rx.adapter(adapter, create);
-  rx.adapter(REMOTE, db => new ServerRemote(db, server));
-  rx.use(aiaoRxPluginHistory);
-  rx.use(aiaoRxPluginSync);
-  await rx.connect(adapter);
-  await rx.connect(REMOTE);
-  await rx.versionManager.getCurrentBranch();
-
-  const classOf = (name: Name) => entities[NAMES.indexOf(name)] as EntityType;
-  const find = (name: Name, id: string) =>
-    firstValueFrom((classOf(name) as unknown as { get(id: string): Observable<EntityBase> }).get(id));
-
-  return {
-    rx,
-    create: async (name: Name, values: Row) => {
-      const id = crypto.randomUUID();
-      await Object.assign(new (classOf(name) as unknown as new () => EntityBase)(), {
-        id,
-        site: 's',
-        ...values
-      }).save();
-      return id;
-    },
-    update: async (name: Name, id: string, values: Row) => {
-      await Object.assign(await find(name, id), values).save();
-    },
-    switchTo: (branch: string) => rx.versionManager.switchBranch(branch),
-    rows: async (): Promise<string[]> => {
-      const local = (await rx.getAdapter(adapter)) as unknown as LocalAiaoRxAdapter;
-      return local.transaction(async executor => {
-        const out: string[] = [];
-        for (const name of NAMES) {
-          const { columns, rows } = await executor.query(`SELECT * FROM ${executor.tableRef(classOf(name))}`);
-          for (const values of rows) {
-            out.push(describeRow(name, Object.fromEntries(columns.map((column, index) => [column, values[index]]))));
-          }
-        }
-        return out.sort();
-      }, false);
-    },
-    push: async () => {
-      const { failures } = await rx.syncManager.push();
-      expect(failures.map(({ error }) => String(error))).toEqual([]);
-    },
-    remote: async () => (await rx.getAdapter(REMOTE)) as unknown as ServerRemote
-  };
-}
-
-type Device = Awaited<ReturnType<typeof open>>;
-
-const serverRows = async (server: ReferenceServer): Promise<string[]> => {
-  const out: string[] = [];
-  for (const name of NAMES) out.push(...(await server.rows(name)).map(row => describeRow(name, row)));
-  return out.sort();
-};
-
-/** 切走再切回，业务表照日志重放得回来 */
-const expectReplayable = async (device: Device, away: string): Promise<void> => {
-  const before = await device.rows();
-  await device.switchTo(away);
-  await device.switchTo('main');
-  expect(await device.rows()).toEqual(before);
-};
+const serverRows = (server: ReferenceServer): Promise<string[]> => rowsOnServer(server, CLASSES);
 
 describe.each(Object.entries(LOCAL_DATABASES))(
   '改号被拒，退回时数据库顺手改到的下级（%s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, local) => {
-    const server = new ReferenceServer(SERVER_TABLES);
+    const server = new ReferenceServer(serverTablesOf(CLASSES));
     const devices: Device[] = [];
     const device = async () => {
-      const opened = await open(server, local);
+      const opened = await openDevice(server, local, CLASSES);
       devices.push(opened);
       return opened;
     };
