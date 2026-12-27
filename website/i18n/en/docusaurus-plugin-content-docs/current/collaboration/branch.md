@@ -58,6 +58,8 @@ await rx.versionManager.switchBranch('feature-1');
 await rx.versionManager.switchBranch('main');
 ```
 
+Known limitation: suppose you move a child row away, delete its parent, create the parent again with its old id, and move the child back. With a `CASCADE` foreign key, the child row disappears locally when you switch to a branch that was forked before this. Switching back and pulling again do not bring it back; the remote is not affected. To avoid this, create the parent with a new id. If rows are already missing, pull into a new database. With a `RESTRICT` foreign key, PGlite cannot switch to that branch and reports a foreign key error; no data is lost. `0.0.32` does the same.
+
 ### Delete a branch
 
 ```typescript

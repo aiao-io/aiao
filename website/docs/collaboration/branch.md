@@ -58,6 +58,8 @@ await rx.versionManager.switchBranch('feature-1');
 await rx.versionManager.switchBranch('main');
 ```
 
+已知限制：把子行移走、删掉父行、用原来的 id 重建父行，再把子行挪回去，外键是 `CASCADE` 的：切到这之前分出的分支，子行会从本地消失，切回来、再拉取都不恢复，远端不受影响。重建父行时换一个新的 id 就不会遇到；已经少了的，换一个新库重新拉取。外键是 `RESTRICT` 的，PGlite 上切不到那条分支，报外键错误，数据不丢。`0.0.32` 也一样。
+
 ### 删除分支
 
 ```typescript
