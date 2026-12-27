@@ -124,7 +124,8 @@ done
 - `@aiao/rx-plugin-sync`、`@aiao/rx-plugin-working-tree`（修复丢数据）：调用 `rebindRemoteBackend()` 之后从头重拉，不再把本机早就有的记录记成「新增」，`discard()` 不会再把它们从本机删掉。升级之前就改绑过的，仍要先拉完、提交一次，再用 `discard()`；之后也不要用 `restore()` 整个恢复到改绑之前的提交，见[远端迁移页](../website/docs/migration/supabase-remote-backend.md)。
 - `@aiao/rx-plugin-working-tree`：启用提交能力的库里，`bigint` 与 `binary` 字段存得进、`discard()` 退得回、提交导得出。旧值在读的时候自动还原，不用迁移；以前已经提交的，`0.0.32` 及更早的设备仍然导不进，要先升级，见[工作树插件](../website/docs/plugins/rx-plugin-working-tree/README.md)。
 - `@aiao/rx-adapter-wa-sqlite`、`@aiao/rx-adapter-sqlite-wasm`、小程序适配器：空的 `Uint8Array` 存成零长度的字节，不再变成 `null`。以前已经存成 `null` 的认不回来，需要时重新赋值保存。
-- `@aiao/rx`：一个标签页保存完马上关掉，别的标签页里的活查询也看得到那一行（[#62](https://github.com/aiao-io/aiao/pull/62)），见[实时查询](../website/docs/model-query/query-realtime.md)。
+- `@aiao/rx`：一个标签页保存完马上关掉、刷新或崩溃，别的标签页里的活查询、工作树的待推数、重做栈与搜索都会补上那一行（[#62](https://github.com/aiao-io/aiao/pull/62)），见[实时查询](../website/docs/model-query/query-realtime.md)。每有标签页离开，留着的标签页都把正在订阅的查询重读一遍。自定义适配器读得到别的标签页提交内容的，要覆写 `seesPeerCommits` 返回 `true` 才会重读，默认是 `false`。新增事件 `PEER_LEFT_EVENT` / `PeerLeftEvent`；`createSearchHandle` 新增可选参数 `subscribeRereads`。
+- `@aiao/rx-plugin-history`（[#71](https://github.com/aiao-io/aiao/pull/71)）：同步期间才收到通知的本地写入仍可撤销；一批通知跨过清空时，只恢复清空之后写入的变更。npm 上的 `0.0.32` 已经带着这处修复，`v0.0.32` 标签里没有。
 - `@aiao/rx`：新增导出 `recordRemoteRebind()`、`hasRemoteRebind()`、`RX_REMOTE_REBIND_NAME`，供同步与工作树插件使用。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
