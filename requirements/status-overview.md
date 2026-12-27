@@ -21,7 +21,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 ## 进行中（2 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
-- [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)：未通过 AC#4、#7～#9、#13、#16、#18～#20、#32、#33、#35（12/35）
+- [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)：未通过 AC#13、#16、#19、#20、#32、#33、#35（7/35）
 
 ## 待评审（3 条）
 

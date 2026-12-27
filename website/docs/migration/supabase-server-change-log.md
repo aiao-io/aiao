@@ -28,7 +28,7 @@
 
 - **日志照落库的行写。** 没有改到行，就没有日志。登录用户没有读取权限的列不进日志，只留在[远端变更历史](../adapters/supabase.md#远端变更历史)里；整张表一列都没让他读的除外，那种表只靠日志下发。
 - **一次推送里，同一条记录改几次，合成一条日志、一条历史。** 每一列最后改的时间记在日志的 `columnTimes`。
-- **日志排好先后。** 新增和修改，父在前、子在后；删除，子在前、父在后；让出唯一值的，排在占用它的前面。设备一次拉一页，停在哪一条之后都存得下。
+- **日志排好先后。** 新增和修改，父在前、子在后；删除，子在前、父在后；让出唯一值、让出时段（区间排他）的，排在占用它的前面。设备一次拉一页，停在哪一条之后都存得下。先后照数据库里的约束排，见[日志照落库的行写](../adapters/supabase.md#日志照落库的行写)。
 - **没留下来的写入报被拒。** 新建被触发器丢掉、修改被改回原样、删除被拦下，推送结果的 `reason` 是 `denied`，设备照[被拒的推送](../plugins/rx-plugin-sync/README.md#被拒的推送)对齐。
 - **推送前多查几样**，对不上的整批拒绝，错误码 `RX002`，报错说出表名和列名：表没有登记同步；给了表里没有的列（值是空的不算）；新建的编号是大写的 uuid；源变更的实体和这张表登记的不是同一个；源变更的类型不是新增、修改、删除。
 - **没给的列由数据库填默认值。**
@@ -40,7 +40,7 @@
 2. **用直连或会话模式的连接串**，不用事务模式的连接池（Supabase 的 6543 端口）：命令里有会话级的 `SET`。
 3. **用建表的账号连。** Supabase 托管的是 `postgres`。换了别的账号会报 `must be owner of …`，整批回滚。
 4. **挑人少的时候，先停掉后台任务，请用户停止编辑。** 没推的修改留在设备上，升好以后接着推。
-5. **看一遍自己的覆盖脚本。** 改过 `rx_caller_buckets`、`rx_caller_grants`、`rx_caller_can_edit`、`rx_change_broadcast` 这类函数的，都要放进命令里：02、04 会把它们换回平台默认的实现。脚本里不能有 `BEGIN`、`COMMIT`，否则事务提前提交，后面出错就退不回来。`@aiao/rx-plugin-team` 的 `08-default-grants.sql` 也算覆盖，放进来之前先去掉它自带的这两行。
+5. **看一遍自己的覆盖脚本。** 改过 `rx_caller_buckets`、`rx_caller_grants`、`rx_caller_can_edit`、`rx_change_broadcast` 这类函数的，都要放进命令里：02、04 会把它们换回平台默认的实现。脚本里不能有 `BEGIN`、`COMMIT`，否则事务提前提交，后面出错就退不回来。`@aiao/rx-plugin-team` 的 `08-default-grants.sql` 也算覆盖，放进来之前先去掉它自带的这两行。这份脚本以后每次升级和退回都要再跑，写成能重复执行的：加列用 `ADD COLUMN IF NOT EXISTS`，建策略之前先 `DROP POLICY IF EXISTS`。只做一次的（例如先删掉一个视图、最后再建回来）另放一份，只加进这一次的命令。
 6. **留出空间。** 换下来的旧日志存在 `rx_change_before_rebuild`，和原来的日志一样大。这张表不要删：脚本靠它认出已经重做过，[退回旧版](#退回旧版)也要用它。
 
 ## 生成补齐脚本
@@ -106,14 +106,14 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 | 7    | `production/rx-change-grants.sql`       | 生产权限。自己另外收紧过日志表权限的脚本，排在它后面：它会重新授权给登录用户 |
 
 - **一个事务。** 任何一步失败，全部回滚，库和升级之前一样。
-- **次序不能换。** 02 与 04 要配套：只重跑其中一份旧的，推送会停下，报 `RX006` 并点名哪一份过旧，什么都不写；不经推送直接改表照常记日志。把整条命令重跑一遍就恢复。
-- **可以重复执行。** 升级过的库再跑一遍，除了下面两种，什么都不变。
+- **次序不能换。** 02 与 04 要配套：只重跑其中一份旧的，推送会停下，报 `RX006` 并点名哪一份过旧，什么都不写；不经推送直接改表照常记日志。把整条命令再跑一遍就恢复。误跑的是旧的 02，日志还会再重做一次：没有分区的表，每台设备又重新下载一遍；[限制了谁能读的表](#限制了谁能读的表)确认过的也再问一次，把确认带上。
+- **可以重复执行。** 升级过的库再跑一遍，除了下面两种，什么都不变。它要把日志跟业务表从头核对一遍，每十万条日志几秒钟，这期间推送和拉取等着。
 - **漏了补齐脚本，或者后来又多了一个应用**，把补齐脚本加进命令，整条再跑一遍就补上。它这次改动了有记录的表，日志就再重做一次：没有分区的表，每台设备又重新下载一遍。命令里没有补齐脚本的，重做日志时会报一行 `rx: tables and columns were taken as they are, this command had no script of entityTablesSql()`。
-- **升级之后自己登记过表、加过列**，也把整条命令再跑一遍。登记之前就在表里的行，登记时不会补发给设备，再跑一遍才补上；自己加的列是空的，设备以前写过的值还在换下来的旧日志里，脚本列出来问你[要不要填](#后来才加的列)。这两种也会再重做一次日志。
+- **升级之后自己动过表**，也把整条命令再跑一遍：登记过表，加过列，改过列名，停着触发器改过数据。登记之前就在表里的行，登记时不会补发给设备，再跑一遍才补上；自己加的列是空的，设备以前写过的值还在换下来的旧日志里，脚本列出来问你[要不要填](#后来才加的列)。这几种也会再重做一次日志。
 - **`SET statement_timeout = 0` 要带。** 重做日志是一整条语句，Supabase 托管库的 `postgres` 默认只给两分钟，写在脚本里面不管用。
 - **不要重跑整份 `01-rx-system-tables.sql`。** 它末尾给开发与测试库用的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会连业务表的权限一起放宽。
 - **漏跑了重做日志那一份**，权限脚本会给出警告 `rx: the change log written before this upgrade has not been rebuilt yet`。推送和拉取照常，但要马上把整条命令补跑一遍：补跑之前，升级前推过、没等到答复的修改再推一次，服务端认不出来，会盖掉别人后来的修改。
-- 只能用 Supabase SQL Editor 的，把 `BEGIN;`、`SET statement_timeout = 0;`、上面各份文件的完整内容（照次序）和 `COMMIT;` 放在**同一次执行**里，不要分开提交。旧日志多的库用 psql。
+- 只能用 Supabase SQL Editor 的，把 `BEGIN;`、`SET statement_timeout = 0;`、上面各份文件的完整内容（照次序）和 `COMMIT;` 放在**同一次执行**里，不要分开提交。停下来以后要加的 `SET rx.change_log_…;` 写在 `BEGIN;` 后面，也在这同一次执行里，单独执行一次不起作用。旧日志多的库用 psql。
 
 ### 从 0.0.29 及更早的版本升级
 
@@ -161,17 +161,18 @@ SELECT to_regclass('public.rx_change_before_rebuild');
 
 有要人定的，脚本一次列全再报错，psql 的退出码是 3，这时库里什么都没改。处理完，把整条命令再跑一遍。
 
-| 报错里的这一行                                                                                                                                   | 原因                                                             | 怎么办                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `public.invoices (Invoice): no such table`                                                                                                       | 应用要同步这张表，服务器上没有                                   | 先建表，写好谁能读、谁能写。这要人定，脚本不代建                   |
-| `public.todos: authenticated has privileges on single columns only, add these columns and grant them first: note varchar`                        | 登录用户只能按列读写这张表，新列给不给，脚本不知道               | 在自己的覆盖脚本里照列出的类型加上列、写好授权                     |
-| `public.todos.kind: required by the application, 2 of 3 rows have no value, for example id …`                                                    | 应用要求必填，又没声明默认值，有的行却是空的：设备存不下这样的行 | 在实体上声明默认值，重新生成补齐脚本；或者自己填好；不要的行就删掉 |
-| `public.notes: its read policies do not open every row to every signed-in user, the change log does`                                             | 没有分区的表，日志所有登录用户都读得到；这张表却限制了谁能读     | 看[下面](#限制了谁能读的表)                                        |
-| `public.todos.color: the table is empty or at the default in 2 rows where devices last wrote something else, for example id …`                   | 设备先推了这一列，表里当时没有，列是后来才加的                   | 看[下面](#后来才加的列)                                            |
-| `public.todos.code: cannot be filled from the change log, duplicate key value violates unique constraint …`                                      | 点名要填的值，表上的约束不让填                                   | 改好跟它撞上的行，或者不点这一列                                   |
-| `public.old_notes: registered as public."Note" like public.notes, only the rows of public.notes go into the rebuilt change log`                  | 两张表登记成了同一个实体                                         | 核对登记。该同步的确实是后面那一张，就确认                         |
-| `public."Draft": the change log has this entity, no table is registered for it`                                                                  | 没用补齐脚本：日志里有的实体，表没登记                           | 用补齐脚本；应用不再要它的，确认                                   |
-| `public.todos.size: the change log has values for it, the table has no such column`、`public.todos.meta: devices write JSON, the column is text` | 没用补齐脚本：表缺列，或者 JSON 存成了文本                       | 用补齐脚本；应用不再要这一列的，确认                               |
+| 报错里的这一行                                                                                                                                   | 原因                                                             | 怎么办                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `public.invoices (Invoice): no such table`                                                                                                       | 应用要同步这张表，服务器上没有                                   | 先建表，写好谁能读、谁能写。这要人定，脚本不代建                             |
+| `public.todos: authenticated has privileges on single columns only, add these columns and grant them first: note varchar`                        | 登录用户只能按列读写这张表，新列给不给，脚本不知道               | 在自己的覆盖脚本里照列出的类型加上列（`ADD COLUMN IF NOT EXISTS`）、写好授权 |
+| `public.todos.kind: required by the application, 2 of 3 rows have no value, for example id …`                                                    | 应用要求必填，又没声明默认值，有的行却是空的：设备存不下这样的行 | 在实体上声明默认值，重新生成补齐脚本；或者自己填好；不要的行就删掉           |
+| `public.notes: its read policies do not open every row to every signed-in user, the change log does`                                             | 没有分区的表，日志所有登录用户都读得到；这张表却限制了谁能读     | 看[下面](#限制了谁能读的表)                                                  |
+| `public.todos.color: the table is empty or at the default in 2 rows where devices last wrote something else, for example id …`                   | 设备先推了这一列，表里当时没有，列是后来才加的                   | 看[下面](#后来才加的列)                                                      |
+| `public.todos.code: cannot be filled from the change log, duplicate key value violates unique constraint …`                                      | 点名要填的值，表上的约束不让填                                   | 改好跟它撞上的行，或者不点这一列                                             |
+| `public.todos.colour: named in rx.change_log_fill, but there is nothing to fill`                                                                 | 点名的列写错了名字，或者没有要填的                               | 改对名字，或者去掉这一个                                                     |
+| `public.old_notes: registered as public."Note" like public.notes, only the rows of public.notes go into the rebuilt change log`                  | 两张表登记成了同一个实体                                         | 核对登记。该同步的确实是后面那一张，就确认                                   |
+| `public."Draft": the change log has this entity, no table is registered for it`                                                                  | 没用补齐脚本：日志里有的实体，表没登记                           | 用补齐脚本；应用不再要它的，确认                                             |
+| `public.todos.size: the change log has values for it, the table has no such column`、`public.todos.meta: devices write JSON, the column is text` | 没用补齐脚本：表缺列，或者 JSON 存成了文本                       | 用补齐脚本；应用不再要这一列的，确认                                         |
 
 前三种来自补齐脚本，它还会检查别的几样，见 [`@aiao/supabase-sql` 的说明](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md#什么情况会停下来)。其余来自重做日志那一份：逐行看过、照数据库里现在的样子就行的，在第一个 `-f` 前面加一句确认，整条再跑：
 
@@ -179,7 +180,7 @@ SELECT to_regclass('public.rx_change_before_rebuild');
   -c "SET rx.change_log_confirmed = 'on'" \
 ```
 
-有两种确认了也不放行，要先改好：必填的列空着（两份脚本都会报），点了名却填不了。
+有三种确认了也不放行，要先改好：必填的列空着（两份脚本都会报），点了名却填不了，点了名却没有要填的。
 
 #### 限制了谁能读的表
 
@@ -192,7 +193,7 @@ WHERE polrelid = 'public.rx_change'::regclass AND polcmd IN ('r', '*') AND NOT p
 ```
 
 - 有一条 `AS RESTRICTIVE` 的读取策略管着这张表，才能确认。报错的那一行后面也会列出这些策略的名字：`except for what these policies on rx_change hold back: …`。
-- 没有，就不要确认。给这张表[声明分区](../adapters/supabase.md#声明业务表分区)，或者先在日志表上加一条同样的限制。
+- 没有，就不要确认。给这张表[声明分区](../adapters/supabase.md#声明业务表分区)，或者先在日志表上加一条同样的限制。声明分区的，分区列、策略和登记都写进这条命令的覆盖脚本，跟升级一起做。不要先在旧库上单独声明：旧版的登记会删掉这张表以前的日志，只留在日志里的值就填不回来了。
 - 本来就让所有登录用户读、只是策略没写成 `true` 的表，可以直接确认。
 
 #### 后来才加的列
@@ -247,6 +248,7 @@ WHERE polrelid = 'public.rx_change'::regclass AND polcmd IN ('r', '*') AND NOT p
 - **停在非主线分支上的设备**，升级后第一次同步，分支里改过的记录会先显示主线的值，切换一次分支就恢复。分支的修改不丢。
 - **按条件同步、升级那一刻还没拉到最新的设备**，不知道某条记录已经不符合条件，会留着旧的那条。
 - **按授权分区同步的表，登记同步之前就有、后来停着触发器删掉的行**：数据库里没有痕迹，原来的设备上会一直留着，要清空本机数据重新下载。
+- **停着同步触发器改过的数据**：没有分区的表，把整条命令再跑一遍就补上。按授权分区同步的表，日志不带内容，要跟[远端变更历史](../adapters/supabase.md#远端变更历史)比，那一行的历史清理过就看不出来。以后改数据，不要停同步触发器。
 - **PostgreSQL 的分区表**（`PARTITION BY`），各个分块里有重复的 `id`：重做日志会整批退回，先处理重复。
 
 ## 退回旧版
@@ -266,7 +268,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 - 日志一条不删，业务数据不动，设备接着原来的进度拉。
 - 退回脚本要跑：旧版认不出升级之前推过的改动，不跑的话，设备重推会写第二遍。漏跑了，下次升级会自己把日志重做好。
 - 有一种推送退回之后认不出来：升级之后推的，没有改到任何内容，答复又丢了。设备再推一次，会盖掉别人后来的修改。
-- `rx_change_before_rebuild` 会改名留底，名字后面加上退回的时间。
+- `rx_change_before_rebuild` 会改名留底，名字后面加上退回的时间。这一份也不要删，再升级时要从里面取值。
 - 推送与日志回到旧版的行为，只适合短时间用。再升级时照样跑[升级命令](#升级命令)，日志会重新做一遍。
 - 已经上线用 0.1.0 客户端的版本，就不要退：按计划它连到旧脚本会拒绝同步。
 
