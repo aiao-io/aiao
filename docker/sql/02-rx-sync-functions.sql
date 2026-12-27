@@ -2009,6 +2009,7 @@ END;
 $$;
 
 -- 这条日志是不是同一次推送里补的（见 rx_write_changes）：跟这条记录上一条日志改完的样子相同（内部函数，只由 rx_pull_changes 调用）。
+-- 直接改表的不算（历史里记着来源）：同一行上的 AFTER 触发器又改了它，里外两步改完的样子也相同，外面那步要照样换成整行新增。
 -- 以属主的身份读，只答是不是：照登录用户的读取策略读，规划器估成只有一行，会把这条记录的日志全取出来再排。
 -- 加 0、套上 COALESCE，也是为了规划器：只剩 idx_rx_change_record 用得上，不会把整张日志倒着翻，也不会按别的列找；
 -- 套上之后它估一半的行符合，知道翻到第一条就能停
@@ -2019,14 +2020,19 @@ STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT change."afterData" IS NOT DISTINCT FROM (
+    -- 用 CASE：样子不同的不必再翻历史
+    SELECT CASE WHEN change."afterData" IS NOT DISTINCT FROM (
         SELECT earlier."afterData" FROM public.rx_change AS earlier
         WHERE earlier."entityId" = change."entityId" AND earlier.id + 0 < change.id
           AND COALESCE(earlier.namespace = change.namespace, false) AND COALESCE(earlier.entity = change.entity, false)
           AND COALESCE(earlier."branchId" = change."branchId", false)
         ORDER BY earlier.id + 0 DESC
         LIMIT 1
-    )
+    ) THEN NOT EXISTS (
+        SELECT 1 FROM public.rx_change_history AS written
+        WHERE written.namespace = change.namespace AND written.entity = change.entity AND written."entityId" = change."entityId"
+          AND written."changeId" = change.id AND written.source = 'trigger'
+    ) ELSE false END
     FROM public.rx_change AS change WHERE change.id = p_id
 $$;
 

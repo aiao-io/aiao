@@ -765,6 +765,31 @@ test('按条件同步：不经推送直接删掉的、补给推送设备的删�
   }
 });
 
+test('按条件同步：直接改表时 AFTER 触发器回写同一行，刚符合条件的记录照样给整行', async t => {
+  const server = await createServer({
+    tables: 'CREATE TABLE tasks (id uuid PRIMARY KEY, title text, status text);',
+    serverOnly: `
+      CREATE FUNCTION public.stamp() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE public.tasks SET title = title || '!' WHERE id = NEW.id;
+        RETURN NULL;
+      END $$;
+      CREATE TRIGGER a_stamp AFTER UPDATE OF status ON public.tasks FOR EACH ROW
+        WHEN (NEW.status = 'open' AND OLD.status <> 'open') EXECUTE FUNCTION public.stamp();
+    `,
+    entities: { tasks: 'Task' }
+  });
+  t.after(() => server.close());
+  const ben = await server.device(BEN);
+  await server.db.exec(`INSERT INTO public.tasks VALUES ('${id(1)}', '甲', 'closed')`);
+  await ben.pullWhere('tasks', 'status', 'open');
+  await server.db.exec(`UPDATE public.tasks SET status = 'open' WHERE id = '${id(1)}'`);
+
+  await ben.pullWhere('tasks', 'status', 'open');
+
+  assert.deepEqual(await ben.table('tasks'), await server.table('tasks'));
+});
+
 test('不经推送直接改表：触发器当场写，一步一条，内容是改完的样子', async () => {
   const mark = await server.mark();
   await server.db.exec(`
