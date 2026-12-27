@@ -127,6 +127,7 @@ done
 - `@aiao/rx-adapter-pglite`：删除过的记录重新保存、撤回删除或切换分支后又出现时，实体的 `removed` 标记清掉，与 SQLite 适配器一致；以前一直是 `true`，按它显示的界面会把记录当成已删除。
 - `@aiao/rx-adapter-pglite`：安装版的 OPFS 模式（`opfs-ahp://`）能用了。Worker 由使用方的打包工具带进产物，不用再手工复制到 `/assets/`；新增子路径 `./worker` 与选项 `worker`，Angular CLI 要由应用自己创建 Worker。Worker 起不来或打不开库时 `connect()` 抛错误码 `WORKER_START_FAILED`，以前一直等待。同一个库只在一个标签页里打开，原因见 [OPFS 模式](../website/docs/adapters/pglite.md#opfs-模式实验性)。包里不再带约 51 MB 的 Worker 文件。
 - `@aiao/rx-adapter-pglite`（IndexedDB 存储，已知问题，会丢数据）：两个标签页同时开着同一个库，后落盘的一页会盖掉另一页已经保存的内容，不报错；`0.0.31` 也一样。适配器目前不拦第二个标签页，这一版只在文档里写明并给出应用里拦的写法，见[同一个库只在一个标签页里打开](../website/docs/adapters/pglite.md#同一个库只在一个标签页里打开)。
+- `@aiao/rx`（已知问题，会一直拉不下来）：已经发布过的必填字段改成可空，旧库里的列仍是非空的，`connect()` 不报错；别的设备把它留空或清空后，这些设备的 `pull()`、`sync()` 每次都失败，别的实体也一样。`0.0.31` 也一样。这一版在文档里写明怎么用迁移放开旧列，PGlite、SQLite 3.53 及以上、更低的 SQLite 各一种写法；由平台自动放开排在 `0.0.33`。
 - `@aiao/rx-adapter-pglite` 配 Vite 6：要写 `worker: { format: 'es' }`，只用 IndexedDB 或内存模式也一样，否则生产构建报 `Invalid value "iife" for option "worker.format"`。Vite 8 不用写；Vite 7 没有测过。
 - SQLite 系适配器：写锁被另一个进程或窗口长时间占着时，撞锁重试从头到尾最多 8 秒。桌面端（Electron、Tauri）约 5 秒就报 `database_busy`，以前几次等待叠加，最坏要四十多秒；浏览器端照旧。等更久才放开的锁，以前可能等得到，现在会报忙，应用要自己重试。
 - `@aiao/rx-adapter-tauri` 的 Rust 宿主（修复）：启动时把改名前的 `rxdb-data`、`rxdb-files` 目录改成现名，旧名处若是普通文件，现在不动它、照常启动。以前现名目录已在时启动报 `open_failed`，不在时会把这个文件改名成现名，之后建目录失败。旧名处是目录或符号链接时照旧。Electron 演示应用的 `desktop-legacy-directories.ts` 同样改了，照抄过它的应用要自己跟着改。
