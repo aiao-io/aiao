@@ -8,10 +8,14 @@
 import {
   AiaoRxChange,
   AiaoRxUniqueHandoverError,
+  ENTITY_LOCAL_CREATE_EVENT,
+  ENTITY_LOCAL_REMOVE_EVENT,
+  ENTITY_LOCAL_UPDATE_EVENT,
   getAiaoRxChangeKey,
   getEntityMetadata,
   MAIN_BRANCH_ID,
   type AiaoRx,
+  type AiaoRxEntityId,
   type EntityBase,
   type EntityType,
   type IAiaoRxChange,
@@ -44,6 +48,8 @@ import {
 import type { CheckConstraintSuiteFactory, CheckConstraintSuiteVersionManager } from './types.js';
 
 type Values = Record<string, unknown>;
+/** 一次实体事件里带的几行 */
+type EventRows = readonly { entity: string; id: AiaoRxEntityId; patch: Values | null }[];
 /** 名字 → 哪个实体、哪几列 */
 type Rows = Readonly<Record<string, readonly [EntityType, Values]>>;
 /** 一步修改：改几列、删掉（`null`），或新建一行 */
@@ -427,6 +433,36 @@ class NamedRows {
     return state;
   }
 
+  /**
+   * 做 `work` 期间发出的实体事件：一次事件里每一行只出现一次，带的补丁是做完之后库里的值。
+   * 换手中途退回重写时，回滚掉的那一趟不能跟着发出来。
+   *
+   * 只能包住重放之后的重放：普通保存的事件由触发器异步送达，紧跟着保存做的话会混进来。
+   */
+  async expectCleanEvents(work: () => Promise<void>): Promise<void> {
+    const batches: EventRows[] = [];
+    const collect = (event: object): void => void batches.push((event as { entities: EventRows }).entities);
+    const types = [ENTITY_LOCAL_CREATE_EVENT, ENTITY_LOCAL_UPDATE_EVENT, ENTITY_LOCAL_REMOVE_EVENT] as const;
+    for (const type of types) this.#rx.addEventListener(type, collect);
+    try {
+      await work();
+    } finally {
+      for (const type of types) this.#rx.removeEventListener(type, collect);
+    }
+    const state = await this.state();
+    const names = new Map([...this.#rows].map(([name, [, id]]) => [id, name]));
+    for (const batch of batches) {
+      const keys = batch.map(({ entity, id }) => `${entity} ${String(id)}`);
+      expect(keys, '一次事件里一行只出现一次').toEqual([...new Set(keys)]);
+      for (const { id, patch } of batch) {
+        const stored = state[names.get(String(id)) ?? ''];
+        if (!stored || !patch) continue;
+        const written = Object.keys(patch).filter(field => field in stored);
+        expect(patch, '事件带的是最终值').toMatchObject(Object.fromEntries(written.map(f => [f, stored[f]])));
+      }
+    }
+  }
+
   /** 按拉取的方式写入一批更新与删除：不记变更日志 */
   async pull(batch: Readonly<Record<string, Values | null>>): Promise<void> {
     const actions: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
@@ -555,7 +591,7 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
         await expectOutcome(rows, () => versionManager.history().undo(), isStuck ? undefined : initial);
         if (isStuck) return;
         const wanted = refused.includes('forth') ? undefined : edited;
-        await expectOutcome(rows, () => versionManager.history().redo(), wanted);
+        await expectOutcome(rows, () => rows.expectCleanEvents(() => versionManager.history().redo()), wanted);
       })
     );
 

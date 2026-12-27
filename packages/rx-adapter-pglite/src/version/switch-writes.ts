@@ -354,7 +354,11 @@ export const applySwitchWrites = async (
       remove,
       restrictedBy,
       attempt: work => inSavepoint(sink, work),
-      mergeLog: work => withMergedChangeLog(sink, work)
+      mergeLog: work => {
+        // 经临时值重写之前，上一趟已经退回保存点：它读回的行也要丢掉，不然事件成倍发出
+        clearResults();
+        return withMergedChangeLog(sink, work);
+      }
     };
     return writeUntilSettled(sink, indexes, opaque, target, () => {
       clearResults();
