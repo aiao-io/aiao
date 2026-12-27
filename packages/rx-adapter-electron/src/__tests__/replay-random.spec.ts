@@ -25,6 +25,8 @@ const writeInCurrentOrder = async (
         write: async step => target.write(step),
         patch: async patch => target.patch(patch),
         remove: async ({ metadata }, ids) => target.remove(metadata, ids),
+        // 别的外键都推迟到提交才查，写的时候就报的只有 RESTRICT
+        restrictedBy: error => (String(error).includes('FOREIGN KEY constraint failed') ? '外键' : undefined),
         attempt: work => target.savepoint(work),
         mergeLog: work => work()
       });

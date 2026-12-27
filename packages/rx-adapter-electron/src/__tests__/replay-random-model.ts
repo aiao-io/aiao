@@ -42,6 +42,13 @@ export class Random {
   pick<T>(items: readonly T[]): T {
     return items[this.below(items.length)];
   }
+
+  shuffle<T>(items: readonly T[]): T[] {
+    return items
+      .map(item => ({ item, rank: this.next() }))
+      .sort((left, right) => left.rank - right.rank)
+      .map(({ item }) => item);
+  }
 }
 
 /** 一张表：列能取哪些值；外键、索引与约束都从实体元数据来 */
@@ -162,6 +169,15 @@ export class ModelWorld {
         });
         continue;
       }
+      const held = this.#restrictingRows(metadata, row, before);
+      if (held.length > 0 && dice < 0.6) {
+        // 挂着就不让改号的先摘下，上级改完再挂回去
+        for (const child of held) update(child.metadata, child.id, child.cleared);
+        update(metadata, id, this.#randomRow(random, table, before));
+        const moved = before.get(metadata)!.get(id)!;
+        for (const child of held) update(child.metadata, child.id, child.attachTo(moved));
+        continue;
+      }
       const indexes = [...metadata.indexMap.values()].filter(({ unique, name }) => unique === true && name !== 'id');
       if (rows.length > 1 && indexes.length > 0 && dice < 0.5) {
         // 经临时值互换
@@ -197,7 +213,12 @@ export class ModelWorld {
     });
     return {
       initial,
-      batch: { removals, steps: [...inserts, ...updates], includesCascades: options.logsCascades } satisfies ModelBatch,
+      // 各条写入路径交来的先后不一样，写成什么样不该看它
+      batch: {
+        removals,
+        steps: [...random.shuffle(inserts), ...random.shuffle(updates)],
+        includesCascades: options.logsCascades
+      } satisfies ModelBatch,
       wanted: this.describe(options.logsCascades ? before : this.#knowable(initial, before, touched))
     };
   }
@@ -330,6 +351,23 @@ export class ModelWorld {
     if (rows)
       for (const [metadata, group] of rows) for (const row of group.values()) this.#insert(database, metadata, row);
     database.exec('COMMIT;');
+  }
+
+  /** 引用着这一行、又不让它改号的几行，连同怎么摘下、怎么挂回去 */
+  #restrictingRows(parent: EntityMetadata, row: Row, current: Snapshot) {
+    return [...current].flatMap(([metadata, rows]) =>
+      metadata.foreignKeys
+        .filter(({ mappedEntity, onUpdate }) => mappedEntity === parent.name && onUpdate === 'RESTRICT')
+        .flatMap(({ properties, mappedProperties }) => {
+          const attachTo = (to: Row): Row =>
+            Object.fromEntries(properties.map((field, index) => [field, to[mappedProperties[index]]]));
+          const cleared: Row = Object.fromEntries(properties.map(field => [field, null]));
+          const key = Object.entries(attachTo(row));
+          return [...rows]
+            .filter(([, child]) => key.every(([field, value]) => child[field] === value))
+            .map(([id]) => ({ metadata, id, cleared, attachTo }));
+        })
+    );
   }
 
   /** 一行的随机取值：外键有一半机会真的引用一行 */

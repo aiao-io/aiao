@@ -9,6 +9,9 @@
  *
  * 可能带动的一批照排好的次序写，写完核对，对上了什么也不改；对不上就退回，改成从上级到下级重写（见
  * `temporary-handover.ts`），那条路也写不对就拒绝。
+ *
+ * `RESTRICT` 带不歪下级，只是不让上级改。有的后端当场就拦（PostgreSQL），这一批里的下级刚写到新号下面，占着那个号的上级
+ * 就让不出来了。同样退回重写：那条路先把下级松开。
  */
 
 import type { EntityMetadata } from '../entity/metadata.interface.js';
@@ -30,7 +33,7 @@ import {
   type UniqueWriteTarget
 } from './temporary-handover.js';
 
-/** 一条可能带歪下级的外键 */
+/** 一条可能带歪下级、或者拦下上级的外键 */
 export interface CarryingReference extends Reference {
   /** 删掉的上级，号会不会由这一批里的别人接手 */
   readonly isInherited: boolean;
@@ -47,7 +50,7 @@ const writtenFieldsOf = (steps: readonly UniqueWriteStep[]): Map<string, Set<str
 };
 
 /**
- * 找出可能把这一批写下的外键带歪的那几条：下级写了外键的列，上级又在同一批里改号，或删掉之后号由别人接手。
+ * 找出照次序写可能写不对的外键：下级写了外键的列，上级又在同一批里改号，或删掉之后号由别人接手。
  *
  * @param steps - 这一批的插入与更新
  * @param removed - 有行要删的实体
@@ -62,11 +65,11 @@ export const carryingReferencesOf = (
   const removedEntities = new Set(removed.map(entityKeyOf));
   const children = new Set(steps.flatMap(({ metadata, row }) => (row ? [metadata] : [])));
   return [...children].flatMap(referencesOf).flatMap(reference => {
-    const { child, fields, parent, parentFields, onUpdate, restricts, deletes } = reference;
+    const { child, fields, parent, parentFields, onUpdate, deletes } = reference;
     const touches = (entities: ReadonlyMap<string, ReadonlySet<string>>, entity: string, of: readonly string[]) =>
       of.some(field => entities.get(entity)?.has(field));
     if (!touches(written, child, fields)) return [];
-    const isMoving = ACTING.has(onUpdate) && !restricts && touches(updated, parent, parentFields);
+    const isMoving = ACTING.has(onUpdate) && touches(updated, parent, parentFields);
     const isInherited = deletes && removedEntities.has(parent) && touches(written, parent, parentFields);
     return isMoving || isInherited ? [{ ...reference, isInherited }] : [];
   });
@@ -108,7 +111,7 @@ const findMisplaced = async <R, T>(
 };
 
 /**
- * 照排好的次序写，写完核对；下级被带歪了就退回，改成从上级到下级重写。
+ * 照排好的次序写，写完核对；下级被带歪、或上级被下级当场拦下了就退回，改成从上级到下级重写。
  *
  * @param writes - 排好的一批
  * @param target - 怎么读写库；失败时由调用方整批退回，退回之后可以重写
@@ -118,7 +121,9 @@ export const writeVerified = async <R extends { readonly metadata: EntityMetadat
   { order, references, handover }: VerifiedWrites<R, T>,
   target: UniqueWriteTarget<R, T>
 ): Promise<void> => {
-  const checked = references.filter(({ isInherited }) => isInherited || target.includesCascades);
+  const checked = references.filter(
+    ({ isInherited, restricts }) => isInherited || (target.includesCascades && !restricts)
+  );
   const entities = new Set(checked.flatMap(({ child, parent }) => [child, parent]));
   const layers = await readLayers(
     handover.steps.filter(({ metadata }) => entities.has(entityKeyOf(metadata))),
@@ -135,7 +140,7 @@ export const writeVerified = async <R extends { readonly metadata: EntityMetadat
       if (isMisplaced) throw new Error('下级被带歪了，退回重写');
     });
   } catch (error) {
-    if (!isMisplaced) throw error;
+    if (!isMisplaced && target.restrictedBy?.(error) === undefined) throw error;
     await writeTemporaryHandover(handover, target);
   }
 };

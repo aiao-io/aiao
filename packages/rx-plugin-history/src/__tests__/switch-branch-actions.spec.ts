@@ -15,7 +15,8 @@ type FindRepositoryMock = { find: ReturnType<typeof vi.fn> };
 const emptyActions = () => ({
   deletes: new Map(),
   updates: new Map(),
-  inserts: new Map()
+  inserts: new Map(),
+  includesCascades: true
 });
 
 const USER_KEY = `public:User:${getAiaoRxEntityIdentityKey('user-1')}`;
@@ -499,6 +500,16 @@ describe('get_switch_version_actions（逆向分支）', () => {
     // INSERT 的逆向落在 deletes，DELETE 的逆向落在 inserts
     expect(actions.deletes.get(USER_KEY)?.inversePatch).not.toBe(insert.patch);
     expect(actions.inserts.get(USER_KEY)?.patch).not.toBe(remove.inversePatch);
+  });
+
+  it('全是本机还没推送的变更才算记齐了级联；叠加的几批里有一批没记齐，整个就没记齐', () => {
+    const local = change({ id: 8, type: 'UPDATE', patch: { name: 'Jane' }, inversePatch: { name: 'John' } });
+    const synced = change({ id: 9, type: 'UPDATE', remoteId: 3, patch: { age: 25 }, inversePatch: { age: 20 } });
+
+    expect(get_switch_version_actions([local], true).includesCascades).toBe(true);
+    const mixed = get_switch_version_actions([local, synced], true);
+    expect(mixed.includesCascades).toBe(false);
+    expect(get_switch_version_actions([local], false, mixed).includesCascades).toBe(false);
   });
 
   it('合并逆向 UPDATE 时不得原地改写源 change', () => {

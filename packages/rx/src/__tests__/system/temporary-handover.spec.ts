@@ -649,6 +649,31 @@ describe('次序排得开，下级却会被带歪的：写完核对，对不上�
     expect(rows).toMatchObject({ 'Parcel p': at('S', '2') });
   });
 
+  it.each([false, true])('接力改号，不让改号的下级都在批里：当场拦下的先松开再写（当场就拦：%s）', async restricts => {
+    const { route, rows } = await replay(
+      { ...PLACES, 'Claim c': at('S', '1'), 'Claim d': at('S', '2') },
+      { 'Claim c': { slot: '2' }, 'Claim d': { slot: '3' }, 'Place b': { slot: '3' }, 'Place a': { slot: '2' } },
+      { restricts }
+    );
+    expect(route).toBe(restricts ? '从上级到下级' : '一次写成');
+    expect(rows).toEqual({
+      'Place a': at('S', '2'),
+      'Place b': at('S', '3'),
+      'Claim c': at('S', '2'),
+      'Claim d': at('S', '3')
+    });
+  });
+
+  it('接力改号，批外还有不让改号的：报错点名外键，给走得通的办法', async () => {
+    await expectRefused(
+      { ...PLACES, 'Claim c': at('S', '1'), 'Claim local': at('S', '1') },
+      { 'Claim c': { slot: '2' }, 'Place b': { slot: '3' }, 'Place a': { slot: '2' } },
+      { restricts: true },
+      '它们换了被引用的值，还有别的记录引用着它们原来的值',
+      '不再引用它们'
+    );
+  });
+
   it('写的时候抛的别的错误原样抛出', async () => {
     const failure = new Error('磁盘满了');
     const afterWrite = () => {

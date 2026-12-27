@@ -247,6 +247,23 @@ const SCENARIOS: readonly Scenario[] = [
     logsCascades: true
   },
   {
+    title: '房间接力改号，挂着就不让改号的先摘下、改完再挂上',
+    rows: {
+      a: [HandoverRoom, at('S', '1')],
+      b: [HandoverRoom, at('S', '2')],
+      ka: [HandoverLock, at('S', '1')],
+      kb: [HandoverLock, at('S', '2')]
+    },
+    edits: [
+      ['ka', at(null, null)],
+      ['kb', at(null, null)],
+      ['b', { slot: '3' }],
+      ['a', { slot: '2' }],
+      ['ka', at('S', '2')],
+      ['kb', at('S', '3')]
+    ]
+  },
+  {
     title: '旧上级删掉、别人接手它的编号：贴纸留在原来的编号',
     rows: {
       a: [HandoverNode, { code: '1', parentId: null }],
