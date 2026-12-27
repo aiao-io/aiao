@@ -677,16 +677,22 @@ describe('次序排得开，下级却会被带歪的：写完核对，对不上�
     expect(rows).toMatchObject({ 'Node c': { code: '1' }, 'Tag t': { code: '1' } });
   });
 
-  it('一条里既让出旧号、又引用接手旧号的那一条：不写成自己的上级，整批拒绝（planning-M4）', async () => {
-    await expectRefused(
-      { 'Dept x': { code: 'X', parentCode: null }, 'Dept y': { code: 'Y', parentCode: 'X' } },
-      { 'Dept y': { code: 'Z', parentCode: 'Y' }, 'Dept x': { code: 'Y' } },
-      {},
-      '唯一索引 code',
-      '它们换了被引用的值',
-      'handover.Dept 的外键绕回它自己'
-    );
-  });
+  it.each<[string, Batch]>([
+    ['接手的是原来的上级', { 'Dept y': { code: 'Z', parentCode: 'Y' }, 'Dept x': { code: 'Y' } }],
+    ['接手的是新建的', { 'Dept y': { code: 'Z', parentCode: 'Y' }, '+ Dept n': { code: 'Y', parentCode: null } }]
+  ])(
+    '一条里既让出旧号、又引用接手旧号的那一条：不写成自己的上级，整批拒绝（planning-M4，%s）',
+    async (_title, batch) => {
+      await expectRefused(
+        { 'Dept x': { code: 'X', parentCode: null }, 'Dept y': { code: 'Y', parentCode: 'X' } },
+        batch,
+        {},
+        '唯一索引 code',
+        '它们换了被引用的值',
+        'handover.Dept 的外键绕回它自己'
+      );
+    }
+  );
 
   it('要接手的号由一条等下级离开才能删的记录占着：拒绝，不丢下级', async () => {
     await expectRefused(

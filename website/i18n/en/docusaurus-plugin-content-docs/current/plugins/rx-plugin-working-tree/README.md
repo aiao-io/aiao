@@ -644,6 +644,8 @@ When several rows in one commit swap, rotate, or pass along a unique value, othe
 - or one of the records in the swap is being deleted;
 - or the foreign key references the same table, for example departments that store their parent by code.
 
+When the foreign key references the same table, a commit without a swap can fail to import too, for example when a department changes its code and gives the old code to its parent. Avoid it or work around it in the same way as a swap.
+
 PGlite has one more case: the device has records that are not in the commit, for example in a table that is not versioned, and they reference the old values with `onUpdate: RESTRICT`. Clear those references or point them somewhere else, import, then set them back. No detour is needed.
 
 When a commit cannot be imported, `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. The device that creates the commit gets no warning.
