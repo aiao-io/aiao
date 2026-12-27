@@ -175,7 +175,10 @@ Known limitations:
 - When two tabs of one database push at the same time and one of them stops halfway, it can set rows the other tab already pushed back to an intermediate state. Edit those rows again.
 - For tables with an expression unique index or an exclusion constraint, the push cannot tell which value a row holds, so it may split into more requests than needed. If a rejected row has to go back to a value that conflicts with such a constraint, or references its parent through a multi-column foreign key and that parent no longer exists locally, every push fails. Change the row that holds the value, or restore the parent, and push again.
 
-Redoing in this tab while another tab is pushing is safe: if the redone change did not make it into that round, it still counts as pending and the next push sends it. The push position of that table does not move in this round. Replaying offline QueryCache changes behaves the same, but it has no per-change receipts, so the changes sent in this round are judged again in the next one. They may appear in `conflicts`; both sides hold the same content.
+Redoing in this tab while another tab is pushing is safe: if the redone change did not make it into that round, it still counts as pending and the next push sends it. The push position of that table does not move in this round.
+When you redo while offline QueryCache changes are being replayed, a change that missed the batch is sent in the same replay, and the push position then moves as usual. If the remote row still holds what this replay wrote, the redone value wins. If another client changed or deleted the row in the meantime, the usual conflict rules apply.
+
+- Known limitation: when a replay does not finish (for example the network drops), the record of what was already sent lives only in this page's memory, and the next replay does not send it again. After a reload, or when another tab runs the replay, that record is gone: sent changes that are still queued are judged again and may appear in `conflicts`. A redone change that had not been sent yet is then judged older than the remote, and both sides go back to the last value sent; edit the row again to fix it. A sent create is created again if another client deleted it in the meantime.
 
 ### Conflict resolution
 
