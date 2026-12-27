@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { restoreFocus } from '../utils/focus-trap';
+import { moveMenuFocus } from '../utils/menu-keys';
 
 /** 右键菜单里的一项（与 Angular 参考实现的类型逐字段一致）。 */
 export interface WorkingTreeContextMenuItem {
@@ -38,6 +40,10 @@ interface WorkingTreeContextMenuProps {
  * 内联渲染（fixed 定位在本页面 DOM 里），形态与分支下拉同源：透明背板点哪都关，
  * Escape 走 document 级监听。菜单项是 `<button role="menuitem">`，键盘可达。
  * 位置按视口夹回：贴边右键时菜单不会伸出窗口（GitHub Desktop 的同款行为）。
+ *
+ * 打开时焦点进第一项，方向键在各项之间移动（见 `moveMenuFocus`）；Tab 关闭菜单；关闭时焦点还给打开它的那一行。
+ * 菜单开着时又在别处打开一次，焦点进新菜单，关闭后还给新的那一行。
+ * 菜单自己不再弹浏览器的右键菜单：Windows 上菜单键在松开时才派发 `contextmenu`，那时焦点已经在菜单里。
  */
 export function WorkingTreeContextMenu({
   menu,
@@ -67,6 +73,21 @@ export function WorkingTreeContextMenu({
     // 挂载时挂一次、卸载时摘掉；开合状态不参与（与 Angular 的 HostListener 同构）。
   }, []);
 
+  const panel = useRef<HTMLDivElement>(null);
+  const open = menu !== null;
+  // 焦点移进菜单之前先记下此前持有焦点的那一行。菜单开着时换了内容也要重记；焦点已在菜单里则保留原来那个
+  const opener = useRef<Element | null>(null);
+  useEffect(() => {
+    if (menu === null) return;
+    if (!panel.current?.contains(document.activeElement)) opener.current = document.activeElement;
+    panel.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [menu]);
+  // 只在关闭时还焦点：换内容时还的话会把焦点拽回上一行
+  useEffect(() => {
+    if (!open) return;
+    return () => restoreFocus(opener.current);
+  }, [open]);
+
   if (menu === null) return null;
 
   const clampedX = Math.max(8, Math.min(menu.x, window.innerWidth - MENU_WIDTH - 8));
@@ -90,8 +111,17 @@ export function WorkingTreeContextMenu({
       <div
         className='gd-menu fixed z-50 py-1'
         style={{ left: clampedX, top: clampedY, width: MENU_WIDTH }}
+        ref={panel}
+        onContextMenu={event => event.preventDefault()}
+        onKeyDown={event => {
+          // Tab 离开菜单即关闭，焦点回原行
+          if (event.key !== 'Tab') return moveMenuFocus(event.currentTarget, event);
+          event.preventDefault();
+          onCloseRequested();
+        }}
         aria-label='Context menu'
         role='menu'
+        tabIndex={-1}
       >
         {menu.items.map(item =>
           item.separator === true ?
