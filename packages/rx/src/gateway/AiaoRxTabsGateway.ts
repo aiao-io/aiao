@@ -6,7 +6,8 @@ import {
   ENTITY_LOCAL_CREATE_EVENT,
   ENTITY_LOCAL_REMOVE_EVENT,
   ENTITY_LOCAL_UPDATE_EVENT,
-  isCrossTabEvent
+  isCrossTabEvent,
+  PeerLeftEvent
 } from '../rx-events.js';
 import { tryGetEntityStatus } from '../rx-utils.js';
 import {
@@ -14,8 +15,10 @@ import {
   GATEWAY_MESSAGE_ENTITY_EVENT,
   GATEWAY_MESSAGE_FIRST_CONNECTED_AT,
   GATEWAY_MESSAGE_HELLO,
+  GATEWAY_MESSAGE_PRESENT,
   GatewayMessage
 } from './gateway.interface.js';
+import { PeerPresence } from './peer-presence.js';
 
 /**
  * 网关配置
@@ -124,6 +127,7 @@ const toOutboundEvent = (event: AiaoRxEvent): AiaoRxEvent => {
  * 统一管理多 tab 之间的事件广播和元数据同步：
  * 1. 实体变更事件广播（CREATE/UPDATE/REMOVE）
  * 2. 首次连接时间同步（Leader 响应 Hello）
+ * 3. 发现别的 tab 离开（{@link PeerPresence}），派 {@link PeerLeftEvent}
  *
  * 通过单一 BroadcastChannel 处理所有消息，使用 discriminated union 区分消息类型
  */
@@ -134,9 +138,11 @@ export class AiaoRxTabsGateway {
   readonly #topic: BroadcastTopic<GatewayMessage>;
   readonly #leaderElection: LeaderElection;
   readonly #clientId: string;
+  readonly #dbName: string;
   readonly #subscriptions: Subscription[] = [];
   readonly #seenMessageIds = new Set<string>();
 
+  #presence?: PeerPresence;
   #removeEventListener?: EventListenerRemover;
   #forwardHandler?: (event: AiaoRxEvent) => void;
 
@@ -169,6 +175,7 @@ export class AiaoRxTabsGateway {
 
   constructor(options: AiaoRxTabsGatewayOptions) {
     this.#clientId = options.clientId;
+    this.#dbName = options.dbName;
     this.#topic = createBroadcastTopic<GatewayMessage>(`${options.dbName}_gateway`);
     this.#leaderElection = new LeaderElection(`${options.dbName}_leader`);
   }
@@ -198,10 +205,17 @@ export class AiaoRxTabsGateway {
 
     this.#initialized = true;
     this.#removeEventListener = removeEventListener;
-    this.#setupMessageHandler(dispatchEvent);
+    const presence = new PeerPresence(this.#dbName, this.#clientId, {
+      present: () => this.#sendPresent(),
+      left: clientIds => dispatchEvent(new PeerLeftEvent(clientIds))
+    });
+    this.#presence = presence;
+    this.#setupMessageHandler(dispatchEvent, presence);
     this.#setupLocalEventForwarding(addEventListener);
     this.#setupLeaderElection();
     this.#sendHello();
+    // 排在消息处理器之后：宣布在场之后，别的 tab 的在场消息随时会来
+    presence.start();
   }
 
   /**
@@ -232,10 +246,14 @@ export class AiaoRxTabsGateway {
 
   /**
    * 销毁网关，释放资源；幂等 —— 重复调用是安全的 no-op
+   *
+   * @param closed - 连接真正关掉的那一刻，默认已经关掉。停机时先拆网关、后关适配器，这之间提交的写入没有广播，
+   *   在场锁要等连接关掉才放，别的 tab 重查时才读得到它们
    */
-  destroy(): void {
+  destroy(closed: Promise<unknown> = Promise.resolve()): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#presence?.stop(closed);
 
     this.#subscriptions.forEach(sub => sub.unsubscribe());
     // UTL-009：channel 的所有权不再绑在 observer 计数上（退订不再顺带 close），
@@ -304,6 +322,17 @@ export class AiaoRxTabsGateway {
   }
 
   /**
+   * 宣布自己在场：在场锁已经到手
+   */
+  #sendPresent(): void {
+    this.#topic.emit({
+      type: GATEWAY_MESSAGE_PRESENT,
+      messageId: this.#generateMessageId(),
+      clientId: this.#clientId
+    });
+  }
+
+  /**
    * 响应 Hello 消息，广播首次连接时间
    */
   #respondFirstConnectedAt(): void {
@@ -320,7 +349,7 @@ export class AiaoRxTabsGateway {
   /**
    * 设置消息处理器
    */
-  #setupMessageHandler(dispatchEvent: EventDispatcher): void {
+  #setupMessageHandler(dispatchEvent: EventDispatcher, presence: PeerPresence): void {
     const sub = this.#topic.message$.subscribe(message => {
       // 跨 tab 消息为不可信输入，先做结构校验
       if (!isGatewayMessage(message)) return;
@@ -347,6 +376,10 @@ export class AiaoRxTabsGateway {
           if (this.#isLeader) {
             this.#respondFirstConnectedAt();
           }
+          break;
+
+        case GATEWAY_MESSAGE_PRESENT:
+          presence.watch(message.clientId);
           break;
 
         case GATEWAY_MESSAGE_FIRST_CONNECTED_AT:

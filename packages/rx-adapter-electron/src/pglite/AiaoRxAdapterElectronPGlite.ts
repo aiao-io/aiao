@@ -46,6 +46,15 @@ export class AiaoRxAdapterElectronPGlite extends AiaoRxAdapterPGlite {
   }
 
   /**
+   * 别的窗口提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns 恒为 `true`：几个窗口用的是宿主上同一个 PGlite 实例
+   */
+  override get seesPeerCommits(): boolean {
+    return true;
+  }
+
+  /**
    * @param rx - 绑定的 AiaoRx 实例
    * @param options - 传输层、逻辑数据目录名与两个超时窗口
    * @throws {@link AiaoRxAdapterDesktopError} 逻辑数据目录名越出应用作用域时抛 `invalid_database_name`

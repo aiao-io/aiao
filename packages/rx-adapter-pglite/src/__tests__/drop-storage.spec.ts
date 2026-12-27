@@ -76,4 +76,20 @@ describe('AiaoRxAdapterPGlite.dropStorage', () => {
     expect(elsewhere.canDropStorage()).toBe(false);
     await expect(elsewhere.dropStorage()).rejects.toThrow(/不支持删除存储/);
   });
+
+  // US-009：别的标签页离开之后要不要重读。每个标签页各有一份的，重读会让转发来的行消失
+  it('seesPeerCommits：内存、idb 与文件目录各开各的实例，读不到别的标签页提交的；opfs-ahp 共用一个实例，读得到', () => {
+    const instance = new AiaoRx({
+      dbName: 'sees-peer-commits',
+      entities: [],
+      sync: { local: { adapter: 'pglite' }, type: SyncType.None }
+    });
+    const seesPeerCommits = (options: ConstructorParameters<typeof AiaoRxAdapterPGlite>[1]) =>
+      new AiaoRxAdapterPGlite(instance, options).seesPeerCommits;
+    expect(seesPeerCommits({})).toBe(false);
+    expect(seesPeerCommits({ store: 'idb' })).toBe(false);
+    expect(seesPeerCommits({ store: 'memory' })).toBe(false);
+    expect(seesPeerCommits({ dataDir: './pgdata' })).toBe(false);
+    expect(seesPeerCommits({ dataDir: 'opfs-ahp://sees-peer-commits' })).toBe(true);
+  });
 });

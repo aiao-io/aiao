@@ -40,7 +40,9 @@ export const RX_EVENT_SUBSCRIPTIONS = {
   REPOSITORY_SYNC_COMPLETE: true,
   REPOSITORY_SYNC_ERROR: true,
   REMOTE_ENTITY_INVALIDATED: true,
-  CAPABILITY_ENABLED: true
+  CAPABILITY_ENABLED: true,
+  // 一次整批重跑活查询的来历就是它：不转发，面板上只看得到查询突然全重跑了
+  PEER_LEFT: true
 } as const satisfies Record<keyof AiaoRxEventMap, boolean>;
 
 /** 实际订阅的事件类型（{@link RX_EVENT_SUBSCRIPTIONS} 中值为 `true` 的键）。 */
