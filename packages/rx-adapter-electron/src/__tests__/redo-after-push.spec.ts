@@ -179,6 +179,67 @@ describe.each(Object.entries(NOTIFYING_DATABASES))(
       await expectEditPushed();
     });
 
+    describe('推送读完文件、还没读文件夹时，重做「移走文件、删掉文件夹」', () => {
+      it.each([
+        ['一个事务里做的', 1],
+        ['分两步做的', 2]
+      ])('%s：重做不了并给出原因，文件在哪边都不丢；自己再做一次推得上去', async (_kind, steps) => {
+        const file = await mine.create('ReplayFile', { title: 'F', folderId: a });
+        const other = await mine.create('ReplayFile', { title: 'G' });
+        await mine.push();
+        const rows = [`${a} A - -`, `${b} B2 - -`, `${file} F - ${a}`, `${other} G2 - -`].sort();
+        const emptyFolder = async (): Promise<void> => {
+          if (steps === 1) return mine.emptyAndRemove(a, [file]);
+          await mine.update('ReplayFile', file, { folderId: null });
+          await mine.remove('ReplayFolder', a);
+        };
+
+        // 两张表各有一处不相干的改动等着推，编号都在撤销掉的那几条前面
+        await mine.update('ReplayFile', other, { title: 'G2' });
+        await editOther();
+        await emptyFolder();
+        const history = mine.rx.versionManager.history();
+        await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(2 + steps), 5000);
+        await history.undo(steps);
+        expect(await mine.rows()).toEqual(rows);
+
+        let during: unknown;
+        await mine.beforePushReads('ReplayFolder', async () => {
+          await history.redo(steps);
+          during = await firstValueFrom(history.redoBarrier$);
+        });
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toEqual(rows);
+        expect(await serverRows(server)).toEqual(rows);
+        expect(during).toEqual(PASSED);
+
+        await emptyFolder();
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toContain(`${file} F - -`);
+        expect(await serverRows(server)).toEqual(await mine.rows());
+      });
+
+      it('这一轮没有东西可推：推送结束后重做恢复可用，两处一起推得上去', async () => {
+        const file = await mine.create('ReplayFile', { title: 'F', folderId: a });
+        await mine.push();
+        await mine.emptyAndRemove(a, [file]);
+        const history = mine.rx.versionManager.history();
+        await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(1), 5000);
+        await history.undo();
+        const rows = await mine.rows();
+        await mine.beforePushReads('ReplayFolder', () => history.redo());
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toEqual(rows);
+        await vi.waitFor(async () => expect(await firstValueFrom(history.redoBarrier$)).toBeNull(), 5000);
+        expect(await firstValueFrom(history.redoCount$)).toBe(1);
+        await history.redo();
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toEqual([`${b} B - -`, `${file} F - -`].sort());
+        expect(await serverRows(server)).toEqual(await mine.rows());
+      });
+    });
+
     it('推送失败、水位线没动：重做恢复可用，推得上去', async () => {
       const history = await editThenUndo(editOther);
       const remote = await mine.remote();

@@ -476,7 +476,7 @@ function cascadeFailures(results: readonly PushRepositoryResult[]): SyncFailure[
  * 先把全部仓库的待推变更查齐，再一起排次序（{@link arrangePushSteps}）：一行能不能删，要看别的表里有没有行刚从它下面离开。
  * 每一步扫一遍仓库，INSERT 父先、DELETE 子先（{@link topologicalSortForAction}），一个顺序不可能同时满足。
  *
- * 各仓先后查询，途中用户还在改：都只查到同一个变更号为止，不会看到「删文件夹」却没看到它之前的「移走文件」。
+ * 各仓先后查询，途中用户还在改：都只看到开始那一刻的样子（{@link loadUnits}），不会看到「删文件夹」却没看到它之前的「移走文件」。
  *
  * 每个仓库只查一次、只压缩一次；落库（写 `remoteId` + 推进水位线）在全部推完、或推到一半停下之后统一做
  * （{@link commitPushPlans}）。中途推进水位线会把后面几步的变更整批吞掉。
@@ -492,8 +492,7 @@ async function runCascade(
   rejections: SyncRejection[]
 ): Promise<PushRepositoryResult[]> {
   const run = createCascadeRun(sm, graph, repoKeys, options, inFlight);
-  const upTo = await latestLocalChangeId(sm);
-  for (const unit of run.unitsFor('DELETE')) await loadUnit(run, unit, upTo);
+  await loadUnits(run);
   const sources = [...run.nodes.values()].flatMap(node => (node.source && !node.result ? [node.source] : []));
   const steps = arrangePushSteps(sources, branchIdsOf(sources));
   for (const unit of run.unitsFor('DELETE')) await planUnit(run, unit, steps);
@@ -540,6 +539,8 @@ const branchIdsOf = (sources: readonly RepositoryPushSource[]): string[] =>
  */
 interface CascadeNode {
   readonly repo: RepositoryIdentifier;
+  /** 没有推送资格的原因；轮到它时按跳过定案 */
+  ineligible?: string;
   source?: RepositoryPushSource;
   plan?: RepositoryPushPlan;
   result?: PushRepositoryResult;
@@ -616,15 +617,42 @@ function settleCycleFailure(run: CascadeRun, unit: CascadeUnit): void {
   }
 }
 
-/** 过资格闸门，查出这一组仓库的待推变更 */
-async function loadUnit(run: CascadeRun, unit: CascadeUnit, upTo: number): Promise<void> {
-  for (const node of openNodes(run, unit, 'DELETE')) {
+/**
+ * 查齐全部仓库的待推变更
+ *
+ * @remarks
+ * 只查到同一个变更号为止，挡得住途中的新写入，挡不住重做：重做沿用原来的编号，落在这个变更号之内。
+ * 所以读第一张表之前，要推的每张表都先认领到这个变更号，读的这段时间里撤销与重做一律不放行。等各表读到时再各自认领就晚了：
+ * 移走文件、删掉文件夹，撤销，推送读完了文件，这时重做；接着读到「删文件夹」，却没有「移走文件」，远端把文件一起删掉。
+ *
+ * 读完就放开，各表只留自己那一批的认领（{@link loadUnpushedChanges}）。没有推送资格的表不认领，推送不该拦住它们的撤销。
+ */
+async function loadUnits(run: CascadeRun): Promise<void> {
+  const nodes = [...run.nodes.values()];
+  for (const node of nodes) {
     await settleOnError(run, node, async () => {
       // 级联节点必须走和单仓路径同一份资格校验，否则 `remote` / `local` / `none`
       // 的关联仓会被无差别推去远端
-      const ineligible = await cascadeNodeIneligibility(run.sm, node.repo);
-      if (ineligible) {
-        node.result = { ...emptyPushProgress(), repository: node.repo, success: true, skipped: ineligible };
+      node.ineligible = await cascadeNodeIneligibility(run.sm, node.repo);
+    });
+  }
+  const reading = run.sm.pushInFlight.session();
+  try {
+    const upTo = await latestLocalChangeId(run.sm);
+    const pushable = nodes.filter(node => !node.result && node.ineligible === undefined);
+    for (const { repo } of pushable) reading.claim(repositoryKey(repo), upTo);
+    for (const unit of run.unitsFor('DELETE')) await loadUnit(run, unit, upTo);
+  } finally {
+    reading.release();
+  }
+}
+
+/** 查出这一组仓库的待推变更；没有推送资格的按跳过定案 */
+async function loadUnit(run: CascadeRun, unit: CascadeUnit, upTo: number): Promise<void> {
+  for (const node of openNodes(run, unit, 'DELETE')) {
+    await settleOnError(run, node, async () => {
+      if (node.ineligible !== undefined) {
+        node.result = { ...emptyPushProgress(), repository: node.repo, success: true, skipped: node.ineligible };
         return;
       }
       const loaded = await loadUnpushedChanges(run.sm, node.repo.namespace, node.repo.entity, run.inFlight, upTo);

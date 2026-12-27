@@ -2111,6 +2111,68 @@ describe('pushRepository 的在飞认领', () => {
     expect(claimsAtEachQuery.slice(0, 2)).toEqual([[], [['public:User', 11]]]);
   });
 
+  describe('几张表一起推', () => {
+    /** 每次按表查待推变更时，已经认领到哪儿 */
+    const claimsAtReads = (harness: ReturnType<typeof createHarness>): Array<Record<string, number>> => {
+      const seen: Array<Record<string, number>> = [];
+      const select = harness.changeFind.getMockImplementation()!;
+      harness.changeFind.mockImplementation(async findOptions => {
+        if (ruleValue(findOptions.where, 'entity') !== undefined) {
+          seen.push(Object.fromEntries(harness.pushInFlight.snapshot()));
+        }
+        return await select(findOptions);
+      });
+      return seen;
+    };
+
+    it('读第一张表之前全部认领到同一个变更号；读完只留各自要发的那一批', async () => {
+      const atRemote: Array<Record<string, number>> = [];
+      const harness = createCascadeHarness(
+        [
+          createChange({ id: 1, entity: 'User' }),
+          createChange({ id: 2, entity: 'Post' }),
+          // 撤销掉的不发，它的编号仍在认领之内：读的途中重做它，会在后读的表里冒出来
+          Object.assign(createChange({ id: 5, entity: 'User' }), { revertChangeId: 6 })
+        ],
+        {
+          mergeChanges: async (_actions, _branchId, sourceChanges) => {
+            atRemote.push(Object.fromEntries(harness.pushInFlight.snapshot()));
+            return defaultMergeResult(sourceChanges);
+          }
+        }
+      );
+      const atReads = claimsAtReads(harness);
+
+      await pushRepository(harness.vm, 'public', 'User');
+
+      expect(atReads[0]).toEqual({ 'public:User': 5, 'public:Post': 5 });
+      expect(atRemote[0]).toEqual({ 'public:User': 1, 'public:Post': 2 });
+      expect([...harness.pushInFlight.snapshot()]).toEqual([]);
+    });
+
+    it('没有推送资格的关联仓不认领：推送不拦它的撤销', async () => {
+      const harness = createCascadeHarness([createChange({ id: 1, entity: 'User' })]);
+      harness.syncRecords.get('public:Post:main')!.enabled = false;
+      const atReads = claimsAtReads(harness);
+
+      await pushRepository(harness.vm, 'public', 'User');
+
+      expect(atReads[0]).toEqual({ 'public:User': 1 });
+    });
+
+    it('读到一半出错，认领照样放开', async () => {
+      const harness = createCascadeHarness([createChange({ id: 1, entity: 'User' })]);
+      harness.changeFind.mockImplementation(async findOptions => {
+        if (ruleValue(findOptions.where, 'entity') === undefined) return [createChange({ id: 1 })];
+        throw new Error('read failed');
+      });
+
+      await expect(pushRepository(harness.vm, 'public', 'User')).rejects.toThrow('read failed');
+
+      expect([...harness.pushInFlight.snapshot()]).toEqual([]);
+    });
+  });
+
   it('远端抛错时同样释放认领', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const harness = createHarness({

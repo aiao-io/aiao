@@ -216,6 +216,19 @@ export class Device {
     await Object.assign(await this.#find(table, id), values).save();
   }
 
+  /** 一个事务：把文件移出文件夹，再删掉文件夹 */
+  async emptyAndRemove(folder: string, files: readonly string[]): Promise<void> {
+    const moved: EntityBase[] = [];
+    for (const id of files) moved.push(Object.assign(await this.#find('ReplayFile', id), { folderId: null }));
+    const emptied = await this.#find('ReplayFolder', folder);
+    await (
+      await this.#adapter()
+    ).transaction(async executor => {
+      await executor.saveMany(moved as never);
+      await executor.removeMany([emptied] as never);
+    });
+  }
+
   /** 界面上改了、还没保存 */
   async editUnsaved(table: Table, id: string, values: Row): Promise<void> {
     Object.assign(await this.#find(table, id), values);
@@ -277,6 +290,22 @@ export class Device {
       );
     };
     adapter.transaction = failing as typeof transaction;
+  }
+
+  /** 推送读到这张表的待推变更之前，先做完一件事；只等下一次 */
+  async beforePushReads(table: Table, run: () => Promise<unknown>): Promise<void> {
+    const log = (await this.#adapter()).getRepository(AiaoRxChange);
+    const { find } = log;
+    const waiting = async (options: Parameters<typeof find>[0]): ReturnType<typeof find> => {
+      const { rules } = options.where as { rules: readonly { field?: string; value?: unknown }[] };
+      const asked = rules.find(({ field }) => field === 'entity')?.value;
+      if (Array.isArray(asked) && asked.length === 1 && asked[0] === table) {
+        log.find = find;
+        await run();
+      }
+      return find.call(log, options);
+    };
+    log.find = waiting as typeof find;
   }
 
   /** 跑一段，数它在写事务里查了几次变更日志 */
