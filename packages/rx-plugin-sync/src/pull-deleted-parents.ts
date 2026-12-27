@@ -7,14 +7,16 @@
  * 没有子行的这一笔。照日志重放，子行的外键就指向一个已经删掉的父行：外键检查失败、整个事务回滚，
  * 水位不动，之后每次拉取都停在同一个地方。
  *
- * 两处依据，都不猜：
+ * 三处依据，都不猜：
  *
  * - 同一批里就有父行的删除，而且排在子行这条变更之后；
  * - 父行落库之后不会在本地（删除在更早的一次拉取里已经落库，或者在同一批里、排在子行这条变更之前）：
- *   读远端现在的子行，它确实不再指着这个父行；或者子行后来自己也删了，日志里看得到那条删除。
+ *   读远端现在的子行，它确实不再指着这个父行；或者子行后来自己也删了，日志里看得到那条删除；
+ * - 父行不在本地，远端的子行却又指着它：日志里看得到父行在子行这条变更之后删过。那时外键已经置空，
+ *   父行后来由别人重建，子行再指回去另有一条变更。重建可以落在后面几页，等不到这一页提交。
  *
- * 其余的原样交回，让提交如实撞外键：远端仍指着它，说明父行还在、只是本地没有；子行读不到、也看不到它的删除，
- * 可能只是没有读权限。
+ * 其余的原样交回，让提交如实撞外键：远端仍指着它、父行也没有删过，说明父行还在、只是本地没有；子行读不到、
+ * 也看不到它的删除，可能只是没有读权限。
  *
  * 只管单列外键。复合外键整组置空会把租户那样的列也带空，哪几列可空、远端实际置空了哪几列这里不知道，照旧交回。
  */
@@ -74,7 +76,8 @@ interface Pointer {
   readonly parentId: string;
 }
 
-const repositoryOf = (EntityClass: EntityType): RepositoryIdentifier => {
+/** 一个实体的仓库 */
+export const repositoryOf = (EntityClass: EntityType): RepositoryIdentifier => {
   const { namespace, name } = getEntityMetadata(EntityClass);
   return { namespace, entity: name };
 };
@@ -136,33 +139,51 @@ async function withoutLocalParent(read: LocalRowReader, pointers: readonly Point
   return pointers.filter(pointer => !local.has(parentKey(pointer)));
 }
 
-/** 这些变更里，日志后面看得到那一行自己的删除的；都属于同一个仓库 */
-async function deletedAfterwards(
+/** 一行，和从哪个远端 id 之后看起 */
+interface RowSince {
+  readonly entityId: unknown;
+  readonly id: number;
+}
+
+/** 这些行里，日志后面看得到删除的；都属于同一个仓库 */
+async function deletedAfterwards<T extends RowSince>(
   source: DeletedParentSource,
-  changes: readonly RemoteChange[]
-): Promise<ReadonlySet<RemoteChange>> {
-  const deleted = new Set<RemoteChange>();
-  const waiting = new Set(changes);
-  let sinceId = changes.reduce((min, { id }) => Math.min(min, id), Infinity);
+  repository: RepositoryIdentifier,
+  rows: readonly T[]
+): Promise<ReadonlySet<T>> {
+  const deleted = new Set<T>();
+  const waiting = new Set(rows);
+  let sinceId = rows.reduce((min, { id }) => Math.min(min, id), Infinity);
   while (waiting.size > 0) {
-    const page = await source.logAfter(changes[0], sinceId);
+    const page = await source.logAfter(repository, sinceId);
     if (page.length === 0) break;
     const deletedAt = new Map(
       page.flatMap(({ type, entityId, id }) => (type === 'DELETE' ? [[String(entityId), id]] : []))
     );
-    for (const change of waiting) {
-      if ((deletedAt.get(String(change.entityId)) ?? 0) <= change.id) continue;
-      deleted.add(change);
-      waiting.delete(change);
+    for (const row of waiting) {
+      if ((deletedAt.get(String(row.entityId)) ?? 0) <= row.id) continue;
+      deleted.add(row);
+      waiting.delete(row);
     }
     sinceId = page[page.length - 1].id;
   }
   return deleted;
 }
 
-/** 远端现在已经不指着这个父行的那些；远端业务表只有 main 的数据，别的分支上的变更不拿它判 */
-async function abandonedRemotely(source: DeletedParentSource, pointers: readonly Pointer[]): Promise<Pointer[]> {
-  const onMain = pointers.filter(({ change }) => (change.branchId ?? MAIN_BRANCH_ID) === MAIN_BRANCH_ID);
+/**
+ * 远端现在的子行怎么样了
+ *
+ * - `left`：不再指着这个父行，或者自己后来也删了
+ * - `pointing`：还指着它，或者又指着它了
+ * - `unknown`：读不到子行、也看不到它的删除，或者没有读这一列的权限
+ */
+type ChildState = 'left' | 'pointing' | 'unknown';
+
+/** 按远端现在的子行分开 */
+async function childrenRemotely(
+  source: DeletedParentSource,
+  onMain: readonly Pointer[]
+): Promise<ReadonlyMap<ChildState, readonly Pointer[]>> {
   const children = new Map(onMain.map(({ change }) => [repositoryKey(change), change]));
   const current = new Map<string, Row>();
   /** 子行自己后来也删了：这里的外键只是个中间值 */
@@ -174,12 +195,33 @@ async function abandonedRemotely(source: DeletedParentSource, pointers: readonly
     for (const row of rows) current.set(rowKey(from, row['id']), row);
     const unread = changes.filter(({ entityId }) => !current.has(rowKey(from, entityId)));
     if (unread.length === 0) continue;
-    for (const change of await deletedAfterwards(source, unread)) gone.add(change);
+    for (const change of await deletedAfterwards(source, { namespace, entity }, unread)) gone.add(change);
   }
-  return onMain.filter(({ change, reference: { from, property }, parentId }) => {
+  return Map.groupBy(onMain, ({ change, reference: { from, property }, parentId }) => {
     const row = current.get(rowKey(from, change.entityId));
-    return row ? property in row && String(row[property]) !== parentId : gone.has(change);
+    if (!row) return gone.has(change) ? 'left' : 'unknown';
+    if (!(property in row)) return 'unknown';
+    return String(row[property]) === parentId ? 'pointing' : 'left';
   });
+}
+
+/** 父行后来删过的那些：远端现在又指着它，是重建之后另一条变更写的 */
+async function orphanedAfterwards(source: DeletedParentSource, pointing: readonly Pointer[]): Promise<Pointer[]> {
+  const orphaned: Pointer[] = [];
+  for (const [Parent, pointers] of Map.groupBy(pointing, ({ reference }) => reference.Parent)) {
+    const parents = pointers.map(pointer => ({ entityId: pointer.parentId, id: pointer.change.id, pointer }));
+    const deleted = await deletedAfterwards(source, repositoryOf(Parent), parents);
+    orphaned.push(...[...deleted].map(({ pointer }) => pointer));
+  }
+  return orphaned;
+}
+
+/** 父行不在本地的变更里，远端在那之后已经把外键置空的；远端业务表只有 main 的数据，别的分支上的变更不拿它判 */
+async function nulledRemotely(source: DeletedParentSource, missing: readonly Pointer[]): Promise<Pointer[]> {
+  const onMain = missing.filter(({ change }) => (change.branchId ?? MAIN_BRANCH_ID) === MAIN_BRANCH_ID);
+  if (onMain.length === 0) return [];
+  const children = await childrenRemotely(source, onMain);
+  return [...(children.get('left') ?? []), ...(await orphanedAfterwards(source, children.get('pointing') ?? []))];
 }
 
 /**
@@ -220,10 +262,9 @@ export async function settleDeletedParents(
     ...(unexplained.get('leaving') ?? []),
     ...(await withoutLocalParent(source.read, unexplained.get('elsewhere') ?? []))
   ];
-  const abandoned = missing.length > 0 ? await abandonedRemotely(source, missing) : [];
 
   const emptied = new Map<RemoteChange, string[]>();
-  for (const { change, reference } of [...pointers.filter(deletedLater), ...abandoned]) {
+  for (const { change, reference } of [...pointers.filter(deletedLater), ...(await nulledRemotely(source, missing))]) {
     emptied.set(change, [...(emptied.get(change) ?? []), reference.property]);
   }
   return change => {

@@ -203,9 +203,13 @@ export class UniqueValues {
    * 这些条目之间的换手
    *
    * @param entries - 一段日志压缩出来的条目
+   * @param claimants - 只看用上的是这几条的；不给就全看
    * @returns 占着的那一行可能是要删的、改掉的，也可能是删掉之后用原来的 id 重建的
    */
-  handovers(entries: readonly CompactedPushEntry[]): UniqueHandover[] {
+  handovers(
+    entries: readonly CompactedPushEntry[],
+    claimants: readonly CompactedPushEntry[] = entries
+  ): UniqueHandover[] {
     return this.#keys.flatMap((_, key) => {
       const holders = new Map<string, { holder: CompactedPushEntry; released: number }[]>();
       for (const holder of entries) {
@@ -217,7 +221,7 @@ export class UniqueValues {
         else holders.set(folded(value), [{ holder, released }]);
       }
       if (holders.size === 0) return [];
-      return entries.flatMap(claimant => {
+      return claimants.flatMap(claimant => {
         const claim = this.#claimedBy(claimant, key);
         const sharing = (claim && holders.get(folded(claim.value))) ?? [];
         // 让出之前就用上了：只差大小写，并不真的撞

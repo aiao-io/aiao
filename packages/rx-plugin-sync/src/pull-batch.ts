@@ -43,18 +43,25 @@ import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
+import { takesWrittenAlong } from './pending-children.js';
+import { fitMerges } from './pending-fit.js';
+import { declareRestatements, settleParents } from './pending-parents.js';
+import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
 import {
   appendActions,
   countActions,
   createEmptyActions,
+  markLocalChangesSuperseded,
   queryPendingLocalChanges,
   resolveConflictsAndBuildActions,
   writesNothing
 } from './pull-conflict-utils.js';
+import { applyWholePage, type CutPage, leavesOwnBehind, type PageAttempt, rejoinPage } from './pull-cut-page.js';
 import { closeCycleReferences } from './pull-cycle.js';
 import { deletedParentSource, settleDeletedParents } from './pull-deleted-parents.js';
 import { closeDepartures, commonPrefix, findEndangeredRows } from './pull-departures.js';
+import { repeatDeletes } from './pull-returned-rows.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
 import type { ScopedSyncAdapter } from './scoped-sync.js';
@@ -138,12 +145,15 @@ export async function pullBatch(
     total.failures.push(...result.failures);
   };
 
+  const limit = options?.limit ?? 1000;
   const lookups = new Map<string, OwnChangeLookup>();
   const rounds = options?.fetchAll ? MAX_FETCH_ALL_ROUNDS : 1;
   for (let round = 0; round < rounds; round++) {
     let result: PullResult;
     try {
-      result = await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope, lookups, accumulate);
+      result = await applyWholePage(attempt =>
+        pullBatchOnce(sm, limit * attempt.pages, options?.conflictResolver, scope, lookups, accumulate, attempt)
+      );
     } catch (error) {
       // 已经提交的轮次水位线也已推进，裸抛原始错误会让调用方以为什么都没发生：
       // 把已完成部分的统计连同原始错误一起交出去。
@@ -197,20 +207,22 @@ interface PullBatchScope {
 /**
  * 批量拉取所有实体的变更（单次 HTTP 请求）
  *
+ * @param limit - 每个仓库最多几条
  * @param lookups - 同一次拉取的各轮共用：向远端核对过的本机变更，键是分支加仓库
  * @param record - 这一轮提交之后收下它的结果；提交了、没写进持久存储时照样先交给它，再抛错
- * @returns 与交给 `record` 的是同一份；没有可拉的仓库时不调 `record`
+ * @param attempt - 见 {@link applyWholePage}
+ * @returns 与交给 `record` 的是同一份；没有可拉的仓库时不调 `record`。这一页不能单独写时为 `undefined`
  */
 async function pullBatchOnce(
   sm: SyncManager,
-  limitOption: number | undefined,
+  limit: number,
   conflictResolverOption: ConflictResolver | undefined,
   scope: PullBatchScope,
   lookups: Map<string, OwnChangeLookup>,
-  record: (result: PullResult) => void
-): Promise<PullResult> {
+  record: (result: PullResult) => void,
+  attempt: PageAttempt
+): Promise<PullResult | undefined> {
   const rx = sm.rx;
-  const limit = limitOption ?? 1000;
 
   const remoteAdapterName = rx.config.sync?.remote?.adapter;
   if (!remoteAdapterName) {
@@ -338,6 +350,7 @@ async function pullBatchOnce(
     const perRepo = await Promise.all(orderedRepos.map(repo => pullPage(repo, repo.lastPullRemoteChangeId)));
     allRemoteChanges = commonPrefix(perRepo, limit);
   }
+  const through = allRemoteChanges.reduce((last, { id }) => Math.max(last, id), 0);
 
   // 外键成环（US-038）：一页在环中间截断时，环内引用的另一半既不在本页也不在本地，提交时会撞外键——续拉补齐。
   // 全部在事务之前做完，事务里只有本地工作
@@ -355,6 +368,8 @@ async function pullBatchOnce(
   );
 
   // 要删的父行下面还挂着没离开的本地行时，把它们的变更补拉到这条删除为止，放进同一个事务
+  const endangered = (changes: readonly RemoteChange[]) =>
+    findEndangeredRows(rx.config.entities, EntityClass => localAdapter.getRepository(EntityClass), changes);
   const departures = await closeDepartures(
     graph,
     {
@@ -365,8 +380,7 @@ async function pullBatchOnce(
       complete: singleQuery
     },
     {
-      endangered: changes =>
-        findEndangeredRows(rx.config.entities, EntityClass => localAdapter.getRepository(EntityClass), changes),
+      endangered,
       open: repository => openJoiningRepository(sm, { remoteAdapter, repoSyncRepo, branchId, scope }, repository),
       fetchThrough: (repo, sinceId, throughId) =>
         pullThrough(afterId => pullPage(repo, afterId), { sinceId, throughId, limit })
@@ -381,6 +395,21 @@ async function pullBatchOnce(
     if (!changesByEntity.has(key)) changesByEntity.set(key, []);
     changesByEntity.get(key)!.push(change);
   }
+  // 过滤已处理的变更（按实体水位线过滤）
+  const newChangesOf = (repo: RepoSyncInfo): RemoteChange[] =>
+    (changesByEntity.get(`${repo.namespace}:${repo.entity}`) ?? []).filter(c => c.id > repo.lastPullRemoteChangeId);
+  // 是否还有更多数据：使用每个实体的 limit 而非全量。临时带进来的仓库不算，它剩下的由它自己那次拉取管
+  const hasMore = orderedRepos.some(repo => newChangesOf(repo).length >= limit);
+  const page: CutPage = {
+    graph,
+    changes: allRemoteChanges,
+    through,
+    branchIds,
+    clientId: rx.context.clientId,
+    changeRepo: localAdapter.getRepository(AiaoRxChange),
+    endangered: () => endangered(allRemoteChanges)
+  };
+  if (hasMore && attempt.canGrow && (await leavesOwnBehind(page))) return undefined;
 
   // 本机对这一页里的行推过、而这一页里没有的变更：别人更早的值不能盖掉它们
   const reach = await ownChangeReach(sm, branchIds);
@@ -423,7 +452,6 @@ async function pullBatchOnce(
   // 走不到累加路径（见 conflict.ts 对运行时可应用范围的说明）。
   // 保留这个字段是为了与 pullWithBulkSync 路径的返回结构对齐。
   const totalConflictsDeferred = 0;
-  let hasMore = false;
   const clientId = rx.context.clientId;
   // 调用方给了就用调用方的：此前这里写死 LWW，同一个自定义策略走 pullRepository 生效、
   // 走 pull() 默认的批量路径静默失效，两条路径对同一份冲突给出不同结果。
@@ -447,13 +475,10 @@ async function pullBatchOnce(
     // 各仓库要落库的改动合成一次写入：父表与子表分两次写的话，删除旧父行会先把还没挪走的子行级联带走，
     // 随后子表的更新落空、不报错。合在一起，由重放次序保证子行先离开、父行再删
     const applyTogether = createEmptyActions();
+    const pendingScope = new PendingScope(rx, executor, branchId);
 
     for (const repo of inPullOrder([...orderedRepos, ...departures.joined])) {
-      const entityChanges = changesByEntity.get(`${repo.namespace}:${repo.entity}`) ?? [];
-
-      // 过滤已处理的变更（按实体水位线过滤）
-      const filteredChanges = entityChanges.filter(c => c.id > repo.lastPullRemoteChangeId);
-
+      const filteredChanges = newChangesOf(repo);
       if (filteredChanges.length === 0) {
         // 新分支接过来的进度在这条分支上核对过了：记下拉取时间，下一次不再核对
         if (!repo.repoSync.lastPulledAt && repo.lastPullRemoteChangeId > 0) {
@@ -468,12 +493,14 @@ async function pullBatchOnce(
       totalPulled += filteredChanges.length;
       pulledRecords.add(filteredChanges);
 
+      const EntityClass = entityClassOf(sm, repo);
+      pendingScope.arrivals.set(EntityClass, filteredChanges);
+      pendingScope.positions.set(EntityClass, repo.lastPullRemoteChangeId);
       const otherChanges = await preparePulledChanges(changeRepo, filteredChanges, clientId);
 
       // 压缩并应用他人的变更
       if (otherChanges.length > 0) {
         const missing = missingOwn.get(`${repo.namespace}:${repo.entity}`) ?? [];
-        const EntityClass = entityClassOf(sm, repo);
         const actionEntries = await entriesOverOwn({
           changeRepo,
           EntityType: EntityClass,
@@ -486,6 +513,7 @@ async function pullBatchOnce(
         });
         totalCompacted += otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
+        await repeatDeletes(pendingScope, EntityClass, otherChanges);
         const pendingLocalChanges = await queryPendingLocalChanges(
           changeRepo,
           repo.namespace,
@@ -503,7 +531,17 @@ async function pullBatchOnce(
             conflictResolver,
             dispatchEvent: (event: AiaoRxEvent) => rx.dispatchEvent(event),
             repoLabel: `${repo.namespace}:${repo.entity}`,
-            localClientId: rx.context.clientId
+            localClientId: rx.context.clientId,
+            foreignChanges: conflictResolverOption === undefined ? otherChanges : undefined,
+            clearable: pendingScope.clearableOf(EntityClass),
+            fit: (merges, plain) =>
+              fitMerges(pendingScope, {
+                EntityClass,
+                entries: actionEntries,
+                merges,
+                batches: [applyTogether, plain],
+                pulled: otherChanges
+              })
           }
         );
         totalConflictsResolved += conflictsResolved;
@@ -518,11 +556,13 @@ async function pullBatchOnce(
         lastPulledAt: new Date(),
         updatedAt: new Date()
       });
-
-      // 判断该实体是否还有更多数据：使用每个实体的 limit 而非全量。临时带进来的仓库不算，它剩下的由它自己那次拉取管
-      if (filteredChanges.length >= limit && !departures.joined.includes(repo)) hasMore = true;
     }
 
+    const superseded = await settleParents(pendingScope, applyTogether);
+    const isJoinable = hasMore && attempt.canGrow;
+    if (isJoinable && (await takesWrittenAlong(roundOf(pendingScope, applyTogether)))) rejoinPage(attempt);
+    const lastRemoteId = [...changesByEntity.values()].flat().reduce((max, { id }) => Math.max(max, id), 0);
+    await markLocalChangesSuperseded(changeRepo, superseded, lastRemoteId);
     totalApplied = countActions(applyTogether);
     if (totalApplied > 0) {
       // disableTriggers=true 确保不生成本地 AiaoRxChange 记录
@@ -533,8 +573,10 @@ async function pullBatchOnce(
         symbol: 'pullBatchOnce',
         intent: TrustedWriteIntent.remote_sync
       });
+      attempt.cut = hasMore;
       await executor.mergeChanges(applyTogether, undefined, true);
     }
+    declareRestatements(pendingScope);
   });
   const summarize = (): PullResult => ({
     pulled: totalPulled,
@@ -551,7 +593,10 @@ async function pullBatchOnce(
     historyInvalidated: totalApplied > 0,
     failures: []
   });
-  await settleCommitted(transaction, () => record(summarize()));
+  await settleCommitted(transaction, () => {
+    attempt.cut = false;
+    record(summarize());
+  });
   return summarize();
 }
 

@@ -79,11 +79,11 @@ const writeSourceFile = async (root, relPath, source) => {
 // 登记表的词法解析
 // ---------------------------------------------------------------------------
 
-test('parseRegistry 从真实源码解析出 17 行登记与 9 个意图', async () => {
+test('parseRegistry 从真实源码解析出 18 行登记与 10 个意图', async () => {
   const { intents, rows } = parseRegistry(await readFile(join(PACKAGES_ROOT, REGISTRY_SOURCE_FILE), 'utf8'));
-  assert.equal(rows.length, 17);
-  assert.equal(intents.length, 9);
-  assert.equal(new Set(rows.map(registryKeyOf)).size, 17, '17 行必须是 17 个不同的登记键');
+  assert.equal(rows.length, 18);
+  assert.equal(intents.length, 10);
+  assert.equal(new Set(rows.map(registryKeyOf)).size, 18, '18 行必须是 18 个不同的登记键');
   assert.deepEqual(
     rows.filter(row => row.intent === 'working_tree_projection').map(row => `${row.file}·${row.symbol}`),
     ['discard-command.ts·rewriteProjectionToHead', 'restore-command.ts·rewriteProjectionToTarget'],
@@ -756,7 +756,7 @@ test('私有包的源码不扫，公开包的照扫；没有清单的目录也�
 // 真实仓库
 // ---------------------------------------------------------------------------
 
-test('真实仓库当前没有漂移，17 行登记全部找得到', async () => {
+test('真实仓库当前没有漂移，18 行登记全部找得到', async () => {
   const result = await auditRepository({ packagesRoot: PACKAGES_ROOT });
   assert.deepEqual(result.offenders, [], result.offenders.join('\n'));
   assert.equal(result.seenKeys.size, result.registry.rows.length);

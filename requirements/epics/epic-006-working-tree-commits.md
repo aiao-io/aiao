@@ -376,8 +376,8 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 变成噪音源。符号取**实际发起该次批量重写的最内层具名函数**，不是把调用委托出去的公开门面方法——门面方法
 本身不出现在扫描结果里，用它当键会让漂移门禁永远匹配不上。
 
-文件一列只写**基名**：#1~#6 在 `@aiao/rx-plugin-history/src/`，#7~#9、#12~#14 在 `@aiao/rx-plugin-sync/src/`，#10 / #11 与 #15~#17 在
-`@aiao/rx-plugin-working-tree/src/`；登记键必须跨包搬迁存活，所以不含目录。登记表本身在
+文件一列只写**基名**：#1~#6 在 `@aiao/rx-plugin-history/src/`，#7~#9、#12~#14 与 #18 在 `@aiao/rx-plugin-sync/src/`，
+#10 / #11 与 #15~#17 在 `@aiao/rx-plugin-working-tree/src/`；登记键必须跨包搬迁存活，所以不含目录。登记表本身在
 [trusted-write-intent.ts](../../packages/rx/src/trusted-write/trusted-write-intent.ts)——它是 `declareTrustedWrite()`
 的准入名单，而那道门禁在核心。下表按符号登记，与代码实际调用点一一对应：
 
@@ -389,17 +389,18 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | 4   | `undo-redo-apply.ts`        | `applyUndoRedoHistories`         | `adapter.switchBranch`            | 311  | 撤销 / 重做   | **必须产生**   |
 | 5   | `merge-branch.ts`           | `merge_branch`（逐条分支）       | `executor.mergeChanges(…, false)` | 239  | 逐条合并      | **必须产生**   |
 | 6   | `merge-branch.ts`           | `merge_branch`（压缩分支）       | `executor.mergeChanges(…, false)` | 280  | 压缩合并      | **必须产生**   |
-| 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 531  | `remote_sync` | **必须产生**   |
-| 8   | `pull-repository.ts`        | `pullSingleRepository`           | `executor.mergeChanges(…, true)`  | 799  | `remote_sync` | **必须产生**   |
+| 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 571  | `remote_sync` | **必须产生**   |
+| 8   | `pull-repository.ts`        | `pullSingleRepository`           | `executor.mergeChanges(…, true)`  | 842  | `remote_sync` | **必须产生**   |
 | 9   | `cleanup-expired.ts`        | `cleanupExpired`                 | `executor.mergeChanges(…, true)`  | 217  | `remote_sync` | **必须产生**   |
 | 10  | `materialize-branch.ts`     | `switchWithMaterialization`      | `adapter.switchBranch`            | 322  | 分支物化      | **不产生**     |
 | 11  | `materialize-branch.ts`     | `applyMaterializedActions`       | `executor.mergeChanges(…, true)`  | 369  | 分支物化      | **不产生**     |
-| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 2206 | `remote_sync` | **必须产生**   |
-| 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 765  | `remote_sync` | **必须产生**   |
-| 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 105  | `remote_sync` | **必须产生**   |
+| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 2328 | `remote_sync` | **必须产生**   |
+| 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 856  | `remote_sync` | **必须产生**   |
+| 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 110  | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |
 | 16  | `restore-command.ts`        | `rewriteProjectionToTarget`      | `executor.mergeChanges(…, false)` | 415  | 工作树投影    | **不产生**     |
 | 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 693  | 远端提交导入  | **不产生**     |
+| 18  | `pending-parents.ts`        | `declareRestatements`            | `adapter.transaction`             | 474  | 变更日志补记  | **不产生**     |
 
 同一文件里语义不同的两个策略分支（#5 / #6）各占一行，合并成一行会让其中一条策略失去登记；同理
 `pull-batch.ts`、`pull-repository.ts`、`bucketed-pull.ts` 与 `bucketed-scope-cleanup.ts` 是不同文件里的独立调用点，不得合并成一行。
@@ -434,6 +435,14 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
   打空的 UPDATE / DELETE 静默落空。所以 `mergeChanges` 之前，第一父链上每个单元写之前的那一行都要与叠到它时的业务行对得上，
   对不上即零写入的 `precondition_mismatch`（规则见 `import-precondition.ts`）。
 
+**#18 是拉取往变更日志里补记。** 别人的改动遇上本机没推的，两边都留。别人删了文件夹、本机往里面放了还没推的文件：文件夹留着，日志里补一条新建等着推；
+别人重建的行，唯一值在本机已经给了别的行：照旧删着，日志里补一条删除。两处裁决：
+
+- **入口是投影重写，不产生单元**：业务行一列都没动，行本来就在（或本来就不在）HEAD 里。不自报的话，挂载点 1 把补的那条当成用户刚写的，
+  工作树多出一条与 HEAD 对不上的条目，放弃改动会把文件夹删掉。
+- **声明挂在整笔事务上，写在最后一次 `mergeChanges` 之后**：#7 / #8 / #13 在同一个事务里各自取走自己的声明，剩下的变更行只有补记的。
+  写在前面会先被 `mergeChanges` 取走。
+
 **restore 那一行的文件是 `restore-entity.ts` 而不是 `VersionManager.ts`，写原语是 `mergeChanges` 而不是
 `adapter.switchBranch`**：`VersionManager.restoreEntity()` 只是把调用委托给 `restore_entity()`，而后者
 [明确不能走 `switchBranch`](../../packages/rx-plugin-history/src/restore-entity.ts)——各适配器 `switch_branch` 的第一步
@@ -443,12 +452,12 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
 `undo-redo-apply.ts · applyUndoRedoHistories`，而不是 `HistoryManager.ts · #apply_undo_redo_histories`——后者只是委托门面，
 真正的 `adapter.switchBranch` 在前者内。
 
-**登记表跨两个写原语**：#1 / #3 / #4 / #10 走 `switchBranch`，其余走 `mergeChanges`。**只在 `mergeChanges` 上挂门禁会
+**批量重写跨两个写原语**：#1 / #3 / #4 / #10 走 `switchBranch`，其余走 `mergeChanges`（#18 不是批量重写，见上）。**只在 `mergeChanges` 上挂门禁会
 整体漏掉撤销与分支物化面。** metadata-only 接管路径两边各占一行：它自己发起一次 `adapter.switchBranch()`（#10），
 把物化屏障放进那次切换的 `prepare`，物化与切 active 同一个事务；屏障里落投影的 `executor.mergeChanges` 另登 #11。
 挂载点 3 在调 `prepare` 之前同步取走 #10 的声明，屏障里每一批 #11 再由挂载点 2 各自取走，两张声明互不相碰。
-`adapter.transaction` 仍是登记表认得的原语（没声明的 `transaction()` 是普通 CRUD，只在自报了意图时才进本表），
-但登记表里没有一行用它。
+`adapter.transaction` 也是登记表认得的原语（没声明的 `transaction()` 是普通 CRUD，只在自报了意图时才进本表），
+用它的只有 #18：一笔事务报了意图，里面剩下的变更行就都照它判，所以只给除了补记之外不写别的变更的事务用。
 
 **`mergeChanges` 那 13 行全部绑在事务执行器上，没有一行绑适配器实例。** 声明存在一个 WeakMap 里，每个作用域只存一条；
 而工作树的 `interceptMergeChanges()` 是排队拿到事务之后才取声明的。绑适配器实例时两个并发的 `mergeChanges` 会互相覆盖——
@@ -461,7 +470,7 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
 与本表的「行」一起刷新。40 行够一次重构在函数内挪位置，不够它挪出一个函数。
 
 **静态扫描跑在 `pnpm audit:callsite-drift`（[working-tree-callsite-drift.mjs](../../scripts/audit/working-tree-callsite-drift.mjs)）里**，
-扫的是整个 `packages/`——17 处声明与 8 处 QueryCache 批量写分散在 rx / rx-plugin-history / rx-plugin-sync /
+扫的是整个 `packages/`——18 处声明与 8 处 QueryCache 批量写分散在 rx / rx-plugin-history / rx-plugin-sync /
 rx-plugin-working-tree / rx-plugin-querycache 五个包里，只扫单个包的门禁会全绿地什么都看不见。本表前 6 列由
 [trusted-callsite-registry.spec.ts](../../packages/rx/src/__tests__/trusted-write/trusted-callsite-registry.spec.ts) 与登记表逐格比对
 （它另外断言核心自身零受信写、零批量写），第 7 列由 [trusted-callsite-capture.spec.ts](../../packages/rx-plugin-working-tree/src/__tests__/working-tree/trusted-callsite-capture.spec.ts)
@@ -883,7 +892,7 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
     HEAD + WorkingTreeEntry 重放。意图标记登记表与代码实际调用点一致——存在未登记的
     `adapter.switchBranch` / **本地重载 `mergeChanges` 的任意调用点**（`adapter.` 与 `executor.` 两种接收者，
     `disableTriggers` 真假**都算**）/ `upsertMany` / `deleteByIds` 调用点即门禁失败。
-    `disableTriggers` 在登记表里是**分类依据**，不是扫描的筛选条件：17 行登记里有 6 行是 trigger 开启的
+    `disableTriggers` 在登记表里是**分类依据**，不是扫描的筛选条件：18 行登记里有 6 行是 trigger 开启的
     `mergeChanges(…, false)`（`merge_branch` 的两个策略分支、`restore_entity`、discard / restore 的回写与远端提交导入），按 `disableTriggers` 过滤
     会让门禁漏验这 6 行。后两个方法的登记项以**目标实体的 `sync.type`** 为准：
     QueryCache 实体登记为放行，版本化实体登记为拒绝；漂移扫描 MUST 能报出「调用 `upsertMany`
@@ -910,7 +919,7 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
 | 7    | 不满足   | 相对回归在普通 CI 通过                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 绝对 p95 从没有评估过：CI 固定带 `--no-gate`，没有任何入口传 `--release`，没有指定固定性能机，`evaluateAbsoluteGate` 没有单测                                                                                                                                                                                             |
 | 8    | 不满足   | 框架包负向规则、不复活旧导出、没有 `Index*` 都成立，`audit:api-surface` 每轮 CI 都跑                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 插件包主入口 237 个导出里 136 个没有 `Commit*` / `WorkingTree*` 前缀，门禁脚本也明确不管插件包；核心的 `TrustedWriteIntent`、`TRUSTED_CALLSITE_REGISTRY`、`declareTrustedWrite`、`installWorkingTreeCapture` 等既无前缀也没登记例外。条文与现状二选一，待 owner 定，见[路线图](../roadmap.md#epic-006-发布门禁还缺的证据) |
 | 9    | 满足     | 中文六项与 `origin=remote_sync` 齐全；英文工作树指南与中文对齐，写明恢复与放弃会改写业务表、`target.entities` 的现行含义与全部拒绝原因；33 篇迁移页都有英文版                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 无                                                                                                                                                                                                                                                                                                                        |
-| 10   | 部分满足 | 登记表 17 行与代码一致，漂移扫描与六后端套件通过；启用工作树后经公开入口调 `pull()`（含 `repositoryFilter`）、`pullRepository()`、`sync()`、`syncRepository()`、`bulkSync()`、`cleanupExpired()`，条目、来源、计数与重放都对得上，见 [working-tree-sync-entries.spec.ts](../../packages/rx-adapter-pglite/src/__tests__/working-tree-sync-entries.spec.ts)（PGlite）；从已提交的分支分出来、第一次在上面拉取的那几条另在 [branch-materialization-sync.spec.ts](../../packages/rx-adapter-sqlite-wasm/src/__tests__/branch-materialization-sync.spec.ts)（sqlite-wasm）上跑。代码里没有 autoSync 入口：远端实时事件只累计待拉数，不写业务表，用例钉住这一点 | 拉取之后切走，业务表与 HEAD 加条目对不上，是已写明的限制，待用户决定，见门禁 2；**已知缺陷**：按分区同步的仓库，新分支第一次拉取仍从快照开始，读代码看会把已有的行记成 `insert`，没有实测                                                                                                                                 |
+| 10   | 部分满足 | 登记表 18 行与代码一致，漂移扫描与六后端套件通过；启用工作树后经公开入口调 `pull()`（含 `repositoryFilter`）、`pullRepository()`、`sync()`、`syncRepository()`、`bulkSync()`、`cleanupExpired()`，条目、来源、计数与重放都对得上，见 [working-tree-sync-entries.spec.ts](../../packages/rx-adapter-pglite/src/__tests__/working-tree-sync-entries.spec.ts)（PGlite）；从已提交的分支分出来、第一次在上面拉取的那几条另在 [branch-materialization-sync.spec.ts](../../packages/rx-adapter-sqlite-wasm/src/__tests__/branch-materialization-sync.spec.ts)（sqlite-wasm）上跑。代码里没有 autoSync 入口：远端实时事件只累计待拉数，不写业务表，用例钉住这一点 | 拉取之后切走，业务表与 HEAD 加条目对不上，是已写明的限制，待用户决定，见门禁 2；**已知缺陷**：按分区同步的仓库，新分支第一次拉取仍从快照开始，读代码看会把已有的行记成 `insert`，没有实测                                                                                                                                 |
 | 11   | 满足     | 分支基数、首次物化、恢复预检的用例在两个提交上都通过                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 无                                                                                                                                                                                                                                                                                                                        |
 | 12   | 满足     | 三条入口都有用例，HEAD 损坏在六个后端都拒绝，不改指针、不删记录；孤立损坏能单独隔离；`restore()` 遇到祖先损坏见[补的用例](#补的用例)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 无                                                                                                                                                                                                                                                                                                                        |
 

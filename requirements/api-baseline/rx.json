@@ -170,6 +170,10 @@
         "kind": "type"
       },
       {
+        "name": "breaksExclusion",
+        "kind": "value"
+      },
+      {
         "name": "BucketReadPage",
         "kind": "type"
       },
@@ -1400,6 +1404,10 @@
       {
         "name": "ManualOrderOptions",
         "kind": "type"
+      },
+      {
+        "name": "matchCheckRuleGroup",
+        "kind": "value"
       },
       {
         "name": "MERGE_BRANCH_BEGIN",
@@ -2947,6 +2955,10 @@
       },
       {
         "name": "uniqueConstraintsOf",
+        "kind": "value"
+      },
+      {
+        "name": "uniqueKeyOf",
         "kind": "value"
       },
       {

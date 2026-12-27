@@ -1,0 +1,97 @@
+/**
+ * @packageDocumentation
+ * 重新建到远端的行，作者换成把它建回来的人。
+ *
+ * @remarks
+ * 别人删掉的一行由本机重新建到远端，远端把新建的都记在推的人名下，很多应用按它判谁能改、能删。变更日志和本地的行照着换：
+ * 不换的话，每台设备看着都还是原来那个人的，他去改却被远端退回，真正改得动的人看不出来。
+ *
+ * 作者是只读的，按修改写不进业务表，所以整行再写一遍。没有登录的人时，远端照变更里写的记，谁都不用换。
+ */
+import {
+  getEntityMetadata,
+  type AiaoRx,
+  type AiaoRxEntityId,
+  type EntityType,
+  type SwitchVersionActions,
+  type SwitchVersionChange
+} from '@aiao/rx';
+import { changeKeyOf } from './pending-children.js';
+import { loggedRow, restate } from './pending-log.js';
+import { pick, type Row } from './pending-merge.js';
+import { idOf, PulledRows } from './pending-rows.js';
+import type { EntityRow, PendingScope } from './pending-scope.js';
+
+const AUTHORS: readonly string[] = ['createdBy', 'updatedBy'];
+
+/** 远端会把本机新建的一行记在谁名下 */
+const authorsHere = ({ context: { userId } }: AiaoRx, EntityClass: EntityType): Row => {
+  const { propertyMap } = getEntityMetadata(EntityClass);
+  if (!userId) return {};
+  return Object.fromEntries(AUTHORS.filter(field => propertyMap.has(field)).map(field => [field, userId]));
+};
+
+/**
+ * 别人删掉的一行，本机留着：在日志里补记一条新建，推上去它就回来了
+ *
+ * @param scope - 见 {@link PendingScope}
+ * @param recreated - 留下来的样子，带编号
+ * @param id - 编号照本机日志里的写法
+ * @param patch - 新建成什么样，照日志的写法
+ */
+export async function recreateRow(
+  scope: PendingScope,
+  { EntityClass, row }: EntityRow,
+  id: AiaoRxEntityId,
+  patch: Row
+): Promise<void> {
+  const authored = { ...patch, ...authorsHere(scope.rx, EntityClass) };
+  await restate(scope, { EntityClass, id, type: 'INSERT', patch: authored, inversePatch: null });
+  scope.recreated.push({ EntityClass, row });
+}
+
+/** 作者要换的一行，与换成谁 */
+interface Reauthored extends EntityRow {
+  readonly authors: Row;
+}
+
+/** 别处重新建过的行，本机对它还有没推的改动：合成的是一条修改，里面带着作者，写不进去 */
+async function recreatedElsewhere(scope: PendingScope, rows: PulledRows): Promise<Reauthored[]> {
+  const reauthored: Reauthored[] = [];
+  for (const EntityClass of scope.rx.config.entities) {
+    const written = [...rows.plannedFor(EntityClass).values()].filter(
+      ({ type, patch }) => type === 'UPDATE' && Object.hasOwn(patch, 'createdBy')
+    );
+    await scope.stored.load(
+      EntityClass,
+      written.map(({ id }) => id)
+    );
+    for (const { id, patch } of written) reauthored.push({ EntityClass, row: { id }, authors: pick(patch, AUTHORS) });
+  }
+  return reauthored;
+}
+
+/**
+ * 重新建过的行，本地的作者也跟着换，见模块说明
+ *
+ * @param scope - 见 {@link PendingScope}
+ * @param planned - 这个事务要写的，跟着改；别的都已经定下来了
+ *
+ * @remarks
+ * 原来要写的修改留着：唯一值先让出、后接手的次序照它排。
+ */
+export async function writeAuthors(scope: PendingScope, planned: SwitchVersionActions): Promise<void> {
+  const rows = new PulledRows(scope.stored, [planned]);
+  const here = scope.recreated.map(each => ({ ...each, authors: authorsHere(scope.rx, each.EntityClass) }));
+  for (const { EntityClass, row, authors } of [...here, ...(await recreatedElsewhere(scope, rows))]) {
+    const before = await scope.stored.byId(EntityClass, idOf(row));
+    const after = await rows.byId(EntityClass, idOf(row));
+    if (!before || !after || !Object.hasOwn(authors, 'createdBy') || authors['createdBy'] === before['createdBy'])
+      continue;
+    const key = changeKeyOf({ EntityClass, row });
+    const whole =
+      planned.inserts.get(key)?.patch ??
+      (await loggedRow(scope, EntityClass, after, planned.updates.get(key)?.patch as Row | undefined));
+    planned.inserts.set(key, { patch: { ...whole, ...authors }, inversePatch: null } as SwitchVersionChange);
+  }
+}

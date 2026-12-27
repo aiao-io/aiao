@@ -95,13 +95,11 @@ export const LOCAL_ONLY_REMOTE_ID = 0;
     {
       name: 'inversePatch',
       type: PropertyType.json,
-      readonly: true,
       nullable: true
     },
     {
       name: 'patch',
       type: PropertyType.json,
-      readonly: true,
       nullable: true
     },
     {

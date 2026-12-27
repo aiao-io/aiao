@@ -3,14 +3,17 @@
  *
  * - 收窄判定：相等列不变、每一维只缩不扩（NULL 端点即无界），没碰排他列的更新不算收窄；
  * - 更新排序：收窄类在前，其余保持原相对顺序；没有区间排他的实体顺序不变；
- * - 批量写入计划：排他实体的删除与更新提到全部插入之前，同一批既被创建又被更新 / 删除的实例不提前。
+ * - 批量写入计划：排他实体的删除与更新提到全部插入之前，同一批既被创建又被更新 / 删除的实例不提前；
+ * - 两行能不能一起在库里：相等列相等、每一维都相交才撞上。
  */
 
 import { describe, expect, it } from 'vitest';
 import { AiaoRx } from '../../AiaoRx.js';
+import { compileExclusionConstraint, type ExclusionBounds } from '../../entity/exclusion-constraint.js';
 import { Entity, EntityBase, PropertyType, SyncType, type AiaoRxMutationsMap, type EntityType } from '../../index.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import {
+  breaksExclusion,
   isExclusionNarrowingUpdate,
   orderExclusionUpdates,
   ordersWritesForExclusion,
@@ -75,6 +78,38 @@ describe('isExclusionNarrowingUpdate', () => {
     ['旧值缺失无从判断', { effectiveTo: day(3) }, {}, false]
   ])('%s', (_label, patch, inversePatch, expected) => {
     expect(isExclusionNarrowingUpdate(occurrence, { patch, inversePatch })).toBe(expected);
+  });
+});
+
+describe('breaksExclusion', () => {
+  const span = (from: number | null, to: number | null, lineId: string | null = 'L1') => ({
+    lineId,
+    effectiveFrom: from === null ? null : day(from),
+    effectiveTo: to === null ? null : day(to)
+  });
+  const breaks = (left: object, right: object, bounds: ExclusionBounds = '[)'): boolean => {
+    const [exclusion] = occurrence.exclusionMap.values();
+    const ranges = exclusion.ranges.map(range => ({ ...range, bounds }));
+    const compiled = compileExclusionConstraint(occurrence, { ...exclusion, ranges });
+    return breaksExclusion(compiled, left as never, right as never);
+  };
+
+  it.each([
+    ['相交', span(1, 5), span(4, 8), true],
+    ['一段在另一段里面', span(1, 9), span(4, 5), true],
+    ['首尾相接，不含终点', span(1, 5), span(5, 8), false],
+    ['隔开', span(1, 3), span(5, 8), false],
+    ['终点无界', span(1, null), span(5, 8), true],
+    ['两头都无界', span(null, null), span(5, 8), true],
+    ['空的一段不与谁相交', span(5, 5), span(1, 9), false],
+    ['相等列不同', span(1, 5), span(4, 8, 'L2'), false],
+    ['相等列是空的', span(1, 5, null), span(4, 8, null), false]
+  ])('%s', (_label, left, right, expected) => {
+    expect([breaks(left, right), breaks(right, left)]).toEqual([expected, expected]);
+  });
+
+  it('含终点的区间：首尾相接算相交', () => {
+    expect(breaks(span(1, 5), span(5, 8), '[]')).toBe(true);
   });
 });
 

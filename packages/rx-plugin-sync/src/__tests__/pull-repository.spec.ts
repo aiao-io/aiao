@@ -880,6 +880,33 @@ describe('pullRepository', () => {
     expect(harness.mergeChanges).toHaveBeenCalledTimes(2);
   });
 
+  it('一页写不下去、后面还有：这一轮改走批量拉取，每条只计一次', async () => {
+    const harness = createHarness({
+      remoteChanges: [createRemoteChange(1), createRemoteChange(2)],
+      mergeChanges: () => Promise.reject(new Error('FOREIGN KEY constraint failed'))
+    });
+    vi.mocked(pullBatch).mockReset().mockResolvedValueOnce({
+      pulled: 2,
+      pulledRecords: 2,
+      compacted: 0,
+      applied: 2,
+      hasMore: false,
+      conflictsResolved: 0,
+      conflictsDeferred: 0,
+      persistedProgress: true,
+      historyInvalidated: true,
+      failures: []
+    });
+
+    const result = await pullRepository(harness.vm, 'public', 'PullSliceItem', { includeRelated: false, limit: 1 });
+
+    expect(pullBatch).toHaveBeenCalledExactlyOnceWith(harness.vm, {
+      limit: 1,
+      onlyRepositories: new Set(['public:PullSliceItem'])
+    });
+    expect(result).toMatchObject({ pulled: 2, pulledRecords: 2, applied: 2, hasMore: false });
+  });
+
   it('KEEP_REMOTE 后本地应用失败不应提前把本地变更标记为已同步', async () => {
     const entityId = 'atomic-conflict';
     const mergeError = new Error('merge failed after resolution');

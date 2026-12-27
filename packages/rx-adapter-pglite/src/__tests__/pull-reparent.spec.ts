@@ -326,11 +326,20 @@ describe('拉取：没有挪走的照旧跟着删', () => {
     expect(await rx.syncManager.pull()).toMatchObject({ failures: [] });
   });
 
-  it('本机刚建在旧文件夹下、还没推送的文件：跟着旧文件夹删', async () => {
+  it('本机刚建在旧文件夹下、还没推送的文件：旧文件夹留着，文件也在里面', async () => {
     const { rx, remote } = await pulled('PullFile');
-    await new PullFile({ title: '本机的', folderId: OLD } as never).save();
+    const mine = await new PullFile({ title: '本机的', folderId: OLD } as never).save();
     moveThenRemove(remote, 'PullFile');
     await rx.syncManager.pull();
-    expect(await rowsOf(rx, PullFile, 'folderId')).toEqual([[CHILD, NEW]]);
+    const files = [
+      [CHILD, NEW],
+      [mine.id, OLD]
+    ];
+    const folders = [
+      [NEW, '新'],
+      [OLD, '旧']
+    ];
+    expect(await rowsOf(rx, PullFile, 'folderId')).toEqual(files.sort());
+    expect(await rowsOf(rx, PullFolder, 'title')).toEqual(folders.sort());
   });
 });
