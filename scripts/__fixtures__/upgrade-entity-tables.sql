@@ -95,6 +95,7 @@ END;
 $$;
 
 -- 把一列的每一行都换算一遍，只读不改：一共几行、几行有值；有换算不了的返回原因。
+-- 有别的表继承它的（INHERITS），改类型会连那边的行一起改，换算不了的都算；有没有值只看它自己的行，别的行不是这个实体。
 -- p_held 是表里现在的文本，只有改类型的列有。p_empty 是没有值可填的行怎么说，允许空着的不给
 CREATE OR REPLACE FUNCTION pg_temp.rx_try_column(
     p_table text, p_type text, p_held text, p_default text, p_value text, p_empty text,
@@ -108,14 +109,15 @@ DECLARE
     v_empty text;
 BEGIN
     EXECUTE format(
-        'SELECT count(*), count(value), '
+        'SELECT count(*) FILTER (WHERE own), count(value) FILTER (WHERE own), '
         'count(*) FILTER (WHERE held IS NOT NULL AND value IS NULL) || '' of '' || count(*) || '' rows are not JSON, for example id '' '
         '|| min(id) FILTER (WHERE held IS NOT NULL AND value IS NULL), '
         'CASE WHEN %1$s IS NOT NULL AND pg_temp.rx_text_as_json(%1$s, NULL) IS NULL THEN ''the default is not JSON'' END, '
-        'format(%5$L, count(*) FILTER (WHERE held IS NULL AND value IS NULL), count(*)) || '', for example id '' '
-        '|| min(id) FILTER (WHERE held IS NULL AND value IS NULL) '
-        'FROM (SELECT id::text, %2$s AS held, %3$s AS value FROM %4$s) r',
-        COALESCE('(' || p_default || ')::text', 'NULL'), COALESCE(p_held, 'NULL'), p_value, p_table, p_empty
+        'format(%5$L, count(*) FILTER (WHERE own AND held IS NULL AND value IS NULL), count(*) FILTER (WHERE own)) || '', for example id '' '
+        '|| min(id) FILTER (WHERE own AND held IS NULL AND value IS NULL) '
+        'FROM (SELECT id::text, %2$s AS held, %3$s AS value, %6$s AS own FROM %4$s) r',
+        COALESCE('(' || p_default || ')::text', 'NULL'), COALESCE(p_held, 'NULL'), p_value, p_table, p_empty,
+        CASE (SELECT relkind FROM pg_class WHERE oid = p_table::regclass) WHEN 'p' THEN 'true' ELSE format('tableoid = %L::regclass', p_table) END
     ) INTO total, filled, v_rows, v_default, v_empty;
     problem := NULLIF(concat_ws('; ', v_rows, v_default, v_empty), '');
 EXCEPTION WHEN data_exception THEN
@@ -201,9 +203,11 @@ RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 SET row_security = off -- 有行级安全挡着就报错，不会漏看几行还当成看全了
+SET enable_nestloop = off -- 条数常常估得太少，一估少就拿每条日志把历史从头翻一遍，三万条要两分钟
+SET jit = off -- 没有别的办法、只能用它的几句，代价会估得很高，不关的话每句都要先编译一遍
 AS $$
 DECLARE
-    v_log text := 'SELECT id, namespace, entity, "entityId", type, bucket, patch, "branchId", "clientId" FROM ';
+    v_log text := 'SELECT id, namespace, entity, "entityId", type, bucket, patch, "branchId", "clientId", "transactionId" FROM ';
     v_text text;
     v_hint text;
     v_kept text := COALESCE(current_setting('rx.keep_change_log', true), '');
@@ -280,27 +284,38 @@ BEGIN
         (SELECT string_agg(v_log || kept.log, ' UNION ALL ') FROM public.rx_kept_change_logs() AS kept));
 
     -- 日志里每条记录、每个要动的列最后的值。有分区的表日志不带内容，内容在历史里；换分区在日志里是一条删除加一条新增，
-    -- 在历史里是一次修改，以历史的为准。编号对得上，还得是同一条记录：清空过日志的库，编号又从头数过。
-    -- 删掉又重新建过的，只看重新建之后的（上次重建时给编号的旧写法补的那条删除不算，记录没有删过）；
+    -- 在历史里是一次修改，以历史的为准；上次重建时补的没有历史，同一次重建里同一条记录一删一增的就是（moved）。
+    -- 编号对得上，还得是同一条记录：清空过日志的库，编号又从头数过。
+    -- 删掉又重新建过的，只看重新建之后的（上次重建时给编号的旧写法补的那条删除不算，记录没有删过）。触发器记的新增（reborn），
+    -- 那一刻表里没有这一行，前面说的都是另一条，哪怕没有删除：清空过表、停着触发器删过；
     -- 文本列只看设备写的，触发器记的是列里那段文本，说明不了应用存的是什么。
     CREATE TEMP TABLE rx_logged_value AS
-    WITH entry AS (
-        SELECT t.relation, r.record_id, l.id, s.type, l."clientId", COALESCE(l.patch, h.patch) AS patch,
-               s.type = 'DELETE' AND (l."clientId" IS NOT NULL OR l."entityId" = r.record_id) AS removes
+    WITH logged AS (
+        SELECT l.*, t.relation, t.id_type, l.bucket IS NOT NULL AND l."clientId" IS NULL AND l."transactionId" IS NOT NULL
+               AND bool_or(l.type = 'DELETE') OVER same AND bool_or(l.type = 'INSERT') OVER same AS moved
         FROM rx_old_log l
         JOIN rx_entity_table t ON t.schema = l.namespace AND t.entity = l.entity
-        CROSS JOIN LATERAL (SELECT pg_temp.rx_record_id(l."entityId", t.id_type) AS record_id) r
+        WHERE l."branchId" = 'main' AND t.relation IN (SELECT relation FROM rx_changing_column)
+        WINDOW same AS (PARTITION BY t.relation, l."entityId", l."transactionId")
+    ), entry AS (
+        SELECT l.relation, r.record_id, l.id, s.type, l."clientId", COALESCE(l.patch, h.patch) AS patch,
+               s.type = 'DELETE' AND (l."clientId" IS NOT NULL OR l."entityId" = r.record_id) AS removes,
+               s.type = 'INSERT' AND l."clientId" IS NULL AND l."transactionId" IS NULL AS reborn
+        FROM logged l
+        CROSS JOIN LATERAL (SELECT pg_temp.rx_record_id(l."entityId", l.id_type) AS record_id) r
         LEFT JOIN (
             SELECT DISTINCT ON ("changeId", namespace, entity, "entityId") "changeId", namespace, entity, "entityId", type, patch
             FROM public.rx_change_history WHERE "changeId" IS NOT NULL ORDER BY "changeId", namespace, entity, "entityId", id DESC
         ) h ON h."changeId" = l.id AND l.bucket IS NOT NULL
              AND h.namespace = l.namespace AND h.entity = l.entity AND h."entityId" = l."entityId"
-        CROSS JOIN LATERAL (SELECT COALESCE(h.type, l.type) AS type) s
-        WHERE l."branchId" = 'main' AND t.relation IN (SELECT relation FROM rx_changing_column)
+        CROSS JOIN LATERAL (SELECT COALESCE(h.type, CASE WHEN l.moved THEN 'UPDATE' END, l.type) AS type) s
     ), created AS (
         SELECT *, max(id) FILTER (WHERE type = 'INSERT') OVER (PARTITION BY relation, record_id) AS created_at FROM entry
     ), removed AS (
-        SELECT *, max(id) FILTER (WHERE removes AND id < created_at) OVER (PARTITION BY relation, record_id) AS removed_at
+        SELECT *, GREATEST(
+                   max(id) FILTER (WHERE removes AND id < created_at) OVER (PARTITION BY relation, record_id),
+                   max(id) FILTER (WHERE reborn) OVER (PARTITION BY relation, record_id) - 1
+               ) AS removed_at
         FROM created
     )
     SELECT DISTINCT ON (r.relation, r.record_id, c.name) r.relation, r.record_id, c.name, r.patch -> c.name AS value
@@ -425,6 +440,16 @@ BEGIN
         EXECUTE v_text;
     END LOOP;
 
+    -- 部署方早先加列时给旧行的默认值，后来去掉了也还在系统表里，重建日志那一步靠它认出「这个值不是谁写的」。
+    -- 下面重写整张表会把它弄丢，先记下来
+    PERFORM set_config('rx.given_defaults', (
+        SELECT COALESCE(NULLIF(current_setting('rx.given_defaults', true), ''), '{}')::jsonb
+            || COALESCE(jsonb_object_agg(format('%s.%I', c.title, a.attname), to_jsonb(a.attmissingval) -> 0), '{}')
+        FROM (SELECT DISTINCT relation, title FROM rx_changing_column) c
+        JOIN pg_attribute a ON a.attrelid IN (SELECT c.relation UNION SELECT relid FROM pg_partition_tree(c.relation))
+        WHERE a.atthasmissing AND NOT a.attisdropped
+    )::text, true);
+
     -- 一张表只重写一次；没有值可填的表不重写。允许为空的列，设备最后写的是空就留空，不取默认值
     UPDATE rx_tried_column c SET rewrite = c.work = 'convert' OR c.filled > 0
         OR c.declared IS NOT NULL AND NOT c.rules ? 'required'
@@ -449,8 +474,13 @@ BEGIN
         EXECUTE v_text;
     END LOOP;
     FOR v_text IN
-        SELECT format('UPDATE rx_required_column SET empty = EXISTS (SELECT FROM %1$s WHERE %2$I IS NULL) WHERE title = %1$L AND name = %2$L', title, name)
-        FROM rx_required_column WHERE declared IS NOT NULL
+        SELECT format(
+            'UPDATE rx_required_column SET empty = EXISTS (SELECT FROM %3$s%1$s WHERE %2$I IS NULL) WHERE title = %1$L AND name = %2$L',
+            q.title, q.name, CASE c.relkind WHEN 'p' THEN '' ELSE 'ONLY ' END
+        )
+        FROM rx_required_column q
+        JOIN pg_class c ON c.oid = q.title::regclass
+        WHERE q.declared IS NOT NULL
     LOOP
         EXECUTE v_text;
     END LOOP;

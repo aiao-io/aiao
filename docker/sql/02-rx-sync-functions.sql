@@ -81,7 +81,10 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
-SET timezone = 'UTC'
+SET timezone = 'UTC' -- 这几项管值写成文本是什么样子。直接改表的连接各有各的设置（有的框架每个连接都改间隔的写法），日志里只能有一种
+SET intervalstyle = 'postgres'
+SET bytea_output = 'hex'
+SET extra_float_digits = 1
 AS $$
 -- 'rx:change-writer=1'
 DECLARE
@@ -944,7 +947,8 @@ $$;
 --
 -- 整行日志去掉「值为空、又从没有谁提过」的列。这些列多半是新版应用才加的：新版把它声明成必填带默认值，服务端列可空，
 -- 旧版推上来的行这一列就是空的；写成明确的空值，新版的设备存不下。不写，设备自己填默认值。
--- p_known 是已知提过的列；给了实体与编号，还拿不准的再去它以前的日志里找（只看调用者读得到的）
+-- p_known 是已知提过的列；给了实体与编号，还拿不准的再去它以前的日志里找（只看调用者读得到的）。删掉过的，只看删掉以后的：
+-- 旧版应用用同一个编号建回来，没提新版的列，跟头一次建一样
 CREATE OR REPLACE FUNCTION public.rx_known_row(
     p_row jsonb, p_known jsonb, p_namespace text DEFAULT NULL, p_entity text DEFAULT NULL, p_entity_id text DEFAULT NULL
 )
@@ -958,14 +962,19 @@ DECLARE
         SELECT part.key FROM pg_catalog.jsonb_each(p_row) AS part
         WHERE part.value = 'null'::jsonb AND NOT COALESCE(p_known, '{}'::jsonb) ? part.key
     );
+    v_removed public.rx_change.id%TYPE;
 BEGIN
     IF p_namespace IS NOT NULL AND pg_catalog.cardinality(v_unknown) > 0 THEN
+        SELECT pg_catalog.max(gone.id + 0) INTO v_removed FROM public.rx_change AS gone -- 不加 0，规划器会照 id 从最新的往回翻整张日志
+        WHERE gone."entityId" = p_entity_id AND gone.namespace || '' = p_namespace AND gone.entity || '' = p_entity
+          AND gone."branchId" || '' = 'main' AND gone.type || '' = 'DELETE';
         v_unknown := ARRAY(
             SELECT part.key FROM pg_catalog.unnest(v_unknown) AS part(key)
             WHERE NOT EXISTS (
                 SELECT 1 FROM public.rx_change AS logged
                 WHERE logged."entityId" = p_entity_id AND logged.namespace || '' = p_namespace AND logged.entity || '' = p_entity
                   AND logged."branchId" || '' = 'main' AND pg_catalog.jsonb_typeof(logged.patch) = 'object' AND logged.patch ? part.key
+                  AND logged.id > COALESCE(v_removed, 0)
             )
         );
     END IF;
@@ -980,7 +989,10 @@ RETURNS boolean
 LANGUAGE plpgsql
 STABLE
 SET search_path = pg_catalog, pg_temp
-SET timezone = 'UTC'
+SET timezone = 'UTC' -- 写法跟 rx_log_change_trigger 收来的一样，才好比
+SET intervalstyle = 'postgres'
+SET bytea_output = 'hex'
+SET extra_float_digits = 1
 AS $$
 DECLARE
     v_other jsonb := (
@@ -1014,7 +1026,10 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
-SET timezone = 'UTC'
+SET timezone = 'UTC' -- 写法跟 rx_log_change_trigger 收来的一样，才好比
+SET intervalstyle = 'postgres'
+SET bytea_output = 'hex'
+SET extra_float_digits = 1
 SET enable_nestloop = off -- 收集表没有统计信息，规划器会当它只有一行，选成两两相比
 SET enable_seqscan = off -- 这两项：找一条记录最近的一百条日志，照索引从后往前取，不把它的日志全取出来再排
 SET enable_bitmapscan = off

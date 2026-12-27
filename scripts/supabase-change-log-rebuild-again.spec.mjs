@@ -169,7 +169,7 @@ describe('自己登记的表、停着触发器改的行', { skip }, () => {
     await assertSynced(device, 'cards');
   });
 
-  test('有分区的表，停着触发器加的、改的、换分区的、删的行：只补这几条，别的行不发；上次重做时补过的又改了也认得出', async t => {
+  test('有分区的表，停着触发器加的、改的、换分区的、删的行：只补这几条，别的行不发；上次重做时补过、后来又删掉的也认得出', async t => {
     const server = await createServer({
       tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, team text)',
       serverOnly: `${bucketed('cards', 'Card', `'team:' || team`)} ${overrides}`,
@@ -218,6 +218,110 @@ describe('自己登记的表、停着触发器改的行', { skip }, () => {
       await assertSynced(device, 'cards');
     }
   });
+
+  for (const [moment, early] of [
+    ['第一次升级之前', true],
+    ['升级之后', false]
+  ]) {
+    test(`有分区的表，${moment}停着触发器换过分区、随后又照常改过：旧分区的设备收到移除，新分区的收到整行`, async t => {
+      const server = await createServer({
+        tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, team text)',
+        serverOnly: `${bucketed('cards', 'Card', `'team:' || team`)} ${overrides}`,
+        entities: { cards: 'Card' },
+        platform: released
+      });
+      t.after(() => server.close());
+      await server.db.exec(
+        `INSERT INTO public.cards (id, title, team) VALUES ('${id(1)}', '一', 'east'), ('${id(2)}', '二', 'east')`
+      );
+      const scripts = await upgradeScripts({ overrides });
+      if (!early) await runBatch(server.db, scripts);
+      const [east, west] = [await server.device(AMY), await server.device(BEN)];
+      await pullBucket(east, 'cards', 'team:east', 0);
+      const seen = await server.mark();
+      await quietly(server, 'cards', `UPDATE public.cards SET team = 'west' WHERE id = '${id(1)}'`);
+      await server.db.exec(`UPDATE public.cards SET title = '一，改过' WHERE id = '${id(1)}'`);
+
+      if (early) {
+        await runBatch(server.db, scripts);
+        await settle(server, scripts);
+      } else {
+        await rebuildAgain(server, scripts, 'cards');
+      }
+      assert.deepEqual((await server.logs(seen)).map(log => `${lineOf(log)} ${log.bucket}`).sort(), [
+        'DELETE Card 1 team:east',
+        'INSERT Card 1 team:west',
+        'UPDATE Card 1 team:west'
+      ]);
+      await pullBucket(east, 'cards', 'team:east', seen);
+      assert.deepEqual(Object.keys(await east.table('cards')), ['2']);
+      await pullBucket(west, 'cards', 'team:west', seen);
+      assert.equal((await west.table('cards'))['1'].title, '一，改过');
+    });
+  }
+
+  test('有分区的表，停着触发器换过分区、随后又照常换走或删掉：原来那个分区的设备也收到移除', async t => {
+    const server = await createServer({
+      tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, team text)',
+      serverOnly: `${bucketed('cards', 'Card', `'team:' || team`)} ${overrides}`,
+      entities: { cards: 'Card' },
+      platform: released
+    });
+    t.after(() => server.close());
+    const scripts = await upgradeScripts({ overrides });
+    await runBatch(server.db, scripts);
+    await server.db.exec(
+      `INSERT INTO public.cards (id, title, team) SELECT id, '卡', 'east' FROM unnest('{${[1, 2, 3].map(id)}}'::uuid[]) AS part(id)`
+    );
+    const east = await server.device(AMY);
+    await pullBucket(east, 'cards', 'team:east', 0);
+    const seen = await server.mark();
+    await quietly(server, 'cards', `UPDATE public.cards SET team = 'west' WHERE id <> '${id(3)}'`);
+    await server.db.exec(`
+      UPDATE public.cards SET team = 'north' WHERE id = '${id(1)}';
+      DELETE FROM public.cards WHERE id = '${id(2)}'`);
+    await rebuildAgain(server, scripts, 'cards');
+    await pullBucket(east, 'cards', 'team:east', seen);
+    assert.deepEqual(Object.keys(await east.table('cards')), ['3']);
+  });
+
+  for (const [title, platform] of [
+    ['这一版新装的库', undefined],
+    ['升级之后才登记的', released]
+  ]) {
+    test(`有分区的表，${title}：设备打开过分区以后，停着触发器导入的几行也认得出，补给它`, async t => {
+      const server = await createServer({
+        tables:
+          'CREATE TABLE notes (id uuid PRIMARY KEY, body text); CREATE TABLE cards (id uuid PRIMARY KEY, title text)',
+        serverOnly: `${bucketed('cards', 'Card')} ${overrides}
+          ${platform ? `DROP TRIGGER rx_sync_trigger ON public.cards; DELETE FROM public.rx_sync_entity WHERE entity = 'Card'` : ''}`,
+        entities: { notes: 'Note', cards: 'Card' },
+        platform
+      });
+      t.after(() => server.close());
+      const scripts = await upgradeScripts({ overrides });
+      await runBatch(server.db, scripts);
+      await server.db.exec(`
+        INSERT INTO public.cards (id, title) VALUES ('${id(1)}', '登记之前就有');
+        SELECT public.rx_enable_sync_for_table('cards', 'public', 'Card');
+        INSERT INTO public.cards (id, title) VALUES ('${id(2)}', '登记之后加的')`);
+      await settle(server, scripts);
+
+      const seen = await server.mark();
+      const amy = await server.device(AMY);
+      await amy.restore(['cards']);
+      await quietly(
+        server,
+        'cards',
+        `INSERT INTO public.cards (id, title) VALUES ('${id(3)}', '导入的'), ('${id(4)}', '导入的')`
+      );
+      await rebuildAgain(server, scripts, 'cards');
+      const sent = (await server.logs(seen)).map(lineOf);
+      assert.ok(['INSERT Card 3', 'INSERT Card 4'].every(line => sent.includes(line)));
+      await pullBucket(amy, 'cards', 'team:east', seen);
+      await assertSynced(amy, 'cards');
+    });
+  }
 
   test('有分区的表，不用重做的：重做之后才登记、登记之前就有的行，设备第一次打开分区就取得到；清理过历史的看不出内容，也不误报', async t => {
     const server = await createServer({
@@ -363,6 +467,32 @@ describe('自己登记的表、停着触发器改的行', { skip }, () => {
     const messages = announced(await runBatch(server.db, scripts, confirmed));
     assert.ok(messages.includes('NOTICE: rx: registered public.notes as Note'));
     assert.equal(messages.at(-1), NOTHING);
+    await settle(server, scripts);
+  });
+
+  test('限制了谁能读的表，确认过以后：没有要重做的，再跑不问；别的表要重做，再问一次', async t => {
+    const server = await createServer({
+      tables: `
+        CREATE TABLE notes (id uuid PRIMARY KEY, owner text);
+        CREATE TABLE marks (id uuid PRIMARY KEY, label text);
+      `,
+      serverOnly: `
+        ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY own ON public.notes FOR SELECT TO authenticated USING (owner = (SELECT auth.uid())::text)`,
+      entities: { notes: 'Note', marks: 'Mark' },
+      platform: released
+    });
+    t.after(() => server.close());
+    await server.db.exec(`
+      INSERT INTO public.notes VALUES ('${id(1)}', '甲');
+      INSERT INTO public.marks VALUES ('${id(1)}', '急')`);
+    const scripts = await upgradeScripts();
+    await runBatch(server.db, scripts, confirmed);
+    await settle(server, scripts);
+
+    await quietly(server, 'marks', `UPDATE public.marks SET label = '悄悄改的'`);
+    assert.match(await refusal(server.db, scripts), /public\.notes: its read policies do not open every row/);
+    assert.ok(announced(await runBatch(server.db, scripts, confirmed)).includes(outdated('marks')));
     await settle(server, scripts);
   });
 });
@@ -705,6 +835,9 @@ test('域类型、枚举、数组、金额、日期、时间间隔：日志里�
   const scripts = await upgradeScripts({ overrides });
   await runBatch(server.db, scripts);
   await settle(server, scripts);
+  // 执行升级的连接自己设过时间间隔的写法、小数位数，也一样
+  const session = { intervalstyle: 'iso_8601', extra_float_digits: '0' };
+  assert.equal(announced(await runBatch(server.db, scripts, session)).at(-1), NOTHING);
   const device = await server.device(BEN);
   await device.pull();
   await pullBucket(device, 'cards', 'team:east', 0);
@@ -754,6 +887,60 @@ test('引用在库里允许为空、应用要求必填：一次推送里先空�
 });
 
 describe('补齐脚本', { skip }, () => {
+  test('两个应用各带各的补齐脚本，轮流部署：有分区的表这次没声明的，不当成刚加了列，不再每次都重做', async t => {
+    const server = await createServer({
+      tables: `
+        CREATE TABLE shops (id uuid PRIMARY KEY, name text);
+        CREATE TABLE films (id uuid PRIMARY KEY, name text);
+        CREATE TABLE notes (id uuid PRIMARY KEY, body text);
+      `,
+      serverOnly: `${overrides} ${bucketed('shops', 'Shop', `'public'`)} ${bucketed('films', 'Film', `'public'`)}`,
+      entities: { shops: 'Shop', films: 'Film', notes: 'Note' },
+      platform: released
+    });
+    t.after(() => server.close());
+    await server.db.exec(`
+      INSERT INTO public.shops (id, name) VALUES ('${id(1)}', '东店');
+      INSERT INTO public.films (id, name) VALUES ('${id(1)}', '片一');
+      INSERT INTO public.notes VALUES ('${id(1)}', '甲')`);
+    const shop = completionOf({
+      shops: { entity: 'Shop', columns: [['name', 'text']] },
+      notes: { entity: 'Note', columns: [['body', 'text']] }
+    });
+    const cinema = completionOf({ films: { entity: 'Film', columns: [['name', 'text']] } });
+    await runBatch(server.db, await upgradeScripts({ overrides, completion: `${shop}\n${cinema}` }));
+    const [ofShop, ofCinema] = [
+      await upgradeScripts({ overrides, completion: shop }),
+      await upgradeScripts({ overrides, completion: cinema })
+    ];
+    // 为别的表重做的那一次，只带了一边的声明
+    await quietly(server, 'notes', `UPDATE public.notes SET body = '悄悄改的'`);
+    await rebuildAgain(server, ofShop, 'notes');
+    for (const scripts of [ofCinema, ofShop, ofCinema]) await settle(server, scripts);
+  });
+
+  test('没带补齐脚本，有分区的表，设备每次只写几列：没写过的列不当成刚加的，不再每次都重做', async t => {
+    const server = await createServer({
+      tables: 'CREATE TABLE cards (id uuid PRIMARY KEY, title text, color text)',
+      serverOnly: `${bucketed('cards', 'Card')} ${overrides}`,
+      entities: { cards: 'Card' },
+      platform: released
+    });
+    t.after(() => server.close());
+    await server.db.exec(
+      `INSERT INTO public.cards (id, title, color) VALUES ('${id(1)}', '一', '红'), ('${id(2)}', '二', '蓝')`
+    );
+    const scripts = await upgradeScripts({ overrides });
+    await runBatch(server.db, scripts);
+    const amy = await server.device(AMY);
+    await amy.restore();
+    for (const patch of [{ title: '改了标题' }, { color: '绿' }, { title: '又改标题' }]) {
+      await amy.edit(['cards', 'UPDATE', id(1), patch]);
+      await amy.push();
+      await settle(server, scripts);
+    }
+  });
+
   test('声明的默认值后来改了：以前加的列，旧行还是当时的值，再重做一次，新设备不会填成现在的默认值', async t => {
     const server = await createServer({
       tables: 'CREATE TABLE todos (id uuid PRIMARY KEY, title text, level integer DEFAULT 5)',
@@ -1065,6 +1252,39 @@ describe('旧日志不止一份', { skip }, () => {
     }
     await settle(server, scripts);
   });
+
+  for (const [how, back] of [
+    ['误跑了旧版的 02、04', ([, syncFunctions, utilsFunctions, grants]) => [syncFunctions, utilsFunctions, grants]],
+    ['退回过旧版', platform => downgradeScripts(platform)]
+  ]) {
+    test(`${how}，上次点名填过列的那条命令原样再跑：不算写错；没有这一列的照样停下`, async t => {
+      const server = await createServer({
+        tables: 'CREATE TABLE notes (id uuid PRIMARY KEY, text text, color text)',
+        serverOnly: 'ALTER TABLE public.notes DROP COLUMN color',
+        entities: { notes: 'Note' },
+        platform: released
+      });
+      t.after(() => server.close());
+      const amy = await server.device(AMY);
+      await amy.edit(['notes', 'INSERT', id(1), { text: '一', color: 'red' }, at(1)]);
+      await amy.push();
+      await server.db.exec('ALTER TABLE public.notes ADD color text');
+      const scripts = await upgradeScripts();
+      const fill = { 'rx.change_log_fill': 'public.notes.color' };
+      await runBatch(server.db, scripts, fill);
+      await runBatch(server.db, await back(released));
+
+      assert.match(
+        await refusal(server.db, scripts, { 'rx.change_log_fill': 'public.notes.colour' }),
+        /public\.notes\.colour: named in rx\.change_log_fill, but there is nothing to fill/
+      );
+      await runBatch(server.db, scripts, fill);
+      const device = await server.device(BEN);
+      await device.pull();
+      await assertSynced(device, 'notes');
+      await settle(server, scripts);
+    });
+  }
 
   test('退回期间清空过日志、编号从头数起，先写的是有分区的表：编号跟以前那份重了，不拿来一起读，照样升得上去', async t => {
     const server = await createServer({

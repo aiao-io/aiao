@@ -6,6 +6,8 @@ import {
   assertSynced,
   bucketAccess,
   bucketed,
+  completionOf,
+  quietly,
   releasedPlatform,
   runBatch,
   upgradeScripts
@@ -90,6 +92,48 @@ test('四千对互相引用的记录：升级花的处理器时间不到半分�
     await server.close();
   }
 });
+
+// 只同步一两张表的小应用：估行数的时候样样都往小里估，最容易选成「每条日志 × 每条记录」去比
+for (const [how, missing] of [
+  ['', ''],
+  ['，有一列的值只在日志里、由补齐脚本补上', 'ALTER TABLE public.todos DROP COLUMN note']
+]) {
+  test(`只有一张表，三万条旧日志${how}：升级、之后再重做一次，花的处理器时间各不到十五秒`, { skip: live }, async t => {
+    const server = await createServer({
+      tables: 'CREATE TABLE todos (id uuid PRIMARY KEY, title text, note text)',
+      entities: { todos: 'Todo' },
+      platform: released
+    });
+    t.after(() => server.close());
+    await server.db.exec(`
+      INSERT INTO public.todos SELECT gen_random_uuid(), n::text, repeat('x', 40) FROM generate_series(1, 10000) AS n;
+      UPDATE public.todos SET title = '改过一遍';
+      UPDATE public.todos SET title = '改过两遍';
+      ${missing}`);
+    const columns = [
+      ['title', 'text'],
+      ['note', 'text']
+    ];
+    const scripts = await upgradeScripts({ completion: completionOf({ todos: { entity: 'Todo', columns } }) });
+    // 平常三秒左右；有哪一步两两相比，就要半分钟以上
+    assert.ok((await upgradeCost(server, t, scripts)) < 15);
+    const [counts] = await server.rows(`
+      SELECT (SELECT count(*)::int FROM public.rx_change) AS logged, (SELECT count(note)::int FROM public.todos) AS filled`);
+    assert.deepEqual(counts, { logged: 10_000, filled: 10_000 });
+
+    // 再重做一次，要连留底表里的旧日志一起翻
+    await quietly(
+      server,
+      'todos',
+      `UPDATE public.todos SET title = '悄悄改的' WHERE title = '改过两遍' AND id::text < '2'`
+    );
+    assert.ok((await upgradeCost(server, t, scripts)) < 15);
+    const [{ told }] = await server.rows(
+      `SELECT count(*)::int AS told FROM public.rx_change WHERE patch->>'title' = '悄悄改的'`
+    );
+    assert.ok(told > 0);
+  });
+}
 
 // 应用每发一版就把整条命令再跑一遍：没有要做的，也要把日志跟业务表对一遍。这期间推拉都等着
 test(
