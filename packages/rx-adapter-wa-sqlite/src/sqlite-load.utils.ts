@@ -5,6 +5,7 @@ import {
   releaseOpfsCoopSyncHandles
 } from '@aiao/rx-adapter-sqlite-core';
 import { Factory } from 'wa-sqlite';
+import { bindEmptyBlobs } from './empty-blob.js';
 import { type LoadModuleOptions, type SupportVFS } from './sqlite.interface.js';
 import { VFS_MODULES } from './vfs-modules.js';
 import type { SQLiteAPI, SQLiteVFS } from './wa-sqlite.interface.js';
@@ -360,6 +361,7 @@ export const waSqliteLoad = async (options: LoadModuleOptions): Promise<LoadedSq
   const [moduleFactory, vfsFactory] = await Promise.all([moduleFactoryLoader(), vfsConfig.vfsModule()]);
   const module = await moduleFactory(getModuleFactoryConfig(options, vfsConfig.useAsync));
   const sqlite3 = Factory(module);
+  bindEmptyBlobs(sqlite3, module);
   const vfs = await vfsFactory.create(vfsConfig.name, module, vfsConfig.vfsOptions);
   sqlite3.vfs_register(vfs, true);
   return { sqlite3, vfs, lockPolicy: vfsConfig.vfsOptions?.lockPolicy };

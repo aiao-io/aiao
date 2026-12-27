@@ -43,8 +43,8 @@ score() {
   is_fork "$1" || return 0
   if [ -z "$(open_pr "$1")" ]; then
     count=$(unfinished "$1")
-    # 官方上限是 20 个并发，这个账号实测只有 7 个，排在后面。
-    if [ "$1" = hero63418 ]; then count=$((count + 2)); fi
+    # 官方上限是 20 个并发，这几个账号实测只有 5～8 个，排在后面。
+    case $1 in aiao-fans | aiao-family | hero63418) count=$((count + 2)) ;; esac
   fi
   echo "$count $1"
 }

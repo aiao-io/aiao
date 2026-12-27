@@ -1110,6 +1110,10 @@
         "kind": "value"
       },
       {
+        "name": "hasRemoteRebind",
+        "kind": "value"
+      },
+      {
         "name": "HistoryItem",
         "kind": "type"
       },
@@ -1790,6 +1794,10 @@
         "kind": "type"
       },
       {
+        "name": "recordRemoteRebind",
+        "kind": "value"
+      },
+      {
         "name": "referencedCheckFields",
         "kind": "value"
       },
@@ -2087,6 +2095,10 @@
       },
       {
         "name": "RX_CHANGE_VALUE_ENVELOPE_KEY",
+        "kind": "value"
+      },
+      {
+        "name": "RX_REMOTE_REBIND_NAME",
         "kind": "value"
       },
       {

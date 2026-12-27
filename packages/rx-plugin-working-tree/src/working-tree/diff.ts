@@ -21,7 +21,7 @@
  * `WorkingTreeEntry.id`，而同一个事务的若干行在这个序上并不相邻。
  *
  * 本模块不解补丁：`patch` / `inversePatch` 原样摊出来，解码是
- * `working-tree-patch-codec.ts` 与 `cold-replay.ts` 的事。
+ * `working-tree-patch-codec.ts` 与 `cold-replay.ts` 的事；旧版本存坏的字节由门面在交出去之前还原（`stored-patch.ts`）。
  */
 
 import { AiaoRxError, type TransactionExecutor } from '@aiao/rx';
