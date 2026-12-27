@@ -13,6 +13,7 @@ import {
   HistoryScope,
   HistoryScopeAPI,
   isAdapterShutdownError,
+  PEER_LEFT_EVENT,
   REPOSITORY_SYNC_COMPLETE_EVENT,
   settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
@@ -485,6 +486,7 @@ export class HistoryManager {
     if (hasPushableRepositories) {
       for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.addEventListener(type, this.#onChangeLogWritten);
     }
+    this.rx.addEventListener(PEER_LEFT_EVENT, this.#onPeerLeft);
     this.rx.addEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#updatePushableCount();
   }
@@ -499,6 +501,7 @@ export class HistoryManager {
     this.#subscriptions.length = 0;
     for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.removeEventListener(type, this.#onChangeLogWritten);
     clearTimeout(this.#changeLogRecount);
+    this.rx.removeEventListener(PEER_LEFT_EVENT, this.#onPeerLeft);
     this.rx.removeEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#revertStateWatermarks.clear();
     this.#unwrittenRedoInvalidations = new Map();
@@ -1038,6 +1041,46 @@ export class HistoryManager {
     this.#changeLogDirty = true;
     this.#scheduleChangeLogRecount();
   };
+
+  /**
+   * 别的标签页离开：它最后几笔写入可能已经在库里，通知却没来，按「变更表有写入」补上两件事——重算待推数、核对重做栈。
+   *
+   * @remarks
+   * 历史列表是变更表的活查询，核心已经重跑，这里不管。
+   */
+  readonly #onPeerLeft = (): void => {
+    this.#changeLogDirty = true;
+    this.#scheduleChangeLogRecount();
+    this.#invalidateOutdatedRedoStack().catch((error: unknown) => {
+      if (!isAdapterShutdownError(error)) this.#reportStreamError('别的标签页离开之后核对重做栈', error);
+    });
+  };
+
+  /**
+   * 撤销之后当前分支上有了没通知过来的新写入时，作废重做栈。
+   *
+   * @remarks
+   * 新写入都排在 {@link HistoryManager.#redoInvalidationFloor} 之后；本实例自己的写入收得到通知，早就作废过了。
+   * 带远端 id 的是拉取写进来的，平时也不作废重做栈。
+   */
+  async #invalidateOutdatedRedoStack(): Promise<void> {
+    const branchId = this.#currentUndoBranchId;
+    if (branchId === null || this.redoStack.value.length === 0) return;
+    const { changeRepository } = await this.rx.versionManager.getLocalRepositories();
+    const missed = await changeRepository.find({
+      where: {
+        combinator: 'and',
+        rules: [
+          { field: 'branchId', operator: '=', value: branchId },
+          { field: 'id', operator: '>', value: this.#redoInvalidationFloor },
+          { field: 'remoteId', operator: '=', value: null }
+        ]
+      },
+      orderBy: [{ field: 'id', sort: 'desc' }],
+      limit: 1
+    });
+    if (missed.length > 0) await this.invalidateRedoStack(missed.map(({ id }) => id));
+  }
 
   #scheduleChangeLogRecount(): void {
     if (this.#changeLogRecount !== undefined || this.#destroyed) return;

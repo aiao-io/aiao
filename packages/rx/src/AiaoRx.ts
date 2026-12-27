@@ -36,6 +36,7 @@ import {
 import {
   AiaoRxEvent,
   AiaoRxEventMap,
+  PEER_LEFT_EVENT,
   RemoteEntityInvalidatedEvent,
   TRANSACTION_BEGIN,
   TRANSACTION_COMMIT,
@@ -2122,6 +2123,9 @@ export class AiaoRx {
    *
    * 第二次 `acquire()` 返回 `undefined`：`init()` 装的三个转发监听器由
    * `gateway.destroy()` 一并摘除，也就是上一条登记的撤销动作，这里没有独立的逆操作。
+   *
+   * 别的标签页离开时重读全部活查询：它最后几笔写入可能提交了却没来得及通知（见 {@link PEER_LEFT_EVENT}）。
+   * 走事件而不是网关的直接回调：本实例开着事务时，重读要等它收尾，事件会排在事务后面派。
    */
   #init_gateway() {
     const scope = this.#ensure_connection_scope();
@@ -2133,7 +2137,7 @@ export class AiaoRx {
       });
       this.#gateway = instance;
       return () => {
-        instance.destroy();
+        instance.destroy(this.#adapters_closed());
         // 只在自己还挂在字段上时才清：重连已写进新实例时，清空会把新纪元的网关抹掉。
         if (this.#gateway === instance) this.#gateway = undefined;
       };
@@ -2141,12 +2145,36 @@ export class AiaoRx {
 
     scope.acquire(() => {
       this.#gateway?.init(
-        event => this.dispatchEvent(event),
+        event => {
+          if (event.type === PEER_LEFT_EVENT && !this.#sees_peer_commits()) return;
+          this.dispatchEvent(event);
+        },
         (type, listener) => this.addEventListener(type as keyof AiaoRxEventMap, listener),
         (type, listener) => this.removeEventListener(type as keyof AiaoRxEventMap, listener)
       );
       return undefined;
     }, 'rx:gateway:init');
+
+    scope.acquire(() => {
+      const reread = () => this.entityManager.rereadAllQueries();
+      this.addEventListener(PEER_LEFT_EVENT, reread);
+      return () => this.removeEventListener(PEER_LEFT_EVENT, reread);
+    }, 'rx:gateway:peer-left');
+  }
+
+  /**
+   * 别的连接提交的内容，本实例重读一次读得到吗；读不到就不派 {@link PEER_LEFT_EVENT}。
+   *
+   * @remarks
+   * 只配了远端的实例读的是同一个服务端，读得到。配了本地适配器的由它自己声明；还没连上时没有结果可补，连上之后读的就是新的。
+   */
+  #sees_peer_commits(): boolean {
+    return !this.#config.sync.local || this.localAdapterIfConnected?.seesPeerCommits === true;
+  }
+
+  /** 停机途中连接真正关掉的那一刻：此时登记着的拆卸全部走完（连接纪元先拆、适配器后关）。 */
+  #adapters_closed(): Promise<unknown> {
+    return Promise.allSettled([...this.#teardown_map.values()].map(teardown => teardown.done));
   }
 
   /**
@@ -2167,8 +2195,7 @@ export class AiaoRx {
             if (released) await this.disconnectAll();
             return released;
           },
-          // 撤销登记发生在停机途中（连接纪元先拆、适配器后关）：等这时登记着的拆卸全部走完，库才算关掉
-          () => Promise.allSettled([...this.#teardown_map.values()].map(teardown => teardown.done))
+          () => this.#adapters_closed()
         ),
       'rx:storage-presence'
     );
