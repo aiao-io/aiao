@@ -228,7 +228,7 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`AiaoRxCheckViolationError`](../../../packages/rx/src/AiaoRxError.ts#L323)（AiaoRxError.ts:323，AC 6）：约束名与物理列
 - [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368)（AiaoRxError.ts:368，AC 3、4、6）：`fields` 列出约束的全部字段，`field` 是第一个
 - [`AiaoRxExclusionViolationError`](../../../packages/rx/src/AiaoRxError.ts#L440)（AiaoRxError.ts:440，AC 6）：约束名与双方区间
-- [`save`](../../../packages/rx/src/entity/entity-manager.ts#L453)（entity-manager.ts:453，AC 3）：单条走仓储，带关联草稿走 `mutations`
+- [`save`](../../../packages/rx/src/entity/entity-manager.ts#L468)（entity-manager.ts:468，AC 3）：单条走仓储，带关联草稿走 `mutations`
 - [`uniqueConstraintsOf`](../../../packages/rx/src/system/unique-violation.ts#L84)（unique-violation.ts:84，AC 3、4、6）：实体的唯一约束清单，不含主键与高级索引
 - [`toUniqueViolationError`](../../../packages/rx-adapter-sqlite-core/src/repository/unique-violation.ts#L77)（unique-violation.ts:77，AC 3、4、16）：SQLite 归一
 - [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L80)（unique-violation.ts:80，AC 4、16）：PGlite 归一

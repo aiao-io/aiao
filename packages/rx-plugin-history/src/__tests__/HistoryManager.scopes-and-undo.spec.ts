@@ -15,6 +15,7 @@ import {
   getEntityMetadata,
   type HistoryItem,
   type HistoryScope,
+  PEER_LEFT_EVENT,
   PropertyType,
   REPOSITORY_SYNC_COMPLETE_EVENT,
   type SwitchVersionActions,
@@ -979,6 +980,41 @@ describe('历史流、作用域与撤销重做执行', () => {
       expect(harness.historyManager.isExecutingUndoRedo()).toBe(false);
     });
 
+    describe('别的标签页离开之后核对重做栈', () => {
+      const leaveWith = async (missed: AiaoRxChange[]) => {
+        const harness = createHarness({ connected: true });
+        await vi.waitFor(() => expect(harness.historyManager.currentUndoBranchId).toBe(activeBranch.id));
+        harness.historyManager.pushToRedoStack([createHistory(createChange(2))]);
+        harness.changeFind.mockResolvedValue(missed);
+        harness.changeLogWritten(PEER_LEFT_EVENT);
+        await vi.waitFor(() => expect(harness.changeFind).toHaveBeenCalledTimes(1));
+        return harness;
+      };
+
+      it('当前分支上有它没通知过来的新写入：作废重做栈', async () => {
+        const harness = await leaveWith([createChange(9)]);
+
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+        });
+        expect(harness.switchBranch).toHaveBeenCalledTimes(1);
+        // 只看当前分支上、撤销之后、不是拉取写进来的
+        expect(harness.changeFind.mock.calls[0][0].where.rules).toEqual([
+          { field: 'branchId', operator: '=', value: activeBranch.id },
+          { field: 'id', operator: '>', value: 0 },
+          { field: 'remoteId', operator: '=', value: null }
+        ]);
+      });
+
+      it('没有新写入：重做栈留着', async () => {
+        const harness = await leaveWith([]);
+        await new Promise(resolve => setTimeout(resolve, 20));
+
+        await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(1);
+        expect(harness.switchBranch).not.toHaveBeenCalled();
+      });
+    });
+
     it('invalidates every redo change and clears the stack after switch succeeds', async () => {
       const harness = createHarness();
       const switchResult = deferred<void>();
@@ -1630,6 +1666,18 @@ describe('历史流、作用域与撤销重做执行', () => {
         } finally {
           clearInterval(writing);
         }
+      });
+
+      it('别的标签页离开：它最后几笔写入可能没通知过来，也重算一次', async () => {
+        const harness = await connectWith(1);
+
+        countMock.mockImplementation(recordCounts(0, 3));
+        harness.changeLogWritten(PEER_LEFT_EVENT);
+
+        await vi.waitFor(async () => {
+          await expect(firstValueFrom(harness.historyManager.pushableCount$)).resolves.toBe(3);
+        });
+        expect(harness.syncFind).toHaveBeenCalledTimes(1);
       });
 
       it('写完马上销毁：排着的重算不再执行', async () => {

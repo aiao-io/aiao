@@ -536,6 +536,23 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   }
 
   /**
+   * 别的标签页提交到同一个库的内容，本连接从库里读得到吗
+   *
+   * @returns 几个标签页打开的是同一份存储（IndexedDB、OPFS 里的同一个文件，或共用一个 SharedWorker、一个宿主进程）时为
+   *   `true`；每个标签页各有一份数据时为 `false`，内存库就是这样，把整个库读进内存、只拿 IndexedDB 落盘的 PGlite 也是
+   *
+   * @remarks
+   * 别的标签页离开之后要不要重读（{@link PEER_LEFT_EVENT}）看它。读不到的话，对方写的行只在转发来的事件里，
+   * 重读反而把它们从活查询里抹掉。
+   *
+   * 默认 `false`：没有声明的适配器不重读。自己实现的本地适配器，存储是几个标签页共用的就覆写成 `true`，
+   * 否则标签页保存完马上关掉时，别的标签页要等下一次更新才看得到那一行。
+   */
+  get seesPeerCommits(): boolean {
+    return false;
+  }
+
+  /**
    * 装上或卸下捕获运行时（adapter-contract.md §1 的四个挂载点）。
    *
    * @param hook - 接管四个挂载点的运行时；`undefined` 卸载

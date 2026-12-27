@@ -39,6 +39,15 @@ export class AiaoRxAdapterElectron extends AiaoRxAdapterSqliteBase {
   }
 
   /**
+   * 别的窗口提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns 恒为 `true`：几个窗口打开的是 host 上同一个库文件
+   */
+  override get seesPeerCommits(): boolean {
+    return true;
+  }
+
+  /**
    * @param rx - 绑定的 AiaoRx 实例
    * @param options - 传输层与逻辑数据库名
    * @throws {@link AiaoRxAdapterDesktopError} 逻辑数据库名越出应用作用域时抛 `invalid_database_name`
