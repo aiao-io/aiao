@@ -886,10 +886,12 @@ BEGIN
         WHEN held.attname IS NULL THEN 'the change log has values for it, the table has no such column'
         ELSE 'devices write JSON, the column is text' END
     FROM (
+        -- 上次重做之前的日志，那时问过了；后来才登记的表没问过
         SELECT content.relation, part.key AS name, bool_or(jsonb_typeof(part.value) IN ('object', 'array')) AS structured
         FROM rx_rebuild_content AS content
+        JOIN rx_rebuild_table AS asked USING (relation)
         CROSS JOIN LATERAL jsonb_each(CASE jsonb_typeof(content.patch) WHEN 'object' THEN content.patch END) AS part
-        WHERE part.value <> 'null'
+        WHERE part.value <> 'null' AND (asked.since IS NULL OR asked.late OR content.id > asked.since)
         GROUP BY 1, 2
     ) AS sent
     JOIN rx_rebuild_table AS registered USING (relation)

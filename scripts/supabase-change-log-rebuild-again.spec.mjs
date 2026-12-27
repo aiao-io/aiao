@@ -28,6 +28,7 @@ const at = minute => new Date(Date.UTC(2026, 11, 1, 8, minute)).toISOString();
 
 const confirmed = { 'rx.change_log_confirmed': 'on' };
 const NOTHING = 'NOTICE: rx: the change log has been rebuilt before, nothing to do';
+const NO_SUCH_COLUMN = /public\.notes\.size: the change log has values for it, the table has no such column/;
 const outdated = (...tables) =>
   `NOTICE: rx: the change log no longer matches ${tables.map(table => `public.${table}`).join(', ')}, it is rebuilt once more`;
 
@@ -493,6 +494,53 @@ describe('自己登记的表、停着触发器改的行', { skip }, () => {
     await quietly(server, 'marks', `UPDATE public.marks SET label = '悄悄改的'`);
     assert.match(await refusal(server.db, scripts), /public\.notes: its read policies do not open every row/);
     assert.ok(announced(await runBatch(server.db, scripts, confirmed)).includes(outdated('marks')));
+    await settle(server, scripts);
+  });
+
+  test('日志里有、表里没有的列，确认过以后：别的表要重做，不再问', async t => {
+    const server = await createServer({
+      tables: `
+        CREATE TABLE notes (id uuid PRIMARY KEY, body text, size integer);
+        CREATE TABLE marks (id uuid PRIMARY KEY, label text);
+      `,
+      serverOnly: 'ALTER TABLE public.notes DROP COLUMN size',
+      entities: { notes: 'Note', marks: 'Mark' },
+      platform: released
+    });
+    t.after(() => server.close());
+    const amy = await server.device(AMY);
+    await amy.edit(
+      ['notes', 'INSERT', id(1), { body: '一', size: 3 }, at(1)],
+      ['marks', 'INSERT', id(1), { label: '急' }, at(2)]
+    );
+    await amy.push();
+    const scripts = await upgradeScripts();
+    assert.match(await refusal(server.db, scripts), NO_SUCH_COLUMN);
+    await runBatch(server.db, scripts, confirmed);
+    await settle(server, scripts);
+
+    await quietly(server, 'marks', `UPDATE public.marks SET label = '悄悄改的'`);
+    await rebuildAgain(server, scripts, 'marks');
+  });
+
+  test('上次重做以后才登记的表，日志里有、表里没有的列：没问过，照样先问', async t => {
+    const server = await createServer({
+      tables: 'CREATE TABLE notes (id uuid PRIMARY KEY, body text, size integer)',
+      serverOnly: 'ALTER TABLE public.notes DROP COLUMN size',
+      entities: { notes: 'Note' },
+      platform: released
+    });
+    t.after(() => server.close());
+    const amy = await server.device(AMY);
+    await amy.edit(['notes', 'INSERT', id(1), { body: '一', size: 3 }, at(1)]);
+    await amy.push();
+    await server.db.exec('DROP TRIGGER rx_sync_trigger ON public.notes; DELETE FROM public.rx_sync_entity');
+    const scripts = await upgradeScripts();
+    await runBatch(server.db, scripts, confirmed);
+
+    await server.db.exec(`SELECT public.rx_enable_sync_for_table('notes', 'public', 'Note')`);
+    assert.match(await refusal(server.db, scripts), NO_SUCH_COLUMN);
+    assert.ok(announced(await runBatch(server.db, scripts, confirmed)).includes(outdated('notes')));
     await settle(server, scripts);
   });
 });
