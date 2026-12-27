@@ -446,15 +446,17 @@ export class ModelWorld {
     for (const { properties } of metadata.foreignKeys) {
       if (!properties.some(field => field in written)) continue;
       const last: Row = { ...old, ...written };
-      // 原来的号只在还有列没写时才用得上
-      const rows = properties.every(field => field in written) ? [last] : [last, old];
-      const isTraced = rows.some(row => this.#hasTouchedParent(metadata, properties, row, initial, touched));
+      // 原来的上级只影响没写的列；它动的全是下级自己写了的，等于没有痕迹
+      const unwritten = properties.filter(field => !(field in written));
+      const isTraced =
+        this.#hasTouchedParent(metadata, properties, last, initial, touched) ||
+        this.#hasTouchedParent(metadata, unwritten, old, initial, touched);
       if (!isTraced) for (const field of properties) untraced[field] = last[field];
     }
     return untraced;
   }
 
-  /** 照这几列的取值挂着的上级，或再上一层，动过没有；空着的列不知道原来是什么，随便对 */
+  /** 照 `row` 挂着的上级，或再上一层，动过 `fields` 引用的列没有；空着的列不知道原来是什么，随便对 */
   #hasTouchedParent(
     metadata: EntityMetadata,
     fields: readonly string[],
@@ -473,8 +475,9 @@ export class ModelWorld {
         return [...group].some(([id, parent]) => {
           if (!isHeldBy(parent)) return false;
           const writes = touched.get(parents)?.get(id) ?? {};
-          if (mappedProperties.some(field => field in writes)) return true;
-          return this.#hasTouchedParent(parents, mappedProperties, parent, initial, touched);
+          const referenced = mappedProperties.filter((_, index) => fields.includes(properties[index]));
+          if (referenced.some(field => field in writes)) return true;
+          return this.#hasTouchedParent(parents, referenced, parent, initial, touched);
         });
       });
   }
