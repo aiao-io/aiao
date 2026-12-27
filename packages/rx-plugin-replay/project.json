@@ -8,10 +8,10 @@
     },
     "coverage": {
       "executor": "nx:run-commands",
-      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-replay"],
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-replay-node"],
       "options": {
         "cwd": "packages/rx-plugin-replay",
-        "command": "vitest run --coverage",
+        "command": "vitest run --coverage --coverage.reportsDirectory=../../coverage/packages/rx-plugin-replay-node --outputFile.junit=../../coverage/packages/rx-plugin-replay-node/junit.xml",
         "env": {
           "VITEST_BROWSER": "false"
         }
@@ -25,7 +25,7 @@
       "dependsOn": ["^build", "coverage"],
       "options": {
         "cwd": "packages/rx-plugin-replay",
-        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-replay --browser=../../coverage/packages/rx-plugin-replay-browser --output=../../coverage/packages/rx-plugin-replay",
+        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-replay-node --browser=../../coverage/packages/rx-plugin-replay-browser --output=../../coverage/packages/rx-plugin-replay",
         "env": {
           "VITEST_BROWSER": "true"
         }

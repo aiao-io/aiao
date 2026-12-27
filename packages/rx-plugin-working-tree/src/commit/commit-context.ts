@@ -22,6 +22,7 @@
  */
 
 import type { AiaoRxAdapterLocalBase, EntityManager } from '@aiao/rx';
+import { patchCodecOf } from '../working-tree/stored-patch.js';
 import type { CommitPatchCodecContext } from './commit-codec.js';
 
 /**
@@ -74,12 +75,10 @@ export interface CommitWriteContext {
  */
 export const createCommitWriteContext = (adapter: CommitWriteContextSource): CommitWriteContext => {
   const { rx } = adapter;
-  const resolve = (entity: string, namespace: string) => rx.schemaManager.getEntityMetadata(entity, namespace);
   return {
     entityManager: rx.entityManager,
     codec: {
-      resolveTargetMetadata: resolve,
-      resolveEntityMetadata: resolve,
+      ...patchCodecOf(rx.schemaManager),
       isEncryptedAtRest: adapter.isEncryptedAtRest?.bind(adapter)
     }
   };

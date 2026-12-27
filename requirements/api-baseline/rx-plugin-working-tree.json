@@ -1034,6 +1034,10 @@
         "kind": "value"
       },
       {
+        "name": "ConformanceBlob",
+        "kind": "both"
+      },
+      {
         "name": "ConformanceCache",
         "kind": "both"
       },
@@ -1163,6 +1167,10 @@
       },
       {
         "name": "workingTreeShallowImportConformanceSuite",
+        "kind": "value"
+      },
+      {
+        "name": "workingTreeSpecialValuesConformanceSuite",
         "kind": "value"
       },
       {

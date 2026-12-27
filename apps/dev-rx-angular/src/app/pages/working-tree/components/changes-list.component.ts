@@ -23,6 +23,7 @@ import {
 import { I18nPipe } from '../../../pipes/i18n.pipe';
 import { diffEntryKey, formatPatchSummary } from '../working-tree.diff-format';
 import { gdEntryPath, gdOpColor, gdOpIcon, gdPathColor, gdTableName } from '../working-tree.gd';
+import { isMenuKey } from '../working-tree.menu-keys';
 
 /** 列表行上的一次右键；`event` 给页面定位菜单用。 */
 export interface WorkingTreeContextMenuRequest<T> {
@@ -151,6 +152,7 @@ const KINDS = [
                     (click)="selectEntry.emit(entry)"
                     (contextmenu)="menuRequest.emit({ target: entry, event: $event })"
                     (keydown.enter)="selectEntry.emit(entry)"
+                    (keydown)="onRowKeydown($event, entry)"
                     data-testid="wt-diff-item"
                     role="button"
                     tabindex="0"
@@ -265,11 +267,18 @@ export class WorkingTreeChangesListComponent {
     this.$kindOpen.set(false);
   }
 
+  /** 行上的菜单键与 Shift+F10：打开与右键相同的菜单（macOS 的浏览器不会由按键派发 contextmenu）。 */
+  onRowKeydown(event: KeyboardEvent, entry: WorkingTreeDiffEntry): void {
+    if (!isMenuKey(event)) return;
+    event.preventDefault();
+    this.openRowMenu(event, entry);
+  }
+
   /**
    * 触屏没有右键：行尾 ⋯ 按钮按自身位置合成一次 contextmenu 请求，
    * 打开与右键相同的菜单（桌面端按钮隐藏，仍走原生右键）。
    */
-  openRowMenu(event: MouseEvent, entry: WorkingTreeDiffEntry): void {
+  openRowMenu(event: Event, entry: WorkingTreeDiffEntry): void {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     this.menuRequest.emit({

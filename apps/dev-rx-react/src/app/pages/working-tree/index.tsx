@@ -2,6 +2,7 @@ import { AiaoRxBranch, WorktreeTableSet, type MergeStrategy } from '@aiao/rx';
 import { useI18n } from '@aiao/rx-i18n-react';
 import type { MergePreview } from '@aiao/rx-plugin-history';
 import type {
+  CommitConflict,
   CommitLogEntry,
   CommitResult,
   CommitValidationReason,
@@ -9,6 +10,7 @@ import type {
   WorkingTreeDiffEntry,
   WorkingTreeRestoreFailureReason,
   WorkingTreeRestoreSessionInfo,
+  WorkingTreeStatus,
   Worktree
 } from '@aiao/rx-plugin-working-tree';
 import { CommitValidationError, WorkingTreeDirtyError } from '@aiao/rx-plugin-working-tree';
@@ -40,6 +42,7 @@ import { WorkingTreeWorktreeMenu } from './components/WorktreeMenu';
 import type { BranchDiffLoad } from './utils/branch-diff';
 import { diffEntryKey } from './utils/diff-format';
 import { startDragResize } from './utils/drag';
+import { moveFocusOffRemovedRows } from './utils/focus-trap';
 import { gdEntryPath } from './utils/gd';
 import { useKeepLastGood } from './utils/keep-last-good';
 import { currentBranchOf, WorktreeCreation } from './utils/worktrees';
@@ -53,9 +56,14 @@ const ASIDE_WIDTH_MAX = 560;
 /** 下拉面板的最小宽度：跟触发按钮同宽，但窄到读不了时保底一整列的宽度。 */
 const MIN_DROPDOWN_WIDTH = 320;
 
+/** 命令撞上别处的写入时的提示：分支在别的标签页被切走，要说出现在停在哪条分支上；其余是同一条分支上的内容变了。 */
+const conflictText = (conflict: CommitConflict): string =>
+  conflict.kind === 'activation_revision' ?
+    `The branch was switched in another tab. You are now on "${conflict.branchId}". Review it and retry.`
+  : 'Concurrent conflict: the working tree changed. Retry.';
+
 /** `restore()` 的六个被拒成因 → 用户能看懂的提示（`side_branch_target` 随导入远端提交的合并提交而来，US-319；`beyond_shallow_boundary` 随浅导入而来，US-329）。 */
-const RESTORE_REJECTION_TEXT: Record<WorkingTreeRestoreFailureReason, string> = {
-  conflict: 'Concurrent conflict: the working tree changed. Retry.',
+const RESTORE_REJECTION_TEXT: Record<Exclude<WorkingTreeRestoreFailureReason, 'conflict'>, string> = {
   dirty_working_tree: 'The working tree has uncommitted changes. Commit or discard them before restoring.',
   incompatible_schema: 'This commit contains entities the current client cannot read.',
   unreachable_target: 'This commit is not reachable from the current branch.',
@@ -72,6 +80,13 @@ const COMMIT_REJECTION_TEXT: Record<CommitValidationReason, string> = {
   user_authored_system_commit: 'System baseline commits cannot carry user information.'
 };
 
+/** 一份 status 里的三个捕获位：命令拿它做并发比较。 */
+const credentialsOf = (status: WorkingTreeStatus): WorkingTreeCredentials => ({
+  expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+  expectedHeadRevision: status.headRevision,
+  expectedWorkingTreeRevision: status.workingTreeRevision
+});
+
 /** 右键菜单目标：分发动作时不再靠菜单文案反查（与 Angular 参考实现同一判别位）。 */
 type WorkingTreeContextMenuTarget =
   | {
@@ -81,7 +96,12 @@ type WorkingTreeContextMenuTarget =
       readonly entity: string;
       readonly entityId: string;
     }
-  | { readonly kind: 'commit'; readonly entry: CommitLogEntry }
+  | {
+      readonly kind: 'commit';
+      readonly entry: CommitLogEntry;
+      /** 打开菜单那一刻读的捕获位：菜单开着时别处动过，恢复会被拒 */
+      readonly credentials: Promise<WorkingTreeCredentials | null>;
+    }
   | { readonly kind: 'branch'; readonly branchId: string };
 
 /**
@@ -163,7 +183,9 @@ export default function WorkingTreePage(): React.JSX.Element {
   const createBranchCheckRequest = useRef(0);
   /** 应用内确认框请求（替代原生 confirm）。 */
   const [confirm, setConfirm] = useState<
-    { kind: 'discard'; message: string } | { kind: 'delete-branch'; branchId: string } | null
+    | { kind: 'discard'; message: string; credentials: WorkingTreeCredentials }
+    | { kind: 'delete-branch'; branchId: string }
+    | null
   >(null);
   const [mergeError, setMergeError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -567,7 +589,7 @@ export default function WorkingTreePage(): React.JSX.Element {
       { id: 'sep-2', label: '', separator: true },
       { id: 'copy-commit', label: 'Copy Commit ID' }
     );
-    setContextMenuTarget({ kind: 'commit', entry: request.target });
+    setContextMenuTarget({ kind: 'commit', entry: request.target, credentials: freshCredentials() });
     setContextMenu({ x: request.event.clientX, y: request.event.clientY, items });
   };
 
@@ -578,7 +600,7 @@ export default function WorkingTreePage(): React.JSX.Element {
     setContextMenuTarget(null);
     if (target === null) return;
     if (item.id === 'discard') {
-      requestDiscard();
+      void requestDiscard();
       return;
     }
     if (item.id === 'copy-path') {
@@ -607,7 +629,7 @@ export default function WorkingTreePage(): React.JSX.Element {
     if (target.kind !== 'commit') return;
     const entry = target.entry;
     if (item.id === 'restore') {
-      void restoreEntry(entry);
+      void restoreEntry(entry, target.credentials);
     } else if (item.id === 'create-branch') {
       void openCreateBranch(entry, 'commit');
     }
@@ -726,12 +748,7 @@ export default function WorkingTreePage(): React.JSX.Element {
    */
   const freshCredentials = async (): Promise<WorkingTreeCredentials | null> => {
     const fresh = await tree.status().catch(() => null);
-    if (fresh === null) return null;
-    return {
-      expectedBranch: { branchId: fresh.branchId, activationRevision: fresh.activationRevision },
-      expectedHeadRevision: fresh.headRevision,
-      expectedWorkingTreeRevision: fresh.workingTreeRevision
-    };
+    return fresh === null ? null : credentialsOf(fresh);
   };
 
   const runCommit = async (): Promise<void> => {
@@ -766,7 +783,7 @@ export default function WorkingTreePage(): React.JSX.Element {
         result = null;
       }
       if (result !== null && !result.ok) {
-        showToast('error', 'Concurrent conflict: the working tree changed. Retry.');
+        showToast('error', conflictText(result.conflict));
       }
       if (result?.ok) {
         setCommitSummary('');
@@ -781,35 +798,36 @@ export default function WorkingTreePage(): React.JSX.Element {
   };
 
   /**
-   * 丢弃整棵工作树的未提交改动
+   * 打开应用内确认框（替代原生 confirm：移动端样式割裂、iOS 文案截断）。
    *
    * @remarks
-   * 先确认再读凭证：`discard()` 不可撤销且粒度是整棵树，而它唯一的入口是某一行上的右键菜单——
-   * 「我只右键了这一行」与「丢的是全部」之间的落差，只有这一步能拦住。条数来自
-   * `changesCount`（与 diff 条目同源），读不到时说「所有未提交改动」而不是编一个数字。
+   * `discard()` 不可撤销且粒度是整棵树，而它唯一的入口是某一行上的右键菜单——「我只右键了这一行」与
+   * 「丢的是全部」之间的落差，只有这一步能拦住。凭证、条数与分支名取自打开这一刻的同一份 status：
+   * 确认框开着时别处写入或切走分支，点确认会被拒，丢不到用户没看过的改动。
    */
-  /** 打开应用内确认框（替代原生 confirm：移动端样式割裂、iOS 文案截断）。 */
-  const requestDiscard = (): void => {
-    const scope = changesCount === null ? 'all uncommitted changes' : `all ${changesCount} uncommitted changes`;
+  const requestDiscard = async (): Promise<void> => {
+    const fresh = await tree.status().catch(() => null);
+    if (fresh === null) {
+      setNotice('Cannot read the working tree — refresh status before discarding.');
+      return;
+    }
+    setNotice(null);
     setConfirm({
       kind: 'discard',
-      message: `Discard ${scope} in the working tree? This covers the whole tree, not just the selected row, and cannot be undone.`
+      credentials: credentialsOf(fresh),
+      message: `Discard all ${fresh.entryCount} uncommitted changes in the working tree of "${fresh.branchId}"? This covers the whole tree, not just the selected row, and cannot be undone.`
     });
   };
 
-  const runDiscard = async (): Promise<void> => {
+  const runDiscard = async (credentials: WorkingTreeCredentials): Promise<void> => {
     if (worktreeOperationBusy.current) return;
     pendingWrites.current++;
     setPendingWriteCount(pendingWrites.current);
     try {
-      const credentials = await freshCredentials();
-      if (credentials === null) {
-        setNotice('Cannot read the working tree — refresh status before discarding.');
-        return;
-      }
-      setNotice(null);
-      await tree.discard(credentials).catch(() => undefined);
+      const result = await tree.discard(credentials).catch(() => null);
+      if (result !== null && !result.ok) showToast('error', conflictText(result.conflict));
       await refreshStatus();
+      if (result?.ok) moveFocusOffRemovedRows('[data-testid="wt-diff-list"]', '[data-testid="wt-tab-changes"]');
     } finally {
       pendingWrites.current--;
       setPendingWriteCount(pendingWrites.current);
@@ -822,12 +840,15 @@ export default function WorkingTreePage(): React.JSX.Element {
    * 恢复完的工作树是**脏的**，下一步是 commit() 或 discard()——与手写变更走同一条路，
    * 因此这里刷新 status 与 diff、不刷历史：历史在 commit 之后才会多一行。
    */
-  const restoreEntry = async (entry: CommitLogEntry): Promise<void> => {
+  const restoreEntry = async (
+    entry: CommitLogEntry,
+    captured: Promise<WorkingTreeCredentials | null>
+  ): Promise<void> => {
     if (worktreeOperationBusy.current) return;
     pendingWrites.current++;
     setPendingWriteCount(pendingWrites.current);
     try {
-      const credentials = await freshCredentials();
+      const credentials = await captured;
       if (credentials === null) {
         setNotice('Cannot read the working tree — refresh status before restoring.');
         return;
@@ -837,7 +858,10 @@ export default function WorkingTreePage(): React.JSX.Element {
       // 「拒绝」与「两份都留着」，没有入参可承载）——不带 authorId / operationId。
       const result = await tree.restore({ commitId: entry.commitId }, credentials).catch(() => null);
       if (result !== null && !result.ok) {
-        showToast('error', RESTORE_REJECTION_TEXT[result.reason] ?? `Restore rejected: ${result.reason}`);
+        showToast(
+          'error',
+          result.reason === 'conflict' ? conflictText(result.conflict) : RESTORE_REJECTION_TEXT[result.reason]
+        );
       }
       await refreshStatus();
     } finally {
@@ -1050,7 +1074,7 @@ export default function WorkingTreePage(): React.JSX.Element {
     setConfirm(null);
     if (!request) return;
     if (request.kind === 'discard') {
-      await runDiscard();
+      await runDiscard(request.credentials);
     } else {
       await removeBranch(request.branchId);
     }
@@ -1600,6 +1624,7 @@ export default function WorkingTreePage(): React.JSX.Element {
       {/* ═══════════════════ 应用内确认框（替代原生 confirm，移动端样式一致） ═══════════════════ */}
       {confirm !== null && (
         <WorkingTreeDialogShell
+          describedBy='wt-confirm-message'
           labelledBy='wt-confirm-title'
           onCloseRequested={() => setConfirm(null)}
           role='alertdialog'
@@ -1608,7 +1633,7 @@ export default function WorkingTreePage(): React.JSX.Element {
           <h2 className='mb-3 text-sm font-semibold' id='wt-confirm-title'>
             {confirm.kind === 'discard' ? 'Discard changes' : 'Delete branch'}
           </h2>
-          <p className='mb-4 text-sm' style={{ color: 'var(--gd-muted)' }}>
+          <p className='mb-4 text-sm' id='wt-confirm-message' style={{ color: 'var(--gd-muted)' }}>
             {confirm.kind === 'discard' ?
               confirm.message
             : t('page.workingTree.confirmDeleteBranch', { branchId: confirm.branchId })}
@@ -1641,7 +1666,7 @@ export default function WorkingTreePage(): React.JSX.Element {
           <div
             className={`alert text-sm ${toast.type === 'error' ? 'alert-error' : 'alert-success'}`}
             data-testid='wt-toast'
-            role='status'
+            role={toast.type === 'error' ? 'alert' : 'status'}
           >
             {toast.message}
           </div>
