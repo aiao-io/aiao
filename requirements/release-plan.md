@@ -7,7 +7,7 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `0.0.32` 是当前已发布基线：`v0.0.32` 打在 `main` 的 `dc68e614c` 上，2026-12-27 发布，`packages/*` 的 73 个公开包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30`、`v0.0.31` 相同，没有首发包；改动与已知问题见 [CHANGELOG](../CHANGELOG.md)。
+- `0.0.32` 是当前已发布基线：`v0.0.32` 打在 `main` 的 `dc68e614c` 上，2026-12-27 发布，`packages/*` 的 73 个公开包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30`、`v0.0.31` 相同，没有首发包；改动与已知问题见 [CHANGELOG](../CHANGELOG.md)。npm 上的 `@aiao/rx-plugin-history` 比标签多一处修复：同步期间迟到的本地写入通知仍可撤销。代码在 [#71](https://github.com/aiao-io/aiao/pull/71)，下一版发布之前要先合进 `main`。
 - `0.0.31` 也是 `normal` 发布，其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
 - `migration-release.json` 是已发布的 0.0.32 的声明，下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
 - 下一版是 `0.0.33`，时点由 owner 决定，见[下一次发布](#下一次发布)。
