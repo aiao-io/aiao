@@ -217,6 +217,22 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
       expect((await importedOn(failedNullable, NULLABLE_NORMAL, history)).outcome).toBe('precondition_mismatch');
     });
 
+    it('字段出现之前建的库，升到必填的那一版导入失败：字段仍是必填的，再导入就行；已经改成可空的，要换一个库', async () => {
+      const history = await authored(REQUIRED);
+      for (const [Version, outcome] of [
+        [REQUIRED_NORMAL, 'ok'],
+        [NULLABLE_NORMAL, 'precondition_mismatch']
+      ] as const) {
+        const dbName = newName();
+        await open(dbName, BEFORE, () => []);
+        await closeAll();
+        expect((await importedOn(dbName, REQUIRED, history)).outcome).toBe('precondition_mismatch');
+        await closeAll();
+        expect((await importedOn(dbName, Version, history)).outcome).toBe(outcome);
+        await closeAll();
+      }
+    });
+
     it.each<[string, EntityType]>([
       ['字段仍是必填', REQUIRED_NORMAL],
       ['字段已经改成可空', NULLABLE_NORMAL]
@@ -359,12 +375,17 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         migration('0001-drop-level', async executor => void (await executor.dropColumn(Note, 'level')))
       ];
 
-      /** 新建一行、改过 `level`、又删了一行的历史，与只导入了第一个提交的旧设备 */
-      const exchanged = async (Version = NULLABLE) => {
+      /**
+       * 新建一行、改过 `level`、又删了一行的历史，与只导入了第一个提交的旧设备
+       *
+       * @param level - 第一个提交里那一行的 `level`
+       * @param Installed - 旧设备是在哪一版上装的
+       */
+      const exchanged = async (Version = NULLABLE, level = 'normal', Installed = Version) => {
         const author = await open(newName(), Version, () => []);
         await author.create('改过的');
         await author.create('删掉的');
-        if (Version === NULLABLE) await author.update('改过的', { level: 'normal' });
+        await author.update('改过的', { level });
         await author.commit('两行');
         const earlier = await author.history();
         await author.update('改过的', { level: 'low' });
@@ -374,13 +395,14 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         const history = await author.history();
         await closeAll();
         const behind = newName();
-        expect(await (await open(behind, Version, () => [])).import(earlier)).toBe('ok');
+        expect(await (await open(behind, Installed, () => [])).import(earlier)).toBe('ok');
         await closeAll();
         return { behind, rest: history.slice(earlier.length), history };
       };
 
       it.each([
         ['可空', NULLABLE],
+        ['可空、带常量默认值', NULLABLE_NORMAL],
         ['必填、带常量默认值', REQUIRED_NORMAL]
       ])(
         '不再声明%s的字段：全新的设备、落后的设备都导入不了；列还在的，照原样加回来就能导入',
@@ -404,7 +426,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(await (await open(behind, NULLABLE, dropLevel)).import(rest)).toBe('precondition_mismatch');
         await closeAll();
 
-        for (const Version of [NULLABLE, REQUIRED_NORMAL]) {
+        for (const Version of [NULLABLE, NULLABLE_NORMAL, REQUIRED_NORMAL]) {
           const { history } = await exchanged(Version);
           const installed = await open(newName(), Version, dropLevel);
           expect(await installed.import(history)).toBe('ok');
@@ -412,6 +434,23 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
           await closeAll();
         }
       });
+
+      it.each([
+        ['可空', NULLABLE],
+        ['可空、带常量默认值', NULLABLE_NORMAL],
+        ['必填、带常量默认值', REQUIRED_NORMAL]
+      ])(
+        '去掉%s的字段期间才安装的设备，从来没有存过旧值：把声明加回来也导入不了，换一个库才行',
+        async (_what, Version) => {
+          const { behind, rest, history } = await exchanged(Version, 'high', BEFORE);
+          expect(await (await open(behind, Version, () => [])).import(rest)).toBe('precondition_mismatch');
+          await closeAll();
+
+          const replaced = await open(newName(), Version, () => []);
+          expect(await replaced.import(history)).toBe('ok');
+          expect(await replaced.levels()).toEqual({ 改过的: 'low' });
+        }
+      );
     });
 
     it('改了常量默认值：早先建的库照样能导入，新建的库前像对不上', async () => {

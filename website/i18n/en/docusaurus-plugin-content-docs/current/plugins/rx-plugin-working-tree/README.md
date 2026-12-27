@@ -731,7 +731,7 @@ Values that an application migration writes belong to no commit and are not expo
 
 If you have already released a required field without a default, the fix depends on how the existing rows got their values:
 
-- **A migration filled every row with the same value**: give the field that value as its constant default, and leave it required or nullable as it is. Brand-new devices can then import. For a device that failed to import, it depends on the version that created its database: if the field was required in that version, simply import again; if it was already nullable and still had no default, the device needs a new `dbName`, or its old database deleted, before importing again. Push any unpushed changes before you replace the database.
+- **A migration filled every row with the same value**: give the field that value as its constant default, and leave it required or nullable as it is. Brand-new devices can then import. For a device that failed to import, it depends on the version that created its database: if the field was required in that version, simply import again; if it was already nullable and still had no default, the device needs a new `dbName`, or its old database deleted, before importing again. If the database was created before the field existed, it depends on how the field is declared now: if it is still required, simply import again; if it is nullable now, replace the database as well. Push any unpushed changes before you replace the database.
 
   There is one case where a database created while the field was required has to be replaced too: you made the field nullable later, and somewhere in the history someone cleared it. The column in the old database still does not accept an empty value, so `importCommits()` throws the database's not-null constraint error and writes nothing from the batch. To keep the database, relax the old column in a migration, see below.
 
@@ -748,10 +748,13 @@ Keep a field that you no longer use declared in the entity for good, and do not 
 
 A commit records the value before each change, and an import checks every one of them. A device whose entity no longer declares the field does not recognise it: if a single commit in the history changed the field, or deleted a row that was written while the field existed, the import fails with `precondition_mismatch`, and trying again gives the same result. Brand-new devices get no data at all, and devices that are a few commits behind cannot catch up.
 
-If you have already released a version without the field, declare it again and release another version. A field that was nullable stays nullable. A field that was required stays required, with a constant default; do not make it nullable at the same time:
+If you have already released a version without the field, declare it again and release another version. A field that was nullable stays nullable. A field that was required stays required, with a constant default; do not make it nullable at the same time. If the field already had a constant default, declare the same default again, whether the field is nullable or required:
 
 - If the column is still there, importing continues as usual.
-- If the column was dropped with `dropColumn`, brand-new devices can import. A device that was behind has lost the old values, so it needs a new `dbName`, or its old database deleted, before importing from the start. Push any unpushed changes before you replace the database.
+- If the column was dropped with `dropColumn`, brand-new devices can import. A device that was behind has lost the old values, so it needs a new `dbName`, or its old database deleted, before importing from the start.
+- A device that was first installed while the field was gone never had the column, so the old values were never stored. If it has already imported part of the history, it also needs a new `dbName`, or its old database deleted, before importing from the start.
+
+Push any unpushed changes before you replace the database.
 
 ### The exchange record `CommitExchangeRecord`
 

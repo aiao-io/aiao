@@ -102,7 +102,7 @@ Three kinds of column cannot be handled this way, and the error says why:
 
 - **Unique columns**: the field or relation is unique itself, or belongs to a unique index. Add it with `executor.addColumn()`, and Aiao creates the unique index. In some users' databases a renamed old field may still hold the name that the index needs, so no single statement is right on every device.
 - **Primary keys**: changing the column name of a primary key looks like a missing column. An empty column would lose the identity of every row, so set `columnName` back to the old name, or create a new entity.
-- **Old columns that cannot be dropped**: these carry `blockedBy`, which says what is using the column. If a foreign key of another table references it, keep the field in the entity. If a composite foreign key (`foreignKeys`) of this table uses it, also keep the field, or rebuild the whole table; on PGlite, a composite foreign key that is no longer declared is dropped together with the column. The SQLite family cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). Keep the field in the entity and give it a default, or rebuild the whole table. If a trigger or view of your own, or a generated column, uses the column, drop that first, or change it so that it no longer uses the column. A trigger that depends on how many columns the table has counts as well: one that copies whole rows with `*` (for example `INSERT INTO archive SELECT * …`), or inserts into this table without naming the columns. The columns no longer line up once one is gone, so list them by name instead. The SQLite family knows exactly which triggers use the column. PGlite only searches the text of the trigger's own function: a mention in a comment and a column of the same name in another table count too, and functions called by that function are not checked.
+- **Old columns that cannot be dropped**: these carry `blockedBy`, which says what is using the column. If a foreign key of another table references it, keep the field in the entity. On the SQLite family, if a composite foreign key (`foreignKeys`) of this table uses the column, keep the field, or rebuild the whole table; for a column that was created together with a value check (boolean, enum, JSON, and array fields), keep the field and give it a default, or rebuild the whole table. If a generated column uses the column, or on PGlite a view, drop that first, or change it so that it no longer uses the column. Triggers of your own (and views on the SQLite family) have to be dropped in the migration first and created again afterwards, see [Dropping a column](#dropping-a-column).
 
 ```typescript
 import { AiaoRxColumnDriftError } from '@aiao/rx';
@@ -129,7 +129,7 @@ Adding a field to an existing entity usually needs no migration. When `connect()
 If you change the default later, only rows created after that get the new one. Existing rows keep their value, also after switching branches, restoring a deleted row, or opening a checkout. In two cases, do not change the default once the field is released:
 
 - **The application syncs**: a device installed after the change pulls the old records written before the field existed and gives them the new default, unlike a device that was upgraded from the old version.
-- **The field is required and its column was added with `addColumn` in a migration**: that column has no default in the table, so an old record without the field gets the default that the entity declares now.
+- **The field is required and unique (or used in a unique index), and its column was added with `addColumn` in a migration**: the default is not on the column, so an old record without the field gets the default that the entity declares now. The same goes for a column whose type in the migration differs from the one the entity declares.
 
 Do not remove the option of an enum field that used to be its default either. After that, when you switch away and back, a nullable field of an old row becomes empty, and a required one becomes the current default.
 
@@ -239,7 +239,11 @@ A column that cannot be added automatically has to be added in a migration and t
 
 A column added this way allows NULL in existing databases but is required in new ones. If the field is left out, saving fails in a new database but stores NULL in an existing one, so check required fields in the application before saving.
 
-`addColumn` leaves existing rows empty; the migration has to backfill them. This also holds for a nullable field with a constant default, and the value to backfill is that default: when an old record from before the field existed is replayed (switching branches, pulling, restoring a deleted row), the platform fills in the default, the same as on a newly installed device. Rows you leave empty get the default after you switch away and back.
+`addColumn` leaves existing rows empty; the migration has to backfill them. This also holds for a field with a constant default, and the value to backfill is that default: when an old record from before the field existed is replayed (switching branches, pulling, restoring a deleted row), the platform fills in the default, the same as on a newly installed device. Rows you leave empty get the default after you switch away and back; values you backfilled are still there.
+
+Unique fields and fields used in a unique index are the exception: the default is not put on the column, because several old records would all get it and collide. A nullable one stays empty on replay.
+
+This applies only to columns added with `addColumn`. In a newly installed database, the column has the default from the start, so pulling two old records from before the field existed still makes them collide; if the field is required, this happens on upgraded devices too. So make a unique field nullable, and do not give it a constant default.
 
 ### Foreign key columns
 
@@ -348,9 +352,43 @@ After you remove a field from the entity, drop the old column with `dropColumn`.
 - **Do not write `DROP COLUMN` by hand, and do not copy a `DROP INDEX` from one database into a migration.** The indexes and triggers that use the column can differ from device to device. `dropColumn` looks them up on each device, removes the indexes that use the column and the platform's own triggers together with it, and rebuilds the change triggers for the new structure, so later writes go into the change log as usual.
 - If the entity still declares one of the removed indexes under the same name, it is created again from the current declaration after all migrations have run, so uniqueness is not lost. For example, the unique index `pair` used to cover `title` and `legacy` and now covers only `title`. If the remaining columns already hold duplicate values, the index cannot be created: `connect()` fails with an error that names the entity, the index, and the number of duplicate groups, the whole upgrade is rolled back, and the old column is still there. Fix the duplicates in the same migration, then drop the column.
 - Among the indexes that use the column, those declared with `where`, `expression`, `method`, or `dialects` are not created again for you. If the entity still declares such an index, create it yourself in the same migration after dropping the column. Otherwise `connect()` throws `AiaoRxConstraintDriftError` and the whole upgrade is rolled back.
-- **If the column cannot be dropped, `connect()` fails and the whole upgrade is rolled back.** The error names what is using the column when it is a foreign key of another table, a trigger or view of your own, or a composite foreign key that the entity still declares. A column that a generated column uses cannot be dropped either. The SQLite family also cannot drop a column that was created together with a value check (boolean, enum, JSON, and array fields). See [When a table's columns do not match its entity](#when-a-tables-columns-do-not-match-its-entity) for what to do.
+- **Drop your own triggers first, and create them again after dropping the column**; on the SQLite family, views too. See [Triggers of your own](#triggers-of-your-own) below.
+- **On PGlite, a composite foreign key (`foreignKeys`) of this table that uses the column is dropped together with it.** If the entity still declares the foreign key, the platform does not create it again for you: in the same migration, when `dropColumn` returns `true`, create a unique index on the referenced columns right away and then add the foreign key with `ALTER TABLE … ADD CONSTRAINT`. Do not add it when the call returns `false`: the table does not exist yet, or this upgrade has just created it with the foreign key, and adding it again fails. If the foreign key is still missing at the end, `connect()` fails with an error that shows the statement to write, and the whole upgrade is rolled back.
+- **If the column cannot be dropped, `connect()` fails and the whole upgrade is rolled back.** The error names what is using the column when it is a foreign key of another table, or a trigger or view of your own that was not dropped first. A column that a generated column uses cannot be dropped either. The SQLite family also cannot drop a column that a composite foreign key uses, or one that was created together with a value check (boolean, enum, JSON, and array fields). See [When a table's columns do not match its entity](#when-a-tables-columns-do-not-match-its-entity) for what to do.
 - The table is looked up by the name the entity has now. If a later migration renames the table to that name, the old table cannot be found here when a user upgrades directly from an older version: `connect()` fails with an error that names this migration, and the whole upgrade is rolled back. Aiao does not drop the column afterwards for you, because the statements in this migration that copy the old values were skipped as well, and the values would be lost. To fix it, rename the old table to its current name at the start of this older migration, as described under [Backfilling while adding the column](#backfilling-while-adding-the-column).
 - If you retire the entity later, keep the entity class that the migration uses.
+
+### Triggers of your own
+
+If a trigger you wrote is on this table, or its statements mention this table or this column, `dropColumn` does not drop the column and fails with an error that names the trigger, whether or not it uses the column. On the SQLite family the same goes for views that mention them. In the same migration, drop them first, and create them again for the new structure after dropping the column:
+
+```typescript
+{
+  name: '0004-drop-note-title',
+  async up(executor) {
+    const table = executor.tableRef(Note); // "app$note"
+    const { rows } = await executor.query('SELECT name FROM pragma_table_info(?)', [table.slice(1, -1)]);
+    if (rows.length === 0) return; // the table does not exist yet
+    await executor.query('DROP TRIGGER IF EXISTS "note_audit"');
+    await executor.dropColumn(Note, 'title');
+    await executor.query(`
+      CREATE TRIGGER "note_audit" AFTER DELETE ON "app$note"
+      BEGIN INSERT INTO "audit" ("note_id") VALUES (OLD."id"); END
+    `);
+  },
+  async down() {}
+}
+```
+
+On the SQLite family, dropping a view also removes the `INSTEAD OF` triggers on it, so create those again too.
+
+On PGlite, dropping a trigger needs the table name: `DROP TRIGGER IF EXISTS "note_audit" ON "app"."note"`. For how to check that the table exists, see [Renaming a column in place](#renaming-a-column-in-place). If the trigger's function uses the column, change it in the same migration with `CREATE OR REPLACE FUNCTION`: `connect()` does not check a trigger that you create again, and with the old function every write that fires it fails.
+
+Leave the platform's own triggers alone, including those of the search plugin.
+
+Two cases cannot be seen, so check them yourself: functions that the trigger's function calls, and a trigger on another table that builds the table name, for example with `TG_TABLE_NAME`.
+
+**Adding a column affects triggers too, and `connect()` reports no error.** A trigger that copies whole rows with `*`, for example `INSERT INTO archive SELECT * …`, no longer lines up once the table has one more column, and every write that fires it fails. List the columns by name to avoid this.
 
 ### Renaming a column in place
 
@@ -483,10 +521,11 @@ When you replace the column, watch out for the following:
 - **Boolean, enum, JSON and array columns** cannot be replaced. `DROP COLUMN` reports an error, the whole upgrade is rolled back and the old data is untouched. An application that syncs should call `push()` to send the local changes, then switch to a new `dbName` and pull again.
 - **Foreign key columns of a relation**: end the `ADD COLUMN` statement with the relation's reference, `REFERENCES "app$todo"("id")`, including `onDelete` and `onUpdate` if you declared them. If you leave it out, no error is reported, but the foreign key constraint is gone.
 - **Tables that were renamed at some point**: watch out for the old table name when you drop the triggers, see [Renaming a column in place](#renaming-a-column-in-place).
+- **Tables with triggers or views of your own**: drop them at the start, and create them again only after `RENAME COLUMN`, see [Triggers of your own](#triggers-of-your-own).
 
 In all three cases, the column on the remote has to accept empty values before you release the client. Devices still running the old version also get stuck once they pull an empty value, and recover when they upgrade to the version with the migration.
 
-If the field also gets a constant default that the old column does not have, put the default on the column too. Otherwise, replaying records from before the field existed gives a different result than on a newly installed device. For the default `normal`, on PGlite also run `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'` after relaxing the column. SQLite cannot add a default to an existing column, so replace the column even on 3.53 and later, and set `byDefault` to `" DEFAULT 'normal'"`.
+If the field also gets a constant default that the old column does not have, put the default on the column too. Otherwise, replaying records from before the field existed gives a different result than on a newly installed device. For the default `normal`, on PGlite also run `ALTER TABLE … ALTER COLUMN "level" SET DEFAULT 'normal'` after relaxing the column. SQLite cannot add a default to an existing column, so replace the column even on 3.53 and later, set `byDefault` to `" DEFAULT 'normal'"`, and change `"notnull" = 1` in the query to `dflt_value IS NULL`: a column added with `addColumn` is already nullable and does not have this default either.
 
 If devices that have not been upgraded must not get stuck, leave the field as it is and add a new nullable field instead. This only works before the nullable version is released:
 

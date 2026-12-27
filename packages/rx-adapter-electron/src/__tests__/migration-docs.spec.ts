@@ -93,6 +93,7 @@ const DOCS = {
     addColumn: '在迁移里加列',
     backfill: '连接之后给新列回填',
     dropColumn: '在迁移里改名、删列',
+    dropTriggerFirst: '### 应用自己的触发器',
     renameColumnIn: {
       SQLite: 'SQLite 系列上每张表三个触发器，名字是 `<物理表名>_insert`、`<物理表名>_update`、`<物理表名>_delete`：',
       PGlite: 'PGlite 上每张表一个，名字是 `<表名>_change_trigger`：'
@@ -112,6 +113,7 @@ const DOCS = {
     addColumn: 'Adding a column in a migration',
     backfill: 'Backfilling a new column after connecting',
     dropColumn: 'Renaming or dropping a column in a migration',
+    dropTriggerFirst: '### Triggers of your own',
     renameColumnIn: {
       SQLite:
         'The SQLite family has three triggers per table, named `<physical table>_insert`, `<physical table>_update`, and `<physical table>_delete`:',
@@ -513,17 +515,30 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         const log = await writtenBy(NoteBefore, leftEmpty);
         const relaxed = relaxColumn(backend === 'SQLite' ? REPLACE : backend, code =>
           backend === 'SQLite' ?
-            edited(code, /const byDefault = .*;/, `const byDefault = " DEFAULT 'normal'";`)
+            edited(
+              edited(code, /const byDefault = .*;/, `const byDefault = " DEFAULT 'normal'";`),
+              /"notnull" = 1/,
+              'dflt_value IS NULL'
+            )
           : edited(
               code,
               /await executor\.query\(`ALTER TABLE .*\n/,
               `$&await executor.query(\`ALTER TABLE ${table} ALTER COLUMN "level" SET DEFAULT 'normal'\`);\n`
             )
         );
-        const upgraded = await open(await libraryOf(REQUIRED), [Version, Todo], relaxed, log);
-        await upgraded.rx.syncManager.pull();
-        expect(await levels(upgraded)).toEqual({ 没填的: 'normal' });
+        const addedInMigration = await libraryOf(NoteBefore);
+        await open(addedInMigration, [REQUIRED], async ([Note]) => [
+          migration('0003-add-note-level', async executor => {
+            await executor.addColumn(Note, { name: 'level', type: PropertyType.string });
+          })
+        ]);
         await closeAll();
+        for (const dbName of [await libraryOf(REQUIRED), addedInMigration]) {
+          const upgraded = await open(dbName, [Version, Todo], relaxed, log);
+          await upgraded.rx.syncManager.pull();
+          expect(await levels(upgraded)).toEqual({ 没填的: 'normal' });
+          await closeAll();
+        }
         const installed = await open(newName(), [Version, Todo], relaxed, log);
         await installed.rx.syncManager.pull();
         expect(await levels(installed)).toEqual({ 没填的: 'normal' });
@@ -618,6 +633,55 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         await library.save(library.entities[0], { title: '新行' });
         expect(await levels(library)).toEqual({ 旧行: 'low', 新行: null });
       });
+    });
+
+    it('应用自己的触发器先删掉、删完列再建回来：示例照抄就行', async () => {
+      const isSqlite = backend === 'SQLite';
+      const audit = isSqlite ? '"audit"' : '"app"."audit"';
+      const createTrigger =
+        isSqlite ?
+          'CREATE TRIGGER "note_audit" AFTER DELETE ON "app$note" BEGIN INSERT INTO "audit" SELECT "title" FROM "app$note"; END'
+        : 'CREATE TRIGGER "note_audit" AFTER DELETE ON "app"."note" FOR EACH ROW EXECUTE FUNCTION "app"."audit"()';
+      const auditFunction = (value: string) =>
+        `CREATE OR REPLACE FUNCTION "app"."audit"() RETURNS trigger AS $$ BEGIN INSERT INTO ${audit} VALUES (${value}); RETURN OLD; END; $$ LANGUAGE plpgsql`;
+      /** PGlite 上换成文档里说的写法：查表、删触发器的那一句，触发器本身也换成 PostgreSQL 的 */
+      const edit = (code: string): string => {
+        if (isSqlite) return code;
+        const [created] = /`\s*CREATE TRIGGER[^`]*`/.exec(code) ?? [];
+        const [checked] = /'SELECT name FROM pragma_table_info.*\]/.exec(code) ?? [];
+        expect([created, checked]).not.toContain(undefined);
+        const exists = `SELECT 1 FROM information_schema.tables WHERE table_schema = 'app' AND table_name = 'note'`;
+        return code
+          .replace(checked!, JSON.stringify(exists))
+          .replace('IF EXISTS "note_audit"', 'IF EXISTS "note_audit" ON "app"."note"')
+          .replace(created!, JSON.stringify(createTrigger));
+      };
+      const dbName = await libraryOf(NoteBefore, { title: '旧行' });
+      const before = await open(dbName, [NoteBefore]);
+      await before.query(`CREATE TABLE ${audit} ("note_id" TEXT)`);
+      if (!isSqlite) await before.query(auditFunction('OLD."title"'));
+      await before.query(createTrigger);
+      await closeAll();
+      await expect(open(dbName, [NoteWithHeading], dropColumn)).rejects.toThrow('note_audit');
+      await closeAll();
+
+      const { entities, rows, query } = await open(dbName, [NoteWithHeading], async all => [
+        ...(isSqlite ? [] : [migration('0001-audit', executor => executor.query(auditFunction('OLD."id"')))]),
+        ...(await migrationIn(doc.dropColumn, doc.dropTriggerFirst, edit)(all))
+      ]);
+
+      const [row] = await rows(entities[0]);
+      await (row as unknown as EntityBase).remove();
+      expect(await query(`SELECT "note_id" FROM ${audit}`)).toEqual([[row['id']]]);
+      await closeAll();
+
+      const skipped = await open(
+        await libraryOf(Todo),
+        [NoteWithHeading],
+        migrationIn(doc.dropColumn, doc.dropTriggerFirst, edit)
+      );
+      await skipped.save(skipped.entities[0], { heading: '跳过了加这个实体的那一版' });
+      expect(await skipped.rows(skipped.entities[0])).toHaveLength(1);
     });
 
     describe('表在同一次升级里先改了名，触发器仍叫旧表名', () => {
