@@ -62,7 +62,8 @@ When `use()` runs matters: called before `init()`, the plugin is installed durin
 **Redo stops at a step that a push has already passed.** Redo keeps the change's original number, and a push only looks at changes after the position it last reached. Suppose you edit A, create B and delete it again, undo only A (undo for a single record), and push. Creating and deleting B cancel each other out, so there is nothing to send, but the position still moves past A. Redoing A now would leave the change on this device only, and it would not count as pending. So `redo()` does nothing, and `redoBarrier$` gives `{ reason: 'passed_by_push' }`. To change it back, make the change again.
 
 - When a push has accepted or rejected changes, the redo history of this tab is cleared, and no reason is given. This is what an ordinary push does.
-- Redo is also blocked while a push is waiting for its result, and the reason appears after you try to redo once. If the push fails, the restriction lifts.
+- Redo is also blocked while a push of this tab is waiting for its result, and the reason appears after you try to redo once. If the push fails, the restriction lifts.
+- A push of another tab that is waiting for its result does not block redo: the redo completes, the change still counts as pending, and the next push sends it.
 - When a change is rejected, nothing you undid before that can be redone, whichever table or row was rejected.
 - When another tab did the push: if a change was rejected, the redo history of this tab is cleared too. Otherwise the reason appears after you try to redo once in this tab.
 - Replaying offline QueryCache changes can pass a change as well. The reason appears when the replay ends, and the redo history is not cleared.
