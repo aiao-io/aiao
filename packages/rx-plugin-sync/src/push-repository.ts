@@ -58,7 +58,7 @@ import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { planCycleBatches } from './push-cycle.js';
 import { type CompactedActionKind, type CompactedPushEntry, entryIdOf } from './push-entries.js';
 import { type Row, rowsToRead } from './push-unique-values.js';
-import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
+import { beyondPushedRules, isBeyondPushed, type PushedUpTo } from './push-watermark.js';
 import { arrangePushSteps, type PushStep, type PushTable, uniqueValuesOf } from './push-write-order.js';
 import { alignmentOf, type RejectedRow } from './rejected-alignment.js';
 import {
@@ -2435,29 +2435,47 @@ async function queryUnpushedChanges(
   });
 }
 
-/** 几个仓库的待推变更一条查询读完，按仓库分好；各仓库按自己的分支与水位线挑 */
+/**
+ * 几个仓库的待推变更一条查询读完，按仓库分好；各仓库按自己的分支与水位线挑
+ *
+ * @remarks
+ * 不能给每个仓库拼一组「或」：SQLite 的表达式树深度有上限，约一千个仓库时整条查询报错。查询只用各仓库的并集圈范围，
+ * 哪一条归哪个仓库、过没过它的水位线，读出来再挑。
+ */
 async function queryUnpushedOfAll(
   loads: readonly RepositoryLoad[],
   atMostChangeId: number
 ): Promise<ReadonlyMap<string, AiaoRxChange[]>> {
   if (loads.length === 0) return new Map();
-  const perRepository: AiaoRxChangeRuleGroup['rules'] = loads.map(({ repository, pushedUpTo }) => ({
-    combinator: 'and',
-    rules: unpushedRules(pushedUpTo, repository.namespace, [repository.entity])
-  }));
+  const pushedUpToOf = new Map(loads.map(({ repository, pushedUpTo }) => [repositoryKey(repository), pushedUpTo]));
+  const marks = loads.flatMap(({ pushedUpTo }) => [...pushedUpTo]);
   // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
   const changes = await loads[0].localAdapter.getRepository(AiaoRxChange).find({
     where: {
       combinator: 'and',
       rules: [
-        { combinator: 'or', rules: perRepository },
+        ...QUEUED_RULES,
+        { field: 'namespace', operator: 'in', value: [...new Set(loads.map(load => load.repository.namespace))] },
+        { field: 'entity', operator: 'in', value: [...new Set(loads.map(load => load.repository.entity))] },
+        { field: 'branchId', operator: 'in', value: [...new Set(marks.map(([branchId]) => branchId))] },
+        { field: 'id', operator: '>', value: marks.reduce((least, [, id]) => Math.min(least, id), Infinity) },
         { field: 'id', operator: '<=', value: atMostChangeId }
       ]
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
   });
-  return Map.groupBy(changes, repositoryKey);
+  const unpushed = changes.filter(change => isBeyondPushed(change, pushedUpToOf.get(repositoryKey(change))));
+  return Map.groupBy(unpushed, repositoryKey);
 }
+
+/** 还排在出站队列里的变更：没撤销、没回执、没被拒 */
+const QUEUED_RULES: AiaoRxChangeRuleGroup['rules'] = [
+  { field: 'revertChangeId', operator: '=', value: null },
+  { field: 'remoteId', operator: '=', value: null },
+  // 被拒变更（rejectedAt 非空）的 remoteId 也一直是 null，但它永远不会再被推送，
+  // 必须和 remoteId = null 一起排除，否则会被当成待推变更反复捞出来
+  { field: 'rejectedAt', operator: '=', value: null }
+];
 
 /** 一个仓库里什么算还没推 */
 function unpushedRules(
@@ -2467,11 +2485,7 @@ function unpushedRules(
 ): AiaoRxChangeRuleGroup['rules'] {
   const branchIds = [...pushedUpTo.keys()];
   const baseRules: AiaoRxChangeRuleGroup['rules'] = [
-    { field: 'revertChangeId', operator: '=', value: null },
-    { field: 'remoteId', operator: '=', value: null },
-    // 被拒变更（rejectedAt 非空）的 remoteId 也一直是 null，但它永远不会再被推送，
-    // 必须和 remoteId = null 一起排除，否则会被当成待推变更反复捞出来
-    { field: 'rejectedAt', operator: '=', value: null },
+    ...QUEUED_RULES,
     // 实体名在不同 namespace 下可以重名，只按 entity 过滤会把别的 namespace 的
     // 变更一起捞出来错推，同时把对方的水位线推进导致后续漏推
     { field: 'namespace', operator: '=', value: namespace }

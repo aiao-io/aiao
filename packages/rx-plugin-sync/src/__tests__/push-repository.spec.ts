@@ -250,23 +250,7 @@ function idBoundsOf(group: unknown): { after?: number; atMost?: number } {
   return bounds;
 }
 
-/** 几个仓库合成一条查询时的那一组「或」：每个成员是一个仓库自己的条件 */
-const isPerRepository = (rule: unknown): rule is { rules: unknown[] } =>
-  isRecord(rule) &&
-  rule['combinator'] === 'or' &&
-  Array.isArray(rule['rules']) &&
-  rule['rules'].every(member => ruleValue(member, 'namespace') !== undefined);
-
-/** 变更查询的过滤条件；几个仓库合成一条时，外层条件与某一个仓库的条件同时满足 */
-function matcherOf(where: unknown): (change: AiaoRxChange) => boolean {
-  const rules = isRecord(where) && Array.isArray(where['rules']) ? (where['rules'] as unknown[]) : [];
-  const perRepository = rules.find(isPerRepository);
-  if (!perRepository) return groupMatcher(where);
-  const common = groupMatcher({ rules: rules.filter(rule => rule !== perRepository) });
-  const members = perRepository.rules.map(groupMatcher);
-  return change => common(change) && members.some(member => member(change));
-}
-
+/** 变更查询的过滤条件；几个仓库合成一条时只按并集过滤，归哪个仓库由被测代码自己挑 */
 function groupMatcher(where: unknown): (change: AiaoRxChange) => boolean {
   const entities = ruleValue(where, 'entity');
   const entityIds = ruleValue(where, 'entityId');
@@ -378,7 +362,7 @@ function createHarness(options: HarnessOptions = {}) {
   >;
 
   const changeFind = vi.fn(async (findOptions: ChangeFindOptions): Promise<AiaoRxChange[]> => {
-    const found = changes.filter(matcherOf(findOptions.where));
+    const found = changes.filter(groupMatcher(findOptions.where));
     // 查最后一条变更时按 id 倒序取一条，其余查询按 id 升序
     if (findOptions.orderBy?.[0]?.sort === 'desc') found.sort((left, right) => right.id - left.id);
     return found.slice(0, findOptions.limit);
@@ -1595,6 +1579,30 @@ describe('pushRepository 级联提交顺序按 action 类型分流（RXD-060）'
     await pushRepository(harness.vm, 'public', 'User');
 
     expect(mergeTrace(harness.mergeChanges)).toEqual(['User:INSERT', 'Post:UPDATE']);
+  });
+
+  /** SQLite 的表达式树深度有上限：每个仓库一组「或」，仓库一多这条查询就发不出去 */
+  it('几个仓库一条查询读出：条件不按仓库嵌套，各仓库只挑自己水位线之后的', async () => {
+    const harness = createCascadeHarness(
+      [
+        createChange({ id: 1, entity: 'User' }),
+        createChange({ id: 3, entity: 'User' }),
+        createChange({ id: 4, entity: 'Post' }),
+        createChange({ id: 6, entity: 'Post' })
+      ],
+      { currentWatermark: 1 }
+    );
+    harness.syncRecords.get('public:Post:main')!.lastPushedChangeId = 5;
+
+    await pushRepository(harness.vm, 'public', 'User');
+
+    const combined = harness.changeFind.mock.calls
+      .map(([findOptions]) => findOptions.where!)
+      .find(where => where.rules.some(rule => 'operator' in rule && rule.operator === '<='));
+    expect(combined?.rules.filter(rule => 'rules' in rule)).toEqual([]);
+    expect(
+      harness.mergeChanges.mock.calls.flatMap(([, , sourceChanges]) => sourceChanges!.map(({ id }) => id))
+    ).toEqual([3, 6]);
   });
 
   /** 计数是跨相位聚合的，不能因为分两趟推就把同一批变更算两遍。 */
