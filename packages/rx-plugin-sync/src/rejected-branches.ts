@@ -167,7 +167,7 @@ export async function planBranch(
     deletes: new Map(),
     updates: new Map(),
     inserts: new Map(),
-    // 数据库会顺手改到的下级，下面由 followCascades 一并写进来
+    // 数据库会顺手改到的下级，下面由 `Cascades.writeInto` 一并写进来
     includesCascades: true
   };
   for (const [key, { alignment }] of rows) {

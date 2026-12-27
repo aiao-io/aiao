@@ -142,7 +142,8 @@ class Blockers {
    * 下面挂着的那一行，这一次也要删、或者挪走了
    *
    * @remarks
-   * 按编号引用的，编号会由别的行接手，它不动也有上级。上级一删、数据库就把它一起删掉的除外：接手的还没到，它已经没了。
+   * 按编号引用的，编号会由别的行接手，它不动也有上级。上级一删、数据库就把它一起删掉的，适配器先松开它再删；
+   * 上级就在同一张表里的除外：绕回自己的外键适配器排不开，整批都不写，推送每次都停在这里。
    */
   #leaves({ reference, ...child }: HangingRow, parent: Move): boolean {
     const move = this.#moves.get(rowKeyOf(child));
@@ -152,7 +153,8 @@ class Blockers {
     const metadata = this.#rows.metadataOf(child.repository);
     const number = numberOf(metadata, move.after, reference.properties);
     if (number !== numberOf(metadata, child.row, reference.properties)) return true;
-    if (reference.onDelete === OnDeleteAction.CASCADE) return false;
+    const isOwnTable = child.repository === parent.repository;
+    if (reference.onDelete === OnDeleteAction.CASCADE && isOwnTable) return false;
     const heir = this.#arriving.get(numberKeyOf(parent.repository, reference.mappedProperties, number));
     return heir !== undefined && this.#isWritten(heir);
   }
