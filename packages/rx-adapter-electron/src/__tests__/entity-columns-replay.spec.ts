@@ -107,8 +107,8 @@ const LEVEL_VERSIONS: readonly (readonly [string, object, object])[] = [
   ['必填，默认值后来改了', { default: '普通' }, { default: '高' }]
 ];
 
-const levelVersion = (declared: object): EntityType => {
-  @Entity({ ...NOTE, properties: [TITLE, { ...LEVEL, ...declared }] })
+const levelVersion = (declared: object, options: object = {}): EntityType => {
+  @Entity({ ...NOTE, properties: [TITLE, { ...LEVEL, ...declared }], ...options })
   class NoteVersion extends EntityBase {}
   return NoteVersion;
 };
@@ -548,6 +548,92 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         const installed = await open(newName(), Version, { migrate, log: pulledLog });
         await installed.rx.syncManager.pull();
         expect(levels(await installed.find())).toEqual({ 别人的旧记录: '普通' });
+      });
+
+      describe.each([
+        ['字段是唯一的', { unique: true }, {}],
+        ['字段在唯一索引里', {}, { indexes: [{ name: 'place', properties: ['level'], unique: true }] }]
+      ])('带常量默认值的可空字段由迁移补列，%s：几行旧记录都留空，不会撞上', (_what, declared, options) => {
+        const Version = levelVersion({ ...declared, nullable: true, default: '' }, options);
+        const upgradedWith = async (log?: readonly RemoteChange[]) => {
+          const dbName = newName();
+          const { rx, create } = await open(dbName, NoteBefore);
+          await rx.versionManager.createBranch('feature');
+          await rx.versionManager.switchBranch('feature');
+          for (const title of ['支甲', '支乙']) await create(title);
+          await rx.versionManager.switchBranch('main');
+          await closeAll();
+          return open(dbName, Version, {
+            log,
+            migrate: Note => [
+              migration('0001-add-level', async executor => {
+                await executor.addColumn(Note, { name: 'level', type: PropertyType.string });
+              })
+            ]
+          });
+        };
+
+        it('切到那条分支', async () => {
+          const { rx, find } = await upgradedWith();
+          await rx.versionManager.switchBranch('feature');
+          expect(levels(await find())).toEqual({ 支甲: null, 支乙: null });
+        });
+
+        it('给那条分支开可写检出位', async () => {
+          const { rx, find } = await upgradedWith();
+          await rx.workingTree.enable();
+          const { id } = await rx.workingTree.checkouts.add('feature');
+          await rx.workingTree.checkouts.mount(id);
+          expect(levels(await find())).toEqual({ 支甲: null, 支乙: null });
+          await rx.workingTree.checkouts.mountMain();
+          await rx.workingTree.checkouts.release(id);
+        });
+
+        it('拉取两条旧的新增记录', async () => {
+          const [record] = pulledLog;
+          const second = {
+            ...record,
+            id: 2,
+            entityId: crypto.randomUUID(),
+            patch: { title: '另一条' }
+          } as RemoteChange;
+          const { rx, find } = await upgradedWith([record, second]);
+          await rx.syncManager.pull();
+          expect(levels(await find())).toEqual({ 别人的旧记录: null, 另一条: null });
+        });
+      });
+
+      it('必填、带常量默认值的字段由迁移补列，下一版改成可空：旧记录补的还是那个默认值', async () => {
+        const dbName = await branchedLibrary();
+        const migrate: OpenOptions['migrate'] = Note => [
+          migration('0001-add-level', async executor => {
+            if (!(await executor.addColumn(Note, { name: 'level', type: PropertyType.string }))) return;
+            await executor.query(`UPDATE ${executor.tableRef(Note)} SET "level" = '回填'`);
+          })
+        ];
+        await open(dbName, levelVersion({ default: '普通' }), { migrate });
+        await closeAll();
+
+        const { rx, find } = await open(dbName, levelVersion({ nullable: true, default: '普通' }), {
+          migrate,
+          log: pulledLog
+        });
+        await rx.syncManager.pull();
+
+        expect(levels(await find())).toEqual({ 分支之前: '回填', 分支之后: '回填', 别人的旧记录: '普通' });
+      });
+
+      // PGlite 不收这样的默认值，打不开
+      it.runIf(name === 'SQLite')('UUID 字段的默认值本来就不是 UUID：切走再切回来，旧行不变', async () => {
+        const Version = levelVersion({ type: PropertyType.uuid, nullable: true, default: 'system' });
+        const { rx, find } = await open(await branchedLibrary(), Version);
+        const before = { 分支之前: 'system', 分支之后: 'system' };
+        expect(levels(await find())).toEqual(before);
+
+        await rx.versionManager.switchBranch('feature');
+        await rx.versionManager.switchBranch('main');
+
+        expect(levels(await find())).toEqual(before);
       });
 
       it('可空字段由迁移补列、旧行填成默认值：切走再切回来不变；补列不记变更，也不触发应用自己的触发器', async () => {

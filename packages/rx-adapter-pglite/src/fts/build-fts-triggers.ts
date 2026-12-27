@@ -59,6 +59,13 @@ const valueExpr = (field: FtsField): string => {
 };
 
 /**
+ * 触发器函数里写索引列的那一句的开头。删列时靠它认出搜索的触发器：名字会随表名截短，表改了名也不跟着改。
+ *
+ * @internal
+ */
+export const FTS_ASSIGNMENT_SQL = `NEW.${pgDialect.escapeIdentifier(FTS_COLUMN)} := to_tsvector(`;
+
+/**
  * 生成 PostgreSQL FTS 同步 trigger（函数 + trigger）。
  *
  * 与 SQLite FTS5 `_ai/_ad/_au` 三 trigger 写虚拟表的方案不同，PG 用一个
@@ -86,7 +93,6 @@ export const buildFtsTriggersSql = (table: string, fields: readonly FtsField[], 
   }
   const regconfig = assertRegconfig(options?.regconfig ?? DEFAULT_FTS_REGCONFIG);
   const escapedTable = qualifyFtsTable(table, options?.schema);
-  const escapedFtsCol = pgDialect.escapeIdentifier(FTS_COLUMN);
   // 函数名必须跟着 schema 走：函数不像 trigger 那样附属于表，不限定就被创建到
   // `search_path` 的首个 schema，于是两个 schema 里的同名表会抢同一个函数，
   // 后装的覆盖先装的函数体——先装那张表的 trigger 从此按别人的字段算 tsvector。
@@ -98,7 +104,7 @@ export const buildFtsTriggersSql = (table: string, fields: readonly FtsField[], 
   const functionSql = [
     `CREATE OR REPLACE FUNCTION ${functionName}() RETURNS trigger AS $$`,
     `BEGIN`,
-    `  NEW.${escapedFtsCol} := to_tsvector('${regconfig}', concat_ws(' ', ${concatArgs}));`,
+    `  ${FTS_ASSIGNMENT_SQL}'${regconfig}', concat_ws(' ', ${concatArgs}));`,
     `  RETURN NEW;`,
     `END;`,
     `$$ LANGUAGE plpgsql;`

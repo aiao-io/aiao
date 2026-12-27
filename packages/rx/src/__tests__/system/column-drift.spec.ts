@@ -126,8 +126,8 @@ describe('列比对（US-045）', () => {
     await expect(check).rejects.not.toThrow('executor.dropColumn(DriftFolder');
     await expect(check).rejects.toThrow(
       'undeclared column "stuck" is NOT NULL without a default, and this database cannot drop it ' +
-        '(error in table drift$folder): drop the trigger or view it names first; if a generated column uses the column, ' +
-        'drop the generated column first; if a table constraint or a foreign key of another table uses the column, ' +
+        '(error in table drift$folder): drop the triggers and views it names first, in the same migration, and create ' +
+        'them again after dropping the column; if a generated column uses the column, drop the generated column first; if a table constraint or a foreign key of another table uses the column, ' +
         'declare the field again, or rebuild that table'
     );
   });
@@ -203,8 +203,8 @@ describe('列比对（US-045）', () => {
   });
 
   it('dropColumn 删不掉一列：写明实体、列、原因与两种办法', () => {
-    expect(undroppableColumnError(folder, 'code', 'used by trigger app_audit').message).toMatch(
-      /^删不掉 drift\/DriftFolder 的列 code：used by trigger app_audit。.*先删掉它.*声明回来/
+    expect(undroppableColumnError(folder, 'code', `blocked by the app's own trigger app_audit`).message).toMatch(
+      /^删不掉 drift\/DriftFolder 的列 code：blocked by the app's own trigger app_audit。.*DROP TRIGGER IF EXISTS.*CREATE TRIGGER.*声明回来/s
     );
   });
 
@@ -427,11 +427,16 @@ describe('迁移里写明的列（US-045）', () => {
     expect(migrationColumnProperty(level)).toEqual({ ...level, columnName: 'level', nullable: true });
   });
 
-  it('可空、带着常量默认值的字段，默认值也写在列上；其余的不写', () => {
+  it('带着常量默认值的字段，默认值也写在列上；其余的不写', () => {
     const TEXT = { type: PropertyType.string } as const;
-    const isWritten = (declared: object, column: object = {}): boolean => {
+    const isWritten = (declared: object, column: object = {}, index?: object): boolean => {
       const property = { ...TEXT, name: 'level', columnName: 'level', nullable: true, default: '普通', ...declared };
-      const metadata = { propertyMap: new Map([['level', property]]) } as never;
+      const indexMap = new Map(index ? [['by_level', { name: 'by_level', ...index }]] : []);
+      const metadata = {
+        propertyMap: new Map([['level', property]]),
+        foreignKeyRelationMap: new Map(),
+        indexMap
+      } as never;
       return migrationColumnDefault(metadata, { ...TEXT, name: 'level', ...column }) === (property as unknown);
     };
     expect(isWritten({})).toBe(true);
@@ -443,7 +448,19 @@ describe('迁移里写明的列（US-045）', () => {
 
     expect(isWritten({}, { name: 'other' }), '实体没有声明').toBe(false);
     expect(isWritten({}, { type: PropertyType.integer }), '换过类型').toBe(false);
-    expect(isWritten({ nullable: false }), '必填').toBe(false);
+    expect(isWritten({ nullable: false }), '必填').toBe(true);
+    // 几行旧记录都补成同一个值，就重复了
+    const where = { combinator: 'and', rules: [{ field: 'title', operator: '=', value: 'x' }] };
+    expect(isWritten({ unique: true }), '唯一').toBe(false);
+    expect(isWritten({ unique: true, nullable: false }), '唯一、必填').toBe(false);
+    expect(isWritten({}, {}, { properties: ['title', 'level'], unique: true }), '在唯一索引里').toBe(false);
+    expect(isWritten({}, {}, { properties: ['level'], unique: true, where }), '在带条件的唯一索引里').toBe(false);
+    const renamed = { columnName: 'lvl' };
+    const byColumn = { properties: ['title', 'lvl'], unique: true };
+    expect(isWritten(renamed, { name: 'lvl' }), '字段名与列名不同').toBe(true);
+    expect(isWritten(renamed, { name: 'lvl' }, byColumn), '唯一索引里写的是列名').toBe(false);
+    expect(isWritten({}, {}, { properties: ['level'] }), '在普通索引里').toBe(true);
+    expect(isWritten({}, {}, { properties: ['title'], unique: true }), '唯一索引是别的列').toBe(true);
     expect(isWritten({ encrypted: true }, { encrypted: true })).toBe(false);
     expect(isWritten({}, { encrypted: true })).toBe(false);
     const BINARY = { type: PropertyType.binary, default: new Uint8Array([1]) };

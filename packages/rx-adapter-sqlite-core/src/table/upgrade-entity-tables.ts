@@ -1,4 +1,5 @@
 import {
+  appObjectsReason,
   assertEntityColumns,
   assertUniqueValues,
   type DanglingReferences,
@@ -30,7 +31,7 @@ import { quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata, get_table_name_info } from '../table-name-resolver.js';
 import type { SqliteTransactionExecutor } from '../transaction/SqliteTransactionExecutor.js';
 import { check_entity_constraints_sqlite } from './check-entity-constraints.js';
-import { read_broken_objects, read_column_users } from './column-users.js';
+import { read_app_objects, read_column_users } from './column-users.js';
 import {
   add_column_sql,
   add_nullable_column_sql,
@@ -122,8 +123,8 @@ const existing_tables = ({ before, log }: Upgrade, states: readonly TableState[]
  * 删掉一列。SQLite 不让删触发器、索引还引用着的列，先摘掉用到它的索引与平台自己的触发器。
  *
  * 表级约束用到的列删不掉（建表时布尔、枚举、JSON 字段的取值检查就是表级的），生成列用到的也是；目录里看不出来，跑一遍才知道。
- * 别的表的外键引用着的，应用自己的触发器、视图用着的，SQLite 不一定拦，删完就写不了表、读不了视图，所以先查；
- * 看不出来的（抄整行的），删完编译一遍，坏了就退回去。平台不替应用删触发器与视图。
+ * 别的表的外键引用着的，应用自己的触发器、视图提到的，SQLite 不一定拦，删完就写不了表、读不了视图，所以先查；
+ * 平台不替应用删触发器与视图。
  *
  * @param mode - `trial` 是只看删不删得掉，不改库
  * @returns 删不掉的原因，这时什么都没动；删得掉就是 `undefined`
@@ -137,23 +138,18 @@ const drop_column = async (
   const tableName = get_table_name_by_metadata(metadata, tableSet);
   const referencing = await read_referencing_tables(executor, tableName, column);
   if (referencing.length > 0) return referencedColumnReason(referencing);
+  const appObjects = await read_app_objects(executor, tableName, column);
+  if (appObjects.length > 0) return appObjectsReason(appObjects);
   await executor.execute(`SAVEPOINT ${DROP_COLUMN}`);
   let failure: string | undefined;
   try {
-    const { indexes, platformTriggers, ...users } = await read_column_users(executor, tableName, column);
-    const others = [...users.others];
+    const { indexes, platformTriggers } = await read_column_users(executor, tableName, column);
     const statements = [
       ...platformTriggers.map(name => `DROP TRIGGER ${quote_sql_identifier(name)}`),
       ...indexes.map(name => `DROP INDEX ${quote_sql_identifier(name)}`),
       `ALTER TABLE ${quote_sql_identifier(tableName)} DROP COLUMN ${quote_sql_identifier(column)}`
     ];
-    if (others.length === 0) {
-      const before = await read_broken_objects(executor);
-      for (const statement of statements) await executor.execute(statement);
-      const after = await read_broken_objects(executor);
-      others.push(...new Set([...after].filter(([use]) => !before.has(use)).map(([, object]) => object)));
-    }
-    if (others.length > 0) failure = `used by ${others.join(', ')}`;
+    for (const statement of statements) await executor.execute(statement);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
@@ -371,7 +367,7 @@ const add_entity_column = async (
 };
 
 /**
- * 表是平台途中照最新的实体建的，实体又声明着这一列：迁移要删的是更早那个同名的，这张表里从来没有过。
+ * 表是平台途中照最新的实体建的，实体又声明着这一列：迁移要删的是更早那个同名的，这一列是后来的字段的。
  *
  * 不跳过的话，跳过几版直接升级的用户打不开：现在这一列带着表级的取值检查，SQLite 不让删。
  */

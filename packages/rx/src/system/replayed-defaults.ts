@@ -76,12 +76,17 @@ const isDeclaredValue = (property: EntityPropertyMetadata, value: unknown): bool
 };
 
 /**
- * 列上有默认值，但不能用：适配器认出来的，以及不是 UUID 的文本。UUID 也按文本存，适配器看存储的类型分不出来。
+ * 列上有默认值，但不能用：适配器认出来的，以及字段后来才换成 UUID、列上留着的文本。UUID 也按文本存，适配器看存储的类型分不出来。
+ *
+ * 声明的默认值本来就不是 UUID、又与列上的一样，不是留下来的：SQLite 收它，旧行里存的就是它。
  */
-const isUnusable = ({ name, type }: EntityPropertyMetadata, { values, unusable }: ColumnDefaults): boolean => {
+const isUnusable = (
+  { name, type, default: declared }: EntityPropertyMetadata,
+  { values, unusable }: ColumnDefaults
+): boolean => {
   if (unusable.has(name)) return true;
   const value = values.get(name);
-  return type === PropertyType.uuid && typeof value === 'string' && !isUuidText(value);
+  return type === PropertyType.uuid && typeof value === 'string' && !isUuidText(value) && value !== declared;
 };
 
 /**

@@ -58,6 +58,10 @@
         "kind": "value"
       },
       {
+        "name": "appObjectsReason",
+        "kind": "value"
+      },
+      {
         "name": "assertClaimedCapabilities",
         "kind": "value"
       },
@@ -1472,6 +1476,10 @@
       {
         "name": "ManualOrderOptions",
         "kind": "type"
+      },
+      {
+        "name": "mentionsIdentifier",
+        "kind": "value"
       },
       {
         "name": "MERGE_BRANCH_BEGIN",

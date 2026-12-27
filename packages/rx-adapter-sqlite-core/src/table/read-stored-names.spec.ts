@@ -40,15 +40,31 @@ describe('lost_under_other_names', () => {
   const unique = (name: string, columns: string, table = 'app$memo') =>
     `CREATE UNIQUE INDEX "${name}" ON "${table}" (${columns});`;
 
-  it('名字还带着更早的表名的索引不见了：按结尾认是哪个声明，取最长的', async () => {
+  it('名字还带着更早的表名的索引不见了：按结尾认是哪个声明，对得上几个就算几个', async () => {
     const declared = [declare('key', ['title']), declare('title_key', ['title'])];
 
     expect(
       await lost(declared, unique('idx_app$Note_Title_Key', 'title'), 'DROP INDEX "idx_app$Note_Title_Key"')
-    ).toEqual(['idx_app$memo_title_key']);
+    ).toEqual(['idx_app$memo_key', 'idx_app$memo_title_key']);
     expect(await lost(declared, unique('idx_app$note_key', 'title'), 'DROP INDEX "idx_app$note_key"')).toEqual([
       'idx_app$memo_key'
     ]);
+  });
+
+  it.each([
+    ['改名之前、之后的名字都对得上', 'idx_app$memo_item_id'],
+    ['库里没有主键的索引，不知道表以前叫什么', 'by_id']
+  ])('几个声明的结尾都对得上，%s：分不清，都算丢了', async (_what, primaryKey) => {
+    const declared = [
+      declare('id', ['id'], { ofColumn: true }),
+      declare('sku', ['title']),
+      declare('item_sku', ['Name', 'title'])
+    ];
+    db.exec(`ALTER TABLE "app$memo" ADD COLUMN "id" TEXT; ${unique(primaryKey, 'id')}`);
+    const former =
+      unique('idx_app$memo_item_sku', 'title, legacy') + unique('idx_app$memo_item_item_sku', '"Name", title');
+
+    expect(await lost(declared, former, 'DROP INDEX "idx_app$memo_item_sku"')).toContain('idx_app$memo_sku');
   });
 
   it('索引少了被删掉的那一列：还是同一个声明', async () => {
@@ -81,22 +97,39 @@ describe('lost_under_other_names', () => {
     ]);
   });
 
-  it('去掉结尾剩下的是表叫过的名字又多出一段：是名字更长的另一个索引；刚建表时的名字写在主键的索引里', async () => {
-    db.exec('ALTER TABLE "app$memo" ADD COLUMN "id" TEXT');
+  describe('去掉结尾剩下的是表名又多出一段', () => {
     const primaryKey = declare('id', ['id'], { ofColumn: true });
     const pair = declare('pair', ['title']);
-    const [longer, named] = ['idx_app$note_user_pair', 'idx_app$note_pair'];
+    const longer = 'idx_app$memo_user_pair';
+    beforeEach(() => db.exec('ALTER TABLE "app$memo" ADD COLUMN "id" TEXT'));
 
-    expect(await lost([primaryKey, pair], unique('idx_app$memo_user_pair', 'title'), '')).toEqual([]);
-    expect(await lost([primaryKey, pair], '', 'DROP INDEX "idx_app$memo_user_pair"')).toEqual([]);
-    const before = unique('idx_app$note_id', 'id') + unique(longer, 'title') + unique(named, 'title');
-    expect(await lost([primaryKey, pair], before, `DROP INDEX "${longer}"`)).toEqual([]);
-    expect(await lost([primaryKey, pair], '', `DROP INDEX "${named}"`)).toEqual(['idx_app$memo_pair']);
+    it('主键的索引里写着，表从建好就叫这个名字：是名字更长的另一个索引', async () => {
+      const before = unique('idx_app$memo_id', 'id') + unique(longer, 'title');
+      expect(await lost([primaryKey, pair], before, `DROP INDEX "${longer}"`)).toEqual([]);
+    });
+
+    it('这一次才改名，之前一直叫建表时的名字：也是另一个索引', async () => {
+      const before = unique('idx_app$draft_id', 'id') + unique('idx_app$draft_user_pair', 'title');
+      const rename = 'DROP INDEX "idx_app$draft_user_pair"; ALTER TABLE "app$draft" RENAME TO "app$memo"';
+      db.exec('ALTER TABLE "app$memo" RENAME TO "app$draft"');
+      expect(await lost([primaryKey, pair], before.replaceAll('ON "app$memo"', 'ON "app$draft"'), rename)).toEqual([]);
+    });
+
+    it('没有主键的索引，不知道表以前叫什么：算它丢了', async () => {
+      const before = unique(longer, 'title, legacy');
+      expect(await lost([pair], before, `DROP INDEX "${longer}"`)).toEqual(['idx_app$memo_pair']);
+    });
+
+    it.each(['idx_app$note_item_pair', longer])('以前改过名，中间叫过什么不知道，%s：算它丢了', async index => {
+      const before = unique('idx_app$note_id', 'id') + unique(index, 'title, legacy');
+      expect(await lost([primaryKey, pair], before, `DROP INDEX "${index}"`)).toEqual(['idx_app$memo_pair']);
+    });
   });
 
   it('条件唯一索引现在声明成普通的，名字一样：认得出，换了列也算；字段自己的唯一不算', async () => {
     const drop = (name: string) => `DROP INDEX "${name}"`;
-    const declared = [declare('by_title', ['title'])];
+    db.exec(`ALTER TABLE "app$memo" ADD COLUMN "id" TEXT; ${unique('idx_app$memo_id', 'id')}`);
+    const declared = [declare('by_title', ['title']), declare('id', ['id'], { ofColumn: true })];
 
     const [own, longer] = ['uq_memo_by_title_0123abcd', 'uq_memo_user_by_title_0123abcd'];
     expect(await lost(declared, unique(own, 'title'), drop(own))).toEqual(['idx_app$memo_by_title']);

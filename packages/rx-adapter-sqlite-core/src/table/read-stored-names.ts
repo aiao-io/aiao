@@ -78,8 +78,13 @@ const could_be_declared_as = (lost: NamedIndex, { unique, ofColumn, columns }: D
  * - 原来是条件唯一索引，现在同一个名字声明成普通的。
  *
  * 光看结尾会认错：`idx_app$note_user_pair` 也以 `_pair` 结尾。去掉结尾，剩下的应当是这张表叫过的名字：现在的、升级之前的，
- * 以及刚建表时的，写在主键的索引名里。剩下的是其中一个又多出一段的，是名字更长的另一个索引，不算。都对不上的，可能是中间
- * 用过的名字，分不清就算它丢了：建回来，建不了就报错，好过唯一性悄悄没了。
+ * 以及刚建表时的，写在主键的索引名里。
+ *
+ * 剩下的是表名又多出一段的，只有表在升级之前就叫刚建表时的名字，才是名字更长的另一个索引，不算。改过名的，或者库里没有
+ * 主键的索引、不知道建表时叫什么的，可能是它以前用过的名字，分不清就算它丢了：建回来，建不了就报错，好过唯一性悄悄没了。
+ * 几个声明的结尾都对得上的，同样分不清，都算。
+ *
+ * 改成别的名字、后来又改了回来的，看不出改过；那中间建的索引，这里认不出。
  *
  * 管的列对不上照样算：声明可以留着名字换列，删掉的那一列换成了已经有的，看不出少了什么。
  *
@@ -111,16 +116,14 @@ export const lost_under_other_names = (
     index => primaryKey && could_be_declared_as(index, primaryKey) && table_in(index, primaryKey)
   );
   const known = [table, former].map(without_namespace).concat(created.filter(name => typeof name === 'string'));
-  const byEnding = [...declared].sort((a, b) => ending_of(b).length - ending_of(a).length);
-  const lost = stored
-    .filter(({ name }) => !after.hasIndex(name))
-    .map(index => {
-      const named = (accepts: (name: string) => boolean): DeclaredIndex | undefined =>
-        byEnding.find(candidate => {
-          const name = could_be_declared_as(index, candidate) ? table_in(index, candidate) : undefined;
-          return name !== undefined && accepts(name);
-        });
-      return named(name => known.includes(name)) ?? named(name => !known.some(other => name.startsWith(`${other}_`)));
+  const hasFirstName = created.includes(without_namespace(former));
+  const can_be_table = (name: string): boolean =>
+    known.includes(name) || !(hasFirstName && known.some(other => name.startsWith(`${other}_`)));
+  const lost = stored.filter(({ name }) => !after.hasIndex(name));
+  const is_lost = (candidate: DeclaredIndex): boolean =>
+    lost.some(index => {
+      const name = could_be_declared_as(index, candidate) ? table_in(index, candidate) : undefined;
+      return name !== undefined && can_be_table(name);
     });
-  return declared.filter(index => lost.includes(index) && !after.hasIndex(index.name));
+  return declared.filter(index => is_lost(index) && !after.hasIndex(index.name));
 };

@@ -646,8 +646,9 @@ export interface AiaoRxColumnDriftExtraColumn {
   /** 库里的列名 */
   readonly column: string;
   /**
-   * 这个库删不掉它的原因；删得掉的没有这一项。应用自己的触发器、视图与生成列用到的列，别的表的外键引用着的列，两种后端都
-   * 删不掉；SQLite 还删不掉表级约束用到的。触发器、视图与生成列，先删掉它；约束与外键用到的，只能把字段声明回来，或者重建那张表
+   * 这个库删不掉它的原因；删得掉的没有这一项。应用自己的触发器（SQLite 上还有视图）建在这张表上，或者语句里提到这张表、这一列的，
+   * 不管用没用到都算，同一条迁移里先删掉它、删完列再建回来。生成列用到的，先删掉那个生成列；PGlite 上视图用到的也是。别的表的外键
+   * 引用着的，SQLite 上还有表级约束用到的，只能把字段声明回来，或者重建那张表
    */
   readonly blockedBy?: string;
 }
@@ -703,7 +704,8 @@ const describeUndeclaredColumn = (
   const problem = `undeclared column "${column}" is NOT NULL without a default`;
   if (blockedBy === undefined) return [problem, `executor.dropColumn(${entity}, ${JSON.stringify(column)})`];
   return [
-    `${problem}, and this database cannot drop it (${blockedBy}): drop the trigger or view it names first;` +
+    `${problem}, and this database cannot drop it (${blockedBy}): drop the triggers and views it names first, ` +
+      `in the same migration, and create them again after dropping the column;` +
       ' if a generated column uses the column, drop the generated column first;' +
       ' if a table constraint or a foreign key of another table uses the column, declare the field again,' +
       ' or rebuild that table'
@@ -758,9 +760,9 @@ export class AiaoRxColumnDriftError extends AiaoRxError {
       `Existing tables do not match their entities, and the database was left as it was before this upgrade.\n` +
         `${drifts.map(describeColumnDrift).join('\n')}\n` +
         `Fix them in a migration, then connect again. executor.dropColumn() looks up the indexes and the triggers ` +
-        `of this library on each database, so one call fits all of them; where a trigger or view of the app, a ` +
-        `foreign key of another table or a table constraint still uses the column, it fails and that database stays ` +
-        `as it was. For missing columns prefer executor.addColumn(). To run the statements ` +
+        `of this library on each database, so one call fits all of them; where the app has a trigger or, on SQLite, ` +
+        `a view of its own that is on this table or mentions the table or the column, or a foreign key of another ` +
+        `table or a table constraint uses the column, it fails and that database stays as it was. For missing columns prefer executor.addColumn(). To run the statements ` +
         `instead, first check that the table exists and the column is still missing: databases that skipped a ` +
         `version, or were created by a newer one, differ from this one. After the statements, call ` +
         `executor.ensureSchema([Entity]) before writing to the table, or the writes, backfills included, are not ` +

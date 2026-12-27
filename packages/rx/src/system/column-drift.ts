@@ -168,11 +168,21 @@ export const plainIndexesUsing = (metadata: EntityMetadata, columns: readonly st
 export const migrationColumnProperty = (column: MigrationColumn): EntityPropertyMetadata =>
   ({ ...column, columnName: column.name, nullable: true }) as EntityPropertyMetadata;
 
+/** 字段是唯一的，或者用在一个唯一索引里；带条件的也算。索引里写字段名、列名都行，与建索引时一样。 */
+const isInUniqueIndex = (metadata: EntityMetadata, { columnName, unique }: EntityPropertyMetadata): boolean =>
+  unique === true ||
+  Array.from(metadata.indexMap.values()).some(index => {
+    const fields = index.properties?.length ? index.properties : [index.name];
+    return index.unique && fields.some(field => (getEntityColumnName(metadata, field) ?? field) === columnName);
+  });
+
 /**
- * 迁移补的这一列，默认值要不要也写在列上：实体把它声明成可空、带着常量默认值的，要写。
+ * 迁移补的这一列，默认值要不要也写在列上：实体给它声明了常量默认值的，要写。
  *
  * 新装的设备上，建表时列就带着这个默认值，重放加字段之前的旧记录时按它补；补出来的列上没有的话，同一版发布，
- * 两台设备就不一样。必填的不用写，没有就取现在声明的。
+ * 两台设备就不一样。必填的也写：现在按声明的补，看不出差别，后来的版本把它改成可空，没有的就补成空了。
+ *
+ * 唯一的、用在唯一索引里的不写：几行旧记录都补成同一个值就撞上了，那条分支再也切不过去；去掉声明里的默认值也没用，它已经在列上。
  *
  * @param metadata - 实体元数据
  * @param column - 迁移里的列定义；类型与声明不同的、取值里没有这个默认值的不写
@@ -185,7 +195,7 @@ export const migrationColumnDefault = (
   column: MigrationColumn
 ): EntityPropertyMetadata | undefined => {
   const declared = Array.from(metadata.propertyMap.values()).find(({ columnName }) => columnName === column.name);
-  if (!declared?.nullable || declared.type !== column.type) return undefined;
+  if (!declared || declared.type !== column.type || isInUniqueIndex(metadata, declared)) return undefined;
   if (declared.encrypted === true || column.encrypted === true || declared.type === PropertyType.binary)
     return undefined;
   const value: unknown = declared.default;
@@ -275,7 +285,7 @@ export const referencedColumnReason = (tables: readonly string[]): string =>
  *
  * @param metadata - 列所在的实体
  * @param column - 物理列名
- * @param reason - 数据库的原话，或者 {@link referencedColumnReason}
+ * @param reason - 数据库的原话，{@link referencedColumnReason}，或者 `appObjectsReason`
  *
  * @internal
  */
@@ -285,8 +295,12 @@ export const undroppableColumnError = (
   reason: string
 ): AiaoRxError =>
   new AiaoRxError(
-    `删不掉 ${namespace}/${name} 的列 ${column}：${reason}。库停在升级之前。` +
-      `点名了触发器、视图或索引的，在迁移里先删掉它；生成列用着的，先删掉那个生成列；表上的约束、别的表的外键用着这一列的，把字段声明回来，或者重建那张表。` +
+    `删不掉 ${namespace}/${name} 的列 ${column}：${reason}。库停在升级之前。\n` +
+      `点名了应用自己的触发器、视图的：建在这张表上，或者语句里提到这张表、这一列，不管用没用到都要让开。` +
+      `在同一条迁移里先删掉它们，删完列再照新的结构建回来（视图上的触发器会跟着视图没了，也要建），例如：\n` +
+      `  DROP TRIGGER IF EXISTS "note_audit"（PGlite 后面加上 ON "app"."note"）\n` +
+      `  CREATE TRIGGER "note_audit" …\n` +
+      `点名了索引的，先删掉它；生成列用着的，先删掉那个生成列；表上的约束、别的表的外键用着这一列的，把字段声明回来，或者重建那张表。` +
       `再重新连接。`
   );
 

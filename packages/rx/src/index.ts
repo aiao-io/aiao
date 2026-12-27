@@ -143,6 +143,7 @@ export {
   type UniqueWriteStep
 } from './system/unique-write-order.js';
 // 旧库补列（US-045）的共享核心：两后端按同一口径判断哪些列能补、报错怎么写。
+export { appObjectsReason, mentionsIdentifier } from './system/app-objects.js';
 export {
   assertEntityColumns,
   currentTimestampValue,

@@ -398,7 +398,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
       expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
       expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
-      expect(message).toContain('drop the trigger or view it names first');
+      expect(message).toContain('drop the triggers and views it names first, in the same migration');
     });
 
     describe.runIf(local === REOPENABLE_LOCALS.PGlite)('PGlite：删了触发器还用着的列，之后每次写入都失败', () => {
@@ -497,14 +497,25 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
         expect(drifts[0].extra[0].blockedBy).toContain('comment_audit');
       });
 
-      it('应用自己的触发器没用这一列：照样删得掉', async () => {
+      it('应用自己的触发器建在这张表上，没用这一列：一样要让开，照报错说的先删掉再删列就打得开', async () => {
         const dbName = await withTriggers([
           functionWith(`IF NEW."title" = 'legacy_title' THEN RAISE EXCEPTION 'x'; END IF;`),
           `${APP_TRIGGER} EXECUTE FUNCTION app.audit()`
         ]);
         const { drifts } = await driftOf(open(dbName, [NoteBefore]));
+        expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
 
-        await expectWritable(dbName, drifts);
+        const { entities, rows } = await open(dbName, [NoteBefore], ([Note]) => [
+          migration('0001-drop-legacy', async executor => {
+            await executor.query('DROP TRIGGER IF EXISTS app_audit ON "app"."note"');
+            await executor.dropColumn(Note, 'legacy');
+            await executor.query(`${APP_TRIGGER} EXECUTE FUNCTION app.audit()`);
+          })
+        ]);
+
+        await save(entities[0], { title: '删列之后' });
+        await expect(save(entities[0], { title: 'legacy_title' })).rejects.toThrow();
+        expect(await rows(entities[0])).toHaveLength(2);
       });
 
       it.each([
@@ -526,7 +537,7 @@ describe.each(Object.entries(REOPENABLE_LOCALS))(
 
         expect(drifts[0].extra).toMatchObject([{ column: 'legacy' }]);
         expect(drifts[0].extra[0].blockedBy).toContain('app_audit');
-        expect(message).toContain('drop the trigger or view it names first');
+        expect(message).toContain('drop the triggers and views it names first, in the same migration');
       });
     });
 

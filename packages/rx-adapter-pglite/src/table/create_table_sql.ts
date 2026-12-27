@@ -672,48 +672,63 @@ export const newColumnIndexes = (
 ): DeclaredIndex[] =>
   declaredIndexes(adapter, metadata, tableSet).filter(index => index.columns.some(column => columns.includes(column)));
 
+/** 实体声明的一条复合外键。 */
+export interface CompositeForeignKey {
+  /** 声明里的名字 */
+  readonly name: string;
+  /** 本表的物理列名，与 `mappedColumns` 按位置对应 */
+  readonly columns: readonly string[];
+  readonly mapped: EntityMetadata;
+  readonly mappedColumns: readonly string[];
+  /** 建约束的语句，带分号 */
+  readonly create: string;
+}
+
+/** 实体在 `foreignKeys` 里声明的外键，与新的表建约束用的语句。 */
+export const compositeForeignKeys = (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  tableSet: WorktreeTableSet
+): CompositeForeignKey[] =>
+  (metadata.foreignKeys ?? []).map(foreignKey => {
+    const { name, mappedEntity, mappedNamespace, onDelete, onUpdate } = foreignKey;
+    const mapped = adapter.rx.schemaManager.getEntityMetadata(mappedEntity, mappedNamespace);
+    if (!mapped) {
+      throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 的外键 ${name} 找不到引用实体 ${mappedEntity}`);
+    }
+    const columns = foreignKey.properties.map(property => {
+      const column = getEntityColumnName(metadata, property);
+      if (!column) throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 的外键 ${name} 找不到字段 ${property}`);
+      return column;
+    });
+    const mappedColumns = foreignKey.mappedProperties.map(property => {
+      const column = getEntityColumnName(mapped, property);
+      if (!column) {
+        throw new AiaoRxAdapterPGliteError(
+          `实体 ${metadata.name} 的外键 ${name} 找不到引用字段 ${mappedEntity}.${property}`
+        );
+      }
+      return column;
+    });
+    const list = (names: readonly string[]): string => names.map(quoteIdentifier).join(', ');
+    const create =
+      `ALTER TABLE ${getTableNameByMetadata(metadata, tableSet)} ` +
+      `ADD CONSTRAINT ${quoteIdentifier(`${metadata.tableName}_${name}_fk`)} FOREIGN KEY (${list(columns)}) ` +
+      `REFERENCES ${getTableNameByMetadata(mapped, tableSet)}(${list(mappedColumns)})` +
+      (onDelete ? ` ON DELETE ${onDelete}` : '') +
+      (onUpdate ? ` ON UPDATE ${onUpdate}` : '') +
+      ' DEFERRABLE INITIALLY DEFERRED;';
+    return { name, columns, mapped, mappedColumns, create };
+  });
+
 const _create_table_foreign_keys_sql = (
   adapter: AiaoRxAdapterPGlite,
   metadata: EntityMetadata,
   tableSet: WorktreeTableSet
-): string => {
-  let sql = '';
-  const tableName = getTableNameByMetadata(metadata, tableSet);
-
-  for (const foreignKey of metadata.foreignKeys ?? []) {
-    const mappedMetadata = adapter.rx.schemaManager.getEntityMetadata(
-      foreignKey.mappedEntity,
-      foreignKey.mappedNamespace
-    );
-    if (!mappedMetadata) {
-      throw new AiaoRxAdapterPGliteError(
-        `实体 ${metadata.name} 的外键 ${foreignKey.name} 找不到引用实体 ${foreignKey.mappedEntity}`
-      );
-    }
-    const columns = foreignKey.properties.map(property => {
-      const column = getEntityColumnName(metadata, property);
-      if (!column)
-        throw new AiaoRxAdapterPGliteError(`实体 ${metadata.name} 的外键 ${foreignKey.name} 找不到字段 ${property}`);
-      return quoteIdentifier(column);
-    });
-    const mappedColumns = foreignKey.mappedProperties.map(property => {
-      const column = getEntityColumnName(mappedMetadata, property);
-      if (!column) {
-        throw new AiaoRxAdapterPGliteError(
-          `实体 ${metadata.name} 的外键 ${foreignKey.name} 找不到引用字段 ${foreignKey.mappedEntity}.${property}`
-        );
-      }
-      return quoteIdentifier(column);
-    });
-    const constraintName = `${metadata.tableName}_${foreignKey.name}_fk`;
-    sql += `\nALTER TABLE ${tableName} ADD CONSTRAINT ${quoteIdentifier(constraintName)} FOREIGN KEY (${columns.join(', ')}) REFERENCES ${getTableNameByMetadata(mappedMetadata, tableSet)}(${mappedColumns.join(', ')})`;
-    if (foreignKey.onDelete) sql += ` ON DELETE ${foreignKey.onDelete}`;
-    if (foreignKey.onUpdate) sql += ` ON UPDATE ${foreignKey.onUpdate}`;
-    sql += ' DEFERRABLE INITIALLY DEFERRED;';
-  }
-
-  return sql;
-};
+): string =>
+  compositeForeignKeys(adapter, metadata, tableSet)
+    .map(({ create }) => `\n${create}`)
+    .join('');
 
 /**
  * 区间排他（US-030 阶段 C）：`EXCLUDE USING gist`，相等列的 `=` 靠 btree_gist（适配器 connect 时启用）。

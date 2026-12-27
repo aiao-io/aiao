@@ -669,10 +669,11 @@ const NAMING = {
     // 其余是判定原语：哪些列能补、缺列与多列怎么报、一次升级里迁移动过哪些表与列（`MigrationSchemaLog`）、
     // 复合外键引用着的旧列上缺的唯一索引能不能补（`planReferencedIndexes`）、
     // 建索引时名字还被旧的占着怎么让开、旧数据满不满足（`planIndexRebuild`、`assertUniqueValues`）、
-    // 迁移删列时跟着没了的索引有哪些（`lostIndexes`）、
+    // 迁移删列时跟着没了的索引有哪些（`lostIndexes`）、应用自己的哪些触发器与视图要先让开（`mentionsIdentifier`）、
     // 重放旧的新增记录时缺值填什么（列上自己的默认值什么时候要读、怎么按表交接）、默认值算不算当前时刻、当前时刻存成什么。
     // SQLite 系与 PGlite 的适配器、工作树插件的导入核对都要用同一份，各写一份就是两种「这一列能补」。
     // 它们与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。逐名登记，不放宽成前缀。
+    'appObjectsReason',
     'assertEntityColumns',
     'assertIndexesReplaceable',
     'assertUniqueValues',
@@ -692,6 +693,7 @@ const NAMING = {
     'isCurrentTimestampDefault',
     'lacksColumnValues',
     'lostIndexes',
+    'mentionsIdentifier',
     'MigrationColumn',
     'migrationColumnDefault',
     'migrationColumnProperty',

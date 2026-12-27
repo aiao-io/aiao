@@ -126,6 +126,14 @@ describe('重放旧的新增记录时缺的字段写什么（US-045 AC#12）', (
     expect(valueOf({ nullable: true }, text)).toBe('');
   });
 
+  it('UUID 字段声明的默认值本来就不是 UUID，与列上的一样：照用；声明已经换掉的不用', () => {
+    const uuid = { type: PropertyType.uuid, nullable: true };
+    const system = columnWith({ added: 'system' });
+    expect(valueOf({ ...uuid, default: 'system' }, system)).toBe('system');
+    expect(valueOf({ ...uuid, default: 'other' }, system)).toBeNull();
+    expect(valueOf(uuid, system)).toBeNull();
+  });
+
   it('记录里没有外键：写明是空；声明了默认值的、旧表上空不了的，照旧不写', () => {
     const metadata = getEntityMetadata(ReplayedLink);
     const linksOf = (given: Record<string, unknown>, columnDefaults: ColumnDefaults = NO_COLUMN_DEFAULTS) => {

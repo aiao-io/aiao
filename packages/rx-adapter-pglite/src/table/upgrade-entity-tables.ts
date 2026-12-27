@@ -1,5 +1,6 @@
 import {
   AiaoRxError,
+  appObjectsReason,
   assertEntityColumns,
   assertUniqueValues,
   type DanglingReferences,
@@ -36,6 +37,7 @@ import {
   addNullableColumnStatements,
   addNullablePropertySql,
   columnDefaultStatement,
+  compositeForeignKeys,
   currentTimestampDefaultStatements,
   danglingReferencesSql,
   declaredForeignKeys,
@@ -47,7 +49,12 @@ import {
 } from './create_table_sql.js';
 import { create_tables_statements } from './create_tables_sql.js';
 import { plaintextEnumCheckStatements } from './encrypted-enum-checks.js';
-import { declaredForeignKeysUsing, foreignKeyConstraintStatements } from './foreign-key-constraints.js';
+import {
+  compositeForeignKeysUsing,
+  foreignKeyConstraintStatements,
+  lostDeclaredForeignKeys,
+  type StoredCompositeForeignKey
+} from './foreign-key-constraints.js';
 import { hasTableColumn, readEntityColumns } from './read-entity-columns.js';
 import { readStoredNames } from './read-stored-names.js';
 import { rebuildIndexes } from './rebuild-indexes.js';
@@ -73,6 +80,12 @@ interface ExistingTable extends EntityTableColumns {
   readonly migrated: readonly string[];
 }
 
+/** 迁移删掉一列时，跟着没了的一条复合外键。 */
+interface LostForeignKey extends StoredCompositeForeignKey {
+  /** 删掉的列 */
+  readonly dropped: string;
+}
+
 /** 一次升级里各步共用的东西。 */
 interface Upgrade {
   readonly adapter: AiaoRxAdapterPGlite;
@@ -82,6 +95,8 @@ interface Upgrade {
   /** 迁移之前每张表的现状 */
   readonly before: ReadonlyMap<EntityType, EntityTableColumns | undefined>;
   readonly log: MigrationSchemaLog;
+  /** 迁移途中跟着列一起删掉的复合外键，全部跑完再核对（{@link assertForeignKeysRebuilt}） */
+  readonly lostForeignKeys: LostForeignKey[];
 }
 
 const readTableStates = async (
@@ -132,14 +147,18 @@ const statementsForMigration = (statements: readonly string[]): string[] => [
   CHECK_CONSTRAINTS_AT_COMMIT
 ];
 
-/** 引用着这一列的外键在哪些表上。列名按 `name` 类型比，超长的按同一条规则截短。 */
+/**
+ * 引用着这一列的外键在哪些表上。列名按 `name` 类型比，超长的按同一条规则截短。
+ *
+ * 引用自己这张表、又管着这一列的不算：PostgreSQL 让删，外键跟着列一起没。
+ */
 const REFERENCING_TABLES_SQL = `
   SELECT DISTINCT k.conrelid::pg_catalog.regclass::text AS "table"
   FROM pg_catalog.pg_constraint AS k
   JOIN pg_catalog.pg_class AS t ON t.oid = k.confrelid AND t.relname = $2::text::name
   JOIN pg_catalog.pg_namespace AS n ON n.oid = t.relnamespace AND n.nspname = $1::text::name
   JOIN pg_catalog.pg_attribute AS a ON a.attrelid = t.oid AND a.attnum = ANY (k.confkey) AND a.attname = $3::text::name
-  WHERE k.contype = 'f'
+  WHERE k.contype = 'f' AND NOT (k.conrelid = k.confrelid AND a.attnum = ANY (k.conkey))
   ORDER BY 1
 `;
 
@@ -158,9 +177,10 @@ const nullableColumnStatements = (adapter: AiaoRxAdapterPGlite, metadata: Entity
 /**
  * 删掉一列。触发器的函数里点着列名，不先摘掉它，之后写这张表就会报没有这一列；用到它的索引由 PostgreSQL 一起删。
  *
- * 平台自己的触发器跟着摘掉。别的表的外键引用着的列，PostgreSQL 不让删；应用自己的触发器还用着的列，平台不替应用删触发器。
- * 这张表自己的外键用着、实体又还声明着的，PostgreSQL 会悄悄一起删掉，与 SQLite 系列一样算删不掉。
+ * 平台自己的触发器跟着摘掉。别的表的外键引用着的列，PostgreSQL 不让删；应用自己的触发器没有先让开的，平台不替应用删。
  * 视图、生成列用着的也删不掉，跑一遍才知道，原因里带上数据库的原话和用着它的东西。
+ *
+ * 这张表自己的复合外键用着的，PostgreSQL 会悄悄一起删掉；迁移后面可能建回来，由调用方记下，全部跑完再核对。
  *
  * @param mode - `trial` 是只看删不删得掉，不改库
  * @returns 删不掉的原因，这时什么都没动；删得掉就是 `undefined`
@@ -174,10 +194,8 @@ const dropColumn = async (
   const bindings = [getSchemaName(metadata, tableSet), metadata.tableName, column];
   const { rows } = await executor.adapter.query<{ table: string }>(REFERENCING_TABLES_SQL, bindings);
   if (rows.length > 0) return referencedColumnReason(rows.map(({ table }) => table));
-  const foreignKeys = await declaredForeignKeysUsing(executor.adapter, metadata, column, tableSet);
-  if (foreignKeys.length > 0) return `used by foreign key ${foreignKeys.join(', ')}, which the entity still declares`;
-  const { platform, others } = await triggersUsingColumn(executor.adapter, metadata, column, tableSet);
-  if (others.length > 0) return `used by trigger ${others.join(', ')}`;
+  const { platform, appObjects } = await triggersUsingColumn(executor.adapter, metadata, column, tableSet);
+  if (appObjects.length > 0) return appObjectsReason(appObjects);
   const tableName = getTableNameByMetadata(metadata, tableSet);
   await executor.queryRaw(`SAVEPOINT ${DROP_COLUMN}`);
   let failure: string | undefined;
@@ -235,7 +253,7 @@ const addEntityColumn = async (
   return true;
 };
 
-/** 表是平台途中照最新的实体建的，实体又声明着这一列：迁移要删的是更早那个同名的，这张表里从来没有过。 */
+/** 表是平台途中照最新的实体建的，实体又声明着这一列：迁移要删的是更早那个同名的，这一列是后来的字段的。 */
 const isCreatedWith = async (
   { adapter, executor, log }: Upgrade,
   EntityType: EntityType,
@@ -249,7 +267,7 @@ const isCreatedWith = async (
 
 /** 应用迁移里的 `dropColumn`（契约见 `MigrationExecutor.dropColumn`）。 */
 const dropEntityColumn = async (upgrade: Upgrade, EntityType: EntityType, column: string): Promise<boolean> => {
-  const { adapter, executor, log } = upgrade;
+  const { adapter, executor, log, lostForeignKeys } = upgrade;
   const registered = log.registeredEntity(EntityType);
   const metadata = getEntityStorageMetadata(adapter.rx, registered ?? EntityType);
   const existed = await hasTableColumn(executor.adapter, tableSet, metadata, column);
@@ -258,8 +276,10 @@ const dropEntityColumn = async (upgrade: Upgrade, EntityType: EntityType, column
   if (!existed) return false;
   if (registered && (await isCreatedWith(upgrade, registered, column))) return false;
   await alterDuringMigration(executor, async () => {
+    const foreignKeys = await compositeForeignKeysUsing(executor.adapter, metadata, column, tableSet);
     const reason = await dropColumn(executor, metadata, column, 'drop');
     if (reason !== undefined) throw undroppableColumnError(metadata, column, reason);
+    lostForeignKeys.push(...foreignKeys.map(foreignKey => ({ ...foreignKey, dropped: column })));
     if (!registered) return;
     log.columnDropped(registered, column);
     await adapter.rebuildChangeTriggers([registered], executor);
@@ -323,18 +343,16 @@ const referencedIndexStatements = async (
 const schemasOf = (EntityTypes: readonly EntityType[]): ReadonlySet<string> =>
   new Set(EntityTypes.map(EntityType => getSchemaName(getEntityMetadata(EntityType), tableSet)));
 
-/** 这些实体的表，与表改名之后也不变的标识。 */
+/** 一张表改名之后也不变的标识；表还没建的是 `undefined`。 */
+const tableId = (names: ReadonlyMap<string, StoredNames>, metadata: EntityMetadata): number | undefined =>
+  names.get(getSchemaName(metadata, tableSet))?.tables.get(asStoredIdentifier(metadata.tableName));
+
+/** 这些实体的表的标识，见 {@link tableId}。 */
 const tableIds = (
   names: ReadonlyMap<string, StoredNames>,
   EntityTypes: readonly EntityType[]
 ): Map<EntityType, number | undefined> =>
-  new Map(
-    EntityTypes.map(EntityType => {
-      const metadata = getEntityMetadata(EntityType);
-      const tables = names.get(getSchemaName(metadata, tableSet))?.tables;
-      return [EntityType, tables?.get(asStoredIdentifier(metadata.tableName))];
-    })
-  );
+  new Map(EntityTypes.map(EntityType => [EntityType, tableId(names, getEntityMetadata(EntityType))]));
 
 /** 应用迁移里的 `ensureSchema`（契约见 `MigrationExecutor.ensureSchema`）：只建还没有的表，已有的表不比对。 */
 const ensureEntityTables = async (upgrade: Upgrade, { requested, referenced }: SchemaEntities): Promise<void> => {
@@ -457,6 +475,41 @@ const assertNothingSkipped = async (
   log.assertNothingLost(lost);
 };
 
+/**
+ * 确认迁移删列时跟着没了的复合外键，实体仍声明着的都已经在迁移里建回来。
+ *
+ * 平台不给已有的表补复合外键，不管它的话，引用与级联就悄悄没了。不在删列的那一刻拦：后面的语句、后面的迁移都可能建回来，
+ * 跳过几版直接升级时，那一刻的声明也不是写那条迁移时的声明。
+ */
+const assertForeignKeysRebuilt = async (
+  { adapter, executor, lostForeignKeys }: Upgrade,
+  existing: readonly ExistingTable[],
+  names: ReadonlyMap<string, StoredNames>
+): Promise<void> => {
+  const problems: string[] = [];
+  for (const lost of lostForeignKeys) {
+    const owner = existing.find(({ metadata }) => tableId(names, metadata) === lost.table);
+    if (!owner) continue;
+    const { metadata } = owner;
+    const declared = compositeForeignKeys(adapter, metadata, tableSet);
+    const targeted = declared.map(foreignKey => ({ ...foreignKey, target: tableId(names, foreignKey.mapped) }));
+    const missing = await lostDeclaredForeignKeys(executor.adapter, lost, targeted);
+    if (missing.length === 0) continue;
+    problems.push(
+      `${metadata.namespace}/${metadata.name}：删掉列 ${lost.dropped} 时，复合外键 ${lost.name} 跟着没了，` +
+        `实体还声明着 ${missing.map(({ name }) => name).join('、')}：`,
+      ...missing.map(({ create }) => `  ${create}`)
+    );
+  }
+  if (problems.length === 0) return;
+  throw new AiaoRxError(
+    `应用迁移删列时丢了实体还声明着的复合外键，库停在升级之前。平台不给已有的表补复合外键：` +
+      `在同一条迁移里，dropColumn 返回 true 时紧接着用下面的语句建回来，它引用的几列要先有唯一索引；` +
+      `不再需要的，从实体里去掉声明。\n` +
+      problems.join('\n')
+  );
+};
+
 /** 迁移前后各个 schema 里的表与索引。 */
 interface NamesAround {
   readonly before: ReadonlyMap<string, StoredNames>;
@@ -500,7 +553,8 @@ const tableIndexes = (
  * @throws AiaoRxColumnDriftError 有平台处理不了的列；抛出前平台自己的改表语句一条都没执行
  * @throws AiaoRxConstraintDriftError 存储约束对不上
  * @throws AiaoRxError 有迁移的 `addColumn`、`dropColumn` 因为表后来改了名而被跳过，补上的外键列引用不到对端，新表的复合外键引用的旧列上
- * 建不了唯一索引，声明的唯一索引在旧数据里有重复的值，`dropColumn` 删不掉一列，或者迁移撞上了平台途中建的表
+ * 建不了唯一索引，声明的唯一索引在旧数据里有重复的值，`dropColumn` 删不掉一列，删列时跟着没了的复合外键没有建回来，
+ * 或者迁移撞上了平台途中建的表
  *
  * @remarks
  * 新表的变更触发器先记到根分支：引导收尾会按库此刻停着的分支重建它们。
@@ -515,7 +569,7 @@ export const upgradeEntityTables = async (
   const schemas = schemasOf(EntityTypes);
   const namesBefore = await readStoredNames(executor.adapter, schemas);
   const log = new MigrationSchemaLog(EntityTypes);
-  const upgrade: Upgrade = { adapter, executor, registered: EntityTypes, before, log };
+  const upgrade: Upgrade = { adapter, executor, registered: EntityTypes, before, log, lostForeignKeys: [] };
   await log.runMigrations(() => migrate(withSchemaChanges(upgrade)));
   const states = await readTableStates(adapter, executor, EntityTypes);
   await executor.queryRaw(CHECK_CONSTRAINTS_NOW);
@@ -531,6 +585,7 @@ export const upgradeEntityTables = async (
     },
     EntityTypes
   );
+  await assertForeignKeysRebuilt(upgrade, existing, names.after);
   // 已经有的列先看一遍：等下面给新列建索引时才撞上重复的值，就看不出是哪条外键要用它
   if (missing.length > 0) await referencedIndexStatements(upgrade, existing, missing);
   await execute(
