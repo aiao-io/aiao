@@ -6215,7 +6215,11 @@ BEGIN
       'public.rx_jsonb_matches_filter(jsonb, jsonb)'::regprocedure,
       'public.rx_selectable_columns(text, text)'::regprocedure,
       'public.rx_assert_snapshot_filter_columns(jsonb, text[])'::regprocedure,
-      'public.rx_selectable_row_expression(text[])'::regprocedure
+      'public.rx_selectable_row_expression(text[])'::regprocedure,
+      -- 分区拉取以调用者身份换时间的写法（US-250）：只读系统目录，不读业务表
+      'public.rx_time_columns(oid)'::regprocedure,
+      'public.rx_mark_utc(jsonb, text[])'::regprocedure,
+      'public.rx_utc_time(jsonb)'::regprocedure
     )
     AND pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE');
   PERFORM rx_sql_regression.assert_true(
