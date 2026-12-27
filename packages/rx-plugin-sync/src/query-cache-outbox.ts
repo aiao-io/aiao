@@ -262,7 +262,7 @@ interface WrittenVersion {
   readonly updatedAt: number;
   /** 写它的那条本地改动是什么时候做的 */
   readonly authoredAt: Date;
-  /** 这一次写了哪些列 */
+  /** 哪些列的值是本机写的：这一次写的，加上以前写过、之后没变过的 */
   readonly columns: ReadonlySet<string>;
   /** 写完时远端是什么样：回执里的，回执没交回的取这一次发出去的 */
   readonly row: RowFields;
@@ -1264,18 +1264,27 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
   }
 }
 
-/** 记下这次写完远端行是哪一版；删除与不回行的适配器没有版本可记 */
+/**
+ * 记下这次写完远端行是哪一版；删除与不回行的适配器没有版本可记
+ *
+ * @remarks
+ * 以前写过、这次没写的列，回执里的值没变就还算本机的：远端新建时会自己填上本地为空的列，或改写成规范的写法，
+ * 只记最近一次写的列，再补发一次就认不出它们了，跟着的删除会被判输。
+ */
 function recordWritten({ receipts: { written }, metadata }: ReplayContext, entry: OutboxEntry, receipt: unknown): void {
   const remote = receipt ? fieldsOf(metadata, receipt) : undefined;
   if (remote?.['updatedAt'] === undefined) {
     written.delete(entry.key);
     return;
   }
+  const previous = written.get(entry.key);
+  const isUnchanged = (column: string) =>
+    Object.hasOwn(remote, column) && isSameColumn(metadata, column, previous?.row[column], remote[column]);
   const sent = columnsOf(entry);
   written.set(entry.key, {
     updatedAt: new Date(remote['updatedAt'] as string).getTime(),
     authoredAt: entry.lastChange.createdAt,
-    columns: new Set(sent),
+    columns: new Set([...sent, ...[...(previous?.columns ?? [])].filter(isUnchanged)]),
     row: { ...Object.fromEntries(sent.map(column => [column, entry.action.patch?.[column]])), ...remote }
   });
 }

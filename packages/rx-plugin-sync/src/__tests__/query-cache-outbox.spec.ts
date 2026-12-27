@@ -1175,6 +1175,39 @@ describe('flushQueryCacheOutbox', () => {
         '解决器坏了'
       );
     });
+
+    describe('新建时远端填了本地为空的列，接着改一次、再删', () => {
+      const SECOND = '2026-03-01T10:06:00.123Z';
+
+      /** `later` 是第二轮写完时远端的 `note` */
+      const removeAfterEdit = async (later: string) => {
+        const row = { id: 'r1', ...RECIPE, note: '远端填的' };
+        const changes = [change({ type: 'INSERT', entityId: 'r1', patch: { ...RECIPE } })];
+        const ctx = setup({ changes, sync: {} });
+        ctx.remoteAdapter.create.mockReturnValue(of({ ...row, updatedAt: WRITTEN }) as never);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1 });
+
+        changes.push(edit('r1', '白粥'));
+        const written = { ...row, title: '白粥', note: later, updatedAt: SECOND };
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: WRITTEN }]));
+        ctx.remoteAdapter.findByIds.mockReturnValue(of([{ ...row, updatedAt: WRITTEN }]));
+        ctx.remoteAdapter.update.mockReturnValue(of(written) as never);
+        expect(await flush(ctx)).toMatchObject(KEPT);
+
+        changes.push(change({ ...removing({ ...RECIPE, title: '白粥' }), entityId: 'r1' }));
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: SECOND }]));
+        ctx.remoteAdapter.findByIds.mockReturnValue(of([written]));
+        return flush(ctx);
+      };
+
+      it('那一列没再变过：还算本机写的，删除发得出去', async () => {
+        expect(await removeAfterEdit('远端填的')).toMatchObject(KEPT);
+      });
+
+      it('那一列后来被别人改过：删除不发', async () => {
+        expect(await removeAfterEdit('别人改的')).toMatchObject(YIELDED);
+      });
+    });
   });
 
   describe('水位线与失败', () => {
