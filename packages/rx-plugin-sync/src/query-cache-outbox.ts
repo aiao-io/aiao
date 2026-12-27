@@ -62,7 +62,7 @@ import {
 } from '@aiao/rx';
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
 import { firstValueFrom, type Observable } from 'rxjs';
-import { isSameValue } from './own-later-changes.js';
+import { BOOKKEEPING, isSameValue } from './own-later-changes.js';
 import { maxChangeIdOf } from './push-repository.js';
 import { queryCacheEntityIdentifier } from './query-cache-entity-identifier.js';
 
@@ -1075,17 +1075,17 @@ async function decide(
 function writtenAtOf(entry: OutboxEntry, remoteUpdatedAt: string, own: WrittenVersion | undefined): Date {
   const updatedAt = new Date(remoteUpdatedAt);
   if (own?.updatedAt !== updatedAt.getTime()) return updatedAt;
-  // 回执里没有的列不知道是什么值，不算见过。删除动的是整行，总有只在本机的列（例如 `createdBy`），没有就当空值比
+  // 回执里没有的列不知道是什么值，不算见过。删除动的是整行，远端不一定每列都回，没有就当空值比
   const isKnown = (column: string) => entry.kind === 'DELETE' || Object.hasOwn(own.row, column);
   const isSeen = (column: string) =>
     own.columns.has(column) || (isKnown(column) && isSameValue(entry.base[column], own.row[column]));
   return columnsOf(entry).every(isSeen) ? own.authoredAt : updatedAt;
 }
 
-/** 这条净操作动了哪些列；删除动的是整行。`updatedAt` 每次写都变，不算 */
+/** 这条净操作动了哪些列；删除动的是整行。簿记字段不算：远端写自己的值，总和本机的不一样 */
 function columnsOf({ kind, action }: OutboxEntry): string[] {
   const columns = Object.keys((kind === 'DELETE' ? action.inversePatch : action.patch) ?? {});
-  return columns.filter(column => column !== 'updatedAt');
+  return columns.filter(column => !BOOKKEEPING.has(column));
 }
 
 /**

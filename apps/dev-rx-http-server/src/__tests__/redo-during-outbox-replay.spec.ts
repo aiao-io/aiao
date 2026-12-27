@@ -420,6 +420,57 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
     expect(await ctx.remoteRows()).toEqual([]);
   });
 
+  it('新建的行接连两次在补发途中改了又删掉：再补发一次，远端也删掉', async () => {
+    const created = Object.assign(new ReviewHttpCacheRecipe(), {
+      title: 'offline-new',
+      status: ORIGINAL.status,
+      price: ORIGINAL.price,
+      tag: null
+    });
+    await ctx.repository.create(created);
+    const beforeWrite = (act: () => Promise<unknown>) =>
+      duringRequest(
+        () => true,
+        () => {
+          // 上一次补发成功就算恢复在线，不设回去，这次改动会直接写到远端
+          ctx.goOffline();
+          return act();
+        }
+      );
+    expect(await beforeWrite(() => ctx.repository.update(created, { title: 'offline-1' }))).toMatchObject({
+      replayed: 1,
+      failures: []
+    });
+    expect(await beforeWrite(() => ctx.repository.remove(created))).toMatchObject({ replayed: 1, failures: [] });
+
+    expect(await flush()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await ctx.remoteRows([created.id])).toEqual([]);
+    expect(ctx.readSqliteTitle(created.id)).toBeUndefined();
+  });
+
+  it('补发途中删掉、又用原来的 id 重建：下一轮以重建的为准', async () => {
+    await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: 'offline-1' });
+    const result = await duringRequest(
+      () => true,
+      async () => {
+        await ctx.repository.remove(ctx.toEntity({ ...ORIGINAL, title: 'offline-1' }));
+        const again = Object.assign(new ReviewHttpCacheRecipe(), {
+          id: TARGET_ID,
+          title: 'again',
+          status: ORIGINAL.status,
+          price: 999,
+          tag: 'again'
+        });
+        await ctx.repository.create(again);
+      }
+    );
+    expect(result).toMatchObject({ replayed: 1, failures: [] });
+
+    expect(await flush()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect((await ctx.remoteRows())[0]).toMatchObject({ title: 'again', price: 999, tag: 'again' });
+    expect(ctx.readSqliteTitle()).toBe('again');
+  });
+
   it('要删的行在写出去之前被别的客户端改过：重做删除不删掉它，照冲突规则处理', async () => {
     const result = await redoDelete(() => ctx.patchRemote({ tag: 'theirs' }));
     expect(result).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });

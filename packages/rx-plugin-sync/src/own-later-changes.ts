@@ -297,8 +297,8 @@ export type OwnLaterEntry = ConflictActionEntry & { readonly foreign: boolean };
 const compact = (changes: readonly RemoteChange[]): ConflictActionEntry[] =>
   createConflictActionEntries([...changes], compactChanges([...changes], createEmptyActions()));
 
-/** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后总不一样 */
-const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
+/** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后、远端自己填过之后总不一样 */
+export const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
 
 /** 远端给的值与本地读出来的是不是同一个：远端的日期是字符串，bigint 可能是字符串 */
 export const isSameValue = (local: unknown, remote: unknown): boolean => {
