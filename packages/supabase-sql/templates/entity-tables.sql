@@ -203,6 +203,10 @@ RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 SET row_security = off -- 有行级安全挡着就报错，不会漏看几行还当成看全了
+SET timezone = 'UTC' -- 这几项跟重建日志那一步一样：记下的旧默认值写成文本，它那边才认得出是同一个值
+SET intervalstyle = 'postgres'
+SET bytea_output = 'hex'
+SET extra_float_digits = 1
 SET enable_nestloop = off -- 条数常常估得太少，一估少就拿每条日志把历史从头翻一遍，三万条要两分钟
 SET jit = off -- 没有别的办法、只能用它的几句，代价会估得很高，不关的话每句都要先编译一遍
 AS $$

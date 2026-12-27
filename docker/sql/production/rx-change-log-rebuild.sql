@@ -99,6 +99,15 @@ BEGIN
 END;
 $$;
 
+-- 一个值照日志的写法：时间列换成 UTC 毫秒带 Z。日志里的时间只到毫秒，拿它跟表里的比之前两边都要过一遍
+CREATE OR REPLACE FUNCTION pg_temp.rx_rebuild_written(p_value jsonb, p_name text, p_times text[])
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT CASE WHEN p_value IS NOT NULL THEN public.rx_mark_utc(jsonb_build_object(p_name, p_value), p_times)->p_name END
+$$;
+
 -- 一列的默认值：现在的，和加这一列时给旧行的（后来去掉了默认值也还在；PostgreSQL 分区表的记在各个分块上）。
 -- p_added：现在的默认值是补齐脚本这次才带上的，哪一行都不是它填的，不算。
 -- 每次算出来都不一样的不求值：没有哪一行认得出是它填的，用到序列的还会把号用掉
@@ -549,11 +558,14 @@ BEGIN
                         ORDER BY spelled.record_id, added.name, logged.id DESC
                     ) AS written
                     JOIN (SELECT to_jsonb(source.*) AS data FROM %s AS source) AS live ON live.data->>'id' = written.record_id
-                    WHERE live.data->written.name = ANY (written.empty) AND CASE WHEN written.value = 'null' THEN 'null'
-                        ELSE pg_temp.rx_rebuild_value(written.type, written.value) END IS DISTINCT FROM live.data->written.name
+                    CROSS JOIN LATERAL (
+                        SELECT CASE WHEN written.value = 'null' THEN 'null' ELSE pg_temp.rx_rebuild_value(written.type, written.value) END AS value
+                    ) AS typed
+                    WHERE live.data->written.name = ANY (written.empty) AND pg_temp.rx_rebuild_written(typed.value, written.name, $6)
+                        IS DISTINCT FROM pg_temp.rx_rebuild_written(live.data->written.name, written.name, $6)
                 )
             $query$, pg_temp.rx_rebuild_own_rows(v_table.relation)) INTO v_differs
-            USING v_table.relation, v_table.namespace, v_table.entity, v_table.added, v_table.id_type;
+            USING v_table.relation, v_table.namespace, v_table.entity, v_table.added, v_table.id_type, public.rx_time_columns(v_table.relation);
         END IF;
         IF NOT v_differs AND v_table.bucket_column IS NOT NULL THEN
             v_differs := EXISTS (
@@ -726,8 +738,9 @@ BEGIN
             FROM empty
             CROSS JOIN LATERAL pg_temp.rx_rebuild_value(empty.type, empty.logged) AS fitted(value)
             CROSS JOIN LATERAL (SELECT empty.name IN ('createdAt', 'updatedAt') AS stamped) AS kind
-            WHERE fitted.value <> empty.held OR fitted.value IS NULL AND NOT stamped
-        $query$, pg_temp.rx_rebuild_own_rows(v_table.relation)) USING v_table.relation;
+            WHERE pg_temp.rx_rebuild_written(fitted.value, empty.name, $2) <> pg_temp.rx_rebuild_written(empty.held, empty.name, $2)
+                OR fitted.value IS NULL AND NOT stamped
+        $query$, pg_temp.rx_rebuild_own_rows(v_table.relation)) USING v_table.relation, public.rx_time_columns(v_table.relation);
     END LOOP;
 
     -- 外键指着的那一行已经不在的不算：空着正是级联置空的结果，填了设备也存不下
@@ -1928,4 +1941,4 @@ DROP FUNCTION pg_temp.rx_rebuild_change_log(), pg_temp.rx_rebuild_verify(), pg_t
     pg_temp.rx_rebuild_outdated(), pg_temp.rx_rebuild_unsaid(oid), pg_temp.rx_rebuild_on_device(oid, text, text, text), pg_temp.rx_rebuild_differs(oid, text, text, text[], jsonb),
     pg_temp.rx_rebuild_replay(jsonb, text, jsonb), pg_temp.rx_rebuild_close(), pg_temp.rx_rebuild_open(), pg_temp.rx_rebuild_state(), pg_temp.rx_rebuild_own_rows(oid),
     pg_temp.rx_rebuild_register(), pg_temp.rx_rebuild_registered(), pg_temp.rx_rebuild_resume(jsonb), pg_temp.rx_rebuild_pause(oid[], text), pg_temp.rx_rebuild_defaults(oid, text, boolean),
-    pg_temp.rx_rebuild_fitted(regclass, jsonb), pg_temp.rx_rebuild_value(text, jsonb), pg_temp.rx_rebuild_id(text, text);
+    pg_temp.rx_rebuild_fitted(regclass, jsonb), pg_temp.rx_rebuild_written(jsonb, text, text[]), pg_temp.rx_rebuild_value(text, jsonb), pg_temp.rx_rebuild_id(text, text);

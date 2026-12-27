@@ -1428,3 +1428,20 @@ describe('旧日志不止一份', { skip }, () => {
     }
   });
 });
+
+test('升级之后加的时间列，默认值带微秒：填了默认值的新行日志只到毫秒，再跑一遍不当成对不上', { skip }, async t => {
+  const server = await createServer({
+    tables: 'CREATE TABLE marks (id uuid PRIMARY KEY, label text)',
+    entities: { marks: 'Mark' },
+    platform: released
+  });
+  t.after(() => server.close());
+  const scripts = await upgradeScripts();
+  await runBatch(server.db, scripts);
+  await server.db.exec(`
+    ALTER TABLE public.marks ADD seen timestamptz DEFAULT '2026-12-01T08:00:00.123456Z';
+    INSERT INTO public.marks (id, label) VALUES ('${id(1)}', '急');
+  `);
+
+  assert.equal(announced(await runBatch(server.db, scripts)).at(-1), NOTHING);
+});
