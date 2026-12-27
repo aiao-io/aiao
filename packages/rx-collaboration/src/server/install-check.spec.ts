@@ -558,7 +558,7 @@ describe('安装集核对：留底的旧日志（平台 US-250）', () => {
     for (const [entry, reason] of open) {
       const actual = holding({ [kept]: entry });
       expect(compareInstallSet(snapshot(product), actual, [])).toEqual([
-        `old change log ${kept} is open to clients (${reason}): run REVOKE ALL ON public.${kept} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${kept} ENABLE ROW LEVEL SECURITY, or drop the table when you no longer need it`
+        `old change log ${kept} is open to clients (${reason}): run REVOKE ALL ON public.${kept} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${kept} ENABLE ROW LEVEL SECURITY`
       ]);
       expect(keptChangeLogs(actual)).toEqual([]);
     }

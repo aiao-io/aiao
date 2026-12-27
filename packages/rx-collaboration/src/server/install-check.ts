@@ -712,7 +712,7 @@ const openTo = ({ rls, privileges }: RelationEntry): string[] => [
 ];
 
 /**
- * 留底的旧日志里客户端碰不到的几张，按名称排序：安装集之外的表，却不算偏差，由 {@link verifyInstallSet} 提示一句，部署方不需要了就删。
+ * 留底的旧日志里客户端碰不到的几张，按名称排序：安装集之外的表，却不算偏差，由 {@link verifyInstallSet} 提示一句。平台以后再升级时要从里面取值，不要删。
  *
  * @param snapshot - 库里的快照
  * @returns `public` 里的表名
@@ -731,7 +731,7 @@ function extraRelation(name: string, entry: RelationEntry): string[] {
   const open = openTo(entry);
   if (!open.length) return [];
   return [
-    `old change log ${name} is open to clients (${open.join(', ')}): run REVOKE ALL ON public.${name} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${name} ENABLE ROW LEVEL SECURITY, or drop the table when you no longer need it`
+    `old change log ${name} is open to clients (${open.join(', ')}): run REVOKE ALL ON public.${name} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${name} ENABLE ROW LEVEL SECURITY`
   ];
 }
 
@@ -1249,7 +1249,7 @@ export async function verifyInstallSet(
   const actual = host ? ownSnapshot(expected, captured) : captured;
   for (const name of keptChangeLogs(actual))
     options.log?.(
-      `note: public.${name} keeps the change log an earlier upgrade replaced, clients cannot read it; drop it when you no longer need it`
+      `note: public.${name} keeps the change log an earlier upgrade replaced, clients cannot read it; keep it, a later platform upgrade takes values from it`
     );
   const seeds = host ? [] : await captureSeedRows(connection, Object.keys(expected.registrations));
   return [

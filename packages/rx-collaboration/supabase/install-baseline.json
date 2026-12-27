@@ -169,6 +169,10 @@
       "executableBy": ["anon", "authenticated"],
       "securityDefiner": false
     },
+    "rx_excluded_rows()": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
     "rx_execute_batch_update(p_table text, p_schema text, p_data jsonb, p_return_rows boolean)": {
       "executableBy": ["authenticated"],
       "securityDefiner": false
@@ -189,8 +193,16 @@
       "executableBy": ["authenticated"],
       "securityDefiner": false
     },
+    "rx_index_columns(p_index oid, OUT names text[], OUT definition text)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
     "rx_insert_branch_changes(p_changes jsonb, p_sources jsonb)": {
       "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_is_follow_up_change(p_id integer)": {
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_jsonb_matches_filter(p_document jsonb, p_filter jsonb)": {
@@ -202,6 +214,10 @@
       "securityDefiner": false
     },
     "rx_jsonb_pick(p_value jsonb, p_keys text[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_kept_change_logs(OUT log regclass, OUT last_id integer)": {
       "executableBy": [],
       "securityDefiner": false
     },
