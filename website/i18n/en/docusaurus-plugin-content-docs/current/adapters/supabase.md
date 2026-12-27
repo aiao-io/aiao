@@ -1301,7 +1301,8 @@ In one transaction (`psql --single-transaction`), run in this order: the increme
 
 - Do not re-run the whole 01 for this: its schema-wide grant loosens the permissions of the business tables.
 - If any step fails, the whole batch rolls back and the database stays in its state from before the upgrade.
-- 02 and 04 reset `rx_caller_buckets()` and `rx_caller_can_edit` to the platform default. If you have overridden them, reload your overrides in the same transaction, before the production permission script.
+- If the database still has the `rxdb_*` names (0.0.29 or earlier), run `production/rx-rename-upgrade.sql` first, in the same transaction. See [Upgrade a pre-rename server (0.0.30)](#upgrade-a-pre-rename-server-0030).
+- 02 resets `rx_caller_buckets()`, and 04 resets `rx_caller_grants()` and `rx_caller_can_edit()`, to the platform default. If you have overridden them, reload your overrides in the same transaction, before the production permission script.
 - Old clients subscribe to `postgres_changes` of the log table and receive no realtime notifications after the SQL upgrade. Pull and push are not affected until you turn an entity into a bucketed entity. After that, old clients pull bucketed logs without row content, so upgrade every client first.
 - An app that syncs with the anon key must add a sign-in (or anonymous sign-in) before the upgrade.
 - Bucketed entities also need the generated column, the caller buckets and the matching RLS.
