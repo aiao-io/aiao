@@ -12,16 +12,16 @@
  * 也会被认成它的上级，这时同样以日志为准。
  *
  * 下级在这段路径上没有任何日志的不用管：本机触发器把级联改动也记进日志，它要是被带动过就一定有日志。
+ *
+ * 一趟可能带着几千行，在主线程上算，所以不拿每个下级去比每个上级：下级按外键列的值排好，照上级的值直接取。
  */
 import {
-  getAiaoRxChangeKey,
   OnDeleteAction,
   OnUpdateAction,
   type AiaoRxChange,
   type EntityMetadata,
   type SwitchVersionActions
 } from '@aiao/rx';
-import { isEqual } from '@aiao/utils';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -84,61 +84,114 @@ const referencesOf = (metadata: EntityMetadata): Reference[] => {
   }));
 };
 
-/** 起点上下级是不是挂在这一行下面：知道值的几列都对得上；一列都不知道、或引用是空的不算 */
-const isUnder = (child: Row, parent: Row, { fields, parentFields }: Reference): boolean => {
-  const known = fields
-    .map((field, index) => [child[field], parent[parentFields[index]]] as const)
-    .filter(([own, upper]) => own !== undefined && upper !== undefined);
-  return known.length > 0 && known.every(([own, upper]) => own !== null && isEqual(own, upper));
+/** 外键列被净变化去掉的一行 */
+interface Child {
+  /** 见 `getAiaoRxChangeKey` */
+  readonly key: string;
+  readonly change: AiaoRxChange;
+  /** 起点上的值 */
+  readonly values: Row;
+  /** 被去掉的列，终点上的值与起点相同 */
+  readonly dropped: Row;
+}
+
+/** 一条外键，和照上级在起点上的值找挂在它下面的行 */
+interface ReferencingRows {
+  readonly reference: Reference;
+  readonly takeUnder: (parent: Row) => readonly Child[];
+}
+
+/** 这一趟动到的上级；`renamed` 是写了哪几列，删掉的不给 */
+interface MovedParent {
+  readonly key: string;
+  readonly renamed?: readonly string[];
+}
+
+const tableOf = ({ namespace, entity }: AiaoRxChange): string => `${namespace}:${entity}`;
+
+/** 几列的值合成一个键；类型也算，`1` 与 `'1'` 不是一个号 */
+const tupleOf = (row: Row, fields: readonly string[]): string =>
+  JSON.stringify(fields.map(field => [typeof row[field], String(row[field])]));
+
+/**
+ * 把一条外键上的下级按外键列的值排好，照上级取：两边都知道的几列对得上就算；一列都不知道、或引用是空的不算
+ *
+ * @remarks
+ * 取走的不再给，所以同一批下级不会被每个上级各看一遍。
+ */
+const takerOf = ({ fields, parentFields }: Reference, children: readonly Child[]): ReferencingRows['takeUnder'] => {
+  const knownOf = ({ values }: Child): number[] => [...fields.keys()].filter(at => values[fields[at]] !== undefined);
+  const groups = [...Map.groupBy(children, child => knownOf(child).join()).values()].map(sameKnown => ({
+    known: knownOf(sameKnown[0]),
+    sameKnown,
+    /** 拿哪几列比 → 这几列的值 → 下级 */
+    sorted: new Map<string, Map<string, Child[]>>()
+  }));
+  return parent =>
+    groups.flatMap(({ known, sameKnown, sorted }) => {
+      const shared = known.filter(at => parent[parentFields[at]] !== undefined);
+      if (shared.length === 0 || shared.some(at => parent[parentFields[at]] === null)) return [];
+      const own = shared.map(at => fields[at]);
+      const byTuple = sorted.get(own.join()) ?? Map.groupBy(sameKnown, ({ values }) => tupleOf(values, own));
+      sorted.set(own.join(), byTuple);
+      const tuple = tupleOf(
+        parent,
+        shared.map(at => parentFields[at])
+      );
+      const under = byTuple.get(tuple) ?? [];
+      byTuple.delete(tuple);
+      return under;
+    });
 };
 
-/** 这一批里有没有哪个上级，让起点上挂在它下面的这一行受牵连 */
-const isDisturbed = (
-  child: Row,
-  reference: Reference,
+/** 有列被净变化去掉的行 */
+const childrenOf = (
+  { inserts, updates }: SwitchVersionActions,
   net: SwitchVersionActions,
   rows: ReadonlyMap<string, TouchedRow>
-): boolean => {
-  const isParent = (key: string): boolean => {
-    const { change, values } = rows.get(key)!;
-    if (`${change.namespace}:${change.entity}` !== reference.parent) return false;
-    return isUnder(child, { id: change.entityId, ...values }, reference);
-  };
-  const renamed = [...net.updates].filter(([, { patch }]) =>
-    reference.parentFields.some(field => Object.hasOwn(patch!, field))
-  );
-  return (
-    (reference.onRemove && [...net.deletes.keys()].some(isParent)) ||
-    (reference.onRename && renamed.some(([key]) => isParent(key)))
-  );
-};
-
-/** 这一行被净变化去掉、又要留下的外键列 */
-const keptFieldsOf = (
-  { change, values }: TouchedRow,
-  touched: Row,
-  net: SwitchVersionActions,
-  rows: ReadonlyMap<string, TouchedRow>,
-  findMetadata: FindSwitchMetadata
-): string[] => {
-  const written = net.updates.get(getAiaoRxChangeKey(change))?.patch ?? {};
-  const isDropped = (field: string): boolean => Object.hasOwn(touched, field) && !Object.hasOwn(written, field);
-  if (!Object.keys(touched).some(isDropped)) return [];
-  const metadata = findMetadata(change.entity, change.namespace);
-  if (!metadata) return [];
-  return referencesOf(metadata)
-    .filter(reference => reference.fields.some(isDropped) && isDisturbed(values, reference, net, rows))
-    .flatMap(({ fields }) => fields.filter(isDropped));
-};
-
-/** 把这几列照终点的值（与起点相同）放回修改里 */
-const keepFields = (net: SwitchVersionActions, key: string, touched: Row, fields: readonly string[]): void => {
-  const kept = Object.fromEntries(fields.map(field => [field, touched[field]]));
-  const update = net.updates.get(key);
-  net.updates.set(key, {
-    patch: { ...update?.patch, ...kept },
-    inversePatch: { ...update?.inversePatch, ...kept }
+): Child[] =>
+  [...rows].flatMap(([key, { change, present, values }]) => {
+    const touched = (inserts.get(key) ?? updates.get(key))?.patch;
+    // 整行删掉或整行写入的没有丢掉的列
+    if (!touched || !present || net.deletes.has(key) || net.inserts.has(key)) return [];
+    const written = net.updates.get(key)?.patch ?? {};
+    const dropped = Object.entries(touched).filter(([field]) => !Object.hasOwn(written, field));
+    return dropped.length === 0 ? [] : [{ key, change, values, dropped: Object.fromEntries(dropped) }];
   });
+
+/** 上级的表 → 引用它的外键 */
+const referencingRowsOf = (
+  children: readonly Child[],
+  findMetadata: FindSwitchMetadata
+): ReadonlyMap<string, readonly ReferencingRows[]> => {
+  const found = [...Map.groupBy(children, ({ change }) => tableOf(change)).values()].flatMap(sameTable => {
+    const { entity, namespace } = sameTable[0].change;
+    const metadata = findMetadata(entity, namespace);
+    if (!metadata) return [];
+    return referencesOf(metadata).map(reference => {
+      const affected = sameTable.filter(({ dropped }) => reference.fields.some(field => Object.hasOwn(dropped, field)));
+      return { reference, takeUnder: takerOf(reference, affected) };
+    });
+  });
+  return Map.groupBy(found, ({ reference }) => reference.parent);
+};
+
+/** 上级这样动，会不会牵动照这条外键挂着的下级 */
+const isDisturbing = ({ renamed }: MovedParent, { onRemove, onRename, parentFields }: Reference): boolean =>
+  renamed ? onRename && parentFields.some(field => renamed.includes(field)) : onRemove;
+
+/** 把一条外键上被去掉的列放回修改里；交回放回了哪几列 */
+const keepFields = (net: SwitchVersionActions, { key, dropped }: Child, { fields }: Reference): string[] => {
+  const update = net.updates.get(key);
+  const kept = fields.filter(
+    field => Object.hasOwn(dropped, field) && !(update && Object.hasOwn(update.patch!, field))
+  );
+  const values = Object.fromEntries(kept.map(field => [field, dropped[field]]));
+  net.updates.set(key, {
+    patch: { ...update?.patch, ...values },
+    inversePatch: { ...update?.inversePatch, ...values }
+  });
+  return kept;
 };
 
 /**
@@ -150,7 +203,7 @@ const keepFields = (net: SwitchVersionActions, key: string, touched: Row, fields
  * @param findMetadata - 取实体元数据
  *
  * @remarks
- * 放回去的下级自己也可能是别人的上级（它的号随这几列一起被带动），所以做到没有新增为止。
+ * 放回去的下级自己也可能是别人的上级（它的号随这几列一起被带动），所以接在后面也当成上级看一遍，看完为止。
  *
  * @internal
  */
@@ -160,17 +213,22 @@ export const keep_disturbed_references = (
   rows: ReadonlyMap<string, TouchedRow>,
   findMetadata: FindSwitchMetadata
 ): void => {
-  let isGrowing = true;
-  while (isGrowing) {
-    isGrowing = false;
-    for (const [key, row] of rows) {
-      const touched = (actions.inserts.get(key) ?? actions.updates.get(key))?.patch as Row | undefined;
-      // 整行删掉或整行写入的没有丢掉的列
-      if (!touched || !row.present || net.deletes.has(key) || net.inserts.has(key)) continue;
-      const fields = keptFieldsOf(row, touched, net, rows, findMetadata);
-      if (fields.length === 0) continue;
-      keepFields(net, key, touched, fields);
-      isGrowing = true;
+  const referencing = referencingRowsOf(childrenOf(actions, net, rows), findMetadata);
+  const moved: MovedParent[] = [
+    ...[...net.deletes.keys()].map(key => ({ key })),
+    ...[...net.updates].map(([key, { patch }]) => ({ key, renamed: Object.keys(patch!) }))
+  ];
+  // 数组一边遍历一边追加
+  for (const parent of moved) {
+    const { change, values } = rows.get(parent.key)!;
+    const under = (referencing.get(tableOf(change)) ?? [])
+      .filter(({ reference }) => isDisturbing(parent, reference))
+      .flatMap(({ reference, takeUnder }) =>
+        takeUnder({ id: change.entityId, ...values }).map(child => ({ child, reference }))
+      );
+    for (const { child, reference } of under) {
+      const renamed = keepFields(net, child, reference);
+      if (renamed.length > 0) moved.push({ key: child.key, renamed });
     }
   }
 };
