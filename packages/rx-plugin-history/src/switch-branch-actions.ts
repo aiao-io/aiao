@@ -218,7 +218,13 @@ export const compute_branch_transition_actions = async (
   return actions;
 };
 
-/** 还没有任何变更的增删改 */
+/**
+ * 还没有任何变更的增删改。
+ *
+ * @remarks
+ * `includesCascades` 恒为真：变更日志里的行都是本机触发器记下的，级联改动一起记了；拉取落库时关着触发器，一行不记。
+ * `remoteId` 非空是推送回执、自推回填或被远端改动盖过时写上的，不代表这一行是拉来的。
+ */
 const createSwitchActions = (): SwitchVersionActions => ({
   deletes: new Map(),
   updates: new Map(),
@@ -261,8 +267,6 @@ export const get_switch_version_actions = (
   isPatch: boolean,
   actions: SwitchVersionActions = createSwitchActions()
 ): SwitchVersionActions => {
-  // 本机的触发器连级联改动一起记；有远端编号的可能是拉来的，服务端的级联不进日志
-  actions.includesCascades &&= changes.every(({ remoteId }) => remoteId === null || remoteId === undefined);
   if (isPatch) {
     const need_changes = [...changes].sort((a, b) => a.id - b.id);
     for (const change of need_changes) {

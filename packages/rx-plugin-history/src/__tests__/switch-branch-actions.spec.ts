@@ -502,14 +502,13 @@ describe('get_switch_version_actions（逆向分支）', () => {
     expect(actions.inserts.get(USER_KEY)?.patch).not.toBe(remove.inversePatch);
   });
 
-  it('全是本机还没推送的变更才算记齐了级联；叠加的几批里有一批没记齐，整个就没记齐', () => {
+  it('变更日志里的行都算记齐了级联：有远端编号的是本机记下后推送过的', () => {
     const local = change({ id: 8, type: 'UPDATE', patch: { name: 'Jane' }, inversePatch: { name: 'John' } });
-    const synced = change({ id: 9, type: 'UPDATE', remoteId: 3, patch: { age: 25 }, inversePatch: { age: 20 } });
+    const pushed = change({ id: 9, type: 'UPDATE', remoteId: 3, patch: { age: 25 }, inversePatch: { age: 20 } });
 
-    expect(get_switch_version_actions([local], true).includesCascades).toBe(true);
-    const mixed = get_switch_version_actions([local, synced], true);
-    expect(mixed.includesCascades).toBe(false);
-    expect(get_switch_version_actions([local], false, mixed).includesCascades).toBe(false);
+    const mixed = get_switch_version_actions([local, pushed], true);
+    expect(mixed.includesCascades).toBe(true);
+    expect(get_switch_version_actions([pushed], false, mixed).includesCascades).toBe(true);
   });
 
   it('合并逆向 UPDATE 时不得原地改写源 change', () => {
