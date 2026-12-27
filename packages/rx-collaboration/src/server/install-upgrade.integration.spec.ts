@@ -163,13 +163,24 @@ async function pull(pool: pg.Pool, partition: Partition, held: Held = { rows: {}
   }
   return { rows: Object.fromEntries(rows), since: Number(outcome.rows.at(-1)?.['id'] ?? held.since) };
 }
-/** 业务表里这个分区的行：行标识 → 整行。 */
+/** 数据库的时间写法（UTC 会话下的 `to_jsonb`）换成日志里的写法（毫秒、带 Z）；别的值原样。 */
+const logTime = (value: unknown) =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+\+00:00$/.test(value) ? new Date(value).toISOString() : value;
+/** 几行里的时间列都换成日志里的写法。 */
+const inLogTimes = (rows: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(rows).map(([id, row]) => [
+      id,
+      Object.fromEntries(Object.entries(row as Record<string, unknown>).map(([name, value]) => [name, logTime(value)]))
+    ])
+  );
+/** 业务表里这个分区的行：行标识 → 整行。时间列按日志的写法给，才能跟拉到的逐字比。 */
 async function storedIn(pool: pg.Pool, { table, bucket }: Partition): Promise<Record<string, unknown>> {
   const { rows } = await pool.query<{ id: string; row: unknown }>(
     `SELECT id::text, to_jsonb(t) AS row FROM public.${table} t WHERE rx_bucket = $1`,
     [bucket]
   );
-  return Object.fromEntries(rows.map(({ id, row }) => [id, row]));
+  return inLogTimes(Object.fromEntries(rows.map(({ id, row }) => [id, row])));
 }
 
 /** 一个账号的购物车分区。 */
@@ -296,7 +307,8 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     for (const [index, partition] of partitions.entries()) {
       const label = `${partition.entity} ${partition.bucket}`;
       const stored = await storedIn(db.pool, partition);
-      expect((await pull(db.pool, partition, held[index])).rows, label).toEqual(stored);
+      // 升级之前就拉到手里、这回没有变的行，时间还是旧版服务端的写法，比时刻；之后拉到的要逐字一样
+      expect(inLogTimes((await pull(db.pool, partition, held[index])).rows), label).toEqual(stored);
       expect((await pull(db.pool, partition)).rows, label).toEqual(stored);
     }
   }
