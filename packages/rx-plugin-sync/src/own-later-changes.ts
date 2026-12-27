@@ -300,8 +300,8 @@ const compact = (changes: readonly RemoteChange[]): ConflictActionEntry[] =>
 /** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后总不一样 */
 const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
 
-/** 远端日志里的值与本地读出来的是不是同一个：日志里日期是字符串，bigint 可能是字符串 */
-const isSameValue = (local: unknown, remote: unknown): boolean => {
+/** 远端给的值与本地读出来的是不是同一个：远端的日期是字符串，bigint 可能是字符串 */
+export const isSameValue = (local: unknown, remote: unknown): boolean => {
   if (local instanceof Date) return local.getTime() === new Date(remote as string).getTime();
   if (typeof local === 'bigint') return String(local) === String(remote);
   return isEqual(local ?? null, remote ?? null);

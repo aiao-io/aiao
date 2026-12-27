@@ -4,9 +4,9 @@
  * 补发按同一条水位线结清出站队列，途中水位线还没动。撤销与重做不产生新的变更：放行一条补发已经越过的，本机与远端就对不上了，
  * 这个差异也不算待推。所以补发和推送一样要认领「正在推」，结束之后历史侧要重查一次。
  */
-import type { ConflictResolver } from '@aiao/rx';
+import type { ConflictResolver, QueryCacheEntity } from '@aiao/rx';
 import { countQueryCacheOutbox, flushQueryCacheOutbox } from '@aiao/rx-plugin-sync';
-import { combineLatest, firstValueFrom } from 'rxjs';
+import { combineLatest, firstValueFrom, map } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seedIdAt, seedRowAt } from '../seed.ts';
 import {
@@ -350,6 +350,28 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
     expect(await remoteTag()).toBe('theirs');
   });
 
+  it('回执里没有那一列：不知道写成时是什么值，照冲突规则处理，不盖掉别人的', async () => {
+    const update = ctx.remote.update.bind(ctx.remote);
+    vi.spyOn(ctx.remote, 'update').mockImplementation(((name: string, id: string, patch: Partial<QueryCacheEntity>) =>
+      update<QueryCacheEntity>(name, id, patch).pipe(
+        map(({ id: rowId, updatedAt }) => ({ id: rowId, updatedAt }))
+      )) as typeof ctx.remote.update);
+    await ctx.patchRemote({ tag: null });
+    const start = { ...ORIGINAL, tag: null };
+    await firstValueFrom(ctx.local.upsertMany(META.name, [start]));
+    await tab.updateOffline(start, { title: 'offline-1' });
+    await duringRequest(
+      () => true,
+      async () => {
+        await tab.updateOffline({ ...start, title: 'offline-1' }, { tag: 'mine-older' });
+        await ctx.patchRemote({ tag: 'theirs-newer' });
+      }
+    );
+
+    expect(await flush()).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });
+    expect(await remoteTag()).toBe('theirs-newer');
+  });
+
   /** 改标题、删掉，撤销删除、补发完，再重做删除；`beforeWrite` 同上 */
   const redoDelete = async (beforeWrite: () => Promise<unknown> = async () => undefined) => {
     await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: 'offline-1' });
@@ -364,6 +386,37 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
 
   it('补发完再重做删除：远端也删掉', async () => {
     expect(await redoDelete()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await ctx.remoteRows()).toEqual([]);
+  });
+
+  it('补发完再重做两步，先改另一列再删掉：远端也删掉', async () => {
+    await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: 'offline-1' });
+    await ctx.repository.update(ctx.toEntity({ ...ORIGINAL, title: 'offline-1' }), { tag: 'mine' });
+    await ctx.repository.remove(ctx.toEntity({ ...ORIGINAL, title: 'offline-1', tag: 'mine' }));
+    const history = ctx.rx.versionManager.history();
+    await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(3));
+    await history.undo();
+    await history.undo();
+    expect(await flush()).toMatchObject({ replayed: 1, failures: [] });
+    await history.redo();
+    await history.redo();
+
+    expect(await flush()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await ctx.remoteRows()).toEqual([]);
+  });
+
+  it('这一行还没写出去时又改了另一列、再删掉：下一轮删得掉', async () => {
+    await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: 'offline-1' });
+    const first = await duringRequest(
+      () => true,
+      async () => {
+        await ctx.repository.update(ctx.toEntity({ ...ORIGINAL, title: 'offline-1' }), { tag: 'mine' });
+        await ctx.repository.remove(ctx.toEntity({ ...ORIGINAL, title: 'offline-1', tag: 'mine' }));
+      }
+    );
+    expect(first).toMatchObject({ replayed: 1, failures: [] });
+
+    expect(await flush()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
     expect(await ctx.remoteRows()).toEqual([]);
   });
 
