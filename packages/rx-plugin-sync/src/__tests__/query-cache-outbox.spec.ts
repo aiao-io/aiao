@@ -157,7 +157,10 @@ const setup = (options: SetupOptions = {}) => {
       const boundOf = (operator: string) =>
         rules.find(rule => rule.field === 'id' && rule.operator === operator)?.value as number | undefined;
       const [after, atMost] = [boundOf('>') ?? -Infinity, boundOf('<=') ?? Infinity];
-      return changeRows.filter(row => row.id > after && row.id <= atMost);
+      const matched = changeRows.filter(row => row.id > after && row.id <= atMost);
+      // 查最新变更号那一次按 id 倒序取一条
+      const { orderBy, limit } = query as { orderBy?: Array<{ sort: string }>; limit?: number };
+      return orderBy?.[0]?.sort === 'desc' ? matched.toReversed().slice(0, limit) : matched;
     }),
     update: vi.fn(async (entity: AiaoRxChange, patch: Partial<AiaoRxChange>) => Object.assign(entity, patch))
   };
@@ -969,17 +972,22 @@ describe('flushQueryCacheOutbox', () => {
     });
 
     // 撤销掉的变更不在这一轮里，查不到它，编号上却是空着的一格。白白越过它，重做就再也推不上去
-    it('整批抵消时重做复活了一条更早的：水位线不动', async () => {
+    it('整批抵消时重做复活了一条更早的：接着补发它，发完才推进水位线', async () => {
       const revived = change({ type: 'UPDATE', entityId: 'r0', patch: { title: '重做回来的' } });
       const offset = [
         change({ type: 'INSERT', entityId: 'r1', patch: { id: 'r1' } }),
         change({ type: 'DELETE', entityId: 'r1' })
       ];
-      const ctx = setup({ changes: [revived, ...offset] });
+      const ctx = setup({
+        changes: [revived, ...offset],
+        remoteMetadata: [{ id: 'r0', updatedAt: '2026-03-01T09:00:00Z' }]
+      });
+      // 选取与认领之后的复查都读不到它
       ctx.changeRepo.find.mockResolvedValueOnce([...offset]).mockResolvedValueOnce([...offset]);
 
-      expect(await flush(ctx)).toMatchObject({ compacted: 2, watermark: null });
-      expect(ctx.syncRepo.update).not.toHaveBeenCalled();
+      expect(await flush(ctx)).toMatchObject({ originalCount: 3, compacted: 2, replayed: 1, watermark: 3 });
+      expect(ctx.remoteAdapter.update).toHaveBeenCalledOnce();
+      expect(ctx.syncRepo.update).toHaveBeenCalledOnce();
     });
 
     it('失败轮次的水位线停在结清的那条上，不越过后面撤销掉的变更', async () => {
@@ -1380,7 +1388,10 @@ describe('flushQueryCacheOutbox', () => {
       expect(ctx.localAdapter.upsertMany).toHaveBeenCalledWith(TENANT_IDENTIFIER, [tenantRow]);
       expect(ctx.localAdapter.deleteByIds).toHaveBeenCalledWith(TENANT_IDENTIFIER, ['r2']);
       // 本地系统表的条件仍按独立的 namespace / entity 两列查：取待推行与修复前的复核都是
-      const changeRules = ctx.changeQueries.map(query => rulesOf(query).filter(rule => rule.field !== 'id'));
+      // 查最新变更号的那一次不带条件
+      const changeRules = ctx.changeQueries
+        .filter(query => rulesOf(query).length > 0)
+        .map(query => rulesOf(query).filter(rule => rule.field !== 'id'));
       // 选取、认领之后的复查、推进水位线之前查重做复活的、修缓存之前再看有没有更新的写入
       expect(changeRules).toHaveLength(4);
       for (const rules of changeRules) {

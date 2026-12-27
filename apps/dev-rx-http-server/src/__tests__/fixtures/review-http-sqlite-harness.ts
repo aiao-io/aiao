@@ -257,6 +257,15 @@ export const createReviewHttpSqlite = async () => {
       expect(response.status).toBe(200);
       return (await response.json()) as RecipeRow;
     };
+    /** 别的客户端在远端删掉几行 */
+    const deleteRemote = async (ids: readonly string[]) => {
+      const response = await fetch(`${origin}/v1/recipes/delete`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      expect(response.status).toBe(200);
+    };
     const pendingChanges = () =>
       local.getRepository(AiaoRxChange).find({
         where: {
@@ -324,6 +333,7 @@ export const createReviewHttpSqlite = async () => {
       readSqliteTitle,
       remoteRows,
       patchRemote,
+      deleteRemote,
       pendingChanges,
       cacheCommits,
       proxy,
