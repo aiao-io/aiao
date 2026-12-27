@@ -4,6 +4,7 @@
  * 补发按同一条水位线结清出站队列，途中水位线还没动。撤销与重做不产生新的变更：放行一条补发已经越过的，本机与远端就对不上了，
  * 这个差异也不算待推。所以补发和推送一样要认领「正在推」，结束之后历史侧要重查一次。
  */
+import type { ConflictResolver } from '@aiao/rx';
 import { countQueryCacheOutbox, flushQueryCacheOutbox } from '@aiao/rx-plugin-sync';
 import { combineLatest, firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -282,7 +283,7 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
   it('接着补发之前别的客户端改新了发过的行：按冲突规则收敛到它', async () => {
     const history = await twoEditsOneUndone(true);
     const result = await duringSecondPatch(async () => {
-      await ctx.patchRemote('remote-newer');
+      await ctx.patchRemote({ title: 'remote-newer' });
       await history.redo();
     });
 
@@ -321,9 +322,75 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
   });
 
   it('补发完、重做之前别的客户端改过这一行：按冲突规则收敛到它', async () => {
-    const result = await redoAfterReplay(() => ctx.patchRemote('remote-newer'));
+    const result = await redoAfterReplay(() => ctx.patchRemote({ title: 'remote-newer' }));
     expect(result).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });
     expect(await titles(TARGET_ID)).toEqual(['remote-newer', 'remote-newer']);
+  });
+
+  /** 改标题、改标签，撤销改标签、补发完，再重做；`beforeWrite` 发生在这一轮探测完远端、还没写出去的时候 */
+  const redoOtherColumn = async (beforeWrite: () => Promise<unknown> = async () => undefined) => {
+    await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
+    await tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { tag: 'mine' });
+    const history = await undoInTab(TARGET_ID, 2);
+    expect(await duringRequest(() => true, beforeWrite)).toMatchObject({ replayed: 1, failures: [] });
+    await history.redo();
+    return flush();
+  };
+  const remoteTag = async () => (await ctx.remoteRows())[0].tag;
+
+  it('补发完再重做的是另一列：同样以重做回来的值为准', async () => {
+    expect(await redoOtherColumn()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await remoteTag()).toBe('mine');
+    expect(await titles(TARGET_ID)).toEqual(['offline-1', 'offline-1']);
+  });
+
+  it('那一列在写出去之前被别的客户端改过：重做不盖掉它，照冲突规则处理', async () => {
+    const result = await redoOtherColumn(() => ctx.patchRemote({ tag: 'theirs' }));
+    expect(result).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });
+    expect(await remoteTag()).toBe('theirs');
+  });
+
+  /** 改标题、删掉，撤销删除、补发完，再重做删除；`beforeWrite` 同上 */
+  const redoDelete = async (beforeWrite: () => Promise<unknown> = async () => undefined) => {
+    await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: 'offline-1' });
+    await ctx.repository.remove(ctx.toEntity({ ...ORIGINAL, title: 'offline-1' }));
+    const history = ctx.rx.versionManager.history();
+    await vi.waitFor(async () => expect(await firstValueFrom(history.undoCount$)).toBe(2));
+    await history.undo();
+    expect(await duringRequest(() => true, beforeWrite)).toMatchObject({ replayed: 1, failures: [] });
+    await history.redo();
+    return flush();
+  };
+
+  it('补发完再重做删除：远端也删掉', async () => {
+    expect(await redoDelete()).toMatchObject({ replayed: 1, conflicts: [], failures: [] });
+    expect(await ctx.remoteRows()).toEqual([]);
+  });
+
+  it('要删的行在写出去之前被别的客户端改过：重做删除不删掉它，照冲突规则处理', async () => {
+    const result = await redoDelete(() => ctx.patchRemote({ tag: 'theirs' }));
+    expect(result).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });
+    expect(await remoteTag()).toBe('theirs');
+  });
+
+  it('远端还是本机写的那一版时，自定义的冲突解决器照样说了算', async () => {
+    const asked: Date[] = [];
+    const conflictResolver: ConflictResolver = {
+      resolve: async ({ remote }) => {
+        asked.push(remote.createdAt);
+        return { type: 'KEEP_REMOTE' };
+      },
+      resolveAll: async () => []
+    };
+    await tab.updateOffline(ORIGINAL, { title: 'offline-1' });
+    expect(await flush()).toMatchObject({ replayed: 1, failures: [] });
+    await tab.updateOffline({ ...ORIGINAL, title: 'offline-1' }, { title: 'offline-2' });
+
+    const result = await flushQueryCacheOutbox(ctx.rx, META.namespace, META.name, { conflictResolver });
+
+    expect(asked).toHaveLength(1);
+    expect(result).toMatchObject({ replayed: 0, conflicts: [TARGET_ID], failures: [] });
+    expect(await titles(TARGET_ID)).toEqual(['offline-1', 'offline-1']);
   });
 
   it('这一行的请求还没发出时又改了一次：下一轮发出去，不拿自己刚写的时间判它输', async () => {
@@ -347,7 +414,7 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
     // 这一轮读到的最大编号在重做的那条后面
     await ctx.repository.update(ctx.toEntity(OTHER), { title: 'offline-B' });
     const history = await undoInTab(TARGET_ID, 2);
-    await ctx.patchRemote('remote-newer');
+    await ctx.patchRemote({ title: 'remote-newer' });
 
     const gate = ctx.proxy.holdNextByIds();
     const flushing = flush();

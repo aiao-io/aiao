@@ -248,11 +248,12 @@ export const createReviewHttpSqlite = async () => {
       expect(response.status).toBe(200);
       return (await response.json()) as RecipeRow[];
     };
-    const patchRemote = async (title: string) => {
+    /** 别的客户端在远端改目标行 */
+    const patchRemote = async (patch: Partial<RecipeRow>) => {
       const response = await fetch(`${origin}/v1/recipes/${TARGET_ID}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title })
+        body: JSON.stringify(patch)
       });
       expect(response.status).toBe(200);
       return (await response.json()) as RecipeRow;

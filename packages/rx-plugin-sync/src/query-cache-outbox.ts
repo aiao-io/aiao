@@ -39,6 +39,7 @@ import {
   buildOfflineWriteRepositoryRules,
   compactChanges,
   type ConflictResolver,
+  type EntityMetadata,
   type EntityType,
   findCurrentSyncRecord,
   getAiaoRxChangeKey,
@@ -52,6 +53,7 @@ import {
   isNetworkError,
   isRepositorySyncEnabled,
   LWWConflictResolver,
+  parseEntityRecordValues,
   type QueryCacheEntity,
   type QueryCacheRemoteAdapter,
   settleCommitted,
@@ -61,6 +63,7 @@ import {
   WorktreeTableSet
 } from '@aiao/rx';
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
+import { isEqual } from '@aiao/utils';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { maxChangeIdOf } from './push-repository.js';
 import { queryCacheEntityIdentifier } from './query-cache-entity-identifier.js';
@@ -236,13 +239,25 @@ interface OutboxReceipts {
   /** 已经发到远端、水位线还没越过的变更号：不重判、不重发。整批跑完就清空 */
   readonly sent: Set<number>;
   /**
-   * 本机写过的远端行：冲突判定的键 → 写完时远端的 `updatedAt`（毫秒）
+   * 补发写过的远端行：冲突判定的键 → 最后写成的那一版
    *
    * @remarks
    * 整批跑完也留着：重做沿用原来的时间，补发途中的新写也可能早于这一行写到远端的时刻，下一轮都会被自己刚写的时间判输。
-   * 每行一个数，随实例回收。
+   * 每行一份，随实例回收。
    */
-  readonly written: Map<string, number>;
+  readonly written: Map<string, WrittenVersion>;
+}
+
+/** 补发把一行写成了什么样，见 {@link writtenAtOf} */
+interface WrittenVersion {
+  /** 写完时远端的 `updatedAt`（毫秒） */
+  readonly updatedAt: number;
+  /** 写它的那条本地改动是什么时候做的 */
+  readonly authoredAt: Date;
+  /** 这一次写了哪些列 */
+  readonly columns: ReadonlySet<string>;
+  /** 写完时远端回的整行，已按实体元数据解码 */
+  readonly row: Readonly<Record<string, unknown>>;
 }
 
 /** 按 `AiaoRx` 实例 + 分支 + 仓库分组 */
@@ -268,9 +283,9 @@ const receiptsByRx = new WeakMap<AiaoRx, Map<string, OutboxReceipts>>();
  * `pull-conflict-utils` 与待推计数读到一个不存在的引用。
  *
  * **别的标签页途中重做**：重做沿用原来的编号，这一轮没读到它、水位线却可能越过它。所以推进水位线的事务里发现这样的改动
- * 就不推进，在同一轮里接着认领、判定、补发，发完再推进。远端行还是本机写的那一版时直接以本地为准，别人改过或删掉了照原来的
- * 冲突规则。没跑完的那一轮发过什么、把哪一行写成了哪一版，都记在本实例里：下一次补发不重发，也不拿自己写的时间判本地输；
- * 换一个实例（刷新页面、别的标签页）读不到这份记录。
+ * 就不推进，在同一轮里接着认领、判定、补发，发完再推进。远端行还是本机补发写的那一版时，交给解决器的远端时间取写它的那条
+ * 本地改动自己的时间，不取补发的时刻；别人改过或删掉了照原来的冲突规则。没跑完的那一轮发过什么、把哪一行写成了哪一版，
+ * 都记在本实例里，下一次补发接着用；换一个实例（刷新页面、别的标签页）读不到这份记录。
  *
  * **重放完有两笔本地写：先推水位线，再修判负行的本地缓存**。做不成时看水位线停在哪里：
  *
@@ -314,6 +329,7 @@ export function flushQueryCacheOutbox(
 interface OutboxTarget {
   readonly namespace: string;
   readonly entity: string;
+  readonly entityMetadata: EntityMetadata;
   readonly branchId: string;
   readonly repoSync: AiaoRxSync;
   readonly repoSyncRepo: IRepository<typeof AiaoRxSync>;
@@ -340,7 +356,7 @@ async function runOutboxFlush(
   entity: string,
   conflictResolver: ConflictResolver
 ): Promise<QueryCacheOutboxResult> {
-  const syncType = resolveQueryCacheSyncType(rx, namespace, entity);
+  const { entityMetadata, syncType } = resolveQueryCacheEntity(rx, namespace, entity);
   // 开头就取：补发途中断开，`versionManager` 会跟着历史插件一起拿走
   const { syncBridge } = rx.versionManager;
 
@@ -365,7 +381,16 @@ async function runOutboxFlush(
 
   const inFlight = syncBridge.pushInFlight.session();
   try {
-    const target = { namespace, entity, branchId: branch.id, repoSync, repoSyncRepo, changeRepo, localAdapter };
+    const target: OutboxTarget = {
+      namespace,
+      entity,
+      entityMetadata,
+      branchId: branch.id,
+      repoSync,
+      repoSyncRepo,
+      changeRepo,
+      localAdapter
+    };
     const pending = await claimOutboxChanges(target, selected, inFlight);
     return pending.length === 0 ?
         emptyResult(namespace, entity)
@@ -404,7 +429,7 @@ async function replayOutbox(
   inFlight: PushInFlightSession,
   conflictResolver: ConflictResolver
 ): Promise<QueryCacheOutboxResult> {
-  const { namespace, entity, branchId, repoSync, repoSyncRepo, changeRepo, localAdapter } = target;
+  const { namespace, entity, entityMetadata, branchId, repoSync, repoSyncRepo, changeRepo, localAdapter } = target;
   // `update()` 会改 `repoSync`，这一轮开始时的水位线与推送时间要先取。这一轮才建的记录上它们是 undefined，写回去要写成 null
   const previous = {
     lastPushedChangeId: repoSync.lastPushedChangeId ?? null,
@@ -415,7 +440,10 @@ async function replayOutbox(
   const receiptsKey = `${branchId}:${namespace}:${entity}`;
   const byRepository = receiptsByRx.get(rx) ?? new Map<string, OutboxReceipts>();
   receiptsByRx.set(rx, byRepository);
-  const receipts = byRepository.get(receiptsKey) ?? { sent: new Set<number>(), written: new Map<string, number>() };
+  const receipts = byRepository.get(receiptsKey) ?? {
+    sent: new Set<number>(),
+    written: new Map<string, WrittenVersion>()
+  };
   byRepository.set(receiptsKey, receipts);
 
   const run: RunState = {
@@ -435,7 +463,7 @@ async function replayOutbox(
   let remote: Promise<QueryCacheRemoteAdapter> | undefined;
   // 一轮只打开一次；整批被本地压缩抵消时一次都不打开
   const openRemote = () => (remote ??= connectRemote(rx, localAdapter));
-  const context = { rx, identifier, openRemote, conflictResolver, run, receipts };
+  const context: ReplayContext = { rx, entityMetadata, identifier, openRemote, conflictResolver, run, receipts };
 
   let batch = claimed;
   for (;;) {
@@ -727,7 +755,7 @@ export async function pendingQueryCacheWriteIds(
 }
 
 /**
- * 确认这个仓库确实走 QueryCache，并返回它的 syncType。
+ * 确认这个仓库确实走 QueryCache，并返回它的元数据与 syncType。
  *
  * @throws {@link AiaoRxError} 实体未注册，或它的 syncType 不是 `'querycache'`
  *
@@ -736,7 +764,11 @@ export async function pendingQueryCacheWriteIds(
  * 推进 `AiaoRxSync` 水位线）都会动到那个仓库**真正的**推送状态 —— 一次 Full 同步仓库的
  * 水位线被 REST 路径推过去，等于把它没推的变更全部标成已推。
  */
-function resolveQueryCacheSyncType(rx: AiaoRx, namespace: string, entity: string): 'querycache' {
+function resolveQueryCacheEntity(
+  rx: AiaoRx,
+  namespace: string,
+  entity: string
+): { entityMetadata: EntityMetadata; syncType: 'querycache' } {
   const EntityType = rx.config.entities.find(candidate => {
     const meta = getEntityMetadata(candidate);
     return meta.namespace === namespace && meta.name === entity;
@@ -745,14 +777,15 @@ function resolveQueryCacheSyncType(rx: AiaoRx, namespace: string, entity: string
     throw new AiaoRxError(`Entity not found for QueryCache outbox flush: ${namespace}/${entity}`);
   }
 
-  const syncType = getSyncType(getEntityMetadata(EntityType), rx.entitySync);
+  const entityMetadata = getEntityMetadata(EntityType);
+  const syncType = getSyncType(entityMetadata, rx.entitySync);
   if (syncType !== 'querycache') {
     throw new AiaoRxError(
       `flushQueryCacheOutbox only handles syncType 'querycache'; ${namespace}/${entity} is '${syncType}'. ` +
         `Repositories with a changelog endpoint push through syncManager.push().`
     );
   }
-  return syncType;
+  return { entityMetadata, syncType };
 }
 
 /**
@@ -907,6 +940,7 @@ async function probeRemoteMetadata(
 
 interface ReplayContext {
   rx: AiaoRx;
+  entityMetadata: EntityMetadata;
   /** 远端资源的实体标识，见 {@link queryCacheEntityIdentifier} */
   identifier: string;
   /** 第一次要发请求时才打开远端，见 {@link connectRemote} */
@@ -1006,27 +1040,24 @@ async function settleEntry(
  * @param context - 冲突解决器与本机写过的远端版本
  *
  * @remarks
- * 远端还是本机写的那一版时没有竞争写，直接以本地为准：拿自己写的时间去比，排在队里的旧改动一定判输。
- * 其余只要远端有这一行就一律过一遍解决器 —— 包括远端更旧的情况。这里不自己先比一次时间戳再决定
- * 要不要问：那会让「谁赢」由两处代码共同决定，自定义解决器只能在本模块已经认定有冲突的
- * 子集上生效。
+ * 只要远端有这一行就一律过一遍解决器 —— 包括远端更旧、以及远端还是本机写的那一版（见 {@link writtenAtOf}）的情况。
+ * 这里不自己先比一次时间戳再决定要不要问：那会让「谁赢」由两处代码共同决定，自定义解决器只能在本模块已经认定
+ * 有冲突的子集上生效。
  */
 async function decide(
   entry: OutboxEntry,
   remoteUpdatedAt: string | undefined,
-  { conflictResolver, receipts }: ReplayContext
+  { conflictResolver, entityMetadata, receipts }: ReplayContext
 ): Promise<Disposition> {
   if (remoteUpdatedAt === undefined) {
     return MISSING_REMOTE[entry.kind];
   }
-  if (receipts.written.get(entry.key) === Date.parse(remoteUpdatedAt)) {
-    return { kind: 'replay', verb: PRESENT_REMOTE_VERB[entry.kind] };
-  }
 
+  const writtenAt = writtenAtOf(entry, remoteUpdatedAt, receipts.written.get(entry.key), entityMetadata);
   const resolution = await conflictResolver.resolve({
     entityKey: entry.key,
     local: entry.lastChange,
-    remote: synthesizeRemoteChange(entry, remoteUpdatedAt)
+    remote: synthesizeRemoteChange(entry, writtenAt)
   });
 
   if (resolution.type === 'KEEP_LOCAL') {
@@ -1039,17 +1070,48 @@ async function decide(
 }
 
 /**
+ * 远端这一版的内容是什么时候定下的，供冲突判定比先后。
+ *
+ * @returns 一般是远端的 `updatedAt`；还是本机补发写的那一版时，取写它的那条本地改动自己的时间
+ *
+ * @remarks
+ * 本机写的那一版，`updatedAt` 是补发的时刻，不是用户改的时刻：拿它去比，重做回来的、补发途中新写的改动都会输给自己。
+ *
+ * 版本对得上还不够。别的客户端可能赶在探测之后、本机写之前改了别的列，它的改动就混在本机写出的那一版里。所以这条改动
+ * 要动的每一列，都得是本机上次写的，或者写完时远端的值正是这条改动从它改起的值；不是的话照远端的时间判，不盖掉别人的。
+ * 两边都先按实体元数据解码：远端回的是 JSON，日期是字符串，直接比永远不等。
+ */
+function writtenAtOf(
+  entry: OutboxEntry,
+  remoteUpdatedAt: string,
+  own: WrittenVersion | undefined,
+  entityMetadata: EntityMetadata
+): Date {
+  const updatedAt = new Date(remoteUpdatedAt);
+  if (own?.updatedAt !== updatedAt.getTime()) return updatedAt;
+  const before = parseEntityRecordValues(entityMetadata, entry.action.inversePatch ?? {});
+  const isSeen = (column: string) =>
+    own.columns.has(column) || isEqual(own.row[column] ?? null, before[column] ?? null);
+  return columnsOf(entry).every(isSeen) ? own.authoredAt : updatedAt;
+}
+
+/** 这条净操作动了哪些列；删除动的是整行。`updatedAt` 每次写都变，不算 */
+function columnsOf({ kind, action }: OutboxEntry): string[] {
+  const columns = Object.keys((kind === 'DELETE' ? action.inversePatch : action.patch) ?? {});
+  return columns.filter(column => column !== 'updatedAt');
+}
+
+/**
  * 用远端元数据合成一条 `IAiaoRxChange`，充当冲突的远端侧。
  *
  * @remarks
  * `Conflict` 两侧都要 `IAiaoRxChange`，而 REST 远端只给得出 `{ id, updatedAt }`。
- * `createdAt` 取远端的 `updatedAt` —— 那是远端这行最后一次被写的时刻，正是 LWW 要比的量。
+ * `createdAt` 取 {@link writtenAtOf}：远端这一版的内容是什么时候定下的，正是 LWW 要比的量。
  * `clientId` 留空：REST 不带写方身份，缺它意味着时间戳打平时 LWW 退回本地优先，
  * 这是解决器已文档化的既有约定（`LWWConflictResolver.resolve`）。
  * `id` 取 0：REST 没有远端变更 id，而本模块不走 `markLocalChangesSuperseded`，没人读它。
  */
-function synthesizeRemoteChange(entry: OutboxEntry, remoteUpdatedAt: string): AiaoRxChange {
-  const timestamp = new Date(remoteUpdatedAt);
+function synthesizeRemoteChange(entry: OutboxEntry, timestamp: Date): AiaoRxChange {
   return {
     id: 0,
     namespace: entry.lastChange.namespace,
@@ -1082,7 +1144,7 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
     rx.reachability.report(null);
     run.replayed += 1;
     for (const id of entry.changeIds) receipts.sent.add(id);
-    recordWritten(receipts, entry.key, row);
+    recordWritten(context, entry, row);
   } catch (error) {
     rx.reachability.report(error);
     run.failures.push({ entityId: entry.entityId, error: error instanceof Error ? error : new Error(String(error)) });
@@ -1090,10 +1152,22 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
 }
 
 /** 记下这次写完远端行是哪一版；删除与不回行的适配器没有版本可记 */
-function recordWritten({ written }: OutboxReceipts, key: string, row: unknown): void {
-  const updatedAt = (row as Partial<QueryCacheEntity> | null | undefined)?.updatedAt;
-  if (updatedAt === undefined) written.delete(key);
-  else written.set(key, new Date(updatedAt).getTime());
+function recordWritten(
+  { entityMetadata, receipts: { written } }: ReplayContext,
+  entry: OutboxEntry,
+  row: unknown
+): void {
+  const remote = row as QueryCacheEntity | null | undefined;
+  if (remote?.updatedAt === undefined) {
+    written.delete(entry.key);
+    return;
+  }
+  written.set(entry.key, {
+    updatedAt: new Date(remote.updatedAt).getTime(),
+    authoredAt: entry.lastChange.createdAt,
+    columns: new Set(columnsOf(entry)),
+    row: parseEntityRecordValues(entityMetadata, { ...remote })
+  });
 }
 
 /**
