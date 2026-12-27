@@ -183,8 +183,8 @@ When you redo while offline QueryCache changes are being replayed, a change that
 If a row has already been replayed and you then redo another change to it, or edit or delete it again while the replay is running, the two changes are compared by their own times. By default the later one wins, so it does not lose to the version this device just wrote to the remote. In the following cases the time on the remote is used and the usual conflict rules apply, so another client's change is not simply overwritten:
 
 - Another client changed the row in the meantime, or you edited it online. If another client deleted it, an edit does not create it again; it is deleted locally as well.
-- The version this device wrote to the remote already contained another client's change to the same field. If the change to send is a delete, another client's change to any field counts.
-- The remote adapter did not return `updatedAt` after the write, or did not return a field that is edited for the first time now.
+- The version this device wrote to the remote already contained another client's change to the same field. If the change to send is a delete, another client's change to any field counts, and so does a field that the remote recalculates on every write.
+- The remote adapter did not return `updatedAt` after the write, or did not return a field that is edited for the first time now. If the change to send is a delete, any missing field counts, so return the whole row after a write if you can.
 
 A custom conflict resolver is still called.
 
