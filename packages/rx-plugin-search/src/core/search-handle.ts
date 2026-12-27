@@ -11,6 +11,7 @@
  *  - `loadMore()`：追加下一页；无更多时 no-op
  *  - `destroy()`：取消所有内部订阅
  *  - 数据源变更通知：绕过防抖直通 pipeline（`triggerSilentRefresh`）
+ *  - 可能漏了变更（别的标签页离开）：按已加载的页数静默重读，结果变了才发
  *
  * @packageDocumentation
  */
@@ -63,6 +64,14 @@ export interface CreateSearchHandleOptions {
    */
   readonly subscribeDataChanges?: (onChange: () => void) => () => void;
   /**
+   * 订阅「可能漏了变更、重读一次才知道」的通知（别的标签页离开）。返回解绑函数。
+   *
+   * @remarks
+   * 与 {@link CreateSearchHandleOptions.subscribeDataChanges} 的差别：多半什么都没变，所以不能让界面看出来——
+   * 不经过 `loading`，翻到第几页就读到第几页，结果变了才发；读失败时保留原来的结果，不进 `error`。
+   */
+  readonly subscribeRereads?: (onReread: () => void) => () => void;
+  /**
    * 数据变更重查的合并窗口（ms），默认 80；`0` → 逐事件直通。
    *
    * @remarks
@@ -75,6 +84,38 @@ export interface CreateSearchHandleOptions {
 
 const DEFAULT_DEBOUNCE_MS = 300;
 const DEFAULT_REFRESH_AUDIT_MS = 80;
+
+const RESULT_FIELDS = [
+  'entity',
+  'collection',
+  'id',
+  'rank',
+  'matchedField',
+  'snippet'
+] as const satisfies readonly (keyof SearchResult)[];
+
+const isSameResults = (a: readonly SearchResult[], b: readonly SearchResult[]): boolean =>
+  a.length === b.length && a.every((result, index) => RESULT_FIELDS.every(field => result[field] === b[index][field]));
+
+/**
+ * 从第 0 页起逐页读到 `lastPage`；行变少了就停在最后一页。
+ *
+ * @throws 任何一页失败，或读下一页之前 `signal` 已被取消
+ */
+const readPages = async (
+  performSearch: PerformSearch,
+  query: string,
+  lastPage: number,
+  signal: AbortSignal
+): Promise<SearchPage & { readonly page: number }> => {
+  const results: SearchResult[] = [];
+  for (let page = 0; ; page += 1) {
+    signal.throwIfAborted();
+    const loaded = await performSearch(query, page, signal);
+    results.push(...loaded.results);
+    if (page === lastPage || !loaded.hasMore) return { results, hasMore: loaded.hasMore, page };
+  }
+};
 
 /**
  * 组装 {@link SearchHandle}。调用方只需关心状态流与生命周期管理。
@@ -96,6 +137,10 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
   let generation = 0;
   let activeAbortController: AbortController | undefined;
   let destroyed = false;
+  /** 欠着一次静默重读 */
+  let rereadDue = false;
+  /** 正在跑的静默重读；来了第 0 页查询、清空或销毁时取消 */
+  let rereadAbortController: AbortController | undefined;
 
   interface PendingQuery {
     readonly query: string;
@@ -110,6 +155,8 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
     const gen = ++generation;
     currentQuery = q;
     currentPage = page;
+    // 第 0 页从头读起，欠着的重读由它补上
+    if (page === 0) rereadDue = false;
     const controller = new AbortController();
     activeAbortController = controller;
     try {
@@ -146,13 +193,37 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
     }
   };
 
-  // 所有查询共享一个执行闸门；执行期间的新请求只覆盖 pending，结算后执行最后一条。
+  const rereadLoadedPages = async (): Promise<void> => {
+    rereadDue = false;
+    const { state, hasMore } = sm.snapshot();
+    if (state !== 'success' && state !== 'empty') return;
+    const controller = new AbortController();
+    rereadAbortController = controller;
+    try {
+      const loaded = await readPages(opts.performSearch, currentQuery, currentPage, controller.signal);
+      controller.signal.throwIfAborted();
+      if (loaded.hasMore === hasMore && isSameResults(loaded.results, currentResults)) return;
+      currentPage = loaded.page;
+      currentResults = [...loaded.results];
+      sm.resolveResults(currentResults, loaded.hasMore);
+    } catch {
+      // 谁也没有要这次重读，手上的结果又还是好的：失败或被取代都当没读过，等下一次查询或数据变更
+    } finally {
+      rereadAbortController = undefined;
+    }
+  };
+
+  // 所有查询共享一个执行闸门；执行期间的新请求只覆盖 pending，结算后执行最后一条。静默重读排在它们后面。
   const pumpQueries = async (): Promise<void> => {
     if (pumpRunning) return;
     pumpRunning = true;
     try {
-      while (!destroyed && pendingQuery) {
+      while (!destroyed && (pendingQuery || rereadDue)) {
         const request = pendingQuery;
+        if (!request) {
+          await rereadLoadedPages();
+          continue;
+        }
         pendingQuery = undefined;
         await runQuery(request.query, request.page);
         for (const resolve of request.waiters) resolve();
@@ -164,6 +235,7 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
 
   const enqueueQuery = (q: string, page: number): Promise<void> => {
     if (destroyed) return Promise.resolve();
+    if (page === 0) rereadAbortController?.abort();
     return new Promise(resolve => {
       const pending = pendingQuery;
       const waiters = [...(pending?.waiters ?? []), resolve];
@@ -228,6 +300,15 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
     );
   }
 
+  if (opts.subscribeRereads) {
+    subs.add(
+      opts.subscribeRereads(() => {
+        rereadDue = true;
+        void pumpQueries();
+      })
+    );
+  }
+
   // 初始查询：若提供非空 initialQuery，立即触发一次。
   // 直接进执行闸门：既不等输入防抖，也不走 trigger$——后者的 refreshAuditMs 合并窗口是给数据变更用的，
   // 借道它会让每个新句柄（含三端绑定重建时的播种查询）的首个结果白等一个窗口。
@@ -241,6 +322,7 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
         next: query => query$.next(query),
         error: cause => {
           ++generation;
+          rereadAbortController?.abort();
           const error =
             cause instanceof SearchExecutionError ? cause : new SearchExecutionError('query source error', cause);
           sm.rejectQuery(error);
@@ -265,6 +347,7 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
     clear(): void {
       ++generation;
       activeAbortController?.abort();
+      rereadAbortController?.abort();
       settlePendingQuery();
       query$.next('');
       currentResults = [];
@@ -282,6 +365,7 @@ export const createSearchHandle = (opts: CreateSearchHandleOptions): SearchHandl
       destroyed = true;
       ++generation;
       activeAbortController?.abort();
+      rereadAbortController?.abort();
       settlePendingQuery();
       subs.unsubscribe();
       query$.complete();
