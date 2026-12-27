@@ -153,7 +153,8 @@ describe('WorkingTreePage 的分支对比刷新', () => {
 
     fireEvent.click(screen.getByTestId('wt-tab-changes'));
     fireEvent.contextMenu(screen.getByTestId('wt-diff-item'));
-    fireEvent.click(screen.getByTestId('wt-discard'));
+    // 确认框要等现读完状态才打开
+    await act(async () => fireEvent.click(screen.getByTestId('wt-discard')));
     await act(async () => fireEvent.click(screen.getByTestId('wt-confirm-ok')));
     expect(harness.tree.discard).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTestId('wt-tab-history'));

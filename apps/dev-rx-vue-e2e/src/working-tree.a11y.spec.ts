@@ -343,13 +343,34 @@ const installTransactionGate = (page: Page) =>
     };
   });
 
-/** 发出一条命令，停在它读完状态、还没执行的那一刻；`meanwhile` 做完再放行。 */
-const raceCommand = async (page: Page, command: () => Promise<void>, meanwhile: () => Promise<void>): Promise<void> => {
-  // 上一条命令的收尾重读走完再上闸，否则放行次数会数到它头上
+/** 页面上一段时间没有再开数据库事务：上一次读写已经走完。 */
+const waitForIdleDatabase = async (page: Page): Promise<void> => {
   await expect
     .poll(() => page.evaluate(() => (window as unknown as GateWindow).__transactionGate.idleMs()), { timeout: 30000 })
     .toBeGreaterThan(500);
-  await page.evaluate(() => (window as unknown as GateWindow).__transactionGate.arm(1));
+};
+
+/** 在停在 /todo 页的标签页里写一条 Todo。 */
+const addTodoHere = async (page: Page, title: string): Promise<void> => {
+  await page.getByTestId('todo-title-input').fill(title);
+  await page.getByTestId('todo-add').click();
+  await expect(page.getByTestId('todo-row').filter({ hasText: title })).toBeVisible({ timeout: 15000 });
+};
+
+/**
+ * 发出一条命令，停在它还没执行的那一刻；`meanwhile` 做完再放行。
+ *
+ * @param reads - 命令执行前还要现读几次状态：提交点下去才读（1 次），放弃与恢复在打开确认框或菜单时已经读过（0 次）
+ */
+const raceCommand = async (
+  page: Page,
+  reads: number,
+  command: () => Promise<void>,
+  meanwhile: () => Promise<void>
+): Promise<void> => {
+  // 上一条命令的收尾重读走完再上闸，否则放行次数会数到它头上
+  await waitForIdleDatabase(page);
+  await page.evaluate(count => (window as unknown as GateWindow).__transactionGate.arm(count), reads);
   await command();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as GateWindow).__transactionGate.isHolding()), {
@@ -687,6 +708,71 @@ test.describe('Working Tree Page A11y', () => {
     await expect(banner).toHaveCount(0);
   });
 
+  test('确认框或恢复菜单开着时这条分支又有新写入：确认被拒，新改动不丢', async ({ page }) => {
+    await installTransactionGate(page);
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'stale-base');
+    await commitAll(page, 'stale base');
+    await writeTodo(page, 'stale-draft');
+
+    const other = await openSecondTab(page);
+    await other.getByTestId('wt-repo-menu').click();
+    await other.getByTestId('wt-edit-data').click();
+    const alert = page.getByRole('alert').filter({ hasText: CONFLICT });
+    const count = page.getByTestId('wt-status-entry-count');
+
+    await page.getByTestId('wt-diff-item').first().click({ button: 'right' });
+    await page.getByTestId('wt-discard').click();
+    await expect(page.getByTestId('wt-confirm-dialog')).toContainText(
+      'all 1 uncommitted changes in the working tree of "main"'
+    );
+    await addTodoHere(other, 'stale-other-1');
+    await page.getByTestId('wt-confirm-ok').click();
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(count).toHaveText('2', { timeout: 30000 });
+    await expect(alert).toHaveCount(0, { timeout: 10000 });
+
+    await page.getByTestId('wt-tab-history').click();
+    await page.getByTestId('wt-commit-item').filter({ hasText: 'stale base' }).click({ button: 'right' });
+    await expect(page.getByTestId('wt-restore')).toBeVisible();
+    await waitForIdleDatabase(page);
+    await addTodoHere(other, 'stale-other-2');
+    await page.getByTestId('wt-restore').click();
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(count).toHaveText('3', { timeout: 30000 });
+    await other.close();
+  });
+
+  test('确认框开着时别的标签页切走了分支：另一条分支的草稿不丢，并说出现在停在哪条分支上', async ({ page }) => {
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'main-draft');
+    const other = await openSecondTab(page);
+
+    await page.getByTestId('wt-diff-item').first().click({ button: 'right' });
+    await page.getByTestId('wt-discard').click();
+    await expect(page.getByTestId('wt-confirm-dialog')).toContainText('the working tree of "main"');
+
+    // 另一个标签页：带着草稿建分支（改动留在 main），在新分支上再写两条
+    await other.getByTestId('wt-branch-menu').click();
+    await other.getByTestId('wt-branch-create').click();
+    await other.getByTestId('wt-create-branch-name').fill('feature/stale');
+    await other.getByTestId('wt-create-branch-confirm').click();
+    await other.getByTestId('wt-switch-confirm').click();
+    await expect(other.getByTestId('wt-status-branch')).toHaveText('feature/stale', { timeout: 30000 });
+    await other.getByTestId('wt-repo-menu').click();
+    await other.getByTestId('wt-edit-data').click();
+    await addTodoHere(other, 'feature-draft-1');
+    await addTodoHere(other, 'feature-draft-2');
+
+    await page.getByTestId('wt-confirm-ok').click();
+    await expect(page.getByRole('alert')).toContainText('You are now on "feature/stale"', { timeout: 30000 });
+    await expect(page.getByTestId('wt-status-branch')).toHaveText('feature/stale', { timeout: 30000 });
+    await expect(page.getByTestId('wt-status-entry-count')).toHaveText('2', { timeout: 30000 });
+    await other.close();
+  });
+
   test('另一个标签页抢先写入：提交、放弃、恢复撞上冲突都有 alert 播报，随后重试成功', async ({ page }) => {
     await installTransactionGate(page);
     await openPanel(page);
@@ -710,6 +796,7 @@ test.describe('Working Tree Page A11y', () => {
     await page.getByTestId('wt-commit-message').fill('conflict commit');
     await raceCommand(
       page,
+      1,
       () => page.getByTestId('wt-commit').click(),
       () => writeElsewhere('conflict-other-1')
     );
@@ -724,6 +811,7 @@ test.describe('Working Tree Page A11y', () => {
     await expect(page.getByTestId('wt-confirm-dialog')).toContainText('all 2 uncommitted changes');
     await raceCommand(
       page,
+      0,
       () => page.getByTestId('wt-confirm-ok').click(),
       () => writeElsewhere('conflict-other-2')
     );
@@ -736,6 +824,7 @@ test.describe('Working Tree Page A11y', () => {
     await commitRow.click({ button: 'right' });
     await raceCommand(
       page,
+      0,
       () => page.getByTestId('wt-restore').click(),
       () => writeElsewhere('conflict-other-3')
     );
@@ -761,6 +850,7 @@ test.describe('Working Tree Page A11y', () => {
     await page.getByTestId('wt-commit-item').filter({ hasText: 'expired base' }).click({ button: 'right' });
     await raceCommand(
       page,
+      0,
       () => page.getByTestId('wt-restore').click(),
       () => createBranchFromDropdown(other, 'feature/elsewhere')
     );

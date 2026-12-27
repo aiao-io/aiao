@@ -148,7 +148,7 @@ describe('WorkingTreePage 的分支对比刷新', () => {
   it('丢弃当前工作树后，保留对比分支并重读字段值', async () => {
     const page = await openComparison();
     harness.compareBranches.mockResolvedValue(harness.comparison('base'));
-    page.requestDiscard();
+    await page.requestDiscard();
     await page.confirmRequest();
 
     expect(harness.tree.discard).toHaveBeenCalledOnce();
