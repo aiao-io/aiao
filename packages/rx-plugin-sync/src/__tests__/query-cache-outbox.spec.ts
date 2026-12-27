@@ -1123,6 +1123,48 @@ describe('flushQueryCacheOutbox', () => {
       expect(await flush(ctx)).toMatchObject({ replayed: 2, watermark: expected });
     });
 
+    describe('同一个实例记得发过哪几条', () => {
+      const refuse = () => throwError(() => new Error('422'));
+
+      it('清掉本地库重来，变更号撞上发过的：照样补发', async () => {
+        const changes = ['r1', 'r2'].map(entityId => change({ type: 'INSERT', entityId, patch: { title: entityId } }));
+        const ctx = setup({ changes, sync: {} });
+        ctx.remoteAdapter.create.mockImplementationOnce((_entity, data) => of(data)).mockImplementationOnce(refuse);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: 1 });
+
+        // 新库：变更号从 1 重新编，同步记录也是新的。行 id 还是原来的，时间不同
+        const createdAt = new Date('2026-03-02T10:00:00Z');
+        const again = ['r1', 'r9'].map((entityId, index) =>
+          change({ id: index + 1, type: 'INSERT', entityId, patch: { title: '新库的' }, createdAt })
+        );
+        changes.splice(0, changes.length, ...again);
+        Object.assign(ctx.syncRow!, { lastPushedChangeId: null });
+        ctx.remoteAdapter.create.mockClear();
+
+        expect(await flush(ctx)).toMatchObject({ originalCount: 2, replayed: 2, watermark: 2 });
+        expect(ctx.remoteAdapter.create).toHaveBeenCalledTimes(2);
+      });
+
+      it('库没删，只是断开再连：发过的认得出，不重发', async () => {
+        const rows = () => [
+          change({ id: 1, type: 'INSERT', entityId: 'r1', patch: { title: '新建的' } }),
+          change({ id: 2, type: 'UPDATE', entityId: 'r2', patch: { title: '改过的' } })
+        ];
+        const changes = rows();
+        const ctx = setup({ changes, sync: {}, remoteMetadata: [{ id: 'r2', updatedAt: '2026-01-01T00:00:00Z' }] });
+        // 修改先发、发成了；新建被拒，水位线停在它前面
+        ctx.remoteAdapter.create.mockImplementationOnce(refuse);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: null });
+
+        // 重新读出来的是另一批对象
+        changes.splice(0, changes.length, ...rows());
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r2', updatedAt: '2026-03-02T10:00:00Z' }]));
+
+        expect(await flush(ctx)).toMatchObject({ originalCount: 1, replayed: 1, conflicts: [], watermark: 2 });
+        expect(ctx.remoteAdapter.update).toHaveBeenCalledOnce();
+      });
+    });
+
     it('最早那条就失败了：水位线不动，不越过它前面撤销掉的变更', async () => {
       const [, failed] = ['undone', 'r2'].map(entityId =>
         change({ type: 'INSERT', entityId, patch: { id: entityId } })

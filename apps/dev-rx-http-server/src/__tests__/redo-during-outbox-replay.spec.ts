@@ -6,8 +6,8 @@
  */
 import type { ConflictResolver, QueryCacheEntity } from '@aiao/rx';
 import { countQueryCacheOutbox, flushQueryCacheOutbox } from '@aiao/rx-plugin-sync';
-import { combineLatest, firstValueFrom, map } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { combineLatest, firstValueFrom, map, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { seedIdAt, seedRowAt } from '../seed.ts';
 import {
   createReviewHttpSqlite,
@@ -531,4 +531,33 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
     expect(await titles(TARGET_ID)).toEqual(['remote-newer', 'remote-newer']);
     expect(await countQueryCacheOutbox(ctx.rx)).toBe(0);
   });
+});
+
+it('补发没做完，同一个实例清掉本地库再连上：新库撞号的改动照样补发', { timeout: 30000 }, async () => {
+  const ctx = await createReviewHttpSqlite();
+  onTestFinished(() => ctx.close());
+  const flush = () => flushQueryCacheOutbox(ctx.rx, META.namespace, META.name);
+  /** 在一个空库里先改甲、再改乙：变更号都从 1 编起 */
+  const editBoth = async (title: string) => {
+    await firstValueFrom(ctx.local.upsertMany(META.name, await ctx.remoteRows([TARGET_ID, OTHER_ID])));
+    ctx.goOffline();
+    await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: `${title}-A` });
+    await ctx.repository.update(ctx.toEntity(OTHER), { title: `${title}-B` });
+    return (await ctx.pendingChanges()).map(({ id }) => id);
+  };
+  const before = await editBoth('old');
+  const remote = ctx.remote as Required<typeof ctx.remote>;
+  const refused = throwError(() => Object.assign(new Error('422'), { status: 422 }));
+  const update = remote.update.bind(remote);
+  vi.spyOn(remote, 'update').mockImplementationOnce(update).mockReturnValueOnce(refused);
+  expect(await flush()).toMatchObject({ replayed: 1, failures: [{ entityId: OTHER_ID }] });
+
+  await ctx.rx.disconnect('sqlite-electron');
+  await ctx.local.dropStorage();
+  await ctx.rx.connect('sqlite-electron');
+  expect(await editBoth('new')).toEqual(before);
+
+  expect(await flush()).toMatchObject({ originalCount: 2, replayed: 2, conflicts: [], failures: [] });
+  const rows = await ctx.remoteRows([TARGET_ID, OTHER_ID]);
+  expect(rows.map(({ title }) => title).sort()).toEqual(['new-A', 'new-B']);
 });

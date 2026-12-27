@@ -162,8 +162,8 @@ interface OutboxEntry {
    * 合成对象、没有时间戳。取最后一条与拉取路径的 `resolveConflictsAndBuildActions` 一致。
    */
   lastChange: AiaoRxChange;
-  /** 压进本条的全部原始变更号 */
-  changeIds: readonly number[];
+  /** 压进本条的全部原始变更 */
+  changes: readonly AiaoRxChange[];
   /**
    * 这些变更开始之前各列的值。
    *
@@ -243,8 +243,8 @@ const inflight = new WeakMap<AiaoRx, Map<string, Promise<QueryCacheOutboxResult>
 
 /** 一个仓库的补发留下的回执。REST 没有逐条回执、`rx_change` 上也没有地方记，只能记在内存里 */
 interface OutboxReceipts {
-  /** 已经发到远端、水位线还没越过的变更号：不重判、不重发。整批跑完就清空 */
-  readonly sent: Set<number>;
+  /** 已经发到远端、水位线还没越过的变更，见 {@link sentKey}：不重判、不重发。整批跑完就清空 */
+  readonly sent: Set<string>;
   /**
    * 补发写过的远端行：冲突判定的键 → 最后写成的那一版
    *
@@ -266,6 +266,16 @@ interface WrittenVersion {
   /** 写完时远端回的整行，键名见 {@link fieldsOf} */
   readonly row: Readonly<Record<string, unknown>>;
 }
+
+/**
+ * 一条变更的身份，用来认它是不是发过的那条
+ *
+ * @remarks
+ * 不能只看编号：同一个实例清掉本地库再连上，新库的编号又从 1 编起，新改动会被当成发过的跳过去，再也不发。
+ * 断开再连、库还在的，三样都没变，照样认得出；撤销之后重做也一样。
+ */
+const sentKey = ({ id, entityId, createdAt }: AiaoRxChange): string =>
+  `${id}:${createdAt.getTime()}:${String(entityId)}`;
 
 /** 按 `AiaoRx` 实例 + 分支 + 仓库分组 */
 const receiptsByRx = new WeakMap<AiaoRx, Map<string, OutboxReceipts>>();
@@ -442,7 +452,7 @@ async function replayOutbox(
   const byRepository = receiptsByRx.get(rx) ?? new Map<string, OutboxReceipts>();
   receiptsByRx.set(rx, byRepository);
   const receipts = byRepository.get(receiptsKey) ?? {
-    sent: new Set<number>(),
+    sent: new Set<string>(),
     written: new Map<string, WrittenVersion>()
   };
   byRepository.set(receiptsKey, receipts);
@@ -559,7 +569,7 @@ async function connectRemote(rx: AiaoRx, localAdapter: OutboxLocalAdapter): Prom
 /** 判定并重放读到的这一批；前面已经失败时只记账，不再发请求 */
 async function replayBatch(batch: readonly AiaoRxChange[], context: ReplayContext): Promise<void> {
   const { run, receipts } = context;
-  const unsent = batch.filter(({ id }) => !receipts.sent.has(id));
+  const unsent = batch.filter(change => !receipts.sent.has(sentKey(change)));
   const entries = buildOutboxEntries(unsent);
   run.originalCount += unsent.length;
   run.compacted += unsent.length - entries.length;
@@ -857,7 +867,6 @@ function buildOutboxEntries(pending: AiaoRxChange[]): OutboxEntry[] {
       }
       const lastChange = group[group.length - 1];
       const minChangeId = group.reduce((min, change) => (change.id < min ? change.id : min), group[0].id);
-      const changeIds = group.map(({ id }) => id);
       // 同一列取最早的那次
       const base = Object.assign({}, ...group.map(({ inversePatch }) => inversePatch).reverse());
       entries.push({
@@ -866,7 +875,7 @@ function buildOutboxEntries(pending: AiaoRxChange[]): OutboxEntry[] {
         kind,
         action,
         lastChange,
-        changeIds,
+        changes: group,
         base,
         minChangeId
       });
@@ -1163,7 +1172,7 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
     const row = await firstValueFrom(write);
     rx.reachability.report(null);
     run.replayed += 1;
-    for (const id of entry.changeIds) context.receipts.sent.add(id);
+    for (const change of entry.changes) context.receipts.sent.add(sentKey(change));
     recordWritten(context, entry, row);
   } catch (error) {
     rx.reachability.report(error);
