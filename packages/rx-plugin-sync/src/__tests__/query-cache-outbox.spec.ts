@@ -41,7 +41,8 @@ import { detachedReachability } from './fixtures/reachability.js';
   name: 'CachedRecipe',
   properties: [
     { name: 'title', type: PropertyType.string },
-    { name: 'servings', type: PropertyType.number }
+    { name: 'servings', type: PropertyType.number, columnName: 'servings_count' },
+    { name: 'note', type: PropertyType.json, nullable: true }
   ],
   sync: {
     type: SyncType.QueryCache,
@@ -933,6 +934,107 @@ describe('flushQueryCacheOutbox', () => {
 
       expect(ctx.remoteAdapter.create).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ replayed: 1, discarded: 0 });
+    });
+  });
+
+  describe('远端还是本机补发写的那一版', () => {
+    const AUTHORED = new Date('2026-03-01T10:00:00Z');
+    const WRITTEN = '2026-03-01T10:05:00.123Z';
+    const RECIPE = { title: '粥', servings: 2, note: null as string | null };
+
+    interface Scene {
+      /** 第一轮写完，远端回的整行 */
+      receipt: Record<string, unknown>;
+      /** 第二轮补发的那一条 */
+      second: Pick<AiaoRxChange, 'type' | 'patch' | 'inversePatch'>;
+      /** 第二轮整行读到的；只有时间是整秒时才会读 */
+      reread?: Record<string, unknown>;
+      writtenAt?: string;
+    }
+
+    /** 先补发改名，再补发 `second`；远端的 `updatedAt` 停在本机写的那一版 */
+    const replayTwice = async ({ receipt, second, reread, writtenAt = WRITTEN }: Scene) => {
+      const changes = [
+        change({ type: 'UPDATE', entityId: 'r1', patch: { title: '白粥' }, inversePatch: { title: RECIPE.title } })
+      ];
+      const ctx = setup({ changes, remoteMetadata: [{ id: 'r1', updatedAt: '2026-01-01T00:00:00.001Z' }] });
+      ctx.remoteAdapter.update.mockReturnValue(of({ id: 'r1', updatedAt: writtenAt, ...receipt }) as never);
+      expect(await flush(ctx)).toMatchObject({ replayed: 1, failures: [] });
+
+      changes.push(change({ ...second, entityId: 'r1', createdAt: AUTHORED, updatedAt: AUTHORED }));
+      ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: writtenAt }]));
+      ctx.remoteAdapter.findByIds.mockReturnValue(of(reread ? [{ id: 'r1', updatedAt: writtenAt, ...reread }] : []));
+      return { ctx, result: await flush(ctx) };
+    };
+    const removing = (row: Record<string, unknown>) => ({ type: 'DELETE' as const, patch: null, inversePatch: row });
+    const OWN = { ...RECIPE, title: '白粥' };
+    const KEPT = { replayed: 1, conflicts: [], failures: [] };
+    const YIELDED = { replayed: 0, conflicts: ['r1'], failures: [] };
+
+    it('整行都对得上：删除发得出去', async () => {
+      const { ctx, result } = await replayTwice({ receipt: OWN, second: removing(OWN) });
+
+      expect(result).toMatchObject(KEPT);
+      expect(ctx.remoteAdapter.findByIds).not.toHaveBeenCalled();
+    });
+
+    it('回执缺一列：不知道别人改没改过它，删除不发', async () => {
+      const { title, servings } = OWN;
+
+      const { result } = await replayTwice({ receipt: { title, servings }, second: removing(OWN) });
+      expect(result).toMatchObject(YIELDED);
+    });
+
+    it('回执用物理列名：认得出是哪一列，别人改过的不盖掉，没改过的照发', async () => {
+      const { servings, ...rest } = OWN;
+
+      const same = await replayTwice({ receipt: { ...rest, servings_count: servings }, second: removing(OWN) });
+      expect(same.result).toMatchObject(KEPT);
+      const changed = await replayTwice({ receipt: { ...rest, servings_count: 9 }, second: removing(OWN) });
+      expect(changed.result).toMatchObject(YIELDED);
+    });
+
+    it.each([
+      ['创建时间是远端自己填的', { createdAt: new Date('2026-02-01T00:00:00Z') }, { createdAt: WRITTEN }],
+      ['json 里有日期', { note: { due: new Date(WRITTEN) } }, { note: { due: WRITTEN } }],
+      ['json 回的是文本', { note: { a: 1, b: [2] } }, { note: '{"b":[2],"a":1}' }],
+      ['布尔回的是 1', { note: true }, { note: 1 }]
+    ])('%s：不算别人改的，删除发得出去', async (_what, local, remote) => {
+      const { result } = await replayTwice({
+        receipt: { ...OWN, ...remote },
+        second: removing({ ...OWN, ...local })
+      });
+      expect(result).toMatchObject(KEPT);
+    });
+
+    it.each([
+      ['日期被清空', { note: new Date(0) }, { note: null }],
+      ['json 少了一项', { note: { a: 1, b: 2 } }, { note: { a: 1 } }],
+      ['json 变成了一段文本', { note: { a: 1 } }, { note: '没有了' }]
+    ])('%s：是别人改的，删除不发', async (_what, local, remote) => {
+      const { result } = await replayTwice({
+        receipt: { ...OWN, ...remote },
+        second: removing({ ...OWN, ...local })
+      });
+      expect(result).toMatchObject(YIELDED);
+    });
+
+    describe('远端的时间只记到秒', () => {
+      const writtenAt = '2026-03-01T10:05:00.000Z';
+      const second = { type: 'UPDATE' as const, patch: { title: '皮蛋粥' }, inversePatch: { title: '白粥' } };
+
+      it('整行没变：还是本机那一版，照发', async () => {
+        const { ctx, result } = await replayTwice({ receipt: OWN, reread: OWN, second, writtenAt });
+
+        expect(result).toMatchObject(KEPT);
+        expect(ctx.remoteAdapter.findByIds).toHaveBeenCalledWith('CachedRecipe', ['r1']);
+      });
+
+      it('同一秒里别人又改过：不盖掉', async () => {
+        const reread = { ...OWN, title: '别人的粥' };
+
+        expect((await replayTwice({ receipt: OWN, reread, second, writtenAt })).result).toMatchObject(YIELDED);
+      });
     });
   });
 

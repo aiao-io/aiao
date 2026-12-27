@@ -351,11 +351,13 @@ describe('离线补发途中，另一个标签页重做', { timeout: 30000 }, ()
   });
 
   it('回执里没有那一列：不知道写成时是什么值，照冲突规则处理，不盖掉别人的', async () => {
-    const update = ctx.remote.update.bind(ctx.remote);
-    vi.spyOn(ctx.remote, 'update').mockImplementation(((name: string, id: string, patch: Partial<QueryCacheEntity>) =>
+    // 端口上 `update` 是可选的，HTTP 适配器一定有
+    const remote = ctx.remote as Required<typeof ctx.remote>;
+    const update = remote.update.bind(remote);
+    vi.spyOn(remote, 'update').mockImplementation(((name: string, id: string, patch: Partial<QueryCacheEntity>) =>
       update<QueryCacheEntity>(name, id, patch).pipe(
         map(({ id: rowId, updatedAt }) => ({ id: rowId, updatedAt }))
-      )) as typeof ctx.remote.update);
+      )) as typeof remote.update);
     await ctx.patchRemote({ tag: null });
     const start = { ...ORIGINAL, tag: null };
     await firstValueFrom(ctx.local.upsertMany(META.name, [start]));

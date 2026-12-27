@@ -39,6 +39,7 @@ import {
   buildOfflineWriteRepositoryRules,
   compactChanges,
   type ConflictResolver,
+  type EntityMetadata,
   type EntityType,
   findCurrentSyncRecord,
   getAiaoRxChangeKey,
@@ -61,6 +62,7 @@ import {
   WorktreeTableSet
 } from '@aiao/rx';
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
+import { isEqual } from '@aiao/utils';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { BOOKKEEPING, isSameValue } from './own-later-changes.js';
 import { maxChangeIdOf } from './push-repository.js';
@@ -261,7 +263,7 @@ interface WrittenVersion {
   readonly authoredAt: Date;
   /** 这一次写了哪些列 */
   readonly columns: ReadonlySet<string>;
-  /** 写完时远端回的整行 */
+  /** 写完时远端回的整行，键名见 {@link fieldsOf} */
   readonly row: Readonly<Record<string, unknown>>;
 }
 
@@ -334,6 +336,7 @@ export function flushQueryCacheOutbox(
 interface OutboxTarget {
   readonly namespace: string;
   readonly entity: string;
+  readonly metadata: EntityMetadata;
   readonly branchId: string;
   readonly repoSync: AiaoRxSync;
   readonly repoSyncRepo: IRepository<typeof AiaoRxSync>;
@@ -360,7 +363,7 @@ async function runOutboxFlush(
   entity: string,
   conflictResolver: ConflictResolver
 ): Promise<QueryCacheOutboxResult> {
-  const syncType = resolveQueryCacheSyncType(rx, namespace, entity);
+  const metadata = queryCacheMetadataOf(rx, namespace, entity);
   // 开头就取：补发途中断开，`versionManager` 会跟着历史插件一起拿走
   const { syncBridge } = rx.versionManager;
 
@@ -369,8 +372,10 @@ async function runOutboxFlush(
   const localAdapter = adapter as unknown as OutboxLocalAdapter;
   const repoSyncRepo = localAdapter.getRepository(AiaoRxSync);
 
-  const repoSync = await getOrCreateSyncRecord(repoSyncRepo, { namespace, entity, branchId: branch.id, syncType }, () =>
-    rx.entityManager.instantiate(AiaoRxSync)
+  const repoSync = await getOrCreateSyncRecord(
+    repoSyncRepo,
+    { namespace, entity, branchId: branch.id, syncType: 'querycache' },
+    () => rx.entityManager.instantiate(AiaoRxSync)
   );
 
   if (!isRepositorySyncEnabled(repoSync)) {
@@ -385,7 +390,8 @@ async function runOutboxFlush(
 
   const inFlight = syncBridge.pushInFlight.session();
   try {
-    const target = { namespace, entity, branchId: branch.id, repoSync, repoSyncRepo, changeRepo, localAdapter };
+    const branchId = branch.id;
+    const target = { namespace, entity, metadata, branchId, repoSync, repoSyncRepo, changeRepo, localAdapter };
     const pending = await claimOutboxChanges(target, selected, inFlight);
     return pending.length === 0 ?
         emptyResult(namespace, entity)
@@ -424,7 +430,7 @@ async function replayOutbox(
   inFlight: PushInFlightSession,
   conflictResolver: ConflictResolver
 ): Promise<QueryCacheOutboxResult> {
-  const { namespace, entity, branchId, repoSync, repoSyncRepo, changeRepo, localAdapter } = target;
+  const { namespace, entity, metadata, branchId, repoSync, repoSyncRepo, changeRepo, localAdapter } = target;
   // `update()` 会改 `repoSync`，这一轮开始时的水位线与推送时间要先取。这一轮才建的记录上它们是 undefined，写回去要写成 null
   const previous = {
     lastPushedChangeId: repoSync.lastPushedChangeId ?? null,
@@ -458,7 +464,7 @@ async function replayOutbox(
   let remote: Promise<QueryCacheRemoteAdapter> | undefined;
   // 一轮只打开一次；整批被本地压缩抵消时一次都不打开
   const openRemote = () => (remote ??= connectRemote(rx, localAdapter));
-  const context = { rx, identifier, openRemote, conflictResolver, run, receipts };
+  const context = { rx, metadata, identifier, openRemote, conflictResolver, run, receipts };
 
   let batch = claimed;
   for (;;) {
@@ -750,7 +756,7 @@ export async function pendingQueryCacheWriteIds(
 }
 
 /**
- * 确认这个仓库确实走 QueryCache，并返回它的 syncType。
+ * 确认这个仓库确实走 QueryCache，并返回实体元数据。
  *
  * @throws {@link AiaoRxError} 实体未注册，或它的 syncType 不是 `'querycache'`
  *
@@ -759,7 +765,7 @@ export async function pendingQueryCacheWriteIds(
  * 推进 `AiaoRxSync` 水位线）都会动到那个仓库**真正的**推送状态 —— 一次 Full 同步仓库的
  * 水位线被 REST 路径推过去，等于把它没推的变更全部标成已推。
  */
-function resolveQueryCacheSyncType(rx: AiaoRx, namespace: string, entity: string): 'querycache' {
+function queryCacheMetadataOf(rx: AiaoRx, namespace: string, entity: string): EntityMetadata {
   const EntityType = rx.config.entities.find(candidate => {
     const meta = getEntityMetadata(candidate);
     return meta.namespace === namespace && meta.name === entity;
@@ -768,14 +774,15 @@ function resolveQueryCacheSyncType(rx: AiaoRx, namespace: string, entity: string
     throw new AiaoRxError(`Entity not found for QueryCache outbox flush: ${namespace}/${entity}`);
   }
 
-  const syncType = getSyncType(getEntityMetadata(EntityType), rx.entitySync);
+  const metadata = getEntityMetadata(EntityType);
+  const syncType = getSyncType(metadata, rx.entitySync);
   if (syncType !== 'querycache') {
     throw new AiaoRxError(
       `flushQueryCacheOutbox only handles syncType 'querycache'; ${namespace}/${entity} is '${syncType}'. ` +
         `Repositories with a changelog endpoint push through syncManager.push().`
     );
   }
-  return syncType;
+  return metadata;
 }
 
 /**
@@ -933,6 +940,7 @@ async function probeRemoteMetadata(
 
 interface ReplayContext {
   rx: AiaoRx;
+  metadata: EntityMetadata;
   /** 远端资源的实体标识，见 {@link queryCacheEntityIdentifier} */
   identifier: string;
   /** 第一次要发请求时才打开远端，见 {@link connectRemote} */
@@ -1039,14 +1047,14 @@ async function settleEntry(
 async function decide(
   entry: OutboxEntry,
   remoteUpdatedAt: string | undefined,
-  { conflictResolver, receipts }: ReplayContext
+  context: ReplayContext
 ): Promise<Disposition> {
   if (remoteUpdatedAt === undefined) {
     return MISSING_REMOTE[entry.kind];
   }
 
-  const writtenAt = writtenAtOf(entry, remoteUpdatedAt, receipts.written.get(entry.key));
-  const resolution = await conflictResolver.resolve({
+  const writtenAt = await writtenAtOf(entry, new Date(remoteUpdatedAt), context);
+  const resolution = await context.conflictResolver.resolve({
     entityKey: entry.key,
     local: entry.lastChange,
     remote: synthesizeRemoteChange(entry, writtenAt)
@@ -1071,15 +1079,40 @@ async function decide(
  *
  * 版本对得上还不够。别的客户端可能赶在探测之后、本机写之前改了别的列，它的改动就混在本机写出的那一版里。所以这条改动
  * 要动的每一列，都得是本机上次写的，或者写完时远端的值正是这条改动从它改起的值；不是的话照远端的时间判，不盖掉别人的。
+ * 回执里没有的列不知道是什么值，同样照远端的时间判。
  */
-function writtenAtOf(entry: OutboxEntry, remoteUpdatedAt: string, own: WrittenVersion | undefined): Date {
-  const updatedAt = new Date(remoteUpdatedAt);
+async function writtenAtOf(entry: OutboxEntry, updatedAt: Date, context: ReplayContext): Promise<Date> {
+  const own = context.receipts.written.get(entry.key);
   if (own?.updatedAt !== updatedAt.getTime()) return updatedAt;
-  // 回执里没有的列不知道是什么值，不算见过。删除动的是整行，远端不一定每列都回，没有就当空值比
-  const isKnown = (column: string) => entry.kind === 'DELETE' || Object.hasOwn(own.row, column);
   const isSeen = (column: string) =>
-    own.columns.has(column) || (isKnown(column) && isSameValue(entry.base[column], own.row[column]));
-  return columnsOf(entry).every(isSeen) ? own.authoredAt : updatedAt;
+    own.columns.has(column) || (Object.hasOwn(own.row, column) && isSameValue(entry.base[column], own.row[column]));
+  if (!columnsOf(entry).every(isSeen)) return updatedAt;
+  return (await isStillOwn(entry, own, context)) ? own.authoredAt : updatedAt;
+}
+
+/**
+ * 远端的时间与本机写的那一版一样时，内容是不是也还是那一版
+ *
+ * @remarks
+ * 有的远端时间只记到秒：别的客户端在同一秒里后写的那一版，时间也一样。只有时间正好是整秒时才认不出，再读一次整行来比。
+ */
+async function isStillOwn(entry: OutboxEntry, own: WrittenVersion, context: ReplayContext): Promise<boolean> {
+  if (own.updatedAt % 1000 !== 0) return true;
+  const remote = await context.openRemote();
+  const [row] = await firstValueFrom(remote.findByIds<QueryCacheEntity>(context.identifier, [entry.entityId]));
+  return row !== undefined && isEqual(fieldsOf(context.metadata, row), own.row);
+}
+
+/** 远端回的一行，键名统一成变更日志里的字段名：远端可以用物理列名，外键还可以用关系名 */
+function fieldsOf(metadata: EntityMetadata, row: object): Record<string, unknown> {
+  const names = new Map([...metadata.propertyMap].map(([name, { columnName }]) => [columnName, name]));
+  for (const [index, { name }] of metadata.foreignKeyRelations.entries()) {
+    names.set(name, metadata.foreignKeyNames[index]);
+    names.set(metadata.foreignKeyColumnNames[index], metadata.foreignKeyNames[index]);
+  }
+  return Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [metadata.propertyMap.has(key) ? key : (names.get(key) ?? key), value])
+  );
 }
 
 /** 这条净操作动了哪些列；删除动的是整行。簿记字段不算：远端写自己的值，总和本机的不一样 */
@@ -1115,7 +1148,7 @@ function synthesizeRemoteChange(entry: OutboxEntry, timestamp: Date): AiaoRxChan
 
 /** 发一次远端写，并把结果上报给可达性监视器 */
 async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: ReplayContext): Promise<void> {
-  const { identifier, run, rx, receipts } = context;
+  const { identifier, run, rx } = context;
 
   const write = remoteWrite(await context.openRemote(), identifier, entry, verb);
   if (!write) {
@@ -1130,8 +1163,8 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
     const row = await firstValueFrom(write);
     rx.reachability.report(null);
     run.replayed += 1;
-    for (const id of entry.changeIds) receipts.sent.add(id);
-    recordWritten(receipts, entry, row);
+    for (const id of entry.changeIds) context.receipts.sent.add(id);
+    recordWritten(context, entry, row);
   } catch (error) {
     rx.reachability.report(error);
     run.failures.push({ entityId: entry.entityId, error: error instanceof Error ? error : new Error(String(error)) });
@@ -1139,17 +1172,17 @@ async function replayEntry(entry: OutboxEntry, verb: RemoteWriteVerb, context: R
 }
 
 /** 记下这次写完远端行是哪一版；删除与不回行的适配器没有版本可记 */
-function recordWritten({ written }: OutboxReceipts, entry: OutboxEntry, row: unknown): void {
-  const remote = row as QueryCacheEntity | null | undefined;
-  if (remote?.updatedAt === undefined) {
+function recordWritten({ receipts: { written }, metadata }: ReplayContext, entry: OutboxEntry, row: unknown): void {
+  const remote = row ? fieldsOf(metadata, row) : undefined;
+  if (remote?.['updatedAt'] === undefined) {
     written.delete(entry.key);
     return;
   }
   written.set(entry.key, {
-    updatedAt: new Date(remote.updatedAt).getTime(),
+    updatedAt: new Date(remote['updatedAt'] as string).getTime(),
     authoredAt: entry.lastChange.createdAt,
     columns: new Set(columnsOf(entry)),
-    row: { ...remote }
+    row: remote
   });
 }
 

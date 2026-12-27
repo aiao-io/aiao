@@ -300,11 +300,44 @@ const compact = (changes: readonly RemoteChange[]): ConflictActionEntry[] =>
 /** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后、远端自己填过之后总不一样 */
 export const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
 
-/** 远端给的值与本地读出来的是不是同一个：远端的日期是字符串，bigint 可能是字符串 */
+/** SQLite 没有布尔，读出来是 0 / 1 */
+const asFlag = (value: unknown): unknown => (typeof value === 'number' ? value !== 0 : value);
+
+/** 读成 json；不是 json 的文本给 `undefined` */
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/** json 类的列：本地已经解析好，里面的日期也转成了 `Date`；远端给的可能是对象，也可能是一段文本 */
+const isSameJson = (local: object, remote: unknown): boolean => {
+  const other = typeof remote === 'string' ? parseJson(remote) : remote;
+  if (typeof other !== 'object' || other === null || Array.isArray(local) !== Array.isArray(other)) return false;
+  const fields = Object.keys(local);
+  return (
+    fields.length === Object.keys(other).length &&
+    fields.every(
+      field => Object.hasOwn(other, field) && isSameValue(Reflect.get(local, field), Reflect.get(other, field))
+    )
+  );
+};
+
+/**
+ * 远端给的值与本地读出来的是不是同一个
+ *
+ * @remarks
+ * 远端的日期是字符串，bigint 可能是字符串，布尔可能是 0 / 1，json 类的列可能是一段文本。
+ */
 export const isSameValue = (local: unknown, remote: unknown): boolean => {
+  if (local == null || remote == null) return local == null && remote == null;
   if (local instanceof Date) return local.getTime() === new Date(remote as string).getTime();
   if (typeof local === 'bigint') return String(local) === String(remote);
-  return isEqual(local ?? null, remote ?? null);
+  if (typeof local === 'boolean' || typeof remote === 'boolean') return asFlag(local) === asFlag(remote);
+  if (typeof local === 'object' && !ArrayBuffer.isView(local)) return isSameJson(local, remote);
+  return isEqual(local, remote);
 };
 
 /** 这些新建里，哪些写成对本地那一行的修改也不丢东西：本地已经有这一行，只读字段也都一样 */
