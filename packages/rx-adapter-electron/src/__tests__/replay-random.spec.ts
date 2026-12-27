@@ -24,7 +24,9 @@ const writeInCurrentOrder = async (
         includesCascades,
         write: async step => target.write(step),
         patch: async patch => target.patch(patch),
-        remove: async ({ metadata }, ids) => target.remove(metadata, ids)
+        remove: async ({ metadata }, ids) => target.remove(metadata, ids),
+        attempt: work => target.savepoint(work),
+        mergeLog: work => work()
       });
     } else {
       for (const step of plan.order) {
@@ -55,7 +57,7 @@ describe('重放次序的随机对照', () => {
     )('级联改动记进日志：$logsCascades；RESTRICT 推迟：$defersRestrict', async ({ logsCascades, defersRestrict }) => {
       const world = new ModelWorld(tables);
       const random = new Random(SEED);
-      const tally = { same: 0, written: 0, refused: 0 };
+      const tally = { same: 0, written: 0, refused: 0, corrected: 0, withdrawn: 0, uncertain: 0 };
       const faults: string[] = [];
       for (let index = 0; index < BATCHES; index++) {
         const { initial, batch, wanted } = world.play(random, { logsCascades, edits: 2 + random.below(6), removes });
@@ -77,13 +79,18 @@ describe('重放次序的随机对照', () => {
               )
               .join('\n')
           );
+        const wasRight = !original.failure && original.state === wanted;
+        const isRight = !current.failure && current.state === wanted;
+        const isKept = !current.failure && !original.failure && current.state === original.state;
         if (current.failure && current.state !== start) report('拒绝了，却留下了改动');
-        else if (!original.failure && current.failure) report('以前写得成，现在被拒绝');
-        else if (!original.failure && current.state !== original.state) report('与旧排法写成的不同');
-        else if (original.failure && !current.failure && current.state !== wanted) report('以前拒绝，现在写错');
-        else if (!original.failure) tally.same++;
-        else if (current.failure) tally.refused++;
-        else tally.written++;
+        else if (wasRight && !isRight) report('以前写得对，现在写错或被拒绝');
+        else if (original.failure && !current.failure && !isRight) report('以前拒绝，现在写错');
+        else if (isKept && !isRight && logsCascades) report('以前写错，现在还是错的');
+        else if (!original.failure && !current.failure && !isRight && !isKept) report('以前写错，现在错成另一样');
+        else if (wasRight) tally.same++;
+        else if (isKept) tally.uncertain++;
+        else if (original.failure) tally[isRight ? 'written' : 'refused']++;
+        else tally[isRight ? 'corrected' : 'withdrawn']++;
       }
       if (process.env['REPLAY_REPORT']) console.log(JSON.stringify(tally));
       expect(faults.slice(0, 3), `${faults.length} 批不对`).toEqual([]);

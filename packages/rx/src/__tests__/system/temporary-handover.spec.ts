@@ -194,7 +194,7 @@ const SWAP: Batch = { 'Place a': { slot: '2' }, 'Place b': { slot: '1' } };
 describe('经临时值写：互换与轮换', () => {
   it('不在批里的下级跟着各自的上级走，临时值不留在任何一行', async () => {
     const { route, rows } = await replay({ ...PLACES, 'Parcel p': at('S', '1'), 'Parcel q': at('S', '2') }, SWAP);
-    expect(route).toBe('经临时值');
+    expect(route).toBe('从上级到下级');
     expect(rows).toEqual({
       'Place a': at('S', '2'),
       'Place b': at('S', '1'),
@@ -625,6 +625,81 @@ describe('次序排得开的不走临时值', () => {
     );
     expect(route).toBe('一次写成');
     expect(database.statements).toBe(count);
+  });
+});
+
+describe('次序排得开，下级却会被带歪的：写完核对，对不上就退回重写', () => {
+  /** 甲接手乙的号，乙改到没人用的号；下级跟着甲 */
+  const RELAY: Batch = { 'Parcel p': { slot: '2' }, 'Place b': { slot: '3' }, 'Place a': { slot: '2' } };
+
+  it('接力改号：刚写到新号下面的下级，不被还没让出的旧主人带走', async () => {
+    const { route, rows } = await replay({ ...PLACES, 'Parcel p': at('S', '1') }, RELAY);
+    expect(route).toBe('从上级到下级');
+    expect(rows).toEqual({ 'Place a': at('S', '2'), 'Place b': at('S', '3'), 'Parcel p': at('S', '2') });
+  });
+
+  it('核对得上的不重写：该写几条就写几条', async () => {
+    const { 'Parcel p': parcel, ...places } = RELAY;
+    const { database, route, rows } = await replay(
+      { ...PLACES, 'Parcel p': at('S', '1') },
+      { ...places, 'Parcel p': parcel }
+    );
+    expect(route).toBe('一次写成');
+    expect(database.statements).toBe(3);
+    expect(rows).toMatchObject({ 'Parcel p': at('S', '2') });
+  });
+
+  it('写的时候抛的别的错误原样抛出', async () => {
+    const failure = new Error('磁盘满了');
+    const afterWrite = () => {
+      throw failure;
+    };
+    expect(await failureOf({ ...PLACES, 'Parcel p': at('S', '1') }, RELAY, { afterWrite })).toBe(failure);
+  });
+
+  it.each([true, false])(
+    '旧上级删掉、号由别人接手：留在原号的下级不跟着没了（级联记进日志：%s）',
+    async includesCascades => {
+      const { rows } = await replay(
+        { 'Node a': { code: '1' }, 'Node c': { code: '2' }, 'Tag t': { code: '1' }, 'Tag gone': { code: '1' } },
+        { 'Node a': null, 'Node c': { code: '1' }, 'Tag t': { code: '1' } },
+        { includesCascades }
+      );
+      expect(rows, '批里没提到的照旧跟着删').toEqual({ 'Node c': { code: '1' }, 'Tag t': { code: '1' } });
+    }
+  );
+
+  it('旧上级删掉、号由新建的接手：也一样', async () => {
+    const { rows } = await replay(
+      { 'Node a': { code: '1' }, 'Tag t': { code: '1' } },
+      { 'Node a': null, '+ Node c': { code: '1', parentId: null }, 'Tag t': { code: '1' } }
+    );
+    expect(rows).toMatchObject({ 'Node c': { code: '1' }, 'Tag t': { code: '1' } });
+  });
+
+  it('一条里既让出旧号、又引用接手旧号的那一条：不写成自己的上级，整批拒绝（planning-M4）', async () => {
+    await expectRefused(
+      { 'Dept x': { code: 'X', parentCode: null }, 'Dept y': { code: 'Y', parentCode: 'X' } },
+      { 'Dept y': { code: 'Z', parentCode: 'Y' }, 'Dept x': { code: 'Y' } },
+      {},
+      '唯一索引 code',
+      '它们换了被引用的值',
+      'handover.Dept 的外键绕回它自己'
+    );
+  });
+
+  it('要接手的号由一条等下级离开才能删的记录占着：拒绝，不丢下级', async () => {
+    await expectRefused(
+      {
+        'Node a': { code: 'd' },
+        'Node b': { code: 'e', parentId: 'a' },
+        'Node c': { code: 'b', parentId: 'b' },
+        'Tag t': { code: 'b' }
+      },
+      { 'Node b': null, 'Node c': null, 'Node a': { code: 'e' }, 'Tag t': { code: 'e' } },
+      {},
+      '其中有的号由要删掉的记录占着'
+    );
   });
 });
 

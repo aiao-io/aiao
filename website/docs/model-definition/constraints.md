@@ -102,6 +102,7 @@ export class ItemRevision extends EntityBase {}
   - 拉取时看不出某条下级该跟着原来的上级，还是挂到接手编号的那一条下面；
   - 在 PGlite 上，还有别的记录用 `onUpdate: RESTRICT` 引用着它们原来的值。SQLite 没有这一种。
 - **真有重复：** 整批不写。普通的唯一索引抛 `AiaoRxUniqueViolationError`；用表达式、生成列、`method` 或 `dialects` 声明的，抛的也是 `AiaoRxUniqueHandoverError`，数据库的原始错误在 `cause` 里。改掉重复的值就写得进去。
+- **照次序写会带歪别的记录：** 不是互换，但几条记录换了被引用的值，数据库的级联会把别的记录挂错或一起删掉。平台写完会核对，发现不对就退回重写；外键引用的是同一张表，或者要接手的值还由一条等下级离开才能删的记录占着，重写也写不对，就整批不写，抛 `AiaoRxUniqueHandoverError`。例如部门改了编号，又把旧编号给了它的上级。避开办法与上面第一种相同。
 - **`saveMany()`：** 只调整先后，不拆索引。同一批里互换，或删掉一条再用它的名字，仍抛 `AiaoRxUniqueViolationError`。删掉再用名字的，分两次保存；互换的，第一次先把其中一条存成临时值，第二次再存成最终的值。
 
 用 `onUpdate: RESTRICT` 引用着的，先让引用它们的记录清空或改挂到别处，写进去之后再改回来。报错里写着是哪条外键。

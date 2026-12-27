@@ -266,9 +266,8 @@ export const workingTreeUniqueHandoverConformanceSuite = (context: WorkingTreeCo
       });
     }
 
-    // 接力的次序排得开，不经临时值
-    it.each(SHAPES.slice(0, 2))(
-      '%s：跟着改号的子记录，在别的设备上也挂在同一条父记录下面',
+    it.each(SHAPES)(
+      '%s：跟着改号的子记录，在别的设备上、恢复与放弃之后也挂在同一条父记录下面',
       async (_shape, from, to) => {
         const [places] = KINDS;
         const ids: string[] = [];
@@ -283,14 +282,19 @@ export const workingTreeUniqueHandoverConformanceSuite = (context: WorkingTreeCo
         await commitAll(remote, '换手');
         expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
 
-        const expected = [
-          ...from.map((value, index) => [`原来在 ${value}`, SITE, to[index]]),
-          ['新来的', SITE, to[0]]
-        ].sort();
-        for (const rx of [remote, local]) {
-          const parcels = (await rowsOf(rx, HandoverParcel)) as HandoverParcel[];
-          expect(parcels.map(({ label, site, slot }) => [label, site, slot]).sort()).toEqual(expected);
-        }
+        const slots = async (rx: AiaoRx) =>
+          ((await rowsOf(rx, HandoverParcel)) as HandoverParcel[]).map(({ label, slot }) => [label, slot]).sort();
+        const moved = [...from.map((value, index) => [`原来在 ${value}`, to[index]]), ['新来的', to[0]]].sort();
+        for (const rx of [remote, local]) expect(await slots(rx)).toEqual(moved);
+
+        expect(await remote.workingTree.restore({ commitId: base }, await commitOptionsOf(remote))).toMatchObject({
+          ok: true
+        });
+        expect(await valuesOf(remote, places, ids)).toEqual(from);
+        expect(await slots(remote)).toEqual(from.map(value => [`原来在 ${value}`, value]).sort());
+        expect(await remote.workingTree.discard(await commitOptionsOf(remote))).toMatchObject({ ok: true });
+        expect(await valuesOf(remote, places, ids)).toEqual(to);
+        expect(await slots(remote)).toEqual(moved);
       }
     );
 

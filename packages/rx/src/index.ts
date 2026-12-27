@@ -142,7 +142,7 @@ export {
   writesUpdatesBeforeInserts,
   type LiftedUniqueConstraint
 } from './system/unique-handover.js';
-export { orderUniqueWrites, type TemporaryHandoverPlan, type UniqueWritePlan } from './system/unique-write-order.js';
+export { orderUniqueWrites, type UniqueWritePlan, type VerifiedWritePlan } from './system/unique-write-order.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
 export * from './system/constraint-drift.js';

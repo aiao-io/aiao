@@ -56,6 +56,8 @@ interface Scenario {
   readonly edits: readonly Edit[];
   /** 切回主线、再切过去（与合并），哪一趟要拒绝；默认都写得成 */
   readonly refused?: readonly ('back' | 'forth')[];
+  /** 照普通次序可能就写对了：级联与写入各记一条日志，不合并 */
+  readonly logsCascades?: boolean;
 }
 
 const at = (site: string | null, slot: string | null): Values => ({ site, slot });
@@ -228,6 +230,44 @@ const SCENARIOS: readonly Scenario[] = [
       ['a', { kind: 'k2' }]
     ],
     refused: ['back', 'forth']
+  },
+  {
+    title: '房间接力改号，跟着的东西不挂到中途占过那个号的房间下面',
+    rows: {
+      a: [HandoverRoom, at('S', '1')],
+      b: [HandoverRoom, at('S', '2')],
+      goods: [HandoverGoods, at('S', '1')],
+      moved: [HandoverGoods, at('S', '2')]
+    },
+    edits: [
+      ['b', { slot: '3' }],
+      ['a', { slot: '2' }],
+      ['moved', { slot: '2' }]
+    ],
+    logsCascades: true
+  },
+  {
+    title: '旧上级删掉、别人接手它的编号：贴纸留在原来的编号',
+    rows: {
+      a: [HandoverNode, { code: '1', parentId: null }],
+      c: [HandoverNode, { code: '2', parentId: null }],
+      t: [HandoverSticker, { code: '1' }]
+    },
+    edits: [
+      ['t', { code: null }],
+      ['a', null],
+      ['c', { code: '1' }],
+      ['t', { code: '1' }]
+    ]
+  },
+  {
+    title: '部门改编号，旧编号给了它的上级：不写成自己的上级',
+    rows: { x: [HandoverDept, { code: 'X', parentCode: null }], y: [HandoverDept, { code: 'Y', parentCode: 'X' }] },
+    edits: [
+      ['y', { code: 'Z' }],
+      ['x', { code: 'Y' }]
+    ],
+    refused: ['forth']
   }
 ];
 
@@ -235,7 +275,8 @@ const SCENARIOS: readonly Scenario[] = [
 interface PulledScenario {
   readonly title: string;
   readonly rows: Rows;
-  readonly batch: Readonly<Record<string, Values>>;
+  /** `null` 是删掉 */
+  readonly batch: Readonly<Record<string, Values | null>>;
   /** 写成什么样；拒绝时不给 */
   readonly expected?: Readonly<Record<string, Values>>;
 }
@@ -297,6 +338,17 @@ const PULLED: readonly PulledScenario[] = [
     title: '下级要挂的号换了主人，说不清跟着谁',
     rows: { a: [HandoverRoom, at('S', '1')], b: [HandoverRoom, at('S', '2')], p: [HandoverGoods, at(null, null)] },
     batch: { a: { slot: '2' }, b: { slot: '1' }, p: at('S', '1') }
+  },
+  {
+    title: '旧上级删掉、别人接手它的编号：写明留在那个编号的贴纸还在，没提到的跟着删',
+    rows: {
+      a: [HandoverNode, { code: '1', parentId: null }],
+      c: [HandoverNode, { code: '2', parentId: null }],
+      kept: [HandoverSticker, { code: '1' }],
+      gone: [HandoverSticker, { code: '1' }]
+    },
+    batch: { a: null, c: { code: '1' }, kept: { code: '1' } },
+    expected: { c: { code: '1', parentId: null }, kept: { code: '1' } }
   }
 ];
 
@@ -358,15 +410,15 @@ class NamedRows {
     return state;
   }
 
-  /** 按拉取的方式写入一批更新：不记变更日志 */
-  async pull(batch: Readonly<Record<string, Values>>): Promise<void> {
-    const updates = Object.entries(batch).map(([name, patch]) => {
+  /** 按拉取的方式写入一批更新与删除：不记变更日志 */
+  async pull(batch: Readonly<Record<string, Values | null>>): Promise<void> {
+    const actions: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
+    for (const [name, patch] of Object.entries(batch)) {
       const [Type, entityId] = this.#rows.get(name)!;
       const { namespace, name: entity } = getEntityMetadata(Type);
       const key = getAiaoRxChangeKey({ namespace, entity, entityId } as IAiaoRxChange);
-      return [key, { patch, inversePatch: null }] as const;
-    });
-    const actions: SwitchVersionActions = { deletes: new Map(), updates: new Map(updates), inserts: new Map() };
+      actions[patch ? 'updates' : 'deletes'].set(key, { patch, inversePatch: null });
+    }
     const adapter = await localAdapterOf(this.#rx);
     await adapter.transaction(executor => executor.mergeChanges(actions, undefined, true));
   }
@@ -444,7 +496,7 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
   };
 
   describe(`被外键引用着的唯一值换手（${factory.name}）`, () => {
-    it.each(SCENARIOS)('$title', ({ rows: seed, edits, refused = [] }) =>
+    it.each(SCENARIOS)('$title', ({ rows: seed, edits, refused = [], logsCascades = false }) =>
       withDatabase(async (rows, versionManager) => {
         await rows.seed(seed);
         const initial = await rows.state();
@@ -469,6 +521,7 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
         if (!wanted) expect(changes).toEqual([]);
         // 临时值是「原值~uuid」
         expect(JSON.stringify(changes)).not.toMatch(/~[0-9a-f-]{36}/);
+        if (logsCascades) return;
         const touched = changes.map(({ entity, entityId }) => `${entity} ${entityId}`);
         expect(new Set(touched).size, '一行只记一条').toBe(touched.length);
       })

@@ -326,9 +326,11 @@ export const applySwitchWrites = async (
       includesCascades,
       write: step => runStep(tx, step, tableSet),
       patch: patch => runPatch(tx, patch, tableSet),
-      remove: (removal, ids) => runRemoval(tx, removal, ids, tableSet)
+      remove: (removal, ids) => runRemoval(tx, removal, ids, tableSet),
+      attempt: work => inSavepoint(tx, work),
+      mergeLog: work => withMergedChangeLog(tx, work)
     };
-    return writeUntilSettled(tx, indexes, opaque, tableSet, () => withMergedChangeLog(tx, () => plan.write(target)));
+    return writeUntilSettled(tx, indexes, opaque, tableSet, () => plan.write(target));
   }
   const write = async (): Promise<void> => {
     for (const step of plan.order) {

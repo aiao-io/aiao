@@ -1,11 +1,13 @@
 /**
  * @fileoverview 互换、轮换的唯一值所在的索引被外键引用着、拆不得时怎么写：让圈上的一行先占一个临时值。
  *
- * 只在 `unique-write-order.ts` 排不开时才走这条路。父行一改被引用的值，数据库就顺手改引用着它的下级，中间多走一步临时值，
+ * `unique-write-order.ts` 排不开时走这条路；排得开、写完核对却发现下级被带歪了的也走（见 `verified-write-order.ts`），
+ * 那时多半没有谁要占临时值，要的是下面这种写法。父行一改被引用的值，数据库就顺手改引用着它的下级，中间多走一步临时值，
  * 就多带动一次。所以不预先排好整批的次序，而是照外键的方向**从上级到下级，一个实体一个实体地写**：写到一个实体时，它的上级
  * 都已经是最后的样子，不会再动它；这时重新读它现在的值，再排它自己的换手。
  *
- * `RESTRICT` 不改下级，而是不让上级改：还引用着旧值的下级先松开，轮到它时再写成最终的值。
+ * `RESTRICT` 不改下级，而是不让上级改：还引用着旧值的下级先松开，轮到它时再写成最终的值。旧上级要删掉、它的号由别人
+ * 接手的，留在这个号上的下级也先松开，否则被级联删掉。
  *
  * 写完在同一个事务里核对：写过的每一列都等于写下的值，没删的行都还在。对不上就抛错，由适配器整批退回。
  *
@@ -16,7 +18,7 @@ import { AiaoRxUniqueHandoverError } from '../AiaoRxError.js';
 import type { AiaoRxEntityId } from '../entity/entity.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { EntityForeignKeyMetadata } from '../entity/property-types.interface.js';
-import { OnUpdateAction } from '../entity/relation-types.interface.js';
+import { OnDeleteAction, OnUpdateAction } from '../entity/relation-types.interface.js';
 import { comparable, groupByEntity, readRowsById, type CurrentRowsReader, type RowValues } from './current-rows.js';
 import { temporaryValuesOf } from './temporary-value.js';
 import {
@@ -63,6 +65,9 @@ export interface UniqueWriteRemovalStep<R> {
   readonly ids: readonly AiaoRxEntityId[];
 }
 
+/** 排好的一步：执行一条写入，或者删掉某一组里的几行。 */
+export type OrderedWrite<R, T> = { readonly write: T } | UniqueWriteRemovalStep<R>;
+
 /** 边读边写时怎么读写库；都在同一个事务里，一步做完再做下一步。 */
 export interface UniqueWriteTarget<R, T> {
   /** 读库里现在的值 */
@@ -77,6 +82,15 @@ export interface UniqueWriteTarget<R, T> {
   remove(removal: R, ids: readonly AiaoRxEntityId[]): Promise<void>;
   /** 写入是不是因为还有记录引用着旧值、外键又不让改而被数据库当场拒绝：是就说出哪条外键；从不当场拒绝的后端不给 */
   restrictedBy?(error: unknown): string | undefined;
+  /** 在保存点里做；抛错时先退回开始之前，再上抛 */
+  attempt(work: () => Promise<void>): Promise<void>;
+  /** 做完把这期间新增的变更日志按行合并（{@link mergeRowChanges}）：临时值不留在日志里 */
+  mergeLog(work: () => Promise<void>): Promise<void>;
+}
+
+/** 一组删除：同一个实体的若干行 */
+interface RemovalOfEntity {
+  readonly metadata: EntityMetadata;
 }
 
 /** 要经临时值写的一批 */
@@ -91,12 +105,16 @@ export interface TemporaryHandover<R, T> {
   readonly lifted: readonly LiftedUniqueConstraint[];
   /** 全部实体的元数据 */
   readonly schema: readonly EntityMetadata[];
-  /** 排不开的那一圈；写到一半不得不拒绝时，照它点名索引与记录 */
-  readonly refusal: AiaoRxUniqueHandoverError;
+  /** 写到一半不得不拒绝时，照它点名索引与记录 */
+  readonly refusal: Pick<AiaoRxUniqueHandoverError, 'namespace' | 'entity' | 'index' | 'entityIds'>;
+  /** 点名的几条记录之间是怎么回事，写在原因的开头 */
+  readonly situation: string;
+  /** 这一批用不了这条路的原因；给了就不动手，直接拒绝 */
+  readonly obstacle?: string;
 }
 
 /** 上级改了被引用的值，数据库会改下级、或不让改的动作；别的推迟到提交才查，不影响先后 */
-const ACTING: ReadonlySet<unknown> = new Set([
+export const ACTING: ReadonlySet<unknown> = new Set([
   OnUpdateAction.CASCADE,
   OnUpdateAction.SET_NULL,
   OnUpdateAction.SET_DEFAULT,
@@ -104,7 +122,7 @@ const ACTING: ReadonlySet<unknown> = new Set([
 ]);
 
 /** 一条外键：哪个实体的哪几列，引用哪个实体的哪几列 */
-interface Reference {
+export interface Reference {
   readonly child: string;
   readonly fields: readonly string[];
   readonly parent: string;
@@ -113,10 +131,12 @@ interface Reference {
   readonly restricts: boolean;
   /** 把下级的几列都清空 */
   readonly clears: boolean;
+  /** 删掉上级时连下级一起删 */
+  readonly deletes: boolean;
 }
 
 /** 一行要写的 */
-interface PendingRow<T> {
+export interface PendingRow<T> {
   readonly step: T;
   readonly id: AiaoRxEntityId;
   readonly values: RowValues;
@@ -128,37 +148,47 @@ interface PendingRow<T> {
 }
 
 /** 同一个实体要写的几行 */
-interface Layer<T> {
+export interface Layer<T> {
   readonly metadata: EntityMetadata;
   readonly entity: string;
   readonly rows: readonly PendingRow<T>[];
 }
 
-const entityKeyOf = ({ namespace, name }: EntityMetadata): string => `${namespace}.${name}`;
+export const entityKeyOf = ({ namespace, name }: EntityMetadata): string => `${namespace}.${name}`;
 
 /** 读出来的缺省与 `null` 是一回事 */
-const isSame = (left: unknown, right: unknown): boolean => comparable(left ?? null) === comparable(right ?? null);
+export const isSame = (left: unknown, right: unknown): boolean =>
+  comparable(left ?? null) === comparable(right ?? null);
 
 /** 几列合起来的值；含 NULL 就是没有引用，也没人能引用 */
-const keyOf = (fields: readonly string[], row: RowValues): string | undefined => {
+export const keyOf = (fields: readonly string[], row: RowValues): string | undefined => {
   const values = fields.map(field => row[field] ?? null);
   return values.includes(null) ? undefined : JSON.stringify(values.map(comparable));
 };
+
+/** 一行写完之后，这几列合起来的值 */
+export const finalKeyOf = (
+  fields: readonly string[],
+  { before, values }: Pick<PendingRow<unknown>, 'before' | 'values'>
+): string | undefined => keyOf(fields, { ...before, ...values });
 
 const pick = (row: RowValues, fields: readonly string[]): RowValues =>
   Object.fromEntries(fields.map(field => [field, row[field] ?? null]));
 
 /** 复合外键；关系的外键引用主键，主键不会变 */
-const referencesOf = (child: EntityMetadata): Array<Reference & Pick<EntityForeignKeyMetadata, 'onUpdate'>> =>
-  (child.foreignKeys ?? []).map(({ properties, mappedNamespace, mappedEntity, mappedProperties, onUpdate }) => ({
-    child: entityKeyOf(child),
-    fields: properties,
-    parent: `${mappedNamespace}.${mappedEntity}`,
-    parentFields: mappedProperties,
-    restricts: onUpdate === OnUpdateAction.RESTRICT,
-    clears: onUpdate === OnUpdateAction.SET_NULL,
-    onUpdate
-  }));
+export const referencesOf = (child: EntityMetadata): Array<Reference & Pick<EntityForeignKeyMetadata, 'onUpdate'>> =>
+  (child.foreignKeys ?? []).map(
+    ({ properties, mappedNamespace, mappedEntity, mappedProperties, onUpdate, onDelete }) => ({
+      child: entityKeyOf(child),
+      fields: properties,
+      parent: `${mappedNamespace}.${mappedEntity}`,
+      parentFields: mappedProperties,
+      restricts: onUpdate === OnUpdateAction.RESTRICT,
+      clears: onUpdate === OnUpdateAction.SET_NULL,
+      deletes: onDelete === OnDeleteAction.CASCADE,
+      onUpdate
+    })
+  );
 
 /**
  * 从这一批改了的列出发，找出会动到的外键：上级被带动，引用着它的下级也跟着动。
@@ -246,7 +276,7 @@ class VacatingConcessions implements HandoverConcessions {
 }
 
 /** 把一批经临时值写进去；从头到尾只用一次，重写要另造一个。 */
-class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
+class TemporaryHandoverRun<R extends RemovalOfEntity, T extends UniqueWriteStep> {
   readonly #plan: TemporaryHandover<R, T>;
   readonly #target: UniqueWriteTarget<R, T>;
   readonly #layers: readonly Layer<T>[];
@@ -262,7 +292,9 @@ class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
   }
 
   async run(): Promise<void> {
-    const { early, steps, late } = this.#plan;
+    const { early, steps, late, obstacle } = this.#plan;
+    if (obstacle) throw this.#refuse(obstacle);
+    for (const layer of this.#layers) await this.#detachHeirs(layer);
     for (const { removal, ids } of early) await this.#target.remove(removal, ids);
     for (const layer of this.#layers) await this.#detachLayer(layer);
     for (const layer of this.#layers) await this.#writeLayer(layer);
@@ -274,14 +306,15 @@ class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
   /** 上级在前。上级走得到的实体，下级都走得到，另外还走得到上级本身，所以走得到的个数就是深浅 */
   #sortByDepth(layers: readonly Layer<T>[]): Layer<T>[] {
     const looped = layers.find(({ entity }) => this.#ancestors.get(entity)?.has(entity));
-    if (looped) throw this.#refuse(`而 ${looped.entity} 的外键绕回它自己，先占临时值会带偏引用着它的记录`);
+    if (looped) throw this.#refuse(`而 ${looped.entity} 的外键绕回它自己，写哪一条都会带偏引用着它的记录`);
     const depthOf = ({ entity }: Layer<T>): number => this.#ancestors.get(entity)?.size ?? 0;
     return layers.toSorted((left, right) => depthOf(left) - depthOf(right));
   }
 
   #refuse(reason: string): AiaoRxUniqueHandoverError {
-    const { namespace, entity, index, entityIds } = this.#plan.refusal;
-    return new AiaoRxUniqueHandoverError(namespace, entity, index, entityIds, `它们互相占着对方要的值，${reason}`);
+    const { refusal, situation } = this.#plan;
+    const { namespace, entity, index, entityIds } = refusal;
+    return new AiaoRxUniqueHandoverError(namespace, entity, index, entityIds, `${situation}，${reason}`);
   }
 
   /**
@@ -315,8 +348,9 @@ class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
     } catch (error) {
       const foreignKey = this.#target.restrictedBy?.(error);
       if (foreignKey === undefined) throw error;
-      const { namespace, entity, index, entityIds } = this.#plan.refusal;
-      const reason = `它们互相占着对方要的值，还有别的记录引用着它们原来的值，${foreignKey} 不让改`;
+      const { refusal, situation } = this.#plan;
+      const { namespace, entity, index, entityIds } = refusal;
+      const reason = `${situation}，还有别的记录引用着它们原来的值，${foreignKey} 不让改`;
       const advice =
         '先让那几条记录不再引用它们（清空或改挂到别处）并保存，再重新切换、合并、导入或拉取，成功之后再改回来';
       throw new AiaoRxUniqueHandoverError(namespace, entity, index, entityIds, reason, { cause: error, advice });
@@ -327,29 +361,50 @@ class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
   #movedParents({ parent, parentFields }: Reference): PendingRow<T>[] {
     const rows = this.#layers.find(({ entity }) => entity === parent)?.rows ?? [];
     return rows.filter(({ before, values }) => {
-      return before && keyOf(parentFields, before) !== keyOf(parentFields, { ...before, ...values });
+      return before && keyOf(parentFields, before) !== finalKeyOf(parentFields, { before, values });
     });
   }
 
-  /** 不让上级改值的外键：还引用着旧值的下级先松开。给不出合适的值时照旧，由数据库判断 */
-  async #detachLayer({ metadata, entity, rows }: Layer<T>): Promise<void> {
-    const references = [...this.#active].filter(({ child, restricts }) => child === entity && restricts);
-    const referenced = this.#plan.schema.flatMap(referencesOf).filter(({ parent }) => parent === entity);
+  /** 不让上级改值的外键：还引用着旧值的下级先松开 */
+  async #detachLayer(layer: Layer<T>): Promise<void> {
+    const references = [...this.#active].filter(({ child, restricts }) => child === layer.entity && restricts);
     for (const reference of references) {
-      const parents = this.#movedParents(reference);
-      const left = new Set(parents.map(({ before }) => keyOf(reference.parentFields, before!)));
-      const free = reference.fields.filter(
-        field => !referenced.some(({ parentFields }) => parentFields.includes(field))
-      );
-      for (const row of rows) {
-        const current = { ...row.before, ...row.displaced };
-        const held = keyOf(reference.fields, current);
-        if (held === undefined || !left.has(held)) continue;
-        const values =
-          temporaryValuesOf(metadata, current, free, true) ??
-          temporaryValuesOf(metadata, current, this.#movableFields(entity, row, current, reference.fields));
-        if (values) await this.#displace(metadata, row, current, values);
-      }
+      const left = this.#movedParents(reference).map(({ before }) => keyOf(reference.parentFields, before!));
+      await this.#detach(layer, reference, new Set(left));
+    }
+  }
+
+  /** 旧上级要先删掉、号由别人接手，留在这个号上的下级先松开，免得被级联删掉 */
+  async #detachHeirs(layer: Layer<T>): Promise<void> {
+    for (const reference of referencesOf(layer.metadata)) {
+      const parents = this.#layers.find(({ entity }) => entity === reference.parent);
+      const removals = this.#plan.early.filter(({ removal }) => entityKeyOf(removal.metadata) === reference.parent);
+      if (!reference.deletes || !parents || removals.length === 0) continue;
+      const taken = new Set(parents.rows.map(row => finalKeyOf(reference.parentFields, row)));
+      const removed = removals.flatMap(({ ids }) => ids.map(id => ({ id })));
+      const leaving = await readLayer(this.#target.read, parents.metadata, removed);
+      const inherited = leaving.map(row => row && keyOf(reference.parentFields, row)).filter(key => taken.has(key));
+      const heirs = layer.rows.filter(({ values }) => reference.fields.some(field => values[field] !== undefined));
+      await this.#detach({ ...layer, rows: heirs }, reference, new Set(inherited));
+    }
+  }
+
+  /** 照这条外键引用着 `keys` 里的号的几行先松开；给不出合适的值时照旧，由数据库或写完的核对判断 */
+  async #detach(
+    { metadata, entity, rows }: Layer<T>,
+    { fields }: Pick<Reference, 'fields'>,
+    keys: ReadonlySet<string | undefined>
+  ): Promise<void> {
+    const referenced = this.#plan.schema.flatMap(referencesOf).filter(({ parent }) => parent === entity);
+    const free = fields.filter(field => !referenced.some(upper => upper.parentFields.includes(field)));
+    for (const row of rows) {
+      const current = { ...row.before, ...row.displaced };
+      const held = keyOf(fields, current);
+      if (held === undefined || !keys.has(held)) continue;
+      const values =
+        temporaryValuesOf(metadata, current, free, true) ??
+        temporaryValuesOf(metadata, current, this.#movableFields(entity, row, current, fields));
+      if (values) await this.#displace(metadata, row, current, values);
     }
   }
 
@@ -385,7 +440,9 @@ class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
   }
 
   /** 跟着上级改的外键写成什么：级联记齐了的照这一批，没写的列保持原值；没记齐的，说不准就拒绝 */
-  #settleForeignKeys(entity: string, row: PendingRow<T>, current: RowValues | undefined): void {
+  #settleForeignKeys(entity: string, row: PendingRow<T>, stored: RowValues | undefined): void {
+    // 先松开的下级，占着的是平台写的值，不算上级带动的
+    const current = stored && { ...stored, ...row.displaced };
     for (const reference of this.#active) {
       const written = reference.fields.filter(field => row.values[field] !== undefined);
       if (reference.child !== entity || reference.restricts || written.length === 0) continue;
@@ -472,7 +529,7 @@ class TemporaryHandoverRun<R, T extends UniqueWriteStep> {
 }
 
 /** 读几行现在的值，下标与 `rows` 对应 */
-const readLayer = async (
+export const readLayer = async (
   read: CurrentRowsReader,
   metadata: EntityMetadata,
   rows: ReadonlyArray<{ readonly id: AiaoRxEntityId }>
@@ -482,6 +539,23 @@ const readLayer = async (
   return ids.map(id => current.get(String(id)));
 };
 
+/** 按实体分好要写的几行，连同它们现在的值 */
+export const readLayers = async <T extends UniqueWriteStep>(
+  steps: readonly T[],
+  read: CurrentRowsReader
+): Promise<Layer<T>[]> => {
+  const layers: Layer<T>[] = [];
+  const written = steps.flatMap(step => (step.row ? [{ step, metadata: step.metadata, ...step.row }] : []));
+  for (const [metadata, group] of groupByEntity(written)) {
+    const before = await readLayer(read, metadata, group);
+    const rows = group.map(({ step, id, values, inserted = false }, index) => {
+      return { step, id, values, inserted, before: before[index], displaced: {} };
+    });
+    layers.push({ metadata, entity: entityKeyOf(metadata), rows });
+  }
+  return layers;
+};
+
 /**
  * 把一批经临时值写进去，写完核对。
  *
@@ -489,18 +563,10 @@ const readLayer = async (
  * @param target - 怎么读写库；失败时由调用方整批退回，退回之后可以重写
  * @throws {@link AiaoRxUniqueHandoverError} 这条路也写不对时；这时库里可能写了一半
  */
-export const writeTemporaryHandover = async <R, T extends UniqueWriteStep>(
+export const writeTemporaryHandover = async <R extends RemovalOfEntity, T extends UniqueWriteStep>(
   plan: TemporaryHandover<R, T>,
   target: UniqueWriteTarget<R, T>
 ): Promise<void> => {
-  const layers: Layer<T>[] = [];
-  const written = plan.steps.flatMap(step => (step.row ? [{ step, metadata: step.metadata, ...step.row }] : []));
-  for (const [metadata, group] of groupByEntity(written)) {
-    const before = await readLayer(target.read, metadata, group);
-    const rows = group.map(({ step, id, values, inserted = false }, index) => {
-      return { step, id, values, inserted, before: before[index], displaced: {} };
-    });
-    layers.push({ metadata, entity: entityKeyOf(metadata), rows });
-  }
-  await new TemporaryHandoverRun(plan, target, layers).run();
+  const layers = await readLayers(plan.steps, target.read);
+  await target.mergeLog(() => new TemporaryHandoverRun(plan, target, layers).run());
 };

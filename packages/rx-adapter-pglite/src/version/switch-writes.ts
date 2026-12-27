@@ -352,11 +352,13 @@ export const applySwitchWrites = async (
       write: step => runStep(sink, step),
       patch: patch => runPatch(sink, patch, target),
       remove,
-      restrictedBy
+      restrictedBy,
+      attempt: work => inSavepoint(sink, work),
+      mergeLog: work => withMergedChangeLog(sink, work)
     };
     return writeUntilSettled(sink, indexes, opaque, target, () => {
       clearResults();
-      return withMergedChangeLog(sink, () => plan.write(relay));
+      return plan.write(relay);
     });
   }
   const write = async (): Promise<void> => {

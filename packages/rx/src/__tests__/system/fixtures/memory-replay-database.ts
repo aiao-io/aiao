@@ -70,8 +70,9 @@ export class MemoryReplayDatabase {
     });
 
   /** 照排好的次序写一批 */
-  async replay(batch: Batch): Promise<'一次写成' | '经临时值'> {
+  async replay(batch: Batch): Promise<'一次写成' | '从上级到下级'> {
     const { removals, steps } = this.#parse(batch);
+    let way: '一次写成' | '从上级到下级' = '一次写成';
     const plan = await orderUniqueWrites(removals, steps, this.read, () => this.#schema);
     const target: UniqueWriteTarget<Removal, Step> = {
       read: this.read,
@@ -82,19 +83,35 @@ export class MemoryReplayDatabase {
       },
       patch: async ({ metadata, id, values }) => this.#write(`${metadata.name} ${String(id)}`, values),
       remove: async ({ metadata }, ids) => ids.forEach(id => this.#remove(`${metadata.name} ${String(id)}`)),
-      restrictedBy: error => (error instanceof RestrictedError ? `外键 ${error.message}` : undefined)
+      restrictedBy: error => (error instanceof RestrictedError ? `外键 ${error.message}` : undefined),
+      attempt: work => this.#attempt(work),
+      mergeLog: async work => {
+        way = '从上级到下级';
+        await work();
+      }
     };
     if ('write' in plan) {
       this.#lift(plan.lifted.map(({ constraint }) => constraint.name));
       await plan.write(target);
-      return '经临时值';
+      return way;
     }
     this.#lift(plan.lifted.map(({ constraint }) => constraint.name));
     for (const step of plan.order) {
       if ('write' in step) await target.write(step.write);
       else await target.remove(step.removal, step.ids);
     }
-    return '一次写成';
+    return way;
+  }
+
+  async #attempt(work: () => Promise<void>): Promise<void> {
+    const before = new Map([...this.rows].map(([key, row]) => [key, { ...row }]));
+    try {
+      await work();
+    } catch (error) {
+      this.rows.clear();
+      for (const [key, row] of before) this.rows.set(key, row);
+      throw error;
+    }
   }
 
   #lift(names: readonly string[]): void {

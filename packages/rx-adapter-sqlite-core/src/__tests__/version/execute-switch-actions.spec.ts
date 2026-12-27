@@ -23,7 +23,11 @@ const successResult = (
   results: SqliteSuccessResult['results'] = []
 ): SqliteSuccessResult => ({ sql, rowsAffected, elapsed: 1, results });
 
-const target: SwitchVersionSqlResult['target'] = { tableSet: WorktreeTableSet.MAIN, schema: () => [] };
+const target: SwitchVersionSqlResult['target'] = {
+  tableSet: WorktreeTableSet.MAIN,
+  includesCascades: false,
+  schema: () => []
+};
 
 const emptySwitchAction = (): SwitchVersionSqlResult => ({ target, deletes: [], inserts: [], updates: [] });
 
