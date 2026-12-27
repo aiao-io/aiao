@@ -1382,6 +1382,10 @@
         "kind": "type"
       },
       {
+        "name": "LoggedRowChange",
+        "kind": "type"
+      },
+      {
         "name": "LWWConflictResolver",
         "kind": "both"
       },
@@ -1440,6 +1444,14 @@
       {
         "name": "MergeChangesNext",
         "kind": "type"
+      },
+      {
+        "name": "MergedRowChanges",
+        "kind": "type"
+      },
+      {
+        "name": "mergeRowChanges",
+        "kind": "value"
       },
       {
         "name": "MergeStrategy",
@@ -2978,6 +2990,10 @@
         "kind": "type"
       },
       {
+        "name": "UniqueWriteTarget",
+        "kind": "type"
+      },
+      {
         "name": "UnsupportedAiaoRxChangeVersionError",
         "kind": "both"
       },
@@ -3032,6 +3048,10 @@
       {
         "name": "validateFieldValue",
         "kind": "value"
+      },
+      {
+        "name": "VerifiedWritePlan",
+        "kind": "type"
       },
       {
         "name": "WORKING_TREE_CAPTURE_MOUNT_POINT_METHODS",

@@ -384,12 +384,6 @@ export class AiaoRxUniqueViolationError extends AiaoRxError {
   }
 }
 
-/** {@link AiaoRxUniqueHandoverError} 的附加项。 */
-export interface UniqueHandoverErrorOptions extends ErrorOptions {
-  /** 消息末尾教使用者怎么做；不给就是「先都改成临时值」那一套 */
-  readonly advice?: string;
-}
-
 const TEMPORARY_VALUE_ADVICE =
   '如果是几条记录之间交接取值，先把涉及的几条都改成临时值并保存，停在这一步重新切换、合并或拉取' +
   '（拉取的，在改动它们的设备上改并推送），成功之后再改成最终的值；如果真有重复，改掉重复的值';
@@ -448,8 +442,8 @@ export class AiaoRxUniqueHandoverError extends AiaoRxError {
     readonly entityIds: readonly (string | number | bigint)[],
     /** 为什么排不开 */
     reason: string,
-    /** 数据库报出来时适配器抛出的原始错误，以及换一套做法的说明 */
-    { advice = TEMPORARY_VALUE_ADVICE, ...options }: UniqueHandoverErrorOptions = {}
+    /** 数据库报出来时适配器抛出的原始错误；`advice` 是消息末尾教使用者怎么做，不给就是「先都改成临时值」那一套 */
+    { advice = TEMPORARY_VALUE_ADVICE, ...options }: ErrorOptions & { readonly advice?: string } = {}
   ) {
     const more = entityIds.length > 5 ? ` 等 ${entityIds.length} 条` : '';
     super(
