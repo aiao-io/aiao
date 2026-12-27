@@ -384,6 +384,15 @@ const preview = await sync.cleanupExpired('public', 'Todo', { dryRun: true });
 console.log(`将清理 ${preview.removed} 条记录:`, preview.removedIds);
 ```
 
+服务器上删掉的记录，设备手里还有的会跟着删掉，不管它删的时候符不符合条件。Supabase 的服务端脚本要 0.1.0 起；更早的只通知删的时候还符合条件的。
+
+记录离开条件之后，别人再改它，设备不会知道，手里一直是旧的样子：
+
+- 它改了名、换了上级，原来的名字又给了别的记录，或者原来的上级删掉了：拉取会一直失败，调用一次 `cleanupExpired` 就能接着拉。
+- 用户在这台设备上把它改回符合条件：别人改过的列还是旧的，要等那条记录下次变化才更新。
+
+这样的数据多，就在每次拉取之前调用 `cleanupExpired`。还没推送的记录不会被清掉。
+
 ### 复杂过滤条件
 
 ```ts

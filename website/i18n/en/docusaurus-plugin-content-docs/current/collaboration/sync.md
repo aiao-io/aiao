@@ -327,6 +327,15 @@ const preview = await sync.cleanupExpired('public', 'Todo', { dryRun: true });
 console.log(`Would clean up ${preview.removed} records:`, preview.removedIds);
 ```
 
+When a record is deleted on the server, devices that still have it delete it too, whether or not it matched the filter at that point. With Supabase this needs the server scripts from 0.1.0. Earlier scripts only report deletions of records that still matched.
+
+When others change a record after it stopped matching, devices do not learn about it and keep the old copy:
+
+- The record is renamed or moved to another parent, and another record then takes its old name, or its old parent is deleted. Every pull fails until you call `cleanupExpired` once.
+- The user edits the record on that device so that it matches again. Columns that others changed keep their old values until the record changes again.
+
+If your data often changes this way, call `cleanupExpired` before each pull. Records with changes that were not pushed are never removed.
+
 ### Complex filters
 
 ```ts
