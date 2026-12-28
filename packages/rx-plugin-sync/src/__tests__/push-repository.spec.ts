@@ -2356,8 +2356,9 @@ describe('pushRepository 的被拒标记', () => {
         entity: { namespace: 'public', entity: 'User', entityId: ENTITY_B }
       });
     }
-    // 三条一并落库，且与水位线同一个事务
-    expect(harness.transaction).toHaveBeenCalledTimes(1);
+    // 三条一并落库，且与水位线同一个事务；另一个只读，看远端的唯一值本机被谁占着
+    const calls: readonly (readonly unknown[])[] = harness.transaction.mock.calls;
+    expect(calls.map(([, isLogged]) => isLogged)).toEqual([false, undefined]);
     expect(harness.saveMany.mock.calls.flatMap(([saved]) => saved.map(change => change.id)).sort()).toEqual([1, 2, 3]);
     expect(harness.currentSync.lastPushedChangeId).toBe(3);
     // pushed / rejected 与压缩后条目同口径：originalCount = pushed + failed + rejected + compacted

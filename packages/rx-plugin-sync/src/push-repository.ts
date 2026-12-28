@@ -17,6 +17,7 @@ import {
   assertSingleActiveBranch,
   declareTrustedWrite,
   type EntityType,
+  getAiaoRxChangeKey,
   getEntityMetadata,
   getEntityStatus,
   getOrCreateSyncRecord,
@@ -39,7 +40,8 @@ import {
   type SyncRejection,
   type TransactionExecutor,
   TrustedWriteIntent,
-  tryGetEntityStatus
+  tryGetEntityStatus,
+  uniqueConstraintsOf
 } from '@aiao/rx';
 import { type BranchReach, type PushInFlightSession, RowLog } from '@aiao/rx-plugin-history';
 import { firstValueFrom } from 'rxjs';
@@ -74,6 +76,7 @@ import {
 } from './rejected-branches.js';
 import { type LocalRow, RejectedLocalRows, rowKeyOf, rowRefOf, toPropertyNames } from './rejected-local-rows.js';
 import type { AlignmentRecord } from './rejected-records.js';
+import { staleHoldersOf, type StaleRows, stillStale } from './rejected-stale-holders.js';
 import { instantiateSyncRecord, settleRemoteBackend, stopOnRemoteBackendMismatch } from './remote-backend.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
@@ -1845,6 +1848,12 @@ async function persistPushReceipts(
   const remoteRows = new Map<RepositoryPushPlan, RemoteRows>();
   for (const plan of refused) remoteRows.set(plan, await fetchRejectedRemoteRows(plan));
   const pushable = refused.length > 0 ? await pushableRepositories(sm) : new Set<string>();
+  const { branchIds } = plans[0].source;
+  const localRowsIn = (executor: TransactionExecutor): RejectedLocalRows =>
+    new RejectedLocalRows(executor, sm.rx.config.entities, branchIds, pushable);
+  const stale = new Map<string, Row | undefined>();
+  for (const [plan, rows] of remoteRows)
+    for (const [key, row] of await fetchStaleHolders(plan, rows, localRowsIn)) stale.set(key, row);
   // 回执与水位记的是「这些变更已经在这个远端上」。入口那次核对之后可能隔着整趟拉取与前面的批次，
   // 远端在这期间被重建，这一批就写进了新库：此时记账，这些变更就再也不会推给用户最终认定的那个远端。
   // 远端往返全部结束之后再核对一次，对不上就整轮不落，水位不动，下一次同步按同一水位重推。
@@ -1858,10 +1867,9 @@ async function persistPushReceipts(
       for (const [change, remoteId] of remoteIdsByChange) change.remoteId = remoteId;
       if (remoteIdsByChange.size > 0) await executor.saveMany([...remoteIdsByChange.keys()]);
     }
-    const { branchIds } = plans[0].source;
-    const localRows = new RejectedLocalRows(executor, sm.rx.config.entities, branchIds, pushable);
+    const localRows = localRowsIn(executor);
     const prepared =
-      refused.length > 0 ? await settleRefused(executor, localRows, branchIds[0], remoteRows, pushedAt) : [];
+      refused.length > 0 ? await settleRefused(executor, localRows, branchIds[0], { remoteRows, stale }, pushedAt) : [];
     const recorded = new Map(prepared.map(({ plan, entries }) => [plan, entries]));
     for (const [plan, entries] of recorded) settled.set(plan, entries);
     for (const plan of plans) {
@@ -1899,7 +1907,7 @@ async function settleRefused(
   executor: TransactionExecutor,
   localRows: RejectedLocalRows,
   currentId: string,
-  remoteRows: ReadonlyMap<RepositoryPushPlan, RemoteRows>,
+  { remoteRows, stale }: RemoteState,
   pushedAt: Date
 ): Promise<PreparedRejections[]> {
   const branches = await LocalBranches.read(executor, currentId);
@@ -1907,17 +1915,19 @@ async function settleRefused(
   let round = rejections.keep(new Set());
   const { prepared: first } = round;
   if (first.every(({ entries }) => entries.length === 0)) return first;
-  let alignments = await planPushedBranches(round, rejections.keepable);
+  const following = await stillStale(localRows, stale);
+  let alignments = await planPushedBranches(round, rejections.keepable, following);
   // 留下几行，别的行又可能因此退不回去，重算一遍；每一遍都会少几行
   for (let waiting = waitingOf(alignments, rejections.keepable, currentId); waiting.size > 0;) {
     round = rejections.keep(waiting);
-    alignments = await planPushedBranches(round, rejections.keepable);
+    alignments = await planPushedBranches(round, rejections.keepable, following);
     waiting = waitingOf(alignments, rejections.keepable, currentId);
   }
   const { prepared } = round;
   // 不在这次推送里的分支不用等谁：挡着的行不归这次推送管，等不来，那条分支上就不退
   for (const [view, rows] of round.aligned) {
-    if (!view.isPushed) alignments.push(await planBranch(view, rows, settlingOf(round), rejections.keepable));
+    if (view.isPushed) continue;
+    alignments.push(await planBranch(view, rows, settlingOf(round), rejections.keepable, following));
   }
   const records: AlignmentRecord[] = [];
   for (const alignment of alignments) records.push(...(await recordsOf(alignment)));
@@ -1938,11 +1948,15 @@ const settlingOf = ({ prepared }: SettledRound): ReadonlySet<number> =>
   new Set(prepared.flatMap(({ entries }) => entries.flatMap(({ entry }) => entry.sourceChanges.map(({ id }) => id))));
 
 /** 当前分支与它的祖先各要怎么退：这次推送推的是它们的改动 */
-async function planPushedBranches(round: SettledRound, keepable: ReadonlySet<string>): Promise<BranchAlignment[]> {
+async function planPushedBranches(
+  round: SettledRound,
+  keepable: ReadonlySet<string>,
+  stale: StaleRows
+): Promise<BranchAlignment[]> {
   const settling = settlingOf(round);
   const alignments: BranchAlignment[] = [];
   for (const [view, rows] of round.aligned) {
-    if (view.isPushed) alignments.push(await planBranch(view, rows, settling, keepable));
+    if (view.isPushed) alignments.push(await planBranch(view, rows, settling, keepable, stale));
   }
   return alignments;
 }
@@ -1961,6 +1975,14 @@ const waitingOf = (
 
 /** 见 {@link fetchRejectedRemoteRows} */
 type RemoteRows = ReadonlyMap<string, Row>;
+
+/** 对齐要照着的远端 */
+interface RemoteState {
+  /** 被拒的行 */
+  readonly remoteRows: ReadonlyMap<RepositoryPushPlan, RemoteRows>;
+  /** 占着它们要用的唯一值、本机还没拉到新样子的行，见 `rejected-stale-holders.ts` */
+  readonly stale: StaleRows;
+}
 
 /** 这一轮的被拒，哪些落库、哪些留着 */
 interface RoundRejections {
@@ -2361,21 +2383,59 @@ async function assertPlansOnActiveBranch(
  * @internal
  */
 async function fetchRejectedRemoteRows(plan: RepositoryPushPlan): Promise<RemoteRows> {
-  const { metadata } = plan.source;
   const rows = new Map<string, Row>();
-  const idsByScope = new Map<string, string[]>();
-  for (const { rejection } of plan.rejectedEntries) {
-    const scope = `${rejection.entity.namespace}:${rejection.entity.entity}`;
-    const ids = idsByScope.get(scope) ?? [];
-    ids.push(rejection.entity.entityId);
-    idsByScope.set(scope, ids);
-  }
-
-  for (const [scope, ids] of idsByScope) {
-    const found = await firstValueFrom(plan.remoteAdapter.findByIds<Record<string, unknown>>(scope, ids));
-    for (const row of found) rows.set(`${scope}:${String(row['id'])}`, toPropertyNames(metadata, row));
+  const refused = plan.rejectedEntries.map(({ rejection }) => rejection.entity);
+  for (const [scope, refs] of Map.groupBy(refused, ({ namespace, entity }) => `${namespace}:${entity}`)) {
+    const ids = refs.map(({ entityId }) => entityId);
+    for (const [key, row] of await fetchRemoteRows(plan, scope, ids)) rows.set(key, row);
   }
   return rows;
+}
+
+/** 远端现在的这几行，键是 `namespace:entity:id`；没有的不在里面 */
+async function fetchRemoteRows(plan: RepositoryPushPlan, scope: string, ids: string[]): Promise<RemoteRows> {
+  const found = await firstValueFrom(plan.remoteAdapter.findByIds<Record<string, unknown>>(scope, ids));
+  return new Map(found.map(row => [`${scope}:${String(row['id'])}`, toPropertyNames(plan.source.metadata, row)]));
+}
+
+/**
+ * 被拒的行退回去要用的唯一值，本机占着、远端已经让出来的行：取它们在远端现在的样子，见 `rejected-stale-holders.ts`
+ *
+ * @remarks
+ * 与被拒的行一样在写回执的事务之外取。取来的行要用的值也可能是另一行刚让出来的，接着找，直到没有新的。
+ */
+async function fetchStaleHolders(
+  plan: RepositoryPushPlan,
+  remoteRows: RemoteRows,
+  localRowsIn: (executor: TransactionExecutor) => RejectedLocalRows
+): Promise<StaleRows> {
+  const { localAdapter, metadata } = plan.source;
+  const scope = repositoryKey(plan.repository);
+  const accepted = new Set([...plan.remoteIdsByChange.keys()].map(({ id }) => id));
+  const refused = new Set(plan.rejectedEntries.map(({ entry }) => entry.key));
+  const stale = new Map<string, Row | undefined>();
+  if (uniqueConstraintsOf(metadata).length === 0) return stale;
+  for (let arriving = [...remoteRows.values()]; arriving.length > 0;) {
+    const holders = await localAdapter.transaction(
+      executor => staleHoldersOf(localRowsIn(executor), scope, arriving, accepted),
+      false
+    );
+    const fresh = holders
+      .map(({ id }) => ({
+        id: String(id),
+        key: getAiaoRxChangeKey({ ...plan.repository, entityId: id } as AiaoRxChange)
+      }))
+      .filter(({ key }) => !stale.has(key) && !refused.has(key));
+    if (fresh.length === 0) break;
+    const rows = await fetchRemoteRows(
+      plan,
+      scope,
+      fresh.map(({ id }) => id)
+    );
+    for (const { id, key } of fresh) stale.set(key, rows.get(`${scope}:${id}`));
+    arriving = [...rows.values()];
+  }
+  return stale;
 }
 
 /**
