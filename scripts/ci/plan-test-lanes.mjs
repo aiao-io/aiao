@@ -39,10 +39,12 @@ export const LANE_COUNT = 4;
  *
  * PGlite 一个包的 test 占 714~1200s（6 轮 main 实测，随 runner 波动），而其余最重的 lane 只要约 700s：
  * 它单独决定整个 test 阶段的墙钟。vitest 按文件分片，202 个文件拆两半，两条 lane 各跑约一半。
+ * Electron 的退回、补列用例逐条开关真实的库，两个 worker 跑了 1960s 还没跑完，
+ * 和别的包同一条 lane 超过 job 的 40 分钟上限，被掐断过。
  * 两片的覆盖率由 coverage job 用 scripts/merge-vitest-reports.mjs 合并回 `coverage/packages/<pkg>/`，
  * 所以这里登记的项目必须同时在 ci-template.yml 的 coverage job 里有对应的合并步骤（分片 lane 的覆盖率 artifact 叫 `coverage-shard-<项目>-<i>`，不进 `coverage-lane-*`）。
  */
-export const SHARD_PROJECTS = { 'rx-adapter-pglite': 2 };
+export const SHARD_PROJECTS = { 'rx-adapter-pglite': 2, 'rx-adapter-electron': 2 };
 
 /**
  * 需要本地 Supabase Docker 栈的项目。
@@ -89,7 +91,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template
 export const WEIGHTS = {
   'rx-adapter-pglite': 996,
   'rx-collaboration': 658,
-  'rx-adapter-electron': 481,
+  'rx-adapter-electron': 1960,
   'dev-rx-angular': 420,
   'rx-adapter-sqliteai': 125,
   'rx-model-angular': 265,
