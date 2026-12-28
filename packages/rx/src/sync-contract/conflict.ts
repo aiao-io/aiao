@@ -70,7 +70,7 @@ export type ConflictResolution =
  * 返回 `MERGE` / `DEFER` 会让本轮拉取整体回滚，详见 {@link ConflictResolution}。
  *
  * 通过 {@link PullOptions.conflictResolver} 或 {@link PullRepositoryOptions.conflictResolver}
- * 传入；不传则用 {@link LWWConflictResolver}。
+ * 传入，传了就整行按它的结果取舍；不传时逐个字段合并，两边都改过的字段才比谁后改。
  *
  * @example 交互式选择（返回值仍须落在两种可应用结果上）
  * ```typescript

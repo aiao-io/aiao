@@ -39,6 +39,7 @@ import { commitAndRecord, isStorageNotWritableError } from './committed-transact
 import { withActualTime } from './log-time.js';
 import { entriesOverOwn, isWithinReach, ownAmong, ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { referencesAfter } from './pending-children.js';
+import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
 import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
@@ -854,6 +855,7 @@ async function applyScopedBatch(
       }
 
       let applied = 0;
+      await dropEchoes(pendingScope, applyActions);
       const actionCount = countActions(applyActions);
       if (actionCount > 0) {
         declareTrustedWrite(executor, {

@@ -130,7 +130,7 @@ describe('同一个 id 新建又删掉过，互相抵消：之后被拒照常落
 });
 
 describe('挪进去的上级不在远端：原来的行一条不少', { timeout: 60_000 }, () => {
-  it('别人删掉了要挪进去的文件夹，先拉再推：文件回到原来的文件夹', async () => {
+  it('别人删掉了要挪进去的文件夹，先拉再推：文件夹留下，文件在里面', async () => {
     const mine = await open('甲');
     const [h, k] = [await mine.create('Folder', 'H'), await mine.create('Folder', 'K')];
     const x = await mine.create('File', 'x', h);
@@ -138,8 +138,8 @@ describe('挪进去的上级不在远端：原来的行一条不少', { timeout:
     await removedElsewhere('Folder', k);
     await mine.move('File', x, k);
     await mine.pull();
-    expect((await mine.push()).rejected).toEqual([`File#${x} dependency`]);
-    expect(await mine.rows()).toEqual([`File ${x} x < ${h}`, `Folder ${h} H < -`].sort());
+    expect(await mine.push()).toEqual(DONE);
+    expect(await mine.rows()).toEqual([`File ${x} x < ${k}`, `Folder ${h} H < -`, `Folder ${k} K < -`].sort());
     await expectSettled(mine);
   });
 
@@ -189,8 +189,7 @@ describe('挪进去的上级不在远端：原来的行一条不少', { timeout:
     await expectSettled(mine);
   });
 
-  // 已知限制：拉取删掉 K 时本机级联删掉了 x 和里面的 f；远端只拒绝了 x，f 没有回执，补不回来
-  it('先拉再推，挪的是整个文件夹：文件夹补得回来，里面没动过的文件补不回来（记下现在的结果）', async () => {
+  it('先拉再推，挪的是整个文件夹：两层文件夹和里面没动过的文件都在', async () => {
     const mine = await open('甲');
     const [h, k] = [await mine.create('Folder', 'H'), await mine.create('Folder', 'K')];
     const x = await mine.create('Folder', 'x', h);
@@ -199,10 +198,11 @@ describe('挪进去的上级不在远端：原来的行一条不少', { timeout:
     await removedElsewhere('Folder', k);
     await mine.move('Folder', x, k);
     await mine.pull();
-    expect((await mine.push()).rejected).toEqual([`Folder#${x} dependency`]);
-    await mine.pull();
-    expect(await mine.rows()).toEqual([`Folder ${h} H < -`, `Folder ${x} x < ${h}`].sort());
-    expect(await serverRows(server)).toContain(`File ${f} f < ${x}`);
+    expect(await mine.push()).toEqual(DONE);
+    expect(await mine.rows()).toEqual(
+      [`File ${f} f < ${x}`, `Folder ${h} H < -`, `Folder ${k} K < -`, `Folder ${x} x < ${k}`].sort()
+    );
+    await expectSettled(mine);
   });
 
   it('旧书架改了名，名字给了被拒的新书架：两边的名字都退得回去', async () => {

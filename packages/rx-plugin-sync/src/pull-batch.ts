@@ -45,6 +45,7 @@ import { buildDependencyGraph } from './dependency-graph.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { takesWrittenAlong } from './pending-children.js';
+import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
 import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
@@ -563,6 +564,7 @@ async function pullBatchOnce(
     if (isJoinable && (await takesWrittenAlong(roundOf(pendingScope, applyTogether)))) rejoinPage(attempt);
     const lastRemoteId = [...changesByEntity.values()].flat().reduce((max, { id }) => Math.max(max, id), 0);
     await markLocalChangesSuperseded(changeRepo, superseded, lastRemoteId);
+    await dropEchoes(pendingScope, applyTogether);
     totalApplied = countActions(applyTogether);
     if (totalApplied > 0) {
       // disableTriggers=true 确保不生成本地 AiaoRxChange 记录

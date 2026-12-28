@@ -93,6 +93,14 @@ describe('撤销候选', () => {
     expect(ids(filterUndoableHistories(histories, new Map(), 0, null, 4))).toEqual([6, 5]);
   });
 
+  it('拉取照抄的一条按原来那条的位置算：原来被继承了、或在撤销边界之前，照抄之后仍撤不了', () => {
+    const copied = history(change(9, { localId: 3 }));
+    expect(partitionUndoableHistories([copied], new Map(), 0, null, 4)).toEqual({ undoable: [], inherited: [copied] });
+    expect(partitionUndoableHistories([copied], new Map(), 3)).toEqual({ undoable: [], inherited: [] });
+    expect(ids(filterUndoableHistories([copied], new Map(), 2, null, 2))).toEqual([9]);
+    expect(historyBarrierOf(copied, [{ branchId: 'work', fromChangeId: 4 }]).branchIds).toEqual(['work']);
+  });
+
   it('因别的原因撤销不了的（已推送、已撤销）不算被继承，免得把原因说错', () => {
     const pushed = history(change(2));
     const reverted = { ...history(change(1)), reverted: true };
