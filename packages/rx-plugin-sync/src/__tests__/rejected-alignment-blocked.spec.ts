@@ -9,6 +9,7 @@ import {
   repositoryKey,
   type SwitchVersionActions
 } from '@aiao/rx';
+import type { BranchReach } from '@aiao/rx-plugin-history';
 import { describe, expect, it } from 'vitest';
 import { dropBlocked } from '../rejected-alignment-blocked.js';
 import { type LocalRow, type RejectedLocalRows, rowKeyOf, type RowRef } from '../rejected-local-rows.js';
@@ -31,6 +32,7 @@ const localRowsOf = (titles: Readonly<Record<string, string>>, unpushed: readonl
   return {
     metadataOf: () => metadata,
     parentsOf: () => [],
+    referencesTo: () => [],
     childrenOf: async () => new Map(),
     find: async (_: string, wanted: Readonly<Record<string, readonly unknown[]>>) =>
       rows.filter(({ row }) => Object.entries(wanted).every(([field, values]) => values.includes(row[field]))),
@@ -48,6 +50,8 @@ const renames = (titles: Readonly<Record<string, string>>): SwitchVersionActions
 });
 
 const NOTHING: ReadonlySet<number> = new Set();
+/** 没有外键，用不到分支 */
+const REACH = {} as BranchReach;
 
 // 甲乙丙丁依次往后挪了一个名字，全部被拒；新来的占了甲原来的
 const SHIFTED = { 甲: 'p1', 乙: 'p2', 丙: 'p3', 丁: 'p4', 新: 'p0' };
@@ -56,8 +60,9 @@ const BEFORE = { 丁: 'p3', 丙: 'p2', 乙: 'p1', 甲: 'p0' };
 describe('dropBlocked', () => {
   it('挡路的行自己也要等：一整串一次就认完', async () => {
     const actions = renames(BEFORE);
-    const waiting = await dropBlocked(
+    const { waiting } = await dropBlocked(
       localRowsOf(SHIFTED, ['新']),
+      REACH,
       actions,
       NOTHING,
       new Set(Object.keys(BEFORE).map(keyOf))
@@ -68,8 +73,9 @@ describe('dropBlocked', () => {
 
   it('挡路的行没有改动要推：一整串都不退，也不等', async () => {
     const actions = renames(BEFORE);
-    const waiting = await dropBlocked(
+    const { waiting } = await dropBlocked(
       localRowsOf(SHIFTED, []),
+      REACH,
       actions,
       NOTHING,
       new Set(Object.keys(BEFORE).map(keyOf))
@@ -80,8 +86,9 @@ describe('dropBlocked', () => {
 
   it('当中有一行留不到下一次：等到它为止，它后面的等不来', async () => {
     const actions = renames(BEFORE);
-    const waiting = await dropBlocked(
+    const { waiting } = await dropBlocked(
       localRowsOf(SHIFTED, ['新']),
+      REACH,
       actions,
       NOTHING,
       new Set(['甲', '丙', '丁'].map(keyOf))
@@ -92,7 +99,7 @@ describe('dropBlocked', () => {
   it('没有谁挡着的照样退', async () => {
     const actions = renames({ ...BEFORE, 戊: 'p9' });
     const rows = localRowsOf({ ...SHIFTED, 戊: 'p8' }, ['新']);
-    const waiting = await dropBlocked(rows, actions, NOTHING, new Set(Object.keys(BEFORE).map(keyOf)));
+    const { waiting } = await dropBlocked(rows, REACH, actions, NOTHING, new Set(Object.keys(BEFORE).map(keyOf)));
     expect(waiting.has(keyOf('戊'))).toBe(false);
     expect([...actions.updates.keys()]).toEqual([keyOf('戊')]);
   });

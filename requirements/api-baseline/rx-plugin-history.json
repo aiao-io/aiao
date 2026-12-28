@@ -18,6 +18,10 @@
         "kind": "type"
       },
       {
+        "name": "BranchReach",
+        "kind": "both"
+      },
+      {
         "name": "BranchSwitchInterruptedError",
         "kind": "both"
       },
@@ -31,6 +35,14 @@
       },
       {
         "name": "find_switch_branch_step",
+        "kind": "value"
+      },
+      {
+        "name": "FindSwitchMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "fold_switch_segments",
         "kind": "value"
       },
       {
@@ -52,6 +64,10 @@
       {
         "name": "keep_table_set_actions",
         "kind": "value"
+      },
+      {
+        "name": "LoggedRow",
+        "kind": "type"
       },
       {
         "name": "MAX_SWITCH_ACTION_ATTEMPTS",
@@ -102,11 +118,19 @@
         "kind": "type"
       },
       {
+        "name": "RowLog",
+        "kind": "both"
+      },
+      {
         "name": "SwitchBranchActionReaders",
         "kind": "type"
       },
       {
         "name": "SwitchBranchStep",
+        "kind": "type"
+      },
+      {
+        "name": "SwitchSegment",
         "kind": "type"
       },
       {

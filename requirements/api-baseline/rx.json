@@ -1446,6 +1446,10 @@
         "kind": "type"
       },
       {
+        "name": "LOCAL_ONLY_REMOTE_ID",
+        "kind": "value"
+      },
+      {
         "name": "LocalAiaoRxAdapter",
         "kind": "type"
       },
@@ -1460,6 +1464,10 @@
       {
         "name": "lostIndexes",
         "kind": "value"
+      },
+      {
+        "name": "LoggedRowChange",
+        "kind": "type"
       },
       {
         "name": "LWWConflictResolver",
@@ -1524,6 +1532,14 @@
       {
         "name": "MergeChangesNext",
         "kind": "type"
+      },
+      {
+        "name": "MergedRowChanges",
+        "kind": "type"
+      },
+      {
+        "name": "mergeRowChanges",
+        "kind": "value"
       },
       {
         "name": "MergeStrategy",
@@ -1628,6 +1644,10 @@
       {
         "name": "OnUpdateAction",
         "kind": "both"
+      },
+      {
+        "name": "opaqueUniqueIndexesOf",
+        "kind": "value"
       },
       {
         "name": "OperatorName",
@@ -3194,7 +3214,15 @@
         "kind": "type"
       },
       {
+        "name": "UniqueWriteRowPatch",
+        "kind": "type"
+      },
+      {
         "name": "UniqueWriteStep",
+        "kind": "type"
+      },
+      {
+        "name": "UniqueWriteTarget",
         "kind": "type"
       },
       {
@@ -3252,6 +3280,10 @@
       {
         "name": "validateFieldValue",
         "kind": "value"
+      },
+      {
+        "name": "VerifiedWritePlan",
+        "kind": "type"
       },
       {
         "name": "WORKING_TREE_CAPTURE_MOUNT_POINT_METHODS",

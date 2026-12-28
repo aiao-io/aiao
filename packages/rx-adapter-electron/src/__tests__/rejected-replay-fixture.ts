@@ -11,6 +11,7 @@ import {
   EntityBase,
   type EntityType,
   getAiaoRxChangeKey,
+  LOCAL_ONLY_REMOTE_ID,
   type LocalAiaoRxAdapter,
   OnDeleteAction,
   type Plugin,
@@ -159,16 +160,20 @@ export class Device {
     this.#entities = new Map(entities.map((entity, index) => [TABLES[index].table as Table, entity]));
   }
 
-  /** @param plugins - 历史与同步之外还要装的 */
+  /**
+   * @param plugins - 历史与同步之外还要装的
+   * @param dbName - 本地库的名字；与另一台的相同，就是同一个库的另一个标签页
+   */
   static async open(
     clientId: string,
     server: ReferenceServer,
     { adapter, create }: LocalDatabase,
-    plugins: readonly Plugin[] = []
+    plugins: readonly Plugin[] = [],
+    dbName = `rejected-replay-${crypto.randomUUID()}`
   ): Promise<Device> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
-      dbName: `rejected-replay-${crypto.randomUUID()}`,
+      dbName,
       context: { clientId },
       entities,
       sync: { type: SyncType.Full, local: { adapter }, remote: { adapter: REMOTE } }
@@ -189,8 +194,39 @@ export class Device {
     return id;
   }
 
+  /** 一次建好几行 */
+  async createMany(table: Table, rows: readonly Row[]): Promise<string[]> {
+    const EntityClass = this.#entities.get(table)!;
+    const ids = rows.map(() => crypto.randomUUID());
+    const entities = rows.map((values, index) =>
+      Object.assign(new EntityClass() as EntityBase, { id: ids[index], ...values })
+    );
+    await (await this.#adapter()).transaction(executor => executor.saveMany(entities as never));
+    return ids;
+  }
+
+  /** 一次改好几行，改成同样的值 */
+  async updateMany(table: Table, ids: readonly string[], values: Row): Promise<void> {
+    const entities: EntityBase[] = [];
+    for (const id of ids) entities.push(Object.assign(await this.#find(table, id), values));
+    await (await this.#adapter()).transaction(executor => executor.saveMany(entities as never));
+  }
+
   async update(table: Table, id: string, values: Row): Promise<void> {
     await Object.assign(await this.#find(table, id), values).save();
+  }
+
+  /** 一个事务：把文件移出文件夹，再删掉文件夹 */
+  async emptyAndRemove(folder: string, files: readonly string[]): Promise<void> {
+    const moved: EntityBase[] = [];
+    for (const id of files) moved.push(Object.assign(await this.#find('ReplayFile', id), { folderId: null }));
+    const emptied = await this.#find('ReplayFolder', folder);
+    await (
+      await this.#adapter()
+    ).transaction(async executor => {
+      await executor.saveMany(moved as never);
+      await executor.removeMany([emptied] as never);
+    });
   }
 
   /** 界面上改了、还没保存 */
@@ -254,6 +290,84 @@ export class Device {
       );
     };
     adapter.transaction = failing as typeof transaction;
+  }
+
+  /** 推送读到这张表的待推变更之前，先做完一件事；只等下一次 */
+  beforePushReads(table: Table, run: () => Promise<unknown>): Promise<void> {
+    return this.#aroundPushRead(table, async read => {
+      await run();
+      return read();
+    });
+  }
+
+  /** 推送读到这张表的待推变更之后、拿去用之前，先做完一件事；只等下一次 */
+  afterPushReads(table: Table, run: () => Promise<unknown>): Promise<void> {
+    return this.#aroundPushRead(table, async read => {
+      const changes = await read();
+      await run();
+      return changes;
+    });
+  }
+
+  /** 跑一段，数它在写事务里查了几次变更日志 */
+  async logReadsDuring(run: () => Promise<unknown>): Promise<number> {
+    const adapter = await this.#adapter();
+    const { transaction } = adapter;
+    let reads = 0;
+    const counting = (
+      work: (executor: TransactionExecutor) => Promise<unknown>,
+      ...rest: [boolean?]
+    ): Promise<unknown> =>
+      transaction.call(
+        adapter,
+        executor => {
+          const getRepository = executor.getRepository.bind(executor) as (entity: EntityType) => { find: unknown };
+          const counted = (entity: EntityType): { find: unknown } => {
+            const repository = getRepository(entity);
+            if ((entity as unknown) !== AiaoRxChange) return repository;
+            const find = (repository.find as (options: unknown) => unknown).bind(repository);
+            return Object.assign(repository, {
+              find: (options: unknown) => {
+                reads += 1;
+                return find(options);
+              }
+            });
+          };
+          Object.assign(executor, { getRepository: counted });
+          return work(executor);
+        },
+        ...rest
+      );
+    adapter.transaction = counting as typeof transaction;
+    await run();
+    adapter.transaction = transaction;
+    return reads;
+  }
+
+  /** 跑一段，退回远端的那一步只改业务表、不进日志：0.0.31 就是这样写的 */
+  async withoutPutBackLog(run: () => Promise<unknown>): Promise<void> {
+    const adapter = await this.#adapter();
+    const { transaction } = adapter;
+    const unlogged = (
+      work: (executor: TransactionExecutor) => Promise<unknown>,
+      ...rest: [boolean?]
+    ): Promise<unknown> =>
+      transaction.call(
+        adapter,
+        executor => {
+          const mergeChanges = executor.mergeChanges.bind(executor);
+          const isPutBack = ({ remoteId }: { remoteId?: number | null }): boolean => remoteId === LOCAL_ONLY_REMOTE_ID;
+          Object.assign(executor, {
+            mergeChanges: (...[actions, changes, isSilent]: Parameters<TransactionExecutor['mergeChanges']>) =>
+              mergeChanges(actions, changes?.some(isPutBack) ? undefined : changes, isSilent)
+          });
+          return work(executor);
+        },
+        ...rest
+      );
+    adapter.transaction = unlogged as typeof transaction;
+    await run();
+    adapter.transaction = transaction;
   }
 
   /** 还有几条没推上去：与界面上的待推数同一个来源 */
@@ -350,7 +464,7 @@ export class Device {
       );
       const [idAt, typeAt, remoteAt] = ['entityId', 'type', 'remoteId'].map(name => columns.indexOf(name));
       return rows
-        .filter(row => row[remoteAt] !== null)
+        .filter(row => row[remoteAt] !== null && row[remoteAt] !== LOCAL_ONLY_REMOTE_ID)
         .map(row => ({ id: ids.find(id => String(row[idAt]).includes(id)), type: row[typeAt] }))
         .flatMap(({ id, type }) => (id === undefined ? [] : [`${id} ${type}`]));
     });
@@ -369,6 +483,25 @@ export class Device {
     await adapter.transaction(executor =>
       executor.mergeChanges({ deletes, updates: new Map(), inserts: new Map() }, undefined, true)
     );
+  }
+
+  /** 插在下一次问到这张表变更的查询前后；几张表合成一条查询时，条件嵌在里层 */
+  async #aroundPushRead(
+    table: Table,
+    around: (read: () => Promise<AiaoRxChange[]>) => Promise<AiaoRxChange[]>
+  ): Promise<void> {
+    const log = (await this.#adapter()).getRepository(AiaoRxChange);
+    const { find } = log;
+    type Rule = { readonly field?: string; readonly value?: unknown; readonly rules?: readonly Rule[] };
+    const asks = ({ field, value, rules }: Rule): boolean =>
+      (field === 'entity' && [value].flat().includes(table)) || (rules ?? []).some(asks);
+    const waiting = (options: Parameters<typeof find>[0]): ReturnType<typeof find> => {
+      const read = (): ReturnType<typeof find> => find.call(log, options);
+      if (!asks(options.where as Rule)) return read();
+      log.find = find;
+      return around(read) as ReturnType<typeof find>;
+    };
+    log.find = waiting as typeof find;
   }
 
   async #read<T>(run: (executor: TransactionExecutor) => Promise<T>): Promise<T> {

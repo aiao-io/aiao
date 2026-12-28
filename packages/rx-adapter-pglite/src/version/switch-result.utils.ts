@@ -220,7 +220,13 @@ export const convertSwitchResultToSql = async (
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
   const { deletes, inserts, updates } = actions;
   const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
-  const result: SwitchVersionSqlResult = { target: { tableSet, schema }, deletes: [], inserts: [], updates: [] };
+  const includesCascades = actions.includesCascades === true;
+  const result: SwitchVersionSqlResult = {
+    target: { tableSet, schema, includesCascades },
+    deletes: [],
+    inserts: [],
+    updates: []
+  };
 
   /*
    * 处理删除操作
@@ -326,7 +332,11 @@ export const convertSwitchResultToSql = async (
       });
       const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns, filled)} RETURNING *;`;
       sqlStatements.push(getSqlWithParams(upsertSql, insertParams));
-      rows.push({ id: entityDataRaw['id'] as EntityId, values: uniqueWriteValuesOf(metadata, entityData) });
+      rows.push({
+        id: entityDataRaw['id'] as EntityId,
+        values: uniqueWriteValuesOf(metadata, entityData),
+        inserted: true
+      });
     }
     const combinedSql = sqlStatements.join('---STATEMENT_SEPARATOR---');
 

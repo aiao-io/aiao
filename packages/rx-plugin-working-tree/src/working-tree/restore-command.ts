@@ -319,7 +319,8 @@ const planRestore = (
 ): RestorePlan => {
   const units = selectTargetUnits(unitsToUndoOf(context, changeSets), entities);
   const identity: RestoredEntryIdentity = { branchId, unitId: uuid() };
-  const entries = foldRestoreDelta(units, identity).map(row => toRestoredEntry(context, identity, row));
+  const delta = foldRestoreDelta(units, identity, context.codec);
+  const entries = delta.map(row => toRestoredEntry(context, identity, row));
   const actions = projectionActionsOf(
     entries.map(entry => decodeWorkingTreeEntryUnit(context.codec, entry)),
     'apply'

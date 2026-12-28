@@ -20,7 +20,8 @@ import {
   type EntityMetadata,
   type EntityType,
   getEntityMetadata,
-  isAdapterShutdownError
+  isAdapterShutdownError,
+  LOCAL_ONLY_REMOTE_ID
 } from '@aiao/rx';
 import { chunk, unionBy } from '@aiao/utils';
 import { AiaoRxAdapterPGlite } from './AiaoRxAdapterPGlite.js';
@@ -79,6 +80,9 @@ const isAiaoRxChangeEntity = (entity: object): entity is AiaoRxChange => {
  *
  * @param adapter - 适配器
  * @param changes - 变更行
+ *
+ * @remarks
+ * 本机自己退回的那一步（{@link LOCAL_ONLY_REMOTE_ID}）不派：表变没变、变了什么，写表的那一头已经派过。
  */
 const emitChangeEvent = (adapter: AiaoRxAdapterPGlite, changes: AiaoRxChange[]): void => {
   const created: AiaoRxEntityLocalCreatedEventData<EventEntityType>[] = [];
@@ -86,6 +90,7 @@ const emitChangeEvent = (adapter: AiaoRxAdapterPGlite, changes: AiaoRxChange[]):
   const removed: AiaoRxEntityLocalRemovedEventData<EventEntityType>[] = [];
 
   for (const change of changes) {
+    if (change.remoteId === LOCAL_ONLY_REMOTE_ID) continue;
     if (!change.namespace || !change.entity) {
       console.warn(`AiaoRxChange record missing namespace or entity: id=${change.id}`);
       continue;

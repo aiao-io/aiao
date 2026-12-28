@@ -23,11 +23,18 @@ const successResult = (
   results: SqliteSuccessResult['results'] = []
 ): SqliteSuccessResult => ({ sql, rowsAffected, elapsed: 1, results });
 
-const target: SwitchVersionSqlResult['target'] = { tableSet: WorktreeTableSet.MAIN, schema: () => [] };
+const target: SwitchVersionSqlResult['target'] = {
+  tableSet: WorktreeTableSet.MAIN,
+  includesCascades: false,
+  schema: () => []
+};
 
 const emptySwitchAction = (): SwitchVersionSqlResult => ({ target, deletes: [], inserts: [], updates: [] });
 
 type LocalChange = Omit<AiaoRxChange, 'id'>;
+
+/** 形状合法的信封：写日志只看形状，不解密 */
+const envelopeOf = (cipher: string) => `2|AGCM256|${'k'.repeat(11)}|${'i'.repeat(16)}|${cipher}|${'t'.repeat(22)}`;
 
 const createLocalChange = (overrides: Partial<LocalChange> = {}): LocalChange =>
   ({
@@ -36,8 +43,8 @@ const createLocalChange = (overrides: Partial<LocalChange> = {}): LocalChange =>
     entity: 'SecretEntity',
     branchId: 'main',
     entityId: 'secret-1',
-    patch: { secret: 'top-secret', plain: 'visible' },
-    inversePatch: { secret: 'old-secret' },
+    patch: { secret: envelopeOf('next'), plain: 'visible' },
+    inversePatch: { secret: envelopeOf('previous') },
     ...overrides
   }) as unknown as LocalChange;
 
@@ -396,7 +403,7 @@ describe('execute_switch_actions', () => {
     expect(internalQuery).not.toHaveBeenCalled();
   });
 
-  it('禁用触发器时写入加密 localChanges，并在受保护事务中重建当前分支触发器', async () => {
+  it('禁用触发器时照样写 localChanges：信封原样写下、明文拒绝，并在受保护事务中重建当前分支触发器', async () => {
     const encryptedMetadata = transitionMetadata({
       name: 'SecretEntity',
       namespace: 'secure',
@@ -471,15 +478,20 @@ describe('execute_switch_actions', () => {
 
     const localChangesSql = calls.find(sql => sql.startsWith('INSERT INTO "rx$rx_change"'));
     expect(localChangesSql).toBeDefined();
-    expect(localChangesSql).toContain('1|AGCM256|encrypted');
+    expect(localChangesSql).toContain(envelopeOf('next'));
+    expect(localChangesSql).toContain(envelopeOf('previous'));
     expect(localChangesSql).toContain('visible');
-    expect(localChangesSql).not.toContain('top-secret');
-    expect(localChangesSql).not.toContain('old-secret');
     expect(localChangesSql).toContain('NULL');
-    expect(encrypt).toHaveBeenCalledTimes(2);
+    expect(encrypt).not.toHaveBeenCalled();
     // 触发器按当前分支（feature）重挂；分支表不写（US-314 B1.3）
     expect(calls.some(sql => sql.includes('CREATE TRIGGER') && sql.includes(`'feature'`))).toBe(true);
     expect(calls.some(sql => sql.includes('UPDATE "rx$rx_branch"'))).toBe(false);
+
+    const plaintext = createLocalChange({ patch: { secret: 'top-secret' } } as unknown as Partial<LocalChange>);
+    await expect(execute_switch_actions(adapter, emptySwitchAction(), true, [plaintext])).rejects.toThrow(
+      'secret_entity.secret_ciphertext 要原样写下信封，拿到的却是明文'
+    );
+    expect(calls.join('\n')).not.toContain('top-secret');
   });
 
   it('派发事件时覆盖缺失 change 与缺失 SELECT 结果：删除不看 change，创建和更新退回库里的行', async () => {

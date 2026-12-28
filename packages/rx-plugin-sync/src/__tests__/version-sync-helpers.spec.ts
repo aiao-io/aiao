@@ -1,4 +1,11 @@
-import { type AiaoRxBranch, AiaoRxSync, getOrCreateSyncRecord, type IRepository, WorktreeTableSet } from '@aiao/rx';
+import {
+  type AiaoRxBranch,
+  AiaoRxSync,
+  getOrCreateSyncRecord,
+  type IRepository,
+  LOCAL_ONLY_REMOTE_ID,
+  WorktreeTableSet
+} from '@aiao/rx';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getAncestorBranchIds } from '../branch-utils.js';
 import { pushBranch } from '../push-branch.js';
@@ -164,6 +171,18 @@ describe('push-branch', () => {
       { id: 'feature', fromChangeId: 42, local: true, remote: true, parentId: 'main' },
       { pushBranches },
       [{ id: 42, remoteId: null }]
+    );
+
+    await expect(pushBranch(harness.vm)).resolves.toEqual({ synced: 1, skipped: [], forkPointPending: true });
+    expect(pushBranches).toHaveBeenCalledWith([expect.objectContaining({ fromChangeId: null })]);
+  });
+
+  it('分叉点是本机自己退回的那一步（远端号 0）：远端没有这一条，发 null，不把 0 当远端 id 发出去', async () => {
+    const pushBranches = vi.fn(async () => ({ synced: 1, skipped: [] }));
+    const harness = createPushManager(
+      { id: 'feature', fromChangeId: 42, local: true, remote: true, parentId: 'main' },
+      { pushBranches },
+      [{ id: 42, remoteId: LOCAL_ONLY_REMOTE_ID }]
     );
 
     await expect(pushBranch(harness.vm)).resolves.toEqual({ synced: 1, skipped: [], forkPointPending: true });

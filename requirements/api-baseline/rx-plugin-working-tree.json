@@ -1134,6 +1134,10 @@
         "kind": "value"
       },
       {
+        "name": "WORKING_TREE_HANDOVER_ENTITIES",
+        "kind": "value"
+      },
+      {
         "name": "workingTreeBranchesConformanceSuite",
         "kind": "value"
       },
@@ -1175,6 +1179,10 @@
       },
       {
         "name": "workingTreeSwitchWindowConformanceSuite",
+        "kind": "value"
+      },
+      {
+        "name": "workingTreeUniqueHandoverConformanceSuite",
         "kind": "value"
       },
       {

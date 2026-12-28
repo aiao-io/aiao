@@ -17,6 +17,17 @@ import { IAiaoRxChange } from './system.interface.js';
 import { AiaoRxChangeOrderByField, AiaoRxChangeRuleGroup, AiaoRxChangeStaticTypes } from './types.js';
 
 /**
+ * 一条变更远端没有、也不会有时，{@link AiaoRxChange.remoteId} 记的值。
+ *
+ * @remarks
+ * 本机为了和远端一致自己退回的那一步记这个值：切换分支照它重放，推送、撤销、待推计数按「远端号非空」把它排除。
+ * 远端的号从 1 起，不会撞上。拿远端号换算两端的位置时，它和没有远端号一样，表示远端不知道这一条。
+ *
+ * @internal
+ */
+export const LOCAL_ONLY_REMOTE_ID = 0;
+
+/**
  * 数据库变更记录
  *
  * 用于记录数据库中所有实体的更改历史
@@ -146,8 +157,12 @@ export class AiaoRxChange implements IAiaoRxChange {
   id!: number;
 
   /**
-   * 远程变更 ID
-   * 说明这个变更是远程同步过来的
+   * 远程变更 ID：远端给这条变更编的号
+   *
+   * @remarks
+   * 本机变更日志里的行都是本机记下的，拉取落库不写日志。推送回执、拉回自己推过的变更、本机改动被远端改动盖过时
+   * 写下这一列；非空表示这条不再待推，不表示它是拉来的。
+   * {@link LOCAL_ONLY_REMOTE_ID} 表示远端没有这一条。
    */
   remoteId?: number | null;
 

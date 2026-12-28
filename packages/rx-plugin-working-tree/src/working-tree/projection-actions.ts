@@ -156,7 +156,7 @@ export const projectionActionsOf = (
   direction: WorkingTreeProjectionDirection
 ): SwitchVersionActions => {
   const actions = get_switch_version_actions(units.map(toProjectionChange), direction === 'apply');
-  return { deletes: actions.deletes, updates: stripBookkeepingUpdates(actions.updates), inserts: actions.inserts };
+  return { ...actions, updates: stripBookkeepingUpdates(actions.updates) };
 };
 
 /** 这份增删改里有没有要写的。 */
@@ -187,6 +187,9 @@ const pick = (source: Readonly<Record<string, unknown>>, fields: readonly string
 /**
  * 一条折叠结果的净差异：UPDATE 只留两端取值不同的 tracked 字段，一列不剩就不留。
  *
+ * @param row - 折好的一行
+ * @param returned - 两端相同也要留下的列，见 {@link returnedFieldsOf}
+ *
  * @remarks
  * 捕获不做值级归零（`write-entry.ts` 规则 4），因为那要在每次 `save()` 上读一遍 HEAD 投影；这里两端的值
  * 都已经在手上，不归零反而是错的——改过又改回的字段会落成一条 `patch` 与 `inversePatch` 相等的条目，
@@ -203,16 +206,86 @@ const pick = (source: Readonly<Record<string, unknown>>, fields: readonly string
  * 这种 UPDATE，US-307 US1-AC7）与一份被改坏成 `{}` 的空补丁在这里不可区分，抛的话误伤的是前者这种正常形态。
  * 后者要静默丢掉一行，还得同时改对指纹列才过得了 `commit-graph-guard.ts` 的复核，而 restore 在这之前先跑了那道守卫。
  */
-const netDeltaOf = (row: WorkingTreeEntryRow): WorkingTreeEntryRow[] => {
+const netDeltaOf = (row: WorkingTreeEntryRow, returned: ReadonlySet<string> = new Set()): WorkingTreeEntryRow[] => {
   if (row.operation !== 'update') return [{ ...row, fingerprint: fingerprintOf(row.operation, row.patch) }];
   const patch = row.patch as Readonly<Record<string, unknown>>;
   const inverse = row.inversePatch as Readonly<Record<string, unknown>>;
-  const fields = Object.keys(patch).filter(field => !BOOKKEEPING.has(field) && !isEqual(patch[field], inverse[field]));
+  const fields = Object.keys(patch).filter(
+    field => !BOOKKEEPING.has(field) && (returned.has(field) || !isEqual(patch[field], inverse[field]))
+  );
   if (fields.length === 0) return [];
   const netPatch: WorkingTreePatch = pick(patch, fields);
   return [
     { ...row, patch: netPatch, inversePatch: pick(inverse, fields), fingerprint: fingerprintOf('update', netPatch) }
   ];
+};
+
+/** 哪个实体的哪一列，拼成比较键 */
+const columnKeyOf = (namespace: string, entity: string, field: string): string => `${namespace} ${entity} ${field}`;
+
+/** 一行上两端相同、中途动过的一条外键 */
+interface ReturnedForeignKey {
+  readonly row: WorkingTreeEntryRow;
+  /** 两端相同的那几列 */
+  readonly fields: readonly string[];
+  /** 引用的是谁的哪几列 */
+  readonly parentColumns: readonly string[];
+}
+
+/** 一行折好的修改里，两端相同的那几条外键 */
+const returnedForeignKeysOf = (row: WorkingTreeEntryRow, codec: WorkingTreePatchCodecContext): ReturnedForeignKey[] => {
+  if (row.operation !== 'update') return [];
+  const patch = row.patch as Readonly<Record<string, unknown>>;
+  const inverse = row.inversePatch as Readonly<Record<string, unknown>>;
+  const foreignKeys = codec.resolveTargetMetadata(row.entity, row.namespace)?.foreignKeys ?? [];
+  return foreignKeys
+    .map(({ properties, mappedNamespace, mappedEntity, mappedProperties }) => ({
+      row,
+      fields: properties.filter(field => field in patch && isEqual(patch[field], inverse[field])),
+      parentColumns: mappedProperties.map(field => columnKeyOf(mappedNamespace, mappedEntity, field))
+    }))
+    .filter(({ fields }) => fields.length > 0);
+};
+
+/**
+ * 中途动过、两端又相同，却要留在差异里的外键列。
+ *
+ * @param touched - 折好的行，还没去掉两端相同的列
+ * @param codec - 只用来查实体的外键
+ * @returns 哪一行的哪几列
+ *
+ * @remarks
+ * 两个货位互换了编号，货位里的一件东西先跟着走、又被人挪回原来的号：它在两端是同一个号，占着这个号的却不是同一个货位。
+ * 恢复时货位换回去，数据库会带着它走；不把原来的号再写一遍，它就挂到了另一个货位下面。它因此要留在条目里，而不是只在
+ * 回写时补上：之后放弃这次恢复、或者提交了给别的设备导入，货位还要再换一次，读的都是条目。手写的改动不必另外处理，
+ * 捕获本来就不去掉改回原样的列。
+ *
+ * 只留引用着「这一批要改的列」的外键，隔着几层的一层层找上去；别的外键没有谁会带动它，照常归零。
+ */
+const returnedFieldsOf = (
+  touched: readonly WorkingTreeEntryRow[],
+  codec: WorkingTreePatchCodecContext
+): Map<WorkingTreeEntryRow, Set<string>> => {
+  const moving = new Set<string>();
+  const markMoving = ({ namespace, entity }: WorkingTreeEntryRow, fields: Iterable<string>): void => {
+    for (const field of fields) moving.add(columnKeyOf(namespace, entity, field));
+  };
+  for (const row of touched.flatMap(each => netDeltaOf(each))) {
+    if (row.operation !== 'insert') markMoving(row, Object.keys(row.patch ?? row.inversePatch ?? {}));
+  }
+  const kept = new Map<WorkingTreeEntryRow, Set<string>>();
+  let waiting = touched.flatMap(row => returnedForeignKeysOf(row, codec));
+  let isMoved = true;
+  while (isMoved) {
+    const carried = waiting.filter(({ parentColumns }) => parentColumns.some(column => moving.has(column)));
+    for (const { row, fields } of carried) {
+      kept.set(row, new Set([...(kept.get(row) ?? []), ...fields]));
+      markMoving(row, fields);
+    }
+    waiting = waiting.filter(key => !carried.includes(key));
+    isMoved = carried.length > 0;
+  }
+  return kept;
 };
 
 /** {@link foldRestoreDelta} 落成条目时整批共用的那几列。 */
@@ -227,7 +300,9 @@ export interface WorkingTreeRestoreDeltaIdentity {
  * @param unitsNewestFirst - 重放路径上的单元，**撤销顺序**（HEAD 那个提交在前，提交内按 `sequence` 倒序）；
  *   补丁须是**落库形态**
  * @param identity - 整批共用的单元 id
- * @returns 每个身份至多一行，`patch` 是目标上的值、`inversePatch` 是 HEAD 上的值；两端相同的不出现
+ * @param codec - 只用来查实体的外键
+ * @returns 每个身份至多一行，`patch` 是目标上的值、`inversePatch` 是 HEAD 上的值；两端相同的不出现，
+ *   会被改号的上级带走的外键列除外（见 {@link returnedFieldsOf}）
  *
  * @remarks
  * 把每一次撤销当成一次手写编辑，交给捕获同一个 {@link foldWorkingTreeEntry} 折：`patch` 取最新合成值（目标上的值），
@@ -243,7 +318,8 @@ export interface WorkingTreeRestoreDeltaIdentity {
  */
 export const foldRestoreDelta = (
   unitsNewestFirst: readonly WorkingTreeProjectionUnit[],
-  identity: WorkingTreeRestoreDeltaIdentity
+  identity: WorkingTreeRestoreDeltaIdentity,
+  codec: WorkingTreePatchCodecContext
 ): WorkingTreeEntryRow[] => {
   const rows = new Map<string, WorkingTreeEntryRow>();
   for (const unit of unitsNewestFirst) {
@@ -263,5 +339,7 @@ export const foldRestoreDelta = (
     if (outcome.kind === 'remove') rows.delete(key);
     else rows.set(key, outcome.entry);
   }
-  return [...rows.values()].flatMap(netDeltaOf);
+  const touched = [...rows.values()];
+  const returned = returnedFieldsOf(touched, codec);
+  return touched.flatMap(row => netDeltaOf(row, returned.get(row)));
 };

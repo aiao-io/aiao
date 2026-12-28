@@ -134,14 +134,15 @@ export * from './system/unique-violation.js';
 export * from './system/exclusion-write-order.js';
 // 重放次序（唯一值先让出、后接手；子行先离开、父行再删）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
 export { type CurrentRowsReader } from './system/current-rows.js';
+export { mergeRowChanges, type LoggedRowChange, type MergedRowChanges } from './system/replay-change-log.js';
+export { type UniqueWriteRowPatch, type UniqueWriteStep, type UniqueWriteTarget } from './system/temporary-handover.js';
 export {
-  orderUniqueWrites,
+  opaqueUniqueIndexesOf,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
-  type LiftedUniqueConstraint,
-  type UniqueWritePlan,
-  type UniqueWriteStep
-} from './system/unique-write-order.js';
+  type LiftedUniqueConstraint
+} from './system/unique-handover.js';
+export { orderUniqueWrites, type UniqueWritePlan, type VerifiedWritePlan } from './system/unique-write-order.js';
 // 旧库补列（US-045）的共享核心：两后端按同一口径判断哪些列能补、报错怎么写。
 export { appObjectsReason, mentionsIdentifier } from './system/app-objects.js';
 export {

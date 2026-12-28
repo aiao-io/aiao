@@ -1078,15 +1078,17 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   /**
    * 应用压缩后的变更到本地实体表
    *
-   * 实现策略（SQLite）：
+   * 实现策略：
    * 1. 将 actions 转换为 SQL 操作
    * 2. 在事务中：
    *    a) 执行 SQL 操作实体表（INSERT/UPDATE/DELETE）
-   *    b) 批量插入 localChanges 到 AiaoRxChange 表（用于历史追踪）
+   *    b) 禁用触发器时，批量插入 localChanges 到 AiaoRxChange 表（用于历史追踪）
    * 3. 发送本地事件通知 UI 更新
    *
    * @param actions - 压缩后的变更操作集合（从远程 pull 来的）
-   * @param localChanges - 需要保存到本地 AiaoRxChange 表的记录（可选）
+   * @param localChanges - 同一笔事务里写进 AiaoRxChange 表的记录（可选），只在禁用触发器时写：触发器开着时它自己会记。值与从仓库读出来的变更一样：
+   *   主键、bigint、二进制是解码后的，加密列是信封。写进去的有类型、实体、主键、分支、表集标记、事务号、远端号和两个补丁；
+   *   远端号是 0（`LOCAL_ONLY_REMOTE_ID`）的不派实体事件：表上的变化已经由 actions 派过
    * @param disableTriggers - 是否禁用触发器（用于 pull 等操作，避免创建 AiaoRxChange）
    */
   abstract mergeChanges(

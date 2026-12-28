@@ -9,7 +9,8 @@ import {
   EntityLocalUpdatedEvent,
   EntityType,
   getEntityMetadata,
-  getEntityStatus
+  getEntityStatus,
+  LOCAL_ONLY_REMOTE_ID
 } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from './AiaoRxAdapterSqliteBase.js';
 import { SqliteRepository } from './repository/SqliteRepository.js';
@@ -68,9 +69,11 @@ const decrypt_change_patches = async (
  *
  * @remarks
  * 事件沿用变更行写入时记录的 `tableSetSuffix`，不依赖分支持有关系；主表集上的事件形状不变。
+ * 本机自己退回的那一步（{@link LOCAL_ONLY_REMOTE_ID}）不派：表变没变、变了什么，写表的那一头已经派过。
  */
 const emit_change_event = async (adapter: AiaoRxAdapterSqliteBase, eventData: AiaoRxChange[]): Promise<void> => {
-  const decrypted = await Promise.all(eventData.map(change => decrypt_change_patches(adapter, change)));
+  const written = eventData.filter(({ remoteId }) => remoteId !== LOCAL_ONLY_REMOTE_ID);
+  const decrypted = await Promise.all(written.map(change => decrypt_change_patches(adapter, change)));
   const tableSetTagOf = (change: AiaoRxChange): { tableSetSuffix?: string } => {
     const suffix = change.tableSetSuffix ?? undefined;
     return suffix === undefined ? {} : { tableSetSuffix: suffix };

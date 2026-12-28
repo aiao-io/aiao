@@ -15,6 +15,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   entriesOverOwn,
+  isSameValue,
   OwnChangeLookup,
   ownChangeReach,
   type OwnChangeLookupOptions,
@@ -123,16 +124,69 @@ const changeTable = (rows: LocalChange[]): OwnChangeLookupOptions['changeRepo'] 
   return { find } as never;
 };
 
-/** `code`、`stamp` 建好之后不能改 */
+/** 标了 `readonly` 的列建好之后不能改 */
 @Entity({
   name: 'Doc',
   properties: [
     { name: 'title', type: PropertyType.string },
     { name: 'code', type: PropertyType.string, readonly: true, nullable: true },
-    { name: 'stamp', type: PropertyType.date, readonly: true, nullable: true }
+    { name: 'stamp', type: PropertyType.date, readonly: true, nullable: true },
+    { name: 'rank', type: PropertyType.number, readonly: true, nullable: true },
+    { name: 'flags', type: PropertyType.json, readonly: true, nullable: true }
   ]
 })
 class Doc extends EntityBase {}
+
+describe('isSameValue', () => {
+  const at = '2026-12-25T09:00:00.000Z';
+  const { bigint, binary, boolean, date, integer, json, keyValue, number, numberArray, string, stringArray } =
+    PropertyType;
+
+  it.each([
+    ['空值不分写法', string, null, undefined],
+    ['数字与文本', number, 12.5, '12.50'],
+    ['整数与文本', integer, 7, '7'],
+    ['64 位整数与文本', bigint, 9007199254740993n, '9007199254740993'],
+    ['64 位整数与数字', bigint, 5n, 5],
+    ['布尔与 1', boolean, true, 1],
+    ['布尔与 0', boolean, false, 0],
+    ['日期与文本', date, new Date(at), at],
+    ['日期带时区偏移', date, new Date(at), '2026-12-25T17:00:00+08:00'],
+    ['二进制', binary, new Uint8Array([1, 2]), new Uint8Array([1, 2])],
+    ['字符串数组与文本', stringArray, ['a', 'b'], '["a","b"]'],
+    ['数字数组与文本', numberArray, [1, 2.5], '[1,2.50]'],
+    ['json 与文本，键的次序不同', json, { a: 1, b: [null] }, '{"b":[null],"a":1}'],
+    ['json 的 null 与文本', json, null, 'null'],
+    ['json 文本标量', json, '粥', '"粥"'],
+    ['json 里像数字的文本：SQLite 读出来已经是数字', json, 5, '"5"'],
+    ['键值里的日期', keyValue, { due: new Date(at) }, { due: at }],
+    ['外键：整数主键一边是数字、一边是文本', undefined, 7, '7']
+  ])('%s：同一个，两边换过来也一样', (_what, type, left, right) => {
+    expect([isSameValue(type, left, right), isSameValue(type, right, left)]).toEqual([true, true]);
+  });
+
+  it.each([
+    ['1970 年与空', date, new Date(0), null],
+    ['0 与空', number, 0, null],
+    ['0 与空文本', number, 0, ''],
+    ['不是数字的文本', number, 0, '没有'],
+    ['布尔与别的数字', boolean, true, 2],
+    ['假与空', boolean, false, null],
+    ['二进制内容不同', binary, new Uint8Array([1, 2]), new Uint8Array([1, 3])],
+    ['json 里的布尔与 1', json, { limit: true }, { limit: 1 }],
+    ['json 里的布尔与别的数字', json, { limit: true }, '{"limit":10}'],
+    ['json 标量的布尔与 1', json, true, 1],
+    ['json 里的数字与文本', json, { limit: 1 }, { limit: '1' }],
+    ['json 数组与同键的对象', json, ['a'], { 0: 'a' }],
+    ['json 少了一项', json, { a: 1, b: null }, { a: 1 }],
+    ['json 文本像数字，写法不同', json, '1.1', '1.10'],
+    ['json 文本是超出精度的长编号', json, '1234567890123456788', '1234567890123456789'],
+    ['普通文本不当 json 读', string, '粥', '"粥"'],
+    ['普通文本不当数字读', string, '7', '7.0']
+  ])('%s：不是同一个，两边换过来也一样', (_what, type, left, right) => {
+    expect([isSameValue(type, left, right), isSameValue(type, right, left)]).toEqual([false, false]);
+  });
+});
 
 describe('entriesOverOwn', () => {
   /** 本地已有的行 */
@@ -298,7 +352,7 @@ describe('entriesOverOwn', () => {
 
   describe('重建的行带着只读字段，修改写不进去', () => {
     const at = '2026-12-25T09:00:00.000Z';
-    const local = { id: 'a', code: 'X1', stamp: new Date(at), updatedBy: '我' };
+    const local = { id: 'a', code: 'X1', stamp: new Date(at), rank: 2, flags: { limit: true }, updatedBy: '我' };
     const rows: OwnLaterRequest['rows'] = () => ({ find: async () => [local] }) as never;
     const rebuilt = (values: object) =>
       written(
@@ -311,6 +365,12 @@ describe('entriesOverOwn', () => {
       const values = { code: 'X2', stamp: at };
       expect(await rebuilt(values)).toEqual([['INSERT', { id: 'a', title: '我的', updatedBy: '别人', ...values }]]);
       expect((await rebuilt({ code: 'X1', stamp: '2026-12-25T10:00:00.000Z' }))[0][0]).toBe('INSERT');
+      expect((await rebuilt({ flags: { limit: 10 } }))[0][0]).toBe('INSERT');
+    });
+
+    it('只是写法不同：算一样', async () => {
+      const values = { rank: '2.00', flags: '{"limit":true}' };
+      expect(await rebuilt(values)).toEqual([['UPDATE', { id: 'a', updatedBy: '别人', ...values }]]);
     });
 
     it('和本地一样，或只有簿记字段不同：照样只写没被改过的字段', async () => {

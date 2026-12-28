@@ -18,12 +18,12 @@ import {
 import { getEntityMetadata } from '../../rx-utils.js';
 import { planMutationWrites } from '../../system/exclusion-write-order.js';
 import {
-  orderUniqueWrites,
-  planUniqueWrites,
+  opaqueUniqueIndexesOf,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
   type UniqueWrite
-} from '../../system/unique-write-order.js';
+} from '../../system/unique-handover.js';
+import { orderUniqueWrites, planUniqueWrites } from '../../system/unique-write-order.js';
 
 @Entity({
   name: 'OrderTag',
@@ -114,7 +114,32 @@ class OrderMember extends EntityBase {
   tagName!: string | null;
 }
 
-const entities = [OrderTag, OrderAddress, OrderFolder, OrderPlain, OrderMember];
+/** 三种高级唯一索引：写明 `method` 的占着什么值算得出来，表达式与生成列的算不出来 */
+@Entity({
+  name: 'OrderSerial',
+  namespace: 'unique-order',
+  log: false,
+  properties: [
+    { name: 'serial', type: PropertyType.string },
+    { name: 'ext', type: PropertyType.json }
+  ],
+  generatedColumns: [
+    { name: 'code_text', expression: { kind: 'jsonScalar', property: 'ext', key: 'code', dataType: 'string' } }
+  ],
+  indexes: [
+    { name: 'serial_method', properties: ['serial'], unique: true, method: 'btree' },
+    { name: 'serial_plain', properties: ['serial'], method: 'btree' },
+    { name: 'generated_code', properties: ['code_text'], unique: true },
+    {
+      name: 'ext_code',
+      unique: true,
+      expression: { kind: 'jsonScalar', property: 'ext', key: 'code', dataType: 'string' }
+    }
+  ]
+})
+class OrderSerial extends EntityBase {}
+
+const entities = [OrderTag, OrderAddress, OrderFolder, OrderPlain, OrderMember, OrderSerial];
 // 只借它的 entityManager 造带状态的实体，不连接
 const rx = new AiaoRx({
   dbName: 'unique-write-order',
@@ -126,6 +151,8 @@ rx.init();
 const tag = getEntityMetadata(OrderTag);
 const address = getEntityMetadata(OrderAddress);
 const folder = getEntityMetadata(OrderFolder);
+const serial = getEntityMetadata(OrderSerial);
+const schema = entities.map(EntityType => getEntityMetadata(EntityType));
 
 type Row = Record<string, unknown>;
 const write = (metadata: EntityMetadata, id: string, before: Row | undefined, values: Row): UniqueWrite => ({
@@ -288,9 +315,17 @@ describe('planUniqueWrites：先让出、后接手', () => {
     ).toEqual(['old', 'new']);
   });
 
+  it('写明 method 的唯一索引照样排：接力从链尾写起，互换拆开它', () => {
+    expect(
+      plan([write(serial, 'a', { serial: 'A' }, { serial: 'B' }), write(serial, 'b', { serial: 'B' }, { serial: 'C' })])
+    ).toEqual({ order: ['b', 'a'], lifted: [] });
+    expect(
+      plan([write(serial, 'a', { serial: 'A' }, { serial: 'B' }), write(serial, 'b', { serial: 'B' }, { serial: 'A' })])
+    ).toEqual({ order: ['a', 'b'], lifted: ['serial_method'] });
+  });
+
   it('索引被外键引用着：不能拆，报错说清表、索引、记录与绕开的办法', () => {
     const swap = [write(tag, 'id-a', { name: 'A' }, { name: 'B' }), write(tag, 'id-b', { name: 'B' }, { name: 'A' })];
-    const schema = entities.map(EntityType => getEntityMetadata(EntityType));
     const attempt = () => plan(swap, schema);
     expect(attempt).toThrow(AiaoRxUniqueHandoverError);
     for (const part of ['unique-order.OrderTag', 'name', 'id-a', 'id-b', 'member_tag', '都改成临时值']) {
@@ -309,7 +344,7 @@ describe('planUniqueWrites：先让出、后接手', () => {
       planUniqueWrites(
         items,
         item => writes[item],
-        () => entities.map(EntityType => getEntityMetadata(EntityType)),
+        () => schema,
         [
           { holder: 1, claimant: 2 },
           { holder: 0, claimant: 1 }
@@ -365,9 +400,20 @@ describe('orderUniqueWrites：占着什么值从库里读', () => {
       reads.push([metadata.name, ids, fields]);
       return [[7n, { name: 'A' }]] as const;
     };
-    const { order } = await orderUniqueWrites([], steps, read, () => []);
-    expect(order.map(step => 'write' in step && step.write.row!.id)).toEqual([7, 9, 'f1']);
+    const planned = await orderUniqueWrites([], steps, read, () => []);
+    expect('order' in planned && planned.order.map(step => 'write' in step && step.write.row!.id)).toEqual([
+      7,
+      9,
+      'f1'
+    ]);
     expect(reads).toEqual([['OrderTag', [9, 7], ['name', 'list', 'position']]]);
+  });
+});
+
+describe('opaqueUniqueIndexesOf', () => {
+  it('只列占着什么值算不出来的：表达式与生成列', () => {
+    expect(opaqueUniqueIndexesOf(serial).map(({ name }) => name)).toEqual(['generated_code', 'ext_code']);
+    expect(opaqueUniqueIndexesOf(tag)).toEqual([]);
   });
 });
 
@@ -376,11 +422,13 @@ describe('uniqueWriteFieldsOf / writesUpdatesBeforeInserts', () => {
     expect(uniqueWriteFieldsOf(tag)).toEqual(['name', 'list', 'position']);
     expect(uniqueWriteFieldsOf(address)).toEqual(['owner', 'preferred', 'closedAt']);
     expect(uniqueWriteFieldsOf(getEntityMetadata(OrderPlain))).toEqual([]);
+    expect(uniqueWriteFieldsOf(serial)).toEqual(['serial']);
   });
 
   it('普通唯一约束不必整组提前', () => {
     expect(writesUpdatesBeforeInserts(tag)).toBe(false);
     expect(writesUpdatesBeforeInserts(getEntityMetadata(OrderPlain))).toBe(false);
+    expect(writesUpdatesBeforeInserts(serial)).toBe(true);
   });
 });
 

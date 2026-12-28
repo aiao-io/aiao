@@ -15,8 +15,18 @@ type FindRepositoryMock = { find: ReturnType<typeof vi.fn> };
 const emptyActions = () => ({
   deletes: new Map(),
   updates: new Map(),
-  inserts: new Map()
+  inserts: new Map(),
+  includesCascades: true
 });
+
+/** 按查询条件里的分支过滤：夹具不分分支地交出同一批变更，等于让两条分支都改过 */
+const ofBranch = <T extends { branchId: string }>(
+  options: { where: { rules: { field: string; value: unknown }[] } },
+  changes: T[]
+): T[] => {
+  const branchId = options.where.rules.find(rule => rule.field === 'branchId')?.value;
+  return changes.filter(change => change.branchId === branchId);
+};
 
 const USER_KEY = `public:User:${getAiaoRxEntityIdentityKey('user-1')}`;
 
@@ -129,24 +139,26 @@ describe('switch_branch_actions', () => {
 
     // 设置模拟对象处理所有 find 调用。
     let callCount = 0;
-    mockChangeRepository.find.mockImplementation(() => {
+    mockChangeRepository.find.mockImplementation(options => {
       callCount++;
       if (callCount === 1) return Promise.resolve([{ id: 5, branchId: 'main' }]); // 当前分支的 get_branch_max_change
       if (callCount === 2) return Promise.resolve([{ id: 10, branchId: 'feature' }]); // 目标分支的 get_branch_max_change
       // 获取切换所需的变更。
-      return Promise.resolve([
-        {
-          id: 8,
-          branchId: 'feature',
-          type: 'UPDATE',
-          namespace: 'public',
-          entity: 'User',
-          entityId: 'user-1',
-          patch: { name: 'Jane' },
-          inversePatch: { name: 'John' },
-          revertChangeId: null
-        }
-      ]);
+      return Promise.resolve(
+        ofBranch(options, [
+          {
+            id: 8,
+            branchId: 'feature',
+            type: 'UPDATE',
+            namespace: 'public',
+            entity: 'User',
+            entityId: 'user-1',
+            patch: { name: 'Jane' },
+            inversePatch: { name: 'John' },
+            revertChangeId: null
+          }
+        ])
+      );
     });
 
     const actions = await switch_branch_actions(mockVersion, 'feature');
@@ -165,22 +177,24 @@ describe('switch_branch_actions', () => {
     ]);
 
     let callCount = 0;
-    mockChangeRepository.find.mockImplementation(() => {
+    mockChangeRepository.find.mockImplementation(options => {
       callCount++;
       if (callCount === 1) return Promise.resolve([{ id: 5, branchId: 'main' }]);
       if (callCount === 2) return Promise.resolve([{ id: 10, branchId: 'feature' }]);
-      return Promise.resolve([
-        {
-          id: 8,
-          branchId: 'feature',
-          type: 'DELETE',
-          namespace: 'public',
-          entity: 'User',
-          entityId: 'user-1',
-          patch: null,
-          revertChangeId: null
-        }
-      ]);
+      return Promise.resolve(
+        ofBranch(options, [
+          {
+            id: 8,
+            branchId: 'feature',
+            type: 'DELETE',
+            namespace: 'public',
+            entity: 'User',
+            entityId: 'user-1',
+            patch: null,
+            revertChangeId: null
+          }
+        ])
+      );
     });
 
     const actions = await switch_branch_actions(mockVersion, 'feature');
@@ -200,23 +214,25 @@ describe('switch_branch_actions', () => {
     ]);
 
     let callCount = 0;
-    mockChangeRepository.find.mockImplementation(() => {
+    mockChangeRepository.find.mockImplementation(options => {
       callCount++;
       if (callCount === 1) return Promise.resolve([{ id: 10, branchId: 'feature' }]);
       if (callCount === 2) return Promise.resolve([{ id: 5, branchId: 'main' }]);
-      return Promise.resolve([
-        {
-          id: 8,
-          branchId: 'feature',
-          type: 'INSERT',
-          namespace: 'public',
-          entity: 'User',
-          entityId: 'user-1',
-          patch: { id: 'user-1', name: 'John' },
-          inversePatch: null,
-          revertChangeId: null
-        }
-      ]);
+      return Promise.resolve(
+        ofBranch(options, [
+          {
+            id: 8,
+            branchId: 'feature',
+            type: 'INSERT',
+            namespace: 'public',
+            entity: 'User',
+            entityId: 'user-1',
+            patch: { id: 'user-1', name: 'John' },
+            inversePatch: null,
+            revertChangeId: null
+          }
+        ])
+      );
     });
 
     const actions = await switch_branch_actions(mockVersion, 'main');
@@ -272,12 +288,8 @@ describe('switch_branch_actions', () => {
 
     const actions = await switch_branch_actions(mockVersion, 'feature');
 
-    // INSERT、UPDATE、DELETE 序列完成后，实体应位于 deletes 中。
-    expect(actions.deletes.size).toBe(1);
-    const deleteChange = actions.deletes.get(USER_KEY);
-    expect(deleteChange).toBeDefined();
-    expect(actions.inserts.size).toBe(0);
-    expect(actions.updates.size).toBe(0);
+    // 分支上新建又删掉：起点和终点都没有这一行，一条也不写。
+    expect(actions).toEqual(emptyActions());
   });
 
   it('should merge multiple UPDATE changes', async () => {
@@ -499,6 +511,15 @@ describe('get_switch_version_actions（逆向分支）', () => {
     // INSERT 的逆向落在 deletes，DELETE 的逆向落在 inserts
     expect(actions.deletes.get(USER_KEY)?.inversePatch).not.toBe(insert.patch);
     expect(actions.inserts.get(USER_KEY)?.patch).not.toBe(remove.inversePatch);
+  });
+
+  it('变更日志里的行都算记齐了级联：有远端编号的是本机记下后推送过的', () => {
+    const local = change({ id: 8, type: 'UPDATE', patch: { name: 'Jane' }, inversePatch: { name: 'John' } });
+    const pushed = change({ id: 9, type: 'UPDATE', remoteId: 3, patch: { age: 25 }, inversePatch: { age: 20 } });
+
+    const mixed = get_switch_version_actions([local, pushed], true);
+    expect(mixed.includesCascades).toBe(true);
+    expect(get_switch_version_actions([pushed], false, mixed).includesCascades).toBe(true);
   });
 
   it('合并逆向 UPDATE 时不得原地改写源 change', () => {
