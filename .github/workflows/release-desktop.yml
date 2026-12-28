@@ -21,6 +21,15 @@ name: Release Desktop
 # 的就是这个。`ci-template.yml` 因此一个字都没改。
 #
 # ⚠️ 新增 job 必须同步加进 `desktop-gate` 的 `needs` 和断言列表，否则新门禁形同虚设。
+#
+# macOS 那一格可以派给自有 Mac：托管的 macOS 机器经常分不到，2026-12-25 到 12-27 至少 17 个 job 以
+# 「The job was not acquired by Runner of type hosted」判红，一步都没跑。
+#   - 仓库变量 `MAC_DESKTOP_RUNNER` 写标签数组，如 `["self-hosted","macOS","ARM64","desktop"]`；删掉变量就停用。
+#   - 只收本仓库自己 PR 的第一次运行。fork、Dependabot、发布、手动触发和 Re-run failed jobs 都用托管机器。
+#   - 必须是 ARM64，与 `macos-latest` 一致：backup-cross-os 会拿 smoke 的产物直接跑，两边可能不在同一台机器上。
+#   - 机器要满足的条件见 scripts/README.md「自有 Mac 跑桌面检查」。
+# 三个矩阵 job 的 runs-on 必须逐字相同，由 scripts/audit/release-desktop-gate.spec.mjs 检查。
+# artifact 名一律用 `matrix.os`，换机器不影响上下游取产物。
 
 on:
   release:
@@ -87,7 +96,7 @@ jobs:
   # ---------------------------------------------------------------------------
   electron-smoke:
     name: electron-smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON(matrix.os == 'macos-latest' && github.run_attempt == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.MAC_DESKTOP_RUNNER || format('"{0}"', matrix.os)) }}
     # 冷跑要装全量依赖 + 建整棵依赖子树 + 下载并解包 Electron 发行包（约 100MB）。
     timeout-minutes: 60
     strategy:
@@ -97,9 +106,14 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
+      # 自有 Mac 没人用时会黑屏、睡着，用例开着的窗口会跟着停。只在这个 job 期间挡住，上限等于 job 时限，job 结束由 runner 收掉。
+      - name: Keep the Mac awake (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: nohup caffeinate -dis -t 3600 > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: tree:0
+          persist-credentials: ${{ runner.environment != 'self-hosted' }}
 
       # free-disk 删的是 runner 预装的 android / dotnet / CodeQL 等，只有 Linux 镜像有。
       - uses: ./.github/actions/setup-workspace
@@ -241,7 +255,7 @@ jobs:
   # ---------------------------------------------------------------------------
   tauri-smoke:
     name: tauri-smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON(matrix.os == 'macos-latest' && github.run_attempt == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.MAC_DESKTOP_RUNNER || format('"{0}"', matrix.os)) }}
     # Rust 冷编译（tauri + rusqlite bundled 的依赖树）在 Windows 上实测量级是 20-30 分钟，
     # 而这个 job 要编**两份**：desktop-smoke 的 release 与 devtools-smoke 的 dev debug。
     # 两个 profile 不共享产物（正是 `tauri-package-dev` 落 target/debug 的理由），
@@ -261,9 +275,13 @@ jobs:
       # 非 Linux 上这个变量无人读取，多设一个环境变量不构成代价。
       WEBKIT_DISABLE_DMABUF_RENDERER: 1
     steps:
+      - name: Keep the Mac awake (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: nohup caffeinate -dis -t 5400 > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: tree:0
+          persist-credentials: ${{ runner.environment != 'self-hosted' }}
 
       - uses: ./.github/actions/setup-workspace
         with:
@@ -283,6 +301,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev libssl-dev
+
+      # 自有 Mac 上先把 rustup 装进 runner 自己的目录（CARGO_HOME / RUSTUP_HOME 由 setup-workspace 指过去）：
+      # 下面的 action 在没有 rustup 的机器上会改主人的 shell 配置，在有的机器上会改主人的默认工具链。
+      - name: Install rustup inside the runner directory (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          set -euo pipefail
+          if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs \
+              | RUSTUP_INIT_SKIP_PATH_CHECK=yes sh -s -- --default-toolchain none --no-modify-path -y
+          fi
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
 
       # 不用 @stable：那是会移动的分支引用，等于把 CI 的执行内容交给上游。
       # toolchain 版本仍然是 stable（下面的 with.toolchain），只是 action 代码钉死。
@@ -354,7 +384,15 @@ jobs:
       # 这个平台上行不行」的结论，且缺得毫无痕迹。发布前要看到的是完整矩阵，不是第一个红。
       - name: Run Tauri devtools smoke
         if: ${{ !cancelled() }}
-        run: pnpm exec nx run dev-rx-tauri-e2e:devtools-smoke --output-style=stream
+        shell: bash
+        run: |
+          set -e
+          # 1420 写死在 tauri.conf.json 里。一台 Mac 上装了几个 runner 时排队跑；锁随进程结束自动放开。
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            exec 9> /tmp/aiao-e2e-dev-rx-tauri-e2e.lock
+            lockf -t 1800 9
+          fi
+          pnpm exec nx run dev-rx-tauri-e2e:devtools-smoke --output-style=stream
       - name: Upload Tauri DevTools probe diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -379,7 +417,7 @@ jobs:
   backup-cross-os:
     name: backup-cross-os (${{ matrix.os }})
     needs: [electron-smoke, tauri-smoke]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON(matrix.os == 'macos-latest' && github.run_attempt == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.MAC_DESKTOP_RUNNER || format('"{0}"', matrix.os)) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -390,9 +428,13 @@ jobs:
       WEBKIT_DISABLE_DMABUF_RENDERER: 1
       RX_BACKUP_IMPORT_DIR: ${{ github.workspace }}/backup-archives
     steps:
+      - name: Keep the Mac awake (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: nohup caffeinate -dis -t 1800 > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: tree:0
+          persist-credentials: ${{ runner.environment != 'self-hosted' }}
 
       # 只要 node_modules（Playwright / Vitest 与 nx 本身），不建任何东西。
       - uses: ./.github/actions/setup-workspace

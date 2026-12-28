@@ -4,6 +4,7 @@ import { useI18n } from '@aiao/rx-i18n-vue';
 import { History, MoreVertical } from '@lucide/vue';
 import type { WorkingTreeContextMenuRequest } from '../utils/context-menu';
 import { gdAvatarColor, gdAvatarInitial, gdRelativeTime } from '../utils/gd';
+import { isMenuKey } from '../utils/menu-keys';
 
 const { t } = useI18n();
 
@@ -27,13 +28,20 @@ defineProps<{
  * 触屏没有右键：行尾 ⋯ 按钮按自身位置合成一次 contextmenu 请求，
  * 打开与右键相同的菜单（桌面端按钮隐藏，仍走原生右键）。
  */
-function onTouchMenu(event: MouseEvent, target: unknown): void {
+function onTouchMenu(event: Event, target: unknown): void {
   event.stopPropagation();
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   emit('menuRequest', {
     target,
     event: new MouseEvent('contextmenu', { clientX: rect.left, clientY: rect.bottom, bubbles: true })
   } as never);
+}
+
+/** 行上的菜单键与 Shift+F10：打开与右键相同的菜单（macOS 的浏览器不会由按键派发 contextmenu）。 */
+function onRowKeydown(event: KeyboardEvent, entry: CommitLogEntry): void {
+  if (!isMenuKey(event)) return;
+  event.preventDefault();
+  onTouchMenu(event, entry);
 }
 
 const emit = defineEmits<{
@@ -82,6 +90,7 @@ const emit = defineEmits<{
               :data-commit-id="entry.commitId"
               @click="emit('selectEntry', entry)"
               @contextmenu="emit('menuRequest', { target: entry, event: $event })"
+              @keydown="onRowKeydown($event, entry)"
               @keydown.enter="emit('selectEntry', entry)"
               data-testid="wt-commit-item"
               role="button"

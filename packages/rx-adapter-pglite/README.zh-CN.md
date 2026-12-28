@@ -60,6 +60,10 @@ await rx.connect('pglite');
 await rx.disconnect('pglite');
 ```
 
+### 同一个库只在一个标签页里打开
+
+`store: 'idb'` 时，两个标签页同时开着同一个库，后落盘的一页会盖掉另一页已经保存的内容，不报错，也找不回来；只读取数据的标签页也会盖掉。适配器目前不会拦住第二个标签页，写法见[同一个库只在一个标签页里打开](https://docs.aiao.io/docs/adapters/pglite#同一个库只在一个标签页里打开)。
+
 ### 写入何时落盘
 
 从 0.0.32 起，`store: 'idb'` 时，`save()` 与事务返回即已写进 IndexedDB，之后刷新或关掉页面不会丢。写不进去（例如配额用满）时抛 `AiaoRxAdapterPGliteError`，`code` 是 `DURABILITY_LOST`：事务已经提交，但刷新会丢；不要重存，腾出空间后这个库的下一次读写或断开连接会补写。空间没有腾出来之前，读照常，写入不执行，`code` 是 `STORAGE_NOT_WRITABLE`，腾出空间后需要重做。

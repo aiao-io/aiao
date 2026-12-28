@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 
-import {
-  assertStableInputs,
-  collectArtifactDigest,
-  normalizeDryRunArgs,
-  normalizeRegistryArgs,
-  parseArgs,
-  runPreflight
-} from './release-preflight.mjs';
+import { assertStableInputs, collectArtifactDigest, parseArgs, runPreflight } from './release-preflight.mjs';
 
 const snapshot = (overrides = {}) => ({
   head: 'abc',
@@ -26,47 +19,10 @@ const snapshot = (overrides = {}) => ({
 const checkName = args =>
   args.find(argument => argument.startsWith('@aiao/source:')) ?? (args.includes('run-many') ? 'build' : args[0]);
 
-test('parseArgs 只解析前置参数并透传发布命令', () => {
-  assert.deepEqual(parseArgs(['--', 'pnpm', 'exec', 'nx', 'release', 'publish']), {
-    help: false,
-    dryRun: false,
-    command: ['pnpm', 'exec', 'nx', 'release', 'publish']
-  });
-  assert.equal(parseArgs(['--dry-run', '--', 'echo', 'ok']).dryRun, true);
-  assert.equal(parseArgs(['--', 'echo', '--dry-run']).dryRun, true);
+test('parseArgs 只认 --help，别的参数抛错', () => {
+  assert.deepEqual(parseArgs([]), { help: false });
+  assert.equal(parseArgs(['-h']).help, true);
   assert.throws(() => parseArgs(['--skip-preflight']), /未知参数/);
-});
-
-test('dry-run 会给发布命令补上 dry-run 参数', () => {
-  assert.deepEqual(normalizeDryRunArgs(['pnpm', 'exec', 'nx', 'release', 'publish']), [
-    'pnpm',
-    'exec',
-    'nx',
-    'release',
-    'publish',
-    '--dry-run'
-  ]);
-  assert.deepEqual(normalizeDryRunArgs(['publish', '--dry-run']), ['publish', '--dry-run']);
-  assert.deepEqual(normalizeDryRunArgs(['node', 'scripts/publish-sequential.mjs']), [
-    'node',
-    'scripts/publish-sequential.mjs',
-    '--dry-run'
-  ]);
-  assert.deepEqual(normalizeDryRunArgs(['echo', 'ok']), ['echo', 'ok']);
-});
-
-test('发布命令允许调用方用最后一个 registry 覆盖默认值', () => {
-  assert.deepEqual(
-    normalizeRegistryArgs([
-      'exec',
-      'nx',
-      'release',
-      'publish',
-      '--registry=https://registry.npmjs.org',
-      '--registry=http://localhost:4873'
-    ]),
-    ['exec', 'nx', 'release', 'publish', '--registry=http://localhost:4873']
-  );
 });
 
 test('脏工作区在任何发布校验前就被拒绝', () => {
@@ -131,6 +87,32 @@ test('秒级的清单门禁先跑，构建与全量校验在后，全部通过�
     ],
     ['pnpm', ['test-packages'], '/workspace']
   ]);
+});
+
+// Windows 上可执行的是 `pnpm.cmd`，下面的 shell 替身顶不上去
+test('每道门禁都带 CI=true 运行，且不改动当前进程的 CI', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-preflight-ci-'));
+  const log = join(root, 'calls.log');
+  const { CI, PATH } = process.env;
+  try {
+    writeFileSync(join(root, 'pnpm'), `#!/bin/sh\necho "CI=$CI $1" >> "${log}"\n`, { mode: 0o755 });
+    process.env.PATH = `${root}${delimiter}${PATH}`;
+    delete process.env.CI;
+
+    runPreflight({ cwd: root, snapshot: () => snapshot() });
+
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+      'CI=true nx',
+      'CI=true nx',
+      'CI=true nx',
+      'CI=true test-packages'
+    ]);
+    assert.equal(process.env.CI, undefined);
+  } finally {
+    process.env.PATH = PATH;
+    if (CI !== undefined) process.env.CI = CI;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('任一门禁失败都短路，后续门禁不会运行', () => {
@@ -207,11 +189,11 @@ test('发布产物摘要会捕获被忽略的 dist 变化', () => {
   }
 });
 
-test('根发布入口经过共享 preflight，publish-local 保持原入口', () => {
+test('两个发布命令走同一个脚本，publish-local 保持原入口', () => {
   const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.match(scripts.publish, /release-preflight\.mjs/);
-  assert.match(scripts.publish, /pnpm exec nx release publish/);
-  assert.doesNotMatch(scripts['publish-local'], /release-preflight\.mjs/);
+  assert.equal(scripts.publish, 'node scripts/publish-sequential.mjs');
+  assert.equal(scripts['publish:sequential'], scripts.publish);
+  assert.equal(scripts['publish-local'], 'nx release publish --registry=http://localhost:4873');
 });
 
 test('本地 registry 只从本地存储提供 @aiao/*，不代理到上游', () => {

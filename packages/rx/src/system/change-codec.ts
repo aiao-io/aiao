@@ -267,16 +267,47 @@ const getEncodedChangeValue = (value: unknown): EncodedChangeValue | undefined =
   return encoded as EncodedChangeValue;
 };
 
-const decodeSpecialValue = (type: ChangeSpecialPropertyType, value: unknown): unknown => {
+/**
+ * 字节列上的对象是不是 `JSON.stringify(Uint8Array)` 的产物：键从 `"0"` 起连续，值都是 0–255 的整数。
+ *
+ * @remarks
+ * 按 `toString` 标签认普通对象：`Date`、`ArrayBuffer` 这些也没有可枚举的键，不能当成 `{}`（空字节）。
+ */
+const isStringifiedBytes = (value: unknown): value is Record<string, number> =>
+  Object.prototype.toString.call(value) === '[object Object]' &&
+  Object.entries(value as object).every(
+    ([key, byte], index) => key === String(index) && Number.isInteger(byte) && byte >= 0 && byte <= 255
+  );
+
+/**
+ * 还原没有信封的旧值；认不出来返回 `undefined`，由调用方报出是哪个字段。
+ *
+ * @remarks
+ * `{"0":9,"1":0}` 来自 `@aiao/rx-plugin-working-tree` 0.0.32 及更早：捕获没有编码就把字节写进了 JSON 列。
+ * 调用方已按元数据确认这一列是未加密的 `binary`，这种列只存字节，所以这个形状没有第二种解释。
+ */
+const decodeLegacyValue = (type: ChangeSpecialPropertyType, value: unknown): bigint | Uint8Array | undefined => {
+  if (type === PropertyType.bigint) {
+    if (typeof value === 'bigint') return value;
+    if (typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))) return BigInt(value);
+    return undefined;
+  }
+  if (isStringifiedBytes(value)) return Uint8Array.from(Object.values(value));
+  return value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? copyBinary(value) : undefined;
+};
+
+const decodeSpecialValue = (
+  type: ChangeSpecialPropertyType,
+  value: unknown,
+  metadata: EntityMetadata,
+  key: string
+): unknown => {
   if (value === null || value === undefined) return value;
   const encoded = getEncodedChangeValue(value);
   if (!encoded) {
-    if (type === PropertyType.bigint) {
-      if (typeof value === 'bigint') return value;
-      if (typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))) return BigInt(value);
-      throw new TypeError('Invalid legacy AiaoRX bigint change value');
-    }
-    return copyBinary(value);
+    const legacy = decodeLegacyValue(type, value);
+    if (legacy !== undefined) return legacy;
+    throw new TypeError(`Invalid legacy AiaoRX ${type} change value: ${metadata.namespace}.${metadata.name}.${key}`);
   }
   if (encoded.type !== type) {
     throw new TypeError(`AiaoRx change value type mismatch: expected ${type}, received ${encoded.type}`);
@@ -319,7 +350,9 @@ export const encodeAiaoRxChangePatch = (
  * {@link encodeAiaoRxChangePatch} 的逆运算；语义、列过滤规则完全对称。
  *
  * 不存在的 envelope 走"legacy"分支：老 AiaoRx 把 `bigint` / `binary` 直接落 JSON，
- * 读端按 JS 类型反射还原。
+ * 读端按 JS 类型反射还原；字节被 `JSON.stringify` 存成的 `{"0":9,…}` 也认。
+ *
+ * @throws `TypeError` 没有 envelope 的值也认不出来；消息里带命名空间、实体名与字段名，不带值
  */
 export const decodeAiaoRxChangePatch = (
   metadata: EntityMetadata,
@@ -331,7 +364,7 @@ export const decodeAiaoRxChangePatch = (
   for (const [key, value] of Object.entries(result)) {
     const property = getChangePropertyMetadata(metadata, key, resolveEntityMetadata);
     if (property?.encrypted !== true && isChangeSpecialPropertyType(property?.type)) {
-      result[key] = decodeSpecialValue(property.type, value);
+      result[key] = decodeSpecialValue(property.type, value, metadata, key);
     }
   }
   return result;

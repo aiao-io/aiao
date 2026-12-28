@@ -1110,6 +1110,10 @@
         "kind": "value"
       },
       {
+        "name": "hasRemoteRebind",
+        "kind": "value"
+      },
+      {
         "name": "HistoryItem",
         "kind": "type"
       },
@@ -1586,6 +1590,14 @@
         "kind": "value"
       },
       {
+        "name": "PEER_LEFT_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "PeerLeftEvent",
+        "kind": "both"
+      },
+      {
         "name": "PercentageFormat",
         "kind": "type"
       },
@@ -1784,6 +1796,10 @@
       {
         "name": "ReachabilityOptions",
         "kind": "type"
+      },
+      {
+        "name": "recordRemoteRebind",
+        "kind": "value"
       },
       {
         "name": "referencedCheckFields",
@@ -2083,6 +2099,10 @@
       },
       {
         "name": "RX_CHANGE_VALUE_ENVELOPE_KEY",
+        "kind": "value"
+      },
+      {
+        "name": "RX_REMOTE_REBIND_NAME",
         "kind": "value"
       },
       {

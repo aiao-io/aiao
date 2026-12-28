@@ -17,6 +17,8 @@ export const GATEWAY_MESSAGE_ENTITY_EVENT = 'entity_event' as const;
 export const GATEWAY_MESSAGE_HELLO = 'hello' as const;
 /** 当前 leader 应答的"首连时间"消息 */
 export const GATEWAY_MESSAGE_FIRST_CONNECTED_AT = 'first_connected_at' as const;
+/** 自己的在场锁拿到了，别的连接可以开始等它离开 */
+export const GATEWAY_MESSAGE_PRESENT = 'present' as const;
 /** 某个能力刚被启用，通知同源的其他连接接通它（FR-037） */
 export const GATEWAY_MESSAGE_CAPABILITY_ENABLED = 'capability_enabled' as const;
 
@@ -69,6 +71,16 @@ export interface GatewayFirstConnectedAtMessage extends GatewayMessageBase {
 }
 
 /**
+ * 在场消息
+ *
+ * 发送者已经拿着以自己 `clientId` 命名的锁；收到的一端去排这把锁，排到就说明它离开了。
+ * 与 hello 分开：hello 在 `init()` 里当场发出，那时锁还没到手。
+ */
+export interface GatewayPresentMessage extends GatewayMessageBase {
+  type: typeof GATEWAY_MESSAGE_PRESENT;
+}
+
+/**
  * 能力启用消息（FR-037）
  *
  * 载荷只有能力名。与 {@link GatewayEntityEventMessage} 的关键差别是**方向**：
@@ -89,4 +101,8 @@ export interface GatewayCapabilityEnabledMessage extends GatewayMessageBase {
  * 会丢原型，跨 tab 收到的消息 `constructor` 都是 `Object`，所以只信 `type`。
  */
 export type GatewayMessage =
-  GatewayEntityEventMessage | GatewayHelloMessage | GatewayFirstConnectedAtMessage | GatewayCapabilityEnabledMessage;
+  | GatewayEntityEventMessage
+  | GatewayHelloMessage
+  | GatewayFirstConnectedAtMessage
+  | GatewayPresentMessage
+  | GatewayCapabilityEnabledMessage;

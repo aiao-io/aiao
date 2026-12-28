@@ -1,10 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { workspaceRoot } from '@nx/devkit';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resetE2eState } from './e2e-utils.js';
-import { divergeBranches } from './working-tree-branches.js';
+import { createBranchFromDropdown, divergeBranches } from './working-tree-branches.js';
 
 /**
  * @fileoverview `/working-tree` 面板的 a11y 与 SC-005 归档用例（T128，Vue 端）。
@@ -237,6 +237,174 @@ const writeTodo = async (page: Page, title: string): Promise<void> => {
   await expect(page.getByTestId('wt-status-clean')).toHaveText('有未提交改动', { timeout: 30000 });
 };
 
+/** Tab 走查的步号：锚点跨多次走查也不重复。 */
+let tabStep = 1000;
+
+/** 连按 Tab，直到焦点落在 `target` 上。 */
+const tabTo = async (page: Page, target: Locator): Promise<void> => {
+  for (let pressed = 0; pressed < 80; pressed += 1) {
+    await pressTabAndWaitForFocusToMove(page, (tabStep += 1));
+    if (await target.evaluate(element => element === document.activeElement)) return;
+  }
+  throw new Error(`按了 80 次 Tab，焦点没有走到 ${target}`);
+};
+
+/** 焦点在 `target` 上，而且看得见。 */
+const expectFocusVisible = async (target: Locator): Promise<void> => {
+  await expect(target).toBeFocused();
+  const indicator = await target.evaluate(element => {
+    const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(element);
+    return { testId: element.getAttribute('data-testid') ?? '', outlineStyle, outlineWidth, boxShadow };
+  });
+  expect(hasVisibleFocusIndicator(indicator), `${target} 聚焦时没有可见的焦点指示`).toBe(true);
+};
+
+/** 提交全部改动，等播报与状态落定。 */
+const commitAll = async (page: Page, message: string): Promise<void> => {
+  await page.getByTestId('wt-commit-message').fill(message);
+  await page.getByTestId('wt-commit').click();
+  await expect(page.getByTestId('wt-commit-live')).toContainText('Committed', { timeout: 30000 });
+  await expect(page.getByTestId('wt-status-clean')).toHaveText('干净', { timeout: 30000 });
+};
+
+/** 页内的事务闸门，见 {@link installTransactionGate}。 */
+interface TransactionGate {
+  arm(passes: number): void;
+  release(): void;
+  isHolding(): boolean;
+  idleMs(): number;
+}
+
+type GateWindow = Window & { __transactionGate: TransactionGate };
+
+/**
+ * 给页面装一道数据库事务的闸门：上闸后先放行指定次数，再把下一次事务拦在开始之前。
+ *
+ * @remarks
+ * 面板每次执行命令前都现读一次状态，两者之间只有一瞬，另一个标签页「正好」在这一瞬写入靠等待时间碰不准。
+ * 拦住之后由另一个标签页真的写进去再放行，冲突仍由数据库判定，页面里没有替身。
+ * 事务的起点因连接方式而异：经 SharedWorker 共用连接时是取跨标签页的锁（`rx-sqlite-shared-client:`），
+ * 经独占 Worker 时是发给它的 `BEGIN`。其余消息一律放行：React 的调度器也走 `MessagePort`。
+ */
+const installTransactionGate = (page: Page) =>
+  page.addInitScript(() => {
+    let armed = false;
+    let sharesClient = false;
+    let holding = false;
+    let passesLeft = 0;
+    let startedAt = performance.now();
+    let waiting: (() => void)[] = [];
+    const stopsHere = (): boolean => {
+      startedAt = performance.now();
+      if (holding) return true;
+      if (!armed) return false;
+      if (passesLeft > 0) {
+        passesLeft -= 1;
+        return false;
+      }
+      armed = false;
+      holding = true;
+      return true;
+    };
+    // 只认开事务的那一句：事务里重建触发器的 SQL 也含 BEGIN，停在那里等于占着库文件不放
+    const isBegin = (message: unknown): boolean => {
+      const sql = (message as { argumentList?: { value?: unknown }[] } | null)?.argumentList?.[0]?.value;
+      return typeof sql === 'string' && /^\s*BEGIN\b/.test(sql);
+    };
+
+    const postMessage = MessagePort.prototype.postMessage as (...args: unknown[]) => void;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]): void {
+      const send = () => postMessage.apply(this, args);
+      if (!sharesClient && isBegin(args[0]) && stopsHere()) waiting.push(send);
+      else send();
+    };
+    const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => Promise<unknown>;
+    const gatedRequest = (...args: unknown[]): Promise<unknown> => {
+      if (!String(args[0]).startsWith('rx-sqlite-shared-client:')) return request(...args);
+      sharesClient = true;
+      if (!stopsHere()) return request(...args);
+      return new Promise(resolve => waiting.push(() => resolve(request(...args))));
+    };
+    navigator.locks.request = gatedRequest as LockManager['request'];
+
+    (window as unknown as GateWindow).__transactionGate = {
+      arm: passes => {
+        armed = true;
+        passesLeft = passes;
+      },
+      release: () => {
+        holding = false;
+        const queued = waiting;
+        waiting = [];
+        for (const run of queued) run();
+      },
+      isHolding: () => holding,
+      idleMs: () => performance.now() - startedAt
+    };
+  });
+
+/** 页面上一段时间没有再开数据库事务：上一次读写已经走完。 */
+const waitForIdleDatabase = async (page: Page): Promise<void> => {
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as GateWindow).__transactionGate.idleMs()), { timeout: 30000 })
+    .toBeGreaterThan(500);
+};
+
+/** 在停在 /todo 页的标签页里写一条 Todo。 */
+const addTodoHere = async (page: Page, title: string): Promise<void> => {
+  await page.getByTestId('todo-title-input').fill(title);
+  await page.getByTestId('todo-add').click();
+  await expect(page.getByTestId('todo-row').filter({ hasText: title })).toBeVisible({ timeout: 15000 });
+};
+
+/**
+ * 发出一条命令，停在它还没执行的那一刻；`meanwhile` 做完再放行。
+ *
+ * @param reads - 命令执行前还要现读几次状态：提交点下去才读（1 次），放弃与恢复在打开确认框或菜单时已经读过（0 次）
+ */
+const raceCommand = async (
+  page: Page,
+  reads: number,
+  command: () => Promise<void>,
+  meanwhile: () => Promise<void>
+): Promise<void> => {
+  // 上一条命令的收尾重读走完再上闸，否则放行次数会数到它头上
+  await waitForIdleDatabase(page);
+  await page.evaluate(count => (window as unknown as GateWindow).__transactionGate.arm(count), reads);
+  await command();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as GateWindow).__transactionGate.isHolding()), {
+      timeout: 15000,
+      message: '命令没有停在闸门前'
+    })
+    .toBe(true);
+  await meanwhile();
+  await page.evaluate(() => (window as unknown as GateWindow).__transactionGate.release());
+};
+
+/** 在同一个浏览器里再开一个标签页，连同一个库，停在工作树页。 */
+const openSecondTab = async (page: Page): Promise<Page> => {
+  const key = '__aiao_e2e_db_name__';
+  const dbName = await page.evaluate(
+    name => window.sessionStorage.getItem(name) ?? window.localStorage.getItem(name),
+    key
+  );
+  if (dbName === null) throw new Error('读不出当前页面的库名');
+  const other = await page.context().newPage();
+  await other.addInitScript(
+    ({ name, value }) => {
+      window.sessionStorage.setItem(name, value);
+      window.localStorage.setItem(name, value);
+    },
+    { name: key, value: dbName }
+  );
+  await other.goto('/working-tree', { waitUntil: 'domcontentloaded' });
+  await waitForAutoEnabled(other);
+  return other;
+};
+
+const CONFLICT = 'Concurrent conflict: the working tree changed. Retry.';
+
 test.describe('Working Tree Page A11y', () => {
   test('状态变化对读屏可感知：状态胶囊与结果区都挂了 live region', async ({ page }) => {
     await openPanel(page);
@@ -340,11 +508,13 @@ test.describe('Working Tree Page A11y', () => {
     await expect(page.getByTestId('wt-branch-menu-popup')).toBeVisible({ timeout: 10000 });
     await page.locator('[data-testid="wt-branch-item"][data-branch-id="main"]').click({ button: 'right' });
     await expect(page.getByTestId('wt-branch-menu-copy')).toBeVisible({ timeout: 10000 });
-    // 右键不聚焦行：把焦点锚在菜单背板上（菜单项的前一个 Tab 停靠点），走查才收得到菜单项。
-    await page.locator('[aria-label="Close context menu"]').focus();
-    const branchActions = ['wt-branch-menu-copy', 'wt-branch-menu-worktree', 'wt-branch-menu-delete'] as const;
-    const actionsReached = await walkPanelWithTab(page, branchActions);
-    expectReachedWithIndicator(actionsReached, branchActions);
+    // 打开即聚焦第一项；菜单项之间用方向键走（Tab 关闭菜单）。先按一下 Home，让焦点环按键盘操作显示
+    await page.keyboard.press('Home');
+    await expectFocusVisible(page.getByTestId('wt-branch-menu-copy'));
+    await page.keyboard.press('ArrowDown');
+    await expectFocusVisible(page.getByTestId('wt-branch-menu-worktree'));
+    await page.keyboard.press('ArrowDown');
+    await expectFocusVisible(page.getByTestId('wt-branch-menu-delete'));
     await page.keyboard.press('Escape');
 
     // 变更列表的行（数据来自 /todo 页的一条 Todo）要能被走到。
@@ -461,6 +631,291 @@ test.describe('Working Tree Page A11y', () => {
     await scanPanel(page);
     await page.keyboard.press('Escape');
     await expect(switchDialog).toHaveCount(0);
+  });
+
+  test('只用键盘恢复一个提交，再放弃改动：右键菜单与确认框都接住焦点，关闭后焦点回到原行', async ({ page }) => {
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'keyboard-first');
+    await commitAll(page, 'keyboard first');
+    await writeTodo(page, 'keyboard-second');
+    await commitAll(page, 'keyboard second');
+
+    // ── 恢复：从工具栏起步，全程只按键 ──
+    await page.getByTestId('wt-refresh-status').focus();
+    await tabTo(page, page.getByTestId('wt-tab-history'));
+    await page.keyboard.press('Enter');
+    const commitRow = page.getByTestId('wt-commit-item').filter({ hasText: 'keyboard first' });
+    await expect(commitRow).toBeVisible({ timeout: 30000 });
+    await tabTo(page, commitRow);
+    await expectFocusVisible(commitRow);
+
+    const menu = page.getByRole('menu', { name: 'Context menu' });
+    await page.keyboard.press('Shift+F10');
+    await expect(menu).toBeVisible();
+    await expectFocusVisible(page.getByTestId('wt-restore'));
+    await scanPanel(page);
+    await page.keyboard.press('ArrowDown');
+    await expectFocusVisible(page.getByTestId('wt-commit-create-branch'));
+    await page.keyboard.press('Home');
+    await expect(page.getByTestId('wt-restore')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expectFocusVisible(commitRow);
+
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByTestId('wt-restore')).toBeFocused();
+    await page.keyboard.press('Enter');
+    // 恢复没有可见的成功提示，读屏靠常驻的状态播报区
+    const live = page.getByTestId('wt-status');
+    await expect(live).toContainText('恢复中', { timeout: 30000 });
+    await expect(live).toContainText('有未提交改动');
+    await expect(live).toHaveRole('status');
+    await expect(commitRow).toBeFocused();
+
+    // ── 放弃：切回「变更」，从一行上打开菜单，在确认框里确认 ──
+    await page.getByTestId('wt-refresh-status').focus();
+    await tabTo(page, page.getByTestId('wt-tab-changes'));
+    await page.keyboard.press('Enter');
+    const banner = page.getByTestId('wt-restore-session');
+    await expect(banner).toHaveRole('status');
+    await expect(banner).toContainText('Restore session in progress');
+    const diffRow = page.getByTestId('wt-diff-item').first();
+    await expect(diffRow).toBeVisible({ timeout: 30000 });
+    await tabTo(page, diffRow);
+
+    const confirm = page.getByTestId('wt-confirm-dialog');
+    await page.keyboard.press('Shift+F10');
+    await expectFocusVisible(page.getByTestId('wt-discard'));
+    await page.keyboard.press('Enter');
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveRole('alertdialog');
+    await expect(confirm).toHaveAccessibleName('Discard changes');
+    await expect(confirm).toHaveAccessibleDescription(/cannot be undone/);
+    await scanPanel(page);
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expectFocusVisible(diffRow);
+    await expect(page.getByTestId('wt-status-clean')).toHaveText('有未提交改动');
+
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByTestId('wt-discard')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(confirm).toBeFocused();
+    await tabTo(page, page.getByTestId('wt-confirm-ok'));
+    await expectFocusVisible(page.getByTestId('wt-confirm-ok'));
+    await page.keyboard.press('Enter');
+    await expect(live).toContainText('干净', { timeout: 30000 });
+    await expect(live).not.toContainText('恢复中');
+    await expect(banner).toHaveCount(0);
+    // 原行没了，焦点落到「变更」标签页上，不掉到 body
+    await expectFocusVisible(page.getByTestId('wt-tab-changes'));
+  });
+
+  test('确认框或恢复菜单开着时这条分支又有新写入：确认被拒，新改动不丢', async ({ page }) => {
+    await installTransactionGate(page);
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'stale-base');
+    await commitAll(page, 'stale base');
+    await writeTodo(page, 'stale-draft');
+
+    const other = await openSecondTab(page);
+    await other.getByTestId('wt-repo-menu').click();
+    await other.getByTestId('wt-edit-data').click();
+    const alert = page.getByRole('alert').filter({ hasText: CONFLICT });
+    const count = page.getByTestId('wt-status-entry-count');
+
+    await page.getByTestId('wt-diff-item').first().click({ button: 'right' });
+    await page.getByTestId('wt-discard').click();
+    await expect(page.getByTestId('wt-confirm-dialog')).toContainText(
+      'all 1 uncommitted changes in the working tree of "main"'
+    );
+    await addTodoHere(other, 'stale-other-1');
+    await page.getByTestId('wt-confirm-ok').click();
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(count).toHaveText('2', { timeout: 30000 });
+    await expect(alert).toHaveCount(0, { timeout: 10000 });
+
+    await page.getByTestId('wt-tab-history').click();
+    await page.getByTestId('wt-commit-item').filter({ hasText: 'stale base' }).click({ button: 'right' });
+    await expect(page.getByTestId('wt-restore')).toBeVisible();
+    await waitForIdleDatabase(page);
+    await addTodoHere(other, 'stale-other-2');
+    await page.getByTestId('wt-restore').click();
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(count).toHaveText('3', { timeout: 30000 });
+    await other.close();
+  });
+
+  test('确认框开着时别的标签页切走了分支：另一条分支的草稿不丢，并说出现在停在哪条分支上', async ({ page }) => {
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'main-draft');
+    const other = await openSecondTab(page);
+
+    await page.getByTestId('wt-diff-item').first().click({ button: 'right' });
+    await page.getByTestId('wt-discard').click();
+    await expect(page.getByTestId('wt-confirm-dialog')).toContainText('the working tree of "main"');
+
+    // 另一个标签页：带着草稿建分支（改动留在 main），在新分支上再写两条
+    await other.getByTestId('wt-branch-menu').click();
+    await other.getByTestId('wt-branch-create').click();
+    await other.getByTestId('wt-create-branch-name').fill('feature/stale');
+    await other.getByTestId('wt-create-branch-confirm').click();
+    await other.getByTestId('wt-switch-confirm').click();
+    await expect(other.getByTestId('wt-status-branch')).toHaveText('feature/stale', { timeout: 30000 });
+    await other.getByTestId('wt-repo-menu').click();
+    await other.getByTestId('wt-edit-data').click();
+    await addTodoHere(other, 'feature-draft-1');
+    await addTodoHere(other, 'feature-draft-2');
+
+    await page.getByTestId('wt-confirm-ok').click();
+    await expect(page.getByRole('alert')).toContainText('You are now on "feature/stale"', { timeout: 30000 });
+    await expect(page.getByTestId('wt-status-branch')).toHaveText('feature/stale', { timeout: 30000 });
+    await expect(page.getByTestId('wt-status-entry-count')).toHaveText('2', { timeout: 30000 });
+    await other.close();
+  });
+
+  test('菜单里按 Tab 关闭菜单、焦点回原行；菜单开着时在别的行再开一次，焦点跟着走', async ({ page }) => {
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'tab-first');
+    await writeTodo(page, 'tab-second');
+    const rows = page.getByTestId('wt-diff-item');
+    await expect(rows).toHaveCount(2, { timeout: 30000 });
+    const menu = page.getByRole('menu', { name: 'Context menu' });
+    const discard = page.getByTestId('wt-discard');
+
+    await rows.nth(0).focus();
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await page.keyboard.press('Shift+F10');
+      await expect(discard).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(menu).toHaveCount(0);
+      await expect(rows.nth(0)).toBeFocused();
+    }
+
+    await page.keyboard.press('Shift+F10');
+    await expect(discard).toBeFocused();
+    // 菜单还开着，焦点被移到另一行（读屏的浏览光标会这样做）
+    await rows.nth(1).focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(discard).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(rows.nth(1)).toBeFocused();
+  });
+
+  test('另一个标签页抢先写入：提交、放弃、恢复撞上冲突都有 alert 播报，随后重试成功', async ({ page }) => {
+    await installTransactionGate(page);
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'conflict-base');
+    await commitAll(page, 'conflict base');
+    await writeTodo(page, 'conflict-draft');
+
+    // 另一个标签页停在 /todo：从工作树页点过去，写入才经工作树捕获
+    const other = await openSecondTab(page);
+    await other.getByTestId('wt-repo-menu').click();
+    await other.getByTestId('wt-edit-data').click();
+    const writeElsewhere = async (title: string): Promise<void> => {
+      await other.getByTestId('todo-title-input').fill(title);
+      await other.getByTestId('todo-add').click();
+      await expect(other.getByTestId('todo-row').filter({ hasText: title })).toBeVisible({ timeout: 15000 });
+    };
+    const alert = page.getByRole('alert').filter({ hasText: CONFLICT });
+    const live = page.getByTestId('wt-status');
+
+    await page.getByTestId('wt-commit-message').fill('conflict commit');
+    await raceCommand(
+      page,
+      1,
+      () => page.getByTestId('wt-commit').click(),
+      () => writeElsewhere('conflict-other-1')
+    );
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('wt-commit-message')).toHaveValue('conflict commit');
+    // 播报之后状态重读，读数里有另一个标签页写的那条
+    await expect(page.getByTestId('wt-status-entry-count')).toHaveText('2', { timeout: 30000 });
+    await expect(alert).toHaveCount(0, { timeout: 10000 });
+
+    await page.getByTestId('wt-diff-item').first().click({ button: 'right' });
+    await page.getByTestId('wt-discard').click();
+    await expect(page.getByTestId('wt-confirm-dialog')).toContainText('all 2 uncommitted changes');
+    await raceCommand(
+      page,
+      0,
+      () => page.getByTestId('wt-confirm-ok').click(),
+      () => writeElsewhere('conflict-other-2')
+    );
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('wt-status-entry-count')).toHaveText('3', { timeout: 30000 });
+    await expect(alert).toHaveCount(0, { timeout: 10000 });
+
+    await page.getByTestId('wt-tab-history').click();
+    const commitRow = page.getByTestId('wt-commit-item').filter({ hasText: 'conflict base' });
+    await commitRow.click({ button: 'right' });
+    await raceCommand(
+      page,
+      0,
+      () => page.getByTestId('wt-restore').click(),
+      () => writeElsewhere('conflict-other-3')
+    );
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('wt-status-entry-count')).toHaveText('4', { timeout: 30000 });
+
+    await page.getByTestId('wt-tab-changes').click();
+    await page.getByTestId('wt-commit').click();
+    await expect(page.getByTestId('wt-commit-live')).toContainText('Committed', { timeout: 30000 });
+    await expect(live).toContainText('干净', { timeout: 30000 });
+    await other.close();
+  });
+
+  test('另一个标签页切走了分支：命令被拒时播报现在停在哪条分支上', async ({ page }) => {
+    await installTransactionGate(page);
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'expired-base');
+    await commitAll(page, 'expired base');
+    const other = await openSecondTab(page);
+
+    await page.getByTestId('wt-tab-history').click();
+    await page.getByTestId('wt-commit-item').filter({ hasText: 'expired base' }).click({ button: 'right' });
+    await raceCommand(
+      page,
+      0,
+      () => page.getByTestId('wt-restore').click(),
+      () => createBranchFromDropdown(other, 'feature/elsewhere')
+    );
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: 'The branch was switched in another tab. You are now on "feature/elsewhere".' })
+    ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId('wt-status')).toContainText('feature/elsewhere', { timeout: 30000 });
+    await expect(page.getByTestId('wt-status-restore')).toHaveCount(0);
+    await other.close();
+  });
+
+  test('恢复之后数据又变了：恢复会话分叉，状态播报区与警示条都说出来', async ({ page }) => {
+    await openPanel(page);
+    await waitForAutoEnabled(page);
+    await writeTodo(page, 'diverge-first');
+    await commitAll(page, 'diverge first');
+    await writeTodo(page, 'diverge-second');
+    await commitAll(page, 'diverge second');
+    await page.getByTestId('wt-tab-history').click();
+    await page.getByTestId('wt-commit-item').filter({ hasText: 'diverge first' }).click({ button: 'right' });
+    await page.getByTestId('wt-restore').click();
+    await expect(page.getByTestId('wt-status')).toContainText('恢复中', { timeout: 30000 });
+
+    await writeTodo(page, 'diverge-after');
+    await expect(page.getByTestId('wt-status')).toContainText('会话分叉', { timeout: 30000 });
+    await expect(page.getByTestId('wt-status')).toHaveAttribute('aria-live', 'polite');
+    const banner = page.getByTestId('wt-restore-session');
+    await expect(banner).toHaveRole('status');
+    await expect(banner).toContainText('The restore session has diverged from the working tree');
+    await scanPanel(page);
   });
 
   test('记录首次可见状态耗时并归档（SC-005）', async ({ page }) => {

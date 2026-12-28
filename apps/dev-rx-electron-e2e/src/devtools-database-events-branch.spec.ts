@@ -86,7 +86,8 @@ const EXPECTED_EVENT_TYPES = [
   'REPOSITORY_SYNC_COMPLETE',
   'REPOSITORY_SYNC_ERROR',
   'REMOTE_ENTITY_INVALIDATED',
-  'CAPABILITY_ENABLED'
+  'CAPABILITY_ENABLED',
+  'PEER_LEFT'
 ] as const;
 
 function launchApp(userDataDir: string, port: number): Promise<ElectronApplication> {
@@ -256,7 +257,7 @@ async function switchBranchInPanel(app: ElectronApplication, branchId: string): 
 test.describe('面板的数据、事件全集与 branch 都与应用一致（US-904 阶段 D AC#46）', () => {
   test.describe.configure({ timeout: 420000 });
 
-  test('desktop SQLite 下读到真实行、26 类事件一类不少、branch 切换与应用同步，且无 OPFS/IDB fallback', async () => {
+  test('desktop SQLite 下读到真实行、27 类事件一类不少、branch 切换与应用同步，且无 OPFS/IDB fallback', async () => {
     const userDataDir = mkdtempSync(join(tmpdir(), 'ac46-'));
     const renderer = await serveRendererDist(createServer);
     const app = await launchApp(userDataDir, renderer.port);
@@ -303,7 +304,7 @@ test.describe('面板的数据、事件全集与 branch 都与应用一致（US-
       expect(missing, `connector 没把这些类型发给面板；发出去的是：${seen.join(', ')}`).toEqual([]);
 
       // 判据二：**面板真的收下了**。计数是面板自己的状态（`eventIndexes().length`），
-      // 不受虚拟滚动影响；清空后只增不减，所以「至少 26 类各一条」是下界。
+      // 不受虚拟滚动影响；清空后只增不减，所以「至少 27 类各一条」是下界。
       await expect
         .poll(() => panelEventCount(app), { timeout: PANEL_BUDGET_MS })
         .toBeGreaterThanOrEqual(EXPECTED_EVENT_TYPES.length);

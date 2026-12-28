@@ -63,6 +63,7 @@ import {
 } from './query-options.interface.js';
 import { Rule, RuleGroup } from './query.interface.js';
 import { QueryManager } from './QueryManager.js';
+import { QueriedRowMissingError } from './QueryTask.js';
 import { IRepository } from './repository.interface.js';
 import { RepositoryBase } from './RepositoryBase.js';
 
@@ -249,6 +250,19 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
     this.queryManager.refreshAllTasks();
   }
 
+  /**
+   * 重读本仓储的全部活查询：别的标签页离开，它最后几笔写入可能没来得及通知（US-009）。
+   *
+   * @remarks
+   * 重读失败时保留当前结果与订阅，等下一次正常的更新再补；QueryCache 的查询只读本机那一份，不去远端
+   * （见 {@link Repository.#queried$}）。
+   *
+   * @internal
+   */
+  rereadAllQueries(): void {
+    this.queryManager.rereadAllTasks();
+  }
+
   destroy() {
     this.#destroyed = true;
     if (this.#isQueryCache) {
@@ -278,11 +292,11 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
       },
       limit: 1
     };
-    const runner = () =>
-      this.primary$.pipe(
+    const runner = (localOnly?: boolean) =>
+      this.#queried$(localOnly).pipe(
         switchMap(repo => repo.find({ ...options, limit: 1 })),
         map(d => {
-          if (d.length === 0) throw new AiaoRxError(`Entity with id ${id} not found`);
+          if (d.length === 0) throw new QueriedRowMissingError(`Entity with id ${id} not found`);
           return d[0];
         }),
         tap(entity => this._setLocal(entity))
@@ -300,8 +314,8 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    */
   findOne(options: FindOneOptions<T>): Observable<InstanceType<T> | null> {
     const normalized = normalizeManualOrderBy(getEntityMetadata(this.EntityType), options);
-    const runner = () =>
-      this.primary$.pipe(
+    const runner = (localOnly?: boolean) =>
+      this.#queried$(localOnly).pipe(
         switchMap(repo => repo.find({ ...normalized, limit: 1 })),
         map(d => d[0] || null),
         tap(entity => entity && this._setLocal(entity))
@@ -319,11 +333,13 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    */
   findOneOrFail(options: FindOneOrFailOptions<T>): Observable<InstanceType<T>> {
     const normalized = normalizeManualOrderBy(getEntityMetadata(this.EntityType), options);
-    const runner = () =>
-      this.primary$.pipe(
+    const runner = (localOnly?: boolean) =>
+      this.#queried$(localOnly).pipe(
         switchMap(repo => repo.find({ ...normalized, limit: 1 })),
         map(d => {
-          if (d.length === 0) throw new AiaoRxError(`Entity not found for query: ${JSON.stringify(options.where)}`);
+          if (d.length === 0) {
+            throw new QueriedRowMissingError(`Entity not found for query: ${JSON.stringify(options.where)}`);
+          }
           return d[0];
         }),
         tap(entity => this._setLocal(entity))
@@ -355,8 +371,8 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
       limit: options.limit ?? 100,
       offset: options.offset ?? 0
     });
-    const runner = () =>
-      this.primary$.pipe(
+    const runner = (localOnly?: boolean) =>
+      this.#queried$(localOnly).pipe(
         switchMap(repo => repo.find(normalized)),
         tap(this._setLocals)
       );
@@ -380,8 +396,8 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
   findAll(options: FindAllOptions<T>): Observable<InstanceType<T>[]> {
     // 归一化后的 orderBy 必须进 task options：活查询增量合并只在它非空时重排（US-028）
     const normalized = normalizeManualOrderBy(getEntityMetadata(this.EntityType), options);
-    const runner = () =>
-      this.primary$.pipe(
+    const runner = (localOnly?: boolean) =>
+      this.#queried$(localOnly).pipe(
         switchMap(repo => repo.find(normalized)),
         tap(this._setLocals)
       );
@@ -428,8 +444,8 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
     const isBefore = !!options.before;
     const orderBy = isBefore ? _invert_order_by(normalized.orderBy) : normalized.orderBy;
     // 游标条件在每次执行时现拼（含活查询回 SQL 重查），不在订阅时烘焙一次，见 _cursor_where
-    const runner = () =>
-      this.primary$.pipe(
+    const runner = (localOnly?: boolean) =>
+      this.#queried$(localOnly).pipe(
         switchMap(repo => repo.find({ ...normalized, where: _cursor_where(normalized), orderBy })),
         map(entities => (isBefore ? [...entities].reverse() : entities)),
         tap(this._setLocals)
@@ -448,6 +464,7 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    * @param options 查询选项，包含 where 条件
    */
   count(options: CountOptions<T>): Observable<number> {
+    // QueryCache 的条数只有远端答得出：本机那一份只有查询过的行，数出来会偏少。所以重读时也照样去问
     const runner = () => this.primary$.pipe(switchMap(repo => repo.count(options)));
     return this.queryManager.createTask({
       options: { type: 'count', options },
@@ -686,6 +703,16 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
     this.#pendingInvalidations.add(entityType);
     this.#scheduleInvalidationFlush();
   };
+
+  /**
+   * 列表与单行查询读的那一个仓储。
+   *
+   * @param localOnly - `true` 是别的标签页离开引起的重读：QueryCache 跳过远端，只读本机那一份——
+   *   漏掉的行是对方写进本机的，每关一个标签页都为每条查询去一趟远端没有意义
+   */
+  #queried$(localOnly = false): Observable<RT> {
+    return localOnly && this.#isQueryCache ? this.local$ : this.primary$;
+  }
 
   /** 只读实例上的公开写入口一律拒绝（US-313）；判定在写权限之前，与实体声明的权限无关。 */
   #assertWritable(operation: string): void {

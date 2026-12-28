@@ -14,6 +14,7 @@ import {
   HistoryScopeAPI,
   isAdapterShutdownError,
   LOCAL_ONLY_REMOTE_ID,
+  PEER_LEFT_EVENT,
   REPOSITORY_SYNC_COMPLETE_EVENT,
   settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
@@ -230,11 +231,11 @@ export class HistoryManager {
   #undoState$!: Observable<UndoState>;
   /** 原始重做栈连同当前分支的子分支分叉点 */
   #redoState$!: Observable<RedoState>;
+  /** 进行中的 pull/push，重入时沿用最早的开始时刻。 */
+  #syncContext: { startedAt: number; depth: number } | null = null;
 
   private isUndoRedoInProgress = false;
   private isInvalidatingRedo = false;
-  /** 进行中的 pull/push 深度（可重入，避免并发同步提前清标志） */
-  private syncDepth = 0;
   private readonly redoStack = new RedoStack();
   private history_cache = new Map<string, HistoryScopeAPI>();
   private history_ref_counts = new Map<string, number>();
@@ -487,6 +488,7 @@ export class HistoryManager {
     if (hasPushableRepositories) {
       for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.addEventListener(type, this.#onChangeLogWritten);
     }
+    this.rx.addEventListener(PEER_LEFT_EVENT, this.#onPeerLeft);
     this.rx.addEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#updatePushableCount();
   }
@@ -501,6 +503,7 @@ export class HistoryManager {
     this.#subscriptions.length = 0;
     for (const type of CHANGE_LOG_EVENT_TYPES) this.rx.removeEventListener(type, this.#onChangeLogWritten);
     clearTimeout(this.#changeLogRecount);
+    this.rx.removeEventListener(PEER_LEFT_EVENT, this.#onPeerLeft);
     this.rx.removeEventListener(REPOSITORY_SYNC_COMPLETE_EVENT, this.#onRepositorySyncComplete);
     this.#revertStateWatermarks.clear();
     this.#unwrittenRedoInvalidations = new Map();
@@ -695,11 +698,7 @@ export class HistoryManager {
     }
 
     const belongsToCurrentSession =
-      event.generation === null ?
-        event.recordAt !== null &&
-        Number.isFinite(event.recordAt.getTime()) &&
-        event.recordAt.getTime() > session.clearedAt.getTime()
-      : event.generation === session.generation;
+      event.generation === null ? this.isUndoWriteAfterClear(event.recordAt) : event.generation === session.generation;
     if (!belongsToCurrentSession) return;
 
     const firstPostClearChangeId = validChangeIds.length > 0 ? minChangeId(validChangeIds) : null;
@@ -727,16 +726,36 @@ export class HistoryManager {
 
   /** 正在执行 undo/redo 或同步 */
   isExecutingUndoRedo(): boolean {
-    return this.isUndoRedoInProgress || this.isInvalidatingRedo || this.syncDepth > 0;
+    return this.isUndoRedoInProgress || this.isInvalidatingRedo || this.#syncContext !== null;
+  }
+
+  /** 变更的写入时间晚于当前撤销会话的清空时间。 */
+  isUndoWriteAfterClear(recordAt: Date | null): boolean {
+    const session = this.#undoSession$.value;
+    return session.state === 'cleared' && recordAt instanceof Date && recordAt.getTime() > session.clearedAt.getTime();
+  }
+
+  /** 清空后、同步前写入的变更，通知迟到也能恢复撤销会话。 */
+  canRestoreUndoDuringSync(recordAt: Date): boolean {
+    const sync = this.#syncContext;
+    return (
+      sync !== null &&
+      !this.isUndoRedoInProgress &&
+      !this.isInvalidatingRedo &&
+      this.isUndoWriteAfterClear(recordAt) &&
+      recordAt.getTime() < sync.startedAt
+    );
   }
 
   /** 在可重入同步上下文中执行：期间变更不影响 undo/redo 栈 */
   async syncing<T>(fn: () => Promise<T>): Promise<T> {
-    this.syncDepth += 1;
+    const sync = (this.#syncContext ??= { startedAt: Date.now(), depth: 0 });
+    sync.depth += 1;
     try {
       return await fn();
     } finally {
-      this.syncDepth -= 1;
+      sync.depth -= 1;
+      if (sync.depth === 0) this.#syncContext = null;
     }
   }
 
@@ -749,7 +768,7 @@ export class HistoryManager {
    * 再复位，因此轮到本任务时它们必然已复位——查了也是一条走不到的分支。下面那句
    * `isInvalidatingRedo = true` 留着是给 {@link HistoryManager.isExecutingUndoRedo} 读的，
    * 真正生效的守卫在调用方 `VersionManager` 的 `if (!historyManager.isExecutingUndoRedo())`，
-   * 它连 `syncDepth` 一起看，覆盖比这里严。
+   * 它也检查是否正在同步，覆盖比这里严。
    *
    * 存储写满、标记写不进库时照样清栈，不抛错：触发作废的写入已经提交，旧的重做项不能再点。标记记在
    * {@link HistoryManager.#unwrittenRedoInvalidations}，之后每次调用先补写，迟到通知那一支也补。
@@ -1024,6 +1043,46 @@ export class HistoryManager {
     this.#changeLogDirty = true;
     this.#scheduleChangeLogRecount();
   };
+
+  /**
+   * 别的标签页离开：它最后几笔写入可能已经在库里，通知却没来，按「变更表有写入」补上两件事——重算待推数、核对重做栈。
+   *
+   * @remarks
+   * 历史列表是变更表的活查询，核心已经重跑，这里不管。
+   */
+  readonly #onPeerLeft = (): void => {
+    this.#changeLogDirty = true;
+    this.#scheduleChangeLogRecount();
+    this.#invalidateOutdatedRedoStack().catch((error: unknown) => {
+      if (!isAdapterShutdownError(error)) this.#reportStreamError('别的标签页离开之后核对重做栈', error);
+    });
+  };
+
+  /**
+   * 撤销之后当前分支上有了没通知过来的新写入时，作废重做栈。
+   *
+   * @remarks
+   * 新写入都排在 {@link HistoryManager.#redoInvalidationFloor} 之后；本实例自己的写入收得到通知，早就作废过了。
+   * 带远端 id 的是拉取写进来的，平时也不作废重做栈。
+   */
+  async #invalidateOutdatedRedoStack(): Promise<void> {
+    const branchId = this.#currentUndoBranchId;
+    if (branchId === null || this.redoStack.value.length === 0) return;
+    const { changeRepository } = await this.rx.versionManager.getLocalRepositories();
+    const missed = await changeRepository.find({
+      where: {
+        combinator: 'and',
+        rules: [
+          { field: 'branchId', operator: '=', value: branchId },
+          { field: 'id', operator: '>', value: this.#redoInvalidationFloor },
+          { field: 'remoteId', operator: '=', value: null }
+        ]
+      },
+      orderBy: [{ field: 'id', sort: 'desc' }],
+      limit: 1
+    });
+    if (missed.length > 0) await this.invalidateRedoStack(missed.map(({ id }) => id));
+  }
 
   #scheduleChangeLogRecount(): void {
     if (this.#changeLogRecount !== undefined || this.#destroyed) return;

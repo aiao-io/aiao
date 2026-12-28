@@ -18,6 +18,7 @@
 import type { EntityManager, TransactionExecutor } from '@aiao/rx';
 import { AiaoRxBranch, AiaoRxError, assertSingleActiveBranch, uuid } from '@aiao/rx';
 import { readWorkingTreeActivationState } from './activation-state.js';
+import { patchCodecOf, storedPatchOf } from './stored-patch.js';
 import { WorkingTreeEntry } from './working-tree-entry.entity.js';
 import { WorkingTreeState } from './working-tree-state.entity.js';
 import type { WriteEntryOrigin } from './write-entry-matrix.js';
@@ -130,7 +131,7 @@ export const fingerprintOf = (operation: WorkingTreeEntryOperation, patch: Recor
 /**
  * 把一条变更日志折成一次待捕获的写
  *
- * @param change - 变更日志列集
+ * @param change - 变更日志列集；两份补丁要已经是落库形态，见 {@link captureChanges}
  * @param unitId - 本次原子边界的单元 id；整事务共用同一个
  * @param origin - 该写的来源
  * @returns {@link CapturedWrite}
@@ -580,10 +581,17 @@ export const captureChanges = async (
   }
 ): Promise<number> => {
   const batch = createWorkingTreeCaptureBatch(executor, host, options.token, options.branchId);
+  const codec = patchCodecOf(host.entityManager.rx.schemaManager);
   let captured = 0;
   for (const change of options.changes) {
     if (!options.shouldCapture(change)) continue;
-    const write = toCapturedWrite(change, options.unitId, options.origin);
+    // 指纹与条目都用落库形态：`bigint` 进不了 JSON，字节不包信封会存成 `{"0":9,…}`
+    const stored = {
+      ...change,
+      patch: storedPatchOf(codec, change, change.patch),
+      inversePatch: storedPatchOf(codec, change, change.inversePatch)
+    };
+    const write = toCapturedWrite(stored, options.unitId, options.origin);
     const port = batch.portFor({ namespace: write.namespace, entity: write.entity, entityId: write.entityId });
     await captureCrudWrite(port, options.token, write, async () => undefined);
     captured += 1;

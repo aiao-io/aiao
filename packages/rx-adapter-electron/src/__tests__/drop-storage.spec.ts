@@ -84,6 +84,14 @@ describe('AiaoRxAdapterElectron.dropStorage', () => {
     await expect(pglite.dropStorage()).rejects.toMatchObject({ code: 'unsupported_operation' });
   });
 
+  // US-009：别的窗口离开之后要不要重读。库在宿主上，几个窗口用的是同一份
+  it('seesPeerCommits：SQLite 与 Electron PGlite 都读得到别的窗口提交的', () => {
+    const instance = instanceOf(`sees-peer-commits-${Date.now()}`);
+
+    expect(createElectronWorktreeAdapter(instance).seesPeerCommits).toBe(true);
+    expect(new AiaoRxAdapterElectronPGlite(instance).seesPeerCommits).toBe(true);
+  });
+
   // US-242 / US-243：数据目录在宿主上，没连着时读不了，明确拒绝，不去读渲染进程里不存在的 IndexedDB
   it('Electron PGlite：没连着时读占用与不建库判断都报 unsupported_operation', async () => {
     const pglite = new AiaoRxAdapterElectronPGlite(instanceOf(`pglite-detached-${Date.now()}`));

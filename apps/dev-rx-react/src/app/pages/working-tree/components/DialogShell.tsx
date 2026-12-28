@@ -7,6 +7,8 @@ interface WorkingTreeDialogShellProps {
   readonly testId: string;
   /** 标题元素的 id：对话框的可读名 */
   readonly labelledBy: string;
+  /** 说明元素的 id：读屏在可读名之后念它；破坏性确认要给 */
+  readonly describedBy?: string;
   readonly onCloseRequested: () => void;
   readonly role?: 'dialog' | 'alertdialog';
   readonly children: ReactNode;
@@ -30,6 +32,7 @@ interface WorkingTreeDialogShellProps {
  */
 export function WorkingTreeDialogShell({
   children,
+  describedBy,
   labelledBy,
   onCloseRequested,
   role = 'dialog',
@@ -74,6 +77,7 @@ export function WorkingTreeDialogShell({
           }
           trapTabKey(event.currentTarget, event);
         }}
+        aria-describedby={describedBy}
         aria-labelledby={labelledBy}
         aria-modal={true}
         data-testid={testId}

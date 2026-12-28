@@ -18,6 +18,7 @@ import {
   MergeBranchBeginEvent,
   MergeBranchCommitEvent,
   MergeBranchFailedEvent,
+  PeerLeftEvent,
   RemoteEntityInvalidatedEvent,
   RepositorySyncBeginEvent,
   RepositorySyncCompleteEvent,
@@ -103,6 +104,9 @@ function everyEvent(): readonly AiaoRxEvent[] {
     // 本 demo 没接 working-tree 插件，写真名会让面板上的读者以为这库真开过那个能力
     // （同 PROBE_ENTITY 的理由）。
     new CapabilityEnabledEvent('devtools-event-probe'),
+
+    // 别的连接离开：编号同样用探针自己的名字；核心收到会把活查询重跑一遍，读数不变
+    new PeerLeftEvent(['devtools-event-probe']),
 
     // 事务三类**必须排在最后，且成对闭合**，理由见 dispatchEveryAiaoRxEvent 的 @remarks
     new TransactionBeginEvent('devtools-event-probe-commit'),
