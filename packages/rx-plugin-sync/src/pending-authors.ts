@@ -69,7 +69,7 @@ async function branchedRow(
   const { reach } = scope;
   const own = { branchId: scope.branchId, patch, own: [], later: [] };
   if (branchId === scope.branchId) return own;
-  const lost = scope.contested.get(rowKeyOf(EntityClass, idOf(row))) ?? [];
+  const lost = scope.deletedPending.get(rowKeyOf(EntityClass, idOf(row))) ?? [];
   const log = new Map([...(await rowLogOf(scope, EntityClass, id)), ...lost].map(change => [change.id, change]));
   const changes = [...log.values()].sort((left, right) => left.id - right.id);
   const isPending = ({ remoteId }: AiaoRxChange): boolean => remoteId == null;

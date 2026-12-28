@@ -21,11 +21,17 @@
  */
 
 import type { AiaoRxChange, AiaoRxEntityId, EntityMetadata, TransactionExecutor } from '@aiao/rx';
-import { AiaoRxChange as AiaoRxChangeEntity, getAiaoRxChangeKey } from '@aiao/rx';
+import { AiaoRxChange as AiaoRxChangeEntity, changePositionOf, getAiaoRxChangeKey } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { resolveFirstParentReplayPath } from '../commit/commit-ancestry.js';
 import { decodeCommitChangeSetUnits } from '../commit/commit-codec.js';
-import { branchTipOf, lineageSegmentsOf, type LineagePosition } from '../commit/commit-fork-point.js';
+import {
+  branchTipOf,
+  lineageSegmentsOf,
+  placedRules,
+  type LineagePosition,
+  type LineageSegment
+} from '../commit/commit-fork-point.js';
 import { readBranchEntries } from './capture-runtime.js';
 import { comparablePreImageValue, preImageFieldOf } from './import-precondition.js';
 import { decodeWorkingTreeEntryUnit, toProjectionChange } from './projection-actions.js';
@@ -208,30 +214,64 @@ const traceBackToCommit = async (
   return traces;
 };
 
-/** 一条分支谱系上没回滚的变更，从 tip 往根、从新到旧；分页读，找到位置就不再往前读。 */
+/** 一条分支上拉取补记的、有位置的变更，从新到旧；没有位置的一直都是这样，没有改过什么，不用退 */
+const placedNewestFirst = async (
+  executor: TransactionExecutor,
+  { branchId, upTo }: LineageSegment
+): Promise<AiaoRxChange[]> => {
+  const placed = await executor.getRepository(AiaoRxChangeEntity).find({
+    where: {
+      combinator: 'and',
+      rules: [...placedRules(branchId, upTo), { field: 'revertChangeId', operator: '=', value: null }]
+    }
+  });
+  return placed.sort((a, b) => changePositionOf(b) - changePositionOf(a) || b.id - a.id);
+};
+
+/** 一条分支上按自己的编号排的变更，从新到旧；分页读 */
+async function* writtenNewestFirst(
+  executor: TransactionExecutor,
+  segment: LineageSegment
+): AsyncGenerator<AiaoRxChange> {
+  const changes = executor.getRepository(AiaoRxChangeEntity);
+  let upTo = segment.upTo;
+  while (upTo > 0) {
+    const page = await changes.find({
+      where: {
+        combinator: 'and',
+        rules: [
+          { field: 'branchId', operator: '=', value: segment.branchId },
+          { field: 'localId', operator: '=', value: null },
+          { field: 'id', operator: '<=', value: upTo },
+          { field: 'revertChangeId', operator: '=', value: null }
+        ]
+      },
+      orderBy: [{ field: 'id', sort: 'desc' }],
+      limit: CHANGES_PER_PAGE
+    });
+    yield* page;
+    upTo = page.length < CHANGES_PER_PAGE ? 0 : page[page.length - 1].id - 1;
+  }
+}
+
+/**
+ * 一条分支谱系上没回滚的变更，从 tip 往根、从新到旧；找到位置就不再往前读。
+ *
+ * @remarks
+ * 拉取补记的按它算在的位置插进去，与切分支、建分支同一份口径，见 `changePositionOf`；同一个位置上补记的在后。
+ */
 async function* lineageChangesNewestFirst(
   executor: TransactionExecutor,
-  segments: readonly { readonly branchId: string; readonly upTo: number }[]
+  segments: readonly LineageSegment[]
 ): AsyncGenerator<{ readonly branchId: string; readonly change: AiaoRxChange }> {
-  const changes = executor.getRepository(AiaoRxChangeEntity);
   for (const segment of segments) {
-    let upTo = segment.upTo;
-    while (upTo > 0) {
-      const page = await changes.find({
-        where: {
-          combinator: 'and',
-          rules: [
-            { field: 'branchId', operator: '=', value: segment.branchId },
-            { field: 'id', operator: '<=', value: upTo },
-            { field: 'revertChangeId', operator: '=', value: null }
-          ]
-        },
-        orderBy: [{ field: 'id', sort: 'desc' }],
-        limit: CHANGES_PER_PAGE
-      });
-      for (const change of page) yield { branchId: segment.branchId, change };
-      upTo = page.length < CHANGES_PER_PAGE ? 0 : page[page.length - 1].id - 1;
+    const { branchId } = segment;
+    const placed = await placedNewestFirst(executor, segment);
+    for await (const change of writtenNewestFirst(executor, segment)) {
+      while (placed.length > 0 && changePositionOf(placed[0]) >= change.id) yield { branchId, change: placed.shift()! };
+      yield { branchId, change };
     }
+    for (const change of placed) yield { branchId, change };
   }
 }
 
@@ -262,8 +302,13 @@ export const locateCommitPosition = async (
   const segments = await lineageSegmentsOf(executor, query.branchId, changeId);
   const traces: RowTraces = new Map();
   const differing = new Set([...target.keys()].filter(key => !isSameRow(undefined, target.get(key))));
+  /** 上一条在哪里：同一个位置上的几条要么都算、要么都不算，停不在它们中间 */
+  let passed = '';
   for await (const { branchId, change } of lineageChangesNewestFirst(executor, segments)) {
-    if (differing.size === 0) return { kind: 'found', position: { branchId, changeId: change.id } };
+    const position = { branchId, changeId: changePositionOf(change) };
+    const place = `${branchId} ${position.changeId}`;
+    if (differing.size === 0 && place !== passed) return { kind: 'found', position };
+    passed = place;
     const key = undoChange(scope, traces, change);
     if (isSameRow(traces.get(key), target.get(key))) differing.delete(key);
     else differing.add(key);

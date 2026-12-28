@@ -232,7 +232,7 @@ const isConstrained = (scope: PendingScope, EntityClass: EntityType): boolean =>
 async function rememberLastEdits(scope: PendingScope, { EntityClass, entries, merges }: FitRequest): Promise<void> {
   for (const { key, entityId, type, lastEdits } of entries) {
     const pending = type === 'DELETE' ? merges.get(key)?.pending : undefined;
-    if (pending) scope.contested.set(rowKeyOf(EntityClass, entityId), pending);
+    if (pending) scope.deletedPending.set(rowKeyOf(EntityClass, entityId), pending);
     if (!lastEdits) continue;
     const request = merges.get(key)?.request;
     const edits = request ? await lastEditsOver(request) : { ...lastEdits.patch };
@@ -263,6 +263,9 @@ export interface FitRequest {
  */
 export async function fitMerges(scope: PendingScope, request: FitRequest): Promise<ReadonlyMap<string, RowMerge>> {
   const { EntityClass, merges, batches } = request;
+  // 整行照了别人的不算：本机没有留下什么
+  for (const [key, { entry, pending, merged }] of merges)
+    if (merged.superseded.length < pending.length) scope.contested.set(key, { EntityClass, id: entry.entityId });
   await rememberLastEdits(scope, request);
   const rowsAfter = (decided: ReadonlyMap<string, RowMerge>): PulledRows => {
     const written = createEmptyActions();

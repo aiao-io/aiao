@@ -39,6 +39,7 @@ import { withActualTime } from './log-time.js';
 import { entriesOverOwn, ownAmong, ownChangeReach, ownWithinReach } from './own-later-changes.js';
 import type { OwnChangeReach } from './pending-branches.js';
 import { referencesAfter } from './pending-children.js';
+import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
 import { OwnChanges } from './pending-log.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
@@ -837,6 +838,7 @@ async function applyScopedBatch(
       }
 
       let applied = 0;
+      await dropEchoes(pendingScope, applyActions);
       const actionCount = countActions(applyActions);
       if (actionCount > 0) {
         declareTrustedWrite(executor, {

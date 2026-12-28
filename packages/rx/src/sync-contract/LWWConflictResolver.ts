@@ -4,7 +4,7 @@ import { Conflict, ConflictResolution, ConflictResolver } from './conflict.js';
  * Last-Write-Wins 冲突解决器
  *
  * 比较两侧变更的 `createdAt`（编辑时刻），更晚的变更胜出。
- * 这是默认的冲突解决策略
+ * 传给 `conflictResolver` 时整行取较晚的一边；不传解决器时逐个字段合并，两边都改过的字段用同一条规则比先后。
  *
  * @remarks
  * 两侧必须是同一种时间：本地一侧是本机待推变更的编辑时刻，远端一侧是推送方写入时的编辑时刻，

@@ -1343,6 +1343,32 @@ describe('攒了很多没推的删除', () => {
   });
 });
 
+describe('别人整行重新交来，值没有变', () => {
+  const pulls = [
+    ['批量拉取', (here: Device, change: RemoteChange) => here.pull(change)],
+    ['只拉这张表', (here: Device, change: RemoteChange) => here.pullOnly(File, change)]
+  ] as const;
+
+  it.each(pulls)('%s：本机没推的留着，业务表一个字段都不写', async (_name, pull) => {
+    const here = new Device([File]);
+    here.has(File, 'f', { title: '原题', note: '原注' });
+    here.own(File, 'f', 'UPDATE', 9, { title: '我的题' });
+    const { applied } = await pull(here, here.theirs(File, 'f', 'INSERT', 1, { title: '原题', note: '原注' }));
+    expect(applied).toBe(0);
+    expect(here.rows(File)).toEqual([{ id: 'f', title: '我的题', note: '原注' }]);
+    expect(here.pending(File)).toEqual([['UPDATE', 'f', { title: '我的题' }]]);
+  });
+
+  it.each(pulls)('%s：有一个字段不一样，照写', async (_name, pull) => {
+    const here = new Device([File]);
+    here.has(File, 'f', { title: '原题', note: '原注' });
+    here.own(File, 'f', 'UPDATE', 9, { title: '我的题' });
+    const { applied } = await pull(here, here.theirs(File, 'f', 'INSERT', 1, { title: '原题', note: '新注' }));
+    expect(applied).toBe(1);
+    expect(here.rows(File)).toEqual([{ id: 'f', title: '我的题', note: '新注' }]);
+  });
+});
+
 describe('一页截在了重新建的一行和它的父行中间', () => {
   /** 别处把外面的 p 删了，里面的 c 跟着没了，又都重新建过；日志里 c 在 p 前面 */
   const recreatedInsideOut = (here: Device): RemoteChange[] => [
