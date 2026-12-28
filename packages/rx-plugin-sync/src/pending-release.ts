@@ -102,7 +102,11 @@ async function movedBack(
 }
 
 /** 这一批里再写这一行的几个字段；这一批才新建的，改新建的那一份 */
-export function writeFields(planned: SwitchVersionActions, { key, row }: ChildRow, patch: Row): void {
+export function writeFields(
+  planned: SwitchVersionActions,
+  { key, row }: Pick<ChildRow, 'key' | 'row'>,
+  patch: Row
+): void {
   const created = planned.inserts.get(key);
   if (created) {
     planned.inserts.set(key, { ...created, patch: { ...created.patch, ...patch } } as SwitchVersionChange);

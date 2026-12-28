@@ -280,7 +280,10 @@ function createHarness(options: HarnessOptions = {}) {
     remove: vi.fn(async (record: AiaoRxSync): Promise<AiaoRxSync> => record)
   };
 
-  const changeFind = vi.fn<(query: unknown) => Promise<AiaoRxChange[]>>(async () => [...localChanges]);
+  // 问的是先放着没写的那几条（见 pending-held.ts）时一条都没有，别的照给
+  const changeFind = vi.fn<(query: unknown) => Promise<AiaoRxChange[]>>(async query =>
+    readRuleValue(query, 'localId') === undefined ? [...localChanges] : []
+  );
   const changeUpdate = vi.fn(async (change: AiaoRxChange, patch: Partial<AiaoRxChange>): Promise<AiaoRxChange> => {
     Object.assign(change, patch);
     return change;
@@ -658,10 +661,8 @@ describe('pullRepository', () => {
     ).rejects.toBe(resolverError);
 
     expect(resolver.resolve).toHaveBeenCalledTimes(1);
-    expect(readRuleValue(harness.changeFind.mock.calls[0]?.[0], 'entityId')).toEqual([
-      entityId,
-      encodeAiaoRxChangeEntityId(entityId)
-    ]);
+    const asked = harness.changeFind.mock.calls.map(([query]) => readRuleValue(query, 'entityId'));
+    expect(asked).toContainEqual([entityId, encodeAiaoRxChangeEntityId(entityId)]);
     expect(harness.mergeChanges).not.toHaveBeenCalled();
     expect(harness.syncUpdate).not.toHaveBeenCalled();
     expect(syncRecord.lastPullRemoteChangeId).toBeNull();

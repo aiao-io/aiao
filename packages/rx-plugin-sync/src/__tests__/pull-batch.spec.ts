@@ -666,7 +666,8 @@ describe('pullBatch 生产路径', () => {
       1000,
       ['main']
     );
-    expect(harness.changeRepository.find).toHaveBeenCalledTimes(1);
+    // 一次认自己推的，一次看有没有先放着没写的
+    expect(harness.changeRepository.find).toHaveBeenCalledTimes(2);
     expect(harness.changeRepository.update).not.toHaveBeenCalled();
     expect(harness.mergeChanges).not.toHaveBeenCalled();
     expect(harness.syncRecords[0]?.lastPullRemoteChangeId).toBe(2);

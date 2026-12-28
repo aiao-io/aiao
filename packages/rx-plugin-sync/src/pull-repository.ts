@@ -47,6 +47,7 @@ import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own
 import { takesWrittenAlong } from './pending-children.js';
 import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
+import { hasHeld } from './pending-held.js';
 import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
@@ -677,6 +678,8 @@ async function pullSingleRepository(
       pullAncestorBranchChanges(remoteAdapter, { namespace, entity, sinceId: afterId, limit: options.limit }, branchIds)
   });
 
+  const isHolding = await hasHeld(localAdapter.getRepository(AiaoRxChange), branch.id, { namespace, entity });
+
   // 使用最新值确定起始 ID
   let sinceId = lastPullRemoteChangeId ?? 0;
 
@@ -722,7 +725,8 @@ async function pullSingleRepository(
 
       // 这一页要删的父行下面，本地还挂着别的行：它们可能在这条删除之前就挪走了，只是那个仓库还没拉到。
       // 单独删父行会把它们级联带走，或者被外键挡住；这一轮改走批量拉取，由它把要离开的行带进同一个事务
-      if (await endangersLocalRows(rx, localAdapter, pulledChanges)) {
+      // 有先放着没写的，拉不拉得到别人的改动都要再看一遍，批量拉取每次都看
+      if (isHolding || (await endangersLocalRows(rx, localAdapter, pulledChanges))) {
         hasMore = await pullTogether();
         continue;
       }

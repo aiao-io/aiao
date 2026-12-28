@@ -216,7 +216,10 @@ Keep in mind:
 - **Pull before you push.** Merging happens only during a pull; `sync()` pulls first and then pushes. A `push()` without a pull does not compare times. The pushed fields are written to the remote as they are. When you delete a parent, the foreign key decides what happens to the rows someone else just put under it (`CASCADE` deletes them). Editing a row that someone else deleted is rejected.
 - **Devices that are not upgraded still keep one side's whole row.** The pulling device does the merge, so every device merges by field only after all of them run `0.0.33`.
 - **Offline replay of `SyncType.QueryCache` does not merge by field.** It still compares each change as a whole.
-- **When `CONFLICT_DETECTED` is sent:** only when both sides edited the same field, or one side deleted a row the other edited. `conflictsResolved` counts the same cases. Edits to different fields are not conflicts. No event is sent either when a parent stays because of new rows under it.
+- **When `CONFLICT_DETECTED` is sent:** only in the cases below, and `conflictsResolved` counts the same cases. Edits to different fields are not conflicts, and no event is sent when a parent stays because of new rows under it. The event is sent after the pulled data is written locally. If a pull writes in several transactions, each one sends at most one event.
+  - Both sides edited the same field, or one side deleted a row the other edited.
+  - [The merged row cannot be written](#when-the-merged-row-cannot-be-written), so the whole row goes to one side or is left as it is.
+  - A parent cannot stay, its foreign key is `CASCADE`, and the new rows under it are deleted with it. See [Parents and children](#parents-and-children).
 
 #### Parents and children
 
@@ -227,13 +230,29 @@ Take folders and files as an example:
 - "Put in" covers new rows and rows moved in from elsewhere. If the folder's own parents were deleted too, they all stay, level by level.
 - Rows of tables that exist only on this device (`SyncType.None`) do not count as new content. The folder is deleted, and the foreign key decides what happens to these rows. The exception is a foreign key that forbids the delete and cannot be null: the row has nowhere else to go, so the folder stays and is created on the remote again. A folder in a table synced by bucket then stays on this device only, and the pull reports a failure.
 
-In one case the folder cannot stay: its unique value (a name, for example) already belongs to another row. The folder then counts as deleted, the `onDelete` of the foreign key decides what happens to the rows put into it, and no conflict event is sent:
+In one case the folder cannot stay: its unique value (a name, for example) already belongs to another row. The folder then counts as deleted, and the `onDelete` of the foreign key decides what happens to the rows put into it:
 
 | Foreign key             | Rows put into the folder                                                                                                                                                                                                |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CASCADE`               | Deleted too. This includes rows someone else put there, and that delete is pushed to the remote. Only rows you moved in and have not pushed go back to where they were; they are deleted if that place no longer exists |
 | `SET_NULL`              | Kept, with the foreign key cleared                                                                                                                                                                                      |
 | `RESTRICT`, `NO_ACTION` | Rows you moved in go back to where they were. For rows you created, the foreign key is cleared if it can be null; otherwise they are deleted                                                                            |
+
+When `CASCADE` deletes the rows put into the folder, `CONFLICT_DETECTED` is sent, so the app can tell the user. The folder and every row deleted with it have one entry each in `conflicts`. `removedWith` is the entity key of the folder; other conflicts do not have this property:
+
+```ts
+import { CONFLICT_DETECTED_EVENT } from '@aiao/rx';
+
+rx.addEventListener(CONFLICT_DETECTED_EVENT, ({ conflicts }) => {
+  // The folder has an entry too; its removedWith is its own entityKey
+  const lost = conflicts.filter(({ entityKey, removedWith }) => removedWith && removedWith !== entityKey);
+  if (lost.length > 0) showHint(`${lost.length} record(s) were deleted together with their folder`);
+});
+```
+
+- In these entries, one of `local` and `remote` is the delete of the folder and the other is the change that put the row there. They do not always belong to the row in `entityKey`. To find out which row was deleted, read `entityKey`.
+- Rows that go back to where they were, or whose foreign key is cleared, are not lost, so nothing is sent for them. Nothing is sent either when a row you created is deleted under `RESTRICT` because its foreign key cannot be null.
+- Tables synced by bucket use one transaction per table, so the same folder can appear in two events. Remove duplicates by `entityKey`.
 
 To keep the folder and its rows, do not create a new folder with the same name right after you delete it.
 
@@ -244,6 +263,17 @@ After merging, the row is checked against the `checks`, unique constraints and f
 - **Both sides edited the row, and it cannot be written with your changes:** the whole remote row is used, and all your unpushed changes to this row are dropped, including fields that did not conflict.
 - **You deleted it and someone else edited it later:** it stays deleted, and your delete is pushed as usual.
 - **Someone else deleted it and you edited it later:** it is deleted here too, and your changes are dropped. If only fields that they edited before the delete collide with a unique value, those fields are left out and the row stays.
+
+In one more case the remote row cannot be written either: you freed its place on the remote and then gave that place to another row. For example, you move row A from the old folder to the new folder and create a new "b" in the old folder. Someone else renames A to "b", and the new folder already has a "b". A has the same name as another row in either folder, so it is left as it is:
+
+- A stays where you put it, with its old name. The other data is pulled as usual, and A has an entry in `CONFLICT_DETECTED`.
+- Pushing A fails with a unique conflict every time, until you rename A or the row that holds the name. The other changes of that table in the same push wait with it. The local changes are kept.
+- The new name from the other side is kept aside. Once the row that holds the name has moved out of the way, the next pull writes it. If you rename A yourself, your name is used. After the push, both sides are the same.
+
+Known limitations:
+
+- For tables synced by bucket, if someone else also deletes the new folder and A goes back to the old one, A still collides with the row you created there, and the pull of this table fails with a unique conflict. Rename the row you created and pull again. The same happens when a row you did not change gets a value from someone else that one of your unpushed rows already holds; for tables not synced by bucket, the other tables of the same pull then stop too.
+- If merging leaves two rows that have, in effect, swapped names on the remote, every push fails with `23505` and the local changes are kept. For example, you move A from the old folder to the new one and B from the new folder to the old one, while someone else renames one of them to the name of the other. Set one of the rows to a temporary name that is not used anywhere, push, then change it back and push again.
 
 Known limitation: a check constraint that exists only on the server and is not declared on the entity is not seen by the merge. If the merged row violates it, every push fails with `23514` and this device cannot push any change to that table; the local changes are kept. To avoid this, declare the same constraint in the [`checks`](../model-definition/constraints.md) of the entity. If you are already stuck, change the fields involved to values the server accepts and push again.
 

@@ -19,6 +19,7 @@ import {
 } from '@aiao/rx';
 import { foreignKeysTo, type ReferencingForeignKey } from './bucket-cleanup-references.js';
 import type { ContestedRow } from './pending-echoes.js';
+import type { HeldEdits } from './pending-held.js';
 import { OwnChanges, type PullTransaction } from './pending-log.js';
 import type { Row } from './pending-merge.js';
 import { PulledRows, StoredRows, valuesLookup, type RowLookup } from './pending-rows.js';
@@ -67,6 +68,8 @@ export class PendingScope implements PullTransaction {
   readonly lastEdits = new Map<string, Row>();
   /** 别人交来、本机没推的改动也留着的行，按变更键，见 `pending-echoes.ts` */
   readonly contested = new Map<string, ContestedRow>();
+  /** 别人写的、这时写不下去先放着的，按变更键，见 `pending-held.ts` */
+  readonly held = new Map<string, HeldEdits>();
   /** 定下跟着父行不要的行，按变更键。不再补回来：几行互相占着唯一值时，会来回补、来回去掉，没有完的时候 */
   readonly dropped = new Set<string>();
   /** 这一次拉到的，按远端 id 递增；自己推的也在里面。没有拉到的实体不在 */

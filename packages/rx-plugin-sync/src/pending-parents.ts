@@ -34,6 +34,7 @@ import {
   type LeavingRow
 } from './pending-children.js';
 import { writeInherited } from './pending-heirs.js';
+import { settleHeld } from './pending-held.js';
 import { loggedRow, OwnChanges, restate, type RemovedRow } from './pending-log.js';
 import { reportDropped, type LostParent, type LostRow } from './pending-lost.js';
 import { BOOKKEEPING, pick, type Row } from './pending-merge.js';
@@ -515,14 +516,15 @@ async function returnChildren(scope: PendingScope, planned: SwitchVersionActions
   }
 }
 
-const putBack = (scope: PendingScope, { Child, properties }: Pointer, child: Row): Promise<void> =>
-  restate(scope, {
+async function putBack(scope: PendingScope, { Child, properties }: Pointer, child: Row): Promise<void> {
+  await restate(scope, {
     EntityClass: Child,
     id: idOf(child),
     type: 'UPDATE',
     patch: Object.fromEntries(properties.map(property => [property, child[property]])),
     inversePatch: Object.fromEntries(properties.map(property => [property, null]))
   });
+}
 
 /**
  * 一批落库之前，把外键指着的父行安排好：该补的补回来，该留的留下
@@ -541,6 +543,7 @@ export async function settleParents(scope: PendingScope, planned: SwitchVersionA
   const left = await releasePrivate(scope, planned);
   await returnChildren(scope, planned);
   await writeInherited(scope, planned);
+  await settleHeld(scope, planned);
   await writeAuthors(scope, planned);
   return [...restored, ...released, ...left];
 }

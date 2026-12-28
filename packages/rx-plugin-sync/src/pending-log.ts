@@ -198,6 +198,12 @@ const removedRowOf = (EntityClass: EntityType, pending: readonly AiaoRxChange[])
   return [{ key: getAiaoRxChangeKey(pending[0]), row: { ...asStored(EntityClass, before), id: entityId }, pending }];
 };
 
+/** 变更日志里记的字段：全部属性与外键，不带编号 */
+export const loggedFieldsOf = (EntityClass: EntityType): string[] => {
+  const { propertyMap, foreignKeyNames } = getEntityMetadata(EntityClass);
+  return [...propertyMap.keys(), ...foreignKeyNames].filter(field => field !== 'id');
+};
+
 /**
  * 一行照变更日志的写法：全部属性与外键，不带编号，编号另有一列
  *
@@ -214,8 +220,7 @@ export async function loggedRow(
   arrived: Row = {}
 ): Promise<Row> {
   const metadata = getEntityMetadata(EntityClass);
-  const fields = [...metadata.propertyMap.keys(), ...metadata.foreignKeyNames].filter(field => field !== 'id');
-  const values: Row = Object.fromEntries(fields.map(field => [field, row[field] ?? null]));
+  const values: Row = Object.fromEntries(loggedFieldsOf(EntityClass).map(field => [field, row[field] ?? null]));
   const sealed = [...metadata.encryptedPropertyMap.keys()].filter(field => !Object.hasOwn(arrived, field));
   if (sealed.length > 0) {
     const columnOf = (field: string): string => quoteSqlIdentifier(getEntityColumnName(metadata, field)!);
@@ -240,6 +245,8 @@ export interface Restatement {
   readonly inversePatch: Row | null;
   /** 照抄的是哪一条：时间与事务都是它的。不给就是没有人改过，见 `restatedAt` */
   readonly copied?: AiaoRxChange;
+  /** 记在 `localId` 里的；不给就照 {@link positionOf} 算 */
+  readonly localId?: number;
 }
 
 const readReach = async ({ executor, branchId }: PullTransaction): Promise<BranchReach> => {
@@ -311,7 +318,7 @@ export async function restate(transaction: PullTransaction, restatement: Restate
     entityId: encodeAiaoRxChangeEntityId(id),
     patch,
     inversePatch,
-    localId: await positionOf(transaction, restatement),
+    localId: restatement.localId ?? (await positionOf(transaction, restatement)),
     transactionId: copied?.transactionId ?? null,
     createdAt: copied?.createdAt ?? restatedAt(),
     updatedAt: new Date()

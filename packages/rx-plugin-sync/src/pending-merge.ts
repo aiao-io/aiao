@@ -53,6 +53,8 @@ export interface RowMerge {
   readonly merged: MergedRow;
   /** 照什么逐个字段合的；整行交给裁决器定的没有 */
   readonly request?: FieldMergeRequest;
+  /** 写不下去退过一步：`yielded` 是整行照了远端，还要看那样写不写得下；`untouched` 是那样也不行，原样不动，不用再看 */
+  readonly outcome?: 'yielded' | 'untouched';
 }
 
 /** 每次写都会动的字段：它们撞上不算两边改了同一样东西 */
