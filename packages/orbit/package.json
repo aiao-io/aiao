@@ -70,14 +70,14 @@
   },
   "sideEffects": false,
   "devDependencies": {
-    "@angular/core": "^22.3.3",
+    "@angular/core": "^22.3.4",
     "react": "^19.3.1",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "peerDependencies": {
-    "@angular/core": "^22.3.3",
+    "@angular/core": "^22.3.4",
     "react": "^19.3.1",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "peerDependenciesMeta": {
     "react": {

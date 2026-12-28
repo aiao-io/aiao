@@ -46,7 +46,7 @@
     "@aiao/rx-i18n": "workspace:^"
   },
   "devDependencies": {
-    "vue": "^3.5.44",
+    "vue": "^3.5.48",
     "@aiao/rx-i18n": "workspace:*"
   },
   "publishConfig": {

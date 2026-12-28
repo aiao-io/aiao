@@ -12,9 +12,9 @@
     "@aiao/rx-i18n-angular": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/rx-plugin-sync": "workspace:*",
-    "@angular/common": "22.3.3",
-    "@angular/core": "22.3.3",
-    "@angular/platform-browser": "22.3.3",
+    "@angular/common": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {

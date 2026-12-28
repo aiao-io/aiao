@@ -55,15 +55,15 @@
     "@tarojs/runtime": "4.3.3",
     "@tarojs/shared": "4.3.3",
     "@tarojs/taro": "4.3.3",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@aiao/rx-taro": "workspace:*",
     "@tarojs/cli": "4.3.3",
     "@tarojs/plugin-generator": "4.3.3",
     "@tarojs/vite-runner": "4.3.3",
-    "@types/react": "^18.3.32",
+    "@types/react": "^19.3.4",
     "@vitejs/plugin-react": "^4.7.0",
     "postcss": "^8.5.35",
     "react-refresh": "^0.19.0",

@@ -75,7 +75,7 @@
     "@aiao/rx-vue": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
     "vitest": "4.1.12",
-    "vue": "^3.5.44"
+    "vue": "^3.5.48"
   },
   "publishConfig": {
     "access": "public"

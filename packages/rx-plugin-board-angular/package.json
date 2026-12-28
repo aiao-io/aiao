@@ -37,11 +37,11 @@
     "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-plugin-board": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
-    "@angular/common": "22.3.3",
-    "@angular/compiler": "22.3.3",
-    "@angular/core": "22.3.3",
-    "@angular/forms": "22.3.3",
-    "@angular/platform-browser": "22.3.3",
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
     "vitest": "4.1.11"
   },
   "publishConfig": {

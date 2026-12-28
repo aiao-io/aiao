@@ -62,6 +62,6 @@
   "devDependencies": {
     "@aiao/rx-plugin-graph": "workspace:*",
     "@aiao/rx-test": "workspace:*",
-    "vue": "^3.5.44"
+    "vue": "^3.5.48"
   }
 }
