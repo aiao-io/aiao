@@ -822,7 +822,7 @@ describe('随机跑出来的，留成固定的', () => {
       await theirs.push();
       await mine.edit(CARD_ENTITY, card, { title: '乙1' });
       await mine.fork('work');
-      await mine.pull('pull()', ALL, false);
+      await mine.remove(CARD_ENTITY, card);
       await mine.create(CARD_ENTITY, card, { title: '乙2', note: '乙3', listId: null });
       await mine.push();
       await expectConverged(backend, [mine]);
