@@ -1,9 +1,7 @@
+import type { Stage } from '@aiao/rx-collaboration/testing/e2e';
+import { diffRecords, fixtures, roleFixture, shortId, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import { shortId } from '../../../../../packages/rx-collaboration/src/client/format.js';
-import type { Stage } from '../../../../../packages/rx-collaboration/src/model.js';
-import { fixtures, roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,

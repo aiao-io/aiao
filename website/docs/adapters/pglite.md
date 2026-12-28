@@ -33,6 +33,29 @@ PGlite 支持多种存储方式：
 - **Memory**: 内存存储，仅用于临时数据或测试
 - **OPFS**: Origin Private File System，更好的性能（实验性）
 
+### 同一个库只在一个标签页里打开
+
+使用 IndexedDB 时，每个标签页在打开库的那一刻把整个库读进内存，之后看不到别的标签页写了什么，落盘时写回的是自己手里的那一份。**两个标签页同时开着同一个库，后落盘的一页会盖掉另一页已经保存的内容**：不报错，也找不回来。只读取数据、没有保存过的标签页，在查询或断开连接时也会盖掉。0.0.31 及更早版本也一样。
+
+适配器目前不会拦住第二个标签页，应用要自己拦。例如用 Web Locks 占住库名，拿不到就提示用户回到原来的标签页：
+
+```typescript
+/** 返回 false 表示另一个标签页正开着这个库，这时不要连接 */
+const openInOneTab = (dbName: string, connect: () => Promise<unknown>): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    navigator.locks
+      .request(`my-app:${dbName}`, { ifAvailable: true }, async lock => {
+        if (!lock) return resolve(false);
+        await connect();
+        resolve(true);
+        await new Promise(() => undefined); // 一直占着，标签页关闭或刷新时浏览器会放开
+      })
+      .catch(reject);
+  });
+```
+
+需要同时开多个标签页的应用，请用 [SQLite 适配器](./sqlite.md)。OPFS 模式也只能开一个标签页，见[下文](#opfs-模式实验性)。
+
 ### 写入何时落盘
 
 > 本节说的是 0.0.32 起的行为。0.0.31 及更早版本里，`save()` 与事务返回时数据还没写进 IndexedDB：一般约 0.1 秒内写入，关掉变更日志的实体（`log: false`）要等到这个库的下一次读写或断开连接。用这些版本时，离开页面前先等 `rx.disconnect('pglite')` 完成，否则可能丢掉刚保存的内容。

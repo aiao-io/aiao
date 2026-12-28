@@ -116,23 +116,44 @@ describe('撤销候选', () => {
 
 describe('重做候选', () => {
   const database = { type: 'database' } as const;
+  const limits = (fromChangeId: number, ...passed: number[]) => ({
+    forks: [{ branchId: 'feature', fromChangeId }],
+    passedByPush: new Set(passed)
+  });
+  const inherited = { reason: 'inherited_by_branch', branchIds: ['feature'] };
 
   it('截在第一项被继承的之前，不跳过它去重做后面的', () => {
     // 栈顶在前：最后撤的是最早的那条
     const stack = [history(change(1)), history(change(3))];
-    expect(splitRedoableHistories(stack, database, 2)).toEqual({ redoable: [], blockedBy: stack[0] });
+    expect(splitRedoableHistories(stack, database, limits(2))).toEqual({ redoable: [], barrier: inherited });
   });
 
   it('分叉点之后撤销的照常重做', () => {
     const stack = [history(change(5)), history(change(6))];
-    expect(splitRedoableHistories(stack, database, 4)).toEqual({ redoable: stack, blockedBy: null });
+    expect(splitRedoableHistories(stack, database, limits(4))).toEqual({ redoable: stack, barrier: null });
   });
 
   it('作用域外的被继承项不拦作用域内的重做', () => {
     const other = history(change(1, { entityId: 'other' as UUID }));
     const mine = history(change(6, { entityId: 'mine' as UUID }));
     const scope = { type: 'entity', namespace: 'public', entity: 'Todo', entityId: 'mine' } as const;
-    expect(splitRedoableHistories([other, mine], scope, 4)).toEqual({ redoable: [mine], blockedBy: null });
+    expect(splitRedoableHistories([other, mine], scope, limits(4))).toEqual({ redoable: [mine], barrier: null });
+    expect(splitRedoableHistories([other, mine], scope, limits(0, 1))).toEqual({ redoable: [mine], barrier: null });
+  });
+
+  it('截在第一项被推送越过的之前；事务里有一条被越过，整条事务都重做不了', () => {
+    const transactionId = 'tx-1' as UUID;
+    const stack = [history(change(7)), history(change(6, { transactionId }), change(5, { transactionId }))];
+    expect(splitRedoableHistories(stack, database, limits(0, 5))).toEqual({
+      redoable: [stack[0]],
+      barrier: { reason: 'passed_by_push' }
+    });
+  });
+
+  it('既被子分支继承、又被推送越过：先说推送，删掉子分支解除不了它', () => {
+    expect(splitRedoableHistories([history(change(3))], database, limits(4, 3)).barrier).toEqual({
+      reason: 'passed_by_push'
+    });
   });
 });
 
@@ -141,14 +162,14 @@ describe('写事务里复核分叉点（选候选之后才建出子分支）', (
 
   /**
    * switchBranch 照适配器的义务在事务里调 prepare；事务内读到的子分支由 `children` 给出。
-   * undo 另在事务里读一次推送水位线与这批变更的回执（这里没有任何仓库推过），见 `undo-push-claim-recheck.spec.ts`。
+   * 两者另在事务里读推送水位线与变更表（这里没有任何仓库推过），见 `undo-push-claim-recheck.spec.ts`。
    */
   const createHarness = (children: Array<{ id: string; fromChangeId: number | null }>, targetBranchId = 'main') => {
     const find = vi.fn().mockResolvedValue(children);
     const executor = {
       getRepository: (entity: unknown) => {
         if (entity === AiaoRxSync || entity === AiaoRxChange) return { find: vi.fn().mockResolvedValue([]) };
-        if (entity !== AiaoRxBranch) throw new Error('只该查分支表、推送水位线与这批变更的回执');
+        if (entity !== AiaoRxBranch) throw new Error('只该查分支表、推送水位线与变更表');
         return { find };
       }
     };

@@ -111,7 +111,8 @@ export class LocalBranches {
     others: readonly BranchReach[],
     repositories: ReadonlySet<string>
   ): Promise<(to: BranchReach) => SwitchVersionActions> {
-    if (others.length === 0) return () => fold_switch_segments([]);
+    const findMetadata = (entity: string, namespace: string) => rows.metadataOf(repositoryKey({ namespace, entity }));
+    if (others.length === 0) return () => fold_switch_segments([], findMetadata);
     const from = this.#current;
     const changes = await rows.changesAfter(
       Math.min(...others.map(other => from.commonWith(other))),
@@ -119,10 +120,13 @@ export class LocalBranches {
       rows.withRelated(repositories)
     );
     return to =>
-      fold_switch_segments([
-        { changes: changes.filter(change => from.sees(change) && !to.sees(change)), forward: false },
-        { changes: changes.filter(change => to.sees(change) && !from.sees(change)), forward: true }
-      ]);
+      fold_switch_segments(
+        [
+          { changes: changes.filter(change => from.sees(change) && !to.sees(change)), forward: false },
+          { changes: changes.filter(change => to.sees(change) && !from.sees(change)), forward: true }
+        ],
+        findMetadata
+      );
   }
 }
 
@@ -135,6 +139,8 @@ export interface BranchAlignment {
   readonly aligned: ReadonlyMap<string, AlignedRow>;
   /** 要等别的行推完才退得回去的行，见 {@link dropBlocked} */
   readonly waiting: ReadonlySet<string>;
+  /** 数据库顺手改到的下级，日志里要补的，见 `rejected-cascades.ts` */
+  readonly cascaded: readonly AlignmentRecord[];
 }
 
 const keysOf = ({ deletes, updates, inserts }: SwitchVersionActions): string[] => [
@@ -157,24 +163,31 @@ export async function planBranch(
   settling: ReadonlySet<number>,
   keepable: ReadonlySet<string>
 ): Promise<BranchAlignment> {
-  const planned: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
+  const planned: SwitchVersionActions = {
+    deletes: new Map(),
+    updates: new Map(),
+    inserts: new Map(),
+    // 数据库会顺手改到的下级，下面由 `Cascades.writeInto` 一并写进来
+    includesCascades: true
+  };
   for (const [key, { alignment }] of rows) {
     addAlignment(planned, key, alignment, view.present.has(rowKeyOf(rowRefOf(key))));
   }
   // 写入照父先子后的次序，移除反过来
   const actions = { ...planned, deletes: new Map([...planned.deletes].toReversed()) };
   const blocked = new Set(keysOf(actions));
-  const waiting = await dropBlocked(view.rows, actions, settling, keepable);
+  const { waiting, cascades } = await dropBlocked(view.rows, view.reach, actions, settling, keepable);
   for (const key of keysOf(actions)) blocked.delete(key);
-  return { view, actions, aligned: new Map([...rows].filter(([key]) => !blocked.has(key))), waiting };
+  const cascaded = cascades.writeInto(actions);
+  return { view, actions, aligned: new Map([...rows].filter(([key]) => !blocked.has(key))), waiting, cascaded };
 }
 
 /**
  * 一条分支退完，日志里要补的
  *
- * @returns 移除的子行在前，写入的父行在前
+ * @returns 移除的子行在前，写入的父行在前，被带动的下级在最后
  */
-export async function recordsOf({ view, aligned }: BranchAlignment): Promise<AlignmentRecord[]> {
+export async function recordsOf({ view, aligned, cascaded }: BranchAlignment): Promise<AlignmentRecord[]> {
   const stored = await view.rows.loggedFormOf([...aligned.keys()].map(rowRefOf));
   const records = [...aligned].flatMap(([key, { row, alignment }]) => {
     const ref = rowRefOf(key);
@@ -188,7 +201,8 @@ export async function recordsOf({ view, aligned }: BranchAlignment): Promise<Ali
   return [
     ...(await strandedRecordsOf(view, removals, records, after)),
     ...removals.toReversed(),
-    ...records.filter(({ type }) => type !== 'DELETE')
+    ...records.filter(({ type }) => type !== 'DELETE'),
+    ...cascaded
   ];
 }
 

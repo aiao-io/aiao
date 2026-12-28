@@ -28,6 +28,8 @@ export interface ReferencingForeignKey {
   readonly mappedProperties: readonly string[];
   /** 删被引用行时的动作；实体级外键没写时为 `undefined` */
   readonly onDelete: string | undefined;
+  /** 改被引用列时的动作；实体级外键没写时为 `undefined` */
+  readonly onUpdate: string | undefined;
 }
 
 /** 读出靠一条外键引用着这些行的行 */
@@ -95,7 +97,8 @@ export function foreignKeysTo(
         repository,
         properties: [`${relationName}Id`],
         mappedProperties: ['id'],
-        onDelete: relation.onDelete
+        onDelete: relation.onDelete,
+        onUpdate: relation.onUpdate
       }));
     const composites = metadata.foreignKeys
       .filter(foreignKey => pointsAtTarget(foreignKey) && accepts(foreignKey.onDelete))
@@ -104,7 +107,8 @@ export function foreignKeysTo(
         repository,
         properties: foreignKey.properties,
         mappedProperties: foreignKey.mappedProperties,
-        onDelete: foreignKey.onDelete
+        onDelete: foreignKey.onDelete,
+        onUpdate: foreignKey.onUpdate
       }));
     return [...relations, ...composites];
   });

@@ -8,6 +8,8 @@ import {
 } from '@aiao/rx';
 import { find_switch_branch_step } from './find-switch-branch-step.js';
 import { net_switch_actions, type SwitchSegment } from './switch-net-actions.js';
+import type { FindSwitchMetadata } from './switch-net-references.js';
+import { undone_refusals } from './undone-refusals.js';
 import { VersionManager } from './VersionManager.js';
 /**
  * 计算切换分支所需的操作
@@ -17,7 +19,14 @@ import { VersionManager } from './VersionManager.js';
  * @returns 返回切换分支所需的操作序列
  */
 export const switch_branch_actions = async (version: VersionManager, branchId: string, fromBranchId?: string) =>
-  compute_switch_branch_actions(await version.getLocalRepositories(), branchId, fromBranchId);
+  compute_switch_branch_actions(
+    {
+      ...(await version.getLocalRepositories()),
+      findMetadata: (entity, namespace) => version.rx.schemaManager.getEntityMetadata(entity, namespace)
+    },
+    branchId,
+    fromBranchId
+  );
 
 /**
  * 算切换分支所需操作要用到的最小仓库能力。
@@ -40,7 +49,13 @@ export interface SwitchBranchActionReaders {
 
   /** 读变更行；见 {@link BranchChangeReader} */
   readonly changeRepository: BranchChangeReader;
+
+  /** 取实体元数据：净变化里要认外键 */
+  readonly findMetadata: FindSwitchMetadata;
 }
+
+/** 只读分支与变更的调用方（对比、合并）要的那部分：它们不做净变化，用不到元数据 */
+export type BranchReaders = Pick<SwitchBranchActionReaders, 'branchRepository' | 'changeRepository'>;
 
 /**
  * 用给定的仓库算「从当前 active 分支切到 `branchId`」要落的增删改——
@@ -66,7 +81,7 @@ export const compute_switch_branch_actions = async (
   branchId: string,
   fromBranchId?: string
 ): Promise<SwitchVersionActions> => {
-  const { branchRepository, changeRepository } = readers;
+  const { branchRepository, changeRepository, findMetadata } = readers;
   const sourceBranchId = fromBranchId ?? (await activeBranchIdOf(branchRepository));
   const all_branches = await branchRepository.find({
     where: {
@@ -89,7 +104,7 @@ export const compute_switch_branch_actions = async (
     await branch_tip_point(changeRepository, current_branch),
     await branch_tip_point(changeRepository, next_branch)
   );
-  return fold_switch_segments(segments);
+  return fold_switch_segments(segments, findMetadata);
 };
 
 /**
@@ -166,7 +181,8 @@ export const compute_branch_transition_actions = async (
   branches: AiaoRxBranch[],
   from: BranchPoint,
   to: BranchPoint
-): Promise<SwitchVersionActions> => fold_segments(await read_transition_segments(changeRepository, branches, from, to));
+): Promise<SwitchVersionActions> =>
+  fold_segments(without_undone_refusals(await read_transition_segments(changeRepository, branches, from, to)));
 
 /** 从一个变更点走到另一个变更点要经过的变更，按走的次序分段。 */
 const read_transition_segments = async (
@@ -220,9 +236,24 @@ const read_transition_segments = async (
 };
 
 /**
+ * 还没有任何变更的增删改。
+ *
+ * @remarks
+ * `includesCascades` 恒为真：变更日志里的行都是本机触发器记下的，级联改动一起记了；拉取落库时关着触发器，一行不记。
+ * `remoteId` 非空是推送回执、自推回填或被远端改动盖过时写上的，不代表这一行是拉来的。
+ */
+const createSwitchActions = (): SwitchVersionActions => ({
+  deletes: new Map(),
+  updates: new Map(),
+  inserts: new Map(),
+  includesCascades: true
+});
+
+/**
  * 沿切换路径走一遍要落的增删改，只含净变化
  *
  * @param segments - 路径上的变更，按走的次序分段
+ * @param findMetadata - 取实体元数据
  * @returns 切换分支真正写进业务表的操作
  *
  * @remarks
@@ -230,14 +261,28 @@ const read_transition_segments = async (
  *
  * @internal
  */
-export const fold_switch_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>
-  net_switch_actions(fold_segments(segments), segments);
+export const fold_switch_segments = (
+  segments: readonly SwitchSegment[],
+  findMetadata: FindSwitchMetadata
+): SwitchVersionActions => {
+  const effective = without_undone_refusals(segments);
+  return net_switch_actions(fold_segments(effective), effective, findMetadata);
+};
+
+/** 去掉没有生效的删除，见 `undone-refusals.ts`；往回撤的几段连成一条线，往前做的几段是另一条 */
+const without_undone_refusals = (segments: readonly SwitchSegment[]): readonly SwitchSegment[] => {
+  const undoneAlong = (isForward: boolean): ReadonlySet<AiaoRxChange> =>
+    undone_refusals(segments.filter(({ forward }) => forward === isForward).flatMap(({ changes }) => changes));
+  const undone = new Set([...undoneAlong(true), ...undoneAlong(false)]);
+  if (undone.size === 0) return segments;
+  return segments.map(({ changes, forward }) => ({ changes: changes.filter(change => !undone.has(change)), forward }));
+};
 
 /** 把每一段的变更按方向折叠到一起。 */
 const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions =>
   segments.reduce<SwitchVersionActions>(
     (actions, { changes, forward }) => get_switch_version_actions(changes, forward, actions),
-    { deletes: new Map(), updates: new Map(), inserts: new Map() }
+    createSwitchActions()
   );
 
 /**
@@ -257,11 +302,7 @@ const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions
 export const get_switch_version_actions = (
   changes: AiaoRxChange[],
   isPatch: boolean,
-  actions: SwitchVersionActions = {
-    deletes: new Map(),
-    updates: new Map(),
-    inserts: new Map()
-  }
+  actions: SwitchVersionActions = createSwitchActions()
 ): SwitchVersionActions => {
   if (isPatch) {
     const need_changes = [...changes].sort((a, b) => a.id - b.id);
@@ -275,6 +316,8 @@ export const get_switch_version_actions = (
             patch: { ...change.patch! },
             inversePatch: null
           });
+          // 插入写的是整行，更早的修改不再算：那一行是拉取删掉的，日志里没有
+          actions.updates.delete(changeKey);
           break;
         case 'UPDATE':
           {
@@ -352,6 +395,8 @@ export const get_switch_version_actions = (
             patch: { ...change.inversePatch! },
             inversePatch: null
           });
+          // 插回去的是删除前的整行，删除之后的修改不再算：行又有了却没有插入，是拉取带回来的，日志里没有
+          actions.updates.delete(changeKey);
           break;
       }
     }

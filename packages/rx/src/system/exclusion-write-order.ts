@@ -30,7 +30,8 @@ import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { AiaoRxMutationsMap } from '../rx-adapter.js';
 import { getEntityMetadata, getEntityStatus } from '../rx-utils.js';
 import type { RowValues } from './current-rows.js';
-import { planUniqueWrites, uniqueFieldsOf, type UniqueWrite } from './unique-write-order.js';
+import { uniqueFieldsOf, type UniqueWrite } from './unique-handover.js';
+import { planUniqueWrites } from './unique-write-order.js';
 
 /**
  * 实体的写入是否按「删除 → 更新 → 插入」排（声明了区间排他即是）。

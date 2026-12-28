@@ -23,8 +23,10 @@ import {
   compactChanges,
   getAiaoRxChangeKey,
   getEntityMetadata,
+  PropertyType,
   type AiaoRxChange,
   type AiaoRxEntityId,
+  type EntityPropertyMetadata,
   type EntityType,
   type IAiaoRxChange,
   type IRepository,
@@ -311,15 +313,106 @@ function folded(changes: readonly RemoteChange[]): SwitchVersionChange | undefin
   return { patch, inversePatch } as SwitchVersionChange;
 }
 
-/** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后总不一样 */
-const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
+/** 簿记字段不拿来比：它们记的是谁在什么时候写，重建之后、远端自己填过之后总不一样 */
+export const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
 
-/** 远端日志里的值与本地读出来的是不是同一个：日志里日期是字符串，bigint 可能是字符串 */
-const isSameValue = (local: unknown, remote: unknown): boolean => {
-  if (local instanceof Date) return local.getTime() === new Date(remote as string).getTime();
-  if (typeof local === 'bigint') return String(local) === String(remote);
-  return isEqual(local ?? null, remote ?? null);
+/** 远端的 decimal 常写成文本；空文本和不是数字的原样留着 */
+const readNumber = (value: unknown): unknown => {
+  if (typeof value !== 'string' || value.trim() === '') return value;
+  const number = Number(value);
+  return Number.isNaN(number) ? value : number;
 };
+
+/** SQLite 没有布尔，存的是 0 / 1；别的数字不是布尔 */
+const readBoolean = (value: unknown): unknown => {
+  if (value === 1) return true;
+  return value === 0 ? false : value;
+};
+
+const readTime = (value: unknown): unknown => {
+  const time = new Date(value as string).getTime();
+  return Number.isNaN(time) ? value : time;
+};
+
+/**
+ * 远端可能把 json 列写成一段文本；不是 json 的文本原样留着
+ *
+ * @remarks
+ * 读到不能再读为止：SQLite 里存着文本 `"5"` 的列，本地读出来已经是数字 5。
+ * 读成数字就写不回原样的，也原样留着：`1.10` 与 `1.1`、超出精度的两个长编号，读成数字就分不出了。
+ */
+const readJson = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'number' && String(parsed) !== value ? value : readJson(parsed);
+  } catch {
+    return value;
+  }
+};
+
+/** 整数超出安全范围时一边是 `bigint`、一边是文本 */
+const readInteger = (value: unknown): unknown =>
+  typeof value === 'number' || typeof value === 'bigint' ? String(value) : value;
+
+/** 列的类型；外键没有自己的类型，是 `undefined` */
+type ColumnType = EntityPropertyMetadata['type'] | undefined;
+
+/** 按列的类型换算成拿来比的样子；认不出的写法原样留着，比出来就是不同 */
+const comparable = (type: ColumnType, value: unknown): unknown => {
+  if (value == null) return null;
+  switch (type) {
+    // 外键记的是对方的 id：整数主键本地是数字，远端可能是文本
+    case undefined:
+    case PropertyType.bigint:
+      return readInteger(value);
+    case PropertyType.number:
+    case PropertyType.integer:
+      return readNumber(value);
+    case PropertyType.boolean:
+      return readBoolean(value);
+    case PropertyType.date:
+      return readTime(value);
+    case PropertyType.json:
+    case PropertyType.keyValue:
+    case PropertyType.stringArray:
+    case PropertyType.numberArray:
+      return readJson(value);
+    default:
+      return value;
+  }
+};
+
+const isContainer = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !ArrayBuffer.isView(value);
+
+/** 换算之后比。json 里面不再按类型换算：布尔与数字是两个值；日期一边可能已经是 `Date` */
+const isSameContent = (left: unknown, right: unknown): boolean => {
+  if (left == null || right == null) return left == null && right == null;
+  if (left instanceof Date || right instanceof Date) return readTime(left) === readTime(right);
+  if (!isContainer(left) || !isContainer(right)) return isEqual(left, right);
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const fields = Object.keys(left);
+  return (
+    fields.length === Object.keys(right).length &&
+    fields.every(
+      field => Object.hasOwn(right, field) && isSameContent(Reflect.get(left, field), Reflect.get(right, field))
+    )
+  );
+};
+
+/**
+ * 同一列的两个值是不是同一个
+ *
+ * @param type - 列的类型；外键没有自己的类型，传 `undefined`
+ *
+ * @remarks
+ * 本地读出来的、远端交回来的写法常常不同：日期、数字、bigint 可能是文本，布尔可能是 0 / 1，json 类的列可能是一段文本。
+ * 两边都先按列的类型换算，哪边是本地、哪边是远端都一样，两份都是远端的也能比。不看类型就换算不行：
+ * 普通文本列里 `7` 与 `7.0` 是两个值。
+ */
+export const isSameValue = (type: ColumnType, left: unknown, right: unknown): boolean =>
+  isSameContent(comparable(type, left), comparable(type, right));
 
 /** 本地有的那几行，按行编号；一行都不问时不读库 */
 async function localRows(
@@ -354,14 +447,14 @@ async function writableAsUpdate(
   inserts: readonly ConflictActionEntry[]
 ): Promise<ReadonlySet<string>> {
   const local = await localRows({ rows }, entityIdsOf(inserts));
-  const readonlyFields = [...getEntityMetadata(EntityType).propertyMap]
-    .filter(([field, property]) => property.readonly === true && !BOOKKEEPING.has(field))
-    .map(([field]) => field);
+  const readonlyFields = [...getEntityMetadata(EntityType).propertyMap].filter(
+    ([field, property]) => property.readonly === true && !BOOKKEEPING.has(field)
+  );
   const fits = ({ entityId, change: { patch } }: ConflictActionEntry): boolean => {
     const row = local.get(String(entityId));
     if (!row) return false;
-    const written = readonlyFields.filter(field => Object.hasOwn(patch ?? {}, field));
-    return written.every(field => isSameValue(Reflect.get(row, field), Reflect.get(patch!, field)));
+    const written = readonlyFields.filter(([field]) => Object.hasOwn(patch ?? {}, field));
+    return written.every(([field, { type }]) => isSameValue(type, Reflect.get(row, field), Reflect.get(patch!, field)));
   };
   return new Set(inserts.filter(fits).map(({ key }) => key));
 }

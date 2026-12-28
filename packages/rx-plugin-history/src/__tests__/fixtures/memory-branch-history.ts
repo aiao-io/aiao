@@ -28,13 +28,15 @@ interface MemoryChange {
   revertChangeId: number | null;
   /** 被远端拒绝同样只改这一列（{@link MemoryBranchHistory.reject}） */
   rejectedAt: Date | null;
-  readonly remoteId: number | null;
+  /** 远端收下时写上（{@link MemoryBranchHistory.accept}） */
+  remoteId: number | null;
 }
 
-/** 夹具实体的元数据：`parentId` 指向同一张表里的上级 */
+/** 夹具实体的元数据：`parentId` 指向同一张表里的上级，`site` 与 `placeSlot` 合起来指向一个货位 */
 const MEMORY_METADATA = {
   foreignKeyRelationMap: new Map([['parentId', { mappedEntity: MEMORY_ENTITY }]]),
-  foreignKeys: [],
+  foreignKeys: [{ properties: ['site', 'placeSlot'], mappedEntity: MEMORY_ENTITY, mappedProperties: ['site', 'slot'] }],
+  foreignKeyRelations: [],
   propertyMap: new Map()
 } as unknown as EntityMetadata;
 
@@ -106,6 +108,8 @@ const query = <T extends object>(rows: readonly T[], options: QueryOptions): T[]
 export class MemoryBranchHistory {
   readonly #branches: MemoryBranch[] = [];
   readonly #changes: MemoryChange[] = [];
+  /** 见 {@link undoQuietly} */
+  readonly #undone = new Set<number>();
   #nextChangeId = 1;
 
   constructor(rootBranchId = 'main') {
@@ -167,16 +171,23 @@ export class MemoryBranchHistory {
    * 此后所有按 `revertChangeId = null` 过滤的查询都看不见这一行。
    */
   revert(changeId: number): void {
-    const change = this.#changes.find(candidate => candidate.id === changeId);
-    if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-    change.revertChangeId = this.#nextChangeId++;
+    this.#change(changeId).revertChangeId = this.#nextChangeId++;
+  }
+
+  /** 远端收下了这条变更：只给原行写上远端号 */
+  accept(changeId: number): void {
+    this.#change(changeId).remoteId = changeId;
   }
 
   /** 远端没收下这条变更：只给原行打上标记 */
   reject(changeId: number): void {
-    const change = this.#changes.find(candidate => candidate.id === changeId);
-    if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-    change.rejectedAt = new Date(0);
+    this.#change(changeId).rejectedAt = new Date(0);
+  }
+
+  /** 远端没收下，表里退掉了，日志里没有退回的那一步：0.0.32 及更早的版本就是这样 */
+  undoQuietly(changeId: number): void {
+    this.reject(changeId);
+    this.#undone.add(changeId);
   }
 
   /** 推送被拒之后退回远端的那一步，远端没有这一条 */
@@ -185,6 +196,11 @@ export class MemoryBranchHistory {
     if (!current) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，没有可退的`);
     const inversePatch = patch ? Object.fromEntries(Object.keys(patch).map(field => [field, current[field]])) : current;
     return this.#push(branchId, type, entityId, patch, inversePatch, LOCAL_ONLY_REMOTE_ID);
+  }
+
+  /** 删除被拒之后，照远端补回整行的那一步，远端没有这一条 */
+  restoreRefused(branchId: string, entityId: string, row: MemoryRow): number {
+    return this.#push(branchId, 'INSERT', entityId, { ...row }, null, LOCAL_ONLY_REMOTE_ID);
   }
 
   /**
@@ -203,7 +219,8 @@ export class MemoryBranchHistory {
         change.branchId === branchId &&
         change.id > (branch.fromChangeId ?? 0) &&
         change.id <= uptoChangeId &&
-        change.revertChangeId === null
+        change.revertChangeId === null &&
+        !this.#undone.has(change.id)
     );
     for (const change of own) {
       if (change.type === 'INSERT') state.set(change.entityId, { ...change.patch });
@@ -271,6 +288,12 @@ export class MemoryBranchHistory {
       remoteId
     });
     return id;
+  }
+
+  #change(id: number): MemoryChange {
+    const change = this.#changes.find(candidate => candidate.id === id);
+    if (!change) throw new Error(`夹具：没有变更 ${id}`);
+    return change;
   }
 
   #branch(id: string): MemoryBranch {

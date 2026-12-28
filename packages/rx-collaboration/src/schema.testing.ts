@@ -5,14 +5,16 @@ import type { ChangeSet, DataRow, Records, SchemaManifest } from './model.js';
 import { canonical } from './records.js';
 import { fitRow, isMissing, namespaceOf, parseSchemaManifest, schemaModel, uniqueValue } from './schema.js';
 
-/** 产品的数据模式清单（`rx-admin-template/schema/collaboration-schema.json`）：三端注册清单生成的结果。 */
+/**
+ * 协作包测试自带的数据模式清单（`tests/fixtures/collaboration-schema.json`）：资产、planning 与商品三组实体，形状与应用按注册清单生成的
+ * 相同，不跟随任何应用的清单。
+ */
 const product = JSON.parse(
-  readFileSync(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8')
 ) as { entities: { namespace: string }[] };
 
 /**
- * 资产三个实体的数据模式清单（编号 1）：产品清单里资产的部分，就是产品清单编号 1 的内容。产品清单从编号 2 起并入 planning
- * （ADMIN-US-246，注册即进工作台），协作包的用例大多沿用资产数据，按这份只有资产的清单校验（不经实体元数据，单测可以替换
+ * 资产三个实体的数据模式清单（编号 1）：自带清单里资产的部分。协作包的用例大多沿用资产数据，按这份只有资产的清单校验（不经实体元数据，单测可以替换
  * `@aiao/rx`）；`channel-entities.spec.ts` 核对它与测试用的资产实体生成的清单相同。
  */
 export const assetSchema: SchemaManifest = parseSchemaManifest({
@@ -33,12 +35,6 @@ export const assetLabels: CollaborationLabels = {
   entity: entity => assetEntityLabels[entity] ?? entity,
   field: (entity, field, declared) => (entity === 'AssetCategory' && field === 'name' ? '名称' : declared)
 };
-
-/** 记录表的每条记录都必须属于清单里的实体、只含该实体的记录字段与系统字段（用例核对记录的结构）。 */
-export function assertRecordsFit(manifest: SchemaManifest, records: Records): void {
-  const model = schemaModel(manifest);
-  for (const row of Object.values(records)) fitRow(model, row);
-}
 
 /**
  * 主干记录的一个检查键：`unique` 是唯一字段的取值（`value` 为归一后的规范化 JSON 文本，同 `uniqueKey()`），`reference` 是单值关联指向的记录

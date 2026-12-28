@@ -39,6 +39,9 @@
   ],
   "references": [
     {
+      "path": "../../packages/orders/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
     },
     {
@@ -48,13 +51,13 @@
       "path": "../../../packages/rx-react/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-plugin-search-react/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"

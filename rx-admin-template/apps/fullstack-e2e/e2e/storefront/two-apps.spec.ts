@@ -249,7 +249,7 @@ test('同源部署：两边各打开一次并完成同步之后断网重开：�
       const offlineAdmin = await context.newPage();
       await offlineAdmin.goto('/entities/assets/AssetCategory');
       await expect(branchChip(offlineAdmin)).toBeVisible(firstOpenOnNewDevice);
-      expect(await controller(offlineAdmin)).toBe(`${topology.admin}/collaboration-sw.js`);
+      expect(await controller(offlineAdmin)).toBe(`${topology.admin}/collaboration-sw.js?pages=orders`);
       await expect(offlineAdmin.getByTestId('catalog')).toHaveCount(0);
     } finally {
       await context.setOffline(false);

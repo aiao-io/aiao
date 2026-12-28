@@ -59,6 +59,16 @@ When `use()` runs matters: called before `init()`, the plugin is installed durin
 
 **Undo / redo stop at a child branch's fork point.** Changes on the current branch that are no later than a child branch's fork point have been inherited by that child branch: undoing or redoing them would make the reverse patches the child recorded stale, so switching back to the current branch would read wrong values, and comparisons and merge previews would be distorted too. Therefore they do not enter `undoHistories$`, and `undo()` / `redo()` do nothing when they reach that step; `undoBarrier$` / `redoBarrier$` give the reason (`{ reason: 'inherited_by_branch', branchIds }`) for the UI to explain why the button is disabled. Changes made before creating a branch cannot be undone once the branch exists — the same reason git does not rewrite the history a branch is based on; the restriction lifts after you delete the child branches that inherited them. To change it back, just make the change again.
 
+**Redo stops at a step that a push has already passed.** Redo keeps the change's original number, and a push only looks at changes after the position it last reached. Suppose you edit A, create B and delete it again, undo only A (undo for a single record), and push. Creating and deleting B cancel each other out, so there is nothing to send, but the position still moves past A. Redoing A now would leave the change on this device only, and it would not count as pending. So `redo()` does nothing, and `redoBarrier$` gives `{ reason: 'passed_by_push' }`. To change it back, make the change again.
+
+- When a push has accepted or rejected changes, the redo history of this tab is cleared, and no reason is given. This is what an ordinary push does.
+- Redo is also blocked while a push of this tab is waiting for its result, and the reason appears after you try to redo once. If the push fails, the restriction lifts.
+- A push of another tab that is waiting for its result does not block redo: the redo completes, the change still counts as pending, and the next push sends it.
+- When a change is rejected, nothing you undid before that can be redone, whichever table or row was rejected.
+- When another tab did the push: if a change was rejected, the redo history of this tab is cleared too. Otherwise the reason appears after you try to redo once in this tab.
+- Replaying offline QueryCache changes can pass a change as well. The reason appears when the replay ends, and the redo history is not cleared.
+- `redoBarrier$` has two reasons. Check `reason` before you read `branchIds`.
+
 When the instance is mounted on a writable checkout (the working-tree plugin's `checkouts.mount()`), the current branch is the branch that table set holds: `mergeBranch()` merges into it and lands in that table set, and only entities that exist in that table set are merged; `previewMerge()` and `compareBranches()` use the same criterion (only list members of that table set: entities outside the shadow table set do not move when switching branches in a checkout); the pushable count is 0 (only the main checkout syncs). A branch held by a writable checkout cannot be removed with `removeBranch()` — it throws `WorktreeBranchHeldError`.
 
 ## Without the plugin

@@ -22,7 +22,8 @@ import {
   type SwitchVersionActions,
   type TransactionExecutor
 } from '@aiao/rx';
-import { foreignKeysTo, REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
+import { type BranchReach, RowLog } from '@aiao/rx-plugin-history';
+import { foreignKeysTo, REFERENCE_QUERY_CHUNK, type ReferencingForeignKey } from './bucket-cleanup-references.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { compactPushEntries } from './push-entries.js';
 import type { Row } from './push-unique-values.js';
@@ -37,6 +38,11 @@ export interface RowRef {
 /** 本机现有的一行 */
 export interface LocalRow extends RowRef {
   readonly row: Row;
+}
+
+/** 照一条外键挂在别人下面的一行 */
+export interface HangingRow extends LocalRow {
+  readonly reference: ReferencingForeignKey;
 }
 
 /** 外键值与主键值在两边的类型可能不同（数字与它的字符串），比的时候都按字符串 */
@@ -139,20 +145,32 @@ const switchedRowsOf = ({ deletes, updates, inserts }: SwitchVersionActions): Sw
 };
 
 /** 同一个值，业务表里与日志里的写法不同，按本机的类型比 */
-const comparableOf = (metadata: EntityMetadata, field: string, value: unknown): string | null => {
+export const comparableOf = (metadata: EntityMetadata, field: string, value: unknown): string | null => {
   const local = toLocalValue(metadata, field, value);
   if (local === null) return null;
   return local instanceof Date ? String(local.getTime()) : String(local);
 };
 
-const isWanted = (metadata: EntityMetadata, row: Row, wanted: Wanted): boolean =>
-  Object.entries(wanted).every(([field, values]) => {
-    const value = comparableOf(metadata, field, row[field]);
-    return values.some(each => comparableOf(metadata, field, each) === value);
-  });
+/** 一行要不要。要找的值先编成集合：两边都有几千个时逐个比，写回执的事务要占着库好几秒 */
+const wantedBy = (metadata: EntityMetadata, wanted: Wanted): ((row: Row) => boolean) => {
+  const known = Object.entries(wanted).map(
+    ([field, values]) => [field, new Set(values.map(value => comparableOf(metadata, field, value)))] as const
+  );
+  return row => known.every(([field, values]) => values.has(comparableOf(metadata, field, row[field])));
+};
 
-const tupleOf = (row: Row, fields: readonly string[]): string =>
-  JSON.stringify(fields.map(field => (row[field] == null ? null : String(row[field]))));
+/**
+ * 几列合起来的编号，外键两头的写法相同
+ *
+ * @param metadata - 这张表
+ * @param row - 这一行
+ * @param fields - 哪几列
+ * @returns 有一列是空的就没有编号：谁也引用不到它，它也没有引用谁
+ */
+export const numberOf = (metadata: EntityMetadata, row: Row, fields: readonly string[]): string | undefined => {
+  const values = fields.map(field => comparableOf(metadata, field, row[field]));
+  return values.includes(null) ? undefined : JSON.stringify(values);
+};
 
 /** 写回执的事务里看到的本机的行 */
 export class RejectedLocalRows {
@@ -221,14 +239,25 @@ export class RejectedLocalRows {
     return new RejectedLocalRows(this.#executor, entities, this.#branchIds, this.#pushable, switchedRowsOf(actions));
   }
 
-  /** 这几个仓库，连同引用它们的与它们引用的 */
+  /** 这几个仓库，连同它们引用的，和一层层引用着它们的：级联能走多远，就要看到多远 */
   withRelated(repositories: Iterable<string>): ReadonlySet<string> {
     const given = [...repositories];
-    return new Set([...given, ...given.flatMap(repository => [...(this.#related.get(repository) ?? [])])]);
+    const referencing = new Set(given);
+    // Set 一边遍历一边追加，走到没有新的下级为止
+    for (const repository of referencing) {
+      for (const reference of this.referencesTo(repository)) referencing.add(repositoryKey(reference.repository));
+    }
+    return new Set([...referencing, ...given.flatMap(repository => [...(this.#related.get(repository) ?? [])])]);
   }
 
   metadataOf(repository: string): EntityMetadata {
     return getEntityMetadata(this.#entities.get(repository)!);
+  }
+
+  /** 引用这个仓库的全部外键 */
+  referencesTo(repository: string): ReferencingForeignKey[] {
+    const { namespace, name: entity } = this.metadataOf(repository);
+    return foreignKeysTo([...this.#entities.values()], { namespace, entity }, () => true);
   }
 
   /** 这一行引用的上级；多列的外键不看 */
@@ -281,35 +310,54 @@ export class RejectedLocalRows {
    * 引用着这几行的行，一行引用自己不算
    *
    * @param parents - 要查的行
-   * @returns {@link rowKeyOf} → 引用它的行；没有的不在里面
+   * @returns {@link rowKeyOf} → 引用它的行，几条外键都引用着的各算一次；没有的不在里面
    */
-  async childrenOf(parents: readonly RowRef[]): Promise<ReadonlyMap<string, readonly LocalRow[]>> {
-    const children = new Map<string, LocalRow[]>();
-    const add = (parent: string, child: LocalRow): void => {
+  async childrenOf(parents: readonly RowRef[]): Promise<ReadonlyMap<string, readonly HangingRow[]>> {
+    const children = new Map<string, HangingRow[]>();
+    const add = (parent: string, child: HangingRow): void => {
       const siblings = children.get(parent);
       if (siblings) siblings.push(child);
       else children.set(parent, [child]);
     };
     for (const [repository, refs] of Map.groupBy(parents, parent => parent.repository)) {
       const rows = await this.find(repository, { id: refs.map(({ id }) => id) });
-      const { namespace, name: entity } = this.metadataOf(repository);
-      const references = foreignKeysTo([...this.#entities.values()], { namespace, entity }, () => true);
-      for (const { repository: from, properties, mappedProperties } of references) {
-        // 被引用的列有空值的，谁也引用不到
-        const referenced = rows.filter(({ row }) => mappedProperties.every(property => row[property] != null));
-        if (referenced.length === 0) continue;
-        const wanted = properties.map((property, index) => [
-          property,
-          referenced.map(({ row }) => row[mappedProperties[index]])
-        ]);
-        const byTuple = Map.groupBy(referenced, ({ row }) => tupleOf(row, mappedProperties));
-        for (const child of await this.find(repositoryKey(from), Object.fromEntries(wanted))) {
-          const owners = (byTuple.get(tupleOf(child.row, properties)) ?? []).map(rowKeyOf);
-          for (const owner of owners) if (owner !== rowKeyOf(child)) add(owner, child);
+      for (const reference of this.referencesTo(repository)) {
+        for (const { child, parent } of await this.hangingOn(repository, rows, reference)) {
+          if (rowKeyOf(parent) !== rowKeyOf(child)) add(rowKeyOf(parent), { ...child, reference });
         }
       }
     }
     return children;
+  }
+
+  /**
+   * 照一条外键挂在这几行下面的行，连同它的上级
+   *
+   * @param repository - 上级那张表
+   * @param parents - 上级，要找的是它们 `row` 里的编号
+   * @param reference - 哪条外键
+   */
+  async hangingOn<T extends LocalRow>(
+    repository: string,
+    parents: readonly T[],
+    { repository: from, properties, mappedProperties }: ReferencingForeignKey
+  ): Promise<{ readonly child: LocalRow; readonly parent: T }[]> {
+    const childRepository = repositoryKey(from);
+    const hanging: { child: LocalRow; parent: T }[] = [];
+    // 被引用的列有空值的，谁也引用不到
+    const numbered = parents.filter(({ row }) => mappedProperties.every(property => row[property] != null));
+    for (const chunk of chunksOf(numbered)) {
+      const wanted = properties.map((property, index) => [
+        property,
+        chunk.map(({ row }) => row[mappedProperties[index]])
+      ]);
+      const byNumber = Map.groupBy(chunk, ({ row }) => numberOf(this.metadataOf(repository), row, mappedProperties));
+      for (const child of await this.find(childRepository, Object.fromEntries(wanted))) {
+        const holders = byNumber.get(numberOf(this.metadataOf(childRepository), child.row, properties)) ?? [];
+        hanging.push(...holders.map(parent => ({ child, parent })));
+      }
+    }
+    return hanging;
   }
 
   /**
@@ -325,6 +373,32 @@ export class RejectedLocalRows {
       refused
     );
     return new Set(pending.keys());
+  }
+
+  /**
+   * 这几行里，远端手里的这几列就是本机现在的值的：会推送，这条分支上最后一次写它们的改动也有回执
+   *
+   * @remarks
+   * 别的分支上的改动不归这次推送，不能用 {@link pendingOn} 判；没写过它们的行，是拉来的。
+   *
+   * @param rows - 要查的行
+   * @param fields - 哪几列
+   * @param reach - 哪条分支
+   * @returns 见 {@link rowKeyOf}
+   */
+  async remoteHeldAmong(
+    rows: readonly RowRef[],
+    fields: readonly string[],
+    reach: BranchReach
+  ): Promise<ReadonlySet<string>> {
+    const pushable = rows.filter(({ repository }) => this.#pushable.has(repository));
+    const logs = await this.logOf(pushable);
+    const writes = ({ patch }: AiaoRxChange): boolean => fields.some(field => field in (patch ?? {}));
+    const isHeld = (key: string): boolean => {
+      const last = new RowLog(logs.get(key) ?? []).changesOn(reach).findLast(writes);
+      return !last || last.remoteId != null;
+    };
+    return new Set(pushable.map(rowKeyOf).filter(isHeld));
   }
 
   /**
@@ -441,11 +515,8 @@ export class RejectedLocalRows {
       const row = isNew ? { id } : before.get(key);
       return patch && row ? [{ repository, id, row: { ...row, ...patch } }] : [];
     });
-    const metadata = this.metadataOf(repository);
-    return [
-      ...stored.filter(local => !switched.has(rowKeyOf(local))),
-      ...changed.filter(({ row }) => isWanted(metadata, row, wanted))
-    ];
+    const isWanted = wantedBy(this.metadataOf(repository), wanted);
+    return [...stored.filter(local => !switched.has(rowKeyOf(local))), ...changed.filter(({ row }) => isWanted(row))];
   }
 
   /** 业务表里的行，加密的字段换成存着的信封 */

@@ -1,9 +1,8 @@
+import { orderEnglish } from '@aiao/rx-admin-template-orders/messages';
+import type { Audit, StackKeys, WorkspaceKey } from '@aiao/rx-collaboration/testing/e2e';
+import { collaborationEnglish, fixtures } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { collaborationEnglish } from '../../../../../packages/rx-collaboration/src/messages.js';
-import type { Audit } from '../../../../../packages/rx-collaboration/src/model.js';
-import { fixtures } from '../fixtures.js';
-import type { StackKeys, WorkspaceKey } from './types.js';
 import { selectTrigger } from './ui-sdk.js';
 
 /**
@@ -229,7 +228,7 @@ async function interfaceTexts(page: Page, selector: string): Promise<string[]> {
 const untranslatedInEnglish = /\p{Script=Han}|[\u3000-\u303f\uff00-\uffef]/u;
 
 /** 协作词条的英文句子的固定开头（占位符之前的部分，至少 10 个字符）：中文界面里不应出现。 */
-const englishPhrases = Object.entries(collaborationEnglish)
+const englishPhrases = Object.entries({ ...collaborationEnglish, ...orderEnglish })
   .filter(([key]) => /\p{Script=Han}/u.test(key))
   .map(([, english]) => english.split('{')[0]!.trim())
   .filter(phrase => phrase.length >= 10);

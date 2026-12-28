@@ -266,6 +266,21 @@ export class EntityManager {
   }
 
   /**
+   * 重读全部仓储的全部活查询：别的标签页离开，它最后几笔写入可能没来得及通知（US-009）。
+   *
+   * @remarks
+   * 重读失败的查询保留当前结果与订阅，不报错。没有 `rereadAllQueries` 的自定义仓储同样跳过。
+   *
+   * @internal
+   */
+  rereadAllQueries(): void {
+    this.#entity_repository_map.forEach(repository => {
+      const rereadable = repository as { rereadAllQueries?: () => void };
+      if (typeof rereadable.rereadAllQueries === 'function') rereadable.rereadAllQueries();
+    });
+  }
+
+  /**
    * 清理所有缓存
    *
    * @remarks

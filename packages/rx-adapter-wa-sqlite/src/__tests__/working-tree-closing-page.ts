@@ -1,15 +1,15 @@
 /**
- * @fileoverview 「提交途中关掉页面」与「恢复之后刷新」的共用半边：开同一个持久库，以及在**另一个浏览器页面**里跑的任务。
+ * @fileoverview 「提交途中关掉页面」「恢复之后刷新」「保存完马上关掉页面」的共用半边：开同一个持久库，以及在**另一个浏览器页面**里跑的任务。
  *
  * @remarks
- * 用例（`working-tree-closing-page.spec.ts`）用 `window.open` 开一个真的页面，页面加载本模块、跑 {@link runPageTask}，
+ * 用例（`working-tree-closing-page.spec.ts`、`live-query-closing-page.spec.ts`）用 `window.open` 开一个真的页面，页面加载本模块、跑 {@link runPageTask}，
  * 做到指定的一步就停住不动并回报；用例随即把那个页面关掉。页面里的代码从此一行都不再执行：事务没有回滚，连接没有断开，
  * IndexedDB 里写到哪就留在哪——与用户关掉标签页一样。抛异常模拟不出这一点：异常会一路走完回滚与清理。
  *
  * 后端是 `IDBBatchAtomicVFS`：库在 IndexedDB 里，另一个页面打开的是同一个库。
  */
 
-import { AiaoRx, SyncType, uuid, type TransactionFun } from '@aiao/rx';
+import { AiaoRx, SyncType, uuid, type TransactionExecutor, type TransactionFun } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree, type WorkingTreeCredentials } from '@aiao/rx-plugin-working-tree';
 import { ConformanceNote, WORKING_TREE_CONFORMANCE_USER_ID } from '@aiao/rx-plugin-working-tree/testing';
@@ -27,19 +27,49 @@ import { asyncWasmPath } from './wa-sqlite-wasm.js';
  */
 export type CommitStop = 'change-sets-written' | 'pages-stored' | 'returned';
 
+/** 页面停在哪一步：提交的某一步、恢复完、保存完（写入已返回，变更通知还没派出） */
+export type PageStop = CommitStop | 'restored' | 'saved';
+
 /** 交给页面做的事 */
 export type PageTask =
   | { readonly kind: 'commit'; readonly dbName: string; readonly message: string; readonly stopAt: CommitStop }
-  | { readonly kind: 'restore'; readonly dbName: string; readonly commitId: string };
+  | { readonly kind: 'restore'; readonly dbName: string; readonly commitId: string }
+  | { readonly kind: 'save'; readonly dbName: string; readonly title: string };
 
 /** 页面的回报：停在了哪一步，或者没走到那一步就出了错 */
-export type PageReport = { readonly reached: CommitStop | 'restored' } | { readonly failed: string };
+export type PageReport = { readonly reached: PageStop } | { readonly failed: string };
 
 /** 停住不动：回报之后交出一个永远不兑现的 promise */
-type Stop = (reached: CommitStop | 'restored') => Promise<never>;
+type Stop = (reached: PageStop) => Promise<never>;
 
 /** 用例与页面之间的广播频道名 */
 export const pageChannelName = (dbName: string): string => `closing-page:${dbName}`;
+
+/**
+ * 开一个新页面做一件事，等它停住并回报。
+ *
+ * @param task - 交给页面做的事
+ * @param pages - 用例开着的页面；一开出来就登记，用例中途失败时也关得掉
+ * @returns 这个页面与它的回报
+ */
+export const runInNewPage = async (task: PageTask, pages: Window[]): Promise<{ page: Window; report: PageReport }> => {
+  const channel = new BroadcastChannel(pageChannelName(task.dbName));
+  const reported = new Promise<PageReport>(resolve => {
+    channel.onmessage = (event: MessageEvent<PageReport>) => resolve(event.data);
+  });
+  const page = window.open('about:blank', '_blank');
+  if (!page) throw new Error('浏览器没有放行新页面');
+  pages.push(page);
+  // vitest 把动态 import 改写成经这个全局调用；它只存在于测试页面里，新页面要自己有一份
+  Object.assign(page, { __vitest_browser_runner__: { wrapDynamicImport: (load: () => unknown) => load() } });
+  const script = page.document.createElement('script');
+  script.type = 'module';
+  script.textContent = `import { runPageTask } from ${JSON.stringify(import.meta.url)}; void runPageTask(${JSON.stringify(task)});`;
+  page.document.head.append(script);
+  const report = await reported;
+  channel.close();
+  return { page, report };
+};
 
 /** 开一条连到 `dbName` 的真实连接，形状与 `working-tree-cross-connection.spec.ts` 相同 */
 export const openDatabase = async (dbName: string): Promise<AiaoRx> => {
@@ -201,6 +231,34 @@ const restoreThenStop = async (task: Extract<PageTask, { kind: 'restore' }>, sto
 };
 
 /**
+ * 存一条 note，写入返回就停住。
+ *
+ * @remarks
+ * 提交之后，变更先攒批再派出（16ms 起、最多 100ms），通知别的标签页在派出之后。这段空当靠抢时间关页抓不准，
+ * 所以写入之前把页面的计时器停掉：页面就停在「已经落库、还没通知」这一刻。
+ */
+const saveThenStop = async (task: Extract<PageTask, { kind: 'save' }>, stop: Stop): Promise<never> => {
+  const database = await openDatabase(task.dbName);
+  const note = database.entityManager.createEntityRef(ConformanceNote, { id: uuid(), title: task.title, body: null });
+  const adapter = await database.getAdapter('wa-sqlite');
+  Object.assign(globalThis, { setTimeout: () => 0 });
+  await adapter.transaction((executor: TransactionExecutor) => executor.getRepository(ConformanceNote).create(note));
+  return stop('saved');
+};
+
+/** 每种任务各由谁做 */
+const runTask = (task: PageTask, stop: Stop): Promise<never> => {
+  switch (task.kind) {
+    case 'commit':
+      return commitUntil(task, stop);
+    case 'restore':
+      return restoreThenStop(task, stop);
+    case 'save':
+      return saveThenStop(task, stop);
+  }
+};
+
+/**
  * 页面的入口：开库、做事、停在指定的一步并回报。
  *
  * @param task - 要做的事
@@ -213,7 +271,7 @@ export const runPageTask = async (task: PageTask): Promise<void> => {
     return new Promise<never>(() => undefined);
   };
   try {
-    await (task.kind === 'commit' ? commitUntil(task, stop) : restoreThenStop(task, stop));
+    await runTask(task, stop);
   } catch (error) {
     report({ failed: String(error) });
   }

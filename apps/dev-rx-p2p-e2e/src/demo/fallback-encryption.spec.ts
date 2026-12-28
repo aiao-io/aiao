@@ -218,8 +218,10 @@ test.describe('回退内容加密的处置与泄漏面', () => {
         expect((row[field] as string).length).toBeGreaterThan(0);
       }
     }
-    // 信封密文里不可能有明文密钥或私钥 JWK 的特征字段（contentHash 是清单元数据，本身就在行里）
-    expect(JSON.stringify(rows)).not.toContain('kty');
+    // 信封密文里不可能有明文密钥或私钥 JWK 的特征字段（contentHash 是清单元数据，本身就在行里）。
+    // 认带引号的字段名，不认裸的三个字母：随机密文的 base64url 里会碰巧出现 kty。
+    // JWK 先转成字符串再塞进某一列时，引号前面多出反斜杠，也要认
+    expect(JSON.stringify(rows)).not.toMatch(/"kty\\*"/);
     expect(JSON.stringify(rows)).not.toContain('privateKeyJwk');
   });
 

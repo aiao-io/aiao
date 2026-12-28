@@ -42,6 +42,10 @@ runs:
           echo "npm_config_store_dir=$base/pnpm-store"
           echo "pnpm_config_store_dir=$base/pnpm-store"
           echo "PLAYWRIGHT_BROWSERS_PATH=$base/ms-playwright"
+          # 桌面检查（release-desktop.yml）用：Rust 工具链与 Electron 发行包。
+          echo "CARGO_HOME=$base/cargo"
+          echo "RUSTUP_HOME=$base/rustup"
+          echo "electron_config_cache=$base/electron"
         } >> "$GITHUB_ENV"
 
     # 根分区写满曾导致两类事故：Chromium 因 /tmp 共享内存归零而崩溃、

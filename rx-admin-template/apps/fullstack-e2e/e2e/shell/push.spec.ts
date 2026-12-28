@@ -1,7 +1,6 @@
+import { roleFixture, testPointsKey, type RoleFixture, type RoleSpace } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import { roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import {
   accountContext,
   act,

@@ -1114,6 +1114,10 @@
         "kind": "value"
       },
       {
+        "name": "hasRemoteRebind",
+        "kind": "value"
+      },
+      {
         "name": "HistoryItem",
         "kind": "type"
       },
@@ -1386,6 +1390,10 @@
         "kind": "type"
       },
       {
+        "name": "LoggedRowChange",
+        "kind": "type"
+      },
+      {
         "name": "LWWConflictResolver",
         "kind": "both"
       },
@@ -1448,6 +1456,14 @@
       {
         "name": "MergeChangesNext",
         "kind": "type"
+      },
+      {
+        "name": "MergedRowChanges",
+        "kind": "type"
+      },
+      {
+        "name": "mergeRowChanges",
+        "kind": "value"
       },
       {
         "name": "MergeStrategy",
@@ -1530,6 +1546,10 @@
         "kind": "both"
       },
       {
+        "name": "opaqueUniqueIndexesOf",
+        "kind": "value"
+      },
+      {
         "name": "OperatorName",
         "kind": "type"
       },
@@ -1592,6 +1612,14 @@
       {
         "name": "parseUpdatedAt",
         "kind": "value"
+      },
+      {
+        "name": "PEER_LEFT_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "PeerLeftEvent",
+        "kind": "both"
       },
       {
         "name": "PercentageFormat",
@@ -1792,6 +1820,10 @@
       {
         "name": "ReachabilityOptions",
         "kind": "type"
+      },
+      {
+        "name": "recordRemoteRebind",
+        "kind": "value"
       },
       {
         "name": "referencedCheckFields",
@@ -2091,6 +2123,10 @@
       },
       {
         "name": "RX_CHANGE_VALUE_ENVELOPE_KEY",
+        "kind": "value"
+      },
+      {
+        "name": "RX_REMOTE_REBIND_NAME",
         "kind": "value"
       },
       {
@@ -2970,7 +3006,15 @@
         "kind": "type"
       },
       {
+        "name": "UniqueWriteRowPatch",
+        "kind": "type"
+      },
+      {
         "name": "UniqueWriteStep",
+        "kind": "type"
+      },
+      {
+        "name": "UniqueWriteTarget",
         "kind": "type"
       },
       {
@@ -3028,6 +3072,10 @@
       {
         "name": "validateFieldValue",
         "kind": "value"
+      },
+      {
+        "name": "VerifiedWritePlan",
+        "kind": "type"
       },
       {
         "name": "WORKING_TREE_CAPTURE_MOUNT_POINT_METHODS",

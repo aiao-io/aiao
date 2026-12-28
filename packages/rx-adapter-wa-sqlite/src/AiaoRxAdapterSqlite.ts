@@ -24,6 +24,19 @@ export class AiaoRxAdapterWaSqlite extends AiaoRxAdapterSqliteBase {
   readonly #dbName: string;
   override readonly name: string = ADAPTER_NAME;
 
+  /**
+   * 别的标签页提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns 内存 VFS 不走 SharedWorker 时为 `false`：每个标签页各有一份；其余为 `true`
+   *
+   * @remarks
+   * `IDBMirrorVFS` 也把库放在内存里，但每笔提交都由 VFS 自己广播给别的连接、补进它们那一份，读得到。
+   */
+  override get seesPeerCommits(): boolean {
+    const vfs = this.options.vfs ?? DEFAULT_VFS;
+    return this.options.sharedWorker === true || (vfs !== 'MemoryVFS' && vfs !== 'MemoryAsyncVFS');
+  }
+
   constructor(
     rx: AiaoRx,
     readonly options: WaSqliteOptions

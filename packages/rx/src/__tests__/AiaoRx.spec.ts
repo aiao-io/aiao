@@ -9,6 +9,8 @@ import { AdapterFactory, IAiaoRxAdapter } from '../rx-adapter.js';
 import {
   ENTITY_LOCAL_CREATE_EVENT,
   EntityLocalCreatedEvent,
+  PEER_LEFT_EVENT,
+  PeerLeftEvent,
   REMOTE_ENTITY_INVALIDATED_EVENT,
   TRANSACTION_BEGIN,
   TransactionBeginEvent,
@@ -1033,6 +1035,20 @@ describe('AiaoRx', () => {
       expect(listener.mock.calls[0][0].entity).toBe('recipe');
 
       rx.removeEventListener(REMOTE_ENTITY_INVALIDATED_EVENT, listener);
+    });
+
+    /** 离开的标签页只离开一次：这条被回滚连坐丢掉，它没来得及通知的写入就再也没有机会重查 */
+    it('事务回滚不得丢弃队列中的「别的标签页离开」事件', () => {
+      const listener = vi.fn();
+      rx.addEventListener(PEER_LEFT_EVENT, listener);
+
+      rx.dispatchEvent(new TransactionBeginEvent());
+      rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
+      expect(listener).not.toHaveBeenCalled();
+      rx.dispatchEvent(new TransactionRollbackEvent());
+
+      expect(listener.mock.calls.map(([event]) => event.clientIds)).toEqual([['other-tab']]);
+      rx.removeEventListener(PEER_LEFT_EVENT, listener);
     });
 
     it('应该立即触发事务事件', () => {

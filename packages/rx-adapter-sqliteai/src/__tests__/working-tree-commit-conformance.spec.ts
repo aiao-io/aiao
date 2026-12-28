@@ -30,17 +30,21 @@
  * 而提交侧一条断言都用不到它。
  */
 
-import type { AiaoRx } from '@aiao/rx';
+import type { AiaoRx, EntityType } from '@aiao/rx';
 import type { AdapterCleanupTarget } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import {
+  ConformanceBlob,
   ConformanceNote,
+  WORKING_TREE_HANDOVER_ENTITIES,
   workingTreeBranchesConformanceSuite,
   workingTreeCommitConformanceSuite,
   workingTreeImportToBranchConformanceSuite,
   workingTreeShallowImportConformanceSuite,
+  workingTreeSpecialValuesConformanceSuite,
   workingTreeSwitchWindowConformanceSuite,
+  workingTreeUniqueHandoverConformanceSuite,
   workingTreeWritePreconditionsConformanceSuite
 } from '@aiao/rx-plugin-working-tree/testing';
 import { afterEach } from 'vitest';
@@ -57,18 +61,20 @@ afterEach(async () => {
   }
 });
 
-const context = {
+const contextWith = (entities: EntityType[]) => ({
   name: 'sqliteai',
   createDatabase: async (): Promise<AiaoRx> => {
     const adapter = await sqliteaiFactory.createAdapter<AdapterCleanupTarget>({
-      entities: [ConformanceNote],
+      entities,
       plugins: [aiaoRxPluginHistory, aiaoRxPluginWorkingTree]
     });
     opened.push(adapter);
     await adapter.rx.workingTree.enable();
     return adapter.rx;
   }
-};
+});
+
+const context = contextWith([ConformanceNote, ConformanceBlob]);
 
 workingTreeCommitConformanceSuite(context);
 // 同一个库再问一件事：切分支算完增量之后、切换事务开始之前落进来的写入不丢、不串分支
@@ -81,3 +87,7 @@ workingTreeBranchesConformanceSuite(context);
 workingTreeImportToBranchConformanceSuite(context);
 // 同一个库再问：导入支持已知浅边界（US-329）
 workingTreeShallowImportConformanceSuite(context);
+// 同一个库再问：bigint 与 binary 列保存、提交、放弃、导入导出、切分支都是原值，旧版本存坏的字节读得回来
+workingTreeSpecialValuesConformanceSuite(context);
+// 换一组带唯一索引的实体再问：换手进了一个提交，别的设备照样导得进来
+workingTreeUniqueHandoverConformanceSuite(contextWith([...WORKING_TREE_HANDOVER_ENTITIES]));

@@ -99,6 +99,7 @@ This one surprises people often, so it gets its own callout: **changes pulled by
 - The next `commit()` commits them along — `commit()` commits **all** uncommitted units in the working tree; there is no subset;
 - The author is **this `commit()`'s `authorId`**, not the remote author. v1 deliberately does not forge the remote author's identity;
 - So "the working tree suddenly became dirty after a sync" is **normal behavior**, not a defect. To tell who wrote what, read each `diff()` entry's `origin`;
+- When a push is rejected, the step that brings the local row back to the remote values also counts as `remote_sync`. If a child branch goes back too, you see these entries when you switch to it, even if you were not on it during the push;
 - When the remote deletes a row, the child rows that local foreign keys set to null or delete along with it are included, each with its own entry. The exception is a deletion you first pulled on another branch before switching here: the child rows are then missing from the working tree.
 
 If your UI has an "uncommitted changes" indicator, remember that background sync can light it up.
@@ -270,6 +271,8 @@ Returns `WorkingTreeDiff`: `branchId`, `baseHeadCommitId` (`null` when the branc
 
 `WorkingTreeDiffEntry`'s columns align one-to-one with `CommitChangeSet` — on commit, these units become the change set as-is: `unitId`, `transactionId` (`null` for a single `save()`), `namespace`, `entity`, `entityId`, `operation`, `patch`, `inversePatch`, `origin` (`'local' | 'remote_sync'`).
 
+`patch` / `inversePatch` are in stored form: `bigint` / `binary` columns are wrapped as `{ $rxdbChangeValue: … }`, and encrypted columns are envelope strings. Read the business row when you need the plain value; after a commit, `commitChanges()` returns restored values.
+
 ## Commit and discard
 
 ### `commit(message, options)`
@@ -350,6 +353,8 @@ if (result.ok) {
 ```
 
 After a discard, the business tables equal HEAD row by row: created rows are deleted, changed rows are changed back, and deleted rows are inserted again (many-to-many junction tables and encrypted fields included). The write-back runs in the **same transaction** as deleting the entries and advancing the revision. If any step fails, everything rolls back, and the business tables, the working tree and the revision all stay as they were before the discard. When the working tree is already clean, the call is a real no-op: it issues no write statement and the revision does not grow. For the details and limits of the write-back, see [Discard and restore write back to business tables](#discard-and-restore-write-back-to-business-tables).
+
+Known limitation: suppose a record was pulled on another branch before you enabled commits, and the current branch has not pulled it yet. When the current branch pulls it, the working tree records it as newly created. `discard()` then deletes it on this device, and the next push deletes it on the remote too. To avoid this, on every branch you switch to, pull everything and commit once before you use `discard()`. A commit only covers the current branch and branches created later from its latest state. After that commit, do not use `restore()` to go back to an earlier commit as a whole.
 
 ### `listCommits(options?)`
 
@@ -635,15 +640,18 @@ Two more limits:
 
 #### Commits that swap unique values cannot be imported
 
-When several rows swap unique values in the same commit, other devices may be unable to import it. `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. A brand-new device importing from the start fails the same way. The device that creates the commit gets no warning.
+When several rows in one commit swap, rotate, or pass along a unique value, other devices can still import it, and so can a brand-new device. A commit cannot be imported when it swaps or rotates values on a unique index that a composite foreign key references, and:
 
-Whether this happens depends on the kind of unique index:
+- none of the columns can take a temporary value, for example they are all enum or boolean columns, or a CHECK rejects temporary values;
+- or the column that could take one is also in another referenced unique index, and the values on that index do not change this time;
+- or one of the records in the swap is being deleted;
+- or the foreign key references the same table, for example departments that store their parent by code.
 
-| Unique index                                                             | Two rows swap, or several rotate | Several rows rename in a chain, no cycle                                         |
-| ------------------------------------------------------------------------ | -------------------------------- | -------------------------------------------------------------------------------- |
-| Ordinary unique index                                                    | Imports                          | Imports                                                                          |
-| Referenced by a composite foreign key                                    | Cannot be imported               | Imports                                                                          |
-| Declared with an expression, a generated column, `method`, or `dialects` | Cannot be imported               | Cannot be imported when the row taking a value comes before the row releasing it |
+When the foreign key references the same table, a commit without a swap can fail to import too, for example when a department changes its code and gives the old code to its parent. Avoid it or work around it in the same way as a swap.
+
+PGlite has one more case: the device has records that are not in the commit, for example in a table that is not versioned, and they reference the old values with `onUpdate: RESTRICT`. Clear those references or point them somewhere else, import, then set them back. No detour is needed.
+
+When a commit cannot be imported, `importCommits()` throws `AiaoRxUniqueHandoverError`, writes nothing from the batch, and leaves the database as it was before the import. Until that commit gets in, none of the later ones can either. The device that creates the commit gets no warning.
 
 **To avoid it:** commit twice. Change all the affected rows to temporary values and commit, then change them to the final values and commit again. Saving the temporary values without committing does not help: a commit only holds the last state of each row.
 
@@ -666,7 +674,10 @@ await db.versionManager.switchBranch(trunk);
 await db.versionManager.removeBranch('import-detour');
 ```
 
-Version 0.0.31 is affected more widely: with an ordinary unique index, swaps and rename chains may also fail to import, and the error is the database's own unique violation. Upgrade the importing device to 0.0.32, and the commits marked "Imports" in the table can be imported without being committed again.
+Earlier versions are affected more widely. Upgrade the importing device to 0.0.33, and these existing commits can be imported without being committed again:
+
+- **0.0.32:** on an index that a composite foreign key references, swaps and rotations cannot be imported. On an index declared with an expression, a generated column, `method` or `dialects`, swaps, rotations and some rename chains cannot be imported.
+- **0.0.31:** with an ordinary unique index, swaps and rename chains may also fail to import, and the error is the database's own unique violation.
 
 ### Shallow import: load only recent history first
 
@@ -739,6 +750,12 @@ Signature: `exportCommits(options?: CommitExportOptions): Promise<CommitExportPa
 | `units`              | All change units in ascending `sequence`, in **stored form**: `bigint` / `binary` columns are wrapped as `{ $rxdbChangeValue: … }`, encrypted columns are envelope strings, and every value is a JSON value |
 
 Each unit has nine fields: `unitId`, `transactionId` (uuid or `null`), `namespace`, `entity`, `entityId`, `operation` (`insert` only has `patch`, `delete` only has `inversePatch`, `update` has both), `patch`, `inversePatch`, `origin` (`local` / `remote_sync`).
+
+**`binary` values left by 0.0.32 and earlier**: those versions stored bytes as an object such as `{ "0": 9, "1": 0 }`, and saving a `bigint` column failed outright. From 0.0.33 both are stored wrapped as above, and old values are restored on read, so no migration is needed:
+
+- Uncommitted changes: what `diff()` shows and what `commit()` writes is already wrapped, and `discard()` goes back to HEAD as usual.
+- Already committed: reading the details, restoring and switching branches in this database all give the original bytes, and devices on 0.0.33 or later can import them. Commits are immutable and `contentFingerprint` covers what was stored at the time, so exporting them again hands them over as they are: **devices on 0.0.32 or earlier still cannot import these commits** and have to upgrade first.
+- A `binary` column holding something that is neither the wrapper nor bytes numbered consecutively from `"0"`: the command that reads it throws a `TypeError` naming `namespace.Entity.field`. It is never skipped or cleared.
 
 ### Server side: the `./exchange` subpath
 

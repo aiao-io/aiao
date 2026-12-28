@@ -21,6 +21,7 @@
     "@aiao/rx-vue": "workspace:*",
     "@lucide/vue": "^1.91.0",
     "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-admin-template-orders": "workspace:*",
     "rxjs": "^7.8.2",
     "vue": "^3.5.47",
     "vue-router": "^5.7.1"

@@ -1,11 +1,11 @@
+import type { Account } from '@aiao/rx-collaboration/testing/e2e';
+import { fixtures, roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixtures, roleFixture, type RoleFixture } from '../fixtures.js';
 import { uiLanguage } from '../support/i18n.js';
-import type { Account } from '../support/types.js';
 
 /**
  * 用户端（ADMIN-US-283、285、286）用例的共用步骤。

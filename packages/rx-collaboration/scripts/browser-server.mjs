@@ -19,6 +19,7 @@ import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
 import { collaborationService } from '../dist/server/server/start.js';
 import { composeFixtures } from './compose-fixtures.mjs';
+import { loadE2eApp, reservedPorts } from './e2e-app.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
 import { waitForProjections } from './projections-ready.mjs';
 
@@ -72,64 +73,21 @@ const stackDatabase = `rx-supabase-db-${stackId}`;
 const stackGateway = `rx-supabase-kong-${stackId}`;
 const mode = process.env['ADMIN_E2E_COMMANDS'] ?? 'node';
 if (mode !== 'node' && mode !== 'edge') throw new Error(`ADMIN_E2E_COMMANDS must be node or edge, got ${mode}`);
+/** 被测的应用：托管哪些产物、数据模式清单在哪（`ADMIN_E2E_APP`，见 `e2e-app.mjs`）。 */
+const app = await loadE2eApp();
 /**
- * 本机端口：三端产物、夹具、命令入口、验证页、用户端与同源部署（管理端在站点根、用户端在 `/shop/`）依次占用起始端口之后的八个
- * （默认 8306～8313）。另起一组端口（`ADMIN_E2E_PORT_BASE`，与 `playwright.config.ts` 同一个变量）可以与另一次运行并行，
- * 各连自己的一次性栈。
+ * 本机端口：夹具、命令入口与应用登记的各个产物，都从起始端口起按偏移占用。起始端口由应用的 `playwright.config.ts` 定，经
+ * `ADMIN_E2E_PORT_BASE` 传来，每个应用一段；另给一个值可以与另一次运行并行，各连自己的一次性栈。
  */
-const portBase = Number(process.env['ADMIN_E2E_PORT_BASE'] ?? '8306');
-if (!Number.isInteger(portBase)) throw new Error('ADMIN_E2E_PORT_BASE must be an integer port');
-const ports = {
-  react: portBase,
-  angular: portBase + 1,
-  vue: portBase + 2,
-  fixtures: portBase + 3,
-  commands: portBase + 4,
-  validation: portBase + 5,
-  storefront: portBase + 6,
-  sameOrigin: portBase + 7
-};
-/**
- * 三端托管的产物，三端都用用例构建（`rx-admin-template-{react,angular,vue}:build-e2e`）：多一份由用例按需打开的夹具（登记进工作台的
- * 自定义页面与所需权限的声明，ADMIN-US-242 AC#6），夹具没打开时与正式产物相同。Angular 的产物是 `@angular/build` 的
- * `outputPath` 下的 `browser` 子目录。
- */
-const frontendDirectories = {
-  react: path.join(root, 'dist/apps/rx-admin-template-react-e2e'),
-  angular: path.join(root, 'dist/apps/rx-admin-template-angular-e2e/browser'),
-  vue: path.join(root, 'dist/apps/rx-admin-template-vue-e2e')
-};
-/**
- * 用户端（ADMIN-US-283）的用例构建（`rx-admin-template-storefront:build-e2e`，自动同步的定时周期缩到 5 秒）：单独一个端口，
- * 与三端一样把 `/collaboration-api` 转发到命令入口（用户端只读公开配置）。
- */
-const storefrontDirectory = path.join(root, 'dist/apps/rx-admin-template-storefront-e2e/browser');
-/**
- * 同源部署（ADMIN-US-283 AC#10、AC#13，ADMIN-US-285 AC#12）：一个端口在站点根托管管理端（Angular 的用例构建），在 `/shop/` 托管按
- * `--base-href /shop/` 构建的用户端（`rx-admin-template-storefront:build-e2e-shop`），`/collaboration-api` 照常转发到命令入口。
- * 两边共用一个源：本机存储、IndexedDB、Cache Storage 与 Service Worker 的注册都在这个源下，只按路径分开（deploy/README.md 的子路径部署）。
- */
-const sameOrigin = {
-  admin: frontendDirectories.angular,
-  shop: path.join(root, 'dist/apps/rx-admin-template-storefront-e2e-shop/browser'),
-  prefix: '/shop'
-};
-/** ADMIN-US-226 的验证项目（`ADMIN_E2E_VALIDATION=1`）：另开验证页端口托管测试专用页（`dist/validation-page`），不进三端产物。 */
-const validation = process.env['ADMIN_E2E_VALIDATION'] === '1';
-const origins = [
-  ports.react,
-  ports.angular,
-  ports.vue,
-  ports.storefront,
-  ports.sameOrigin,
-  ...(validation ? [ports.validation] : [])
-]
-  .map(port => `http://127.0.0.1:${port}`)
-  .join(',');
-// 产品的数据模式清单：每个测试工作区初始化时登记为第一个数据模式版本，与正式初始化相同
-const schema = parseSchemaManifest(
-  JSON.parse(await readFile(path.join(root, 'rx-admin-template/schema/collaboration-schema.json'), 'utf8'))
-);
+const portBase = Number(process.env['ADMIN_E2E_PORT_BASE']);
+if (!Number.isInteger(portBase) || portBase <= 0)
+  throw new Error(
+    'ADMIN_E2E_PORT_BASE must be an integer port: set it in the playwright.config.ts of the app under test'
+  );
+const ports = { fixtures: portBase + reservedPorts.fixtures, commands: portBase + reservedPorts.commands };
+const origins = app.sites.map(site => `http://127.0.0.1:${portBase + site.port}`).join(',');
+// 应用的数据模式清单：每个测试工作区初始化时登记为第一个数据模式版本，与正式初始化相同
+const schema = parseSchemaManifest(JSON.parse(await readFile(app.schema, 'utf8')));
 /**
  * 本机端口到隔离栈数据库的字节转发：每个连接一条 `docker exec -i … nc`，连接结束随之退出。
  * 转发进程各自成组（detached）：Playwright 停服务时向整个进程组发信号，转发进程若同组会先于清理被杀；
@@ -283,29 +241,10 @@ try {
   const fixtureServer = createServer((request, response) => fixtures.handle(request, response));
   servers.push(fixtureServer);
   await listen(fixtureServer, ports.fixtures);
-  for (const [framework, port] of [
-    ['react', ports.react],
-    ['angular', ports.angular],
-    ['vue', ports.vue]
-  ]) {
-    const directory = frontendDirectories[framework];
-    const server = createServer((request, response) => {
-      void serve(request, response, directory);
-    });
+  for (const site of app.sites) {
+    const server = createServer((request, response) => void serveSite(request, response, site));
     servers.push(server);
-    await listen(server, port);
-  }
-  const storefrontServer = createServer((request, response) => void serve(request, response, storefrontDirectory));
-  servers.push(storefrontServer);
-  await listen(storefrontServer, ports.storefront);
-  const sameOriginServer = createServer((request, response) => void serveSameOrigin(request, response));
-  servers.push(sameOriginServer);
-  await listen(sameOriginServer, ports.sameOrigin);
-  if (validation) {
-    const directory = path.join(root, 'packages/rx-collaboration/dist/validation-page');
-    const server = createServer((request, response) => void serve(request, response, directory));
-    servers.push(server);
-    await listen(server, ports.validation);
+    await listen(server, portBase + site.port);
   }
   console.info(`Collaboration browser fixtures ready (commands: ${mode} at ${commandBase})`);
 } catch (error) {
@@ -373,28 +312,27 @@ function listen(server, port) {
   return new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
 }
 /**
- * 同源部署的端口：`/shop` 跳到 `/shop/`（用户端外壳的 scope 以 `/` 结尾），`/shop/…` 去掉前缀之后按用户端产物的根解析（只有静态文件，
- * 用户端读公开配置用的是站点根的 `/collaboration-api`），其余地址（含 `/collaboration-api`）交给管理端。
+ * 一个端口的产物。登记了子路径（`mount`）时两份产物共用一个源：`/shop` 跳到 `/shop/`（外壳的 scope 以 `/` 结尾），`/shop/…` 去掉前缀之后按
+ * 子路径那份产物的根解析（只有静态文件，它读公开配置用的是站点根的 `/collaboration-api`），其余地址（含 `/collaboration-api`）交给站点根的产物。
  * @param {import('node:http').IncomingMessage} request
  * @param {import('node:http').ServerResponse} response
+ * @param {import('./e2e-app.mjs').E2eSite} site
  */
-async function serveSameOrigin(request, response) {
+async function serveSite(request, response, { directory, mount }) {
+  if (!mount) return serve(request, response, directory);
   const { pathname } = new URL(request.url, 'http://localhost');
-  if (pathname === sameOrigin.prefix) {
-    response.writeHead(308, { location: `${sameOrigin.prefix}/` }).end();
+  if (pathname === mount.prefix) {
+    response.writeHead(308, { location: `${mount.prefix}/` }).end();
     return;
   }
-  if (!pathname.startsWith(`${sameOrigin.prefix}/`)) {
-    await serve(request, response, sameOrigin.admin);
-    return;
-  }
-  const rest = request.url.slice(sameOrigin.prefix.length);
+  if (!pathname.startsWith(`${mount.prefix}/`)) return serve(request, response, directory);
+  const rest = request.url.slice(mount.prefix.length);
   if (rest.startsWith('/collaboration-api')) {
     response.writeHead(404).end();
     return;
   }
   // 子路径下不转发：serve() 只读到地址（静态文件那一支）
-  await serve({ url: rest }, response, sameOrigin.shop);
+  await serve({ url: rest }, response, mount.directory);
 }
 async function serve(request, response, directory) {
   try {

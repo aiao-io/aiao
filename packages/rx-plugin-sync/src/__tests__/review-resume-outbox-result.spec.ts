@@ -14,6 +14,7 @@ import {
   SyncType,
   WorktreeTableSet
 } from '@aiao/rx';
+import { PushInFlightRegistry } from '@aiao/rx-plugin-history';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { flushQueryCacheOutbox } from '../query-cache-outbox.js';
@@ -75,7 +76,10 @@ const createHarness = (failure?: Error) => {
       throw new Error('未授权的测试仓储');
     },
     upsertMany: vi.fn(() => of(undefined)),
-    deleteByIds: vi.fn(() => of(undefined))
+    deleteByIds: vi.fn(() => of(undefined)),
+    // 推进水位线在事务里先复查队列
+    transaction: (run: (executor: unknown) => Promise<unknown>) =>
+      run({ getRepository: (type: unknown) => local.getRepository(type) })
   };
   const remote = {
     fetchMetadata: vi.fn(() => of<{ id: string; updatedAt: string }[]>([])),
@@ -105,6 +109,9 @@ const createHarness = (failure?: Error) => {
     entityManager: { getRepository: () => ({ count: () => of(pending().length) }) },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
+    versionManager: {
+      syncBridge: { pushInFlight: new PushInFlightRegistry(), refreshPushProgress: () => undefined }
+    },
     ...noIdentityDeclared
   } as unknown as AiaoRx;
   const manager = { rx } as SyncManager;

@@ -946,10 +946,10 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # test-integration：要 Docker 的集成用例。目前只有 rx-collaboration 有这个 target：每个 *.integration.spec.ts
+  # test-integration：要 Docker 的集成用例。rx-collaboration 与模板的订单包有这个 target：每个 *.integration.spec.ts
   # 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与产品迁移；命令契约用例另起 PgBouncer 与加载
   # Edge Function 产物的 supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
-  # 协作包的 vitest.config 把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
+  # 两个包的 vitest.config 都把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
   #
   # 单开 job 而不是并进 test lane：ubuntu-latest 自带 Docker，但镜像要先拉（supabase/postgres 一份就近 1 GB），
   # 用例按文件串行（vitest.integration.config.mts 的 fileParallelism: false），装进 LPT 装箱只会拖长某条 lane。
@@ -1194,8 +1194,24 @@ jobs:
           if [ -n "$EXCLUDE_DEPS" ]; then
             args+=("$EXCLUDE_DEPS")
           fi
+          # 演示应用的端口写死（Angular 按 8200 切换数据库，不能换），一台 Mac 上装了几个 runner 时，
+          # 同一个应用要等另一个 runner 跑完。锁随进程结束自动放开，被取消的 job 不会留下死锁。
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            exec 9> "/tmp/aiao-e2e-$PROJECTS.lock"
+            lockf -t 3600 9
+          fi
           mkdir -p "$E2E_REPORT_DIR"
           pnpm "${args[@]}"
+
+      # 一台 Mac 上可以装几个 runner，同时各跑一片。用例默认占用 8306～8313，两片撞上会报
+      # `8306 is already used`（run 51961797819），所以按 runner 名字末尾的编号各用一组；没有编号的用默认那组。
+      - name: Give this runner its own admin E2E ports (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && matrix.playwrightProject != '' }}
+        run: |
+          number="${RUNNER_NAME##*-}"
+          if [[ "$number" =~ ^[1-9][0-9]?$ ]]; then
+            echo "ADMIN_E2E_PORT_BASE=$((8306 + number * 20))" >> "$GITHUB_ENV"
+          fi
 
       - name: Run admin fullstack E2E shard
         if: matrix.playwrightProject != ''
@@ -1710,8 +1726,9 @@ jobs:
       # 下列 Codecov 步骤是全仓唯一同时拿到 CODECOV_TOKEN 和 id-token 的地方，
       # 所以更要遵守文件头那条「第三方 action 一律钉 commit SHA」——
       # 之前挂在可变 tag `v7` 上，上游 tag 被强推就等于把 secret 和 OIDC 一起交出去。
+      # 只在本仓库发：fork 没在 Codecov 登记，发通知那一步必红。覆盖率门禁在上一步，fork 里照样拦。
       - name: Upload coverage to Codecov
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1720,7 +1737,7 @@ jobs:
           codecov_yml_path: .github/codecov.yml
 
       - name: Upload test results to Codecov
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1730,7 +1747,7 @@ jobs:
           report_type: test_results
 
       - name: Send Codecov notifications after all uploads
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1860,7 +1877,7 @@ jobs:
           for key in $keys; do
             reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
           done
-          node packages/rx-collaboration/scripts/framework-parity.mjs "${reports[@]}"
+          node rx-admin-template/scripts/framework-parity.mjs "${reports[@]}"
 
       # 前面的断言与三端比对都通过才留。内容与基线写在名字里，main 按名字查（scripts/ci/verified-e2e.mjs），文件本身不读。
       - name: Record the verified content

@@ -32,18 +32,36 @@ const violatedUniqueTarget = (message: string): string | undefined => {
 };
 
 /**
- * 唯一约束的索引在给定表集里的物理名；四种声明方式各有拼法，与建表用的是同一组函数。
+ * 一条高级索引在给定表集里的物理名与列。
+ *
+ * @param metadata - 实体元数据
+ * @param name - 声明时的索引名
+ * @param tableSet - 表集
+ * @returns 物理名与列，表达式索引没有列；`dialects` 不含 SQLite 时库里没有这条索引，为 `undefined`
+ */
+export const advancedIndexOf = (
+  metadata: EntityMetadata,
+  name: string,
+  tableSet: WorktreeTableSet
+): { readonly name: string; readonly columns: readonly string[] } | undefined => {
+  const compiled = compileAdvancedIndex(metadata, metadata.indexMap.get(name)!, 'sqlite');
+  if (!compiled) return undefined;
+  return { name: get_storage_object_name(compiled.name, metadata, tableSet), columns: compiled.columns };
+};
+
+/**
+ * 唯一约束的索引在给定表集里的物理名；几种声明方式各有拼法，与建表用的是同一组函数。
  *
  * @param metadata - 实体元数据
  * @param constraint - 实体的一条唯一约束
  * @param tableSet - 表集
- * @returns 索引名
+ * @returns 索引名；`advanced` 的 `dialects` 不含 SQLite 时库里没有这条索引，为 `undefined`
  */
 export const uniqueIndexNameOf = (
   metadata: EntityMetadata,
   { kind, name }: EntityUniqueConstraint,
   tableSet: WorktreeTableSet
-): string => {
+): string | undefined => {
   switch (kind) {
     case 'property':
       return getTableColumnIndexName(metadata, metadata.propertyMap.get(name)!, tableSet);
@@ -55,6 +73,8 @@ export const uniqueIndexNameOf = (
       const compiled = compileConditionalUniqueIndex(metadata, metadata.indexMap.get(name)!);
       return get_storage_object_name(compiled.name, metadata, tableSet);
     }
+    case 'advanced':
+      return advancedIndexOf(metadata, name, tableSet)?.name;
   }
 };
 
@@ -83,9 +103,10 @@ export const toUniqueViolationError = (
   const target = violatedUniqueTarget(cause.message);
   if (target === undefined) return cause;
   const tableName = get_table_name_by_metadata(metadata, tableSet);
-  return toEntityUniqueViolationError(cause, metadata, constraint =>
-    isTarget(target, tableName, constraint.columns, uniqueIndexNameOf(metadata, constraint, tableSet))
-  );
+  return toEntityUniqueViolationError(cause, metadata, constraint => {
+    const indexName = uniqueIndexNameOf(metadata, constraint, tableSet);
+    return indexName !== undefined && isTarget(target, tableName, constraint.columns, indexName);
+  });
 };
 
 /**
@@ -111,7 +132,7 @@ export const toWriteViolationError = (
   return toStorageConstraintViolationError(cause, metadata, rows as ReadonlyArray<Readonly<Record<string, unknown>>>);
 };
 
-/** 冲突的是不是这条高级唯一索引（表达式、生成列、`method`、`dialects`）：它们不在唯一约束清单里，不按它排次序 */
+/** 冲突的是不是这条高级唯一索引（表达式、生成列、`method`、`dialects`）：它们不在唯一约束清单里 */
 const violatesAdvancedIndex = (
   target: string,
   metadata: EntityMetadata,
@@ -120,10 +141,8 @@ const violatesAdvancedIndex = (
 ): boolean => {
   const index = metadata.indexMap.get(name)!;
   if (index.unique !== true || !isAdvancedIndex(metadata, index)) return false;
-  const compiled = compileAdvancedIndex(metadata, index, 'sqlite');
-  if (!compiled) return false;
-  const indexName = get_storage_object_name(compiled.name, metadata, tableSet);
-  return isTarget(target, get_table_name_by_metadata(metadata, tableSet), compiled.columns, indexName);
+  const stored = advancedIndexOf(metadata, name, tableSet);
+  return !!stored && isTarget(target, get_table_name_by_metadata(metadata, tableSet), stored.columns, stored.name);
 };
 
 /**
@@ -137,8 +156,8 @@ const violatesAdvancedIndex = (
  * @returns 归一后的错误，或原错误
  *
  * @remarks
- * 重放的是已经发生过的改动，在高级索引上撞了多半是换手，平台却判不出来，所以报错说清是哪条索引、怎么绕开。
- * 单条与批量保存撞上高级索引，仍是原始错误。
+ * 占着什么值算不出来的索引撞上时，还可能是换手：调用方据错误里的 `index` 拆掉它再写一遍（见 `switch-writes.ts`）。
+ * 拆过、写完重建仍撞上的，才是真的重复。单条与批量保存撞上高级索引，仍是原始错误。
  */
 export const toReplayWriteError = (
   cause: unknown,
@@ -153,6 +172,6 @@ export const toReplayWriteError = (
   if (target === undefined) return cause;
   const index = [...metadata.indexMap.keys()].find(name => violatesAdvancedIndex(target, metadata, name, tableSet));
   if (!index) return cause;
-  const reason = '它用表达式、生成列、method 或 dialects 声明，平台不按它排写入次序，分不清是换手还是真的重复';
+  const reason = '这一批全部写完之后，仍有另一条记录占着同一个值';
   return new AiaoRxUniqueHandoverError(metadata.namespace, metadata.name, index, ids, reason, { cause });
 };

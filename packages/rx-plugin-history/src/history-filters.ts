@@ -132,8 +132,11 @@ export interface ChildFork {
   readonly fromChangeId: number;
 }
 
-/** 撤销 / 重做栈停下的原因，即 `HistoryScopeAPI.undoBarrier$` 发出的非空值 */
+/** 撤销栈停下的原因，即 `HistoryScopeAPI.undoBarrier$` 发出的非空值；重做栈也会因此停下 */
 export type HistoryBarrier = NonNullable<ObservedValueOf<HistoryScopeAPI['undoBarrier$']>>;
+
+/** 重做栈停下的原因，即 `HistoryScopeAPI.redoBarrier$` 发出的非空值 */
+export type RedoBarrier = NonNullable<ObservedValueOf<HistoryScopeAPI['redoBarrier$']>>;
 
 /**
  * 子分支行转成分叉点。
@@ -310,24 +313,42 @@ export function filterUndoableHistories(
 export const isHistoryShownInScope = (history: HistoryItem, scope: HistoryScope): boolean =>
   scope.type === 'database' || historyTouchesScope(history, scope);
 
+/** 重做栈要停在哪儿，由这两样决定 */
+export interface RedoLimits {
+  /** 当前分支的子分支分叉点 */
+  readonly forks: ChildFork[];
+  /** 重做栈里已被推送越过的变更 id，见 `undo-redo-apply.ts` 的 `fetchPassedByPush` */
+  readonly passedByPush: ReadonlySet<number>;
+}
+
 /** {@link splitRedoableHistories} 的结果 */
 export interface RedoableSplit {
   /** 作用域里能依次重做的历史项（未裁剪，栈顶在前） */
   readonly redoable: HistoryItem[];
-  /** 拦住重做的那一项：作用域里第一项已被子分支继承的；没有则 `null` */
-  readonly blockedBy: HistoryItem | null;
+  /** 停在这里的原因；没有被拦住则 `null` */
+  readonly barrier: RedoBarrier | null;
 }
+
+/**
+ * 这一项重做不了的原因；重做得了为 `null`。事务不拆开看，有一条变更过不去就算。
+ *
+ * 两种都占时先说推送：删掉子分支解除不了它。
+ */
+const redoBarrierOf = (history: HistoryItem, { forks, passedByPush }: RedoLimits): RedoBarrier | null => {
+  if (history.changes.some(({ id }) => passedByPush.has(id))) return { reason: 'passed_by_push' };
+  return isInheritedHistory(history, inheritedFloorOf(forks)) ? historyBarrierOf(history, forks) : null;
+};
 
 /**
  * 重做栈在作用域里能重做到哪（纯函数）
  *
  * @param histories - 重做栈（栈顶在前）
  * @param scope - 作用域
- * @param inheritedFloor - 已被子分支继承的最晚一条变更 id，见 {@link inheritedFloorOf}
+ * @param limits - 子分支分叉点与已被推送越过的变更
  * @returns 见 {@link RedoableSplit}
  *
  * @remarks
- * 截在第一项被继承的之前，不跳过它去重做后面的：重做必须按撤销的逆序来，后面那项的补丁
+ * 截在第一项重做不了的之前，不跳过它去重做后面的：重做必须按撤销的逆序来，后面那项的补丁
  * 建在被拦住那项之上。作用域外的项不拦作用域内的重做，与作用域重做本来的口径一致。
  *
  * @internal 供 HistoryManager 和单元测试使用
@@ -335,13 +356,14 @@ export interface RedoableSplit {
 export function splitRedoableHistories(
   histories: HistoryItem[],
   scope: HistoryScope,
-  inheritedFloor: number
+  limits: RedoLimits
 ): RedoableSplit {
   const touching = histories.filter(history => isHistoryShownInScope(history, scope));
-  const blocked = touching.findIndex(history => isInheritedHistory(history, inheritedFloor));
-  return blocked < 0 ?
-      { redoable: touching, blockedBy: null }
-    : { redoable: touching.slice(0, blocked), blockedBy: touching[blocked] };
+  for (const [index, history] of touching.entries()) {
+    const barrier = redoBarrierOf(history, limits);
+    if (barrier !== null) return { redoable: touching.slice(0, index), barrier };
+  }
+  return { redoable: touching, barrier: null };
 }
 
 /**

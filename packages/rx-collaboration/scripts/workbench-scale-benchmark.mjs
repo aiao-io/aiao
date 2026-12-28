@@ -25,7 +25,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
-import { sqlTeamMembers } from '../../../rx-admin-template/scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
@@ -43,6 +42,7 @@ import {
   startDatabase,
   taskCommit
 } from './edge-resource-benchmark.mjs';
+import { sqlTeamMembers } from './sql-team-members.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
 const run = promisify(execFile);

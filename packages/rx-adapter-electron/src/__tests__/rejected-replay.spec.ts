@@ -434,6 +434,106 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         ]);
       });
 
+      /**
+       * 0.0.32 留下的库：`main` 上的删除被拒，行退了回来、日志里没有那一步。
+       * `none` 分在新建它之前，`before` 分在改它之前；三处的样子各不一样。
+       */
+      const refusedRemoval = async (): Promise<{ home: string; file: string }> => {
+        const { versionManager } = mine.rx;
+        const home = await mine.create('ReplayFolder', { title: 'K' });
+        await versionManager.createBranch('none');
+        const file = await mine.create('ReplayFile', { title: 'A', folderId: home });
+        await mine.push();
+        await versionManager.createBranch('before');
+        await mine.update('ReplayFile', file, { title: 'B', note: 'n' });
+        expect(await mine.push()).toEqual([]);
+        await server.lock(file);
+        await mine.remove('ReplayFile', file);
+        await mine.withoutPutBackLog(async () => expect(await mine.push()).toHaveLength(1));
+        expect(await mine.rows()).toContain(`${file} B n ${home}`);
+        return { home, file };
+      };
+
+      it('0.0.32 留下的库：被拒的删除再改一次、推送成功，各分支来回切都是各自的样子', async () => {
+        const { home, file } = await refusedRemoval();
+        const folder = `${home} K - -`;
+        await server.unlock(file);
+        await mine.update('ReplayFile', file, { title: 'C' });
+        expect(await mine.push()).toEqual([]);
+        await expectTour([
+          ['before', [folder, `${file} A - ${home}`]],
+          ['main', [folder, `${file} C n ${home}`]],
+          ['none', [folder]],
+          ['main', [folder, `${file} C n ${home}`]]
+        ]);
+        expect(await mine.rows()).toEqual(await serverRows(server));
+      });
+
+      it('0.0.32 留下的库：被拒的删除再改一次、又被拒，各分支来回切都是各自的样子', async () => {
+        const { home, file } = await refusedRemoval();
+        const folder = `${home} K - -`;
+        await mine.update('ReplayFile', file, { title: 'C' });
+        expect(await mine.push()).toEqual([`${file} denied`]);
+        await expectTour([
+          ['before', [folder, `${file} A - ${home}`]],
+          ['main', [folder, `${file} B n ${home}`]],
+          ['none', [folder]],
+          ['main', [folder, `${file} B n ${home}`]]
+        ]);
+        expect(await mine.rows()).toEqual(await serverRows(server));
+      });
+
+      it('0.0.32 留下的库：被拒的删除再改一次、合进别的分支，那边的不删，只搬改过的', async () => {
+        const { home, file } = await refusedRemoval();
+        await server.unlock(file);
+        await mine.update('ReplayFile', file, { title: 'C' });
+        expect(await mine.push()).toEqual([]);
+        await mine.switchTo('before');
+        await mine.rx.versionManager.mergeBranch('main');
+        expect(await mine.rows()).toContain(`${file} C n ${home}`);
+      });
+
+      it('0.0.32 留下的库：没推的改名和删除一起被拒，再改别的字段，被拒的名字不回来', async () => {
+        const { versionManager } = mine.rx;
+        await versionManager.createBranch('none');
+        const folder = await mine.create('ReplayFolder', { title: 'A' });
+        await mine.push();
+        await versionManager.createBranch('before');
+        await server.lock(folder);
+        await mine.update('ReplayFolder', folder, { title: 'B' });
+        await mine.remove('ReplayFolder', folder);
+        await mine.withoutPutBackLog(async () => expect(await mine.push()).toHaveLength(1));
+        await server.unlock(folder);
+        await mine.update('ReplayFolder', folder, { note: 'n' });
+        expect(await mine.push()).toEqual([]);
+        await expectTour([
+          ['before', [`${folder} A - -`]],
+          ['main', [`${folder} A n -`]],
+          ['none', []],
+          ['main', [`${folder} A n -`]]
+        ]);
+        expect(await mine.rows()).toEqual(await serverRows(server));
+      });
+
+      it('0.0.32 留下的库：被拒过删除的文件后来被别人连同文件夹删掉，来回切不卡住', async () => {
+        const { file, home } = await refusedRemoval();
+        await server.unlock(file);
+        await mine.update('ReplayFile', file, { title: 'C' });
+        expect(await mine.push()).toEqual([]);
+        await other.pull();
+        await other.remove('ReplayFile', file);
+        await other.push();
+        await mine.pull();
+        await other.remove('ReplayFolder', home);
+        await other.push();
+        await mine.update('ReplayFolder', home, { note: 'n' });
+        expect(await mine.push()).toHaveLength(1);
+        await expectTour([
+          ['none', []],
+          ['main', []]
+        ]);
+      });
+
       it('0.0.31 留下的库：`main` 上被拒的值与子分支上收下的一样，切过去仍是子分支的', async () => {
         const folder = await mine.create('ReplayFolder', { title: 'A', note: 'todo' });
         await mine.push();

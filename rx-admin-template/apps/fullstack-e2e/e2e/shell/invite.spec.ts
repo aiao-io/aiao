@@ -1,14 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
-import { workbenchHome } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
 import {
   roleDescription,
+  roleFixture,
   roleIds,
   roleLabel,
   rolePresets,
+  workbenchHome,
   type RoleId
-} from '../../../../../packages/rx-collaboration/src/roles.js';
-import { roleFixture } from '../fixtures.js';
+} from '@aiao/rx-collaboration/testing/e2e';
+import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import {
   accountContext,
   accountMenu,

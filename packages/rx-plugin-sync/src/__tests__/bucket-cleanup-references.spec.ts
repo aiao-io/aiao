@@ -148,7 +148,8 @@ describe('findBlockingReferences', () => {
         repository: PARENT,
         properties: ['id'],
         mappedProperties: ['id'],
-        onDelete: OnDeleteAction.RESTRICT
+        onDelete: OnDeleteAction.RESTRICT,
+        onUpdate: undefined
       }
     ];
     const executor = executorWith(new Map([[RefParent, [{ id: 'p1' }]]]));

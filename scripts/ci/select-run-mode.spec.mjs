@@ -95,6 +95,8 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
   assert.equal(admin('rx-admin-template/requirements/roadmap.md'), 'no-en');
   assert.equal(admin('rx-admin-template/apps/react/src/app/app.tsx'), 'all');
   assert.equal(admin('packages/rx-collaboration/src/client/branch-chip.ts'), 'all');
+  assert.equal(admin('packages/rx-collaboration/src/e2e/members.testing.ts'), 'all');
+  assert.equal(admin('rx-admin-template/packages/orders/src/order-list.ts'), 'all');
   assert.equal(admin('packages/rx-collaboration/src/server/engine.ts'), 'no-en');
   assert.equal(admin('rx-admin-template/apps/fullstack-e2e/e2e/shell/plain.spec.ts'), 'no-en');
   assert.equal(admin('rx-admin-template/apps/fullstack-e2e/e2e/fullflow/support.ts'), 'no-en');

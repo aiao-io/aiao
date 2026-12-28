@@ -12,7 +12,7 @@ import {
 } from './manual-order-list.js';
 import type { EntityInstance } from './types.js';
 
-/** 撤销 / 重做栈停下的原因，即 `HistoryScopeAPI.undoBarrier$` 的值；可交给 `describeHistoryBarrier` 生成说明。 */
+/** 撤销栈停下的原因，即 `HistoryScopeAPI.undoBarrier$` 的值；可交给 `describeHistoryBarrier` 生成说明。 */
 export type EntityListHistoryBarrier = ObservedValueOf<HistoryScopeAPI['undoBarrier$']>;
 
 /**
@@ -34,8 +34,8 @@ export interface EntityListHistoryState {
   readonly canRedo: boolean;
   /** 撤销栈停在子分支分叉点时的原因；没有拦着时为 `null` */
   readonly undoBarrier: EntityListHistoryBarrier;
-  /** 重做栈停下的原因，口径同 `undoBarrier` */
-  readonly redoBarrier: EntityListHistoryBarrier;
+  /** 重做栈停下的原因，即 `HistoryScopeAPI.redoBarrier$` 的值：除了子分支分叉点，还可能是推送已经越过下一步 */
+  readonly redoBarrier: ObservedValueOf<HistoryScopeAPI['redoBarrier$']>;
 }
 
 /** 手动排序实体的重排配置。 */
@@ -230,12 +230,7 @@ const moveRecord = <T extends EntityInstance>(records: readonly T[], move: RowMo
   return rest;
 };
 
-interface HistoryValues {
-  readonly undoCount: number;
-  readonly redoCount: number;
-  readonly undoBarrier: EntityListHistoryBarrier;
-  readonly redoBarrier: EntityListHistoryBarrier;
-}
+type HistoryValues = Omit<EntityListHistoryState, 'canUndo' | 'canRedo'>;
 
 /** 一批合并写入：按行合并的改动，与这一批落定的 Promise。 */
 interface UpdateBatch<T extends EntityInstance> {
