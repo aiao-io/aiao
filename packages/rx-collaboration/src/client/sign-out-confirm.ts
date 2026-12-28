@@ -7,6 +7,7 @@
  * 同步可读），每条分支的未推送记录数由同步工作台内核在每次重算 ↑N 时写进它（口径同 ADMIN-US-229 的 ↑N）。「先去推送」把要切到的
  * 分支记进会话存储，再导航到「我的修改」页；内核进入工作台之后读一次即清，切到那条分支（{@link takeGotoPush}）。
  */
+import { type UnpushedAppData } from './app-local-data.js';
 import { alert, button, element, modal, modalActions, toned } from './elements.js';
 import { TaskLedger, type LedgerStorage } from './task-ledger.js';
 import { tx } from './translate.js';
@@ -70,19 +71,19 @@ export type SignOutChoice = 'cancel' | 'push' | 'anyway' | 'device-data';
  * 弹出退出确认：逐行列出有未推送修改的分支与项数；离线时写明不能推送、未推送修改会随退出清除，「先去推送」停用并读出
  * 原因。按 Esc、点标题栏的「关闭」与「取消」一样，会话与数据不变。
  *
- * 订单库里未推送的订单操作另起一行写明条数（ADMIN-US-284 AC#12）：它们不属于任何分支，同样只保存在此设备。
+ * 应用自己的本机数据里未推送的操作另起一行写明条数（ADMIN-US-284 AC#12）：它们不属于任何分支，同样只保存在此设备。
  *
- * @param branches - 有未推送修改的分支；没有时 `orders` 至少为 1
+ * @param branches - 有未推送修改的分支；没有时 `appData` 至少有一份
  * @param online - 是否在线
  * @param deviceData - 给出前往「此设备上的数据」的入口（共用电脑上从那里移除后退出，AC#1）
- * @param orders - 未推送（含结果待确认）的订单操作数，读订单库的本机记录（`order-copy.ts`）
+ * @param appData - 有未推送操作的应用数据，读应用登记的本机记录（`app-local-data.ts`）
  * @returns 用户的选择
  */
 export function confirmSignOut(
   branches: readonly UnpushedBranch[],
   online: boolean,
   deviceData = false,
-  orders = 0
+  appData: readonly UnpushedAppData[] = []
 ): Promise<SignOutChoice> {
   return new Promise(resolve => {
     const { dialog, box, close } = modal('退出账号', {
@@ -99,10 +100,10 @@ export function confirmSignOut(
       row.dataset['unpushed'] = String(branch.unpushed);
       list.append(row);
     }
-    if (orders) {
-      const row = element('li', tx('订单：{v0} 个未推送的订单操作', { v0: orders }), '', true);
-      row.dataset['testid'] = 'sign-out-confirm-orders';
-      row.dataset['unpushed'] = String(orders);
+    for (const { data, unpushed } of appData) {
+      const row = element('li', tx(data.texts.signOut, { v0: unpushed }), '', true);
+      row.dataset['testid'] = `sign-out-confirm-${data.key}`;
+      row.dataset['unpushed'] = String(unpushed);
       list.append(row);
     }
     box.append(list);

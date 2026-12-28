@@ -93,7 +93,7 @@ Admin [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaborati
 - **用法结论**：要让某一步之前的历史不可撤销，必须「那一步之后清，并且每次打开库之后也清一次」。只在那一步之后清，在有别的标签页开着时不够。
 - **原因（推断，读源码，与实测一致）**：`resetSessionState()` 调 [`HistoryManager.clearAllUndoHistory()`](../../../packages/rx-plugin-history/src/HistoryManager.ts)，清的是内存里的撤销会话；撤销边界取 `rx.firstConnectedAt`，[`AiaoRxTabsGateway`](../../../packages/rx/src/gateway/AiaoRxTabsGateway.ts) 经 Leader 把它告诉后开的标签页并取最早值，一直开着的标签页让刷新后的标签页拿回更早的边界。
 
-复验：`pnpm nx run rx-admin-template-fullstack-e2e:validation -- e2e/validation/v7-undo-boundary.spec.ts`（Admin 的验证项目；数据与结论见 Admin 的[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md)）。
+复验：`pnpm nx run rx-collaboration-e2e:validation -- e2e/validation/v7-undo-boundary.spec.ts`（Admin 的验证项目；数据与结论见 Admin 的[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md)）。
 
 ## 实现文件
 

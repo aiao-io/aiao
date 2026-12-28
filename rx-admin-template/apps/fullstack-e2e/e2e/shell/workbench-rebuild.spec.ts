@@ -1,8 +1,7 @@
+import { roleFixture, testPointsKey, type Protection, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { chooseLocale } from '../app/app-support.js';
-import { roleFixture, type Protection, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   accountMenu,

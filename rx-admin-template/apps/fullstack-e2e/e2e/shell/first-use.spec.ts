@@ -1,6 +1,5 @@
+import { recordListSearch, roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { recordListSearch } from '../../../../../packages/rx-collaboration/src/client/record-filter.js';
-import { roleFixture } from '../fixtures.js';
 import {
   accountContext,
   accountMenu,

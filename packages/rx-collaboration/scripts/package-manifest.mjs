@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 
 /** 仓库里的一个 package.json，路径相对仓库根。 */
 const manifestOf = file => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8'));
-/** 只给仓库内的测试用、不随包交付的入口。 */
-const internalEntries = ['./testing'];
+/** 只给仓库内的测试用、不随包交付的入口：`./testing` 与它下面的各个入口。 */
+const isInternal = entry => entry === './testing' || entry.startsWith('./testing/');
 /** 由使用方提供的依赖：各装一份会得到两套实体登记、两个会话客户端或两份 RxJS。`@aiao/*` 全部属于这一类。 */
 const hostDependencies = ['@supabase/supabase-js', 'rxjs'];
 /** 平台包 `@aiao/rx-model` 的包根要用的表格库：它在 rx-model 里是可选 peer，协作包从包根引入，所以必须有。 */
@@ -30,7 +30,7 @@ function packedEntry(target) {
 export function packedManifest(source, { version, platformVersion, unreleased }) {
   const exports = Object.fromEntries(
     Object.entries(source.exports)
-      .filter(([entry]) => !internalEntries.includes(entry))
+      .filter(([entry]) => !isInternal(entry))
       .map(([entry, target]) => [entry, packedEntry(target)])
   );
   const model = manifestOf('packages/rx-model/package.json').peerDependencies;

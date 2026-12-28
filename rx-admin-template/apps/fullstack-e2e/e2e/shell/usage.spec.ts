@@ -1,9 +1,7 @@
+import type { Records } from '@aiao/rx-collaboration/testing/e2e';
+import { diffRecords, roleFixture, rolePresets, setQuota, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
-import { rolePresets } from '../../../../../packages/rx-collaboration/src/roles.js';
-import { roleFixture, setQuota, type RoleFixture } from '../fixtures.js';
 import { restWrite } from '../support/audit.js';
 import {
   accountContext,

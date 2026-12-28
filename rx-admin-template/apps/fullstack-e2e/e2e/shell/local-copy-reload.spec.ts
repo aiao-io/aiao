@@ -1,8 +1,7 @@
+import type { Permission } from '@aiao/rx-collaboration/testing/e2e';
+import { localCopyItem, roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { localCopyItem } from '../../../../../packages/rx-collaboration/src/client/local-copy-item.js';
-import type { Permission } from '../../../../../packages/rx-collaboration/src/model.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,

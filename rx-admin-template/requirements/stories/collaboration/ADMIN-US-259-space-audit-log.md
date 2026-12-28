@@ -136,7 +136,7 @@ capabilities: []
 - **读取函数加筛选**（新迁移）。`public.admin_audit_page()` 今天的六个参数里只有变更请求与讨论两个筛选。增加动作名数组与操作者两个带缺省值的参数（缺省为空），并在任何条件下都不返回 `subscribe`、`read_notice` 两种动作（升级前写下的存量行）；投影 `public.admin_audit_events` 同样排除这两种；`CREATE OR REPLACE` 不能改参数表，迁移里先删旧签名再建新的，避免 PostgREST 在两个重载之间无法裁决。两个读取来源（`read-source.ts` 的 `supabaseReadSource()` 与 `server/pg-read.ts`）都按参数名调用，新参数有缺省值，旧前端的调用照常解析。
 - **筛选不能退化成扫全表**。现有分页靠 `(team_id, app_id, seq)` 索引逆序取上限，读的行数只与页大小有关（ADMIN-US-217 AC#6）。热表 `public.admin_audit` 与归档表 `admin_private.audit_archive` 各加三个索引：`(team_id, app_id, action, seq)` 供只按类别筛选，`(team_id, app_id, actor_id, seq)` 供只按操作者筛选，`(team_id, app_id, actor_id, action, seq)` 供两者同时筛选。按类别筛选时，函数对所选的每个动作各自带上限地逆序取、再合并取前一页，读的行数只与页大小和所选动作数有关；不能先按动作取、再在结果里筛操作者，那样读的行数随该动作的总量增长。
 - **存量的订阅与已读用排除而不是枚举**。若把其余已登记的动作逐个列给函数，前端还不认识的新动作就永远出现不了，AC#3 的原样呈现落空。所以函数固定排除这两种动作，两张表各加一个部分索引 `(team_id, app_id, seq) WHERE action NOT IN ('subscribe', 'read_notice')`，不带筛选时沿它逆序取，读的行数仍只与页大小有关，未登记的动作照样出现。选了类别时，未登记的动作不属于任何类别，不出现。
-- 在 5 万条审计的库上按不带筛选、单类别、单操作者、类别加操作者四种条件复测每页耗时，口径同 ADMIN-US-217 AC#6。迁移幂等，登记到 `rx-admin-template/deploy/migrations.json`。
+- 在 5 万条审计的库上按不带筛选、单类别、单操作者、类别加操作者四种条件复测每页耗时，口径同 ADMIN-US-217 AC#6。迁移幂等，登记到 `packages/rx-collaboration/supabase/migrations.json`。
 - **审计详情要带上渲染所需的名称**。`engine.ts` 的 `auditDetails()` 今天只有命令加结果。变更前的值不在本故事补：角色调整前的权限集合（ADMIN-US-241）、主干保护变更前的阶段配置（ADMIN-US-243）、分支改名与归档前的值（ADMIN-US-253）都由各自的命令放进结果，本故事的登记表读它们；主干保护的改前与改后档位用 ADMIN-US-243 的 `protectionOf()` 从新旧两份阶段配置推导，角色名用 ADMIN-US-241 的角色常量由权限集合反查，不等于任何预设时写「自定义」。本故事补的是对象当时的名称：`auditDetails()` 收录各命令附带的一段对象快照（分支名、变更请求标题），只对新写入的事件生效。存量事件没有这些字段时，对象名称取当前已加载的元数据里的名称，取不到就显示短标识；改前值不显示。审计对全体有查看权的成员可读，快照里只放这些成员本来就读得到的内容。
 - **审计只记有追责价值的内容**。今天每条改变状态的命令都追加一条审计，详情是整条命令加结果，`auditExcluded` 只对顶层的四个键（令牌摘要、邮箱、版本内容、数据模式清单）做浅层删除，嵌套的字段与评论正文都会进审计。本故事改三处：
   1. `subscribe` 与 `read_notice` 不再写审计：它们是个人行为，没有追责价值（`server/engine.ts` 的 `execute()` 按服务端导出的「不写审计的命令」清单跳过；回执照常写，幂等不受影响）。
@@ -168,7 +168,7 @@ capabilities: []
 - **默认做法（待产品确认）：筛选下拉有焦点时照常重绘，重绘后焦点接回同一个下拉**（`data-route-control`，挂载方接回），不像输入框那样推迟到失焦。理由：换了条件之后焦点不能掉到页面开头（AC#10 只用键盘），推迟又会让新条件的结果停在占位上；代价是展开着的原生下拉碰上实时重绘会收起，取值不丢。
 - **默认做法（待产品确认）：游标仍按投影 `admin_audit_events` 把事件标识换成写入顺序**，读取函数不另收事件标识。代价：这一步的查询计划依赖统计信息（集成测试在量行数前先 `ANALYZE`）；若线上发现游标查询走错索引，可改为由读取函数自己解析游标。
 - **步骤三的实现取舍**。白名单与快照在新增的 `server/audit-details.ts`：`auditFields` 的键类型是「写审计的命令」（命令类型减 `subscribe`、`read_notice`），新增一种写审计的命令而不写白名单 tsc 不过；字段类型排除七个永不收录的键（`body`、`description`、`tokenHash`、`email`、`commits`、`schema`、`resolutions`）。详情的形状是 `type`、`operationId`、白名单里的命令字段、由命令算出的条数（推送与另存的 `commitCount`、合并预览的 `resolutionCount`）、`result`（白名单里的结果字段）与 `snapshot`（`actor`，按命令另有 `branch`、`request`、`invitee`、`role`、`member`、`reviewer`）。快照在 `engine.ts` 的 `execute()` 里由命令执行之后的局部状态算出，只读这条命令本来就加载的行，不另读库；操作者的称呼取成员行里存下的邮箱（拒绝邀请的人取存下的邀请），不取会话令牌里的邮箱声明。合并另记 `approvedBy`（计入的批准人，与合并条件同一份 `stageAssignment()` 归入，在执行之后的状态上算）与快照的 `people`（批准人、撤销阻塞意见的人与被撤销的审核者、合并预览生成者的脱敏邮箱）。已有用例与页面读到的字段都留着（期望版本、合并的 `expectedSource`、主干保护的改前阶段、接替的新旧起点、合并时的策略与审核记录等）。初始化的详情是初始管理员、主干保护档与操作者快照。合并追溯在 `client/audit-view.ts`：主干版本直接取合并结果里的 `head`，不再经 `admin_commits.candidate_id` 反查；变更请求不在已读到的团队页里时经 `loadPr()` 读一次；记录显示名取自合并预览的结果，字段标签取自数据模式。
-- **默认做法（待产品确认）：存量评论正文由迁移清除**（`202612060259_audit_log.sql` 第 4 步，热表与归档表里 `thread`、`reply`、`edit_comment` 三种动作的详情删去 `body` 一个键）。不可逆：回滚这条迁移不会把正文放回去，只能从备份恢复；`deploy/migrations.json` 里登记为不可回滚。存量的变更请求说明（`pr`、`submit`、`merge_branch` 的 `description`）不在这一步清除，故事只要求正文。
+- **默认做法（待产品确认）：存量评论正文由迁移清除**（`202612060259_audit_log.sql` 第 4 步，热表与归档表里 `thread`、`reply`、`edit_comment` 三种动作的详情删去 `body` 一个键）。不可逆：回滚这条迁移不会把正文放回去，只能从备份恢复；`supabase/migrations.json` 里登记为不可回滚。存量的变更请求说明（`pr`、`submit`、`merge_branch` 的 `description`）不在这一步清除，故事只要求正文。
 - **默认做法（待产品确认）：详情里保留幂等键与期望版本**（`operationId`、`expectedHead`、`expectedRevision` 等）。理由：它们不是个人数据，追查并发冲突要用，已有用例也读它们。
 - **默认做法（待产品确认）：脱敏形式一律小写**，按最后一个 `@` 切分，首字符按码点保留（多字节字符整字保留）；不是邮箱时按内部错误抛出（调用方只传校验过的邮箱）。
 - **默认做法（待产品确认）：角色调整也记被调整成员的脱敏邮箱**（故事只要求移出），撤销阻塞意见记被撤销的审核者。理由：被调整的人之后离开时，角色调整的句子仍认得出是谁。
@@ -189,7 +189,7 @@ capabilities: []
 - `packages/rx-collaboration/supabase/migrations/202612100259_audit_hot_read_policy.sql`（新增）—— 热表 `admin_audit` 的行级策略 `admin_audit_read` 在成员资格之外排除订阅与标记通知已读，与投影、读取函数同口径
 - `packages/rx-collaboration/supabase/migrations/202611160001_collaboration.sql` —— 策略的创建语句移到上面的迁移，整套重跑不再建回只判成员资格的旧写法
 - `rx-admin-template/deploy/README.md` —— 迁移清单与回滚说明加上新迁移
-- `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
+- `packages/rx-collaboration/supabase/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/client/audit-text.ts`（新增）—— 事件文案登记表、类别与未登记事件的原样呈现
 - `packages/rx-collaboration/src/client/audit-view.ts`（新增）—— 审计页：条目、技术详情、筛选条、合并追溯的展开区、离线与空态
 - `packages/rx-collaboration/src/client/history-view.ts` —— 移除 `auditTimeline()` 与 `auditSummary()`

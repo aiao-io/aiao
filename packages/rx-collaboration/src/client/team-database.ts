@@ -242,7 +242,7 @@ const utf8 = new TextEncoder();
 /**
  * 工作台副本的存储代次：服务端的版本历史换了一套、本机副本与云端不再相通时加一。代次参与库名的散列（{@link teamDatabaseName}），
  * 换代之后同一作用域得到新库名；旧库不打开、不迁移、不删除（Admin D-11 第 4 条的做法）。第 2 代是 ADMIN-US-290 阶段 C：存储切到平台的
- * `rx_team`、预演栈从零重建（D-42 第 4 项）。订单库（服务端优先，D-37）不随它换代。
+ * `rx_team`、预演栈从零重建（D-42 第 4 项）。应用另开的本机库（例如服务端优先的业务库，D-37）不随它换代。
  */
 export const teamStorageGeneration = 2;
 
@@ -257,10 +257,10 @@ export const teamStorageGeneration = 2;
  * 前缀太长、放不下散列（三端的前缀至多 20 个字节，按 UTF-8 计）或含冒号时抛出 `configuration`。
  * @param prefix 应用给出的前缀，通常是它的本机库名；不能含冒号。
  * @param scope 用户 × 团队 × 应用。
- * @param kind 同一作用域下的另一种本机库（订单库，ADMIN-US-284）：参与散列、不加长库名，前缀的上限与工作台副本相同；不给时是工作台副本
+ * @param kind 同一作用域下应用另开的本机库（例如订单库 `orders`，ADMIN-US-284）：参与散列、不加长库名，前缀的上限与工作台副本相同；不给时是工作台副本
  */
-export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: 'orders'): string {
-  // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），订单库照旧带它的种类、不换代
+export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: string): string {
+  // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），应用另开的库带它的种类、不换代
   const parts = [scope.userId, scope.teamId, scope.appId, kind ?? `generation:${teamStorageGeneration}`];
   const name = `${prefix}-${shortHash(JSON.stringify(parts))}`;
   demand(

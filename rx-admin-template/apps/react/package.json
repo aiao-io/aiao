@@ -20,6 +20,7 @@
     "@aiao/rx-react": "workspace:*",
     "@aiao/rx-test": "workspace:*",
     "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-admin-template-orders": "workspace:*",
     "lucide-react": "^1.91.0",
     "rxjs": "^7.8.2"
   },

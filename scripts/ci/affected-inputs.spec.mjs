@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
+const collaboration = 'rx-collaboration-e2e:e2e';
 const spec = 'packages/rx/src/__tests__/AiaoRx.config-freeze.spec.ts';
 const appSpec = 'rx-admin-template/apps/storefront/src/app/storefront.spec.ts';
 const roadmap = 'rx-admin-template/requirements/roadmap.md';
@@ -11,6 +12,8 @@ const runtime = [
   'packages/rx/src/index.ts',
   'rx-admin-template/apps/storefront/src/app/storefront.ts',
   'rx-admin-template/apps/fullstack-e2e/e2e/app/list-view.spec.ts',
+  'rx-admin-template/packages/orders/src/order-list.ts',
+  'packages/rx-collaboration/src/e2e/fixtures.testing.ts',
   'packages/rx-collaboration/scripts/browser-server.mjs',
   'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
   'docker/sql/02-rx-sync-functions.sql',
@@ -44,6 +47,26 @@ test('管理台全栈 E2E 覆盖上游实现、外置用例、迁移、平台 SQ
     runtime.filter(file => !inputs.includes(file)),
     []
   );
+});
+
+test('只改订单包时，读它源码的核对都跟着跑：密钥扫描、用户端标记、用例的源码核对', () => {
+  const orders = 'rx-admin-template/packages/orders/src/order-list.ts';
+  const tasks = affected([orders]);
+  for (const project of ['', '-orders', '-storefront', '-fullstack-e2e', '-react', '-angular', '-vue'])
+    assert.ok(tasks[`rx-admin-template${project}:test`], `rx-admin-template${project}:test 没有被选中`);
+});
+
+test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，不随管理台的改动跑', () => {
+  const files = [
+    ...runtime.filter(file => !file.startsWith('rx-admin-template/')),
+    'apps/rx-collaboration-e2e/page/main.ts'
+  ];
+  const inputs = affected(files)[collaboration].map(reason => reason.file);
+  assert.deepEqual(
+    files.filter(file => !inputs.includes(file)),
+    []
+  );
+  assert.equal(affected(runtime.filter(file => file.startsWith('rx-admin-template/')))[collaboration], undefined);
 });
 
 test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {

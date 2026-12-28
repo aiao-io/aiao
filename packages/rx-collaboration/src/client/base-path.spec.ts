@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
+import { linkProblems } from '../source-checks.testing.js';
 import { routerPath, setBasePath, siteHref, trimTrailingSlashes } from './base-path.js';
 
 afterEach(() => setBasePath('/'));
@@ -39,14 +40,7 @@ describe('应用所在的子路径', () => {
     ];
     const missed = readdirSync(directory)
       .filter(name => name.endsWith('.ts') && !/\.(spec|testing)\.ts$/.test(name) && name !== 'base-path.ts')
-      .flatMap(name =>
-        readFileSync(new URL(name, directory), 'utf8')
-          .split('\n')
-          .map(line => line.trim())
-          .filter(line => /\.href = |setAttribute\('href'/.test(line) || /location\.pathname/.test(line))
-          .filter(line => !/siteHref\(|routerPath\(/.test(line) && !allowed.includes(line))
-          .map(line => `${name}: ${line}`)
-      );
+      .flatMap(name => linkProblems(name, readFileSync(new URL(name, directory), 'utf8'), allowed));
     expect(missed).toEqual([]);
   });
 });

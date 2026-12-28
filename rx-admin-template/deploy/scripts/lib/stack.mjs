@@ -46,7 +46,7 @@ export async function gitState() {
 
 /**
  * 平台默认的授权函数（团队 SQL 的最后一个文件）：Admin 独占 `rx_caller_grants()`，安装清单不装它（D-42 第 3 项）。与
- * `@aiao/rx-plugin-team/server` 的 `teamDefaultGrantsFile` 相同，协作包的 `install.spec.ts` 核对 {@link teamSqlFiles} 与安装清单一致。
+ * `@aiao/rx-plugin-team/server` 的 `teamDefaultGrantsFile` 相同，`migrations.spec.mjs` 核对 {@link teamSqlFiles} 与协作包的安装清单一致。
  */
 const teamDefaultGrants = 'sql/08-default-grants.sql';
 /** 迁移清单里团队 SQL 的名称前缀：`rx-plugin-team/sql/01-teams.sql`，与产品迁移的文件名分开。 */
@@ -82,9 +82,13 @@ export async function migrationManifest() {
 
 /**
  * 当前发布执行过、而目标发布没有执行过的迁移：目标发布里没有这个文件，或者同名文件的内容不同（sha256 不一致）。
- * 它们都保留不回退，连同 `deploy/migrations.json` 里的回滚与前向修复说明一起列出；两个发布执行的迁移逐个相同时为空。
+ * 它们都保留不回退，连同协作包 `supabase/migrations.json` 里的回滚与前向修复说明一起列出；两个发布执行的迁移逐个相同时为空。
  */
-export async function migrationNotes(current, target, notesFile = path.join(productRoot, 'deploy', 'migrations.json')) {
+export async function migrationNotes(
+  current,
+  target,
+  notesFile = path.join(collaborationRoot, 'supabase', 'migrations.json')
+) {
   const notes = JSON.parse(await readFile(notesFile, 'utf8')).migrations;
   const known = new Map((target?.migrations ?? []).map(migration => [migration.name, migration.sha256]));
   return (current?.migrations ?? [])

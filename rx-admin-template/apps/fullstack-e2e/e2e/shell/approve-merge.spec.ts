@@ -1,10 +1,13 @@
+import type { Records } from '@aiao/rx-collaboration/testing/e2e';
+import {
+  conditionRefusals,
+  diffRecords,
+  roleFixture,
+  rolePresets,
+  type RoleFixture
+} from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import { conditionRefusals } from '../../../../../packages/rx-collaboration/src/merge-conditions.js';
-import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
-import { rolePresets } from '../../../../../packages/rx-collaboration/src/roles.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,

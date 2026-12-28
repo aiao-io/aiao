@@ -26,6 +26,7 @@
     "@angular/router": "22.3.3",
     "@lucide/angular": "1.91.0",
     "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-admin-template-orders": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {

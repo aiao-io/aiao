@@ -1,4 +1,4 @@
-import { ORDER_PAGE } from '@aiao/rx-collaboration/auth';
+import { ORDER_PAGE } from '@aiao/rx-admin-template-orders/entry';
 import type { WorkbenchPage } from '../app/space-pages.types';
 import { E2E_FIXTURE_MODE } from './fixture-mode';
 

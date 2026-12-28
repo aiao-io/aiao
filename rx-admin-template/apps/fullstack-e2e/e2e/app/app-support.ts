@@ -1,5 +1,5 @@
+import { roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import { enterWorkbench, freshOtp, login, preferencesKey, showPreferences } from '../support/index.js';
 import { chooseItemByName } from '../support/ui-sdk.js';
 

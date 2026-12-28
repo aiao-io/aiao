@@ -53,11 +53,7 @@ export type SpaceFeatureKey =
   | 'invitations'
   | 'protection'
   | 'leave-workbench'
-  | 'usage'
-  | 'orders-browse'
-  | 'orders-write'
-  | 'orders-customer-email'
-  | 'orders-delete-cancelled';
+  | 'usage';
 
 /**
  * 对应的服务端动作：命令入口的命令类型，或成员与邀请动作（ADMIN-US-290 阶段 M 起由浏览器直接调用平台的 `rx_team_*` RPC，规则在平台的
@@ -572,52 +568,6 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
     reads: [],
     layers: ['header'],
     entries: ['workbench-leave']
-  },
-  {
-    // 订单（ADMIN-US-284 的功能权限表第一行）：侧栏「订单」、订单页与「拉取订单」。订单是服务端优先的实体，副本按工作台分区拉取（读要 read），
-    // 不经协作命令入口，所以命令一列为空
-    key: 'orders-browse',
-    requires: [r()],
-    objects: [],
-    denied: { kind: 'workbench' },
-    commands: [],
-    reads: [],
-    layers: ['menu', 'route', 'page'],
-    entries: ['space-orders', 'orders-pull']
-  },
-  {
-    // 订单的写入口与推送（ADMIN-US-284 第二行，ADMIN-US-287 的状态动作同属这一行）：新建、修改、删除成员建的订单、确认完成取消与处理备注、
-    // 撤销重做只在有 edit 时出现，「推送订单」保留并停用。推送调用数据库里的订单命令 `admin_order_command()`（不是协作命令入口，不进命令一列），
-    // 它同样按 `rx_caller_grants()` 判 edit；绕过界面的负例在 `rx-admin-template/apps/fullstack-e2e/e2e/shell/orders.spec.ts` 与 `server/orders.integration.spec.ts`
-    key: 'orders-write',
-    requires: [r('edit')],
-    objects: [],
-    denied: { kind: 'disabled', code: 'no-edit' },
-    commands: [],
-    reads: [],
-    layers: ['page'],
-    entries: ['orders-push', 'orders-form']
-  },
-  {
-    key: 'orders-customer-email',
-    requires: [r('manage')],
-    objects: [],
-    denied: hidden,
-    commands: [],
-    reads: [],
-    layers: ['page'],
-    entries: ['orders-customer-email']
-  },
-  {
-    // 清理已取消的用户订单（ADMIN-US-287 AC#15 追加的一行）：要 edit 与 manage，没有时入口不出现；成员建的订单的删除归上一行
-    key: 'orders-delete-cancelled',
-    requires: [r('edit', 'manage')],
-    objects: [],
-    denied: hidden,
-    commands: [],
-    reads: [],
-    layers: ['page'],
-    entries: ['orders-delete']
   }
 ] satisfies SpaceFeature[]);
 
@@ -662,7 +612,20 @@ export function satisfiesSpaceRequirement(
  */
 export function spaceFeatureState(key: SpaceFeatureKey, grants: SpaceGrants): SpaceFeatureState {
   if (featureTurnedOff(key)) return { state: 'hidden', reason: 'turned-off' };
-  const feature = spaceFeature(key);
+  return appFeatureState(spaceFeature(key), grants);
+}
+
+/** 应用自己的一项功能：登记进工作台的自定义页面里的入口，不在 {@link spaceFeatures} 里，所需权限与无权时的呈现由应用给出。 */
+export type AppFeature = Pick<SpaceFeature, 'requires' | 'denied'>;
+
+/**
+ * 按同一套规则判定应用自己的一项功能（纯函数，规则见 {@link spaceFeatureState}）。界面层不是安全边界：应用的服务端入口要自己判权限。
+ *
+ * @param feature - 所需权限与无权时的呈现
+ * @param grants - 授权状态与权限集合
+ * @returns 判定
+ */
+export function appFeatureState(feature: AppFeature, grants: SpaceGrants): SpaceFeatureState {
   const { denied } = feature;
   const browse = denied.kind === 'workbench';
   if (browse && grants.status === 'unknown') return available;

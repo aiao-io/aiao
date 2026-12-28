@@ -70,7 +70,7 @@ tags: [adapter, sqlite-wasm, indexeddb, multi-tab, worktree, admin]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收入口为 `pnpm nx run rx-admin-template-fullstack-e2e:validation --args='e2e/validation/v10-worktree.spec.ts'` 与 `pnpm nx test rx-adapter-sqlite-wasm`。
+验收入口为 `pnpm nx run rx-collaboration-e2e:validation --args='e2e/validation/v10-worktree.spec.ts'` 与 `pnpm nx test rx-adapter-sqlite-wasm`。
 
 - AC#1、AC#2 覆盖两个页面分别挂主检出位与可写检出位、以及两个页面共用主检出位。两类同时写入各跑 20 轮，分支与业务行按预期保存。
 - AC#3 在一页开启写事务并写入关联数据，另一页请求在等待结束后收到 `lock_timeout`。释放后检查业务数据、工作树条目和变更日志仅包含持锁方的修改，重试能写入。
@@ -86,7 +86,7 @@ VFS 的跨连接锁现由适配器实现，协议与锁名不变；等待超时�
 
 - `packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts` — 主线程 IndexedDB 的锁等待配置和类型化错误
 - `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts` — 事务序幕重试
-- `rx-admin-template/apps/fullstack-e2e/e2e/validation/v10-worktree.spec.ts` — 两页并发与超时的浏览器验证
+- `apps/rx-collaboration-e2e/e2e/validation/v10-worktree.spec.ts` — 两页并发与超时的浏览器验证
 
 ## References
 

@@ -1,0 +1,40 @@
+{
+  "name": "@aiao/rx-admin-template-orders",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./entry": {
+      "types": "./src/entry.ts",
+      "import": "./src/entry.ts",
+      "default": "./src/entry.ts"
+    },
+    "./messages": {
+      "types": "./src/messages.ts",
+      "import": "./src/messages.ts",
+      "default": "./src/messages.ts"
+    },
+    "./package.json": "./package.json",
+    "./tailwind.css": "./tailwind.css"
+  },
+  "dependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-supabase": "workspace:*",
+    "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-model": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "@supabase/supabase-js": "^2.120.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-pglite": "workspace:*"
+  }
+}

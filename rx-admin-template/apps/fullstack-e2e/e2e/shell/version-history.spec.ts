@@ -1,9 +1,7 @@
+import type { ChangeSet, Records } from '@aiao/rx-collaboration/testing/e2e';
+import { diffRecords, roleFixture, testPointsKey, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import type { ChangeSet, Records } from '../../../../../packages/rx-collaboration/src/model.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,

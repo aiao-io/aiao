@@ -11,6 +11,8 @@ export default defineConfig(() => ({
     environment: 'node',
     include: ['tests/**/*.spec.ts'],
     testTimeout: 15_000,
+    // 协作包按源码引入，它的控件用到 ui-sdk：同协作包的 vitest.config.mts 一样内联
+    server: { deps: { inline: [/@ui-sdk/] } },
     reporters: ['default'],
     coverage: {
       reportsDirectory: '../../../coverage/rx-admin-template/apps/fullstack-e2e',

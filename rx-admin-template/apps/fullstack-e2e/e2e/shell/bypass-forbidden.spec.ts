@@ -1,7 +1,6 @@
+import { diffRecords, roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import { roleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,

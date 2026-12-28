@@ -43,6 +43,17 @@ export interface OfflineShellLocation {
  * 其余地址照常走网络。旧版注册在 `/collaboration` 范围，升级后注销。
  */
 const bundledShell: OfflineShellLocation = { script: '/collaboration-sw.js', scope: '/' };
+/**
+ * 包自带的离线外壳，另外应答应用登记进工作台的页面：离线时直接打开这些页面照样冷启动。段名带在脚本地址的参数里，换了登记的页面就换了
+ * 脚本地址，浏览器随之更新。
+ *
+ * @param pages - 登记进工作台的自定义页面（`validateWorkbenchPages()` 校验过，段名只有字母、数字与 `._-`）
+ * @returns 交给 `mountCollaboration` 的 `offlineShell`
+ */
+export function offlineShellFor(pages: readonly { readonly segment: string }[]): OfflineShellLocation {
+  if (!pages.length) return bundledShell;
+  return { ...bundledShell, script: `${bundledShell.script}?pages=${pages.map(page => page.segment).join(',')}` };
+}
 /** 旧版的注册范围。 */
 const retiredScope = '/collaboration';
 
@@ -138,7 +149,8 @@ export async function prepareOfflineShell(
   location: OfflineShellLocation = bundledShell
 ): Promise<boolean> {
   if (!navigator.onLine || !('serviceWorker' in navigator)) return false;
-  if (location === bundledShell) await unregisterRetired();
+  if (location.script.split('?')[0] === bundledShell.script && location.scope === bundledShell.scope)
+    await unregisterRetired();
   const registration = await navigator.serviceWorker.register(location.script, { scope: location.scope });
   const worker = await activeWorker(registration);
   const resources = () => new Set(performance.getEntriesByType('resource').map(entry => entry.name));

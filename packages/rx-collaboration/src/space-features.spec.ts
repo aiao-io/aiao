@@ -1,5 +1,4 @@
 import { Entity, EntityBase, PropertyType } from '@aiao/rx';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { WorkbenchEntityError } from './channel-entities.js';
@@ -7,6 +6,14 @@ import { deliveredSpaceRoutes } from './client/space-directory.js';
 import { assetEntities } from './client/team-entities.testing.js';
 import { permissions, type Permission } from './model.js';
 import { roleIds, roleOf, rolePresets } from './roles.js';
+import {
+  appRenderedEntries,
+  missingBypass,
+  missingEntries,
+  permissionScan,
+  sourcesIn,
+  type MemberListExemption
+} from './source-checks.testing.js';
 import {
   noSpaceAccess,
   requiredRoles,
@@ -168,7 +175,7 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
 
   it('五个预设与一名自定义成员（查看、评论、合并权）可用的功能逐项与表相符（AC#2）', () => {
     // 退出工作台（ADMIN-US-272）只要求是有效成员：每个角色都有
-    expect(availableFor(preset('viewer'))).toEqual(['browse', 'browse-changes', 'leave-workbench', 'orders-browse']);
+    expect(availableFor(preset('viewer'))).toEqual(['browse', 'browse-changes', 'leave-workbench']);
     expect(availableFor(preset('reviewer'))).toEqual([
       'browse',
       'browse-changes',
@@ -177,8 +184,7 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
       'mark-required',
       'resolve-thread',
       'review',
-      'leave-workbench',
-      'orders-browse'
+      'leave-workbench'
     ]);
     expect(availableFor(preset('editor'))).toEqual([
       'browse',
@@ -200,27 +206,13 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
       'restore-version',
       'comment',
       'resolve-thread',
-      'leave-workbench',
-      'orders-browse',
-      'orders-write'
+      'leave-workbench'
     ]);
     const merger = availableFor(preset('merger'));
     expect(merger).toEqual(
       spaceFeatures
         .map(f => f.key)
-        .filter(
-          key =>
-            ![
-              'dismiss-blocker',
-              'members',
-              'invite',
-              'invitations',
-              'protection',
-              'usage',
-              'orders-customer-email',
-              'orders-delete-cancelled'
-            ].includes(key)
-        )
+        .filter(key => !['dismiss-blocker', 'members', 'invite', 'invitations', 'protection', 'usage'].includes(key))
     );
     expect(availableFor(preset('admin'))).toEqual(spaceFeatures.map(feature => feature.key));
     // 自定义成员：有评论与合并到主干，没有写入口与批准（AC#2）
@@ -250,7 +242,7 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
 
   it('授权未知时写入口全部关闭、原因码 grants-unknown，浏览不受影响（AC#4）', () => {
     // 退出工作台（ADMIN-US-272）与浏览同属「有效成员即可」的行：授权未知时不关，能否退出由服务端按成员关系裁决
-    expect(availableFor(unknown)).toEqual(['browse', 'browse-changes', 'leave-workbench', 'orders-browse']);
+    expect(availableFor(unknown)).toEqual(['browse', 'browse-changes', 'leave-workbench']);
     expect(spaceFeatureState('push', unknown)).toEqual({ state: 'disabled', reason: 'grants-unknown' });
     expect(spaceFeatureState('write', unknown)).toEqual({ state: 'disabled', reason: 'grants-unknown' });
     expect(spaceFeatureState('members', unknown)).toEqual({ state: 'hidden', reason: 'grants-unknown' });
@@ -503,59 +495,17 @@ describe('工作台声明的启动期校验入口（ADMIN-US-246 AC#2：三端�
   });
 });
 
-/** 一份源码：相对路径与内容。 */
-interface Source {
-  readonly path: string;
-  readonly text: string;
-}
-
 const clientRoot = fileURLToPath(new URL('./client/', import.meta.url));
-const appsRoot = fileURLToPath(new URL('../../../rx-admin-template/apps/', import.meta.url));
 /** 平台实体列表的三端实现：只读说明（`entity-write-blocked`）由它渲染，页面只把只读与原因交给它（根 US-542） */
 const platformListRoot = fileURLToPath(new URL('../../', import.meta.url));
-const bypassSpec = fileURLToPath(
-  new URL('../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts', import.meta.url)
-);
 
-/** 一个目录下的非测试源码（`.ts`、`.tsx`、`.vue`，不含 `*.spec.*` 与 `*.testing.ts`）。 */
-function sourcesIn(root: string, prefix: string): Source[] {
-  return readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .map(path => path.replaceAll('\\', '/'))
-    .filter(path => /\.(ts|tsx|vue)$/.test(path) && !/\.spec\.|\.testing\.ts$|\.d\.ts$/.test(path))
-    .sort()
-    .map(path => ({ path: `${prefix}${path}`, text: readFileSync(`${root}${path}`, 'utf8') }));
-}
-
-/** 协作包 client/ 与三端应用 `src/app` 的非测试源码。 */
-function entrySources(): Source[] {
-  return [
-    ...sourcesIn(clientRoot, 'client/'),
-    ...(['react', 'angular', 'vue'] as const).flatMap(app => sourcesIn(`${appsRoot}${app}/src/app/`, `${app}/`))
-  ];
-}
-
-/**
- * 登记完整性（AC#7）：表里每一行登记的入口标识都在源码里（作为 testid 或菜单标识的字面量），改了入口没改表就失败。
- *
- * @returns 找不到的入口，形如「功能键: 入口标识」
- */
-function missingEntries(features: readonly SpaceFeature[], sources: readonly Source[]): string[] {
-  return features.flatMap(feature =>
-    feature.entries
-      .filter(id => !sources.some(source => source.text.includes(`'${id}'`) || source.text.includes(`"${id}"`)))
-      .map(id => `${feature.key}: ${id}`)
-  );
-}
-
-/** 读成员列表里自己那一行的权限：`members.find(m => m.id === …user….id)`（可跨行）。 */
-const memberListRead = /members\s*\.find\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\1\.id\s*===\s*[\w.?!]*user[\w.?!]*\.id\s*\)/g;
-/** 绕过功能权限表、直接按单项权限决定入口：`.can('edit')`、`permits('merge')`、`has('review')`。 */
-const directCheck = /(?:\.can|\bpermits|\bhas)\(\s*'(?:read|edit|comment|review|merge|manage)'\s*\)/g;
+/** 协作包 client/ 的非测试源码。 */
+const entrySources = () => sourcesIn(clientRoot, 'client/');
 
 /**
  * 不是入口显隐、按个数豁免的读成员列表之处，每条写明理由：个数变多（新加了一处）时扫描照样失败。
  */
-const memberListExemptions: readonly { file: string; count: number; reason: string }[] = [
+const memberListExemptions: readonly MemberListExemption[] = [
   {
     file: 'client/controller.ts',
     count: 3,
@@ -579,47 +529,16 @@ const memberListExemptions: readonly { file: string; count: number; reason: stri
   }
 ];
 
-/** 一处匹配所在的行号（从 1 起）。 */
-const lineOf = (text: string, index: number) => text.slice(0, index).split('\n').length;
-
-/**
- * 源码扫描（AC#7）：工作台内没有入口再读成员列表判定权限，也没有入口绕过功能权限表直接看单项权限。
- *
- * @returns 违规位置，形如「文件:行 说明」
- */
-function permissionScan(sources: readonly Source[], exemptions = memberListExemptions): string[] {
-  return sources.flatMap(({ path, text }) => {
-    const reads = [...text.matchAll(memberListRead)];
-    const allowed = exemptions.find(item => item.file === path)?.count ?? 0;
-    const overReads = reads.length > allowed ? reads.slice(allowed) : [];
-    return [
-      ...overReads.map(match => `${path}:${lineOf(text, match.index)} 读成员列表判定权限，改为按功能判定（feature）`),
-      ...[...text.matchAll(directCheck)].map(
-        match => `${path}:${lineOf(text, match.index)} 入口直接判定单项权限 ${match[0]}，没有经功能权限表`
-      )
-    ];
-  });
-}
-
-/**
- * 绕过界面负例的登记（AC#5、AC#7）：表里隐藏或停用的每一行的每条命令，都要在 `rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts` 的探针表里有一项。
- *
- * @returns 缺负例的位置，形如「功能键 › 命令」
- */
-function missingBypass(features: readonly SpaceFeature[], spec: string): string[] {
-  const probed = new Set([...spec.matchAll(/^\s*'([a-z-]+ › [a-z_]+)':/gm)].map(match => match[1]));
-  return features
-    .filter(feature => feature.denied.kind !== 'workbench')
-    .flatMap(feature => feature.commands.map(command => `${feature.key} › ${command}`))
-    .filter(key => !probed.has(key));
-}
-
 describe('登记完整性与源码扫描（AC#7）', () => {
-  it('表里每一行登记的入口标识都在协作包、三端应用或它们交给平台实体列表渲染的源码里', () => {
+  it('表里每一行登记的入口标识都在协作包或平台实体列表的源码里，只有应用外壳渲染的除外', () => {
     const platformList = (['react', 'angular', 'vue'] as const).flatMap(framework =>
       sourcesIn(`${platformListRoot}rx-model-${framework}/src/entity-list/`, `rx-model-${framework}/`)
     );
-    expect(missingEntries(spaceFeatures, [...entrySources(), ...platformList])).toEqual([]);
+    const fromApp = spaceFeatures.flatMap(({ key, entries }) =>
+      entries.filter(entry => appRenderedEntries.includes(entry)).map(entry => `${key}: ${entry}`)
+    );
+    expect(fromApp).toHaveLength(appRenderedEntries.length);
+    expect(missingEntries(spaceFeatures, [...entrySources(), ...platformList])).toEqual(fromApp);
   });
 
   it('负例：新增入口没有登记到表里（表里的标识在源码里找不到、源码里另起了直接判定权限的入口）都指出位置', () => {
@@ -636,7 +555,7 @@ describe('登记完整性与源码扫描（AC#7）', () => {
   });
 
   it('工作台内没有入口再读成员列表判定权限，也没有入口绕过功能权限表；豁免的每一处都写明理由', () => {
-    expect(permissionScan(entrySources())).toEqual([]);
+    expect(permissionScan(entrySources(), memberListExemptions)).toEqual([]);
     expect(memberListExemptions.every(item => item.reason.length > 0)).toBe(true);
   });
 
@@ -652,33 +571,23 @@ describe('登记完整性与源码扫描（AC#7）', () => {
       'client/pr-view.ts:2 读成员列表判定权限，改为按功能判定（feature）'
     ]);
     const twice = `${sample}\n${sample}`;
-    expect(permissionScan([{ path: 'client/members-view.ts', text: twice }])).toEqual([
+    expect(permissionScan([{ path: 'client/members-view.ts', text: twice }], memberListExemptions)).toEqual([
       'client/members-view.ts:7 读成员列表判定权限，改为按功能判定（feature）'
     ]);
   });
 
-  it('表里隐藏或停用的每一行的每条命令都有绕过界面的负例（全栈用例 e2e/shell/role-bypass.spec.ts 的探针表）', () => {
-    expect(existsSync(bypassSpec)).toBe(true);
-    expect(missingBypass(spaceFeatures, readFileSync(bypassSpec, 'utf8'))).toEqual([]);
-  });
-
-  it('负例：表里某一行缺少对应的绕过界面负例时指出是哪一行的哪条命令', () => {
-    const spec = readFileSync(bypassSpec, 'utf8').replace(/^\s*'merge › merge':.*$/m, '');
+  it('绕过界面负例的核对：探针表齐全时通过，缺一条时指出是哪一行的哪条命令（应用拿它核对自己的全栈用例）', () => {
+    const probes = spaceFeatures
+      .filter(feature => feature.denied.kind !== 'workbench')
+      .flatMap(feature => feature.commands.map(command => `  '${feature.key} › ${command}': probe(),`));
+    expect(probes.length).toBeGreaterThan(0);
+    expect(missingBypass(spaceFeatures, probes.join('\n'))).toEqual([]);
+    const spec = probes.filter(line => !line.includes("'merge › merge'")).join('\n');
     expect(missingBypass(spaceFeatures, spec)).toEqual(['merge › merge']);
   });
 });
 
-describe('三端的所需权限声明逐项相同（AC#6）', () => {
-  it('三端 app.config.json 的 spaceAccess 逐项相同（默认模板都不声明）', () => {
-    const declared = Object.fromEntries(
-      (['react', 'angular', 'vue'] as const).map(app => [
-        app,
-        (JSON.parse(readFileSync(`${appsRoot}${app}/app.config.json`, 'utf8')) as { spaceAccess?: unknown }).spaceAccess
-      ])
-    );
-    expect(spaceAccessMismatches(declared)).toEqual([]);
-  });
-
+describe('移除的功能', () => {
   it('D-28：「从本机数据导入」随实体页改版移除，功能权限表里没有这一行，也没有它的入口标识', () => {
     expect(spaceFeatures.map(feature => feature.key)).not.toContain('import-local');
     expect(spaceFeatures.flatMap(feature => feature.entries)).not.toContain('import-local');

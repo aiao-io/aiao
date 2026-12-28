@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import { ORDER_PAGE } from './order-page-entry.js';
+import { offlineShellFor } from './offline-shell.js';
 import { spaceRoutes } from './space-directory.js';
 
 /** Service Worker 是 public/ 下的纯脚本：在带假全局对象的沙箱里加载，直接驱动它注册的事件处理器。 */
@@ -9,7 +9,7 @@ const script = readFileSync(new URL('../../public/collaboration-sw.js', import.m
 const origin = 'https://app.example';
 type Handler = (event: unknown) => void;
 
-function loadWorker() {
+function loadWorker(registered = '/collaboration-sw.js') {
   const handlers = new Map<string, Handler>();
   /** 缺省的外壳文档：模块入口在别的来源上，不必在缓存里。 */
   const document = '<script type="module" src="https://cdn.example/app.js"></script>';
@@ -23,7 +23,7 @@ function loadWorker() {
     delete: vi.fn().mockResolvedValue(true)
   };
   const scope = {
-    location: { origin },
+    location: { origin, href: `${origin}${registered}` },
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() }
@@ -214,9 +214,10 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     }
   });
 
-  it('三端登记进工作台的页面（订单页 `/orders`，ADMIN-US-284）也由外壳应答：离线时直接打开它照样冷启动', async () => {
-    for (const path of [`/${ORDER_PAGE.segment}`, `/${ORDER_PAGE.segment}?status=pending`]) {
-      const { handlers, fetcher, cache } = loadWorker();
+  it('应用登记进工作台的页面（ADMIN-US-284）也由外壳应答：离线时直接打开它照样冷启动；没有登记的不应答', async () => {
+    const { script: registered } = offlineShellFor([{ segment: 'report' }, { segment: 'stock' }]);
+    for (const path of ['/report', '/stock?status=pending']) {
+      const { handlers, fetcher, cache } = loadWorker(registered);
       fetcher.mockRejectedValue(new TypeError('Failed to fetch'));
       cache.match.mockResolvedValue(new Response('<html>shell</html>'));
       const { event, answer } = request(`${origin}${path}`, { mode: 'navigate' });
@@ -224,6 +225,10 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
       expect(answer(), path).toBeDefined();
       expect(await (await answer())!.text(), path).toBe('<html>shell</html>');
     }
+    const { handlers } = loadWorker();
+    const { event, answer } = request(`${origin}/report`, { mode: 'navigate' });
+    handlers.get('fetch')!(event);
+    expect(answer()).toBeUndefined();
   });
 
   it('激活时清掉旧版的外壳缓存（v1～v3），按应用版本分的各代与别的缓存不动', async () => {

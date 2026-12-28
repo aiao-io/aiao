@@ -116,7 +116,8 @@ export interface CollaborationOptions {
    */
   prefetch?: () => Promise<unknown>;
   /**
-   * 离线外壳：不给时注册包自带的脚本 `/collaboration-sw.js`，它占用站点根。同一来源下还有别的应用（例如用户端占着站点根、管理端在
+   * 离线外壳：不给时注册包自带的脚本 `/collaboration-sw.js`，它占用站点根；应用登记了自己的页面时给 `offlineShellFor(pages)`，这些页面离线
+   * 也打得开。同一来源下还有别的应用（例如用户端占着站点根、管理端在
    * `/admin/`）时，给出自己的脚本地址与范围，或给 `false` 完全不注册——管理端因此不能离线冷启动，其余离线能力不受影响。
    */
   offlineShell?: OfflineShellLocation | false;

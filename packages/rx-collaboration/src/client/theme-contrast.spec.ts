@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testedThemes } from '../source-checks.testing.js';
 import { keepFocusDisabled } from './branch-cells.js';
 import { button, dangerIconClass } from './elements.js';
 
@@ -78,24 +79,18 @@ const declared = (css: string): Theme =>
     [...css.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, parseColor(value)])
   );
 
-/** 工作台启用的全部主题：daisyUI 的十个（含应用对色值的覆盖）与外壳 `admin.css` 自带的两个。 */
+/** 一组已经拆开的色值声明。 */
+const parsed = (colors: Readonly<Record<string, string>> = {}): Theme =>
+  Object.fromEntries(Object.entries(colors).map(([name, value]) => [name, parseColor(value)]));
+
+/** 核对的全部主题：daisyUI 的十个（含应用对色值的覆盖，见 `tests/fixtures/themes.css`）与外壳 `admin.css` 自带的两个。 */
 function enabledThemes(): Record<string, Theme> {
-  const app = read('rx-admin-template/apps/react/src/styles.css');
-  const names = /themes:([^;]+);/
-    .exec(app)![1]
-    .split(',')
-    .map(name => name.trim().split(' ')[0]);
-  const overrides = Object.fromEntries(
-    [...app.matchAll(/@plugin 'daisyui\/theme' \{\s*name: '([\w-]+)';([^}]+)\}/g)].map(([, name, css]) => [
-      name,
-      declared(css)
-    ])
-  );
+  const { names, overrides } = testedThemes();
   const builtin = names.map(name => {
     const css = Object.entries(daisyThemes[name as keyof typeof daisyThemes]).map(
       ([key, value]) => `${key}: ${value};`
     );
-    return [name, { ...declared(css.join('\n')), ...overrides[name] }];
+    return [name, { ...declared(css.join('\n')), ...parsed(overrides[name]) }];
   });
   const shell = [...read('packages/rx-admin/admin.css').matchAll(/ {2}\[data-theme='([\w-]+)'\] \{([^}]+)\}/g)].map(
     ([, name, css]) => [name, declared(css)]
