@@ -92,6 +92,7 @@ The package exports entity metadata, repositories, queries, transactions, migrat
 | `RX_PLUGIN_AMBIGUOUS_DEPENDENCY`      | Inspect `candidates` and give the dependency one unambiguous registration.                                                 |
 | `RX_CHECK_VIOLATION`                  | Inspect `constraint` and the conflicting values in `conflicts`, then correct the write.                                    |
 | `RX_EXCLUSION_VIOLATION`              | Inspect `constraint` and `ranges`, then resolve the overlapping records.                                                   |
+| `RX_COLUMN_DRIFT`                     | Put the `statements` listed for each entity in `drifts` into a migration, then connect again.                              |
 | `RX_CONSTRAINT_DRIFT`                 | Compare `tableName`, `missing` and `extra` with the deployed schema and apply the required migration.                      |
 
 Use `@aiao/rx/testing` for test helpers. Run the core package tests with:

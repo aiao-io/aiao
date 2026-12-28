@@ -69,6 +69,7 @@ export const generateBranchTriggerSql = (
  * @param adapter - AiaoRx PGlite 适配器实例
  * @param branchId - 触发器要写入的目标分支 ID
  * @param EntityTypes - 要重挂的实体；只有 `log !== false` 的会产出语句
+ * @param missingColumns - 声明了、表里还没有的列；库正在升级时才会有
  * @returns SQL 语句字符串，用 ---STATEMENT_SEPARATOR--- 分隔；无可挂载实体时为空串
  *
  * @remarks
@@ -81,7 +82,8 @@ export const generateBranchTriggerSqlFor = (
   adapter: AiaoRxAdapterPGlite,
   tableSet: WorktreeTableSet,
   branchId: string,
-  EntityTypes: readonly EntityType[]
+  EntityTypes: readonly EntityType[],
+  missingColumns?: (metadata: EntityMetadata) => readonly string[] | undefined
 ): string => {
   const sqlParts: string[] = [];
 
@@ -93,6 +95,7 @@ export const generateBranchTriggerSqlFor = (
       const triggerSql = generate_trigger_sql(metadata, {
         branchId,
         tableSet,
+        missingColumns: missingColumns?.(metadata),
         resolveEntityMetadata: adapter.encryptionContext.resolveEntityMetadata
       });
       if (triggerSql.trim()) {

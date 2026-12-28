@@ -270,6 +270,8 @@ const createLocalAdapter = (initial: Row[] = []) => {
     // 从前 core 用 `?.()` 调它们，缺着也能跑绿——那条静默路径已换成显式判定。
     migrateSystemSchema: vi.fn(() => Promise.resolve()),
     completeBootstrap: vi.fn(),
+    // 必需成员；替身恒走首装（`isTableExisted` 为 false），不会真的调到它
+    upgradeEntityTables: vi.fn(() => Promise.resolve()),
     mutations: vi.fn(() => Promise.resolve([])),
     getRepository,
     // 真适配器在这里排队并开事务；替身同步执行，本文件没有并发窗口要验。

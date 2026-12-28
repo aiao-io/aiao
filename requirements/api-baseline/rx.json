@@ -58,11 +58,23 @@
         "kind": "value"
       },
       {
+        "name": "appObjectsReason",
+        "kind": "value"
+      },
+      {
         "name": "assertClaimedCapabilities",
         "kind": "value"
       },
       {
+        "name": "assertEntityColumns",
+        "kind": "value"
+      },
+      {
         "name": "assertEntityOperationAllowed",
+        "kind": "value"
+      },
+      {
+        "name": "assertIndexesReplaceable",
         "kind": "value"
       },
       {
@@ -103,6 +115,10 @@
       },
       {
         "name": "assertSystemEntityPermissions",
+        "kind": "value"
+      },
+      {
+        "name": "assertUniqueValues",
         "kind": "value"
       },
       {
@@ -198,6 +214,10 @@
         "kind": "value"
       },
       {
+        "name": "canRebuildIndex",
+        "kind": "value"
+      },
+      {
         "name": "CAPABILITY_ENABLED_EVENT",
         "kind": "value"
       },
@@ -207,6 +227,10 @@
       },
       {
         "name": "capabilityWatermarkName",
+        "kind": "value"
+      },
+      {
+        "name": "changesTableStructure",
         "kind": "value"
       },
       {
@@ -251,6 +275,18 @@
       },
       {
         "name": "ColorFormat",
+        "kind": "type"
+      },
+      {
+        "name": "ColumnDefaults",
+        "kind": "type"
+      },
+      {
+        "name": "columnDefaultsKey",
+        "kind": "value"
+      },
+      {
+        "name": "ColumnDriftStatements",
         "kind": "type"
       },
       {
@@ -374,6 +410,10 @@
         "kind": "value"
       },
       {
+        "name": "CountDuplicates",
+        "kind": "type"
+      },
+      {
         "name": "createEntitySyncResolver",
         "kind": "value"
       },
@@ -386,7 +426,15 @@
         "kind": "type"
       },
       {
+        "name": "currentTimestampValue",
+        "kind": "value"
+      },
+      {
         "name": "CurrentRowsReader",
+        "kind": "type"
+      },
+      {
+        "name": "DanglingReferences",
         "kind": "type"
       },
       {
@@ -403,6 +451,10 @@
       },
       {
         "name": "declaredCheckViolationOf",
+        "kind": "value"
+      },
+      {
+        "name": "declaredColumnNames",
         "kind": "value"
       },
       {
@@ -543,6 +595,10 @@
       },
       {
         "name": "EntityCheckMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityColumnDefaults",
         "kind": "type"
       },
       {
@@ -770,6 +826,10 @@
         "kind": "type"
       },
       {
+        "name": "EntityTableColumns",
+        "kind": "type"
+      },
+      {
         "name": "EntityToManyRelationFieldDescriptor",
         "kind": "type"
       },
@@ -916,6 +976,10 @@
       {
         "name": "FindByCursorOptions",
         "kind": "type"
+      },
+      {
+        "name": "fillReplayedValues",
+        "kind": "value"
       },
       {
         "name": "findCheckByConstraintName",
@@ -1106,6 +1170,10 @@
         "kind": "value"
       },
       {
+        "name": "hasUniqueValues",
+        "kind": "value"
+      },
+      {
         "name": "hasAiaoRxBackupWebLocks",
         "kind": "value"
       },
@@ -1219,6 +1287,10 @@
       },
       {
         "name": "isCurrentAiaoRxSystemVersion",
+        "kind": "value"
+      },
+      {
+        "name": "isCurrentTimestampDefault",
         "kind": "value"
       },
       {
@@ -1366,6 +1438,10 @@
         "kind": "type"
       },
       {
+        "name": "lacksColumnValues",
+        "kind": "value"
+      },
+      {
         "name": "LiftedUniqueConstraint",
         "kind": "type"
       },
@@ -1384,6 +1460,10 @@
       {
         "name": "LocalAiaoRxChangeRepository",
         "kind": "type"
+      },
+      {
+        "name": "lostIndexes",
+        "kind": "value"
       },
       {
         "name": "LoggedRowChange",
@@ -1408,6 +1488,10 @@
       {
         "name": "ManualOrderOptions",
         "kind": "type"
+      },
+      {
+        "name": "mentionsIdentifier",
+        "kind": "value"
       },
       {
         "name": "MERGE_BRANCH_BEGIN",
@@ -1466,6 +1550,26 @@
         "kind": "type"
       },
       {
+        "name": "MigrationColumn",
+        "kind": "type"
+      },
+      {
+        "name": "migrationColumnDefault",
+        "kind": "value"
+      },
+      {
+        "name": "migrationColumnProperty",
+        "kind": "value"
+      },
+      {
+        "name": "MigrationExecutor",
+        "kind": "type"
+      },
+      {
+        "name": "MigrationSchemaLog",
+        "kind": "both"
+      },
+      {
         "name": "MigrationType",
         "kind": "type"
       },
@@ -1496,6 +1600,10 @@
       {
         "name": "NoActiveBranchError",
         "kind": "both"
+      },
+      {
+        "name": "NO_COLUMN_DEFAULTS",
+        "kind": "value"
       },
       {
         "name": "normalizeCreateEntity",
@@ -1638,11 +1746,23 @@
         "kind": "type"
       },
       {
+        "name": "plainIndexesUsing",
+        "kind": "value"
+      },
+      {
         "name": "PlainTextFormat",
         "kind": "type"
       },
       {
+        "name": "planIndexRebuild",
+        "kind": "value"
+      },
+      {
         "name": "planMutationWrites",
+        "kind": "value"
+      },
+      {
+        "name": "planReferencedIndexes",
         "kind": "value"
       },
       {
@@ -1814,11 +1934,55 @@
         "kind": "type"
       },
       {
+        "name": "RebuildableIndex",
+        "kind": "type"
+      },
+      {
+        "name": "RebuiltIndexes",
+        "kind": "type"
+      },
+      {
         "name": "recordRemoteRebind",
         "kind": "value"
       },
       {
         "name": "referencedCheckFields",
+        "kind": "value"
+      },
+      {
+        "name": "referencedColumnReason",
+        "kind": "value"
+      },
+      {
+        "name": "ReferencedColumns",
+        "kind": "type"
+      },
+      {
+        "name": "referencedColumnsOf",
+        "kind": "value"
+      },
+      {
+        "name": "ReferencedIndexBuild",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedIndexDeclaration",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedIndexPlan",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedIndexReader",
+        "kind": "type"
+      },
+      {
+        "name": "ReferencedKey",
+        "kind": "type"
+      },
+      {
+        "name": "referencedKeyOf",
         "kind": "value"
       },
       {
@@ -2026,6 +2190,10 @@
         "kind": "type"
       },
       {
+        "name": "replayedMissingValue",
+        "kind": "value"
+      },
+      {
         "name": "resolve_current_branch",
         "kind": "value"
       },
@@ -2039,6 +2207,10 @@
       },
       {
         "name": "resolvePushIneligibility",
+        "kind": "value"
+      },
+      {
+        "name": "resolveSchemaEntities",
         "kind": "value"
       },
       {
@@ -2132,6 +2304,14 @@
       {
         "name": "RX_SYSTEM_SCHEMA_WATERMARK_PREFIX",
         "kind": "value"
+      },
+      {
+        "name": "sameColumns",
+        "kind": "value"
+      },
+      {
+        "name": "SchemaEntities",
+        "kind": "type"
       },
       {
         "name": "AiaoRx",
@@ -2312,6 +2492,26 @@
       {
         "name": "AiaoRxCheckViolationError",
         "kind": "both"
+      },
+      {
+        "name": "AiaoRxColumnDrift",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxColumnDriftColumn",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxColumnDriftError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxColumnDriftExtraColumn",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxColumnDriftReason",
+        "kind": "type"
       },
       {
         "name": "AiaoRxConfig",
@@ -2678,6 +2878,14 @@
         "kind": "type"
       },
       {
+        "name": "StoredIndex",
+        "kind": "type"
+      },
+      {
+        "name": "StoredNames",
+        "kind": "type"
+      },
+      {
         "name": "StringArrayProperty",
         "kind": "type"
       },
@@ -2968,6 +3176,18 @@
       {
         "name": "UnclaimedAiaoRxCapabilityError",
         "kind": "both"
+      },
+      {
+        "name": "undroppableColumnError",
+        "kind": "value"
+      },
+      {
+        "name": "UnindexedReason",
+        "kind": "type"
+      },
+      {
+        "name": "UnindexedReference",
+        "kind": "type"
       },
       {
         "name": "uninstallWorkingTreeCapture",

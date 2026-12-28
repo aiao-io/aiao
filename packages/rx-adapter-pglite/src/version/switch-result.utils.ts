@@ -27,9 +27,15 @@
  */
 import {
   AiaoRxEntityId,
+  type ColumnDefaults,
+  columnDefaultsKey,
+  type EntityColumnDefaults,
   EntityData,
   EntityMetadata,
+  fillReplayedValues,
   getEntityMetadata,
+  lacksColumnValues,
+  NO_COLUMN_DEFAULTS,
   orderExclusionUpdates,
   parseAiaoRxChangeKey,
   PropertyType,
@@ -158,6 +164,24 @@ const transformPatch = (patch: object | null, metadata: EntityMetadata): EntityD
 const hasNoWritableColumn = (metadata: EntityMetadata, patch: EntityData): boolean =>
   Object.keys(normalizeUpdateEntity(metadata, patch)).length === 0;
 
+/**
+ * 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。
+ *
+ * 可写检出位与快照库的表按现在的声明新建，可空的字段在那里就是可空的，与主表的列是不是非空无关。
+ */
+const columnDefaultsFor = async (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  tableSet: WorktreeTableSet,
+  rows: readonly EntityData[],
+  given: EntityColumnDefaults | undefined
+): Promise<ColumnDefaults> => {
+  if (!rows.some(row => lacksColumnValues(metadata, row))) return NO_COLUMN_DEFAULTS;
+  const defaults =
+    given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : await adapter.columnDefaults(metadata);
+  return given || !tableSet.isMain ? { ...defaults, notNull: NO_COLUMN_DEFAULTS.notNull } : defaults;
+};
+
 /** {@link convertSwitchResultToSql} 的选项。 */
 export interface SwitchSqlOptions {
   /**
@@ -174,6 +198,13 @@ export interface SwitchSqlOptions {
    * 给可写检出位播种时（US-314 B1.5）实例还挂在主表集上，增量要落进正在建的那套影子表。
    */
   readonly tableSet?: WorktreeTableSet;
+  /**
+   * 主库各表的列给旧行的值；不给就从 `adapter` 的主表读。
+   *
+   * @remarks
+   * 写进快照库时要给：那里的表按现在的声明新建，列上的默认值不是旧行当时得到的那个。
+   */
+  readonly columnDefaults?: EntityColumnDefaults;
 }
 
 export const convertSwitchResultToSql = async (
@@ -269,6 +300,7 @@ export const convertSwitchResultToSql = async (
     });
   }
 
+  const now = new Date();
   for (const [key, entityDataArray] of needInsertEntitiesMap) {
     const metadata = getGroupedMetadata(adapter, key);
 
@@ -276,28 +308,29 @@ export const convertSwitchResultToSql = async (
     // 为了批量处理，合并所有 INSERT 语句，用 ---STATEMENT_SEPARATOR--- 分隔
     const sqlStatements: string[] = [];
     const rows: SwitchWriteRow[] = [];
+    const columnDefaults = await columnDefaultsFor(
+      adapter,
+      metadata,
+      tableSet,
+      entityDataArray,
+      options.columnDefaults
+    );
     for (const entityDataRaw of entityDataArray) {
       // FR-006：写入钩子会再次加密，这里先把历史行里的信封字符串解回明文。
       const entityData = await prepareEntityData(metadata, entityDataRaw);
-      // 为缺失的必需字段添加默认值
-      for (const [propertyName, property] of metadata.propertyMap) {
-        if (entityData[propertyName] === undefined && property.default !== undefined) {
-          if (typeof property.default === 'function') {
-            entityData[propertyName] = property.default();
-          } else {
-            entityData[propertyName] = property.default;
-          }
-        }
-      }
+      // 缺的多半是写下记录之后才加的字段：补成给旧库补列时旧行得到的值
+      const { filled, kept } = fillReplayedValues(metadata, entityData, columnDefaults, now);
       const {
         columns: insertedColumns,
         sql: insertSql,
         params: insertParams
       } = await insert_sql(metadata, tableSet, entityData, {
         returning: false,
+        defaultsFilled: true,
+        keptColumns: kept,
         encryption
       });
-      const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns)} RETURNING *;`;
+      const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns, filled)} RETURNING *;`;
       sqlStatements.push(getSqlWithParams(upsertSql, insertParams));
       rows.push({
         id: entityDataRaw['id'] as EntityId,
@@ -419,13 +452,18 @@ const IMMUTABLE_ON_CONFLICT_PROPERTIES = ['id', 'createdAt', 'createdBy'] as con
  *
  * @param metadata - 实体元数据，用于解析主键与不可变属性的列名
  * @param insertedColumns - 本次 INSERT 写入的物理列名
+ * @param filledColumns - 其中由平台补的，不是记录里的：已有的行上保持原样
  */
-const generateOnConflictClause = (metadata: EntityMetadata, insertedColumns: readonly string[]): string => {
+const generateOnConflictClause = (
+  metadata: EntityMetadata,
+  insertedColumns: readonly string[],
+  filledColumns: ReadonlySet<string>
+): string => {
   const immutableColumns = new Set(
     IMMUTABLE_ON_CONFLICT_PROPERTIES.map(name => metadata.propertyMap.get(name)?.columnName ?? name)
   );
   const updateColumns = insertedColumns
-    .filter(column => !immutableColumns.has(column))
+    .filter(column => !immutableColumns.has(column) && !filledColumns.has(column))
     .map(column => `"${column}" = EXCLUDED."${column}"`)
     .join(', ');
   const conflictTarget = `ON CONFLICT (${primaryKeyColumnSql(metadata)})`;
