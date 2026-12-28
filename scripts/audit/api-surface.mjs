@@ -645,6 +645,28 @@ const NAMING = {
     'toEntityUniqueViolationError',
     'EntityUniqueConstraint',
     'UniqueConstraintKind',
+    // 唯一值换手：切换分支、合并、撤销重做、导入恢复与拉取重放一批时，几条记录之间交接同一个唯一值。`orderUniqueWrites`
+    // 从元数据与库里现在的值排次序，排不开或下级会被级联带歪的，交回 `VerifiedWritePlan`，由适配器给的 `UniqueWriteTarget`
+    // 边写边核对；`mergeRowChanges` 把经过的临时值从变更日志里并掉。SQLite 与 PGlite 适配器共用它们，各写一份就会对同一批
+    // 写出两种结果，所以住在核心、适配器必须能命名。`AiaoRxUniqueHandoverError` 是排不开时调用方接的错误，与
+    // `AiaoRxUniqueViolationError` 并列。它们是重放写入的契约，不只工作树用；叫 `Commit*` / `WorkingTree*` 等于宣称
+    // 切分支与拉取的写入次序是提交能力的一部分。
+    // 前十个随换手的头两次改动进的基线，当时漏了登记，这里补上。
+    'CurrentRowsReader',
+    'LiftedUniqueConstraint',
+    'opaqueUniqueIndexesOf',
+    'orderUniqueWrites',
+    'AiaoRxUniqueHandoverError',
+    'uniqueWriteFieldsOf',
+    'UniqueWritePlan',
+    'UniqueWriteRowPatch',
+    'UniqueWriteStep',
+    'writesUpdatesBeforeInserts',
+    'LoggedRowChange',
+    'MergedRowChanges',
+    'mergeRowChanges',
+    'UniqueWriteTarget',
+    'VerifiedWritePlan',
     // ADMIN-US-288 主干单分区批读（Storefront 同步优化计划 P5，`bucketExchange`）。同步插件的 `prefetchBuckets`
     // 一次合并多仓首页的读取请求，Supabase 远端适配器的 `readBucketPages` 用一次 `rx_sync_exchange` 交出各仓首页；
     // 两者互不依赖，请求、逐仓页（快照 / 增量 / 撤权 / 单仓错误）与「远端身份不匹配」的结果形状只能住在核心——

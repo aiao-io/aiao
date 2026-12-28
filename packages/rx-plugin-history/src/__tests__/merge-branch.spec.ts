@@ -339,6 +339,8 @@ describe('merge_branch', () => {
           revertChangeId: null
         }
       ])
+      // 目标上没有被拒之后退掉的新行
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
 
     const result = await merge_branch(mockVersion, 'feature', 'main', { deleteSource: true });
@@ -630,6 +632,8 @@ describe('merge_branch', () => {
           revertChangeId: null
         }
       ])
+      // 目标上没有被拒之后退掉的新行
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
 
     const result = await merge_branch(mockVersion, 'feature', 'main', { deleteSource: true });

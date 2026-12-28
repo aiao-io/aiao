@@ -1,9 +1,5 @@
+import { retiredTermsEn, retiredTermsZh, type RetiredTermHit } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, type Page } from '@playwright/test';
-import {
-  retiredTermsEn,
-  retiredTermsZh,
-  type RetiredTermHit
-} from '../../../../../packages/rx-collaboration/src/glossary.js';
 import { uiLanguage } from './i18n.js';
 
 /** 页面上可见的文字、可访问名称与用户内容（{@link expectNoRetiredTerms}、{@link expectCatalogOnly} 共用）。 */

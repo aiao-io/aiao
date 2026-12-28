@@ -17,7 +17,8 @@ import {
 } from '../../index.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import type { CurrentRowsReader } from '../../system/current-rows.js';
-import { orderUniqueWrites, uniqueWriteFieldsOf } from '../../system/unique-write-order.js';
+import { uniqueWriteFieldsOf } from '../../system/unique-handover.js';
+import { orderUniqueWrites } from '../../system/unique-write-order.js';
 
 const namespace = 'reparent-order';
 
@@ -139,7 +140,9 @@ const plan = async (stored: Stored, removals: ReturnType<typeof removalOf>[], wr
       return row ? [[id, Object.fromEntries(fields.map(field => [field, row[field] ?? null]))] as const] : [];
     });
   };
-  const { order, lifted } = await orderUniqueWrites(removals, writes, read, () => entities.map(getEntityMetadata));
+  const planned = await orderUniqueWrites(removals, writes, read, () => entities.map(getEntityMetadata));
+  if ('write' in planned) throw new Error('这一批排得开，不该经临时值写');
+  const { order, lifted } = planned;
   return {
     order: order.map(step => ('write' in step ? step.write.row.id : `-${step.ids.join(',')}`)),
     lifted: lifted.map(({ constraint }) => constraint.name),
@@ -283,9 +286,9 @@ describe('orderUniqueWrites：子行先离开，父行再删', () => {
 });
 
 describe('uniqueWriteFieldsOf', () => {
-  it('列出删父行会连累这一行的外键，SET NULL 的不列', () => {
+  it('列出全部外键：删父行会连累它们，改父行会带动它们', () => {
     expect(uniqueWriteFieldsOf(note)).toEqual(['nodeId']);
-    expect(uniqueWriteFieldsOf(label)).toEqual([]);
+    expect(uniqueWriteFieldsOf(label)).toEqual(['nodeId']);
     expect(uniqueWriteFieldsOf(node)).toEqual(['title', 'code', 'parentId']);
   });
 });

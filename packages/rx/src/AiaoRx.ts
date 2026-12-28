@@ -36,6 +36,7 @@ import {
 import {
   AiaoRxEvent,
   AiaoRxEventMap,
+  PEER_LEFT_EVENT,
   RemoteEntityInvalidatedEvent,
   TRANSACTION_BEGIN,
   TRANSACTION_COMMIT,
@@ -75,7 +76,9 @@ import { SyncStateHub } from './sync-state.js';
 import { ACTIVE_BRANCH_KEY, MAIN_BRANCH_ID } from './system/active-branch-guard.js';
 import {
   bootstrapFingerprintName,
+  clearBootstrapFingerprintsSql,
   computeBootstrapFingerprint,
+  isBootstrapComplete,
   readBootstrapFingerprints
 } from './system/bootstrap-fingerprint.js';
 import { AiaoRxBranch } from './system/branch.js';
@@ -1282,7 +1285,7 @@ export class AiaoRx {
           identityBound = await this.#refuseOnIdentityFailure(adapterName, () =>
             assertIdentityBinding(state.claimedNames, identityKeys)
           );
-          const bootstrapComplete = state.bootstrapFingerprints.has(bootstrapFingerprint);
+          const bootstrapComplete = isBootstrapComplete(state.bootstrapFingerprints, bootstrapFingerprint);
           // 指纹只证明迁移链执行过；物理表与约束仍须每次连接检查。
           await this.#ensureSystemTables(localAdapter);
           if (bootstrapComplete) {
@@ -1309,7 +1312,7 @@ export class AiaoRx {
             await localAdapter.checkEntityConstraints?.(this.#config.entities);
             await localAdapter.reconcileEntityIndexes?.(this.#config.entities);
             // 完整引导收尾才写指纹：半途失败（水位线停旧值）下次启动重跑整段。
-            await this.#recordBootstrapFingerprint(localAdapter, bootstrapFingerprint);
+            await this.#finishFullBootstrap(localAdapter, bootstrapFingerprint);
           }
         } else {
           // 创建表结构
@@ -2120,6 +2123,9 @@ export class AiaoRx {
    *
    * 第二次 `acquire()` 返回 `undefined`：`init()` 装的三个转发监听器由
    * `gateway.destroy()` 一并摘除，也就是上一条登记的撤销动作，这里没有独立的逆操作。
+   *
+   * 别的标签页离开时重读全部活查询：它最后几笔写入可能提交了却没来得及通知（见 {@link PEER_LEFT_EVENT}）。
+   * 走事件而不是网关的直接回调：本实例开着事务时，重读要等它收尾，事件会排在事务后面派。
    */
   #init_gateway() {
     const scope = this.#ensure_connection_scope();
@@ -2131,7 +2137,7 @@ export class AiaoRx {
       });
       this.#gateway = instance;
       return () => {
-        instance.destroy();
+        instance.destroy(this.#adapters_closed());
         // 只在自己还挂在字段上时才清：重连已写进新实例时，清空会把新纪元的网关抹掉。
         if (this.#gateway === instance) this.#gateway = undefined;
       };
@@ -2139,12 +2145,36 @@ export class AiaoRx {
 
     scope.acquire(() => {
       this.#gateway?.init(
-        event => this.dispatchEvent(event),
+        event => {
+          if (event.type === PEER_LEFT_EVENT && !this.#sees_peer_commits()) return;
+          this.dispatchEvent(event);
+        },
         (type, listener) => this.addEventListener(type as keyof AiaoRxEventMap, listener),
         (type, listener) => this.removeEventListener(type as keyof AiaoRxEventMap, listener)
       );
       return undefined;
     }, 'rx:gateway:init');
+
+    scope.acquire(() => {
+      const reread = () => this.entityManager.rereadAllQueries();
+      this.addEventListener(PEER_LEFT_EVENT, reread);
+      return () => this.removeEventListener(PEER_LEFT_EVENT, reread);
+    }, 'rx:gateway:peer-left');
+  }
+
+  /**
+   * 别的连接提交的内容，本实例重读一次读得到吗；读不到就不派 {@link PEER_LEFT_EVENT}。
+   *
+   * @remarks
+   * 只配了远端的实例读的是同一个服务端，读得到。配了本地适配器的由它自己声明；还没连上时没有结果可补，连上之后读的就是新的。
+   */
+  #sees_peer_commits(): boolean {
+    return !this.#config.sync.local || this.localAdapterIfConnected?.seesPeerCommits === true;
+  }
+
+  /** 停机途中连接真正关掉的那一刻：此时登记着的拆卸全部走完（连接纪元先拆、适配器后关）。 */
+  #adapters_closed(): Promise<unknown> {
+    return Promise.allSettled([...this.#teardown_map.values()].map(teardown => teardown.done));
   }
 
   /**
@@ -2165,8 +2195,7 @@ export class AiaoRx {
             if (released) await this.disconnectAll();
             return released;
           },
-          // 撤销登记发生在停机途中（连接纪元先拆、适配器后关）：等这时登记着的拆卸全部走完，库才算关掉
-          () => Promise.allSettled([...this.#teardown_map.values()].map(teardown => teardown.done))
+          () => this.#adapters_closed()
         ),
       'rx:storage-presence'
     );
@@ -2564,23 +2593,30 @@ export class AiaoRx {
   }
 
   /**
-   * 把引导指纹写进 `rx_migration`。
+   * 完整引导收尾：按实体现在的结构重建变更触发器，并把 `rx_migration` 里的引导指纹换成这一条。
    *
    * @param adapter - 本地适配器
    * @param fingerprint - {@link AiaoRx.#bootstrapFingerprint} 的结果
    *
    * @remarks
-   * 并发实例写下同一指纹时唯一索引挡下后者——行里的值正是它要写的（指纹确定性），当作已写入。
+   * 每次完整引导都重建，不看这次有没有跑迁移：迁移提交之后进程就没了的库，下次打开也得补上。
+   *
+   * 两件事在同一个事务里，指纹说的才是库里现在这套触发器。分成两个事务的话，两个结构不同的标签页交错收尾，
+   * 会留下一个的触发器和另一个的指纹，后者从此走快速路径，一直用着不认得新列的触发器。
+   *
+   * 先删指纹再重建：第一句就是写，延迟事务拿到写锁之后才去读表结构。
+   * 并发实例写下同一指纹时唯一索引挡下后者、整笔回滚：对方已经按同一结构重建过，当作已写入。
    */
-  async #recordBootstrapFingerprint(adapter: AiaoRxAdapterLocalBase, fingerprint: string): Promise<void> {
-    const record = this.#bootstrapFingerprintRow(fingerprint);
-    await adapter.bootstrapTransaction(async executor => {
-      try {
-        await executor.getRepository(AiaoRxMigration).create(record);
-      } catch (error) {
-        if (!isUniqueConstraintViolation(error)) throw error;
-      }
-    }, false);
+  async #finishFullBootstrap(adapter: AiaoRxAdapterLocalBase, fingerprint: string): Promise<void> {
+    try {
+      await adapter.bootstrapTransaction(async executor => {
+        await executor.query(clearBootstrapFingerprintsSql(executor.tableRef(AiaoRxMigration)));
+        await adapter.rebuildChangeTriggers?.(this.#config.entities, executor);
+        await executor.getRepository(AiaoRxMigration).create(this.#bootstrapFingerprintRow(fingerprint));
+      }, false);
+    } catch (error) {
+      if (!isUniqueConstraintViolation(error)) throw error;
+    }
   }
 
   /**

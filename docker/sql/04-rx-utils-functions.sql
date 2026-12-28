@@ -1400,7 +1400,8 @@ $$;
  *    p_receipts = true 时组失败且错误可归类（42501/RX001/23503）→
  *    回滚该组、组内逐实体各自子事务重放，每个实体各自 applied / rejected；
  *    p_receipts = false 时第一个错误原样上抛（全有或全无，等于阶段 A）；
- *    撞上唯一约束（23505）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、接力改名都写得进去。
+ *    撞上唯一约束（23505）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、接力改名都写得进去；
+ *    旧名让出来之后才看出父行不存在的，照常只拒那一条。
  *    排不开的（互换、真有重复）整批报 23505，不归成逐实体的拒绝：客户端收到被拒会把本地那几行改回远端的样子、不再推送，
  *    用户的修改就没了；整批失败时修改还在本地等着推送
  * 4. 经 rx_insert_changes（SECURITY DEFINER）写 rx_change：按 p_changes 原顺序，只写 applied 实体的 main 日志与全部非 main 日志；
@@ -1698,7 +1699,7 @@ BEGIN
   --    外键成环（US-038）时客户端带 p_deferred_columns：分三遍执行——写 INSERT / UPDATE 时这些列先拿掉（新建即为空、
   --    修改即不改），在执行 DELETE 之前补写，最后执行 DELETE。补写失败时整轮回滚，把该实体按补写的错误标为被拒后重来；
   --    排除集只增不减，循环必然收敛。
-  --    有实体在等唯一值时再跑一遍，只写还在等的；每一遍至少要少等一个，否则按第一个等着的冲突整批失败
+  --    有实体在等唯一值时再跑一遍，只写还在等的；每一遍至少要少等一个，否则按第一个真撞上唯一值的冲突整批失败
   v_round_entities := v_entities;
   SELECT pg_catalog.count(*) INTO v_pending
   FROM pg_catalog.jsonb_each(v_entities) WHERE value->>'status' = 'pending';
@@ -1767,12 +1768,15 @@ BEGIN
     IF v_waiting = v_pending THEN
       SELECT v_round_entities->key->'waiting' INTO v_blocked
       FROM pg_catalog.unnest(v_entity_order) WITH ORDINALITY AS t(key, ord)
-      WHERE v_round_entities->key ? 'waiting'
+      WHERE v_round_entities->key ? 'waiting' AND NOT (v_round_entities->key->'waiting' ? 'chained')
       ORDER BY ord
       LIMIT 1;
-      RAISE EXCEPTION USING
-        ERRCODE = v_blocked->>'code', MESSAGE = v_blocked->>'message',
-        DETAIL = v_blocked->>'detail', CONSTRAINT = v_blocked->>'constraint';
+      -- 剩下的都只是跟着等：要的值早已让出来，外键错误与唯一值无关。再跑一遍，没有撞名的在等，就各自按父行不存在处理
+      IF v_blocked IS NOT NULL THEN
+        RAISE EXCEPTION USING
+          ERRCODE = v_blocked->>'code', MESSAGE = v_blocked->>'message',
+          DETAIL = v_blocked->>'detail', CONSTRAINT = v_blocked->>'constraint';
+      END IF;
     END IF;
     v_pending := v_waiting;
   END LOOP;
@@ -2324,7 +2328,7 @@ SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT pg_catalog.jsonb_build_object(
-    'protocol', 1, 'release', '0.0.31', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1,
+    'protocol', 1, 'release', '0.0.32', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1,
     'pullRecordCount', 1
   )
 $$;

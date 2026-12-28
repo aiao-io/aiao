@@ -24,8 +24,8 @@ import {
   referencingWhere,
   type ReferencingForeignKey
 } from './bucket-cleanup-references.js';
-import { localIdCandidates } from './bucketed-scope-cleanup.js';
 import type { DependencyGraph } from './dependency-graph.js';
+import { localIdCandidates } from './entity-id-candidates.js';
 import { finalRows, rowKey, type FinalRow } from './pull-cycle.js';
 
 /** 挂在这一轮要删的行下面、这一轮里又没有离开的本地行 */

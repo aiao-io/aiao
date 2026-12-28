@@ -84,7 +84,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-238]
 
 ## 实现文件
 
-- `packages/rx-collaboration/supabase/migrations/202611290001_rx_caller_grants.sql`（登记在 `deploy/migrations.json`）— `public.rx_caller_grants()`
+- `packages/rx-collaboration/supabase/migrations/202611290001_rx_caller_grants.sql`（登记在 `supabase/migrations.json`）— `public.rx_caller_grants()`
 - `packages/rx-collaboration/src/model.ts` — `teamAccessScope()`
 - `packages/rx-collaboration/src/client/team-database.ts` — `teamDatabaseOptions()`、`TEAM_GRANTS_ADAPTER`、`openTeamDatabase()` 的约定核对与授权来源、`TeamDatabase.permits()` / `refreshGrants()`
 - `packages/rx-collaboration/src/client/controller.ts` — 成员变化与整页重读时先重读快照；`permits()`

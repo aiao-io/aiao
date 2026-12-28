@@ -189,7 +189,13 @@ export const convertSwitchResultToSql = async (
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
   const { deletes, inserts, updates } = actions;
   const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
-  const result: SwitchVersionSqlResult = { target: { tableSet, schema }, deletes: [], inserts: [], updates: [] };
+  const includesCascades = actions.includesCascades === true;
+  const result: SwitchVersionSqlResult = {
+    target: { tableSet, schema, includesCascades },
+    deletes: [],
+    inserts: [],
+    updates: []
+  };
 
   /*
    * 处理删除操作
@@ -224,7 +230,7 @@ export const convertSwitchResultToSql = async (
 
     // PostgreSQL 使用 = ANY($1) 语法，支持参数化数组
     const ids = Array.from(idSet);
-    const deleteSql = `DELETE FROM ${tableName} WHERE ${primaryKeyInArraySql(metadata)} RETURNING *;`;
+    const deleteSql = `DELETE FROM ${tableName} WHERE ${primaryKeyInArraySql(metadata)};`;
 
     result.deletes.push({
       metadata,
@@ -293,7 +299,11 @@ export const convertSwitchResultToSql = async (
       });
       const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns)} RETURNING *;`;
       sqlStatements.push(getSqlWithParams(upsertSql, insertParams));
-      rows.push({ id: entityDataRaw['id'] as EntityId, values: uniqueWriteValuesOf(metadata, entityData) });
+      rows.push({
+        id: entityDataRaw['id'] as EntityId,
+        values: uniqueWriteValuesOf(metadata, entityData),
+        inserted: true
+      });
     }
     const combinedSql = sqlStatements.join('---STATEMENT_SEPARATOR---');
 

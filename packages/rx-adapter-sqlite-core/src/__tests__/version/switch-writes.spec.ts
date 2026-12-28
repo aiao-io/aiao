@@ -25,7 +25,11 @@ new AiaoRx({
   sync: { local: { adapter: 'local' }, type: SyncType.None }
 }).init();
 
-const target: SwitchWriteTarget = { tableSet: WorktreeTableSet.MAIN, schema: () => entities.map(getEntityMetadata) };
+const target: SwitchWriteTarget = {
+  tableSet: WorktreeTableSet.MAIN,
+  includesCascades: false,
+  schema: () => entities.map(getEntityMetadata)
+};
 
 /** 每行一条写入语句 `WRITE <id>`，整项写完读回一次 `BACK <第一行的 id>` */
 const itemOf = (EntityClass: typeof SwitchPlain | typeof SwitchNamed, names: Record<string, string>) => {
@@ -93,6 +97,22 @@ describe('applySwitchWrites：语句数与次序', () => {
     } as unknown as SwitchVersionSqlItem;
     await applySwitchWrites(sink, [removal], [itemOf(SwitchPlain, { a: '甲' })], target);
     expect(statements()).toEqual(['BACK x', 'DELETE x y', 'WRITE a', 'BACK a']);
+  });
+
+  it('几项删除：全部读完才开始删，前一项的级联带不走后一项的行', async () => {
+    const { sink, statements } = recordingSink();
+    const removals = ['父', '子'].map(
+      name =>
+        ({
+          metadata: getEntityMetadata(SwitchPlain),
+          ids: new Set([name]),
+          changes: new Map(),
+          statements: [{ sql: `DELETE ${name}`, params: [] }],
+          selectStatements: [{ sql: `BACK ${name}`, params: [] }]
+        }) as unknown as SwitchVersionSqlItem
+    );
+    await applySwitchWrites(sink, removals, [], target);
+    expect(statements()).toEqual(['BACK 父', 'BACK 子', 'DELETE 父', 'DELETE 子']);
   });
 
   it('退回保存点也失败：两个错误都报出来', async () => {

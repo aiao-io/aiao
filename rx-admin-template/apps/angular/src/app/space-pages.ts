@@ -1,4 +1,4 @@
-import { ORDER_PAGE } from '@aiao/rx-collaboration/auth';
+import { ORDER_PAGE } from '@aiao/rx-admin-template-orders/entry';
 import type { WorkbenchPage } from './space-pages.types';
 
 export type { WorkbenchPage } from './space-pages.types';

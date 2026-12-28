@@ -85,11 +85,18 @@ import { createMockAdapter } from '../fixtures/test-db-setup.js';
 
 const BRANCH_ID = 'branch-main';
 
+/** 挂载点 2 写之前要按元数据读本地的行，所以得是注册过的实体 */
+@Entity({ name: 'Post', namespace: 'app', properties: [{ name: 'title', type: PropertyType.string }] })
+class Post extends EntityBase {}
+
+/** 本地已经有的 `Post`，标题都是「原值」 */
+const LOCAL_POSTS = ['p1', 'p2', 'p3'];
+
 /** 只为拿一个真的 {@link EntityManager}——单元行要靠它 `instantiate()` 出来。 */
 function createEntityManager(): EntityManager {
   const database = new AiaoRx({
     dbName: `rx-capture-runtime-${Math.random().toString(36).slice(2)}`,
-    entities: [],
+    entities: [Post],
     sync: { local: { adapter: 'local' }, type: SyncType.None }
   });
   database.adapter('local', db => createMockAdapter(db));
@@ -178,7 +185,7 @@ function scene(newUnitId: () => string = () => 'unit-fixed', tableSet?: Worktree
     { id: BRANCH_ID, local: true, remote: false, activated: true, activeKey: ACTIVE_BRANCH_KEY }
   ]);
   probe.seed(WorkingTreeActivationState, [
-    { id: WORKING_TREE_ACTIVATION_STATE_ID, activationRevision: 3, branchGenerationSeq: 1 }
+    { id: WORKING_TREE_ACTIVATION_STATE_ID, activationRevision: 0, branchGenerationSeq: 1 }
   ]);
   probe.seed(WorkingTreeState, [
     {
@@ -197,7 +204,15 @@ function scene(newUnitId: () => string = () => 'unit-fixed', tableSet?: Worktree
   // `executorHostOf()` 结构化地问 executor 要 `adapter`；给它一个**可辨识的**对象，
   // 这样「业务写发到了本事务的门面上」才有断言形态，而不是只能看它没挂起。
   const facade: WorkingTreeWriteHost = { runInTransaction: host.runInTransaction };
-  Object.assign(probe.executor, { adapter: facade });
+  Object.assign(probe.executor, {
+    adapter: facade,
+    tableRef: () => '"post"',
+    query: async (sql: string) => {
+      const columns = [...sql.split(' FROM ')[0].matchAll(/"(\w+)"/g)].map(([, column]) => column);
+      const rows = LOCAL_POSTS.filter(id => sql.includes(`'${id}'`));
+      return { columns, rows: rows.map(id => columns.map(column => (column === 'id' ? id : '原值'))) };
+    }
+  });
 
   return {
     probe,
@@ -568,14 +583,14 @@ describe('挂载点 2：本地 mergeChanges —— 捕获源是 actions', () => 
       stage.host,
       async () => undefined,
       actionsOf({
-        inserts: [['app:Post:p1', titleChange()]],
+        inserts: [['app:Post:p9', titleChange()]],
         updates: [['app:Post:p2', titleChange()]],
         deletes: [['app:Post:p3', { patch: null, inversePatch: { title: '原值' } } as unknown as SwitchVersionChange]]
       })
     );
 
     expect(stage.entries().map(entry => [entry.entityId, entry.operation])).toEqual([
-      ['p1', 'insert'],
+      ['p9', 'insert'],
       ['p2', 'update'],
       ['p3', 'delete']
     ]);

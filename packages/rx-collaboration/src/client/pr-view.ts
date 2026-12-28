@@ -73,6 +73,7 @@ import {
   emptyState,
   input,
   isChecked,
+  linkClass,
   loading,
   plainClick,
   section,
@@ -81,6 +82,7 @@ import {
   tabList,
   tabPanel,
   textarea,
+  toned,
   userElement,
   valueText,
   withParts,
@@ -144,7 +146,7 @@ const statusColors: Readonly<Record<PullRequest['status'], string>> = {
 };
 /** 详情页头的状态胶囊（GitHub 的 Open / Merged / Closed / Draft 胶囊）：实心底色配对应的前景色。 */
 const statePills: Readonly<Record<PullRequest['status'], string>> = {
-  draft: 'bg-base-content/60 text-base-100',
+  draft: 'bg-base-content/70 text-base-100',
   review: 'bg-success text-success-content',
   closed: 'bg-error text-error-content',
   merged: 'bg-[#8957e5] text-white'
@@ -168,9 +170,9 @@ const tabLooks: Readonly<Record<ChangeRequestTab, { label: string; icon: IconNam
   commits: { label: '版本', icon: 'git-commit-horizontal' },
   files: { label: '改动', icon: 'file-diff' }
 };
-/** 分支名胶囊（GitHub 的分支名）：浅底、链接色、等宽字体；主干一样写成胶囊。 */
+/** 分支名胶囊（GitHub 的分支名）：主色的浅底、正文色、等宽字体；主干一样写成胶囊。 */
 const branchPillClass =
-  'inline-flex min-w-0 max-w-full items-center truncate rounded-full bg-primary/10 px-2 py-0.5 font-mono text-xs text-[color-mix(in_oklab,var(--color-primary),var(--color-base-content)_40%)]';
+  'inline-flex min-w-0 max-w-full items-center truncate rounded-full bg-primary/10 px-2 py-0.5 font-mono text-xs text-base-content';
 /** 分支名胶囊：名称是用户内容，太长被截断时悬停读到全名。 */
 function branchPill(name: string): HTMLElement {
   const pill = userElement('span', name, branchPillClass);
@@ -773,7 +775,7 @@ export class PullRequestView {
     item.append(icon(status.icon, `mt-0.5 size-4 ${statusColors[pr.status]}`));
     const body = element('div', '', 'min-w-0 flex-1 space-y-1');
     const titleLine = element('div', '', 'flex flex-wrap items-center gap-x-2 gap-y-1');
-    const link = element('a', '', 'min-w-0 break-words font-semibold text-base-content hover:text-primary');
+    const link = element('a', '', 'min-w-0 break-words font-semibold text-base-content hover:underline');
     link.href = siteHref(changeRequestPath(pr.id));
     link.dataset['testid'] = 'pull-row-title';
     link.append(userElement('span', pr.title), element('span', ` · ${tx(status.label)}`, 'sr-only', true));
@@ -877,11 +879,11 @@ export class PullRequestView {
     card.append(top, this.stateLine(pr, task));
     const unpushed = this.localUnpushed(pr, task?.ownerId === user.id);
     if (unpushed) {
-      const note = element(
+      const note = toned(
         'p',
         tx('本机还有 {v0} 项未推送，审核的仍是已推送的版本', { v0: unpushed }),
-        'text-sm text-warning',
-        true
+        'warning',
+        'text-sm'
       );
       note.setAttribute('role', 'status');
       note.dataset['testid'] = 'pr-unpushed-note';
@@ -968,7 +970,7 @@ export class PullRequestView {
     head.append(avatar(name, 'xs'), element('span', tx('{v0} 发起了这条变更请求', { v0: name }), 'break-all', true));
     const body = element('div', '', 'px-4 py-3 text-sm');
     if (!pr.description) {
-      body.append(element('p', '没有说明', 'italic text-base-content/60'));
+      body.append(element('p', '没有说明', 'italic text-base-content/70'));
       card.append(head, body);
       return card;
     }
@@ -1063,7 +1065,7 @@ export class PullRequestView {
       icon('arrow-right', 'size-3.5 text-base-content/50'),
       element('span', '主干', branchPillClass)
     );
-    const link = element('a', '在分支页查看', 'link link-primary text-xs');
+    const link = element('a', '在分支页查看', `${linkClass} text-xs`);
     link.href = siteHref(workbenchPath('branches'));
     link.addEventListener('click', event => {
       if (plainClick(event)) this.navigate(workbenchPath('branches'));
@@ -1361,7 +1363,7 @@ export class PullRequestView {
   private commits(pr: PullRequest, detail: PullRequestDetail) {
     const view = element('div', '', 'space-y-3');
     const title = element('div', '', 'flex flex-wrap items-center gap-2');
-    title.append(element('h4', '版本历史', 'text-sm font-semibold'));
+    title.append(element('h3', '版本历史', 'text-sm font-semibold'));
     const prior = this.controller.snapshot?.tasks.find(task => task.id === pr.taskId)?.succeededFrom ?? null;
     if (prior !== null)
       title.append(
@@ -2102,7 +2104,7 @@ export class PullRequestView {
     const entitled = !!enabler && enabler.generation === flag.generation && enabler.permissions.includes('merge');
     if (!entitled || this.taskOf(pr).head !== flag.source) {
       const text = entitled ? '自动合并已失效：来源分支有了新版本' : '自动合并已失效：开启者已没有合并权，需重新开启';
-      const node = element('p', text, 'text-xs text-warning break-words');
+      const node = toned('p', tx(text), 'warning', 'text-xs break-words');
       node.dataset['testid'] = 'auto-merge-lapsed';
       return [node];
     }
@@ -2266,7 +2268,7 @@ export class PullRequestView {
     const links = threads
       .filter(thread => thread.prId === pr.id)
       .map(thread => {
-        const link = element('a', '查看讨论', 'link link-primary text-xs');
+        const link = element('a', '查看讨论', `${linkClass} text-xs`);
         link.href = siteHref(changeRequestPath(pr.id, 'conversation', thread.id));
         link.dataset['threadId'] = thread.id;
         link.addEventListener('click', event => {
@@ -2665,7 +2667,7 @@ export class PullRequestView {
       node.dataset['testid'] = 'stage-approvers';
       return [node];
     }
-    const none = element('p', '当前没有可以批准此变更的成员', 'text-xs font-medium text-warning');
+    const none = toned('p', tx('当前没有可以批准此变更的成员'), 'warning', 'text-xs font-medium');
     none.dataset['testid'] = 'stage-no-approver';
     const outlets: HTMLElement[] = [];
     if (this.allows('invite'))
@@ -3129,7 +3131,7 @@ export class PullRequestView {
       popup.classList.remove('hidden');
       if (!matches.length) {
         // 列表框里至少要有一个选项：说明本身做成停用的选项
-        const none = element('div', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/60');
+        const none = element('div', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/70');
         none.setAttribute('role', 'option');
         none.setAttribute('aria-disabled', 'true');
         none.setAttribute('aria-selected', 'false');
@@ -3393,7 +3395,7 @@ export class PullRequestView {
     line.append(
       element('span', this.who(event.actorId), 'font-medium text-base-content', true),
       element('span', description.text, '', true),
-      wrap('span', timeElement(event.at), 'text-xs text-base-content/60')
+      wrap('span', timeElement(event.at), 'text-xs text-base-content/70')
     );
     body.append(line);
     row.append(badge, body);
@@ -3413,7 +3415,7 @@ export class PullRequestView {
     mark.append(icon(look.icon, 'size-4'));
     const said = tx(look.said, { v0: this.who(review.reviewerId), v1: this.who(review.dismissedReviewerId) });
     const line = element('p', '', 'flex flex-wrap items-baseline gap-x-2 break-words');
-    line.append(element('span', said, '', true), wrap('span', timeElement(review.at), 'text-xs text-base-content/60'));
+    line.append(element('span', said, '', true), wrap('span', timeElement(review.at), 'text-xs text-base-content/70'));
     const body = element('div', '', 'min-w-0 flex-1 space-y-1.5 pt-1');
     body.append(line);
     if (review.reason) {

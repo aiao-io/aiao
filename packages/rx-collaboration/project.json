@@ -23,29 +23,14 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/apps/react/src/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/angular/src/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/vue/src/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/react/app.config.json",
-        "{workspaceRoot}/rx-admin-template/apps/angular/app.config.json",
-        "{workspaceRoot}/rx-admin-template/apps/vue/app.config.json",
-        "{workspaceRoot}/rx-admin-template/apps/react/README.md",
-        "{workspaceRoot}/rx-admin-template/apps/angular/README.md",
-        "{workspaceRoot}/rx-admin-template/apps/vue/README.md",
-        "{workspaceRoot}/rx-admin-template/apps/storefront/README.md",
-        "{workspaceRoot}/rx-admin-template/README.md",
-        "{workspaceRoot}/rx-admin-template/deploy/README.md",
-        "{workspaceRoot}/rx-admin-template/scripts/dev/**/*",
-        "{workspaceRoot}/rx-admin-template/scripts/**/*",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
-        "{workspaceRoot}/rx-admin-template/schema/**/*",
+        "{workspaceRoot}/apps/rx-collaboration-e2e/**/*",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
         "{workspaceRoot}/packages/rx-model-vue/src/**/*",
+        "{workspaceRoot}/packages/rx-admin/admin.css",
         "{workspaceRoot}/docker/docker-compose.ci.yml",
-        "{workspaceRoot}/docker/supabase-ci-identity.sh"
+        "{workspaceRoot}/docker/supabase-ci-identity.sh",
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs"
       ],
       "dependsOn": ["build-server"]
     },
@@ -77,25 +62,7 @@
         "command": "node scripts/pack.mjs"
       },
       "metadata": {
-        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用法见 README「装进别的仓库」"
-      }
-    },
-    "build-validation-page": {
-      "executor": "nx:run-commands",
-      "dependsOn": ["^build"],
-      "cache": true,
-      "inputs": [
-        "default",
-        "^production",
-        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/validation/page/**/*"
-      ],
-      "outputs": ["{projectRoot}/dist/validation-page"],
-      "options": {
-        "cwd": "packages/rx-collaboration",
-        "command": "node scripts/build-validation-page.mjs"
-      },
-      "metadata": {
-        "description": "ADMIN-US-226 test-only page (esbuild): opens a space database on sqlite-wasm main thread + IndexedDB for the technical validations; served only by the validation entry, never part of the three app builds"
+        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用到声明的平台版本里没有的能力时停下，--allow-unreleased 放行并在版本里留痕；用法见 README「装进别的仓库」"
       }
     },
     "serve-api": {
@@ -192,11 +159,8 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/schema/**/*",
         "{workspaceRoot}/docker/sql/**/*",
-        "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*",
-        "{workspaceRoot}/rx-admin-template/scripts/dev/**/*",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs"
+        "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*"
       ],
       "options": {
         "cwd": "packages/rx-collaboration",

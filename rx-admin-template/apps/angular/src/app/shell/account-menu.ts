@@ -1,7 +1,11 @@
+import { registerOrders } from '@aiao/rx-admin-template-orders/entry';
 import { mountAccount } from '@aiao/rx-collaboration/auth';
 import { afterNextRender, Component, DestroyRef, ElementRef, inject, input, viewChild } from '@angular/core';
 import { appConfig } from '../app-config';
 import { workbenchShell } from './workbench-shell';
+
+// 订单库（ADMIN-US-284 AC#12）：列进「此设备上的数据」与退出确认，移除工作台副本时一起移除；工厂按需加载，不进首屏
+registerOrders(() => import('../rx/order-database').then(module => module.createOrderDatabase));
 
 /**
  * 当前账号与设备数据入口：顶栏右侧与侧栏底部各挂一个（顶栏只显示头像，D-26），邮箱与登录状态、「此设备上的数据」（ADMIN-US-234）与
@@ -32,9 +36,7 @@ export class AccountMenu {
         staleDays: appConfig.staleUnpushedDays,
         // 「此设备上的数据」（ADMIN-US-234）：工作台库的移除入口按需加载，不进首屏
         deviceData: {
-          teamDatabase: () => import('../rx/team-database').then(module => module.createTeamDatabase),
-          // 订单库（ADMIN-US-284 AC#12）：移除工作台副本时一起移除，同样按需加载
-          orderDatabase: () => import('../rx/order-database').then(module => module.createOrderDatabase)
+          teamDatabase: () => import('../rx/team-database').then(module => module.createTeamDatabase)
         }
       });
       destroy.onDestroy(dispose);

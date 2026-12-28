@@ -169,7 +169,12 @@ function facts(input: SubmitDialogInput, merge: boolean): HTMLElement[] {
   list.append(element('li', versionsLine(input, merge), '', true));
   if (input.unpushed)
     list.append(
-      element('li', tx('本机还有 {v0} 项未推送的修改，不纳入这次送审', { v0: input.unpushed }), 'text-warning', true)
+      element(
+        'li',
+        tx('本机还有 {v0} 项未推送的修改，不纳入这次送审', { v0: input.unpushed }),
+        'font-medium text-base-content',
+        true
+      )
     );
   list.append(...afterwards(input));
   return [list];

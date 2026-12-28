@@ -1,8 +1,13 @@
+import type { Records, Value } from '@aiao/rx-collaboration/testing/e2e';
+import {
+  customerOrders,
+  diffRecords,
+  roleFixture,
+  type CustomerOrderFixture,
+  type RoleFixture
+} from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import type { Records, Value } from '../../../../../packages/rx-collaboration/src/model.js';
-import { customerOrders, roleFixture, type CustomerOrderFixture, type RoleFixture } from '../fixtures.js';
 import { serverOrders as customerCopies } from '../storefront/support.js';
 import {
   accountContext,

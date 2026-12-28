@@ -16,6 +16,7 @@ import { namespaceOf } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from '../server/admin-stack.testing.js';
 import { seedMember } from '../server/memory.testing.js';
+import { commandCalls } from '../source-checks.testing.js';
 import { teamCommandTypes, type TeamCommandType } from '../team-commands/families.js';
 import { CollaborationController } from './controller.js';
 import {
@@ -460,9 +461,9 @@ describe('走平台的十三种一种也不发到 Admin 的命令地址（ADMIN-
     const using = (pattern: RegExp) =>
       sources.filter(name => pattern.test(readFileSync(new URL(name, directory), 'utf8')));
     expect(sources.length).toBeGreaterThan(100);
-    expect(using(/\bapi\s*\.\s*command\s*\(/)).toEqual(['command-route.ts']);
-    expect(using(/\b(?:reader|reads)\s*\.\s*receipt\s*\(/)).toEqual(['command-route.ts']);
-    expect(using(/\/commands[`'"]/)).toEqual(['api.ts']);
+    expect(using(commandCalls.send)).toEqual(['command-route.ts']);
+    expect(using(commandCalls.receipt)).toEqual(['command-route.ts']);
+    expect(using(commandCalls.address)).toEqual(['api.ts']);
   });
 });
 

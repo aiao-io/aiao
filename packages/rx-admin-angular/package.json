@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-admin-angular",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Angular bindings for the AiaoRX admin shell: layout, preferences drawer, tab bar, command palette and lock screen.",
   "homepage": "https://docs.aiao.io/docs",
   "bugs": {

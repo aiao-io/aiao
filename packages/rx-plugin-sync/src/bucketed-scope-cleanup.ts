@@ -15,6 +15,7 @@ import {
 import { AiaoRxBucketCleanupBlockedError } from './bucket-cleanup-blocked-error.js';
 import { blockingForeignKeysTo, findBlockingReferences, type CleanupCandidate } from './bucket-cleanup-references.js';
 import { commitAndRecord } from './committed-transaction.js';
+import { localIdCandidates } from './entity-id-candidates.js';
 import { createEmptyActions, queryPendingLocalChanges } from './pull-conflict-utils.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from './scoped-sync.entity.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
@@ -204,7 +205,7 @@ export async function findRowsWithoutMappings(
     scope.entity,
     scope.branchId,
     lastPushedChangeId,
-    ids.flatMap(localIdCandidatesFromStoredIdentity)
+    ids.map(entityId => localIdCandidatesFromStoredIdentity(entityId)[0])
   );
   for (const entityId of ids) {
     const remaining = (await findRowsByEntityId(rowRepository, scope, entityId)).filter(row => !isInScope(row, scope));
@@ -231,15 +232,6 @@ async function findLocalEntity(
     if (rows[0]) return rows[0];
   }
   return null;
-}
-
-export function localIdCandidates(entityId: AiaoRxEntityId): AiaoRxEntityId[] {
-  const result: AiaoRxEntityId[] = [entityId];
-  if (typeof entityId === 'string' && /^-?(?:0|[1-9]\d*)$/.test(entityId)) {
-    const number = Number(entityId);
-    if (Number.isSafeInteger(number)) result.push(number);
-  }
-  return result;
 }
 
 export function localIdCandidatesFromStoredIdentity(entityIdentity: string): AiaoRxEntityId[] {

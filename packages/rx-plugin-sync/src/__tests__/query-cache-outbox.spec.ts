@@ -20,16 +20,19 @@ import {
   AiaoRxChange,
   AiaoRxIdentityMismatchError,
   AiaoRxSync,
+  type ConflictResolver,
   createEntitySyncResolver,
   Entity,
   ENTITY_STATIC_TYPES,
   EntityBase,
   getEntityMetadata,
   PropertyType,
+  RelationKind,
   type SyncOptions,
   SyncType,
   WorktreeTableSet
 } from '@aiao/rx';
+import { PushInFlightRegistry } from '@aiao/rx-plugin-history';
 import { defer, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryCacheEntityIdentifier } from '../index.js';
@@ -40,7 +43,12 @@ import { detachedReachability } from './fixtures/reachability.js';
   name: 'CachedRecipe',
   properties: [
     { name: 'title', type: PropertyType.string },
-    { name: 'servings', type: PropertyType.number }
+    { name: 'servings', type: PropertyType.number, columnName: 'servings_count' },
+    { name: 'note', type: PropertyType.json, nullable: true },
+    { name: 'done', type: PropertyType.boolean, nullable: true }
+  ],
+  relations: [
+    { name: 'origin', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'CachedRecipe', mappedProperty: '', nullable: true }
   ],
   sync: {
     type: SyncType.QueryCache,
@@ -153,8 +161,13 @@ const setup = (options: SetupOptions = {}) => {
       changeQueries.push(query);
       const rules = (query as { where: { rules: Array<{ field: string; operator: string; value: unknown }> } }).where
         .rules;
-      const watermark = rules.find(rule => rule.field === 'id' && rule.operator === '>');
-      return watermark ? changeRows.filter(row => row.id > (watermark.value as number)) : changeRows;
+      const boundOf = (operator: string) =>
+        rules.find(rule => rule.field === 'id' && rule.operator === operator)?.value as number | undefined;
+      const [after, atMost] = [boundOf('>') ?? -Infinity, boundOf('<=') ?? Infinity];
+      const matched = changeRows.filter(row => row.id > after && row.id <= atMost);
+      // 查最新变更号那一次按 id 倒序取一条
+      const { orderBy, limit } = query as { orderBy?: Array<{ sort: string }>; limit?: number };
+      return orderBy?.[0]?.sort === 'desc' ? matched.toReversed().slice(0, limit) : matched;
     }),
     update: vi.fn(async (entity: AiaoRxChange, patch: Partial<AiaoRxChange>) => Object.assign(entity, patch))
   };
@@ -195,7 +208,11 @@ const setup = (options: SetupOptions = {}) => {
     }),
     getMetadataByIds: vi.fn(() => of(new Map<string, string>())),
     upsertMany: vi.fn(() => of(undefined)),
-    deleteByIds: vi.fn(() => of(undefined))
+    deleteByIds: vi.fn(() => of(undefined)),
+    // 推进水位线在事务里先复查队列，复查与写走的是同一套仓储
+    transaction: vi.fn(async (run: (executor: unknown) => Promise<unknown>) =>
+      run({ getRepository: (EntityType: unknown) => localAdapter.getRepository(EntityType) })
+    )
   };
 
   const remoteAdapter = {
@@ -213,6 +230,8 @@ const setup = (options: SetupOptions = {}) => {
   };
 
   const reachability = detachedReachability();
+  const pushInFlight = new PushInFlightRegistry();
+  const refreshPushProgress = vi.fn<() => void>();
 
   // 计数走 `entityManager` 那条入口（与 `updatePushableCount` 同源），不是上面的
   // `localAdapter.getRepository` —— 两条入口的返回类型不同，探针也得分开。
@@ -240,11 +259,14 @@ const setup = (options: SetupOptions = {}) => {
     // 没换挂过的实例挂的是主表集，当前分支按它读（US-314 B1.4）
     worktreeTableSet: WorktreeTableSet.MAIN,
     // 取远端适配器的正路：直接给实例，不附带任何仓储。
-    remoteAdapter$: of(remoteAdapter)
+    remoteAdapter$: of(remoteAdapter),
+    versionManager: { syncBridge: { pushInFlight, refreshPushProgress } }
   } as unknown as AiaoRx;
 
   return {
     rx,
+    pushInFlight,
+    refreshPushProgress,
     assertCallerIdentity,
     branchRepo,
     changeRepo,
@@ -285,6 +307,34 @@ const rulesOf = (query: unknown): Array<{ field: string; operator: string; value
 beforeEach(() => {
   nextChangeId = 1;
 });
+
+/** 远端的一张表，删上级时连下级一起删（服务端外键是 `ON DELETE CASCADE`）；`rows` 是行 id → 上级 id */
+const cascadingRemote = (ctx: ReturnType<typeof setup>, rows: Map<string, string | null>) => {
+  const drop = (id: string): void => {
+    rows.delete(id);
+    for (const [child, parentId] of [...rows]) if (parentId === id) drop(child);
+  };
+  ctx.remoteAdapter.fetchMetadata.mockImplementation(() =>
+    defer(() => of([...rows.keys()].map(id => ({ id, updatedAt: '2026-01-01T00:00:00.000Z' }))))
+  );
+  ctx.remoteAdapter.delete.mockImplementation(((_entity: string, [id]: string[]) =>
+    defer(() => {
+      drop(id);
+      return of(undefined);
+    })) as never);
+  ctx.remoteAdapter.create.mockImplementation(((_entity: string, data: { id: string; parentId: string | null }) =>
+    defer(() => {
+      if (data.parentId !== null && !rows.has(data.parentId)) return throwError(() => new Error('409 上级不存在'));
+      rows.set(data.id, data.parentId);
+      return of(data);
+    })) as never);
+  ctx.remoteAdapter.update.mockImplementation(((_entity: string, id: string, patch: { parentId: string }) =>
+    defer(() => {
+      if (!rows.has(id)) return throwError(() => new Error('404 没有这一行'));
+      rows.set(id, patch.parentId);
+      return of({ id, ...patch });
+    })) as never);
+};
 
 describe('flushQueryCacheOutbox', () => {
   describe('取待推行', () => {
@@ -421,6 +471,91 @@ describe('flushQueryCacheOutbox', () => {
 
       await expect(flush(ctx)).resolves.toMatchObject({ replayed: 0 });
       expect(ctx.assertCallerIdentity).not.toHaveBeenCalled();
+    });
+  });
+
+  // 撤销与重做按「水位线 + 在飞认领」判断推没推：补发途中水位线还没动，只有认领能拦住它们
+  describe('补发途中的认领', () => {
+    const KEY = `${NAMESPACE}:CachedRecipe`;
+    const twoInserts = () => [
+      change({ type: 'INSERT', entityId: 'r1', patch: { id: 'r1', title: '红烧肉' } }),
+      change({ type: 'INSERT', entityId: 'r2', patch: { id: 'r2', title: '回锅肉' } })
+    ];
+
+    it('从第一个远端请求到水位线落库都认领着，之后放开，再让历史侧重查', async () => {
+      const ctx = setup({ changes: twoInserts() });
+      const seen: Array<[string, number | undefined]> = [];
+      const claimed = (at: string): number => seen.push([at, ctx.pushInFlight.snapshot().get(KEY)]);
+      ctx.remoteAdapter.fetchMetadata.mockImplementation(() => defer(() => (claimed('探测'), of([]))));
+      ctx.remoteAdapter.create.mockImplementation((_entity, data) => defer(() => (claimed('新建'), of(data))));
+      ctx.syncRepo.update.mockImplementation(async (entity, patch) => {
+        claimed('水位线');
+        return Object.assign(entity, patch);
+      });
+      ctx.refreshPushProgress.mockImplementation(() => void claimed('重查'));
+
+      await flush(ctx);
+
+      expect(seen).toEqual([
+        ['探测', 2],
+        ['新建', 2],
+        ['新建', 2],
+        ['水位线', 2],
+        ['重查', undefined]
+      ]);
+    });
+
+    it('认领之前选出、随后被撤销的那条：认领之后的复查剔除它，不发，水位线也不越过它', async () => {
+      const changes = twoInserts();
+      const ctx = setup({ changes });
+      ctx.changeRepo.find.mockResolvedValueOnce([...changes]);
+      changes.pop();
+
+      const result = await flush(ctx);
+
+      expect(ctx.remoteAdapter.create.mock.calls.map(([, data]) => (data as { id: string }).id)).toEqual(['r1']);
+      expect(result).toMatchObject({ originalCount: 1, replayed: 1, watermark: 1 });
+    });
+
+    it('认领之前选出的全被撤销了：一个请求都不发，水位线不动，认领放开', async () => {
+      const changes = twoInserts();
+      const ctx = setup({ changes });
+      ctx.changeRepo.find.mockResolvedValueOnce([...changes]);
+      changes.length = 0;
+
+      await expect(flush(ctx)).resolves.toMatchObject({ originalCount: 0, watermark: null });
+
+      expect(ctx.remoteAdapter.fetchMetadata).not.toHaveBeenCalled();
+      expect(ctx.syncRepo.update).not.toHaveBeenCalled();
+      expect(ctx.pushInFlight.snapshot().size).toBe(0);
+    });
+
+    it.each([
+      [
+        '远端拒绝，整轮照常交回',
+        (ctx: ReturnType<typeof setup>) =>
+          ctx.remoteAdapter.create.mockImplementation(() => throwError(() => new Error('403')))
+      ],
+      [
+        '水位线写不进去，整轮抛出',
+        (ctx: ReturnType<typeof setup>) => ctx.syncRepo.update.mockRejectedValue(new Error('disk'))
+      ]
+    ])('%s：认领放开，历史侧也重查', async (_kind, breakIt) => {
+      const ctx = setup({ changes: twoInserts() });
+      breakIt(ctx);
+
+      await flush(ctx).catch(() => undefined);
+
+      expect(ctx.pushInFlight.snapshot().size).toBe(0);
+      expect(ctx.refreshPushProgress).toHaveBeenCalledOnce();
+    });
+
+    it('没有待推的行：不认领，也不惊动历史侧', async () => {
+      const ctx = setup({ changes: [] });
+
+      await flush(ctx);
+
+      expect(ctx.refreshPushProgress).not.toHaveBeenCalled();
     });
   });
 
@@ -808,6 +943,297 @@ describe('flushQueryCacheOutbox', () => {
     });
   });
 
+  describe('远端还是本机补发写的那一版', () => {
+    const AUTHORED = new Date('2026-03-01T10:00:00Z');
+    const WRITTEN = '2026-03-01T10:05:00.123Z';
+    /** 本机写之前，远端的时间 */
+    const OLD = '2026-01-01T00:00:00.001Z';
+    const RECIPE = { title: '粥', servings: 2, note: null as string | null };
+    const edit = (entityId: string, title: string) =>
+      change({ type: 'UPDATE', entityId, patch: { title }, inversePatch: { title: RECIPE.title } });
+
+    interface Scene {
+      /** 第一轮写完，远端回的整行 */
+      receipt: Record<string, unknown>;
+      /** 第二轮补发的那一条 */
+      second: Pick<AiaoRxChange, 'type' | 'patch' | 'inversePatch'>;
+      /** 第二轮整行读到的；不给就是和回执一样，`null` 是没读到这一行 */
+      reread?: Record<string, unknown> | null;
+      writtenAt?: string;
+      /** 第二轮那一条是什么时候改的 */
+      authoredAt?: Date;
+    }
+
+    /** 先补发改名，再补发 `second`；远端的 `updatedAt` 停在本机写的那一版 */
+    const replayTwice = async (scene: Scene) => {
+      const { receipt, second, reread = receipt, writtenAt = WRITTEN, authoredAt = AUTHORED } = scene;
+      const changes = [edit('r1', '白粥')];
+      const ctx = setup({ changes, remoteMetadata: [{ id: 'r1', updatedAt: OLD }] });
+      ctx.remoteAdapter.update.mockReturnValue(of({ id: 'r1', updatedAt: writtenAt, ...receipt }) as never);
+      expect(await flush(ctx)).toMatchObject({ replayed: 1, failures: [] });
+
+      changes.push(change({ ...second, entityId: 'r1', createdAt: authoredAt, updatedAt: authoredAt }));
+      ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: writtenAt }]));
+      ctx.remoteAdapter.findByIds.mockReturnValue(of(reread ? [{ id: 'r1', updatedAt: writtenAt, ...reread }] : []));
+      return { ctx, result: await flush(ctx) };
+    };
+    const removing = (row: Record<string, unknown>) => ({ type: 'DELETE' as const, patch: null, inversePatch: row });
+    const renaming = { type: 'UPDATE' as const, patch: { title: '皮蛋粥' }, inversePatch: { title: '白粥' } };
+    const OWN = { ...RECIPE, title: '白粥' };
+    const KEPT = { replayed: 1, conflicts: [], failures: [] };
+    const YIELDED = { replayed: 0, conflicts: ['r1'], failures: [] };
+
+    it('整行都对得上：删除发得出去', async () => {
+      const { ctx, result } = await replayTwice({ receipt: OWN, second: removing(OWN) });
+
+      expect(result).toMatchObject(KEPT);
+      expect(ctx.remoteAdapter.findByIds.mock.calls).toEqual([['CachedRecipe', ['r1']]]);
+    });
+
+    it('回执缺一列：不知道别人改没改过它，删除不发，也不用再读一次', async () => {
+      const { title, servings } = OWN;
+
+      const { ctx, result } = await replayTwice({ receipt: { title, servings }, second: removing(OWN) });
+      expect(result).toMatchObject(YIELDED);
+      // 唯一的一次是判负之后取远端那一行
+      expect(ctx.remoteAdapter.findByIds).toHaveBeenCalledOnce();
+    });
+
+    it('回执用物理列名：认得出是哪一列，别人改过的不盖掉，没改过的照发', async () => {
+      const { servings, ...rest } = OWN;
+
+      const same = await replayTwice({ receipt: { ...rest, servings_count: servings }, second: removing(OWN) });
+      expect(same.result).toMatchObject(KEPT);
+      const changed = await replayTwice({ receipt: { ...rest, servings_count: 9 }, second: removing(OWN) });
+      expect(changed.result).toMatchObject(YIELDED);
+    });
+
+    it.each([
+      ['创建时间是远端自己填的', { createdAt: new Date('2026-02-01T00:00:00Z') }, { createdAt: WRITTEN }],
+      ['json 里有日期', { note: { due: new Date(WRITTEN) } }, { note: { due: WRITTEN } }],
+      ['json 回的是文本', { note: { a: 1, b: [2] } }, { note: '{"b":[2],"a":1}' }],
+      ['json 标量回的是文本', { note: '粥' }, { note: '"粥"' }],
+      ['json 数字回的是文本', { note: 5 }, { note: '5' }],
+      ['json 的 null 回的是文本', { note: null }, { note: 'null' }],
+      ['布尔回的是 1', { done: true }, { done: 1 }],
+      ['布尔回的是 0', { done: false }, { done: 0 }],
+      ['数字回的是文本', { servings: 2 }, { servings: '2.00' }]
+    ])('%s：不算别人改的，删除发得出去', async (_what, local, remote) => {
+      const { result } = await replayTwice({
+        receipt: { ...OWN, ...remote },
+        second: removing({ ...OWN, ...local })
+      });
+      expect(result).toMatchObject(KEPT);
+    });
+
+    it.each([
+      ['日期被清空', { note: new Date(0) }, { note: null }],
+      ['json 少了一项', { note: { a: 1, b: 2 } }, { note: { a: 1 } }],
+      ['json 变成了一段文本', { note: { a: 1 } }, { note: '没有了' }],
+      ['json 里的开关换成了数字', { note: { limit: true } }, { note: { limit: 10 } }],
+      ['json 里的开关换成了 1', { note: { limit: true } }, { note: { limit: 1 } }],
+      ['布尔列里写进了别的数字', { done: true }, { done: 2 }],
+      ['数字换了，写法也换了', { servings: 2 }, { servings: '3' }],
+      ['数字被清成空文本', { servings: 0 }, { servings: '' }]
+    ])('%s：是别人改的，删除不发', async (_what, local, remote) => {
+      const { result } = await replayTwice({
+        receipt: { ...OWN, ...remote },
+        second: removing({ ...OWN, ...local })
+      });
+      expect(result).toMatchObject(YIELDED);
+    });
+
+    // 别的客户端可能在同一个时间刻度里又写了一次。只记到秒的远端最容易撞上，记到毫秒的也会
+    describe.each([
+      ['秒', '2026-03-01T10:05:00.000Z'],
+      ['毫秒', WRITTEN]
+    ])('远端的时间记到%s：时间对得上还要再读一次整行', (_unit, writtenAt) => {
+      const rereading = async (scene: Partial<Scene>) =>
+        (await replayTwice({ receipt: OWN, second: renaming, writtenAt, ...scene })).result;
+
+      it('整行没变：还是本机那一版，照发', async () => {
+        const { ctx, result } = await replayTwice({ receipt: OWN, second: renaming, writtenAt });
+
+        expect(result).toMatchObject(KEPT);
+        expect(ctx.remoteAdapter.findByIds).toHaveBeenCalledWith('CachedRecipe', ['r1']);
+      });
+
+      it('同一刻里别人又改过：不盖掉，要发的是删除也不删', async () => {
+        const reread = { ...OWN, title: '别人的粥' };
+
+        expect(await rereading({ reread })).toMatchObject(YIELDED);
+        expect(await rereading({ reread, second: removing(OWN) })).toMatchObject(YIELDED);
+      });
+
+      it.each([
+        ['没声明过的列变了', { commentCount: 2 }, { commentCount: 3 }],
+        ['多带一个没声明过的键', {}, { etag: 'x' }],
+        ['数字的写法不同', { servings: 2 }, { servings: '2.00' }],
+        ['json 一次是对象、一次是文本', { note: { a: 1 } }, { note: '{"a":1}' }],
+        ['外键一次写成数字、一次用关系名写成文本', { originId: 7 }, { origin: '7' }]
+      ])('%s：还是本机那一版，照发', async (_what, inReceipt, inReread) => {
+        expect(await rereading({ receipt: { ...OWN, ...inReceipt }, reread: { ...OWN, ...inReread } })).toMatchObject(
+          KEPT
+        );
+      });
+
+      it('同一刻里别人只换了外键：要发的删除不删', async () => {
+        const receipt = { ...OWN, originId: 'o1' };
+
+        expect(await rereading({ receipt, reread: receipt, second: removing(receipt) })).toMatchObject(KEPT);
+        expect(await rereading({ receipt, reread: { ...OWN, origin: 'o2' }, second: removing(receipt) })).toMatchObject(
+          YIELDED
+        );
+      });
+
+      it('只有改的人不同：也是别人写过的', async () => {
+        const receipt = { ...OWN, updatedBy: '我' };
+
+        expect(await rereading({ receipt, reread: { ...receipt, updatedBy: '别人' } })).toMatchObject(YIELDED);
+      });
+
+      it('没读到这一行：不当成自己那一版', async () => {
+        expect(await rereading({ reread: null })).toMatchObject(YIELDED);
+      });
+
+      it('只读到部分列：缺的不是这次要动的就照发，是就不发', async () => {
+        const { title, ...rest } = OWN;
+
+        expect(await rereading({ reread: { title } })).toMatchObject(KEPT);
+        expect(await rereading({ reread: rest })).toMatchObject(YIELDED);
+      });
+
+      it('声明过的计数列变了：改别的列照发，要发的是删除就不删', async () => {
+        const reread = { ...OWN, servings: 3 };
+
+        expect(await rereading({ reread })).toMatchObject(KEPT);
+        expect(await rereading({ reread, second: removing(OWN) })).toMatchObject(YIELDED);
+      });
+
+      it.each([
+        ['删除', removing(RECIPE)],
+        ['再填上空着的那一列', { type: 'UPDATE' as const, patch: { note: '甜' }, inversePatch: { note: null } }]
+      ])('远端从不交回值为空的列：%s照发', async (_what, second) => {
+        const { title, servings } = RECIPE;
+        const row = { id: 'r1', title, servings, updatedAt: writtenAt };
+        const changes = [change({ type: 'INSERT', entityId: 'r1', patch: { ...RECIPE } })];
+        const ctx = setup({ changes, sync: {} });
+        ctx.remoteAdapter.create.mockReturnValue(of(row) as never);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1 });
+
+        changes.push(change({ ...second, entityId: 'r1' }));
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: writtenAt }]));
+        ctx.remoteAdapter.findByIds.mockReturnValue(of([row]));
+        expect(await flush(ctx)).toMatchObject(KEPT);
+      });
+
+      it('回执只有时间：拿上次发出去的值对，对得上照发，对不上不盖掉', async () => {
+        expect(await rereading({ receipt: {}, reread: OWN })).toMatchObject(KEPT);
+        expect(await rereading({ receipt: {}, reread: { ...OWN, title: '别人的粥' } })).toMatchObject(YIELDED);
+      });
+    });
+
+    it('查时间之后别人又写了一版：再读时看到了，按那一版的时间比', async () => {
+      const authoredAt = new Date('2026-03-01T10:06:00Z');
+      const reread = { ...OWN, title: '别人的粥', updatedAt: '2026-03-01T10:07:00.000Z' };
+
+      expect((await replayTwice({ receipt: OWN, reread, second: renaming, authoredAt })).result).toMatchObject(YIELDED);
+    });
+
+    // 边发边读的话，本机刚删掉的上级会让远端把下级的外键一起置空，读到的就像别人改过
+    it('同一批里几行都要再读：合成一次请求，发第一条之前就读完', async () => {
+      const ids = ['r1', 'r2'];
+      const changes = ids.map(id => edit(id, '白粥'));
+      const ctx = setup({ changes, sync: {}, remoteMetadata: ids.map(id => ({ id, updatedAt: OLD })) });
+      ctx.remoteAdapter.update.mockImplementation(((_entity: string, id: string, patch: object) =>
+        of({ id, ...patch, updatedAt: WRITTEN })) as never);
+      expect(await flush(ctx)).toMatchObject({ replayed: 2 });
+      expect(ctx.remoteAdapter.findByIds).not.toHaveBeenCalled();
+
+      changes.push(...['r0', ...ids].map(id => edit(id, '皮蛋粥')));
+      const remoteTimes = ids.map(id => ({ id, updatedAt: WRITTEN }));
+      ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r0', updatedAt: OLD }, ...remoteTimes]));
+      ctx.remoteAdapter.findByIds.mockReturnValue(of(remoteTimes.map(row => ({ ...row, title: '白粥' }))));
+
+      expect(await flush(ctx)).toMatchObject({ replayed: 3, conflicts: [], failures: [] });
+      expect(ctx.remoteAdapter.findByIds.mock.calls).toEqual([['CachedRecipe', ids]]);
+      const [readAt] = ctx.remoteAdapter.findByIds.mock.invocationCallOrder;
+      const [, , firstSentAt] = ctx.remoteAdapter.update.mock.invocationCallOrder;
+      expect(readAt).toBeLessThan(firstSentAt);
+    });
+
+    it('再读整行时断网：只算这一行没发成，前面发成功的照常推进水位线，之后接着发', async () => {
+      const changes = [edit('r1', '白粥')];
+      const ctx = setup({ changes, sync: {}, remoteMetadata: [{ id: 'r1', updatedAt: OLD }] });
+      ctx.remoteAdapter.update.mockReturnValue(of({ id: 'r1', title: '白粥', updatedAt: WRITTEN }) as never);
+      expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: 1 });
+
+      changes.push(edit('r0', '面'), edit('r1', '皮蛋粥'));
+      ctx.remoteAdapter.fetchMetadata.mockReturnValue(
+        of([
+          { id: 'r0', updatedAt: OLD },
+          { id: 'r1', updatedAt: WRITTEN }
+        ])
+      );
+      ctx.remoteAdapter.findByIds.mockReturnValueOnce(throwError(() => new TypeError('Failed to fetch')));
+
+      const failed = await flush(ctx);
+      expect(failed).toMatchObject({ replayed: 1, conflicts: [], watermark: 2 });
+      expect(failed.failures).toEqual([{ entityId: 'r1', error: new TypeError('Failed to fetch') }]);
+      expect(ctx.reachability.online).toBe(false);
+
+      ctx.remoteAdapter.findByIds.mockReturnValue(of([{ id: 'r1', title: '白粥', updatedAt: WRITTEN }]));
+      expect(await flush(ctx)).toMatchObject({ replayed: 1, conflicts: [], failures: [], watermark: 3 });
+    });
+
+    it('自定义解决器抛错：照旧抛出，不记成某一行没发成', async () => {
+      const ctx = setup({ changes: [edit('r1', '白粥')], remoteMetadata: [{ id: 'r1', updatedAt: WRITTEN }] });
+      const conflictResolver: ConflictResolver = {
+        resolve: async () => {
+          throw new Error('解决器坏了');
+        },
+        resolveAll: async () => []
+      };
+
+      await expect(flushQueryCacheOutbox(ctx.rx, NAMESPACE, 'CachedRecipe', { conflictResolver })).rejects.toThrow(
+        '解决器坏了'
+      );
+    });
+
+    describe('新建时远端填了本地为空的列，接着改一次、再删', () => {
+      const SECOND = '2026-03-01T10:06:00.123Z';
+
+      /** `later` 是第二轮写完时远端的 `note` */
+      const removeAfterEdit = async (later: string) => {
+        const row = { id: 'r1', ...RECIPE, note: '远端填的' };
+        const changes = [change({ type: 'INSERT', entityId: 'r1', patch: { ...RECIPE } })];
+        const ctx = setup({ changes, sync: {} });
+        ctx.remoteAdapter.create.mockReturnValue(of({ ...row, updatedAt: WRITTEN }) as never);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1 });
+
+        changes.push(edit('r1', '白粥'));
+        const written = { ...row, title: '白粥', note: later, updatedAt: SECOND };
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: WRITTEN }]));
+        ctx.remoteAdapter.findByIds.mockReturnValue(of([{ ...row, updatedAt: WRITTEN }]));
+        ctx.remoteAdapter.update.mockReturnValue(of(written) as never);
+        expect(await flush(ctx)).toMatchObject(KEPT);
+
+        changes.push(change({ ...removing({ ...RECIPE, title: '白粥' }), entityId: 'r1' }));
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r1', updatedAt: SECOND }]));
+        ctx.remoteAdapter.findByIds.mockReturnValue(of([written]));
+        return flush(ctx);
+      };
+
+      it('那一列没再变过：还算本机写的，删除发得出去', async () => {
+        expect(await removeAfterEdit('远端填的')).toMatchObject(KEPT);
+      });
+
+      it('那一列后来被别人改过：删除不发', async () => {
+        expect(await removeAfterEdit('别人改的')).toMatchObject(YIELDED);
+      });
+    });
+  });
+
   describe('水位线与失败', () => {
     it('整批成功后把水位线推到本批最大 change id', async () => {
       const ctx = setup({
@@ -841,6 +1267,109 @@ describe('flushQueryCacheOutbox', () => {
       expect(ctx.syncRepo.update).not.toHaveBeenCalled();
       expect(result.watermark).toBeNull();
       expect(result.failures).toHaveLength(1);
+    });
+
+    // 撤销掉的变更不在这一轮里，查不到它，编号上却是空着的一格。白白越过它，重做就再也推不上去
+    it('整批抵消时重做复活了一条更早的：接着补发它，发完才推进水位线', async () => {
+      const revived = change({ type: 'UPDATE', entityId: 'r0', patch: { title: '重做回来的' } });
+      const offset = [
+        change({ type: 'INSERT', entityId: 'r1', patch: { id: 'r1' } }),
+        change({ type: 'DELETE', entityId: 'r1' })
+      ];
+      const ctx = setup({
+        changes: [revived, ...offset],
+        remoteMetadata: [{ id: 'r0', updatedAt: '2026-03-01T09:00:00Z' }]
+      });
+      // 选取与认领之后的复查都读不到它
+      ctx.changeRepo.find.mockResolvedValueOnce([...offset]).mockResolvedValueOnce([...offset]);
+
+      expect(await flush(ctx)).toMatchObject({ originalCount: 3, compacted: 2, replayed: 1, watermark: 3 });
+      expect(ctx.remoteAdapter.update).toHaveBeenCalledOnce();
+      expect(ctx.syncRepo.update).toHaveBeenCalledOnce();
+    });
+
+    it('失败轮次的水位线停在结清的那条上，不越过后面撤销掉的变更', async () => {
+      const [settled, , failed] = ['r1', 'undone', 'r3'].map(entityId =>
+        change({ type: 'INSERT', entityId, patch: { id: entityId } })
+      );
+      const ctx = setup({ changes: [settled, failed] });
+      ctx.remoteAdapter.create.mockImplementationOnce((_entity, data) => of(data));
+      ctx.remoteAdapter.create.mockImplementationOnce(() => throwError(() => new Error('422')));
+
+      expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: settled.id });
+    });
+
+    // 读队列时撤销着、之后被别的标签页重做回来的：编号照旧，排在结清的那条前面
+    it.each([
+      ['排在水位线之下：水位线不动', 1, null],
+      ['排在水位线之上：照常推进', 4, 2]
+    ])('失败轮次里重做复活的变更%s', async (_where, revivedAt, expected) => {
+      const rows = ['r1', 'r2', 'r3', 'r4'].map((_, index) =>
+        change({ id: index + 1, type: 'INSERT', entityId: `r${index + 1}`, patch: { id: `r${index + 1}` } })
+      );
+      const read = rows.filter((_, index) => index !== revivedAt - 1);
+      const ctx = setup({ changes: rows });
+      // 选取与认领之后的复查都读不到它，推进水位线之前的那次读到了
+      ctx.changeRepo.find.mockResolvedValueOnce([...read]).mockResolvedValueOnce([...read]);
+      ctx.remoteAdapter.create
+        .mockImplementationOnce((_entity, data) => of(data))
+        .mockImplementationOnce((_entity, data) => of(data))
+        .mockImplementationOnce(() => throwError(() => new Error('422')));
+
+      expect(await flush(ctx)).toMatchObject({ replayed: 2, watermark: expected });
+    });
+
+    describe('同一个实例记得发过哪几条', () => {
+      const refuse = () => throwError(() => new Error('422'));
+
+      it('清掉本地库重来，变更号撞上发过的：照样补发', async () => {
+        const changes = ['r1', 'r2'].map(entityId => change({ type: 'INSERT', entityId, patch: { title: entityId } }));
+        const ctx = setup({ changes, sync: {} });
+        ctx.remoteAdapter.create.mockImplementationOnce((_entity, data) => of(data)).mockImplementationOnce(refuse);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: 1 });
+
+        // 新库：变更号从 1 重新编，同步记录也是新的。行 id 还是原来的，时间不同
+        const createdAt = new Date('2026-03-02T10:00:00Z');
+        const again = ['r1', 'r9'].map((entityId, index) =>
+          change({ id: index + 1, type: 'INSERT', entityId, patch: { title: '新库的' }, createdAt })
+        );
+        changes.splice(0, changes.length, ...again);
+        Object.assign(ctx.syncRow!, { lastPushedChangeId: null });
+        ctx.remoteAdapter.create.mockClear();
+
+        expect(await flush(ctx)).toMatchObject({ originalCount: 2, replayed: 2, watermark: 2 });
+        expect(ctx.remoteAdapter.create).toHaveBeenCalledTimes(2);
+      });
+
+      it('库没删，只是断开再连：发过的认得出，不重发', async () => {
+        const rows = () => [
+          change({ id: 1, type: 'INSERT', entityId: 'r1', patch: { title: '新建的' } }),
+          change({ id: 2, type: 'UPDATE', entityId: 'r2', patch: { title: '改过的' } })
+        ];
+        const changes = rows();
+        const ctx = setup({ changes, sync: {}, remoteMetadata: [{ id: 'r2', updatedAt: '2026-01-01T00:00:00Z' }] });
+        // 修改先发、发成了；新建被拒，水位线停在它前面
+        ctx.remoteAdapter.create.mockImplementationOnce(refuse);
+        expect(await flush(ctx)).toMatchObject({ replayed: 1, watermark: null });
+
+        // 重新读出来的是另一批对象
+        changes.splice(0, changes.length, ...rows());
+        ctx.remoteAdapter.fetchMetadata.mockReturnValue(of([{ id: 'r2', updatedAt: '2026-03-02T10:00:00Z' }]));
+
+        expect(await flush(ctx)).toMatchObject({ originalCount: 1, replayed: 1, conflicts: [], watermark: 2 });
+        expect(ctx.remoteAdapter.update).toHaveBeenCalledOnce();
+      });
+    });
+
+    it('最早那条就失败了：水位线不动，不越过它前面撤销掉的变更', async () => {
+      const [, failed] = ['undone', 'r2'].map(entityId =>
+        change({ type: 'INSERT', entityId, patch: { id: entityId } })
+      );
+      const ctx = setup({ changes: [failed] });
+      ctx.remoteAdapter.create.mockImplementationOnce(() => throwError(() => new Error('422')));
+
+      expect(await flush(ctx)).toMatchObject({ replayed: 0, watermark: null });
+      expect(ctx.syncRepo.update).not.toHaveBeenCalled();
     });
 
     // 水位线整批不动的话，下一轮会把**已经推上去**的行重新判定一次 —— 那时远端的
@@ -1199,8 +1728,12 @@ describe('flushQueryCacheOutbox', () => {
       expect(ctx.localAdapter.upsertMany).toHaveBeenCalledWith(TENANT_IDENTIFIER, [tenantRow]);
       expect(ctx.localAdapter.deleteByIds).toHaveBeenCalledWith(TENANT_IDENTIFIER, ['r2']);
       // 本地系统表的条件仍按独立的 namespace / entity 两列查：取待推行与修复前的复核都是
-      const changeRules = ctx.changeQueries.map(query => rulesOf(query).filter(rule => rule.field !== 'id'));
-      expect(changeRules).toHaveLength(2);
+      // 查最新变更号的那一次不带条件
+      const changeRules = ctx.changeQueries
+        .filter(query => rulesOf(query).length > 0)
+        .map(query => rulesOf(query).filter(rule => rule.field !== 'id'));
+      // 选取、认领之后的复查、推进水位线之前查重做复活的、修缓存之前再看有没有更新的写入
+      expect(changeRules).toHaveLength(4);
       for (const rules of changeRules) {
         expect(rules).toEqual(
           expect.arrayContaining([
@@ -1283,5 +1816,77 @@ describe('countQueryCacheOutbox', () => {
     await countQueryCacheOutbox(ctx.rx);
 
     expect(countRulesOf(ctx.countQueries[0])).toContainEqual({ field: 'rejectedAt', operator: '=', value: null });
+  });
+});
+
+// 推送变更日志的那条路已经按外键排好次序（`push-write-order.ts`），这条路没有：每个仓库各自先删后写，写入按新建的先后。
+// 这里钉的是现状，哪天排了次序，下面的断言要跟着改
+describe('现状：离线期间挪动、删上级，重放时不看外键', () => {
+  const moved = (from: string | null, to: string) => ({ patch: { parentId: to }, inversePatch: { parentId: from } });
+
+  it('子行挪走、旧上级删掉：先发删除，远端连子行一起删；下一轮把本地那份也清掉', async () => {
+    const rows = new Map<string, string | null>([
+      ['old', null],
+      ['new', null],
+      ['child', 'old']
+    ]);
+    const ctx = setup({
+      changes: [
+        change({ type: 'UPDATE', entityId: 'child', ...moved('old', 'new') }),
+        change({ type: 'DELETE', entityId: 'old', inversePatch: { parentId: null } })
+      ],
+      sync: {}
+    });
+    cascadingRemote(ctx, rows);
+
+    const first = await flush(ctx);
+    expect([...rows.keys()]).toEqual(['new']);
+    expect(first.failures.map(({ entityId }) => entityId)).toEqual(['child']);
+    expect(ctx.localAdapter.deleteByIds).not.toHaveBeenCalled();
+
+    const second = await flush(ctx);
+    expect(second).toMatchObject({ failures: [], conflicts: [], discarded: 1 });
+    expect(ctx.localAdapter.deleteByIds.mock.calls.flat()).toContainEqual(['child']);
+  });
+
+  it('上级与子行在两张表里：上级那张先重放时一样丢，子行那张先重放就不丢', async () => {
+    const replay = async (order: readonly ('folders' | 'files')[]): Promise<string[]> => {
+      const rows = new Map<string, string | null>([
+        ['old', null],
+        ['new', null],
+        ['child', 'old']
+      ]);
+      const folders = change({ type: 'DELETE', entityId: 'old', inversePatch: { parentId: null } });
+      const files = change({ type: 'UPDATE', entityId: 'child', ...moved('old', 'new') });
+      const pending = { folders, files };
+      for (const table of order) {
+        const ctx = setup({ changes: [pending[table]], sync: {} });
+        cascadingRemote(ctx, rows);
+        await flush(ctx);
+      }
+      return [...rows.keys()];
+    };
+    expect(await replay(['folders', 'files'])).toEqual(['new']);
+    expect(await replay(['files', 'folders'])).toEqual(['new', 'child']);
+  });
+
+  it('先建的挪进后建的：先发先建的，远端说上级不存在，之后每一轮都停在这里，不丢', async () => {
+    const rows = new Map<string, string | null>();
+    const ctx = setup({
+      changes: [
+        change({ type: 'INSERT', entityId: 'inner', patch: { parentId: null } }),
+        change({ type: 'INSERT', entityId: 'outer', patch: { parentId: null } }),
+        change({ type: 'UPDATE', entityId: 'inner', ...moved(null, 'outer') })
+      ],
+      sync: {}
+    });
+    cascadingRemote(ctx, rows);
+
+    for (let round = 0; round < 2; round += 1) {
+      const { failures } = await flush(ctx);
+      expect(failures.map(({ entityId }) => entityId)).toEqual(['inner']);
+      expect(rows.size).toBe(0);
+    }
+    expect(ctx.localAdapter.deleteByIds).not.toHaveBeenCalled();
   });
 });

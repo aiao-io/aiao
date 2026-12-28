@@ -2,6 +2,7 @@ import {
   ENTITY_LOCAL_CREATE_EVENT,
   ENTITY_LOCAL_REMOVE_EVENT,
   ENTITY_LOCAL_UPDATE_EVENT,
+  PEER_LEFT_EVENT,
   type AiaoRx,
   type UUID
 } from '@aiao/rx';
@@ -90,6 +91,11 @@ export class BoardSearchSource implements SearchSourceLike {
       isSearchableQuery: q => q.trim().length > 0,
       debounceMs: this.options.debounceMs ?? 300,
       subscribeDataChanges: onChange => this.subscribeBoardChanges(onChange),
+      // 别的标签页离开：它最后几笔写入可能没来得及转发
+      subscribeRereads: onReread => {
+        this.rx.addEventListener(PEER_LEFT_EVENT, onReread);
+        return () => this.rx.removeEventListener(PEER_LEFT_EVENT, onReread);
+      },
       refreshAuditMs: this.options.refreshAuditMs ?? 80
     });
     // SearchSourceLike 契约：search() 返回已执行查询的句柄

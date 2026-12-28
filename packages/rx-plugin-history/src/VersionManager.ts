@@ -42,6 +42,7 @@ import { create_branch } from './create-branch.js';
 import { isIgnorableDetachedVersionEventError } from './detached-event-error.js';
 import { HistoryManager } from './HistoryManager.js';
 import { merge_branch } from './merge-branch.js';
+import { merge_readers } from './merge-placement.js';
 import { PushInFlightRegistry } from './push-inflight.js';
 import { remove_branch } from './remove-branch.js';
 import { restore_entity } from './restore-entity.js';
@@ -54,7 +55,12 @@ import {
 import { switch_branch_actions } from './switch-branch-actions.js';
 import { createSyncHistoryBridge, type SyncHistoryBridge } from './sync-history-bridge.js';
 import { keep_table_set_actions, table_set_scope } from './table-set-scope.js';
-import { getAiaoRxChangeEventBranchId, getAiaoRxChangeEventId, getEarliestRecordAt } from './version-manager.utils.js';
+import {
+  getAiaoRxChangeEventBranchId,
+  getAiaoRxChangeEventId,
+  getEarliestRecordAt,
+  hasRemoteId
+} from './version-manager.utils.js';
 /**
  * 一次切分支的参数，交给每一次切换事务（{@link VersionManager} 的重来循环）。
  */
@@ -245,32 +251,42 @@ export class VersionManager {
     // 或元事件不带分支时无从比对，照旧处理。
     const onLocalCreate = (event: EntityLocalCreatedEvent) => {
       const currentBranchId = this.historyManager.currentUndoBranchId;
+      const isExecuting = this.historyManager.isExecutingUndoRedo();
       const rxChanges =
         event.entities?.filter(e => {
           if (e.namespace !== 'rx' || e.entity !== 'AiaoRxChange') return false;
           const branchId = getAiaoRxChangeEventBranchId(e);
-          return currentBranchId === null || branchId === null || branchId === currentBranchId;
+          if (currentBranchId !== null && branchId !== null && branchId !== currentBranchId) return false;
+          return !isExecuting || (!hasRemoteId(e.patch) && this.historyManager.canRestoreUndoDuringSync(e.recordAt));
         }) ?? [];
-      if (rxChanges.length > 0) {
-        // 只有在非 undo/redo 操作时才失效 redo 栈
-        if (!this.historyManager.isExecutingUndoRedo()) {
-          const changeIds = rxChanges.flatMap(change => {
-            const changeId = getAiaoRxChangeEventId(change);
-            return changeId === null ? [] : [changeId];
-          });
-          // 带上 id：变更表通知可能跨进程迟到（Tauri stdio 宿主），时间窗守卫挡不住，
-          // 由 invalidateRedoStack 按序列水位判定是否真是 undo 之后的新写入
-          this.#runDetachedEventTask(this.historyManager.invalidateRedoStack(changeIds), 'invalidateRedoStack');
-          const recordAt = getEarliestRecordAt(rxChanges);
-          if (this.#transactionGeneration !== null || recordAt !== null) {
-            this.historyManager.resetSyncCleared(changeIds, {
-              generation: this.#transactionGeneration,
-              recordAt
-            });
-          } else {
-            this.historyManager.resetSyncCleared(changeIds);
-          }
-        }
+      if (rxChanges.length === 0) return;
+
+      const toChangeId = (change: (typeof rxChanges)[number]): number[] => {
+        const changeId = getAiaoRxChangeEventId(change);
+        return changeId === null ? [] : [changeId];
+      };
+      if (!isExecuting) {
+        // 跨进程通知可能迟到，按变更号判定是否发生在撤销之后。
+        this.#runDetachedEventTask(
+          this.historyManager.invalidateRedoStack(rxChanges.flatMap(toChangeId)),
+          'invalidateRedoStack'
+        );
+      }
+      const generation = this.#transactionGeneration;
+      const localChanges = rxChanges.filter(change => !hasRemoteId(change.patch));
+      const firstRecordAt = getEarliestRecordAt(localChanges);
+      // 同一批通知可能跨过清空边界，另一个事务开着时才到的也一样。逐行判定，撤销边界取本批合格写入中最小的变更号。
+      const undoChanges =
+        firstRecordAt === null ? localChanges : (
+          localChanges.filter(change => this.historyManager.isUndoWriteAfterClear(change.recordAt, generation))
+        );
+      if (undoChanges.length === 0) return;
+
+      const changeIds = undoChanges.flatMap(toChangeId);
+      if (generation !== null || firstRecordAt !== null) {
+        this.historyManager.resetSyncCleared(changeIds, { generation, recordAt: getEarliestRecordAt(undoChanges) });
+      } else {
+        this.historyManager.resetSyncCleared(changeIds);
       }
     };
     this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, onLocalCreate);
@@ -580,7 +596,7 @@ export class VersionManager {
       throw new AiaoRxError('No active branch found');
     }
     return preview_merge(
-      await this.getLocalRepositories(),
+      merge_readers(this.rx, await this.getLocalRepositories()),
       sourceBranchId,
       currentBranch.id,
       options,

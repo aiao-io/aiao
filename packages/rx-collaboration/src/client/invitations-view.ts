@@ -22,6 +22,7 @@ import {
   section,
   select,
   tableFrame,
+  toned,
   userElement,
   type BadgeTone,
   type Perform
@@ -64,7 +65,7 @@ export function invitationsView(controller: CollaborationController, perform: Pe
     view.append(alert('还没有邀请记录', 'info'));
     return view;
   }
-  const note = element('p', offlineInviteReason, 'text-sm text-warning');
+  const note = toned('p', tx(offlineInviteReason), 'warning', 'text-sm');
   note.id = 'invitations-offline-note';
   note.dataset['testid'] = 'invitations-offline-note';
   note.hidden = !offline;
@@ -132,7 +133,7 @@ export function invitationsView(controller: CollaborationController, perform: Pe
     const who = element('td', '', 'break-all');
     who.append(userElement('span', invitation.email, 'font-medium'));
     if (memberAlready && status.state === 'pending') {
-      const already = element('p', '对方已是成员，可以撤销这份邀请', 'text-xs text-warning');
+      const already = toned('p', tx('对方已是成员，可以撤销这份邀请'), 'warning', 'text-xs');
       already.dataset['testid'] = 'invitation-member-note';
       who.append(already);
     }

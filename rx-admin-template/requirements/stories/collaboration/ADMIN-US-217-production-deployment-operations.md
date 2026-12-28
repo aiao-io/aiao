@@ -58,7 +58,7 @@ capabilities: []
 - AC#5：`e2e-local` 对部署地址跑三端协作 e2e 与 PostgREST / Realtime 层的 RLS 矩阵，全部通过，结果与发布 ID 一起记进 `.state/acceptance.jsonl`（证据里的 `ac5-e2e.json`）。
 - AC#6：`retention-check`：回执 2 万（另有过期 5 千）、审计 5 万、通知 1 万的规模下，普通命令服务端 p95 在 50 ms 预算内（一组超出时补测几组、按中位数判，把机器的磁盘停住与代码变慢分开，规则见部署手册第 7 节），团队页约 10 KB（预算 50 KB）；保留期内的重试返回原结果，过期后按新请求裁决；审计按策略归档后全部逐页可查。
 - AC#7：`monitor-drill`：健康检查反映数据库与 Auth 的可用性（停连接池、停 Auth 分别 503，恢复后 200）；人为触发的未处理错误回 500，进入错误收集器与函数日志，令牌、验证码与受邀邮箱都已脱敏。
-- AC#8：`rollback-drill`：在 A 上合并 → 发布 B 并合并 → 回滚到 A，函数与三端回到 A，共享数据与回滚前相同，回滚后继续写入成功，三端冒烟通过；每个迁移的回滚与前向修复办法登记在 `deploy/migrations.json`，新增迁移不登记则 `deploy-test` 不通过。
+- AC#8：`rollback-drill`：在 A 上合并 → 发布 B 并合并 → 回滚到 A，函数与三端回到 A，共享数据与回滚前相同，回滚后继续写入成功，三端冒烟通过；每个迁移的回滚与前向修复办法登记在 `supabase/migrations.json`，新增迁移不登记则 `deploy-test` 不通过。
 
 预演守着的三项约束：迁移对 `admin_private` 先收回再授予，重跑后授权顺序不变；过期验证码在登录页按错误码映射到协作词条，不显示 GoTrue 的英文原文；归档视图分页时冷热两表各自限量后合并，读取量不随审计总量线性增长。
 
@@ -82,7 +82,7 @@ capabilities: []
 ## 实现文件
 
 - 密钥扫描：[check-secrets.mjs](../../../scripts/check-secrets.mjs)、[check-secrets.spec.mjs](../../../scripts/check-secrets.spec.mjs)，目标定义在 [project.json](../../../project.json)。
-- 本地预演：`rx-admin-template/deploy/`（本地栈 compose、发布 / 回滚 / 演练脚本、运维手册 `deploy/README.md`、迁移登记 `deploy/migrations.json`），Nx 目标见产品根 `project.json`（`local-up`、`deploy-local`、`rollback-local`、`e2e-local`、`migration-check`、`failure-drill` 等）。
+- 本地预演：`rx-admin-template/deploy/`（本地栈 compose、发布 / 回滚 / 演练脚本、运维手册 `deploy/README.md`、迁移登记 `supabase/migrations.json`），Nx 目标见产品根 `project.json`（`local-up`、`deploy-local`、`rollback-local`、`e2e-local`、`migration-check`、`failure-drill` 等）。
 - 健康检查与监控：`packages/rx-collaboration/src/server/health.ts`、`monitor.ts`；审计归档：`supabase/migrations/202611180003_audit_archive.sql`、`src/server/audit-archive.ts`；已部署目标的 e2e：`e2e/deployed-*.spec.ts`。
 
 ## References

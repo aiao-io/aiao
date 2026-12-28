@@ -31,6 +31,7 @@ import {
   Entity,
   EntityBase,
   getAiaoRxChangeEntityIdQueryValues,
+  LOCAL_ONLY_REMOTE_ID,
   PropertyType,
   SyncType,
   type IAiaoRxChange,
@@ -279,12 +280,18 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('推送提交：真实 RLS 被�
     });
 
     it('两次修改 A 的另一行被压缩成一次远端操作、整体被拒，两条源变更都标为被拒（AC#10）', async () => {
-      const updateChanges = await findLocalChangesFor(localAdapter, rowA2.id, 'UPDATE');
-      expect(updateChanges.length).toBe(2);
-      for (const change of updateChanges) {
+      // 新到旧：退回远端的那一步，再是两条源变更
+      const [undone, ...sources] = await findLocalChangesFor(localAdapter, rowA2.id, 'UPDATE');
+      expect(sources.map(({ patch }) => patch?.['title'])).toEqual(['A-row-edited-by-B-2', 'A-row-edited-by-B-1']);
+      for (const change of sources) {
         expect(change.rejectedAt).not.toBeNull();
         expect(change.rejection).toMatchObject({ code: '42501', reason: 'denied' });
       }
+
+      expect(undone).toMatchObject({ remoteId: LOCAL_ONLY_REMOTE_ID, rejectedAt: null, rejection: null });
+      expect(undone.patch?.['title']).toBe(rowA2.title);
+      const { pushableCount } = await rx.syncManager.getRepositorySyncStatus('public', 'RlsTodo');
+      expect(pushableCount).toBe(0);
     });
 
     it('再推一轮，被拒变更不再被重发（AC#9）', async () => {

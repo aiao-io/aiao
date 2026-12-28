@@ -536,6 +536,23 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   }
 
   /**
+   * 别的标签页提交到同一个库的内容，本连接从库里读得到吗
+   *
+   * @returns 几个标签页打开的是同一份存储（IndexedDB、OPFS 里的同一个文件，或共用一个 SharedWorker、一个宿主进程）时为
+   *   `true`；每个标签页各有一份数据时为 `false`，内存库就是这样，把整个库读进内存、只拿 IndexedDB 落盘的 PGlite 也是
+   *
+   * @remarks
+   * 别的标签页离开之后要不要重读（{@link PEER_LEFT_EVENT}）看它。读不到的话，对方写的行只在转发来的事件里，
+   * 重读反而把它们从活查询里抹掉。
+   *
+   * 默认 `false`：没有声明的适配器不重读。自己实现的本地适配器，存储是几个标签页共用的就覆写成 `true`，
+   * 否则标签页保存完马上关掉时，别的标签页要等下一次更新才看得到那一行。
+   */
+  get seesPeerCommits(): boolean {
+    return false;
+  }
+
+  /**
    * 装上或卸下捕获运行时（adapter-contract.md §1 的四个挂载点）。
    *
    * @param hook - 接管四个挂载点的运行时；`undefined` 卸载
@@ -847,6 +864,27 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   checkEntityConstraints?(EntityTypes: EntityType[]): Promise<void>;
 
   /**
+   * 按实体现在的结构重建主表集的变更触发器，仍记到库此刻停着的分支。
+   *
+   * @param EntityTypes - 全部注册实体；不记变更日志的只删掉以前留下的触发器，表里还缺着列的不动
+   * @param executor - 所在的事务。引导指纹在同一个事务里写下，两者一起提交
+   *
+   * @remarks
+   * 变更触发器按列清单生成。应用在 `migrations` 里手写改表之后，旧触发器不认得新列（这一列的改动不进变更日志，
+   * 同步与撤销都看不见，也不报错），或者还引用着改名、删掉的列。`AiaoRx.connect()` 在完整引导里调用一次：
+   * 排在应用迁移、缺表补建、约束检查与索引收敛之后，引导指纹命中时不调用。
+   *
+   * 旧触发器按它挂在哪张表上找，不按名字：表改过名之后，触发器还叫原来的名字，只按现在的表名删会留下它，
+   * 每次写入就记两条。应用自己建的、全文检索与区间排他的触发器都不动。
+   *
+   * 可写检出位的表集不归这里：实体结构一变，挂上检出位时整套表连同触发器按新结构重建。
+   *
+   * 缺席是契约允许的形态（与 {@link AiaoRxAdapterLocalBase.reconcileEntityIndexes} 一致）：不用触发器记变更日志的
+   * 适配器没有东西可重建。
+   */
+  rebuildChangeTriggers?(EntityTypes: EntityType[], executor: TransactionExecutor): Promise<void>;
+
+  /**
    * 读一页实体表的存储形态（只读检出位建快照，US-313）。
    *
    * @param executor - 主库上一个事务的执行器；一份快照的全部页从同一个事务读出，彼此一致
@@ -1010,15 +1048,17 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   /**
    * 应用压缩后的变更到本地实体表
    *
-   * 实现策略（SQLite）：
+   * 实现策略：
    * 1. 将 actions 转换为 SQL 操作
    * 2. 在事务中：
    *    a) 执行 SQL 操作实体表（INSERT/UPDATE/DELETE）
-   *    b) 批量插入 localChanges 到 AiaoRxChange 表（用于历史追踪）
+   *    b) 禁用触发器时，批量插入 localChanges 到 AiaoRxChange 表（用于历史追踪）
    * 3. 发送本地事件通知 UI 更新
    *
    * @param actions - 压缩后的变更操作集合（从远程 pull 来的）
-   * @param localChanges - 需要保存到本地 AiaoRxChange 表的记录（可选）
+   * @param localChanges - 同一笔事务里写进 AiaoRxChange 表的记录（可选），只在禁用触发器时写：触发器开着时它自己会记。值与从仓库读出来的变更一样：
+   *   主键、bigint、二进制是解码后的，加密列是信封。写进去的有类型、实体、主键、分支、表集标记、事务号、远端号和两个补丁；
+   *   远端号是 0（`LOCAL_ONLY_REMOTE_ID`）的不派实体事件：表上的变化已经由 actions 派过
    * @param disableTriggers - 是否禁用触发器（用于 pull 等操作，避免创建 AiaoRxChange）
    */
   abstract mergeChanges(

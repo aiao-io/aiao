@@ -85,6 +85,8 @@ export interface SwitchWriteRow {
   readonly id: AiaoRxEntityId;
   /** 字段名 → 值，见核心 `uniqueWriteFieldsOf` */
   readonly values: Readonly<Record<string, unknown>>;
+  /** 是不是插入 */
+  readonly inserted?: boolean;
 }
 
 /** 一批切换 SQL 写到哪里。 */
@@ -93,6 +95,8 @@ export interface SwitchWriteTarget {
   readonly tableSet: WorktreeTableSet;
   /** 库里全部实体的元数据：要拆唯一索引时，据此避开被外键引用着的 */
   readonly schema: () => readonly EntityMetadata[];
+  /** 级联改动是不是都记在这一批里，见 `SwitchVersionActions.includesCascades` */
+  readonly includesCascades: boolean;
 }
 
 /**
@@ -104,6 +108,7 @@ export interface SwitchVersionSqlItem {
   statements: SqliteStatement[];
   /** 与 `statements` 按下标对应的行；删除项不给 */
   rows?: SwitchWriteRow[];
+  /** 读行的语句：插入与更新写完之后执行，删除在这一批落库之前执行 */
   selectStatements?: SqliteStatement[];
   successResults?: SqliteSuccessResult;
   changes: Map<AiaoRxEntityId, SwitchVersionChangeData>;
@@ -158,7 +163,7 @@ export const buildDeleteStatements = (
 };
 
 /** 按主键读几行；超过绑定上限时分成几条，一行也没有时不给 */
-export const buildSelectStatements = (
+const buildSelectStatements = (
   metadata: EntityMetadata,
   tableSet: WorktreeTableSet,
   ids: Iterable<AiaoRxEntityId>
@@ -224,7 +229,13 @@ export const convertSwitchResultToSql = async (
   const prepareEntityData = async (metadata: EntityMetadata, entityData: EntityData): Promise<EntityData> =>
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
   const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
-  const result: SwitchVersionSqlResult = { target: { tableSet, schema }, deletes: [], inserts: [], updates: [] };
+  const includesCascades = actions.includesCascades === true;
+  const result: SwitchVersionSqlResult = {
+    target: { tableSet, schema, includesCascades },
+    deletes: [],
+    inserts: [],
+    updates: []
+  };
 
   const deleteIdsByEntity = new Map<string, Set<AiaoRxEntityId>>();
   const deleteChangesByEntity = new Map<string, ChangesMap>();
@@ -246,9 +257,7 @@ export const convertSwitchResultToSql = async (
       metadata,
       ids,
       statements: buildDeleteStatements(metadata, tableSet, ids),
-      // 删除前读回行（applySwitchActions 在 DELETE 之前执行）：删除事件要用删除时行的真实状态
-      // 做 inversePatch，而不是历史的陈旧折叠快照——switch 重写不回写历史（getSwitchUpdatedAt），
-      // 历史里的 updatedAt 可能早于实际行，核心的陈旧守卫会因此把新鲜删除误拦。
+      // 这一批落库之前读出要删的行（见 applySwitchWrites）：删除事件只发给库里真有的行，带上它们删之前的样子
       selectStatements: buildSelectStatements(metadata, tableSet, ids),
       changes: deleteChangesByEntity.get(key)!
     });
@@ -285,7 +294,11 @@ export const convertSwitchResultToSql = async (
         encryption
       });
       statements.push(toSqliteStatement(statement));
-      rows.push({ id: rawEntity['id'] as AiaoRxEntityId, values: uniqueWriteValuesOf(metadata, entityData) });
+      rows.push({
+        id: rawEntity['id'] as AiaoRxEntityId,
+        values: uniqueWriteValuesOf(metadata, entityData),
+        inserted: true
+      });
     }
     const ids = new Set(rawEntities.map(entity => entity['id'] as AiaoRxEntityId));
     const selectStatements = buildSelectStatements(metadata, tableSet, ids);

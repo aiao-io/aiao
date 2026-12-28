@@ -92,6 +92,22 @@ describe('真实 wa-sqlite WASM', () => {
     await second.disconnect();
   });
 
+  it('空字节存成空字节，不是没有值', async () => {
+    const userDataPath = createUserDataRoot();
+    const client = await createWaSqliteMiniProgramClient('empty-binary', {
+      databaseRoot: join(userDataPath, 'database'),
+      moduleFactory,
+      wasmRuntime,
+      wechat: { env: { USER_DATA_PATH: userDataPath }, getFileSystemManager: () => new NodeFileSystem() }
+    });
+    await client.execute('CREATE TABLE files (id INTEGER PRIMARY KEY, body BLOB NOT NULL, thumbnail BLOB);');
+    await client.execute('INSERT INTO files (body, thumbnail) VALUES (?, ?);', [new Uint8Array(0), new Uint8Array(0)]);
+
+    const rows = await client.execute('SELECT body, thumbnail FROM files;');
+    expect(rows.results[0].rows).toEqual([[new Uint8Array(0), new Uint8Array(0)]]);
+    await client.disconnect();
+  });
+
   it('落盘撞配额：事务以 SQLITE_FULL 失败，错误链上带平台原文；恢复空间后可继续写', async () => {
     const userDataPath = createUserDataRoot();
     const fileSystem = new QuotaToggleFileSystem();

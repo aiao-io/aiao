@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { contentVersion, packageProblems, packedManifest } from '../scripts/package-manifest.mjs';
+import { contentVersion, packageProblems, packedManifest, unreleasedMark } from '../scripts/package-manifest.mjs';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const source = read('../package.json');
@@ -22,9 +22,19 @@ describe('打包后的 package.json', () => {
 
   it('带服务端入口与启动、安装两个命令，不带只给测试用的入口', () => {
     expect(Object.keys(manifest.exports)).toEqual(
-      expect.arrayContaining(['.', './auth', './server', './schema', './offline-shell', './messages', './tailwind.css'])
+      expect.arrayContaining([
+        '.',
+        './auth',
+        './page',
+        './server',
+        './schema',
+        './offline-shell',
+        './messages',
+        './tailwind.css'
+      ])
     );
-    expect(manifest.exports).not.toHaveProperty('./testing');
+    expect(Object.keys(source.exports).filter(entry => entry.startsWith('./testing')).length).toBeGreaterThan(1);
+    expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([]);
     expect(manifest.bin).toEqual({
       'rx-admin-collaboration': './dist/server/bootstrap.js',
       'rx-admin-collaboration-serve': './dist/server/main.js'
@@ -107,5 +117,30 @@ describe('版本号', () => {
     expect(contentVersion('0.0.31', [['a.js', 'two']])).not.toBe(one);
     expect(contentVersion('0.0.31', [['b.js', 'one']])).not.toBe(one);
     expect(one).toMatch(/^0\.0\.31-file\.h[0-9a-f]{10}$/);
+  });
+  it('用了未发布平台能力的包换一种写法，使用方按 `-file.h` 认版本的检查会拒收', () => {
+    const version = contentVersion('0.0.31', [['a.js', 'one']], { unreleased: true });
+    expect(version).toMatch(/^0\.0\.31-unreleased\.h[0-9a-f]{10}$/);
+  });
+});
+
+describe('用了未发布的平台能力', () => {
+  const uses = [
+    { entry: '@aiao/rx', name: 'uniqueConstraintsOf', reason: 'no exported member', at: ['src/a.ts:1', 'src/b.ts:2'] }
+  ];
+  it('不带开关：停下，写明包、导出、声明的版本、位置与开关', () => {
+    expect(() => unreleasedMark(uses, { platformVersion: '0.0.31', allowed: false })).toThrow(
+      /0\.0\.31[\s\S]*@aiao\/rx uniqueConstraintsOf: no exported member \(src\/a\.ts:1, src\/b\.ts:2\)[\s\S]*--allow-unreleased/
+    );
+  });
+  it('带开关：清单写进随包的 package.json', () => {
+    const mark = unreleasedMark(uses, { platformVersion: '0.0.31', allowed: true });
+    expect(mark).toEqual({ platform: '0.0.31', uses: ['@aiao/rx uniqueConstraintsOf: no exported member'] });
+    expect(packedManifest(source, { ...options, unreleased: mark }).aiaoUnreleased).toEqual(mark);
+  });
+  it('没有用到：带不带开关都是普通的包，没有标记', () => {
+    for (const allowed of [true, false])
+      expect(unreleasedMark([], { platformVersion: '0.0.31', allowed })).toBeUndefined();
+    expect(manifest).not.toHaveProperty('aiaoUnreleased');
   });
 });

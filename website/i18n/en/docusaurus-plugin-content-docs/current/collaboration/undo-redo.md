@@ -14,7 +14,7 @@ The core logic is implemented in `VersionManager` and `HistoryManager`.
 
 ## Core principles
 
-This section describes the three core design principles of Undo/Redo, which ensure correctness, consistency, and predictability.
+This section describes the four core design principles of Undo/Redo, which ensure correctness, consistency, and predictability.
 
 ### 1. Time boundary
 
@@ -23,6 +23,7 @@ This section describes the three core design principles of Undo/Redo, which ensu
 - Historical data from before Aiao initialization has no change records, so it cannot be tracked or restored
 - The system records the Aiao initialization time as the starting boundary for undo/redo
 - This guarantees every undoable operation has a complete change log behind it
+- Pushed changes cannot be undone either, accepted or rejected. After a rejected push, the step that brings the local row back to the remote values cannot be undone and does not appear in the operation history
 
 ### 2. Transaction integrity
 
@@ -32,7 +33,16 @@ This section describes the three core design principles of Undo/Redo, which ensu
 - Undo: all changes in the transaction must be undone together, keeping data consistent
 - Redo: all changes must be restored in their original order, avoiding state corruption
 
-### 3. State markers
+### 3. A redone change must be pushable
+
+**A change that a push has already passed cannot be redone.**
+
+- Redo keeps the change's original number, and a push only looks at changes after the position it last reached. A change that was passed and then redone would stay on this device only, and would not count as pending
+- In that case `redo()` writes nothing, and `redoBarrier$` gives the reason (`{ reason: 'passed_by_push' }`). To change it back, make the change again
+- While another tab is pushing and has not received the result, the redo is not blocked: it completes, the change still counts as pending, and the next push sends it
+- When a push has accepted or rejected changes, the redo history is cleared and no reason is given. This is what an ordinary push does. The reason above appears when the redo history was not cleared, for example when the pushed changes cancel each other out and there is nothing to send
+
+### 4. State markers
 
 **The `revertChangeId` and `revertChangedAt` fields track a change's undo state.**
 

@@ -350,7 +350,7 @@ describe('push/pull protocol integration', () => {
     expect(harness.syncRecord.lastPullRemoteChangeId).toBe(202);
   });
 
-  it('retries every locally uncommitted batch without duplicating remote changes', async () => {
+  it('keeps the receipts of a pushed batch and retries only the rest', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const harness = createProtocolHarness();
     const changes = ['one', 'two', 'three', 'four', 'five'].map(name => harness.localCreate(name));
@@ -377,7 +377,7 @@ describe('push/pull protocol integration', () => {
       [1, 2],
       [3, 4]
     ]);
-    expect(changes.map(change => change.remoteId)).toEqual([null, null, null, null, null]);
+    expect(changes.map(change => change.remoteId)).toEqual([101, 102, null, null, null]);
     expect(harness.syncRecord.lastPushedChangeId).toBeNull();
 
     harness.setMergeFailure();
@@ -386,8 +386,8 @@ describe('push/pull protocol integration', () => {
       includeRelated: false
     });
 
-    expect(retryResult).toMatchObject({ success: true, pushed: 5, failed: 0, originalCount: 5 });
-    expect(harness.mergeAttempts).toEqual([[1, 2], [3, 4], [1, 2], [3, 4], [5]]);
+    expect(retryResult).toMatchObject({ success: true, pushed: 3, failed: 0, originalCount: 3 });
+    expect(harness.mergeAttempts).toEqual([[1, 2], [3, 4], [3, 4], [5]]);
     expect(changes.map(change => change.remoteId)).toEqual([101, 102, 103, 104, 105]);
     expect(harness.remoteChanges.map(change => change.localId)).toEqual([1, 2, 3, 4, 5]);
     expect(new Set(harness.remoteChanges.map(change => change.localId))).toHaveLength(5);

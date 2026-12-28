@@ -125,6 +125,9 @@ describe('更新前的历史（ADMIN-US-256 步骤三，AC#3）', () => {
     )!;
     expect(opened.open).toBe(true);
     expect(opened.querySelector('[data-testid="diff-table"]')).not.toBeNull();
+    // 标题逐级往下：对话框标题是二级，这个版本的改动是三级
+    expect(opened.querySelector('h3')?.textContent).toBe('这个版本的改动');
+    expect(dialog()!.querySelector('h4')).toBeNull();
     // 没有任何编辑入口：没有勾选框、输入控件、恢复与对比
     const body = dialog()!;
     expect(body.querySelectorAll('input, textarea, select')).toHaveLength(0);

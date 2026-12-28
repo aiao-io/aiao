@@ -9,6 +9,7 @@ import {
   type WaSqliteClientRuntime
 } from '@aiao/rx-adapter-wa-sqlite/client';
 import { Factory, SQLITE_OK } from 'wa-sqlite';
+import { bindEmptyBlobs } from './empty-blob.js';
 import { resolveMiniProgramHost } from './host.js';
 import { loadWaSqliteMiniProgramModule, resolveMiniProgramWasmPath } from './loader.js';
 import type { WaSqliteMiniProgramAdapterOptions } from './mini-program.interface.js';
@@ -68,6 +69,7 @@ const MINI_PROGRAM_RUNTIME: WaSqliteClientRuntime<WaSqliteMiniProgramAdapterOpti
     // Factory 也在内：用户的 moduleFactory 交回的模块缺 glue 导出时，它当场读 `_getSqliteFree` 就抛
     try {
       const sqlite3 = attachVfsErrorCauses(hardenWaSqliteSynchronousCallbacks(Factory(module)), vfsHandle);
+      bindEmptyBlobs(sqlite3, module);
       const result = sqlite3.vfs_register(vfsHandle.vfs, true);
       if (result !== SQLITE_OK) throw new Error(`wa-sqlite ${host.shortName} VFS 注册失败: ${result}`);
       return {

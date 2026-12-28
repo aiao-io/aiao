@@ -21,11 +21,12 @@ import {
   ENTITY_STATIC_TYPES,
   EntityBase,
   isEntityMatchWhere,
+  PeerLeftEvent,
   PropertyType,
   SyncType,
   type EntityUpdateData
 } from '@aiao/rx';
-import { delay, firstValueFrom, of } from 'rxjs';
+import { delay, firstValueFrom, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxQueryCacheEngineFactory } from '../query-cache-engine.factory.js';
 import { noPendingWriteOutbox } from './fixtures/pending-writes.js';
@@ -184,7 +185,7 @@ const createRemoteAdapter = (rows: Row[] = [], delayMs = 0) => {
     delete: vi.fn(() => of(undefined))
   };
 
-  return { adapter };
+  return { adapter, store };
 };
 
 const createDatabase = (
@@ -363,6 +364,96 @@ describe('US-020 阶段 B：QueryCache 生产路径（AC#18 / AC#20）', () => {
 
       expect(ctx.local.repository.create).toHaveBeenCalledTimes(1);
       expect(ctx.local.adapter.upsertMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('US-009 别的标签页离开 —— 漏掉的行已经在本机，不问远端', () => {
+    /** 每次读都去远端：不靠「刚同步过」的窗口挡住那次请求 */
+    const build = (dbName: string) =>
+      createDatabase(dbName, [], [row('a1', '2026-08-01T00:00:00.000Z')], 0, [
+        {
+          entity: CachedArticle,
+          sync: {
+            type: SyncType.QueryCache,
+            local: { adapter: 'sqlite', syncStaleTime: 0 },
+            remote: { adapter: 'supabase' }
+          }
+        }
+      ]);
+
+    const goOffline = ({ remote }: ReturnType<typeof createDatabase>) => {
+      const online = remote.adapter.fetchMetadata.getMockImplementation()!;
+      remote.adapter.fetchMetadata.mockImplementation(() => throwError(() => new TypeError('Failed to fetch')));
+      return () => remote.adapter.fetchMetadata.mockImplementation(online);
+    };
+
+    const settled = () => new Promise(resolve => setTimeout(resolve, 20));
+
+    it('离线时：列表不报错，补上本机多出来的那一行；恢复联网之后还会更新', async () => {
+      const ctx = build('QueryCachePeerLeftOffline');
+      const seen: string[][] = [];
+      const failed = vi.fn();
+      const subscription = ctx.rx.entityManager
+        .getRepository(CachedArticle)
+        .findAll({ where: PUBLISHED })
+        .subscribe({ next: articles => seen.push(articles.map(({ id }) => id).sort()), error: failed });
+      await vi.waitFor(() => expect(seen).toEqual([['a1']]));
+
+      const goOnline = goOffline(ctx);
+      // 离开的标签页存进来的，没来得及通知
+      ctx.local.store.set('a2', row('a2', '2026-08-02T00:00:00.000Z'));
+      ctx.rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual(['a1', 'a2']));
+      expect(failed).not.toHaveBeenCalled();
+
+      goOnline();
+      ctx.remote.store.set('a3', row('a3', '2026-08-03T00:00:00.000Z'));
+      ctx.remote.store.set('a2', row('a2', '2026-08-02T00:00:00.000Z'));
+      ctx.rx.invalidateRemoteEntity('CachedArticle');
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual(['a1', 'a2', 'a3']));
+      subscription.unsubscribe();
+    });
+
+    it('联网时：列表也不多发一次远端请求', async () => {
+      const ctx = build('QueryCachePeerLeftOnline');
+      const seen: string[][] = [];
+      const subscription = ctx.rx.entityManager
+        .getRepository(CachedArticle)
+        .findAll({ where: PUBLISHED })
+        .subscribe(articles => seen.push(articles.map(({ id }) => id).sort()));
+      await vi.waitFor(() => expect(seen).toEqual([['a1']]));
+      ctx.remote.adapter.fetchMetadata.mockClear();
+      ctx.local.repository.find.mockClear();
+
+      ctx.rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
+      await vi.waitFor(() => expect(ctx.local.repository.find).toHaveBeenCalledTimes(1));
+      await settled();
+      expect(ctx.remote.adapter.fetchMetadata).not.toHaveBeenCalled();
+      expect(seen).toEqual([['a1']]);
+      subscription.unsubscribe();
+    });
+
+    it('计数只有远端答得出：照样问，问不到就保留原来的数，恢复联网之后还会更新', async () => {
+      const ctx = build('QueryCachePeerLeftCount');
+      const seen: number[] = [];
+      const failed = vi.fn();
+      const subscription = ctx.rx.entityManager
+        .getRepository(CachedArticle)
+        .count({ where: PUBLISHED })
+        .subscribe({ next: count => seen.push(count), error: failed });
+      await vi.waitFor(() => expect(seen).toEqual([1]));
+
+      const goOnline = goOffline(ctx);
+      ctx.rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
+      await settled();
+      expect(failed).not.toHaveBeenCalled();
+      expect(seen).toEqual([1]);
+
+      goOnline();
+      ctx.remote.store.set('a2', row('a2', '2026-08-02T00:00:00.000Z'));
+      ctx.rx.invalidateRemoteEntity('CachedArticle');
+      await vi.waitFor(() => expect(seen).toEqual([1, 2]));
+      subscription.unsubscribe();
     });
   });
 

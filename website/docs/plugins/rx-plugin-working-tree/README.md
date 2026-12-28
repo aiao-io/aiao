@@ -98,7 +98,9 @@
 - 它们在 `status().byOrigin` 里计入 `remote_sync`，**不豁免**：`clean` 会因此变成 `false`，`entryCount` 会涨；
 - 它们会被下一次 `commit()` 一并提交——`commit()` 提交的是工作树里的**全部**未提交单元，没有子集；
 - 提交者是**这次 `commit()` 的 `authorId`**，不是远端那个作者。v1 刻意不伪造远端作者身份；
-- 因此「一次同步之后工作树突然脏了」是**正常行为**，不是缺陷。要区分谁写的，读 `diff()` 每条的 `origin`。
+- 因此「一次同步之后工作树突然脏了」是**正常行为**，不是缺陷。要区分谁写的，读 `diff()` 每条的 `origin`；
+- 推送被拒、本地退回远端的那一步也算 `remote_sync`。子分支一起退回时，即使当时没停在上面，切过去也看得到这些条目；
+- 远端删掉一行时，本地外键跟着置空或删掉的子行也算在内，各有自己的条目。在别的分支上先拉到这条删除、再切过来的除外，子行会漏记。
 
 如果界面上有「有未提交改动」的提示，记得它会被后台同步点亮。
 
@@ -269,6 +271,8 @@ const diff = await db.workingTree.diff({
 
 `WorkingTreeDiffEntry` 与 `CommitChangeSet` 的列逐一对齐——提交时这批单元原样变成变更集：`unitId`、`transactionId`（单次 `save()` 为 `null`）、`namespace`、`entity`、`entityId`、`operation`、`patch`、`inversePatch`、`origin`（`'local' | 'remote_sync'`）。
 
+`patch` / `inversePatch` 是落库形态：`bigint` / `binary` 列是 `{ $rxdbChangeValue: … }` 包装，加密列是信封字符串。要原值就读业务行；提交之后 `commitChanges()` 给的是还原好的值。
+
 ## 提交与丢弃
 
 ### `commit(message, options)`
@@ -349,6 +353,8 @@ if (result.ok) {
 ```
 
 丢弃之后业务表逐行等于 HEAD：新建的行删掉、改过的行改回去、删掉的行插回来（含多对多中间表与加密字段）。回写与删条目、推 revision 在**同一个事务**里，任何一步出错整笔回滚，业务表、工作树与 revision 一起停在丢弃之前。工作树本来就干净时它是真正的 no-op：一条写语句都不发，revision 不涨。回写的细节与边界见[放弃与恢复回写业务表](#放弃与恢复回写业务表)。
+
+已知限制：启用提交能力之前在别的分支上拉到、当前分支还没拉过的记录，当前分支拉到它时会记成新增；这时 `discard()` 会把它从本机删掉，下次推送还会删到远端。避开的办法：每条分支切过去之后，先拉完、提交一次，再用 `discard()`；一次提交只对当前分支，和之后从它的最新状态分出的分支有效。提交之后也不要用 `restore()` 整个恢复到这之前的提交。
 
 ### `listCommits(options?)`
 
@@ -438,7 +444,7 @@ const result = await db.workingTree.restore(
 - **回写进变更日志。** 它是当前分支上的一次普通写入：切分支按变更日志撤、按变更日志放，所以丢弃或恢复之后切走再切回来，读到的仍是回写之后的数据；同步插件会把它推上远端；它在撤销栈里是一步——撤销一次丢弃，就是把草稿取回来，取回来的改动重新进工作树；它也像任何新写入一样作废 redo 栈。
 - **回写本身不进工作树。** 条目由命令自己写，回写不会被再捕获一次，`entryCount` 与 revision 只跟着命令走。
 - **远端同步来的条目一并退回。** 工作树不按来源豁免（`origin = 'remote_sync'` 也会被丢掉），退回同样会被推上远端，等于用本地 HEAD 的值覆盖远端那次修改；不想这样就先 `commit()` 再丢。
-- **簿记字段不跟着回写。** `remoteId` 与审计时间（`createdAt` / `updatedAt`）不进版本控制，改回去的行保持它们的现值、`updatedAt` 记成回写那一刻；`createdBy` / `updatedBy` 是只读列，UPDATE 回写写不回去（撤销与切分支同样如此），被插回来的行则整行取自 HEAD。
+- **簿记字段不跟着回写。** `remoteId` 与审计时间（`createdAt` / `updatedAt`）不进版本控制，改回去的行保持它们的现值、`updatedAt` 记成回写那一刻；`createdBy` / `updatedBy` 与声明成只读的字段，UPDATE 回写写不回去（撤销与切分支同样如此），被插回来的行则整行取自 HEAD。
 
 可写检出位上走的是同一条路：回写落在那套影子表上、记在持有分支名下，主检出位一张表都不碰。
 
@@ -626,6 +632,47 @@ if (!result.ok) console.warn(result.reason);
 - **加密列**：信封绑在写下它的那个库的密钥环身份（kid）上，同一份密钥在两个库里也是两个 kid。另一台设备导入时解不开，叠业务表这一步抛错、整笔回滚。跨设备交换加密列要先有共享的密钥环，不在本插件的范围里；
 - **跨后端**：单元是写下它的那台设备的落库形态（布尔、日期在 JSON 里的写法随后端不同），叠业务表时由本机适配器按列类型转换。
 
+#### 含互换的提交导入不了
+
+同一个提交里几条记录互换、轮换或接力同一个唯一值，别的设备照样导入得进来，全新的设备也一样。互换或轮换导入不了的，都是那条唯一索引被复合外键引用，并且：
+
+- 几列都给不出临时值，例如都是枚举或布尔，或者 CHECK 不收临时值；
+- 或者给得出临时值的那一列还在另一条被引用的唯一索引里，那条索引上的值这次又不变；
+- 或者互换的几条里有要删掉的；
+- 或者外键引用的是同一张表，例如部门按编号记上级。
+
+外键引用同一张表时，不是互换也可能导入不了：例如部门改了编号，又把旧编号给了它的上级。避开与绕过的办法和互换相同。
+
+PGlite 上还有一种：本机有提交里没有的记录，用 `onUpdate: RESTRICT` 引用着它们原来的值，例如不进提交的表。先让这些记录清空或改挂到别处，导入之后再改回来，不用绕路。
+
+导入不了时，`importCommits()` 抛 `AiaoRxUniqueHandoverError`，整批不写，本机停在导入之前。这个提交不进来，它后面的也进不来。产生它的设备提交时没有提示。
+
+**事先避开：** 分两次提交。先把涉及的几条都改成临时值，提交一次；再改成最终的值，提交一次。只保存临时值、不提交没有用，提交里只有每条记录最后的样子。
+
+**已经有这种提交：** 导入到非激活分支时不写业务表，所以能绕过去。本机已经有数据的设备这样做，全新的设备省掉第 2 步：
+
+1. 从要导入的分支建一条临时分支，切过去。
+2. 在临时分支上把涉及的几条都改成临时值，提交。
+3. 用 `importCommitsToBranch()` 导入原来的分支，再切回去。数据是最终的值，临时分支可以删掉。
+
+```typescript
+const trunk = (await db.versionManager.getCurrentBranch()).id;
+await db.versionManager.createBranch('import-detour');
+await db.versionManager.switchBranch('import-detour');
+// 本机已经有数据的：在这里把涉及的几条改成临时值，保存并 commit()
+
+const { branches } = await db.workingTree.branchSummary(trunk);
+const { headRevision } = branches.find(branch => branch.branchId === trunk)!;
+await db.workingTree.importCommitsToBranch(trunk, batchFromServer, { expectedHeadRevision: headRevision });
+await db.versionManager.switchBranch(trunk);
+await db.versionManager.removeBranch('import-detour');
+```
+
+以前的版本范围更大。把导入的设备升级到 0.0.33，已有的这些提交不用重新提交就能导入：
+
+- **0.0.32：** 被复合外键引用的索引上，互换和轮换都导入不了。用表达式、生成列、`method` 或 `dialects` 声明的索引上，互换、轮换和一部分接力改名导入不了。
+- **0.0.31：** 普通的唯一索引，互换和接力改名也可能导入不了，抛的是数据库的唯一冲突错误。
+
 ### 浅导入：首次载入只取最近一段历史
 
 历史很长的库第一次打开时，不必下载主干的全部提交（US-329）。导入时带上 `shallow`：
@@ -697,6 +744,12 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 | `units`              | 全部变更单元，按 `sequence` 升序，**落库形态**：`bigint` / `binary` 列是 `{ $rxdbChangeValue: … }` 包装，加密列是信封字符串；每个值都是 JSON 值 |
 
 每个单元九个字段：`unitId`、`transactionId`（uuid 或 `null`）、`namespace`、`entity`、`entityId`、`operation`（`insert` 只有 `patch`、`delete` 只有 `inversePatch`、`update` 两份都有）、`patch`、`inversePatch`、`origin`（`local` / `remote_sync`）。
+
+**0.0.32 及更早留下的 `binary` 值**：那些版本把字节存成了 `{ "0": 9, "1": 0 }` 这种对象，`bigint` 列则一保存就报错。0.0.33 起两种都按上面的包装存，旧值在读的时候自动还原，不用迁移：
+
+- 没提交的改动：`diff()` 看到的、`commit()` 写进去的都已经是包装，`discard()` 照常退回 HEAD。
+- 已经提交的：在本库读明细、恢复、切分支都是原值；0.0.33 起的设备也导得进。提交不可变，`contentFingerprint` 算在当时存下的内容上，所以再导出时原样交出去，**0.0.32 及更早的设备仍然导不进这些提交**，要先升级。
+- `binary` 列上既不是包装、也不是从 `"0"` 起连续编号的字节：读到它的命令抛 `TypeError`，消息里写明 `命名空间.实体.字段`，不会跳过或清空它。
 
 ### 服务端：`./exchange` 子路径
 

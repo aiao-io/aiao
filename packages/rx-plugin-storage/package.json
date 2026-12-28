@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-storage",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "File and quota storage plugin for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

@@ -12,7 +12,6 @@
  */
 
 import {
-  AiaoRxUniqueHandoverError,
   AiaoRxUniqueViolationError,
   getAiaoRxChangeKey,
   getEntityMetadata,
@@ -25,14 +24,15 @@ import {
   type TransactionExecutor
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
+import { describeReferencedHandover } from './referenced-handover.suite.js';
 import { describeReparentWriteOrder } from './reparent-write-order.suite.js';
+import { describeReplayedRemoval } from './replayed-removal.suite.js';
 import type { CheckConstraintSuiteFactory, CheckConstraintSuiteVersionManager } from './types.js';
+import { describeUniqueRotation } from './unique-rotation.suite.js';
 import {
-  UniqueOrderBadge,
   UniqueOrderDevice,
   uniqueOrderFixtures,
   UniqueOrderNode,
-  UniqueOrderPlace,
   UniqueOrderTag
 } from './unique-write-order.fixtures.js';
 
@@ -279,6 +279,9 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
   };
 
   describeReparentWriteOrder(factory);
+  describeReplayedRemoval(factory);
+  describeUniqueRotation(factory);
+  describeReferencedHandover(factory);
 
   describe(`唯一约束的重放次序（${factory.name}）`, () => {
     for (const scenario of SCENARIOS) {
@@ -645,64 +648,27 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
         expect(refused).toBeInstanceOf(AiaoRxUniqueViolationError);
       }));
 
-    it('索引被外键引用着：改名后新建同名照样行，互换说清拆不了的是什么、怎么绕开', () =>
+    it('同一事务里前一批刚写过带外键的行，后一批互换', () =>
       withEmptyDatabase(async rx => {
-        const [a, b] = await seed(rx, UniqueOrderPlace, [
-          { site: 'S', slot: '1' },
-          { site: 'S', slot: '2' }
-        ]);
-        const next = new UniqueOrderPlace({ site: 'S', slot: '1' });
+        const [a, b] = await seed(rx, UniqueOrderNode, [{ title: 'A' }, { title: 'B' }]);
+        const before = await indexesOf(rx, UniqueOrderNode);
+        const child = new UniqueOrderNode({ title: '子' });
         await pullInto(
           rx,
-          batchOf(UniqueOrderPlace, {
-            updates: [[a.id, { slot: '3' }]],
-            inserts: [{ id: next.id, site: 'S', slot: '1' }]
+          batchOf(UniqueOrderNode, { inserts: [{ id: child.id, title: '子', parentId: a.id }] }),
+          batchOf(UniqueOrderNode, {
+            updates: [
+              [a.id, { title: 'B' }],
+              [b.id, { title: 'A' }]
+            ]
           })
         );
-        const failure = await errorOf(
-          pullInto(
-            rx,
-            batchOf(UniqueOrderPlace, {
-              updates: [
-                [a.id, { slot: '2' }],
-                [b.id, { slot: '3' }]
-              ]
-            })
-          )
-        );
-        expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
-        for (const part of ['UniqueOrderPlace', 'site_slot', a.id, b.id, 'booking_place', '临时值']) {
-          expect(String(failure)).toContain(part);
-        }
+        const titles = Object.fromEntries(await readRows(rx, UniqueOrderNode, ['id', 'title']));
+        expect(titles).toEqual({ [a.id]: 'B', [b.id]: 'A', [child.id]: '子' });
+        expect(await indexesOf(rx, UniqueOrderNode)).toEqual(before);
       }));
 
-    it('表达式唯一索引：改名后新建同名照样行，互换说清是哪条索引、哪条记录、怎么绕开', () =>
-      withEmptyDatabase(async rx => {
-        const [a, b] = await seed(rx, UniqueOrderBadge, [{ ext: { code: 'A' } }, { ext: { code: 'B' } }]);
-        const next = new UniqueOrderBadge({ ext: { code: 'A' } });
-        await pullInto(
-          rx,
-          batchOf(UniqueOrderBadge, {
-            updates: [[a.id, { ext: { code: 'C' } }]],
-            inserts: [{ id: next.id, ext: { code: 'A' } }]
-          })
-        );
-        const failure = await errorOf(
-          pullInto(
-            rx,
-            batchOf(UniqueOrderBadge, {
-              updates: [
-                [a.id, { ext: { code: 'B' } }],
-                [b.id, { ext: { code: 'C' } }]
-              ]
-            })
-          )
-        );
-        expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
-        for (const part of ['UniqueOrderBadge', 'ext_code', a.id, '临时值']) expect(String(failure)).toContain(part);
-      }));
-
-    it('saveMany：改名后新建同名与接力改名落得下去，互换仍报唯一冲突', () =>
+    it('saveMany：改名后新建同名与接力改名落得下去，互换仍报唯一冲突，分两次就存得下', () =>
       withEmptyDatabase(async rx => {
         const adapter = await localAdapterOf(rx);
         const [office, store] = await seed(rx, UniqueOrderTag, [tag('办公', 1), tag('仓储', 2)]);
@@ -722,6 +688,13 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
         const failure = await errorOf(adapter.saveMany([office, store]));
         expect(failure).toBeInstanceOf(AiaoRxUniqueViolationError);
         expect(failure).toMatchObject({ entity: 'UniqueOrderTag', fields: ['name'] });
+
+        office.name = '临时';
+        await adapter.saveMany([office, store]);
+        office.name = '库房';
+        await adapter.saveMany([office, store]);
+        const saved = new Map((await readRows(rx, UniqueOrderTag, ['id', 'name'])) as [string, string][]);
+        expect([saved.get(office.id), saved.get(store.id)]).toEqual(['库房', '仓储']);
       }));
   });
 };

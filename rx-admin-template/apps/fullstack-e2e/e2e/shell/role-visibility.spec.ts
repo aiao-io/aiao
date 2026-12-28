@@ -1,13 +1,15 @@
+import type { Permission } from '@aiao/rx-collaboration/testing/e2e';
+import {
+  diffRecords,
+  roleFixture,
+  roleLabel,
+  spaceFeatureState,
+  type RoleFixture,
+  type RoleId,
+  type SpaceFeatureKey
+} from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import type { Permission } from '../../../../../packages/rx-collaboration/src/model.js';
-import { roleLabel, type RoleId } from '../../../../../packages/rx-collaboration/src/roles.js';
-import {
-  spaceFeatureState,
-  type SpaceFeatureKey
-} from '../../../../../packages/rx-collaboration/src/space-features.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   accountMenu,

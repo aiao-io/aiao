@@ -86,9 +86,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-e2e-fixtures', poolSize: 8 });
   await registerUsers(db, [owner]);
   schema = parseSchemaManifest(
-    JSON.parse(
-      await readFile(new URL('../../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
-    )
+    JSON.parse(await readFile(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   repository = new CollaborationRepository(db.pool);
   await repository.initialize({ ...real, name: '本地预演团队', bootstrapKey: randomUUID(), admin: owner, schema });

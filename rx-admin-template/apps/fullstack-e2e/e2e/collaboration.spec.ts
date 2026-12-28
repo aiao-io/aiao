@@ -1,3 +1,5 @@
+import type { Records } from '@aiao/rx-collaboration/testing/e2e';
+import { diffRecords, fixtures, testPointsKey } from '@aiao/rx-collaboration/testing/e2e';
 import {
   checkCommitExchangeBatch,
   computeCommitExchangeRecordFingerprint,
@@ -7,10 +9,6 @@ import {
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { diffRecords } from '../../../../packages/rx-collaboration/src/changes.js';
-import { testPointsKey } from '../../../../packages/rx-collaboration/src/client/test-points.js';
-import type { Records } from '../../../../packages/rx-collaboration/src/model.js';
-import { fixtures } from './fixtures.js';
 import {
   accept,
   accountMenu,

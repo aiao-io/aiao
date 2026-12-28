@@ -8,7 +8,15 @@
     },
     "test": {
       "dependsOn": ["^build", { "target": "test-node", "params": "ignore" }],
-      "inputs": ["default", "^production", { "env": "RX_PGLITE_NODE_TEST" }, { "env": "RX_PGLITE_TEST_FILE" }]
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
+        "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
+        "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql",
+        { "env": "RX_PGLITE_NODE_TEST" },
+        { "env": "RX_PGLITE_TEST_FILE" }
+      ]
     },
     "test-node": {
       "cache": true,

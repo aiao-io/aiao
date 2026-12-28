@@ -79,24 +79,26 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 
 ## 被拒的推送
 
-远端按实体合并后整体落库或整体被拒。被拒的实体不会让整轮推送失败：本地提交照常完成，该实体的全部源变更写上 `rejectedAt` 与 `rejection`、`remoteId` 留空，此后不再重推；本轮有被拒时，本包调一次 `syncState.reportRejections()`。
+远端按实体合并后整体落库或整体被拒。被拒的实体不会让整轮推送失败：本地提交照常完成，该实体的全部源变更写上 `rejectedAt` 与 `rejection`、`remoteId` 留空，此后不再重推；本轮有被拒时，本包调一次 `syncState.reportRejections()`。推送途中又改过被拒的那一行时例外：这次先不标记，下一次推送连同后来的改动一起再推，因为引用它而被拒的新行也一起留着。
 
 `SyncState.lastRejections` 是最近一轮有被拒的推送里的 `SyncRejection` 列表，每条带实体（`namespace` / `entity` / `entityId`）、合并后的远端操作 `op`、SQLSTATE `code`、归类 `reason`、远端原始 `message`、提交时刻 `at` 与源变更 `changeIds`：
 
-| `reason`     | 含义                 | 典型 `code` |
-| ------------ | -------------------- | ----------- |
-| `denied`     | 被 RLS 拒绝          | `42501`     |
-| `gone`       | 远端行已不存在       | `RX001`     |
-| `dependency` | 依赖的父实体推送失败 | `23503`     |
+| `reason`     | 含义                                                 | 典型 `code` |
+| ------------ | ---------------------------------------------------- | ----------- |
+| `denied`     | 被 RLS 拒绝                                          | `42501`     |
+| `gone`       | 远端行已不存在                                       | `RX001`     |
+| `dependency` | 依赖的父实体推送失败，或要删的父行下面还有没挪走的行 | `23503`     |
 
 两条语义：
 
 - **不被后续成功清空**——之后几轮推送全部成功，列表原样保留；
-- **下一轮有被拒时整体替换**——不与上一轮合并。
+- **下一轮有被拒时整体替换**——不与上一轮合并。留到下一次再推的也在清单里，后来推上去了仍留着；要看最终的结果，查变更上的 `rejectedAt` 与 `remoteId`。
 
 三框架经 `useSyncState().lastRejections` 读取（Angular `Signal`、Vue `ComputedRef`、React 快照字段）。
 
-`lastRejections` 只在内存里，重启即空。跨重启要查被拒的变更，直接查 `AiaoRxChange` 中 `rejectedAt` 不为空的行：
+被拒的行随后退回远端的样子，这一步与回执在同一个事务里写，也记进变更日志，`remoteId` 是 `0`（`0.0.33` 起）。`remoteId` 因此有三种取值：为空是还没推送或被拒，大于 0 是远端的变更编号，`0` 是只在本地有的退回。退回的这一条不推送，不算待推，不能撤销，也不出现在操作历史里；自己查 `AiaoRxChange` 时，别把它当成推送过的。退回的字段正被别的行引用时（外键引用的不是 `id`，又带 `onUpdate: CASCADE` 或 `SET_NULL`），引用它的行跟着改外键，也各记一条 `remoteId` 为 `0` 的。它们自己没有被拒，不在 `lastRejections` 里。继承了这次改动的子分支一起退回，规则见[推送顺序](../../collaboration/sync.md#推送顺序)。
+
+`lastRejections` 只在内存里，重启即空。跨重启要查被拒的变更，直接查 `AiaoRxChange` 中 `rejectedAt` 不为空的行。被拒的值也还在这里：新建被拒、本地已经删掉的行，内容在 `patch` 里（加密字段仍是密文）：
 
 ```ts
 import { AiaoRxChange } from '@aiao/rx';

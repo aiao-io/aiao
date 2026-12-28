@@ -57,6 +57,12 @@ describe('redoBlockedReason', () => {
       })
     ).toBe('下一步已被分支 feature、hotfix 继承，重做到这里为止');
   });
+
+  it('推送已经越过下一步：说明要重新改一次，不报成没有可重做的', () => {
+    expect(redoBlockedReason({ blocked: null, count: 0, barrier: { reason: 'passed_by_push' } })).toBe(
+      '撤销之后推送过，这一步不能再重做；要改回来，请重新改一次'
+    );
+  });
 });
 
 describe('historyActions', () => {

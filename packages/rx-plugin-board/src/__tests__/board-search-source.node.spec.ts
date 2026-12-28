@@ -1,4 +1,4 @@
-import { AiaoRx, SyncType, type UUID } from '@aiao/rx';
+import { AiaoRx, ENTITY_LOCAL_CREATE_EVENT, PeerLeftEvent, SyncType, type UUID } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { createSearchHandle, type SearchHandle, type SearchResult } from '@aiao/rx-plugin-search';
 import { filter, firstValueFrom, take } from 'rxjs';
@@ -184,6 +184,39 @@ describe('BoardSearchSource 板级搜索源（US-538）', () => {
     const results = await settledResults(handle);
     // 迟到结果被丢弃：旧板命中不回填
     expect(results).toHaveLength(0);
+    handle.destroy();
+  });
+
+  it('别的标签页离开：翻到第几页就重读几页，不闪加载中；没变不发，多了一条才发', async () => {
+    ctx.boardId = RELEASE_BOARD_ID;
+    // 种子数据的变更事件攒批后才派出，会引起一次平常的重查：先等它们派完
+    let created = 0;
+    rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, () => (created += 1));
+    await expect.poll(() => created).toBeGreaterThan(0);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const hits = mainTaskIds.slice(0, 5).map((id, index) => hit(id, index + 1));
+    const { upstream, calls } = stubUpstream(hits);
+    const handle = new BoardSearchSource(rx, () => ctx, upstream, { debounceMs: 0, pageSize: 2 }).search('同步');
+    await settledResults(handle);
+    await handle.loadMore();
+    const states: string[] = [];
+    const seen: string[][] = [];
+    handle.state$.subscribe(state => states.push(state));
+    handle.results$.subscribe(results => seen.push(results.map(({ id }) => id)));
+    expect({ states, seen }).toEqual({ states: ['success'], seen: [mainTaskIds.slice(0, 4)] });
+    const before = calls();
+
+    rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
+    await expect.poll(calls).toBeGreaterThan(before);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect({ states, seen }).toEqual({ states: ['success'], seen: [mainTaskIds.slice(0, 4)] });
+
+    // 离开的标签页建的任务，没来得及通知
+    hits.unshift(hit(mainTaskIds[5], 0));
+    rx.dispatchEvent(new PeerLeftEvent(['other-tab']));
+    await expect.poll(() => seen).toHaveLength(2);
+    expect(seen[1]).toEqual([mainTaskIds[5], ...mainTaskIds.slice(0, 3)]);
+    expect(states).toEqual(['success']);
     handle.destroy();
   });
 

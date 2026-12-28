@@ -87,6 +87,10 @@ vi.mock('../HistoryManager.js', () => ({
       return doubles.history.isExecutingUndoRedo();
     }
 
+    canRestoreUndoDuringSync(): boolean {
+      return false;
+    }
+
     resetSyncCleared(changeIds: number[]): void {
       doubles.history.resetSyncCleared(changeIds);
     }
@@ -335,6 +339,25 @@ describe('VersionManager 对协作模块的编排契约', () => {
 
     expect(doubles.history.invalidateRedoStack).toHaveBeenCalledOnce();
     expect(doubles.history.resetSyncCleared).toHaveBeenCalledOnce();
+  });
+
+  it('推送被拒、退回远端的那一步不算用户的改动：不让清掉的撤销重新可用，重做栈照样作废', async () => {
+    const { manager, addEventListener } = createHarness();
+    manager.init();
+    const listener = getLocalCreateListener(addEventListener);
+    const putBack = { namespace: 'rx', entity: 'AiaoRxChange', id: 51, patch: { branchId: 'main', remoteId: 0 } };
+    const edited = { namespace: 'rx', entity: 'AiaoRxChange', id: 52, patch: { branchId: 'main', remoteId: null } };
+
+    listener({ entities: [putBack] });
+    await flushDetachedTask();
+
+    expect(doubles.history.invalidateRedoStack).toHaveBeenCalledOnce();
+    expect(doubles.history.resetSyncCleared).not.toHaveBeenCalled();
+
+    listener({ entities: [putBack, edited] });
+
+    expect(doubles.history.invalidateRedoStack).toHaveBeenCalledTimes(2);
+    expect(doubles.history.resetSyncCleared).toHaveBeenCalledExactlyOnceWith([52]);
   });
 
   // 变更元事件的 patch 是整行变更（两个后端都这么派），`branchId` 就在里面。一笔写只作废它所在分支的 redo 栈、

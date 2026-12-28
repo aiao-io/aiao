@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -408,5 +409,24 @@ test('CLI：--inputs 合并多份分片到 --output，coverage 与 junit 一起'
     assert.match(await readFile(join(outputDir, 'junit.xml'), 'utf8'), /tests="4"/);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('test-browser 合并用的 Node 报告有自己的目录，不和 test 共用', () => {
+  const packages = new URL('../packages/', import.meta.url);
+  const merging = readdirSync(packages)
+    .map(name => ({ name, file: new URL(`${name}/project.json`, packages) }))
+    .filter(({ file }) => existsSync(file))
+    .map(({ name, file }) => ({ name, targets: JSON.parse(readFileSync(file, 'utf8')).targets ?? {} }))
+    .filter(({ targets }) => targets['test-browser']?.options?.command?.includes('merge-vitest-reports.mjs'));
+
+  assert.notEqual(merging.length, 0);
+  for (const { name, targets } of merging) {
+    // `test` 的产物目录是 coverage/packages/<包>：命中 Nx 缓存时会先清空再还原，放在里面的 Node 报告就没了
+    const directory = `coverage/packages/${name}-node`;
+    assert.deepEqual(targets.coverage.outputs, [`{workspaceRoot}/${directory}`], name);
+    assert.ok(targets.coverage.options.command.includes(`--coverage.reportsDirectory=../../${directory} `), name);
+    assert.ok(targets.coverage.options.command.endsWith(`--outputFile.junit=../../${directory}/junit.xml`), name);
+    assert.ok(targets['test-browser'].options.command.includes(`--node=../../${directory} `), name);
   }
 });

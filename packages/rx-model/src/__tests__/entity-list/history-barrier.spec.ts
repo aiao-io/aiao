@@ -17,7 +17,13 @@ describe('describeHistoryBarrier', () => {
     );
   });
 
-  it('不是被子分支拦住的：没有说明', () => {
+  it('重做的那一步已被推送越过：说明要重新改一次', () => {
+    expect(describeHistoryBarrier('redo', { reason: 'passed_by_push' })).toBe(
+      '撤销之后推送过，这一步不能再重做；要改回来，请重新改一次'
+    );
+  });
+
+  it('没有被拦住：没有说明', () => {
     expect(describeHistoryBarrier('undo', null)).toBeNull();
   });
 });

@@ -241,7 +241,11 @@ const deltaOf = async (
   }
   if (target.branchId === activeBranchId) return emptyActions();
   return compute_switch_branch_actions(
-    { branchRepository: executor.getRepository(AiaoRxBranch), changeRepository: executor.getRepository(AiaoRxChange) },
+    {
+      branchRepository: executor.getRepository(AiaoRxBranch),
+      changeRepository: executor.getRepository(AiaoRxChange),
+      findMetadata: (entity, namespace) => mainAdapter.rx.schemaManager.getEntityMetadata(entity, namespace)
+    },
     target.branchId,
     activeBranchId
   );

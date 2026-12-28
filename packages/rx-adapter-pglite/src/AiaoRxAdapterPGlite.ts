@@ -75,7 +75,13 @@ import {
   pgliteServerExtensionRequirementsOf,
   quoteIdentifier
 } from './pglite.utils.js';
-import { asPGliteChangeEventSource, IPGliteClient, PGliteClient, resolvePGliteInitOptions } from './PGliteClient.js';
+import {
+  asPGliteChangeEventSource,
+  IPGliteClient,
+  PGliteClient,
+  resolvePGliteInitOptions,
+  shouldUsePGliteWorker
+} from './PGliteClient.js';
 import {
   queryCacheRowId,
   readQueryCacheRows,
@@ -92,7 +98,9 @@ import { getSchemaName, getTableNameByMetadata } from './table-name-resolver.js'
 import { check_entity_constraints_pglite } from './table/check-entity-constraints.js';
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
+import { entitiesWithAllColumns } from './table/entities-with-all-columns.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -245,6 +253,19 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     };
     this.#encryption_facade = facade;
     return facade;
+  }
+
+  /**
+   * 别的标签页提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns `opfs-ahp://` 为 `true`：几个标签页经 `PGliteWorker` 用的是同一个实例。其余为 `false`
+   *
+   * @remarks
+   * 其余的都在自己这一头开一个实例，整个库放在内存里；`idb://` 只在打开时读一次 IndexedDB，之后只往里写，
+   * 别的标签页后来写的行到不了这一份，只能靠转发来的事件看到。
+   */
+  override get seesPeerCommits(): boolean {
+    return shouldUsePGliteWorker(resolvePGliteInitOptions(this.rx.config.dbName, this.options));
   }
 
   constructor(
@@ -854,6 +875,29 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
         entity => getEntityStorageMetadata(this.rx, entity)
       );
     }, false);
+  }
+
+  /**
+   * 按实体现在的结构重建主表集的变更触发器（契约见 {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers}）。
+   *
+   * @remarks
+   * 这个后端没有每事务自愈：迁移改完表之后，旧触发器一直用到下一次切分支或拉取。引用着改名、删掉的列时，
+   * 这张表的每次写入都会报错。
+   */
+  override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
+    const executor = transaction as PGliteTransactionExecutor;
+    const isLogged = (EntityType: EntityType) => getEntityMetadata(EntityType).log !== false;
+    const ready = await entitiesWithAllColumns(executor, WorktreeTableSet.MAIN, EntityTypes.filter(isLogged));
+    const unlogged = EntityTypes.filter(EntityType => !isLogged(EntityType));
+    await dropStaleChangeTriggers(
+      executor,
+      WorktreeTableSet.MAIN,
+      ready.map(EntityType => getEntityMetadata(EntityType)),
+      unlogged.map(EntityType => getEntityMetadata(EntityType))
+    );
+    const branchId = await readBranchIdForNewTables(executor.adapter);
+    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, ready);
+    await executeSwitchStatements(executor.adapter, triggers);
   }
 
   override async migrateSystemSchema(): Promise<void> {

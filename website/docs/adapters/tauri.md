@@ -17,7 +17,7 @@
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.31" }
+aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.32" }
 ```
 
 限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-tauri/rust/README.md)。
@@ -66,7 +66,7 @@ tauri::Builder::default()
     });
 ```
 
-`DesktopHost::new` 在打开任何库之前，先把改名前的 `rxdb-data/`、`rxdb-files/` 同级改名成 `rx-data/`、`rx-files/`；两代目录都有数据时返回 `Err`，`setup` 失败、应用不启动，交人工处理。
+`DesktopHost::new` 在打开任何库之前，先把改名前的 `rxdb-data/`、`rxdb-files/` 同级改名成 `rx-data/`、`rx-files/`；两代目录都有数据时返回 `Err`，`setup` 失败、应用不启动，交人工处理。旧名处若是普通文件，它不是平台写的，原样留着、照常启动。
 
 要点：
 

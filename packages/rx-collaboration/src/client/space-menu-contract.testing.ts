@@ -5,13 +5,13 @@
  */
 import type { Permission } from '../model.js';
 import { roleIds, rolePresets } from '../roles.js';
-import { type SpaceAccessDeclarations, type SpaceGrants } from '../space-features.js';
-import { ORDER_PAGE } from './order-page-entry.js';
+import { noSpaceAccess, type SpaceAccessDeclarations, type SpaceGrants } from '../space-features.js';
 import {
   deliveredSpaceRoutes,
   filterSpaceMenu,
   spaceEntityMenuPrefix,
-  type SpaceMenuGroup
+  type SpaceMenuGroup,
+  type WorkbenchPageEntry
 } from './space-directory.js';
 
 /** 菜单树的结构部分（三端的 `MenuNode` 都满足它）。 */
@@ -36,27 +36,26 @@ function menuIds(menu: readonly SpaceMenuLike[]): string[] {
     .sort();
 }
 
-/**
- * 模板自带的所需权限声明：订单页要 read（ADMIN-US-284，三端 `app.config.json` 的 `spaceAccess` 逐项相同）。
- */
-export const templateSpaceAccess: SpaceAccessDeclarations = Object.freeze({
-  [ORDER_PAGE.menu.key]: { requires: ['read'] }
-});
+/** 应用登记进工作台的页面与所需权限的声明；不给时都没有。 */
+export interface SpaceMenuContractApp {
+  readonly pages?: readonly WorkbenchPageEntry[];
+  readonly declarations?: SpaceAccessDeclarations;
+}
 
 /**
  * 参照：与三端同构的工作台菜单（顶层的概览、搜索与「我的修改」，按命名空间分的实体组「资产管理」「项目管理」，「协作」组与「设置」组，
- * 各项取路由清单里已交付的段，模板自带的订单页接在「协作」组末尾），经同一个过滤函数按授权与声明过滤之后的标识集合。
+ * 各项取路由清单里已交付的段，应用登记的页面接在各自那一组末尾），经同一个过滤函数按授权与声明过滤之后的标识集合。
  *
  * @param grants - 授权
- * @param declarations - 所需权限的声明（默认是模板自带的那一份）
+ * @param app - 应用登记的页面与所需权限的声明
  * @returns 排好序的菜单标识（不含实体菜单项）
  */
 export function expectedSpaceMenuIds(
   grants: SpaceGrants,
-  declarations: SpaceAccessDeclarations = templateSpaceAccess
+  { pages: registered = [], declarations = noSpaceAccess }: SpaceMenuContractApp = {}
 ): string[] {
   const pages = (group: SpaceMenuGroup | 'catalog') =>
-    ORDER_PAGE.menu.group === group ? [{ id: ORDER_PAGE.menu.key }] : [];
+    registered.filter(page => page.menu.group === group).map(page => ({ id: page.menu.key }));
   const items = (group: SpaceMenuGroup) => [
     ...deliveredSpaceRoutes.flatMap(route => (route.menu?.group === group ? [{ id: route.menu.key }] : [])),
     ...pages(group)
@@ -77,12 +76,17 @@ export function expectedSpaceMenuIds(
  *
  * @param where - 报错时指出的位置，例如 `react/shell/workbench-menu.tsx`
  * @param build - 该端按授权构建工作台菜单
+ * @param app - 应用登记的页面与所需权限的声明
  * @throws Error 某个夹具下多出或缺少一项，消息形如「where [夹具]: 多出 x，缺少 y」
  */
-export function assertSpaceMenuContract(where: string, build: (grants: SpaceGrants) => readonly SpaceMenuLike[]): void {
+export function assertSpaceMenuContract(
+  where: string,
+  build: (grants: SpaceGrants) => readonly SpaceMenuLike[],
+  app: SpaceMenuContractApp = {}
+): void {
   for (const fixture of spaceMenuFixtures) {
     const actual = menuIds(build(fixture.grants));
-    const expected = expectedSpaceMenuIds(fixture.grants);
+    const expected = expectedSpaceMenuIds(fixture.grants, app);
     const problems = [
       ...actual.filter(id => !expected.includes(id)).map(id => `多出 ${id}`),
       ...expected.filter(id => !actual.includes(id)).map(id => `缺少 ${id}`)

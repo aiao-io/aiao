@@ -79,24 +79,26 @@ The pullable count on the `syncState` panel is maintained by this package: remot
 
 ## Rejected pushes
 
-The remote merges per entity and lands the whole batch or rejects it as a whole. Rejected entities do not fail the entire push round: the local commit completes as usual, all source changes of that entity get `rejectedAt` and `rejection` written, `remoteId` stays empty, and they are never pushed again; when the round has rejections, this package calls `syncState.reportRejections()` once.
+The remote merges per entity and lands the whole batch or rejects it as a whole. Rejected entities do not fail the entire push round: the local commit completes as usual, all source changes of that entity get `rejectedAt` and `rejection` written, `remoteId` stays empty, and they are never pushed again; when the round has rejections, this package calls `syncState.reportRejections()` once. The exception is a rejected row that was edited again during the push: it is not marked yet, and the next push sends the change again together with the later edits. New rows rejected because they reference it wait with it.
 
 `SyncState.lastRejections` is the list of `SyncRejection` entries from the most recent push round that had rejections. Each entry carries the entity (`namespace` / `entity` / `entityId`), the merged remote operation `op`, the SQLSTATE `code`, the classification `reason`, the remote's original `message`, the commit time `at`, and the source `changeIds`:
 
-| `reason`     | Meaning                         | Typical `code` |
-| ------------ | ------------------------------- | -------------- |
-| `denied`     | Rejected by RLS                 | `42501`        |
-| `gone`       | The remote row no longer exists | `RX001`        |
-| `dependency` | A parent entity's push failed   | `23503`        |
+| `reason`     | Meaning                                                                     | Typical `code` |
+| ------------ | --------------------------------------------------------------------------- | -------------- |
+| `denied`     | Rejected by RLS                                                             | `42501`        |
+| `gone`       | The remote row no longer exists                                             | `RX001`        |
+| `dependency` | A parent entity's push failed, or a row is still under the parent to delete | `23503`        |
 
 Two semantics:
 
 - **Not cleared by later success** — if the following rounds all succeed, the list stays as is;
-- **Wholly replaced by the next round with rejections** — never merged with the previous round.
+- **Wholly replaced by the next round with rejections** — never merged with the previous round. Changes held back for the next push are listed too, and stay listed even if they are accepted later; for the final result, check `rejectedAt` and `remoteId` on the change.
 
 All three frameworks read it through `useSyncState().lastRejections` (Angular `Signal`, Vue `ComputedRef`, React snapshot field).
 
-`lastRejections` lives only in memory and is empty after a restart. To inspect rejected changes across restarts, query `AiaoRxChange` rows with a non-null `rejectedAt`:
+A rejected row then goes back to the remote values. This step is written in the same transaction as the receipts and is logged as well, with `remoteId` `0` (since `0.0.33`). `remoteId` therefore has three kinds of values: empty means not pushed yet or rejected, greater than 0 is the change number on the remote, and `0` is a step back that exists only locally. That entry is not pushed, does not count as pending, cannot be undone and does not appear in the operation history. If you query `AiaoRxChange` yourself, do not treat it as pushed. If other rows reference the field that goes back (the foreign key references a column other than `id` and has `onUpdate: CASCADE` or `SET_NULL`), the foreign keys of those rows change with it, and each of them gets its own entry with `remoteId` `0`. They were not rejected themselves and are not in `lastRejections`. Child branches that contain the rejected change go back too; see [Push order](../../collaboration/sync.md#push-order) for the rules.
+
+`lastRejections` lives only in memory and is empty after a restart. To inspect rejected changes across restarts, query `AiaoRxChange` rows with a non-null `rejectedAt`. The rejected values are still there: if creating a row was rejected and the row is gone locally, its content is in `patch` (encrypted fields stay encrypted):
 
 ```ts
 import { AiaoRxChange } from '@aiao/rx';

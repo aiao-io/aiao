@@ -2,7 +2,7 @@
 
 > Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`. A database that only has the grant functions is renamed first as well, see the paragraph on databases that only run `rx-identity-grants-only.sql` on that page.
 
-US-234 adds two functions on the remote that tell which member permissions the caller has on each scope: `rxdb_caller_grants()` returns one row per scope, and `rxdb_caller_scopes(p_permission)` lists the scope keys that have a given permission. The write policies of business tables and the check for remote change history can both read the same grants through them, so one tenant can tell admins (who can edit) from staff (who can only read). For usage see <a href="/docs/adapters/supabase#配置成员权限">configuring member permissions in the Supabase adapter guide</a> (in Chinese).
+US-234 adds two functions on the remote that tell which member permissions the caller has on each scope: `rxdb_caller_grants()` returns one row per scope, and `rxdb_caller_scopes(p_permission)` lists the scope keys that have a given permission. The write policies of business tables and the check for remote change history can both read the same grants through them, so one tenant can tell admins (who can edit) from staff (who can only read). For usage see [Configure member permissions in the Supabase adapter guide](../adapters/supabase.md#configure-member-permissions).
 
 The platform default does not change what anyone can do: anon has no scope, and a signed-in user has `read + edit` only on their own `user:<auth.uid()>`. The sync log, read access (`rxdb_caller_buckets()`) and existing write policies stay the same, and existing clients keep syncing without an upgrade.
 
@@ -18,7 +18,7 @@ The platform default does not change what anyone can do: anon has no scope, and 
 
 ### 1. Update the server SQL
 
-Run 04 and the production permission script in one transaction. If any step fails, the whole batch rolls back. Every run of 04 resets `rxdb_caller_can_edit` to the platform default (the check for remote change history, see <a href="/docs/adapters/supabase#按自己的权限模型判定">checking against your own permission model</a>, in Chinese). Deployments that override it put their override before the production permission script:
+Run 04 and the production permission script in one transaction. If any step fails, the whole batch rolls back. Every run of 04 resets `rxdb_caller_can_edit` to the platform default (the check for remote change history, see [Checking against your own permission model](../adapters/supabase.md#checking-against-your-own-permission-model)). Deployments that override it put their override before the production permission script:
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
@@ -37,7 +37,7 @@ To tell admins from staff within one tenant, do three things in order, in one tr
 2. Change the write policies of the business tables from "is a member" to "has `edit` on this scope": `= ANY((SELECT public.rxdb_caller_scopes('edit'))::text[])`.
 3. Change your `rxdb_caller_can_edit` override to check `edit` as well, so staff cannot see the remote change history.
 
-For an example, the column privileges of the member table and the RPC that changes permissions, see <a href="/docs/adapters/supabase#配置成员权限">configuring member permissions</a> (in Chinese). Do not reverse the order. If the write policies check `edit` before the override is installed, `rxdb_caller_scopes('edit')` only contains the caller's own user scope, and every write in the tenant is rejected until the override is in place (access is never loosened).
+For an example, the column privileges of the member table and the RPC that changes permissions, see [Configure member permissions](../adapters/supabase.md#configure-member-permissions). Do not reverse the order. If the write policies check `edit` before the override is installed, `rxdb_caller_scopes('edit')` only contains the caller's own user scope, and every write in the tenant is rejected until the override is in place (access is never loosened).
 
 When you add the permission column, every existing member gets the default permission. Give `edit` to the members who could edit before, in the same transaction. Otherwise all their pushes are rejected after the upgrade:
 

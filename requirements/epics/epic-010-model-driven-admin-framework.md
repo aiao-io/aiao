@@ -28,15 +28,17 @@ epic-001~006 按产品能力分组。本 Epic 是
 
 ## 目标
 
-三条都是可核对的状态：
+四条都是可核对的状态：
 
 - [x] 预置两三个有关联的实体 schema 后，工作台即提供导航、列表、详情、创建 / 编辑 / 删除、校验反馈与
       查询筛选，覆盖加载 / 失败 / 空态（[US-526](../stories/domain/US-526-admin-workbench.md)）
 - [x] 本地持久化：刷新 / 关闭重开后可继续编辑；备份可在独立环境恢复并继续使用，失败结果与数据保留
       状态明确（[US-526](../stories/domain/US-526-admin-workbench.md) / [US-527](../stories/domain/US-527-admin-backup-restore.md)）；
       备份恢复部分交付后已被 D-29 取代
-- [ ] React Admin 模板通过发布产物隔离安装与按文档重搭，记录新增代码、依赖、样式和真实接入任务，验证接入成本
-      （[US-528](../stories/domain/US-528-admin-consumer-example.md)）
+- [x] 用 Admin 模板接入一项真实业务，记录新增代码、依赖与样式要求，读者可以复算
+      （[US-528](../stories/domain/US-528-admin-consumer-example.md) AC#2，业务是 aiao-media 的模板目录，载体是 Angular 模板）
+- [ ] 模板通过发布产物隔离安装，并由试用者按文档独立重搭：US-528 把这两项登记为候选 AC#1 / #3，解锁之前尚无故事认领；
+      要先让协作包有公开的安装方式，再定试用者与隔离环境
 
 ## 故事
 
@@ -95,16 +97,17 @@ Admin 的同步、空间与分支体验重做（[ADMIN-US-226](../../rx-admin-te
 ## 价值待证（整个 Epic）
 
 **owner 已批准首版范围并解锁**，驱动者是尽快交付可用的单人本地数据工作台。首版闭环
-（录入 / 编辑 / 筛选 / 持久化 / 备份恢复 + 独立消费示例）直接验证「定义实体之后少写了多少 CRUD」
+（录入 / 编辑 / 筛选 / 持久化 / 备份恢复 + 独立消费示例）用来验证「定义实体之后少写了多少 CRUD」
 这一接入成本主张，正是 domain-research 优先级评审确定的第一顺位。
 
 [CONVENTIONS 的价值待证准入](../CONVENTIONS.md#价值待证)按 **owner 决定豁免**：首版三条故事
 不新增引擎抽象，复用 rx-model 四包与 US-217，驱动者是产品交付与接入成本验证。
 这份授权继续生效；真实数据任务与独立接入收益由 US-526 / US-528 验收，不重新以缺少具名团队阻止已批准范围。
 
-首版故事 `priority` 保持 `Low`，US-529 与 US-530～533 为 `Medium`。US-528 的公开包消费与接入成本由 React Admin 模板承接，
-当前保留 Backlog；本轮在仓库内孵化，不实施独立复制。前置与顺序见
-[roadmap](../roadmap.md#下一步已准入按顺序)，`targetDate` 为 `TBD`。
+首版故事 `priority` 保持 `Low`，US-529 与 US-530～533 为 `Medium`。US-528 的接入成本已用 Angular Admin 模板测得，
+见[成本记录](../../website/docs/entity-model/admin-workbench-cost.md)。记录只说明写了多少，没有对照，
+「少写了多少 CRUD」仍未验证。公开包消费仍是 US-528 的候选范围，去向见
+[roadmap](../roadmap.md#没有故事认领的缺口)。本轮在仓库内孵化，不实施独立复制，`targetDate` 为 `TBD`。
 
 ## 非目标
 

@@ -608,6 +608,12 @@ describe('提交历史按展开按需渲染', () => {
     expect(historyReads(requested)).toEqual([]);
     expect(reveal).not.toHaveBeenCalled();
   });
+  it('标题逐级往下：变更请求标题是二级，「版本历史」是三级，读屏按标题跳转时不缺一级', () => {
+    const root = expanded(setup()).draw();
+    const levels = [...root.querySelectorAll('h2, h3, h4')].map(node => [node.tagName, node.textContent]);
+    expect(levels[0]?.[0]).toBe('H2');
+    expect(levels).toContainEqual(['H3', '版本历史']);
+  });
   it('用户首次展开时通知重绘；已经展开或重复触发不会再通知', () => {
     const { draw, reveal } = expanded(setup());
     const item = details(draw(), key);
@@ -3329,6 +3335,65 @@ describe('批准并合并与通过后自动合并（ADMIN-US-263 步骤三，AC#
       expectedRevision: 0
     });
   });
+
+  it.each<[string, string, (value: Value) => void, Record<string, unknown>]>([
+    [
+      '批准',
+      'pr-approve',
+      () => undefined,
+      {
+        type: 'review',
+        candidateId: 'cand',
+        expectedSource: 'source',
+        decision: 'approve',
+        reason: '',
+        expectedRevision: 0
+      }
+    ],
+    [
+      '批准并合并',
+      'pr-approve-merge',
+      () => undefined,
+      {
+        type: 'approve_merge',
+        candidateId: 'cand',
+        expectedSource: 'source',
+        expectedTarget: 'target',
+        reason: '',
+        expectedRevision: 0
+      }
+    ],
+    [
+      '合并到主干',
+      'pr-merge',
+      approvedByOther,
+      { type: 'merge', candidateId: 'cand', expectedSource: 'source', expectedTarget: 'target' }
+    ],
+    [
+      '关闭（作者的是撤回）',
+      'change-request-withdraw',
+      () => undefined,
+      { type: 'pr_state', status: 'closed', expectedRevision: 3 }
+    ]
+  ])(
+    '画出之后数据变了、还没重画就点「%s」（指针按着时重绘推迟到松开）：命令带的仍是用户看着的预览、版本与修订号，不换成新的；它们已经过期，由服务端拒绝',
+    async (_name, id, edit, command) => {
+      const { value, root } = open(merger, edit);
+      const { snapshot, store } = value;
+      snapshot.prs[0] = { ...snapshot.prs[0], revision: 4, candidateId: 'cand-2' };
+      snapshot.tasks[0] = { ...snapshot.tasks[0], head: 'source-2' };
+      (value.controller.snapshot as unknown as { head: string }).head = 'target-2';
+      store.detail = {
+        ...store.detail!,
+        candidates: { 'cand-2': { ...candidateSummary, id: 'cand-2', source: 'source-2', target: 'target-2' } },
+        reviews: [{ ...approvalBy('u1'), decision: 'request_changes', source: 'source-2', candidateId: 'cand-2' }]
+      };
+      testid(root, id)!.click();
+      await flush();
+      expect(value.failures).toEqual([]);
+      expect(value.run.mock.calls).toEqual([[{ prId: 'pr', ...command }]]);
+    }
+  );
 
   it('没有合并权的审核者只有批准；条件已全部满足时不出现（直接合并）；离线时保留停用（AC#7、AC#1）', () => {
     const reviewer = open(reviewerOnly).root;

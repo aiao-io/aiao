@@ -1,6 +1,6 @@
+import type { Account } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { bilingual } from '../support/i18n.js';
-import type { Account } from '../support/types.js';
 import {
   addToCart,
   autoSyncEvery,

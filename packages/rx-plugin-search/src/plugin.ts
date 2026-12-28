@@ -6,6 +6,7 @@ import {
   ENTITY_LOCAL_REMOVE_EVENT,
   ENTITY_LOCAL_UPDATE_EVENT,
   getEntityMetadata,
+  PEER_LEFT_EVENT,
   WorktreeTableSet,
   type EntityLocalCreatedEvent,
   type EntityLocalRemovedEvent,
@@ -202,6 +203,9 @@ export class AiaoRxPluginSearch extends AiaoRxPluginBase implements IAiaoRxPlugi
   readonly #entityNameToTable = new Map<string, string>();
   /** 活动 handle 列表，entity 事件派发时遍历。 */
   readonly #handleRegistrations = new Set<HandleRegistration>();
+
+  /** 活动 handle 的静默重读入口：别的标签页离开时逐个叫 */
+  readonly #handleRereads = new Set<() => void>();
   #engine?: SearchEngine;
   /**
    * 当前 adapter 解析出的搜索后端。
@@ -434,6 +438,12 @@ export class AiaoRxPluginSearch extends AiaoRxPluginBase implements IAiaoRxPlugi
         this.#handleRegistrations.add(reg);
         return () => {
           this.#handleRegistrations.delete(reg);
+        };
+      },
+      subscribeRereads: onReread => {
+        this.#handleRereads.add(onReread);
+        return () => {
+          this.#handleRereads.delete(onReread);
         };
       }
     });
@@ -722,6 +732,7 @@ export class AiaoRxPluginSearch extends AiaoRxPluginBase implements IAiaoRxPlugi
     if (this.#scope !== scope) return;
     this.#installFailure = { error };
     this.#handleRegistrations.clear();
+    this.#handleRereads.clear();
     this.#engine = undefined;
   }
 
@@ -750,6 +761,7 @@ export class AiaoRxPluginSearch extends AiaoRxPluginBase implements IAiaoRxPlugi
     this.#readyDeferred.reject(destroyedError());
     this.#scope = undefined;
     this.#handleRegistrations.clear();
+    this.#handleRereads.clear();
     this.#searchPlans.clear();
     this.#tableSetEntries.clear();
     this.#entityNameToTable.clear();
@@ -826,6 +838,12 @@ export class AiaoRxPluginSearch extends AiaoRxPluginBase implements IAiaoRxPlugi
         return () => this.rx.removeEventListener(type as never, dispatch as never);
       }, `search:entityEvents:${type}`);
     }
+    // 别的标签页离开：它最后几笔写入可能没来得及转发，不知道有没有、是哪几张表，活动的 handle 全部静默重读
+    scope.acquire(() => {
+      const reread = () => this.#handleRereads.forEach(onReread => onReread());
+      this.rx.addEventListener(PEER_LEFT_EVENT, reread);
+      return () => this.rx.removeEventListener(PEER_LEFT_EVENT, reread);
+    }, 'search:peerLeft');
   }
 
   /**

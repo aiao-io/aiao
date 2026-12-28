@@ -13,8 +13,10 @@ import {
   type TransactionExecutor
 } from '@aiao/rx';
 import { VersionManager } from './VersionManager.js';
+import { merge_readers } from './merge-placement.js';
+import { read_merge_source } from './merge-source.js';
 import { remove_branch } from './remove-branch.js';
-import { get_switch_version_actions, type BranchChangeReader } from './switch-branch-actions.js';
+import { get_switch_version_actions } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
 
 /**
@@ -40,46 +42,9 @@ export const branch_not_found_error = (branchId: string): AiaoRxError =>
   new AiaoRxError(`Branch '${branchId}' not found`);
 
 /**
- * 读源分支分叉以来的有效变更：自有、未回滚、`id > fromChangeId`，按 id 升序。
- *
- * @param changeRepository - 见 {@link BranchChangeReader}
- * @param sourceBranch - 源分支行
- * @param inTableSet - 只留落在目标那套表里的变更，缺省全留；见 `table_set_scope`
- * @returns 合并要搬的那一批变更
- *
- * @remarks
- * 合并与合并预览取的必须是同一批：预览多算或少算一条，`merged` 就对不上真实合并。
- *
- * 挂在可写检出位上合并时，源分支里不进影子表集的实体（QueryCache 同步的实体）落不进这套表：照写会改主检出位的表、
- * 记在主检出位的分支名下（US-314 B2.1），所以在这里一并滤掉，`merged` 也只数真正落下的。
- *
- * @internal
- */
-export const find_source_changes = async (
-  changeRepository: BranchChangeReader,
-  sourceBranch: AiaoRxBranch,
-  inTableSet: ChangeInTableSet = () => true
-): Promise<AiaoRxChange[]> => {
-  const changes = await changeRepository.find({
-    where: {
-      combinator: 'and',
-      rules: [
-        { field: 'branchId', operator: '=', value: sourceBranch.id },
-        { field: 'revertChangeId', operator: '=', value: null },
-        ...(sourceBranch.fromChangeId != null ?
-          [{ field: 'id' as const, operator: '>' as const, value: sourceBranch.fromChangeId }]
-        : [])
-      ]
-    },
-    orderBy: [{ field: 'id', sort: 'asc' }]
-  });
-  return changes.filter(change => inTableSet(change.namespace, change.entity));
-};
-
-/**
  * 把源分支的变更压缩成合并要落的最小操作集：折叠后滤掉源分支里先建后删的实体。
  *
- * @param sourceChanges - {@link find_source_changes} 的结果
+ * @param sourceChanges - 合并要搬的变更，见 `read_merge_source`
  * @returns 压缩合并写进目标分支的操作
  *
  * @remarks
@@ -110,6 +75,31 @@ const createdInSource = (sourceChanges: readonly AiaoRxChange[]): Set<string> =>
   return new Set([...firstTypes].filter(([, type]) => type === 'INSERT').map(([key]) => key));
 };
 
+const noActions = (): SwitchVersionActions => ({ deletes: new Map(), updates: new Map(), inserts: new Map() });
+
+/** 逐条合并一次一次要写的：整行带过去的互相引用，一次写完；源分支的变更一条一次 */
+const perChangeActionsOf = (
+  restored: readonly AiaoRxChange[],
+  sourceChanges: readonly AiaoRxChange[]
+): SwitchVersionActions[] => {
+  const single = sourceChanges.map(change => {
+    const actions = noActions();
+    const key = getAiaoRxChangeKey(change);
+    if (change.type === 'INSERT') {
+      actions.inserts.set(key, { patch: change.patch!, inversePatch: null });
+    } else if (change.type === 'UPDATE') {
+      actions.updates.set(key, { patch: change.patch!, inversePatch: change.inversePatch! });
+    } else if (change.type === 'DELETE') {
+      actions.deletes.set(key, { patch: null, inversePatch: change.inversePatch! });
+    }
+    return actions;
+  });
+  if (restored.length === 0) return single;
+  const together = noActions();
+  for (const row of restored) together.inserts.set(getAiaoRxChangeKey(row), { patch: row.patch!, inversePatch: null });
+  return [together, ...single];
+};
+
 /**
  * 合并分支
  *
@@ -120,13 +110,16 @@ const createdInSource = (sourceChanges: readonly AiaoRxChange[]): Set<string> =>
  *   INSERT 后又 DELETE 的实体不会影响目标分支）
  * - `normal`：逐条应用源分支变更，每条变更在目标分支产生独立的变更记录，不过滤幽灵操作
  *
- * 合并后可选删除源分支。
+ * 推送被拒、目标上已经退掉的新行，源分支还写着它、或者往它下面放了东西时，两种策略都先把它整行带过去，见 `merge-source.ts`。
+ * 上级已经不在、带不过去的那几行不合，其余照常，见 `merge-placement.ts`。
+ *
+ * 合并后可选删除源分支；有行没合进来时不删，那几行只剩源分支上有。
  *
  * @param version - VersionManager 实例
  * @param sourceBranchId - 源分支 ID
  * @param currentBranchId - 当前激活分支 ID（由调用方提供，避免重复查询）
  * @param options - 合并选项
- * @param inTableSet - 只合落在目标那套表里的变更，缺省全合；见 {@link find_source_changes}
+ * @param inTableSet - 只合落在目标那套表里的变更，缺省全合；见 `table_set_scope`
  * @param onApplied - 变更合进目标分支之后跑一次。合进去了但没落盘时也跑，随后才抛错；没有变更要合时不跑
  * @returns 合并结果
  */
@@ -135,7 +128,7 @@ export const merge_branch = async (
   sourceBranchId: string,
   currentBranchId: string,
   options?: MergeBranchOptions,
-  inTableSet?: ChangeInTableSet,
+  inTableSet: ChangeInTableSet = () => true,
   onApplied: () => void = () => undefined
 ): Promise<MergeBranchResult> => {
   const strategy = options?.strategy ?? 'squash';
@@ -181,8 +174,16 @@ export const merge_branch = async (
     throw branch_not_found_error(sourceBranchId);
   }
 
-  // 查询源分支从 fromChangeId 之后的所有有效变更
-  const sourceChanges = await find_source_changes(changeRepository, sourceBranch, inTableSet);
+  // 源分支从 fromChangeId 之后的所有有效变更，连同要一起带过去的行
+  const {
+    restored,
+    changes: sourceChanges,
+    left
+  } = await read_merge_source(merge_readers(version.rx, { branchRepository, changeRepository, adapter }), {
+    sourceBranch,
+    targetBranchId: currentBranchId,
+    inTableSet
+  });
 
   /**
    * 删源分支：合并落库之后的收尾动作。
@@ -192,6 +193,10 @@ export const merge_branch = async (
    */
   const doDeleteSource = async (): Promise<{ deleted: boolean; error?: Error }> => {
     if (!deleteSource) return { deleted: false };
+    if (left.fields.size > 0) {
+      const message = `Branch '${sourceBranchId}' was kept: ${left.fields.size} row(s) were not merged, their parent is missing`;
+      return { deleted: false, error: new AiaoRxError(message) };
+    }
     try {
       await remove_branch(version, sourceBranchId);
       return { deleted: true };
@@ -229,34 +234,21 @@ export const merge_branch = async (
     // 翻转后它会从「复用当前事务」变成「重新排队」，排在自己身后直接自锁。
     const applying = adapter.transaction(async executor => {
       await assertMergeTarget(executor);
-      for (const change of sourceChanges) {
-        const singleActions: SwitchVersionActions = {
-          deletes: new Map(),
-          updates: new Map(),
-          inserts: new Map()
-        };
-        const key = getAiaoRxChangeKey(change);
-        if (change.type === 'INSERT') {
-          singleActions.inserts.set(key, { patch: change.patch!, inversePatch: null });
-        } else if (change.type === 'UPDATE') {
-          singleActions.updates.set(key, { patch: change.patch!, inversePatch: change.inversePatch! });
-        } else if (change.type === 'DELETE') {
-          singleActions.deletes.set(key, { patch: null, inversePatch: change.inversePatch! });
-        }
+      for (const actions of perChangeActionsOf(restored, sourceChanges)) {
         // 声明写在循环体内：声明是取用即清除的，提到循环外只有第一条变更带得上身份。
         declareTrustedWrite(executor, {
           file: 'merge-branch.ts',
           symbol: 'merge_branch',
           intent: TrustedWriteIntent.merge_per_change
         });
-        await executor.mergeChanges(singleActions, undefined, false);
+        await executor.mergeChanges(actions, undefined, false);
       }
     });
     await settleCommitted(applying, onApplied);
-    merged = sourceChanges.length;
+    merged = restored.length + sourceChanges.length;
   } else {
     // squash 策略：压缩为目标分支最终状态的最小操作集（已滤掉幽灵删除）
-    const actions = squash_source_changes(sourceChanges);
+    const actions = squash_source_changes([...restored, ...sourceChanges]);
 
     merged = actions.inserts.size + actions.updates.size + actions.deletes.size;
 

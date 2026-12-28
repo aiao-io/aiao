@@ -8,6 +8,8 @@ export interface SwitchWriteRow {
   readonly id: AiaoRxEntityId;
   /** 字段名 → 值，见核心 `uniqueWriteFieldsOf` */
   readonly values: Readonly<Record<string, unknown>>;
+  /** 是不是插入 */
+  readonly inserted?: boolean;
 }
 
 /** 一批切换 SQL 写到哪里。 */
@@ -16,6 +18,8 @@ export interface SwitchWriteTarget {
   readonly tableSet: WorktreeTableSet;
   /** 库里全部实体的元数据：要拆唯一索引时，据此避开被外键引用着的 */
   readonly schema: () => readonly EntityMetadata[];
+  /** 级联改动是不是都记在这一批里，见 `SwitchVersionActions.includesCascades` */
+  readonly includesCascades: boolean;
 }
 
 /**
@@ -39,7 +43,7 @@ export interface SwitchVersionSqlItem {
   /** 与 `sql` 里的语句按下标对应的行；删除项不给 */
   rows?: SwitchWriteRow[];
 
-  /** SQL 执行结果 */
+  /** 执行结果：插入与更新是 `RETURNING` 读回的行，删除是这一批落库之前库里有的那几行 */
   successResults?: Results<Record<string, unknown>>;
 
   /**

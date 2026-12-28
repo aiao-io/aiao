@@ -8,10 +8,10 @@
     },
     "coverage": {
       "executor": "nx:run-commands",
-      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-search"],
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-search-node"],
       "options": {
         "cwd": "packages/rx-plugin-search",
-        "command": "vitest run --coverage",
+        "command": "vitest run --coverage --coverage.reportsDirectory=../../coverage/packages/rx-plugin-search-node --outputFile.junit=../../coverage/packages/rx-plugin-search-node/junit.xml",
         "env": {
           "VITEST_BROWSER": "false"
         }
@@ -25,7 +25,7 @@
       "dependsOn": ["^build", "coverage"],
       "options": {
         "cwd": "packages/rx-plugin-search",
-        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-search --browser=../../coverage/packages/rx-plugin-search-browser --output=../../coverage/packages/rx-plugin-search",
+        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-search-node --browser=../../coverage/packages/rx-plugin-search-browser --output=../../coverage/packages/rx-plugin-search",
         "env": {
           "VITEST_BROWSER": "true"
         }

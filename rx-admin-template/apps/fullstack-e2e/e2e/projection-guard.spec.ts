@@ -1,8 +1,8 @@
+import { roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
-import { roleFixture, type RoleFixture } from './fixtures.js';
 
 /**
  * ADMIN-US-279 AC#1～AC#3 在带 PostgREST 的一次性栈上以真实账号验证：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。

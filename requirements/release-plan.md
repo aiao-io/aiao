@@ -7,11 +7,12 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `0.0.31` 是当前已发布基线：`v0.0.31` 打在 `main` 的提交上，`packages/*` 的 73 个包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30` 相同；其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
-- `migration-release.json` 是 0.0.31 的声明，下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
-- 下一次发布的版本、范围与时点还没有登记，由 owner 决定，见[下一次发布](#下一次发布)。
+- `0.0.32` 是当前已发布基线：`v0.0.32` 打在 `main` 的 `dc68e614c` 上，2026-12-27 发布，`packages/*` 的 73 个公开包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30`、`v0.0.31` 相同，没有首发包；改动与已知问题见 [CHANGELOG](../CHANGELOG.md)。npm 上的 `@aiao/rx-plugin-history` 比标签多一处修复：同步期间迟到的本地写入通知仍可撤销。代码在 [#71](https://github.com/aiao-io/aiao/pull/71)，下一版发布之前要先合进 `main`。
+- `0.0.31` 也是 `normal` 发布，其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
+- `migration-release.json` 是已发布的 0.0.32 的声明，下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
+- 下一版是 `0.0.33`，时点由 owner 决定，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
-- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；两条入口在替身 registry 上都验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
+- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，`pnpm run publish` 会先跑它；在替身 registry 上验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
 0.0.29 的常量用 `npm pack @aiao/rxdb@0.0.29` 解包后的改名前常量 `RXDB_SYSTEM_SCHEMA_VERSION` / `RXDB_CHANGE_CODEC_VERSION` 复核，或在旧仓库执行 `git show v0.0.29:packages/rxdb/src/system/migration.ts`。0.0.30 起以本仓库的 tag、当前 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 与 registry 为准。
 
@@ -101,100 +102,37 @@ done
 
 **浅导入与旧客户端**：用过浅导入（US-329，可选）的库，0.0.30 的客户端打开后做提交、丢弃、恢复或切分支时，会把「父提交没有下载」判成损坏，并把那条分支持久标成只读。工作树的能力版本没有因此抬升，同一个库的客户端要一起升级。
 
-**PGlite 的已知限制**：IndexedDB 存储上 `save()` 返回得比落盘早，0.0.30 与 0.0.31 都如此，列在 CHANGELOG 的「Known Issues」。0.0.31 之后已修复，随下一版发布；写不进去时插件的收尾还有欠缺，见[路线图的零散收尾项](roadmap.md#零散收尾项不成故事随手可带)。
+**PGlite 的已知限制**：IndexedDB 存储上 `save()` 返回得比落盘早，0.0.30 与 0.0.31 都如此，列在 CHANGELOG 的「Known Issues」。`0.0.32` 已修复；写不进去时插件的收尾还有欠缺，见[路线图的零散收尾项](roadmap.md#零散收尾项不成故事随手可带)。
 
 ## 下一次发布
 
-版本与范围：下一版是 `0.0.32`，包含 `main` 上 `v0.0.31` 之后的全部改动，以及 [#39](https://github.com/aiao-io/aiao/pull/39)（[US-105](stories/framework/US-105-form-field-error-feedback.md) 等）；owner 于 2026-12-24 确认带上 #39。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
+版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)，以及冲突按字段合并。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
 
-- **发布种类**：用 `git show v0.0.31:packages/rx/src/system/migration.ts` 与 `git show v0.0.31:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
+- **发布种类**：用 `git show v0.0.32:packages/rx/src/system/migration.ts` 与 `git show v0.0.32:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
 - **来源**：待发布内容先合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
 
 ### 发布说明的起点
 
-`v0.0.31` 及之前的破坏性变化已在 CHANGELOG 对应版本声明，下一版从 `v0.0.31` 起算。
+`v0.0.32` 及之前的破坏性变化已在 CHANGELOG 对应版本声明，下一版从 `v0.0.32` 起算。
+
+`0.0.32` 的发布说明以 [CHANGELOG](../CHANGELOG.md) 为准；当时登记的素材用 `git show v0.0.32:requirements/release-plan.md` 查。
 
 `requirements/api-baseline/` 只记录导出名的增删，看不出签名与行为变化，要按区间内的改动逐包复核。
 
-已经知道要写进下一版发布说明的行为变化（2026-12-24 对照 `v0.0.31` 之后的包源码逐包核对过，之后的改动继续随手登记）：
+要写进下一版发布说明的行为变化，随改动登记在这里：
 
-- `@aiao/rx` 与 PGlite、SQLite 系适配器：实体写入撞上唯一约束时，单条与批量（`saveMany()`、一次保存多个关联实体）都抛 `AiaoRxUniqueViolationError`。以前只有单条保存撞上 `unique: true` 的属性才是它（`@aiao/rx-adapter-sqliteai` 与 `@aiao/rx-adapter-sqlite` 连这种也不是）；联合唯一、条件唯一、`normalized` 唯一索引、一对一或唯一外键的冲突，以及所有批量写入，抛的是适配器的原始错误。新增 `fields` 列出约束涉及的全部字段（外键写作 `${关系名}Id`），`field` 只是第一个：联合唯一时重复的是组合，提示前先看 `fields.length`。原始错误在 `cause` 里，消息文字不变，但新错误没有 `code`：PGlite 上按 `error.code === '23505'` 判断的代码，改成 `error instanceof AiaoRxUniqueViolationError`。主键冲突，用 `method`、表达式、生成列或 `dialects` 声明的唯一索引，以及直接执行的 SQL，仍抛原始错误。
-- SQLite 系适配器（sqlite-wasm、wa-sqlite、electron、tauri、小程序）：单条保存只撞上已有的主键时，改为抛适配器的原始错误（消息以 `UNIQUE constraint failed: 表.id` 结尾），不再是 `field` 为 `id` 的 `AiaoRxUniqueViolationError`，与 PGlite 和批量写入一致。靠它判断「这条已经存在」的代码，改为保存前先按 id 查。同一条记录还撞上别的唯一约束时，SQLite 报的是那条约束，不是主键。
-- `@aiao/rx-adapter-pglite`：适配器自己的 `saveMany()` 改为与 SQLite 适配器、`entityManager.saveMany()` 一致，后者不受影响（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。新记录的主键与已有的行重复，或同一批里 id 重复时，抛主键冲突、整批回滚；以前会改写已有的行，同一批里以最后一条为准。已保存过的实体只写改过的字段，没有改动的不写；以前整行写回，会盖掉别处改过的字段，库里那一行已经不在时还会重新插入，现在什么都不写，也不报错。
-- PGlite 使用 IndexedDB 存储时，`save()` 与事务等写进持久存储才返回，每次写入因此多等一次落盘，读取不受影响。更看重写入速度、能接受刷新时丢掉最后几次写入的，传 `relaxedDurability: true`：写入在后台落盘，断开连接也不等，落盘失败不报；已经打开它的应用行为不变。没有打开时，空间不足写不进去会抛错误码 `DURABILITY_LOST`，这时写入已经提交，不要重做。切换分支、合并、撤销与重做遇到它也按已提交处理，错误照抛；合并时遇到它，不接着删源分支。用 `@aiao/rx` 新增的 `isDurabilityLostError(error)` 判断。空间腾出来之前读照常，写入不执行、抛 `STORAGE_NOT_WRITABLE`，腾出空间后重做（[写入何时落盘](../website/docs/adapters/pglite.md#写入何时落盘)）。
-- `@aiao/rx-adapter-pglite`：删除过的记录重新保存、撤回删除或切换分支后又出现时，实体的 `removed` 标记清掉，与 SQLite 适配器一致；以前一直是 `true`，按它显示的界面会把记录当成已删除。
-- `@aiao/rx-adapter-pglite`：安装版的 OPFS 模式（`opfs-ahp://`）能用了。Worker 由使用方的打包工具带进产物，不用再手工复制到 `/assets/`；新增子路径 `./worker` 与选项 `worker`，Angular CLI 要由应用自己创建 Worker。Worker 起不来或打不开库时 `connect()` 抛错误码 `WORKER_START_FAILED`，以前一直等待。同一个库只在一个标签页里打开，原因见 [OPFS 模式](../website/docs/adapters/pglite.md#opfs-模式实验性)。包里不再带约 51 MB 的 Worker 文件。
-- `@aiao/rx-adapter-pglite` 配 Vite 6：要写 `worker: { format: 'es' }`，只用 IndexedDB 或内存模式也一样，否则生产构建报 `Invalid value "iife" for option "worker.format"`。Vite 8 不用写；Vite 7 没有测过。
-- SQLite 系适配器：写锁被另一个进程或窗口长时间占着时，撞锁重试从头到尾最多 8 秒。桌面端（Electron、Tauri）约 5 秒就报 `database_busy`，以前几次等待叠加，最坏要四十多秒；浏览器端照旧。等更久才放开的锁，以前可能等得到，现在会报忙，应用要自己重试。
-- `@aiao/rx`（只影响自己写本地适配器的）：`transaction()` 与 `switchBranch()` 抛出 `code` 为 `DURABILITY_LOST` 的错误时，核心与插件一律当作已经提交；已经回滚的失败不要用这个码。新增常量 `DURABILITY_LOST_ERROR_CODE`；新增 `uniqueConstraintsOf()` 与 `toEntityUniqueViolationError()`，用来把数据库的唯一冲突换成 `AiaoRxUniqueViolationError`。
-- `@aiao/rx-plugin-storage` 配 PGlite 的 IndexedDB 存储：元数据已提交、没写进持久存储时，操作照样走完（新内容保留，重命名走完，删除的文件照常删掉），最后抛 `DURABILITY_LOST`，不要重做，`watch()` 也会收到这次改动。`0.0.31` 这时不报错，刷新后元数据可能退回旧状态。没有生效的操作不带这个错误码：提交之前连接、查库或开事务报了没落盘时，操作整个撤回，抛不带错误码的错误，原错误在 `cause` 里。`clear()` 遇到它会接着删其余文件，删完再抛出；存储一直写不进去时，停在第一个没删掉的文件上，抛 `STORAGE_NOT_WRITABLE`，腾出空间后要再清一次。
-- `@aiao/rx-plugin-storage`（各后端）：一次重命名涉及的元数据改为在一笔事务里写。文件重命名已经生效、只剩旧目标的备份删不掉时，不再撤回重命名，错误照抛，存储根里会留下 `.rx-storage-rollback-*` 文件。撤回做不成时保留备份，错误消息写明内容现在在哪：旧内容写不回去（覆盖上传、远程拉取、重命名）时是目标与备份的路径，复制式目录重命名以前会把备份一起删掉；移动式重命名的源移不回去，或复制式重命名的源补不齐、元数据改不回去时，是源的内容与旧目标备份的路径。`fetch()` 失败、临时文件又删不掉时，抛的仍是原来的错误。
-- `@aiao/rx-plugin-sync` 配 PGlite 的 IndexedDB 存储：拉取或推送的一批已提交、只是没写进持久存储时，计数、游标与撤销边界按已提交结算，错误抛出（拉取抛带进度的 `AiaoRxPartialSyncError`）或列在结果的 `failures` 里。已知存储写不进去时，推送、首次推分支与 QueryCache 重放在发往远端之前就停下，报 `STORAGE_NOT_WRITABLE`。
-- `@aiao/rx-plugin-sync`：QueryCache 重放离线编辑时，改为先推水位线、再修判负行的本地缓存；缓存没有提交就退回水位线，错误照抛，与以前一样下一轮重判。配 PGlite 的 IndexedDB 存储、这两笔里有一笔没写进持久存储时，`flushQueryCacheOutbox()` 不再抛出，计数与冲突照样交回，`failures` 里多一条 `entityId` 为 `null` 的 `DURABILITY_LOST`。缓存没有提交、水位线也退不回去时同样不抛出，那一条是带着两个错误的 `AggregateError`，本地缓存可能还是旧的。这两种情况水位线都已经推进，已经推上去的不要再推。
-- `@aiao/rx-plugin-sync`：带条件的 `pushRepository()` 途中拉取改写了本地数据、随后又失败时，撤销历史照样清空，不会再撤销到合并之前。各后端都一样。
-- `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：撤销之后再保存、这次保存没写进持久存储时，重做栈照样清空；库里的作废标记等能写入之后再补。
-- `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：`mergeBranch({ deleteSource: true })` 已经删掉源分支、只是没写进持久存储时，结果是 `sourceDeleted: true` 并带着 `sourceDeleteError`。以前有 `sourceDeleteError` 就表示没删成；现在删没删成只看 `sourceDeleted`。
-- `@aiao/rx-plugin-history`：合并成功之后，`MergeBranchCommitEvent` 的监听器抛错时，不再补派 `MergeBranchFailedEvent`。错误仍从 `mergeBranch()` 抛出，但合并已经生效，不要再合一次。各后端都一样。
-- `@aiao/rx-plugin-history`：推送刚完成就又改一条时，待推数 `pushableCount$` 与待推清单 `pushableHistories$` 会及时刷新；以前会停在旧值，靠它们启用的推送按钮一直禁用，修改本身没有丢。
-- `@aiao/rx-plugin-sync`：在分支上拉取时，两次读取之间提交的祖先分支变更不再漏掉。`0.0.30`、`0.0.31` 有这个问题，已经漏掉的变更升级后不会自动补回。请求数的变化只涉及逐分支读取的拉取：`pullRepository()`、按条件同步的实体、按分区增量拉取、装了工作树插件时第一次切到只拉过元数据的远端分支，以及没有实现 `pullChangesBatch()` 的自定义适配器。它们在分支上拉到新变更时，每个仓库（或分区）每取一页至多发 `2 × 分支数 - 1` 个请求，以前是分支数，分支数含当前分支与它的各级上级分支；在 `main` 上，或没有新变更时不变。用 Supabase 适配器整库 `pull()` 时，其余实体仍合在批量请求里，不受影响。自定义远端适配器的 `pullChangesBatch` 如果按分支拆成几次请求，要自己补上几次读取之间的提交；同步的读请求要走主库（[评审记录](reviews/rx-plugin-sync/RV-01a2a71c4c817766920574732d952511-ancestor-pull-snapshot.md)）。
-- `@aiao/rx-plugin-sync`（修复本地数据出错）：在新建的分支上第一次拉取，接着父分支当时的进度拉，不再把全部变更从头重拉。以前重拉会造成三种错，`0.0.30`、`0.0.31` 都有，没启用工作树的项目也会遇到前两种：本机改过、已经推送的值，被别人更早的值盖回去；远端已经删掉的记录留在本地；启用了工作树的，已提交的记录又记成新增，之后重放报 `WorkingTreeReplayCorruptionError`。错的只是这台设备的数据，不会推送到远端。
-- 同上，升级之后：旧版本建好、还没拉取过的分支，下一次拉取时自动接上进度，在上面推送过的也一样。已经在新分支上拉取过、数据已经错了的，不会自动恢复，在那条分支上也不要提交或放弃那些多出来的「新增」：放弃会删掉本来就有的记录。先推送没推的改动，再换一个新库重新拉取；本地的提交历史不会带过去。
-- 同上：建分支时会为每个可拉取的实体写一条同步记录，新分支的待拉数从父分支的进度算起，不再显示全部历史。新分支第一次拉取前多一次远端请求，核对别的设备有没有更早往这条分支推过；有就从那条变更起拉，自己推过的不算。按分区同步的实体不在这次修复里，新分支第一次拉取仍从快照开始。
-- `@aiao/rx`、`@aiao/rx-plugin-sync`：认得 0.0.29 写下的身份摘要，原主人重新打得开自己的旧库；`0.0.30`、`0.0.31` 会拒绝原主人，要升级到下一版才解除。按身份算库名的应用还要自己改：先用新增的 `getLegacyAiaoRxIdentityDatabaseName` 找旧库，两个库都在时先推完新库再切回旧名字；「从此设备移除此账户数据」要把旧名字的库也列进去（[迁移文档](../website/docs/migration/persisted-identifiers.md)、[评审记录](reviews/rx/RV-01a2a75076f57e09bb6029db9d3f0db7-identity-digest-domain-renamed.md)）。
-- `@aiao/rx`：恢复备份也认得 0.0.29 的身份摘要。声明了 `identity` 的应用，`0.0.30`、`0.0.31` 会以 `incompatible_archive`（`details.field` 为 `identity`）拒绝自己在 0.0.29 导出的归档；升级后原主人可以恢复，别的身份仍被拒。
-- `@aiao/rx`、`@aiao/rx-plugin-sync`：自动生成的 `rx.context.clientId` 每次重新连接本地库都会换新，要用时现读，不要存下来；同一页面里清库后再连接，不用再刷新页面。应用自己指定的不会被改动，删库后要在重新连接之前换一个没用过的。重新连接（或刷新页面）之后，已经推上去但没收到回执的那一批会再推一次：重新连接后用 `sync()` 先拉后推，不要直接 `push()`。
-- `@aiao/rx-plugin-sync`：推送进行中本地库重新连接过、自动生成的 `clientId` 已换新的，还没发出的部分停下，这次推送报错，消息含 `Push stopped: the client id changed after the local changes were read; push again.`。库还在时，没推完的变更留着，重新连接后用 `sync()` 接着推。应用自己指定 `clientId` 的不受影响。
-- `@aiao/supabase-jwt`（只影响 JWKS 模式，HS256 共享密钥不变）：公钥缓存有了有效期（新增可选参数 `jwksMaxAgeMs`，默认 10 分钟，必须是正的有限数，否则创建时抛 `configuration`）。到期后的下一次校验先重新取公钥再验，同时到达的校验一起等；端点不应答时最多等 `timeoutMs`（默认 5 秒），在意延迟的把它调小。运行中的服务要一直能访问 JWKS 地址：取不到时最多沿用两个有效期，之后按不可用拒绝；以前取到一次就一直用。公布的公钥里有一把无法导入时跳过它，其余照常使用。
-- `@aiao/error-reporting`：敏感键名改为按词识别（如 `refreshToken`、`DB_PASSWORD`），数据库报错里的 `(列)=(值)` 有一列敏感就整段替换，上报内容里被替换的部分会变多。
-- `@aiao/rx-adapter-pglite`、`@aiao/rx-adapter-electron`：对 `@electric-sql/pglite` 的要求从 `^0.5.12`（Electron 的对等依赖从 `^0.5.8`）改为固定的 `0.5.12`；应用自己也装了 PGlite 的，要用同一个版本。
-- `@aiao/rx-client-generator`：依赖的 `glob` 从 `^13.0.7` 升到 `^14.0.9`，带上上游的安全修复。运行它要 Node 20 或 22 以上，Node 18 不再支持；公开 API 不变，`entities` 的常用写法不变。
-- `@aiao/rx` 与 SQLite 系适配器（wa-sqlite、sqlite-wasm、sqlite、sqliteai、electron、tauri、小程序）：仓库的读方法与写入后的变更回查不再拿写锁。electron、tauri，以及 wa-sqlite、sqlite-wasm 用默认的 IndexedDB 存储、各标签页各开一条连接时，对方正在写，读马上返回已提交的数据，以前要等对方提交，等不到就报忙。多个标签页经 SharedWorker 共用一条连接，或用 `OPFSCoopSyncVFS`（sqlite-wasm 的 `vfs: 'opfs'`）时，读仍要等对方的事务结束；sqlite、sqliteai 与小程序的读以前就不拿写锁，等不等照旧。`@aiao/rx-plugin-graph` 的邻居与路径查询也一样。读走新增的 `runInReadTransaction()`，不再经过适配器的 `transaction()`：靠覆写或监视 `transaction()` 观察读的代码要改看它；覆写仓库读方法、又在里面写库的，把写挪到 `transaction()`。自己发的只读 SQL 用新增的 `adapter.readQuery()`；`query()`、`rawQuery()` 与 `transaction()` 不看语句，仍按写处理（[US-008](stories/core/US-008-transaction-support.md)）。
-- `@aiao/rx-adapter-electron`：SQLite 宿主的变更事件（`postChange`）改为事务提交之后才派发，回滚的事务不派发；以前事务写了一半就可能发出。读不再等写锁，把事件转发给其余窗口去重查的应用因此仍能读到新数据，不用改代码。事务进行中不再陆续收到事件，提交后一次收齐。
-- `@aiao/rx-plugin-team`：带 `landing` 的 `pull()` 中途失败时，先落地已经导入的各页，再交回失败；以前这几页里的压缩合并不会落地，从失败结果的 `head` 或本机主干头接着拉也不再报出（[US-336](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）。所以失败的拉取也可能把当前分支切回主干，失败的结果不带 `landing`。`afterCommitId` 要给应用自己保存的「上一次成功落地的拉取的 `head`」，不要用本机主干头或失败结果的 `head`，否则会漏报已合并的分支。
-- `@aiao/rx-plugin-working-tree`（修复）：提交时所在的分支删掉后，只要提交还在当前分支（或 `sourceBranchId`）的历史里，`createBranchFromCommit()` 就能照常建分支；以前抛「分叉点所在的分支 … 不在库里」。删掉之后又建过同名分支的，以前不报错、但建出的分支数据不对，现在读到的是那次提交的数据。升级前已经出错的库不用处理，直接再建即可；以前已经建出来、数据不对的分支不会自动改正，要删掉重建。有三种情况仍会拒绝：导入进来的变更被撤销过（重做之后就能建）、提交只经合并侧枝可达、它之后导入的提交改过加密列。
-- `@aiao/supabase-sql`：`invitationsSql()` 多一个可选参数 `previewGate`，不给时生成的 SQL 不变。
-- `@aiao/supabase-sql`（安全修复，要手动执行 SQL）：`auditArchiveSql()` 生成的合并只读投影收紧了权限判断。只升级包不够：执行过 `projection` 部分（`parts` 默认就含）的库，升级后要重新生成 SQL，作为一份新迁移执行；只补投影时用 `parts: ['projection']`。视图的列、类型与授权不变，直接替换旧视图。用 Admin 模板部署的库，重新执行 `pnpm nx run rx-collaboration:install`（改名之前的检出是 `admin-collaboration:install`）。
-- `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource` 新增服务端查询与分页（`remote`、`filterFields`、`flatFilter`、`refresh`、`error`，[US-551](stories/domain/US-551-entity-list-remote-source.md)）、按整行格式化和列对齐（`formatters` 的第二个参数、`align`，[US-552](stories/domain/US-552-entity-list-row-format.md)），都是可选的，不给时照旧。行为变化：换 `namespace` / `name` 时重新载入当前的 `initialFilter`，以前换了实体就没有初始条件；Angular 的 `EntityListComponent.pendingQueryValid` 改为只读。带 `remote` 时，不能再给列表非空的 `fixedQuery`（会抛错），固定范围写进自己的 `load`；列表也不提供排序与分组。
-- `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource.view` 改为可选，不给时行内没有查看入口。它返回 Promise 时，列表把 Promise 完成当作详情已关闭，用键盘打开的会把焦点放回原行；以前忽略返回值。打开后就完成的异步函数不要直接返回它的 Promise（如 `router.navigate()`），改成不返回值。自己直接调用 `source.view(id)` 的代码要先判断有没有，直接调用 `source.formatters[字段](值)` 的要补上整行作第二个参数。
-- `@aiao/rx-model-angular` 的 `EntityListComponent` 与 `@aiao/rx-model-vue` 的 `EntityList`：去掉公开成员 `pendingErrorCount`，改用 `pendingHint`，它直接给出「确定」不可用的说明文字。
-- 三个框架绑定包的 `EntityList`（修复）：不分组时行序号不再全部是 0；没有操作列的列表（如多对多选择）不再冻结最后一列；一条没填好的筛选条件只算一处，以前可能算成两处。`@aiao/rx-model-react`：拖动行重排后，保存期间表格不再闪回旧顺序。
-- 三个框架绑定包的 `EntityList`（修复多存数据）：在详情里新建父记录时，加进来又移除的子记录，保存父记录后不再进库。以前移除只从列表里去掉，一对多的那条仍会存成父记录的子记录，多对多的仍会关联上。多对多移除的是已有记录时，只解除关联，记录本身不动。以前多存进去的不会自动清掉。
-- `@aiao/rx-model`、`@aiao/rx-plugin-sync`、`@aiao/rx-plugin-team`（修复）：Angular 开发构建（不压缩）里，用到 `EntityList` 的页面，以及同步或团队插件与日期控件打进同一个包的页面，不再报 `_a` 已声明而白屏。包里的顶层名字不再改短，文件略大，应用自己压缩后不受影响。
-- `@aiao/rx-model` 与三个框架绑定包（新增，都可选）：`QueryBuilder` 的 `flat`（只用「且」连接、不分组，同一字段的同一操作符只能用一次），控制器对应 `setFlat()`；字段可用 `operators` 限定操作符，用 `enumLabels` 给枚举值显示名。
-- 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在各个相关字段旁。只涉及一个能改的字段时聚焦它；一条约束涉及几个能改的字段（如联合唯一）、问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点；保存期间切到关系页签的，只有一个字段出错也出摘要（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
-- 三个框架绑定包：详情的错误摘要取代原来底部的错误区，`data-testid` 仍是 `entity-detail-errors`，`role` 从 `alert` 改为 `group`。停在表单上、只有单个字段出错时它不出现：重名这类保存被拒的提示改在字段旁显示，按 `entity-detail-errors` 或它的 `role="alert"` 找这类提示的测试要改。加载失败仍显示在这里。
-- 三个框架绑定包：保存失败时用户已把焦点移到别处的，不抢焦点。出了摘要的，由 `role="status"` 的状态区播报摘要；只有单个字段出错、没有摘要的，由字段旁 `role="alert"` 的提示播报。
-- 三个框架绑定包：离开字段就显示它的错误，不必等到提交；切到关系页签被校验挡住时，聚焦第一个出错字段。
-- 三个框架绑定包：没通过解析的输入（如 JSON 框里没写完的内容）留在控件里，算未保存的输入，修正之前不能保存；以前会作废它，按上一个合法值保存。Angular 与 Vue 的文本控件改为逐键解析，`fieldChanged` / `field-changed` 与未保存输入的通知随之在打字时就发出，不再等失焦或回车。React 的数组与 JSON 控件打字时不再重排内容。长整数、二进制、数组、JSON 与键值控件的 `validationErrors` / `validation-errors` 也会在打字途中发出，没写完的 JSON 每按一个键发一次：收到就弹提示的宿主要去掉弹窗，离开字段或提交时表单自己会在字段旁显示错误。
-- 三个框架绑定包：单独使用的 `EntityForm` 自己显示校验错误，不需要宿主把 `validationErrors` 传回 `fieldErrors`；仍然传回的会合并去重。提交失败时聚焦第一个出错字段。
-- 三个框架绑定包：编辑保存只写用户改过的字段，别处改过的其他字段不再被打开表单时的旧值覆盖。保存被拒后取消、换记录或卸载，这张表单写进共享实例、又没有落库的值会还原。
-- 三个框架绑定包：保存途中取消、换记录或卸载，之后才到的失败不影响界面，但照样上报；以前 Vue 与 Angular 在部分情形下不上报。
-- `@aiao/rx-model-angular`：`EntityDetailComponent` 去掉公开成员 `formErrors`、`saveError`、`displayedFormErrors`，没有对应的替代成员。要自己展示错误的，改用 `/headless` 的详情控制器，读快照的 `issues` 与 `saveFailure`。
-- `@aiao/rx-model`：保存失败的文案改为受控，不再拼数据库原文，也不再统一加「保存失败：」；只有分支不符和记录已被删除还带这个前缀。`formatEntitySaveError()` 的返回内容随之改变，它的元数据参数要传完整的 `EntityMetadata`（用 `getEntityMetadata(...)` 取）；判断错误种类改用新增的 `attributeEntitySaveFailure()`，不要匹配文案。
-- `@aiao/rx-model` 的 `EntityDetailController`：归到字段的保存失败，改相关字段才清除，以前改任意字段都清；没有归到字段的仍是改任意字段即清。自己用详情控制器的，要给 `save()` 或 `saveEntityDetail()` 传新增的 `{ metadata: getEntityMetadata(实体) }`，约束失败才能归到字段；不传时都按表单级处理，只出现在摘要里。`close()` 也清除保存失败。保存期间切换语言或字段配置不再使这次保存作废。保存期间改过草稿、之后才失败的，相关字段仍是提交时的值、或没有归到字段时，会记进快照，以前一律不记。
-- `@aiao/rx-model` 的 `EntityFormController`：字段变成只读或隐藏时，丢弃它没通过解析的输入，不再挡住提交。`reset` 事件多了 `reason`；新增 `visibleErrors`、`touchField()`、`requestFocus()` 等，见 [Headless 文档](../website/docs/entity-model/headless.md#何时显示字段错误)。
-- `@aiao/rx-model` 的 `EntityFormController`：`setData()` 与 `setEntity()` 改为返回是否真的重置了，以前没有返回值。在 React 里写成 `useEffect(() => form.setData(data), [data])` 的，要给函数体加花括号，否则类型检查不通过，布尔返回值还会被当成清理函数。
-- `@aiao/rx-model`：`EntityFormSnapshot` 多了必填的 `visibleErrors`，`EntityDetailSnapshot` 多了必填的 `saveFailure`、`issues`、`summaryVisible`；`EntityFormEvent` 多了 `visibilityChanged`、`focusRequested`、`submitRejected` 三种，`reset` 的 `reason` 是必填。自己构造这些对象的测试替身要补上，穷举事件类型的代码要补分支。
-- `@aiao/rx-model`：新增 20 条文案（保存失败、平铺筛选、列表取数），`detail.uniqueFieldConflict` 的措辞也改了。自己提供翻译目录的应用要补上，没补的显示中文。自己实现 `ModelI18n` 的，`resolve()` 请一并返回命中目录的 `locale`，否则一句话里的多个字段名按中文连接。
-- `@aiao/rx-model`：用 esbuild 分包的应用（如 Angular 生产构建），首屏从根入口只取文案等轻量符号时，不再带上 VTable 与表格编辑器；`0.0.31` 及之前会把整个包并进首屏。`/headless` 入口也只带用到的模块。产物改为每个源模块一个文件，`@aiao/utils`、`clsx`、`uuid` 不再打进产物，由包管理器按已有的依赖声明安装；公开导出与类型不变。不要引用 `dist/` 里的文件路径，它们不是公开入口。
-- `@aiao/rx` 与 PGlite、SQLite 系适配器：唯一值换过手的改动，切换分支、合并、撤销重做、导入与恢复提交、拉取时都写得进去了。换手指改名后又用旧名新建一条、几条接力改名、两条互换取值。以前终态没有重复也会报唯一冲突，切不回分支、拉不下来，新设备进不来；`0.0.30`、`0.0.31` 都有这个问题。已经卡住的设备升级后再试一次就能恢复，不用清库，没推送的修改还在。互换时会在同一笔事务里先拆掉那一条唯一索引，写完按原定义重建，真有重复照样报错、整笔撤回。
-- 同上，仍有限制：互换的那条唯一索引被复合外键引用、或是用表达式、生成列声明的，拆不了，抛新增的 `AiaoRxUniqueHandoverError`，消息写明表、索引和记录；先把其中一条改成临时值提交一次，再改成最终的值。`saveMany()` 只调整先后：改名后新建同名、接力改名能一次存下，同一批里互换、或删掉一条再用它的名字，仍抛 `AiaoRxUniqueViolationError`。
-- 同上：切换分支时真有重复，直接抛 `AiaoRxUniqueViolationError`，带实体与字段；以前包在「switch branch … failed」的适配器错误里，按那个错误类判断的代码要改。
-- `@aiao/rx` 与 PGlite、SQLite 系适配器（修复丢数据）：同一批改动里既把记录挪到别的父记录下面、又删掉原来的父记录，切换分支、合并（`squash`）、撤销重做、导入与恢复提交、拉取时，挪走的记录不再丢失。以前先删父记录：外键是 `CASCADE` 的（显式声明，或一对一的默认值）会把挪走的记录一起删掉，不报错；外键是 `RESTRICT` 的（必填多对一的默认值）在 PGlite 上报 `23001`，那条分支切不过去。没有挪走的记录照旧跟着父记录删除。`0.0.30`、`0.0.31` 都有这个问题。
-- 同上，已经丢了的记录：升级不会自动补回，也没有恢复工具，但内容多半还在。切换分支、撤销重做、拉取时丢的，只是这台设备的业务表里少了一行，不会推送出去：本机写的，新建与修改仍在变更日志里（删掉那条分支会一起删掉日志）；已经推送过的或从远端拉来的，远端那一行还在，新设备重新拉取能拿到，本机不会自动重拉。`squash` 合并、导入与恢复提交时丢的，会多记一条删除，推送后远端和其他设备也会删；那条删除的 `inversePatch` 里有整行内容，外键还是原来的父记录。清空本机重新拉取之前，先把没推送的修改推上去。
-- `@aiao/rx-plugin-sync`（修复丢数据）：父表和子表不在同一次请求里拉时，也不再丢挪走的子记录。包括 `pullRepository()`、带 `repositoryFilter` 的 `pull()`、按条件同步（`SyncType.Filter`）的子表，以及没有实现 `pullChangesBatch` 的远端适配器分页拉取。拉到的删除会连累本机的子记录时，同步插件把那个子表的变更补拉到这条删除为止，放进同一个事务；子记录还引用着别的父表时，那些父表也一起补拉。因此 `pullRepository()` 可能顺带写入没有点名的仓库，条数计在点名的仓库上。没有这种删除时，请求数不变。
-- 同上：必填多对一（默认 `RESTRICT`）的子记录与父记录在别的设备上先后删掉时，本机是 PGlite 的，以前拉取报 `23001`，这个仓库从此拉不下来；现在先删子记录，拉得下来了。
-- 同上，仍有限制：父表或子表按区同步，或者子表被单独关掉了同步时，还管不到，外键是 `CASCADE` 的，挪走的子记录仍会被父记录的删除级联带走。
-- `@aiao/rx-plugin-working-tree`：按上限拆分提交（`commit(message, { limit })`、`diff({ commitLimit })`）时，互换唯一值、互相引用的几条放进同一个提交，别的照旧拆；以前报「工作树存在循环引用或唯一键循环转让」，一条也提交不了。两种情况仍拒绝，一段都不写，消息写明是哪几条、怎么绕开：这一组自己就超过上限；一条记录既要接手被删父记录的唯一值，又要先从它下面挪走。用 `@aiao/rx-adapter-supabase` 推送的，互换唯一值服务端仍收不下，见下一条。
-- Supabase 参考 SQL（要手动执行 SQL）：改名后或删掉后用旧名新建、接力改名的改动，推得上去了；以前整批报 `23505`，这批修改一直推不上去，`0.0.30`、`0.0.31` 都有这个问题。改的是 `docker/sql/04-rx-utils-functions.sql` 里的 `rx_mutations`、`rx_mutations_apply_groups`、`rx_mutations_replay_group` 三个函数体，签名、授权与表结构不变。在同一个事务里重新执行整份 04 与 `docker/sql/production/rx-change-grants.sql`，中间装回自己的覆盖（04 会把 `rx_caller_grants()`、`rx_caller_can_edit` 恢复成平台默认）。不重装也能用新版客户端，只是这类改动照旧整批报 `23505`，修改留在本地；重装之后再推一次就能上去。互换唯一值仍整批报 `23505`，先把其中一条改成临时值推送一次，再改成最终的值。
-- `@aiao/rx`（只影响自己写本地适配器的）：新增 `orderUniqueWrites()`、`uniqueWriteFieldsOf()`、`writesUpdatesBeforeInserts()`，用来给重放的删除、插入与更新排先后：唯一值先让出、后接手，子记录先离开、父记录再删。自己写的适配器如果先执行全部删除，也有上面那个丢数据的问题，请改用它。
-- `@aiao/rx-model-angular`、`@aiao/rx-model-react`、`@aiao/rx-model-vue`：同样改为每个源模块一个文件，首屏从根入口只取 `cn` 等轻量符号时，不再带上整个包与 VTable，不必为此改从 `/headless` 引用；`0.0.31` 及之前会带上。公开导出、类型与入口路径不变。Tailwind 只引入包里的 `tailwind.css` 的不用改；自己写 `@source` 扫描 `rx-model-angular/fesm2022/*.mjs` 的，要改成 `fesm2022/**/*.mjs`，否则会漏掉组件的样式。
+- `@aiao/rx-plugin-sync`、`@aiao/rx-plugin-working-tree`（修复丢数据）：调用 `rebindRemoteBackend()` 之后从头重拉，不再把本机早就有的记录记成「新增」，`discard()` 不会再把它们从本机删掉。升级之前就改绑过的，仍要先拉完、提交一次，再用 `discard()`；之后也不要用 `restore()` 整个恢复到改绑之前的提交，见[远端迁移页](../website/docs/migration/supabase-remote-backend.md)。
+- `@aiao/rx-plugin-working-tree`：启用提交能力的库里，`bigint` 与 `binary` 字段存得进、`discard()` 退得回、提交导得出。旧值在读的时候自动还原，不用迁移；以前已经提交的，`0.0.32` 及更早的设备仍然导不进，要先升级，见[工作树插件](../website/docs/plugins/rx-plugin-working-tree/README.md)。
+- `@aiao/rx-adapter-wa-sqlite`、`@aiao/rx-adapter-sqlite-wasm`、小程序适配器：空的 `Uint8Array` 存成零长度的字节，不再变成 `null`。以前已经存成 `null` 的认不回来，需要时重新赋值保存。
+- `@aiao/rx`：一个标签页保存完马上关掉、刷新或崩溃，别的标签页里的活查询、工作树的待推数、重做栈与搜索都会补上那一行（[#62](https://github.com/aiao-io/aiao/pull/62)），见[实时查询](../website/docs/model-query/query-realtime.md)。每有标签页离开，留着的标签页都把正在订阅的查询重读一遍。自定义适配器读得到别的标签页提交内容的，要覆写 `seesPeerCommits` 返回 `true` 才会重读，默认是 `false`。新增事件 `PEER_LEFT_EVENT` / `PeerLeftEvent`；`createSearchHandle` 新增可选参数 `subscribeRereads`。
+- `@aiao/rx-plugin-history`（[#71](https://github.com/aiao-io/aiao/pull/71)）：同步期间才收到通知的本地写入仍可撤销；一批通知跨过清空时，只恢复清空之后写入的变更。npm 上的 `0.0.32` 已经带着这处修复，`v0.0.32` 标签里没有。
+- `@aiao/rx`：新增导出 `recordRemoteRebind()`、`hasRemoteRebind()`、`RX_REMOTE_REBIND_NAME`，供同步与工作树插件使用。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 
 ## 包组合知识随发布更新（US-602）
 
-投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.31**，投递 73 个包。`SKILL.md` 的上限是 10240 字节（`SKILL_MAX_BYTES`），这一版用掉 9939 字节，再首发几个新包就会超出，要先压缩说明或调上限。工作区新增能力只属于 development，不能自动当作已发布能力。
+投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.32**，投递 73 个包。`SKILL.md` 的上限是 10240 字节（`SKILL_MAX_BYTES`），这一版用掉 9939 字节，再首发几个新包就会超出，要先压缩说明或调上限。工作区新增能力只属于 development，不能自动当作已发布能力。
 
 1. bump 包版本后运行 `pnpm nx run @aiao/source:audit-package-graph --args=--update`，把生成物与 bump 一起提交。
 2. 推 tag、完成 npm 发布并核对产物后，再把 `release` 切到新 tag、重新生成，单独评审该登记变更。生成检查不自动判断是否选了最新发布。
@@ -209,8 +147,8 @@ v0.0.29 及更早的 tag 只在改名前的旧仓库 aiao-io/rxdb，门禁对它
 表里只有 v0.0.29，常量取自 npm 上的 0.0.29 产物，条目不再修改。0.0.30 之后的锚点一律是本仓库里迁移发布提交祖先链上的 tag，不得移动或重打。
 桥接版本不得抬系统 schema 或 change codec，且必须是迁移发布提交的祖先（历史根之前的冻结锚点除外）。
 
-下一次迁移发布仍以 **v0.0.30**（schema 10 / codec 1）为锚点。`v0.0.31` 是 `normal` 发布，不进入桥接链，不能充当 `bridge.tag`（同一脚本 `RELEASE_KINDS` 的注释）。
-这一条靠清单的填写者遵守：两个 tag 上的常量相同，桥接钩子不看 tag 当时的发布种类；`normal` 候选抬了常量时，门禁报错里建议的 `bridge.tag` 取的是上一个已发布 tag，也不区分种类。
+下一次迁移发布仍以 **v0.0.30**（schema 10 / codec 1）为锚点。`v0.0.31` 与 `v0.0.32` 是 `normal` 发布，不进入桥接链，不能充当 `bridge.tag`（同一脚本 `RELEASE_KINDS` 的注释）。
+这一条靠清单的填写者遵守：这几个 tag 上的常量相同，桥接钩子不看 tag 当时的发布种类；`normal` 候选抬了常量时，门禁报错里建议的 `bridge.tag` 取的是上一个已发布 tag，也不区分种类。
 
 ### 约束 12 修订：破坏性改动如实声明
 
@@ -238,7 +176,7 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsInHistory` / 
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单是 0.0.31 的 `normal`，不走桥接钩子。`v0.0.31` 已在 `main` 的历史里，门禁把这份清单当历史记录，不再拿源码常量与上一个 tag 比对；清单改成下一个版本之后恢复比对，对照的是 `v0.0.31`。
+当前清单是 0.0.32 的 `normal`，不走桥接钩子。`v0.0.32` 已经打在 `main` 上，门禁把这份清单当历史记录，不再比对；版本号改到下一版时整份改写，门禁再拿源码常量与 `v0.0.32` 比对。
 0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
 单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 

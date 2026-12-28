@@ -2,7 +2,7 @@
 
 `@aiao/rx` 的会话录制回放插件，**默认不录**，由应用显式开始。它用 rrweb 录下页面 DOM，事件写进一个**独立的录制库**，被录的应用库里不多一行数据。回放时间轴上会标出工作树的 commit，点一下标记，就能把工作树恢复到那次提交。
 
-rrweb 钉在精确版本 `2.2.2`。回放组件按需 `import('rrweb')`，所以不打开回放视图，rrweb 回放端就不会被加载。
+rrweb 钉在精确版本（见本包 `package.json`）。回放组件按需 `import('rrweb')`，所以不打开回放视图，rrweb 回放端就不会被加载。
 
 ## 安装
 
@@ -43,7 +43,7 @@ const sessions = await db.replay.listSessions(); // 状态 / 事件数 / 体积
 const events = await db.replay.readEvents(sessionId);
 ```
 
-录制库工厂在每个连接纪元里只调用一次，时机是第一次需要存储时。返回的库如果还没 `init()`，插件会先替它 `init()`，再 `connect()`，作用域释放时一并 `destroy()`。工厂抛错或返回的库连不上时，插件抛 `AiaoRxReplayError('recording_db_unavailable')`，下一次调用会重新调用工厂。
+录制库工厂在每个连接纪元里只调用一次，时机是第一次需要存储时。插件替返回的库 `connect()`（还没 `init()` 的由 `connect()` 一并初始化），作用域释放时 `destroy()`。工厂抛错或返回的库连不上时，插件抛 `AiaoRxReplayError('recording_db_unavailable')`，下一次调用会重新调用工厂。
 
 `db.replay` 是 `ReplayManager`，成员如下：
 
@@ -58,10 +58,10 @@ const events = await db.replay.readEvents(sessionId);
 
 上限按事件 `JSON.stringify` 后的 UTF-8 字节计，两项都可配置：
 
-| 选项                  | 默认    | 超出时                                                                           |
-| --------------------- | ------- | -------------------------------------------------------------------------------- |
-| `limits.sessionBytes` | 16 MiB  | 该会话停录，写一条 `truncated` 标记（`session_limit`），会话状态变为 `truncated` |
-| `limits.storeBytes`   | 128 MiB | `start()` 抛 `AiaoRxReplayError('store_limit')`                                  |
+| 选项                  | 默认    | 超出时                                                                                          |
+| --------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `limits.sessionBytes` | 16 MiB  | 该会话停录，写一条 `truncated` 标记（`session_limit`），会话状态变为 `truncated`                |
+| `limits.storeBytes`   | 128 MiB | `start()` 抛 `AiaoRxReplayError('store_limit')`；录制途中超出则该会话停录，标记为 `store_limit` |
 
 插件**绝不自动删除**旧录像，释放空间只能调用 `deleteSession()`。
 
@@ -82,6 +82,7 @@ const events = await db.replay.readEvents(sessionId);
 - `incompatible_schema`
 - `unreachable_target`
 - `side_branch_target`（提交只在合并进来的侧枝上，沿第一父链退不到）
+- `beyond_shallow_boundary`（浅导入的库还没下载到那段历史，先导入更早的提交）
 
 没装工作树插件时抛 `working_tree_unavailable`。
 

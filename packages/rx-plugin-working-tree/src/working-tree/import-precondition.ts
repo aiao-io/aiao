@@ -125,7 +125,7 @@ export type PreImageField =
 export type PreImageCompareField = Extract<PreImageField, { kind: 'compare' }>;
 
 /** 外键列的类型：对端实体主键的类型（与捕获触发器给外键列定类型的口径一致）。 */
-const foreignKeyTypeOf = (
+export const foreignKeyTypeOf = (
   codec: WorkingTreePatchCodecContext,
   metadata: EntityMetadata,
   field: string
@@ -374,7 +374,7 @@ const idLiteralOf = (id: AiaoRxEntityId): string => {
 };
 
 /** 选择列表里的一项：JSON 一族转成文本读，其余原样。 */
-const selectItemOf = (field: PreImageCompareField): string => {
+export const selectItemOf = (field: Pick<PreImageCompareField, 'column' | 'type'>): string => {
   const column = quoteSqlIdentifier(field.column);
   return JSON_TEXT_TYPES.has(field.type) ? `CAST(${column} AS TEXT)` : column;
 };
