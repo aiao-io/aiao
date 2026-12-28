@@ -86,8 +86,13 @@ interface QueryRule {
   value?: unknown;
 }
 
+interface QueryGroup {
+  combinator: 'and' | 'or';
+  rules: (QueryRule | QueryGroup)[];
+}
+
 interface QueryOptions {
-  where?: { rules?: QueryRule[] };
+  where?: { rules?: (QueryRule | QueryGroup)[] };
   orderBy?: { field: string; sort: 'asc' | 'desc' }[];
 }
 
@@ -216,11 +221,16 @@ const createHarness = (options: HarnessOptions): BucketHarness => {
     throw new Error('Unexpected repository request');
   };
 
-  const matches = (row: unknown, rule: QueryRule): boolean => {
+  const matches = (row: unknown, rule: QueryRule | QueryGroup): boolean => {
+    if ('rules' in rule) {
+      const isMatched = (each: QueryRule | QueryGroup): boolean => matches(row, each);
+      return rule.combinator === 'or' ? rule.rules.some(isMatched) : rule.rules.every(isMatched);
+    }
     // 没写过的列读出来是空的
     const actual = Reflect.get(row as object, rule.field) ?? null;
     if (rule.operator === '=') return actual === rule.value;
     if (rule.operator === '>') return typeof actual === 'number' && actual > Number(rule.value);
+    if (rule.operator === '<=') return typeof actual === 'number' && actual <= Number(rule.value);
     if (rule.operator === 'in') {
       const values = Array.isArray(rule.value) ? rule.value : [];
       return values.some(value => value === actual || String(value) === String(actual));
@@ -1067,13 +1077,13 @@ describe('bucketed pull', () => {
     it('子分支第一次拉快照：祖先分支上还没推的留下，本地已有的行记成修改', async () => {
       const harness = createHarness({
         buckets: ['public'],
-        snapshotRows: { public: [before, row('item-2')] },
+        snapshotRows: { public: [{ ...before, note: '别人改的' }, row('item-2')] },
         changes: {},
         entities: [{ ...before, value: '还没推的' }],
         localChanges: [local(51, { value: '还没推的' }, null)]
       });
       await pull(harness, undefined, 10, true, undefined, 'feature');
-      expect(harness.entities).toEqual([{ ...before, value: '还没推的' }, row('item-2')]);
+      expect(harness.entities).toEqual([{ ...before, note: '别人改的', value: '还没推的' }, row('item-2')]);
       const [actions] = harness.localAdapter.executor.mergeChanges.mock.calls[0];
       const idsOf = (written: ReadonlyMap<string, unknown>) =>
         [...written.keys()].map(key => parseAiaoRxChangeKey(key)[2]);

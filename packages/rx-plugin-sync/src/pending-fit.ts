@@ -9,12 +9,13 @@
  * | 合成了什么 | 不行时 |
  * | --- | --- |
  * | 本机删了、别人后来改过，补回来 | 删除照旧，推上去 |
- * | 两边的改动都留着 | 整行照远端，本机的作废 |
+ * | 两边的改动都留着 | 整行照远端，本机的作废；照远端的样子又撞上别的行，就原样不动 |
  * | 别人删了、本机后来改过，留着并重新建到远端 | 别人删之前改的那几个字段不要；还不行就照着删掉 |
  * | 早先这样留下的、还没推，唯一值这时给了别人的行 | 照着删掉 |
- * | 不行的是别人写来的值：本机没推的一行占着它 | 整行比本机后改的，原样不动；不然由数据库报错 |
+ * | 不行的是别人写来的值：本机没推的一行占着它 | 本机后改的，原样不动；不然由数据库报错 |
  *
- * 最后一种没有两全的办法：那一行要等用户自己改掉，推送在那之前也会被退回。原样不动只是不连累别的表。
+ * 原样不动没有两全的办法：那一行留在用户放的位置、用原来的值，要等用户自己改掉，推送在那之前也会被退回；别的照常拉下来。
+ * 别人改的值没有写进来，先放着，等得下了再写，见 `pending-held.ts`。
  *
  * 一行退了一步，别的行可能跟着行了、也可能跟着不行，所以一种一种地退，每退一次重新看一遍，看到没有为止。
  */
@@ -27,6 +28,7 @@ import {
 } from '@aiao/rx';
 import { recreateAbove } from './pending-above.js';
 import { recreateRow } from './pending-authors.js';
+import { holdUnwritten } from './pending-held.js';
 import { loadRowLogs, loggedRow, OwnChanges } from './pending-log.js';
 import {
   asWritten,
@@ -45,14 +47,22 @@ import {
 } from './pending-merge.js';
 import { ParentRows } from './pending-parents.js';
 import { removalOf } from './pending-release.js';
-import { passesChecks, PulledRows, rivalFieldsOf, withoutId, type PlannedRow } from './pending-rows.js';
+import {
+  passesChecks,
+  PulledRows,
+  rivalFieldsOf,
+  withoutId,
+  type PlannedRow,
+  type StoredRows
+} from './pending-rows.js';
 import { rowKeyOf, type PendingScope } from './pending-scope.js';
 import { createEmptyActions, setAction, type ConflictActionEntry } from './pull-conflict-utils.js';
 
 /** 合成了哪一种；`settled` 是整行归了一边，不用再看 */
-type Shape = 'restored' | 'mixed' | 'kept' | 'settled';
+type Shape = 'restored' | 'mixed' | 'kept' | 'yielded' | 'settled';
 
-const shapeOf = ({ entry, pending, merged }: RowMerge): Shape => {
+const shapeOf = ({ entry, pending, merged, outcome }: RowMerge): Shape => {
+  if (outcome) return outcome === 'yielded' ? 'yielded' : 'settled';
   if (pending[pending.length - 1].type === 'DELETE') return merged.entry?.type === 'INSERT' ? 'restored' : 'settled';
   if (merged.superseded.length === pending.length) return 'settled';
   return entry.type === 'DELETE' ? 'kept' : 'mixed';
@@ -65,6 +75,8 @@ interface Fitting {
   readonly rivalFields: ReadonlySet<string>;
   /** 这一批落库之后的行 */
   readonly rows: PulledRows;
+  /** 库里现在的行 */
+  readonly stored: StoredRows;
   readonly parents: ParentRows;
 }
 
@@ -105,7 +117,22 @@ const fitMixed: Fit = async ({ EntityClass, rivalFields, rows, parents }, merge)
     passesChecks(EntityClass, row) &&
     !(hasSome(kept, rivalFields) && (await rows.clashes(EntityClass, row))) &&
     (await parents.stands(EntityClass, row, kept));
-  return holds ? undefined : giveIn(merge);
+  if (holds) return undefined;
+  const yielded = await giveIn(merge);
+  // 几条分支上都有没推的，先退的只是最靠下的那一条：祖先分支上的还要再看
+  return yielded.merged.superseded.length === pending.length ? { ...yielded, outcome: 'yielded' } : yielded;
+};
+
+/** 整行照了远端，那个位置却也有别的行占着：多半是本机腾出来之后又放进去的。放哪边都不行，原样不动 */
+const fitYielded: Fit = async ({ EntityClass, rows, stored }, merge) => {
+  const { entityId } = merge.entry;
+  const row = await rows.byId(EntityClass, entityId);
+  const before = await stored.byId(EntityClass, entityId);
+  if (!row || !before || !(await rows.clashes(EntityClass, row))) return undefined;
+  // 原来的位置也给了别人写来的行：怎么都写不下去，由数据库报错
+  return (await rows.clashes(EntityClass, before)) ?
+      undefined
+    : { ...merge, merged: leaveAlone(), outcome: 'untouched' };
 };
 
 const fitKept: Fit = async ({ EntityClass, rows, parents }, merge) => {
@@ -134,7 +161,8 @@ const FITS: readonly (readonly [shape: Shape, fit: Fit])[] = [
   ['restored', fitRestored],
   ['mixed', fitMixed],
   ['kept', fitKept],
-  ['mixed', fitArrived]
+  ['mixed', fitArrived],
+  ['yielded', fitYielded]
 ];
 
 /** 写不下去的行里最先要退的那一种，各自退成什么 */
@@ -303,7 +331,7 @@ async function fitRows(scope: PendingScope, request: FitRequest): Promise<Readon
     const present = after.filter(row => row !== undefined);
     await rows.loadRivals(EntityClass, present);
     await parents.load(EntityClass, present);
-    misfits = await misfitsOf({ EntityClass, rivalFields, rows, parents }, fitted);
+    misfits = await misfitsOf({ EntityClass, rivalFields, rows, stored: scope.stored, parents }, fitted);
     for (const [key, merge] of misfits) fitted.set(key, merge);
   } while (misfits.size > 0);
   const recreated = [...fitted].filter(([, merge]) => shapeOf(merge) === 'kept');
@@ -314,5 +342,6 @@ async function fitRows(scope: PendingScope, request: FitRequest): Promise<Readon
   for (const [key, merge] of recreated) {
     fitted.set(key, { ...merge, merged: await recreate(scope, { EntityClass, rows }, merge) });
   }
+  for (const merge of fitted.values()) await holdUnwritten(scope, EntityClass, merge);
   return fitted;
 }

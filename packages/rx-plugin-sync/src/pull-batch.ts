@@ -17,6 +17,7 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
+  type Conflict,
   type ConflictResolver,
   declareTrustedWrite,
   type EntityType,
@@ -47,6 +48,7 @@ import { takesWrittenAlong } from './pending-children.js';
 import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
 import { OwnChanges } from './pending-log.js';
+import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
@@ -448,7 +450,7 @@ async function pullBatchOnce(
   const pulledRecords = new AiaoRxChangeRecordTally();
   let totalCompacted = 0;
   let totalApplied = 0;
-  let totalConflictsResolved = 0;
+  let conflicts: readonly Conflict[] = [];
   // 恒 0：MERGE / DEFER 在 resolveConflictsAndBuildActions 里整轮抛错回滚，
   // 走不到累加路径（见 conflict.ts 对运行时可应用范围的说明）。
   // 保留这个字段是为了与 pullWithBulkSync 路径的返回结构对齐。
@@ -521,29 +523,26 @@ async function pullBatchOnce(
           actionEntries.map(entry => entry.entityId)
         );
 
-        const { applyActions, conflictsResolved } = await resolveConflictsAndBuildActions(
-          actionEntries,
-          pendingLocalChanges,
-          {
-            changeRepo,
-            conflictResolver,
-            dispatchEvent: (event: AiaoRxEvent) => rx.dispatchEvent(event),
-            repoLabel: `${repo.namespace}:${repo.entity}`,
-            localClientId: rx.context.clientId,
-            foreignChanges: conflictResolverOption === undefined ? otherChanges : undefined,
-            clearable: pendingScope.clearableOf(EntityClass),
-            reach,
-            fit: (merges, plain) =>
-              fitMerges(pendingScope, {
-                EntityClass,
-                entries: actionEntries,
-                merges,
-                batches: [applyTogether, plain],
-                pulled: otherChanges
-              })
-          }
-        );
-        totalConflictsResolved += conflictsResolved;
+        const resolved = await resolveConflictsAndBuildActions(actionEntries, pendingLocalChanges, {
+          changeRepo,
+          conflictResolver,
+          dispatchEvent: (event: AiaoRxEvent) => rx.dispatchEvent(event),
+          repoLabel: `${repo.namespace}:${repo.entity}`,
+          localClientId: rx.context.clientId,
+          foreignChanges: conflictResolverOption === undefined ? otherChanges : undefined,
+          clearable: pendingScope.clearableOf(EntityClass),
+          reach,
+          fit: (merges, plain) =>
+            fitMerges(pendingScope, {
+              EntityClass,
+              entries: actionEntries,
+              merges,
+              batches: [applyTogether, plain],
+              pulled: otherChanges
+            })
+        });
+        const { applyActions } = resolved;
+        reportConflicts(pendingScope, EntityClass, resolved.conflicts);
 
         appendActions(applyTogether, applyActions);
       }
@@ -558,6 +557,7 @@ async function pullBatchOnce(
     }
 
     const superseded = await settleParents(pendingScope, applyTogether);
+    conflicts = [...pendingScope.conflicts.values()];
     const isJoinable = hasMore && attempt.canGrow;
     if (isJoinable && (await takesWrittenAlong(roundOf(pendingScope, applyTogether)))) rejoinPage(attempt);
     const lastRemoteId = [...changesByEntity.values()].flat().reduce((max, { id }) => Math.max(max, id), 0);
@@ -584,7 +584,7 @@ async function pullBatchOnce(
     compacted: totalCompacted,
     applied: totalApplied,
     hasMore,
-    conflictsResolved: totalConflictsResolved,
+    conflictsResolved: conflicts.length,
     conflictsDeferred: totalConflictsDeferred,
     // 整批在同一个事务里：只要拉到过变更，水位线（以及 remoteId 回填）就已随事务提交，
     // 因此 `totalPulled > 0` 等价于「已有写入落库」，与 applied 是否为 0 无关。
@@ -596,6 +596,7 @@ async function pullBatchOnce(
   await settleCommitted(transaction, () => {
     attempt.cut = false;
     record(summarize());
+    announceConflicts(rx, conflicts);
   });
   return summarize();
 }

@@ -66,6 +66,8 @@ export interface RowMerge {
   readonly verdicts?: Verdicts;
   /** 照什么逐个字段合的；整行交给裁决器定的没有 */
   readonly request?: FieldMergeRequest;
+  /** 写不下去退过一步：`yielded` 是整行照了远端，还要看那样写不写得下；`untouched` 是那样也不行，原样不动，不用再看 */
+  readonly outcome?: 'yielded' | 'untouched';
 }
 
 /** 不逐个字段定，整行归谁 */
@@ -389,9 +391,13 @@ export async function overrule(merge: RowMerge, verdict: Verdict): Promise<RowMe
   if (!request)
     return { ...merge, merged: verdict === 'remote' ? takeRemote(entry, pending) : keepLocal(entry, pending) };
   const layers = await mergeLayers(request, verdicts);
-  const open = layers.findLast(layer => layer.merged.superseded.length < layer.pending.length);
-  if (!open) return { ...merge, merged: takeRemote(entry, pending) };
-  return mergeRow(request, new Map([...verdicts, [open.pending[0].branchId, verdict]]));
+  // 归本机的，正是已经让掉了的那一条：删除输给了别人的改动，行却补不回来
+  const target =
+    verdict === 'local' ?
+      layers.at(-1)
+    : layers.findLast(layer => layer.merged.superseded.length < layer.pending.length);
+  if (!target) return { ...merge, merged: takeRemote(entry, pending) };
+  return mergeRow(request, new Map([...verdicts, [target.pending[0].branchId, verdict]]));
 }
 
 /** 别人删掉的一行，删之前改过的字段里去掉这几个 */

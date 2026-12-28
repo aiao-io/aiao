@@ -33,11 +33,14 @@ import {
   leavingRows,
   placedAbove,
   placedOn,
+  rowsBelow,
   type ChildRow,
   type LeavingRow
 } from './pending-children.js';
 import { writeInherited } from './pending-heirs.js';
+import { settleHeld } from './pending-held.js';
 import { loadRowLogs, loggedRow, OwnChanges, restate, rowLogOf, type RemovedRow } from './pending-log.js';
+import { reportDropped, type LostParent, type LostRow } from './pending-lost.js';
 import { asWritten, BOOKKEEPING, pick, type Row } from './pending-merge.js';
 import { clearPulled, dropPulled, leavesWithParent, releaseChildren, releasePrivate } from './pending-release.js';
 import { asStored, idOf, passesChecks, rivalFieldsOf, withoutId, type PlannedRow } from './pending-rows.js';
@@ -186,6 +189,35 @@ export class ParentRows {
       if (parent.at === 'removed' && !(await this.canReturn(pointer.Parent, parent.removed))) return false;
     }
     return true;
+  }
+
+  /**
+   * 留不住、回不来的一行，是谁连累的
+   *
+   * @returns 从它自己往上，每一个都留不住；唯一值给了别的行的那一个在最后
+   */
+  async lostAlong(start: LostRow): Promise<readonly LostRow[]> {
+    const along = new Map<string, LostRow>();
+    let lost: LostRow | undefined = start;
+    while (lost && !along.has(lost.key)) {
+      along.set(lost.key, lost);
+      lost = await this.#lostAbove(lost);
+    }
+    return [...along.values()];
+  }
+
+  /** 连累这一行的父行；唯一值给了别的行的，怪不到父行。被本机删掉的往上只看被本机删掉的，别人删掉的只看别人删掉的 */
+  async #lostAbove({ EntityClass, row, pending }: LostRow): Promise<LostRow | undefined> {
+    const { scope, rows } = this.#round;
+    if (await rows.clashes(EntityClass, row)) return undefined;
+    for (const pointer of scope.pointersOf(EntityClass)) {
+      const { Parent } = pointer;
+      const parent = pending ? await this.#locateThere(pointer, row) : await this.#locate(pointer, row);
+      if (parent.at !== (pending ? 'removed' : 'leaving') || (await this.#holds(pointer, parent))) continue;
+      if (parent.at === 'removed') return { EntityClass: Parent, ...parent.removed };
+      return { EntityClass: Parent, key: rows.plannedFor(Parent).get(String(idOf(parent.row)))!.key, row: parent.row };
+    }
+    return undefined;
   }
 
   /** 别人删之前改过的；里面的东西靠它的值指过来的不带，换了就没有谁指着它了 */
@@ -355,7 +387,7 @@ async function restoreOnce(
 }> {
   const parents = new ParentRows(round);
   const restored = new Map<RemovedRow, RestoredRow>();
-  const dropped = new Map<PlannedRow, EntityType>();
+  const dropped = new Map<PlannedRow, { readonly Child: EntityType; readonly parent: LostRow }>();
   for (const pointer of pointers) {
     for (const { child, removed } of await orphansOf(round, pointer, keys)) {
       const row =
@@ -365,7 +397,8 @@ async function restoreOnce(
         const wanted = restored.has(removed) && restored.get(removed)!.branchId === undefined;
         restored.set(removed, { EntityClass: pointer.Parent, row, branchId: wanted ? undefined : branchId });
       } else if (isClearable(pointer)) clearPulled(planned, child, pointer);
-      else if (isCascading(pointer)) dropped.set(child, pointer.Child);
+      else if (isCascading(pointer))
+        dropped.set(child, { Child: pointer.Child, parent: { EntityClass: pointer.Parent, ...removed } });
     }
   }
   const settled: AiaoRxChange[] = [];
@@ -377,7 +410,10 @@ async function restoreOnce(
       await recreateRow(round.scope, { EntityClass, row, branchId }, idOf(row), patch);
     }
   }
-  for (const [child, EntityClass] of dropped) await dropPulled(round, planned, EntityClass, child);
+  for (const [child, { Child, parent }] of dropped) {
+    reportDropped(round.scope, Child, child, await parents.lostAlong(parent));
+    await dropPulled(round, planned, Child, child);
+  }
   return { restored: [...restored.keys()].map(({ key }) => key), settled, dropped: dropped.size };
 }
 
@@ -393,6 +429,7 @@ async function occupiedParents(round: Round): Promise<OccupiedRow[]> {
       if (!scope.isPrivate(pointer.Child) && !(await own.exists(pointer.Child))) continue;
       occupied.push(...(await occupiedOf(round, pointer, await leavingRows(round, Parent))));
     }
+    occupied.push(...(await occupiedDeeper(round, Parent)));
   }
   return gatherOccupied(scope.reach, occupied);
 }
@@ -402,6 +439,10 @@ const removedOn = ({ arrivals }: PendingScope, { EntityClass, row }: LeavingRow)
   arrivals
     .get(EntityClass)
     ?.findLast(({ type, entityId }) => type === 'DELETE' && String(entityId) === String(idOf(row)))?.branchId;
+
+/** 里面的东西在 `placed` 这条分支上，父行重新建在哪条上：只在下级分支上被删掉的，祖先分支上还有它 */
+const keptOn = ({ scope }: Round, parent: LeavingRow, placed: string): string =>
+  lowerOf(scope.reach, placed, removedOn(scope, parent));
 
 /**
  * 别人删掉的父行里，本机有没推的东西靠这条外键放在里面的
@@ -427,8 +468,51 @@ async function occupiedOf(round: Round, pointer: Pointer, leaving: readonly Leav
     const inside = placed.get(key) ?? [];
     const branchId = uppermostOf(reach, [above.get(key ?? ''), ...inside.map(child => placedOn(round, child))]);
     if (branchId === undefined) return [];
-    return [{ ...parent, branchId: lowerOf(reach, branchId, removedOn(round.scope, parent)) }];
+    return [{ ...parent, branchId: keptOn(round, parent, branchId) }];
   });
+}
+
+/** 级联着的外键隔着一层或几层指过来的实体里，本机有没有没推的 */
+async function hasOwnDeeper({ scope, own }: Round, Parent: EntityType): Promise<boolean> {
+  const childrenOf = (EntityClass: EntityType): EntityType[] =>
+    scope
+      .pointersTo(EntityClass)
+      .filter(isCascading)
+      .map(({ Child }) => Child);
+  const deeper = new Set(childrenOf(Parent).flatMap(childrenOf));
+  // 往里找到的接着排在后面
+  for (const EntityClass of deeper) {
+    if (!scope.isPrivate(EntityClass) && (await own.exists(EntityClass))) return true;
+    for (const Child of childrenOf(EntityClass)) deeper.add(Child);
+  }
+  return false;
+}
+
+/**
+ * 要删的父行里，本机没推的东西放在更里面一层的：中间那一行是本来就有的，没有写明要删，数据库会级联着一起删掉
+ *
+ * @remarks
+ * 远端删父行时中间的也一起删了，可它们的删除不一定在这一批里：按分区拉取的表各自落库，不分区的也会截在另一页。
+ * 不往里看，本机没推的就悄悄没了。
+ */
+async function occupiedDeeper(round: Round, Parent: EntityType): Promise<OccupiedRow[]> {
+  if (!(await hasOwnDeeper(round, Parent))) return [];
+  const leaving = await leavingRows(round, Parent);
+  const below = [...(await rowsBelow(round, leaving)).values()];
+  const outerOf = ({ pointer, row }: ChildRow): LeavingRow | ChildRow | undefined => {
+    const { lookup } = pointer;
+    const value = lookup.keyOf(targetOf(pointer, row));
+    const isOuter = (each: LeavingRow): boolean =>
+      each.EntityClass === pointer.Parent && lookup.keyOf(each.row) === value;
+    return leaving.find(isOuter) ?? below.find(isOuter);
+  };
+  const occupied: OccupiedRow[] = [];
+  for (const placed of below.filter(child => !child.isPrivate && isPlacedHere(child))) {
+    let outer = outerOf(placed);
+    while (outer && 'pointer' in outer) outer = outerOf(outer);
+    if (outer) occupied.push({ ...outer, branchId: keptOn(round, outer, placedOn(round, placed)) });
+  }
+  return occupied;
 }
 
 /** 别人删掉的一行留下，重新建到远端；交回照抄过、要作废的改动，见 `recreateRow` */
@@ -457,7 +541,7 @@ async function keepParents(scope: PendingScope, planned: SwitchVersionActions): 
   while (planned.deletes.size > 0) {
     const round = roundOf(scope, planned);
     const parents = new ParentRows(round);
-    const leaving: LeavingRow[] = [];
+    const leaving: LostParent[] = [];
     let kept = 0;
     const occupied = await occupiedParents(round);
     await loadRowLogs(
@@ -468,7 +552,7 @@ async function keepParents(scope: PendingScope, planned: SwitchVersionActions): 
       const { EntityClass, row } = parent;
       const staying = await parents.staying(EntityClass, row);
       if (!staying) {
-        leaving.push(parent);
+        leaving.push({ ...parent, along: await parents.lostAlong(parent) });
         continue;
       }
       superseded.push(...(await keepParent(scope, planned, parent, staying)));
@@ -655,6 +739,7 @@ export async function settleParents(scope: PendingScope, planned: SwitchVersionA
   const left = await releasePrivate(scope, planned);
   await returnChildren(scope, planned);
   await writeInherited(scope, planned);
+  await settleHeld(scope, planned);
   await writeAuthors(scope, planned);
   return [...restored, ...released, ...raised, ...left];
 }

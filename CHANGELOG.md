@@ -21,10 +21,10 @@
 没有移除任何导出。下面是行为变化，和要跟着改的类型。
 
 - **rx-plugin-sync（冲突按字段合并）:** 没传 `conflictResolver` 的，两边改了同一条记录时不再整条取舍，每个字段各比各的编辑时刻。所有设备都升级之后才都这样合，没升级的设备拉取时仍整条取舍。→ [冲突解决](https://docs.aiao.io/docs/collaboration/sync#冲突解决)
-- **rx-plugin-sync（删父记录与放子记录）:** 一边删了父记录、一边往它下面放子记录的，拉取之后父记录留下，不论谁先谁后；远端已经没有它的，推送时重新建回去。以前本机刚放进去的子记录会跟着删掉。父记录的唯一值已经给了别的记录时留不住，子记录按外键的 `onDelete` 处理：`CASCADE` 的一起删掉，别人放进去的也算，这次删除会推送到远端。→ [父行与子行](https://docs.aiao.io/docs/collaboration/sync#父行与子行)
+- **rx-plugin-sync（删父记录与放子记录）:** 一边删了父记录、一边往它下面放子记录的，拉取之后父记录留下，不论谁先谁后；远端已经没有它的，推送时重新建回去。以前本机刚放进去的子记录会跟着删掉。父记录的唯一值已经给了别的记录时留不住，子记录按外键的 `onDelete` 处理：`CASCADE` 的一起删掉，别人放进去的也算，这次删除会推送到远端，并发出 `CONFLICT_DETECTED`。→ [父行与子行](https://docs.aiao.io/docs/collaboration/sync#父行与子行)
 - **rx-plugin-sync（重新建回去的记录，作者换人）:** 它的 `createdBy`、`updatedBy` 换成把它建回去的登录用户，别的设备拉取之后也跟着换。只准作者修改的表，原来的作者从此改不了它。→ [重新建回去的行](https://docs.aiao.io/docs/collaboration/sync#重新建回去的行)
 - **rx-plugin-sync（自定义 `conflictResolver`）:** 传了的仍整条取舍，不按字段合并，显式传入 `LWWConflictResolver` 的也一样。返回 `KEEP_LOCAL` 时，只有别人改过的字段现在也写进本机，以前会跳过。两边都删了、父记录因为子记录而留下、合出来的记录写不进去，这三件事不问它。→ [自定义解决器](https://docs.aiao.io/docs/collaboration/sync#自定义解决器)
-- **rx-plugin-sync（`CONFLICT_DETECTED` 与 `conflictsResolved`）:** 只算两边改了同一个字段、或者一边删一边改的。以前只要改的是同一条记录就算。
+- **rx-plugin-sync（`CONFLICT_DETECTED` 与 `conflictsResolved`）:** 只算这几种：两边改了同一个字段；一边删、一边改；合出来的记录写不进去；父记录的唯一值给了别的记录、外键又是 `CASCADE`，新放进去的子记录跟着删掉。以前只要改的是同一条记录就算。最后一种在 `conflicts` 里带 `removedWith`，值是那条父记录的实体键。事件改在数据写进本地之后才发，没有写成的不发。
 - **rx-plugin-sync（变更日志的 `createdAt`）:** 重新建回去的记录，本机日志里补记的那条新建，时间是 1970 年 1 月 1 日。有外键指着这张表时，远端 `rx_change` 里的时间会加上 5000 年，没升级的设备才不会又把它删掉。自己读日志的，按 `id` 排先后。
 - **rx-plugin-sync（被拒的改动，子分支一起退）:** 子分支里也有这次被拒的改动时，即使没停在上面，也一起退回远端。子分支自己改过的字段、自己新建的记录不动。代价是：被拒的新记录，子分支没碰过的，从子分支上也会消失，内容只剩在变更日志里。以前切到那条子分支还看得到。→ [推送顺序](https://docs.aiao.io/docs/collaboration/sync#推送顺序)
 - **rx-plugin-sync（被拒的新建，`main` 上当场删掉）:** 子分支接着改过它、或往它下面放过东西的也一样。子分支上留着完整的一条，合并回 `main` 时整条带过去、再推送一次。只改过它的，合并之前别的设备在这条子分支上看不到它。以前它留在 `main` 上，会挡住拉取。
@@ -39,7 +39,7 @@
 
 ### 🚀 Features
 
-- **rx-plugin-sync（按字段合并）:** 离线各改各的，联网之后改的字段不同的都留下，不用配置。一边删、一边改的，后做的算数。合出来的记录违反实体上声明的 `checks`、唯一约束或外键时，整条归一边，不会卡住拉取。→ [冲突解决](https://docs.aiao.io/docs/collaboration/sync#冲突解决)
+- **rx-plugin-sync（按字段合并）:** 离线各改各的，联网之后改的字段不同的都留下，不用配置。一边删、一边改的，后做的算数。合出来的记录违反实体上声明的 `checks`、唯一约束或外键时，整条归一边，不会卡住拉取；放哪边都重名的原样不动，改了名才推得上去，别人改的值先放着。→ [冲突解决](https://docs.aiao.io/docs/collaboration/sync#冲突解决)
 - **rx（`PEER_LEFT_EVENT`）:** 别的标签页离开时派出这个事件，带离开的那几个连接的 `clientIds`。自己按实体事件维护状态的，收到它时重读一次。
 - **自己写适配器的:** 读得到别的标签页提交内容的，覆写 `seesPeerCommits` 返回 `true`，标签页离开时才会重读；默认 `false`，与以前一样。
 - **rx-plugin-search:** `createSearchHandle()` 新增可选参数 `subscribeRereads`，用来接上「需要重读」的通知。

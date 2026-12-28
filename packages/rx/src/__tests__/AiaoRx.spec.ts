@@ -7,6 +7,10 @@ import { EntityType, RelationEntitiesObservable } from '../entity/entity.interfa
 import { PropertyType, RelationKind, SyncType } from '../entity/metadata-options.interface.js';
 import { AdapterFactory, IAiaoRxAdapter } from '../rx-adapter.js';
 import {
+  CONFLICT_DETECTED_EVENT,
+  CONFLICT_PENDING_EVENT,
+  ConflictDetectedEvent,
+  ConflictPendingEvent,
   ENTITY_LOCAL_CREATE_EVENT,
   EntityLocalCreatedEvent,
   PEER_LEFT_EVENT,
@@ -1049,6 +1053,25 @@ describe('AiaoRx', () => {
 
       expect(listener.mock.calls.map(([event]) => event.clientIds)).toEqual([['other-tab']]);
       rx.removeEventListener(PEER_LEFT_EVENT, listener);
+    });
+
+    /** 拉取提交之后才报冲突，这时下一个事务可能已经开始；它回滚了，冲突还是真的 */
+    it('事务回滚不得丢弃队列中的冲突事件', () => {
+      const listener = vi.fn();
+      rx.addEventListener(CONFLICT_DETECTED_EVENT, listener);
+      rx.addEventListener(CONFLICT_PENDING_EVENT, listener);
+
+      rx.dispatchEvent(new TransactionBeginEvent());
+      rx.dispatchEvent(new ConflictDetectedEvent([], 0, 1));
+      rx.dispatchEvent(new ConflictPendingEvent([]));
+      rx.dispatchEvent(new TransactionRollbackEvent());
+
+      expect(listener.mock.calls.map(([event]) => event.type)).toEqual([
+        CONFLICT_DETECTED_EVENT,
+        CONFLICT_PENDING_EVENT
+      ]);
+      rx.removeEventListener(CONFLICT_DETECTED_EVENT, listener);
+      rx.removeEventListener(CONFLICT_PENDING_EVENT, listener);
     });
 
     it('应该立即触发事务事件', () => {

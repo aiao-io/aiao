@@ -13,6 +13,7 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
+  type Conflict,
   declareTrustedWrite,
   type EntityType,
   getEntityMetadata,
@@ -46,7 +47,9 @@ import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own
 import { takesWrittenAlong } from './pending-children.js';
 import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
+import { hasHeld } from './pending-held.js';
 import { OwnChanges } from './pending-log.js';
+import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
@@ -675,6 +678,8 @@ async function pullSingleRepository(
       pullAncestorBranchChanges(remoteAdapter, { namespace, entity, sinceId: afterId, limit: options.limit }, branchIds)
   });
 
+  const isHolding = await hasHeld(localAdapter.getRepository(AiaoRxChange), branch.id, { namespace, entity });
+
   // 使用最新值确定起始 ID
   let sinceId = lastPullRemoteChangeId ?? 0;
 
@@ -720,7 +725,8 @@ async function pullSingleRepository(
 
       // 这一页要删的父行下面，本地还挂着别的行：它们可能在这条删除之前就挪走了，只是那个仓库还没拉到。
       // 单独删父行会把它们级联带走，或者被外键挡住；这一轮改走批量拉取，由它把要离开的行带进同一个事务
-      if (await endangersLocalRows(rx, localAdapter, pulledChanges)) {
+      // 有先放着没写的，拉不拉得到别人的改动都要再看一遍，批量拉取每次都看
+      if (isHolding || (await endangersLocalRows(rx, localAdapter, pulledChanges))) {
         hasMore = await pullTogether();
         continue;
       }
@@ -768,7 +774,7 @@ async function pullSingleRepository(
       // 事务里只有本地写入，不会把网络往返圈进事务窗口。
       let roundApplied = 0;
       let roundCompacted = 0;
-      let roundConflictsResolved = 0;
+      let roundConflicts: readonly Conflict[] = [];
       const attempt = pageAttempt(1);
       const transaction = localAdapter.transaction(async executor => {
         // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，游标也不动（US-314 B1.4）
@@ -826,11 +832,12 @@ async function pullSingleRepository(
                 pulled: otherChanges
               })
           });
-          const { applyActions, conflictsResolved, localChangeSupersessions, pendingRewrites } = resolved;
-          roundConflictsResolved = conflictsResolved;
+          const { applyActions, conflicts, localChangeSupersessions, pendingRewrites } = resolved;
+          reportConflicts(pendingScope, EntityType!, conflicts);
 
           await rewritePendingChanges(txChangeRepo, pendingRewrites);
           const superseded = await settleParents(pendingScope, applyActions);
+          roundConflicts = [...pendingScope.conflicts.values()];
           if (hasMore && (await takesWrittenAlong(roundOf(pendingScope, applyActions)))) rejoinPage(attempt);
           await markLocalChangesSuperseded(txChangeRepo, superseded, lastRemoteChange!.id);
           await dropEchoes(pendingScope, applyActions);
@@ -869,7 +876,8 @@ async function pullSingleRepository(
         pulledRecords.add(pulledChanges);
         totalCompacted += roundCompacted;
         totalApplied += roundApplied;
-        totalConflictsResolved += roundConflictsResolved;
+        totalConflictsResolved += roundConflicts.length;
+        announceConflicts(rx, roundConflicts);
       });
       // 写不下去、可能只是截在了中间：批量拉取会连后面的一起写
       const isWritten = await settlePage(

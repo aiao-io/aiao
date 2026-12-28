@@ -24,6 +24,7 @@ import {
   repositoryKey,
   type TransactionExecutor
 } from '@aiao/rx';
+import { inheritHeld } from './pending-held.js';
 import { pullThrough } from './pull-ancestor-changes.js';
 import { selectForeignChanges } from './pull-round.js';
 import type { SyncManager } from './SyncManager.js';
@@ -96,6 +97,9 @@ async function copyWatermarks(
     );
   }
   if (created.length > 0) await executor.saveMany(created);
+  // 水位以内的不会再交来：父分支还没写进去的一起接过来
+  const [parent] = source;
+  if (parent) await inheritHeld(rx, executor, parent.branchId!, branchId);
 }
 
 /**

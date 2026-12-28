@@ -12,12 +12,12 @@ export interface Conflict {
   entityKey: string;
 
   /**
-   * 本地变更
+   * 本地变更；{@link Conflict.removedWith} 给出时，可能是别的行的
    */
   local: IAiaoRxChange;
 
   /**
-   * 远程变更
+   * 远程变更；{@link Conflict.removedWith} 给出时，可能是别的行的
    */
   remote: IAiaoRxChange;
 
@@ -25,6 +25,19 @@ export interface Conflict {
    * 共同祖先数据（用于三方合并，可选）
    */
   base?: Record<string, unknown>;
+
+  /**
+   * 给出时，这一行已经删掉了；值是留不住的那个父行的实体键，写法同 {@link Conflict.entityKey}
+   *
+   * @remarks
+   * 一边删了父行、另一边往里面放了东西，父行本来会留下。它的唯一值已经给了别的记录时留不住，外键又是 `CASCADE` 的，
+   * 里面的也跟着删掉。留不住的父行报一条，值就是它自己的 `entityKey`；被带走的每行各报一条，本机没推送的、别人新放进去的都有。
+   *
+   * 撞在一起的是父行的删除与放进去的那条变更：谁删的父行，`local` 或 `remote` 就是那条删除，另一侧是放进去的。
+   * 父行自己两边都改过的，照旧是它自己的两条。所以两侧记的不一定是 `entityKey` 这一行，是哪一行读变更上的
+   * `entity` 与 `entityId`。
+   */
+  removedWith?: string;
 }
 
 /**

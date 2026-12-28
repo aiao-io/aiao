@@ -385,7 +385,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'adapter.transaction',
     intent: TrustedWriteIntent.change_log_restatement,
     entrance: 'projection_rewrite',
-    verifiedAtLine: 474
+    verifiedAtLine: 758
   }
 ];
 

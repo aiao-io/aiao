@@ -268,6 +268,12 @@ const removedRowOf = (EntityClass: EntityType, changes: readonly AiaoRxChange[])
   return [{ key: getAiaoRxChangeKey(pending[0]), row: { ...asStored(EntityClass, before), id: entityId }, pending }];
 };
 
+/** 变更日志里记的字段：全部属性与外键，不带编号 */
+export const loggedFieldsOf = (EntityClass: EntityType): string[] => {
+  const { propertyMap, foreignKeyNames } = getEntityMetadata(EntityClass);
+  return [...propertyMap.keys(), ...foreignKeyNames].filter(field => field !== 'id');
+};
+
 /**
  * 一行照变更日志的写法：全部属性与外键，不带编号，编号另有一列
  *
@@ -284,8 +290,7 @@ export async function loggedRow(
   arrived: Row = {}
 ): Promise<Row> {
   const metadata = getEntityMetadata(EntityClass);
-  const fields = [...metadata.propertyMap.keys(), ...metadata.foreignKeyNames].filter(field => field !== 'id');
-  const values: Row = Object.fromEntries(fields.map(field => [field, row[field] ?? null]));
+  const values: Row = Object.fromEntries(loggedFieldsOf(EntityClass).map(field => [field, row[field] ?? null]));
   const sealed = [...metadata.encryptedPropertyMap.keys()].filter(field => !Object.hasOwn(arrived, field));
   if (sealed.length > 0) {
     const columnOf = (field: string): string => quoteSqlIdentifier(getEntityColumnName(metadata, field)!);
@@ -312,6 +317,8 @@ export interface Restatement {
   readonly copied?: AiaoRxChange;
   /** 记在哪条分支上。不给就是照抄的那一条的；没有照抄哪一条的，记在当前分支上 */
   readonly branchId?: string | null;
+  /** 记在 `localId` 里的；不给就照 {@link positionOf} 算 */
+  readonly localId?: number;
 }
 
 /** 一行在当前分支与祖先分支上的日志，按本地 id 递增；撤销的、被拒的没有生效，不在里面 */
@@ -407,7 +414,7 @@ export async function restate(transaction: PullTransaction, restatement: Restate
   const { EntityClass, id, type, patch, inversePatch, copied } = restatement;
   const { rx, executor } = transaction;
   const branchId = restatement.branchId ?? copied?.branchId ?? transaction.branchId;
-  const localId = await positionOf(transaction, restatement, branchId);
+  const localId = restatement.localId ?? (await positionOf(transaction, restatement, branchId));
   // 日志就要多一条了
   if (type !== 'UPDATE') transaction.rowLogs?.get(EntityClass)?.delete(String(id));
   const change = Object.assign(rx.entityManager.instantiate(AiaoRxChange), {

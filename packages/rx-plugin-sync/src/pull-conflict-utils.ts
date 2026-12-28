@@ -240,7 +240,8 @@ export interface LocalChangeSupersession {
 
 export interface ResolveConflictsResult {
   applyActions: SwitchVersionActions;
-  conflictsResolved: number;
+  /** 定下来的冲突；由调用方报，见 `pending-lost.ts` */
+  conflicts: Conflict[];
   localChangeSupersessions: LocalChangeSupersession[];
   /** 没推的改动里要改写的，见 `pending-merge.ts`。推迟标记时由调用方写，要在安排父行之前：那里读的是改写之后的 */
   pendingRewrites: PendingRewrite[];
@@ -262,7 +263,7 @@ export async function rewritePendingChanges(
  * 不能就地赋值：本地行是被 Proxy 跟踪的实体，写入会把它标脏并试图持久化一个不存在的列。
  * 复制时保留原型，避免 DEFER 消费者从 `ConflictPendingEvent` 拿到的对象丢掉实体方法。
  */
-const withLocalClientId = (change: AiaoRxChange, clientId: string | undefined): AiaoRxChange => {
+export const withLocalClientId = (change: AiaoRxChange, clientId: string | undefined): AiaoRxChange => {
   if (!clientId) return change;
   return Object.assign(Object.create(Object.getPrototypeOf(change) as object) as AiaoRxChange, change, { clientId });
 };
@@ -371,7 +372,7 @@ export async function resolveConflictsAndBuildActions(
     } else contested.push({ entry, pending });
   }
 
-  const { foreignChanges, localClientId, changeRepo, dispatchEvent } = context;
+  const { foreignChanges, localClientId, changeRepo } = context;
   const decided =
     foreignChanges ? await mergeByField(contested, foreignChanges, context) : await mergeByResolver(contested, context);
   const merges = new Map(decided.map(merge => [merge.entry.key, merge]));
@@ -383,12 +384,11 @@ export async function resolveConflictsAndBuildActions(
   }
   const pendingRewrites = fitted.flatMap(({ merged }) => merged.rewrites);
   const conflicts = fitted.filter(({ merged }) => merged.conflict).map(merge => conflictOf(merge, localClientId));
-  if (conflicts.length > 0) dispatchEvent(new ConflictDetectedEvent(conflicts, conflicts.length, 0));
   if (!context.deferLocalChangeSupersession) {
     for (const { localChanges, remoteId } of localChangeSupersessions)
       await markLocalChangesSuperseded(changeRepo, localChanges, remoteId);
     await rewritePendingChanges(changeRepo, pendingRewrites);
   }
 
-  return { applyActions, conflictsResolved: conflicts.length, localChangeSupersessions, pendingRewrites };
+  return { applyActions, conflicts, localChangeSupersessions, pendingRewrites };
 }
