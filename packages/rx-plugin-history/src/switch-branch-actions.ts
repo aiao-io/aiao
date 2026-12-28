@@ -2,11 +2,12 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  changePositionOf,
   EntityStaticType,
   getAiaoRxChangeKey,
   SwitchVersionActions
 } from '@aiao/rx';
-import { find_switch_branch_step } from './find-switch-branch-step.js';
+import { find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
 import { net_switch_actions, type SwitchSegment } from './switch-net-actions.js';
 import type { FindSwitchMetadata } from './switch-net-references.js';
 import { undone_refusals } from './undone-refusals.js';
@@ -207,30 +208,31 @@ const read_transition_segments = async (
     const minId = Math.min(fromChangeId, toChangeId);
     const maxId = Math.max(fromChangeId, toChangeId);
 
-    const options: EntityStaticType<typeof AiaoRxChange, 'findAllOptions'> = {
+    // 祖先分支上分叉点之前的不算：那些属于父分支的历史
+    const after = Math.max(minId, forkPointOf(branch));
+    const isBetween = (change: AiaoRxChange): boolean => {
+      const position = changePositionOf(change);
+      return position > after && position <= maxId;
+    };
+    const found = await changeRepository.find({
       where: {
         combinator: 'and',
         rules: [
           { field: 'branchId', operator: '=', value: branch.id },
-          { field: 'id', operator: '>', value: minId },
-          { field: 'id', operator: '<=', value: maxId },
-          { field: 'revertChangeId', operator: '=', value: null }
+          { field: 'revertChangeId', operator: '=', value: null },
+          { field: 'id', operator: '>', value: after },
+          // 照抄这一段里的改动、补记在后面的，也算在这一段
+          {
+            combinator: 'or',
+            rules: [
+              { field: 'id', operator: '<=', value: maxId },
+              { field: 'localId', operator: '<=', value: maxId }
+            ]
+          }
         ]
       }
-    };
-
-    // 对于子分支，需要额外限制：不处理 branch.fromChangeId 及之前的变更
-    // 因为这些变更属于父分支的历史，不属于当前子分支的变更范围
-    // 注意：这个限制对 is_patch 和 is_inverse_patch 都适用
-    if (branch.fromChangeId) {
-      // 已经通过 minId > branch.fromChangeId 限制过了
-      // 所以这里不需要额外处理，minId 已经确保大于 branch.fromChangeId
-      // 但为了代码清晰，明确检查一下
-      if (minId < branch.fromChangeId) {
-        options.where.rules.push({ field: 'id', operator: '>', value: branch.fromChangeId });
-      }
-    }
-    segments.push({ changes: await changeRepository.find(options), forward: fromChangeId < toChangeId });
+    });
+    segments.push({ changes: found.filter(isBetween), forward: fromChangeId < toChangeId });
   }
   return segments;
 };

@@ -5,12 +5,14 @@
 import {
   AiaoRxChange,
   AiaoRxSync,
+  changePositionOf,
   encodeAiaoRxChangeEntityId,
   encodeAiaoRxChangePatch,
   getAiaoRxChangeKey,
   getEntityColumnName,
   getEntityMetadata,
   quoteSqlIdentifier,
+  RESTATED_LOCAL_ID,
   repositoryKey,
   sqlStringLiteral,
   type AiaoRx,
@@ -241,6 +243,8 @@ export interface Restatement {
  *
  * @remarks
  * 不给编号，由库自己排。撤销会预先留出一段编号、不写行，照着现有最大的往下数会撞上。
+ *
+ * 业务行没有在这一刻变过，`localId` 写明它算在哪个位置上，切换、对比、合并分支照它算，见 `changePositionOf`。
  */
 export async function restate(
   transaction: PullTransaction,
@@ -255,6 +259,7 @@ export async function restate(
     entityId: encodeAiaoRxChangeEntityId(id),
     patch,
     inversePatch,
+    localId: copied ? changePositionOf(copied) : RESTATED_LOCAL_ID,
     transactionId: copied?.transactionId ?? null,
     createdAt: copied?.createdAt ?? restatedAt(),
     updatedAt: new Date()

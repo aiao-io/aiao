@@ -28,6 +28,27 @@ import { AiaoRxChangeOrderByField, AiaoRxChangeRuleGroup, AiaoRxChangeStaticType
 export const LOCAL_ONLY_REMOTE_ID = 0;
 
 /**
+ * 拉取往本机日志里补记的一条，业务行没有跟着变、也没有照抄哪一条时，{@link AiaoRxChange.localId} 记的值。
+ *
+ * @internal
+ */
+export const RESTATED_LOCAL_ID = 0;
+
+/**
+ * 一条变更算在本机日志的哪个位置上
+ *
+ * @param change - 本机日志里的一条；远端日志的 `localId` 是另一回事，不能拿来问
+ * @returns 补记的是它照抄的那一条的位置，没有照抄的是 {@link RESTATED_LOCAL_ID}，比哪一条都早；其余的就是自己的 id
+ *
+ * @remarks
+ * 补记的只为了推送，排在日志末尾，业务行却没有在那一刻变过。切换、对比、合并分支照自己的 id 算，
+ * 会把一直都在的行当成那时才建的，切到更早分出的分支上就删掉了。
+ *
+ * @internal
+ */
+export const changePositionOf = ({ id, localId }: Pick<AiaoRxChange, 'id' | 'localId'>): number => localId ?? id;
+
+/**
  * 数据库变更记录
  *
  * 用于记录数据库中所有实体的更改历史
@@ -211,7 +232,7 @@ export class AiaoRxChange implements IAiaoRxChange {
   transactionId?: UUID | null;
 
   /**
-   * 本地变更 ID（仅远程 rx_change 表使用）
+   * 本地变更 ID：远程 rx_change 表用；本机日志里只有拉取补记的几条有，见 {@link changePositionOf}
    *
    * 当本地 push 变更到远程时，记录本地的 changeId。
    * pull 时通过 clientId 识别自己 push 的变更（不依赖 localId，
