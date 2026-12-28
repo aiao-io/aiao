@@ -238,11 +238,11 @@ export class HistoryManager {
   #undoState$!: Observable<UndoState>;
   /** 原始重做栈连同它要停在哪儿 */
   #redoState$!: Observable<RedoState>;
+  /** 进行中的 pull/push，重入时沿用最早的开始时刻。 */
+  #syncContext: { startedAt: number; depth: number } | null = null;
 
   private isUndoRedoInProgress = false;
   private isInvalidatingRedo = false;
-  /** 进行中的 pull/push 深度（可重入，避免并发同步提前清标志） */
-  private syncDepth = 0;
   private readonly redoStack = new RedoStack();
   private history_cache = new Map<string, HistoryScopeAPI>();
   private history_ref_counts = new Map<string, number>();
@@ -695,22 +695,6 @@ export class HistoryManager {
     this.#unwrittenRedoInvalidations = new Map();
   }
 
-  /**
-   * 撤销清空之后还没恢复时，这条变更是不是清空之前记下的。
-   *
-   * @param recordAt - 变更的记录时间；没有时无从判断，返回 false
-   * @param generation - 派这条通知的事务开始时的会话代次，不在事务里为 null
-   *
-   * @internal 供 VersionManager 从一条通知里剔掉清空之前的变更
-   */
-  isRecordedBeforeClear(recordAt: unknown, generation: number | null): boolean {
-    const session = this.#undoSession$.value;
-    if (session.state === 'active' || !(recordAt instanceof Date)) return false;
-    const elapsed = recordAt.getTime() - session.clearedAt.getTime();
-    // 同一毫秒分不出先后：清空之后才开始的事务里记下的算之后，别的算之前
-    return generation === session.generation ? elapsed < 0 : elapsed <= 0;
-  }
-
   /** 用属于当前 clear session 的本地写入事件恢复 undo */
   resetSyncCleared(changeIds: readonly number[] = [], event?: UndoSessionEvent): void {
     const session = this.#undoSession$.value;
@@ -732,11 +716,7 @@ export class HistoryManager {
     }
 
     const belongsToCurrentSession =
-      event.generation === null ?
-        event.recordAt !== null &&
-        Number.isFinite(event.recordAt.getTime()) &&
-        event.recordAt.getTime() > session.clearedAt.getTime()
-      : event.generation === session.generation;
+      event.generation === null ? this.isUndoWriteAfterClear(event.recordAt) : event.generation === session.generation;
     if (!belongsToCurrentSession) return;
 
     const firstPostClearChangeId = validChangeIds.length > 0 ? minChangeId(validChangeIds) : null;
@@ -764,16 +744,48 @@ export class HistoryManager {
 
   /** 正在执行 undo/redo 或同步 */
   isExecutingUndoRedo(): boolean {
-    return this.isUndoRedoInProgress || this.isInvalidatingRedo || this.syncDepth > 0;
+    return this.isUndoRedoInProgress || this.isInvalidatingRedo || this.#syncContext !== null;
+  }
+
+  /**
+   * 撤销清空之后还没恢复时，这条变更是不是清空之后写下的。
+   *
+   * @param recordAt - 变更的记录时间
+   * @param generation - 派这条通知的事务开始时的会话代次，不在事务里为 null
+   *
+   * @remarks
+   * 同一毫秒分不出先后：清空之后才开始的事务里记下的算之后，没有记录时间的也算；别的都算之前。
+   */
+  isUndoWriteAfterClear(recordAt: Date | null, generation: number | null = null): boolean {
+    const session = this.#undoSession$.value;
+    if (session.state !== 'cleared') return false;
+    const inSession = generation === session.generation;
+    if (!(recordAt instanceof Date)) return inSession;
+    const elapsed = recordAt.getTime() - session.clearedAt.getTime();
+    return inSession ? elapsed >= 0 : elapsed > 0;
+  }
+
+  /** 清空后、同步前写入的变更，通知迟到也能恢复撤销会话。 */
+  canRestoreUndoDuringSync(recordAt: Date): boolean {
+    const sync = this.#syncContext;
+    return (
+      sync !== null &&
+      !this.isUndoRedoInProgress &&
+      !this.isInvalidatingRedo &&
+      this.isUndoWriteAfterClear(recordAt) &&
+      recordAt.getTime() < sync.startedAt
+    );
   }
 
   /** 在可重入同步上下文中执行：期间变更不影响 undo/redo 栈 */
   async syncing<T>(fn: () => Promise<T>): Promise<T> {
-    this.syncDepth += 1;
+    const sync = (this.#syncContext ??= { startedAt: Date.now(), depth: 0 });
+    sync.depth += 1;
     try {
       return await fn();
     } finally {
-      this.syncDepth -= 1;
+      sync.depth -= 1;
+      if (sync.depth === 0) this.#syncContext = null;
     }
   }
 
@@ -786,7 +798,7 @@ export class HistoryManager {
    * 再复位，因此轮到本任务时它们必然已复位——查了也是一条走不到的分支。下面那句
    * `isInvalidatingRedo = true` 留着是给 {@link HistoryManager.isExecutingUndoRedo} 读的，
    * 真正生效的守卫在调用方 `VersionManager` 的 `if (!historyManager.isExecutingUndoRedo())`，
-   * 它连 `syncDepth` 一起看，覆盖比这里严。
+   * 它也检查是否正在同步，覆盖比这里严。
    *
    * 存储写满、标记写不进库时照样清栈，不抛错：触发作废的写入已经提交，旧的重做项不能再点。标记记在
    * {@link HistoryManager.#unwrittenRedoInvalidations}，之后每次调用先补写，迟到通知那一支也补。

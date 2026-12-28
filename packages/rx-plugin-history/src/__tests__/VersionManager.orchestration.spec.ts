@@ -87,7 +87,7 @@ vi.mock('../HistoryManager.js', () => ({
       return doubles.history.isExecutingUndoRedo();
     }
 
-    isRecordedBeforeClear(): boolean {
+    canRestoreUndoDuringSync(): boolean {
       return false;
     }
 

@@ -9,7 +9,7 @@
  * `SyncRepositoryResult`，留在这里会让历史包反向依赖同步包。
  */
 
-import { ENTITY_LOCAL_CREATE_EVENT, LOCAL_ONLY_REMOTE_ID } from '@aiao/rx';
+import { ENTITY_LOCAL_CREATE_EVENT } from '@aiao/rx';
 
 const getPositiveSafeInteger = (value: unknown): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
@@ -38,17 +38,8 @@ export const getAiaoRxChangeEventBranchId = (change: { patch?: unknown }): strin
   return typeof change.patch.branchId === 'string' ? change.patch.branchId : null;
 };
 
-/**
- * 一条变更元事件是不是推送被拒之后退回远端的那一步：它不是用户的改动。
- *
- * @param change - 事件里的一条负载
- *
- * @internal
- */
-export const isPutBackEvent = ({ patch }: { patch?: unknown }): boolean =>
-  typeof patch === 'object' && patch !== null && 'remoteId' in patch && patch.remoteId === LOCAL_ONLY_REMOTE_ID;
-
-const hasRemoteId = (patch: unknown): boolean =>
+/** 变更事件的补丁是否带有远端编号。 */
+export const hasRemoteId = (patch: unknown): boolean =>
   typeof patch === 'object' &&
   patch !== null &&
   'remoteId' in patch &&

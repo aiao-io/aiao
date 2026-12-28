@@ -4,7 +4,7 @@ This page summarizes the runtime and framework versions currently targeted by th
 
 ## Published versions
 
-The current version is `0.0.31`. Starting with this version, every `@aiao/*` package under `packages/` in the repository is published to npm, including Admin, I18n, Board, P2P, and team collaboration. All packages share one version number, so install the same version of each.
+The current version is `0.0.32`. Starting with `0.0.31`, every `@aiao/*` package under `packages/` in the repository is published to npm, including Admin, I18n, Board, P2P, and team collaboration. All packages share one version number, so install the same version of each.
 
 This site describes the current `main` branch and may include changes that are not in a release yet. Check the published package before you install it.
 
