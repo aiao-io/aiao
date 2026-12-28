@@ -114,3 +114,68 @@ test('AC#17：高成本打包 smoke 只在 release / 手动 / 改本文件的 PR
     'pull_request 触发缺 paths 收窄'
   );
 });
+
+/** 在三平台矩阵上跑、macOS 那一格可以派给自有 Mac 的 job。 */
+const MATRIX_JOBS = ['electron-smoke', 'tauri-smoke', 'backup-cross-os'];
+
+test('自有 Mac：三个矩阵 job 用同一条派发规则，只收本仓库 PR 的第一次运行', () => {
+  const rules = MATRIX_JOBS.map(name =>
+    extractJob(workflow, name)
+      .find(line => line.startsWith('    runs-on:'))
+      ?.trim()
+  );
+
+  assert.equal(new Set(rules).size, 1, `三个 job 的 runs-on 不一致：\n${rules.join('\n')}`);
+  // 外来代码不能进同事的机器：fork 与 Dependabot 都要挡住。第一次运行之外（Re-run failed jobs）、
+  // 发布和手动触发一律回到托管机器，Mac 离线时才有路可退。
+  for (const condition of [
+    "matrix.os == 'macos-latest'",
+    'github.run_attempt == 1',
+    'github.event.pull_request.head.repo.full_name == github.repository',
+    "github.event.pull_request.user.login != 'dependabot[bot]'",
+    'vars.MAC_DESKTOP_RUNNER'
+  ]) {
+    assert.ok(rules[0]?.includes(condition), `runs-on 缺条件 ${condition}`);
+  }
+  // 变量没设时退回 matrix.os；写成 JSON 字符串是因为整条都在 fromJSON 里，不依赖 && 是否短路。
+  assert.ok(rules[0]?.endsWith(`|| format('"{0}"', matrix.os)) }}`), 'runs-on 没有退回 matrix.os');
+});
+
+test('自有 Mac：不把仓库凭据留在同事的机器上，也不让它中途睡着', () => {
+  for (const name of MATRIX_JOBS) {
+    const steps = extractSteps(extractJob(workflow, name));
+    const checkout = steps.find(step => step[0].includes('actions/checkout@'));
+
+    assert.ok(
+      checkout?.some(line => line.includes("persist-credentials: ${{ runner.environment != 'self-hosted' }}")),
+      `${name} 的 checkout 会把凭据写进自有机器`
+    );
+    assert.ok(
+      steps[0].some(line => line.includes('caffeinate')),
+      `${name} 的第一步不是防睡眠`
+    );
+  }
+});
+
+test('自有 Mac：占用 1420 端口的 devtools 用例排队跑', () => {
+  assert.ok(
+    devtoolsStep?.some(line => line.includes('lockf -t')),
+    'devtools-smoke 没有排队，同一台 Mac 上两个 runner 会抢 1420'
+  );
+});
+
+test('自有 Mac：Rust 装进 runner 自己的目录，且先于会改 shell 配置的安装步骤', () => {
+  const steps = extractSteps(tauriSmoke);
+  const own = steps.findIndex(step => step.some(line => line.includes('--no-modify-path')));
+  const upstream = steps.findIndex(step => step.some(line => line.includes('dtolnay/rust-toolchain@')));
+
+  assert.ok(own !== -1 && own < upstream, '自有机器上的 rustup 没有先装好');
+
+  const setup = readFileSync(
+    path.join(import.meta.dirname, '..', '..', '.github', 'actions', 'setup-workspace', 'action.yml'),
+    'utf8'
+  );
+  for (const name of ['CARGO_HOME', 'RUSTUP_HOME', 'electron_config_cache']) {
+    assert.ok(setup.includes(`echo "${name}=$base/`), `${name} 没有指到 runner 自己的目录`);
+  }
+});

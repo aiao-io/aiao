@@ -25,6 +25,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [check-doc-code.mjs](#check-doc-codemjs)                                    | 改 `website/docs/**` 后                      | 抽取文档代码块里的 `@aiao/*` import，验证指向真实包                                                           | `node scripts/check-doc-code.mjs [--strict]`                                  |
 | [check-externals.mjs](#check-externalsmjs)                                  | 新增/删除包依赖后                            | 检查 `vite.config.mts` 的 `external` 是否覆盖 `dependencies + peerDependencies`                               | `node scripts/check-externals.mjs`                                            |
 | [check-migration-release-gate.mjs](#check-migration-release-gatemjs)        | 发 bridge / migration release 前             | 校验 `requirements/migration-release.json` 字段语义                                                           | `pnpm check-migration-release-gate` / `check-migration-release-gate.spec.mjs` |
+| [publish-sequential.mjs](#publish-sequentialmjs)                            | 正式发布                                     | 查登录与终端、跑发布前置、逐包发布并等 registry 显示；失败时说明原因与下一步                                  | `pnpm run publish [--dry-run]`                                                |
 | [release-preflight.mjs](#release-preflightmjs)                              | 手工发布前                                   | 在当前干净提交上跑全量校验、迁移清单和包图门禁，并校验输入未漂移                                              | `pnpm run release:preflight`；发布入口自动调用                                |
 | [git-stats.mjs](#git-statsmjs)                                              | 统计代码归属                                 | 跑 `git blame` 汇总各项目 / 作者的代码 / 测试 / 注释 / 文档行数                                               | `node scripts/git-stats.mjs`                                                  |
 | [git-stats-worker.mjs](#git-stats-workermjs)                                | 同上                                         | 真正的 worker：解析 `git blame --line-porcelain` 并累加统计                                                   | 由 `git-stats.mjs` 通过 `worker_threads` 拉起                                 |
@@ -167,12 +168,19 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 
 ## 5. 同步与发布
 
+### `publish-sequential.mjs`
+
+- **触发**：`pnpm run publish`，`pnpm publish:sequential` 是同一条命令。
+- **做什么**：确认 npm 登录与交互终端 → 查 registry 列出要发的包 → 发布前置 → 按依赖顺序逐包 `pnpm publish` → 等 registry 能查到每个包（最多 15 分钟）。全部已发布时跳过前置，只确认上线。
+- **失败时**：打印 pnpm 的原始报错、原因、下一步与没发的包，退出码非 0；过程与发布提交记在 `tmp/publish/<时间>.log`。原因由 `publish-diagnosis.mjs` 按 pnpm 的错误输出判断，遇到新的报错就在那里加一条规则和对应用例。
+- **边界**：发到 npm 必须在交互终端里跑，2FA 由发布人在浏览器里确认；登录与终端只对 npm 官方 registry 检查。
+
 ### `release-preflight.mjs`
 
-- **触发**：`pnpm run release:preflight`，以及根 `publish` / `publish:sequential`（dry-run 除外）。
+- **触发**：`pnpm run release:preflight`，以及 `pnpm run publish`（dry-run 除外）。
 - **做什么**：要求工作区干净，先禁用 Nx 构建缓存重建全部发布包，再运行全包校验、迁移发布清单门禁和包组合门禁；校验期间提交、版本、清单、发布项目配置或生成产物发生变化会直接停止。校验完成后从同一工作树继续发布，并在真正发布前再次复核输入和产物摘要。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；随后的发布命令不带，网页 2FA 照常交互。
-- **边界**：只约束仓库提供的两个手工发布入口；直接调用 `npm publish`、`pnpm publish` 或 `publish-local` 不在本故事范围内。不会自动决定版本、推 tag 或写 registry。发布入口的 dry-run 会跳过耗时门禁，但会把发布命令保持在 dry-run 模式。
-- **何时手动跑**：最终发布提交准备好、工作区干净且产物已由当前提交构建后，运行 `pnpm run release:preflight` 查看门禁结果；支持的发布入口会在真正发布前再次执行同一组门禁。
+- **边界**：只约束仓库提供的手工发布入口；直接调用 `npm publish`、`pnpm publish` 或 `publish-local` 不在本故事范围内。不会自动决定版本、推 tag 或写 registry。
+- **何时手动跑**：最终发布提交准备好、工作区干净且产物已由当前提交构建后，运行 `pnpm run release:preflight` 查看门禁结果；发布入口会在真正发布前再次执行同一组门禁。
 
 ### `check-migration-release-gate.mjs`
 
@@ -380,6 +388,19 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
     所以同一台上的编号不能重复；演示应用的端口写死，同一个应用排队跑，最多等一小时。
   - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
   - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
+
+### 自有 Mac 跑桌面检查
+
+托管的 macOS 机器常常分不到，`release-desktop.yml` 里 macOS 的三项（`electron-smoke`、`tauri-smoke`、`backup-cross-os`）
+可以派给自有 Mac。仓库变量 `MAC_DESKTOP_RUNNER` 写要匹配的标签，例如 `["self-hosted","macOS","ARM64","desktop"]`。
+
+- 只有本仓库自己的 PR 会用。fork、Dependabot、发布和手动触发都用托管机器，**Re-run failed jobs** 也是。
+- 机器要满足：Apple 芯片；装了 Xcode 命令行工具（`xcode-select -p` 有输出）；测试服务在登录后的桌面会话里运行，因为用例要打开真实窗口。
+  Rust 和 Electron 由检查自己下载，放在 runner 的工具目录里，不动机器上已有的。
+- 满足条件的机器，在 GitHub 的 runner 设置里加上 `desktop` 标签。一台机器装了几个 runner 时只给其中一个加，窗口就不会互相挡住。
+- 跑的时候会弹出应用窗口。机器上正开着 `dev-rx-tauri` 的开发服务器（1420 端口）时，调试窗口那一项会失败。
+- 没有带这个标签的机器在线时，任务会一直等：取消这一轮，再点 **Re-run failed jobs**。
+- 停用：删掉变量 `MAC_DESKTOP_RUNNER`，不用改代码。
 
 ### `ci/plan-e2e-jobs.spec.mjs`
 

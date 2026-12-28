@@ -50,7 +50,7 @@ function createEntityEventData(
   id: unknown,
   patchId?: unknown
 ): AiaoRxEntityLocalCreatedEventData {
-  const patch = { id: patchId === undefined ? change.id : patchId };
+  const patch = { id: patchId === undefined ? change.id : patchId, remoteId: change.remoteId };
   return {
     type: 'INSERT',
     namespace: 'rx',
@@ -270,6 +270,46 @@ describe('HistoryManager clear session race', () => {
 
     await history.undo();
     expect(getLastUndoneChangeIds(harness)).toEqual(visibleChangeIds);
+  });
+
+  it('合并通知跨过清空时，只恢复清空后写入的变更', async () => {
+    const harness = await createHarness();
+    const before = harness.addChange(50, new Date());
+    harness.rx.versionManager.resetSessionState();
+    const after = harness.addChange(51, new Date(Date.now() + 1_000));
+    harness.rx.dispatchEvent(
+      new EntityLocalCreatedEvent([createEntityEventData(before, before.id), createEntityEventData(after, after.id)])
+    );
+
+    const history = harness.rx.versionManager.history();
+    expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([after.id]);
+    await history.undo();
+    expect(getLastUndoneChangeIds(harness)).toEqual([after.id]);
+  });
+
+  it('同步期间收到清空后、同步前的写入通知，仍可撤销这次写入', async () => {
+    const harness = await createHarness();
+    harness.rx.versionManager.resetSessionState();
+    const recordAt = new Date(Date.now() + 1_000);
+    const pulled = harness.addChange(50, recordAt);
+    pulled.remoteId = 50;
+    const change = harness.addChange(51, recordAt);
+    const history = harness.rx.versionManager.history();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(recordAt.getTime() + 1);
+
+    try {
+      await harness.rx.versionManager.syncBridge.syncing(async () => {
+        harness.dispatchChange(pulled, pulled.id);
+        expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([]);
+        harness.dispatchChange(change, change.id);
+      });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([change.id]);
+    await history.undo();
+    expect(getLastUndoneChangeIds(harness)).toEqual([change.id]);
   });
 
   it('顶层 change id 非数字时使用 AiaoRxChange patch 的数字 id', async () => {
