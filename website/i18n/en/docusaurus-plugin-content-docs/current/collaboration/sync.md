@@ -117,7 +117,8 @@ Entities synced by bucket (business tables with `rx_bucket`) and by filter (`Syn
 - When rows hand over a unique value in an order that one push step cannot express, the push is split along the local change log. Each extra part adds one to three requests per repository involved. Changes in one local transaction are never split, but the whole transaction can be pushed apart from the changes around it. If the release, the reuse and the changes that link them are all in the same transaction and cannot be ordered, the remote reports a unique conflict (`code` `23505`), the push fails and the local changes are kept.
 - When a push stops between requests, accepted changes stay marked as pushed and the next push sends only the rest.
 - When a rejected row was edited again during the push, the rejection is reported and the local row is left alone. The next push sends the change again together with the later edits. If it is rejected again, the later edits to other fields are reverted too. New rows rejected because they reference that row wait for the next push with it. When the push is split into parts and a later part of the same row was accepted, the part rejected earlier is not sent again, and edits made after that are pushed as usual.
-- When a child row is rejected because its parent is gone on the remote, it goes back to what the remote has: a new row is removed locally, a moved row returns to its old parent, even if a pull already removed it locally together with the new parent. Only the final parent counts: a new row that was under the missing parent for a while and then moved elsewhere is pushed as usual, unless the push has to be split into parts (see the limitations below).
+- If another client deleted the parent and you push without pulling first, the child row is rejected with `dependency` and goes back to what the remote has: a new row is removed locally, a moved row returns to its old parent. If you pull before you push, the row is not rejected: the parent stays, and the push creates it on the remote again, see [Conflict resolution](#conflict-resolution). Only the final parent counts: a new row that was under the missing parent for a while and then moved elsewhere is pushed as usual, unless the push has to be split into parts (see the limitations below).
+- If you edited a row that someone else deleted and push without pulling first, the edit is rejected with `gone` and the row is removed locally too. If you pull first, the later action decides whether the row stays, see [Conflict resolution](#conflict-resolution).
 - When a push is rejected and the local row is brought back in line with the remote, the whole row goes back to the remote values on `main`, whether you pushed from `main` or from a child branch. This also holds when a child branch edited, deleted or recreated the row.
 - A child branch that contains the rejected change (it was forked after the change was made) goes back too, even if you are not on it, and so do the branches forked from it. What the child branch wrote itself stays, pushed or not, unless it was rejected this time: fields it edited, and rows it deleted or created again. The other fields go back to the remote values. If someone else has deleted the row on the remote, it is deleted on every branch, except on a child branch that created it again. Changes the parent branch made after the fork do not touch the rows of the child branch.
 - When the rejected change created a row, the row is deleted on `main`. A child branch that never touched it loses it as well; what you wrote is then only in the change log, see [Rejected pushes](../plugins/rx-plugin-sync/README.md#rejected-pushes) for how to query it. A child branch that edited the row, or put rows under it, keeps the complete row. Merging that branch back into `main` brings the whole row along, together with the parents it needs, and the next push sends it again. If the row was rejected because someone else had deleted its parent (`reason` is `dependency`), the child branch loses the row too, unless the child branch had moved it somewhere else.
@@ -160,12 +161,11 @@ Known limitations:
 - When a child's change is rejected, its old parent is kept. If the old parent's name was already given to a new parent, the push stops with `23505` every time and the local changes are kept. Rename the new parent as the error suggests and push again.
 - Suppose the remote rejects moving a child (no permission to edit it, for example), the parent it is under was deleted together with an outer parent in another transaction and created again with its old id, and the outer parent's name went to a new row. The outer parent is still deleted first, and a `CASCADE` foreign key deletes the child on the remote.
 - Suppose a push is split into parts, an earlier change of a row is rejected and a later one accepted, the connection drops while the rejected row is read back, and the remote stops rejecting the row in the meantime. The next push sends the earlier change again, and the remote stays on the intermediate state. Edit the row again to fix it.
-- When you move a whole parent row under a parent that someone else deleted, and pull before you push, the pull removes it and the rows below it locally. After the push is rejected, only the rejected row comes back. The rows below it are still on the remote but missing locally, so do not delete the row because it looks empty. Pull into a new database to see them. Pushing before pulling avoids this.
 - For tables synced by bucket, the remote uses the existing row to tell which bucket a delete belongs to. If the row is already gone when the delete arrives, the remote refuses the whole request with `23502` (the error says `has no bucket`). Later changes of that table are not pushed either; the local changes are kept. `0.0.31` does the same. This happens when:
-  - someone else already deleted the row;
+  - someone else already deleted the row, and you did not pull before the push;
   - your own delete succeeded on the remote but the response was lost, for example because the network dropped or the page was closed;
   - deleting a child row is not allowed but deleting its parent succeeded, and you switched branches or lost the network after the response arrived and before the push finished.
-- When a push is stuck because the row to delete is already gone on the remote: if the push has just failed and since then you have not pulled, refreshed or reopened the app, and no other change was pushed, undo the delete and push again. If it was your own delete, the row then exists only locally: edit any field of it and push, and it is removed locally. Do not delete it again. In all other cases undo has no effect (it reports success but changes nothing). Ask someone who can write to the table to add the row back on the remote with its old id, then push again.
+- When a push is stuck because the row to delete is already gone on the remote, check which case it is. If someone else deleted the row, pull once and push again: once their delete has been pulled, yours is dropped and no longer pushed. If their delete was already pulled earlier (`0.0.32` and earlier can get stuck this way), and in the other two cases: if the push has just failed and since then you have not pulled, refreshed or reopened the app, and no other change was pushed, undo the delete and push again. If it was your own delete, the row then exists only locally: edit any field of it and push, and it is removed locally. Do not delete it again. In all other cases undo has no effect (it reports success but changes nothing). Ask someone who can write to the table to add the row back on the remote with its old id, then push again.
 - For tables synced by bucket, suppose you edit or delete a row on a child branch, but on `main` you delete it and push first. Pushing the child branch then also fails with `23502`, and later changes of that table on the child branch are not pushed. `main` is not affected. Editing the row again, deleting it on the child branch and merging into `main` do not help. Switch to `main`, create the row again with its old id and push, then switch back to the child branch and push. After that you can delete the row on `main` again. `0.0.31` does the same, except when the child branch was changed first and `main` was changed later but pushed first: then the change on the child branch was missed, so there was no error.
 - For tables synced by bucket, a row created on a child branch cannot be pushed. Every push fails with `23502`, and other changes of that table on the child branch are not pushed either. Merge the branch into `main` and push; after that the child branch can be pushed again. If you do not need the row, delete it on the child branch and push. Editing or deleting rows that `main` pushed and did not delete is not affected. `0.0.31` does the same.
 - For tables synced by bucket, do not bring back a row you just deleted with `restoreEntity()` or its old id before you push. If a row that was never pushed is deleted and restored, or a pushed row is deleted, restored and deleted again, every push fails with `23502`. In the first case delete the row once more, in the second undo the last delete; then push. Rows brought back with undo are not affected. `0.0.31` does the same.
@@ -197,23 +197,80 @@ A custom conflict resolver is still called.
 
 ### Conflict resolution
 
-When a pull or sync detects that unpushed local changes and remote changes hit the same entity, the system runs conflict detection first, then applies **Last Write Wins (LWW)** by default:
+When two devices change the same row, a pull merges the changes field by field instead of keeping one side's row (since `0.0.33`):
 
-- Compare the edit moments on both sides (the change's `createdAt`); the later edit wins. Locally, the entity's last unpushed change is taken; remotely, the push author's edit moment is taken — the Supabase adapter stores it verbatim in `rx_change.createdAt` and keeps the push moment separately in `updatedAt`, so a side that pushes after being offline for a long time cannot override others' later edits with its push time
-- When the edit moments are equal, the two sides' `clientId` decides in lexicographic order; independent decisions on each side converge to the same result
-- The two moments come from different devices' clocks: a device with a fast clock has an advantage in conflicts — a limitation of LWW itself
+- **Different fields:** both changes stay.
+- **The same field:** the later edit wins. Each field is decided on its own, so one row can end up with some of your fields and some of theirs. Changing a field and changing it back counts as an edit.
+- **One side deletes, the other edits:** the later action wins. If the edit wins, the row stays. If the remote no longer has it, the push creates it there again. Other fields that the other side edited before the delete are kept too.
+- **One side deletes a parent, the other puts rows under it:** the parent stays, whoever acted first, and the new rows are under it. See [Parents and children](#parents-and-children).
+- **Both sides delete the row:** the row is gone. If your delete is the later one, it is still pushed, except for tables synced by bucket.
 
-The runtime applies two outcomes automatically:
+"Later" refers to the time of the edit (the `createdAt` of the change), not the time of the push:
 
-- `KEEP_LOCAL`: skip the remote patch and keep the local pending changes
-- `KEEP_REMOTE`: apply the remote patch and mark the conflicting local changes as overwritten by the remote
+- The Supabase adapter stores the edit time unchanged in the remote `rx_change.createdAt` and keeps the push time separately in `updatedAt`. A device that pushes after a long time offline does not override someone else's later edit.
+- When the edit times are equal, the alphabetical order of the two `clientId`s decides, so every device reaches the same result on its own.
+- The two times come from the clocks of different devices. A device whose clock runs fast has an advantage.
 
-If a custom resolver returns `MERGE` or `DEFER`, the runtime throws and emits a pending-conflict event, avoiding silently dropping remote changes when there is no persisted conflict state.
+Keep in mind:
+
+- **Pull before you push.** Merging happens only during a pull; `sync()` pulls first and then pushes. A `push()` without a pull does not compare times. The pushed fields are written to the remote as they are. When you delete a parent, the foreign key decides what happens to the rows someone else just put under it (`CASCADE` deletes them). Editing a row that someone else deleted is rejected.
+- **Devices that are not upgraded still keep one side's whole row.** The pulling device does the merge, so every device merges by field only after all of them run `0.0.33`.
+- **Offline replay of `SyncType.QueryCache` does not merge by field.** It still compares each change as a whole.
+- **When `CONFLICT_DETECTED` is sent:** only when both sides edited the same field, or one side deleted a row the other edited. `conflictsResolved` counts the same cases. Edits to different fields are not conflicts. No event is sent either when a parent stays because of new rows under it.
+
+#### Parents and children
+
+Take folders and files as an example:
+
+- You deleted a folder and someone else put a new file in it: after the pull the folder is back and your delete is dropped.
+- Someone else deleted a folder and you put a new file in it that is not pushed yet: after the pull the folder stays, including a new name or other edits they made before the delete. The push first creates the folder on the remote again and then pushes the file. Files that were already in the folder and that they deleted with it stay deleted.
+- "Put in" covers new rows and rows moved in from elsewhere. If the folder's own parents were deleted too, they all stay, level by level.
+- Rows of tables that exist only on this device (`SyncType.None`) do not count as new content. The folder is deleted, and the foreign key decides what happens to these rows. The exception is a foreign key that forbids the delete and cannot be null: the row has nowhere else to go, so the folder stays and is created on the remote again. A folder in a table synced by bucket then stays on this device only, and the pull reports a failure.
+
+In one case the folder cannot stay: its unique value (a name, for example) already belongs to another row. The folder then counts as deleted, the `onDelete` of the foreign key decides what happens to the rows put into it, and no conflict event is sent:
+
+| Foreign key             | Rows put into the folder                                                                                                                                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CASCADE`               | Deleted too. This includes rows someone else put there, and that delete is pushed to the remote. Only rows you moved in and have not pushed go back to where they were; they are deleted if that place no longer exists |
+| `SET_NULL`              | Kept, with the foreign key cleared                                                                                                                                                                                      |
+| `RESTRICT`, `NO_ACTION` | Rows you moved in go back to where they were. For rows you created, the foreign key is cleared if it can be null; otherwise they are deleted                                                                            |
+
+To keep the folder and its rows, do not create a new folder with the same name right after you delete it.
+
+#### When the merged row cannot be written
+
+After merging, the row is checked against the `checks`, unique constraints and foreign keys declared on the entity. For example, you move the start date later and someone else moves the end date earlier: each change is fine on its own, but together the start is after the end. If the check fails, the whole row goes to one side:
+
+- **Both sides edited the row, and it cannot be written with your changes:** the whole remote row is used, and all your unpushed changes to this row are dropped, including fields that did not conflict.
+- **You deleted it and someone else edited it later:** it stays deleted, and your delete is pushed as usual.
+- **Someone else deleted it and you edited it later:** it is deleted here too, and your changes are dropped. If only fields that they edited before the delete collide with a unique value, those fields are left out and the row stays.
+
+Known limitation: a check constraint that exists only on the server and is not declared on the entity is not seen by the merge. If the merged row violates it, every push fails with `23514` and this device cannot push any change to that table; the local changes are kept. To avoid this, declare the same constraint in the [`checks`](../model-definition/constraints.md) of the entity. If you are already stuck, change the fields involved to values the server accepts and push again.
+
+#### Rows created on the remote again
+
+A row that someone else deleted on the remote, and that stays because of your changes, is created there again by your push:
+
+- **The author changes.** If the entity has `createdBy` and `updatedBy`, both are set to the signed-in user who brings the row back, and other devices take this over when they pull. Without a signed-in user they do not change. If only the author may edit the rows of a table, the original author can no longer edit this row. The author does not change when the row was still on the remote and only your own delete was dropped.
+- **The working tree gets one more change.** In a database with commits enabled, a parent that stays has a change that contains only these two fields. They are read-only, so `discard()` cannot set them back.
+- **The remote may refuse it**, for example because you are not allowed to create folders, or because of a constraint that exists only on the server. The row then counts as rejected and is deleted locally, and new rows under it are rejected with `dependency` afterwards. The other changes in the same push go through.
+- **Its times in the change log are not real.** The create added to the local log has a `createdAt` of January 1, 1970. If a foreign key points to the table, 5000 years are added to the `createdAt` of this row's entries in the remote `rx_change`, so that devices that are not upgraded do not delete the row again. If you read the log yourself, order it by `id`.
+
+#### Custom resolvers
+
+If you pass a `conflictResolver`, changes are no longer merged by field. Every row that both sides changed is handed to it as a whole, even when the fields are different. `conflict.local` is this device's last unpushed change to the row, and `conflict.remote` is what this pull received for it. Two results can be used:
+
+- `KEEP_LOCAL`: all unpushed changes on this device stay. Fields that only the other side edited are still written; `0.0.32` and earlier skipped them. A row you deleted and they edited stays deleted. A row they deleted and you edited stays, and is created on the remote again.
+- `KEEP_REMOTE`: the whole remote row is used, and all your unpushed changes to this row are dropped, including fields the other side did not touch.
+
+If a resolver returns `MERGE` or `DEFER`, the pull throws, sends a pending-conflict event, and writes nothing from that batch.
+
+The resolver is not asked in these cases, which work as they do by default: both sides deleted the row; a parent stays because of new rows under it; the merged row cannot be written and goes to one side.
 
 ```ts
 import { LWWConflictResolver, type Conflict, type ConflictResolution, type ConflictResolver } from '@aiao/rx';
 
-// Settings-like data follows the remote; everything else uses LWW
+// Settings-like data follows the remote; for everything else the later side wins the whole row
 class SettingsFollowRemote implements ConflictResolver {
   readonly #lww = new LWWConflictResolver();
 
@@ -229,6 +286,8 @@ const result = await rx.syncManager.syncRepository('public', 'Todo', {
   }
 });
 ```
+
+`LWWConflictResolver` compares whole rows: the side with the later change wins the entire row. Passing it is not the same as passing nothing. To merge by field, do not pass a `conflictResolver`.
 
 ### Remote reset
 
