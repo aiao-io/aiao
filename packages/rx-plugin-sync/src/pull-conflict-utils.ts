@@ -9,16 +9,16 @@ import {
   ConflictPendingEvent,
   type ConflictResolver,
   getAiaoRxChangeKey,
-  getAiaoRxEntityIdentityKey,
   type IRepository,
   type RemoteChange,
   type RepositoryIdentifier,
   type SwitchVersionActions,
   type SwitchVersionChange
 } from '@aiao/rx';
-import { storedEntityIds } from './entity-id-candidates.js';
+import { isBelow, layersOf, type OwnChangeReach } from './pending-branches.js';
 import {
   asContender,
+  isSettledDelete,
   keepLocal,
   mergeRow,
   type PendingRewrite,
@@ -26,6 +26,7 @@ import {
   settledByRemote,
   takeRemote
 } from './pending-merge.js';
+import { beyondPushedRules, type PushedUpTo } from './push-watermark.js';
 
 export type ActionType = 'INSERT' | 'UPDATE' | 'DELETE';
 
@@ -139,9 +140,9 @@ export function createConflictActionEntries(
 }
 
 /**
- * 一条分支上，一个实体还没推的变更
+ * 几条分支上，一个实体还没推的变更
  *
- * @param lastPushedChangeId - 推到了哪个本地 id
+ * @param pushedUpTo - 这几条分支各推到了哪个本地 id
  * @param narrowed - 再加上的条件
  * @param limit - 最多要几条；不给就全要
  * @returns 按本地 id 递增
@@ -149,28 +150,23 @@ export function createConflictActionEntries(
 export async function findPendingChanges(
   changeRepo: IRepository<typeof AiaoRxChange>,
   { namespace, entity }: RepositoryIdentifier,
-  branchId: string,
-  lastPushedChangeId: number | null,
+  pushedUpTo: PushedUpTo,
   narrowed: AiaoRxChangeRuleGroup['rules'] = [],
   limit?: number
 ): Promise<AiaoRxChange[]> {
   const rules: AiaoRxChangeRuleGroup['rules'] = [
     { field: 'namespace', operator: '=', value: namespace },
     { field: 'entity', operator: '=', value: entity },
-    { field: 'branchId', operator: '=', value: branchId },
+    { field: 'branchId', operator: 'in', value: [...pushedUpTo.keys()] },
     { field: 'remoteId', operator: '=', value: null },
     // 被拒变更（rejectedAt 非空）的 remoteId 也一直是 null，但它永远不会再被推送，
     // 必须和 remoteId = null 一起排除，否则会被当成待推的本地变更，和远端变更
     // 撞上同一个 entityId 时误判出一次本不存在的冲突
     { field: 'rejectedAt', operator: '=', value: null },
     { field: 'revertChangeId', operator: '=', value: null },
-    ...narrowed
+    ...narrowed,
+    ...beyondPushedRules(pushedUpTo)
   ];
-
-  if (lastPushedChangeId !== null) {
-    rules.push({ field: 'id', operator: '>', value: lastPushedChangeId });
-  }
-
   return (await changeRepo.find({
     where: {
       combinator: 'and',
@@ -179,43 +175,6 @@ export async function findPendingChanges(
     orderBy: [{ field: 'id', sort: 'asc' }],
     ...(limit === undefined ? {} : { limit })
   })) as AiaoRxChange[];
-}
-
-/**
- * 一条分支上，这些行还没推的变更
- *
- * @param entityIds - 远端交回的行 id
- * @returns 键用远端那一侧的写法，与 `getAiaoRxChangeKey(remoteChange)` 相等：整数主键在本地存成数字，
- * 照本地的写法出键，两边就对不上，没推的改动会不经裁决被盖掉
- */
-export async function queryPendingLocalChanges(
-  changeRepo: IRepository<typeof AiaoRxChange>,
-  namespace: string,
-  entity: string,
-  branchId: string,
-  lastPushedChangeId: number | null,
-  entityIds: AiaoRxEntityId[]
-): Promise<Map<string, AiaoRxChange[]>> {
-  if (entityIds.length === 0) {
-    return new Map();
-  }
-
-  const pendingChanges = await findPendingChanges(changeRepo, { namespace, entity }, branchId, lastPushedChangeId, [
-    { field: 'entityId', operator: 'in', value: storedEntityIds(entityIds) }
-  ]);
-
-  const remoteIds = new Map(entityIds.map(entityId => [String(entityId), entityId]));
-  const grouped = new Map<string, AiaoRxChange[]>();
-  for (const change of pendingChanges) {
-    const entityId = remoteIds.get(String(change.entityId)) ?? change.entityId;
-    const key = `${namespace}:${entity}:${getAiaoRxEntityIdentityKey(entityId)}`;
-    if (!grouped.has(key)) {
-      grouped.set(key, []);
-    }
-    grouped.get(key)!.push(change);
-  }
-
-  return grouped;
 }
 
 export async function markLocalChangesSuperseded(
@@ -260,6 +219,8 @@ export interface ResolveConflictsContext {
   readonly clearable?: ReadonlySet<string>;
   /** 按分区拉取的表，见 {@link isSettledDelete} */
   readonly isPartitioned?: boolean;
+  /** 见 {@link OwnChangeReach}；没推的改动都在当前分支上时可以不给 */
+  readonly reach?: OwnChangeReach;
   /**
    * 合起来的行写不写得进本地、推上去远端收不收，不行的退一步；不给就不看
    *
@@ -319,7 +280,7 @@ const conflictOf = ({ entry, pending }: Contested, localClientId: string | undef
 async function mergeByField(
   contested: readonly Contested[],
   foreignChanges: readonly RemoteChange[],
-  { localClientId, clearable = new Set() }: ResolveConflictsContext
+  { localClientId, clearable = new Set(), isPartitioned, reach }: ResolveConflictsContext
 ): Promise<RowMerge[]> {
   if (contested.length === 0) return [];
   const foreignByKey = Map.groupBy(foreignChanges, change => getAiaoRxChangeKey(change));
@@ -327,7 +288,7 @@ async function mergeByField(
   for (const { entry, pending } of contested) {
     const contenders = pending.map(change => withLocalClientId(asContender(change, clearable), localClientId));
     const foreign = (foreignByKey.get(entry.key) ?? []).map(change => asContender(change, clearable));
-    merges.push(await mergeRow({ entry, pending, contenders, foreign }));
+    merges.push(await mergeRow({ entry, pending, contenders, foreign, isPartitioned, reach }));
   }
   return merges;
 }
@@ -363,23 +324,17 @@ async function mergeByResolver(
 }
 
 /**
- * 两边都删了，本机的不用再推；本机删得更晚的照推
+ * 没推的改动里，要和远端这一条比的；见 `pending-branches.ts`
  *
- * @param entry - 别人的删除
- * @param pending - 这一行没推的改动，按本地 id 递增；最后一条是删除
- * @param isPartitioned - 按分区拉取的表：删得更晚也不推
- *
- * @remarks
- * 第三台设备可能在两次删除之间改过这一行、还没推。它只看得见推上去的那次删除，不推的话，它的改动就比删除还晚，
- * 把最后又被删掉的一行带回来。
- *
- * 按分区拉取的顾不上这一层：远端已经没有这一行，认不出它是哪个分区的，整批都不收，这台设备从此推不上去。
+ * @param foreign - 这一行里别人的改动；没有时就是压缩之后的那一条
+ * @returns 祖先分支上的，只和那条分支上看得到的比
  */
-const isSettledDelete = (
-  { remote }: ConflictActionEntry,
+const concernedBy = (
+  foreign: readonly RemoteChange[],
   pending: readonly AiaoRxChange[],
-  isPartitioned = false
-): boolean => isPartitioned || pending[pending.length - 1].createdAt.getTime() <= remote.createdAt.getTime();
+  reach: OwnChangeReach = new Map()
+): AiaoRxChange[] =>
+  pending.filter(change => foreign.some(({ branchId }) => !isBelow(reach, branchId, change.branchId ?? '')));
 
 export async function resolveConflictsAndBuildActions(
   actionEntries: ConflictActionEntry[],
@@ -394,14 +349,23 @@ export async function resolveConflictsAndBuildActions(
   };
 
   const contested: Contested[] = [];
+  const foreignByKey = Map.groupBy(context.foreignChanges ?? [], change => getAiaoRxChangeKey(change));
   for (const entry of actionEntries) {
-    const own = pendingLocalChanges.get(entry.key) ?? [];
-    const settled = own.length > 0 ? settledByRemote(entry, own) : [];
+    const own = concernedBy(
+      foreignByKey.get(entry.key) ?? [entry.remote],
+      pendingLocalChanges.get(entry.key) ?? [],
+      context.reach
+    );
+    const settled = layersOf(own).flatMap(layer => settledByRemote(entry, layer));
     supersede(entry, settled);
     const pending = own.filter(change => !settled.includes(change));
     if (pending.length === 0) {
       if (!writesNothing(entry)) setAction(applyActions, entry);
-    } else if (entry.type === 'DELETE' && pending[pending.length - 1].type === 'DELETE') {
+    } else if (
+      entry.type === 'DELETE' &&
+      pending[pending.length - 1].type === 'DELETE' &&
+      layersOf(pending).length === 1
+    ) {
       // 两边都删了：已经一致，不用裁决
       if (isSettledDelete(entry, pending, context.isPartitioned)) supersede(entry, pending);
     } else contested.push({ entry, pending });

@@ -3,13 +3,13 @@
  * 拉取的事务里，读、补记本机没推的改动。
  */
 import {
-  AiaoRxBranch,
   AiaoRxChange,
   AiaoRxSync,
   changePositionOf,
   encodeAiaoRxChangeEntityId,
   encodeAiaoRxChangePatch,
   getAiaoRxChangeKey,
+  getAiaoRxEntityIdentityKey,
   getEntityColumnName,
   getEntityMetadata,
   quoteSqlIdentifier,
@@ -22,14 +22,15 @@ import {
   type EntityType,
   type TransactionExecutor
 } from '@aiao/rx';
-import { BranchReach } from '@aiao/rx-plugin-history';
 import { chunk } from '@aiao/utils';
 import { REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
 import { storedEntityIds } from './entity-id-candidates.js';
+import { isBelow, isSeen, layersOf, seenRules, sortPending, type OwnChangeReach } from './pending-branches.js';
 import { cancelsOut, restatedAt, stateOf, type Row } from './pending-merge.js';
 import { asStored, idOf, isById, type RowLookup } from './pending-rows.js';
 import { findPendingChanges, type ActionType } from './pull-conflict-utils.js';
 import { repositoryOf } from './pull-deleted-parents.js';
+import type { PushedUpTo } from './push-watermark.js';
 
 /** 一次拉取的事务 */
 export interface PullTransaction {
@@ -37,11 +38,18 @@ export interface PullTransaction {
   readonly executor: TransactionExecutor;
   /** 拉到哪条分支上 */
   readonly branchId: string;
+  /** 这条分支看得到哪些变更 */
+  readonly reach: OwnChangeReach;
   /** 补记过变更：提交之前要说清楚，见 `pending-parents.ts` 的 `declareRestatements` */
   restated: boolean;
-  /** 这条分支看得到哪些变更；要用时才读 */
-  reach?: Promise<BranchReach>;
+  /** 仓库 → 分支 → 推到了哪个本地 id；拉取的事务里不会变，要用时才读 */
+  pushed?: Promise<ReadonlyMap<string, PushedUpTo>>;
+  /** 就要补记的几行的日志，见 {@link loadRowLogs} */
+  rowLogs?: RowLogs;
 }
+
+/** 读没推的改动要用到的 */
+export type PendingReader = Pick<PullTransaction, 'executor' | 'reach' | 'pushed'>;
 
 /** 被本机删掉、还没推的一行 */
 export interface RemovedRow {
@@ -53,7 +61,7 @@ export interface RemovedRow {
   readonly pending: readonly AiaoRxChange[];
 }
 
-/** 几行没推的改动：行编号 → 按本地 id 递增 */
+/** 几行没推的改动：行编号 → 祖先分支的在前，同一条分支按本地 id 递增 */
 export type PendingByRow = ReadonlyMap<string, readonly AiaoRxChange[]>;
 
 const IS_DELETE = { field: 'type', operator: '=', value: 'DELETE' } as const;
@@ -61,15 +69,15 @@ const IS_DELETE = { field: 'type', operator: '=', value: 'DELETE' } as const;
 const isFilled = ({ length }: readonly unknown[]): boolean => length > 0;
 
 /**
- * 本机没推的改动
+ * 当前分支看得到的、本机没推的改动；祖先分支上的也在里面，见 `pending-branches.ts`
  *
  * @remarks
  * 同样的话只问一次库。变更日志改写、作废、补记过之后，换一个新的。
  */
 export class OwnChanges {
-  readonly #transaction: PullTransaction;
-  /** 仓库 → 推到了哪个本地 id */
-  #pushed: Promise<ReadonlyMap<string, number | null>> | undefined;
+  readonly #transaction: PendingReader;
+  /** 祖先分支上，当前分支分出来之后又删掉了的行：分支与变更键 */
+  readonly #removedLater = new Set<string>();
   readonly #exists = new Map<EntityType, Promise<boolean>>();
   readonly #hasRemoved = new Map<EntityType, Promise<boolean>>();
   /** 实体 → 行编号 → 被本机删掉、还没推的这一行；查过、没有的是 `undefined` */
@@ -78,13 +86,13 @@ export class OwnChanges {
   readonly #removedByValue = new Map<string, Promise<ReadonlyMap<string, RemovedRow>>>();
 
   /** @param transaction - 见 {@link PullTransaction} */
-  constructor(transaction: PullTransaction) {
+  constructor(transaction: PendingReader) {
     this.#transaction = transaction;
   }
 
   /** 本机删没删过这个实体的行、还没推；多半一条都没有，外键指着它的就不用逐行看 */
   hasRemoved(EntityClass: EntityType): Promise<boolean> {
-    const known = this.#hasRemoved.get(EntityClass) ?? this.#find(EntityClass, [IS_DELETE], 1).then(isFilled);
+    const known = this.#hasRemoved.get(EntityClass) ?? this.#findSeen(EntityClass, [IS_DELETE], 1).then(isFilled);
     this.#hasRemoved.set(EntityClass, known);
     return known;
   }
@@ -115,7 +123,7 @@ export class OwnChanges {
 
   /** 本机重新建回来、还没推的行，各自没推的改动；远端这时没有它们，见 `restatedAt` */
   async recreatedRows(EntityClass: EntityType): Promise<PendingByRow> {
-    const inserts = await this.#find(EntityClass, [
+    const inserts = await this.#findSeen(EntityClass, [
       { field: 'type', operator: '=', value: 'INSERT' },
       { field: 'createdAt', operator: '=', value: restatedAt() }
     ]);
@@ -127,7 +135,7 @@ export class OwnChanges {
 
   /** 一个实体有没有没推的改动 */
   exists(EntityClass: EntityType): Promise<boolean> {
-    const exists = this.#exists.get(EntityClass) ?? this.#find(EntityClass, [], 1).then(isFilled);
+    const exists = this.#exists.get(EntityClass) ?? this.#findSeen(EntityClass, [], 1).then(isFilled);
     this.#exists.set(EntityClass, exists);
     return exists;
   }
@@ -139,7 +147,35 @@ export class OwnChanges {
       changes.push(
         ...(await this.#find(EntityClass, [{ field: 'entityId', operator: 'in', value: storedEntityIds(some) }]))
       );
-    return Map.groupBy(changes, ({ entityId }) => String(entityId));
+    const { seen, later } = sortPending(changes, this.#transaction.reach);
+    for (const change of later)
+      if (change.type === 'DELETE') this.#removedLater.add(`${change.branchId}:${getAiaoRxChangeKey(change)}`);
+    return Map.groupBy(seen, ({ entityId }) => String(entityId));
+  }
+
+  /**
+   * 远端交回的这些行没推的改动
+   *
+   * @param ids - 远端交回的行 id
+   * @returns 键用远端那一侧的写法，与 `getAiaoRxChangeKey(remoteChange)` 相等：整数主键在本地存成数字，
+   * 照本地的写法出键，两边就对不上，没推的改动会不经裁决被盖掉
+   */
+  async against(EntityClass: EntityType, ids: readonly AiaoRxEntityId[]): Promise<Map<string, AiaoRxChange[]>> {
+    const pending = await this.of(EntityClass, ids);
+    const against = new Map<string, AiaoRxChange[]>();
+    for (const [id, entityId] of new Map(ids.map(each => [String(each), each]))) {
+      const changes = pending.get(id);
+      if (changes)
+        against.set(`${repositoryKey(repositoryOf(EntityClass))}:${getAiaoRxEntityIdentityKey(entityId)}`, [
+          ...changes
+        ]);
+    }
+    return against;
+  }
+
+  /** 这一条所在的祖先分支，在当前分支分出来之后又把这一行删掉了；先用 {@link of} 读过这一行才知道 */
+  isRemovedLater(change: AiaoRxChange): boolean {
+    return this.#removedLater.has(`${change.branchId}:${getAiaoRxChangeKey(change)}`);
   }
 
   async #removedAmong(EntityClass: EntityType, ids: readonly AiaoRxEntityId[]): Promise<RemovedRow[]> {
@@ -156,7 +192,7 @@ export class OwnChanges {
   }
 
   async #indexRemoved(EntityClass: EntityType, { keyOf }: RowLookup): Promise<ReadonlyMap<string, RemovedRow>> {
-    const deletes = await this.#find(EntityClass, [IS_DELETE]);
+    const deletes = await this.#findSeen(EntityClass, [IS_DELETE]);
     const removed = await this.#removedAmong(
       EntityClass,
       deletes.map(({ entityId }) => entityId)
@@ -169,29 +205,46 @@ export class OwnChanges {
     return index;
   }
 
+  /** 当前分支看得到的；新建又删掉的也在里面 */
+  #findSeen(
+    EntityClass: EntityType,
+    narrowed: AiaoRxChangeRuleGroup['rules'],
+    limit?: number
+  ): Promise<AiaoRxChange[]> {
+    return this.#find(EntityClass, [...seenRules(this.#transaction.reach), ...narrowed], limit);
+  }
+
   async #find(
     EntityClass: EntityType,
     narrowed: AiaoRxChangeRuleGroup['rules'],
     limit?: number
   ): Promise<AiaoRxChange[]> {
-    const { executor, branchId } = this.#transaction;
+    const { executor, reach } = this.#transaction;
     const repository = repositoryOf(EntityClass);
     // 推送整个抵消掉的新建加删除不留回执，靠水位才看得出已经处理过
-    this.#pushed ??= this.#findPushed();
-    const pushed = (await this.#pushed).get(repositoryKey(repository)) ?? null;
-    return findPendingChanges(executor.getRepository(AiaoRxChange), repository, branchId, pushed, narrowed, limit);
-  }
-
-  async #findPushed(): Promise<ReadonlyMap<string, number | null>> {
-    const { executor, branchId } = this.#transaction;
-    const records = await executor.getRepository(AiaoRxSync).find({
-      where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: branchId }] }
-    });
-    return new Map(records.map(record => [repositoryKey(record), record.lastPushedChangeId]));
+    this.#transaction.pushed ??= readPushed(this.#transaction);
+    const pushed = (await this.#transaction.pushed).get(repositoryKey(repository));
+    const pushedUpTo = new Map([...reach.keys()].map(branchId => [branchId, pushed?.get(branchId) ?? 0]));
+    return findPendingChanges(executor.getRepository(AiaoRxChange), repository, pushedUpTo, narrowed, limit);
   }
 }
 
-const removedRowOf = (EntityClass: EntityType, pending: readonly AiaoRxChange[]): RemovedRow[] => {
+/** 当前分支与祖先分支，各个仓库推到了哪里 */
+async function readPushed({ executor, reach }: PendingReader): Promise<ReadonlyMap<string, PushedUpTo>> {
+  const records = await executor.getRepository(AiaoRxSync).find({
+    where: { combinator: 'and', rules: [{ field: 'branchId', operator: 'in', value: [...reach.keys()] }] }
+  });
+  const pushed = new Map<string, Map<string, number>>();
+  for (const record of records) {
+    const branches = pushed.get(repositoryKey(record)) ?? new Map<string, number>();
+    pushed.set(repositoryKey(record), branches.set(record.branchId, record.lastPushedChangeId ?? 0));
+  }
+  return pushed;
+}
+
+/** 只看删掉它的那条分支上的：祖先分支上改过的不归它作废 */
+const removedRowOf = (EntityClass: EntityType, changes: readonly AiaoRxChange[]): RemovedRow[] => {
+  const pending = layersOf(changes).at(-1)!;
   const { before, removed } = stateOf(pending);
   if (!removed || cancelsOut(pending)) return [];
   const [{ entityId }] = pending;
@@ -240,41 +293,67 @@ export interface Restatement {
   readonly inversePatch: Row | null;
   /** 照抄的是哪一条：时间与事务都是它的。不给就是没有人改过，见 `restatedAt` */
   readonly copied?: AiaoRxChange;
+  /** 记在哪条分支上。不给就是照抄的那一条的；没有照抄哪一条的，记在当前分支上 */
+  readonly branchId?: string | null;
 }
 
-const readReach = async ({ executor, branchId }: PullTransaction): Promise<BranchReach> => {
-  const branches = await executor.getRepository(AiaoRxBranch).find({
-    where: { combinator: 'and', rules: [] },
-    limit: Number.MAX_SAFE_INTEGER
-  });
-  const byId = new Map(branches.map(branch => [branch.id, branch]));
-  return new BranchReach(byId.get(branchId)!, byId);
-};
+/** 一行在当前分支与祖先分支上的日志，按本地 id 递增；撤销的、被拒的没有生效，不在里面 */
+type RowLog = readonly AiaoRxChange[];
 
-/** 日志里最后一次说这一行有了或没了的那一条；被拒的删除没有生效，不算 */
-async function lastAppearance(
-  transaction: PullTransaction,
-  { EntityClass, id }: Restatement
-): Promise<AiaoRxChange | undefined> {
-  transaction.reach ??= readReach(transaction);
-  const reach = await transaction.reach;
+/** 实体 → 行编号 → 日志 */
+export type RowLogs = Map<EntityType, Map<string, RowLog>>;
+
+/** 只有一条分支时，补记只问这一行最后是有了还是没了 */
+async function readRowLogs(
+  { executor, reach }: PullTransaction,
+  EntityClass: EntityType,
+  ids: readonly AiaoRxEntityId[]
+): Promise<Map<string, RowLog>> {
   const { namespace, entity } = repositoryOf(EntityClass);
-  const changes = await transaction.executor.getRepository(AiaoRxChange).find({
-    where: {
-      combinator: 'and',
-      rules: [
-        { field: 'branchId', operator: 'in', value: [...reach.lineage] },
-        { field: 'namespace', operator: '=', value: namespace },
-        { field: 'entity', operator: '=', value: entity },
-        { field: 'entityId', operator: 'in', value: storedEntityIds([id]) },
-        { field: 'type', operator: 'in', value: ['INSERT', 'DELETE'] },
-        { field: 'revertChangeId', operator: '=', value: null },
-        { field: 'rejectedAt', operator: '=', value: null }
-      ]
-    },
-    orderBy: [{ field: 'id', sort: 'asc' }]
-  });
-  return changes.findLast(change => reach.sees(change));
+  const branchIds = [...reach.keys()];
+  const narrowed: AiaoRxChangeRuleGroup['rules'] =
+    branchIds.length > 1 ? [] : [{ field: 'type', operator: 'in', value: ['INSERT', 'DELETE'] }];
+  const found: AiaoRxChange[] = [];
+  for (const some of chunk([...new Set(ids)], REFERENCE_QUERY_CHUNK)) {
+    const rules: AiaoRxChangeRuleGroup['rules'] = [
+      { field: 'branchId', operator: 'in', value: branchIds },
+      { field: 'namespace', operator: '=', value: namespace },
+      { field: 'entity', operator: '=', value: entity },
+      { field: 'entityId', operator: 'in', value: storedEntityIds(some) },
+      { field: 'revertChangeId', operator: '=', value: null },
+      { field: 'rejectedAt', operator: '=', value: null },
+      ...narrowed
+    ];
+    const changes = executor.getRepository(AiaoRxChange);
+    found.push(
+      ...(await changes.find({ where: { combinator: 'and', rules }, orderBy: [{ field: 'id', sort: 'asc' }] }))
+    );
+  }
+  const logs = new Map<string, RowLog>(Map.groupBy(found, ({ entityId }) => String(entityId)));
+  return new Map(ids.map(id => [String(id), logs.get(String(id)) ?? []]));
+}
+
+/** 就要补记的几行，日志一次读进来：{@link restate} 逐行问就不再查库。上一次读进来、没有用到的不留 */
+export async function loadRowLogs(
+  transaction: PullTransaction,
+  rows: readonly { readonly EntityClass: EntityType; readonly id: AiaoRxEntityId }[]
+): Promise<void> {
+  const logs: RowLogs = new Map();
+  for (const [EntityClass, some] of Map.groupBy(rows, row => row.EntityClass)) {
+    const ids = some.map(({ id }) => id);
+    logs.set(EntityClass, await readRowLogs(transaction, EntityClass, ids));
+  }
+  transaction.rowLogs = logs;
+}
+
+/** 一行的日志；没有用 {@link loadRowLogs} 读进来的，单独读一次 */
+export async function rowLogOf(
+  transaction: PullTransaction,
+  EntityClass: EntityType,
+  id: AiaoRxEntityId
+): Promise<RowLog> {
+  const loaded = transaction.rowLogs?.get(EntityClass)?.get(String(id));
+  return loaded ?? (await readRowLogs(transaction, EntityClass, [id])).get(String(id))!;
 }
 
 /**
@@ -284,11 +363,18 @@ async function lastAppearance(
  * 拉取不进日志，日志说的有没有这一行可能与实际相反：自己删掉、别人用原来的编号重建过的，日志里还是没有。
  * 这时补记的正好把它说对，算在说错的那一条上：看得到那一条的分支，也看得到这一条。
  */
-async function positionOf(transaction: PullTransaction, restatement: Restatement): Promise<number> {
-  const { type, copied } = restatement;
+async function positionOf(
+  transaction: PullTransaction,
+  { EntityClass, id, type, copied }: Restatement,
+  branchId: string
+): Promise<number> {
   if (copied) return changePositionOf(copied);
   if (type === 'UPDATE') return RESTATED_LOCAL_ID;
-  const last = await lastAppearance(transaction, restatement);
+  const { reach } = transaction;
+  const log = await rowLogOf(transaction, EntityClass, id);
+  const last = log.findLast(
+    change => change.type !== 'UPDATE' && isSeen(change, reach) && !isBelow(reach, change.branchId, branchId)
+  );
   return last === undefined || last.type === type ? RESTATED_LOCAL_ID : changePositionOf(last);
 }
 
@@ -302,7 +388,11 @@ async function positionOf(transaction: PullTransaction, restatement: Restatement
  */
 export async function restate(transaction: PullTransaction, restatement: Restatement): Promise<void> {
   const { EntityClass, id, type, patch, inversePatch, copied } = restatement;
-  const { rx, executor, branchId } = transaction;
+  const { rx, executor } = transaction;
+  const branchId = restatement.branchId ?? copied?.branchId ?? transaction.branchId;
+  const localId = await positionOf(transaction, restatement, branchId);
+  // 日志就要多一条了
+  if (type !== 'UPDATE') transaction.rowLogs?.get(EntityClass)?.delete(String(id));
   const change = Object.assign(rx.entityManager.instantiate(AiaoRxChange), {
     ...repositoryOf(EntityClass),
     ...executor.tableSet.eventTagOf(getEntityMetadata(EntityClass)),
@@ -311,7 +401,7 @@ export async function restate(transaction: PullTransaction, restatement: Restate
     entityId: encodeAiaoRxChangeEntityId(id),
     patch,
     inversePatch,
-    localId: await positionOf(transaction, restatement),
+    localId,
     transactionId: copied?.transactionId ?? null,
     createdAt: copied?.createdAt ?? restatedAt(),
     updatedAt: new Date()

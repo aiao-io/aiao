@@ -25,9 +25,10 @@ import {
   type SwitchVersionChange
 } from '@aiao/rx';
 import { recreateRow, writeAuthors } from './pending-authors.js';
-import { childrenBy, isPlacedHere, leavingRows, type LeavingRow } from './pending-children.js';
+import { isBelow, isSeen, lowerOf, uppermostOf } from './pending-branches.js';
+import { childrenBy, isPlacedHere, leavingRows, placedOn, type ChildRow, type LeavingRow } from './pending-children.js';
 import { writeInherited } from './pending-heirs.js';
-import { loggedRow, OwnChanges, restate, type RemovedRow } from './pending-log.js';
+import { loadRowLogs, loggedRow, OwnChanges, restate, rowLogOf, type RemovedRow } from './pending-log.js';
 import { BOOKKEEPING, pick, type Row } from './pending-merge.js';
 import { clearPulled, dropPulled, leavesWithParent, releaseChildren, releasePrivate } from './pending-release.js';
 import { asStored, idOf, passesChecks, rivalFieldsOf, withoutId, type PlannedRow } from './pending-rows.js';
@@ -39,6 +40,7 @@ import {
   roundOf,
   rowKeyOf,
   targetOf,
+  type EntityRow,
   type PendingScope,
   type Pointer,
   type Round
@@ -59,6 +61,12 @@ type ParentState =
   | { readonly at: 'removed'; readonly removed: RemovedRow }
   /** 这里没有 */
   | { readonly at: 'unknown' };
+
+/** 本机有没推的东西放在里面、别人要删的父行 */
+interface OccupiedRow extends LeavingRow {
+  /** 重新建的话，补记在哪条分支上 */
+  readonly branchId: string;
+}
 
 /** 别人删掉、留下来的一行 */
 interface StayingRow {
@@ -295,9 +303,9 @@ export async function restoreParents(scope: PendingScope, planned: SwitchVersion
     const pointers = await pointersAtRemoved(scope, own, keys);
     if (pointers.length === 0) break;
     const round = roundOf(scope, planned, own);
-    const { restored, dropped } = await restoreOnce(round, planned, pointers, new Set(keys));
-    superseded.push(...restored.flatMap(({ pending }) => pending));
-    keys = restored.map(({ key }) => key);
+    const { restored, settled, dropped } = await restoreOnce(round, planned, pointers, new Set(keys));
+    superseded.push(...settled);
+    keys = [...restored];
     if (dropped === 0) continue;
     // 不要的那几行补记了删除，指着它们的也要再看
     own = new OwnChanges(scope);
@@ -306,49 +314,97 @@ export async function restoreParents(scope: PendingScope, planned: SwitchVersion
   return superseded;
 }
 
-/** 补一层；也交回跟着不要的有几行 */
+/** 要补回来的一行 */
+interface RestoredRow extends EntityRow {
+  /** 只在这条下级分支上补回来，祖先分支上照删；不给就是删除作废 */
+  readonly branchId: string | undefined;
+}
+
+/** 别人只在下级分支上往里面放了东西，删除却在祖先分支上：祖先分支照删，在下级分支上重新建 */
+function restoredOn(
+  { arrivals, recreated, reach }: PendingScope,
+  Child: EntityType,
+  { id }: PlannedRow,
+  { pending: [{ branchId }] }: RemovedRow
+): string | undefined {
+  const written =
+    recreated.findLast(({ EntityClass, row }) => EntityClass === Child && String(idOf(row)) === String(id)) ??
+    arrivals.get(Child)?.findLast(({ entityId }) => String(entityId) === String(id));
+  return isBelow(reach, written?.branchId, branchId ?? '') ? written!.branchId! : undefined;
+}
+
+/** 补一层：补回来的行的变更键，要作废的改动，跟着不要的有几行 */
 async function restoreOnce(
   round: Round,
   planned: SwitchVersionActions,
   pointers: readonly Pointer[],
   keys: ReadonlySet<string>
-): Promise<{ readonly restored: readonly RemovedRow[]; readonly dropped: number }> {
+): Promise<{
+  readonly restored: readonly string[];
+  readonly settled: readonly AiaoRxChange[];
+  readonly dropped: number;
+}> {
   const parents = new ParentRows(round);
-  const restored = new Map<RemovedRow, Row>();
+  const restored = new Map<RemovedRow, RestoredRow>();
   const dropped = new Map<PlannedRow, EntityType>();
   for (const pointer of pointers) {
     for (const { child, removed } of await orphansOf(round, pointer, keys)) {
       const row =
         (await parents.canReturn(pointer.Parent, removed)) && (await parents.returning(pointer.Parent, removed.row));
-      if (row) restored.set(removed, row);
-      else if (isClearable(pointer)) clearPulled(planned, child, pointer);
+      if (row) {
+        const branchId = restoredOn(round.scope, pointer.Child, child, removed);
+        const wanted = restored.has(removed) && restored.get(removed)!.branchId === undefined;
+        restored.set(removed, { EntityClass: pointer.Parent, row, branchId: wanted ? undefined : branchId });
+      } else if (isClearable(pointer)) clearPulled(planned, child, pointer);
       else if (isCascading(pointer)) dropped.set(child, pointer.Child);
     }
   }
-  for (const [{ key }, row] of restored)
+  const settled: AiaoRxChange[] = [];
+  for (const [{ key, pending }, { EntityClass, row, branchId }] of restored) {
     planned.inserts.set(key, { patch: withoutId(row), inversePatch: null } as SwitchVersionChange);
+    if (branchId === undefined) settled.push(...pending);
+    else {
+      const patch = await loggedRow(round.scope, EntityClass, row, row);
+      await recreateRow(round.scope, { EntityClass, row, branchId }, idOf(row), patch);
+    }
+  }
   for (const [child, EntityClass] of dropped) await dropPulled(round, planned, EntityClass, child);
-  return { restored: [...restored.keys()], dropped: dropped.size };
+  return { restored: [...restored.keys()].map(({ key }) => key), settled, dropped: dropped.size };
 }
 
 /** 这一批要删的父行里，本机有没推的东西放在里面的 */
-async function occupiedParents(round: Round): Promise<LeavingRow[]> {
+async function occupiedParents(round: Round): Promise<OccupiedRow[]> {
   const { scope, rows, own } = round;
-  const occupied = new Map<string, LeavingRow>();
+  const occupied = new Map<string, OccupiedRow>();
   for (const Parent of scope.rx.config.entities) {
     if (![...rows.plannedFor(Parent).values()].some(({ type }) => type === 'DELETE')) continue;
     for (const pointer of scope.pointersTo(Parent)) {
       if (leavesWithParent(scope, pointer)) continue;
       // 多半是这样：本机没有没推的，要删的行一行都不用看
       if (!scope.isPrivate(pointer.Child) && !(await own.exists(pointer.Child))) continue;
-      for (const leaving of await occupiedOf(round, pointer)) occupied.set(leaving.key, leaving);
+      for (const leaving of await occupiedOf(round, pointer)) {
+        const branchIds = [leaving.branchId, occupied.get(leaving.key)?.branchId ?? leaving.branchId];
+        occupied.set(leaving.key, { ...leaving, branchId: uppermostOf(scope.reach, branchIds)! });
+      }
     }
   }
   return [...occupied.values()];
 }
 
-/** 要删的父行里，本机有没推的东西靠这条外键放在里面的 */
-async function occupiedOf(round: Round, pointer: Pointer): Promise<LeavingRow[]> {
+/** 别人在哪条分支上删掉它的 */
+const removedOn = ({ arrivals }: PendingScope, { EntityClass, row }: LeavingRow): string | null | undefined =>
+  arrivals
+    .get(EntityClass)
+    ?.findLast(({ type, entityId }) => type === 'DELETE' && String(entityId) === String(idOf(row)))?.branchId;
+
+/**
+ * 要删的父行里，本机有没推的东西靠这条外键放在里面的
+ *
+ * @remarks
+ * 东西在祖先分支上放的，父行就重新建在那条分支上：建在当前分支上，东西推到祖先分支时还是没有父行。
+ * 父行只在下级分支上被删掉的，祖先分支上还有它，建在下级分支上。
+ */
+async function occupiedOf(round: Round, pointer: Pointer): Promise<OccupiedRow[]> {
   const { Parent, lookup } = pointer;
   const leaving = await leavingRows(round, Parent);
   const children = await childrenBy(
@@ -356,22 +412,31 @@ async function occupiedOf(round: Round, pointer: Pointer): Promise<LeavingRow[]>
     pointer,
     leaving.map(({ row }) => row)
   );
-  const values = new Set(children.filter(isPlacedHere).map(({ row }) => lookup.keyOf(targetOf(pointer, row))));
-  return leaving.filter(({ row }) => values.has(lookup.keyOf(row)));
+  const placed = Map.groupBy(children.filter(isPlacedHere), ({ row }) => lookup.keyOf(targetOf(pointer, row)));
+  const { reach } = round.scope;
+  return leaving.flatMap(parent => {
+    const inside = placed.get(lookup.keyOf(parent.row));
+    if (!inside) return [];
+    const branchId = uppermostOf(
+      reach,
+      inside.map(child => placedOn(round, child))
+    )!;
+    return [{ ...parent, branchId: lowerOf(reach, branchId, removedOn(round.scope, parent)) }];
+  });
 }
 
-/** 别人删掉的一行留下，重新建到远端 */
+/** 别人删掉的一行留下，重新建到远端；交回照抄过、要作废的改动，见 `recreateRow` */
 async function keepParent(
   scope: PendingScope,
   planned: SwitchVersionActions,
-  { EntityClass, key, row: before }: LeavingRow,
+  { EntityClass, key, row: before, branchId }: OccupiedRow,
   { row, edits }: StayingRow
-): Promise<void> {
+): Promise<readonly AiaoRxChange[]> {
   planned.deletes.delete(key);
   const fields = Object.keys(edits);
   if (fields.length > 0)
     planned.updates.set(key, { patch: edits, inversePatch: pick(before, fields) } as SwitchVersionChange);
-  await recreateRow(scope, { EntityClass, row }, idOf(row), await loggedRow(scope, EntityClass, row, edits));
+  return recreateRow(scope, { EntityClass, row, branchId }, idOf(row), await loggedRow(scope, EntityClass, row, edits));
 }
 
 /**
@@ -382,27 +447,33 @@ async function keepParent(
  * @returns 父行留不住、跟着不要的改动：要作废，不再推
  */
 async function keepParents(scope: PendingScope, planned: SwitchVersionActions): Promise<AiaoRxChange[]> {
+  const superseded: AiaoRxChange[] = [];
   while (planned.deletes.size > 0) {
     const round = roundOf(scope, planned);
     const parents = new ParentRows(round);
     const leaving: LeavingRow[] = [];
     let kept = 0;
-    for (const parent of await occupiedParents(round)) {
+    const occupied = await occupiedParents(round);
+    await loadRowLogs(
+      scope,
+      occupied.map(({ EntityClass, row }) => ({ EntityClass, id: idOf(row) }))
+    );
+    for (const parent of occupied) {
       const { EntityClass, row } = parent;
       const staying = await parents.staying(EntityClass, row);
       if (!staying) {
         leaving.push(parent);
         continue;
       }
-      await keepParent(scope, planned, parent, staying);
+      superseded.push(...(await keepParent(scope, planned, parent, staying)));
       kept++;
       // 换上的值可能正是别的行要用的：别的行照换过之后的样子重新看
       const rivalFields = rivalFieldsOf(EntityClass);
       if (Object.keys(staying.edits).some(field => rivalFields.has(field))) break;
     }
-    if (kept === 0) return releaseChildren(scope, planned, leaving);
+    if (kept === 0) return [...superseded, ...(await releaseChildren(scope, planned, leaving))];
   }
-  return [];
+  return superseded;
 }
 
 /** 这一批要删的行里，有没有本机放了没推的东西在里面的 */
@@ -424,16 +495,46 @@ async function returnChildren(scope: PendingScope, planned: SwitchVersionActions
     const after = await Promise.all(recreated.map(({ row }) => round.rows.byId(Parent, idOf(row))));
     const parents = after.filter(row => row !== undefined);
     for (const pointer of scope.pointersTo(Parent).filter(({ onDelete }) => onDelete === OnDeleteAction.SET_NULL)) {
-      const children = await childrenBy(round, pointer, parents);
-      for (const { row } of children.filter(child => !isPlacedHere(child))) await putBack(scope, pointer, row);
+      const children = (await childrenBy(round, pointer, parents)).filter(child => !isPlacedHere(child));
+      if (recreated.some(({ branchId }) => branchId !== scope.branchId))
+        await loadRowLogs(
+          scope,
+          children.map(({ row }) => ({ EntityClass: pointer.Child, id: idOf(row) }))
+        );
+      const branches = new Map(recreated.map(({ row, branchId }) => [pointer.lookup.keyOf(row), branchId]));
+      for (const child of children) {
+        const branchId = branches.get(pointer.lookup.keyOf(targetOf(pointer, child.row))) ?? scope.branchId;
+        const placedOnBranch = await returnedOn(scope, child, branchId);
+        if (placedOnBranch !== undefined) await putBack(scope, pointer, child.row, placedOnBranch);
+      }
     }
   }
 }
 
-const putBack = (scope: PendingScope, { Child, properties }: Pointer, child: Row): Promise<void> =>
+/**
+ * 父行重新建在一条祖先分支上，里面的一行在哪条分支上放回去
+ *
+ * @param branchId - 父行建在哪条分支上
+ * @returns 下级分支上才放进去的，在下级分支上放回去；祖先分支后来自己动过它的不放，为 `undefined`
+ */
+async function returnedOn(
+  scope: PendingScope,
+  { EntityClass, row, pointer }: ChildRow,
+  branchId: string
+): Promise<string | undefined> {
+  if (branchId === scope.branchId) return branchId;
+  const placements = (await rowLogOf(scope, EntityClass, idOf(row))).filter(
+    ({ type, patch }) => type !== 'UPDATE' || hasAny(patch, pointer)
+  );
+  if (placements.some(change => change.branchId === branchId && !isSeen(change, scope.reach))) return undefined;
+  return placements.findLast(change => isBelow(scope.reach, change.branchId, branchId))?.branchId ?? branchId;
+}
+
+const putBack = (scope: PendingScope, { Child, properties }: Pointer, child: Row, branchId: string): Promise<void> =>
   restate(scope, {
     EntityClass: Child,
     id: idOf(child),
+    branchId,
     type: 'UPDATE',
     patch: Object.fromEntries(properties.map(property => [property, child[property]])),
     inversePatch: Object.fromEntries(properties.map(property => [property, null]))

@@ -11,16 +11,19 @@
 import {
   getEntityMetadata,
   type AiaoRx,
+  type AiaoRxChange,
   type AiaoRxEntityId,
   type EntityType,
   type SwitchVersionActions,
   type SwitchVersionChange
 } from '@aiao/rx';
+import { isEqual } from '@aiao/utils';
+import { isBelow, sortPending } from './pending-branches.js';
 import { changeKeyOf } from './pending-children.js';
-import { loggedRow, restate } from './pending-log.js';
-import { pick, type Row } from './pending-merge.js';
+import { loggedRow, restate, rowLogOf } from './pending-log.js';
+import { asWritten, BOOKKEEPING, pick, type PendingRewrite, type Row } from './pending-merge.js';
 import { idOf, PulledRows } from './pending-rows.js';
-import type { EntityRow, PendingScope } from './pending-scope.js';
+import { rowKeyOf, type EntityRow, type PendingScope, type RecreatedRow } from './pending-scope.js';
 
 const AUTHORS: readonly string[] = ['createdBy', 'updatedBy'];
 
@@ -31,23 +34,89 @@ const authorsHere = ({ context: { userId } }: AiaoRx, EntityClass: EntityType): 
   return Object.fromEntries(AUTHORS.filter(field => propertyMap.has(field)).map(field => [field, userId]));
 };
 
+/** 把几条改动退回去之后的样子 */
+const undone = (row: Row, changes: readonly AiaoRxChange[]): Row =>
+  changes.reduceRight<Row>((values, { inversePatch }) => ({ ...values, ...inversePatch }), row);
+
+/** 重新建在祖先分支上的一行，各条分支上各是什么样 */
+interface BranchedRow {
+  readonly branchId: string;
+  /** 在那条分支上的样子 */
+  readonly patch: Row;
+  /** 当前分支上不一样的字段；都一样时为空 */
+  readonly own: readonly string[];
+  /** 那条分支上，当前分支分出来之后改的、还没推的 */
+  readonly later: readonly AiaoRxChange[];
+}
+
+/**
+ * 一行重新建在祖先分支上，是什么样
+ *
+ * @param patch - 在当前分支上的样子，照日志的写法
+ * @param copies - 要照抄在新建后面的，`patch` 里已经退回去了
+ *
+ * @remarks
+ * 下级分支上改过的先退回去：不退的话，下级分支的内容就跟着推到祖先分支上了。
+ * 那条分支后来自己把它删掉了的，不替它建回来，只建在当前分支上。
+ */
+async function branchedRow(
+  scope: PendingScope,
+  { EntityClass, row, branchId }: RecreatedRow,
+  id: AiaoRxEntityId,
+  patch: Row,
+  copies: readonly PendingRewrite[]
+): Promise<BranchedRow> {
+  const { reach } = scope;
+  const own = { branchId: scope.branchId, patch, own: [], later: [] };
+  if (branchId === scope.branchId) return own;
+  const lost = scope.contested.get(rowKeyOf(EntityClass, idOf(row))) ?? [];
+  const log = new Map([...(await rowLogOf(scope, EntityClass, id)), ...lost].map(change => [change.id, change]));
+  const changes = [...log.values()].sort((left, right) => left.id - right.id);
+  const isPending = ({ remoteId }: AiaoRxChange): boolean => remoteId == null;
+  const { later } = sortPending(
+    changes.filter(change => change.branchId === branchId && isPending(change)),
+    reach
+  );
+  if (later.some(({ type }) => type === 'DELETE')) return own;
+  const copied = new Set(copies.map(({ change }) => change.id));
+  const below = changes.filter(change => isBelow(reach, change.branchId, branchId) && !copied.has(change.id));
+  const above = pick(undone(patch, below), Object.keys(patch));
+  const differing = Object.keys(patch).filter(field => !isEqual(patch[field], above[field]));
+  return {
+    branchId,
+    patch: above,
+    own: differing.every(field => BOOKKEEPING.has(field)) ? [] : differing,
+    later: later.filter(({ type }) => type === 'UPDATE')
+  };
+}
+
 /**
  * 别人删掉的一行，本机留着：在日志里补记一条新建，推上去它就回来了
  *
  * @param scope - 见 {@link PendingScope}
- * @param recreated - 留下来的样子，带编号
+ * @param recreated - 留下来的样子，带编号；建在哪条分支上
  * @param id - 编号照本机日志里的写法
  * @param patch - 新建成什么样，照日志的写法
+ * @param copies - 照抄在新建后面的：时间不变，仍在原来的分支上
+ * @returns 那条祖先分支上后来的、还没推的改动，已经照抄在新建后面：要作废，不再推
  */
 export async function recreateRow(
   scope: PendingScope,
-  { EntityClass, row }: EntityRow,
+  recreated: RecreatedRow,
   id: AiaoRxEntityId,
-  patch: Row
-): Promise<void> {
-  const authored = { ...patch, ...authorsHere(scope.rx, EntityClass) };
-  await restate(scope, { EntityClass, id, type: 'INSERT', patch: authored, inversePatch: null });
-  scope.recreated.push({ EntityClass, row });
+  patch: Row,
+  copies: readonly PendingRewrite[] = []
+): Promise<readonly AiaoRxChange[]> {
+  const { EntityClass, row } = recreated;
+  const { branchId, patch: values, own, later } = await branchedRow(scope, recreated, id, patch, copies);
+  const authored = { ...values, ...authorsHere(scope.rx, EntityClass) };
+  await restate(scope, { EntityClass, id, type: 'INSERT', patch: authored, inversePatch: null, branchId });
+  if (own.length > 0)
+    await restate(scope, { EntityClass, id, type: 'UPDATE', patch: pick(patch, own), inversePatch: pick(values, own) });
+  for (const { change, patch, inversePatch } of [...copies, ...later.map(asWritten)])
+    await restate(scope, { EntityClass, id, type: 'UPDATE', patch, inversePatch, copied: change });
+  scope.recreated.push({ EntityClass, row, branchId });
+  return later;
 }
 
 /** 作者要换的一行，与换成谁 */

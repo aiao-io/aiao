@@ -351,11 +351,21 @@ export class PulledRows {
    * @param row - 整行，带编号
    */
   async clashes(EntityClass: EntityType, row: Row): Promise<boolean> {
-    for (const rivalry of rivalriesOf(EntityClass)) {
-      const { staying } = await this.holding(EntityClass, rivalry, row);
-      if (staying.some(other => String(idOf(other)) !== String(idOf(row)) && rivalry.excludes(row, other))) return true;
-    }
+    for (const rivalry of rivalriesOf(EntityClass))
+      if ((await this.#rivalsBy(EntityClass, rivalry, row)).length > 0) return true;
     return false;
+  }
+
+  /** {@link clashes} 撞上的是哪些行 */
+  async rivalsOf(EntityClass: EntityType, row: Row): Promise<Row[]> {
+    const rivals: Row[] = [];
+    for (const rivalry of rivalriesOf(EntityClass)) rivals.push(...(await this.#rivalsBy(EntityClass, rivalry, row)));
+    return rivals;
+  }
+
+  async #rivalsBy(EntityClass: EntityType, rivalry: Rivalry, row: Row): Promise<Row[]> {
+    const { staying } = await this.holding(EntityClass, rivalry, row);
+    return staying.filter(other => String(idOf(other)) !== String(idOf(row)) && rivalry.excludes(row, other));
   }
 
   #plan(type: ActionType, changes: SwitchVersionActions['inserts']): void {

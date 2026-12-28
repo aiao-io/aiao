@@ -11,12 +11,14 @@ import {
   getSyncType,
   OnDeleteAction,
   type AiaoRx,
+  type AiaoRxChange,
   type EntityType,
   type RemoteChange,
   type SwitchVersionActions,
   type TransactionExecutor
 } from '@aiao/rx';
 import { foreignKeysTo, type ReferencingForeignKey } from './bucket-cleanup-references.js';
+import type { OwnChangeReach } from './pending-branches.js';
 import { OwnChanges, type PullTransaction } from './pending-log.js';
 import type { Row } from './pending-merge.js';
 import { PulledRows, StoredRows, valuesLookup, type RowLookup } from './pending-rows.js';
@@ -48,6 +50,12 @@ export interface EntityRow {
   readonly row: Row;
 }
 
+/** 重新建到远端的一行 */
+export interface RecreatedRow extends EntityRow {
+  /** 补记在哪条分支上 */
+  readonly branchId: string;
+}
+
 /** 一行在哪：整数主键在远端的日志里可能是字符串，这里当成同一行 */
 export const rowKeyOf = (EntityClass: EntityType, id: unknown): string => {
   const { namespace, entity } = repositoryOf(EntityClass);
@@ -60,31 +68,37 @@ export class PendingScope implements PullTransaction {
   /** 库里的业务行 */
   readonly stored: StoredRows;
   /** 别人删掉、本机留着、重新建到远端的行 */
-  readonly recreated: EntityRow[] = [];
+  readonly recreated: RecreatedRow[] = [];
   /** 别人删掉的行，删之前改过、本机没有后来又改的字段，按 {@link rowKeyOf}：行要是因为里面有东西留下，得带上 */
   readonly lastEdits = new Map<string, Row>();
+  /** 别人删掉的行，没推的改动，按 {@link rowKeyOf}：输给删除的在日志里已经作废，本地的行还是改过的样子 */
+  readonly contested = new Map<string, readonly AiaoRxChange[]>();
   /** 定下跟着父行不要的行，按变更键。不再补回来：几行互相占着唯一值时，会来回补、来回去掉，没有完的时候 */
   readonly dropped = new Set<string>();
   /** 这一次拉到的，按远端 id 递增；自己推的也在里面。没有拉到的实体不在 */
   readonly arrivals = new Map<EntityType, readonly RemoteChange[]>();
   /** 这一次之前拉到了远端的哪一条；水位先动了的才记，别的照库里的 */
   readonly positions = new Map<EntityType, number>();
+  /** 拉到哪条分支上 */
+  readonly branchId: string;
   restated = false;
-  reach?: PullTransaction['reach'];
+  pushed?: PullTransaction['pushed'];
+  rowLogs?: PullTransaction['rowLogs'];
 
   /**
    * @param rx - 数据库实例
    * @param executor - 拉取所在的事务
-   * @param branchId - 拉到哪条分支上
+   * @param reach - 拉到哪条分支上，它看得到哪些变更
    * @param isPartitioned - 按分区拉取：删除只说明行离开了这个分区，本地删不删、还被引用着的留不留，由 `planRowCleanup` 定
    */
   constructor(
     readonly rx: AiaoRx,
     readonly executor: TransactionExecutor,
-    readonly branchId: string,
+    readonly reach: OwnChangeReach,
     readonly isPartitioned = false
   ) {
     this.stored = new StoredRows(executor);
+    [this.branchId] = reach.keys();
   }
 
   /** 一个实体的外键 */

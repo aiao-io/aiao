@@ -26,16 +26,16 @@ import {
   type SwitchVersionActions
 } from '@aiao/rx';
 import { recreateRow } from './pending-authors.js';
-import { loggedRow, OwnChanges, restate } from './pending-log.js';
+import { loadRowLogs, loggedRow, OwnChanges } from './pending-log.js';
 import {
+  asWritten,
   BOOKKEEPING,
-  keepLocal,
   lastEditsOver,
   leaveAlone,
   mergeRow,
+  overrule,
   restatedAt,
   stateOf,
-  takeRemote,
   withoutEdits,
   type MergedRow,
   type PendingRewrite,
@@ -71,7 +71,7 @@ interface Fitting {
 type Fit = (fitting: Fitting, merge: RowMerge) => Promise<RowMerge | undefined>;
 
 /** 整行照远端 */
-const giveIn = (merge: RowMerge): RowMerge => ({ ...merge, merged: takeRemote(merge.entry, merge.pending) });
+const giveIn = (merge: RowMerge): Promise<RowMerge> => overrule(merge, 'remote');
 
 const patchOf = ({ entry }: MergedRow): Row => ({ ...entry?.change.patch });
 
@@ -79,11 +79,10 @@ const hasSome = (fields: ReadonlySet<string>, wanted: ReadonlySet<string>): bool
   [...fields].some(field => wanted.has(field));
 
 const fitRestored: Fit = async ({ EntityClass, rows, parents }, merge) => {
-  const { entry, pending, merged } = merge;
+  const { entry, merged } = merge;
   const row = (await rows.byId(EntityClass, entry.entityId))!;
   const returning = await parents.returning(EntityClass, row, { ...entry.change.patch });
-  if (!returning || (await rows.clashes(EntityClass, returning)))
-    return { ...merge, merged: keepLocal(entry, pending) };
+  if (!returning || (await rows.clashes(EntityClass, returning))) return overrule(merge, 'local');
   if (returning === row) return undefined;
   const change = { patch: withoutId(returning), inversePatch: null } as ConflictActionEntry['change'];
   return { ...merge, merged: { ...merged, entry: { ...entry, type: 'INSERT', change } } };
@@ -115,7 +114,7 @@ const fitKept: Fit = async ({ EntityClass, rows, parents }, merge) => {
   const misplaced = await parents.misplaced(EntityClass, row);
   if (misplaced.size === 0) return undefined;
   const isWritten = hasSome(misplaced, new Set(Object.keys(patchOf(merge.merged))));
-  return isWritten && merge.request ? mergeRow(withoutEdits(merge.request, misplaced)) : giveIn(merge);
+  return isWritten && merge.request ? mergeRow(withoutEdits(merge.request, misplaced), merge.verdicts) : giveIn(merge);
 };
 
 const fitArrived: Fit = async ({ EntityClass, rivalFields, rows, parents }, merge) => {
@@ -154,14 +153,7 @@ async function misfitsOf(fitting: Fitting, merges: ReadonlyMap<string, RowMerge>
 const keptChanges = ({ pending, merged }: RowMerge): PendingRewrite[] =>
   pending
     .filter(change => !merged.superseded.includes(change))
-    .map(
-      change =>
-        merged.rewrites.find(rewrite => rewrite.change === change) ?? {
-          change,
-          patch: change.patch as Row | null,
-          inversePatch: change.inversePatch as Row | null
-        }
-    );
+    .map(change => merged.rewrites.find(rewrite => rewrite.change === change) ?? asWritten(change));
 
 /**
  * 别人删掉的行，本机后来又改过：在远端重新建，本机的改动跟在后面
@@ -184,10 +176,10 @@ async function recreate(
   const kept = keptChanges(merge);
   const now = await loggedRow(scope, EntityClass, row, patchOf(merged));
   const before = kept.reduceRight<Row>((values, { inversePatch }) => ({ ...values, ...inversePatch }), now);
-  await recreateRow(scope, { EntityClass, row }, id, before);
-  for (const { change, patch, inversePatch } of kept)
-    await restate(scope, { EntityClass, id, type: 'UPDATE', patch, inversePatch, copied: change });
-  return { ...merged, rewrites: [], superseded: pending };
+  // 祖先分支上留下的，重新建在祖先分支上
+  const branchId = kept[0].change.branchId ?? scope.branchId;
+  const later = await recreateRow(scope, { EntityClass, row, branchId }, id, before, kept);
+  return { ...merged, rewrites: [], superseded: [...pending, ...later] };
 }
 
 /** 这一批里有没有写到会与别的行撞上的字段 */
@@ -238,7 +230,9 @@ const isConstrained = (scope: PendingScope, EntityClass: EntityType): boolean =>
 
 /** 记下别人删掉的行删之前改过什么：行要是因为里面有东西留下，见 `pending-parents.ts`，得带上 */
 async function rememberLastEdits(scope: PendingScope, { EntityClass, entries, merges }: FitRequest): Promise<void> {
-  for (const { key, entityId, lastEdits } of entries) {
+  for (const { key, entityId, type, lastEdits } of entries) {
+    const pending = type === 'DELETE' ? merges.get(key)?.pending : undefined;
+    if (pending) scope.contested.set(rowKeyOf(EntityClass, entityId), pending);
     if (!lastEdits) continue;
     const request = merges.get(key)?.request;
     const edits = request ? await lastEditsOver(request) : { ...lastEdits.patch };
@@ -300,8 +294,12 @@ export async function fitMerges(scope: PendingScope, request: FitRequest): Promi
     misfits = await misfitsOf({ EntityClass, rivalFields, rows, parents }, fitted);
     for (const [key, merge] of misfits) fitted.set(key, merge);
   } while (misfits.size > 0);
-  for (const [key, merge] of fitted) {
-    if (shapeOf(merge) !== 'kept') continue;
+  const recreated = [...fitted].filter(([, merge]) => shapeOf(merge) === 'kept');
+  await loadRowLogs(
+    scope,
+    recreated.map(([, { entry }]) => ({ EntityClass, id: entry.entityId }))
+  );
+  for (const [key, merge] of recreated) {
     fitted.set(key, { ...merge, merged: await recreate(scope, { EntityClass, rows }, merge) });
   }
   return fitted;

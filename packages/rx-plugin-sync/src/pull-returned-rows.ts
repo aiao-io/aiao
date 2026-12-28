@@ -12,12 +12,19 @@
  * 只管重新建的：那一条是补记的，看得出这一行以前有过，见 `restatedAt`。两台设备各建了一个同名的，没有哪一行该让，
  * 照旧由约束去判。
  */
-import { compactChanges, getAiaoRxChangeKey, type EntityType, type RemoteChange } from '@aiao/rx';
-import { OwnChanges, restate } from './pending-log.js';
+import { compactChanges, getAiaoRxChangeKey, type AiaoRxEntityId, type EntityType, type RemoteChange } from '@aiao/rx';
+import { uppermostOf } from './pending-branches.js';
+import { loadRowLogs, OwnChanges, restate } from './pending-log.js';
 import { isRestated } from './pending-merge.js';
 import { idOf, PulledRows, rivalFieldsOf, withoutId, type PlannedRow } from './pending-rows.js';
 import type { PendingScope } from './pending-scope.js';
 import { createEmptyActions } from './pull-conflict-utils.js';
+
+/** 撞上唯一约束、照旧删着的一行 */
+interface ClashingRow extends PlannedRow {
+  /** 占着它的唯一值的行，是在哪条分支上写的 */
+  readonly branchId: string | undefined;
+}
 
 /** 这些行里，落库之后会与别的行撞上唯一约束的；本机对它还有没推的不算，它照常裁决 */
 async function clashingRows(
@@ -25,17 +32,28 @@ async function clashingRows(
   EntityClass: EntityType,
   rows: PulledRows,
   returned: readonly PlannedRow[]
-): Promise<PlannedRow[]> {
+): Promise<ClashingRow[]> {
   const ids = returned.map(({ id }) => id);
   await scope.stored.load(EntityClass, ids);
   const after = await Promise.all(ids.map(id => rows.byId(EntityClass, id)));
   const present = after.filter(row => row !== undefined);
   await rows.loadRivals(EntityClass, present);
-  const clashing = new Set<string>();
-  for (const row of present) if (await rows.clashes(EntityClass, row)) clashing.add(String(idOf(row)));
-  if (clashing.size === 0) return [];
-  const pending = await new OwnChanges(scope).of(EntityClass, ids);
-  return returned.filter(({ id }) => clashing.has(String(id)) && !pending.has(String(id)));
+  const rivals = new Map<string, AiaoRxEntityId[]>();
+  for (const row of present) {
+    const taken = await rows.rivalsOf(EntityClass, row);
+    if (taken.length > 0) rivals.set(String(idOf(row)), taken.map(idOf));
+  }
+  if (rivals.size === 0) return [];
+  const pending = await new OwnChanges(scope).of(EntityClass, [...ids, ...[...rivals.values()].flat()]);
+  const clashing = returned.filter(({ id }) => rivals.has(String(id)) && !pending.has(String(id)));
+  return clashing.map(row => {
+    const changes = rivals.get(String(row.id))!.flatMap(id => pending.get(String(id)) ?? []);
+    const branchId = uppermostOf(
+      scope.reach,
+      changes.map(change => change.branchId)
+    );
+    return { ...row, branchId };
+  });
 }
 
 /**
@@ -45,6 +63,9 @@ async function clashingRows(
  * @param EntityClass - 这些变更的实体
  * @param foreign - 这一批里别人的改动，按远端 id 递增
  * @returns 补记了几行；没有推的改动在这之后再读
+ *
+ * @remarks
+ * 删除记在占着唯一值的那一行的分支上：占着它的只在下级分支上时，祖先分支上的照样回来。
  */
 export async function repeatDeletes(
   scope: PendingScope,
@@ -60,7 +81,11 @@ export async function repeatDeletes(
     ({ key, type }) => type === 'INSERT' && recreated.has(key)
   );
   const clashing = await clashingRows(scope, EntityClass, rows, returned);
-  for (const { id, patch } of clashing)
-    await restate(scope, { EntityClass, id, type: 'DELETE', patch: null, inversePatch: withoutId(patch) });
+  await loadRowLogs(
+    scope,
+    clashing.map(({ id }) => ({ EntityClass, id }))
+  );
+  for (const { id, patch, branchId } of clashing)
+    await restate(scope, { EntityClass, id, branchId, type: 'DELETE', patch: null, inversePatch: withoutId(patch) });
   return clashing.length;
 }

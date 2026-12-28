@@ -1,6 +1,4 @@
 import {
-  AiaoRxChange,
-  AiaoRxSync,
   declareTrustedWrite,
   getAiaoRxEntityIdentityKey,
   parseAiaoRxEntityIdentityKey,
@@ -21,7 +19,9 @@ import {
 } from './bucket-cleanup-references.js';
 import { commitAndRecord } from './committed-transaction.js';
 import { localIdCandidates } from './entity-id-candidates.js';
-import { createEmptyActions, queryPendingLocalChanges } from './pull-conflict-utils.js';
+import { readReach } from './pending-branches.js';
+import { OwnChanges } from './pending-log.js';
+import { createEmptyActions } from './pull-conflict-utils.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from './scoped-sync.entity.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 
@@ -50,14 +50,13 @@ export async function removeBucketScope(
   localAdapter: AiaoRxAdapterLocalBase,
   entities: readonly EntityType[],
   EntityType: EntityType,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress,
   record: (removal: BucketScopeRemoval) => void
 ): Promise<BucketScopeRemoval> {
   return commitAndRecord(
     localAdapter,
-    executor => removeBucketScopeInTransaction(executor, entities, EntityType, repoSync, scope, progress),
+    executor => removeBucketScopeInTransaction(executor, entities, EntityType, scope, progress),
     record
   );
 }
@@ -68,7 +67,6 @@ export async function removeBucketScope(
  * @param executor - 所在事务
  * @param entities - 本实例的全部实体：找出还引用着要删的行的那些
  * @param EntityType - 作用域的实体；本实例已经不认识它时为 `undefined`，只删映射与进度
- * @param repoSync - 仓库的同步记录：推送水位决定哪些本地变更还没推
  * @param scope - 要删的作用域
  * @param progress - 它的进度行
  * @returns 删掉了几行本地业务行，以及还被本地别的行引用、这次删不掉的行
@@ -81,7 +79,6 @@ export async function removeBucketScopeInTransaction(
   executor: TransactionExecutor,
   entities: readonly EntityType[],
   EntityType: EntityType | undefined,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress
 ): Promise<BucketScopeRemoval> {
@@ -97,7 +94,7 @@ export async function removeBucketScopeInTransaction(
         EntityType,
         scope,
         rows.map(row => row.entityId),
-        repoSync.lastPushedChangeId
+        new OwnChanges({ executor, reach: await readReach(executor, scope.branchId) })
       )
     : EMPTY_CLEANUP_PLAN;
   for (const row of rows.filter(row => !plan.retained.has(row.entityId))) await rowRepository.remove(row);
@@ -138,7 +135,7 @@ const EMPTY_CLEANUP_PLAN: RowCleanupPlan = { deletable: [], retained: new Set(),
  * @param EntityType - 作用域的实体
  * @param scope - 行要离开的作用域；它自己的映射不算「还有别的分区在同步这行」
  * @param entityIds - 离开的行（映射表里存的实体身份）
- * @param lastPushedChangeId - 推送水位：之后的本地变更还没推
+ * @param own - 没推的改动
  * @param references - 引用方从哪读；不给就是库里现在的样子
  * @returns 只由这个作用域同步来、没有待推变更的行里，没被引用的删、被引用的留
  *
@@ -152,16 +149,16 @@ export async function planRowCleanup(
   EntityType: EntityType,
   scope: BucketScope,
   entityIds: Iterable<string>,
-  lastPushedChangeId: number | null,
+  own: OwnChanges,
   references?: ReferencingReader
 ): Promise<RowCleanupPlan> {
   const candidates = await findRowsWithoutMappings(
     executor.getRepository(AiaoRxSyncBucketRow),
     executor.getRepository(EntityType),
-    executor.getRepository(AiaoRxChange),
+    EntityType,
     scope,
     entityIds,
-    lastPushedChangeId
+    own
   );
   const target = { namespace: scope.namespace, entity: scope.entity };
   const blocking = await findBlockingReferences(
@@ -199,20 +196,16 @@ export async function planRowCleanup(
 export async function findRowsWithoutMappings(
   rowRepository: IRepository<typeof AiaoRxSyncBucketRow>,
   entityRepository: IRepository<EntityType>,
-  changeRepository: IRepository<typeof AiaoRxChange>,
+  EntityType: EntityType,
   scope: BucketScope,
   entityIds: Iterable<string>,
-  lastPushedChangeId: number | null
+  own: OwnChanges
 ): Promise<CleanupCandidate[]> {
   const result: CleanupCandidate[] = [];
   const ids = [...new Set(entityIds)];
   if (ids.length === 0) return result;
-  const pending = await queryPendingLocalChanges(
-    changeRepository,
-    scope.namespace,
-    scope.entity,
-    scope.branchId,
-    lastPushedChangeId,
+  const pending = await own.against(
+    EntityType,
     ids.map(entityId => localIdCandidatesFromStoredIdentity(entityId)[0])
   );
   for (const entityId of ids) {

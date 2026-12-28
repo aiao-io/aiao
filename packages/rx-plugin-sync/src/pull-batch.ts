@@ -45,6 +45,7 @@ import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { takesWrittenAlong } from './pending-children.js';
 import { fitMerges } from './pending-fit.js';
+import { OwnChanges } from './pending-log.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges, pullThrough } from './pull-ancestor-changes.js';
@@ -53,7 +54,6 @@ import {
   countActions,
   createEmptyActions,
   markLocalChangesSuperseded,
-  queryPendingLocalChanges,
   resolveConflictsAndBuildActions,
   writesNothing
 } from './pull-conflict-utils.js';
@@ -475,7 +475,7 @@ async function pullBatchOnce(
     // 各仓库要落库的改动合成一次写入：父表与子表分两次写的话，删除旧父行会先把还没挪走的子行级联带走，
     // 随后子表的更新落空、不报错。合在一起，由重放次序保证子行先离开、父行再删
     const applyTogether = createEmptyActions();
-    const pendingScope = new PendingScope(rx, executor, branchId);
+    const pendingScope = new PendingScope(rx, executor, reach);
 
     for (const repo of inPullOrder([...orderedRepos, ...departures.joined])) {
       const filteredChanges = newChangesOf(repo);
@@ -501,6 +501,7 @@ async function pullBatchOnce(
       // 压缩并应用他人的变更
       if (otherChanges.length > 0) {
         const missing = missingOwn.get(`${repo.namespace}:${repo.entity}`) ?? [];
+        const own = new OwnChanges(pendingScope);
         const actionEntries = await entriesOverOwn({
           changeRepo,
           EntityType: EntityClass,
@@ -509,18 +510,14 @@ async function pullBatchOnce(
           foreign: otherChanges,
           own: [...ownAmong(filteredChanges, otherChanges), ...missing],
           reach,
-          lastPushedChangeId: repo.repoSync.lastPushedChangeId ?? null
+          pending: own
         });
         totalCompacted += otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
         await repeatDeletes(pendingScope, EntityClass, otherChanges);
-        const pendingLocalChanges = await queryPendingLocalChanges(
-          changeRepo,
-          repo.namespace,
-          repo.entity,
-          branchId,
-          repo.repoSync.lastPushedChangeId ?? null,
-          [...new Set(actionEntries.map(entry => entry.entityId))]
+        const pendingLocalChanges = await own.against(
+          EntityClass,
+          actionEntries.map(entry => entry.entityId)
         );
 
         const { applyActions, conflictsResolved } = await resolveConflictsAndBuildActions(
@@ -534,6 +531,7 @@ async function pullBatchOnce(
             localClientId: rx.context.clientId,
             foreignChanges: conflictResolverOption === undefined ? otherChanges : undefined,
             clearable: pendingScope.clearableOf(EntityClass),
+            reach,
             fit: (merges, plain) =>
               fitMerges(pendingScope, {
                 EntityClass,

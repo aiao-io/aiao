@@ -33,7 +33,7 @@ export interface ChildRow extends EntityRow {
   readonly pointer: Pointer;
   /** 只留在本机，远端没有它，见 `PendingScope.isPrivate` */
   readonly isPrivate: boolean;
-  /** 这一行没推的改动，按本地 id 递增 */
+  /** 这一行没推的改动，祖先分支的在前，同一条分支按本地 id 递增 */
   readonly pending: readonly AiaoRxChange[];
 }
 
@@ -50,6 +50,23 @@ export const changeKeyOf = ({ EntityClass, row }: EntityRow): string =>
 /** 是本机没推的改动把它放在这里的：新建的，或者动过外键的；只留在本机的不管新旧都是，它可以连变更日志都没有 */
 export const isPlacedHere = ({ isPrivate, pending, pointer }: ChildRow): boolean =>
   isPrivate || pending.some(({ patch }) => hasAny(patch, pointer));
+
+/**
+ * 放在这里的一行，是在哪条分支上放的；几条分支上都放过的，算最靠上的
+ *
+ * @remarks
+ * 祖先分支后来自己又删掉了它的不算：推送时那条分支不会带上它。只留在本机的、看不出来的，算在当前分支上。
+ */
+export function placedOn({ scope, own }: Round, { EntityClass, row, pointer, pending }: ChildRow): string {
+  const { lookup } = pointer;
+  const here = lookup.keyOf(targetOf(pointer, row));
+  const isHere = (patch: Row): boolean =>
+    !hasAll(patch, pointer) || lookup.keyOf(targetOf(pointer, asStored(EntityClass, patch))) === here;
+  const placing = pending.find(
+    change => hasAny(change.patch, pointer) && isHere(change.patch as Row) && !own.isRemovedLater(change)
+  );
+  return placing?.branchId ?? scope.branchId;
+}
 
 /** 这一批要删、库里还在的行 */
 export async function leavingRows({ scope, rows }: Round, EntityClass: EntityType): Promise<LeavingRow[]> {

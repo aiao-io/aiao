@@ -36,16 +36,17 @@ import {
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { commitAndRecord, isStorageNotWritableError } from './committed-transaction.js';
 import { withActualTime } from './log-time.js';
-import { entriesOverOwn, isWithinReach, ownAmong, ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
+import { entriesOverOwn, ownAmong, ownChangeReach, ownWithinReach } from './own-later-changes.js';
+import type { OwnChangeReach } from './pending-branches.js';
 import { referencesAfter } from './pending-children.js';
 import { fitMerges } from './pending-fit.js';
+import { OwnChanges } from './pending-log.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullLineagePage } from './pull-ancestor-changes.js';
 import {
   countActions,
   markLocalChangesSuperseded,
-  queryPendingLocalChanges,
   resolveConflictsAndBuildActions,
   rewritePendingChanges
 } from './pull-conflict-utils.js';
@@ -123,7 +124,6 @@ interface RetiredScopeContext {
   readonly localAdapter: AiaoRxAdapterLocalBase;
   readonly entities: readonly EntityType[];
   readonly EntityType: EntityType;
-  readonly repoSync: AiaoRxSync;
   readonly repository: { namespace: string; entity: string };
   readonly branchId: string;
 }
@@ -226,7 +226,6 @@ async function pullBucketedRepository(
     localAdapter,
     entities: sm.rx.config.entities,
     EntityType,
-    repoSync,
     repository,
     branchId
   };
@@ -249,7 +248,6 @@ async function pullBucketedRepository(
       remoteAdapter,
       localAdapter,
       EntityType,
-      repoSync,
       scope,
       branchIds,
       options,
@@ -342,7 +340,6 @@ async function removeRetiredScope(
       context.localAdapter,
       context.entities,
       context.EntityType,
-      context.repoSync,
       scope,
       progress,
       ({ removed, blocked }) => {
@@ -383,7 +380,6 @@ async function pullBucketScope(
   remoteAdapter: BucketedRemoteAdapter,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   branchIds: readonly string[],
   options: PullRepositoryOptions,
@@ -413,7 +409,6 @@ async function pullBucketScope(
       localAdapter,
       entities,
       EntityType,
-      repoSync,
       scope,
       current,
       ({ removed }) => (tally.applied += removed)
@@ -489,7 +484,6 @@ async function pullBucketScope(
       sm,
       localAdapter,
       EntityType,
-      repoSync,
       scope,
       current,
       rows,
@@ -546,7 +540,6 @@ async function pullBucketScope(
       remoteAdapter,
       localAdapter,
       EntityType,
-      repoSync,
       scope,
       current,
       rows,
@@ -592,7 +585,6 @@ async function applyScopedSnapshot(
   sm: SyncManager,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress,
   rows: readonly Record<string, unknown>[],
@@ -611,7 +603,6 @@ async function applyScopedSnapshot(
     sm,
     localAdapter,
     EntityType,
-    repoSync,
     scope,
     progress,
     changes,
@@ -635,7 +626,6 @@ async function applyScopedChanges(
   remoteAdapter: BucketedRemoteAdapter,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress,
   changes: RemoteChange[],
@@ -650,7 +640,6 @@ async function applyScopedChanges(
       sm,
       localAdapter,
       EntityType,
-      repoSync,
       scope,
       progress,
       changes,
@@ -684,7 +673,6 @@ async function applyScopedBatch(
   sm: SyncManager,
   localAdapter: AiaoRxAdapterLocalBase,
   EntityType: EntityType,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress,
   changes: RemoteChange[],
@@ -723,21 +711,18 @@ async function applyScopedBatch(
       )
         throw new AiaoRxError('Stale bucket page');
 
+      const { reach } = state;
+      const pendingScope = new PendingScope(sm.rx, executor, reach, true);
+      pendingScope.arrivals.set(EntityType, normalizedChanges);
+      const ownChanges = new OwnChanges(pendingScope);
       const findPending = () =>
-        queryPendingLocalChanges(
-          changeRepository,
-          scope.namespace,
-          scope.entity,
-          scope.branchId,
-          repoSync.lastPushedChangeId,
+        ownChanges.against(
+          EntityType,
           normalizedChanges.map(change => change.entityId)
         );
       let pending = await findPending();
-      const pendingScope = new PendingScope(sm.rx, executor, scope.branchId, true);
-      pendingScope.arrivals.set(EntityType, normalizedChanges);
-      const { reach } = state;
       const foreign = await selectForeignChanges(changeRepository, normalizedChanges, sm.rx.context.clientId);
-      const mine = ownAmong(normalizedChanges, foreign).filter(change => isWithinReach(change, reach));
+      const mine = await ownWithinReach(changeRepository, ownAmong(normalizedChanges, foreign), reach);
       const departures = await settleDepartures(pendingScope, {
         departed: departuresOf(normalizedChanges),
         pending,
@@ -758,7 +743,7 @@ async function applyScopedBatch(
         // 分区日志交回的是整行现在的样子，本机推过的值已经在里面，没有更早的值可挡；缺的只有还没推的
         own: [],
         reach,
-        lastPushedChangeId: repoSync.lastPushedChangeId ?? null
+        pending: ownChanges
       });
       // 只有自己推的、本机后来又改过：本机已经是更新的值，没有冲突要裁决
       const actionEntries = entries.filter(({ foreign, key }) => foreign || !pending.has(key));
@@ -774,6 +759,7 @@ async function applyScopedBatch(
           state.isSnapshot || conflictResolver !== FIELD_BY_FIELD ? undefined : ownAmong(normalizedChanges, mine),
         clearable: pendingScope.clearableOf(EntityType),
         isPartitioned: true,
+        reach,
         fit: (merges, plain) =>
           fitMerges(pendingScope, {
             EntityClass: EntityType,
@@ -837,7 +823,7 @@ async function applyScopedBatch(
         EntityType,
         scope,
         leaving.keys(),
-        repoSync.lastPushedChangeId,
+        ownChanges,
         referencesAfter(roundOf(pendingScope, applyActions), EntityType)
       );
       for (const [entityId, row] of leaving) {

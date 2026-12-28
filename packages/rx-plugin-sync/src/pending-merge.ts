@@ -13,11 +13,15 @@
  *
  * 没推的改动里记着旧值。远端的值垫下去之后，旧值要跟着换，之后再还原才还原到远端现在的值。
  *
+ * 在子分支上拉取时，祖先分支上没推的也在内。一条分支一条分支地合，祖先在前：上一条合出来的，就是下一条面前的远端。
+ * 祖先分支上的结局因此和在那条分支上拉取一样，下级分支后来又改过也救不回、连累不了它，见 `pending-branches.ts`。
+ *
  * 这里只看一行的变更，不读库。合起来的行写不写得下去见 `pending-fit.ts`，外键指着的父行见 `pending-parents.ts`。
  */
 import { compactChanges, LWWConflictResolver, type AiaoRxChange, type RemoteChange } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { retimed } from './log-time.js';
+import { isBelow, layersOf, type OwnChangeReach } from './pending-branches.js';
 import type { ConflictActionEntry } from './pull-conflict-utils.js';
 
 /** 一行的几个字段，或者整行 */
@@ -29,6 +33,13 @@ export interface PendingRewrite {
   readonly patch: Row | null;
   readonly inversePatch: Row | null;
 }
+
+/** 原样照抄 */
+export const asWritten = (change: AiaoRxChange): PendingRewrite => ({
+  change,
+  patch: change.patch as Row | null,
+  inversePatch: change.inversePatch as Row | null
+});
 
 /** 一行合并的结果 */
 export interface MergedRow {
@@ -48,12 +59,18 @@ export interface MergedRow {
 export interface RowMerge {
   /** 远端对这一行的改动 */
   readonly entry: ConflictActionEntry;
-  /** 这一行没推的改动，按本地 id 递增；至少一条 */
+  /** 这一行没推的改动，祖先分支的在前，同一条分支按本地 id 递增；至少一条 */
   readonly pending: readonly AiaoRxChange[];
   readonly merged: MergedRow;
+  /** 退过一步的分支，各自改判给了谁，见 {@link overrule} */
+  readonly verdicts?: Verdicts;
   /** 照什么逐个字段合的；整行交给裁决器定的没有 */
   readonly request?: FieldMergeRequest;
 }
+
+/** 不逐个字段定，整行归谁 */
+type Verdict = 'remote' | 'local';
+type Verdicts = ReadonlyMap<AiaoRxChange['branchId'], Verdict>;
 
 /** 每次写都会动的字段：它们撞上不算两边改了同一样东西 */
 export const BOOKKEEPING: ReadonlySet<string> = new Set(['createdAt', 'createdBy', 'updatedAt', 'updatedBy']);
@@ -157,6 +174,25 @@ export const settledByRemote = (entry: ConflictActionEntry, pending: readonly Ai
   return cancelsOut(pending) ? [...pending] : [];
 };
 
+/**
+ * 两边都删了，本机的不用再推；本机删得更晚的照推
+ *
+ * @param entry - 别人的删除
+ * @param pending - 这一行没推的改动，按本地 id 递增；最后一条是删除
+ * @param isPartitioned - 按分区拉取的表：删得更晚也不推
+ *
+ * @remarks
+ * 第三台设备可能在两次删除之间改过这一行、还没推。它只看得见推上去的那次删除，不推的话，它的改动就比删除还晚，
+ * 把最后又被删掉的一行带回来。
+ *
+ * 按分区拉取的顾不上这一层：远端已经没有这一行，认不出它是哪个分区的，整批都不收，这台设备从此推不上去。
+ */
+export const isSettledDelete = (
+  { remote }: ConflictActionEntry,
+  pending: readonly AiaoRxChange[],
+  isPartitioned = false
+): boolean => isPartitioned || pending[pending.length - 1].createdAt.getTime() <= remote.createdAt.getTime();
+
 /** 远端的值垫下去：去掉输掉的字段，剩下的旧值换成远端的 */
 function rebase(
   pending: readonly AiaoRxChange[],
@@ -243,12 +279,16 @@ function setterOf(foreign: readonly RemoteChange[], field: string): RemoteChange
 /** {@link mergeFields} 的入参 */
 export interface FieldMergeRequest {
   readonly entry: ConflictActionEntry;
-  /** 这一行没推的改动，按本地 id 递增 */
+  /** 这一行没推的改动，祖先分支的在前，同一条分支按本地 id 递增 */
   readonly pending: readonly AiaoRxChange[];
   /** 同样的改动拿去比谁后改时的样子，与 `pending` 一一对应：打上本客户端 id，见 {@link asContender} */
   readonly contenders: readonly AiaoRxChange[];
   /** 这一行里别人的改动，按远端 id 递增，见 {@link asContender} */
   readonly foreign: readonly RemoteChange[];
+  /** 按分区拉取的表，见 {@link isSettledDelete} */
+  readonly isPartitioned?: boolean;
+  /** 见 {@link OwnChangeReach}；没推的改动都在当前分支上时可以不给 */
+  readonly reach?: OwnChangeReach;
 }
 
 /** 本机的一条与别人的一条比谁后改，别人赢不赢 */
@@ -273,14 +313,85 @@ export async function mergeFields(request: FieldMergeRequest): Promise<MergedRow
   return (await remoteWinsRow(request, removed, remoteWins)) ? takeRemote(entry, pending) : keepLocal(entry, pending);
 }
 
+/** 只看一条分支上没推的；下级分支上别人改的，动不了它 */
+function layerRequest(
+  request: FieldMergeRequest,
+  entry: ConflictActionEntry,
+  pending: readonly AiaoRxChange[]
+): FieldMergeRequest {
+  const { foreign, reach = new Map() } = request;
+  const [{ branchId }] = pending;
+  return {
+    ...request,
+    entry,
+    pending,
+    contenders: request.contenders.filter(change => change.branchId === branchId),
+    foreign: foreign.filter(change => !isBelow(reach, change.branchId, branchId ?? ''))
+  };
+}
+
+/** 合一条分支上没推的 */
+async function mergeLayer(request: FieldMergeRequest, verdict: Verdict | undefined): Promise<MergedRow> {
+  const { entry, pending, isPartitioned } = request;
+  if (verdict) return verdict === 'remote' ? takeRemote(entry, pending) : keepLocal(entry, pending);
+  if (entry.type !== 'DELETE' || pending[pending.length - 1].type !== 'DELETE') return mergeFields(request);
+  // 两边都删了：已经一致，再往下也没有要写的
+  const superseded = isSettledDelete(entry, pending, isPartitioned) ? pending : [];
+  return { rewrites: [], superseded, conflict: false, ownWins: false };
+}
+
+/** 一条分支上没推的，与合出来的结果 */
+interface MergedLayer {
+  readonly pending: readonly AiaoRxChange[];
+  readonly merged: MergedRow;
+}
+
+/** 一条分支一条分支地合，祖先在前；没有要写的了，再往下的原样不动 */
+async function mergeLayers(request: FieldMergeRequest, verdicts: Verdicts): Promise<MergedLayer[]> {
+  const layers: MergedLayer[] = [];
+  let entry: ConflictActionEntry | undefined = request.entry;
+  for (const pending of layersOf(request.pending)) {
+    if (!entry) break;
+    const merged = await mergeLayer(layerRequest(request, entry, pending), verdicts.get(pending[0].branchId));
+    layers.push({ pending, merged });
+    entry = merged.entry;
+  }
+  return layers;
+}
+
 /**
  * 逐个字段合一行，见 {@link mergeFields}
  *
  * @param request - 见 {@link FieldMergeRequest}
+ * @param verdicts - 已经退过一步的分支
  */
-export async function mergeRow(request: FieldMergeRequest): Promise<RowMerge> {
+export async function mergeRow(request: FieldMergeRequest, verdicts: Verdicts = new Map()): Promise<RowMerge> {
   const { entry, pending } = request;
-  return { entry, pending, merged: await mergeFields(request), request };
+  const layers = (await mergeLayers(request, verdicts)).map(({ merged }) => merged);
+  const merged: MergedRow = {
+    entry: layers.at(-1)!.entry,
+    rewrites: layers.flatMap(({ rewrites }) => rewrites),
+    superseded: layers.flatMap(({ superseded }) => superseded),
+    conflict: layers.some(({ conflict }) => conflict),
+    ownWins: layers.every(({ ownWins }) => ownWins)
+  };
+  return { entry, pending, merged, request, verdicts };
+}
+
+/**
+ * 合起来的写不下去：整行归一边。几条分支上都有没推的，先退最靠下的那一条，祖先分支上的不受它连累
+ *
+ * @param merge - 合出来的结果
+ * @param verdict - 归谁
+ */
+export async function overrule(merge: RowMerge, verdict: Verdict): Promise<RowMerge> {
+  const { entry, pending, request, verdicts = new Map() } = merge;
+  if (!request)
+    return { ...merge, merged: verdict === 'remote' ? takeRemote(entry, pending) : keepLocal(entry, pending) };
+  const layers = await mergeLayers(request, verdicts);
+  const open = layers.findLast(layer => layer.merged.superseded.length < layer.pending.length);
+  if (!open) return { ...merge, merged: takeRemote(entry, pending) };
+  return mergeRow(request, new Map([...verdicts, [open.pending[0].branchId, verdict]]));
 }
 
 /** 别人删掉的一行，删之前改过的字段里去掉这几个 */

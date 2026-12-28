@@ -45,6 +45,7 @@ import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { takesWrittenAlong } from './pending-children.js';
 import { fitMerges } from './pending-fit.js';
+import { OwnChanges } from './pending-log.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
@@ -52,7 +53,6 @@ import { pullBatch } from './pull-batch.js';
 import {
   countActions,
   markLocalChangesSuperseded,
-  queryPendingLocalChanges,
   resolveConflictsAndBuildActions,
   rewritePendingChanges,
   writesNothing
@@ -780,6 +780,9 @@ async function pullSingleRepository(
 
         // 只对他人的变更执行压缩和应用
         if (otherChanges.length > 0) {
+          const pendingScope = new PendingScope(rx, executor, reach);
+          pendingScope.arrivals.set(EntityType!, remoteChanges);
+          const own = new OwnChanges(pendingScope);
           const actionEntries = await entriesOverOwn({
             changeRepo: txChangeRepo,
             EntityType: EntityType!,
@@ -788,20 +791,14 @@ async function pullSingleRepository(
             foreign: otherChanges,
             own: [...ownAmong(remoteChanges, otherChanges), ...missingOwn],
             reach,
-            lastPushedChangeId: repoSync.lastPushedChangeId ?? null
+            pending: own
           });
           roundCompacted = otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
-          const pendingScope = new PendingScope(rx, executor, branch.id);
-          pendingScope.arrivals.set(EntityType!, remoteChanges);
           await repeatDeletes(pendingScope, EntityType!, otherChanges);
-          const pendingLocalChanges = await queryPendingLocalChanges(
-            txChangeRepo,
-            namespace,
-            entity,
-            branch.id,
-            repoSync.lastPushedChangeId,
-            [...new Set(actionEntries.map(entry => entry.entityId))]
+          const pendingLocalChanges = await own.against(
+            EntityType!,
+            actionEntries.map(entry => entry.entityId)
           );
           const resolved = await resolveConflictsAndBuildActions(actionEntries, pendingLocalChanges, {
             changeRepo: txChangeRepo,
@@ -818,6 +815,7 @@ async function pullSingleRepository(
             localClientId: rx.context.clientId,
             foreignChanges: options.conflictResolver ? undefined : otherChanges,
             clearable: pendingScope.clearableOf(EntityType!),
+            reach,
             fit: (merges, plain) =>
               fitMerges(pendingScope, {
                 EntityClass: EntityType!,
