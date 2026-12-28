@@ -934,29 +934,30 @@ describe('用原来的 id 重建到别处的那一行没写成：旧上级不能
 
 // 都不是先推什么后推什么的事，这一版不改；改好了这里会红，连同 `website/docs/collaboration/sync.md` 的「已知限制」一起改
 describe('已知限制：记下现在的结果', { timeout: 60_000 }, () => {
-  it.each([true, false])(
-    '同一行别人也挪了（本机拉到了没有：%s），再删掉远端所在的那个文件夹：文件一起没了',
-    async isPulled => {
-      const [mine, theirs] = [await open('甲'), await open('乙')];
-      const [h, n, k] = [
-        await mine.create('Folder', 'H'),
-        await mine.create('Folder', 'N'),
-        await mine.create('Folder', 'K')
-      ];
-      const x = await mine.create('File', 'x', h);
-      await mine.push();
-      await theirs.pull();
-      await theirs.move('File', x, k);
-      await theirs.push();
-      await mine.move('File', x, n);
-      if (isPulled) await mine.pull();
-      expect(await mine.rows()).toContain(`File ${x} x < ${n}`);
-      await mine.remove('Folder', k);
-      expect((await mine.push()).rejected).toEqual([`File#${x} gone`]);
-      expect(await serverRows(server)).toEqual([`Folder ${h} H < -`, `Folder ${n} N < -`].sort());
-      await expectAllAgree(server, [mine, theirs]);
-    }
-  );
+  it.each([
+    ['没拉到：文件一起没了', false],
+    ['拉到了：先挪走再删，文件还在', true]
+  ])('同一行别人也挪了，再删掉远端所在的那个文件夹，本机%s', async (_name, isPulled) => {
+    const [mine, theirs] = [await open('甲'), await open('乙')];
+    const [h, n, k] = [
+      await mine.create('Folder', 'H'),
+      await mine.create('Folder', 'N'),
+      await mine.create('Folder', 'K')
+    ];
+    const x = await mine.create('File', 'x', h);
+    await mine.push();
+    await theirs.pull();
+    await theirs.move('File', x, k);
+    await theirs.push();
+    await mine.move('File', x, n);
+    if (isPulled) await mine.pull();
+    expect(await mine.rows()).toContain(`File ${x} x < ${n}`);
+    await mine.remove('Folder', k);
+    expect((await mine.push()).rejected).toEqual(isPulled ? [] : [`File#${x} gone`]);
+    const kept = isPulled ? [`File ${x} x < ${n}`] : [];
+    expect(await serverRows(server)).toEqual([...kept, `Folder ${h} H < -`, `Folder ${n} N < -`].sort());
+    await expectAllAgree(server, [mine, theirs]);
+  });
 
   it('挪动被拒，里层又随外层删掉、用原来的 id 重建，外层的名字给了新书架：外层照样先删，书跟着没了', async () => {
     const mine = await open('甲');

@@ -10,6 +10,7 @@ import {
   type AiaoRxSyncOrderByField,
   type AiaoRxSyncRuleGroup,
   buildPushableRepositoryRules,
+  changePositionOf,
   countAiaoRxChangeRecords,
   type CountOptions,
   declareTrustedWrite,
@@ -305,7 +306,7 @@ const staleReasonOf = async (
   if (undoSession !== undefined && !host.isUndoSessionCurrent(undoSession)) {
     return 'the undo session changed since the histories were selected';
   }
-  if (changes.some(change => change.id <= floor)) {
+  if (changes.some(change => changePositionOf(change) <= floor)) {
     return 'the changes were inherited by a child branch since they were selected';
   }
   if (operation === 'undo' && (await pushedSinceSelected(host, executor, targetBranchId, changes))) {

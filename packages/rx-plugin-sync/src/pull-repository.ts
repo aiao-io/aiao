@@ -44,6 +44,7 @@ import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { takesWrittenAlong } from './pending-children.js';
+import { dropEchoes } from './pending-echoes.js';
 import { fitMerges } from './pending-fit.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
@@ -834,6 +835,7 @@ async function pullSingleRepository(
           const superseded = await settleParents(pendingScope, applyActions);
           if (hasMore && (await takesWrittenAlong(roundOf(pendingScope, applyActions)))) rejoinPage(attempt);
           await markLocalChangesSuperseded(txChangeRepo, superseded, lastRemoteChange!.id);
+          await dropEchoes(pendingScope, applyActions);
           const applyCount = countActions(applyActions);
           if (applyCount > 0) {
             // 先将实体变更应用到本地数据库（在更新 AiaoRxSync 之前）

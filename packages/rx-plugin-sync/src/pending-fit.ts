@@ -269,6 +269,9 @@ export interface FitRequest {
  */
 export async function fitMerges(scope: PendingScope, request: FitRequest): Promise<ReadonlyMap<string, RowMerge>> {
   const { EntityClass, merges, batches } = request;
+  // 整行照了别人的不算：本机没有留下什么
+  for (const [key, { entry, pending, merged }] of merges)
+    if (merged.superseded.length < pending.length) scope.contested.set(key, { EntityClass, id: entry.entityId });
   await rememberLastEdits(scope, request);
   const rowsAfter = (decided: ReadonlyMap<string, RowMerge>): PulledRows => {
     const written = createEmptyActions();
