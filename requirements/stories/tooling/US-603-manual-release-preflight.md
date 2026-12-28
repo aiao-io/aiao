@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-007-public-api-gates
 created: 2026-10-28
-updated: 2026-12-19
+updated: 2026-12-28
 tags: [tooling, release, preflight]
 ---
 
@@ -51,17 +51,20 @@ tags: [tooling, release, preflight]
 
 ## 实现文件
 
-- `package.json` — 两条手工发布入口
-- `scripts/publish-sequential.mjs` — 顺序发布路径
+- `package.json` — `publish` 与 `publish:sequential`，指向同一个脚本
+- `scripts/publish-sequential.mjs` — 发布流程；`scripts/publish-diagnosis.mjs` — 失败原因判断
 - `scripts/` — 前置校验与回归用例，具体落点由计划确定
 
 ## 当前实现
 
 - `scripts/release-preflight.mjs` 要求工作区干净，依次跑迁移发布清单门禁、包组合门禁、跳过 Nx 缓存的全量包构建与 `pnpm test-packages`，任一步失败即停；
   两道清单门禁不读构建产物，排在最前，Nx 命令一律内联失败输出。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；发布命令不带，网页 2FA 照常交互。门禁跑完后复核提交、工作区、版本、发布项目配置与产物摘要都没有变化。
-- 根 `publish` 与 `publish:sequential` 接入同一前置；顺序发布在每个包发布前再比对一次。dry-run 只模拟发布命令、不写 registry，可跳过耗时门禁；真实发布入口没有绕过开关。
+- 根 `publish` 与 `publish:sequential` 是同一个脚本，发布前先过前置，每个包发布前再比对一次。dry-run 只列出要发与已发的包、不写 registry，跳过耗时门禁；真实发布入口没有绕过开关。
+  2026-12-28 起 `publish` 不再走 `nx release publish`：它非交互地发包，账号开了 2FA 就一定失败（0.0.32 发布时实际遇到）。
+- 失败时说明原因、下一步与没发的包，并记在 `tmp/publish/`；发完等 registry 能查到每个包才报完成。查 registry 出错会停下，不当成没发布过。
+- `publish:sequential` 发到 npm 官方 registry 时，在前置之前先用 `pnpm whoami` 确认登录，再确认是交互终端（2FA 要用），不满足即停；别的 registry 不查，本地 Verdaccio 允许匿名发布但 `whoami` 回 401。回归见 `scripts/publish-sequential.spec.mjs`。
 - 本地 registry（`.verdaccio/config.yml`）的 `@aiao/*` 只从本地存储提供、不代理到 npm：代理时 npm 上已有的版本会被两条入口判为已发布而跳过，退出码为 0 却一个包没发。
-- `scripts/release-preflight.spec.mjs` 覆盖门禁顺序、门禁带 `CI=true`、失败短路、脏工作区、输入漂移、入口接线与本地 registry 的作用域配置。
+- `scripts/release-preflight.spec.mjs` 覆盖门禁顺序、门禁带 `CI=true`、失败短路、脏工作区、输入漂移、入口接线与本地 registry 的作用域配置；`scripts/publish-sequential.spec.mjs` 用替身 pnpm 与模拟 registry 跑完整发布流程，`scripts/publish-diagnosis.spec.mjs` 覆盖原因判断。
 
 ## 验收证据
 
@@ -91,7 +94,7 @@ tags: [tooling, release, preflight]
   替身发包时查到并修正的两处：Verdaccio 默认 10mb 的请求体上限挡住约 50mb 的 `@aiao/rx-adapter-pglite`（`.verdaccio/config.yml` 的 `max_body_size` 放到 100mb）；
   `rx-client-generator` 与 `rx-plugin-working-tree` 的发布包带着没有任何声明引用的测试夹具 `.d.ts`（库构建与其余包一样排除 `__tests__`）。
 - **AC#6**：[CONTRIBUTING.zh-CN.md「正式发布入口」](../../../CONTRIBUTING.zh-CN.md#正式发布入口)与 [CONTRIBUTING.md「Releasing」](../../../CONTRIBUTING.md#releasing)：
-  两个入口与前置步骤、`--dry-run` 与 `--registry` 的作用、`pnpm publish-local` 不走前置，以及直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 会绕过前置、仓库拦不住。
+  发布入口与前置步骤、`--dry-run` 与 `--registry` 的作用、`pnpm publish-local` 不走前置，以及直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 会绕过前置、仓库拦不住。
 
 运行记录见 [US-603-evidence.md](US-603-evidence.md)。
 

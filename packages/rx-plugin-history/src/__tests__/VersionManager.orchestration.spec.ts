@@ -87,6 +87,10 @@ vi.mock('../HistoryManager.js', () => ({
       return doubles.history.isExecutingUndoRedo();
     }
 
+    canRestoreUndoDuringSync(): boolean {
+      return false;
+    }
+
     resetSyncCleared(changeIds: number[]): void {
       doubles.history.resetSyncCleared(changeIds);
     }
