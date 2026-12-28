@@ -81,6 +81,8 @@ export const conflictText = (conflict: MergePreviewConflict, target: string): st
       return `${target} doesn't have it, so these changes are dropped`;
     case 'revive_deleted':
       return `${target} deleted it; merging brings it back`;
+    case 'missing_parent':
+      return `Not merged: ${target} doesn't have the record that ${conflict.fields.join(', ')} points to`;
   }
 };
 
@@ -90,14 +92,24 @@ const counted = (count: number, one: string, many: string): string => `${count} 
  * 合并预览的一句话摘要。
  *
  * @remarks
- * 计数用 `merged`（与随后 `mergeBranch()` 返回的一致，跟着策略变）；撞上目标分支改动的按实体数另起一句。
+ * 计数用 `merged`（与随后 `mergeBranch()` 返回的一致，跟着策略变）；撞上目标分支改动的、缺上级不合的按实体数各另起一句。
  */
 export const mergePreviewSummary = (preview: MergePreview): string => {
-  if (preview.merged === 0) return `Nothing to merge from ${preview.sourceBranchId}.`;
-  const merging = `Merges ${counted(preview.merged, 'change', 'changes')} from ${preview.sourceBranchId} into ${preview.targetBranchId}.`;
-  const overlapping = preview.entries.filter(entry => entry.conflict !== null).length;
-  if (overlapping === 0) return merging;
-  return `${merging} ${counted(overlapping, 'entity overlaps', 'entities overlap')} with changes made on ${preview.targetBranchId}.`;
+  const { sourceBranchId, targetBranchId, merged, entries } = preview;
+  const left = entries.filter(({ conflict }) => conflict?.kind === 'missing_parent').length;
+  const overlapping = entries.filter(({ conflict }) => conflict !== null).length - left;
+  const sentences = [
+    merged === 0 ?
+      `Nothing to merge from ${sourceBranchId}.`
+    : `Merges ${counted(merged, 'change', 'changes')} from ${sourceBranchId} into ${targetBranchId}.`
+  ];
+  if (overlapping > 0) {
+    sentences.push(
+      `${counted(overlapping, 'entity overlaps', 'entities overlap')} with changes made on ${targetBranchId}.`
+    );
+  }
+  if (left > 0) sentences.push(`${counted(left, 'entity is', 'entities are')} not merged: a parent record is missing.`);
+  return sentences.join(' ');
 };
 
 /** 分支对比的一句话摘要。 */

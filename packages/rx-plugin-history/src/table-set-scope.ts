@@ -63,5 +63,10 @@ export const keep_table_set_actions = (
         return inScope(namespace, entity);
       })
     );
-  return { inserts: keep(actions.inserts), updates: keep(actions.updates), deletes: keep(actions.deletes) };
+  return {
+    inserts: keep(actions.inserts),
+    updates: keep(actions.updates),
+    deletes: keep(actions.deletes),
+    includesCascades: actions.includesCascades
+  };
 };

@@ -1,4 +1,4 @@
-import { Observable } from 'rxjs';
+import type { Observable, ObservedValueOf } from 'rxjs';
 import { AiaoRxEntityId, EntityType, UUID } from '../entity/entity.interface.js';
 import type { RuleGroup } from '../repository/query.interface.js';
 import { AiaoRxChange } from '../system/change.js';
@@ -274,8 +274,22 @@ export interface HistoryScopeAPI {
     /** 继承了下一步的子分支 id，按 id 升序 */
     readonly branchIds: readonly string[];
   } | null>;
-  /** 重做栈停在哪儿的原因，口径同 {@link HistoryScopeAPI.undoBarrier$} */
-  redoBarrier$: HistoryScopeAPI['undoBarrier$'];
+  /**
+   * 重做栈停在哪儿的原因：再重做一步就碰到下面两种变更之一时给出，否则 `null`。
+   *
+   * @remarks
+   * - `inherited_by_branch`：已被子分支继承，口径同 {@link HistoryScopeAPI.undoBarrier$}。
+   * - `passed_by_push`：撤销之后推送过。要么推送已经越过了它：重做沿用变更原来的编号，推送不会再回头看，重做回来的改动只会留在本机；
+   *   要么有改动被拒、退回了远端的内容，这之前撤销的都不能再重做。要把它改回来，重新改一次。
+   *   推送还在途中时，调用过一次 `redo()` 才给出这个原因；推送没成功就随之解除。
+   */
+  redoBarrier$: Observable<
+    | ObservedValueOf<HistoryScopeAPI['undoBarrier$']>
+    | {
+        /** 撤销之后推送过，下一步不能再重做 */
+        readonly reason: 'passed_by_push';
+      }
+  >;
 
   /** 撤销操作；撤到 {@link HistoryScopeAPI.undoBarrier$} 拦住的那一步时什么也不做 */
   undo(step?: number): Promise<void>;
@@ -384,6 +398,15 @@ export interface SwitchVersionActions<T extends EntityType = EntityType> {
    * local only, 不会同步到远程
    */
   updateAiaoRxChangeSequence?: number;
+
+  /**
+   * 数据库的级联改动是不是也都记在这一批里；不给等于没有记齐
+   *
+   * @remarks
+   * 本机的触发器连级联改动一起记，从本机变更日志折出来的外键就是最后的值，推送过的也一样。服务端的级联不进日志：
+   * 拉来的一批里，下级写着的可能是上级改号之前的旧号。几条记录互换被引用的唯一值时，要靠它判断下级写的是哪一个；说不准就拒绝整批。
+   */
+  includesCascades?: boolean;
 }
 
 /**
@@ -718,13 +741,14 @@ export interface MergeBranchResult {
   sourceDeleted: boolean;
 
   /**
-   * 删除源分支时的错误（仅当 `deleteSource: true` 且删除报错时存在）
+   * 没有删掉源分支的原因，或删除时的错误（仅当 `deleteSource: true` 时存在）
    *
    * @remarks
    * 删源分支是合并落库之后的收尾动作，失败不会让合并回滚，也不会让 `mergeBranch()` 抛错 ——
    * 否则调用方会以为没合并而重试，normal 策略下就是二次合并。
    * 合并成果照常由 `merged` 反映，这里只如实报告收尾没做成及其原因。
    * 删没删成看 `sourceDeleted`：已经删掉、只是没写进持久存储时它是 `true`，这里同时带着那个错误。
+   * 有行因为缺上级没有合进来时不删源分支：那几行只剩源分支上有，见 `previewMerge()` 的 `missing_parent`。
    */
   sourceDeleteError?: Error;
 }

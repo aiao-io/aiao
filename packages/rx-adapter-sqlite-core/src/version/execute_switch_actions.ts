@@ -4,6 +4,8 @@ import {
   AiaoRxEntityLocalCreatedEventData,
   AiaoRxEntityLocalRemovedEventData,
   AiaoRxEntityLocalUpdatedEventData,
+  encodeAiaoRxChangeEntityId,
+  encodeAiaoRxChangePatch,
   EntityData,
   EntityLocalCreatedEvent,
   EntityLocalRemovedEvent,
@@ -12,9 +14,10 @@ import {
   getEntityType,
   WorktreeTableSet
 } from '@aiao/rx';
+import { isEnvelope } from '@aiao/rx-adapter-encrypted';
+import { chunk } from '@aiao/utils';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
 import { get_sql_value, getEntityObjectFromResult, quote_sql_identifier } from '../sqlite-core.utils.js';
-import { envelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from '../transaction_sqlite_result.js';
 import type { SqlStatementSink } from './execute-sql-statements.js';
@@ -76,7 +79,7 @@ export async function applySwitchActions(tx: SqlStatementSink, switchAction: Swi
  * @param adapter - SQLite adapter 实例
  * @param switchAction - 已转换的 SQL 操作集合
  * @param disableTriggers - 是否禁用触发器（用于 pull 等操作，避免创建 AiaoRxChange）
- * @param localChanges - pull 场景下需要记录到 AiaoRxChange 表的变更
+ * @param localChanges - 禁用触发器时，同一笔事务里写进变更日志的记录，见 {@link buildLocalChangesSql}
  */
 export async function execute_switch_actions(
   adapter: AiaoRxAdapterSqliteBase,
@@ -93,17 +96,12 @@ export async function execute_switch_actions(
   //    （见 readCurrentBranchId 注释）。
   await adapter.runInTransaction(async tx => {
     const applyActions = () => applySwitchActions(tx, switchAction);
-    if (!disableTriggers) {
-      await applyActions();
-      return;
+    // 触发器开着时它自己会记，再写一份就重了
+    if (!disableTriggers) return applyActions();
+    await withTriggersDisabled(adapter, tx, applyActions);
+    for (const changes of chunk(localChanges ?? [], LOCAL_CHANGES_PER_STATEMENT)) {
+      await tx.execute(buildLocalChangesSql(adapter, changes));
     }
-    await withTriggersDisabled(adapter, tx, async () => {
-      await applyActions();
-      // 触发器被禁用时，pull 带进来的变更由调用方显式给出，手动补写 AiaoRxChange 记录
-      if (localChanges?.length) {
-        await tx.execute(await buildLocalChangesSql(adapter, localChanges));
-      }
-    });
   }, false);
 
   // 2. 发事件通知 UI 更新。
@@ -218,23 +216,50 @@ export async function dispatch_switch_events(
   }
 }
 
+/** 一条语句写几条变更：每条都内联进 SQL，不分批的话一次几千条会顶到语句长度上限 */
+const LOCAL_CHANGES_PER_STATEMENT = 200;
+
 /**
- * 构建插入 AiaoRxChange 记录的 SQL
+ * 一个补丁在变更日志里的样子，与触发器记下的能一样读回来。
  *
- * FR-006: sync-pull 带进来的 patch 是明文，写入 rx_change 之前必须封装加密
- * 后才能落盘，避免在历史表中泄露明文。
+ * @remarks
+ * 加密列收的是信封，原样写下，与 `mergeChanges` 的动作同一种形式：再封一层的话，读回来解出的是信封串而不是原值。
+ *
+ * @throws TypeError 加密列给的不是信封：写下去明文就进了历史表（FR-006）
  */
-async function buildLocalChangesSql(
+const loggedPatchOf = (
   adapter: AiaoRxAdapterSqliteBase,
-  localChanges: Omit<AiaoRxChange, 'id'>[]
-): Promise<string> {
-  const aiaoRxChangeMetadata = getEntityMetadata(AiaoRxChange);
-  const tableName = get_table_name_by_metadata(aiaoRxChangeMetadata, WorktreeTableSet.MAIN);
+  { namespace, entity }: Omit<AiaoRxChange, 'id'>,
+  patch: object | null | undefined
+): string | null => {
+  if (patch == null) return null;
+  const metadata = adapter.rx.schemaManager.getEntityMetadata(entity, namespace);
+  if (!metadata) return JSON.stringify(patch);
+  for (const [field, { columnName }] of metadata.encryptedPropertyMap) {
+    const value: unknown = Reflect.get(patch, field);
+    if (value == null || isEnvelope(value)) continue;
+    throw new TypeError(`${metadata.tableName}.${columnName} 要原样写下信封，拿到的却是明文`);
+  }
+  return JSON.stringify(
+    encodeAiaoRxChangePatch(metadata, { ...patch }, adapter.encryptionContext.resolveEntityMetadata)
+  );
+};
+
+/**
+ * 把几条变更写进变更日志的语句。
+ *
+ * @param adapter - 适配器：取实体元数据
+ * @param localChanges - 要写的变更，值与从仓库读出来的变更一样：主键、bigint、二进制是解码后的，加密列是信封
+ * @returns 一条 INSERT，次序与入参一致
+ */
+function buildLocalChangesSql(adapter: AiaoRxAdapterSqliteBase, localChanges: Omit<AiaoRxChange, 'id'>[]): string {
+  const tableName = get_table_name_by_metadata(getEntityMetadata(AiaoRxChange), WorktreeTableSet.MAIN);
   const columns = [
     'type',
     'namespace',
     'entity',
     'branchId',
+    'tableSetSuffix',
     'transactionId',
     'entityId',
     'remoteId',
@@ -243,47 +268,22 @@ async function buildLocalChangesSql(
   ]
     .map(quote_sql_identifier)
     .join(', ');
-  const { keyring } = adapter.encryptionContext;
 
   const values: string[] = [];
   for (const change of localChanges) {
-    let patchPayload = change.patch as Record<string, unknown> | null | undefined;
-    let inversePayload = change.inversePatch as Record<string, unknown> | null | undefined;
-    if (keyring) {
-      const meta = adapter.rx.schemaManager.getEntityMetadata(change.entity, change.namespace);
-      if (meta?.encryptedPropertyMap?.size) {
-        const primaryKey = change.entityId;
-        if (patchPayload != null) {
-          patchPayload = await envelopePlaintextPatches({
-            entity: meta,
-            primaryKeyString: primaryKey,
-            patch: patchPayload,
-            keyring
-          });
-        }
-        if (inversePayload != null) {
-          inversePayload = await envelopePlaintextPatches({
-            entity: meta,
-            primaryKeyString: primaryKey,
-            patch: inversePayload,
-            keyring
-          });
-        }
-      }
-    }
-
-    const type = get_sql_value(change.type);
-    const namespace = get_sql_value(change.namespace);
-    const entity = get_sql_value(change.entity);
-    const branchId = get_sql_value(change.branchId);
-    const transactionId = get_sql_value(change.transactionId ?? null);
-    const entityId = get_sql_value(change.entityId);
-    const remoteId = get_sql_value(change.remoteId ?? null);
-    const inversePatch = inversePayload != null ? get_sql_value(JSON.stringify(inversePayload)) : 'NULL';
-    const patch = patchPayload != null ? get_sql_value(JSON.stringify(patchPayload)) : 'NULL';
-    values.push(
-      `(${type},${namespace},${entity},${branchId},${transactionId},${entityId},${remoteId},${inversePatch},${patch})`
-    );
+    const row = [
+      get_sql_value(change.type),
+      get_sql_value(change.namespace),
+      get_sql_value(change.entity),
+      get_sql_value(change.branchId),
+      get_sql_value(change.tableSetSuffix ?? null),
+      get_sql_value(change.transactionId ?? null),
+      get_sql_value(encodeAiaoRxChangeEntityId(change.entityId)),
+      get_sql_value(change.remoteId ?? null),
+      get_sql_value(loggedPatchOf(adapter, change, change.inversePatch)),
+      get_sql_value(loggedPatchOf(adapter, change, change.patch))
+    ];
+    values.push(`(${row.join(',')})`);
   }
 
   return `INSERT INTO ${quote_sql_identifier(tableName)} (${columns}) VALUES ${values.join(',\n')};`;

@@ -1,6 +1,7 @@
 import {
   AiaoRx,
   AiaoRxChange,
+  cloneEntityClasses,
   Entity,
   EntityBase,
   getAiaoRxChangeEntityIdQueryValues,
@@ -64,6 +65,8 @@ interface Exchange {
   body: string;
 }
 
+type RequestMatcher = (request: Pick<Exchange, 'path' | 'method'>) => boolean;
+
 const listen = async (server: Server): Promise<string> => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -79,7 +82,7 @@ const closeServer = (server: Server): Promise<void> =>
 const createDelayProxy = (origin: string) => {
   const exchanges: Exchange[] = [];
   const errors: unknown[] = [];
-  let nextGate: ReturnType<typeof makeGate> | undefined;
+  let nextGate: { readonly matches: RequestMatcher; readonly gate: ReturnType<typeof makeGate> } | undefined;
   const held = new Set<ReturnType<typeof makeGate>>();
   function makeGate() {
     const started = deferred<Exchange>();
@@ -108,7 +111,7 @@ const createDelayProxy = (origin: string) => {
     });
     const exchange = { path, method, status: upstream.status, body: await upstream.text() };
     exchanges.push(exchange);
-    const gate = path.endsWith('/recipes/by-ids') ? nextGate : undefined;
+    const gate = nextGate?.matches(exchange) ? nextGate.gate : undefined;
     if (gate) {
       nextGate = undefined;
       held.add(gate);
@@ -125,16 +128,19 @@ const createDelayProxy = (origin: string) => {
       response.destroy(error instanceof Error ? error : new Error(String(error)));
     });
   });
-  const holdNextByIds = () => {
+  /** 扣住下一个对得上的请求：服务端已经处理完，响应等放行才交回 */
+  const holdNext = (matches: RequestMatcher) => {
     if (nextGate) throw new Error('上一份响应尚未开始');
-    nextGate = makeGate();
-    return { started: nextGate.started, release: nextGate.release };
+    const gate = makeGate();
+    nextGate = { matches, gate };
+    return { started: gate.started, release: gate.release };
   };
+  const holdNextByIds = () => holdNext(({ path }) => path.endsWith('/recipes/by-ids'));
   const releaseAll = () => {
-    nextGate?.release();
+    nextGate?.gate.release();
     held.forEach(gate => gate.release());
   };
-  return { server, exchanges, errors, holdNextByIds, releaseAll };
+  return { server, exchanges, errors, holdNext, holdNextByIds, releaseAll };
 };
 
 let sequence = 0;
@@ -213,10 +219,10 @@ export const createReviewHttpSqlite = async () => {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     await vi.waitFor(() => expect(rx.syncState.snapshot.syncing).toBe(false));
     const repository = rx.entityManager.getRepository(ReviewHttpCacheRecipe);
-    const readSqliteTitle = () => {
+    const readSqliteTitle = (id: string = TARGET_ID) => {
       const database = new DatabaseSync(sqlitePath, { readOnly: true });
       try {
-        return database.prepare('SELECT title FROM "public$review_http_cache" WHERE id = ?').get(TARGET_ID)?.['title'];
+        return database.prepare('SELECT title FROM "public$review_http_cache" WHERE id = ?').get(id)?.['title'];
       } finally {
         database.close();
       }
@@ -233,23 +239,33 @@ export const createReviewHttpSqlite = async () => {
       rx.entityManager.createEntityRef(ReviewHttpCacheRecipe, data as EntityUpdateData<typeof ReviewHttpCacheRecipe>, {
         local: true
       });
-    const remoteRows = async (): Promise<RecipeRow[]> => {
+    const remoteRows = async (ids: readonly string[] = [TARGET_ID]): Promise<RecipeRow[]> => {
       const response = await fetch(`${origin}/v1/recipes/by-ids`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ids: [TARGET_ID] })
+        body: JSON.stringify({ ids })
       });
       expect(response.status).toBe(200);
       return (await response.json()) as RecipeRow[];
     };
-    const patchRemote = async (title: string) => {
+    /** 别的客户端在远端改目标行 */
+    const patchRemote = async (patch: Partial<RecipeRow>) => {
       const response = await fetch(`${origin}/v1/recipes/${TARGET_ID}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title })
+        body: JSON.stringify(patch)
       });
       expect(response.status).toBe(200);
       return (await response.json()) as RecipeRow;
+    };
+    /** 别的客户端在远端删掉几行 */
+    const deleteRemote = async (ids: readonly string[]) => {
+      const response = await fetch(`${origin}/v1/recipes/delete`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      expect(response.status).toBe(200);
     };
     const pendingChanges = () =>
       local.getRepository(AiaoRxChange).find({
@@ -269,7 +285,46 @@ export const createReviewHttpSqlite = async () => {
       rx.reachability.report(new NetworkOfflineError(new Error('受控离线状态')));
       expect(rx.reachability.online).toBe(false);
     };
+    /** 同一个库的又一个标签页：自己的实例与实体类，共用宿主里的那一份 SQLite */
+    const openTab = async () => {
+      const [TabRecipe] = cloneEntityClasses([ReviewHttpCacheRecipe]);
+      const tab = new AiaoRx({
+        dbName: rx.config.dbName,
+        entities: [TabRecipe],
+        sync: { type: SyncType.Full, local: { adapter: 'sqlite-electron' }, remote: { adapter: 'http' } }
+      });
+      releases.push(() => tab.destroy());
+      tab.adapter(
+        'sqlite-electron',
+        () => new AiaoRxAdapterElectron(tab, { transport, databaseName: 'client.sqlite3', batchTimeout: 0 })
+      );
+      tab.adapter(
+        'http',
+        () =>
+          new AiaoRxAdapterHttp(tab, {
+            baseUrl: `${proxyUrl}/v1`,
+            handlers: createRestHandlers({ resources: { [META.name]: 'recipes' } })
+          })
+      );
+      tab.use(aiaoRxPluginHistory);
+      tab.use(aiaoRxPluginQueryCache);
+      tab.use(aiaoRxPluginSync);
+      // 不连远端：连上的标签页自己也会补发，这里要的是只改本地、补发由第一个实例来
+      await tab.connect('sqlite-electron');
+      return {
+        rx: tab,
+        /** 离线改一行 */
+        updateOffline: async (row: RecipeRow, data: Partial<RecipeRow>) => {
+          tab.reachability.report(new NetworkOfflineError(new Error('受控离线状态')));
+          const entity = tab.entityManager.createEntityRef(TabRecipe, row as EntityUpdateData<typeof TabRecipe>, {
+            local: true
+          });
+          await tab.entityManager.getRepository(TabRecipe).update(entity, data);
+        }
+      };
+    };
     return {
+      openTab,
       stopOrigin,
       rx,
       local,
@@ -279,6 +334,7 @@ export const createReviewHttpSqlite = async () => {
       readSqliteTitle,
       remoteRows,
       patchRemote,
+      deleteRemote,
       pendingChanges,
       cacheCommits,
       proxy,

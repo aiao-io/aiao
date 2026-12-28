@@ -11,11 +11,13 @@ export {
   WORKING_TREE_CONFORMANCE_REMOTE_ADAPTER,
   WORKING_TREE_CONFORMANCE_USER_ID
 } from './conformance-entities.js';
+export { WORKING_TREE_HANDOVER_ENTITIES } from './handover-entities.js';
 export { workingTreeImportToBranchConformanceSuite } from './import-to-branch.suite.js';
 export { workingTreeShallowImportConformanceSuite } from './shallow-import.suite.js';
 export { workingTreeSpecialValuesConformanceSuite } from './special-values.suite.js';
 export type { WorkingTreeConformanceSuiteContext, WorktreeConformanceSuiteContext } from './suite-context.js';
 export { workingTreeSwitchWindowConformanceSuite } from './switch-window.suite.js';
+export { workingTreeUniqueHandoverConformanceSuite } from './unique-handover.suite.js';
 export {
   BRANCH_COMPARISON,
   BRANCH_SUMMARY,

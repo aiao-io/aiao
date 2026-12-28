@@ -42,6 +42,7 @@ import { create_branch } from './create-branch.js';
 import { isIgnorableDetachedVersionEventError } from './detached-event-error.js';
 import { HistoryManager } from './HistoryManager.js';
 import { merge_branch } from './merge-branch.js';
+import { merge_readers } from './merge-placement.js';
 import { PushInFlightRegistry } from './push-inflight.js';
 import { remove_branch } from './remove-branch.js';
 import { restore_entity } from './restore-entity.js';
@@ -274,11 +275,11 @@ export class VersionManager {
       const generation = this.#transactionGeneration;
       const localChanges = rxChanges.filter(change => !hasRemoteId(change.patch));
       const firstRecordAt = getEarliestRecordAt(localChanges);
-      // 同一批通知可能跨过清空边界。没有事务代次时逐行判定，撤销边界取本批合格写入中最小的变更号。
+      // 同一批通知可能跨过清空边界，另一个事务开着时才到的也一样。逐行判定，撤销边界取本批合格写入中最小的变更号。
       const undoChanges =
-        generation === null && firstRecordAt !== null ?
-          localChanges.filter(change => this.historyManager.isUndoWriteAfterClear(change.recordAt))
-        : localChanges;
+        firstRecordAt === null ? localChanges : (
+          localChanges.filter(change => this.historyManager.isUndoWriteAfterClear(change.recordAt, generation))
+        );
       if (undoChanges.length === 0) return;
 
       const changeIds = undoChanges.flatMap(toChangeId);
@@ -595,7 +596,7 @@ export class VersionManager {
       throw new AiaoRxError('No active branch found');
     }
     return preview_merge(
-      await this.getLocalRepositories(),
+      merge_readers(this.rx, await this.getLocalRepositories()),
       sourceBranchId,
       currentBranch.id,
       options,

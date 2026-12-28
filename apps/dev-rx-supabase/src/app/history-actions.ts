@@ -4,8 +4,14 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import type { ObservedValueOf } from 'rxjs';
 import type { WorkbenchAction } from './page-workbench';
 
-/** 撤销栈或重做栈停在分叉点的原因，与 `HistoryScopeAPI.undoBarrier$` / `redoBarrier$` 同形 */
+/** 撤销栈停在分叉点的原因，与 `HistoryScopeAPI.undoBarrier$` 同形 */
 type HistoryBarrier = ObservedValueOf<HistoryScopeAPI['undoBarrier$']>;
+
+/** 判断能不能重做要用到的状态 */
+export interface RedoState extends Pick<UndoState, 'blocked' | 'count'> {
+  /** 下一步被子分支继承、或推送已经越过它时给出 */
+  readonly barrier: ObservedValueOf<HistoryScopeAPI['redoBarrier$']>;
+}
 
 /** 判断能不能撤销要用到的状态 */
 export interface UndoState {
@@ -36,12 +42,13 @@ export function undoBlockedReason(state: UndoState): string | null {
 /**
  * 重做不了的原因
  *
- * @param state - 页面的写入口、可重做条数与重做栈的分叉点
- * @returns 能重做为 `null`；否则依次是页面的原因、子分支继承、「没有可重做的修改」
+ * @param state - 页面的写入口、可重做条数与重做栈停下的原因
+ * @returns 能重做为 `null`；否则依次是页面的原因、推送已经越过、子分支继承、「没有可重做的修改」
  */
-export function redoBlockedReason(state: Pick<UndoState, 'blocked' | 'count' | 'barrier'>): string | null {
+export function redoBlockedReason(state: RedoState): string | null {
   if (state.blocked) return state.blocked;
   if (state.count > 0) return null;
+  if (state.barrier?.reason === 'passed_by_push') return '撤销之后推送过，这一步不能再重做；要改回来，请重新改一次';
   if (state.barrier) return `下一步已被分支 ${state.barrier.branchIds.join('、')} 继承，重做到这里为止`;
   return '没有可重做的修改';
 }

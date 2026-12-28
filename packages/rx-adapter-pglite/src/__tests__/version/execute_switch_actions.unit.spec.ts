@@ -51,7 +51,11 @@ import { dispatch_switch_events, execute_switch_actions } from '../../version/ex
 import type { SwitchVersionSqlResult } from '../../version/switch-result.interface.js';
 
 const metadata = getEntityMetadata(Todo);
-const target: SwitchVersionSqlResult['target'] = { tableSet: WorktreeTableSet.MAIN, schema: () => [metadata] };
+const target: SwitchVersionSqlResult['target'] = {
+  tableSet: WorktreeTableSet.MAIN,
+  includesCascades: false,
+  schema: () => [metadata]
+};
 
 /**
  * 分支表的物理名，向生产元数据现问。

@@ -119,7 +119,21 @@ export class UniqueOrderBadge extends EntityBase {
   ext!: { code: string };
 }
 
-/** 列都是普通列，只是索引写明了 `method` 或 `dialects`：平台同样不按它排次序。 */
+/** 唯一性落在生成列上：平台同样算不出一行占着什么值。 */
+@Entity({
+  name: 'UniqueOrderTicket',
+  namespace: 'check-constraint-fixtures',
+  properties: [{ name: 'ext', type: PropertyType.json }],
+  generatedColumns: [
+    { name: 'code_text', expression: { kind: 'jsonScalar', property: 'ext', key: 'code', dataType: 'string' } }
+  ],
+  indexes: [{ name: 'ticket_code', properties: ['code_text'], unique: true }]
+})
+export class UniqueOrderTicket extends EntityBase {
+  ext!: { code: string };
+}
+
+/** 列都是普通列，只是索引写明了 `method` 或 `dialects`。 */
 @Entity({
   name: 'UniqueOrderSerial',
   namespace: 'check-constraint-fixtures',
@@ -137,15 +151,50 @@ export class UniqueOrderSerial extends EntityBase {
   seal!: string;
 }
 
+/** 班次：唯一索引被外键引用着拆不得，枚举列又给不出临时值，换手排不开。 */
+@Entity({
+  name: 'UniqueOrderShift',
+  namespace: 'check-constraint-fixtures',
+  properties: [
+    { name: 'shift', type: PropertyType.enum, enum: ['早', '中', '晚', '备一', '备二', '备三'], unique: true }
+  ]
+})
+export class UniqueOrderShift extends EntityBase {
+  shift!: string;
+}
+
+/** 按班次引用 {@link UniqueOrderShift}。 */
+@Entity({
+  name: 'UniqueOrderDuty',
+  namespace: 'check-constraint-fixtures',
+  properties: [
+    {
+      name: 'shift',
+      type: PropertyType.enum,
+      enum: ['早', '中', '晚', '备一', '备二', '备三'],
+      nullable: true
+    }
+  ],
+  foreignKeys: [
+    { name: 'duty_shift', properties: ['shift'], mappedEntity: 'UniqueOrderShift', mappedProperties: ['shift'] }
+  ]
+})
+export class UniqueOrderDuty extends EntityBase {
+  shift!: string | null;
+}
+
 /** 建库清单。 */
-export const uniqueOrderFixtures = [
-  UniqueOrderTag,
-  UniqueOrderNode,
-  UniqueOrderDevice,
+export const uniqueOrderFixtures = [UniqueOrderTag, UniqueOrderNode, UniqueOrderDevice] as const;
+
+/** 换手用例的建库清单：平台要另想办法的几种唯一索引。 */
+export const uniqueRotationFixtures = [
   UniqueOrderPlace,
   UniqueOrderBooking,
   UniqueOrderBadge,
-  UniqueOrderSerial
+  UniqueOrderTicket,
+  UniqueOrderSerial,
+  UniqueOrderShift,
+  UniqueOrderDuty
 ] as const;
 
 /** 名称唯一的文件夹，挂在上级文件夹下面；删掉上级时跟着删。 */

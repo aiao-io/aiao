@@ -85,6 +85,8 @@ export interface SwitchWriteRow {
   readonly id: AiaoRxEntityId;
   /** 字段名 → 值，见核心 `uniqueWriteFieldsOf` */
   readonly values: Readonly<Record<string, unknown>>;
+  /** 是不是插入 */
+  readonly inserted?: boolean;
 }
 
 /** 一批切换 SQL 写到哪里。 */
@@ -93,6 +95,8 @@ export interface SwitchWriteTarget {
   readonly tableSet: WorktreeTableSet;
   /** 库里全部实体的元数据：要拆唯一索引时，据此避开被外键引用着的 */
   readonly schema: () => readonly EntityMetadata[];
+  /** 级联改动是不是都记在这一批里，见 `SwitchVersionActions.includesCascades` */
+  readonly includesCascades: boolean;
 }
 
 /**
@@ -225,7 +229,13 @@ export const convertSwitchResultToSql = async (
   const prepareEntityData = async (metadata: EntityMetadata, entityData: EntityData): Promise<EntityData> =>
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
   const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
-  const result: SwitchVersionSqlResult = { target: { tableSet, schema }, deletes: [], inserts: [], updates: [] };
+  const includesCascades = actions.includesCascades === true;
+  const result: SwitchVersionSqlResult = {
+    target: { tableSet, schema, includesCascades },
+    deletes: [],
+    inserts: [],
+    updates: []
+  };
 
   const deleteIdsByEntity = new Map<string, Set<AiaoRxEntityId>>();
   const deleteChangesByEntity = new Map<string, ChangesMap>();
@@ -284,7 +294,11 @@ export const convertSwitchResultToSql = async (
         encryption
       });
       statements.push(toSqliteStatement(statement));
-      rows.push({ id: rawEntity['id'] as AiaoRxEntityId, values: uniqueWriteValuesOf(metadata, entityData) });
+      rows.push({
+        id: rawEntity['id'] as AiaoRxEntityId,
+        values: uniqueWriteValuesOf(metadata, entityData),
+        inserted: true
+      });
     }
     const ids = new Set(rawEntities.map(entity => entity['id'] as AiaoRxEntityId));
     const selectStatements = buildSelectStatements(metadata, tableSet, ids);

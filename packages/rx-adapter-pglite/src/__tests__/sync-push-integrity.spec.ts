@@ -20,7 +20,9 @@ import {
   AiaoRxChange,
   Entity,
   EntityBase,
+  LOCAL_ONLY_REMOTE_ID,
   OnDeleteAction,
+  OnUpdateAction,
   PropertyType,
   RelationKind,
   REPOSITORY_SYNC_BEGIN_EVENT,
@@ -103,6 +105,38 @@ class CascadeParent extends EntityBase {
 class CascadeChild extends EntityBase {
   title!: string;
   parentId!: string;
+}
+
+/** 编号唯一、被物品按编号引用的房间 */
+@Entity({
+  name: 'RelayRoom',
+  properties: [{ name: 'slot', type: PropertyType.string }],
+  indexes: [{ name: 'slot', properties: ['slot'], unique: true }]
+})
+class RelayRoom extends EntityBase {
+  slot!: string;
+}
+
+/** 跟着房间改号的物品；`note` 与外键无关 */
+@Entity({
+  name: 'RelayGoods',
+  properties: [
+    { name: 'slot', type: PropertyType.string, nullable: true },
+    { name: 'note', type: PropertyType.string, nullable: true }
+  ],
+  foreignKeys: [
+    {
+      name: 'by_slot',
+      properties: ['slot'],
+      mappedEntity: 'RelayRoom',
+      mappedProperties: ['slot'],
+      onUpdate: OnUpdateAction.CASCADE
+    }
+  ]
+})
+class RelayGoods extends EntityBase {
+  slot!: string | null;
+  note!: string | null;
 }
 
 // ==================== 装配 ====================
@@ -332,7 +366,15 @@ describe('级联被拒的本地对齐', () => {
 
       expect(result.failures).toEqual([]);
       expect(result.rejected + (result.relatedResults ?? []).reduce((sum, r) => sum + r.rejected, 0)).toBe(2);
-      expect((await localChanges(database)).every(change => change.rejectedAt instanceof Date)).toBe(true);
+      const logged = await localChanges(database);
+      const refused = logged.filter(change => change.rejectedAt instanceof Date);
+      expect(refused.map(({ type }) => type)).toEqual(['INSERT', 'INSERT']);
+      // 其余两条是退回的那一步，不再推
+      const undone = logged.filter(change => !refused.includes(change));
+      expect(undone.map(({ type, remoteId }) => [type, remoteId])).toEqual([
+        ['DELETE', LOCAL_ONLY_REMOTE_ID],
+        ['DELETE', LOCAL_ONLY_REMOTE_ID]
+      ]);
       expect(await localRows(database, Parent)).toEqual([]);
       expect(await localRows(database, Child)).toEqual([]);
       expect(database.syncState.snapshot.lastRejections).toHaveLength(2);
@@ -577,5 +619,113 @@ describe('推送按外键依赖排序（US-037）', () => {
 
     expect(result.failures).toEqual([]);
     expect(new Set(namespaces)).toEqual(new Set(['public']));
+  });
+});
+
+// ==================== 推送过的接力改号 ====================
+
+describe('推送过的接力改号：回执写下 remoteId，仍是本机记下的变更', () => {
+  const seedRooms = async (script: RemoteScript) => {
+    const database = await createDatabase([RelayRoom, RelayGoods], script);
+    const room = async (slot: string): Promise<RelayRoom> => {
+      const row = new RelayRoom();
+      row.slot = slot;
+      await row.save();
+      return row;
+    };
+    const rooms = { a: await room('1'), b: await room('2'), c: await room('9') };
+    const goods = new RelayGoods();
+    goods.slot = '9';
+    await goods.save();
+    return { database, ...rooms, goods };
+  };
+
+  /** 每行现在的编号 */
+  const slotsOf = async (database: AiaoRx): Promise<Record<string, string | null>> => {
+    const rows = [...(await localRows(database, RelayRoom)), ...(await localRows(database, RelayGoods))];
+    return Object.fromEntries(rows.map(row => [row.id, row.slot]));
+  };
+
+  /** 分支上接力改号（b 2→3、a 1→2），物品写成跟着 a 的新号，推送完回到主线 */
+  const pushRelayOnBranch = async () => {
+    const script = newScript();
+    const seeded = await seedRooms(script);
+    const { database, a, b, goods } = seeded;
+    const initial = await slotsOf(database);
+    await database.versionManager.createBranch('edited');
+    await database.versionManager.switchBranch('edited');
+    const adapter = await database.getAdapter('pglite');
+    await adapter.transaction(async tx => {
+      const save = async <T extends EntityType>(Type: T, id: string, values: Record<string, unknown>) => {
+        const rows = await tx.getRepository(Type).find({ where: { combinator: 'and', rules: [] } });
+        await tx.saveMany([
+          Object.assign(
+            rows.find(row => row.id === id)!,
+            values
+          )
+        ]);
+      };
+      await save(RelayGoods, goods.id, { note: 'n' });
+      await save(RelayRoom, b.id, { slot: '3' });
+      await save(RelayRoom, a.id, { slot: '2' });
+      await save(RelayGoods, goods.id, { slot: '2' });
+    });
+    const edited = await slotsOf(database);
+    expect((await database.syncManager.push()).failures).toEqual([]);
+    const pushed = (await localChanges(database)).filter(change => change.branchId === 'edited');
+    expect(pushed.length).toBeGreaterThan(0);
+    expect(pushed.filter(change => change.remoteId == null)).toEqual([]);
+    await database.versionManager.switchBranch('main');
+    expect(await slotsOf(database)).toEqual(initial);
+    return { ...seeded, edited };
+  };
+
+  it('切走再切回：物品仍在接手了新号的房间下', async () => {
+    const { database, edited } = await pushRelayOnBranch();
+
+    await database.versionManager.switchBranch('edited');
+
+    expect(await slotsOf(database)).toEqual(edited);
+  });
+
+  it('合并回主线：同一口径', async () => {
+    const { database, edited } = await pushRelayOnBranch();
+
+    await database.versionManager.mergeBranch('edited', { strategy: 'squash' });
+
+    expect(await slotsOf(database)).toEqual(edited);
+  });
+
+  it('拉来的变更不进本机变更日志；说不清下级跟着谁的一批照旧拒绝', async () => {
+    const script = newScript();
+    const { database, a, b, goods } = await seedRooms(script);
+    expect((await database.syncManager.push()).failures).toEqual([]);
+    const logged = (await localChanges(database)).length;
+    const fromOtherDevice = (
+      id: number,
+      entity: string,
+      entityId: string,
+      patch: Record<string, unknown>,
+      inversePatch: Record<string, unknown>
+    ) => {
+      const at = new Date();
+      const identity = { id, namespace: 'public', entity, entityId, branchId: 'main', clientId: 'other-device' };
+      return { ...identity, type: 'UPDATE' as const, patch, inversePatch, createdAt: at, updatedAt: at };
+    };
+
+    script.log.push(fromOtherDevice(5001, 'RelayGoods', goods.id, { note: '别人写的' }, { note: null }));
+    await database.syncManager.pull();
+    expect((await localRows(database, RelayGoods)).map(row => row.note)).toEqual(['别人写的']);
+    expect(await localChanges(database)).toHaveLength(logged);
+
+    // 物品要挂的 1 号换了主人：服务端的级联不进日志，说不清它跟着原来的房间还是新来的
+    script.log.push(
+      fromOtherDevice(5002, 'RelayRoom', a.id, { slot: '2' }, { slot: '1' }),
+      fromOtherDevice(5003, 'RelayRoom', b.id, { slot: '1' }, { slot: '2' }),
+      fromOtherDevice(5004, 'RelayGoods', goods.id, { slot: '1' }, { slot: '9' })
+    );
+    const before = await slotsOf(database);
+    await expect(database.syncManager.pull()).rejects.toThrow(/又换了主人/);
+    expect(await slotsOf(database)).toEqual(before);
   });
 });
