@@ -74,14 +74,14 @@
     "@aiao/rx-test": "workspace:*",
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "ms": "^2.1.3",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
     "@aiao/rx-plugin-history": "workspace:^",
     "@aiao/rx-plugin-tree": "workspace:^",
     "@aiao/rx-test": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-plugin-history": {

@@ -69,7 +69,7 @@
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   },
   "peerDependenciesMeta": {
     "vitest": {
@@ -77,6 +77,6 @@
     }
   },
   "devDependencies": {
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   }
 }

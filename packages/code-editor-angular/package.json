@@ -38,7 +38,7 @@
   "devDependencies": {
     "@aiao/code-editor": "workspace:*",
     "@angular/compiler": "22.3.3",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "access": "public"
