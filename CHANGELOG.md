@@ -23,6 +23,7 @@
 - **rx-plugin-sync（冲突按字段合并）:** 没传 `conflictResolver` 的，两边改了同一条记录时不再整条取舍，每个字段各比各的编辑时刻。所有设备都升级之后才都这样合，没升级的设备拉取时仍整条取舍。→ [冲突解决](https://docs.aiao.io/docs/collaboration/sync#冲突解决)
 - **rx-plugin-sync（删父记录与放子记录）:** 一边删了父记录、一边往它下面放子记录的，拉取之后父记录留下，不论谁先谁后；远端已经没有它的，推送时重新建回去。以前本机刚放进去的子记录会跟着删掉。父记录的唯一值已经给了别的记录时留不住，子记录按外键的 `onDelete` 处理：`CASCADE` 的一起删掉，别人放进去的也算，这次删除会推送到远端，并发出 `CONFLICT_DETECTED`。→ [父行与子行](https://docs.aiao.io/docs/collaboration/sync#父行与子行)
 - **rx-plugin-sync（重新建回去的记录，作者换人）:** 它的 `createdBy`、`updatedBy` 换成把它建回去的登录用户，别的设备拉取之后也跟着换。只准作者修改的表，原来的作者从此改不了它。→ [重新建回去的行](https://docs.aiao.io/docs/collaboration/sync#重新建回去的行)
+- **rx-plugin-sync（在子分支上拉取）:** 父分支上还没推送、子分支看得到的改动，以前总是赢，现在与停在父分支上拉取一样按字段合并；自定义 `conflictResolver` 也会收到它们。→ [在子分支上拉取](https://docs.aiao.io/docs/collaboration/sync#在子分支上拉取)
 - **rx-plugin-sync（自定义 `conflictResolver`）:** 传了的仍整条取舍，不按字段合并，显式传入 `LWWConflictResolver` 的也一样。返回 `KEEP_LOCAL` 时，只有别人改过的字段现在也写进本机，以前会跳过。两边都删了、父记录因为子记录而留下、合出来的记录写不进去，这三件事不问它。→ [自定义解决器](https://docs.aiao.io/docs/collaboration/sync#自定义解决器)
 - **rx-plugin-sync（`CONFLICT_DETECTED` 与 `conflictsResolved`）:** 只算这几种：两边改了同一个字段；一边删、一边改；合出来的记录写不进去；父记录的唯一值给了别的记录、外键又是 `CASCADE`，新放进去的子记录跟着删掉。以前只要改的是同一条记录就算。最后一种在 `conflicts` 里带 `removedWith`，值是那条父记录的实体键。事件改在数据写进本地之后才发，没有写成的不发。
 - **rx-plugin-sync（变更日志的 `createdAt`）:** 重新建回去的记录，本机日志里补记的那条新建，时间是 1970 年 1 月 1 日。有外键指着这张表时，远端 `rx_change` 里的时间会加上 5000 年，没升级的设备才不会又把它删掉。自己读日志的，按 `id` 排先后。

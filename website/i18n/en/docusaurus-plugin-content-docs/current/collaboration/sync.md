@@ -286,6 +286,17 @@ A row that someone else deleted on the remote, and that stays because of your ch
 - **The remote may refuse it**, for example because you are not allowed to create folders, or because of a constraint that exists only on the server. The row then counts as rejected and is deleted locally, and new rows under it are rejected with `dependency` afterwards. The other changes in the same push go through.
 - **Its times in the change log are not real.** The create added to the local log has a `createdAt` of January 1, 1970. If a foreign key points to the table, 5000 years are added to the `createdAt` of this row's entries in the remote `rx_change`, so that devices that are not upgraded do not delete the row again. If you read the log yourself, order it by `id`.
 
+#### Pulling on a child branch
+
+A pull on a child branch also merges the unpushed changes of its parent branch that the child can see, that is, the changes made before the child was created. The rules above apply, and the result is the same as pulling on the parent branch (since `0.0.33`; before, the unpushed changes of the parent always won). For example, someone else deletes a folder. You put a file in it on `main`, do not push, create `work`, switch to it and pull: the folder and the file both stay and can be pushed.
+
+Rows that have to be created again are recorded on the branch where the change was made, so nothing that exists only on the child ends up on the parent. A custom resolver also receives these changes.
+
+Known limitations:
+
+- If you put a file in the folder on `main` after the child branch was created, the child does not see the file, so a pull on the child does not keep the folder for it. Switch back to `main`, pull and push first, then switch to the child branch.
+- If the folder was deleted on the child branch, a file in it was edited on `main` and not pushed, and someone else deleted the folder, then after pulling and pushing on the child that edit on `main` is still rejected with `dependency`. The same steps avoid it.
+
 #### Custom resolvers
 
 If you pass a `conflictResolver`, changes are no longer merged by field. Every row that both sides changed is handed to it as a whole, even when the fields are different. `conflict.local` is this device's last unpushed change to the row, and `conflict.remote` is what this pull received for it. Two results can be used:
