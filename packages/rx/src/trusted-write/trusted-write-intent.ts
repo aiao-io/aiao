@@ -245,7 +245,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'adapter.switchBranch',
     intent: TrustedWriteIntent.redo_invalidation,
     entrance: 'projection_rewrite',
-    verifiedAtLine: 788
+    verifiedAtLine: 840
   },
   {
     file: 'undo-redo-apply.ts',
