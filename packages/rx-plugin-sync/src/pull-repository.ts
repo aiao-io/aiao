@@ -13,6 +13,7 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
+  type Conflict,
   declareTrustedWrite,
   type EntityType,
   getEntityMetadata,
@@ -45,6 +46,7 @@ import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
 import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
 import { takesWrittenAlong } from './pending-children.js';
 import { fitMerges } from './pending-fit.js';
+import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
@@ -767,7 +769,7 @@ async function pullSingleRepository(
       // 事务里只有本地写入，不会把网络往返圈进事务窗口。
       let roundApplied = 0;
       let roundCompacted = 0;
-      let roundConflictsResolved = 0;
+      let roundConflicts: readonly Conflict[] = [];
       const attempt = pageAttempt(1);
       const transaction = localAdapter.transaction(async executor => {
         // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，游标也不动（US-314 B1.4）
@@ -827,11 +829,12 @@ async function pullSingleRepository(
                 pulled: otherChanges
               })
           });
-          const { applyActions, conflictsResolved, localChangeSupersessions, pendingRewrites } = resolved;
-          roundConflictsResolved = conflictsResolved;
+          const { applyActions, conflicts, localChangeSupersessions, pendingRewrites } = resolved;
+          reportConflicts(pendingScope, EntityType!, conflicts);
 
           await rewritePendingChanges(txChangeRepo, pendingRewrites);
           const superseded = await settleParents(pendingScope, applyActions);
+          roundConflicts = [...pendingScope.conflicts.values()];
           if (hasMore && (await takesWrittenAlong(roundOf(pendingScope, applyActions)))) rejoinPage(attempt);
           await markLocalChangesSuperseded(txChangeRepo, superseded, lastRemoteChange!.id);
           const applyCount = countActions(applyActions);
@@ -869,7 +872,8 @@ async function pullSingleRepository(
         pulledRecords.add(pulledChanges);
         totalCompacted += roundCompacted;
         totalApplied += roundApplied;
-        totalConflictsResolved += roundConflictsResolved;
+        totalConflictsResolved += roundConflicts.length;
+        announceConflicts(rx, roundConflicts);
       });
       // 写不下去、可能只是截在了中间：批量拉取会连后面的一起写
       const isWritten = await settlePage(

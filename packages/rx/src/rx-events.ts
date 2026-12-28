@@ -569,7 +569,10 @@ export class SyncErrorEvent {
 /**
  * 冲突检测事件
  *
- * 当 pull 时检测到本地未同步变更与远程变更冲突时触发
+ * 当 pull 时检测到本地未同步变更与远程变更冲突时触发；在拉取的事务提交之后才触发，没有提交的不触发
+ *
+ * @remarks
+ * 跟着留不住的父行一起删掉的行也在里面，见 `Conflict.removedWith`。
  */
 export class ConflictDetectedEvent {
   readonly type = CONFLICT_DETECTED_EVENT;

@@ -11,6 +11,7 @@ import {
   getSyncType,
   OnDeleteAction,
   type AiaoRx,
+  type Conflict,
   type EntityType,
   type RemoteChange,
   type SwitchVersionActions,
@@ -69,6 +70,8 @@ export class PendingScope implements PullTransaction {
   readonly arrivals = new Map<EntityType, readonly RemoteChange[]>();
   /** 这一次之前拉到了远端的哪一条；水位先动了的才记，别的照库里的 */
   readonly positions = new Map<EntityType, number>();
+  /** 这个事务里定下来的冲突，按 {@link rowKeyOf}，一行只有一条；见 `pending-lost.ts` */
+  readonly conflicts = new Map<string, Conflict>();
   restated = false;
   reach?: PullTransaction['reach'];
 

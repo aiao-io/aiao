@@ -14,6 +14,8 @@
  * 不管它们的话，数据库照样把业务行置空、删掉，或者整批都不让写；没推的改动却还指着没有了的父行：推上去整批退回，
  * 这张表从此推不上去。每一行都写明，不靠数据库顺手做：顺手做的不出事件，界面和工作树都不知道。
  *
+ * 跟着不要的要说给应用听，见 `pending-lost.ts`。
+ *
  * 只留在本机的东西不管新旧都算本机放的，可它从来不推，留不住父行，见 {@link leavesWithParent}。
  */
 import {
@@ -34,6 +36,7 @@ import {
   type LeavingRow
 } from './pending-children.js';
 import { loggedRow, restate } from './pending-log.js';
+import { carriedUnder, reportCarried, type LostParent } from './pending-lost.js';
 import { dropFields, pick, stateOf, type PendingRewrite, type Row } from './pending-merge.js';
 import { asStored, passesChecks, withoutId, type PlannedRow } from './pending-rows.js';
 import {
@@ -214,9 +217,11 @@ async function releaseUnder(round: Round, leaving: readonly EntityRow[]): Promis
 export async function releaseChildren(
   scope: PendingScope,
   planned: SwitchVersionActions,
-  leaving: readonly EntityRow[]
+  leaving: readonly LostParent[]
 ): Promise<AiaoRxChange[]> {
   if (leaving.length === 0) return [];
+  // 趁本机放的还没有挪回去
+  const carried = await carriedUnder(roundOf(scope, planned), leaving);
   const superseded: AiaoRxChange[] = [];
   let round: Round;
   let release: Release;
@@ -235,6 +240,7 @@ export async function releaseChildren(
 
   for (const child of release.dropped.values()) superseded.push(...drop(planned, child));
   for (const child of release.emptied) await clearPlaced(round, planned, child);
+  for (const each of carried) reportCarried(scope, each, release.dropped);
   return superseded;
 }
 

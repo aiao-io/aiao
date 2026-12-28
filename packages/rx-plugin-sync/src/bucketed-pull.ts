@@ -12,6 +12,7 @@ import {
   TrustedWriteIntent,
   type AiaoRxAdapterLocalBase,
   type AiaoRxAdapterRemoteBase,
+  type Conflict,
   type EntityType,
   type IRepository,
   type PullRepositoryOptions,
@@ -39,6 +40,7 @@ import { withActualTime } from './log-time.js';
 import { entriesOverOwn, isWithinReach, ownAmong, ownChangeReach, type OwnChangeReach } from './own-later-changes.js';
 import { referencesAfter } from './pending-children.js';
 import { fitMerges } from './pending-fit.js';
+import { announceConflicts, reportConflicts } from './pending-lost.js';
 import { declareRestatements, settleParents } from './pending-parents.js';
 import { PendingScope, roundOf } from './pending-scope.js';
 import { pullLineagePage } from './pull-ancestor-changes.js';
@@ -94,7 +96,7 @@ interface ScopedBatchResult {
   applied: number;
   /** 压缩掉的条数；快照不计 */
   compacted: number;
-  conflictsResolved: number;
+  conflicts: readonly Conflict[];
   blocked: AiaoRxBucketCleanupBlockedError | undefined;
 }
 
@@ -367,7 +369,7 @@ function recordBatch(
   else tally.records.add(changes);
   tally.applied += result.applied;
   tally.compacted += result.compacted;
-  tally.conflictsResolved += result.conflictsResolved;
+  tally.conflictsResolved += result.conflicts.length;
   if (result.blocked) tally.blocked.push(result.blocked);
   tally.snapshotComplete = result.progress.snapshotComplete;
 }
@@ -784,6 +786,7 @@ async function applyScopedBatch(
           })
       });
       const { applyActions } = resolved;
+      reportConflicts(pendingScope, EntityType, resolved.conflicts);
       await insertMissing(pendingScope, EntityType, applyActions, actionEntries);
       await rewritePendingChanges(changeRepository, resolved.pendingRewrites);
       const superseded = await settleParents(pendingScope, applyActions);
@@ -883,13 +886,15 @@ async function applyScopedBatch(
         progress: nextProgress,
         applied,
         compacted: state.isSnapshot ? 0 : Math.max(0, upserts.length + departures.leaving.length - actionCount),
-        conflictsResolved: resolved.conflictsResolved,
+        conflicts: [...pendingScope.conflicts.values()],
         blocked: cleanup.blocked
       };
     },
     result => {
       if (state.cutShort) state.cutShort.cut = false;
-      if (result) recordBatch(tally, result, changes, state.isSnapshot);
+      if (!result) return;
+      recordBatch(tally, result, changes, state.isSnapshot);
+      announceConflicts(sm.rx, result.conflicts);
     }
   );
   return applied?.progress;
