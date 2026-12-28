@@ -5,6 +5,7 @@
  */
 import {
   AiaoRxBranch,
+  AiaoRxSync,
   encodeAiaoRxChangeEntityId,
   Entity,
   EntityBase,
@@ -21,7 +22,8 @@ import {
   type OwnChangeLookupOptions,
   type OwnLaterRequest
 } from '../own-later-changes.js';
-import { queryPendingLocalChanges, resolveConflictsAndBuildActions, writesNothing } from '../pull-conflict-utils.js';
+import { OwnChanges } from '../pending-log.js';
+import { resolveConflictsAndBuildActions, writesNothing } from '../pull-conflict-utils.js';
 import type { SyncManager } from '../SyncManager.js';
 
 const change = (id: number, over: Partial<RemoteChange> = {}): RemoteChange =>
@@ -89,10 +91,11 @@ describe('ownChangeReach', () => {
   });
 });
 
-type Rule = { field: string; operator: string; value: unknown };
+type Rule = { field: string; operator: string; value: unknown } | { combinator: 'and' | 'or'; rules: Rule[] };
 type LocalChange = {
   id: number;
   remoteId: number | null;
+  localId?: number;
   entityId?: unknown;
   branchId?: string;
   type?: RemoteChange['type'];
@@ -100,11 +103,17 @@ type LocalChange = {
   inversePatch?: object | null;
 };
 
-const matches = (row: object, { field, operator, value }: Rule): boolean => {
+const matches = (row: object, rule: Rule): boolean => {
+  if ('rules' in rule)
+    return rule.combinator === 'or' ?
+        rule.rules.some(each => matches(row, each))
+      : rule.rules.every(each => matches(row, each));
+  const { field, operator, value } = rule;
   const actual = Reflect.get(row, field) as never;
   const stored = field === 'entityId' && typeof actual !== 'string' ? encodeAiaoRxChangeEntityId(actual) : actual;
   if (operator === 'in') return (value as unknown[]).includes(stored);
-  return operator === '>' ? actual > (value as never) : actual === value;
+  if (operator === '>') return actual > (value as never);
+  return operator === '<=' ? actual <= (value as never) : actual === value;
 };
 
 /** 本地变更表；行 id 按真实库的样子存：字符串存原文，数字存带类型的信封 */
@@ -122,6 +131,19 @@ const changeTable = (rows: LocalChange[]): OwnChangeLookupOptions['changeRepo'] 
   const find = async (options: { where: { rules: Rule[] } }) =>
     stored.filter(row => options.where.rules.every(rule => matches(row, rule)));
   return { find } as never;
+};
+
+/** 当前分支看得到的、没推的改动 */
+const pendingIn = (rows: LocalChange[], reach = ON_MAIN, lastPushedChangeId: number | null = null): OwnChanges => {
+  const pushed = [...reach.keys()].map(branchId => ({
+    namespace: 'public',
+    entity: 'Doc',
+    branchId,
+    lastPushedChangeId
+  }));
+  const getRepository = (EntityType: unknown) =>
+    EntityType === AiaoRxSync ? { find: async () => pushed } : changeTable(rows);
+  return new OwnChanges({ executor: { getRepository } as never, reach });
 };
 
 /** 标了 `readonly` 的列建好之后不能改 */
@@ -195,7 +217,7 @@ describe('entriesOverOwn', () => {
     () =>
       ({
         find: async ({ where }: { where: { rules: Rule[] } }) =>
-          ids.map(id => ({ id })).filter(({ id }) => (where.rules[0].value as unknown[]).includes(id))
+          ids.map(id => ({ id })).filter(row => matches(row, where.rules[0]))
       }) as never;
   const entriesOf = (foreign: RemoteChange[], own: RemoteChange[], over: Partial<OwnLaterRequest> = {}) =>
     entriesOverOwn({
@@ -206,7 +228,7 @@ describe('entriesOverOwn', () => {
       foreign,
       own,
       reach: ON_MAIN,
-      lastPushedChangeId: null,
+      pending: pendingIn([]),
       ...over
     });
   const written = async (...args: Parameters<typeof entriesOf>) =>
@@ -282,17 +304,36 @@ describe('entriesOverOwn', () => {
     expect(await written([change(1)], [change(6, { localId: 10 })], { reach: ON_LEAF })).toEqual([['UPDATE', {}]]);
   });
 
-  it('祖先分支上分叉前还没推的排在最后；分叉后的、推过的、推送水位以内的不算', async () => {
-    const changeRepo = changeTable([
+  it('自推的照抄、补记过：本地 id 比分叉点大，照本机日志里的位置算；日志里对不上同一行的不算', async () => {
+    const own = [change(6, { localId: 12 })];
+    const landed = async (logged: LocalChange) =>
+      written([change(1)], own, { reach: ON_LEAF, changeRepo: changeTable([logged]) });
+    expect(await landed({ id: 12, localId: 3, remoteId: 6 })).toEqual([['UPDATE', {}]]);
+    expect(await landed({ id: 12, localId: 11, remoteId: 6 })).toEqual([['UPDATE', { title: '第 1 条' }]]);
+    expect(await landed({ id: 12, localId: 3, remoteId: 6, entityId: 'b' })).toEqual([
+      ['UPDATE', { title: '第 1 条' }]
+    ]);
+  });
+
+  it('祖先分支上没推的，别人也在祖先分支上改：不去掉，交给冲突裁决', async () => {
+    const pending = pendingIn([{ id: 10, remoteId: null, patch: { title: '还没推的' } }], ON_LEAF);
+    expect(await written([change(1)], [], { reach: ON_LEAF, pending })).toEqual([['UPDATE', { title: '第 1 条' }]]);
+  });
+
+  it('别人在下级分支上改：祖先分支上分叉前还没推的排在最后；分叉后的、推过的、推送水位以内的不算', async () => {
+    const rows: LocalChange[] = [
       { id: 2, remoteId: null, patch: { a: '推送水位以内' } },
       { id: 9, remoteId: 70, patch: { b: '推过了' } },
       { id: 10, remoteId: null, patch: { title: '还没推的' } },
       { id: 11, remoteId: null, patch: { c: '分叉之后' } },
       { id: 12, remoteId: null, branchId: 'leaf', patch: { d: '当前分支上的，走冲突裁决' } }
-    ]);
-    const theirs = change(1, { patch: { a: 1, b: 1, c: 1, d: 1, title: '别人的' } });
+    ];
+    const theirs = change(1, { branchId: 'leaf', patch: { a: 1, b: 1, c: 1, d: 1, title: '别人的' } });
     const own = [change(5, { localId: 3, patch: { title: '推过的' } })];
-    const [entry] = await entriesOf([theirs], own, { reach: ON_LEAF, changeRepo, lastPushedChangeId: 2 });
+    const [entry] = await entriesOf([theirs], own, {
+      reach: ON_LEAF,
+      pending: pendingIn(rows, ON_LEAF, 2)
+    });
     expect(entry.change.patch).toEqual({ a: 1, b: 1, c: 1, d: 1 });
     expect(entry.whenRemoteWins?.patch).toMatchObject({ title: '还没推的' });
   });
@@ -301,7 +342,7 @@ describe('entriesOverOwn', () => {
     const inserted = { type: 'INSERT', remoteId: null, patch: { id: 'a', title: '我的' }, inversePatch: null } as const;
     const removed = { type: 'DELETE', remoteId: null, patch: null, inversePatch: { title: '我的' } } as const;
     const landed = async (rows: LocalChange[], reach = ON_LEAF) =>
-      (await entriesOf([change(1)], [], { reach, changeRepo: changeTable(rows) })).length;
+      (await entriesOf([change(1, { branchId: 'leaf' })], [], { reach, pending: pendingIn(rows, reach) })).length;
 
     it('新建又删除：远端永远收不到，别人的照落', async () => {
       expect(
@@ -326,9 +367,9 @@ describe('entriesOverOwn', () => {
         { id: 5, ...inserted },
         { id: 6, ...removed }
       ];
-      const changeRepo = changeTable([...cancelled, { id: 8, remoteId: null, patch: { title: '我后来改的' } }]);
-      const theirs = change(1, { patch: { title: '别人的', note: '别人的备注' } });
-      expect(await written([theirs], [], { reach: ON_LEAF, changeRepo })).toEqual([['UPDATE', { note: '别人的备注' }]]);
+      const pending = pendingIn([...cancelled, { id: 8, remoteId: null, patch: { title: '我后来改的' } }], ON_LEAF);
+      const theirs = change(1, { branchId: 'leaf', patch: { title: '别人的', note: '别人的备注' } });
+      expect(await written([theirs], [], { reach: ON_LEAF, pending })).toEqual([['UPDATE', { note: '别人的备注' }]]);
       // 又新建的那次在分叉之后：不在当前分支的数据里，之前抵消掉的那对也不能替它挡
       expect(await landed([...cancelled, { id: 12, ...inserted }])).toBe(1);
     });
@@ -401,12 +442,12 @@ describe('entriesOverOwn', () => {
   });
 
   it('整数主键：远端的行 id 是字符串，本地存的是数字或 bigint，照样认得', async () => {
-    const changeRepo = changeTable([
+    const rows = [
       { id: 9, remoteId: null, entityId: 7, patch: { title: '数字主键' } },
       { id: 10, remoteId: null, entityId: 8n, patch: { title: 'bigint 主键' } }
-    ]);
-    const theirs = [change(1, { entityId: '7' }), change(2, { entityId: '8' })];
-    const entries = await entriesOf(theirs, [], { reach: ON_LEAF, changeRepo });
+    ];
+    const theirs = ['7', '8'].map((entityId, index) => change(index + 1, { entityId, branchId: 'leaf' }));
+    const entries = await entriesOf(theirs, [], { reach: ON_LEAF, pending: pendingIn(rows, ON_LEAF) });
     expect(entries.map(entry => entry.whenRemoteWins?.patch)).toEqual([
       { title: '数字主键' },
       { title: 'bigint 主键' }
@@ -415,8 +456,7 @@ describe('entriesOverOwn', () => {
 });
 
 describe('本机还有没推的改动', () => {
-  const pendingOf = (rows: LocalChange[], ids: string[]) =>
-    queryPendingLocalChanges(changeTable(rows), 'public', 'Doc', 'main', null, ids);
+  const pendingOf = (rows: LocalChange[], ids: string[]) => pendingIn(rows).against(Doc, ids);
 
   const appliedWhen = async (type: 'KEEP_REMOTE' | 'KEEP_LOCAL') => {
     const [entry] = await entriesOverOwn({
@@ -427,7 +467,7 @@ describe('本机还有没推的改动', () => {
       foreign: [change(1, { patch: { note: '别人的备注' } })],
       own: [change(2, { patch: { title: '推过的', listId: 'p2' } })],
       reach: ON_MAIN,
-      lastPushedChangeId: null
+      pending: pendingIn([])
     });
     const rows = [{ id: 9, remoteId: null, patch: { title: '还没推的' } }];
     const { applyActions } = await resolveConflictsAndBuildActions([entry], await pendingOf(rows, ['a']), {

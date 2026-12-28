@@ -49,6 +49,13 @@ interface BranchedRow {
   readonly later: readonly AiaoRxChange[];
 }
 
+/** 一行的日志里，那条祖先分支上、当前分支分出来之后改的、还没推的 */
+const laterOf = ({ reach }: PendingScope, branchId: string, log: readonly AiaoRxChange[]): readonly AiaoRxChange[] =>
+  sortPending(
+    log.filter(change => change.branchId === branchId && change.remoteId == null),
+    reach
+  ).later;
+
 /**
  * 一行重新建在祖先分支上，是什么样
  *
@@ -72,11 +79,7 @@ async function branchedRow(
   const lost = scope.deletedPending.get(rowKeyOf(EntityClass, idOf(row))) ?? [];
   const log = new Map([...(await rowLogOf(scope, EntityClass, id)), ...lost].map(change => [change.id, change]));
   const changes = [...log.values()].sort((left, right) => left.id - right.id);
-  const isPending = ({ remoteId }: AiaoRxChange): boolean => remoteId == null;
-  const { later } = sortPending(
-    changes.filter(change => change.branchId === branchId && isPending(change)),
-    reach
-  );
+  const later = laterOf(scope, branchId, changes);
   if (later.some(({ type }) => type === 'DELETE')) return own;
   const copied = new Set(copies.map(({ change }) => change.id));
   const below = changes.filter(change => isBelow(reach, change.branchId, branchId) && !copied.has(change.id));
@@ -116,6 +119,34 @@ export async function recreateRow(
   for (const { change, patch, inversePatch } of [...copies, ...later.map(asWritten)])
     await restate(scope, { EntityClass, id, type: 'UPDATE', patch, inversePatch, copied: change });
   scope.recreated.push({ EntityClass, row, branchId });
+  return later;
+}
+
+/**
+ * 下级分支上已经删掉的一行，重新建在祖先分支上：只补记，本地的行、下级分支上的删除都不动
+ *
+ * @param scope - 见 {@link PendingScope}
+ * @param EntityClass - 这一行的实体
+ * @param id - 编号照本机日志里的写法
+ * @param patch - 在祖先分支上、这几条改动之前的样子，照日志的写法
+ * @param copies - 照抄在新建后面的；建在第一条所在的分支上
+ * @returns 那条祖先分支上后来的、还没推的改动，已经照抄在新建后面：要作废，不再推
+ */
+export async function recreateHidden(
+  scope: PendingScope,
+  EntityClass: EntityType,
+  id: AiaoRxEntityId,
+  patch: Row,
+  copies: readonly PendingRewrite[]
+): Promise<readonly AiaoRxChange[]> {
+  const branchId = copies[0].change.branchId ?? scope.branchId;
+  const later = laterOf(scope, branchId, await rowLogOf(scope, EntityClass, id));
+  // 那条分支后来自己也删掉了，不替它建回来
+  if (later.some(({ type }) => type === 'DELETE')) return [];
+  const authored = { ...patch, ...authorsHere(scope.rx, EntityClass) };
+  await restate(scope, { EntityClass, id, type: 'INSERT', patch: authored, inversePatch: null, branchId });
+  for (const { change, patch, inversePatch } of [...copies, ...later.map(asWritten)])
+    await restate(scope, { EntityClass, id, type: 'UPDATE', patch, inversePatch, copied: change });
   return later;
 }
 

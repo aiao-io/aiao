@@ -11,7 +11,8 @@ import {
 } from '@aiao/rx';
 import { chunk } from '@aiao/utils';
 import { REFERENCE_QUERY_CHUNK, referencingWhere, type ReferencingReader } from './bucket-cleanup-references.js';
-import type { Row } from './pending-merge.js';
+import { isBelow, layersOf } from './pending-branches.js';
+import { stateOf, type Row } from './pending-merge.js';
 import { asStored, idOf } from './pending-rows.js';
 import {
   hasAll,
@@ -66,6 +67,32 @@ export function placedOn({ scope, own }: Round, { EntityClass, row, pointer, pen
     change => hasAny(change.patch, pointer) && isHere(change.patch as Row) && !own.isRemovedLater(change)
   );
   return placing?.branchId ?? scope.branchId;
+}
+
+/**
+ * 祖先分支上靠这条外键放进来的东西各在谁里面：值的键 → 在哪条分支上放的，几条分支都有的算最靠上的
+ *
+ * @remarks
+ * 照那条分支自己的样子算：下级分支上又挪走、删掉了的，当前分支看不到它在里面，祖先分支推送时还是会带上它。
+ */
+export async function placedAbove({ scope, own }: Round, pointer: Pointer): Promise<ReadonlyMap<string, string>> {
+  const { Child, lookup } = pointer;
+  const placed = new Map<string, string>();
+  if (scope.reach.size === 1 || scope.isPrivate(Child)) return placed;
+  for (const pending of (await own.inherited(Child)).values()) {
+    const target: Row = {};
+    for (const layer of layersOf(pending)) {
+      const { touched, removed } = stateOf(layer);
+      if (removed || own.isRemovedLater(layer[0])) break;
+      const patch = Object.fromEntries([...touched].map(([field, change]) => [field, (change.patch as Row)[field]]));
+      if (!hasAny(patch, pointer)) continue;
+      Object.assign(target, targetOf(pointer, asStored(Child, patch)));
+      const key = lookup.keyOf(target);
+      const branchId = layer[0].branchId!;
+      if (key !== undefined && !isBelow(scope.reach, branchId, placed.get(key) ?? branchId)) placed.set(key, branchId);
+    }
+  }
+  return placed;
 }
 
 /** 这一批要删、库里还在的行 */

@@ -84,6 +84,7 @@ export class OwnChanges {
   readonly #removed = new Map<EntityType, Map<string, RemovedRow | undefined>>();
   /** 实体与找法 → 值 → 被本机删掉、还没推的那一行 */
   readonly #removedByValue = new Map<string, Promise<ReadonlyMap<string, RemovedRow>>>();
+  readonly #inherited = new Map<EntityType, Promise<PendingByRow>>();
 
   /** @param transaction - 见 {@link PullTransaction} */
   constructor(transaction: PendingReader) {
@@ -147,10 +148,19 @@ export class OwnChanges {
       changes.push(
         ...(await this.#find(EntityClass, [{ field: 'entityId', operator: 'in', value: storedEntityIds(some) }]))
       );
-    const { seen, later } = sortPending(changes, this.#transaction.reach);
-    for (const change of later)
-      if (change.type === 'DELETE') this.#removedLater.add(`${change.branchId}:${getAiaoRxChangeKey(change)}`);
-    return Map.groupBy(seen, ({ entityId }) => String(entityId));
+    return this.#sorted(changes);
+  }
+
+  /** 祖先分支上没推的改动，全部的行 */
+  inherited(EntityClass: EntityType): Promise<PendingByRow> {
+    const [, ...ancestors] = this.#transaction.reach.keys();
+    const known =
+      this.#inherited.get(EntityClass) ??
+      this.#find(EntityClass, [{ field: 'branchId', operator: 'in', value: ancestors }]).then(changes =>
+        this.#sorted(changes)
+      );
+    this.#inherited.set(EntityClass, known);
+    return known;
   }
 
   /**
@@ -176,6 +186,13 @@ export class OwnChanges {
   /** 这一条所在的祖先分支，在当前分支分出来之后又把这一行删掉了；先用 {@link of} 读过这一行才知道 */
   isRemovedLater(change: AiaoRxChange): boolean {
     return this.#removedLater.has(`${change.branchId}:${getAiaoRxChangeKey(change)}`);
+  }
+
+  #sorted(changes: readonly AiaoRxChange[]): PendingByRow {
+    const { seen, later } = sortPending(changes, this.#transaction.reach);
+    for (const change of later)
+      if (change.type === 'DELETE') this.#removedLater.add(`${change.branchId}:${getAiaoRxChangeKey(change)}`);
+    return Map.groupBy(seen, ({ entityId }) => String(entityId));
   }
 
   async #removedAmong(EntityClass: EntityType, ids: readonly AiaoRxEntityId[]): Promise<RemovedRow[]> {

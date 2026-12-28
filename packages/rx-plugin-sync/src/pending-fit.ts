@@ -25,6 +25,7 @@ import {
   type RemoteChange,
   type SwitchVersionActions
 } from '@aiao/rx';
+import { recreateAbove } from './pending-above.js';
 import { recreateRow } from './pending-authors.js';
 import { loadRowLogs, loggedRow, OwnChanges } from './pending-log.js';
 import {
@@ -262,6 +263,14 @@ export interface FitRequest {
  * @returns 原来的键都在，另加本机早先重新建的那些；要重新建到远端的，已经记进日志
  */
 export async function fitMerges(scope: PendingScope, request: FitRequest): Promise<ReadonlyMap<string, RowMerge>> {
+  const fitted = new Map(await fitRows(scope, request));
+  for (const [key, merge] of fitted)
+    fitted.set(key, await recreateAbove(scope, request.EntityClass, merge, keptChanges(merge)));
+  return fitted;
+}
+
+/** 写不下去的退一步，留下来的重新建 */
+async function fitRows(scope: PendingScope, request: FitRequest): Promise<ReadonlyMap<string, RowMerge>> {
   const { EntityClass, merges, batches } = request;
   // 整行照了别人的不算：本机没有留下什么
   for (const [key, { entry, pending, merged }] of merges)
