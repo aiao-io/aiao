@@ -10,7 +10,7 @@
     "@aiao/rx-plugin-search": "workspace:*",
     "@aiao/rx-plugin-team": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/supabase-js": "^2.121.0",
     "rxjs": "^7.8.2"
   }
 }
