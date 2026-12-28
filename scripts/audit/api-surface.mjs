@@ -692,7 +692,11 @@ const NAMING = {
     // 叫 `Commit*` / `WorkingTree*` 等于宣称约束是提交能力的一部分。
     'matchCheckRuleGroup',
     'uniqueKeyOf',
-    'breaksExclusion'
+    'breaksExclusion',
+    // 拉取往本机日志补记的一条算在哪个位置：同步插件写，历史插件切换、对比、合并分支时读。和 `LOCAL_ONLY_REMOTE_ID` 一样
+    // 是变更日志自己的记法，与提交能力无关；写和读各存一份口径，对不上就会把一直都在的行当成刚建的删掉。
+    'changePositionOf',
+    'RESTATED_LOCAL_ID'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],

@@ -116,7 +116,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await expectSteadyMain('before');
       });
 
-      it.each(INSIDE)('在别人已经删掉的文件夹下新建（%s，先拉再推也算）：切得回来', async table => {
+      it.each(INSIDE)('在别人已经删掉的文件夹下新建（%s），没拉取就推送：切得回来', async table => {
         const folder = await mine.create('ReplayFolder', { title: 'K' });
         await mine.push();
         await other.pull();
@@ -126,11 +126,27 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         const row = await mine.create(table, { title: 'x', folderId: folder });
         await mine.fork('work');
         await mine.switchTo('main');
-        if (table === 'ReplayFile') await mine.pull();
         expect(await mine.push()).toEqual([`${row} dependency`]);
         await mine.pull();
         await expectSteadyMain('before', 'work');
         expect(await rowsOn('work')).toEqual([]);
+      });
+
+      it.each(INSIDE)('在别人已经删掉的文件夹下新建（%s），先拉取再推送：文件夹留下，不会被拒', async table => {
+        const folder = await mine.create('ReplayFolder', { title: 'K' });
+        await mine.push();
+        await other.pull();
+        await branch('before');
+        await other.remove('ReplayFolder', folder);
+        await other.push();
+        const row = await mine.create(table, { title: 'x', folderId: folder });
+        await mine.fork('work');
+        await mine.switchTo('main');
+        await mine.pull();
+        expect(await mine.push()).toEqual([]);
+        await expectSteadyMain('before', 'work');
+        expect(await rowsOn('before')).toEqual([`${folder} K - -`]);
+        expect(await rowsOn('work')).toEqual([`${folder} K - -`, `${row} x - ${folder}`].sort());
       });
 
       it('`RESTRICT`：先挪走子行、分出分支，再删旧文件夹，挪动被拒：切得回来', async () => {
@@ -261,7 +277,20 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         for (const name of ['before', 'work']) expect(await rowsOn(name)).toEqual([`${plain} P - -`]);
       });
 
-      it('远端没有这一行，日志里却是自己删掉的（别人用原来的 id 重建过）：改它被拒，照样删掉', async () => {
+      /** 改了别人已经删掉的行再推送：没拉取就被拒，这一行跟着删掉；先拉取的，这一行留下、重新建到远端 */
+      const pushEdit = async (folder: string, isPulled: boolean): Promise<void> => {
+        await mine.update('ReplayFolder', folder, { note: 'n' });
+        if (isPulled) await mine.pull();
+        expect(await mine.push()).toEqual(isPulled ? [] : [`${folder} gone`]);
+        await mine.pull();
+        expect(await mine.rows()).toHaveLength(isPulled ? 1 : 0);
+        await expectSteadyMain('before');
+      };
+
+      it.each([
+        ['没拉取，改它被拒，照样删掉', false],
+        ['先拉取，它留下', true]
+      ])('远端没有这一行，日志里却是自己删掉的（别人用原来的 id 重建过）：%s', async (_result, isPulled) => {
         const folder = await mine.create('ReplayFolder', { title: 'K' });
         await mine.push();
         await branch('before');
@@ -272,13 +301,13 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await mine.pull();
         await other.remove('ReplayFolder', folder);
         await other.push();
-        await mine.update('ReplayFolder', folder, { note: 'n' });
-        await mine.pull();
-        expect(await mine.push()).toEqual([`${folder} gone`]);
-        await expectSteadyMain('before');
+        await pushEdit(folder, isPulled);
       });
 
-      it('0.0.31 的库里删除被拒、没有补记，别人后来删掉了它：改它被拒，照样删掉', async () => {
+      it.each([
+        ['没拉取，改它被拒，照样删掉', false],
+        ['先拉取，它留下', true]
+      ])('0.0.31 的库里删除被拒、没有补记，别人后来删掉了它：%s', async (_result, isPulled) => {
         const folder = await mine.create('ReplayFolder', { title: 'K' });
         await mine.push();
         await branch('before');
@@ -290,10 +319,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await other.pull();
         await other.remove('ReplayFolder', folder);
         await other.push();
-        await mine.update('ReplayFolder', folder, { note: 'n' });
-        await mine.pull();
-        expect(await mine.push()).toEqual([`${folder} gone`]);
-        await expectSteadyMain('before');
+        await pushEdit(folder, isPulled);
       });
 
       it.each(INSIDE.flatMap(table => ['删掉', '挪走'].map(how => [table, how] as const)))(

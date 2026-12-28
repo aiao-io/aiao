@@ -70,6 +70,7 @@ export class PendingScope implements PullTransaction {
   /** 这一次之前拉到了远端的哪一条；水位先动了的才记，别的照库里的 */
   readonly positions = new Map<EntityType, number>();
   restated = false;
+  reach?: PullTransaction['reach'];
 
   /**
    * @param rx - 数据库实例

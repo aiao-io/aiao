@@ -28,7 +28,7 @@ import { AiaoRxChangeOrderByField, AiaoRxChangeRuleGroup, AiaoRxChangeStaticType
 export const LOCAL_ONLY_REMOTE_ID = 0;
 
 /**
- * 拉取往本机日志里补记的一条，业务行没有跟着变、也没有照抄哪一条时，{@link AiaoRxChange.localId} 记的值。
+ * 拉取往本机日志里补记的一条，没有照抄哪一条、日志原来说的也没有错时，{@link AiaoRxChange.localId} 记的值。
  *
  * @internal
  */
@@ -38,7 +38,7 @@ export const RESTATED_LOCAL_ID = 0;
  * 一条变更算在本机日志的哪个位置上
  *
  * @param change - 本机日志里的一条；远端日志的 `localId` 是另一回事，不能拿来问
- * @returns 补记的是它照抄的那一条的位置，没有照抄的是 {@link RESTATED_LOCAL_ID}，比哪一条都早；其余的就是自己的 id
+ * @returns 补记的是它照抄或者更正的那一条的位置，两样都不是的是 {@link RESTATED_LOCAL_ID}，比哪一条都早；其余的就是自己的 id
  *
  * @remarks
  * 补记的只为了推送，排在日志末尾，业务行却没有在那一刻变过。切换、对比、合并分支照自己的 id 算，

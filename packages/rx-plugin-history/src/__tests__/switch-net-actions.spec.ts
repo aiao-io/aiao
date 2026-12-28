@@ -197,6 +197,39 @@ describe('切换只写净变化', () => {
     });
   });
 
+  describe('拉取补记的：数据没有在那一刻变过', () => {
+    it('重新建一次的行一直都在：来回都不删、不建', async () => {
+      const history = seeded();
+      history.restate('main', 't1');
+
+      expect(written(await switching(history, 'main', 'feature'))).toEqual(nothing);
+      expect(written(await switching(history, 'feature', 'main'))).toEqual(nothing);
+    });
+
+    it('照抄的改动算在原来的位置上：改之前分出的看不到，改之后分出的看得到', async () => {
+      const history = seeded();
+      const edited = history.update('main', 't1', { title: 'b' });
+      history.branch('later', 'main');
+      history.restate('main', 't1');
+      history.restate('main', 't1', edited);
+
+      expect(written(await switching(history, 'main', 'later'))).toEqual(nothing);
+      const undone = { ...nothing, updates: { [key('t1')]: { patch: { title: 'a' }, inversePatch: { title: 'b' } } } };
+      expect(written(await switching(history, 'main', 'feature'))).toEqual(undone);
+      expect(written(await switching(history, 'later', 'feature'))).toEqual(undone);
+    });
+
+    it('补记之后又改的照常算', async () => {
+      const history = seeded();
+      history.restate('main', 't1');
+      history.update('main', 't1', { title: 'c' });
+
+      expect(written(await switching(history, 'main', 'feature')).updates).toEqual({
+        [key('t1')]: { patch: { title: 'a' }, inversePatch: { title: 'c' } }
+      });
+    });
+  });
+
   it('随机历史：照写之后正好是终点的数据，写的每个字段都真的变了', async () => {
     for (let seed = 1; seed <= 200; seed++) {
       const history = randomHistory(seed);

@@ -17,7 +17,6 @@ import {
 } from '../../index.js';
 import { getEntityMetadata } from '../../rx-utils.js';
 import { planMutationWrites } from '../../system/exclusion-write-order.js';
-import { uniqueConstraintsOf } from '../../system/unique-violation.js';
 import {
   opaqueUniqueIndexesOf,
   uniqueKeyOf,
@@ -25,6 +24,7 @@ import {
   writesUpdatesBeforeInserts,
   type UniqueWrite
 } from '../../system/unique-handover.js';
+import { uniqueConstraintsOf } from '../../system/unique-violation.js';
 import { orderUniqueWrites, planUniqueWrites } from '../../system/unique-write-order.js';
 
 @Entity({

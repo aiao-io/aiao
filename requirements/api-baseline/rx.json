@@ -214,6 +214,10 @@
         "kind": "value"
       },
       {
+        "name": "changePositionOf",
+        "kind": "value"
+      },
+      {
         "name": "CHECK_NAME_PREFIX",
         "kind": "value"
       },
@@ -2051,6 +2055,10 @@
       },
       {
         "name": "resolveSingleActiveBranch",
+        "kind": "value"
+      },
+      {
+        "name": "RESTATED_LOCAL_ID",
         "kind": "value"
       },
       {

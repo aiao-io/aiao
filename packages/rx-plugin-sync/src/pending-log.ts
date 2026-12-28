@@ -3,6 +3,7 @@
  * 拉取的事务里，读、补记本机没推的改动。
  */
 import {
+  AiaoRxBranch,
   AiaoRxChange,
   AiaoRxSync,
   changePositionOf,
@@ -12,8 +13,8 @@ import {
   getEntityColumnName,
   getEntityMetadata,
   quoteSqlIdentifier,
-  RESTATED_LOCAL_ID,
   repositoryKey,
+  RESTATED_LOCAL_ID,
   sqlStringLiteral,
   type AiaoRx,
   type AiaoRxChangeRuleGroup,
@@ -21,6 +22,7 @@ import {
   type EntityType,
   type TransactionExecutor
 } from '@aiao/rx';
+import { BranchReach } from '@aiao/rx-plugin-history';
 import { chunk } from '@aiao/utils';
 import { REFERENCE_QUERY_CHUNK } from './bucket-cleanup-references.js';
 import { storedEntityIds } from './entity-id-candidates.js';
@@ -37,6 +39,8 @@ export interface PullTransaction {
   readonly branchId: string;
   /** 补记过变更：提交之前要说清楚，见 `pending-parents.ts` 的 `declareRestatements` */
   restated: boolean;
+  /** 这条分支看得到哪些变更；要用时才读 */
+  reach?: Promise<BranchReach>;
 }
 
 /** 被本机删掉、还没推的一行 */
@@ -238,6 +242,56 @@ export interface Restatement {
   readonly copied?: AiaoRxChange;
 }
 
+const readReach = async ({ executor, branchId }: PullTransaction): Promise<BranchReach> => {
+  const branches = await executor.getRepository(AiaoRxBranch).find({
+    where: { combinator: 'and', rules: [] },
+    limit: Number.MAX_SAFE_INTEGER
+  });
+  const byId = new Map(branches.map(branch => [branch.id, branch]));
+  return new BranchReach(byId.get(branchId)!, byId);
+};
+
+/** 日志里最后一次说这一行有了或没了的那一条；被拒的删除没有生效，不算 */
+async function lastAppearance(
+  transaction: PullTransaction,
+  { EntityClass, id }: Restatement
+): Promise<AiaoRxChange | undefined> {
+  transaction.reach ??= readReach(transaction);
+  const reach = await transaction.reach;
+  const { namespace, entity } = repositoryOf(EntityClass);
+  const changes = await transaction.executor.getRepository(AiaoRxChange).find({
+    where: {
+      combinator: 'and',
+      rules: [
+        { field: 'branchId', operator: 'in', value: [...reach.lineage] },
+        { field: 'namespace', operator: '=', value: namespace },
+        { field: 'entity', operator: '=', value: entity },
+        { field: 'entityId', operator: 'in', value: storedEntityIds([id]) },
+        { field: 'type', operator: 'in', value: ['INSERT', 'DELETE'] },
+        { field: 'revertChangeId', operator: '=', value: null },
+        { field: 'rejectedAt', operator: '=', value: null }
+      ]
+    },
+    orderBy: [{ field: 'id', sort: 'asc' }]
+  });
+  return changes.findLast(change => reach.sees(change));
+}
+
+/**
+ * 补记的一条算在日志的哪个位置上，见 `changePositionOf`
+ *
+ * @remarks
+ * 拉取不进日志，日志说的有没有这一行可能与实际相反：自己删掉、别人用原来的编号重建过的，日志里还是没有。
+ * 这时补记的正好把它说对，算在说错的那一条上：看得到那一条的分支，也看得到这一条。
+ */
+async function positionOf(transaction: PullTransaction, restatement: Restatement): Promise<number> {
+  const { type, copied } = restatement;
+  if (copied) return changePositionOf(copied);
+  if (type === 'UPDATE') return RESTATED_LOCAL_ID;
+  const last = await lastAppearance(transaction, restatement);
+  return last === undefined || last.type === type ? RESTATED_LOCAL_ID : changePositionOf(last);
+}
+
 /**
  * 在变更日志里补记一条，等着推：没有人刚改过，只是远端要跟着本机的样子，见 `restatedAt`
  *
@@ -246,10 +300,8 @@ export interface Restatement {
  *
  * 业务行没有在这一刻变过，`localId` 写明它算在哪个位置上，切换、对比、合并分支照它算，见 `changePositionOf`。
  */
-export async function restate(
-  transaction: PullTransaction,
-  { EntityClass, id, type, patch, inversePatch, copied }: Restatement
-): Promise<void> {
+export async function restate(transaction: PullTransaction, restatement: Restatement): Promise<void> {
+  const { EntityClass, id, type, patch, inversePatch, copied } = restatement;
   const { rx, executor, branchId } = transaction;
   const change = Object.assign(rx.entityManager.instantiate(AiaoRxChange), {
     ...repositoryOf(EntityClass),
@@ -259,7 +311,7 @@ export async function restate(
     entityId: encodeAiaoRxChangeEntityId(id),
     patch,
     inversePatch,
-    localId: copied ? changePositionOf(copied) : RESTATED_LOCAL_ID,
+    localId: await positionOf(transaction, restatement),
     transactionId: copied?.transactionId ?? null,
     createdAt: copied?.createdAt ?? restatedAt(),
     updatedAt: new Date()
