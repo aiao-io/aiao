@@ -18,6 +18,7 @@ import { dropBlocked } from './rejected-alignment-blocked.js';
 import { addAlignment, type RejectedRow, type RowAlignment } from './rejected-alignment.js';
 import { type RejectedLocalRows, rowKeyOf, type RowRef, rowRefOf } from './rejected-local-rows.js';
 import { type AlignmentRecord, recordOf, strandedRecordOf } from './rejected-records.js';
+import { addStaleRows, type StaleRows } from './rejected-stale-holders.js';
 
 /** 本机有数据的一条分支 */
 interface LocalBranch {
@@ -156,12 +157,14 @@ const keysOf = ({ deletes, updates, inserts }: SwitchVersionActions): string[] =
  * @param rows - 要退的行，父行在前
  * @param settling - 这一次要结清的变更
  * @param keepable - 能留到下一次的行，见 {@link dropBlocked}
+ * @param stale - 要跟着照远端写一遍、好让出唯一值的行，见 `rejected-stale-holders.ts`
  */
 export async function planBranch(
   view: BranchView,
   rows: ReadonlyMap<string, AlignedRow>,
   settling: ReadonlySet<number>,
-  keepable: ReadonlySet<string>
+  keepable: ReadonlySet<string>,
+  stale: StaleRows
 ): Promise<BranchAlignment> {
   const planned: SwitchVersionActions = {
     deletes: new Map(),
@@ -173,6 +176,7 @@ export async function planBranch(
   for (const [key, { alignment }] of rows) {
     addAlignment(planned, key, alignment, view.present.has(rowKeyOf(rowRefOf(key))));
   }
+  await addStaleRows(planned, view.rows, stale);
   // 写入照父先子后的次序，移除反过来
   const actions = { ...planned, deletes: new Map([...planned.deletes].toReversed()) };
   const blocked = new Set(keysOf(actions));

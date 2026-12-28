@@ -21,6 +21,7 @@ import { type Row, type UniqueClaim, uniqueClaimsOf } from './push-unique-values
 import { Cascades } from './rejected-cascades.js';
 import {
   type HangingRow,
+  type LocalRow,
   numberOf,
   type RejectedLocalRows,
   rowKeyOf,
@@ -171,22 +172,36 @@ class Blockers {
   async #readHolders(rows: RejectedLocalRows): Promise<void> {
     for (const [repository, moves] of Map.groupBy(this.#moves.values(), move => move.repository)) {
       const metadata = rows.metadataOf(repository);
-      const claims = Map.groupBy(
-        moves.flatMap(move => move.claims),
-        ({ name }) => name
-      );
-      for (const sameKey of claims.values()) {
-        const wanted = Object.fromEntries(
-          sameKey[0].columns.map(field => [field, sameKey.map(({ row }) => toLocalValue(metadata, field, row[field]))])
-        );
-        for (const holder of await rows.find(repository, wanted)) {
-          for (const claim of uniqueClaimsOf(metadata, holder.row)) {
-            this.#holders.set(slotOf(repository, claim), holder);
-          }
-        }
+      const claims = moves.flatMap(move => move.claims);
+      for (const holder of await rowsHolding(rows, repository, claims)) {
+        for (const claim of uniqueClaimsOf(metadata, holder.row)) this.#holders.set(slotOf(repository, claim), holder);
       }
     }
   }
+}
+
+/**
+ * 本机现在占着这些唯一值的行
+ *
+ * @param rows - 照哪条分支的样子看
+ * @param repository - 哪张表
+ * @param claims - 要找的唯一值
+ * @returns 几列的约束按每一列各自的值圈，可能多出几行；占着几个值的会重复
+ */
+export async function rowsHolding(
+  rows: RejectedLocalRows,
+  repository: string,
+  claims: readonly UniqueClaim[]
+): Promise<LocalRow[]> {
+  const metadata = rows.metadataOf(repository);
+  const found: LocalRow[] = [];
+  for (const sameKey of Map.groupBy(claims, ({ name }) => name).values()) {
+    const wanted = Object.fromEntries(
+      sameKey[0].columns.map(field => [field, sameKey.map(({ row }) => toLocalValue(metadata, field, row[field]))])
+    );
+    found.push(...(await rows.find(repository, wanted)));
+  }
+  return found;
 }
 
 /** 退回之后的那一行引用谁、占着哪些唯一值；远端没交回来的字段从本机现在的行补 */
