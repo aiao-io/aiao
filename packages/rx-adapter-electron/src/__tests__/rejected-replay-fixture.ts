@@ -24,6 +24,7 @@ import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { firstValueFrom, map } from 'rxjs';
 import { expect } from 'vitest';
+import type { BucketedRemote } from './bucketed-remote-fixture.js';
 import {
   type LocalDatabase,
   type ReferenceServer,
@@ -171,7 +172,7 @@ export class Device {
     { adapter, create }: LocalDatabase,
     plugins: readonly Plugin[] = [],
     dbName = `rejected-replay-${crypto.randomUUID()}`,
-    createRemote = (db: AiaoRx): ServerRemote => new ServerRemote(db, server)
+    createRemote = (db: AiaoRx): ServerRemote | BucketedRemote => new ServerRemote(db, server)
   ): Promise<Device> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
