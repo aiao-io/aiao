@@ -18,10 +18,10 @@
     },
     "coverage": {
       "executor": "nx:run-commands",
-      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-storage"],
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-storage-node"],
       "options": {
         "cwd": "packages/rx-plugin-storage",
-        "command": "vitest run --coverage",
+        "command": "vitest run --coverage --coverage.reportsDirectory=../../coverage/packages/rx-plugin-storage-node --outputFile.junit=../../coverage/packages/rx-plugin-storage-node/junit.xml",
         "env": {
           "VITEST_BROWSER": "false"
         }
@@ -40,7 +40,7 @@
       "dependsOn": ["^build", "coverage"],
       "options": {
         "cwd": "packages/rx-plugin-storage",
-        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-storage --browser=../../coverage/packages/rx-plugin-storage-browser --output=../../coverage/packages/rx-plugin-storage",
+        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-storage-node --browser=../../coverage/packages/rx-plugin-storage-browser --output=../../coverage/packages/rx-plugin-storage",
         "env": {
           "VITEST_BROWSER": "true"
         }

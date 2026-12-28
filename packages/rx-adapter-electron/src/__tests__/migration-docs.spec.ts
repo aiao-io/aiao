@@ -101,7 +101,7 @@ const DOCS = {
     relaxColumnIn: {
       PGlite: 'PGlite 直接放开：',
       SQLite:
-        'SQLite 3.53 及以上（`rx-adapter-sqlite-wasm`、`rx-adapter-wa-sqlite` 自带的都够；Electron 用 `SELECT sqlite_version()` 看）：',
+        'SQLite 3.53 及以上（`rx-adapter-wa-sqlite`、`rx-adapter-sqlite-wasm`、`rx-adapter-sqlite` 与小程序自带的都够；Electron 先用 `SELECT sqlite_version()` 查）：',
       'SQLite 低于 3.53':
         '更低的 SQLite 没有这一句（`rx-adapter-sqliteai` 是 3.50.4，`rx-adapter-tauri` 是 3.48.0），要换成一个新列：'
     }
@@ -122,7 +122,7 @@ const DOCS = {
     relaxColumnIn: {
       PGlite: 'PGlite can relax it directly:',
       SQLite:
-        'SQLite 3.53 and later (the versions bundled with `rx-adapter-sqlite-wasm` and `rx-adapter-wa-sqlite` are recent enough; on Electron, check with `SELECT sqlite_version()`):',
+        'SQLite 3.53 and later (the versions bundled with `rx-adapter-wa-sqlite`, `rx-adapter-sqlite-wasm`, `rx-adapter-sqlite` and the Mini Program adapter are recent enough; on Electron, check with `SELECT sqlite_version()` first):',
       'SQLite 低于 3.53':
         'Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:'
     }
@@ -575,20 +575,37 @@ describe.each(Object.entries(DOCS))('Schema 迁移的示例（%s）', (_language
         expect(await levels(notUpgraded)).toEqual({ 没填的: '', 清空的: '' });
       });
 
-      it.each(ways)('建表时就带着取值检查的列（%s）：换成新列的写法换不了，旧数据没动；别的放得开', async way => {
-        const kind = { type: PropertyType.enum, enum: ['low', 'high'] };
-        const Before = noteLevelled(kind);
-        const dbName = await libraryOf(Before, { title: '旧行', level: 'low' });
-        const relaxed = open(dbName, [noteLevelled({ ...kind, nullable: true })], relaxColumn(way));
-        if (way !== REPLACE) {
-          const { entities, save } = await relaxed;
-          await save(entities[0], { title: '新行' });
-          return;
-        }
-        await expect(relaxed).rejects.toThrow('删不掉 app/Note 的列 level');
-        await closeAll();
-        expect(await levels(await open(dbName, [Before]))).toEqual({ 旧行: 'low' });
+      it.each(
+        ways.flatMap(way => [
+          [way, '这一列本来就可空', () => libraryOf(NULLABLE, { title: '旧行' })] as const,
+          [way, '库里还没有这张表', () => libraryOf(Todo)] as const
+        ])
+      )('照示例放开旧列（%s），%s：照样打得开，存得了空值', async (way, _state, previous) => {
+        const { entities, save } = await open(await previous(), [NULLABLE], relaxColumn(way));
+        await expect(save(entities[0], { title: '没填' })).resolves.toBeUndefined();
       });
+
+      it.each(
+        ways.flatMap(way => [
+          [way, '枚举', { type: PropertyType.enum, enum: ['low', 'high'] }, 'low'] as const,
+          [way, '布尔', { type: PropertyType.boolean }, true] as const
+        ])
+      )(
+        '建表时就带着取值检查的列（%s，%s）：换成新列的写法换不了，旧数据没动；别的放得开',
+        async (way, _what, kind, level) => {
+          const Before = noteLevelled(kind);
+          const dbName = await libraryOf(Before, { title: '旧行', level });
+          const relaxed = open(dbName, [noteLevelled({ ...kind, nullable: true })], relaxColumn(way));
+          if (way !== REPLACE) {
+            const { entities, save } = await relaxed;
+            await save(entities[0], { title: '新行' });
+            return;
+          }
+          await expect(relaxed).rejects.toThrow('删不掉 app/Note 的列 level');
+          await closeAll();
+          expect(await levels(await open(dbName, [Before]))).toEqual({ 旧行: level });
+        }
+      );
 
       const withReference = (code: string) =>
         edited(code, /\$\{byDefault\}`/, '${byDefault} REFERENCES "app$todo"("id")`');

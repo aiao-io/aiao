@@ -59,7 +59,7 @@
 - **按身份授权的同步（epic-015）记录了五处缺口，留待以后解决**：两处是读边界上的信息泄露（同一个分区里按行细分可读时，分区日志会露出读不到的行的 id 与变更时间；推送回执区分「被拒绝」与「已不存在」，可用来探测某个 id 是否存在），三处是立项设想与实现的差异（读取隔离由实体声明、失权按授权代次原子替换、一个实体既同步又在线浏览）。owner 已定（2026-12-21）先记录、不立故事、不排期；判据、触发条件与去向见 [epic-015 未认领的缺口](epics/epic-015-identity-scoped-sync.md#未认领的缺口)。
 
 - **Admin 模板的仓外安装与独立重搭（epic-010）**：[US-528](stories/domain/US-528-admin-consumer-example.md) 的候选 AC#1 / #3，不随故事 Done 算完成。
-  业务任务已定，`@aiao/rx-admin-angular`、`@aiao/rx-model-angular` 等包在 npm 上有 0.0.31；还缺协作包 `@aiao/rx-collaboration` 的公开安装方式、
+  业务任务已定，`@aiao/rx-admin-angular`、`@aiao/rx-model-angular` 等包在 npm 上有 0.0.32；还缺协作包 `@aiao/rx-collaboration` 的公开安装方式、
   独立试用者与隔离环境，等 owner 定。
 
 ## 架构债（不成故事，有触发条件）
@@ -131,14 +131,14 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 2. 桌面宿主必须保证真实单连接事务；无法保证时 fail-fast，不降级为伪事务。
 3. Electron PGlite 使用 IPC 事务 ID 协议；Tauri 使用 Rust command 持有 rusqlite Connection，不用跨调用连接池伪装事务。
 4. 权限链：US-027 是 US-029 的声明/写入口/UI 前置，US-218 是其日志与逐实体回执前置，US-234 阶段 A 是其 Supabase 授权来源前置。排序 API 在开事务前显式判 update 权限；rx-model UI 一律 Angular/React/Vue 对称；本地判定只做快速失败，安全边界只在 RLS。
-5. 提交竞争只使用 headRevision CAS，不引入 writer lease/迁移 epoch。当前已发布 schema 10（`v0.0.31`，与 `v0.0.30` 相同）、源码 10；下一次迁移仍以 `v0.0.30` 为锚点，`v0.0.31` 是 `normal` 发布、不进桥接链，见 [发布计划](release-plan.md#桥接锚点定案)。
+5. 提交竞争只使用 headRevision CAS，不引入 writer lease/迁移 epoch。当前已发布 schema 10（`v0.0.32`，与 `v0.0.30` 相同）、源码 10；下一次迁移仍以 `v0.0.30` 为锚点，`v0.0.31` 与 `v0.0.32` 是 `normal` 发布、不进桥接链，见 [发布计划](release-plan.md#桥接锚点定案)。
 6. 搜索复用现有 API 与 parity fixture，不借另一后端专属 fallback。
 7. 小程序能力上限仍为实验性、单连接，不扩大 WAL/多页面并发/崩溃恢复保证；支持平台与设备证据按 US-211 的可行性矩阵核对，未关闭验收不扩大公开声明。
 8. 生命周期 Epic 的追加故事须有今天可复现的资源获取/释放症状，IAiaoRxPlugin 签名由类型契约守住。
 9. 状态变量复位不算生命周期病灶；新增抽象不能仅凭 Epic 惯性排期。
 10. HTTP 本体按 stable 交付，changeFeed 仍实验性；v1 changelog 方法不支持就明确抛错，不假空。
 11. HTTP 不得内部拥有本地 adapter，不实现 upsertMany/deleteByIds/getMetadataByIds；本地行缓存独立注册。
-12. 破坏性变更如实声明并附迁移页；桥接不得抬系统版本。`v0.0.31` 及之前的已在 CHANGELOG 声明，当前区间从 `v0.0.31` 起，见 [发布计划](release-plan.md#约束-12-修订破坏性改动如实声明)。
+12. 破坏性变更如实声明并附迁移页；桥接不得抬系统版本。`v0.0.32` 及之前的已在 CHANGELOG 声明，当前区间从 `v0.0.32` 起，见 [发布计划](release-plan.md#约束-12-修订破坏性改动如实声明)。
 13. US-213 暴露的协议缺陷另开故事，不改 src 或参考后端迁就客户端；回归中明确记录缺口。
 14. US-214 的 CORS 文档补全不改变协议；`__control/*` 演示开关不得进入 HTTP 协议文档。
 15. Electron 构建中 external 的运行时包必须声明在应用 dependencies，并与搬运清单和打包回归保持一致。

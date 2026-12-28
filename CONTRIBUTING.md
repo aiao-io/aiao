@@ -124,21 +124,31 @@ Use the repository pull request template. Keep issue references in the `Related 
 
 ## Releasing
 
-Releases are run by hand by the owner; versions and timing are in the [release plan](requirements/release-plan.md). The repository supports two release entries, and both run the same release preflight (`scripts/release-preflight.mjs`) first.
+Releases are run by hand by the owner; versions and timing are in the [release plan](requirements/release-plan.md). Run them in a system terminal or your editor's integrated terminal:
 
 ```sh
-pnpm run publish              # nx release publish, non-interactive
-pnpm publish:sequential       # pnpm publish per package in dependency order, works with web 2FA; a rerun skips packages already published
-pnpm run release:preflight    # run only the preflight, publish nothing
+npm login                     # a login lasts about 2 hours, so log in right before releasing
+pnpm run publish --dry-run    # list what this release would publish, publish nothing
+pnpm run publish              # release; pnpm publish:sequential is the same command
 ```
 
-The preflight requires a clean working tree. It runs the migration release manifest gate, the package composition gate, a full package build that skips the Nx cache, and `pnpm test-packages`, then checks that the commit, working tree, version, release project config, and release artifacts did not change while it ran. Any failure or change stops the release before anything is written to a registry.
+`pnpm run publish` (`scripts/publish-sequential.mjs`) runs these steps. If one fails, it stops and tells you why and what to do next:
+
+1. Confirm that the npm login is valid and the terminal is interactive, which 2FA needs.
+2. Query the registry and list the packages to publish and the ones already published.
+3. Run the release preflight (`scripts/release-preflight.mjs`; `pnpm run release:preflight` runs it alone).
+4. Publish each package in dependency order. At the first 2FA prompt, press Enter, confirm in the browser, and tick the option to skip 2FA for 5 minutes; it asks again after that.
+5. Wait until the registry shows every package. npm takes several minutes to process a package after accepting it, and the release is done only once this step passes.
+
+After a failure, follow the printed next step and rerun; published packages are skipped. Each run is recorded in `tmp/publish/<time>.log`.
+
+The preflight requires a clean working tree. It runs the migration release manifest gate, the package composition gate, a full package build that skips the Nx cache, and `pnpm test-packages`, then checks that the commit, working tree, version, release project config, and release artifacts did not change while it ran. Any failure or change stops the release before anything is written to a registry. These steps set `CI=true` themselves, so test time limits match CI and you do not need to add it; the publish command runs without it because web 2FA needs an interactive session.
 
 - Use `pnpm run publish`, not `pnpm publish`. The latter is pnpm's built-in publish command and skips the preflight.
-- `--dry-run` skips the preflight and only simulates the publish command; nothing is written to a registry.
-- `--registry=<url>` points the release at another registry, such as the local Verdaccio below; the preflight rules stay the same.
+- `--dry-run` only lists the packages to publish and to skip. It does not run the preflight or write to a registry; after a release, use it to see which packages are not visible yet.
+- `--registry=<url>` points the release at another registry, such as the local Verdaccio below. The preflight rules stay the same; the npm login and terminal are not checked.
 - `pnpm publish-local` is for the local Verdaccio only and does not run the preflight.
-- The preflight only guards these two entries. Running `npm publish`, `pnpm -r publish`, or `nx release publish` directly bypasses it; the repository cannot stop release commands run outside it.
+- The preflight only guards this entry. Running `npm publish`, `pnpm -r publish`, or `nx release publish` directly bypasses it, and the repository cannot stop that. `nx release publish` also cannot complete npm 2FA, so it always fails against npm.
 
 ## Local package publishing
 

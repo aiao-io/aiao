@@ -165,6 +165,37 @@ describe('decodeAiaoRxChangePatch 的信封校验', () => {
         'Invalid legacy AiaoRX bigint change value'
       );
     });
+
+    it.each([
+      ['几个字节', Uint8Array.of(9, 0, 255)],
+      ['十个以上', Uint8Array.from({ length: 12 }, (_, index) => 255 - index)],
+      ['空的', new Uint8Array(0)]
+    ])('binary 列上被 JSON.stringify 存成对象的字节还原回来：%s', (_label, bytes) => {
+      const stored = JSON.parse(JSON.stringify({ payload: bytes })) as Record<string, unknown>;
+
+      expect(decodeAiaoRxChangePatch(metadata, stored)).toEqual({ payload: bytes });
+    });
+
+    it.each([
+      ['序号断了', { 0: 1, 2: 3 }],
+      ['不从 0 开始', { 1: 1 }],
+      ['多出别的键', { 0: 1, length: 1 }],
+      ['超过 255', { 0: 256 }],
+      ['负数', { 0: -1 }],
+      ['小数', { 0: 1.5 }],
+      ['值是字符串', { 0: '1' }],
+      ['数组', [1, 2]],
+      ['字符串', '0102'],
+      ['数字', 1]
+    ])('binary 列上认不出来的值抛错，说清是哪个字段：%s', (_label, value) => {
+      expect(() => decodeAiaoRxChangePatch(metadata, { payload: value })).toThrow(
+        'Invalid legacy AiaoRX binary change value: public.Asset.payload'
+      );
+    });
+
+    it('bigint 列上认不出来的值同样说清是哪个字段', () => {
+      expect(() => decodeAiaoRxChangePatch(metadata, { amount: true })).toThrow('public.Asset.amount');
+    });
   });
 });
 

@@ -4,6 +4,7 @@ import { Check, ChevronDown, FileDiff, ListFilter, MoreVertical, Search } from '
 import { createElement, useEffect, useRef, useState } from 'react';
 import { diffEntryKey, formatPatchSummary } from '../utils/diff-format';
 import { gdEntryPath, gdOpColor, gdOpIcon, gdPathColor, gdTableName } from '../utils/gd';
+import { isMenuKey } from '../utils/menu-keys';
 
 /** 列表行上的一次右键；`event` 给页面定位菜单用（与 Angular 参考实现的类型一致）。 */
 export interface WorkingTreeContextMenuRequest<T> {
@@ -48,9 +49,9 @@ interface WorkingTreeChangesListProps {
 
 /**
  * 触屏没有右键：行尾 ⋯ 按钮按自身位置合成一次 contextmenu 请求，
- * 打开与右键相同的菜单（桌面端按钮隐藏，仍走原生右键）。
+ * 打开与右键相同的菜单（桌面端按钮隐藏，仍走原生右键）。行上的菜单键与 Shift+F10 也走这里。
  */
-function touchMenuRequest<T>(event: React.MouseEvent, target: T): { target: T; event: React.MouseEvent } {
+function touchMenuRequest<T>(event: React.SyntheticEvent, target: T): { target: T; event: React.MouseEvent } {
   event.stopPropagation();
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   return {
@@ -198,6 +199,10 @@ export function WorkingTreeChangesList({
                     onContextMenu={event => onMenuRequest({ target: entry, event })}
                     onKeyDown={event => {
                       if (event.key === 'Enter') onSelectEntry(entry);
+                      // macOS 的浏览器不会由按键派发 contextmenu
+                      if (!isMenuKey(event)) return;
+                      event.preventDefault();
+                      onMenuRequest(touchMenuRequest(event, entry));
                     }}
                     data-testid='wt-diff-item'
                     role='button'

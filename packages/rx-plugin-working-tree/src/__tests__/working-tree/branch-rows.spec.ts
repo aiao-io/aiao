@@ -5,10 +5,12 @@
  */
 import {
   AiaoRxChange,
+  AiaoRxMigration,
   getAiaoRxChangeEntityIdQueryValues,
   getEntityColumnName,
   getEntityMetadata,
   quoteSqlIdentifier,
+  RX_REMOTE_REBIND_NAME,
   type EntityType,
   type TransactionExecutor
 } from '@aiao/rx';
@@ -91,6 +93,8 @@ const database = (head: string | null = null) => {
   return {
     /** 整张扫过几遍提交单元表 */
     scans: () => statements.filter(sql => sql.endsWith(` FROM ${fakeTableRef(CommitChangeSet)}`)).length,
+    /** 改绑过远端，拉取进度清零了 */
+    rebound: () => probe.seed(AiaoRxMigration, [{ name: RX_REMOTE_REBIND_NAME }]),
     moveHead: (commitId: string) => void (ref.headCommitId = commitId),
     commit(
       id: string,
@@ -228,6 +232,22 @@ describe('BranchRows：这条分支没写过的行，看旁证', () => {
     db.entry('side', 'x', 'insert', { title: '一' });
     db.entry('other', 'x', 'update', { title: '二' });
     expect(await db.has(listed('INSERT', 'x'), ['x'], true)).toBe(false);
+  });
+
+  it('改绑远端之后从头重拉，也会再给一遍：没有谁新建过它，就是早就有的', async () => {
+    const db = forked();
+    db.rebound();
+    expect(await db.has(listed('INSERT', 'x'), ['x'])).toBe(true);
+    db.entry('side', 'y', 'update', { title: '别的分支改过' });
+    expect(await db.has(listed('INSERT', 'y'), ['y'])).toBe(true);
+  });
+
+  it('改绑过，别的分支新建过它（提交了，或还没提交）：对这条分支仍是新的', async () => {
+    const db = forked(['x', 'insert', { title: '一' }]);
+    db.rebound();
+    db.entry('side', 'y', 'insert', { title: '一' });
+    expect(await db.has(listed('INSERT', 'x'), ['x'])).toBe(false);
+    expect(await db.has(listed('INSERT', 'y'), ['y'])).toBe(false);
   });
 
   it.each([

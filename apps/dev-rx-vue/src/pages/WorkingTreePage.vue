@@ -2,6 +2,7 @@
 import { AiaoRxBranch, type MergeStrategy } from '@aiao/rx';
 import type { MergePreview } from '@aiao/rx-plugin-history';
 import type {
+  CommitConflict,
   CommitLogEntry,
   CommitResult,
   CommitValidationReason,
@@ -9,7 +10,8 @@ import type {
   WorkingTreeCredentials,
   WorkingTreeDiffEntry,
   WorkingTreeRestoreFailureReason,
-  WorkingTreeRestoreSessionInfo
+  WorkingTreeRestoreSessionInfo,
+  WorkingTreeStatus
 } from '@aiao/rx-plugin-working-tree';
 import { CommitValidationError, WorkingTreeDirtyError } from '@aiao/rx-plugin-working-tree';
 import { useWorkingTree, useWorktrees } from '@aiao/rx-plugin-working-tree-vue';
@@ -38,12 +40,20 @@ import type {
 } from './working-tree/utils/context-menu';
 import type { BranchDiffLoad } from './working-tree/utils/branch-diff';
 import { diffEntryKey } from './working-tree/utils/diff-format';
+import { moveFocusOffRemovedRows } from './working-tree/utils/focus-trap';
 import { startDragResize } from './working-tree/utils/drag';
 import { gdEntryPath } from './working-tree/utils/gd';
 import { currentBranchOf, WorktreeCreation } from './working-tree/utils/worktrees';
 import { useKeepLastGood } from './working-tree/utils/keep-last-good';
 
 const AUTHOR_ID = 'demo-author';
+
+/** 一份 status 里的三个捕获位：命令拿它做并发比较。 */
+const credentialsOf = (status: WorkingTreeStatus): WorkingTreeCredentials => ({
+  expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+  expectedHeadRevision: status.headRevision,
+  expectedWorkingTreeRevision: status.workingTreeRevision
+});
 
 /** 左栏宽度下限 / 上限：太窄列表读不了，太宽把右栏挤没。 */
 const ASIDE_WIDTH_MIN = 240;
@@ -52,9 +62,14 @@ const ASIDE_WIDTH_MAX = 560;
 /** 下拉面板的最小宽度：跟触发按钮同宽，但窄到读不了时保底一整列的宽度。 */
 const MIN_DROPDOWN_WIDTH = 320;
 
+/** 命令撞上别处的写入时的提示：分支在别的标签页被切走，要说出现在停在哪条分支上；其余是同一条分支上的内容变了。 */
+const conflictText = (conflict: CommitConflict): string =>
+  conflict.kind === 'activation_revision' ?
+    `The branch was switched in another tab. You are now on "${conflict.branchId}". Review it and retry.`
+  : 'Concurrent conflict: the working tree changed. Retry.';
+
 /** `restore()` 的六个被拒成因 → 用户能看懂的提示（`side_branch_target` 随导入远端提交的合并提交而来，US-319；`beyond_shallow_boundary` 随浅导入而来，US-329）。 */
-const RESTORE_REJECTION_TEXT: Record<WorkingTreeRestoreFailureReason, string> = {
-  conflict: 'Concurrent conflict: the working tree changed. Retry.',
+const RESTORE_REJECTION_TEXT: Record<Exclude<WorkingTreeRestoreFailureReason, 'conflict'>, string> = {
   dirty_working_tree: 'The working tree has uncommitted changes. Commit or discard them before restoring.',
   incompatible_schema: 'This commit contains entities the current client cannot read.',
   unreachable_target: 'This commit is not reachable from the current branch.',
@@ -121,9 +136,11 @@ let mergePreviewRequest = 0;
 let compareRequest = 0;
 let createBranchCheckRequest = 0;
 /** 应用内确认框请求（替代原生 confirm）。 */
-const confirmRequest = ref<{ kind: 'discard'; message: string } | { kind: 'delete-branch'; branchId: string } | null>(
-  null
-);
+const confirmRequest = ref<
+  | { kind: 'discard'; message: string; credentials: WorkingTreeCredentials }
+  | { kind: 'delete-branch'; branchId: string }
+  | null
+>(null);
 const mergeError = ref<string | null>(null);
 const toast = ref<{ type: 'success' | 'error'; message: string } | null>(null);
 const notice = ref<string | null>(null);
@@ -159,7 +176,12 @@ const contextMenuTarget = ref<
       readonly entity: string;
       readonly entityId: string;
     }
-  | { readonly kind: 'commit'; readonly entry: CommitLogEntry }
+  | {
+      readonly kind: 'commit';
+      readonly entry: CommitLogEntry;
+      /** 打开菜单那一刻读的捕获位：菜单开着时别处动过，恢复会被拒 */
+      readonly credentials: Promise<WorkingTreeCredentials | null>;
+    }
   | { readonly kind: 'branch'; readonly branchId: string }
   | null
 >(null);
@@ -464,7 +486,7 @@ function openCommitContextMenu(request: WorkingTreeContextMenuRequest<CommitLogE
     { id: 'sep-2', label: '', separator: true },
     { id: 'copy-commit', label: 'Copy Commit ID' }
   );
-  contextMenuTarget.value = { kind: 'commit', entry: request.target };
+  contextMenuTarget.value = { kind: 'commit', entry: request.target, credentials: freshCredentials() };
   contextMenu.value = { x: request.event.clientX, y: request.event.clientY, items };
 }
 
@@ -503,7 +525,7 @@ function handleContextMenuSelect(item: WorkingTreeContextMenuItem): void {
   }
   if (target.kind !== 'commit') return;
   const entry = target.entry;
-  if (item.id === 'restore') void restoreEntry(entry);
+  if (item.id === 'restore') void restoreEntry(entry, target.credentials);
   else if (item.id === 'create-branch') void openCreateBranch(entry, 'commit');
 }
 
@@ -617,12 +639,7 @@ async function readCommits(): Promise<void> {
  */
 async function freshCredentials(): Promise<WorkingTreeCredentials | null> {
   const status = await tree.status().catch(() => null);
-  if (status === null) return null;
-  return {
-    expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
-    expectedHeadRevision: status.headRevision,
-    expectedWorkingTreeRevision: status.workingTreeRevision
-  };
+  return status === null ? null : credentialsOf(status);
 }
 
 async function runCommit(): Promise<void> {
@@ -656,7 +673,7 @@ async function runCommit(): Promise<void> {
       result = null;
     }
     if (result !== null && !result.ok) {
-      showToast('error', 'Concurrent conflict: the working tree changed. Retry.');
+      showToast('error', conflictText(result.conflict));
     }
     if (result?.ok) {
       commitSummary.value = '';
@@ -670,39 +687,35 @@ async function runCommit(): Promise<void> {
 }
 
 /**
- * 丢弃整棵工作树的未提交改动
+ * 打开应用内确认框（替代原生 confirm：移动端样式割裂、iOS 文案截断）。
  *
  * @remarks
- * 先读条数再确认、确认后才读凭证：`discard()` 不可撤销且粒度是整棵树，而它唯一的入口是某一行上的
- * 右键菜单——「我只右键了这一行」与「丢的是全部」之间的落差，只有这一步能拦住。条数**现读**
- * 一份 status（与 diff 条目同源），读不到时回落 {@link changesCount} 快照、再读不到说
- * 「所有未提交改动」而不是编一个数字。
+ * `discard()` 不可撤销且粒度是整棵树，而它唯一的入口是某一行上的右键菜单——「我只右键了这一行」与
+ * 「丢的是全部」之间的落差，只有这一步能拦住。凭证、条数与分支名取自打开这一刻的同一份 status：
+ * 确认框开着时别处写入或切走分支，点确认会被拒，丢不到用户没看过的改动。
  */
-/** 打开应用内确认框（替代原生 confirm：移动端样式割裂、iOS 文案截断）。 */
 async function requestDiscard(): Promise<void> {
-  // 确认框里的条数**现读一份**：fetch 的 status 可能还在飞行，快照会读出 null 让文案
-  // 漏掉数字；现读拿到的才是丢弃这一刻的真实条数。读不到才回落快照，绝不编数字。
-  const freshStatus = await tree.status().catch(() => null);
-  const count = freshStatus !== null && freshStatus.entryCount > 0 ? freshStatus.entryCount : changesCount.value;
-  const scope = count === null ? 'all uncommitted changes' : `all ${count} uncommitted changes`;
+  const fresh = await tree.status().catch(() => null);
+  if (fresh === null) {
+    notice.value = 'Cannot read the working tree — refresh status before discarding.';
+    return;
+  }
+  notice.value = null;
   confirmRequest.value = {
     kind: 'discard',
-    message: `Discard ${scope} in the working tree? This covers the whole tree, not just the selected row, and cannot be undone.`
+    credentials: credentialsOf(fresh),
+    message: `Discard all ${fresh.entryCount} uncommitted changes in the working tree of "${fresh.branchId}"? This covers the whole tree, not just the selected row, and cannot be undone.`
   };
 }
 
-async function runDiscard(): Promise<void> {
+async function runDiscard(credentials: WorkingTreeCredentials): Promise<void> {
   if (worktreeBusy.value) return;
   pendingWrites.value++;
   try {
-    const credentials = await freshCredentials();
-    if (credentials === null) {
-      notice.value = 'Cannot read the working tree — refresh status before discarding.';
-      return;
-    }
-    notice.value = null;
-    await tree.discard(credentials).catch(() => undefined);
+    const result = await tree.discard(credentials).catch(() => null);
+    if (result !== null && !result.ok) showToast('error', conflictText(result.conflict));
     await refreshStatus();
+    if (result?.ok) moveFocusOffRemovedRows('[data-testid="wt-diff-list"]', '[data-testid="wt-tab-changes"]');
   } finally {
     pendingWrites.value--;
   }
@@ -714,11 +727,11 @@ async function runDiscard(): Promise<void> {
  * 恢复完的工作树是**脏的**，下一步是 commit() 或 discard()——与手写变更走同一条路，
  * 因此这里刷新 status 与 diff、不刷历史：历史在 commit 之后才会多一行。
  */
-async function restoreEntry(entry: CommitLogEntry): Promise<void> {
+async function restoreEntry(entry: CommitLogEntry, captured: Promise<WorkingTreeCredentials | null>): Promise<void> {
   if (worktreeBusy.value) return;
   pendingWrites.value++;
   try {
-    const credentials = await freshCredentials();
+    const credentials = await captured;
     if (credentials === null) {
       notice.value = 'Cannot read the working tree — refresh status before restoring.';
       return;
@@ -728,7 +741,10 @@ async function restoreEntry(entry: CommitLogEntry): Promise<void> {
     // 「拒绝」与「两份都留着」，没有入参可承载）——不带 authorId / operationId。
     const result = await tree.restore({ commitId: entry.commitId }, credentials).catch(() => null);
     if (result !== null && !result.ok) {
-      showToast('error', RESTORE_REJECTION_TEXT[result.reason] ?? `Restore rejected: ${result.reason}`);
+      showToast(
+        'error',
+        result.reason === 'conflict' ? conflictText(result.conflict) : RESTORE_REJECTION_TEXT[result.reason]
+      );
     }
     await refreshStatus();
   } finally {
@@ -924,7 +940,7 @@ async function handleConfirmRequest(): Promise<void> {
   confirmRequest.value = null;
   if (!request) return;
   if (request.kind === 'discard') {
-    await runDiscard();
+    await runDiscard(request.credentials);
   } else {
     await removeBranch(request.branchId);
   }
@@ -1517,6 +1533,7 @@ function clampAsideWidth(width: number): number {
     <!-- ═══════════════════ 应用内确认框（替代原生 confirm，移动端样式一致） ═══════════════════ -->
     <DialogShell
       v-if="confirmRequest !== null"
+      described-by="wt-confirm-message"
       labelled-by="wt-confirm-title"
       role="alertdialog"
       test-id="wt-confirm-dialog"
@@ -1530,6 +1547,7 @@ function clampAsideWidth(width: number): number {
       </h2>
       <p
         class="mb-4 text-sm"
+        id="wt-confirm-message"
         :style="{ color: 'var(--gd-muted)' }"
       >
         {{
@@ -1568,7 +1586,7 @@ function clampAsideWidth(width: number): number {
         class="alert text-sm"
         :class="{ 'alert-error': toast.type === 'error', 'alert-success': toast.type === 'success' }"
         data-testid="wt-toast"
-        role="status"
+        :role="toast.type === 'error' ? 'alert' : 'status'"
       >
         {{ toast.message }}
       </div>

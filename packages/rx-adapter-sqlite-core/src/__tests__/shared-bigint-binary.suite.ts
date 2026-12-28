@@ -64,6 +64,34 @@ export function bigintBinaryClientSuite(factory: AdapterFactory) {
       }
     });
 
+    it('keeps zero-length binary values apart from NULL', async () => {
+      const client = await factory.createClient<SqliteClientLike>(
+        `empty-binary-${factory.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      );
+      const empty = new Uint8Array(0);
+
+      try {
+        await client.execute(
+          'CREATE TABLE empty_binary (id INTEGER PRIMARY KEY, required BLOB NOT NULL, optional BLOB);'
+        );
+        await client.execute('INSERT INTO empty_binary (id, required, optional) VALUES (?, ?, ?);', [1, empty, empty]);
+        await client.execute('INSERT INTO empty_binary (id, required, optional) VALUES (?, ?, ?);', [2, empty, null]);
+
+        const stored = await client.execute(
+          'SELECT typeof(required), typeof(optional), required, optional FROM empty_binary ORDER BY id;'
+        );
+        expect(stored.results[0].rows).toEqual([
+          ['blob', 'blob', empty, empty],
+          ['blob', 'null', empty, null]
+        ]);
+
+        const matched = await client.execute('SELECT id FROM empty_binary WHERE optional = ?;', [empty]);
+        expect(matched.results[0].rows).toEqual([[1]]);
+      } finally {
+        await client.disconnect();
+      }
+    });
+
     it('paginates bigint cursors without gaps or duplicates', async () => {
       const client = await factory.createClient<SqliteClientLike>(
         `bigint-cursor-${factory.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

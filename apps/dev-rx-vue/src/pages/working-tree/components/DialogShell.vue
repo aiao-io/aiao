@@ -21,6 +21,8 @@ defineProps<{
   testId: string;
   /** 标题元素的 id：对话框的可读名 */
   labelledBy: string;
+  /** 说明元素的 id：读屏在可读名之后念它；破坏性确认要给 */
+  describedBy?: string;
   /** 对话框语义；破坏性确认使用 alertdialog */
   role?: 'dialog' | 'alertdialog';
 }>();
@@ -65,6 +67,7 @@ const onPanelKeydown = (event: KeyboardEvent): void => {
       ref="panel"
       :style="{ background: 'var(--gd-panel)' }"
       @keydown="onPanelKeydown"
+      :aria-describedby="describedBy"
       :aria-labelledby="labelledBy"
       aria-modal="true"
       :data-testid="testId"

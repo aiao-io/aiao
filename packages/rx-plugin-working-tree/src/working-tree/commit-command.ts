@@ -50,8 +50,10 @@ import {
 } from './commit-batches.js';
 import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } from './commit-conflict.js';
 import { commitActiveRestoreSession } from './restore-session-transitions.js';
+import { patchCodecOf, restoreStoredUnit } from './stored-patch.js';
 import type { WorkingTreeCommitEvent } from './working-tree-commit-event.js';
 import { WorkingTreeEntry } from './working-tree-entry.entity.js';
+import type { WorkingTreePatchCodecContext } from './working-tree-patch-codec.js';
 import { buildWorkingTreeCommitTransitionSql } from './working-tree-state-sql.js';
 import { WorkingTreeState } from './working-tree-state.entity.js';
 
@@ -146,18 +148,23 @@ export interface CommitRun {
  * 逐字段挑而不是 `{...row}`：条目行上的 `id` / `fingerprint` / `sourceChangeId` /
  * `branchId` / 时间戳是**工作树的**簿记，不属于不可变历史。整行展开的话，它们会进
  * `CommitChangeSet`，也会进内容指纹——于是同样的内容因为条目行 id 不同而算出不同的指纹。
+ *
+ * 旧版本存坏的字节在这里还原成信封：提交不可变，原样写进去就永远是坏的，没升级的设备也导不进。
  */
-const toChangeUnit = (row: WorkingTreeEntry): CommitChangeUnitContent => ({
-  unitId: row.unitId,
-  transactionId: row.transactionId,
-  namespace: row.namespace,
-  entity: row.entity,
-  entityId: row.entityId,
-  operation: row.operation,
-  patch: row.patch,
-  inversePatch: row.inversePatch,
-  origin: row.origin
-});
+const changeUnitOf =
+  (codec: WorkingTreePatchCodecContext) =>
+  (row: WorkingTreeEntry): CommitChangeUnitContent =>
+    restoreStoredUnit(codec, {
+      unitId: row.unitId,
+      transactionId: row.transactionId,
+      namespace: row.namespace,
+      entity: row.entity,
+      entityId: row.entityId,
+      operation: row.operation,
+      patch: row.patch,
+      inversePatch: row.inversePatch,
+      origin: row.origin
+    });
 
 /**
  * 把 `writeCommit()` 的 CAS 落败翻译成 {@link CommitConflict}。
@@ -374,7 +381,7 @@ export const runCommitWorkingTree = async (
     message,
     author: options.authorId,
     operationId: options.operationId,
-    units: entries.map(toChangeUnit)
+    units: entries.map(changeUnitOf(context.codec))
   });
 
   return finishCommit(executor, { entries, remaining: 0, ref, state, outcome, options, branchId: token.branchId });
@@ -397,7 +404,7 @@ export async function readCommitBatches(
     entry => currentRows.get(entry),
     memberships
   );
-  return splitCommitBatches(plan.ordered, limit, toChangeUnit, plan);
+  return splitCommitBatches(plan.ordered, limit, changeUnitOf(patchCodecOf(schema)), plan);
 }
 
 /**
@@ -470,7 +477,7 @@ export const runCommitWorkingTreeBatch = async (
     message,
     author: options.authorId,
     operationId: batch.length > 0 ? `${options.operationId}#${batch[0].id}` : options.operationId,
-    units: batch.map(toChangeUnit)
+    units: batch.map(changeUnitOf(context.codec))
   });
   const remaining = state.entryCount - batch.length;
   const run = await finishCommit(executor, {

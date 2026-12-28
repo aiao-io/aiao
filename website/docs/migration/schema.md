@@ -476,7 +476,7 @@ PGlite 直接放开：
 }
 ```
 
-SQLite 3.53 及以上（`rx-adapter-sqlite-wasm`、`rx-adapter-wa-sqlite` 自带的都够；Electron 用 `SELECT sqlite_version()` 看）：
+SQLite 3.53 及以上（`rx-adapter-wa-sqlite`、`rx-adapter-sqlite-wasm`、`rx-adapter-sqlite` 与小程序自带的都够；Electron 先用 `SELECT sqlite_version()` 查）：
 
 ```typescript
 {
@@ -559,6 +559,7 @@ SQLite 3.53 及以上（`rx-adapter-sqlite-wasm`、`rx-adapter-wa-sqlite` 自带
 1. 迁移运行时，库里只有旧版本留下的表和列。要写新字段，先用 `executor.addColumn()` 补上它；要写新实体，先用 `executor.ensureSchema([X])` 建表。
 2. 迁移记录持久化在本地库中，卸载/清空数据库会重置迁移历史。
 3. 复杂结构变更（重命名字段、拆表）建议：新增字段 → 回填 → 逐步淘汰旧字段，分几个版本完成，步骤见[在迁移里改名、删列](#在迁移里改名删列)。
+4. 不要只把已经发布过的必填字段改成可空：旧库里的列仍是非空的，要在同一版里用迁移放开，见[必填改成可空](#必填改成可空)。
 
 ## 参考
 

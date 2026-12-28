@@ -474,7 +474,7 @@ PGlite can relax it directly:
 }
 ```
 
-SQLite 3.53 and later (the versions bundled with `rx-adapter-sqlite-wasm` and `rx-adapter-wa-sqlite` are recent enough; on Electron, check with `SELECT sqlite_version()`):
+SQLite 3.53 and later (the versions bundled with `rx-adapter-wa-sqlite`, `rx-adapter-sqlite-wasm`, `rx-adapter-sqlite` and the Mini Program adapter are recent enough; on Electron, check with `SELECT sqlite_version()` first):
 
 ```typescript
 {
@@ -557,6 +557,7 @@ Upgrading one version at a time does not reveal the trigger problem: every time 
 1. While migrations run, the database only has the tables and columns left by the old version. To write a new field, add its column first with `executor.addColumn()`. To write a new entity, create its table first with `executor.ensureSchema([X])`.
 2. Migration records persist in the local database; uninstalling or wiping the database resets migration history.
 3. For complex structural changes (field renames, table splits), the recommended approach is: add fields → backfill → retire old fields gradually, across several releases. The steps are in [Renaming or dropping a column in a migration](#renaming-or-dropping-a-column-in-a-migration).
+4. Do not just make a required field nullable once it has been released. The column in existing databases still does not accept an empty value; relax it with a migration in the same release, see [Making a required field nullable](#making-a-required-field-nullable).
 
 ## See also
 

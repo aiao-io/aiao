@@ -905,26 +905,32 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
 
     describe('改绑远端之后从头重拉：早就有的行又以新建的样子来一遍', () => {
       const KEPT = { title: '早就有', note: '备注' };
+      const pull = (db: AiaoRx) => db.syncManager.pull();
 
-      const reboundCard = async (isSwitched: boolean, isCommitted: boolean) => {
-        const script = newScript();
-        remoteWrite(script, 'INSERT', EntryCard, uuid(), KEPT);
-        const pull = (db: AiaoRx) => db.syncManager.pull();
-        const rx = await open(script, isCommitted ? undefined : pull);
-        if (isCommitted) {
-          await pull(rx);
-          await commitAll(rx);
-        }
-        if (isSwitched) {
-          await rx.versionManager.createBranch('work');
-          await rx.versionManager.switchBranch('work');
-          await rx.versionManager.switchBranch('main');
-        }
+      const visit = async (rx: AiaoRx, branchId: string, during: () => Promise<unknown> = async () => undefined) => {
+        await rx.versionManager.createBranch(branchId);
+        await rx.versionManager.switchBranch(branchId);
+        await during();
+        await rx.versionManager.switchBranch('main');
+      };
+
+      const rebind = async (rx: AiaoRx) => {
         vi.spyOn(ScriptedRemote.prototype, 'backendId').mockResolvedValue('rebuilt');
         await rx.syncManager.rebindRemoteBackend();
-        await pull(rx);
-        return rx;
       };
+
+      /** 启用提交能力之前就拉到了一行；`visited` 是启用之后切走又切回来过 */
+      const known = async (visited = true) => {
+        const script = newScript();
+        const id = uuid();
+        remoteWrite(script, 'INSERT', EntryCard, id, KEPT);
+        const rx = await open(script, pull);
+        if (visited) await visit(rx, 'work');
+        return { rx, script, id };
+      };
+
+      const operationsOf = async (rx: AiaoRx) =>
+        (await entriesOf(rx)).map(({ entityId, operation }) => [entityId, operation]).sort();
 
       const expectKept = async (rx: AiaoRx) => {
         expect(await entriesOf(rx)).toEqual([]);
@@ -933,22 +939,162 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
       };
 
       it('从没切过分支：不算新增，放弃不会删掉它', async () => {
-        await expectKept(await reboundCard(false, false));
+        const { rx } = await known(false);
+        await rebind(rx);
+        await pull(rx);
+        await expectKept(rx);
       });
 
       it('切过分支、提交过的：不算新增，放弃不会删掉它', async () => {
-        await expectKept(await reboundCard(true, true));
-      });
-
-      // 已知限制，写在发布说明里：重拉的几页和平常拉取分不开，库里也没有留下记号，要分开得加一列
-      it.fails('切过分支、启用提交能力之前就有的：不算新增，放弃不会删掉它', async () => {
-        await expectKept(await reboundCard(true, false));
-      });
-
-      it('切过分支、启用提交能力之前就有的：先提交一次再放弃，不会删掉它', async () => {
-        const rx = await reboundCard(true, false);
+        const script = newScript();
+        remoteWrite(script, 'INSERT', EntryCard, uuid(), KEPT);
+        const rx = await open(script);
+        await pull(rx);
         await commitAll(rx);
+        await visit(rx, 'work');
+        await rebind(rx);
+        await pull(rx);
         await expectKept(rx);
+      });
+
+      it.each([
+        ['pull()', (db: AiaoRx) => db.syncManager.pull({ limit: 1 })],
+        ['pullRepository()', (db: AiaoRx) => db.syncManager.pullRepository('public', 'EntryCard', { limit: 1 })]
+      ])(
+        '切过分支、启用提交能力之前就有的，%s 一页一条：只拉了一页、拉完了，都不算新增，放弃与推送都不删它',
+        async (_name, pullPage) => {
+          const { rx, script, id } = await known();
+          const [second, added] = [uuid(), uuid()];
+          remoteWrite(script, 'INSERT', EntryCard, second, { title: '提交过', note: '' });
+          await pull(rx);
+          await commitAll(rx);
+          remoteWrite(script, 'INSERT', EntryCard, added, { title: '真的新增', note: '' });
+          await rebind(rx);
+          expect(await entriesOf(rx)).toEqual([]);
+          await pullPage(rx);
+          expect(await entriesOf(rx)).toEqual([]);
+          await pullPage(rx);
+          await pullPage(rx);
+          expect(await operationsOf(rx)).toEqual([[added, 'insert']]);
+
+          await discardAll(rx);
+          expect((await tablesOf(rx)).map(({ entityId }) => entityId).sort()).toEqual([id, second].sort());
+          echoPushes(script);
+          await rx.syncManager.push();
+          const deleted = script.log.filter(({ type }) => type === 'DELETE').map(({ entityId }) => entityId);
+          expect(deleted).toEqual([added]);
+        }
+      );
+
+      it('远端重建时值变了：记成修改，放弃回到原来的值', async () => {
+        const { rx, script, id } = await known();
+        await rebind(rx);
+        Object.assign(script.log[0].patch!, { title: '重建后的' });
+        await pull(rx);
+        const [entry] = await entriesOf(rx);
+        expect(entry).toMatchObject({ entityId: id, operation: 'update', inversePatch: { title: KEPT.title } });
+        await discardAll(rx);
+        expect(titlesOf(await tablesOf(rx))).toEqual([[KEPT.title, KEPT.note]]);
+      });
+
+      it('重拉之后提交过，再恢复到改绑之前的提交：早就有的行还在、回到原来的值，只退掉真的新增', async () => {
+        const { rx, script, id } = await known();
+        const [second, added] = [uuid(), uuid()];
+        remoteWrite(script, 'INSERT', EntryCard, second, { title: '提交过', note: '' });
+        await pull(rx);
+        await commitAll(rx);
+        const before = await tablesOf(rx);
+        const [{ commitId }] = (await rx.workingTree.listCommits()).entries;
+
+        await rebind(rx);
+        Object.assign(script.log[0].patch!, { title: '重建后的' });
+        remoteWrite(script, 'INSERT', EntryCard, added, { title: '真的新增', note: '' });
+        await pull(rx);
+        await commitAll(rx);
+        expect(await tablesOf(rx)).toHaveLength(3);
+
+        const { branchId, activationRevision, headRevision, workingTreeRevision } = await rx.workingTree.status();
+        const restored = await rx.workingTree.restore(
+          { commitId },
+          {
+            expectedBranch: { branchId, activationRevision },
+            expectedHeadRevision: headRevision,
+            expectedWorkingTreeRevision: workingTreeRevision
+          }
+        );
+        expect(restored).toMatchObject({ ok: true, restoredCount: 2 });
+        expect(await operationsOf(rx)).toEqual(
+          [
+            [id, 'update'],
+            [added, 'delete']
+          ].sort()
+        );
+        const titles = (rows: ColdReplaySnapshot) => titlesOf(rows).sort();
+        expect(titles(await tablesOf(rx))).toEqual(titles(before));
+        echoPushes(script);
+        await rx.syncManager.push();
+        const deleted = script.log.filter(({ type }) => type === 'DELETE').map(({ entityId }) => entityId);
+        expect(deleted).toEqual([added]);
+      });
+
+      it.each([
+        ['重拉之前', true],
+        ['重拉之后', false]
+      ])('没提交的修改，%s改的：还在，放弃只退掉它', async (_name, isEarlier) => {
+        const { rx, id } = await known();
+        const edit = async () => {
+          const card = (await firstValueFrom(EntryCard.get(id as never))) as EntryCard;
+          await Object.assign(card, { title: '我改的' }).save();
+        };
+        await rebind(rx);
+        if (isEarlier) await edit();
+        await pull(rx);
+        if (!isEarlier) await edit();
+        expect(titlesOf(await tablesOf(rx))).toEqual([['我改的', KEPT.note]]);
+        expect((await entriesOf(rx))[0]).toMatchObject({ operation: 'update', origin: 'local' });
+        await discardAll(rx);
+        expect(titlesOf(await tablesOf(rx))).toEqual([[KEPT.title, KEPT.note]]);
+      });
+
+      it('别的分支拉来、还没提交的行：在 main 上仍是新增，放弃撤得掉', async () => {
+        const { rx, script, id } = await known(false);
+        const added = uuid();
+        await visit(rx, 'work', async () => {
+          remoteWrite(script, 'INSERT', EntryCard, added, { title: '新来的', note: '' });
+          await pull(rx);
+        });
+        await rebind(rx);
+        await pull(rx);
+        expect(await operationsOf(rx)).toEqual([[added, 'insert']]);
+        await discardAll(rx);
+        expect((await tablesOf(rx)).map(({ entityId }) => entityId)).toEqual([id]);
+      });
+
+      it('改绑之后先在别的分支上重拉：两边都不算新增', async () => {
+        const { rx, script } = await known(false);
+        const added = uuid();
+        await rx.versionManager.createBranch('work');
+        await rebind(rx);
+        remoteWrite(script, 'INSERT', EntryCard, added, { title: '新来的', note: '' });
+        for (const branchId of ['work', 'main']) {
+          await rx.versionManager.switchBranch(branchId);
+          await pull(rx);
+          expect(await operationsOf(rx)).toEqual([[added, 'insert']]);
+        }
+      });
+
+      it('带过来的那条分支删掉了，没有证据说是新增：不记，放弃也不删它', async () => {
+        const { rx, script } = await known(false);
+        await visit(rx, 'work', async () => {
+          remoteWrite(script, 'INSERT', EntryCard, uuid(), { title: '新来的', note: '' });
+          await pull(rx);
+        });
+        await rx.versionManager.removeBranch('work');
+        await rebind(rx);
+        await pull(rx);
+        expect(await entriesOf(rx)).toEqual([]);
+        await discardAll(rx);
+        expect(await tablesOf(rx)).toHaveLength(2);
       });
     });
 

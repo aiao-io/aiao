@@ -270,6 +270,8 @@ Returns `WorkingTreeDiff`: `branchId`, `baseHeadCommitId` (`null` when the branc
 
 `WorkingTreeDiffEntry`'s columns align one-to-one with `CommitChangeSet` — on commit, these units become the change set as-is: `unitId`, `transactionId` (`null` for a single `save()`), `namespace`, `entity`, `entityId`, `operation`, `patch`, `inversePatch`, `origin` (`'local' | 'remote_sync'`).
 
+`patch` / `inversePatch` are in stored form: `bigint` / `binary` columns are wrapped as `{ $rxdbChangeValue: … }`, and encrypted columns are envelope strings. Read the business row when you need the plain value; after a commit, `commitChanges()` returns restored values.
+
 ## Commit and discard
 
 ### `commit(message, options)`
@@ -770,6 +772,12 @@ Push any unpushed changes before you replace the database.
 | `units`              | All change units in ascending `sequence`, in **stored form**: `bigint` / `binary` columns are wrapped as `{ $rxdbChangeValue: … }`, encrypted columns are envelope strings, and every value is a JSON value |
 
 Each unit has nine fields: `unitId`, `transactionId` (uuid or `null`), `namespace`, `entity`, `entityId`, `operation` (`insert` only has `patch`, `delete` only has `inversePatch`, `update` has both), `patch`, `inversePatch`, `origin` (`local` / `remote_sync`).
+
+**`binary` values left by 0.0.32 and earlier**: those versions stored bytes as an object such as `{ "0": 9, "1": 0 }`, and saving a `bigint` column failed outright. From 0.0.33 both are stored wrapped as above, and old values are restored on read, so no migration is needed:
+
+- Uncommitted changes: what `diff()` shows and what `commit()` writes is already wrapped, and `discard()` goes back to HEAD as usual.
+- Already committed: reading the details, restoring and switching branches in this database all give the original bytes, and devices on 0.0.33 or later can import them. Commits are immutable and `contentFingerprint` covers what was stored at the time, so exporting them again hands them over as they are: **devices on 0.0.32 or earlier still cannot import these commits** and have to upgrade first.
+- A `binary` column holding something that is neither the wrapper nor bytes numbered consecutively from `"0"`: the command that reads it throws a `TypeError` naming `namespace.Entity.field`. It is never skipped or cleared.
 
 ### Server side: the `./exchange` subpath
 
