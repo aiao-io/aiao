@@ -696,7 +696,70 @@ const NAMING = {
     // 拉取往本机日志补记的一条算在哪个位置：同步插件写，历史插件切换、对比、合并分支时读。和 `LOCAL_ONLY_REMOTE_ID` 一样
     // 是变更日志自己的记法，与提交能力无关；写和读各存一份口径，对不上就会把一直都在的行当成刚建的删掉。
     'changePositionOf',
-    'RESTATED_LOCAL_ID'
+    'RESTATED_LOCAL_ID',
+    // US-045 旧库自动补列。`MigrationExecutor` / `MigrationColumn` 是应用写迁移时 `up()` 收到的句柄与
+    // `addColumn` 的列定义，`AiaoRxColumnDrift*` 是应用接住补不了的列时要读的错误，都要能命名。
+    // 其余是判定原语：哪些列能补、缺列与多列怎么报、一次升级里迁移动过哪些表与列（`MigrationSchemaLog`）、
+    // 复合外键引用着的旧列上缺的唯一索引能不能补（`planReferencedIndexes`）、
+    // 建索引时名字还被旧的占着怎么让开、旧数据满不满足（`planIndexRebuild`、`assertUniqueValues`）、
+    // 迁移删列时跟着没了的索引有哪些（`lostIndexes`）、应用自己的哪些触发器与视图要先让开（`mentionsIdentifier`）、
+    // 重放旧的新增记录时缺值填什么（列上自己的默认值什么时候要读、怎么按表交接）、默认值算不算当前时刻、当前时刻存成什么。
+    // SQLite 系与 PGlite 的适配器、工作树插件的导入核对都要用同一份，各写一份就是两种「这一列能补」。
+    // 它们与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。逐名登记，不放宽成前缀。
+    'appObjectsReason',
+    'assertEntityColumns',
+    'assertIndexesReplaceable',
+    'assertUniqueValues',
+    'canRebuildIndex',
+    'changesTableStructure',
+    'ColumnDefaults',
+    'columnDefaultsKey',
+    'ColumnDriftStatements',
+    'CountDuplicates',
+    'currentTimestampValue',
+    'DanglingReferences',
+    'declaredColumnNames',
+    'EntityColumnDefaults',
+    'EntityTableColumns',
+    'fillReplayedValues',
+    'hasUniqueValues',
+    'isCurrentTimestampDefault',
+    'lacksColumnValues',
+    'lostIndexes',
+    'mentionsIdentifier',
+    'MigrationColumn',
+    'migrationColumnDefault',
+    'migrationColumnProperty',
+    'MigrationExecutor',
+    'MigrationSchemaLog',
+    'NO_COLUMN_DEFAULTS',
+    'plainIndexesUsing',
+    'planIndexRebuild',
+    'planReferencedIndexes',
+    'RebuildableIndex',
+    'RebuiltIndexes',
+    'referencedColumnReason',
+    'ReferencedColumns',
+    'referencedColumnsOf',
+    'ReferencedIndexBuild',
+    'ReferencedIndexDeclaration',
+    'ReferencedIndexPlan',
+    'ReferencedIndexReader',
+    'ReferencedKey',
+    'referencedKeyOf',
+    'replayedMissingValue',
+    'resolveSchemaEntities',
+    'sameColumns',
+    'SchemaEntities',
+    'StoredIndex',
+    'StoredNames',
+    'undroppableColumnError',
+    'UnindexedReason',
+    'UnindexedReference',
+    'AiaoRxColumnDrift',
+    'AiaoRxColumnDriftColumn',
+    'AiaoRxColumnDriftError',
+    'AiaoRxColumnDriftReason'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],

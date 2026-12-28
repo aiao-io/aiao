@@ -54,7 +54,7 @@ Declaration rules:
 
 :::warning Enabling on an existing entity
 
-Columns of an existing table are not altered to `NOT NULL` — the engine only creates missing tables, it never alters columns. When you enable manual ordering on an existing entity, existing rows must be backfilled with keys explicitly in a migration. For a `NOT NULL` constraint at the DDL level you need a new entity.
+When you enable manual ordering on an existing entity, the sort key column is required and has no default, so it is not added automatically. Add it with `executor.addColumn()` in a migration and backfill the existing rows with keys explicitly; see [Schema migrations](../migration/schema.md#adding-a-column-in-a-migration). A column added this way allows NULL in existing databases; for a `NOT NULL` constraint at the DDL level you need a new entity.
 
 :::
 

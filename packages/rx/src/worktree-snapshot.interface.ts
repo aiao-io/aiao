@@ -11,6 +11,7 @@
 
 import type { EntityType } from './entity/entity.interface.js';
 import type { SwitchVersionActions } from './sync-contract/VersionManager.interface.js';
+import type { EntityColumnDefaults } from './system/replayed-defaults.js';
 
 /**
  * 分页游标：上一页最后一行的位置。
@@ -49,4 +50,11 @@ export interface WorktreeSnapshotImport {
    * 补丁是变更日志里的存储形态，加密列是信封；只含快照实例上有的实体。
    */
   readonly actions: SwitchVersionActions;
+  /**
+   * 主库各表的列给旧行的值，补增量里没给的字段；没有要补的就是空的。
+   *
+   * @remarks
+   * 快照库的表按现在的声明新建，列上的默认值不是主库旧行当时得到的那个，不能就地去读。
+   */
+  readonly columnDefaults: EntityColumnDefaults;
 }

@@ -145,6 +145,64 @@ export {
   type LiftedUniqueConstraint
 } from './system/unique-handover.js';
 export { orderUniqueWrites, type UniqueWritePlan, type VerifiedWritePlan } from './system/unique-write-order.js';
+// 旧库补列（US-045）的共享核心：两后端按同一口径判断哪些列能补、报错怎么写。
+export { appObjectsReason, mentionsIdentifier } from './system/app-objects.js';
+export {
+  assertEntityColumns,
+  currentTimestampValue,
+  declaredColumnNames,
+  isCurrentTimestampDefault,
+  migrationColumnDefault,
+  migrationColumnProperty,
+  plainIndexesUsing,
+  referencedColumnReason,
+  resolveSchemaEntities,
+  undroppableColumnError,
+  type ColumnDriftStatements,
+  type EntityTableColumns,
+  type SchemaEntities
+} from './system/column-drift.js';
+export { MigrationSchemaLog, type DanglingReferences } from './system/migration-schema-log.js';
+// 复合外键引用的唯一索引旧表上还没有：两后端按同一口径判断能不能补、报错怎么写（US-045）。
+export {
+  assertIndexesReplaceable,
+  planReferencedIndexes,
+  referencedColumnsOf,
+  referencedKeyOf,
+  sameColumns,
+  type ReferencedColumns,
+  type ReferencedIndexBuild,
+  type ReferencedIndexDeclaration,
+  type ReferencedIndexPlan,
+  type ReferencedIndexReader,
+  type ReferencedKey,
+  type UnindexedReason,
+  type UnindexedReference
+} from './system/referenced-index.js';
+// 旧表上建索引时名字还被旧的占着：两后端按同一口径让开或者报错（US-045）。
+export {
+  assertUniqueValues,
+  canRebuildIndex,
+  hasUniqueValues,
+  planIndexRebuild,
+  type CountDuplicates,
+  type RebuildableIndex,
+  type RebuiltIndexes,
+  type StoredIndex
+} from './system/index-rebuild.js';
+// 迁移跑完之后不见了的索引：两后端按同一口径找出来，在升级的事务里建回去（US-045）。
+export { lostIndexes, type StoredNames } from './system/lost-indexes.js';
+// 重放旧的新增记录时，记录里没有的字段写什么：两后端与 `@aiao/rx-plugin-working-tree` 的导入核对同一口径。
+export {
+  NO_COLUMN_DEFAULTS,
+  changesTableStructure,
+  columnDefaultsKey,
+  fillReplayedValues,
+  lacksColumnValues,
+  replayedMissingValue,
+  type ColumnDefaults,
+  type EntityColumnDefaults
+} from './system/replayed-defaults.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
 export * from './system/constraint-drift.js';
