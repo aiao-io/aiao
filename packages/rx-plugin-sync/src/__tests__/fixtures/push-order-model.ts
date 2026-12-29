@@ -5,6 +5,8 @@
  * 远端照参考 SQL 的 `rx_mutations` 写：一次请求里先新建、再修改、后删除；撞上唯一值的往后放，等同一次请求里别的写完再试；
  * 一轮下来一条都没写进去、还有真撞上的，整次请求作废。真库上的结果由 `rx-adapter-pglite` 的 `push-order-convergence.spec.ts` 检验，
  * 这里不开库，一秒能跑几千串，专门找「先推什么后推什么」排错的情形。
+ *
+ * 另一组（{@link createRestatedCase}）里，别的设备也删过几行：本机拉取之后，在日志最后补记留下来的行和再删一次的行。
  */
 import {
   AiaoRxChange,
@@ -17,6 +19,7 @@ import {
   PropertyType,
   RelationKind
 } from '@aiao/rx';
+import { restatedAt } from '../../pending-merge.js';
 import { type CompactedActionKind, entryIdOf } from '../../push-entries.js';
 import { rowsToRead } from '../../push-unique-values.js';
 import { arrangePushSteps, type PushStep, type PushTable } from '../../push-write-order.js';
@@ -174,6 +177,12 @@ interface LoggedWrite {
   readonly inverse: ModelRow | null;
 }
 
+/** 记进日志的一条；补记的不属于哪个事务 */
+interface LoggedChange extends LoggedWrite {
+  readonly transactionId: string | null;
+  readonly restated?: boolean;
+}
+
 type WriteLog = (write: LoggedWrite) => void;
 
 /** 几张表，写的时候核对唯一值与外键 */
@@ -188,6 +197,12 @@ class ModelDb {
 
   rowsOf(table: string): ReadonlyMap<string, ModelRow> {
     return this.#rows.get(table)!;
+  }
+
+  /** @param key - `表#编号` */
+  has(key: string): boolean {
+    const [table, id] = key.split('#');
+    return this.rowsOf(table).has(id);
   }
 
   clone(): ModelDb {
@@ -434,6 +449,18 @@ class ModelDevice {
     return writes;
   }
 
+  /** 随便少掉一两行，不记日志，编号也不再用：早就删了、推上去了，别的设备又建了回来 */
+  lose(): readonly LoggedWrite[] {
+    const lost = removeSome(this.db, this.#tables, this.#dice);
+    for (const { table, id } of lost) {
+      this.#removed.set(
+        table,
+        (this.#removed.get(table) ?? []).filter(each => each !== id)
+      );
+    }
+    return lost;
+  }
+
   #act(table: ModelTable, log: WriteLog): void {
     const ids = [...this.db.rowsOf(table.name).keys()];
     const chance = this.#dice.next();
@@ -504,6 +531,40 @@ export interface ModelCase {
   readonly tables: readonly (PushTable & { readonly name: string })[];
 }
 
+const keyOf = ({ table, id }: Pick<LoggedWrite, 'table' | 'id'>): string => `${table}#${id}`;
+
+/** 几个事务，一个里一步；有 `togetherChance` 的机会是 2～4 步 */
+const transactionsOf = (
+  device: ModelDevice,
+  dice: ModelDice,
+  count: number,
+  togetherChance: number,
+  from = 1
+): LoggedChange[] =>
+  Array.from({ length: count }, (_, index) => {
+    const steps = dice.next() < togetherChance ? 2 + Math.floor(dice.next() * 3) : 1;
+    const writes = Array.from({ length: steps }, () => device.step()).flat();
+    return writes.map(write => ({ ...write, transactionId: `t${from + index}` }));
+  }).flat();
+
+const caseOf = (
+  schema: readonly ModelTable[],
+  server: ModelDb,
+  local: ModelDb,
+  writes: readonly LoggedChange[]
+): ModelCase => {
+  const tables = schema.map(({ name, metadata }) => {
+    const localChanges = writes.flatMap((write, index) =>
+      write.table === name ? [changeOf(metadata, write, index + 1)] : []
+    );
+    const rows = local.rowsOf(name);
+    const read = rowsToRead(metadata, localChanges).map(String);
+    const currentRows = new Map(read.flatMap(id => (rows.has(id) ? [[id, { id, ...rows.get(id) }]] : [])));
+    return { name, metadata, localChanges, currentRows };
+  });
+  return { server, local, tables: tables.filter(({ localChanges }) => localChanges.length > 0) };
+};
+
 /**
  * 按种子生成一串改动
  *
@@ -514,33 +575,161 @@ export function createModelCase(schema: readonly ModelTable[], seed: number, tog
   const device = new ModelDevice(schema, dice);
   for (let step = 0; step < 6; step += 1) device.step();
   const server = device.db.clone();
-  const writes: (LoggedWrite & { readonly transactionId: string })[] = [];
-  for (let transaction = 1; transaction <= 10; transaction += 1) {
-    const count = dice.next() < togetherChance ? 2 + Math.floor(dice.next() * 3) : 1;
-    const steps = Array.from({ length: count }, () => device.step()).flat();
-    writes.push(...steps.map(write => ({ ...write, transactionId: `t${transaction}` })));
+  return caseOf(schema, server, device.db, transactionsOf(device, dice, 10, togetherChance));
+}
+
+/** 随便删一两行，照外键带走下级；交回一起没有了的，下级在前 */
+const removeSome = (db: ModelDb, schema: readonly ModelTable[], dice: ModelDice): LoggedWrite[] => {
+  const removed: LoggedWrite[] = [];
+  for (let left = dice.pick([1, 1, 2]); left > 0; left -= 1) {
+    const { name } = dice.pick(schema);
+    const ids = [...db.rowsOf(name).keys()];
+    if (ids.length === 0) continue;
+    const writes: LoggedWrite[] = [];
+    if (db.attempt(() => db.remove(name, [dice.pick(ids)], write => writes.push(write)))) continue;
+    removed.push(...writes.filter(({ type }) => type === 'DELETE'));
   }
-  const tables = schema.map(({ name, metadata }) => {
-    const localChanges = writes.flatMap((write, index) =>
-      write.table === name ? [changeOf(metadata, write, index + 1)] : []
-    );
-    const rows = device.db.rowsOf(name);
-    const read = rowsToRead(metadata, localChanges).map(String);
-    const currentRows = new Map(read.flatMap(id => (rows.has(id) ? [[id, { id, ...rows.get(id) }]] : [])));
-    return { name, metadata, localChanges, currentRows };
+  return removed;
+};
+
+/** 一次拉取：别的设备删了几行 */
+interface Removals {
+  readonly schema: readonly ModelTable[];
+  readonly local: ModelDb;
+  /** 每一行没推的改动，按 `表#编号` */
+  readonly histories: ReadonlyMap<string, readonly LoggedChange[]>;
+  /** 别的设备删掉的行，按 `表#编号`，下级在前 */
+  readonly gone: ReadonlyMap<string, LoggedWrite>;
+}
+
+/** 本机有的每一行里，不为空的外键 */
+const pointersIn = ({ schema, local }: Removals) =>
+  schema.flatMap(({ name: table, references }) =>
+    references.flatMap(({ field, parent, onDelete }) =>
+      [...local.rowsOf(table)]
+        .filter(([, row]) => typeof row[field] === 'string')
+        .map(([id, row]) => ({
+          ...{ table, id, field, onDelete, key: keyOf({ table, id }) },
+          target: keyOf({ table: parent, id: String(row[field]) })
+        }))
+    )
+  );
+
+/** 别人删掉的行里留下来的：本机改过的，和本机放了新东西在里面的，一层层往上 */
+const keptRows = (removals: Removals): ReadonlySet<string> => {
+  const { histories, gone } = removals;
+  const kept = new Set([...gone.keys()].filter(key => histories.get(key)?.every(({ type }) => type === 'UPDATE')));
+  const placed = pointersIn(removals).filter(({ target }) => gone.has(target) && !histories.has(target));
+  for (let known = -1; known < kept.size;) {
+    known = kept.size;
+    for (const pointer of placed) if (isPlacedHere(removals, kept, pointer)) kept.add(pointer.target);
+  }
+  return kept;
+};
+
+/** 本机放进去的：新建的、改过这条外键的，和本机留下来的 */
+const isPlacedHere = (
+  { histories }: Removals,
+  kept: ReadonlySet<string>,
+  { key, field }: { readonly key: string; readonly field: string }
+): boolean =>
+  kept.has(key) || (histories.get(key) ?? []).some(({ type, patch }) => type === 'INSERT' || field in (patch ?? {}));
+
+/** 补记的几组，一组是连着写下的 */
+const restatementsOf = (removals: Removals, kept: ReadonlySet<string>): LoggedChange[][] => {
+  const { local, histories, gone } = removals;
+  const restated = (write: LoggedWrite): LoggedChange => ({ ...write, transactionId: null, restated: true });
+  const recreated = [...gone].flatMap(([key, { table, id }]) => {
+    if (!kept.has(key)) return [];
+    // 新建的是改动之前的样子，改动照抄在后面
+    const edits = histories.get(key) ?? [];
+    const row = local.rowsOf(table).get(id)!;
+    const patch = edits.reduceRight<ModelRow>((values, { inverse }) => ({ ...values, ...inverse }), row);
+    return [[restated({ table, type: 'INSERT', id, patch, inverse: null }), ...edits]];
   });
-  return { server, local: device.db, tables: tables.filter(({ localChanges }) => localChanges.length > 0) };
+  // 远端删它的时候置空了下级的外键，放回去
+  const putBack = pointersIn(removals)
+    .filter(pointer => pointer.onDelete === SET_NULL && kept.has(pointer.target))
+    .filter(pointer => !isPlacedHere(removals, kept, pointer))
+    .map(({ table, id, field }) => {
+      const patch = { [field]: local.rowsOf(table).get(id)![field] };
+      return [restated({ table, type: 'UPDATE', id, patch, inverse: { [field]: null } })];
+    });
+  return [...recreated, ...putBack];
+};
+
+/** 有没有哪一条指着远端这时没有的行 */
+const pointsAtLost = (
+  schema: readonly ModelTable[],
+  changes: readonly LoggedChange[],
+  lost: ReadonlySet<string>
+): boolean => {
+  const absent = new Set(lost);
+  return changes.some(change => {
+    const { references } = schema.find(({ name }) => name === change.table)!;
+    if (change.type === 'INSERT') absent.delete(keyOf(change));
+    return references.some(({ field, parent }) =>
+      absent.has(keyOf({ table: parent, id: String(change.patch?.[field]) }))
+    );
+  });
+};
+
+/**
+ * 同 {@link createModelCase}，另有别的设备也删过几行、把本机早就没有的几行又建了回来
+ *
+ * @returns 本机的改动中途指过一行、那一行跟着别人删掉了的不算，为 `undefined`：推不推得上去与补记的无关
+ *
+ * @remarks
+ * 拉取照 `pending-fit.ts` 与 `pending-parents.ts`：别人删掉的，本机改过的、放了新东西在里面的留下，重新建到远端，
+ * 别的跟着删；本机早就没有的再删一次。这些都补记在日志最后，之后本机又改几步。
+ */
+export function createRestatedCase(
+  schema: readonly ModelTable[],
+  seed: number,
+  togetherChance: number
+): ModelCase | undefined {
+  const dice = new ModelDice(seed);
+  const device = new ModelDevice(schema, dice);
+  for (let step = 0; step < 8; step += 1) device.step();
+  const server = device.db.clone();
+  const returned = dice.next() < 0.4 ? device.lose() : [];
+  const own = transactionsOf(device, dice, 10, togetherChance);
+  const removals: Removals = {
+    ...{ schema, local: device.db, histories: Map.groupBy(own, keyOf) },
+    gone: new Map(removeSome(server, schema, dice).map(write => [keyOf(write), write]))
+  };
+  const { histories, gone } = removals;
+  const kept = keptRows(removals);
+  const groups = [
+    ...restatementsOf(removals, kept),
+    ...returned.map(write => [{ ...write, transactionId: null, restated: true }])
+  ];
+  for (const [key, { table, id }] of gone) if (!kept.has(key) && !histories.has(key)) device.db.remove(table, [id]);
+  // 两边都删了的，删之前改过什么不用再推；留下来的，改动已经照抄在后面
+  const left = own.filter(change => {
+    const key = keyOf(change);
+    const history = histories.get(key)!;
+    if (!gone.has(key)) return true;
+    return !kept.has(key) && history.indexOf(change) >= history.findLastIndex(({ type }) => type === 'DELETE');
+  });
+  if (pointsAtLost(schema, left, new Set([...gone.keys()].filter(key => !kept.has(key))))) return undefined;
+  const restated = groups.map(group => ({ group, at: dice.next() })).sort((one, other) => one.at - other.at);
+  const later = transactionsOf(device, dice, dice.pick([0, 0, 1, 3]), togetherChance, 11);
+  return caseOf(schema, server, device.db, [...left, ...restated.flatMap(({ group }) => group), ...later]);
 }
 
 const changeOf = (
   { namespace, name: entity }: EntityMetadata,
-  { id: entityId, type, patch, inverse, transactionId }: LoggedWrite & { readonly transactionId: string },
+  { id: entityId, type, patch, inverse, transactionId, restated }: LoggedChange,
   id: number
-): AiaoRxChange =>
-  Object.assign(Object.create(AiaoRxChange.prototype) as AiaoRxChange, {
+): AiaoRxChange => {
+  // 补记的才记最早的时间，动手改的都有自己的时间
+  const at = restated ? restatedAt() : new Date(id);
+  return Object.assign(Object.create(AiaoRxChange.prototype) as AiaoRxChange, {
     ...{ id, namespace, entity, entityId, type, patch, inversePatch: inverse, branchId: 'main', transactionId },
-    ...{ createdAt: new Date(0), updatedAt: new Date(0) }
+    ...{ createdAt: at, updatedAt: at }
   });
+};
 
 /** 推完的结果 */
 export interface ModelOutcome {

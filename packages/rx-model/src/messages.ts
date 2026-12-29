@@ -50,6 +50,7 @@ export const modelZhHansMessages = {
   'text.e9045a7d8f': '更新者',
   'text.6bd1dcd84d': '更早的改动已被分支 {p0} 继承，撤销不了',
   'text.7c9c29f280': '要重做的改动已被分支 {p0} 继承，重做不了',
+  'history.redoPassed': '撤销之后推送过，这一步不能再重做；要改回来，请重新改一次',
   'text.c1493300cf': '至少保留一个字段',
   'text.7f05190592': '未填写',
   'common.yes': '是',
@@ -349,6 +350,8 @@ export const modelEnMessages = {
   'text.e9045a7d8f': 'Updated by',
   'text.6bd1dcd84d': 'Earlier changes are inherited by branches {p0} and cannot be undone',
   'text.7c9c29f280': 'Changes are inherited by branches {p0} and cannot be redone',
+  'history.redoPassed':
+    'There has been a push since this change was undone, so it cannot be redone. Make the change again.',
   'text.c1493300cf': 'Keep at least one field',
   'text.7f05190592': 'Not provided',
   'common.yes': 'Yes',

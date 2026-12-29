@@ -106,7 +106,8 @@ export const assert_switch_actions_fresh = async (
   const readers = {
     branchRepository: executor.getRepository(AiaoRxBranch),
     changeRepository: executor.getRepository(AiaoRxChange),
-    syncRepository: executor.getRepository(AiaoRxSync)
+    syncRepository: executor.getRepository(AiaoRxSync),
+    findMetadata: (entity: string, namespace: string) => rx.schemaManager.getEntityMetadata(entity, namespace)
   };
   const fresh = keep_table_set_actions(
     rx,

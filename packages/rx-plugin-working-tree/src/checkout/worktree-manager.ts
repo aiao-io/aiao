@@ -595,9 +595,16 @@ export class WorktreeManager {
     const changeRepository = executor.getRepository(AiaoRxChange);
     const [main] = await branchRepository.find({ where: WorktreeTableSet.MAIN.heldBranchWhere, limit: 1 });
     if (!main) throw new AiaoRxError('主检出位没有 active 分支：建不了可写检出位的表');
-    const syncRepository = executor.getRepository(AiaoRxSync);
-    const readers = { branchRepository, changeRepository, syncRepository };
-    const actions = await compute_switch_branch_actions(readers, branchId, main.id);
+    const actions = await compute_switch_branch_actions(
+      {
+        branchRepository,
+        changeRepository,
+        syncRepository: executor.getRepository(AiaoRxSync),
+        findMetadata: (entity, namespace) => this.#rx.schemaManager.getEntityMetadata(entity, namespace)
+      },
+      branchId,
+      main.id
+    );
     await host.createWorktreeTableSet(executor, tableSet, {
       branchId,
       actions: keep_table_set_actions(this.#rx, actions, tableSet)

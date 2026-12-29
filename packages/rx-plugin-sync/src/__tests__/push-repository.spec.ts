@@ -14,6 +14,7 @@ import {
   type IAiaoRxChange,
   type IRepository,
   OnDeleteAction,
+  parseAiaoRxChangeKey,
   PropertyType,
   RelationKind,
   type RemoteChangeRejection,
@@ -222,6 +223,26 @@ class PushKeyedDoc extends EntityBase {
   userKey!: string;
 }
 
+// 一层套一层：外键指着自己这张表
+@Entity({
+  name: 'PushTree',
+  sync: { type: SyncType.Full, local: { adapter: 'local' }, remote: { adapter: 'remote' } },
+  properties: [{ name: 'title', type: PropertyType.string }],
+  relations: [
+    {
+      name: 'parent',
+      kind: RelationKind.MANY_TO_ONE,
+      mappedEntity: 'PushTree',
+      mappedProperty: 'children',
+      nullable: true
+    },
+    { name: 'children', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'PushTree', mappedProperty: 'parent' }
+  ]
+})
+class PushTree extends EntityBase {
+  title!: string;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 function ruleValue(group: unknown, field: string): unknown {
@@ -248,6 +269,29 @@ function idBoundsOf(group: unknown): { after?: number; atMost?: number } {
     if (rule['operator'] === '<=') bounds.atMost = rule['value'];
   }
   return bounds;
+}
+
+/** 变更查询的过滤条件；几个仓库合成一条时只按并集过滤，归哪个仓库由被测代码自己挑 */
+function groupMatcher(where: unknown): (change: AiaoRxChange) => boolean {
+  const entities = ruleValue(where, 'entity');
+  const entityIds = ruleValue(where, 'entityId');
+  const branchIds = ruleValue(where, 'branchId');
+  const idBounds = idBoundsOf(where);
+  // 待推口径的三个空值条件只在查询带上时才过滤，与真实适配器一致
+  const pendingOnly = (field: 'remoteId' | 'rejectedAt' | 'revertChangeId', change: AiaoRxChange): boolean =>
+    ruleValue(where, field) !== null || change[field] == null;
+  return change =>
+    (Array.isArray(entities) ? entities.includes(change.entity)
+    : typeof entities === 'string' ? entities === change.entity
+    : true) &&
+    (!Array.isArray(entityIds) || entityIds.includes(String(change.entityId))) &&
+    (!Array.isArray(branchIds) || branchIds.includes(change.branchId)) &&
+    (typeof branchIds !== 'string' || branchIds === change.branchId) &&
+    (idBounds.after === undefined || change.id > idBounds.after) &&
+    (idBounds.atMost === undefined || change.id <= idBounds.atMost) &&
+    pendingOnly('remoteId', change) &&
+    pendingOnly('rejectedAt', change) &&
+    pendingOnly('revertChangeId', change);
 }
 
 function createChange(input: ChangeInput): AiaoRxChange {
@@ -339,38 +383,19 @@ function createHarness(options: HarnessOptions = {}) {
   >;
 
   const changeFind = vi.fn(async (findOptions: ChangeFindOptions): Promise<AiaoRxChange[]> => {
-    const where = findOptions.where;
-    const entities = ruleValue(where, 'entity');
-    const entityIds = ruleValue(where, 'entityId');
-    const branchIds = ruleValue(where, 'branchId');
-    const idBounds = idBoundsOf(where);
-    // 待推口径的三个空值条件只在查询带上时才过滤，与真实适配器一致
-    const pendingOnly = (field: 'remoteId' | 'rejectedAt' | 'revertChangeId', change: AiaoRxChange): boolean =>
-      ruleValue(where, field) !== null || change[field] == null;
-    const found = changes.filter(
-      change =>
-        (Array.isArray(entities) ? entities.includes(change.entity)
-        : typeof entities === 'string' ? entities === change.entity
-        : true) &&
-        (!Array.isArray(entityIds) || entityIds.includes(String(change.entityId))) &&
-        (!Array.isArray(branchIds) || branchIds.includes(change.branchId)) &&
-        (idBounds.after === undefined || change.id > idBounds.after) &&
-        (idBounds.atMost === undefined || change.id <= idBounds.atMost) &&
-        pendingOnly('remoteId', change) &&
-        pendingOnly('rejectedAt', change) &&
-        pendingOnly('revertChangeId', change)
-    );
+    const found = changes.filter(groupMatcher(findOptions.where));
     // 查最后一条变更时按 id 倒序取一条，其余查询按 id 升序
     if (findOptions.orderBy?.[0]?.sort === 'desc') found.sort((left, right) => right.id - left.id);
     return found.slice(0, findOptions.limit);
   });
   const changeRepo = { find: changeFind } as unknown as IRepository<typeof AiaoRxChange>;
 
-  // 三种查询打在同一个 `find` 上：
+  // 四种查询打在同一个 `find` 上：
   // - `activated = true` 是 `getCurrentBranch()` 的热路径（US-025 阶段 C 后，推送资格判定
   //   经核心的 `resolvePushIneligibility(rx, …)` 走到这儿，不再由替身直接返回分支）；
   // - `id = X` 是 `getAncestorBranchIds()` 沿 parentId 逐级上溯；
-  // - `id in […]` 是 `ownChangeReach()` 读分叉点，这里都分在父分支的 1 号变更上。
+  // - `id in […]` 是 `ownChangeReach()` 读分叉点，这里都分在父分支的 1 号变更上；
+  // - 不带条件是结清被拒时读全部分支。
   // 热路径必须答得出来，否则 `getCurrentBranch` 会掉进冷路径去开事务建 main。
   const branchFind = vi.fn(async (findOptions: BranchFindOptions): Promise<AiaoRxBranch[]> => {
     if (ruleValue(findOptions.where, 'activated') === true) {
@@ -378,8 +403,8 @@ function createHarness(options: HarnessOptions = {}) {
     }
 
     const id = ruleValue(findOptions.where, 'id');
-    const ids = (Array.isArray(id) ? id : [id]) as string[];
-    return ids
+    const ids = id === undefined ? Object.keys(branchParents) : [id].flat();
+    return (ids as string[])
       .filter(each => each in branchParents)
       .map(each => Object.assign(createBranch(each, branchParents[each] ?? null), { fromChangeId: 1 }));
   });
@@ -412,6 +437,9 @@ function createHarness(options: HarnessOptions = {}) {
       getRepository,
       saveMany,
       mergeChanges: localMergeChanges,
+      tableRef: () => '"rx_change"',
+      // 日志里没有别的行挂在退掉的行下面
+      query: async () => ({ columns: ['id'], rows: [] }),
       tableSet: options.tableSet ?? WorktreeTableSet.MAIN
     } as unknown as TransactionExecutor;
     return await fun(executor);
@@ -445,6 +473,7 @@ function createHarness(options: HarnessOptions = {}) {
   // 写入在请求里核对过远端身份（US-245）
   const confirmRemoteBackend = vi.fn<(backendId: string) => void>();
   const reportError = vi.fn<(error: Error) => void>();
+  const clearRedoHistory = vi.fn<() => void>();
 
   const vm = {
     remoteBackendId: options.boundBackendId ?? null,
@@ -467,7 +496,7 @@ function createHarness(options: HarnessOptions = {}) {
     },
     getLocalRepositories: vi.fn(async () => ({ adapter: localAdapter })),
     getRemoteRepositories: vi.fn(async () => ({ adapter: remoteAdapter })),
-    history: { captureUndoHistory: () => () => undefined },
+    history: { captureUndoHistory: () => () => undefined, clearRedoHistory },
     getCurrentBranch: vi.fn(async () => currentBranch),
     pushInFlight,
     verifyRemoteBackend
@@ -485,6 +514,7 @@ function createHarness(options: HarnessOptions = {}) {
     currentSync,
     dispatchEvent,
     findByIds,
+    clearRedoHistory,
     localMergeChanges,
     mergeChanges,
     reportRejections,
@@ -1181,6 +1211,26 @@ describe('pushRepository', () => {
       expect(harness.mergeChanges.mock.calls.map(call => call[3]?.reconcile?.conditional)).toEqual([true, false]);
       expect(harness.stashRead).toHaveBeenCalledTimes(2);
     });
+
+    it('重新建的行服务端不肯收、要分开再送：条件在第一次请求里判过了，之后的不再带', async () => {
+      const changes = [Object.assign(createChange({ id: 9 }), { createdAt: new Date(0) }), createChange({ id: 10 })];
+      const harness = await conditionalHarness(
+        changes,
+        undefined,
+        async (actions, _branchId, sourceChanges, options) => {
+          if (actions.inserts.has(getAiaoRxChangeKey(changes[0])))
+            throw Object.assign(new Error('refused'), { code: '23502' });
+          return { ...defaultMergeResult(sourceChanges), backendId: options?.expectedBackendId, reconcile };
+        }
+      );
+
+      const result = await pushRepository(harness.vm, 'public', 'User', { includeRelated: false, conditional: true });
+
+      expect(result).toMatchObject({ pushed: 1, rejected: 1 });
+      const conditions = harness.mergeChanges.mock.calls.map(call => call[3]?.reconcile?.conditional);
+      expect(conditions).toEqual([true, false, false]);
+      expect(changes).toMatchObject([{ rejection: { code: '23502' } }, { remoteId: 110 }]);
+    });
   });
 
   it('远端成功后本地提交失败可幂等重试，且失败状态不泄漏映射', async () => {
@@ -1570,6 +1620,60 @@ describe('pushRepository 级联提交顺序按 action 类型分流（RXD-060）'
     await pushRepository(harness.vm, 'public', 'User');
 
     expect(mergeTrace(harness.mergeChanges)).toEqual(['User:INSERT', 'Post:UPDATE']);
+  });
+
+  /** SQLite 的表达式树深度有上限：每个仓库一组「或」，仓库一多这条查询就发不出去 */
+  it('几个仓库一条查询读出：条件不按仓库嵌套，各仓库只挑自己水位线之后的', async () => {
+    const harness = createCascadeHarness(
+      [
+        createChange({ id: 1, entity: 'User' }),
+        createChange({ id: 3, entity: 'User' }),
+        createChange({ id: 4, entity: 'Post' }),
+        createChange({ id: 6, entity: 'Post' })
+      ],
+      { currentWatermark: 1 }
+    );
+    harness.syncRecords.get('public:Post:main')!.lastPushedChangeId = 5;
+
+    await pushRepository(harness.vm, 'public', 'User');
+
+    const combined = harness.changeFind.mock.calls
+      .map(([findOptions]) => findOptions.where!)
+      .find(where => where.rules.some(rule => 'operator' in rule && rule.operator === '<='));
+    expect(combined?.rules.filter(rule => 'rules' in rule)).toEqual([]);
+    expect(
+      harness.mergeChanges.mock.calls.flatMap(([, , sourceChanges]) => sourceChanges!.map(({ id }) => id))
+    ).toEqual([3, 6]);
+  });
+
+  it('读完一个仓库的分支之后切走：各仓库只推自己查的那条分支', async () => {
+    const harness = createCascadeHarness(
+      ['work', 'side'].flatMap((branchId, index) => [
+        createChange({ id: index * 2 + 1, entity: 'User', branchId }),
+        createChange({ id: index * 2 + 2, entity: 'Post', branchId })
+      ]),
+      { currentBranchId: 'work', branchParents: { work: null, side: null } }
+    );
+    for (const [entity, branchId] of [
+      ['User', 'side'],
+      ['Post', 'work'],
+      ['Post', 'side']
+    ]) {
+      const record = createSyncRecord(entity, branchId, null);
+      harness.syncRecords.set(record.id, record);
+    }
+    // 先读下级 Post，再读上级 User
+    vi.mocked(harness.vm.getCurrentBranch)
+      .mockResolvedValueOnce(createBranch('work', null))
+      .mockResolvedValue(createBranch('side', null));
+
+    await pushRepository(harness.vm, 'public', 'User');
+
+    expect(
+      harness.mergeChanges.mock.calls.flatMap(([, , sourceChanges]) =>
+        sourceChanges!.map(({ entity, branchId }) => `${entity} ${branchId}`)
+      )
+    ).toEqual(['User side', 'Post work']);
   });
 
   /** 计数是跨相位聚合的，不能因为分两趟推就把同一批变更算两遍。 */
@@ -2105,6 +2209,68 @@ describe('pushRepository 的在飞认领', () => {
     expect(claimsAtEachQuery.slice(0, 2)).toEqual([[], [['public:User', 11]]]);
   });
 
+  describe('几张表一起推', () => {
+    /** 每次按表查待推变更时，已经认领到哪儿 */
+    const claimsAtReads = (harness: ReturnType<typeof createHarness>): Array<Record<string, number>> => {
+      const seen: Array<Record<string, number>> = [];
+      const select = harness.changeFind.getMockImplementation()!;
+      harness.changeFind.mockImplementation(async findOptions => {
+        if (ruleValue(findOptions.where, 'entity') !== undefined) {
+          seen.push(Object.fromEntries(harness.pushInFlight.snapshot()));
+        }
+        return await select(findOptions);
+      });
+      return seen;
+    };
+
+    it('读第一张表之前全部认领到同一个变更号；读完只留各自要发的那一批', async () => {
+      const atRemote: Array<Record<string, number>> = [];
+      const harness = createCascadeHarness(
+        [
+          createChange({ id: 1, entity: 'User' }),
+          createChange({ id: 2, entity: 'Post' }),
+          // 撤销掉的不发，它的编号仍在认领之内：读的途中重做它，会在后读的表里冒出来
+          Object.assign(createChange({ id: 5, entity: 'User' }), { revertChangeId: 6 })
+        ],
+        {
+          mergeChanges: async (_actions, _branchId, sourceChanges) => {
+            atRemote.push(Object.fromEntries(harness.pushInFlight.snapshot()));
+            return defaultMergeResult(sourceChanges);
+          }
+        }
+      );
+      const atReads = claimsAtReads(harness);
+
+      await pushRepository(harness.vm, 'public', 'User');
+
+      expect(atReads[0]).toEqual({ 'public:User': 5, 'public:Post': 5 });
+      expect(atRemote[0]).toEqual({ 'public:User': 1, 'public:Post': 2 });
+      expect([...harness.pushInFlight.snapshot()]).toEqual([]);
+    });
+
+    it('没有推送资格的关联仓不认领：推送不拦它的撤销', async () => {
+      const harness = createCascadeHarness([createChange({ id: 1, entity: 'User' })]);
+      harness.syncRecords.get('public:Post:main')!.enabled = false;
+      const atReads = claimsAtReads(harness);
+
+      await pushRepository(harness.vm, 'public', 'User');
+
+      expect(atReads[0]).toEqual({ 'public:User': 1 });
+    });
+
+    it('读到一半出错，认领照样放开', async () => {
+      const harness = createCascadeHarness([createChange({ id: 1, entity: 'User' })]);
+      harness.changeFind.mockImplementation(async findOptions => {
+        if (ruleValue(findOptions.where, 'entity') === undefined) return [createChange({ id: 1 })];
+        throw new Error('read failed');
+      });
+
+      await expect(pushRepository(harness.vm, 'public', 'User')).rejects.toThrow('read failed');
+
+      expect([...harness.pushInFlight.snapshot()]).toEqual([]);
+    });
+  });
+
   it('远端抛错时同样释放认领', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const harness = createHarness({
@@ -2190,8 +2356,9 @@ describe('pushRepository 的被拒标记', () => {
         entity: { namespace: 'public', entity: 'User', entityId: ENTITY_B }
       });
     }
-    // 三条一并落库，且与水位线同一个事务
-    expect(harness.transaction).toHaveBeenCalledTimes(1);
+    // 三条一并落库，且与水位线同一个事务；另一个只读，看远端的唯一值本机被谁占着
+    const calls: readonly (readonly unknown[])[] = harness.transaction.mock.calls;
+    expect(calls.map(([, isLogged]) => isLogged)).toEqual([false, undefined]);
     expect(harness.saveMany.mock.calls.flatMap(([saved]) => saved.map(change => change.id)).sort()).toEqual([1, 2, 3]);
     expect(harness.currentSync.lastPushedChangeId).toBe(3);
     // pushed / rejected 与压缩后条目同口径：originalCount = pushed + failed + rejected + compacted
@@ -2330,7 +2497,17 @@ describe('pushRepository 对齐被拒实体', () => {
     expect(harness.localMergeChanges).toHaveBeenCalledTimes(1);
     const [actions, localChanges, disableTriggers] = harness.localMergeChanges.mock.calls[0] ?? [];
     expect(disableTriggers).toBe(true);
-    expect(localChanges).toBeUndefined();
+    // 退回的那一步也进日志，远端号是 0：不再推，切换分支时照它重放
+    expect(localChanges).toEqual([
+      expect.objectContaining({ entityId: ENTITY_C, type: 'INSERT', branchId: 'main', remoteId: 0 }),
+      expect.objectContaining({
+        entityId: ENTITY_B,
+        type: 'UPDATE',
+        branchId: 'main',
+        remoteId: 0,
+        patch: { name: 'theirs' }
+      })
+    ]);
     expect(actions?.updates.get(getAiaoRxChangeKey(changes[0]))).toEqual({ patch: remoteB, inversePatch: null });
     expect(actions?.inserts.get(getAiaoRxChangeKey(changes[1]))).toEqual({ patch: remoteC, inversePatch: null });
     expect(actions?.deletes.size).toBe(0);
@@ -2414,24 +2591,31 @@ describe('pushRepository 对齐被拒实体', () => {
       expect(changes.map(({ rejectedAt }) => rejectedAt instanceof Date)).toEqual(
         changes.map(({ id }) => localIds.includes(id))
       );
-      return harness.localMergeChanges.mock.calls.map(([{ deletes, updates }]) => ({
+      return harness.localMergeChanges.mock.calls.map(([{ deletes, updates }, records]) => ({
         deleted: [...deletes.keys()],
-        patches: [...updates.values()].map(({ patch }) => patch)
+        patches: [...updates.values()].map(({ patch }) => patch),
+        recorded: records!.map(({ branchId, type }) => `${branchId} ${type}`)
       }));
     };
 
     it('`main` 那条被拒：子分支写过的字段不动，其余退成远端的值', async () => {
       const remote = [{ id: ENTITY_B, name: 'theirs', age: 9 }];
-      expect(await pushRejecting([1], { remote })).toEqual([{ deleted: [], patches: [{ id: ENTITY_B, age: 9 }] }]);
+      expect(await pushRejecting([1], { remote })).toEqual([
+        { deleted: [], patches: [{ id: ENTITY_B, age: 9 }], recorded: ['feature UPDATE', 'main UPDATE'] }
+      ]);
     });
 
-    it('`main` 的新建被拒、子分支接着改过：留着', async () => {
-      expect(await pushRejecting([1], { type: 'INSERT' })).toEqual([]);
+    it('`main` 的新建被拒、子分支接着改过：停着的子分支上留着，只记下 `main` 上删掉了它', async () => {
+      expect(await pushRejecting([1], { type: 'INSERT' })).toEqual([
+        { deleted: [], patches: [], recorded: ['main DELETE'] }
+      ]);
     });
 
     it('两条都被拒，远端没有这一行：删掉', async () => {
       const [key] = changesOf('INSERT').map(getAiaoRxChangeKey);
-      expect(await pushRejecting([1, 2], { type: 'INSERT' })).toEqual([{ deleted: [key], patches: [] }]);
+      expect(await pushRejecting([1, 2], { type: 'INSERT' })).toEqual([
+        { deleted: [key], patches: [], recorded: ['feature DELETE', 'main DELETE'] }
+      ]);
     });
   });
 
@@ -2530,7 +2714,271 @@ describe('pushRepository 对齐被拒实体', () => {
   });
 });
 
+/** 退回远端的那一步进了变更日志，重做会排在它前面：有被拒的落了库，重做栈就清空，只此一种结果 */
+describe('pushRepository 有被拒时清空重做栈', () => {
+  const rejecting = (saveChanges?: SaveChanges) =>
+    createHarness({
+      changes: [createChange({ id: 1 })],
+      mergeChanges: mergeWithRejections([1]),
+      findByIds: () => of([]),
+      saveChanges
+    });
+
+  it('落库之后清一次', async () => {
+    const harness = rejecting();
+
+    await pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+
+    expect(harness.clearRedoHistory).toHaveBeenCalledOnce();
+    expect(harness.clearRedoHistory.mock.invocationCallOrder[0]).toBeGreaterThan(
+      harness.localMergeChanges.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('没落成库、或者本轮没有被拒的：不清', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing = rejecting(async () => {
+      throw new Error('disk full');
+    });
+    const accepted = createHarness({ changes: [createChange({ id: 1 })] });
+
+    await expect(pushRepository(failing.vm, 'public', 'User', { includeRelated: false })).rejects.toThrow();
+    await pushRepository(accepted.vm, 'public', 'User', { includeRelated: false });
+
+    expect(failing.clearRedoHistory).not.toHaveBeenCalled();
+    expect(accepted.clearRedoHistory).not.toHaveBeenCalled();
+  });
+});
+
 /** 被拒上报（US-218 AC#16，sync-rejections-api §2）：只在本地提交成功之后、本轮有被拒时上报一次。 */
+describe('服务端不肯收重新建的行', () => {
+  const pushUser = (harness: ReturnType<typeof createHarness>) =>
+    pushRepository(harness.vm, 'public', 'User', { includeRelated: false });
+  /** 别人删掉、本机留着的一行重新建：补记的，没有人刚建它 */
+  const recreated = (id: number, entityId: UUID) =>
+    Object.assign(createChange({ id, entityId, patch: { name: '旧' } }), { createdAt: new Date(0) });
+  const edited = (id: number, entityId: UUID) => createChange({ id, entityId, type: 'UPDATE', patch: { name: '改' } });
+  const idsIn = (actions: SwitchVersionActions): string[] =>
+    actionKeys(actions)
+      .map(key => String(parseAiaoRxChangeKey(key)[2]))
+      .sort();
+  /** 每次送上去的是哪几行 */
+  const sent = (harness: ReturnType<typeof createHarness>): string[][] =>
+    harness.mergeChanges.mock.calls.map(([actions]) => idsIn(actions));
+  /** 远端替身：照 `judge` 看这一批，给出错误码的整批失败 */
+  const judgedBy =
+    (judge: (actions: SwitchVersionActions) => string | undefined): MergeChanges =>
+    async (actions, _branchId, sourceChanges) => {
+      const code = judge(actions);
+      if (code) throw Object.assign(new Error(`写不进去 ${code}`), { code });
+      return defaultMergeResult(sourceChanges);
+    };
+  const judged = (judge: (entityIds: string[]) => string | undefined): MergeChanges =>
+    judgedBy(actions => judge(idsIn(actions)));
+
+  it.each([
+    ['23502', '有本机不知道的非空列'],
+    ['P0001', '触发器拒绝'],
+    ['23514', '违反只有服务端有的检查规则'],
+    ['PT402', '触发器用了自己的错误码'],
+    ['45000', '触发器用了没有人登记过的错误码']
+  ])('%s，%s：当作已经没有了，本地跟着删，其余照推', async code => {
+    const changes = [recreated(1, ENTITY_A), edited(2, ENTITY_A), edited(3, ENTITY_B)];
+    const harness = createHarness({
+      changes,
+      mergeChanges: judged(ids => (ids.includes(ENTITY_A) ? code : undefined))
+    });
+
+    expect(await pushUser(harness)).toMatchObject({ success: true, pushed: 1, rejected: 1, failed: 0 });
+
+    expect(sent(harness)).toEqual([[ENTITY_A, ENTITY_B], [ENTITY_A], [ENTITY_B]]);
+    const entity = { namespace: 'public', entity: 'User', entityId: ENTITY_A };
+    const rejection = { code, reason: 'gone', message: `写不进去 ${code}`, entity };
+    expect(changes).toMatchObject([
+      { remoteId: null, rejectedAt: expect.any(Date), rejection },
+      { remoteId: null, rejectedAt: expect.any(Date), rejection },
+      { remoteId: 103, rejectedAt: null }
+    ]);
+    expect([...harness.localMergeChanges.mock.calls[0][0].deletes.keys()]).toEqual([getAiaoRxChangeKey(changes[0])]);
+  });
+
+  it.each([
+    ['UPDATE', '跟着重新建的父行放回去的子行', 'updates', []],
+    ['DELETE', '别人重新建回来、本机放不下，再删一次的', 'inserts', [ENTITY_A]]
+  ] as const)('补记的 %s 也一样，%s：不算数，本地照远端的来', async (type, _title, restored, missingRows) => {
+    const restated = Object.assign(createChange({ id: 1, entityId: ENTITY_A, type }), { createdAt: new Date(0) });
+    const changes = [restated, edited(2, ENTITY_B)];
+    const remoteRow = { id: ENTITY_A, name: '远端的' };
+    const harness = createHarness({
+      changes,
+      missingRows,
+      mergeChanges: judged(ids => (ids.includes(ENTITY_A) ? 'P0001' : undefined)),
+      findByIds: () => of([remoteRow])
+    });
+
+    expect(await pushUser(harness)).toMatchObject({ success: true, pushed: 1, rejected: 1, failed: 0 });
+
+    expect(changes).toMatchObject([{ rejection: { code: 'P0001', reason: 'denied' } }, { remoteId: 102 }]);
+    const [actions] = harness.localMergeChanges.mock.calls[0];
+    expect([...actions[restored].values()]).toEqual([{ patch: remoteRow, inversePatch: null }]);
+  });
+
+  describe('放回父行下面的子行，用户自己也改过', () => {
+    const patchesIn = ({ updates }: SwitchVersionActions): unknown[] => [...updates.values()].map(({ patch }) => patch);
+    /** 服务端不让任何一行挪到别的父行下面 */
+    const refusingMoves = judgedBy(actions =>
+      patchesIn(actions).some(patch => 'teamId' in (patch as object)) ? 'P0001' : undefined
+    );
+    const setup = (own: Record<string, unknown>) => {
+      const changeOf = (id: number, patch: Record<string, unknown>) =>
+        createChange({ id, entityId: ENTITY_A, type: 'UPDATE', patch });
+      const putBack = Object.assign(changeOf(1, { teamId: ENTITY_C }), { createdAt: new Date(0) });
+      const changes = [putBack, changeOf(2, own), edited(3, ENTITY_B)];
+      const remoteRow = { id: ENTITY_A, name: '我改的', teamId: null };
+      return {
+        changes,
+        remoteRow,
+        harness: createHarness({ changes, mergeChanges: refusingMoves, findByIds: () => of([remoteRow]) })
+      };
+    };
+
+    it('放不回去：他改的照推，拒掉的只有补记的', async () => {
+      const { changes, remoteRow, harness } = setup({ name: '我改的' });
+
+      expect(await pushUser(harness)).toMatchObject({
+        pushed: 2,
+        rejected: 1,
+        failed: 0,
+        compacted: 0,
+        originalCount: 3
+      });
+
+      expect(harness.mergeChanges.mock.calls.map(([actions]) => patchesIn(actions))).toEqual([
+        [{ teamId: ENTITY_C, name: '我改的' }, { name: '改' }],
+        [{ name: '我改的' }, { name: '改' }],
+        [{ teamId: ENTITY_C }]
+      ]);
+      expect(changes).toMatchObject([
+        { remoteId: null, rejection: { code: 'P0001', reason: 'denied' } },
+        { remoteId: 102, rejectedAt: null },
+        { remoteId: 103, rejectedAt: null }
+      ]);
+      const [{ updates }] = harness.localMergeChanges.mock.calls[0];
+      expect([...updates.values()]).toEqual([{ patch: remoteRow, inversePatch: null }]);
+    });
+
+    it('他自己又挪过：是他写的，照旧失败，不替他扔掉', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { changes, harness } = setup({ teamId: ENTITY_B });
+
+      await expect(pushUser(harness)).rejects.toThrow('写不进去 P0001');
+
+      expect(changes.map(({ rejectedAt }) => rejectedAt)).toEqual([null, null, null]);
+    });
+  });
+
+  it('用户自己新建的不这样：照旧失败，留着下次再推', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const changes = [createChange({ id: 1, entityId: ENTITY_A }), edited(2, ENTITY_B)];
+    const harness = createHarness({ changes, mergeChanges: judged(() => '23502') });
+
+    await expect(pushUser(harness)).rejects.toThrow('写不进去 23502');
+
+    expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+    expect(changes.map(({ rejectedAt }) => rejectedAt)).toEqual([null, null]);
+  });
+
+  it.each(['57014', '40001', '42501', '53300', 'PT503', 'PGRST301', 'XX000'])(
+    '%s 说的不是这一行：重新建的也照旧失败，留着下次再推',
+    async code => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const changes = [recreated(1, ENTITY_A), edited(2, ENTITY_B)];
+      const harness = createHarness({ changes, mergeChanges: judged(() => code) });
+
+      await expect(pushUser(harness)).rejects.toThrow(`写不进去 ${code}`);
+
+      expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+      expect(changes.map(({ rejectedAt }) => rejectedAt)).toEqual([null, null]);
+    }
+  );
+
+  it('唯一值是同一批里别的行让出来的：和它们一起再送一次，不当作不肯收', async () => {
+    const changes = [recreated(1, ENTITY_A), recreated(2, ENTITY_B), edited(3, ENTITY_C)];
+    const judge = (ids: string[]): string | undefined => {
+      if (ids.includes(ENTITY_B)) return '23502';
+      return ids.includes(ENTITY_A) && !ids.includes(ENTITY_C) ? '23505' : undefined;
+    };
+    const harness = createHarness({ changes, mergeChanges: judged(judge) });
+
+    expect(await pushUser(harness)).toMatchObject({ pushed: 2, rejected: 1, failed: 0 });
+
+    expect(sent(harness)).toEqual([[ENTITY_A, ENTITY_B, ENTITY_C], [ENTITY_A], [ENTITY_B], [ENTITY_A, ENTITY_C]]);
+    expect(changes).toMatchObject([{ remoteId: 101 }, { rejection: { code: '23502' } }, { remoteId: 103 }]);
+  });
+
+  it('唯一值别处占着：和别的行一起也写不下去，别的行写好之后还是不行，拒掉', async () => {
+    const changes = [recreated(1, ENTITY_A), edited(2, ENTITY_B)];
+    const harness = createHarness({
+      changes,
+      mergeChanges: judged(ids => (ids.includes(ENTITY_A) ? '23505' : undefined))
+    });
+
+    expect(await pushUser(harness)).toMatchObject({ pushed: 1, rejected: 1, failed: 0 });
+
+    expect(sent(harness)).toEqual([[ENTITY_A, ENTITY_B], [ENTITY_A], [ENTITY_A, ENTITY_B], [ENTITY_B], [ENTITY_A]]);
+    expect(changes).toMatchObject([{ rejection: { code: '23505', reason: 'gone' } }, { remoteId: 102 }]);
+  });
+
+  it('一行的唯一值别处占着，另一行的由别的行让出来：只拒前一行', async () => {
+    const changes = [recreated(1, ENTITY_A), recreated(2, ENTITY_B), edited(3, ENTITY_C)];
+    let isFreed = false;
+    const judge = (ids: string[]): string | undefined => {
+      if (ids.includes(ENTITY_A) || (ids.includes(ENTITY_B) && !isFreed)) return '23505';
+      isFreed = true;
+      return undefined;
+    };
+    const harness = createHarness({ changes, mergeChanges: judged(judge) });
+
+    expect(await pushUser(harness)).toMatchObject({ pushed: 2, rejected: 1, failed: 0 });
+
+    expect(changes).toMatchObject([{ rejection: { code: '23505' } }, { remoteId: 102 }, { remoteId: 103 }]);
+  });
+
+  it('外键指着同一批里新建的行：单独送时说缺依赖，不算数，和它们一起再送一次', async () => {
+    const changes = [createChange({ id: 1, entityId: ENTITY_C }), recreated(2, ENTITY_A), recreated(3, ENTITY_B)];
+    const judge = judged(ids => (ids.includes(ENTITY_B) ? '23502' : undefined));
+    const harness = createHarness({
+      changes,
+      mergeChanges: async (actions, branchId, sourceChanges) => {
+        const isAlone = actionCount(actions) === 1 && sourceChanges![0].entityId === ENTITY_A;
+        if (!isAlone) return judge(actions, branchId, sourceChanges);
+        return { results: sourceChanges!.map(each => rejectedResult(each, { code: '23503', reason: 'dependency' })) };
+      }
+    });
+
+    expect(await pushUser(harness)).toMatchObject({ pushed: 2, rejected: 1, failed: 0 });
+
+    expect(sent(harness)).toEqual([[ENTITY_A, ENTITY_B, ENTITY_C], [ENTITY_A], [ENTITY_B], [ENTITY_A, ENTITY_C]]);
+    expect(changes).toMatchObject([
+      { remoteId: 101 },
+      { remoteId: 102, rejectedAt: null },
+      { rejection: { code: '23502' } }
+    ]);
+  });
+
+  it('其余的推不上去：什么都不落，重新建的那一行也还等着推', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const changes = [recreated(1, ENTITY_A), createChange({ id: 2, entityId: ENTITY_B })];
+    const harness = createHarness({ changes, mergeChanges: judged(() => '23502') });
+
+    await expect(pushUser(harness)).rejects.toThrow('写不进去 23502');
+
+    expect(sent(harness)).toEqual([[ENTITY_A, ENTITY_B], [ENTITY_A], [ENTITY_B]]);
+    expect(changes.map(({ rejectedAt }) => rejectedAt)).toEqual([null, null]);
+    expect(harness.localMergeChanges).not.toHaveBeenCalled();
+  });
+});
+
 describe('pushRepository 上报被拒', () => {
   it('提交成功且有被拒 → 调一次 reportRejections，op 取合并后的操作', async () => {
     const changes = [
@@ -2768,6 +3216,72 @@ describe('推送按外键依赖排序（US-037）', () => {
     });
     // 认领前选一次、认领后复查一次
     expect(postQueries).toHaveLength(2);
+  });
+
+  /** 重新建的一行：补记的，没有人刚建它 */
+  const recreated = (id: number, entityId: string, parentId: string | null) =>
+    Object.assign(
+      createChange({ id, entity: 'PushTree', entityId: entityId as UUID, patch: { title: entityId, parentId } }),
+      { createdAt: new Date(0) }
+    );
+
+  it('重新建的行排在远端日志最前面，外面的先、里面的后：拉的人一页截在中间，也不会先见到没有父行的', async () => {
+    const edited = { entity: 'PushTree', type: 'UPDATE', patch: { title: '改' } } as const;
+    const harness = createOrderedHarness(
+      [
+        createChange({ id: 1, ...edited, entityId: 'other' as UUID }),
+        recreated(2, 'c', 'b'),
+        createChange({ id: 3, ...edited, entityId: 'c' as UUID }),
+        recreated(4, 'b', 'a'),
+        recreated(5, 'a', null)
+      ],
+      [PushTree]
+    );
+
+    await push(harness.vm);
+
+    const [[actions, , sourceChanges]] = harness.mergeChanges.mock.calls;
+    expect(sourceChanges?.map(({ id }) => id)).toEqual([5, 4, 2, 1, 3]);
+    expect([...actions.inserts.keys()].map(key => parseAiaoRxChangeKey(key)[2])).toEqual(['a', 'b', 'c']);
+  });
+
+  describe('重新建的行推上去的时间', () => {
+    const timesSent = (harness: ReturnType<typeof createHarness>): Record<number, number> =>
+      Object.fromEntries(
+        harness.mergeChanges.mock.calls.flatMap(([, , sourceChanges]) =>
+          (sourceChanges ?? []).map(({ id, createdAt }) => [id, createdAt.getTime()])
+        )
+      );
+    const edited = (id: number, entity: string, entityId: string) =>
+      createChange({ id, entity, entityId: entityId as UUID, type: 'UPDATE', patch: { title: '改' } });
+
+    it('有外键指着的：这一行的每一条都往后挪同样远，没升级的客户端怎么比都是远端更晚', async () => {
+      const changes = [recreated(2, 'a', null), edited(3, 'PushTree', 'a'), edited(4, 'PushTree', 'other')];
+      const harness = createOrderedHarness(changes, [PushTree]);
+
+      expect(await push(harness.vm)).toMatchObject({ pushed: 2, failures: [] });
+
+      const { 2: created, 3: copied, 4: other } = timesSent(harness);
+      expect(new Date(created).getUTCFullYear()).toBeGreaterThan(5000);
+      expect(copied - created).toBe(changes[1].createdAt.getTime());
+      expect(other).toBe(changes[2].createdAt.getTime());
+      // 只有送上去的挪：本机的日志原样，回执照样记在上面
+      expect(changes[0]).toMatchObject({ createdAt: new Date(0), remoteId: 102 });
+      expect(changes[1]).toMatchObject({ remoteId: 103 });
+    });
+
+    it('没有外键指着的不挪：没有东西会因为它不在就写不下去，谁后改听谁的', async () => {
+      const note = { entity: 'PushUserNote', entityId: 'n' as UUID };
+      const created = Object.assign(createChange({ id: 2, ...note, patch: { text: '旧' } }), {
+        createdAt: new Date(0)
+      });
+      const copied = createChange({ id: 3, ...note, type: 'UPDATE', patch: { text: '改' } });
+      const harness = createOrderedHarness([created, copied], [User, PushUserNote]);
+
+      await push(harness.vm);
+
+      expect(timesSent(harness)).toEqual({ 2: 0, 3: copied.createdAt.getTime() });
+    });
   });
 
   it('AC#10：只点名目标仓时，同一次级联里关联仓的失败进 failures，计数满足 originalCount 等式', async () => {
@@ -3118,6 +3632,32 @@ describe('外键成环的推送（US-038）', () => {
       expect(failureOf(result.failures, entity)?.message).toMatch(/client id changed/);
     }
     expect(harness.transaction).not.toHaveBeenCalled();
+  });
+
+  it('环里也有服务端不肯收的重新建的行：拒掉它，其余照推；单独送它时没有要延迟的列', async () => {
+    const patch = { id: cardId(2), code: '旧', ownerId: userId(9) };
+    const refused = Object.assign(createChange({ id: 3, entity: 'CycleCard', entityId: cardId(2), patch }), {
+      createdAt: new Date(0)
+    });
+    const harness = createCycleHarness([...pair(1, 1), refused], [CycleCard, CycleUser], {
+      supportsDeferredForeignKeys: true,
+      mergeChanges: async (actions, _branchId, sourceChanges) => {
+        if (actions.inserts.has(getAiaoRxChangeKey(refused)))
+          throw Object.assign(new Error('refused'), { code: 'P0001' });
+        return defaultMergeResult(sourceChanges);
+      }
+    });
+
+    expect(await push(harness.vm)).toMatchObject({ pushed: 2, rejected: 1, failed: 0, failures: [] });
+
+    expect(harness.mergeChanges.mock.calls.map(call => call[2]?.map(change => change.id))).toEqual([
+      [3, 1, 2],
+      [3],
+      [1, 2]
+    ]);
+    const deferred = { deferredForeignKeys: [{ namespace: 'public', entity: 'CycleUser', property: 'cardId' }] };
+    expect(harness.mergeChanges.mock.calls.map(call => call[3])).toEqual([deferred, {}, deferred]);
+    expect(refused).toMatchObject({ remoteId: null, rejection: { code: 'P0001', reason: 'gone' } });
   });
 
   it('环内的行没有互相引用时不带延迟列：远端不支持也照常推', async () => {

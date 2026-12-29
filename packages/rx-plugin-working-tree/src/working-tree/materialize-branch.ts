@@ -388,6 +388,7 @@ const applyMaterializedActions = async (
  * 前一页写过的库。
  */
 const materializePages = async (
+  rx: AiaoRx,
   source: BranchMaterializationSource,
   executor: TransactionExecutor,
   target: { readonly targetBranchId: string; readonly intent: BranchMaterializationIntent },
@@ -397,7 +398,8 @@ const materializePages = async (
     {
       branchRepository: executor.getRepository(AiaoRxBranch),
       changeRepository: executor.getRepository(AiaoRxChange),
-      syncRepository: executor.getRepository(AiaoRxSync)
+      syncRepository: executor.getRepository(AiaoRxSync),
+      findMetadata: (entity, namespace) => rx.schemaManager.getEntityMetadata(entity, namespace)
     },
     target.targetBranchId
   );
@@ -497,7 +499,7 @@ export const takeOverBranchSwitchWithMaterialization = async (
       frozenRemoteWatermark: cursor.intent.frozenRemoteWatermark,
       syncScope: cursor.intent.syncScope,
       resolveIntentDrift: executor => prelude.source.resolveIntentDrift({ ...target, executor }),
-      materialize: (pages, executor) => materializePages(prelude.source, executor, target, pages)
+      materialize: (pages, executor) => materializePages(rx, prelude.source, executor, target, pages)
     });
   });
   return 'switched';

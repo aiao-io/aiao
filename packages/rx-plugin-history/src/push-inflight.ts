@@ -41,6 +41,8 @@ export interface PushInFlightSession {
  * 而出站查询过滤 `revertChangeId = null` —— 那条变更从此远端有、本地无，且没有任何
  * 一次 push 会把这个差异送出去。本登记处把那段窗口填上：在飞即视同已推。
  *
+ * QueryCache 的离线补发走 REST，不经 `pushRepository`，但结清的是同一条水位线，同样在这里认领。
+ *
  * **只覆盖本进程。** 多 tab / Tauri 多进程共享同一份本地库时，另一个进程的 push
  * 在这里是看不见的。跨进程要的是数据库里的一条租约行，而 push 路径目前整体就没有
  * 跨进程互斥（两个进程会各自推同一批变更），那是另一个问题，不在这里假装解决。

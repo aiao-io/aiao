@@ -1,6 +1,8 @@
 import {
   AiaoRxEvent,
   AiaoRxEventMap,
+  CONFLICT_DETECTED_EVENT,
+  CONFLICT_PENDING_EVENT,
   isCrossTabEvent,
   PEER_LEFT_EVENT,
   REMOTE_ENTITY_INVALIDATED_EVENT,
@@ -107,23 +109,32 @@ export function handleTransactionCommit(
   runIsolated(context.events, queued => emitEvent(event_map, listenerThis, queued));
 }
 
+/** 见 {@link survivesRollback} */
+const EXTERNAL_EVENTS: ReadonlySet<string> = new Set([
+  REMOTE_ENTITY_INVALIDATED_EVENT,
+  PEER_LEFT_EVENT,
+  CONFLICT_DETECTED_EVENT,
+  CONFLICT_PENDING_EVENT
+]);
+
 /**
  * 判定事件是否为「外面发生的事」，即回滚不该连坐丢弃的那一类。
  *
  * @remarks
- * 三个来源，同一个理由 —— 它们的因果不在本次事务里，回滚撤不掉已经发生的事实：
+ * 四个来源，同一个理由 —— 它们的因果不在本次事务里，回滚撤不掉已经发生的事实：
  * - 他 tab 的变更（{@link isCrossTabEvent}）：别处**已经成功提交**的写入；
  * - 远端实体失效（`REMOTE_ENTITY_INVALIDATED`）：宿主推送通道报来的后端变更。
  *   它由 `AiaoRx.invalidateRemoteEntity` 走 `dispatchEvent` 发出，事务期间同样被排队；
  *   随回滚丢掉的话 `QueryCache` 的同步记忆永远不会失效，表现是这台机器直到下次
  *   全量刷新都还显示旧值，而现场看起来与那次失败的本地写入毫无关系；
- * - 别的标签页离开（`PEER_LEFT`）：它最后几笔写入可能没来得及通知，丢了这条就没有第二次机会重查。
+ * - 别的标签页离开（`PEER_LEFT`）：它最后几笔写入可能没来得及通知，丢了这条就没有第二次机会重查；
+ * - 拉取时检出的冲突（`CONFLICT_DETECTED` / `CONFLICT_PENDING`）：定下来的由拉取在提交之后才发，这时下一个事务可能
+ *   已经开始，不是它的事；裁决器说要用户自己定的，拉取本来就回滚，丢了应用就不知道有什么要定。
  *
  * 不并进 {@link isCrossTabEvent}：那个谓词还有第二个消费方（网关的防回声），把远端失效
  * 算成「来自其他 tab」会让它跟着被拦下二次广播 —— 而失效事件本来就不跨 tab 转发。
  */
-const survivesRollback = (event: AiaoRxEvent): boolean =>
-  isCrossTabEvent(event) || event.type === REMOTE_ENTITY_INVALIDATED_EVENT || event.type === PEER_LEFT_EVENT;
+const survivesRollback = (event: AiaoRxEvent): boolean => isCrossTabEvent(event) || EXTERNAL_EVENTS.has(event.type);
 
 /**
  * 事务回滚：回滚中止**本事务**的整个嵌套栈（无 savepoint 语义），不管深度直接摘掉。

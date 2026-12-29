@@ -55,6 +55,7 @@ const changeRow = (id: number, branchId: string, revertChangeId: number | null =
   change.branchId = branchId;
   change.type = 'UPDATE';
   change.revertChangeId = revertChangeId;
+  change.localId = null;
   return change;
 };
 
@@ -203,6 +204,38 @@ describe('isForkPointLineageRewritten', () => {
     changeOf(2).revertChangeId = null;
 
     await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(true);
+  });
+
+  /** 拉取把 feature 的 4 挪到重新建的后面：原来那条作废，在同一个位置上照抄一份 */
+  const copyOver = (id: number, copyId: number): AiaoRxChange => {
+    changeOf(id).revertChangeId = id;
+    const copy = Object.assign(changeRow(copyId, 'feature'), { localId: 4 });
+    probe.seed(AiaoRxChange, [copy]);
+    return copy;
+  };
+
+  it('拉取照抄过、又照抄过一次的：数据没有变，没改过', async () => {
+    const forkPoint = await recordFeature();
+    copyOver(4, 30);
+    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
+    copyOver(30, 31);
+    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
+  });
+
+  it('照抄的那一份又被撤销、或输给别人作废了：改过', async () => {
+    const forkPoint = await recordFeature();
+    const copy = copyOver(4, 30);
+    for (const revertChangeId of [40, copy.id]) {
+      copy.revertChangeId = revertChangeId;
+      await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(true);
+    }
+  });
+
+  it('补记的一直都是这样，作废它不算改过', async () => {
+    const forkPoint = await recordFeature();
+    const restated = Object.assign(changeRow(5, 'feature', 5), { localId: 0 });
+    probe.seed(AiaoRxChange, [restated]);
+    await expect(isForkPointLineageRewritten(probe.executor, forkPoint)).resolves.toBe(false);
   });
 
   it('只动了分叉点之后的变更：没改过', async () => {

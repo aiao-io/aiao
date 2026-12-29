@@ -221,7 +221,7 @@ const { query, results, state, error, retry } = useSearch(db);
 
 ### 错误类型
 
-- **`SearchSchemaMismatchError`** — FTS5 签名与当前 schema 不一致；**不自动 drop**，需手动清理 `_fts_<table>` 与对应 migration 记录后再挂载
+- **`SearchSchemaMismatchError`** — 索引的签名与现在的可搜索字段不一致；**不会自动删掉重建**，恢复办法见 [Schema 漂移处理](#schema-漂移处理)
 - **`SearchExecutionError`** — 运行时执行错误（SQL 失败等）；可通过 `retry()` 恢复，`cause` 暴露原始异常
 - **`SearchUnsupportedAdapterError`** — 使用未放行的 adapter；在插件注册阶段 fail-fast
 
@@ -237,26 +237,38 @@ const { query, results, state, error, retry } = useSearch(db);
 
 ## Schema 漂移处理
 
-FTS5 表在首次挂载时按 `(table, field-list, normalizer-version)` 计算签名并写入 Aiao migration 记录（`fts5__<table>__v1__install__<签名>`）。后续挂载会比对签名：
+第一次给一张表建索引时，插件按 `(表, 可搜索字段, 分词版本)` 算出签名，写进 Aiao 的迁移记录。以后每次连接都比对签名：
 
 - **签名一致**：直接复用，`.search()` 立即可用
-- **签名不一致**：抛 `SearchSchemaMismatchError`，**不会自动 DROP**
+- **签名不一致**：抛 `SearchSchemaMismatchError`，**不会自动删掉重建**
 
-> 设计意图：FTS5 外部内容表与 trigger 一旦建立即视为用户数据；自动重建会丢失 backfill 时长与可能的索引一致性保证，因此采用 fail-fast。
+增删可搜索的字段、给它改名，或者插件换了分词版本，签名都会变。
 
-恢复路径（手动）：
+> 设计意图：索引与触发器一旦建立即视为用户数据；自动重建要重新扫描整张表，也可能丢掉索引的一致性保证，所以先停下来，由应用决定。
+
+恢复的办法是把旧的索引、触发器和安装记录一起删掉。写成一条[应用迁移](../../migration/schema.md)，每个用户的库在升级时各跑一次；迁移里还要改这张表的，先跑这几句，再改表。下面以 `public` 命名空间的 `article` 表为例，换成自己的命名空间和表名。每次调用 `executor.query()` 只放一句。
+
+SQLite 系列，物理表名是 `<命名空间>$<表名>`：
 
 ```sql
--- 迁移记录名 = fts5__<table>__v1__<install|backfill>__<签名>；
--- 签名是 [分词版本, [[字段, 是否数组]…]] 的 JSON（数组字段为 1）
-DROP TABLE IF EXISTS _fts_article;
-DELETE FROM rx_migration WHERE name IN (
-  'fts5__article__v1__install__["unicode61+cjk-unigram-bigram-v3",[["body",0],["status",0],["tags",1],["title",0]]]',
-  'fts5__article__v1__backfill__["unicode61+cjk-unigram-bigram-v3",[["body",0],["status",0],["tags",1],["title",0]]]'
-);
+DROP TRIGGER IF EXISTS "_fts_public$article_ai";
+DROP TRIGGER IF EXISTS "_fts_public$article_ad";
+DROP TRIGGER IF EXISTS "_fts_public$article_au";
+DROP TABLE IF EXISTS "_fts_public$article";
+DELETE FROM "rx$rx_migration" WHERE name GLOB 'fts5__public$article__v1__*';
 ```
 
-清理后下次连接数据库会按当前 schema 重新走 install + backfill。
+PGlite：
+
+```sql
+SET CONSTRAINTS ALL IMMEDIATE;
+DROP TRIGGER IF EXISTS "article__fts_trg" ON "public"."article";
+ALTER TABLE IF EXISTS "public"."article" DROP COLUMN IF EXISTS "_fts";
+DELETE FROM "rx"."rx_migration" WHERE starts_with("name", 'pgfts__public$article__v1__');
+SET CONSTRAINTS ALL DEFERRED;
+```
+
+迁移跑完之后，插件在同一次连接里按现在的字段重新建索引，并给已有的行补上。
 
 ## 可写检出位
 

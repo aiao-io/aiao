@@ -136,6 +136,23 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       expect(await logged()).toEqual([`main INSERT ${folder}`]);
     });
 
+    it.each([
+      ['推完再分出去，停在退回的那一步上', true],
+      ['没推就分出去，停在被拒的那一条上', false]
+    ])('`main` 上的改动被拒，%s：别的设备打得开这条分支', async (_, pushedFirst) => {
+      await server.lock(folder);
+      await mine.update('ReplayFolder', folder, { note: '被拒' });
+      if (pushedFirst) expect(await mine.push()).toEqual([`${folder} denied`]);
+      await mine.fork('work');
+      const own = await mine.create('ReplayFolder', { title: 'X' });
+      await mine.push();
+      await other.pull();
+      expect(await other.rx.syncManager.syncBranches()).toMatchObject({ skipped: [] });
+      await other.switchTo('work');
+      await other.pull();
+      expect(await other.rows()).toContain(`${own} X - -`);
+    });
+
     it('只有子分支自己的从头挑，`main` 推过的那一段不再翻出来', async () => {
       const gone = await mine.create('ReplayFolder', { title: 'Z' });
       await mine.remove('ReplayFolder', gone);

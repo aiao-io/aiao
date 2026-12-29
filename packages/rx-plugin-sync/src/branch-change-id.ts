@@ -10,7 +10,8 @@
  * 当本端 id 消费，分叉点变成一个碰巧存在的无关变更，切换与合并应用错误的变更区间。
  */
 
-import { type IRepository, AiaoRxChange, AiaoRxError } from '@aiao/rx';
+import { type IRepository, AiaoRxChange, AiaoRxError, LOCAL_ONLY_REMOTE_ID } from '@aiao/rx';
+
 /** 本模块只依赖 change 仓库的 `find`，用最小接口收窄，便于在事务 executor 上复用。 */
 type ChangeFinder = Pick<IRepository<typeof AiaoRxChange>, 'find'>;
 
@@ -31,7 +32,7 @@ const findOneChange = async (
  *
  * @param repository - 本地 `AiaoRxChange` 仓库
  * @param localFromChangeId - 本地分支的 `fromChangeId`
- * @returns 远端 id；分叉点尚未推送（`remoteId` 为空）时返回 `null`
+ * @returns 远端 id；分叉点尚未推送（`remoteId` 为空），或是本机自己退回的那一步（{@link LOCAL_ONLY_REMOTE_ID}）时返回 `null`
  * @throws AiaoRxError 本地压根不存在这条变更 —— 这是分支表与变更表已经不一致，不能猜
  *
  * @remarks
@@ -48,7 +49,8 @@ export const toRemoteFromChangeId = async (
       `分支分叉点翻译失败：本地不存在 AiaoRxChange id=${localFromChangeId}，分支表与变更表已不一致`
     );
   }
-  return change.remoteId ?? null;
+  const { remoteId } = change;
+  return remoteId === LOCAL_ONLY_REMOTE_ID ? null : (remoteId ?? null);
 };
 
 /**
@@ -56,7 +58,7 @@ export const toRemoteFromChangeId = async (
  *
  * @param repository - 本地 `AiaoRxChange` 仓库（事务内请传 executor 作用域的那一份）
  * @param remoteFromChangeId - 远端分支行上的 `fromChangeId`
- * @returns 本地 id；对应的变更尚未拉到本地时返回 `null`
+ * @returns 本地 id；对应的变更尚未拉到本地，或给的是 {@link LOCAL_ONLY_REMOTE_ID}（远端没有这样的变更）时返回 `null`
  *
  * @remarks
  * 返回 `null` 时**不可**退化成 `null`/`0` 写进本地分支行：`find-switch-branch-step` 会把它
@@ -67,6 +69,7 @@ export const toLocalFromChangeId = async (
   repository: ChangeFinder,
   remoteFromChangeId: number
 ): Promise<number | null> => {
+  if (remoteFromChangeId === LOCAL_ONLY_REMOTE_ID) return null;
   const change = await findOneChange(repository, 'remoteId', remoteFromChangeId);
   return change?.id ?? null;
 };

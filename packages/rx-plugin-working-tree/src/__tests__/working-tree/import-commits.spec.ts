@@ -208,6 +208,7 @@ const sceneAtNullHead = (): WorkingTreeScene =>
 const environmentOf = (scene: WorkingTreeScene): CommitImportEnvironment => ({
   domain: buildDatabaseVersionedDomain(scene.adapter, scene.database.config.entities, scene.database.entitySync),
   businessEntities: businessEntitiesOf(scene.database.config.entities),
+  findMetadata: (entity, namespace) => scene.database.schemaManager.getEntityMetadata(entity, namespace),
   entitySync: scene.database.entitySync
 });
 

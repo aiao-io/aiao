@@ -1,11 +1,16 @@
 import {
+  AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
   AiaoRxMigration,
   AiaoRxSync,
+  Entity,
+  EntityBase,
+  isEntityMatchWhere,
   RX_REMOTE_REBIND_NAME,
   WorktreeTableSet,
   type AiaoRxAdapterRemoteBase,
+  type RuleGroup,
   type SwitchVersionActions
 } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,6 +26,9 @@ import {
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from '../scoped-sync.entity.js';
 import type { SyncManager } from '../SyncManager.js';
 import { noIdentityDeclared } from './fixtures/no-identity-declared.js';
+
+@Entity({ name: 'Todo', properties: [] })
+class Todo extends EntityBase {}
 
 const syncRecord = (entity: string, remoteBackendId: string | null, lastPullRemoteChangeId: number | null) =>
   Object.assign(Object.create(AiaoRxSync.prototype) as AiaoRxSync, {
@@ -199,7 +207,6 @@ describe('远端身份', () => {
         void actions;
         return { results: [] };
       });
-      const entityType = class Todo {};
       const syncRepository = {
         find: vi.fn(async () => [current]),
         update: vi.fn(async (record: AiaoRxSync, patch: Partial<AiaoRxSync>) => Object.assign(record, patch))
@@ -209,14 +216,20 @@ describe('远端身份', () => {
         remove: progressRemove
       };
       const rowRepository = { find: rowFind, remove: rowRemove };
-      const changeRepository = { find: vi.fn(async () => [alreadyPushedChange]) };
+      const changeRepository = {
+        find: vi.fn(async ({ where }: { where: RuleGroup }) =>
+          [alreadyPushedChange].filter(change => isEntityMatchWhere(change, where))
+        )
+      };
+      const branchRepository = { find: vi.fn(async () => [{ id: 'main', parentId: null }]) };
       const entityRepository = { find: vi.fn(async () => [{ id: 'a' }]) };
       const repositories = new Map<unknown, unknown>([
         [AiaoRxSync, syncRepository],
         [AiaoRxSyncBucketProgress, progressRepository],
         [AiaoRxSyncBucketRow, rowRepository],
         [AiaoRxChange, changeRepository],
-        [entityType, entityRepository]
+        [AiaoRxBranch, branchRepository],
+        [Todo, entityRepository]
       ]);
       const executor = {
         tableSet: WorktreeTableSet.MAIN,
@@ -229,7 +242,7 @@ describe('远端身份', () => {
           // 没有实体引用 Todo：清理不被外键挡住
           config: { entities: [] },
           entityManager: { instantiate: vi.fn(() => Object.create(AiaoRxSync.prototype)) },
-          schemaManager: { getEntityType: vi.fn(() => entityType) },
+          schemaManager: { getEntityType: vi.fn(() => Todo) },
           syncState: { reportSuccess: vi.fn(), snapshot: { lastError: null } },
           ...noIdentityDeclared
         },

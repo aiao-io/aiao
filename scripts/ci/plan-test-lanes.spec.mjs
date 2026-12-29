@@ -81,7 +81,8 @@ test('真实权重：Admin 协作、Electron 与 Angular 示例的长任务分�
     'rx-adapter-sqlite'
   ];
   const result = planTestLanes({ projects });
-  assert.deepEqual(allProjects(result).sort(), projects.sort());
+  // 分片项目占好几条 lane，名字会重复出现
+  assert.deepEqual([...new Set(allProjects(result))].sort(), projects.sort());
   for (const lane of result.include) {
     const longTasks = lane.projects.split(',').filter(name => heavy.includes(name));
     assert.ok(longTasks.length <= 1, `重任务挤在一起：${longTasks.join(', ')}`);

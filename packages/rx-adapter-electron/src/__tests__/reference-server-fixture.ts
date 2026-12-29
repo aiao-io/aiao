@@ -14,6 +14,7 @@ import {
   MAIN_BRANCH_ID,
   parseAiaoRxChangeKey,
   type QueryCacheEntityMetadata,
+  type RemoteBranchInfo,
   type RemoteChange,
   type RemoteChangeRejection,
   type RemoteChangeResult,
@@ -126,6 +127,8 @@ interface MutationsResult {
 export class ReferenceServer {
   readonly #db = new PGlite();
   readonly #tables: readonly ReferenceTable[];
+  /** 各台设备推上来的分支行，后推的盖掉先推的 */
+  readonly branches = new Map<string, RemoteBranchInfo>();
 
   /** @param tables - 业务表，被引用的在前 */
   constructor(tables: readonly ReferenceTable[]) {
@@ -149,6 +152,7 @@ export class ReferenceServer {
 
   /** 清空业务数据与日志，换下一个用例 */
   async reset(): Promise<void> {
+    this.branches.clear();
     const tables = this.#tables.map(({ table }) => `public."${table}"`).join(', ');
     await this.#db.exec(`TRUNCATE ${tables}, public.locked_rows, public.hidden_rows, public.rx_change CASCADE`);
   }
@@ -260,6 +264,8 @@ export class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdap
   afterMerge?: () => Promise<void>;
   /** 读被拒的行之前 */
   beforeFind?: () => Promise<void>;
+  /** 推送分支行之前 */
+  beforePushBranches?: () => Promise<void>;
 
   constructor(rx: AiaoRx, server: ReferenceServer) {
     super(rx);
@@ -329,8 +335,14 @@ export class ServerRemote extends AiaoRxAdapterRemoteBase implements IAiaoRxAdap
     return from(read());
   }
 
-  override pushBranches(branches: Record<string, unknown>[]): Promise<{ synced: number; skipped: string[] }> {
-    return Promise.resolve({ synced: branches.length, skipped: [] });
+  override async pushBranches(branches: Record<string, unknown>[]): Promise<{ synced: number; skipped: string[] }> {
+    await this.beforePushBranches?.();
+    for (const branch of branches as unknown as RemoteBranchInfo[]) this.#server.branches.set(branch.id, branch);
+    return { synced: branches.length, skipped: [] };
+  }
+
+  override pullBranches(): Promise<RemoteBranchInfo[]> {
+    return Promise.resolve([...this.#server.branches.values()]);
   }
 
   async #logAfter(
@@ -352,18 +364,39 @@ export interface LocalDatabase {
   readonly create: (rx: AiaoRx) => IAiaoRxAdapter;
 }
 
+/** 收变更通知的 PGlite 适配器 */
+const pgliteListeners = new Set<(message: unknown) => void>();
+
 /** 这里只看推送、拉取与切分支，不看落盘：PGlite 的库开在内存里 */
-const pgliteHost = createElectronPgliteHost({ createRuntime: async () => new PGlite(), postNotify: () => undefined });
+const pgliteHost = createElectronPgliteHost({
+  createRuntime: async () => new PGlite(),
+  postNotify: message => {
+    for (const listener of pgliteListeners) listener(message);
+  }
+});
+
+const createPglite =
+  (subscribe: (listener: (message: unknown) => void) => () => void): LocalDatabase['create'] =>
+  rx =>
+    new AiaoRxAdapterElectronPGlite(rx, {
+      transport: { request: payload => pgliteHost.handle(payload, 1), subscribe }
+    });
 
 /** 两种本地库 */
 export const LOCAL_DATABASES: Readonly<Record<string, LocalDatabase>> = {
   SQLite: { adapter: SQLITE, create: createElectronWorktreeAdapter },
+  PGlite: { adapter: PGLITE, create: createPglite(() => () => undefined) }
+};
+
+/** 两种本地库，写入之后都收得到变更通知：操作历史与活查询靠它更新 */
+export const NOTIFYING_DATABASES: typeof LOCAL_DATABASES = {
+  ...LOCAL_DATABASES,
   PGlite: {
     adapter: PGLITE,
-    create: rx =>
-      new AiaoRxAdapterElectronPGlite(rx, {
-        transport: { request: payload => pgliteHost.handle(payload, 1), subscribe: () => () => undefined }
-      })
+    create: createPglite(listener => {
+      pgliteListeners.add(listener);
+      return () => pgliteListeners.delete(listener);
+    })
   }
 };
 

@@ -1,5 +1,6 @@
 /**
  * @fileoverview 按区同步的表：子行不让删、父行删成了，远端按外键把子行一起带走。第一次推送就结清，后面的改动照常推得上去。
+ * 被拒、退回之后来回切换，仍与远端一致。
  *
  * @remarks
  * 分区表上的删除，远端要靠还在的那一行认出它属于哪个区；行已经没有了还再推一次，这张表的请求就每次都失败。
@@ -15,7 +16,6 @@ import {
   OnDeleteAction,
   PropertyType,
   RelationKind,
-  type RemoteChange,
   SyncType
 } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
@@ -23,12 +23,13 @@ import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { firstValueFrom, map } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PGLITE_TEST_TIMEOUT } from './backup/electron-pglite-backup-fixture.js';
+import { BUCKET_COLUMN, BucketedRemote } from './bucketed-remote-fixture.js';
 import {
   LOCAL_DATABASES,
   ReferenceServer,
   REMOTE,
   type Row,
-  ServerRemote,
+  type ServerRemote,
   stopLocalDatabases
 } from './reference-server-fixture.js';
 
@@ -57,76 +58,13 @@ class AreaThing extends EntityBase {}
 
 type Table = 'AreaRoom' | 'AreaThing';
 
-const BUCKET = "title text, rx_bucket text GENERATED ALWAYS AS ('public') STORED";
 const TABLES = [
-  { table: 'AreaRoom', columns: BUCKET },
-  { table: 'AreaThing', columns: `${BUCKET}, "roomId" uuid REFERENCES public."AreaRoom" ON DELETE CASCADE` }
+  { table: 'AreaRoom', columns: `title text, ${BUCKET_COLUMN}` },
+  {
+    table: 'AreaThing',
+    columns: `title text, ${BUCKET_COLUMN}, "roomId" uuid REFERENCES public."AreaRoom" ON DELETE CASCADE`
+  }
 ];
-
-/** 按区拉取：日志不带正文，行从业务表现读 */
-class BucketedRemote extends ServerRemote {
-  readonly #server: ReferenceServer;
-
-  constructor(rx: AiaoRx, server: ReferenceServer) {
-    super(rx, server);
-    this.#server = server;
-  }
-
-  async getCallerBuckets(): Promise<string[]> {
-    const [{ buckets }] = await this.#server.call<{ buckets: string[] }>('rx_caller_buckets() AS buckets');
-    return buckets;
-  }
-
-  async getEntitySyncInfo(namespace: string, entity: string): Promise<{ bucketed: boolean }> {
-    const [{ info }] = await this.#server.call<{ info: { bucketed: boolean } }>('rx_entity_sync_info($1, $2) AS info', [
-      namespace,
-      entity
-    ]);
-    return info;
-  }
-
-  async getBucketSnapshotPoint(namespace: string, entity: string, bucket: string, branchIds?: readonly string[]) {
-    const params = [namespace, entity, bucket, branchIds ?? null];
-    const [{ point }] = await this.#server.call<{ point: number }>(
-      'rx_bucket_snapshot_point($1, $2, $3, $4) AS point',
-      params
-    );
-    return point;
-  }
-
-  async getBucketChangeCount(namespace: string, entity: string, bucket: string, afterId: number): Promise<number> {
-    return (await this.pullBucketChanges(afterId, 1000, namespace, entity, bucket)).length;
-  }
-
-  async pullBucketSnapshot(
-    namespace: string,
-    entity: string,
-    bucket: string,
-    _filter: unknown,
-    afterId: string | null,
-    limit: number
-  ): Promise<Row[]> {
-    const params = [namespace, entity, bucket, afterId, limit];
-    const [{ page }] = await this.#server.call<{ page: Row[] }>(
-      'rx_pull_bucket_snapshot($1, $2, $3, NULL, $4, $5) AS page',
-      params
-    );
-    return page;
-  }
-
-  pullBucketChanges(
-    sinceId: number,
-    limit: number,
-    namespace: string,
-    entity: string,
-    bucket: string,
-    _filter?: unknown,
-    branchId?: string
-  ): Promise<RemoteChange[]> {
-    const params = [sinceId, limit, namespace, entity, bucket, branchId ?? null];
-    return this.#server.call('rx_pull_bucket_changes($1, $2, $3, $4, $5, $6)', params);
-  }
-}
 
 const describeRow = ({ id, title, roomId }: Row): string => [id, title, roomId ?? '-'].map(String).join(' ');
 
@@ -221,6 +159,32 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await rx.versionManager.switchBranch('work');
       await rx.versionManager.switchBranch('main');
       expect(await localRows()).toEqual([`${other} o2 -`]);
+    });
+
+    it('改名、删除、新建被拒：退回之后来回切换仍与远端一致，后面的改动照常推得上去', async () => {
+      const room = await add('AreaRoom', { title: 'H' });
+      const [renamed, removed] = [
+        await add('AreaThing', { title: 'a', roomId: room }),
+        await add('AreaThing', { title: 'b' })
+      ];
+      expect(await push()).toEqual([]);
+      await rx.versionManager.createBranch('before');
+      await Object.assign(await find('AreaThing', renamed), { title: 'a2', roomId: null }).save();
+      await (await find('AreaThing', removed)).remove();
+      const fresh = await add('AreaThing', { title: 'c', roomId: room });
+      await rx.versionManager.createBranch('after');
+      for (const id of [renamed, removed, fresh]) await server.lock(id);
+      expect(await push()).toHaveLength(3);
+      for (const branch of ['main', 'before', 'main', 'after', 'main']) {
+        await rx.versionManager.switchBranch(branch);
+        expect(await localRows(), branch).toEqual(await remoteRows());
+      }
+      await server.unlock(renamed);
+      await Object.assign(await find('AreaThing', renamed), { title: 'a3' }).save();
+      expect(await push()).toEqual([]);
+      await rx.syncManager.pull();
+      expect(await localRows()).toEqual(await remoteRows());
+      expect(await remoteRows()).toContain(`${renamed} a3 ${room}`);
     });
 
     it('请求还没回来时用原来的 id 重建了那一行：这条删除结清，下一次只推重建的', async () => {

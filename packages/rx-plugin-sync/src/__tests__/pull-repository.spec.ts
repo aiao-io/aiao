@@ -280,7 +280,10 @@ function createHarness(options: HarnessOptions = {}) {
     remove: vi.fn(async (record: AiaoRxSync): Promise<AiaoRxSync> => record)
   };
 
-  const changeFind = vi.fn<(query: unknown) => Promise<AiaoRxChange[]>>(async () => [...localChanges]);
+  // 问的是先放着没写的那几条（见 pending-held.ts）时一条都没有，别的照给
+  const changeFind = vi.fn<(query: unknown) => Promise<AiaoRxChange[]>>(async query =>
+    readRuleValue(query, 'localId') === undefined ? [...localChanges] : []
+  );
   const changeUpdate = vi.fn(async (change: AiaoRxChange, patch: Partial<AiaoRxChange>): Promise<AiaoRxChange> => {
     Object.assign(change, patch);
     return change;
@@ -658,10 +661,8 @@ describe('pullRepository', () => {
     ).rejects.toBe(resolverError);
 
     expect(resolver.resolve).toHaveBeenCalledTimes(1);
-    expect(readRuleValue(harness.changeFind.mock.calls[0]?.[0], 'entityId')).toEqual([
-      entityId,
-      encodeAiaoRxChangeEntityId(entityId)
-    ]);
+    const asked = harness.changeFind.mock.calls.map(([query]) => readRuleValue(query, 'entityId'));
+    expect(asked).toContainEqual([entityId, encodeAiaoRxChangeEntityId(entityId)]);
     expect(harness.mergeChanges).not.toHaveBeenCalled();
     expect(harness.syncUpdate).not.toHaveBeenCalled();
     expect(syncRecord.lastPullRemoteChangeId).toBeNull();
@@ -878,6 +879,33 @@ describe('pullRepository', () => {
     // 第二轮事务失败：水位线不应推进到第二轮拉取到的 id
     expect(syncRecord.lastPullRemoteChangeId).toBe(2);
     expect(harness.mergeChanges).toHaveBeenCalledTimes(2);
+  });
+
+  it('一页写不下去、后面还有：这一轮改走批量拉取，每条只计一次', async () => {
+    const harness = createHarness({
+      remoteChanges: [createRemoteChange(1), createRemoteChange(2)],
+      mergeChanges: () => Promise.reject(new Error('FOREIGN KEY constraint failed'))
+    });
+    vi.mocked(pullBatch).mockReset().mockResolvedValueOnce({
+      pulled: 2,
+      pulledRecords: 2,
+      compacted: 0,
+      applied: 2,
+      hasMore: false,
+      conflictsResolved: 0,
+      conflictsDeferred: 0,
+      persistedProgress: true,
+      historyInvalidated: true,
+      failures: []
+    });
+
+    const result = await pullRepository(harness.vm, 'public', 'PullSliceItem', { includeRelated: false, limit: 1 });
+
+    expect(pullBatch).toHaveBeenCalledExactlyOnceWith(harness.vm, {
+      limit: 1,
+      onlyRepositories: new Set(['public:PullSliceItem'])
+    });
+    expect(result).toMatchObject({ pulled: 2, pulledRecords: 2, applied: 2, hasMore: false });
   });
 
   it('KEEP_REMOTE 后本地应用失败不应提前把本地变更标记为已同步', async () => {

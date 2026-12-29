@@ -1,6 +1,8 @@
 import type {
   AiaoRxChange,
   AiaoRxMutationsMap,
+  ColumnDefaults,
+  EntityMetadata,
   EntityType,
   IRepository,
   RawQueryResult,
@@ -9,12 +11,13 @@ import type {
   TransactionExecutorState,
   WorktreeTableSet
 } from '@aiao/rx';
-import { getEntityMetadata, getEntityMutations } from '@aiao/rx';
+import { changesTableStructure, columnDefaultsKey, getEntityMetadata, getEntityMutations } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase, SqliteClientLike } from '../AiaoRxAdapterSqliteBase.js';
 import { rx_adapter_mutations } from '../rx_adapter_mutations.js';
 import type { SQLiteCompatibleType, SqliteResult } from '../sqlite-core.interface.js';
 import { AiaoRxAdapterSqliteError, quote_sql_identifier } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
+import { read_column_defaults } from '../table/read-column-defaults.js';
 
 /**
  * 把一个适配器包装成「所有 `query()` 都落在指定事务里」的门面。
@@ -53,6 +56,9 @@ const createExecutorAdapterFacade = (
         // 已经在本事务里了：复用，绝不新开也绝不入队，否则内部 helper 会在自己持槽时再入队而永久挂起。
         return (fun: (executor: TransactionExecutor) => Promise<unknown>): Promise<unknown> => executor.run(fun);
       }
+      if (property === 'columnDefaults') {
+        return (metadata: EntityMetadata): Promise<ColumnDefaults> => executor.columnDefaults(metadata);
+      }
       if (property === 'mergeChanges') {
         // `this` 必须绑到门面：mergeChanges 把收到的 adapter 一路传给内部 helper，
         // 绑到真实适配器会让它们的 query 走队列（翻转后即自锁）。
@@ -84,6 +90,8 @@ export class SqliteTransactionExecutor implements TransactionExecutor {
   readonly #client: SqliteClientLike;
   readonly #facade: AiaoRxAdapterSqliteBase;
   readonly #repositories = new Map<EntityType, unknown>();
+  /** 本事务里读过的列默认值；改过表结构就清掉 */
+  readonly #columnDefaults = new Map<string, ColumnDefaults>();
 
   readonly id: string;
 
@@ -122,6 +130,7 @@ export class SqliteTransactionExecutor implements TransactionExecutor {
   async execute(sql: string, bindings?: SQLiteCompatibleType[]): Promise<SqliteResult> {
     // 必须是 async：声明返回 Promise 的方法同步抛错，会绕过调用方的 .catch()/rejects
     this.#assertActive('execute');
+    if (this.#columnDefaults.size > 0 && changesTableStructure(sql)) this.#columnDefaults.clear();
     return this.#client.execute(sql, bindings);
   }
 
@@ -183,6 +192,17 @@ export class SqliteTransactionExecutor implements TransactionExecutor {
     //    `vi.spyOn(adapter, 'mergeChanges')` 注入的失败点失效（实测抓到过：
     //    「normal 合并中途失败」用例本该 reject 却变成 resolve）。
     await this.#adapter.mergeChanges.call(this.#facade, actions, localChanges, disableTriggers);
+  }
+
+  /** 主表各列给旧行的值（契约见 {@link TransactionExecutor.columnDefaults}）。 */
+  async columnDefaults(metadata: EntityMetadata): Promise<ColumnDefaults> {
+    this.#assertActive('columnDefaults');
+    const key = columnDefaultsKey(metadata);
+    const known = this.#columnDefaults.get(key);
+    if (known) return known;
+    const defaults = await read_column_defaults(this.#facade, metadata);
+    this.#columnDefaults.set(key, defaults);
+    return defaults;
   }
 
   async run<T>(fun: (executor: TransactionExecutor) => Promise<T>): Promise<T> {

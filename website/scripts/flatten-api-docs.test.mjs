@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import {
   fixMediaFileInternalLinks,
   plainTextMediaPackageLinks,
+  postProcessRootDocs,
   rewriteMediaFileLinks,
   rewriteMediaPackageLinks,
   rewriteRelativeApiLinks
@@ -172,4 +173,26 @@ test('英文站点可解析带片段的跨包 API 链接', () => {
     rewriteRelativeApiLinks(content, 'rx-plugin-tree/classes/TreeAdjacencyListEntityBase.md'),
     '继承自 [EntityBase](/api/rx/classes/EntityBase.md#constructor)。'
   );
+});
+
+test('API 首页改写只处理存在的文件，不新建缺少的那个', async t => {
+  const apiDir = await mkdtemp(join(tmpdir(), 'api-root-docs-'));
+  t.after(() => rm(apiDir, { recursive: true, force: true }));
+  await writeFile(join(apiDir, 'README.md'), '# Aiao API Documentation\n\n## Packages\n\n[@aiao/rx](rx/README.md)\n');
+
+  await postProcessRootDocs(apiDir);
+
+  const content = await readFile(join(apiDir, 'README.md'), 'utf8');
+  assert.match(content, /^# API 文档\n\n这里收录各包的自动生成 API 参考。/);
+  assert.match(content, /^## 包列表$/m);
+  assert.match(content, /^\[rx\]\(rx\/README\.md\)$/m);
+  assert.deepEqual(await readdir(apiDir), ['README.md']);
+});
+
+test('API 首页读不了时照抛，不当成文件不存在', async t => {
+  const apiDir = await mkdtemp(join(tmpdir(), 'api-root-docs-'));
+  t.after(() => rm(apiDir, { recursive: true, force: true }));
+  await mkdir(join(apiDir, 'README.md'));
+
+  await assert.rejects(postProcessRootDocs(apiDir), { code: 'EISDIR' });
 });

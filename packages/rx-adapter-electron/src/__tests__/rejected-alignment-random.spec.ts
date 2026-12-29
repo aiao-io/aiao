@@ -4,10 +4,8 @@
  * 每个种子是一串固定的操作：甲在几条分支上建、改、挪、删，乙另外改远端，推送时锁住几行。每次推完核对：
  *
  * - 原地拉一次，远端还在、本机推之前也有的行，一条不少；
- * - 还没有分支时，本机和服务器一致；有了分支，停在 `main` 上时没被拒过的行一致；
- * - 切到别的每一条分支再切回来，没被拒过的行不变。被拒过的行只要求每个字段是远端或者本机有过的值，也可以整行不在：
- *   切换照日志原样重放，被拒的改动可能又出现，见 `rejected-replay.spec.ts`；
- * - 每次切换都要切得过去；
+ * - 停在 `main` 上，本机和服务器一致；
+ * - 每一条分支都切得过去，切到别的每一条再切回来，一行都不变；中间到了 `main`，仍和服务器一致；
  * - 当前分支和它的祖先上，没有哪条改动推完了还没有回执。建了又删、互相抵消的除外。
  *
  * **绕开的**，是原有的问题，与被拒无关：
@@ -17,10 +15,8 @@
  * - 从自己没有改动的分支上再分一条，切到没有改动的 `main` 时什么都不撤。所以只从改过的分支上分。
  * - 在一条分支上拉到别人的新建、在另一条上拉到它的删除，两条抵消，那一行留在本机。所以乙不删分出分支之后才建的行。
  *
- * **不去碰的**是写在文档里的限制，各有固定的用例：
+ * **不去碰的**是写在文档里的限制，有固定的用例：
  *
- * - 停在 `main` 上推送、新建被拒，子分支有行挂在它下面：切不到那条子分支。所以那时不锁还没推过的行。
- * - 删除被拒的任务，切走再切回来又没了，本机再删它的文件夹，`RESTRICT` 让推送停住。所以不删这样的文件夹。
  * - 文件夹删了、里面有一行不让删：`CASCADE` 由远端一起删掉，`RESTRICT` 在 PostgreSQL 18 上推送停住。所以不锁这样的行。
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -28,7 +24,7 @@ import { LOCAL_DATABASES, ReferenceServer, stopLocalDatabases } from './referenc
 import { Device, serverRows, type Table, TABLES } from './rejected-replay-fixture.js';
 
 /** PGlite 每台设备开一个库，一个种子要几秒，平时只跑一个 */
-const DEFAULT_SEEDS: Readonly<Record<string, string>> = { SQLite: '1-3', PGlite: '1-1' };
+const DEFAULT_SEEDS: Readonly<Record<string, string>> = { SQLite: '6-8', PGlite: '8-8' };
 const seedsOf = (database: string): number[] => {
   const range = (import.meta.env['VITE_REJECTED_SEEDS'] as string | undefined) ?? DEFAULT_SEEDS[database];
   const [first, last] = range.split('-').map(Number);
@@ -85,10 +81,6 @@ const itemOf = (table: Table, line: string): Item => {
 
 const idOf = (line: string): string => line.split(' ')[0];
 
-/** 一行的每个字段：`行 第几列` 与它的值 */
-const fieldsOf = (line: string): [key: string, value: string][] =>
-  line.split(' ').map((value, index) => [`${idOf(line)} ${index}`, value]);
-
 /** 一个种子 */
 class Run {
   readonly #dice: Dice;
@@ -102,10 +94,6 @@ class Run {
   readonly #parents = new Map<string, string>();
   /** 有自己的改动的分支，见文件头 */
   readonly #edited = new Set(['main']);
-  /** 被拒过的行 */
-  readonly #refused = new Set<string>();
-  /** `行 第几列` → 远端与本机有过的值 */
-  readonly #seen = new Map<string, Set<string>>();
   /** 分出分支之后乙才建的 */
   readonly #late = new Set<string>();
   /** 上级文件夹已经被甲删掉的 */
@@ -153,7 +141,6 @@ class Run {
       if (items.some(item => item.table === 'ReplayTask' && item.folder === id)) return;
       if (this.#branch !== 'main' && [...this.#foreign].some(key => key.startsWith(id))) return;
       const inside = (await serverRows(this.#server)).filter(line => line.endsWith(` ${id}`)).map(idOf);
-      if (inside.some(child => this.#refused.has(child) && this.#tables.get(child) === 'ReplayTask')) return;
       this.#log(`删 ${this.#nameOf(id)}`);
       this.#edited.add(this.#branch);
       for (const child of inside) this.#doomed.add(child);
@@ -213,7 +200,6 @@ class Run {
   async #switch(branch: string): Promise<void> {
     if (branch === this.#branch) return;
     this.#log(`切 ${this.#branch} → ${branch}`);
-    this.#remember(await this.#mine.rows());
     await this.#mine.switchTo(branch);
     this.#branch = branch;
   }
@@ -255,15 +241,10 @@ class Run {
   }
 
   async #push(): Promise<void> {
-    const onServer = await serverRows(this.#server);
-    const isFresh = (id: string): boolean => !onServer.some(line => line.startsWith(id));
-    const isAvoided = (id: string): boolean =>
-      this.#doomed.has(id) || (this.#branch === 'main' && this.#branches.length > 1 && isFresh(id));
     const before = await this.#mine.rows();
-    const ids = new Set([...onServer, ...before].map(idOf));
-    const locked = [...ids].filter(id => this.#dice.chance(0.4) && !isAvoided(id));
+    const ids = new Set([...(await serverRows(this.#server)), ...before].map(idOf));
+    const locked = [...ids].filter(id => this.#dice.chance(0.4) && !this.#doomed.has(id));
     for (const id of locked) await this.#server.lock(id);
-    this.#remember([...onServer, ...before]);
     this.#log(`推；锁住 ${locked.map(id => this.#nameOf(id)).join('、') || '无'}`);
     const { failures, refused } = await this.#mine.tryPush();
     // 名字要给别人、改名却被拒：推送停下，解锁之后推得完
@@ -277,7 +258,6 @@ class Run {
     expect(unanswered.map(line => line.replace(/^\S+/, id => this.#nameOf(id)))).toEqual([]);
     for (const id of locked) await this.#server.unlock(id);
     this.#log(`推；被拒 ${refused.map(line => line.replace(/^\S+/, id => this.#nameOf(id))).join('、') || '无'}`);
-    for (const line of refused) this.#refused.add(idOf(line));
     await this.#checkPulled(before);
     await this.#checkSwitching();
   }
@@ -288,39 +268,26 @@ class Run {
     const [rows, pushed] = [await this.#mine.rows(), await serverRows(this.#server)];
     this.#log(`  服务器 ${this.#show(pushed)}`);
     this.#log(`  本机 ${this.#show(rows)}`);
-    this.#remember([...pushed, ...rows]);
     const [had, left] = [new Set(before.map(idOf)), new Set(rows.map(idOf))];
     const lost = pushed.filter(line => had.has(idOf(line)) && !left.has(idOf(line)));
     expect(this.#show(lost), '远端还在，本机少了').toEqual('');
-    if (this.#branches.length === 1) expect(this.#show(rows)).toEqual(this.#show(pushed));
-    else if (this.#branch === 'main') this.#expectAlike(pushed, rows, '`main` 与服务器');
+    if (this.#branch === 'main') expect(this.#show(rows), '`main` 与服务器').toEqual(this.#show(pushed));
   }
 
   /** 切到别的每一条分支再切回来，见文件头 */
   async #checkSwitching(): Promise<void> {
     const home = this.#branch;
-    const rows = await this.#mine.rows();
+    const rows = this.#show(await this.#mine.rows());
     for (const branch of this.#branches) {
       if (branch === home) continue;
       await this.#switch(branch);
+      if (branch === 'main') {
+        expect(this.#show(await this.#mine.rows()), `${home} → main，与服务器`).toEqual(
+          this.#show(await serverRows(this.#server))
+        );
+      }
       await this.#switch(home);
-      this.#expectAlike(rows, await this.#mine.rows(), `${home} → ${branch} → ${home}`);
-    }
-  }
-
-  /** 没被拒过的行一样；被拒过的，每个字段都是有过的值 */
-  #expectAlike(expected: readonly string[], actual: readonly string[], label: string): void {
-    const settled = (lines: readonly string[]): string =>
-      this.#show(lines.filter(line => !this.#refused.has(idOf(line))));
-    expect(settled(actual), label).toEqual(settled(expected));
-    const strange = actual.filter(line => fieldsOf(line).some(([key, value]) => !this.#seen.get(key)?.has(value)));
-    expect(this.#show(strange), `${label}，从来没有过的值`).toEqual('');
-  }
-
-  #remember(lines: readonly string[]): void {
-    for (const [key, value] of lines.flatMap(fieldsOf)) {
-      const values = this.#seen.get(key) ?? new Set();
-      this.#seen.set(key, values.add(value));
+      expect(this.#show(await this.#mine.rows()), `${home} → ${branch} → ${home}`).toEqual(rows);
     }
   }
 

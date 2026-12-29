@@ -72,6 +72,7 @@
 
 import type { EntitySyncResolver, EntityType, SwitchVersionActions, TransactionExecutor } from '@aiao/rx';
 import { declareTrustedWrite, getEntityMetadata, needsPush, TrustedWriteIntent } from '@aiao/rx';
+import type { FindSwitchMetadata } from '@aiao/rx-plugin-history';
 import type { CommitChangeUnitContent, CommitChangeUnitOperation } from '../commit/change-unit.js';
 import { computeCommitExchangeRecordFingerprint } from '../commit/change-unit.js';
 import { isCommitReachable } from '../commit/commit-ancestry.js';
@@ -312,6 +313,8 @@ export interface CommitImportEnvironment {
   readonly businessEntities: readonly EntityType[];
   /** 实例的同步配置解析器（`rx.entitySync`）；判 `synced` */
   readonly entitySync: EntitySyncResolver;
+  /** 按实体名取元数据；判空分支时算切换增量要用 */
+  readonly findMetadata: FindSwitchMetadata;
 }
 
 /** 造一个 `unsupported_entity` 拒绝。 */

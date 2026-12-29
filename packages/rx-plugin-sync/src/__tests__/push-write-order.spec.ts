@@ -12,6 +12,7 @@ import {
   RelationKind
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
+import { restatedAt } from '../pending-merge.js';
 import { entryIdOf } from '../push-entries.js';
 import { rowsToRead } from '../push-unique-values.js';
 import { arrangePushSteps, type PushStep, type PushTable } from '../push-write-order.js';
@@ -232,6 +233,8 @@ type Row = Record<string, unknown>;
 interface ChangeOptions {
   readonly branchId?: string;
   readonly transactionId?: string;
+  /** 拉取时补记的，不是动手改的 */
+  readonly restated?: boolean;
 }
 
 /** 一串按先后发生的变更；编号就是次序，从 1 起 */
@@ -272,13 +275,15 @@ class Log {
     entityId: string,
     patch: Row | null,
     inversePatch: Row | null,
-    { branchId = 'main', transactionId }: ChangeOptions = {}
+    { branchId = 'main', transactionId, restated = false }: ChangeOptions = {}
   ): this {
     const { namespace, name } = getEntityMetadata(EntityClass);
     const change = Object.create(AiaoRxChange.prototype) as AiaoRxChange;
+    const id = this.#changes.length + 1;
+    const updatedAt = new Date(Date.UTC(2026, 0) + id);
     Object.assign(change, {
-      ...{ id: this.#changes.length + 1, namespace, entity: name, entityId, type, patch, inversePatch, branchId },
-      ...{ transactionId: transactionId ?? null, createdAt: new Date(0), updatedAt: new Date(0) }
+      ...{ id, namespace, entity: name, entityId, type, patch, inversePatch, branchId },
+      ...{ transactionId: transactionId ?? null, createdAt: restated ? restatedAt() : updatedAt, updatedAt }
     });
     this.#changes.push(change);
     return this;
@@ -816,6 +821,155 @@ describe('唯一值要等最后才删的行让出来', () => {
     expect([...removing.leaves!].map(([child, parents]) => [entryIdOf(child), parents.map(entryIdOf)])).toEqual([
       ['书', ['旧']]
     ]);
+  });
+});
+
+describe('切开时，补记的行编号在最后，前面的却用得着它', () => {
+  const restated = { restated: true };
+  /** 新书架顶替旧书架，在最后一步之前切开；与补记的行各不相干 */
+  const takeOver = (log: Log): Log =>
+    log
+      .create(OrderShelf, '新', { title: '临时' })
+      .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '新' })
+      .remove(OrderShelf, '旧', { title: '历史' })
+      .edit(OrderShelf, '新', { title: '临时' }, { title: '历史' });
+  const stepsOf = (log: Log): PushStep<PushTable>[] =>
+    arrangePushSteps(log.tables(OrderFolder, OrderFile, OrderShelf, OrderBook), ['main']);
+  /** 某一行写下的是什么，按推送的先后 */
+  const writtenTo = (log: Log, id: string): unknown[] =>
+    stepsOf(log)
+      .flatMap(({ entries }) => [...entries.values()].flat())
+      .filter(entry => entryIdOf(entry) === id)
+      .map(({ action }) => action.patch);
+
+  it('别人删掉、本机留着的文件夹重新建：放在里面的在前一段，它也在前一段', () => {
+    const log = takeOver(new Log().create(OrderFile, '文件', { folderId: '夹' })).create(
+      OrderFolder,
+      '夹',
+      {},
+      restated
+    );
+    expect(outlineOf(stepsOf(log))).toEqual([['建 夹', '建 文件', '建 新', '改 书'], ['删 旧'], ['改 新']]);
+  });
+
+  it('外层跟着里层：里层先补记，外层后补记', () => {
+    const log = takeOver(new Log().create(OrderFile, '文件', { folderId: '里' }))
+      .create(OrderFolder, '里', { parentId: '外' }, restated)
+      .create(OrderFolder, '外', { parentId: '最外' }, restated)
+      .create(OrderFolder, '最外', {}, restated);
+    expect(outlineOf(stepsOf(log))).toEqual([
+      ['建 最外', '建 外', '建 里', '建 文件', '建 新', '改 书'],
+      ['删 旧'],
+      ['改 新']
+    ]);
+  });
+
+  it('没有谁用得着它：留在原处', () => {
+    const log = takeOver(new Log()).create(OrderFolder, '夹', {}, restated);
+    expect(outlineOf(stepsOf(log))).toEqual([['建 新', '改 书'], ['删 旧'], ['建 夹', '改 新']]);
+  });
+
+  it('文件放进去又挪走，文件夹后来删了：放进去的那一段里它在，挪走之后再删', () => {
+    const log = takeOver(new Log().create(OrderFile, '文件', { folderId: '夹' }))
+      .create(OrderFolder, '夹', {}, restated)
+      .edit(OrderFile, '文件', { folderId: '夹' }, { folderId: null })
+      .remove(OrderFolder, '夹');
+    expect(outlineOf(stepsOf(log))).toEqual([
+      ['建 夹', '建 文件', '建 新', '改 书'],
+      ['删 旧'],
+      ['改 文件', '改 新'],
+      ['删 夹']
+    ]);
+  });
+
+  describe('本机也改过它：照抄的改动和新建的不拆开', () => {
+    /** 书架 `甲` 改成 `next`；先前有新书放在里面 */
+    const renamed = (log: Log, next: Row): Log =>
+      log.create(OrderShelf, '架', { title: '甲' }, restated).edit(OrderShelf, '架', { title: '甲' }, next);
+
+    it('改名之后，别的新行接手了它原来的名字', () => {
+      const log = takeOver(
+        new Log().create(OrderBook, '新书', { shelfId: '架' }).create(OrderShelf, '接手', { title: '甲' })
+      );
+      renamed(log, { title: '乙' });
+      expect(outlineOf(stepsOf(log))).toEqual([
+        ['建 接手', '建 新', '建 架', '改 书', '建 新书'],
+        ['删 旧'],
+        ['改 新']
+      ]);
+      expect(writtenTo(log, '架')).toEqual([{ id: '架', title: '乙' }]);
+    });
+
+    it('照抄的改动和别的改动原来在同一个事务里：跟着新建的，不跟着那个事务', () => {
+      const together = { transactionId: '一' };
+      const log = takeOver(new Log().create(OrderFolder, '同时建的', {}, together))
+        .create(OrderFolder, '夹', { parentId: null }, restated)
+        .edit(OrderFolder, '夹', { parentId: null }, { parentId: '同时建的' }, together);
+      expect(outlineOf(stepsOf(log))).toEqual([['建 同时建的', '建 新', '改 书'], ['删 旧'], ['建 夹', '改 新']]);
+      expect(writtenTo(log, '夹')).toEqual([{ id: '夹', parentId: '同时建的' }]);
+    });
+
+    it('补记之后才改的不算照抄的：等着旧行让出名字，照旧切开', () => {
+      const log = new Log()
+        .create(OrderBook, '新书', { shelfId: '架' })
+        .create(OrderShelf, '架', { title: '甲' }, restated)
+        .edit(OrderBook, '书', { shelfId: '旧' }, { shelfId: '架' })
+        .remove(OrderShelf, '旧', { title: '历史' })
+        .edit(OrderShelf, '架', { title: '甲' }, { title: '历史' });
+      expect(outlineOf(stepsOf(log))).toEqual([['建 架', '改 书', '建 新书'], ['删 旧'], ['改 架']]);
+    });
+
+    it('它要的名字、要去的上级都在放东西进去之后才有：从那里起到有了为止不切开', () => {
+      const named = takeOver(new Log().create(OrderBook, '新书', { shelfId: '架' })).edit(
+        OrderShelf,
+        '让出',
+        { title: '乙' },
+        { title: '丙' }
+      );
+      expect(outlineOf(stepsOf(renamed(named, { title: '乙' })))).toEqual([
+        ['改 让出', '建 新', '建 架', '改 书', '建 新书'],
+        ['删 旧']
+      ]);
+      const moved = takeOver(new Log().create(OrderBook, '新书', { shelfId: '架' })).create(OrderShelf, '上级', {
+        title: '丁'
+      });
+      expect(outlineOf(stepsOf(renamed(moved, { parentId: '上级' })))).toEqual([
+        ['建 新', '建 上级', '建 架', '改 书', '建 新书'],
+        ['删 旧']
+      ]);
+    });
+
+    it('不切开的只有那几条：在它们之后的照样切', () => {
+      const log = takeOver(
+        new Log()
+          .create(OrderBook, '新书', { shelfId: '架' })
+          .edit(OrderShelf, '让出', { title: '乙' }, { title: '丙' })
+      );
+      expect(outlineOf(stepsOf(renamed(log, { title: '乙' })))).toEqual([
+        ['改 让出', '建 新', '建 架', '改 书', '建 新书'],
+        ['删 旧'],
+        ['改 新']
+      ]);
+    });
+  });
+
+  describe('别人重新建回来、本机不要，再删一次的', () => {
+    it('本机一直当它不在：最先删，它的名字前一段就用得上', () => {
+      const log = takeOver(new Log().create(OrderShelf, '接手', { title: '甲' })).remove(
+        OrderShelf,
+        '再删',
+        { title: '甲' },
+        restated
+      );
+      expect(outlineOf(stepsOf(log))).toEqual([['删 再删'], ['建 接手', '建 新', '改 书'], ['删 旧'], ['改 新']]);
+    });
+
+    it('有书要从它里面挪走：等书挪走再删', () => {
+      const log = takeOver(new Log())
+        .edit(OrderBook, '里面的', { shelfId: '再删' }, { shelfId: '别处' })
+        .remove(OrderShelf, '再删', { title: '甲' }, restated);
+      expect(outlineOf(stepsOf(log))).toEqual([['建 新', '改 书'], ['删 旧'], ['改 新', '改 里面的'], ['删 再删']]);
+    });
   });
 });
 

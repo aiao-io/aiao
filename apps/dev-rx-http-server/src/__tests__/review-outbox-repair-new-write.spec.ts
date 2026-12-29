@@ -10,7 +10,7 @@ const setupConflict = async () => {
     ctx.goOffline();
     await ctx.repository.update(ctx.toEntity(ORIGINAL), { title: 'offline-A' });
     const [localChange] = await ctx.pendingChanges();
-    const remoteWinner = await ctx.patchRemote('remote-winner');
+    const remoteWinner = await ctx.patchRemote({ title: 'remote-winner' });
     expect(new Date(remoteWinner.updatedAt).getTime()).toBeGreaterThan(localChange.createdAt.getTime());
     const gate = ctx.proxy.holdNextByIds();
     const flushing = flushQueryCacheOutbox(ctx.rx, META.namespace, META.name);

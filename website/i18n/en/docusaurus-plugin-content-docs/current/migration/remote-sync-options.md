@@ -6,10 +6,10 @@ In 0.0.25 **no API accepted this type** — it was an orphaned configuration dra
 
 ## Where the two fields went
 
-| 0.0.25 field       | Now                                                                                                                                                                                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `conflictResolver` | Whole-database `pull()` takes the new `PullOptions.conflictResolver`; per-repository `pullRepository()` still takes the existing `PullRepositoryOptions.conflictResolver`; with neither passed, LWW is used |
-| `autoSync`         | Deleted with no replacement — the 0.0.25 runtime never read it                                                                                                                                              |
+| 0.0.25 field       | Now                                                                                                                                                                                                                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conflictResolver` | Whole-database `pull()` takes the new `PullOptions.conflictResolver`; per-repository `pullRepository()` still takes the existing `PullRepositoryOptions.conflictResolver`; with neither passed, the default rules apply, see [Conflict resolution](/collaboration/sync.md#conflict-resolution) |
+| `autoSync`         | Deleted with no replacement — the 0.0.25 runtime never read it                                                                                                                                                                                                                                 |
 
 ## Migration
 

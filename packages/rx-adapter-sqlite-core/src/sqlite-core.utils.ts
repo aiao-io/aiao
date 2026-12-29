@@ -219,7 +219,7 @@ const SQLITE_DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+
  * 解析 SQLite 读出的日期字符串；SQLite 原生 `YYYY-MM-DD HH:MM:SS` 格式按 UTC 规整为 ISO 再解析
  * （存量库里旧版本用裸 `CURRENT_TIMESTAMP` 写入的值即为此格式）
  */
-const parseSqliteDate = (value: string): Date => {
+export const parseSqliteDate = (value: string): Date => {
   const match = SQLITE_DATETIME_PATTERN.exec(value);
   return new Date(match ? `${match[1]}T${match[2]}Z` : value);
 };

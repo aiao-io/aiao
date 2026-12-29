@@ -3,6 +3,8 @@ import {
   AiaoRx,
   AiaoRxBranch,
   AiaoRxChange,
+  ENTITY_LOCAL_CREATE_EVENT,
+  ENTITY_LOCAL_UPDATE_EVENT,
   Entity,
   EntityBase,
   PropertyType,
@@ -11,6 +13,8 @@ import {
   WorktreeBranchHeldError,
   encodeAiaoRxChangeEntityId,
   getEntityMetadata,
+  type EntityLocalCreatedEvent,
+  type EntityLocalUpdatedEvent,
   type SwitchVersionChange
 } from '@aiao/rx';
 import { Todo } from '@aiao/rx-test/entities';
@@ -56,6 +60,29 @@ class UnloggedNote extends EntityBase {
   title?: string | null;
 }
 
+/** 「localChanges 写进变更日志」用例的夹具：主键与几种值在日志里都另有编码。 */
+@Entity({
+  name: 'LoggedKinds',
+  tableName: 'logged_kinds',
+  log: true,
+  properties: [
+    { name: 'id', type: PropertyType.bigint, primary: true },
+    { name: 'amount', type: PropertyType.bigint, nullable: true },
+    { name: 'payload', type: PropertyType.binary, nullable: true },
+    { name: 'done', type: PropertyType.boolean, nullable: true },
+    { name: 'dueAt', type: PropertyType.date, nullable: true },
+    { name: 'extra', type: PropertyType.json, nullable: true }
+  ]
+})
+class LoggedKinds extends EntityBase<bigint> {
+  declare id: bigint;
+  amount?: bigint | null;
+  payload?: Uint8Array | null;
+  done?: boolean | null;
+  dueAt?: Date | null;
+  extra?: object | null;
+}
+
 /** Version Branch 测试：分支切换动作的生成与执行。 */
 export function versionBranchSuite(factory: AdapterFactory) {
   describe.sequential(`Version Branch [${factory.name}]`, () => {
@@ -63,7 +90,7 @@ export function versionBranchSuite(factory: AdapterFactory) {
     let rx: AiaoRx;
 
     beforeAll(async () => {
-      adapter = await factory.createAdapter<AiaoRxAdapterSqliteBase>({ entities: [Todo, UnloggedNote] });
+      adapter = await factory.createAdapter<AiaoRxAdapterSqliteBase>({ entities: [Todo, UnloggedNote, LoggedKinds] });
       rx = adapter.rx;
     });
 
@@ -516,6 +543,193 @@ export function versionBranchSuite(factory: AdapterFactory) {
 
           const todos = await find_all_todos();
           expect(todos).toHaveLength(0);
+        });
+      });
+
+      describe('localChanges 写进变更日志', () => {
+        const emptyActions = (): SwitchVersionActions => ({
+          deletes: new Map(),
+          inserts: new Map(),
+          updates: new Map()
+        });
+
+        /** 一条要写进日志的记录；没给的列为空 */
+        const logged = (values: Partial<AiaoRxChange>): Omit<AiaoRxChange, 'id'> =>
+          ({
+            namespace: 'public',
+            branchId: 'main',
+            type: 'UPDATE',
+            patch: null,
+            inversePatch: null,
+            ...values
+          }) as Omit<AiaoRxChange, 'id'>;
+
+        const retitle = (id: string, title: string): SwitchVersionActions => ({
+          ...emptyActions(),
+          updates: new Map([[`public:Todo:${id}`, change({ title }, {})]])
+        });
+
+        const savedTodo = async (title: string): Promise<Todo> => {
+          const todo = new Todo();
+          todo.title = title;
+          await todo.save();
+          return todo;
+        };
+
+        it('读回来和给的一样：主键、bigint、二进制、时间、布尔、JSON', async () => {
+          const values = {
+            amount: 9007199254740993n,
+            payload: new Uint8Array([0, 1, 255]),
+            done: true,
+            dueAt: new Date('2026-12-26T08:00:00.123Z'),
+            extra: { nested: ["it's", null] }
+          };
+          const before = { amount: null, payload: null, done: false, dueAt: null, extra: null };
+          const transactionId = uuid();
+          await adapter.mergeChanges(
+            emptyActions(),
+            [
+              logged({ entity: 'LoggedKinds', entityId: 7n, type: 'INSERT', patch: values }),
+              logged({
+                entity: 'LoggedKinds',
+                entityId: 7n,
+                patch: values,
+                inversePatch: before,
+                remoteId: 0,
+                transactionId
+              }),
+              logged({
+                entity: 'LoggedKinds',
+                entityId: 7n,
+                type: 'DELETE',
+                inversePatch: values,
+                tableSetSuffix: 'other'
+              })
+            ],
+            true
+          );
+
+          const changes = (await find_all_changes()).sort((a, b) => a.id - b.id);
+          expect(
+            changes.map(
+              ({ entity, entityId, branchId, type, patch, inversePatch, remoteId, transactionId, tableSetSuffix }) => ({
+                row: [entity, entityId, branchId],
+                type,
+                patch,
+                inversePatch,
+                marks: [remoteId ?? null, transactionId ?? null, tableSetSuffix ?? null]
+              })
+            )
+          ).toEqual([
+            {
+              row: ['LoggedKinds', 7n, 'main'],
+              type: 'INSERT',
+              patch: values,
+              inversePatch: null,
+              marks: [null, null, null]
+            },
+            {
+              row: ['LoggedKinds', 7n, 'main'],
+              type: 'UPDATE',
+              patch: values,
+              inversePatch: before,
+              marks: [0, transactionId, null]
+            },
+            {
+              row: ['LoggedKinds', 7n, 'main'],
+              type: 'DELETE',
+              patch: null,
+              inversePatch: values,
+              marks: [null, null, 'other']
+            }
+          ]);
+        });
+
+        it('写下的主键能按编码后的值查到，和触发器记下的是同一行', async () => {
+          const todo = await savedTodo('a');
+          await adapter.mergeChanges(retitle(todo.id, 'b'), [logged({ entity: 'Todo', entityId: todo.id })], true);
+
+          const found = await adapter.getRepository(AiaoRxChange).find({
+            where: {
+              combinator: 'and',
+              rules: [{ field: 'entityId', operator: '=', value: encodeAiaoRxChangeEntityId(todo.id) }]
+            }
+          });
+          expect(found.map(({ type }) => type).sort()).toEqual(['INSERT', 'UPDATE']);
+        });
+
+        it('触发器开着时不写：触发器已经记了，再写就重了', async () => {
+          const todo = await savedTodo('a');
+          await adapter.mergeChanges(
+            retitle(todo.id, 'b'),
+            [logged({ entity: 'Todo', entityId: todo.id, patch: { title: 'given' }, inversePatch: {} })],
+            false
+          );
+
+          const titles = (await find_all_changes())
+            .filter(({ type }) => type === 'UPDATE')
+            .map(({ patch }) => (patch as Partial<Todo>).title);
+          expect(titles).toEqual(['b']);
+        });
+
+        it('一次几百条照样写全，次序不变', async () => {
+          const amounts = Array.from({ length: 450 }, (_, index) => BigInt(index));
+          await adapter.mergeChanges(
+            emptyActions(),
+            amounts.map(amount =>
+              logged({ entity: 'LoggedKinds', entityId: amount, patch: { amount }, inversePatch: {} })
+            ),
+            true
+          );
+
+          const changes = (await find_all_changes()).sort((a, b) => a.id - b.id);
+          expect(changes.map(({ entityId }) => entityId)).toEqual(amounts);
+        });
+
+        it('远端没有的记录（远端号 0）不再派一遍实体事件，日志自己的事件照派', async () => {
+          const todo = await savedTodo('a');
+          const seen: string[] = [];
+          const onUpdate = (event: EntityLocalUpdatedEvent) => {
+            for (const { entity, id, patch } of event.entities) {
+              if (id === todo.id) seen.push(`${entity} ${(patch as Partial<Todo>).title}`);
+            }
+          };
+          const onCreate = (event: EntityLocalCreatedEvent) => {
+            for (const { entity, patch } of event.entities) {
+              if (entity === 'AiaoRxChange' && (patch as Partial<AiaoRxChange>).remoteId === 0) seen.push(entity);
+            }
+          };
+          rx.addEventListener(ENTITY_LOCAL_UPDATE_EVENT, onUpdate);
+          rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, onCreate);
+          try {
+            const record = logged({
+              entity: 'Todo',
+              entityId: todo.id,
+              patch: { title: 'b' },
+              inversePatch: { title: 'a' },
+              remoteId: 0
+            });
+            await adapter.mergeChanges(retitle(todo.id, 'b'), [record], true);
+            await vi.waitFor(() => expect(seen).toContain('AiaoRxChange'));
+            expect(seen).toEqual(['Todo b', 'AiaoRxChange']);
+
+            // 表没动、只补一条日志：一条实体事件也没有
+            await adapter.mergeChanges(emptyActions(), [record], true);
+            await vi.waitFor(() => expect(seen.filter(entry => entry === 'AiaoRxChange')).toHaveLength(2));
+            expect(seen).toEqual(['Todo b', 'AiaoRxChange', 'AiaoRxChange']);
+          } finally {
+            rx.removeEventListener(ENTITY_LOCAL_UPDATE_EVENT, onUpdate);
+            rx.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, onCreate);
+          }
+        });
+
+        it('和业务表同一笔事务：日志写不进去，表也不变', async () => {
+          const todo = await savedTodo('a');
+          const broken = logged({ entity: 'Todo', entityId: todo.id, type: null as never });
+
+          await expect(adapter.mergeChanges(retitle(todo.id, 'b'), [broken], true)).rejects.toThrow();
+          expect((await find_all_todos()).map(({ title }) => title)).toEqual(['a']);
+          expect(await find_all_changes()).toHaveLength(1);
         });
       });
     });
@@ -1091,6 +1305,95 @@ export function versionBranchSuite(factory: AdapterFactory) {
         } finally {
           subscription.unsubscribe();
         }
+      });
+    });
+
+    // ================================================================
+    // 4c''. 切分支只写净变化
+    // ================================================================
+    describe('切分支只写净变化', () => {
+      afterEach(async () => {
+        if ((await rx.versionManager.getCurrentBranch())?.id !== 'main') await rx.versionManager.switchBranch('main');
+        await cleanup_db(adapter);
+      });
+
+      const titleOf = async (id: string) =>
+        (
+          await adapter.getRepository(Todo).find({
+            where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id }] }
+          })
+        )[0]?.title;
+
+      /** 照拉取的写法改一行：只写表，不进变更日志 */
+      const pulled = (id: string, title: string) => {
+        const { namespace, name } = getEntityMetadata(Todo);
+        const updates = new Map([[`${namespace}:${name}:${id}`, { patch: { title }, inversePatch: {} }]]);
+        return adapter.mergeChanges({ inserts: new Map(), updates, deletes: new Map() }, undefined, true);
+      };
+
+      /** 在 main 上存一行 a，再分出 feature */
+      const forked = async () => {
+        const todo = new Todo();
+        todo.title = 'a';
+        await todo.save();
+        await rx.versionManager.createBranch('feature');
+        return todo;
+      };
+
+      const roundTrip = async () => {
+        await rx.versionManager.switchBranch('feature');
+        await rx.versionManager.switchBranch('main');
+      };
+
+      it('改了又改回去的字段：切走再切回来，拉来的值还在', async () => {
+        const todo = await forked();
+        todo.title = 'b';
+        await todo.save();
+        todo.title = 'a';
+        await todo.save();
+        await pulled(todo.id, 'remote');
+
+        await roundTrip();
+        expect(await titleOf(todo.id)).toBe('remote');
+      });
+
+      it('删掉又恢复的行：切走再切回来，拉来的值还在', async () => {
+        const todo = await forked();
+        const { id } = todo;
+        await todo.remove();
+        const [removal] = await adapter.getRepository(AiaoRxChange).find({
+          where: { combinator: 'and', rules: [{ field: 'type', operator: '=', value: 'DELETE' }] }
+        });
+        await rx.versionManager.restoreEntity(todo, { changeId: String(removal.id) });
+        await pulled(id, 'remote');
+
+        await roundTrip();
+        expect(await titleOf(id)).toBe('remote');
+      });
+
+      it('删掉之后用同一个 id 另建的行：两边各看到自己的那一行，创建时间也是', async () => {
+        const createdAtOf = async (id: string) =>
+          (
+            await adapter.getRepository(Todo).find({
+              where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id }] }
+            })
+          )[0]?.createdAt.getTime();
+        const todo = await forked();
+        const { id } = todo;
+        const first = await createdAtOf(id);
+        await todo.remove();
+        await new Promise(resolve => setTimeout(resolve, 5));
+        const rebuilt = new Todo();
+        rebuilt.id = id;
+        rebuilt.title = 'rebuilt';
+        await rebuilt.save();
+        const second = await createdAtOf(id);
+        expect(second).not.toBe(first);
+
+        await rx.versionManager.switchBranch('feature');
+        expect([await titleOf(id), await createdAtOf(id)]).toEqual(['a', first]);
+        await rx.versionManager.switchBranch('main');
+        expect([await titleOf(id), await createdAtOf(id)]).toEqual(['rebuilt', second]);
       });
     });
 

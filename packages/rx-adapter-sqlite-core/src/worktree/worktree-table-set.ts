@@ -149,7 +149,8 @@ export const createSeededTableSet = async (
   assertSeedWithinTableSet(adapter, tableSet, seed);
   await executor.execute(members.map(metadata => create_table_sql(adapter, metadata, tableSet)).join('\n'));
   for (const metadata of members) await copyMainRows(executor, metadata, tableSet);
-  const delta = await convertSwitchResultToSql(adapter, seed.actions, { envelopePassthrough: true, tableSet });
+  // 用执行器的门面：缺字段时要读列默认值，从适配器本身发出去的查询会排在这笔事务后面
+  const delta = await convertSwitchResultToSql(executor.adapter, seed.actions, { envelopePassthrough: true, tableSet });
   await applySwitchActions(executor, delta);
   const triggers = generate_table_set_trigger_sql(adapter, tableSet, seed.branchId);
   if (triggers) await executor.execute(triggers);

@@ -15,6 +15,8 @@
  *   新的等旧的删掉，旧的等书搬走，书等新的建好）；写入之间绕成一圈（两本书经临时名互换名字）。只切在本地事务之间：本机走得到
  *   的中间状态，远端也走得到，一个事务不会只到一半。让出与用上在同一个事务里的，整个事务归前一段或后一段；还不行，就由远端报
  *   唯一冲突，本机的改动都留着。
+ * - **切开时，拉取时补记的行跟着用得着它的那一条走**：别人删掉、本机留着的文件夹重新建，编号在最后，放在里面的东西早就在前一段
+ *   推了。先推放在里面的，远端拒绝它，本机跟着删掉。
  * - **两样冲突时外键优先**：外键次序错了，远端拒绝下级，本机跟着删掉；唯一值次序错了，只是停下。
  *
  * 有没有分区（`rx_bucket`）、按不按条件同步，次序都一样。
@@ -26,6 +28,7 @@ import {
   OnDeleteAction,
   writesUpdatesBeforeInserts
 } from '@aiao/rx';
+import { isRestated } from './pending-merge.js';
 import { type CompactedPushEntry, compactPushEntries, entryIdOf } from './push-entries.js';
 import { type Row, rowBefore, type UniqueHandover, UniqueValues } from './push-unique-values.js';
 import type { SortActionKind } from './topological-sort.js';
@@ -463,7 +466,7 @@ interface Cut {
   readonly start: number;
 }
 
-/** 一段日志里的全部变更，按变更号升序，和它们所在的事务 */
+/** 一段日志里的全部变更，按变更号升序，和它们所在的事务；补记的算在哪里见 {@link placeRestated} */
 interface Log {
   readonly all: readonly AiaoRxChange[];
   readonly startOf: (id: number) => number;
@@ -486,15 +489,10 @@ const cutBetween = ({ startOf }: Log, target: number, intervals: readonly Interv
     .sort((left, right) => Math.abs(left.start - target) - Math.abs(right.start - target))
     .slice(0, 1);
 
-/** 每条变更 → 它之后第一个新开始的事务从哪个变更号开始；后面没有了的不在里面 */
+/** 每个事务的开头 → 它之后第一个新开始的事务从哪个变更号开始；后面没有了的不在里面 */
 const nextStartsOf = ({ all, startOf }: Log): ReadonlyMap<number, number> => {
-  const nextStarts = new Map<number, number>();
-  let next: number | undefined;
-  for (const { id } of all.toReversed()) {
-    if (next !== undefined) nextStarts.set(id, next);
-    if (startOf(id) === id) next = id;
-  }
-  return nextStarts;
+  const starts = [...new Set(all.map(({ id }) => startOf(id)))].sort((left, right) => left - right);
+  return new Map(starts.slice(1).map((next, index) => [starts[index], next]));
 };
 
 /** 让出与用上在同一个事务里：整个事务归后一段；它前面没有别的变更时归前一段，后面也没有就切不了 */
@@ -504,8 +502,8 @@ const cutBeside = (
   [{ claimed }]: readonly Interval[]
 ): Cut[] => {
   const start = startOf(claimed);
-  if (start > all[0].id) return [{ released: start - 1, start }];
-  const next = nextStarts.get(claimed);
+  if (start > startOf(all[0].id)) return [{ released: start - 1, start }];
+  const next = nextStarts.get(start);
   return next === undefined ? [] : [{ released: claimed, start: next }];
 };
 
@@ -569,13 +567,20 @@ const select = <T extends PushTable>(
 const joinParts = <T extends PushTable>(tables: readonly T[], parts: readonly Part<T>[]): EntriesByTable<T> =>
   new Map(tables.map(table => [table, parts.flatMap(({ entries }) => entries.get(table) ?? [])]));
 
-/** 从这几个变更号切开，按先后交回 */
-const cutChanges = <T extends PushTable>(changes: ChangesByTable<T>, cuts: readonly number[]): ChangesByTable<T>[] => {
+/** 从这几个变更号切开，按先后交回；一个事务不拆开 */
+const cutChanges = <T extends PushTable>(
+  changes: ChangesByTable<T>,
+  cuts: readonly number[],
+  startOf: Log['startOf']
+): ChangesByTable<T>[] => {
   const pieces = Array.from({ length: cuts.length + 1 }, () => new Map<T, AiaoRxChange[]>());
   for (const [table, rows] of changes) {
     let piece = 0;
     for (const change of rows) {
-      while (piece < cuts.length && change.id >= cuts[piece]) piece += 1;
+      const start = startOf(change.id);
+      // 补记的算在前面，不挨着上一条
+      if (piece > 0 && start < cuts[piece - 1]) piece = 0;
+      while (piece < cuts.length && start >= cuts[piece]) piece += 1;
       const piled = pieces[piece].get(table);
       if (piled) piled.push(change);
       else pieces[piece].set(table, [change]);
@@ -628,24 +633,139 @@ const settlePart = <T extends PushTable>(
   return { part, cuts: beside };
 };
 
+/**
+ * 一行里补记的、要一起走的那几条；没有就是空的
+ *
+ * @param history - 一行的变更，按变更号升序
+ *
+ * @remarks
+ * - 重新建的：补记的新建，和紧跟着它照抄的改动（`pending-fit.ts` 的 `recreate`），编号挨着。之后动手改的不算，
+ *   它们本来就在后面。
+ * - 再删一次的：整行。
+ */
+const restatedIn = (history: readonly AiaoRxChange[]): readonly AiaoRxChange[] => {
+  const last = history[history.length - 1];
+  if (last.type === 'DELETE' && isRestated(last)) return history;
+  const first = history.findIndex(change => change.type === 'INSERT' && isRestated(change));
+  if (first < 0) return [];
+  const rest = history.slice(first);
+  const end = rest.findIndex(({ id, type }, index) => type === 'DELETE' || id !== rest[0].id + index);
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
+/** 切开之前的条目：补记的一行一条，别的每条变更各自一条。压缩之后看不到中途指过谁、占过什么，切开又会露出来 */
+const uncutEntriesOf = (
+  branchId: string,
+  changes: readonly AiaoRxChange[]
+): { readonly restated: readonly CompactedPushEntry[]; readonly others: readonly CompactedPushEntry[] } => {
+  const histories = Map.groupBy(changes, ({ entityId }) => String(entityId));
+  const together = new Set([...histories.values()].flatMap(restatedIn));
+  return {
+    restated: compactPushEntries(branchId, [...together]),
+    others: changes.flatMap(change => (together.has(change) ? [] : compactPushEntries(branchId, [change])))
+  };
+};
+
+const firstIdOf = ({ sourceChanges }: CompactedPushEntry): number => sourceChanges[0].id;
+
+/**
+ * 重新建的行各自算在哪里：第一条指着它的变更那里；没有谁更早指着它的，留在原处
+ *
+ * @param needed - 每条写入 → 它引用的、整行写下的行
+ */
+const placeRecreated = (
+  recreated: readonly CompactedPushEntry[],
+  needed: Waits,
+  startOf: Log['startOf']
+): Map<CompactedPushEntry, number> => {
+  const places = new Map(recreated.map(entry => [entry, startOf(firstIdOf(entry))]));
+  const needers = [...needed].map(([entry, parents]) => ({ parents, start: startOf(firstIdOf(entry)) }));
+  for (const { parents, start } of needers.sort((left, right) => left.start - right.start)) {
+    const waiting = [...parents];
+    // 边走边加：它提前了，它自己的上级也要跟着提前
+    for (const parent of waiting) {
+      const place = places.get(parent);
+      if (place === undefined || place <= start) continue;
+      places.set(parent, start);
+      waiting.push(...(needed.get(parent) ?? []));
+    }
+  }
+  return places;
+};
+
+/**
+ * 切开时，补记的行算在日志的哪里
+ *
+ * @param startOf - 每条变更所在的事务从哪个变更号开始
+ * @returns 同 `startOf`，补记的换成它算在哪里；没有补记的就是 `startOf`
+ *
+ * @remarks
+ * 补记的（`pending-parents.ts`、`pending-fit.ts`、`pull-returned-rows.ts`）编号都在最后，前面的却用得着它们。
+ *
+ * - **重新建的**算在第一条指着它的变更那里，连同照抄的改动：改动之前的样子远端不一定收，它原来的上级也可能没有了。
+ * - 它自己又要等后面的（挪进了后来才新建的上级，用上了后来才让出来的唯一值）：从它那里到它等的那一条，都不切开。
+ * - **再删一次的**本机一直当它不在，算在最前面，前面的才用得上它占着的唯一值；有行要从它下面离开的留在原处。
+ */
+const placeRestated = <T extends PushTable>(
+  branchId: string,
+  changes: ChangesByTable<T>,
+  values: ReadonlyMap<T, UniqueValues>,
+  startOf: Log['startOf']
+): Log['startOf'] => {
+  const all = [...changes.values()].flat();
+  if (!all.some(isRestated)) return startOf;
+  const uncut = new Map([...changes].map(([table, rows]) => [table, uncutEntriesOf(branchId, rows)]));
+  const entries = new Map([...uncut].map(([table, { restated, others }]) => [table, [...restated, ...others]]));
+  const { inserts: recreated = [], deletes: repeated = [] } = Object.groupBy(
+    [...uncut.values()].flatMap(({ restated }) => restated),
+    ({ actionKind }) => actionKind
+  );
+  const needed = collectReferences([...entries].map(([{ metadata }, items]) => [metadata, items] as const));
+  const places = placeRecreated(recreated, needed, startOf);
+  const held = heldOf(entries);
+  const first = all.reduce((min, { id }) => Math.min(min, startOf(id)), Infinity);
+  for (const entry of repeated) if (!held.has(entry)) places.set(entry, first);
+
+  const handovers = [...uncut].flatMap(([table, { restated }]) =>
+    values.get(table)!.handovers(entries.get(table)!, restated)
+  );
+  const awaited = [
+    ...recreated.flatMap(entry =>
+      (needed.get(entry) ?? []).map(parent => ({ entry, on: parent, id: firstIdOf(parent) }))
+    ),
+    ...handovers.map(({ holder, claimant, released }) => ({ entry: claimant, on: holder, id: released }))
+  ];
+  const whole = awaited
+    .map(({ entry, on, id }) => ({ from: places.get(entry)!, until: places.get(on) ?? startOf(id) }))
+    .filter(({ from, until }) => from < until)
+    .sort((left, right) => right.from - left.from);
+  const moved = new Map([...places].flatMap(([entry, place]) => entry.sourceChanges.map(({ id }) => [id, place])));
+  return id =>
+    whole.reduce(
+      (start, { from, until }) => (from <= start && start <= until ? from : start),
+      moved.get(id) ?? startOf(id)
+    );
+};
+
 /** 一条分支的变更切成几段；通常只有一段 */
 const splitBranch = <T extends PushTable>(
   branchId: string,
   changes: ChangesByTable<T>,
   values: ReadonlyMap<T, UniqueValues>
 ): Part<T>[] => {
+  const startOf = placeRestated(branchId, changes, values, transactionStartsOf([...changes.values()].flat()));
   const parts: Part<T>[] = [];
   const waiting = [changes];
   for (let rest = waiting.pop(); rest !== undefined; rest = waiting.pop()) {
     const entries = new Map([...rest].map(([table, rows]) => [table, compactPushEntries(branchId, rows)]));
     const handovers = [...entries].flatMap(([table, items]) => values.get(table)!.handovers(items));
     const all = [...rest.values()].flat().sort((left, right) => left.id - right.id);
-    const log = { all, startOf: transactionStartsOf(all) };
+    const log = { all, startOf };
     const target = rest === changes ? 0 : log.startOf(all[Math.floor(all.length / 2)].id);
     const { part, cuts } = settlePart({ entries, held: heldOf(entries), handovers }, log, target);
     // 切开之后各段要重新看：压缩的范围小了，原来抵消掉的会露出来
     if (cuts.length > 0) {
-      for (const piece of cutChanges(rest, cuts).reverse()) waiting.push(piece);
+      for (const piece of cutChanges(rest, cuts, startOf).reverse()) waiting.push(piece);
     } else if ([...entries.values()].some(({ length }) => length > 0)) parts.push(part);
   }
   return parts;

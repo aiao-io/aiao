@@ -370,19 +370,6 @@ export async function rebindRemoteBackend(sm: SyncManager): Promise<RebindRemote
     if (records.length > 0) await recordRemoteRebind(executor, sm.rx.entityManager);
     for (const progress of progresses) {
       const EntityType = sm.rx.schemaManager.getEntityType(progress.entity, progress.namespace);
-      const repoSync =
-        allRecords.find(
-          record =>
-            record.namespace === progress.namespace &&
-            record.entity === progress.entity &&
-            record.branchId === progress.branchId
-        ) ??
-        Object.assign(sm.rx.entityManager.instantiate(AiaoRxSync), {
-          namespace: progress.namespace,
-          entity: progress.entity,
-          branchId: progress.branchId,
-          lastPushedChangeId: null
-        });
       const scope: BucketScope = {
         namespace: progress.namespace,
         entity: progress.entity,
@@ -391,7 +378,7 @@ export async function rebindRemoteBackend(sm: SyncManager): Promise<RebindRemote
         filterFingerprint: progress.filterFingerprint
       };
       // 还被本地别的行引用的行留下，连同这个作用域的旧进度行：之后的拉取认出它属于旧远端，再清一次
-      await removeBucketScopeInTransaction(executor, sm.rx.config.entities, EntityType, repoSync, scope, progress);
+      await removeBucketScopeInTransaction(executor, sm.rx.config.entities, EntityType, scope, progress);
     }
     return { backendId, previousBackendIds, rebound: records.length };
   });

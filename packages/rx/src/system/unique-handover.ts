@@ -177,6 +177,23 @@ const compileConstraint = (metadata: EntityMetadata, constraint: EntityUniqueCon
 };
 
 /**
+ * 一行在一条唯一约束的索引里占的值：两行交回的一样，就不能同时在表里。
+ *
+ * @param metadata - 实体元数据
+ * @param constraint - {@link uniqueConstraintsOf} 列出的约束
+ * @param row - 整行，值是 JS 形态（日期是 `Date`）
+ * @returns 不占（有一列是 NULL，或条件唯一索引的 `where` 不命中）时为 `undefined`
+ *
+ * @remarks
+ * `normalized` 索引里只差大小写的算同一个：SQLite 只管 ASCII 的大小写，分得更细，这里取会撞上的那一头。
+ */
+export const uniqueKeyOf = (
+  metadata: EntityMetadata,
+  constraint: EntityUniqueConstraint,
+  row: RowValues
+): string | undefined => compileConstraint(metadata, constraint).keyOf(row)?.folded;
+
+/**
  * 一条先后要求：`holder` 得在 `claimant` 之前写。
  *
  * 带 `constraint` 的是唯一值换手，`holder` 占着 `claimant` 要的值；不带的来自外键与区间排他，拆索引也绕不开。

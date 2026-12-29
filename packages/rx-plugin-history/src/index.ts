@@ -46,7 +46,7 @@ export type {
 } from './branch-compare.js';
 
 // ---------------------------------------------------------------------------
-// 以下四项只为 `@aiao/rx-plugin-sync` 而导出，全部标了 `@internal`：
+// 以下八项只为 `@aiao/rx-plugin-sync` 而导出，全部标了 `@internal`：
 // 同步插件是本包唯一的下游插件（它 `inject: ['plugin:history']`），一次 pull / push
 // 结束时 undo 边界要作废、待拉计数要结算，而那些状态的主人在本包。接口窄且单向，
 // 见 `sync-history-bridge.ts` 的文件头。应用代码不该引用它们。
@@ -57,6 +57,13 @@ export { isIgnorableDetachedVersionEventError } from './detached-event-error.js'
 export { PushInFlightRegistry } from './push-inflight.js';
 export type { PushInFlightSession } from './push-inflight.js';
 export type { SyncHistoryBridge } from './sync-history-bridge.js';
+// 推送被拒之后要给没停在上面的分支补日志，得先算出切过去会看到什么：与切分支共用同一份折叠；
+// 一条分支看得到哪些变更、一行照它看是什么样，与合并共用。
+export { BranchReach } from './branch-reach.js';
+export { RowLog, type LoggedRow } from './row-log.js';
+export { fold_switch_segments } from './switch-branch-actions.js';
+export type { SwitchSegment } from './switch-net-actions.js';
+export type { FindSwitchMetadata } from './switch-net-references.js';
 
 // ---------------------------------------------------------------------------
 // 以下十二项只为 `@aiao/rx-plugin-working-tree` 而导出，全部标了 `@internal`：
@@ -82,5 +89,5 @@ export {
   get_branch_max_change,
   get_switch_version_actions
 } from './switch-branch-actions.js';
-export type { BranchHistoryReaders, SwitchBranchActionReaders } from './switch-branch-actions.js';
+export type { SwitchBranchActionReaders } from './switch-branch-actions.js';
 export { keep_table_set_actions } from './table-set-scope.js';

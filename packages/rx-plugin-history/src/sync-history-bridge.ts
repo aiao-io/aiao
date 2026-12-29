@@ -36,7 +36,7 @@ export interface SyncHistoryBridge {
    *
    * @remarks
    * push 与 undo 唯一的会合点，主人是 {@link VersionManager} —— undo 侧经
-   * `rx.versionManager.pushInFlight` 读它，push 侧经本桥认领区间。
+   * `rx.versionManager.pushInFlight` 读它，push 侧经本桥认领区间；QueryCache 的离线补发同样认领。
    * 两边读的必须是同一个实例，见 {@link PushInFlightRegistry}。
    */
   readonly pushInFlight: PushInFlightRegistry;
@@ -50,6 +50,22 @@ export interface SyncHistoryBridge {
 
   /** 与远端合并之后清空当前分支的 undo/redo —— 合并前的内容已经 undo 不回去了 */
   clearUndoHistory(): void;
+
+  /**
+   * 清空当前分支的重做栈，撤销不动。推送被拒、退回远端的那一步进了变更日志之后调。
+   *
+   * @remarks
+   * 重做沿用变更原来的编号，会排在退回的那一条前面：重做之后切换分支，照日志重放得出的就是另一种结果。
+   */
+  clearRedoHistory(): void;
+
+  /**
+   * 推送进度变了：撤销与重做的视图照现在的水位线和在飞认领重查一次。QueryCache 的离线补发放开认领之后调，成功失败都调。
+   *
+   * @remarks
+   * 推送和拉取派仓库同步事件，历史侧自己听得到；补发不派，不重查的话按钮要白点一次才变。
+   */
+  refreshPushProgress(): void;
 
   /**
    * 捕获来源分支当前撤销会话；回调在换挂后仍只使该代会话失效。
@@ -129,6 +145,8 @@ export const createSyncHistoryBridge = (
   pushInFlight,
   syncing: fn => historyManager().syncing(fn),
   clearUndoHistory: () => historyManager().clearUndoHistory(),
+  clearRedoHistory: () => historyManager().clearRedoStack(),
+  refreshPushProgress: () => historyManager().refreshPushProgress(),
   captureUndoHistory: branchId => historyManager().captureUndoHistory(branchId),
   beginPullableSettlement: () => historyManager().beginPullableSettlement(),
   settlePull: (token, options, result) =>

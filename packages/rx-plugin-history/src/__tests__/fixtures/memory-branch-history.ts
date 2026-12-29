@@ -1,4 +1,14 @@
-import { getAiaoRxEntityIdentityKey, type AiaoRxBranch, type AiaoRxChange, type AiaoRxSync } from '@aiao/rx';
+import {
+  type AiaoRxBranch,
+  type AiaoRxChange,
+  type AiaoRxSync,
+  changePositionOf,
+  type EntityMetadata,
+  getAiaoRxEntityIdentityKey,
+  LOCAL_ONLY_REMOTE_ID,
+  RESTATED_LOCAL_ID
+} from '@aiao/rx';
+import type { MergeReaders } from '../../merge-placement.js';
 import type { SwitchBranchActionReaders } from '../../switch-branch-actions.js';
 
 /** 夹具里的实体都挂在这一个命名空间与实体名下。 */
@@ -22,10 +32,26 @@ interface MemoryChange {
   revertChangeId: number | null;
   /** 第 n 条写在第 n 毫秒 */
   readonly createdAt: Date;
-  /** 远端拒绝了它（{@link MemoryBranchHistory.reject}）的时刻 */
+  /** 远端拒绝了它（{@link MemoryBranchHistory.reject}）的时刻；被远端拒绝只改这一列 */
   rejectedAt: Date | null;
+  /** 远端收下时写上（{@link MemoryBranchHistory.accept}） */
+  remoteId: number | null;
+  /** 拉取补记的才有（{@link MemoryBranchHistory.restate}） */
+  readonly localId: number | null;
+  /** 不是主库触发器写下的才有（{@link MemoryBranchHistory.importInsert}） */
   readonly tableSetSuffix: string | null;
 }
+
+/** 一条变更不是用户在主库里直接写下的，来历记在这几列上 */
+type ChangeOrigin = Pick<MemoryChange, 'remoteId' | 'localId' | 'tableSetSuffix'>;
+
+/** 夹具实体的元数据：`parentId` 指向同一张表里的上级，`site` 与 `placeSlot` 合起来指向一个货位 */
+const MEMORY_METADATA = {
+  foreignKeyRelationMap: new Map([['parentId', { mappedEntity: MEMORY_ENTITY }]]),
+  foreignKeys: [{ properties: ['site', 'placeSlot'], mappedEntity: MEMORY_ENTITY, mappedProperties: ['site', 'slot'] }],
+  foreignKeyRelations: [],
+  propertyMap: new Map()
+} as unknown as EntityMetadata;
 
 /** 夹具里一条分支行用到的字段。 */
 interface MemoryBranch {
@@ -41,8 +67,13 @@ interface QueryRule {
   readonly value: unknown;
 }
 
+interface QueryGroup {
+  readonly combinator: 'and' | 'or';
+  readonly rules: readonly (QueryRule | QueryGroup)[];
+}
+
 interface QueryOptions {
-  readonly where: { readonly rules: readonly QueryRule[] };
+  readonly where: QueryGroup;
   readonly orderBy?: readonly { readonly field: string; readonly sort: 'asc' | 'desc' }[];
   readonly limit?: number;
 }
@@ -55,23 +86,31 @@ const matches = (row: Record<string, unknown>, rule: QueryRule): boolean => {
       return value === rule.value;
     case '!=':
       return value !== rule.value;
+    case 'in':
+      return (rule.value as readonly unknown[]).includes(value);
     case '>':
-      return (value as number) > (rule.value as number);
+      return value !== null && (value as number) > (rule.value as number);
     case '>=':
-      // SQL 里空值和什么比都不成立
       return value !== null && (value as number) >= (rule.value as number);
     case '<':
-      return (value as number) < (rule.value as number);
+      return value !== null && (value as number) < (rule.value as number);
     case '<=':
-      return (value as number) <= (rule.value as number);
+      return value !== null && (value as number) <= (rule.value as number);
     default:
       throw new Error(`夹具不认识运算符 ${rule.operator}`);
   }
 };
 
+/** 一行满不满足一组条件；组里可以再套组 */
+const satisfies = (row: Record<string, unknown>, { combinator, rules }: QueryGroup): boolean => {
+  const holds = (rule: QueryRule | QueryGroup): boolean =>
+    'rules' in rule ? satisfies(row, rule) : matches(row, rule);
+  return combinator === 'or' ? rules.some(holds) : rules.every(holds);
+};
+
 /** 按查询选项从内存行里取：过滤、排序、截断。 */
 const query = <T extends object>(rows: readonly T[], options: QueryOptions): T[] => {
-  const hit = rows.filter(row => options.where.rules.every(rule => matches(row as Record<string, unknown>, rule)));
+  const hit = rows.filter(row => satisfies(row as Record<string, unknown>, options.where));
   const order = options.orderBy?.[0];
   if (order) {
     const sign = order.sort === 'desc' ? -1 : 1;
@@ -97,6 +136,8 @@ export class MemoryBranchHistory {
   readonly #branches: MemoryBranch[] = [];
   readonly #changes: MemoryChange[] = [];
   readonly #pulls: { readonly lastPulledAt: Date }[] = [];
+  /** 见 {@link undoQuietly} */
+  readonly #undone = new Set<number>();
   #nextChangeId = 1;
 
   constructor(rootBranchId = 'main') {
@@ -158,9 +199,52 @@ export class MemoryBranchHistory {
    * 此后所有按 `revertChangeId = null` 过滤的查询都看不见这一行。
    */
   revert(changeId: number): void {
-    const change = this.#changes.find(candidate => candidate.id === changeId);
-    if (!change) throw new Error(`夹具：没有变更 ${changeId}`);
-    change.revertChangeId = this.#nextChangeId++;
+    this.#change(changeId).revertChangeId = this.#nextChangeId++;
+  }
+
+  /** 远端收下了这条变更：只给原行写上远端号 */
+  accept(changeId: number): void {
+    this.#change(changeId).remoteId = changeId;
+  }
+
+  /** 远端没收下这条变更：只给原行打上标记，时刻算在下一条变更之前 */
+  reject(changeId: number): void {
+    this.#change(changeId).rejectedAt = new Date(this.#nextChangeId - 1);
+  }
+
+  /** 远端没收下，表里退掉了，日志里没有退回的那一步：0.0.32 及更早的版本就是这样 */
+  undoQuietly(changeId: number): void {
+    this.reject(changeId);
+    this.#undone.add(changeId);
+  }
+
+  /** 推送被拒之后退回远端的那一步，远端没有这一条 */
+  undoRefused(branchId: string, type: 'UPDATE' | 'DELETE', entityId: string, patch: MemoryRow | null = null): number {
+    const current = this.stateOf(branchId).get(entityId);
+    if (!current) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，没有可退的`);
+    const inversePatch = patch ? Object.fromEntries(Object.keys(patch).map(field => [field, current[field]])) : current;
+    return this.#push(branchId, type, entityId, patch, inversePatch, { remoteId: LOCAL_ONLY_REMOTE_ID });
+  }
+
+  /** 删除被拒之后，照远端补回整行的那一步，远端没有这一条 */
+  restoreRefused(branchId: string, entityId: string, row: MemoryRow): number {
+    return this.#push(branchId, 'INSERT', entityId, { ...row }, null, { remoteId: LOCAL_ONLY_REMOTE_ID });
+  }
+
+  /**
+   * 拉取往日志里补记一条，这一行的数据没有变；照抄哪一条，那一条就作废
+   *
+   * @param copied - 照抄的是哪一条；不给就是整行重新建一次
+   */
+  restate(branchId: string, entityId: string, copied?: number): number {
+    if (copied === undefined) {
+      const row = this.stateOf(branchId).get(entityId);
+      if (!row) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，没有可补记的`);
+      return this.#push(branchId, 'INSERT', entityId, { ...row }, null, { localId: RESTATED_LOCAL_ID });
+    }
+    const original = this.#change(copied);
+    original.revertChangeId = copied;
+    return this.#push(branchId, original.type, entityId, original.patch, original.inversePatch, { localId: copied });
   }
 
   /** 拉取一次：不记变更日志，只在同步记录里留下时刻，算在下一条变更之前。 */
@@ -168,14 +252,9 @@ export class MemoryBranchHistory {
     this.#pulls.push({ lastPulledAt: new Date(this.#nextChangeId - 0.5) });
   }
 
-  /** 推送一条变更时被远端拒绝，算在下一条变更之前。 */
-  reject(changeId: number): void {
-    this.#changes.find(({ id }) => id === changeId)!.rejectedAt = new Date(this.#nextChangeId - 1);
-  }
-
   /** 导入一条插入到没有激活的分支：直接写进日志，不碰业务表。 */
   importInsert(branchId: string, entityId: string, row: MemoryRow, suffix = 'inactive_branch'): number {
-    return this.#push(branchId, 'INSERT', entityId, { ...row }, null, suffix);
+    return this.#push(branchId, 'INSERT', entityId, { ...row }, null, { tableSetSuffix: suffix });
   }
 
   /**
@@ -192,9 +271,10 @@ export class MemoryBranchHistory {
     const own = this.#changes.filter(
       change =>
         change.branchId === branchId &&
-        change.id > (branch.fromChangeId ?? 0) &&
-        change.id <= uptoChangeId &&
-        change.revertChangeId === null
+        changePositionOf(change) > (branch.fromChangeId ?? 0) &&
+        changePositionOf(change) <= uptoChangeId &&
+        change.revertChangeId === null &&
+        !this.#undone.has(change.id)
     );
     for (const change of own) {
       if (change.type === 'INSERT') state.set(change.entityId, { ...change.patch });
@@ -204,9 +284,18 @@ export class MemoryBranchHistory {
     return state;
   }
 
-  /** 交给被测函数的只读仓库。 */
-  readers(): SwitchBranchActionReaders {
+  /**
+   * 交给被测函数的只读仓库。
+   *
+   * @param targetBranchId - 合并的目标分支：业务表里是它的数据
+   */
+  readers(targetBranchId = 'main'): MergeReaders & SwitchBranchActionReaders {
     return {
+      findMetadata: () => MEMORY_METADATA,
+      findPresent: async (_, ids) => {
+        const rows = this.stateOf(targetBranchId);
+        return new Set(ids.map(String).filter(id => rows.has(id)));
+      },
       branchRepository: {
         find: async options =>
           query(this.#branches, { ...options, limit: options.limit ?? 100 } as unknown as QueryOptions).map(row => ({
@@ -238,7 +327,7 @@ export class MemoryBranchHistory {
     entityId: string,
     patch: MemoryRow | null,
     inversePatch: MemoryRow | null,
-    tableSetSuffix: string | null = null
+    { remoteId = null, localId = null, tableSetSuffix = null }: Partial<ChangeOrigin> = {}
   ): number {
     this.#branch(branchId);
     const id = this.#nextChangeId++;
@@ -254,9 +343,17 @@ export class MemoryBranchHistory {
       revertChangeId: null,
       createdAt: new Date(id),
       rejectedAt: null,
+      remoteId,
+      localId,
       tableSetSuffix
     });
     return id;
+  }
+
+  #change(id: number): MemoryChange {
+    const change = this.#changes.find(candidate => candidate.id === id);
+    if (!change) throw new Error(`夹具：没有变更 ${id}`);
+    return change;
   }
 
   #branch(id: string): MemoryBranch {

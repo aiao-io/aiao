@@ -131,6 +131,8 @@ const createHarness = (changeCount = 1) => {
     pushInFlight: new PushInFlightRegistry(),
     syncing: <T>(fun: () => Promise<T>) => fun(),
     clearUndoHistory,
+    clearRedoHistory: () => undefined,
+    refreshPushProgress: () => undefined,
     captureUndoHistory: (branchId: string) => () => clearUndoHistory(branchId),
     beginPullableSettlement: () => 0,
     settlePull: vi.fn(),

@@ -804,7 +804,7 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     expect(await quantities(deviceB)).toEqual(expected);
   });
 
-  it('清空同一个分区的命令拿着分区锁时，条件推送等它提交，看到它的删除先裁决再写：改数量的那一行按被拒回到云端，不会被写回去（US-247）', async () => {
+  it('清空同一个分区的命令拿着分区锁时，条件推送等它提交，看到它的删除先裁决：本机先改的数量作废，不会被写回去（US-247）', async () => {
     const shopper = person('conditional-bucket-lock');
     await registerUsers(db, [shopper]);
     const key = await keyOf(shopper);
@@ -843,10 +843,10 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     await command.query('COMMIT');
     command.release();
 
-    // 提交之后核对：游标之后有这条删除（别的客户端写的），先交回冲突、落库，再推一次；本机还没推的改数量在落库时留着，
-    // 推上去时那一行已经不在、按记录被拒，本机回到云端的状态（与先拉后推相同）
+    // 提交之后核对：游标之后有这条删除（别的客户端写的），先交回冲突、落库。删除比本机改数量晚，改数量落库时作废，
+    // 没有要推的了，不再推第二次；本机与云端一样，都没有这一行
     expect((await pushing).failures).toEqual([]);
-    expect(calls.filter(name => name === 'rx_mutations_reconcile').length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter(name => name === 'rx_mutations_reconcile')).toHaveLength(1);
     expect((await device.rx.syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
     expect(await cartOf(shopper)).toEqual([]);
     expect(await quantities(device)).toEqual({});
