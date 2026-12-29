@@ -69,6 +69,21 @@ describe('净变化里没变的外键列', () => {
     expect(await writtenTo(history, BY_CODE, ['feature', 'main'])).toEqual(kept({ up: 'a' }));
   });
 
+  it('下级的日志在上级前面：放回来的仍写在上级前面，级联没记齐时跟着上级走', async () => {
+    const history = seeded();
+    // SQLite 先记被带动的下级，再记上级；只撤销了上级改回来的那一条，下级改回来的日志还留着
+    history.update('feature', 'p', { up: 'c' });
+    history.update('feature', 't1', { code: 'c' });
+    history.update('feature', 'p', { up: 'a' });
+    history.revert(history.update('feature', 't1', { code: 'a' }));
+    const readers = { ...history.readers(), findMetadata: () => BY_CODE };
+
+    const { updates, includesCascades } = await compute_switch_branch_actions(readers, 'feature', 'main');
+
+    expect(includesCascades).toBe(false);
+    expect([...updates.keys()]).toEqual([key('p'), key('t1')]);
+  });
+
   it('和别的字段一起：没变的其它字段仍不写', async () => {
     const history = relay();
     history.update('feature', 'p', { note: 'y' });
