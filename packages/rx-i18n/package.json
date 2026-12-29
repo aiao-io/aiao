@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-i18n",
-  "version": "0.0.32",
+  "version": "0.0.33",
   "description": "Reactive local-first client internationalization for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

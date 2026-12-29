@@ -7,10 +7,10 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `0.0.32` 是当前已发布基线：`v0.0.32` 打在 `main` 的 `dc68e614c` 上，2026-12-27 发布，`packages/*` 的 73 个公开包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30`、`v0.0.31` 相同，没有首发包；改动与已知问题见 [CHANGELOG](../CHANGELOG.md)。npm 上的 `@aiao/rx-plugin-history` 比标签多一处修复：同步期间迟到的本地写入通知仍可撤销。代码在 [#71](https://github.com/aiao-io/aiao/pull/71)，下一版发布之前要先合进 `main`。
+- `0.0.32` 是当前已发布基线：`v0.0.32` 打在 `main` 的 `dc68e614c` 上，2026-12-27 发布，`packages/*` 的 73 个公开包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30`、`v0.0.31` 相同，没有首发包；改动与已知问题见 [CHANGELOG](../CHANGELOG.md)。npm 上的 `@aiao/rx-plugin-history` 比标签多一处修复：同步期间迟到的本地写入通知仍可撤销。代码在 [#71](https://github.com/aiao-io/aiao/pull/71)，已合进 `main`，随 0.0.33 发布。
 - `0.0.31` 也是 `normal` 发布，其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
-- `migration-release.json` 是已发布的 0.0.32 的声明，下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
-- 下一版是 `0.0.33`，时点由 owner 决定，见[下一次发布](#下一次发布)。
+- `migration-release.json` 是待发布的 0.0.33 的声明，再下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
+- 下一版是 `0.0.33`，定于 2026-12-29 发布，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，`pnpm run publish` 会先跑它；在替身 registry 上验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
@@ -106,9 +106,9 @@ done
 
 ## 下一次发布
 
-版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)、[#80](https://github.com/aiao-io/aiao/pull/80)，以及冲突按字段合并（[#82](https://github.com/aiao-io/aiao/pull/82)）。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
+版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)、[#80](https://github.com/aiao-io/aiao/pull/80)，以及冲突按字段合并（[#82](https://github.com/aiao-io/aiao/pull/82)）。定于 2026-12-29 发布，由 owner 执行，按[执行顺序](#执行顺序)走。[#65](https://github.com/aiao-io/aiao/pull/65) 随 `0.1.0`，这一版发布之后再合。
 
-- **发布种类**：用 `git show v0.0.32:packages/rx/src/system/migration.ts` 与 `git show v0.0.32:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
+- **发布种类**：`normal`。系统 schema 仍为 10、codec 仍为 1，没有首发包。复核办法：用 `git show v0.0.32:packages/rx/src/system/migration.ts` 与 `git show v0.0.32:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
 - **来源**：待发布内容先合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
 
 ### 发布说明的起点
@@ -187,7 +187,7 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsInHistory` / 
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单是 0.0.32 的 `normal`，不走桥接钩子。`v0.0.32` 已经打在 `main` 上，门禁把这份清单当历史记录，不再比对；版本号改到下一版时整份改写，门禁再拿源码常量与 `v0.0.32` 比对。
+当前清单是 0.0.33 的 `normal`，不走桥接钩子。`v0.0.33` 还没打，门禁拿源码常量与 `v0.0.32` 比对；打了 tag 并进入 `main` 的历史之后，门禁把这份清单当历史记录，不再比对。
 0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
 单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 

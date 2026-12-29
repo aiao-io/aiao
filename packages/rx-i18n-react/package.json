@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-i18n-react",
-  "version": "0.0.32",
+  "version": "0.0.33",
   "description": "React bindings for reactive AiaoRX internationalization.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {
