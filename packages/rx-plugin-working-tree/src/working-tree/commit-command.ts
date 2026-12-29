@@ -50,7 +50,9 @@ import {
 } from './commit-batches.js';
 import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } from './commit-conflict.js';
 import { commitActiveRestoreSession } from './restore-session-transitions.js';
+import { settleForeignKeys } from './settled-foreign-keys.js';
 import { patchCodecOf, restoreStoredUnit } from './stored-patch.js';
+import { orderCommitUnits } from './unit-order.js';
 import type { WorkingTreeCommitEvent } from './working-tree-commit-event.js';
 import { WorkingTreeEntry } from './working-tree-entry.entity.js';
 import type { WorkingTreePatchCodecContext } from './working-tree-patch-codec.js';
@@ -373,6 +375,7 @@ export const runCommitWorkingTree = async (
   if (conflict) return { result: { ok: false, conflict }, written: null };
 
   const entries = await readBranchEntries(executor, token.branchId);
+  const isSettled = await settleForeignKeys(executor, context.codec, entries, 'patch');
   const outcome = await writeCommit(executor, context, {
     branchId: token.branchId,
     branchGeneration: ref.generation,
@@ -381,7 +384,7 @@ export const runCommitWorkingTree = async (
     message,
     author: options.authorId,
     operationId: options.operationId,
-    units: entries.map(changeUnitOf(context.codec))
+    units: orderCommitUnits(context.codec, entries, isSettled).map(changeUnitOf(context.codec))
   });
 
   return finishCommit(executor, { entries, remaining: 0, ref, state, outcome, options, branchId: token.branchId });
@@ -396,6 +399,8 @@ export async function readCommitBatches(
 ): Promise<CommitBatchPlan> {
   assertCommitLimit(limit);
   const entries = await readBranchEntries(executor, branchId);
+  const codec = patchCodecOf(schema);
+  const isSettled = await settleForeignKeys(executor, codec, entries, 'patch');
   const currentRows = await readCommitBatchRows(executor, schema, entries);
   const memberships = await readConditionalUniqueMemberships(executor, schema, entries, currentRows);
   const plan = planCommitBatches(
@@ -404,7 +409,8 @@ export async function readCommitBatches(
     entry => currentRows.get(entry),
     memberships
   );
-  return splitCommitBatches(plan.ordered, limit, changeUnitOf(patchCodecOf(schema)), plan);
+  const batches = splitCommitBatches(plan.ordered, limit, changeUnitOf(codec), plan);
+  return batches.map(batch => orderCommitUnits(codec, batch, isSettled));
 }
 
 /**

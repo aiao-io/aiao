@@ -123,6 +123,23 @@ const netUpdate = (before: Row, patch: Row): SwitchVersionChange | null => {
 };
 
 /**
+ * 照路径上碰到的先后排好。
+ *
+ * 放回来的外键列接在末尾，会让下级写在上级后面。级联改动没记齐时，下级写着的可能是旧号，要先写它，再由上级带走；
+ * 倒过来，旧号就盖掉了数据库刚带过去的新号。
+ */
+const inPathOrder = (
+  updates: SwitchVersionActions['updates'],
+  start: ReadonlyMap<string, StartRow>
+): SwitchVersionActions['updates'] =>
+  new Map(
+    [...start.keys()].flatMap(key => {
+      const update = updates.get(key);
+      return update ? [[key, update] as const] : [];
+    })
+  );
+
+/**
  * 从切换的增删改里去掉起点和终点一样的部分。
  *
  * @param actions - 沿切换路径折叠出来的增删改
@@ -141,8 +158,7 @@ export const net_switch_actions = (
   const net: SwitchVersionActions = {
     deletes: new Map(),
     updates: new Map(),
-    inserts: new Map(),
-    includesCascades: actions.includesCascades
+    inserts: new Map()
   };
   const start = startRowsOf(segments);
   const unrecorded = unrecordedRowsOf(segments);
@@ -168,5 +184,5 @@ export const net_switch_actions = (
     }
   }
   keep_disturbed_references(actions, net, start, findMetadata);
-  return net;
+  return { ...net, updates: inPathOrder(net.updates, start) };
 };

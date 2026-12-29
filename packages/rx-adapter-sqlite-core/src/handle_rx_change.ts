@@ -275,7 +275,8 @@ export const handle_rx_change = <T extends EntityType>(
   const repository = adapter.getRepository<T, SqliteRepository<T>>(EntityType);
   const rx_change_meta = getEntityMetadata(AiaoRxChange);
 
-  const { rowIds } = event;
+  // 退回保存点再写的一批，两趟用的是同样的行号，钩子各报一次
+  const rowIds = [...new Set(event.rowIds)];
   return repository
     .findByRowIds(rowIds, event.type === SQLiteChangeType.SQLITE_UPDATE)
     .then(async result => {

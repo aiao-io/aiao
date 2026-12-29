@@ -2,12 +2,14 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   changePositionOf,
   EntityStaticType,
   getAiaoRxChangeKey,
   SwitchVersionActions
 } from '@aiao/rx';
 import { find_switch_branch_step, forkPointOf } from './find-switch-branch-step.js';
+import { logs_every_cascade, type ReplayedRange, type SyncRecordReader } from './logged-cascades.js';
 import { net_switch_actions, type SwitchSegment } from './switch-net-actions.js';
 import type { FindSwitchMetadata } from './switch-net-references.js';
 import { undone_refusals } from './undone-refusals.js';
@@ -19,15 +21,19 @@ import { VersionManager } from './VersionManager.js';
  * @param fromBranchId 从哪条分支切过去，缺省是主检出位激活的那一条；挂在可写检出位上时传那套表持有的分支（US-314 B2.2）
  * @returns 返回切换分支所需的操作序列
  */
-export const switch_branch_actions = async (version: VersionManager, branchId: string, fromBranchId?: string) =>
-  compute_switch_branch_actions(
+export const switch_branch_actions = async (version: VersionManager, branchId: string, fromBranchId?: string) => {
+  const { adapter, branchRepository, changeRepository } = await version.getLocalRepositories();
+  return compute_switch_branch_actions(
     {
-      ...(await version.getLocalRepositories()),
+      branchRepository,
+      changeRepository,
+      syncRepository: adapter.getRepository(AiaoRxSync),
       findMetadata: (entity, namespace) => version.rx.schemaManager.getEntityMetadata(entity, namespace)
     },
     branchId,
     fromBranchId
   );
+};
 
 /**
  * 算切换分支所需操作要用到的最小仓库能力。
@@ -51,11 +57,14 @@ export interface SwitchBranchActionReaders {
   /** 读变更行；见 {@link BranchChangeReader} */
   readonly changeRepository: BranchChangeReader;
 
+  /** 读同步记录：拉取不记变更日志，要靠它看出这期间拉取过没有 */
+  readonly syncRepository: SyncRecordReader;
+
   /** 取实体元数据：净变化里要认外键 */
   readonly findMetadata: FindSwitchMetadata;
 }
 
-/** 只读分支与变更的调用方（对比、合并）要的那部分：它们不做净变化，用不到元数据 */
+/** 只读分支与变更的调用方（对比、合并）要的那部分：它们不做净变化，用不到元数据与同步记录 */
 export type BranchReaders = Pick<SwitchBranchActionReaders, 'branchRepository' | 'changeRepository'>;
 
 /**
@@ -105,7 +114,13 @@ export const compute_switch_branch_actions = async (
     await branch_tip_point(changeRepository, current_branch),
     await branch_tip_point(changeRepository, next_branch)
   );
-  return fold_switch_segments(segments, findMetadata);
+  return {
+    ...fold_switch_segments(segments, findMetadata),
+    includesCascades: await logs_every_cascade(readers, {
+      changes: segments.flatMap(({ changes }) => changes),
+      ranges: segments.map(({ range }) => range)
+    })
+  };
 };
 
 /**
@@ -175,6 +190,8 @@ export const branch_tip_point = async (
  * 要起点上的值，就反过来再算一次，取那一次的 `patch`。逆向段（撤回来源分支上的变更）折叠出的 `inversePatch`
  * 是起点上的值：撤销插入得到的删除带着删除前的整行，与 DELETE 事件「删除前的完整快照」的契约一致。
  *
+ * 只用来比较，不判断级联改动记齐了没有；要写进库的走 {@link compute_switch_branch_actions}。
+ *
  * @internal
  */
 export const compute_branch_transition_actions = async (
@@ -185,13 +202,18 @@ export const compute_branch_transition_actions = async (
 ): Promise<SwitchVersionActions> =>
   fold_segments(without_undone_refusals(await read_transition_segments(changeRepository, branches, from, to)));
 
+/** 路径上的一段，连同它在日志里从哪一条起；判断级联改动记齐了没有要用 */
+interface TransitionSegment extends SwitchSegment {
+  readonly range: ReplayedRange;
+}
+
 /** 从一个变更点走到另一个变更点要经过的变更，按走的次序分段。 */
 const read_transition_segments = async (
   changeRepository: BranchChangeReader,
   branches: AiaoRxBranch[],
   from: BranchPoint,
   to: BranchPoint
-): Promise<SwitchSegment[]> => {
+): Promise<TransitionSegment[]> => {
   const steps = find_switch_branch_step({
     branches,
     currentBranch: from.branch,
@@ -200,7 +222,7 @@ const read_transition_segments = async (
     nextChangeId: to.changeId
   });
 
-  const segments: SwitchSegment[] = [];
+  const segments: TransitionSegment[] = [];
   for (const { branch, fromChangeId, toChangeId } of steps) {
     // 构建查询条件：查询 fromChangeId 和 toChangeId 之间的变更
     // 注意：区间是开区间 (min, max]，不包含起点但包含终点
@@ -232,23 +254,20 @@ const read_transition_segments = async (
         ]
       }
     });
-    segments.push({ changes: found.filter(isBetween), forward: fromChangeId < toChangeId });
+    segments.push({
+      changes: found.filter(isBetween),
+      forward: fromChangeId < toChangeId,
+      range: { branchId: branch.id, fromId: after + 1, stray: 'undone' }
+    });
   }
   return segments;
 };
 
-/**
- * 还没有任何变更的增删改。
- *
- * @remarks
- * `includesCascades` 恒为真：变更日志里的行都是本机触发器记下的，级联改动一起记了；拉取落库时关着触发器，一行不记。
- * `remoteId` 非空是推送回执、自推回填或被远端改动盖过时写上的，不代表这一行是拉来的。
- */
+/** 还没有任何变更的增删改。 */
 const createSwitchActions = (): SwitchVersionActions => ({
   deletes: new Map(),
   updates: new Map(),
-  inserts: new Map(),
-  includesCascades: true
+  inserts: new Map()
 });
 
 /**
@@ -298,6 +317,9 @@ const fold_segments = (segments: readonly SwitchSegment[]): SwitchVersionActions
  * @remarks
  * 导出给 `@aiao/rx-plugin-working-tree` 的只读检出位：提交视图把提交里的变更单元编好号交给这里逆向折叠，
  * 与切分支、对比用同一份规则。
+ *
+ * 结果不带 `includesCascades`：只看这几条变更，说不出数据库的级联改动记齐了没有。要写进库的由调用方判断，
+ * 见 {@link logs_every_cascade}。
  *
  * @internal
  */

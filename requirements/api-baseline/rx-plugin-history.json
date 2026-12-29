@@ -118,6 +118,10 @@
         "kind": "type"
       },
       {
+        "name": "RECORDED_CASCADES_SUFFIX",
+        "kind": "value"
+      },
+      {
         "name": "RowLog",
         "kind": "both"
       },
@@ -135,6 +139,10 @@
       },
       {
         "name": "SyncHistoryBridge",
+        "kind": "type"
+      },
+      {
+        "name": "SyncRecordReader",
         "kind": "type"
       },
       {

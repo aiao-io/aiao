@@ -15,6 +15,7 @@ import {
   type EntityType
 } from '../../index.js';
 import { getEntityMetadata } from '../../rx-utils.js';
+import { comparable } from '../../system/current-rows.js';
 import { uniqueWriteFieldsOf } from '../../system/unique-handover.js';
 import {
   MemoryReplayDatabase,
@@ -110,6 +111,33 @@ const entities = [
     properties: text('line', 'shift'),
     foreignKeys: [foreignKey('Roster', ['line', 'shift'], CASCADE)]
   }),
+  /** 两条 CHECK 经 `crew` 连着；`shift` 给不出临时值 */
+  define('Watch', {
+    properties: [
+      ...text('line'),
+      { name: 'shift', type: PropertyType.enum, enum: ['day', 'night', 'eve'] },
+      integer('crew'),
+      integer('least')
+    ],
+    indexes: [uniqueOn('shift', 'line')],
+    checks: [
+      {
+        name: 'night_crew',
+        rule: {
+          combinator: 'or',
+          rules: [
+            { field: 'shift', operator: '!=', value: 'night' },
+            { field: 'crew', operator: '>=', value: 5 }
+          ]
+        }
+      },
+      { name: 'least_crew', rule: { combinator: 'and', rules: [{ field: 'crew', operator: '>=', ref: 'least' }] } }
+    ]
+  }),
+  define('Guard', {
+    properties: text('line', 'shift'),
+    foreignKeys: [foreignKey('Watch', ['shift', 'line'], CASCADE)]
+  }),
   /** 至少留一种联系方式；这条 CHECK 与编号无关。名称没人引用，它的索引拆得了 */
   define('Depot', {
     properties: text('code', 'title', 'email', 'phone'),
@@ -128,6 +156,23 @@ const entities = [
     ]
   }),
   define('Van', { properties: text('code'), foreignKeys: [foreignKey('Depot', ['code'], CASCADE)] }),
+  /** 只认这三个编号，占不了临时值 */
+  define('Cart', {
+    properties: text('code'),
+    foreignKeys: [foreignKey('Depot', ['code'], CASCADE)],
+    checks: [
+      {
+        name: 'known',
+        rule: { combinator: 'and', rules: [{ field: 'code', operator: 'in', value: ['A', 'B', 'C'] }] }
+      }
+    ]
+  }),
+  /** 一个货位里每种标记至多一个 */
+  define('Mark', {
+    properties: text(...PLACE, 'kind'),
+    indexes: [uniqueOn(...PLACE, 'kind')],
+    foreignKeys: [foreignKey('Place', PLACE, CASCADE)]
+  }),
   /** 自己引用自己的编号 */
   define('Dept', {
     properties: text('code', 'parentCode'),
@@ -161,6 +206,12 @@ const entities = [
   define('Tag', {
     properties: text('code'),
     foreignKeys: [foreignKey('Node', ['code'], CASCADE, OnDeleteAction.CASCADE)]
+  }),
+  /** 跟着货位改号，又跟着箱子一起删 */
+  define('Crate', { properties: text('label'), indexes: [uniqueOn('label')] }),
+  define('Piece', {
+    properties: text(...PLACE, 'label'),
+    foreignKeys: [foreignKey('Place', PLACE, CASCADE), foreignKey('Crate', ['label'], CASCADE, OnDeleteAction.CASCADE)]
   })
 ];
 // 只借它补全元数据，不连接
@@ -404,6 +455,25 @@ describe('经临时值写：CHECK（报告第 5 条）', () => {
       'Roster a': { line: 'L', shift: 'night', crew: 9 },
       'Roster b': { line: 'L', shift: 'day', crew: 1 }
     });
+  });
+
+  it('几条 CHECK 经同一列连着：占着临时值的那行把它们管的列一起写回去', async () => {
+    const day: Row = { shift: 'day', crew: 1, least: 1 };
+    const night: Row = { shift: 'night', crew: 9, least: 9 };
+    const { rows } = await replay(
+      { 'Watch a': { line: 'L', ...day }, 'Watch b': { line: 'L', ...night } },
+      { 'Watch b': day, 'Watch a': night }
+    );
+    expect(rows).toEqual({ 'Watch a': { line: 'L', ...night }, 'Watch b': { line: 'L', ...day } });
+  });
+
+  it('下级的 CHECK 不认上级的临时值：按换手拒绝，原来的错误留在 cause 里', async () => {
+    const depots: Rows = { 'Depot a': { code: 'A', email: 'e' }, 'Depot b': { code: 'B', email: 'e' } };
+    const swap: Batch = { 'Depot a': { code: 'B' }, 'Depot b': { code: 'A' } };
+    const failure = await failureOf({ ...depots, 'Cart c': { code: 'A' }, 'Cart d': { code: 'B' } }, swap);
+    expect(failure).toBeInstanceOf(AiaoRxUniqueHandoverError);
+    expect(String(failure)).toContain('跟着它们改的别的记录过不了自己的约束');
+    expect(String((failure as Error).cause)).toContain('CHECK constraint failed: known');
   });
 
   it('一列也给不出合法的临时值：报错说清表、索引、记录与绕开的办法', async () => {
@@ -702,6 +772,40 @@ describe('次序排得开，下级却会被带歪的：写完核对，对不上�
     expect(rows).toMatchObject({ 'Node c': { code: '1' }, 'Tag t': { code: '1' } });
   });
 
+  it('下级跟着另一个上级删掉了：不算带歪', async () => {
+    const { route, rows } = await replay(
+      { 'Place a': at('S', '1'), 'Crate c': { label: 'x' }, 'Piece p': { ...at('S', '1'), label: 'x' } },
+      { 'Piece p': { slot: '2' }, 'Place a': { slot: '2' }, 'Crate c': null }
+    );
+    expect(route).toBe('一次写成');
+    expect(rows).toEqual({ 'Place a': at('S', '2') });
+  });
+
+  it('下级被带动的那一刻撞上自己的唯一索引：退回重写', async () => {
+    const mark = (slot: string): Row => ({ ...at('S', slot), kind: 'k' });
+    const { route, rows } = await replay(
+      { ...PLACES, 'Mark m': mark('1'), 'Mark n': mark('2') },
+      { 'Mark n': { slot: '3' }, 'Mark m': { slot: '2' }, 'Place b': { slot: '3' }, 'Place a': { slot: '2' } }
+    );
+    expect(route).toBe('从上级到下级');
+    expect(rows).toEqual({
+      'Place a': at('S', '2'),
+      'Place b': at('S', '3'),
+      'Mark m': mark('2'),
+      'Mark n': mark('3')
+    });
+  });
+
+  it('写完真有重复的：重写也不成，报的是重复，不是换手', async () => {
+    const mark = (slot: string): Row => ({ ...at('S', slot), kind: 'k' });
+    const failure = await failureOf(
+      { ...PLACES, 'Mark m': mark('1'), 'Mark local': mark('2') },
+      { 'Mark m': { slot: '3' }, 'Place b': { slot: '3' } }
+    );
+    expect(failure).not.toBeInstanceOf(AiaoRxUniqueHandoverError);
+    expect(String(failure)).toContain('UNIQUE constraint failed: Mark.site_slot_kind');
+  });
+
   it.each<[string, Batch]>([
     ['接手的是原来的上级', { 'Dept y': { code: 'Z', parentCode: 'Y' }, 'Dept x': { code: 'Y' } }],
     ['接手的是新建的', { 'Dept y': { code: 'Z', parentCode: 'Y' }, '+ Dept n': { code: 'Y', parentCode: null } }]
@@ -740,5 +844,12 @@ describe('uniqueWriteFieldsOf：核对要用的列', () => {
     expect(fieldsOf('Parcel')).toEqual(['site', 'slot']);
     expect(fieldsOf('Roster')).toEqual(['line', 'shift', 'crew']);
     expect(fieldsOf('Depot'), '无关的 CHECK 不算').toEqual(['code', 'title']);
+  });
+});
+
+describe('comparable：核对时两边的值是不是同一个', () => {
+  it('键的次序不同的 JSON 是同一个值，数组的次序算数', () => {
+    expect(comparable({ b: [{ d: 1, c: null }], a: 2 })).toBe(comparable({ a: 2, b: [{ c: null, d: 1 }] }));
+    expect(comparable({ a: [1, 2] })).not.toBe(comparable({ a: [2, 1] }));
   });
 });

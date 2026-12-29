@@ -18,9 +18,9 @@
  * 退回的改动落成工作树条目）。每个提交叠完记下分叉点（从导入的提交建分支读到的是那次提交的数据）；目标分支的工作树
  * 基线推到新头。
  *
- * 变更日志行的表集标记写 {@link INACTIVE_BRANCH_TABLE_SET_SUFFIX}：变更行派出的实体事件带着它，主检出位与
- * 每个可写检出位都不收（`WorktreeTableSet.accepts`），活查询不会把没落到业务表上的行当成当前数据。历史插件只认当前
- * 分支的变更，切换与撤销按分支与 id 读变更日志、不看这个标记。
+ * 变更日志行的表集标记写 {@link INACTIVE_BRANCH_TABLE_SET_SUFFIX}，提交里的级联改动记齐了的写 `RECORDED_CASCADES_SUFFIX`：
+ * 变更行派出的实体事件带着它，主检出位与每个可写检出位都不收（`WorktreeTableSet.accepts`），活查询不会把没落到业务表上的行
+ * 当成当前数据。历史插件只认当前分支的变更，切换与撤销按分支与 id 读变更日志；标记只用来判断下级写着的外键是不是最后的值。
  *
  * 这些变更行由 `writeUncapturedChangeRows()` 记成已认领：业务表一行没动，捕获不把目标分支名下的变更行算进当前分支的工作树。
  */
@@ -30,6 +30,7 @@ import {
   AiaoRxBranch as AiaoRxBranchEntity,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   ENTITY_BOOKKEEPING_FIELDS,
   getEntityColumnName,
   getEntityMetadata,
@@ -37,7 +38,7 @@ import {
   sqlStringLiteral,
   uuid
 } from '@aiao/rx';
-import { compute_switch_branch_actions } from '@aiao/rx-plugin-history';
+import { compute_switch_branch_actions, RECORDED_CASCADES_SUFFIX } from '@aiao/rx-plugin-history';
 import type { CommitChangeUnitContent } from '../commit/change-unit.js';
 import { CommitBranchRef } from '../commit/commit-branch-ref.entity.js';
 import { assertCommitUnitsEncryptedAtRest } from '../commit/commit-codec.js';
@@ -70,12 +71,13 @@ import {
   type ShallowImportPlan
 } from './import-command.js';
 import { findImportPreconditionMismatch } from './import-precondition.js';
+import { committedCascadesOf } from './recorded-cascades.js';
 import { readActiveRestoreSessionRow } from './restore-session-transitions.js';
 import { assertWorkingTreeEntryCountIntact } from './status.js';
 import { buildWorkingTreeImportTransitionSql } from './working-tree-state-sql.js';
 import { WorkingTreeState } from './working-tree-state.entity.js';
 
-/** 导入到非激活分支写下的变更日志行的表集标记：这些行没有落到任何一套表上。 */
+/** 导入到非激活分支写下的变更日志行的表集标记：这些行没有落到任何一套表上，级联改动也说不准记齐了没有。 */
 const INACTIVE_BRANCH_TABLE_SET_SUFFIX = 'inactive_branch';
 
 /**
@@ -115,6 +117,15 @@ const changeColumnOf = (field: string): string => {
 const jsonLiteralOf = (value: Record<string, unknown> | null): string =>
   value === null ? 'NULL' : sqlStringLiteral(JSON.stringify(value));
 
+/** 一个提交写成变更日志行时，每行都一样的那几列。 */
+interface BranchChangeTag {
+  readonly branchId: string;
+  /** 整次导入共用一个 */
+  readonly transactionId: string;
+  /** 表集标记 */
+  readonly suffix: string;
+}
+
 /**
  * 一个提交的单元写成目标分支名下的变更日志行，不碰业务表。
  *
@@ -123,8 +134,7 @@ const jsonLiteralOf = (value: Record<string, unknown> | null): string =>
  */
 const appendBranchChanges = async (
   executor: TransactionExecutor,
-  branchId: string,
-  transactionId: string,
+  { branchId, transactionId, suffix }: BranchChangeTag,
   units: readonly CommitChangeUnitContent[]
 ): Promise<void> => {
   const columns = ['type', 'namespace', 'entity', 'branchId', 'tableSetSuffix', 'transactionId', 'entityId']
@@ -137,7 +147,7 @@ const appendBranchChanges = async (
       unit.namespace,
       unit.entity,
       branchId,
-      INACTIVE_BRANCH_TABLE_SET_SUFFIX,
+      suffix,
       transactionId,
       unit.entityId
     ]
@@ -170,6 +180,7 @@ const overlayOf = (
       {
         branchRepository: executor.getRepository(AiaoRxBranchEntity),
         changeRepository: executor.getRepository(AiaoRxChange),
+        syncRepository: executor.getRepository(AiaoRxSync),
         findMetadata
       },
       branchId
@@ -235,15 +246,16 @@ const writeBranchImport = async (
   await insertImportedCommits(executor, context, input.fresh);
   await addShallowCommits(executor, context.entityManager, input.shallow.roots, input.shallow.registered);
   const transactionId = uuid();
-  for (const commit of input.base) {
+  const recordsCascades = committedCascadesOf(executor, context.codec);
+  const append = async ({ units }: ApplyingCommit): Promise<void> => {
+    const suffix = (await recordsCascades(units)) ? RECORDED_CASCADES_SUFFIX : INACTIVE_BRANCH_TABLE_SET_SUFFIX;
     await writeUncapturedChangeRows(executor, () =>
-      appendBranchChanges(executor, branchId, transactionId, commit.units)
+      appendBranchChanges(executor, { branchId, transactionId, suffix }, units)
     );
-  }
+  };
+  for (const commit of input.base) await append(commit);
   for (const commit of applying) {
-    await writeUncapturedChangeRows(executor, () =>
-      appendBranchChanges(executor, branchId, transactionId, commit.units)
-    );
+    await append(commit);
     await recordForkPointOnce(executor, context, commit.commitId, branchId);
   }
   await executor.query(

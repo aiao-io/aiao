@@ -21,12 +21,7 @@ import {
   type UniqueWriteTarget,
   type WorktreeTableSet
 } from '@aiao/rx';
-import {
-  advancedIndexOf,
-  toReplayWriteError,
-  toWriteViolationError,
-  uniqueIndexNameOf
-} from '../repository/unique-violation.js';
+import { advancedIndexOf, toReplayWriteError, uniqueIndexNameOf } from '../repository/unique-violation.js';
 import type { SQLiteCompatibleType } from '../sqlite-core.interface.js';
 import {
   chunkBySqliteBindLimit,
@@ -179,7 +174,7 @@ const runPatch = async (
   try {
     await tx.execute(`UPDATE ${table} SET ${assignments.join(', ')} WHERE ${primaryKey} = ?;`, params);
   } catch (error) {
-    throw toWriteViolationError(error, metadata, tableSet, [values]);
+    throw toReplayWriteError(error, metadata, tableSet, [values], [id]);
   }
 };
 

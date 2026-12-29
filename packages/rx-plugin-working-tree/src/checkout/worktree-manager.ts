@@ -25,6 +25,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   computeAiaoRxSchemaFingerprint,
   sha256Hex,
   uuid,
@@ -598,6 +599,7 @@ export class WorktreeManager {
       {
         branchRepository,
         changeRepository,
+        syncRepository: executor.getRepository(AiaoRxSync),
         findMetadata: (entity, namespace) => this.#rx.schemaManager.getEntityMetadata(entity, namespace)
       },
       branchId,

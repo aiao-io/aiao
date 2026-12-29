@@ -7,6 +7,7 @@
 
 import {
   AiaoRxChange,
+  AiaoRxSync,
   AiaoRxUniqueHandoverError,
   ENTITY_LOCAL_CREATE_EVENT,
   ENTITY_LOCAL_REMOVE_EVENT,
@@ -14,6 +15,7 @@ import {
   getAiaoRxChangeKey,
   getEntityMetadata,
   MAIN_BRANCH_ID,
+  SyncType,
   type AiaoRx,
   type AiaoRxEntityId,
   type EntityBase,
@@ -27,6 +29,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   HandoverBox,
+  HandoverCart,
+  HandoverCrate,
   HandoverDepot,
   HandoverDept,
   HandoverGoods,
@@ -36,13 +40,16 @@ import {
   HandoverNil,
   HandoverNode,
   HandoverOrder,
+  HandoverPiece,
   HandoverPlug,
   HandoverRemark,
   HandoverRoom,
   HandoverRoster,
   HandoverSticker,
   HandoverTag,
+  HandoverToken,
   HandoverVan,
+  HandoverWatch,
   referencedHandoverFixtures
 } from './referenced-handover.fixtures.js';
 import type { CheckConstraintSuiteFactory, CheckConstraintSuiteVersionManager } from './types.js';
@@ -193,6 +200,46 @@ const SCENARIOS: readonly Scenario[] = [
       ['a', { shift: 'night', crew: 9 }],
       ['b', { line: 'L', shift: 'day', crew: 1 }]
     ]
+  },
+  {
+    title: '几条 CHECK 经同一列连着，管着的列一起换',
+    rows: {
+      a: [HandoverWatch, { line: 'L', shift: 'day', crew: 1, least: 1 }],
+      b: [HandoverWatch, { line: 'L', shift: 'night', crew: 9, least: 9 }]
+    },
+    edits: [
+      ['b', { shift: 'eve' }],
+      ['a', { shift: 'night', crew: 9, least: 9 }],
+      ['b', { shift: 'day', crew: 1, least: 1 }]
+    ]
+  },
+  {
+    title: '跟着改号的车不认临时值：拒绝，不报半路上的 CHECK 错误',
+    rows: {
+      a: [HandoverDepot, { code: 'A', email: 'a@x', phone: null }],
+      b: [HandoverDepot, { code: 'B', email: 'b@x', phone: null }],
+      cart: [HandoverCart, { code: 'A' }]
+    },
+    edits: [
+      ['a', { code: 'C' }],
+      ['b', { code: 'A' }],
+      ['a', { code: 'B' }]
+    ],
+    refused: ['back', 'forth']
+  },
+  {
+    title: '房间接力改号，每间房的插座跟着：带动的一刻撞上插座自己的唯一索引，退回重写',
+    rows: {
+      a: [HandoverRoom, at('S', '1')],
+      b: [HandoverRoom, at('S', '2')],
+      pa: [HandoverPlug, at('S', '1')],
+      pb: [HandoverPlug, at('S', '2')]
+    },
+    edits: [
+      ['b', { slot: '3' }],
+      ['a', { slot: '2' }]
+    ],
+    logsCascades: true
   },
   {
     title: '自引用的部门互换编号：不写成自己的上级（planning-M4）',
@@ -375,6 +422,131 @@ const PULLED: readonly PulledScenario[] = [
   }
 ];
 
+/** 分支上改了一批，主线上另有这一批没提到的改动 */
+interface DivergedScenario {
+  readonly title: string;
+  readonly rows: Rows;
+  /** 分支上的修改，逐步保存 */
+  readonly theirs: readonly Edit[];
+  /** 分叉之后主线上的修改；`null` 是删掉 */
+  readonly ours: Readonly<Record<string, Values | null>>;
+  /** 两边合在一起的样子；没有的行是删掉的 */
+  readonly expected: Readonly<Record<string, Values>>;
+}
+
+/** 货挪到三号位；主线上它已经搬进 V 楼。V 楼的房间改挂到 W 楼，货跟着它原来的房间走 */
+const MOVED_TO_RENAMED: DivergedScenario = {
+  title: '主线上货搬进了另一栋楼，分支上那栋楼改了名',
+  rows: {
+    s1: [HandoverRoom, at('S', '1')],
+    s3: [HandoverRoom, at('S', '3')],
+    v1: [HandoverRoom, at('V', '1')],
+    v3: [HandoverRoom, at('V', '3')],
+    goods: [HandoverGoods, at('S', '1')]
+  },
+  theirs: [
+    ['goods', { slot: '3' }],
+    ['v1', { site: 'W' }],
+    ['v3', { site: 'W' }]
+  ],
+  ours: { goods: { site: 'V' } },
+  expected: {
+    s1: at('S', '1'),
+    s3: at('S', '3'),
+    v1: at('W', '1'),
+    v3: at('W', '3'),
+    goods: at('W', '3')
+  }
+};
+
+const DIVERGED: readonly DivergedScenario[] = [
+  MOVED_TO_RENAMED,
+  {
+    ...MOVED_TO_RENAMED,
+    title: `${MOVED_TO_RENAMED.title}，原来的楼名又有别的楼接手`,
+    rows: { ...MOVED_TO_RENAMED.rows, u1: [HandoverRoom, at('U', '1')], u3: [HandoverRoom, at('U', '3')] },
+    theirs: [...MOVED_TO_RENAMED.theirs, ['u1', { site: 'V' }], ['u3', { site: 'V' }]],
+    expected: { ...MOVED_TO_RENAMED.expected, u1: at('V', '1'), u3: at('V', '3') }
+  },
+  {
+    title: '分支上房间改了号、箱子删了，主线上物件刚放进那个箱子',
+    rows: {
+      room: [HandoverRoom, at('S', '1')],
+      crate: [HandoverCrate, { code: 'X' }],
+      piece: [HandoverPiece, { ...at('S', '1'), parentId: null }]
+    },
+    theirs: [
+      ['room', { slot: '2' }],
+      ['crate', null]
+    ],
+    ours: { piece: { parentId: 'crate' } },
+    expected: { room: at('S', '2') }
+  },
+  {
+    title: '房间接力改号，两件货各跟着自己的房间',
+    rows: {
+      a: [HandoverRoom, at('S', '1')],
+      b: [HandoverRoom, at('S', '2')],
+      other: [HandoverRoom, at('S', '7')],
+      c: [HandoverGoods, at('S', '1')],
+      d: [HandoverGoods, at('S', '2')]
+    },
+    theirs: [
+      ['a', { slot: '9' }],
+      ['b', { slot: '1' }]
+    ],
+    ours: { other: { slot: '8' } },
+    expected: { a: at('S', '9'), b: at('S', '1'), other: at('S', '8'), c: at('S', '9'), d: at('S', '1') }
+  },
+  {
+    title: '分支上令牌挪进新房间，别的房间和箱子都删了，主线上令牌刚放进那个箱子',
+    rows: {
+      r1: [HandoverRoom, at('S', '1')],
+      r9: [HandoverRoom, at('S', '9')],
+      crate: [HandoverCrate, { code: 'X' }],
+      token: [HandoverToken, { ...at('S', '1'), parentId: null }]
+    },
+    theirs: [
+      ['r5', HandoverRoom, at('S', '5')],
+      ['token', { slot: '5' }],
+      ['r9', null],
+      ['crate', null]
+    ],
+    ours: { token: { parentId: 'crate' } },
+    expected: { r1: at('S', '1'), r5: at('S', '5') }
+  },
+  {
+    title: '分支上房间改了号，别的房间和箱子都删了，主线上令牌刚放进那个箱子',
+    rows: {
+      r1: [HandoverRoom, at('S', '1')],
+      r9: [HandoverRoom, at('S', '9')],
+      crate: [HandoverCrate, { code: 'X' }],
+      token: [HandoverToken, { ...at('S', '1'), parentId: null }]
+    },
+    theirs: [
+      ['r1', { slot: '2' }],
+      ['r9', null],
+      ['crate', null]
+    ],
+    ours: { token: { parentId: 'crate' } },
+    expected: { r1: at('S', '2') }
+  },
+  {
+    title: '分支上节点改了编号，主线上它刚挂到分支上删掉的节点下面：三层一起删掉',
+    rows: {
+      root: [HandoverNode, { code: '1', parentId: null }],
+      leaf: [HandoverNode, { code: '2', parentId: null }],
+      note: [HandoverSticker, { code: '2' }]
+    },
+    theirs: [
+      ['root', null],
+      ['leaf', { code: '3' }]
+    ],
+    ours: { leaf: { parentId: 'root' } },
+    expected: {}
+  }
+];
+
 const localAdapterOf = async (rx: AiaoRx): Promise<LocalAiaoRxAdapter> =>
   (await rx.getAdapter(rx.config.sync.local!.adapter)) as unknown as LocalAiaoRxAdapter;
 
@@ -421,6 +593,12 @@ class NamedRows {
     });
   }
 
+  /** 直接保存一行，不归成一组；被它带动的下级单独记一条，撤销时可能留下来 */
+  async save(edit: Edit): Promise<void> {
+    const adapter = await localAdapterOf(this.#rx);
+    await adapter.transaction(executor => this.#write(executor, edit), false);
+  }
+
   /** 全部行现在的样子，按名字 */
   async state(): Promise<Record<string, Values>> {
     const state: Record<string, Values> = {};
@@ -463,17 +641,21 @@ class NamedRows {
     }
   }
 
-  /** 按拉取的方式写入一批更新与删除：不记变更日志 */
+  /** 按拉取的方式写入一批更新与删除：不记变更日志，只在同步记录里留下时刻 */
   async pull(batch: Readonly<Record<string, Values | null>>): Promise<void> {
     const actions: SwitchVersionActions = { deletes: new Map(), updates: new Map(), inserts: new Map() };
     for (const [name, patch] of Object.entries(batch)) {
       const [Type, entityId] = this.#rows.get(name)!;
       const { namespace, name: entity } = getEntityMetadata(Type);
       const key = getAiaoRxChangeKey({ namespace, entity, entityId } as IAiaoRxChange);
-      actions[patch ? 'updates' : 'deletes'].set(key, { patch, inversePatch: null });
+      actions[patch ? 'updates' : 'deletes'].set(key, { patch: patch && this.#resolve(patch), inversePatch: null });
     }
     const adapter = await localAdapterOf(this.#rx);
-    await adapter.transaction(executor => executor.mergeChanges(actions, undefined, true));
+    const pulled = Object.assign(new AiaoRxSync(), { ...PULLED_ONCE, lastPulledAt: new Date() });
+    await adapter.transaction(async executor => {
+      await executor.mergeChanges(actions, undefined, true);
+      await executor.saveMany([pulled]);
+    });
   }
 
   /** 主线上记下的变更 */
@@ -510,6 +692,15 @@ class NamedRows {
     return parent ? { ...values, parentId: parent[1] } : values;
   }
 }
+
+/** 主线上房间那张表的同步记录 */
+const PULLED_ONCE = {
+  id: 'handover-pull',
+  namespace: getEntityMetadata(HandoverRoom).namespace,
+  entity: getEntityMetadata(HandoverRoom).name,
+  syncType: SyncType.Full,
+  branchId: MAIN_BRANCH_ID
+};
 
 const BOOKKEEPING = new Set(['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']);
 
@@ -574,6 +765,8 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
         if (!wanted) expect(changes).toEqual([]);
         // 临时值是「原值~uuid」
         expect(JSON.stringify(changes)).not.toMatch(/~[0-9a-f-]{36}/);
+        // 经临时值写的归在一个事务号下，撤销时是一整组
+        expect(new Set(changes.map(({ transactionId }) => transactionId ?? null)).size).toBeLessThanOrEqual(1);
         if (logsCascades) return;
         const touched = changes.map(({ entity, entityId }) => `${entity} ${entityId}`);
         expect(new Set(touched).size, '一行只记一条').toBe(touched.length);
@@ -595,15 +788,100 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
       })
     );
 
+    it.each(DIVERGED)('两边都改过再合并：$title', ({ rows: seed, theirs, ours, expected }) =>
+      withDatabase(async (rows, versionManager) => {
+        await rows.seed(seed);
+        await versionManager.createBranch('edited');
+        await versionManager.switchBranch('edited');
+        for (const edit of theirs) await rows.apply(edit);
+        await versionManager.switchBranch(MAIN_BRANCH_ID);
+        for (const edit of Object.entries(ours)) await rows.apply(edit);
+
+        await versionManager.mergeBranch('edited', { strategy: 'squash' });
+        expect(await rows.state()).toEqual(completeRows(seed, expected));
+      })
+    );
+
+    it.each(DIVERGED)('在主线上拉取之后切过去：$title', ({ rows: seed, theirs, ours, expected }) =>
+      withDatabase(async (rows, versionManager) => {
+        await rows.seed(seed);
+        await versionManager.createBranch('edited');
+        await versionManager.switchBranch('edited');
+        for (const edit of theirs) await rows.apply(edit);
+        await versionManager.switchBranch(MAIN_BRANCH_ID);
+        await rows.pull(ours);
+
+        await versionManager.switchBranch('edited');
+        expect(await rows.state()).toEqual(completeRows(seed, expected));
+      })
+    );
+
+    it.each(DIVERGED)('撤销、拉取之后重做：$title', ({ rows: seed, theirs, ours, expected }) =>
+      withDatabase(async (rows, versionManager) => {
+        await rows.seed(seed);
+        await rows.applyTogether(theirs);
+        await versionManager.history().undo();
+        await rows.pull(ours);
+
+        await versionManager.history().redo();
+        expect(await rows.state()).toEqual(completeRows(seed, expected));
+      })
+    );
+
+    // 逐行保存的，撤销只退回房间那一条，被带动的那条日志还留着。PGlite 先退的是被带动的那条，撤销本身就被外键拦下
+    it.skipIf(factory.name === 'pglite').each([false, true])(
+      '改名又改回、只撤销后一步，再切走切回、合并（旧号有别的房间接手：%s）',
+      hasHeir =>
+        withDatabase(async (rows, versionManager) => {
+          await rows.seed({
+            a: [HandoverRoom, at('S', '1')],
+            b: [HandoverRoom, at('S', '2')],
+            goods: [HandoverGoods, at('S', '1')]
+          });
+          const initial = await rows.state();
+          await versionManager.createBranch('edited');
+          await versionManager.switchBranch('edited');
+          await rows.save(['a', { slot: '9' }]);
+          await rows.save(['a', { slot: '1' }]);
+          await versionManager.history().undo();
+          if (hasHeir) await rows.save(['b', { slot: '1' }]);
+          const edited = await rows.state();
+          expect(edited).toMatchObject({ a: at('S', '9'), goods: at('S', '9') });
+
+          await versionManager.switchBranch(MAIN_BRANCH_ID);
+          expect(await rows.state()).toEqual(initial);
+          await versionManager.switchBranch('edited');
+          expect(await rows.state()).toEqual(edited);
+          await versionManager.switchBranch(MAIN_BRANCH_ID);
+          await versionManager.mergeBranch('edited', { strategy: 'squash' });
+          expect(await rows.state()).toEqual(edited);
+        })
+    );
+
+    // SQLite 上被带动的那条日志编号更小，只选后两步重做时不在里面
+    it.skipIf(factory.name === 'pglite')('房间改名、货又挪了号，撤销两步再一次重做两步', () =>
+      withDatabase(async (rows, versionManager) => {
+        await rows.seed({
+          a: [HandoverRoom, at('A', '1')],
+          a2: [HandoverRoom, at('A', '2')],
+          c2: [HandoverRoom, at('C', '2')],
+          goods: [HandoverGoods, at('A', '1')]
+        });
+        await rows.save(['a', { site: 'C' }]);
+        await rows.save(['goods', { slot: '2' }]);
+        const edited = await rows.state();
+        await versionManager.history().undo();
+        await versionManager.history().undo();
+
+        await versionManager.history().redo(2);
+        expect(await rows.state()).toEqual(edited);
+      })
+    );
+
     it.each(PULLED)('拉取：$title', ({ rows: seed, batch, expected }) =>
       withDatabase(async rows => {
         await rows.seed(seed);
-        await expectOutcome(
-          rows,
-          () => rows.pull(batch),
-          expected &&
-            Object.fromEntries(Object.entries(expected).map(([name, values]) => [name, withNote(name, seed, values)]))
-        );
+        await expectOutcome(rows, () => rows.pull(batch), expected && completeRows(seed, expected));
       })
     );
 
@@ -637,5 +915,10 @@ export const describeReferencedHandover = (factory: CheckConstraintSuiteFactory)
 };
 
 /** 没写 `note` 的补成空，好整行比较 */
-const withNote = (name: string, seed: Rows, values: Values): Values =>
-  seed[name][0] === HandoverGoods ? { note: null, ...values } : values;
+const completeRows = (seed: Rows, expected: Readonly<Record<string, Values>>): Record<string, Values> =>
+  Object.fromEntries(
+    Object.entries(expected).map(([name, values]) => [
+      name,
+      seed[name]?.[0] === HandoverGoods ? { note: null, ...values } : values
+    ])
+  );

@@ -12,14 +12,20 @@
  *
  * `RESTRICT` 带不歪下级，只是不让上级改。有的后端当场就拦（PostgreSQL），这一批里的下级刚写到新号下面，占着那个号的上级
  * 就让不出来了。同样退回重写：那条路先把下级松开。
+ *
+ * 下级自己也有唯一索引或 CHECK 的，被带动的那一刻可能过不了它们，写到一半就报约束错误。写完的样子未必有错，也退回重写；
+ * 重写也不成，报原来的错误：真有重复时，说得清楚的是它。
  */
 
+import { AiaoRxUniqueHandoverError } from '../AiaoRxError.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import {
   ACTING,
   entityKeyOf,
   finalKeyOf,
+  isConstraintViolation,
   isSame,
+  keyOf,
   readLayer,
   readLayers,
   referencesOf,
@@ -84,51 +90,114 @@ export interface VerifiedWrites<R, T> {
   readonly handover: TemporaryHandover<R, T>;
 }
 
-/** 几条外键的下级里，有没有哪一行被带歪了 */
+/** 这一批里的上级，动手之前各占着哪个号，写完又各占着哪个号 */
+interface ParentKeys {
+  /** 改了号的：原来的号 → 后来的号 */
+  readonly moved: ReadonlyMap<string, string | undefined>;
+  /** 写完之后还有主的号 */
+  readonly held: ReadonlySet<string>;
+  /** 腾出来又没人接手的号 */
+  readonly vacated: ReadonlySet<string>;
+  /** 原来的主人删掉了，由别人接手的号 */
+  readonly inherited: ReadonlySet<string>;
+}
+
+const parentKeysOf = (
+  fields: readonly string[],
+  rows: readonly PendingRow<unknown>[],
+  removedKeys: ReadonlySet<string>
+): ParentKeys => {
+  const held = new Set(rows.flatMap(row => finalKeyOf(fields, row) ?? []));
+  const moved = new Map<string, string | undefined>();
+  for (const row of rows) {
+    const left = row.before && keyOf(fields, row.before);
+    const taken = finalKeyOf(fields, row);
+    if (left !== undefined && left !== taken) moved.set(left, taken);
+  }
+  return {
+    moved,
+    held,
+    vacated: new Set([...moved.keys()].filter(key => !held.has(key))),
+    inherited: new Set([...removedKeys].filter(key => held.has(key)))
+  };
+};
+
+/**
+ * 几条外键的下级里，有没有哪一行被带歪了。
+ *
+ * @param removedKeysOf - 动手之前，这条外键引用的、这一批要删掉的上级各占着哪个号
+ */
 const findMisplaced = async <R, T>(
   references: readonly CarryingReference[],
   layers: readonly Layer<T>[],
+  removedKeysOf: (reference: Reference) => ReadonlySet<string>,
   { read, includesCascades }: UniqueWriteTarget<R, T>
 ): Promise<boolean> => {
-  for (const { child, fields, parent, parentFields } of references) {
+  for (const reference of references) {
+    const { child, fields, parent, parentFields } = reference;
     const { metadata, rows } = layers.find(({ entity }) => entity === child)!;
     const written = rows.filter(({ values }) => fields.some(field => values[field] !== undefined));
     const stored = await readLayer(read, metadata, written);
-    const parents = layers.find(({ entity }) => entity === parent)?.rows ?? [];
-    const held = new Set(parents.map(row => finalKeyOf(parentFields, row)));
+    const parents = layers.find(({ entity }) => entity === parent);
+    // 上级自己也可能跟着再上一层删掉了，它的号就没有主了
+    const kept = parents ? await readLayer(read, parents.metadata, parents.rows) : [];
+    const surviving = parents?.rows.filter((_, index) => kept[index]) ?? [];
+    const { moved, vacated, inherited } = parentKeysOf(parentFields, surviving, removedKeysOf(reference));
     const isWrong = (row: PendingRow<T>, index: number): boolean => {
       const current = stored[index];
       // 原来就没有、也不是插入的，更新落空本来就是这样
       if (!current && row.before === undefined && !row.inserted) return false;
-      if (!current) return includesCascades || held.has(finalKeyOf(fields, row));
-      // 服务端的级联改动不进日志：没记齐的，说不准写下的外键是不是最后的值
+      const expectedKey = finalKeyOf(fields, row) ?? '';
+      // 上级删掉、号没人接手，下级跟着删掉是对的；也可能是被另一条外键的上级带走的
+      if (!current) return inherited.has(expectedKey);
+      // 写下的号空出来了，只能是跟着旧上级改了号
+      if (vacated.has(expectedKey)) return false;
+      // 级联改动没记齐的，说不准写下的外键是不是最后的值；只有跟着原来的上级、正好到了它的新号的，说得准
+      const hasFollowed = row.before !== undefined && moved.get(keyOf(fields, row.before) ?? '') === expectedKey;
+      if (!includesCascades && !hasFollowed) return false;
+      // 只清空了其中几列的，别的几列也不能被带走
       const expected = { ...row.before, ...row.values };
-      return includesCascades && fields.some(field => !isSame(current[field], expected[field]));
+      return fields.some(field => !isSame(current[field], expected[field]));
     };
     if (written.some(isWrong)) return true;
   }
   return false;
 };
 
+/** 动手之前，要删掉的上级各占着哪个号；只读号会由别人接手的那几条外键 */
+const readRemovedKeys = async <R extends { readonly metadata: EntityMetadata }, T>(
+  references: readonly CarryingReference[],
+  { early, late }: Pick<TemporaryHandover<R, T>, 'early' | 'late'>,
+  read: UniqueWriteTarget<R, T>['read']
+): Promise<(reference: Reference) => ReadonlySet<string>> => {
+  const keys = new Map<Reference, ReadonlySet<string>>();
+  for (const reference of references.filter(({ isInherited }) => isInherited)) {
+    const removals = [...early, ...late].filter(({ removal }) => entityKeyOf(removal.metadata) === reference.parent);
+    const removed = removals.flatMap(({ ids }) => ids.map(id => ({ id })));
+    const leaving = removals.length > 0 ? await readLayer(read, removals[0].removal.metadata, removed) : [];
+    keys.set(reference, new Set(leaving.flatMap(row => (row && keyOf(reference.parentFields, row)) ?? [])));
+  }
+  return reference => keys.get(reference) ?? new Set();
+};
+
 /**
- * 照排好的次序写，写完核对；下级被带歪、或上级被下级当场拦下了就退回，改成从上级到下级重写。
+ * 照排好的次序写，写完核对；下级被带歪、上级被下级当场拦下、或中途过不了约束就退回，改成从上级到下级重写。
  *
  * @param writes - 排好的一批
  * @param target - 怎么读写库；失败时由调用方整批退回，退回之后可以重写
- * @throws {@link AiaoRxUniqueHandoverError} 两条路都写不对时
+ * @throws {@link AiaoRxUniqueHandoverError} 两条路都写不对时；中途过不了约束、重写也不成的，抛原来的错误
  */
 export const writeVerified = async <R extends { readonly metadata: EntityMetadata }, T extends UniqueWriteStep>(
   { order, references, handover }: VerifiedWrites<R, T>,
   target: UniqueWriteTarget<R, T>
 ): Promise<void> => {
-  const checked = references.filter(
-    ({ isInherited, restricts }) => isInherited || (target.includesCascades && !restricts)
-  );
+  const checked = references.filter(({ isInherited, restricts }) => isInherited || !restricts);
   const entities = new Set(checked.flatMap(({ child, parent }) => [child, parent]));
   const layers = await readLayers(
     handover.steps.filter(({ metadata }) => entities.has(entityKeyOf(metadata))),
     target.read
   );
+  const removedKeysOf = await readRemovedKeys(checked, handover, target.read);
   let isMisplaced = false;
   try {
     await target.attempt(async () => {
@@ -136,11 +205,16 @@ export const writeVerified = async <R extends { readonly metadata: EntityMetadat
         if ('write' in step) await target.write(step.write);
         else await target.remove(step.removal, step.ids);
       }
-      isMisplaced = await findMisplaced(checked, layers, target);
+      isMisplaced = await findMisplaced(checked, layers, removedKeysOf, target);
       if (isMisplaced) throw new Error('下级被带歪了，退回重写');
     });
   } catch (error) {
-    if (!isMisplaced && target.restrictedBy?.(error) === undefined) throw error;
-    await writeTemporaryHandover(handover, target);
+    // 适配器要靠换手错误认出占着什么值算不出来的索引，拆掉它再写
+    if (error instanceof AiaoRxUniqueHandoverError) throw error;
+    const isWriteOrder = isMisplaced || target.restrictedBy?.(error) !== undefined;
+    if (!isWriteOrder && !isConstraintViolation(error)) throw error;
+    await writeTemporaryHandover(handover, target).catch((refusal: unknown) => {
+      throw isWriteOrder ? refusal : error;
+    });
   }
 };

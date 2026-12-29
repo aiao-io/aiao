@@ -645,7 +645,9 @@ When several rows in one commit swap, rotate, or pass along a unique value, othe
 - none of the columns can take a temporary value, for example they are all enum or boolean columns, or a CHECK rejects temporary values;
 - or the column that could take one is also in another referenced unique index, and the values on that index do not change this time;
 - or one of the records in the swap is being deleted;
-- or the foreign key references the same table, for example departments that store their parent by code.
+- or the foreign key references the same table, for example departments that store their parent by code;
+- or another record that follows them breaks one of its own constraints, for example a CHECK on the child that rejects the temporary value;
+- or the same commit also attaches a child to a value that changed hands, and the commit contains pulled changes or was written by version 0.0.32 or earlier, so it is not clear whether the child should follow its old parent or belong to the record that took over the value.
 
 When the foreign key references the same table, a commit without a swap can fail to import too, for example when a department changes its code and gives the old code to its parent. Avoid it or work around it in the same way as a swap.
 
@@ -660,6 +662,8 @@ When a commit cannot be imported, `importCommits()` throws `AiaoRxUniqueHandover
 1. Create a temporary branch from the branch you want to import into, and switch to it.
 2. On the temporary branch, change all the affected rows to temporary values and commit.
 3. Import into the original branch with `importCommitsToBranch()`, then switch back to it. The data has the final values, and you can delete the temporary branch.
+
+If the import failed because it was not clear which parent a child belongs to, check the children after the detour. Every step succeeds, but a child may end up under the record that took over the value, and you have to move it back.
 
 ```typescript
 const trunk = (await db.versionManager.getCurrentBranch()).id;

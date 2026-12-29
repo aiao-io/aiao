@@ -106,7 +106,7 @@ done
 
 ## 下一次发布
 
-版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)，以及冲突按字段合并（[#82](https://github.com/aiao-io/aiao/pull/82)）。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
+版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)、[#80](https://github.com/aiao-io/aiao/pull/80)，以及冲突按字段合并（[#82](https://github.com/aiao-io/aiao/pull/82)）。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
 
 - **发布种类**：用 `git show v0.0.32:packages/rx/src/system/migration.ts` 与 `git show v0.0.32:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
 - **来源**：待发布内容先合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
@@ -125,6 +125,8 @@ done
 - `@aiao/rx-plugin-working-tree`：启用提交能力的库里，`bigint` 与 `binary` 字段存得进、`discard()` 退得回、提交导得出。旧值在读的时候自动还原，不用迁移；以前已经提交的，`0.0.32` 及更早的设备仍然导不进，要先升级，见[工作树插件](../website/docs/plugins/rx-plugin-working-tree/README.md)。
 - `@aiao/rx-adapter-wa-sqlite`、`@aiao/rx-adapter-sqlite-wasm`、小程序适配器：空的 `Uint8Array` 存成零长度的字节，不再变成 `null`。以前已经存成 `null` 的认不回来，需要时重新赋值保存。
 - `@aiao/rx`：一个标签页保存完马上关掉、刷新或崩溃，别的标签页里的活查询、工作树的待推数、重做栈与搜索都会补上那一行（[#62](https://github.com/aiao-io/aiao/pull/62)），见[实时查询](../website/docs/model-query/query-realtime.md)。每有标签页离开，留着的标签页都把正在订阅的查询重读一遍。自定义适配器读得到别的标签页提交内容的，要覆写 `seesPeerCommits` 返回 `true` 才会重读，默认是 `false`。新增事件 `PEER_LEFT_EVENT` / `PeerLeftEvent`；`createSearchHandle` 新增可选参数 `subscribeRereads`。
+- `@aiao/rx`、`@aiao/rx-plugin-history`、`@aiao/rx-plugin-working-tree` 与各本机适配器（[#63](https://github.com/aiao-io/aiao/pull/63)）：几条记录互换或轮换同一个唯一值，那条索引又被复合外键引用着，或者用表达式、生成列、`method`、`dialects` 声明时，切换分支、合并、撤销重做、导入、恢复与放弃写得进去，不再抛 `AiaoRxUniqueHandoverError`。同一批里又有下级挂到换了手的编号上，而拉取过、撤销过，或合并时当前分支也改过，看不出它该跟着谁的，仍整批拒绝；别的写不进去的情形写在这个错误的说明里。上级换了被引用的编号，看得出下级该跟着谁的，下级不再挂到别的上级下面，也不再跟着被删的上级一起删掉；接力改名时看不出的，与 0.0.32 一样跟着原来的上级走。在分支上互换、合并回来再推送，服务端仍报 `23505`，要先推送一次临时值。
+- `@aiao/rx-plugin-working-tree`（修复提交内容不对）：撤销、重做、合并分支改了父记录被引用的值，数据库照外键连带改写了子记录，提交时照业务表写下它真正的值；以前写的还是旧值，别的设备导入后可能挂错。提交里混着拉取来的改动时不改。换了手的编号上又挂了子记录的提交，变更单元的次序会变，让出编号的排在前面（或后面），导入时靠它判断子记录写的值能不能照用。以前已经提交的不会自动改正，导入它们与 0.0.32 的结果相同。
 - `@aiao/rx-plugin-history`（[#71](https://github.com/aiao-io/aiao/pull/71)）：同步期间才收到通知的本地写入仍可撤销；一批通知跨过清空时，只恢复清空之后写入的变更。npm 上的 `0.0.32` 已经带着这处修复，`v0.0.32` 标签里没有。
 - `@aiao/rx-plugin-sync`（[#82](https://github.com/aiao-io/aiao/pull/82)）：没传 `conflictResolver` 时，拉取的冲突改为按字段合并，不再整行取舍，见[冲突解决](../website/docs/collaboration/sync.md#冲突解决)。跟着变的有：
   - 一边删、一边改的，后做的算数；一边删父行、一边往它下面放行的，父行留下，远端没有它的重新建回去。父行的唯一值已经给了别的行时算删掉，下面的行按外键的 `onDelete` 处理。

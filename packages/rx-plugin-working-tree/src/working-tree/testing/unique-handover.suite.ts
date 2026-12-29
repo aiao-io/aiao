@@ -351,6 +351,215 @@ export const workingTreeUniqueHandoverConformanceSuite = (context: WorkingTreeCo
     );
 
     it.each(SHAPES)(
+      '%s：导入到没有激活的分支，再切过去，跟着改号的子记录也挂在同一条父记录下面',
+      async (_shape, from, to) => {
+        const [places] = KINDS;
+        const ids: string[] = [];
+        for (const value of from) {
+          ids.push(await add(remote, HandoverPlace, places.fieldsOf(value)));
+          await add(remote, HandoverParcel, { label: value, ...places.fieldsOf(value) });
+        }
+        const base = await commitAll(remote, '基线');
+        await importInto(local, await exportAfter(remote));
+        const { branchId, headRevision } = await local.workingTree.status();
+        await local.versionManager.createBranch('handover-draft');
+        await local.versionManager.switchBranch('handover-draft');
+
+        await handOver(remote, places, ids, to);
+        await commitAll(remote, '换手');
+        const commits = await exportAfter(remote, base);
+        expect(
+          await local.workingTree.importCommitsToBranch(branchId, commits, { expectedHeadRevision: headRevision })
+        ).toMatchObject({ ok: true });
+        await local.versionManager.switchBranch(branchId);
+
+        expect(await valuesOf(local, places, ids)).toEqual(to);
+        const parcels = (await rowsOf(local, HandoverParcel)) as HandoverParcel[];
+        const expected = from.map((value, index) => [value, to[index]]).sort();
+        expect(parcels.map(({ label, slot }) => [label, slot]).sort()).toEqual(expected);
+      }
+    );
+
+    // 撤销只退回父记录那一条，数据库带动的子记录不另记。PGlite 上这一步撤销本身就被外键拦下
+    it.skipIf(context.name === 'PGlite').each([false, true])(
+      '父记录改名又改回、撤销后一步再提交：子记录在别的设备上也跟着它（旧号有别的父记录接手：%s）',
+      async hasHeir => {
+        const [places] = KINDS;
+        const ids: string[] = [];
+        for (const value of SWAP.from) ids.push(await add(remote, HandoverPlace, places.fieldsOf(value)));
+        const base = await commitAll(remote, '基线');
+        await importInto(local, await exportAfter(remote));
+        await add(remote, HandoverParcel, { label: '包裹', ...places.fieldsOf(SWAP.from[0]) });
+        await change(remote, HandoverPlace, ids[0], places.fieldsOf('丙'));
+        await change(remote, HandoverPlace, ids[0], places.fieldsOf(SWAP.from[0]));
+        await remote.versionManager.history().undo();
+        if (hasHeir) await change(remote, HandoverPlace, ids[1], places.fieldsOf(SWAP.from[0]));
+
+        await commitAll(remote, '改名');
+        expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
+        for (const rx of [remote, local]) {
+          expect(await valuesOf(rx, places, ids)).toEqual(['丙', hasHeir ? SWAP.from[0] : SWAP.from[1]]);
+          expect(((await rowsOf(rx, HandoverParcel)) as HandoverParcel[]).map(({ slot }) => slot)).toEqual(['丙']);
+        }
+      }
+    );
+
+    /** 包裹现在各在哪个货位 */
+    const parcelSlotsOf = async (rx: AiaoRx): Promise<Array<string | null>> =>
+      ((await rowsOf(rx, HandoverParcel)) as HandoverParcel[]).map(({ slot }) => slot);
+
+    /** 甲、乙两个货位已经提交，两台设备都有 */
+    const seedPlaces = async () => {
+      const [places] = KINDS;
+      const { ids, base } = await seed(places, SWAP.from);
+      const move = (index: number, slot: string): Promise<void> =>
+        change(remote, HandoverPlace, ids[index], places.fieldsOf(slot));
+      return { places, ids, base, move };
+    };
+
+    // 合并让主线上的货位改了号，数据库带着还没提交的包裹走，这一步没有记
+    it.each(['squash', 'normal'] as const)(
+      '合并（%s）进来的货位接力改号，主线上还没提交的包裹跟着走：提交、导入、恢复再放弃都在新号上',
+      async strategy => {
+        const { places, ids, base, move } = await seedPlaces();
+        const { branchId } = await remote.workingTree.status();
+        await remote.versionManager.createBranch('relay');
+        await remote.versionManager.switchBranch('relay');
+        await move(0, '丙');
+        await move(1, '甲');
+        await remote.versionManager.switchBranch(branchId);
+        await add(remote, HandoverParcel, { label: '包裹', ...places.fieldsOf('甲') });
+        await remote.versionManager.mergeBranch('relay', { strategy });
+        expect(await parcelSlotsOf(remote)).toEqual(['丙']);
+
+        await commitAll(remote, '合并');
+        expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
+        await remote.workingTree.restore({ commitId: base }, await commitOptionsOf(remote));
+        expect(await remote.workingTree.discard(await commitOptionsOf(remote))).toMatchObject({ ok: true });
+        for (const rx of [remote, local]) {
+          expect(await valuesOf(rx, places, ids)).toEqual(['丙', '甲']);
+          expect(await parcelSlotsOf(rx)).toEqual(['丙']);
+        }
+      }
+    );
+
+    // 撤销只退回货位那一条，包裹的那条日志还留着旧号，合并时跟着这一批一起写。PGlite 上这一步撤销本身就被外键拦下
+    it.skipIf(context.name === 'PGlite')(
+      '分支上货位改名又改回、撤销后一步，旧号有别的货位接手，再合并：提交写的是包裹真正的号',
+      async () => {
+        const { places, ids, base, move } = await seedPlaces();
+        await add(remote, HandoverParcel, { label: '包裹', ...places.fieldsOf('甲') });
+        const head = await commitAll(remote, '包裹');
+        const { branchId } = await remote.workingTree.status();
+        await remote.versionManager.createBranch('relay');
+        await remote.versionManager.switchBranch('relay');
+        await move(0, '丙');
+        await move(0, '甲');
+        await remote.versionManager.history().undo();
+        await move(1, '甲');
+        await remote.versionManager.switchBranch(branchId);
+        await remote.versionManager.mergeBranch('relay', { strategy: 'squash' });
+        await commitAll(remote, '合并');
+
+        expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
+        await remote.workingTree.restore({ commitId: head }, await commitOptionsOf(remote));
+        await remote.workingTree.discard(await commitOptionsOf(remote));
+        for (const rx of [remote, local]) {
+          expect(await valuesOf(rx, places, ids)).toEqual(['丙', '甲']);
+          expect(await parcelSlotsOf(rx)).toEqual(['丙']);
+        }
+      }
+    );
+
+    it('分支上货位删了又放弃、再接力改号，合并时主线上的包裹跟着走：别的设备上也在新号上', async () => {
+      const { places, ids, base, move } = await seedPlaces();
+      const { branchId } = await remote.workingTree.status();
+      await remote.versionManager.createBranch('relay');
+      await remote.versionManager.switchBranch('relay');
+      await (await rowsOf(remote, HandoverPlace)).find(({ id }) => id === ids[0])!.remove();
+      await remote.workingTree.discard(await commitOptionsOf(remote));
+      await move(0, '丙');
+      await move(1, '甲');
+      await remote.versionManager.switchBranch(branchId);
+      await add(remote, HandoverParcel, { label: '包裹', ...places.fieldsOf('甲') });
+      await remote.versionManager.mergeBranch('relay', { strategy: 'squash' });
+      await commitAll(remote, '合并');
+
+      expect(await importInto(local, await exportAfter(remote, base))).toMatchObject({ ok: true });
+      for (const rx of [remote, local]) expect(await parcelSlotsOf(rx)).toEqual(['丙']);
+    });
+
+    describe('0.0.32 的提交：包裹跟着货位换了号，提交里还写着旧号', () => {
+      /** 照旧版的写法改：包裹排在最前面，写着改号之前的值 */
+      const asWrittenBefore = (record: CommitExchangeRecord): CommitExchangeRecord => {
+        const stale = { slot: '甲' };
+        const parcels = record.units
+          .filter(({ entity }) => entity === 'HandoverParcel')
+          .map(unit => ({
+            ...unit,
+            patch: unit.patch && { ...unit.patch, ...stale },
+            inversePatch: unit.inversePatch && { ...unit.inversePatch, ...stale }
+          }));
+        const written = { ...record, units: [...parcels, ...record.units.filter(u => u.entity !== 'HandoverParcel')] };
+        return { ...written, contentFingerprint: computeCommitExchangeRecordFingerprint(written) };
+      };
+
+      /** 交回两个旧版提交：接力改号，与恢复到改号之前 */
+      const writeBefore = async () => {
+        const { places, ids, base, move } = await seedPlaces();
+        await add(remote, HandoverParcel, { label: '包裹', ...places.fieldsOf('甲') });
+        await move(0, '丙');
+        await move(1, '甲');
+        const relayed = await commitAll(remote, '接力改号');
+        await remote.workingTree.restore({ commitId: base }, await commitOptionsOf(remote));
+        await commitAll(remote, '恢复到改号之前');
+        const commits = (await exportAfter(remote, base)).map(asWrittenBefore);
+        return { places, ids, base, relayed, commits };
+      };
+
+      it('导入：包裹跟着原来的货位；恢复到改号之前再放弃，也回到这里', async () => {
+        const { places, ids, base, commits } = await writeBefore();
+        expect(await importInto(local, commits.slice(0, 1))).toMatchObject({ ok: true });
+        expect(await valuesOf(local, places, ids)).toEqual(['丙', '甲']);
+        expect(await parcelSlotsOf(local)).toEqual(['丙']);
+
+        await local.workingTree.restore({ commitId: base }, await commitOptionsOf(local));
+        expect(await parcelSlotsOf(local)).toEqual([]);
+        expect(await local.workingTree.discard(await commitOptionsOf(local))).toMatchObject({ ok: true });
+        expect(await parcelSlotsOf(local)).toEqual(['丙']);
+      });
+
+      it('恢复到那个提交：包裹跟着原来的货位，再提交写的是新号', async () => {
+        const { places, ids, relayed, commits } = await writeBefore();
+        await importInto(local, commits);
+        const head = (await local.workingTree.listCommits({ limit: 1 })).entries[0].commitId;
+        expect(await local.workingTree.restore({ commitId: relayed }, await commitOptionsOf(local))).toMatchObject({
+          ok: true
+        });
+        expect(await valuesOf(local, places, ids)).toEqual(['丙', '甲']);
+        expect(await parcelSlotsOf(local)).toEqual(['丙']);
+
+        await commitAll(local, '恢复到改号之后');
+        const [written] = await exportAfter(local, head);
+        expect(written.units.find(({ entity }) => entity === 'HandoverParcel')?.patch).toMatchObject({ slot: '丙' });
+      });
+
+      it('导入到没有激活的分支，再切过去：包裹跟着原来的货位', async () => {
+        const { commits } = await writeBefore();
+        const { branchId, headRevision } = await local.workingTree.status();
+        await local.versionManager.createBranch('elsewhere');
+        await local.versionManager.switchBranch('elsewhere');
+        expect(
+          await local.workingTree.importCommitsToBranch(branchId, commits.slice(0, 1), {
+            expectedHeadRevision: headRevision
+          })
+        ).toMatchObject({ ok: true });
+        await local.versionManager.switchBranch(branchId);
+        expect(await parcelSlotsOf(local)).toEqual(['丙']);
+      });
+    });
+
+    it.each(SHAPES)(
       '%s：挂着就不让改号的子记录，先摘下、改完再挂上，别的设备也导入得进来',
       async (_shape, from, to) => {
         const [places] = KINDS;

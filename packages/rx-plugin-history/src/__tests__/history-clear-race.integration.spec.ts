@@ -294,6 +294,26 @@ describe('HistoryManager clear session race', () => {
     expect(getLastUndoneChangeIds(harness)).toEqual([after.id]);
   });
 
+  it('清空之前写下的，通知到下一个事务里才来：和那个事务自己的写入合成一批，也只恢复自己的', async () => {
+    const harness = await createHarness();
+    // 连接之后、清空之前写下的：更早的本来就不算本次连接的历史
+    const late = harness.addChange(50, new Date());
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(late.createdAt.getTime()));
+    harness.rx.versionManager.syncBridge.clearUndoHistory();
+
+    harness.rx.dispatchEvent(new TransactionBeginEvent());
+    const own = harness.addChange(51, new Date(Date.now() + 1_000));
+    harness.rx.dispatchEvent(
+      new EntityLocalCreatedEvent([createEntityEventData(late, late.id), createEntityEventData(own, own.id)])
+    );
+    harness.rx.dispatchEvent(new TransactionCommitEvent());
+
+    const history = harness.rx.versionManager.history();
+    expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([own.id]);
+    await history.undo();
+    expect(getLastUndoneChangeIds(harness)).toEqual([own.id]);
+  });
+
   it('同步期间收到清空后、同步前的写入通知，仍可撤销这次写入', async () => {
     const harness = await createHarness();
     harness.rx.versionManager.resetSessionState();

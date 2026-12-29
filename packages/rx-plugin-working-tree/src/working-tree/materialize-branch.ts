@@ -46,6 +46,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   declareTrustedWrite,
   isDurabilityLostError,
   takeDeclaredWrite,
@@ -397,6 +398,7 @@ const materializePages = async (
     {
       branchRepository: executor.getRepository(AiaoRxBranch),
       changeRepository: executor.getRepository(AiaoRxChange),
+      syncRepository: executor.getRepository(AiaoRxSync),
       findMetadata: (entity, namespace) => rx.schemaManager.getEntityMetadata(entity, namespace)
     },
     target.targetBranchId

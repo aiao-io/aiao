@@ -2,6 +2,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   declareTrustedWrite,
   getAiaoRxChangeKey,
   isDurabilityLostError,
@@ -12,12 +13,13 @@ import {
   TrustedWriteIntent,
   type TransactionExecutor
 } from '@aiao/rx';
-import { VersionManager } from './VersionManager.js';
+import { logs_every_cascade } from './logged-cascades.js';
 import { merge_readers } from './merge-placement.js';
 import { read_merge_source } from './merge-source.js';
 import { remove_branch } from './remove-branch.js';
 import { get_switch_version_actions } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
+import { VersionManager } from './VersionManager.js';
 
 /**
  * 「合并进自己」的报错；合并与合并预览说同一句。
@@ -98,6 +100,45 @@ const perChangeActionsOf = (
   const together = noActions();
   for (const row of restored) together.inserts.set(getAiaoRxChangeKey(row), { patch: row.patch!, inversePatch: null });
   return [together, ...single];
+};
+
+/**
+ * 压缩合并的这一批，级联改动记齐了没有。
+ *
+ * @param executor - 合并的事务
+ * @param sourceBranch - 源分支行
+ * @param targetBranchId - 目标分支
+ * @param changes - 要合进去的变更
+ * @returns 目标还停在分叉的那一刻、源分支上也没有不记日志的改动时才为 `true`
+ *
+ * @remarks
+ * 源分支的日志说的是分叉那一刻的数据怎么变。目标在分叉之后自己改过的，下级可能已经挂到别处，
+ * 源分支里没写的列不能照分叉时的值算。撤销掉的也算改过：它带动的下级可能还留着。
+ */
+const logsEveryCascadeInto = async (
+  executor: TransactionExecutor,
+  sourceBranch: AiaoRxBranch,
+  targetBranchId: string,
+  changes: readonly AiaoRxChange[]
+): Promise<boolean> => {
+  if (changes.length < 2 || sourceBranch.parentId !== targetBranchId) return false;
+  const forkedAt = sourceBranch.fromChangeId ?? 0;
+  const changeRepository = executor.getRepository(AiaoRxChange);
+  const diverged = await changeRepository.find({
+    where: {
+      combinator: 'and',
+      rules: [
+        { field: 'branchId', operator: '=', value: targetBranchId },
+        { field: 'id', operator: '>', value: forkedAt }
+      ]
+    },
+    limit: 1
+  });
+  if (diverged.length > 0) return false;
+  return logs_every_cascade(
+    { changeRepository, syncRepository: executor.getRepository(AiaoRxSync) },
+    { changes, ranges: [{ branchId: sourceBranch.id, fromId: forkedAt + 1, stray: 'undone' }] }
+  );
 };
 
 /**
@@ -278,12 +319,13 @@ export const merge_branch = async (
     // `__tests__/merge-branch.spec.ts`，分组结果锁在 pglite 的 `version/merge_branch.spec.ts`）。
     const applying = adapter.transaction(async executor => {
       await assertMergeTarget(executor);
+      const includesCascades = await logsEveryCascadeInto(executor, sourceBranch, currentBranchId, sourceChanges);
       declareTrustedWrite(executor, {
         file: 'merge-branch.ts',
         symbol: 'merge_branch',
         intent: TrustedWriteIntent.merge_squash
       });
-      await executor.mergeChanges(actions, undefined, false);
+      await executor.mergeChanges({ ...actions, includesCascades }, undefined, false);
     }, false);
     await settleCommitted(applying, onApplied);
   }

@@ -14,7 +14,7 @@
  * 只收这几种：圈上有要删的行、上级与下级绕回同一个实体（自引用的编号）、只写了外键的一部分而另一部分又被带动，都照旧拒绝。
  */
 
-import { AiaoRxUniqueHandoverError } from '../AiaoRxError.js';
+import { AiaoRxCheckViolationError, AiaoRxUniqueHandoverError, AiaoRxUniqueViolationError } from '../AiaoRxError.js';
 import type { AiaoRxEntityId } from '../entity/entity.interface.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { EntityForeignKeyMetadata } from '../entity/property-types.interface.js';
@@ -155,6 +155,13 @@ export interface Layer<T> {
 }
 
 export const entityKeyOf = ({ namespace, name }: EntityMetadata): string => `${namespace}.${name}`;
+
+/** 两个后端报唯一、CHECK 与非空约束的说法；归一过的错误沿用原来的消息，也认得出 */
+const CONSTRAINT_PATTERN = /(?:UNIQUE|CHECK|NOT NULL) constraint failed|violates (?:unique|check|not-null) constraint/i;
+
+/** 写入是不是过不了唯一、CHECK 或非空约束；错误经 worker 或桌面端转发会丢掉别的字段，只认消息 */
+export const isConstraintViolation = (error: unknown): error is Error =>
+  error instanceof Error && CONSTRAINT_PATTERN.test(error.message);
 
 /** 读出来的缺省与 `null` 是一回事 */
 export const isSame = (left: unknown, right: unknown): boolean =>
@@ -311,10 +318,10 @@ class TemporaryHandoverRun<R extends RemovalOfEntity, T extends UniqueWriteStep>
     return layers.toSorted((left, right) => depthOf(left) - depthOf(right));
   }
 
-  #refuse(reason: string): AiaoRxUniqueHandoverError {
+  #refuse(reason: string, cause?: Error): AiaoRxUniqueHandoverError {
     const { refusal, situation } = this.#plan;
     const { namespace, entity, index, entityIds } = refusal;
-    return new AiaoRxUniqueHandoverError(namespace, entity, index, entityIds, `${situation}，${reason}`);
+    return new AiaoRxUniqueHandoverError(namespace, entity, index, entityIds, `${situation}，${reason}`, { cause });
   }
 
   /**
@@ -341,12 +348,20 @@ class TemporaryHandoverRun<R extends RemovalOfEntity, T extends UniqueWriteStep>
     await this.#attempt(this.#target.patch({ metadata, id: row.id, values }));
   }
 
-  /** 等一条写入做完；还有不在这一批里的记录引用着旧值、数据库不让改的，说清要先动哪几条 */
+  /**
+   * 等一条写入做完；还有不在这一批里的记录引用着旧值、数据库不让改的，说清要先动哪几条。
+   *
+   * 写的这一行自己违约，适配器已经归一成说得清的错误，照抛。没归一的，是被它带动的下级过不了自己的约束，按换手拒绝。
+   */
   async #attempt(writing: Promise<void>): Promise<void> {
     try {
       await writing;
     } catch (error) {
       const foreignKey = this.#target.restrictedBy?.(error);
+      const isOwn = error instanceof AiaoRxUniqueViolationError || error instanceof AiaoRxCheckViolationError;
+      if (foreignKey === undefined && !isOwn && isConstraintViolation(error)) {
+        throw this.#refuse('而换手途中，跟着它们改的别的记录过不了自己的约束', error);
+      }
       if (foreignKey === undefined) throw error;
       const { refusal, situation } = this.#plan;
       const { namespace, entity, index, entityIds } = refusal;

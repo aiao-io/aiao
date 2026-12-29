@@ -63,6 +63,7 @@ import { readCommitBranchRef } from '../commit/list-commits.js';
 import { readActiveBranchToken, readBranchEntries, readWorkingTreeStateRow } from './capture-runtime.js';
 import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } from './commit-conflict.js';
 import { decodeWorkingTreeEntryUnit, hasProjectionWrites, projectionActionsOf } from './projection-actions.js';
+import { recordedCascadesOf } from './recorded-cascades.js';
 import { discardActiveRestoreSession } from './restore-session-transitions.js';
 import type { WorkingTreeEntry } from './working-tree-entry.entity.js';
 import { UnknownWorkingTreePatchEntityError } from './working-tree-patch-codec.js';
@@ -195,7 +196,13 @@ export const discardWorkingTree = async (
     return { ok: true, discardedCount: 0, workingTreeRevision: state.workingTreeRevision };
   }
 
-  await rewriteProjectionToHead(executor, revertActionsOf(context, entries));
+  const actions = revertActionsOf(context, entries);
+  // 撤回去写的是条目里的旧值
+  const reverted = entries.map(({ namespace, entity, inversePatch, origin }) => {
+    return { namespace, entity, patch: inversePatch, origin };
+  });
+  const includesCascades = await recordedCascadesOf(executor, context.codec)(reverted);
+  await rewriteProjectionToHead(executor, { ...actions, includesCascades });
   await executor.removeMany(entries);
   const workingTreeRevision = state.workingTreeRevision + 1;
   await executor.query(

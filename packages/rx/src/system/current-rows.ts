@@ -22,11 +22,17 @@ export type CurrentRowsReader = (
   fields: readonly string[]
 ) => Promise<ReadonlyArray<readonly [id: unknown, row: RowValues]>>;
 
+/** 对象的键按名字排好；`jsonb` 存下来会改键的次序，值还是同一个 */
+const sortKeys = (_key: string, value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)));
+};
+
 /** 把一个值变成可以比较的文本；同一个整数，变更里可能是 number，库里读出来是 bigint。 */
 export const comparable = (value: unknown): string => {
   if (value instanceof Date) return String(value.getTime());
   if (value instanceof Uint8Array) return Array.from(value).join(',');
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return typeof value === 'object' ? JSON.stringify(value, sortKeys) : String(value);
 };
 
 /** 按实体归到一起，组内保持原次序。 */

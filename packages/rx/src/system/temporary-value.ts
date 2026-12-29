@@ -46,14 +46,24 @@ const checksOn = (metadata: EntityMetadata, fields: readonly string[]) =>
   );
 
 /**
- * 判断临时值合不合法要看的字段：提到了这几个字段的 CHECK 里的全部字段。
+ * 占临时值、再写回去要一起读写的字段：从这几个字段起，被 CHECK 连在一起的全部字段。
  *
  * @param metadata - 实体元数据
  * @param fields - 可能要改成临时值的字段
  * @returns 字段名；没有相关的 CHECK 时为空
+ *
+ * @remarks
+ * 一条 CHECK 连着另一条时要一路找全：只写回一半的列，中间那一刻会过不了没写到的那一条。
  */
-export const temporaryValueFieldsOf = (metadata: EntityMetadata, fields: readonly string[]): string[] =>
-  checksOn(metadata, fields).flatMap(({ used }) => used);
+export const temporaryValueFieldsOf = (metadata: EntityMetadata, fields: readonly string[]): string[] => {
+  const linked = new Set<string>();
+  let added = [...fields];
+  while (added.length > 0) {
+    added = checksOn(metadata, added).flatMap(({ used }) => used.filter(field => !linked.has(field)));
+    for (const field of added) linked.add(field);
+  }
+  return [...linked];
+};
 
 /**
  * 给一行挑一个没人用的临时值：让出它在一条唯一约束里占着的值，或松开它引用着的父行。

@@ -99,6 +99,7 @@ import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } 
 import { checkCommitExchangeBatch, checkShallowBaseRows, type CommitImportBatchProblem } from './import-batch.js';
 import { findImportPreconditionMismatch, type ImportApplyingCommit } from './import-precondition.js';
 import { hasProjectionWrites, projectionActionsOf } from './projection-actions.js';
+import { committedCascadesOf } from './recorded-cascades.js';
 import { readActiveRestoreSessionRow } from './restore-session-transitions.js';
 import { assertWorkingTreeEntryCountIntact } from './status.js';
 import type { VersionedDomain } from './versioned-domain.js';
@@ -926,9 +927,14 @@ const writeImport = async (
 
   await insertImportedCommits(executor, context, input.fresh);
   await addShallowCommits(executor, context.entityManager, input.shallow.roots, input.shallow.registered);
-  for (const base of input.base) await applyImportedCommit(executor, actionsOf(context, base.units));
+  const recordsCascades = committedCascadesOf(executor, context.codec);
+  const apply = async ({ units }: Pick<ApplyingCommit, 'units'>): Promise<void> => {
+    const includesCascades = await recordsCascades(units);
+    await applyImportedCommit(executor, { ...actionsOf(context, units), includesCascades });
+  };
+  for (const base of input.base) await apply(base);
   for (const commit of applying) {
-    await applyImportedCommit(executor, actionsOf(context, commit.units));
+    await apply(commit);
     await recordForkPointOnce(executor, context, commit.commitId, branchId);
   }
   await executor.query(

@@ -29,7 +29,7 @@ import type { ChangeInTableSet } from './table-set-scope.js';
 type Patch = Readonly<Record<string, unknown>>;
 
 /** 合并与合并预览要读的 */
-export interface MergeReaders extends SwitchBranchActionReaders {
+export interface MergeReaders extends Omit<SwitchBranchActionReaders, 'syncRepository'> {
   /**
    * 目标那套表里，这几个主键里有哪些
    *

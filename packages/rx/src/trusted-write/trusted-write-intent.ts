@@ -281,7 +281,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.merge_per_change,
     entrance: 'domain_recompute',
-    verifiedAtLine: 239
+    verifiedAtLine: 285
   },
   {
     file: 'merge-branch.ts',
@@ -289,7 +289,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.merge_squash,
     entrance: 'domain_recompute',
-    verifiedAtLine: 280
+    verifiedAtLine: 328
   },
   {
     file: 'pull-batch.ts',
