@@ -49,7 +49,7 @@ const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
 
 ### 缩小范围按「换同步规则」退役，不走撤权
 
-`pullBucketedRepository` 把「进度行所在的分区不在这次的分区列表里」当成撤权：拉取之前就逐个清掉按它同步来的行（[bucketed-pull.ts#L184-L187](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L184-L187)）。
+`pullBucketedRepository` 把「进度行所在的分区不在这次的分区列表里」当成撤权：拉取之前就逐个清掉按它同步来的行（[bucketed-pull.ts#L234-L240](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L234-L240)）。
 
 ```ts
 for (const progress of existingProgress.filter(progress => !buckets.includes(progress.bucket))) {
@@ -61,7 +61,7 @@ for (const progress of existingProgress.filter(progress => !buckets.includes(pro
 
 登记变了（实体多了或少了一类分区）要能被认成换了同步规则：登记进进度行的作用域指纹，旧作用域按换同步规则的口径退役，新范围的快照拉完并落库之后才清旧范围。
 
-现有的退役循环只管得了一半（[bucketed-pull.ts#L216-L221](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L216-L221)）：
+现有的退役循环只管得了一半（[bucketed-pull.ts#L273-L283](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L273-L283)）：
 
 ```ts
 for (const progress of existingProgress) {

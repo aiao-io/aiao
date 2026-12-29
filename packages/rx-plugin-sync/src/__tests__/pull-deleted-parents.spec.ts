@@ -146,9 +146,38 @@ describe('settleDeletedParents', () => {
     expect((await settle(changes, { later: [before, ...changes] })).patches[0]).toMatchObject({ listId: 'p2' });
   });
 
-  it('远端读得到子行，就不翻日志', async () => {
-    const { logAfter } = await settle([moved(1, 'p2')], { remote: [{ id: 'item', listId: 'p2' }] });
-    expect(logAfter).not.toHaveBeenCalled();
+  it('子行读不到、也看不到它的删除：父行后来删过也不置空，可能只是没有读权限', async () => {
+    const change = moved(1, 'p2');
+    const { patches, logAfter } = await settle([change], { later: [change, removed(2, 'p2')] });
+    expect(patches[0]).toMatchObject({ listId: 'p2' });
+    expect(new Set(logAfter.mock.calls.map(([{ entity }]) => entity))).toEqual(new Set(['GoneItem']));
+    // 没有读这一列的权限，一样判不了
+    const hidden = await settle([change], { remote: [{ id: 'item' }], later: [change, removed(2, 'p2')] });
+    expect(hidden.patches[0]).toMatchObject({ listId: 'p2' });
+  });
+
+  it('远端读得到子行，就不翻子行的日志', async () => {
+    const elsewhere = await settle([moved(1, 'p2')], { remote: [{ id: 'item', listId: 'p3' }] });
+    expect(elsewhere.logAfter).not.toHaveBeenCalled();
+    // 还指着缺失的父行：只看父行后来删没删过
+    const pointing = await settle([moved(1, 'p2')], { remote: [{ id: 'item', listId: 'p2' }] });
+    expect(pointing.logAfter.mock.calls.map(([{ entity }]) => entity)).toEqual(['GoneList']);
+  });
+
+  it('父行删掉之后别人重建、又指回去，重建还没拉到：删除之前挂的那次置空，不卡住', async () => {
+    const remote = [{ id: 'item', listId: 'p2' }];
+    const rebuilt = [log(8, 'GoneList', 'p2', { type: 'INSERT' }), moved(9, 'p2')];
+    const [change, mine] = [moved(1, 'p2'), removed(2, 'p2')];
+
+    // 本机推的删除，与它在同一页
+    const together = await settle([change, mine], { remote, mine: [2], later: [change, mine, ...rebuilt] });
+    expect(together.patches[0]).toEqual({ title: '条目', listId: null });
+    // 删除也在后面几页
+    const apart = await settle([change], { remote, later: [change, mine, ...rebuilt] });
+    expect(apart.patches[0]).toMatchObject({ listId: null });
+    // 重建之后才挂上去的：父行还在，只是本地没有
+    const after = await settle([rebuilt[1]], { remote, later: [change, mine, ...rebuilt] });
+    expect(after.patches[0]).toMatchObject({ listId: 'p2' });
   });
 
   it('父行在本地、或在这一批里新来：不问远端', async () => {
@@ -171,12 +200,13 @@ describe('settleDeletedParents', () => {
     expect(patches[0]).toMatchObject({ listId: 'p2' });
   });
 
-  it('本机建、本机又删的父行都在这一批里：它不会到，照远端现在的样子', async () => {
+  it('本机建、本机又删的父行都在这一批里：它不会到，挂上去的那次置空', async () => {
     const changes = [log(1, 'GoneList', 'p2', { type: 'INSERT' }), moved(2, 'p2'), removed(3, 'p2')];
     const settledTo = async (listId: string | null, local: string[] = []) =>
       (await settle(changes, { local, remote: [{ id: 'item', listId }], mine: [1, 3] })).patches[1];
     expect(await settledTo(null)).toMatchObject({ listId: null });
-    expect(await settledTo('p2')).toMatchObject({ listId: 'p2' });
+    // 远端又指着它：父行后来由别人重建过，再指回去另有一条变更
+    expect(await settledTo('p2')).toMatchObject({ listId: null });
     // 在祖先分支上删的，当前分支里还在
     expect(await settledTo(null, ['p2'])).toMatchObject({ listId: 'p2' });
   });

@@ -24,6 +24,7 @@ import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { firstValueFrom, map } from 'rxjs';
 import { expect } from 'vitest';
+import type { BucketedRemote } from './bucketed-remote-fixture.js';
 import {
   type LocalDatabase,
   type ReferenceServer,
@@ -163,13 +164,15 @@ export class Device {
   /**
    * @param plugins - 历史与同步之外还要装的
    * @param dbName - 本地库的名字；与另一台的相同，就是同一个库的另一个标签页
+   * @param createRemote - 换一种远端，如按区拉取的
    */
   static async open(
     clientId: string,
     server: ReferenceServer,
     { adapter, create }: LocalDatabase,
     plugins: readonly Plugin[] = [],
-    dbName = `rejected-replay-${crypto.randomUUID()}`
+    dbName = `rejected-replay-${crypto.randomUUID()}`,
+    createRemote = (db: AiaoRx): ServerRemote | BucketedRemote => new ServerRemote(db, server)
   ): Promise<Device> {
     const entities = cloneEntityClasses(ENTITIES);
     const rx = new AiaoRx({
@@ -179,7 +182,7 @@ export class Device {
       sync: { type: SyncType.Full, local: { adapter }, remote: { adapter: REMOTE } }
     });
     rx.adapter(adapter, create);
-    rx.adapter(REMOTE, db => new ServerRemote(db, server));
+    rx.adapter(REMOTE, createRemote);
     rx.use(aiaoRxPluginHistory);
     rx.use(aiaoRxPluginSync);
     for (const plugin of plugins) rx.use(plugin);
@@ -313,6 +316,8 @@ export class Device {
   async logReadsDuring(run: () => Promise<unknown>): Promise<number> {
     const adapter = await this.#adapter();
     const { transaction } = adapter;
+    // 每次取到的是同一个仓库：只包一次，不然一次查询按取过的次数算
+    const counted = new WeakSet<object>();
     let reads = 0;
     const counting = (
       work: (executor: TransactionExecutor) => Promise<unknown>,
@@ -322,9 +327,10 @@ export class Device {
         adapter,
         executor => {
           const getRepository = executor.getRepository.bind(executor) as (entity: EntityType) => { find: unknown };
-          const counted = (entity: EntityType): { find: unknown } => {
+          const countingRepository = (entity: EntityType): { find: unknown } => {
             const repository = getRepository(entity);
-            if ((entity as unknown) !== AiaoRxChange) return repository;
+            if ((entity as unknown) !== AiaoRxChange || counted.has(repository)) return repository;
+            counted.add(repository);
             const find = (repository.find as (options: unknown) => unknown).bind(repository);
             return Object.assign(repository, {
               find: (options: unknown) => {
@@ -333,7 +339,7 @@ export class Device {
               }
             });
           };
-          Object.assign(executor, { getRepository: counted });
+          Object.assign(executor, { getRepository: countingRepository });
           return work(executor);
         },
         ...rest

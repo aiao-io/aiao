@@ -435,8 +435,14 @@ export const convertSwitchResultToSql = async (
   return result;
 };
 
-/** upsert 命中冲突时不得被覆盖的属性（创建信息属于原始行） */
-const IMMUTABLE_ON_CONFLICT_PROPERTIES = ['id', 'createdAt', 'createdBy'] as const;
+/**
+ * upsert 命中冲突时不得被覆盖的属性（创建时间属于原始行）
+ *
+ * @remarks
+ * 作者不在里面：一行被删掉、又由别人重新建到远端时，远端把它记在重新建的人名下，本地还留着这一行的也要跟着换。
+ * SQLite 那边同样会改写作者。
+ */
+const IMMUTABLE_ON_CONFLICT_PROPERTIES = ['id', 'createdAt'] as const;
 
 /**
  * 生成 PostgreSQL ON CONFLICT 子句

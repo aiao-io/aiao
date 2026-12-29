@@ -13,6 +13,7 @@
  */
 
 import {
+  changePositionOf,
   getAiaoRxEntityIdentityKey,
   type AiaoRxBranch,
   type HistoryItem,
@@ -188,12 +189,12 @@ export const inheritedFloorOf = (forks: readonly ChildFork[]): number =>
   forks.reduce((floor, fork) => (fork.fromChangeId > floor ? fork.fromChangeId : floor), 0);
 
 /**
- * 历史项是否已被子分支继承：有一条变更不晚于分叉点就算，事务不拆开看。
+ * 历史项是否已被子分支继承：有一条变更不晚于分叉点就算，事务不拆开看。拉取照抄的一条按原来那条的位置算。
  *
  * @internal
  */
 export const isInheritedHistory = (history: HistoryItem, floor: number): boolean =>
-  history.changes.some(change => change.id <= floor);
+  history.changes.some(change => changePositionOf(change) <= floor);
 
 /**
  * 被继承的历史项拦住撤销 / 重做时给出的原因。
@@ -206,7 +207,7 @@ export const isInheritedHistory = (history: HistoryItem, floor: number): boolean
  */
 export function historyBarrierOf(history: HistoryItem, forks: readonly ChildFork[]): HistoryBarrier {
   const earliest = history.changes.reduce(
-    (min, change) => (change.id < min ? change.id : min),
+    (min, change) => Math.min(min, changePositionOf(change)),
     Number.POSITIVE_INFINITY
   );
   const branchIds = forks
@@ -254,7 +255,7 @@ export function partitionUndoableHistories(
     const otherwiseUndoable = history.changes.every(change => {
       const isLocal = change.remoteId == null && change.rejectedAt == null;
       const notPushed = !isChangePushed(change, lastPushedMap);
-      const afterUndoBoundary = change.id > undoBoundaryChangeId;
+      const afterUndoBoundary = changePositionOf(change) > undoBoundaryChangeId;
       const afterUndoTimeBoundary =
         undoBoundaryCreatedAfter === null || change.createdAt.getTime() > undoBoundaryCreatedAfter.getTime();
       return isLocal && notPushed && afterUndoBoundary && afterUndoTimeBoundary;

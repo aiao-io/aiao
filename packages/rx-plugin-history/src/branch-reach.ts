@@ -1,11 +1,11 @@
 /**
  * @fileoverview 一条分支的数据由变更日志里的哪些变更组成。
  */
-import type { AiaoRxBranch, AiaoRxChange } from '@aiao/rx';
+import { type AiaoRxBranch, type AiaoRxChange, changePositionOf } from '@aiao/rx';
 import { find_branch_path_to_root, forkPointOf } from './find-switch-branch-step.js';
 
 /** 一条变更在日志里的位置 */
-export type ChangePosition = Pick<AiaoRxChange, 'id' | 'branchId'>;
+export type ChangePosition = Pick<AiaoRxChange, 'id' | 'branchId' | 'localId'>;
 
 /**
  * 一条分支看得到哪些变更：自己的全看得到，祖先的只到分叉点
@@ -38,8 +38,9 @@ export class BranchReach {
   }
 
   /** 这条变更在不在这条分支的数据里 */
-  sees({ id, branchId }: ChangePosition): boolean {
-    return id <= (this.#through.get(branchId!) ?? 0);
+  sees(change: ChangePosition): boolean {
+    const through = this.#through.get(change.branchId!);
+    return through !== undefined && changePositionOf(change) <= through;
   }
 
   /**

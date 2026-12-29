@@ -13,6 +13,7 @@
 import {
   type AiaoRxBranch,
   type AiaoRxChange,
+  changePositionOf,
   ENTITY_BOOKKEEPING_FIELDS,
   type EntityMetadata,
   getAiaoRxChangeEntityIdQueryValues,
@@ -21,6 +22,7 @@ import {
 } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { BranchReach } from './branch-reach.js';
+import { forkPointOf } from './find-switch-branch-step.js';
 import { type MergeReaders, type MergeSource, place_rows } from './merge-placement.js';
 import { RowLog } from './row-log.js';
 import type { BranchReaders } from './switch-branch-actions.js';
@@ -132,8 +134,10 @@ const find_source_changes = async (
     },
     orderBy: [{ field: 'id', sort: 'asc' }]
   });
-  const undone = undone_refusals(changes);
-  const effective = changes.filter(change => !undone.has(change));
+  // 拉取补记的算在原来的位置上：分叉之前就有的，不是源分支自己写的
+  const own = changes.filter(change => changePositionOf(change) > forkPointOf(sourceBranch));
+  const undone = undone_refusals(own);
+  const effective = own.filter(change => !undone.has(change));
   return [...Map.groupBy(effective, getAiaoRxChangeKey).values()]
     .flatMap(sameRow => standing_changes(sameRow, findMetadata))
     .filter(({ namespace, entity }) => inTableSet(namespace, entity))

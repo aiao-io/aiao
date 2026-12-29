@@ -44,6 +44,14 @@ describe('BranchReach', () => {
     expect(early.sees({ id: 10, branchId: 'main' })).toBe(true);
   });
 
+  it('拉取补记的照它算在哪个位置看，不看自己排在日志哪里', () => {
+    const work = reachOf('work');
+    expect(work.sees({ id: 15, branchId: 'main', localId: 0 })).toBe(true);
+    expect(work.sees({ id: 15, branchId: 'main', localId: 9 })).toBe(true);
+    expect(work.sees({ id: 15, branchId: 'main', localId: 12 })).toBe(false);
+    expect(work.sees({ id: 15, branchId: 'elsewhere', localId: 0 })).toBe(false);
+  });
+
   it.each([
     ['main', 'work', 10],
     ['work', 'main', 10],

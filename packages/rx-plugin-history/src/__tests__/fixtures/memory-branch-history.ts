@@ -1,9 +1,11 @@
 import {
   type AiaoRxBranch,
   type AiaoRxChange,
+  changePositionOf,
   type EntityMetadata,
   getAiaoRxEntityIdentityKey,
-  LOCAL_ONLY_REMOTE_ID
+  LOCAL_ONLY_REMOTE_ID,
+  RESTATED_LOCAL_ID
 } from '@aiao/rx';
 import type { MergeReaders } from '../../merge-placement.js';
 
@@ -30,6 +32,8 @@ interface MemoryChange {
   rejectedAt: Date | null;
   /** 远端收下时写上（{@link MemoryBranchHistory.accept}） */
   remoteId: number | null;
+  /** 拉取补记的才有（{@link MemoryBranchHistory.restate}） */
+  readonly localId: number | null;
 }
 
 /** 夹具实体的元数据：`parentId` 指向同一张表里的上级，`site` 与 `placeSlot` 合起来指向一个货位 */
@@ -54,8 +58,13 @@ interface QueryRule {
   readonly value: unknown;
 }
 
+interface QueryGroup {
+  readonly combinator: 'and' | 'or';
+  readonly rules: readonly (QueryRule | QueryGroup)[];
+}
+
 interface QueryOptions {
-  readonly where: { readonly rules: readonly QueryRule[] };
+  readonly where: QueryGroup;
   readonly orderBy?: readonly { readonly field: string; readonly sort: 'asc' | 'desc' }[];
   readonly limit?: number;
 }
@@ -69,21 +78,28 @@ const matches = (row: Record<string, unknown>, rule: QueryRule): boolean => {
     case 'in':
       return (rule.value as readonly unknown[]).includes(value);
     case '>':
-      return (value as number) > (rule.value as number);
+      return value !== null && (value as number) > (rule.value as number);
     case '>=':
-      return (value as number) >= (rule.value as number);
+      return value !== null && (value as number) >= (rule.value as number);
     case '<':
-      return (value as number) < (rule.value as number);
+      return value !== null && (value as number) < (rule.value as number);
     case '<=':
-      return (value as number) <= (rule.value as number);
+      return value !== null && (value as number) <= (rule.value as number);
     default:
       throw new Error(`夹具不认识运算符 ${rule.operator}`);
   }
 };
 
+/** 一行满不满足一组条件；组里可以再套组 */
+const satisfies = (row: Record<string, unknown>, { combinator, rules }: QueryGroup): boolean => {
+  const holds = (rule: QueryRule | QueryGroup): boolean =>
+    'rules' in rule ? satisfies(row, rule) : matches(row, rule);
+  return combinator === 'or' ? rules.some(holds) : rules.every(holds);
+};
+
 /** 按查询选项从内存行里取：过滤、排序、截断。 */
 const query = <T extends object>(rows: readonly T[], options: QueryOptions): T[] => {
-  const hit = rows.filter(row => options.where.rules.every(rule => matches(row as Record<string, unknown>, rule)));
+  const hit = rows.filter(row => satisfies(row as Record<string, unknown>, options.where));
   const order = options.orderBy?.[0];
   if (order) {
     const sign = order.sort === 'desc' ? -1 : 1;
@@ -204,6 +220,22 @@ export class MemoryBranchHistory {
   }
 
   /**
+   * 拉取往日志里补记一条，这一行的数据没有变；照抄哪一条，那一条就作废
+   *
+   * @param copied - 照抄的是哪一条；不给就是整行重新建一次
+   */
+  restate(branchId: string, entityId: string, copied?: number): number {
+    if (copied === undefined) {
+      const row = this.stateOf(branchId).get(entityId);
+      if (!row) throw new Error(`夹具：分支 ${branchId} 上没有 ${entityId}，没有可补记的`);
+      return this.#push(branchId, 'INSERT', entityId, { ...row }, null, null, RESTATED_LOCAL_ID);
+    }
+    const original = this.#change(copied);
+    original.revertChangeId = copied;
+    return this.#push(branchId, original.type, entityId, original.patch, original.inversePatch, null, copied);
+  }
+
+  /**
    * 重放出一条分支在某个变更点的真实数据。
    *
    * @param branchId - 分支
@@ -217,8 +249,8 @@ export class MemoryBranchHistory {
     const own = this.#changes.filter(
       change =>
         change.branchId === branchId &&
-        change.id > (branch.fromChangeId ?? 0) &&
-        change.id <= uptoChangeId &&
+        changePositionOf(change) > (branch.fromChangeId ?? 0) &&
+        changePositionOf(change) <= uptoChangeId &&
         change.revertChangeId === null &&
         !this.#undone.has(change.id)
     );
@@ -270,7 +302,8 @@ export class MemoryBranchHistory {
     entityId: string,
     patch: MemoryRow | null,
     inversePatch: MemoryRow | null,
-    remoteId: number | null = null
+    remoteId: number | null = null,
+    localId: number | null = null
   ): number {
     this.#branch(branchId);
     const id = this.#nextChangeId++;
@@ -285,7 +318,8 @@ export class MemoryBranchHistory {
       inversePatch,
       revertChangeId: null,
       rejectedAt: null,
-      remoteId
+      remoteId,
+      localId
     });
     return id;
   }

@@ -686,6 +686,17 @@ const NAMING = {
     'AiaoRxIdentityDataRemovalOptions',
     'AiaoRxPendingDatabase',
     'AiaoRxStorageState',
+    // 拉到的改动与本机没推的合成一行之后，同步插件要在写库之前判它落不落得下：满不满足检查规则、占的唯一值别的行有没有、
+    // 与别的行撞不撞区间排他。判错一次，整批拉取就撞上约束回滚，所以口径只能有一份：条件唯一索引的 `where`、
+    // 写入排序比的唯一值与区间端点，核心早就这样算。它们说的是实体声明的约束，理由与上面的 `uniqueConstraintsOf` 同族，
+    // 叫 `Commit*` / `WorkingTree*` 等于宣称约束是提交能力的一部分。
+    'matchCheckRuleGroup',
+    'uniqueKeyOf',
+    'breaksExclusion',
+    // 拉取往本机日志补记的一条算在哪个位置：同步插件写，历史插件切换、对比、合并分支时读。和 `LOCAL_ONLY_REMOTE_ID` 一样
+    // 是变更日志自己的记法，与提交能力无关；写和读各存一份口径，对不上就会把一直都在的行当成刚建的删掉。
+    'changePositionOf',
+    'RESTATED_LOCAL_ID',
     // US-045 旧库自动补列。`MigrationExecutor` / `MigrationColumn` 是应用写迁移时 `up()` 收到的句柄与
     // `addColumn` 的列定义，`AiaoRxColumnDrift*` 是应用接住补不了的列时要读的错误，都要能命名。
     // 其余是判定原语：哪些列能补、缺列与多列怎么报、一次升级里迁移动过哪些表与列（`MigrationSchemaLog`）、

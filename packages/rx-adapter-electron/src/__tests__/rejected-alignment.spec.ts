@@ -404,7 +404,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await expectSettled();
       });
 
-      it('别人先删掉了它要挪进的文件夹、本机先拉取：补回来的那一行带着子分支自己改的', async () => {
+      it('别人先删掉了它要挪进的文件夹、本机先拉取：文件夹留下，两条分支上的改动都推得上去', async () => {
         const [home, away] = [
           await mine.create('ReplayFolder', { title: 'H' }),
           await mine.create('ReplayFolder', { title: 'K' })
@@ -418,10 +418,13 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await other.remove('ReplayFolder', away);
         await other.push();
         await mine.pull();
-        expect(await mine.rows()).toEqual([`${home} H - -`]);
-        expect(await mine.push()).toEqual([`${file} dependency`]);
-        expect(await mine.rows()).toEqual([`${home} H - -`, `${file} x n2 ${home}`].sort());
+        const rows = [`${home} H - -`, `${away} K - -`, `${file} x n2 ${away}`].sort();
+        expect(await mine.rows()).toEqual(rows);
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toEqual(rows);
         await expectSettled();
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual(await serverRows(server));
       });
     });
 

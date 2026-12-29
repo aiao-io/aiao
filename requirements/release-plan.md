@@ -106,7 +106,7 @@ done
 
 ## 下一次发布
 
-版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)，以及冲突按字段合并。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
+版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)，以及冲突按字段合并（[#82](https://github.com/aiao-io/aiao/pull/82)）。时点由 owner 另定，发布由 owner 执行。登记时点时在本节写明 `release.kind` 与前置，再按[执行顺序](#执行顺序)走。
 
 - **发布种类**：用 `git show v0.0.32:packages/rx/src/system/migration.ts` 与 `git show v0.0.32:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
 - **来源**：待发布内容先合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
@@ -126,6 +126,15 @@ done
 - `@aiao/rx-adapter-wa-sqlite`、`@aiao/rx-adapter-sqlite-wasm`、小程序适配器：空的 `Uint8Array` 存成零长度的字节，不再变成 `null`。以前已经存成 `null` 的认不回来，需要时重新赋值保存。
 - `@aiao/rx`：一个标签页保存完马上关掉、刷新或崩溃，别的标签页里的活查询、工作树的待推数、重做栈与搜索都会补上那一行（[#62](https://github.com/aiao-io/aiao/pull/62)），见[实时查询](../website/docs/model-query/query-realtime.md)。每有标签页离开，留着的标签页都把正在订阅的查询重读一遍。自定义适配器读得到别的标签页提交内容的，要覆写 `seesPeerCommits` 返回 `true` 才会重读，默认是 `false`。新增事件 `PEER_LEFT_EVENT` / `PeerLeftEvent`；`createSearchHandle` 新增可选参数 `subscribeRereads`。
 - `@aiao/rx-plugin-history`（[#71](https://github.com/aiao-io/aiao/pull/71)）：同步期间才收到通知的本地写入仍可撤销；一批通知跨过清空时，只恢复清空之后写入的变更。npm 上的 `0.0.32` 已经带着这处修复，`v0.0.32` 标签里没有。
+- `@aiao/rx-plugin-sync`（[#82](https://github.com/aiao-io/aiao/pull/82)）：没传 `conflictResolver` 时，拉取的冲突改为按字段合并，不再整行取舍，见[冲突解决](../website/docs/collaboration/sync.md#冲突解决)。跟着变的有：
+  - 一边删、一边改的，后做的算数；一边删父行、一边往它下面放行的，父行留下，远端没有它的重新建回去。父行的唯一值已经给了别的行时算删掉，下面的行按外键的 `onDelete` 处理。
+  - 重新建回去的行，`createdBy`、`updatedBy` 换成建它的登录用户。
+  - 自定义 `conflictResolver` 仍整行取舍；`KEEP_LOCAL` 现在也写进只有别人改过的字段。显式传 `LWWConflictResolver` 不等于不传。
+  - `CONFLICT_DETECTED` 与 `conflictsResolved` 只算改了同一个字段、或者一边删一边改的。
+  - 补记的新建在本机日志里的 `createdAt` 是 1970 年 1 月 1 日；有外键指着的表，远端 `rx_change.createdAt` 加上 5000 年。
+  - 没升级的设备仍整行取舍；系统表结构与服务端 SQL 都不变。
+  - 已知不足：只写在服务端的检查约束，合出来的行违反它时每次推送都报 `23514`。
+- `@aiao/rx`（[#82](https://github.com/aiao-io/aiao/pull/82)）：新增导出 `breaksExclusion()`、`matchCheckRuleGroup()`、`uniqueKeyOf()`，以及标了 `@internal` 的 `changePositionOf()`、`RESTATED_LOCAL_ID`，供同步插件使用。
 - `@aiao/rx`：新增导出 `recordRemoteRebind()`、`hasRemoteRebind()`、`RX_REMOTE_REBIND_NAME`，供同步与工作树插件使用。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。

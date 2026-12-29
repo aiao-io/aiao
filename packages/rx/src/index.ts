@@ -113,6 +113,7 @@ export type { EntityMetadata, EntityMetadataType } from './entity/metadata.inter
 // 见各文件 @fileoverview。
 export * from './entity/advanced-index.js';
 export * from './entity/check-constraint.js';
+export { matchCheckRuleGroup } from './entity/check-rule-match.js';
 export * from './entity/conditional-unique-index.js';
 export * from './entity/constraint-name.js';
 export * from './entity/exclusion-constraint.js';
@@ -138,6 +139,7 @@ export { mergeRowChanges, type LoggedRowChange, type MergedRowChanges } from './
 export { type UniqueWriteRowPatch, type UniqueWriteStep, type UniqueWriteTarget } from './system/temporary-handover.js';
 export {
   opaqueUniqueIndexesOf,
+  uniqueKeyOf,
   uniqueWriteFieldsOf,
   writesUpdatesBeforeInserts,
   type LiftedUniqueConstraint

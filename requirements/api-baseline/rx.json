@@ -186,6 +186,10 @@
         "kind": "type"
       },
       {
+        "name": "breaksExclusion",
+        "kind": "value"
+      },
+      {
         "name": "BucketReadPage",
         "kind": "type"
       },
@@ -227,6 +231,10 @@
       },
       {
         "name": "capabilityWatermarkName",
+        "kind": "value"
+      },
+      {
+        "name": "changePositionOf",
         "kind": "value"
       },
       {
@@ -1490,6 +1498,10 @@
         "kind": "type"
       },
       {
+        "name": "matchCheckRuleGroup",
+        "kind": "value"
+      },
+      {
         "name": "mentionsIdentifier",
         "kind": "value"
       },
@@ -2215,6 +2227,10 @@
       },
       {
         "name": "resolveSingleActiveBranch",
+        "kind": "value"
+      },
+      {
+        "name": "RESTATED_LOCAL_ID",
         "kind": "value"
       },
       {
@@ -3203,6 +3219,10 @@
       },
       {
         "name": "uniqueConstraintsOf",
+        "kind": "value"
+      },
+      {
+        "name": "uniqueKeyOf",
         "kind": "value"
       },
       {

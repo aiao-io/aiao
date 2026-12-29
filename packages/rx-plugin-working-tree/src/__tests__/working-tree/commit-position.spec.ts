@@ -68,7 +68,12 @@ const commit = (id: string, parentIds: readonly string[], steps: readonly Step[]
 const change = (
   id: number,
   step: Step,
-  { branchId = SCENE_BRANCH_ID, revertChangeId = null as number | null, entity = NOTE } = {}
+  {
+    branchId = SCENE_BRANCH_ID,
+    revertChangeId = null as number | null,
+    localId = null as number | null,
+    entity = NOTE
+  } = {}
 ): void => {
   const row = scene.database.entityManager.instantiate(AiaoRxChange);
   Object.assign(row, {
@@ -80,7 +85,8 @@ const change = (
     entityId: step[0],
     patch: step[1],
     inversePatch: step[2],
-    revertChangeId
+    revertChangeId,
+    localId
   });
   scene.probe.seed(AiaoRxChange, [row]);
 };
@@ -182,6 +188,21 @@ describe('locateCommitPosition()：沿主线逐个提交找得回各自的位置
     await expect(locate('c3', 'd', 'child')).resolves.toEqual(foundAt(6));
   });
 
+  it('拉取把后来的改动照抄到末尾：照原来的位置退，一直都是这样的不算删掉过', async () => {
+    const rows = scene.probe.rowsOf(AiaoRxChange) as AiaoRxChange[];
+    for (const row of rows.filter(({ id }) => id === 5 || id === 6)) row.revertChangeId = row.id;
+    change(7, ['a', { title: 'A2' }, null], { localId: 0 });
+    change(8, ['a', { title: 'A3' }, { title: 'A2' }], { localId: 5 });
+    change(9, ['a', { title: 'A4' }, { title: 'A3' }], { localId: 6 });
+
+    for (const [commitId, changeId] of [
+      ['c3', 6],
+      ['c2', 4],
+      ['c1', 2]
+    ] as const)
+      await expect(locate(commitId, 'c3')).resolves.toEqual(foundAt(changeId));
+  });
+
   it('那次提交的变更后来被撤销、换成了别的改动：日志里拼不出那份数据，rewritten', async () => {
     const rows = scene.probe.rowsOf(AiaoRxChange) as AiaoRxChange[];
     for (const row of rows.filter(({ id }) => id >= 3)) row.revertChangeId = 20;
@@ -222,7 +243,8 @@ describe('locateCommitPosition()：一页装不下的变更', () => {
     }
 
     await expect(locate('c1', 'c2')).resolves.toEqual(foundAt(1));
-    expect(scene.probe.trace.filter(call => call === 'find:AiaoRxChange')).toHaveLength(4);
+    // tip 一次、拉取补记的一次，三页
+    expect(scene.probe.trace.filter(call => call === 'find:AiaoRxChange')).toHaveLength(5);
   });
 });
 

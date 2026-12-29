@@ -837,10 +837,8 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
       expect(entry).toMatchObject({ operation: 'update', inversePatch: { title: '我的标题' } });
     });
 
-    it.each([
-      ['改了它', 'UPDATE'],
-      ['删了它', 'DELETE']
-    ] as const)('在子分支上放弃过的新建，别人后来%s：提交里没有这一行，不记', async (_name, type) => {
+    /** 停在子分支上放弃了 `main` 上推过的一行新建，那条删除还没推；之后别人再动它 */
+    const discardedOnChild = async (type: 'UPDATE' | 'DELETE') => {
       const { rx, script, pullOn } = await committedCard();
       const created = (await Object.assign(new EntryCard(), { title: '没提交的', note: '' }).save()).id;
       echoPushes(script);
@@ -854,7 +852,19 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
         note: ''
       });
       await pullOn('child');
+      return { rx, created };
+    };
+
+    it('在子分支上放弃过的新建，别人后来删了它：提交里没有这一行，不记', async () => {
+      const { rx } = await discardedOnChild('DELETE');
       expect(await entriesOf(rx)).toEqual([]);
+    });
+
+    it('在子分支上放弃过的新建，别人后来改了它：后改的赢，这一行回来，记成来自同步的新建', async () => {
+      const { rx, created } = await discardedOnChild('UPDATE');
+      expect(await entriesOf(rx)).toMatchObject([
+        { entityId: created, operation: 'insert', origin: 'remote_sync', patch: { title: '别人的' } }
+      ]);
     });
 
     it.each([
@@ -1204,12 +1214,12 @@ describe('先推送、后拉取：落库后就是远端日志放完的结果', (
     expect(script.log.at(-1)?.patch).toMatchObject({ title: '我的标题' });
   });
 
-  it('没推的改动输给别人（别人的时钟更快）：落成远端最后的样子', async () => {
+  it('没推的改动遇上别人时钟更快的：那个字段远端已经是自己后推的了，没有输给谁，照留', async () => {
     const { rx, head, script, card } = await pushedOver(theirTitle, myTitle);
     script.log[1].createdAt = new Date(Date.now() + 3_600_000);
     await Object.assign(card, { title: '还没推的' }).save();
     await rx.syncManager.pull();
-    expect(await cardsOf(rx, head)).toEqual([{ title: '我的标题', note: '旧备注' }]);
+    expect(await cardsOf(rx, head)).toEqual([{ title: '还没推的', note: '旧备注' }]);
   });
 
   it.each(pulls)('%s：别人先删、自己后推重建，留重建的行', async (_name, pull) => {
@@ -1299,8 +1309,10 @@ describe('父行在远端删掉，本地外键连带改掉的子行', () => {
     ['pull()', rx => rx.syncManager.pull()],
     ['pullRepository()', rx => rx.syncManager.pullRepository('public', 'EntryFolder')]
   ];
+  const byId = (rows: ColdReplaySnapshot) => [...rows].sort((a, b) => a.entityId.localeCompare(b.entityId));
 
-  it.each(entrances)('%s：都进工作树，放弃之后回到 HEAD', async (_name, pull) => {
+  /** 文件夹里一个文件（外键置空）、一个附件（级联），都提交了；`isOccupied` 时本机还有一个没推送的附件在里面 */
+  const removedFolder = async (pull: Entry, isOccupied: boolean) => {
     const script = newScript();
     const rx = await open(script);
     const [folder, file, part] = [uuid(), uuid(), uuid()];
@@ -1308,8 +1320,7 @@ describe('父行在远端删掉，本地外键连带改掉的子行', () => {
     remoteWrite(script, 'INSERT', EntryFile, file, { title: '文件', folderId: folder });
     remoteWrite(script, 'INSERT', EntryPart, part, { title: '附件', folderId: folder });
     await rx.syncManager.pull();
-    const mine = Object.assign(new EntryPart(), { title: '提交了、没推送', folderId: folder });
-    await mine.save();
+    if (isOccupied) await Object.assign(new EntryPart(), { title: '提交了、没推送', folderId: folder }).save();
     await commitAll(rx);
     const head = await tablesOf(rx);
 
@@ -1317,15 +1328,35 @@ describe('父行在远端删掉，本地外键连带改掉的子行', () => {
     remoteWrite(script, 'DELETE', EntryPart, part, null, { title: '附件', folderId: folder });
     remoteWrite(script, 'DELETE', EntryFolder, folder, null, { title: '文件夹' });
     await pull(rx);
+    return { rx, head, folder, file, part };
+  };
 
+  it.each(entrances)('%s：都进工作树，放弃之后回到 HEAD', async (_name, pull) => {
+    const { rx, head, folder, file, part } = await removedFolder(pull, false);
     await expectWorkingTree(rx, head, [
       ['EntryFolder', folder, 'delete', 'remote_sync', undefined],
       ['EntryFile', file, 'update', 'remote_sync', undefined],
-      ['EntryPart', part, 'delete', 'remote_sync', undefined],
-      ['EntryPart', mine.id, 'delete', 'remote_sync', undefined]
+      ['EntryPart', part, 'delete', 'remote_sync', undefined]
     ]);
     await discardAll(rx);
-    const byId = (rows: ColdReplaySnapshot) => [...rows].sort((a, b) => a.entityId.localeCompare(b.entityId));
     expect(byId(await tablesOf(rx))).toEqual(byId(head));
+  });
+
+  it.each(entrances)('%s：里面有本机没推送的，文件夹留着；进工作树的只有换了作者，不是新建', async (name, pull) => {
+    const { rx, head, folder, part } = await removedFolder(pull, true);
+    const reauthored: Expected = ['EntryFolder', folder, 'update', 'remote_sync', undefined];
+    // 只拉文件夹时，附件自己的删除还没到
+    const removed: Expected = ['EntryPart', part, 'delete', 'remote_sync', undefined];
+    await expectWorkingTree(rx, head, name === 'pull()' ? [reauthored, removed] : [reauthored]);
+    // 重新建到远端的行，远端记在推的人名下
+    const authors = { createdBy: 'tester', updatedBy: 'tester' };
+    expect((await entriesOf(rx)).find(({ entityId }) => entityId === folder)?.patch).toEqual(authors);
+
+    await discardAll(rx);
+    // 作者是只读的，放弃写不回去；别的都回到 HEAD
+    const discarded = head.map(row =>
+      row.entityId === folder ? { ...row, fields: { ...row.fields, ...authors } } : row
+    );
+    expect(byId(await tablesOf(rx))).toEqual(byId(discarded));
   });
 });
