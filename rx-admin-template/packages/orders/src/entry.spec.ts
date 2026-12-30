@@ -1,6 +1,7 @@
 import { appLocalData } from '@aiao/rx-collaboration/auth';
 import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
 import { tx, useTranslation } from '@aiao/rx-collaboration/page';
+import { hostRefusalState, readMigrations } from '@aiao/rx-collaboration/server';
 import { retiredTermsEn, retiredTermsZh, wordingHits } from '@aiao/rx-collaboration/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { orderEnglish, orderEnMessages, orderZhMessages, registerOrders } from './entry.js';
@@ -42,6 +43,36 @@ describe('订单库登记成应用自己的本机数据（ADMIN-US-284 AC#11、A
     recordOrderCopy(storage, { userId: 'bob', teamId: 'team', appId: 'app' }, 5);
     items.set('admin-collaboration-orders:{', '{}');
     expect(orderCopies(storage, 'alice')).toEqual([{ teamId: 'team', appId: 'app', unpushed: 2 }]);
+  });
+});
+
+describe('商品的词条（ADMIN-US-282）', () => {
+  it('登记之后，合并商品被拒的三句说明与商品的标签在英文界面都有译文：协作包只按原文显示，不认识商品', () => {
+    registerOrders(async () => (() => undefined) as never)();
+    const shown = [
+      '商品的记录标识必须是规范的小写 UUID',
+      '商品的记录标识已被别的工作台占用',
+      '公开商品的售价超出范围：最多 10 位整数、2 位小数',
+      ...['商品', '售价', '成本价', '可见范围']
+    ];
+    expect(shown.map(text => tx(text))).toEqual(shown);
+    useTranslation(key => orderEnMessages[key]);
+    expect(shown.map(text => tx(text))).toEqual([
+      'Product record IDs must be canonical lowercase UUIDs',
+      'This product record ID is already used by another workbench',
+      'The price of a public product is out of range: at most 10 integer digits and 2 decimals',
+      ...['Product', 'Price', 'Cost', 'Visibility']
+    ]);
+  });
+
+  it('迁移里用 ZA001 拒绝的每一句说明都有英文词条：协作包按原文找译文，差一个字就显示中文', async () => {
+    const refusals = (await readMigrations()).flatMap(({ sql }) =>
+      [...sql.matchAll(/RAISE EXCEPTION '([^']+)'\s+USING ERRCODE = '(\w+)'/g)].filter(
+        match => match[2] === hostRefusalState
+      )
+    );
+    expect(refusals).toHaveLength(3);
+    for (const [, message] of refusals) expect(orderEnglish, message).toHaveProperty([message]);
   });
 });
 

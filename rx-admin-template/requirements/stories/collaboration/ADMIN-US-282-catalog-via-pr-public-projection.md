@@ -99,7 +99,7 @@ ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，�
   - 全栈 e2e（`react`、`angular`、`vue`，带 `@local-fixture`，不开浏览器页面）：`mixed-write-gateway.spec.ts`「公开分区对外只有类型、分区、实体名与记录标识：甲从未公开、乙公开过后改为内部、丙公开过后被删除；登录的非成员与访客读投影与成本价、拉 public 分区的日志与快照，登录的非成员另订阅 public 分区的通知、用存在性探针探三条，访客的探针被拒（ADMIN-US-282 AC#12）」，三条商品经真实合并，登录的非成员以 Realtime 真实订阅 `public` 分区；另有 AC#11 下 `shell/catalog.spec.ts` 那一条的成本价部分。
   - 结果：同 AC#11，在 run 49127494951 的 `react`、`angular`、`vue` 全栈分片上通过。经 Realtime 的真实订阅只有这条全栈用例覆盖。
 - AC#13（✅，全栈 e2e）：`shell/catalog.spec.ts`「管理员在商品页新增一条公开、一条内部商品，推送并合并：公开投影只多出公开的那一条（名称、分类、售价）；再把内部的那一条改成公开、合并之后进入投影，改回内部、合并之后移出投影；只读成员在工作台里看得到两条与成本价（ADMIN-US-282 AC#1、AC#13）」，`react`、`angular`、`vue` 各跑一遍，三端结果由 `rx-admin-template/scripts/framework-parity.mjs` 比对；它带 `@local-fixture`，只在一次性栈上跑（它接管部署的工作台，见技术笔记）。全流程 [`storefront-admin.spec.ts`](../../../apps/fullstack-e2e/e2e/fullflow/storefront-admin.spec.ts)「上架：管理员在分支上新增公开商品甲、乙，推送之后公开投影还没有它们，合并之后用户端（访客）不做任何操作就出现两条，只有名称、分类与售价（ADMIN-US-282 AC#1，ADMIN-US-283 AC#1、AC#2）」在 `fullflow-react`、`fullflow-angular`、`fullflow-vue` 上经管理端界面合并、在用户端看结果。侧栏实体组随商品变成六个，`e2e/shell/space-routes.spec.ts`、`space-entities.spec.ts` 已按六个断言。这些用例在 run 49127494951 的对应全栈分片上通过，`gate` 任务的三端比对（`framework-parity.mjs`）同样通过。
-- AC#14（单元与门禁）：`pnpm nx run rx-admin-template:schema-manifest-check` 通过（输出「数据模式清单门禁通过：清单与三端注册清单一致，指纹表已登记当前编号」），PR CI 在 `8458ed322` 上同样通过；三端 `src/app/entities/schema-manifest.spec.ts` 的「清单就是注册清单按注册顺序生成的结果、编号是内置编号；指纹表登记了这个编号且内容相同，相对上一编号没有本轮不支持的变更」「注册清单就是工作台实体的唯一声明：清单里的实体逐个就是注册的实体，资产、planning 与商品都在，没有只在本机的实体」「注册的每个实体在协作界面都有标签（中文原文），英文在协作词条表里」「内置编号是从 1 开始的整数，就是指纹表里最高的编号」。
+- AC#14（单元与门禁）：`pnpm nx run rx-admin-template:schema-manifest-check` 通过（输出「数据模式清单门禁通过：清单与三端注册清单一致，指纹表已登记当前编号」），PR CI 在 `8458ed322` 上同样通过；三端 `src/app/entities/schema-manifest.spec.ts` 的「清单就是注册清单按注册顺序生成的结果、编号是内置编号；指纹表登记了这个编号且内容相同，相对上一编号没有本轮不支持的变更」「注册清单就是工作台实体的唯一声明：清单里的实体逐个就是注册的实体，资产、planning 与商品都在，没有只在本机的实体」「注册的每个实体在协作界面都有标签（中文原文），实体与字段的标签在英文界面都有译文」「内置编号是从 1 开始的整数，就是指纹表里最高的编号」。
 - AC#15（集成，在「并发与发布范围（AC#15、AC#17）」下）：模板标题「两个工作台并发合并同一个新标识（%s）：恰好一次成功；失败的一方写明已被占用，它的主干、投影与日志都不变」，`%s` 取「两条都是公开」与「一条公开、一条内部」；断言失败的一方没有写下 `public` 日志，成功一方的商品在它的主干上原样。
 - AC#16（集成）：「装上本故事的迁移之前已有跨工作台同标识的商品与不规范的标识：迁移失败并报告标识与工作台，不改写任何记录；清掉之后再执行通过」。
 - AC#17（集成）：「第二个工作台的公开商品只进它自己的主干，不进投影、快照、public 分区的日志与通知；把它塞进投影再重跑修复，它被移除、其余行与时间戳不变」。
@@ -154,7 +154,8 @@ ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，�
 - `rx-admin-template/scripts/schema-manifest.mjs`（`schema-manifest-check` 门禁）与三端 `src/app/entities/schema-manifest.spec.ts` — 清单、注册清单与指纹表一致（AC#14）
 - `packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql` — 公开投影、标识校验与发布两个触发器（含售价上限）、商品标识的跨工作台部分唯一索引、存量冲突的报告与按差集修复
 - `packages/rx-collaboration/supabase/migrations.json` — 本迁移的登记与可执行的回滚（连同日志登记）
-- `packages/rx-collaboration/src/server/repository.ts` — `ZA282`（`invalid-id`、`id-taken`、`price-range`）与唯一冲突转成可读的合并失败；`src/messages.ts` — 这些原因的英文
+- `packages/rx-collaboration/src/server/team-extension.ts` — 触发器以通用的 `ZA001` 拒绝（`invalid-id`、`id-taken`、`price-range`），说明原样交给用户；协作包不认识商品（平台 US-344）
+- `rx-admin-template/packages/orders/src/messages.ts` — 这三句说明与商品标签的英文，由 `registerOrders()` 登记
 - `packages/rx-collaboration/src/server/catalog-publish.integration.spec.ts` — 发布链路、原子性与不变量（AC#1～AC#10、AC#15～AC#17，AC#11、AC#12 的数据库层，售价上限）；`src/server/install.integration.spec.ts` — 回滚之后重新部署
 - `packages/rx-collaboration/scripts/e2e-fixtures.mjs`、`scripts/deployed-fixtures.mjs`、`scripts/browser-server.mjs`、`e2e/fixtures.ts` — `?deployed=1` 只在一次性栈上接管部署的工作台，接管与清理之后对齐投影；`src/server/e2e-fixtures.integration.spec.ts`、`tests/e2e-fixtures.spec.ts` — 对应的用例
 - `rx-admin-template/apps/fullstack-e2e/e2e/shell/catalog.spec.ts` — 商品在工作台里的新增、改可见范围、合并与读取（AC#13），网关一侧的写不进与看不到（AC#11、AC#12）

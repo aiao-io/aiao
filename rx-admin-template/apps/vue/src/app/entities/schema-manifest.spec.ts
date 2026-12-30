@@ -1,9 +1,10 @@
 import { getEntityMetadata } from '@aiao/rx';
-import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
 import { channelManifest, checkSchemaManifest, parseSchemaLock } from '@aiao/rx-collaboration/testing';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { appConfig } from '../app-config';
+import { createWorkbenchI18n } from '../i18n/workbench-i18n';
 import { collaborationLabels } from './collaboration-labels';
 import { ENTITIES, WORKBENCH_SCHEMA_VERSION } from './workbench-entities';
 
@@ -38,13 +39,22 @@ describe('数据模式清单与注册清单一致（ADMIN-US-246）', () => {
     );
   });
 
-  it('注册的每个实体在协作界面都有标签（中文原文），英文在协作词条表里', () => {
-    for (const entity of ENTITIES) {
-      const { name } = getEntityMetadata(entity);
-      const label = collaborationLabels.entity(name);
-      expect(label, name).not.toBe(name);
-      expect(collaborationEnglish[label], label).toBeDefined();
+  it('注册的每个实体在协作界面都有标签（中文原文），实体与字段的标签在英文界面都有译文', () => {
+    const manifest = readSchemaFile('collaboration-schema.json') as {
+      entities: { entity: string; fields: { field: string; displayName: string; source: string }[] }[];
+    };
+    const runtime = createWorkbenchI18n(appConfig, 'en');
+    const english = (label: string) => runtime.t(`collaboration.${label}`);
+    for (const { entity, fields } of manifest.entities) {
+      const label = collaborationLabels.entity(entity);
+      expect(label, entity).not.toBe(entity);
+      expect(english(label), label).not.toMatch(/\p{Script=Han}/u);
+      for (const { field, displayName } of fields.filter(({ source }) => source !== 'system')) {
+        const shown = collaborationLabels.field(entity, field, displayName);
+        expect(english(shown), `${entity}.${field}`).not.toMatch(/\p{Script=Han}/u);
+      }
     }
+    runtime.destroy();
   });
 
   it('内置编号是从 1 开始的整数，就是指纹表里最高的编号', () => {

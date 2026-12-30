@@ -1,7 +1,17 @@
 /**
- * 订单页与订单库的词条：键是中文原文，值是英文译文。登记进协作包的 `tx()`（`entry.ts`），并由三端应用放进自己的翻译运行时。
+ * 订单页与订单库的词条，以及协作包不认识的商品词条：键是中文原文，值是英文译文。登记进协作包的 `tx()`（`entry.ts`），并由三端应用放进自己的
+ * 翻译运行时。
  */
 export const orderEnglish: Readonly<Record<string, string>> = {
+  // 商品（ADMIN-US-282）：标签取自实体定义的显示名，三句说明是目录触发器（迁移 202612130282）拒绝合并时的原文，一个字也不能差
+  商品: 'Product',
+  售价: 'Price',
+  成本价: 'Cost',
+  可见范围: 'Visibility',
+  商品的记录标识已被别的工作台占用: 'This product record ID is already used by another workbench',
+  '商品的记录标识必须是规范的小写 UUID': 'Product record IDs must be canonical lowercase UUIDs',
+  '公开商品的售价超出范围：最多 10 位整数、2 位小数':
+    'The price of a public product is out of range: at most 10 integer digits and 2 decimals',
   // 订单页（ADMIN-US-284、ADMIN-US-287）
   '{v0}；{v1}；合计 {v2}': '{v0}; {v1}; total {v2}',
   下单人: 'Customer',

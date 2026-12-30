@@ -176,10 +176,6 @@ export const collaborationEnglish: Record<string, string> = {
   字段内容过长: 'The field value is too long',
   必填文本不能为空: 'Required text cannot be empty',
   名称必须唯一: 'The name must be unique',
-  商品的记录标识已被别的工作台占用: 'This product record ID is already used by another workbench',
-  '商品的记录标识必须是规范的小写 UUID': 'Product record IDs must be canonical lowercase UUIDs',
-  '公开商品的售价超出范围：最多 10 位整数、2 位小数':
-    'The price of a public product is out of range: at most 10 integer digits and 2 decimals',
   关联记录不存在: 'The referenced record does not exist',
   记录标识已被主干上另一种实体的记录占用: 'A record of another entity on main already uses this record ID',
   日期不能为空: 'The date is required',
@@ -245,10 +241,6 @@ export const collaborationEnglish: Record<string, string> = {
   // planning 夹具注册即进工作台（ADMIN-US-246）：项目与里程碑的实体与字段标签
   项目: 'Project',
   里程碑: 'Milestone',
-  商品: 'Product',
-  售价: 'Price',
-  成本价: 'Cost',
-  可见范围: 'Visibility',
   项目名: 'Project name',
   进行中: 'Active',
   点数: 'Points',

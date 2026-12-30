@@ -173,6 +173,7 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | `mountAccount({ deviceData: { orderDatabase } })`                              | `registerAppLocalData()`                                                                                                              |
 | 功能权限表的 `orders-*` 四行                                                   | 自己的功能表，用 `appFeatureState()` 判定                                                                                             |
 | 订单的 141 条词条                                                              | `registerMessages()`，译文放进自己的翻译运行时                                                                                        |
+| 商品的 7 条词条（4 个标签与合并被拒的 3 句说明）                               | 同上，写法见 [`rx-admin-template/packages/orders/src/messages.ts`](../../rx-admin-template/packages/orders/src/messages.ts)           |
 | 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面 |
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
