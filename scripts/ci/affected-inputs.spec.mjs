@@ -21,6 +21,21 @@ const runtime = [
   'docker/supabase-ci-up.sh'
 ];
 
+/** 按命令行长度分批：Windows 的 cmd.exe 一条命令最多 8191 个字符，pnpm 转交时还会给每个逗号加转义。 */
+function batchesOf(files, limit = 6000) {
+  const batches = [[]];
+  let length = 0;
+  for (const file of files) {
+    length += file.length + 1;
+    if (length > limit) {
+      batches.push([]);
+      length = file.length + 1;
+    }
+    batches.at(-1).push(file);
+  }
+  return batches;
+}
+
 /** 让 Nx 展开真实任务图，检查每个文件命中的任务，包含隐式依赖与包外用例；默认查 `test` 与 `e2e`。 */
 function affected(files, targets = 'test e2e') {
   const env = { ...process.env, NX_TUI: 'false' };
@@ -28,13 +43,20 @@ function affected(files, targets = 'test e2e') {
   delete env.NX_HEAD;
   const output = execSync(`pnpm nx affected -t ${targets} --files=${files.join(',')} --explain=stdout`, {
     encoding: 'utf8',
-    env
+    env,
+    maxBuffer: 64 * 1024 * 1024
   });
   return JSON.parse(output).affected;
 }
 
-test('只改上游单测或管理台需求文档仍跑各自的测试，不启动全栈 E2E', () => {
-  const tasks = affected([spec, appSpec, roadmap]);
+test('只改上游单测、管理台需求文档或越界检查与它的清单，仍跑各自的测试，不启动全栈 E2E', () => {
+  const boundary = [
+    'boundary/allowlist.json',
+    'boundary/references.mjs',
+    'check-boundary.mjs',
+    'check-boundary.spec.mjs'
+  ];
+  const tasks = affected([spec, appSpec, roadmap, ...boundary.map(name => `rx-admin-template/scripts/${name}`)]);
   assert.ok(tasks['rx:test']);
   assert.ok(tasks['rx-admin-template-storefront:test']);
   assert.ok(tasks['rx-admin-template:test']);
@@ -54,6 +76,16 @@ test('只改订单包时，读它源码的核对都跟着跑：密钥扫描、�
   const tasks = affected([orders]);
   for (const project of ['', '-orders', '-storefront', '-fullstack-e2e', '-react', '-angular', '-vue'])
     assert.ok(tasks[`rx-admin-template${project}:test`], `rx-admin-template${project}:test 没有被选中`);
+});
+
+test('管理台目录里跟踪的每个文件都选中产品根的 test：密钥扫描与越界检查要扫它们', () => {
+  const files = execSync('git ls-files -z rx-admin-template', { encoding: 'utf8' }).split('\0').filter(Boolean);
+  const reasons = batchesOf(files).flatMap(batch => affected(batch, 'test')['rx-admin-template:test'] ?? []);
+  const inputs = new Set(reasons.map(reason => reason.file));
+  assert.deepEqual(
+    files.filter(file => !inputs.has(file)),
+    []
+  );
 });
 
 test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，不随管理台的改动跑', () => {
