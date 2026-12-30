@@ -102,6 +102,8 @@ const SUPPORTED_OLD_BUNDLE_STRATEGIES = new Set([
 const isRecord = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isSemver = value => typeof value === 'string' && SEMVER_PATTERN.test(value);
 
+const isStableTag = tag => tag.startsWith('v') && isSemver(tag.slice(1)) && !tag.includes('-');
+
 const semverParts = value => {
   const match = typeof value === 'string' ? value.match(SEMVER_PATTERN) : null;
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
@@ -168,6 +170,7 @@ const collectVersionConstantErrors = (tag, bridgeConstants, releaseConstants, re
 /**
  * 在一组 tag 里找本次发布之前的最后一个发布：`v<semver>` 且严格旧于 `version` 的最高者。
  * 调用方只传 HEAD 可达的 tag，脱离主线的 `v0.0.25` 因此天然不在候选里。
+ * 候选标签 `v<版本>-rc.N` 不算已发布的版本。
  *
  * @param {string[]} tags tag 名
  * @param {string} version 本次发布的版本
@@ -175,7 +178,7 @@ const collectVersionConstantErrors = (tag, bridgeConstants, releaseConstants, re
  */
 export const findPreviousReleaseTag = (tags, version) =>
   tags
-    .filter(tag => tag.startsWith('v') && isSemver(tag.slice(1)) && compareVersions(tag.slice(1), version) < 0)
+    .filter(tag => isStableTag(tag) && compareVersions(tag.slice(1), version) < 0)
     .sort((left, right) => compareVersions(left.slice(1), right.slice(1)))
     .at(-1) ?? null;
 
