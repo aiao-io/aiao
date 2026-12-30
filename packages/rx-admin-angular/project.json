@@ -40,6 +40,16 @@
       "options": {
         "command": "node scripts/audit/link-release-peers.mjs packages/rx-admin-angular"
       }
+    },
+    "test-browser": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/rx-admin-angular",
+        "command": "vitest run --config vitest.browser.config.mts"
+      },
+      "metadata": {
+        "description": "US-605：真实 Chromium 里的 *.browser.spec.*，用例本体在 modules/admin-shell-cases，三端同一组标题；test 不含它们"
+      }
     }
   }
 }

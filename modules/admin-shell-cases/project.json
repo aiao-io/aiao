@@ -1,0 +1,7 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "admin-shell-cases",
+  "projectType": "library",
+  "sourceRoot": "modules/admin-shell-cases/src",
+  "tags": ["js-lib"]
+}

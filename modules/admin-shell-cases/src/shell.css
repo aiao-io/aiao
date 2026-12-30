@@ -1,0 +1,14 @@
+@import 'tailwindcss' source(none);
+@import '@aiao/rx-admin/admin.css';
+
+@plugin 'daisyui/index.js' {
+  themes:
+    light --default,
+    dark --prefersdark,
+    dracula;
+}
+
+html,
+body {
+  height: 100%;
+}
