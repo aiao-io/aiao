@@ -18,7 +18,8 @@
   { "file": "apps/angular/tsconfig.spec.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "apps/angular/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },
   { "file": "apps/angular/vitest.config.mts", "kind": "node_modules", "count": 1, "task": "T31" },
-  { "file": "apps/angular/vitest.config.mts", "kind": "packages/*", "count": 6, "task": "T32" },
+  { "file": "apps/angular/vitest.config.mts", "kind": "packages/*", "count": 1, "task": "T32" },
+  { "file": "apps/angular/vitest.config.mts", "kind": "packages/rx-collaboration/scripts", "count": 1, "task": "T32" },
   { "file": "apps/fullstack-e2e/e2e-app.mjs", "kind": "dist", "count": 6, "task": "T31" },
   { "file": "apps/fullstack-e2e/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "apps/fullstack-e2e/project.json", "kind": "coverage", "count": 1, "task": "T31" },
@@ -28,6 +29,12 @@
   { "file": "apps/fullstack-e2e/project.json", "kind": "node_modules", "count": 1, "task": "T31" },
   { "file": "apps/fullstack-e2e/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },
   { "file": "apps/fullstack-e2e/vitest.config.mts", "kind": "node_modules", "count": 1, "task": "T31" },
+  {
+    "file": "apps/fullstack-e2e/vitest.config.mts",
+    "kind": "packages/rx-collaboration/scripts",
+    "count": 1,
+    "task": "T32"
+  },
   { "file": "apps/react/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "apps/react/eslint.config.mjs", "kind": "tools", "count": 1, "task": "T31" },
   { "file": "apps/react/project.json", "kind": "dependsOn", "count": 2, "task": "T32" },
@@ -51,6 +58,7 @@
   { "file": "apps/react/vite.config.mts", "kind": "packages/*", "count": 1, "task": "T32" },
   { "file": "apps/react/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },
   { "file": "apps/react/vitest.config.mts", "kind": "node_modules", "count": 1, "task": "T31" },
+  { "file": "apps/react/vitest.config.mts", "kind": "packages/rx-collaboration/scripts", "count": 1, "task": "T32" },
   { "file": "apps/storefront/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "apps/storefront/project.json", "kind": "dist", "count": 3, "task": "T31" },
   { "file": "apps/storefront/project.json", "kind": "inputs", "count": 1, "task": "T32" },
@@ -92,6 +100,7 @@
   { "file": "apps/vue/vite.config.mts", "kind": "packages/*", "count": 1, "task": "T32" },
   { "file": "apps/vue/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },
   { "file": "apps/vue/vitest.config.mts", "kind": "node_modules", "count": 1, "task": "T31" },
+  { "file": "apps/vue/vitest.config.mts", "kind": "packages/rx-collaboration/scripts", "count": 1, "task": "T32" },
   { "file": "deploy/scripts/deploy-local.mjs", "kind": "dist", "count": 1, "task": "T31" },
   { "file": "deploy/scripts/lib/paths.mjs", "kind": "dist", "count": 2, "task": "T31" },
   { "file": "deploy/scripts/lib/paths.mjs", "kind": "packages/rx-collaboration", "count": 1, "task": "T31" },
@@ -113,6 +122,18 @@
   { "file": "packages/orders/tsconfig.spec.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/orders/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },
   { "file": "packages/orders/vitest.config.mts", "kind": "node_modules", "count": 1, "task": "T31" },
+  {
+    "file": "packages/orders/vitest.config.mts",
+    "kind": "packages/rx-collaboration/scripts",
+    "count": 1,
+    "task": "T32"
+  },
+  {
+    "file": "packages/orders/vitest.integration.config.mts",
+    "kind": "packages/rx-collaboration/scripts",
+    "count": 1,
+    "task": "T32"
+  },
   { "file": "project.json", "kind": "dependsOn", "count": 20, "task": "T32" },
   { "file": "project.json", "kind": "dist", "count": 1, "task": "T31" },
   { "file": "project.json", "kind": "inputs", "count": 2, "task": "T32" },
