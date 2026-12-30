@@ -42,6 +42,13 @@ export interface ReferenceTable {
   readonly columns: string;
 }
 
+/** 仓库现在的参考 SQL 里的一份，路径从 `docker/sql` 起 */
+export const referenceSql = (path: string): string =>
+  readFileSync(new URL(`../../../../docker/sql/${path}`, import.meta.url), 'utf8');
+
+/** 平台自己的脚本，按安装的次序 */
+export const PLATFORM_SCRIPTS = ['01-rx-system-tables.sql', '02-rx-sync-functions.sql', '04-rx-utils-functions.sql'];
+
 const SERVER_STUBS = `
   CREATE ROLE anon;
   CREATE ROLE authenticated;
@@ -127,27 +134,36 @@ interface MutationsResult {
 export class ReferenceServer {
   readonly #db = new PGlite();
   readonly #tables: readonly ReferenceTable[];
+  readonly #platform: readonly string[];
   /** 各台设备推上来的分支行，后推的盖掉先推的 */
   readonly branches = new Map<string, RemoteBranchInfo>();
 
-  /** @param tables - 业务表，被引用的在前 */
-  constructor(tables: readonly ReferenceTable[]) {
+  /**
+   * @param tables - 业务表，被引用的在前
+   * @param platform - 平台自己的脚本，默认是仓库现在的参考 SQL；造旧库时给已发布版本的
+   */
+  constructor(tables: readonly ReferenceTable[], platform: readonly string[] = PLATFORM_SCRIPTS.map(referenceSql)) {
     this.#tables = tables;
+    this.#platform = platform;
   }
 
   async start(): Promise<void> {
-    const files = ['01-rx-system-tables.sql', '02-rx-sync-functions.sql', '04-rx-utils-functions.sql'].map(name =>
-      readFileSync(new URL(`../../../../docker/sql/${name}`, import.meta.url), 'utf8')
-    );
     const tables = this.#tables.map(
       ({ table, columns }) => `CREATE TABLE public."${table}" (${BASE_COLUMNS}, ${columns})`
     );
     const registrations = this.#tables.map(({ table }) => registerTable(table));
-    for (const script of [SERVER_STUBS, ...files, ...tables, ...registrations]) await this.#db.exec(script);
+    for (const script of [SERVER_STUBS, ...this.#platform, ...tables, ...registrations]) await this.#db.exec(script);
   }
 
   close(): Promise<void> {
     return this.#db.close();
+  }
+
+  /** 以库的所有者依次执行几份脚本，要么全部生效，要么都不生效 */
+  async exec(...scripts: readonly string[]): Promise<void> {
+    await this.#db.transaction(async tx => {
+      for (const script of scripts) await tx.exec(script);
+    });
   }
 
   /** 清空业务数据与日志，换下一个用例 */

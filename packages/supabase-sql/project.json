@@ -6,6 +6,17 @@
     "typecheck": {
       "dependsOn": ["build", "^typecheck"]
     },
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
+        "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
+        "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql",
+        "{workspaceRoot}/scripts/__fixtures__/upgrade-entity-tables.sql"
+      ],
+      "outputs": ["{workspaceRoot}/coverage/packages/supabase-sql"]
+    },
     "lint": {
       "executor": "nx:run-commands",
       "options": {

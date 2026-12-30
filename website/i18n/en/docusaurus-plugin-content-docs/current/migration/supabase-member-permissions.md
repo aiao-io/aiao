@@ -1,6 +1,6 @@
 # Supabase member permissions
 
-> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`. A database that only has the grant functions is renamed first as well, see the paragraph on databases that only run `rx-identity-grants-only.sql` on that page.
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the command in [Upgrade from 0.0.29 and earlier](/migration/supabase-server-change-log.md#upgrade-from-0029-and-earlier), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`. A database that only has the grant functions is renamed first as well, see [Databases with only the grant functions](/migration/persisted-identifiers.md#databases-with-only-the-grant-functions).
 
 US-234 adds two functions on the remote that tell which member permissions the caller has on each scope: `rxdb_caller_grants()` returns one row per scope, and `rxdb_caller_scopes(p_permission)` lists the scope keys that have a given permission. The write policies of business tables and the check for remote change history can both read the same grants through them, so one tenant can tell admins (who can edit) from staff (who can only read). For usage see [Configure member permissions in the Supabase adapter guide](../adapters/supabase.md#configure-member-permissions).
 
@@ -18,16 +18,9 @@ The platform default does not change what anyone can do: anon has no scope, and 
 
 ### 1. Update the server SQL
 
-Run 04 and the production permission script in one transaction. If any step fails, the whole batch rolls back. Every run of 04 resets `rxdb_caller_can_edit` to the platform default (the check for remote change history, see [Checking against your own permission model](../adapters/supabase.md#checking-against-your-own-permission-model)). Deployments that override it put their override before the production permission script:
+Run the one command in [Upgrade the Supabase server to 0.1.0](/migration/supabase-server-change-log.md#the-upgrade-command); the two functions are in 04. Every run of 04 resets `rxdb_caller_can_edit` to the platform default (the check for remote change history, see [Checking against your own permission model](../adapters/supabase.md#checking-against-your-own-permission-model)). If you override it, pass your file in the `your-overrides.sql` line of the command.
 
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/04-rx-utils-functions.sql \
-  -f path/to/your-caller-can-edit.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
-
-This step alone is enough: the platform default grants match the existing write policies and the history check, and nobody gains or loses a permission. In the Supabase SQL Editor, put `BEGIN;`, the full contents of the files and `COMMIT;` in **one execution**.
+This step alone is enough: the platform default grants match the existing write policies and the history check, and nobody gains or loses a permission.
 
 ### 2. Tell admins from staff by member permissions (optional)
 
@@ -54,7 +47,7 @@ No upgrade is needed. A UI that shows or hides write entry points by permission 
 
 You can also leave the check to the engine: declare the scope and the required permission on the entity ([Scoped member permissions](/model-definition/permissions.md#scoped-member-permissions)). The Supabase adapter then reads `rxdb_caller_grants()` when it connects and at the start of every sync round, unauthorized writes are rejected locally on the spot, and the UI can subscribe to `rxdb.grants.snapshot$`. Release such a client only after step 1 is installed. When the server has no `rxdb_caller_grants()`, connecting fails with `SupabaseConfigError` (`The server has no public.rxdb_caller_grants() …`). Deploy step 1 and connect again. Clients in which no entity declares a scope do not read this function and are not affected.
 
-From then on, every rerun of 04 (for another upgrade, for example) resets `rxdb_caller_grants()` and `rxdb_caller_can_edit` to the platform default. As in step 1, put your overrides into the same transaction, before the production permission script.
+From then on, every run of the upgrade command resets `rxdb_caller_grants()` and `rxdb_caller_can_edit` to the platform default through 04. As in step 1, pass your overrides in the command.
 
 ## Identity and grants only: the minimal installation
 

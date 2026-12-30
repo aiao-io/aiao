@@ -17,6 +17,7 @@ name: CI Template (Reusable)
 #          ├─ acceptance ───────┘               ├─ gate
 #          ├─ e2e (每个 app / target 一个 job) ─┤
 #          ├─ integration (Docker 集成用例) ────┤
+#          ├─ sql (真 PostgreSQL 15 / 17) ──────┤
 #          ├─ rust (clippy + test + 一致性) ────┤
 #          ├─ extras (文档 / 密钥 / AI 样例) ───┤
 #          └─ benchmark ────────────────────────┘
@@ -134,6 +135,7 @@ jobs:
       has_test_browser: ${{ steps.plan.outputs.has_test_browser }}
       has_acceptance: ${{ steps.plan.outputs.has_acceptance }}
       has_integration: ${{ steps.plan.outputs.has_integration }}
+      has_sql: ${{ steps.plan.outputs.has_sql }}
       has_e2e: ${{ steps.plan.outputs.has_e2e }}
       e2e_verified: ${{ steps.plan.outputs.e2e_verified }}
       e2e_verified_name: ${{ steps.plan.outputs.e2e_verified_name }}
@@ -323,6 +325,7 @@ jobs:
             lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-memory
             e2e e2e-remote cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
             ai-example release-consumers headless-consumer search-ci bench-working-tree-ci bench-sortable-batch
+            test-sql
           )
           if [ "$RUN_MODE" = "affected" ]; then
             pnpm exec nx affected -t "${TARGETS[@]}" --base="$NX_BASE" --head="$NX_HEAD" --explain="$RUNNER_TEMP/affected.json"
@@ -366,6 +369,8 @@ jobs:
           # 要 Docker 的集成用例（*.integration.spec.ts，见 integration job）。它的 inputs 列全了用例读的包外文件
           # （产品迁移、平台 SQL、安装集基线、数据模式），只改迁移的 PR 也会选中它。
           INTEGRATION_JSON=$(projects_json test-integration)
+          # docker/sql 的用例要不要在真 PostgreSQL 上再跑一遍（见 sql job）：只认脚本和这些用例自己
+          SQL_JSON=$(projects_json test-sql)
           E2E_JSON=$(projects_json e2e)
           E2E_REMOTE_JSON=$(projects_json e2e-remote)
           RUST_JSON=$(projects_json cargo-test)
@@ -535,6 +540,7 @@ jobs:
             echo "has_test_browser=$(nonempty "$TEST_BROWSER")"
             echo "has_acceptance=$(nonempty "$ACCEPTANCE")"
             echo "has_integration=$(nonempty "$INTEGRATION")"
+            echo "has_sql=$(jq -r 'length > 0' <<<"$SQL_JSON")"
             echo "has_e2e=$(jq -r '.include | length > 0' <<<"$E2E_MATRIX")"
             echo "e2e_verified=$E2E_VERIFIED"
             echo "e2e_verified_name=$E2E_VERIFIED_NAME"
@@ -566,6 +572,7 @@ jobs:
             echo "| test-browser | $(jq -r 'length' <<<"$TEST_BROWSER_JSON") | \`$TEST_BROWSER\` |"
             echo "| coverage-acceptance | $(jq -r 'length' <<<"$ACCEPTANCE_JSON") | \`$ACCEPTANCE\` |"
             echo "| test-integration | $(jq -r 'length' <<<"$INTEGRATION_JSON") | \`$INTEGRATION\` |"
+            echo "| test-sql | $(jq -r 'length' <<<"$SQL_JSON") | \`$(jq -r 'join(",")' <<<"$SQL_JSON")\` |"
             echo "| e2e | $(jq -r '.include | length' <<<"$E2E_MATRIX") | \`$(jq -r '.include | map(.projects + ":" + .target) | join(", ")' <<<"$E2E_MATRIX")\` |"
             echo "| rust | $(jq -r 'length' <<<"$RUST_JSON") | \`$RUST\` |"
             echo "| extras | $(jq -r 'length' <<<"$EXTRAS_JSON") | \`$EXTRAS\` |"
@@ -747,6 +754,9 @@ jobs:
         with:
           # Supabase lane 要拉 Docker 镜像，其余 lane 没必要开删除开关。
           free-disk: ${{ matrix.supabase }}
+      # 真客户端的升级用例（rx-adapter-electron）从已发布的脚本起步：从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
       - uses: ./.github/actions/nx-cache-restore
       - uses: ./.github/actions/playwright-chromium
 
@@ -977,6 +987,10 @@ jobs:
           targets: test-integration
           projects: ${{ needs.setup.outputs.integration_projects }}
 
+      # 升级的用例从已发布的版本起步：那时的平台脚本从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
       # 先把测试夹具用的镜像拉下来：用例里 `docker run` 会顺带拉，但拉取时间会算进第一个起容器的钩子或用例
       # （有的用例在 it 里起库，超时 20 秒）。镜像与夹具里的常量一致（test-database.testing.ts、edge-fixture.ts、
       # contract-stack.testing.ts），scripts/ci/integration-job.spec.mjs 核对这一点。
@@ -992,6 +1006,57 @@ jobs:
         env:
           PROJECTS: ${{ needs.setup.outputs.integration_projects }}
         run: pnpm exec nx run-many -t test-integration -p "$PROJECTS" --output-style=stream --parallel=1
+
+  # ---------------------------------------------------------------------------
+  # docker/sql 的用例（scripts/supabase-*.spec.mjs）在真 PostgreSQL 上再跑一遍。lint job 的 pnpm test-scripts 用 PGlite
+  # 跑同一批，但 PGlite 只有一个大版本，Supabase 的项目还有 15 与 17；要两条连接的用例也只有这里跑得了。
+  # 两个版本放在同一个 job 里先后跑：各跑一两分钟，分成两个 job 只会多占一个并发位、多装一次依赖。
+  sql:
+    name: test (sql)
+    needs: setup
+    if: needs.setup.outputs.has_sql == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
+    services:
+      # 健康检查走 TCP：镜像初始化时先起一个只听本地套接字的临时实例，查套接字会提前判定就绪
+      postgres-15:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5415:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      postgres-17:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5417:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+
+      # 升级的用例从已发布的版本起步：那时的脚本从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      - name: Test on PostgreSQL 15
+        env:
+          RX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5415/postgres
+        run: pnpm exec nx run @aiao/source:test-sql
+
+      - name: Test on PostgreSQL 17
+        if: success() || failure()
+        env:
+          RX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5417/postgres
+        run: pnpm exec nx run @aiao/source:test-sql
 
   # ---------------------------------------------------------------------------
   # E2E：矩阵由 setup 里的 scripts/ci/plan-e2e-jobs.mjs 生成。重任务每个 (应用, target) 一个 job，
@@ -1762,7 +1827,8 @@ jobs:
   # 新增 job 时必须同步加进 needs 和下面的断言列表 —— 漏加 = 那个门禁不再拦任何东西。
   gate:
     name: gate
-    needs: [setup, lint, build, test, test-browser, acceptance, integration, e2e, rust, extras, benchmark, coverage]
+    needs:
+      [setup, lint, build, test, test-browser, acceptance, integration, sql, e2e, rust, extras, benchmark, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1790,6 +1856,7 @@ jobs:
           check test-browser "${{ needs.test-browser.result }}"
           check acceptance   "${{ needs.acceptance.result }}"
           check integration  "${{ needs.integration.result }}"
+          check sql          "${{ needs.sql.result }}"
           check e2e          "${{ needs.e2e.result }}"
           check rust         "${{ needs.rust.result }}"
           check extras       "${{ needs.extras.result }}"
@@ -1811,7 +1878,7 @@ jobs:
           # run-many 模式（手动或强制全量）下，每一类 job 都必然有项目可跑。
           # 任何一个 has_* 为 false 都只可能是项目图或过滤条件出了问题。
           if [ "${{ needs.setup.outputs.run_mode }}" = "run-many" ]; then
-            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_e2e has_rust has_extras; do
+            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_sql has_e2e has_rust has_extras; do
               case "$flag" in
                 has_checks) value="${{ needs.setup.outputs.has_checks }}" ;;
                 has_builds) value="${{ needs.setup.outputs.has_builds }}" ;;
@@ -1819,6 +1886,7 @@ jobs:
                 has_test_browser) value="${{ needs.setup.outputs.has_test_browser }}" ;;
                 has_acceptance) value="${{ needs.setup.outputs.has_acceptance }}" ;;
                 has_integration) value="${{ needs.setup.outputs.has_integration }}" ;;
+                has_sql) value="${{ needs.setup.outputs.has_sql }}" ;;
                 has_e2e) value="${{ needs.setup.outputs.has_e2e }}" ;;
                 has_rust) value="${{ needs.setup.outputs.has_rust }}" ;;
                 has_extras) value="${{ needs.setup.outputs.has_extras }}" ;;

@@ -1,12 +1,13 @@
-import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { legacy, withoutProtocol } from './supabase-upgrade.testkit.mjs';
+import { createTestDatabase, supabaseRoles } from './test-database.testkit.mjs';
 
-// docker/sql/production/rx-rename-upgrade.sql 的回归（0.0.30 落盘名改名）：在 PGlite 上造旧名库，按迁移指南的整批顺序
+// docker/sql/production/rx-rename-upgrade.sql 的回归（0.0.30 落盘名改名）：在测试库上造旧名库，按迁移指南的整批顺序
 // 真跑升级，断言旧名对象全无、新名对象齐全、数据与权限不变、触发器照常工作、rxdb_bucket 旧列的分区表照常按区拉取，
 // 以及整批不全（缺 02 / 04、缺生产权限脚本、覆盖没重载、按旧名重建覆盖）时提交被拒、库停在旧名状态。
 // Supabase 托管对象（auth.uid()、角色、realtime.messages）用最小桩代替；依赖 GoTrue / Realtime 服务的部分由
@@ -16,29 +17,11 @@ const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const sqlFile = path => readFile(new URL(`../docker/sql/${path}`, import.meta.url), 'utf8');
 
-/**
- * 改名 codemod 的逆运算：把新名写成的参考 SQL 换回改名之前的旧名，用来造「旧名库」（模拟改名前部署的服务端）。
- * 与 aiao-media 仓库（github.com/aiao-io/aiao-media，已迁出本仓）的 scripts/supabase/legacy-system-names.mjs 同一组规则。
- */
-const legacyRules = [
-  [/(?<![A-Za-z0-9_$])rx_(?=[a-z])/g, 'rxdb_'],
-  [/(?<=[A-Za-z0-9])_rx_(?=[a-z])/g, '_rxdb_'],
-  [/(?<![A-Za-z0-9_$])rx\.(?=(?:sync_enabled|captured_deletes|insert_changes|transaction_id|branch_id)\b)/g, 'rxdb.'],
-  [/(?<=['"])rx:/g, 'rxdb:'],
-  [/(['"])rx\1/g, '$1rxdb$1']
-];
-const legacy = sql => legacyRules.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), sql);
-
 const renameUpgrade = await sqlFile('production/rx-rename-upgrade.sql');
 const syncAccessUpgrade = await sqlFile('production/rx-sync-access-upgrade.sql');
 const syncFunctions = await sqlFile('02-rx-sync-functions.sql');
 const utilsFunctions = await sqlFile('04-rx-utils-functions.sql');
-
-/** 改名之前的 04 没有协议函数（它随改名一起加进来）：造旧库时去掉这一段，免得旧库里多出一个 rxdb_server_protocol() */
-const protocolSection =
-  /\n-- 参考 SQL 的协议版本[\s\S]*?GRANT EXECUTE ON FUNCTION public\.rx_server_protocol\(\) TO anon, authenticated;\n/;
-assert.match(utilsFunctions, protocolSection, '04 里找不到 rx_server_protocol() 那一段，造旧库的夹具要跟着改');
-const legacyUtilsFunctions = utilsFunctions.replace(protocolSection, '\n');
+const changeLogRebuild = await sqlFile('production/rx-change-log-rebuild.sql');
 const productionGrants = await sqlFile('production/rx-change-grants.sql');
 const identityGrantsOnly = await sqlFile('production/rx-identity-grants-only.sql');
 const systemTables = await sqlFile('01-rx-system-tables.sql');
@@ -63,11 +46,8 @@ $$;
 
 /** 只有 Supabase 托管对象的空库：角色、auth.uid() / auth.role()、realtime.messages */
 async function supabaseStub() {
-  const db = await PGlite.create();
-  await db.exec(`
-    CREATE ROLE anon;
-    CREATE ROLE authenticated;
-    CREATE ROLE service_role BYPASSRLS;
+  const db = await createTestDatabase();
+  await db.exec(`${supabaseRoles}
     CREATE SCHEMA auth;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
       SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
@@ -86,13 +66,21 @@ async function supabaseStub() {
   return db;
 }
 
+/** 改名之后才加的系统表与列（US-250）：旧库里没有，由升级那一批建 */
+const dropLaterObjects = `
+  DROP TABLE public.rxdb_change_pending, public.rxdb_push_receipt, public.rxdb_push_client, public.rxdb_change_before_rebuild;
+  ALTER TABLE public.rxdb_change DROP COLUMN "columnTimes";
+`;
+
 /**
  * 改名之前的 main 版部署：旧名参考 SQL、两张登记过同步的业务表（一张在别的 schema、带 rxdb_bucket 分区列）、
  * 部署方的分区覆盖、函数体里按旧名查日志与设 GUC 的产品函数、产品自己加在日志表上的策略，以及一些数据
  */
 async function legacyMainDatabase() {
   const db = await supabaseStub();
-  for (const sql of [systemTables, syncFunctions, legacyUtilsFunctions, productionGrants]) await db.exec(legacy(sql));
+  for (const sql of [systemTables, syncFunctions, withoutProtocol(utilsFunctions), productionGrants])
+    await db.exec(legacy(sql));
+  await db.exec(dropLaterObjects);
   await db.exec(`
     CREATE TABLE public.notes (
       id text PRIMARY KEY,
@@ -126,6 +114,7 @@ async function legacyMainDatabase() {
       PRIMARY KEY (id, day)
     ) PARTITION BY RANGE (day);
     CREATE TABLE app.events_2026 PARTITION OF app.events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+    GRANT SELECT ON app.events TO authenticated;
     SELECT public.rxdb_enable_sync_for_table('events', 'app', 'Event');
 
     CREATE OR REPLACE FUNCTION public.rxdb_caller_buckets()
@@ -167,7 +156,7 @@ const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
 const value = async (db, sql, params) => Object.values((await rows(db, sql, params))[0] ?? {})[0];
 
 /** 整批升级：迁移指南的顺序，一个事务 */
-const upgradeBatch = ({ overrides = callerBucketsOverride, extra = '' } = {}) =>
+const upgradeBatch = ({ overrides = callerBucketsOverride, grants = productionGrants, extra = '' } = {}) =>
   [
     'BEGIN;',
     renameUpgrade,
@@ -175,7 +164,8 @@ const upgradeBatch = ({ overrides = callerBucketsOverride, extra = '' } = {}) =>
     syncFunctions,
     utilsFunctions,
     overrides,
-    productionGrants,
+    changeLogRebuild,
+    grants,
     extra,
     'COMMIT;'
   ].join('\n');
@@ -191,13 +181,14 @@ async function run(db, sql) {
   }
 }
 
-/** 系统表与业务表的内容摘要（按表名排序后整行文本的 md5），升级前后按对应名字比对 */
+/** 系统表与业务表的内容摘要（按表名排序后整行文本的 md5），升级前后按对应名字比对；升级时加的列不算 */
 async function contentDigest(db, names) {
   const digest = {};
   for (const [label, relation] of Object.entries(names)) {
     digest[label] = await value(
       db,
-      `SELECT pg_catalog.md5(COALESCE(pg_catalog.string_agg(t::text, E'\\n' ORDER BY t::text), '')) FROM ${relation} AS t`
+      `SELECT pg_catalog.md5(COALESCE(pg_catalog.string_agg(line, E'\\n' ORDER BY line), ''))
+       FROM (SELECT (pg_catalog.to_jsonb(t.*) - 'columnTimes')::text AS line FROM ${relation} AS t) AS content`
     );
   }
   return digest;
@@ -296,7 +287,10 @@ test('改名之前的 main 版部署：整批升级后旧名全无、新名齐�
     for (const relation of Object.values(renamedRelations)) {
       assert.notEqual(await value(db, `SELECT pg_catalog.to_regclass($1)::text`, [relation]), null, relation);
     }
-    for (const relation of ['rx_change_id_seq', 'rx_change_history_id_seq', 'rx_change_pkey', 'idx_rx_change_entity']) {
+    for (const relation of [
+      ...['rx_change_id_seq', 'rx_change_history_id_seq', 'rx_change_pkey', 'idx_rx_change_entity'],
+      ...['rx_change_pending', 'rx_push_receipt', 'rx_push_client']
+    ]) {
       assert.notEqual(
         await value(db, `SELECT pg_catalog.to_regclass($1)::text`, [`public.${relation}`]),
         null,
@@ -335,9 +329,18 @@ test('改名之前的 main 版部署：整批升级后旧名全无、新名齐�
     assert.match(receive, /'rx:changes'/);
     assert.doesNotMatch(receive, /rxdb/);
 
-    // 数据、序列当前值、远端身份不变（游标不失效）
-    assert.deepEqual(await contentDigest(db, renamedRelations), before);
-    assert.equal(await value(db, `SELECT last_value FROM public.rx_change_id_seq`), sequence);
+    // 数据与远端身份不变（游标不失效）。日志照业务表重做过一次，编号接着原来的往后排
+    const { change, ...kept } = await contentDigest(db, renamedRelations);
+    assert.deepEqual({ ...kept, change: before.change }, before);
+    assert.notEqual(change, before.change);
+    assert.deepEqual(
+      await rows(
+        db,
+        `SELECT "entityId", type, id > $1 AS later FROM public.rx_change WHERE bucket IS NULL ORDER BY 1`,
+        [sequence]
+      ),
+      ['e1', 'n1', 'n2'].map(entityId => ({ entityId, type: 'INSERT', later: true }))
+    );
     assert.equal(await value(db, `SELECT id FROM public.rx_backend`), backendId);
 
     // ACL、RLS 开关与 SECURITY DEFINER / search_path 跟着 OID 走，一项不变
@@ -387,9 +390,11 @@ test('改名之前的 main 版部署：整批升级后旧名全无、新名齐�
     );
 
     // 产品函数的函数体跟上了新名：按新表名计数、按新 GUC 关掉日志
-    assert.equal(Number(await value(db, `SELECT app.note_change_count()`)), 4);
+    assert.equal(Number(await value(db, `SELECT app.note_change_count()`)), 3);
     await db.exec(`SELECT app.import_note_quietly('n4', 'quiet import')`);
     assert.equal(await value(db, `SELECT pg_catalog.count(*)::int FROM public.rx_change WHERE "entityId" = 'n4'`), 0);
+    // 没记日志的行，整批再跑一遍会补上日志；末尾要比对再跑一遍什么都不变，这里照样不记日志地去掉
+    await db.exec(`BEGIN; SET LOCAL rx.sync_enabled = 'false'; DELETE FROM public.notes WHERE id = 'n4'; COMMIT;`);
 
     // rxdb_bucket 旧列的分区表：登记表记实际列名，anon 照常按区拉快照与增量
     assert.deepEqual(await value(db, `SELECT public.rx_entity_sync_info('app', 'SharedItem')`), {
@@ -450,30 +455,15 @@ test('整批不全时提交被拒，库原样停在旧名状态', async t => {
     ],
     [
       '改名之后按旧名建了函数：函数体还查 public.rxdb_change',
-      [
-        'BEGIN;',
-        renameUpgrade,
-        syncAccessUpgrade,
-        syncFunctions,
-        utilsFunctions,
-        callerBucketsOverride,
-        `CREATE FUNCTION app.legacy_count() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT pg_catalog.count(*) FROM public.rxdb_change); END $$;`,
-        productionGrants,
-        'COMMIT;'
-      ].join('\n'),
+      upgradeBatch({
+        overrides: `${callerBucketsOverride}
+          CREATE FUNCTION app.legacy_count() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT pg_catalog.count(*) FROM public.rxdb_change); END $$;`
+      }),
       /function bodies still use the old rxdb names[^\n]*app\.legacy_count\(\)/
     ],
     [
       '缺生产权限脚本：Realtime 接收策略还在旧频道',
-      [
-        'BEGIN;',
-        renameUpgrade,
-        syncAccessUpgrade,
-        syncFunctions,
-        utilsFunctions,
-        callerBucketsOverride,
-        'COMMIT;'
-      ].join('\n'),
+      upgradeBatch({ grants: '' }),
       /policies still use the old rxdb channel/
     ],
     [
@@ -616,6 +606,7 @@ test('0.0.28 发布的参考 SQL：整批升级到新名并补齐之后新增的
     for (const sql of sources) await db.exec(sql);
     await db.exec(`
       CREATE TABLE public.notes (id text PRIMARY KEY, title text NOT NULL, "updatedAt" timestamptz(3) NOT NULL DEFAULT now());
+      GRANT SELECT, INSERT, UPDATE, DELETE ON public.notes TO authenticated;
       SELECT public.rxdb_enable_sync_for_table('notes', 'public', 'Note');
       INSERT INTO public.notes (id, title) VALUES ('n1', 'first'), ('n2', 'second');
     `);
@@ -625,8 +616,9 @@ test('0.0.28 发布的参考 SQL：整批升级到新名并补齐之后新增的
     assert.equal(await run(db, upgradeBatch({ overrides: '' })), null);
 
     assert.deepEqual(await rows(db, `SELECT proname FROM pg_catalog.pg_proc WHERE proname LIKE 'rxdb\\_%'`), []);
+    // 两行各有一条新建，重做之后还是各一条，编号接着原来的往后排
     assert.equal(await value(db, `SELECT pg_catalog.count(*)::int FROM public.rx_change`), changes);
-    assert.equal(await value(db, `SELECT last_value FROM public.rx_change_id_seq`), sequence);
+    assert.ok((await value(db, `SELECT pg_catalog.min(id) FROM public.rx_change`)) > Number(sequence));
     for (const relation of ['rx_branch_owner', 'rx_sync_entity', 'rx_backend', 'rx_change_history']) {
       assert.notEqual(
         await value(db, `SELECT pg_catalog.to_regclass($1)::text`, [`public.${relation}`]),
@@ -636,12 +628,16 @@ test('0.0.28 发布的参考 SQL：整批升级到新名并补齐之后新增的
     }
     await db.exec(`UPDATE public.notes SET title = 'edited' WHERE id = 'n1'`);
     assert.equal(await value(db, `SELECT pg_catalog.count(*)::int FROM public.rx_change`), changes + 1);
-    assert.deepEqual(await value(db, `SELECT public.rx_server_protocol()`), {
+    const { release, ...protocol } = await value(db, `SELECT public.rx_server_protocol()`);
+    assert.match(release, /^\d+\.\d+\.\d+$/);
+    assert.deepEqual(protocol, {
       protocol: 1,
-      release: '0.0.30',
       bucketExchange: 1,
       pushBackendCheck: 1,
-      mutationsReconcile: 1
+      mutationsReconcile: 1,
+      pullRecordCount: 1,
+      pushLog: 1,
+      changeWriter: 1
     });
   } finally {
     await db.close();

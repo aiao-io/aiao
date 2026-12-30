@@ -7,10 +7,10 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `0.0.32` 是当前已发布基线：`v0.0.32` 打在 `main` 的 `dc68e614c` 上，2026-12-27 发布，`packages/*` 的 73 个公开包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30`、`v0.0.31` 相同，没有首发包；改动与已知问题见 [CHANGELOG](../CHANGELOG.md)。npm 上的 `@aiao/rx-plugin-history` 比标签多一处修复：同步期间迟到的本地写入通知仍可撤销。代码在 [#71](https://github.com/aiao-io/aiao/pull/71)，已合进 `main`，随 0.0.33 发布。
+- `0.0.33` 是当前已发布基线，2026-12-29 发布，`v0.0.33` 已在 `main` 上。它是 `normal` 发布，系统 schema 10、codec 1，见 [CHANGELOG](../CHANGELOG.md#0033-2026-12-29)。
 - `0.0.31` 也是 `normal` 发布，其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
-- `migration-release.json` 是待发布的 0.0.33 的声明，再下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
-- 下一版是 `0.0.33`，定于 2026-12-29 发布，见[下一次发布](#下一次发布)。
+- `migration-release.json` 保留 `0.0.33` 的发布声明。准备发布 `0.1.0` 时与包版本一起更新。系统常量未变则声明为 `normal`，`bridge.tag` 与 `bridge.version` 置 `null`。
+- 下一版是 `0.1.0`，发布日期由 owner 确定，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，`pnpm run publish` 会先跑它；在替身 registry 上验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
@@ -106,40 +106,19 @@ done
 
 ## 下一次发布
 
-版本与范围：下一版是 `0.0.33`，计划承接 [#54](https://github.com/aiao-io/aiao/pull/54)、[#52](https://github.com/aiao-io/aiao/pull/52)、[#55](https://github.com/aiao-io/aiao/pull/55)、[#62](https://github.com/aiao-io/aiao/pull/62)、[#63](https://github.com/aiao-io/aiao/pull/63)、[#64](https://github.com/aiao-io/aiao/pull/64)、[#80](https://github.com/aiao-io/aiao/pull/80)，以及冲突按字段合并（[#82](https://github.com/aiao-io/aiao/pull/82)）。定于 2026-12-29 发布，由 owner 执行，按[执行顺序](#执行顺序)走。[#65](https://github.com/aiao-io/aiao/pull/65) 随 `0.1.0`，这一版发布之后再合。
+`0.1.0` 从 `v0.0.33` 起算。`0.0.33` 的发布范围与迁移步骤见 [CHANGELOG](../CHANGELOG.md#0033-2026-12-29) 和[迁移指南](../website/docs/migration/v1.md#0033)。待发布内容先合入 `main`，发布从 `main` 打 tag。
 
-- **发布种类**：`normal`。系统 schema 仍为 10、codec 仍为 1，没有首发包。复核办法：用 `git show v0.0.32:packages/rx/src/system/migration.ts` 与 `git show v0.0.32:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
-- **来源**：待发布内容先合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
+### 0.1.0：推送日志由服务端写（US-250）
 
-### 发布说明的起点
+[US-250](stories/adapter/US-250-server-written-change-log.md) 随 `0.1.0` 发。[#65](https://github.com/aiao-io/aiao/pull/65) 承接服务端脚本和旧库升级，阶段 D 的客户端改动另开 PR。
 
-`v0.0.32` 及之前的破坏性变化已在 CHANGELOG 对应版本声明，下一版从 `v0.0.32` 起算。
+发布说明已经写在 [CHANGELOG](../CHANGELOG.md) 的 `0.1.0` 一节，发布时按这几条核对：
 
-`0.0.32` 的发布说明以 [CHANGELOG](../CHANGELOG.md) 为准；当时登记的素材用 `git show v0.0.32:requirements/release-plan.md` 查。
-
-`requirements/api-baseline/` 只记录导出名的增删，看不出签名与行为变化，要按区间内的改动逐包复核。
-
-要写进下一版发布说明的行为变化，随改动登记在这里：
-
-- `@aiao/rx-plugin-sync`、`@aiao/rx-plugin-working-tree`（修复丢数据）：调用 `rebindRemoteBackend()` 之后从头重拉，不再把本机早就有的记录记成「新增」，`discard()` 不会再把它们从本机删掉。升级之前就改绑过的，仍要先拉完、提交一次，再用 `discard()`；之后也不要用 `restore()` 整个恢复到改绑之前的提交，见[远端迁移页](../website/docs/migration/supabase-remote-backend.md)。
-- `@aiao/rx-plugin-working-tree`：启用提交能力的库里，`bigint` 与 `binary` 字段存得进、`discard()` 退得回、提交导得出。旧值在读的时候自动还原，不用迁移；以前已经提交的，`0.0.32` 及更早的设备仍然导不进，要先升级，见[工作树插件](../website/docs/plugins/rx-plugin-working-tree/README.md)。
-- `@aiao/rx-adapter-wa-sqlite`、`@aiao/rx-adapter-sqlite-wasm`、小程序适配器：空的 `Uint8Array` 存成零长度的字节，不再变成 `null`。以前已经存成 `null` 的认不回来，需要时重新赋值保存。
-- `@aiao/rx`：一个标签页保存完马上关掉、刷新或崩溃，别的标签页里的活查询、工作树的待推数、重做栈与搜索都会补上那一行（[#62](https://github.com/aiao-io/aiao/pull/62)），见[实时查询](../website/docs/model-query/query-realtime.md)。每有标签页离开，留着的标签页都把正在订阅的查询重读一遍。自定义适配器读得到别的标签页提交内容的，要覆写 `seesPeerCommits` 返回 `true` 才会重读，默认是 `false`。新增事件 `PEER_LEFT_EVENT` / `PeerLeftEvent`；`createSearchHandle` 新增可选参数 `subscribeRereads`。
-- `@aiao/rx`、`@aiao/rx-plugin-history`、`@aiao/rx-plugin-working-tree` 与各本机适配器（[#63](https://github.com/aiao-io/aiao/pull/63)）：几条记录互换或轮换同一个唯一值，那条索引又被复合外键引用着，或者用表达式、生成列、`method`、`dialects` 声明时，切换分支、合并、撤销重做、导入、恢复与放弃写得进去，不再抛 `AiaoRxUniqueHandoverError`。同一批里又有下级挂到换了手的编号上，而拉取过、撤销过，或合并时当前分支也改过，看不出它该跟着谁的，仍整批拒绝；别的写不进去的情形写在这个错误的说明里。上级换了被引用的编号，看得出下级该跟着谁的，下级不再挂到别的上级下面，也不再跟着被删的上级一起删掉；接力改名时看不出的，与 0.0.32 一样跟着原来的上级走。在分支上互换、合并回来再推送，服务端仍报 `23505`，要先推送一次临时值。
-- `@aiao/rx-plugin-working-tree`（修复提交内容不对）：撤销、重做、合并分支改了父记录被引用的值，数据库照外键连带改写了子记录，提交时照业务表写下它真正的值；以前写的还是旧值，别的设备导入后可能挂错。提交里混着拉取来的改动时不改。换了手的编号上又挂了子记录的提交，变更单元的次序会变，让出编号的排在前面（或后面），导入时靠它判断子记录写的值能不能照用。以前已经提交的不会自动改正，导入它们与 0.0.32 的结果相同。
-- `@aiao/rx-plugin-history`（[#71](https://github.com/aiao-io/aiao/pull/71)）：同步期间才收到通知的本地写入仍可撤销；一批通知跨过清空时，只恢复清空之后写入的变更。npm 上的 `0.0.32` 已经带着这处修复，`v0.0.32` 标签里没有。
-- `@aiao/rx-plugin-sync`（[#82](https://github.com/aiao-io/aiao/pull/82)）：没传 `conflictResolver` 时，拉取的冲突改为按字段合并，不再整行取舍，见[冲突解决](../website/docs/collaboration/sync.md#冲突解决)。跟着变的有：
-  - 一边删、一边改的，后做的算数；一边删父行、一边往它下面放行的，父行留下，远端没有它的重新建回去。父行的唯一值已经给了别的行时算删掉，下面的行按外键的 `onDelete` 处理。
-  - 重新建回去的行，`createdBy`、`updatedBy` 换成建它的登录用户。
-  - 自定义 `conflictResolver` 仍整行取舍；`KEEP_LOCAL` 现在也写进只有别人改过的字段。显式传 `LWWConflictResolver` 不等于不传。
-  - `CONFLICT_DETECTED` 与 `conflictsResolved` 只算改了同一个字段、或者一边删一边改的。
-  - 补记的新建在本机日志里的 `createdAt` 是 1970 年 1 月 1 日；有外键指着的表，远端 `rx_change.createdAt` 加上 5000 年。
-  - 没升级的设备仍整行取舍；系统表结构与服务端 SQL 都不变。
-  - 已知不足：只写在服务端的检查约束，合出来的行违反它时每次推送都报 `23514`。
-- `@aiao/rx`（[#82](https://github.com/aiao-io/aiao/pull/82)）：新增导出 `breaksExclusion()`、`matchCheckRuleGroup()`、`uniqueKeyOf()`，以及标了 `@internal` 的 `changePositionOf()`、`RESTATED_LOCAL_ID`，供同步插件使用。
-- `@aiao/rx`：新增导出 `recordRemoteRebind()`、`hasRemoteRebind()`、`RX_REMOTE_REBIND_NAME`，供同步与工作树插件使用。
-
-比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
+- **次序**：每个应用先把自己库里的参考 SQL 升好，再上线用 `0.1.0` 的版本。完整命令见[升级到 0.1.0](../website/docs/migration/supabase-server-change-log.md)。
+- **服务端与客户端一起发**：`0.1.0` 的客户端连到没升级的 SQL 就拒绝同步（US-250 阶段 D，还没做）。这一半没做好，`0.1.0` 就不带这次的服务端脚本。
+- **发布种类**：变的是远端的系统表；本机库的 `RX_SYSTEM_SCHEMA_VERSION` 与 `RX_CHANGE_CODEC_VERSION` 没有抬，单看这一条是 `normal`。
+- **不再有的限制**：按区同步的表，要删的记录远端已经没有时，这张表后面的改动都推不上去：换上 `0.1.0` 的服务端脚本之后没有了，再推送一次就好。
+- **要人留意的**：没有分区的表，每台设备升级后第一次拉取重新下载一遍，撤销记录清空一次，没推的修改留着；`0.0.31`～`0.0.33` 的客户端照常用，几处看得出不同，写在迁移页。
 
 ## 包组合知识随发布更新（US-602）
 
@@ -158,7 +137,7 @@ v0.0.29 及更早的 tag 只在改名前的旧仓库 aiao-io/rxdb，门禁对它
 表里只有 v0.0.29，常量取自 npm 上的 0.0.29 产物，条目不再修改。0.0.30 之后的锚点一律是本仓库里迁移发布提交祖先链上的 tag，不得移动或重打。
 桥接版本不得抬系统 schema 或 change codec，且必须是迁移发布提交的祖先（历史根之前的冻结锚点除外）。
 
-下一次迁移发布仍以 **v0.0.30**（schema 10 / codec 1）为锚点。`v0.0.31` 与 `v0.0.32` 是 `normal` 发布，不进入桥接链，不能充当 `bridge.tag`（同一脚本 `RELEASE_KINDS` 的注释）。
+下一次迁移发布仍以 **v0.0.30**（schema 10 / codec 1）为锚点。`v0.0.31` 至 `v0.0.33` 是 `normal` 发布，不进入桥接链，不能充当 `bridge.tag`（同一脚本 `RELEASE_KINDS` 的注释）。
 这一条靠清单的填写者遵守：这几个 tag 上的常量相同，桥接钩子不看 tag 当时的发布种类；`normal` 候选抬了常量时，门禁报错里建议的 `bridge.tag` 取的是上一个已发布 tag，也不区分种类。
 
 ### 约束 12 修订：破坏性改动如实声明
@@ -187,7 +166,7 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsInHistory` / 
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单是 0.0.33 的 `normal`，不走桥接钩子。`v0.0.33` 还没打，门禁拿源码常量与 `v0.0.32` 比对；打了 tag 并进入 `main` 的历史之后，门禁把这份清单当历史记录，不再比对。
+当前清单对应已发布的 `0.0.33`，门禁按 `v0.0.33` 处理。准备 `0.1.0` 发布时更新清单并对照 `v0.0.33` 检查 schema 与 codec。
 0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
 单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 

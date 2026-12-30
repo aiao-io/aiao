@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-004
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-26
 tags: [admin, collaboration, packaging, install]
 dependsOn: [ADMIN-US-290]
 capabilities: []
@@ -95,7 +95,7 @@ capabilities: []
 
 用法见[协作包 README「装进别的仓库」](../../../../packages/rx-collaboration/README.md#装进别的仓库)。
 
-宿主模式不执行任何平台脚本：重放会把宿主改过的授权函数、分区函数换回平台默认。安装方式记在 `admin_private` 模式的注释里，忘了带 `ADMIN_INSTALL_MODE=host` 时安装会停止，而不是走另一条路径。宿主模式的核对基线是协作包装上之后多出来或改掉的对象，由安装前后两份快照相减得到，与独占一个库时的基线逐项相同。
+宿主模式不执行任何平台脚本：重放会把宿主改过的授权函数、分区函数换回平台默认。所以宿主的平台 SQL 没装齐或是旧版时，安装都停下来，旧版的（误跑过 01、行级安全关着的也算）另写出要按什么次序执行哪几份脚本；重做日志与退回旧版要用的脚本随包带上。安装方式记在 `admin_private` 模式的注释里，忘了带 `ADMIN_INSTALL_MODE=host` 时安装会停止，而不是走另一条路径。宿主模式的核对基线是协作包装上之后多出来或改掉的对象，由安装前后两份快照相减得到，与独占一个库时的基线逐项相同。
 
 个人分区与访客的执行权按安装方式分（[D-58](../../decisions.md#d-58宿主模式下邮箱没确认的账号仍有自己的个人分区)），检查逐处写明的上限见 [D-59](../../decisions.md#d-59只被-admin-的检查拦下时逐处写明)，两项 2026-12-24 由产品负责人确认（选择题，推荐项）。
 

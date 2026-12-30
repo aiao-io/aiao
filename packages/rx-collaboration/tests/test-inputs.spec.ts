@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { platformScripts } from '../src/server/platform-sql.js';
 
 /**
  * `test` 目标开了 Nx 缓存：用例读取的、协作包之外的文件必须列进它的 `inputs`。不列，改这些文件既不改变任务哈希、也不让本项目进
@@ -20,6 +21,12 @@ const crossProjectReads: [string, string[]][] = [
   [
     '协作包自己的全栈用例（e2e-app 核对它的应用配置；install-entries、role-consistency、e2e-cases 扫它的源码）',
     ['{workspaceRoot}/apps/rx-collaboration-e2e/**/*']
+  ],
+  [
+    '平台 SQL（install.spec 照安装清单读首次安装与升级用到的每一份，核对登记的平台表与认版本的记号）',
+    [...new Set([...platformScripts.first, ...platformScripts.upgrade])].map(
+      script => `{workspaceRoot}/docker/sql/${script}`
+    )
   ],
   [
     '三端实体列表组件的源码（space-features 在其中找只读说明）',
@@ -91,8 +98,8 @@ const templateReads = (path: string, source: string): string[] =>
 
 describe('协作包不读管理端模板的文件：模板依赖协作包，不反过来', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
-  /** 从 git 历史里取改成生成物之前的手写迁移：读的是旧提交，不是模板现在的文件。 */
-  const history = 'scripts/sql-templates-parity.mjs';
+  /** 从 git 历史取手写迁移和发布时的安装文件，路径以当时的仓库为准。 */
+  const history = ['scripts/sql-templates-parity.mjs', 'src/server/released-install.testing.ts'];
 
   it('源码、脚本、用例与项目配置里都没有指向模板目录的路径', () => {
     const files = ['src', 'scripts', 'tests', 'bench'].flatMap(directory =>
@@ -104,7 +111,7 @@ describe('协作包不读管理端模板的文件：模板依赖协作包，不�
     const found = ['project.json', ...files].flatMap(path =>
       templateReads(path, readFileSync(`${root}${path}`, 'utf8'))
     );
-    expect(found.filter(line => !line.startsWith(`${history}:`))).toEqual([]);
+    expect(found.filter(line => !history.some(file => line.startsWith(`${file}:`)))).toEqual([]);
   });
 
   it('只在注释里提到模板的不算，写进代码的算', () => {

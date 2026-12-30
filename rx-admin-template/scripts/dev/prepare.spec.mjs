@@ -160,6 +160,31 @@ describe('本地开发的安装步骤（ADMIN-US-281）', () => {
     await assert.rejects(installDevelopment(server, pool), /local-down -- --volumes/);
     assert.equal(verified, false);
   });
+  it('旧版平台的本地栈升级时停在重做日志：列出的内容原样带上，提示从零重建', async () => {
+    const review = Object.assign(new Error('public.todos, column color, 3 rows'), { name: 'ChangeLogReview' });
+    const server = {
+      installAdmin: async () => {
+        throw review;
+      },
+      verifyInstallSet: async () => []
+    };
+    await assert.rejects(installDevelopment(server, pool), error => {
+      assert.match(error.message, /^public\.todos, column color, 3 rows\n/);
+      assert.match(error.message, /local-down -- --volumes/);
+      assert.equal(error.cause, review);
+      return true;
+    });
+  });
+  it('安装出了别的错误：原样抛出，不提从零重建', async () => {
+    const failure = new Error('connection terminated');
+    const server = {
+      installAdmin: async () => {
+        throw failure;
+      },
+      verifyInstallSet: async () => []
+    };
+    await assert.rejects(installDevelopment(server, pool), error => error === failure);
+  });
   it('安装之后核对有偏差：逐条列出并失败；没有偏差时返回执行过的产品迁移', async () => {
     const server = {
       installAdmin: async () => ({ migrations: ['a.sql'] }),

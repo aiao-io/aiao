@@ -161,14 +161,14 @@ Known limitations:
 - When a child's change is rejected, its old parent is kept. If the old parent's name was already given to a new parent, the push stops with `23505` every time and the local changes are kept. Rename the new parent as the error suggests and push again.
 - Suppose the remote rejects moving a child (no permission to edit it, for example), the parent it is under was deleted together with an outer parent in another transaction and created again with its old id, and the outer parent's name went to a new row. The outer parent is still deleted first, and a `CASCADE` foreign key deletes the child on the remote.
 - Suppose a push is split into parts, an earlier change of a row is rejected and a later one accepted, the connection drops while the rejected row is read back, and the remote stops rejecting the row in the meantime. The next push sends the earlier change again, and the remote stays on the intermediate state. Edit the row again to fix it.
-- For tables synced by bucket, the remote uses the existing row to tell which bucket a delete belongs to. If the row is already gone when the delete arrives, the remote refuses the whole request with `23502` (the error says `has no bucket`). Later changes of that table are not pushed either; the local changes are kept. `0.0.31` does the same. This happens when:
-  - someone else already deleted the row, and you did not pull before the push;
+- With Supabase server scripts older than 0.1.0: for tables synced by bucket, the remote uses the existing row to tell which bucket a delete belongs to. If the row is already gone when the delete arrives, the remote refuses the whole request with `23502` (the error says `has no bucket`). Later changes of that table are not pushed either; the local changes are kept. [After the upgrade](../migration/supabase-server-change-log.md) push once more: the delete counts as pushed and writes no log entry. This happens when:
+  - someone else already deleted the row;
   - your own delete succeeded on the remote but the response was lost, for example because the network dropped or the page was closed;
   - deleting a child row is not allowed but deleting its parent succeeded, and you switched branches or lost the network after the response arrived and before the push finished.
-- When a push is stuck because the row to delete is already gone on the remote, check which case it is. If someone else deleted the row, pull once and push again: once their delete has been pulled, yours is dropped and no longer pushed. If their delete was already pulled earlier (`0.0.32` and earlier can get stuck this way), and in the other two cases: if the push has just failed and since then you have not pulled, refreshed or reopened the app, and no other change was pushed, undo the delete and push again. If it was your own delete, the row then exists only locally: edit any field of it and push, and it is removed locally. Do not delete it again. In all other cases undo has no effect (it reports success but changes nothing). Ask someone who can write to the table to add the row back on the remote with its old id, then push again.
+- When a push is stuck because the row to delete is already gone on the remote, and you cannot upgrade the server yet: if the push has just failed and since then you have not pulled, refreshed or reopened the app, and no other change was pushed, undo the delete and push again. If it was your own delete, the row then exists only locally: edit any field of it and push, and it is removed locally. Do not delete it again. In all other cases undo has no effect (it reports success but changes nothing). Ask someone who can write to the table to add the row back on the remote with its old id, then push again.
 - For tables synced by bucket, suppose you edit or delete a row on a child branch, but on `main` you delete it and push first. Pushing the child branch then also fails with `23502`, and later changes of that table on the child branch are not pushed. `main` is not affected. Editing the row again, deleting it on the child branch and merging into `main` do not help. Switch to `main`, create the row again with its old id and push, then switch back to the child branch and push. After that you can delete the row on `main` again. `0.0.31` does the same, except when the child branch was changed first and `main` was changed later but pushed first: then the change on the child branch was missed, so there was no error.
 - For tables synced by bucket, a row created on a child branch cannot be pushed. Every push fails with `23502`, and other changes of that table on the child branch are not pushed either. Merge the branch into `main` and push; after that the child branch can be pushed again. If you do not need the row, delete it on the child branch and push. Editing or deleting rows that `main` pushed and did not delete is not affected. `0.0.31` does the same.
-- For tables synced by bucket, do not bring back a row you just deleted with `restoreEntity()` or its old id before you push. If a row that was never pushed is deleted and restored, or a pushed row is deleted, restored and deleted again, every push fails with `23502`. In the first case delete the row once more, in the second undo the last delete; then push. Rows brought back with undo are not affected. `0.0.31` does the same.
+- With Supabase server scripts older than 0.1.0: for tables synced by bucket, do not bring back a row you just deleted with `restoreEntity()` or its old id before you push. If a row that was never pushed is deleted and restored, or a pushed row is deleted, restored and deleted again, every push fails with `23502`. In the first case delete the row once more, in the second undo the last delete; then push. Or [upgrade the server](../migration/supabase-server-change-log.md) and push once more. Rows brought back with undo are not affected.
 - On PostgreSQL 18 with a `RESTRICT` foreign key, deleting a parent that still has child rows (the child's delete was rejected, or someone just added one) fails the whole push, and every later push stops there. PostgreSQL 18 reports `23001`, and the reference SQL only treats `23503` as a per-row rejection. Version 17 and earlier are not affected.
 - If you undo, in this tab, a change that another tab is pushing and has not received the result for, the remote accepts the change while this device reverts it. It is not pushed again, it does not count as pending, and a pull does not restore agreement. This does not happen within one tab, where the undo is blocked. How to fix it depends on what you undid:
   - An edited field: change the same field to another value and save, change it to the value you want and save, then push.
@@ -209,7 +209,7 @@ When two devices change the same row, a pull merges the changes field by field i
 
 - The Supabase adapter stores the edit time unchanged in the remote `rx_change.createdAt` and keeps the push time separately in `updatedAt`. A device that pushes after a long time offline does not override someone else's later edit.
 - When the edit times are equal, the alphabetical order of the two `clientId`s decides, so every device reaches the same result on its own.
-- The two times come from the clocks of different devices. A device whose clock runs fast has an advantage.
+- The two times come from different device clocks. Starting with the 0.1.0 Supabase server scripts, ordinary edit times ahead of the server clock are capped at the current server time.
 
 Keep in mind:
 
@@ -356,7 +356,7 @@ try {
 }
 ```
 
-For Supabase server setup and the upgrade steps for existing deployments, see [remote identity migration](../migration/supabase-remote-backend.md).
+For Supabase server setup, see [remote identity migration](../migration/supabase-remote-backend.md). To upgrade an existing deployment, run the one command in [Upgrade the Supabase server](../migration/supabase-server-change-log.md).
 
 ### Listening to sync events
 
@@ -449,6 +449,29 @@ console.log(`Cleaned up ${result.removed} expired records`);
 const preview = await sync.cleanupExpired('public', 'Todo', { dryRun: true });
 console.log(`Would clean up ${preview.removed} records:`, preview.removedIds);
 ```
+
+When a record is deleted on the server, devices that still have it delete it too, whether or not it matched the filter at that point. With Supabase this needs the server scripts from 0.1.0. Earlier scripts only report deletions of records that still matched.
+
+When others change a record after it stopped matching, devices do not learn about it and keep the old copy:
+
+- The record is renamed or moved to another parent, and another record then takes its old name, or its old parent is deleted. Every pull fails from then on.
+- The user edits the record on that device so that it matches again. Columns that others changed keep their old values until those columns are changed again.
+
+Calling `cleanupExpired` before each pull avoids most of these cases. Records with changes that were not pushed are never removed.
+
+Devices that were offline for a while and new devices can still run into the first case: all these steps arrive in one pull, before the record that stopped matching can be cleaned up. If `cleanupExpired` removes nothing and pulls still fail, pull the table once without the filter, clean up, then sync as usual:
+
+```ts
+// An empty filter downloads every record of this table that the user can read, once
+await sync.pullRepository('public', 'Todo', {
+  filter: { combinator: 'and', rules: [] },
+  fetchAll: true,
+  includeRelated: false
+});
+await sync.cleanupExpired('public', 'Todo');
+```
+
+If the parent table also syncs by filter, pull both tables once this way, the parent first. Then clean up both, the child first. If a client of 0.0.31 or earlier still fails, add `limit: 1` to this pull and try again.
 
 ### Complex filters
 

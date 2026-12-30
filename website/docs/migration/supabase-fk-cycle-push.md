@@ -1,6 +1,6 @@
 # Supabase 外键成环的推送
 
-> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接照[从 0.0.29 及更早的版本升级](/migration/supabase-server-change-log.md#从-0029-及更早的版本升级)的命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
 
 US-038 让互相持有外键的实体能推拉，例如 shop 的 `User.idCard` ↔ `IdCard.owner` 这种双向一对一。客户端在环上的可空外键处断环，把互相引用的行放进同一次 `rxdb_mutations`。新参数 `p_deferred_columns` 告诉服务端哪些外键列先写空、在同一个事务里再补写。用法见<a href="/docs/collaboration/sync#外键成环">外键成环</a>，服务端怎么执行见 <a href="/docs/adapters/supabase#外键成环的三遍执行">Supabase 适配器</a>。
 
@@ -24,15 +24,7 @@ US-038 让互相持有外键的实体能推拉，例如 shop 的 `User.idCard` �
 
 ### 1. 更新服务端 SQL
 
-04 与生产权限脚本在同一个事务里执行：04 删掉旧签名、建新签名，生产权限脚本按新签名重新授权，两者之间不能有空档。整批可以重复执行。
-
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/04-rx-utils-functions.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
-
-使用 Supabase SQL Editor 时，把 `BEGIN;`、两份文件的完整内容和 `COMMIT;` 放在**同一次执行**中。不要为此重跑整份 `01-rx-system-tables.sql`：它的整库授权会放宽业务表的权限，见[日志同步只对已登录身份开放](/migration/supabase-sync-access.md#2-更新服务端-sql)。
+执行[升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md#升级命令)那一条命令。04 删掉旧签名、建新签名，生产权限脚本按新签名重新授权，两者在同一个事务里，中间没有空档。
 
 执行完让 PostgREST 重新加载 schema，否则它还按旧签名找函数：
 
@@ -40,15 +32,9 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 NOTIFY pgrst, 'reload schema';
 ```
 
-### 2. 重新加载自己的覆盖
+### 2. 带上自己的覆盖
 
-04 每次执行都会把 `rxdb_caller_can_edit` 恢复成平台默认（见[远端变更历史](/migration/supabase-change-history.md#2-覆盖编辑权限的判定)）。覆盖过它的部署，执行完步骤 1 要重新加载自己的覆盖，再执行一次生产权限脚本：
-
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f path/to/your-caller-can-edit.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
+04 每次执行都会把 `rxdb_caller_can_edit` 恢复成平台默认（见[远端变更历史](/migration/supabase-change-history.md#2-覆盖编辑权限的判定)）。覆盖过它的部署，把自己的覆盖放进命令里 `your-overrides.sql` 那一行。
 
 ### 3. 给环上的表开 UPDATE 策略
 
@@ -91,11 +77,11 @@ export class User extends EntityBase {}
 ```sql
 SELECT pg_get_function_identity_arguments(p.oid)
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND p.proname = 'rxdb_mutations';
--- p_upserts jsonb, p_deletes jsonb, p_changes jsonb, p_skip_sync boolean, p_updates jsonb, p_receipts boolean, p_deferred_columns jsonb
+WHERE n.nspname = 'public' AND p.proname = 'rx_mutations';
+-- p_upserts jsonb, p_deletes jsonb, p_changes jsonb, p_skip_sync boolean, p_updates jsonb, p_receipts boolean, p_deferred_columns jsonb, p_backend_id uuid
 ```
 
-现在的 04 在末尾还多一个 `p_backend_id uuid`（见 [Supabase 远端身份与远端重置](/migration/supabase-remote-backend.md)），`production/rx-change-grants.sql` 授权的也是这个签名。
+末尾的 `p_backend_id uuid` 是后来加的，见 [Supabase 远端身份与远端重置](/migration/supabase-remote-backend.md)。`production/rx-change-grants.sql` 授权的也是这个签名。
 
 查出两行说明旧签名还在，PostgREST 会报 `PGRST203`（选不出唯一的函数）：重新执行步骤 1。
 

@@ -18,6 +18,7 @@ import {
   type RemoteChangeResult,
   type RemoteMergeOptions,
   type RemoteMergeResult,
+  type RuleGroup,
   type SwitchVersionActions
 } from '@aiao/rx';
 import { PGlite } from '@electric-sql/pglite';
@@ -175,6 +176,21 @@ export class ReferenceServer {
     return rows;
   }
 
+  /** 按条件同步的设备拉一页：哪几条符合，由参考 SQL 的 `rx_pull_changes` 来挑 */
+  async matchingLog(
+    sinceId: number,
+    limit: number,
+    repository: string,
+    filter: RuleGroup,
+    branchId: string | undefined
+  ): Promise<RemoteChange[]> {
+    const { rows } = await this.#db.query<RemoteChange>(
+      'SELECT * FROM public.rx_pull_changes($1, $2, $3, $4, $5, $6)',
+      [sinceId, limit, ...repository.split(':'), branchId ?? null, filter]
+    );
+    return rows;
+  }
+
   async merge(
     actions: SwitchVersionActions,
     branchId: string,
@@ -292,9 +308,10 @@ export class ReferenceSqlRemote extends ScriptedRemote {
     sinceId: number,
     limit?: number,
     repositoryFilter?: string[],
-    _filter?: unknown,
+    filter?: RuleGroup,
     branchId?: string
   ): Promise<RemoteChange[]> {
+    if (filter) return this.#server.matchingLog(sinceId, limit ?? 1000, repositoryFilter![0], filter, branchId);
     const matched = await this.#logAfter(sinceId, repositoryFilter, branchId);
     return limit === undefined ? matched : matched.slice(0, limit);
   }

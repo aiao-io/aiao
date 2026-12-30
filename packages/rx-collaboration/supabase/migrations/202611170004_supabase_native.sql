@@ -104,8 +104,15 @@ GRANT SELECT ON public.admin_members, public.admin_invitations, public.admin_thr
 
 -- 实时改用平台的团队私有频道 rx:team:<团队>（ADMIN-US-290 阶段 E1）：频道的授权在平台的团队 SQL 05 里（按授权快照判定），
 -- 阶段 E1 之前的私有频道 collab:<团队>:<应用> 的两条策略与它的判定函数 can_read_topic() 删掉。
-DROP POLICY IF EXISTS admin_collaboration_read ON realtime.messages;
-DROP POLICY IF EXISTS admin_collaboration_presence ON realtime.messages;
+-- 先查有没有，有才删：Supabase 上改策略的语句会独占 realtime.messages 与 auth.users，策略不存在也一样。这个文件每次发布都重跑，每次推送又都
+-- 用到这两张表，碰上了就是死锁。
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'realtime' AND tablename = 'messages'
+      AND policyname IN ('admin_collaboration_read', 'admin_collaboration_presence')) THEN
+    DROP POLICY IF EXISTS admin_collaboration_read ON realtime.messages;
+    DROP POLICY IF EXISTS admin_collaboration_presence ON realtime.messages;
+  END IF;
+END $$;
 DROP FUNCTION IF EXISTS admin_private.can_read_topic(text);
 
 -- PostgREST 重新加载结构缓存，新视图与函数立即可查

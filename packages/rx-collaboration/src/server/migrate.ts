@@ -33,13 +33,54 @@ export async function readMigrations(directory?: string): Promise<Migration[]> {
   return Promise.all(names.map(async name => ({ name, sql: await readFile(path.join(root, name), 'utf8') })));
 }
 
-/** 按文件名顺序在数据库上执行迁移（`skip` 里的除外）并返回已执行的文件名；每个迁移幂等，可重复执行。 */
+/** 执行迁移用的连接。 */
+interface MigrationConnection {
+  query: (sql: string) => Promise<unknown>;
+}
+
+/** 一直被当成死锁退掉时，一个文件最多执行几遍。 */
+const maxRuns = 10;
+
+/**
+ * 执行一个自成一个事务、可以重复执行的文件。库里有人在用时，它可能与别的请求互相等着对方的锁，被数据库当成死锁退掉（`40P01`）：这个文件
+ * 什么都没改，停一下再执行一遍就好，不用让整次安装从头再来。连着 {@link maxRuns} 遍都这样，或是别的错误，照原样抛出。
+ *
+ * @param connection - 执行它的那个连接
+ * @param file - 文件名，写进 `log`
+ * @param run - 执行一遍
+ * @param log - 每重来一次写一行
+ */
+export async function repeatOnDeadlock(
+  connection: MigrationConnection,
+  file: string,
+  run: () => Promise<unknown>,
+  log: (line: string) => void = () => undefined
+): Promise<void> {
+  for (let runs = 1; ; runs++) {
+    try {
+      await run();
+      return;
+    } catch (error) {
+      const deadlock = error instanceof Error && 'code' in error && error.code === '40P01';
+      if (!deadlock || runs === maxRuns) throw error;
+    }
+    log(`${file}: deadlock with other sessions, nothing in this file was applied; running it again`);
+    // 文件自带 BEGIN，报错之后事务还开着；停一下，让刚才互相等着的请求先走完
+    await connection.query('ROLLBACK; SELECT pg_catalog.pg_sleep(0.2)');
+  }
+}
+
+/**
+ * 按文件名顺序在数据库上执行迁移（`skip` 里的除外）并返回已执行的文件名；每个迁移幂等，可重复执行，被当成死锁退掉的再执行一遍
+ * （{@link repeatOnDeadlock}）。
+ */
 export async function applyMigrations(
-  database: { query: (sql: string) => Promise<unknown> },
+  database: MigrationConnection,
   directory?: string,
-  skip: readonly string[] = []
+  skip: readonly string[] = [],
+  log?: (line: string) => void
 ): Promise<string[]> {
   const migrations = (await readMigrations(directory)).filter(migration => !skip.includes(migration.name));
-  for (const migration of migrations) await database.query(migration.sql);
+  for (const { name, sql } of migrations) await repeatOnDeadlock(database, name, () => database.query(sql), log);
   return migrations.map(migration => migration.name);
 }

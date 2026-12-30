@@ -5,7 +5,14 @@ import pg from 'pg';
 import { demand } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import { archiveAudit, auditArchivePolicy } from './audit-archive.js';
-import { bootstrapTask, initialProtection, installMode, memberRole, schemaExitCode } from './bootstrap-task.js';
+import {
+  bootstrapTask,
+  changeLogConfirmed,
+  initialProtection,
+  installMode,
+  memberRole,
+  schemaExitCode
+} from './bootstrap-task.js';
 import { quotaSettings } from './config.js';
 import { verifyInstallSet } from './install-check.js';
 import { installAdmin } from './install.js';
@@ -15,12 +22,16 @@ import { servicePasswordStatement } from './service-role.js';
 /**
  * 部署期的一次性命令行，以迁移所有者的连接（`ADMIN_OWNER_DATABASE_URL`，Supabase 的 postgres 角色，直连或 session 模式）执行，
  * 不在命令入口里运行：
- * - `--install`：按安装清单安装（ADMIN-US-281）：先判定库的起点，空库首次安装、已装好的库升级，只装了产品迁移或平台对象装到一半的库
- *   停止并报告；平台的日志同步 SQL 同一个事务，之后全量执行产品迁移，最后做安装集核对，核对不通过时退出状态非零（流水线不发布）；
+ * - `--install`：按安装清单安装（ADMIN-US-281）：先判定库的起点，空库首次安装、已装好的库升级（平台 SQL 是旧版的也一样），只装了产品迁移或
+ *   平台对象装到一半的库停止并报告；平台的日志同步 SQL 同一个事务，之后全量执行产品迁移，最后做安装集核对，核对不通过时退出状态非零（流水线不发布）；
  *   演练时 `ADMIN_INSTALL_FAIL_AFTER=<平台脚本>` 让安装在执行完那份脚本之后失败（整个平台事务回滚）；
+ *   从旧版平台升级时，重做日志碰到要人看过的内容会停下来、逐行列出，库里没有变化；看过之后只在下一次运行里设
+ *   `ADMIN_INSTALL_CHANGE_LOG_CONFIRMED=on`（照数据库里现在的样子做）或 `ADMIN_INSTALL_CHANGE_LOG_FILL='<列>'`（把旧日志里的值填回这几列，照
+ *   报错的提示写，整段用单引号包）。它确认过、填过、没带进新日志的内容写成提示（`rx:` 开头），照原样打印；
  *   `ADMIN_INSTALL_MODE=host` 装进已有业务的库（宿主模式，见 `install.ts`）：平台的日志同步 SQL 由宿主自己装，这里只装团队 SQL 与通用
  *   迁移，不装示例业务，核对只看协作包自己的对象；
- * - `--verify-install`：只做安装集核对，逐条列出偏差；安装时用了 `ADMIN_INSTALL_MODE=host` 的库这里也要给；
+ * - `--verify-install`：只做安装集核对，逐条列出偏差；`note:` 开头的只是提示，不影响退出状态。安装时用了 `ADMIN_INSTALL_MODE=host` 的库
+ *   这里也要给；
  * - `--add-member`：把认证服务里已有的账号直接加为成员，不经邀请：`ADMIN_TEAM_ID`、`ADMIN_MEMBER_USER_ID` 与 `ADMIN_MEMBER_ROLE`
  *   （五个角色预设之一）。邮箱要已确认；已经是这个角色时什么都不做，是别的角色时拒绝（到成员页改）；
  * - `--service-password`：设置协作专用数据库角色的口令并允许它登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
@@ -44,6 +55,7 @@ const required = (name: string) => {
 const task = bootstrapTask(process.argv.slice(2));
 const protection = initialProtection(process.env['ADMIN_INITIAL_PROTECTION']);
 const mode = installMode(process.env['ADMIN_INSTALL_MODE']);
+const confirmed = changeLogConfirmed(process.env['ADMIN_INSTALL_CHANGE_LOG_CONFIRMED']);
 const pool = new pg.Pool({ connectionString: required('ADMIN_OWNER_DATABASE_URL'), max: 1 });
 try {
   if (task === 'install' || task === 'verify-install') {
@@ -52,10 +64,19 @@ try {
       if (task === 'install') {
         // 演练用的注入点（ADMIN-US-281 AC#12）：执行完这份平台脚本之后失败，整个平台事务回滚、不执行产品迁移
         const failAfter = process.env['ADMIN_INSTALL_FAIL_AFTER'] || undefined;
-        const report = await installAdmin(client, { mode, log: line => console.info(line), failAfter });
+        client.on('notice', ({ message }) => {
+          if (message?.startsWith('rx: ')) console.info(message);
+        });
+        const report = await installAdmin(client, {
+          mode,
+          log: line => console.info(line),
+          failAfter,
+          changeLogConfirmed: confirmed,
+          changeLogFill: process.env['ADMIN_INSTALL_CHANGE_LOG_FILL'] || undefined
+        });
         console.info(`Collaboration install (${report.mode}) applied: ${report.migrations.join(', ')}`);
       }
-      const deviations = await verifyInstallSet(client, { mode });
+      const deviations = await verifyInstallSet(client, { mode, log: line => console.info(line) });
       if (deviations.length) {
         console.error(
           `Install set check failed (${deviations.length}):\n${deviations.map(line => `  - ${line}`).join('\n')}`

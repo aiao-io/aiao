@@ -6,7 +6,7 @@ const isRemoteE2E = process.env['REMOTE_E2E'] === 'true';
 
 /**
  * 商品的本机写入（US-034）：在本机增删改，推送之前撤销、重做，推送之后锁定；访客只读。
- * 远端变更历史（US-229）：推送之后能看到每次修改的前后值与操作者，入口只给能编辑的成员。
+ * 远端变更历史（US-229）：推送之后能看到每次推送的前后值与操作者，入口只给能编辑的成员。
  *
  * 成员用匿名用户：每个浏览器上下文都是一个新的匿名用户，自助加入星河零售，不动预置账号 Alice、Bob 的成员关系。
  * 自助加入只是员工（US-234）：要写商品，先由星河零售的管理员 Alice 在另一个浏览器上下文里把他设为管理员。
@@ -130,8 +130,8 @@ if (isRemoteE2E) {
         await openSidePanel(member, 'server');
         await expect(serverRow(member, name)).toContainText('¥123', { timeout: 60_000 });
 
-        // US-229 AC#14：推送之后再改一次价、再推一次；变更历史按时间列出推上去的每次修改的前后值，操作者是自己。
-        // 撤销掉又重做的那次改价只记一次：本机推送前摘掉了撤销的那一对
+        // US-229 AC#14、US-250：推送之后再改一次价、再推一次；变更历史一次推送一条，记推送前后的值，操作者是自己。
+        // 第一次推送里的新建和改价合成一条「新建」，写的是最后的售价
         await row.getByRole('button', { name: '编辑' }).click();
         await editor.getByLabel('售价').fill('150');
         await editor.getByRole('button', { name: '保存' }).click();
@@ -141,14 +141,12 @@ if (isRemoteE2E) {
         await row.getByRole('button', { name: '历史' }).click();
         const history = member.getByRole('dialog', { name: `变更历史 · ${name}` });
         const entries = history.getByTestId('history-entry');
-        await expect(entries).toHaveCount(3, { timeout: 30_000 });
+        await expect(entries).toHaveCount(2, { timeout: 30_000 });
         await expect(entries.nth(0)).toContainText('新建 · 本机推送');
-        await expect(entries.nth(0)).toContainText('售价：— → 99');
+        await expect(entries.nth(0)).toContainText('售价：— → 123');
         await expect(entries.nth(1)).toContainText('修改 · 本机推送');
-        await expect(entries.nth(1)).toContainText('售价：99 → 123');
-        await expect(entries.nth(2)).toContainText('修改 · 本机推送');
-        await expect(entries.nth(2)).toContainText('售价：123 → 150');
-        await expect(entries.nth(2)).not.toContainText('名称');
+        await expect(entries.nth(1)).toContainText('售价：123 → 150');
+        await expect(entries.nth(1)).not.toContainText('名称');
         for (const entry of await entries.all()) await expect(entry).toContainText('· 我');
         await history.getByRole('button', { name: '关闭' }).click();
         await expect(history).toBeHidden();

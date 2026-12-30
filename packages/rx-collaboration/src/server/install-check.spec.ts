@@ -13,6 +13,7 @@ import {
   compareTeamStorage,
   gateFunctions,
   installRoles,
+  keptChangeLogs,
   memberGuardDeviations,
   memberGuardFunctions,
   memberGuardFunctionsSql,
@@ -26,14 +27,17 @@ import {
   teamClientAccessSql,
   teamStorageForeignKeys,
   teamStorageTriggers,
+  verifyInstallSet,
   type InstallBaseline,
   type InstallSnapshot,
   type MemberGuardEntry,
   type RegistrationEntry,
+  type RelationEntry,
   type RoleEntry,
   type TeamStorageFacts
 } from './install-check.js';
 import { readMigrations } from './migrate.js';
+import { platformMarkers, platformTables } from './platform-sql.js';
 
 /**
  * 安装集核对里不碰库的那一半（ADMIN-US-281 AC#2）：平台登记表里的同步登记与基线比对，没被安装集登记的实体在平台日志表与
@@ -490,6 +494,83 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
     ]);
     expect(memberGuardDeviations(false, guards)).toEqual([]);
     expect(memberGuardDeviations(true, [])).toEqual([]);
+  });
+});
+
+describe('安装集核对：平台 SQL 是旧版（平台 US-250）', () => {
+  /** 只答平台现状那一条查询的连接；再往下读就报错，看得出核对停在哪里。 */
+  const platform = (row: Record<string, unknown>) => ({
+    query: async (sql: string) => {
+      if (!sql.includes('AS outdated')) throw new Error('reads the whole install set');
+      return {
+        rows: [{ tables: platformTables, functions: platformMarkers, unguarded: [], bucket_policy: true, ...row }]
+      };
+    }
+  });
+  const older = { tables: platformTables.slice(0, 6), outdated: ['02-rx-sync-functions.sql'] };
+
+  it('只报一条：旧在哪里、去跑安装；宿主模式写宿主自己要跑的脚本', async () => {
+    const [deviation, ...rest] = await verifyInstallSet(platform(older));
+    expect(rest).toEqual([]);
+    for (const part of [
+      'rx_push_receipt',
+      '02-rx-sync-functions.sql',
+      'run the install step (rx-collaboration:install)'
+    ])
+      expect(deviation).toContain(part);
+    const [host, ...others] = await verifyInstallSet(platform(older), { mode: 'host' });
+    expect(others).toEqual([]);
+    expect(host).toContain('production/rx-change-log-rebuild.sql, production/rx-change-grants.sql');
+  });
+
+  it('旧版平台的表还对客户端敞着（误跑过系统表脚本）：同样只报这一条，去跑安装', async () => {
+    const [deviation, ...rest] = await verifyInstallSet(
+      platform({ ...older, unguarded: ['rx_change'], bucket_policy: false })
+    );
+    expect(rest).toEqual([]);
+    expect(deviation).toContain('is an older version than this package');
+    expect(deviation).toContain('row level security disabled on: rx_change');
+    expect(deviation).toContain('run the install step (rx-collaboration:install)');
+  });
+
+  it('平台是这一版（对客户端敞着的也一样），或者平台没装齐：照常往下逐个对象核对', async () => {
+    for (const row of [{ outdated: [] }, { outdated: [], unguarded: ['rx_change'] }, { ...older, tables: [] }])
+      await expect(verifyInstallSet(platform(row))).rejects.toThrow('reads the whole install set');
+  });
+});
+
+describe('安装集核对：留底的旧日志（平台 US-250）', () => {
+  const kept = 'rx_change_before_rebuild_20261226033705450474';
+  const closed: RelationEntry = { kind: 'r', rls: true, privileges: { anon: [], authenticated: [] } };
+  const holding = (relations: Record<string, RelationEntry>): InstallSnapshot => ({ ...snapshot(product), relations });
+
+  it('退回旧版再升级之后留下的那张，客户端碰不到：不算偏差，另列出来提示', () => {
+    const actual = holding({ [kept]: closed });
+    expect(compareInstallSet(snapshot(product), actual, [])).toEqual([]);
+    expect(keptChangeLogs(actual)).toEqual([kept]);
+  });
+
+  it('客户端碰得到（行级安全关着，或者有任何一项权限）：是偏差，写明是哪一样、怎么收回', () => {
+    const open: [RelationEntry, string][] = [
+      [{ ...closed, rls: false }, 'row level security disabled'],
+      [{ ...closed, privileges: { anon: [], authenticated: ['SELECT', 'INSERT'] } }, 'authenticated [SELECT, INSERT]']
+    ];
+    for (const [entry, reason] of open) {
+      const actual = holding({ [kept]: entry });
+      expect(compareInstallSet(snapshot(product), actual, [])).toEqual([
+        `old change log ${kept} is open to clients (${reason}): run REVOKE ALL ON public.${kept} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${kept} ENABLE ROW LEVEL SECURITY`
+      ]);
+      expect(keptChangeLogs(actual)).toEqual([]);
+    }
+  });
+
+  it('名字不是这个写法的表照旧报成多出来的', () => {
+    const names = ['my_rx_change_before_rebuild_1', 'rx_change_before_rebuild_copy'];
+    const actual = holding(Object.fromEntries(names.map(name => [name, closed])));
+    expect(compareInstallSet(snapshot(product), actual, [])).toEqual(
+      names.map(name => `extra table or view ${name} ${origin}`)
+    );
+    expect(keptChangeLogs(actual)).toEqual([]);
   });
 });
 

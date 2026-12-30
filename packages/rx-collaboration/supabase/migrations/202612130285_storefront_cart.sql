@@ -105,6 +105,18 @@ END
 $$;
 REVOKE ALL ON FUNCTION admin_private.tally_cart_write(uuid) FROM PUBLIC, anon, authenticated;
 
+-- 记下数过写入次数的那一行：推送收尾补计时（count_cart_push）按它跳过。写在事务级设置 admin.cart_counted 里，
+-- 这一条被拒、子事务回滚时随之撤销
+CREATE OR REPLACE FUNCTION admin_private.note_cart_row(p_row uuid)
+RETURNS void LANGUAGE sql SET search_path = '' AS $$
+  SELECT pg_catalog.set_config(
+    'admin.cart_counted',
+    COALESCE(NULLIF(pg_catalog.current_setting('admin.cart_counted', true), ''), ',') || p_row::text || ',',
+    true
+  )
+$$;
+REVOKE ALL ON FUNCTION admin_private.note_cart_row(uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION admin_private.check_cart_quantity()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -143,15 +155,14 @@ BEGIN
     RAISE EXCEPTION 'cart writes are limited to % per minute', v_limits.max_writes_per_minute
       USING ERRCODE = '42501', DETAIL = 'cart-rate';
   END IF;
+  PERFORM admin_private.note_cart_row(NEW.id);
   RETURN NULL;
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.count_cart_write() FROM PUBLIC, anon, authenticated;
 
 -- 推送写下的删除（经 rx_mutations，事务内设置了 rx.sync_enabled）同样计入写入次数，在删除那一行时数：平台的推送把每组、每条
--- 业务写放在各自的子事务里，这里的权限错误随之变成这一条的被拒，同一批其余的改动照常生效。日志要到推送的最后一步才写，那一步的
--- 错误会让整批推送失败，所以日志表上的守卫（202612130281 的 admin_guard_pushed_log）不再数这些删除：数过的行标识记在事务级设置
--- admin.cart_counted_deletes 里（子事务回滚时随之撤销），守卫按它跳过。推送之外的删除（结算清掉购物车的行）不计数。
+-- 业务写放在各自的子事务里，这里的权限错误随之变成这一条的被拒，同一批其余的改动照常生效。推送之外的删除（结算清掉购物车的行）不计数。
 CREATE OR REPLACE FUNCTION admin_private.count_cart_delete()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -165,15 +176,72 @@ BEGIN
   IF admin_private.tally_cart_write(OLD."userId") > v_limit THEN
     RAISE EXCEPTION 'cart writes are limited to % per minute', v_limit USING ERRCODE = '42501', DETAIL = 'cart-rate';
   END IF;
-  PERFORM pg_catalog.set_config(
-    'admin.cart_counted_deletes',
-    COALESCE(NULLIF(pg_catalog.current_setting('admin.cart_counted_deletes', true), ''), ',') || OLD.id::text || ',',
-    true
-  );
+  PERFORM admin_private.note_cart_row(OLD.id);
   RETURN NULL;
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.count_cart_delete() FROM PUBLIC, anon, authenticated;
+
+-- 没有改到行的推送（删的行已经不在、重发收过的改动）不写日志，但平台在收尾时照样给每条没收过的源变更记一行回执（rx_push_receipt）、
+-- 给每个没见过的客户端编号记一行（rx_push_client）。留得下行的推送都要计过次数，所以在收尾这两步上补计：
+-- - 每条记录计一次，业务写里数过的跳过；同一条记录有几条源变更也只算一次；
+-- - 每个没见过的客户端编号也计一次，与记录的次数取多的一边。一台设备只有一个编号，平常的推送不会因此多计。
+-- 收尾时已经没法按记录拒绝，只能整批失败，所以窗里的次数超过「每分钟上限加行数上限」才拒绝：正常的设备一批里最多只有行数上限
+-- 那么多条已经不在服务端的行，按记录计数的增删改又在每分钟上限处就被拒，碰不到这条线。
+-- 这两张表上的触发器只在推送期间触发（重做日志的升级脚本也往里插行）。
+--
+-- 取锁的次序：写购物车表的第一行、记客户端编号之前都先拿购物车的锁，之后才是行锁、编号与平台的日志锁。同一个账号的几次推送
+-- 与直接在表上的写入因此依次执行，不会互相等死。
+CREATE OR REPLACE FUNCTION admin_private.lock_cart_push()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  -- 没有登录账号时键是 NULL，不拿锁
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('admin-cart:' || auth.uid()::text, 0));
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.lock_cart_push() FROM PUBLIC, anon, authenticated;
+
+-- 收尾的第一步：记下这次推送多出了几个客户端编号
+CREATE OR REPLACE FUNCTION admin_private.note_cart_client()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM pg_catalog.set_config('admin.cart_client', (SELECT pg_catalog.count(*) FROM added)::text, true);
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.note_cart_client() FROM PUBLIC, anon, authenticated;
+
+-- 收尾的最后一步：按回执与客户端编号补计。没有登录账号的推送没有购物车，留得下行就整批拒绝
+CREATE OR REPLACE FUNCTION admin_private.count_cart_push()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_counted text := COALESCE(pg_catalog.current_setting('admin.cart_counted', true), '');
+  v_uncounted integer;
+  v_limit integer;
+BEGIN
+  -- 回执里的标识是设备写的样子，数过的是库里的样子：都按小写比
+  SELECT pg_catalog.count(DISTINCT pg_catalog.lower(r."entityId")) INTO v_uncounted FROM received r
+  WHERE pg_catalog.strpos(v_counted, ',' || pg_catalog.lower(r."entityId") || ',') = 0;
+  -- 客户端编号比计过的次数还多，就补到编号的个数
+  v_uncounted := GREATEST(v_uncounted, COALESCE(NULLIF(pg_catalog.current_setting('admin.cart_client', true), ''), '0')::integer
+    - pg_catalog.regexp_count(v_counted, '[^,]+'));
+  IF v_uncounted > 0 AND auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'pushed changes may only touch the caller''s own cart' USING ERRCODE = '42501';
+  END IF;
+  SELECT l.max_writes_per_minute + l.max_rows INTO v_limit FROM admin_private.cart_limits l WHERE l.singleton;
+  FOR i IN 1 .. v_uncounted LOOP
+    IF admin_private.tally_cart_write(auth.uid()) > v_limit THEN
+      RAISE EXCEPTION 'cart deletes of missing rows are limited to % per minute', v_limit
+        USING ERRCODE = '42501', DETAIL = 'cart-rate';
+    END IF;
+  END LOOP;
+  -- 两项标记只管这一次推送
+  PERFORM pg_catalog.set_config('admin.cart_counted', '', true), pg_catalog.set_config('admin.cart_client', '', true);
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.count_cart_push() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS check_cart_write ON public.storefront_cart_items;
 DROP FUNCTION IF EXISTS admin_private.check_cart_write();
 CREATE OR REPLACE TRIGGER check_cart_quantity BEFORE INSERT OR UPDATE ON public.storefront_cart_items
@@ -182,6 +250,20 @@ CREATE OR REPLACE TRIGGER count_cart_write AFTER INSERT OR UPDATE ON public.stor
   FOR EACH ROW EXECUTE FUNCTION admin_private.count_cart_write();
 CREATE OR REPLACE TRIGGER count_cart_delete AFTER DELETE ON public.storefront_cart_items
   FOR EACH ROW EXECUTE FUNCTION admin_private.count_cart_delete();
+-- 建触发器的先后与推送写这三张表的先后相同
+CREATE OR REPLACE TRIGGER lock_cart_push BEFORE INSERT OR UPDATE OR DELETE ON public.storefront_cart_items
+  FOR EACH STATEMENT EXECUTE FUNCTION admin_private.lock_cart_push();
+CREATE OR REPLACE TRIGGER admin_lock_cart_client BEFORE INSERT ON public.rx_push_client
+  FOR EACH STATEMENT WHEN (pg_catalog.current_setting('rx.sync_enabled', true) IN ('true', 'false'))
+  EXECUTE FUNCTION admin_private.lock_cart_push();
+CREATE OR REPLACE TRIGGER admin_note_cart_client AFTER INSERT ON public.rx_push_client
+  REFERENCING NEW TABLE AS added
+  FOR EACH STATEMENT WHEN (pg_catalog.current_setting('rx.sync_enabled', true) IN ('true', 'false'))
+  EXECUTE FUNCTION admin_private.note_cart_client();
+CREATE OR REPLACE TRIGGER admin_count_cart_push AFTER INSERT ON public.rx_push_receipt
+  REFERENCING NEW TABLE AS received
+  FOR EACH STATEMENT WHEN (pg_catalog.current_setting('rx.sync_enabled', true) IN ('true', 'false'))
+  EXECUTE FUNCTION admin_private.count_cart_push();
 
 -- 行级安全：只有本人读写，写后的行记在本人名下
 ALTER TABLE public.storefront_cart_items ENABLE ROW LEVEL SECURITY;

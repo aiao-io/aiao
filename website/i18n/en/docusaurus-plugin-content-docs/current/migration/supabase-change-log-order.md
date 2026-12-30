@@ -1,6 +1,6 @@
 # Supabase change log commit order fix
 
-> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the command in [Upgrade from 0.0.29 and earlier](/migration/supabase-server-change-log.md#upgrade-from-0029-and-earlier), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
 
 When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor and only fetches changes whose `id` is greater than the last position. Auto-increment `id` values are assigned at write time but only become visible to other sessions at commit. When several log-writing transactions run concurrently, the transaction that got its `id` first may commit later:
 
@@ -19,21 +19,13 @@ The adapter also lists SQLSTATE `40P01` (deadlock) as a retryable write failure:
 
 ## Upgrading
 
-Server-side SQL only; the client needs no upgrade, and `01-rx-system-tables.sql` does not need rerunning:
-
-- When the deployed `02-rx-sync-functions.sql` and `04-rx-utils-functions.sql` already match the repository (after completing [Supabase update push migration](./supabase-update-push.md)), rerun the new `02`:
-
-  ```bash
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
-  ```
-
-- When you are still on an earlier version, upgrade 02 and 04 together in one transaction as [Supabase update push migration](./supabase-update-push.md) describes; the trigger comes with the new 02. Do not rerun only 02.
+Server-side SQL only; the client needs no upgrade for this. Run the one command in [Upgrade the Supabase server to 0.1.0](/migration/supabase-server-change-log.md#the-upgrade-command): the trigger comes with 02.
 
 After installing, confirm with the following query — one row is enough:
 
 ```sql
 SELECT tgname FROM pg_trigger
-WHERE tgrelid = 'public.rxdb_change'::regclass AND tgname = 'rxdb_change_serialize_append';
+WHERE tgrelid = 'public.rx_change'::regclass AND tgname = 'rx_change_serialize_append';
 ```
 
 ## The cost
@@ -46,4 +38,8 @@ From writing the first log entry until commit, log-writing transactions queue:
 
 ## Changes already missed before the upgrade
 
-The trigger only guarantees no further misses; already-missed changes are not backfilled automatically: the client's cursor has already passed them. When you suspect a client has missed changes, first confirm its local changes are all pushed, then delete its local database and re-sync from scratch. In 0.0.31 and earlier, reload the page after deleting the database and before connecting again; later versions can reconnect in the same page. If your app sets its own `clientId`, change it to an unused one before reconnecting; see [clientId conflicts](../adapters/supabase.md#clientid-conflicts).
+The trigger only guarantees no further misses; already-missed changes are not backfilled automatically: the client's cursor has already passed them.
+
+The upgrade to the 0.1.0 server scripts rebuilds the log of tables without buckets. Every device downloads those tables once more, and the missed changes come in with them. Tables synced by authorized buckets are not downloaded again, so they still need the steps below.
+
+When you suspect a client has missed changes, first confirm its local changes are all pushed, then delete its local database and re-sync from scratch. In 0.0.31 and earlier, reload the page after deleting the database and before connecting again; later versions can reconnect in the same page. If your app sets its own `clientId`, change it to an unused one before reconnecting; see [clientId conflicts](../adapters/supabase.md#clientid-conflicts).

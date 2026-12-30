@@ -89,6 +89,10 @@
       "executableBy": ["authenticated"],
       "securityDefiner": false
     },
+    "rx_branch_snapshots(p_changes jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
     "rx_bucket_snapshot_point(p_namespace text, p_entity text, p_bucket text, p_branch_ids text[])": {
       "executableBy": ["anon", "authenticated"],
       "securityDefiner": true
@@ -117,6 +121,14 @@
       "executableBy": [],
       "securityDefiner": true
     },
+    "rx_change_fingerprint(p_change jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_change_fingerprint(p_namespace text, p_entity text, p_entity_id text, p_branch_id text, p_created_at timestamp with time zone)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
     "rx_change_serialize_append()": {
       "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
       "securityDefiner": false
@@ -128,6 +140,14 @@
     "rx_claim_branch(p_branch_id text)": {
       "executableBy": [],
       "securityDefiner": true
+    },
+    "rx_compare_pushed_rows(p_entities jsonb)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_edit_time(p_time timestamp with time zone)": {
+      "executableBy": [],
+      "securityDefiner": false
     },
     "rx_enable_sync_for_branch(p_branches jsonb)": {
       "executableBy": ["authenticated"],
@@ -149,6 +169,10 @@
       "executableBy": ["anon", "authenticated"],
       "securityDefiner": false
     },
+    "rx_excluded_rows()": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
     "rx_execute_batch_update(p_table text, p_schema text, p_data jsonb, p_return_rows boolean)": {
       "executableBy": ["authenticated"],
       "securityDefiner": false
@@ -157,11 +181,27 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
+    "rx_finish_push(p_changes jsonb, p_known jsonb, p_groups jsonb, p_entities jsonb, p_receipts boolean)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_hidden_columns(p_table oid)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
     "rx_id_array_type(p_table text, p_schema text)": {
       "executableBy": ["authenticated"],
       "securityDefiner": false
     },
-    "rx_insert_changes(p_changes jsonb)": {
+    "rx_index_columns(p_index oid, OUT names text[], OUT definition text)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_insert_branch_changes(p_changes jsonb, p_sources jsonb)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_is_follow_up_change(p_id integer)": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
@@ -177,8 +217,32 @@
       "executableBy": [],
       "securityDefiner": false
     },
+    "rx_kept_change_logs(OUT log regclass, OUT last_id integer)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_known_changes(p_changes jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_known_row(p_row jsonb, p_known jsonb, p_namespace text, p_entity text, p_entity_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
     "rx_log_change_trigger()": {
       "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_log_row_change(p_table oid, p_namespace text, p_entity text, p_before jsonb, p_after jsonb)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_mark_utc(p_row jsonb, p_columns text[])": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
+      "securityDefiner": false
+    },
+    "rx_merge_pending_changes()": {
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_mutations(p_upserts jsonb, p_deletes jsonb, p_changes jsonb, p_skip_sync boolean, p_updates jsonb, p_receipts boolean, p_deferred_columns jsonb, p_backend_id uuid)": {
@@ -213,6 +277,18 @@
       "executableBy": ["authenticated"],
       "securityDefiner": false
     },
+    "rx_old_values_differ(p_table regclass, p_before jsonb, p_believed jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_order_by_needs(p_count integer, p_node integer[], p_needs integer[], p_level integer[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_order_pending_changes()": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
     "rx_pending_change_counts(p_probes jsonb, p_branch_ids text[])": {
       "executableBy": ["anon", "authenticated"],
       "securityDefiner": false
@@ -229,8 +305,20 @@
       "executableBy": ["authenticated"],
       "securityDefiner": false
     },
+    "rx_push_owner()": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_push_requests(p_groups jsonb, p_entities jsonb)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
     "rx_record_change_history(p_change_id integer, p_namespace text, p_entity text, p_entity_id text, p_bucket text, p_type text, p_patch jsonb, p_inverse_patch jsonb, p_before jsonb, p_after jsonb, p_source text)": {
       "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_removed_in_push(p_table regclass, p_ids text[])": {
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_rotate_backend_id()": {
@@ -259,6 +347,10 @@
     },
     "rx_sync_exchange(p_backend_id uuid, p_requests jsonb, p_limit integer)": {
       "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rx_synced_entity(p_table oid)": {
+      "executableBy": ["authenticated"],
       "securityDefiner": false
     },
     "rx_team.commit_event(p_team_id text, p_ref text)": {
@@ -353,9 +445,41 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
+    "rx_text_numbers(p_row jsonb, p_values jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_time_columns(p_table oid)": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
+      "securityDefiner": false
+    },
+    "rx_unique_values(p_index oid)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rx_unsent_groups(p_groups jsonb, p_changes jsonb, p_known jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
     "rx_update_timestamp_trigger()": {
       "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
       "securityDefiner": false
+    },
+    "rx_utc_time(p_value jsonb)": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
+      "securityDefiner": false
+    },
+    "rx_walk_needs(p_count integer, p_node integer[], p_needs integer[], p_keep boolean[], OUT rank integer[], OUT ring integer[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_wanted_row(p_row jsonb, p_typed jsonb, p_values jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_write_changes(p_push jsonb)": {
+      "executableBy": [],
+      "securityDefiner": true
     },
     "storefront_cancel_order(p_command jsonb)": {
       "executableBy": ["authenticated"],
@@ -950,6 +1074,16 @@
         "admin_collaboration": []
       }
     },
+    "rx_change_before_rebuild": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
     "rx_change_history": {
       "kind": "r",
       "rls": true,
@@ -975,6 +1109,46 @@
       "rls": false,
       "privileges": {
         "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_change_pending": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_change_pending_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_push_client": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "rx_push_receipt": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
         "anon": [],
         "rx_team_commands": [],
         "admin_collaboration": []
@@ -1411,6 +1585,21 @@
       "type": 19,
       "enabled": true
     },
+    "rx_push_client.admin_lock_cart_client": {
+      "function": "admin_private.lock_cart_push()",
+      "type": 6,
+      "enabled": true
+    },
+    "rx_push_client.admin_note_cart_client": {
+      "function": "admin_private.note_cart_client()",
+      "type": 4,
+      "enabled": true
+    },
+    "rx_push_receipt.admin_count_cart_push": {
+      "function": "admin_private.count_cart_push()",
+      "type": 4,
+      "enabled": true
+    },
     "rx_team.invitations.admin_invitations_decline_usable": {
       "function": "admin_private.invitation_decline_usable()",
       "type": 19,
@@ -1474,6 +1663,11 @@
     "storefront_cart_items.count_cart_write": {
       "function": "admin_private.count_cart_write()",
       "type": 21,
+      "enabled": true
+    },
+    "storefront_cart_items.lock_cart_push": {
+      "function": "admin_private.lock_cart_push()",
+      "type": 30,
       "enabled": true
     },
     "storefront_cart_items.rx_sync_trigger": {

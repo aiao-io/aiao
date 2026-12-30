@@ -1,6 +1,6 @@
 # Supabase remote identity and remote resets
 
-> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the full set of commands in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md): the `rx-sync-access-upgrade.sql` in that set also creates the remote identity table, so you do not need to run step 1 below by hand. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet, upgrade it with the command in [Upgrade from 0.0.29 and earlier](/migration/supabase-server-change-log.md#upgrade-from-0029-and-earlier), which already includes the server changes on this page. For renamed or newly installed databases, read `rxdb_` on this page as `rx_`.
 
 When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor. That `id` is only monotonic within one database: after the database is torn down and rebuilt, or after the change log is wiped with `TRUNCATE ... RESTART IDENTITY`, `id` counting restarts from the beginning, and an existing client's cursor skips past all of the new database's `id`s:
 
@@ -53,39 +53,18 @@ With the working tree plugin installed, pulling again does not record rows you a
 
 ## Upgrading
 
-Update the server-side SQL first, then upgrade the client. A new client against old SQL reports `Could not find the function public.rxdb_backend_id` from the sync entry points.
+Upgrade the server first, then the client. A new client against old SQL reports `Could not find the function public.rxdb_backend_id` from the sync entry points.
 
-Run the following three steps in order; each is safe to repeat:
+On the server, run the one command in [Upgrade the Supabase server to 0.1.0](/migration/supabase-server-change-log.md#the-upgrade-command). These steps concern the remote identity:
 
-1. Create the identity table. This fragment comes from `docker/sql/01-rx-system-tables.sql`; there is no need to rerun the whole 01:
-
-   ```sql
-   CREATE TABLE IF NOT EXISTS public.rxdb_backend (
-     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-     id uuid NOT NULL DEFAULT gen_random_uuid(),
-     "createdAt" timestamptz(3) NOT NULL DEFAULT now()
-   );
-
-   INSERT INTO public.rxdb_backend DEFAULT VALUES
-   ON CONFLICT (singleton) DO NOTHING;
-   ```
-
-2. Rerun the new `docker/sql/02-rx-sync-functions.sql`, which installs `rxdb_backend_id()` and the rotation trigger. The functions in 02 reference this table, so complete step 1 first:
-
-   ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
-   ```
-
-3. Rerun `docker/sql/production/rx-change-grants.sql` to revoke `anon` / `authenticated` write access to `rxdb_backend`. If a client could modify this row, it could make every client believe the remote was reset and stop syncing:
-
-   ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
-   ```
+- `production/rx-sync-access-upgrade.sql` creates the identity table `rxdb_backend` and generates its first value. An existing value stays the same, so the upgrade does not stop any client.
+- 02 installs `rxdb_backend_id()` and the rotation trigger.
+- The production permission script revokes the write privileges of `anon` / `authenticated` on this table.
 
 Afterwards, confirm with the following query — one uuid is enough:
 
 ```sql
-SELECT public.rxdb_backend_id();
+SELECT public.rx_backend_id();
 ```
 
 ### Local database
@@ -114,9 +93,9 @@ On the first sync after the client upgrade, existing sync records bind to the re
 
 The new `docker/sql/04-rx-utils-functions.sql` gives `rx_mutations` an optional parameter `p_backend_id`: when it is given, the function compares it with `rx_backend_id()` on entry and again after writing the log; on a mismatch it raises `RX005` and the whole transaction rolls back — no business row, log entry, change history or realtime notification is left — with the remote's current identity in `DETAIL`. `rx_server_protocol()` now declares `pushBackendCheck: 1`.
 
-Upgrading the server: run the new 04 and the production grants script in one transaction, `psql --single-transaction -f docker/sql/04-rx-utils-functions.sql -f docker/sql/production/rx-change-grants.sql`. The new 04 drops the seven-parameter `rx_mutations` for the eight-parameter one, and the grants script grants the new signature; 04 restores the platform default `rx_caller_can_edit`, so deployments that override it reload their override before the production grants script. Older clients do not pass the parameter and keep pushing with the same response shape.
+Upgrading the server: run the one command in [Upgrade the Supabase server to 0.1.0](/migration/supabase-server-change-log.md#the-upgrade-command). The new 04 drops the seven-parameter `rx_mutations` for the eight-parameter one, and the grants script grants the new signature. Older clients do not pass the parameter and keep pushing with the same response shape.
 
-After upgrading the client, the adapter finds `pushBackendCheck` when it connects, and the sync plugin sends every `pushRepository()` batch with the identity the local sync records are bound to, so it no longer asks the remote separately before committing the receipts; when the bucket exchange (`bucketExchange`) is negotiated, `pullRepository()` and `pull()` without a repository filter are checked by the exchange inside the request in the same way. When every local sync record is bound to the same identity, these three entries do not ask the remote on entry; when records are not bound yet, or bound to different identities, they ask first as before. A mismatch still raises `RemoteBackendMismatchError`. A receipt proves the batch belonged to this remote when it was written: if the remote is rebuilt after the last batch but before the receipts are committed, the batch is still recorded and is not re-pushed after a rebind — the same as a rebuild between two syncs. Against an un-upgraded server, or when the protocol probe got no answer at connect, the client keeps checking separately. If the server rolls back to the old SQL after the client connected, a push carrying `p_backend_id` fails with `SupabaseConfigError`, and reconnecting falls back to the old protocol.
+After upgrading the client, the adapter finds `pushBackendCheck` when it connects, and the sync plugin sends every `pushRepository()` batch with the identity the local sync records are bound to, so it no longer asks the remote separately before committing the receipts; when the bucket exchange (`bucketExchange`) is negotiated, `pullRepository()` and `pull()` without a repository filter are checked by the exchange inside the request in the same way. When every local sync record is bound to the same identity, these three entries do not ask the remote on entry; when records are not bound yet, or bound to different identities, they ask first as before. A mismatch still raises `RemoteBackendMismatchError`. A receipt proves the batch belonged to this remote when it was written: if the remote is rebuilt after the last batch but before the receipts are committed, the batch is still recorded and is not re-pushed after a rebind — the same as a rebuild between two syncs. Against an un-upgraded server, or when the protocol probe got no answer at connect, clients up to 0.0.33 keep checking separately. If the server rolls back to the old SQL after the client connected, a push carrying `p_backend_id` fails with `SupabaseConfigError`, and reconnecting falls back to the old protocol.
 
 Custom remote adapters: `AiaoRxAdapterRemoteBase.supportsExpectedBackendId` defaults to `false`. An implementation that answers `true` has the remote compare `RemoteMergeOptions.expectedBackendId` in the same transaction as the write and returns the identity the remote read in `RemoteMergeResult.backendId`; on a different identity nothing may be written and `results` is empty.
 
@@ -124,9 +103,9 @@ Custom remote adapters: `AiaoRxAdapterRemoteBase.supportsExpectedBackendId` defa
 
 The new `docker/sql/04-rx-utils-functions.sql` adds `rx_mutations_reconcile`: a write and the reconcile read after it happen in one transaction (US-044), optionally as a conditional write against the cursor (US-247). When another client has written to the log after the local cursor, a conditional write writes nothing and returns the page read from the cursor. `rx_server_protocol()` now declares `mutationsReconcile: 1`.
 
-Upgrading the server: as in the previous section, run the new 04 and the production grants script in one transaction. The new function is granted to `authenticated` only. The signature and response of `rx_mutations` do not change, and older clients keep pushing as before.
+Upgrading the server: the same command as in the previous section. The new function is granted to `authenticated` only. The signature and response of `rx_mutations` do not change, and older clients keep pushing as before.
 
-After upgrading the client, `pushRepository(…, { conditional: true })` uses the new function when the server declares `mutationsReconcile`: one request usually completes the write, and the `pullRepository()` right after it commits the page that came back. Against an un-upgraded server the capability is not negotiated, and a conditional push falls back to the old pull-then-push with the same result. Pushes without `conditional` are unchanged.
+After upgrading the client, `pushRepository(…, { conditional: true })` uses the new function when the server declares `mutationsReconcile`: one request usually completes the write, and the `pullRepository()` right after it commits the page that came back. Against an un-upgraded server, clients up to 0.0.33 do not negotiate the capability, and a conditional push falls back to the old pull-then-push with the same result. Pushes without `conditional` are unchanged.
 
 A server-side command in your product that clears the same bucket (for example, checkout clearing the cart) joins the conditional write by taking the same bucket lock before writing business rows and the log: `pg_advisory_xact_lock(hashtext('rx_bucket'), hashtext(<bucket>))`.
 

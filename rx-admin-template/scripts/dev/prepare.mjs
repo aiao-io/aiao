@@ -2,8 +2,8 @@
  * nx dev 的本地栈准备（`rx-admin-template:dev-stack`），每次启动都执行，全部幂等：
  * 1. 确认 Docker 在运行，起本地 Supabase 栈（与发布预演共用 `deploy/local/`，含 Studio；首次运行生成 `.env.local`）；
  * 2. 以迁移所有者按安装清单安装（ADMIN-US-281：平台的日志同步 SQL 同一个事务，再全部产品迁移，最后安装集核对）、设协作专用角色的口令，
- *    等 PostgREST 读到协作的只读投影。ADMIN-US-281 之前建的本地栈只装了产品迁移，安装步骤会停止并提示从零重建
- *    （`pnpm nx run rx-admin-template:local-down -- --volumes`，或开发导航的「重置数据」）；
+ *    等 PostgREST 读到协作的只读投影。平台 SQL 是旧版的本地栈，安装步骤一并升级、照业务表重做日志。ADMIN-US-281 之前建的本地栈
+ *    只装了产品迁移，安装步骤会停止并提示从零重建（`pnpm nx run rx-admin-template:local-down -- --volumes`，或开发导航的「重置数据」）；
  * 3. 按稳定键初始化一个工作台（D-25：一个部署一个工作台；已有即返回），初始管理员是本地栈的初始管理员，主干保护为可信初始化的
  *    默认档「需要审核」（一个审核阶段）；两种进入主干的流程靠切换主干保护覆盖（ADMIN-US-237、ADMIN-US-243）；
  * 4. 其余测试账号在 Auth 里备好（邮箱已验证），不是有效成员的经邀请与接受邀请加入工作台（平台的成员与邀请 RPC，以账号本人的身份调用，
@@ -115,7 +115,13 @@ async function collaborationServer() {
 }
 
 /**
- * 按安装清单安装并核对（与发布流水线第 1 步同一套）：只装了产品迁移的旧本地栈停止并提示从零重建；核对有偏差时逐条列出并失败。
+ * 安装停下来、本地开发从零重建就行的两种错误：库的起点装不了；平台从旧版升级时，重做日志列出了要人看过的内容。后一种的消息里写着两个
+ * 环境变量，只有部署用的安装命令读它们，本地开发不读。
+ */
+const rebuildFromScratch = ['InstallRefused', 'ChangeLogReview'];
+
+/**
+ * 按安装清单安装并核对（与发布流水线第 1 步同一套）：{@link rebuildFromScratch} 的错误另提示从零重建；核对有偏差时逐条列出并失败。
  *
  * @param {any} server 协作包的服务端产物
  * @param {import('pg').Pool} pool 迁移所有者的连接池
@@ -124,7 +130,7 @@ export async function installDevelopment(server, pool) {
   const client = await pool.connect();
   try {
     const report = await server.installAdmin(client, { log: line => console.info(`安装：${line}`) }).catch(error => {
-      if (error?.name === 'InstallRefused')
+      if (rebuildFromScratch.includes(error?.name))
         throw new Error(
           `${error.message}\n本地开发栈从零重建：pnpm nx run rx-admin-template:local-down -- --volumes，再 pnpm nx dev rx-admin-template（会清空本地数据）`,
           { cause: error }

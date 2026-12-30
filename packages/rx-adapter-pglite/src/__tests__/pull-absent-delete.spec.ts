@@ -1,8 +1,9 @@
 /**
  * @fileoverview 远端说删、本机已经没有这一行：拉取照常往前走，也不再发删除事件。
  *
- * 服务器不许删一个文件、却许删它的文件夹：文件的删除被拒，文件夹删掉时服务端把文件级联带走，再补一条不带前像的删除日志。
+ * 服务器不许删一个文件、却许删它的文件夹：文件的删除被拒，文件夹删掉时服务端把文件级联带走，再补一条删除日志。
  * 推的那台设备早就没有这个文件了。读不到行就报错的话，整批回滚、水位不动，之后每次拉取都停在同一条日志上。
+ * 这条日志带着删之前的整行（`inversePatch`）；有分区的表日志不带内容，0.0.33 及更早的参考 SQL 补的删除也不带。两种都要拉得过去。
  *
  * 远端是装了真实参考 SQL（`docker/sql`）的另一个 PGlite 库：谁被拒、级联之后补什么日志，全由数据库说了算。
  */
@@ -176,6 +177,13 @@ class Server {
     await this.#db.query('INSERT INTO public.locked_rows VALUES ($1)', [id]);
   }
 
+  /** 去掉服务端补的删除日志里的内容，跟有分区的表、更早的参考 SQL 写的一样 */
+  async stripImplicitDeletes(): Promise<void> {
+    await this.#db.exec(
+      `UPDATE public.rx_change SET patch = NULL, "inversePatch" = NULL WHERE type = 'DELETE' AND "clientId" IS NULL`
+    );
+  }
+
   async rowsByIds(table: string, ids: readonly string[]): Promise<Row[]> {
     return (await this.#db.query<Row>(`SELECT * FROM public."${table}" WHERE id = ANY($1::uuid[])`, [ids])).rows;
   }
@@ -258,6 +266,10 @@ class ServerRemote extends ScriptedRemote {
     );
   }
 }
+
+/** 服务端补的删除日志：带着删之前的整行，或者不带内容 */
+const LOG_FORMS = ['日志带着整行', '日志不带内容'] as const;
+type LogForm = (typeof LOG_FORMS)[number];
 
 /** 删除事件里要看的三样 */
 type Removal = readonly [entity: string, id: unknown, title: unknown];
@@ -362,7 +374,7 @@ describe('拉到的删除，本机已经没有这一行', () => {
   };
 
   /** 文件不许删、文件夹许删：文件的删除被拒，随后被服务端级联带走 */
-  const refuseTheFile = async (): Promise<Device> => {
+  const refuseTheFile = async (form: LogForm): Promise<Device> => {
     const mine = await open('甲');
     const folderId = await mine.create('AbsentFolder', { title: '旧' });
     const fileId = await mine.create('AbsentFile', { title: '锁住的', folderId });
@@ -370,9 +382,11 @@ describe('拉到的删除，本机已经没有这一行', () => {
     await server.lock(fileId);
     await mine.remove('AbsentFolder', folderId);
     expect(await mine.push()).toEqual(['AbsentFile denied']);
+    if (form === '日志不带内容') await server.stripImplicitDeletes();
     const implicit = (await server.log()).filter(({ type, clientId }) => type === 'DELETE' && clientId === null);
+    const row = expect.objectContaining({ id: fileId, title: '锁住的', folderId });
     expect(implicit.map(({ entity, entityId, inversePatch }) => [entity, entityId, inversePatch])).toEqual([
-      ['AbsentFile', fileId, null]
+      ['AbsentFile', fileId, form === '日志带着整行' ? row : null]
     ]);
     return mine;
   };
@@ -391,8 +405,8 @@ describe('拉到的删除，本机已经没有这一行', () => {
   });
   afterAll(() => server.close());
 
-  it('子行的删除被拒、又被服务端级联删掉：接着拉得到别人的改动', async () => {
-    const mine = await refuseTheFile();
+  it.each(LOG_FORMS)('子行的删除被拒、又被服务端级联删掉：接着拉得到别人的改动（%s）', async form => {
+    const mine = await refuseTheFile(form);
     await pushFromElsewhere('新');
 
     await mine.pull();
@@ -403,8 +417,8 @@ describe('拉到的删除，本机已经没有这一行', () => {
     expect(await mine.titles()).toEqual({ AbsentFolder: ['新', '更新'], AbsentFile: [] });
   });
 
-  it('没有真的删行：不发删除事件，变更历史也不多出记录', async () => {
-    const mine = await refuseTheFile();
+  it.each(LOG_FORMS)('没有真的删行：不发删除事件，变更历史也不多出记录（%s）', async form => {
+    const mine = await refuseTheFile(form);
     // 本机删除时的两条事件是异步送到的，等它们到齐再拉
     await vi.waitFor(() => expect(mine.removals).toHaveLength(2));
     const [history, watermarks] = [await mine.history(), await mine.watermarks()];
@@ -415,8 +429,8 @@ describe('拉到的删除，本机已经没有这一行', () => {
     expect(await mine.history()).toEqual(history);
   });
 
-  it('已经卡住的设备：水位还停在原处，下一次拉取自己恢复', async () => {
-    const mine = await refuseTheFile();
+  it.each(LOG_FORMS)('已经卡住的设备：水位还停在原处，下一次拉取自己恢复（%s）', async form => {
+    const mine = await refuseTheFile(form);
     await pushFromElsewhere('新');
     const stuckAt = await mine.watermarks();
     // 旧版本写完这一批、派发事件时报错，整批回滚

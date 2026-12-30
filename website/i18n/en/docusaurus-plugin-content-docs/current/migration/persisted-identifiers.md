@@ -107,17 +107,7 @@ instead of a `PGRST202` on every request. An old client connected to a renamed s
 
 1. **Back up** the database (`pg_dump` or a Supabase backup).
 2. **Pause writes**: stop background jobs that write to the log and ask users to pause editing. Online clients report an error and stop syncing after the upgrade; their local writes are kept and pushed as usual once the client is upgraded.
-3. Run the rename script, the catch-up script, the new 02 and 04, your overrides and the production permission script **in one transaction**:
-
-   ```bash
-   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-     -f docker/sql/production/rx-rename-upgrade.sql \
-     -f docker/sql/production/rx-sync-access-upgrade.sql \
-     -f docker/sql/02-rx-sync-functions.sql \
-     -f docker/sql/04-rx-utils-functions.sql \
-     -f path/to/your-overrides.sql \
-     -f docker/sql/production/rx-change-grants.sql
-   ```
+3. **Run one command**: follow [Upgrade from 0.0.29 and earlier](/migration/supabase-server-change-log.md#upgrade-from-0029-and-earlier). The rename script goes first, and everything runs in one transaction. That page also covers how to generate the completion script the command needs, how long the upgrade takes, and when it stops.
 
 4. **Upgrade the clients**.
 
@@ -130,13 +120,13 @@ What the rename script does:
 | Functions                     | `public.rxdb_*` functions are renamed one by one by signature. Then references to old names, old transaction settings and old channels are rewritten in the bodies of **all** functions. Platform functions are then replaced when the new 02 and 04 are replayed; your own functions (for example one that queries `public.rxdb_change`) follow the new names from here on                                                                                                      |
 | Check before commit           | On commit it checks that the batch is complete: no old-named object was recreated, no function body uses an old name, the receive policy uses the new channel (the production permission script was run), the new 04 was replayed, and no extension point was reset to its default. If any of this fails, the whole batch rolls back and every reason is listed                                                                                                                  |
 
-What the other files do: `rx-sync-access-upgrade.sql` adds the system objects introduced after 0.0.28 to databases coming from that release (the bucket column, the registration table, branch owners, the remote identity, the change history) and does nothing on newer databases. The new 02 and 04 rebuild all platform functions. The production permission script tightens privileges and switches the Realtime receive policy to the `rx:changes` channel; it must run last. With the Supabase SQL Editor, put `BEGIN;`, the full content of these files and `COMMIT;` into **one run**. The `NOTIFY pgrst` at the end of the rename script refreshes the PostgREST schema cache; if functions are still reported as missing, run `NOTIFY pgrst, 'reload schema';` once more.
+What the other files in the command do is listed in the table under [The upgrade command](/migration/supabase-server-change-log.md#the-upgrade-command). `rx-sync-access-upgrade.sql` adds the system objects that a database coming from 0.0.28 lacks (the bucket column, the registration table, branch owners, the remote identity, the change history). The production permission script switches the Realtime receive policy to the `rx:changes` channel; it must run last. The `NOTIFY pgrst` at the end of the rename script refreshes the PostgREST schema cache; if functions are still reported as missing, run `NOTIFY pgrst, 'reload schema';` once more.
 
 After upgrading a database that comes from 0.0.28, also register owners for the non-main branches still in use, as described in the [change-log sync migration](/migration/supabase-sync-access.md#3-register-owners-for-existing-branches), using the `rx_*` table names.
 
 ### Overridden extension points
 
-If your deployment overrides `rx_caller_buckets()`, `rx_caller_grants()` or `rx_caller_can_edit()`, the new 02 and 04 reset them to the platform default. First **change `rxdb_` to `rx_`** in your override files, then load them after 04 and before the production permission script.
+If your deployment overrides `rx_caller_buckets()`, `rx_caller_grants()` or `rx_caller_can_edit()`, the new 02 and 04 reset them to the platform default. First **change `rxdb_` to `rx_`** in your override files, then pass them in the `your-overrides.sql` line of the command.
 
 The rename script remembers the definitions these three functions had before the rename. If they differ on commit (because they were reset to the default), it refuses to commit, and the error includes the earlier definition so that you can add it to your override file. If an override file still uses the old names, it creates an `rxdb_*` function again after the rename, which is refused as well. When you are sure that a function was only the platform default of an earlier version and can take the new default, add this in the same transaction:
 
@@ -162,7 +152,7 @@ For a database that only ran `rx-identity-grants-only.sql` (identity and grants 
 ## Rolling back
 
 - **A failure while running**: the whole batch is one transaction and rolls back on its own. The database stays under the old names; fix the problem and run it again.
-- **Going back to 0.0.29 after committing**: first roll the clients back to a 0.0.29 build, then rename back symmetrically (the same list of objects, `rx_` → `rxdb_`), and finally replay the 0.0.29 versions of 02, 04 and the production permission script. The format of log rows did not change, so changes written before and after the rollback can all be pulled. There is no ready-made rollback script; rehearse on a copy of the database first.
+- **Going back to 0.0.29 after committing**: first roll the clients back to a 0.0.29 build. If the database has been upgraded to 0.1.0, go back to the scripts of 0.0.30 to 0.0.33 next, as described in [Go back to the previous version](/migration/supabase-server-change-log.md#go-back-to-the-previous-version). Then rename back symmetrically (the same list of objects, `rx_` → `rxdb_`), and finally replay the 0.0.29 versions of 02, 04 and the production permission script. The rename does not change the format of log rows, so changes written before and after the rollback can all be pulled. There is no ready-made script for renaming back; rehearse on a copy of the database first.
 - **Local databases**: the rename is one-way. To go back to an older release, restore the backup you exported before upgrading in that older release.
 
 ## Frozen names

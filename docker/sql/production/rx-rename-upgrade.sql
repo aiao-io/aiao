@@ -10,17 +10,21 @@
 -- 执行: 本脚本必须与下面这些文件在**同一个事务**里按顺序执行（psql --single-transaction）；任一步失败整批回滚，
 --   库停在升级前的旧名状态。plpgsql 函数体是文本，改名不改写函数体，所以之后必须重放新版 02、04：
 --
---   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
+--   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statement_timeout = 0" \
 --     -f docker/sql/production/rx-rename-upgrade.sql \
 --     -f docker/sql/production/rx-sync-access-upgrade.sql \
 --     -f docker/sql/02-rx-sync-functions.sql \
 --     -f docker/sql/04-rx-utils-functions.sql \
 --     -f path/to/your-overrides.sql \
+--     -f path/to/entity-tables.sql \
+--     -f docker/sql/production/rx-change-log-rebuild.sql \
 --     -f docker/sql/production/rx-change-grants.sql
 --
 --   - rx-sync-access-upgrade.sql 给从 0.0.28 升上来的库补齐 01 之后新增的系统对象；更新的库上它什么都不做，一律带上。
 --   - your-overrides.sql 是部署方自己覆盖过的扩展点（rx_caller_buckets、rx_caller_grants、rx_caller_can_edit 等），
---     **先把文件里的旧名改成新名**，放在 04 之后、生产权限脚本之前。没有覆盖就不要这一行。
+--     **先把文件里的旧名改成新名**，放在 04 之后、重做日志之前。没有覆盖就不要这一行。
+--   - entity-tables.sql 由 @aiao/supabase-sql 的 entityTablesSql() 照应用的实体生成，补上缺的列与没登记的表。
+--   - rx-change-log-rebuild.sql 照业务表把旧日志重做一次；要人看过才能继续的，列全再报错，见它的文件头。
 --   - 只部署了最小安装集（rx-identity-grants-only.sql）的库：本脚本 → rx-identity-grants-only.sql → 自己的
 --     rx_caller_grants 覆盖，同一个事务。
 --   - Supabase SQL Editor：把 BEGIN;、这几份文件的完整内容与 COMMIT; 放在同一次执行里，不要分开提交。

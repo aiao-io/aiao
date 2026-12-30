@@ -1,6 +1,6 @@
 # Supabase 变更日志提交顺序修复
 
-> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接照[从 0.0.29 及更早的版本升级](/migration/supabase-server-change-log.md#从-0029-及更早的版本升级)的命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
 
 `@aiao/rx-adapter-supabase` 拉取远端变更时，以 `rxdb_change` 的自增 `id` 为游标，每次只取 `id` 大于上次位置的变更。
 自增 `id` 在写入时分配、提交时才对其他会话可见。几个写日志的事务并发时，先拿到 `id` 的事务可能更晚提交：
@@ -21,21 +21,13 @@ A 和 B 可以是两个客户端的推送，也可以是推送与直写业务表
 
 ## 升级
 
-只需更新服务端 SQL，客户端不用升级，`01-rx-system-tables.sql` 也不用重跑：
-
-- 部署里的 `02-rx-sync-functions.sql` 与 `04-rx-utils-functions.sql` 已经和仓库一致时（已完成 [Supabase 修改推送语义迁移](./supabase-update-push.md)），重新执行一次新版 `02`：
-
-  ```bash
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
-  ```
-
-- 还停在更早的版本时，按 [Supabase 修改推送语义迁移](./supabase-update-push.md)在同一事务里一起升级 02 和 04，触发器随新版 02 一并装上。不要只重跑 02。
+只需更新服务端 SQL，客户端不用为此升级：执行[升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md#升级命令)那一条命令，触发器随 02 装上。
 
 装好后用下面的查询确认，返回一行即可：
 
 ```sql
 SELECT tgname FROM pg_trigger
-WHERE tgrelid = 'public.rxdb_change'::regclass AND tgname = 'rxdb_change_serialize_append';
+WHERE tgrelid = 'public.rx_change'::regclass AND tgname = 'rx_change_serialize_append';
 ```
 
 ## 代价
@@ -49,5 +41,8 @@ WHERE tgrelid = 'public.rxdb_change'::regclass AND tgname = 'rxdb_change_seriali
 ## 升级前已经漏掉的变更
 
 触发器只保证之后的变更不再漏，已经漏掉的不会自动补回：客户端的游标已经越过了它们。
+
+升级到 0.1.0 的服务端脚本时，没有分区的表会把日志重做一遍，每台设备整份重新下载一次，漏掉的随之补上。按授权分区同步的表不重新下载，还要照下面的办法处理。
+
 怀疑某个客户端漏过变更时，先确认它的本地变更都已推送，再删掉本地库重新同步，从头拉取一遍。
 0.0.31 及更早的版本，删库之后要刷新页面再连接；之后的版本在同一个页面里重新连接即可。应用自己指定了 `clientId` 的，要在重新连接之前换一个没用过的，见 [clientId 冲突](../adapters/supabase.md#clientid-冲突)。

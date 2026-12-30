@@ -1,6 +1,6 @@
 # Supabase 成员权限
 
-> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。只部署了授权函数的库同样先改名，见那一页的「只部署了授权函数的库」。
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接照[从 0.0.29 及更早的版本升级](/migration/supabase-server-change-log.md#从-0029-及更早的版本升级)的命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。只部署了授权函数的库同样先改名，见[只部署了授权函数的库](/migration/persisted-identifiers.md#只部署了授权函数的库)。
 
 US-234 在远端加了两个函数，说明调用者在各作用域上有哪些成员权限：`rxdb_caller_grants()` 一个作用域一行，`rxdb_caller_scopes(p_permission)` 列出带有某项权限的作用域键。业务表的写策略与远端变更历史的判定都可以经它们读同一份授权，同一个租户里就能分出管理员（能改）与员工（只能看）。用法见 <a href="/docs/adapters/supabase#配置成员权限">Supabase 适配器的配置成员权限</a>。
 
@@ -18,16 +18,9 @@ US-234 在远端加了两个函数，说明调用者在各作用域上有哪些�
 
 ### 1. 更新服务端 SQL
 
-04 与生产权限脚本在同一个事务里执行，任一步失败整批回滚。04 每次执行都会把 `rxdb_caller_can_edit` 恢复成平台默认（远端变更历史的判定，见<a href="/docs/adapters/supabase#按自己的权限模型判定">按自己的权限模型判定</a>），覆盖过它的部署把自己的覆盖放在生产权限脚本之前：
+执行[升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md#升级命令)那一条命令，两个函数在 04 里。04 每次执行都会把 `rxdb_caller_can_edit` 恢复成平台默认（远端变更历史的判定，见<a href="/docs/adapters/supabase#按自己的权限模型判定">按自己的权限模型判定</a>），覆盖过它的部署把自己的覆盖放进命令里 `your-overrides.sql` 那一行。
 
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/04-rx-utils-functions.sql \
-  -f path/to/your-caller-can-edit.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
-
-只做这一步就够了：平台默认的授权与现有的写策略、历史判定都对得上，没有人多出或少了权限。使用 Supabase SQL Editor 时，把 `BEGIN;`、几份文件的完整内容和 `COMMIT;` 放在**同一次执行**中。
+只做这一步就够了：平台默认的授权与现有的写策略、历史判定都对得上，没有人多出或少了权限。
 
 ### 2. 按成员权限区分管理员与员工（可选）
 
@@ -54,7 +47,7 @@ WHERE (user_id, tenant_id) IN (SELECT user_id, tenant_id FROM app.tenant_admins)
 
 也可以把判定交给引擎：给实体声明作用域与所需权限（[按作用域的成员权限](/model-definition/permissions.md#scoped-member-permissions)），Supabase 适配器在连接时、同步每一轮进门时读 `rxdb_caller_grants()`，本机当场拒绝越权的写，界面可以订阅 `rxdb.grants.snapshot$`。这样的客户端要在第 1 步装好之后再上线：服务端没有 `rxdb_caller_grants()` 时，连接报 `SupabaseConfigError`（`The server has no public.rxdb_caller_grants() …`），按第 1 步部署之后重新连接即可。没有实体声明作用域的客户端不读这个函数，不受影响。
 
-以后每次重新执行 04（例如别的升级），`rxdb_caller_grants()` 与 `rxdb_caller_can_edit` 都会回到平台默认：同第 1 步，把覆盖放进同一个事务、生产权限脚本之前。
+以后每次执行升级命令，04 都会把 `rxdb_caller_grants()` 与 `rxdb_caller_can_edit` 换回平台默认：同第 1 步，把覆盖放进命令里。
 
 ## 只接身份与授权：最小安装
 

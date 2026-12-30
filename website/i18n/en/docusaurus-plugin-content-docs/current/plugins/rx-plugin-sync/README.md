@@ -83,11 +83,11 @@ The remote merges per entity and lands the whole batch or rejects it as a whole.
 
 `SyncState.lastRejections` is the list of `SyncRejection` entries from the most recent push round that had rejections. Each entry carries the entity (`namespace` / `entity` / `entityId`), the merged remote operation `op`, the SQLSTATE `code`, the classification `reason`, the remote's original `message`, the commit time `at`, and the source `changeIds`:
 
-| `reason`     | Meaning                                                                     | Typical `code` |
-| ------------ | --------------------------------------------------------------------------- | -------------- |
-| `denied`     | Rejected by RLS                                                             | `42501`        |
-| `gone`       | The remote row no longer exists                                             | `RX001`        |
-| `dependency` | A parent entity's push failed, or a row is still under the parent to delete | `23503`        |
+| `reason`     | Meaning                                                                                                                            | Typical `code` |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `denied`     | Rejected by RLS. With the Supabase server scripts of 0.1.0 and later, also a write that a trigger dropped, changed back or blocked | `42501`        |
+| `gone`       | The remote row no longer exists                                                                                                    | `RX001`        |
+| `dependency` | A parent entity's push failed, or a row is still under the parent to delete                                                        | `23503`        |
 
 Two semantics:
 

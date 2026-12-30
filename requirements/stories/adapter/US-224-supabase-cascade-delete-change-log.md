@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-004-future-features
 created: 2026-10-27
-updated: 2026-11-16
+updated: 2026-12-26
 tags: [adapter, supabase, sync, change-log]
 ---
 
@@ -68,6 +68,8 @@ INVEST 检查清单:
 | 9   | 客户端 id 拼写与存储表示不同（如 `numeric` 的 `1` 与 `1.00`），或同步启用在分区根表上 | 推送显式删除（经根表或叶分区）       | 每行只有一条带源映射的 DELETE 日志，不追加隐式重复                                                            | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+AC#8 的日志先后由 [US-250](./US-250-server-written-change-log.md) 接替：一次推送里同一条记录只留一条日志，取自真正落库的行。同批先改过、又随父行没了的子行只有一条删除；同批新建、又随父行没了的没有日志。
 
 ## 技术笔记
 

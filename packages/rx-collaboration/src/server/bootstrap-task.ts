@@ -47,6 +47,19 @@ export function installMode(value: string | undefined): InstallMode {
 }
 
 /**
+ * 解析「重做日志列出来的都看过了」（环境变量 `ADMIN_INSTALL_CHANGE_LOG_CONFIRMED`，平台 US-250）：不给或给空串是没有确认，`on` 是逐行看过、照
+ * 数据库里现在的样子重做。其余取值直接报错：确认会放过平台脚本停下来问的内容，拼错时既不能当成确认，也不能让人以为已经确认了。
+ *
+ * @param value - 环境变量的取值
+ * @returns 确认过没有
+ */
+export function changeLogConfirmed(value: string | undefined): boolean {
+  if (value === undefined || value === '') return false;
+  if (value === 'on') return true;
+  throw new Error(`ADMIN_INSTALL_CHANGE_LOG_CONFIRMED must be on, or not set, got: ${value}`);
+}
+
+/**
  * 解析加为成员的角色（环境变量 `ADMIN_MEMBER_ROLE`）：五个角色预设之一。
  *
  * @param value - 环境变量的取值

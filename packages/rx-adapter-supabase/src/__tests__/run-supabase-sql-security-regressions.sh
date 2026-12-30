@@ -131,7 +131,8 @@ for test_case in "${CASES[@]}"; do
 done
 
 # US-225 AC#19：迁移指南的升级命令整批是一个事务，任一步失败，本次执行里的改动一条也不留下。
-# 哨兵表建在同一次执行的最前面，四份文件按指南的顺序执行，在生产权限脚本之前注入失败。
+# 哨兵表建在同一次执行的最前面，五份文件按指南的顺序执行，在生产权限脚本之前注入失败。
+# 本栈是新建的，日志本来不用重做：去掉「重做过」的标记，让重做脚本照栈上的表真做一遍（US-250）。
 # 失败之后哨兵不在，说明前面执行过的语句全部回滚，没有哪份文件自己提交了事务。
 # 升级成功时业务表权限不变、AiaoRX 对象达到生产模型，由上面的 sync-access-upgrade 用例在事务内验证。
 upgrade_rolls_back_on_failure() {
@@ -139,9 +140,12 @@ upgrade_rolls_back_on_failure() {
   psql_in_db -qc "DROP TABLE IF EXISTS $sentinel" || return 1
   if output="$(psql_in_db --single-transaction \
     -c "CREATE TABLE $sentinel ()" \
+    -c "DROP TABLE public.rx_change_before_rebuild" \
+    -c "SET rx.change_log_confirmed = 'on'" \
     -f "$CONTAINER_SQL_DIR/production/rx-sync-access-upgrade.sql" \
     -f "$CONTAINER_SQL_DIR/02-rx-sync-functions.sql" \
     -f "$CONTAINER_SQL_DIR/04-rx-utils-functions.sql" \
+    -f "$CONTAINER_SQL_DIR/production/rx-change-log-rebuild.sql" \
     -c "DO \$\$ BEGIN RAISE EXCEPTION 'injected upgrade failure'; END \$\$" \
     -f "$CONTAINER_SQL_DIR/production/rx-change-grants.sql" 2>&1)"; then
     echo "sync-access-upgrade-atomic: the upgrade must fail at the injected step" >&2

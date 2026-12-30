@@ -97,6 +97,8 @@ const platformSql = [
   '02-rx-sync-functions.sql',
   '04-rx-utils-functions.sql',
   'production/rx-change-grants.sql',
+  'production/rx-change-log-rebuild.sql',
+  'production/rx-change-log-downgrade.sql',
   'production/rx-sync-access-upgrade.sql'
 ];
 /** 两种安装方式各自的核对基线，相对包根。 */

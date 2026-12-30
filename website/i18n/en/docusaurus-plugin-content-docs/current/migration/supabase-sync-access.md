@@ -1,6 +1,6 @@
 # Supabase change-log sync for signed-in users only
 
-> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet (0.0.29 and earlier included), upgrade it as described in [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md): the full set of commands there is the command of step 2 below with the rename script in front. Run the SQL of step 3, which registers branch owners, after the rename, with the `rx_*` table names.
+> Since 0.0.30 the server objects are named `rx_*` (tables, functions, triggers and Realtime channels). This page uses the `rxdb_*` names from before the rename. If your database has not been renamed yet (0.0.29 and earlier included), upgrade it with the command in [Upgrade from 0.0.29 and earlier](/migration/supabase-server-change-log.md#upgrade-from-0029-and-earlier): it is the command of step 2 below with the rename script in front. Run the SQL of step 3, which registers branch owners, after the upgrade, with the `rx_*` table names.
 
 This page describes the US-225 permission migration of the old protocol: the unbucketed `rxdb_change` log, general pull, push, branch registration and Realtime notifications. For the current bucketed sync, see the [Supabase adapter guide](../adapters/supabase.md#syncing-by-authorized-buckets). Once bucketed entities are deployed with the new SQL, anon can read the `public` bucket it is allowed to read through the read-only bucket RPCs, and authenticated can read the buckets returned by `rxdb_caller_buckets()`.
 
@@ -46,37 +46,17 @@ Anonymous sign-in must be enabled in the project first. For hosted projects, tur
 
 ### 2. Update the server SQL
 
-Run the four files in order in one transaction. If any step fails, the whole batch rolls back and the database stays in its state from before the upgrade. The batch can be run repeatedly. Since 0.0.30 these files create objects with the new `rx_*` names. If the database still has the old `rxdb_*` names, add `-f docker/sql/production/rx-rename-upgrade.sql` in front, otherwise both sets of objects exist side by side (see [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md)):
+Run the one command in [Upgrade the Supabase server to 0.1.0](/migration/supabase-server-change-log.md#the-upgrade-command). These steps concern this change:
 
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/production/rx-sync-access-upgrade.sql \
-  -f docker/sql/02-rx-sync-functions.sql \
-  -f docker/sql/04-rx-utils-functions.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
-
-- The incremental script adds what bucketed sync needs: `rxdb_change.bucket`, the cursor index, `rxdb_sync_entity` and the branch owner table `rxdb_branch_owner`. It also removes `rxdb_change` from the `supabase_realtime` publication. It does not clean up the log: at the time of the upgrade no entity is registered as bucketed yet, so every existing log is an old unbucketed log.
+- `production/rx-sync-access-upgrade.sql` adds what bucketed sync needs: `rxdb_change.bucket`, the cursor index, `rxdb_sync_entity` and the branch owner table `rxdb_branch_owner`. It also removes `rxdb_change` from the `supabase_realtime` publication.
 - 02 adds the branch claim function `rxdb_claim_branch` and the notification trigger `rxdb_change_broadcast`. Branch registration now checks the owner.
 - 04 makes a push check the branch owner before it writes a non-main log.
-- 02 resets `rx_caller_buckets()`, and 04 resets `rx_caller_grants()` and `rx_caller_can_edit()`, to the platform default. If you have overridden them, add a `-f` line that reloads your overrides, after 04 and before the production permission script.
+- 02 resets `rx_caller_buckets()`, and 04 resets `rx_caller_grants()` and `rx_caller_can_edit()`, to the platform default. If you have overridden them, pass your overrides in the `your-overrides.sql` line of the command.
 - The production permission script revokes the protocol entry points from anon and direct writes to the branch table from clients, and creates the receive policy on `realtime.messages`. This script must run last.
 
-When you run the batch again, the three functions above are reset to the platform default again (`rx_caller_buckets()` returns only `public` and `user:<auth.uid()>`). Deployments that grant access by tenant have overridden `rx_caller_buckets()` (see [Configure caller buckets](../adapters/supabase.md#configure-caller-buckets)). Until the override is back, clients treat the tenant buckets as revoked and clear their local data for those buckets, then pull all of it again afterwards. No error is reported in between. Put your overrides into the same transaction, before the production permission script, and this window does not exist:
+When you run the command again, the three functions above are reset to the platform default again (`rx_caller_buckets()` returns only `public` and `user:<auth.uid()>`). Deployments that grant access by tenant have overridden `rx_caller_buckets()` (see [Configure caller buckets](../adapters/supabase.md#configure-caller-buckets)). If you leave that override out, clients treat the tenant buckets as revoked until it is back: they clear their local data for those buckets, then pull all of it again afterwards. No error is reported in between.
 
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/production/rx-sync-access-upgrade.sql \
-  -f docker/sql/02-rx-sync-functions.sql \
-  -f docker/sql/04-rx-utils-functions.sql \
-  -f path/to/your-caller-buckets.sql \
-  -f path/to/your-caller-can-edit.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
-
-The four files only change Aiao's own tables, functions, triggers and notification policies. The permissions of the business tables stay as they are. Do not rerun the whole `01-rx-system-tables.sql`: it ends with `GRANT ALL ON ALL TABLES IN SCHEMA public` for development and test databases, which also opens the business tables in public to `anon` / `authenticated`. The production permission script only revokes privileges on Aiao's own objects, so the loosened business table permissions are not taken back.
-
-`ON_ERROR_STOP` only makes psql stop at an error. It does not undo statements that were already committed, so add `--single-transaction`. In the Supabase SQL Editor, put `BEGIN;`, the full contents of the four files and `COMMIT;` in **one execution**. Do not commit them separately.
+The permissions of the business tables stay as they are. Do not rerun the whole `01-rx-system-tables.sql`: it ends with `GRANT ALL ON ALL TABLES IN SCHEMA public` for development and test databases, which also opens the business tables in public to `anon` / `authenticated`. The production permission script only revokes privileges on Aiao's own objects, so the loosened business table permissions are not taken back.
 
 The notification trigger calls `realtime.send`, so the database needs the `realtime` schema created by Supabase Realtime. When `realtime.messages` is missing, the production permission script fails and the whole batch rolls back.
 
@@ -109,7 +89,7 @@ After that, only this user can register and push the branch. Old branches that a
 
 ### 4. Upgrade the client
 
-New clients subscribe to the private channel of the unbucketed log or of each bucket they are allowed to read. While not signed in (the token is the anon key), they do not subscribe. Call `rxdb.connect('supabase')` once more after signing in to start. After the SQL upgrade, old clients no longer receive Realtime notifications (the log table is no longer in the publication). As long as no entity has been turned into a bucketed entity (see the next section), pull and push are not affected, and you can upgrade the clients at your own pace.
+New clients subscribe to the private channel of the unbucketed log or of each bucket they are allowed to read. While not signed in (the token is the anon key), they do not subscribe. Call `rxdb.connect('supabase')` once more after signing in to start. After the SQL upgrade, old clients no longer receive Realtime notifications (the log table is no longer in the publication). As long as no entity has been turned into a bucketed entity (see the next section), pull and push are not affected, and you can upgrade the clients at your own pace. Clients of 0.0.29 and earlier are the exception: they look for the functions by their old names and cannot connect to a renamed database, so upgrade them right after the server.
 
 New clients need the bucket functions of the new SQL, so they must be upgraded after step 2. If the client is upgraded first, a pull fails with `Could not find the function public.rxdb_entity_sync_info`.
 

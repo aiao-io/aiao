@@ -1,3 +1,67 @@
+## 0.1.0（日期待定）
+
+Supabase 的同步日志改由服务端照真正落库的行来写：别的设备拉到什么，数据库里就是什么。已经在用的库要升级一次：一条命令、一个事务，跑完就好，没有要手工补的步骤。0.0.31 至 0.0.33 的客户端配新脚本照常同步，不用改代码。0.1.0 的客户端还没有做完，做好之后再补进这一节。→ [升级 Supabase 服务端到 0.1.0](https://docs.aiao.io/docs/migration/supabase-server-change-log)
+
+### 升级时要做的事
+
+**用 Supabase 同步的：先升级服务端，再上线用 0.1.0 客户端的版本。** 只升级 npm 包不会改服务端。SQL 文件不在 npm 包里，从 GitHub 仓库 `aiao-io/aiao` 取和发布版本同一个标签的那一份。不用 `@aiao/rx-adapter-supabase`、只接了身份与授权，或者实体都只存本机的，不用做。
+
+**1. 生成补齐脚本。** 用 `@aiao/supabase-sql` 新增的 `entityTablesSql()`，照应用的实体定义生成：没登记同步的表、缺的列、存成文本的 JSON 列，都由它补上。几个应用共用一个库的，每个应用生成一份。→ [生成补齐脚本](https://docs.aiao.io/docs/migration/supabase-server-change-log#生成补齐脚本)
+
+**2. 备份，先在副本上跑一遍。** 记下要停多久：从执行到提交，`public` 里的表读写都等着，在 Supabase 上登录也等着。小库一两秒，旧日志每一万条大约三四秒，机器快慢会差几倍。
+
+**3. 执行这一条命令。** 没有覆盖过函数的，去掉 `your-overrides.sql` 那一行：
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statement_timeout = 0" \
+  -f docker/sql/production/rx-sync-access-upgrade.sql \
+  -f docker/sql/02-rx-sync-functions.sql \
+  -f docker/sql/04-rx-utils-functions.sql \
+  -f path/to/your-overrides.sql \
+  -f path/to/entity-tables.sql \
+  -f docker/sql/production/rx-change-log-rebuild.sql \
+  -f docker/sql/production/rx-change-grants.sql
+```
+
+- **表名还是 `rxdb_*` 的（0.0.29 及更早）:** 最前面加上 `-f docker/sql/production/rx-rename-upgrade.sql`。
+- **有要人定的，会停下来:** 例如没有分区、却限制了谁能读的表。脚本一次列全再报错，什么都没改；处理完，把整条命令再跑一遍。→ [停下来的几种情况](https://docs.aiao.io/docs/migration/supabase-server-change-log#停下来的几种情况)
+- **升级之后发现有问题的:** 可以退回旧版脚本，日志与业务数据都不删。→ [退回旧版](https://docs.aiao.io/docs/migration/supabase-server-change-log#退回旧版)
+
+**4. 升好之后，先拉再推。** `sync()` 就是这个次序；只调用 `push()` 的应用，先拉一次。没有分区的表，每台设备第一次拉取时整份重新下载一次，撤销记录清空一次，没推的修改留着。
+
+### ⚠️ Breaking Changes
+
+- **Supabase 参考 SQL（推送前多查几样）:** 对不上的整批拒绝，错误码 `RX002`，报错说出表名和列名：表没有登记同步，给了表里没有的列（值是空的不算），新建的编号是大写的 uuid，源变更的实体和这张表登记的不是同一个，源变更的类型不是新增、修改、删除。修改留在设备上，处理好之后自动接着推；大写 uuid 的新建要在设备上删掉重建。前两种，跑过补齐脚本就不会碰到。→ [推送报 RX002](https://docs.aiao.io/docs/adapters/supabase#推送报-rx002)
+- **Supabase 参考 SQL（没留下来的写入报被拒）:** 新建被触发器丢掉、修改被改回原样、删除被拦下，推送结果里报被拒，`reason` 是 `denied`，设备换回数据库里的那一条；以前报成功。
+- **Supabase 参考 SQL（日志与历史的条数）:** 一次推送里同一条记录改几次，合成一条日志、一条历史，每一列最后改的时间记在新增的列 `rx_change."columnTimes"`。没有改到行，就没有日志。直接读 `rx_change`、`rx_change_history` 的代码要跟着改。
+- **Supabase 参考 SQL（日志的内容）:** 登录用户没有读取权限的列不进日志，只留在远端变更历史里；整张表一列都没让他读的除外。
+- **Supabase 参考 SQL（02 与 04 要配套）:** 只换了其中一份的，推送停下并报 `RX006`，点名哪一份过旧。→ [推送报 RX006](https://docs.aiao.io/docs/adapters/supabase#推送报-rx006)
+
+### 🚀 Features
+
+- **Supabase 参考 SQL（日志照落库的行写）:** 触发器改过的列、列的默认值、删掉父记录时外键被置空的子记录，别的设备都拉得到。推送的值被数据库改过的，推送的那台设备下次拉取时也收到。→ [日志照落库的行写](https://docs.aiao.io/docs/adapters/supabase#日志照落库的行写)
+- **Supabase 参考 SQL（日志排好先后）:** 新增和修改，父在前、子在后；删除，子在前、父在后；让出唯一值的，排在占用它的前面。设备一次拉一页，停在哪一条之后都存得下。
+- **Supabase 参考 SQL（重推靠回执认出来）:** 收下的每条源变更在 `rx_push_receipt` 留一行，按推送的账号分开记，换了 `clientId` 也认得出，不会写第二遍。→ [重推不会写第二遍](https://docs.aiao.io/docs/adapters/supabase#重推不会写第二遍)
+- **Supabase 参考 SQL（升级与退回）:** 新增 `docker/sql/production/rx-change-log-rebuild.sql`，照业务表把升级之前的日志重做一次；新增 `docker/sql/production/rx-change-log-downgrade.sql`，退回旧版脚本时用。
+- **supabase-sql:** 新增 `entityTablesSql()`，照实体定义生成补齐旧库的脚本。→ [照实体定义补齐旧库](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md#照实体定义补齐旧库)
+
+### 🩹 Fixes
+
+- **Supabase 参考 SQL（实体里没声明的列）:** 新建时由数据库填默认值，以前存成空的。
+- **Supabase 参考 SQL（按授权分区同步的表）:** 要删的那条远端已经没有时，推送不再以 `23502` 停住：两台设备先后删掉同一条、自己删成了却没收到答复、推送之前删掉又用原来的 id 恢复，都推得上去。以前停在这里的，服务端升级之后再推送一次就好。在子分支上新建的记录仍推不上去，合并回 `main` 再推送；在子分支上改过或删过、`main` 上已经先删掉并推送的记录，子分支也仍推不上去，见 [推送顺序](https://docs.aiao.io/docs/collaboration/sync#推送顺序)。
+- **Supabase 参考 SQL（按条件同步的表）:** 改了之后才符合条件的记录，别的设备拉到的是整行。记录离开条件之后才删掉的，设备也收到删除；以前收不到，等它的上级也删掉、它的名字给了别人，那台设备就再也拉不动。
+
+### 🚧 Known Issues
+
+- **升级之前就离线的设备:** 这期间如果两条记录互换过唯一值，或者子记录把唯一值让给了父记录，回来之后可能拉不动，要清空本机数据重新下载。清空之前先单独调用一次 `push()`，不然没推的修改会跟着丢。升级之前也是这样；已经同步到最新的设备和新设备不受影响。
+- **用大写 uuid 建过的记录:** 升级那一刻设备手里还有没推的修改或删除时，那台设备上会多出一条旧的，要清空本机数据重新下载。
+- **按条件同步、升级那一刻还没拉到最新的设备:** 不知道某条记录已经不符合条件，会留着旧的那条。
+- 其余几条见 [已知限制](https://docs.aiao.io/docs/migration/supabase-server-change-log#已知限制)。
+
+### 📖 Documentation
+
+- **Supabase:** 新增升级到 0.1.0 的一页。以前各篇迁移指南里分开写的升级步骤，都改成这一条命令；要升到 0.0.32、0.0.33 的，照那一版的步骤。
+
 ## 0.0.33 (2026-12-29)
 
 两台设备改了同一条记录，拉取时按字段合并：改的字段不同的都留下，同一个字段后改的算数。推送被拒、本机退回远端之后，切换分支不会再把被拒的值带回来；推送已经越过的改动不再能重做，不会留下只有本机有、推不上去的改动。几条记录互换唯一值，切换分支、合并、拉取与导入都写得进去了；给实体加字段，旧库连接时自动补列；保存完马上关掉的标签页，别的标签页也看得到它写的内容。本地库不用迁移（系统 schema 仍为 10，change codec 仍为 1），也不用在服务端执行 SQL。各包之间按同一个补丁版本声明依赖，`@aiao/*` 须一起升级到 0.0.33。→ [0.0.33 迁移指南](https://docs.aiao.io/docs/migration/v1#0033)

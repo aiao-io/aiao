@@ -544,6 +544,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    *
    * 当提供 filter 参数时，调用 `rx_pull_changes` RPC 在变更日志的快照上求值，不 JOIN 当前业务表：
    * `beforeData` 或 `afterData` 任一命中即返回整条变更，`snapshotComplete = false` 的历史变更不经过滤直接返回。
+   * 删除一律返回，删之前就不符合条件的不带内容：设备手里可能还留着早先离开条件的那一行（服务端脚本 0.1.0 起）。
    * 因此 filter 只用于少拉数据，不是行级隔离边界。
    */
   async pullChanges(

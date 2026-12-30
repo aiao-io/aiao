@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-015-identity-scoped-sync
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-26
 tags: [adapter, supabase, sync, push, concurrency, performance]
 ---
 
@@ -77,6 +77,8 @@ INVEST 检查清单:
 | 10  | 请求里写别人的分区、范围超过 4 个、每页超过 100 行、游标为空，或带条件却没有客户端标识；另一个连接正拿着那个分区的锁 | 调用 `rx_mutations_reconcile`              | 拿锁之前报 `22023`，不陪着等那把锁，一行不写                                                           | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+AC#3 里「远端不能写入并读取、不能批读」是没升级的服务端 SQL 才有的情形，由 [US-250](./US-250-server-written-change-log.md) 接替：从 0.1.0 起（计划中），客户端连到它就拒绝同步。其余几种照旧先拉后推。
 
 验收证据：
 

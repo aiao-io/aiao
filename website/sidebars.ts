@@ -331,6 +331,7 @@ const sidebars: SidebarsConfig = {
         'migration/v1',
         'migration/frameworks',
         'migration/adapters',
+        'migration/supabase-server-change-log',
         'migration/supabase-network-errors',
         'migration/supabase-update-push',
         'migration/supabase-change-log-order',

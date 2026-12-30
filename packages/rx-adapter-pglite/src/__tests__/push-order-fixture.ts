@@ -22,6 +22,7 @@ import {
   OnDeleteAction,
   PropertyType,
   RelationKind,
+  type RuleGroup,
   type SyncFailure,
   type SyncRejection,
   SyncType
@@ -219,7 +220,9 @@ const summarize = (tables: ReadonlyMap<EntityName, readonly Row[]>): Outline =>
     )
     .sort();
 
-export const openPushOrderServer = (): Promise<ReferenceServer> => ReferenceServer.open(TABLES, CONSTRAINTS);
+/** @param extra - 建完表之后再执行的语句，例如触发器 */
+export const openPushOrderServer = (extra = ''): Promise<ReferenceServer> =>
+  ReferenceServer.open(TABLES, CONSTRAINTS + extra);
 
 export const serverRows = async (server: ReferenceServer): Promise<Outline> => {
   const tables = new Map<EntityName, readonly Row[]>();
@@ -242,6 +245,8 @@ export interface DeviceOptions {
   readonly firstChangeId?: number;
   /** 库名；给了就存进 IndexedDB，关掉之后用同一个名字再打开，还是原来的库 */
   readonly dbName?: string;
+  /** 每张表都只同步符合条件的行；不给就全部同步 */
+  readonly filter?: RuleGroup<Record<string, unknown>>;
 }
 
 /** 一个本地事务里的一步；删除不看值 */
@@ -268,11 +273,16 @@ export class PushOrderDevice {
 
   static async open(name: string, server: ReferenceServer, options: DeviceOptions = {}): Promise<PushOrderDevice> {
     const entities = cloneEntityClasses(ENTITIES);
+    const { filter } = options;
+    const [local, remote] = [{ adapter: 'pglite' }, { adapter: SCRIPTED_REMOTE_ADAPTER }] as const;
     const rx = new AiaoRx({
       dbName: options.dbName ?? `push-order-${crypto.randomUUID()}`,
       context: { clientId: name },
       entities,
-      sync: { type: SyncType.Full, local: { adapter: 'pglite' }, remote: { adapter: SCRIPTED_REMOTE_ADAPTER } }
+      sync:
+        filter ?
+          { type: SyncType.Filter, local, remote: { ...remote, filter: () => filter } }
+        : { type: SyncType.Full, local, remote }
     });
     rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: options.dbName ? 'idb' : 'memory' }));
     rx.adapter(SCRIPTED_REMOTE_ADAPTER, db => new ReferenceSqlRemote(db, server));

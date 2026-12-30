@@ -106,17 +106,7 @@ SupabaseConfigError: The Supabase server still runs the reference SQL of 0.0.29 
 
 1. **备份**数据库（`pg_dump` 或 Supabase 的备份）。
 2. **停写**：关掉会写日志的后台任务，提示用户暂停编辑。在线客户端会在升级后报错并停止同步，本地写入保留，升级客户端后照常推送。
-3. **在一个事务里**执行改名脚本、补齐脚本、新版 02 与 04、自己的覆盖、生产权限脚本：
-
-   ```bash
-   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-     -f docker/sql/production/rx-rename-upgrade.sql \
-     -f docker/sql/production/rx-sync-access-upgrade.sql \
-     -f docker/sql/02-rx-sync-functions.sql \
-     -f docker/sql/04-rx-utils-functions.sql \
-     -f path/to/your-overrides.sql \
-     -f docker/sql/production/rx-change-grants.sql
-   ```
+3. **执行一条命令**：照[从 0.0.29 及更早的版本升级](/migration/supabase-server-change-log.md#从-0029-及更早的版本升级)，改名脚本放在最前面，全部在一个事务里。命令里的补齐脚本怎么生成、要停多久、什么情况会停下来，都在那一页。
 
 4. **升级客户端**。
 
@@ -129,13 +119,13 @@ SupabaseConfigError: The Supabase server still runs the reference SQL of 0.0.29 
 | 函数       | `public.rxdb_*` 函数按签名逐个改名；之后把**所有**函数体里对旧名、旧事务设置与旧频道的引用改写成新名。平台函数随后被新版 02、04 重放覆盖；你自己的函数（例如函数体里查 `public.rxdb_change` 的）就此跟上新名                                                                                                |
 | 提交前核对 | 提交时检查整批是否完整：旧名对象没有被重建、函数体不再引用旧名、接收策略已改成新频道（生产权限脚本执行过）、新版 04 已重放、扩展点没有被冲回默认；有一项不满足，整批回滚并逐条列出原因                                                                                                                      |
 
-其余几份文件的作用：`rx-sync-access-upgrade.sql` 给从 0.0.28 升上来的库补齐之后新增的系统对象（分区列、登记表、分支所有者、远端身份、变更历史），更新的库上什么都不做；新版 02、04 重建全部平台函数；生产权限脚本收紧权限并把 Realtime 接收策略改成 `rx:changes` 频道，必须最后执行。使用 Supabase SQL Editor 时，把 `BEGIN;`、这几份文件的完整内容与 `COMMIT;` 放在**同一次执行**里。PostgREST 的 schema cache 由改名脚本末尾的 `NOTIFY pgrst` 刷新；仍报找不到函数时再执行一次 `NOTIFY pgrst, 'reload schema';`。
+命令里其余几份文件各做什么，见[升级命令](/migration/supabase-server-change-log.md#升级命令)下面的表。从 0.0.28 升上来的库缺的系统对象（分区列、登记表、分支所有者、远端身份、变更历史）由其中的 `rx-sync-access-upgrade.sql` 补齐；生产权限脚本把 Realtime 接收策略改成 `rx:changes` 频道，必须最后执行。PostgREST 的 schema cache 由改名脚本末尾的 `NOTIFY pgrst` 刷新；仍报找不到函数时再执行一次 `NOTIFY pgrst, 'reload schema';`。
 
 从 0.0.28 升上来的库，升级后还要按[日志同步迁移说明](./supabase-sync-access.md#3-为旧分支补登所有者)为仍在使用的非 main 分支补登所有者，表名写 `rx_*`。
 
 ### 覆盖过的扩展点
 
-覆盖过 `rx_caller_buckets()`、`rx_caller_grants()` 或 `rx_caller_can_edit()` 的部署：新版 02、04 会把它们恢复成平台默认。先把自己的覆盖文件里的 `rxdb_` **改成 `rx_`**，放在 04 之后、生产权限脚本之前。
+覆盖过 `rx_caller_buckets()`、`rx_caller_grants()` 或 `rx_caller_can_edit()` 的部署：新版 02、04 会把它们恢复成平台默认。先把自己的覆盖文件里的 `rxdb_` **改成 `rx_`**，再放进命令里 `your-overrides.sql` 那一行。
 
 改名脚本记下这三个函数改名前的定义，提交时它们与之前不一致（被冲回了默认）就拒绝提交，错误里附上改名前的定义，照着补进覆盖文件即可。覆盖文件还写着旧名时，它会在改名之后又建出一个 `rxdb_*` 函数，同样被拒。确认某个函数本来就是较早版本的平台默认、可以换成新默认时，在同一事务里加上：
 
@@ -161,7 +151,7 @@ SET LOCAL rx.rename_upgrade_accept = 'rx_caller_can_edit';
 ## 回退
 
 - **执行中失败**：整批在一个事务里，自动回滚，库停在旧名状态，修正后重新执行即可。
-- **已提交后要回到 0.0.29**：先把客户端回退到 0.0.29 的构建，再对称改名回去（同样的对象清单，`rx_` → `rxdb_`），最后重放 0.0.29 版的 02、04 与生产权限脚本。日志行的格式没有变，回退前后写入的变更都能被拉取。没有提供现成的回退脚本，回退前先在库的副本上演练。
+- **已提交后要回到 0.0.29**：先把客户端回退到 0.0.29 的构建。执行过 0.1.0 升级命令的库，再照[退回旧版](/migration/supabase-server-change-log.md#退回旧版)换回 0.0.30 至 0.0.33 的脚本。然后对称改名回去（同样的对象清单，`rx_` → `rxdb_`），最后重放 0.0.29 版的 02、04 与生产权限脚本。改名不动日志行的格式，回退前后写入的变更都能被拉取。改名这一步没有现成的回退脚本，回退前先在库的副本上演练。
 - **本地库**：改名是单向的。要回到旧版本，用升级前导出的备份在那个旧版本里恢复。
 
 ## 冻结的名字

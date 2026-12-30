@@ -1,6 +1,6 @@
 # Supabase 同步状态一轮问完
 
-> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接照[从 0.0.29 及更早的版本升级](/migration/supabase-server-change-log.md#从-0029-及更早的版本升级)的命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
 
 US-236 给同步状态统计加了两个只读函数，把「每个仓库各问一遍」改成「一轮问一次」：`rxdb_entity_sync_infos(p_entities)` 一次答完多个实体的登记信息，`rxdb_pending_change_counts(p_probes, p_branch_ids)` 一次数清多个仓库的待拉数。
 
@@ -22,18 +22,11 @@ US-236 给同步状态统计加了两个只读函数，把「每个仓库各问�
 
 ### 1. 更新服务端 SQL
 
-两个函数都在 02 里。随[日志同步迁移说明](./supabase-sync-access.md)那条升级命令执行（增量脚本 → 02 → 04 → 生产权限脚本，同一个事务）就会装上；只补这两个函数时，把 02 与生产权限脚本放进同一个事务：
+两个函数都在 02 里：执行[升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md#升级命令)那一条命令。
 
-```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/02-rx-sync-functions.sql \
-  -f path/to/your-caller-buckets.sql \
-  -f docker/sql/production/rx-change-grants.sql
-```
+02 每次执行都会把 `rxdb_caller_buckets()` 恢复成平台默认，覆盖过它的部署把自己的覆盖放进命令里 `your-overrides.sql` 那一行，见<a href="/docs/adapters/supabase#配置-caller-buckets">配置 caller buckets</a>。
 
-02 每次执行都会把 `rxdb_caller_buckets()` 恢复成平台默认，覆盖过它的部署把自己的覆盖放在生产权限脚本之前，见<a href="/docs/adapters/supabase#配置-caller-buckets">配置 caller buckets</a>。使用 Supabase SQL Editor 时，把 `BEGIN;`、几份文件的完整内容和 `COMMIT;` 放在**同一次执行**中。
-
-旧客户端不调这两个函数，先升级 SQL 不影响它们。
+旧客户端不调这两个函数，先升级服务端不影响它们。
 
 ### 2. 升级客户端
 
@@ -48,10 +41,10 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 以一个登录用户执行，答案按入参顺序一一对应：
 
 ```sql
-SELECT public.rxdb_entity_sync_infos('[{"namespace":"public","entity":"Todo"}]');
+SELECT public.rx_entity_sync_infos('[{"namespace":"public","entity":"Todo"}]');
 -- [{"entity": "Todo", "bucketed": false, "namespace": "public", "tableName": "todos"}]
 
-SELECT public.rxdb_pending_change_counts(
+SELECT public.rx_pending_change_counts(
   '[{"namespace":"public","entity":"Todo","bucket":null,"afterId":0,"excludeIds":[]}]',
   ARRAY['main']
 );

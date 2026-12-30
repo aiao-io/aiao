@@ -1,9 +1,10 @@
 /**
  * @fileoverview 按区同步的表：子行不让删、父行删成了，远端按外键把子行一起带走。第一次推送就结清，后面的改动照常推得上去。
+ * 要删的行远端已经没有的，也一样：别人先删了、自己删成了却没收到答复、推送之前删掉又恢复。
  * 被拒、退回之后来回切换，仍与远端一致。
  *
  * @remarks
- * 分区表上的删除，远端要靠还在的那一行认出它属于哪个区；行已经没有了还再推一次，这张表的请求就每次都失败。
+ * 0.1.0 之前的服务端脚本要靠还在的那一行认出一条删除属于哪个区；行已经没有了还再推一次，这张表的请求就每次都失败。
  *
  * 远端是装了真实参考 SQL（`docker/sql`）的 PGlite 库，按区拉取也走参考 SQL；本地库 SQLite 与 PGlite 各跑一遍。
  */
@@ -69,7 +70,7 @@ const TABLES = [
 const describeRow = ({ id, title, roomId }: Row): string => [id, title, roomId ?? '-'].map(String).join(' ');
 
 describe.each(Object.entries(LOCAL_DATABASES))(
-  '按区同步的表，子行不让删、父行删成了（本地 %s）',
+  '按区同步的表，要删的行远端已经没有（本地 %s）',
   { timeout: PGLITE_TEST_TIMEOUT },
   (_name, { adapter, create }) => {
     const server = new ReferenceServer(TABLES);
@@ -135,6 +136,8 @@ describe.each(Object.entries(LOCAL_DATABASES))(
     };
     const remoteRows = async (): Promise<string[]> =>
       [...(await server.rows('AreaRoom')), ...(await server.rows('AreaThing'))].map(describeRow).sort();
+    const mainLog = async (): Promise<string[]> =>
+      (await server.log()).map(({ type, entityId }) => `${type} ${entityId}`);
 
     it.each([false, true])('第一次推送就结清，同一张表后面的改动照常推得上去（中间拉取过 %s）', async pulled => {
       const room = await add('AreaRoom', { title: 'H' });
@@ -225,6 +228,49 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         `main INSERT ${room}`,
         `work UPDATE ${room}`
       ]);
+    });
+
+    it('要删的行别人先删了：算推成功，不写日志，同一张表后面的改动照常推得上去', async () => {
+      const room = await add('AreaRoom', { title: 'H' });
+      expect(await push()).toEqual([]);
+      await server.exec(`DELETE FROM public."AreaRoom" WHERE id = '${room}'`);
+      await (await find('AreaRoom', room)).remove();
+      expect(await push()).toEqual([]);
+      const next = await add('AreaRoom', { title: 'K' });
+      expect(await push()).toEqual([]);
+      expect(await remoteRows()).toEqual([`${next} K -`]);
+      expect(await mainLog()).toEqual([`INSERT ${room}`, `DELETE ${room}`, `INSERT ${next}`]);
+    });
+
+    it('自己删成了、没收到答复：再推一次就结清，同一张表后面的改动照常推得上去', async () => {
+      const room = await add('AreaRoom', { title: 'H' });
+      expect(await push()).toEqual([]);
+      await (await find('AreaRoom', room)).remove();
+      const remote = (await rx.getAdapter(REMOTE)) as unknown as ServerRemote;
+      remote.afterMerge = async () => {
+        remote.afterMerge = undefined;
+        throw new Error('答复丢了');
+      };
+      expect((await rx.syncManager.push()).failures).toHaveLength(1);
+      const next = await add('AreaRoom', { title: 'K' });
+      expect(await push()).toEqual([]);
+      expect(await remoteRows()).toEqual([`${next} K -`]);
+      expect(await mainLog()).toEqual([`INSERT ${room}`, `DELETE ${room}`, `INSERT ${next}`]);
+    });
+
+    it('推送之前用原来的 id 来回删除、恢复：推得上去，远端是最后的样子', async () => {
+      const pushed = await add('AreaRoom', { title: 'H' });
+      expect(await push()).toEqual([]);
+      const fresh = await add('AreaRoom', { title: 'K' });
+      await (await find('AreaRoom', fresh)).remove();
+      await add('AreaRoom', { id: fresh, title: 'K2' });
+      await (await find('AreaRoom', pushed)).remove();
+      await add('AreaRoom', { id: pushed, title: 'H2' });
+      await (await find('AreaRoom', pushed)).remove();
+      expect(await push()).toEqual([]);
+      expect(await remoteRows()).toEqual([`${fresh} K2 -`]);
+      await rx.syncManager.pull();
+      expect(await localRows()).toEqual([`${fresh} K2 -`]);
     });
   }
 );

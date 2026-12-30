@@ -83,11 +83,11 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 
 `SyncState.lastRejections` 是最近一轮有被拒的推送里的 `SyncRejection` 列表，每条带实体（`namespace` / `entity` / `entityId`）、合并后的远端操作 `op`、SQLSTATE `code`、归类 `reason`、远端原始 `message`、提交时刻 `at` 与源变更 `changeIds`：
 
-| `reason`     | 含义                                                 | 典型 `code` |
-| ------------ | ---------------------------------------------------- | ----------- |
-| `denied`     | 被 RLS 拒绝                                          | `42501`     |
-| `gone`       | 远端行已不存在                                       | `RX001`     |
-| `dependency` | 依赖的父实体推送失败，或要删的父行下面还有没挪走的行 | `23503`     |
+| `reason`     | 含义                                                                              | 典型 `code` |
+| ------------ | --------------------------------------------------------------------------------- | ----------- |
+| `denied`     | 被 RLS 拒绝；Supabase 服务端脚本 0.1.0 起，被触发器丢掉、改回原样或拦下的写入也算 | `42501`     |
+| `gone`       | 远端行已不存在                                                                    | `RX001`     |
+| `dependency` | 依赖的父实体推送失败，或要删的父行下面还有没挪走的行                              | `23503`     |
 
 两条语义：
 

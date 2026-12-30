@@ -3,7 +3,7 @@
  * Supabase 业务表的列名就是实体的属性名：属性上的 `columnName` 只管本地库。
  *
  * 推送载荷按属性名带值（本地变更日志记的就是属性名），`rx_mutations` 按同名列落库。远端列照 `columnName` 起名时，
- * 新增会丢掉这个值而不报错，修改会让整批失败。本用例固定这两种表现，文档「声明业务表分区」据此要求列名用属性名。
+ * 表里没有这个属性名的列，新增与修改都整批拒绝，报错说出是哪张表的哪一列。文档「声明业务表分区」据此要求列名用属性名。
  *
  * 在 PGlite 上装真实的参考 SQL，以 `authenticated` 身份调用；Supabase 托管对象用最小桩代替。
  */
@@ -50,13 +50,27 @@ beforeAll(async () => {
 
 afterAll(() => db.close());
 
+let localId = 0;
+
 /** 以登录用户身份推一条变更，载荷的键是属性名，与适配器发出的一致 */
 const push = (table: string, entity: string, type: 'INSERT' | 'UPDATE', tenantId: string) => {
   const row = { id: 'a', title: '标题', tenantId };
   const groups = JSON.stringify([{ schema: 'public', table, data: [row] }]);
   const { id: entityId, ...patch } = row;
   const changes = JSON.stringify([
-    { namespace: 'public', entity, schema: 'public', table, entityId, type, patch, branchId: 'main', localId: 1 }
+    {
+      namespace: 'public',
+      entity,
+      schema: 'public',
+      table,
+      entityId,
+      type,
+      patch,
+      branchId: 'main',
+      clientId: 'device-1',
+      localId: ++localId,
+      createdAt: new Date().toISOString()
+    }
   ]);
   const target = type === 'INSERT' ? 'p_upserts' : 'p_updates';
   return db.transaction(async tx => {
@@ -70,18 +84,22 @@ const push = (table: string, entity: string, type: 'INSERT' | 'UPDATE', tenantId
   });
 };
 
-it('远端列名用属性名才收得到值；照 columnName 起名时，新增丢值不报错，修改整批失败', { timeout: 60_000 }, async () => {
-  await push('by_property', 'ByProperty', 'INSERT', 't1');
-  await push('by_property', 'ByProperty', 'UPDATE', 't2');
-  expect((await db.query('SELECT title, "tenantId" FROM public.by_property')).rows).toEqual([
-    { title: '标题', tenantId: 't2' }
-  ]);
+it(
+  '远端列名用属性名才收得到值；照 columnName 起名时，新增与修改都整批拒绝，说出是哪一列',
+  { timeout: 60_000 },
+  async () => {
+    await push('by_property', 'ByProperty', 'INSERT', 't1');
+    await push('by_property', 'ByProperty', 'UPDATE', 't2');
+    expect((await db.query('SELECT title, "tenantId" FROM public.by_property')).rows).toEqual([
+      { title: '标题', tenantId: 't2' }
+    ]);
 
-  await push('by_column_name', 'ByColumnName', 'INSERT', 't1');
-  expect((await db.query('SELECT title, tenant_id FROM public.by_column_name')).rows).toEqual([
-    { title: '标题', tenant_id: null }
-  ]);
-  await expect(push('by_column_name', 'ByColumnName', 'UPDATE', 't2')).rejects.toThrow(
-    'column "tenantId" not found in data type'
-  );
-});
+    for (const type of ['INSERT', 'UPDATE'] as const) {
+      await expect(push('by_column_name', 'ByColumnName', type, 't1')).rejects.toMatchObject({
+        code: 'RX002',
+        message: expect.stringContaining('(unknown_column): public.by_column_name."tenantId"')
+      });
+    }
+    expect((await db.query('SELECT * FROM public.by_column_name')).rows).toEqual([]);
+  }
+);

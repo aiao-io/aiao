@@ -64,7 +64,11 @@ describe('Supabase filter sync snapshots', () => {
     if (moveBackError) throw new Error(moveBackError.message);
     const movedIn = await adapter.pullChanges(movedOut[0].id, 1, ['Todo'], incompleteFilter);
     expect(movedIn).toHaveLength(1);
-    expect(movedIn[0]?.type).toBe('UPDATE');
+    // 开始符合条件的给完整的一行：按条件同步的设备上还没有它
+    expect(movedIn[0]).toMatchObject({
+      type: 'INSERT',
+      patch: { id: entityId, title: 'snapshot-lifecycle', completed: false }
+    });
 
     const { error: deleteError } = await adapter.client.from('todos').delete().eq('id', entityId);
     if (deleteError) throw new Error(deleteError.message);

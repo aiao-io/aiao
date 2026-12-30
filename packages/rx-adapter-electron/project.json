@@ -23,6 +23,9 @@
         "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
         "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
         "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql",
+        "{workspaceRoot}/docker/sql/production/rx-sync-access-upgrade.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-log-rebuild.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-grants.sql",
         "{workspaceRoot}/website/docs/migration/schema.md",
         "{workspaceRoot}/website/i18n/en/docusaurus-plugin-content-docs/current/migration/schema.md"
       ],

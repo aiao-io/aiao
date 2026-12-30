@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bootstrapTask, installMode, memberRole, schemaExitCode } from './bootstrap-task.js';
+import { bootstrapTask, changeLogConfirmed, installMode, memberRole, schemaExitCode } from './bootstrap-task.js';
 
 describe('部署命令行的任务分发', () => {
   it('每个任务旗标对应一个任务，不带参数才是初始化工作区', () => {
@@ -33,6 +33,15 @@ describe('安装方式与成员角色的环境变量', () => {
       'host'
     ]);
     for (const value of ['Host', 'embedded']) expect(() => installMode(value)).toThrow(/ADMIN_INSTALL_MODE/);
+  });
+  it('ADMIN_INSTALL_CHANGE_LOG_CONFIRMED：不给或给空串是没有确认，只有 on 是确认，其余取值报错，不当成确认也不当成没有', () => {
+    expect([changeLogConfirmed(undefined), changeLogConfirmed(''), changeLogConfirmed('on')]).toEqual([
+      false,
+      false,
+      true
+    ]);
+    for (const value of ['ON', 'true', '1', 'off', 'yes'])
+      expect(() => changeLogConfirmed(value)).toThrow(/ADMIN_INSTALL_CHANGE_LOG_CONFIRMED/);
   });
   it('ADMIN_MEMBER_ROLE：五个角色预设之一，缺少或拼错都报错', () => {
     expect(memberRole('editor')).toBe('editor');

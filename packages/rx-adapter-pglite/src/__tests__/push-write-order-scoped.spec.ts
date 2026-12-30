@@ -273,10 +273,6 @@ const expectRows = async (device: Device, entity: string, rows: readonly Placed[
   expect(await device.rows(entity)).toEqual(outlineOf(rows));
 };
 
-/** 服务器上这张表有没有分区 */
-const isZoned = (entity: string): boolean =>
-  TABLES.some(table => table.entity === entity && table.columns.includes('rx_bucket'));
-
 /** 两台设备都有同一行、都推过。有分区的表日志不带正文，这个替身拉不了，所以各建一遍，用同一个 id */
 const openWithSameRow = async (entity: string): Promise<{ mine: Device; theirs: Device; row: string }> => {
   const [mine, theirs] = [await openDevice('甲'), await openDevice('乙')];
@@ -415,52 +411,34 @@ describe.each(KINDS)('$kind', { timeout: 60_000 }, ({ folder, file, target: area
     expect((await server.log()).filter(({ branchId }) => branchId === 'work')).toEqual([]);
   });
 
-  it.runIf(!isZoned(file))('两台设备都删了同一行：后推的那台也推得完', async () => {
+  it('两台设备都删了同一行：后推的那台也推得完，别的改动一起推上去', async () => {
     const { mine, theirs, row } = await openWithSameRow(file);
     await mine.remove(file, row);
     await mine.push();
     await theirs.remove(file, row);
+    const added = await theirs.create(file, { title: '新的' });
     await theirs.push();
-    await expectRows(theirs, file, []);
+    expect(await theirs.pending()).toEqual([]);
+    expect((await server.rows(file)).map(({ id }) => id)).toEqual([added]);
   });
 
-  it.runIf(isZoned(file))(
-    '两台设备都删了同一行：后推的那台停在这一条，本机的改动都留着；撤销这次删除就解开',
-    async () => {
-      const { mine, theirs, row } = await openWithSameRow(file);
-      await mine.remove(file, row);
-      await mine.push();
-      await theirs.remove(file, row);
-      const added = await theirs.create(file, { title: '新的' });
-      for (let time = 0; time < 2; time += 1) expect((await theirs.tryPush()).join()).toContain('has no bucket');
-      expect(await server.rows(file)).toEqual([]);
-      expect(await theirs.pending()).toEqual([`删 ${file}#${row}`, `建 ${file}#${added}`]);
-      await theirs.undo(file, row);
-      await theirs.push();
-      expect((await server.rows(file)).map(({ id }) => id)).toEqual([added]);
+  it('两台设备都移走再删掉同一个旧文件夹：两台都推得完', async () => {
+    const { mine, theirs, row: old } = await openWithSameRow(folder);
+    const [target, moved] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const device of [mine, theirs]) {
+      await device.create(folder, { title: '新' }, target);
+      await device.create(file, { title: '一', parentId: old }, moved);
+      await device.push();
     }
-  );
-
-  it.runIf(isZoned(folder))(
-    '两台设备都移走再删掉同一个旧文件夹：后推的那台只剩这一条推不掉，别的都推上去',
-    async () => {
-      const { mine, theirs, row: old } = await openWithSameRow(folder);
-      const [target, moved] = [crypto.randomUUID(), crypto.randomUUID()];
-      for (const device of [mine, theirs]) {
-        await device.create(folder, { title: '新' }, target);
-        await device.create(file, { title: '一', parentId: old }, moved);
-        await device.push();
-      }
-      for (const device of [mine, theirs]) {
-        await device.edit(file, moved, { parentId: target });
-        await device.remove(folder, old);
-      }
-      await mine.push();
-      await theirs.edit(folder, target, { title: '改过' });
-      for (let time = 0; time < 2; time += 1) expect((await theirs.tryPush()).join()).toContain('has no bucket');
-      expect(await theirs.pending()).toEqual([`删 ${folder}#${old}`]);
-      await expectRows(theirs, file, [{ id: moved, parentId: target, area: '甲区' }]);
-      expect(await server.rows(folder)).toMatchObject([{ id: target, title: '改过' }]);
+    for (const device of [mine, theirs]) {
+      await device.edit(file, moved, { parentId: target });
+      await device.remove(folder, old);
     }
-  );
+    await mine.push();
+    await theirs.edit(folder, target, { title: '改过' });
+    await theirs.push();
+    expect(await theirs.pending()).toEqual([]);
+    expect(await server.rows(file)).toMatchObject([{ id: moved, parentId: target }]);
+    expect(await server.rows(folder)).toMatchObject([{ id: target, title: '改过' }]);
+  });
 });

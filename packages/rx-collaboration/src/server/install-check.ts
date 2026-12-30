@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { roleIds, rolePresets } from '../roles.js';
 import type { InstallConnection, InstallMode } from './install.js';
 import { packageFiles } from './package-files.js';
+import { platformUpgradeAdvice, platformVerdict, readPlatformState } from './platform-sql.js';
 
 /**
  * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9，ADMIN-US-290 AC#1），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
@@ -31,7 +32,8 @@ import { packageFiles } from './package-files.js';
  * - 种子数据（AC#2）：平台登记表 `rx_sync_entity` 里的同步登记与基线一致，多出来的登记（测试夹具与 demo 的 SQL 登记的实体）
  *   逐个报出；没被安装集登记的实体在平台日志表与变更历史表里留下的行（demo 的种子数据经同步触发器写进去的）逐表、逐实体报出行数。
  *   夹具与 demo 的表删掉之后这些行仍在平台的系统表里，所以单独核对。这一类偏差以 `seed ` 开头。
- * 有偏差时逐表、逐函数、逐角色指出；空列表才算通过。
+ * 有偏差时逐表、逐函数、逐角色指出；空列表才算通过。平台的日志同步 SQL 齐全但是旧版时（平台 US-250）不往下比：只报这一条，写明旧在哪里、
+ * 去跑安装。退回旧版再升级之后留底的旧日志，客户端碰不到就只提示一句，不算偏差（{@link keptChangeLogs}）。
  *
  * 装进别的应用的库（宿主模式，见 `install.ts`）按另一份基线核对（`supabase/install-baseline-host.json`：协作包装上之后多出来或改掉的那些
  * 对象），只看协作包自己的对象（{@link ownSnapshot}）：宿主自己的表、函数、策略、触发器、同步登记与日志都不算偏差，平台的日志同步
@@ -701,6 +703,38 @@ function compareFunctions(baseline: InstallSnapshot, actual: InstallSnapshot, ou
   }
 }
 
+/** 退回旧版再升级（或者没跑退回脚本就换回旧版）之后，上一次换下来的旧日志改成这个名字留底。 */
+const keptChangeLog = /^rx_change_before_rebuild_\d+$/;
+/** 一张表对客户端敞着的地方：行级安全关着，或者核对的哪个角色有哪几项权限；碰不到时为空。 */
+const openTo = ({ rls, privileges }: RelationEntry): string[] => [
+  ...(rls ? [] : ['row level security disabled']),
+  ...Object.entries(privileges).flatMap(([role, names]) => (names.length ? [`${role} [${names.join(', ')}]`] : []))
+];
+
+/**
+ * 留底的旧日志里客户端碰不到的几张，按名称排序：安装集之外的表，却不算偏差，由 {@link verifyInstallSet} 提示一句。平台以后再升级时要从里面取值，不要删。
+ *
+ * @param snapshot - 库里的快照
+ * @returns `public` 里的表名
+ */
+export function keptChangeLogs(snapshot: InstallSnapshot): string[] {
+  return Object.entries(snapshot.relations)
+    .filter(([name, entry]) => keptChangeLog.test(name) && !openTo(entry).length)
+    .map(([name]) => name)
+    .sort();
+}
+
+/** 安装集之外的一张表、视图或序列怎么报；留底的旧日志客户端碰不到时不报。 */
+function extraRelation(name: string, entry: RelationEntry): string[] {
+  if (!keptChangeLog.test(name))
+    return [`extra table or view ${name} (not in the install set: test fixtures, demo SQL or made by hand)`];
+  const open = openTo(entry);
+  if (!open.length) return [];
+  return [
+    `old change log ${name} is open to clients (${open.join(', ')}): run REVOKE ALL ON public.${name} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${name} ENABLE ROW LEVEL SECURITY`
+  ];
+}
+
 function compareRelations(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
   for (const [name, expected] of Object.entries(baseline.relations)) {
     const found = actual.relations[name];
@@ -719,9 +753,8 @@ function compareRelations(baseline: InstallSnapshot, actual: InstallSnapshot, ou
       if (lost.length) out.push(`${role} lost ${lost.join(', ')} on ${name}`);
     }
   }
-  for (const name of Object.keys(actual.relations))
-    if (!baseline.relations[name])
-      out.push(`extra table or view ${name} (not in the install set: test fixtures, demo SQL or made by hand)`);
+  for (const [name, entry] of Object.entries(actual.relations))
+    if (!baseline.relations[name]) out.push(...extraRelation(name, entry));
 }
 
 function compareTriggers(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
@@ -1187,11 +1220,18 @@ export interface VerifyInstallOptions {
   readonly mode?: InstallMode;
   /** 登记的基线，默认读这种安装方式的那一份。 */
   readonly baseline?: InstallBaseline;
+  /** 逐行收提示：不算偏差、部署方该知道的事（{@link keptChangeLogs}）。不给时不提示。 */
+  readonly log?: (line: string) => void;
 }
 
 /**
  * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}）与存储在 `rx_team`
  * （{@link compareTeamStorage}），返回逐条偏差（空数组表示通过）。宿主模式只看协作包自己的对象（{@link ownSnapshot}），也不看种子数据。
+ * 平台的日志同步 SQL 齐全但是旧版时只返回一条：要先升级，逐个对象的偏差都由它来。
+ *
+ * @param connection - 迁移所有者的连接，只读
+ * @param options - 安装方式、基线与收提示的函数
+ * @returns 逐条偏差；留底的旧日志这类提示不在里面，经 `options.log` 交出
  */
 export async function verifyInstallSet(
   connection: InstallConnection,
@@ -1200,11 +1240,21 @@ export async function verifyInstallSet(
   const host = options.mode === 'host';
   const expected = options.baseline ?? (await readInstallBaseline(undefined, options.mode));
   const pins = requireMemberGuards(expected);
-  const actual = await captureInstallSet(connection);
+  const platform = platformVerdict(await readPlatformState(connection));
+  if (platform.kind === 'outdated')
+    return [
+      `the platform log sync SQL is an older version than this package (${platform.evidence.join('; ')}): ${platformUpgradeAdvice[host ? 'host' : 'standalone']}`
+    ];
+  const captured = await captureInstallSet(connection);
+  const actual = host ? ownSnapshot(expected, captured) : captured;
+  for (const name of keptChangeLogs(actual))
+    options.log?.(
+      `note: public.${name} keeps the change log an earlier upgrade replaced, clients cannot read it; keep it, a later platform upgrade takes values from it`
+    );
   const seeds = host ? [] : await captureSeedRows(connection, Object.keys(expected.registrations));
   return [
-    ...compareInstallSet(expected, host ? ownSnapshot(expected, actual) : actual, seeds),
-    ...(await verifyTeamMemberGuards(connection, actual, pins)),
+    ...compareInstallSet(expected, actual, seeds),
+    ...(await verifyTeamMemberGuards(connection, captured, pins)),
     ...compareTeamStorage(await captureTeamStorage(connection), host ? [] : teamStorageTriggers)
   ];
 }
