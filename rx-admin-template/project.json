@@ -187,7 +187,13 @@
         "cwd": "rx-admin-template",
         "command": "node deploy/scripts/deploy-local.mjs"
       },
-      "dependsOn": ["local-up"]
+      "dependsOn": [
+        "local-up",
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ]
     },
     "rollback-local": {
       "executor": "nx:run-commands",
@@ -213,6 +219,12 @@
     "migration-check": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "rx-admin-template",
         "command": "node deploy/scripts/migration-check.mjs"
@@ -221,11 +233,23 @@
     "migration-schema-check": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": { "command": "node rx-admin-template/deploy/scripts/migration-schema-check.mjs" }
     },
     "failure-drill": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "rx-admin-template",
         "command": "node deploy/scripts/failure-drill.mjs"
@@ -234,6 +258,12 @@
     "env-check": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "rx-admin-template",
         "command": "node deploy/scripts/env-check.mjs"
@@ -242,6 +272,12 @@
     "hosted-secrets-check": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": { "command": "node rx-admin-template/deploy/scripts/hosted-secrets-check.mjs" }
     },
     "monitor-drill": {

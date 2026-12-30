@@ -4,19 +4,18 @@
  * 邮箱已验证，并经邀请与接受邀请成为团队成员——与页面上邀请、接受走同一组平台成员与邀请 RPC 与事务（ADMIN-US-290 阶段 M），
  * 审计里看得到这两条记录。
  */
+import { permissions, rolePresets as presets } from '@aiao/rx-collaboration/server';
 import { randomUUID } from 'node:crypto';
-import { permissions } from '../../../packages/rx-collaboration/dist/model.js';
-import { rolePresets as presets } from '../../../packages/rx-collaboration/dist/roles.js';
 import { ownerEmail } from '../../deploy/scripts/lib/paths.mjs';
 
 /**
- * 协作的全部权限：取自协作包构建产物里 `model.ts` 的 `permissions`（ADMIN-US-241 AC#8，要先 `rx-collaboration:build`）。
+ * 协作的全部权限：协作包 `./server` 入口导出的 `permissions`（ADMIN-US-241 AC#8，要先 `rx-collaboration:build`）。
  */
 export const allPermissions = [...permissions];
 
 /**
  * 五个角色预设（计划「角色与显隐」，ADMIN-US-225）：管理员、合并者、编辑者、审核者、只读成员各自的权限组合。
- * 种子与三端全栈用例的角色夹具都从这里取；取自协作包角色常量 `roles.ts` 的导出（ADMIN-US-241 AC#8），不另写一份。
+ * 种子与三端全栈用例的角色夹具都从这里取；同样取自协作包的导出（ADMIN-US-241 AC#8），不另写一份。
  */
 export const rolePresets = presets;
 

@@ -14,33 +14,30 @@
  * 2. 团队页经 PostgREST 读取（浏览器同一个 CollaborationReader），体积对照预算 50 KB；
  * 3. 保留期内用原操作 ID 重试返回原结果、不重复执行；超出保留期（31 天前）的同一 ID 按新请求裁决；
  * 4. 过期回执由写事务顺手清理（每个写事务至多 20 条）；
- * 5. 审计按策略归档（`rx-collaboration:audit-archive`，早于 `RETENTION_ARCHIVE_DAYS`（默认 90）天或每工作区超出最近
+ * 5. 审计按策略归档（`rx-admin-collaboration --archive-audit`，早于 `RETENTION_ARCHIVE_DAYS`（默认 90）天或每工作区超出最近
  *    `RETENTION_KEEP_LATEST`（默认 20000）条），归档前后审计分页（全部翻完）、最近一窗与按 PR 筛选的结果逐条相同，审计总数不变；
  *    归档之后再测一次普通命令与团队页。
  * 本地结果写到 `.state/acceptance/retention-<时刻>.json`，默认结束时删除本次夹具（`--keep` 保留）。
  * `--staging <project-ref>`（ADMIN-US-270 AC#8）：只在获准的空 staging 项目中创建一个夹具，复用造数、计时和读取。
  * 等待运维启用的 pg_cron 作业完成一批，验证归档前后分页。脚本保留夹具，结果单独写到 `.state/acceptance/staging/`。
  */
+import {
+  CollaborationReader,
+  CollaborationRepository,
+  parseSchemaManifest,
+  supabaseReadSource
+} from '@aiao/rx-collaboration/server';
+import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import pg from 'pg';
 import { workspaceTables } from '../../../packages/rx-collaboration/scripts/e2e-fixtures.mjs';
-import {
-  CollaborationReader,
-  commandSender,
-  countingFetch,
-  createClient,
-  readerFor,
-  signIn,
-  supabaseReadSource,
-  taskCommit,
-  teamCommand
-} from './lib/clients.mjs';
+import { commandSender, countingFetch, readerFor, signIn, taskCommit, teamCommand } from './lib/clients.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
 import { ownerEmail, schemaFile, siteRoot, stackFile, stateRoot } from './lib/paths.mjs';
-import { nx, waitFor } from './lib/process.mjs';
+import { collaboration, waitFor } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
 import {
   archiveMovedEvents,
@@ -212,8 +209,6 @@ async function prepare(owner, sendCommand, reader, workspace, userId, scale) {
 }
 
 async function initialize(owner, workspace, admin) {
-  const { CollaborationRepository } = await import('../../../packages/rx-collaboration/dist/server/repository.js');
-  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/schema.js');
   const schema = parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
   await new CollaborationRepository(owner).initialize({ ...workspace, bootstrapKey: randomUUID(), admin, schema });
 }
@@ -301,7 +296,7 @@ async function localCheck(keep) {
     const baseline = await archiveState(owner, workspace);
     const before = await auditSnapshot(reader, workspace, 'retention-pr', baseline.auditCount);
     const archiveStarted = performance.now();
-    await nx(['run', 'rx-collaboration:audit-archive'], {
+    await collaboration(['--archive-audit'], {
       ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets),
       ADMIN_AUDIT_ARCHIVE_AFTER_DAYS: String(policy.afterDays),
       ADMIN_AUDIT_KEEP_LATEST: String(policy.keepLatest)

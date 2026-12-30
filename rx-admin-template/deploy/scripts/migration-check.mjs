@@ -4,7 +4,7 @@
  * 生产权限脚本，再全量重跑产品迁移），断言第二次不报错、不产生任何变更。首次安装的库没有旧日志，第二次执行重做日志时它什么都不做。
  *
  * 1. 前提：库是空库（没有 `admin_private`，也没有任何平台对象，即干净的 Supabase 项目）；否则提示先 `local-down -- --volumes` 再 `local-up`；
- * 2. 第一次安装（与发布流水线第 1 步同一个命令 `rx-collaboration:install`，迁移所有者连接；安装集核对不通过时这一步就失败）；
+ * 2. 第一次安装（与发布流水线第 1 步同一个命令 `rx-admin-collaboration --install`，迁移所有者连接；安装集核对不通过时这一步就失败）；
  * 3. 导出结构 A：`pg_dump --schema-only` 整库（含 RLS 策略、授权、函数、Realtime publication；去掉 Realtime 按天建的消息分区，
  *    它们由 Realtime 的定时任务增删，与迁移无关），以及只含产品对象的导出（`public`、`admin_private`、团队 SQL 的 `rx_team` 与 `realtime.messages`
  *    上的策略），另查目录得到 RLS 开关、策略、授权、publication 成员与专用角色属性；
@@ -36,6 +36,7 @@
  *   核对通过、数据（日志行不计更新时间）与误操作之前相同；访客与登录的非成员读不到那几条工作台分区的日志、改不了远端身份。
  * 结果写到 `.state/acceptance/migration-check-<时刻>/`（两份导出、产品导出与 summary.json），不含任何密钥。
  */
+import { migrationsDirectory, teamSqlDirectory } from '@aiao/rx-collaboration/server';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -46,14 +47,12 @@ import {
   collaborationRoot,
   deployedWorkspace,
   local,
-  migrationsRoot,
   schemaFile,
   siteRoot,
   stackFile,
-  stateRoot,
-  teamSqlRoot
+  stateRoot
 } from './lib/paths.mjs';
-import { compose, nx } from './lib/process.mjs';
+import { collaboration, compose } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
 import { migrationManifest } from './lib/stack.mjs';
 import { productSchemaFromDumps } from './migration-schema-check.mjs';
@@ -182,7 +181,7 @@ async function productDump(secrets, release) {
   return productSchemaFromDumps(schemas, messages);
 }
 
-/** 协作包的服务端产物（`install` 目标先构建它）：安装清单与安装集核对，与流水线第 1 步是同一份。 */
+/** 协作包的服务端产物（本目标先构建它）：安装清单与安装集核对，与流水线第 1 步是同一份。用到的多数没有从 `./server` 导出，按路径取。 */
 const server = async () => {
   const load = module => import(pathToFileURL(path.join(collaborationRoot, 'dist/server', module)).href);
   const [install, check] = await Promise.all([load('install.js'), load('install-check.js')]);
@@ -287,7 +286,7 @@ async function seedWorkspaceLogs(owner, ownerId) {
 }
 
 /** 团队 SQL 的一个文件（相对 `@aiao/rx-plugin-team` 的包根）。 */
-const teamSql = script => readFile(path.join(teamSqlRoot, script), 'utf8');
+const teamSql = async script => readFile(path.join(await teamSqlDirectory(), script), 'utf8');
 /** 授权函数此刻的定义：OID、定义的摘要与执行权。 */
 const grantsDefinition = async owner =>
   (
@@ -613,7 +612,7 @@ async function teamSqlDrill(owner, ownerEnv, installer) {
   const afterRerun = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
   await owner.query(await teamSql('sql/08-default-grants.sql'));
   const tampered = await installer.verifyInstallSet(owner);
-  await nx(['run', 'rx-collaboration:install'], ownerEnv);
+  await collaboration(['--install'], ownerEnv);
   const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
   return {
     rerunKeepsAdminGrants:
@@ -653,7 +652,7 @@ async function injectedFailures(owner, ownerEnv, scripts) {
   const leaks = [];
   for (const script of scripts) {
     console.info(`注入失败：平台脚本 ${script} 之后`);
-    const failed = await nx(['run', 'rx-collaboration:install'], {
+    const failed = await collaboration(['--install'], {
       ...ownerEnv,
       ADMIN_INSTALL_FAIL_AFTER: script
     }).then(
@@ -688,14 +687,12 @@ async function main() {
     const directory = path.join(stateRoot, 'acceptance', `migration-check-${stamp}`);
     await mkdir(directory, { recursive: true });
 
-    // 演练要直接调用安装清单与安装集核对：先构建协作包（干净的环境里还没有 dist）
-    await nx(['run', 'rx-collaboration:build']);
     const installer = await server();
     const platformDirectory = await installer.platformSqlDirectory();
     const injectionLeaks = await injectedFailures(owner, ownerEnv, installer.platformScripts.first);
     console.info(`第一次安装（平台的日志同步 SQL，再 ${migrations.length} 个产品迁移，最后安装集核对）`);
     const firstInstallGuards = await pollMemberGuardsDuring(owner, installer, () =>
-      nx(['run', 'rx-collaboration:install'], ownerEnv)
+      collaboration(['--install'], ownerEnv)
     );
     const firstClients = await memberCommandsOpen(owner, installer);
     const firstDump = await fullDump(secrets, release);
@@ -703,7 +700,7 @@ async function main() {
     const firstCatalog = await catalog(owner);
     console.info('写入一份数据：初始化预演工作区');
     const stack = JSON.parse(await readFile(stackFile, 'utf8'));
-    await nx(['run', 'rx-collaboration:bootstrap'], {
+    await collaboration([], {
       ...ownerEnv,
       ADMIN_INITIAL_USER_ID: stack.ownerId,
       ADMIN_TEAM_ID: deployedWorkspace.teamId,
@@ -726,7 +723,7 @@ async function main() {
     const upgradeReads = await pollOrdersDuring(owner, stack.ownerId, orderId, async () => {
       upgradeGuards = await pollMemberGuardsDuring(owner, installer, async () => {
         try {
-          await nx(['run', 'rx-collaboration:install'], ownerEnv);
+          await collaboration(['--install'], ownerEnv);
         } catch (error) {
           secondRun = error.message;
         }
@@ -743,14 +740,14 @@ async function main() {
     console.info('演练：只执行平台升级的那一半（ADMIN-US-281 AC#5）');
     await platformTransaction(owner, platformDirectory, installer.platformScripts.upgrade);
     const halfUpgrade = await installer.verifyInstallSet(owner);
-    await nx(['run', 'rx-collaboration:install'], ownerEnv);
+    await collaboration(['--install'], ownerEnv);
     const afterHalfUpgrade = await installer.verifyInstallSet(owner);
     console.info('演练：误跑平台的系统表脚本，再按手册恢复（ADMIN-US-281 AC#6）');
     const beforeMistake = await dataDigestWithoutLogTimes(owner);
     await platformTransaction(owner, platformDirectory, [installer.platformScripts.first[0]]);
     const mistaken = await installer.verifyInstallSet(owner);
     await platformTransaction(owner, platformDirectory, ['production/rx-change-grants.sql']);
-    await nx(['run', 'rx-collaboration:install'], ownerEnv);
+    await collaboration(['--install'], ownerEnv);
     const recovered = await installer.verifyInstallSet(owner);
     const afterRecovery = await dataDigestWithoutLogTimes(owner);
     const outsiderLeaks = await outsidersShutOut(owner, seededLogs);
@@ -872,7 +869,7 @@ async function main() {
       },
       data: dataAfter,
       directory: path.relative(stateRoot, directory),
-      migrationsRoot: path.relative(path.dirname(stateRoot), migrationsRoot)
+      migrationsRoot: path.relative(path.dirname(stateRoot), await migrationsDirectory())
     };
     await writeFile(path.join(directory, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
     await writeFile(path.join(directory, 'catalog.json'), `${JSON.stringify(firstCatalog, null, 2)}\n`);

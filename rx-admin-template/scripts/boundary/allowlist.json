@@ -49,37 +49,12 @@
   { "file": "apps/vue/vite.config.mts", "kind": "packages/rx-collaboration/public", "count": 2, "task": "T06" },
   { "file": "deploy/local/docker-compose.yml", "kind": "packages/rx-collaboration/scripts", "count": 1, "task": "T16" },
   {
-    "file": "deploy/scripts/admin-isolation.spec.mjs",
-    "kind": "packages/rx-collaboration/public",
-    "count": 1,
-    "task": "T06"
-  },
-  {
-    "file": "deploy/scripts/admin-isolation.spec.mjs",
-    "kind": "packages/rx-collaboration/src",
-    "count": 2,
-    "task": "T06"
-  },
-  {
     "file": "deploy/scripts/deploy-local.mjs",
     "kind": "packages/rx-collaboration/supabase/functions",
     "count": 2,
     "task": "T16"
   },
-  { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:bootstrap", "count": 1, "task": "T06" },
   { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:build-edge", "count": 1, "task": "T16" },
-  { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:install", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:schema-dry-run", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:schema-register", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:service-role", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/lib/clients.mjs", "kind": "packages/rx-collaboration/dist", "count": 5, "task": "T06" },
-  {
-    "file": "deploy/scripts/lib/clients.mjs",
-    "kind": "packages/rx-collaboration/package.json",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "deploy/scripts/lib/paths.mjs", "kind": "packages/*", "count": 1, "task": "T06" },
   {
     "file": "deploy/scripts/lib/paths.mjs",
     "kind": "packages/rx-collaboration/supabase/functions",
@@ -87,58 +62,25 @@
     "task": "T16"
   },
   {
-    "file": "deploy/scripts/lib/paths.mjs",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "deploy/scripts/lib/stack.mjs", "kind": "packages/*", "count": 2, "task": "T06" },
-  {
-    "file": "deploy/scripts/lib/stack.mjs",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 2,
-    "task": "T06"
-  },
-  {
     "file": "deploy/scripts/lib/stack.mjs",
     "kind": "packages/rx-collaboration/supabase/migrations.json",
     "count": 1,
     "task": "T16"
   },
-  { "file": "deploy/scripts/migration-check.mjs", "kind": "packages/*", "count": 3, "task": "T06" },
   { "file": "deploy/scripts/migration-check.mjs", "kind": "packages/rx-collaboration/dist", "count": 3, "task": "T17" },
-  {
-    "file": "deploy/scripts/migration-check.mjs",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "deploy/scripts/migration-check.mjs", "kind": "rx-collaboration:bootstrap", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/migration-check.mjs", "kind": "rx-collaboration:build", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/migration-check.mjs", "kind": "rx-collaboration:install", "count": 6, "task": "T06" },
-  { "file": "deploy/scripts/migrations.spec.mjs", "kind": "packages/*", "count": 4, "task": "T06" },
   { "file": "deploy/scripts/migrations.spec.mjs", "kind": "packages/rx-collaboration/dist", "count": 1, "task": "T17" },
   {
     "file": "deploy/scripts/migrations.spec.mjs",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 2,
-    "task": "T06"
-  },
-  {
-    "file": "deploy/scripts/migrations.spec.mjs",
     "kind": "packages/rx-collaboration/supabase/migrations.json",
     "count": 1,
     "task": "T16"
   },
-  { "file": "deploy/scripts/retention-check.mjs", "kind": "packages/rx-collaboration/dist", "count": 2, "task": "T06" },
   {
     "file": "deploy/scripts/retention-check.mjs",
     "kind": "packages/rx-collaboration/scripts",
     "count": 1,
     "task": "T15"
   },
-  { "file": "deploy/scripts/retention-check.mjs", "kind": "rx-collaboration:audit-archive", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/rollback-drill.mjs", "kind": "packages/rx-collaboration/dist", "count": 2, "task": "T06" },
   {
     "file": "deploy/scripts/rollback-drill.mjs",
     "kind": "packages/rx-collaboration/scripts",
@@ -170,9 +112,5 @@
   { "file": "scripts/check-requirements.mjs", "kind": "requirements", "count": 1, "task": "T19" },
   { "file": "scripts/check-requirements.mjs", "kind": "scripts", "count": 1, "task": "T19" },
   { "file": "scripts/check-requirements.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
-  { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/dist", "count": 2, "task": "T06" },
-  { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/scripts", "count": 2, "task": "T15" },
-  { "file": "scripts/dev/accounts.spec.mjs", "kind": "packages/rx-collaboration/src", "count": 1, "task": "T06" },
-  { "file": "scripts/dev/api.mjs", "kind": "packages/rx-collaboration/dist", "count": 1, "task": "T06" },
-  { "file": "scripts/dev/prepare.mjs", "kind": "packages/rx-collaboration/dist", "count": 3, "task": "T06" }
+  { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/scripts", "count": 2, "task": "T15" }
 ]

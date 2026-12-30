@@ -1,22 +1,18 @@
 /**
  * 验收脚本访问部署栈的客户端（ADMIN-US-217）：supabase-js、协作包的只读访问（`CollaborationReader`）与入口（命令入口与平台的团队路由）。
- * supabase-js 与平台交换格式按协作包的依赖解析，协作包的读取与领域函数取它的构建产物（`rx-collaboration:build`）。
+ * 协作包的读取与领域函数来自它的 `./server` 入口，加载的是构建产物（`rx-collaboration:build`）。
  */
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { collaborationRoot, local } from './paths.mjs';
-
-const require = createRequire(path.join(collaborationRoot, 'package.json'));
-const load = specifier => import(pathToFileURL(require.resolve(specifier)).href);
-const dist = file => import(pathToFileURL(path.join(collaborationRoot, 'dist', file)).href);
-
-export const { createClient } = await load('@supabase/supabase-js');
-export const { computeCommitExchangeRecordFingerprint } = await load('@aiao/rx-plugin-working-tree/exchange');
-export const { CollaborationReader } = await dist('reader.js');
-export const { supabaseReadSource } = await dist('read-source.js');
-export const { diffRecords } = await dist('changes.js');
-const { adminReplyOf, entryReads, entryRequestOf } = await dist('server/command-driver.js');
+import {
+  adminReplyOf,
+  CollaborationReader,
+  diffRecords,
+  entryReads,
+  entryRequestOf,
+  supabaseReadSource
+} from '@aiao/rx-collaboration/server';
+import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
+import { createClient } from '@supabase/supabase-js';
+import { local } from './paths.mjs';
 
 const quiet = { auth: { persistSession: false, autoRefreshToken: false } };
 /** service key 的客户端：只用 Auth 管理接口（建账号、签验证码），只在验收脚本里。 */

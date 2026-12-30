@@ -10,19 +10,20 @@
  *    ADMIN-US-290 阶段 M）。
  * 开发导航使用 `--reset-data` 重新创建本地栈的数据卷，再执行同一套初始化。
  */
+import {
+  CollaborationRepository,
+  installAdmin,
+  parseSchemaManifest,
+  servicePasswordStatement,
+  verifyInstallSet
+} from '@aiao/rx-collaboration/server';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { queryDocker } from '../../deploy/scripts/lib/docker.mjs';
 import { loadEnv, ownerDatabaseUrl } from '../../deploy/scripts/lib/env.mjs';
-import {
-  collaborationRoot,
-  deployedWorkspace,
-  productRoot,
-  schemaFile,
-  stackFile
-} from '../../deploy/scripts/lib/paths.mjs';
+import { deployedWorkspace, productRoot, schemaFile, stackFile } from '../../deploy/scripts/lib/paths.mjs';
 import { request, run, waitFor } from '../../deploy/scripts/lib/process.mjs';
 import {
   developmentAccounts,
@@ -102,18 +103,6 @@ function waitForProjections(anonKey) {
   );
 }
 
-/** 协作包的构建产物（`rx-collaboration:build`）：安装清单、安装集核对、专用角色口令、仓储与数据模式清单的解析，与部署用的是同一份。 */
-async function collaborationServer() {
-  const root = path.join(collaborationRoot, 'dist');
-  const load = module => import(pathToFileURL(path.join(root, module)).href);
-  const [install, installCheck, serviceRole, repository, schema] = await Promise.all(
-    ['server/install.js', 'server/install-check.js', 'server/service-role.js', 'server/repository.js', 'schema.js'].map(
-      load
-    )
-  );
-  return { ...install, ...installCheck, ...serviceRole, ...repository, ...schema };
-}
-
 /**
  * 安装停下来、本地开发从零重建就行的两种错误：库的起点装不了；平台从旧版升级时，重做日志列出了要人看过的内容。后一种的消息里写着两个
  * 环境变量，只有部署用的安装命令读它们，本地开发不读。
@@ -123,7 +112,7 @@ const rebuildFromScratch = ['InstallRefused', 'ChangeLogReview'];
 /**
  * 按安装清单安装并核对（与发布流水线第 1 步同一套）：{@link rebuildFromScratch} 的错误另提示从零重建；核对有偏差时逐条列出并失败。
  *
- * @param {any} server 协作包的服务端产物
+ * @param {{ installAdmin: Function, verifyInstallSet: Function }} server 协作包的安装与核对，与部署用的是同一份
  * @param {import('pg').Pool} pool 迁移所有者的连接池
  */
 export async function installDevelopment(server, pool) {
@@ -149,14 +138,13 @@ export async function installDevelopment(server, pool) {
 }
 
 async function main(resetData) {
-  const server = await collaborationServer();
   const stackArgs = ['deploy/scripts/local-stack.mjs', 'up', '--studio'];
   if (resetData) stackArgs.push('--reset-data');
   let secrets;
   let pool;
   // 迁移所有者的连接要等本地栈起来、`.env.local` 生成之后才拼得出
   const database = () => (pool ??= new pg.Pool({ connectionString: ownerDatabaseUrl(secrets), max: 2 }));
-  const repository = () => new server.CollaborationRepository(database());
+  const repository = () => new CollaborationRepository(database());
   try {
     const { migrations, added } = await prepareDevelopment({
       assertDocker,
@@ -166,12 +154,11 @@ async function main(resetData) {
         const { ownerEmail, ownerId } = JSON.parse(await readFile(stackFile, 'utf8'));
         return { id: ownerId, email: ownerEmail, verified: true };
       },
-      install: () => installDevelopment(server, database()),
-      setServicePassword: async password =>
-        void (await database().query(await server.servicePasswordStatement(password))),
+      install: () => installDevelopment({ installAdmin, verifyInstallSet }, database()),
+      setServicePassword: async password => void (await database().query(await servicePasswordStatement(password))),
       waitForProjections,
       initialize: async input => {
-        const schema = server.parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
+        const schema = parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
         return repository().initialize({ ...input, schema });
       },
       ensureAuthUsers,

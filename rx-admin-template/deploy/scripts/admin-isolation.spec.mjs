@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { collaborationRoot, frameworks, productRoot, storefrontPath } from './lib/paths.mjs';
+import { frameworks, productRoot, storefrontPath } from './lib/paths.mjs';
 import { checkAdminIsolation, storefrontLeaks, storefrontMarkers } from './lib/stack.mjs';
 
+/** 安装好的协作包的目录。 */
+const collaboration = path.dirname(createRequire(import.meta.url).resolve('@aiao/rx-collaboration/package.json'));
 /** 管理端外壳的 Service Worker：原样拷进三端产物，注释里提到 `/shop/` 与用户端，干净的产物也带着它。 */
-const adminServiceWorker = path.join(collaborationRoot, 'public', 'collaboration-sw.js');
+const adminServiceWorker = path.join(collaboration, 'public', 'collaboration-sw.js');
 
 /** 写一个文件（目录按需建好）。 */
 async function put(root, file, content) {
@@ -118,19 +121,21 @@ describe('管理端产物里没有用户端的代码（ADMIN-US-283 AC#11，第 
 });
 
 describe('用户端的标记只属于用户端', () => {
-  it('管理端三端与订单包的源码、协作包的客户端与共享代码、管理端外壳的 Service Worker 里都没有任何一个标记', async () => {
-    const collaborationSource = path.join(collaborationRoot, 'src');
+  it('管理端三端与订单包的源码、协作包编译后的客户端与共享代码、管理端外壳的 Service Worker 里都没有任何一个标记', async () => {
+    const collaborationCode = path.join(collaboration, 'dist');
+    // 服务端认得用户端的数据；`package` 与 `tarball` 是本仓库里打包命令的暂存目录，不是这次的构建产物
+    const skipped = ['server', 'package', 'tarball'].map(name => path.join(collaborationCode, name));
     const roots = [
       ...frameworks.flatMap(framework =>
         ['src', 'index.html', 'app.config.json'].map(entry => path.join(productRoot, 'apps', framework, entry))
       ),
       path.join(productRoot, 'apps', 'angular', 'public'),
       path.join(productRoot, 'packages', 'orders', 'src'),
-      collaborationSource,
+      collaborationCode,
       adminServiceWorker
     ];
     const files = [];
-    for (const root of roots) files.push(...(await sourceFiles(root, [path.join(collaborationSource, 'server')])));
+    for (const root of roots) files.push(...(await sourceFiles(root, skipped)));
     assert.ok(files.length > 100, `管理端源码的文件太少（${files.length}），路径可能不对`);
     assert.deepEqual(await markersIn(files), []);
   });

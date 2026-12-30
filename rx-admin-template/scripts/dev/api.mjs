@@ -5,6 +5,7 @@
  * 未处理错误脱敏后另发本地错误收集器。只拿到 anon key 与专用角色口令，拿不到超级用户口令、service role key 与 JWT 密钥。
  * 改了协作包的服务端代码要重启 nx dev（命令服务跑的是 `rx-collaboration:build` 的产物）。
  */
+import { collaborationService } from '@aiao/rx-collaboration/server';
 import { untilStopped } from '@aiao/supabase-dev';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -31,7 +32,6 @@ export function apiEnvironment(secrets) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { collaborationService } = await import('../../../packages/rx-collaboration/dist/server/start.js');
   const { server, pool, rules } = collaborationService(apiEnvironment(await loadEnv()));
   untilStopped(() => {
     server.closeAllConnections();
