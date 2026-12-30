@@ -6,13 +6,7 @@ import { sourceAlias } from '../../../packages/rx-collaboration/scripts/source-a
 
 const appRoot = import.meta.dirname;
 /** Angular 绑定包由 ng-packagr 构建、package.json 没有 exports / main，Node 解析不到，页面单测只能指到源码。 */
-const angularPackages = [
-  'rx-admin-angular',
-  'rx-angular',
-  'rx-i18n-angular',
-  'rx-model-angular',
-  'rx-plugin-search-angular'
-].map(name => ({
+const angularPackages = ['rx-admin-angular', 'rx-angular', 'rx-i18n-angular', 'rx-model-angular'].map(name => ({
   find: `@aiao/${name}`,
   replacement: resolve(appRoot, '../../../packages', name, 'src/index.ts')
 }));

@@ -1,0 +1,15 @@
+{
+  "name": "@aiao/rx-admin-template",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-plugin-team": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/supabase-dev": "workspace:*",
+    "@supabase/supabase-js": "^2.120.0",
+    "pg": "^8.23.1"
+  }
+}
