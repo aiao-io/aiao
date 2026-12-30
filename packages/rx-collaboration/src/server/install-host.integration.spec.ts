@@ -31,6 +31,7 @@ import {
 } from './install.js';
 import { exampleMigrations, readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { sampleApplication } from './sample-application.testing.js';
 import { platformPreviewSql } from './sql-templates.js';
 import { asMember } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -471,6 +472,19 @@ describe('安装、核对与重装', () => {
     expect(refused).toBeInstanceOf(InstallRefused);
     expect((refused as Error).message).toContain('installed in host mode, not standalone');
     expect(await hostState()).toEqual(state);
+  });
+
+  it('宿主自己登记过实体的库（US-344）：给了应用目录就拒绝安装与核对，库里没有变化；不给时照常装上、核对通过，不管那几个登记', async () => {
+    const [items, state] = [await structure(), await hostState()];
+    expect(state.registrations).toEqual([expect.objectContaining({ entity: 'Work' })]);
+    const refusal = 'only works for a database installed in standalone mode';
+    await expect(install({ application: sampleApplication })).rejects.toThrow(refusal);
+    await expect(verifyInstallSet(host, { mode: 'host', application: sampleApplication })).rejects.toThrow(refusal);
+    expect(await structure()).toEqual(items);
+    expect(await hostState()).toEqual(state);
+    expect(await install()).toMatchObject({ startPoint: { kind: 'installed' }, mode: 'host', application: [] });
+    expect(await hostState()).toEqual(state);
+    expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 
   it('在团队 SQL 中途中断之后再装就接着装完', async () => {

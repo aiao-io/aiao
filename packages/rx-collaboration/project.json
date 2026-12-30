@@ -131,6 +131,18 @@
         "description": "ADMIN-US-281：只做安装集核对，按 supabase/install-baseline.json 逐表、逐函数、逐角色列出偏差；需要 ADMIN_OWNER_DATABASE_URL"
       }
     },
+    "application-baseline": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/bootstrap.js --application-baseline"
+      },
+      "dependsOn": ["build"],
+      "metadata": {
+        "description": "US-344：在一个空库上装好协作包，再执行 ADMIN_INSTALL_APPLICATION（应用目录，绝对路径）的迁移，把应用自己的那部分安装基线写进这个目录的 install-baseline.json；需要 ADMIN_OWNER_DATABASE_URL"
+      }
+    },
     "service-role": {
       "executor": "nx:run-commands",
       "options": {

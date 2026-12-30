@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   contentVersion,
+  installBaselines,
   installSql,
   packageProblems,
   packedManifest,
@@ -111,8 +112,7 @@ describe('包内容核对', () => {
     'README.md',
     'tailwind.css',
     'public/collaboration-sw.js',
-    'supabase/install-baseline.json',
-    'supabase/install-baseline-host.json',
+    ...installBaselines,
     'docker/sql/01-rx-system-tables.sql',
     'docker/sql/02-rx-sync-functions.sql',
     'docker/sql/04-rx-utils-functions.sql',
@@ -152,7 +152,12 @@ describe('包内容核对', () => {
     expect([...installSql].sort()).toEqual([...new Set(used)].sort());
   });
   it('缺任何一份安装基线都报出', () => {
-    for (const file of ['supabase/install-baseline.json', 'supabase/install-baseline-host.json'])
+    expect(installBaselines).toEqual([
+      'supabase/install-baseline.json',
+      'supabase/install-baseline-example.json',
+      'supabase/install-baseline-host.json'
+    ]);
+    for (const file of installBaselines)
       expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
   });
   it('混进测试、夹具或 .ts 源码时报出', () => {

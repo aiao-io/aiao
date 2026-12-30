@@ -9,7 +9,7 @@ export interface Migration {
 }
 
 /**
- * 示例业务（商品目录、订单与商城）的迁移：装进别的应用时不装（`install.ts` 的宿主模式）。它们把分区函数与变更历史的编辑判定换成示例业务的
+ * 示例业务（商品目录、订单与商城）的迁移：装进别的应用时不装（`install.ts` 的宿主模式），应用带着自己的迁移来时也不装。它们把分区函数与变更历史的编辑判定换成示例业务的
  * 版本、只放行购物车的推送，会让宿主自己的数据推不上来。其余迁移不建也不读它们的表。
  */
 export const exampleMigrations: readonly string[] = Object.freeze([
@@ -73,14 +73,20 @@ export async function repeatOnDeadlock(
 /**
  * 按文件名顺序在数据库上执行迁移（`skip` 里的除外）并返回已执行的文件名；每个迁移幂等，可重复执行，被当成死锁退掉的再执行一遍
  * （{@link repeatOnDeadlock}）。
+ *
+ * @param database - 执行它们的那个连接
+ * @param source - 迁移目录，默认协作包自己的；应用的迁移传读好、核对过写法的那一份
+ * @param skip - 不执行的文件名
+ * @param log - 死锁之后重来时写一行
  */
 export async function applyMigrations(
   database: MigrationConnection,
-  directory?: string,
+  source?: string | readonly Migration[],
   skip: readonly string[] = [],
   log?: (line: string) => void
 ): Promise<string[]> {
-  const migrations = (await readMigrations(directory)).filter(migration => !skip.includes(migration.name));
+  const files = source === undefined || typeof source === 'string' ? await readMigrations(source) : source;
+  const migrations = files.filter(migration => !skip.includes(migration.name));
   for (const { name, sql } of migrations) await repeatOnDeadlock(database, name, () => database.query(sql), log);
   return migrations.map(migration => migration.name);
 }

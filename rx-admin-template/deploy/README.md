@@ -209,7 +209,7 @@ cd packages/rx-collaboration
 ADMIN_UPDATE_INSTALL_BASELINE=1 pnpm exec vitest run --config vitest.integration.config.mts src/server/install.integration.spec.ts
 ```
 
-评审时逐行看基线的差异：多出来的执行权与表权限就是新开的口子，`memberGuards` 里触发器的定义或函数摘要（含它们依靠的函数）变了就是成员命令守卫的含义变了。平台改了 04 的邀请组合触发器或它的函数时，安装在 04 的事务里按旧的基线报错；重新生成的那次运行先在一个回滚的事务里按 `rx_team` SQL 现在的样子读出平台建的触发器的定义，再安装、再写基线。
+它重写两份：协作包自己的 `install-baseline.json`，和示例业务（商城）加在上面的 `install-baseline-example.json`；安装与核对把两份合起来用。评审时逐行看基线的差异：多出来的执行权与表权限就是新开的口子，`memberGuards` 里触发器的定义或函数摘要（含它们依靠的函数）变了就是成员命令守卫的含义变了。平台改了 04 的邀请组合触发器或它的函数时，安装在 04 的事务里按旧的基线报错；重新生成的那次运行先在一个回滚的事务里按 `rx_team` SQL 现在的样子读出平台建的触发器的定义，再安装、再写基线。
 
 **误跑系统表脚本之后的恢复顺序**（平台的升级指引要求升级时不重跑它）：系统表脚本末尾对 `public` 已有的表与视图整库 `GRANT ALL`，并关掉 `rx_change`、`rx_branch`、`rx_backend` 的行级安全。`admin_*` 投影有拒写触发器（ADMIN-US-279），产品表有行级安全，Admin 自己的数据守得住；平台的这三张表在这一段没有技术上的兜底：访客与任何登录账号读得到全部分区的日志元数据，能改日志、远端身份与日志登记表。
 

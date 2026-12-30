@@ -9,20 +9,25 @@ import { teamAccessScope, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import {
+  applicationPart,
   captureInstallSet,
   captureTeamGuardTriggers,
+  exampleBaselineFile,
   installBaselineFile,
   openTeamCommands,
   platformTeamTriggers,
   productOverrides,
   readInstallBaseline,
+  readPackageBaseline,
   verifyInstallSet,
   type InstallBaseline,
+  type InstallSnapshot,
   type MemberGuardEntry
 } from './install-check.js';
 import {
   detectStartPoint,
   InjectedInstallFailure,
+  installPackageOnly,
   InstallRefused,
   platformScripts,
   platformSqlDirectory,
@@ -34,6 +39,7 @@ import {
 // 夹具「只装了产品迁移的库」故意绕过安装清单（入口核对放行的唯一一处，见 tests/install-entries.spec.ts）
 import { applyMigrations as applyProductMigrationsOnly } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { sampleApplication, sampleEntity, sampleTable } from './sample-application.testing.js';
 import { topLevelStatements } from './sql-statements.js';
 import { joinTeam } from './team-members.testing.js';
 import {
@@ -51,12 +57,16 @@ import {
  * - 安装集核对（AC#2、AC#5、AC#6、AC#9）与登记的基线逐项比对，含平台登记表里的同步登记与测试夹具、demo 写进平台系统表的种子数据；
  * - 分区函数（AC#3、AC#4）、登记同步的辅助步骤（AC#14）、重跑不产生变更（AC#8）。
  *
- * 带 `ADMIN_UPDATE_INSTALL_BASELINE=1` 运行时，首次安装之后把安装集快照写成新的基线（`supabase/install-baseline.json`），评审时逐行看差异。
+ * 登记同步的辅助步骤由应用自己带，与按工作台分区的读取一起对着示例应用（`tests/fixtures/sample-application`）核对。
+ *
+ * 带 `ADMIN_UPDATE_INSTALL_BASELINE=1` 运行时，重写两份基线：只装协作包得到 `supabase/install-baseline.json`，再装示例业务多出来的写进
+ * `supabase/install-baseline-example.json`，评审时逐行看差异。示例应用的那一份由 `install-application.integration.spec.ts` 接着生成。
  */
 let main: TestDatabase;
 let productOnly: TestDatabase;
 let partial: TestDatabase;
-let repository: CollaborationRepository;
+/** 带着示例应用装好的库。 */
+let sample: TestDatabase;
 let emptySnapshot: Awaited<ReturnType<typeof captureInstallSet>>;
 
 const person = (name: string, verified = true): Identity & { verified: boolean } => ({
@@ -71,11 +81,14 @@ const unverified = person('install-unverified');
 const outsider = person('install-outsider');
 const workspace = { teamId: randomUUID(), appId: 'assets' };
 const scope = teamAccessScope(workspace);
-const fixtureEntity = 'InstallFixtureItem';
 
 /** 以 PostgREST 的方式在只读事务里扮演某个登录用户或访客。 */
-async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await main.pool.connect();
+async function as<T>(
+  who: Identity | 'anon',
+  work: (client: pg.PoolClient) => Promise<T>,
+  pool: pg.Pool = main.pool
+): Promise<T> {
+  const client = await pool.connect();
   try {
     await client.query('BEGIN');
     if (who === 'anon') await client.query('SET LOCAL ROLE anon');
@@ -93,14 +106,41 @@ async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Pr
   }
 }
 /** 同 {@link as}，但把错误变成消息返回（被拒的读取）。 */
-const attempt = (who: Identity | 'anon', sql: string, values: unknown[] = []) =>
-  as(who, async client => {
-    try {
-      return { rows: (await client.query(sql, values)).rows };
-    } catch (error) {
-      return { error: (error as Error).message };
-    }
+const attempt = (who: Identity | 'anon', sql: string, values: unknown[] = [], pool?: pg.Pool) =>
+  as(
+    who,
+    async client => {
+      try {
+        return { rows: (await client.query(sql, values)).rows };
+      } catch (error) {
+        return { error: (error as Error).message };
+      }
+    },
+    pool
+  );
+/** 建出工作台，三名成员加入，另有一名成员的邮箱后来改成未验证。 */
+async function prepareWorkspace(database: TestDatabase): Promise<void> {
+  await registerUsers(
+    database,
+    [admin, editor, reader, outsider].map(who => ({ ...who, verified: true }))
+  );
+  await new CollaborationRepository(database.pool).initialize({
+    ...workspace,
+    name: '安装集',
+    bootstrapKey: randomUUID(),
+    admin,
+    schema: assetSchema
   });
+  // 成员经平台的成员与邀请命令加入（ADMIN-US-290 阶段 M）
+  const join = (who: Identity, role: keyof typeof rolePresets) =>
+    joinTeam(database.pool, workspace.teamId, admin, who, rolePresets[role]);
+  await join(editor, 'editor');
+  await join(reader, 'viewer');
+  // 加入时邮箱已验证，之后被改成未验证（auth.users 里 email_confirmed_at 为空）
+  await registerUsers(database, [{ ...unverified, verified: true }]);
+  await join(unverified, 'editor');
+  await registerUsers(database, [{ ...unverified, verified: false }]);
+}
 
 /** 一个库的「指纹」：安装集快照、`public` 与 `admin_private` 的对象清单与产品数据摘要，用来证明拒绝安装时库里没有任何变化。 */
 async function fingerprint(pool: pg.Pool) {
@@ -201,13 +241,38 @@ async function platformGuardPins(pool: pg.Pool): Promise<Record<string, MemberGu
 
 const bucketsOf = (who: Identity | 'anon') =>
   as(who, async client => (await client.query<{ b: string[] }>('SELECT public.rx_caller_buckets() AS b')).rows[0].b);
-/** 安装集核对；分区表夹具 install_fixture_items（实体 InstallFixtureItem）是本用例自己建的，它的对象、同步登记与日志都不算偏差。 */
-const verify = async (connection: InstallConnection = main.pool) =>
-  (await verifyInstallSet(connection)).filter(
-    line => !line.includes('install_fixture_items') && !line.includes(`public.${fixtureEntity}:`)
-  );
+const verify = (connection: InstallConnection = main.pool) => verifyInstallSet(connection);
 const grantsOf = (who: Identity) =>
   as(who, async client => (await client.query('SELECT scope, permissions FROM public.rx_caller_grants()')).rows);
+/**
+ * 重写登记的两份基线：在另一个空库上只装协作包，快照就是协作包自己的那一份；`full` 比它多出来的是示例业务的。
+ *
+ * @param full - 不带应用目录的首次安装之后的快照
+ * @param memberGuards - 安装在团队 SQL 的事务里核对用的守卫触发器（{@link platformGuardPins}）
+ */
+async function writeBaselines(full: InstallSnapshot, memberGuards: Record<string, MemberGuardEntry>): Promise<void> {
+  const bare = await startTestDatabase({ name: 'admin-install-package', install: false, poolSize: 2 });
+  try {
+    const client = await bare.pool.connect();
+    await installPackageOnly(client, { baseline: { ...(await readPackageBaseline()), memberGuards } });
+    client.release();
+    const own = await captureInstallSet(bare.pool);
+    const baseline: InstallBaseline = {
+      $comment:
+        'ADMIN-US-281、ADMIN-US-290 安装集核对的基线，协作包自己的那一部分：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再除示例业务以外的产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，换掉的平台函数、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。应用可以换掉的两个平台函数记的是平台默认的摘要。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
+      ...own
+    };
+    await writeFile(await installBaselineFile(), `${JSON.stringify(baseline, null, 2)}\n`);
+    const example = applicationPart(
+      own,
+      full,
+      '安装集核对的基线，示例业务（src/server/migrate.ts 的 exampleMigrations）的那一部分，写法与应用目录里的 install-baseline.json 相同。不带应用目录安装时加在 install-baseline.json 上面。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异'
+    );
+    await writeFile(await exampleBaselineFile(), `${JSON.stringify(example, null, 2)}\n`);
+  } finally {
+    await bare.stop();
+  }
+}
 /**
  * 阶段 M 开放的六个平台成员与邀请命令里此刻已建出的那些（团队 SQL 03、04 建出）：访客与登录账号能否执行（两者都含授给 PUBLIC 的执行权），
  * 按签名的码点排序。
@@ -252,7 +317,7 @@ COMMIT;`
   }
 }, 180000);
 afterAll(async () => {
-  await Promise.all([main?.stop(), productOnly?.stop(), partial?.stop()]);
+  await Promise.all([main?.stop(), productOnly?.stop(), partial?.stop(), sample?.stop()]);
 });
 
 describe('起点判定（AC#11）', () => {
@@ -349,11 +414,12 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
 
   it('去掉注入之后：先装平台 SQL 再装产品迁移，安装集核对通过（平台对象齐全、没有夹具与 demo、三个覆盖是产品的版本）', async () => {
     const lines: string[] = [];
-    const updating = !!process.env['ADMIN_UPDATE_INSTALL_BASELINE'];
     // 重新生成基线时，平台建的守卫触发器按团队 SQL 现在的样子核对（见 platformGuardPins），其余照常读登记的基线
-    const baseline =
-      updating ? { ...(await readInstallBaseline()), memberGuards: await platformGuardPins(main.pool) } : undefined;
-    const report = await installOn(main.pool, { log: line => lines.push(line), ...(baseline ? { baseline } : {}) });
+    const pins = process.env['ADMIN_UPDATE_INSTALL_BASELINE'] ? await platformGuardPins(main.pool) : undefined;
+    const report = await installOn(main.pool, {
+      log: line => lines.push(line),
+      ...(pins ? { baseline: { ...(await readInstallBaseline()), memberGuards: pins } } : {})
+    });
     expect(report.mode).toBe('first');
     expect(report.platform).toEqual(platformScripts.first);
     // ADMIN-US-290 AC#1：平台日志同步 SQL → 团队 SQL 01～07（逐个文件，不装平台默认的授权函数）→ 产品迁移
@@ -364,6 +430,7 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
     expect(order.every(index => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(report.migrations.length).toBeGreaterThan(20);
+    expect(report.application).toEqual([]);
     expect((await detectStartPoint(main.pool)).kind).toBe('installed');
     // 团队 SQL 的模式、平台命令入口的角色；协作专用角色（NOINHERIT）经 WITH INHERIT TRUE 的成员资格继承它
     const { rows: team } = await main.pool.query(`
@@ -382,14 +449,7 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
       commands_write: true,
       functions: true
     });
-    if (updating) {
-      const baseline: InstallBaseline = {
-        $comment:
-          'ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，四个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
-        ...(await captureInstallSet(main.pool))
-      };
-      await writeFile(await installBaselineFile(), `${JSON.stringify(baseline, null, 2)}\n`);
-    }
+    if (pins) await writeBaselines(await captureInstallSet(main.pool), pins);
     expect(await verifyInstallSet(main.pool)).toEqual([]);
     const { rows } = await main.pool.query<{ name: string }>(
       "SELECT proname AS name FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('rx_caller_grants', 'rx_caller_buckets') AND prosrc LIKE '%admin_private.memberships%' OR (proname = 'rx_caller_buckets' AND prosrc LIKE '%rx_caller_grants%') ORDER BY 1"
@@ -490,40 +550,7 @@ describe('安装集核对也核对种子数据（AC#2）', () => {
 
 describe('分区函数与授权函数（AC#3），工作台分区的日志与快照（AC#4）', () => {
   beforeAll(async () => {
-    await registerUsers(
-      main,
-      [admin, editor, reader, outsider].map(who => ({ ...who, verified: true }))
-    );
-    repository = new CollaborationRepository(main.pool);
-    await repository.initialize({
-      ...workspace,
-      name: '安装集',
-      bootstrapKey: randomUUID(),
-      admin,
-      schema: assetSchema
-    });
-    // 成员经平台的成员与邀请命令加入（ADMIN-US-290 阶段 M）
-    const join = (who: Identity, role: keyof typeof rolePresets) =>
-      joinTeam(main.pool, workspace.teamId, admin, who, rolePresets[role]);
-    await join(editor, 'editor');
-    await join(reader, 'viewer');
-    // 加入时邮箱已验证，之后被改成未验证（auth.users 里 email_confirmed_at 为空）
-    await registerUsers(main, [{ ...unverified, verified: true }]);
-    await join(unverified, 'editor');
-    await registerUsers(main, [{ ...unverified, verified: false }]);
-    // 一张登记了同步的分区表（夹具），按工作台分区，经登记的辅助步骤登记，再写一行
-    await main.pool.query(`
-      CREATE TABLE public.install_fixture_items (
-        id uuid PRIMARY KEY, name text NOT NULL, scope text NOT NULL,
-        "createdAt" timestamptz(3) NOT NULL DEFAULT now(), "updatedAt" timestamptz(3) NOT NULL DEFAULT now(),
-        rx_bucket text GENERATED ALWAYS AS (scope) STORED)`);
-    await main.pool.query("SELECT admin_private.ensure_sync_registration('install_fixture_items', $1)", [
-      fixtureEntity
-    ]);
-    await main.pool.query(
-      'INSERT INTO public.install_fixture_items (id, name, scope) VALUES ($1, $2, $3), ($4, $5, $3)',
-      [randomUUID(), 'first', scope, randomUUID(), 'second']
-    );
+    await prepareWorkspace(main);
   }, 60000);
 
   it('分区函数：访客只得到 public；非成员与邮箱未验证的成员得到 public 与自己的 user: 区；三名成员另得到这个工作台', async () => {
@@ -557,18 +584,6 @@ describe('分区函数与授权函数（AC#3），工作台分区的日志与快
       { scope, permissions: [...rolePresets.viewer] },
       own(reader)
     ]);
-  });
-
-  it('非成员、邮箱未验证的成员与访客请求这个工作台分区的日志与快照：被拒，原因是分区未授权，不返回任何行；成员读得到', async () => {
-    const pull = `SELECT * FROM public.rx_pull_bucket_changes(0, 100, 'public', '${fixtureEntity}', $1)`;
-    const snapshot = `SELECT public.rx_pull_bucket_snapshot('public', '${fixtureEntity}', $1) AS rows`;
-    for (const who of [outsider, unverified, 'anon'] as const) {
-      expect((await attempt(who, pull, [scope])).error).toContain('bucket is not authorized');
-      expect((await attempt(who, snapshot, [scope])).error).toContain('bucket is not authorized');
-      const direct = await attempt(who, 'SELECT id FROM public.rx_change WHERE bucket = $1', [scope]);
-      expect(direct.rows ?? []).toEqual([]);
-    }
-    expect((await attempt(reader, pull, [scope])).rows).toHaveLength(2);
   });
 });
 
@@ -726,27 +741,54 @@ describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程�
   }, 180_000);
 });
 
-describe('登记同步的辅助步骤（AC#14）', () => {
+describe('示例应用：按工作台分区的日志与快照（AC#4），登记同步的辅助步骤（AC#14）', () => {
+  beforeAll(async () => {
+    sample = await startTestDatabase({
+      name: 'admin-install-sample',
+      installOptions: { application: sampleApplication }
+    });
+    await prepareWorkspace(sample);
+    // 示例应用按工作台分区的表里写两行
+    await sample.pool.query(`INSERT INTO public.${sampleTable} (id, title, scope) VALUES ($1, $2, $3), ($4, $5, $3)`, [
+      randomUUID(),
+      'first',
+      scope,
+      randomUUID(),
+      'second'
+    ]);
+  }, 180_000);
+
+  it('非成员、邮箱未验证的成员与访客请求这个工作台分区的日志与快照：被拒，原因是分区未授权，不返回任何行；成员读得到', async () => {
+    const pull = `SELECT * FROM public.rx_pull_bucket_changes(0, 100, 'public', '${sampleEntity}', $1)`;
+    const snapshot = `SELECT public.rx_pull_bucket_snapshot('public', '${sampleEntity}', $1) AS rows`;
+    for (const who of [outsider, unverified, 'anon'] as const) {
+      expect((await attempt(who, pull, [scope], sample.pool)).error).toContain('bucket is not authorized');
+      expect((await attempt(who, snapshot, [scope], sample.pool)).error).toContain('bucket is not authorized');
+      const direct = await attempt(who, 'SELECT id FROM public.rx_change WHERE bucket = $1', [scope], sample.pool);
+      expect(direct.rows ?? []).toEqual([]);
+    }
+    expect((await attempt(reader, pull, [scope], sample.pool)).rows).toHaveLength(2);
+  });
+
+  const ensureRegistration = () =>
+    sample.pool.query('SELECT admin_private.ensure_sync_registration($1, $2) AS r', [sampleTable, sampleEntity]);
   const registration = async () =>
-    (await main.pool.query('SELECT r::text AS row FROM public.rx_sync_entity r WHERE entity = $1', [fixtureEntity]))
+    (await sample.pool.query('SELECT r::text AS row FROM public.rx_sync_entity r WHERE entity = $1', [sampleEntity]))
       .rows;
   const logs = async () =>
     (
-      await main.pool.query('SELECT t::text AS row FROM public.rx_change t WHERE entity = $1 ORDER BY id', [
-        fixtureEntity
+      await sample.pool.query('SELECT t::text AS row FROM public.rx_change t WHERE entity = $1 ORDER BY id', [
+        sampleEntity
       ])
     ).rows;
   const notifications = async () =>
-    Number((await main.pool.query('SELECT count(*) AS n FROM realtime.messages')).rows[0].n);
+    Number((await sample.pool.query('SELECT count(*) AS n FROM realtime.messages')).rows[0].n);
 
   it('连续两次登记：登记表、已有日志的内容与时间戳都不变，没有新日志与新通知', async () => {
     const before = { registration: await registration(), logs: await logs(), notifications: await notifications() };
     expect(before.logs).toHaveLength(2);
     for (let round = 0; round < 2; round++) {
-      const { rows } = await main.pool.query(
-        "SELECT admin_private.ensure_sync_registration('install_fixture_items', $1) AS r",
-        [fixtureEntity]
-      );
+      const { rows } = await ensureRegistration();
       expect(rows[0].r).toBe('unchanged');
     }
     expect({ registration: await registration(), logs: await logs(), notifications: await notifications() }).toEqual(
@@ -755,26 +797,19 @@ describe('登记同步的辅助步骤（AC#14）', () => {
   });
 
   it.each([
-    ['映射', "UPDATE public.rx_sync_entity SET \"tableName\" = 'other_table' WHERE entity = '" + fixtureEntity + "'"],
-    ['分区列', 'UPDATE public.rx_sync_entity SET "bucketColumn" = NULL WHERE entity = \'' + fixtureEntity + "'"],
-    ['触发器', 'DROP TRIGGER rx_sync_trigger ON public.install_fixture_items']
+    ['映射', "UPDATE public.rx_sync_entity SET \"tableName\" = 'other_table' WHERE entity = '" + sampleEntity + "'"],
+    ['分区列', 'UPDATE public.rx_sync_entity SET "bucketColumn" = NULL WHERE entity = \'' + sampleEntity + "'"],
+    ['触发器', `DROP TRIGGER rx_sync_trigger ON public.${sampleTable}`]
   ])('登记偏离（%s）：迁移失败并指出偏离的是哪一项，不自动重新登记', async (kind, drift) => {
-    await main.pool.query(drift);
+    await sample.pool.query(drift);
     const drifted = await registration();
-    const failure = await main.pool
-      .query("SELECT admin_private.ensure_sync_registration('install_fixture_items', $1)", [fixtureEntity])
-      .catch((error: Error) => error);
+    const failure = await ensureRegistration().catch((error: Error) => error);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain(kind);
     expect(await registration()).toEqual(drifted);
     // 显式的修复步骤之后恢复一致
-    await main.pool.query("SELECT admin_private.repair_sync_registration('install_fixture_items', $1)", [
-      fixtureEntity
-    ]);
-    const { rows } = await main.pool.query(
-      "SELECT admin_private.ensure_sync_registration('install_fixture_items', $1) AS r",
-      [fixtureEntity]
-    );
+    await sample.pool.query('SELECT admin_private.repair_sync_registration($1, $2)', [sampleTable, sampleEntity]);
+    const { rows } = await ensureRegistration();
     expect(rows[0].r).toBe('unchanged');
   });
 });
@@ -788,6 +823,17 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     await rerunProductMigrationsOn(main.pool);
     expect({ structure: await structure(main.pool), data: await dataDigest(main.pool, true) }).toEqual(before);
     expect(await verify()).toEqual([]);
+  });
+
+  it('装着示例业务的库给了别的应用目录（US-344）：在执行任何平台脚本之前停止，写明登记过的是哪几个实体，库里没有任何变化', async () => {
+    const before = await fingerprint(main.pool);
+    const refused = await installOn(main.pool, { application: sampleApplication }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InstallRefused);
+    expect((refused as InstallRefused).startPoint.kind).toBe('unknown-application');
+    expect((refused as Error).message).toContain(
+      'public.AdminOrder, public.AdminOrderItem, public.CartItem, public.MyOrder, public.PublishedCatalogItem'
+    );
+    expect(await fingerprint(main.pool)).toEqual(before);
   });
 
   it('手工只执行平台升级的那一半：编辑者失去工作台的授权与分区，没有账号对工作台数据多出权限；平台默认另把个人分区的读写交给邮箱未验证的账号；核对指出三个覆盖都不是产品的版本；重跑产品迁移后恢复', async () => {

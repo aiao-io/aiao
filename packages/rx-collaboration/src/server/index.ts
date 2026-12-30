@@ -6,6 +6,12 @@ export type { ChangedRecord, RecordCheck } from '../checks.js';
 export { CollaborationError, demand, errorStatus, type Check, type Identity, type SchemaManifest } from '../model.js';
 export type { ProtectionLevel } from '../protection.js';
 export { parseSchemaManifest } from '../schema.js';
+export {
+  applicationReadCheck,
+  readApplication,
+  type ApplicationBaseline,
+  type InstallApplication
+} from './application.js';
 export { archiveAudit, auditArchivePolicy, type AuditArchivePolicy } from './audit-archive.js';
 export { initialProtection, schemaExitCode } from './bootstrap-task.js';
 export { quotaSettings } from './config.js';
@@ -30,6 +36,7 @@ export {
   ChangeLogReview,
   InstallRefused,
   detectStartPoint,
+  generateApplicationBaseline,
   installAdmin,
   platformSqlDirectory,
   teamSqlDirectory,

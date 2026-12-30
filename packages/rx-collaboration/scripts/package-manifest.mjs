@@ -116,9 +116,10 @@ const platformSql = [
   'production/rx-change-log-downgrade.sql',
   'production/rx-sync-access-upgrade.sql'
 ];
-/** 两种安装方式各自的核对基线，相对包根。 */
+/** 核对基线，相对包根：协作包自己的、示例业务加在它上面的，与宿主模式的。 */
 export const installBaselines = Object.freeze([
   'supabase/install-baseline.json',
+  'supabase/install-baseline-example.json',
   'supabase/install-baseline-host.json'
 ]);
 const unexpected = /(\.(spec|test|testing|bench)\.|-fixture\.|\.golden\.json$|^src\/|(^|\/)node_modules\/)/;

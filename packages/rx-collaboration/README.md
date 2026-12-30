@@ -5,7 +5,7 @@
 - **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](../../rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
-- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
+- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、三份安装基线（协作包自己的、示例业务加在它上面的、宿主模式的）和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式与带应用目录的安装都不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
 - **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
@@ -56,7 +56,7 @@ Edge Function 的三个身份校验变量用 `ADMIN_` 前缀：Supabase 不接�
 2. **账号删除后的残留窗口**：在 Auth 里删除账号不会让已签发的 access token 失效。它在过期前仍能通过本服务、PostgREST 与 Realtime 的本地验签，残留窗口最长等于 access token 有效期；缩短有效期即收窄窗口。需要立即切断时，先在工作台里撤销该成员（见下一条）。
 3. **工作台级撤权即时生效**：撤权命令的事务完成后，下一条命令的成员校验、PostgREST 的每次读取（投影条件按成员行判定）立即拒绝；同一事务广播撤权事件，其他成员的页面立即把他移出在线列表，他自己的页面立即锁定；他若绕过页面继续监听频道，Realtime 在他下次刷新令牌或重连时按 RLS 重新鉴权并关闭频道，最迟到令牌过期为止，期间频道里只有修订号、类别与标识，没有业务内容。
 
-安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
+安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。应用有自己的表时，用 `ADMIN_INSTALL_APPLICATION` 把它的迁移一起装上，见[带上应用自己的迁移](#带上应用自己的迁移)。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:install
@@ -176,6 +176,55 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面 |
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
+
+### 带上应用自己的迁移
+
+库归应用独用，应用又有自己的表、函数或触发器时，把它们放进一个目录，和协作包一起装、一起核对：
+
+```text
+<应用目录>/
+  migrations/*.sql         应用的迁移
+  install-baseline.json    应用自己那部分安装基线，由下面的命令生成
+```
+
+```bash
+export ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_APPLICATION=/绝对路径/应用目录
+pnpm exec rx-admin-collaboration --install
+pnpm exec rx-admin-collaboration --verify-install
+```
+
+程序里对应 `installAdmin(connection, { application })` 与 `verifyInstallSet(connection, { application })`，`application` 是目录。本仓库的 `tests/fixtures/sample-application/` 是一个完整的例子，不进 tgz。
+
+- **次序。** 协作包的迁移全部执行完，再按文件名执行应用的。每次安装都从头执行一遍，所以应用的迁移也要能重复执行。这样安装时不装示例业务（商城）。
+- **每个迁移恰好一个事务**，`BEGIN;` 开头、`COMMIT;` 结尾，`COMMIT;` 前面紧挨着下面这一段。它找出读了成员数据却不核对邮箱验证的函数与视图，有就报错，整个文件回滚。少了这一段的目录，安装在动库之前就拒绝；装好以后再手工加进去的，`--verify-install` 会报出来。
+
+```sql
+DO $$
+DECLARE
+  v_paths text;
+BEGIN
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  IF v_paths IS NOT NULL THEN
+    RAISE EXCEPTION 'read checks without email verification: %', v_paths
+      USING ERRCODE = '55000', HINT = 'Decide in a function with admin_private.can_read(), in a view or policy with admin_private.caller_can_read() plus admin_private.caller_verified(), or call admin_private.caller_verified() in the condition';
+  END IF;
+END $$;
+```
+
+- **可以换掉两个平台函数**：`rx_caller_buckets()`（能读哪些分区）与 `rx_caller_can_edit()`（能不能看一行的变更历史）。升级平台 SQL 时，安装在同一个事务里把应用的版本放回去，中途不会出现平台默认的版本。授权函数 `rx_caller_grants()` 归协作包，不能换。
+- **基线只写应用新增的东西**，加上换掉的那两个函数的摘要；挂在 `rx_team.records` 上的触发器也写在里面。改写了协作包的条目，或者带了角色、成员命令的守卫，安装在动库之前停下，逐条列出。
+- **登记日志**用例子里的 `ensure_sync_registration()`：没登记过才登记，一致时什么都不做，有偏差就停下来写明是哪一项。协作包不替应用准备它，照抄进自己的迁移。
+- **以后每次安装与核对都给同一个目录。** 漏给或给错时，库里登记过的表有协作包和应用都不认识的，安装就在执行平台脚本之前停下，库里没有变化。应用一张表都没登记过时认不出来：漏给目录，它换掉的函数会变回平台默认。
+
+迁移变了就重新生成基线。给一个空的 Supabase 库，只为生成用，用完删掉：
+
+```bash
+ADMIN_OWNER_DATABASE_URL=<空库> ADMIN_INSTALL_APPLICATION=/绝对路径/应用目录 pnpm exec rx-admin-collaboration --application-baseline
+```
+
+它装好协作包，执行应用的迁移，把多出来的写进 `install-baseline.json`。评审时逐行看差异：多出来的执行权与表权限，就是新开的口子。在本仓库里对应的是 `pnpm nx run rx-collaboration:application-baseline`。
+
+宿主模式不收应用目录：那种装法由应用自己执行迁移，见下一节。
 
 ### 装进已有业务的数据库
 

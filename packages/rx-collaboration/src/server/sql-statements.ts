@@ -176,3 +176,28 @@ export function isTransactionControl(statement: SqlStatement): boolean {
   const words = statement.text.toUpperCase().split(/\s+/, 2);
   return controlKeywords.includes(words[0]) || (words[0] === 'PREPARE' && words[1] === 'TRANSACTION');
 }
+
+/** 事务外框：第一条语句是 `BEGIN`、最后一条是 `COMMIT`（不区分大小写，不带别的写法）。 */
+const frameBegin = /^BEGIN$/i;
+const frameCommit = /^COMMIT$/i;
+
+/**
+ * 一份脚本是不是恰好一个事务：第一条语句是 `BEGIN`、最后一条是 `COMMIT`，中间没有任何事务控制。中途的 `COMMIT` 会把它之前的语句提前提交，
+ * 之后的核对拦不住它们。
+ *
+ * @param statements - {@link topLevelStatements} 切出的语句
+ * @returns 不是时写明是哪一行（英文，进错误消息）；是时为 null
+ */
+export function transactionFrameProblem(statements: readonly SqlStatement[]): string | null {
+  const first = statements.at(0);
+  const last = statements.at(-1);
+  const framed = !!first && !!last && first !== last && frameBegin.test(first.text) && frameCommit.test(last.text);
+  const stray = statements.filter(
+    statement => isTransactionControl(statement) && !(framed && (statement === first || statement === last))
+  );
+  if (framed && !stray.length) return null;
+  return (
+    stray.map(statement => `line ${statement.line}: ${statement.text.split('\n')[0].slice(0, 60)}`).join('; ') ||
+    `line ${first?.line ?? 1}: the file does not start with BEGIN; and end with COMMIT;`
+  );
+}
