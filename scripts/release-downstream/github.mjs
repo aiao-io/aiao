@@ -4,13 +4,10 @@ import { FinalError, runCommand, withRetry } from './command.mjs';
 const MAX_PARALLEL = 8;
 const NOT_LOGGED_IN_STATUS = 4;
 
-/** GitHub 明确答复「没有」或「空仓库」。再试也是同样的结果。 */
-export class GitHubAnswerError extends FinalError {
-  constructor(message, code) {
-    super(message);
-    this.code = code;
-  }
-}
+/** 仓库暂时读不到时 GitHub 同样回 409，只能靠这句话区分。 */
+const EMPTY_REPOSITORY = /Git Repository is empty/;
+
+class EmptyRepositoryError extends FinalError {}
 
 function createLimiter(limit) {
   const waiting = [];
@@ -35,7 +32,8 @@ function assertAnswered(endpoint, { status, stderr }) {
     throw new FinalError('gh 没有登录，或登录已失效：先运行 gh auth login，再重跑');
   }
   const message = `读不到 ${endpoint}：${stderr.trim()}`;
-  if (code === 404 || code === 409) throw new GitHubAnswerError(message, code);
+  if (code === 409 && EMPTY_REPOSITORY.test(stderr)) throw new EmptyRepositoryError(message);
+  if (code === 404) throw new FinalError(message);
   throw new Error(message);
 }
 
@@ -97,7 +95,7 @@ export function createGitHub({ organization, run = runCommand, sleep }) {
   async function listFiles(repository, reference) {
     const endpoint = `repos/${organization}/${repository}/git/trees/${encodeURIComponent(reference)}?recursive=1`;
     const body = await get(endpoint).catch(error => {
-      if (error.code === 409) return { truncated: false, tree: [] };
+      if (error instanceof EmptyRepositoryError) return { truncated: false, tree: [] };
       throw error;
     });
     if (body.truncated) throw new FinalError(`${repository} 的文件列表被截断，扫描不完整`);

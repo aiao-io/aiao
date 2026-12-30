@@ -132,6 +132,18 @@ test('列文件只留文件；空仓库没有文件，不算出错', async () =>
   assert.deepEqual(await github.listFiles('empty', 'main'), []);
 });
 
+test('仓库暂时读不到也是 409，不当作空仓库：重试之后仍读不到就抛出', async () => {
+  const endpoint = 'repos/acme/a/git/trees/main?recursive=1';
+  const unavailable = httpError(409, 'Git Repository is unavailable.');
+  const recovered = fakeGitHub({ [endpoint]: [unavailable, ok({ truncated: false, tree: [] })] });
+  assert.deepEqual(await recovered.github.listFiles('a', 'main'), []);
+  assert.equal(recovered.calls.length, 2);
+
+  const broken = fakeGitHub({ [endpoint]: [unavailable] });
+  await assert.rejects(broken.github.listFiles('a', 'main'), /HTTP 409/);
+  assert.equal(broken.calls.length, 4);
+});
+
 test('读文件内容；字节数对不上按读不全处理', async () => {
   const blob = (text, size) => ok({ encoding: 'base64', content: Buffer.from(text).toString('base64'), size });
   const { github } = fakeGitHub({

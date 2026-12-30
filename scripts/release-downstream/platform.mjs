@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-import { toCurrentName } from '../audit/lib/package-discovery.mjs';
+import nativePath from 'node:path';
+import { basename, dirname, join } from 'node:path/posix';
 import { listed, shortCommit } from './text.mjs';
 
 const NODE_LOCKFILES = [
@@ -19,6 +19,9 @@ const NPM_NAME = /@aiao\/[a-z0-9._-]+/g;
 const CRATE_NAME = /\baiao-rx[a-z0-9-]*/g;
 /** pnpm 锁文件 packages 一节的键：`'@scope/name@版本'`，以文件安装时版本处是 `file:<路径>`。 */
 const PNPM_PACKAGE_KEY = /^ {2}'?((?:@[^/']+\/)?[^@'/]+)@([^'(]+?)(?:\([^']*)?'?:$/;
+
+/** 平台包改名只换了前缀，换回来就能认出改名前的包。 */
+const currentName = name => name.replace('@aiao/rxdb', '@aiao/rx');
 
 const outsideNodeModules = path => !path.split('/').includes('node_modules');
 const isNodeManifest = path => basename(path) === 'package.json';
@@ -99,7 +102,7 @@ const labels = packages =>
  */
 export function createPlatform(packages) {
   const privacy = new Map(packages.map(({ name, private: isPrivate }) => [name, isPrivate]));
-  const isPlatform = name => privacy.has(toCurrentName(name));
+  const isPlatform = name => privacy.has(currentName(name));
 
   /** 清单里提到的平台包。按文字找，依赖、别名与覆盖项都算；宁可多认，由登记或排除来答复。 */
   function mentions(path, text) {
@@ -120,23 +123,42 @@ export function createPlatform(packages) {
     ];
   }
 
+  /** 把清单拆成两份：直接依赖的平台包，与去掉它们之后剩下的内容。 */
+  function splitManifest(text) {
+    const rest = JSON.parse(text);
+    const direct = [];
+    for (const kind of DEPENDENCY_KINDS) {
+      const names = Object.keys(rest[kind] ?? {}).filter(isPlatform);
+      direct.push(...names.map(name => ({ name, version: rest[kind][name] })));
+      for (const name of names) delete rest[kind][name];
+    }
+    return { direct, rest: JSON.stringify(rest) };
+  }
+
+  /** 没有锁文件就只能看清单：提到平台包的每一处都要是写死候选版的直接依赖。 */
+  function unlockedProblems(path, text, candidate) {
+    const { direct, rest } = splitManifest(text);
+    const loose = direct.filter(({ version }) => version !== candidate.version);
+    const elsewhere = mentions(path, rest);
+    return [
+      ...(loose.length > 0 ? [`${path} 没有锁文件，平台包要写死 ${candidate.version}：${labels(loose)}`] : []),
+      ...(elsewhere.length > 0 ?
+        [`${path} 没有锁文件，直接依赖以外还提到 ${elsewhere.join('、')}：别名和覆盖项会换掉实际装的版本`]
+      : [])
+    ];
+  }
+
   function nodeManifestProblems(files, path, candidate) {
-    const manifest = JSON.parse(files.get(path));
-    const used = DEPENDENCY_KINDS.flatMap(kind => Object.entries(manifest[kind] ?? {}))
-      .filter(([name]) => isPlatform(name))
-      .map(([name, version]) => ({ name, version }));
-    if (used.length === 0) return [];
+    const text = files.get(path);
+    if (mentions(path, text).length === 0) return [];
 
     const lockfile = nearestLockfile(files, path, NODE_LOCKFILES);
-    if (!lockfile) {
-      const loose = used.filter(({ version }) => version !== candidate.version);
-      if (loose.length === 0) return [];
-      return [`${path} 没有锁文件，平台包要写死 ${candidate.version}：${labels(loose)}`];
-    }
+    if (!lockfile) return unlockedProblems(path, text, candidate);
     const installed = lockedPackages(lockfile, files.get(lockfile));
     if (!installed) return [`${lockfile} 的格式不认识，核对不了平台版本`];
     const names = new Set(installed.map(({ name }) => name));
-    const missing = used.filter(({ name }) => !names.has(name)).map(({ name }) => name);
+    const { direct } = splitManifest(text);
+    const missing = direct.filter(({ name }) => !names.has(name)).map(({ name }) => name);
     if (missing.length === 0) return [];
     return [`${path} 用到 ${missing.join('、')}，${lockfile} 里没有从 npm 装它的记录`];
   }
@@ -183,9 +205,9 @@ export function createPlatform(packages) {
 
 /** 从本仓库的 `packages/*` 读平台包的名单。 */
 export function readPlatform(workspaceRoot) {
-  const root = join(workspaceRoot, 'packages');
+  const root = nativePath.join(workspaceRoot, 'packages');
   const packages = readdirSync(root)
-    .map(directory => join(root, directory, 'package.json'))
+    .map(directory => nativePath.join(root, directory, 'package.json'))
     .filter(existsSync)
     .map(path => JSON.parse(readFileSync(path, 'utf8')))
     .map(({ name, private: isPrivate = false }) => ({ name, private: isPrivate }));

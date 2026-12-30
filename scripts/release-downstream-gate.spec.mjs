@@ -444,6 +444,11 @@ describe('AC#2 没登记的使用方', () => {
     assert.match((await problemsOf())[0], /aiao-rx-tauri（src-tauri\/Cargo\.toml）/);
   });
 
+  test('登记的使用方改了名或被删掉：点名停下', async () => {
+    delete world.repositories['secret-app'];
+    assert.deepEqual(await problemsOf(), ['secret-app：组织里没有这个仓库：改了名或删掉了，更新清单']);
+  });
+
   test('已归档的仓库不扫；登记的使用方归档后不再要求升级，但会提示', async () => {
     world.repositories.app.archived = true;
     lists.open.consumers = [lists.open.consumers[0]];

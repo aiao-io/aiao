@@ -19,6 +19,8 @@ test('平台包名取自本仓库的 packages，私有的协作包也在内', ()
     '@aiao/rx',
     '@aiao/rx-collaboration'
   ]);
+  const old = ['@aiao/rxdb', '@aiao/rxdb-i18n-react', '@aiao/rxdb-plugin-board', '@aiao/rxdb-plugin-p2p'];
+  assert.deepEqual(names.mentions('package.json', JSON.stringify(old)), old);
 });
 
 test('只看清单文件，不看装进仓库的依赖', () => {
@@ -48,10 +50,17 @@ test('扫描认出平台包：依赖、别名、覆盖项与改名前的包名�
   ]);
   // 改名前的包名
   assert.deepEqual(platform.mentions('package.json', manifest({ '@aiao/rxdb': '0.0.25' })), ['@aiao/rxdb']);
+  assert.deepEqual(platform.mentions('package.json', manifest({ '@aiao/rxdb-collaboration': '0.0.25' })), [
+    '@aiao/rxdb-collaboration'
+  ]);
 });
 
 test('同一作用域下别的包、名字只是前缀相同的包不算', () => {
   assert.deepEqual(platform.mentions('package.json', manifest({ '@aiao/util': '1.0.0', '@aiao/rx-other': '1' })), []);
+  assert.deepEqual(
+    platform.mentions('package.json', manifest({ '@aiao/rxdb-plugin-bom': '1', '@aiao/rxdbx': '1' })),
+    []
+  );
   assert.deepEqual(platform.mentions('Cargo.toml', 'serde = "1"\naiao-shell = "1"\n'), []);
 });
 
@@ -143,7 +152,19 @@ describe('锁文件里的平台版本', () => {
     );
   });
 
-  test('不认识的锁文件与格式一律拦下', () => {
+  test('改名前的包名也核对版本', () => {
+    assert.deepEqual(
+      problems({
+        'package.json': manifest({ '@aiao/rx': '0.1.0-rc.1' }),
+        'pnpm-lock.yaml': pnpmLock([['@aiao/rx@0.1.0-rc.1'], ['@aiao/rxdb-collaboration@0.0.29']])
+      }),
+      ['pnpm-lock.yaml 里有不是 0.1.0-rc.1 的平台包：@aiao/rxdb-collaboration@0.0.29']
+    );
+  });
+
+  test('不认识的锁文件与格式一律拦下，只用别名装的也一样', () => {
+    const alias = { 'package.json': manifest({ rx: 'npm:@aiao/rx@0.0.30' }), 'yarn.lock': '' };
+    assert.match(problems(alias)[0], /yarn\.lock.*不认识/);
     const files = { 'package.json': manifest({ '@aiao/rx': '0.1.0-rc.1' }) };
     assert.match(problems({ ...files, 'yarn.lock': '' })[0], /yarn\.lock.*不认识/);
     assert.match(problems({ ...files, 'pnpm-lock.yaml': "lockfileVersion: '6.0'\n" })[0], /pnpm-lock\.yaml.*不认识/);
@@ -156,6 +177,17 @@ describe('没有锁文件的仓库', () => {
     assert.deepEqual(problems({ 'package.json': manifest({ '@aiao/rx': '0.1.0-rc.1', react: '^19.0.0' }) }), []);
     assert.deepEqual(problems({ 'package.json': manifest({ '@aiao/rx': '^0.1.0-rc.1', '@aiao/utils': '0.0.30' }) }), [
       'package.json 没有锁文件，平台包要写死 0.1.0-rc.1：@aiao/rx@^0.1.0-rc.1、@aiao/utils@0.0.30'
+    ]);
+  });
+
+  test('写在别名或覆盖项里的看不出装了哪个版本，直接依赖写死了也不放行', () => {
+    const message = name => `package.json 没有锁文件，直接依赖以外还提到 ${name}：别名和覆盖项会换掉实际装的版本`;
+    const pinned = { '@aiao/rx': '0.1.0-rc.1', '@aiao/utils': '0.1.0-rc.1' };
+    const check = content => problems({ 'package.json': JSON.stringify(content) });
+    assert.deepEqual(check({ dependencies: { rx: 'npm:@aiao/rx@0.0.30' } }), [message('@aiao/rx')]);
+    assert.deepEqual(check({ dependencies: pinned, overrides: { '@aiao/utils': '0.0.30' } }), [message('@aiao/utils')]);
+    assert.deepEqual(check({ dependencies: pinned, pnpm: { overrides: { 'app>@aiao/rx': '0.0.30' } } }), [
+      message('@aiao/rx')
     ]);
   });
 });

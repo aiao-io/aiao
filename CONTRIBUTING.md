@@ -156,7 +156,7 @@ The preflight requires a clean working tree. It runs the migration release manif
 Before a stable release, every maintained repository in aiao-io that uses the platform packages must have upgraded to a release candidate and passed its own CI. `scripts/release-downstream-gate.mjs` checks this inside the preflight, before the long build, and there is no option to skip it.
 
 1. Set the version to `x.y.z-rc.N`, push the tag `vx.y.z-rc.N`, and publish it with `--tag=next`. For a candidate the check only scans: a repository that uses a platform package but is not listed stops the release.
-2. In each downstream repository, open a pull request from the branch `chore/aiao-rx-x.y.z` to the default branch, install that candidate, and let its CI pass. A repository without a lockfile must pin the exact candidate version.
+2. In each downstream repository, open a pull request from the branch `chore/aiao-rx-x.y.z` to the default branch, install that candidate, and let its CI pass. A repository without a lockfile must pin the exact candidate version, without a range, an alias, or an override.
 3. Run `main.yml` and `admin-deploy-acceptance.yml` by hand on the candidate tag.
 4. Set the version to `x.y.z`, push the tag `vx.y.z`, and publish. The check stops the release if a pull request is missing or in conflict, if any check on the pull request failed, was skipped, was cancelled or has not finished (including workflows the list does not name and CodeQL alerts), if a lockfile holds another platform version, if a pinned commit does not match, or if anything but version numbers and documentation changed since the candidate. In that last case, publish another candidate and have the downstream repositories run again.
 
