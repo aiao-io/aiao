@@ -110,7 +110,7 @@ done
 
 ### 0.1.0：推送日志由服务端写（US-250）
 
-[US-250](stories/adapter/US-250-server-written-change-log.md) 随 `0.1.0` 发。[#65](https://github.com/aiao-io/aiao/pull/65) 承接服务端脚本和旧库升级，阶段 D 的客户端改动另开 PR。
+[US-250](stories/adapter/US-250-server-written-change-log.md) 随 `0.1.0` 发。服务端脚本和旧库升级已由 [#65](https://github.com/aiao-io/aiao/pull/65) 合入 `main`，阶段 D 的客户端改动另开 PR。
 
 发布说明已经写在 [CHANGELOG](../CHANGELOG.md) 的 `0.1.0` 一节，发布时按这几条核对：
 
@@ -122,7 +122,7 @@ done
 
 ## 包组合知识随发布更新（US-602）
 
-投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.32**，投递 73 个包。`SKILL.md` 的上限是 10240 字节（`SKILL_MAX_BYTES`），这一版用掉 9939 字节，再首发几个新包就会超出，要先压缩说明或调上限。工作区新增能力只属于 development，不能自动当作已发布能力。
+投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.33**，投递 73 个包。`SKILL.md` 的上限是 10240 字节（`SKILL_MAX_BYTES`），这一版用掉 9939 字节，再首发几个新包就会超出，要先压缩说明或调上限。工作区新增能力只属于 development，不能自动当作已发布能力。
 
 1. bump 包版本后运行 `pnpm nx run @aiao/source:audit-package-graph --args=--update`，把生成物与 bump 一起提交。
 2. 推 tag、完成 npm 发布并核对产物后，再把 `release` 切到新 tag、重新生成，单独评审该登记变更。生成检查不自动判断是否选了最新发布。
