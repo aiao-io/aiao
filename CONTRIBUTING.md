@@ -130,25 +130,39 @@ Releases are run by hand by the owner; versions and timing are in the [release p
 npm login                     # a login lasts about 2 hours, so log in right before releasing
 pnpm run publish --dry-run    # list what this release would publish, publish nothing
 pnpm run publish              # release; pnpm publish:sequential is the same command
+pnpm run publish --tag=next   # publish a release candidate, x.y.z-rc.N
 ```
 
 `pnpm run publish` (`scripts/publish-sequential.mjs`) runs these steps. If one fails, it stops and tells you why and what to do next:
 
-1. Confirm that the npm login is valid and the terminal is interactive, which 2FA needs.
+1. Check the dist-tag: a candidate only goes to `next`, a stable version only to `latest`. Then confirm that the npm login is valid and the terminal is interactive, which 2FA needs.
 2. Query the registry and list the packages to publish and the ones already published.
-3. Run the release preflight (`scripts/release-preflight.mjs`; `pnpm run release:preflight` runs it alone).
+3. Confirm that the current commit is the one the remote tag `v<version>` points to, then run the release preflight (`scripts/release-preflight.mjs`; `pnpm run release:preflight` runs it alone).
 4. Publish each package in dependency order. At the first 2FA prompt, press Enter, confirm in the browser, and tick the option to skip 2FA for 5 minutes; it asks again after that.
 5. Wait until the registry shows every package. npm takes several minutes to process a package after accepting it, and the release is done only once this step passes.
 
 After a failure, follow the printed next step and rerun; published packages are skipped. Each run is recorded in `tmp/publish/<time>.log`.
 
-The preflight requires a clean working tree. It runs the migration release manifest gate, the package composition gate, a full package build that skips the Nx cache, and `pnpm test-packages`, then checks that the commit, working tree, version, release project config, and release artifacts did not change while it ran. Any failure or change stops the release before anything is written to a registry. These steps set `CI=true` themselves, so test time limits match CI and you do not need to add it; the publish command runs without it because web 2FA needs an interactive session.
+The preflight requires a clean working tree. It runs the migration release manifest gate, the package composition gate, the [downstream check](#downstream-repositories-go-first), a full package build that skips the Nx cache, and `pnpm test-packages`, then checks that the commit, working tree, version, release project config, and release artifacts did not change while it ran. Any failure or change stops the release before anything is written to a registry. These steps set `CI=true` themselves, so test time limits match CI and you do not need to add it; the publish command runs without it because web 2FA needs an interactive session.
 
 - Use `pnpm run publish`, not `pnpm publish`. The latter is pnpm's built-in publish command and skips the preflight.
 - `--dry-run` only lists the packages to publish and to skip. It does not run the preflight or write to a registry; after a release, use it to see which packages are not visible yet.
 - `--registry=<url>` points the release at another registry, such as the local Verdaccio below. The preflight rules stay the same; the npm login and terminal are not checked.
 - `pnpm publish-local` is for the local Verdaccio only and does not run the preflight.
 - The preflight only guards this entry. Running `npm publish`, `pnpm -r publish`, or `nx release publish` directly bypasses it, and the repository cannot stop that. `nx release publish` also cannot complete npm 2FA, so it always fails against npm.
+
+### Downstream repositories go first
+
+Before a stable release, every maintained repository in aiao-io that uses the platform packages must have upgraded to a release candidate and passed its own CI. `scripts/release-downstream-gate.mjs` checks this inside the preflight, before the long build, and there is no option to skip it.
+
+1. Set the version to `x.y.z-rc.N`, push the tag `vx.y.z-rc.N`, and publish it with `--tag=next`. For a candidate the check only scans: a repository that uses a platform package but is not listed stops the release.
+2. In each downstream repository, open a pull request from the branch `chore/aiao-rx-x.y.z` to the default branch, install that candidate, and let its CI pass. A repository without a lockfile must pin the exact candidate version.
+3. Run `main.yml` and `admin-deploy-acceptance.yml` by hand on the candidate tag.
+4. Set the version to `x.y.z`, push the tag `vx.y.z`, and publish. The check stops the release if a pull request is missing or in conflict, if any job failed, was skipped, was cancelled or has not finished, if a lockfile holds another platform version, if a pinned commit does not match, or if anything but version numbers and documentation changed since the candidate. In that last case, publish another candidate and have the downstream repositories run again.
+
+Run `node scripts/release-downstream-gate.mjs` on its own to see what is still missing. It only reads GitHub, through your local `gh` login, which must be able to see every aiao-io repository. A failed read counts as a failed check.
+
+Public repositories are listed in [`requirements/downstream-repositories.json`](requirements/downstream-repositories.json). This repository is public, so private ones go in a JSON file outside it, with the same `consumers` and `excluded` arrays, and `AIAO_PRIVATE_DOWNSTREAM_LIST` holds its path; write two empty arrays if there are none. A repository may be excluded only because it is no longer maintained (`unmaintained`) or because just a name matches (`name-match-only`), with a `note` that explains it.
 
 ## Local package publishing
 

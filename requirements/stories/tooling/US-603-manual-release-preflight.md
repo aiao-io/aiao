@@ -59,6 +59,7 @@ tags: [tooling, release, preflight]
 
 - `scripts/release-preflight.mjs` 要求工作区干净，依次跑迁移发布清单门禁、包组合门禁、跳过 Nx 缓存的全量包构建与 `pnpm test-packages`，任一步失败即停；
   两道清单门禁不读构建产物，排在最前，Nx 命令一律内联失败输出。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；发布命令不带，网页 2FA 照常交互。门禁跑完后复核提交、工作区、版本、发布项目配置与产物摘要都没有变化。
+- 两道清单门禁之后、构建之前还有一道使用方检查，归 [US-606](US-606-downstream-verified-before-release.md)。
 - 根 `publish` 与 `publish:sequential` 是同一个脚本，发布前先过前置，每个包发布前再比对一次。dry-run 只列出要发与已发的包、不写 registry，跳过耗时门禁；真实发布入口没有绕过开关。
   2026-12-28 起 `publish` 不再走 `nx release publish`：它非交互地发包，账号开了 2FA 就一定失败（0.0.32 发布时实际遇到）。
 - 失败时说明原因、下一步与没发的包，并记在 `tmp/publish/`；发完等 registry 能查到每个包才报完成。查 registry 出错会停下，不当成没发布过。

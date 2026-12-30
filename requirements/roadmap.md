@@ -10,13 +10,13 @@
 | 状态           | 数量   |
 | :------------- | :----- |
 | ✅ Done        | 185    |
-| 🚧 In Progress | 2      |
+| 🚧 In Progress | 3      |
 | 👀 In Review   | 3      |
-| 📝 Backlog     | 20     |
+| 📝 Backlog     | 19     |
 | 🚫 Blocked     | 0      |
 | **未完成合计** | **25** |
 
-仓库还剩 **25 条**未关闭故事（2 In Progress + 3 In Review + 20 Backlog + 0 Blocked）。
+仓库还剩 **25 条**未关闭故事（3 In Progress + 3 In Review + 19 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -33,7 +33,7 @@
 | 2    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                                                                                 | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                             | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                 |
 | 3    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md)                                                             | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                               |
 | 4    | [US-250](stories/adapter/US-250-server-written-change-log.md)                                                                                                                        | 🚧 In Progress                | 服务端脚本、升级与退回、Admin 已写好；差真客户端的几种情形、已发布的客户端各跑一遍，以及阶段 D 的客户端（AC#20、#32、#33、#35）                                                                     | 服务端改动已合入 `main`，随 0.1.0 发；阶段 D 不挡 0.1.0，放在之后的版本，哪一版还没定                    |
-| 5    | [US-606](stories/tooling/US-606-downstream-verified-before-release.md)                                                                                                               | 📝 Backlog                    | 发版前核对 aiao-io 里所有使用方的脚本与清单，各使用方的准备                                                                                                                                         | 0.1.0 的发布前置；aiao-media 的数据库升级可以先开工                                                      |
+| 5    | [US-606](stories/tooling/US-606-downstream-verified-before-release.md)                                                                                                               | 🚧 In Progress                | 脚本、清单与发布入口的核对已完成；差三个 todo 示例的浏览器用例（AC#8）、各使用方的准备，与 0.1.0 的真实发布（AC#9）                                                                                 | 0.1.0 的发布前置；aiao-media 的数据库升级可以先开工                                                      |
 | 6    | [US-344](stories/collaboration/US-344-application-migrations-in-collaboration-install.md) / [US-345](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md) | 📝 Backlog                    | 协作包的安装支持应用自己的迁移；交付测试入口、全栈环境命令与 Edge 函数                                                                                                                              | 按[拆分计划](../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的顺序，先于模板搬走 |
 | 7    | [US-605](stories/tooling/US-605-monorepo-after-admin-template-split.md)                                                                                                              | 📝 Backlog                    | 模板搬走之前补上本仓库自己的检查，搬走之后清理                                                                                                                                                      | 前一半可以先做；后一半等新仓库全绿                                                                       |
 

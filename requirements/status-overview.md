@@ -9,19 +9,20 @@
 | 状态           | 数量 |
 | :------------- | :--- |
 | ✅ Done        | 185  |
-| 🚧 In Progress | 2    |
+| 🚧 In Progress | 3    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 20   |
+| 📝 Backlog     | 19   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 210  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（2 条）
+## 进行中（3 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 - [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)：未通过 AC#13、#16、#19、#20、#32、#33、#35（7/35）
+- [US-606 发版前所有使用方升级到候选版并测试通过](stories/tooling/US-606-downstream-verified-before-release.md)：未通过 AC#8、#9（2/9）
 
 ## 待评审（3 条）
 
@@ -165,7 +166,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-602 发布产物面向 AI 的可理解性](stories/tooling/US-602-ai-comprehensible-artifacts.md)
 - ✅ [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
 - ✅ [US-604 站点全文按包分片](stories/tooling/US-604-llms-api-shards.md)
-- ⬜ [US-606 发版前所有使用方升级到候选版并测试通过](stories/tooling/US-606-downstream-verified-before-release.md)
+- 🚧 [US-606 发版前所有使用方升级到候选版并测试通过](stories/tooling/US-606-downstream-verified-before-release.md)
 
 ### [生命周期作用域](epics/epic-008-lifecycle-scope.md)
 
