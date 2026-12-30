@@ -108,7 +108,7 @@ SELECT public.rx_backend_id();
 
 升级服务端：执行[升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md#升级命令)那一条命令。新版 04 删掉七参数的 `rx_mutations`、换成八参数版本，权限脚本按新签名重新授权。旧客户端不传这个参数，照常推送，响应形状不变。
 
-升级客户端之后，适配器连接时探到 `pushBackendCheck`，同步插件给 `pushRepository()` 的每一批写入带上本地同步记录绑定的身份，回执落库之前不再单独问；协商出批读（`bucketExchange`）时，`pullRepository()` 与不带仓库过滤的 `pull()` 同样由批读在请求里核对。本地同步记录都绑在同一个身份上时，这三个入口进门不问远端；还没有绑定、或绑在不同身份上时照旧先问。对不上时报的仍是 `RemoteBackendMismatchError`。回执证明的是写入当时属于这个远端：远端在最后一批之后、回执落库之前被重建时，这批照常记账，改绑之后不重推，与两次同步之间被重建同一口径。服务端没升级，或连接时协议探针没答上来，0.0.33 及更早的客户端照旧单独核对。服务端在客户端连上之后退回旧 SQL，带 `p_backend_id` 的推送报 `SupabaseConfigError`，重连之后按旧协议走。
+升级客户端之后，适配器连接时探到 `pushBackendCheck`，同步插件给 `pushRepository()` 的每一批写入带上本地同步记录绑定的身份，回执落库之前不再单独问；协商出批读（`bucketExchange`）时，`pullRepository()` 与不带仓库过滤的 `pull()` 同样由批读在请求里核对。本地同步记录都绑在同一个身份上时，这三个入口进门不问远端；还没有绑定、或绑在不同身份上时照旧先问。对不上时报的仍是 `RemoteBackendMismatchError`。回执证明的是写入当时属于这个远端：远端在最后一批之后、回执落库之前被重建时，这批照常记账，改绑之后不重推，与两次同步之间被重建同一口径。服务端没升级，或连接时协议探针没答上来，0.1.0 及更早的客户端照旧单独核对。服务端在客户端连上之后退回旧 SQL，带 `p_backend_id` 的推送报 `SupabaseConfigError`，重连之后按旧协议走。
 
 自定义远端适配器：`AiaoRxAdapterRemoteBase.supportsExpectedBackendId` 默认 `false`。回答 `true` 的实现要让远端在写入的同一个事务里比对 `RemoteMergeOptions.expectedBackendId`，并在 `RemoteMergeResult.backendId` 交回远端读到的身份；身份不同时一行都不能写，`results` 为空。
 
@@ -118,7 +118,7 @@ SELECT public.rx_backend_id();
 
 升级服务端：与上一节是同一条命令。新函数只授给 `authenticated`。`rx_mutations` 的签名与响应不变，旧客户端照常推送。
 
-升级客户端之后，`pushRepository(…, { conditional: true })` 在服务端声明了 `mutationsReconcile` 时用新函数：平常一个请求写完，紧接着的 `pullRepository()` 用带回的那一段落库。服务端没升级时，0.0.33 及更早的客户端协商不出能力，条件推送照原来的先拉后推，结果相同。不带 `conditional` 的推送与从前相同。
+升级客户端之后，`pushRepository(…, { conditional: true })` 在服务端声明了 `mutationsReconcile` 时用新函数：平常一个请求写完，紧接着的 `pullRepository()` 用带回的那一段落库。服务端没升级时，0.1.0 及更早的客户端协商不出能力，条件推送照原来的先拉后推，结果相同。不带 `conditional` 的推送与从前相同。
 
 产品里清空同一个分区的服务端命令（例如结算清空购物车）要参与条件写入，就在写业务行与日志之前取同一把分区锁：`pg_advisory_xact_lock(hashtext('rx_bucket'), hashtext(<分区>))`。
 

@@ -1200,7 +1200,7 @@ A database that is already in use is upgraded with one command, whatever version
 
 The sections below describe what the server scripts contain and what to watch for. The upgrade command installs all of it at once, so there is nothing to run section by section.
 
-Where a section mentions a new client on an old server, it means clients up to 0.0.33. The 0.1.0 client (planned) will refuse to sync with a server that has not been upgraded to 0.1.0.
+Where a section mentions a new client on an old server, it means clients up to 0.1.0. A later version (planned) will refuse to sync with a server that has not been upgraded to 0.1.0.
 
 ### Upgrade a pre-rename server (0.0.30)
 

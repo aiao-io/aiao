@@ -4,7 +4,7 @@ Since 0.1.0 the server writes the sync log from the rows that are actually store
 
 A database that is already in use needs one upgrade. One command does all of it and leaves nothing to fix by hand: missing columns, tables that were never registered for sync, and log entries from before the upgrade that no longer match the business tables are all completed by the scripts.
 
-> The server scripts ship with 0.1.0. The 0.1.0 client is not finished yet. What it will do is listed in the [last section](#the-010-client-planned), and all of that is planned.
+> The server scripts ship with 0.1.0. The 0.1.0 client has no changes for them and syncs like 0.0.33. The matching client changes come in a later version. They are listed in the [last section](#a-later-client-planned), and all of that is planned.
 >
 > If you only go to 0.0.32 or 0.0.33 for now, you do not need this page. Follow the steps for that version in [v0 → 1.0 upgrade](/migration/v1.md#version-specific-breaking-changes).
 
@@ -20,9 +20,9 @@ A database that is already in use needs one upgrade. One command does all of it 
 
 ## Order
 
-1. **Upgrade the database first, then release the version of your app that uses the 0.1.0 client.** This applies to every app.
-2. After the upgrade, clients from 0.0.31 to 0.0.33 keep pushing and pulling. You do not need to change your code, and there is no rush to replace them. A few things look different, see [Older clients with the new scripts](#older-clients-with-the-new-scripts). Earlier clients have not been tested. Upgrade them to 0.0.31 or later first.
-3. The planned 0.1.0 client will refuse to sync with a database that has not been upgraded. Changes that were not pushed stay on the device and are pushed once the database is upgraded.
+1. **We recommend upgrading the database first, then releasing the version of your app that uses the 0.1.0 client.** For databases on 0.0.30 to 0.0.33 the order does not matter: the 0.1.0 client keeps syncing with them like 0.0.33, without the improvements on this page. A database on 0.0.29 or earlier, where the tables are still named `rxdb_*`, must be upgraded first, because new clients cannot connect to it. See [the rename migration](/migration/persisted-identifiers.md#supabase-servers-upgrade-the-server-first).
+2. After the upgrade, clients from 0.0.31 to 0.1.0 keep pushing and pulling. You do not need to change your code, and there is no rush to replace them. A few things look different, see [Current clients with the new scripts](#current-clients-with-the-new-scripts). Earlier clients have not been tested. Upgrade them to 0.0.31 or later first.
+3. A later version (planned) will refuse to sync with a database that has not been upgraded. Changes that were not pushed stay on the device and are pushed once the database is upgraded. Upgrade the database of every app before you release that version.
 
 ## What changes
 
@@ -231,9 +231,9 @@ The filled values are what the devices pushed at that time. They did not go thro
 - Tables that sync by authorized buckets are not downloaded again. Devices only get two kinds of rows: rows that did not match the database, and rows that were in the table before it was registered and never had a log entry. If a column was added to such a table earlier, the rows that existed at that time count as not matching, because the added values were never logged.
 - Pull before you push after the upgrade. `sync()` does this anyway. An app that only calls `push()` should pull once first.
 
-## Older clients with the new scripts
+## Current clients with the new scripts
 
-Clients from 0.0.31 to 0.0.33 need no code changes. These things are different:
+Clients from 0.0.31 to 0.1.0 need no code changes. These things are different:
 
 | Case                                                            | After the upgrade                                                                                                                                                          |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -281,11 +281,11 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 - One kind of push is not recognized after you go back: it was made after the upgrade, did not change anything, and its reply was lost. When the device pushes it again, it overwrites later edits by others.
 - `rx_change_before_rebuild` is kept under a new name, with the time of the downgrade at the end. Do not delete this copy either: the next upgrade takes values from it.
 - Pushes and the log behave as in the previous version again, so this is only meant for a short time. To upgrade again, run the [upgrade command](#the-upgrade-command). The log is rebuilt once more.
-- Do not go back once an app version with the 0.1.0 client is released. As planned, that client refuses to sync with the old scripts.
+- Clients up to 0.1.0 keep syncing after you go back. Do not go back once you have released an app with a later client that checks the server version (planned). As planned, that client refuses to sync with the old scripts.
 
-## The 0.1.0 client (planned)
+## A later client (planned)
 
-The following ships with the 0.1.0 client and does not exist yet:
+The following is not part of 0.1.0. It comes in a later version, which has not been decided yet:
 
 - When it connects, it reads `changeWriter` and `pushLog` from `rx_server_protocol()`. If one is missing, it refuses to sync and names the outdated script. Changes that were not pushed stay on the device.
 - The device that pushed gets values changed by the database in the same sync.

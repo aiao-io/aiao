@@ -28,7 +28,7 @@ Old clients do not send `transactionId`. The new SQL accepts their pushes as usu
 
 ### 2. Upgrade the client
 
-The order does not matter for this change, but upgrade the server first anyway: the [planned 0.1.0 client](/migration/supabase-server-change-log.md#the-010-client-planned) refuses to sync with a server that has not been upgraded. When a client up to 0.0.33 connects to such a server, `rx_server_protocol()` has no `pullRecordCount`, and both the live count and the recount from the watermark still count by row (10 rows added in bulk show ↓10 on the other side). Connecting and syncing report no error.
+The order does not matter for this change, but upgrade the server first anyway: [a later version (planned)](/migration/supabase-server-change-log.md#a-later-client-planned) refuses to sync with a server that has not been upgraded. When a client up to 0.1.0 connects to such a server, `rx_server_protocol()` has no `pullRecordCount`, and both the live count and the recount from the watermark still count by row (10 rows added in bulk show ↓10 on the other side). Connecting and syncing report no error.
 
 `PullResult` / `PullRepositoryResult` have a new required field, `pulledRecords`. Code that builds these two result objects itself (test doubles, custom sync orchestration) must add it: changes of one transaction count as one, and each change outside a transaction counts as one.
 
