@@ -1066,6 +1066,8 @@ NX_NO_CLOUD=true DENO_BIN=~/.deno/bin/deno pnpm nx run rx-collaboration:test-den
 NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 ```
 
+`test` 先扫一遍密钥（`rx-collaboration:secrets-check`）：本包与 `apps/rx-collaboration-e2e` 里被 git 跟踪的文件，只要有服务端角色的 JWT、`sb_secret_` 密钥、带口令的数据库连接串或私钥，就失败并写明文件与行号。用例要用假密钥时在运行时拼出来，不写成整段字面量。
+
 **已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](../../rx-admin-template/deploy/README.md)）。
 
 **三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.mjs`（编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、产品迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。

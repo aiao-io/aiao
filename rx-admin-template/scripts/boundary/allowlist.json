@@ -71,14 +71,6 @@
   { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:schema-dry-run", "count": 1, "task": "T06" },
   { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:schema-register", "count": 1, "task": "T06" },
   { "file": "deploy/scripts/deploy-local.mjs", "kind": "rx-collaboration:service-role", "count": 1, "task": "T06" },
-  { "file": "deploy/scripts/env-check.mjs", "kind": "packages/rx-collaboration", "count": 1, "task": "T20" },
-  { "file": "deploy/scripts/hosted-secrets-check.mjs", "kind": "packages/rx-collaboration", "count": 1, "task": "T20" },
-  {
-    "file": "deploy/scripts/hosted-secrets-check.spec.mjs",
-    "kind": "packages/rx-collaboration",
-    "count": 2,
-    "task": "T20"
-  },
   { "file": "deploy/scripts/lib/clients.mjs", "kind": "packages/rx-collaboration/dist", "count": 5, "task": "T06" },
   {
     "file": "deploy/scripts/lib/clients.mjs",
@@ -158,8 +150,6 @@
     "count": 1,
     "task": "T06"
   },
-  { "file": "project.json", "kind": "apps", "count": 2, "task": "T20" },
-  { "file": "project.json", "kind": "packages/rx-collaboration", "count": 2, "task": "T20" },
   { "file": "scripts/audit-example-bundle.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
   {
     "file": "scripts/check-ac-continuity.mjs",
@@ -179,8 +169,6 @@
   { "file": "scripts/check-requirements.mjs", "kind": "requirements", "count": 1, "task": "T19" },
   { "file": "scripts/check-requirements.mjs", "kind": "scripts", "count": 1, "task": "T19" },
   { "file": "scripts/check-requirements.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
-  { "file": "scripts/check-secrets.spec.mjs", "kind": "apps", "count": 1, "task": "T20" },
-  { "file": "scripts/check-secrets.spec.mjs", "kind": "packages/rx-collaboration", "count": 1, "task": "T20" },
   { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/dist", "count": 2, "task": "T06" },
   { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/scripts", "count": 2, "task": "T15" },
   { "file": "scripts/dev/accounts.spec.mjs", "kind": "packages/rx-collaboration/src", "count": 1, "task": "T06" },

@@ -4,13 +4,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { scanArtifacts, scanFiles, SERVER_ONLY_VARIABLES } from '../../scripts/check-secrets.mjs';
-import { frameworks, productSources } from './lib/paths.mjs';
+import { frameworks, productRoot } from './lib/paths.mjs';
+import { installedSql } from './lib/stack.mjs';
 
 const configFields = ['supabaseUrl', 'supabaseKey', 'quota'];
 const quotaFields = ['versions', 'storage', 'share', 'historyHint'];
 /** 要逐字节比对原值的服务端变量：与仓库侧扫描的服务端变量名清单同一份（测试侧连接串、部署环境密钥都已在其中）。 */
 const secretEnvironmentVariables = SERVER_ONLY_VARIABLES;
-const flags = frameworks.flatMap(name => [`${name}-artifact`, `${name}-origin`]);
+const flags = [...frameworks.flatMap(name => [`${name}-artifact`, `${name}-origin`]), 'function-artifact'];
 
 function publicOrigin(value, allowLoopback) {
   if (typeof value !== 'string') return null;
@@ -79,14 +80,18 @@ async function countExactMatches(files, secretValues) {
   return count;
 }
 
-async function artifactFindings(directory, secretValues) {
+/** 部署出去的两种目录：构建好的标志文件，以及用哪种规则扫。函数是服务端代码，可以出现服务端变量名，只查值。 */
+const pageArtifact = { entry: 'index.html', scan: directory => scanArtifacts([directory]) };
+const functionArtifact = { entry: 'dist/collaboration.js', scan: (_directory, files) => scanFiles(files) };
+
+async function artifactFindings(directory, { entry, scan }, secretValues) {
   try {
-    const entry = await lstat(path.join(directory, 'index.html'));
-    if (!entry.isFile() || entry.size === 0) return null;
+    const built = await lstat(path.join(directory, entry));
+    if (!built.isFile() || built.size === 0) return null;
     const files = await readdir(directory, { withFileTypes: true, recursive: true });
     if (files.some(file => file.isSymbolicLink())) return null;
     const paths = files.filter(file => file.isFile()).map(file => path.join(file.parentPath, file.name));
-    return (await scanArtifacts([directory])).length + (await countExactMatches(paths, secretValues));
+    return (await scan(directory, paths)).length + (await countExactMatches(paths, secretValues));
   } catch {
     return null;
   }
@@ -104,26 +109,30 @@ function trackedFiles(root) {
     .map(file => path.join(root, file));
 }
 
-async function repositoryFindings(roots, secretValues) {
+/** 一组源文件的命中数；列不出或读不到时为 null，不算通过。 */
+async function sourceFindings(listFiles, secretValues) {
   try {
-    const files = roots.flatMap(trackedFiles);
+    const files = await listFiles();
     return (await scanFiles(files)).length + (await countExactMatches(files, secretValues));
   } catch {
     return null;
   }
 }
 
-/** 核对实际发布的三端静态产物与公开配置。只返回计数和固定的失败位置。 */
+/**
+ * 核对实际发布的三端静态产物、函数产物与公开配置，装进数据库的团队 SQL 与产品迁移，以及产品根里跟踪的文件。
+ * 只返回计数和固定的失败位置。
+ */
 export async function checkHostedSecrets(
   targets,
-  { repositoryRoots = productSources, fetchImpl = fetch, knownSecretValues = [] } = {}
+  { repositoryRoot = productRoot, listSql = installedSql, fetchImpl = fetch, knownSecretValues = [] } = {}
 ) {
   const secretValues = [...new Set(knownSecretValues.filter(value => typeof value === 'string' && value.length >= 8))];
   const frontends = await Promise.all(
     frameworks.map(async name => {
       const { artifact, origin } = targets[name] ?? {};
       const [findings, issue] = await Promise.all([
-        artifactFindings(artifact, secretValues),
+        artifactFindings(artifact, pageArtifact, secretValues),
         configIssue(origin, fetchImpl, secretValues)
       ]);
       return [name, { artifactFindings: findings, configIssue: issue }];
@@ -131,7 +140,9 @@ export async function checkHostedSecrets(
   );
   return {
     exactSecretValuesChecked: secretValues.length,
-    repositoryFindings: await repositoryFindings(repositoryRoots, secretValues),
+    repositoryFindings: await sourceFindings(() => trackedFiles(repositoryRoot), secretValues),
+    sqlFindings: await sourceFindings(async () => (await listSql()).map(({ file }) => file), secretValues),
+    functionFindings: await artifactFindings(targets.function.artifact, functionArtifact, secretValues),
     frontends: Object.fromEntries(frontends)
   };
 }
@@ -143,15 +154,11 @@ function readTargets(argv) {
       options: Object.fromEntries(flags.map(name => [name, { type: 'string' }]))
     });
     if (flags.some(flag => !values[flag])) return null;
-    return Object.fromEntries(
-      frameworks.map(name => [
-        name,
-        {
-          artifact: values[`${name}-artifact`],
-          origin: values[`${name}-origin`]
-        }
-      ])
-    );
+    const frontends = frameworks.map(name => [
+      name,
+      { artifact: values[`${name}-artifact`], origin: values[`${name}-origin`] }
+    ]);
+    return { ...Object.fromEntries(frontends), function: { artifact: values['function-artifact'] } };
   } catch {
     return null;
   }
@@ -160,7 +167,7 @@ function readTargets(argv) {
 async function main() {
   const targets = readTargets(process.argv.slice(2));
   if (!targets) {
-    const usage = frameworks.map(name => `--${name}-artifact <目录> --${name}-origin <站点 origin>`).join(' ');
+    const usage = flags.map(flag => `--${flag} <${flag.endsWith('-origin') ? '站点 origin' : '目录'}>`).join(' ');
     console.error(`用法 node rx-admin-template/deploy/scripts/hosted-secrets-check.mjs ${usage}`);
     process.exitCode = 1;
     return;
@@ -171,7 +178,8 @@ async function main() {
   const frontendFailed = Object.values(report.frontends).some(
     ({ artifactFindings, configIssue }) => artifactFindings !== 0 || configIssue !== null
   );
-  if (report.repositoryFindings !== 0 || frontendFailed) process.exitCode = 1;
+  const counts = [report.repositoryFindings, report.sqlFindings, report.functionFindings];
+  if (counts.some(count => count !== 0) || frontendFailed) process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

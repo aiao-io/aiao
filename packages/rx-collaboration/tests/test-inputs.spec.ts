@@ -19,7 +19,7 @@ const inputs = targets.test.inputs;
 
 const crossProjectReads: [string, string[]][] = [
   [
-    '协作包自己的全栈用例（e2e-app 核对它的应用配置；install-entries、role-consistency、e2e-cases 扫它的源码）',
+    '协作包自己的全栈用例（e2e-app 核对它的应用配置；install-entries、role-consistency、e2e-cases 扫它的源码；test 先跑的 secrets-check 在里面找密钥）',
     ['{workspaceRoot}/apps/rx-collaboration-e2e/**/*']
   ],
   [

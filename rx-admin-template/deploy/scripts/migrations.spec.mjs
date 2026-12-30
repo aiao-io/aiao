@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { collaborationRoot, migrationsRoot, teamSqlRoot, workspaceRoot } from './lib/paths.mjs';
-import { migrationManifest, migrationNotes, teamManifestPrefix, teamSqlFiles } from './lib/stack.mjs';
+import { installedSql, migrationManifest, migrationNotes, teamManifestPrefix, teamSqlFiles } from './lib/stack.mjs';
 
 /**
  * 迁移的回滚说明门禁（ADMIN-US-217 AC#8）：安装集里的每个迁移——团队 SQL 01～07（ADMIN-US-290 阶段 A）与 `supabase/migrations/`
@@ -33,8 +33,16 @@ describe('迁移清单（ADMIN-US-290 AC#1）', () => {
       createHash('sha256')
         .update(await readFile(file))
         .digest('hex');
-    assert.equal(manifest[0].sha256, await sha256(path.join(teamSqlRoot, team[0])));
-    assert.equal(manifest.at(-1).sha256, await sha256(path.join(migrationsRoot, files.at(-1))));
+    const installed = [
+      ...team.map(file => path.join(teamSqlRoot, file)),
+      ...files.map(name => path.join(migrationsRoot, name))
+    ];
+    assert.deepEqual(
+      (await installedSql()).map(({ file }) => file),
+      installed
+    );
+    assert.equal(manifest[0].sha256, await sha256(installed[0]));
+    assert.equal(manifest.at(-1).sha256, await sha256(installed.at(-1)));
   });
 
   it('清单里的团队 SQL 就是协作包的安装清单装的那七个文件，目录也是同一个包', async () => {

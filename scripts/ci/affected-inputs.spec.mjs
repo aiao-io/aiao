@@ -49,6 +49,18 @@ function affected(files, targets = 'test e2e') {
   return JSON.parse(output).affected;
 }
 
+const trackedFiles = (...directories) =>
+  execSync(`git ls-files -z ${directories.join(' ')}`, { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+
+/** 单独改动时选不中 `task` 的文件。 */
+function unselected(files, task) {
+  const reasons = batchesOf(files).flatMap(batch => affected(batch, 'test')[task] ?? []);
+  const inputs = new Set(reasons.map(reason => reason.file));
+  return files.filter(file => !inputs.has(file));
+}
+
 test('只改上游单测、管理台需求文档、越界检查或检查用的清单，仍跑各自的测试，不启动全栈 E2E', () => {
   const checks = [
     'boundary/allowlist.json',
@@ -80,13 +92,17 @@ test('只改订单包时，读它源码的核对都跟着跑：密钥扫描、�
 });
 
 test('管理台目录里跟踪的每个文件都选中产品根的 test：密钥扫描与越界检查要扫它们', () => {
-  const files = execSync('git ls-files -z rx-admin-template', { encoding: 'utf8' }).split('\0').filter(Boolean);
-  const reasons = batchesOf(files).flatMap(batch => affected(batch, 'test')['rx-admin-template:test'] ?? []);
-  const inputs = new Set(reasons.map(reason => reason.file));
-  assert.deepEqual(
-    files.filter(file => !inputs.has(file)),
-    []
-  );
+  assert.deepEqual(unselected(trackedFiles('rx-admin-template'), 'rx-admin-template:test'), []);
+});
+
+test('协作包与它自己的全栈用例项目里跟踪的每个文件都选中协作包的 test：密钥扫描要扫它们，不靠管理台', () => {
+  const files = trackedFiles('packages/rx-collaboration', 'apps/rx-collaboration-e2e');
+  assert.deepEqual(unselected(files, 'rx-collaboration:test'), []);
+});
+
+test('只改协作包的用例时，管理台产品根的 test 照样跑：AC 对照表核对那些用例的标题', () => {
+  const evidence = 'packages/rx-collaboration/src/server/repository.integration.spec.ts';
+  assert.ok(affected([evidence], 'test')['rx-admin-template:test']);
 });
 
 test('只改 React 构建配置引用的平台源码时，管理台产品根的 test 照样跑：它核对平台包还没构建时配置能加载', () => {

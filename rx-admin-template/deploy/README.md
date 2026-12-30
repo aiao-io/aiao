@@ -77,7 +77,7 @@ compose 项目名 `admin-template-local`：容器、网络与卷都带这个前�
 
 托管平台会给函数注入 `SUPABASE_SERVICE_ROLE_KEY` 与 `SUPABASE_DB_URL`；本地预演照样注入，命令入口从不读取它们（`runtime.spec.ts` 以环境访问记录证明）。
 
-核对命令：`pnpm nx run rx-admin-template:env-check`——扫描当前发布的三端与用户端产物（`check-secrets` 的产物规则，再逐字节搜 `.env.local` 里每个密钥的原值）、函数产物与产品根里不被 git 忽略的全部文件；逐个容器读环境变量，确认密钥只在需要它的服务端容器里（以 `local-up -- --studio` 起栈时 meta、studio 容器同样核对，没带时它们不存在、跳过）、函数的连接串与密钥都来自部署环境、静态站点容器没有任何密钥；三端下发的公开配置只有地址与 anon key；`.env.local` 权限 600、被忽略且未被跟踪。仓库门禁仍是 `pnpm nx run rx-admin-template:secrets-check`。
+核对命令：`pnpm nx run rx-admin-template:env-check`——扫描当前发布的三端与用户端产物（`check-secrets` 的产物规则，再逐字节搜 `.env.local` 里每个密钥的原值），以及函数产物、第 1 步装进数据库的团队 SQL 与产品迁移、产品根里不被 git 忽略的全部文件（这几处按值规则扫，也搜原值）；逐个容器读环境变量，确认密钥只在需要它的服务端容器里（以 `local-up -- --studio` 起栈时 meta、studio 容器同样核对，没带时它们不存在、跳过）、函数的连接串与密钥都来自部署环境、静态站点容器没有任何密钥；三端下发的公开配置只有地址与 anon key；`.env.local` 权限 600、被忽略且未被跟踪。仓库门禁仍是 `pnpm nx run rx-admin-template:secrets-check`。
 
 ## 3. 发布
 
@@ -513,16 +513,17 @@ pnpm nx run rx-collaboration:test-deno
      "$admin_migration_exports/first" "$admin_migration_exports/second"
    ```
 
-4. 在托管项目上复跑密钥核对（预演栈上的对应项是 ADMIN-US-270 AC#4）。从发布对应的 Git 工作树根目录执行，传入同一次 staging 发布实际上传的三端静态根目录（包含 `index.html`）与各站点的 HTTPS origin。
+4. 在托管项目上复跑密钥核对（预演栈上的对应项是 ADMIN-US-270 AC#4）。从发布对应的 Git 工作树根目录执行，传入同一次 staging 发布实际上传的三端静态根目录（包含 `index.html`）、各站点的 HTTPS origin，以及部署上去的函数目录（`build-edge` 构建之后的 `supabase/functions/admin-collaboration`，包含 `dist/collaboration.js`）。
 
    ```bash
    pnpm nx run rx-admin-template:hosted-secrets-check -- \
      --angular-artifact "$ANGULAR_ARTIFACT_DIR" --angular-origin "$ANGULAR_SITE_ORIGIN" \
      --react-artifact "$REACT_ARTIFACT_DIR" --react-origin "$REACT_SITE_ORIGIN" \
-     --vue-artifact "$VUE_ARTIFACT_DIR" --vue-origin "$VUE_SITE_ORIGIN"
+     --vue-artifact "$VUE_ARTIFACT_DIR" --vue-origin "$VUE_SITE_ORIGIN" \
+     --function-artifact "$FUNCTION_ARTIFACT_DIR"
    ```
 
-   脚本复用 `secrets-check` 规则扫描产品 Git 跟踪文件和静态产物，并匿名请求三端的 `/collaboration-api/config`。在可信发布环境中运行，脚本也会比对环境已注入的数据库连接串、口令及 service role key 的原值。`exactSecretValuesChecked` 是核对过的原值数量。成功时命中数均为 `0`，三个 `configIssue` 均为 `null`。本地预演可用回环地址复跑。
+   脚本复用 `secrets-check` 规则扫描产品根的 Git 跟踪文件、静态产物、函数产物，以及安装到数据库的团队 SQL 与产品迁移（函数与 SQL 里可以出现服务端变量名，不能有密钥的值），并匿名请求三端的 `/collaboration-api/config`。在可信发布环境中运行，脚本也会比对环境已注入的数据库连接串、口令及 service role key 的原值。`exactSecretValuesChecked` 是核对过的原值数量。成功时命中数均为 `0`，三个 `configIssue` 均为 `null`。本地预演可用回环地址复跑。
 
    在该 staging 项目的 Edge Functions 密钥管理页按名称核对 `ADMIN_DATABASE_URL` 等部署配置。对照第 2 节，确认静态托管的构建和运行环境均未配置服务端密钥。将脚本结果和密钥清单核对结果与该 staging 发布 ID 一起归档。
 

@@ -67,17 +67,25 @@ const sha256Of = async file =>
     .digest('hex');
 
 /**
- * 迁移的清单：名称与 sha256，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带 {@link teamManifestPrefix}）、后产品迁移；
- * 记进发布清单与迁移核对的摘要，回滚时据此判断哪些迁移比目标发布新，结构基线据此核对所用的安装集。
+ * 发布第 1 步装进数据库的团队 SQL 与产品迁移：名称与文件，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带
+ * {@link teamManifestPrefix}）、后产品迁移。平台 SQL 由协作包的安装命令自己找，不在这里。
  */
-export async function migrationManifest() {
-  const team = (await teamSqlFiles()).map(async file => ({
+export async function installedSql() {
+  const team = (await teamSqlFiles()).map(file => ({
     name: `${teamManifestPrefix}${file}`,
-    sha256: await sha256Of(path.join(teamSqlRoot, file))
+    file: path.join(teamSqlRoot, file)
   }));
   const names = (await readdir(migrationsRoot)).filter(name => name.endsWith('.sql')).sort();
-  const product = names.map(async name => ({ name, sha256: await sha256Of(path.join(migrationsRoot, name)) }));
-  return Promise.all([...team, ...product]);
+  return [...team, ...names.map(name => ({ name, file: path.join(migrationsRoot, name) }))];
+}
+
+/**
+ * 迁移的清单：{@link installedSql} 每一项的名称与 sha256。记进发布清单与迁移核对的摘要，回滚时据此判断哪些迁移比目标发布新，
+ * 结构基线据此核对所用的安装集。
+ */
+export async function migrationManifest() {
+  const sql = await installedSql();
+  return Promise.all(sql.map(async ({ name, file }) => ({ name, sha256: await sha256Of(file) })));
 }
 
 /**
