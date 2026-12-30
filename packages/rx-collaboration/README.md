@@ -162,7 +162,7 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
 | `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                       |
 
-**在本仓库里。** 同一个入口有两份：Vite、Angular、vitest 与 tsc 用源码（前两个与 tsc 靠配置里的 `@aiao/source` 条件，vitest 靠 `scripts/source-alias.mjs`）；普通 Node 脚本与 Playwright 用 `pnpm nx run rx-collaboration:build` 编译到 `dist/` 的那一份，布局与打出的包相同，另带夹具与只给测试用的 `./testing*` 入口。跑这类脚本的 Nx 目标要依赖 `build`；不经 Nx 直接用 `node` 跑时先自己构建一次，改了源码再构建。`.` 与 `./testing` 引入表格库 VTable，它的产物普通 Node 加载不了，脚本用其余入口。
+**在本仓库里。** 同一个入口有两份：Vite、Angular、vitest 与 tsc 用源码（前两个与 tsc 靠配置里的 `@aiao/source` 条件，vitest 靠 `scripts/source-alias.mjs`，按路径引用本包源码的 esbuild 打包脚本用它导出的插件）；普通 Node 脚本与 Playwright 用 `pnpm nx run rx-collaboration:build` 编译到 `dist/` 的那一份，布局与打出的包相同，另带夹具与只给测试用的 `./testing*` 入口。两个 e2e 项目的类型检查也读 `dist/` 里的类型声明，与 Playwright 加载的是同一份。用到 `dist/` 的 Nx 目标要依赖 `build`；不经 Nx 直接用 `node` 或 `tsc` 跑时先自己构建一次，改了源码再构建。`.` 与 `./testing` 引入表格库 VTable，它的产物普通 Node 加载不了，脚本用其余入口。
 
 **从带订单的旧包升级。** 订单原来在这个包里，现在是模板自己的业务。以前装的 tgz 如果用到下面这些，换包时要一起改；没用到就不用动：
 

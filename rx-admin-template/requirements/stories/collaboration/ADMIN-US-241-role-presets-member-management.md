@@ -160,7 +160,6 @@ capabilities: []
 - `packages/rx-collaboration/src/role-consistency.spec.ts`（新增）—— 五处引用同一导出的一致性测试与源码扫描的负例夹具
 - `packages/rx-collaboration/src/messages.ts` —— 页面、角色说明、确认框与拒绝原因的中英文词条
 - `rx-admin-template/apps/react/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/angular/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/vue/src/app/i18n/domain-messages.ts` —— 侧栏「设置」组的菜单项改称「成员与权限」
-- `packages/rx-collaboration/tsconfig.server.json` —— `include` 加上 `src/roles.ts`
 - `rx-admin-template/project.json` —— `dev-test` 目标依赖 `rx-collaboration:build`
 - `rx-admin-template/scripts/dev/accounts.mjs` —— 权限组合改为取自协作包的角色常量
 - `rx-admin-template/scripts/dev/accounts.spec.mjs` —— 删除正则对照，改为断言取自常量

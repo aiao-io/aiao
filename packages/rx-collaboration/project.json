@@ -62,7 +62,7 @@
         "command": "node scripts/build.mjs"
       },
       "metadata": {
-        "description": "编译到 dist/，布局与 pack 打出的 tgz 相同，另带夹具与 ./testing* 入口：普通 Node 脚本与 Playwright 按包名加载的就是它，Vite、Angular、vitest 与 tsc 仍用源码"
+        "description": "编译到 dist/，布局与 pack 打出的 tgz 相同，另带夹具与 ./testing* 入口：普通 Node 脚本与 Playwright 按包名加载的就是它，两个 e2e 项目的类型检查也读它的类型声明；Vite、Angular、vitest 与其余的 tsc 仍用源码"
       }
     },
     "typecheck": {

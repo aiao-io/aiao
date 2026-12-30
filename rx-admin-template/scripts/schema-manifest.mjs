@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { format, resolveConfig } from 'prettier';
+import { sourceAliasPlugin } from '../../packages/rx-collaboration/scripts/source-alias.mjs';
 
 const productRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspaceRoot = path.resolve(productRoot, '..');
@@ -75,7 +76,8 @@ const lazyModulesExternal = {
 
 /**
  * 把一份注册清单与协作包的生成函数打成一个 Node 模块并导入：注册清单的模块在导入时跑三端的启动期校验，实体类与生成函数用同一份
- * `@aiao/rx`（同一份实体元数据登记）。实体用 TypeScript 的旧式装饰器，与三端的 tsconfig 相同。
+ * `@aiao/rx`（同一份实体元数据登记），按包名引用的协作包也指到生成函数所在的源码，不另装 dist 的一份。实体用 TypeScript 的旧式
+ * 装饰器，与三端的 tsconfig 相同。
  */
 async function loadDeclaration(entry, outDir, index) {
   const outfile = path.join(outDir, `declaration-${index}.mjs`);
@@ -100,7 +102,7 @@ async function loadDeclaration(entry, outDir, index) {
     // 夹具在临时目录里：裸模块名照样从仓库的 node_modules 解析
     nodePaths: [path.join(workspaceRoot, 'node_modules'), path.join(collaborationSource, '..', 'node_modules')],
     banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" },
-    plugins: [lazyModulesExternal],
+    plugins: [lazyModulesExternal, sourceAliasPlugin],
     logLevel: 'error'
   });
   return import(pathToFileURL(outfile).href);

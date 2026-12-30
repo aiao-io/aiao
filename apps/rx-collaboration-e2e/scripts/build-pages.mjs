@@ -3,7 +3,8 @@
  * - `workbench`：不带框架的协作测试页（`page/`），样式经 Tailwind 命令行生成，另带离线外壳脚本；
  * - `validation`：ADMIN-US-226 的技术验证页（`e2e/validation/page/`）。
  *
- * 两页都带上 sqlite-wasm 的异步构建（IndexedDB 文件系统要用它）。工作区包按包的 exports 解析到各自的 dist，与应用的构建一致。
+ * 两页都带上 sqlite-wasm 的异步构建（IndexedDB 文件系统要用它）。平台包按包的 exports 解析到各自的 dist，与应用的构建一致；协作包
+ * 一律取源码：页面还按路径引用它的测试样例，按包名的引用若取 dist，同一个模块会装进两份。
  */
 import { build } from 'esbuild';
 import { execFile } from 'node:child_process';
@@ -12,6 +13,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { sourceAliasPlugin } from '../../../packages/rx-collaboration/scripts/source-alias.mjs';
 
 const project = fileURLToPath(new URL('..', import.meta.url));
 const collaboration = fileURLToPath(new URL('../../../packages/rx-collaboration/', import.meta.url));
@@ -41,14 +43,17 @@ async function page(name, source) {
     // 实体类用 TypeScript 的旧式装饰器（工作区 tsconfig.base.json 的 experimentalDecorators）
     tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
     define: { 'process.env.NODE_ENV': '"production"' },
+    plugins: [sourceAliasPlugin],
     metafile: true,
     logLevel: 'warning'
   });
+  const inputs = Object.keys(result.metafile.inputs);
+  const built = inputs.filter(file => path.resolve(file).startsWith(path.join(collaboration, 'dist/')));
+  if (built.length) throw new Error(`${name} page bundles a second copy of rx-collaboration: ${built.join(', ')}`);
   await copyFile(path.join(source, 'index.html'), path.join(outdir, 'index.html'));
   await copyFile(wasm, path.join(outdir, 'wa-sqlite-async.wasm'));
   const bytes = Object.values(result.metafile.outputs).reduce((total, output) => total + output.bytes, 0);
-  const modules = Object.keys(result.metafile.inputs).length;
-  console.info(`${name} page: dist/${name} (${(bytes / 1024).toFixed(0)} KiB, ${modules} modules)`);
+  console.info(`${name} page: dist/${name} (${(bytes / 1024).toFixed(0)} KiB, ${inputs.length} modules)`);
   return outdir;
 }
 
