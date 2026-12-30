@@ -168,7 +168,7 @@ type:e2e
 - `package.json` 保持 `private: true`，仓外以 `rx-collaboration:pack` 打出的 tgz 用 `file:` 安装；
 - `nx.json` 的 `release.projects` 排除它：不改版本号、不打标签、不发布，也不进 API baseline 与覆盖率门禁；
 - `packages/` 里的公开包不能依赖它（Nx 标签 `scope:private`，根 `eslint.config.mjs` 的模块边界会报）；
-- 它的产品需求仍在 `rx-admin-template/requirements/`（`ADMIN-US-*`）。
+- 已有的需求在 `rx-admin-template/requirements/`（`ADMIN-US-*`），作为历史随模板走；2026-12-31 起的新故事归 [epic-019](epics/epic-019-collaboration-package-delivery.md)，用平台编号。
 
 不要为了“复用”提前抽包。跨应用依赖、独立构建、独立测试或独立发布至少有一个真实理由时，才创建产品私有包；单个应用内部的页面、状态和 API facade 留在应用目录。
 

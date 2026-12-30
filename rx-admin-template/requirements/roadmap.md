@@ -1,6 +1,6 @@
 # Admin 产品路线图
 
-当前在本仓库孵化 Angular / React / Vue 三端模板，未来独立导出暂不进入实施批次。状态见 [status-overview](status-overview.md)，不在本页维护第二份状态。
+Angular / React / Vue 三端模板现在在 aiao 仓库里，正在拆到自己的仓库（[D-60](decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)）。状态见 [status-overview](status-overview.md)，不在本页维护第二份状态。
 
 ## 当前状态：首批 30 条与混合写入 10 条已交付；下一批 51 条交付 46 条，5 条按 D-38 撤回并归档；迁到平台 1 条已交付
 
@@ -11,6 +11,15 @@
 - **三端放行**：改协作包、三端宿主或全栈用例的 PR，以 CI 上 Angular、React、Vue 三端分片（含 `-en`）与三端比对一起放行（[D-40](decisions.md#d-40恢复三端放行) 第 2 项）。D-30 期间 `Done` 的故事已在 Angular 与 Vue 上补跑全栈用例、三端通过（根 roadmap 批次 23 主线第 1 步），逐条见[验收台账](verification-report.md#三端补验d-40)。
 - **混合写入与访客读取**：[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 立项的 9 条故事与之后追加的用户端同步优化（ADMIN-US-288）都已交付（其中用户端的 3 条与管理端订单管理的 1 条来自 D-36 在 2026-12-12 的修订），顺序与后续的基准见[混合写入与访客读取](#混合写入与访客读取)。
 - **公开商品发布闭环与用户端更新时效**：核心链路已经由 ADMIN-US-282、ADMIN-US-283 与 ADMIN-US-288 交付。后续作为交付后收口候选，先确认工作台数据主干与 Git `main` 的边界、部署环境绑定、公开字段安全和同步失败监控，不因这项候选重开已交付故事；默认 60 秒时效已由产品负责人 2026-12-24 确认够用，访客不接入实时推送。详见[后续方向](future-requirements.md#公开商品发布闭环与用户端更新时效)。
+
+## 进行中：拆到自己的仓库
+
+[ADMIN-EPIC-012](epics/ADMIN-EPIC-012.md) 的 2 条故事，按依赖顺序：
+
+1. [ADMIN-US-293](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)：商城的服务端归模板。前置是平台 [US-344](../../requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md)。
+2. [ADMIN-US-005](stories/platform/ADMIN-US-005-standalone-repository.md)：模板在自己的仓库里构建、测试与部署。前置是上一条与平台 [US-345](../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)、[US-605](../../requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md) 的 AC#1～AC#5（它的其余部分反过来等模板搬走）、[US-606](../../requirements/stories/tooling/US-606-downstream-verified-before-release.md)，其中「越界检查」等只动模板自己的部分可以先做。
+
+39 个任务的先后、完成标准与删除条件见[拆分计划](plans/standalone-repository-tasks.md)。
 
 ## 收口计划
 
@@ -285,4 +294,4 @@ P6～P8 不阻挡已交付的用户端和 Admin 功能。只有达到各阶段�
 
 ## 长期目标
 
-独立仓库启动模板、OAuth/企业 SSO、桌面宿主和跨产品通知见 [future-requirements](future-requirements.md)，具备具体使用场景后另行立项。
+OAuth/企业 SSO、桌面宿主和跨产品通知见 [future-requirements](future-requirements.md)，具备具体使用场景后另行立项。

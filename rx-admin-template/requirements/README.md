@@ -1,6 +1,6 @@
 # Admin 产品需求
 
-当前交付：[91/91 已交付]。部署与真实邮件相关的验收按 [D-12](decisions.md#d-12验收环境用本地自托管-supabase) 在本地自托管 Supabase 上完成，示例实体替换按 [D-13](decisions.md#d-13示例实体替换用-planning-夹具验收) 用 planning 夹具验收；协作首版（ADMIN-US-201～216）、部署与运维（ADMIN-US-217、ADMIN-US-220）、Supabase 接入标准化（ADMIN-US-222～224）与示例实体替换（ADMIN-US-101）都已 `Done`。状态真相源为 `stories/<domain>/ADMIN-US-*.md` 的 YAML `status`，其余视图由故事派生。首发基于当前数据与本机记录格式。预演版本的升级故事已归档。见 [D-31](decisions.md#d-31首发无需旧版本升级)。
+当前交付：[91/93 已交付]。部署与真实邮件相关的验收按 [D-12](decisions.md#d-12验收环境用本地自托管-supabase) 在本地自托管 Supabase 上完成，示例实体替换按 [D-13](decisions.md#d-13示例实体替换用-planning-夹具验收) 用 planning 夹具验收；协作首版（ADMIN-US-201～216）、部署与运维（ADMIN-US-217、ADMIN-US-220）、Supabase 接入标准化（ADMIN-US-222～224）与示例实体替换（ADMIN-US-101）都已 `Done`。状态真相源为 `stories/<domain>/ADMIN-US-*.md` 的 YAML `status`，其余视图由故事派生。首发基于当前数据与本机记录格式。预演版本的升级故事已归档。见 [D-31](decisions.md#d-31首发无需旧版本升级)。
 
 ## 当前范围
 
@@ -12,7 +12,9 @@
 
 再下一批（[ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md) 的 9 条故事，另有 2 条安全收口归 ADMIN-EPIC-004，11 条都已交付：服务端的迁移、三端订单页、用户端应用与全流程用例，全栈 e2e 与 `test (integration)` 在 PR CI 上通过；ADMIN-US-288 与 ADMIN-US-289 是之后追加的用户端同步优化与订单页标准实体列表，见[状态总览](status-overview.md#admin-epic-011-混合写入与访客读取)）按 [D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 让两种写入方式并存：订单经服务端命令写入、本机照常离线操作（[D-37](decisions.md#d-37本地优先订单服务端优先本机可离线)），商品仅经变更请求进主干，主干上标为公开的商品不登录就能看。产品另加一个 Angular 用户端：访客看公开商品，登录的普通用户有同步的购物车、能下单（离线也能发起），订单由成员在管理端处理。仅经变更请求的实体仍只走提交交换，管理端三端仍然全站先登录。
 
-范围依据见 [D-01](decisions.md#d-01在当前仓库孵化) 和 [D-06](decisions.md#d-06数据协作的产品模型)。
+正在进行：模板拆到自己的仓库 aiao-admin-template（[ADMIN-EPIC-012](epics/ADMIN-EPIC-012.md)，2 条故事，依据 [D-60](decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)）。搬走之前，下文写的目录、命令与共用工作区照旧。
+
+范围依据见 [D-01](decisions.md#d-01在当前仓库孵化)、D-60 和 [D-06](decisions.md#d-06数据协作的产品模型)。
 
 ## 导航
 
@@ -38,6 +40,7 @@
 | [epics/ADMIN-EPIC-009.md](epics/ADMIN-EPIC-009.md)     | 主干保护与审核精简                 |
 | [epics/ADMIN-EPIC-010.md](epics/ADMIN-EPIC-010.md)     | 本机工作台库下线                   |
 | [epics/ADMIN-EPIC-011.md](epics/ADMIN-EPIC-011.md)     | 混合写入与访客读取                 |
+| [epics/ADMIN-EPIC-012.md](epics/ADMIN-EPIC-012.md)     | 独立仓库                           |
 | [stories/story.template.md](stories/story.template.md) | 新故事模板                         |
 | [stories/collaboration/](stories/collaboration)        | 认证、团队和数据协作故事           |
 | [plans/README.md](plans/README.md)                     | 实施计划与验收记录                 |
