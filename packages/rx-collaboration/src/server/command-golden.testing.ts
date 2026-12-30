@@ -38,7 +38,7 @@ import { registerUsers, type TestDatabase } from './test-database.testing.js';
  * - 成员经平台的 `rx_team_*` RPC 加入（阶段 M 起）；
  * - 读取经 `public` 的只读投影与读取函数，以工作台的管理员身份（与浏览器经 PostgREST 读同一条路径）；
  * - 阶段 C 保留的表：`public.admin_audit`、`admin_private.notifications`、`admin_private.operations`、`public.admin_workspace_versions`、
- *   `public.admin_changes`、`public.published_catalog_items` 与 `realtime.messages`。
+ *   `public.admin_changes` 与 `realtime.messages`。场景带着应用的触发器时，另录触发器写的那张表（{@link HostTriggers}）。
  * 不读任何会挪到 `rx_team` 的私有表，阶段 C 之后同一份用例照样能跑。
  */
 
@@ -173,7 +173,18 @@ export function compact<T extends object>(record: T): Partial<T> {
   ) as Partial<T>;
 }
 
-/** 一个工作台：团队、应用、其中的人、占位与客户端标识的前缀。 */
+/** 要录的一张表：金样里的名字、主键列与读法。 */
+type Projection = readonly [name: string, key: readonly string[], sql: string];
+
+/** 应用挂在主干记录上的触发器：场景要它时先装进一次性库，它写的表随各投影一起录，提交、回滚都看得到。 */
+export interface HostTriggers {
+  /** 建表与触发器的语句，以迁移所有者执行一次。 */
+  readonly sql: string;
+  /** 触发器写的表，以迁移所有者整表读。 */
+  readonly table: Projection;
+}
+
+/** 一个工作台：团队、应用、其中的人、占位、客户端标识的前缀，与应用的触发器（没有就不录）。 */
 export interface Bench {
   readonly slug: string;
   readonly teamId: string;
@@ -181,6 +192,7 @@ export interface Bench {
   readonly schema: SchemaManifest;
   readonly people: Map<string, Person>;
   readonly labels: Labels;
+  readonly host?: HostTriggers;
 }
 
 /** 录制的上下文：一次性库、仓储与命令入口。 */
@@ -259,7 +271,7 @@ export function person(name: string, verified = true): Person {
 }
 
 /**
- * 确定的 UUID（记录标识）：由工作台与名字派生，重跑时不变；公开商品要求规范的小写 UUID。
+ * 确定的 UUID（记录标识）：由工作台与名字派生，重跑时不变。
  *
  * @param bench - 工作台
  * @param name - 记录的名字
@@ -275,15 +287,16 @@ const permissionsOf = (grant: Grant): readonly Permission[] => (typeof grant ===
 
 /** 新工作台的选项。 */
 export interface BenchOptions {
-  /** 客户端标识与团队标识的前缀（团队标识是 `lifted-<slug>`，另给时用 `teamId`）。 */
+  /** 客户端标识与团队标识的前缀（团队标识是 `lifted-<slug>`）。 */
   readonly slug: string;
-  readonly teamId?: string;
   /** 初始主干保护，缺省为需要审核。 */
   readonly protection?: 'none' | 'review';
   /** 数据模式清单，缺省为资产三个实体。 */
   readonly schema?: SchemaManifest;
   /** 初始管理员之外的人：角色名与权限；权限为 null 的人只登记账号、不加入（非成员）。 */
   readonly people?: readonly (readonly [name: string, grant: Grant | null, verified?: boolean])[];
+  /** 应用自己的触发器，缺省没有。 */
+  readonly host?: HostTriggers;
 }
 
 /**
@@ -294,7 +307,7 @@ export interface BenchOptions {
  * @returns 工作台
  */
 export async function workbench(context: GoldenContext, options: BenchOptions): Promise<Bench> {
-  const teamId = options.teamId ?? `lifted-${options.slug}`;
+  const teamId = `lifted-${options.slug}`;
   const admin = person('admin');
   const people = new Map<string, Person>([['admin', admin]]);
   for (const [name, , verified] of options.people ?? []) people.set(name, person(name, verified ?? true));
@@ -311,6 +324,8 @@ export async function workbench(context: GoldenContext, options: BenchOptions): 
     [...people.values()].map(who => ({ ...who, verified: true }))
   );
   const schema = options.schema ?? assetSchema;
+  const { host } = options;
+  if (host) await context.db.pool.query(host.sql);
   await context.repository.initialize({
     teamId,
     appId: 'assets',
@@ -320,7 +335,7 @@ export async function workbench(context: GoldenContext, options: BenchOptions): 
     schema,
     ...(options.protection ? { protection: options.protection } : {})
   });
-  const bench: Bench = { slug: options.slug, teamId, appId: 'assets', schema, people, labels };
+  const bench: Bench = { slug: options.slug, teamId, appId: 'assets', schema, people, labels, ...(host && { host }) };
   for (const [name, grant] of options.people ?? []) {
     if (grant === null) continue;
     await joinTeam(context.db.pool, teamId, admin, of(bench, name), permissionsOf(grant));
@@ -484,8 +499,8 @@ interface Mark {
   readonly rows: Map<string, Map<string, Row>>;
 }
 
-/** 录进金样的投影：名字、主键列与读法（以管理员身份读 `public` 的投影与读取函数）。 */
-const projections: readonly (readonly [name: string, key: readonly string[], sql: string])[] = [
+/** 录进金样的投影，以管理员身份读 `public` 的投影与读取函数。 */
+const projections: readonly Projection[] = [
   ['admin_workspaces', ['team_id'], 'SELECT * FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2'],
   ['admin_tasks', ['id'], 'SELECT * FROM public.admin_tasks WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
   ['admin_prs', ['id'], 'SELECT * FROM public.admin_prs WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
@@ -501,19 +516,16 @@ const projections: readonly (readonly [name: string, key: readonly string[], sql
 /** 工作台的版本行里另录成增量的两列：每一步都变，录在增量里而不是行的差异里。 */
 const deltaColumns = new Set(['revision', 'audit_count']);
 
-/** 以迁移所有者读的、阶段 C 保留的表：合并写下的主干变更与公开商品的投影。 */
+/** 以迁移所有者读的表：合并写下的主干变更，与应用的触发器写的那一张。 */
 async function ownerRows(pool: pg.Pool, bench: Bench): Promise<Map<string, Map<string, Row>>> {
   const changes = await pool.query<Row>('SELECT * FROM public.admin_changes WHERE team_id = $1 AND app_id = $2', [
     bench.teamId,
     bench.appId
   ]);
-  const catalog = await pool.query<Row>(
-    'SELECT id::text AS id, name, category, price::text AS price, "createdBy", "updatedBy", rx_bucket FROM public.published_catalog_items'
-  );
-  return new Map([
-    ['admin_changes', keyed(changes.rows, ['merge_id', 'record_id'])],
-    ['published_catalog_items', keyed(catalog.rows, ['id'])]
-  ]);
+  const tables = new Map([['admin_changes', keyed(changes.rows, ['merge_id', 'record_id'])]]);
+  if (!bench.host) return tables;
+  const [name, key, sql] = bench.host.table;
+  return tables.set(name, keyed((await pool.query<Row>(sql)).rows, key));
 }
 const keyed = (rows: readonly Row[], key: readonly string[]) =>
   new Map(rows.map(row => [key.map(column => String(row[column])).join('/'), row]));
