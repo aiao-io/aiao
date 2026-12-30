@@ -105,4 +105,14 @@ describe('普通 Node 按包名加载脚本与 Playwright 用的入口', () => {
   ])('%s', async (entry, name) => {
     expect(await exportsOf(entry)).toContain(name);
   });
+
+  it('./server 带着部署与验收脚本要用的客户端函数和权限常量：`.` 在普通 Node 里加载不了，脚本只能从这里取', async () => {
+    expect(await exportsOf('./server')).toEqual(
+      expect.arrayContaining([
+        ...['CollaborationReader', 'supabaseReadSource', 'diffRecords'],
+        ...['adminReplyOf', 'entryReads', 'entryRequestOf'],
+        ...['permissions', 'rolePresets']
+      ])
+    );
+  });
 });

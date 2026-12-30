@@ -63,7 +63,12 @@ export function readFailure(status: number, code: string | undefined): Collabora
     : new CollaborationError('unavailable', readUnavailableMessage);
 }
 
-/** 浏览器的读取来源：经 supabase-js 访问 PostgREST，会话令牌由 supabase-js 自动带上，RLS 按当前用户裁决。 */
+/**
+ * 浏览器的读取来源：经 supabase-js 访问 PostgREST，会话令牌由 supabase-js 自动带上，RLS 按当前用户裁决。
+ *
+ * @param client - 已登录的客户端；脚本里用公开 key 加账号本人的令牌建的也行
+ * @returns 交给 `CollaborationReader` 的读取来源
+ */
 export function supabaseReadSource(client: SupabaseClient): ReadSource {
   type Builder = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
   const filtered = (builder: Builder, where: Readonly<Record<string, Filter>>): Builder => {
