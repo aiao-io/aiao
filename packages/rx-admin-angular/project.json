@@ -43,6 +43,7 @@
     },
     "test-browser": {
       "executor": "nx:run-commands",
+      "inputs": ["default", "^production", { "input": "default", "projects": ["admin-shell-cases"] }],
       "options": {
         "cwd": "packages/rx-admin-angular",
         "command": "vitest run --config vitest.browser.config.mts"

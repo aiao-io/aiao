@@ -19,6 +19,7 @@ pnpm nx test-browser rx-admin-vue --excludeTaskDependencies -- -t "自动滚动"
 ```
 
 CI 的 `test (browser)` 任务按 `test-browser` 目标选项目，不用另外登记。
+只改这里时，重跑的是三端的 `test-browser` 与类型检查；三个包不重新构建，管理台全栈 E2E 也不启动（`scripts/ci/affected-inputs.spec.mjs` 有用例核对）。
 
 ## 三端怎么保证是同一组用例
 

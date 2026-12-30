@@ -1,7 +1,16 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "// namedInputs": "三个发布包只有浏览器用例引用这里。production 留空，改用例就不会让它们的构建、发布包核对与管理台全栈 E2E 重跑；要用到这里的 target 在自己的 inputs 里点名。",
   "name": "admin-shell-cases",
+  "namedInputs": {
+    "production": []
+  },
   "projectType": "library",
   "sourceRoot": "modules/admin-shell-cases/src",
-  "tags": ["js-lib"]
+  "tags": ["js-lib"],
+  "targets": {
+    "build": {
+      "inputs": ["default", "^production"]
+    }
+  }
 }
