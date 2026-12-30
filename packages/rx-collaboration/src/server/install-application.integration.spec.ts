@@ -309,7 +309,7 @@ describe('不碰库就停下', () => {
 
   it('命令行：宿主模式给了应用目录（AC#5）、目录不在或写法不对，都在连接数据库之前报错', async () => {
     // 没有人在听的端口：连过去的话，报的是连不上
-    const nowhere = 'postgresql://postgres:none@127.0.0.1:1/postgres';
+    const nowhere = 'postgresql://postgres@127.0.0.1:1/postgres';
     const { directory, write } = await copy();
     await write('migrations/202701010003_plain.sql', 'SELECT 1;');
     const cases: [Record<string, string>, string][] = [
