@@ -536,6 +536,17 @@ test('报告把闭源仓库标出来，全部通过时也提醒不要写进本�
   assert.match(failed, /不要写进本仓库/);
 });
 
+test('每次都列出排除了哪些仓库与理由，候选版也列', async () => {
+  lists.closed.excluded.push({ repository: 'secret-old', reason: 'name-match-only', note: '同名的另一个包' });
+  world.repositories['secret-old'] = { private: true, files: { 'package.json': manifest('0.0.1') } };
+  for (const version of ['0.1.0', RC]) {
+    world.version = version;
+    const text = formatReport(await check());
+    assert.match(text, /已排除 old：已停止维护，旧仓库/);
+    assert.match(text, /已排除 secret-old（闭源）：只是名字匹配，同名的另一个包/);
+  }
+});
+
 test('没有跳过检查的参数', () => {
   assert.deepEqual(parseArgs([]), { help: false });
   assert.equal(parseArgs(['--help']).help, true);

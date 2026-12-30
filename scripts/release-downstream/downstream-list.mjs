@@ -7,7 +7,8 @@ export const DOWNSTREAM_LIST = 'requirements/downstream-repositories.json';
 /** 指向维护者本机上闭源清单的环境变量。 */
 export const PRIVATE_LIST_VARIABLE = 'AIAO_PRIVATE_DOWNSTREAM_LIST';
 
-const EXCLUSION_REASONS = ['unmaintained', 'name-match-only'];
+/** 能排除的只有这两种情况。 */
+export const EXCLUSION_REASONS = { unmaintained: '已停止维护', 'name-match-only': '只是名字匹配' };
 
 /** 平台自己的手动全量里有几个任务按设计不跑；使用方的升级 PR 没有这种例外。 */
 const PLATFORM_CHECK_FIELDS = ['event', 'skippable'];
@@ -47,8 +48,10 @@ function parseConsumer(consumer, isPrivate) {
 function parseExclusion(exclusion, isPrivate) {
   assertFields(`排除项 ${exclusion.repository}`, exclusion, ['repository', 'reason', 'note']);
   const { repository, reason, note } = exclusion;
-  if (!EXCLUSION_REASONS.includes(reason)) {
-    throw new Error(`${repository} 的排除理由只能是 ${EXCLUSION_REASONS.join('、')}；在维护的使用方不能排除`);
+  if (!Object.hasOwn(EXCLUSION_REASONS, reason)) {
+    throw new Error(
+      `${repository} 的排除理由只能是 ${Object.keys(EXCLUSION_REASONS).join('、')}；在维护的使用方不能排除`
+    );
   }
   if (!isText(note)) throw new Error(`排除 ${repository} 要在 note 里写明情况`);
   return { repository, reason, note, private: isPrivate };

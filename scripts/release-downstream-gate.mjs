@@ -23,6 +23,7 @@ import { candidateDrift, isPrerelease, latestCandidate, readRemoteTags } from '.
 import { runCommand } from './release-downstream/command.mjs';
 import {
   DOWNSTREAM_LIST,
+  EXCLUSION_REASONS,
   listingProblems,
   loadDownstream,
   platformRemote,
@@ -214,6 +215,7 @@ export async function checkRelease({ workspaceRoot, env, run = runCommand, sleep
     scanned: scan.scanned,
     problems: [...listingProblems(downstream, repositories), ...scan.problems],
     notes: archivedNotes(downstream, repositories),
+    excluded: downstream.excluded,
     rows: []
   };
   if (isPrerelease(version)) return report;
@@ -246,7 +248,7 @@ export async function checkRelease({ workspaceRoot, env, run = runCommand, sleep
 const nameOf = ({ repository, private: isPrivate }) => (isPrivate ? `${repository}（闭源）` : repository);
 
 /** 把结果排成终端里看的文字。 */
-export function formatReport({ version, candidate, scanned, problems, notes, rows }) {
+export function formatReport({ version, candidate, scanned, problems, notes, excluded, rows }) {
   const scope =
     candidate ? `候选版 ${candidate.tag}，提交 ${shortCommit(candidate.commit)}`
     : isPrerelease(version) ? '候选版只查登记'
@@ -256,11 +258,13 @@ export function formatReport({ version, candidate, scanned, problems, notes, row
     lines.push(`  ${nameOf(row)}  ${shortCommit(row.commit)}${row.url ? `  ${row.url}` : ''}`);
     lines.push(...row.runs.map(({ workflow, url, reruns }) => `    ${workflow}  ${url}  重跑 ${reruns} 次`));
   }
+  // 是不是真的停止维护，脚本判断不了：每次都列出来，由发布的人看
+  lines.push(...excluded.map(item => `  已排除 ${nameOf(item)}：${EXCLUSION_REASONS[item.reason]}，${item.note}`));
   lines.push(...notes.map(note => `⚠️  ${nameOf(note)}：${note.message}`));
   if (problems.length > 0) lines.push(`❌ 使用方检查没通过，${problems.length} 处：`);
   lines.push(...problems.map(problem => `  - ${nameOf(problem)}：${problem.message}`));
   if (problems.length === 0) lines.push('✅ 使用方检查通过');
-  if ([...rows, ...notes, ...problems].some(item => item.private)) {
+  if ([...rows, ...excluded, ...notes, ...problems].some(item => item.private)) {
     lines.push('标着「闭源」的名字只显示在这里，不要写进本仓库的文件、提交说明或 PR。');
   }
   return lines.join('\n');
