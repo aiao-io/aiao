@@ -94,7 +94,10 @@ SQL 里的版本字符串在候选版里就写正式版本号，候选版到正�
 - **排在构建之前。** `scripts/release-preflight.mjs` 在两道清单门禁之后执行 `scripts/release-downstream-gate.mjs`，`publish` 与 `release:preflight` 都会跑到。发到别的 registry 也一样。
 - **扫描按文字找平台包名。** 读每个没归档的仓库默认分支上的 `package.json` 与 `Cargo.toml`，依赖、别名、覆盖项与改名前的包名都算。宁可多认，由登记或排除来答复。
 - **排除是不是属实，脚本判断不了。** 它只核对理由是两种之一、写了说明，并在每次运行时把排除了谁列出来；是不是真的停止维护，由评审和发布的人把关。
-- **每个任务都要成功，不只看清单点名的。** aiao-media、aiao-vscode、aiao-model-design、aiao-bom 的 `gate` 都把「被跳过」当作通过，只看 `gate` 会漏。清单点名的任务另外要求必须出现。只有平台自己能在清单里写明哪些任务可以跳过：手动全量按设计不跑基准，也不发布站点。
+- **PR 上每一项检查都要成功，不只看清单点名的。** 清单写的是必须跑过的工作流与任务。同一个提交上别的工作流也逐个任务核对，例如 `dependency-review.yml`，以后新加的不用改清单；同一个工作流跑过几次时只看最新一次。
+  aiao-media、aiao-vscode、aiao-model-design、aiao-bom 的 `gate` 都把「被跳过」当作通过，只看 `gate` 会漏。
+- **别的应用报在 PR 上的检查也算。** CodeQL 发现告警时，扫描任务自己仍是成功，只有 GitHub 另报的那条检查是红的。旧式的提交状态（commit status）不读，现在没有使用方在用。
+- **平台自己只看清单点名的两个工作流。** 也只有它能写明哪些任务可以跳过：手动全量按设计不跑基准，也不发布站点。
 - **升级 PR 按分支名找。** 分支固定叫 `chore/aiao-rx-<正式版本号>`，目标是默认分支，来自复刻仓库的不算。PR 有冲突会停下；只是落后主分支时提示，不停。
 - **没有锁文件的仓库要写死候选版。** 三个 todo 示例没有锁文件，写范围就说不清 CI 装的是哪个版本。
 - **Rust 依赖看锁定的提交。** `Cargo.lock` 里平台 crate 的提交必须就是候选标签指向的提交。
@@ -108,7 +111,8 @@ SQL 里的版本字符串在候选版里就写正式版本号，候选版到正�
 
 规则的用例不联网：`node --test "scripts/release-downstream*.spec.mjs" "scripts/release-downstream/*.spec.mjs" scripts/release-preflight.spec.mjs scripts/publish-sequential.spec.mjs`。`publish-sequential.spec.mjs` 跑的是真实的发布脚本，`pnpm`、`gh` 与 registry 用替身，远端标签放在本地裸仓库里。
 
-- **AC#1**：`release-downstream-gate.spec.mjs`「AC#1 每个使用方的升级 PR 与 CI 都要齐」逐个覆盖没有 PR、失败、被跳过、被取消、超时、没跑完、任务没出现。
+- **AC#1**：`release-downstream-gate.spec.mjs`「AC#1 每个使用方的升级 PR 与 CI 都要齐」逐个覆盖没有 PR、失败、被跳过、被取消、超时、没跑完、任务没出现，以及红的是清单没点名的工作流或别的应用的检查。
+  真实提交上也核对过：0.0.33 那一轮的四个升级 PR 全部通过；aiao-bom 的 `fc201026`、aiao-media 的 `cfad9951` 上 `ci.yml` 全绿，红的是依赖检查、PR 标题与 CodeQL，都被点名。
   拿 0.0.33 那一轮已经合并的升级 PR 回放，任务名与运行结果都能从 GitHub 读到，没开过升级 PR 的 aiao-bom 与三个示例被点名。停在写 registry 之前见 `publish-sequential.spec.mjs`「使用方没有全部通过：停在构建之前，闭源仓库的名字只出现在终端」。
 - **AC#2**：同一文件「AC#2 没登记的使用方」，正式版与候选版都停；排除理由与说明见 `downstream-list.spec.mjs`「排除只认两种理由，且要写说明」。对 aiao-io 实际扫描，只登记公开仓库时停下，点名的都是还没写进本机清单的闭源仓库，没有漏登记的公开仓库。
 - **AC#3**：同一文件「AC#3 扫描读不全」与 `github.spec.mjs`。实际扫描时遇到过连接中断，重试后读全。

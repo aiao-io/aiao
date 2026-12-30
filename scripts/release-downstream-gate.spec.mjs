@@ -159,15 +159,21 @@ function answerGitHub(world, endpoint) {
   }
   if (route.startsWith('pulls/')) return ok(detail);
   if (route.startsWith('compare/')) return ok({ behind_by: repository.pull.behind });
-  if (route.startsWith('actions/workflows/')) {
-    const runs = repository.runs?.[parameters.get('head_sha')]?.[rest[2]];
-    if (!runs) return NOT_FOUND;
-    const listed = runs.map(item => ({
-      ...item,
-      head_sha: parameters.get('head_sha'),
-      html_url: `https://github.com/acme/${name}/actions/runs/${item.id}`
-    }));
+  if (route === 'actions/runs') {
+    const listed = Object.entries(repository.runs?.[parameters.get('head_sha')] ?? {}).flatMap(([workflow, runs]) =>
+      runs.map(item => ({
+        ...item,
+        path: `.github/workflows/${workflow}`,
+        head_sha: parameters.get('head_sha'),
+        html_url: `https://github.com/acme/${name}/actions/runs/${item.id}`
+      }))
+    );
     return ok([{ total_count: listed.length, workflow_runs: listed }]);
+  }
+  if (route.startsWith('commits/')) {
+    const fromActions = { ...success('test'), conclusion: 'cancelled', app: { slug: 'github-actions' } };
+    const reported = [fromActions, ...(repository.appChecks ?? [])];
+    return ok([{ total_count: reported.length, check_runs: reported }]);
   }
   if (route.startsWith('actions/runs/')) {
     const found = Object.values(repository.runs)
@@ -315,11 +321,40 @@ describe('AC#1 每个使用方的升级 PR 与 CI 都要齐', () => {
     assert.deepEqual(await problemsOf(), ['app：ci.yml 还没跑完：https://github.com/acme/app/actions/runs/20']);
   });
 
-  test('没有这个工作流，或 PR 的提交上没有运行', async () => {
-    delete world.repositories.app.runs[APP_HEAD];
-    assert.deepEqual(await problemsOf(), ['app：没有工作流 ci.yml']);
-    world.repositories.app.runs[APP_HEAD] = { 'ci.yml': [] };
+  test('清单点名的工作流在 PR 的提交上没有运行', async () => {
+    world.repositories.app.runs[APP_HEAD] = { 'e2e.yml': [run({ id: 22 })] };
     assert.deepEqual(await problemsOf(), ['app：ci.yml 在提交 aaaaaaaa 上没有运行过']);
+  });
+
+  test('清单没点名的工作流也要全部成功，跑过几次同样只看最新的一次', async () => {
+    const workflows = world.repositories.app.runs[APP_HEAD];
+    workflows['e2e.yml'] = [
+      run({ id: 22, conclusion: 'failure', jobs: [{ ...success('browser'), conclusion: 'failure' }] })
+    ];
+    assert.deepEqual(await problemsOf(), [
+      'app：e2e.yml 的任务「browser」失败：https://github.com/acme/app/actions/runs/22'
+    ]);
+    workflows['e2e.yml'][0].jobs[0].conclusion = 'skipped';
+    assert.match((await problemsOf())[0], /^app：e2e\.yml 的任务「browser」被跳过/);
+
+    workflows['e2e.yml'].push(run({ id: 23, run_number: 2, jobs: [success('browser')] }));
+    const report = await check();
+    assert.deepEqual(report.problems, []);
+    assert.match(formatReport(report), /e2e\.yml {2}https:\/\/github\.com\/acme\/app\/actions\/runs\/23/);
+  });
+
+  test('别的应用报在 PR 提交上的检查也要成功，例如 CodeQL 的告警结果', async () => {
+    const codeql = {
+      name: 'CodeQL',
+      status: 'completed',
+      conclusion: 'failure',
+      html_url: 'https://github.com/acme/app/runs/5',
+      app: { slug: 'github-advanced-security' }
+    };
+    world.repositories.app.appChecks = [codeql];
+    assert.deepEqual(await problemsOf(), ['app：检查「CodeQL」失败：https://github.com/acme/app/runs/5']);
+    codeql.conclusion = 'success';
+    assert.deepEqual(await problemsOf(), []);
   });
 
   test('同一个提交跑过几次时只看最新的一次', async () => {
@@ -357,6 +392,11 @@ describe('AC#1 每个使用方的升级 PR 与 CI 都要齐', () => {
     assert.deepEqual(await problemsOf(), [
       'platform：main.yml 在提交 cccccccc 上没有运行过（workflow_dispatch 触发的）'
     ]);
+  });
+
+  test('平台自己只看清单点名的工作流', async () => {
+    world.repositories.platform.runs[RC_COMMIT]['nightly.yml'] = [run({ id: 12, conclusion: 'failure' })];
+    assert.deepEqual(await problemsOf(), []);
   });
 });
 

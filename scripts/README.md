@@ -186,8 +186,8 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 ### `release-downstream-gate.mjs`
 
 - **触发**：`release-preflight.mjs` 在构建之前执行；候选版发出之后也可以单独运行 `node scripts/release-downstream-gate.mjs`，看还差哪个使用方。
-- **做什么**：扫描 aiao-io 每个没归档的仓库的 `package.json` 与 `Cargo.toml`，用到平台包却没登记就停下。候选版到此为止；正式版再核对远端最新的候选标签与当前提交只差版本号和文档，每个使用方的升级 PR 装的是候选版、CI 每个任务都成功、写死的提交对得上，以及平台自己在候选提交上的全量与部署验收。
-- **清单**：公开仓库在 `requirements/downstream-repositories.json`；闭源仓库在仓库外的一份 JSON，由 `AIAO_PRIVATE_DOWNSTREAM_LIST` 指定，读不到就停下。每个使用方写明看哪个工作流（`workflow`）、哪些任务必须在（`jobs`），以及写死的提交指向谁（`pins`）；清单没点名的任务失败或被跳过同样会停下。
+- **做什么**：扫描 aiao-io 每个没归档的仓库的 `package.json` 与 `Cargo.toml`，用到平台包却没登记就停下。候选版到此为止；正式版再核对远端最新的候选标签与当前提交只差版本号和文档，每个使用方的升级 PR 装的是候选版、PR 上每一项检查都成功、写死的提交对得上，以及平台自己在候选提交上的全量与部署验收。
+- **清单**：公开仓库在 `requirements/downstream-repositories.json`；闭源仓库在仓库外的一份 JSON，由 `AIAO_PRIVATE_DOWNSTREAM_LIST` 指定，读不到就停下。每个使用方写明哪个工作流必须跑过（`workflow`）、哪些任务必须在（`jobs`），以及写死的提交指向谁（`pins`）；清单没点名的任务、工作流与别的应用报的检查（例如 CodeQL），失败或被跳过同样会停下。
 - **边界**：只读，用本机 `gh` 的登录；读取出错重试三次，仍不行就算没通过，没有跳过的参数。不经 Nx 运行，发布记录里也只写「使用方检查失败」，闭源仓库的名字只出现在终端。
 - **代码**：各条规则在 `scripts/release-downstream/`，用例不联网。
 

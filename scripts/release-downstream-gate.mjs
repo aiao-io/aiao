@@ -29,7 +29,7 @@ import {
   platformRemote,
   PRIVATE_LIST_VARIABLE
 } from './release-downstream/downstream-list.mjs';
-import { findUpgradePull, pinProblems, workflowEvidence } from './release-downstream/evidence.mjs';
+import { findUpgradePull, listedEvidence, pinProblems, pullEvidence } from './release-downstream/evidence.mjs';
 import { createGitHub } from './release-downstream/github.mjs';
 import { isManifest, isVersionFile, readPlatform } from './release-downstream/platform.mjs';
 import { listed, shortCommit } from './release-downstream/text.mjs';
@@ -81,15 +81,6 @@ async function readVersionFiles(github, repository, files) {
   );
 }
 
-/** 一组工作流的结果合在一起。 */
-async function collectEvidence(github, repository, commit, checks) {
-  const evidence = await Promise.all(checks.map(check => workflowEvidence({ github, repository, commit, check })));
-  return {
-    problems: evidence.flatMap(({ problems }) => problems),
-    runs: evidence.flatMap(({ run }) => run ?? [])
-  };
-}
-
 async function inspectConsumer({ github, platform, candidate, version, sleep }, { repository, checks }, base) {
   const branch = upgradeBranch(version);
   const pull = await findUpgradePull({ github, repository, base, branch, sleep });
@@ -99,7 +90,7 @@ async function inspectConsumer({ github, platform, candidate, version, sleep }, 
   const files = await github.listFiles(repository, commit);
   const [versions, evidence] = await Promise.all([
     readVersionFiles(github, repository, files),
-    collectEvidence(github, repository, commit, checks)
+    pullEvidence({ github, repository, commit }, checks)
   ]);
   return {
     problems: [
@@ -172,7 +163,7 @@ async function inspectPlatform({ run, github, downstream, candidate, version }) 
       candidateVersion: candidate.version,
       version
     }),
-    collectEvidence(github, repository, candidate.commit, checks)
+    listedEvidence({ github, repository, commit: candidate.commit }, checks)
   ]);
   const problems = [
     ...(drifted.length > 0 ?

@@ -235,7 +235,7 @@ const githubAnswers = candidate => ({
   'orgs/acme/repos?type=all&per_page=100': [
     [{ name: 'platform', private: false, archived: false, default_branch: 'main' }]
   ],
-  [`repos/acme/platform/actions/workflows/main.yml/runs?head_sha=${candidate}&per_page=100`]: [
+  [`repos/acme/platform/actions/runs?head_sha=${candidate}&per_page=100`]: [
     {
       total_count: 1,
       workflow_runs: [
@@ -243,6 +243,7 @@ const githubAnswers = candidate => ({
           id: 1,
           run_number: 1,
           run_attempt: 1,
+          path: '.github/workflows/main.yml',
           head_sha: candidate,
           status: 'completed',
           conclusion: 'success',

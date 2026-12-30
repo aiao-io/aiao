@@ -15,6 +15,8 @@ const stateOf = ({ status, conclusion }) =>
 
 const succeeded = ({ status, conclusion }) => status === 'completed' && conclusion === 'success';
 
+const workflowOf = ({ path }) => path.replace('.github/workflows/', '');
+
 /**
  * 一次运行里每个任务都要成功，不只看清单点名的：各仓库的汇总任务把「被跳过」也当作通过，只看它会漏。
  */
@@ -31,34 +33,71 @@ function jobProblems({ workflow, jobs: required, skippable }, run, jobs) {
   return [`${workflow} ${stateOf(run)}：${run.html_url}`];
 }
 
-/**
- * 一个提交上某个工作流最新一次运行的结果。
- *
- * @param {{ github: ReturnType<typeof import('./github.mjs').createGitHub>, repository: string, commit: string, check: { workflow: string, event?: string, jobs: string[], skippable: string[] } }} options
- * @returns {Promise<{ problems: string[], run?: { workflow: string, url: string, reruns: number } }>}
- */
-export async function workflowEvidence({ github, repository, commit, check }) {
-  const root = `repos/${github.organization}/${repository}/actions`;
-  const runs = await github
-    .list(`${root}/workflows/${check.workflow}/runs?head_sha=${commit}&per_page=100`, 'workflow_runs')
-    .catch(error => {
-      if (error.code === 404) return undefined;
-      throw error;
-    });
-  if (!runs) return { problems: [`没有工作流 ${check.workflow}`] };
-
+/** 一个工作流最新一次运行的结果。被后一次顶替的旧运行会留下「被取消」，不算数。 */
+async function workflowEvidence({ github, repository, commit }, runs, check) {
   const [latest] = runs
-    .filter(run => run.head_sha === commit && (!check.event || run.event === check.event))
+    .filter(run => workflowOf(run) === check.workflow && (!check.event || run.event === check.event))
     .sort((left, right) => right.run_number - left.run_number);
   if (!latest) {
     const trigger = check.event ? `（${check.event} 触发的）` : '';
-    return { problems: [`${check.workflow} 在提交 ${shortCommit(commit)} 上没有运行过${trigger}`] };
+    return { problems: [`${check.workflow} 在提交 ${shortCommit(commit)} 上没有运行过${trigger}`], runs: [] };
   }
-  const jobs = await github.list(`${root}/runs/${latest.id}/jobs?filter=latest&per_page=100`, 'jobs');
+  const jobs = await github.list(
+    `repos/${github.organization}/${repository}/actions/runs/${latest.id}/jobs?filter=latest&per_page=100`,
+    'jobs'
+  );
   return {
     problems: jobProblems(check, latest, jobs),
-    run: { workflow: check.workflow, url: latest.html_url, reruns: latest.run_attempt - 1 }
+    runs: [{ workflow: check.workflow, url: latest.html_url, reruns: latest.run_attempt - 1 }]
   };
+}
+
+async function readRuns({ github, repository, commit }) {
+  const endpoint = `repos/${github.organization}/${repository}/actions/runs?head_sha=${commit}&per_page=100`;
+  const runs = await github.list(endpoint, 'workflow_runs');
+  return runs.filter(run => run.head_sha === commit);
+}
+
+async function judge(target, runs, checks) {
+  const evidence = await Promise.all(checks.map(check => workflowEvidence(target, runs, check)));
+  return { problems: evidence.flatMap(({ problems }) => problems), runs: evidence.flatMap(item => item.runs) };
+}
+
+/** 别的应用报在提交上的检查，例如 CodeQL 的告警结果：它不在任何任务里，扫描的任务自己仍是成功。 */
+async function appCheckProblems({ github, repository, commit }) {
+  const endpoint = `repos/${github.organization}/${repository}/commits/${commit}/check-runs?per_page=100`;
+  const reported = await github.list(endpoint, 'check_runs');
+  return reported
+    .filter(item => item.app.slug !== 'github-actions' && !succeeded(item))
+    .map(item => `检查「${item.name}」${stateOf(item)}：${item.html_url}`);
+}
+
+/**
+ * 清单点名的工作流在一个提交上的结果。平台自己的候选提交用它。
+ *
+ * @param {{ github: ReturnType<typeof import('./github.mjs').createGitHub>, repository: string, commit: string }} target
+ * @param {Array<{ workflow: string, event?: string, jobs: string[], skippable: string[] }>} checks
+ * @returns {Promise<{ problems: string[], runs: Array<{ workflow: string, url: string, reruns: number }> }>}
+ */
+export async function listedEvidence(target, checks) {
+  return judge(target, await readRuns(target), checks);
+}
+
+/**
+ * 升级 PR 的提交上的全部结果：清单点名的工作流必须跑过，其余跑了的工作流、别的应用报的检查也都要成功。
+ *
+ * @param {Parameters<typeof listedEvidence>[0]} target
+ * @param {Parameters<typeof listedEvidence>[1]} checks
+ * @returns {ReturnType<typeof listedEvidence>}
+ */
+export async function pullEvidence(target, checks) {
+  const [runs, appProblems] = await Promise.all([readRuns(target), appCheckProblems(target)]);
+  const required = new Set(checks.map(({ workflow }) => workflow));
+  const others = [...new Set(runs.map(workflowOf))]
+    .filter(workflow => !required.has(workflow))
+    .map(workflow => ({ workflow, jobs: [], skippable: [] }));
+  const { problems, runs: judged } = await judge(target, runs, [...checks, ...others]);
+  return { problems: [...problems, ...appProblems], runs: judged };
 }
 
 /**
