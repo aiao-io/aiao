@@ -26,6 +26,7 @@ CI 的 `test (browser)` 任务按 `test-browser` 目标选项目，不用另外�
 - 标题只有一份，在 `src/titles.ts`；用例本体在 `src/cases/`，少写一条实现过不了类型检查。
 - 每一端的 `src/__tests__/browser/shell.browser.spec.*` 只写怎么挂载，再调用 `describeAdminShell`。
 - `scripts/audit/admin-shell-cases.spec.mjs` 核对三端登记的标题都等于这份清单，并且都有 `test-browser` 目标。在某一端单独加用例会变红。
+- 跳过的用例在 Vitest 里不算失败，所以同一个脚本也核对：`src/` 与三端的挂载文件里不能出现 `skip`、`skipIf`、`runIf`、`todo`、`only`、`fails`。
 
 ## 加一条用例
 
