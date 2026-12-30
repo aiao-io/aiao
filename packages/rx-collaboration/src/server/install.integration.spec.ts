@@ -833,6 +833,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     expect((refused as Error).message).toContain(
       'public.AdminOrder, public.AdminOrderItem, public.CartItem, public.MyOrder, public.PublishedCatalogItem'
     );
+    expect((refused as Error).message).toContain('installed without an application directory, leave the option out');
     expect(await fingerprint(main.pool)).toEqual(before);
   });
 

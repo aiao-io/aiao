@@ -940,7 +940,10 @@ describe('带应用目录的安装（US-344）', () => {
       expect(refused).toBeInstanceOf(InstallRefused);
       expect((refused as InstallRefused).startPoint.kind).toBe('unknown-application');
       expect((refused as InstallRefused).startPoint.evidence.at(-1)).toMatch(new RegExp(`: ${unknown}$`));
-      expect((refused as Error).message).toContain('ADMIN_INSTALL_APPLICATION');
+      // 只知道有不认识的登记，不知道这个库当初怎么装的：不能断定它带过应用目录
+      expect((refused as Error).message).toMatch(
+        /Give the application directory that declares them \(ADMIN_INSTALL_APPLICATION.*installed without an application directory, leave the option out.*registered by hand.*public\.rx_sync_entity/
+      );
       await expect(rerunProductMigrations(connection, undefined, application)).rejects.toBeInstanceOf(InstallRefused);
       expect(executed).toEqual([]);
     }

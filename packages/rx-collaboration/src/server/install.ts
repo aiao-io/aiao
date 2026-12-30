@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  applicationOverrides,
   mergeApplicationBaseline,
   readApplication,
   readApplicationMigrations,
@@ -12,6 +13,7 @@ import {
 } from './application.js';
 import {
   applicationPart,
+  captureDefinitions,
   captureInstallSet,
   captureTeamGuardTriggers,
   clientTeamFunctions,
@@ -86,7 +88,7 @@ export { platformScripts, platformTables } from './platform-sql.js';
  * **应用带自己的迁移**（{@link InstallOptions} 的 `application`，见 `application.ts`）：仍是独占一个库，协作包的迁移都执行完之后，再按文件名
  * 执行应用目录里的迁移，核对用协作包自己的基线加上应用的那一份。示例业务（{@link exampleMigrations}）这时不装，应用取代它。升级时要带着走过
  * 平台 SQL 的函数由同一份基线定：授权函数，加上应用换掉的那几个。库里登记过协作包与给出的应用都不认识的实体时停止（`unknown-application`）：
- * 多半是漏给或给错了应用目录，照装会把应用换掉的函数留成平台默认。
+ * 多半是漏给或给错了应用目录，照装会把应用换掉的函数换成别的版本。一张表都没登记过的应用认不出来：漏给目录时示例业务照样装进它的库。
  *
  * **宿主模式**（{@link InstallMode} 的 `host`）：装进已有业务的库。平台的日志同步 SQL 由宿主自己装、自己升级，这里不执行任何平台脚本（重放
  * 会把宿主改过的授权函数、分区函数换回平台默认），宿主的平台 SQL 还是旧版时停下来，写明先升级哪几份、按什么次序；只装团队 SQL 与通用的产品迁移，不装示例业务（{@link exampleMigrations}）。宿主原有的
@@ -722,7 +724,7 @@ export class InstallRefused extends Error {
       : startPoint.kind === 'platform-outdated' ?
         `The platform log sync SQL in this database is an older version than this package: ${platformUpgradeAdvice.standalone}`
       : startPoint.kind === 'unknown-application' ?
-        'This database was installed with an application directory: give the same one again (ADMIN_INSTALL_APPLICATION, or the application option). Installing without it, or with another one, would leave the platform functions the application replaced at the platform default. When the tables really are not needed any more, drop them and delete their rows from public.rx_sync_entity first'
+        'Going on could replace platform functions that belong to the application behind these entities. Give the application directory that declares them (ADMIN_INSTALL_APPLICATION, or the application option). If the database was installed without an application directory, leave the option out. If the tables were registered by hand, declare them in a migration and its install baseline. If they are not needed any more, drop them and delete their rows from public.rx_sync_entity first'
       : startPoint.kind === 'host-occupied' ?
         'They belong to the host application, and the install would grant logged-in users access to them. Rename or move them, then install again'
       : startPoint.kind === 'host-ready' ?
@@ -1121,11 +1123,15 @@ const applicationComment =
  * 生成应用自己的那部分安装基线（应用目录的 `install-baseline.json`）：在一个空库上装好协作包，记下快照，执行应用的迁移，再记一次，两份的差就是
  * 应用的部分。不读目录里现有的那一份，第一次生成时它可以还不在。只算不写文件；库留着装好的样子，用完由调用方删掉。
  *
+ * @remarks
+ * 应用改写协作包的函数与视图，只有这里比得出来：`public`、`rx_team` 与 `admin_private` 三个模式里的定义在应用的迁移前后各记一次
+ * （{@link captureDefinitions}）。安装与核对只比基线里记着的，所以应用的迁移每次改过都要重新生成。`admin_private` 里的表不在比较范围内。
+ *
  * @param connection - 空库的迁移所有者的单个连接
  * @param directory - 应用目录，这时只要有 `migrations/*.sql`
  * @param options - 安装的选项里与装哪一份有关的几项
  * @returns 应用的基线
- * @throws Error 应用的迁移写法不对、库不是空的，或应用改写了协作包的对象：基线装不下这种改动，写出来也会被安装拒绝
+ * @throws Error 应用的迁移写法不对、库不是空的，应用改写或删掉了协作包的函数与视图，或改动了协作包基线里的条目：基线装不下这种改动
  */
 export async function generateApplicationBaseline(
   connection: SingleConnection,
@@ -1142,7 +1148,14 @@ export async function generateApplicationBaseline(
     );
   await installPackageOnly(connection, { ...options, baseline: own });
   const before = await captureInstallSet(connection);
+  const definitions = await captureDefinitions(connection);
   await applyMigrations(connection, files, [], options.log);
+  const now = await captureDefinitions(connection);
+  const rewritten = Object.keys(definitions).filter(key => now[key] !== definitions[key]);
+  if (rewritten.length)
+    throw new Error(
+      `The application migrations rewrite or drop functions and views of the collaboration package: ${rewritten.join('; ')}. The only ones an application may replace are ${applicationOverrides.join(' and ')}; give its own functions and views other names`
+    );
   const part = applicationPart(before, await captureInstallSet(connection), applicationComment);
   const deviations = await verifyAgainst(connection, mergeApplicationBaseline(own, part), {});
   if (deviations.length)

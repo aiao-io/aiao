@@ -1213,6 +1213,30 @@ export function applicationPart(before: InstallSnapshot, after: InstallSnapshot,
 }
 
 /**
+ * 协作包用到的三个模式里每个函数与视图的定义摘要，键带类别与模式名。快照（{@link captureInstallSet}）只给少数几个函数记摘要，别的只记谁能用，
+ * `admin_private` 的多数对象根本不看：应用把读取判定 `can_read()` 换成恒真，它认不出来。生成应用基线时在应用的迁移前后各取一份来比。
+ *
+ * @param connection - 迁移所有者的连接，只读
+ * @returns 摘要；不含应用可以换掉的两个平台函数（{@link applicationOverrides}）
+ */
+export async function captureDefinitions(connection: InstallConnection): Promise<Record<string, string>> {
+  const { rows } = await connection.query(`
+    WITH area AS (SELECT oid, nspname FROM pg_catalog.pg_namespace WHERE nspname IN (${schemaList}, 'admin_private'))
+    SELECT d.key, d.digest FROM (
+      SELECT 'function ' || area.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS key,
+        pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS digest
+      FROM pg_catalog.pg_proc p JOIN area ON area.oid = p.pronamespace WHERE p.prokind <> 'a'
+      UNION ALL
+      SELECT 'view ' || area.nspname || '.' || c.relname,
+        pg_catalog.md5(pg_catalog.pg_get_viewdef(c.oid) || coalesce(c.reloptions::text, ''))
+      FROM pg_catalog.pg_class c JOIN area ON area.oid = c.relnamespace WHERE c.relkind = 'v'
+    ) d
+    WHERE d.key <> ALL (ARRAY[${applicationOverrides.map(signature => literal(`function public.${signature}`)).join(', ')}])
+    ORDER BY d.key COLLATE "C"`);
+  return Object.fromEntries(rows.map(row => [String(row['key']), String(row['digest'])]));
+}
+
+/**
  * 宿主模式核对时只看协作包自己的对象：基线里登记的，加上 `rx_team` 模式里的函数与表（这个模式归协作包，多出来的照样报出）。宿主可以在
  * `rx_team` 的表上挂自己的触发器与策略（名字不要以 `admin_` 开头），它们不算偏差。
  *

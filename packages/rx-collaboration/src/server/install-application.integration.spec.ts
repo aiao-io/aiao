@@ -109,6 +109,41 @@ describe('生成应用的基线', () => {
     );
     await expect(readFile(file)).rejects.toThrow('ENOENT');
   }, 180_000);
+
+  it('应用改写或删掉协作包的函数、视图：停下来逐个点名，在 admin_private 里、签名与执行权都没变的也一样', async () => {
+    const { directory, write } = await copy();
+    await write(
+      'migrations/202701010003_rewrites.sql',
+      `BEGIN;
+CREATE OR REPLACE FUNCTION admin_private.can_read(wanted_team text, wanted_app text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT true OR admin_private.caller_verified()
+$$;
+CREATE OR REPLACE FUNCTION public.rx_caller_scopes(p_permission text)
+RETURNS text[] LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$ SELECT ARRAY['public'] $$;
+ALTER VIEW public.admin_members RESET (security_barrier);
+DROP FUNCTION admin_private.unguarded_projections();
+${applicationReadCheck};
+COMMIT;
+`
+    );
+    const database = await startTestDatabase({ name: 'application-rewrites', install: false, poolSize: 2 });
+    try {
+      const client = await database.pool.connect();
+      const refused = await generateApplicationBaseline(client, directory).catch((error: unknown) => error);
+      client.release();
+      expect((refused as Error).message).toContain(
+        [
+          'function admin_private.can_read(wanted_team text, wanted_app text)',
+          'function admin_private.unguarded_projections()',
+          'function public.rx_caller_scopes(p_permission text)',
+          'view public.admin_members. '
+        ].join('; ')
+      );
+    } finally {
+      await database.stop();
+    }
+  }, 180_000);
 });
 
 describe('安装与核对（AC#1）', () => {
@@ -264,6 +299,7 @@ describe('不碰库就停下', () => {
       expect(refused).toBeInstanceOf(InstallRefused);
       expect((refused as InstallRefused).startPoint.kind).toBe('unknown-application');
       expect((refused as Error).message).toContain('public.SampleNote');
+      expect((refused as Error).message).toContain('Give the application directory that declares them');
     }
     expect(await digestOf(db.pool)).toEqual(before);
     expect(await verifyInstallSet(db.pool)).toContain(
