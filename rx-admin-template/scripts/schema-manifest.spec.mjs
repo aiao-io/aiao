@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { runSchemaManifest, serialize } from './schema-manifest.mjs';
 
 /**
@@ -272,11 +271,11 @@ test('注册清单过不了启动期校验（含提交通道放不下的字段�
 
 test('注册清单按包名引用的协作包与生成函数是同一份模块：错误类与模块级的登记表两边通用', async () => {
   await withWorkspace(async ({ runWith }) => {
-    const source = fileURLToPath(new URL('../../packages/rx-collaboration/src/schema.ts', import.meta.url));
+    // 三端从 `./auth` 取启动期校验，生成函数在 `./schema`
     const imports = `
-import { parseSchemaManifest as entry } from '@aiao/rx-collaboration/schema';
-import { parseSchemaManifest as source } from ${JSON.stringify(source)};
-if (entry !== source) throw new Error('two copies of the collaboration package');
+import { WorkbenchEntityError as app } from '@aiao/rx-collaboration/auth';
+import { WorkbenchEntityError as tools } from '@aiao/rx-collaboration/schema';
+if (app !== tools) throw new Error('two copies of the collaboration package');
 `;
     const result = await runWith([imports + v1]);
     assert.deepEqual([result.ok, result.lines], [true, []]);

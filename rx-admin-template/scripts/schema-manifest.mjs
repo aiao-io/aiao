@@ -6,7 +6,7 @@
  * 逐个实体的 `describeEntityFields()` 输出，编号是三端内置的 `WORKBENCH_SCHEMA_VERSION`。旁边的指纹表
  * `schema/collaboration-schema.lock.json` 只追加，每个编号记内容指纹与「实体 → 记录字段 → 取值类型」。
  *
- * - 生成：三端各按自己的注册清单生成（esbuild 把注册清单与协作包的生成函数打成一份 Node 模块；导入时跑一遍三端的启动期校验），
+ * - 生成：三端各按自己的注册清单生成（esbuild 把注册清单与协作包 `./schema` 入口的生成函数打成一份 Node 模块；导入时跑一遍三端的启动期校验），
  *   三份必须逐字相同；再对照指纹表：编号已登记且内容相同只写出清单，新编号且相对最高的编号只是新增实体、给已有实体加可空字段或
  *   收紧约束时写出清单并追加一行，其余（内容变了而编号没提高、本轮不支持的变更等）不写出清单、不追加指纹，退出状态非零。还没有指纹表时，先把现有
  *   清单登记为第一行。
@@ -22,14 +22,10 @@ import { build } from 'esbuild';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { format, resolveConfig } from 'prettier';
-import { sourceAliasPlugin } from '../../packages/rx-collaboration/scripts/source-alias.mjs';
-
-const productRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const workspaceRoot = path.resolve(productRoot, '..');
-const collaborationSource = path.join(workspaceRoot, 'packages', 'rx-collaboration', 'src');
+import { productRoot } from '../deploy/scripts/lib/paths.mjs';
 
 /** 三端的注册清单、清单与指纹表的默认位置。 */
 export const defaultPaths = {
@@ -76,19 +72,15 @@ const lazyModulesExternal = {
 
 /**
  * 把一份注册清单与协作包的生成函数打成一个 Node 模块并导入：注册清单的模块在导入时跑三端的启动期校验，实体类与生成函数用同一份
- * `@aiao/rx`（同一份实体元数据登记），按包名引用的协作包也指到生成函数所在的源码，不另装 dist 的一份。实体用 TypeScript 的旧式
- * 装饰器，与三端的 tsconfig 相同。
+ * `@aiao/rx`（同一份实体元数据登记）与同一份协作包，都按包名取构建产物。实体用 TypeScript 的旧式装饰器，与三端的 tsconfig 相同。
  */
 async function loadDeclaration(entry, outDir, index) {
   const outfile = path.join(outDir, `declaration-${index}.mjs`);
-  const source = name => JSON.stringify(path.join(collaborationSource, name));
   await build({
     stdin: {
       contents: [
         `export { ENTITIES, WORKBENCH_SCHEMA_VERSION } from ${JSON.stringify(entry)};`,
-        `export { channelManifest } from ${source('channel-entities.ts')};`,
-        `export { parseSchemaManifest } from ${source('schema.ts')};`,
-        `export { checkSchemaManifest, manifestDifferences, parseSchemaLock, planSchemaGeneration, schemaLockEntry } from ${source('schema-lock.ts')};`
+        "export * from '@aiao/rx-collaboration/schema';"
       ].join('\n'),
       resolveDir: productRoot,
       loader: 'ts'
@@ -99,10 +91,10 @@ async function loadDeclaration(entry, outDir, index) {
     platform: 'node',
     target: 'es2022',
     tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
-    // 夹具在临时目录里：裸模块名照样从仓库的 node_modules 解析
-    nodePaths: [path.join(workspaceRoot, 'node_modules'), path.join(collaborationSource, '..', 'node_modules')],
+    // 夹具在临时目录里：裸模块名从产品根的依赖解析
+    nodePaths: [path.join(productRoot, 'node_modules')],
     banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" },
-    plugins: [lazyModulesExternal, sourceAliasPlugin],
+    plugins: [lazyModulesExternal],
     logLevel: 'error'
   });
   return import(pathToFileURL(outfile).href);

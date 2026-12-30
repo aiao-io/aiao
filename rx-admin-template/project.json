@@ -58,7 +58,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "projects": ["rx", "rx-adapter-supabase", "rx-model", "rx-plugin-working-tree"],
+          "projects": ["rx-collaboration"],
           "target": "build"
         }
       ],
@@ -75,7 +75,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "projects": ["rx", "rx-adapter-supabase", "rx-model", "rx-plugin-working-tree"],
+          "projects": ["rx-collaboration"],
           "target": "build"
         }
       ],
@@ -92,7 +92,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "projects": ["rx", "rx-adapter-supabase", "rx-model", "rx-plugin-working-tree"],
+          "projects": ["rx-collaboration"],
           "target": "build"
         }
       ],

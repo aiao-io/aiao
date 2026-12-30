@@ -174,15 +174,5 @@
   { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/scripts", "count": 2, "task": "T15" },
   { "file": "scripts/dev/accounts.spec.mjs", "kind": "packages/rx-collaboration/src", "count": 1, "task": "T06" },
   { "file": "scripts/dev/api.mjs", "kind": "packages/rx-collaboration/dist", "count": 1, "task": "T06" },
-  { "file": "scripts/dev/prepare.mjs", "kind": "packages/rx-collaboration/dist", "count": 3, "task": "T06" },
-  {
-    "file": "scripts/schema-manifest.mjs",
-    "kind": "packages/rx-collaboration/node_modules",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "scripts/schema-manifest.mjs", "kind": "packages/rx-collaboration/scripts", "count": 1, "task": "T06" },
-  { "file": "scripts/schema-manifest.mjs", "kind": "packages/rx-collaboration/src", "count": 5, "task": "T06" },
-  { "file": "scripts/schema-manifest.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
-  { "file": "scripts/schema-manifest.spec.mjs", "kind": "packages/rx-collaboration/src", "count": 1, "task": "T06" }
+  { "file": "scripts/dev/prepare.mjs", "kind": "packages/rx-collaboration/dist", "count": 3, "task": "T06" }
 ]

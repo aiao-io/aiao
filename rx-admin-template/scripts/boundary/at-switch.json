@@ -134,7 +134,7 @@
     "count": 1,
     "task": "T32"
   },
-  { "file": "project.json", "kind": "dependsOn", "count": 20, "task": "T32" },
+  { "file": "project.json", "kind": "dependsOn", "count": 11, "task": "T32" },
   { "file": "project.json", "kind": "dist", "count": 1, "task": "T31" },
   { "file": "project.json", "kind": "inputs", "count": 2, "task": "T32" },
   { "file": "project.json", "kind": "node_modules", "count": 1, "task": "T31" },
@@ -145,6 +145,5 @@
   { "file": "scripts/check-secrets.spec.mjs", "kind": "仓库根/*", "count": 1, "task": "T31" },
   { "file": "scripts/dev/dashboard.html", "kind": "packages/rx-collaboration/README.md", "count": 2, "task": "T32" },
   { "file": "scripts/dev/dashboard.html", "kind": "rx-collaboration:test", "count": 2, "task": "T32" },
-  { "file": "scripts/dev/services.spec.mjs", "kind": "dependsOn", "count": 1, "task": "T32" },
-  { "file": "scripts/schema-manifest.mjs", "kind": "node_modules", "count": 1, "task": "T31" }
+  { "file": "scripts/dev/services.spec.mjs", "kind": "dependsOn", "count": 1, "task": "T32" }
 ]
