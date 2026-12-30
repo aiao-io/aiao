@@ -1,15 +1,4 @@
 [
-  { "file": "apps/angular/project.json", "kind": "packages/rx-collaboration/public", "count": 2, "task": "T06" },
-  { "file": "apps/fullstack-e2e/e2e/projection-guard.spec.ts", "kind": "docker", "count": 1, "task": "T06" },
-  { "file": "apps/fullstack-e2e/e2e/projection-guard.spec.ts", "kind": "packages/*", "count": 1, "task": "T06" },
-  {
-    "file": "apps/fullstack-e2e/e2e/projection-guard.spec.ts",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "apps/fullstack-e2e/e2e/support/i18n.ts", "kind": "packages/*", "count": 1, "task": "T06" },
-  { "file": "apps/fullstack-e2e/e2e/support/i18n.ts", "kind": "仓库根/*", "count": 1, "task": "T06" },
   { "file": "apps/fullstack-e2e/eslint.config.mjs", "kind": "@aiao/rx-collaboration/**", "count": 1, "task": "T15" },
   {
     "file": "apps/fullstack-e2e/playwright.config.ts",
@@ -23,30 +12,6 @@
     "count": 1,
     "task": "T15"
   },
-  { "file": "apps/fullstack-e2e/tests/e2e-migration.spec.ts", "kind": "packages/*", "count": 3, "task": "T06" },
-  {
-    "file": "apps/fullstack-e2e/tests/e2e-migration.spec.ts",
-    "kind": "packages/rx-collaboration/src",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "apps/fullstack-e2e/tests/e2e-migration.spec.ts", "kind": "仓库根", "count": 1, "task": "T06" },
-  { "file": "apps/fullstack-e2e/tests/e2e-migration.spec.ts", "kind": "仓库根/*", "count": 1, "task": "T06" },
-  { "file": "apps/react/scripts/audit-lazy-backend.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
-  { "file": "apps/react/vite.config.mts", "kind": "packages/rx-collaboration/public", "count": 2, "task": "T06" },
-  {
-    "file": "apps/storefront/src/app/data/offline-shell.spec.ts",
-    "kind": "packages/rx-collaboration/public",
-    "count": 1,
-    "task": "T06"
-  },
-  {
-    "file": "apps/storefront/src/app/model/notices.spec.ts",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 2,
-    "task": "T06"
-  },
-  { "file": "apps/vue/vite.config.mts", "kind": "packages/rx-collaboration/public", "count": 2, "task": "T06" },
   { "file": "deploy/local/docker-compose.yml", "kind": "packages/rx-collaboration/scripts", "count": 1, "task": "T16" },
   {
     "file": "deploy/scripts/deploy-local.mjs",
@@ -88,13 +53,6 @@
     "task": "T15"
   },
   {
-    "file": "packages/orders/src/order-messages.spec.ts",
-    "kind": "packages/rx-collaboration/supabase/migrations",
-    "count": 1,
-    "task": "T06"
-  },
-  { "file": "scripts/audit-example-bundle.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
-  {
     "file": "scripts/check-ac-continuity.mjs",
     "kind": "packages/rx-collaboration/project.json",
     "count": 1,
@@ -111,6 +69,5 @@
   { "file": "scripts/check-ac-continuity.spec.mjs", "kind": "rx-collaboration:e2e", "count": 1, "task": "T19" },
   { "file": "scripts/check-requirements.mjs", "kind": "requirements", "count": 1, "task": "T19" },
   { "file": "scripts/check-requirements.mjs", "kind": "scripts", "count": 1, "task": "T19" },
-  { "file": "scripts/check-requirements.mjs", "kind": "仓库根", "count": 1, "task": "T06" },
   { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/scripts", "count": 2, "task": "T15" }
 ]

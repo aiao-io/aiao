@@ -11,6 +11,7 @@ import {
   STATUS_EMOJI,
   SUMMARY_ROWS
 } from '../../scripts/audit/requirements-consistency.mjs';
+import { workspaceRoot as repositoryRoot, productRoot as templateRoot } from '../deploy/scripts/lib/paths.mjs';
 import registeredEvidence from './requirements-evidence-baseline.json' with { type: 'json' };
 import { evidenceProblems } from './requirements-evidence.mjs';
 
@@ -522,8 +523,8 @@ async function checkProductBoundary(productRoot, workspaceRoot, errors) {
 
 /** 只读校验产品需求，平台故事只校验能力引用，不继承其状态。 */
 export async function checkRequirements({
-  productRoot = path.resolve(import.meta.dirname, '..'),
-  workspaceRoot = path.resolve(productRoot, '..'),
+  productRoot = templateRoot,
+  workspaceRoot = repositoryRoot,
   evidenceBaseline = registeredEvidence
 } = {}) {
   const errors = [];
