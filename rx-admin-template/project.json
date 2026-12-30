@@ -6,7 +6,8 @@
       "default",
       "!{projectRoot}/requirements/**/*.md",
       "!{projectRoot}/scripts/boundary/**/*",
-      "!{projectRoot}/scripts/check-boundary*.mjs"
+      "!{projectRoot}/scripts/check-boundary*.mjs",
+      "!{projectRoot}/scripts/requirements-evidence*"
     ]
   },
   "projectType": "library",
@@ -142,6 +143,17 @@
       "options": {
         "cwd": "rx-admin-template",
         "command": "node --test scripts/check-boundary.spec.mjs"
+      }
+    },
+    "config-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rx-admin-template",
+        "command": "node --test scripts/gitignore.spec.mjs scripts/i18n-catalogs.spec.mjs scripts/kong-keepalive.spec.mjs scripts/react-build-config.spec.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-005: checks of the product's own configuration, which the repository root scripts also run until the product leaves this repository: generated files are git-ignored, the message catalogs of the three apps have the same Chinese and English keys, Kong drops idle upstream connections before PostgREST does, and the React build config loads before the platform packages are built"
       }
     },
     "local-up": {
@@ -427,7 +439,8 @@
         "{workspaceRoot}/rx-admin-template/apps/**/*",
         "{workspaceRoot}/rx-admin-template/packages/**/*",
         "{workspaceRoot}/packages/rx-collaboration/**/*",
-        "{workspaceRoot}/apps/rx-collaboration-e2e/**/*"
+        "{workspaceRoot}/apps/rx-collaboration-e2e/**/*",
+        "{workspaceRoot}/packages/rx-admin/src/bootstrap.ts"
       ],
       "dependsOn": [
         "requirements-check",
@@ -438,6 +451,7 @@
         "secrets-check-tracked",
         "boundary-check",
         "boundary-test",
+        "config-test",
         "schema-manifest-test",
         "schema-manifest-check",
         "deploy-test",

@@ -105,7 +105,7 @@ owner: jimmy
   const platform = path.join(root, 'requirements/stories/domain');
   await mkdir(platform, { recursive: true });
   await writeFile(path.join(platform, 'US-526-admin-workbench.md'), '---\nid: US-526\nstatus: Backlog\n---\n');
-  return { productRoot, workspaceRoot: root, requirements, put, edit };
+  return { productRoot, workspaceRoot: root, evidenceBaseline: {}, requirements, put, edit };
 }
 
 test('平台能力未完成不改变应用状态，完整需求树通过', async t => {
@@ -229,6 +229,49 @@ for (const [name, mutate, expected] of mutations) {
     assert.match(errors.join('\n'), expected);
   });
 }
+
+// 验收证据区写怎么复验，不记哪天跑过、过了多少条：这些写下当天就开始过期。存量按故事编号登记，只减不增。
+const EVIDENCE = '\n验收证据：2026-11-07 复跑，62 例通过，139/139，7 tests passed。\n';
+
+test('验收证据区新增的日期与裸测试计数被拦下，写明故事与处数', async t => {
+  const options = await fixture(t);
+  await options.edit(SECOND, text => text + EVIDENCE);
+  const { errors } = await checkRequirements(options);
+  assert.equal(errors.length, 2, errors.join('\n'));
+  assert.match(errors[0], /ADMIN-US-002-second\.md: 验收证据区的日期从 0 处增到 1 处/);
+  assert.match(errors[1], /ADMIN-US-002-second\.md: 验收证据区的裸测试计数从 0 处增到 3 处/);
+});
+
+test('验收证据区的存量与登记一致时放行；清掉之后要把登记改小，故事不在了要删掉登记', async t => {
+  const options = await fixture(t);
+  await options.edit(SECOND, text => text + EVIDENCE);
+  const check = evidenceBaseline => checkRequirements({ ...options, evidenceBaseline });
+  const now = { 'ADMIN-US-002': { count: 3, date: 1 } };
+  assert.deepEqual((await check(now)).errors, []);
+  assert.match(
+    (await check({ 'ADMIN-US-002': { count: 3, date: 2 } })).errors.join('\n'),
+    /requirements-evidence-baseline\.json: ADMIN-US-002 的日期登记 2 处，现在 1 处/
+  );
+  assert.match(
+    (await check({ ...now, 'ADMIN-US-099': { count: 1, date: 0 } })).errors.join('\n'),
+    /requirements-evidence-baseline\.json: ADMIN-US-099 的裸测试计数登记 1 处，现在 0 处/
+  );
+});
+
+test('表格行里的日期、行内代码与证据区外的正文不算；证据区的子标题下仍算', async t => {
+  const options = await fixture(t);
+  await options.edit(SECOND, text =>
+    [
+      text.replace('| 1 | 空库', '| 1 | 生效日 2026-11-01'),
+      '生效日写成 `2026-11-01`，`7 passed` 是命令的输出。',
+      '## 技术笔记',
+      '2026-11-07 的笔记，7 passed。'
+    ].join('\n\n')
+  );
+  assert.deepEqual((await checkRequirements(options)).errors, []);
+  await options.edit(SECOND, text => `${text}\n### 验收记录\n\n#### 复跑\n\n2026-11-07\n\n## 其他\n\n2026-11-08\n`);
+  assert.match((await checkRequirements(options)).errors.join('\n'), /日期从 0 处增到 1 处/);
+});
 
 // 状态改动会连带让夹具的派生视图报数字漂移，下面三条只看「In Review 且全绿」这一条规则报不报。
 const REVIEW_ALL_GREEN = /In Review 故事的 AC 已全部 ✅/;

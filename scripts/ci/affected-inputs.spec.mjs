@@ -49,14 +49,15 @@ function affected(files, targets = 'test e2e') {
   return JSON.parse(output).affected;
 }
 
-test('只改上游单测、管理台需求文档或越界检查与它的清单，仍跑各自的测试，不启动全栈 E2E', () => {
-  const boundary = [
+test('只改上游单测、管理台需求文档、越界检查或检查用的清单，仍跑各自的测试，不启动全栈 E2E', () => {
+  const checks = [
     'boundary/allowlist.json',
     'boundary/references.mjs',
     'check-boundary.mjs',
-    'check-boundary.spec.mjs'
+    'check-boundary.spec.mjs',
+    'requirements-evidence-baseline.json'
   ];
-  const tasks = affected([spec, appSpec, roadmap, ...boundary.map(name => `rx-admin-template/scripts/${name}`)]);
+  const tasks = affected([spec, appSpec, roadmap, ...checks.map(name => `rx-admin-template/scripts/${name}`)]);
   assert.ok(tasks['rx:test']);
   assert.ok(tasks['rx-admin-template-storefront:test']);
   assert.ok(tasks['rx-admin-template:test']);
@@ -86,6 +87,10 @@ test('管理台目录里跟踪的每个文件都选中产品根的 test：密钥
     files.filter(file => !inputs.has(file)),
     []
   );
+});
+
+test('只改 React 构建配置引用的平台源码时，管理台产品根的 test 照样跑：它核对平台包还没构建时配置能加载', () => {
+  assert.ok(affected(['packages/rx-admin/src/bootstrap.ts'], 'test')['rx-admin-template:test']);
 });
 
 test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，不随管理台的改动跑', () => {
