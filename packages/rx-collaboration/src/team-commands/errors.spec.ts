@@ -128,7 +128,7 @@ describe('扩展的拒绝（ext:）', () => {
 
   it('按规则起名的几种换成对应的错误码', () => {
     const codes = { lineage: 'limit', sent_back: 'review', required_thread: 'thread', admin_meta: 'invalid' };
-    for (const [name, code] of Object.entries({ ...codes, admin_path: 'forbidden', catalog_id_taken: 'invalid' }))
+    for (const [name, code] of Object.entries({ ...codes, admin_path: 'forbidden' }))
       expect(replied(platform('state', { problem: `ext:${name}` }, '请求字段不合法'), 'merge'), name).toEqual({
         code,
         message: '请求字段不合法',

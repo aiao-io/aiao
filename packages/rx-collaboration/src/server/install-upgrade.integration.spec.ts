@@ -35,6 +35,7 @@ import {
   type CartReceipt
 } from './storefront-cart.testing.js';
 import { edit, openStorefrontDevice, quantities, round, type StorefrontDevice } from './storefront-device.testing.js';
+import { hostRefusalState } from './team-extension.js';
 import {
   installOn,
   registerUsers,
@@ -55,6 +56,7 @@ import {
  * - 日志照业务表核对过一遍：没写进日志的改动补上一条，按区拉取的结果就是业务表。
  * - 旧日志里有表里对不上的内容：停下来逐条列出，部署方看过之后用两个设置之一放行。
  * - 退回旧版再升级，或者没跑退回脚本就换回了旧版：都是再装一次就好，几段时间里推过的照样认得出来。
+ * - 商品迁移的新写法（US-344）盖在旧版上：只换掉两个触发器函数的定义。
  * - 宿主模式不执行平台脚本：写明宿主先升级哪几份、按什么次序。
  */
 const tag = 'v0.0.31';
@@ -728,6 +730,64 @@ describe.skipIf(!released)(`旧库误跑过系统表脚本${reason}`, () => {
     },
     240_000
   );
+});
+
+describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7）${reason}`, () => {
+  const file = '202612130282_public_catalog.sql';
+  const replaced = ['function admin_private.check_catalog_item()', 'function admin_private.publish_catalog_item()'];
+
+  it('重跑安装：只有两个触发器函数换了定义，别的定义、授权、每一行数据（含时间戳）与通知都不变；旧库里的认领照旧作数', async () => {
+    const db = await startTestDatabase({ name: 'admin-install-catalog-rerun' });
+    try {
+      const admin = person('catalog-rerun');
+      await registerUsers(db, [admin]);
+      // 排在前面的是部署的工作台，只有它的公开商品进投影
+      const benches = [randomUUID(), randomUUID()].sort();
+      for (const teamId of benches) {
+        const workspace = { teamId, appId: 'assets', name: '商品', bootstrapKey: randomUUID() };
+        await new CollaborationRepository(db.pool).initialize({ ...workspace, admin, schema: assetSchema });
+      }
+      await db.pool.query((await scriptsIn(String(released?.migrations), [file]))[0]);
+      const write = (teamId: string, id: string, price: number, visibility: string) =>
+        db.pool.query(
+          `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+           VALUES ($1, 'assets', 'catalog', 'CatalogItem', $2, $3)
+           ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
+          [teamId, id, JSON.stringify({ name: '台灯', category: '家居', price, visibility })]
+        );
+      const refusal = (work: Promise<unknown>) =>
+        work.then(
+          () => null,
+          ({ code, message, detail }: pg.DatabaseError) => ({ code, message, detail })
+        );
+      await write(benches[0], products.lamp, 99, 'public');
+      await write(benches[0], products.bulb, 5, 'internal');
+      await write(benches[1], products.fan, 59, 'public');
+      expect(await refusal(write(benches[1], products.bulb, 5, 'public'))).toMatchObject({ detail: 'id-taken' });
+      expect(await countOf(db.pool, 'public.published_catalog_items')).toBe(1);
+
+      const before = await digestOf(db.pool);
+      await installOn(db.pool);
+      const after = await digestOf(db.pool);
+      const items = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+      expect(items.filter(item => after[item] !== before[item]).sort()).toEqual(replaced);
+      expect(await verifyInstallSet(db.pool)).toEqual([]);
+      await installOn(db.pool);
+      expect(await digestOf(db.pool)).toEqual(after);
+
+      // 旧版写下的认领照旧作数：别的工作台用不了，自己的照常改
+      expect(await refusal(write(benches[1], products.bulb, 5, 'public'))).toEqual({
+        code: hostRefusalState,
+        message: '商品的记录标识已被别的工作台占用',
+        detail: 'id-taken'
+      });
+      await write(benches[0], products.lamp, 89, 'public');
+      const { rows } = await db.pool.query('SELECT id::text, price::text FROM public.published_catalog_items');
+      expect(rows).toEqual([{ id: products.lamp, price: '89.00' }]);
+    } finally {
+      await db.stop();
+    }
+  }, 240_000);
 });
 
 describe.skipIf(!released)(`旧日志里有表里对不上的内容：安装停下来等人看过${reason}`, () => {

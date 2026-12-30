@@ -14,15 +14,14 @@
 -- - 只收规范的小写 UUID 作商品的记录标识：主干的主键是文本、投影的主键是 uuid，只有一种相等规则，增删都按 uuid 比较。
 -- - 商品的记录标识跨工作台唯一，由 admin_private.catalog_item_ids 的主键保证（202612200290_team_storage.sql 建表，内部商品同样占用标识）：
 --   校验触发器写主干之前认领标识，删掉主干上的商品时发布触发器释放它。两个并发的合并互相看不到对方未提交的认领，后到的一方在主键上等，
---   对方提交之后撞上唯一冲突（23505，模式 admin_private：平台不把它当成自己的可重试冲突，Admin 的扩展把它交给命令入口重试，重试时
---   对方已提交，这里随之报「已被占用」）。唯一约束不建在 rx_team.records 上：那里的 23505 平台按可重试处理，标识冲突会变成没完没了的
---   「暂时不可用」。
+--   对方提交之后认领不到，当场报「已被占用」；对方回滚时照常认领。唯一约束不建在 rx_team.records 上：那里的 23505 平台按可重试处理，
+--   标识冲突会变成没完没了的「暂时不可用」。
 -- - 只有名称、分类、售价或可见范围变了才写投影：只改成本价的合并不写公开日志、不广播，也不与订单命令排队。
 -- - 可见范围缺失或不是 public 时不公开；从公开改为内部与删除，在对外一侧是同一种移除（public 分区日志只留记录标识）。
 -- - 投影的售价是 numeric(12, 2)：公开商品的售价按两位小数取整之后放不进去（绝对值到 100 亿）时拒绝合并，原因 price-range
 --   （数据模式只限非负，不限上界；内部商品不进投影，照常合并）。
--- 拒绝以 SQLSTATE ZA282 报出（Admin 的扩展 mapError 把它转成可读的合并失败，不当成并发冲突重试）。阶段 C 从空库重建（D-31、D-42
--- 第 4 项），不再有阶段 C 之前的存量核对。可重复执行。
+-- 拒绝以 SQLSTATE ZA001 报出：协作包留给应用的那一种，消息原样显示给用户（译文由模板按这几句原文登记），DETAIL 是给程序看的原因，不当成
+-- 并发冲突重试。阶段 C 从空库重建（D-31、D-42 第 4 项），不再有阶段 C 之前的存量核对。可重复执行。
 BEGIN;
 
 -- 规范的小写 UUID：转成 uuid 再转回文本与原文逐字相同
@@ -79,29 +78,24 @@ END $$;
 UPDATE public.rx_sync_entity SET "bucketScope" = 'public'
 WHERE namespace = 'public' AND entity = 'PublishedCatalogItem' AND "bucketScope" IS DISTINCT FROM 'public';
 
--- 商品记录的校验（BEFORE）：规范的小写 UUID、跨工作台唯一，通过之后认领标识（已是本工作台的不再写）。先查后写挡不住两个并发的合并，
--- 靠 catalog_item_ids 的主键：后到的一方在认领时撞上唯一冲突（23505），命令入口整体重试，重试时对方已提交，这里随之报「已被占用」
+-- 商品记录的校验（BEFORE）：规范的小写 UUID、跨工作台唯一。先认领（已被认领的不再写，不管是谁的），再查认领到的是不是本工作台。先后不能
+-- 反过来：先查后写挡不住两个并发的合并。认领在 catalog_item_ids 的主键上等对方结束，之后那条查询用的是新的快照，看得到对方刚提交的认领
 CREATE OR REPLACE FUNCTION admin_private.check_catalog_item()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF NEW.entity = 'CatalogItem' THEN
     IF NOT admin_private.canonical_uuid(NEW.entity_id) THEN
-      RAISE EXCEPTION 'catalog item record id is not a canonical lowercase UUID: %', NEW.entity_id
-        USING ERRCODE = 'ZA282', DETAIL = 'invalid-id';
-    END IF;
-    IF EXISTS (
-      SELECT 1 FROM admin_private.catalog_item_ids c
-      WHERE c.entity_id = NEW.entity_id AND (c.team_id <> NEW.team_id OR c.app_id <> NEW.app_id)
-    ) THEN
-      RAISE EXCEPTION 'catalog item record id is already used by another workspace: %', NEW.entity_id
-        USING ERRCODE = 'ZA282', DETAIL = 'id-taken';
+      RAISE EXCEPTION '商品的记录标识必须是规范的小写 UUID' USING ERRCODE = 'ZA001', DETAIL = 'invalid-id';
     END IF;
     INSERT INTO admin_private.catalog_item_ids (entity_id, team_id, app_id)
-    SELECT NEW.entity_id, NEW.team_id, NEW.app_id
-    WHERE NOT EXISTS (
+    VALUES (NEW.entity_id, NEW.team_id, NEW.app_id)
+    ON CONFLICT (entity_id) DO NOTHING;
+    IF NOT EXISTS (
       SELECT 1 FROM admin_private.catalog_item_ids c
       WHERE c.entity_id = NEW.entity_id AND c.team_id = NEW.team_id AND c.app_id = NEW.app_id
-    );
+    ) THEN
+      RAISE EXCEPTION '商品的记录标识已被别的工作台占用' USING ERRCODE = 'ZA001', DETAIL = 'id-taken';
+    END IF;
   END IF;
   RETURN NEW;
 END
@@ -133,8 +127,7 @@ BEGIN
     v_old_in_scope := OLD.team_id = v_deployed.team_id AND OLD.app_id = v_deployed.app_id;
   END IF;
   IF v_new_public AND pg_catalog.abs(pg_catalog.round((NEW.fields ->> 'price')::numeric, 2)) >= 10000000000 THEN
-    RAISE EXCEPTION 'catalog item price does not fit the public catalog: %', NEW.entity_id
-      USING ERRCODE = 'ZA282', DETAIL = 'price-range';
+    RAISE EXCEPTION '公开商品的售价超出范围：最多 10 位整数、2 位小数' USING ERRCODE = 'ZA001', DETAIL = 'price-range';
   END IF;
   IF v_new_public THEN
     -- 只在公开字段变化时写：名称、分类、售价都没变就不动投影，不写公开日志、不广播

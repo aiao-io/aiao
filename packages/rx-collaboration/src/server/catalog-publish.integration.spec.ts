@@ -56,6 +56,16 @@ const op = (
   workspace: Workspace = deployed,
   operationId: string = randomUUID()
 ) => commands.operation(actor, workspace.teamId, workspace.appId, { operationId, ...data } as Command);
+/** 三种拒绝写给用户的说明与给程序看的原因（US-344 AC#7）：错误码都是 `invalid`，说明原样显示，译文由模板按这几句原文登记。 */
+const refusals = {
+  badId: { code: 'invalid', message: '商品的记录标识必须是规范的小写 UUID', details: { reason: 'invalid-id' } },
+  taken: { code: 'invalid', message: '商品的记录标识已被别的工作台占用', details: { reason: 'id-taken' } },
+  priceRange: {
+    code: 'invalid',
+    message: '公开商品的售价超出范围：最多 10 位整数、2 位小数',
+    details: { reason: 'price-range' }
+  }
+} as const;
 const failure = (work: Promise<unknown>) =>
   work.then(
     () => undefined,
@@ -443,9 +453,9 @@ describe('原子性与幂等（AC#6）', () => {
 
 describe('记录标识与数据模式（AC#7、AC#8）', () => {
   it.each([
-    ['不是 UUID', () => 'not-a-uuid', '规范的小写 UUID'],
-    ['大写的 UUID', () => randomUUID().toUpperCase(), '规范的小写 UUID']
-  ])('记录标识%s：合并被拒并给出原因，主干与投影都不变', async (_label, idOf, reason) => {
+    ['不是 UUID', () => 'not-a-uuid'],
+    ['大写的 UUID', () => randomUUID().toUpperCase()]
+  ])('记录标识%s：合并被拒并给出原因，主干与投影都不变', async (_label, idOf) => {
     const id = idOf();
     const prepared = await prepare(admin, deployed, records => ({
       ...records,
@@ -454,7 +464,7 @@ describe('记录标识与数据模式（AC#7、AC#8）', () => {
     const before = { mainline: await mainline(deployed), projection: await projection() };
     const rejected = await failure(merge(admin, deployed, prepared));
     expect(rejected).toBeInstanceOf(CollaborationError);
-    expect((rejected as Error).message).toContain(reason);
+    expect(rejected).toMatchObject(refusals.badId);
     expect({ mainline: await mainline(deployed), projection: await projection() }).toEqual(before);
   });
 
@@ -478,7 +488,7 @@ describe('记录标识与数据模式（AC#7、AC#8）', () => {
       }));
       const before = { mainline: await mainline(deployed), projection: await projection() };
       const rejected = await failure(merge(admin, deployed, prepared));
-      expect((rejected as Error).message).toContain('已被别的工作台占用');
+      expect(rejected).toMatchObject(refusals.taken);
       expect({ mainline: await mainline(deployed), projection: await projection() }).toEqual(before);
       expect((await mainline(second)).records[id]).toEqual(theirs);
     }
@@ -526,7 +536,7 @@ describe('公开商品的售价放不进投影（评审）', () => {
       })).then(prepared => merge(admin, deployed, prepared))
     );
     expect(rejected).toBeInstanceOf(CollaborationError);
-    expect(rejected).toMatchObject({ code: 'invalid', details: { reason: 'price-range' } });
+    expect(rejected).toMatchObject(refusals.priceRange);
     expect({ mainline: await mainline(deployed), projection: await projection() }).toEqual(before);
     const internal = randomUUID();
     await change(deployed, records => ({
@@ -540,7 +550,7 @@ describe('公开商品的售价放不进投影（评审）', () => {
         [internal]: item({ ...records[internal].fields, visibility: 'public' })
       }))
     );
-    expect(toPublic).toMatchObject({ code: 'invalid', details: { reason: 'price-range' } });
+    expect(toPublic).toMatchObject(refusals.priceRange);
     expect((await mainline(deployed)).records[internal]?.fields['visibility']).toBe('internal');
   });
 });
@@ -587,21 +597,15 @@ describe('并发与发布范围（AC#15、AC#17）', () => {
         logs: await publicLogs()
       };
       const release = await holdNextMerge();
-      const one = merge(admin, deployed, a).then(
-        () => 'ok',
-        (error: Error) => error.message
-      );
+      const one = failure(merge(admin, deployed, a));
       await new Promise(resolve => setTimeout(resolve, 300));
-      const two = merge(admin, second, b).then(
-        () => 'ok',
-        (error: Error) => error.message
-      );
+      const two = failure(merge(admin, second, b));
       await new Promise(resolve => setTimeout(resolve, 300));
       await release();
       const outcomes = [await one, await two];
-      expect(outcomes.filter(outcome => outcome === 'ok')).toHaveLength(1);
-      expect(outcomes.find(outcome => outcome !== 'ok')).toContain('已被别的工作台占用');
-      const winner = outcomes[0] === 'ok' ? 'deployed' : 'second';
+      expect(outcomes.filter(outcome => outcome === undefined)).toHaveLength(1);
+      expect(outcomes.find(outcome => outcome !== undefined)).toMatchObject(refusals.taken);
+      const winner = outcomes[0] === undefined ? 'deployed' : 'second';
       if (winner === 'second') expect(await mainline(deployed)).toEqual(before.deployed);
       else expect(await mainline(second)).toEqual(before.second);
       // 成功一方的商品在它的主干上原样
