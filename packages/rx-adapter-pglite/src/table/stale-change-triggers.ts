@@ -3,7 +3,14 @@ import { getSchemaName, getTableNameByMetadata } from '../table-name-resolver.js
 import type { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
 
 /**
- * 认触发器只看它的函数往不往变更日志里插行，全文检索、区间排他与应用自己的触发器都对不上。
+ * 变更触发器的函数里才有的一句：往变更日志里插行。认触发器只看它，不看名字，表改过名的也认得出；
+ * 全文检索、区间排他与应用自己的触发器都对不上。
+ */
+export const changeLogInsertSql = (): string =>
+  `INSERT INTO ${getTableNameByMetadata(getEntityMetadata(AiaoRxChange), WorktreeTableSet.MAIN)}`;
+
+/**
+ * 函数里有 {@link changeLogInsertSql} 那一句的触发器。
  *
  * `keep` 是 `name` 类型：表名长的，触发器名被 PostgreSQL 截短，转成 `name` 时按同一条规则截短，两边才对得上。
  */
@@ -54,10 +61,9 @@ export const dropStaleChangeTriggers = async (
     ...logged.map(metadata => target(metadata, `${metadata.tableName}_change_trigger`)),
     ...unlogged.map(metadata => target(metadata, null))
   ];
-  const changeTable = getTableNameByMetadata(getEntityMetadata(AiaoRxChange), WorktreeTableSet.MAIN);
   const stale = await executor.queryRaw<{ drop: string; functionId: number }>(STALE_TRIGGERS_SQL, [
     JSON.stringify(targets),
-    `INSERT INTO ${changeTable}`
+    changeLogInsertSql()
   ]);
   if (stale.rows.length === 0) return;
   for (const { drop } of stale.rows) await executor.queryRaw(drop);

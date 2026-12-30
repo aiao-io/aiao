@@ -72,6 +72,7 @@
 
 import type { EntitySyncResolver, EntityType, SwitchVersionActions, TransactionExecutor } from '@aiao/rx';
 import { declareTrustedWrite, getEntityMetadata, needsPush, TrustedWriteIntent } from '@aiao/rx';
+import type { FindSwitchMetadata } from '@aiao/rx-plugin-history';
 import type { CommitChangeUnitContent, CommitChangeUnitOperation } from '../commit/change-unit.js';
 import { computeCommitExchangeRecordFingerprint } from '../commit/change-unit.js';
 import { isCommitReachable } from '../commit/commit-ancestry.js';
@@ -98,6 +99,7 @@ import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } 
 import { checkCommitExchangeBatch, checkShallowBaseRows, type CommitImportBatchProblem } from './import-batch.js';
 import { findImportPreconditionMismatch, type ImportApplyingCommit } from './import-precondition.js';
 import { hasProjectionWrites, projectionActionsOf } from './projection-actions.js';
+import { committedCascadesOf } from './recorded-cascades.js';
 import { readActiveRestoreSessionRow } from './restore-session-transitions.js';
 import { assertWorkingTreeEntryCountIntact } from './status.js';
 import type { VersionedDomain } from './versioned-domain.js';
@@ -311,6 +313,8 @@ export interface CommitImportEnvironment {
   readonly businessEntities: readonly EntityType[];
   /** 实例的同步配置解析器（`rx.entitySync`）；判 `synced` */
   readonly entitySync: EntitySyncResolver;
+  /** 按实体名取元数据；判空分支时算切换增量要用 */
+  readonly findMetadata: FindSwitchMetadata;
 }
 
 /** 造一个 `unsupported_entity` 拒绝。 */
@@ -923,9 +927,14 @@ const writeImport = async (
 
   await insertImportedCommits(executor, context, input.fresh);
   await addShallowCommits(executor, context.entityManager, input.shallow.roots, input.shallow.registered);
-  for (const base of input.base) await applyImportedCommit(executor, actionsOf(context, base.units));
+  const recordsCascades = committedCascadesOf(executor, context.codec);
+  const apply = async ({ units }: Pick<ApplyingCommit, 'units'>): Promise<void> => {
+    const includesCascades = await recordsCascades(units);
+    await applyImportedCommit(executor, { ...actionsOf(context, units), includesCascades });
+  };
+  for (const base of input.base) await apply(base);
   for (const commit of applying) {
-    await applyImportedCommit(executor, actionsOf(context, commit.units));
+    await apply(commit);
     await recordForkPointOnce(executor, context, commit.commitId, branchId);
   }
   await executor.query(

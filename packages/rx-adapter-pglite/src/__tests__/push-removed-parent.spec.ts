@@ -120,12 +120,15 @@ describe('接手旧名的新行挂在别人已删的上级下面：旧名已经�
     await expectSettled(mine);
   });
 
-  it('先拉取再推送：一样', async () => {
+  it('先拉取再推送：上级留下、重新建到远端，新行推得上去', async () => {
     const { mine, k, l } = await openShelves();
     await mine.rename('Shelf', l, 'L（旧）');
     const fresh = await mine.create('Shelf', 'L', k);
     await mine.pull();
-    expect(await mine.push()).toEqual({ failures: [], rejected: [`Shelf#${fresh} dependency`] });
+    expect(await mine.push()).toEqual(DONE);
+    expect(await serverRows(server)).toEqual(
+      expect.arrayContaining([`Shelf ${k} K < -`, `Shelf ${l} L（旧） < -`, `Shelf ${fresh} L < ${k}`])
+    );
     await expectSettled(mine);
   });
 });

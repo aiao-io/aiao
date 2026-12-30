@@ -92,7 +92,7 @@ export function createWorkingTreeCommitsInitialRows(
  * @returns 可交给 `runMigrations()` 的迁移
  *
  * @remarks
- * **为什么是工厂而不是常量**：`MigrationType.up()` 只拿得到一个 {@link TransactionExecutor}，
+ * **为什么是工厂而不是常量**：`MigrationType.up()` 只拿得到一个执行器，
  * 而写入需要的是**实体实例**——`instantiate()` 挂在 {@link EntityManager} 上。改用裸 SQL 可以
  * 省掉这个形参，代价是六个后端的占位符方言（`$1` 与 `?`）要在这里分叉，那才是真正会腐烂的地方。
  *

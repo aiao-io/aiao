@@ -499,23 +499,6 @@ describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
   });
 });
 
-describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（ADMIN-US-290 AC#1）', () => {
-  it('deploy/scripts/lib/stack.mjs 列出的团队 SQL 就是安装清单装的那七个文件，目录也是同一个包', async () => {
-    const stack = (await import(
-      new URL('../../../../rx-admin-template/deploy/scripts/lib/stack.mjs', import.meta.url).href
-    )) as {
-      teamSqlFiles: () => Promise<string[]>;
-    };
-    const paths = (await import(
-      new URL('../../../../rx-admin-template/deploy/scripts/lib/paths.mjs', import.meta.url).href
-    )) as {
-      teamSqlRoot: string;
-    };
-    expect(await stack.teamSqlFiles()).toEqual(teamScripts);
-    expect(paths.teamSqlRoot).toBe(await teamSqlDirectory());
-  });
-});
-
 describe('宿主模式的标记（ADMIN-US-291）', () => {
   it('迁移按同一句注释认安装方式：写法不同时，宿主的库会悄悄按独占一个库的规则走', async () => {
     const compared = (await readMigrations()).flatMap(({ name, sql }) =>

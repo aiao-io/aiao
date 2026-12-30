@@ -1,14 +1,22 @@
 import { junctionEntityId } from '@aiao/rx';
+import type { Records, StackKeys } from '@aiao/rx-collaboration/testing/e2e';
+import {
+  bearerFetch,
+  diffRecords,
+  exchangeCommit,
+  exclusive,
+  fixtures,
+  isTeamCommand,
+  memberCall,
+  roleFixture,
+  teamCall,
+  tokenCaller,
+  type RoleFixture,
+  type RoleSpace
+} from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
-import { exclusive, fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
-import { exchangeCommit } from '../support/api.js';
-import { bearerFetch, memberCall } from '../support/members.js';
-import { isTeamCommand, teamCall, tokenCaller } from '../support/team-commands.js';
-import type { StackKeys } from '../support/types.js';
 
 /**
  * 混合写入（ADMIN-EPIC-011）各故事里「绕过界面」的验收：在全栈用例的一次性栈上，以真实账号经网关直接请求 PostgREST

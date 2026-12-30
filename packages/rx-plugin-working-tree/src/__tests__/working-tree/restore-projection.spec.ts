@@ -21,7 +21,7 @@
  *    触发器照开（回写进变更日志，切分支、同步与撤销栈才和业务表一致），排在 CAS 之后、落条目之前。
  */
 
-import type { SwitchVersionActions, SwitchVersionChange } from '@aiao/rx';
+import type { EntityMetadata, SwitchVersionActions, SwitchVersionChange } from '@aiao/rx';
 import { getEntityMetadata, parseAiaoRxChangeKey, takeDeclaredWrite } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import type { CommitChangeUnit, CommitChangeUnitContent } from '../../commit/change-unit.js';
@@ -604,6 +604,8 @@ describe('兼容性预检只看真正被读的那些节点', () => {
 });
 
 describe('foldRestoreDelta：UPDATE 一列不剩时交回空，不抛', () => {
+  const CODEC = { resolveTargetMetadata: () => NOTE };
+
   /** 一条撤销顺序上的 UPDATE 单元。 */
   const updateOf = (patch: Record<string, unknown>, inversePatch: Record<string, unknown>) => ({
     namespace: NOTE.namespace,
@@ -615,10 +617,60 @@ describe('foldRestoreDelta：UPDATE 一列不剩时交回空，不抛', () => {
   });
 
   it('值级归零（两侧逐字段相等）：没有差异，不留条目', () => {
-    expect(foldRestoreDelta([updateOf({ title: 'A' }, { title: 'A' })], { unitId: 'restore-unit' })).toEqual([]);
+    expect(foldRestoreDelta([updateOf({ title: 'A' }, { title: 'A' })], { unitId: 'restore-unit' }, CODEC)).toEqual([]);
   });
 
   it('两份都是空补丁：与归零不可区分，同样交回空——抛的话误伤的是归零这种正常形态', () => {
-    expect(foldRestoreDelta([updateOf({}, {})], { unitId: 'restore-unit' })).toEqual([]);
+    expect(foldRestoreDelta([updateOf({}, {})], { unitId: 'restore-unit' }, CODEC)).toEqual([]);
+  });
+});
+
+describe('foldRestoreDelta：跟着上级改号、又挪回原来的号的外键列', () => {
+  /** 货架 ← 货位 ← 标签，各照 `code` 引用上一层 */
+  const PARENTS: Readonly<Record<string, string>> = { Slot: 'Shelf', Label: 'Slot' };
+  const CODEC = {
+    resolveTargetMetadata: (entity: string, namespace: string) => {
+      const reference = { properties: ['code'], mappedProperties: ['code'], mappedNamespace: namespace };
+      const foreignKeys = PARENTS[entity] ? [{ ...reference, mappedEntity: PARENTS[entity] }] : [];
+      return { foreignKeys } as unknown as EntityMetadata;
+    }
+  };
+  type Columns = Record<string, unknown> | null;
+  const unit = (operation: 'delete' | 'insert' | 'update', entity: string, patch: Columns, inversePatch: Columns) => ({
+    namespace: 'app',
+    entity,
+    entityId: `${entity}-1`,
+    operation,
+    patch,
+    inversePatch
+  });
+  const deltaOf = (units: readonly ReturnType<typeof unit>[]) =>
+    foldRestoreDelta(units, { unitId: 'restore-unit' }, CODEC).map(({ entity, patch, inversePatch }) => ({
+      entity,
+      patch,
+      inversePatch
+    }));
+  const returned = (entity: string) => unit('update', entity, { code: '1', note: '同' }, { code: '1', note: '同' });
+
+  it('上级也要改号：两端相同的外键列留着，别的列照常归零', () => {
+    expect(deltaOf([returned('Slot'), unit('update', 'Shelf', { code: '2' }, { code: '1' })])).toEqual([
+      { entity: 'Slot', patch: { code: '1' }, inversePatch: { code: '1' } },
+      { entity: 'Shelf', patch: { code: '1' }, inversePatch: { code: '2' } }
+    ]);
+  });
+
+  it('隔着一层也留着：中间那一层要写回，就会带动再下一层', () => {
+    const delta = deltaOf([returned('Label'), returned('Slot'), unit('update', 'Shelf', { code: '2' }, { code: '1' })]);
+    expect(delta.map(({ entity }) => entity)).toEqual(['Label', 'Slot', 'Shelf']);
+  });
+
+  it('上级要删掉：它占着的号要腾出来，外键列留着', () => {
+    const delta = deltaOf([returned('Slot'), unit('insert', 'Shelf', { code: '1' }, null)]);
+    expect(delta.map(({ entity }) => entity)).toEqual(['Slot', 'Shelf']);
+  });
+
+  it('上级只改了别的列，或者是要插回去的：没有谁会带动它，照常归零', () => {
+    expect(deltaOf([returned('Slot'), unit('update', 'Shelf', { note: '新' }, { note: '旧' })])).toHaveLength(1);
+    expect(deltaOf([returned('Slot'), unit('delete', 'Shelf', null, { code: '2' })])).toHaveLength(1);
   });
 });

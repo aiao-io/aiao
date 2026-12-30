@@ -189,7 +189,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await expectSteady('feature', 'main');
       await mine.switchTo('main');
       await mine.pull();
-      expect(await mine.rows()).toEqual([...(await serverRows(server)), `${fresh} N - -`].sort());
+      expect(await mine.rows()).toEqual(await serverRows(server));
     });
 
     it('被拒的是建了又删、用原来的 id 重建，子分支改过重建后的它：只退到重建为止', async () => {
@@ -206,7 +206,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await expectSteady('feature', 'main');
     });
 
-    it('被拒的新建，子分支上也改过它、下面还挂着行：留着，来回切换都不变', async () => {
+    it('被拒的新建，子分支上也改过它、下面还挂着行：子分支上留着，`main` 上删掉，来回切换都不变', async () => {
       const folder = await mine.create('ReplayFolder', { title: 'K' });
       await server.lock(folder);
       await mine.fork('feature');
@@ -217,7 +217,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
       await expectSettled();
       await expectSteady('feature', 'main');
       await mine.switchTo('main');
-      expect(await mine.rows()).toEqual([`${folder} K - -`]);
+      expect(await mine.rows()).toEqual([]);
     });
 
     describe('子分支早就写过、也推上去了的', () => {
@@ -370,20 +370,24 @@ describe.each(Object.entries(LOCAL_DATABASES))(
     );
 
     describe('同一行被拒几条，或者别的分支也改过它', () => {
-      it.each(['main', 'work'])('子分支的改动夹在两条被拒的之间，远端没有这一行：留着（停在 %s 上推送）', async at => {
-        const a = await mine.create('ReplayFolder', { title: 'X' });
-        await server.lock(a);
-        await mine.fork('work');
-        await mine.update('ReplayFolder', a, { note: 'n2' });
-        await mine.switchTo('main');
-        await mine.update('ReplayFolder', a, { title: 'X2' });
-        await mine.switchTo(at);
-        const rows = await mine.rows();
-        expect(await mine.push()).toEqual([`${a} denied`]);
-        expect(await mine.rows()).toEqual(rows);
-        await expectSettled();
-        await expectSteady(at, at === 'main' ? 'work' : 'main');
-      });
+      it.each(['main', 'work'])(
+        '子分支的改动夹在两条被拒的之间，远端没有这一行：子分支上留着，`main` 上删掉（停在 %s 上推送）',
+        async at => {
+          const a = await mine.create('ReplayFolder', { title: 'X' });
+          await server.lock(a);
+          await mine.fork('work');
+          await mine.update('ReplayFolder', a, { note: 'n2' });
+          await mine.switchTo('main');
+          await mine.update('ReplayFolder', a, { title: 'X2' });
+          await mine.switchTo(at);
+          expect(await mine.push()).toEqual([`${a} denied`]);
+          await expectSettled();
+          for (const branch of ['main', 'work', 'main', 'work']) {
+            await mine.switchTo(branch);
+            expect(await mine.rows(), branch).toEqual(branch === 'main' ? [] : [`${a} X n2 -`]);
+          }
+        }
+      );
 
       it('停在 `main` 上推送、子分支接着改过：整行退回，子分支改的切过去还在', async () => {
         const a = await mine.create('ReplayFolder', { title: '旧', note: 'n' });
@@ -400,7 +404,7 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await expectSettled();
       });
 
-      it('别人先删掉了它要挪进的文件夹、本机先拉取：补回来的那一行带着子分支自己改的', async () => {
+      it('别人先删掉了它要挪进的文件夹、本机先拉取：文件夹留下，两条分支上的改动都推得上去', async () => {
         const [home, away] = [
           await mine.create('ReplayFolder', { title: 'H' }),
           await mine.create('ReplayFolder', { title: 'K' })
@@ -414,10 +418,13 @@ describe.each(Object.entries(LOCAL_DATABASES))(
         await other.remove('ReplayFolder', away);
         await other.push();
         await mine.pull();
-        expect(await mine.rows()).toEqual([`${home} H - -`]);
-        expect(await mine.push()).toEqual([`${file} dependency`]);
-        expect(await mine.rows()).toEqual([`${home} H - -`, `${file} x n2 ${home}`].sort());
+        const rows = [`${home} H - -`, `${away} K - -`, `${file} x n2 ${away}`].sort();
+        expect(await mine.rows()).toEqual(rows);
+        expect(await mine.push()).toEqual([]);
+        expect(await mine.rows()).toEqual(rows);
         await expectSettled();
+        await mine.switchTo('main');
+        expect(await mine.rows()).toEqual(await serverRows(server));
       });
     });
 

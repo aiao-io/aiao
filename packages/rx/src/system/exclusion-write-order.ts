@@ -19,11 +19,19 @@
  */
 
 import type { EntityType } from '../entity/entity.interface.js';
-import { compileExclusionConstraint, type CompiledExclusionConstraint } from '../entity/exclusion-constraint.js';
+import {
+  compileExclusionConstraint,
+  type CompiledExclusionColumn,
+  type CompiledExclusionConstraint,
+  type CompiledExclusionRange,
+  type ExclusionBounds
+} from '../entity/exclusion-constraint.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { AiaoRxMutationsMap } from '../rx-adapter.js';
 import { getEntityMetadata, getEntityStatus } from '../rx-utils.js';
-import { planUniqueWrites, uniqueFieldsOf, type UniqueWrite } from './unique-write-order.js';
+import type { RowValues } from './current-rows.js';
+import { uniqueFieldsOf, type UniqueWrite } from './unique-handover.js';
+import { planUniqueWrites } from './unique-write-order.js';
 
 /**
  * 实体的写入是否按「删除 → 更新 → 插入」排（声明了区间排他即是）。
@@ -52,6 +60,40 @@ const compareEndpoint = (a: unknown, b: unknown): number | undefined => {
   if (typeof a === 'bigint' && typeof b === 'bigint') return a < b ? -1 : Number(a > b);
   if (typeof a === 'string' && typeof b === 'string') return a < b ? -1 : Number(a > b);
   return undefined;
+};
+
+/** 起点在终点之前；有一个是 NULL 就是那一侧无界，算在之前。类型对不上、比不出先后的也算 */
+const startsBefore = (from: unknown, to: unknown, bounds: ExclusionBounds): boolean => {
+  if (from == null || to == null) return true;
+  const order = compareEndpoint(from, to);
+  return order === undefined || (bounds === '[)' ? order < 0 : order <= 0);
+};
+
+/**
+ * 两行能不能一起在库里：撞上一条区间排他就不能，与两个后端的判法一致。
+ *
+ * @param exclusion - 编译后的区间排他，见 {@link compileExclusionConstraint}
+ * @param left - 一行，值是 JS 形态
+ * @param right - 另一行；不能是同一行
+ * @returns 相等列全部相等、每一维区间都相交时为 `true`；相等列有 NULL、区间为空或倒置时为 `false`
+ */
+export const breaksExclusion = (
+  { equal, ranges }: CompiledExclusionConstraint,
+  left: RowValues,
+  right: RowValues
+): boolean => {
+  const isEqual = ({ field }: CompiledExclusionColumn): boolean => {
+    const [one, other] = [left[field], right[field]];
+    return one != null && (Object.is(one, other) || compareEndpoint(one, other) === 0);
+  };
+  const intersects = ({ from, to, bounds }: CompiledExclusionRange): boolean =>
+    [
+      [left, left],
+      [right, right],
+      [left, right],
+      [right, left]
+    ].every(([start, end]) => startsBefore(start[from.field], end[to.field], bounds));
+  return equal.every(isEqual) && ranges.every(intersects);
 };
 
 /** 一个端点只缩不扩：起点不前移（NULL 起点即 −∞），终点不后移（NULL 终点即 +∞）。 */

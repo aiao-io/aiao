@@ -965,7 +965,8 @@ BEGIN
 END;
 $$;
 
--- 一个时刻在日志里的写法：收进 1970 年到服务器当前时间，精确到毫秒，跟 rx_change 的 createdAt 一致。没给的当作现在
+-- 日志编辑时间精确到毫秒。0.0.33 把重建行的时间加上 epoch 到 6970 年的毫秒数，旧客户端靠它留下父行。
+-- 这个保留区间里，按同样的偏移限制最晚时间，让 0.0.33 仍能还原编辑时刻。普通时间收进 epoch 到现在。
 CREATE OR REPLACE FUNCTION public.rx_edit_time(p_time timestamptz)
 RETURNS text
 LANGUAGE sql
@@ -973,8 +974,12 @@ STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT pg_catalog.to_char(
-        GREATEST(LEAST(p_time, pg_catalog.now()), 'epoch'::timestamptz)::timestamptz(3) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+        (CASE WHEN edited BETWEEN '6970-01-01'::timestamp AND '9999-12-31 23:59:59.999'::timestamp
+            THEN LEAST(edited, current_utc + ('6970-01-01'::timestamp - 'epoch'::timestamp))
+            ELSE GREATEST(LEAST(edited, current_utc), 'epoch'::timestamp)
+        END)::timestamp(3), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
     )
+    FROM (SELECT p_time AT TIME ZONE 'UTC' AS edited, pg_catalog.now() AT TIME ZONE 'UTC' AS current_utc) AS times
 $$;
 
 -- 推送方要的行：真正落库的行换上它要写的值，写法与数据库一致。p_typed 是它给的那几列按列类型读出来的样子。

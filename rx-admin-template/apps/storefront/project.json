@@ -193,7 +193,7 @@
         "command": "node --test scripts/check-admin-isolation.spec.mjs"
       },
       "metadata": {
-        "description": "ADMIN-US-283 AC#11: no admin app (rx-admin-template-angular/react/vue) depends on or bundles the storefront, judged on the Nx project graph (transitive) plus the admin apps' target options and root config files; runs with every storefront test, whose inputs include the admin apps and the collaboration package so that an edit there selects it under task-level affected"
+        "description": "ADMIN-US-283 AC#11: no admin app (rx-admin-template-angular/react/vue) depends on or bundles the storefront, judged on the Nx project graph (transitive) plus the admin apps' target options and root config files; runs with every storefront test, whose inputs include the admin apps, the orders package they bundle and the collaboration package so that an edit there selects it under task-level affected"
       }
     },
     "test": {
@@ -205,6 +205,7 @@
         "{workspaceRoot}/rx-admin-template/apps/angular/**/*",
         "{workspaceRoot}/rx-admin-template/apps/react/**/*",
         "{workspaceRoot}/rx-admin-template/apps/vue/**/*",
+        "{workspaceRoot}/rx-admin-template/packages/orders/**/*",
         "{workspaceRoot}/packages/rx-collaboration/**/*"
       ],
       "options": {

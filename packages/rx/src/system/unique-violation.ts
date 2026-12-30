@@ -27,9 +27,11 @@ import { RelationKind } from '../entity/relation-types.interface.js';
  * - `property`：`unique: true` 的属性；
  * - `relation`：一对一关系，或声明了 `unique` 的多对一关系；
  * - `index`：普通唯一索引（含 `normalized`）；
- * - `conditional`：带 `where` 的条件唯一索引。
+ * - `conditional`：带 `where` 的条件唯一索引；
+ * - `advanced`：列都是普通列、只是写明了 `method` 或 `dialects` 的唯一索引。只用来给重放排次序，
+ *   {@link uniqueConstraintsOf} 不列它。
  */
-export type UniqueConstraintKind = 'property' | 'relation' | 'index' | 'conditional';
+export type UniqueConstraintKind = 'property' | 'relation' | 'index' | 'conditional' | 'advanced';
 
 /** 实体声明的一条唯一约束。 */
 export interface EntityUniqueConstraint {

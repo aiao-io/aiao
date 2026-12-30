@@ -327,7 +327,7 @@ const splitQualifiedEntityName = (entityName: string): { readonly name: string; 
   return { name: entityName.slice(separatorIndex + 1), namespace: entityName.slice(0, separatorIndex) };
 };
 
-/** 按分区拉取的调用点，见核心包 `TRUSTED_CALLSITE_REGISTRY`；只有它会把早就有的行当成新建再给一遍 */
+/** 按分区拉取的调用点，见核心包 `TRUSTED_CALLSITE_REGISTRY`；没改绑过远端时，只有它会把早就有的行当成新建再给一遍 */
 const BUCKETED_PULL_FILE = 'bucketed-pull.ts';
 
 /**
@@ -445,6 +445,9 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
    *
    * 条目照本地的行记，不照 `actions` 抄：旧值取写之前的，重建的行与外键连带改写的行写完再比一遍
    * （`merged-rows.ts`）。
+   *
+   * `localChanges` 里记在别的分支名下的，折进那条分支的工作树：推送被拒时，没停在上面的分支也退回远端，只进变更日志、
+   * 不动业务表。漏掉它们，切过去之后表和 HEAD 不一样，`status()` 却报 clean，`commit()` 还会把被拒的值存进去。
    */
   async interceptMergeChanges(
     host: WorkingTreeWriteHost,
@@ -458,10 +461,13 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
         const declared = this.#requireDeclaration(executor, 'mergeChanges');
         const { entrance } = declared;
         const merged = await this.#watchRows(executor, sourcesOfActions(actions), declared);
-        const watermark = CONSUMED_CHANGE_IDS.has(executor) ? await readChangeWatermark(executor) : 0;
+        const hasLocalChanges = localChanges !== undefined && localChanges.length > 0;
+        const watermark =
+          hasLocalChanges || CONSUMED_CHANGE_IDS.has(executor) ? await readChangeWatermark(executor) : 0;
         const result = await next(executorHostOf(executor), actions, localChanges, disableTriggers);
         await recordConsumedChanges(executor, watermark);
         await this.#capture(executor, [...merged.sources, ...(await merged.rewritten())], entrance);
+        if (hasLocalChanges) await this.#captureElsewhere(executor, watermark, entrance);
         return result;
       }),
       false
@@ -697,6 +703,38 @@ export class WorkingTreeCaptureRuntime implements WorkingTreeCaptureHook {
       changes: capturing.map(item => item.source),
       shouldCapture: () => true
     });
+  }
+
+  /**
+   * 这次写替别的分支记下的变更，各自折进那条分支的工作树
+   *
+   * @param executor - 业务写所在的事务
+   * @param watermark - 这次写之前变更日志的最大 id
+   * @param entrance - 本次写的入口
+   *
+   * @remarks
+   * 从日志里读回来，不拿入参：与 crud 捕获是同一个形状，单元也带得上变更的 id。
+   */
+  async #captureElsewhere(executor: TransactionExecutor, watermark: number, entrance: WriteEntrance): Promise<void> {
+    const token = CHECKED_BRANCH_TOKENS.get(executor) ?? (await readActiveBranchToken(executor));
+    const rows = await readChangesAfter(executor, watermark);
+    const others = Map.groupBy(rows, ({ branchId }) => branchId);
+    others.delete(token.branchId);
+    for (const [branchId, changes] of others) {
+      const captured = changes.map(sourceOfChangeRow).flatMap(source => {
+        const decision = this.#classify(source, entrance);
+        return decision.kind === 'capture' ? [{ source, origin: decision.origin }] : [];
+      });
+      if (captured.length === 0) continue;
+      await captureChanges(executor, this.#host, {
+        token,
+        branchId,
+        unitId: this.#newUnitId(),
+        origin: captured[0].origin,
+        changes: captured.map(({ source }) => source),
+        shouldCapture: () => true
+      });
+    }
   }
 
   /** 系统表判定；先问域的理由见 {@link targetClassOf}。 */

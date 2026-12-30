@@ -1,6 +1,8 @@
 import { EntityManager } from '../entity/entity-manager.js';
 import { AiaoRxAdapterLocalBase } from '../rx-adapter.js';
 import { MigrationType } from '../rx.interface.js';
+import { withoutSchemaChanges } from '../transaction/migration-executor.js';
+import type { MigrationExecutor } from '../transaction/transaction-executor.interface.js';
 import { AiaoRxMigration, AiaoRxMigrationClaimConflictError, isUniqueConstraintViolation } from './migration.js';
 
 /**
@@ -12,7 +14,7 @@ import { AiaoRxMigration, AiaoRxMigrationClaimConflictError, isUniqueConstraintV
 const MIGRATION_CLAIM_RETRIES = 3;
 
 /**
- * 执行待处理的迁移
+ * 跑一段会认领迁移的事务；认领撞上别的实例时整段重来。
  *
  * @remarks
  * 「读出已执行集合」只是一次快照，两个实例可以读到同一份空快照并各跑一遍同一条
@@ -23,22 +25,12 @@ const MIGRATION_CLAIM_RETRIES = 3;
  * 状态，后续语句一律报错。所以整批回滚、重读、重跑；已经提交的那些名字会在重读时
  * 出现在快照里被跳过，不会重复执行。
  *
- * @param migrations - 待执行的迁移列表，空或未配置时为空操作
- * @param adapter - 本地适配器（引导期事务在它上面跑）
- * @param entityManager - 用于实例化 {@link AiaoRxMigration} 记录
+ * @param transact - 开一个事务，在里面调 {@link applyMigrations}
  */
-export async function runMigrations(
-  migrations: MigrationType[] | undefined,
-  adapter: AiaoRxAdapterLocalBase,
-  entityManager: EntityManager
-): Promise<void> {
-  if (!migrations || migrations.length === 0) return;
-  // 按名称排序：迁移之间可能有先后依赖，重试时的顺序必须和首轮一致
-  const sorted = [...migrations].sort((a, b) => a.name.localeCompare(b.name));
-
+export async function retryMigrationClaims(transact: () => Promise<void>): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
-      await runMigrationsOnce(adapter, sorted, entityManager);
+      await transact();
       return;
     } catch (error) {
       // 只有执行权竞争可以重试。重试次数用尽仍认领失败说明不是正常竞争（例如唯一索引
@@ -49,60 +41,89 @@ export async function runMigrations(
 }
 
 /**
- * 单次迁移事务：认领执行权成功才执行，任一处失败整批回滚
+ * 在一个事务里执行待处理的系统迁移；应用迁移跟着升级业务表的事务走，见 {@link applyMigrations}
  *
- * @param adapter - 本地适配器
- * @param sorted - 已按名称排序的迁移列表
+ * @param migrations - 待执行的迁移列表，空或未配置时为空操作
+ * @param adapter - 本地适配器（引导期事务在它上面跑）
  * @param entityManager - 用于实例化 {@link AiaoRxMigration} 记录
- * @throws AiaoRxMigrationClaimConflictError 认领执行权撞唯一约束（可重试）
+ *
+ * @remarks
+ * 引导期事务：此刻 `connect()` 的 promise 还没 settle，走普通 transaction() 会撞上
+ * 适配器的就绪门（它等的就是这个 promise）而永久挂起。
+ *
+ * 不写事务日志（第二个参数 `false`）是承重的：sqlite 侧带日志的事务开头会按 `config.entities`
+ * 的**全部**实体重建变更触发器，而既有库上新增实体的表要到迁移之后才补建——写日志就是对一张
+ * 还不存在的表 `CREATE TRIGGER`，整条 `connect()` 以 `no such table` 失败。系统迁移自
+ * `0004-working-tree-commits` 起每次 `connect()` 都会走到这里。
+ * 迁移里的写入照样由表上已有的触发器记进 `rx_change`，少的只是共享的 `transactionId`：
+ * 若对迁移写入做 history 撤销，粒度是逐条而不是整次迁移（UI 的撤销路径碰不到迁移写入：起点在升级收尾之后）。
  */
-async function runMigrationsOnce(
+export async function runMigrations(
+  migrations: MigrationType[] | undefined,
   adapter: AiaoRxAdapterLocalBase,
-  sorted: MigrationType[],
   entityManager: EntityManager
 ): Promise<void> {
-  // 引导期事务：此刻 `connect()` 的 promise 还没 settle，走普通 transaction() 会撞上
-  // 适配器的就绪门（它等的就是这个 promise）而永久挂起。
-  //
-  // 不写事务日志（第二个参数 `false`）是承重的：sqlite 侧带日志的事务开头会按 `config.entities`
-  // 的**全部**实体重建变更触发器，而既有库上新增实体的表要到迁移之后的 `#ensureEntityTables`
-  // 才补建——写日志就是对一张还不存在的表 `CREATE TRIGGER`，整条 `connect()` 以 `no such table`
-  // 失败。系统迁移自 `0004-working-tree-commits` 起每次 `connect()` 都会走到这里。
-  // 迁移里的写入照样由表上已有的触发器记进 `rx_change`，少的只是共享的 `transactionId`：
-  // 若对迁移写入做 history 撤销，粒度是逐条而不是整次迁移（UI 的撤销路径碰不到迁移写入）。
-  await adapter.bootstrapTransaction(async executor => {
-    // 读写都走 executor 的仓库：事务体内经普通 adapter.query() 的调用会排在自己这个事务
-    // 后面（队列并发度 1），而且这里原先用的是 entityManager 的**活查询** findAll ——
-    // 在事务体内注册活查询任务本身就会泄漏订阅（该查询会在事务外重跑）。
-    const repository = executor.getRepository(AiaoRxMigration);
-    const records = await repository.find({ where: { combinator: 'and', rules: [] } });
-    const executedNames = new Set(records.map(record => record.name));
+  if (!migrations || migrations.length === 0) return;
+  await retryMigrationClaims(() =>
+    adapter.bootstrapTransaction(
+      executor =>
+        applyMigrations(
+          migrations,
+          withoutSchemaChanges(executor, '只能在应用的 migrations 里用，系统迁移自己改表'),
+          entityManager
+        ),
+      false
+    )
+  );
+}
 
-    for (const migration of sorted) {
-      if (executedNames.has(migration.name)) continue;
-      const record = entityManager.instantiate(AiaoRxMigration);
-      record.name = migration.name;
-      record.executedAt = new Date();
-      try {
-        await repository.create(record);
-      } catch (error) {
-        // 唯一约束判定只夹在这一条 INSERT 上。放宽到整段就会把用户迁移自己撞到的
-        // 唯一约束当成执行权竞争重试，非幂等的 up() 被跑第二遍。
-        if (isUniqueConstraintViolation(error)) {
-          throw new AiaoRxMigrationClaimConflictError(migration.name, error);
-        }
-        throw error;
+/**
+ * 在调用方的事务里执行待处理的迁移：认领执行权成功才执行，任一处失败由调用方整批回滚
+ *
+ * @param migrations - 待执行的迁移列表，空或未配置时为空操作
+ * @param executor - 调用方事务的执行器
+ * @param entityManager - 用于实例化 {@link AiaoRxMigration} 记录
+ * @throws AiaoRxMigrationClaimConflictError 认领执行权撞唯一约束（可重试，见 {@link retryMigrationClaims}）
+ */
+export async function applyMigrations(
+  migrations: MigrationType[] | undefined,
+  executor: MigrationExecutor,
+  entityManager: EntityManager
+): Promise<void> {
+  if (!migrations || migrations.length === 0) return;
+  // 按名称排序：迁移之间可能有先后依赖，重试时的顺序必须和首轮一致
+  const sorted = [...migrations].sort((a, b) => a.name.localeCompare(b.name));
+  // 读写都走 executor 的仓库：事务体内经普通 adapter.query() 的调用会排在自己这个事务
+  // 后面（队列并发度 1），而且这里原先用的是 entityManager 的**活查询** findAll ——
+  // 在事务体内注册活查询任务本身就会泄漏订阅（该查询会在事务外重跑）。
+  const repository = executor.getRepository(AiaoRxMigration);
+  const records = await repository.find({ where: { combinator: 'and', rules: [] } });
+  const executedNames = new Set(records.map(record => record.name));
+
+  for (const migration of sorted) {
+    if (executedNames.has(migration.name)) continue;
+    const record = entityManager.instantiate(AiaoRxMigration);
+    record.name = migration.name;
+    record.executedAt = new Date();
+    try {
+      await repository.create(record);
+    } catch (error) {
+      // 唯一约束判定只夹在这一条 INSERT 上。放宽到整段就会把用户迁移自己撞到的
+      // 唯一约束当成执行权竞争重试，非幂等的 up() 被跑第二遍。
+      if (isUniqueConstraintViolation(error)) {
+        throw new AiaoRxMigrationClaimConflictError(migration.name, error);
       }
-      try {
-        // 用户代码是唯一能在事务体内运行的外部代码，必须把 executor 交给它 ——
-        // 否则用户在 up() 里的写会落回队列并排在本事务之后（裁决④）
-        await migration.up(executor);
-      } catch (error) {
-        console.error(`Migration failed: ${migration.name}`, error);
-        throw error;
-      }
+      throw error;
     }
-  }, false);
+    try {
+      // 用户代码是唯一能在事务体内运行的外部代码，必须把 executor 交给它 ——
+      // 否则用户在 up() 里的写会落回队列并排在本事务之后（裁决④）
+      await migration.up(executor);
+    } catch (error) {
+      console.error(`Migration failed: ${migration.name}`, error);
+      throw error;
+    }
+  }
 }
 
 /**

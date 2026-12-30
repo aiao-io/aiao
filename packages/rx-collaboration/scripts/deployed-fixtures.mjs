@@ -1,11 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { parseSchemaManifest } from '../dist/server/schema.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { loadE2eApp } from './e2e-app.mjs';
 import { emailConfirmation, fixtureService, teamAfterDeployed } from './e2e-fixtures.mjs';
 
 /**
@@ -26,16 +25,13 @@ const required = name => {
   if (!value) throw new Error(`Missing ${name} for the deployed e2e target`);
   return value;
 };
-const root = fileURLToPath(new URL('../../../', import.meta.url));
 const supabaseUrl = required('ADMIN_E2E_SUPABASE_URL');
 const supabaseKey = required('ADMIN_E2E_ANON_KEY');
 const port = Number(required('ADMIN_E2E_FIXTURES_PORT'));
 const auth = createClient(supabaseUrl, required('ADMIN_E2E_SERVICE_KEY'), {
   auth: { persistSession: false, autoRefreshToken: false }
 });
-const schema = parseSchemaManifest(
-  JSON.parse(await readFile(path.join(root, 'rx-admin-template/schema/collaboration-schema.json'), 'utf8'))
-);
+const schema = parseSchemaManifest(JSON.parse(await readFile((await loadE2eApp()).schema, 'utf8')));
 const owner = new pg.Pool({ connectionString: required('ADMIN_E2E_OWNER_DATABASE_URL'), max: 4 });
 owner.on('error', error => console.error(`Idle database connection closed: ${error.message}`));
 

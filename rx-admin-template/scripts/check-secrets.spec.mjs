@@ -249,19 +249,18 @@ test('the product root test target runs the tracked-files scan; the artifact sca
   const project = JSON.parse(await readFile(path.resolve(import.meta.dirname, '../project.json'), 'utf8'));
   const tracked = project.targets['secrets-check-tracked'];
   assert.ok(tracked, '缺少 secrets-check-tracked 目标');
-  // 协作包在仓库根的 packages/ 下，不在产品目录里，要另外列出
-  assert.equal(
-    tracked.options.command,
-    'node scripts/check-secrets.mjs --tracked --tracked-dir ../packages/rx-collaboration'
-  );
+  // 协作包与它自己的全栈用例在仓库根的 packages/、apps/ 下，不在产品目录里，要另外列出
+  const outside = ['packages/rx-collaboration', 'apps/rx-collaboration-e2e'];
+  const scan = `node scripts/check-secrets.mjs --tracked ${outside.map(root => `--tracked-dir ../${root}`).join(' ')}`;
+  assert.equal(tracked.options.command, scan);
   assert.equal(tracked.dependsOn, undefined, '只扫被跟踪的文件，不依赖任何构建');
   assert.ok(project.targets.test.dependsOn.includes('secrets-check-tracked'));
   // 带三端构建产物的完整扫描要先建三个应用，不进 test
   assert.ok(!project.targets.test.dependsOn.includes('secrets-check'));
-  assert.match(
-    project.targets['secrets-check'].options.command,
-    /--tracked --tracked-dir \.\.\/packages\/rx-collaboration --artifact /
-  );
+  assert.ok(project.targets['secrets-check'].options.command.startsWith(`${scan} --artifact `));
+  // 只改产品里的某个应用、包或产品外的那两处时，按 affected 也要选中 test
+  for (const root of ['rx-admin-template/apps', 'rx-admin-template/packages', ...outside])
+    assert.ok(project.targets.test.inputs.includes(`{workspaceRoot}/${root}/**/*`), root);
 });
 
 // ——命令行入口：门禁就是它的退出码，所以也要真跑一遍。——

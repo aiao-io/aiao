@@ -1,14 +1,17 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import type { Permission } from '../../../../../packages/rx-collaboration/src/model.js';
-import { roleLabel, rolePresets } from '../../../../../packages/rx-collaboration/src/roles.js';
+import type { Permission } from '@aiao/rx-collaboration/testing/e2e';
 import {
+  diffRecords,
+  roleFixture,
+  roleLabel,
+  rolePresets,
   satisfiesSpaceRequirement,
   spaceFeatures,
+  type Role,
+  type RoleFixture,
   type SpaceFeature
-} from '../../../../../packages/rx-collaboration/src/space-features.js';
-import { roleFixture, type Role, type RoleFixture } from '../fixtures.js';
+} from '@aiao/rx-collaboration/testing/e2e';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import {
   accountContext,
   act,

@@ -453,6 +453,34 @@ test('设备的时钟走快了：编辑时间记成服务器当前时间，别�
   assert.ok(later.createdAt >= ahead.createdAt);
 });
 
+test('0.0.33 重建被删的父行：保留推送的时间标记、逐列时间和后续分批修改的时间', async () => {
+  const amy = await server.device(AMY);
+  const parent = id(1204);
+  const child = id(1205);
+  const epoch = '6970-01-01T00:00:00.000Z';
+  const edited = '7025-01-01T00:00:00.000Z';
+  const later = '7025-02-01T00:00:00.000Z';
+  const mark = await server.mark();
+
+  await amy.edit(
+    ['files', 'INSERT', parent, { title: '恢复', folderId: null }, epoch],
+    ['comments', 'INSERT', child, { body: '评论', fileId: parent }],
+    ['files', 'UPDATE', parent, { title: '改名' }, edited]
+  );
+  await amy.push();
+  await amy.edit(['files', 'UPDATE', parent, { title: '分批改名' }, later]);
+  await amy.push();
+
+  const logs = await server.logs(mark);
+  assert.deepEqual(logs.map(lineOf), ['INSERT File 1204', 'INSERT Comment 1205', 'UPDATE File 1204']);
+  assert.deepEqual(
+    logs.filter(log => log.entity === 'File').map(log => iso(log.createdAt)),
+    [edited, later]
+  );
+  assert.deepEqual(logs[0].columnTimes, { title: edited, folderId: epoch });
+  assert.ok(logs[1].createdAt <= new Date());
+});
+
 test('按条件同步：修改之后才符合条件的记录，拉取给完整的一条；一直符合的仍只给改了的列', async () => {
   const [amy, ben] = [await server.device(AMY), await server.device(BEN)];
   await amy.edit(

@@ -60,12 +60,14 @@ import {
   projectionActionsOf,
   type WorkingTreeProjectionUnit
 } from './projection-actions.js';
+import { recordedCascadesOf, undoesLast } from './recorded-cascades.js';
 import {
   readReplayPathChangeSets,
   type RestoreIncompatibility,
   type WorkingTreeRestoreTarget
 } from './restore-precheck.js';
 import { readActiveRestoreSessionRow } from './restore-session-transitions.js';
+import { settleForeignKeys } from './settled-foreign-keys.js';
 import { WorkingTreeEntry } from './working-tree-entry.entity.js';
 import { encodeWorkingTreePatch } from './working-tree-patch-codec.js';
 import { WorkingTreeRestoreSession } from './working-tree-restore-session.entity.js';
@@ -298,6 +300,8 @@ interface RestorePlan {
   readonly entries: readonly WorkingTreeEntry[];
   /** 回写业务表的增删改（解码形态），由 {@link RestorePlan.entries} 推出 */
   readonly actions: SwitchVersionActions;
+  /** 路上每个提交撤回去，写下的外键都说得准，见 {@link undoesLast} */
+  readonly isAttachedLast: boolean;
 }
 
 /**
@@ -319,12 +323,13 @@ const planRestore = (
 ): RestorePlan => {
   const units = selectTargetUnits(unitsToUndoOf(context, changeSets), entities);
   const identity: RestoredEntryIdentity = { branchId, unitId: uuid() };
-  const entries = foldRestoreDelta(units, identity).map(row => toRestoredEntry(context, identity, row));
+  const delta = foldRestoreDelta(units, identity, context.codec);
+  const entries = delta.map(row => toRestoredEntry(context, identity, row));
   const actions = projectionActionsOf(
     entries.map(entry => decodeWorkingTreeEntryUnit(context.codec, entry)),
     'apply'
   );
-  return { entries, actions };
+  return { entries, actions, isAttachedLast: undoesLast(context.codec, changeSets) };
 };
 
 /**
@@ -447,7 +452,10 @@ const writeRestore = async (
     };
   }
 
-  await rewriteProjectionToTarget(executor, plan.actions);
+  // 业务表此刻还是恢复之前的样子
+  await settleForeignKeys(executor, context.codec, plan.entries, 'inversePatch');
+  const includesCascades = plan.isAttachedLast && (await recordedCascadesOf(executor, context.codec)(plan.entries));
+  await rewriteProjectionToTarget(executor, { ...plan.actions, includesCascades });
   const session = newRestoreSession(context, input, workingTreeRevision);
   await executor.saveMany([...plan.entries]);
   await executor.saveMany([session]);

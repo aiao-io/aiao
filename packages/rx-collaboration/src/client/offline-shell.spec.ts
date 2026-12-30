@@ -304,7 +304,7 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
     const keys = async () => [...stored.keys()];
     const caches = { open, match, keys, delete: async (name: string) => stored.delete(name) };
     const self = {
-      location: { origin },
+      location: { origin, href: `${origin}/collaboration-sw.js` },
       addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler)
     };
     const { advance, setTimeout, clearTimeout } = fakeClock();

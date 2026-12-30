@@ -145,6 +145,22 @@ describe('AiaoRxAdapterWaSqlite.dropStorage', () => {
     await expect(pool.dropStorage()).rejects.toThrow(/不支持删除存储/);
   });
 
+  // US-009：别的标签页离开之后要不要重读。每个标签页各有一份的，重读会让转发来的行消失
+  it('seesPeerCommits：内存 VFS 各开各的，读不到别的标签页提交的；走 SharedWorker 与落盘的 VFS 都读得到', () => {
+    const instance = new AiaoRx({
+      dbName: 'sees-peer-commits',
+      entities: [],
+      sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
+    });
+    for (const vfs of ['MemoryVFS', 'MemoryAsyncVFS'] as const) {
+      expect(new AiaoRxAdapterWaSqlite(instance, { vfs }).seesPeerCommits, vfs).toBe(false);
+      expect(new AiaoRxAdapterWaSqlite(instance, { vfs, sharedWorker: true }).seesPeerCommits, vfs).toBe(true);
+    }
+    for (const vfs of [undefined, 'IDBBatchAtomicVFS', 'IDBMirrorVFS', 'OPFSCoopSyncVFS'] as const) {
+      expect(new AiaoRxAdapterWaSqlite(instance, { vfs }).seesPeerCommits, vfs).toBe(true);
+    }
+  });
+
   // US-243：判断与删除用同一套位置推导，删不掉的 VFS 也判断不了
   it('inspectStorage：IDBMirrorVFS 按路径看共用库里的记录；OPFS 看库文件；AccessHandlePoolVFS 报不支持', async () => {
     const name = `inspect-mirror-${crypto.randomUUID().slice(0, 8)}`;

@@ -1,3 +1,4 @@
+import { disabledCase } from '@aiao/rx-collaboration/testing/source';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +15,10 @@ const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 /** 仓库根目录（fullstack-e2e → apps → 产品根 → 仓库根）。 */
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
-/** 三端界面的源码：协作包的原生 DOM、三端应用、三端的实体列表组件（实体页上方的标识由它渲染）。 */
+/** 三端界面的源码：协作包与订单包的原生 DOM、三端应用、三端的实体列表组件（实体页上方的标识由它渲染）。 */
 const sourceRoots = [
   'packages/rx-collaboration/src',
+  'rx-admin-template/packages/orders/src',
   'rx-admin-template/apps/react/src',
   'rx-admin-template/apps/angular/src',
   'rx-admin-template/apps/vue/src',
@@ -86,9 +88,7 @@ describe('用例迁移清单（ADMIN-US-228 AC#3）', () => {
   });
 
   it('仓库里没有被跳过、待修或只跑一条的用例声明', () => {
-    const offenders = e2eTexts.filter(({ text }) =>
-      /\b(test|describe)\.(fixme|only)\(|\b(test|describe)\.skip\(\s*['`]/.test(text)
-    );
+    const offenders = e2eTexts.filter(({ text }) => disabledCase.test(text));
     expect(offenders.map(item => item.path)).toEqual([]);
   });
 });

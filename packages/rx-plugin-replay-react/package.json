@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-replay-react",
-  "version": "0.0.32",
+  "version": "0.0.33",
   "description": "React replayer component for the AiaoRX session replay plugin.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

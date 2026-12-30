@@ -21,7 +21,7 @@ import {
   type UUID
 } from '@aiao/rx';
 import { firstValueFrom } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryManager } from '../HistoryManager.js';
 import { aiaoRxPluginHistory } from '../plugin.js';
 const ADAPTER_NAME = 'history-clear-race';
@@ -36,6 +36,8 @@ type TestHarness = {
   switchBranch: ReturnType<typeof vi.fn<(options: SwitchBranchOptions) => Promise<void>>>;
   addChange(id: number, createdAt: Date, transactionId?: UUID): AiaoRxChange;
   dispatchChange(change: AiaoRxChange, id: unknown, patchId?: unknown): void;
+  /** 一条通知带上好几条变更：PGlite 攒批之后就是这样派的 */
+  dispatchBatch(batch: readonly AiaoRxChange[]): void;
 };
 
 const databases: AiaoRx[] = [];
@@ -50,7 +52,7 @@ function createEntityEventData(
   id: unknown,
   patchId?: unknown
 ): AiaoRxEntityLocalCreatedEventData {
-  const patch = { id: patchId === undefined ? change.id : patchId };
+  const patch = { id: patchId === undefined ? change.id : patchId, remoteId: change.remoteId };
   return {
     type: 'INSERT',
     namespace: 'rx',
@@ -142,6 +144,8 @@ async function createHarness(): Promise<TestHarness> {
     // 口径同 `AiaoRxAdapterLocalBase` 的默认实现（两者都是 no-op）。
     migrateSystemSchema: vi.fn(async () => undefined),
     completeBootstrap: vi.fn(() => undefined),
+    // 必需成员；首装路径不会真的调到它
+    upgradeEntityTables: vi.fn(async () => undefined),
     transaction: vi.fn(async (run: () => Promise<unknown>) => run()),
     // 引导期事务。本替身走的是首装路径（`isTableExisted` 恒 false），实际不会被调用，
     // 但它在 `assertLocalAdapterCapabilities` 的必需成员里 —— 缺了连 connect() 都进不去。
@@ -218,6 +222,9 @@ async function createHarness(): Promise<TestHarness> {
     },
     dispatchChange(change, id, patchId) {
       rx.dispatchEvent(new EntityLocalCreatedEvent([createEntityEventData(change, id, patchId)]));
+    },
+    dispatchBatch(batch) {
+      rx.dispatchEvent(new EntityLocalCreatedEvent(batch.map(change => createEntityEventData(change, change.id))));
     }
   };
 }
@@ -270,6 +277,66 @@ describe('HistoryManager clear session race', () => {
 
     await history.undo();
     expect(getLastUndoneChangeIds(harness)).toEqual(visibleChangeIds);
+  });
+
+  it('合并通知跨过清空时，只恢复清空后写入的变更', async () => {
+    const harness = await createHarness();
+    const before = harness.addChange(50, new Date());
+    harness.rx.versionManager.resetSessionState();
+    const after = harness.addChange(51, new Date(Date.now() + 1_000));
+    harness.rx.dispatchEvent(
+      new EntityLocalCreatedEvent([createEntityEventData(before, before.id), createEntityEventData(after, after.id)])
+    );
+
+    const history = harness.rx.versionManager.history();
+    expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([after.id]);
+    await history.undo();
+    expect(getLastUndoneChangeIds(harness)).toEqual([after.id]);
+  });
+
+  it('清空之前写下的，通知到下一个事务里才来：和那个事务自己的写入合成一批，也只恢复自己的', async () => {
+    const harness = await createHarness();
+    // 连接之后、清空之前写下的：更早的本来就不算本次连接的历史
+    const late = harness.addChange(50, new Date());
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(late.createdAt.getTime()));
+    harness.rx.versionManager.syncBridge.clearUndoHistory();
+
+    harness.rx.dispatchEvent(new TransactionBeginEvent());
+    const own = harness.addChange(51, new Date(Date.now() + 1_000));
+    harness.rx.dispatchEvent(
+      new EntityLocalCreatedEvent([createEntityEventData(late, late.id), createEntityEventData(own, own.id)])
+    );
+    harness.rx.dispatchEvent(new TransactionCommitEvent());
+
+    const history = harness.rx.versionManager.history();
+    expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([own.id]);
+    await history.undo();
+    expect(getLastUndoneChangeIds(harness)).toEqual([own.id]);
+  });
+
+  it('同步期间收到清空后、同步前的写入通知，仍可撤销这次写入', async () => {
+    const harness = await createHarness();
+    harness.rx.versionManager.resetSessionState();
+    const recordAt = new Date(Date.now() + 1_000);
+    const pulled = harness.addChange(50, recordAt);
+    pulled.remoteId = 50;
+    const change = harness.addChange(51, recordAt);
+    const history = harness.rx.versionManager.history();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(recordAt.getTime() + 1);
+
+    try {
+      await harness.rx.versionManager.syncBridge.syncing(async () => {
+        harness.dispatchChange(pulled, pulled.id);
+        expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([]);
+        harness.dispatchChange(change, change.id);
+      });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(getUndoChangeIds(await readUndoHistories(history))).toEqual([change.id]);
+    await history.undo();
+    expect(getLastUndoneChangeIds(harness)).toEqual([change.id]);
   });
 
   it('顶层 change id 非数字时使用 AiaoRxChange patch 的数字 id', async () => {
@@ -339,6 +406,71 @@ describe('HistoryManager clear session race', () => {
     expect(oldBeforeClear.revertChangeId).toBeNull();
     expect(oldAfterClear.revertChangeId).toBeNull();
     subscription.unsubscribe();
+  });
+
+  describe('通知迟到，跨过了清空那一刻', () => {
+    const CONNECTED = Date.parse('2026-12-27T00:00:00.000Z');
+    /** 连上之后第几毫秒。清空之前的变更也要晚于连接，否则先被「上次打开时的历史」那条规则滤掉 */
+    const at = (ms: number): Date => new Date(CONNECTED + ms);
+    const CLEARED = 100;
+
+    /** 第 50 毫秒记下变更 50，第 100 毫秒清空撤销 */
+    const clearAfterChange = async () => {
+      vi.setSystemTime(at(0));
+      const harness = await createHarness();
+      const oldChange = harness.addChange(50, at(50));
+      const visibleIds = async () => getUndoChangeIds(await readUndoHistories(harness.rx.versionManager.history()));
+      // 对照：没清空时看得见它，后面看不见才说明是清空起的作用
+      expect(await visibleIds()).toEqual([oldChange.id]);
+      vi.setSystemTime(at(CLEARED));
+      harness.rx.versionManager.resetSessionState();
+      return { harness, oldChange, visibleIds };
+    };
+    const inTransaction = (harness: TestHarness, batch: readonly AiaoRxChange[]): void => {
+      harness.rx.dispatchEvent(new TransactionBeginEvent());
+      harness.dispatchBatch(batch);
+      harness.rx.dispatchEvent(new TransactionCommitEvent());
+    };
+
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it('一条通知里既有之前的、又有之后的：之后的照样能撤销，之前的不能', async () => {
+      const { harness, oldChange, visibleIds } = await clearAfterChange();
+      const newChange = harness.addChange(51, at(150));
+      harness.dispatchBatch([oldChange, newChange]);
+      expect(await visibleIds()).toEqual([newChange.id]);
+
+      // 紧跟着的改动不能把边界推过它
+      const laterChange = harness.addChange(52, at(200));
+      harness.dispatchChange(laterChange, laterChange.id);
+      expect((await visibleIds()).sort()).toEqual([newChange.id, laterChange.id]);
+    });
+
+    it('到的时候另一个事务开着：之前的不会重新可以撤销，之后的照样可以', async () => {
+      const { harness, oldChange, visibleIds } = await clearAfterChange();
+      inTransaction(harness, [oldChange]);
+      expect(await visibleIds()).toEqual([]);
+
+      const newChange = harness.addChange(51, at(150));
+      inTransaction(harness, [oldChange, newChange]);
+      expect(await visibleIds()).toEqual([newChange.id]);
+    });
+
+    it('与清空同一毫秒、不在事务里的算之前，不连累同一条通知里之后的', async () => {
+      const { harness, visibleIds } = await clearAfterChange();
+      const sameMoment = harness.addChange(51, at(CLEARED));
+      const newChange = harness.addChange(52, at(CLEARED + 1));
+      harness.dispatchBatch([sameMoment, newChange]);
+      expect(await visibleIds()).toEqual([newChange.id]);
+    });
+
+    it('与清空同一毫秒、记在清空之后才开始的事务里的算之后', async () => {
+      const { harness, visibleIds } = await clearAfterChange();
+      const change = harness.addChange(51, at(CLEARED));
+      inTransaction(harness, [change]);
+      expect(await visibleIds()).toEqual([change.id]);
+    });
   });
 
   it('resetSyncCleared([]) 保持安全 no-op，不解除当前 clear session', async () => {

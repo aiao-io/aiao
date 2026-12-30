@@ -118,13 +118,14 @@ describe('管理端产物里没有用户端的代码（ADMIN-US-283 AC#11，第 
 });
 
 describe('用户端的标记只属于用户端', () => {
-  it('管理端三端的源码、协作包的客户端与共享代码、管理端外壳的 Service Worker 里都没有任何一个标记', async () => {
+  it('管理端三端与订单包的源码、协作包的客户端与共享代码、管理端外壳的 Service Worker 里都没有任何一个标记', async () => {
     const collaborationSource = path.join(collaborationRoot, 'src');
     const roots = [
       ...frameworks.flatMap(framework =>
         ['src', 'index.html', 'app.config.json'].map(entry => path.join(productRoot, 'apps', framework, entry))
       ),
       path.join(productRoot, 'apps', 'angular', 'public'),
+      path.join(productRoot, 'packages', 'orders', 'src'),
       collaborationSource,
       adminServiceWorker
     ];

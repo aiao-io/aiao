@@ -14,7 +14,7 @@ const adminScript = readFileSync(
 const origin = 'https://shop.example';
 type Handler = (event: unknown) => void;
 
-function loadWorker(script: string, scope: string) {
+function loadWorker(script: string, scope: string, registered = 'storefront-sw.js') {
   const handlers = new Map<string, Handler>();
   // 默认网络正常：应答一个空页面（只核对是否由外壳处理，不关心内容）
   const fetcher = vi.fn(async () => new Response(''));
@@ -25,7 +25,7 @@ function loadWorker(script: string, scope: string) {
     delete: vi.fn().mockResolvedValue(true)
   };
   const self = {
-    location: { origin },
+    location: { origin, href: `${origin}${scope}${registered}` },
     registration: { scope: `${origin}${scope}` },
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
     skipWaiting: vi.fn(),
@@ -122,12 +122,14 @@ describe('用户端的离线外壳（ADMIN-US-283 AC#4～AC#6、AC#13）', () =>
   });
 
   it('管理端外壳的导航回退不接管用户端的地址（同源部署在 /shop/）', () => {
-    const admin = loadWorker(adminScript, '/');
+    // 管理端三端都把订单页登记在注册地址里（协作包的 `offlineShellFor`）
+    const admin = loadWorker(adminScript, '/', 'collaboration-sw.js?pages=orders');
     expect(handles(admin, `${origin}/shop/`)).toBe(false);
     expect(handles(admin, `${origin}/shop`)).toBe(false);
     expect(handles(admin, `${origin}/shop/anything`)).toBe(false);
-    // 对照：管理端自己的工作台路由照常由它应答
+    // 对照：管理端自己的工作台路由与登记的页面照常由它应答
     expect(handles(admin, `${origin}/entities/assets/Asset`)).toBe(true);
+    expect(handles(admin, `${origin}/orders`)).toBe(true);
   });
 
   it('开发入口依赖的 Vite 模块可离线读取，不接管其他开发服务路径或跨域资源', () => {

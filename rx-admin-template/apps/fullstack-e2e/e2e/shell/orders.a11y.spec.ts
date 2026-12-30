@@ -1,7 +1,7 @@
+import { roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { roleFixture } from '../fixtures.js';
 import { bilingual, freshOtp, login, settleAnimations } from '../support/index.js';
 import {
   createOrder,

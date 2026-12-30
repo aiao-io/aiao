@@ -1,7 +1,6 @@
 import { junctionEntityId, type SyncRejection } from '@aiao/rx';
 import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { distinctUntilChanged, map, skip } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -38,7 +37,7 @@ import {
  * ADMIN-US-285 的购物车经平台的推送入口写入：用户端调用 `rx_mutations(p_skip_sync = true, p_receipts = true)`（与
  * `AiaoRxAdapterSupabase` 相同），以调用者身份执行，行级安全与触发器照常生效。
  * - 上限的拒绝（AC#7、AC#18）：超出的改动按记录拒绝，同一批其余的改动照常生效；被拒记录的消息原文能被用户端
- *   （`apps/storefront/src/app/model/notices.ts`）认出是哪一种上限。推送写下的删除同样按记录拒绝，不让整批推送失败。
+ *   根据消息中的原因与数值展示对应提示。推送写下的删除同样按记录拒绝，不让整批推送失败。
  * - 写入次数（AC#18）：一次推送里每条记录至少计一次，删的行已经不在（空删除，不写日志、只留回执）的也算，没见过的客户端编号有几个
  *   就至少计几次；留得下行的推送都计过次数，超过「每分钟上限加行数上限」时整批拒绝。同一个账号的几次推送同时到、又有人直接在表上
  *   写，也不会互相等死。
@@ -127,24 +126,6 @@ async function traceOf<T>(who: Identity, work: () => Promise<T>) {
 /** 什么都没留下、也没计次数。与 {@link traceOf} 的后两项用 `toEqual` 比：放进 `toMatchObject` 的空对象什么都对得上。 */
 const nothingLeft = { left: {}, counted: 0 };
 
-/** 用户端认上限的正则（`notices.ts` 的 cartLimits）：从源码里读出来，迁移改了消息原文这里就对不上。 */
-async function storefrontLimitPatterns(): Promise<Map<string, RegExp>> {
-  const source = await readFile(
-    new URL('../../../../rx-admin-template/apps/storefront/src/app/model/notices.ts', import.meta.url),
-    'utf8'
-  );
-  const found = [...source.matchAll(/\[\/(.+?)\/, '(notice\.cart\.\w+)'\]/g)];
-  return new Map(found.map(match => [match[2], new RegExp(match[1])]));
-}
-/** 用户端按消息原文认出的上限：词条键与上限值；认不出时为 null。 */
-const recognised = (patterns: Map<string, RegExp>, message: string) => {
-  for (const [key, pattern] of patterns) {
-    const limit = pattern.exec(message)?.[1];
-    if (limit) return { key, limit: Number(limit) };
-  }
-  return null;
-};
-
 /** 一台设备的同步状态里先后上报的被拒清单（开始订阅之前的那一份不算），直到 `stop()`。 */
 function watchRejections({ rx }: StorefrontDevice): { readonly reported: SyncRejection[][]; stop(): void } {
   const reported: SyncRejection[][] = [];
@@ -175,9 +156,7 @@ afterAll(async () => {
 });
 
 describe('经平台的推送入口写购物车：上限按记录拒绝（AC#7、AC#18）', () => {
-  it('超出行数、单行数量与写入频率的改动按记录拒绝，消息原文能被用户端认出是哪一种上限；同一批其余的改动照常生效', async () => {
-    const patterns = await storefrontLimitPatterns();
-    expect([...patterns.keys()].sort()).toEqual(['notice.cart.quantity', 'notice.cart.rate', 'notice.cart.rows']);
+  it('超出行数、单行数量与写入频率的改动按记录拒绝，消息原文带着是哪一种上限与上限值（用户端按它认，见用户端的 notices.spec.ts）；同一批其余的改动照常生效', async () => {
     const shopper = person('cart-limits');
     await registerUsers(db, [shopper]);
     const key = await keyOf(shopper);
@@ -229,15 +208,6 @@ describe('经平台的推送入口写购物车：上限按记录拒绝（AC#7、
           { productId: products.bulb, quantity: 2 }
         ])
       );
-      expect(recognised(patterns, 'cart can hold at most 2 items')).toEqual({ key: 'notice.cart.rows', limit: 2 });
-      expect(recognised(patterns, 'cart quantity must be between 1 and 5')).toEqual({
-        key: 'notice.cart.quantity',
-        limit: 5
-      });
-      expect(recognised(patterns, 'cart writes are limited to 4 per minute')).toEqual({
-        key: 'notice.cart.rate',
-        limit: 4
-      });
       // 时间窗过去之后，被拒的那一处照常同步
       await windowPassed(shopper);
       expect(await push(shopper, { updates: [{ id: id(products.bulb), quantity: 3 }] })).toEqual({
@@ -1117,7 +1087,7 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     expect(await quantities(deviceB)).toEqual(expected);
   });
 
-  it('清空同一个分区的命令拿着分区锁时，条件推送等它提交，看到它的删除先裁决再写：改数量的那一行按被拒回到云端，不会被写回去（US-247）', async () => {
+  it('清空同一个分区的命令拿着分区锁时，条件推送等它提交，看到它的删除先裁决：本机先改的数量作废，不会被写回去（US-247）', async () => {
     const shopper = person('conditional-bucket-lock');
     await registerUsers(db, [shopper]);
     const key = await keyOf(shopper);
@@ -1156,10 +1126,10 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     await command.query('COMMIT');
     command.release();
 
-    // 提交之后核对：游标之后有这条删除（别的客户端写的），先交回冲突、落库，再推一次；本机还没推的改数量在落库时留着，
-    // 推上去时那一行已经不在、按记录被拒，本机回到云端的状态（与先拉后推相同）
+    // 提交之后核对：游标之后有这条删除（别的客户端写的），先交回冲突、落库。删除比本机改数量晚，改数量落库时作废，
+    // 没有要推的了，不再推第二次；本机与云端一样，都没有这一行
     expect((await pushing).failures).toEqual([]);
-    expect(calls.filter(name => name === 'rx_mutations_reconcile').length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter(name => name === 'rx_mutations_reconcile')).toHaveLength(1);
     expect((await device.rx.syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
     expect(await cartOf(shopper)).toEqual([]);
     expect(await quantities(device)).toEqual({});

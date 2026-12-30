@@ -25,7 +25,11 @@ new AiaoRx({
   sync: { local: { adapter: 'local' }, type: SyncType.None }
 }).init();
 
-const target: SwitchWriteTarget = { tableSet: WorktreeTableSet.MAIN, schema: () => entities.map(getEntityMetadata) };
+const target: SwitchWriteTarget = {
+  tableSet: WorktreeTableSet.MAIN,
+  includesCascades: false,
+  schema: () => entities.map(getEntityMetadata)
+};
 
 /** 每行一条写入语句，语句就叫 `WRITE <id>` */
 const itemOf = (

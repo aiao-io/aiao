@@ -1,6 +1,6 @@
+import { roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { roleFixture } from '../fixtures.js';
 import {
   accountMenu,
   ageUnpushed,

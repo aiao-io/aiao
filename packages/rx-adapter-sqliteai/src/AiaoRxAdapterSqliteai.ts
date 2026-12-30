@@ -21,6 +21,21 @@ export class AiaoRxAdapterSqliteai extends AiaoRxAdapterSqliteBase {
   readonly #dbName: string;
   override readonly name: string = ADAPTER_NAME;
 
+  /**
+   * 别的标签页提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns 开 OPFS，或走 SharedWorker 时为 `true`；不开 OPFS 是内存库，每个标签页各有一份，为 `false`
+   *
+   * @remarks
+   * `opfsFallback: 'memory'` 会在 OPFS 打不开时静默落到内存，说不准读不读得到，按读不到算：
+   * 多重读一次会让转发来的行消失，少重读一次只是晚一点看到。
+   */
+  override get seesPeerCommits(): boolean {
+    const { opfs, opfsFallback, sharedWorker, sharedWorkerInstance } = this.options;
+    if (sharedWorker === true || sharedWorkerInstance !== undefined) return true;
+    return opfs === true && opfsFallback !== 'memory';
+  }
+
   constructor(
     rx: AiaoRx,
     readonly options: SqliteaiOptions

@@ -5,10 +5,13 @@ import type {
   AiaoRxEvent,
   AiaoRxMutationsMap,
   AiaoRxStorageState,
+  ColumnDefaults,
+  EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
   IRepository,
   LocalAiaoRxAdapter,
+  MigrationExecutor,
   RawQueryResult,
   RestoreEntityOptions,
   SwitchBranchOptions,
@@ -75,7 +78,13 @@ import {
   pgliteServerExtensionRequirementsOf,
   quoteIdentifier
 } from './pglite.utils.js';
-import { asPGliteChangeEventSource, IPGliteClient, PGliteClient, resolvePGliteInitOptions } from './PGliteClient.js';
+import {
+  asPGliteChangeEventSource,
+  IPGliteClient,
+  PGliteClient,
+  resolvePGliteInitOptions,
+  shouldUsePGliteWorker
+} from './PGliteClient.js';
 import {
   queryCacheRowId,
   readQueryCacheRows,
@@ -92,9 +101,11 @@ import { getSchemaName, getTableNameByMetadata } from './table-name-resolver.js'
 import { check_entity_constraints_pglite } from './table/check-entity-constraints.js';
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
-import { entitiesWithAllColumns } from './table/entities-with-all-columns.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { readColumnDefaults } from './table/read-column-defaults.js';
+import { readEntityColumns } from './table/read-entity-columns.js';
 import { dropStaleChangeTriggers } from './table/stale-change-triggers.js';
+import { upgradeEntityTables } from './table/upgrade-entity-tables.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
@@ -249,6 +260,19 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     return facade;
   }
 
+  /**
+   * 别的标签页提交的内容，本连接读得到吗（决定它离开之后要不要重读，US-009）。
+   *
+   * @returns `opfs-ahp://` 为 `true`：几个标签页经 `PGliteWorker` 用的是同一个实例。其余为 `false`
+   *
+   * @remarks
+   * 其余的都在自己这一头开一个实例，整个库放在内存里；`idb://` 只在打开时读一次 IndexedDB，之后只往里写，
+   * 别的标签页后来写的行到不了这一份，只能靠转发来的事件看到。
+   */
+  override get seesPeerCommits(): boolean {
+    return shouldUsePGliteWorker(resolvePGliteInitOptions(this.rx.config.dbName, this.options));
+  }
+
   constructor(
     rx: AiaoRx,
     private readonly options: PGliteClientOptions
@@ -314,7 +338,10 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
         'importWorktreeSnapshot: 装着捕获运行时的库不能导入快照，快照写不进受信写矩阵'
       );
     }
-    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, { envelopePassthrough: true });
+    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, {
+      envelopePassthrough: true,
+      columnDefaults: snapshot.columnDefaults
+    });
     await this.transaction(async executor => {
       for (const table of snapshot.tables) await importSnapshotTable(executor, table);
       await applySwitchActions((executor as PGliteTransactionExecutor).adapter, switchAction);
@@ -516,6 +543,17 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
       assertMutationsTableSet(this.rx, mutations);
       return executor.mutations(mutations);
     });
+  }
+
+  /**
+   * 主表各列给旧行的值；在事务里经门面调用时每张表只读一次。
+   *
+   * @param metadata - 实体元数据
+   *
+   * @internal
+   */
+  columnDefaults(metadata: EntityMetadata): Promise<ColumnDefaults> {
+    return readColumnDefaults(this, metadata);
   }
 
   /** 合并远程变更。`disableTriggers` 用于 pull，避免再写 AiaoRxChange。 */
@@ -858,26 +896,44 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     }, false);
   }
 
+  /** 打开旧库时，把业务表升级到实体现在的结构（契约见 {@link AiaoRxAdapterLocalBase.upgradeEntityTables}）。 */
+  override async upgradeEntityTables(
+    EntityTypes: EntityType[],
+    migrate: (executor: MigrationExecutor) => Promise<void>
+  ): Promise<void> {
+    await this.bootstrapTransaction(
+      transaction => upgradeEntityTables(this, transaction as PGliteTransactionExecutor, EntityTypes, migrate),
+      false
+    );
+  }
+
   /**
    * 按实体现在的结构重建主表集的变更触发器（契约见 {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers}）。
    *
    * @remarks
    * 这个后端没有每事务自愈：迁移改完表之后，旧触发器一直用到下一次切分支或拉取。引用着改名、删掉的列时，
    * 这张表的每次写入都会报错。
+   *
+   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；收尾再调用一次时列已经齐全。
    */
   override async rebuildChangeTriggers(EntityTypes: EntityType[], transaction: TransactionExecutor): Promise<void> {
     const executor = transaction as PGliteTransactionExecutor;
     const isLogged = (EntityType: EntityType) => getEntityMetadata(EntityType).log !== false;
-    const ready = await entitiesWithAllColumns(executor, WorktreeTableSet.MAIN, EntityTypes.filter(isLogged));
+    const logged = EntityTypes.filter(isLogged);
     const unlogged = EntityTypes.filter(EntityType => !isLogged(EntityType));
     await dropStaleChangeTriggers(
       executor,
       WorktreeTableSet.MAIN,
-      ready.map(EntityType => getEntityMetadata(EntityType)),
+      logged.map(EntityType => getEntityMetadata(EntityType)),
       unlogged.map(EntityType => getEntityMetadata(EntityType))
     );
     const branchId = await readBranchIdForNewTables(executor.adapter);
-    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, ready);
+    const metadatas = logged.map(EntityType => getEntityMetadata(EntityType));
+    const tables = await readEntityColumns(executor.adapter, WorktreeTableSet.MAIN, metadatas);
+    const missing = new Map(tables.map((table, index) => [metadatas[index], table?.missing]));
+    const triggers = generateBranchTriggerSqlFor(this, WorktreeTableSet.MAIN, branchId, logged, metadata =>
+      missing.get(metadata)
+    );
     await executeSwitchStatements(executor.adapter, triggers);
   }
 

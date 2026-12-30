@@ -7,7 +7,7 @@ import {
   WorktreeTableSet
 } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import generate_entity_insert_sql from '../../entity/insert_sql.js';
+import generate_entity_insert_sql, { type InsertSqlOptions } from '../../entity/insert_sql.js';
 
 describe('insert_sql (PGlite)', () => {
   const createMetadata = (properties: Array<[string, PropertyType]>): EntityMetadata =>
@@ -213,5 +213,45 @@ describe('insert_sql (PGlite)', () => {
 
     expect(result.columns).toContain('updatedAt');
     expect(result.params).toContain(null);
+  });
+
+  it('默认值是当前时刻的列没给值：写入时填上；重放旧记录时留空', async () => {
+    const metadata = transitionMetadata({
+      name: 'TestEntity',
+      namespace: 'test',
+      properties: [
+        { name: 'id', type: PropertyType.uuid, primary: true },
+        { name: 'seenAt', columnName: 'seen_at', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }
+      ]
+    });
+    const columnsOf = async (options?: InsertSqlOptions) =>
+      (await generate_entity_insert_sql(metadata, WorktreeTableSet.MAIN, { id: 'row-1' }, options)).columns;
+
+    expect(await columnsOf()).toContain('seen_at');
+    expect(await columnsOf({ defaultsFilled: true })).not.toContain('seen_at');
+  });
+
+  it('没有值可写的列：写成库里这一行现在的值，不算在按给的值写的列里', async () => {
+    const metadata = transitionMetadata({
+      name: 'TestEntity',
+      namespace: 'test',
+      properties: [
+        { name: 'id', columnName: 'row_key', type: PropertyType.uuid, primary: true },
+        { name: 'title', type: PropertyType.string },
+        { name: 'level', type: PropertyType.string }
+      ]
+    });
+    const entity = { title: '标题', id: 'row-1' };
+    const { sql, params, columns } = await generate_entity_insert_sql(metadata, WorktreeTableSet.MAIN, entity, {
+      returning: false,
+      defaultsFilled: true,
+      keptColumns: ['level']
+    });
+
+    const position = columns.indexOf('row_key') + 1;
+    expect(sql).toContain(',"level") VALUES ($1,$2,(SELECT "level" FROM "test"."TestEntity" WHERE "row_key" = ');
+    expect(sql).toContain(`"row_key" = $${position}));`);
+    expect(params[position - 1]).toBe('row-1');
+    expect(columns).not.toContain('level');
   });
 });

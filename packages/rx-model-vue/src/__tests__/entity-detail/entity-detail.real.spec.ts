@@ -190,10 +190,15 @@ describe('EntityDetail（真实组件）', () => {
     };
   }
 
-  function createWithRouteInputs(namespace: string, name: string, entityId: string) {
+  function createWithRouteInputs(
+    namespace: string,
+    name: string,
+    entityId: string,
+    onFormSubmitted?: (data: EntityFormData) => void
+  ) {
     const host = createAiaoRxDialogHost(rx, vi.fn(), EntityDetail);
     const wrapper = mount(host, {
-      props: { namespace, name, entityId }
+      props: { namespace, name, entityId, onFormSubmitted }
     });
     const detail = wrapper.findComponent(EntityDetail);
     const component = detail.vm as unknown as DetailVM;
@@ -201,22 +206,7 @@ describe('EntityDetail（真实组件）', () => {
   }
 
   const repoOf = () => rx.entityManager.getRepository(DetailGroup as unknown as EntityType);
-  /**
-   * 查询当前落库行。
-   *
-   * @remarks 活查询任务可能跨用例驻留，首次发射可能是热启动的旧缓存 ——
-   * 等增量合并落地后取最后一次发射。
-   */
-  const findAll = async (): Promise<unknown[]> => {
-    const seen: unknown[][] = [];
-    const subscription = repoOf()
-      .find({ where: { combinator: 'and', rules: [] } } as never)
-      .subscribe(rows => seen.push(rows));
-    await FLUSH();
-    await FLUSH();
-    subscription.unsubscribe();
-    return seen.at(-1) ?? [];
-  };
+  const storedGroups = () => adapter.tableFor(DetailGroup);
 
   it('create 模式（对话框数据）立即建内存草稿，不落库，标题为 新建+显示名', async () => {
     const { component } = createWithDialog(dialogData());
@@ -226,8 +216,7 @@ describe('EntityDetail（真实组件）', () => {
     expect(component.isCreateMode).toBe(true);
     expect(component.draftEntity).not.toBeNull();
     expect(component.draftEntity!.id).toBeTruthy();
-    // 草稿尚未保存：仓库里查不到
-    expect(await findAll()).toHaveLength(0);
+    expect(storedGroups().size).toBe(0);
   });
 
   it('校验失败阻止保存：输出 validationErrors、草稿保留、不落库', async () => {
@@ -241,7 +230,7 @@ describe('EntityDetail（真实组件）', () => {
     expect(component.draftEntity).not.toBeNull();
 
     await FLUSH();
-    expect(await findAll()).toHaveLength(0);
+    expect(storedGroups().size).toBe(0);
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
@@ -308,16 +297,15 @@ describe('EntityDetail（真实组件）', () => {
   it('补齐必填后保存才落库：close(saved)、草稿清空', async () => {
     const { component, submitted } = createWithDialog(dialogData());
     await FLUSH();
+    const draftId = component.draftEntity!.id;
 
     component.onFieldChanged({ field: 'title', type: 'string', value: '第一组', previousValue: '' });
     component.onSave();
 
-    await FLUSH();
-    const rows = await findAll();
-    expect(rows).toHaveLength(1);
-    expect((rows[0] as Record<string, unknown>)['title']).toBe('第一组');
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledWith('saved'));
+    expect(storedGroups().size).toBe(1);
+    expect(storedGroups().get(draftId)?.['title']).toBe('第一组');
     expect(component.draftEntity).toBeNull();
-    expect(closeSpy).toHaveBeenCalledWith('saved');
     // 内部保存路径不触发 formSubmitted（那是 delegate 路径的输出）
     expect(submitted()).toBeUndefined();
   });
@@ -458,14 +446,14 @@ describe('EntityDetail（真实组件）', () => {
     const inst = rx.entityManager.instantiate(DetailGroup as unknown as EntityType, { title: '旧标题' });
     await inst.save();
 
-    const { detail, component } = createWithRouteInputs('test', 'DetailGroup', inst.id);
-    await FLUSH();
+    const readAtSubmit = vi.fn(() => ({ ...storedGroups().get(inst.id) }));
+    const { detail, component } = createWithRouteInputs('test', 'DetailGroup', inst.id, readAtSubmit);
+    await vi.waitFor(() => expect(component.formDataValue['title']).toBe('旧标题'));
 
-    component.onFormSubmitted({ title: '新标题', count: 0 });
-    await vi.waitFor(async () => {
-      expect(((await findAll())[0] as Record<string, unknown>)['title']).toBe('新标题');
-    });
-    expect(detail.emitted('formSubmitted')).toEqual([[{ title: '新标题', count: 0 }]]);
+    const data = { title: '新标题', count: 0 };
+    component.onFormSubmitted(data);
+    await vi.waitFor(() => expect(detail.emitted('formSubmitted')).toEqual([[data]]));
+    expect(readAtSubmit).toHaveReturnedWith(expect.objectContaining(data));
   });
 
   it('edit 对话框模式（对话框数据 entityId）从仓库加载实例作为表单数据', async () => {
@@ -485,14 +473,13 @@ describe('EntityDetail（真实组件）', () => {
     await inst.save();
 
     const { detail, component } = createWithDialog(dialogData({ formMode: 'edit', entityId: inst.id }));
-    await FLUSH();
+    await vi.waitFor(() => expect(component.formDataValue['title']).toBe('待编辑'));
 
-    component.onFormSubmitted({ title: '已编辑', count: 2 });
-    await vi.waitFor(async () => {
-      expect(((await findAll())[0] as Record<string, unknown>)['title']).toBe('已编辑');
-    });
-    expect(closeSpy).toHaveBeenCalledWith('saved');
-    expect(detail.emitted('formSubmitted')).toEqual([[{ title: '已编辑', count: 2 }]]);
+    const data = { title: '已编辑', count: 2 };
+    component.onFormSubmitted(data);
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledWith('saved'));
+    expect(storedGroups().get(inst.id)).toMatchObject(data);
+    expect(detail.emitted('formSubmitted')).toEqual([[data]]);
   });
 
   it('edit 对话框模式内部保存：先 emit formSubmitted 再关闭——对话框关闭会卸载组件，卸载后的 emit 被 Vue 丢弃', async () => {
@@ -519,7 +506,7 @@ describe('EntityDetail（真实组件）', () => {
     await FLUSH();
 
     expect(detail.emitted('formSubmitted')).toEqual([[{ title: '纯数据', count: 0 }]]);
-    expect(await findAll()).toHaveLength(0);
+    expect(storedGroups().size).toBe(0);
     expect(closeSpy).not.toHaveBeenCalled();
   });
 

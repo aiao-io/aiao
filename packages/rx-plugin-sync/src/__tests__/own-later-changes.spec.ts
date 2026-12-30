@@ -5,6 +5,7 @@
  */
 import {
   AiaoRxBranch,
+  AiaoRxSync,
   encodeAiaoRxChangeEntityId,
   Entity,
   EntityBase,
@@ -15,12 +16,14 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   entriesOverOwn,
+  isSameValue,
   OwnChangeLookup,
   ownChangeReach,
   type OwnChangeLookupOptions,
   type OwnLaterRequest
 } from '../own-later-changes.js';
-import { queryPendingLocalChanges, resolveConflictsAndBuildActions, writesNothing } from '../pull-conflict-utils.js';
+import { OwnChanges } from '../pending-log.js';
+import { resolveConflictsAndBuildActions, writesNothing } from '../pull-conflict-utils.js';
 import type { SyncManager } from '../SyncManager.js';
 
 const change = (id: number, over: Partial<RemoteChange> = {}): RemoteChange =>
@@ -88,10 +91,11 @@ describe('ownChangeReach', () => {
   });
 });
 
-type Rule = { field: string; operator: string; value: unknown };
+type Rule = { field: string; operator: string; value: unknown } | { combinator: 'and' | 'or'; rules: Rule[] };
 type LocalChange = {
   id: number;
   remoteId: number | null;
+  localId?: number;
   entityId?: unknown;
   branchId?: string;
   type?: RemoteChange['type'];
@@ -99,11 +103,17 @@ type LocalChange = {
   inversePatch?: object | null;
 };
 
-const matches = (row: object, { field, operator, value }: Rule): boolean => {
+const matches = (row: object, rule: Rule): boolean => {
+  if ('rules' in rule)
+    return rule.combinator === 'or' ?
+        rule.rules.some(each => matches(row, each))
+      : rule.rules.every(each => matches(row, each));
+  const { field, operator, value } = rule;
   const actual = Reflect.get(row, field) as never;
   const stored = field === 'entityId' && typeof actual !== 'string' ? encodeAiaoRxChangeEntityId(actual) : actual;
   if (operator === 'in') return (value as unknown[]).includes(stored);
-  return operator === '>' ? actual > (value as never) : actual === value;
+  if (operator === '>') return actual > (value as never);
+  return operator === '<=' ? actual <= (value as never) : actual === value;
 };
 
 /** 本地变更表；行 id 按真实库的样子存：字符串存原文，数字存带类型的信封 */
@@ -123,16 +133,82 @@ const changeTable = (rows: LocalChange[]): OwnChangeLookupOptions['changeRepo'] 
   return { find } as never;
 };
 
-/** `code`、`stamp` 建好之后不能改 */
+/** 当前分支看得到的、没推的改动 */
+const pendingIn = (rows: LocalChange[], reach = ON_MAIN, lastPushedChangeId: number | null = null): OwnChanges => {
+  const pushed = [...reach.keys()].map(branchId => ({
+    namespace: 'public',
+    entity: 'Doc',
+    branchId,
+    lastPushedChangeId
+  }));
+  const getRepository = (EntityType: unknown) =>
+    EntityType === AiaoRxSync ? { find: async () => pushed } : changeTable(rows);
+  return new OwnChanges({ executor: { getRepository } as never, reach });
+};
+
+/** 标了 `readonly` 的列建好之后不能改 */
 @Entity({
   name: 'Doc',
   properties: [
     { name: 'title', type: PropertyType.string },
     { name: 'code', type: PropertyType.string, readonly: true, nullable: true },
-    { name: 'stamp', type: PropertyType.date, readonly: true, nullable: true }
+    { name: 'stamp', type: PropertyType.date, readonly: true, nullable: true },
+    { name: 'rank', type: PropertyType.number, readonly: true, nullable: true },
+    { name: 'flags', type: PropertyType.json, readonly: true, nullable: true }
   ]
 })
 class Doc extends EntityBase {}
+
+describe('isSameValue', () => {
+  const at = '2026-12-25T09:00:00.000Z';
+  const { bigint, binary, boolean, date, integer, json, keyValue, number, numberArray, string, stringArray } =
+    PropertyType;
+
+  it.each([
+    ['空值不分写法', string, null, undefined],
+    ['数字与文本', number, 12.5, '12.50'],
+    ['整数与文本', integer, 7, '7'],
+    ['64 位整数与文本', bigint, 9007199254740993n, '9007199254740993'],
+    ['64 位整数与数字', bigint, 5n, 5],
+    ['布尔与 1', boolean, true, 1],
+    ['布尔与 0', boolean, false, 0],
+    ['日期与文本', date, new Date(at), at],
+    ['日期带时区偏移', date, new Date(at), '2026-12-25T17:00:00+08:00'],
+    ['二进制', binary, new Uint8Array([1, 2]), new Uint8Array([1, 2])],
+    ['字符串数组与文本', stringArray, ['a', 'b'], '["a","b"]'],
+    ['数字数组与文本', numberArray, [1, 2.5], '[1,2.50]'],
+    ['json 与文本，键的次序不同', json, { a: 1, b: [null] }, '{"b":[null],"a":1}'],
+    ['json 的 null 与文本', json, null, 'null'],
+    ['json 文本标量', json, '粥', '"粥"'],
+    ['json 里像数字的文本：SQLite 读出来已经是数字', json, 5, '"5"'],
+    ['键值里的日期', keyValue, { due: new Date(at) }, { due: at }],
+    ['外键：整数主键一边是数字、一边是文本', undefined, 7, '7']
+  ])('%s：同一个，两边换过来也一样', (_what, type, left, right) => {
+    expect([isSameValue(type, left, right), isSameValue(type, right, left)]).toEqual([true, true]);
+  });
+
+  it.each([
+    ['1970 年与空', date, new Date(0), null],
+    ['0 与空', number, 0, null],
+    ['0 与空文本', number, 0, ''],
+    ['不是数字的文本', number, 0, '没有'],
+    ['布尔与别的数字', boolean, true, 2],
+    ['假与空', boolean, false, null],
+    ['二进制内容不同', binary, new Uint8Array([1, 2]), new Uint8Array([1, 3])],
+    ['json 里的布尔与 1', json, { limit: true }, { limit: 1 }],
+    ['json 里的布尔与别的数字', json, { limit: true }, '{"limit":10}'],
+    ['json 标量的布尔与 1', json, true, 1],
+    ['json 里的数字与文本', json, { limit: 1 }, { limit: '1' }],
+    ['json 数组与同键的对象', json, ['a'], { 0: 'a' }],
+    ['json 少了一项', json, { a: 1, b: null }, { a: 1 }],
+    ['json 文本像数字，写法不同', json, '1.1', '1.10'],
+    ['json 文本是超出精度的长编号', json, '1234567890123456788', '1234567890123456789'],
+    ['普通文本不当 json 读', string, '粥', '"粥"'],
+    ['普通文本不当数字读', string, '7', '7.0']
+  ])('%s：不是同一个，两边换过来也一样', (_what, type, left, right) => {
+    expect([isSameValue(type, left, right), isSameValue(type, right, left)]).toEqual([false, false]);
+  });
+});
 
 describe('entriesOverOwn', () => {
   /** 本地已有的行 */
@@ -141,7 +217,7 @@ describe('entriesOverOwn', () => {
     () =>
       ({
         find: async ({ where }: { where: { rules: Rule[] } }) =>
-          ids.map(id => ({ id })).filter(({ id }) => (where.rules[0].value as unknown[]).includes(id))
+          ids.map(id => ({ id })).filter(row => matches(row, where.rules[0]))
       }) as never;
   const entriesOf = (foreign: RemoteChange[], own: RemoteChange[], over: Partial<OwnLaterRequest> = {}) =>
     entriesOverOwn({
@@ -152,7 +228,7 @@ describe('entriesOverOwn', () => {
       foreign,
       own,
       reach: ON_MAIN,
-      lastPushedChangeId: null,
+      pending: pendingIn([]),
       ...over
     });
   const written = async (...args: Parameters<typeof entriesOf>) =>
@@ -196,6 +272,27 @@ describe('entriesOverOwn', () => {
     expect(await written([removed], [change(2)])).toEqual([['DELETE', null]]);
   });
 
+  it('别处建了又删：压缩时整个抵消，可本机也建过同一个编号，这一行还在，照样删掉', async () => {
+    const pair = [
+      change(2, { type: 'INSERT' }),
+      change(3, { type: 'DELETE', patch: null, inversePatch: { title: '第 2 条' } })
+    ];
+    const mine = change(1, { type: 'INSERT' });
+    const [entry, ...others] = await entriesOf(pair, [mine]);
+    expect(others).toEqual([]);
+    expect(entry).toMatchObject({ type: 'DELETE', foreign: true, remote: { id: 3 } });
+    expect(entry.change).toEqual({ patch: null, inversePatch: { title: '第 2 条' } });
+    // 本地没有这一行：没有什么要删；本机删掉之后又建的，更早的不落
+    expect(await entriesOf(pair, [mine], { rows: rowsWith() })).toEqual([]);
+    expect(await entriesOf(pair, [mine, change(4, { type: 'INSERT' })])).toEqual([]);
+  });
+
+  it('没有整个抵消的，不去读本地的行', async () => {
+    const rows = vi.fn();
+    await entriesOf([change(2, { type: 'INSERT' }), change(3, { entityId: 'b' })], [], { rows });
+    expect(rows).not.toHaveBeenCalled();
+  });
+
   it('别的行、当前分支数据里没有的自推变更，都不参与', async () => {
     const own = [
       change(2, { entityId: 'b' }),
@@ -207,17 +304,36 @@ describe('entriesOverOwn', () => {
     expect(await written([change(1)], [change(6, { localId: 10 })], { reach: ON_LEAF })).toEqual([['UPDATE', {}]]);
   });
 
-  it('祖先分支上分叉前还没推的排在最后；分叉后的、推过的、推送水位以内的不算', async () => {
-    const changeRepo = changeTable([
+  it('自推的照抄、补记过：本地 id 比分叉点大，照本机日志里的位置算；日志里对不上同一行的不算', async () => {
+    const own = [change(6, { localId: 12 })];
+    const landed = async (logged: LocalChange) =>
+      written([change(1)], own, { reach: ON_LEAF, changeRepo: changeTable([logged]) });
+    expect(await landed({ id: 12, localId: 3, remoteId: 6 })).toEqual([['UPDATE', {}]]);
+    expect(await landed({ id: 12, localId: 11, remoteId: 6 })).toEqual([['UPDATE', { title: '第 1 条' }]]);
+    expect(await landed({ id: 12, localId: 3, remoteId: 6, entityId: 'b' })).toEqual([
+      ['UPDATE', { title: '第 1 条' }]
+    ]);
+  });
+
+  it('祖先分支上没推的，别人也在祖先分支上改：不去掉，交给冲突裁决', async () => {
+    const pending = pendingIn([{ id: 10, remoteId: null, patch: { title: '还没推的' } }], ON_LEAF);
+    expect(await written([change(1)], [], { reach: ON_LEAF, pending })).toEqual([['UPDATE', { title: '第 1 条' }]]);
+  });
+
+  it('别人在下级分支上改：祖先分支上分叉前还没推的排在最后；分叉后的、推过的、推送水位以内的不算', async () => {
+    const rows: LocalChange[] = [
       { id: 2, remoteId: null, patch: { a: '推送水位以内' } },
       { id: 9, remoteId: 70, patch: { b: '推过了' } },
       { id: 10, remoteId: null, patch: { title: '还没推的' } },
       { id: 11, remoteId: null, patch: { c: '分叉之后' } },
       { id: 12, remoteId: null, branchId: 'leaf', patch: { d: '当前分支上的，走冲突裁决' } }
-    ]);
-    const theirs = change(1, { patch: { a: 1, b: 1, c: 1, d: 1, title: '别人的' } });
+    ];
+    const theirs = change(1, { branchId: 'leaf', patch: { a: 1, b: 1, c: 1, d: 1, title: '别人的' } });
     const own = [change(5, { localId: 3, patch: { title: '推过的' } })];
-    const [entry] = await entriesOf([theirs], own, { reach: ON_LEAF, changeRepo, lastPushedChangeId: 2 });
+    const [entry] = await entriesOf([theirs], own, {
+      reach: ON_LEAF,
+      pending: pendingIn(rows, ON_LEAF, 2)
+    });
     expect(entry.change.patch).toEqual({ a: 1, b: 1, c: 1, d: 1 });
     expect(entry.whenRemoteWins?.patch).toMatchObject({ title: '还没推的' });
   });
@@ -226,7 +342,7 @@ describe('entriesOverOwn', () => {
     const inserted = { type: 'INSERT', remoteId: null, patch: { id: 'a', title: '我的' }, inversePatch: null } as const;
     const removed = { type: 'DELETE', remoteId: null, patch: null, inversePatch: { title: '我的' } } as const;
     const landed = async (rows: LocalChange[], reach = ON_LEAF) =>
-      (await entriesOf([change(1)], [], { reach, changeRepo: changeTable(rows) })).length;
+      (await entriesOf([change(1, { branchId: 'leaf' })], [], { reach, pending: pendingIn(rows, reach) })).length;
 
     it('新建又删除：远端永远收不到，别人的照落', async () => {
       expect(
@@ -251,9 +367,9 @@ describe('entriesOverOwn', () => {
         { id: 5, ...inserted },
         { id: 6, ...removed }
       ];
-      const changeRepo = changeTable([...cancelled, { id: 8, remoteId: null, patch: { title: '我后来改的' } }]);
-      const theirs = change(1, { patch: { title: '别人的', note: '别人的备注' } });
-      expect(await written([theirs], [], { reach: ON_LEAF, changeRepo })).toEqual([['UPDATE', { note: '别人的备注' }]]);
+      const pending = pendingIn([...cancelled, { id: 8, remoteId: null, patch: { title: '我后来改的' } }], ON_LEAF);
+      const theirs = change(1, { branchId: 'leaf', patch: { title: '别人的', note: '别人的备注' } });
+      expect(await written([theirs], [], { reach: ON_LEAF, pending })).toEqual([['UPDATE', { note: '别人的备注' }]]);
       // 又新建的那次在分叉之后：不在当前分支的数据里，之前抵消掉的那对也不能替它挡
       expect(await landed([...cancelled, { id: 12, ...inserted }])).toBe(1);
     });
@@ -298,7 +414,7 @@ describe('entriesOverOwn', () => {
 
   describe('重建的行带着只读字段，修改写不进去', () => {
     const at = '2026-12-25T09:00:00.000Z';
-    const local = { id: 'a', code: 'X1', stamp: new Date(at), updatedBy: '我' };
+    const local = { id: 'a', code: 'X1', stamp: new Date(at), rank: 2, flags: { limit: true }, updatedBy: '我' };
     const rows: OwnLaterRequest['rows'] = () => ({ find: async () => [local] }) as never;
     const rebuilt = (values: object) =>
       written(
@@ -311,6 +427,12 @@ describe('entriesOverOwn', () => {
       const values = { code: 'X2', stamp: at };
       expect(await rebuilt(values)).toEqual([['INSERT', { id: 'a', title: '我的', updatedBy: '别人', ...values }]]);
       expect((await rebuilt({ code: 'X1', stamp: '2026-12-25T10:00:00.000Z' }))[0][0]).toBe('INSERT');
+      expect((await rebuilt({ flags: { limit: 10 } }))[0][0]).toBe('INSERT');
+    });
+
+    it('只是写法不同：算一样', async () => {
+      const values = { rank: '2.00', flags: '{"limit":true}' };
+      expect(await rebuilt(values)).toEqual([['UPDATE', { id: 'a', updatedBy: '别人', ...values }]]);
     });
 
     it('和本地一样，或只有簿记字段不同：照样只写没被改过的字段', async () => {
@@ -320,12 +442,12 @@ describe('entriesOverOwn', () => {
   });
 
   it('整数主键：远端的行 id 是字符串，本地存的是数字或 bigint，照样认得', async () => {
-    const changeRepo = changeTable([
+    const rows = [
       { id: 9, remoteId: null, entityId: 7, patch: { title: '数字主键' } },
       { id: 10, remoteId: null, entityId: 8n, patch: { title: 'bigint 主键' } }
-    ]);
-    const theirs = [change(1, { entityId: '7' }), change(2, { entityId: '8' })];
-    const entries = await entriesOf(theirs, [], { reach: ON_LEAF, changeRepo });
+    ];
+    const theirs = ['7', '8'].map((entityId, index) => change(index + 1, { entityId, branchId: 'leaf' }));
+    const entries = await entriesOf(theirs, [], { reach: ON_LEAF, pending: pendingIn(rows, ON_LEAF) });
     expect(entries.map(entry => entry.whenRemoteWins?.patch)).toEqual([
       { title: '数字主键' },
       { title: 'bigint 主键' }
@@ -334,8 +456,7 @@ describe('entriesOverOwn', () => {
 });
 
 describe('本机还有没推的改动', () => {
-  const pendingOf = (rows: LocalChange[], ids: string[]) =>
-    queryPendingLocalChanges(changeTable(rows), 'public', 'Doc', 'main', null, ids);
+  const pendingOf = (rows: LocalChange[], ids: string[]) => pendingIn(rows).against(Doc, ids);
 
   const appliedWhen = async (type: 'KEEP_REMOTE' | 'KEEP_LOCAL') => {
     const [entry] = await entriesOverOwn({
@@ -346,7 +467,7 @@ describe('本机还有没推的改动', () => {
       foreign: [change(1, { patch: { note: '别人的备注' } })],
       own: [change(2, { patch: { title: '推过的', listId: 'p2' } })],
       reach: ON_MAIN,
-      lastPushedChangeId: null
+      pending: pendingIn([])
     });
     const rows = [{ id: 9, remoteId: null, patch: { title: '还没推的' } }];
     const { applyActions } = await resolveConflictsAndBuildActions([entry], await pendingOf(rows, ['a']), {
@@ -363,8 +484,8 @@ describe('本机还有没推的改动', () => {
     expect(await appliedWhen('KEEP_REMOTE')).toEqual([{ title: '推过的', note: '别人的备注' }]);
   });
 
-  it('判本机赢：什么都不写', async () => {
-    expect(await appliedWhen('KEEP_LOCAL')).toEqual([]);
+  it('判本机赢：别人改过、本机没动过的字段照样写', async () => {
+    expect(await appliedWhen('KEEP_LOCAL')).toEqual([{ note: '别人的备注' }]);
   });
 
   it('整数主键：按远端那一侧的写法出键，两边对得上', async () => {

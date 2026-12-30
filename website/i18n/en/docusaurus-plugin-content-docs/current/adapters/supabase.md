@@ -28,8 +28,8 @@ All data changes are recorded in a single `AiaoRxChange` table (rather than per 
 - `patch` / `inversePatch` — forward and inverse patches (for undo)
 - `clientId` — identifier of the client that initiated the change (for filtering out its own changes)
 - `createdAt` / `updatedAt` — in a pushed write's log, `createdAt` is the change's local edit time and `updatedAt` is the push time.
-  The puller's LWW conflict resolution compares `createdAt` against the edit time of its own pending pushes; both sides must be the same kind of time.
-  Edit times are kept between 1970 and the current time of the server: when the clock of a device is ahead, the current time of the server is recorded
+  When a pull merges changes, it compares `createdAt` against the edit time of its own pending pushes; both sides must be the same kind of time.
+  Ordinary edit times stay between 1970 and the server’s current time. Recreated parent rows retain their timestamp marker. See [Rows created on the remote again](../collaboration/sync.md#rows-created-on-the-remote-again)
 - `columnTimes` — remote only. Several edits to one record in one push become one log entry, and this holds the time each column was last edited. It is not written when all columns were edited at the same moment
 
 ### Sync cursor
@@ -209,7 +209,7 @@ Bucketed entities can be created, updated and deleted locally like any other ent
 - When a row changes bucket (for example from public to tenant-internal), the old bucket gets a removal without content and the new bucket gets a write. A client that can only read the old bucket deletes the row on its next sync.
 - The RLS of the business table decides whether a write is allowed. A rejected change is aligned to the remote row locally, and the rejected list is in `lastRejections` of `rx.syncState` (see [Rejected pushes](../plugins/rx-plugin-sync/README.md#rejected-pushes)). When a caller is removed from a bucket, the local cleanup skips rows that have not been pushed; their later push is rejected and they are aligned in the same way.
 - A successful push clears the undo history, and pushed changes can no longer be undone. The history is also cleared after a pull rewrites local data. Changes that have not been pushed still wait to be pushed.
-- Conflicts with remote changes use the conflict resolution of pulls (by default LWW on the edit time).
+- Conflicts with remote changes use the [conflict resolution](../collaboration/sync.md#conflict-resolution) of pulls: by default changes are merged by field, and the later edit of the same field wins.
 - Pushes run in the same order as for tables without buckets. When a child row moves to another parent and the old parent is deleted, the old parent is deleted only after the child has moved, even if the child changed bucket (see [Push order](../collaboration/sync.md#push-order)). This covers pushes only. Another device that pulls such a move can still lose the child row: with a `CASCADE` foreign key, it goes when the old parent is deleted locally.
 
 The short forms of entity write permissions (`'both'` / `'system'`) are static metadata and cannot tell identities apart. To check by identity locally, declare a scope and the required permissions on the entity ([Check member permissions locally](#check-member-permissions-locally)). Without that declaration, the application disables the write entry points for identities that must not write (for example an anon visitor who only reads public data). Even if such a visitor writes locally, the change cannot be pushed, because anon cannot call the push. To tell admins from staff in one tenant, see [Configure member permissions](#configure-member-permissions).

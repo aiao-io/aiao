@@ -23,9 +23,19 @@ describe('打包后的 package.json', () => {
 
   it('带服务端入口与启动、安装两个命令，不带只给测试用的入口', () => {
     expect(Object.keys(manifest.exports)).toEqual(
-      expect.arrayContaining(['.', './auth', './server', './schema', './offline-shell', './messages', './tailwind.css'])
+      expect.arrayContaining([
+        '.',
+        './auth',
+        './page',
+        './server',
+        './schema',
+        './offline-shell',
+        './messages',
+        './tailwind.css'
+      ])
     );
-    expect(manifest.exports).not.toHaveProperty('./testing');
+    expect(Object.keys(source.exports).filter(entry => entry.startsWith('./testing')).length).toBeGreaterThan(1);
+    expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([]);
     expect(manifest.bin).toEqual({
       'rx-admin-collaboration': './dist/server/bootstrap.js',
       'rx-admin-collaboration-serve': './dist/server/main.js'

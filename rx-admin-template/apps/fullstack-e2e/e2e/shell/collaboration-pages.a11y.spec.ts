@@ -1,6 +1,6 @@
+import { roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { roleFixture } from '../fixtures.js';
 import { violations } from '../support/a11y.js';
 import {
   accountContext,

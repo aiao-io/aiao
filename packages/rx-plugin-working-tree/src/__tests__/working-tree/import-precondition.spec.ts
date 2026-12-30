@@ -12,7 +12,17 @@
  */
 
 import type { TransactionExecutor } from '@aiao/rx';
-import { AiaoRx, Entity, EntityBase, getEntityMetadata, PropertyType, RelationKind, SyncType } from '@aiao/rx';
+import {
+  AiaoRx,
+  Entity,
+  EntityBase,
+  getEntityMetadata,
+  NO_COLUMN_DEFAULTS,
+  PropertyType,
+  RelationKind,
+  SyncType,
+  WorktreeTableSet
+} from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { describe, expect, it } from 'vitest';
 import type { CommitWriteContext } from '../../commit/commit-context.js';
@@ -211,14 +221,19 @@ describe('comparablePreImageValue：业务行与单元放到同一个刻度上',
   });
 });
 
-/** 一个列名撞上 `Object.prototype` 成员（`valueOf`）的实体。 */
+/** 一个列名撞上 `Object.prototype` 成员（`valueOf`）的实体，另带三种默认值各一列。 */
 @Entity({
   name: 'PreImageInherited',
   namespace: 'app',
   tableName: 'pre_image_inherited',
   properties: [
     { name: 'title', type: PropertyType.string },
-    { name: 'valueOf', type: PropertyType.string, nullable: true }
+    { name: 'valueOf', type: PropertyType.string, nullable: true },
+    { name: 'token', type: PropertyType.string, nullable: true, default: () => crypto.randomUUID() },
+    { name: 'stamp', type: PropertyType.string, default: () => crypto.randomUUID() },
+    { name: 'state', type: PropertyType.string, nullable: true, default: 'draft' },
+    { name: 'seenAt', type: PropertyType.date, nullable: true, default: 'CURRENT_TIMESTAMP' },
+    { name: 'filedAt', type: PropertyType.date, default: 'CURRENT_TIMESTAMP' }
   ]
 })
 class PreImageInherited extends EntityBase {}
@@ -234,7 +249,12 @@ new AiaoRx({
 
 describe('findImportPreconditionMismatch：批内插入的行没给的列', () => {
   /** 一个只认这一张表的执行器：表里一行都没有，读回来的都是空结果集。 */
-  const emptyTableExecutor = { tableRef: () => '"pre_image_inherited"', query: async () => ({ rows: [] }) };
+  const emptyTableExecutor = {
+    tableRef: () => '"pre_image_inherited"',
+    tableSet: WorktreeTableSet.MAIN,
+    query: async () => ({ rows: [] }),
+    columnDefaults: async () => ({ ...NO_COLUMN_DEFAULTS, values: new Map([['state', '补列时的值']]) })
+  };
 
   /** 解析得到 {@link INHERITED} 的上下文；前像核对只用得到 `codec`。 */
   const context = { codec: { resolveTargetMetadata: () => INHERITED } };
@@ -251,8 +271,8 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
 
   /** 这一行上的一个单元。 */
   const unitOf = (
-    operation: 'insert' | 'update',
-    patch: Record<string, unknown>,
+    operation: 'insert' | 'update' | 'delete',
+    patch: Record<string, unknown> | null,
     inversePatch: Record<string, unknown> | null
   ) => ({
     unitId: `unit-${operation}`,
@@ -278,5 +298,26 @@ describe('findImportPreconditionMismatch：批内插入的行没给的列', () =
     );
 
     expect(mismatch).toBeUndefined();
+  });
+
+  it.each([
+    ['可空、默认值是函数：适配器留空，按空核对', { token: null }, undefined],
+    ['必填、默认值是函数：写入时才知道，判成对不上', { stamp: null }, 'unit-delete'],
+    ['可空、默认值是当前时刻：适配器留空，按空核对', { seenAt: null }, undefined],
+    ['必填、默认值是当前时刻：写入时才知道，判成对不上', { filedAt: 'CURRENT_TIMESTAMP' }, 'unit-delete'],
+    ['列上有常量默认值：按它核对', { state: '补列时的值' }, undefined],
+    ['列上有常量默认值：与它不同就对不上，现在声明的默认值也不行', { state: 'draft' }, 'unit-delete']
+  ])('%s', async (_case, inversePatch, unitId) => {
+    const mismatch = await findImportPreconditionMismatch(
+      emptyTableExecutor as unknown as TransactionExecutor,
+      context as unknown as CommitWriteContext,
+      domain,
+      [
+        { commitId: 'c1', units: [unitOf('insert', { title: 'a' }, null)] },
+        { commitId: 'c2', units: [unitOf('delete', null, inversePatch)] }
+      ]
+    );
+
+    expect(mismatch?.unitId).toBe(unitId);
   });
 });

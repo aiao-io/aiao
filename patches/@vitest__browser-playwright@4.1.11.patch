@@ -1,8 +1,8 @@
 diff --git a/dist/index.js b/dist/index.js
-index f690b4d092a93d8a5fc5da4450eb24135a73c929..28e979b85432bb19d7cdb4ed2e8a7248bb3045bf 100644
+index f690b4d092a93d8a5fc5da4450eb24135a73c929..c3cdfcccf2ef05834a95f0fee44d3bd2dc1c19ab 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -948,6 +948,29 @@ class PlaywrightBrowserProvider {
+@@ -948,6 +948,43 @@ class PlaywrightBrowserProvider {
  	createMocker() {
  		const idPredicates = new Map();
  		const sessionIds = new Map();
@@ -13,26 +13,40 @@ index f690b4d092a93d8a5fc5da4450eb24135a73c929..28e979b85432bb19d7cdb4ed2e8a7248
 +		const isProbe = (url) => url.pathname === probePath;
 +		const interceptions = new Map();
 +		const waitForInterception = async (sessionId) => {
-+			const { page, frame } = this.getCommandsContext(sessionId);
++			const page = this.getPage(sessionId);
 +			await page.context().route(isProbe, (route) => route.fulfill({
 +				body: "export default true;",
 +				headers: getHeaders(this.project.browser.vite.config)
 +			}));
-+			const tester = await frame();
 +			const deadline = Date.now() + 1e4;
++			let cause;
 +			for (let attempt = 0; Date.now() < deadline; attempt++) {
-+				const url = new URL(`${probePath}?attempt=${attempt}`, tester.url()).href;
-+				const intercepted = await tester.evaluate((probe) => import(probe).then((module) => module.default === true, () => false), url);
-+				if (intercepted) {
-+					return;
++				// 每轮重新取：换文件时旧 iframe 已经从页面删掉，Playwright 可能还没收到通知，取到的仍是旧的；
++				// 刚挂上的新 iframe 也可能还没有名字
++				const tester = page.frames().filter((frame) => frame.name() === "vitest-iframe").at(-1);
++				try {
++					if (!tester) {
++						throw new Error(`The page has no "vitest-iframe" yet.`);
++					}
++					const url = new URL(`${probePath}?attempt=${attempt}`, tester.url()).href;
++					const intercepted = await tester.evaluate((probe) => import(probe).then((module) => module.default === true, () => false), url);
++					if (intercepted) {
++						return;
++					}
++				} catch (error) {
++					if (page.isClosed()) {
++						throw error;
++					}
++					cause = error;
++					await new Promise((resolve) => setTimeout(resolve, 10));
 +				}
 +			}
-+			throw new Error("[vitest] The tester page did not pick up request interception within 10s, vi.mock() would load the original modules.");
++			throw new Error("[vitest] The tester page did not pick up request interception within 10s, vi.mock() would load the original modules.", { cause });
 +		};
  		function createPredicate(url) {
  			const moduleUrl = new URL(url, "http://localhost");
  			const predicate = (url) => {
-@@ -1044,6 +1067,10 @@ class PlaywrightBrowserProvider {
+@@ -1044,6 +1081,10 @@ class PlaywrightBrowserProvider {
  						});
  					} else ;
  				});
@@ -43,7 +57,7 @@ index f690b4d092a93d8a5fc5da4450eb24135a73c929..28e979b85432bb19d7cdb4ed2e8a7248
  			},
  			delete: async (sessionId, id) => {
  				const page = this.getPage(sessionId);
-@@ -1064,6 +1091,9 @@ class PlaywrightBrowserProvider {
+@@ -1064,6 +1105,9 @@ class PlaywrightBrowserProvider {
  					}
  					return null;
  				});

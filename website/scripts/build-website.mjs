@@ -10,7 +10,7 @@
  * @module build-website
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,22 +37,35 @@ export function getPackageNames() {
     .sort();
 }
 
-/** 构建步骤，按依赖顺序排列；`postBuild` 在对应命令成功后执行。 */
+/**
+ * 构建步骤，按依赖顺序排列；`postBuild` 在对应命令成功后执行。
+ *
+ * @remarks
+ * `args` 是交给 `pnpm` 的参数，一项一个参数、不拼成命令行：其中的包名来自磁盘目录名，
+ * 拼进命令行就会被 shell 再解释一遍。
+ */
 export const steps = [
   {
     name: '构建核心库',
     // orbit-protocol 位于 modules/orbit，getPackageNames() 扫不到，只能显式列上。它是文档站宿主唯一
     // 需要的 modules/ 成员：Docusaurus 的 webpack 不认 tsconfig paths，只能顺着 node_modules
     // 软链读 package.json 的 exports，也就是这份 dist。
-    command: `pnpm nx run-many -t build -p ${getPackageNames().join(' ')} orbit-protocol`
+    args: ['nx', 'run-many', '-t', 'build', '-p', ...getPackageNames(), 'orbit-protocol']
   },
   {
     name: '构建 React 演示',
-    command: 'pnpm exec vite build apps/dev-rx-react --base=/demo/react/ --outDir=../../website/public/demo/react'
+    args: [
+      'exec',
+      'vite',
+      'build',
+      'apps/dev-rx-react',
+      '--base=/demo/react/',
+      '--outDir=../../website/public/demo/react'
+    ]
   },
   {
     name: '构建 Vue 演示',
-    command: 'pnpm exec vite build apps/dev-rx-vue --base=/demo/vue/ --outDir=../../website/public/demo/vue'
+    args: ['exec', 'vite', 'build', 'apps/dev-rx-vue', '--base=/demo/vue/', '--outDir=../../website/public/demo/vue']
   },
   {
     name: '构建 Angular 演示',
@@ -66,9 +79,14 @@ export const steps = [
     // defaultConfiguration。于是 `production,website` 只跑成 production，baseHref 与
     // outputPath 全部丢失，产物落回 dist/apps/dev-rx-angular，构建照样报成功，
     // 直到下面的 cpSync 撞上 ENOENT 才暴露——2026-08-16 的网站部署就死在这里。
-    command:
-      'pnpm nx build dev-rx-angular --configuration=production' +
-      ' --baseHref=/demo/angular/ --outputPath=dist/apps/dev-rx-angular-website',
+    args: [
+      'nx',
+      'build',
+      'dev-rx-angular',
+      '--configuration=production',
+      '--baseHref=/demo/angular/',
+      '--outputPath=dist/apps/dev-rx-angular-website'
+    ],
     postBuild: () => {
       const targetDir = join(repoRoot, 'website/public/demo/angular');
       console.log('  → 清理 website/public/demo/angular');
@@ -80,7 +98,7 @@ export const steps = [
   },
   {
     name: '构建 Benchmarks 页面',
-    command: 'pnpm nx build-website benchmarks',
+    args: ['nx', 'build-website', 'benchmarks'],
     postBuild: () => {
       // 只清理 build 输出目录里可能遗留的旧产物；public/ 下的源文件要留给 Docusaurus 处理。
       for (const stale of ['website/build/benchmarks-app', 'website/build/benchmarks.html']) {
@@ -93,11 +111,11 @@ export const steps = [
   },
   {
     name: '生成 API 文档',
-    command: 'pnpm nx api-docs website'
+    args: ['nx', 'api-docs', 'website']
   },
   {
     name: '构建 Docusaurus 网站',
-    command: 'pnpm nx site-build website',
+    args: ['nx', 'site-build', 'website'],
     postBuild: () => prepareAssets(join(repoRoot, 'website/build'))
   }
 ];
@@ -119,15 +137,17 @@ async function runSteps() {
       // 的 babel 走 dev JSX 编译）与 docusaurus（rspack 的 jsx.development）产出 jsxDEV 调用，
       // Docusaurus SSG 渲染时 jsxDEV 不可用，首页即崩（托管 preview 环境中的
       // NODE_ENV=development 正是这样触发的）。显式覆盖，让本脚本从任何环境调用都一致。
-      execSync(step.command, {
+      execFileSync('pnpm', step.args, {
         stdio: 'inherit',
         cwd: repoRoot,
-        env: { ...process.env, NODE_ENV: 'production' }
+        env: { ...process.env, NODE_ENV: 'production' },
+        // Windows 上的 pnpm 是 .cmd，只能经 shell 启动；其他平台不经 shell。
+        shell: process.platform === 'win32'
       });
       await step.postBuild?.();
     } catch (error) {
       console.error(`❌ ${step.name} 失败`);
-      // execSync 失败时 stdio:'inherit' 已经把子进程的报错打全了，再打一遍 JS 错误只是噪音；
+      // 子命令失败时 stdio:'inherit' 已经把子进程的报错打全了，再打一遍 JS 错误只是噪音；
       // 但 postBuild 抛出时没有子进程输出，不打就彻底无痕——原来的裸 catch 丢的正是这类错误。
       const childStatus = Number.isInteger(error?.status) ? error.status : undefined;
       if (childStatus === undefined) console.error(error);

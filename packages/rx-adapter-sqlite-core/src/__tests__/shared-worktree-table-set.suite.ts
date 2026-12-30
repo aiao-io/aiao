@@ -205,7 +205,7 @@ export function worktreeTableSetSuite(factory: AdapterFactory): void {
 
     // 拉取回填与 QueryCache 写入都走关触发器的写（withTriggersDisabled）
     it('关触发器的写（拉取）不写分支表，也不动影子表的触发器', async () => {
-      const target = { tableSet: adapter.tableSet, schema: () => [] };
+      const target = { tableSet: adapter.tableSet, includesCascades: false, schema: () => [] };
       const written = await branchWritesDuring(() =>
         execute_switch_actions(adapter, { target, deletes: [], inserts: [], updates: [] }, true)
       );

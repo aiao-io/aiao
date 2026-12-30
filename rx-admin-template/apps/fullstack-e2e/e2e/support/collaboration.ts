@@ -1,10 +1,9 @@
+import type { Fixture } from '@aiao/rx-collaboration/testing/e2e';
+import { serverToken, testPointsKey } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { fillSettled, showMainMenu } from './editor.js';
 import { t } from './i18n.js';
-import { serverToken } from './members.js';
 import { firstOpenOnNewDevice } from './session.js';
-import type { Fixture } from './types.js';
 import { attachWebLocks } from './web-locks.js';
 
 /** 顶栏分支芯片（ADMIN-US-249）：当前位置与状态。 */

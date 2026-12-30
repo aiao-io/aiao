@@ -119,7 +119,7 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 1. 定目标（发布记录里当前之前最近一次上线的发布，或 `--to`），目标的发布目录与清单必须还在；
 2. **函数回到目标发布的产物**：函数链接指向它，以它的发布 ID 重建函数容器，等健康检查报出目标 ID（生产：用目标发布里保存的 `dist/collaboration.js` 在 `packages/rx-collaboration/` 重新 `supabase functions deploy`，并 `supabase secrets set ADMIN_RELEASE=<目标 ID>`）；
 3. **三端切回**：`current` 原子地指向目标发布，核对三端送出目标发布的页面（生产：静态托管回滚到上一个部署）；
-4. **迁移不回退**：列出当前发布有、目标发布没有的迁移，以及 [`migrations.json`](migrations.json) 里它们的回滚与前向修复说明；
+4. **迁移不回退**：列出当前发布有、目标发布没有的迁移，以及协作包的 [`supabase/migrations.json`](../../packages/rx-collaboration/supabase/migrations.json) 里它们的回滚与前向修复说明；
 5. 健康检查通过后写发布记录（`result: rolled_back`）。
 
 工作台的数据（主干、分支、变更请求与审计）都在数据库里，回滚应用不动它们。前提是每个迁移对上一版代码兼容（只增不删、不改语义）；做不到的迁移必须拆成「先加、再切代码、最后删」几次发布。
@@ -150,7 +150,7 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 
 ### 各迁移的回滚说明
 
-完整内容（含 SQL）在 [`migrations.json`](migrations.json)，新增迁移必须在那里登记，`deploy-test` 核对每个迁移文件都有完整的说明。各条能不能撤销、对数据的影响与前向修复都以那份文件为准，这里不另抄一份表。只看 `reversible` 不够，动手之前先读那一条的 `rollback`（语句、前提与先后）与 `dataImpact`：标 `true` 的撤销时也可能丢数据，例如 `202612020245_notification_kinds.sql` 的回滚删掉没有变更请求的通知，以及通知的 `kind`、`details` 两列；标 `false` 的有几条在同一阶段之内仍可以撤销，例如 `202612130282_public_catalog.sql`，语句同样写在 `rollback` 里。`rollback` 写明不回滚又没有给出撤销语句的（`rx_team` SQL 都是），出错时按 `forwardFix` 前向修复。
+完整内容（含 SQL）在协作包的 [`supabase/migrations.json`](../../packages/rx-collaboration/supabase/migrations.json)，新增迁移必须在那里登记，`deploy-test` 核对每个迁移文件都有完整的说明。各条能不能撤销、对数据的影响与前向修复都以那份文件为准，这里不另抄一份表。只看 `reversible` 不够，动手之前先读那一条的 `rollback`（语句、前提与先后）与 `dataImpact`：标 `true` 的撤销时也可能丢数据，例如 `202612020245_notification_kinds.sql` 的回滚删掉没有变更请求的通知，以及通知的 `kind`、`details` 两列；标 `false` 的有几条在同一阶段之内仍可以撤销，例如 `202612130282_public_catalog.sql`，语句同样写在 `rollback` 里。`rollback` 写明不回滚又没有给出撤销语句的（`rx_team` SQL 都是），出错时按 `forwardFix` 前向修复。
 
 **回滚登记了日志的表**（`202612130282`、`202612130284`、`202612130285`、`202612130286`）：删表的同时要删掉它在 `public.rx_sync_entity` 里的登记，`migrations.json` 里这几条的回滚语句已经包含这一步。只删表不删登记时，下一次部署重建的表没有日志触发器，登记的辅助步骤 `ensure_sync_registration()` 报偏差，提示的 `repair_sync_registration()` 也救不回来（表只存在于失败的迁移事务里），安装步骤一直停在第 1 步。删掉登记之后重新部署按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化。几条之间有依赖，按倒序回滚：先 `202612130286`，再 `202612130285`、`202612130284`、`202612130282`，`202612130281` 最后（通常不回滚）。协作包的集成用例 `install.integration.spec.ts` 照这些语句倒序回滚、再走一遍安装步骤，核对通过。
 

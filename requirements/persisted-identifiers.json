@@ -127,6 +127,14 @@
       "canonicalFiles": ["packages/rx/src/system/identity-binding.ts"]
     },
     {
+      "id": "system.watermark.remote-rebind",
+      "level": "D",
+      "state": "frozen",
+      "old": "__rx_remote_rebind__",
+      "canonicalFiles": ["packages/rx/src/system/remote-rebind.ts"],
+      "note": "改绑过远端的水位行名；改了，既有库会忘记自己改绑过，从头重拉时又把早就有的行记成新增"
+    },
+    {
       "id": "system.bootstrap-fingerprint",
       "level": "C",
       "state": "migrated",

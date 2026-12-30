@@ -5,8 +5,8 @@
 - **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](../../rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
-- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
-- **全栈浏览器用例不在这里**，在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)：它们测的是模板的应用。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
+- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
+- **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
 
@@ -157,9 +157,21 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                          |
 | `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                           |
 | `./messages`      | 界面词条                                                                                                                                                                  |
+| `./page`          | 应用在工作台里放自己的页面时用的控件与判定，见「应用自己的页面与本机数据」                                                                                                |
 | `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                          |
 | `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
 | `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                       |
+
+**从带订单的旧包升级。** 订单原来在这个包里，现在是模板自己的业务。以前装的 tgz 如果用到下面这些，换包时要一起改；没用到就不用动：
+
+| 去掉的                                                                         | 改用                                                                                                                                  |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` 的订单导出（`OrderBook`、`mountOrderPage()`、`orderDatabaseOptions()` 等） | 从 [`rx-admin-template/packages/orders/`](../../rx-admin-template/packages/orders/) 复制源码，或自己写页面，控件取自 `/page`          |
+| `./auth` 的 `ORDER_PAGE`                                                       | 自己写一份 `WorkbenchPageEntry`                                                                                                       |
+| `mountAccount({ deviceData: { orderDatabase } })`                              | `registerAppLocalData()`                                                                                                              |
+| 功能权限表的 `orders-*` 四行                                                   | 自己的功能表，用 `appFeatureState()` 判定                                                                                             |
+| 订单的 141 条词条                                                              | `registerMessages()`，译文放进自己的翻译运行时                                                                                        |
+| 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面 |
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
 
@@ -648,7 +660,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_ME
 
 浏览器会话由平台会话层（`@aiao/rx-adapter-supabase/session`，平台 US-237；ADMIN-US-223）持有：supabase-js 的会话沿用默认持久化，写入 `localStorage` 的 `admin-collaboration-auth:<Supabase 地址>` 键；离线冷启动按会话层记下的身份恢复（`admin-collaboration-session:<接口前缀>:identity`，只有用户 id、邮箱与会话到期时刻，不含令牌），只沿用未过期的那份。同源页面上的任何脚本注入都能读到其中的 access token 与 refresh token：协作 UI 只用文本节点渲染用户内容，模板使用方新增页面或引入第三方脚本时须保持同等约束并配置 CSP；若改用内存或 `sessionStorage` 存储会话，需要重新验证冷启动离线恢复（ADMIN-US-201 AC#5）。
 
-离线外壳的 Service Worker（`public/collaboration-sw.js`，ADMIN-US-237）以站点根为 scope 注册，只应答工作台路由（站点根与路由清单里的段）、`/local/…` 与旧地址 `/s`、`/s/…`、`/collaboration` 的导航（共用一份外壳文档，旧地址由客户端重定向），登录页与其他地址不应答；资源只缓存同源、不带查询参数的静态资源，不缓存认证、Supabase 读取或命令接口。工作台库打开之后、或 `/local/…` 下本机数据的库连上之后，把当前已加载的资源清单交给它缓存；缓存名随应答范围升版，激活时清掉旧缓存。冷启动离线仍须有未过期的验证记录，且只能打开原用户已缓存且未锁定的分支。主动退出立即锁定本机上下文；远端撤权在在线时经撤权事件或重新验证生效。
+离线外壳的 Service Worker（`public/collaboration-sw.js`，ADMIN-US-237）以站点根为 scope 注册，只应答工作台路由（站点根、路由清单里的段与应用登记的页面，后者写在脚本地址的 `pages` 参数里）、`/local/…` 与旧地址 `/s`、`/s/…`、`/collaboration` 的导航（共用一份外壳文档，旧地址由客户端重定向），登录页与其他地址不应答；资源只缓存同源、不带查询参数的静态资源，不缓存认证、Supabase 读取或命令接口。工作台库打开之后、或 `/local/…` 下本机数据的库连上之后，把当前已加载的资源清单交给它缓存；缓存名随应答范围升版，激活时清掉旧缓存。冷启动离线仍须有未过期的验证记录，且只能打开原用户已缓存且未锁定的分支。主动退出立即锁定本机上下文；远端撤权在在线时经撤权事件或重新验证生效。
 
 ### 实时：失效通知、撤权与在线状态
 
@@ -755,7 +767,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
   - 不要给已有实体加检查、生成列、高级索引（声明了 `method`、`dialects` 或 `expression` 的索引）、条件唯一索引（带 `where`）与区间排他。旧副本打不开，撤掉这条声明再发布一版即可打开；但这期间新建的副本带着这条约束，撤掉之后轮到它们打不开，所以撤掉之前先让这些设备把修改推送上去。
   - 后加的普通唯一索引不影响打开，但旧副本里没有它，在本机拦不住重复的取值。
 - **登记**：初始化登记第一个修订号；更高的修订号只由部署登记（ADMIN-US-246，`nx run rx-collaboration:schema-register`，执行者是 `deploy:<发布 ID>`；`schema-dry-run` 先演练），成员的会话发 `schema` 命令一律被拒绝。登记经平台的 `deployTeamSchema()`（`server/schema-deploy.ts`）：平台的工作台存翻译过的清单，`admin_private.schema_meta` 按修订号只追加 Admin 的描述。能登记的变更是新增实体、给已有实体加可空字段与只改约束。门禁拦下的变更不要绕过它去登记：服务端可能会接受，但已有的本机副本升不上去，那些设备上这个实体的记录就改不了、拉取也会失败。新的修订号必须让主干当前的全部记录通过检查，否则以 `checks` 拒绝，`details.checks` 是前 100 条违规明细（实体不在清单里报在 `$record` 上），`details.total` 是总数；登记成功后已有的合并预览随之过期。审计详情不收录清单全文。
-- **已有的本机副本**（ADMIN-US-292）：平台打开旧副本时只补缺的表，缺的列由 `teamDatabaseOptions()` 带上的一条迁移补（`src/client/added-columns.ts`），在平台补表与重建触发器之前执行。补出来的列可空、没有默认值，已有记录的新字段为空；没推送的修改、分支与版本历史不动。新字段参与全文搜索（`searchable: true`）时，这张表的索引随之重建。应用工厂要用 `teamDatabaseOptions()` 生成配置，自己拼 `AiaoRxOptions` 的旧副本补不上列。
+- **已有的本机副本**（ADMIN-US-292）：缺的列由 `teamDatabaseOptions()` 带上的一条迁移补（`src/client/added-columns.ts`），在平台自动补列（US-045）与重建触发器之前执行。补出来的列可空、没有默认值，已有记录的新字段为空；没推送的修改、分支与版本历史不动。平台自己也会补可空的列，这条迁移多做两件事：字段后来收紧成必填的，照样补成可空，不会在打开时报错；新字段参与全文搜索（`searchable: true`）时，这张表的索引随之重建。所以应用工厂要用 `teamDatabaseOptions()` 生成配置，不要自己拼 `AiaoRxOptions`。应用自己的迁移里不要用 `addColumn` 或手写 `ALTER TABLE` 补参与全文搜索的字段：它们排在这条迁移之前，列已经在了，索引就不会重建，这台设备的搜索用不了，直到重新载入本机副本。
 - **还开着旧应用的标签页**：工作台登记了更高的编号之后，拉取、合并之后的落地、打开此设备上没有的分支与重新载入本机副本都不导入新版本，提示「应用有更新，刷新页面后可用」；这时本机副本保持原样，不会先删再失败。版本里有这个应用没有的实体或字段时，即使编号还没读到也不导入。新应用以可写方式打开过同一份副本之后，旧标签页转为只读（表单里有没保存的输入时等它保存或取消，推送、送审等正在进行时等它做完；这期间删除与撤销已经拒绝），只留推送与「刷新页面」；删除、放弃修改、恢复旧版本、切分支、另存为新分支、撤销与重做都拒绝。旧标签页自己也要是带这条保护的版本：从没有它的安装文件升级时，旧标签页只提示刷新，第一次改数据模式之前请大家先刷新或关掉它们。应用回退到旧版时，用过新版的设备同样只能浏览和推送，直到重新发布新版；工作台登记新编号之前回退不受影响。
 - **读取**：只读投影 `admin_schemas` 按修订号返回登记过的清单；客户端按工作台页里的 `schemaVersion` 读取并按修订号缓存，用于只读面板。团队分支的编辑界面与形成版本不读清单：实体与字段来自应用注册在工作台库里的实体元数据。
 - **检查**（`src/checks.ts`）：每条记录依次查必填 → 唯一 → 关联 → 取值，同一阶段按清单的字段顺序，记录按标识排序。取值交给平台的 `validateFieldValue()`；记录里的日期是 JSON 文本，先按 `YYYY-MM-DD` 开头、能解析、且是真实存在的日子严格解码成 `Date`，其余取值一律判为无效日期。平台规则标识映射到协作词条（中英两份都在 `messages.ts`），平台的中文固定文案不直接显示：
@@ -828,7 +840,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 对外是一份只读快照（键清单 `syncWorkbenchKeys`）加 `push` / `pull` / `toggleCenter` 三个命令。三端同名绑定
 `useSyncWorkbench()` / `useSpaceAccess()` 在各应用的 `src/app/shell/sync-workbench.ts`：React 返回快照本身，Angular 每个状态键是
 `Signal`，Vue 每个状态键是 `ComputedRef`，命令三端都是普通函数；对称性由测试子入口的 `assertSyncWorkbenchBinding()` /
-`assertSpaceAccessBinding()` 与 `tests/sync-workbench-bindings.spec.ts` 的源码门禁守住。
+`assertSpaceAccessBinding()` 与模板的 `rx-admin-template/apps/fullstack-e2e/tests/sync-workbench-bindings.spec.ts` 的源码门禁守住。
 
 外壳只从轻量入口（`@aiao/rx-collaboration/auth`）导入位置信号 `shellLocation`、位置标识 `mountShellLocation` 与按钮组槽位
 `mountSyncSlot`：在工作台且首次载入已完成时槽位才动态导入主入口、挂上 `mountSyncGroup`，内核与按钮组的代码不进首屏。顶栏右侧另有两个同类槽位：
@@ -1027,11 +1039,26 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 退出之后的无权访问页沿用 ADMIN-US-233 的 `space-left-notice`，`data-reason` 取 `left`（被移出时是 `removed`），带 `data-unpushed`；给管理员的「成员离开后的遗留」通知行带 `data-notice-kind="member-left"`、`data-branches` 与 `data-requests`，名下没有进行中的分支与变更请求时不发。
 
+## 应用自己的页面与本机数据
+
+协作包的浏览器部分不认识任何业务（服务端还带着模板商城的示例迁移与订单命令，见开头）。应用要在工作台里放自己的页面、另开自己的本机库，用下面几个公开入口接进来，不改协作包的源码。例子是模板的订单包 [`rx-admin-template/packages/orders/`](../../rx-admin-template/packages/orders/)。不带框架怎样挂工作台本身，见 [`apps/rx-collaboration-e2e/page/`](../../apps/rx-collaboration-e2e/page/)；那一页没有登记自己的页面与数据。
+
+| 要做的事               | 入口                                                                                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登记页面               | 一份 `WorkbenchPageEntry[]`，交给 `SpaceRouteBridge`、`spaceRouteOf()` 与菜单；`offlineShell: offlineShellFor(pages)` 让这些页面离线也打得开（页面的段写在离线外壳脚本地址的 `pages` 参数里） |
+| 登记另开的本机库       | `/auth` 的 `registerAppLocalData()`，在挂载账号菜单之前调用：它列进「此设备上的数据」，随工作台副本一起移除（必须给出库工厂 `database`），未推送的条数写进退出账号与退出工作台的确认框        |
+| 补词条                 | `/auth` 的 `registerMessages()`：登记之后 `tx()` 才把这些中文原文交给应用翻译；译文由应用放进自己的翻译运行时，键是 `collaboration.<中文原文>`                                                |
+| 判定自己的功能可不可用 | `/page` 的 `appFeatureState(feature, snapshotGrants(…))`：与内置功能同一套规则。界面不是安全边界，应用的服务端入口要自己判权限                                                                |
+| 用同一套控件画页面     | `/page`：对话框、按钮、表单控件、日期、图标、状态栏右侧的页面信息、未保存输入的登记、每个工作台的锁名与库名                                                                                   |
+
+**测试支持**（都不进 tgz）：`/testing` 是 Node 单测的夹具与三端契约断言；`/testing/source` 核对源码与文档（功能入口、权限组合、停用说法、安装入口、启用的主题，以及页面的词条、文字对比度、站内链接与命令去向）；`/testing/server` 是一次性 PostgreSQL 的集成用例夹具（要 Docker）；`/testing/e2e` 是 Playwright 用例的命令驱动与夹具服务客户端。全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
+
 ## 验证
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:test
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:test-integration
+NX_NO_CLOUD=true pnpm nx run rx-collaboration-e2e:e2e
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --grep ADMIN-US-224 --project=react

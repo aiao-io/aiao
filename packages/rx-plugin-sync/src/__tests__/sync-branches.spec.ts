@@ -1,4 +1,4 @@
-import { AiaoRxChange } from '@aiao/rx';
+import { AiaoRxChange, LOCAL_ONLY_REMOTE_ID } from '@aiao/rx';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { syncBranches } from '../sync-branches.js';
 import { SyncManager } from '../SyncManager.js';
@@ -272,6 +272,18 @@ describe('syncBranches', () => {
       cause: 'ancestor-skipped',
       ancestorId: 'untranslatable-parent'
     });
+  });
+
+  it('远端给的分叉点是 0：按翻译不出跳过，不去配本机自己退回的那些变更', async () => {
+    pullBranchesMock.mockResolvedValue([{ id: 'feature', fromChangeId: LOCAL_ONLY_REMOTE_ID, parentId: 'main' }]);
+    mockBranchRepository.find.mockResolvedValue([LOCAL_MAIN]);
+    // 本机有一条远端号是 0 的变更：照号去找就会找到它
+    resolveRemoteChangeIds({ [LOCAL_ONLY_REMOTE_ID]: 42 });
+
+    const result = await syncBranches(mockVersion);
+
+    expect(result.skipReasons).toEqual({ feature: { cause: 'unresolved-from-change-id' } });
+    expect(mockBranchRepository.create).not.toHaveBeenCalled();
   });
 
   // `__proto__` 过得了 id 校验（只禁空串与 active 哨兵字符）。`skipReasons` 若是对象字面量逐键

@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-08-13
-updated: 2026-11-16
+updated: 2026-12-26
 tags: [collaboration, working-tree, diff, persistence, concurrency, angular, react, vue, accessibility, benchmark]
 ---
 
@@ -175,7 +175,7 @@ A 与 B 都未落地时 C 不可开工。整体固定顺序为
 
 **验收场景**：
 
-- **US2-AC1**：**Given** 工作树包含两个实体的修改，**When** 用户 commit，**Then** 新 commit 同时包含这两个变更，没有「留一个在工作树」的选项；commit 成功后工作树为 clean。
+- **US2-AC1**：**Given** 工作树包含两个实体的修改，**When** 用户 commit，**Then** 新 commit 同时包含这两个变更，没有「留一个在工作树」的选项；commit 成功后工作树为 clean。撤销、重做、合并让父记录换了被引用的值时，子记录写着的复合外键照提交那一刻的业务表写；混着拉取来的改动时不改。
 - **US2-AC2**：**Given** 工作树没有未提交变更，**When** 用户提交，**Then** 操作被拒绝，不创建空 commit，工作树和 HEAD 均不改变。
 - **US2-AC3**：**Given** commit 成功后实体再次被修改，**When** 用户查看 status/diff，**Then** 新变更相对**新 HEAD** 计算并显示为未提交，不与刚提交的内容混在同一份 diff 里。
 - **US2-AC4**：**Given** 工作树包含一个多实体事务，**When** 用户 commit，**Then** 该事务作为一个不可拆分的变更单元写入 commit。
@@ -380,6 +380,15 @@ empty/loading/success/error 判定和恢复建议必须对称。不得让某一�
   版本化实体混用就抛错并回滚整个事务，保证提交边界外零变化，不伪造“首笔 SQL 前即可预知”的能力。
 - 存储配额不足、浏览器禁用持久化或 schema 升级失败：明确报告持久化不可用，禁止把状态伪装成已保存。
 - undo/redo 与 commit 同时触发时按调用顺序串行化；redo 仍是会话级能力，不能被误报为 durable commit。
+- `bigint` / `binary` 列进 `WorkingTreeEntry` 前编成 change codec 的信封，指纹算在编码之后的内容上。0.0.32 及更早没有编：
+  `bigint` 一保存就报 `Do not know how to serialize a BigInt`，字节存成 `{"0":9,…}`，丢弃报错、导出的提交别处导不进。
+- 存坏的字节在读的时候还原，不改写库：未加密的 `binary` 列只可能是字节，键从 `"0"` 起连续、值都是 0–255 的整数时没有第二种
+  解释。还原放在核心的 `decodeAiaoRxChangePatch`，条目、提交与变更日志的全部读取方都经过它；认不出来就抛错并写明实体与字段。
+
+### 已知限制
+
+- 0.0.32 及更早提交过的字节仍以 `{"0":9,…}` 留在不可变历史里，再导出时原样交出去（`contentFingerprint` 算在那一份上，改写就对不上）。
+  0.0.33 起的客户端导得进、读得对，更早的客户端仍然导不进这些提交。
 
 ## 测试要求
 
@@ -415,6 +424,8 @@ empty/loading/success/error 判定和恢复建议必须对称。不得让某一�
   过期删除、QueryCache 排除、raw / `upsertMany` / `deleteByIds` 绕过拒绝）的一致性用例通过率 100%；上述漂移扫描报出的
   未登记批量重写调用点数量为 0。[roadmap 约束 11](../../roadmap.md) 要求把 HTTP 包纳入该扫描的核对范围。
 - QueryCache fixture 必须证明 cache 刷新/淘汰不污染 status，混合事务在持久化前失败。
+- `workingTreeSpecialValuesConformanceSuite` 在同样 6 个后端运行：`bigint` / `binary` 列保存、diff、提交、丢弃、恢复、切分支、
+  导出再导入都是原值；旧版本存坏的条目与提交还原得回来，认不出来的报出实体与字段。
 - 支持字段加密的后端必须扫描 `WorkingTreeEntry` 原始 dump，断言明文哨兵零命中（FR-045 / US2-AC14，整条归阶段 A）。
 
 ### 阶段 B — 提交状态机

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { checkRecords } from './checks.js';
 import { taskCommit } from './commit.testing.js';
 import type { Records, Resolution } from './model.js';
+import { assertRecordsFit } from './records-fit.testing.js';
 import { assertRecords, canonical, copyRecords, mergeRecords as merge3, sameContent, sortRecords } from './records.js';
 import { systemFieldOf } from './schema.js';
-import { assertRecordsFit, assetSchema, diffAssets } from './schema.testing.js';
+import { assetSchema, diffAssets } from './schema.testing.js';
 import { parseCommand, parseTeamCommand } from './server/input.js';
 /** 资产清单下的三方合并：系统字段按清单认出。 */
 const mergeRecords = (base: Records, source: Records, target: Records, resolutions: Resolution[]) =>

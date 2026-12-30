@@ -22,6 +22,7 @@ import { remove_entity_ids_from_cache, transaction_pglite_result } from '../tran
 import { SwitchVersionSqlItem, SwitchVersionSqlResult } from './switch-result.interface.js';
 import { applySwitchWrites } from './switch-writes.js';
 import { withTriggersDisabled } from './with_triggers_disabled.js';
+import { writeLocalChanges } from './write_local_changes.js';
 
 type EntityId = AiaoRxEntityId;
 type SwitchEntity = EntityData & { id: EntityId; createdAt?: Date; updatedAt?: Date };
@@ -87,13 +88,20 @@ export async function applySwitchActions(
   await applySwitchWrites(sink, deletes, [...early, ...inserts, ...late], target);
 }
 
+/**
+ * 执行切换 SQL 并派事件。
+ *
+ * @param adapter - PGlite 适配器
+ * @param switchAction - 已转换的 SQL 操作集合
+ * @param localChanges - 禁用触发器时，同一笔事务里写进变更日志的记录，见 {@link writeLocalChanges}
+ * @param disableTriggers - 是否禁用触发器（拉取等场景，避免把写入记进变更日志）
+ */
 export async function execute_switch_actions(
   adapter: AiaoRxAdapterPGlite,
   switchAction: SwitchVersionSqlResult,
   localChanges?: Omit<AiaoRxChange, 'id'>[],
   disableTriggers = false
 ): Promise<void> {
-  void localChanges;
   // 用 runInTransaction 而非 transaction：调用方（如 merge_branch 的 normal 策略）
   // 可能已经开了事务把多次 mergeChanges 包起来，此时必须复用当前事务而不是再入队自锁。
   const committing = adapter.runInTransaction(async executor => {
@@ -105,7 +113,10 @@ export async function execute_switch_actions(
     const apply = () => applySwitchActions(sink, switchAction);
 
     // 拉取回填摘、挂的是本实例这套表的触发器，只重挂、不碰分支表（US-314 B1.3，见 withTriggersDisabled）
-    await (disableTriggers ? withTriggersDisabled(sink, sink.tableSet, apply) : apply());
+    // 触发器开着时它自己会记，再写一份就重了
+    if (!disableTriggers) return apply();
+    await withTriggersDisabled(sink, sink.tableSet, apply);
+    await writeLocalChanges(sink, localChanges ?? []);
   }, false);
 
   await settleCommitted(committing, () => dispatch_switch_events(adapter, switchAction));

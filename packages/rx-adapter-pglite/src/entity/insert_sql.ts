@@ -6,11 +6,16 @@ import {
   quoteIdentifier,
   transformEntityValueToSql
 } from '../pglite.utils.js';
+import { primaryKeyColumnSql } from '../primary-key-column.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
-import { fillEncryptedDefaults } from './encrypted-defaults.js';
+import { fillInsertDefaults } from './encrypted-defaults.js';
 
 export interface InsertSqlOptions extends IMutationContext {
   encryption?: EncryptionContext;
+  /** 没给值的列已经由调用方补过默认值，剩下的就该留空：重放旧的新增记录时用 */
+  defaultsFilled?: boolean;
+  /** 没有值可写的列（物理列名）：沿用库里这一行现在的值；没有这一行就是空，非空的列会拦下这次写入 */
+  keptColumns?: readonly string[];
 }
 
 /**
@@ -43,8 +48,8 @@ export default async (
     if (metadata.propertyMap.has('createdBy')) entityData['createdBy'] = context.userId;
     if (metadata.propertyMap.has('updatedBy')) entityData['updatedBy'] = context.userId;
   }
-  // 加密列的 DDL 不带 DEFAULT：缺省的在这里补上，随整行封成信封（见 encrypted-defaults）
-  fillEncryptedDefaults(metadata, entityData, new Date());
+  // 加密列的 DDL 不带 DEFAULT，旧库的列上可能没有当前时刻这个默认值：缺省的在这里补上（见 encrypted-defaults）
+  if (!context?.defaultsFilled) fillInsertDefaults(metadata, entityData, new Date());
 
   // 主键不在这里取：entityData 按物理列名为键，自定义主键列下没有 `id`，由 transformEntityValueToSql 两种键都认
   const transformed = await transformEntityValueToSql(metadata, entityData as Partial<IEntity>, context?.encryption);
@@ -54,15 +59,22 @@ export default async (
     if (value === null && isSequenceAssignedPrimaryColumn(metadata, column)) return false;
     return true;
   });
-  const columns = entries.map(([column]) => quoteIdentifier(column)).join(',');
+  const tableName = getTableNameByMetadata(metadata, tableSet);
+  const currentValueSql = (column: string): string => {
+    const primaryKey = primaryKeyColumnSql(metadata);
+    const position = entries.findIndex(([key]) => quoteIdentifier(key) === primaryKey) + 1;
+    return `(SELECT ${column} FROM ${tableName} WHERE ${primaryKey} = $${position})`;
+  };
+  const keptColumns = (context?.keptColumns ?? []).map(quoteIdentifier);
+  const columns = [...entries.map(([column]) => quoteIdentifier(column)), ...keptColumns].join(',');
   const params = entries.map(([, value]) => value);
-  const placeholders = params.map((_, index) => `$${index + 1}`).join(',');
+  const values = [...params.map((_, index) => `$${index + 1}`), ...keptColumns.map(currentValueSql)].join(',');
   const returning = context?.returning === false ? '' : ' RETURNING *';
 
   return {
-    sql: `INSERT INTO ${getTableNameByMetadata(metadata, tableSet)} (${columns}) VALUES (${placeholders})${returning};`,
+    sql: `INSERT INTO ${tableName} (${columns}) VALUES (${values})${returning};`,
     params,
-    // 实际写入的物理列名（未加引号）。upsert 的 ON CONFLICT 列集合必须由它决定，
+    // 按给的值写入的物理列名（未加引号）。upsert 的 ON CONFLICT 列集合必须由它决定，
     // 而不是另行从 metadata 推算 —— 两边各算各的就会对不上（PGL-010）。
     columns: entries.map(([column]) => column)
   };

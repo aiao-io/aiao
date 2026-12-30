@@ -1,3 +1,4 @@
+import { ORDER_PAGE, orderEnMessages, orderZhMessages } from '@aiao/rx-admin-template-orders/entry';
 import type { Permission } from '@aiao/rx-collaboration';
 import { deliveredSpaceRoutes, spaceMenuGroupLabels, workbenchPath } from '@aiao/rx-collaboration/auth';
 import { collaborationEnMessages, collaborationZhMessages } from '@aiao/rx-collaboration/messages';
@@ -27,8 +28,16 @@ describe('工作台的侧栏（ADMIN-US-237；本机工作台库已下线，没�
     const runtime = new I18n({
       locale: 'en',
       catalogs: [
-        { locale: 'en', namespace: 'workbench', messages: { ...domainEnMessages, ...collaborationEnMessages } },
-        { locale: 'zh-Hans', namespace: 'workbench', messages: { ...domainZhMessages, ...collaborationZhMessages } },
+        {
+          locale: 'en',
+          namespace: 'workbench',
+          messages: { ...domainEnMessages, ...collaborationEnMessages, ...orderEnMessages }
+        },
+        {
+          locale: 'zh-Hans',
+          namespace: 'workbench',
+          messages: { ...domainZhMessages, ...collaborationZhMessages, ...orderZhMessages }
+        },
         { locale: 'en', namespace: 'rx-model', messages: domainModelEnMessages },
         { locale: 'zh-Hans', namespace: 'rx-model', messages: domainModelZhMessages }
       ],
@@ -223,7 +232,10 @@ describe('工作台的侧栏（ADMIN-US-237；本机工作台库已下线，没�
   });
 
   it('按功能权限表过滤：五个预设、一名自定义成员与授权未知下的菜单标识与协作包的参照逐项相同，多出或缺少一项即失败（ADMIN-US-242 AC#7、AC#8）', () => {
-    assertSpaceMenuContract('angular/shell/workbench-menu.ts', access => buildSpaceMenu(access));
+    assertSpaceMenuContract('angular/shell/workbench-menu.ts', access => buildSpaceMenu(access), {
+      pages: [ORDER_PAGE],
+      declarations: { [ORDER_PAGE.menu.key]: { requires: ['read'] } }
+    });
   });
 
   it('授权未知时可以浏览：概览、我的修改、实体组与协作组照常，「设置」组不出现（ADMIN-US-242 AC#4）', () => {

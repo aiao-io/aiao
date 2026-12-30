@@ -29,6 +29,7 @@ import type {
   UrlFormat
 } from './metadata-options.interface.js';
 import type { EntityMetadata } from './metadata.interface.js';
+import { isUuidText } from './uuid-text.js';
 
 /**
  * {@link EntityFieldType} 的字符串字面量视图。
@@ -39,8 +40,6 @@ import type { EntityMetadata } from './metadata.interface.js';
  * 字符串值集合，既接受枚举成员也接受等价字面量，同时仍然拒绝枚举外的任意字符串。
  */
 export type EntityFieldTypeName = `${PropertyType}` | 'oneToOne' | 'manyToOne' | 'computed';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ------------------------------------------------------[ 两代校验共用的内部谓词 ]
 //
@@ -55,9 +54,6 @@ const isBlankValue = (value: unknown): boolean => value == null || value === '';
 /** required 缺失判定：空值，或空数组。 */
 const isRequiredMissing = (value: unknown): boolean =>
   isBlankValue(value) || (Array.isArray(value) && value.length === 0);
-
-/** 文本是否为 UUID（大小写不敏感）。 */
-const isUuidText = (text: string): boolean => UUID_RE.test(text);
 
 /**
  * 转成合法 `Date`；无法解析时返回 `null`。

@@ -14,6 +14,7 @@ import {
   bindWorkbenchRecordSource,
   defaultSyncWorkbench,
   mountCollaboration,
+  offlineShellFor,
   SpaceRouteBridge,
   type WorkbenchEntityVisibility
 } from '@aiao/rx-collaboration';
@@ -107,6 +108,8 @@ onMounted(() => {
       schemaVersion: WORKBENCH_SCHEMA_VERSION,
       route: bridge,
       entityVisibility: ENTITY_VISIBILITY,
+      // 离线外壳另外应答登记进工作台的页面（订单页），离线时直接打开也能冷启动
+      offlineShell: offlineShellFor(SPACE_PAGES),
       // 「我的修改」页按外壳的移动端判定把左列表右详情改为上下切换（ADMIN-US-231）
       mobile: workbenchShell.isMobile,
       // 概览与搜索页的宿主设置（ADMIN-US-247、ADMIN-US-267）：搜索每页条数偏好（概览按 2026-12-11 拍板已不含快捷操作）

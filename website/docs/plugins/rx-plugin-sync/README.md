@@ -96,7 +96,9 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 
 三框架经 `useSyncState().lastRejections` 读取（Angular `Signal`、Vue `ComputedRef`、React 快照字段）。
 
-`lastRejections` 只在内存里，重启即空。跨重启要查被拒的变更，直接查 `AiaoRxChange` 中 `rejectedAt` 不为空的行：
+被拒的行随后退回远端的样子，这一步与回执在同一个事务里写，也记进变更日志，`remoteId` 是 `0`（`0.0.33` 起）。`remoteId` 因此有三种取值：为空是还没推送或被拒，大于 0 是远端的变更编号，`0` 是只在本地有的退回。退回的这一条不推送，不算待推，不能撤销，也不出现在操作历史里；自己查 `AiaoRxChange` 时，别把它当成推送过的。退回的字段正被别的行引用时（外键引用的不是 `id`，又带 `onUpdate: CASCADE` 或 `SET_NULL`），引用它的行跟着改外键，也各记一条 `remoteId` 为 `0` 的。它们自己没有被拒，不在 `lastRejections` 里。继承了这次改动的子分支一起退回，规则见[推送顺序](../../collaboration/sync.md#推送顺序)。
+
+`lastRejections` 只在内存里，重启即空。跨重启要查被拒的变更，直接查 `AiaoRxChange` 中 `rejectedAt` 不为空的行。被拒的值也还在这里：新建被拒、本地已经删掉的行，内容在 `patch` 里（加密字段仍是密文）：
 
 ```ts
 import { AiaoRxChange } from '@aiao/rx';

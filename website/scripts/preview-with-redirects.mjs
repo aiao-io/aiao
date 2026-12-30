@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { matchRedirect, resolvePreviewPath } from './preview-paths.mjs';
+import { matchRedirect, readPreviewFile, resolvePreviewPath } from './preview-paths.mjs';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const buildDir = join(__dirname, '../build');
@@ -68,22 +68,16 @@ const server = createServer(async (req, res) => {
     requestPath = requestPath.slice(0, -1);
   }
 
-  let filePath = resolvePreviewPath(buildDir, requestPath);
+  const requestedPath = resolvePreviewPath(buildDir, requestPath);
 
-  if (!filePath) {
+  if (!requestedPath) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not Found');
     return;
   }
 
   try {
-    const stats = await stat(filePath);
-
-    if (stats.isDirectory()) {
-      filePath = join(filePath, 'index.html');
-    }
-
-    const content = await readFile(filePath);
+    const { filePath, content } = await readPreviewFile(requestedPath);
     const ext = extname(filePath);
     const contentType = mimeTypes[ext] || 'application/octet-stream';
 

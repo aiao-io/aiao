@@ -244,7 +244,7 @@ export const createSeededTableSet = async (
   const sink = executor.adapter;
   await executeSwitchStatements(sink, remove_all_triggers_sql(adapter, tableSet));
   for (const EntityType of members) await copyMainRows(executor, getEntityMetadata(EntityType), tableSet);
-  const delta = await convertSwitchResultToSql(adapter, seed.actions, { envelopePassthrough: true, tableSet });
+  const delta = await convertSwitchResultToSql(sink, seed.actions, { envelopePassthrough: true, tableSet });
   await applySwitchActions(sink, delta);
   for (const EntityType of members)
     await raiseSerialSequencesPastRows(executor, getEntityMetadata(EntityType), tableSet);

@@ -1,6 +1,6 @@
-# Aiao 包组合知识（v0.0.31）
+# Aiao 包组合知识（v0.0.32）
 
-事实摘要：`84cfc9bfb98c28fb67be1525da13c7b078910e4635ee9668beefd0843a3c9840`。本文件由事实源、manifest、插件源码与已验证样例生成。
+事实摘要：`8124cb5b9b5775707dfa45633b341443166a4adf3e071a28ec7140a91b3badd0`。本文件由事实源、manifest、插件源码与已验证样例生成。
 安装清单只包含此发布标签树里的包；工作区新增能力见同目录 JSON 的 development 部分。
 情景的插件组合与下方样例取自工作区源码（样例在 CI 中执行过），可能新于此发布标签。
 
@@ -201,7 +201,7 @@ shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 Ai
 下方开发依赖包含 TypeScript、Node 与 PGlite 公共声明所需的 Emscripten 类型。执行 `tsc` 后用 `node` 运行输出文件。
 
 ```sh
-pnpm add @aiao/rx@^0.0.31 @aiao/rx-adapter-pglite@^0.0.31 @aiao/rx-plugin-history@^0.0.31
+pnpm add @aiao/rx@^0.0.32 @aiao/rx-adapter-pglite@^0.0.32 @aiao/rx-plugin-history@^0.0.32
 pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6
 ```
 

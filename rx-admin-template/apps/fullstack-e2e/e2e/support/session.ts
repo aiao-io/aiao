@@ -1,11 +1,9 @@
+import type { Account } from '@aiao/rx-collaboration/testing/e2e';
+import { fixtures, testPointsKey, withServerToken } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import { fixtures } from '../fixtures.js';
 import { t } from './i18n.js';
-import { withServerToken } from './members.js';
-import type { Account } from './types.js';
 import { chooseItemByName } from './ui-sdk.js';
 import { recordWebLocksIn } from './web-locks.js';
 

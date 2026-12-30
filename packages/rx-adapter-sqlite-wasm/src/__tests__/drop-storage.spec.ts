@@ -135,6 +135,20 @@ describe('AiaoRxAdapterSqlite.dropStorage（sqlite-wasm）', () => {
     await expect(handle.dropStorage()).rejects.toThrow(/不支持删除存储/);
   });
 
+  // US-009：别的标签页离开之后要不要重读。每个标签页各有一份的，重读会让转发来的行消失
+  it('seesPeerCommits：memory 各开各的，读不到别的标签页提交的；走 SharedWorker 与落盘的 VFS 都读得到', () => {
+    const instance = new AiaoRx({
+      dbName: 'sees-peer-commits',
+      entities: [],
+      sync: { local: { adapter: 'sqlite-wasm' }, type: SyncType.None }
+    });
+    expect(new AiaoRxAdapterSqlite(instance, { vfs: 'memory' }).seesPeerCommits).toBe(false);
+    expect(new AiaoRxAdapterSqlite(instance, { vfs: 'memory', sharedWorker: true }).seesPeerCommits).toBe(true);
+    for (const vfs of [undefined, 'idb', 'idb-memory', 'opfs', 'fs-handle'] as const) {
+      expect(new AiaoRxAdapterSqlite(instance, { vfs }).seesPeerCommits, vfs).toBe(true);
+    }
+  });
+
   // US-243：判断与删除用同一套位置推导，删不掉的 VFS 也判断不了
   it('inspectStorage：OPFS 看库文件且不建文件；fs-handle 报不支持；memory 断开即无', async () => {
     const instance = new AiaoRx({

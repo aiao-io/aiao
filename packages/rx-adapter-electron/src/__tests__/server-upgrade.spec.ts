@@ -1,7 +1,7 @@
 /**
  * @fileoverview 服务端脚本升级之后，原来的设备不用清空本机数据，接着同步就和数据库一样（US-250）。
  *
- * 旧库装的是 0.0.31 发布时的参考 SQL，从发布标签里取；升级照 `docker/README.md` 的次序，在一个事务里跑完。
+ * 旧库装的是 0.0.33 发布时的参考 SQL，从发布标签里取；升级照 `docker/README.md` 的次序，在一个事务里跑完。
  * 设备是真的客户端，本地库 SQLite 与 PGlite 各跑一遍。浅克隆里没有那个标签时跳过；CI 取来了标签，缺了就报错。
  */
 import {
@@ -36,7 +36,7 @@ import {
 } from './reference-server-fixture.js';
 
 /** 旧库的版本 */
-const RELEASE = 'v0.0.31';
+const RELEASE = 'v0.0.33';
 
 const TEXTS = [
   { name: 'title', type: PropertyType.string },
