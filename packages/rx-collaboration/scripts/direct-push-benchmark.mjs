@@ -14,9 +14,9 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { diffRecords } from '../dist/server/changes.js';
-import { adminReplyOf, entryRequestOf } from '../dist/server/server/command-driver.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { diffRecords } from '../dist/changes.js';
+import { adminReplyOf, entryRequestOf } from '../dist/server/command-driver.js';
+import { CollaborationRepository } from '../dist/server/repository.js';
 import {
   channel,
   command,

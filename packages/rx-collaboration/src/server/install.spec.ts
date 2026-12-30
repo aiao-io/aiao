@@ -489,7 +489,7 @@ describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
   it('从 @aiao/rx-plugin-team 解析包根（与平台日志同步 SQL 一样不复制文件）：源码与编译产物的位置解析到同一个包，七个文件都在，每个自带事务', async () => {
     const root = await teamSqlDirectory();
     expect(root).toBe(fileURLToPath(new URL('../../../rx-plugin-team', import.meta.url)));
-    expect(await teamSqlDirectory(fileURLToPath(new URL('../../dist/server/server', import.meta.url)))).toBe(root);
+    expect(await teamSqlDirectory(fileURLToPath(new URL('../../dist/server', import.meta.url)))).toBe(root);
     for (const [index, body] of (await teamBodies()).entries()) {
       expect(body, teamScripts[index]).toMatch(/^BEGIN;$/m);
       expect(body.trimEnd(), teamScripts[index]).toMatch(/COMMIT;$/);

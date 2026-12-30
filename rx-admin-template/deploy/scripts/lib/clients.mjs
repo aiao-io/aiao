@@ -1,6 +1,6 @@
 /**
  * 验收脚本访问部署栈的客户端（ADMIN-US-217）：supabase-js、协作包的只读访问（`CollaborationReader`）与入口（命令入口与平台的团队路由）。
- * supabase-js 与平台交换格式按协作包的依赖解析，协作包的读取与领域函数取它的服务端构建产物（`rx-collaboration:build-server`）。
+ * supabase-js 与平台交换格式按协作包的依赖解析，协作包的读取与领域函数取它的构建产物（`rx-collaboration:build`）。
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { collaborationRoot, local } from './paths.mjs';
 
 const require = createRequire(path.join(collaborationRoot, 'package.json'));
 const load = specifier => import(pathToFileURL(require.resolve(specifier)).href);
-const dist = file => import(pathToFileURL(path.join(collaborationRoot, 'dist', 'server', file)).href);
+const dist = file => import(pathToFileURL(path.join(collaborationRoot, 'dist', file)).href);
 
 export const { createClient } = await load('@supabase/supabase-js');
 export const { computeCommitExchangeRecordFingerprint } = await load('@aiao/rx-plugin-working-tree/exchange');

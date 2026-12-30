@@ -54,9 +54,8 @@ async function main() {
   const workspace = { teamId: `rollback-${Date.now()}`, appId: 'assets', name: `回滚演练-${randomUUID().slice(0, 6)}` };
   const email = `rollback-${randomUUID()}@example.test`;
   const auth = adminClient(secrets).auth.admin;
-  const { CollaborationRepository } =
-    await import('../../../packages/rx-collaboration/dist/server/server/repository.js');
-  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/server/schema.js');
+  const { CollaborationRepository } = await import('../../../packages/rx-collaboration/dist/server/repository.js');
+  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/schema.js');
   const schema = parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
   const result = { kind: 'rollback-drill', at: new Date().toISOString(), releaseA, workspace: workspace.teamId };
   let accountId;

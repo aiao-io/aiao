@@ -18,7 +18,7 @@
       "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"],
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         },
         {
@@ -66,7 +66,7 @@
       "executor": "nx:run-commands",
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],
@@ -81,7 +81,7 @@
         "command": "tsc -p rx-admin-template/apps/fullstack-e2e/e2e/tsconfig.json --noEmit"
       },
       "metadata": {
-        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：e2e/ 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 rx-collaboration:build-server"
+        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：e2e/ 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 rx-collaboration:build"
       }
     },
     "lint": {
@@ -96,7 +96,7 @@
       "cache": true,
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],
@@ -133,7 +133,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],

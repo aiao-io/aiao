@@ -768,7 +768,7 @@ describe.skipIf(!released)(`旧日志里有表里对不上的内容：安装停�
   /** 以部署命令安装（`bootstrap.js --install`），另给这几个变量；返回两路输出与退出状态。 */
   async function install(env: Record<string, string> = {}) {
     const { host, port, password, database } = db.connection;
-    const command = fileURLToPath(new URL('../../dist/server/server/bootstrap.js', import.meta.url));
+    const command = fileURLToPath(new URL('../../dist/server/bootstrap.js', import.meta.url));
     const owner = `postgresql://postgres:${password}@${host}:${port}/${database}`;
     try {
       const { stdout, stderr } = await promisify(execFile)(process.execPath, [command, '--install'], {

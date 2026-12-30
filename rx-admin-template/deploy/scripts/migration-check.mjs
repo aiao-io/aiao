@@ -184,7 +184,7 @@ async function productDump(secrets, release) {
 
 /** 协作包的服务端产物（`install` 目标先构建它）：安装清单与安装集核对，与流水线第 1 步是同一份。 */
 const server = async () => {
-  const load = module => import(pathToFileURL(path.join(collaborationRoot, 'dist/server/server', module)).href);
+  const load = module => import(pathToFileURL(path.join(collaborationRoot, 'dist/server', module)).href);
   const [install, check] = await Promise.all([load('install.js'), load('install-check.js')]);
   return { ...install, ...check };
 };
@@ -688,8 +688,8 @@ async function main() {
     const directory = path.join(stateRoot, 'acceptance', `migration-check-${stamp}`);
     await mkdir(directory, { recursive: true });
 
-    // 演练要直接调用安装清单与安装集核对：先构建协作包的服务端产物（干净的环境里还没有 dist）
-    await nx(['run', 'rx-collaboration:build-server']);
+    // 演练要直接调用安装清单与安装集核对：先构建协作包（干净的环境里还没有 dist）
+    await nx(['run', 'rx-collaboration:build']);
     const installer = await server();
     const platformDirectory = await installer.platformSqlDirectory();
     const injectionLeaks = await injectedFailures(owner, ownerEnv, installer.platformScripts.first);

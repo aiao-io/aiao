@@ -1,9 +1,12 @@
 import { defineConfig } from 'vitest/config';
+import { sourceAlias } from '../../../packages/rx-collaboration/scripts/source-alias.mjs';
 
 /** 用例支撑层自己的单测（tests/）。e2e/ 下的用例由 Playwright 跑，不在这里。 */
 export default defineConfig(() => ({
   root: import.meta.dirname,
   cacheDir: '../../../node_modules/.vite/rx-admin-template/apps/fullstack-e2e',
+  // 协作包取源码：package.json 的默认入口是构建产物，改了协作包要先构建才测得到
+  resolve: { alias: sourceAlias },
   test: {
     name: 'rx-admin-template-fullstack-e2e',
     watch: false,

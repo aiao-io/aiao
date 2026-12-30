@@ -46,7 +46,7 @@ describe('迁移清单（ADMIN-US-290 AC#1）', () => {
   });
 
   it('清单里的团队 SQL 就是协作包的安装清单装的那七个文件，目录也是同一个包', async () => {
-    const installer = path.join(collaborationRoot, 'dist', 'server', 'server', 'install.js');
+    const installer = path.join(collaborationRoot, 'dist', 'server', 'install.js');
     const { teamScripts, teamSqlDirectory } = await import(pathToFileURL(installer).href);
     assert.deepEqual(await teamSqlFiles(), teamScripts);
     assert.equal(teamSqlRoot, await teamSqlDirectory());

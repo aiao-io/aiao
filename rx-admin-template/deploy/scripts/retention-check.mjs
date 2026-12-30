@@ -212,9 +212,8 @@ async function prepare(owner, sendCommand, reader, workspace, userId, scale) {
 }
 
 async function initialize(owner, workspace, admin) {
-  const { CollaborationRepository } =
-    await import('../../../packages/rx-collaboration/dist/server/server/repository.js');
-  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/server/schema.js');
+  const { CollaborationRepository } = await import('../../../packages/rx-collaboration/dist/server/repository.js');
+  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/schema.js');
   const schema = parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
   await new CollaborationRepository(owner).initialize({ ...workspace, bootstrapKey: randomUUID(), admin, schema });
 }

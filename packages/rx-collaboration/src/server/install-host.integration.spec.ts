@@ -188,7 +188,7 @@ const addMember = (who: Identity, role: 'admin' | 'editor' | 'viewer', runId = '
 function initialise(userId: string, teamId: string) {
   const { host: address, port, password, database } = db.connection;
   const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
-  return promisify(execFile)(process.execPath, [file('../../dist/server/server/bootstrap.js')], {
+  return promisify(execFile)(process.execPath, [file('../../dist/server/bootstrap.js')], {
     env: {
       PATH: process.env['PATH'],
       ADMIN_OWNER_DATABASE_URL: `postgresql://supabase_admin:${password}@${address}:${port}/${database}`,

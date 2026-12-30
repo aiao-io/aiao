@@ -23,7 +23,7 @@
       "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"],
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         },
         {
@@ -56,7 +56,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         },
         {
@@ -82,7 +82,7 @@
       "dependsOn": [
         "^build",
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],

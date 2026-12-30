@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -17,10 +17,41 @@ const source = read('../package.json');
 const options = { version: '0.0.31-file.habc', platformVersion: '0.0.31' };
 const manifest = packedManifest(source, options);
 
+describe('仓库里的 package.json', () => {
+  const targets = Object.entries(source.exports as Record<string, string | Record<string, string>>).filter(
+    (item): item is [string, Record<string, string>] => typeof item[1] !== 'string'
+  );
+
+  it('每个入口照其他包的约定写：源码条件排第一、指向存在的 .ts，其余指向 build 产出的同名文件', () => {
+    expect(targets.map(([entry]) => entry)).toEqual(expect.arrayContaining(['.', './server', './testing/e2e']));
+    for (const [entry, target] of targets) {
+      expect(Object.keys(target), entry).toEqual(['@aiao/source', 'types', 'import', 'default']);
+      const file = target['@aiao/source'];
+      expect(existsSync(new URL(`../${file}`, import.meta.url)), `${entry}: ${file}`).toBe(true);
+      const built = file.replace(/^\.\/src\//, './dist/').replace(/\.ts$/, '');
+      expect(target, entry).toMatchObject({ types: `${built}.d.ts`, import: `${built}.js`, default: `${built}.js` });
+    }
+    const { import: main, types } = targets.find(([entry]) => entry === '.')![1];
+    expect(source).toMatchObject({ main, types });
+  });
+
+  it('声明启动与安装两个命令，指向 build 产出、源码里带 shebang 的入口', () => {
+    expect(source.bin).toEqual({
+      'rx-admin-collaboration': './dist/server/bootstrap.js',
+      'rx-admin-collaboration-serve': './dist/server/main.js'
+    });
+    for (const file of Object.values(source.bin as Record<string, string>)) {
+      const written = file.replace(/^\.\/dist\//, '../src/').replace(/\.js$/, '.ts');
+      expect(readFileSync(new URL(written, import.meta.url), 'utf8'), file).toMatch(/^#!\/usr\/bin\/env node\n/);
+    }
+  });
+});
+
 describe('打包后的 package.json', () => {
   it('入口全部指向编译产物与类型声明，不再指向 .ts 源码', () => {
     for (const [entry, target] of Object.entries(manifest.exports)) {
       if (typeof target === 'string') continue;
+      expect(Object.keys(target as object), entry).toEqual(['types', 'import', 'default']);
       const { types, import: module } = target as { types: string; import: string };
       expect(types, entry).toMatch(/^\.\/dist\/.*\.d\.ts$/);
       expect(module, entry).toMatch(/^\.\/dist\/.*\.js$/);
@@ -44,10 +75,7 @@ describe('打包后的 package.json', () => {
     );
     expect(Object.keys(source.exports).filter(entry => entry.startsWith('./testing')).length).toBeGreaterThan(1);
     expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([]);
-    expect(manifest.bin).toEqual({
-      'rx-admin-collaboration': './dist/server/bootstrap.js',
-      'rx-admin-collaboration-serve': './dist/server/main.js'
-    });
+    expect(manifest.bin).toEqual(source.bin);
   });
 
   it('@aiao/*、supabase-js 与 rxjs 是 peer，使用方不会装出两份；没有任何 workspace: 依赖', () => {

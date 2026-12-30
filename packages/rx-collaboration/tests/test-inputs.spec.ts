@@ -83,8 +83,8 @@ describe('协作包 test-integration 目标的 inputs 覆盖集成用例读取�
     expect(integration).toEqual(expect.arrayContaining(['default', '^production']));
   });
 
-  it('先构建服务端产物：夹具脚本导入 dist/server 的 roles.js（干净的 CI 检出里没有它就找不到模块）', () => {
-    expect(targets['test-integration'].dependsOn).toEqual(expect.arrayContaining(['build-edge', 'build-server']));
+  it('先构建协作包与 Edge 产物：夹具脚本导入 dist 的 roles.js，契约用例起的函数容器加载 Edge 产物（干净的 CI 检出里两样都没有）', () => {
+    expect(targets['test-integration'].dependsOn).toEqual(expect.arrayContaining(['build-edge', 'build']));
   });
 });
 

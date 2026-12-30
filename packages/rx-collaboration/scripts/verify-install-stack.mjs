@@ -4,7 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { verifyInstallSet } from '../dist/server/server/install-check.js';
+import { verifyInstallSet } from '../dist/server/install-check.js';
 
 /**
  * 一次性栈跑完之后的安装集核对（ADMIN-US-281 AC#10，取代「public 里 AiaoRX 的对象只有授权函数」）：按

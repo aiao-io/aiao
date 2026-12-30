@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { rolePresets } from '../dist/server/roles.js';
+import { rolePresets } from '../dist/roles.js';
 
 /**
  * 三端协作 E2E 的测试夹具（两种目标共用）：建测试账号与工作区、签发验证码，结束时删掉本轮建的全部行与账号。

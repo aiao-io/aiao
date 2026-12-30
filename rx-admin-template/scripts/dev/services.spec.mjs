@@ -90,14 +90,24 @@ describe('产品根 dev 目标的接线', () => {
     ]);
   });
 
-  it('先查端口、构建协作服务端，再起本地栈；导航与命令服务都排在本地栈之后', async () => {
+  it('先查端口、构建协作包，再起本地栈；导航与命令服务都排在本地栈之后', async () => {
     const { targets } = await project('.');
     assert.deepEqual(targets['dev-stack'].dependsOn, [
       'dev-ports',
-      { projects: ['rx-collaboration'], target: 'build-server' }
+      { projects: ['rx-collaboration'], target: 'build' }
     ]);
     assert.deepEqual(targets['dev-api'].dependsOn, ['dev-stack']);
     assert.deepEqual(targets['dev-dashboard'].dependsOn, ['dev-stack']);
+  });
+
+  it('Angular 的每种构建都用协作包的源码：没写源码条件不报错，只会悄悄改用要先构建的 dist', async () => {
+    const { targets } = await project('apps/angular');
+    const { build, 'build-e2e': e2e } = targets;
+    const production = ['@aiao/source', 'module', 'production'];
+    assert.deepEqual(build.options.conditions, production);
+    assert.deepEqual(e2e.options.conditions, production);
+    // 写了 conditions 就不再有 Angular 按优化开关给的默认值，开发配置要自己换成 development
+    assert.deepEqual(build.configurations.development.conditions, ['@aiao/source', 'module', 'development']);
   });
 
   it('常驻服务用目标级 readyWhen 声明就绪（选项里的 readyWhen 表示任务完成，会让服务被提前停掉）', async () => {
