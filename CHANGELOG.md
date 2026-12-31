@@ -31,6 +31,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 ### ⚠️ Breaking Changes
 
+- **rx-angular / rx-react / rx-vue（图 hook 搬家）:** `useGraphNeighbors`、`useCountNeighbors`、`useGraphPaths` 改由新包 `@aiao/rx-plugin-graph-angular`、`-react`、`-vue` 导出，名字、参数、返回值都没变；类型 `GraphPath`、`GraphQueryResult`、`NeighborResult` 从 `@aiao/rx-plugin-graph` 导入。三个框架包不再要求安装 `@aiao/rx-plugin-graph`，没用图的应用可以卸掉它。→ [图绑定拆包](https://docs.aiao.io/docs/migration/graph-bindings-split)
 - **Supabase 参考 SQL（推送前多查几样）:** 对不上的整批拒绝，错误码 `RX002`，报错说出表名和列名：表没有登记同步，给了表里没有的列（值是空的不算），新建的编号是大写的 uuid，源变更的实体和这张表登记的不是同一个，源变更的类型不是新增、修改、删除。修改留在设备上，处理好之后自动接着推；大写 uuid 的新建要在设备上删掉重建。前两种，跑过补齐脚本就不会碰到。→ [推送报 RX002](https://docs.aiao.io/docs/adapters/supabase#推送报-rx002)
 - **Supabase 参考 SQL（没留下来的写入报被拒）:** 新建被触发器丢掉、修改被改回原样、删除被拦下，推送结果里报被拒，`reason` 是 `denied`，设备换回数据库里的那一条；以前报成功。
 - **Supabase 参考 SQL（日志与历史的条数）:** 一次推送里同一条记录改几次，合成一条日志、一条历史，每一列最后改的时间记在新增的列 `rx_change."columnTimes"`。没有改到行，就没有日志。直接读 `rx_change`、`rx_change_history` 的代码要跟着改。

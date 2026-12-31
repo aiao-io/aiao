@@ -601,13 +601,15 @@ export class MenuLevelComponent {
 
 用于查询图形结构的实体（使用 `@GraphEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
+> 这三个来自独立包 `@aiao/rx-plugin-graph-angular`，不在 `@aiao/rx-angular` 里。库侧还需 `rx.use(aiaoRxPluginGraph)`，见[图绑定拆包](../migration/graph-bindings-split.md)。
+
 #### useGraphNeighbors
 
 查找图结构中的邻接节点：
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useGraphNeighbors } from '@aiao/rx-angular';
+import { useGraphNeighbors } from '@aiao/rx-plugin-graph-angular';
 import { UserNode } from './entities/UserNode';
 
 @Component({
@@ -644,7 +646,7 @@ export class FriendsListComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useCountNeighbors } from '@aiao/rx-angular';
+import { useCountNeighbors } from '@aiao/rx-plugin-graph-angular';
 import { UserNode } from './entities/UserNode';
 
 @Component({
@@ -668,7 +670,7 @@ export class FriendCountComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useGraphPaths } from '@aiao/rx-angular';
+import { useGraphPaths } from '@aiao/rx-plugin-graph-angular';
 import { UserNode } from './entities/UserNode';
 
 @Component({

@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-001-core-mvp
 created: 2025-12-08
-updated: 2026-11-16
+updated: 2026-12-31
 tags: [framework, vue]
 ---
 
@@ -19,20 +19,20 @@ tags: [framework, vue]
 
 ## 验收标准
 
-| #   | 前置条件                                                 | 操作                                        | 预期结果                       | 状态 |
-| --- | -------------------------------------------------------- | ------------------------------------------- | ------------------------------ | ---- |
-| 1   | 调用 `provideAiaoRx(rx)`                                 | 子组件 `injectAiaoRx()`                     | 获取 AiaoRX 实例               | ✅   |
-| 2   | 使用 `useFind(Entity, options)`                          | 数据变更                                    | reactive 对象自动更新          | ✅   |
-| 3   | 查询选项接受 `Ref<T>` / `ComputedRef<T>`                 | 选项变化                                    | 查询自动重新执行               | ✅   |
-| 4   | scope 销毁                                               | `onScopeDispose` 触发                       | 自动取消 RxJS 订阅             | ✅   |
-| 5   | `useGet/useFindOne/useFindOneOrFail/useFindAll/useCount` | 调用                                        | 均可用                         | ✅   |
-| 6   | `useFindByCursor` composable                             | 游标分页                                    | 返回正确的分页数据             | ✅   |
-| 7   | `InfiniteScroll` composable                              | 滚动到底部                                  | 自动加载下一页                 | ✅   |
-| 8   | Graph composables；Tree 在 `rx-plugin-tree-vue`          | 使用树形/图数据实体                         | 提供对应 API                   | ✅   |
-| 9   | 返回 `AiaoRxResource<T>`                                 | 与 Angular/React 对比                       | 接口完全一致                   | ✅   |
-| 10  | `provideAiaoRx` 收 `AiaoRxSource`                        | 传实例 / Promise / 工厂                     | 三端接受同一联合类型           | ✅   |
-| 11  | 数据库尚未就绪                                           | `useAiaoRx()` / `useAiaoRxOptional()`       | 前者抛错、后者返回 `undefined` | ✅   |
-| 12  | 作用域销毁                                               | source 是工厂/Promise vs 已就绪实例或 `Ref` | 只断开 provider 自己造的       | ✅   |
+| #   | 前置条件                                                           | 操作                                        | 预期结果                       | 状态 |
+| --- | ------------------------------------------------------------------ | ------------------------------------------- | ------------------------------ | ---- |
+| 1   | 调用 `provideAiaoRx(rx)`                                           | 子组件 `injectAiaoRx()`                     | 获取 AiaoRX 实例               | ✅   |
+| 2   | 使用 `useFind(Entity, options)`                                    | 数据变更                                    | reactive 对象自动更新          | ✅   |
+| 3   | 查询选项接受 `Ref<T>` / `ComputedRef<T>`                           | 选项变化                                    | 查询自动重新执行               | ✅   |
+| 4   | scope 销毁                                                         | `onScopeDispose` 触发                       | 自动取消 RxJS 订阅             | ✅   |
+| 5   | `useGet/useFindOne/useFindOneOrFail/useFindAll/useCount`           | 调用                                        | 均可用                         | ✅   |
+| 6   | `useFindByCursor` composable                                       | 游标分页                                    | 返回正确的分页数据             | ✅   |
+| 7   | `InfiniteScroll` composable                                        | 滚动到底部                                  | 自动加载下一页                 | ✅   |
+| 8   | 树 / 图 composable 在 `rx-plugin-tree-vue` / `rx-plugin-graph-vue` | 使用树形/图数据实体                         | 提供对应 API                   | ✅   |
+| 9   | 返回 `AiaoRxResource<T>`                                           | 与 Angular/React 对比                       | 接口完全一致                   | ✅   |
+| 10  | `provideAiaoRx` 收 `AiaoRxSource`                                  | 传实例 / Promise / 工厂                     | 三端接受同一联合类型           | ✅   |
+| 11  | 数据库尚未就绪                                                     | `useAiaoRx()` / `useAiaoRxOptional()`       | 前者抛错、后者返回 `undefined` | ✅   |
+| 12  | 作用域销毁                                                         | source 是工厂/Promise vs 已就绪实例或 `Ref` | 只断开 provider 自己造的       | ✅   |
 
 ## 技术笔记
 
@@ -51,8 +51,9 @@ tags: [framework, vue]
 ## 实现文件
 
 - `packages/rx-vue/src/rx-vue.ts` — Vue 响应式封装
-- `packages/rx-vue/src/hooks.ts` — Composables 核心（含 `useGraphNeighbors` / `useGraphPaths` 等 Graph composables）
+- `packages/rx-vue/src/hooks.ts` — Composables 核心
 - `packages/rx-plugin-tree-vue/src/use-tree.ts` — Tree composables（`useFindDescendants` 等，随 tree 插件外移）
+- `packages/rx-plugin-graph-vue/src/use-graph.ts` — Graph composables（`useGraphNeighbors` 等，0.1.0 随 graph 插件外移）
 - `packages/rx-vue/src/useInfiniteScroll.ts` — 无限滚动
 
 ## 参考

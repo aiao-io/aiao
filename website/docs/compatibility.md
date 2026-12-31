@@ -51,6 +51,9 @@
 | React   | `@aiao/rx-plugin-replay-react`         | `react ^19.3.0`                                                                                                                           | —        |
 | Vue     | `@aiao/rx-plugin-replay-vue`           | `vue ^3.5.43`                                                                                                                             | —        |
 | 全部    | `@aiao/orbit`                          | `@angular/core ^22.3.3`、`react ^19.3.1`、`vue ^3.5.47`                                                                                   | —        |
+| Angular | `@aiao/rx-plugin-graph-angular`        | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rx-plugin-graph-react`          | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rx-plugin-graph-vue`            | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
 | Angular | `@aiao/rx-plugin-tree-angular`         | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
 | React   | `@aiao/rx-plugin-tree-react`           | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
 | Vue     | `@aiao/rx-plugin-tree-vue`             | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |

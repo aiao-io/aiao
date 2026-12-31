@@ -523,12 +523,14 @@ function MenuLevel({ id }: { id: Menu['id'] }) {
 
 用于查询图形结构的实体（使用 `@GraphEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
+> 这三个来自独立包 `@aiao/rx-plugin-graph-react`，不在 `@aiao/rx-react` 里。库侧还需 `rx.use(aiaoRxPluginGraph)`，见[图绑定拆包](../migration/graph-bindings-split.md)。
+
 #### useGraphNeighbors
 
 查找图结构中的邻接节点：
 
 ```tsx
-import { useGraphNeighbors } from '@aiao/rx-react';
+import { useGraphNeighbors } from '@aiao/rx-plugin-graph-react';
 
 function FriendsList({ userId }: { userId: UserNode['id'] }) {
   const {
@@ -561,7 +563,7 @@ function FriendsList({ userId }: { userId: UserNode['id'] }) {
 统计邻接节点数量：
 
 ```tsx
-import { useCountNeighbors } from '@aiao/rx-react';
+import { useCountNeighbors } from '@aiao/rx-plugin-graph-react';
 
 function FriendCount({ id }: { id: UserNode['id'] }) {
   const { value: count } = useCountNeighbors(UserNode, {
@@ -579,7 +581,7 @@ function FriendCount({ id }: { id: UserNode['id'] }) {
 查找图结构中两个节点之间的路径：
 
 ```tsx
-import { useGraphPaths } from '@aiao/rx-react';
+import { useGraphPaths } from '@aiao/rx-plugin-graph-react';
 
 function ConnectionPaths({ fromId, toId }: { fromId: UserNode['id']; toId: UserNode['id'] }) {
   const {
