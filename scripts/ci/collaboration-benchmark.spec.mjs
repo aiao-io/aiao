@@ -37,6 +37,14 @@ test('基准工作流跑协作包的两项基准，各写一份报告并作为�
   assert.match(stepWith(job, 'rx-collaboration:benchmark-edge'), /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
 });
 
+test('只跑协作包的两项基准时不起规模复测，也不取消同一分支上正在跑的规模复测', async () => {
+  const source = await workflow('admin-benchmark.yml');
+  assert.match(source, /^ {6}job:\n(?: {8}.*\n)*? {8}options: \[all, scale, collaboration\]$/m);
+  assert.match(jobBlock(source, 'scale'), /^ {4}if: \$\{\{ inputs\.job != 'collaboration' \}\}$/m);
+  assert.match(jobBlock(source, 'collaboration'), /^ {4}if: \$\{\{ inputs\.job != 'scale' \}\}$/m);
+  assert.match(source, /^concurrency:\n {2}group: .*\$\{\{ inputs\.job \}\}$/m);
+});
+
 test('两项基准的 Nx 目标还在，脚本照 BENCH_OUT 写报告', async () => {
   const root = new URL('../../packages/rx-collaboration/', import.meta.url);
   const { targets } = JSON.parse(await readFile(new URL('project.json', root), 'utf8'));

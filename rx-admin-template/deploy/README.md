@@ -361,7 +361,7 @@ pnpm nx run rx-admin-template:migration-check
 
 ADMIN-US-270 在这张表之外另核对三件事：`env-check` 的 `configuration` 一节核对 JWKS 只有非对称公钥、access token 为 ES256 且有效期 10～15 分钟、命令入口拒绝共享密钥签的 HS256 令牌、`db-max-rows` 不小于 500、GoTrue 经 SMTP 发信且不自动确认邮箱（AC#1）；`e2e-local` 有用例被跳过或一条没跑就判失败，运行前后核对发布标识，三端都跑时做三端比对（AC#5、AC#6，回滚演练的冒烟同一口径）；`backup-drill` 演练整库备份与恢复（AC#11）。CI 的 `.github/workflows/admin-deploy-acceptance.yml` 在全新的预演栈上按顺序跑这九步（迁移核对、发布与失败演练、密钥与配置、验证码邮件、三端协作 e2e 与 RLS、规模与归档、监控、回滚、备份），`collect-evidence` 的输出目录整个作为制品上传，ADMIN-US-270 新增的备份演练以 `us270-` 开头。
 
-协作包自己的两项基准 `benchmark-growth` 与 `benchmark-edge`（ADMIN-US-270 AC#7）不在部署验收里，`collect-evidence` 也不收它们：它们自己起临时容器，不碰预演栈，由平台仓库的基准工作流 `.github/workflows/admin-benchmark.yml` 手动跑，报告在制品 `admin-collaboration-benchmark` 里。
+协作包自己的两项基准 `benchmark-growth` 与 `benchmark-edge`（ADMIN-US-270 AC#7）不在部署验收里，`collect-evidence` 也不收它们：它们自己起临时容器，不碰预演栈，由平台仓库的基准工作流 `.github/workflows/admin-benchmark.yml` 手动跑（`-f job=collaboration`），报告在制品 `admin-collaboration-benchmark` 里。
 
 `pnpm nx run rx-admin-template:collect-evidence` 把 `.state/` 里各项最近一次的结果写成可以入库的 JSON（每个 AC 一份），写完逐字节搜 `.env.local` 里的每个密钥，出现任何一个就删掉输出并报错。输出目录默认 `evidence/local-preview-<日期>/`，可用 `-- --out <目录>` 指定：目录不存在或为空就直接写；非空时只有在 `evidence/` 之下并加 `--force` 才先清空再写（所以同一天重跑要加 `--force`，已入库的证据不会被静默抹掉）；`evidence/` 之外的非空目录（包括拼错的 `--out`）一律报错退出、不删任何东西，`--out` 缺值也报错。
 
