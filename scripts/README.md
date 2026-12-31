@@ -27,6 +27,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [check-migration-release-gate.mjs](#check-migration-release-gatemjs)        | 发 bridge / migration release 前             | 校验 `requirements/migration-release.json` 字段语义                                                           | `pnpm check-migration-release-gate` / `check-migration-release-gate.spec.mjs` |
 | [publish-sequential.mjs](#publish-sequentialmjs)                            | 正式发布                                     | 查登录与终端、跑发布前置、逐包发布并等 registry 显示；失败时说明原因与下一步                                  | `pnpm run publish [--dry-run]`                                                |
 | [release-preflight.mjs](#release-preflightmjs)                              | 手工发布前                                   | 在当前干净提交上跑全量校验、迁移清单和包图门禁，并校验输入未漂移                                              | `pnpm run release:preflight`；发布入口自动调用                                |
+| [release-downstream-gate.mjs](#release-downstream-gatemjs)                  | 手工发布前；候选版发出之后看还差谁           | 核对 aiao-io 里的使用方都登记了、都升级到候选版并且 CI 全绿                                                   | `node scripts/release-downstream-gate.mjs`；发布前置自动调用                  |
 | [git-stats.mjs](#git-statsmjs)                                              | 统计代码归属                                 | 跑 `git blame` 汇总各项目 / 作者的代码 / 测试 / 注释 / 文档行数                                               | `node scripts/git-stats.mjs`                                                  |
 | [git-stats-worker.mjs](#git-stats-workermjs)                                | 同上                                         | 真正的 worker：解析 `git blame --line-porcelain` 并累加统计                                                   | 由 `git-stats.mjs` 通过 `worker_threads` 拉起                                 |
 | [git-stats-worker.test.mjs](#git-stats-worker-testmjs)                      | 改 worker 后                                 | Node test runner，覆盖 blame 解析逻辑                                                                         | `node --test scripts/git-stats-worker.test.mjs`                               |
@@ -171,16 +172,24 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 ### `publish-sequential.mjs`
 
 - **触发**：`pnpm run publish`，`pnpm publish:sequential` 是同一条命令。
-- **做什么**：确认 npm 登录与交互终端 → 查 registry 列出要发的包 → 发布前置 → 按依赖顺序逐包 `pnpm publish` → 等 registry 能查到每个包（最多 15 分钟）。全部已发布时跳过前置，只确认上线。
+- **做什么**：核对分发标签（候选版只能是 `next`，正式版只能是 `latest`）→ 确认 npm 登录与交互终端 → 查 registry 列出要发的包 → 确认当前提交就是远端标签 `v<版本>` 指向的提交 → 发布前置 → 按依赖顺序逐包 `pnpm publish` → 等 registry 能查到每个包（最多 15 分钟）。全部已发布时跳过前置，只确认上线。
 - **失败时**：打印 pnpm 的原始报错、原因、下一步与没发的包，退出码非 0；过程与发布提交记在 `tmp/publish/<时间>.log`。原因由 `publish-diagnosis.mjs` 按 pnpm 的错误输出判断，遇到新的报错就在那里加一条规则和对应用例。
 - **边界**：发到 npm 必须在交互终端里跑，2FA 由发布人在浏览器里确认；登录与终端只对 npm 官方 registry 检查。
 
 ### `release-preflight.mjs`
 
 - **触发**：`pnpm run release:preflight`，以及 `pnpm run publish`（dry-run 除外）。
-- **做什么**：要求工作区干净，先禁用 Nx 构建缓存重建全部发布包，再运行全包校验、迁移发布清单门禁和包组合门禁；校验期间提交、版本、清单、发布项目配置或生成产物发生变化会直接停止。校验完成后从同一工作树继续发布，并在真正发布前再次复核输入和产物摘要。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；随后的发布命令不带，网页 2FA 照常交互。
+- **做什么**：要求工作区干净，依次运行迁移发布清单门禁、包组合门禁、[使用方检查](#release-downstream-gatemjs)，再禁用 Nx 构建缓存重建全部发布包并运行全包校验；校验期间提交、版本、清单、发布项目配置或生成产物发生变化会直接停止。校验完成后从同一工作树继续发布，并在真正发布前再次复核输入和产物摘要。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；随后的发布命令不带，网页 2FA 照常交互。
 - **边界**：只约束仓库提供的手工发布入口；直接调用 `npm publish`、`pnpm publish` 或 `publish-local` 不在本故事范围内。不会自动决定版本、推 tag 或写 registry。
 - **何时手动跑**：最终发布提交准备好、工作区干净且产物已由当前提交构建后，运行 `pnpm run release:preflight` 查看门禁结果；发布入口会在真正发布前再次执行同一组门禁。
+
+### `release-downstream-gate.mjs`
+
+- **触发**：`release-preflight.mjs` 在构建之前执行；候选版发出之后也可以单独运行 `node scripts/release-downstream-gate.mjs`，看还差哪个使用方。
+- **做什么**：扫描 aiao-io 每个没归档的仓库的 `package.json` 与 `Cargo.toml`，用到平台包却没登记就停下。候选版到此为止；正式版再核对远端最新的候选标签与当前提交只差版本号和文档，每个使用方的升级 PR 装的是候选版、PR 上每一项检查都成功、写死的提交对得上，以及平台自己在候选提交上的全量与部署验收。
+- **清单**：公开仓库在 `requirements/downstream-repositories.json`；闭源仓库在仓库外的一份 JSON，由 `AIAO_PRIVATE_DOWNSTREAM_LIST` 指定，读不到就停下。每个使用方写明哪个工作流必须跑过（`workflow`）、哪些任务必须在（`jobs`），以及写死的提交指向谁（`pins`）；清单没点名的任务、工作流与别的应用报的检查（例如 CodeQL），失败或被跳过同样会停下。
+- **边界**：只读，用本机 `gh` 的登录；读取出错重试三次，仍不行就算没通过，没有跳过的参数。不经 Nx 运行，发布记录里也只写「使用方检查失败」，闭源仓库的名字只出现在终端。
+- **代码**：各条规则在 `scripts/release-downstream/`，用例不联网。
 
 ### `check-migration-release-gate.mjs`
 
@@ -194,7 +203,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   - `normal` 与 `bridge` 都禁止升级系统 schema / change codec；`normal` 额外要求 `bridge.tag` / `bridge.version` 为 null（不进入 bridge 链）；
   - migration 必须有 `bridge.tag`、bridge 与 release 的协议兼容性、bridge tag 必须存在且完整发布树出现在 release 的历史中、bridge tag 上的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 与 upgrade 布尔位吻合（声明升级则 bridge 严格更旧，未声明则必须相等）；
   - migration 还要求 `bridge.version` **严格大于** `LAST_INELIGIBLE_BRIDGE_VERSION`（当前 `0.0.25`）——`v0.0.24` 这类「是祖先但早于桥接改造」的空桥只有这条下限挡得住，上面的版本常量判据对它恒真；
-  - normal / bridge 的**候选发布**（`v<release.version>` 还没有 tag，即发版 PR）上的两个版本常量必须与上一个已发布 tag（完整发布树出现在 HEAD 历史中、严格更旧的最高 `v<semver>`）完全相等，任一轴不等即要求改走 migration——0.0.28 声明 normal 却把系统 schema 3→7 发了出去，就是因为此前只核升级位；已打 tag 且完整发布树出现在 HEAD 历史中的清单是历史记录，不再比对。历史重写后，只有完整树相同的提交能证明发布快照仍在历史中；
+  - normal / bridge 的**候选发布**（`v<release.version>` 还没有 tag，即发版 PR）上的两个版本常量必须与上一个已发布 tag（完整发布树出现在 HEAD 历史中、严格更旧的最高 `v<主>.<次>.<修订>`，不含候选标签）完全相等，任一轴不等即要求改走 migration——0.0.28 声明 normal 却把系统 schema 3→7 发了出去，就是因为此前只核升级位；已打 tag 且完整发布树出现在 HEAD 历史中的清单是历史记录，不再比对。历史重写后，只有完整树相同的提交能证明发布快照仍在历史中；
   - migration 的 `oldBundlePolicy.strategy` 必须取自 `force-update / cache-invalidation / server-version / database-namespace` 白名单，且 `enforced=true`、`minimumVersion` 不低于 `bridge.version`；
   - 通过注入 `bridgeTagExists / bridgeTagIsInHistory / bridgeTagSupportsProtocol / bridgeTagVersionConstants`、`releaseTagExists / releaseTagIsInHistory / previousReleaseTag / previousReleaseVersionConstants` 等钩子和 `packageVersion`，纯函数可在测试里无网络跑通。
 - **发版后必须打 `v<版本>` tag**：否则后续每个 PR 都会把这份清单当成未发布的候选，去和更早的 tag 比版本常量。

@@ -26,6 +26,9 @@
       "path": "../rx-i18n/tsconfig.lib.json"
     },
     {
+      "path": "../../modules/admin-shell-cases/tsconfig.lib.json"
+    },
+    {
       "path": "../rx-admin/tsconfig.lib.json"
     }
   ]

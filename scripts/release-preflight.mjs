@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scanPackages } from './audit/lib/package-discovery.mjs';
 import { resolvePackageRoot } from './audit/link-release-peers.mjs';
 
@@ -105,17 +105,26 @@ export function parseArgs(argv) {
   return options;
 }
 
+const NX_HINT =
+  '失败的任务与报错在上面的输出里。先单独复跑它：pnpm nx run <项目>:<任务>；单独能过多半是机器忙造成的假失败，重跑发布即可。';
+
+/** 错误信息会写进发布记录，这里不带仓库名：其中可能有闭源仓库。 */
+const DOWNSTREAM_HINT =
+  '缺什么列在上面的输出里，补齐之后重跑。想先看还差谁，单独运行 node scripts/release-downstream-gate.mjs。';
+
 /**
  * 发布前置的门禁，按顺序执行、任一失败即停。
  *
  * 两道清单门禁只读源码、清单与 git tag，不读构建产物，几秒就能跑完，所以排在最前：
- * 清单写错时不必先等全量构建与全量校验跑完才失败。
+ * 清单写错时不必先等全量构建与全量校验跑完才失败。使用方检查要联网，一两分钟，排在它们之后、构建之前。
  *
  * 清单校验和构建使用 `static` 保留失败详情。全量包校验实时输出，便于看出耗时任务的进度。
+ * 使用方检查直接用 `node` 跑：Nx 会把输出存进缓存，里面可能有闭源仓库的名字。
  */
 const CHECKS = [
   ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'], '迁移发布清单'],
   ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'], '包组合清单'],
+  ['node', [fileURLToPath(new URL('./release-downstream-gate.mjs', import.meta.url))], '使用方检查', DOWNSTREAM_HINT],
   [
     'pnpm',
     [
@@ -151,17 +160,14 @@ export function runPreflight({ cwd = process.cwd(), runCommand = checkRunner, sn
   const before = snapshot(cwd, { includeArtifacts: false });
   assertCleanSnapshot(before);
 
-  for (const [command, args, label] of CHECKS) {
+  for (const [command, args, label, hint = NX_HINT] of CHECKS) {
     const result = runCommand(command, args, cwd);
     if (!result || result.error || result.status === null) {
       throw new Error(`${label}无法启动，已停止发布`);
     }
     const status = result.status ?? result.code ?? 0;
     if (status !== 0) {
-      throw new Error(
-        `${label}失败（exit ${status}），已停止发布，没有写 registry。\n` +
-          '失败的任务与报错在上面的输出里。先单独复跑它：pnpm nx run <项目>:<任务>；单独能过多半是机器忙造成的假失败，重跑发布即可。'
-      );
+      throw new Error(`${label}失败（exit ${status}），已停止发布，没有写 registry。\n${hint}`);
     }
   }
 

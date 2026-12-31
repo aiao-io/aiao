@@ -152,9 +152,9 @@ v0.0.29 及更早的 tag 只在改名前的旧仓库 aiao-io/rxdb，门禁对它
 2. 更新包版本、`RX_VERSION`、lockfile、迁移清单和 CHANGELOG；重新生成包组合知识并提交最终待发布内容。
 3. 在最终待发布提交上跑绿 `pnpm test-all`，完成受支持入口的消费者检查。之后源码、清单或产物变化都使旧证据失效，需要相应复验。
 4. 出候选版 `v<版本>-rc.N`，发到 npm 的 `next`。aiao-io 里所有在维护的使用方都升级到候选版、CI 全绿，才往下走；有一个没过就不发（owner 2026-12-31 定）。候选版之后平台又改了代码，就再出一个，使用方重跑。
-   做法见 [US-606](stories/tooling/US-606-downstream-verified-before-release.md)，它把核对做进 `release:preflight`；做好之前，照那条故事的使用方表逐个核对。
+   `release:preflight` 与 `publish` 会自己核对，不齐就停下，没有跳过的参数；还差谁可以随时用 `node scripts/release-downstream-gate.mjs` 看。具体步骤见 [CONTRIBUTING「使用方先升级并测试通过」](../CONTRIBUTING.zh-CN.md#使用方先升级并测试通过)，依据见 [US-606](stories/tooling/US-606-downstream-verified-before-release.md)。
 5. 对最终待发布提交运行下方门禁。核对 tag、包版本、系统常量、发布清单和 tarball 的一致性，确认工作区干净。
-6. 按 owner 选择的分支/tag 操作发布经核对的产物；从发布 tag 的干净检出完成发布，不从其他分支借构建产物。
+6. 按 owner 选择的分支/tag 操作发布经核对的产物；从发布 tag 的干净检出完成发布，不从其他分支借构建产物。`publish` 会核对当前提交就是远端标签 `v<版本>` 指向的提交，所以先推标签再发布。
 7. registry 可读后逐包核对版本与产物，再按上一节切换发布登记。npm 网页验证和传播延迟属于发布操作，不通过试探性 tag 解决。
 
 ```bash

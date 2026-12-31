@@ -1,7 +1,8 @@
 /**
  * scripts/publish-sequential.spec.mjs
  *
- * 覆盖参数解析、依赖拓扑排序、开跑前检查与上线确认；整条流程用替身 `pnpm` 加本地模拟 registry 跑真实脚本，不联网。
+ * 覆盖参数解析、依赖拓扑排序、开跑前检查与上线确认；整条流程用替身 `pnpm`、替身 `gh`、本地裸仓库当远端，加上
+ * 本地模拟 registry 跑真实脚本，不联网。
  */
 
 import assert from 'node:assert/strict';
@@ -14,12 +15,15 @@ import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  assertDistTag,
   assertInteractive,
   assertNpmLogin,
   parseArgs,
+  releaseVersion,
   topologicalOrder,
   waitUntilVisible
 } from './publish-sequential.mjs';
+import { DOWNSTREAM_LIST, PRIVATE_LIST_VARIABLE } from './release-downstream/downstream-list.mjs';
 
 const NPM = 'https://registry.npmjs.org';
 
@@ -135,7 +139,25 @@ test('assertInteractive：给了 --otp 或发到别的 registry 时不需要终�
   assert.doesNotThrow(() => assertInteractive({ registry: 'http://localhost:4873' }, pipe));
 });
 
-const visible = version => ({ versions: { [version]: {} }, 'dist-tags': { latest: version } });
+test('assertDistTag：候选版只能发到 next，正式版只能发到 latest', () => {
+  assert.doesNotThrow(() => assertDistTag('0.1.0-rc.1', 'next'));
+  assert.doesNotThrow(() => assertDistTag('0.1.0', undefined));
+  assert.doesNotThrow(() => assertDistTag('0.1.0', 'latest'));
+  assert.throws(() => assertDistTag('0.1.0-rc.1', undefined), /0\.1\.0-rc\.1 是候选版.*--tag=next/);
+  assert.throws(() => assertDistTag('0.1.0-rc.1', 'latest'), /--tag=next/);
+  assert.throws(() => assertDistTag('0.1.0', 'next'), /0\.1\.0 是正式版.*去掉 --tag=next/);
+  assert.throws(() => assertDistTag('0.1.0', 'beta'), /去掉 --tag=beta/);
+});
+
+test('releaseVersion：全部包必须是同一个版本，否则说不清发的是候选版还是正式版', () => {
+  assert.equal(releaseVersion([record('@aiao/rx'), record('@aiao/utils')]), '0.0.28');
+  assert.throws(
+    () => releaseVersion([record('@aiao/rx'), record('@aiao/utils', { version: '0.0.28-rc.1' })]),
+    /版本不一致：0\.0\.28、0\.0\.28-rc\.1/
+  );
+});
+
+const visible = (version, tag = 'latest') => ({ versions: { [version]: {} }, 'dist-tags': { [tag]: version } });
 
 test('waitUntilVisible：等到每个包都能查到、标签也指过去才算上线', async () => {
   const answers = [
@@ -187,8 +209,87 @@ esac
 exit 0
 `;
 
-/** 搭一个可发布的最小工作区（`utils` ← `rx` ← `rx-angular`），用真实脚本跑一遍发布。 */
-async function runPublish({ args, files = {}, online = [], status = 200 }) {
+/** 替身 `gh`：按最后一个参数（接口地址）取 `github.json` 里的回答，没有就回 404。 */
+const GH_STUB = `#!/usr/bin/env node
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const body = JSON.parse(readFileSync(join(__dirname, '../github.json'), 'utf8'))[process.argv.at(-1)];
+if (body === undefined) {
+  console.error('gh: Not Found (HTTP 404)');
+  process.exit(1);
+}
+console.log(JSON.stringify(body));
+`;
+
+const downstreamList = {
+  $schemaVersion: 1,
+  organization: 'acme',
+  platform: { repository: 'platform', checks: [{ workflow: 'main.yml', jobs: ['gate'] }] },
+  consumers: [],
+  excluded: []
+};
+
+/** 组织里只有平台仓库，它在候选提交上的运行是绿的。 */
+const githubAnswers = candidate => ({
+  'orgs/acme': { public_repos: 1, total_private_repos: 0 },
+  'orgs/acme/repos?type=all&per_page=100': [
+    [{ name: 'platform', private: false, archived: false, default_branch: 'main' }]
+  ],
+  [`repos/acme/platform/actions/runs?head_sha=${candidate}&per_page=100`]: [
+    {
+      total_count: 1,
+      workflow_runs: [
+        {
+          id: 1,
+          run_number: 1,
+          run_attempt: 1,
+          path: '.github/workflows/main.yml',
+          head_sha: candidate,
+          status: 'completed',
+          conclusion: 'success',
+          html_url: 'https://github.com/acme/platform/actions/runs/1'
+        }
+      ]
+    }
+  ],
+  'repos/acme/platform/actions/runs/1/jobs?filter=latest&per_page=100': [
+    { total_count: 1, jobs: [{ name: 'gate', status: 'completed', conclusion: 'success' }] }
+  ]
+});
+
+/** 组织里多出一个用到平台包、没有登记的闭源仓库。 */
+const withStranger = answers => {
+  const text = JSON.stringify({ dependencies: { '@aiao/rx': '0.0.1' } });
+  const [[platform]] = answers['orgs/acme/repos?type=all&per_page=100'];
+  const stranger = { ...platform, name: 'stranger', private: true };
+  return {
+    ...answers,
+    'orgs/acme': { public_repos: 1, total_private_repos: 1 },
+    'orgs/acme/repos?type=all&per_page=100': [[platform, stranger]],
+    'repos/acme/stranger/git/trees/main?recursive=1': {
+      truncated: false,
+      tree: [{ path: 'package.json', type: 'blob', sha: 'x' }]
+    },
+    'repos/acme/stranger/git/blobs/x': { encoding: 'utf8', content: text, size: text.length }
+  };
+};
+
+/**
+ * 搭一个可发布的最小工作区（`utils` ← `rx` ← `rx-angular`），用真实脚本跑一遍发布。
+ *
+ * 远端是本地裸仓库，靠 git 的 `insteadOf` 顶替 GitHub 地址：先在上一个提交打 `v0.0.1-rc.1`，再改成正式版打 `v0.0.1`。
+ * `adjust` 在跑脚本之前改动工作区或远端，`answers` 改动替身 `gh` 的回答。
+ */
+async function runPublish({
+  args,
+  files = {},
+  online = [],
+  status = 200,
+  version = '0.0.1',
+  distTag = 'latest',
+  adjust = () => undefined,
+  answers = value => value
+}) {
   const root = mkdtempSync(join(tmpdir(), 'publish-sequential-'));
   const cwd = join(root, 'workspace');
   const write = (path, content, options) => {
@@ -200,28 +301,43 @@ async function runPublish({ args, files = {}, online = [], status = 200 }) {
     const name = decodeURIComponent(request.url.slice(1));
     const found = online.includes(name) || lines('registry.log').includes(name);
     response.writeHead(status === 200 && !found ? 404 : status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(visible('0.0.1')));
+    response.end(JSON.stringify(visible(version, distTag)));
   });
   try {
     write('bin/pnpm', PNPM_STUB, { mode: 0o755 });
+    write('bin/gh', GH_STUB, { mode: 0o755 });
+    write('bin/package.json', '{"type":"commonjs"}');
+    write('private.json', JSON.stringify({ consumers: [], excluded: [] }));
     for (const [path, content] of Object.entries(files)) write(path, content);
     write('workspace/.gitignore', 'tmp\n');
     write('workspace/nx.json', '{}');
     write('workspace/requirements/migration-release.json', '{}');
-    const dependencies = {
-      utils: {},
-      rx: { '@aiao/utils': 'workspace:^' },
-      'rx-angular': { '@aiao/rx': 'workspace:^' }
+    write(`workspace/${DOWNSTREAM_LIST}`, JSON.stringify(downstreamList));
+    const git = (...command) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...command], { cwd, encoding: 'utf8' }).trim();
+    const commitVersion = value => {
+      const dependencies = {
+        utils: {},
+        rx: { '@aiao/utils': 'workspace:^' },
+        'rx-angular': { '@aiao/rx': 'workspace:^' }
+      };
+      for (const [name, edges] of Object.entries(dependencies)) {
+        const manifest = { name: `@aiao/${name}`, version: value, dependencies: edges };
+        write(`workspace/packages/${name}/package.json`, JSON.stringify(manifest));
+        write(`workspace/packages/${name}/dist/index.js`, name);
+      }
+      git('add', '-A');
+      git('commit', '-qm', value, '--no-verify', '--no-gpg-sign');
+      git('tag', '--no-sign', '-am', value, `v${value}`);
     };
-    for (const [name, edges] of Object.entries(dependencies)) {
-      const manifest = { name: `@aiao/${name}`, version: '0.0.1', dependencies: edges };
-      write(`workspace/packages/${name}/package.json`, JSON.stringify(manifest));
-      write(`workspace/packages/${name}/dist/index.js`, name);
-    }
-    const git = (...command) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...command], { cwd });
+    git('init', '-q', '--bare', join(root, 'remote.git'));
     git('init', '-q');
-    git('add', '-A');
-    git('commit', '-qm', 'init', '--no-verify', '--no-gpg-sign');
+    commitVersion('0.0.1-rc.1');
+    const candidate = git('rev-parse', 'HEAD');
+    if (version !== '0.0.1-rc.1') commitVersion(version);
+    git('push', '-q', join(root, 'remote.git'), '--tags');
+    write('github.json', JSON.stringify(answers(githubAnswers(candidate))));
+    adjust({ git, write, remote: join(root, 'remote.git') });
 
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -229,7 +345,17 @@ async function runPublish({ args, files = {}, online = [], status = 200 }) {
     const child = spawn(
       process.execPath,
       [fileURLToPath(new URL('./publish-sequential.mjs', import.meta.url)), ...args(registry)],
-      { cwd, env: { ...process.env, PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}` } }
+      {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}`,
+          [PRIVATE_LIST_VARIABLE]: join(root, 'private.json'),
+          GIT_CONFIG_COUNT: '1',
+          GIT_CONFIG_KEY_0: `url.${join(root, 'remote.git')}.insteadOf`,
+          GIT_CONFIG_VALUE_0: 'https://github.com/acme/platform.git'
+        }
+      }
     );
     let output = '';
     child.stdout.on('data', chunk => (output += chunk));
@@ -269,6 +395,62 @@ test('完整发布：跳过已上线的，按依赖顺序发其余的，确认�
   assert.match(output, /完成：发布 2，跳过 1/);
   assert.match(journal, /完成：发布 2，跳过 1/);
   assert.match(journal, /发布提交 [0-9a-f]{40}/);
+});
+
+test('候选版：指定 next 才发，前置里只扫描登记', posix, async () => {
+  const candidate = { version: '0.0.1-rc.1', distTag: 'next' };
+  const refused = await runPublish({ ...candidate, args: toMock });
+  assert.equal(refused.code, 1);
+  assert.match(refused.output, /0\.0\.1-rc\.1 是候选版.*--tag=next/);
+  assert.deepEqual(refused.calls, []);
+
+  const { code, output, calls } = await runPublish({
+    ...candidate,
+    args: registry => ['--tag=next', ...toMock(registry)]
+  });
+  assert.equal(code, 0, output);
+  assert.match(output, /使用方检查 0\.0\.1-rc\.1：候选版只查登记/);
+  assert.deepEqual(calls.slice(4), ['publish utils', 'publish rx', 'publish rx-angular']);
+});
+
+test('正式版指定了 next：拒绝，不查登录也不跑前置', posix, async () => {
+  const { code, output, calls } = await runPublish({ args: () => ['--tag=next'] });
+  assert.equal(code, 1);
+  assert.match(output, /0\.0\.1 是正式版/);
+  assert.deepEqual(calls, []);
+});
+
+test('当前提交不是远端标签指向的提交：在前置之前拒绝', posix, async () => {
+  const moved = await runPublish({
+    args: toMock,
+    adjust: ({ git, write }) => {
+      write('workspace/README.md', 'later\n');
+      git('add', '-A');
+      git('commit', '-qm', 'later', '--no-verify', '--no-gpg-sign');
+      // 本地标签跟着走也没用：只认远端
+      git('tag', '--no-sign', '-f', '-am', 'moved', 'v0.0.1');
+    }
+  });
+  assert.equal(moved.code, 1);
+  assert.match(moved.output, /不是远端标签 v0\.0\.1 指向的提交/);
+  assert.deepEqual(moved.calls, []);
+
+  const untagged = await runPublish({
+    args: toMock,
+    adjust: ({ git, remote }) => git('push', '-q', remote, ':refs/tags/v0.0.1')
+  });
+  assert.equal(untagged.code, 1);
+  assert.match(untagged.output, /远端没有标签 v0\.0\.1/);
+  assert.deepEqual(untagged.calls, []);
+});
+
+test('使用方没有全部通过：停在构建之前，闭源仓库的名字只出现在终端', posix, async () => {
+  const { code, output, journal, calls } = await runPublish({ args: toMock, answers: withStranger });
+  assert.equal(code, 1);
+  assert.match(output, /stranger（闭源）：用到平台包却没有登记：@aiao\/rx（package\.json）/);
+  assert.match(journal, /使用方检查失败/);
+  assert.doesNotMatch(journal, /stranger/);
+  assert.deepEqual(calls, ['preflight', 'preflight']);
 });
 
 test('发布中途失败：说明原因、下一步与没发的包，后面的包不再发', posix, async () => {
