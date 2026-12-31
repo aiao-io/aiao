@@ -14,8 +14,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import semver from 'semver';
 import { scanPackages } from './lib/package-discovery.mjs';
-
-const TEST_TOOL = /^(?:vitest|@vitest\/.+|playwright(?:-core)?|@playwright\/.+|happy-dom|jsdom|@testing-library\/.+)$/;
+import { TEST_TOOL } from './lib/test-tools.mjs';
 
 /** 使用方安装时会生效的依赖字段；`devDependencies` 只在本仓库里装，锁死没有影响。 */
 const INSTALLED_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'];

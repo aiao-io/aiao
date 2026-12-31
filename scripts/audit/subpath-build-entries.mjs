@@ -3,7 +3,8 @@
  *
  * 全量 `packages/` 子路径产物审计：把每个包 `exports` 里的**运行时**目标
  * （`./dist/xxx.js`）与 `dist/` 里**真实存在**的文件对账，找出「声明了子路径、
- * 但构建根本不产出对应文件」的死链。
+ * 但构建根本不产出对应文件」的死链。同一次扫描还查产物里有没有打进测试工具，
+ * 见 {@link findBundledTestTools}。
  *
  * 触发路径：
  *   - `pnpm audit:build-entries`（需先 build，见下）
@@ -33,6 +34,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { TEST_TOOL } from './lib/test-tools.mjs';
 import { BUILD_TIME_CONDITIONS } from './package-runtime-conditions.mjs';
 
 /**
@@ -91,6 +93,36 @@ export function findMissingDistTargets(packageJson, exists) {
 }
 
 /**
+ * 打包器在每个模块前写的来源注释；取最后一段 `node_modules/` 之后的包名，pnpm 与 npm 的目录布局都认。
+ * `dist/assets/` 里压缩过的 worker 没有这种注释，查不到。
+ */
+const BUNDLED_MODULE = /^\/\/ .*node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//gm;
+
+/**
+ * 找出被打进一份产物的测试工具。
+ *
+ * 打进去的那份版本固定在本仓库装的版本，与使用方正在跑的不是同一份，而 manifest 里看不出来：
+ * 三个 SQLite 适配器的 `/testing` 入口就这样夹带过一份 vitest 4.1.11。
+ *
+ * @param {string} source 产物 js 文件的内容
+ * @returns {string[]} 去重后的包名，按出现顺序
+ */
+export const findBundledTestTools = source => [
+  ...new Set([...source.matchAll(BUNDLED_MODULE)].map(match => match[1]).filter(name => TEST_TOOL.test(name)))
+];
+
+const auditBundledTestTools = async (packageName, packageDir) => {
+  const offenders = [];
+  for (const file of await readdir(path.join(packageDir, 'dist'), { recursive: true })) {
+    if (!file.endsWith('.js')) continue;
+    const tools = findBundledTestTools(await readFile(path.join(packageDir, 'dist', file), 'utf8'));
+    if (tools.length > 0)
+      offenders.push(`${packageName}:dist/${file.replaceAll('\\', '/')} 打进了 ${tools.join('、')}`);
+  }
+  return offenders;
+};
+
+/**
  * 审计单个包目录。
  *
  * @param {string} packageDir 包目录的绝对路径
@@ -111,7 +143,10 @@ export async function auditPackage(packageDir) {
 
   return {
     status: 'checked',
-    offenders: findMissingDistTargets(packageJson, target => existsSync(path.join(packageDir, target)))
+    offenders: [
+      ...findMissingDistTargets(packageJson, target => existsSync(path.join(packageDir, target))),
+      ...(await auditBundledTestTools(packageJson.name, packageDir))
+    ]
   };
 }
 
@@ -141,9 +176,12 @@ const main = async () => {
 
   if (offenders.length > 0) {
     // 不用 assert：CI 里一屏 AssertionError 堆栈掩盖真正的信息（哪个包哪条子路径）。
-    console.error('❌ exports 声明了构建不产出的子路径入口：');
+    console.error('❌ 构建产物有问题：');
     for (const offender of offenders) console.error(`   ${offender}`);
-    console.error('\n修法：把对应源文件加进该包 vite config 的 `build.lib.entry`（或 `rolldownOptions.input`）。');
+    console.error('\n「子路径 -> 文件」：exports 声明了，构建没有产出。');
+    console.error('  把对应源文件加进该包 vite config 的 `build.lib.entry`（或 `rolldownOptions.input`）。');
+    console.error('「打进了某个测试工具」：产物里夹带了本仓库装的那份。');
+    console.error('  改从不导入它的模块取要用的东西；入口本来就要用它时，写进 `external` 并声明成可选 peer。');
     process.exit(1);
   }
 
