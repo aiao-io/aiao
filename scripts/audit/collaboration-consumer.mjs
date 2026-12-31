@@ -14,23 +14,29 @@
  *
  * - **自己装着这些工具的应用**，版本与本仓库用的不同（{@link ownTools}）。只解析版本、核对 peer，不真的装。
  * - **应用**，不装可选 peer。{@link nodeEntries} 在普通 Node 里载入，其余是浏览器用的：打包之后在 chromium 里载入（`.` 与 `./page` 引用的
- *   表格库产物漏写扩展名，普通 Node 加载不了）。两个命令各起一次，停在缺环境变量上，说明它们的整棵引用都在。部署协作函数用的文件按
- *   `./server` 给的位置都找得到。再用应用的 Tailwind 生成样式，核对测试助手里的类名不在其中。
+ *   表格库产物漏写扩展名，普通 Node 加载不了）。每个命令各起一次，停在缺配置上，说明它们的整棵引用都在；起一次性栈的命令按每个子命令各起
+ *   一次。部署协作函数用的文件按 `./server` 给的位置都找得到。再用应用的 Tailwind 生成样式，核对测试助手里的类名不在其中。
  * - **应用的测试**，装上可选 peer，载入四个 `./testing*` 入口与用例清单 `./testing/cases.json`：`./testing` 在 vitest 里，其余在普通 Node 里。
+ *   `./testing/stack` 是起栈命令的脚本，不载入，只核对指向的就是那个命令。
  *
  * 入口取自装好的 package.json，新加的自动算进来。
+ *
+ * 带 `--stack` 时改做另一件事，要 Docker：把协作包自己的全栈用例（`apps/rx-collaboration-e2e`）连同打好的测试页搬进「应用的测试」那个项目，
+ * 用包里的命令起一次性栈，Node 与 Edge 两种命令入口各跑一遍；跑完核对装好的包一个文件都没多、没变，临时目录里也没有留下栈的状态文件。
  *
  * @example
  * ```bash
  * pnpm nx run rx-collaboration:pack-consumer
+ * pnpm nx run rx-collaboration-e2e:e2e-packed   # --stack
  * ```
  */
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, realpathSync } from 'node:fs';
-import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -200,12 +206,21 @@ async function loadInBrowser(root, entries) {
   }
 }
 
+/** 起一次性栈的命令，和它没有配置时每个子命令停在哪里：能走到这里，说明引用的脚本、模块与 compose 文件都在。 */
+const stackCommand = 'rx-admin-collaboration-e2e';
+const stackStops = {
+  run: /ADMIN_E2E_APP is not set/,
+  serve: /supabase-ci-url\.sh/,
+  fixtures: /Missing ADMIN_E2E_SUPABASE_URL/,
+  'verify-install': /SUPABASE_CI_ID is required/
+};
+
 /** 起一次命令，不给任何配置，返回它的输出：应当报缺少环境变量，而不是解析不了模块。Nx 会带上 FORCE_COLOR，颜色码会夹在错误码中间，去掉。 */
-function startWithoutConfiguration(root, command) {
+function startWithoutConfiguration(root, command, args = []) {
   const env = pick(process.env, key => !/^(ADMIN|SUPABASE)_/.test(key) && key !== 'FORCE_COLOR');
   return new Promise(resolve => {
     const file = path.join(root, 'node_modules/.bin', command);
-    execFile(file, [], { cwd: root, env, timeout: 30_000 }, (_, stdout, stderr) => resolve(`${stdout}${stderr}`));
+    execFile(file, args, { cwd: root, env, timeout: 30_000 }, (_, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
 }
 
@@ -322,6 +337,10 @@ async function checkApplication(root, store, packed) {
     const output = await startWithoutConfiguration(root, command);
     assert.match(output, /code: 'configuration'/, `${command} 没有起到读配置那一步：\n${output}`);
   }
+  for (const [task, stop] of Object.entries(stackStops)) {
+    const output = await startWithoutConfiguration(root, stackCommand, [task]);
+    assert.match(output, stop, `${stackCommand} ${task} 没有起到读配置那一步：\n${output}`);
+  }
   const size = await checkStyles(root, installed);
   console.log(
     `✅ ${name}@${manifest.version} 装进没有可选 peer 的应用：${modules.length} 个入口逐个载入，${commands.join('、')} 能起动，部署用的文件齐全，生成的样式 ${size} 字节，不含测试助手的类名`
@@ -340,11 +359,64 @@ async function checkTesting(root, store, packed) {
     root,
     entries.filter(entry => typeof manifest.exports[entry] !== 'string')
   );
-  const inNode = entries.filter(entry => entry !== './testing');
+  const stackEntry = './testing/stack';
+  assert.equal(manifest.exports[stackEntry], manifest.bin[stackCommand], `${stackEntry} 指向的不是 ${stackCommand}`);
+  const inNode = entries.filter(entry => !['./testing', stackEntry].includes(entry));
   assertLoaded(await loadInNode(root, inNode), inNode);
   for (const [file, text] of Object.entries(vitestFiles)) await writeFile(path.join(root, file), text);
   await run(path.join(root, 'node_modules/.bin/vitest'), ['run'], root);
   console.log(`✅ ${name}@${manifest.version} 装进带可选 peer 的测试项目：${entries.join('、')} 都能用`);
+}
+
+/** 一个目录下每个文件的大小与修改时间；跑完再取一次，多了、少了、改过都看得出。 */
+async function snapshot(directory) {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  const files = entries.filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
+  return Promise.all(
+    files.toSorted().map(async file => {
+      const { size, mtimeMs } = await stat(file);
+      return `${path.relative(directory, file)} ${size} ${mtimeMs}`;
+    })
+  );
+}
+
+/** 仓库外的应用用包里的命令起全栈环境：协作包自己的全栈用例与打好的测试页搬进来，两种命令入口各跑一遍。 */
+async function checkStack(root, store, packed) {
+  const application = path.join(workspaceRoot, 'apps/rx-collaboration-e2e');
+  const fixtures = path.join(workspaceRoot, 'packages/rx-collaboration/tests/fixtures');
+  await writeConsumer(root, store, packed, { testing: true });
+  await installConsumer(root);
+  for (const file of ['playwright.config.ts', 'e2e', 'dist/workbench'])
+    await cp(path.join(application, file), path.join(root, file), { recursive: true });
+  await cp(path.join(fixtures, 'collaboration-schema.json'), path.join(root, 'schema.json'));
+  await writeFile(
+    path.join(root, 'e2e-app.mjs'),
+    `import path from 'node:path';
+const directory = import.meta.dirname;
+export default {
+  directory,
+  schema: path.join(directory, 'schema.json'),
+  sites: [{ port: 0, directory: path.join(directory, 'dist/workbench') }]
+};
+`
+  );
+  const installed = realpathSync(path.join(root, 'node_modules', name));
+  const before = await snapshot(installed);
+  // 栈的状态文件与报告写在临时目录里：换成这一轮自己的，跑完看得出留下了什么
+  const temporary = path.join(root, 'tmp');
+  await mkdir(temporary);
+  const inherited = pick(process.env, key => !/^(ADMIN|SUPABASE)_/.test(key));
+  for (const mode of ['node', 'edge']) {
+    const env = { ...inherited, TMPDIR: temporary, ADMIN_E2E_APP: 'e2e-app.mjs', ADMIN_E2E_COMMANDS: mode };
+    const command = path.join(root, 'node_modules/.bin', stackCommand);
+    const child = spawn(command, ['run'], { cwd: root, env, stdio: 'inherit' });
+    const [code] = await once(child, 'exit');
+    assert.equal(code, 0, `${stackCommand} run（${mode}）没有通过`);
+    assert.deepEqual(await snapshot(installed), before, `${mode}：跑全栈用例改动了装好的包`);
+    const left = (await readdir(temporary, { recursive: true })).filter(file => file.includes('supabase-ci-state'));
+    assert.deepEqual(left, [], `${mode}：栈的状态文件没有删掉`);
+    console.log(`✅ ${packed.get(name).manifest.version} 在仓库外起全栈环境并跑通浏览器用例（命令入口：${mode}）`);
+  }
 }
 
 /** 每个入口都载入了，也都有导出。 */
@@ -358,7 +430,10 @@ try {
   const tarballs = path.join(sandbox, 'tarballs');
   await mkdir(tarballs);
   const packed = await packAll(tarballs);
-  const checks = { 'own-tools': checkOwnTools, application: checkApplication, testing: checkTesting };
+  const checks =
+    process.argv.includes('--stack') ?
+      { stack: checkStack }
+    : { 'own-tools': checkOwnTools, application: checkApplication, testing: checkTesting };
   for (const [directory, check] of Object.entries(checks)) {
     const [root, store] = ['project', 'store'].map(part => path.join(sandbox, directory, part));
     for (const created of [root, store]) await mkdir(created, { recursive: true });

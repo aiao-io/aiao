@@ -10,6 +10,7 @@ import {
   packageProblems,
   packedFixtures,
   packedManifest,
+  packedStackFiles,
   packedStyles,
   unreleasedAdvice,
   unreleasedMark
@@ -40,14 +41,17 @@ describe('仓库里的 package.json', () => {
     expect(source).toMatchObject({ main, types });
   });
 
-  it('声明启动与安装两个命令，指向 build 产出、源码里带 shebang 的入口', () => {
+  it('声明安装、启动与跑全栈用例三个命令，指向 build 产出或包里的脚本，源码都带 shebang', () => {
     expect(source.bin).toEqual({
       'rx-admin-collaboration': './dist/server/bootstrap.js',
+      'rx-admin-collaboration-e2e': './scripts/e2e.mjs',
       'rx-admin-collaboration-serve': './dist/server/main.js'
     });
     for (const file of Object.values(source.bin as Record<string, string>)) {
-      const written = file.replace(/^\.\/dist\//, '../src/').replace(/\.js$/, '.ts');
-      expect(readFileSync(new URL(written, import.meta.url), 'utf8'), file).toMatch(/^#!\/usr\/bin\/env node\n/);
+      const written = file.replace(/^\.\/dist\/(.*)\.js$/, './src/$1.ts');
+      expect(readFileSync(new URL(`../${written}`, import.meta.url), 'utf8'), file).toMatch(
+        /^#!\/usr\/bin\/env node\n/
+      );
     }
   });
 });
@@ -65,14 +69,15 @@ describe('打包后的 package.json', () => {
     expect(manifest.types).toBe('./dist/index.d.ts');
   });
 
-  it('入口一个不少，四个测试入口与用例清单也在内；带启动与安装两个命令', () => {
+  it('入口一个不少，四个测试入口、用例清单与起栈命令的脚本也在内；带三个命令', () => {
     expect(Object.keys(manifest.exports)).toEqual(Object.keys(source.exports));
     expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([
       './testing',
       './testing/e2e',
       './testing/server',
       './testing/source',
-      './testing/cases.json'
+      './testing/cases.json',
+      './testing/stack'
     ]);
     expect(manifest.bin).toEqual(source.bin);
   });
@@ -121,6 +126,7 @@ describe('包内容核对', () => {
     ...installBaselines,
     ...deploymentFiles,
     edgeBundle,
+    ...packedStackFiles.map(file => `docker/${file}`),
     'docker/sql/01-rx-system-tables.sql',
     'docker/sql/02-rx-sync-functions.sql',
     'docker/sql/04-rx-utils-functions.sql',
@@ -180,6 +186,10 @@ describe('包内容核对', () => {
     ]);
     for (const file of files) expect(problems(complete.filter(name => name !== file))).toEqual([`missing ${file}`]);
   });
+  it('缺一次性栈的任何一个文件都报出：起栈命令按 compose 与脚本里写的位置找它们', () => {
+    for (const file of packedStackFiles)
+      expect(problems(complete.filter(name => name !== `docker/${file}`))).toEqual([`missing docker/${file}`]);
+  });
   it('带上商城的任何一个文件都报出：它是应用的，不随包交付（US-344 AC#10）', () => {
     const shop = ['shop/install-baseline.json', 'shop/migrations/202612130284_orders.sql', 'shop/fixtures.mjs'];
     expect(problems([...complete, ...shop])).toEqual(shop.map(file => `unexpected ${file}`));
@@ -189,6 +199,7 @@ describe('包内容核对', () => {
       'dist/client/x.spec.js',
       'dist/server/y.testing.js',
       'dist/server/edge-fixture.js',
+      'scripts/pack.mjs',
       'tests/fixtures/other.json',
       'src/index.ts'
     ];
@@ -219,7 +230,51 @@ describe('测试助手与夹具只能从 ./testing* 入口走到', () => {
   });
 
   const helper = { 'dist/testing.js': "import './a.testing.js';", 'dist/a.testing.js': '' };
+  it('起栈命令是测试用的：它与它的入口走得到脚本和夹具，不算正式命令用到了测试文件', () => {
+    expect(
+      problems({
+        'scripts/e2e.mjs': "const commands = { serve: () => import('./browser-server.mjs') };",
+        'scripts/browser-server.mjs': "import { startEdgeFunction } from '../dist/server/edge-fixture.js';",
+        'dist/server/edge-fixture.js': '',
+        'dist/server/edge-fixture.d.ts': ''
+      })
+    ).toEqual([]);
+  });
+
+  it('起栈命令引用的脚本与夹具不在包里时报出是谁引用的', () => {
+    const texts = {
+      'scripts/e2e.mjs': "const commands = { serve: () => import('./browser-server.mjs') };",
+      'scripts/browser-server.mjs': "import { startEdgeFunction } from '../dist/server/edge-fixture.js';"
+    };
+    expect(packageProblems(manifest, new Map(Object.entries(texts)), [])).toContain(
+      'missing dist/server/edge-fixture.js (used by scripts/browser-server.mjs)'
+    );
+  });
+
   const reached: [string, Record<string, string>, string][] = [
+    [
+      '正式命令引用一次性栈的脚本',
+      {
+        'scripts/e2e.mjs': "import './e2e-fixtures.mjs';",
+        'scripts/e2e-fixtures.mjs': '',
+        'dist/server/bootstrap.js': "import { fixtureService } from '../../scripts/e2e-fixtures.mjs';"
+      },
+      'rx-admin-collaboration reaches a test file: dist/server/bootstrap.js -> scripts/e2e-fixtures.mjs'
+    ],
+    [
+      '正式入口按文件名起起栈命令',
+      { 'scripts/e2e.mjs': '', 'dist/server/index.js': reads('../../scripts/e2e.mjs') },
+      './server reaches a test file: dist/server/index.js -> scripts/e2e.mjs'
+    ],
+    [
+      '正式入口引用只有起栈命令用的夹具',
+      {
+        'scripts/e2e.mjs': "import '../dist/server/edge-fixture.js';",
+        'dist/server/edge-fixture.js': '',
+        'dist/server/index.js': "export { startEdgeFunction } from './edge-fixture.js';"
+      },
+      './server reaches a test file: dist/server/index.js -> dist/server/edge-fixture.js'
+    ],
     [
       '隔着一个正式文件引用',
       { ...helper, 'dist/server/index.js': "import './b.js';", 'dist/server/b.js': "export * from '../a.testing.js';" },

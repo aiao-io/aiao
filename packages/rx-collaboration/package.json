@@ -67,6 +67,7 @@
       "default": "./dist/source-checks.testing.js"
     },
     "./testing/cases.json": "./dist/cases.testing.json",
+    "./testing/stack": "./scripts/e2e.mjs",
     "./package.json": "./package.json",
     "./tailwind.css": "./tailwind.css",
     "./messages": {
@@ -78,6 +79,7 @@
   },
   "bin": {
     "rx-admin-collaboration": "./dist/server/bootstrap.js",
+    "rx-admin-collaboration-e2e": "./scripts/e2e.mjs",
     "rx-admin-collaboration-serve": "./dist/server/main.js"
   },
   "dependencies": {

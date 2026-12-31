@@ -13,29 +13,30 @@
 // 跑哪个应用的用例由 `ADMIN_E2E_APP` 给出（见 e2e-app.mjs）；应用登记了报告的核对脚本时，跑完再读 JSON 报告核对一遍（管理端模板用它比对三端的
 // 用例文件、标题与结果，ADMIN-US-225）。
 //
-// 用法：ADMIN_E2E_APP=<配置模块> node scripts/e2e-own-stack.mjs [<playwright 参数>]；ADMIN_E2E_COMMANDS=edge 时用 Edge 命令入口。
+// 用法：ADMIN_E2E_APP=<配置模块> rx-admin-collaboration-e2e run [<playwright 参数>]（见 e2e.mjs）；ADMIN_E2E_COMMANDS=edge 时用 Edge 命令入口。
 // 退出码非 0 = 用例或核对失败。
 import { runIsolatedStack } from '@aiao/supabase-dev';
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { loadE2eApp } from './e2e-app.mjs';
 import { gatewayFailures, isolatedStackNames } from './isolated-stack.mjs';
+import { stackDirectory } from './stack-directory.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const packageDir = path.resolve(here, '..');
-const workspace = path.resolve(packageDir, '../..');
-const dockerDir = path.join(workspace, 'docker');
 /** 用例、playwright.config.ts 与报告的核对都是被测应用的（`ADMIN_E2E_APP`，见 e2e-app.mjs），不在本包。 */
 const app = await loadE2eApp();
-const args = process.argv.slice(2);
+/** 子命令 `run` 之后的参数原样交给 Playwright。 */
+const args = process.argv.slice(3);
 
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
 process.env['SUPABASE_CI_ID'] = `admin-e2e-${process.pid}`;
 process.env['SUPABASE_CI_INIT'] = 'none';
+// 状态文件不写在脚本旁边：装好的包里那是 node_modules
+const stateDirectory = await mkdtemp(path.join(tmpdir(), 'admin-e2e-stack-'));
+process.env['SUPABASE_CI_STATE_DIR'] = stateDirectory;
 /** 本栈的 compose 项目名与容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
 const stack = isolatedStackNames(process.env['SUPABASE_CI_ID']);
 
@@ -45,10 +46,14 @@ function run(command, commandArgs, options = {}) {
     const child = spawn(command, commandArgs, { stdio: 'inherit', ...options });
     child.once('error', reject);
     child.once('exit', code =>
-      code === 0 ? resolve() : reject(new Error(`${path.basename(command)} 退出码 ${code ?? 'signal'}`))
+      code === 0 ? resolve() : (
+        reject(new Error(`${path.basename(command)} ${path.basename(commandArgs[0])} 退出码 ${code ?? 'signal'}`))
+      )
     );
   });
 }
+/** 栈目录里的一个脚本，经 bash 执行：打成包再装出来，文件不一定还带着可执行位。 */
+const stackScript = name => ['bash', [path.join(stackDirectory, name)]];
 /** 运行一个命令并取标准输出（参数数组直接交给 execFile，不经 shell），退出码非 0 时抛错。 */
 const capture = async (command, commandArgs) => (await promisify(execFile)(command, commandArgs)).stdout.trim();
 
@@ -89,7 +94,7 @@ async function infrastructure() {
   }
   // PostgREST 可能在 schema 建好之前就启动了：让它重载，产品迁移之后 browser-server.mjs 再等投影可见
   await psql("NOTIFY pgrst, 'reload schema'");
-  console.info(`✅ 一次性栈就绪：${await capture(path.join(dockerDir, 'supabase-ci-url.sh'), [])}（${stack.project}）`);
+  console.info(`✅ 一次性栈就绪：${await capture(...stackScript('supabase-ci-url.sh'))}（${stack.project}）`);
 }
 
 /** 一个容器的全部日志：`docker logs` 把容器的标准输出与标准错误分开给出，这里接在一起。 */
@@ -113,8 +118,11 @@ process.env['ADMIN_E2E_REPORT'] ??= path.join(await mkdtemp(path.join(tmpdir(), 
 const onlyProject = args.some(argument => argument === '--project' || argument.startsWith('--project='));
 
 const result = await runIsolatedStack({
-  up: () => run(path.join(dockerDir, 'supabase-ci-up.sh'), []),
-  down: () => run(path.join(dockerDir, 'supabase-ci-down.sh'), [], { stdio: 'ignore' }),
+  up: () => run(...stackScript('supabase-ci-up.sh')),
+  down: async () => {
+    await run(...stackScript('supabase-ci-down.sh'), { stdio: 'ignore' });
+    await rm(stateDirectory, { recursive: true });
+  },
   steps: [
     { name: 'infrastructure', required: true, run: infrastructure },
     {
@@ -143,7 +151,7 @@ const result = await runIsolatedStack({
       run: async () => {
         console.info('🔎 核对：安装集与登记的基线一致（ADMIN-US-281 AC#10，取代只有授权函数的核对）');
         // 工作目录不变：ADMIN_E2E_APP 可以是相对路径
-        await run(process.execPath, [path.join(here, 'verify-install-stack.mjs')]);
+        await run(process.execPath, [fileURLToPath(new URL('verify-install-stack.mjs', import.meta.url))]);
       }
     }
   ]

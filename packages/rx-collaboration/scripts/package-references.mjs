@@ -24,7 +24,7 @@ function targetOf(node) {
   return undefined;
 }
 
-/** 一个 `.js` 或 `.d.ts` 引用的包内文件，相对包根。类型声明里的 `./a.js` 指 `./a.d.ts`，按包名引用的入口也只取它的类型声明。 */
+/** 一个 `.js`、`.mjs` 或 `.d.ts` 引用的包内文件，相对包根。类型声明里的 `./a.js` 指 `./a.d.ts`，按包名引用的入口也只取它的类型声明。 */
 function referencesOf(file, text, named) {
   const declaration = file.endsWith('.d.ts');
   const filesFor = target => {
@@ -43,7 +43,7 @@ function referencesOf(file, text, named) {
 }
 
 /**
- * 包里每个编译产物与类型声明引用了哪些文件。拼出来的路径认不到。
+ * 包里每个编译产物、脚本与类型声明引用了哪些文件。拼出来的路径认不到。
  *
  * @param contents 包里的文件与内容，文件相对包根
  * @param named 按包名写的入口到它指向的文件，如 `@aiao/rx-collaboration/auth`
@@ -51,7 +51,7 @@ function referencesOf(file, text, named) {
 export const packageReferences = (contents, named) =>
   new Map(
     [...contents]
-      .filter(([file]) => /\.(js|d\.ts)$/.test(file))
+      .filter(([file]) => /\.(m?js|d\.ts)$/.test(file))
       .map(([file, content]) => [file, referencesOf(file, String(content), named)])
   );
 
