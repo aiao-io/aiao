@@ -54,9 +54,18 @@ if (existsSync(join(root, 'late-' + name))) {
  * @param {object} scenario
  * @param {string[]} [scenario.args]
  * @param {Record<string, string>} [scenario.online] 已经在线上的包 → 摘要；`same` 表示与手上的 tgz 相同
+ * @param {string[]} [scenario.absent] registry 上还没有的包；其余的包都发过旧版本
  * @param {Record<string, string>} [scenario.files] 控制替身的文件
  */
-async function runPublish({ args = [], online = {}, files = {}, version = VERSION, npm = '11.20.0', digest }) {
+async function runPublish({
+  args = [],
+  online = {},
+  absent = [],
+  files = {},
+  version = VERSION,
+  npm = '11.20.0',
+  digest
+}) {
   const root = mkdtempSync(join(tmpdir(), 'publish-tarballs-'));
   const directory = join(root, 'release');
   const lines = path =>
@@ -88,10 +97,10 @@ async function runPublish({ args = [], online = {}, files = {}, version = VERSIO
   const server = createServer((request, response) => {
     const name = decodeURIComponent(request.url.slice(1));
     const integrity = new Map([...before, ...lines('online.log')]).get(name);
-    response.writeHead(integrity ? 200 : 404, { 'content-type': 'application/json' });
-    response.end(
-      JSON.stringify({ versions: { [version]: { dist: { integrity } } }, 'dist-tags': { [distTag]: version } })
-    );
+    const versions = { '0.0.1': {}, ...(integrity && { [version]: { dist: { integrity } } }) };
+    const missing = absent.some(item => name === `@aiao/${item}`);
+    response.writeHead(missing ? 404 : 200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ versions, 'dist-tags': { [distTag]: integrity ? version : '0.0.1' } }));
   });
   try {
     server.listen(0, '127.0.0.1');
@@ -171,6 +180,18 @@ test('线上已有但内容不同：一个也不发，说明怎么续发', posix
     assert.deepEqual(calls, []);
     assert.match(output, /@aiao\/rx-angular@0\.1\.0：线上 sha512-other/);
     assert.match(output, /Re-run failed jobs/);
+    assert.match(output, /点过 Re-run all jobs[^\n]*新版本号/);
+  }
+});
+
+test('有的包 npm 上还没有：一个也不发，点名并说明整批手工发；演练也停下', posix, async () => {
+  for (const args of [[], ['--dry-run']]) {
+    const { code, output, calls } = await runPublish({ args, absent: ['rx'] });
+    assert.equal(code, 1);
+    assert.deepEqual(calls, []);
+    assert.match(output, /npm 上还没有这 1 个包[^\n]*\n\s+@aiao\/rx@0\.1\.0\n/);
+    assert.match(output, /pnpm run publish/);
+    assert.doesNotMatch(output, /将发布/);
   }
 });
 

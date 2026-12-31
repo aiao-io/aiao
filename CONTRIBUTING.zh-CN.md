@@ -172,9 +172,9 @@ gh workflow run publish.yml --ref v0.1.0 -f dry-run=false  # 发布，到运行�
 3. 等 `npm` 环境的审批人同意，再逐个发布上一步打好的文件。候选版发到 `next`，正式版发到 `latest`，由版本号决定，不用自己选。
 4. 等 registry 能查到每个包，并核对线上的内容与打好的文件相同。
 
-- **中途失败**：处理好原因，在这次运行的页面点 **Re-run failed jobs**。它用同一批文件续发，已发布的包自动跳过。不要重新触发一次，也不要点 Re-run all jobs：重新打的文件可能和已发布的不同，流水线会停下。文件保留 30 天。
+- **中途失败**：处理好原因，在这次运行的页面点 **Re-run failed jobs**。它用同一批文件续发，已发布的包自动跳过。不要重新触发一次，也不要点 Re-run all jobs：重新打的文件可能和已发布的不同，流水线会停下。误触发了新的一次，回到原来那次续发就行；误点了 Re-run all jobs，原来那批文件就用不上了，只能换一个新版本号发。文件保留 30 天。
 - **使用方检查为什么在本机跑**：它要读闭源仓库，而本仓库的 Actions 日志是公开的。`--report` 把结论写成提交上的一条状态（`release / downstream`），里面只有版本号与通过与否。
-- **这条状态防不住故意造假**：有写权限的人都能写。它防的是忘了跑检查；谁能发布，由 `npm` 环境的审批人与「只有 `v*` 标签能部署」这两条规则决定。
+- **这条状态防不住故意造假**：有写权限的人都能写。它防的是忘了跑检查；谁能发布，由 `npm` 环境的审批人、「只有 `v*` 标签能部署」与「管理员不能跳过审批」这三条规则决定；仓库管理员仍然能改这些规则。
 
 ### 首次设置自动发布
 
@@ -192,7 +192,9 @@ gh workflow run publish.yml --ref v0.1.0 -f dry-run=false  # 发布，到运行�
    gh api --method POST repos/aiao-io/aiao/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
    ```
 
-   不建的话，GitHub 会自动建一个没有规则的同名环境，所以流水线会先查规则，不齐就停。
+   再到 [Settings → Environments → npm](https://github.com/aiao-io/aiao/settings/environments) 取消勾选「Allow administrators to bypass configured protection rules」并保存。GitHub 默认勾选它，任何管理员都能不经审批人同意直接放行。
+
+   不建环境的话，GitHub 会自动建一个没有规则的同名环境，所以流水线会先查这三条规则，不齐就停。
 
 2. 先演练一次，跑绿再往下走。
 3. 第一次正式发布的前一刻，在交互终端里给全部公开包登记：
@@ -206,11 +208,13 @@ gh workflow run publish.yml --ref v0.1.0 -f dry-run=false  # 发布，到运行�
 
    **登记之后 2 天内要发布成功一次，否则失效**，所以不要提前做。中途断了重跑同一条命令，已登记的会跳过。失效的登记在列表里看不出来，发布时会报没有凭据，用 `pnpm release:trust --recreate <包名…>` 重建。
 
-以后新加的包 npm 上还没有，登记不了：先用下面的手工发布发出第一版，再登记。改 `publish.yml` 的文件名、`npm` 环境的名字或仓库名，都要重新登记全部包（`pnpm release:trust --recreate --all`）。
+   一个包可以同时有几条登记，每一条都能换到发布凭据。脚本发现有一条不是上面这样写的就停下，列出删掉它的命令。
+
+以后新加的包 npm 上还没有，登记不了，流水线遇到它就停下，一个包也不发。含新包的那个版本（一般是候选版）要**整批**用下面的手工发布发；之后的版本再用流水线，发布的前一刻运行 `pnpm release:trust` 给新包登记。改 `publish.yml` 的文件名、`npm` 环境的名字或仓库名，都要重新登记全部包（`pnpm release:trust --recreate --all`）。
 
 ### 手工发布
 
-流水线或 GitHub 不可用、要发新包的第一版，或发到本地 Verdaccio 时用。在系统终端或编辑器的集成终端里运行：
+流水线或 GitHub 不可用、这个版本里有 npm 上还没有的新包，或发到本地 Verdaccio 时用。在系统终端或编辑器的集成终端里运行：
 
 ```sh
 npm login                     # 登录只有约 2 小时有效，发布前先登录

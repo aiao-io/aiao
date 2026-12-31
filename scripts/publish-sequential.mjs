@@ -155,11 +155,11 @@ export async function assertTaggedCommit(workspaceRoot, version, remote = platfo
 }
 
 /**
- * 查一个包在 registry 上的版本与标签。没发过（404）是正常结果；别的错误抛出，不当成没发过。
+ * 查一个包在 registry 上的版本与标签。没发过（404）是正常结果，标上 `missing`；别的错误抛出，不当成没发过。
  *
  * @param {string} name
  * @param {string} registry
- * @returns {Promise<{ versions: object, 'dist-tags': Record<string, string> }>}
+ * @returns {Promise<{ versions: object, 'dist-tags': Record<string, string>, missing?: true }>}
  */
 export async function queryPackage(name, registry) {
   const url = `${registry.replace(/\/$/, '')}/${name.replaceAll('/', '%2f')}`;
@@ -169,7 +169,7 @@ export async function queryPackage(name, registry) {
   }).catch(error => {
     throw new Error(`查询 ${name} 失败，连不上 registry：${error.cause?.message ?? error.message}`);
   });
-  if (response.status === 404) return { versions: {}, 'dist-tags': {} };
+  if (response.status === 404) return { versions: {}, 'dist-tags': {}, missing: true };
   if (!response.ok) throw new Error(`查询 ${name} 失败，registry 回 ${response.status}`);
   return response.json();
 }

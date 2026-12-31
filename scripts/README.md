@@ -29,7 +29,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [publish-tarballs.mjs](#publish-tarballsmjs)                                | `publish.yml` 的发布任务                     | 核对打包任务交来的 tgz，逐个 `npm publish`，等 registry 显示并核对内容                                        | `node scripts/publish-tarballs.mjs --dir=<目录> --manifest-sha256=<sha256> [--dry-run]` |
 | [release-check.mjs](#release-checkmjs)                                      | `publish.yml` 打头的任务                     | 核对标签、使用方检查的状态与 `npm` 环境的规则                                                                 | `node scripts/release-check.mjs <tag\|downstream\|environment>`                         |
 | [release-pack.mjs](#release-packmjs)                                        | `publish.yml` 的打包任务                     | 跑清单门禁，不用缓存重建，按依赖顺序打成 tgz，写发布清单                                                      | `node scripts/release-pack.mjs --out=<目录>`                                            |
-| [npm-trust.mjs](#npm-trustmjs)                                              | 第一次用流水线发布的前一刻；新包首发之后     | 在 npm 上给公开包登记 trusted publisher                                                                       | `pnpm release:trust [--dry-run] [--recreate] [包名…]`                                   |
+| [npm-trust.mjs](#npm-trustmjs)                                              | 第一次用流水线发布的前一刻；加了新包之后也是 | 在 npm 上给公开包登记 trusted publisher                                                                       | `pnpm release:trust [--dry-run] [--recreate] [包名…]`                                   |
 | [release-preflight.mjs](#release-preflightmjs)                              | 手工发布前                                   | 在当前干净提交上跑全量校验、迁移清单和包图门禁，并校验输入未漂移                                              | `pnpm run release:preflight`；发布入口自动调用                                          |
 | [release-downstream-gate.mjs](#release-downstream-gatemjs)                  | 手工发布前；候选版发出之后看还差谁           | 核对 aiao-io 里的使用方都登记了、都升级到候选版并且 CI 全绿                                                   | `node scripts/release-downstream-gate.mjs`；发布前置自动调用                            |
 | [pack-platform.mjs](#pack-platformmjs)                                      | 发布之前要按打包产物验证时                   | 构建并打包全部发布包与协作包，放进一个目录，附提交号、平台版本与 sha256                                       | `pnpm pack:platform --out=<目录>`                                                       |
@@ -186,7 +186,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 ### `release-check.mjs`
 
 - **触发**：`.github/workflows/publish.yml` 的第一个任务，在装依赖与全量校验之前。
-- **做什么**：`tag` 核对标签名与包版本一致、远端标签指向当前提交、提交在 `main` 上，并把版本与分发标签写进任务输出；`downstream` 读提交上的 `release / downstream` 状态，要是通过、且查的就是这个版本；`environment` 确认 `npm` 环境有审批人、只有 `v*` 标签能部署。
+- **做什么**：`tag` 核对标签名与包版本一致、远端标签指向当前提交、提交在 `main` 上，并把版本与分发标签写进任务输出；`downstream` 读提交上的 `release / downstream` 状态，要是通过、且查的就是这个版本；`environment` 确认 `npm` 环境有审批人、只有 `v*` 标签能部署、管理员不能跳过审批。
 - **边界**：只读，不安装依赖。后两项演练时只提示，发布时才拦。
 
 ### `release-pack.mjs`
@@ -206,7 +206,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 ### `npm-trust.mjs`
 
 - **触发**：`pnpm release:trust`，由有发布权限的人在交互终端里跑。
-- **做什么**：核对 npm 版本、终端与登录，再逐个包查登记（`npm trust list`）：一致就跳过，没有就新建，是别的登记就停下。每次改动隔 2 秒。登记写死 `publish.yml`、`npm` 环境与发布权限。
+- **做什么**：核对 npm 版本、终端与登录，再逐个包查登记（`npm trust list`）：都一致就跳过，没有就新建，有一条不一致就停下，列出删掉它的命令。每次改动隔 2 秒。登记写死 `publish.yml`、`npm` 环境与发布权限。
 - **失败时**：停下，写明原因与下一步；重跑从没登记的包继续。失效的登记用 `--recreate <包名…>` 删掉重建。
 - **边界**：登记后 2 天内要发布成功一次，否则失效。
 

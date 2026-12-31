@@ -144,9 +144,9 @@ The workflow only runs on `v*` tags. It takes these steps, and if one fails, it 
 3. Wait for a reviewer of the `npm` environment to approve, then publish the files packed in the previous step one by one. The version decides the dist-tag: a candidate goes to `next`, a stable version to `latest`.
 4. Wait until the registry shows every package, and check that the published content matches the packed files.
 
-- **After a failure**, fix the cause and click **Re-run failed jobs** on the page of that run. It continues with the same files and skips published packages. Do not start a new run or click Re-run all jobs: newly packed files may differ from the published ones, and the workflow then stops. The files are kept for 30 days.
+- **After a failure**, fix the cause and click **Re-run failed jobs** on the page of that run. It continues with the same files and skips published packages. Do not start a new run or click Re-run all jobs: newly packed files may differ from the published ones, and the workflow then stops. If you started a new run by mistake, go back to the original run and continue there. If you clicked Re-run all jobs, the original files can no longer be used, and you need a new version number. The files are kept for 30 days.
 - **Why the downstream check runs on your machine**: it reads private repositories, and the Actions logs of this repository are public. `--report` writes the result as a commit status (`release / downstream`) that holds only the version and whether it passed.
-- **The status does not stop deliberate forgery**: anyone with write access can set it. It guards against forgetting the check. Who can publish is decided by the reviewers of the `npm` environment and its rule that only `v*` tags can deploy.
+- **The status does not stop deliberate forgery**: anyone with write access can set it. It guards against forgetting the check. Who can publish is decided by three rules of the `npm` environment: its reviewers, only `v*` tags can deploy, and administrators cannot skip the review. Repository administrators can still change these rules.
 
 ### First-time setup for automatic publishing
 
@@ -164,7 +164,9 @@ The owner does this once.
    gh api --method POST repos/aiao-io/aiao/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
    ```
 
-   GitHub creates a missing environment by itself, without any rules, so the workflow checks the rules first and stops if they are incomplete.
+   Then open [Settings → Environments → npm](https://github.com/aiao-io/aiao/settings/environments), clear "Allow administrators to bypass configured protection rules", and save. GitHub turns it on by default, and any administrator can then release without the reviewer's approval.
+
+   GitHub creates a missing environment by itself, without any rules, so the workflow checks these three rules first and stops if they are incomplete.
 
 2. Run a rehearsal and get it green.
 3. Right before the first real release, register every public package from an interactive terminal:
@@ -178,11 +180,13 @@ The owner does this once.
 
    **A registration expires unless a publish succeeds within 2 days**, so do not do this early. If it is interrupted, run the same command again; registered packages are skipped. An expired registration still looks normal in the list, and publishing then fails for lack of credentials; recreate it with `pnpm release:trust --recreate <package…>`.
 
-A new package cannot be registered until it exists on npm: publish its first version by hand as below, then register it. Renaming `publish.yml`, the `npm` environment, or the repository means registering every package again (`pnpm release:trust --recreate --all`).
+   A package can hold several registrations at once, and each of them can obtain publish credentials. If the script finds one that differs from the above, it stops and prints the command that deletes it.
+
+A new package cannot be registered until it exists on npm, so the workflow stops when it finds one and publishes nothing. Publish **every package** of that version, usually a release candidate, by hand as below. Use the workflow again for later versions, and run `pnpm release:trust` right before that release to register the new package. Renaming `publish.yml`, the `npm` environment, or the repository means registering every package again (`pnpm release:trust --recreate --all`).
 
 ### Publishing by hand
 
-Use this when the workflow or GitHub is unavailable, for the first version of a new package, or for the local Verdaccio. Run it in a system terminal or your editor's integrated terminal:
+Use this when the workflow or GitHub is unavailable, when the version contains a package that is not on npm yet, or for the local Verdaccio. Run it in a system terminal or your editor's integrated terminal:
 
 ```sh
 npm login                     # a login lasts about 2 hours, so log in right before releasing

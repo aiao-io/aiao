@@ -76,8 +76,26 @@ test('已有别的登记：不动它，停下并说明怎么换', async () => {
     { permissions: ['createStagedPackage'] }
   ]) {
     const { npm, calls } = fakeNpm({ a: [{ ...expected, ...change }] });
-    await assert.rejects(trust(['a'], npm), /a 已有别的登记[\s\S]*--recreate a/);
+    await assert.rejects(trust(['a'], npm), /a 已有别的登记[\s\S]*npm trust revoke a --id=id-1/);
     assert.deepEqual(calls, ['trust list a --json']);
+  }
+});
+
+test('正确的登记旁边还有别的登记：照样停下，只点名多出来的那条', async () => {
+  for (const change of [{ environment: undefined }, { repository: 'someone/else', file: 'x.yml' }]) {
+    const extra = { ...expected, ...change, id: 'id-2' };
+    for (const entries of [
+      [expected, extra],
+      [extra, expected]
+    ]) {
+      const { npm, calls } = fakeNpm({ a: entries });
+      await assert.rejects(trust(['a'], npm), error => {
+        assert.match(error.message, /a 已有别的登记[\s\S]*npm trust revoke a --id=id-2/);
+        assert.doesNotMatch(error.message, /id-1/);
+        return true;
+      });
+      assert.deepEqual(calls, ['trust list a --json']);
+    }
   }
 });
 

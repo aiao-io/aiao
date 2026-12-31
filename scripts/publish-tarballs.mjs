@@ -2,7 +2,8 @@
  * 发布流水线（publish.yml）的发布任务：把打包任务交来的 tgz 逐个发到 npm，不构建、不安装、不执行包里的脚本。
  *
  *   1. 核对清单与每个文件的摘要（`release-manifest.mjs`）；
- *   2. 查 registry。已发布的版本要与手上的 tgz 是同一份内容才跳过，有一个不同就停下，一个也不发；
+ *   2. 查 registry。有的包 npm 上还没有就停下：新包登记不了，换不到凭据。已发布的版本要与手上的 tgz 是同一份内容
+ *      才跳过，有一个不同也停下。停在这一步时一个也没发；
  *   3. 按清单的顺序逐个 `npm publish`，失败就停，后面的包可能依赖它。重跑从失败处继续；
  *   4. 等 registry 能查到每个包，再核对一遍线上的摘要。
  *
@@ -29,23 +30,38 @@ import { readRelease } from './release-manifest.mjs';
 const MINIMUM_NPM = '11.5.1';
 
 /**
- * 把要发的包分成三类。
+ * 把要发的包分成四类。
  *
  * @param {import('./release-manifest.mjs').ReleasePackage[]} packages
- * @param {(name: string) => Promise<{ versions: object }>} query
- * @returns {Promise<{ pending: object[], published: object[], different: object[] }>}
- *   没发的、已发且内容相同的、已发但内容不同的（带线上的 `online` 摘要）
+ * @param {(name: string) => Promise<{ versions: object, missing?: true }>} query
+ * @returns {Promise<{ missing: object[], pending: object[], published: object[], different: object[] }>}
+ *   registry 上没有这个包的、有包但没有这个版本的、已发且内容相同的、已发但内容不同的（带线上的 `online` 摘要）
  */
 export async function comparePackages(packages, query) {
   const states = await mapInBatches(packages, async item => {
-    const online = (await query(item.name)).versions[item.version];
-    return { ...item, exists: Boolean(online), online: online?.dist?.integrity };
+    const { versions, missing = false } = await query(item.name);
+    const online = versions[item.version];
+    return { ...item, missing, exists: Boolean(online), online: online?.dist?.integrity };
   });
   return {
-    pending: states.filter(({ exists }) => !exists),
+    missing: states.filter(({ missing }) => missing),
+    pending: states.filter(({ exists, missing }) => !exists && !missing),
     published: states.filter(({ exists, online, integrity }) => exists && online === integrity),
     different: states.filter(({ exists, online, integrity }) => exists && online !== integrity)
   };
+}
+
+/** 新包登记不了 trusted publisher，发到它一定失败；先发出去的就成了半个版本，所以一个也不发。 */
+function assertAllKnown({ missing }) {
+  if (missing.length === 0) return;
+  throw new Error(
+    [
+      `npm 上还没有这 ${missing.length} 个包，已停止发布，这次一个也没发：`,
+      ...missing.map(item => `   ${label(item)}`),
+      '   原因：包在 npm 上存在之后才能登记，流水线发不了新包的第一版。',
+      '   下一步：这个版本整批用 pnpm run publish 在本机发（候选版加 --tag=next）；下次用流水线发布的前一刻，再运行 pnpm release:trust 登记新包。'
+    ].join('\n')
+  );
 }
 
 function assertSameContent({ different }) {
@@ -55,7 +71,9 @@ function assertSameContent({ different }) {
       `registry 上有 ${different.length} 个包与这次打的内容不同，已停止发布：`,
       ...different.map(item => `   ${label(item)}：线上 ${item.online}，这次 ${item.integrity}`),
       '   原因：这个版本已经由另一次构建发过。',
-      '   下一步：上次没发完就回到那次运行点 Re-run failed jobs，用同一批文件续发；那批文件过期了就换一个新版本号。'
+      '   下一步：',
+      '   - 重新触发了一次运行：回到上次那次运行点 Re-run failed jobs，用同一批文件续发。',
+      '   - 在同一次运行里点过 Re-run all jobs，或那批文件过期了：续发不了，再点哪个都会停在这里，换一个新版本号发。'
     ].join('\n')
   );
 }
@@ -135,6 +153,7 @@ export async function publishRelease({ directory, digest, registry, dryRun, log,
 
   const query = name => queryPackage(name, registry);
   const plan = await comparePackages(packages, query);
+  assertAllKnown(plan);
   assertSameContent(plan);
   const waiting = new Set(plan.pending.map(({ name }) => name));
   for (const item of packages)
