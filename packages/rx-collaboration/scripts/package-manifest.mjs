@@ -88,6 +88,26 @@ export function unreleasedMark(uses, { platformVersion, allowed }) {
   );
 }
 
+/**
+ * 打出带标记的包之后告诉使用方要做什么。随包的平台 SQL 已经在包里，不用另装；其余的（平台包的能力、从 `@aiao/rx-plugin-team` 读的
+ * SQL）只在没发布的平台包里有。
+ *
+ * @param mark `unreleasedMark()` 返回的标记
+ */
+export function unreleasedAdvice({ platform, uses }) {
+  const list = lines => lines.map(use => `  - ${use}`).join('\n');
+  const shipped = uses.filter(use => use.startsWith('docker/sql/'));
+  const missing = uses.filter(use => !shipped.includes(use));
+  return [
+    ...(missing.length ?
+      [`Not in @aiao/* ${platform}, so the host needs an unreleased platform build:`, list(missing)]
+    : []),
+    ...(shipped.length ?
+      [`Unreleased SQL included in this package. Installing it upgrades the database past ${platform}:`, list(shipped)]
+    : [])
+  ].join('\n');
+}
+
 const entryFiles = manifest => [
   ...Object.values(manifest.exports).flatMap(target => (typeof target === 'string' ? target : Object.values(target))),
   ...Object.values(manifest.bin)
@@ -134,6 +154,21 @@ export function packageProblems(manifest, files, migrations) {
 
 /** 随包复制的平台 SQL，相对 `docker/sql`。 */
 export const packedPlatformSql = Object.freeze(platformSql);
+/** 安装时从 `@aiao/rx-plugin-team` 读的团队 SQL，与 `src/server/install.ts` 的 `teamScripts` 相同；不随包复制，使用方装的是 npm 上的那一份。 */
+const teamSql = [
+  'sql/01-teams.sql',
+  'sql/02-members-scopes.sql',
+  'sql/03-invitations.sql',
+  'sql/04-members.sql',
+  'sql/05-realtime.sql',
+  'sql/06-commits.sql',
+  'sql/07-pulls.sql'
+];
+/** 安装数据库会执行、内容要与声明的平台版本一致的 SQL，相对仓库根。 */
+export const installSql = Object.freeze([
+  ...platformSql.map(name => `docker/sql/${name}`),
+  ...teamSql.map(name => `packages/rx-plugin-team/${name}`)
+]);
 
 /**
  * 按内容得到的版本号：使用方的锁文件记着文件的完整性，同名同版本换内容会让安装失败，所以内容变了版本就变。
