@@ -19,7 +19,7 @@ import { CollaborationRepository } from '../dist/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/service-role.js';
 import { collaborationService } from '../dist/server/start.js';
 import { composeFixtures } from './compose-fixtures.mjs';
-import { loadE2eApp, reservedPorts } from './e2e-app.mjs';
+import { loadE2eApp, loadFixtures, reservedPorts } from './e2e-app.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
 import { waitForProjections } from './projections-ready.mjs';
 
@@ -73,7 +73,7 @@ const stackDatabase = `rx-supabase-db-${stackId}`;
 const stackGateway = `rx-supabase-kong-${stackId}`;
 const mode = process.env['ADMIN_E2E_COMMANDS'] ?? 'node';
 if (mode !== 'node' && mode !== 'edge') throw new Error(`ADMIN_E2E_COMMANDS must be node or edge, got ${mode}`);
-/** 被测的应用：托管哪些产物、数据模式清单在哪，有没有自己的应用目录（`ADMIN_E2E_APP`，见 `e2e-app.mjs`）。 */
+/** 被测的应用：托管哪些产物、数据模式清单在哪，有没有自己的应用目录与夹具（`ADMIN_E2E_APP`，见 `e2e-app.mjs`）。 */
 const app = await loadE2eApp();
 /**
  * 本机端口：夹具、命令入口与应用登记的各个产物，都从起始端口起按偏移占用。起始端口由应用的 `playwright.config.ts` 定，经
@@ -220,18 +220,16 @@ try {
     supabaseUrl,
     supabaseKey,
     accessToken: async account => accessToken(account),
-    // ADMIN-US-282、ADMIN-US-286：一次性栈允许用例接管部署的那一个工作台（`/__roles?deployed=1`），夹具随之对齐公开投影
+    // ADMIN-US-282、ADMIN-US-286：一次性栈允许用例接管部署的那一个工作台（`/__roles?deployed=1`），应用的路由也以它写库
     deployedTakeover: owner,
+    extension: await loadFixtures(app),
     // ADMIN-US-280：登录之后把邮箱改成未验证（GoTrue 的管理接口不能撤销确认，直接改认证服务的用户表）
     emailConfirmed: async (userId, confirmed) =>
       void (await owner.query('UPDATE auth.users SET email_confirmed_at = CASE WHEN $2 THEN now() END WHERE id = $1', [
         userId,
         confirmed
       ])),
-    storefront: storefrontFixtures(owner),
     legacyMerge: (workspace, commitId, source) => rewriteAsLegacyMerge(owner, workspace, commitId, source),
-    customerOrders: (workspace, orders) => insertCustomerOrders(owner, workspace, orders),
-    orderLimits: limits => setOrderLimits(owner, limits),
     legacyAudit: async (workspace, events) => {
       const migration = (await readMigrations()).find(item => item.name === '202612060259_audit_log.sql');
       if (!migration) throw new Error('Missing audit migration');
@@ -252,62 +250,6 @@ try {
   console.error(error.message);
   await stop();
   process.exitCode = 1;
-}
-/**
- * 用户端用例的数据夹具（迁移所有者连接）：主干上的商品（平台的 `rx_team.records`，等同于一次合并的结果，发布触发器随之更新公开投影）、购物车与下单的上限、
- * 某个账号在服务端的购物车行与订单副本。调用方（`e2e-fixtures.mjs`）只让它动本轮建的工作台与账号。
- * @param {pg.Pool} pool 迁移所有者的连接池
- */
-function storefrontFixtures(pool) {
-  return {
-    product: async (workspace, id, fields) => {
-      if (fields === null) {
-        await pool.query(
-          "DELETE FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity = 'CatalogItem' AND entity_id = $3",
-          [workspace.teamId, workspace.appId, id]
-        );
-        return;
-      }
-      await pool.query(
-        `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
-         VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
-         ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
-        [workspace.teamId, workspace.appId, id, JSON.stringify(fields)]
-      );
-    },
-    limits: async limits => {
-      await pool.query(
-        'UPDATE admin_private.cart_limits SET max_rows = $1, max_quantity = $2, max_writes_per_minute = $3',
-        [limits.cartRows, limits.cartQuantity, limits.cartRate]
-      );
-      await pool.query('UPDATE admin_private.checkout_limits SET max_pending = $1, max_daily = $2', [
-        limits.pending,
-        limits.daily
-      ]);
-      // 写入频率按分钟计数：调整上限时清掉计数，后面的用例从零开始
-      await pool.query('DELETE FROM admin_private.cart_writes');
-    },
-    cart: async userId =>
-      (
-        await pool.query(
-          `SELECT id::text AS id, "productId"::text AS "productId", quantity, "updatedBy", rx_bucket AS bucket
-           FROM public.storefront_cart_items WHERE "userId" = $1 ORDER BY "productId"`,
-          [userId]
-        )
-      ).rows,
-    orders: async userId =>
-      (
-        await pool.query(
-          `SELECT id::text AS id, number, amount::text AS amount, status, note, items, rx_bucket AS bucket
-           FROM public.storefront_my_orders WHERE "userId" = $1 ORDER BY "placedAt", id`,
-          [userId]
-        )
-      ).rows,
-    // 用户端自己注册的账号（ADMIN-US-285 AC#1）：这个邮箱在认证服务里有没有账号；没有时为 null
-    account: async email =>
-      (await pool.query('SELECT id::text AS id FROM auth.users WHERE lower(email) = lower($1)', [email])).rows[0] ??
-      null
-  };
 }
 function listen(server, port) {
   return new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
@@ -378,62 +320,4 @@ async function serve(request, response, directory) {
   } catch {
     response.writeHead(500).end('Fixture request failed');
   }
-}
-
-/**
- * 用户下的订单（ADMIN-US-287 的夹具）：以迁移所有者在一个事务里写进工作台的订单表与订单项表，来源是用户、带下单人与脱敏邮箱。平台的同步
- * 触发器照常记日志，成员在订单页拉取之后看到它们；用户端的下单命令（ADMIN-US-286）不经这里。每张订单写完订单项之后调用
- * `admin_private.order_changed()`，与下单命令同样给下单人生成订单副本（ADMIN-US-287 AC#14、AC#15 核对副本随处理变化、随删除消失）。
- * @param {import('pg').Pool} pool 迁移所有者的连接池
- * @param {{ teamId: string, appId: string }} workspace 工作台
- * @param {{ id: string, number: string, amount: number, status: string, note?: string, customerId: string, customerEmail: string,
- *   items?: { id: string, name: string, unitPrice: number, quantity: number }[] }[]} orders 订单
- */
-async function insertCustomerOrders(pool, workspace, orders) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    for (const order of orders) {
-      await client.query(
-        `INSERT INTO public.admin_orders (id, "teamId", "appId", number, amount, status, note, source, "customerId", "customerEmail")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'customer', $8, $9)`,
-        [
-          order.id,
-          workspace.teamId,
-          workspace.appId,
-          order.number,
-          order.amount,
-          order.status,
-          order.note ?? null,
-          order.customerId,
-          order.customerEmail
-        ]
-      );
-      for (const item of order.items ?? [])
-        await client.query(
-          `INSERT INTO public.admin_order_items (id, "teamId", "appId", "orderId", name, "unitPrice", quantity)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [item.id, workspace.teamId, workspace.appId, order.id, item.name, item.unitPrice, item.quantity]
-        );
-      await client.query('SELECT admin_private.order_changed($1)', [order.id]);
-    }
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-/**
- * 订单命令的上限（ADMIN-US-284 AC#23 的夹具）：以迁移所有者改 `admin_private.order_limits` 那一行。整个栈共用一份，调低的用例在结束时恢复默认。
- * @param {import('pg').Pool} pool 迁移所有者的连接池
- * @param {{ items: number, quantity: number }} limits 一张订单至多几条订单项、单行数量的上限
- */
-async function setOrderLimits(pool, limits) {
-  await pool.query('UPDATE admin_private.order_limits SET max_items = $1, max_quantity = $2 WHERE singleton', [
-    limits.items,
-    limits.quantity
-  ]);
 }

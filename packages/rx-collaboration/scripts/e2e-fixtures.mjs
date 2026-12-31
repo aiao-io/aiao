@@ -9,6 +9,26 @@ import { rolePresets } from '../dist/roles.js';
  * 成员与邀请（ADMIN-US-290 阶段 M）与页面同一条写路径：经栈的 PostgREST，以账号本人的令牌调平台的 `rx_team_*` RPC（{@link fixtureService} 的
  * `rpc`），邀请的令牌由服务端生成、只在邀请的响应里出现一次，交给用例的就是它。
  * 两种目标的差别只在 `accessToken`：隔离栈按它的 HS256 共享密钥签令牌，已部署目标以真实的验证码登录取令牌（ES256）。
+ * 应用自己的业务数据不在这里：应用经 `extension` 登记自己的路由与清理（{@link FixtureExtension}）。
+ */
+
+/**
+ * 夹具服务交给应用的工具。
+ * @typedef {object} FixtureTools
+ * @property {import('pg').Pool} [owner] 迁移所有者的连接池：只有本机隔离栈给；已部署目标不给，应用的路由不能以它的身份写真实部署的库
+ * @property {(teamId: string) => boolean} ownsTeam 是不是本轮建的团队：路由只动本轮建的
+ * @property {(userId: string) => boolean} ownsUser 是不是本轮建的账号
+ * @property {(userId: string) => void} adoptUser 把一个不是夹具建的测试账号登记进本轮，结束时一并删掉
+ * @property {(email: string) => Promise<string>} newOtp 为一个账号签出新的验证码
+ */
+/**
+ * 应用给夹具服务的扩展。接管与清理的三个函数都在夹具服务开好的事务里执行，不要自己提交。
+ * @typedef {object} FixtureExtension
+ * @property {Record<string, (query: URLSearchParams) => Promise<unknown>>} [routes] 路由：路径（如 `/__product`）→ 处理函数，结果写成 JSON 交回。
+ *   不能与夹具服务自己的重名
+ * @property {(client: import('pg').PoolClient) => Promise<void>} [afterTakeover] 用例接管了部署的工作台、新的那一个建好之后
+ * @property {(client: import('pg').PoolClient, teams: string[]) => Promise<void>} [beforeRemoval] 清理：删本轮团队的行之前
+ * @property {(client: import('pg').PoolClient, teams: string[]) => Promise<void>} [afterRemoval] 清理：删完之后
  */
 
 /**
@@ -33,77 +53,20 @@ export const workspaceTables = [
   'admin_private.workspaces'
 ];
 
-/**
- * 建一个夹具服务。
- * @param {object} options
- * @param {import('@supabase/supabase-js').SupabaseClient} options.auth service key 的 Supabase 客户端（只用 Auth 管理接口）
- * @param {{ initialize(input: object): Promise<unknown>, registerSchema(input: object): Promise<unknown>, setQuota(input: object): Promise<unknown> }} options.repository
- *   以迁移所有者连接的仓储（初始化工作区；部署方登记数据模式，ADMIN-US-246；部署方设置配额，ADMIN-US-248）
- * @param {unknown} options.schema 产品的数据模式清单
- * @param {string} options.supabaseUrl 浏览器使用的 Supabase 地址（夹具也经它的 PostgREST 调成员与邀请 RPC）
- * @param {string} options.supabaseKey 公开 anon key
- * @param {(account: { id: string, email: string }) => Promise<string>} options.accessToken 取一个已登录用户的 access token
- * @param {(workspace: { teamId: string, appId: string }, commitId: string, source: string) => Promise<void>} [options.legacyMerge]
- *   把一个压缩合并版本改写成升级前的双父合并版本（ADMIN-US-275 AC#6，只有本机隔离栈提供；已部署目标不提供，路由返回 404）
- * @param {(workspace: { teamId: string, appId: string }, orders: object[]) => Promise<void>} [options.customerOrders]
- *   以服务端身份写入用户下的订单（ADMIN-US-287 的夹具：来源是用户、带下单人与脱敏邮箱，只有本机隔离栈提供；用户端的下单命令归 ADMIN-US-286）
- * @param {StorefrontStack} [options.storefront] 用户端用例（ADMIN-US-283、285、286）以迁移所有者身份准备与核对的数据（只有本机隔离栈提供）
- * @param {(limits: { items: number, quantity: number }) => Promise<void>} [options.orderLimits]
- *   调整订单命令的上限（`admin_private.order_limits`，ADMIN-US-284 AC#23 的夹具：整个栈共用一份，只有本机隔离栈提供）
- * @param {(workspace: { teamId: string, appId: string }, events: object[]) => Promise<void>} [options.legacyAudit]
- *   以服务端身份向热表写入升级前形状的审计行并执行迁移的存量清除（ADMIN-US-259 AC#1、AC#4、AC#9 的旧行，同样只有本机隔离栈提供）
- * @param {import('pg').Pool} [options.deployedTakeover] 接管栈上部署的那一个工作台（`/__roles?deployed=1`）用的迁移所有者连接池：
- *   只有本机隔离栈提供；已部署目标不提供，`?deployed=1` 被拒，用例不接管真实部署的工作台
- * @param {() => Promise<string>} [options.teamId] 新团队的标识；不给时是随机 UUID。已部署目标给出排在部署的工作台之后的标识
- *   （{@link teamAfterDeployed}）
- */
-/**
- * 用户端用例的数据夹具（本机隔离栈以迁移所有者连接实现，见 `browser-server.mjs`）：
- * - `product`：在一个工作台的主干上写入或删除一条商品，等同于一次合并的结果（发布触发器随之更新公开投影）；用户端的用例不经管理端的界面上架，
- *   管理端的合并与发布在 ADMIN-US-282 的用例里验；
- * - `limits`：调整购物车与下单的上限（整个栈共用一份，用例结束时恢复默认）；
- * - `cart` / `orders`：读某个账号在服务端的购物车行与订单副本，核对「片刻之后服务端与页面一致」。
- * @typedef {object} StorefrontStack
- * @property {(workspace: { teamId: string, appId: string }, id: string, fields: Record<string, unknown> | null) => Promise<void>} product
- * @property {(limits: { cartRows: number, cartQuantity: number, cartRate: number, pending: number, daily: number }) => Promise<void>} limits
- * @property {(userId: string) => Promise<object[]>} cart
- * @property {(userId: string) => Promise<object[]>} orders
- * @property {(email: string) => Promise<{ id: string } | null>} account 某个邮箱在认证服务里的账号（用户端自己注册的，ADMIN-US-285 AC#1）
- */
-
-/** 购物车与下单的默认上限（迁移 202612130285、202612130286 的默认值）。 */
-export const storefrontDefaultLimits = { cartRows: 50, cartQuantity: 999, cartRate: 60, pending: 5, daily: 20 };
-
-/** 订单命令的默认上限（迁移 202612130284 里 `admin_private.order_limits` 的默认值）：一张订单至多几条订单项、单行数量的上限。 */
-export const orderDefaultLimits = { items: 20, quantity: 999 };
-
-/**
- * 公开投影（ADMIN-US-282）按差集回到「部署的那一个工作台主干上可见范围为公开的商品」：与迁移 202612130282 末尾的安装即修复是同一组语句
- * （`tests/e2e-fixtures.spec.ts` 逐字核对），本来一致时不写任何东西。接管部署的工作台之后与清理之后各执行一次：发布触发器只跟着
- * 当时排第一的工作台，换了部署的那一个时没有谁让投影跟上。
- */
-export const publishedCatalogRepair = [
-  `DELETE FROM public.published_catalog_items p
-WHERE NOT EXISTS (
-  SELECT 1 FROM rx_team.records s, admin_private.deployed_workspace() d
-  WHERE s.entity = 'CatalogItem' AND s.team_id = d.team_id AND s.app_id = d.app_id
-    AND admin_private.canonical_uuid(s.entity_id) AND s.entity_id::uuid = p.id
-    AND COALESCE(s.fields ->> 'visibility', '') = 'public'
-)`,
-  `INSERT INTO public.published_catalog_items AS p (id, name, category, price)
-SELECT s.entity_id::uuid, s.fields ->> 'name', s.fields ->> 'category', (s.fields ->> 'price')::numeric(12, 2)
-FROM rx_team.records s, admin_private.deployed_workspace() d
-WHERE s.entity = 'CatalogItem' AND s.team_id = d.team_id AND s.app_id = d.app_id
-  AND admin_private.canonical_uuid(s.entity_id) AND COALESCE(s.fields ->> 'visibility', '') = 'public'
-ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, price = EXCLUDED.price
-  WHERE (p.name, p.category, p.price) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.category, EXCLUDED.price)`
-];
-/** 本轮团队主干上的商品从公开投影撤下（清理时先于删工作区行，见 `removeRows`：删工作区行时 team_cleanup() 删主干记录）。 */
-const unpublishTeams = `DELETE FROM public.published_catalog_items p USING rx_team.records s
-WHERE s.team_id = ANY($1::text[]) AND s.entity = 'CatalogItem'
-  AND admin_private.canonical_uuid(s.entity_id) AND s.entity_id::uuid = p.id`;
 /** 一个栈上同时只有一轮用例接管部署的工作台：会话级咨询锁的键。 */
 const takeoverLock = 'admin-e2e-deployed-workbench';
+
+/** 在一个连接上开事务执行 `work`，失败时回滚并照原样抛出。 */
+async function inTransaction(client, work) {
+  await client.query('BEGIN');
+  try {
+    await work();
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  }
+}
 
 /** 团队标识的上限（ADMIN-US-290 阶段 A：工作区镜像到 `rx_team.teams`，平台约束 `teams_topic_safe` 至多 64 个字符）。 */
 const teamIdLimit = 64;
@@ -157,11 +120,41 @@ export function emailConfirmation(pool) {
   };
 }
 
+/**
+ * 建一个夹具服务。
+ * @param {object} options
+ * @param {import('@supabase/supabase-js').SupabaseClient} options.auth service key 的 Supabase 客户端（只用 Auth 管理接口）
+ * @param {{ initialize(input: object): Promise<unknown>, registerSchema(input: object): Promise<unknown>, setQuota(input: object): Promise<unknown> }} options.repository
+ *   以迁移所有者连接的仓储（初始化工作区；部署方登记数据模式，ADMIN-US-246；部署方设置配额，ADMIN-US-248）
+ * @param {unknown} options.schema 产品的数据模式清单
+ * @param {string} options.supabaseUrl 浏览器使用的 Supabase 地址（夹具也经它的 PostgREST 调成员与邀请 RPC）
+ * @param {string} options.supabaseKey 公开 anon key
+ * @param {(account: { id: string, email: string }) => Promise<string>} options.accessToken 取一个已登录用户的 access token
+ * @param {(workspace: { teamId: string, appId: string }, commitId: string, source: string) => Promise<void>} [options.legacyMerge]
+ *   把一个压缩合并版本改写成升级前的双父合并版本（ADMIN-US-275 AC#6，只有本机隔离栈提供；已部署目标不提供，路由返回 404）
+ * @param {(workspace: { teamId: string, appId: string }, events: object[]) => Promise<void>} [options.legacyAudit]
+ *   以服务端身份向热表写入升级前形状的审计行并执行迁移的存量清除（ADMIN-US-259 AC#1、AC#4、AC#9 的旧行，同样只有本机隔离栈提供）
+ * @param {import('pg').Pool} [options.deployedTakeover] 迁移所有者的连接池：接管栈上部署的那一个工作台（`/__roles?deployed=1`）与应用的路由用它。
+ *   只有本机隔离栈提供；已部署目标不提供，`?deployed=1` 被拒，用例不接管真实部署的工作台
+ * @param {(tools: FixtureTools) => FixtureExtension} [options.extension] 应用自己的夹具（`e2e-app.mjs` 的 `loadFixtures()`）
+ * @param {() => Promise<string>} [options.teamId] 新团队的标识；不给时是随机 UUID。已部署目标给出排在部署的工作台之后的标识
+ *   （{@link teamAfterDeployed}）
+ */
 export function fixtureService(options) {
   const users = [];
   const teams = [];
   /** 持有接管锁的连接（第一次 `?deployed=1` 时取得，清理时释放）；没有接管过时为 undefined。 */
   let takeover;
+  const extension =
+    options.extension?.({
+      owner: options.deployedTakeover,
+      ownsTeam: teamId => teams.includes(teamId),
+      ownsUser: userId => users.includes(userId),
+      adoptUser: userId => {
+        if (!users.includes(userId)) users.push(userId);
+      },
+      newOtp
+    }) ?? {};
   /** 新团队的标识（见 `options.teamId`）。 */
   const newTeamId = () => (options.teamId ? options.teamId() : Promise.resolve(randomUUID()));
   /**
@@ -182,17 +175,6 @@ export function fixtureService(options) {
     }
     takeover = client;
     return client;
-  }
-  /** 公开投影对齐到当前部署的那一个工作台（{@link publishedCatalogRepair}），一个事务。 */
-  async function alignPublished(client) {
-    await client.query('BEGIN');
-    try {
-      for (const sql of publishedCatalogRepair) await client.query(sql);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    }
   }
   /**
    * 数据模式夹具（ADMIN-US-246 AC#6、AC#7）：`current` 是产品清单本身；`older` 去掉 planning 两个实体、编号减一（新应用已发布、工作台还没
@@ -359,8 +341,8 @@ export function fixtureService(options) {
     for (let index = 0; index < extraCount; index++)
       extra.push(await createAccount(`outsider${index + 1}-${suffix}@example.test`));
     const label = protection === 'none' ? '无需审核' : '需要审核';
-    // `?deployed=1`：这个工作台成为栈上「部署的那一个」（按团队标识与应用标识排序的第一个，契约 C12，ADMIN-US-282）。商品只发布它的、
-    // 用户下的订单也落进它：团队标识以 `0000-` 开头（排在任何 UUID 之前），后面是递减的计数，越晚建的越靠前
+    // `?deployed=1`：这个工作台成为栈上「部署的那一个」（按团队标识与应用标识排序的第一个，契约 C12，ADMIN-US-282）。应用只认它的数据
+    // （例如商品只发布它的、用户下的订单也落进它）：团队标识以 `0000-` 开头（排在任何 UUID 之前），后面是递减的计数，越晚建的越靠前
     const teamId = deployed ? `0000-deployed-${String(1e13 - Date.now()).padStart(13, '0')}` : await newTeamId();
     const workbench = { teamId, appId: 'assets', name: `${label}-${suffix.slice(0, 8)}` };
     teams.push(workbench.teamId);
@@ -371,8 +353,7 @@ export function fixtureService(options) {
       schema,
       protection
     });
-    // 换了部署的那一个：上一个测试工作台的公开商品撤下，投影只剩这个工作台的（它还没有商品）
-    if (lock) await alignPublished(lock);
+    if (lock && extension.afterTakeover) await inTransaction(lock, () => extension.afterTakeover(lock));
     for (const role of Object.keys(rolePresets).filter(item => item !== 'admin')) {
       const id = randomUUID();
       const token = await invite(accounts.admin, workbench.teamId, id, accounts[role].email, rolePresets[role]);
@@ -421,22 +402,6 @@ export function fixtureService(options) {
     if (!Array.isArray(events) || !events.length) throw new Error('Legacy audit needs a non-empty events array');
     await options.legacyAudit({ teamId, appId }, events);
     return { inserted: events.length };
-  }
-  /**
-   * 向一个工作台写入用户下的订单（`/__customer-orders?teamId=…&appId=…&orders=<JSON 数组>`，ADMIN-US-287 AC#1～AC#4 的夹具）：管理端的订单命令
-   * 不接受来源与下单人，全栈里不经用户端造不出用户订单。每项是 `{ id, number, amount, status, note?, customerId, customerEmail, items: [{ id, name,
-   * unitPrice, quantity }] }`。
-   * @param {string} url 请求路径（带查询串）
-   */
-  async function customerOrders(url) {
-    const params = new URL(url, 'http://localhost').searchParams;
-    const [teamId, appId, raw] = ['teamId', 'appId', 'orders'].map(name => params.get(name));
-    if (!teamId || !appId || !raw) throw new Error('Customer orders need teamId, appId and orders');
-    if (!teams.includes(teamId)) throw new Error('Customer orders only go into teams this fixture created');
-    const orders = JSON.parse(raw);
-    if (!Array.isArray(orders) || !orders.length) throw new Error('Customer orders need a non-empty orders array');
-    await options.customerOrders({ teamId, appId }, orders);
-    return { inserted: orders.length };
   }
   /**
    * 部署方登记数据模式（`/__schema-register?teamId=…&appId=…&schema=current|newer`，ADMIN-US-246 AC#6、AC#7）：与发布流水线第 4 步同一个
@@ -488,92 +453,26 @@ export function fixtureService(options) {
     await options.emailConfirmed(userId, params.get('confirmed') === '1');
     return { userId, confirmed: params.get('confirmed') === '1' };
   }
-  /** 用户端夹具：只给本机隔离栈；只动本轮建的工作台与账号。 */
-  function storefrontStack() {
-    if (!options.storefront) throw new Error('Storefront fixtures are not available on this stack');
-    return options.storefront;
-  }
+  /** 夹具服务自己的路由；`legacyMerge` 与 `legacyAudit` 只有提供改写的目标才有。 */
+  const own = {
+    '/__fixture': fixture,
+    '/__roles': roles,
+    '/__otp': otp,
+    '/__schema-register': registerSchema,
+    '/__set-quota': setQuota,
+    '/__email-confirmed': emailConfirmed,
+    ...(options.legacyMerge && { '/__legacy-merge': legacyMerge }),
+    ...(options.legacyAudit && { '/__legacy-audit': legacyAudit })
+  };
+  const added = Object.entries(extension.routes ?? {});
+  const clashes = added.map(([path]) => path).filter(path => path === '/__ready' || Object.hasOwn(own, path));
+  if (clashes.length) throw new Error(`The application fixtures redefine built-in routes: ${clashes.join(', ')}`);
+  const routes = new Map([
+    ...Object.entries(own),
+    ...added.map(([path, run]) => [path, async url => run(new URL(url, 'http://localhost').searchParams)])
+  ]);
   /**
-   * 主干上的一条商品（`/__storefront-product?teamId=…&appId=…&id=…&name=…&category=…&price=…&visibility=public|internal`，
-   * `&remove=1` 删除）：等同于一次合并把它写进主干，公开的随之发布到公开投影。
-   * @param {string} url 请求路径（带查询串）
-   */
-  async function storefrontProduct(url) {
-    const params = new URL(url, 'http://localhost').searchParams;
-    const [teamId, appId, id] = ['teamId', 'appId', 'id'].map(name => params.get(name));
-    if (!teamId || !appId || !id) throw new Error('Storefront product needs teamId, appId and id');
-    if (!teams.includes(teamId)) throw new Error('Storefront product only writes to teams this fixture created');
-    const fields =
-      params.get('remove') === '1' ?
-        null
-      : {
-          name: params.get('name'),
-          category: params.get('category') ?? '',
-          price: Number(params.get('price')),
-          cost: Number(params.get('cost') ?? '1'),
-          visibility: params.get('visibility') ?? 'public'
-        };
-    await storefrontStack().product({ teamId, appId }, id, fields);
-    return { id, fields };
-  }
-  /**
-   * 购物车与下单的上限（`/__storefront-limits?cartRows=…&cartQuantity=…&cartRate=…&pending=…&daily=…`）：没给的一项取默认值，
-   * 不带参数即恢复默认。
-   * @param {string} url 请求路径（带查询串）
-   */
-  async function storefrontLimits(url) {
-    const params = new URL(url, 'http://localhost').searchParams;
-    const limits = Object.fromEntries(
-      Object.entries(storefrontDefaultLimits).map(([name, value]) => [name, Number(params.get(name) ?? value)])
-    );
-    if (Object.values(limits).some(value => !Number.isInteger(value) || value < 1))
-      throw new Error('Storefront limits must be positive integers');
-    await storefrontStack().limits(/** @type {typeof storefrontDefaultLimits} */ (limits));
-    return limits;
-  }
-  /**
-   * 订单命令的上限（`/__order-limits?items=…&quantity=…`，ADMIN-US-284 AC#23）：一张订单至多几条订单项、单行数量的上限。没给的一项取默认值，
-   * 不带参数即恢复默认。整个栈共用一份：调低的用例独占一个栈（`@exclusive`，单个 worker），在结束时恢复默认。
-   * @param {string} url 请求路径（带查询串）
-   */
-  async function orderLimits(url) {
-    const params = new URL(url, 'http://localhost').searchParams;
-    const limits = Object.fromEntries(
-      Object.entries(orderDefaultLimits).map(([name, value]) => [name, Number(params.get(name) ?? value)])
-    );
-    if (Object.values(limits).some(value => !Number.isInteger(value) || value < 1))
-      throw new Error('Order limits must be positive integers');
-    await options.orderLimits(/** @type {typeof orderDefaultLimits} */ (limits));
-    return limits;
-  }
-  /**
-   * 某个账号在服务端的购物车行或订单副本（`/__storefront-cart?userId=…`、`/__storefront-orders?userId=…`）：只读本轮建的账号。
-   * @param {string} url 请求路径（带查询串）
-   * @param {'cart' | 'orders'} kind 读哪一样
-   */
-  async function storefrontRows(url, kind) {
-    const userId = new URL(url, 'http://localhost').searchParams.get('userId');
-    if (!userId || !users.includes(userId)) throw new Error('Storefront rows only read accounts this fixture created');
-    return storefrontStack()[kind](userId);
-  }
-  /**
-   * 用户端自己注册的账号（`/__storefront-account?email=new-…@example.test`，ADMIN-US-285 AC#1）：这个邮箱还没有账号时交回 `{ id: null }`；
-   * 有了（用户端的「发送验证码」以 shouldCreateUser 建的）就登记进本轮的清理、签出一个新的验证码。只认 `new-` 开头的测试邮箱。
-   * @param {string} url 请求路径（带查询串）
-   */
-  async function storefrontAccount(url) {
-    const email = new URL(url, 'http://localhost').searchParams.get('email');
-    if (!email || !/^new-[\w-]+@example\.test$/.test(email))
-      throw new Error('Storefront account fixture only reads new-…@example.test emails');
-    const account = await storefrontStack().account(email);
-    if (!account) return { id: null };
-    if (!users.includes(account.id)) users.push(account.id);
-    return { id: account.id, email, otp: await newOtp(email) };
-  }
-  /**
-   * 夹具的 HTTP 路由：`/__fixture`、`/__roles?extra=n`（角色夹具）、`/__otp?email=…`、`/__schema-register?…`、`/__set-quota?…`、`/__email-confirmed?…`、
-   * 用户端的 `/__storefront-product?…`、`/__storefront-limits?…`、`/__storefront-cart?…`、`/__storefront-orders?…`、`/__storefront-account?…`（只有本机隔离栈提供）、`/__legacy-merge?…`、`/__legacy-audit?…`、`/__customer-orders?…`、`/__order-limits?…`（只有提供改写的目标），
-   * 以及给 Playwright 判断就绪的 `/__ready`。
+   * 夹具的 HTTP 入口：按路径找到路由，另有给 Playwright 判断就绪的 `/__ready`。
    * @param {import('node:http').IncomingMessage} request
    * @param {import('node:http').ServerResponse} response
    */
@@ -582,30 +481,12 @@ export function fixtureService(options) {
       response.writeHead(200, { 'content-type': 'application/json' }).end('{"ready":true}');
       return;
     }
-    const route =
-      request.url === '/__fixture' || request.url?.startsWith('/__fixture?') ? fixture(request.url)
-      : request.url === '/__roles' || request.url?.startsWith('/__roles?') ? roles(request.url)
-      : request.url?.startsWith('/__otp?') ? otp(request.url)
-      : request.url?.startsWith('/__schema-register?') ? registerSchema(request.url)
-      : request.url?.startsWith('/__set-quota?') ? setQuota(request.url)
-      : request.url?.startsWith('/__email-confirmed?') ? emailConfirmed(request.url)
-      : request.url?.startsWith('/__storefront-product?') ? storefrontProduct(request.url)
-      : request.url === '/__storefront-limits' || request.url?.startsWith('/__storefront-limits?') ?
-        storefrontLimits(request.url)
-      : request.url?.startsWith('/__storefront-cart?') ? storefrontRows(request.url, 'cart')
-      : request.url?.startsWith('/__storefront-orders?') ? storefrontRows(request.url, 'orders')
-      : request.url?.startsWith('/__storefront-account?') ? storefrontAccount(request.url)
-      : options.legacyMerge && request.url?.startsWith('/__legacy-merge?') ? legacyMerge(request.url)
-      : options.legacyAudit && request.url?.startsWith('/__legacy-audit?') ? legacyAudit(request.url)
-      : options.customerOrders && request.url?.startsWith('/__customer-orders?') ? customerOrders(request.url)
-      : options.orderLimits && (request.url === '/__order-limits' || request.url?.startsWith('/__order-limits?')) ?
-        orderLimits(request.url)
-      : undefined;
+    const route = routes.get(request.url?.split('?', 1)[0]);
     if (!route) {
       response.writeHead(404).end();
       return;
     }
-    void route
+    void route(request.url)
       .then(value => {
         response.setHeader('Content-Type', 'application/json');
         response.end(JSON.stringify(value));
@@ -625,29 +506,18 @@ export function fixtureService(options) {
     if (owner && teams.length) {
       const client = await owner.connect().catch(() => undefined);
       try {
-        if (client) await removeTeams(client);
+        if (client) await inTransaction(client, () => removeTeams(client));
       } catch (error) {
         console.error(`Fixture cleanup failed: ${error.message}`);
-        await client?.query('ROLLBACK').catch(() => undefined);
       } finally {
         client?.release();
       }
     }
     await releaseTakeover();
   }
-  /**
-   * 一个事务里删本轮团队的全部行。公开投影（ADMIN-US-282）先撤本轮团队的商品：删主干记录时发布触发器只撤当时部署的那一个工作台的，
-   * 几个测试团队一起删时其余团队的公开商品会留在投影里。删完再让投影对齐到之后部署的那一个（或者没有）：测试团队排第一期间（接管过、
-   * 或随机标识恰好排在前面），原来部署的那一个的公开商品已撤下，没有谁让它们回来。本来一致时对齐不写任何东西。
-   * 库里还没有公开投影（202612130282 之前的版本）时只删团队的行。
-   */
+  /** 一个事务里删本轮团队的全部行，应用的清理在它前后。 */
   async function removeTeams(client) {
-    await client.query('BEGIN');
-    const { rows } = await client.query(
-      "SELECT pg_catalog.to_regclass('public.published_catalog_items') IS NOT NULL AS present"
-    );
-    const catalog = rows[0].present;
-    if (catalog) await client.query(unpublishTeams, [teams]);
+    await extension.beforeRemoval?.(client, teams);
     for (const table of workspaceTables)
       await client.query(`DELETE FROM ${table} WHERE team_id = ANY($1::text[])`, [teams]);
     // Realtime 只按天分区定期清理，测试数据随团队一起删掉：团队私有频道 rx:team:<团队> 上 Admin 的失效通知（ADMIN-US-290 阶段 E1）
@@ -656,8 +526,7 @@ export function fixtureService(options) {
       "DELETE FROM realtime.messages WHERE topic = ANY (SELECT 'rx:team:' || t FROM unnest($1::text[]) AS t)",
       [teams]
     );
-    if (catalog) for (const sql of publishedCatalogRepair) await client.query(sql);
-    await client.query('COMMIT');
+    await extension.afterRemoval?.(client, teams);
   }
   /** 释放接管锁（没有接管过时什么都不做）：清理的最后一步，调用方随后关闭连接池。 */
   async function releaseTakeover() {
