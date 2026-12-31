@@ -36,28 +36,10 @@
     "task": "T14"
   },
   {
-    "file": "deploy/local/docker-compose.yml",
-    "kind": "packages/rx-collaboration/scripts",
-    "count": 1,
-    "task": "T16"
-  },
-  {
     "file": "deploy/scripts/deploy-local.mjs",
     "kind": "packages/rx-collaboration/shop",
     "count": 1,
     "task": "T14"
-  },
-  {
-    "file": "deploy/scripts/deploy-local.mjs",
-    "kind": "packages/rx-collaboration/supabase/functions",
-    "count": 2,
-    "task": "T16"
-  },
-  {
-    "file": "deploy/scripts/deploy-local.mjs",
-    "kind": "rx-collaboration:build-edge",
-    "count": 1,
-    "task": "T16"
   },
   {
     "file": "deploy/scripts/lib/paths.mjs",
@@ -66,22 +48,10 @@
     "task": "T14"
   },
   {
-    "file": "deploy/scripts/lib/paths.mjs",
-    "kind": "packages/rx-collaboration/supabase/functions",
-    "count": 1,
-    "task": "T16"
-  },
-  {
     "file": "deploy/scripts/lib/stack.mjs",
     "kind": "packages/rx-collaboration/shop",
     "count": 2,
     "task": "T14"
-  },
-  {
-    "file": "deploy/scripts/lib/stack.mjs",
-    "kind": "packages/rx-collaboration/supabase/migrations.json",
-    "count": 1,
-    "task": "T16"
   },
   {
     "file": "deploy/scripts/migration-check.mjs",

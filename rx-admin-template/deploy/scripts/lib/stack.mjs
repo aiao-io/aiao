@@ -70,7 +70,7 @@ async function migrationsIn(directory) {
  * 发布第 1 步装进数据库的迁移：名称与文件，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带 {@link teamManifestPrefix}）、再协作包的、最后
  * 商城的。平台 SQL 由协作包的安装命令自己找，不在这里。
  *
- * 目录问协作包要，用到时才加载它的构建产物：回滚也引用本文件，那时不必先构建。
+ * 目录问协作包要，用到时才加载它的构建产物：引用本文件的脚本不都要读迁移。
  */
 export async function installedSql() {
   const { migrationsDirectory, teamSqlDirectory } = await import('@aiao/rx-collaboration/server');
@@ -91,11 +91,11 @@ export async function migrationManifest() {
   return Promise.all(sql.map(async ({ name, file }) => ({ name, sha256: await sha256Of(file) })));
 }
 
-/** 登记回滚说明的两份文件，按安装顺序：团队 SQL 与协作包迁移的在前，商城的在后。 */
-const noteFiles = [path.join(collaborationRoot, 'supabase', 'migrations.json'), path.join(shopRoot, 'migrations.json')];
-
-/** 每个迁移的回滚说明，次序与 {@link installedSql} 相同。 */
+/** 每个迁移的回滚说明，次序与 {@link installedSql} 相同：团队 SQL 与协作包迁移的登记在协作包里，商城的登记在它的应用目录里。 */
 export async function readMigrationNotes() {
+  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
+  const { migrationNotes: ownNotes } = await deploymentFiles();
+  const noteFiles = [ownNotes, path.join(shopRoot, 'migrations.json')];
   const files = await Promise.all(noteFiles.map(file => readFile(file, 'utf8')));
   return files.flatMap(text => JSON.parse(text).migrations);
 }

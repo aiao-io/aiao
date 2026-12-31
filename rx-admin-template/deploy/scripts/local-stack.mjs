@@ -4,7 +4,8 @@
  *
  * up：
  * 1. 第一次运行时生成 `deploy/local/.env.local`（随机密钥，权限 600）；
- * 2. 准备 `.state/`：发布目录、空的函数目录链接、邮件模板、Kong 声明式配置与 PgBouncer 口令文件（密钥文件放在 700 的 private/）；
+ * 2. 准备 `.state/`：发布目录、空的函数目录链接、函数容器的主服务（从协作包复制）、邮件模板、Kong 声明式配置与 PgBouncer 口令文件
+ *    （密钥文件放在 700 的 private/）；
  * 3. 检查 4500～4515 没有被别的进程占用（本栈自己发布的端口除外）；
  * 4. 先起数据库与收件服务，按 `.env.local` 同步 Supabase 内置角色的口令（数据卷来自上一次时也对得上），再起其余服务并等待健康；
  * 5. 在 Auth 里建好初始管理员（已验证邮箱），ID 记进 `.state/stack.json`，供发布流水线的初始化步骤使用。
@@ -17,6 +18,7 @@ import { publishedPorts } from './lib/docker.mjs';
 import { ensureEnvFile, loadEnv } from './lib/env.mjs';
 import { replaceGeneratedFile } from './lib/generated-files.mjs';
 import {
+  edgeMainRoot,
   local,
   localRoot,
   monitorRoot,
@@ -42,13 +44,17 @@ async function exists(target) {
 }
 
 /**
- * 准备 `.state/`：目录、函数链接、邮件模板、Kong 配置与 PgBouncer 口令文件。生成的含密钥文件只放在 700 的 private/ 下。
+ * 准备 `.state/`：目录、函数链接、函数容器的主服务、邮件模板、Kong 配置与 PgBouncer 口令文件。生成的含密钥文件只放在 700 的 private/ 下。
  * 返回 Kong 的声明式配置是否变了：Kong 只在启动时读它，栈已在运行时要重启 Kong 才生效。
  */
 async function prepareState(secrets) {
   await mkdir(releasesRoot, { recursive: true });
   await mkdir(emptyFunctions, { recursive: true });
   await mkdir(monitorRoot, { recursive: true });
+  // 用到时才加载协作包的构建产物：停栈与看状态不必先构建
+  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
+  const { edgeMainService } = await deploymentFiles();
+  await cp(edgeMainService, edgeMainRoot, { recursive: true });
   await cp(path.join(localRoot, 'templates'), path.join(stateRoot, 'templates'), { recursive: true });
   await mkdir(privateRoot, { recursive: true, mode: 0o700 });
   await chmod(privateRoot, 0o700);

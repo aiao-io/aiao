@@ -7,7 +7,7 @@
  *    （每个文件幂等；商城的目录经 `ADMIN_INSTALL_APPLICATION` 给出），最后做安装集核对，核对不通过即停在这一步，函数与三端产物都不发布。重做日志停下来等人看时同样停在这一步，看过之后
  *    带着 `ADMIN_INSTALL_CHANGE_LOG_FILL`、`ADMIN_INSTALL_CHANGE_LOG_CONFIRMED` 再发布一次（见 deploy/README.md）；
  * 2. 专用角色口令：`rx-admin-collaboration --service-password`（口令来自部署环境的 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
- * 3. 构建并部署函数：`rx-collaboration:build-edge`，产物拷进本次发布目录，函数链接指向它并重建函数容器（相当于
+ * 3. 部署函数：协作包里打好的函数（`./server` 的 `deploymentFiles()`）拷进本次发布目录，函数链接指向它并重建函数容器（相当于
  *    `supabase functions deploy`，部署后即在线），等函数的健康检查报出本次发布 ID；
  * 4. 初始化（幂等）：`rx-admin-collaboration`（不带参数），稳定键与已有工作区一致时返回既有团队；随后数据模式先演练再登记
  *    （`--schema-dry-run`、`--schema-register`，ADMIN-US-246），不能升级时停在这里；
@@ -21,7 +21,8 @@
  * 8. 原子切换 current：rename 覆盖链接，再核对三端当前版本与它们 `/shop/` 下的用户端送出的就是本次发布（用户端连同公开配置）、
  *    当前版本的三端产物里没有用户端的代码，最后撤掉 staged。
  *
- * 协作包的命令跑的是它的构建产物，Nx 目标先构建它；不经 Nx 直接跑本脚本时，先自己 `pnpm nx run rx-collaboration:build`。
+ * 协作包的命令与函数都用现成的产物，本脚本不构建。协作包还在同一个仓库里时由 Nx 目标先构建；不经 Nx 直接跑本脚本时要自己先跑它的
+ * `build` 与 `build-edge`，否则部署的是上一次打的函数。
  *
  * 任一步失败即停止：后面的步骤不执行；第 3 步已经上线的新函数换回上一份产物，第 6 步建的 staged 链接撤掉，线上仍是上一个发布。
  * 第 8 步切换之前失败时 current 从未改动；切换开始之后失败（rename、核对三端与用户端、撤 staged）时 current 已经变过，这一步在切换前
@@ -32,6 +33,7 @@
  * `ADMIN_DEPLOY_FAIL_STEP=8 ADMIN_DEPLOY_FAIL_POINT=switched`（见 `lib/pipeline.mjs`）。
  * 每次运行在 `.state/deployments.jsonl` 追加一条发布记录（发布 ID、每一步的结果与耗时、失败的步骤与补偿），不含任何密钥。
  */
+import { deploymentFiles } from '@aiao/rx-collaboration/server';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deployedTarget, loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
@@ -39,7 +41,6 @@ import {
   deployedWorkspace,
   deploymentsFile,
   frameworks,
-  functionSource,
   local,
   releasesRoot,
   schemaFile,
@@ -120,13 +121,13 @@ async function main() {
     },
     {
       n: 3,
-      name: '构建并部署函数',
+      name: '部署函数',
       run: async context => {
-        await nx(['run', 'rx-collaboration:build-edge']);
+        const { edgeFunction } = await deploymentFiles();
         const functions = path.join(release, 'functions', 'admin-collaboration');
         await mkdir(functions, { recursive: true });
-        await cp(path.join(functionSource, 'index.ts'), path.join(functions, 'index.ts'));
-        await cp(path.join(functionSource, 'dist'), path.join(functions, 'dist'), { recursive: true });
+        await cp(path.join(edgeFunction, 'index.ts'), path.join(functions, 'index.ts'));
+        await cp(path.join(edgeFunction, 'dist'), path.join(functions, 'dist'), { recursive: true });
         context.onRollback(`函数换回上一份产物（${before.functions ?? '无'}）`, () =>
           activateFunction(secrets, before.functions)
         );
