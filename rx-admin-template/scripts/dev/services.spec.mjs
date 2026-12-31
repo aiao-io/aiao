@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { resolveConfig } from 'vite';
 import { local, ports } from '../../deploy/scripts/lib/paths.mjs';
 import { api, apiUrl, apps, dashboard, dashboardUrl, devOrigins, host, stack, storefront } from './services.mjs';
 
@@ -108,6 +109,29 @@ describe('产品根 dev 目标的接线', () => {
     assert.deepEqual(e2e.options.conditions, production);
     // 写了 conditions 就不再有 Angular 按优化开关给的默认值，开发配置要自己换成 development
     assert.deepEqual(build.configurations.development.conditions, ['@aiao/source', 'module', 'development']);
+  });
+
+  it('React / Vue 的开发、构建与用例构建，三端的单测，都把协作包解析到源码', async () => {
+    const configs = [
+      ...viteApps.flatMap(({ id }) => [
+        [id, 'vite.config.mts', 'serve', 'development'],
+        [id, 'vite.config.mts', 'build', 'production'],
+        [id, 'vite.config.mts', 'build', 'e2e']
+      ]),
+      ...apps.map(({ id }) => [id, 'vitest.config.mts', 'serve', 'test'])
+    ];
+    for (const [app, file, command, mode] of configs) {
+      const configFile = path.join(product, 'apps', app, file);
+      const resolve = (await resolveConfig({ configFile, logLevel: 'error' }, command, mode)).createResolver();
+      for (const [entry, source] of [
+        ['', 'index.ts'],
+        ['/testing', 'testing.ts']
+      ]) {
+        const found = await resolve(`@aiao/rx-collaboration${entry}`, path.join(product, 'apps', app, 'src/main.ts'));
+        const expected = path.join(product, '../packages/rx-collaboration/src', source);
+        assert.equal(found, expected, `${app} ${file}（${mode}）`);
+      }
+    }
   });
 
   it('常驻服务用目标级 readyWhen 声明就绪（选项里的 readyWhen 表示任务完成，会让服务被提前停掉）', async () => {
