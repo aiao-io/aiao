@@ -209,9 +209,10 @@ async function materializeRoot(withSnapshot) {
   await writeFile(join(root, 'scripts/audit/generate-skill.mjs'), readFileSync(join(here, 'generate-skill.mjs')));
   await cp(join(here, '../examples/ai-local'), join(root, 'scripts/examples/ai-local'), { recursive: true });
   await writeFile(join(root, 'package.json'), readFileSync(join(here, '../../package.json')));
-  // 库代码只从工作区 node_modules 解析 typescript（fixture 树没有自己的依赖目录）
+  // 库代码只从工作区 node_modules 解析 typescript 与 semver（fixture 树没有自己的依赖目录）
   await mkdir(join(root, 'node_modules'), { recursive: true });
-  await symlink(join(here, '../../node_modules/typescript'), join(root, 'node_modules/typescript'), 'dir');
+  for (const name of ['typescript', 'semver'])
+    await symlink(join(here, '../../node_modules', name), join(root, 'node_modules', name), 'dir');
   if (withSnapshot) {
     const factsInRoot = JSON.parse(readFileSync(join(root, 'requirements/package-graph.json'), 'utf8'));
     const recordsInRoot = scanPackages(join(root, 'packages'));
