@@ -72,8 +72,8 @@
 ## 5. 版本级别决策
 
 - 提交遵循 [Conventional Commits](https://www.conventionalcommits.org/)：`fix:`→补丁，`feat:`→次版本，`feat!:` / `BREAKING CHANGE:`→主版本。
-- 版本号由 Nx Release 推算（`nx.json` › `release.version.conventionalCommits`），**发布本身由 owner 手工执行**，
-  不进 CI，也没有自动发布 workflow（见 [release-plan](release-plan.md)）。
+- 版本号由 Nx Release 推算（`nx.json` › `release.version.conventionalCommits`），**什么时候发由 owner 决定**：
+  在发布标签上手动运行 `publish.yml`，审批之后才发布（见 [release-plan](release-plan.md)）。
   **0.x 例外**：nx 的 `adjustSemverBumpsForZeroMajorVersion` 默认为 `true`，major 为 0 时 `feat:` 实际落 patch，
   推算结果可能撞上已发布版本，所以 0.0.x 阶段版本号由 owner 显式指定（0.0.26 即如此）；
   改该开关是全仓库版本策略决定，不随发布顺手做。

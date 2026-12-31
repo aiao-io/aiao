@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-007-public-api-gates
 created: 2026-10-28
-updated: 2026-12-28
+updated: 2026-12-31
 tags: [tooling, release, preflight]
 ---
 
@@ -30,7 +30,7 @@ tags: [tooling, release, preflight]
 - 仓库支持的发布入口：根 `package.json` 的 `publish` 与 `publish:sequential`
 - 发布前检查当前提交、工作区状态、版本和清单，以及全包校验和发布产物的通过结果
 - 约束已构建/打包产物与通过校验的提交一致；选择运行校验还是读取证据由实现计划决定
-- 保留手工发布和 owner 决定发布时间的流程，不引入自动发布 workflow
+- 保留手工发布和 owner 决定发布时间的流程，不引入自动发布 workflow（之后由 [US-607](US-607-publish-from-github-actions.md) 引入，这个入口留给本地 Verdaccio、新包首发与紧急情况）
 
 ### Out of Scope
 

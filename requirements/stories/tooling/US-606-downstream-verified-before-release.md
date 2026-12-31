@@ -29,12 +29,12 @@ tags: [tooling, release, preflight, downstream]
 
 - 使用方清单，和每次发版时对 aiao-io 全部未归档仓库的扫描：用到平台包却没登记的，同样挡住发版
 - 候选版 `x.y.z-rc.N`：发到 npm 的 `next`，使用方开升级 PR，跑自己平时的 CI
-- `release:preflight` 读每个使用方升级 PR 的结果，不齐就停下
+- `release:preflight` 读每个使用方升级 PR 的结果，不齐就停下；用流水线发布时，同一道检查在本机跑，结论写成提交状态（[US-607](US-607-publish-from-github-actions.md)）
 - 使用方那边的准备：版本检查认得候选版；没有测试的示例补一条浏览器用例；落后的先升到当前版本
 
 ### Out of Scope
 
-- 自动发版，或替使用方自动开 PR、合并 PR
+- 自动发版（见 US-607），或替使用方自动开 PR、合并 PR
 - 阻止有人绕过仓库入口直接执行 `npm publish`（与 US-603 相同）
 - 个人账号下的仓库、只存在于某条分支上的使用方：扫描只看 aiao-io 各仓库的默认分支
 

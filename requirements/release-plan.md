@@ -4,7 +4,7 @@
 
 ## 现在的处境（一屏）
 
-- 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
+- 发布时间由 owner 决定。平时在发布标签上手动运行 `publish.yml`，由 GitHub Actions 用 npm trusted publishing 发布，`npm` 环境的审批人同意之后才开始（[US-607](stories/tooling/US-607-publish-from-github-actions.md)）；`pnpm run publish` 留给本地 Verdaccio、新包首发与紧急情况。流水线还没有真实发布过，第一次用之前先做[首次设置](../CONTRIBUTING.zh-CN.md#首次设置自动发布)。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
 - `0.0.33` 是当前已发布基线，2026-12-29 发布，`v0.0.33` 已在 `main` 上。它是 `normal` 发布，系统 schema 10、codec 1，见 [CHANGELOG](../CHANGELOG.md#0033-2026-12-29)。
@@ -12,7 +12,7 @@
 - `migration-release.json` 保留 `0.0.33` 的发布声明。准备发布 `0.1.0` 时与包版本一起更新。系统常量未变则声明为 `normal`，`bridge.tag` 与 `bridge.version` 置 `null`。
 - 下一版是 `0.1.0`，发布日期由 owner 确定，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
-- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，`pnpm run publish` 会先跑它；在替身 registry 上验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
+- 手工发布前必须跑绿 `pnpm run release:preflight`（流水线分成几个任务跑同样的检查）；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，`pnpm run publish` 会先跑它；在替身 registry 上验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
 0.0.29 的常量用 `npm pack @aiao/rxdb@0.0.29` 解包后的改名前常量 `RXDB_SYSTEM_SCHEMA_VERSION` / `RXDB_CHANGE_CODEC_VERSION` 复核，或在旧仓库执行 `git show v0.0.29:packages/rxdb/src/system/migration.ts`。0.0.30 起以本仓库的 tag、当前 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 与 registry 为准。
 
@@ -152,10 +152,10 @@ v0.0.29 及更早的 tag 只在改名前的旧仓库 aiao-io/rxdb，门禁对它
 2. 更新包版本、`RX_VERSION`、lockfile、迁移清单和 CHANGELOG；重新生成包组合知识并提交最终待发布内容。
 3. 在最终待发布提交上跑绿 `pnpm test-all`，完成受支持入口的消费者检查。之后源码、清单或产物变化都使旧证据失效，需要相应复验。
 4. 出候选版 `v<版本>-rc.N`，发到 npm 的 `next`。aiao-io 里所有在维护的使用方都升级到候选版、CI 全绿，才往下走；有一个没过就不发（owner 2026-12-31 定）。候选版之后平台又改了代码，就再出一个，使用方重跑。
-   `release:preflight` 与 `publish` 会自己核对，不齐就停下，没有跳过的参数；还差谁可以随时用 `node scripts/release-downstream-gate.mjs` 看。具体步骤见 [CONTRIBUTING「使用方先升级并测试通过」](../CONTRIBUTING.zh-CN.md#使用方先升级并测试通过)，依据见 [US-606](stories/tooling/US-606-downstream-verified-before-release.md)。
+   用流水线发布时，先在本机检出标签，运行 `node scripts/release-downstream-gate.mjs --report`，流水线看到它通过才发；手工发布时 `release:preflight` 与 `publish` 会自己核对。不齐就停下，没有跳过的参数；还差谁可以随时用 `node scripts/release-downstream-gate.mjs` 看。具体步骤见 [CONTRIBUTING「使用方先升级并测试通过」](../CONTRIBUTING.zh-CN.md#使用方先升级并测试通过)，依据见 [US-606](stories/tooling/US-606-downstream-verified-before-release.md)。
 5. 对最终待发布提交运行下方门禁。核对 tag、包版本、系统常量、发布清单和 tarball 的一致性，确认工作区干净。
-6. 按 owner 选择的分支/tag 操作发布经核对的产物；从发布 tag 的干净检出完成发布，不从其他分支借构建产物。`publish` 会核对当前提交就是远端标签 `v<版本>` 指向的提交，所以先推标签再发布。
-7. registry 可读后逐包核对版本与产物，再按上一节切换发布登记。npm 网页验证和传播延迟属于发布操作，不通过试探性 tag 解决。
+6. 按 owner 选择的分支/tag 操作发布经核对的产物；从发布 tag 的干净检出完成发布，不从其他分支借构建产物。先推标签，再在标签上运行 `publish.yml`：先演练，再加 `-f dry-run=false` 正式发布，命令见 [CONTRIBUTING「正式发布入口」](../CONTRIBUTING.zh-CN.md#正式发布入口)。流水线与手工发布都会核对当前提交就是远端标签 `v<版本>` 指向的提交；流水线还要求它在 `main` 上。
+7. registry 可读后逐包核对版本与产物，再按上一节切换发布登记。npm 的登记（手工发布时是网页验证）和传播延迟属于发布操作，不通过试探性 tag 解决。
 
 ```bash
 pnpm nx run @aiao/source:migration-release-gate-test
