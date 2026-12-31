@@ -55,6 +55,18 @@ test('两项基准的 Nx 目标还在，脚本照 BENCH_OUT 写报告', async ()
   }
 });
 
+test('发版检查要求协作包的两项基准在候选提交上跑过，规模复测没跑不算缺', async () => {
+  const list = JSON.parse(
+    await readFile(new URL('../../requirements/downstream-repositories.json', import.meta.url), 'utf8')
+  );
+  const check = list.platform.checks.find(({ workflow: name }) => name === 'admin-benchmark.yml');
+  assert.ok(check, '发版检查没有要求 admin-benchmark.yml');
+  const source = await workflow('admin-benchmark.yml');
+  const jobName = job => jobBlock(source, job).match(/^ {4}name: (.+)$/m)?.[1];
+  assert.deepEqual(check.jobs, [jobName('collaboration')]);
+  assert.deepEqual(check.skippable, [jobName('scale')]);
+});
+
 test('部署验收不跑协作包的基准', async () => {
   const source = await workflow('admin-deploy-acceptance.yml');
   for (const target of benchmarks) assert.ok(!source.includes(target), `部署验收里还有 ${target}`);
