@@ -1,7 +1,7 @@
 ---
 id: US-345
 title: 协作包交付测试入口、全栈环境命令与 Edge 函数
-status: Backlog
+status: In Progress
 priority: High
 epic: epic-019-collaboration-package-delivery
 created: 2026-12-31
@@ -42,22 +42,33 @@ tags: [collaboration, packaging, testing, deploy]
 | #   | 前置条件                             | 操作                                 | 预期结果                                                                    | 状态 |
 | --- | ------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- | ---- |
 | 1   | 本仓库里构建过协作包                 | 用普通 Node 脚本加载 `./server`      | 加载成功；三端开发、单测与 e2e 照旧用源码                                   | ⬜   |
-| 2   | 仓库外的空项目，装了 tgz 与可选 peer | 导入四个测试入口                     | 都能用；没装这些 peer 的应用照常安装和构建                                  | ⬜   |
-| 3   | 正式入口引用了测试文件               | 打包                                 | 失败并点名                                                                  | ⬜   |
-| 4   | 应用换用带测试入口的包               | 构建应用                             | 产物里没有测试代码，样式体积不变                                            | ⬜   |
+| 2   | 仓库外的空项目，装了 tgz 与可选 peer | 导入四个测试入口                     | 都能用；没装这些 peer 的应用照常安装和构建                                  | ✅   |
+| 3   | 正式入口引用了测试文件               | 打包                                 | 失败并点名                                                                  | ✅   |
+| 4   | 应用换用带测试入口的包               | 构建应用                             | 产物里没有测试代码，样式体积不变                                            | ✅   |
 | 5   | 仓库外的应用，机器上有 Docker        | 用包里的命令起全栈环境并跑浏览器用例 | Node 与 Edge 两种模式都通过；状态文件不写进 `node_modules`                  | ⬜   |
 | 6   | 部署演练                             | 部署协作函数                         | 只复制包里构建好的文件，不调用本仓库的 Nx 任务，不挂载 `packages/` 下的目录 | ⬜   |
 | 7   | 部署核对原有的 31 项检查             | 逐项对照                             | 每一项都有归属：留在应用的只用公开入口，移走的写明新位置且仍在运行          | ⬜   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+验收证据（复验命令都是 `pnpm nx run rx-collaboration:pack-consumer`，CI 的 extras job 跑它；规则的反例另有单测）：
+
+- AC#2：`scripts/audit/collaboration-consumer.mjs` 打一个包，装进仓库外的两个空项目。装了可选 peer 的那个，`./testing` 在 vitest 里载入并使用，另外三个在普通 Node 里载入；没装的那个，正式入口逐个载入并打包，两个命令能起动。
+- AC#3：`packages/rx-collaboration/tests/package-manifest.spec.ts` 的「测试助手与夹具只能从 ./testing* 入口走到」。反例有隔着正式文件引用、命令按需载入、引用测试入口自己、只在类型声明里引用、读夹具文件五种，每条都报出入口与经过的文件。
+- AC#4：同一个脚本核对应用的产物里没有测试助手；在每份测试助手里各加一个没用过的类名，应用的 Tailwind 生成的样式一个字节都不变。
+
 ## 技术笔记
 
 做法与先后见[拆分计划](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的 T05、T13、T15～T17。测试入口与正式代码放在同一个 tgz，是因为测试助手要改应用正在读的模块状态，分成两个包会各有一份。
 
+包里只编译四个测试入口走得到的助手与夹具，连同它们要读的两份夹具文件（数据模式清单、主题样式）。`vitest`、`happy-dom`、`@playwright/test`、`typescript` 与 `@aiao/rx-adapter-pglite` 是可选 peer。用法见[协作包 README「测试支持」](../../../packages/rx-collaboration/README.md#测试支持)。
+
+**改写的旧验收**：[ADMIN-US-291](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-291-collaboration-in-other-repositories.md) AC#2 的「混进测试时打包失败」，由本故事 AC#3 接替：测试入口现在随包交付，混进用例、或正式入口与命令引用到测试文件时才失败。
+
 ## 实现文件
 
-- `packages/rx-collaboration/package.json`、`project.json`、`scripts/package-manifest.mjs`、`scripts/pack.mjs`
+- `packages/rx-collaboration/package.json`、`project.json`、`tsconfig.package.json`、`scripts/package-manifest.mjs`、`scripts/package-references.mjs`、`scripts/pack.mjs`
+- `scripts/audit/collaboration-consumer.mjs`
 - `packages/rx-collaboration/scripts/`：`e2e-own-stack.mjs`、`browser-server.mjs`、`e2e-fixtures.mjs`、`edge-runtime/`
 - `docker/supabase-ci-*.sh`、`docker/docker-compose.ci.yml`、`docker/ci/`
 

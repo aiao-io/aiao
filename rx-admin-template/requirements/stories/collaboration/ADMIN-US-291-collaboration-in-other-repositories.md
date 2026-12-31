@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-004
 created: 2026-12-23
-updated: 2026-12-26
+updated: 2026-12-31
 tags: [admin, collaboration, packaging, install]
 dependsOn: [ADMIN-US-290]
 capabilities: []
@@ -40,7 +40,7 @@ capabilities: []
 | #   | 前置条件                                                         | 操作                                                                                 | 预期结果                                                                                                                    | 状态 |
 | --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ---- |
 | 1   | 仓库外的空项目，npm 上的 `@aiao/*`                               | 以 `file:` 安装 tgz，导入各入口并打包                                                | 安装没有 peer 冲突，Node 能导入服务端入口，协作包与 `@aiao/*` 的声明没有类型错误                                            | ✅   |
-| 2   | 内容不变或有变                                                   | 重新打包                                                                             | 内容不变文件名不变，有变时是新版本，旧文件保留；缺文件或混进测试时打包失败                                                  | ✅   |
+| 2   | 内容不变或有变                                                   | 重新打包                                                                             | 内容不变文件名不变，有变时是新版本，旧文件保留；缺文件或混进测试时打包失败（混进测试的部分由平台 US-345 AC#3 接替）         | ✅   |
 | 3   | 应用在 `/admin/`，站点根是别的应用                               | 打开链接、刷新、复制链接、注册离线外壳                                               | 地址都带子路径；离线外壳可以不注册，也可以注册使用方自己的脚本                                                              | ✅   |
 | 4   | 使用方有自己的登录方式                                           | 登记自己的会话再登录                                                                 | 身份确认之后才进入，登录失败的原因原样交回                                                                                  | ✅   |
 | 5   | 服务不持有签名密钥                                               | 用宿主的令牌校验起服务                                                               | 不读签名密钥的变量；令牌无效、账号不可用、暂时无法判定分别是 401、403、503，其他错误是 500                                  | ✅   |
@@ -74,7 +74,7 @@ capabilities: []
 验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
 
 - AC#1：仓库外空目录里的试装（npm 上的 `@aiao/*` 0.0.31、Node 26、TypeScript 6、vite 8），记录在 [PR #26](https://github.com/aiao-io/aiao/pull/26) 的描述里。没有在浏览器里接着后端运行，也没有在 Linux、Windows 上试装。
-- AC#2：`packages/rx-collaboration/tests/package-manifest.spec.ts`。
+- AC#2：`packages/rx-collaboration/tests/package-manifest.spec.ts`。「混进测试」由平台 [US-345](../../../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md) AC#3 接替：四个 `./testing*` 入口现在随包交付，混进用例、或正式入口与命令引用到测试文件时打包失败；规则见[协作包 README「测试支持」](../../../../packages/rx-collaboration/README.md#测试支持)。
 - AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`（README 的示例脚本与自带的脚本跑同一组用例：发布前后交错、脚本答成页面文档、两个版本的页面同时交来、`<base href>`）。
 - AC#4：`session.spec.ts`。
 - AC#5：`runtime.spec.ts`。
