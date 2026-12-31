@@ -16,7 +16,7 @@
  * - **应用**，不装可选 peer。{@link nodeEntries} 在普通 Node 里载入，其余是浏览器用的：打包之后在 chromium 里载入（`.` 与 `./page` 引用的
  *   表格库产物漏写扩展名，普通 Node 加载不了）。两个命令各起一次，停在缺环境变量上，说明它们的整棵引用都在。再用应用的 Tailwind 生成
  *   样式，核对测试助手里的类名不在其中。
- * - **应用的测试**，装上可选 peer，载入四个 `./testing*` 入口：`./testing` 在 vitest 里，其余在普通 Node 里。
+ * - **应用的测试**，装上可选 peer，载入四个 `./testing*` 入口与用例清单 `./testing/cases.json`：`./testing` 在 vitest 里，其余在普通 Node 里。
  *
  * 入口取自装好的 package.json，新加的自动算进来。
  *
@@ -144,13 +144,15 @@ async function typecheck(root, entries) {
   assert.ok(!problems.length, `类型声明有错：\n${ts.formatDiagnostics(problems, host)}`);
 }
 
-/** 在普通 Node 里载入，返回入口到导出个数。 */
+/** 在普通 Node 里载入，返回入口到导出个数；JSON 的入口数它有几项。 */
 async function loadInNode(root, entries) {
   // `./testing/e2e` 在载入时读夹具服务的地址，平常由 Playwright 的配置给
   const source = `process.env.ADMIN_E2E_FIXTURES = 'http://127.0.0.1:1';
 const loaded = {};
+const load = async specifier =>
+  specifier.endsWith('.json') ? (await import(specifier, { with: { type: 'json' } })).default : import(specifier);
 for (const [entry, specifier] of ${JSON.stringify(entries.map(entry => [entry, specifierOf(entry)]))})
-  loaded[entry] = Object.keys(await import(specifier)).length;
+  loaded[entry] = Object.keys(await load(specifier)).length;
 console.log(JSON.stringify(loaded));
 `;
   await writeFile(path.join(root, 'probe.mjs'), source);
@@ -305,14 +307,18 @@ async function checkApplication(root, store, packed) {
   );
 }
 
-/** 应用的测试：装上可选 peer，四个测试入口都能用。 */
+/** 应用的测试：装上可选 peer，四个测试入口与用例清单都能用。 */
 async function checkTesting(root, store, packed) {
   await writeConsumer(root, store, packed, { testing: true });
   await installConsumer(root);
   const { manifest } = packed.get(name);
   const entries = Object.keys(manifest.exports).filter(isTesting);
-  assert.ok(entries.includes('./testing'), '包里没有入口 ./testing');
-  await typecheck(root, entries);
+  for (const entry of ['./testing', './testing/cases.json'])
+    assert.ok(entries.includes(entry), `包里没有入口 ${entry}`);
+  await typecheck(
+    root,
+    entries.filter(entry => typeof manifest.exports[entry] !== 'string')
+  );
   const inNode = entries.filter(entry => entry !== './testing');
   assertLoaded(await loadInNode(root, inNode), inNode);
   for (const [file, text] of Object.entries(vitestFiles)) await writeFile(path.join(root, file), text);

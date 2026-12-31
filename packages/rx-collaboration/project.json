@@ -73,6 +73,20 @@
     "typecheck": {
       "dependsOn": ["build", "^typecheck"]
     },
+    "case-list": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "cache": true,
+      "inputs": ["default", "{workspaceRoot}/packages/error-reporting/**/*"],
+      "outputs": ["{projectRoot}/dist/cases.testing.json"],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/case-list.mjs"
+      },
+      "metadata": {
+        "description": "从源码生成随包的用例清单（入口 ./testing/cases.json）：协作包与错误上报包的用例标题、会不会运行，以及 Nx 目标；本仓库里的应用经同一个入口读它。用例文件不在 build 的 inputs 里，所以单独一个目标"
+      }
+    },
     "build-edge": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],

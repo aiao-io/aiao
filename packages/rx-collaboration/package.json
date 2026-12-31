@@ -66,6 +66,7 @@
       "import": "./dist/source-checks.testing.js",
       "default": "./dist/source-checks.testing.js"
     },
+    "./testing/cases.json": "./dist/cases.testing.json",
     "./package.json": "./package.json",
     "./tailwind.css": "./tailwind.css",
     "./messages": {
