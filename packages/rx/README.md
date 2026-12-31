@@ -35,7 +35,7 @@ export class Todo extends EntityBase {
 
 ## Connect, write, and query
 
-Serve `wa-sqlite-async.wasm` from the installed adapter’s `wa-sqlite/dist` dependency at `/wa-sqlite/wa-sqlite-async.wasm`.
+Copy `@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm` from the installed adapter and serve it at `/wa-sqlite/wa-sqlite-async.wasm`.
 
 ```ts
 import { firstValueFrom } from 'rxjs';

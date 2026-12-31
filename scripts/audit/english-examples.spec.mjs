@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
+
+import { WA_SQLITE_ROOT } from '../../packages/rx-adapter-wa-sqlite/vendor-wa-sqlite.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const guides = 'website/i18n/en/docusaurus-plugin-content-docs/current';
@@ -104,20 +106,24 @@ test('英文入门文档和核心与首批适配器包 README 的示例符合工
   );
 });
 
-test('英文安装指南复制适配器实际依赖的 WASM 文件', t => {
+test('英文安装指南的复制脚本从装好的适配器里取到 WASM 文件', t => {
   const guide = readFileSync(join(root, guides, 'getting-started/install.md'), 'utf8');
   const snippet = /^```javascript\n([\s\S]*?)^```$/m.exec(guide);
   assert.ok(snippet, '安装页缺少可执行的 WASM 复制示例');
 
-  const temporaryRoot = join(root, 'website/tmp');
-  mkdirSync(temporaryRoot, { recursive: true });
-  const app = mkdtempSync(join(temporaryRoot, 'english-install-'));
+  // 照使用方装好的样子搭，必须放在仓库外面：在仓库里会顺着上级目录解析到只有开发时才装的 wa-sqlite
+  const app = mkdtempSync(join(tmpdir(), 'english-install-'));
   t.after(() => rmSync(app, { recursive: true, force: true }));
+  const adapter = join(app, 'node_modules/@aiao/rx-adapter-wa-sqlite');
+  const manifest = join(root, 'packages/rx-adapter-wa-sqlite/package.json');
+  const wasm = join(WA_SQLITE_ROOT, 'dist/wa-sqlite-async.wasm');
+  const published = join(adapter, JSON.parse(readFileSync(manifest, 'utf8')).exports['./wa-sqlite-async.wasm']);
+  mkdirSync(dirname(published), { recursive: true });
+  copyFileSync(manifest, join(adapter, 'package.json'));
+  copyFileSync(wasm, published);
+
   const script = join(app, 'copy-wa-sqlite.mjs');
   writeFileSync(script, snippet[1]);
   execFileSync(process.execPath, [script], { cwd: app });
-
-  const fromAdapter = createRequire(join(root, 'packages/rx-adapter-wa-sqlite/package.json'));
-  const expected = readFileSync(fromAdapter.resolve('wa-sqlite/dist/wa-sqlite-async.wasm'));
-  assert.deepEqual(readFileSync(join(app, 'public/wa-sqlite/wa-sqlite-async.wasm')), expected);
+  assert.deepEqual(readFileSync(join(app, 'public/wa-sqlite/wa-sqlite-async.wasm')), readFileSync(wasm));
 });

@@ -29,8 +29,11 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 **4. 升好之后，先拉再推。** `sync()` 就是这个次序；只调用 `push()` 的应用，先拉一次。没有分区的表，每台设备第一次拉取时整份重新下载一次，撤销记录清空一次，没推的修改留着。
 
+**用 wa-sqlite 适配器的：改取 wasm 的路径。** 应用里从 `wa-sqlite/dist/…` 取文件的（Vite 的 `?url` 导入、复制脚本、Angular 的 `assets`），换成 `@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm` 与 `@aiao/rx-adapter-wa-sqlite/wa-sqlite.wasm`；`package.json` 里直接写着 `wa-sqlite` 的，删掉那一行。锁文件是 pnpm 10 生成的，又要换到 pnpm 11 或更高的，先处理锁文件。→ [wa-sqlite 的文件随适配器发布](https://docs.aiao.io/docs/migration/v1#wa-sqlite-的文件随适配器发布)
+
 ### ⚠️ Breaking Changes
 
+- **rx-adapter-wa-sqlite / rx-adapter-miniprogram（不再装 `wa-sqlite`）:** 引擎文件随适配器发布，安装适配器不会再带上 `wa-sqlite` 这个包，从它里面取文件的旧写法失效。引擎的版本与文件内容没有变，数据库不用动。
 - **Supabase 参考 SQL（推送前多查几样）:** 对不上的整批拒绝，错误码 `RX002`，报错说出表名和列名：表没有登记同步，给了表里没有的列（值是空的不算），新建的编号是大写的 uuid，源变更的实体和这张表登记的不是同一个，源变更的类型不是新增、修改、删除。修改留在设备上，处理好之后自动接着推；大写 uuid 的新建要在设备上删掉重建。前两种，跑过补齐脚本就不会碰到。→ [推送报 RX002](https://docs.aiao.io/docs/adapters/supabase#推送报-rx002)
 - **Supabase 参考 SQL（没留下来的写入报被拒）:** 新建被触发器丢掉、修改被改回原样、删除被拦下，推送结果里报被拒，`reason` 是 `denied`，设备换回数据库里的那一条；以前报成功。
 - **Supabase 参考 SQL（日志与历史的条数）:** 一次推送里同一条记录改几次，合成一条日志、一条历史，每一列最后改的时间记在新增的列 `rx_change."columnTimes"`。没有改到行，就没有日志。直接读 `rx_change`、`rx_change_history` 的代码要跟着改。
@@ -39,6 +42,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 ### 🚀 Features
 
+- **rx-adapter-wa-sqlite:** 新增两个子路径 `./wa-sqlite-async.wasm` 与 `./wa-sqlite.wasm`，就是适配器自己用的那份引擎文件。
 - **Supabase 参考 SQL（日志照落库的行写）:** 触发器改过的列、列的默认值、删掉父记录时外键被置空的子记录，别的设备都拉得到。推送的值被数据库改过的，推送的那台设备下次拉取时也收到。→ [日志照落库的行写](https://docs.aiao.io/docs/adapters/supabase#日志照落库的行写)
 - **Supabase 参考 SQL（日志排好先后）:** 新增和修改，父在前、子在后；删除，子在前、父在后；让出唯一值的，排在占用它的前面。设备一次拉一页，停在哪一条之后都存得下。
 - **Supabase 参考 SQL（重推靠回执认出来）:** 收下的每条源变更在 `rx_push_receipt` 留一行，按推送的账号分开记，换了 `clientId` 也认得出，不会写第二遍。→ [重推不会写第二遍](https://docs.aiao.io/docs/adapters/supabase#重推不会写第二遍)
@@ -47,6 +51,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 ### 🩹 Fixes
 
+- **rx-adapter-wa-sqlite / rx-adapter-miniprogram（安装失败）:** npm 12 与 pnpm 11 起的默认设置下装得上了。以前依赖一个网址，报 `EALLOWREMOTE` 或 `ERR_PNPM_EXOTIC_SUBDEP`。
 - **Supabase 参考 SQL（实体里没声明的列）:** 新建时由数据库填默认值，以前存成空的。
 - **Supabase 参考 SQL（按授权分区同步的表）:** 要删的那条远端已经没有时，推送不再以 `23502` 停住：两台设备先后删掉同一条、自己删成了却没收到答复、推送之前删掉又用原来的 id 恢复，都推得上去。以前停在这里的，服务端升级之后再推送一次就好。在子分支上新建的记录仍推不上去，合并回 `main` 再推送；在子分支上改过或删过、`main` 上已经先删掉并推送的记录，子分支也仍推不上去，见 [推送顺序](https://docs.aiao.io/docs/collaboration/sync#推送顺序)。
 - **Supabase 参考 SQL（按条件同步的表）:** 改了之后才符合条件的记录，别的设备拉到的是整行。记录离开条件之后才删掉的，设备也收到删除；以前收不到，等它的上级也删掉、它的名字给了别人，那台设备就再也拉不动。
@@ -62,6 +67,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 ### 📖 Documentation
 
+- **wa-sqlite:** 安装页的复制脚本改成从适配器取文件。
 - **Supabase:** 新增升级到 0.1.0 的一页。以前各篇迁移指南里分开写的升级步骤，都改成这一条命令；要升到 0.0.32、0.0.33 的，照那一版的步骤。
 
 ## 0.0.33 (2026-12-29)

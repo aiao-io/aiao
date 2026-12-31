@@ -80,7 +80,7 @@ AiaoRX 把这些能力统一到一份模型声明里：同一份实体定义，�
 ```ts
 import { Entity, EntityBase, PropertyType, AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
-import waSqliteAsync from 'wa-sqlite/dist/wa-sqlite-async.wasm?url';
+import waSqliteAsync from '@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm?url';
 
 @Entity({
   name: 'Todo',

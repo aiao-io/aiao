@@ -167,7 +167,20 @@ public/
     wa-sqlite-async.wasm     # 用于 IDB
 ```
 
-WASM 必须来自适配器实际依赖的同一份 `wa-sqlite` 构建，不能混用上游最新 release。仓库把依赖固定到提交 `2bf1c59d89eb6497535a4217bc62fec68a0bb994`；消费方从安装后的依赖复制 `dist/wa-sqlite-async.wasm`，显式选择同步 OPFS 组合时再复制 `dist/wa-sqlite.wasm`。使用 pnpm 时可从 `node_modules/@aiao/rx-adapter-wa-sqlite/node_modules/wa-sqlite/dist/` 取文件；仓库示例从根 `node_modules/wa-sqlite/dist/` 复制。
+两个文件都随适配器发布。它们与适配器里的 loader 出自同一次构建，不能换成上游 release 的文件。在应用根目录存成 `copy-wa-sqlite.mjs`，运行 `node copy-wa-sqlite.mjs`：
+
+```javascript
+import { copyFileSync, mkdirSync } from 'node:fs';
+
+mkdirSync('public/wa-sqlite', { recursive: true });
+for (const file of ['wa-sqlite-async.wasm', 'wa-sqlite.wasm']) {
+  copyFileSync(new URL(import.meta.resolve(`@aiao/rx-adapter-wa-sqlite/${file}`)), `public/wa-sqlite/${file}`);
+}
+```
+
+只用 IDB 的，复制 `wa-sqlite-async.wasm` 就够了。
+
+Vite 可以不复制：`import wasmPath from '@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm?url'`，再把 `wasmPath` 传给适配器。Angular 在 `angular.json` 的 `assets` 里从 `node_modules/@aiao/rx-adapter-wa-sqlite/dist/wa-sqlite/dist` 取 `*.wasm`。
 
 ### Vite 配置
 
@@ -194,6 +207,8 @@ export default defineConfig({
   }
 });
 ```
+
+Vite 5、6、7 的开发服务器必须排除 `@aiao/rx-adapter-wa-sqlite`：预构建会把适配器的代码挪到别处，引擎就找不到旁边的文件。Vite 8 排不排除都能用。
 
 ## 注意事项
 
