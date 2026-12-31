@@ -11,6 +11,8 @@ import {
   STATUS_EMOJI,
   SUMMARY_ROWS
 } from '../../scripts/audit/requirements-consistency.mjs';
+import registeredEvidence from './requirements-evidence-baseline.json' with { type: 'json' };
+import { evidenceProblems } from './requirements-evidence.mjs';
 
 const STORY_ID = /^ADMIN-US-\d{3}$/;
 const EPIC_ID = /^ADMIN-EPIC-\d{3}$/;
@@ -521,7 +523,8 @@ async function checkProductBoundary(productRoot, workspaceRoot, errors) {
 /** 只读校验产品需求，平台故事只校验能力引用，不继承其状态。 */
 export async function checkRequirements({
   productRoot = path.resolve(import.meta.dirname, '..'),
-  workspaceRoot = path.resolve(productRoot, '..')
+  workspaceRoot = path.resolve(productRoot, '..'),
+  evidenceBaseline = registeredEvidence
 } = {}) {
   const errors = [];
   await checkProductBoundary(productRoot, workspaceRoot, errors);
@@ -539,6 +542,8 @@ export async function checkRequirements({
   const epicIds = new Set(epics.map(epic => epic.fm.id));
   errors.push(...checkFrontmatter(stories, epicIds), ...checkFrontmatter(archived, epicIds));
   for (const story of stories) checkStory(story, errors);
+  const evidence = stories.map(({ fm, rel, text }) => ({ id: fm.id, rel, text: maskCode(text) }));
+  errors.push(...evidenceProblems(evidence, evidenceBaseline));
   checkDependencies(stories, errors);
   await checkCapabilities(stories, workspaceRoot, errors);
   for (const epic of epics) checkEpic(epic, stories, errors);

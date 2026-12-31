@@ -38,7 +38,18 @@
         "{workspaceRoot}/docker/supabase-ci-identity.sh",
         "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs"
       ],
-      "dependsOn": ["build-server"]
+      "dependsOn": ["build-server", "secrets-check"]
+    },
+    "secrets-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/check-secrets.mjs . ../../apps/rx-collaboration-e2e"
+      },
+      "metadata": {
+        "description": "密钥扫描：协作包与它自己的全栈用例项目里被 git 跟踪的文件不许出现密钥的值；`test` 先跑它，`test` 的 inputs 因此要覆盖这两个目录"
+      }
     },
     "build-server": {
       "executor": "nx:run-commands",
