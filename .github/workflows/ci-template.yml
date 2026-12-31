@@ -277,6 +277,11 @@ jobs:
       - name: Requirements consistency gate
         run: pnpm audit:requirements
 
+      # 协作包 README 里指向模板的链接固定在模板搬走之前的提交，上一步只查相对链接，查不到它们。
+      # 核对要读那次提交，只有本 job 检出了完整历史；单测任务只检出最新一次提交，会跳过这一条。
+      - name: Collaboration README pinned links gate
+        run: node packages/rx-collaboration/scripts/check-doc-links.mjs
+
       # 校验 **PR 标题**而不是分支上的中间提交：本仓库走 squash merge，
       # 落到 main 的只有 GitHub 用 PR 标题生成的那一条（`main` 上的
       # `feat(...): ... (#7)` 就是这么来的）。理由详见 scripts/commit-lint.mjs 头注释。

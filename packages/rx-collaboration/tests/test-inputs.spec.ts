@@ -10,11 +10,10 @@ import { platformScripts } from '../src/server/platform-sql.js';
  * 下面的清单是对整个 `test` 目标（`vitest run`）做文件读取追踪得到的，不是凭印象写的；新增读取包外文件的用例时，
  * 同批补进 `project.json` 的 inputs 与这里。
  */
-const targets = (
-  JSON.parse(readFileSync(new URL('../project.json', import.meta.url), 'utf8')) as {
-    targets: Record<'test' | 'test-integration', { inputs?: string[]; dependsOn?: string[] }>;
-  }
-).targets;
+const { namedInputs, targets } = JSON.parse(readFileSync(new URL('../project.json', import.meta.url), 'utf8')) as {
+  namedInputs: Record<'default', string[]>;
+  targets: Record<'test' | 'test-integration', { inputs?: string[]; dependsOn?: string[] }>;
+};
 const inputs = targets.test.inputs;
 
 const crossProjectReads: [string, string[]][] = [
@@ -46,7 +45,7 @@ const crossProjectReads: [string, string[]][] = [
     ['{workspaceRoot}/scripts/audit/lib/package-discovery.mjs']
   ],
   [
-    '算标题锚点的函数（doc-links 核对 README 的链接，与需求门禁用同一份）',
+    '算标题锚点的函数（doc-links 导入 scripts/check-doc-links.mjs，它再导入这一份，与需求门禁用同一份）',
     ['{workspaceRoot}/scripts/audit/requirements-consistency.mjs']
   ]
 ];
@@ -58,6 +57,11 @@ describe('协作包 test 目标的缓存 inputs 覆盖用例实际读取的包�
 
   it('保留默认输入与依赖项目的产物', () => {
     expect(inputs).toEqual(expect.arrayContaining(['default', '^production']));
+  });
+
+  it('规则文档不在默认输入里（改它不用重新构建，也不用跑集成用例与全栈用例），test 另外列上：doc-links 读它', () => {
+    expect(namedInputs.default).toContain('!{projectRoot}/docs/**/*');
+    expect(inputs).toContain('{workspaceRoot}/packages/rx-collaboration/docs/**/*');
   });
 });
 

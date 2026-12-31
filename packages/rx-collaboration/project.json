@@ -1,6 +1,9 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "rx-collaboration",
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "!{projectRoot}/docs/**/*", "sharedGlobals"]
+  },
   "projectType": "library",
   "sourceRoot": "packages/rx-collaboration/src",
   "tags": ["js-lib", "layer:domain", "scope:private"],
@@ -23,6 +26,7 @@
       "inputs": [
         "default",
         "^production",
+        "{workspaceRoot}/packages/rx-collaboration/docs/**/*",
         "{workspaceRoot}/apps/rx-collaboration-e2e/**/*",
         "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
         "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",

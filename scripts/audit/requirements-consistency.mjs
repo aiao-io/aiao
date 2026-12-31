@@ -976,7 +976,7 @@ export function headingSlug(heading) {
  * @param {string} text markdown 全文
  * @returns {Set<string>} 文中全部 ATX 标题的 slug
  */
-function headingSlugs(text) {
+export function headingSlugs(text) {
   const slugs = new Set();
   for (const m of maskFences(text).matchAll(/^#{1,6}\s+(.+?)\s*$/gm)) slugs.add(headingSlug(m[1]));
   return slugs;
