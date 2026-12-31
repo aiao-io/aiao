@@ -5,6 +5,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { checkAcContinuity, LEGACY_STORIES } from './check-ac-continuity.mjs';
 
+/** 随协作包交付的清单：一个平台包的 Nx 项目与目标，和它一份用例文件里会运行与不会运行的用例。 */
+const packageCases = {
+  '@aiao/sample': {
+    project: 'sample',
+    targets: ['test'],
+    files: { 'src/sample.spec.ts': { cases: ['平台包的用例'], excluded: ['平台包停用的用例'] } }
+  }
+};
+
 /** 一条故事文件：frontmatter 与 AC 表（`rows` 是每行的预期结果）。 */
 function story(id, status, rows) {
   const body = rows.map((expected, index) => `| ${index + 1} | 前置 | 操作 | ${expected} | ✅ |`).join('\n');
@@ -13,7 +22,7 @@ function story(id, status, rows) {
 
 /**
  * 夹具：30 条旧故事各一条 AC（ADMIN-US-201 两条），两条新故事（ADMIN-US-232 Backlog、ADMIN-US-233 Done），
- * 一份全栈用例文件、一个带 test 目标的 Nx 项目，以及一份全部「保留」的对照表。
+ * 一份全栈用例文件、随协作包交付的清单，以及一份全部「保留」的对照表。
  */
 async function fixture(t) {
   const workspace = await mkdtemp(path.join(tmpdir(), 'ac-continuity-'));
@@ -36,12 +45,7 @@ async function fixture(t) {
     path.join(root, 'apps/fullstack-e2e/e2e/shell.spec.ts'),
     "test('真实身份与原子合并', async () => {});\ntest.skip('被跳过的用例', async () => {});\n"
   );
-  await mkdir(path.join(workspace, 'packages/rx-collaboration'), { recursive: true });
-  await writeFile(
-    path.join(workspace, 'packages/rx-collaboration/project.json'),
-    JSON.stringify({ name: 'rx-collaboration', targets: { test: {} } })
-  );
-  const evidence = '`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并` <br> `nx:rx-collaboration:test`';
+  const evidence = '`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并` <br> `nx:sample:test`';
   const rows = id =>
     (id === 'ADMIN-US-201' ? [1, 2] : [1]).map(ac => `| ${ac} | 保留 | — | 行为不变 | ${evidence} |`).join('\n');
   const table = LEGACY_STORIES.map(
@@ -57,7 +61,7 @@ async function fixture(t) {
     const index = text.indexOf(old, text.indexOf('## ADMIN-US-201 '));
     await writeFile(file, `${text.slice(0, index)}| ${ac} | ${cells.join(' | ')} |${text.slice(index + old.length)}`);
   };
-  return { productRoot: root, file, evidence, replaceRow };
+  return { productRoot: root, packageCases, file, evidence, replaceRow };
 }
 
 test('全部旧 AC 恰有一行、处置合法、证据入口有效时通过，并报出行数', async t => {
@@ -147,7 +151,7 @@ test('AC#3：保留的行与接替故事未 Done 的行必须有证据入口；�
     '接替',
     'ADMIN-US-232 AC#1「需要处理的条目出现」',
     '整条接替',
-    '`case:apps/fullstack-e2e/e2e/missing.spec.ts::不存在` <br> `case:apps/fullstack-e2e/e2e/shell.spec.ts::被跳过的用例` <br> `case:apps/fullstack-e2e/e2e/shell.spec.ts::没有这条` <br> `nx:rx-collaboration:e2e` <br> `file:scripts/none.mjs` <br> `whatever`'
+    '`case:apps/fullstack-e2e/e2e/missing.spec.ts::不存在` <br> `case:apps/fullstack-e2e/e2e/shell.spec.ts::被跳过的用例` <br> `case:apps/fullstack-e2e/e2e/shell.spec.ts::没有这条` <br> `nx:sample:e2e` <br> `file:scripts/none.mjs` <br> `whatever`'
   ]);
   const { errors } = await checkAcContinuity(options);
   assert.deepEqual(errors, [
@@ -155,7 +159,7 @@ test('AC#3：保留的行与接替故事未 Done 的行必须有证据入口；�
     'ADMIN-US-201 AC#2: 文件不存在：apps/fullstack-e2e/e2e/missing.spec.ts',
     'ADMIN-US-201 AC#2: 用例被跳过或独占：apps/fullstack-e2e/e2e/shell.spec.ts › 被跳过的用例',
     'ADMIN-US-201 AC#2: 找不到用例：apps/fullstack-e2e/e2e/shell.spec.ts › 没有这条',
-    'ADMIN-US-201 AC#2: Nx 目标不存在：rx-collaboration:e2e',
+    'ADMIN-US-201 AC#2: Nx 目标不存在：sample:e2e',
     'ADMIN-US-201 AC#2: 文件不存在：scripts/none.mjs',
     'ADMIN-US-201 AC#2: 证据入口写法无效：whatever（应为 case: / file: / nx:）'
   ]);
@@ -170,18 +174,18 @@ test('接替故事尚未 Done 而没有证据入口时失败；已 Done 的整�
 
 test('AC#4：只被接替一部分的保留行，接替故事 Done 后两组证据都要有；删掉一组即失败并写明缺哪一组', async t => {
   const options = await fixture(t);
-  const both = `保留：\`nx:rx-collaboration:test\` 接替：\`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并\``;
+  const both = `保留：\`nx:sample:test\` 接替：\`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并\``;
   await options.replaceRow(1, ['保留', 'ADMIN-US-233 AC#1「降权后入口随授权」', '降权的一半由 233 修订', both]);
   assert.deepEqual((await checkAcContinuity(options)).errors, []);
   const text = await readFile(options.file, 'utf8');
-  await writeFile(options.file, text.replace(both, '保留：`nx:rx-collaboration:test`'));
+  await writeFile(options.file, text.replace(both, '保留：`nx:sample:test`'));
   assert.deepEqual((await checkAcContinuity(options)).errors, [
     'ADMIN-US-201 AC#1: 接替部分的故事已 Done，缺少接替部分的证据入口'
   ]);
   await writeFile(
     options.file,
     (await readFile(options.file, 'utf8')).replace(
-      '保留：`nx:rx-collaboration:test`',
+      '保留：`nx:sample:test`',
       '接替：`case:apps/fullstack-e2e/e2e/shell.spec.ts::真实身份与原子合并`'
     )
   );
@@ -194,7 +198,7 @@ test('部分接替的故事尚未 Done 时只要求保留部分的证据入口',
     '保留',
     'ADMIN-US-232 AC#2「会话过期时同步组」',
     '会话过期的一半由 232 接替',
-    '`nx:rx-collaboration:test`'
+    '`nx:sample:test`'
   ]);
   assert.deepEqual((await checkAcContinuity(options)).errors, []);
 });
@@ -239,107 +243,67 @@ test('AC#5：产品根的 test 目标带上对照表校验，与 requirements-ch
   assert.ok(project.targets.test.dependsOn.includes('requirements-check'));
 });
 
-// ——「用例不被跳过」按语法树判，不按文本：分组、选项、条件跳过与注释里的写法都得认。——
-
-const registered = '被登记的用例';
-const skipped = file => `ADMIN-US-201 AC#1: 用例被跳过或独占：apps/fullstack-e2e/e2e/${file} › ${registered}`;
-const missing = file => `ADMIN-US-201 AC#1: 找不到用例：apps/fullstack-e2e/e2e/${file} › ${registered}`;
-
-/**
- * 对照表 ADMIN-US-201 AC#1 登记 `file` 里的「被登记的用例」。返回一个函数：把 `source` 写成那份用例文件，返回校验报出的错误
- * （每次重新校验，可以连续换写法）。
- */
-async function registerVariant(t, file = 'variant.spec.ts') {
+// 判法本身的用例在协作包里（`declaredCases()`），这里只看它用在产品自己的用例文件上。
+test('AC#3：产品自己的用例文件按语法树判：分组被跳过、文件里有独占时算不会运行，只写在注释里的找不到', async t => {
   const options = await fixture(t);
-  const target = path.join(options.productRoot, 'apps/fullstack-e2e/e2e', file);
-  await options.replaceRow(1, ['保留', '—', '行为不变', `\`case:apps/fullstack-e2e/e2e/${file}::${registered}\``]);
-  return async source => {
-    await writeFile(target, source);
+  const file = 'apps/fullstack-e2e/e2e/variant.spec.ts';
+  await options.replaceRow(1, ['保留', '—', '行为不变', `\`case:${file}::被登记的用例\``]);
+  const errorsOf = async source => {
+    await writeFile(path.join(options.productRoot, file), source);
     return (await checkAcContinuity(options)).errors;
   };
-}
-
-test('AC#3：用例放在 describe.skip / describe.fixme / skipIf 等跳过的分组里，同样判被跳过', async t => {
-  const errorsOf = await registerVariant(t);
-  const wrappers = [
-    "describe.skip('组', () => {\n  test('被登记的用例', async () => {});\n});",
-    "describe('外层', () => {\n  describe.skip('内层', () => {\n    it('被登记的用例', () => {});\n  });\n});",
-    "test.describe.skip('组', () => {\n  test('被登记的用例', async () => {});\n});",
-    "test.describe.fixme('组', () => {\n  test('被登记的用例', async () => {});\n});",
-    "describe.fixme('组', () => {\n  test('被登记的用例', () => {});\n});",
-    "describe.todo('组', () => {\n  test('被登记的用例', () => {});\n});",
-    "describe.skipIf(process.platform === 'win32')('组', () => {\n  test('被登记的用例', () => {});\n});",
-    "describe.runIf(process.env['DB'])('组', () => {\n  test('被登记的用例', () => {});\n});",
-    "describe('组', { skip: true }, () => {\n  test('被登记的用例', () => {});\n});"
-  ];
-  for (const source of wrappers) assert.deepEqual(await errorsOf(source), [skipped('variant.spec.ts')], source);
+  const registered = "test('被登记的用例', async () => {});";
+  const excluded = [`ADMIN-US-201 AC#1: 用例被跳过或独占：${file} › 被登记的用例`];
+  assert.deepEqual(await errorsOf(registered), []);
+  assert.deepEqual(await errorsOf(`describe.skip('组', () => {\n  ${registered}\n});`), excluded);
+  assert.deepEqual(await errorsOf(`test.only('另一条', async () => {});\n${registered}`), excluded);
+  assert.deepEqual(await errorsOf(`// ${registered}`), [`ADMIN-US-201 AC#1: 找不到用例：${file} › 被登记的用例`]);
 });
 
-test('AC#3：{ skip: true } 一类选项、skipIf / runIf 包装与 fixme / todo 同样判被跳过', async t => {
-  const errorsOf = await registerVariant(t);
-  const variants = [
-    "test('被登记的用例', { skip: true }, async () => {});",
-    "test('被登记的用例', { skip: '没有数据库' }, async () => {});",
-    "test('被登记的用例', { retry: 2, skip }, async () => {});",
-    "test('被登记的用例', async () => {}, { skip: true });",
-    "it('被登记的用例', { todo: true }, () => {});",
-    "test.skipIf(process.platform === 'win32')('被登记的用例', async () => {});",
-    "it.skipIf(false)('被登记的用例', () => {});",
-    "test.runIf(process.env['DB'])('被登记的用例', async () => {});",
-    "test.fixme('被登记的用例', async () => {});",
-    "test.todo('被登记的用例');",
-    "it.skip('被登记的用例', () => {});"
-  ];
-  for (const source of variants) assert.deepEqual(await errorsOf(source), [skipped('variant.spec.ts')], source);
-});
+test('平台包的用例、文件与 Nx 目标只认随协作包交付的清单：清单里少一条、停用一条或没有这个包，都报错', async t => {
+  const options = await fixture(t);
+  const file = '@aiao/sample/src/sample.spec.ts';
+  const row = entries => ['保留', '—', '行为不变', entries.map(entry => `\`${entry}\``).join(' <br> ')];
+  const registered = [`case:${file}::平台包的用例`, `file:${file}`, 'nx:sample:test'];
+  await options.replaceRow(1, row(registered));
+  assert.deepEqual((await checkAcContinuity(options)).errors, []);
 
-test('AC#3：文件里有 .only 时，登记的用例不管自己有没有标，都不会运行，判独占', async t => {
-  const errorsOf = await registerVariant(t);
-  const variants = [
-    "test.only('被登记的用例', async () => {});",
-    "test.only('另一条', async () => {});\ntest('被登记的用例', async () => {});",
-    "describe.only('组', () => {\n  test('被登记的用例', () => {});\n});",
-    "test('被登记的用例', { only: true }, () => {});"
-  ];
-  for (const source of variants) assert.deepEqual(await errorsOf(source), [skipped('variant.spec.ts')], source);
-});
+  const sample = packageCases['@aiao/sample'];
+  const renamed = { ...sample, files: { 'src/sample.spec.ts': { cases: ['改了名的用例'], excluded: [] } } };
+  assert.deepEqual((await checkAcContinuity({ ...options, packageCases: { '@aiao/sample': renamed } })).errors, [
+    `ADMIN-US-201 AC#1: 找不到用例：${file} › 平台包的用例`
+  ]);
 
-test('AC#3：没有跳过的写法照常通过：普通分组、运行期的条件跳过、skip: false、别处被跳过的分组、注释里的 describe.skip', async t => {
-  const errorsOf = await registerVariant(t);
-  const variants = [
-    "test('被登记的用例', async () => {});",
-    "describe('外层', () => {\n  test.describe('内层', () => {\n    test('被登记的用例', async () => {});\n  });\n});",
-    "test('被登记的用例', { skip: false }, async () => {});",
-    "test('被登记的用例', { timeout: 5_000, tag: '@bilingual' }, async () => {});",
-    // 运行期按环境决定是否执行：登记的入口靠 Nx 目标另行承载（如 rollback-drill 的冒烟），不是静态能判定的跳过
-    "test('被登记的用例', async () => {\n  test.skip(!process.env['ADMIN_E2E_SMOKE_TEAM'], '只在回滚演练里运行');\n});",
-    "describe.skip('别的组', () => {\n  test('别的用例', () => {});\n});\ntest('被登记的用例', () => {});",
-    "// describe.skip('组', () => {\nconst note = 'describe.skip(';\ntest('被登记的用例', () => {});",
-    "function register() {\n  test('被登记的用例', () => {});\n}\nregister();"
-  ];
-  for (const source of variants) assert.deepEqual(await errorsOf(source), [], source);
-});
-
-test('AC#3：只在注释或字符串里出现的 test(…) 不算用例，判找不到', async t => {
-  const errorsOf = await registerVariant(t);
-  const variants = [
-    "// test('被登记的用例', async () => {});",
-    "/* test('被登记的用例', () => {}); */",
-    'const note = "test(\'被登记的用例\'";',
-    "page.getByRole('button', { name: '被登记的用例' });"
-  ];
-  for (const source of variants) assert.deepEqual(await errorsOf(source), [missing('variant.spec.ts')], source);
-});
-
-test('AC#3：node:test 的 .mjs 用例文件按同样的规则判', async t => {
-  const errorsOf = await registerVariant(t, 'variant.spec.mjs');
-  const header = "import { describe, it } from 'node:test';\n";
-  assert.deepEqual(await errorsOf(`${header}it('被登记的用例', () => {});`), []);
-  assert.deepEqual(
-    await errorsOf(`${header}describe('组', { skip: true }, () => {\n  it('被登记的用例', () => {});\n});`),
-    [skipped('variant.spec.mjs')]
+  await options.replaceRow(
+    2,
+    row([
+      `case:${file}::平台包停用的用例`,
+      'case:@aiao/sample/src/gone.spec.ts::平台包的用例',
+      'file:@aiao/sample/src/sample.ts',
+      'case:@aiao/other/src/sample.spec.ts::平台包的用例',
+      'nx:other:test'
+    ])
   );
-  assert.deepEqual(await errorsOf(`${header}it('被登记的用例', { skip: true }, () => {});`), [
-    skipped('variant.spec.mjs')
+  assert.deepEqual((await checkAcContinuity(options)).errors, [
+    `ADMIN-US-201 AC#2: 用例被跳过或独占：${file} › 平台包停用的用例`,
+    'ADMIN-US-201 AC#2: 文件不存在：@aiao/sample/src/gone.spec.ts',
+    'ADMIN-US-201 AC#2: 文件不存在：@aiao/sample/src/sample.ts',
+    'ADMIN-US-201 AC#2: 文件不存在：@aiao/other/src/sample.spec.ts',
+    'ADMIN-US-201 AC#2: Nx 目标不存在：other:test'
+  ]);
+});
+
+test('证据入口不能离开产品根，旁边真有那个文件也不行：产品会单独放在一个仓库里', async t => {
+  const options = await fixture(t);
+  await writeFile(path.join(options.productRoot, '../beside.spec.ts'), "test('旁边的用例', () => {});");
+  await options.replaceRow(1, [
+    '保留',
+    '—',
+    '行为不变',
+    '`case:../beside.spec.ts::旁边的用例` <br> `file:apps/../../beside.spec.ts`'
+  ]);
+  assert.deepEqual((await checkAcContinuity(options)).errors, [
+    'ADMIN-US-201 AC#1: 证据入口离开了产品根：../beside.spec.ts（平台包的写成 @aiao/<包名>/<包内路径>）',
+    'ADMIN-US-201 AC#1: 证据入口离开了产品根：apps/../../beside.spec.ts（平台包的写成 @aiao/<包名>/<包内路径>）'
   ]);
 });

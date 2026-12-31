@@ -1,0 +1,1262 @@
+[
+  {
+    "id": "US-201",
+    "title": "SQLite 适配器",
+    "path": "requirements/stories/adapter/US-201-sqlite-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-201-sqlite-adapter.md"
+  },
+  {
+    "id": "US-202",
+    "title": "PGlite 适配器",
+    "path": "requirements/stories/adapter/US-202-pglite-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-202-pglite-adapter.md"
+  },
+  {
+    "id": "US-203",
+    "title": "Supabase 远程适配器",
+    "path": "requirements/stories/adapter/US-203-supabase-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-203-supabase-adapter.md"
+  },
+  {
+    "id": "US-204",
+    "title": "SQLite WASM 适配器（subframe / official）",
+    "path": "requirements/stories/adapter/US-204-sqlite-wasm-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-204-sqlite-wasm-adapter.md"
+  },
+  {
+    "id": "US-205",
+    "title": "SQLiteAI 适配器（向量与 AI 能力）",
+    "path": "requirements/stories/adapter/US-205-sqliteai-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-205-sqliteai-adapter.md"
+  },
+  {
+    "id": "US-206",
+    "title": "本地适配器持久化与查询 bigint/binary",
+    "path": "requirements/stories/adapter/US-206-bigint-binary-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-206-bigint-binary-adapter.md"
+  },
+  {
+    "id": "US-207",
+    "title": "Electron 连接本地 SQLite 文件",
+    "path": "requirements/stories/adapter/US-207-desktop-local-database.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-207-desktop-local-database.md"
+  },
+  {
+    "id": "US-208",
+    "title": "Electron PGlite 数据目录与事务宿主",
+    "path": "requirements/stories/adapter/US-208-electron-pglite-data-directory.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-208-electron-pglite-data-directory.md"
+  },
+  {
+    "id": "US-209",
+    "title": "微信小程序 wa-sqlite 适配器",
+    "path": "requirements/stories/adapter/US-209-miniprogram-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-209-miniprogram-adapter.md"
+  },
+  {
+    "id": "US-210",
+    "title": "Tauri 连接应用作用域 SQLite 文件",
+    "path": "requirements/stories/adapter/US-210-tauri-sqlite-local-database.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-210-tauri-sqlite-local-database.md"
+  },
+  {
+    "id": "US-211",
+    "title": "多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）",
+    "path": "requirements/stories/adapter/US-211-multi-miniprogram-platforms.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-211-multi-miniprogram-platforms.md"
+  },
+  {
+    "id": "US-212",
+    "title": "HTTP 远程适配器",
+    "path": "requirements/stories/adapter/US-212-http-adapter.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-212-http-adapter.md"
+  },
+  {
+    "id": "US-213",
+    "title": "HTTP 适配器 wire 级端到端集成测试（真实 node 后端）",
+    "path": "requirements/stories/adapter/US-213-http-wire-integration-test.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-213-http-wire-integration-test.md"
+  },
+  {
+    "id": "US-214",
+    "title": "HTTP 适配器浏览器端到端 demo（Angular 前端 + AiaoRX/PGlite 参考后端）",
+    "path": "requirements/stories/adapter/US-214-http-browser-demo.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-214-http-browser-demo.md"
+  },
+  {
+    "id": "US-215",
+    "title": "条件请求被静默停用时给出可观测信号",
+    "path": "requirements/stories/adapter/US-215-conditional-request-silence.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-215-conditional-request-silence.md"
+  },
+  {
+    "id": "US-216",
+    "title": "参考后端以 AiaoRX 引擎实现：后端可初始化 AiaoRX、前后端共享 schema 与查询逻辑",
+    "path": "requirements/stories/adapter/US-216-server-side-rx.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-216-server-side-rx.md"
+  },
+  {
+    "id": "US-217",
+    "title": "本地数据库一致性备份与恢复",
+    "path": "requirements/stories/adapter/US-217-local-database-backup-restore.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-217-local-database-backup-restore.md"
+  },
+  {
+    "id": "US-218",
+    "title": "Supabase 远端启用 RLS 时的推送完整性",
+    "path": "requirements/stories/adapter/US-218-supabase-rls-push-integrity.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-218-supabase-rls-push-integrity.md"
+  },
+  {
+    "id": "US-219",
+    "title": "Taro 插件一行接入小程序 adapter 的构建配置",
+    "path": "requirements/stories/adapter/US-219-taro-plugin.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-219-taro-plugin.md"
+  },
+  {
+    "id": "US-220",
+    "title": "Supabase 推送 UPDATE 的落库语义",
+    "path": "requirements/stories/adapter/US-220-supabase-update-push-semantics.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-220-supabase-update-push-semantics.md"
+  },
+  {
+    "id": "US-221",
+    "title": "OPFS 库在整页刷新后偶发打不开：上一个页面还占着同步访问句柄",
+    "path": "requirements/stories/adapter/US-221-opfs-reload-access-handle-race.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-221-opfs-reload-access-handle-race.md"
+  },
+  {
+    "id": "US-222",
+    "title": "删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件",
+    "path": "requirements/stories/adapter/US-222-unlogged-entity-delete-live-query.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-222-unlogged-entity-delete-live-query.md"
+  },
+  {
+    "id": "US-223",
+    "title": "Supabase 直写路径的 UPDATE 落库语义",
+    "path": "requirements/stories/adapter/US-223-supabase-mutations-update-semantics.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-223-supabase-mutations-update-semantics.md"
+  },
+  {
+    "id": "US-224",
+    "title": "Supabase 推送路径上级联删除的子行不写变更日志",
+    "path": "requirements/stories/adapter/US-224-supabase-cascade-delete-change-log.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-224-supabase-cascade-delete-change-log.md"
+  },
+  {
+    "id": "US-225",
+    "title": "Supabase 日志同步只对已登录身份开放，非 main 分支按所有者写入",
+    "path": "requirements/stories/adapter/US-225-supabase-sync-protocol-access-baseline.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-225-supabase-sync-protocol-access-baseline.md"
+  },
+  {
+    "id": "US-226",
+    "title": "Supabase 待拉数按记录计：一个事务一条",
+    "path": "requirements/stories/adapter/US-226-supabase-pull-count-records.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-226-supabase-pull-count-records.md"
+  },
+  {
+    "id": "US-227",
+    "title": "dev-rx-supabase 关系数据的推拉同步演示与端到端验收",
+    "path": "requirements/stories/adapter/US-227-supabase-relational-sync-demo.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-227-supabase-relational-sync-demo.md"
+  },
+  {
+    "id": "US-228",
+    "title": "多对多关联在 Supabase 上可同步：中间表按实体形状建表，关联行 id 由两端确定",
+    "path": "requirements/stories/adapter/US-228-supabase-many-to-many-sync.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-228-supabase-many-to-many-sync.md"
+  },
+  {
+    "id": "US-229",
+    "title": "Supabase 远端变更历史：每次业务写入记完整前后快照，只对能编辑的成员开放",
+    "path": "requirements/stories/adapter/US-229-supabase-change-history.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-229-supabase-change-history.md"
+  },
+  {
+    "id": "US-230",
+    "title": "dev-rx-supabase 顶栏统一推送与拉取：页面登记要哪些按钮，待拉数准确，推之前看得见会推什么",
+    "path": "requirements/stories/adapter/US-230-supabase-header-sync.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-230-supabase-header-sync.md"
+  },
+  {
+    "id": "US-231",
+    "title": "dev-rx-supabase 三页交互统一：撤销、重做与操作历史同一位置、作用域写在控件上",
+    "path": "requirements/stories/adapter/US-231-supabase-unified-undo-history.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-231-supabase-unified-undo-history.md"
+  },
+  {
+    "id": "US-232",
+    "title": "dev-rx-supabase 商品「模拟服务端变更」收进右侧抽屉：主界面先看本机数据，需要时再打开",
+    "path": "requirements/stories/adapter/US-232-supabase-catalog-server-drawer.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-232-supabase-catalog-server-drawer.md"
+  },
+  {
+    "id": "US-233",
+    "title": "Supabase 待拉数与能拉的对不上：刷新后把自己推的算进去，分区按变更号差计",
+    "path": "requirements/stories/adapter/US-233-supabase-pullable-count-accuracy.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-233-supabase-pullable-count-accuracy.md"
+  },
+  {
+    "id": "US-234",
+    "title": "Supabase 租户内成员权限：管理员能改、员工只能看，dev-rx-supabase 完整演示",
+    "path": "requirements/stories/adapter/US-234-supabase-tenant-member-permissions.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-234-supabase-tenant-member-permissions.md"
+  },
+  {
+    "id": "US-235",
+    "title": "dev-rx-supabase 订单页一个窗口就能测：页面上写明怎么测，远端数据看得见，没推的行标出来",
+    "path": "requirements/stories/adapter/US-235-supabase-orders-testability.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-235-supabase-orders-testability.md"
+  },
+  {
+    "id": "US-236",
+    "title": "Supabase 同步状态一轮问完：打开页面不再为每个仓库各发三个请求，频道订阅上只重算一次",
+    "path": "requirements/stories/adapter/US-236-supabase-sync-status-batching.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-236-supabase-sync-status-batching.md"
+  },
+  {
+    "id": "US-237",
+    "title": "Supabase 会话层：一个客户端负责登录、会话恢复、离线身份与按身份换库，应用不再各写一套",
+    "path": "requirements/stories/adapter/US-237-supabase-session-layer.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-237-supabase-session-layer.md"
+  },
+  {
+    "id": "US-238",
+    "title": "Supabase 适配器只接身份与授权：不走日志同步的库不订阅变更频道、不探日志表，服务端只需授权函数",
+    "path": "requirements/stories/adapter/US-238-supabase-adapter-identity-grants-only.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-238-supabase-adapter-identity-grants-only.md"
+  },
+  {
+    "id": "US-239",
+    "title": "Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员",
+    "path": "requirements/stories/adapter/US-239-supabase-team-membership-realtime.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-239-supabase-team-membership-realtime.md"
+  },
+  {
+    "id": "US-241",
+    "title": "sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败",
+    "path": "requirements/stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md"
+  },
+  {
+    "id": "US-242",
+    "title": "按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少",
+    "path": "requirements/stories/adapter/US-242-per-database-storage-usage.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-242-per-database-storage-usage.md"
+  },
+  {
+    "id": "US-243",
+    "title": "不建库判断本机库是否存在、有无内容",
+    "path": "requirements/stories/adapter/US-243-local-database-exists-without-creating.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-243-local-database-exists-without-creating.md"
+  },
+  {
+    "id": "US-244",
+    "title": "合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识",
+    "path": "requirements/stories/adapter/US-244-supabase-sync-metadata-round-trips.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-244-supabase-sync-metadata-round-trips.md"
+  },
+  {
+    "id": "US-245",
+    "title": "Supabase 日志同步的远端身份核对并进请求：批读与写入在请求里核对，入口与回执落库前不再单独问 rx_backend_id",
+    "path": "requirements/stories/adapter/US-245-supabase-backend-check-in-request.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-245-supabase-backend-check-in-request.md"
+  },
+  {
+    "id": "US-246",
+    "title": "订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计",
+    "path": "requirements/stories/adapter/US-246-subscription-check-settled-by-exchange.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-246-subscription-check-settled-by-exchange.md"
+  },
+  {
+    "id": "US-247",
+    "title": "条件写入代替推前读取：远端在本机游标之后有别的客户端的改动时一行不写、交回那一段，本机裁决之后再推",
+    "path": "requirements/stories/adapter/US-247-conditional-push-replaces-pre-pull.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-247-conditional-push-replaces-pre-pull.md"
+  },
+  {
+    "id": "US-248",
+    "title": "公开目录按版本共享快照：访客先看版本清单，本机已是最新就不发请求，第一次打开取能被 CDN 缓存的快照",
+    "path": "requirements/stories/adapter/US-248-public-snapshot-by-version.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-248-public-snapshot-by-version.md"
+  },
+  {
+    "id": "US-249",
+    "title": "sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理",
+    "path": "requirements/stories/adapter/US-249-idb-lock-late-grant.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-249-idb-lock-late-grant.md"
+  },
+  {
+    "id": "US-250",
+    "title": "推送日志由服务端按真正落库的行产生",
+    "path": "requirements/stories/adapter/US-250-server-written-change-log.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/adapter/US-250-server-written-change-log.md"
+  },
+  {
+    "id": "US-301",
+    "title": "版本控制",
+    "path": "requirements/stories/collaboration/US-301-version-control.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-301-version-control.md"
+  },
+  {
+    "id": "US-302",
+    "title": "撤销/重做",
+    "path": "requirements/stories/collaboration/US-302-undo-redo.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-302-undo-redo.md"
+  },
+  {
+    "id": "US-303",
+    "title": "bigint/binary change codec 与系统迁移",
+    "path": "requirements/stories/collaboration/US-303-bigint-binary-change-codec.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-303-bigint-binary-change-codec.md"
+  },
+  {
+    "id": "US-305",
+    "title": "提交图与 HEAD 持久化",
+    "path": "requirements/stories/collaboration/US-305-commit-graph-head.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-305-commit-graph-head.md"
+  },
+  {
+    "id": "US-306",
+    "title": "工作树与提交操作",
+    "path": "requirements/stories/collaboration/US-306-working-tree-commits.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-306-working-tree-commits.md"
+  },
+  {
+    "id": "US-307",
+    "title": "历史恢复会话",
+    "path": "requirements/stories/collaboration/US-307-restore-session.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-307-restore-session.md"
+  },
+  {
+    "id": "US-308",
+    "title": "分支隔离与跨 realm 冲突检测",
+    "path": "requirements/stories/collaboration/US-308-branch-isolation-conflict.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-308-branch-isolation-conflict.md"
+  },
+  {
+    "id": "US-311",
+    "title": "不写变更日志的实体与插件系统表退出草稿缓存与版本化域",
+    "path": "requirements/stories/collaboration/US-311-unlogged-entities-scope.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-311-unlogged-entities-scope.md"
+  },
+  {
+    "id": "US-312",
+    "title": "不切换分支就对比两条分支、预览一次合并（含覆盖标注）",
+    "path": "requirements/stories/collaboration/US-312-branch-compare-merge-preview.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-312-branch-compare-merge-preview.md"
+  },
+  {
+    "id": "US-313",
+    "title": "只读检出位：不切换分支就打开另一条分支或一个可达提交的完整数据",
+    "path": "requirements/stories/collaboration/US-313-read-only-checkout.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-313-read-only-checkout.md"
+  },
+  {
+    "id": "US-314",
+    "title": "可写检出位与从提交建分支：对齐 GitHub Desktop 3.6 的 worktree",
+    "path": "requirements/stories/collaboration/US-314-writable-worktrees.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-314-writable-worktrees.md"
+  },
+  {
+    "id": "US-315",
+    "title": "撤销子分支已继承的变更之后，切回父分支写错数据",
+    "path": "requirements/stories/collaboration/US-315-undo-inherited-change-switch-corruption.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-315-undo-inherited-change-switch-corruption.md"
+  },
+  {
+    "id": "US-316",
+    "title": "撤销/重做的多仓库作用域：几个实体合起来撤，跨它们的事务整条撤",
+    "path": "requirements/stories/collaboration/US-316-multi-repository-history-scope.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-316-multi-repository-history-scope.md"
+  },
+  {
+    "id": "US-317",
+    "title": "待推送清单：与待推数同一口径的历史项流",
+    "path": "requirements/stories/collaboration/US-317-pushable-histories.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-317-pushable-histories.md"
+  },
+  {
+    "id": "US-318",
+    "title": "本地外键级联删除与源删除记进同一个事务：一次撤销整组恢复，互相引用的也撤得回来",
+    "path": "requirements/stories/collaboration/US-318-cascade-delete-one-transaction.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-318-cascade-delete-one-transaction.md"
+  },
+  {
+    "id": "US-319",
+    "title": "导入远端提交：保留提交身份并快进分支头",
+    "path": "requirements/stories/collaboration/US-319-remote-commit-import.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-319-remote-commit-import.md"
+  },
+  {
+    "id": "US-320",
+    "title": "放弃与恢复回写业务表",
+    "path": "requirements/stories/collaboration/US-320-discard-restore-projection.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-320-discard-restore-projection.md"
+  },
+  {
+    "id": "US-321",
+    "title": "Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份",
+    "path": "requirements/stories/collaboration/US-321-supabase-commit-exchange.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-321-supabase-commit-exchange.md"
+  },
+  {
+    "id": "US-322",
+    "title": "仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变",
+    "path": "requirements/stories/collaboration/US-322-pr-only-write-mode.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-322-pr-only-write-mode.md"
+  },
+  {
+    "id": "US-323",
+    "title": "切换分支进行中发起的写入不静默丢失、不串到别的分支",
+    "path": "requirements/stories/collaboration/US-323-switch-branch-writes-never-lost.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-323-switch-branch-writes-never-lost.md"
+  },
+  {
+    "id": "US-324",
+    "title": "超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交",
+    "path": "requirements/stories/collaboration/US-324-oversized-working-tree-split-commits.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-324-oversized-working-tree-split-commits.md"
+  },
+  {
+    "id": "US-325",
+    "title": "多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存",
+    "path": "requirements/stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md"
+  },
+  {
+    "id": "US-326",
+    "title": "启用提交能力的库与全文搜索、派生索引插件的组合验收：切分支、导入、放弃、恢复之后搜索结果跟随当前分支",
+    "path": "requirements/stories/collaboration/US-326-working-tree-search-index-acceptance.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-326-working-tree-search-index-acceptance.md"
+  },
+  {
+    "id": "US-329",
+    "title": "导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交",
+    "path": "requirements/stories/collaboration/US-329-import-known-shallow-boundary.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-329-import-known-shallow-boundary.md"
+  },
+  {
+    "id": "US-330",
+    "title": "工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后",
+    "path": "requirements/stories/collaboration/US-330-working-tree-change-stream-branch-summary.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-330-working-tree-change-stream-branch-summary.md"
+  },
+  {
+    "id": "US-332",
+    "title": "拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换",
+    "path": "requirements/stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md"
+  },
+  {
+    "id": "US-333",
+    "title": "写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对",
+    "path": "requirements/stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md"
+  },
+  {
+    "id": "US-334",
+    "title": "团队协作服务端的事务内扩展点：应用的检查、合并阻塞与副作用在平台的同一个事务里生效",
+    "path": "requirements/stories/collaboration/US-334-team-server-extension-seam.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-334-team-server-extension-seam.md"
+  },
+  {
+    "id": "US-335",
+    "title": "团队授权快照拆成两部分：成员表与作用域照装，默认授权函数可以不装，应用独占 rx_caller_grants()",
+    "path": "requirements/stories/collaboration/US-335-team-grants-split-app-owned.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-335-team-grants-split-app-owned.md"
+  },
+  {
+    "id": "US-336",
+    "title": "团队工作台可选压缩合并：主干只写单父版本，下载按主干序号分页，客户端落地单父的合并",
+    "path": "requirements/stories/collaboration/US-336-team-squash-merge-trunk-paging.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-336-team-squash-merge-trunk-paging.md"
+  },
+  {
+    "id": "US-337",
+    "title": "合并规则的审批阶段带前置：阶段按 after 并行，所需人数上限 100，指定审核人须持有 review",
+    "path": "requirements/stories/collaboration/US-337-team-policy-stage-prerequisites.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-337-team-policy-stage-prerequisites.md"
+  },
+  {
+    "id": "US-338",
+    "title": "数据 PR 的组合命令：一步送审、一键合并、批准并合并与自动合并都在一个事务里，全有或全无",
+    "path": "requirements/stories/collaboration/US-338-team-composite-commands-auto-merge.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-338-team-composite-commands-auto-merge.md"
+  },
+  {
+    "id": "US-339",
+    "title": "数据 PR 的预览生命周期：审核者刷新过期预览、审核中推送当场重算、关闭后仍可撤销阻塞、描述与草稿、改指来源与记录数上限",
+    "path": "requirements/stories/collaboration/US-339-team-pull-preview-lifecycle.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-339-team-pull-preview-lifecycle.md"
+  },
+  {
+    "id": "US-340",
+    "title": "团队 schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、导出的预演与可扩展的记录检查",
+    "path": "requirements/stories/collaboration/US-340-team-schema-deploy-registration-checks.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-340-team-schema-deploy-registration-checks.md"
+  },
+  {
+    "id": "US-341",
+    "title": "团队成员规则可配：最后一名管理员须保留的权限、邀请可授予的权限组合，以及给 manage 成员的邀请列表",
+    "path": "requirements/stories/collaboration/US-341-team-member-rules-invitation-list.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-341-team-member-rules-invitation-list.md"
+  },
+  {
+    "id": "US-342",
+    "title": "团队协作的只读查询：按操作 ID 查回执、分页筛选的 PR 列表与审核收件箱、候选的结果与旧候选、给 manage 成员的审计",
+    "path": "requirements/stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md"
+  },
+  {
+    "id": "US-343",
+    "title": "团队实时补齐：上传之后广播、在线信息可由应用扩展、扩展角色可发事件、撤权事件写明是否失去 read",
+    "path": "requirements/stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md"
+  },
+  {
+    "id": "US-344",
+    "title": "协作包的安装支持应用自己的迁移，不再认识商城",
+    "path": "requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md"
+  },
+  {
+    "id": "US-345",
+    "title": "协作包交付测试入口、全栈环境命令与 Edge 函数",
+    "path": "requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md"
+  },
+  {
+    "id": "US-001",
+    "title": "定义数据模型",
+    "path": "requirements/stories/core/US-001-model-definition.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-001-model-definition.md"
+  },
+  {
+    "id": "US-002",
+    "title": "客户端代码生成",
+    "path": "requirements/stories/core/US-002-client-generation.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-002-client-generation.md"
+  },
+  {
+    "id": "US-003",
+    "title": "数据查询",
+    "path": "requirements/stories/core/US-003-data-query.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-003-data-query.md"
+  },
+  {
+    "id": "US-004",
+    "title": "数据变更",
+    "path": "requirements/stories/core/US-004-data-mutation.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-004-data-mutation.md"
+  },
+  {
+    "id": "US-005",
+    "title": "关系映射",
+    "path": "requirements/stories/core/US-005-relationship-mapping.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-005-relationship-mapping.md"
+  },
+  {
+    "id": "US-006",
+    "title": "响应式查询",
+    "path": "requirements/stories/core/US-006-reactive-queries.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-006-reactive-queries.md"
+  },
+  {
+    "id": "US-007",
+    "title": "变更追踪",
+    "path": "requirements/stories/core/US-007-change-tracking.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-007-change-tracking.md"
+  },
+  {
+    "id": "US-008",
+    "title": "事务支持",
+    "path": "requirements/stories/core/US-008-transaction-support.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-008-transaction-support.md"
+  },
+  {
+    "id": "US-009",
+    "title": "跨 Tab 数据同步",
+    "path": "requirements/stories/core/US-009-cross-tab-sync.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-009-cross-tab-sync.md"
+  },
+  {
+    "id": "US-010",
+    "title": "树形数据结构",
+    "path": "requirements/stories/core/US-010-tree-entity.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-010-tree-entity.md"
+  },
+  {
+    "id": "US-011",
+    "title": "定义 bigint 与 binary 类型及公共 API 契约",
+    "path": "requirements/stories/core/US-011-property-type-bigint-binary.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-011-property-type-bigint-binary.md"
+  },
+  {
+    "id": "US-012",
+    "title": "扩展字段语义与前端通信契约",
+    "path": "requirements/stories/core/US-012-field-semantic-metadata.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-012-field-semantic-metadata.md"
+  },
+  {
+    "id": "US-013",
+    "title": "LifecycleScope 生命周期作用域原语",
+    "path": "requirements/stories/core/US-013-lifecycle-scope-primitive.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-013-lifecycle-scope-primitive.md"
+  },
+  {
+    "id": "US-014",
+    "title": "插件作用域契约",
+    "path": "requirements/stories/core/US-014-plugin-scope-contract.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-014-plugin-scope-contract.md"
+  },
+  {
+    "id": "US-015",
+    "title": "插件依赖声明与按需装卸",
+    "path": "requirements/stories/core/US-015-plugin-inject-dependency.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-015-plugin-inject-dependency.md"
+  },
+  {
+    "id": "US-018",
+    "title": "生成器元数据序列化管线与 default 语义",
+    "path": "requirements/stories/core/US-018-generator-default-serialization.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-018-generator-default-serialization.md"
+  },
+  {
+    "id": "US-019",
+    "title": "拒绝重复声明的 URL scheme",
+    "path": "requirements/stories/core/US-019-url-scheme-duplicate-rejection.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-019-url-scheme-duplicate-rejection.md"
+  },
+  {
+    "id": "US-020",
+    "title": "将 QueryCache 接入统一 Repository",
+    "path": "requirements/stories/core/US-020-querycache-repository.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-020-querycache-repository.md"
+  },
+  {
+    "id": "US-021",
+    "title": "QueryCache 远端适配器缺席时配置期 fail-fast",
+    "path": "requirements/stories/core/US-021-querycache-adapter-fail-fast.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-021-querycache-adapter-fail-fast.md"
+  },
+  {
+    "id": "US-022",
+    "title": "QueryCache 远端行的列契约与缺列诊断",
+    "path": "requirements/stories/core/US-022-querycache-remote-row-contract.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-022-querycache-remote-row-contract.md"
+  },
+  {
+    "id": "US-023",
+    "title": "QueryCache 远端变更的失效上报口与实时同步",
+    "path": "requirements/stories/core/US-023-querycache-remote-invalidation.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-023-querycache-remote-invalidation.md"
+  },
+  {
+    "id": "US-024",
+    "title": "PGlite 侧 QueryCache 远端行的列契约",
+    "path": "requirements/stories/core/US-024-pglite-querycache-row-contract.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-024-pglite-querycache-row-contract.md"
+  },
+  {
+    "id": "US-025",
+    "title": "核心包子系统按插件边界外移",
+    "path": "requirements/stories/core/US-025-core-plugin-extraction.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-025-core-plugin-extraction.md"
+  },
+  {
+    "id": "US-026",
+    "title": "实例级实体同步配置覆盖",
+    "path": "requirements/stories/core/US-026-instance-sync-override.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-026-instance-sync-override.md"
+  },
+  {
+    "id": "US-027",
+    "title": "实体操作权限模型",
+    "path": "requirements/stories/core/US-027-entity-permission-model.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-027-entity-permission-model.md"
+  },
+  {
+    "id": "US-028",
+    "title": "可排序实体（普通实体手动排序）",
+    "path": "requirements/stories/core/US-028-sortable-entity.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-028-sortable-entity.md"
+  },
+  {
+    "id": "US-029",
+    "title": "按作用域的成员写权限：实体声明作用域与所需权限，本地写入口快速拒绝，三端按行显隐入口",
+    "path": "requirements/stories/core/US-029-rbac-owner-role-permission.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-029-rbac-owner-role-permission.md"
+  },
+  {
+    "id": "US-030",
+    "title": "实体元数据层的声明式存储约束",
+    "path": "requirements/stories/core/US-030-declarative-storage-constraints.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-030-declarative-storage-constraints.md"
+  },
+  {
+    "id": "US-031",
+    "title": "树形实体迁移到排序模块",
+    "path": "requirements/stories/core/US-031-tree-sortable-migration.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-031-tree-sortable-migration.md"
+  },
+  {
+    "id": "US-032",
+    "title": "跨 Tab 增量 UPDATE 的活查询刷新",
+    "path": "requirements/stories/core/US-032-cross-tab-update-live-query.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-032-cross-tab-update-live-query.md"
+  },
+  {
+    "id": "US-033",
+    "title": "按授权分区同步（只读）：分区决定能读什么，实体同步规则决定同步哪些",
+    "path": "requirements/stories/core/US-033-identity-scoped-read-sync.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-033-identity-scoped-read-sync.md"
+  },
+  {
+    "id": "US-034",
+    "title": "分区实体的本地写入：本地增删改可撤销/重做，推送后锁定",
+    "path": "requirements/stories/core/US-034-bucketed-entity-local-writes.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-034-bucketed-entity-local-writes.md"
+  },
+  {
+    "id": "US-035",
+    "title": "每个身份一个本地库：打开时核对身份，换账号不混数据",
+    "path": "requirements/stories/core/US-035-identity-bound-local-database.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-035-identity-bound-local-database.md"
+  },
+  {
+    "id": "US-036",
+    "title": "规则之外的公开数据：在线浏览走只读浏览实体，不进同步子集",
+    "path": "requirements/stories/core/US-036-browse-public-data-outside-sync-rule.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-036-browse-public-data-outside-sync-rule.md"
+  },
+  {
+    "id": "US-037",
+    "title": "全量推送按外键依赖排序：子实体声明在前时不再被拒并删掉本地行",
+    "path": "requirements/stories/core/US-037-push-order-by-foreign-key.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-037-push-order-by-foreign-key.md"
+  },
+  {
+    "id": "US-038",
+    "title": "双向一对一的实体能开同步：同步层按可空外键断环",
+    "path": "requirements/stories/core/US-038-bidirectional-one-to-one-sync.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-038-bidirectional-one-to-one-sync.md"
+  },
+  {
+    "id": "US-039",
+    "title": "整库一个作用域：库里每一行都属于同一个团队时，实体不带作用域列也能按授权快照判定写入、三端按权限显隐",
+    "path": "requirements/stories/core/US-039-instance-access-scope.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-039-instance-access-scope.md"
+  },
+  {
+    "id": "US-040",
+    "title": "恢复归档时核对身份绑定：别的身份的备份恢复不进当前身份的库，没有绑定的旧备份照常恢复",
+    "path": "requirements/stories/core/US-040-restore-identity-binding.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-040-restore-identity-binding.md"
+  },
+  {
+    "id": "US-041",
+    "title": "授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负",
+    "path": "requirements/stories/core/US-041-grant-snapshot-taken-time.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-041-grant-snapshot-taken-time.md"
+  },
+  {
+    "id": "US-042",
+    "title": "从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库",
+    "path": "requirements/stories/core/US-042-remove-account-data-from-device.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-042-remove-account-data-from-device.md"
+  },
+  {
+    "id": "US-043",
+    "title": "按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区",
+    "path": "requirements/stories/core/US-043-entity-scoped-bucket-pull.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-043-entity-scoped-bucket-pull.md"
+  },
+  {
+    "id": "US-044",
+    "title": "推送请求带回对账读取：写入与推后那次读取在同一个事务里，推后拉取不再单独请求，撤权清理照样清干净",
+    "path": "requirements/stories/core/US-044-skip-reconcile-pull-after-push.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-044-skip-reconcile-pull-after-push.md"
+  },
+  {
+    "id": "US-045",
+    "title": "给已有实体加字段：旧库自动补列，补不了的在连接时报错",
+    "path": "requirements/stories/core/US-045-add-columns-to-existing-tables.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-045-add-columns-to-existing-tables.md"
+  },
+  {
+    "id": "US-046",
+    "title": "应用级写入规则：一处声明，单条、批量、界面写入同口径，和派生写入同一个事务",
+    "path": "requirements/stories/core/US-046-app-write-rules.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/core/US-046-app-write-rules.md"
+  },
+  {
+    "id": "US-526",
+    "title": "模型驱动数据工作台：预置 schema 的录入 / 编辑 / 筛选闭环",
+    "path": "requirements/stories/domain/US-526-admin-workbench.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-526-admin-workbench.md"
+  },
+  {
+    "id": "US-527",
+    "title": "工作台备份恢复闭环：失败语义与数据保留",
+    "path": "requirements/stories/domain/US-527-admin-backup-restore.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-527-admin-backup-restore.md"
+  },
+  {
+    "id": "US-528",
+    "title": "独立消费接入示例与接入成本记录",
+    "path": "requirements/stories/domain/US-528-admin-consumer-example.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-528-admin-consumer-example.md"
+  },
+  {
+    "id": "US-529",
+    "title": "实体列表视图配置：字段显隐、多字段排序与分组",
+    "path": "requirements/stories/domain/US-529-entity-list-view-settings.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-529-entity-list-view-settings.md"
+  },
+  {
+    "id": "US-530",
+    "title": "后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置",
+    "path": "requirements/stories/domain/US-530-admin-shell-preferences-appearance.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-530-admin-shell-preferences-appearance.md"
+  },
+  {
+    "id": "US-531",
+    "title": "后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏",
+    "path": "requirements/stories/domain/US-531-admin-shell-layout-tabbar.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-531-admin-shell-layout-tabbar.md"
+  },
+  {
+    "id": "US-532",
+    "title": "后台外壳快捷键、命令面板与扩展偏好项",
+    "path": "requirements/stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md"
+  },
+  {
+    "id": "US-533",
+    "title": "后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚",
+    "path": "requirements/stories/domain/US-533-admin-shell-widgets-lock-general.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-533-admin-shell-widgets-lock-general.md"
+  },
+  {
+    "id": "US-534",
+    "title": "看板领域模型骨架：Board / Column / Task 与按列排序域",
+    "path": "requirements/stories/domain/US-534-board-column-task-skeleton.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-534-board-column-task-skeleton.md"
+  },
+  {
+    "id": "US-535",
+    "title": "跨列移动与本列排序的领域语义",
+    "path": "requirements/stories/domain/US-535-cross-column-move-ordering.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-535-cross-column-move-ordering.md"
+  },
+  {
+    "id": "US-536",
+    "title": "任务详情与编辑：标签、截止日与撤销重做",
+    "path": "requirements/stories/domain/US-536-task-detail-editing.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-536-task-detail-editing.md"
+  },
+  {
+    "id": "US-537",
+    "title": "重开恢复与备份导出",
+    "path": "requirements/stories/domain/US-537-board-backup-restore.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-537-board-backup-restore.md"
+  },
+  {
+    "id": "US-538",
+    "title": "看板任务搜索：FTS 接线",
+    "path": "requirements/stories/domain/US-538-board-task-search.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-538-board-task-search.md"
+  },
+  {
+    "id": "US-539",
+    "title": "三框架看板视图与交互",
+    "path": "requirements/stories/domain/US-539-board-tri-framework-ui.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-539-board-tri-framework-ui.md"
+  },
+  {
+    "id": "US-540",
+    "title": "看板端到端 demo：一份数据集走完全域",
+    "path": "requirements/stories/domain/US-540-board-end-to-end-demo.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-540-board-end-to-end-demo.md"
+  },
+  {
+    "id": "US-541",
+    "title": "团队版看板：Supabase 同步与身份",
+    "path": "requirements/stories/domain/US-541-board-team-sync.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-541-board-team-sync.md"
+  },
+  {
+    "id": "US-542",
+    "title": "EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记",
+    "path": "requirements/stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md"
+  },
+  {
+    "id": "US-543",
+    "title": "AdminLayout 顶栏在弹性占位之前的扩展位：位置标识与面包屑同侧常驻",
+    "path": "requirements/stories/domain/US-543-admin-layout-header-leading-slot.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-543-admin-layout-header-leading-slot.md"
+  },
+  {
+    "id": "US-544",
+    "title": "外壳右侧面板插槽：宽屏是一栏，窄屏是带遮罩的抽屉",
+    "path": "requirements/stories/domain/US-544-admin-shell-right-panel-slot.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-544-admin-shell-right-panel-slot.md"
+  },
+  {
+    "id": "US-545",
+    "title": "AdminLayout 底部状态栏插槽：所有布局下常驻的位置与状态信息",
+    "path": "requirements/stories/domain/US-545-admin-layout-status-bar-slot.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-545-admin-layout-status-bar-slot.md"
+  },
+  {
+    "id": "US-546",
+    "title": "EntityList 行内操作的键盘入口：只用键盘定位记录、打开详情、删除，焦点回到原来那一行",
+    "path": "requirements/stories/domain/US-546-entity-list-row-actions-keyboard.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-546-entity-list-row-actions-keyboard.md"
+  },
+  {
+    "id": "US-547",
+    "title": "实体表单的写入冲突：保存被拒时保留输入，按字段并排给出原值、当前值与我的修改",
+    "path": "requirements/stories/domain/US-547-entity-form-write-conflict.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-547-entity-form-write-conflict.md"
+  },
+  {
+    "id": "US-548",
+    "title": "实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色",
+    "path": "requirements/stories/domain/US-548-model-inputs-ui-sdk.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-548-model-inputs-ui-sdk.md"
+  },
+  {
+    "id": "US-549",
+    "title": "三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk",
+    "path": "requirements/stories/domain/US-549-admin-shell-ui-sdk.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-549-admin-shell-ui-sdk.md"
+  },
+  {
+    "id": "US-550",
+    "title": "三端 EntityList 接入独立数据库的模型数据源",
+    "path": "requirements/stories/domain/US-550-entity-list-data-source.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-550-entity-list-data-source.md"
+  },
+  {
+    "id": "US-551",
+    "title": "三端 EntityList 的数据源支持服务端查询与分页",
+    "path": "requirements/stories/domain/US-551-entity-list-remote-source.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-551-entity-list-remote-source.md"
+  },
+  {
+    "id": "US-552",
+    "title": "三端 EntityList 的数据源按整行格式化、指定列对齐，没有可筛字段时收起筛选",
+    "path": "requirements/stories/domain/US-552-entity-list-row-format.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/domain/US-552-entity-list-row-format.md"
+  },
+  {
+    "id": "US-101",
+    "title": "Angular 集成",
+    "path": "requirements/stories/framework/US-101-angular-integration.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-101-angular-integration.md"
+  },
+  {
+    "id": "US-102",
+    "title": "React 集成",
+    "path": "requirements/stories/framework/US-102-react-integration.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-102-react-integration.md"
+  },
+  {
+    "id": "US-103",
+    "title": "Vue 集成",
+    "path": "requirements/stories/framework/US-103-vue-integration.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-103-vue-integration.md"
+  },
+  {
+    "id": "US-104",
+    "title": "rx-model 表单校验反馈与保存失败的展示（三端对称）",
+    "path": "requirements/stories/framework/US-104-validation-feedback.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-104-validation-feedback.md"
+  },
+  {
+    "id": "US-105",
+    "title": "rx-model 表单字段错误提示与保存失败归因（三端对称）",
+    "path": "requirements/stories/framework/US-105-form-field-error-feedback.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-105-form-field-error-feedback.md"
+  },
+  {
+    "id": "US-106",
+    "title": "三端绑定包装分支命令：建分支、删分支、对比分支与分支列表",
+    "path": "requirements/stories/framework/US-106-tri-framework-branch-hooks.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-106-tri-framework-branch-hooks.md"
+  },
+  {
+    "id": "US-240",
+    "title": "换号不整页刷新：三端绑定支持把注入的 AiaoRX 实例换成另一个身份的库",
+    "path": "requirements/stories/framework/US-240-swap-rx-instance-on-identity-change.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/framework/US-240-swap-rx-instance-on-identity-change.md"
+  },
+  {
+    "id": "US-702",
+    "title": "全文搜索",
+    "path": "requirements/stories/future/US-702-full-text-search.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-702-full-text-search.md"
+  },
+  {
+    "id": "US-703",
+    "title": "PGlite 全文搜索",
+    "path": "requirements/stories/future/US-703-pglite-full-text-search.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-703-pglite-full-text-search.md"
+  },
+  {
+    "id": "US-704",
+    "title": "文件清单与 P2P 发现",
+    "path": "requirements/stories/future/US-704-p2p-manifest-discovery.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-704-p2p-manifest-discovery.md"
+  },
+  {
+    "id": "US-705",
+    "title": "P2P 字节传输",
+    "path": "requirements/stories/future/US-705-p2p-byte-transfer.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-705-p2p-byte-transfer.md"
+  },
+  {
+    "id": "US-706",
+    "title": "服务器兜底与认证",
+    "path": "requirements/stories/future/US-706-p2p-fallback-auth.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-706-p2p-fallback-auth.md"
+  },
+  {
+    "id": "US-707",
+    "title": "P2P 参考应用与浏览器双设备 e2e",
+    "path": "requirements/stories/future/US-707-p2p-cross-runtime-e2e.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-707-p2p-cross-runtime-e2e.md"
+  },
+  {
+    "id": "US-708",
+    "title": "P2P 会话层：一对设备一条会话、多协议复用",
+    "path": "requirements/stories/future/US-708-p2p-peer-session.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-708-p2p-peer-session.md"
+  },
+  {
+    "id": "US-709",
+    "title": "整库克隆：从局域网里自己的另一台设备克隆数据库",
+    "path": "requirements/stories/future/US-709-p2p-database-clone.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-709-p2p-database-clone.md"
+  },
+  {
+    "id": "US-710",
+    "title": "实时信号：在线状态、编辑标记与变更提示",
+    "path": "requirements/stories/future/US-710-p2p-live-signals.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-710-p2p-live-signals.md"
+  },
+  {
+    "id": "US-711",
+    "title": "远程 DevTools：经 P2P 会话检查另一台设备上的库",
+    "path": "requirements/stories/future/US-711-p2p-remote-devtools.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-711-p2p-remote-devtools.md"
+  },
+  {
+    "id": "US-712",
+    "title": "局域网枢纽：一台设备充当远端",
+    "path": "requirements/stories/future/US-712-p2p-lan-hub.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-712-p2p-lan-hub.md"
+  },
+  {
+    "id": "US-713",
+    "title": "P2P demo 管理后台：管理员总览并处置账号与服务",
+    "path": "requirements/stories/future/US-713-p2p-admin-console.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-713-p2p-admin-console.md"
+  },
+  {
+    "id": "US-714",
+    "title": "P2P 桌面宿主：Electron 与 Tauri 经局域网发现与 TLS TCP 互传，断外网时照样可用",
+    "path": "requirements/stories/future/US-714-p2p-desktop-hosts.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-714-p2p-desktop-hosts.md"
+  },
+  {
+    "id": "US-803",
+    "title": "本地字段级加密 MVP",
+    "path": "requirements/stories/future/US-803-local-encryption.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-803-local-encryption.md"
+  },
+  {
+    "id": "US-804",
+    "title": "加密字段支持 bigint/binary",
+    "path": "requirements/stories/future/US-804-bigint-binary-encryption.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-804-bigint-binary-encryption.md"
+  },
+  {
+    "id": "US-902",
+    "title": "DevTools 面板",
+    "path": "requirements/stories/future/US-902-devtools-panel.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-902-devtools-panel.md"
+  },
+  {
+    "id": "US-903",
+    "title": "DevTools 展示 bigint/binary",
+    "path": "requirements/stories/future/US-903-bigint-binary-devtools.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-903-bigint-binary-devtools.md"
+  },
+  {
+    "id": "US-904",
+    "title": "DevTools 原生本地存储调试",
+    "path": "requirements/stories/future/US-904-devtools-native-storage-contract.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-904-devtools-native-storage-contract.md"
+  },
+  {
+    "id": "US-905",
+    "title": "Tauri DevTools 调试窗口、transport 与原生存储集成",
+    "path": "requirements/stories/future/US-905-tauri-native-devtools.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-905-tauri-native-devtools.md"
+  },
+  {
+    "id": "US-906",
+    "title": "Electron 桌面端 DevTools 面板的开发者可用路径",
+    "path": "requirements/stories/future/US-906-electron-devtools-developer-path.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-906-electron-devtools-developer-path.md"
+  },
+  {
+    "id": "US-908",
+    "title": "DevTools 传输取消与桌面文件会话的两条已知缺陷",
+    "path": "requirements/stories/future/US-908-devtools-transfer-session-defects.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-908-devtools-transfer-session-defects.md"
+  },
+  {
+    "id": "US-909",
+    "title": "会话录制回放与失败现场数据还原",
+    "path": "requirements/stories/future/US-909-session-replay-debugging.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-909-session-replay-debugging.md"
+  },
+  {
+    "id": "US-910",
+    "title": "数据国际化 / 本地化（多语言实体翻译）",
+    "path": "requirements/stories/future/US-910-data-i18n.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-910-data-i18n.md"
+  },
+  {
+    "id": "US-911",
+    "title": "客户端国际化 / 本地化（UI 文案与 locale 状态）",
+    "path": "requirements/stories/future/US-911-client-i18n.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-911-client-i18n.md"
+  },
+  {
+    "id": "US-912",
+    "title": "信令服务抽包：@aiao/rx-signaling",
+    "path": "requirements/stories/future/US-912-rx-signaling-package.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-912-rx-signaling-package.md"
+  },
+  {
+    "id": "US-913",
+    "title": "Supabase JWT 本地验签包：@aiao/supabase-jwt",
+    "path": "requirements/stories/future/US-913-supabase-jwt-package.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-913-supabase-jwt-package.md"
+  },
+  {
+    "id": "US-914",
+    "title": "脱敏错误上报包：@aiao/error-reporting",
+    "path": "requirements/stories/future/US-914-error-reporting-package.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-914-error-reporting-package.md"
+  },
+  {
+    "id": "US-915",
+    "title": "Supabase SQL 模板包：@aiao/supabase-sql",
+    "path": "requirements/stories/future/US-915-supabase-sql-templates-package.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-915-supabase-sql-templates-package.md"
+  },
+  {
+    "id": "US-916",
+    "title": "Supabase 开发配套包：@aiao/supabase-dev",
+    "path": "requirements/stories/future/US-916-supabase-dev-package.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-916-supabase-dev-package.md"
+  },
+  {
+    "id": "US-917",
+    "title": "行级写策略：SQL 模板加行为核对，确认服务端与实体声明一致",
+    "path": "requirements/stories/future/US-917-row-write-policy-template.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/future/US-917-row-write-policy-template.md"
+  },
+  {
+    "id": "US-501",
+    "title": "Workspace 插件",
+    "path": "requirements/stories/plugin/US-501-workspace-plugin.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/plugin/US-501-workspace-plugin.md"
+  },
+  {
+    "id": "US-502",
+    "title": "Storage 插件",
+    "path": "requirements/stories/plugin/US-502-storage-plugin.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/plugin/US-502-storage-plugin.md"
+  },
+  {
+    "id": "US-503",
+    "title": "图数据插件",
+    "path": "requirements/stories/plugin/US-503-graph-data.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/plugin/US-503-graph-data.md"
+  },
+  {
+    "id": "US-504",
+    "title": "Electron 本地文件存储",
+    "path": "requirements/stories/plugin/US-504-electron-local-file-storage.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/plugin/US-504-electron-local-file-storage.md"
+  },
+  {
+    "id": "US-505",
+    "title": "Tauri 本地文件存储",
+    "path": "requirements/stories/plugin/US-505-tauri-local-file-storage.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/plugin/US-505-tauri-local-file-storage.md"
+  },
+  {
+    "id": "US-506",
+    "title": "website 插件文档补齐（history / sync / querycache）",
+    "path": "requirements/stories/plugin/US-506-website-plugin-docs.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/plugin/US-506-website-plugin-docs.md"
+  },
+  {
+    "id": "US-601",
+    "title": "子路径入口纳入 API 表面基线",
+    "path": "requirements/stories/tooling/US-601-subpath-api-surface-baseline.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/tooling/US-601-subpath-api-surface-baseline.md"
+  },
+  {
+    "id": "US-602",
+    "title": "发布产物面向 AI 的可理解性",
+    "path": "requirements/stories/tooling/US-602-ai-comprehensible-artifacts.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/tooling/US-602-ai-comprehensible-artifacts.md"
+  },
+  {
+    "id": "US-603",
+    "title": "手工发布入口的提交与校验结果一致性",
+    "path": "requirements/stories/tooling/US-603-manual-release-preflight.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/tooling/US-603-manual-release-preflight.md"
+  },
+  {
+    "id": "US-604",
+    "title": "站点全文按包分片",
+    "path": "requirements/stories/tooling/US-604-llms-api-shards.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/tooling/US-604-llms-api-shards.md"
+  },
+  {
+    "id": "US-605",
+    "title": "Admin 模板搬走之后本仓库的检查与清理",
+    "path": "requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md"
+  },
+  {
+    "id": "US-606",
+    "title": "发版前所有使用方升级到候选版并测试通过",
+    "path": "requirements/stories/tooling/US-606-downstream-verified-before-release.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/tooling/US-606-downstream-verified-before-release.md"
+  },
+  {
+    "id": "US-402",
+    "title": "代码编辑器组件",
+    "path": "requirements/stories/ui/US-402-code-editor.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/ui/US-402-code-editor.md"
+  },
+  {
+    "id": "US-403",
+    "title": "实体组件 Headless API 与可定制展示层",
+    "path": "requirements/stories/ui/US-403-entity-components-headless.md",
+    "url": "https://github.com/aiao-io/aiao/blob/1196d0fb5b00f44d4f9ebe505be732638c169fbc/requirements/stories/ui/US-403-entity-components-headless.md"
+  }
+]

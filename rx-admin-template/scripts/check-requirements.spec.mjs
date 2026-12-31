@@ -102,10 +102,7 @@ owner: jimmy
     await mkdir(memberRoot, { recursive: true });
     await writeFile(path.join(memberRoot, 'project.json'), JSON.stringify({ name: `rx-admin-template-${member}` }));
   }
-  const platform = path.join(root, 'requirements/stories/domain');
-  await mkdir(platform, { recursive: true });
-  await writeFile(path.join(platform, 'US-526-admin-workbench.md'), '---\nid: US-526\nstatus: Backlog\n---\n');
-  return { productRoot, workspaceRoot: root, evidenceBaseline: {}, requirements, put, edit };
+  return { productRoot, platformStories: [{ id: 'US-526' }], evidenceBaseline: {}, requirements, put, edit };
 }
 
 test('平台能力未完成不改变应用状态，完整需求树通过', async t => {
@@ -114,6 +111,16 @@ test('平台能力未完成不改变应用状态，完整需求树通过', async
   assert.deepEqual(result.errors, []);
   assert.equal(result.counts.Done, 1);
   assert.equal(result.counts.total, 2);
+});
+
+test('平台故事只认清单里有的编号：清单少了被引用的一条，指出是哪条故事引用的、清单怎样重新生成', async t => {
+  const options = await fixture(t);
+  const { errors } = await checkRequirements({ ...options, platformStories: [{ id: 'US-527' }] });
+  assert.deepEqual(
+    errors.map(error => error.split('（')[0]),
+    [FIRST, SECOND].map(file => `${file}: capabilities rx:US-526 不在平台故事清单里`)
+  );
+  assert.match(errors[0], /rx-platform-stories\.json.*mirror-rx-platform-stories\.mjs/);
 });
 
 const mutations = [
@@ -498,11 +505,9 @@ test('允许产品故事引用各应用代码和共享验收证据', async t => 
 for (const member of productMembers) {
   test(`${member} 仍留在产品根外时阻断目录验收`, async t => {
     const options = await fixture(t);
-    await mkdir(path.join(options.workspaceRoot, 'apps'), { recursive: true });
-    await rename(
-      path.join(options.productRoot, 'apps', member),
-      path.join(options.workspaceRoot, `apps/rx-admin-template-${member}`)
-    );
+    const outside = path.join(options.productRoot, '../apps');
+    await mkdir(outside, { recursive: true });
+    await rename(path.join(options.productRoot, 'apps', member), path.join(outside, `rx-admin-template-${member}`));
     const result = await checkRequirements(options);
     assert.ok(result.errors.some(error => error.includes(`apps/${member}/project.json: 缺少产品成员`)));
   });

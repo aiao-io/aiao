@@ -1,8 +1,8 @@
 /**
  * 源码与文档的核对函数，子入口 `@aiao/rx-collaboration/testing/source`：协作包核对自己的源码与文档，使用协作包的应用拿同一组函数核对
  * 应用自己的（功能权限的入口与绕过界面负例 ADMIN-US-242、权限组合 ADMIN-US-241、停用说法 ADMIN-US-228、安装入口 ADMIN-US-281；应用自己的
- * 页面还有漏翻译的文案、文字的对比度、站内链接与命令的去向）。
- * 只在 Node 的单测里用。
+ * 页面还有漏翻译的文案、文字的对比度、站内链接与命令的去向；应用自己的用例文件里声明了哪些用例）。
+ * 只在 Node 的单测与核对脚本里用。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,9 @@ import ts from 'typescript';
 import { retiredTermsZh } from './glossary.js';
 import { permissions } from './model.js';
 import type { SpaceFeature } from './space-features.js';
+
+export { declaredCases } from './declared-cases.testing.js';
+export type { DeclaredCases } from './declared-cases.testing.js';
 
 /** 一份源码：相对路径与内容。 */
 export interface Source {

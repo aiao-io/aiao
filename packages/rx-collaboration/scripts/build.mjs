@@ -1,9 +1,10 @@
 // 编译到 dist/（Nx 目标 `build`），供普通 Node 脚本与 Playwright 按包名加载：布局与 pack.mjs 打出的 tgz 相同，
-// 另带脚本用的夹具（tsconfig.dist.json）。
+// 另带脚本用的夹具（tsconfig.dist.json）。随包的用例清单也在这里写出。
 import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { writeCaseList } from './case-list.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** pack.mjs 的暂存目录，与它以前打出、使用方可能还在用的 tgz。 */
@@ -26,4 +27,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     cwd: root,
     stdio: 'inherit'
   });
+  await writeCaseList(root);
 }

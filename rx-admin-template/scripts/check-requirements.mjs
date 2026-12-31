@@ -1,6 +1,7 @@
 import { access, open, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import registeredStories from '../requirements/external/rx-platform-stories.json' with { type: 'json' };
 import {
   acIdsOf,
   checkFrontmatter,
@@ -10,8 +11,7 @@ import {
   parseFrontmatter,
   STATUS_EMOJI,
   SUMMARY_ROWS
-} from '../../scripts/audit/requirements-consistency.mjs';
-import { workspaceRoot as repositoryRoot, productRoot as templateRoot } from '../deploy/scripts/lib/paths.mjs';
+} from './requirements-consistency.mjs';
 import registeredEvidence from './requirements-evidence-baseline.json' with { type: 'json' };
 import { evidenceProblems } from './requirements-evidence.mjs';
 
@@ -271,19 +271,14 @@ function checkDependencies(stories, errors) {
   for (const id of byId.keys()) visit(id);
 }
 
-async function checkCapabilities(stories, workspaceRoot, errors) {
-  const references = stories.flatMap(story => story.capabilities.map(id => ({ story, id })));
-  if (!references.length) return;
-  const files = await markdownFiles(path.join(workspaceRoot, 'requirements/stories'));
-  const known = new Set();
-  for (const file of files) {
-    const id = parseFrontmatter(await readFile(file, 'utf8'))?.id;
-    if (id) known.add(id);
-  }
-  for (const { story, id } of references) {
-    if (!/^rx:US-\d+$/.test(id) || !known.has(id.slice(3)))
-      errors.push(`${story.rel}: capabilities ${id} 必须引用存在的 rx:US-XXX 平台故事`);
-  }
+/** 引用的平台故事都在提交进来的清单里：平台故事在另一个仓库，旁边不一定有它的检出。 */
+function checkCapabilities(stories, platformStories, errors) {
+  const known = new Set(platformStories.map(({ id }) => `rx:${id}`));
+  for (const story of stories)
+    for (const id of story.capabilities.filter(item => !known.has(item)))
+      errors.push(
+        `${story.rel}: capabilities ${id} 不在平台故事清单里（requirements/external/rx-platform-stories.json）。写法是 rx:US-XXX；平台新加的故事先用 scripts/mirror-rx-platform-stories.mjs 重新生成清单`
+      );
 }
 
 function linkedStoryIds(text) {
@@ -495,10 +490,10 @@ async function checkLinks(documents, errors) {
   }
 }
 
-async function checkProductBoundary(productRoot, workspaceRoot, errors) {
+async function checkProductBoundary(productRoot, errors) {
   for (const member of PRODUCT_MEMBERS) {
     const memberRoot = path.join(productRoot, 'apps', member);
-    const relative = path.relative(workspaceRoot, memberRoot);
+    const relative = `apps/${member}`;
     const projectFile = path.join(memberRoot, 'project.json');
     let project;
     try {
@@ -517,18 +512,18 @@ async function checkProductBoundary(productRoot, workspaceRoot, errors) {
         throw error;
       }
     );
-    if (duplicate) errors.push(`${relative}/requirements: 产品需求必须统一存放在 rx-admin-template/requirements`);
+    if (duplicate) errors.push(`${relative}/requirements: 产品需求必须统一存放在产品根的 requirements/`);
   }
 }
 
 /** 只读校验产品需求，平台故事只校验能力引用，不继承其状态。 */
 export async function checkRequirements({
-  productRoot = templateRoot,
-  workspaceRoot = repositoryRoot,
+  productRoot = path.resolve(import.meta.dirname, '..'),
+  platformStories = registeredStories,
   evidenceBaseline = registeredEvidence
 } = {}) {
   const errors = [];
-  await checkProductBoundary(productRoot, workspaceRoot, errors);
+  await checkProductBoundary(productRoot, errors);
   const requirementsRoot = path.join(productRoot, 'requirements');
   const files = await markdownFiles(requirementsRoot);
   const documents = await Promise.all(
@@ -546,7 +541,7 @@ export async function checkRequirements({
   const evidence = stories.map(({ fm, rel, text }) => ({ id: fm.id, rel, text: maskCode(text) }));
   errors.push(...evidenceProblems(evidence, evidenceBaseline));
   checkDependencies(stories, errors);
-  await checkCapabilities(stories, workspaceRoot, errors);
+  checkCapabilities(stories, platformStories, errors);
   for (const epic of epics) checkEpic(epic, stories, errors);
   const counts = countStatuses(stories);
   const documentText = name => {

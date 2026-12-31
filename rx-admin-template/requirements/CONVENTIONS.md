@@ -34,7 +34,7 @@ Epic 使用 `Backlog` / `In Progress` / `Done`。Epic 为 `Backlog` 时，其下
 ## 工作流
 
 1. 从 [story.template.md](stories/story.template.md) 创建故事，填写 frontmatter、范围、连续编号的 AC 与实现入口。
-2. 应用硬依赖写 `dependsOn: [ADMIN-US-001]`，平台能力写 `capabilities: [rx:US-526]`。没有依赖使用空数组。平台状态不能代替应用验收。
+2. 应用硬依赖写 `dependsOn: [ADMIN-US-001]`，平台能力写 `capabilities: [rx:US-526]`。没有依赖使用空数组。平台状态不能代替应用验收。平台故事的编号对着 [external/rx-platform-stories.json](external/rx-platform-stories.json) 核对，它固定在平台仓库 `main` 的一个提交上；引用清单里还没有的故事时，先等它合入 `main`，再重新生成清单：`node scripts/mirror-rx-platform-stories.mjs <aiao 检出目录> <提交>`（在产品根执行）。
 3. 修改故事后同步 Epic、状态总览、路线图、能力矩阵和验收台账，更新 `updated`。涉及协作跨故事规则时，同时维护 [协作包的契约](../../packages/rx-collaboration/docs/contract.md)；商品、订单、购物车与用户端的规则维护在 [原契约 C14](collaboration-contract.md#c14写入模式直写实体与公开投影)。不得只在计划中改变授权、版本或状态语义。后续故事改写已 `Done` 故事的 AC 时（含同一批次里先交付的故事），在交付它的同一个 PR 里于原 AC 旁写明接替故事与契约入口，并在本故事里写明改写了哪条 AC，沿用根约定[「验收证据与替代关系」](../../requirements/CONVENTIONS.md#验收证据与替代关系)。
 4. 运行应用结构门禁与相关代码验证。AC 全部 ✅ 且硬依赖均已 `Done` 时，在实现 PR 内直接标 `Done`，PR 开出后把链接补进故事的验收证据；验证层级与故事 AC 不同的另记进[验收台账](verification-report.md)；仍有 AC 等待外部证据时保持 `In Review`，那条 AC 保持 ⚠️ 并写明还差什么。
 
@@ -59,7 +59,7 @@ pnpm nx run rx-admin-template:requirements-test
 pnpm nx run rx-admin-template:requirements-check
 ```
 
-脚本入口为 [check-requirements.mjs](../scripts/check-requirements.mjs)，校验故事字段、ID 与文件名、AC、依赖环与关闭条件、平台引用、派生视图和本地链接。代码校验命令见 [应用 README](../README.md#启动与验证)。
+脚本入口为 [check-requirements.mjs](../scripts/check-requirements.mjs)，校验故事字段、ID 与文件名、AC、依赖环与关闭条件、平台引用、派生视图和本地链接。它与 [check-ac-continuity.mjs](../scripts/check-ac-continuity.mjs) 都不读平台仓库的文件：平台故事看提交进来的清单，平台包的用例与 Nx 目标看随协作包交付的清单（写法见[旧 AC 连续性对照表](ac-continuity.md#写法)）。代码校验命令见 [应用 README](../README.md#启动与验证)。
 
 Angular / React / Vue 三端 `test` 目标均以前置任务执行这两道产品门禁；兼容目标依赖同一产品任务，一次任务图内共享执行。三端显式依赖产品项目，使产品文档变化进入 affected。
 
