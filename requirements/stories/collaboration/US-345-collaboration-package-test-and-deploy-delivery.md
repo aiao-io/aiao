@@ -70,6 +70,8 @@ tags: [collaboration, packaging, testing, deploy]
 
 **留在模板的 18 项**：`secondRunSucceeded`、`teamRoleInherited`、`callerGrantsBothScopes`、`ordersAndCartReadable`、`teamReadsReadable`、`noOrderDenialDuringUpgrade`、`memberCommandsAudited`、`workspaceLogsSeeded`、`fullDumpIdentical`、`productDumpIdentical`、`catalogIdentical`、`dataUnchanged`、`rlsOnEveryProductTable`、`noProductTableInRealtimePublication`、`realtimeMessagePolicies`、`readChecksVerifyEmail`、`readOnlyGuardOnEveryProjection`、`serviceRoleIsRestricted`。脚本只引用公开入口 `@aiao/rx-collaboration/server`。另加一项 `installSetVerified`：两次安装之后各跑一遍公开的 `verifyInstallSet()`，都没有偏差。
 
+为此 `@aiao/rx-collaboration/server` 多公开了 `teamScripts`，即安装时执行的团队 SQL 清单。模板的发布清单自己从平台的清单推出要装哪几份团队 SQL，有一条用例核对它与协作包真正执行的那份一致；协作包的那份原来是按路径载入构建产物拿到的。不公开它，这条用例就只能把同一条规则再推一遍，两边不一致时查不出来。
+
 **移走的 13 项**。CI 的「test (integration)」任务跑这些用例，本机用 `pnpm nx run rx-collaboration:test-integration`、`pnpm nx run rx-admin-template-orders:test-integration`。表里「窗口」是协作包的 `src/server/install-window.integration.spec.ts`，走部署命令；「安装」是同目录的 `install.integration.spec.ts`；「商城」是模板的 `packages/orders/src/shop-recovery.integration.spec.ts`。
 
 | 原来的检查                                                                                                               | 新位置                                                                                                                            |
