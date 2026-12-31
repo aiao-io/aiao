@@ -3,7 +3,7 @@
 // - 安装数据库用的迁移与安装基线来自本包的 supabase/，平台 SQL 从仓库根的 docker/sql 复制进包，包因此不依赖仓库的目录结构；
 // - 版本号取自内容（package-manifest.mjs 的 contentVersion）：内容不变重打得到同一个版本，变了就是新版本；以前打出的 tgz 留着，正在用的
 //   使用方不会因为重打而找不到文件；
-// - 用到的平台能力在声明的 `@aiao/*` 版本里都要有（released-platform.mjs），否则停下并逐条列出。确实要按没发布的平台打（本机联调、
+// - 用到的平台能力与安装用的 SQL，都要与声明的 `@aiao/*` 版本一致（released-platform.mjs），否则停下并逐条列出。确实要按没发布的平台打（本机联调、
 //   使用方的升级分支）时加 `--allow-unreleased`：版本写成 `<平台版本>-unreleased.h<摘要>`，清单记在包里的 package.json。
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -13,9 +13,11 @@ import { parseArgs } from 'node:util';
 import {
   contentVersion,
   installBaselines,
+  installSql,
   packageProblems,
   packedManifest,
   packedPlatformSql,
+  unreleasedAdvice,
   unreleasedMark
 } from './package-manifest.mjs';
 import { unreleasedUses } from './released-platform.mjs';
@@ -54,7 +56,8 @@ const unreleased = unreleasedMark(
     workspace,
     project: root,
     version: platformVersion,
-    dependencies: Object.keys(source.dependencies).filter(name => name.startsWith('@aiao/'))
+    dependencies: Object.keys(source.dependencies).filter(name => name.startsWith('@aiao/')),
+    sql: installSql
   }),
   { platformVersion, allowed: flags['allow-unreleased'] }
 );
@@ -88,7 +91,4 @@ if (problems.length) throw new Error(`The package is not complete:\n${problems.m
 execFileSync('npm', ['pack', '--silent', '--pack-destination', tarballs], { cwd: staging, stdio: 'inherit' });
 const tarball = `${manifest.name.replace('@', '').replace('/', '-')}-${version}.tgz`;
 console.info(`Packed ${manifest.name}@${version}: ${path.join(tarballs, tarball)}`);
-if (unreleased)
-  console.warn(
-    `Not in @aiao/* ${platformVersion}, so the host needs an unreleased platform build:\n${unreleased.uses.map(use => `  - ${use}`).join('\n')}`
-  );
+if (unreleased) console.warn(unreleasedAdvice(unreleased));

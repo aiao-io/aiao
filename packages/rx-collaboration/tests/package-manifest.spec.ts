@@ -1,7 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { contentVersion, packageProblems, packedManifest, unreleasedMark } from '../scripts/package-manifest.mjs';
+import {
+  contentVersion,
+  installSql,
+  packageProblems,
+  packedManifest,
+  unreleasedAdvice,
+  unreleasedMark
+} from '../scripts/package-manifest.mjs';
+import { teamScripts } from '../src/server/install.js';
 import { platformScripts } from '../src/server/platform-sql.js';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -107,6 +115,14 @@ describe('包内容核对', () => {
     const used = [...platformScripts.first, ...platformScripts.upgrade, 'production/rx-change-log-downgrade.sql'];
     expect(problems([])).toEqual(expect.arrayContaining(used.map(script => `missing docker/sql/${script}`)));
   });
+  it('打包前要核对的 SQL 盖住安装会执行的每一份：随包的平台 SQL，和从 `@aiao/rx-plugin-team` 读的团队 SQL', () => {
+    const platform = [...platformScripts.first, ...platformScripts.upgrade, 'production/rx-change-log-downgrade.sql'];
+    const used = [
+      ...platform.map(script => `docker/sql/${script}`),
+      ...teamScripts.map(script => `packages/rx-plugin-team/${script}`)
+    ];
+    expect([...installSql].sort()).toEqual([...new Set(used)].sort());
+  });
   it('缺任何一份安装基线都报出', () => {
     for (const file of ['supabase/install-baseline.json', 'supabase/install-baseline-host.json'])
       expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
@@ -144,6 +160,17 @@ describe('用了未发布的平台能力', () => {
     const mark = unreleasedMark(uses, { platformVersion: '0.0.31', allowed: true });
     expect(mark).toEqual({ platform: '0.0.31', uses: ['@aiao/rx uniqueConstraintsOf: no exported member'] });
     expect(packedManifest(source, { ...options, unreleased: mark }).aiaoUnreleased).toEqual(mark);
+  });
+  it('打包之后的提示分两种：随包的 SQL 不用另装什么，只是数据库会装上没发布的脚本；其余的要装没发布的平台包', () => {
+    const sql = 'docker/sql/01-rx-system-tables.sql: differs from the one in v0.0.31';
+    const api = '@aiao/rx uniqueConstraintsOf: no exported member';
+    const team = 'packages/rx-plugin-team/sql/01-teams.sql: differs from the one in v0.0.31';
+    const advice = (uses: string[]) => unreleasedAdvice({ platform: '0.0.31', uses });
+    expect(advice([sql])).toMatch(/included in this package[\s\S]*01-rx-system-tables/);
+    expect(advice([sql])).not.toMatch(/needs an unreleased platform build/);
+    expect(advice([api, team])).toMatch(/needs an unreleased platform build[\s\S]*uniqueConstraintsOf[\s\S]*01-teams/);
+    expect(advice([api, team])).not.toMatch(/included in this package/);
+    expect(advice([sql, api])).toMatch(/needs an unreleased platform build[\s\S]*included in this package/);
   });
   it('没有用到：带不带开关都是普通的包，没有标记', () => {
     for (const allowed of [true, false])

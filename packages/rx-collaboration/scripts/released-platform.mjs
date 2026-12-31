@@ -2,10 +2,12 @@
 //
 // 做法是拿发布标签 `v<版本>` 里的平台源码，对协作包现在的源码再做一次类型检查。标签的内容直接从 git 取，不联网、不落盘。
 // 公开 API 基线（requirements/api-baseline）只记导出名与种类，认不出参数、字段的变化，所以不用它判定。
+// 安装数据库用的 SQL 不参与类型检查，逐份与标签里的比内容。
 //
-// 认得到：缺包、缺入口、缺导出、参数与字段等一切类型上的差异。
-// 认不到：类型没变、行为变了；经 any 或类型断言绕过的用法；SQL、样式等不参与类型检查的内容；npm 上的包与标签不一致。
+// 认得到：缺包、缺入口、缺导出、参数与字段等一切类型上的差异；安装用的 SQL 改过或新增。
+// 认不到：类型没变、行为变了；经 any 或类型断言绕过的用法；样式的变化；npm 上的包与标签不一致。
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { discoverRelease } from '../../../scripts/audit/lib/package-discovery.mjs';
@@ -167,6 +169,22 @@ function unpublished(release, dependencies) {
     }));
 }
 
+/** 安装数据库用的 SQL 里，发布之后改过或新增的。逐字节比：注释也算，使用方拿到的就不是发布的那一份。 */
+function unreleasedSql(workspace, tag, sql) {
+  const git = args => execFileSync('git', args, { cwd: workspace, maxBuffer: 2 ** 30 });
+  const released = new Set(
+    git(['ls-tree', '-r', '-z', '--name-only', tag, '--', ...sql])
+      .toString()
+      .split('\0')
+  );
+  return sql.flatMap(file => {
+    const use = reason => [{ entry: file, name: '', reason, at: [] }];
+    if (!released.has(file)) return use(`${tag} does not have it`);
+    const same = git(['cat-file', 'blob', `${tag}:${file}`]).equals(readFileSync(path.join(workspace, file)));
+    return same ? [] : use(`differs from the one in ${tag}`);
+  });
+}
+
 /** 包、导出与原因都相同的合成一条，位置并在一起。 */
 function merged(uses) {
   const found = new Map();
@@ -182,11 +200,12 @@ function merged(uses) {
 /**
  * 列出协作包用到、而声明的平台版本里没有的能力。
  *
- * @param options `workspace` 仓库根，`project` 协作包目录，`version` 文件包要声明的 `@aiao/*` 版本，`dependencies` 它依赖的平台包
- * @returns 逐条的 `{ entry, name, reason, at }`：哪个包（或入口）、哪个导出、差在哪、用在哪些位置；空数组表示都有。
+ * @param options `workspace` 仓库根，`project` 协作包目录，`version` 文件包要声明的 `@aiao/*` 版本，`dependencies` 它依赖的平台包，
+ *   `sql` 安装数据库用的 SQL（相对仓库根，见 package-manifest.mjs 的 `installSql`）
+ * @returns 逐条的 `{ entry, name, reason, at }`：哪个包、入口或 SQL 文件，哪个导出，差在哪，用在哪些位置；空数组表示都有。
  *   标签不在本地、标签里的源码缺第三方依赖时判不了，也各算一条，不当作通过
  */
-export function unreleasedUses({ workspace, project, version, dependencies }) {
+export function unreleasedUses({ workspace, project, version, dependencies, sql }) {
   const tag = `v${version}`;
   let release;
   try {
@@ -229,5 +248,5 @@ export function unreleasedUses({ workspace, project, version, dependencies }) {
     : files.has(source.fileName) ? inRelease(source)
     : []
   );
-  return merged([...unpublished(release, dependencies), ...uses]);
+  return merged([...unpublished(release, dependencies), ...unreleasedSql(workspace, tag, sql), ...uses]);
 }

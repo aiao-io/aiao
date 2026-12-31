@@ -42,8 +42,8 @@ export const inviteSql = (options: InviteOptions): string => options.schema;
 `;
 /** 协作包的源码：默认只用 1.0.0 已有的东西。 */
 const uses = (text: string) => write({ 'packages/collab/src/index.ts': text });
-const check = (version = '1.0.0', dependencies = ['@aiao/core', '@aiao/sql']) =>
-  unreleasedUses({ workspace, project: path.join(workspace, 'packages/collab'), version, dependencies });
+const check = (version = '1.0.0', dependencies = ['@aiao/core', '@aiao/sql'], sql: string[] = []) =>
+  unreleasedUses({ workspace, project: path.join(workspace, 'packages/collab'), version, dependencies, sql });
 const named = (version?: string, dependencies?: string[]) =>
   check(version, dependencies).map(({ entry, name }) => `${entry} ${name}`);
 
@@ -55,6 +55,8 @@ beforeEach(() => {
     'packages/core/src/index.ts': core,
     'packages/sql/package.json': manifest('@aiao/sql'),
     'packages/sql/src/index.ts': sql,
+    'docker/sql/01-tables.sql': 'CREATE TABLE a ();\n',
+    'docker/sql/02-functions.sql': 'SELECT 1;\n',
     'packages/collab/package.json': manifest('@aiao/collab', '0.0.1', { private: true }),
     'packages/collab/tsconfig.package.json': JSON.stringify({
       extends: '../../tsconfig.base.json',
@@ -192,5 +194,44 @@ export const b = async () => (await import('@aiao/core')).later;
     expect(check()).toEqual([
       expect.objectContaining({ entry: '@aiao/core', name: 'gone', at: ['v1.0.0:packages/core/src/index.ts:1'] })
     ]);
+  });
+
+  describe('安装数据库用的 SQL：类型检查管不到，逐份与标签里的比内容', () => {
+    const shipped = ['docker/sql/01-tables.sql', 'docker/sql/02-functions.sql'];
+    const checkSql = (version?: string, sql = shipped) => check(version, undefined, sql);
+
+    it('与发布时相同：没有问题', () => {
+      expect(checkSql()).toEqual([]);
+    });
+
+    it('发布之后改过的报出，没改的不列', () => {
+      write({ 'docker/sql/02-functions.sql': 'SELECT 2;\n' });
+      expect(checkSql()).toEqual([
+        { entry: 'docker/sql/02-functions.sql', name: '', reason: 'differs from the one in v1.0.0', at: [] }
+      ]);
+    });
+
+    it('改动已经提交、只是还没打新标签，同样报出', () => {
+      write({ 'docker/sql/01-tables.sql': 'CREATE TABLE b ();\n' });
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'next');
+      expect(checkSql().map(({ entry }) => entry)).toEqual(['docker/sql/01-tables.sql']);
+    });
+
+    it('发布之后才有的文件报出，写明标签里没有', () => {
+      write({ 'docker/sql/03-rebuild.sql': 'SELECT 3;\n' });
+      expect(checkSql('1.0.0', [...shipped, 'docker/sql/03-rebuild.sql'])).toEqual([
+        { entry: 'docker/sql/03-rebuild.sql', name: '', reason: 'v1.0.0 does not have it', at: [] }
+      ]);
+    });
+
+    it('没给到的 SQL 改了不算', () => {
+      write({ 'docker/sql/02-functions.sql': 'SELECT 2;\n' });
+      expect(checkSql('1.0.0', ['docker/sql/01-tables.sql'])).toEqual([]);
+    });
+
+    it('没有这个版本的标签：只报缺标签，不逐份重复', () => {
+      expect(checkSql('2.0.0')).toEqual([expect.objectContaining({ entry: '@aiao/*', name: '2.0.0' })]);
+    });
   });
 });

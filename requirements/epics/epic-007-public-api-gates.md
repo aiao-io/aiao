@@ -1,6 +1,6 @@
 ---
 id: epic-007-public-api-gates
-status: Done
+status: In Progress
 startDate: 2026-08-24
 targetDate: TBD
 owner: jimmy
@@ -40,6 +40,7 @@ epic-001～006 都以**产品能力**分组（核心引擎、同步、UI、平�
       背景见 [release-plan「开项：版本漂移」](../release-plan.md#开项版本漂移)
 - [x] 发布产物的语义事实源进漂移门禁：公开包的用途与关系有单一事实源，README / 站点 / 包元数据与它不一致即红
       （[US-602](../stories/tooling/US-602-ai-comprehensible-artifacts.md) 阶段 A1；A2 / B / C 已随其后全部关闭，故事 Done 2026-10-15）
+- [ ] 发版前所有使用方升级到候选版并测试通过：[US-606](../stories/tooling/US-606-downstream-verified-before-release.md)。US-603 的前置检查只看本仓库，看不到 aiao-io 里的其他使用方
 
 新缺口进入本 Epic 的判据只有一条：**它是一道门禁的覆盖面问题**。
 「某个功能还没做」不属于本 Epic，哪怕它会顺带改到门禁配置。
@@ -52,6 +53,7 @@ epic-001～006 都以**产品能力**分组（核心引擎、同步、UI、平�
 - [US-602 发布产物面向 AI 的可理解性](../stories/tooling/US-602-ai-comprehensible-artifacts.md) (Medium)
 - [US-603 手工发布入口的提交与校验结果一致性](../stories/tooling/US-603-manual-release-preflight.md) (Medium)
 - [US-604 站点全文按包分片](../stories/tooling/US-604-llms-api-shards.md) (Medium)
+- [US-606 发版前所有使用方升级到候选版并测试通过](../stories/tooling/US-606-downstream-verified-before-release.md) (High)
 
 ## 非目标
 

@@ -92,7 +92,7 @@ Admin 的同步、空间与分支体验重做（[ADMIN-US-226](../../rx-admin-te
 
 `rx-admin-template` 产品由 Angular、React、Vue 三个应用共同组成，在 `rx-admin-template` 统一管理需求。应用配置、业务替换、页面扩展与产品验收使用独立的
 [ADMIN 故事与路线图](../../rx-admin-template/requirements/README.md)；本 Epic 继续维护可复用平台能力，
-不继承或代替应用故事状态。当前应用批次不实施独立复制或发行，完整应用生成与发布模板仍不在本 Epic 范围内。
+不继承或代替应用故事状态。模板正在搬到自己的仓库 aiao-admin-template（[D-60](../../rx-admin-template/requirements/decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)），搬走后仍是本 Epic 的领域测试应用；完整应用生成与发布模板仍不在本 Epic 范围内。
 
 ## 价值待证（整个 Epic）
 
@@ -107,7 +107,7 @@ Admin 的同步、空间与分支体验重做（[ADMIN-US-226](../../rx-admin-te
 首版故事 `priority` 保持 `Low`，US-529 与 US-530～533 为 `Medium`。US-528 的接入成本已用 Angular Admin 模板测得，
 见[成本记录](../../website/docs/entity-model/admin-workbench-cost.md)。记录只说明写了多少，没有对照，
 「少写了多少 CRUD」仍未验证。公开包消费仍是 US-528 的候选范围，去向见
-[roadmap](../roadmap.md#没有故事认领的缺口)。本轮在仓库内孵化，不实施独立复制，`targetDate` 为 `TBD`。
+[roadmap](../roadmap.md#没有故事认领的缺口)。`targetDate` 为 `TBD`。
 
 ## 非目标
 

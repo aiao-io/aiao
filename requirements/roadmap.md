@@ -12,11 +12,11 @@
 | ✅ Done        | 185    |
 | 🚧 In Progress | 2      |
 | 👀 In Review   | 3      |
-| 📝 Backlog     | 16     |
+| 📝 Backlog     | 20     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **21** |
+| **未完成合计** | **25** |
 
-仓库还剩 **21 条**未关闭故事（2 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
+仓库还剩 **25 条**未关闭故事（2 In Progress + 3 In Review + 20 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -27,12 +27,15 @@
 
 ### 下一步（已准入，按顺序）
 
-| 顺序 | Story                                                                                                                    | 状态                          | 还差什么                                                                                                                                                                                            | 前置                                                          |
-| ---- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 1    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md)        | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装） | 真机与人工走查；owner 已定暂不安排                            |
-| 2    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                     | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                             | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                      |
-| 3    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md) | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                               |
-| 4    | [US-250](stories/adapter/US-250-server-written-change-log.md)                                                            | 🚧 In Progress                | 服务端脚本、升级与退回、Admin 已写好；差真客户端的几种情形、已发布的客户端各跑一遍，以及 0.1.0 的客户端（AC#20、#32、#33、#35）                                                                     | 0.0.33 已发布，服务端改动已合入 `main`；接着开发 0.1.0 客户端 |
+| 顺序 | Story                                                                                                                                                                                | 状态                          | 还差什么                                                                                                                                                                                            | 前置                                                                                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md)                                                                    | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装） | 真机与人工走查；owner 已定暂不安排                                                                       |
+| 2    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                                                                                 | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                             | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                 |
+| 3    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md)                                                             | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                               |
+| 4    | [US-250](stories/adapter/US-250-server-written-change-log.md)                                                                                                                        | 🚧 In Progress                | 服务端脚本、升级与退回、Admin 已写好；差真客户端的几种情形、已发布的客户端各跑一遍，以及阶段 D 的客户端（AC#20、#32、#33、#35）                                                                     | 服务端改动已合入 `main`，随 0.1.0 发；阶段 D 不挡 0.1.0，放在之后的版本，哪一版还没定                    |
+| 5    | [US-606](stories/tooling/US-606-downstream-verified-before-release.md)                                                                                                               | 📝 Backlog                    | 发版前核对 aiao-io 里所有使用方的脚本与清单，各使用方的准备                                                                                                                                         | 0.1.0 的发布前置；aiao-media 的数据库升级可以先开工                                                      |
+| 6    | [US-344](stories/collaboration/US-344-application-migrations-in-collaboration-install.md) / [US-345](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md) | 📝 Backlog                    | 协作包的安装支持应用自己的迁移；交付测试入口、全栈环境命令与 Edge 函数                                                                                                                              | 按[拆分计划](../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的顺序，先于模板搬走 |
+| 7    | [US-605](stories/tooling/US-605-monorepo-after-admin-template-split.md)                                                                                                              | 📝 Backlog                    | 模板搬走之前补上本仓库自己的检查，搬走之后清理                                                                                                                                                      | 前一半可以先做；后一半等新仓库全绿                                                                       |
 
 ### 立项池（待 owner 决策，未进任何批次）
 

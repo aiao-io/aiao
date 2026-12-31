@@ -11,9 +11,9 @@
 | ✅ Done        | 185  |
 | 🚧 In Progress | 2    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 16   |
+| 📝 Backlog     | 20   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 206  |
+| **合计**       | 210  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -165,6 +165,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-602 发布产物面向 AI 的可理解性](stories/tooling/US-602-ai-comprehensible-artifacts.md)
 - ✅ [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
 - ✅ [US-604 站点全文按包分片](stories/tooling/US-604-llms-api-shards.md)
+- ⬜ [US-606 发版前所有使用方升级到候选版并测试通过](stories/tooling/US-606-downstream-verified-before-release.md)
 
 ### [生命周期作用域](epics/epic-008-lifecycle-scope.md)
 
@@ -301,6 +302,12 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
 - ✅ [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)
 - ⬜ [US-917 行级写策略：SQL 模板加行为核对，确认服务端与实体声明一致](stories/future/US-917-row-write-policy-template.md)
+
+### [协作包独立交付](epics/epic-019-collaboration-package-delivery.md)
+
+- ⬜ [US-344 协作包的安装支持应用自己的迁移，不再认识商城](stories/collaboration/US-344-application-migrations-in-collaboration-install.md)
+- ⬜ [US-345 协作包交付测试入口、全栈环境命令与 Edge 函数](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)
+- ⬜ [US-605 Admin 模板搬走之后本仓库的检查与清理](stories/tooling/US-605-monorepo-after-admin-template-split.md)
 
 ## 前置阻塞（不体现在 Blocked 计数里）
 
