@@ -1660,6 +1660,7 @@ importers:
       '@ungap/structured-clone':
         specifier: 1.4.0
         version: 1.4.0
+    devDependencies:
       wa-sqlite:
         specifier: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994
         version: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994
@@ -1916,9 +1917,6 @@ importers:
       '@aiao/utils':
         specifier: workspace:^
         version: link:../utils
-      wa-sqlite:
-        specifier: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994
-        version: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994
     devDependencies:
       '@aiao/rx-plugin-history':
         specifier: workspace:*
@@ -1938,6 +1936,9 @@ importers:
       ms:
         specifier: ^2.1.3
         version: 2.1.3
+      wa-sqlite:
+        specifier: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994
+        version: https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994
 
   packages/rx-admin:
     dependencies:

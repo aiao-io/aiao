@@ -27,6 +27,8 @@
   "types": "./dist/index.d.ts",
   "exports": {
     "./package.json": "./package.json",
+    "./wa-sqlite-async.wasm": "./dist/wa-sqlite/dist/wa-sqlite-async.wasm",
+    "./wa-sqlite.wasm": "./dist/wa-sqlite/dist/wa-sqlite.wasm",
     "./testing": {
       "@aiao/source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",
@@ -64,8 +66,7 @@
   },
   "dependencies": {
     "@aiao/rx-adapter-sqlite-core": "workspace:^",
-    "@aiao/utils": "workspace:^",
-    "wa-sqlite": "https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994"
+    "@aiao/utils": "workspace:^"
   },
   "devDependencies": {
     "@aiao/rx-plugin-history": "workspace:*",
@@ -73,7 +74,8 @@
     "ms": "^2.1.3",
     "@aiao/rx-plugin-working-tree": "workspace:*",
     "@aiao/rx-plugin-querycache": "workspace:*",
-    "@aiao/rx-plugin-sync": "workspace:*"
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "wa-sqlite": "https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994"
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^"
