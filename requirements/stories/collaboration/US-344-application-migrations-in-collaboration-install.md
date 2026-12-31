@@ -62,7 +62,7 @@ tags: [collaboration, install, sql, migration]
 - AC#3：`install.spec.ts`「应用基线…：安装、只重跑产品迁移与核对都一条 SQL 都不执行，写明是哪一条」，改写表、改写函数、换掉授权函数、带角色、带成员守卫各一条；真库上见 `install-application.integration.spec.ts`「应用基线改写协作包的条目、带了角色或成员守卫（AC#3）」那一条。
 - AC#5：`install-host.integration.spec.ts`「装上团队 SQL 与协作包的每一份迁移」那一条（宿主先登记过自己的实体）与「宿主自己登记过实体的库（US-344）」那一条；连库之前就拒绝见 `install-application.integration.spec.ts`「命令行：宿主模式给了应用目录（AC#5）、目录不在或写法不对，都在连接数据库之前报错」。
 - AC#6：`install-application.integration.spec.ts`「应用里有一个读成员数据却不核对邮箱验证的函数：安装失败并点名，库里没有留下它；修好之后再装能通过」。
-- AC#7：`catalog-publish.integration.spec.ts` 的「记录标识与数据模式（AC#7、AC#8）」「公开商品的售价放不进投影（评审）」两组核对三种拒绝的提示文字与原因，「两个工作台并发合并同一个新标识（…）：恰好一次成功」核对一成一败；`packages/rx-collaboration/src/domain-free.spec.ts`「src 的非测试源码里没有商城的错误码与认领商品标识的表名（含注释）」。
+- AC#7：`catalog-publish.integration.spec.ts` 的「记录标识与数据模式（AC#7、AC#8）」「公开商品的售价放不进投影（评审）」两组核对三种拒绝的提示文字与原因，「两个工作台并发合并同一个新标识（…）：恰好一次成功」核对一成一败；`packages/rx-collaboration/src/domain-free.spec.ts`「src 的非测试源码里没有商城的错误码与表名（含注释）」核对引擎的代码，同一文件「门禁的名单盖住商城的迁移建的每张表与用到的每个错误码：以后加了表或错误码，名单没跟上就变红」核对名单没有漏。
 
 还没通过的：
 
