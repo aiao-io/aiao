@@ -154,7 +154,7 @@ guard 从"硬编码 adapter 名单"改成"按 backend 能力查表"正是 backen
 
 故事原文要求「实测，不能假设」，而小程序环境本机跑不出来。它在能力表中登记为
 `unverified`（`backend-registry.ts`），guard 抛出的原因与「未登记」可判别地区分开
-（`unsupported-adapter.spec.ts` 最后一条用例钉死这两条原因串不相等）。小程序侧 FTS5 不归 [US-211](../adapter/US-211-multi-miniprogram-platforms.md)
+（`unsupported-adapter.spec.ts` 最后一条用例钉死这两条原因串不相等）。小程序侧 FTS5 不归 [US-211](../../archive/adapter/US-211-multi-miniprogram-platforms.md)
 承接（其 Out of Scope 明确排除），缺口由 [capability-matrix](../../capability-matrix.md) 记录；真机实测后才能改判。
 
 ### 决策 3（AC#7）：回填进度的哨兵是数据本身，不另建记账记录
