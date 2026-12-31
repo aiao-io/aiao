@@ -63,13 +63,14 @@ describe('打包后的 package.json', () => {
     expect(manifest.types).toBe('./dist/index.d.ts');
   });
 
-  it('入口一个不少，四个测试入口也在内；带启动与安装两个命令', () => {
+  it('入口一个不少，四个测试入口与用例清单也在内；带启动与安装两个命令', () => {
     expect(Object.keys(manifest.exports)).toEqual(Object.keys(source.exports));
     expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([
       './testing',
       './testing/e2e',
       './testing/server',
-      './testing/source'
+      './testing/source',
+      './testing/cases.json'
     ]);
     expect(manifest.bin).toEqual(source.bin);
   });
@@ -142,8 +143,8 @@ describe('包内容核对', () => {
   it('齐全时没有问题', () => {
     expect(problems(complete)).toEqual([]);
   });
-  it('缺迁移、缺入口文件时逐个报出', () => {
-    const missing = [`supabase/migrations/${migrations[0]}`, 'dist/server/index.js'];
+  it('缺迁移、缺入口文件、忘了生成用例清单时逐个报出', () => {
+    const missing = [`supabase/migrations/${migrations[0]}`, 'dist/server/index.js', 'dist/cases.testing.json'];
     expect(problems(complete.filter(file => !missing.includes(file)))).toEqual(
       expect.arrayContaining(missing.map(file => `missing ${file}`))
     );

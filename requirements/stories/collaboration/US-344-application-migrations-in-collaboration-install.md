@@ -1,7 +1,7 @@
 ---
 id: US-344
 title: 协作包的安装支持应用自己的迁移，不再认识商城
-status: Backlog
+status: In Progress
 priority: High
 epic: epic-019-collaboration-package-delivery
 created: 2026-12-31
@@ -42,18 +42,34 @@ tags: [collaboration, install, sql, migration]
 
 | #   | 前置条件                                            | 操作                               | 预期结果                                                                                                       | 状态 |
 | --- | --------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 空库，一个带迁移与基线的应用目录                    | 安装，再核对                       | 应用的迁移在协作包之后执行；核对通过；协作包自带的示例应用走的是同一条路                                       | ⬜   |
-| 2   | 应用替换了两个平台函数的库                          | 用新版协作包升级                   | 平台事务提交的那一刻，两个函数的定义与执行权限就是应用的版本，没有一段时间是平台默认                           | ⬜   |
-| 3   | 应用基线改写了协作包的条目，或带了角色、成员守卫    | 安装                               | 一条 SQL 都不执行就停下，写明是哪一条                                                                          | ⬜   |
-| 4   | 装过应用的库                                        | 不给应用目录，再安装一次           | 在执行任何平台脚本之前停下，库里没有任何变化                                                                   | ⬜   |
-| 5   | 宿主自己登记过实体的库                              | 以宿主模式安装；另一次传入应用目录 | 前者照常装完；后者连库之前就拒绝                                                                               | ⬜   |
-| 6   | 应用迁移里有一个读成员数据却不核对邮箱验证的函数    | 安装                               | 失败并点名，库里没有留下这个函数；修好之后再装能通过                                                           | ⬜   |
-| 7   | 商品的价格越界、标识被占用、标识格式不对            | 合并                               | 三种拒绝的提示文字与原因和以前一样；两个工作台同时抢一个标识，仍是一成一败；引擎的代码里没有商城的错误码与表名 | ⬜   |
-| 8   | 拆分前最后一版、`v0.0.31`、`v0.0.33` 装的带商城的库 | 升级，再连装两遍                   | 业务数据、回执、登记与时间逐行不变，只有用例写明的函数有差异                                                   | ⬜   |
+| 1   | 空库，一个带迁移与基线的应用目录                    | 安装，再核对                       | 应用的迁移在协作包之后执行；核对通过；协作包自带的示例应用走的是同一条路                                       | ✅   |
+| 2   | 应用替换了两个平台函数的库                          | 用新版协作包升级                   | 平台事务提交的那一刻，两个函数的定义与执行权限就是应用的版本，没有一段时间是平台默认                           | ✅   |
+| 3   | 应用基线改写了协作包的条目，或带了角色、成员守卫    | 安装                               | 一条 SQL 都不执行就停下，写明是哪一条                                                                          | ✅   |
+| 4   | 装过应用的库                                        | 不给应用目录，再安装一次           | 在执行任何平台脚本之前停下，库里没有任何变化                                                                   | ⚠️   |
+| 5   | 宿主自己登记过实体的库                              | 以宿主模式安装；另一次传入应用目录 | 前者照常装完；后者连库之前就拒绝                                                                               | ✅   |
+| 6   | 应用迁移里有一个读成员数据却不核对邮箱验证的函数    | 安装                               | 失败并点名，库里没有留下这个函数；修好之后再装能通过                                                           | ✅   |
+| 7   | 商品的价格越界、标识被占用、标识格式不对            | 合并                               | 三种拒绝的提示文字与原因和以前一样；两个工作台同时抢一个标识，仍是一成一败；引擎的代码里没有商城的错误码与表名 | ✅   |
+| 8   | 拆分前最后一版、`v0.0.31`、`v0.0.33` 装的带商城的库 | 升级，再连装两遍                   | 业务数据、回执、登记与时间逐行不变，只有用例写明的函数有差异                                                   | ⚠️   |
 | 9   | 旧版装的库，不含商城，带着示例应用                  | 升级                               | 通过；这份用例留在协作包，保护平台 SQL                                                                         | ⬜   |
-| 10  | 打包                                                | 看 tgz                             | 没有商城的迁移；aiao-media 引用的 `exampleMigrations` 还在，是空清单                                           | ⬜   |
+| 10  | 打包                                                | 看 tgz                             | 没有商城的迁移；aiao-media 引用的 `exampleMigrations` 还在，是空清单                                           | ⚠️   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+验收证据（文件都在 `packages/rx-collaboration/src/server/`，另外写明的除外。`*.integration.spec.ts` 用 `pnpm nx run rx-collaboration:test-integration` 复验，要 Docker 与本地的发布标签，CI 的 integration job 跑它；其余用 `pnpm nx test rx-collaboration` 复验，CI 的 test job 跑它）：
+
+- AC#1：`install-application.integration.spec.ts`「空库：先装协作包，再按文件名执行应用的迁移；核对通过，命令行也一样」。装的就是协作包自带的示例应用 `packages/rx-collaboration/tests/fixtures/sample-application`。
+- AC#2：同一文件「平台事务提交的那一刻，两个函数的定义与执行权就是应用的，授权函数是协作包的；整个升级里从没有出现过别的版本」。从 `v0.0.31` 升上来的库另见 `install-upgrade.integration.spec.ts`「看过之后点名填 note、其余照数据库的样子确认」那一条。
+- AC#3：`install.spec.ts`「应用基线…：安装、只重跑产品迁移与核对都一条 SQL 都不执行，写明是哪一条」，改写表、改写函数、换掉授权函数、带角色、带成员守卫各一条；真库上见 `install-application.integration.spec.ts`「应用基线改写协作包的条目、带了角色或成员守卫（AC#3）」那一条。
+- AC#5：`install-host.integration.spec.ts`「装上团队 SQL 与协作包的每一份迁移」那一条（宿主先登记过自己的实体）与「宿主自己登记过实体的库（US-344）」那一条；连库之前就拒绝见 `install-application.integration.spec.ts`「命令行：宿主模式给了应用目录（AC#5）、目录不在或写法不对，都在连接数据库之前报错」。
+- AC#6：`install-application.integration.spec.ts`「应用里有一个读成员数据却不核对邮箱验证的函数：安装失败并点名，库里没有留下它；修好之后再装能通过」。
+- AC#7：`catalog-publish.integration.spec.ts` 的「记录标识与数据模式（AC#7、AC#8）」「公开商品的售价放不进投影（评审）」两组核对三种拒绝的提示文字与原因，「两个工作台并发合并同一个新标识（…）：恰好一次成功」核对一成一败；`packages/rx-collaboration/src/domain-free.spec.ts`「src 的非测试源码里没有商城的错误码与表名（含注释）」核对引擎的代码，同一文件「门禁的名单盖住商城的迁移建的每张表与用到的每个错误码：以后加了表或错误码，名单没跟上就变红」核对名单没有漏。
+
+还没通过的：
+
+- AC#4：登记过同步表的应用成立，见 `install.spec.ts`「库里登记过协作包与应用都不认识的实体（…）：没有执行任何语句就停下」与 `install-application.integration.spec.ts`「装过应用的库不给应用目录（AC#4）」那一条。**一张同步表都没登记过的应用认不出来**：漏给目录时安装照样做完，两个平台函数回到平台默认，README「[带上应用自己的迁移](../../../packages/rx-collaboration/README.md#带上应用自己的迁移)」写明了这一点。商城登记过同步表，不受影响，见 `shop-install.integration.spec.ts`「漏给目录、给了别的应用的目录：在执行任何平台脚本之前停止，写明登记过的是哪几个实体，库里没有任何变化」。拆分计划里没有任务补它；改标准还是改安装程序，要产品负责人在关闭本故事之前定，两种做法写在计划的[阶段 9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#阶段-9收尾)。
+- AC#8：现在只有从 `v0.0.31` 升级的用例（`install-upgrade.integration.spec.ts`）。差拆分前最后一版与 `v0.0.33` 装的库，以及升级后对业务数据、回执、登记与时间的逐行比较，由 T12 补。
+- AC#9：还没有开始，由 T12 补。
+- AC#10：包里没有商城的文件，每次打包都核对，CI 的 extras job 真的打一个包；反例见 `packages/rx-collaboration/tests/package-manifest.spec.ts`「带上商城的任何一个文件都报出」那一条。`exampleMigrations` 是空清单，`migrate.spec.ts` 核对的是源码；**没有检查核对 tgz 的 `./server` 里还有这个导出**，由 T12 补。
 
 ## 技术笔记
 
@@ -64,9 +80,11 @@ tags: [collaboration, install, sql, migration]
 
 ## 实现文件
 
-- `packages/rx-collaboration/src/server/install.ts`、`install-check.ts`、`migrate.ts`、`bootstrap.ts`
+- `packages/rx-collaboration/src/server/install.ts`、`application.ts`、`install-check.ts`、`migrate.ts`、`bootstrap.ts`
 - `packages/rx-collaboration/src/server/team-extension.ts`、`team-database.ts`、`src/team-commands/errors.ts`、`src/messages.ts`
 - `packages/rx-collaboration/supabase/`
+- `packages/rx-collaboration/shop/` — 商城的应用目录
+- `packages/rx-collaboration/tests/fixtures/sample-application/` — 示例应用
 
 ## References
 

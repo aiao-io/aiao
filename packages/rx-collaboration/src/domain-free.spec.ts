@@ -9,8 +9,12 @@ const sourceRoot = fileURLToPath(new URL('.', import.meta.url));
  * 以 `asset` 开头的驼峰标识符（如 `assetNamespace`）同样拦下。
  */
 const forbidden = /Asset|\basset[A-Z_]\w*|purchasePrice|purchaseDate|happenedAt|categoryId|['"`]assets['"`]/g;
-/** 商城的错误码与认领商品标识的表（US-344 AC#7）：应用的触发器一律用 `ZA001` 拒绝，命令引擎不认识它的任何一条业务规则。 */
-const forbiddenShop = /ZA282|catalog_item_ids/g;
+/**
+ * 商城的错误码与表名（US-344 AC#7）：应用的触发器一律用 `ZA001` 拒绝，命令引擎不认识它的任何一条业务规则。`ZA282` 已经停用，它与
+ * `catalog_item_ids` 是引擎写死过的两个。
+ */
+const forbiddenShop =
+  /ZA28[246]|\b(?:admin_orders|admin_order_items|published_catalog_items|catalog_item_ids|storefront_(?:cart_items|my_orders)|order_(?:limits|receipts)|cart_(?:keys|limits|writes)|checkout_(?:limits|placements))\b/g;
 /**
  * 不扫描的文件：测试与测试支撑文件（用资产数据做夹具），以及词条表——它的英文译文是界面文案
  * （宿主应用传入的中文标签的英文），不是实体或字段标识。
@@ -63,8 +67,21 @@ describe('协作包不含资产领域的名字', () => {
 });
 
 describe('命令引擎不认识商城', () => {
-  it('src 的非测试源码里没有商城的错误码与认领商品标识的表名（含注释）', () => {
+  it('src 的非测试源码里没有商城的错误码与表名（含注释）', () => {
     expect(problemsIn(forbiddenShop)).toEqual([]);
+  });
+
+  it('门禁的名单盖住商城的迁移建的每张表与用到的每个错误码：以后加了表或错误码，名单没跟上就变红', () => {
+    const migrations = `${sourceRoot}../shop/migrations/`;
+    const sql = readdirSync(migrations)
+      .filter(name => name.endsWith('.sql'))
+      .map(name => readFileSync(`${migrations}${name}`, 'utf8'))
+      .join('\n');
+    const tables = [...sql.matchAll(/create table (?:if not exists )?\w+\.(\w+)/gi)].map(([, name]) => name);
+    const codes = [...sql.matchAll(/\bZA\d{3}\b/g)].map(([code]) => code).filter(code => code !== 'ZA001');
+    expect(tables).toContain('admin_orders');
+    expect(codes).toContain('ZA284');
+    expect([...tables, ...codes].filter(name => !domainNames('', name, forbiddenShop).length)).toEqual([]);
   });
 
   it('门禁能识别错误码与表名，通用的 ZA001 不算', () => {
