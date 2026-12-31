@@ -32,7 +32,7 @@ const readOnly = /admin projections are read-only/;
 /** 以迁移所有者在一次性栈的数据库容器里执行 SQL（标准输入传入），返回无格式输出。 */
 function psql(sql: string): Promise<string> {
   const id = process.env['SUPABASE_CI_ID'];
-  if (!id) throw new Error('SUPABASE_CI_ID is not set: run through scripts/e2e-own-stack.mjs');
+  if (!id) throw new Error('SUPABASE_CI_ID is not set: run through rx-admin-collaboration-e2e run');
   return new Promise((resolve, reject) => {
     const child = spawn('docker', [
       'exec',

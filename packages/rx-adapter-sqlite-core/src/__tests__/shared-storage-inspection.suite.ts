@@ -14,7 +14,7 @@ import { Todo } from './fixtures/Todo.js';
  */
 export function storageInspectionSuite(factory: AdapterFactory): void {
   const harness = factory.deviceStorage;
-  describe.sequential(`Storage inspection [${factory.name}]`, () => {
+  describe(`Storage inspection [${factory.name}]`, { concurrent: false }, () => {
     if (!harness) {
       it('工厂登记了 deviceStorage 持久档', () => {
         expect(harness, `${factory.name} 的工厂要给出 deviceStorage`).toBeDefined();

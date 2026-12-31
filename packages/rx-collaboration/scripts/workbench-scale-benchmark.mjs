@@ -32,6 +32,7 @@ import { localCommands } from '../dist/server/local-commands.js';
 import { pgReadSource } from '../dist/server/pg-read.js';
 import { commitBytes } from '../dist/server/quota.js';
 import { CollaborationRepository } from '../dist/server/repository.js';
+import { sqlTeamMembers } from '../dist/server/team-members.testing.js';
 import {
   channel,
   seed as edgeSeed,
@@ -42,7 +43,6 @@ import {
   startDatabase,
   taskCommit
 } from './edge-resource-benchmark.mjs';
-import { sqlTeamMembers } from './sql-team-members.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
 const run = promisify(execFile);

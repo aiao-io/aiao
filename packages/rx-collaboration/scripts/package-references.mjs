@@ -4,6 +4,9 @@ import ts from 'typescript';
 
 const literal = node => (node && ts.isStringLiteralLike(node) ? node.text : undefined);
 const isImportMetaUrl = node => ts.isPropertyAccessExpression(node) && node.getText() === 'import.meta.url';
+/** `import(…)`，或只取路径不载入的 `import.meta.resolve(…)`。 */
+const isImportCall = ({ expression }) =>
+  expression.kind === ts.SyntaxKind.ImportKeyword || expression.getText() === 'import.meta.resolve';
 /** 带协议或从根写起的地址，不是相对当前文件的。 */
 const absolute = /^([a-z][a-z\d+.-]*:|\/)/i;
 
@@ -13,18 +16,17 @@ function besideFile(node) {
   return target === undefined || absolute.test(target) ? undefined : `./${target}`;
 }
 
-/** 一个节点引用的东西，写法照源码：静态与按需的引入、类型里的 `import('…')`、按 `new URL('…', import.meta.url)` 读的文件。 */
+/** 一个节点引用的东西，写法照源码：静态与按需的引入、`import.meta.resolve('…')`、类型里的 `import('…')`、按 `new URL('…', import.meta.url)` 读的文件。 */
 function targetOf(node) {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return literal(node.moduleSpecifier);
   if (ts.isImportTypeNode(node)) return literal(node.argument.literal);
-  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
-    return literal(node.arguments[0]);
+  if (ts.isCallExpression(node) && isImportCall(node)) return literal(node.arguments[0]);
   if (ts.isNewExpression(node) && node.arguments?.[1] && isImportMetaUrl(node.arguments[1]))
     return besideFile(node.arguments[0]);
   return undefined;
 }
 
-/** 一个 `.js` 或 `.d.ts` 引用的包内文件，相对包根。类型声明里的 `./a.js` 指 `./a.d.ts`，按包名引用的入口也只取它的类型声明。 */
+/** 一个 `.js`、`.mjs` 或 `.d.ts` 引用的包内文件，相对包根。类型声明里的 `./a.js` 指 `./a.d.ts`，按包名引用的入口也只取它的类型声明。 */
 function referencesOf(file, text, named) {
   const declaration = file.endsWith('.d.ts');
   const filesFor = target => {
@@ -43,7 +45,7 @@ function referencesOf(file, text, named) {
 }
 
 /**
- * 包里每个编译产物与类型声明引用了哪些文件。拼出来的路径认不到。
+ * 包里每个编译产物、脚本与类型声明引用了哪些文件。拼出来的路径认不到。
  *
  * @param contents 包里的文件与内容，文件相对包根
  * @param named 按包名写的入口到它指向的文件，如 `@aiao/rx-collaboration/auth`
@@ -51,7 +53,7 @@ function referencesOf(file, text, named) {
 export const packageReferences = (contents, named) =>
   new Map(
     [...contents]
-      .filter(([file]) => /\.(js|d\.ts)$/.test(file))
+      .filter(([file]) => /\.(m?js|d\.ts)$/.test(file))
       .map(([file, content]) => [file, referencesOf(file, String(content), named)])
   );
 

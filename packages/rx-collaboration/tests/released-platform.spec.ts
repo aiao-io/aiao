@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { unreleasedUses } from '../scripts/released-platform.mjs';
+import { changedPlatform, unreleasedUses } from '../scripts/released-platform.mjs';
 
 let workspace = '';
 const write = (files: Record<string, string>) => {
@@ -233,5 +233,36 @@ export const b = async () => (await import('@aiao/core')).later;
     it('没有这个版本的标签：只报缺标签，不逐份重复', () => {
       expect(checkSql('2.0.0')).toEqual([expect.objectContaining({ entry: '@aiao/*', name: '2.0.0' })]);
     });
+  });
+});
+
+describe('打进协作函数的平台代码：类型检查认不出实现的改动，列出发布之后改过的平台包', () => {
+  const modules = ['packages/core/dist/index.js', 'packages/collab/src/index.ts', 'node_modules/pg/lib/index.js'];
+  const changed = (files = modules) =>
+    changedPlatform({ workspace, version: '1.0.0', modules: files.map(file => path.join(workspace, file)) });
+
+  it('打进去的包改了实现、没改类型：列出；没打进去的包与协作包自己改了不算', () => {
+    write({
+      'packages/core/src/index.ts': core.replace('=> id', '=> id.trim()'),
+      'packages/sql/src/index.ts': `${sql}// changed\n`
+    });
+    uses('export const own = 1;\n');
+    expect(check()).toEqual([]);
+    expect(changed()).toEqual(['@aiao/core']);
+  });
+
+  it('只改了用例、测试助手与说明文档的不算', () => {
+    write({
+      'packages/core/README.md': 'changed',
+      'packages/core/src/a.spec.ts': 'export {};',
+      'packages/core/src/a.testing.ts': 'export {};'
+    });
+    git('add', '-A');
+    expect(changed()).toEqual([]);
+  });
+
+  it('一个平台包都没打进去：为空', () => {
+    write({ 'packages/core/src/index.ts': `${core}// changed\n` });
+    expect(changed(modules.slice(1))).toEqual([]);
   });
 });

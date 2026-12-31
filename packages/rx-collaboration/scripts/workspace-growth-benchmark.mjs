@@ -44,7 +44,7 @@ import { localCommands } from '../dist/server/local-commands.js';
 import { pgReadSource } from '../dist/server/pg-read.js';
 import { installRealtime } from '../dist/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/repository.js';
-import { sqlTeamMembers } from './sql-team-members.mjs';
+import { sqlTeamMembers } from '../dist/server/team-members.testing.js';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installBaselineFile } from './install-check.js';
 import { platformSqlDirectory } from './install.js';
 import { migrationsDirectory } from './migrate.js';
-import { packageFiles } from './package-files.js';
+import { deploymentFiles, packageFiles } from './package-files.js';
+import { edgeFunctionName } from './runtime.js';
 
 const created: string[] = [];
 /** 临时目录，用例结束后删除。 */
@@ -64,5 +65,31 @@ describe('协作包自带的安装文件', () => {
     };
     expect(await packageFiles()).toEqual(expected);
     expect(await packageFiles(fileURLToPath(new URL('../../dist/server', import.meta.url)))).toEqual(expected);
+  });
+});
+
+describe('部署用的文件', () => {
+  it('装成 npm 包时都在包里：函数目录、本机主服务与回滚说明', async () => {
+    const root = path.join(await scratch(), 'node_modules', '@aiao', 'rx-collaboration');
+    await pack(root, packageName);
+    expect(await deploymentFiles(path.join(root, 'dist', 'server'))).toEqual({
+      edgeFunction: path.join(root, 'supabase', 'functions', edgeFunctionName),
+      edgeMainService: path.join(root, 'scripts', 'edge-runtime', 'main'),
+      migrationNotes: path.join(root, 'supabase', 'migrations.json')
+    });
+  });
+
+  it('打成单文件之后找不到包：报错，不去用宿主仓库里同名的目录', async () => {
+    const host = await scratch();
+    await pack(host, 'some-host');
+    await sql(host);
+    await expect(deploymentFiles(host)).rejects.toThrow(/Cannot find the @aiao\/rx-collaboration package/);
+  });
+
+  it('在本仓库里指向源码，三处都在', async () => {
+    const { edgeFunction, edgeMainService, migrationNotes } = await deploymentFiles();
+    expect(await readFile(path.join(edgeFunction, 'index.ts'), 'utf8')).toContain('./dist/collaboration.js');
+    expect(await readFile(path.join(edgeMainService, 'index.ts'), 'utf8')).toContain('Deno.serve');
+    expect(JSON.parse(await readFile(migrationNotes, 'utf8'))).toHaveProperty('migrations');
   });
 });

@@ -6,6 +6,7 @@
  *   `releases/<发布 ID>/{web/{react,angular,vue,storefront},functions/admin-collaboration,release.json}`、
  *   `current`（当前版本）、`staged`（正在发布的预览）与 `functions`（当前在线的函数）三个相对符号链接；
  * - `private/`（700）：生成的 Kong 声明式配置与 PgBouncer 口令文件，含密钥；
+ * - `edge-runtime/main/`：函数容器的主服务，`local-up` 从协作包复制；
  * - `monitor/`：错误收集器写下的 `errors.jsonl`（报告已脱敏）；
  * - `deployments.jsonl`：发布记录（每次发布、失败与回滚一行），`stack.json`：栈的非密钥信息（初始管理员 ID 等）。
  */
@@ -25,14 +26,14 @@ export const stateRoot = path.join(localRoot, '.state');
 export const siteRoot = path.join(stateRoot, 'site');
 export const releasesRoot = path.join(siteRoot, 'releases');
 export const privateRoot = path.join(stateRoot, 'private');
+export const edgeMainRoot = path.join(stateRoot, 'edge-runtime', 'main');
 export const monitorRoot = path.join(stateRoot, 'monitor');
 export const deploymentsFile = path.join(stateRoot, 'deployments.jsonl');
 export const stackFile = path.join(stateRoot, 'stack.json');
 /** compose 项目名：容器、网络与卷都以它为前缀。 */
 export const composeProject = 'admin-template-local';
-/** 协作包的源码目录，以及里面的 Edge Function 目录。迁移与团队 SQL 的目录问协作包的 `./server` 入口，见 `stack.mjs` 的 `installedSql()`。 */
+/** 协作包的源码目录。迁移、团队 SQL、要部署的函数与回滚说明不从这里拼路径，问协作包的 `./server` 入口。 */
 export const collaborationRoot = path.join(workspaceRoot, 'packages', 'rx-collaboration');
-export const functionSource = path.join(collaborationRoot, 'supabase', 'functions', 'admin-collaboration');
 /**
  * 商城的应用目录：商品目录、订单与购物车的迁移、安装基线（安装与核对时交给协作包，见它的 README「带上应用自己的迁移」）与回滚说明，另有全栈用例
  * 的夹具。库里装着商城，所以每次安装、核对都要给出它，漏给会在动库之前被拒绝。

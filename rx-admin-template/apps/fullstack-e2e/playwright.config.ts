@@ -4,18 +4,21 @@ import type { FullflowOptions } from './e2e/fullflow/support.js';
 
 /**
  * 三端协作 E2E 的两种目标：
- * - 本机拓扑（默认）：协作包的 `scripts/browser-server.mjs` 托管三端产物（默认 8306～8308）、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
+ * - 本机拓扑（默认）：协作包的测试服务（`rx-admin-collaboration-e2e serve`）托管三端产物（默认 8306～8308）、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
  *   并提供夹具（8309），连本机隔离 Supabase 栈；`ADMIN_E2E_PORT_BASE` 另起一组端口、`ADMIN_E2E_OUTPUT_DIR` 另用一个输出目录，
  *   可以与另一次运行并行；
  * - 已部署目标（`ADMIN_E2E_TARGET=deployed`，ADMIN-US-217 AC#5）：三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`，按 React、
- *   Angular、Vue 的顺序以逗号分隔），不起 browser-server.mjs，只起 `scripts/deployed-fixtures.mjs`（夹具经部署栈的管理接口准备，
+ *   Angular、Vue 的顺序以逗号分隔），不起测试服务，只起夹具服务（`rx-admin-collaboration-e2e fixtures`，夹具经部署栈的管理接口准备，
  *   端口 `ADMIN_E2E_FIXTURES_PORT`）。另有几个只在这个目标下的项目：`rls`（PostgREST 层的 RLS 矩阵，不用浏览器）、`otp-<端>`
  *   （真实发信的验证码登录与过期，需要 `ADMIN_E2E_MAIL_URL` 与 `ADMIN_E2E_OTP_EXPIRY_SECONDS`）与 `smoke-<端>`（回滚后的冒烟，
  *   需要 `ADMIN_E2E_SMOKE_*`）。带 `@local-fixture` 的用例使用预演数据或专用前端构建，仅在本机拓扑运行。
  * 用例经 `ADMIN_E2E_FIXTURES` 找到夹具服务，这里按目标设好，worker 进程继承。
  */
-/** 测试服务与夹具服务的脚本在协作包里（相对本文件所在目录，Playwright 以它为 webServer 的工作目录），按这份配置托管三端与用户端。 */
-const scripts = '../../../packages/rx-collaboration/scripts';
+/**
+ * 协作包的起栈命令：测试服务与夹具服务都由它起，按 `ADMIN_E2E_APP` 的配置托管三端与用户端。直接用 node 起它，不经 `pnpm exec`：
+ * 停服务的信号要直接送到它，它才来得及清理。
+ */
+const stackCommand = fileURLToPath(import.meta.resolve('@aiao/rx-collaboration/testing/stack'));
 process.env['ADMIN_E2E_APP'] = fileURLToPath(new URL('./e2e-app.mjs', import.meta.url));
 const deployed = process.env['ADMIN_E2E_TARGET'] === 'deployed';
 const frameworks = ['react', 'angular', 'vue'];
@@ -53,7 +56,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
     process.env['ADMIN_E2E_SAME_ORIGIN'] = local(7);
     return {
       webServer: {
-        command: `node ${scripts}/browser-server.mjs`,
+        command: `node "${stackCommand}" serve`,
         // 测试服务只打印就绪行（含命令入口的运行模式与地址，见 ADMIN_E2E_COMMANDS）与错误，进测试日志便于核对跑的是哪个入口
         stdout: 'pipe',
         url: local(0),
@@ -103,7 +106,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
   process.env['ADMIN_E2E_FIXTURES'] = `http://127.0.0.1:${port}`;
   return {
     webServer: {
-      command: `node ${scripts}/deployed-fixtures.mjs`,
+      command: `node "${stackCommand}" fixtures`,
       stdout: 'pipe',
       url: `http://127.0.0.1:${port}/__ready`,
       reuseExistingServer: false,

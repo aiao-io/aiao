@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import {
   auditPackage,
   auditPackages,
+  findBundledTestTools,
   findMissingDistTargets,
   listRuntimeDistTargets
 } from './subpath-build-entries.mjs';
@@ -172,5 +173,44 @@ test('未构建的包不计入 checked，只有真正扫过的才计', async () 
 
     assert.equal(checked, 1);
     assert.deepEqual(offenders, ['@fixture/built:./testing -> ./dist/testing.js']);
+  });
+});
+
+test('产物里打进了测试工具时报出包名与文件，同一个包只报一次', () => {
+  const source = [
+    '// ../../node_modules/.pnpm/@vitest+runner@4.1.11/node_modules/@vitest/runner/dist/utils.js',
+    'var a = 1;',
+    '// ../../node_modules/.pnpm/@vitest+runner@4.1.11/node_modules/@vitest/runner/dist/chunk-artifact.js',
+    '// ../../node_modules/vitest/dist/index.js',
+    'var b = 2;'
+  ].join('\n');
+
+  assert.deepEqual(findBundledTestTools(source), ['@vitest/runner', 'vitest']);
+});
+
+test('外置的测试工具、别的三方包与源码路径不算打进产物', () => {
+  const source = [
+    'import { expect } from "vitest";',
+    '// ../../node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/esm/internal/Observable.js',
+    '// ../rx-test/dist/encrypted/index.js',
+    '// src/__tests__/vitest/helper.ts'
+  ].join('\n');
+
+  assert.deepEqual(findBundledTestTools(source), []);
+});
+
+test('审计扫 dist 里的每个 js 文件，不只扫 exports 指到的入口', async () => {
+  await withBuiltPackage(async ({ packageDir }) => {
+    await writeFile(join(packageDir, 'dist', 'testing.js'), 'export * from "./chunks/shared.js";\n');
+    await mkdir(join(packageDir, 'dist', 'chunks'));
+    await writeFile(
+      join(packageDir, 'dist', 'chunks', 'shared.js'),
+      '// ../../node_modules/.pnpm/vitest@4.1.11/node_modules/vitest/dist/index.js\nvar a = 1;\n'
+    );
+
+    assert.deepEqual(await auditPackage(packageDir), {
+      status: 'checked',
+      offenders: ['@fixture/built:dist/chunks/shared.js 打进了 vitest']
+    });
   });
 });

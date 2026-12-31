@@ -5,7 +5,7 @@
 - **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
-- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线（独占一个库的、宿主模式的）和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
+- **安装用的 SQL 与要部署的函数在包里。** `supabase/` 放着全部迁移、两份安装基线（独占一个库的、宿主模式的）和边缘函数的部署目录，打包时一起放进 tgz，函数在打包时从源码现打。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`，也在 tgz 里。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
 - **模板的商城单独在 `shop/`。** 商品目录、订单与购物车的 6 份迁移，连同它们的安装基线、回滚说明与全栈夹具，是一个[应用目录](#带上应用自己的迁移)：不进 tgz，安装与核对时显式给出它才有商城，不给就只装协作包。它以后搬到模板里。
 - **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
@@ -117,7 +117,7 @@ NX_NO_CLOUD=true pnpm nx run rx-collaboration:serve-api
 
 1. **安装**：上文的 `rx-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。给 Admin Template 用的库，这一步与单独的 `verify-install` 都要先设 `ADMIN_INSTALL_APPLICATION`，值是 `packages/rx-collaboration/shop` 的绝对路径，商城的表才会装上。
 2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run rx-collaboration:service-role`。
-3. **构建并部署函数**：`pnpm nx run rx-collaboration:build-edge`，然后 `supabase functions deploy admin-collaboration --no-verify-jwt --project-ref <ref>`。不在网关校验 JWT：`GET /config` 不带令牌，命令入口自己按 JWKS 本地验签（比网关多校验 `role` 与 `aud`），预检请求也直接交给函数。
+3. **部署函数**：在本仓库里先 `pnpm nx run rx-collaboration:build-edge`，装的是 tgz 就不用构建，函数已经打好；然后 `supabase functions deploy admin-collaboration --no-verify-jwt --project-ref <ref>`，装的是 tgz 时加 `--workdir node_modules/@aiao/rx-collaboration`。不在网关校验 JWT：`GET /config` 不带令牌，命令入口自己按 JWKS 本地验签（比网关多校验 `role` 与 `aud`），预检请求也直接交给函数。
 4. **函数密钥**：`supabase secrets set --project-ref <ref> ADMIN_DATABASE_URL='postgres://admin_collaboration.<ref>:<口令>@<Supavisor 主机>:6543/postgres' ADMIN_JWKS_URL=https://<ref>.supabase.co/auth/v1/.well-known/jwks.json ADMIN_JWT_ISSUER=https://<ref>.supabase.co/auth/v1 ADMIN_ALLOWED_ORIGINS=https://<工作台域名>`。`SUPABASE_URL` 与 `SUPABASE_ANON_KEY` 由平台注入，不用设置。
 5. **初始化**：同上文 `rx-collaboration:bootstrap`。
 6. **前端**：三端静态产物部署在任意静态站点，把 `/collaboration-api/*` 改写到 `https://<ref>.supabase.co/functions/v1/admin-collaboration/:splat`（例如 Netlify 的 `_redirects` 写 `/collaboration-api/* https://<ref>.supabase.co/functions/v1/admin-collaboration/:splat 200`）；不能改写的站点可在 `mountCollaboration` 的 `apiBase` 直接给函数地址（跨源调用，来源须在 `ADMIN_ALLOWED_ORIGINS` 里，函数会暴露 `Retry-After` 与 `Server-Timing` 头）。
@@ -162,6 +162,16 @@ pnpm nx run rx-collaboration:pack
 
 `@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。只有测试入口要的几个库是可选 peer，应用不用测试入口就不必装；其中第三方的几个不限版本，不会和应用自己装着的冲突，见[测试支持](#测试支持)。
 
+**部署用的文件也在包里。** 部署脚本从 `./server` 的 `deploymentFiles()` 取它们的位置，照着复制，不用构建，也不用自己拼路径：
+
+| 字段              | 位置                                      | 内容                                                              |
+| ----------------- | ----------------------------------------- | ----------------------------------------------------------------- |
+| `edgeFunction`    | `supabase/functions/admin-collaboration/` | 要部署的 Edge Function：入口 `index.ts` 与打好的 `dist/`          |
+| `edgeMainService` | `scripts/edge-runtime/main/`              | 本机 `supabase/edge-runtime` 容器的主服务；托管的 Supabase 用不到 |
+| `migrationNotes`  | `supabase/migrations.json`                | 每份迁移能不能回滚、出错怎样向前修                                |
+
+函数里带着打包那一刻的平台代码。应用把 `@aiao/*` 换成别的版本，网页跟着变，函数不变；要换就换协作包的 tgz。两次发布之间打的包，函数里的平台代码可能比声明的版本新：打进去的平台包发布之后改过源码时，打包会列出是哪些，但不停下。
+
 **打包时核对平台版本。** 文件包声明的 `@aiao/*` 版本取自 `packages/rx` 的版本号，`main` 在两次发布之间用的却是还没发布的平台源码。所以打包先拿发布标签 `v<平台版本>` 里的平台源码，对协作包做一次类型检查：用到了那个版本里没有的包、入口、导出、参数或字段就停下，逐条列出是哪个包、哪个导出、用在哪里。安装数据库用的 SQL（随包的平台 SQL，和从 `@aiao/rx-plugin-team` 读的 `rx_team` SQL）再逐份与标签里的比内容，改过或标签里没有的同样停下。
 
 - 只读本地的 git 标签，不联网；标签不在本地也停下，先 `git fetch --tags`。
@@ -176,19 +186,19 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 
 **连平台包一起打。** 使用方要试没发布的平台时，在仓库根执行 `pnpm pack:platform --out=<目录>`：全部发布包与协作包一次打好，附一份 `manifest.json`，记着源码的 `commit`、平台版本与每个文件的 sha256。
 
-**试装。** `pnpm nx run rx-collaboration:pack-consumer` 打一个包，和它要的平台包一起装进仓库外的两个空项目。装之前先核对：应用自己装着别的版本的 TypeScript、Playwright 与 happy-dom，也不和协作包冲突。一个当作应用，不装可选 peer：正式入口逐个载入，两个命令各起一次，再核对 Tailwind 生成的样式里没有测试文件的类名。另一个当作应用的测试，装上可选 peer，载入四个测试入口与用例清单。空项目里每个包只看得见自己声明的依赖，入口与命令用到却没声明的包在这里报错，只在类型声明里用到的也算。改到包的内容、它依赖的平台包或随包的平台 SQL 时，CI 会跑它。
+**试装。** `pnpm nx run rx-collaboration:pack-consumer` 打一个包，和它要的平台包一起装进仓库外的两个空项目。装之前先核对：应用自己装着别的版本的 TypeScript、Playwright 与 happy-dom，也不和协作包冲突。一个当作应用，不装可选 peer：正式入口逐个载入，每个命令各起一次（起停一次性栈的那个按子命令各起一次），部署用的文件都在，再核对 Tailwind 生成的样式里没有测试文件的类名。另一个当作应用的测试，装上可选 peer，载入四个测试入口与用例清单。空项目里每个包只看得见自己声明的依赖，入口与命令用到却没声明的包在这里报错，只在类型声明里用到的也算。改到包的内容、它依赖的平台包或随包的平台 SQL 时，CI 会跑它。
 
-| 入口              | 内容                                                                                                                                                                                                                                                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                                                                                                                              |
-| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                                                                                                                                       |
-| `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                                                                                                                                        |
-| `./messages`      | 界面词条                                                                                                                                                                                                                                                                               |
-| `./page`          | 应用在工作台里放自己的页面时用的控件与判定，见「应用自己的页面与本机数据」                                                                                                                                                                                                             |
-| `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                                                                                                                                       |
-| `./server`        | 命令服务的装配、安装与核对，以及脚本要用的只读访问 `CollaborationReader`、发命令的翻译 `entryRequestOf()` / `adminReplyOf()` 与权限常量。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
-| `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                                                                                                                                    |
-| `./testing*`      | 四个入口与用例清单 `./testing/cases.json`，只给应用的测试与核对脚本用，见[测试支持](#测试支持)                                                                                                                                                                                         |
+| 入口              | 内容                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                                                                                                                                                                         |
+| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                                                                                                                                                                                  |
+| `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                                                                                                                                                                                   |
+| `./messages`      | 界面词条                                                                                                                                                                                                                                                                                                                          |
+| `./page`          | 应用在工作台里放自己的页面时用的控件与判定，见「应用自己的页面与本机数据」                                                                                                                                                                                                                                                        |
+| `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                                                                                                                                                                                  |
+| `./server`        | 命令服务的装配、安装与核对，部署用的文件在哪里（`deploymentFiles()`），以及脚本要用的只读访问 `CollaborationReader`、发命令的翻译 `entryRequestOf()` / `adminReplyOf()` 与权限常量。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
+| `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                                                                                                                                                                               |
+| `./testing*`      | 四个入口、用例清单 `./testing/cases.json` 与起停一次性栈的命令 `./testing/stack`，只给应用的测试与核对脚本用，见[测试支持](#测试支持)                                                                                                                                                                                             |
 
 **在本仓库里。** 同一个入口有两份：Vite、Angular、vitest 与 tsc 用源码（前两个与 tsc 靠配置里的 `@aiao/source` 条件，vitest 靠 `scripts/source-alias.mjs`，按路径引用本包源码的 esbuild 打包脚本用它导出的插件）；普通 Node 脚本与 Playwright 用 `pnpm nx run rx-collaboration:build` 编译到 `dist/` 的那一份，布局与打出的包相同，另带脚本用的夹具；用例清单也由它写出，所以只改用例也要重新构建。两个 e2e 项目的类型检查也读 `dist/` 里的类型声明，与 Playwright 加载的是同一份。用到 `dist/` 的 Nx 目标要依赖 `build`；不经 Nx 直接用 `node` 或 `tsc` 跑时先自己构建一次，改了源码再构建。`.` 与 `./testing` 引入表格库 VTable，它的产物普通 Node 加载不了，脚本用其余入口。
 
@@ -1150,15 +1160,16 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 ## 测试支持
 
-四个入口与一份用例清单随包交付，只给应用的测试与核对脚本用：
+四个入口、一份用例清单与一个起停一次性栈的命令随包交付，只给应用的测试与核对脚本用：
 
-| 入口                   | 内容                                                                                                                                             | 在哪里用                                | 另外要装的                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------ |
-| `./testing`            | 本机库的 PGlite 夹具、三端契约断言、给控件用的 happy-dom 窗口                                                                                    | vitest                                  | `@aiao/rx-adapter-pglite`、`vitest`、`happy-dom` |
-| `./testing/source`     | 核对源码与文档：功能入口、权限组合、停用说法、安装入口、启用的主题，页面的词条、文字对比度、站内链接与命令去向，以及一份用例源码里声明了哪些用例 | Node 里的单测                           | `typescript` 5 或 6                              |
-| `./testing/server`     | 一次性 PostgreSQL 的集成用例夹具                                                                                                                 | Node 里的集成用例，要 Docker            | —                                                |
-| `./testing/e2e`        | 命令驱动与夹具服务的客户端                                                                                                                       | Playwright，先设好 `ADMIN_E2E_FIXTURES` | `@playwright/test`                               |
-| `./testing/cases.json` | 协作包与 `@aiao/error-reporting` 的用例标题与 Nx 目标                                                                                            | 应用自己的核对脚本，按 JSON 读          | —                                                |
+| 入口                   | 内容                                                                                                                                             | 在哪里用                                               | 另外要装的                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------ |
+| `./testing`            | 本机库的 PGlite 夹具、三端契约断言、给控件用的 happy-dom 窗口                                                                                    | vitest                                                 | `@aiao/rx-adapter-pglite`、`vitest`、`happy-dom` |
+| `./testing/source`     | 核对源码与文档：功能入口、权限组合、停用说法、安装入口、启用的主题，页面的词条、文字对比度、站内链接与命令去向，以及一份用例源码里声明了哪些用例 | Node 里的单测                                          | `typescript` 5 或 6                              |
+| `./testing/server`     | 一次性 PostgreSQL 的集成用例夹具                                                                                                                 | Node 里的集成用例，要 Docker                           | —                                                |
+| `./testing/e2e`        | 命令驱动与夹具服务的客户端                                                                                                                       | Playwright，先设好 `ADMIN_E2E_FIXTURES`                | `@playwright/test`                               |
+| `./testing/cases.json` | 协作包与 `@aiao/error-reporting` 的用例标题与 Nx 目标                                                                                            | 应用自己的核对脚本，按 JSON 读                         | —                                                |
+| `./testing/stack`      | 命令 `rx-admin-collaboration-e2e` 的脚本，见[在一次性栈上跑全栈用例](#在一次性栈上跑全栈用例)                                                    | `playwright.config.ts` 里取它的路径，不载入；要 Docker | `@playwright/test`                               |
 
 - **不是稳定接口。** 换一个包就可能不兼容；不兼容的改动写进「装进别的仓库」里的升级表。
 - **不会进应用。** 正式入口或命令引用到测试助手、夹具，打包就停下，并写明是哪个入口、经过哪些文件。应用的 Tailwind 也不扫描它们（`@source not`，要 Tailwind 4.1 以上）。
@@ -1175,7 +1186,64 @@ export default defineConfig({
 });
 ```
 
-全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）还不进 tgz。它们不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，应用有自己的迁移与夹具时另给应用目录 `application` 与夹具模块 `fixtures`；形状见 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。
+### 在一次性栈上跑全栈用例
+
+命令 `rx-admin-collaboration-e2e` 起一个只给这一轮用的 Supabase 栈，装好库，托管应用的产物，跑应用的 Playwright 用例，最后删掉栈。要 Docker、`bash`、`pnpm` 与 `@playwright/test`；栈的 compose 文件与脚本随包带着。
+
+| 子命令                    | 做什么                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `run [<playwright 参数>]` | 起栈，在应用的目录里跑 `playwright test`，核对报告与安装集，删栈。成功、失败与中断都只删自己起的那一个 |
+| `serve`                   | 在已经起好的栈上装库，起命令入口、应用的页面与夹具服务。由 `playwright.config.ts` 当作 `webServer` 起  |
+| `fixtures`                | 只起夹具服务，给已经部署好的环境用（`ADMIN_E2E_SUPABASE_URL` 等写明连哪里），同样由 `webServer` 起     |
+| `verify-install`          | 核对栈里装出来的对象与登记的基线一致；`run` 最后会自己跑一次                                           |
+
+被测的应用由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明：
+
+```js
+// e2e-app.mjs
+import path from 'node:path';
+const directory = import.meta.dirname;
+export default {
+  directory, // playwright.config.ts 所在的目录
+  schema: path.join(directory, 'collaboration-schema.json'), // 应用的数据模式清单
+  sites: [{ port: 0, directory: path.join(directory, 'dist') }] // 要托管的产物；端口是相对起始端口的偏移，3 与 4 留给夹具和命令入口
+};
+```
+
+应用有自己的迁移与夹具时，另给应用目录 `application` 与夹具模块 `fixtures`；完整的形状见包里 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。应用自己的服务还不能由它起。
+
+Playwright 的配置用到 `import.meta`，项目的 `package.json` 要写 `"type": "module"`：
+
+```ts
+// playwright.config.ts
+import { defineConfig } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+process.env['ADMIN_E2E_APP'] = fileURLToPath(new URL('./e2e-app.mjs', import.meta.url));
+process.env['ADMIN_E2E_PORT_BASE'] ??= '8330';
+const port = Number(process.env['ADMIN_E2E_PORT_BASE']);
+process.env['ADMIN_E2E_FIXTURES'] = `http://127.0.0.1:${port + 3}`;
+const stackCommand = fileURLToPath(import.meta.resolve('@aiao/rx-collaboration/testing/stack'));
+
+export default defineConfig({
+  use: { baseURL: `http://127.0.0.1:${port}` },
+  webServer: {
+    command: `node "${stackCommand}" serve`, // 不经 pnpm exec：停服务的信号要直接送到它，它才来得及清理
+    url: `http://127.0.0.1:${port}`,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 },
+    timeout: 90000 // 装库与起命令入口的时间；Edge 模式第一次还要拉 supabase/edge-runtime 镜像，网慢时先 docker pull
+  }
+});
+```
+
+```bash
+ADMIN_E2E_APP=e2e-app.mjs pnpm exec rx-admin-collaboration-e2e run
+ADMIN_E2E_APP=e2e-app.mjs ADMIN_E2E_COMMANDS=edge pnpm exec rx-admin-collaboration-e2e run   # 命令改由 Edge Function 处理
+```
+
+`run` 把栈的状态文件写进系统的临时目录，跑完删掉，不写进 `node_modules`。
+
+也可以直接用包里 `docker/` 下的 `supabase-ci-up.sh` 与 `supabase-ci-down.sh` 起停栈，两个脚本要用同样的环境变量：`SUPABASE_CI_STATE_DIR` 指定状态文件放在哪里（一个已有目录的绝对路径，不指定时写在脚本旁边），`SUPABASE_CI_INIT=none` 必须写上——平台自己的初始化不随包，不写就在起了容器之后报错。
 
 ## 验证
 
@@ -1183,18 +1251,24 @@ export default defineConfig({
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:test
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:test-integration
 NX_NO_CLOUD=true pnpm nx run rx-collaboration-e2e:e2e
+NX_NO_CLOUD=true pnpm nx run rx-collaboration-e2e:e2e-packed
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --grep ADMIN-US-224 --project=react
 NX_NO_CLOUD=true DENO_BIN=~/.deno/bin/deno pnpm nx run rx-collaboration:test-deno
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:sql-templates-parity -- --base v0.0.30
 NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 ```
 
 `test` 先扫一遍密钥（`rx-collaboration:secrets-check`）：本包与 `apps/rx-collaboration-e2e` 里被 git 跟踪的文件，只要有服务端角色的 JWT、`sb_secret_` 密钥、带口令的数据库连接串或私钥，就失败并写明文件与行号。用例要用假密钥时在运行时拼出来，不写成整段字面量。
 
-**已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)）。
+`sql-templates-parity` 核对生成的迁移与原来手写的装出来是不是同一个库，起两个临时容器。手写的原文只在标签 `v0.0.30` 里，所以要带 `--base v0.0.30`，本地没有这个标签时先 `git fetch --tags`；不带会找不到文件。
 
-**三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.mjs`（编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、协作包的迁移与应用自己的迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
+`e2e-packed` 把协作包打成 tgz、装进仓库外的项目，再用包里的命令跑同一组全栈用例，Node 与 Edge 两种命令入口各一遍（US-345 AC#5）。CI 不跑它，改了随包的栈脚本时手动跑一次。
+
+**已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起测试服务，只起夹具服务（`rx-admin-collaboration-e2e fixtures`）：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)）。
+
+**三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `rx-admin-collaboration-e2e run`（`scripts/e2e-own-stack.mjs`，编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、协作包的迁移与应用自己的迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
 
 `test-integration` 里的命令契约测试（`contract.integration.spec.ts`）对 Node 入口与 Edge Function 入口各跑一遍同一套用例并要求结果逐项一致：两个入口都以专用角色经 transaction 模式的 PgBouncer 连一个干净的临时库，Edge Function 跑在按线上限额起的 `supabase/edge-runtime` 容器里。`e2e -c edge`（即 `ADMIN_E2E_COMMANDS=edge`）让三端的命令改打本机 Edge Function，不起任何 Node 协作服务。`test-deno` 把 `identity.spec.ts` 原样打包，先用 `deno test`、再在 Edge Runtime 的 worker 里各跑一遍。
 
