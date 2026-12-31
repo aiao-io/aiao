@@ -467,6 +467,15 @@ test('findPreviousReleaseTag 取严格更旧的最高 semver tag', () => {
   assert.equal(findPreviousReleaseTag([], '0.0.24'), null);
 });
 
+test('findPreviousReleaseTag 不把候选标签当成已发布版本', () => {
+  const tags = ['v0.0.33', 'v0.1.0-rc.1', 'v0.1.0-rc.2'];
+
+  assert.equal(findPreviousReleaseTag(tags, '0.1.0'), 'v0.0.33');
+  assert.equal(findPreviousReleaseTag(tags, '0.1.0-rc.3'), 'v0.0.33');
+  assert.equal(findPreviousReleaseTag(tags, '0.1.1'), 'v0.0.33');
+  assert.equal(findPreviousReleaseTag([...tags, 'v0.1.0'], '0.1.1'), 'v0.1.0');
+});
+
 // 0.0.24 事故的同类形态：清单长期停在陈旧版本而无人察觉。清单版本必须与
 // `packages/rx/package.json` 同步推进，不允许只改其中一处。
 test('release.version 必须与 packages/rx/package.json 一致', () => {

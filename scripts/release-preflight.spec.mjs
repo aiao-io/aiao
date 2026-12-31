@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { assertStableInputs, collectArtifactDigest, parseArgs, runPreflight } from './release-preflight.mjs';
 
@@ -15,9 +16,12 @@ const snapshot = (overrides = {}) => ({
   ...overrides
 });
 
-/** 门禁命令的可读名：清单门禁取 Nx 目标，构建取 `build`，全量校验取脚本名。 */
+const DOWNSTREAM_GATE = fileURLToPath(new URL('./release-downstream-gate.mjs', import.meta.url));
+
+/** 门禁命令的可读名：清单门禁取 Nx 目标，构建取 `build`，使用方检查与全量校验取脚本名。 */
 const checkName = args =>
-  args.find(argument => argument.startsWith('@aiao/source:')) ?? (args.includes('run-many') ? 'build' : args[0]);
+  args.find(argument => argument.startsWith('@aiao/source:')) ??
+  (args.includes('run-many') ? 'build' : basename(args[0]));
 
 test('parseArgs 只认 --help，别的参数抛错', () => {
   assert.deepEqual(parseArgs([]), { help: false });
@@ -55,7 +59,7 @@ test('发布校验期间提交、清单或版本变化都会失效', () => {
   assert.throws(() => assertStableInputs({ artifactDigest: 'before' }, { artifactDigest: 'after' }), /发布产物/);
 });
 
-test('秒级的清单门禁先跑，构建与全量校验在后，全部通过后才返回产物快照', () => {
+test('清单门禁先跑，再查使用方，构建与全量校验在后，全部通过后才返回产物快照', () => {
   const calls = [];
   const result = runPreflight({
     cwd: '/workspace',
@@ -70,6 +74,7 @@ test('秒级的清单门禁先跑，构建与全量校验在后，全部通过�
   assert.deepEqual(calls, [
     ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'], '/workspace'],
     ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'], '/workspace'],
+    ['node', [DOWNSTREAM_GATE], '/workspace'],
     [
       'pnpm',
       [
@@ -95,7 +100,9 @@ test('每道门禁都带 CI=true 运行，且不改动当前进程的 CI', { ski
   const log = join(root, 'calls.log');
   const { CI, PATH } = process.env;
   try {
-    writeFileSync(join(root, 'pnpm'), `#!/bin/sh\necho "CI=$CI $1" >> "${log}"\n`, { mode: 0o755 });
+    for (const command of ['pnpm', 'node']) {
+      writeFileSync(join(root, command), `#!/bin/sh\necho "CI=$CI $(basename $1)" >> "${log}"\n`, { mode: 0o755 });
+    }
     process.env.PATH = `${root}${delimiter}${PATH}`;
     delete process.env.CI;
 
@@ -104,6 +111,7 @@ test('每道门禁都带 CI=true 运行，且不改动当前进程的 CI', { ski
     assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
       'CI=true nx',
       'CI=true nx',
+      'CI=true release-downstream-gate.mjs',
       'CI=true nx',
       'CI=true test-packages'
     ]);
@@ -144,7 +152,32 @@ test('构建失败时不再跑全量包校验', () => {
       }),
     /全量包构建失败/
   );
-  assert.deepEqual(calls, ['@aiao/source:migration-release-gate', '@aiao/source:audit-package-graph', 'build']);
+  assert.deepEqual(calls, [
+    '@aiao/source:migration-release-gate',
+    '@aiao/source:audit-package-graph',
+    'release-downstream-gate.mjs',
+    'build'
+  ]);
+});
+
+test('使用方没有全部通过时停在构建之前，报错不带出仓库名', () => {
+  const calls = [];
+  assert.throws(
+    () =>
+      runPreflight({
+        snapshot: () => snapshot(),
+        runCommand: (command, args) => {
+          calls.push(checkName(args));
+          return { status: args[0] === DOWNSTREAM_GATE ? 1 : 0 };
+        }
+      }),
+    error => {
+      assert.match(error.message, /使用方检查失败（exit 1），已停止发布，没有写 registry。\n缺什么列在上面的输出里/);
+      assert.doesNotMatch(error.message, /pnpm nx run/);
+      return true;
+    }
+  );
+  assert.equal(calls.at(-1), 'release-downstream-gate.mjs');
 });
 
 test('门禁进程无法启动也必须失败', () => {
@@ -172,7 +205,7 @@ test('校验完成后输入变化会阻止继续发布', () => {
       }),
     /提交/
   );
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 });
 
 test('发布产物摘要会捕获被忽略的 dist 变化', () => {

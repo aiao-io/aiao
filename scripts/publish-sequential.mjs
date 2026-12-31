@@ -2,9 +2,10 @@
  * 发布 `packages/*` 的唯一入口：按依赖拓扑序逐个 `pnpm publish`，网页 2FA 可用。
  *
  * 流程，任一步失败即停：
- *   1. 发到 npm 时确认登录有效、当前是交互终端（2FA 要用）。都在耗时的步骤之前查；
+ *   1. 核对分发标签：候选版只能发到 `next`，正式版只能发到 `latest`。发到 npm 时再确认登录有效、当前是交互终端
+ *      （2FA 要用）。都在耗时的步骤之前查；
  *   2. 查 registry，列出要发与已发的包；全部已发就直接到第 5 步；
- *   3. 发布前置（`release-preflight.mjs`）；
+ *   3. 确认当前提交就是远端标签 `v<版本>` 指向的提交，再跑发布前置（`release-preflight.mjs`）；
  *   4. 逐个发布。失败时给出原因、下一步与没发的包，重跑从失败处继续；
  *   5. 等 registry 能查到每个包：npm 收下之后要在后台处理几分钟才显示，发布命令成功不等于已上线。
  *
@@ -18,6 +19,7 @@
  * @example
  * ```bash
  * pnpm run publish                         # 正式发布到 npmjs
+ * pnpm run publish --tag=next              # 发候选版 x.y.z-rc.N
  * pnpm run publish --dry-run               # 只列出将要发布/跳过的包，也可用来查哪些包还没上线
  * pnpm run publish --otp=123456            # 认证器 App 的 6 位码（30 秒过期，不推荐批量用）
  * pnpm run publish --registry=http://localhost:4873
@@ -32,6 +34,9 @@ import { pathToFileURL } from 'node:url';
 import { dependencyEdges, scanPackages } from './audit/lib/package-discovery.mjs';
 import { linkReleasePeers, resolvePackageRoot } from './audit/link-release-peers.mjs';
 import { explainPublishFailure } from './publish-diagnosis.mjs';
+import { isPrerelease, readRemoteTags } from './release-downstream/candidate.mjs';
+import { runCommand } from './release-downstream/command.mjs';
+import { platformRemote } from './release-downstream/downstream-list.mjs';
 import { assertStableInputs, collectSnapshot, runPreflight } from './release-preflight.mjs';
 
 const PNPM = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
@@ -91,6 +96,48 @@ export function topologicalOrder(packages) {
   };
   for (const name of [...byName.keys()].sort()) visit(name);
   return order.map(name => byName.get(name));
+}
+
+/**
+ * 这次发布的版本。全部包同一个版本号，不一致就抛错：混着发说不清是候选版还是正式版，也没有对应的标签。
+ *
+ * @param {Array<{ manifest: { version: string } }>} records
+ * @returns {string}
+ */
+export function releaseVersion(records) {
+  const versions = [...new Set(records.map(({ manifest }) => manifest.version))].sort();
+  if (versions.length !== 1) throw new Error(`各包的版本不一致：${versions.join('、')}，已停止发布`);
+  return versions[0];
+}
+
+/**
+ * 候选版只能发到 `next`，正式版只能发到 `latest`。
+ *
+ * 不带 `--tag` 时 pnpm 发到 `latest`：候选版会被当成正式版装给所有人。
+ *
+ * @param {string} version
+ * @param {string} [tag]
+ */
+export function assertDistTag(version, tag = 'latest') {
+  if (isPrerelease(version) && tag !== 'next') {
+    throw new Error(`${version} 是候选版，只能发到 next：加上 --tag=next 再跑。`);
+  }
+  if (!isPrerelease(version) && tag !== 'latest') {
+    throw new Error(`${version} 是正式版，只能发到 latest：去掉 --tag=${tag} 再跑。`);
+  }
+}
+
+/** npm 不记包来自哪个提交，标签是唯一的依据，所以发布的必须就是远端标签指向的提交。 */
+async function assertTaggedCommit(workspaceRoot, version) {
+  const run = (command, args) => runCommand(command, args, { cwd: workspaceRoot });
+  const tags = await readRemoteTags({ run, remote: platformRemote(workspaceRoot), version });
+  const tag = `v${version}`;
+  const tagged = tags.get(tag);
+  if (!tagged) throw new Error(`远端没有标签 ${tag}，已停止发布：先给要发的提交打上标签并推到远端。`);
+  const head = (await run('git', ['rev-parse', 'HEAD'])).stdout.trim();
+  if (head !== tagged) {
+    throw new Error(`当前提交 ${head} 不是远端标签 ${tag} 指向的提交 ${tagged}，已停止发布：检出这个标签再发。`);
+  }
 }
 
 /**
@@ -280,7 +327,7 @@ const USAGE = `用法：pnpm run publish [--dry-run] [--registry=<url>] [--acces
   --dry-run            只列出将要发布/跳过的包，不真正发布；也可用来查哪些包还没上线
   --registry=<url>     发布目标 registry（默认 https://registry.npmjs.org）
   --access=public      覆盖发布访问级别（默认取各包 publishConfig）
-  --tag=<tag>          分发标签（默认 latest）
+  --tag=<tag>          分发标签：候选版必须写 --tag=next，正式版不写（发到 latest）
   --otp=<码>           认证器 App 的 6 位码（30 秒过期，批量发布建议走网页验证勾「5 分钟」）`;
 
 /** 列出发布顺序里还没发布的包，并逐个打印计划。 */
@@ -295,16 +342,19 @@ async function planRelease(order, query, log) {
 
 /** @returns {Promise<boolean>} 是否全部发布并确认上线 */
 async function release(options, workspaceRoot, journal) {
+  const order = topologicalOrder(scanPackages(join(workspaceRoot, 'packages')));
+  const version = releaseVersion(order);
+  assertDistTag(version, options.tag);
   const user = assertNpmLogin(options.registry);
   if (user) journal.log(`🔑 npm 账号：${user}`);
   assertInteractive(options);
 
   const query = name => queryPackage(name, options.registry);
-  const order = topologicalOrder(scanPackages(join(workspaceRoot, 'packages')));
   const pending = await planRelease(order, query, journal.log);
 
   let published = 0;
   if (pending.length > 0) {
+    await assertTaggedCommit(workspaceRoot, version);
     journal.log(`▶  发布前置校验，通过后发布 ${pending.length} 个包`);
     const validated = runPreflight({ cwd: workspaceRoot });
     journal.log(`📌 发布提交 ${validated.head}`);
