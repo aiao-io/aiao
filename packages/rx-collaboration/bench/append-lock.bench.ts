@@ -6,6 +6,7 @@ import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, it } from 'vitest';
+import { withShop } from '../src/server/shop-application.testing.js';
 import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { environment, prepareStack } from './append-lock-stack.js';
 import {
@@ -389,7 +390,11 @@ describe('全库咨询锁的并发基准', () => {
   let stack: Stack;
 
   beforeAll(async () => {
-    const database = await startTestDatabase({ name: 'admin-append-lock-bench', poolSize: 4 });
+    const database = await startTestDatabase({
+      name: 'admin-append-lock-bench',
+      poolSize: 4,
+      installOptions: withShop
+    });
     db = database;
     stack = await prepareStack(database, catalog, accountsNeeded());
   }, 900_000);

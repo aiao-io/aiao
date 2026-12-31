@@ -311,4 +311,17 @@ UPDATE public.rx_sync_entity SET "bucketScope" = 'user'
 WHERE namespace = 'public' AND entity = 'CartItem' AND "bucketScope" IS DISTINCT FROM 'user';
 
 NOTIFY pgrst, 'reload schema';
+
+-- 提交之前核对：有函数或视图读了成员数据却不看邮箱验证，这个文件就整个回滚
+DO $$
+DECLARE
+  v_paths text;
+BEGIN
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  IF v_paths IS NOT NULL THEN
+    RAISE EXCEPTION 'read checks without email verification: %', v_paths
+      USING ERRCODE = '55000', HINT = 'Decide in a function with admin_private.can_read(), in a view or policy with admin_private.caller_can_read() plus admin_private.caller_verified(), or call admin_private.caller_verified() in the condition';
+  END IF;
+END $$;
+
 COMMIT;

@@ -5,6 +5,7 @@
  * 声明，ADMIN-US-242 AC#6），夹具没打开时与正式产物相同。Angular 的产物是 `@angular/build` 的 `outputPath` 下的 `browser` 子目录。
  */
 import { fileURLToPath } from 'node:url';
+import { shopRoot } from '../../deploy/scripts/lib/paths.mjs';
 
 const directory = fileURLToPath(new URL('./', import.meta.url));
 const build = name => fileURLToPath(new URL(`../../../dist/apps/rx-admin-template-${name}`, import.meta.url));
@@ -13,6 +14,8 @@ const angular = build('angular-e2e/browser');
 export default {
   directory,
   schema: fileURLToPath(new URL('../../schema/collaboration-schema.json', import.meta.url)),
+  // 库里装着商城：安装与核对都带它的应用目录
+  application: shopRoot,
   sites: [
     { port: 0, directory: build('react-e2e') },
     { port: 1, directory: angular },

@@ -17,7 +17,8 @@ const runtime = [
   'rx-admin-template/packages/orders/src/order-list.ts',
   'packages/rx-collaboration/src/e2e/fixtures.testing.ts',
   'packages/rx-collaboration/scripts/browser-server.mjs',
-  'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
+  'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
+  'packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql',
   'docker/sql/02-rx-sync-functions.sql',
   'docker/docker-compose.ci.yml',
   'docker/supabase-ci-up.sh'
@@ -156,7 +157,7 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-collaboration/src/auth.ts',
     'packages/rx-collaboration/src/server/test-database.testing.ts',
     'packages/rx-collaboration/tests/fixtures/themes.css',
-    'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
+    'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
     ...packedPlatformSql.map(file => `docker/sql/${file}`),
     'packages/rx-model/src/index.ts',
     'packages/utils/src/index.ts',
@@ -165,6 +166,7 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
   ];
   const others = [
     'packages/rx-collaboration/src/roles.spec.ts',
+    'packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql',
     'packages/rx-collaboration/tests/package-manifest.spec.ts',
     'packages/rx-admin/src/index.ts',
     'apps/rx-collaboration-e2e/e2e/access.spec.ts',

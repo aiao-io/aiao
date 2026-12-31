@@ -581,7 +581,7 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     pullsWithoutMeta: []
   });
 
-  /** 示例业务挂在主干记录上的两个触发器（构建计划 C15）：7 是逐行 BEFORE INSERT，加 16 是 UPDATE，加 8 是 DELETE。 */
+  /** 应用挂在主干记录上的两个触发器（构建计划 C15），拿商城的当例子：7 是逐行 BEFORE INSERT，加 16 是 UPDATE，加 8 是 DELETE。 */
   const catalogTriggers: InstallSnapshot['triggers'] = {
     'rx_team.records.check_catalog_item': {
       function: 'admin_private.check_catalog_item()',
@@ -670,13 +670,12 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('登记的基线：兼容视图 admin_shared、shared_records 与下发函数 admin_commit_exchange() 随阶段 E2 都不在了，连同它们的拒写触发器；目录的两个触发器在 rx_team.records 上', async () => {
+  it('登记的基线：兼容视图 admin_shared、shared_records 与下发函数 admin_commit_exchange() 随阶段 E2 都不在了，连同它们的拒写触发器', async () => {
     const baseline = await readInstallBaseline();
     for (const view of ['admin_shared', 'shared_records']) {
       expect(baseline.relations[view], view).toBeUndefined();
       expect(baseline.triggers[`${view}.reject_write`], view).toBeUndefined();
     }
     expect(Object.keys(baseline.functions).filter(name => name.startsWith('admin_commit_exchange('))).toEqual([]);
-    for (const [key, trigger] of Object.entries(catalogTriggers)) expect(baseline.triggers[key], key).toEqual(trigger);
   });
 });

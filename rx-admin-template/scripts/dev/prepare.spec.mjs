@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { deployedWorkspace, ownerEmail } from '../../deploy/scripts/lib/paths.mjs';
+import { deployedWorkspace, ownerEmail, shopRoot } from '../../deploy/scripts/lib/paths.mjs';
 import { memberAccounts } from './accounts.mjs';
 import { developmentSpaces, installDevelopment, prepareDevelopment } from './prepare.mjs';
 
@@ -185,12 +185,23 @@ describe('本地开发的安装步骤（ADMIN-US-281）', () => {
     };
     await assert.rejects(installDevelopment(server, pool), error => error === failure);
   });
-  it('安装之后核对有偏差：逐条列出并失败；没有偏差时返回执行过的产品迁移', async () => {
+  it('安装与核对都带着商城的应用目录；核对有偏差时逐条列出并失败，没有偏差时返回执行过的协作包迁移与商城迁移', async () => {
+    const given = [];
     const server = {
-      installAdmin: async () => ({ migrations: ['a.sql'] }),
-      verifyInstallSet: async () => ['row level security disabled on rx_change']
+      installAdmin: async (_client, { application }) => {
+        given.push(application);
+        return { migrations: ['a.sql'], application: ['shop.sql'] };
+      },
+      verifyInstallSet: async (_client, { application }) => {
+        given.push(application);
+        return ['row level security disabled on rx_change'];
+      }
     };
     await assert.rejects(installDevelopment(server, pool), /row level security disabled/);
-    assert.deepEqual(await installDevelopment({ ...server, verifyInstallSet: async () => [] }, pool), ['a.sql']);
+    assert.deepEqual(given, [shopRoot, shopRoot]);
+    assert.deepEqual(await installDevelopment({ ...server, verifyInstallSet: async () => [] }, pool), [
+      'a.sql',
+      'shop.sql'
+    ]);
   });
 });

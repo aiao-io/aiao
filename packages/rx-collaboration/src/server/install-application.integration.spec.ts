@@ -17,7 +17,7 @@ import {
   InstallRefused,
   platformSqlDirectory
 } from './install.js';
-import { exampleMigrations, readMigrations } from './migrate.js';
+import { readMigrations } from './migrate.js';
 import { callerFunctionsScript } from './platform-sql.js';
 import {
   copySampleApplication,
@@ -147,22 +147,16 @@ COMMIT;
 });
 
 describe('安装与核对（AC#1）', () => {
-  it('空库：先装协作包，再按文件名执行应用的迁移；不装示例业务，核对通过，命令行也一样', async () => {
+  it('空库：先装协作包，再按文件名执行应用的迁移；核对通过，命令行也一样', async () => {
     const lines: string[] = [];
     const report = await installOn(db.pool, { application: sampleApplication, log: line => lines.push(line) });
     expect(report.mode).toBe('first');
-    expect(report.migrations).toEqual(
-      (await readMigrations()).map(migration => migration.name).filter(name => !exampleMigrations.includes(name))
-    );
+    expect(report.migrations).toEqual((await readMigrations()).map(migration => migration.name));
     expect(report.application).toEqual(sampleMigrations);
     const stages = ['platform SQL', 'team SQL', 'product migrations', 'application migrations'];
     const at = stages.map(stage => lines.findIndex(line => line.startsWith(stage)));
     expect(at.every(index => index >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    const { rows } = await db.pool.query(
-      "SELECT to_regclass('public.admin_orders') IS NULL AND to_regclass('public.storefront_cart_items') IS NULL AS clean"
-    );
-    expect(rows).toEqual([{ clean: true }]);
     expect(await verifyInstallSet(db.pool, { application: sampleApplication })).toEqual([]);
     const environment = { ADMIN_INSTALL_APPLICATION: sampleApplication };
     expect((await command('--verify-install', urlOf(db), environment)).stdout).toContain('Install set check passed');

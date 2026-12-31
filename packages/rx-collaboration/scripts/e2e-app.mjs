@@ -10,6 +10,7 @@
  * @typedef {object} E2eApp
  * @property {string} directory 用例与 `playwright.config.ts` 所在的目录
  * @property {string} schema 应用的数据模式清单（JSON）：每个测试工作台初始化时登记为第一个数据模式版本
+ * @property {string} [application] 应用目录（自己的迁移与安装基线，见协作包 README「带上应用自己的迁移」）：安装与两次核对都带着它；没有时只装协作包
  * @property {E2eSite[]} sites 要托管的产物，按端口登记；第一个端口用来判断服务就绪
  * @property {string} [reportCheck] 完整跑完之后核对 JSON 报告的脚本（例如比对几端的结果），参数是报告文件，退出码非 0 即失败
  */
@@ -32,7 +33,7 @@ export function checkE2eApp(app) {
   };
   absolute('directory', app?.directory);
   absolute('schema', app.schema);
-  if (app.reportCheck !== undefined) absolute('reportCheck', app.reportCheck);
+  for (const name of ['reportCheck', 'application']) if (app[name] !== undefined) absolute(name, app[name]);
   if (!Array.isArray(app.sites) || !app.sites.length) throw new Error('e2e app: sites must list at least one site');
   const taken = new Set(Object.values(reservedPorts));
   for (const { port, directory, mount } of app.sites) {

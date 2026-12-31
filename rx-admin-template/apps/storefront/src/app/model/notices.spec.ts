@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cartRejectionNotice, operationRejectionNotice, rejectedProductName } from './notices';
 import type { OperationRecord } from './operation-queue';
@@ -23,12 +22,8 @@ const op = (overrides: Partial<OperationRecord>): OperationRecord => ({
   ...overrides
 });
 
-/** 用户端自己不依赖协作包，从产品根的依赖里找它。 */
-const collaboration = dirname(
-  createRequire(join(import.meta.dirname, '../../../../../package.json')).resolve('@aiao/rx-collaboration/package.json')
-);
-/** 协作包的迁移：购物车的上限由里面的触发器拒绝。 */
-const migrations = join(collaboration, 'supabase/migrations');
+/** 商城的迁移：购物车的上限由里面的触发器拒绝。 */
+const migrations = join(import.meta.dirname, '../../../../../../packages/rx-collaboration/shop/migrations');
 /** 不会按记录退回用户端的一条：写同步日志时才报，整批推送失败，走的是推送失败的提示。 */
 const wholePush = 'cart deletes of missing rows are limited to % per minute';
 

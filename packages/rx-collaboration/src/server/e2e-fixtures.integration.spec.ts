@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { SchemaManifest } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import { CollaborationRepository } from './repository.js';
+import { withShop } from './shop-application.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -83,7 +84,7 @@ function service(): FixtureRun {
 }
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-e2e-fixtures', poolSize: 8 });
+  db = await startTestDatabase({ name: 'admin-e2e-fixtures', poolSize: 8, installOptions: withShop });
   await registerUsers(db, [owner]);
   schema = parseSchemaManifest(
     JSON.parse(await readFile(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))

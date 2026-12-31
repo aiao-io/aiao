@@ -1,12 +1,13 @@
 import { appLocalData } from '@aiao/rx-collaboration/auth';
 import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
 import { tx, useTranslation } from '@aiao/rx-collaboration/page';
-import { hostRefusalState, readMigrations } from '@aiao/rx-collaboration/server';
+import { hostRefusalState } from '@aiao/rx-collaboration/server';
 import { retiredTermsEn, retiredTermsZh, wordingHits } from '@aiao/rx-collaboration/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { orderEnglish, orderEnMessages, orderZhMessages, registerOrders } from './entry.js';
 import { clearOrderCopy, orderCopies, recordOrderCopy } from './order-copy.js';
 import { orderWords } from './order-words.js';
+import { shopMigrations } from './shop.testing.js';
 
 const placeholders = (text: string) => [...text.matchAll(/\{v\d+\}/g)].map(match => match[0]).sort();
 
@@ -66,7 +67,7 @@ describe('商品的词条（ADMIN-US-282）', () => {
   });
 
   it('迁移里用 ZA001 拒绝的每一句说明都有英文词条：协作包按原文找译文，差一个字就显示中文', async () => {
-    const refusals = (await readMigrations()).flatMap(({ sql }) =>
+    const refusals = (await shopMigrations()).flatMap(({ sql }) =>
       [...sql.matchAll(/RAISE EXCEPTION '([^']+)'\s+USING ERRCODE = '(\w+)'/g)].filter(
         match => match[2] === hostRefusalState
       )

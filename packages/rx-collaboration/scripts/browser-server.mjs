@@ -73,7 +73,7 @@ const stackDatabase = `rx-supabase-db-${stackId}`;
 const stackGateway = `rx-supabase-kong-${stackId}`;
 const mode = process.env['ADMIN_E2E_COMMANDS'] ?? 'node';
 if (mode !== 'node' && mode !== 'edge') throw new Error(`ADMIN_E2E_COMMANDS must be node or edge, got ${mode}`);
-/** 被测的应用：托管哪些产物、数据模式清单在哪（`ADMIN_E2E_APP`，见 `e2e-app.mjs`）。 */
+/** 被测的应用：托管哪些产物、数据模式清单在哪，有没有自己的应用目录（`ADMIN_E2E_APP`，见 `e2e-app.mjs`）。 */
 const app = await loadE2eApp();
 /**
  * 本机端口：夹具、命令入口与应用登记的各个产物，都从起始端口起按偏移占用。起始端口由应用的 `playwright.config.ts` 定，经
@@ -169,12 +169,13 @@ try {
   });
   // 连接池里空闲连接的断开（例如停服务时）只记一行，不让进程在清理之前崩溃
   owner.on('error', error => console.error(`Idle database connection closed: ${error.message}`));
-  // 按安装清单安装（ADMIN-US-281）：一次性栈是空库，首次安装先装平台的日志同步 SQL（同一个事务），再全量产品迁移；
-  // 测试服务重启时库已装好，走升级。安装集核对不通过即退出，不跑用例
+  // 按安装清单安装（ADMIN-US-281）：一次性栈是空库，首次安装先装平台的日志同步 SQL（同一个事务），再全量产品迁移，应用登记了应用目录的
+  // 接着装它的；测试服务重启时库已装好，走升级。安装集核对不通过即退出，不跑用例
   const installer = await owner.connect();
   try {
-    await installAdmin(installer, { log: line => console.info(`Install: ${line}`) });
-    const deviations = await verifyInstallSet(installer);
+    const { application } = app;
+    await installAdmin(installer, { application, log: line => console.info(`Install: ${line}`) });
+    const deviations = await verifyInstallSet(installer, { application });
     if (deviations.length) throw new Error(`Install set check failed:\n${deviations.join('\n')}`);
   } finally {
     installer.release();

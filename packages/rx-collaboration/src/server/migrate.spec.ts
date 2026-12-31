@@ -48,21 +48,13 @@ describe('读取与执行迁移', () => {
       { name: '9_short.sql', sql: 'SELECT 9;' }
     ]);
   });
-  it('跳过给出的文件：不执行，也不出现在返回的文件名里', async () => {
-    const { directory } = await migrations({ '1_a.sql': 'A', '2_b.sql': 'B', '3_c.sql': 'C' });
-    const executed: string[] = [];
-    const database = { query: async (sql: string) => void executed.push(sql) };
-    expect(await applyMigrations(database, directory, ['2_b.sql'])).toEqual(['1_a.sql', '3_c.sql']);
-    expect(executed).toEqual(['A', 'C']);
-  });
-  it('示例业务的迁移都在产品的迁移目录里；其余迁移不建也不读示例业务的表', async () => {
-    const all = await readMigrations();
-    const names = all.map(migration => migration.name);
-    expect(exampleMigrations.filter(name => !names.includes(name))).toEqual([]);
-    const statements = (sql: string) => sql.replaceAll(/^\s*--.*$/gm, '');
-    const example =
-      /public\.(admin_orders|admin_order_items|published_catalog_items|storefront_cart_items|storefront_my_orders)|ensure_sync_registration/;
-    for (const { name, sql } of all) expect(example.test(statements(sql)), name).toBe(exampleMigrations.includes(name));
+  it('协作包的迁移不建也不读商城的表，也不带登记同步的辅助函数；`exampleMigrations` 只剩一份空清单（US-344 AC#10）', async () => {
+    expect(exampleMigrations).toEqual([]);
+    const statements = (sql: string) => sql.replaceAll(/--.*$/gm, '');
+    const shop =
+      /admin_orders|admin_order_items|published_catalog_items|storefront_|catalog_item_ids|(?:ensure|repair)_sync_registration/;
+    const naming = (await readMigrations()).filter(({ sql }) => shop.test(statements(sql))).map(({ name }) => name);
+    expect(naming).toEqual([]);
   });
   it('按顺序逐个执行，返回执行过的文件名；某个迁移失败时不再执行后面的', async () => {
     const { directory } = await migrations({ '2_b.sql': 'B', '1_a.sql': 'A', '3_c.sql': 'C' });
@@ -98,7 +90,7 @@ describe('读取与执行迁移', () => {
             throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
         }
       };
-      const outcome = await applyMigrations(database, directory, [], line => lines.push(line)).catch(
+      const outcome = await applyMigrations(database, directory, line => lines.push(line)).catch(
         (error: unknown) => error
       );
       return { outcome, executed, lines };

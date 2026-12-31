@@ -370,7 +370,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       'DROP POLICY admin_collaboration_service ON admin_private.member_usage',
       'ALTER TABLE admin_private.pull_meta ADD COLUMN extra text',
       'ALTER TABLE rx_team.pulls ADD COLUMN extra text',
-      'ALTER TABLE rx_team.records DISABLE TRIGGER publish_catalog_item',
+      'ALTER TABLE rx_team.members DISABLE TRIGGER admin_members_events',
       'DROP TABLE public.admin_audit',
       'CREATE TABLE public.leak(id int)',
       'CREATE TABLE admin_private.leak(id int)',
@@ -453,14 +453,14 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
     expect((await grants()).rows).toEqual(before.rows);
   });
 
-  it('平台存储上 Admin 缺的列（ADMIN-US-290 阶段 C）：pull_meta 可读、可加、只改修订号、当前预览与订阅者三列；candidate_meta 与 review_meta 只追加；schema_meta 只读；catalog_item_ids 谁都不给；anon 与 authenticated 都没有；平台的表经继承可读可写；单独重跑 202611180001 后授权不变', async () => {
+  it('平台存储上 Admin 缺的列（ADMIN-US-290 阶段 C）：pull_meta 可读、可加、只改修订号、当前预览与订阅者三列；candidate_meta 与 review_meta 只追加；schema_meta 只读；anon 与 authenticated 都没有；平台的表经继承可读可写；单独重跑 202611180001 后授权不变', async () => {
     const privileges = async () => {
       const tables = await owner.query<{ relation: string; role: string; granted: string[] }>(
         `SELECT r.relation, g.role,
            ARRAY(SELECT p FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p
              WHERE has_table_privilege(g.role, r.relation, p)) AS granted
          FROM unnest(ARRAY['admin_private.pull_meta', 'admin_private.candidate_meta', 'admin_private.review_meta',
-           'admin_private.schema_meta', 'admin_private.catalog_item_ids']) AS r(relation)
+           'admin_private.schema_meta']) AS r(relation)
          CROSS JOIN unnest(ARRAY['admin_collaboration', 'anon', 'authenticated']) AS g(role)
          ORDER BY 1, 2`
       );
@@ -481,7 +481,6 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
     const expected = {
       tables: [
         ...role('admin_private.candidate_meta', ['SELECT', 'INSERT']),
-        ...role('admin_private.catalog_item_ids', []),
         ...role('admin_private.pull_meta', ['SELECT', 'INSERT']),
         ...role('admin_private.review_meta', ['SELECT', 'INSERT']),
         ...role('admin_private.schema_meta', ['SELECT'])
@@ -508,9 +507,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       "UPDATE admin_private.review_meta SET source = 'x'",
       'DELETE FROM admin_private.review_meta',
       "INSERT INTO admin_private.schema_meta(team_id, app_id, version, manifest) VALUES ('t', 'a', 9, '{}')",
-      "UPDATE admin_private.schema_meta SET manifest = '{}'",
-      'SELECT * FROM admin_private.catalog_item_ids',
-      "INSERT INTO admin_private.catalog_item_ids(entity_id, team_id, app_id) VALUES ('x', 't', 'a')"
+      "UPDATE admin_private.schema_meta SET manifest = '{}'"
     ])
       expect(await asService(sql), sql).toMatch(/permission denied/);
     const migration = (await readMigrations()).find(item => item.name === '202611180001_service_role.sql');
