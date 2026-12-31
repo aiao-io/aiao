@@ -41,13 +41,7 @@
       "path": "../../../packages/rx-vue/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-test/tsconfig.lib.json"
-    },
-    {
       "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-plugin-search-vue/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
@@ -66,9 +60,6 @@
     },
     {
       "path": "../../../packages/rx-i18n/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-admin-vue/tsconfig.lib.json"

@@ -63,6 +63,6 @@ describe('协作包自带的安装文件', () => {
       platform: path.join(root, '..', '..', 'docker', 'sql')
     };
     expect(await packageFiles()).toEqual(expected);
-    expect(await packageFiles(fileURLToPath(new URL('../../dist/server/server', import.meta.url)))).toEqual(expected);
+    expect(await packageFiles(fileURLToPath(new URL('../../dist/server', import.meta.url)))).toEqual(expected);
   });
 });

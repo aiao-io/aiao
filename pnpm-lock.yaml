@@ -489,9 +489,6 @@ importers:
       '@aiao/rx-plugin-history':
         specifier: workspace:*
         version: link:packages/rx-plugin-history
-      '@aiao/supabase-dev':
-        specifier: workspace:*
-        version: link:packages/supabase-dev
       '@aiao/supabase-sql':
         specifier: workspace:*
         version: link:packages/supabase-sql
@@ -3219,6 +3216,30 @@ importers:
         specifier: ^1.3.0
         version: 1.3.0
 
+  rx-admin-template:
+    devDependencies:
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../packages/rx
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../packages/rx-collaboration
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../packages/rx-plugin-team
+      '@aiao/rx-plugin-working-tree':
+        specifier: workspace:*
+        version: link:../packages/rx-plugin-working-tree
+      '@aiao/supabase-dev':
+        specifier: workspace:*
+        version: link:../packages/supabase-dev
+      '@supabase/supabase-js':
+        specifier: ^2.120.0
+        version: 2.120.0(@opentelemetry/api@1.10.0)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+
   rx-admin-template/apps/angular:
     dependencies:
       '@aiao/rx':
@@ -3242,9 +3263,6 @@ importers:
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../../../packages/rx-collaboration
-      '@aiao/rx-devtools':
-        specifier: workspace:*
-        version: link:../../../packages/rx-devtools
       '@aiao/rx-i18n':
         specifier: workspace:*
         version: link:../../../packages/rx-i18n
@@ -3263,15 +3281,9 @@ importers:
       '@aiao/rx-plugin-search':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-search
-      '@aiao/rx-plugin-search-angular':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-search-angular
       '@aiao/rx-plugin-sync':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-sync
-      '@aiao/rx-test':
-        specifier: workspace:*
-        version: link:../../../packages/rx-test
       '@angular/cdk':
         specifier: 22.3.3
         version: 22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@angular/forms@22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@angular/platform-browser@22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)))(rxjs@7.8.2))(@angular/platform-browser@22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)))(rxjs@7.8.2)
@@ -3297,9 +3309,6 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
-      '@tailwindcss/vite':
-        specifier: ^4.3.5
-        version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
       daisyui:
         specifier: ^5.8.3
         version: 5.8.3
@@ -3318,15 +3327,15 @@ importers:
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../../../packages/rx-collaboration
+      '@aiao/rx-model':
+        specifier: workspace:*
+        version: link:../../../packages/rx-model
       '@aiao/rx-plugin-working-tree':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-working-tree
       '@supabase/supabase-js':
         specifier: ^2.120.0
         version: 2.120.0(@opentelemetry/api@1.10.0)
-      rxjs:
-        specifier: ^7.8.2
-        version: 7.8.2
 
   rx-admin-template/apps/react:
     dependencies:
@@ -3348,9 +3357,6 @@ importers:
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../../../packages/rx-collaboration
-      '@aiao/rx-devtools':
-        specifier: workspace:*
-        version: link:../../../packages/rx-devtools
       '@aiao/rx-i18n':
         specifier: workspace:*
         version: link:../../../packages/rx-i18n
@@ -3369,18 +3375,12 @@ importers:
       '@aiao/rx-plugin-search':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-search
-      '@aiao/rx-plugin-search-react':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-search-react
       '@aiao/rx-plugin-sync':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-sync
       '@aiao/rx-react':
         specifier: workspace:*
         version: link:../../../packages/rx-react
-      '@aiao/rx-test':
-        specifier: workspace:*
-        version: link:../../../packages/rx-test
       lucide-react:
         specifier: ^1.91.0
         version: 1.91.0(@types/react@19.3.3)(react@19.3.1)
@@ -3467,9 +3467,6 @@ importers:
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../../../packages/rx-collaboration
-      '@aiao/rx-devtools':
-        specifier: workspace:*
-        version: link:../../../packages/rx-devtools
       '@aiao/rx-i18n':
         specifier: workspace:*
         version: link:../../../packages/rx-i18n
@@ -3488,15 +3485,9 @@ importers:
       '@aiao/rx-plugin-search':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-search
-      '@aiao/rx-plugin-search-vue':
-        specifier: workspace:*
-        version: link:../../../packages/rx-plugin-search-vue
       '@aiao/rx-plugin-sync':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-sync
-      '@aiao/rx-test':
-        specifier: workspace:*
-        version: link:../../../packages/rx-test
       '@aiao/rx-vue':
         specifier: workspace:*
         version: link:../../../packages/rx-vue
@@ -3513,9 +3504,6 @@ importers:
         specifier: ^5.7.1
         version: 5.7.1(@rspack/core@1.7.12(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.71.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
     devDependencies:
-      '@tailwindcss/postcss':
-        specifier: ^4.3.5
-        version: 4.3.5
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))

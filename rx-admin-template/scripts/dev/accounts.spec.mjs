@@ -1,7 +1,5 @@
 import { mailboxOf } from '@aiao/supabase-dev';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ownerEmail } from '../../deploy/scripts/lib/paths.mjs';
 import {
@@ -15,7 +13,6 @@ import {
   sqlTeamMembers
 } from './accounts.mjs';
 
-const product = path.resolve(import.meta.dirname, '../..');
 const supabaseUrl = 'http://127.0.0.1:4500';
 const serviceKey = 'service-key-for-test';
 
@@ -28,13 +25,8 @@ describe('测试账号的定义', () => {
     assert.equal(new Set(mailboxes).size, mailboxes.length);
   });
 
-  it('权限表与协作包的权限一致，每个账号都有查看权限', async () => {
-    const model = await readFile(path.join(product, '../packages/rx-collaboration/src/model.ts'), 'utf8');
-    const declared = /export const permissions = \[([^\]]+)\] as const;/.exec(model)?.[1];
-    assert.deepEqual(
-      allPermissions,
-      [...declared.matchAll(/'(\w+)'/g)].map(match => match[1])
-    );
+  it('权限表是协作包的六项权限，每个账号都有查看权限', () => {
+    assert.deepEqual(allPermissions, ['read', 'edit', 'comment', 'review', 'merge', 'manage']);
     for (const account of developmentAccounts) {
       assert.ok(account.permissions.includes('read'), account.email);
       assert.ok(

@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import pg from 'pg';
 import { demand } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
+import { applicationBaselineFile, readApplication } from './application.js';
 import { archiveAudit, auditArchivePolicy } from './audit-archive.js';
 import {
   bootstrapTask,
   changeLogConfirmed,
   initialProtection,
+  installApplication,
   installMode,
   memberRole,
   schemaExitCode
 } from './bootstrap-task.js';
 import { quotaSettings } from './config.js';
 import { verifyInstallSet } from './install-check.js';
-import { installAdmin } from './install.js';
+import { generateApplicationBaseline, installAdmin } from './install.js';
 import { CollaborationRepository, confirmedAccount } from './repository.js';
 import { servicePasswordStatement } from './service-role.js';
 
@@ -30,8 +32,12 @@ import { servicePasswordStatement } from './service-role.js';
  *   报错的提示写，整段用单引号包）。它确认过、填过、没带进新日志的内容写成提示（`rx:` 开头），照原样打印；
  *   `ADMIN_INSTALL_MODE=host` 装进已有业务的库（宿主模式，见 `install.ts`）：平台的日志同步 SQL 由宿主自己装，这里只装团队 SQL 与通用
  *   迁移，不装示例业务，核对只看协作包自己的对象；
- * - `--verify-install`：只做安装集核对，逐条列出偏差；`note:` 开头的只是提示，不影响退出状态。安装时用了 `ADMIN_INSTALL_MODE=host` 的库
- *   这里也要给；
+ *   `ADMIN_INSTALL_APPLICATION=<目录>` 把应用自己的迁移与安装基线一起装、一起核对（见 `application.ts`），宿主模式不能给；目录缺文件或写法不对时
+ *   在连接数据库之前就报错；
+ * - `--verify-install`：只做安装集核对，逐条列出偏差；`note:` 开头的只是提示，不影响退出状态。安装时用了 `ADMIN_INSTALL_MODE=host` 或
+ *   `ADMIN_INSTALL_APPLICATION` 的库这里也要给；
+ * - `--application-baseline`：在一个空库上装好协作包，再执行 `ADMIN_INSTALL_APPLICATION` 的迁移，把应用自己的那部分安装基线写进这个目录的
+ *   `install-baseline.json`。库只为生成用，之后删掉；
  * - `--add-member`：把认证服务里已有的账号直接加为成员，不经邀请：`ADMIN_TEAM_ID`、`ADMIN_MEMBER_USER_ID` 与 `ADMIN_MEMBER_ROLE`
  *   （五个角色预设之一）。邮箱要已确认；已经是这个角色时什么都不做，是别的角色时拒绝（到成员页改）；
  * - `--service-password`：设置协作专用数据库角色的口令并允许它登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
@@ -56,6 +62,9 @@ const task = bootstrapTask(process.argv.slice(2));
 const protection = initialProtection(process.env['ADMIN_INITIAL_PROTECTION']);
 const mode = installMode(process.env['ADMIN_INSTALL_MODE']);
 const confirmed = changeLogConfirmed(process.env['ADMIN_INSTALL_CHANGE_LOG_CONFIRMED']);
+const application = installApplication(process.env['ADMIN_INSTALL_APPLICATION'], mode);
+// 安装与核对自己还会再读一次：这里先读，目录缺文件、写法不对时还没有连接数据库
+if (application && (task === 'install' || task === 'verify-install')) await readApplication(application);
 const pool = new pg.Pool({ connectionString: required('ADMIN_OWNER_DATABASE_URL'), max: 1 });
 try {
   if (task === 'install' || task === 'verify-install') {
@@ -69,20 +78,33 @@ try {
         });
         const report = await installAdmin(client, {
           mode,
+          application,
           log: line => console.info(line),
           failAfter,
           changeLogConfirmed: confirmed,
           changeLogFill: process.env['ADMIN_INSTALL_CHANGE_LOG_FILL'] || undefined
         });
-        console.info(`Collaboration install (${report.mode}) applied: ${report.migrations.join(', ')}`);
+        console.info(
+          `Collaboration install (${report.mode}) applied: ${[...report.migrations, ...report.application].join(', ')}`
+        );
       }
-      const deviations = await verifyInstallSet(client, { mode, log: line => console.info(line) });
+      const deviations = await verifyInstallSet(client, { mode, application, log: line => console.info(line) });
       if (deviations.length) {
         console.error(
           `Install set check failed (${deviations.length}):\n${deviations.map(line => `  - ${line}`).join('\n')}`
         );
         process.exitCode = 1;
       } else console.info('Install set check passed');
+    } finally {
+      client.release();
+    }
+  } else if (task === 'application-baseline') {
+    const directory = application ?? required('ADMIN_INSTALL_APPLICATION');
+    const client = await pool.connect();
+    try {
+      const baseline = await generateApplicationBaseline(client, directory, { log: line => console.info(line) });
+      await writeFile(applicationBaselineFile(directory), `${JSON.stringify(baseline, null, 2)}\n`);
+      console.info(`Application baseline written to ${applicationBaselineFile(directory)}`);
     } finally {
       client.release();
     }

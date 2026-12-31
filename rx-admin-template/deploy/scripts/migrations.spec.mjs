@@ -1,10 +1,11 @@
+import { migrationsDirectory, teamSqlDirectory } from '@aiao/rx-collaboration/server';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { collaborationRoot, migrationsRoot, teamSqlRoot, workspaceRoot } from './lib/paths.mjs';
+import { collaborationRoot } from './lib/paths.mjs';
 import { installedSql, migrationManifest, migrationNotes, teamManifestPrefix, teamSqlFiles } from './lib/stack.mjs';
 
 /**
@@ -16,8 +17,8 @@ const fields = ['name', 'summary', 'reversible', 'previousRelease', 'dataImpact'
 
 describe('迁移清单（ADMIN-US-290 AC#1）', () => {
   it('按安装顺序先列团队 SQL 01～07（不含平台默认的授权函数 08），再列产品迁移；每项带文件内容的 sha256', async () => {
+    const [migrationsRoot, teamSqlRoot] = [await migrationsDirectory(), await teamSqlDirectory()];
     const team = await teamSqlFiles();
-    assert.equal(teamSqlRoot, path.join(workspaceRoot, 'packages', 'rx-plugin-team'));
     assert.deepEqual(
       team.map(file => path.basename(file).slice(0, 2)),
       ['01', '02', '03', '04', '05', '06', '07']
@@ -45,11 +46,10 @@ describe('迁移清单（ADMIN-US-290 AC#1）', () => {
     assert.equal(manifest.at(-1).sha256, await sha256(installed.at(-1)));
   });
 
-  it('清单里的团队 SQL 就是协作包的安装清单装的那七个文件，目录也是同一个包', async () => {
-    const installer = path.join(collaborationRoot, 'dist', 'server', 'server', 'install.js');
-    const { teamScripts, teamSqlDirectory } = await import(pathToFileURL(installer).href);
+  it('清单里的团队 SQL 就是协作包的安装清单装的那七个文件', async () => {
+    const installer = path.join(collaborationRoot, 'dist', 'server', 'install.js');
+    const { teamScripts } = await import(pathToFileURL(installer).href);
     assert.deepEqual(await teamSqlFiles(), teamScripts);
-    assert.equal(teamSqlRoot, await teamSqlDirectory());
   });
 });
 

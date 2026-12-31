@@ -16,6 +16,7 @@
         "outputPath": "dist/apps/rx-admin-template-angular",
         "browser": "rx-admin-template/apps/angular/src/main.ts",
         "tsConfig": "rx-admin-template/apps/angular/tsconfig.app.json",
+        "conditions": ["@aiao/source", "module", "production"],
         "assets": [
           {
             "glob": "**/*",
@@ -29,7 +30,7 @@
           },
           {
             "glob": "collaboration-sw.js",
-            "input": "packages/rx-collaboration/public",
+            "input": "rx-admin-template/apps/angular/.generated",
             "output": "/"
           }
         ],
@@ -73,6 +74,7 @@
           "outputHashing": "all"
         },
         "development": {
+          "conditions": ["@aiao/source", "module", "development"],
           "optimization": false,
           "extractLicenses": false,
           "sourceMap": true,
@@ -106,6 +108,7 @@
         "outputPath": "dist/apps/rx-admin-template-angular-e2e",
         "browser": "rx-admin-template/apps/angular/src/main.ts",
         "tsConfig": "rx-admin-template/apps/angular/tsconfig.app.json",
+        "conditions": ["@aiao/source", "module", "production"],
         "fileReplacements": [
           {
             "replace": "rx-admin-template/apps/angular/src/app/app-config.ts",
@@ -129,7 +132,7 @@
           },
           {
             "glob": "collaboration-sw.js",
-            "input": "packages/rx-collaboration/public",
+            "input": "rx-admin-template/apps/angular/.generated",
             "output": "/"
           }
         ],

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { teamAccessScope, type Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { verifyInstallSet } from './install-check.js';
+import { digestOf, overridesOf } from './install-digest.testing.js';
 import {
   detectStartPoint,
   InjectedInstallFailure,
@@ -101,35 +102,6 @@ const person = (name: string): Identity & TestUser => ({
 });
 const products = { lamp: randomUUID(), bulb: randomUUID(), fan: randomUUID(), shade: randomUUID() };
 
-/** 库的摘要：函数、触发器与策略的定义，每张表的授权与每一行（含时间戳），实时消息的条数。两次相同，就是什么都没变。 */
-async function digestOf(pool: pg.Pool): Promise<Record<string, string>> {
-  const { rows } = await pool.query<{ item: string; digest: string }>(`
-    WITH area AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('public', 'admin_private', 'rx_team'))
-    SELECT 'function ' || p.oid::regprocedure AS item, md5(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '')) AS digest
-      FROM pg_proc p JOIN area ON area.oid = p.pronamespace WHERE p.prokind = 'f'
-    UNION ALL
-    SELECT 'trigger ' || t.tgrelid::regclass || '.' || t.tgname, md5(pg_get_triggerdef(t.oid) || t.tgenabled::text)
-      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN area ON area.oid = c.relnamespace WHERE NOT t.tgisinternal
-    UNION ALL
-    SELECT 'policy ' || p.schemaname || '.' || p.tablename || '.' || p.policyname, md5(p::text)
-      FROM pg_policies p JOIN area ON area.nspname = p.schemaname
-    UNION ALL
-    SELECT 'table ' || c.oid::regclass, md5(coalesce(c.relacl::text, '') || query_to_xml(
-        'SELECT t::text AS "row" FROM ' || c.oid::regclass || ' AS t ORDER BY 1', true, false, '')::text)
-      FROM pg_class c JOIN area ON area.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')
-    UNION ALL
-    SELECT 'realtime messages', count(*)::text FROM realtime.messages`);
-  return Object.fromEntries(rows.map(row => [row.item, row.digest]));
-}
-/** 产品覆盖的三个平台函数此刻的定义与执行权。 */
-const overridesOf = async (pool: pg.Pool) =>
-  (
-    await pool.query<{ name: string; definition: string; acl: string }>(
-      `SELECT p.proname AS name, pg_get_functiondef(p.oid) AS definition, p.proacl::text AS acl FROM pg_proc p
-       WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('rx_caller_grants', 'rx_caller_buckets', 'rx_caller_can_edit')
-       ORDER BY 1`
-    )
-  ).rows;
 /** 一张表（可以带条件）有几行。 */
 const countOf = async (pool: pg.Pool, table: string) =>
   Number((await pool.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
@@ -768,7 +740,7 @@ describe.skipIf(!released)(`旧日志里有表里对不上的内容：安装停�
   /** 以部署命令安装（`bootstrap.js --install`），另给这几个变量；返回两路输出与退出状态。 */
   async function install(env: Record<string, string> = {}) {
     const { host, port, password, database } = db.connection;
-    const command = fileURLToPath(new URL('../../dist/server/server/bootstrap.js', import.meta.url));
+    const command = fileURLToPath(new URL('../../dist/server/bootstrap.js', import.meta.url));
     const owner = `postgresql://postgres:${password}@${host}:${port}/${database}`;
     try {
       const { stdout, stderr } = await promisify(execFile)(process.execPath, [command, '--install'], {

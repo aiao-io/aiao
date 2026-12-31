@@ -30,9 +30,6 @@
   ],
   "references": [
     {
-      "path": "../../../packages/rx-test/tsconfig.lib.json"
-    },
-    {
       "path": "../../../packages/rx-react/tsconfig.lib.json"
     },
     {
@@ -42,13 +39,7 @@
       "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-search-react/tsconfig.lib.json"
-    },
-    {
       "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-model-react/tsconfig.lib.json"

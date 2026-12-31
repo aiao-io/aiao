@@ -1,11 +1,14 @@
 /// <reference types="vitest" />
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vitest/config';
+import { sourceAlias } from '../../../packages/rx-collaboration/scripts/source-alias.mjs';
 
 export default defineConfig({
   root: import.meta.dirname,
   cacheDir: '../../../node_modules/.vite/apps/rx-admin-template-vue-test',
   plugins: [vue()],
+  // 协作包取源码：package.json 的默认入口是构建产物，改了协作包要先构建才测得到
+  resolve: { alias: sourceAlias },
   test: {
     name: 'rx-admin-template-vue',
     watch: false,

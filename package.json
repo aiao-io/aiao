@@ -139,7 +139,6 @@
     "@aiao/rx-i18n": "workspace:*",
     "@aiao/rx-i18n-angular": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
-    "@aiao/supabase-dev": "workspace:*",
     "@aiao/supabase-sql": "workspace:*",
     "@analogjs/vite-plugin-angular": "^3.1.0",
     "@analogjs/vitest-angular": "^3.1.0",
@@ -274,6 +273,7 @@
   "workspaces": [
     "packages/*",
     "apps/*",
+    "rx-admin-template",
     "rx-admin-template/apps/*",
     "rx-admin-template/packages/*",
     "modules/orbit",

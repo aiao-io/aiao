@@ -45,16 +45,10 @@
       "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-test/tsconfig.lib.json"
-    },
-    {
       "path": "../../../packages/rx-react/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-plugin-search-react/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
@@ -73,9 +67,6 @@
     },
     {
       "path": "../../../packages/rx-i18n/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-admin-react/tsconfig.lib.json"

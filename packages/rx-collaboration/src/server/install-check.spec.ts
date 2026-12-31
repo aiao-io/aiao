@@ -26,7 +26,6 @@ import {
   retiredAdminTables,
   teamClientAccessSql,
   teamStorageForeignKeys,
-  teamStorageTriggers,
   verifyInstallSet,
   type InstallBaseline,
   type InstallSnapshot,
@@ -575,13 +574,26 @@ describe('安装集核对：留底的旧日志（平台 US-250）', () => {
 });
 
 describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）', () => {
-  /** 阶段 C 装好的库读出来的事实：没有退役的表，外键齐全，目录的两个触发器对普通会话生效，每个 PR 都有 pull_meta。 */
+  /** 阶段 C 装好的库读出来的事实：没有退役的表，外键齐全，每个 PR 都有 pull_meta。 */
   const installed = (): TeamStorageFacts => ({
     retired: [],
     foreignKeys: teamStorageForeignKeys.map(key => ({ ...key, columns: [...key.columns] })),
-    triggers: teamStorageTriggers.map(trigger => ({ ...trigger, enabled: 'O' })),
     pullsWithoutMeta: []
   });
+
+  /** 示例业务挂在主干记录上的两个触发器（构建计划 C15）：7 是逐行 BEFORE INSERT，加 16 是 UPDATE，加 8 是 DELETE。 */
+  const catalogTriggers: InstallSnapshot['triggers'] = {
+    'rx_team.records.check_catalog_item': {
+      function: 'admin_private.check_catalog_item()',
+      type: 23,
+      enabled: true
+    },
+    'rx_team.records.publish_catalog_item': {
+      function: 'admin_private.publish_catalog_item()',
+      type: 29,
+      enabled: true
+    }
+  };
 
   it('退役的表：阶段 C 搬进 rx_team 的九张 Admin 表与 public.shared_records，加上阶段 M 退役的成员表与邀请表', () => {
     expect([...retiredAdminTables].sort()).toEqual(
@@ -637,28 +649,19 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('目录的两个触发器挂在 rx_team.records 上（构建计划 C15）：缺了、调用的函数不对、不是 O（只在 replica 下触发或停用）都报出', () => {
-    expect(teamStorageTriggers).toEqual([
-      { key: 'rx_team.records.check_catalog_item', function: 'admin_private.check_catalog_item()' },
-      { key: 'rx_team.records.publish_catalog_item', function: 'admin_private.publish_catalog_item()' }
-    ]);
-    const [check, publish] = installed().triggers;
-    expect(compareTeamStorage({ ...installed(), triggers: [{ ...publish, enabled: 'R' }] })).toEqual([
-      'missing team storage trigger rx_team.records.check_catalog_item (admin_private.check_catalog_item())',
-      'team storage trigger rx_team.records.publish_catalog_item is not enabled for ordinary sessions (tgenabled R)'
+  it('挂在 rx_team.records 上的触发器记在基线里，与别的触发器一样核对：缺了、调用的函数不对、不对普通会话生效都报出', () => {
+    const [check, publish] = Object.keys(catalogTriggers);
+    const expected = { ...snapshot({}), triggers: catalogTriggers };
+    const found = (triggers: InstallSnapshot['triggers']) =>
+      compareInstallSet(expected, { ...snapshot({}), triggers }).sort();
+    expect(found(catalogTriggers)).toEqual([]);
+    expect(found({ [publish]: { ...catalogTriggers[publish], enabled: false } })).toEqual([
+      `missing trigger ${check}`,
+      `trigger ${publish} is disabled`
     ]);
     expect(
-      compareTeamStorage({
-        ...installed(),
-        triggers: [
-          { ...check, function: 'admin_private.other()' },
-          { ...publish, enabled: 'D' }
-        ]
-      })
-    ).toEqual([
-      'team storage trigger rx_team.records.check_catalog_item calls admin_private.other() instead of admin_private.check_catalog_item()',
-      'team storage trigger rx_team.records.publish_catalog_item is not enabled for ordinary sessions (tgenabled D)'
-    ]);
+      found({ ...catalogTriggers, [check]: { ...catalogTriggers[check], function: 'admin_private.other()' } })
+    ).toEqual([`trigger ${check} differs from the baseline`]);
   });
 
   it('Admin 工作台的每个 PR 都有 pull_meta（pullMetaComplete）：缺的逐个报出', () => {
@@ -674,9 +677,6 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
       expect(baseline.triggers[`${view}.reject_write`], view).toBeUndefined();
     }
     expect(Object.keys(baseline.functions).filter(name => name.startsWith('admin_commit_exchange('))).toEqual([]);
-    for (const trigger of teamStorageTriggers)
-      expect(baseline.triggers[trigger.key], trigger.key).toEqual(
-        expect.objectContaining({ function: trigger.function, enabled: true })
-      );
+    for (const [key, trigger] of Object.entries(catalogTriggers)) expect(baseline.triggers[key], key).toEqual(trigger);
   });
 });

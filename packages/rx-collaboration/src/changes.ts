@@ -49,7 +49,10 @@ function updateOf(entityId: string, before: DataRow, after: DataRow, namespaceOf
 /**
  * 逐记录逐字段比较两份记录，得到把 `before` 变成 `after` 的字段级变更；变更按记录标识排序，同样的输入总得到同样的输出。
  * 新增、删除各一条；同一实体的记录只列出变化的字段；实体变了的记录先删除再新增。
+ * @param before 变更之前的记录
+ * @param after 变更之后的记录
  * @param namespaceOf 实体所属的命名空间，取自数据模式清单；实体不在清单里时由它抛错。
+ * @returns 字段级变更，两边相同时为空数组
  */
 export function diffRecords(before: Records, after: Records, namespaceOf: NamespaceOf): ChangeSet[] {
   const changes: ChangeSet[] = [];
