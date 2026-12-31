@@ -1,15 +1,20 @@
 // 打包后的 package.json 与包内容的规则（`pack.mjs` 用）：纯函数，用例在 tests/package-manifest.spec.ts。
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { packageReferences, pathTo, reachableFiles } from './package-references.mjs';
 
 /** 仓库里的一个 package.json，路径相对仓库根。 */
 const manifestOf = file => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8'));
-/** 只给仓库内的测试用、不随包交付的入口：`./testing` 与它下面的各个入口。 */
-const isInternal = entry => entry === './testing' || entry.startsWith('./testing/');
+/** 只给测试用的入口：`./testing` 与它下面的各个入口。 */
+const isTesting = entry => entry === './testing' || entry.startsWith('./testing/');
 /** 由使用方提供的依赖：各装一份会得到两套实体登记、两个会话客户端或两份 RxJS。`@aiao/*` 全部属于这一类。 */
 const hostDependencies = ['@supabase/supabase-js', 'rxjs'];
 /** 平台包 `@aiao/rx-model` 的包根要用的表格库：它在 rx-model 里是可选 peer，协作包从包根引入，所以必须有。 */
 const tableLibraries = ['@visactor/vtable', '@visactor/vtable-editors'];
+/** 只有测试入口要的平台包与库，都声明成可选 peer。 */
+const testingPlatform = ['@aiao/rx-adapter-pglite'];
+/** 库不限版本：可选 peer 的范围对装着这个库的每个应用都生效，写了范围，不用测试入口、装着别的版本的应用也装不上这个包。 */
+const testingLibraries = { '@playwright/test': '*', 'happy-dom': '*', typescript: '*', vitest: '*' };
 const isPlatform = name => name.startsWith('@aiao/');
 const pick = (record, keep) => Object.fromEntries(Object.entries(record).filter(([name]) => keep(name)));
 const sortKeys = record => Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -19,6 +24,9 @@ function packedEntry(target) {
   return typeof target === 'string' ? target : pick(target, condition => condition !== '@aiao/source');
 }
 
+/** 包要声明的全部平台包，含只有测试入口要的。 */
+export const platformPackages = source => [...Object.keys(source.dependencies).filter(isPlatform), ...testingPlatform];
+
 /**
  * 仓库里的 package.json 换成随包交付的那一份：入口只留编译产物，`@aiao/*` 等改为 peer，仍然 `private`（只以文件安装，不发布）。
  *
@@ -27,13 +35,10 @@ function packedEntry(target) {
  */
 export function packedManifest(source, { version, platformVersion, unreleased }) {
   const exports = Object.fromEntries(
-    Object.entries(source.exports)
-      .filter(([entry]) => !isInternal(entry))
-      .map(([entry, target]) => [entry, packedEntry(target)])
+    Object.entries(source.exports).map(([entry, target]) => [entry, packedEntry(target)])
   );
   const model = manifestOf('packages/rx-model/package.json').peerDependencies;
   const isPeer = name => isPlatform(name) || hostDependencies.includes(name);
-  const platform = Object.keys(source.dependencies).filter(isPlatform);
   const root = manifestOf('package.json').devDependencies;
   return {
     name: source.name,
@@ -51,10 +56,14 @@ export function packedManifest(source, { version, platformVersion, unreleased })
       tslib: root.tslib
     }),
     peerDependencies: sortKeys({
-      ...Object.fromEntries(platform.map(name => [name, platformVersion])),
+      ...Object.fromEntries(platformPackages(source).map(name => [name, platformVersion])),
       ...pick(source.dependencies, name => hostDependencies.includes(name)),
-      ...pick(model, name => tableLibraries.includes(name))
+      ...pick(model, name => tableLibraries.includes(name)),
+      ...testingLibraries
     }),
+    peerDependenciesMeta: Object.fromEntries(
+      [...testingPlatform, ...Object.keys(testingLibraries)].map(name => [name, { optional: true }])
+    ),
     engines: { node: '>=22' },
     ...(unreleased ? { aiaoUnreleased: unreleased } : {})
   };
@@ -103,10 +112,10 @@ export function unreleasedAdvice({ platform, uses }) {
   ].join('\n');
 }
 
-const entryFiles = manifest => [
-  ...Object.values(manifest.exports).flatMap(target => (typeof target === 'string' ? target : Object.values(target))),
-  ...Object.values(manifest.bin)
-];
+/** 入口或命令指向的文件，相对包根。 */
+const filesOf = target =>
+  [...new Set(typeof target === 'string' ? [target] : Object.values(target))].map(file => file.replace(/^\.\//, ''));
+const moduleOf = file => file.replace(/\.(js|d\.ts)$/, '');
 const platformSql = [
   '01-rx-system-tables.sql',
   '02-rx-sync-functions.sql',
@@ -122,30 +131,76 @@ export const installBaselines = Object.freeze([
   'supabase/install-baseline-example.json',
   'supabase/install-baseline-host.json'
 ]);
-const unexpected = /(\.(spec|test|testing|bench)\.|-fixture\.|\.golden\.json$|^src\/|(^|\/)node_modules\/)/;
+/** 测试入口要读的夹具，相对包根；`dist/` 与 `src/` 同级，两边用同一个相对路径读它们。 */
+export const packedFixtures = Object.freeze(['tests/fixtures/collaboration-schema.json', 'tests/fixtures/themes.css']);
+const unexpected = /(\.(spec|test|bench)\.|\.golden\.json$|^src\/|(^|\/)node_modules\/)/;
+/** 只给测试用的文件：测试助手、夹具，与 `./testing` 入口自己。 */
+const testOnly = /(\.testing\.|-fixture\.|^tests\/|^dist\/testing\.)/;
 
 /**
- * 核对要交付的文件：入口与命令都在，安装数据库的文件齐全，没有测试、夹具与源码。
+ * 测试助手与夹具只能从 `./testing*` 入口走到：正式入口或命令引用到就报出，没有一个测试入口用到的也不该在包里。
+ * 类型声明也查，使用方的类型检查会顺着它读到测试文件。
+ */
+function testFileProblems(manifest, files, references) {
+  const exported = Object.entries(manifest.exports);
+  const testing = exported.filter(([entry]) => isTesting(entry)).flatMap(([, target]) => filesOf(target));
+  // 编译产物与它的类型声明算一个：只在实现里引入的，没有声明引用它
+  const used = new Set([...reachableFiles(testing, references).keys()].map(moduleOf));
+  const production = [...exported.filter(([entry]) => !isTesting(entry)), ...Object.entries(manifest.bin)];
+  const reached = production.flatMap(([entry, target]) => {
+    const found = reachableFiles(filesOf(target), references);
+    // 只报从正式文件跨进测试文件的那一处，不列测试文件自己又引用了谁
+    const crossed = [...found].filter(([file, from]) => testOnly.test(file) && !testOnly.test(from ?? ''));
+    return crossed.map(([file]) => `${entry} reaches a test file: ${pathTo(file, found)}`);
+  });
+  const unused = files.filter(file => testOnly.test(file) && !used.has(moduleOf(file)));
+  return [...reached, ...unused.map(file => `unexpected ${file}`)];
+}
+
+/**
+ * 核对要交付的文件：入口、命令与它们引用的文件都在，安装数据库的文件齐全，没有用例与源码，正式入口与命令用不到测试助手和夹具。
  *
  * @param manifest 随包的 package.json
- * @param files 包里的文件，相对包根
+ * @param contents 包里的文件与内容，文件相对包根
  * @param migrations 产品迁移的文件名
  * @returns 逐条的问题，空数组表示通过
  */
-export function packageProblems(manifest, files, migrations) {
-  const present = new Set(files);
+export function packageProblems(manifest, contents, migrations) {
+  const files = [...contents.keys()];
+  const named = Object.entries(manifest.exports).map(([entry, target]) => [
+    manifest.name + entry.slice(1),
+    filesOf(target)
+  ]);
+  const references = packageReferences(contents, new Map(named));
+  const entries = [...Object.values(manifest.exports), ...Object.values(manifest.bin)].flatMap(filesOf);
   const required = [
-    ...entryFiles(manifest).map(file => file.replace(/^\.\//, '')),
     'README.md',
     'public/collaboration-sw.js',
     ...installBaselines,
     ...migrations.map(name => `supabase/migrations/${name}`),
     ...platformSql.map(name => `docker/sql/${name}`)
   ];
+  const absent = file => !contents.has(file);
   return [
-    ...[...new Set(required)].filter(file => !present.has(file)).map(file => `missing ${file}`),
-    ...files.filter(file => unexpected.test(file)).map(file => `unexpected ${file}`)
+    ...required.filter(absent).map(file => `missing ${file}`),
+    ...[...reachableFiles(entries, references)]
+      .filter(([file]) => absent(file))
+      .map(([file, from]) => `missing ${file}${from ? ` (used by ${from})` : ''}`),
+    ...files.filter(file => unexpected.test(file)).map(file => `unexpected ${file}`),
+    ...testFileProblems(manifest, files, references)
   ];
+}
+
+/**
+ * 样式入口换成随包的那一份：类名在编译产物里，改成扫描 `dist`，跳过测试助手。
+ *
+ * @param styles 仓库里的 tailwind.css
+ */
+export function packedStyles(styles) {
+  const scanned = "@source './src/client/**/*.ts';";
+  if (!styles.includes(scanned)) throw new Error(`tailwind.css no longer contains ${scanned}: update packedStyles()`);
+  const packed = ["@source './dist/client/**/*.js';", "@source not './dist/client/**/*.testing.js';"].join('\n');
+  return styles.replaceAll(scanned, packed);
 }
 
 /** 随包复制的平台 SQL，相对 `docker/sql`。 */

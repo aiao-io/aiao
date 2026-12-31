@@ -35,7 +35,7 @@ Epic 使用 `Backlog` / `In Progress` / `Done`。Epic 为 `Backlog` 时，其下
 
 1. 从 [story.template.md](stories/story.template.md) 创建故事，填写 frontmatter、范围、连续编号的 AC 与实现入口。
 2. 应用硬依赖写 `dependsOn: [ADMIN-US-001]`，平台能力写 `capabilities: [rx:US-526]`。没有依赖使用空数组。平台状态不能代替应用验收。
-3. 修改故事后同步 Epic、状态总览、路线图、能力矩阵和验收台账，更新 `updated`。涉及协作跨故事规则时，同时维护 [共享契约](collaboration-contract.md)，不得只在计划中改变授权、版本或状态语义。后续故事改写已 `Done` 故事的 AC 时（含同一批次里先交付的故事），在交付它的同一个 PR 里于原 AC 旁写明接替故事与契约入口，并在本故事里写明改写了哪条 AC，沿用根约定[「验收证据与替代关系」](../../requirements/CONVENTIONS.md#验收证据与替代关系)。
+3. 修改故事后同步 Epic、状态总览、路线图、能力矩阵和验收台账，更新 `updated`。涉及协作跨故事规则时，同时维护 [协作包的契约](../../packages/rx-collaboration/docs/contract.md)；商品、订单、购物车与用户端的规则维护在 [原契约 C14](collaboration-contract.md#c14写入模式直写实体与公开投影)。不得只在计划中改变授权、版本或状态语义。后续故事改写已 `Done` 故事的 AC 时（含同一批次里先交付的故事），在交付它的同一个 PR 里于原 AC 旁写明接替故事与契约入口，并在本故事里写明改写了哪条 AC，沿用根约定[「验收证据与替代关系」](../../requirements/CONVENTIONS.md#验收证据与替代关系)。
 4. 运行应用结构门禁与相关代码验证。AC 全部 ✅ 且硬依赖均已 `Done` 时，在实现 PR 内直接标 `Done`，PR 开出后把链接补进故事的验收证据；验证层级与故事 AC 不同的另记进[验收台账](verification-report.md)；仍有 AC 等待外部证据时保持 `In Review`，那条 AC 保持 ⚠️ 并写明还差什么。
 
 门禁支持当前使用的扁平 YAML 值与行内数组。新增候选 AC 或继承 AC 等格式时，先补齐门禁支持与回归夹具，再登记，避免文档约定超出实际校验。

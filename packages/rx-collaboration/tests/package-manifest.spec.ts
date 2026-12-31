@@ -6,7 +6,9 @@ import {
   installBaselines,
   installSql,
   packageProblems,
+  packedFixtures,
   packedManifest,
+  packedStyles,
   unreleasedAdvice,
   unreleasedMark
 } from '../scripts/package-manifest.mjs';
@@ -61,22 +63,23 @@ describe('打包后的 package.json', () => {
     expect(manifest.types).toBe('./dist/index.d.ts');
   });
 
-  it('带服务端入口与启动、安装两个命令，不带只给测试用的入口', () => {
-    expect(Object.keys(manifest.exports)).toEqual(
-      expect.arrayContaining([
-        '.',
-        './auth',
-        './page',
-        './server',
-        './schema',
-        './offline-shell',
-        './messages',
-        './tailwind.css'
-      ])
-    );
-    expect(Object.keys(source.exports).filter(entry => entry.startsWith('./testing')).length).toBeGreaterThan(1);
-    expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([]);
+  it('入口一个不少，四个测试入口也在内；带启动与安装两个命令', () => {
+    expect(Object.keys(manifest.exports)).toEqual(Object.keys(source.exports));
+    expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([
+      './testing',
+      './testing/e2e',
+      './testing/server',
+      './testing/source'
+    ]);
     expect(manifest.bin).toEqual(source.bin);
+  });
+
+  it('只有测试入口要的库是可选 peer，不限版本：不用测试入口的应用装着哪个版本都不冲突', () => {
+    const libraries = ['@playwright/test', 'happy-dom', 'typescript', 'vitest'];
+    const optional = ['@aiao/rx-adapter-pglite', ...libraries];
+    expect(manifest.peerDependenciesMeta).toEqual(Object.fromEntries(optional.map(name => [name, { optional: true }])));
+    expect(manifest.peerDependencies['@aiao/rx-adapter-pglite']).toBe('0.0.31');
+    for (const name of libraries) expect(manifest.peerDependencies[name], name).toBe('*');
   });
 
   it('@aiao/*、supabase-js 与 rxjs 是 peer，使用方不会装出两份；没有任何 workspace: 依赖', () => {
@@ -128,7 +131,13 @@ describe('包内容核对', () => {
     ),
     ...Object.values(manifest.bin as Record<string, string>).map(value => value.slice(2))
   ];
-  const problems = (files: string[]) => packageProblems(manifest, files, migrations);
+  /** 核对这些文件；`texts` 给出其中几个的内容，其余是空文件。 */
+  const problems = (files: string[], texts: Record<string, string> = {}) =>
+    packageProblems(
+      manifest,
+      new Map([...files, ...Object.keys(texts)].map(file => [file, texts[file] ?? ''])),
+      migrations
+    );
 
   it('齐全时没有问题', () => {
     expect(problems(complete)).toEqual([]);
@@ -160,9 +169,133 @@ describe('包内容核对', () => {
     for (const file of installBaselines)
       expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
   });
-  it('混进测试、夹具或 .ts 源码时报出', () => {
-    const extra = ['dist/client/x.spec.js', 'dist/server/y.testing.js', 'dist/server/edge-fixture.js', 'src/index.ts'];
-    expect(problems([...complete, ...extra])).toEqual(expect.arrayContaining(extra.map(file => `unexpected ${file}`)));
+  it('混进用例、没有测试入口用到的测试助手与夹具、.ts 源码时报出', () => {
+    const extra = [
+      'dist/client/x.spec.js',
+      'dist/server/y.testing.js',
+      'dist/server/edge-fixture.js',
+      'tests/fixtures/other.json',
+      'src/index.ts'
+    ];
+    expect(problems([...complete, ...extra]).sort()).toEqual(extra.map(file => `unexpected ${file}`).sort());
+  });
+});
+
+describe('测试助手与夹具只能从 ./testing* 入口走到', () => {
+  const reads = (file: string) => `readFileSync(new URL('${file}', import.meta.url), 'utf8');`;
+  /** 只看引用关系：入口与命令写成给出的内容，核对出的问题里去掉安装文件那些。 */
+  const problems = (texts: Record<string, string>) =>
+    packageProblems(manifest, new Map(Object.entries(texts)), []).filter(line => !line.startsWith('missing '));
+
+  it('测试入口经别的文件用到助手、夹具与夹具文件：通过', () => {
+    expect(
+      problems({
+        'dist/server.testing.js': "export { a } from './server/a.testing.js';",
+        'dist/server.testing.d.ts': "export { a } from './server/a.testing.js';",
+        'dist/server/a.testing.js': `import './helper.js'; ${reads('../../tests/fixtures/a.json')}`,
+        'dist/server/a.testing.d.ts': '',
+        'dist/server/helper.js': "import('./realtime-fixture.js');",
+        'dist/server/realtime-fixture.js': '',
+        // 只在实现里引入，没有一份类型声明引用它的声明
+        'dist/server/realtime-fixture.d.ts': '',
+        'tests/fixtures/a.json': '{}'
+      })
+    ).toEqual([]);
+  });
+
+  const helper = { 'dist/testing.js': "import './a.testing.js';", 'dist/a.testing.js': '' };
+  const reached: [string, Record<string, string>, string][] = [
+    [
+      '隔着一个正式文件引用',
+      { ...helper, 'dist/server/index.js': "import './b.js';", 'dist/server/b.js': "export * from '../a.testing.js';" },
+      './server reaches a test file: dist/server/index.js -> dist/server/b.js -> dist/a.testing.js'
+    ],
+    [
+      '命令按需载入',
+      { ...helper, 'dist/server/main.js': "const load = () => import('../a.testing.js');" },
+      'rx-admin-collaboration-serve reaches a test file: dist/server/main.js -> dist/a.testing.js'
+    ],
+    [
+      '引用测试入口自己',
+      { 'dist/testing.js': '', 'dist/auth.js': "import { grantsSession } from './testing.js';" },
+      './auth reaches a test file: dist/auth.js -> dist/testing.js'
+    ],
+    [
+      '类型声明里引用：编译产物里没有这条引用，使用方的类型检查却要读到它',
+      {
+        'dist/testing.d.ts': "export * from './a.testing.js';",
+        'dist/a.testing.d.ts': '',
+        'dist/schema-tools.d.ts': "export declare const tools: import('./a.testing.js').Tools;"
+      },
+      './schema reaches a test file: dist/schema-tools.d.ts -> dist/a.testing.d.ts'
+    ],
+    [
+      '读夹具文件',
+      {
+        'dist/testing.js': reads('../tests/fixtures/a.json'),
+        'dist/page.js': reads('../tests/fixtures/a.json'),
+        'tests/fixtures/a.json': '{}'
+      },
+      './page reaches a test file: dist/page.js -> tests/fixtures/a.json'
+    ],
+    [
+      '读同目录的文件，地址不以点开头',
+      { ...helper, 'dist/page.js': reads('a.testing.js') },
+      './page reaches a test file: dist/page.js -> dist/a.testing.js'
+    ],
+    [
+      '按包名引用测试入口',
+      { 'dist/testing.js': '', 'dist/testing.d.ts': '', 'dist/auth.js': `import '${manifest.name}/testing';` },
+      './auth reaches a test file: dist/auth.js -> dist/testing.js'
+    ],
+    [
+      '类型声明里按包名引用测试入口',
+      {
+        'dist/testing.js': '',
+        'dist/testing.d.ts': '',
+        'dist/auth.d.ts': `export type { Helper } from '${manifest.name}/testing';`
+      },
+      './auth reaches a test file: dist/auth.d.ts -> dist/testing.d.ts'
+    ]
+  ];
+  it.each(reached)('正式入口或命令走到测试文件时报出是哪个入口、经过哪些文件：%s', (_how, texts, problem) => {
+    expect(problems(texts)).toEqual([problem]);
+  });
+
+  it('网址与绝对路径不当成包里的文件', () => {
+    const texts = {
+      'dist/page.js': `${reads('https://example.com/a.testing.js')} ${reads('/a.testing.js')} import 'rxjs';`
+    };
+    expect(packageProblems(manifest, new Map(Object.entries(texts)), []).filter(line => /used by/.test(line))).toEqual(
+      []
+    );
+  });
+
+  it('引用了包里没有的文件时报出是谁引用的', () => {
+    const texts = { 'dist/source-checks.testing.js': reads('../tests/fixtures/gone.css') };
+    expect(packageProblems(manifest, new Map(Object.entries(texts)), [])).toContain(
+      'missing tests/fixtures/gone.css (used by dist/source-checks.testing.js)'
+    );
+  });
+
+  it('随包的夹具都在仓库里', () => {
+    expect(packedFixtures.length).toBeGreaterThan(0);
+    for (const file of packedFixtures) expect(existsSync(new URL(`../${file}`, import.meta.url)), file).toBe(true);
+  });
+});
+
+describe('随包的样式入口', () => {
+  const styles = readFileSync(new URL('../tailwind.css', import.meta.url), 'utf8');
+
+  it('扫描编译产物，不扫描测试助手：它们写的类名不进应用的样式', () => {
+    const rules = packedStyles(styles)
+      .split('\n')
+      .filter(line => line.startsWith('@'));
+    expect(rules).toEqual(["@source './dist/client/**/*.js';", "@source not './dist/client/**/*.testing.js';"]);
+  });
+
+  it('源码里的扫描规则改了写法时停下，不打出一份没有规则的样式', () => {
+    expect(() => packedStyles("@source './src/**/*.ts';")).toThrow(/tailwind\.css/);
   });
 });
 

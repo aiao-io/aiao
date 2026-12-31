@@ -9,6 +9,7 @@ const collaboration = 'rx-collaboration-e2e:e2e';
 const spec = 'packages/rx/src/__tests__/AiaoRx.config-freeze.spec.ts';
 const appSpec = 'rx-admin-template/apps/storefront/src/app/storefront.spec.ts';
 const roadmap = 'rx-admin-template/requirements/roadmap.md';
+const contract = 'packages/rx-collaboration/docs/contract.md';
 const runtime = [
   'packages/rx/src/index.ts',
   'rx-admin-template/apps/storefront/src/app/storefront.ts',
@@ -77,6 +78,16 @@ test('只改上游单测、管理台需求文档、越界检查或检查用的�
   assert.equal(tasks[fullstack], undefined);
 });
 
+test('只改协作包的规则文档，只跑单测：不构建、不打包，也不启动浏览器用例、集成用例与全栈 E2E', () => {
+  const targets = 'test test-browser test-integration build build-edge build-pages build-e2e pack-consumer e2e';
+  const tasks = Object.keys(affected([contract], targets));
+  assert.ok(tasks.includes('rx-collaboration:test'));
+  assert.deepEqual(
+    tasks.filter(task => !task.endsWith(':test')),
+    []
+  );
+});
+
 test('只改 rx-admin 三端共用的浏览器用例：只重跑三端的浏览器测试与类型检查，不重新构建三个包，也不启动全栈 E2E', () => {
   const shared = 'modules/admin-shell-cases/src/cases/tabs.ts';
   const tasks = Object.keys(affected([shared], 'build test test-browser e2e release-consumers headless-consumer'));
@@ -143,6 +154,8 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-collaboration/README.md',
     'packages/rx-collaboration/scripts/package-manifest.mjs',
     'packages/rx-collaboration/src/auth.ts',
+    'packages/rx-collaboration/src/server/test-database.testing.ts',
+    'packages/rx-collaboration/tests/fixtures/themes.css',
     'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
     ...packedPlatformSql.map(file => `docker/sql/${file}`),
     'packages/rx-model/src/index.ts',

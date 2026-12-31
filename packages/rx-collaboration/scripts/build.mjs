@@ -1,5 +1,5 @@
 // 编译到 dist/（Nx 目标 `build`），供普通 Node 脚本与 Playwright 按包名加载：布局与 pack.mjs 打出的 tgz 相同，
-// 另带夹具与只给测试用的入口（tsconfig.dist.json）。
+// 另带脚本用的夹具（tsconfig.dist.json）。
 import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';

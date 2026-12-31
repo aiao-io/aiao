@@ -185,7 +185,7 @@ pnpm run publish --tag=next   # 发候选版 x.y.z-rc.N
 
 1. 版本号改成 `x.y.z-rc.N`，把标签 `vx.y.z-rc.N` 推到远端，用 `--tag=next` 发布。候选版只扫描：有仓库用到平台包却没登记，就停下。
 2. 每个使用方开一个从 `chore/aiao-rx-x.y.z` 到默认分支的 PR，装上这个候选版，跑绿自己的 CI。没有锁文件的仓库要写死候选版的版本号，不能写范围，也不能用别名或覆盖项。
-3. 在候选标签上手动运行 `main.yml` 与 `admin-deploy-acceptance.yml`。
+3. 在候选标签上手动运行 `main.yml`、`admin-deploy-acceptance.yml` 与 `admin-benchmark.yml`（`job` 选 `collaboration`）。
 4. 版本号改成 `x.y.z`，把标签 `vx.y.z` 推到远端再发布。下面任何一种情况都会停下：没有升级 PR 或 PR 有冲突；PR 上有任何一项检查失败、被跳过、被取消或还没跑完，清单没点名的工作流与 CodeQL 告警也算；锁文件里混着别的平台版本；写死的提交对不上；候选版之后除了版本号和文档还改了别的。最后一种要再出一个候选版，使用方重跑。
 
 想看还差谁，单独运行 `node scripts/release-downstream-gate.mjs`。它只读 GitHub，用本机 `gh` 的登录，这个登录要看得到 aiao-io 的全部仓库；读取出错也算没通过。

@@ -11,8 +11,6 @@
  * - `boundary/at-switch.json`：模板还在本仓库时去不掉的，切换时由 T31、T32 改写。包括 `tsconfig` 与构建配置、根目录的产物、
  *   Nx 的 `inputs` 与依赖（CI 靠它们选中用例，新增的也登记在这里），以及两边在同一个仓库里才有意义的：`gitState()` 查协作包
  *   有没有未提交的改动、开发导航里的协作包命令与链接、隔离检查与它用例里的依赖图、本检查自己。
- *
- * 协作包的四个 `./testing*` 入口现在不随包交付，由 T13 放进包里，不算越界。
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
@@ -39,15 +37,13 @@ const tracked = (cwd, ...patterns) =>
 export const scannedFiles = root => tracked(path.join(root, product), '.').filter(file => !unscanned.test(file));
 
 /**
- * 模板可以用的协作包入口：打包时留下的，加上 `./testing*`。
+ * 模板可以用的协作包入口：打包之后还在的。
  *
  * @param manifest 协作包的 package.json
  */
 export function allowedEntries(manifest) {
   const { version } = manifest;
-  const packed = packedManifest(manifest, { version, platformVersion: version }).exports;
-  const testing = Object.keys(manifest.exports).filter(entry => /^\.\/testing(\/|$)/.test(entry));
-  return new Set([...Object.keys(packed), ...testing]);
+  return new Set(Object.keys(packedManifest(manifest, { version, platformVersion: version }).exports));
 }
 
 /** 模板之外的 Nx 项目：名称 → 相对仓库根的目录。 */

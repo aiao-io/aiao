@@ -6,7 +6,10 @@ import { documentProblems } from '../src/source-checks.testing.js';
 /** 协作包的目录。 */
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 
-/** 文档核对的范围（ADMIN-US-228）：协作包自己的 README；应用的文档由应用拿同一个函数核对。 */
+/**
+ * 文档核对的范围（ADMIN-US-228）：协作包自己的 README；应用的文档由应用拿同一个函数核对。协作契约（docs/contract.md）不在内：
+ * 它的词汇表要列出停用说法，条文也照原文用「事务提交」「日志同步」。
+ */
 const documents = ['README.md'] as const;
 
 const read = (path: string) => readFileSync(`${packageRoot}${path}`, 'utf8');

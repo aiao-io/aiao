@@ -3,6 +3,5 @@
     "outDir": "dist"
   },
   "exclude": ["src/**/*.spec.ts", "src/**/*.testing.ts", "src/testing.ts"],
-  "extends": "./tsconfig.package.json",
-  "files": ["src/testing.ts", "src/e2e.testing.ts", "src/server.testing.ts", "src/source-checks.testing.ts"]
+  "extends": "./tsconfig.package.json"
 }

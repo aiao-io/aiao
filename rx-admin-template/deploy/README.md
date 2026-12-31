@@ -359,7 +359,9 @@ pnpm nx run rx-admin-template:migration-check
 
 对部署地址跑 e2e 用协作包的「已部署目标」模式（`ADMIN_E2E_TARGET=deployed`，`rx-admin-template-fullstack-e2e:e2e-deployed`）：三端打部署出的前端地址，不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`——账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的成员与邀请 RPC（ADMIN-US-290 阶段 M）、令牌来自真实的验证码登录。service key 与所有者连接只在测试侧，由运行环境给出（`ADMIN_E2E_SUPABASE_URL`、`ADMIN_E2E_ANON_KEY`、`ADMIN_E2E_SERVICE_KEY`、`ADMIN_E2E_OWNER_DATABASE_URL`、`ADMIN_E2E_WEB_URLS`、`ADMIN_E2E_FIXTURES_PORT`）；对 staging 跑时由 CI 的密钥提供同样的变量。
 
-ADMIN-US-270 在这张表之外另核对三件事：`env-check` 的 `configuration` 一节核对 JWKS 只有非对称公钥、access token 为 ES256 且有效期 10～15 分钟、命令入口拒绝共享密钥签的 HS256 令牌、`db-max-rows` 不小于 500、GoTrue 经 SMTP 发信且不自动确认邮箱（AC#1）；`e2e-local` 有用例被跳过或一条没跑就判失败，运行前后核对发布标识，三端都跑时做三端比对（AC#5、AC#6，回滚演练的冒烟同一口径）；`backup-drill` 演练整库备份与恢复（AC#11）。CI 的 `.github/workflows/admin-deploy-acceptance.yml` 在全新的预演栈上按顺序跑这十步（迁移核对、发布与失败演练、密钥与配置、验证码邮件、三端协作 e2e 与 RLS、规模与归档、监控、回滚、基准、备份），`collect-evidence` 的输出目录整个作为制品上传，ADMIN-US-270 新增的几份以 `us270-` 开头。
+ADMIN-US-270 在这张表之外另核对三件事：`env-check` 的 `configuration` 一节核对 JWKS 只有非对称公钥、access token 为 ES256 且有效期 10～15 分钟、命令入口拒绝共享密钥签的 HS256 令牌、`db-max-rows` 不小于 500、GoTrue 经 SMTP 发信且不自动确认邮箱（AC#1）；`e2e-local` 有用例被跳过或一条没跑就判失败，运行前后核对发布标识，三端都跑时做三端比对（AC#5、AC#6，回滚演练的冒烟同一口径）；`backup-drill` 演练整库备份与恢复（AC#11）。CI 的 `.github/workflows/admin-deploy-acceptance.yml` 在全新的预演栈上按顺序跑这九步（迁移核对、发布与失败演练、密钥与配置、验证码邮件、三端协作 e2e 与 RLS、规模与归档、监控、回滚、备份），`collect-evidence` 的输出目录整个作为制品上传，ADMIN-US-270 新增的备份演练以 `us270-` 开头。
+
+协作包自己的两项基准 `benchmark-growth` 与 `benchmark-edge`（ADMIN-US-270 AC#7）不在部署验收里，`collect-evidence` 也不收它们：它们自己起临时容器，不碰预演栈，由平台仓库的基准工作流 `.github/workflows/admin-benchmark.yml` 手动跑（`-f job=collaboration`），报告在制品 `admin-collaboration-benchmark` 里。
 
 `pnpm nx run rx-admin-template:collect-evidence` 把 `.state/` 里各项最近一次的结果写成可以入库的 JSON（每个 AC 一份），写完逐字节搜 `.env.local` 里的每个密钥，出现任何一个就删掉输出并报错。输出目录默认 `evidence/local-preview-<日期>/`，可用 `-- --out <目录>` 指定：目录不存在或为空就直接写；非空时只有在 `evidence/` 之下并加 `--force` 才先清空再写（所以同一天重跑要加 `--force`，已入库的证据不会被静默抹掉）；`evidence/` 之外的非空目录（包括拼错的 `--out`）一律报错退出、不删任何东西，`--out` 缺值也报错。
 
@@ -387,11 +389,11 @@ pnpm nx run rx-collaboration:sql-templates-parity
 pnpm nx run rx-collaboration:test-deno
 ```
 
-要把结果归档成证据时，另跑 `benchmark-growth` 与 `benchmark-edge`（`BENCH_OUT` 指到 `.state/acceptance/benchmark-growth-<时刻>.json` 与 `benchmark-edge-<时刻>.json`），最后执行 `collect-evidence -- --out deploy/evidence/<目录>`。它不会替你核对上面每一步都做了：
+要把结果归档成证据时，最后执行 `collect-evidence -- --out deploy/evidence/<目录>`。它不会替你核对上面每一步都做了：
 
-- 缺了就报错、不写任何文件的：`migration-check`、`failure-drill`、`env-check`、`retention-check`、`monitor-drill`、`rollback-drill`、`backup-drill` 与两个基准的结果；
+- 缺了就报错、不写任何文件的：`migration-check`、`failure-drill`、`env-check`、`retention-check`、`monitor-drill`、`rollback-drill` 与 `backup-drill` 的结果；
 - 缺了不报错的：两次 `e2e-local`（验证码、三端协作与 RLS）的记录取自 `.state/acceptance.jsonl`，没有跑过时 `ac4-otp.json`、`ac5-e2e.json` 里的 `runs` 是空列表，归档之前要打开核对；
-- 不收的：`verify-install`、`secrets-check`、`e2e:guard`、`sql-templates-parity` 与 `test-deno` 的结果，另行记录。
+- 不收的：`verify-install`、`secrets-check`、`e2e:guard`、`sql-templates-parity`、`test-deno` 与协作包两项基准的结果，另行记录。
 
 按这个顺序重建的记录见下文[切换后从零重建的证据](#切换后从零重建的证据admin-us-290-阶段-f)。
 
@@ -451,7 +453,7 @@ pnpm nx run rx-collaboration:test-deno
 
 这一次在**本地预演栈**上做，不是真实环境的部署，与真实 Supabase 的差别见第 9 节。演练由仓库自己的工作流「Admin deploy acceptance」（`.github/workflows/admin-deploy-acceptance.yml`）在 GitHub 的 runner 上、全新的预演栈里跑：代码在 `fd269aca`，运行 [51058689009](https://github.com/aiao-io/aiao/actions/runs/51058689009)，日期 2026-12-22。发布：A `r20261222-123859-fd269ac`、回滚演练里的 B `r20261222-130505-fd269ac`。工作流的制品 `admin-deploy-evidence` 归档在 [`evidence/local-preview-us290-phase-f/`](evidence/local-preview-us290-phase-f/)；制品里没有的几项另外跑，单列一行。
 
-次序与上文[切换后从零重建](#admin-us-290-切换后从零重建)相同；两个基准在工作流里排在备份演练之前。
+次序与上文[切换后从零重建](#admin-us-290-切换后从零重建)相同；当时两项基准也在这个工作流里，排在备份演练之前。
 
 | 步骤                                 | 证据文件                                             | 结果                                                                                                                                                |
 | ------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -537,7 +539,7 @@ pnpm nx run rx-collaboration:test-deno
      --out "$RUNNER_TEMP/admin-hosted-e2e.json"
    ```
 
-   脚本在运行前后核对三端在线首页、公开配置中的 Supabase 项目及健康检查中的发布 ID。证据 JSON 记录发布 ID、首页摘要和每个项目的结果。三端同一组用例和 RLS 均通过时才算通过。`@local-fixture` 标记的预演数据或专用前端用例继续在本机隔离栈运行。归档该 JSON 到这次发布的 CI 制品，再按 `benchmark-edge` 的规模复测托管函数的冷启动和 CPU 计量（只在托管环境核对；预演栈上的资源基准是 ADMIN-US-270 AC#7）。
+   脚本在运行前后核对三端在线首页、公开配置中的 Supabase 项目及健康检查中的发布 ID。证据 JSON 记录发布 ID、首页摘要和每个项目的结果。三端同一组用例和 RLS 均通过时才算通过。`@local-fixture` 标记的预演数据或专用前端用例继续在本机隔离栈运行。归档该 JSON 到这次发布的 CI 制品，再按 `benchmark-edge` 的规模复测托管函数的冷启动和 CPU 计量（只在托管环境核对；按线上限额的本地资源基准是 ADMIN-US-270 AC#7）。
 
 7. 在获准的专用 staging 项目上复验规模预算与 pg_cron 定时归档（预演栈上的对应项是 ADMIN-US-270 AC#8，定时作业只在这里核对）。运行前完成产品迁移、部署函数并启用 `pg_cron` 的运行日志。归档作业作用于数据库里的全部工作台。复验开始前，项目的工作台列表须为空，运行期间只保留本次夹具。
 

@@ -193,11 +193,11 @@ export const writePnpmWorkspace = (root, overrides, { store } = {}) =>
 
 /**
  * 同一批 tgz 分别用 npm 与 pnpm 安装（消费者不在工作区内，不经 workspace links / tsconfig paths）。
- * 成功返回 `{ failed: false }`；失败时返回非零退出与完整输出，由调用方按组合断言。
+ * 成功返回 `{ failed: false }`；失败时返回非零退出与完整输出，由调用方按组合断言。`flags` 是另外给包管理器的参数。
  */
-export const install = async (manager, root) => {
-  const pnpm = ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile'];
-  const npm = ['install', '--no-audit', '--no-fund', '--ignore-scripts'];
+export const install = async (manager, root, flags = []) => {
+  const pnpm = ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile', ...flags];
+  const npm = ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...flags];
   const attempts =
     manager === 'npm' ?
       [npm, npm] // npm 不用 --prefer-offline：大 packument（@angular/*）的坏缓存会以「Found: X@undefined」的假冲突炸掉全新解析；失败重试一次。
