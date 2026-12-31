@@ -1,7 +1,8 @@
 /**
  * 在 npm 上给全部公开包登记 trusted publisher：只有本仓库的 `publish.yml`、在 `npm` 环境里运行时，才能发布这些包。
  *
- * 由有发布权限的人在本机跑一次。每个包先查登记（`npm trust list`）：一致就跳过，没有就新建，所以中途断了重跑会接着做。
+ * 由有发布权限的人在本机跑一次。每个包先查登记（`npm trust list`）：都一致就跳过，没有就新建，所以中途断了重跑会接着做。
+ * 一个包可以同时有几条登记，任何一条都能换到发布凭据，所以有一条不一致就停下。
  *
  * - 登记后 2 天内要有一次发布成功，否则失效。所以在第一次用流水线发布的前一刻才跑。
  * - 失效的登记在列表里看不出来：用 `--recreate <包名…>` 删掉重建。重建也重新计 2 天，只对还没用流水线发布过的包做。
@@ -90,7 +91,11 @@ const FAILURES = [
   [/code EOTP\b/, '2FA 没有通过。', `弹出验证时在浏览器里确认，并勾选「5 分钟内不再验证」。${RERUN}`],
   [/code (ENEEDAUTH|E401)\b/, 'npm 登录已失效。', `先运行 npm login。${RERUN}`],
   [/code E403\b/, '当前账号没有这个包的权限，或账号没有开 2FA。', `换有权限的账号，或先开 2FA。${RERUN}`],
-  [/code E404\b/, 'npm 上没有这个包，或当前账号看不到它。', '新包要先用 pnpm run publish 在本机发第一版，再登记。'],
+  [
+    /code E404\b/,
+    'npm 上没有这个包，或当前账号看不到它。',
+    '新包要先手工发第一版（含新包的那个版本整批用 pnpm run publish 发），再登记。'
+  ],
   [/code E409\b/, '这个包已经有登记。', '用 npm trust list <包名> 看是什么，要换掉就加 --recreate <包名>。'],
   [/code E429\b/, '请求太频繁，被 npm 限流。', `等几分钟。${RERUN}`]
 ];
@@ -132,17 +137,25 @@ async function change(npm, name, args, sleep) {
 const describe = ({ type, repository, file, environment, permissions = [] }) =>
   `${type} ${repository ?? ''} ${file ?? ''}，环境 ${environment ?? '没写'}，权限 ${permissions.join('、') || '没写'}`;
 
+/** 只删多出来的，不建议 `--recreate`：它连正确的那条也重建，又要在 2 天内发布成功一次。 */
+const unexpectedError = (name, entries) =>
+  new Error(
+    [
+      `${name} 已有别的登记，它们也能换到发布凭据：`,
+      ...entries.map(entry => `   ${describe(entry)}`),
+      `   下一步：确认不要了就逐条删掉，再重跑同一条命令：`,
+      ...entries.map(({ id }) => `   npm trust revoke ${name} --id=${id} ${REGISTRY_FLAG}`)
+    ].join('\n')
+  );
+
 /** @returns {Promise<boolean>} 是否新建了登记 */
 async function trustPackage(name, { repository, recreate, npm, sleep, log }) {
   const existing = await listTrust(npm, name);
-  if (!recreate && existing.some(entry => isExpected(entry, repository))) {
+  const unexpected = existing.filter(entry => !isExpected(entry, repository));
+  if (!recreate && unexpected.length > 0) throw unexpectedError(name, unexpected);
+  if (!recreate && existing.length > 0) {
     log(`⏭️  已登记 ${name}`);
     return false;
-  }
-  if (!recreate && existing.length > 0) {
-    throw new Error(
-      `${name} 已有别的登记：${existing.map(describe).join('；')}。\n   下一步：确认不要了，就加 --recreate ${name} 换掉。`
-    );
   }
   for (const { id } of existing) {
     log(`🗑  删掉 ${name} 的登记 ${id}`);

@@ -3,8 +3,8 @@
  *
  *   tag          标签名与包版本一致，远端标签指向当前提交，提交在 `main` 上；把版本与分发标签写进 `GITHUB_OUTPUT`
  *   downstream   使用方检查已经在维护者本机通过，记在这个提交的状态里
- *   environment  `npm` 环境配了审批人、限定了可以部署的分支与标签。环境不存在时 GitHub 会自动建一个没有任何规则的
- *                同名环境，那样点一下运行就直接发布，所以先查
+ *   environment  `npm` 环境配了审批人、只有 `v*` 标签能部署、管理员也不能跳过审批。环境不存在时 GitHub 会自动建一个
+ *                没有任何规则的同名环境，那样点一下运行就直接发布，所以先查
  *
  * 只用 Node 自带模块、`git` 与 `gh`，不需要安装依赖。
  *
@@ -75,12 +75,14 @@ async function checkEnvironment({ env, run }) {
   });
   const problems = [
     ...(environment.protection_rules.some(({ type }) => type === 'required_reviewers') ? [] : ['没有指定审批人']),
-    ...((await deploysOnlyVersionTags(github, endpoint, environment)) ? [] : ['没有限定只有 v* 标签能部署'])
+    ...((await deploysOnlyVersionTags(github, endpoint, environment)) ? [] : ['没有限定只有 v* 标签能部署']),
+    // GitHub 默认允许管理员跳过审批，直接放行部署
+    ...(environment.can_admins_bypass === false ? [] : ['没有禁止管理员跳过审批'])
   ];
   if (problems.length > 0) {
     throw new Error(`${PUBLISH_ENVIRONMENT} 环境${problems.join('、')}，已停止发布：到 ${settings} 补上。`);
   }
-  return `${PUBLISH_ENVIRONMENT} 环境有审批人，只有 v* 标签能部署`;
+  return `${PUBLISH_ENVIRONMENT} 环境有审批人，只有 v* 标签能部署，管理员不能跳过审批`;
 }
 
 const CHECKS = { tag: checkTag, downstream: checkDownstream, environment: checkEnvironment };

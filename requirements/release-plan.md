@@ -4,7 +4,7 @@
 
 ## 现在的处境（一屏）
 
-- 发布时间由 owner 决定。平时在发布标签上手动运行 `publish.yml`，由 GitHub Actions 用 npm trusted publishing 发布，`npm` 环境的审批人同意之后才开始（[US-607](stories/tooling/US-607-publish-from-github-actions.md)）；`pnpm run publish` 留给本地 Verdaccio、新包首发与紧急情况。流水线还没有真实发布过，第一次用之前先做[首次设置](../CONTRIBUTING.zh-CN.md#首次设置自动发布)。
+- 发布时间由 owner 决定。平时在发布标签上手动运行 `publish.yml`，由 GitHub Actions 用 npm trusted publishing 发布，`npm` 环境的审批人同意之后才开始（[US-607](stories/tooling/US-607-publish-from-github-actions.md)）；`pnpm run publish` 留给本地 Verdaccio、含新包的版本与紧急情况。流水线还没有真实发布过，第一次用之前先做[首次设置](../CONTRIBUTING.zh-CN.md#首次设置自动发布)。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
 - `0.0.33` 是当前已发布基线，2026-12-29 发布，`v0.0.33` 已在 `main` 上。它是 `normal` 发布，系统 schema 10、codec 1，见 [CHANGELOG](../CHANGELOG.md#0033-2026-12-29)。

@@ -7,7 +7,10 @@ name: publish
 #   gh workflow run publish.yml --ref v0.1.0 -f dry-run=false   # 发布，到 npm 环境的审批人点同意才开始
 #
 # 中途失败：在这次运行的页面点「Re-run failed jobs」，用同一批文件续发，已发布的包自动跳过。
-# 不要重新触发一次：重新构建的文件与已发布的不一样时，流水线会停下。
+# 不要重新触发一次，也不要点「Re-run all jobs」：重新构建的文件与已发布的不一样时，流水线会停下。点过 Re-run all jobs
+# 之后，原来那批文件也用不上了（再点 Re-run failed jobs 会先重新打包），只能换新版本号。
+#
+# 有 npm 上还没有的新包时，这个版本不能用流水线发，要整批手工发。
 #
 # npm 上的登记写着这个文件名和 `npm` 环境：改名、换环境都要重新登记全部包（`pnpm release:trust --recreate --all`）。
 # 流程、首次设置与应急办法见 CONTRIBUTING.zh-CN.md 的「版本发布」。
@@ -120,7 +123,8 @@ jobs:
         id: pack
         run: node scripts/release-pack.mjs --out="$RUNNER_TEMP/release"
 
-      # 排在上传之前：线上已有不同内容时在这里停下，不覆盖上一次尝试留下的那批文件。
+      # 有新包、或线上已有不同内容时停在这里，不用等到审批之后。
+      # 不复用上一次尝试留下的文件：同一次运行里跑测试的任务也能覆盖产物，照它重算摘要，发布任务的核对就没有意义了。
       - name: Show publish plan
         env:
           MANIFEST_SHA256: ${{ steps.pack.outputs.manifest-sha256 }}

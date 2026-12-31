@@ -89,8 +89,8 @@ test('publish 不安装依赖、不构建、不恢复缓存，只跑发布脚本
   assert.match(job('publish'), /MANIFEST_SHA256: \$\{\{ needs\.pack\.outputs\.manifest-sha256 \}\}/);
 });
 
-test('pack 不恢复 Nx 缓存；上传前先核对线上，不覆盖上一次的文件', () => {
-  assert.doesNotMatch(job('pack'), /nx-cache/);
+test('pack 不恢复 Nx 缓存，不用产物里的旧文件；上传前先核对线上', () => {
+  assert.doesNotMatch(job('pack'), /nx-cache|download-artifact/);
   const steps = extractSteps(jobLines('pack')).map(effective);
   const position = text => steps.findIndex(step => step.includes(text));
   assert.ok(position('release-pack.mjs') < position('publish-tarballs.mjs'));

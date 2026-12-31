@@ -118,7 +118,7 @@ test('downstream：读这个提交的状态，版本取自包', async () => {
   await assert.rejects(check('downstream', answer('0.1.0-rc.1')), /没有 0\.1\.0 的使用方检查通过记录/);
 });
 
-test('environment：没建、没有审批人、没限定标签，都停下', async () => {
+test('environment：没建、没有审批人、没限定标签、管理员能跳过审批，都停下', async () => {
   const endpoint = 'repos/acme/platform/environments/npm';
   const answer = (environment, policies) => async (command, args) => {
     const body = {
@@ -132,6 +132,7 @@ test('environment：没建、没有审批人、没限定标签，都停下', asy
       : { status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' };
   };
   const environment = {
+    can_admins_bypass: false,
     protection_rules: [{ type: 'required_reviewers' }, { type: 'branch_policy' }],
     deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }
   };
@@ -140,9 +141,15 @@ test('environment：没建、没有审批人、没限定标签，都停下', asy
 
   await assert.rejects(check('environment', answer()), /读不到 npm 环境/);
   await assert.rejects(
-    check('environment', answer({ protection_rules: [], deployment_branch_policy: null })),
-    /没有指定审批人、没有限定只有 v\* 标签能部署/
+    check('environment', answer({ can_admins_bypass: true, protection_rules: [], deployment_branch_policy: null })),
+    /没有指定审批人、没有限定只有 v\* 标签能部署、没有禁止管理员跳过审批/
   );
+  for (const bypass of [true, undefined]) {
+    await assert.rejects(
+      check('environment', answer({ ...environment, can_admins_bypass: bypass }, [versionTags])),
+      /npm 环境没有禁止管理员跳过审批/
+    );
+  }
   for (const policies of [[], [versionTags, { type: 'branch', name: 'main' }]]) {
     await assert.rejects(check('environment', answer(environment, policies)), /没有限定只有 v\* 标签能部署/);
   }
