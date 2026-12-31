@@ -65,11 +65,14 @@ function readList(path) {
   }
 }
 
-/** 平台仓库在 GitHub 上的地址。标签以它为准，不用 `origin`：维护者的 `origin` 可能是复刻仓库。 */
-export function platformRemote(workspaceRoot) {
+/** 平台仓库在 GitHub 上的全名，如 `aiao-io/aiao`。 */
+export function platformRepository(workspaceRoot) {
   const { organization, platform } = readList(join(workspaceRoot, DOWNSTREAM_LIST));
-  return `https://github.com/${organization}/${platform.repository}.git`;
+  return `${organization}/${platform.repository}`;
 }
+
+/** 平台仓库在 GitHub 上的地址。标签以它为准，不用 `origin`：维护者的 `origin` 可能是复刻仓库。 */
+export const platformRemote = workspaceRoot => `https://github.com/${platformRepository(workspaceRoot)}.git`;
 
 function readPrivateList(workspaceRoot, env) {
   const path = env[PRIVATE_LIST_VARIABLE];

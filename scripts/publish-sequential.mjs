@@ -1,5 +1,8 @@
 /**
- * 发布 `packages/*` 的唯一入口：按依赖拓扑序逐个 `pnpm publish`，网页 2FA 可用。
+ * 在本机发布 `packages/*`：按依赖拓扑序逐个 `pnpm publish`，网页 2FA 可用。
+ *
+ * 平时发版走 GitHub Actions（`.github/workflows/publish.yml`），不用这条命令；它留给本地 Verdaccio，
+ * 以及流水线或 GitHub 不可用时的紧急发布。两边共用这里的排序、版本、标签与上线确认。
  *
  * 流程，任一步失败即停：
  *   1. 核对分发标签：候选版只能发到 `next`，正式版只能发到 `latest`。发到 npm 时再确认登录有效、当前是交互终端
@@ -44,8 +47,10 @@ const VISIBLE_INTERVAL_MS = 20_000;
 const VISIBLE_ROUNDS = 45;
 const QUERY_BATCH = 10;
 
-const isNpm = registry => new URL(registry).hostname === 'registry.npmjs.org';
-const label = ({ name, version }) => `${name}@${version}`;
+/** 目标是不是 npm 官方 registry。 */
+export const isNpm = registry => new URL(registry).hostname === 'registry.npmjs.org';
+/** 包名加版本，如 `@aiao/rx@0.1.0`。 */
+export const label = ({ name, version }) => `${name}@${version}`;
 
 /**
  * 解析命令行参数。未知参数抛错，不静默忽略；`pnpm run publish -- <参数>` 会把 `--` 原样传进来，跳过它。
@@ -127,10 +132,19 @@ export function assertDistTag(version, tag = 'latest') {
   }
 }
 
-/** npm 不记包来自哪个提交，标签是唯一的依据，所以发布的必须就是远端标签指向的提交。 */
-async function assertTaggedCommit(workspaceRoot, version) {
+/** 一个版本该发到的分发标签：候选版 `next`，正式版 `latest`。 */
+export const distTagFor = version => (isPrerelease(version) ? 'next' : 'latest');
+
+/**
+ * npm 不记包来自哪个提交，标签是唯一的依据，所以发布的必须就是远端标签指向的提交。
+ *
+ * @param {string} workspaceRoot
+ * @param {string} version
+ * @param {string} [remote] 标签所在的仓库，默认是使用方清单里写的平台仓库
+ */
+export async function assertTaggedCommit(workspaceRoot, version, remote = platformRemote(workspaceRoot)) {
   const run = (command, args) => runCommand(command, args, { cwd: workspaceRoot });
-  const tags = await readRemoteTags({ run, remote: platformRemote(workspaceRoot), version });
+  const tags = await readRemoteTags({ run, remote, version });
   const tag = `v${version}`;
   const tagged = tags.get(tag);
   if (!tagged) throw new Error(`远端没有标签 ${tag}，已停止发布：先给要发的提交打上标签并推到远端。`);
@@ -147,7 +161,7 @@ async function assertTaggedCommit(workspaceRoot, version) {
  * @param {string} registry
  * @returns {Promise<{ versions: object, 'dist-tags': Record<string, string> }>}
  */
-async function queryPackage(name, registry) {
+export async function queryPackage(name, registry) {
   const url = `${registry.replace(/\/$/, '')}/${name.replaceAll('/', '%2f')}`;
   const response = await fetch(url, {
     headers: { accept: 'application/vnd.npm.install-v1+json' },
@@ -160,7 +174,8 @@ async function queryPackage(name, registry) {
   return response.json();
 }
 
-async function mapInBatches(items, task) {
+/** 分批并发，一批最多 `QUERY_BATCH` 个；结果与输入同序。 */
+export async function mapInBatches(items, task) {
   const results = [];
   for (let start = 0; start < items.length; start += QUERY_BATCH) {
     results.push(...(await Promise.all(items.slice(start, start + QUERY_BATCH).map(task))));

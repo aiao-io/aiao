@@ -209,10 +209,14 @@ esac
 exit 0
 `;
 
-/** 替身 `gh`：按最后一个参数（接口地址）取 `github.json` 里的回答，没有就回 404。 */
+/** 替身 `gh`：按最后一个参数（接口地址）取 `github.json` 里的回答，没有就回 404；写操作只记下参数。 */
 const GH_STUB = `#!/usr/bin/env node
-const { readFileSync } = require('node:fs');
+const { appendFileSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
+if (process.argv.includes('--method')) {
+  appendFileSync(join(__dirname, '../writes.log'), process.argv.slice(3).join(' ') + '\\n');
+  process.exit(0);
+}
 const body = JSON.parse(readFileSync(join(__dirname, '../github.json'), 'utf8'))[process.argv.at(-1)];
 if (body === undefined) {
   console.error('gh: Not Found (HTTP 404)');
@@ -278,9 +282,10 @@ const withStranger = answers => {
  * 搭一个可发布的最小工作区（`utils` ← `rx` ← `rx-angular`），用真实脚本跑一遍发布。
  *
  * 远端是本地裸仓库，靠 git 的 `insteadOf` 顶替 GitHub 地址：先在上一个提交打 `v0.0.1-rc.1`，再改成正式版打 `v0.0.1`。
- * `adjust` 在跑脚本之前改动工作区或远端，`answers` 改动替身 `gh` 的回答。
+ * `script` 换成别的入口，`adjust` 在跑脚本之前改动工作区或远端，`answers` 改动替身 `gh` 的回答。
  */
 async function runPublish({
+  script = './publish-sequential.mjs',
   args,
   files = {},
   online = [],
@@ -342,28 +347,24 @@ async function runPublish({
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const registry = `http://127.0.0.1:${server.address().port}`;
-    const child = spawn(
-      process.execPath,
-      [fileURLToPath(new URL('./publish-sequential.mjs', import.meta.url)), ...args(registry)],
-      {
-        cwd,
-        env: {
-          ...process.env,
-          PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}`,
-          [PRIVATE_LIST_VARIABLE]: join(root, 'private.json'),
-          GIT_CONFIG_COUNT: '1',
-          GIT_CONFIG_KEY_0: `url.${join(root, 'remote.git')}.insteadOf`,
-          GIT_CONFIG_VALUE_0: 'https://github.com/acme/platform.git'
-        }
+    const child = spawn(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), ...args(registry)], {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}`,
+        [PRIVATE_LIST_VARIABLE]: join(root, 'private.json'),
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: `url.${join(root, 'remote.git')}.insteadOf`,
+        GIT_CONFIG_VALUE_0: 'https://github.com/acme/platform.git'
       }
-    );
+    });
     let output = '';
     child.stdout.on('data', chunk => (output += chunk));
     child.stderr.on('data', chunk => (output += chunk));
     const [code] = await once(child, 'close');
     const journals = existsSync(join(cwd, 'tmp/publish')) ? readdirSync(join(cwd, 'tmp/publish')) : [];
     const journal = journals.map(name => readFileSync(join(cwd, 'tmp/publish', name), 'utf8')).join('');
-    return { code, output, journal, calls: lines('calls.log') };
+    return { code, output, journal, calls: lines('calls.log'), writes: lines('writes.log') };
   } finally {
     server.close();
     rmSync(root, { recursive: true, force: true });
@@ -503,4 +504,41 @@ test('dry-run：只列计划，不查登录、不跑前置、不写日志', posi
   assert.match(output, /将发布 @aiao\/rx@0\.0\.1/);
   assert.deepEqual(calls, []);
   assert.equal(journal, '');
+});
+
+const report = options => runPublish({ script: './release-downstream-gate.mjs', args: () => ['--report'], ...options });
+
+test('使用方检查 --report：通过就把结论写到当前提交上；不带参数时不写', posix, async () => {
+  const { code, output, writes } = await report({});
+  assert.equal(code, 0, output);
+  assert.equal(writes.length, 1);
+  assert.match(
+    writes[0],
+    /^--method POST -f state=success -f context=release \/ downstream -f description=0\.0\.1 使用方检查通过 repos\/acme\/platform\/statuses\/[0-9a-f]{40}$/
+  );
+
+  const silent = await report({ args: () => [] });
+  assert.equal(silent.code, 0, silent.output);
+  assert.deepEqual(silent.writes, []);
+});
+
+test('使用方检查 --report：没通过也写，闭源仓库的名字只在终端', posix, async () => {
+  const { code, output, writes } = await report({ answers: withStranger });
+  assert.equal(code, 1);
+  assert.match(output, /stranger/);
+  assert.equal(writes.length, 1);
+  assert.match(writes[0], /state=failure .*0\.0\.1 使用方检查没通过/);
+  assert.doesNotMatch(writes[0], /stranger/);
+});
+
+test('使用方检查 --report：工作区有改动、或检查没跑完，都不写状态', posix, async () => {
+  const dirty = await report({ adjust: ({ write }) => write('workspace/extra.txt', 'x') });
+  assert.equal(dirty.code, 1);
+  assert.match(dirty.output, /工作区必须干净/);
+  assert.deepEqual(dirty.writes, []);
+
+  const unreadable = await report({ answers: () => ({}) });
+  assert.equal(unreadable.code, 1);
+  assert.match(unreadable.output, /没有跑完/);
+  assert.deepEqual(unreadable.writes, []);
 });
