@@ -125,7 +125,7 @@ capabilities: [rx:US-033, rx:US-234]
 - 额外工作树的标签页里订单页开不开放，实现时按契约 C11 的入口表定；开放的话内容与主工作树的标签页相同。
 - 同步登记经 [ADMIN-US-281](ADMIN-US-281-mixed-install-set.md) 的辅助步骤，AC#12 把关。
 - 交付前过独立安全评审（ADMIN-EPIC-011）：本故事改了订单表的写入规则。
-- 落地记录（2026-12-13）：本故事的列、命令与规则没有另起迁移，与 ADMIN-US-284 合在 `202612130284` 里，订单命令只有一处定义，全量重跑到任何一个文件都不会出现「成员能改用户订单」的旧版本。处理订单是同一个入口 `admin_order_command(jsonb)` 的 `confirm`、`complete`、`cancel`、`note` 四种 `type`；成员建的订单改状态走 `update` 的 `order.status`。按规则被拒以回执返回：状态不允许是 `state`，改了不可改的字段是 `invalid`，删除已取消的用户订单而没有 manage 是 `forbidden`。只读成员调用以 42501（`detail` 为 `forbidden`）报出。用例的用户订单由夹具直接写入、不经用户端：集成用例的 `customerOrder()` 与全栈夹具 `/__customer-orders`（`scripts/browser-server.mjs` 的 `insertCustomerOrders()`）都在同一个事务里调用 `admin_private.order_changed()`，下单人因此有订单副本，AC#14、AC#15 才验得到副本不变与随之删除。
+- 落地记录（2026-12-13）：本故事的列、命令与规则没有另起迁移，与 ADMIN-US-284 合在 `202612130284` 里，订单命令只有一处定义，全量重跑到任何一个文件都不会出现「成员能改用户订单」的旧版本。处理订单是同一个入口 `admin_order_command(jsonb)` 的 `confirm`、`complete`、`cancel`、`note` 四种 `type`；成员建的订单改状态走 `update` 的 `order.status`。按规则被拒以回执返回：状态不允许是 `state`，改了不可改的字段是 `invalid`，删除已取消的用户订单而没有 manage 是 `forbidden`。只读成员调用以 42501（`detail` 为 `forbidden`）报出。用例的用户订单由夹具直接写入、不经用户端：集成用例的 `customerOrder()` 与全栈夹具 `/__customer-orders`（`shop/fixtures.mjs` 的 `insertCustomerOrders()`）都在同一个事务里调用 `admin_private.order_changed()`，下单人因此有订单副本，AC#14、AC#15 才验得到副本不变与随之删除。
 
 ## 实现文件
 
@@ -137,7 +137,7 @@ capabilities: [rx:US-033, rx:US-234]
 - `rx-admin-template/packages/orders/src/order-messages.ts`、`messages.ts` — 改单与状态被拒的说明的英文
 - `rx-admin-template/packages/orders/src/order-features.ts` — 功能权限表的 `orders-delete-cancelled` 一行
 - `rx-admin-template/apps/{react,angular,vue}/src/app/pages/orders-page.*` 与 `space-pages.ts` — 三端只给宿主元素与订单库工厂（ADMIN-US-284）
-- 用例：`packages/rx-collaboration/src/server/orders.integration.spec.ts`（与 ADMIN-US-284 共用）、`rx-admin-template/packages/orders/src/order-book.integration.spec.ts`、`src/server/storefront.integration.spec.ts`（集成）；`src/client/space-leave.spec.ts`、`rx-admin-template/packages/orders/src/{order-book,order-view}.spec.ts`（单元）；`e2e/shell/orders-management.spec.ts`、`orders.spec.ts`、`orders.a11y.spec.ts`、`orders-support.ts`、`mixed-write-gateway.spec.ts` 与 `e2e/fullflow/storefront-admin.spec.ts`（全栈，夹具在 `e2e/fixtures.ts` 的 `customerOrders()`、`scripts/browser-server.mjs`）
+- 用例：`packages/rx-collaboration/src/server/orders.integration.spec.ts`（与 ADMIN-US-284 共用）、`rx-admin-template/packages/orders/src/order-book.integration.spec.ts`、`src/server/storefront.integration.spec.ts`（集成）；`src/client/space-leave.spec.ts`、`rx-admin-template/packages/orders/src/{order-book,order-view}.spec.ts`（单元）；`e2e/shell/orders-management.spec.ts`、`orders.spec.ts`、`orders.a11y.spec.ts`、`orders-support.ts`、`mixed-write-gateway.spec.ts` 与 `e2e/fullflow/storefront-admin.spec.ts`（全栈，夹具在 `e2e/fixtures.ts` 的 `customerOrders()`、`shop/fixtures.mjs`）
 - `rx-admin-template/deploy/README.md` — 订单的状态与用户订单的规则；`shop/migrations.json` — 本迁移的摘要；`deploy/scripts/migration-check.mjs` — 部署验收第 1 步经订单命令写进一张订单之后比对第二次安装（AC#12）
 
 ## References

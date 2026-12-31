@@ -138,7 +138,7 @@ capabilities: [rx:US-033]
   - `scripts/check-admin-isolation.mjs` 与它的用例、`project.json`（`build`、`build-e2e`、`build-e2e-shop`、`admin-isolation-check`）、`README.md`
 - `packages/rx-collaboration/public/collaboration-sw.js` — 管理端外壳只认自己产物的位置与工作台的路由，不碰同源子路径下的用户端
 - `rx-admin-template/AGENTS.md`、`rx-admin-template/requirements/CONVENTIONS.md`「多应用产品归属」、`rx-admin-template/scripts/check-requirements.mjs` 的成员清单 — 产品多一个成员
-- `packages/rx-collaboration/scripts/browser-server.mjs`、`scripts/e2e-fixtures.mjs`（`/__storefront-product` 等夹具）、`playwright.config.ts`（`storefront`、`storefront-en` 项目）、`rx-admin-template/apps/fullstack-e2e/project.json` — 一次性栈多起用户端与同源部署的端口；仓库根 `scripts/ci/plan-e2e-jobs.mjs` — CI 的分片
+- `packages/rx-collaboration/scripts/browser-server.mjs`、`shop/fixtures.mjs`（`/__storefront-product` 等夹具）、`playwright.config.ts`（`storefront`、`storefront-en` 项目）、`rx-admin-template/apps/fullstack-e2e/project.json` — 一次性栈多起用户端与同源部署的端口；仓库根 `scripts/ci/plan-e2e-jobs.mjs` — CI 的分片
 - `rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`、`two-apps.spec.ts`、`support.ts` — 用户端的用例（AC#1～AC#7、AC#10、AC#12、AC#13）；`e2e/shell/space-routes.spec.ts`（AC#9）；`e2e/shell/mixed-write-gateway.spec.ts`（AC#8）；`e2e/fullflow/storefront-admin.spec.ts`（经管理端合并的上架、改价、撤下）
 - `rx-admin-template/scripts/dev/services.mjs`、`dashboard.mjs` 与本地开发入口 — 开发服务器 4210
 - `rx-admin-template/deploy/scripts/deploy-local.mjs`、`deploy/scripts/storefront.spec.mjs`、`deploy/local/nginx.conf` — 发布流水线与本地预演的 `/shop/`
