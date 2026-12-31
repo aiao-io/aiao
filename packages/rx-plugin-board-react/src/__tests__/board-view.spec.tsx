@@ -114,8 +114,9 @@ describe('BoardView（React 视图，看板 v2）', () => {
     typeInto(byTestId('detail-title'), '写发布说明 v2', 'Enter');
     await waitFor(() => expect(cardByTitle('写发布说明 v2')).toBeTruthy());
     await waitFor(() => expect(texts('detail-status')).toEqual(['已保存']));
-    fireEvent.change(byTestId('detail-due'), { target: { value: '2026-12-31' } });
-    await waitFor(() => expect(texts('task-due')).toContain('2026-12-31'));
+    // 未到期时卡片只显示日期本身；到了当天会加上「今天到期」，过期后加上「已逾期」，所以取一个不会到来的日期
+    fireEvent.change(byTestId('detail-due'), { target: { value: '2099-12-31' } });
+    await waitFor(() => expect(texts('task-due')).toContain('2099-12-31'));
     fireEvent.click(byTestId('detail-labels'));
     const core = allByTestId('picker-option').find(option => option.textContent?.includes('核心'))!;
     fireEvent.click(core);
