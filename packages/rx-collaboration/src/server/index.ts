@@ -64,6 +64,7 @@ export {
   generateApplicationBaseline,
   installAdmin,
   platformSqlDirectory,
+  teamScripts,
   teamSqlDirectory,
   type InstallConnection,
   type InstallMode,
