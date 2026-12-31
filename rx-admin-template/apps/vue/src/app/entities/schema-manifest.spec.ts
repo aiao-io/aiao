@@ -1,10 +1,13 @@
 import { getEntityMetadata } from '@aiao/rx';
+import { tx, useTranslation } from '@aiao/rx-collaboration/page';
 import { channelManifest, checkSchemaManifest, parseSchemaLock } from '@aiao/rx-collaboration/testing';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { appConfig } from '../app-config';
 import { createWorkbenchI18n } from '../i18n/workbench-i18n';
+// 应用自己的词条由这个模块登记（registerOrders）：没登记的标签在英文界面显示中文，词条表里有译文也一样
+import '../shell/account-menu.vue';
 import { collaborationLabels } from './collaboration-labels';
 import { ENTITIES, WORKBENCH_SCHEMA_VERSION } from './workbench-entities';
 
@@ -20,6 +23,8 @@ function readSchemaFile(name: string): unknown {
 }
 
 describe('数据模式清单与注册清单一致（ADMIN-US-246）', () => {
+  afterEach(() => useTranslation(undefined));
+
   it('清单就是注册清单按注册顺序生成的结果、编号是内置编号；指纹表登记了这个编号且内容相同，相对上一编号没有本轮不支持的变更', async () => {
     const generated = channelManifest(ENTITIES, WORKBENCH_SCHEMA_VERSION);
     const lock = parseSchemaLock(readSchemaFile('collaboration-schema.lock.json'));
@@ -44,14 +49,14 @@ describe('数据模式清单与注册清单一致（ADMIN-US-246）', () => {
       entities: { entity: string; fields: { field: string; displayName: string; source: string }[] }[];
     };
     const runtime = createWorkbenchI18n(appConfig, 'en');
-    const english = (label: string) => runtime.t(`collaboration.${label}`);
+    useTranslation((key, values) => runtime.t(key, values));
     for (const { entity, fields } of manifest.entities) {
       const label = collaborationLabels.entity(entity);
       expect(label, entity).not.toBe(entity);
-      expect(english(label), label).not.toMatch(/\p{Script=Han}/u);
+      expect(tx(label), label).not.toMatch(/\p{Script=Han}/u);
       for (const { field, displayName } of fields.filter(({ source }) => source !== 'system')) {
         const shown = collaborationLabels.field(entity, field, displayName);
-        expect(english(shown), `${entity}.${field}`).not.toMatch(/\p{Script=Han}/u);
+        expect(tx(shown), `${entity}.${field}`).not.toMatch(/\p{Script=Han}/u);
       }
     }
     runtime.destroy();
