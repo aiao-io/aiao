@@ -27,13 +27,13 @@ import {
   parseSchemaManifest,
   supabaseReadSource
 } from '@aiao/rx-collaboration/server';
+import { workspaceTables } from '@aiao/rx-collaboration/testing/server';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import pg from 'pg';
-import { workspaceTables } from '../../../packages/rx-collaboration/scripts/e2e-fixtures.mjs';
 import { commandSender, countingFetch, readerFor, signIn, taskCommit, teamCommand } from './lib/clients.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
 import { ownerEmail, schemaFile, siteRoot, stackFile, stateRoot } from './lib/paths.mjs';

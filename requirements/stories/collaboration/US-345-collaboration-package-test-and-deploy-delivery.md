@@ -45,7 +45,7 @@ tags: [collaboration, packaging, testing, deploy]
 | 2   | 仓库外的空项目，装了 tgz 与可选 peer | 导入四个测试入口                     | 都能用；没装这些 peer 的应用照常安装和构建                                  | ✅   |
 | 3   | 正式入口引用了测试文件               | 打包                                 | 失败并点名                                                                  | ✅   |
 | 4   | 应用换用带测试入口的包               | 构建应用                             | 产物里没有测试代码，样式体积不变                                            | ✅   |
-| 5   | 仓库外的应用，机器上有 Docker        | 用包里的命令起全栈环境并跑浏览器用例 | Node 与 Edge 两种模式都通过；状态文件不写进 `node_modules`                  | ⬜   |
+| 5   | 仓库外的应用，机器上有 Docker        | 用包里的命令起全栈环境并跑浏览器用例 | Node 与 Edge 两种模式都通过；状态文件不写进 `node_modules`                  | ⚠️   |
 | 6   | 部署演练                             | 部署协作函数                         | 只复制包里构建好的文件，不调用本仓库的 Nx 任务，不挂载 `packages/` 下的目录 | ⚠️   |
 | 7   | 部署核对原有的 31 项检查             | 逐项对照                             | 每一项都有归属：留在应用的只用公开入口，移走的写明新位置且仍在运行          | ⬜   |
 
@@ -53,14 +53,18 @@ tags: [collaboration, packaging, testing, deploy]
 
 验收证据（复验命令都是 `pnpm nx run rx-collaboration:pack-consumer`，CI 的 extras job 跑它；规则的反例另有单测）：
 
-- AC#2：`scripts/audit/collaboration-consumer.mjs` 打一个包，装进仓库外的两个空项目。装了可选 peer 的那个，`./testing` 在 vitest 里载入并使用，另外三个在普通 Node 里载入；没装的那个，正式入口逐个载入并打包，两个命令能起动。应用为别的事装着别的版本的 TypeScript、Playwright 与 happy-dom 时，严格核对 peer 也不冲突。
+- AC#2：`scripts/audit/collaboration-consumer.mjs` 打一个包，装进仓库外的两个空项目。装了可选 peer 的那个，`./testing` 在 vitest 里载入并使用，另外三个在普通 Node 里载入；没装的那个，正式入口逐个载入并打包，每个命令都能起动。应用为别的事装着别的版本的 TypeScript、Playwright 与 happy-dom 时，严格核对 peer 也不冲突。
 - AC#3：`packages/rx-collaboration/tests/package-manifest.spec.ts` 的「测试助手与夹具只能从 ./testing* 入口走到」。反例有隔着正式文件引用、命令按需载入、引用测试入口自己、只在类型声明里引用、读夹具文件、地址不以点开头、按包名引用，每条都报出入口与经过的文件。
 - AC#4：同一个脚本核对应用的产物里没有测试助手；在每份测试助手里各加一个没用过的类名，应用的 Tailwind 生成的样式一个字节都不变。
 
 还没通过的：
 
 - AC#1：加载成功有用例，见 `packages/rx-collaboration/tests/built-output.spec.ts`「普通 Node 按包名加载脚本与 Playwright 用的入口」（`pnpm nx test rx-collaboration`，CI 的 test job 跑它）。三端的页面与单测都取源码，但**「e2e 照旧用源码」不成立**：Playwright 用例按包名引用的 `./testing/e2e` 取的是 `dist`，README「[装进别的仓库](../../../packages/rx-collaboration/README.md#装进别的仓库)」写明了哪边用哪一份。「取源码」也只有 Angular 的三种构建有检查（`rx-admin-template/scripts/dev/services.spec.mjs`「Angular 的每种构建都用协作包的源码」那一条），React、Vue 的构建配置与三端的单测配置没有。拆分计划里没有剩下的任务补它；改标准还是改 e2e 的取法，要产品负责人在关闭本故事之前定，两种做法写在计划的[阶段 9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#阶段-9收尾)。
-- AC#5：还没有开始，由 T15 补。
+- AC#5：命令做完了，**应用自己的服务还不能由它起**：范围里写的「应用可以传入自己的安装目录、夹具与服务」只差服务这一项，它的字段由 T11 定义，等 T11 合入后补，补上之前这一条不算满足。已经做到的：
+  - 命令 `rx-admin-collaboration-e2e` 随包交付，带着栈的 compose 文件与脚本；用法见 README「[在一次性栈上跑全栈用例](../../../packages/rx-collaboration/README.md#在一次性栈上跑全栈用例)」。
+  - 仓库外的项目装上 tgz，用它起全栈环境跑协作包自己的浏览器用例，Node 与 Edge 两种命令入口都通过；跑完装好的包一个文件都没变，栈的状态文件写在临时目录并已删掉。复验：`pnpm nx run rx-collaboration-e2e:e2e-packed`，要 Docker，CI 不跑。
+  - 包里的命令缺了文件、装好之后去找宿主仓库的 `docker/`，都会报出：`packages/rx-collaboration/tests/stack-command.spec.ts`（`pnpm nx test rx-collaboration`）与 `pack-consumer`。
+  - 本仓库的两个 e2e 项目也用这个命令；模板再引用协作包的 `scripts/`，越界检查就失败（T15 的登记已清空）。
 - AC#6：代码做完了，等部署验收（CI 的 `admin-deploy-acceptance.yml`）整套跑过。打好的函数、本机主服务与回滚说明都随包交付，部署脚本从 `./server` 的 `deploymentFiles()` 取位置、只复制。守着它的检查：
   - 包里缺了哪份就打包失败（`packages/rx-collaboration/tests/package-manifest.spec.ts`「缺任何一份部署用的文件都报出」），装进仓库外的项目后都找得到（`pack-consumer`）；
   - 部署脚本、compose 文件再引用 `packages/` 下的目录或协作包的 Nx 任务，模板的越界检查就失败（`pnpm nx run rx-admin-template:boundary-check`，T16 的登记已清空）；
@@ -80,7 +84,8 @@ tags: [collaboration, packaging, testing, deploy]
 - `packages/rx-collaboration/package.json`、`project.json`、`tsconfig.package.json`、`scripts/package-manifest.mjs`、`scripts/package-references.mjs`、`scripts/pack.mjs`
 - `scripts/audit/collaboration-consumer.mjs`
 - `packages/rx-collaboration/src/server/package-files.ts`、`packages/rx-collaboration/supabase/functions/admin-collaboration/`
-- `packages/rx-collaboration/scripts/`：`build-edge.mjs`、`e2e-own-stack.mjs`、`browser-server.mjs`、`e2e-fixtures.mjs`、`edge-runtime/`
+- `packages/rx-collaboration/scripts/`：`build-edge.mjs`、`e2e.mjs`、`e2e-own-stack.mjs`、`browser-server.mjs`、`e2e-fixtures.mjs`、`stack-directory.mjs`、`edge-runtime/`
+- `packages/rx-collaboration/src/server.testing.ts`、`apps/rx-collaboration-e2e/`、`rx-admin-template/apps/fullstack-e2e/`
 - `rx-admin-template/deploy/`：`scripts/deploy-local.mjs`、`scripts/local-stack.mjs`、`scripts/rollback-local.mjs`、`scripts/lib/stack.mjs`、`local/docker-compose.yml`
 - `docker/supabase-ci-*.sh`、`docker/docker-compose.ci.yml`、`docker/ci/`
 

@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 协作包自己的全栈用例：协作包的 `scripts/browser-server.mjs` 托管不带框架的测试页、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
+ * 协作包自己的全栈用例：协作包的测试服务（`rx-admin-collaboration-e2e serve`）托管不带框架的测试页、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
  * 并提供夹具，连本机一次性 Supabase 栈。三端应用的界面、英文与完整流程由管理端模板的全栈用例验证，这里只跑一组中文用例。
  */
 process.env['ADMIN_E2E_APP'] = fileURLToPath(new URL('./e2e-app.mjs', import.meta.url));
@@ -15,6 +15,8 @@ process.env['ADMIN_E2E_PORT_BASE'] ??= '8320';
 const portBase = Number(process.env['ADMIN_E2E_PORT_BASE']);
 const local = (offset: number) => `http://127.0.0.1:${portBase + offset}`;
 process.env['ADMIN_E2E_FIXTURES'] = local(3);
+/** 协作包的起栈命令。直接用 node 起它，不经 `pnpm exec`：停服务的信号要直接送到它，它才来得及清理。 */
+const stackCommand = fileURLToPath(import.meta.resolve('@aiao/rx-collaboration/testing/stack'));
 
 export default defineConfig({
   testDir: './e2e',
@@ -34,7 +36,7 @@ export default defineConfig({
   ],
   use: { baseURL: local(0), locale: 'zh-CN', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: {
-    command: 'node ../../packages/rx-collaboration/scripts/browser-server.mjs',
+    command: `node "${stackCommand}" serve`,
     stdout: 'pipe',
     url: local(0),
     reuseExistingServer: false,
