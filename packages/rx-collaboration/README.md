@@ -5,7 +5,8 @@
 - **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
-- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、三份安装基线（协作包自己的、示例业务加在它上面的、宿主模式的）和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式与带应用目录的安装都不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
+- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线（独占一个库的、宿主模式的）和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
+- **模板的商城单独在 `shop/`。** 商品目录、订单与购物车的 6 份迁移，连同它们的安装基线、回滚说明与全栈夹具，是一个[应用目录](#带上应用自己的迁移)：不进 tgz，安装与核对时显式给出它才有商城，不给就只装协作包。它以后搬到模板里。
 - **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
@@ -200,6 +201,14 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | 商品的 7 条词条（4 个标签与合并被拒的 3 句说明）                               | 同上，写法见 [`rx-admin-template/packages/orders/src/messages.ts`](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/packages/orders/src/messages.ts)  |
 | 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面                                |
 
+**从 0.0.33 或更早的包升级。** 那时独占一个库的安装总是把模板的商城一起装上，现在的包里没有它：
+
+- 库里带着商城：不给目录时，安装在动库之前就停下（`unknown-application`），写明是 `AdminOrder`、`CartItem` 等五个实体。以后每次安装与核对都给出商城的应用目录，现在是本仓库的 `packages/rx-collaboration/shop/`。商品、购物车、订单与日志都不变。
+- 不想要商城了：先带着这个目录升级一次，再照里面 `migrations.json` 各条的 `rollback`，从最后一份往前撤销，商城的数据随之删掉。之后不带目录安装。
+- 宿主模式的库从来没有商城，照常升级。
+- 库里的 `admin_private.catalog_item_ids` 是旧包建的，装着商城时里面是在用的认领，没装时是空的。新包不再建它，也不删，安装核对不看它。
+- `exampleMigrations` 还在，固定是空清单，按它筛迁移的写法照样能用；下一个版本删掉。
+
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
 
 ### 带上应用自己的迁移
@@ -220,7 +229,7 @@ pnpm exec rx-admin-collaboration --verify-install
 
 程序里对应 `installAdmin(connection, { application })` 与 `verifyInstallSet(connection, { application })`，`application` 是目录。本仓库的 `tests/fixtures/sample-application/` 是一个完整的例子，不进 tgz。
 
-- **次序。** 协作包的迁移全部执行完，再按文件名执行应用的。每次安装都从头执行一遍，所以应用的迁移也要能重复执行。这样安装时不装示例业务（商城）。
+- **次序。** 协作包的迁移全部执行完，再按文件名执行应用的。每次安装都从头执行一遍，所以应用的迁移也要能重复执行。
 - **每个迁移恰好一个事务**，`BEGIN;` 开头、`COMMIT;` 结尾，`COMMIT;` 前面紧挨着下面这一段。它找出读了成员数据却不核对邮箱验证的函数与视图，有就报错，整个文件回滚。少了这一段的目录，安装在动库之前就拒绝；装好以后再手工加进去的，`--verify-install` 会报出来。
 
 ```sql
@@ -241,7 +250,7 @@ END $$;
 - **协作包的其他函数与视图都不要改写**，`admin_private` 里的也一样，例如决定谁能读的 `can_read()`；应用自己的函数放进这个模式时，名字不要撞上。下面生成基线的命令会比对，改写或删掉了哪一个就报错，不写文件。安装与 `--verify-install` 多半认不出来，所以迁移每次改过都要重新生成基线。
 - **登记日志**用例子里的 `ensure_sync_registration()`：没登记过才登记，一致时什么都不做，有偏差就停下来写明是哪一项。协作包不替应用准备它，照抄进自己的迁移。
 - **以后每次安装与核对都给同一个目录。** 漏给或给错时，只要库里登记过日志的表有协作包和给出的应用都不认识的，安装就在执行平台脚本之前停下，写明是哪几个，库里没有变化。
-- **应用一张表都没登记过时认不出来。** 这时漏给目录，示例业务会装进应用的库：多出商城的表与触发器，上面那两个平台函数也换成商城的版本。之后再给对目录也会被拒绝，因为库里有商城登记的表。已经这样了，就恢复装之前的备份；或者照本仓库 `supabase/migrations.json`（不进 tgz）里那六份商城迁移的 `rollback`，从最后一份往前执行反引号里的语句，再带上目录装一次。
+- **应用一张表都没登记过时认不出来。** 这时漏给目录，安装照样做完，上面那两个平台函数回到平台默认，应用别的对象还在。带上目录再装一次就换回来。
 
 迁移变了就重新生成基线。给一个空的 Supabase 库，只为生成用，用完删掉：
 
@@ -266,7 +275,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 - 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级。没装齐就停止；是旧版也停止，并按次序写出要执行哪几份，见[升级平台 SQL](#升级平台-sql)。安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。01 会放开宿主自己的表，跑它之前先看[先记下自己的授权](#先记下自己的授权)。
 - 首次安装时，`public` 里已有协作包要用的名字（例如宿主自己的 `admin_notifications`）就停止并列出它们，库里没有任何变化。改名或挪开之后再装。
-- 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本；自己装过 `rx_team` SQL 的，再看[已经在用 `rx_team` 的库](#已经在用-rx_team-的库)。
+- 只装 `rx_team` SQL 与协作包的迁移，应用自己的迁移由宿主自己执行。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本；自己装过 `rx_team` SQL 的，再看[已经在用 `rx_team` 的库](#已经在用-rx_team-的库)。
 - 宿主自己的视图、函数与策略不受管：名字以 `admin_` 开头的视图照旧能写，直接读 `rx_team` 或成员表的函数不挡安装，放在 `admin_private` 里的函数也一样。不要用协作包已有的函数名建自己的函数，参数不同也不行：核对按名字认，会把它当成协作包的而停下安装。自己的表不要放进 `admin_private`：每次安装都会收回访客与登录账号在这个模式全部表上的权限。
 - 核对按 `supabase/install-baseline-host.json`，只看协作包自己的对象。宿主可以在 `rx_team` 的表上挂自己的触发器，名字不要以 `admin_` 开头。
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
@@ -421,7 +430,7 @@ RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-
 
 ### 服务自己不验签
 
-服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读。没装示例业务的库另给 `catalog: false`，关掉商品目录的两个接口：
+服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读。没装商城的库另给 `catalog: false`，关掉商品目录的两个接口：
 
 ```ts
 import { TokenRejection, collaborationService } from '@aiao/rx-collaboration/server';
@@ -793,13 +802,13 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_ME
 | `rx_team.workbenches`                                                        | 平台的工作台：主干名、数据模式清单（Admin 清单的翻译，`blankText: 'empty'`）与规则（审批阶段、保留批准、压缩合并）                                                | 初始化、平台的主干保护与数据模式命令           |
 | `rx_team.commits` / `commit_changes` / `trunk_commits`                       | 完整的交换记录与单元；主干第一父链上的合并版本的主干序号与合并预览标识，压缩进去的分支版本记在合并的序号下                                                        | 只追加（平台的上传与合并、Admin 的另存与接替） |
 | `rx_team.refs`                                                               | 主干（`shared`）与各分支（`tasks/<ID>`）的头及修订号；压缩合并过的来源引用记 `squashed_by`                                                                        | 平台的存储接口 `writeRef()`                    |
-| `rx_team.records`                                                            | 主干头的记录，每条记录一行（Admin 的记录标识就是 `entity_id`）；目录的两个触发器挂在上面                                                                          | 只经合并事务                                   |
+| `rx_team.records`                                                            | 主干头的记录，每条记录一行（Admin 的记录标识就是 `entity_id`）；应用可以挂自己的触发器，商城挂了两个                                                              | 只经合并事务                                   |
 | `rx_team.pulls` / `candidates` / `reviews`                                   | 变更请求、合并预览与审核记录                                                                                                                                      | 平台的变更请求命令                             |
 | `rx_team.members` / `invitations`                                            | 成员（六项权限与权限代次）与邀请（令牌只存摘要）；`admin_private.memberships` 是它上面的兼容视图                                                                  | 平台的成员与邀请 RPC                           |
 | `rx_team.commit_operations` / `pull_operations`                              | 平台命令的幂等回执，推送与变更请求、主干保护各一张，保留 30 天                                                                                                    | 平台的命令                                     |
 | `admin_private.workspaces`                                                   | 精简的工作台行：名称、初始化归属与配额覆盖值；外键指向 `rx_team.teams` 与 `rx_team.workbenches`                                                                   | 初始化与部署命令                               |
 | `admin_private.pull_meta` / `candidate_meta` / `review_meta` / `schema_meta` | 附表：变更请求的 Admin 修订号、当前预览与订阅者；预览的 Admin 形状（选择、冲突、检查、变更与覆盖标注）；审核的 Admin 标识、来源头、修订号与阶段；Admin 清单的描述 | 常设扩展的 `afterCommand`、Admin 专属命令      |
-| `admin_private.catalog_item_ids`                                             | 目录商品标识的认领（跨工作台唯一）                                                                                                                                | 目录的校验与发布触发器                         |
+| `admin_private.catalog_item_ids`                                             | 商城认领的商品标识（跨工作台唯一），由 `shop/` 的迁移建                                                                                                           | 商城的校验与发布触发器                         |
 | `admin_private.member_usage`                                                 | 成员在工作台上的分支用量（版本数与字节数，配额口径）                                                                                                              | 按上限条件累加                                 |
 | `admin_private.tasks` / `task_states` / `task_comparisons`                   | 分支登记、状态（所有者、归档、移交、接替与版本作者）与接替的比对                                                                                                  | Admin 专属命令                                 |
 | `admin_private.threads` / `comments` / `notifications`                       | 讨论线程与定位；评论；按接收者的站内通知与已读标记                                                                                                                | 讨论命令；通知只追加加已读标记                 |
@@ -1123,7 +1132,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 ## 应用自己的页面与本机数据
 
-协作包的浏览器部分不认识任何业务（服务端还带着模板商城的示例迁移与订单命令，见开头）。应用要在工作台里放自己的页面、另开自己的本机库，用下面几个公开入口接进来，不改协作包的源码。例子是模板的订单包 [`rx-admin-template/packages/orders/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/packages/orders/)。不带框架怎样挂工作台本身，见 [`apps/rx-collaboration-e2e/page/`](../../apps/rx-collaboration-e2e/page/)；那一页没有登记自己的页面与数据。
+协作包不认识任何业务（模板商城的服务端暂时单独放在 `shop/`，见开头）。应用要在工作台里放自己的页面、另开自己的本机库，用下面几个公开入口接进来，不改协作包的源码。例子是模板的订单包 [`rx-admin-template/packages/orders/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/packages/orders/)。不带框架怎样挂工作台本身，见 [`apps/rx-collaboration-e2e/page/`](../../apps/rx-collaboration-e2e/page/)；那一页没有登记自己的页面与数据。
 
 | 要做的事               | 入口                                                                                                                                                                                          |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1158,7 +1167,7 @@ export default defineConfig({
 });
 ```
 
-全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）还不进 tgz。它们不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
+全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）还不进 tgz。它们不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，应用有自己的迁移与夹具时另给应用目录 `application` 与夹具模块 `fixtures`；形状见 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。
 
 ## 验证
 
@@ -1177,7 +1186,7 @@ NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 
 **已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)）。
 
-**三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.mjs`（编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、产品迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
+**三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.mjs`（编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、协作包的迁移与应用自己的迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
 
 `test-integration` 里的命令契约测试（`contract.integration.spec.ts`）对 Node 入口与 Edge Function 入口各跑一遍同一套用例并要求结果逐项一致：两个入口都以专用角色经 transaction 模式的 PgBouncer 连一个干净的临时库，Edge Function 跑在按线上限额起的 `supabase/edge-runtime` 容器里。`e2e -c edge`（即 `ADMIN_E2E_COMMANDS=edge`）让三端的命令改打本机 Edge Function，不起任何 Node 协作服务。`test-deno` 把 `identity.spec.ts` 原样打包，先用 `deno test`、再在 Edge Runtime 的 worker 里各跑一遍。
 
