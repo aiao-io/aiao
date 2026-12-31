@@ -14,7 +14,7 @@ import path from 'node:path';
 import { loadEnv } from './lib/env.mjs';
 import { readEvidence, writeEvidence } from './lib/evidence-files.mjs';
 import { parseEvidenceArgs, planEvidenceOutput } from './lib/evidence-target.mjs';
-import { productRoot, stateRoot } from './lib/paths.mjs';
+import { deploymentsFile, productRoot, stateRoot } from './lib/paths.mjs';
 
 /** 已入库的证据都在这下面（`local-preview-<日期>/`）。 */
 const evidenceRoot = path.join(productRoot, 'deploy', 'evidence');
@@ -25,7 +25,7 @@ async function main() {
     evidenceRoot,
     date: new Date().toISOString().slice(0, 10)
   });
-  const evidence = await readEvidence(stateRoot);
+  const evidence = await readEvidence({ stateRoot, deploymentsFile });
   const written = await writeEvidence(evidence, { out, replace, env: await loadEnv() });
   console.info(`✅ 证据已写到 ${path.relative(process.cwd(), out)}（${written} 个文件，不含任何密钥原值）`);
 }

@@ -1,8 +1,8 @@
 /**
  * 证据的内容与写出（ADMIN-US-217、ADMIN-US-270，`collect-evidence.mjs` 用）。
  *
- * 分成读与写两步：先把要写的内容全部取到手，缺哪项验收结果就在读的这一步报错，已有的证据原样留着；写的那一步才动输出目录，
- * 写完逐字节搜密钥原值，出现任何一个就删掉输出。
+ * 分成读与写两步：先把要写的内容全部取到手，缺迁移核对或哪项演练的结果就在读的这一步报错，已有的证据原样留着；写的那一步才动
+ * 输出目录，写完逐字节搜密钥原值，出现任何一个就删掉输出。
  */
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,11 +16,11 @@ const isSmoke = run => run.kind === 'smoke' || run.args.some(arg => String(arg).
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 
 /**
- * 从 `.state/` 取各验收脚本最近一次的结果、发布记录与对部署地址跑的 e2e 记录。
- * @param {string} stateRoot `deploy/local/.state/`
+ * 取各验收脚本最近一次的结果、发布记录与对部署地址跑的 e2e 记录。
+ * @param {{ stateRoot: string, deploymentsFile: string }} paths 预演栈的状态目录与发布记录（`lib/paths.mjs` 里的同名两项）
  * @returns {Promise<{ files: Record<string, object>, productSchema: string }>} `files` 是文件名到 JSON 内容，`productSchema` 是产品结构导出的路径
  */
-export async function readEvidence(stateRoot) {
+export async function readEvidence({ stateRoot, deploymentsFile }) {
   const acceptance = path.join(stateRoot, 'acceptance');
   const names = await readdir(acceptance);
   /** 某类结果里最新的一个（文件名带时刻，按字典序即按时间）。 */
@@ -29,7 +29,7 @@ export async function readEvidence(stateRoot) {
     if (!found.length) throw new Error(`还没有 ${prefix} 的结果`);
     return path.join(acceptance, found.at(-1));
   };
-  const records = await readRecords(path.join(stateRoot, 'deployments.jsonl'));
+  const records = await readRecords(deploymentsFile);
   const runs = await readRecords(path.join(stateRoot, 'acceptance.jsonl'));
   const migration = latest('migration-check-');
   const files = {
