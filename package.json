@@ -41,6 +41,7 @@
     "coverage:serve": "node ./scripts/coverage-serve.mjs",
     "dep-graph": "nx graph",
     "format": "nx format:write",
+    "pack:platform": "node scripts/pack-platform.mjs",
     "postinstall": "pnpm check-workspace",
     "pre-commit": "pnpm check-commit",
     "pre-push": "pnpm check-commit",

@@ -28,6 +28,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [publish-sequential.mjs](#publish-sequentialmjs)                            | 正式发布                                     | 查登录与终端、跑发布前置、逐包发布并等 registry 显示；失败时说明原因与下一步                                  | `pnpm run publish [--dry-run]`                                                |
 | [release-preflight.mjs](#release-preflightmjs)                              | 手工发布前                                   | 在当前干净提交上跑全量校验、迁移清单和包图门禁，并校验输入未漂移                                              | `pnpm run release:preflight`；发布入口自动调用                                |
 | [release-downstream-gate.mjs](#release-downstream-gatemjs)                  | 手工发布前；候选版发出之后看还差谁           | 核对 aiao-io 里的使用方都登记了、都升级到候选版并且 CI 全绿                                                   | `node scripts/release-downstream-gate.mjs`；发布前置自动调用                  |
+| [pack-platform.mjs](#pack-platformmjs)                                      | 发布之前要按打包产物验证时                   | 构建并打包全部发布包与协作包，放进一个目录，附提交号、平台版本与 sha256                                       | `pnpm pack:platform --out=<目录>`                                             |
 | [git-stats.mjs](#git-statsmjs)                                              | 统计代码归属                                 | 跑 `git blame` 汇总各项目 / 作者的代码 / 测试 / 注释 / 文档行数                                               | `node scripts/git-stats.mjs`                                                  |
 | [git-stats-worker.mjs](#git-stats-workermjs)                                | 同上                                         | 真正的 worker：解析 `git blame --line-porcelain` 并累加统计                                                   | 由 `git-stats.mjs` 通过 `worker_threads` 拉起                                 |
 | [git-stats-worker.test.mjs](#git-stats-worker-testmjs)                      | 改 worker 后                                 | Node test runner，覆盖 blame 解析逻辑                                                                         | `node --test scripts/git-stats-worker.test.mjs`                               |
@@ -77,6 +78,8 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | `audit/lib/package-*.mjs`                                                   | 内部依赖                                     | package-graph 的包扫描与发布发现、门禁规则、插件 `inject` 闭包、知识生成                                      | 由 `package-graph.mjs` / `api-surface.mjs` import                             |
 | `audit/ai-entry-docs.mjs`                                                   | 改核心入口 TSDoc 后                          | 入口 TSDoc 按符号与重载检查；适配器 `transaction` 覆写不得自带 TSDoc                                          | 由 `ai-example.mjs` import（`ai-entry-docs.spec.mjs`）                        |
 | `audit/ai-example.mjs`                                                      | 改核心 / PGlite / history / 样例后           | 真实 pack 核心查入口说明，再严格编译并执行 `examples/ai-local` 离线样例                                       | `pnpm verify:ai-example`（CI extras job）                                     |
+| `audit/collaboration-consumer.mjs`                                          | 改协作包的入口、依赖或打包规则后             | 协作包打成 tgz，装进工作区外的空项目，逐个入口载入、两个命令各起一次                                          | `pnpm nx run rx-collaboration:pack-consumer`（CI extras job）                 |
+| `audit/lib/release-tarballs.mjs`                                            | 内部依赖                                     | 解析发布项目、打 tgz、装进工作区外的消费者                                                                    | 由三个打包与试装的脚本 import                                                 |
 | `examples/ai-local/`                                                        | 改样例后                                     | 离线 AI 样例源、安装清单与编译选项：知识生成物与 `llms.txt` 样例的唯一输入                                    | 由 `package-graph.mjs` / `ai-example.mjs` 读取                                |
 | [ai-review/ai-review.mjs](#ai-reviewai-reviewmjs)                           | 执行 ai-code-review skill 时                 | 评审快照、项目归属、必审清单与覆盖登记（按内容寻址），问题 ID 与记录查找                                      | `node scripts/ai-review/ai-review.mjs <命令>`                                 |
 | `ai-review/ai-review.spec.mjs`                                              | 改评审记账后                                 | Node test runner，临时仓库覆盖快照、归属、覆盖失效规则、range=branch 与 CLI                                   | `pnpm nx run @aiao/source:test-scripts`                                       |
@@ -190,6 +193,13 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 - **清单**：公开仓库在 `requirements/downstream-repositories.json`；闭源仓库在仓库外的一份 JSON，由 `AIAO_PRIVATE_DOWNSTREAM_LIST` 指定，读不到就停下。每个使用方写明哪个工作流必须跑过（`workflow`）、哪些任务必须在（`jobs`），以及写死的提交指向谁（`pins`）；清单没点名的任务、工作流与别的应用报的检查（例如 CodeQL），失败或被跳过同样会停下。
 - **边界**：只读，用本机 `gh` 的登录；读取出错重试三次，仍不行就算没通过，没有跳过的参数。不经 Nx 运行，发布记录里也只写「使用方检查失败」，闭源仓库的名字只出现在终端。
 - **代码**：各条规则在 `scripts/release-downstream/`，用例不联网。
+
+### `pack-platform.mjs`
+
+- **触发**：`pnpm pack:platform --out=<目录>`。目录要是空的或还不存在。
+- **做什么**：构建 `nx.json` 登记的全部发布包，连同协作包逐个打成 tgz，再写 `manifest.json`：打包所在的提交、平台版本，以及每个包的版本、文件名和 sha256。只打包，不发布。
+- **协作包**：一律带 `--allow-unreleased`，用到了没发布的平台能力时文件名里有 `-unreleased`。它要拿发布标签比对，本地没有标签就停下，先 `git fetch --tags`。
+- **边界**：工作区里有没提交的改动时照样打，`manifest.json` 的 `dirty` 为 `true`，这时只凭提交号重现不了同一批文件。任何一个包里还有 `workspace:` 就停下。
 
 ### `check-migration-release-gate.mjs`
 
