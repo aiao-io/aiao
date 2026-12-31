@@ -9,8 +9,8 @@
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
 - `0.0.33` 是当前已发布基线，2026-12-29 发布，`v0.0.33` 已在 `main` 上。它是 `normal` 发布，系统 schema 10、codec 1，见 [CHANGELOG](../CHANGELOG.md#0033-2026-12-29)。
 - `0.0.31` 也是 `normal` 发布，其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
-- `migration-release.json` 保留 `0.0.33` 的发布声明。准备发布 `0.1.0` 时与包版本一起更新。系统常量未变则声明为 `normal`，`bridge.tag` 与 `bridge.version` 置 `null`。
-- 下一版是 `0.1.0`，发布日期由 owner 确定，见[下一次发布](#下一次发布)。
+- `migration-release.json` 是待发布的 `0.1.0-rc.1` 的声明：`normal`，系统 schema 10、codec 1 与 `v0.0.33` 相同。出下一个候选版或正式版时，与包版本一起更新。
+- 下一版是 `0.1.0`。先发候选版 `0.1.0-rc.1` 到 npm 的 `next`，走通自动发布（owner 2026-12-31 定）；正式版仍等 Admin 模板拆分做完，日期由 owner 确定，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 手工发布前必须跑绿 `pnpm run release:preflight`（流水线分成几个任务跑同样的检查）；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，`pnpm run publish` 会先跑它；在替身 registry 上验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
@@ -108,6 +108,14 @@ done
 
 `0.1.0` 从 `v0.0.33` 起算。`0.0.33` 的发布范围与迁移步骤见 [CHANGELOG](../CHANGELOG.md#0033-2026-12-29) 和[迁移指南](../website/docs/migration/v1.md#0033)。待发布内容先合入 `main`，发布从 `main` 打 tag。
 
+### 先发 0.1.0-rc.1
+
+owner 2026-12-31 定：不等[模板拆分](../rx-admin-template/requirements/plans/standalone-repository-tasks.md)做完，先用 GitHub Actions 发一个候选版 `0.1.0-rc.1`，走通自动发布。正式的 `0.1.0` 仍等拆分做完，到时另出候选版，使用方按那一个验证。
+
+- **装到的版本不变**：候选版只进 `next`，不带标签安装的仍是 `0.0.33`。README、网站与 Tauri 的 git 标签示例照旧写 `0.0.33`，发正式版时再改。
+- **SQL 的发布号**：写 `0.1.0`，候选版到正式版之间不再变。
+- **包组合知识**：候选版不登记，`package-graph.json` 的 `release` 只认正式标签，仍是 `v0.0.33`。
+
 ### 0.1.0：推送日志由服务端写（US-250）
 
 [US-250](stories/adapter/US-250-server-written-change-log.md) 的阶段 A～C 随 `0.1.0` 发，已由 [#65](https://github.com/aiao-io/aiao/pull/65) 合入 `main`。阶段 D 的客户端改动不等（owner 2026-12-31 定），放在之后的版本，哪一版还没定。
@@ -169,7 +177,7 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsInHistory` / 
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单对应已发布的 `0.0.33`，门禁按 `v0.0.33` 处理。准备 `0.1.0` 发布时更新清单并对照 `v0.0.33` 检查 schema 与 codec。
+当前清单是 `0.1.0-rc.1` 的 `normal`，不走桥接钩子。`v0.1.0-rc.1` 还没打，门禁拿源码常量与 `v0.0.33` 比对；打了标签之后，这份清单当历史记录，不再比对。候选标签不算已发布的版本，发 `0.1.0` 时仍与 `v0.0.33` 比对。
 0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
 单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 

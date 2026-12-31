@@ -22,6 +22,8 @@ tags: [tooling, release, ci, npm]
 [US-603](US-603-manual-release-preflight.md) 的手工入口在维护者的电脑上重建、校验、发布，73 个包逐个发，登录约 2 小时失效，2FA 每 5 分钟要一次。
 npm 的 trusted publishing 让 GitHub Actions 用自己的身份换取一次性凭据，仓库里不用存 npm 令牌。
 
+产品负责人 2026-12-31 定：第一次真实发布用候选版 `0.1.0-rc.1`，发到 `next`，不等正式的 `0.1.0`（[发布计划](../../release-plan.md#先发-010-rc1)）。
+
 ## 范围边界
 
 ### In Scope

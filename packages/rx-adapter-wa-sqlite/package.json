@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-adapter-wa-sqlite",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "wa-sqlite adapter for browser-local SQLite storage.",
   "homepage": "https://docs.aiao.io/docs/adapters",
   "bugs": {

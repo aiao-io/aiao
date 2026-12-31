@@ -1,6 +1,6 @@
 {
   "name": "@aiao/code-editor-react",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "React integration for the Aiao CodeMirror 6 editor.",
   "homepage": "https://docs.aiao.io/docs/code-editor",
   "bugs": {

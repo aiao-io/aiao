@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-working-tree-angular",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "Angular bindings for the AiaoRX working tree and commit history plugin.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {
