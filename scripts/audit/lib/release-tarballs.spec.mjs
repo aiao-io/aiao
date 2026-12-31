@@ -4,8 +4,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import semver from 'semver';
 import { scanPackages } from './package-discovery.mjs';
-import { install, platformClosure, resolveReleaseProjects, run, writePnpmWorkspace } from './release-tarballs.mjs';
+import {
+  firstIncompatibleVersion,
+  install,
+  platformClosure,
+  resolveReleaseProjects,
+  run,
+  writePnpmWorkspace
+} from './release-tarballs.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -70,6 +78,20 @@ test('平台闭包沿依赖与必需的 peer 走到底，可选 peer 不算', as
   const names = roots => platformClosure(root, roots).map(project => project.name);
   assert.deepEqual(names(['@aiao/a']), ['@aiao/a', '@aiao/b', '@aiao/c']);
   assert.throws(() => names(['@aiao/missing']), /@aiao\/missing/);
+});
+
+test('不兼容的核心版本落在 `^<版本>` 之外，候选版也算得出来', () => {
+  const expected = {
+    '0.0.33': '0.0.34',
+    '0.0.34-rc.1': '0.0.35',
+    '0.1.0-rc.1': '0.2.0',
+    '0.1.0': '0.2.0',
+    '1.2.3': '2.0.0'
+  };
+  for (const [version, incompatible] of Object.entries(expected)) {
+    assert.equal(firstIncompatibleVersion(version), incompatible, version);
+    assert.ok(!semver.satisfies(incompatible, `^${version}`), version);
+  }
 });
 
 /** 打一个最小的包：`source` 是它唯一的模块。 */

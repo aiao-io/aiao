@@ -15,7 +15,7 @@
  *    见 `headless-ui-examples.mjs`）。
  * 3. **核心单实例**：同一消费者里从不同包的上下文解析 `@aiao/rx` 得到同一物理路径，
  *    `node_modules` 里只有一份核心目录。
- * 4. **核心版本冲突明确失败**：核心与 utils 的 tgz 抬一个 patch 后与旧版插件同装，
+ * 4. **核心版本冲突明确失败**：核心与 utils 的 tgz 抬到插件的 peer 范围之外，再与插件同装，
  *    npm 与 pnpm 都必须以清晰的 peer 冲突错误退出，而不是静默装成两份。
  * 5. **A1 样例源**：在消费端用 registry 的 TypeScript 编译 `scripts/examples/ai-local/main.ts` 并执行，
  *    跑通 `use → adapter → connect → CRUD → disconnect` 后正常退出。
@@ -35,7 +35,14 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { auditHeadlessUiExamples } from './headless-ui-examples.mjs';
-import { install, packProject, resolveReleaseProjects, run, writePnpmWorkspace } from './lib/release-tarballs.mjs';
+import {
+  firstIncompatibleVersion,
+  install,
+  packProject,
+  resolveReleaseProjects,
+  run,
+  writePnpmWorkspace
+} from './lib/release-tarballs.mjs';
 
 const workspaceRoot = process.cwd();
 const workspacePackageJson = JSON.parse(await readFile(path.join(workspaceRoot, 'package.json'), 'utf8'));
@@ -652,12 +659,11 @@ try {
     [...packed.keys()].map(directory => [`@aiao/${directory}`, byDirectory.get(directory).version])
   );
 
-  // 冲突副本：核心与 utils 抬一个 patch，其余不动。
+  // 冲突副本：核心与 utils 抬到 `^<版本>` 收不下的第一个版本，其余不动。
   const bumpedVersions = new Map();
   for (const combo of combos) {
     for (const directory of combo.bumped ?? []) {
-      const [major, minor, patch] = versions.get(`@aiao/${directory}`).split('.').map(Number);
-      bumpedVersions.set(`@aiao/${directory}`, `${major}.${minor}.${patch + 1}`);
+      bumpedVersions.set(`@aiao/${directory}`, firstIncompatibleVersion(versions.get(`@aiao/${directory}`)));
     }
   }
   const bumped = new Map();
