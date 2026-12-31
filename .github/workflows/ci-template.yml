@@ -20,7 +20,8 @@ name: CI Template (Reusable)
 #          ├─ sql (真 PostgreSQL 15 / 17) ──────┤
 #          ├─ rust (clippy + test + 一致性) ────┤
 #          ├─ extras (文档 / 密钥 / AI 样例) ───┤
-#          └─ benchmark ────────────────────────┘
+#          ├─ benchmark ────────────────────────┘
+#          └─ standalone (模板搬出仓库的预演，还不是必过项，gate 不等它)
 #
 #   test / e2e **不等 build**：它们各自只需要自己那棵依赖子树的产物，
 #   等全量 build 反而是净亏（run 31945480551：build 318s，最慢 test lane 504s，
@@ -32,6 +33,7 @@ name: CI Template (Reusable)
 # 分支保护只需要挂一个 required status check：`gate`。
 # 它 needs 上面所有 job，任何一个不是 success/skipped 就红。
 # 新增 job 时**必须**同步加进 gate 的 needs 和断言列表，否则新门禁形同虚设。
+# 唯一的例外是 standalone，原因写在它的 job 上。
 #
 # 第三方 action 一律钉 commit SHA（尾注 `# vX` 供 Dependabot 识别）。
 # tag 可以被强推，一次上游账号失陷就能拿到本仓库 CI 的 secrets 与 id-token。
@@ -143,6 +145,7 @@ jobs:
       has_rust: ${{ steps.plan.outputs.has_rust }}
       has_extras: ${{ steps.plan.outputs.has_extras }}
       has_api_docs: ${{ steps.plan.outputs.has_api_docs }}
+      has_standalone: ${{ steps.plan.outputs.has_standalone }}
       code_changed: ${{ steps.plan.outputs.code_changed }}
       need_benchmark: ${{ steps.plan.outputs.need_benchmark }}
       desktop_chain_changed: ${{ steps.plan.outputs.desktop_chain_changed }}
@@ -330,7 +333,7 @@ jobs:
             lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-memory
             e2e e2e-remote cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
             ai-example release-consumers headless-consumer pack-consumer search-ci bench-working-tree-ci
-            bench-sortable-batch test-sql
+            bench-sortable-batch test-sql standalone-check
           )
           if [ "$RUN_MODE" = "affected" ]; then
             pnpm exec nx affected -t "${TARGETS[@]}" --base="$NX_BASE" --head="$NX_HEAD" --explain="$RUNNER_TEMP/affected.json"
@@ -387,6 +390,7 @@ jobs:
           RELEASE_CONSUMERS_JSON=$(projects_json release-consumers)
           HEADLESS_CONSUMER_JSON=$(projects_json headless-consumer)
           PACK_CONSUMER_JSON=$(projects_json pack-consumer)
+          STANDALONE_JSON=$(projects_json standalone-check)
 
           # 桌面链路是否被本次 diff 触碰。路径清单与 release-desktop.yml 的
           # `on.pull_request.paths` 同源（少了 workflow 基建那几条：它们只用于触发，
@@ -558,6 +562,7 @@ jobs:
             echo "has_rust=$(nonempty "$RUST")"
             echo "has_extras=$(nonempty "$EXTRAS")"
             echo "has_api_docs=$(jq -r 'length > 0' <<<"$API_DOCS_JSON")"
+            echo "has_standalone=$(jq -r 'length > 0' <<<"$STANDALONE_JSON")"
             echo "code_changed=$CODE_CHANGED"
             echo "need_benchmark=$NEED_BENCHMARK"
             echo "desktop_chain_changed=$DESKTOP_CHANGED"
@@ -586,6 +591,7 @@ jobs:
             echo "| e2e | $(jq -r '.include | length' <<<"$E2E_MATRIX") | \`$(jq -r '.include | map(.projects + ":" + .target) | join(", ")' <<<"$E2E_MATRIX")\` |"
             echo "| rust | $(jq -r 'length' <<<"$RUST_JSON") | \`$RUST\` |"
             echo "| extras | $(jq -r 'length' <<<"$EXTRAS_JSON") | \`$EXTRAS\` |"
+            echo "| standalone-check | $(jq -r 'length' <<<"$STANDALONE_JSON") | \`$(jq -r 'join(",")' <<<"$STANDALONE_JSON")\` |"
             echo
             echo "desktop_chain_changed: \`$DESKTOP_CHANGED\`（false 时跳过 e2e (electron) / rust / audit-lazy-backend）"
             echo
@@ -1629,6 +1635,43 @@ jobs:
         run: |
           pnpm exec nx run-many -t check-doc-code api-docs audit-secrets audit-lazy-backend ai-example release-consumers \
             headless-consumer pack-consumer -p "$PROJECTS" --output-style=stream --parallel=1
+
+  # ---------------------------------------------------------------------------
+  # 管理台模板要搬到自己的仓库（rx-admin-template 的拆分计划 T26）：把它已提交的文件复制到仓库外，用平台打出来的 tgz 安装，
+  # 改写路径后跑 lint、类型检查、构建与单测。平台包的内容、声明文件或 exports 改得让模板装不上、编译不过时，这里先红。
+  #
+  # 还不是必过项：有几项检查等 T14～T17 合入才跑得了（逐条列在 rx-admin-template/scripts/standalone/pending.json，job summary 里也有），
+  # 改写规则也会在那几条合入时跟着改。continue-on-error 让它红了看得见，但不拦合并，不让 main 的整轮运行算失败
+  # （nx-set-shas 拿最近一次成功的运行当比较的起点）；main 上的发布仍要等它跑完。那几条合入之后去掉它，加进 gate。
+  standalone:
+    name: standalone
+    needs: setup
+    if: needs.setup.outputs.has_standalone == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          # 全部平台包的产物，加上副本自己的一份 node_modules 与四个应用的产物
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+
+      # 打协作包时拿发布标签里的平台源码比对；--no-filter 的原因见 extras 的同名步骤
+      - name: Fetch release tags
+        run: git fetch --no-tags --no-filter --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      # 与检查分成两步：打包红了是平台包的事，检查红了是模板的事
+      - name: Pack platform packages
+        run: pnpm pack:platform --out="$RUNNER_TEMP/platform"
+
+      - name: Install and check the template outside the workspace
+        run: pnpm exec nx run rx-admin-template:standalone-check --platform="$RUNNER_TEMP/platform"
 
   # ---------------------------------------------------------------------------
   # benchmarks/scripts/search-ci.mjs 自己起 vite dev server 再用 Playwright 驱动页面，

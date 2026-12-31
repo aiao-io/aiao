@@ -71,6 +71,8 @@ test('只改上游单测、管理台需求文档、越界检查或需求检查�
     'boundary/references.mjs',
     'check-boundary.mjs',
     'check-boundary.spec.mjs',
+    'standalone/check.mjs',
+    'standalone/pending.json',
     'mirror-rx-platform-stories.mjs',
     'requirements-consistency.mjs',
     'requirements-evidence-baseline.json'
@@ -189,6 +191,36 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
   ];
   const reasons = affected([...packed, ...others], 'pack-consumer')['rx-collaboration:pack-consumer'];
   assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), packed.toSorted());
+});
+
+test('模板的独立安装检查：模板、它用到的平台包、打包与改写的脚本变了才跑；需求文档、别的包与用例不算', () => {
+  const checked = [
+    'rx-admin-template/apps/react/src/main.tsx',
+    'rx-admin-template/packages/orders/src/order-list.ts',
+    'rx-admin-template/apps/storefront/src/app/storefront.spec.ts',
+    'rx-admin-template/deploy/scripts/lib/paths.mjs',
+    'rx-admin-template/scripts/standalone/hoist.mjs',
+    'rx-admin-template/scripts/boundary/allowlist.json',
+    'rx-admin-template/scripts/check-boundary.mjs',
+    'packages/rx/src/index.ts',
+    'packages/rx-admin-vue/src/index.ts',
+    'packages/rx-collaboration/src/auth.ts',
+    'packages/rx-collaboration/scripts/package-manifest.mjs',
+    ...packedPlatformSql.map(file => `docker/sql/${file}`),
+    'scripts/pack-platform.mjs',
+    'scripts/audit/lib/package-discovery.mjs',
+    'scripts/audit/link-release-peers.mjs'
+  ];
+  const others = [
+    roadmap,
+    spec,
+    contract,
+    'packages/code-editor/src/index.ts',
+    'apps/rx-collaboration-e2e/e2e/access.spec.ts',
+    'docker/docker-compose.ci.yml'
+  ];
+  const reasons = affected([...checked, ...others], 'standalone-check')['rx-admin-template:standalone-check'];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), checked.toSorted());
 });
 
 test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {

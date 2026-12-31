@@ -1,0 +1,164 @@
+{
+  "excluded": [
+    {
+      "targets": [
+        "serve",
+        "serve-static",
+        "preview",
+        "dev",
+        "dev-api",
+        "dev-dashboard",
+        "dev-ports",
+        "build-deps",
+        "watch-deps",
+        "schema-manifest",
+        "local-status",
+        "local-down"
+      ],
+      "reason": "启动、停止与生成用的命令，不是检查"
+    },
+    {
+      "targets": ["build-e2e", "build-e2e-shop", "e2e-ci*"],
+      "reason": "全栈冒烟用的构建与 Playwright 插件推断出的分片，随全栈冒烟在 T26 的第二个 PR 里接"
+    },
+    {
+      "targets": [
+        "rollback-local",
+        "e2e-local",
+        "e2e-hosted",
+        "migration-schema-check",
+        "failure-drill",
+        "env-check",
+        "hosted-secrets-check",
+        "monitor-drill",
+        "backup-drill",
+        "collect-evidence"
+      ],
+      "reason": "要先起本机部署栈发布一次，或对着部署好的地址跑，归 T27 的整体预演"
+    }
+  ],
+  "targets": [
+    {
+      "target": "rx-admin-template-orders:test-integration",
+      "task": "T14",
+      "reason": "要在数据库里装商城的表"
+    },
+    {
+      "target": "rx-admin-template-fullstack-e2e:e2e",
+      "task": "T15",
+      "reason": "起隔离栈用的是协作包的 scripts/，不随包发布；商城的表等 T14"
+    },
+    {
+      "target": "rx-admin-template-fullstack-e2e:e2e-deployed",
+      "task": "T15",
+      "reason": "playwright.config.ts 引用协作包的 scripts/，不随包发布"
+    },
+    {
+      "target": "rx-admin-template:dev-stack",
+      "task": "T15",
+      "reason": "种子账号的脚本不随包发布；dev、dev-api、dev-dashboard 都先跑它"
+    },
+    {
+      "target": "rx-admin-template:local-up",
+      "task": "T16",
+      "reason": "docker-compose.yml 挂载协作包的 scripts/，不随包发布"
+    },
+    {
+      "target": "rx-admin-template:deploy-local",
+      "task": "T16",
+      "reason": "Edge 函数在本仓库里现打包，不随包发布；商城的迁移等 T14"
+    },
+    {
+      "target": "rx-admin-template:migration-check",
+      "task": "T17",
+      "reason": "直接引用协作包的 dist/server/install.js；商城的迁移等 T14"
+    },
+    {
+      "target": "rx-admin-template:retention-check",
+      "task": "T15",
+      "reason": "引用协作包的 scripts/，不随包发布"
+    },
+    {
+      "target": "rx-admin-template:rollback-drill",
+      "task": "T15",
+      "reason": "引用协作包的 scripts/，不随包发布"
+    }
+  ],
+  "tests": [
+    {
+      "file": "packages/orders/src/entry.spec.ts",
+      "test": "迁移里用 ZA001 拒绝的每一句说明都有英文词条",
+      "task": "T14",
+      "reason": "读商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "packages/orders/src/order-messages.spec.ts",
+      "test": "迁移里 order_reject() 带值的说明都有模式与英文模板",
+      "task": "T14",
+      "reason": "读商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "apps/storefront/src/app/model/notices.spec.ts",
+      "test": "服务端迁移里每一条带上限值的拒绝消息都认得出是哪一种",
+      "task": "T14",
+      "reason": "读商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "按安装顺序列出",
+      "task": "T14",
+      "reason": "要列出商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "份迁移都有完整的说明",
+      "task": "T14",
+      "reason": "读 shop/migrations.json 与 supabase/migrations.json，都不随包发布；后一份等 T16"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "目标发布没有的迁移与同名但内容不同的迁移都列出",
+      "task": "T14",
+      "reason": "读 shop/migrations.json 与 supabase/migrations.json，都不随包发布；后一份等 T16"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "商城的迁移同样附上它自己目录里的说明",
+      "task": "T14",
+      "reason": "读 shop/migrations.json 与 supabase/migrations.json，都不随包发布；后一份等 T16"
+    },
+    {
+      "file": "deploy/scripts/hosted-secrets-check.spec.mjs",
+      "test": "检查三端与函数的产物、匿名 GET 配置",
+      "task": "T14",
+      "reason": "扫描要安装的 SQL，商城的迁移不随包发布，读不到就不算通过"
+    },
+    {
+      "file": "deploy/scripts/hosted-secrets-check.spec.mjs",
+      "test": "CLI 在公开配置、函数产物或真实的迁移命中时返回失败状态",
+      "task": "T14",
+      "reason": "扫描要安装的 SQL，商城的迁移不随包发布，读不到就不算通过"
+    },
+    {
+      "file": "apps/fullstack-e2e/tests/role-entries.spec.ts",
+      "test": "scripts/dev/accounts.mjs 的五个角色预设",
+      "task": "T15",
+      "reason": "accounts.mjs 引用协作包的 scripts/sql-team-members.mjs，不随包发布"
+    },
+    {
+      "file": "scripts/dev/accounts.spec.mjs",
+      "task": "T15",
+      "reason": "accounts.mjs 引用协作包的 scripts/sql-team-members.mjs，不随包发布"
+    },
+    {
+      "file": "scripts/dev/dashboard.spec.mjs",
+      "task": "T15",
+      "reason": "经 accounts.mjs 引用协作包的 scripts/sql-team-members.mjs，不随包发布"
+    },
+    {
+      "file": "scripts/dev/prepare.spec.mjs",
+      "task": "T15",
+      "reason": "经 accounts.mjs 引用协作包的 scripts/sql-team-members.mjs，不随包发布；商城的种子等 T14"
+    }
+  ]
+}
