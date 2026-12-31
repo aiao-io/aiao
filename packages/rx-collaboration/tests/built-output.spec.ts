@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { clearBuild } from '../scripts/build.mjs';
 
 /**
- * `build` 的产物（`dist/`）与用它的地方。布局与打出的 tgz 相同（`src/server/start.ts` → `dist/server/start.js`），另外多出夹具与只给测试用的
- * 入口：普通 Node 脚本与 Playwright 不认 `@aiao/source` 条件，拿到的就是这一份；Vite、Angular、vitest 与 tsc 仍用源码。
+ * `build` 的产物（`dist/`）与用它的地方。布局与打出的 tgz 相同（`src/server/start.ts` → `dist/server/start.js`），另外多出脚本用的夹具：普通
+ * Node 脚本与 Playwright 不认 `@aiao/source` 条件，拿到的就是这一份；Vite、Angular、vitest 与 tsc 仍用源码。
  */
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');

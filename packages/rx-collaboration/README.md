@@ -137,7 +137,7 @@ pnpm nx run rx-collaboration:pack
 { "dependencies": { "@aiao/rx-collaboration": "file:vendor/aiao-rx-collaboration-<版本>.tgz" } }
 ```
 
-`@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。
+`@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。只有测试入口要的几个库是可选 peer，应用不用测试入口就不必装，见[测试支持](#测试支持)。
 
 **打包时核对平台版本。** 文件包声明的 `@aiao/*` 版本取自 `packages/rx` 的版本号，`main` 在两次发布之间用的却是还没发布的平台源码。所以打包先拿发布标签 `v<平台版本>` 里的平台源码，对协作包做一次类型检查：用到了那个版本里没有的包、入口、导出、参数或字段就停下，逐条列出是哪个包、哪个导出、用在哪里。安装数据库用的 SQL（随包的平台 SQL，和从 `@aiao/rx-plugin-team` 读的 `rx_team` SQL）再逐份与标签里的比内容，改过或标签里没有的同样停下。
 
@@ -153,7 +153,7 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 
 **连平台包一起打。** 使用方要试没发布的平台时，在仓库根执行 `pnpm pack:platform --out=<目录>`：全部发布包与协作包一次打好，附一份 `manifest.json`，记着源码的 `commit`、平台版本与每个文件的 sha256。
 
-**试装。** `pnpm nx run rx-collaboration:pack-consumer` 打一个包，和它要的平台包一起装进仓库外的空项目，再逐个入口载入，两个命令各起一次。空项目里每个包只看得见自己声明的依赖，入口与命令用到却没声明的包在这里报错，只在类型声明里用到的也算。改到包的内容、它依赖的平台包或随包的平台 SQL 时，CI 会跑它。
+**试装。** `pnpm nx run rx-collaboration:pack-consumer` 打一个包，和它要的平台包一起装进仓库外的两个空项目。一个当作应用，不装可选 peer：正式入口逐个载入，两个命令各起一次，再核对 Tailwind 生成的样式里没有测试文件的类名。另一个当作应用的测试，装上可选 peer，载入四个测试入口。空项目里每个包只看得见自己声明的依赖，入口与命令用到却没声明的包在这里报错，只在类型声明里用到的也算。改到包的内容、它依赖的平台包或随包的平台 SQL 时，CI 会跑它。
 
 | 入口              | 内容                                                                                                                                                                                                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -165,8 +165,9 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                                                                                                                                       |
 | `./server`        | 命令服务的装配、安装与核对，以及脚本要用的只读访问 `CollaborationReader`、发命令的翻译 `entryRequestOf()` / `adminReplyOf()` 与权限常量。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
 | `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                                                                                                                                    |
+| `./testing*`      | 四个入口，只给应用的测试用，见[测试支持](#测试支持)                                                                                                                                                                                                                                    |
 
-**在本仓库里。** 同一个入口有两份：Vite、Angular、vitest 与 tsc 用源码（前两个与 tsc 靠配置里的 `@aiao/source` 条件，vitest 靠 `scripts/source-alias.mjs`，按路径引用本包源码的 esbuild 打包脚本用它导出的插件）；普通 Node 脚本与 Playwright 用 `pnpm nx run rx-collaboration:build` 编译到 `dist/` 的那一份，布局与打出的包相同，另带夹具与只给测试用的 `./testing*` 入口。两个 e2e 项目的类型检查也读 `dist/` 里的类型声明，与 Playwright 加载的是同一份。用到 `dist/` 的 Nx 目标要依赖 `build`；不经 Nx 直接用 `node` 或 `tsc` 跑时先自己构建一次，改了源码再构建。`.` 与 `./testing` 引入表格库 VTable，它的产物普通 Node 加载不了，脚本用其余入口。
+**在本仓库里。** 同一个入口有两份：Vite、Angular、vitest 与 tsc 用源码（前两个与 tsc 靠配置里的 `@aiao/source` 条件，vitest 靠 `scripts/source-alias.mjs`，按路径引用本包源码的 esbuild 打包脚本用它导出的插件）；普通 Node 脚本与 Playwright 用 `pnpm nx run rx-collaboration:build` 编译到 `dist/` 的那一份，布局与打出的包相同，另带脚本用的夹具。两个 e2e 项目的类型检查也读 `dist/` 里的类型声明，与 Playwright 加载的是同一份。用到 `dist/` 的 Nx 目标要依赖 `build`；不经 Nx 直接用 `node` 或 `tsc` 跑时先自己构建一次，改了源码再构建。`.` 与 `./testing` 引入表格库 VTable，它的产物普通 Node 加载不了，脚本用其余入口。
 
 **从带订单的旧包升级。** 订单原来在这个包里，现在是模板自己的业务。以前装的 tgz 如果用到下面这些，换包时要一起改；没用到就不用动：
 
@@ -1113,7 +1114,31 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 | 判定自己的功能可不可用 | `/page` 的 `appFeatureState(feature, snapshotGrants(…))`：与内置功能同一套规则。界面不是安全边界，应用的服务端入口要自己判权限                                                                |
 | 用同一套控件画页面     | `/page`：对话框、按钮、表单控件、日期、图标、状态栏右侧的页面信息、未保存输入的登记、每个工作台的锁名与库名                                                                                   |
 
-**测试支持**（都不进 tgz）：`/testing` 是 Node 单测的夹具与三端契约断言；`/testing/source` 核对源码与文档（功能入口、权限组合、停用说法、安装入口、启用的主题，以及页面的词条、文字对比度、站内链接与命令去向）；`/testing/server` 是一次性 PostgreSQL 的集成用例夹具（要 Docker）；`/testing/e2e` 是 Playwright 用例的命令驱动与夹具服务客户端。全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
+## 测试支持
+
+四个入口随包交付，只给应用的测试用：
+
+| 入口               | 内容                                                                                                               | 在哪里用                                | 另外要装的                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------ |
+| `./testing`        | 本机库的 PGlite 夹具、三端契约断言、给控件用的 happy-dom 窗口                                                      | vitest                                  | `@aiao/rx-adapter-pglite`、`vitest`、`happy-dom` |
+| `./testing/source` | 核对源码与文档：功能入口、权限组合、停用说法、安装入口、启用的主题，以及页面的词条、文字对比度、站内链接与命令去向 | Node 里的单测                           | `typescript`                                     |
+| `./testing/server` | 一次性 PostgreSQL 的集成用例夹具                                                                                   | Node 里的集成用例，要 Docker            | —                                                |
+| `./testing/e2e`    | 命令驱动与夹具服务的客户端                                                                                         | Playwright，先设好 `ADMIN_E2E_FIXTURES` | `@playwright/test`                               |
+
+- **不是稳定接口。** 换一个包就可能不兼容；不兼容的改动写进「装进别的仓库」里的升级表。
+- **不会进应用。** 正式入口或命令引用到测试助手、夹具，打包就停下，并写明是哪个入口、经过哪些文件。应用的 Tailwind 也不扫描它们（`@source not`，要 Tailwind 4.1 以上）。
+- **与应用用同一份模块。** `installSyncWorkbench()` 这类助手改的是应用正在读的状态，所以放在同一个包里，不另外打一个。
+
+在别的仓库里用 `./testing`，要让 vitest 转换这几个包，不然它们由 Node 直接加载，而表格库的产物 Node 加载不了。`@ui-sdk/*` 也要：控件只在模块第一次载入时登记，转换之后 `installUiSdkDom()` 才能给每个新窗口再登记一次。
+
+```ts
+// vitest.config.ts
+export default defineConfig({
+  test: { server: { deps: { inline: ['@aiao/rx-collaboration', '@aiao/rx-model', /@ui-sdk/] } } }
+});
+```
+
+全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）还不进 tgz。它们不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
 
 ## 验证
 

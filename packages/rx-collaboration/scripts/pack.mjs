@@ -1,5 +1,6 @@
 // 把协作包打成可以用 file: 安装的 tgz，不发布 npm。产物在 dist/tarball（`--pack-destination=<目录>` 换一处），用法见 README「装进别的仓库」。
-// - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含测试与夹具；
+// - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含用例；测试助手与夹具只有四个 `./testing*` 入口用到的，
+//   正式入口或命令引用到它们就停下；
 // - 安装数据库用的迁移与安装基线来自本包的 supabase/，平台 SQL 从仓库根的 docker/sql 复制进包，包因此不依赖仓库的目录结构；
 // - 版本号取自内容（package-manifest.mjs 的 contentVersion）：内容不变重打得到同一个版本，变了就是新版本；以前打出的 tgz 留着，正在用的
 //   使用方不会因为重打而找不到文件；
@@ -15,8 +16,11 @@ import {
   installBaselines,
   installSql,
   packageProblems,
+  packedFixtures,
   packedManifest,
   packedPlatformSql,
+  packedStyles,
+  platformPackages,
   unreleasedAdvice,
   unreleasedMark
 } from './package-manifest.mjs';
@@ -58,7 +62,7 @@ const unreleased = unreleasedMark(
     workspace,
     project: root,
     version: platformVersion,
-    dependencies: Object.keys(source.dependencies).filter(name => name.startsWith('@aiao/')),
+    dependencies: platformPackages(source),
     sql: installSql
   }),
   { platformVersion, allowed: flags['allow-unreleased'] }
@@ -68,13 +72,10 @@ await copy(path.join(root, 'README.md'), 'README.md');
 await copy(path.join(workspace, 'LICENSE'), 'LICENSE');
 await copy(path.join(root, 'public'), 'public');
 await copy(path.join(root, 'supabase/migrations'), 'supabase/migrations');
-for (const file of installBaselines) await copy(path.join(root, file), file);
+for (const file of [...installBaselines, ...packedFixtures]) await copy(path.join(root, file), file);
 for (const script of packedPlatformSql) await copy(path.join(workspace, 'docker/sql', script), `docker/sql/${script}`);
-// 类名在编译产物里：样式入口改成扫描 dist
 const styles = await readFile(path.join(root, 'tailwind.css'), 'utf8');
-const scanned = "@source './src/client/**/*.ts';";
-if (!styles.includes(scanned)) throw new Error(`tailwind.css no longer contains ${scanned}: update pack.mjs`);
-await writeFile(path.join(staging, 'tailwind.css'), styles.replace(scanned, "@source './dist/client/**/*.js';"));
+await writeFile(path.join(staging, 'tailwind.css'), packedStyles(styles));
 
 const draft = packedManifest(source, { version: platformVersion, platformVersion, unreleased });
 const contents = await Promise.all(
@@ -84,10 +85,11 @@ const version = contentVersion(platformVersion, [['package.json', JSON.stringify
   unreleased: unreleased !== undefined
 });
 const manifest = { ...draft, version };
-await writeFile(path.join(staging, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+const packed = `${JSON.stringify(manifest, null, 2)}\n`;
+await writeFile(path.join(staging, 'package.json'), packed);
 
 const migrations = (await readdir(path.join(root, 'supabase/migrations'))).filter(name => name.endsWith('.sql'));
-const problems = packageProblems(manifest, await filesOf(staging), migrations);
+const problems = packageProblems(manifest, new Map([...contents, ['package.json', packed]]), migrations);
 if (problems.length) throw new Error(`The package is not complete:\n${problems.map(line => `  - ${line}`).join('\n')}`);
 
 execFileSync('npm', ['pack', '--silent', '--pack-destination', tarballs], { cwd: staging, stdio: 'inherit' });

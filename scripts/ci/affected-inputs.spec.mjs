@@ -143,6 +143,8 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-collaboration/README.md',
     'packages/rx-collaboration/scripts/package-manifest.mjs',
     'packages/rx-collaboration/src/auth.ts',
+    'packages/rx-collaboration/src/server/test-database.testing.ts',
+    'packages/rx-collaboration/tests/fixtures/themes.css',
     'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
     ...packedPlatformSql.map(file => `docker/sql/${file}`),
     'packages/rx-model/src/index.ts',
