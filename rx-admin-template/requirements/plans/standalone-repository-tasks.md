@@ -10,7 +10,7 @@
 - **[aiao-media](https://github.com/aiao-io/aiao-media)** 是已经拆出去的产品，也以文件（tgz）安装协作包。它用的是**宿主模式**：装进应用自己已有业务表的数据库。
 - **安装基线**是 `install-baseline.json`，列出安装后库里该有的对象，安装核对按它比较。
 - **契约**是 [collaboration-contract.md](../collaboration-contract.md)，**AC 对照表**是 [ac-continuity.md](../ac-continuity.md)。
-- **部署验收**是手动触发的工作流 [admin-deploy-acceptance](../../../.github/workflows/admin-deploy-acceptance.yml)。**误授权演练**是 `rx-admin-template-fullstack-e2e:e2e:guard`，也只能手动跑，不在任何 CI 里。
+- **部署验收**是手动触发的工作流 [admin-deploy-acceptance](../../../.github/workflows/admin-deploy-acceptance.yml)。**误授权演练**是 `rx-admin-template-fullstack-e2e:e2e:guard`，在同一个工作流里另占一个任务 `guard drill`；不给 `job` 时两个都跑，发版检查两个都要。
 
 ## 1. 结论
 
@@ -177,7 +177,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 - 命令引擎写死了商城的错误码 `ZA282` 和这张表的名字。
 - `202612200290` 末尾会查「读成员数据却没核对邮箱验证」的函数与视图，有遗漏就让安装失败。它现在排在商城之后；换了次序，商城就脱离这项核对。
 
-凡是改到 Edge、部署、安装或迁移的 PR，都要手动跑一次部署验收与误授权演练：Edge 模式和这项演练在 PR 上没有任何用例。
+凡是改到 Edge、部署、安装或迁移的 PR，都要手动触发一次部署验收工作流，它连误授权演练一起跑：Edge 模式和这项演练在 PR 上没有任何用例。
 
 **T08 安装程序支持应用目录**
 
