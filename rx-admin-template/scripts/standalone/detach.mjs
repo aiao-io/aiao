@@ -9,7 +9,7 @@ import { applyRules, editJson, replaceEach } from './rules.mjs';
 
 /** 打开它，同一个平台包会主入口取构建产物、子入口取源码，装出两份。 */
 export const sourceCondition = '@aiao/source';
-/** 新仓库里才成立的文件，内容在 `added/` 的同一位置。 */
+/** 新仓库里才成立的文件，内容在 `added/` 的同一位置，多一个 `.txt` 后缀：它在这里加载不了，不能让按后缀找脚本的检查找到。 */
 const added = ['deploy/scripts/git-state.spec.mjs'];
 const collaborationReadme = 'packages/rx-collaboration/README.md';
 
@@ -184,6 +184,7 @@ const rulesFor = ({ outside, packages }) => [
  */
 export function detach(files, platform) {
   const detached = applyRules(files, rulesFor(platform));
-  for (const file of added) detached.set(file, readFileSync(path.join(import.meta.dirname, 'added', file), 'utf8'));
+  for (const file of added)
+    detached.set(file, readFileSync(path.join(import.meta.dirname, 'added', `${file}.txt`), 'utf8'));
   return detached;
 }

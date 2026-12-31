@@ -216,7 +216,7 @@ test('模板的独立安装检查：模板、它用到的平台包、打包与�
     'packages/rx-admin-vue/src/index.ts',
     'packages/rx-collaboration/src/auth.ts',
     'packages/rx-collaboration/scripts/package-manifest.mjs',
-    ...packedPlatformSql.map(file => `docker/sql/${file}`),
+    ...[...packedPlatformSql.map(file => `sql/${file}`), ...packedStackFiles].map(file => `docker/${file}`),
     'scripts/pack-platform.mjs',
     'scripts/audit/lib/package-discovery.mjs',
     'scripts/audit/link-release-peers.mjs'
@@ -227,7 +227,8 @@ test('模板的独立安装检查：模板、它用到的平台包、打包与�
     contract,
     'packages/code-editor/src/index.ts',
     'apps/rx-collaboration-e2e/e2e/access.spec.ts',
-    'docker/docker-compose.ci.yml'
+    'docker/docker-compose.ci-studio.yml',
+    'docker/init-db.sh'
   ];
   const reasons = affected([...checked, ...others], 'standalone-check')['rx-admin-template:standalone-check'];
   assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), checked.toSorted());

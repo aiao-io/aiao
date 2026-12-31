@@ -41,9 +41,7 @@ const git = (...args) => execFileSync('git', args, { cwd: workspaceRoot, encodin
 function platformPackages(directory, commit) {
   const manifest = readJson(path.join(directory, 'manifest.json'));
   const changed =
-    manifest.commit === commit ?
-      ''
-    : git('diff', '--name-only', manifest.commit, commit, '--', 'packages', 'docker/sql');
+    manifest.commit === commit ? '' : git('diff', '--name-only', manifest.commit, commit, '--', 'packages', 'docker');
   if (changed) throw new Error(`${directory} 是从 ${manifest.commit} 打的，平台之后改过，重新打一份：\n${changed}`);
   if (manifest.dirty) console.warn('⚠️ 打平台包时工作区里有没提交的改动，装的可能不是提交里的平台');
   return new Map(

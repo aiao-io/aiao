@@ -1640,7 +1640,7 @@ jobs:
   # 管理台模板要搬到自己的仓库（rx-admin-template 的拆分计划 T26）：把它已提交的文件复制到仓库外，用平台打出来的 tgz 安装，
   # 改写路径后跑 lint、类型检查、构建与单测。平台包的内容、声明文件或 exports 改得让模板装不上、编译不过时，这里先红。
   #
-  # 还不是必过项：有几项检查等 T14～T17 合入才跑得了（逐条列在 rx-admin-template/scripts/standalone/pending.json，job summary 里也有），
+  # 还不是必过项：有几项检查等 T14、T17 合入才跑得了（逐条列在 rx-admin-template/scripts/standalone/pending.json，job summary 里也有），
   # 改写规则也会在那几条合入时跟着改。continue-on-error 让它红了看得见，但不拦合并，不让 main 的整轮运行算失败
   # （nx-set-shas 拿最近一次成功的运行当比较的起点）；main 上的发布仍要等它跑完。那几条合入之后去掉它，加进 gate。
   standalone:
