@@ -74,7 +74,7 @@ const lazyModulesExternal = {
  * 把一份注册清单与协作包的生成函数打成一个 Node 模块并导入：注册清单的模块在导入时跑三端的启动期校验，实体类与生成函数用同一份
  * `@aiao/rx`（同一份实体元数据登记）与同一份协作包，都按包名取构建产物。实体用 TypeScript 的旧式装饰器，与三端的 tsconfig 相同。
  */
-async function loadDeclaration(entry, outDir, index) {
+export async function loadDeclaration(entry, outDir, index) {
   const outfile = path.join(outDir, `declaration-${index}.mjs`);
   await build({
     stdin: {
