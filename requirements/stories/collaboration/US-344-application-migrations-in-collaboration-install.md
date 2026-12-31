@@ -66,10 +66,10 @@ tags: [collaboration, install, sql, migration]
 
 还没通过的：
 
-- AC#4：登记过同步表的应用成立，见 `install.spec.ts`「库里登记过协作包与应用都不认识的实体（…）：没有执行任何语句就停下」与 `install-application.integration.spec.ts`「装过应用的库不给应用目录（AC#4）」那一条。**一张同步表都没登记过的应用认不出来**：漏给目录时安装照样做完，两个平台函数回到平台默认，README「[带上应用自己的迁移](../../../packages/rx-collaboration/README.md#带上应用自己的迁移)」写明了这一点。拆分计划里没有任务补它，要在关闭本故事之前定下来。
+- AC#4：登记过同步表的应用成立，见 `install.spec.ts`「库里登记过协作包与应用都不认识的实体（…）：没有执行任何语句就停下」与 `install-application.integration.spec.ts`「装过应用的库不给应用目录（AC#4）」那一条。**一张同步表都没登记过的应用认不出来**：漏给目录时安装照样做完，两个平台函数回到平台默认，README「[带上应用自己的迁移](../../../packages/rx-collaboration/README.md#带上应用自己的迁移)」写明了这一点。商城登记过同步表，不受影响，见 `shop-install.integration.spec.ts`「漏给目录、给了别的应用的目录：在执行任何平台脚本之前停止，写明登记过的是哪几个实体，库里没有任何变化」。拆分计划里没有任务补它；改标准还是改安装程序，要产品负责人在关闭本故事之前定，两种做法写在计划的[阶段 9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#阶段-9收尾)。
 - AC#8：现在只有从 `v0.0.31` 升级的用例（`install-upgrade.integration.spec.ts`）。差拆分前最后一版与 `v0.0.33` 装的库，以及升级后对业务数据、回执、登记与时间的逐行比较，由 T12 补。
 - AC#9：还没有开始，由 T12 补。
-- AC#10：包里没有商城的文件，每次打包都核对，CI 的 extras job 真的打一个包；反例见 `packages/rx-collaboration/tests/package-manifest.spec.ts`「带上商城的任何一个文件都报出」那一条。`exampleMigrations` 是空清单，`migrate.spec.ts` 核对的是源码；**没有检查核对 tgz 的 `./server` 里还有这个导出**。拆分计划里没有任务补它，要在关闭本故事之前补上。
+- AC#10：包里没有商城的文件，每次打包都核对，CI 的 extras job 真的打一个包；反例见 `packages/rx-collaboration/tests/package-manifest.spec.ts`「带上商城的任何一个文件都报出」那一条。`exampleMigrations` 是空清单，`migrate.spec.ts` 核对的是源码；**没有检查核对 tgz 的 `./server` 里还有这个导出**，由 T12 补。
 
 ## 技术笔记
 
