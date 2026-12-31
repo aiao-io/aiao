@@ -76,6 +76,8 @@ capabilities: [rx:US-033]
 
 ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，目录的两个触发器挂在它上面，标识的跨工作台唯一改由 `admin_private.catalog_item_ids` 守着。阶段 C 从空库重建（D-31、D-42 第 4 项），AC#16 的存量核对随之删掉：迁移不再核对阶段 C 之前的存量（`catalog-publish.integration.spec.ts`，见 [ADMIN-US-290](ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的 S6）。
 
+平台 US-344 修订：协作包的命令引擎不再认识商品。两个触发器改用应用通用的 `ZA001` 拒绝，三种原因（`invalid-id`、`id-taken`、`price-range`）与给用户看的说明不变，仓储不再转换，原样交给用户。标识归谁在 SQL 里判定：先 `INSERT … ON CONFLICT DO NOTHING`，再另查这一行归谁；两个工作台同时认领时，后到的等先到的提交，在同一次合并里就得到「已被占用」，不再撞唯一索引（23505）之后重试。三句说明与商品标签的英文从协作包的 `messages.ts` 搬到订单包的 `rx-admin-template/packages/orders/src/messages.ts`。技术笔记与落地记录里的 `ZA282`、23505 与 `messages.ts` 是当时的做法。
+
 验收证据（分支 `claude/rx-admin-template-features-43826c`，代码截至提交 `8458ed322`）：
 
 - 实现：三端注册商品实体 `catalog/CatalogItem`（各端 `src/app/entities/catalog-entities.ts`，三端逐字相同），数据模式编号提高到 3，清单与指纹表 [`collaboration-schema.json`](../../../schema/collaboration-schema.json)、[`collaboration-schema.lock.json`](../../../schema/collaboration-schema.lock.json) 已重新生成。迁移 [`202612130282_public_catalog.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql) 已登记进 [`supabase/migrations.json`](../../../../packages/rx-collaboration/supabase/migrations.json)，内容是公开投影 `public.published_catalog_items`、BEFORE 触发器 `check_catalog_item`、部分唯一索引 `shared_records_catalog_item_id`、AFTER 触发器 `publish_catalog_item`（含售价放不进投影时的拒绝）与按差集修复；清单里的回滚是一段可执行的 SQL，连同日志登记一起删。仓储 [`repository.ts`](../../../../packages/rx-collaboration/src/server/repository.ts) 把发布拒绝转成可读的合并失败。手册见[部署手册「商品与公开投影」](../../../deploy/README.md#商品与公开投影admin-us-282)。
@@ -154,7 +156,7 @@ ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，�
 - `rx-admin-template/scripts/schema-manifest.mjs`（`schema-manifest-check` 门禁）与三端 `src/app/entities/schema-manifest.spec.ts` — 清单、注册清单与指纹表一致（AC#14）
 - `packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql` — 公开投影、标识校验与发布两个触发器（含售价上限）、商品标识的跨工作台部分唯一索引、存量冲突的报告与按差集修复
 - `packages/rx-collaboration/supabase/migrations.json` — 本迁移的登记与可执行的回滚（连同日志登记）
-- `packages/rx-collaboration/src/server/team-extension.ts` — 触发器以通用的 `ZA001` 拒绝（`invalid-id`、`id-taken`、`price-range`），说明原样交给用户；协作包不认识商品（平台 US-344）
+- `packages/rx-collaboration/src/server/team-extension.ts` — 触发器以通用的 `ZA001` 拒绝（`invalid-id`、`id-taken`、`price-range`），说明原样交给用户；命令引擎不认识商品（平台 US-344）
 - `rx-admin-template/packages/orders/src/messages.ts` — 这三句说明与商品标签的英文，由 `registerOrders()` 登记
 - `packages/rx-collaboration/src/server/catalog-publish.integration.spec.ts` — 发布链路、原子性与不变量（AC#1～AC#10、AC#15～AC#17，AC#11、AC#12 的数据库层，售价上限）；`src/server/install.integration.spec.ts` — 回滚之后重新部署
 - `packages/rx-collaboration/scripts/e2e-fixtures.mjs`、`scripts/deployed-fixtures.mjs`、`scripts/browser-server.mjs`、`e2e/fixtures.ts` — `?deployed=1` 只在一次性栈上接管部署的工作台，接管与清理之后对齐投影；`src/server/e2e-fixtures.integration.spec.ts`、`tests/e2e-fixtures.spec.ts` — 对应的用例

@@ -588,8 +588,9 @@ async function finishOnPlatform(
 
 /**
  * 应用自己的触发器在合并（以及上传、审核等平台命令）的事务里拒绝时用的 SQLSTATE，装进已有业务的库与带应用目录的安装都一样：
- * `RAISE EXCEPTION '模板「%」缺少封面', name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover'`。整笔命令回滚，不重试；消息原样显示给
- * 用户，`DETAIL` 是给程序看的原因（可以不给）。消息由应用写，不要放进内部细节；英文界面要显示译文，应用用 `registerMessages()` 登记同一句。
+ * `RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-cover'`。整笔命令回滚，不重试；消息原样显示给用户，`DETAIL` 是
+ * 给程序看的原因（可以不给）。消息由应用写，不要放进内部细节。英文界面要显示译文时，应用用 `registerMessages()` 登记同一句，并把它的中英文都以
+ * `collaboration.<中文原文>` 为键放进自己的翻译运行时，缺了就显示这个键；带取值的消息找不到译文，照原文显示。
  */
 export const hostRefusalState = 'ZA001';
 
