@@ -103,7 +103,7 @@
         "command": "node scripts/pack.mjs"
       },
       "metadata": {
-        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口、./testing* 入口与安装数据库用的 SQL），不发布 npm；正式入口或命令引用到测试文件时停下；用到声明的平台版本里没有的能力时停下，--allow-unreleased 放行并在版本里留痕；用法见 README「装进别的仓库」"
+        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口、./testing* 入口、安装数据库用的 SQL，以及从源码现打的协作函数与部署用的文件），不发布 npm；正式入口或命令引用到测试文件时停下；用到声明的平台版本里没有的能力时停下，--allow-unreleased 放行并在版本里留痕；用法见 README「装进别的仓库」"
       }
     },
     "pack-consumer": {
@@ -132,7 +132,7 @@
         "command": "node scripts/audit/collaboration-consumer.mjs"
       },
       "metadata": {
-        "description": "把协作包打成 tgz，和它要的平台包一起装进工作区外的两个空项目：先核对应用自己装着别的版本的可选 peer 时不冲突；应用不装可选 peer，正式入口逐个载入、两个命令各起一次、核对生成的样式；应用的测试装上它们，载入四个 ./testing* 入口；要本地有发布标签与 Playwright 的 chromium。CI 的 extras job 跑它"
+        "description": "把协作包打成 tgz，和它要的平台包一起装进工作区外的两个空项目：先核对应用自己装着别的版本的可选 peer 时不冲突；应用不装可选 peer，正式入口逐个载入、两个命令各起一次、部署用的文件都在、核对生成的样式；应用的测试装上它们，载入四个 ./testing* 入口；要本地有发布标签与 Playwright 的 chromium。CI 的 extras job 跑它"
       }
     },
     "serve-api": {

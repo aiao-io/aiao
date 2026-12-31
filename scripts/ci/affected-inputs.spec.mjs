@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { test } from 'node:test';
-import { packedPlatformSql } from '../../packages/rx-collaboration/scripts/package-manifest.mjs';
+import { deploymentFiles, packedPlatformSql } from '../../packages/rx-collaboration/scripts/package-manifest.mjs';
 import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
@@ -171,6 +171,8 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-collaboration/src/server/test-database.testing.ts',
     'packages/rx-collaboration/tests/fixtures/themes.css',
     'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
+    ...deploymentFiles.map(file => `packages/rx-collaboration/${file}`),
+    'packages/rx-collaboration/scripts/build-edge.mjs',
     ...packedPlatformSql.map(file => `docker/sql/${file}`),
     'packages/rx-model/src/index.ts',
     'packages/utils/src/index.ts',

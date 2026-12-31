@@ -130,6 +130,14 @@ export const installBaselines = Object.freeze([
   'supabase/install-baseline.json',
   'supabase/install-baseline-host.json'
 ]);
+/** 部署时从包里复制的文件，相对包根：协作函数的入口、在本机运行它的主服务，与每个迁移的回滚说明。 */
+export const deploymentFiles = Object.freeze([
+  'supabase/functions/admin-collaboration/index.ts',
+  'scripts/edge-runtime/main/index.ts',
+  'supabase/migrations.json'
+]);
+/** 打好的协作函数，相对包根。打包时从源码现打：工作区里的那一份可能没有，也可能是旧的。 */
+export const edgeBundle = 'supabase/functions/admin-collaboration/dist/collaboration.js';
 /** 测试入口要读的夹具，相对包根；`dist/` 与 `src/` 同级，两边用同一个相对路径读它们。 */
 export const packedFixtures = Object.freeze(['tests/fixtures/collaboration-schema.json', 'tests/fixtures/themes.css']);
 /** 不该在包里的：用例、源码、依赖，与商城的应用目录 `shop/`（它不归协作包交付）。 */
@@ -158,7 +166,7 @@ function testFileProblems(manifest, files, references) {
 }
 
 /**
- * 核对要交付的文件：入口、命令与它们引用的文件都在，安装数据库的文件齐全，没有用例、源码与商城的文件，正式入口与命令用不到测试助手和夹具。
+ * 核对要交付的文件：入口、命令与它们引用的文件都在，安装数据库与部署函数的文件齐全，没有用例、源码与商城的文件，正式入口与命令用不到测试助手和夹具。
  *
  * @param manifest 随包的 package.json
  * @param contents 包里的文件与内容，文件相对包根
@@ -177,6 +185,8 @@ export function packageProblems(manifest, contents, migrations) {
     'README.md',
     'public/collaboration-sw.js',
     ...installBaselines,
+    ...deploymentFiles,
+    edgeBundle,
     ...migrations.map(name => `supabase/migrations/${name}`),
     ...platformSql.map(name => `docker/sql/${name}`)
   ];

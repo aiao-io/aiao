@@ -14,8 +14,8 @@
  *
  * - **自己装着这些工具的应用**，版本与本仓库用的不同（{@link ownTools}）。只解析版本、核对 peer，不真的装。
  * - **应用**，不装可选 peer。{@link nodeEntries} 在普通 Node 里载入，其余是浏览器用的：打包之后在 chromium 里载入（`.` 与 `./page` 引用的
- *   表格库产物漏写扩展名，普通 Node 加载不了）。两个命令各起一次，停在缺环境变量上，说明它们的整棵引用都在。再用应用的 Tailwind 生成
- *   样式，核对测试助手里的类名不在其中。
+ *   表格库产物漏写扩展名，普通 Node 加载不了）。两个命令各起一次，停在缺环境变量上，说明它们的整棵引用都在。部署协作函数用的文件按
+ *   `./server` 给的位置都找得到。再用应用的 Tailwind 生成样式，核对测试助手里的类名不在其中。
  * - **应用的测试**，装上可选 peer，载入四个 `./testing*` 入口与用例清单 `./testing/cases.json`：`./testing` 在 vitest 里，其余在普通 Node 里。
  *
  * 入口取自装好的 package.json，新加的自动算进来。
@@ -261,6 +261,26 @@ it('给控件装一个 happy-dom 窗口', async () => {
 `
 };
 
+/** 部署脚本从 `./server` 问到的位置都在装好的包里，文件也都在：部署时只复制，不构建。 */
+async function checkDeployment(root, installed) {
+  const source = `import { deploymentFiles } from '${specifierOf('./server')}';
+console.log(JSON.stringify(await deploymentFiles()));
+`;
+  await writeFile(path.join(root, 'deployment.mjs'), source);
+  const { stdout } = await run(process.execPath, ['deployment.mjs'], root, false);
+  const { edgeFunction, edgeMainService, migrationNotes } = JSON.parse(stdout.trim().split('\n').at(-1));
+  const files = [
+    path.join(edgeFunction, 'index.ts'),
+    path.join(edgeFunction, 'dist/collaboration.js'),
+    path.join(edgeMainService, 'index.ts'),
+    migrationNotes
+  ];
+  for (const file of files) {
+    assert.ok(file.startsWith(installed + path.sep), `部署用的 ${file} 不在装好的包里`);
+    assert.ok(existsSync(file), `包里没有部署用的 ${file}`);
+  }
+}
+
 /** 应用自己装着别的版本的可选 peer，没有一个和协作包冲突。npm 与严格核对的 pnpm 都这样核对，不看应用用不用测试入口。 */
 async function checkOwnTools(root, store, packed) {
   const { manifest } = packed.get(name);
@@ -296,6 +316,7 @@ async function checkApplication(root, store, packed) {
     ))
   };
   assertLoaded(loaded, modules);
+  await checkDeployment(root, installed);
   const commands = Object.keys(manifest.bin);
   for (const command of commands) {
     const output = await startWithoutConfiguration(root, command);
@@ -303,7 +324,7 @@ async function checkApplication(root, store, packed) {
   }
   const size = await checkStyles(root, installed);
   console.log(
-    `✅ ${name}@${manifest.version} 装进没有可选 peer 的应用：${modules.length} 个入口逐个载入，${commands.join('、')} 能起动，生成的样式 ${size} 字节，不含测试助手的类名`
+    `✅ ${name}@${manifest.version} 装进没有可选 peer 的应用：${modules.length} 个入口逐个载入，${commands.join('、')} 能起动，部署用的文件齐全，生成的样式 ${size} 字节，不含测试助手的类名`
   );
 }
 

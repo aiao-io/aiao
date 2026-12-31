@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   contentVersion,
+  deploymentFiles,
+  edgeBundle,
   installBaselines,
   installSql,
   packageProblems,
@@ -117,6 +119,8 @@ describe('包内容核对', () => {
     'tailwind.css',
     'public/collaboration-sw.js',
     ...installBaselines,
+    ...deploymentFiles,
+    edgeBundle,
     'docker/sql/01-rx-system-tables.sql',
     'docker/sql/02-rx-sync-functions.sql',
     'docker/sql/04-rx-utils-functions.sql',
@@ -165,6 +169,16 @@ describe('包内容核对', () => {
     expect(installBaselines).toEqual(['supabase/install-baseline.json', 'supabase/install-baseline-host.json']);
     for (const file of installBaselines)
       expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
+  });
+  it('缺任何一份部署用的文件都报出：函数的入口与打好的产物、本机主服务、回滚说明', () => {
+    const files = [...deploymentFiles, edgeBundle];
+    expect(files.toSorted()).toEqual([
+      'scripts/edge-runtime/main/index.ts',
+      'supabase/functions/admin-collaboration/dist/collaboration.js',
+      'supabase/functions/admin-collaboration/index.ts',
+      'supabase/migrations.json'
+    ]);
+    for (const file of files) expect(problems(complete.filter(name => name !== file))).toEqual([`missing ${file}`]);
   });
   it('带上商城的任何一个文件都报出：它是应用的，不随包交付（US-344 AC#10）', () => {
     const shop = ['shop/install-baseline.json', 'shop/migrations/202612130284_orders.sql', 'shop/fixtures.mjs'];
