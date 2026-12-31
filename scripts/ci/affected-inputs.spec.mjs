@@ -138,6 +138,13 @@ test('只改平台包的用例时，管理台产品根的 test 照样跑：AC �
   assert.deepEqual(unselected(evidence, 'rx-admin-template:test'), []);
 });
 
+test('只改平台包的用例：协作包重新构建，随包的用例清单才不是旧的；用到它的项目不重新构建，也不打包试装', () => {
+  const specs = ['packages/error-reporting/src/reporting.spec.ts', 'packages/rx-collaboration/src/roles.spec.ts'];
+  const tasks = affected(specs, 'build build-edge build-pages build-e2e pack-consumer e2e');
+  assert.deepEqual(Object.keys(tasks).sort(), ['rx-collaboration:build', 'rx-collaboration:build-edge']);
+  assert.deepEqual(tasks['rx-collaboration:build'].map(reason => reason.file).sort(), specs);
+});
+
 test('只改 React 构建配置引用的平台源码时，管理台产品根的 test 照样跑：它核对平台包还没构建时配置能加载', () => {
   assert.ok(affected(['packages/rx-admin/src/bootstrap.ts'], 'test')['rx-admin-template:test']);
 });

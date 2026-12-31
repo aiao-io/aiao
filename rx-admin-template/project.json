@@ -37,7 +37,7 @@
       "dependsOn": [
         {
           "projects": ["rx-collaboration"],
-          "target": "case-list"
+          "target": "build"
         }
       ],
       "options": {
@@ -45,7 +45,7 @@
         "command": "node scripts/check-ac-continuity.mjs"
       },
       "metadata": {
-        "description": "ADMIN-US-269: every AC of the delivered legacy stories keeps a destination and working evidence in requirements/ac-continuity.md. Cases and Nx targets of platform packages are looked up in the list the collaboration package ships (./testing/cases.json), never in this repository's packages/; in this repository rx-collaboration:case-list generates that list from source"
+        "description": "ADMIN-US-269: every AC of the delivered legacy stories keeps a destination and working evidence in requirements/ac-continuity.md. Cases and Nx targets of platform packages are looked up in the list the collaboration package ships (./testing/cases.json), never in this repository's packages/; in this repository rx-collaboration:build generates that list from source"
       }
     },
     "ac-continuity-test": {

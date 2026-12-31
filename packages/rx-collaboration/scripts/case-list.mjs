@@ -1,8 +1,8 @@
 // 随包的用例清单（入口 `./testing/cases.json`）：平台包有哪些用例文件、用例标题与 Nx 目标。包里没有用例，引用它们作证据的应用拿这份清单核对，
-// 换包之后用例改名、删掉或停用了就查得出来。`pack.mjs` 打包时从源码生成；在本仓库里由 Nx 目标 `case-list` 写进 dist/。
+// 换包之后用例改名、删掉或停用了就查得出来。`build.mjs` 与 `pack.mjs` 都从源码生成：前者写进 dist/，给本仓库里的应用用。
 import { glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { declaredCases } from '../src/declared-cases.testing.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,5 +41,3 @@ export async function writeCaseList(directory) {
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, `${JSON.stringify(await caseList(path.dirname(root)), null, 1)}\n`);
 }
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await writeCaseList(root);

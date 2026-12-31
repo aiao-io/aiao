@@ -54,12 +54,13 @@ describe('随包的用例清单', () => {
     expect(manifest.exports['./testing/cases.json']).toBe(`./${caseListFile}`);
   });
 
-  it('Nx 目标的缓存认得每个列进清单的包：改了用例标题，不会取回上次的清单', () => {
-    const { dependsOn, inputs, outputs } = targets['case-list'];
-    expect(outputs).toEqual([`{projectRoot}/${caseListFile}`]);
+  it('清单由 build 写出，它的缓存认得每个列进清单的包：改了用例标题，不会取回上次的清单', () => {
     const others = listedPackages.filter(name => name !== 'rx-collaboration');
-    expect(inputs).toEqual(['default', ...others.map(name => `{workspaceRoot}/packages/${name}/**/*`)]);
-    // build 先清空 dist/ 再写，排在它后面清单才不会被删掉
-    expect(dependsOn).toEqual(['build']);
+    expect(targets.build.inputs).toEqual([
+      'default',
+      '^production',
+      '{workspaceRoot}/tsconfig.base.json',
+      ...others.map(name => `{workspaceRoot}/packages/${name}/**/*`)
+    ]);
   });
 });

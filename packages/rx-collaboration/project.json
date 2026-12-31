@@ -60,32 +60,28 @@
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
       "cache": true,
-      "inputs": ["production", "^production", "{workspaceRoot}/tsconfig.base.json"],
-      "outputs": ["{projectRoot}/dist/**/*.{js,d.ts}", "!{projectRoot}/dist/package", "!{projectRoot}/dist/tarball"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/packages/error-reporting/**/*"
+      ],
+      "outputs": [
+        "{projectRoot}/dist/**/*.{js,d.ts}",
+        "{projectRoot}/dist/cases.testing.json",
+        "!{projectRoot}/dist/package",
+        "!{projectRoot}/dist/tarball"
+      ],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/build.mjs"
       },
       "metadata": {
-        "description": "编译到 dist/，布局与 pack 打出的 tgz 相同，另带脚本用的夹具：普通 Node 脚本与 Playwright 按包名加载的就是它，两个 e2e 项目的类型检查也读它的类型声明；Vite、Angular、vitest 与其余的 tsc 仍用源码"
+        "description": "编译到 dist/，布局与 pack 打出的 tgz 相同，另带脚本用的夹具：普通 Node 脚本与 Playwright 按包名加载的就是它，两个 e2e 项目的类型检查也读它的类型声明；Vite、Angular、vitest 与其余的 tsc 仍用源码。随包的用例清单（入口 ./testing/cases.json）也由它从协作包与错误上报包的用例生成，所以 inputs 含两个包的用例文件"
       }
     },
     "typecheck": {
       "dependsOn": ["build", "^typecheck"]
-    },
-    "case-list": {
-      "executor": "nx:run-commands",
-      "dependsOn": ["build"],
-      "cache": true,
-      "inputs": ["default", "{workspaceRoot}/packages/error-reporting/**/*"],
-      "outputs": ["{projectRoot}/dist/cases.testing.json"],
-      "options": {
-        "cwd": "packages/rx-collaboration",
-        "command": "node scripts/case-list.mjs"
-      },
-      "metadata": {
-        "description": "从源码生成随包的用例清单（入口 ./testing/cases.json）：协作包与错误上报包的用例标题、会不会运行，以及 Nx 目标；本仓库里的应用经同一个入口读它。用例文件不在 build 的 inputs 里，所以单独一个目标"
-      }
     },
     "build-edge": {
       "executor": "nx:run-commands",

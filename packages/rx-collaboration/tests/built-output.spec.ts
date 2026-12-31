@@ -20,6 +20,9 @@ interface Target {
   readonly options?: { readonly command?: string };
 }
 const { targets } = JSON.parse(read('project.json')) as { targets: Record<string, Target> };
+const { exports: entries } = JSON.parse(read('package.json')) as {
+  exports: Record<string, string | Record<string, string>>;
+};
 const scripts = readdirSync(path.join(root, 'scripts')).filter(name => name.endsWith('.mjs'));
 
 /** 脚本从 `dist/` 引入的文件，相对包根。 */
@@ -56,6 +59,18 @@ describe('用到 build 产物的地方', () => {
     expect(needsBuild).toEqual(expect.arrayContaining(['serve-api', 'install', 'serve-edge', 'benchmark-growth']));
     for (const name of ['test', 'test-integration', ...needsBuild])
       expect(targets[name].dependsOn, name).toContain('build');
+  });
+
+  it('入口指向的每个 dist 文件 build 都写出来，也都在它的 outputs 里：干净的检出里只构建或只取缓存，入口都载入得了', () => {
+    const files = Object.values(entries)
+      .flatMap(target => (typeof target === 'string' ? [target] : Object.values(target)))
+      .filter(file => file.startsWith('./dist/'));
+    expect(files).toEqual(
+      expect.arrayContaining(['./dist/index.js', './dist/index.d.ts', './dist/cases.testing.json'])
+    );
+    expect(files.filter(file => !existsSync(path.join(root, file)))).toEqual([]);
+    const outputs = (targets['build'].outputs ?? []).map(output => output.replace('{projectRoot}/', './'));
+    expect(files.filter(file => !outputs.some(output => path.matchesGlob(file, output)))).toEqual([]);
   });
 
   it('build 的产物不含打包的暂存目录与 tgz：取缓存时不会动以前打出的包', () => {
