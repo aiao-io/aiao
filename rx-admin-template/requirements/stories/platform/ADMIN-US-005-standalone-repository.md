@@ -56,6 +56,8 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
 
 做法、先后、冻结规则、删除条件与退回办法见[拆分计划](../../plans/standalone-repository-tasks.md)。仓库的名字与可见性由 [D-60](../../decisions.md#d-60模板拆到自己的仓库-aiao-admin-template) 定。Nx 项目名 `rx-admin-template-*` 不变。
 
+需求检查与 AC 对照检查不读 aiao 仓库的文件：平台故事的编号看提交进来的 [rx-platform-stories.json](../../external/rx-platform-stories.json)，平台包的用例与 Nx 目标看随协作包交付的清单。文档里指向 aiao 的相对链接在切换时换成固定提交的地址，AC#9 在新仓库里验。
+
 平台 US-605 只有 AC#1～AC#5 是本故事的前置，AC#6～AC#8 反过来等模板搬走。
 
 ## 实现文件

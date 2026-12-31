@@ -130,9 +130,12 @@ test('协作包与它自己的全栈用例项目里跟踪的每个文件都选�
   assert.deepEqual(unselected(files, 'rx-collaboration:test'), []);
 });
 
-test('只改协作包的用例时，管理台产品根的 test 照样跑：AC 对照表核对那些用例的标题', () => {
-  const evidence = 'packages/rx-collaboration/src/server/repository.integration.spec.ts';
-  assert.ok(affected([evidence], 'test')['rx-admin-template:test']);
+test('只改平台包的用例时，管理台产品根的 test 照样跑：AC 对照表核对那些用例的标题', () => {
+  const evidence = [
+    'packages/rx-collaboration/src/server/repository.integration.spec.ts',
+    'packages/error-reporting/src/reporting.spec.ts'
+  ];
+  assert.deepEqual(unselected(evidence, 'rx-admin-template:test'), []);
 });
 
 test('只改 React 构建配置引用的平台源码时，管理台产品根的 test 照样跑：它核对平台包还没构建时配置能加载', () => {

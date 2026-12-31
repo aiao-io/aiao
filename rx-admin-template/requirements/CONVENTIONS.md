@@ -59,7 +59,7 @@ pnpm nx run rx-admin-template:requirements-test
 pnpm nx run rx-admin-template:requirements-check
 ```
 
-脚本入口为 [check-requirements.mjs](../scripts/check-requirements.mjs)，校验故事字段、ID 与文件名、AC、依赖环与关闭条件、平台引用、派生视图和本地链接。它不读平台仓库的文件，平台故事只看提交进来的清单。代码校验命令见 [应用 README](../README.md#启动与验证)。
+脚本入口为 [check-requirements.mjs](../scripts/check-requirements.mjs)，校验故事字段、ID 与文件名、AC、依赖环与关闭条件、平台引用、派生视图和本地链接。它与 [check-ac-continuity.mjs](../scripts/check-ac-continuity.mjs) 都不读平台仓库的文件：平台故事看提交进来的清单，平台包的用例与 Nx 目标看随协作包交付的清单（写法见[旧 AC 连续性对照表](ac-continuity.md#写法)）。代码校验命令见 [应用 README](../README.md#启动与验证)。
 
 Angular / React / Vue 三端 `test` 目标均以前置任务执行这两道产品门禁；兼容目标依赖同一产品任务，一次任务图内共享执行。三端显式依赖产品项目，使产品文档变化进入 affected。
 

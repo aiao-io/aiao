@@ -83,16 +83,18 @@ capabilities: []
 
 - 按证据所在层登记：浏览器层写三端共用用例的文件路径与用例标题，用例必须在三端共用的目录里（`apps/react-e2e/src/` 或协作包的全栈用例目录）；服务端层（单测、集成测试）、部署层（演练脚本）与文档层（文档复核）写测试文件路径或 Nx 目标，文档只能靠人工复核的，登记核对它的测试或门禁目标（如 `requirements-check`）。
 - 接替故事交付时，在同一个 PR 里把对应行的证据入口改为新用例（与 D-23 的接替注记同批），清单校验在那之后才允许删除旧用例。
+- 平台包的用例与 Nx 目标不在产品里，写 `@aiao/<包名>/<包内路径>` 与平台包的项目名，对着随协作包交付的清单核对（`@aiao/rx-collaboration/testing/cases.json`，打包时从源码生成）。旁边有没有平台仓库的检出，结果一样；清单里没有的一律算不存在。
 - 用例改名（ADMIN-US-228 的迁移、各故事换定位）时同批改本表的证据入口；ADMIN-US-228 的迁移清单不存旧 AC，登记的标题在文件里找不到时由本故事的校验报错。
 
 **校验**
 
-- 脚本 `scripts/check-ac-continuity.mjs`（新增），先写 `check-ac-continuity.spec.mjs` 的正负夹具。它核对：旧故事的 AC 行与表行一一对应；处置取值合法；去向指向的新故事与 AC 编号存在，且关键短语出现在那一行；保留的行、以及去向故事尚未 Done 的行，证据入口非空，登记的文件存在、标题能在文件里找到、没有 `skip` / `fixme` / `only`，登记的 Nx 目标在对应项目的 `project.json` 里存在；只被接替一部分的保留行，接替故事 Done 之后两类证据入口都要有。报错逐条带故事编号与 AC 编号。
+- 脚本 `scripts/check-ac-continuity.mjs`（新增），先写 `check-ac-continuity.spec.mjs` 的正负夹具。它核对：旧故事的 AC 行与表行一一对应；处置取值合法；去向指向的新故事与 AC 编号存在，且关键短语出现在那一行；保留的行、以及去向故事尚未 Done 的行，证据入口非空，登记的文件存在、标题能在文件里找到、没有 `skip` / `fixme` / `only`，登记的 Nx 目标在对应项目的 `project.json`（平台包看清单）里存在；只被接替一部分的保留行，接替故事 Done 之后两类证据入口都要有。报错逐条带故事编号与 AC 编号。
 - 产品根 `project.json` 加目标并挂进 `test`，与 `requirements-check` 同级；三端 `test` 以前置任务执行产品门禁的现有接线随之带上它。
 
 ## 实现文件
 
-- `rx-admin-template/scripts/check-ac-continuity.mjs`（新增）、`rx-admin-template/scripts/check-ac-continuity.spec.mjs`（新增）—— 对照表与用例清单的校验及其正负夹具：缺行多行、处置非法、指向不存在、关键短语对不上、证据入口缺失或被跳过、部分接替缺一类入口
+- `rx-admin-template/scripts/check-ac-continuity.mjs`（新增）、`rx-admin-template/scripts/check-ac-continuity.spec.mjs`（新增）—— 对照表与用例清单的校验及其正负夹具：缺行多行、处置非法、指向不存在、关键短语对不上、证据入口缺失或被跳过、部分接替缺一类入口、平台包的清单里少一条
+- `packages/rx-collaboration/src/declared-cases.testing.ts`、`packages/rx-collaboration/scripts/case-list.mjs` —— 判一份用例源码声明了哪些用例、会不会运行，与随包的用例清单
 - `rx-admin-template/project.json` —— 新增校验目标并挂进 `test`
 - `rx-admin-template/requirements/ac-continuity.md`（新增）—— 旧 AC → 新 AC 逐行对照表与证据入口
 - `rx-admin-template/requirements/README.md` —— 导航登记对照表
