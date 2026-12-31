@@ -41,7 +41,7 @@ tags: [collaboration, packaging, testing, deploy]
 
 | #   | 前置条件                             | 操作                                 | 预期结果                                                                    | 状态 |
 | --- | ------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------- | ---- |
-| 1   | 本仓库里构建过协作包                 | 用普通 Node 脚本加载 `./server`      | 加载成功；三端开发、单测与 e2e 照旧用源码                                   | ⚠️   |
+| 1   | 本仓库里构建过协作包                 | 用普通 Node 脚本加载 `./server`      | 加载成功；三端的开发、构建与单测照旧用源码，e2e 用构建产物                  | ✅   |
 | 2   | 仓库外的空项目，装了 tgz 与可选 peer | 导入四个测试入口                     | 都能用；没装这些 peer 的应用照常安装和构建                                  | ✅   |
 | 3   | 正式入口引用了测试文件               | 打包                                 | 失败并点名                                                                  | ✅   |
 | 4   | 应用换用带测试入口的包               | 构建应用                             | 产物里没有测试代码，样式体积不变                                            | ✅   |
@@ -53,6 +53,7 @@ tags: [collaboration, packaging, testing, deploy]
 
 验收证据（复验命令都是 `pnpm nx run rx-collaboration:pack-consumer`，CI 的 extras job 跑它；规则的反例另有单测）：
 
+- AC#1：加载成功见 `packages/rx-collaboration/tests/built-output.spec.ts`「普通 Node 按包名加载脚本与 Playwright 用的入口」（`pnpm nx test rx-collaboration`，CI 的 test job 跑它）。用源码见 `rx-admin-template/scripts/dev/services.spec.mjs`「Angular 的每种构建都用协作包的源码」与「React / Vue 的开发、构建与用例构建，三端的单测，都把协作包解析到源码」两条（`pnpm nx run rx-admin-template:dev-test`）。Playwright 用例取的是 `dist`，README「[装进别的仓库](../../../packages/rx-collaboration/README.md#装进别的仓库)」写明了哪边用哪一份。标准原来写的是 e2e 也用源码，改定见拆分计划的 [K9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#产品负责人的决策)。
 - AC#2：`scripts/audit/collaboration-consumer.mjs` 打一个包，装进仓库外的两个空项目。装了可选 peer 的那个，`./testing` 在 vitest 里载入并使用，另外三个在普通 Node 里载入；没装的那个，正式入口逐个载入并打包，每个命令都能起动。应用为别的事装着别的版本的 TypeScript、Playwright 与 happy-dom 时，严格核对 peer 也不冲突。
 - AC#3：`packages/rx-collaboration/tests/package-manifest.spec.ts` 的「测试助手与夹具只能从 ./testing* 入口走到」。反例有隔着正式文件引用、命令按需载入、引用测试入口自己、只在类型声明里引用、读夹具文件、地址不以点开头、按包名引用，每条都报出入口与经过的文件。
 - AC#4：同一个脚本核对应用的产物里没有测试助手；在每份测试助手里各加一个没用过的类名，应用的 Tailwind 生成的样式一个字节都不变。
@@ -63,7 +64,6 @@ tags: [collaboration, packaging, testing, deploy]
 
 还没通过的：
 
-- AC#1：加载成功有用例，见 `packages/rx-collaboration/tests/built-output.spec.ts`「普通 Node 按包名加载脚本与 Playwright 用的入口」（`pnpm nx test rx-collaboration`，CI 的 test job 跑它）。三端的页面与单测都取源码，但**「e2e 照旧用源码」不成立**：Playwright 用例按包名引用的 `./testing/e2e` 取的是 `dist`，README「[装进别的仓库](../../../packages/rx-collaboration/README.md#装进别的仓库)」写明了哪边用哪一份。「取源码」也只有 Angular 的三种构建有检查（`rx-admin-template/scripts/dev/services.spec.mjs`「Angular 的每种构建都用协作包的源码」那一条），React、Vue 的构建配置与三端的单测配置没有。拆分计划里没有剩下的任务补它；改标准还是改 e2e 的取法，要产品负责人在关闭本故事之前定，两种做法写在计划的[阶段 9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#阶段-9收尾)。
 - AC#5：命令做完了，**应用自己的服务还不能由它起**：范围里写的「应用可以传入自己的安装目录、夹具与服务」只差服务这一项，它的字段由 T11 定义，等 T11 合入后补，补上之前这一条不算满足。已经做到的：
   - 命令 `rx-admin-collaboration-e2e` 随包交付，带着栈的 compose 文件与脚本；用法见 README「[在一次性栈上跑全栈用例](../../../packages/rx-collaboration/README.md#在一次性栈上跑全栈用例)」。
   - 仓库外的项目装上 tgz，用它起全栈环境跑协作包自己的浏览器用例，Node 与 Edge 两种命令入口都通过；跑完装好的包一个文件都没变，栈的状态文件写在临时目录并已删掉。复验：`pnpm nx run rx-collaboration-e2e:e2e-packed`，要 Docker，CI 不跑。
