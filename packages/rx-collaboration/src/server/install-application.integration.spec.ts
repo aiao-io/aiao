@@ -17,7 +17,7 @@ import {
   InstallRefused,
   platformSqlDirectory
 } from './install.js';
-import { exampleMigrations, readMigrations } from './migrate.js';
+import { readMigrations } from './migrate.js';
 import { callerFunctionsScript } from './platform-sql.js';
 import {
   copySampleApplication,
@@ -147,22 +147,16 @@ COMMIT;
 });
 
 describe('安装与核对（AC#1）', () => {
-  it('空库：先装协作包，再按文件名执行应用的迁移；不装示例业务，核对通过，命令行也一样', async () => {
+  it('空库：先装协作包，再按文件名执行应用的迁移；核对通过，命令行也一样', async () => {
     const lines: string[] = [];
     const report = await installOn(db.pool, { application: sampleApplication, log: line => lines.push(line) });
     expect(report.mode).toBe('first');
-    expect(report.migrations).toEqual(
-      (await readMigrations()).map(migration => migration.name).filter(name => !exampleMigrations.includes(name))
-    );
+    expect(report.migrations).toEqual((await readMigrations()).map(migration => migration.name));
     expect(report.application).toEqual(sampleMigrations);
     const stages = ['platform SQL', 'team SQL', 'product migrations', 'application migrations'];
     const at = stages.map(stage => lines.findIndex(line => line.startsWith(stage)));
     expect(at.every(index => index >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    const { rows } = await db.pool.query(
-      "SELECT to_regclass('public.admin_orders') IS NULL AND to_regclass('public.storefront_cart_items') IS NULL AS clean"
-    );
-    expect(rows).toEqual([{ clean: true }]);
     expect(await verifyInstallSet(db.pool, { application: sampleApplication })).toEqual([]);
     const environment = { ADMIN_INSTALL_APPLICATION: sampleApplication };
     expect((await command('--verify-install', urlOf(db), environment)).stdout).toContain('Install set check passed');
@@ -306,6 +300,20 @@ describe('不碰库就停下', () => {
       `extra table or view ${sampleTable} (not in the install set: test fixtures, demo SQL or made by hand)`
     );
   });
+
+  it('手工建的表登记过日志：停下来点名；不要它了，照报错里写的删表、再删掉它在那几张平台表里的行，之后照常装完、核对通过', async () => {
+    await db.pool.query(`CREATE TABLE public.hand_made (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), note text);
+      SELECT public.rx_enable_sync_for_table('hand_made', 'public', 'HandMade');
+      INSERT INTO public.hand_made (note) VALUES ('临时记的')`);
+    const refused = await installOn(db.pool, { application: sampleApplication }).catch((error: unknown) => error);
+    expect((refused as InstallRefused).startPoint.evidence.at(-1)).toMatch(/: public\.HandMade$/);
+    const [, tables = ''] = /drop them and delete their rows from (.+?) first/.exec((refused as Error).message) ?? [];
+    await db.pool.query('DROP TABLE public.hand_made');
+    for (const table of tables.split(/, | and /))
+      await db.pool.query(`DELETE FROM ${table} WHERE namespace = 'public' AND entity = 'HandMade'`);
+    expect((await installOn(db.pool, { application: sampleApplication })).mode).toBe('upgrade');
+    expect(await verifyInstallSet(db.pool, { application: sampleApplication })).toEqual([]);
+  }, 60_000);
 
   it('命令行：宿主模式给了应用目录（AC#5）、目录不在或写法不对，都在连接数据库之前报错', async () => {
     // 没有人在听的端口：连过去的话，报的是连不上

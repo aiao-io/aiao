@@ -106,7 +106,7 @@ AC#3 里「远端不能写入并读取、不能批读」是没升级的服务端
 - `packages/rx/src/sync-contract/VersionManager.interface.ts` — `PushRepositoryOptions.conditional`
 - `packages/rx-plugin-sync/src/push-repository.ts` — 条件读取范围、按批带条件、`remote` / `ineligible`
 - `packages/rx-plugin-sync/src/SyncManager.ts` — 冲突之后的拉取与重推
-- `packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql` — 结算取本人分区的锁
+- `packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql` — 结算取本人分区的锁
 - `rx-admin-template/apps/storefront/src/app/storefront.ts` — 购物车改用条件推送
 - `website/docs/adapters/supabase.md`、`website/docs/collaboration/sync.md`、`packages/rx-plugin-sync/README.md`、`packages/rx-adapter-supabase/README.md` — 文档
 

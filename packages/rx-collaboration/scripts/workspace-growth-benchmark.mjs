@@ -293,7 +293,7 @@ async function startDatabase(cleanups) {
   } finally {
     await superuser.end();
   }
-  // 安装在同一个连接上开事务，不能直接传连接池
+  // 安装在同一个连接上开事务，不能直接传连接池。量的是协作包自己，不给应用目录：商城挂在主干记录上的触发器不在测量里
   const client = await pool.connect();
   try {
     await installAdmin(client);

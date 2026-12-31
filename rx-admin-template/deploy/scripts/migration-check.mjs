@@ -1,6 +1,6 @@
 /**
  * 迁移幂等验收（ADMIN-US-217 AC#1、ADMIN-US-281 AC#8），Nx 目标 `rx-admin-template:migration-check`：在**干净的**本地预演栈上
- * 按安装清单连续安装两次（第一次是首次安装：平台的日志同步 SQL 再产品迁移；第二次走升级：平台的增量脚本、同步与工具函数、重做日志、
+ * 按安装清单连续安装两次，都带着商城的应用目录（第一次是首次安装：平台的日志同步 SQL 再产品迁移；第二次走升级：平台的增量脚本、同步与工具函数、重做日志、
  * 生产权限脚本，再全量重跑产品迁移），断言第二次不报错、不产生任何变更。首次安装的库没有旧日志，第二次执行重做日志时它什么都不做。
  *
  * 1. 前提：库是空库（没有 `admin_private`，也没有任何平台对象，即干净的 Supabase 项目）；否则提示先 `local-down -- --volumes` 再 `local-up`；
@@ -48,6 +48,7 @@ import {
   deployedWorkspace,
   local,
   schemaFile,
+  shopRoot,
   siteRoot,
   stackFile,
   stateRoot
@@ -187,6 +188,8 @@ const server = async () => {
   const [install, check] = await Promise.all([load('install.js'), load('install-check.js')]);
   return { ...install, ...check };
 };
+/** 安装集核对，基线是协作包的加上商城的。 */
+const verifyInstall = (installer, owner) => installer.verifyInstallSet(owner, { application: shopRoot });
 /** 在一个事务里执行几份平台脚本（演练里模拟只做一半的升级、误操作之后的恢复）。 */
 async function platformTransaction(owner, directory, scripts) {
   const client = await owner.connect();
@@ -609,11 +612,11 @@ async function memberCommandsAudited(owner, secrets, ownerEmail, ownerId) {
 async function teamSqlDrill(owner, ownerEnv, installer) {
   const before = await grantsDefinition(owner);
   for (const script of installer.teamScripts) await owner.query(await teamSql(script));
-  const afterRerun = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  const afterRerun = { definition: await grantsDefinition(owner), deviations: await verifyInstall(installer, owner) };
   await owner.query(await teamSql('sql/08-default-grants.sql'));
-  const tampered = await installer.verifyInstallSet(owner);
+  const tampered = await verifyInstall(installer, owner);
   await collaboration(['--install'], ownerEnv);
-  const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  const restored = { definition: await grantsDefinition(owner), deviations: await verifyInstall(installer, owner) };
   return {
     rerunKeepsAdminGrants:
       JSON.stringify(afterRerun.definition) === JSON.stringify(before) &&
@@ -673,7 +676,7 @@ async function main() {
   const release = (await linkedRelease(siteRoot, 'functions')) ?? 'none';
   // 第二次安装期间同时有两个查询循环（读订单、查成员命令的守卫），各占一个连接
   const owner = new pg.Pool({ connectionString: ownerDatabaseUrl(secrets), max: 3 });
-  const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets) };
+  const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets), ADMIN_INSTALL_APPLICATION: shopRoot };
   try {
     const { rows } = await owner.query(
       "SELECT 1 FROM pg_namespace WHERE nspname IN ('admin_private', 'rx_team') UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname LIKE 'rx\\_%'"
@@ -690,7 +693,9 @@ async function main() {
     const installer = await server();
     const platformDirectory = await installer.platformSqlDirectory();
     const injectionLeaks = await injectedFailures(owner, ownerEnv, installer.platformScripts.first);
-    console.info(`第一次安装（平台的日志同步 SQL，再 ${migrations.length} 个产品迁移，最后安装集核对）`);
+    console.info(
+      `第一次安装（平台的日志同步 SQL，再 ${migrations.length} 份团队 SQL、协作包与商城的迁移，最后安装集核对）`
+    );
     const firstInstallGuards = await pollMemberGuardsDuring(owner, installer, () =>
       collaboration(['--install'], ownerEnv)
     );
@@ -711,7 +716,8 @@ async function main() {
     });
     console.info('写入一份数据：初始管理员经订单命令建一张订单（工作台分区的日志）');
     const { logIds: seededLogs, orderId } = await seedWorkspaceLogs(owner, stack.ownerId);
-    const firstStart = await installer.detectStartPoint(owner);
+    const installed = await installer.installSetBaseline({}, await installer.readApplication(shopRoot));
+    const firstStart = await installer.detectStartPoint(owner, 'standalone', installed);
     const access = await ownerAccess(owner, stack.ownerId, orderId);
     const rules = await teamMemberRulesAdmin(owner, installer);
     const dataBefore = await dataDigest(owner);
@@ -739,16 +745,16 @@ async function main() {
     const teamDrill = await teamSqlDrill(owner, ownerEnv, installer);
     console.info('演练：只执行平台升级的那一半（ADMIN-US-281 AC#5）');
     await platformTransaction(owner, platformDirectory, installer.platformScripts.upgrade);
-    const halfUpgrade = await installer.verifyInstallSet(owner);
+    const halfUpgrade = await verifyInstall(installer, owner);
     await collaboration(['--install'], ownerEnv);
-    const afterHalfUpgrade = await installer.verifyInstallSet(owner);
+    const afterHalfUpgrade = await verifyInstall(installer, owner);
     console.info('演练：误跑平台的系统表脚本，再按手册恢复（ADMIN-US-281 AC#6）');
     const beforeMistake = await dataDigestWithoutLogTimes(owner);
     await platformTransaction(owner, platformDirectory, [installer.platformScripts.first[0]]);
-    const mistaken = await installer.verifyInstallSet(owner);
+    const mistaken = await verifyInstall(installer, owner);
     await platformTransaction(owner, platformDirectory, ['production/rx-change-grants.sql']);
     await collaboration(['--install'], ownerEnv);
-    const recovered = await installer.verifyInstallSet(owner);
+    const recovered = await verifyInstall(installer, owner);
     const afterRecovery = await dataDigestWithoutLogTimes(owner);
     const outsiderLeaks = await outsidersShutOut(owner, seededLogs);
     console.info('演练：经 PostgREST 走一遍成员与邀请命令，核对 Admin 的审计、通知与修订号（ADMIN-US-290 阶段 M）');

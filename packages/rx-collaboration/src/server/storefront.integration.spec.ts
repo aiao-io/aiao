@@ -5,8 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
 import { cartPayload, logLock, pushCart, queuedBehind } from './storefront-cart.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import {
@@ -148,7 +148,7 @@ async function inFlight(who: Identity) {
 }
 /** 以迁移所有者重跑一个迁移文件；任何一次等锁 2 秒就失败（重跑不该等在途事务持有的锁），返回 'rerun' 或错误码。 */
 async function rerunWithoutWaiting(name: string): Promise<string> {
-  const migration = (await readMigrations()).find(file => file.name === name);
+  const migration = (await readShopMigrations()).find(file => file.name === name);
   if (!migration) throw new Error(`no migration ${name}`);
   const client = await ownerClient();
   try {
@@ -172,7 +172,7 @@ const cancelSql = 'SELECT public.storefront_cancel_order($1::jsonb) AS receipt';
 const bulbLine = [{ productId: products.bulb, quantity: 1, unitPrice: 5 }];
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-storefront', poolSize: 8 });
+  db = await startTestDatabase({ name: 'admin-storefront', poolSize: 8, installOptions: withShop });
   await registerUsers(
     db,
     [admin, editor, reader, alice, bob].map(who => ({ ...who, verified: true }))
@@ -648,7 +648,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toHaveLength(
       1
     );
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await copies()).toEqual(expected);
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toEqual([]);
     expect(
@@ -665,7 +665,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       logs: (await db.pool.query(`SELECT t::text FROM public.rx_change t WHERE entity IN ${entities} ORDER BY id`)).rows
     });
     const steady = await snapshot();
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await snapshot()).toEqual(steady);
   });
 });

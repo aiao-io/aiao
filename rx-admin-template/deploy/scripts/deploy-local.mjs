@@ -3,8 +3,8 @@
  *
  * 1. 安装（ADMIN-US-281）：以迁移所有者连接按安装清单安装（协作包的命令 `rx-admin-collaboration --install`）：先判定库的起点，空库首次安装（平台的系统表、
  *    同步函数、工具函数与生产权限脚本同一个事务），已装好的库升级，平台 SQL 是旧版的也一样（平台增量脚本、同步函数、工具函数、重做日志与
- *    生产权限脚本同一个事务，不重跑系统表脚本），只装了产品迁移或平台对象装到一半的库停止；之后全量执行 `supabase/migrations/`
- *    （每个文件幂等），最后做安装集核对，核对不通过即停在这一步，函数与三端产物都不发布。重做日志停下来等人看时同样停在这一步，看过之后
+ *    生产权限脚本同一个事务，不重跑系统表脚本），只装了产品迁移或平台对象装到一半的库停止；之后全量执行协作包与商城的迁移
+ *    （每个文件幂等；商城的目录经 `ADMIN_INSTALL_APPLICATION` 给出），最后做安装集核对，核对不通过即停在这一步，函数与三端产物都不发布。重做日志停下来等人看时同样停在这一步，看过之后
  *    带着 `ADMIN_INSTALL_CHANGE_LOG_FILL`、`ADMIN_INSTALL_CHANGE_LOG_CONFIRMED` 再发布一次（见 deploy/README.md）；
  * 2. 专用角色口令：`rx-admin-collaboration --service-password`（口令来自部署环境的 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
  * 3. 构建并部署函数：`rx-collaboration:build-edge`，产物拷进本次发布目录，函数链接指向它并重建函数容器（相当于
@@ -43,6 +43,7 @@ import {
   local,
   releasesRoot,
   schemaFile,
+  shopRoot,
   siteRoot,
   stackFile,
   storefrontBuild,
@@ -100,9 +101,9 @@ async function main() {
   const steps = [
     {
       n: 1,
-      name: '安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）',
+      name: '安装（平台日志 SQL、rx_team SQL、协作包与商城的迁移、安装集核对）',
       run: async context => {
-        await collaboration(['--install'], ownerEnv);
+        await collaboration(['--install'], { ...ownerEnv, ADMIN_INSTALL_APPLICATION: shopRoot });
         await context.checkpoint();
       }
     },

@@ -102,6 +102,7 @@
       "cache": true,
       "inputs": [
         "production",
+        "!{projectRoot}/shop/**/*",
         "^production",
         "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
         "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
@@ -150,7 +151,7 @@
       },
       "dependsOn": ["build"],
       "metadata": {
-        "description": "ADMIN-US-281：按安装清单安装（平台的日志同步 SQL 同一个事务，再全量产品迁移）并做安装集核对；需要 ADMIN_OWNER_DATABASE_URL"
+        "description": "ADMIN-US-281：按安装清单安装（平台的日志同步 SQL 同一个事务，再全量产品迁移）并做安装集核对；需要 ADMIN_OWNER_DATABASE_URL。只装协作包；应用自己的迁移由 ADMIN_INSTALL_APPLICATION（应用目录，绝对路径）给出"
       }
     },
     "verify-install": {
@@ -161,7 +162,7 @@
       },
       "dependsOn": ["build"],
       "metadata": {
-        "description": "ADMIN-US-281：只做安装集核对，按 supabase/install-baseline.json 逐表、逐函数、逐角色列出偏差；需要 ADMIN_OWNER_DATABASE_URL"
+        "description": "ADMIN-US-281：只做安装集核对，按 supabase/install-baseline.json 逐表、逐函数、逐角色列出偏差；需要 ADMIN_OWNER_DATABASE_URL，安装时给了 ADMIN_INSTALL_APPLICATION 的这里也要给"
       }
     },
     "application-baseline": {

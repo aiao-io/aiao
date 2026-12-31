@@ -1,11 +1,9 @@
 import { registerMessages } from '@aiao/rx-collaboration/auth';
 import { useTranslation } from '@aiao/rx-collaboration/page';
-import { migrationsDirectory } from '@aiao/rx-collaboration/server';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { orderEnglish, orderEnMessages } from './messages.js';
 import { orderMessage } from './order-messages.js';
+import { shopMigrations } from './shop.testing.js';
 
 /**
  * 订单命令的被拒说明（ADMIN-US-284 AC#16、AC#23）：服务端以 HINT 给出中文说明，有的带着值（第几条订单项、品名、上限）。英文界面里
@@ -45,10 +43,10 @@ describe('订单命令的被拒说明', () => {
   });
 
   it('迁移里 order_reject() 带值的说明都有模式与英文模板：服务端的格式串换成 {v0}… 之后就是词条表的键', async () => {
-    const migration = await readFile(join(await migrationsDirectory(), '202612130284_orders.sql'), 'utf8');
-    const formats = [...migration.matchAll(/order_reject\(\s*'invalid',\s*pg_catalog\.format\('([^']+)'/g)].map(
-      match => match[1]
-    );
+    const migration = (await shopMigrations()).find(({ name }) => name === '202612130284_orders.sql');
+    const formats = [
+      ...(migration?.sql ?? '').matchAll(/order_reject\(\s*'invalid',\s*pg_catalog\.format\('([^']+)'/g)
+    ].map(match => match[1]);
     expect(formats.length).toBeGreaterThan(0);
     for (const format of new Set(formats)) {
       let index = 0;

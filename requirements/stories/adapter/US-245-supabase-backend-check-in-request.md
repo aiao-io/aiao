@@ -113,7 +113,7 @@ AC#6 的「新客户端连旧服务端照旧」在 0.1.0 仍然有效。之后�
 - AC#7：SQL 回归 `push-backend-check` 第 3 段；`push-backend-check.spec.ts`「不带预期身份：请求与从前逐字相同」；Admin 集成用例里按位置调用 `rx_mutations` 的旧写法照常通过。
 - AC#8：`push-repository.spec.ts`「有被拒的行：对齐要读远端当前行，那次读取不在请求里核对，落库之前照旧问一次」。
 - AC#9：`SyncManager.orchestration.spec.ts`（`pushRepository` 推迟时不调 `bindRemoteBackend`）与 `push-repository.spec.ts`「没有待推送变更时不核对」。
-- AC#10：`packages/rx-collaboration/src/server/install.integration.spec.ts`（安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，核对通过）；基线 [`install-baseline.json`](../../../packages/rx-collaboration/supabase/install-baseline.json)。
+- AC#10：`packages/rx-collaboration/src/server/install.integration.spec.ts`（「安装步骤的升级：平台脚本与换掉的平台函数同一个事务提交……」）；基线 [`install-baseline.json`](../../../packages/rx-collaboration/supabase/install-baseline.json)。
 - AC#11：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」与其余结算、购物车用例（`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --project=storefront-en e2e/storefront/checkout.spec.ts e2e/storefront/cart.spec.ts`）。
 - AC#12：[验收记录](US-245-evidence.md#独立安全评审)，评审结论与五条发现的处置。
 

@@ -15,7 +15,12 @@ import { findBypasses } from '../src/source-checks.testing.js';
  * 安装用例里故意造「只装了产品迁移的库」的那一处夹具，以及核对函数自己与它的单测。
  */
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
-const scanned = ['packages/rx-collaboration/src', 'packages/rx-collaboration/scripts', 'apps/rx-collaboration-e2e'];
+const scanned = [
+  'packages/rx-collaboration/src',
+  'packages/rx-collaboration/scripts',
+  'packages/rx-collaboration/shop',
+  'apps/rx-collaboration-e2e'
+];
 const allowed = new Set([
   'packages/rx-collaboration/src/server/migrate.ts',
   'packages/rx-collaboration/src/server/migrate.spec.ts',

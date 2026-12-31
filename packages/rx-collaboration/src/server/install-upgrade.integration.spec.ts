@@ -8,7 +8,8 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { teamAccessScope, type Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
-import { verifyInstallSet } from './install-check.js';
+import { readApplication } from './application.js';
+import { installSetBaseline, verifyInstallSet } from './install-check.js';
 import { digestOf, overridesOf } from './install-digest.testing.js';
 import {
   detectStartPoint,
@@ -23,6 +24,7 @@ import {
 import { readMigrations } from './migrate.js';
 import { releasedInstall } from './released-install.testing.js';
 import { CollaborationRepository } from './repository.js';
+import { rollBackShop, shopApplication, shopEntities, shopLogRows, withShop } from './shop-application.testing.js';
 import {
   asCaller,
   cartPayload,
@@ -57,6 +59,8 @@ import {
  * - 旧日志里有表里对不上的内容：停下来逐条列出，部署方看过之后用两个设置之一放行。
  * - 退回旧版再升级，或者没跑退回脚本就换回了旧版：都是再装一次就好，几段时间里推过的照样认得出来。
  * - 商品迁移的新写法（US-344）盖在旧版上：只换掉两个触发器函数的定义。
+ * - 旧版总是把商城一起装上：升级时要给出商城的应用目录（`shop/`），漏给就在动库之前停下（US-344 AC#4、AC#8）。升级之后不想要它了，照它的回滚
+ *   说明撤掉，以后不带目录安装。
  * - 宿主模式不执行平台脚本：写明宿主先升级哪几份、按什么次序。
  */
 const tag = 'v0.0.31';
@@ -65,12 +69,17 @@ afterAll(() => released?.remove());
 /** 没有标签时跳过，原因写在用例名里（CI 上没有就报错，见 {@link releasedInstall}）。 */
 const reason = released ? '' : `（跳过：git 里没有 ${tag} 标签，先取来发布标签）`;
 
-/** 用那个版本的安装文件装一个库。 */
+/** 用那个版本的安装文件装一个库：那时商城的迁移与协作包的在同一个目录里，一起装上。 */
 function releasedDatabase(name: string): Promise<TestDatabase> {
   if (!released) throw new Error(`git has no tag ${tag}`);
   const { platform, migrations } = released;
   return startTestDatabase({ name, poolSize: 8, installOptions: { platform, migrations } });
 }
+
+/** 按协作包加商城的基线判定起点。 */
+const startPointOf = async (pool: pg.Pool) =>
+  detectStartPoint(pool, 'standalone', await installSetBaseline({}, await readApplication(shopApplication)));
+const rerunMigrations = (pool: pg.Pool) => rerunProductMigrationsOn(pool, undefined, shopApplication);
 
 /** 一个目录下的几份平台脚本，按给出的次序。 */
 const scriptsIn = (directory: string, scripts: readonly string[]) =>
@@ -300,7 +309,7 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     const overrides = (await overridesOf(db.pool)).map(({ definition }) => `${definition};`);
     const revoke = 'REVOKE ALL ON FUNCTION public.rx_caller_grants() FROM PUBLIC, anon;';
     await inOneTransaction(db.pool, [sync, utils, ...overrides, ...extra, grants, revoke]);
-    expect((await detectStartPoint(db.pool)).kind).toBe('platform-outdated');
+    expect((await startPointOf(db.pool)).kind).toBe('platform-outdated');
   }
 
   beforeAll(async () => {
@@ -408,7 +417,7 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
 
   it('起点是「平台齐全，但是旧版」：只重跑产品迁移被拒，安装集核对只指出这一处，两处都写明去跑安装步骤', async () => {
     const before = await digestOf(db.pool);
-    const startPoint = await detectStartPoint(db.pool);
+    const startPoint = await startPointOf(db.pool);
     expect(startPoint.kind).toBe('platform-outdated');
     expect(startPoint.evidence).toEqual(
       expect.arrayContaining([
@@ -417,13 +426,24 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
         'the change log has not been rebuilt from the tables yet (no rx_change_before_rebuild)'
       ])
     );
-    const refused = await rerunProductMigrationsOn(db.pool).catch((error: unknown) => error);
+    const refused = await rerunMigrations(db.pool).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(InstallRefused);
     expect((refused as Error).message).toContain('run the install step (rx-collaboration:install)');
-    const deviations = await verifyInstallSet(db.pool);
+    const deviations = await verifyInstallSet(db.pool, withShop);
     expect(deviations).toHaveLength(1);
     expect(deviations[0]).toContain('is an older version than this package');
     expect(deviations[0]).toContain('run the install step (rx-collaboration:install)');
+    expect(await digestOf(db.pool)).toEqual(before);
+  });
+
+  it('不给商城的目录：安装在动库之前就停下，写明登记过的是哪五个实体、要给哪个目录，库里没有任何变化', async () => {
+    const before = await digestOf(db.pool);
+    const refused = await installOn(db.pool).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InstallRefused);
+    const { startPoint, message } = refused as InstallRefused;
+    expect(startPoint.kind).toBe('unknown-application');
+    expect(startPoint.evidence.at(-1)).toContain(shopEntities.map(([, entity]) => `public.${entity}`).join(', '));
+    expect(message).toContain('for such a database give the application directory of the shop');
     expect(await digestOf(db.pool)).toEqual(before);
   });
 
@@ -431,7 +451,7 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     '执行完 %s 之后失败：平台事务整个回滚，库与升级之前一样',
     async failAfter => {
       const before = await digestOf(db.pool);
-      const failed = await installOn(db.pool, { failAfter }).catch((error: unknown) => error);
+      const failed = await installOn(db.pool, { ...withShop, failAfter }).catch((error: unknown) => error);
       expect(failed).toBeInstanceOf(InjectedInstallFailure);
       expect(await digestOf(db.pool)).toEqual(before);
     },
@@ -458,7 +478,7 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
       ['COMMIT', async () => void (await requests)]
     ]);
     const client = await db.pool.connect();
-    const report = await installAdmin(stoppingAfter(client, stops)).finally(() => client.release(true));
+    const report = await installAdmin(stoppingAfter(client, stops), withShop).finally(() => client.release(true));
     expect(report).toMatchObject({
       startPoint: { kind: 'platform-outdated' },
       mode: 'upgrade',
@@ -472,8 +492,8 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     expect(phoneCalls.slice(sent)).toEqual(['rx_mutations', 'rx_mutations']);
     expect(await cartOf(db.pool, alice)).toEqual({ [products.lamp]: 8 });
     expect(await cartOf(db.pool, carol)).toEqual({});
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
-    expect((await detectStartPoint(db.pool)).kind).toBe('installed');
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
+    expect((await startPointOf(db.pool)).kind).toBe('installed');
   }, 120_000);
 
   it('每个分区按区拉取的结果就是业务表：升级之前同步过的设备接着拉、新设备从头拉都一样，没进过日志的两次改动、升级途中的推送与订单也在里面', async () => {
@@ -527,9 +547,9 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
 
   it('再装一次：什么都不变', async () => {
     const before = await digestOf(db.pool);
-    expect(await installOn(db.pool)).toMatchObject({ startPoint: { kind: 'installed' }, mode: 'upgrade' });
+    expect(await installOn(db.pool, withShop)).toMatchObject({ startPoint: { kind: 'installed' }, mode: 'upgrade' });
     expect(await digestOf(db.pool)).toEqual(before);
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
   }, 120_000);
 
   it('每次发布都重跑的 202611170004：旧频道的两条策略有就删掉，没有就不碰，和正在进行的推送互不等待', async () => {
@@ -559,7 +579,8 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
   });
 
   it('重跑产品迁移时有个文件被数据库当成死锁退掉：只把它再执行一遍，别的各执行一次，安装照样一次装完', async () => {
-    const files = await readMigrations();
+    const own = await readMigrations();
+    const files = [...own, ...(await readApplication(shopApplication)).migrations];
     const victim = files.findIndex(({ name }) => name === '202612130285_storefront_cart.sql');
     const client = await db.pool.connect();
     const shopper = await db.pool.connect();
@@ -583,9 +604,9 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
       }
     };
     try {
-      const report = await installAdmin(connection, { log: line => lines.push(line) });
+      const report = await installAdmin(connection, { ...withShop, log: line => lines.push(line) });
       await shopping;
-      expect(report.migrations).toEqual(files.map(({ name }) => name));
+      expect([...report.migrations, ...report.application]).toEqual(files.map(({ name }) => name));
     } finally {
       client.release(true);
       shopper.release(true);
@@ -596,15 +617,15 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     expect(lines.filter(line => line.includes('deadlock'))).toEqual([
       expect.stringMatching(/^202612130285_storefront_cart\.sql: /)
     ]);
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
   }, 60_000);
 
   it('这一版的表少了几张（客户端编号归属，与重做日志留下的那张）：再装一次就补齐，推过的照样认得出来，拉取的结果不变', async () => {
     const before = await Promise.all(partitions.map(partition => storedIn(db.pool, partition)));
     await db.pool.query('DROP TABLE public.rx_push_client, public.rx_change_before_rebuild');
-    expect((await detectStartPoint(db.pool)).kind).toBe('platform-outdated');
-    await installOn(db.pool);
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
+    expect((await startPointOf(db.pool)).kind).toBe('platform-outdated');
+    await installOn(db.pool, withShop);
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
     await expectAllRecognized();
     await expectPullsMatchTables();
     expect(await Promise.all(partitions.map(partition => storedIn(db.pool, partition)))).toEqual(before);
@@ -644,7 +665,10 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
   it('退回之后再升级：不往实时频道发一条消息，几段时间里推过的都认得出来，拉取的结果就是业务表；换下来的旧日志留底，核对只提示它', async () => {
     const messages = await countOf(db.pool, 'realtime.messages');
     expect(messages).toBeGreaterThan(0);
-    expect(await installOn(db.pool)).toMatchObject({ startPoint: { kind: 'platform-outdated' }, mode: 'upgrade' });
+    expect(await installOn(db.pool, withShop)).toMatchObject({
+      startPoint: { kind: 'platform-outdated' },
+      mode: 'upgrade'
+    });
     expect(await countOf(db.pool, 'realtime.messages')).toBe(messages);
     await expectAllRecognized();
     expect(await pushCart(db.pool, bob, unsent)).toHaveProperty('receipts');
@@ -657,7 +681,7 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     const [{ name }] = rows;
     const check = async () => {
       const notes: string[] = [];
-      return { deviations: await verifyInstallSet(db.pool, { log: line => notes.push(line) }), notes };
+      return { deviations: await verifyInstallSet(db.pool, { ...withShop, log: line => notes.push(line) }), notes };
     };
     expect(await check()).toEqual({ deviations: [], notes: [expect.stringContaining(`public.${name}`)] });
     // 里面是全部旧日志：客户端碰得到就是偏差
@@ -675,13 +699,33 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     await push(bob, { inserts: [inCart(bob, 'bulb', 2)], updates: [{ id: idOf(bob, 'lamp'), quantity: 9 }] });
     await push(carol, { inserts: [inCart(carol, 'fan', 1)] });
     await push(alice, { deletes: [idOf(alice, 'lamp')] });
-    expect(await installOn(db.pool)).toMatchObject({ startPoint: { kind: 'platform-outdated' }, mode: 'upgrade' });
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
+    expect(await installOn(db.pool, withShop)).toMatchObject({
+      startPoint: { kind: 'platform-outdated' },
+      mode: 'upgrade'
+    });
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
     await expectAllRecognized();
     await expectPullsMatchTables();
     expect(await cartOf(db.pool, bob)).toEqual({ [products.lamp]: 9, [products.fan]: 1, [products.bulb]: 2 });
     expect(await cartOf(db.pool, carol)).toEqual({ [products.fan]: 1 });
     expect(await cartOf(db.pool, alice)).toEqual({});
+  }, 120_000);
+
+  it('不想要商城了：照它的回滚说明撤掉，再不带目录安装，核对通过；日志、变更历史与几份换下来的旧日志里都没有它的行', async () => {
+    const left = (rows: Awaited<ReturnType<typeof shopLogRows>>) => rows.filter(row => row.log + row.history > 0);
+    expect(left(await shopLogRows(db.pool))).toHaveLength(shopEntities.length);
+    await rollBackShop(db.pool);
+    expect(left(await shopLogRows(db.pool))).toEqual([]);
+    // 商城的表都有分区，升级时日志留在原处，不搬进这几份；里面只有退回旧版时补的空记号（rx:void）
+    const { rows: kept } = await db.pool.query<{ name: string }>(
+      "SELECT relname AS name FROM pg_class WHERE relname ~ '^rx_change_before_rebuild(_[0-9]+)?$'"
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    for (const { name } of kept)
+      expect(await countOf(db.pool, `public.${name} WHERE namespace = 'public'`), name).toBe(0);
+
+    expect(await installOn(db.pool)).toMatchObject({ startPoint: { kind: 'installed' }, application: [] });
+    expect(await verifyInstallSet(db.pool)).toEqual([]);
   }, 120_000);
 });
 
@@ -705,7 +749,7 @@ describe.skipIf(!released)(`旧库误跑过系统表脚本${reason}`, () => {
         const [tables] = await scriptsIn(String(await directory()), platformScripts.first.slice(0, 1));
         await inOneTransaction(db.pool, [tables]);
         expect(await openPlatformTables(db.pool)).toEqual(expect.arrayContaining(['rx_backend', 'rx_change']));
-        const { kind, evidence } = await detectStartPoint(db.pool);
+        const { kind, evidence } = await startPointOf(db.pool);
         expect({ kind, evidence }).toEqual({
           kind: 'platform-outdated',
           evidence: expect.arrayContaining([
@@ -713,8 +757,11 @@ describe.skipIf(!released)(`旧库误跑过系统表脚本${reason}`, () => {
             expect.stringContaining('platform functions from an older version of')
           ])
         });
-        expect(await installOn(db.pool)).toMatchObject({ mode: 'upgrade', platform: platformScripts.upgrade });
-        expect(await verifyInstallSet(db.pool)).toEqual([]);
+        expect(await installOn(db.pool, withShop)).toMatchObject({
+          mode: 'upgrade',
+          platform: platformScripts.upgrade
+        });
+        expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
         expect(await openPlatformTables(db.pool)).toEqual([]);
 
         const before = await digestOf(db.pool);
@@ -737,7 +784,7 @@ describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7
   const replaced = ['function admin_private.check_catalog_item()', 'function admin_private.publish_catalog_item()'];
 
   it('重跑安装：只有两个触发器函数换了定义，别的定义、授权、每一行数据（含时间戳）与通知都不变；旧库里的认领照旧作数', async () => {
-    const db = await startTestDatabase({ name: 'admin-install-catalog-rerun' });
+    const db = await startTestDatabase({ name: 'admin-install-catalog-rerun', installOptions: withShop });
     try {
       const admin = person('catalog-rerun');
       await registerUsers(db, [admin]);
@@ -767,12 +814,12 @@ describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7
       expect(await countOf(db.pool, 'public.published_catalog_items')).toBe(1);
 
       const before = await digestOf(db.pool);
-      await installOn(db.pool);
+      await installOn(db.pool, withShop);
       const after = await digestOf(db.pool);
       const items = [...new Set([...Object.keys(before), ...Object.keys(after)])];
       expect(items.filter(item => after[item] !== before[item]).sort()).toEqual(replaced);
-      expect(await verifyInstallSet(db.pool)).toEqual([]);
-      await installOn(db.pool);
+      expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
+      await installOn(db.pool, withShop);
       expect(await digestOf(db.pool)).toEqual(after);
 
       // 旧版写下的认领照旧作数：别的工作台用不了，自己的照常改
@@ -804,7 +851,12 @@ describe.skipIf(!released)(`旧日志里有表里对不上的内容：安装停�
     const owner = `postgresql://postgres:${password}@${host}:${port}/${database}`;
     try {
       const { stdout, stderr } = await promisify(execFile)(process.execPath, [command, '--install'], {
-        env: { PATH: process.env['PATH'], ADMIN_OWNER_DATABASE_URL: owner, ...env }
+        env: {
+          PATH: process.env['PATH'],
+          ADMIN_OWNER_DATABASE_URL: owner,
+          ADMIN_INSTALL_APPLICATION: shopApplication,
+          ...env
+        }
       });
       return { stdout, stderr, code: 0 };
     } catch (error) {

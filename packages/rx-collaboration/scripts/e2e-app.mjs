@@ -10,6 +10,8 @@
  * @typedef {object} E2eApp
  * @property {string} directory 用例与 `playwright.config.ts` 所在的目录
  * @property {string} schema 应用的数据模式清单（JSON）：每个测试工作台初始化时登记为第一个数据模式版本
+ * @property {string} [application] 应用目录（自己的迁移与安装基线，见协作包 README「带上应用自己的迁移」）：安装与两次核对都带着它；没有时只装协作包
+ * @property {string} [fixtures] 应用自己的夹具模块：默认导出一个函数，收 `FixtureTools`、交回 `FixtureExtension`（见 `e2e-fixtures.mjs`）
  * @property {E2eSite[]} sites 要托管的产物，按端口登记；第一个端口用来判断服务就绪
  * @property {string} [reportCheck] 完整跑完之后核对 JSON 报告的脚本（例如比对几端的结果），参数是报告文件，退出码非 0 即失败
  */
@@ -32,7 +34,7 @@ export function checkE2eApp(app) {
   };
   absolute('directory', app?.directory);
   absolute('schema', app.schema);
-  if (app.reportCheck !== undefined) absolute('reportCheck', app.reportCheck);
+  for (const name of ['reportCheck', 'application', 'fixtures']) if (app[name] !== undefined) absolute(name, app[name]);
   if (!Array.isArray(app.sites) || !app.sites.length) throw new Error('e2e app: sites must list at least one site');
   const taken = new Set(Object.values(reservedPorts));
   for (const { port, directory, mount } of app.sites) {
@@ -57,4 +59,18 @@ export async function loadE2eApp(env = process.env) {
   const file = env['ADMIN_E2E_APP'];
   if (!file) throw new Error('ADMIN_E2E_APP is not set: point it at the module describing the app under test');
   return checkE2eApp((await import(pathToFileURL(path.resolve(file)).href)).default);
+}
+
+/**
+ * 载入应用自己的夹具模块。
+ *
+ * @param {E2eApp} app
+ * @returns {Promise<((tools: import('./e2e-fixtures.mjs').FixtureTools) => import('./e2e-fixtures.mjs').FixtureExtension) | undefined>}
+ *   交给夹具服务的 `extension`；应用没有登记时为 undefined
+ */
+export async function loadFixtures({ fixtures }) {
+  if (fixtures === undefined) return undefined;
+  const { default: extension } = await import(pathToFileURL(fixtures).href);
+  if (typeof extension !== 'function') throw new Error(`e2e app: the default export of ${fixtures} must be a function`);
+  return extension;
 }

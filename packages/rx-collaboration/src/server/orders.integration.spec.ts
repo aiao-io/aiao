@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
@@ -124,7 +124,7 @@ async function inFlight(who: Identity) {
  * （部署在线全量重跑迁移，在途的结算与订单命令不停）。
  */
 async function rerunWithoutWaiting(name: string): Promise<void> {
-  const migration = (await readMigrations()).find(file => file.name === name);
+  const migration = (await readShopMigrations()).find(file => file.name === name);
   if (!migration) throw new Error(`no migration ${name}`);
   const client = new pg.Client({ ...db.connection, user: 'postgres' });
   await client.connect();
@@ -137,7 +137,7 @@ async function rerunWithoutWaiting(name: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-orders', poolSize: 8 });
+  db = await startTestDatabase({ name: 'admin-orders', poolSize: 8, installOptions: withShop });
   await registerUsers(
     db,
     [admin, editor, reader, outsider, unverified].map(who => ({ ...who, verified: true }))
@@ -476,8 +476,8 @@ describe('存在性探针（AC#15）与迁移重跑（AC#22）', () => {
       ).rows
     });
     const before = await snapshot();
-    await rerunProductMigrationsOn(db.pool);
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await snapshot()).toEqual(before);
   });
 

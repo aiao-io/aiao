@@ -161,13 +161,13 @@ describe('包内容核对', () => {
     expect([...installSql].sort()).toEqual([...new Set(used)].sort());
   });
   it('缺任何一份安装基线都报出', () => {
-    expect(installBaselines).toEqual([
-      'supabase/install-baseline.json',
-      'supabase/install-baseline-example.json',
-      'supabase/install-baseline-host.json'
-    ]);
+    expect(installBaselines).toEqual(['supabase/install-baseline.json', 'supabase/install-baseline-host.json']);
     for (const file of installBaselines)
       expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
+  });
+  it('带上商城的任何一个文件都报出：它是应用的，不随包交付（US-344 AC#10）', () => {
+    const shop = ['shop/install-baseline.json', 'shop/migrations/202612130284_orders.sql', 'shop/fixtures.mjs'];
+    expect(problems([...complete, ...shop])).toEqual(shop.map(file => `unexpected ${file}`));
   });
   it('混进用例、没有测试入口用到的测试助手与夹具、.ts 源码时报出', () => {
     const extra = [

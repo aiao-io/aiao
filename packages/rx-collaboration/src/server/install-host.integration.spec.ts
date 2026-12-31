@@ -29,7 +29,7 @@ import {
   teamScripts,
   type InstallOptions
 } from './install.js';
-import { exampleMigrations, readMigrations } from './migrate.js';
+import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { sampleApplication } from './sample-application.testing.js';
 import { platformPreviewSql } from './sql-templates.js';
@@ -421,14 +421,12 @@ describe('宿主已有同名的对象', () => {
 });
 
 describe('安装、核对与重装', () => {
-  it('装上团队 SQL 与通用迁移：不执行平台脚本、不装示例业务，宿主的数据、权限、登记、日志与改过的函数都不变，核对通过', async () => {
+  it('装上团队 SQL 与协作包的每一份迁移：不执行平台脚本，宿主的数据、权限、登记、日志与改过的函数都不变，核对通过', async () => {
     const updating = !!process.env['ADMIN_UPDATE_INSTALL_BASELINE'];
     const [before, state] = [await snapshotBefore(), await hostState()];
     const report = await install(updating ? { baseline: await readInstallBaseline() } : {});
     expect(report).toMatchObject({ mode: 'host', platform: [], team: teamScripts });
-    expect(report.migrations).toEqual(
-      (await readMigrations()).map(migration => migration.name).filter(name => !exampleMigrations.includes(name))
-    );
+    expect(report.migrations).toEqual((await readMigrations()).map(migration => migration.name));
     if (updating) {
       const baseline: InstallBaseline = {
         $comment:
@@ -442,7 +440,7 @@ describe('安装、核对与重装', () => {
     expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 
-  it('基线里换掉的平台函数只有授权函数与邀请预览，另记两道准入；示例业务的对象一个都没有', async () => {
+  it('基线里换掉的平台函数只有授权函数与邀请预览，另记两道准入；商城的对象一个都没有', async () => {
     const [own, full] = [await readInstallBaseline(undefined, 'host'), await readInstallBaseline()];
     expect(Object.keys(own.overrides).sort()).toEqual([
       'admin_private.caller_verified()',

@@ -1,5 +1,5 @@
 {
-  "$comment": "ADMIN-US-281、ADMIN-US-290 安装集核对的基线，协作包自己的那一部分：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再除示例业务以外的产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，换掉的平台函数、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。应用可以换掉的两个平台函数记的是平台默认的摘要。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
+  "$comment": "ADMIN-US-281、ADMIN-US-290 安装集核对的基线，协作包自己的那一部分：一次不带应用目录的干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再协作包的迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，换掉的平台函数、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。应用可以换掉的两个平台函数记的是平台默认的摘要。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
   "functions": {
     "admin_audit_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text, p_thread_id text, p_actions text[], p_actor_id text)": {
       "executableBy": ["authenticated"],

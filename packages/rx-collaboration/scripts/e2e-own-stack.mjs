@@ -8,7 +8,7 @@
 //   - PostgREST 配置里暴露、由平台参考 SQL 建的 shop / p2p 两个空 schema（缺了 PostgREST 加载不了 schema 缓存）；
 //   - 等 Realtime 服务建好 realtime.messages 与 realtime.send（平台生产权限脚本与产品迁移的频道授权建在它们上面）。
 // 真实的空 Supabase 项目本来就有这些。安装由 scripts/browser-server.mjs 在启动时按安装清单执行（ADMIN-US-281）：平台的日志同步 SQL
-// （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
+// （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，应用登记了应用目录的再装它的，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
 //
 // 跑哪个应用的用例由 `ADMIN_E2E_APP` 给出（见 e2e-app.mjs）；应用登记了报告的核对脚本时，跑完再读 JSON 报告核对一遍（管理端模板用它比对三端的
 // 用例文件、标题与结果，ADMIN-US-225）。
@@ -142,7 +142,8 @@ const result = await runIsolatedStack({
       name: 'verify-install',
       run: async () => {
         console.info('🔎 核对：安装集与登记的基线一致（ADMIN-US-281 AC#10，取代只有授权函数的核对）');
-        await run(process.execPath, [path.join(here, 'verify-install-stack.mjs')], { cwd: packageDir });
+        // 工作目录不变：ADMIN_E2E_APP 可以是相对路径
+        await run(process.execPath, [path.join(here, 'verify-install-stack.mjs')]);
       }
     }
   ]

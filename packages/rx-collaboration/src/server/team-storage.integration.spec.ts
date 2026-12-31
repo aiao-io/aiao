@@ -15,6 +15,7 @@ import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { adminTrunk, bootstrapDeployId, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
+import { withShop } from './shop-application.testing.js';
 import { stateChanges, type AuditEntry } from './state-changes.js';
 import { pgAdminAppStore, type AdminAppStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
@@ -117,7 +118,8 @@ async function readAs<T extends pg.QueryResultRow>(who: Identity, sql: string, v
 }
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-team-storage', poolSize: 6 });
+  // 数据里有商品，商品标识与公开投影的几条用例要商城的触发器
+  db = await startTestDatabase({ name: 'admin-team-storage', poolSize: 6, installOptions: withShop });
   await registerUsers(
     db,
     people.map(who => ({ ...who, verified: true }))
@@ -260,7 +262,7 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     expect(await snapshot()).toEqual(before);
   });
 
-  it('搬进 rx_team 的表一张都不在（只剩成员表是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
+  it('搬进 rx_team 的表一张都不在（只剩成员表是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、商城的触发器与 pullMetaComplete）', async () => {
     const { rows } = await db.pool.query<{ name: string; kind: string }>(
       `SELECT l.t AS name, c.relkind::text AS kind FROM unnest($1::text[]) WITH ORDINALITY AS l(t, position)
        JOIN pg_class c ON c.oid = to_regclass(l.t) ORDER BY l.position`,
@@ -268,7 +270,7 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     );
     // 主干记录的同名兼容视图随阶段 E2 删掉，只剩成员的那一个
     expect(rows).toEqual([{ name: 'admin_private.memberships', kind: 'v' }]);
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
   });
 });
 
@@ -521,7 +523,7 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
   });
 
   it('pullMetaComplete：平台的每个 PR 都有 Admin 的修订号行；安装集核对仍然通过', async () => {
-    expect(await verifyInstallSet(db.pool)).toEqual([]);
+    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
   });
 });
 

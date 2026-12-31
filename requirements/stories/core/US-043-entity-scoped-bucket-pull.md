@@ -32,7 +32,7 @@ admission: pending
 const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
 ```
 
-行落在哪个分区由服务端的生成列决定，一个实体的行只会落进一类分区。Admin 用户端的 `CartItem` 是 `rx_bucket text GENERATED ALWAYS AS ('user:' || "userId"::text) STORED`（[storefront_cart 迁移](../../../packages/rx-collaboration/supabase/migrations/202612130285_storefront_cart.sql)），`MyOrder` 同样落在 `user:<id>`（[storefront_checkout 迁移](../../../packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql)），`PublishedCatalogItem` 是 `'public'`（[public_catalog 迁移](../../../packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql)）。
+行落在哪个分区由服务端的生成列决定，一个实体的行只会落进一类分区。Admin 用户端的 `CartItem` 是 `rx_bucket text GENERATED ALWAYS AS ('user:' || "userId"::text) STORED`（[storefront_cart 迁移](../../../packages/rx-collaboration/shop/migrations/202612130285_storefront_cart.sql)），`MyOrder` 同样落在 `user:<id>`（[storefront_checkout 迁移](../../../packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql)），`PublishedCatalogItem` 是 `'public'`（[public_catalog 迁移](../../../packages/rx-collaboration/shop/migrations/202612130282_public_catalog.sql)）。
 
 所以普通用户（可读 `public` 与 `user:<id>`）拉购物车时，`public` 那一次是空查；有一个可读工作台的成员再多一次。成员每多一个可读工作台，每个分区实体的每次拉取就多一次空查。
 
@@ -88,7 +88,7 @@ for (const progress of existingProgress) {
 
 ### 不改全局分区函数
 
-`rx_caller_buckets()` 为库里的所有应用判定分区：分区日志的读策略、快照与私有频道都按它。Admin 覆盖了它，加上成员可读的工作台分区（[caller_buckets 覆盖迁移](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql)）。为用户端去掉工作台分区而改它，管理端的成员就丢了工作台的读取。范围只在客户端按实体取交集，不缩小授权本身。
+`rx_caller_buckets()` 为库里的所有应用判定分区：分区日志的读策略、快照与私有频道都按它。Admin 覆盖了它，加上成员可读的工作台分区（[caller_buckets 覆盖迁移](../../../packages/rx-collaboration/shop/migrations/202612130281_caller_buckets.sql)）。为用户端去掉工作台分区而改它，管理端的成员就丢了工作台的读取。范围只在客户端按实体取交集，不缩小授权本身。
 
 ### 登记不是授权
 

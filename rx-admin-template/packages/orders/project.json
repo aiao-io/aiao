@@ -27,7 +27,7 @@
         "{workspaceRoot}/rx-admin-template/apps/react/src/app/rx/order-database*.ts",
         "{workspaceRoot}/rx-admin-template/apps/angular/src/app/rx/order-database*.ts",
         "{workspaceRoot}/rx-admin-template/apps/vue/src/app/rx/order-database*.ts",
-        "{workspaceRoot}/packages/rx-collaboration/supabase/migrations/202612130284_orders.sql"
+        "{workspaceRoot}/packages/rx-collaboration/shop/migrations/**/*"
       ]
     },
     "test-integration": {
@@ -39,6 +39,7 @@
         "^production",
         "{workspaceRoot}/packages/rx-collaboration/src/**/*",
         "{workspaceRoot}/packages/rx-collaboration/supabase/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/shop/**/*",
         "{workspaceRoot}/packages/rx-collaboration/tests/fixtures/**/*",
         "{workspaceRoot}/docker/sql/**/*"
       ],
