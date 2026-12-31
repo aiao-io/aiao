@@ -41,7 +41,7 @@ test('演练的 Nx 目标打开误授权开关，只跑 guard 项目', async () 
   const { targets } = JSON.parse(await read('rx-admin-template/apps/fullstack-e2e/project.json'));
   const { guard } = targets.e2e.configurations;
   assert.equal(guard.env.ADMIN_E2E_GUARD, '1');
-  assert.equal(guard.command, 'node scripts/e2e.mjs --project=guard');
+  assert.equal(guard.command, 'rx-admin-collaboration-e2e run --project=guard');
 });
 
 test('发版检查要求部署验收与误授权演练都在候选提交上跑过，少跑一个也算缺', async () => {
