@@ -55,13 +55,15 @@ tags: [tooling, ci, regression, admin-framework]
 
 做法与先后见[拆分计划](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的 T18、T20～T23、T25 与 T36～T38。AC#1～AC#5 要在模板搬走之前就通过，AC#6～AC#8 在搬走时收口。
 
+协作包的两项基准（`benchmark-growth`、`benchmark-edge`）从部署验收移到基准工作流 `.github/workflows/admin-benchmark.yml` 的 `collaboration` job，报告在制品 `admin-collaboration-benchmark` 里；部署验收与收集证据的脚本都不再要它们。这改写了已交付的 [ADMIN-US-270](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) AC#7 在哪里跑，规模、限额与预期结果不变。
+
 Angular 与 Vue 的包没有在包内跑浏览器测试的先例。先各试一条，不行就在 `dev-rx-angular`、`dev-rx-vue` 加一个小页面，用现成的 e2e 项目跑。
 
 ## 实现文件
 
 - `packages/rx-admin-{angular,react,vue}/`、`apps/rx-collaboration-e2e/`
 - `packages/rx-collaboration/project.json`、`packages/rx-collaboration/README.md`
-- `.github/workflows/ci-template.yml`、`scripts/ci/`、`scripts/audit/`
+- `.github/workflows/ci-template.yml`、`.github/workflows/admin-benchmark.yml`、`scripts/ci/`、`scripts/audit/`
 - `requirements/CONVENTIONS.md`、`requirements/application-governance.md`、`requirements/roadmap.md`
 
 ## References

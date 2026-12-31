@@ -10,9 +10,6 @@ import { secretNames } from './env.mjs';
 import { readRecords } from './releases.mjs';
 
 const note = '本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据';
-/** 两个基准在自己起的临时容器（同一镜像的 PostgreSQL 与 edge-runtime）里跑，不打预演栈。 */
-const benchmarkNote =
-  '基准自己起的临时 PostgreSQL 与 edge-runtime 容器（与预演栈同一镜像）上的结果，⚠️ 不能替代真实部署环境的证据';
 /** 回滚演练里的浏览器冒烟（`smoke-<端>` 项目）：归到 AC#8。 */
 const isSmoke = run => run.kind === 'smoke' || run.args.some(arg => String(arg).startsWith('smoke-'));
 
@@ -55,12 +52,7 @@ export async function readEvidence(stateRoot) {
     'us270-ac11-backup-drill.json': {
       note: `${note}；逻辑备份恢复到同一服务器上的新库，不是平台的每日物理备份与按时间点恢复`,
       ...(await readJson(latest('backup-drill-')))
-    },
-    'us270-ac7-edge-resource.json': {
-      note: `${benchmarkNote}；托管平台的冷启动与 CPU 计量不在本地验证`,
-      ...(await readJson(latest('benchmark-edge-')))
-    },
-    'us270-growth.json': { note: benchmarkNote, ...(await readJson(latest('benchmark-growth-'))) }
+    }
   };
   return { files, productSchema: path.join(migration, 'product-schema.sql') };
 }

@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-004
 created: 2026-11-30
-updated: 2026-12-13
+updated: 2026-12-31
 tags: [admin, collaboration, deployment, operations, supabase]
 dependsOn: [ADMIN-US-217, ADMIN-US-220]
 capabilities: []
@@ -22,7 +22,7 @@ capabilities: []
 ## 背景
 
 - 改写依据：[D-39](../../decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270)。本故事原要求在托管 Supabase 的 staging 与 production 两个项目上复验（价值待证，决定上云时解锁）；2026-12-13 产品负责人定为「改为本地验证成功即可」。AC 编号不变，每一条改为预演栈上能验证的版本；对应关系照 [D-12](../../decisions.md#d-12验收环境用本地自托管-supabase) 第 2 条：「staging」是预演栈上按发布流水线发布出去的版本，邮箱是预演栈的收件服务，监控是预演栈的错误收集器。
-- 运行环境：`.github/workflows/admin-deploy-acceptance.yml` 在 GitHub Actions 的全新机器上从零起预演栈（`deploy/local/`），按顺序跑十步：迁移核对、发布与失败演练、密钥与配置核对、验证码邮件、三端协作 e2e 与 RLS、规模与归档、监控演练、回滚演练、基准、备份演练。部署层与演练会替换在线的发布、清空数据卷，不在开发机上跑。
+- 运行环境：`.github/workflows/admin-deploy-acceptance.yml` 在 GitHub Actions 的全新机器上从零起预演栈（`deploy/local/`），按顺序跑九步：迁移核对、发布与失败演练、密钥与配置核对、验证码邮件、三端协作 e2e 与 RLS、规模与归档、监控演练、回滚演练、备份演练。AC#7 的资源基准在平台仓库的基准工作流里跑，见 AC 表下的接替注记。部署层与演练会替换在线的发布、清空数据卷，不在开发机上跑。
 - 只有托管环境才有的事项不在本故事里，留在[部署手册](../../../deploy/README.md#10-上线前在真实环境要做的事)第 10 节作上线清单：真实 SMTP 与发件域名的 SPF、DKIM，控制台的签名密钥迁移与轮换，托管函数的冷启动与 CPU 计量，平台的每日备份与按时间点恢复，监控服务的告警，pg_cron 的定时作业，Supavisor、TLS 与静态托管。两边的差异见手册第 9 节。
 - 与旧故事的关系：[ADMIN-US-217](ADMIN-US-217-production-deployment-operations.md)、[ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) 与 [ADMIN-US-201](ADMIN-US-201-supabase-email-otp-session.md) 的相关 AC 已按 D-12 以预演栈的结果关闭，本故事不重开、不改判它们；本故事补上它们没有核对的配置项、跳过即失败的口径、发布标识的关联与备份恢复。
 
@@ -60,7 +60,9 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（分支 `claude/rx-admin-template-features-43826c`，提交 `ab5cb93ff`）：部署验收工作流 `.github/workflows/admin-deploy-acceptance.yml` 的运行 [49160050788](https://github.com/aiao-io/aiao/actions/runs/49160050788) 在全新的预演栈上十步全部成功，`collect-evidence` 的输出整个作为制品上传，入库在 [`deploy/evidence/local-preview-us270/`](../../../deploy/evidence/local-preview-us270/)。发布 A 是 `r20261213-203429-ab5cb93`，回滚演练里的发布 B 是 `r20261213-210351-ab5cb93`。复跑：手动触发这个工作流，或把它的 `# rerun:` 计数加一。
+接替注记（平台 [US-605](../../../../requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md)）：AC#7 的规模、限额与「各档都返回 200」不变，跑它的地方由部署验收改为平台仓库的基准工作流 `.github/workflows/admin-benchmark.yml`（手动触发）。基准量的是协作包自己的代码，在自己起的临时容器里跑，不碰预演栈。`benchmark-edge` 与 `benchmark-growth` 的报告留在那次运行的制品 `admin-collaboration-benchmark` 里，`collect-evidence` 不再要它们。下面 AC#7 的证据是基准还在部署验收里时跑出来的。
+
+验收证据（分支 `claude/rx-admin-template-features-43826c`，提交 `ab5cb93ff`）：部署验收工作流 `.github/workflows/admin-deploy-acceptance.yml` 的运行 [49160050788](https://github.com/aiao-io/aiao/actions/runs/49160050788) 在全新的预演栈上十步全部成功，`collect-evidence` 的输出整个作为制品上传，入库在 [`deploy/evidence/local-preview-us270/`](../../../deploy/evidence/local-preview-us270/)。发布 A 是 `r20261213-203429-ab5cb93`，回滚演练里的发布 B 是 `r20261213-210351-ab5cb93`。复跑：手动触发这个工作流，或把它的 `# rerun:` 计数加一；AC#7 手动触发 `.github/workflows/admin-benchmark.yml`。
 
 - AC#1 ✅：[`ac3-env-check.json`](../../../deploy/evidence/local-preview-us270/ac3-env-check.json) 的 `configuration.checks` 五项全部为真。JWKS 只有一把 EC / ES256 公钥（成员只有 `alg crv key_ops kid kty use x y`）；所有者登录拿到的 access token 是 ES256，kid 在 JWKS 里，签发方 `http://127.0.0.1:4500/auth/v1`，`ttlSeconds: 900`；同一请求的 HS256 令牌得 401 `unauthenticated`、真实令牌得 409 `invalid`；`PGRST_DB_MAX_ROWS` 为 1000；GoTrue 的 SMTP 与两份验证码模板已配置、`GOTRUE_MAILER_AUTOCONFIRM` 为 `false`。Realtime「只允许私有频道」的评估写进[部署手册](../../../deploy/README.md#10-上线前在真实环境要做的事)第 10 节第 1 条：产品只用私有频道，托管项目上应开启。
 - AC#2 ✅：[`ac2-deployments.json`](../../../deploy/evidence/local-preview-us270/ac2-deployments.json) 记下发布 A、九次注入失败、回滚演练里的发布 B 与回滚回 A 的每一条记录；[`ac2-failure-drill.json`](../../../deploy/evidence/local-preview-us270/ac2-failure-drill.json) 在第 1～8 步与第 8 步切换之后各注入一次失败，每一次的八项核对（非零退出、记下失败的步骤、之后跳过、补偿成功、`current` 不变、预备链接已删、函数仍是 A、旧版本照常送出）全部为真。
@@ -76,7 +78,7 @@ capabilities: []
 
 ## 技术笔记
 
-- 入口都在产品根 `project.json`：`migration-check`（AC#3）、`deploy-local` 与 `failure-drill`（AC#2）、`env-check` 与 `secrets-check`（AC#1、AC#4）、`e2e-local`（AC#5、AC#6）、`retention-check`（AC#8）、`monitor-drill`（AC#9）、`rollback-drill`（AC#10）、`backup-drill`（AC#11）；基准是 `rx-collaboration:benchmark-edge` 与 `benchmark-growth`（AC#7）。`collect-evidence` 把各项最近一次的结果写成 JSON，本故事新增的几份以 `us270-` 开头。
+- 入口都在产品根 `project.json`：`migration-check`（AC#3）、`deploy-local` 与 `failure-drill`（AC#2）、`env-check` 与 `secrets-check`（AC#1、AC#4）、`e2e-local`（AC#5、AC#6）、`retention-check`（AC#8）、`monitor-drill`（AC#9）、`rollback-drill`（AC#10）、`backup-drill`（AC#11）；基准是 `rx-collaboration:benchmark-edge` 与 `benchmark-growth`（AC#7，在平台仓库的基准工作流里跑）。`collect-evidence` 把部署验收各项最近一次的结果写成 JSON，本故事新增的备份演练以 `us270-` 开头。
 - 配置核对（AC#1）在 `env-check` 的 `configuration` 一节，判定逻辑在 `deploy/scripts/lib/config-check.mjs`。所有者登录走 GoTrue 的 `admin/generate_link` 与 `verify`，`env-check` 不依赖服务端构建；HS256 令牌照真实令牌的声明与 kid 用 `JWT_SECRET` 重签，同一请求带真实令牌应得 409 `invalid`（身份通过、命令类型不认识），用来证明 401 是因为算法。预演栈上只有命令入口只认非对称令牌：交给 PostgREST 与 Realtime 的 JWKS 里另有对称密钥，它们仍接受共享密钥签的令牌。
 - 跳过即失败（AC#5、AC#6、AC#10）：`deploy/scripts/lib/e2e-run.mjs` 读 Playwright 的 JSON 报告，有用例被跳过或一条没跑就判失败；运行前后各读一次发布标识（`current` 与函数链接、函数健康检查、三端首页与经三端改写的健康检查），不一致即失败；三端都跑时做三端比对。回滚演练的冒烟按同一口径判定。
 - 备份演练（AC#11）：`deploy/scripts/backup-drill.mjs` 在数据库容器里以 `supabase_admin` 开一个只读的可重复读事务，`pg_export_snapshot()` 之后在同一快照里 `pg_dump` 并算摘要，备份期间不必停写。恢复到同一实例的新库 `admin_restore_drill`；只允许 pg_cron、pg_net 这类只能装在一个库里的扩展报错，其余错误一律判失败；演练库与导出文件在结束时删除。
@@ -84,11 +86,12 @@ capabilities: []
 
 ## 实现文件
 
-- `.github/workflows/admin-deploy-acceptance.yml` —— 常设的预演栈部署验收，十步，证据目录整个上传
+- `.github/workflows/admin-deploy-acceptance.yml` —— 常设的预演栈部署验收，九步，证据目录整个上传
+- `.github/workflows/admin-benchmark.yml` —— 协作包的两项基准（AC#7），报告作为制品上传
 - `rx-admin-template/deploy/scripts/env-check.mjs`、`lib/config-check.mjs` —— 配置核对
 - `rx-admin-template/deploy/scripts/e2e-deployed.mjs`、`lib/e2e-run.mjs`、`rollback-drill.mjs` —— 跳过即失败与发布标识
 - `rx-admin-template/deploy/scripts/backup-drill.mjs`、`lib/digest.mjs` —— 备份演练
-- `rx-admin-template/deploy/scripts/collect-evidence.mjs` —— 证据收集
+- `rx-admin-template/deploy/scripts/collect-evidence.mjs`、`lib/evidence-files.mjs` —— 证据收集
 - `rx-admin-template/apps/fullstack-e2e/e2e/deployed-otp.spec.ts` —— 验证码邮件正文是产品模板
 - `rx-admin-template/deploy/README.md` —— 第 8～10 节
 

@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-006
 created: 2026-11-30
-updated: 2026-12-05
+updated: 2026-12-31
 tags: [admin, collaboration, acceptance, requirements, tooling]
 dependsOn: []
 capabilities: []
@@ -62,7 +62,7 @@ capabilities: []
   - 三端全栈用例：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- collaboration.spec bypass-forbidden conflict-merge local-import-removed space-entities sync-group --workers=2`，六个项目与三端比对通过（覆盖登记的 `e2e/collaboration.spec.ts` 与 `e2e/shell/` 下的五个文件）。
   - 应用端用例：`pnpm nx run-many -t e2e -p rx-admin-template-react-e2e,rx-admin-template-angular-e2e,rx-admin-template-vue-e2e --parallel=1`（`apps/react-e2e/src/` 下登记的用例，三端共用同一目录）通过。
   - 服务端与客户端：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration`、`pnpm nx run-many -t test -p rx-admin-template-react,rx-admin-template-angular,rx-admin-template-vue,rx-admin-template` 通过。
-  - 部署层与演练类入口在 CI 的全新环境里复验（临时工作流 `Admin deploy acceptance`，按 `rx-admin-template/deploy/README.md` 的验收顺序逐步执行，前一步失败后面仍照跑）：干净栈上的 `migration-check`；`deploy-local` 与 `failure-drill`；`env-check` 与 `secrets-check`；`e2e-local` 的 `--otp` 用例与 `--project rls`（登记的 `e2e/deployed-otp.spec.ts`、`e2e/deployed-rls.spec.ts`）；`retention-check`；`monitor-drill`；`rollback-drill`（其中 `e2e/deployed-smoke.spec.ts` 在三端各跑一遍）；`rx-collaboration:benchmark-growth` 与 `benchmark-edge`，九步全部通过。复验过程中发现 `deployed-smoke.spec.ts` 仍按旧的空间列表卡片进入、`rollback-drill` 的账号也需要独立，已修正后重跑才通过。三端全量的浏览器用例由分片工作流承担，不在这一步重复。
+  - 部署层与演练类入口在 CI 的全新环境里复验（临时工作流 `Admin deploy acceptance`，按 `rx-admin-template/deploy/README.md` 的验收顺序逐步执行，前一步失败后面仍照跑）：干净栈上的 `migration-check`；`deploy-local` 与 `failure-drill`；`env-check` 与 `secrets-check`；`e2e-local` 的 `--otp` 用例与 `--project rls`（登记的 `e2e/deployed-otp.spec.ts`、`e2e/deployed-rls.spec.ts`）；`retention-check`；`monitor-drill`；`rollback-drill`（其中 `e2e/deployed-smoke.spec.ts` 在三端各跑一遍）；`rx-collaboration:benchmark-growth` 与 `benchmark-edge`，九步全部通过。两项基准此后改由平台仓库的基准工作流 `.github/workflows/admin-benchmark.yml` 复跑（平台 US-605）。复验过程中发现 `deployed-smoke.spec.ts` 仍按旧的空间列表卡片进入、`rollback-drill` 的账号也需要独立，已修正后重跑才通过。三端全量的浏览器用例由分片工作流承担，不在这一步重复。
 
 ## 技术笔记
 
