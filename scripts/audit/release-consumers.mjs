@@ -110,10 +110,39 @@ const COMBOS = [
       'rx-adapter-sqlite-core',
       'rx-adapter-encrypted',
       'rx-client-generator',
-      'rx-plugin-graph',
       'rx-angular',
       'rx-react',
       'rx-vue'
+    ],
+    // 框架绑定不许强制安装任何插件（图插件曾是它们的必需 peer）：装完要确认它没有被带进来
+    absent: ['@aiao/rx-plugin-graph'],
+    registryDependencies: {
+      rxjs: '^7.8.2',
+      react: '^19.3.0',
+      'react-dom': '^19.3.0',
+      vue: '^3.5.43',
+      '@angular/core': '22.3.3',
+      '@angular/common': '22.3.3',
+      '@angular/platform-browser': '22.3.3',
+      '@angular/compiler': '22.3.3',
+      ngxtension: '^7.0.1'
+    }
+  },
+  {
+    id: 'graph-bindings',
+    directories: [
+      'utils',
+      'rx',
+      'rx-adapter-sqlite-core',
+      'rx-adapter-encrypted',
+      'rx-client-generator',
+      'rx-angular',
+      'rx-react',
+      'rx-vue',
+      'rx-plugin-graph',
+      'rx-plugin-graph-angular',
+      'rx-plugin-graph-react',
+      'rx-plugin-graph-vue'
     ],
     registryDependencies: {
       rxjs: '^7.8.2',
@@ -183,7 +212,6 @@ const COMBOS = [
       'rx-adapter-sqlite-core',
       'rx-adapter-encrypted',
       'rx-client-generator',
-      'rx-plugin-graph',
       'rx-plugin-history',
       'rx-i18n',
       'rx-i18n-angular',
@@ -457,7 +485,8 @@ const writeTsconfig = async (root, files, resolution = 'NodeNext') => {
  * 并导出各自的布局组件与外壳提供入口；`admin-testing` 入口导入 `@aiao/rx-admin/testing`，守护方式同 `board-testing`。
  * 模型组合（US-403）四个入口分别从核心与三框架绑定的 `/headless` 导出六个控制器工厂 / 绑定，不导入任何根入口。
  * @param {string} root 消费者根目录
- * @param {'core' | 'board' | 'admin' | 'model'} kind 组合种类
+ * 图绑定组合三端导出同名的三个图 hook。
+ * @param {'core' | 'graph' | 'board' | 'admin' | 'model'} kind 组合种类
  */
 const writeBindingEntries = async (root, kind) => {
   const entriesByKind = {
@@ -469,6 +498,10 @@ const writeBindingEntries = async (root, kind) => {
       ['react', "import { useAiaoRx } from '@aiao/rx-react';\nvoid useAiaoRx;\n"],
       ['vue', "import { provideAiaoRx, useAiaoRx } from '@aiao/rx-vue';\nvoid provideAiaoRx;\nvoid useAiaoRx;\n"]
     ],
+    graph: ['angular', 'react', 'vue'].map(framework => [
+      `graph-${framework}`,
+      `${framework === 'angular' ? "import '@angular/compiler';\n" : ''}export { useCountNeighbors, useGraphNeighbors, useGraphPaths } from '@aiao/rx-plugin-graph-${framework}';\n`
+    ]),
     board: [
       [
         'angular',
@@ -610,6 +643,13 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
       return;
     }
     assert.ok(!result.failed, `${combo.id}/${manager}: 安装失败\n${result.output}`);
+    // npm 会自动补装必需的 peer，所以「没装进来」就等于「没有要求它」；pnpm 严格 peer 下缺了会直接安装失败。
+    for (const name of combo.absent ?? []) {
+      assert.ok(
+        !existsSync(path.join(root, 'node_modules', name)),
+        `${combo.id}/${manager}: 没有声明 ${name}，它却被装了进来`
+      );
+    }
 
     const packageNames = combo.directories.map(directory => `@aiao/${directory}`).sort();
     await writeProbe(root, packageNames, combo.headlessOnly);
@@ -617,6 +657,7 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
     const tscPath = path.join(workspaceRoot, 'node_modules/typescript/bin/tsc');
     const kind = {
       bindings: 'core',
+      'graph-bindings': 'graph',
       'board-bindings': 'board',
       'admin-shell': 'admin',
       'model-headless': 'model'

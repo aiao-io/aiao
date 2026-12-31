@@ -6,16 +6,19 @@ import { test } from 'node:test';
 
 import {
   CORE_SOURCE_ROOT,
+  FRAMEWORK_BINDING_PACKAGES,
   PENDING_BOUNDARY_CROSSINGS,
   PLUGIN_DIRS,
   SCAN_EXCLUDED_DIRS,
   auditBoundary,
+  auditFrameworkBindings,
   auditSource,
   collectCoreFiles,
   findSpecifiers,
   resolveCrossing
 } from './core-plugin-boundary.mjs';
 
+const REPO_ROOT = new URL('../../', import.meta.url).pathname;
 const CORE_ROOT = new URL(`../../${CORE_SOURCE_ROOT}/`, import.meta.url).pathname;
 
 const withTempRoot = async run => {
@@ -198,8 +201,75 @@ test('登记表只登记真正跨界的键', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 框架绑定包 ↔ 插件
+// ---------------------------------------------------------------------------
+
+const writeBinding = async (root, manifest, sources = {}) => {
+  await writeSourceFile(root, 'packages/rx-react/package.json', JSON.stringify(manifest));
+  await writeSourceFile(root, 'packages/rx-react/src/index.ts', '');
+  for (const [rel, source] of Object.entries(sources)) {
+    await writeSourceFile(root, `packages/rx-react/${rel}`, source);
+  }
+};
+
+const auditReactBinding = root => auditFrameworkBindings({ root, packages: ['packages/rx-react'] });
+
+test('绑定包在任一依赖字段里列插件都会被报出来', async () => {
+  // peerDependencies 才是逼用户安装的那一条，但 devDependencies 里留着插件，
+  // 说明绑定包的测试还在替插件背书，下一次改动很容易又长回 peer。
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    await withTempRoot(async root => {
+      await writeBinding(root, { [field]: { '@aiao/rx': 'workspace:^', '@aiao/rx-plugin-graph': 'workspace:^' } });
+      assert.deepEqual(await auditReactBinding(root), [
+        `packages/rx-react/package.json·${field}·@aiao/rx-plugin-graph`
+      ]);
+    });
+  }
+});
+
+test('绑定包源码与测试里 import 插件都会被报出来，子路径也算', async () => {
+  await withTempRoot(async root => {
+    await writeBinding(
+      root,
+      {},
+      {
+        'src/hooks.ts': "import type { GraphPath } from '@aiao/rx-plugin-graph';",
+        'src/__tests__/hooks.spec.tsx': "import { x } from '@aiao/rx-plugin-tree/testing';",
+        'src/doc.ts': "// import { y } from '@aiao/rx-plugin-graph';\nexport {};"
+      }
+    );
+    assert.deepEqual(await auditReactBinding(root), [
+      'packages/rx-react/src/__tests__/hooks.spec.tsx·import·@aiao/rx-plugin-tree/testing',
+      'packages/rx-react/src/hooks.ts·import·@aiao/rx-plugin-graph'
+    ]);
+  });
+});
+
+test('绑定包依赖核心与同名前缀之外的包放行', async () => {
+  await withTempRoot(async root => {
+    await writeBinding(
+      root,
+      { peerDependencies: { '@aiao/rx': 'workspace:^', react: '^19.0.0' } },
+      { 'src/hooks.ts': "import { Repository } from '@aiao/rx';" }
+    );
+    assert.deepEqual(await auditReactBinding(root), []);
+  });
+});
+
+test('绑定包目录不存在时报错，而不是当成通过', async () => {
+  await withTempRoot(async root => {
+    await assert.rejects(auditReactBinding(root), /ENOENT/);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 真实仓库
 // ---------------------------------------------------------------------------
+
+test('三个框架绑定包都不依赖任何插件', async () => {
+  assert.deepEqual([...FRAMEWORK_BINDING_PACKAGES], ['packages/rx-angular', 'packages/rx-react', 'packages/rx-vue']);
+  assert.deepEqual(await auditFrameworkBindings({ root: REPO_ROOT }), []);
+});
 
 test('真实核心包的跨界依赖全部登记在案，且没有陈旧条目', async () => {
   const { unregistered, stale } = await auditBoundary({ coreRoot: CORE_ROOT });

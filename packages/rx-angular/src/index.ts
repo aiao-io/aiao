@@ -3,7 +3,6 @@
  * AiaoRX 的 Angular 绑定。
  * 提供 Signals、依赖注入和变更检测集成。
  */
-export type { GraphPath, GraphQueryResult, NeighborResult } from '@aiao/rx-plugin-graph';
 export * from './hooks';
 export * from './InfiniteScrollingList';
 export { AiaoRxEntityChangeDirective } from './rx-change-detector.directive';

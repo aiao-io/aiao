@@ -151,6 +151,24 @@
       "functions": 100,
       "lines": 97
     },
+    "rx-plugin-graph-angular": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-graph-react": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-graph-vue": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
     "rx-plugin-history": {
       "statements": 97,
       "branches": 93,

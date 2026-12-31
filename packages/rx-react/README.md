@@ -1,6 +1,6 @@
 # @aiao/rx-react
 
-React 19 integration for AiaoRX. The package provides the database provider, reactive query hooks, graph queries, cursor infinite scrolling, async actions, persisted state, entity-change rendering, and sync state.
+React 19 integration for AiaoRX. The package provides the database provider, reactive query hooks, cursor infinite scrolling, async actions, persisted state, entity-change rendering, and sync state.
 
 ## Install
 
@@ -32,7 +32,7 @@ A provider can receive an instance, Promise, or factory through the package's `A
 - `useFindByCursor` reads a page.
 - `useCount` counts matching rows.
 
-Graph API: `useGraphNeighbors`, `useCountNeighbors`, and `useGraphPaths` query entities configured with the graph plugin.
+Graph queries (`useGraphNeighbors`, `useCountNeighbors`, `useGraphPaths`) are not part of this package; [`@aiao/rx-plugin-graph-react`](../rx-plugin-graph-react/README.md) provides them. Tree queries come from [`@aiao/rx-plugin-tree-react`](../rx-plugin-tree-react/README.md).
 
 ```tsx
 import { useCount, useFind, useGet } from '@aiao/rx-react';

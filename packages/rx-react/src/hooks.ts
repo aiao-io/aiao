@@ -1,6 +1,4 @@
 import { EntityStaticType, EntityType } from '@aiao/rx';
-import type { GraphPath, GraphQueryResult, NeighborResult } from '@aiao/rx-plugin-graph';
-import { GraphEntityType } from '@aiao/rx-plugin-graph';
 import { getRepositoryMethod } from '@aiao/utils';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { type Subscription } from 'rxjs';
@@ -268,52 +266,3 @@ export const useCount = <T extends EntityType>(
   options: UseOptions<EntityStaticType<T, 'countOptions'>>
 ): AiaoRxResource<number> =>
   useRepositoryQuery<T, EntityStaticType<T, 'countOptions'>, number>(EntityType, 'count', 0, options);
-
-/**
- * 查找图实体的邻居。
- *
- * @param EntityType 图实体类型。
- * @param options 邻居查询选项或幂等 factory。
- * @returns 邻居实体数组的查询资源。
- */
-export const useGraphNeighbors = <T extends GraphEntityType>(
-  EntityType: T,
-  options: UseOptions<EntityStaticType<T, 'findNeighborsOptions'>>
-): AiaoRxResource<GraphQueryResult<NeighborResult<T>>> =>
-  useRepositoryQuery<T, EntityStaticType<T, 'findNeighborsOptions'>, GraphQueryResult<NeighborResult<T>>>(
-    EntityType,
-    'findNeighbors$',
-    [],
-    options
-  );
-
-/**
- * 统计图实体的邻居数量。
- *
- * @param EntityType 图实体类型。
- * @param options 邻居查询选项或幂等 factory。
- * @returns 以 `0` 为初值的数量资源。
- */
-export const useCountNeighbors = <T extends GraphEntityType>(
-  EntityType: T,
-  options: UseOptions<EntityStaticType<T, 'findNeighborsOptions'>>
-): AiaoRxResource<number> =>
-  useRepositoryQuery<T, EntityStaticType<T, 'findNeighborsOptions'>, number>(EntityType, 'countNeighbors$', 0, options);
-
-/**
- * 查找图实体之间的路径。
- *
- * @param EntityType 图实体类型。
- * @param options 路径查询选项或幂等 factory。
- * @returns 路径结果数组的查询资源。
- */
-export const useGraphPaths = <T extends GraphEntityType>(
-  EntityType: T,
-  options: UseOptions<EntityStaticType<T, 'findPathsOptions'>>
-): AiaoRxResource<GraphQueryResult<GraphPath<T>>> =>
-  useRepositoryQuery<T, EntityStaticType<T, 'findPathsOptions'>, GraphQueryResult<GraphPath<T>>>(
-    EntityType,
-    'findPaths$',
-    [],
-    options
-  );

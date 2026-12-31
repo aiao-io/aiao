@@ -6,6 +6,8 @@
  * 指令下的那行若不再报错，tsc 会以 TS2578「Unused '@ts-expect-error' directive」失败。
  * 运行时的 `expect` 只是让用例非空，不承担类型校验。
  *
+ * 图 hooks 的同类契约随 hooks 搬到了 `packages/rx-plugin-graph-{angular,react,vue}`。
+ *
  * 对应文件（同名同结构，三端逐条对齐）：
  * - `packages/rx-angular/src/__tests__/tri-framework-generics.spec.ts`
  * - `packages/rx-react/src/__tests__/tri-framework-generics.spec.ts`
@@ -13,36 +15,7 @@
 import { ENTITY_STATIC_TYPES, type EntityStaticType } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import type { ComputedRef, Ref } from 'vue';
-import { useCountNeighbors, useGraphNeighbors, useGraphPaths } from '../hooks';
-import type { AiaoRxResource, GraphPath, GraphQueryResult, NeighborResult } from '../index';
 import type { InfiniteScrollResource } from '../useInfiniteScroll';
-
-interface GraphStaticTypes {
-  findNeighborsOptions: { entityId: string };
-  findPathsOptions: { fromId: string; toId: string };
-}
-
-const graphStaticTypes: GraphStaticTypes = {
-  findNeighborsOptions: { entityId: '' },
-  findPathsOptions: { fromId: '', toId: '' }
-};
-
-/**
- * 满足 `EntityType`，但实例缺 `createdAt` / `updatedAt` ——
- * 因此不是 `IGraphEntity`。
- */
-class PlainEntity {
-  static [ENTITY_STATIC_TYPES]: GraphStaticTypes = graphStaticTypes;
-  id = 'plain';
-}
-
-/** 完整实现 `IEntity`，可用于图 hooks。 */
-class GraphEntity {
-  static [ENTITY_STATIC_TYPES]: GraphStaticTypes = graphStaticTypes;
-  createdAt = new Date(0);
-  id = 'node';
-  updatedAt = new Date(0);
-}
 
 /** 声明了自定义 `findByCursorOptions` 的实体：通用形状不该再被接受。 */
 interface DeclaredCursorOptions {
@@ -63,39 +36,6 @@ type CursorOptionsOf<T extends { [ENTITY_STATIC_TYPES]?: object } & (new (...arg
   EntityStaticType<T, 'findByCursorOptions'>;
 
 describe('三端泛型契约（RAN-014）', () => {
-  describe('图 hooks 只接受图实体', () => {
-    it('非图实体被编译期拒绝', () => {
-      const useMisuse = (): void => {
-        // @ts-expect-error PlainEntity 实例缺 createdAt/updatedAt，不满足 IGraphEntity
-        useGraphNeighbors(PlainEntity, { entityId: 'a' });
-        // @ts-expect-error PlainEntity 不满足 IGraphEntity，countNeighbors 同样拒绝
-        useCountNeighbors(PlainEntity, { entityId: 'a' });
-        // @ts-expect-error PlainEntity 不满足 IGraphEntity，graphPaths 同样拒绝
-        useGraphPaths(PlainEntity, { fromId: 'a', toId: 'b' });
-      };
-
-      expect(useMisuse).toBeTypeOf('function');
-    });
-
-    it('图实体被接受', () => {
-      const useUsage = (): void => {
-        const neighbors: AiaoRxResource<GraphQueryResult<NeighborResult<typeof GraphEntity>>> = useGraphNeighbors(
-          GraphEntity,
-          { entityId: 'a' }
-        );
-        const paths: AiaoRxResource<GraphQueryResult<GraphPath<typeof GraphEntity>>> = useGraphPaths(GraphEntity, {
-          fromId: 'a',
-          toId: 'b'
-        });
-
-        void neighbors;
-        void paths;
-      };
-
-      expect(useUsage).toBeTypeOf('function');
-    });
-  });
-
   describe('无限滚动选项遵循实体声明的 findByCursorOptions', () => {
     it('通用 FindByCursorOptions 形状被编译期拒绝', () => {
       const options: CursorOptionsOf<typeof DeclaredCursorEntity> =
@@ -116,7 +56,7 @@ describe('三端泛型契约（RAN-014）', () => {
 
   describe('无限滚动状态对外只读', () => {
     it('isLoading / error / hasMore 不可写', () => {
-      const misuse = (resource: InfiniteScrollResource<GraphEntity>): void => {
+      const misuse = (resource: InfiniteScrollResource<DeclaredCursorEntity>): void => {
         // @ts-expect-error 状态机只能经 loadMore/refresh 改变（RAN-009 / RAN-014）
         resource.isLoading.value = false;
         // @ts-expect-error error 同为只读投影，不接受外部写入
@@ -129,7 +69,7 @@ describe('三端泛型契约（RAN-014）', () => {
     });
 
     it('声明为 ComputedRef 而不是可写 ref()', () => {
-      const assertReadonly = (resource: InfiniteScrollResource<GraphEntity>): void => {
+      const assertReadonly = (resource: InfiniteScrollResource<DeclaredCursorEntity>): void => {
         const isLoading: ComputedRef<boolean> = resource.isLoading;
         const error: ComputedRef<Error | undefined> = resource.error;
         const hasMore: ComputedRef<boolean> = resource.hasMore;

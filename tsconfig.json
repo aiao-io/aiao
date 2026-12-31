@@ -43,6 +43,15 @@
       "path": "./packages/rx-plugin-graph"
     },
     {
+      "path": "./packages/rx-plugin-graph-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-graph-react"
+    },
+    {
+      "path": "./packages/rx-plugin-graph-vue"
+    },
+    {
       "path": "./packages/rx-test"
     },
     {
