@@ -24,7 +24,7 @@ const GROWTH_CEILING = 4;
  * 同一站点下两个库各算各的；没连着时不连接实例也能读，认不出存储的后端明确拒绝，不拿估算顶替。
  */
 export function storageUsageSuite(factory: AdapterFactory): void {
-  describe.sequential(`Storage usage [${factory.name}]`, () => {
+  describe(`Storage usage [${factory.name}]`, { concurrent: false }, () => {
     let adapter: AiaoRxAdapterSqliteBase;
     let fts5 = false;
     const title = (index: number): string => `${index}`.padEnd(TITLE_BYTES, 'x');
