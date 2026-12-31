@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { test } from 'node:test';
-import { packedPlatformSql } from '../../packages/rx-collaboration/scripts/package-manifest.mjs';
+import {
+  deploymentFiles,
+  packedPlatformSql,
+  packedScripts,
+  packedStackFiles
+} from '../../packages/rx-collaboration/scripts/package-manifest.mjs';
 import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
@@ -173,6 +178,10 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-collaboration/src/server/test-database.testing.ts',
     'packages/rx-collaboration/tests/fixtures/themes.css',
     'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
+    ...deploymentFiles.map(file => `packages/rx-collaboration/${file}`),
+    'packages/rx-collaboration/scripts/build-edge.mjs',
+    ...packedScripts.map(file => `packages/rx-collaboration/${file}`),
+    ...packedStackFiles.map(file => `docker/${file}`),
     ...packedPlatformSql.map(file => `docker/sql/${file}`),
     'packages/rx-model/src/index.ts',
     'packages/utils/src/index.ts',
@@ -185,7 +194,8 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
     'packages/rx-collaboration/tests/package-manifest.spec.ts',
     'packages/rx-admin/src/index.ts',
     'apps/rx-collaboration-e2e/e2e/access.spec.ts',
-    'docker/docker-compose.ci.yml',
+    'docker/docker-compose.ci-studio.yml',
+    'docker/init-db.sh',
     'rx-admin-template/apps/storefront/src/app/storefront.ts',
     'scripts/audit/release-consumers.mjs'
   ];

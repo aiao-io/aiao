@@ -50,6 +50,8 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 - **Supabase 参考 SQL（实体里没声明的列）:** 新建时由数据库填默认值，以前存成空的。
 - **Supabase 参考 SQL（按授权分区同步的表）:** 要删的那条远端已经没有时，推送不再以 `23502` 停住：两台设备先后删掉同一条、自己删成了却没收到答复、推送之前删掉又用原来的 id 恢复，都推得上去。以前停在这里的，服务端升级之后再推送一次就好。在子分支上新建的记录仍推不上去，合并回 `main` 再推送；在子分支上改过或删过、`main` 上已经先删掉并推送的记录，子分支也仍推不上去，见 [推送顺序](https://docs.aiao.io/docs/collaboration/sync#推送顺序)。
 - **Supabase 参考 SQL（按条件同步的表）:** 改了之后才符合条件的记录，别的设备拉到的是整行。记录离开条件之后才删掉的，设备也收到删除；以前收不到，等它的上级也删掉、它的名字给了别人，那台设备就再也拉不动。
+- **rx / rx-adapter-sqlite-core / rx-devtools / rx-plugin-storage / rx-plugin-working-tree / rx-test（vitest 版本）:** 声明的 vitest 范围从只认 4.1.11 改成 `^4.1.0 || ^5.0.0`。以前应用装着别的版本，npm 和开了严格 peer 检查的 pnpm 都报冲突、装不上，没用过 `/testing` 入口的也一样；`rx-test` 还会另装一份 4.1.11，连带同一个文件里别的套件也断言失败。共享测试套件在 Node 里用 4.1.0、4.1.12、5.0.0、5.1.2 跑过，备份峰值内存、wasm 客户端选项和存储检查三组除外；浏览器里只用 4.1.11 跑过。
+- **rx-adapter-sqlite / rx-adapter-sqlite-wasm / rx-adapter-sqliteai（`/testing` 入口）:** 不再夹带一份 vitest 4.1.11 的代码。
 
 ### 🚧 Known Issues
 

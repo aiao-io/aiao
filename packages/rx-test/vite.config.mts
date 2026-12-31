@@ -65,6 +65,9 @@ export default defineConfig(({ command }) => ({
       entry: {
         index: 'src/index.ts',
         'encrypted/index': 'src/encrypted/index.ts',
+        // 不是对外子路径。各适配器的 `/testing` 入口只取这张登记表；和套件同在一个产物文件里，
+        // 适配器打包时就会跟着套件的 import 把 vitest 打进去。
+        'encrypted/query-count': 'src/encrypted/query-count.ts',
         'transaction/index': 'src/transaction/index.ts',
         'query-cache-contract/index': 'src/query-cache-contract/index.ts',
         'tree-unique/index': 'src/tree-unique/index.ts',

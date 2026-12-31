@@ -28,7 +28,7 @@ const REMOTE = 'device-data-remote';
  */
 export function identityDataRemovalSuite(factory: AdapterFactory): void {
   const harness = factory.deviceStorage;
-  describe.sequential(`Identity data removal [${factory.name}]`, () => {
+  describe(`Identity data removal [${factory.name}]`, { concurrent: false }, () => {
     if (!harness) {
       it('工厂登记了 deviceStorage 持久档', () => {
         expect(harness, `${factory.name} 的工厂要给出 deviceStorage`).toBeDefined();

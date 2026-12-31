@@ -74,7 +74,7 @@ export {
   type StartPointKind
 } from './install.js';
 export { exampleMigrations, migrationsDirectory, readMigrations, type Migration } from './migrate.js';
-export { packageFiles, type PackageFiles } from './package-files.js';
+export { deploymentFiles, packageFiles, type DeploymentFiles, type PackageFiles } from './package-files.js';
 export {
   CollaborationRepository,
   confirmedAccount,

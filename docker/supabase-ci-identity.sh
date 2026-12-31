@@ -33,4 +33,13 @@ export SUPABASE_REALTIME_CONTAINER="rx-supabase-realtime-${_supabase_ci_id}"
 # 起容器前先占住 0（让 docker 分配空闲端口），真正的端口由 supabase-ci-up.sh
 # 在 up 之后用 `docker compose port kong 8000` 查出来，写进这个状态文件。
 export SUPABASE_KONG_PORT=0
-export SUPABASE_CI_STATE_FILE="$DOCKER_DIR/.supabase-ci-state.${_supabase_ci_id}.env"
+
+# 状态文件默认写在脚本旁边；脚本装在 node_modules 里时（@aiao/rx-collaboration 随包带着它们）不该往那里写，
+# 由 SUPABASE_CI_STATE_DIR 另给一个已有的目录。给的是目录不是文件：文件名仍按标识派生，另一个标识的栈继承到这个
+# 变量也不会读错文件。要绝对路径：up / down 会先切到脚本目录，url 不切，相对路径两边指的不是同一处。
+_supabase_ci_state_dir="${SUPABASE_CI_STATE_DIR:-$DOCKER_DIR}"
+if [[ "$_supabase_ci_state_dir" != /* ]] || [ ! -d "$_supabase_ci_state_dir" ]; then
+  echo "🔴 SUPABASE_CI_STATE_DIR 要是已有目录的绝对路径：${_supabase_ci_state_dir}" >&2
+  exit 1
+fi
+export SUPABASE_CI_STATE_FILE="$_supabase_ci_state_dir/.supabase-ci-state.${_supabase_ci_id}.env"

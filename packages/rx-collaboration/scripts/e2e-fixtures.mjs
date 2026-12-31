@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { rolePresets } from '../dist/roles.js';
+import { workspaceTables } from '../dist/server/workspace-tables.testing.js';
 
 /**
  * 三端协作 E2E 的测试夹具（两种目标共用）：建测试账号与工作区、签发验证码，结束时删掉本轮建的全部行与账号。
@@ -30,28 +31,6 @@ import { rolePresets } from '../dist/roles.js';
  * @property {(client: import('pg').PoolClient, teams: string[]) => Promise<void>} [beforeRemoval] 清理：删本轮团队的行之前
  * @property {(client: import('pg').PoolClient, teams: string[]) => Promise<void>} [afterRemoval] 清理：删完之后
  */
-
-/**
- * 本轮建过的团队的 Admin 行，按外键从叶到根删除（归档表也指向治理行，必须先于它删除）。共享数据、提交、引用、PR、候选、审核与工作台
- * 自 ADMIN-US-290 阶段 C 起在平台的 rx_team，Admin 在平台上缺的列在附表里：删工作区行时 team_cleanup() 一并删掉这个分区的附表与平台
- * 存储，最后一个工作区删掉时再删成员、邀请与团队行。讨论与通知指向平台的 PR，要在删工作区之前删掉。
- */
-export const workspaceTables = [
-  'public.admin_changes',
-  'public.admin_audit',
-  'admin_private.audit_archive',
-  'public.admin_workspace_versions',
-  'admin_private.comments',
-  'admin_private.notifications',
-  'admin_private.threads',
-  // 接替比对（ADMIN-US-257，202612070257）指向治理行
-  'admin_private.task_comparisons',
-  'admin_private.tasks',
-  'admin_private.operations',
-  // 成员的分支用量（ADMIN-US-290 阶段 M）
-  'admin_private.member_usage',
-  'admin_private.workspaces'
-];
 
 /** 一个栈上同时只有一轮用例接管部署的工作台：会话级咨询锁的键。 */
 const takeoverLock = 'admin-e2e-deployed-workbench';

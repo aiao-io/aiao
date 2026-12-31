@@ -81,7 +81,7 @@
     "@aiao/rx-plugin-history": "workspace:^",
     "@aiao/rx-plugin-tree": "workspace:^",
     "@aiao/rx-test": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "^4.1.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-plugin-history": {
