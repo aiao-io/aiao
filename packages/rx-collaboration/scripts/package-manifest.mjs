@@ -167,7 +167,11 @@ function testFileProblems(manifest, files, references) {
  */
 export function packageProblems(manifest, contents, migrations) {
   const files = [...contents.keys()];
-  const references = packageReferences(contents);
+  const named = Object.entries(manifest.exports).map(([entry, target]) => [
+    manifest.name + entry.slice(1),
+    filesOf(target)
+  ]);
+  const references = packageReferences(contents, new Map(named));
   const entries = [...Object.values(manifest.exports), ...Object.values(manifest.bin)].flatMap(filesOf);
   const required = [
     'README.md',

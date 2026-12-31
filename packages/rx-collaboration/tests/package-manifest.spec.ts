@@ -237,10 +237,38 @@ describe('测试助手与夹具只能从 ./testing* 入口走到', () => {
         'tests/fixtures/a.json': '{}'
       },
       './page reaches a test file: dist/page.js -> tests/fixtures/a.json'
+    ],
+    [
+      '读同目录的文件，地址不以点开头',
+      { ...helper, 'dist/page.js': reads('a.testing.js') },
+      './page reaches a test file: dist/page.js -> dist/a.testing.js'
+    ],
+    [
+      '按包名引用测试入口',
+      { 'dist/testing.js': '', 'dist/testing.d.ts': '', 'dist/auth.js': `import '${manifest.name}/testing';` },
+      './auth reaches a test file: dist/auth.js -> dist/testing.js'
+    ],
+    [
+      '类型声明里按包名引用测试入口',
+      {
+        'dist/testing.js': '',
+        'dist/testing.d.ts': '',
+        'dist/auth.d.ts': `export type { Helper } from '${manifest.name}/testing';`
+      },
+      './auth reaches a test file: dist/auth.d.ts -> dist/testing.d.ts'
     ]
   ];
   it.each(reached)('正式入口或命令走到测试文件时报出是哪个入口、经过哪些文件：%s', (_how, texts, problem) => {
     expect(problems(texts)).toEqual([problem]);
+  });
+
+  it('网址与绝对路径不当成包里的文件', () => {
+    const texts = {
+      'dist/page.js': `${reads('https://example.com/a.testing.js')} ${reads('/a.testing.js')} import 'rxjs';`
+    };
+    expect(packageProblems(manifest, new Map(Object.entries(texts)), []).filter(line => /used by/.test(line))).toEqual(
+      []
+    );
   });
 
   it('引用了包里没有的文件时报出是谁引用的', () => {
