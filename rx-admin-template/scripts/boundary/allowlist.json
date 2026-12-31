@@ -91,8 +91,6 @@
     "task": "T19"
   },
   { "file": "scripts/check-ac-continuity.spec.mjs", "kind": "rx-collaboration:e2e", "count": 1, "task": "T19" },
-  { "file": "scripts/check-requirements.mjs", "kind": "requirements", "count": 1, "task": "T19" },
-  { "file": "scripts/check-requirements.mjs", "kind": "scripts", "count": 1, "task": "T19" },
   { "file": "scripts/dev/accounts.mjs", "kind": "packages/rx-collaboration/scripts", "count": 2, "task": "T15" },
   { "file": "scripts/dev/prepare.mjs", "kind": "packages/rx-collaboration/shop", "count": 2, "task": "T14" },
   { "file": "scripts/dev/prepare.spec.mjs", "kind": "packages/rx-collaboration/shop", "count": 2, "task": "T14" }

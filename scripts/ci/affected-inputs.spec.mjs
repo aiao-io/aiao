@@ -64,15 +64,18 @@ function unselected(files, task) {
   return files.filter(file => !inputs.has(file));
 }
 
-test('只改上游单测、管理台需求文档、越界检查或检查用的清单，仍跑各自的测试，不启动全栈 E2E', () => {
+test('只改上游单测、管理台需求文档、越界检查或需求检查用的函数与清单，仍跑各自的测试，不启动全栈 E2E', () => {
+  const stories = 'rx-admin-template/requirements/external/rx-platform-stories.json';
   const checks = [
     'boundary/allowlist.json',
     'boundary/references.mjs',
     'check-boundary.mjs',
     'check-boundary.spec.mjs',
+    'mirror-rx-platform-stories.mjs',
+    'requirements-consistency.mjs',
     'requirements-evidence-baseline.json'
   ];
-  const tasks = affected([spec, appSpec, roadmap, ...checks.map(name => `rx-admin-template/scripts/${name}`)]);
+  const tasks = affected([spec, appSpec, roadmap, stories, ...checks.map(name => `rx-admin-template/scripts/${name}`)]);
   assert.ok(tasks['rx:test']);
   assert.ok(tasks['rx-admin-template-storefront:test']);
   assert.ok(tasks['rx-admin-template:test']);

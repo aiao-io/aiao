@@ -5,9 +5,11 @@
     "production": [
       "default",
       "!{projectRoot}/requirements/**/*.md",
+      "!{projectRoot}/requirements/external/**/*",
       "!{projectRoot}/scripts/boundary/**/*",
       "!{projectRoot}/scripts/check-boundary*.mjs",
-      "!{projectRoot}/scripts/requirements-evidence*"
+      "!{projectRoot}/scripts/mirror-rx-platform-stories*",
+      "!{projectRoot}/scripts/requirements-*"
     ]
   },
   "projectType": "library",
@@ -26,7 +28,7 @@
       "cache": false,
       "options": {
         "cwd": "rx-admin-template",
-        "command": "node --test scripts/check-requirements.spec.mjs"
+        "command": "node --test scripts/check-requirements.spec.mjs scripts/requirements-consistency.spec.mjs scripts/mirror-rx-platform-stories.spec.mjs"
       }
     },
     "ac-continuity-check": {

@@ -50,7 +50,7 @@
 
 ## 平台与应用
 
-根 [requirements](../../requirements/README.md) 管可复用平台能力，本目录管应用级集成与产品体验；通用治理规则见[应用级需求与项目治理办法](../../requirements/application-governance.md)，目录结构和文件模板见[应用级需求模板](../../requirements/app-template/README.md)。故事使用 `capabilities: [rx:US-XXX]` 引用平台能力，应用内前置写 `dependsOn`，不复制平台故事或继承其完成状态。
+根 [requirements](../../requirements/README.md) 管可复用平台能力，本目录管应用级集成与产品体验；通用治理规则见[应用级需求与项目治理办法](../../requirements/application-governance.md)，目录结构和文件模板见[应用级需求模板](../../requirements/app-template/README.md)。故事使用 `capabilities: [rx:US-XXX]` 引用平台能力（编号对着[提交进来的平台故事清单](external/rx-platform-stories.json)核对，更新办法见 [CONVENTIONS](CONVENTIONS.md#工作流)），应用内前置写 `dependsOn`，不复制平台故事或继承其完成状态。
 
 本目录是三个应用及其 E2E 的产品需求唯一真相源，共用 `ADMIN-*` 前缀；认证、团队权限和数据 PR 的行为必须在 Angular、React、Vue 三端保持同一业务状态、权限规则和验收结果。应用入口与启动命令见 [产品 README](../README.md)。结构门禁只证明文档一致性，不能替代浏览器操作、Supabase RLS、跨设备同步或原子合并验收。
 
