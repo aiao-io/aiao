@@ -112,6 +112,32 @@ const NX_HINT =
 const DOWNSTREAM_HINT =
   '缺什么列在上面的输出里，补齐之后重跑。想先看还差谁，单独运行 node scripts/release-downstream-gate.mjs。';
 
+const MIGRATION_GATE = [
+  'pnpm',
+  ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'],
+  '迁移发布清单'
+];
+const PACKAGE_GRAPH_GATE = [
+  'pnpm',
+  ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'],
+  '包组合清单'
+];
+const PACKAGE_BUILD = [
+  'pnpm',
+  [
+    'nx',
+    'run-many',
+    '-t',
+    'build',
+    '--projects=packages/*',
+    '--skipNxCache',
+    '--output-style=static',
+    '--parallel=4',
+    '--nxBail'
+  ],
+  '全量包构建'
+];
+
 /**
  * 发布前置的门禁，按顺序执行、任一失败即停。
  *
@@ -122,26 +148,19 @@ const DOWNSTREAM_HINT =
  * 使用方检查直接用 `node` 跑：Nx 会把输出存进缓存，里面可能有闭源仓库的名字。
  */
 const CHECKS = [
-  ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'], '迁移发布清单'],
-  ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'], '包组合清单'],
+  MIGRATION_GATE,
+  PACKAGE_GRAPH_GATE,
   ['node', [fileURLToPath(new URL('./release-downstream-gate.mjs', import.meta.url))], '使用方检查', DOWNSTREAM_HINT],
-  [
-    'pnpm',
-    [
-      'nx',
-      'run-many',
-      '-t',
-      'build',
-      '--projects=packages/*',
-      '--skipNxCache',
-      '--output-style=static',
-      '--parallel=4',
-      '--nxBail'
-    ],
-    '全量包构建'
-  ],
+  PACKAGE_BUILD,
   ['pnpm', ['test-packages'], '全量包校验']
 ];
+
+/**
+ * 发布流水线（publish.yml）的打包任务跑的门禁。
+ *
+ * 少的两道在同一条流水线的别处：全量校验在 `verify`，使用方检查读提交上的状态（要看闭源仓库，不能在公开的 Actions 里跑）。
+ */
+export const PACK_CHECKS = [MIGRATION_GATE, PACKAGE_GRAPH_GATE, PACKAGE_BUILD];
 
 /**
  * 门禁一律带 `CI=true`：各包的用例上限按它分两档，本机那档更紧（如 `rx-plugin-search` 的 hook 15 秒对 30 秒），
@@ -156,11 +175,16 @@ const checkRunner = (command, args, cwd) =>
     shell: process.platform === 'win32'
   });
 
-export function runPreflight({ cwd = process.cwd(), runCommand = checkRunner, snapshot = collectSnapshot } = {}) {
+export function runPreflight({
+  cwd = process.cwd(),
+  runCommand = checkRunner,
+  snapshot = collectSnapshot,
+  checks = CHECKS
+} = {}) {
   const before = snapshot(cwd, { includeArtifacts: false });
   assertCleanSnapshot(before);
 
-  for (const [command, args, label, hint = NX_HINT] of CHECKS) {
+  for (const [command, args, label, hint = NX_HINT] of checks) {
     const result = runCommand(command, args, cwd);
     if (!result || result.error || result.status === null) {
       throw new Error(`${label}无法启动，已停止发布`);

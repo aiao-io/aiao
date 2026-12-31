@@ -10,13 +10,13 @@
 | 状态           | 数量   |
 | :------------- | :----- |
 | ✅ Done        | 185    |
-| 🚧 In Progress | 6      |
+| 🚧 In Progress | 7      |
 | 👀 In Review   | 3      |
 | 📝 Backlog     | 16     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **25** |
+| **未完成合计** | **26** |
 
-仓库还剩 **25 条**未关闭故事（6 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
+仓库还剩 **26 条**未关闭故事（7 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -33,9 +33,10 @@
 | 2    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                                                                                                 | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                 |
 | 3    | [US-551](stories/domain/US-551-entity-list-remote-source.md) / [US-552](stories/domain/US-552-entity-list-row-format.md)                                                             | 👀 In Review                  | US-551 AC#8、US-552 AC#6：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                  |
 | 4    | [US-250](stories/adapter/US-250-server-written-change-log.md)                                                                                                                        | 🚧 In Progress                | 服务端脚本、升级与退回、Admin 已写好；差真客户端的几种情形、已发布的客户端各跑一遍，以及阶段 D 的客户端（AC#20、#32、#33、#35）                                                                                        | 服务端改动已合入 `main`，随 0.1.0 发；阶段 D 不挡 0.1.0，放在之后的版本，哪一版还没定                    |
-| 5    | [US-606](stories/tooling/US-606-downstream-verified-before-release.md)                                                                                                               | 🚧 In Progress                | 脚本、清单与发布入口的核对已完成；差三个 todo 示例的浏览器用例（AC#8）、各使用方的准备，与 0.1.0 的真实发布（AC#9）                                                                                                    | 0.1.0 的发布前置；aiao-media 的数据库升级可以先开工                                                      |
+| 5    | [US-606](stories/tooling/US-606-downstream-verified-before-release.md)                                                                                                               | 🚧 In Progress                | 脚本、清单与发布入口的核对已完成，三个 todo 示例也有了浏览器用例（AC#1～#8）；差各使用方的准备，与 0.1.0 的真实发布（AC#9）                                                                                            | 0.1.0 的发布前置；aiao-media 的数据库升级可以先开工                                                      |
 | 6    | [US-344](stories/collaboration/US-344-application-migrations-in-collaboration-install.md) / [US-345](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md) | 🚧 In Progress                | 安装已支持应用自己的迁移，商城在协作包里单独成了应用目录，测试入口已随包交付。US-344 差旧库升级的证明与包里 `exampleMigrations` 的核对（AC#8～#10）；US-345 差由全栈命令起应用自己的服务、部署核对的归属（AC#5、#7）。 | 按[拆分计划](../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的顺序，先于模板搬走 |
 | 7    | [US-605](stories/tooling/US-605-monorepo-after-admin-template-split.md)                                                                                                              | 🚧 In Progress                | 模板搬走之前要补的检查已有四项（AC#1～#4）；打包整个平台的命令还没有在 CI 上整条跑过（AC#5），搬走之后再收口规则文档、清理与改规则（AC#6～#8）                                                                         | AC#5 随拆分计划的 T26；AC#6～#8 等新仓库全绿                                                             |
+| 8    | [US-607](stories/tooling/US-607-publish-from-github-actions.md)                                                                                                                      | 🚧 In Progress                | 流水线、登记脚本与文档已写好；差 GitHub 上的一次演练（AC#8）与第一次真实发布（AC#9）                                                                                                                                   | `npm` 环境已设好；owner 在第一次正式发布的前一刻登记；没做完时 0.1.0 仍可手工发布                        |
 
 ### 立项池（待 owner 决策，未进任何批次）
 

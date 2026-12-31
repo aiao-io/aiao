@@ -7,12 +7,16 @@
  * - 正式版再核对：远端最新的候选标签与要发的提交只差版本号和文档；每个使用方的升级 PR 装的是候选版、CI 全绿、
  *   固定的提交对得上；平台自己在候选提交上的全量与部署验收也绿。
  *
- * 只读 GitHub，用本机 `gh` 的登录。任何一处读不全都当作不通过；没有跳过检查的参数。
+ * 检查只读 GitHub，用本机 `gh` 的登录。任何一处读不全都当作不通过；没有跳过检查的参数。
  * 闭源仓库的名字只印在终端：不走 Nx（它把输出存进缓存），也不写进发布记录。
+ *
+ * 加 `--report` 时，把结论写成当前提交上的一条状态（`release / downstream`），发布流水线 publish.yml 发布前核对它。
+ * 状态是公开的，里面只有版本号与通过与否。
  *
  * @example
  * ```bash
  * AIAO_PRIVATE_DOWNSTREAM_LIST=~/aiao-private-downstream.json node scripts/release-downstream-gate.mjs
+ * AIAO_PRIVATE_DOWNSTREAM_LIST=~/aiao-private-downstream.json node scripts/release-downstream-gate.mjs --report
  * ```
  */
 
@@ -27,12 +31,15 @@ import {
   listingProblems,
   loadDownstream,
   platformRemote,
+  platformRepository,
   PRIVATE_LIST_VARIABLE
 } from './release-downstream/downstream-list.mjs';
 import { findUpgradePull, listedEvidence, pinProblems, pullEvidence } from './release-downstream/evidence.mjs';
 import { createGitHub } from './release-downstream/github.mjs';
 import { isManifest, isVersionFile, readPlatform } from './release-downstream/platform.mjs';
+import { DOWNSTREAM_CONTEXT, reportDownstream } from './release-downstream/status.mjs';
 import { listed, shortCommit } from './release-downstream/text.mjs';
+import { assertCleanSnapshot, assertStableInputs, collectSnapshot } from './release-preflight.mjs';
 
 const RX_PACKAGE = 'packages/rx/package.json';
 const MAX_LISTED_USES = 3;
@@ -261,29 +268,56 @@ export function formatReport({ version, candidate, scanned, problems, notes, exc
   return lines.join('\n');
 }
 
-/** 只认 `--help`：没有跳过或放宽检查的参数。 */
+/** 只认 `--help` 与 `--report`：没有跳过或放宽检查的参数。 */
 export function parseArgs(argv) {
-  const options = { help: false };
+  const options = { help: false, report: false };
   for (const argument of argv) {
-    if (argument !== '--help' && argument !== '-h') throw new Error(`未知参数：${argument}`);
-    options.help = true;
+    if (argument === '--help' || argument === '-h') options.help = true;
+    else if (argument === '--report') options.report = true;
+    else throw new Error(`未知参数：${argument}`);
   }
   return options;
 }
 
-const USAGE = `用法：node scripts/release-downstream-gate.mjs
+const USAGE = `用法：node scripts/release-downstream-gate.mjs [--report]
 
-核对 aiao-io 里的使用方有没有登记、有没有升级到候选版并测试通过。发布前置会自动执行它。
-只读 GitHub，要先 gh auth login；${PRIVATE_LIST_VARIABLE} 指向本机上的闭源使用方清单。`;
+核对 aiao-io 里的使用方有没有登记、有没有升级到候选版并测试通过。本机发布的前置会自动执行它。
+检查只读 GitHub，要先 gh auth login；${PRIVATE_LIST_VARIABLE} 指向本机上的闭源使用方清单。
+  --report  把结论写成当前提交上的状态「${DOWNSTREAM_CONTEXT}」，发布流水线要看到它通过才发布。
+            工作区要干净、提交要已经推到 GitHub；状态里只有版本号与通过与否，不带仓库名`;
+
+/**
+ * 跑检查并打印报告。
+ *
+ * @returns {Promise<{ version: string, passed: boolean }>}
+ */
+async function printCheck(workspaceRoot) {
+  const report = await checkRelease({ workspaceRoot, env: process.env });
+  console.log(formatReport(report));
+  return { version: report.version, passed: report.problems.length === 0 };
+}
+
+/** 状态写在提交上，所以查的必须就是那个提交的内容：工作区要干净，检查期间也不能变。 */
+async function checkAndReport(workspaceRoot) {
+  const read = () => collectSnapshot(workspaceRoot, { includeArtifacts: false });
+  const before = read();
+  assertCleanSnapshot(before);
+  const result = await printCheck(workspaceRoot);
+  assertStableInputs(before, read());
+  const repository = platformRepository(workspaceRoot);
+  await reportDownstream({ ...result, repository, commit: before.head });
+  console.log(`已写到 ${repository} 的提交 ${shortCommit(before.head)}：${DOWNSTREAM_CONTEXT}`);
+  return result;
+}
 
 async function main() {
-  if (parseArgs(process.argv.slice(2)).help) {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
     console.log(USAGE);
     return;
   }
-  const report = await checkRelease({ workspaceRoot: process.cwd(), env: process.env });
-  console.log(formatReport(report));
-  if (report.problems.length > 0) process.exitCode = 1;
+  const { passed } = await (options.report ? checkAndReport : printCheck)(process.cwd());
+  if (!passed) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
