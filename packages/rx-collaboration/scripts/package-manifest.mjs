@@ -13,10 +13,9 @@ const hostDependencies = ['@supabase/supabase-js', 'rxjs'];
 const tableLibraries = ['@visactor/vtable', '@visactor/vtable-editors'];
 /** 只有测试入口要的平台包与库，都声明成可选 peer。 */
 const testingPlatform = ['@aiao/rx-adapter-pglite'];
-const testingLibraries = ['@playwright/test', 'happy-dom', 'typescript', 'vitest'];
+/** 库不限版本：可选 peer 的范围对装着这个库的每个应用都生效，写了范围，不用测试入口、装着别的版本的应用也装不上这个包。 */
+const testingLibraries = { '@playwright/test': '*', 'happy-dom': '*', typescript: '*', vitest: '*' };
 const isPlatform = name => name.startsWith('@aiao/');
-/** 仓库根钉死了版本的，放宽到同一个大版本。 */
-const compatible = version => (/^\d/.test(version) ? `^${version}` : version);
 const pick = (record, keep) => Object.fromEntries(Object.entries(record).filter(([name]) => keep(name)));
 const sortKeys = record => Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)));
 
@@ -60,10 +59,10 @@ export function packedManifest(source, { version, platformVersion, unreleased })
       ...Object.fromEntries(platformPackages(source).map(name => [name, platformVersion])),
       ...pick(source.dependencies, name => hostDependencies.includes(name)),
       ...pick(model, name => tableLibraries.includes(name)),
-      ...Object.fromEntries(testingLibraries.map(name => [name, compatible(root[name])]))
+      ...testingLibraries
     }),
     peerDependenciesMeta: Object.fromEntries(
-      [...testingPlatform, ...testingLibraries].map(name => [name, { optional: true }])
+      [...testingPlatform, ...Object.keys(testingLibraries)].map(name => [name, { optional: true }])
     ),
     engines: { node: '>=22' },
     ...(unreleased ? { aiaoUnreleased: unreleased } : {})

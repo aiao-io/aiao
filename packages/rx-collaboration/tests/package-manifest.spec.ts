@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { minVersion, satisfies } from 'semver';
 import { describe, expect, it } from 'vitest';
 import {
   contentVersion,
@@ -75,18 +74,12 @@ describe('打包后的 package.json', () => {
     expect(manifest.bin).toEqual(source.bin);
   });
 
-  it('只有测试入口要的库是可选 peer，版本范围包含本仓库测试用的版本', () => {
+  it('只有测试入口要的库是可选 peer，不限版本：不用测试入口的应用装着哪个版本都不冲突', () => {
     const libraries = ['@playwright/test', 'happy-dom', 'typescript', 'vitest'];
     const optional = ['@aiao/rx-adapter-pglite', ...libraries];
     expect(manifest.peerDependenciesMeta).toEqual(Object.fromEntries(optional.map(name => [name, { optional: true }])));
     expect(manifest.peerDependencies['@aiao/rx-adapter-pglite']).toBe('0.0.31');
-    const root = read('../../../package.json').devDependencies;
-    for (const name of libraries) {
-      const range = manifest.peerDependencies[name];
-      expect(satisfies(minVersion(root[name])!, range), `${name} ${range}`).toBe(true);
-      // 钉死一个版本，会和使用方已经装着的另一个小版本冲突
-      expect(range, name).toMatch(/^[~^]/);
-    }
+    for (const name of libraries) expect(manifest.peerDependencies[name], name).toBe('*');
   });
 
   it('@aiao/*、supabase-js 与 rxjs 是 peer，使用方不会装出两份；没有任何 workspace: 依赖', () => {

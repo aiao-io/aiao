@@ -53,7 +53,7 @@ tags: [collaboration, packaging, testing, deploy]
 
 验收证据（复验命令都是 `pnpm nx run rx-collaboration:pack-consumer`，CI 的 extras job 跑它；规则的反例另有单测）：
 
-- AC#2：`scripts/audit/collaboration-consumer.mjs` 打一个包，装进仓库外的两个空项目。装了可选 peer 的那个，`./testing` 在 vitest 里载入并使用，另外三个在普通 Node 里载入；没装的那个，正式入口逐个载入并打包，两个命令能起动。
+- AC#2：`scripts/audit/collaboration-consumer.mjs` 打一个包，装进仓库外的两个空项目。装了可选 peer 的那个，`./testing` 在 vitest 里载入并使用，另外三个在普通 Node 里载入；没装的那个，正式入口逐个载入并打包，两个命令能起动。应用为别的事装着别的版本的 TypeScript、Playwright 与 happy-dom 时，严格核对 peer 也不冲突。
 - AC#3：`packages/rx-collaboration/tests/package-manifest.spec.ts` 的「测试助手与夹具只能从 ./testing* 入口走到」。反例有隔着正式文件引用、命令按需载入、引用测试入口自己、只在类型声明里引用、读夹具文件五种，每条都报出入口与经过的文件。
 - AC#4：同一个脚本核对应用的产物里没有测试助手；在每份测试助手里各加一个没用过的类名，应用的 Tailwind 生成的样式一个字节都不变。
 
@@ -61,7 +61,7 @@ tags: [collaboration, packaging, testing, deploy]
 
 做法与先后见[拆分计划](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的 T05、T13、T15～T17。测试入口与正式代码放在同一个 tgz，是因为测试助手要改应用正在读的模块状态，分成两个包会各有一份。
 
-包里只编译四个测试入口走得到的助手与夹具，连同它们要读的两份夹具文件（数据模式清单、主题样式）。`vitest`、`happy-dom`、`@playwright/test`、`typescript` 与 `@aiao/rx-adapter-pglite` 是可选 peer。用法见[协作包 README「测试支持」](../../../packages/rx-collaboration/README.md#测试支持)。
+包里只编译四个测试入口走得到的助手与夹具，连同它们要读的两份夹具文件（数据模式清单、主题样式）。`vitest`、`happy-dom`、`@playwright/test`、`typescript` 与 `@aiao/rx-adapter-pglite` 是可选 peer，前四个不限版本：范围写窄了，不用测试入口的应用也会因为自己的版本装不上。用法见[协作包 README「测试支持」](../../../packages/rx-collaboration/README.md#测试支持)。
 
 **改写的旧验收**：[ADMIN-US-291](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-291-collaboration-in-other-repositories.md) AC#2 的「混进测试时打包失败」，由本故事 AC#3 接替：测试入口现在随包交付，混进用例、或正式入口与命令引用到测试文件时才失败。
 

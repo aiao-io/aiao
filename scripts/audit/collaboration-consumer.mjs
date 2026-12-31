@@ -7,10 +7,12 @@
  * 2. **依赖没声明**：用到的包（含只在类型声明里用到的）只在工作区里装着，或者恰好被别的包带进来。空项目里每个包只看得见自己声明的依赖
  *    （布局见 `writePnpmWorkspace` 的 `store`），peer 也严格核对；
  * 3. **`workspace:` 留在产物里**：装的人解析不了；
- * 4. **测试代码进了应用**：正式入口用到了只有测试要的库，或者 Tailwind 扫描了测试助手。
+ * 4. **测试代码进了应用**：正式入口用到了只有测试要的库，或者 Tailwind 扫描了测试助手；
+ * 5. **可选 peer 拦住了应用**：不用测试入口的应用自己装着 TypeScript 等工具，声明的版本范围照样拿去和它核对。
  *
- * 装两个空项目，包只打一次：
+ * 三个空项目，包只打一次：
  *
+ * - **自己装着这些工具的应用**，版本与本仓库用的不同（{@link ownTools}）。只解析版本、核对 peer，不真的装。
  * - **应用**，不装可选 peer。{@link nodeEntries} 在普通 Node 里载入，其余是浏览器用的：打包之后在 chromium 里载入（`.` 与 `./page` 引用的
  *   表格库产物漏写扩展名，普通 Node 加载不了）。两个命令各起一次，停在缺环境变量上，说明它们的整棵引用都在。再用应用的 Tailwind 生成
  *   样式，核对测试助手里的类名不在其中。
@@ -55,6 +57,8 @@ const isTesting = entry => /^\.\/testing(\/|$)/.test(entry);
 /** 测试助手的编译产物，含 `./testing` 入口自己。 */
 const isTestFile = file => /[./]testing\.js$/.test(file);
 const isOptional = ({ peerDependenciesMeta }, peer) => peerDependenciesMeta?.[peer]?.optional === true;
+/** 应用为别的事装着的工具，都在协作包的可选 peer 里。没有 `vitest`：平台包 `@aiao/rx` 自己把它钉在一个版本上，换一个版本是和平台包冲突。 */
+const ownTools = { '@playwright/test': '1.60.0', 'happy-dom': '20.0.0', typescript: '5.9.3' };
 
 /** 打协作包与它要的全部平台包，含只有测试入口要的；返回包名到 `{ file, manifest }` 的对照，第一个是协作包。 */
 async function packAll(destination) {
@@ -74,11 +78,12 @@ async function packAll(destination) {
 const hostPeers = manifest => pick(manifest.peerDependencies, peer => !isPlatform(peer) && !isOptional(manifest, peer));
 
 /**
- * 空项目：协作包、它要的平台包与它们的必需 peer，加上项目自己的开发工具；包装在 `store` 里。
+ * 写一个空项目：协作包、它要的平台包与它们的必需 peer，加上项目自己的开发工具；包装在 `store` 里。
  *
- * @param {{ testing?: boolean, tools?: string[] }} options `testing` 时连协作包的可选 peer 一起装；`tools` 与可选的第三方 peer 版本取仓库根的
+ * @param {{ testing?: boolean, tools?: string[], own?: Record<string, string> }} options `testing` 时连协作包的可选 peer 一起装；
+ *   `tools` 与可选的第三方 peer 版本取仓库根的，`own` 自己写明版本
  */
-async function installConsumer(root, store, packed, { testing = false, tools = [] } = {}) {
+async function writeConsumer(root, store, packed, { testing = false, tools = [], own = {} } = {}) {
   const { manifest } = packed.get(name);
   const wanted = Object.keys(manifest.peerDependencies).filter(peer => testing || !isOptional(manifest, peer));
   const platform = platformClosure(workspaceRoot, wanted.filter(isPlatform)).map(project => project.name);
@@ -91,11 +96,17 @@ async function installConsumer(root, store, packed, { testing = false, tools = [
     private: true,
     type: 'module',
     dependencies: Object.assign({}, ...installed.map(key => hostPeers(packed.get(key).manifest)), tarballs),
-    devDependencies: pick(workspaceVersions, key => ['@types/node', ...tools, ...libraries].includes(key))
+    devDependencies: {
+      ...pick(workspaceVersions, key => ['@types/node', ...tools, ...libraries].includes(key)),
+      ...own
+    }
   };
   await writeFile(path.join(root, 'package.json'), JSON.stringify(project, null, 2));
   await writePnpmWorkspace(root, tarballs, { store });
-  const result = await install('pnpm', root);
+}
+
+async function installConsumer(root, flags = []) {
+  const result = await install('pnpm', root, flags);
   assert.ok(!result.failed, `空项目里装不上：\n${result.output}`);
 }
 
@@ -248,9 +259,20 @@ it('给控件装一个 happy-dom 窗口', async () => {
 `
 };
 
+/** 应用自己装着别的版本的可选 peer，没有一个和协作包冲突。npm 与严格核对的 pnpm 都这样核对，不看应用用不用测试入口。 */
+async function checkOwnTools(root, store, packed) {
+  const { manifest } = packed.get(name);
+  for (const tool of Object.keys(ownTools)) assert.ok(isOptional(manifest, tool), `${tool} 不是可选 peer`);
+  await writeConsumer(root, store, packed, { own: ownTools });
+  await installConsumer(root, ['--lockfile-only']);
+  const versions = Object.entries(ownTools).map(([tool, version]) => `${tool}@${version}`);
+  console.log(`✅ ${name}@${manifest.version} 与应用自己的 ${versions.join('、')} 不冲突`);
+}
+
 /** 应用：不装可选 peer，正式入口与命令都能用，样式里没有测试助手的类名。 */
 async function checkApplication(root, store, packed) {
-  await installConsumer(root, store, packed, { tools: ['tailwindcss', '@tailwindcss/cli', 'daisyui'] });
+  await writeConsumer(root, store, packed, { tools: ['tailwindcss', '@tailwindcss/cli', 'daisyui'] });
+  await installConsumer(root);
   const installed = realpathSync(path.join(root, 'node_modules', name));
   assert.ok(installed.startsWith(store + path.sep), `没有装在项目外面的 ${store} 里，而是 ${installed}`);
   const manifest = JSON.parse(await readFile(path.join(installed, 'package.json'), 'utf8'));
@@ -285,7 +307,8 @@ async function checkApplication(root, store, packed) {
 
 /** 应用的测试：装上可选 peer，四个测试入口都能用。 */
 async function checkTesting(root, store, packed) {
-  await installConsumer(root, store, packed, { testing: true });
+  await writeConsumer(root, store, packed, { testing: true });
+  await installConsumer(root);
   const { manifest } = packed.get(name);
   const entries = Object.keys(manifest.exports).filter(isTesting);
   assert.ok(entries.includes('./testing'), '包里没有入口 ./testing');
@@ -308,7 +331,8 @@ try {
   const tarballs = path.join(sandbox, 'tarballs');
   await mkdir(tarballs);
   const packed = await packAll(tarballs);
-  for (const [directory, check] of Object.entries({ application: checkApplication, testing: checkTesting })) {
+  const checks = { 'own-tools': checkOwnTools, application: checkApplication, testing: checkTesting };
+  for (const [directory, check] of Object.entries(checks)) {
     const [root, store] = ['project', 'store'].map(part => path.join(sandbox, directory, part));
     for (const created of [root, store]) await mkdir(created, { recursive: true });
     await check(root, store, packed);
