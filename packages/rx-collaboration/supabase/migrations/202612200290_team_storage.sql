@@ -5,14 +5,12 @@
 --   - admin_private 的 commits、commit_changes、refs、prs、candidates、reviews、policies、schemas、record_keys 与 public 的主干记录表
 --     都不再建（建它们的迁移已删或改写，安装集核对的 teamStorageOnly 守着）；阶段 C 之前装的库安装步骤以起点 pre-team-storage 拒绝，
 --     从空库重建（D-31、D-42 第 4 项，构建计划 C16）；
---   - Admin 在平台上缺的那几列放在这里的五张附表里（只放平台没有的数据，构建计划 C9）：
+--   - Admin 在平台上缺的那几列放在这里的四张附表里（只放平台没有的数据，构建计划 C9）：
 --       pull_meta       PR 的 Admin 修订号（Admin 的编号：建 PR 与新送审为 0，每次送审、改状态、生成预览、开关自动合并、合并、接替改指
 --                       与推送各加一）、Admin 的当前预览与订阅者；每个 rx_team.pulls 行恰好一行（安装集核对的 pullMetaComplete）
 --       candidate_meta  预览的 Admin 形状：冲突选择、冲突、检查、变更与覆盖标注，seq 是生成的先后
 --       review_meta     审核的 Admin 标识（UUIDv7）、审核时的来源头、Admin 的审核修订号与阶段
 --       schema_meta     数据模式版本的 Admin 描述（清单原文），只由初始化与部署登记以迁移所有者写
---       catalog_item_ids 商品记录标识的跨工作台唯一性（202612130282 的目录触发器维护）：两个工作台同时认领时后到的在主键上等，先到的提交
---                       之后触发器当场报「已被别的工作台占用」（构建计划 C15）
 --   - 读平台存储的只读投影与读取函数改读 rx_team 与附表，每个只在这个文件里定义一次（构建计划 §9；之前的定义随它们的迁移一起删掉）。
 --     列的名字、类型与先后不变（admin_prs 的 revision 仍是 integer、各处的 at 仍是毫秒 bigint），可见范围仍是 can_read() 的成员资格，
 --     与客户端读取契约的金样逐项相同（协作包 view-contract.integration.spec.ts）。阶段 E2 起客户端的下载走平台的 rx_team_commit_page()，
@@ -21,7 +19,7 @@
 --   - 平台存储上 Admin 读取路径要走的四个索引（名字以 admin_ 开头）：PR 按写入顺序、按作者、按来源分支翻页，主干记录按记录标识查。
 -- 锁：附表的外键对平台的行取 KEY SHARE，与平台命令的 FOR NO KEY UPDATE 不冲突；附表只由命令入口的事务按平台的锁顺序写（构建计划 §6）。
 -- 授权（最小权限，构建计划 §3.6）：附表开着行级安全，只授专用角色 admin_collaboration 并只对它建 admin_collaboration_service 策略
--- （202611180001 重跑时在同一个事务里授回）；catalog_item_ids 只由定义者权限的触发器写，谁都不授。投影由迁移所有者拥有、security_barrier，
+-- （202611180001 重跑时在同一个事务里授回）。投影由迁移所有者拥有、security_barrier，
 -- 只授登录账号 SELECT；读取函数是定义者权限、search_path 为空，只授登录账号执行。新建的投影与平台的 rx_team_refs 在这里挂上拒写触发器（202612120279），
 -- 末尾再跑一次读取路径的邮箱验证核对（202612130280：读 rx_team 的客户端读取路径都要经 can_read() 或核对邮箱验证）。
 -- 全部语句幂等，可重复执行。
@@ -86,16 +84,8 @@ CREATE TABLE IF NOT EXISTS admin_private.schema_meta (
   CONSTRAINT schema_meta_manifest CHECK (jsonb_typeof(manifest) = 'object')
 );
 
--- 删工作区时一并删掉它认领的标识（发布触发器在主干记录删掉时也会释放，删工作区的顺序里工作区行先删）
-CREATE TABLE IF NOT EXISTS admin_private.catalog_item_ids (
-  entity_id text PRIMARY KEY,
-  team_id text NOT NULL,
-  app_id text NOT NULL,
-  FOREIGN KEY (team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id) ON DELETE CASCADE
-);
-
-REVOKE ALL ON admin_private.pull_meta, admin_private.candidate_meta, admin_private.review_meta, admin_private.schema_meta,
-  admin_private.catalog_item_ids FROM PUBLIC, anon, authenticated, admin_collaboration;
+REVOKE ALL ON admin_private.pull_meta, admin_private.candidate_meta, admin_private.review_meta, admin_private.schema_meta
+  FROM PUBLIC, anon, authenticated, admin_collaboration;
 GRANT SELECT, INSERT, UPDATE (revision, candidate_id, subscribers) ON admin_private.pull_meta TO admin_collaboration;
 GRANT SELECT, INSERT ON admin_private.candidate_meta, admin_private.review_meta TO admin_collaboration;
 GRANT SELECT ON admin_private.schema_meta TO admin_collaboration;
@@ -104,11 +94,8 @@ DECLARE
   v_table regclass;
 BEGIN
   FOREACH v_table IN ARRAY ARRAY['admin_private.pull_meta', 'admin_private.candidate_meta', 'admin_private.review_meta',
-    'admin_private.schema_meta', 'admin_private.catalog_item_ids']::regclass[] LOOP
-    EXECUTE pg_catalog.format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', v_table);
-  END LOOP;
-  FOREACH v_table IN ARRAY ARRAY['admin_private.pull_meta', 'admin_private.candidate_meta', 'admin_private.review_meta',
     'admin_private.schema_meta']::regclass[] LOOP
+    EXECUTE pg_catalog.format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', v_table);
     EXECUTE pg_catalog.format('DROP POLICY IF EXISTS admin_collaboration_service ON %s', v_table);
     EXECUTE pg_catalog.format(
       'CREATE POLICY admin_collaboration_service ON %s TO admin_collaboration USING (true) WITH CHECK (true)', v_table

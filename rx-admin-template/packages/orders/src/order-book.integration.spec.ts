@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OrderBook, type OrderView } from './order-book.js';
 import { orderCommandSender } from './order-database.js';
 import { MemoryOrderStore } from './order.testing.js';
+import { shopRoot } from './shop.testing.js';
 
 /**
  * ADMIN-US-284 / ADMIN-US-287 的客户端一半对着真实的订单命令：订单簿经 `orderCommandSender()`（回执与错误的解析与生产相同）把操作
@@ -199,7 +200,11 @@ const cloudFields = (view: OrderView | undefined) =>
   };
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-order-book', poolSize: 8 });
+  db = await startTestDatabase({
+    name: 'admin-order-book',
+    poolSize: 8,
+    installOptions: { application: shopRoot }
+  });
   await registerUsers(db, [admin, editor]);
   repository = new CollaborationRepository(db.pool);
   await repository.initialize({ ...workspace, name: 'orders', bootstrapKey: randomUUID(), admin, schema: assetSchema });

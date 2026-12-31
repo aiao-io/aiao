@@ -84,14 +84,6 @@ SELECT admin_private.ensure_row_security('admin_private.checkout_placements');
 REVOKE ALL ON admin_private.checkout_limits, admin_private.checkout_placements FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON SEQUENCE admin_private.customer_order_number FROM PUBLIC, anon, authenticated;
 
--- 脱敏邮箱，口径与审计相同（协作包 server/audit-details.ts 的 maskEmail）：本地部分留第一个字符加 ***，域名保留，一律小写
-CREATE OR REPLACE FUNCTION admin_private.mask_email(p_email text)
-RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
-  SELECT pg_catalog.lower(pg_catalog.left(pg_catalog.split_part(p_email, '@', 1), 1)) || '***@'
-    || pg_catalog.lower(pg_catalog.substr(p_email, pg_catalog.strpos(p_email, '@') + 1))
-$$;
-REVOKE ALL ON FUNCTION admin_private.mask_email(text) FROM PUBLIC, anon, authenticated;
-
 -- 订单副本的期望内容（用户订单的对外字段）
 CREATE OR REPLACE FUNCTION admin_private.my_order_items(p_order_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = '' AS $$
@@ -436,4 +428,17 @@ BEGIN
 END $$;
 
 NOTIFY pgrst, 'reload schema';
+
+-- 提交之前核对：有函数或视图读了成员数据却不看邮箱验证，这个文件就整个回滚
+DO $$
+DECLARE
+  v_paths text;
+BEGIN
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  IF v_paths IS NOT NULL THEN
+    RAISE EXCEPTION 'read checks without email verification: %', v_paths
+      USING ERRCODE = '55000', HINT = 'Decide in a function with admin_private.can_read(), in a view or policy with admin_private.caller_can_read() plus admin_private.caller_verified(), or call admin_private.caller_verified() in the condition';
+  END IF;
+END $$;
+
 COMMIT;

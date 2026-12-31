@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import pg from 'pg';
 import { parseSchemaManifest } from '../dist/schema.js';
 import { CollaborationRepository } from '../dist/server/repository.js';
-import { loadE2eApp } from './e2e-app.mjs';
+import { loadE2eApp, loadFixtures } from './e2e-app.mjs';
 import { emailConfirmation, fixtureService, teamAfterDeployed } from './e2e-fixtures.mjs';
 
 /**
@@ -31,7 +31,8 @@ const port = Number(required('ADMIN_E2E_FIXTURES_PORT'));
 const auth = createClient(supabaseUrl, required('ADMIN_E2E_SERVICE_KEY'), {
   auth: { persistSession: false, autoRefreshToken: false }
 });
-const schema = parseSchemaManifest(JSON.parse(await readFile((await loadE2eApp()).schema, 'utf8')));
+const app = await loadE2eApp();
+const schema = parseSchemaManifest(JSON.parse(await readFile(app.schema, 'utf8')));
 const owner = new pg.Pool({ connectionString: required('ADMIN_E2E_OWNER_DATABASE_URL'), max: 4 });
 owner.on('error', error => console.error(`Idle database connection closed: ${error.message}`));
 
@@ -56,8 +57,10 @@ const fixtures = fixtureService({
   supabaseUrl,
   supabaseKey,
   accessToken,
-  // 用例的工作台排在部署的那一个之后（不接管它：商品只发布它的、用户下的订单落进它）；不给 deployedTakeover，`?deployed=1` 被拒
+  // 用例的工作台排在部署的那一个之后（不接管它：商品只发布它的、用户下的订单落进它）；不给 deployedTakeover，`?deployed=1` 被拒，应用也只登记
+  // 清理、不登记写库的路由
   teamId: () => teamAfterDeployed(owner),
+  extension: await loadFixtures(app),
   // ADMIN-US-280 AC#6、AC#9：登录之后把邮箱改成未验证（只改本轮建的账号）
   emailConfirmed: emailConfirmation(owner)
 });

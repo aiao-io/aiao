@@ -106,7 +106,7 @@
   { "file": "deploy/scripts/lib/stack.mjs", "kind": "packages/rx-collaboration", "count": 1, "task": "T31" },
   { "file": "packages/orders/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "packages/orders/project.json", "kind": "coverage", "count": 1, "task": "T31" },
-  { "file": "packages/orders/project.json", "kind": "inputs", "count": 5, "task": "T32" },
+  { "file": "packages/orders/project.json", "kind": "inputs", "count": 6, "task": "T32" },
   { "file": "packages/orders/project.json", "kind": "node_modules", "count": 1, "task": "T31" },
   { "file": "packages/orders/tsconfig.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/orders/tsconfig.lib.json", "kind": "packages/*", "count": 6, "task": "T32" },

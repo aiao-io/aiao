@@ -12,7 +12,7 @@
 -- - 公开投影只有这四列（另有平台同步要求的时间戳与写入人列），分区恒为 public，登记同步（经 ADMIN-US-281 的辅助步骤）；
 --   内部商品、成本价与工作台标识不进任何对外的表、日志与通知。
 -- - 只收规范的小写 UUID 作商品的记录标识：主干的主键是文本、投影的主键是 uuid，只有一种相等规则，增删都按 uuid 比较。
--- - 商品的记录标识跨工作台唯一，由 admin_private.catalog_item_ids 的主键保证（202612200290_team_storage.sql 建表，内部商品同样占用标识）：
+-- - 商品的记录标识跨工作台唯一，由 admin_private.catalog_item_ids 的主键保证（内部商品同样占用标识）：
 --   校验触发器写主干之前认领标识，删掉主干上的商品时发布触发器释放它。两个并发的合并互相看不到对方未提交的认领，后到的一方在主键上等，
 --   对方提交之后认领不到，当场报「已被占用」；对方回滚时照常认领。唯一约束不建在 rx_team.records 上：那里的 23505 平台按可重试处理，
 --   标识冲突会变成没完没了的「暂时不可用」。
@@ -38,6 +38,17 @@ RETURNS record LANGUAGE sql STABLE SET search_path = '' AS $$
   ORDER BY w.team_id COLLATE "C", w.app_id COLLATE "C" LIMIT 1
 $$;
 REVOKE ALL ON FUNCTION admin_private.deployed_workspace() FROM PUBLIC, anon, authenticated;
+
+-- 商品标识的认领。删工作区时一并删掉它认领的（主干记录删掉时发布触发器也会释放，删工作区的顺序里工作区行先删）。只由定义者权限的触发器写，
+-- 谁都不授。到 0.0.33 为止协作包在每个库里都建过它，所以写成已经有了就跳过，也不要写删除它的语句：里面是在用的认领
+CREATE TABLE IF NOT EXISTS admin_private.catalog_item_ids (
+  entity_id text PRIMARY KEY,
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  FOREIGN KEY (team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id) ON DELETE CASCADE
+);
+REVOKE ALL ON admin_private.catalog_item_ids FROM PUBLIC, anon, authenticated, admin_collaboration;
+ALTER TABLE admin_private.catalog_item_ids ENABLE ROW LEVEL SECURITY;
 
 -- 公开投影
 CREATE TABLE IF NOT EXISTS public.published_catalog_items (
@@ -165,4 +176,17 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.categor
   WHERE (p.name, p.category, p.price) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.category, EXCLUDED.price);
 
 NOTIFY pgrst, 'reload schema';
+
+-- 提交之前核对：有函数或视图读了成员数据却不看邮箱验证，这个文件就整个回滚
+DO $$
+DECLARE
+  v_paths text;
+BEGIN
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  IF v_paths IS NOT NULL THEN
+    RAISE EXCEPTION 'read checks without email verification: %', v_paths
+      USING ERRCODE = '55000', HINT = 'Decide in a function with admin_private.can_read(), in a view or policy with admin_private.caller_can_read() plus admin_private.caller_verified(), or call admin_private.caller_verified() in the condition';
+  END IF;
+END $$;
+
 COMMIT;

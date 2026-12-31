@@ -1130,26 +1130,9 @@ export async function installBaselineFile(from?: string, mode: InstallMode = 'st
   return path.join((await packageFiles(from)).supabase, baselineFiles[mode]);
 }
 
-/** 示例业务（`migrate.ts` 的 `exampleMigrations`）那一部分基线的文件，写法与应用目录里的相同。 */
-export async function exampleBaselineFile(from?: string): Promise<string> {
-  return path.join((await packageFiles(from)).supabase, 'install-baseline-example.json');
-}
-
-const readJson = async <T>(file: string): Promise<T> => JSON.parse(await readFile(file, 'utf8')) as T;
-
-/** 协作包自己的基线：不含示例业务，也不含应用的。带应用目录安装时，应用的那一份加在它上面。 */
-export async function readPackageBaseline(): Promise<InstallBaseline> {
-  return readJson(await installBaselineFile());
-}
-
-/** 读取登记的基线：给出文件时读它，否则读这种安装方式不带应用目录时的那一份（独占一个库时含示例业务）。 */
+/** 读取登记的基线：给出文件时读它，否则读协作包在这种安装方式下的那一份。带应用目录安装时，应用的那一份加在它上面。 */
 export async function readInstallBaseline(file?: string, mode: InstallMode = 'standalone'): Promise<InstallBaseline> {
-  if (file !== undefined) return readJson(file);
-  if (mode === 'host') return readJson(await installBaselineFile(undefined, mode));
-  return mergeApplicationBaseline(
-    await readPackageBaseline(),
-    await readJson<ApplicationBaseline>(await exampleBaselineFile())
-  );
+  return JSON.parse(await readFile(file ?? (await installBaselineFile(undefined, mode)), 'utf8')) as InstallBaseline;
 }
 
 /**
@@ -1164,8 +1147,8 @@ export async function installSetBaseline(
   { mode, baseline }: Pick<VerifyInstallOptions, 'mode' | 'baseline'>,
   application: InstallApplication | undefined
 ): Promise<InstallBaseline> {
-  if (!application) return baseline ?? readInstallBaseline(undefined, mode);
-  return mergeApplicationBaseline(baseline ?? (await readPackageBaseline()), application.baseline);
+  const own = baseline ?? (await readInstallBaseline(undefined, mode));
+  return application ? mergeApplicationBaseline(own, application.baseline) : own;
 }
 
 /** 快照里按名字登记的几节。 */

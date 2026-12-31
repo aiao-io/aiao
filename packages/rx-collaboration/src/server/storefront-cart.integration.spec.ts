@@ -9,6 +9,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
 import {
   asCaller,
   cartPayload,
@@ -149,7 +150,7 @@ async function workbenchWithEditor(admin: Identity, editor: Identity): Promise<s
 }
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-storefront-cart', poolSize: 6 });
+  db = await startTestDatabase({ name: 'admin-storefront-cart', poolSize: 6, installOptions: withShop });
 }, 180_000);
 afterAll(async () => {
   await db?.stop();
@@ -1410,7 +1411,7 @@ describe('重跑产品迁移（AC#14、AC#15）', () => {
     const watcher = new pg.Pool({ ...db.connection, user: 'postgres', max: 2 });
     try {
       const defining = /CREATE OR REPLACE FUNCTION public\.rx_caller_(grants|buckets)\(/;
-      const migrations = await readMigrations();
+      const migrations = [...(await readMigrations()), ...(await readShopMigrations())];
       const pauses = migrations.filter(migration => defining.test(migration.sql)).map(migration => migration.name);
       // ADMIN-US-290 阶段 C：授权函数只在 202611290001_team_grants.sql 定义（生成的 202611290001_rx_caller_grants.sql 删掉）
       expect(pauses).toEqual(['202611290001_team_grants.sql', '202612130281_caller_buckets.sql']);
@@ -1459,7 +1460,7 @@ describe('重跑产品迁移（AC#14、AC#15）', () => {
     const before = await snapshot();
     expect(before.cart.length).toBeGreaterThan(0);
     expect(before.logs.length).toBeGreaterThan(0);
-    for (let round = 0; round < 2; round++) await rerunProductMigrationsOn(db.pool);
+    for (let round = 0; round < 2; round++) await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await snapshot()).toEqual(before);
   }, 180_000);
 });

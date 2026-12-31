@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkE2eApp, loadE2eApp } from '../scripts/e2e-app.mjs';
+import { checkE2eApp, loadE2eApp, loadFixtures } from '../scripts/e2e-app.mjs';
+import { shopApplication } from '../src/server/shop-application.testing.js';
 
 /** 全栈用例的应用配置（`scripts/e2e-app.mjs`）：写错的一项在起栈之前就报出来，不等到用例打不开页面。 */
 const app = {
@@ -22,6 +23,8 @@ describe('全栈用例的应用配置', () => {
     ['目录是相对路径', { ...app, directory: 'app' }, /directory/],
     ['没有数据模式清单', { ...app, schema: undefined }, /schema/],
     ['核对脚本是相对路径', { ...app, reportCheck: './check.mjs' }, /reportCheck/],
+    ['应用目录是相对路径', { ...app, application: 'shop' }, /application/],
+    ['应用的夹具是相对路径', { ...app, fixtures: './fixtures.mjs' }, /fixtures/],
     ['没有产物', { ...app, sites: [] }, /at least one site/],
     ['占用夹具服务的端口', { ...app, sites: [{ port: 3, directory: '/a' }] }, /port 3/],
     ['占用命令入口的端口', { ...app, sites: [{ port: 4, directory: '/a' }] }, /port 4/],
@@ -41,8 +44,17 @@ describe('全栈用例的应用配置', () => {
     await expect(loadE2eApp({})).rejects.toThrow(/ADMIN_E2E_APP is not set/);
   });
 
-  it('协作包自己的测试项目的配置合格', async () => {
+  it('协作包自己的测试项目的配置合格：没有应用目录，也没有应用的夹具，装出来的就是只有协作包的库', async () => {
     const file = new URL('../../../apps/rx-collaboration-e2e/e2e-app.mjs', import.meta.url).pathname;
-    expect((await loadE2eApp({ ADMIN_E2E_APP: file })).sites.map(site => site.port)).toEqual([0]);
+    const own = await loadE2eApp({ ADMIN_E2E_APP: file });
+    expect(own.sites.map(site => site.port)).toEqual([0]);
+    expect(own.application).toBeUndefined();
+    expect(await loadFixtures(own)).toBeUndefined();
+  });
+
+  it('应用的夹具：载入登记的模块，取它默认导出的函数；导出的不是函数时报错', async () => {
+    expect(await loadFixtures({ ...app, fixtures: `${shopApplication}/fixtures.mjs` })).toBeTypeOf('function');
+    const other = new URL('../../../apps/rx-collaboration-e2e/e2e-app.mjs', import.meta.url).pathname;
+    await expect(loadFixtures({ ...app, fixtures: other })).rejects.toThrow(/default export .* must be a function/);
   });
 });

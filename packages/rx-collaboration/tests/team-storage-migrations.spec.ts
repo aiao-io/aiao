@@ -106,13 +106,4 @@ describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，A
     expect(sql.indexOf('admin_private.guard_projection(')).toBeGreaterThan(lastDefinition);
     expect(sql.indexOf('admin_private.unverified_read_paths()')).toBeGreaterThan(lastDefinition);
   });
-
-  it('目录商品的唯一性由 admin_private.catalog_item_ids 守着，不在 rx_team.records 上：那里的唯一冲突平台按可重试处理（构建计划 C15）', () => {
-    const catalog = code(migrations.find(({ name }) => name === '202612130282_public_catalog.sql')?.sql ?? '');
-    expect(catalog).toContain('ON rx_team.records');
-    expect(catalog).toContain('admin_private.catalog_item_ids');
-    expect(code(migrations.find(({ name }) => name === baseline)?.sql ?? '')).toContain(
-      'CREATE TABLE IF NOT EXISTS admin_private.catalog_item_ids'
-    );
-  });
 });

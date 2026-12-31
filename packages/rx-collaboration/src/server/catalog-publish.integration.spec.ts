@@ -17,6 +17,7 @@ import { parseSchemaManifest } from '../schema.js';
 import { entryCommands } from './entry-commands.testing.js';
 import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
+import { shopApplication, withShop } from './shop-application.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
@@ -196,7 +197,7 @@ async function as(who: Identity | 'anon', sql: string, values: unknown[] = []) {
 }
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-catalog-publish', poolSize: 8 });
+  db = await startTestDatabase({ name: 'admin-catalog-publish', poolSize: 8, installOptions: withShop });
   await registerUsers(db, [admin, editor, reviewer, merger, viewer, outsider]);
   schema = parseSchemaManifest(
     JSON.parse(await readFile(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
@@ -639,7 +640,7 @@ describe('并发与发布范围（AC#15、AC#17）', () => {
       "INSERT INTO public.published_catalog_items (id, name, category, price) VALUES ($1, '遗留区', '杂货', 1)",
       [id]
     );
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await projection()).toEqual(others);
   });
 });
@@ -659,7 +660,7 @@ describe('安装即修复（AC#10）', () => {
       "INSERT INTO public.published_catalog_items (id, name, category, price) VALUES ($1, '修复乙', '杂货', 6)",
       [internal]
     );
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect((await projection()).map(({ id, name, category, price }) => ({ id, name, category, price }))).toEqual(
       expected
     );
@@ -673,7 +674,7 @@ describe('安装即修复（AC#10）', () => {
       logs: await allLogs(),
       notices: await notifications()
     };
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect({
       projection: await projection(),
       registration: await registration(),

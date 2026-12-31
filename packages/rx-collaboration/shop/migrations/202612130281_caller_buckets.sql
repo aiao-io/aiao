@@ -1,17 +1,18 @@
 -- ============================================
--- 安装集加入平台的日志同步 SQL（ADMIN-US-281）：分区函数的覆盖与登记同步的辅助步骤
+-- 商城加入平台的日志同步（ADMIN-US-281）：分区函数的覆盖与登记同步的辅助步骤
 -- ============================================
--- Admin 的库按安装清单先装平台的日志同步 SQL（docker/sql 的 01、02、04 与生产权限脚本），再装全部产品迁移
--- （协作包 src/server/install.ts）。库里只有 Admin 一个部署方，所以按平台的扩展方式覆盖三个函数，各只有一处定义：
--- - 授权函数 rx_caller_grants()：在 202611290001 里（ADMIN-US-224 生成团队 × 应用的作用域，ADMIN-US-290 阶段 A 紧随其后的
---   202611290001_team_grants.sql 另加团队的作用域）；
+-- 这个目录是商城的应用目录：安装程序先装平台的日志同步 SQL 与协作包的全部迁移，再按文件名执行这里的（协作包 README「带上应用自己的迁移」）。
+-- 部署方可以按平台的扩展方式换掉三个函数，各只有一处定义：
+-- - 授权函数 rx_caller_grants() 归协作包，在它的 202611290001_team_grants.sql 里（ADMIN-US-224 的团队 × 应用作用域，加上 ADMIN-US-290
+--   阶段 A 的团队作用域）；
 -- - 分区函数 rx_caller_buckets()：在本迁移里。平台的分区日志、快照与私有频道都按它判定调用者能读哪些分区；
 -- - 变更历史的编辑判定 rx_caller_can_edit()：在 202612130286 里（订单副本的变更历史不对用户开放）。
 --
 -- 平台 SQL 重跑之后三个函数都回到平台默认（02 换回分区函数，04 换回授权函数与编辑判定）。这一段不是只少权限：成员失去工作台的
 -- 授权与分区，但平台默认的授权函数不核对邮箱验证，邮箱未验证的账号拿到自己个人分区的读写（能写购物车）；平台默认的编辑判定把
--- 订单副本的变更历史交给用户，看得到处理订单的成员。所以安装步骤升级时在平台 SQL 的同一个事务里按原样重建这三个函数
--- （install.ts），提交之后不会出现平台默认的版本，之后再全量重跑产品迁移；手工只跑平台 SQL 的部署方要紧接着重跑产品迁移。
+-- 订单副本的变更历史交给用户，看得到处理订单的成员。所以安装步骤升级时在平台 SQL 的同一个事务里按原样重建这三个函数，
+-- 换了哪几个照安装基线的 overrides 认；提交之后不会出现平台默认的版本，之后再全量重跑协作包与商城的迁移。手工只跑平台 SQL 的部署方要紧接着
+-- 重跑这两份迁移。
 --
 -- 分区键就是作用域键 team:<团队 ID>:app:<应用 ID>，与授权函数同口径（成员启用、带 read、邮箱已验证）。授权函数另给的团队作用域
 -- team:<团队>（ADMIN-US-290 阶段 A，平台的团队读取与团队私有频道认它）不是日志同步的分区，不列进来：分区只取团队 × 应用的键。
@@ -173,5 +174,17 @@ $$;
 REVOKE ALL ON FUNCTION admin_private.guard_pushed_log() FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE TRIGGER admin_guard_pushed_log BEFORE INSERT ON public.rx_change
   FOR EACH ROW EXECUTE FUNCTION admin_private.guard_pushed_log();
+
+-- 提交之前核对：有函数或视图读了成员数据却不看邮箱验证，这个文件就整个回滚
+DO $$
+DECLARE
+  v_paths text;
+BEGIN
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  IF v_paths IS NOT NULL THEN
+    RAISE EXCEPTION 'read checks without email verification: %', v_paths
+      USING ERRCODE = '55000', HINT = 'Decide in a function with admin_private.can_read(), in a view or policy with admin_private.caller_can_read() plus admin_private.caller_verified(), or call admin_private.caller_verified() in the condition';
+  END IF;
+END $$;
 
 COMMIT;

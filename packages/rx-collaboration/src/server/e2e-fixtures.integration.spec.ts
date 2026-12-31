@@ -5,11 +5,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { SchemaManifest } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import { CollaborationRepository } from './repository.js';
+import { withShop } from './shop-application.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
- * 全栈用例的夹具服务接管「部署的那一个工作台」（`/__roles?deployed=1`，ADMIN-US-282、ADMIN-US-286 的用例依赖它）与清理，在装好产品迁移的
- * 临时库上：栈上原来部署的工作台有一件公开商品，两轮用例先后接管，再清理。
+ * 全栈用例的夹具服务带着商城的扩展（`shop/fixtures.mjs`）接管「部署的那一个工作台」（`/__roles?deployed=1`，ADMIN-US-282、ADMIN-US-286 的
+ * 用例依赖它）与清理，在装着商城的临时库上：栈上原来部署的工作台有一件公开商品，两轮用例先后接管，再清理。
  * - 后一轮接管时，前一轮测试团队的公开商品撤下；同一个栈上另一轮用例（另一个夹具服务）接管被拒。
  * - 清理之后测试团队的行与公开商品都不在，公开投影回到原来部署的那个工作台的商品，接管锁释放，别的用例又能接管。
  * 夹具经 PostgREST 调的成员与邀请 RPC 在这里不存在（ADMIN-US-290 阶段 M；fetch 换成成功的回执，邀请的回执带一个服务端令牌）：只看工作台与
@@ -58,6 +59,9 @@ interface FixtureRun {
 const { fixtureService } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
   fixtureService: (options: Record<string, unknown>) => FixtureRun;
 };
+const { default: extension } = (await import(new URL('../../shop/fixtures.mjs', import.meta.url).href)) as {
+  default: unknown;
+};
 
 function service(): FixtureRun {
   return fixtureService({
@@ -78,12 +82,13 @@ function service(): FixtureRun {
     supabaseUrl: 'http://127.0.0.1:2',
     supabaseKey: 'anon',
     accessToken: async () => 'token',
-    deployedTakeover: db.pool
+    deployedTakeover: db.pool,
+    extension
   });
 }
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-e2e-fixtures', poolSize: 8 });
+  db = await startTestDatabase({ name: 'admin-e2e-fixtures', poolSize: 8, installOptions: withShop });
   await registerUsers(db, [owner]);
   schema = parseSchemaManifest(
     JSON.parse(await readFile(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
@@ -109,7 +114,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('接管部署的工作台与清理（e2e-fixtures.mjs）', () => {
+describe('接管部署的工作台与清理（e2e-fixtures.mjs 加上商城的扩展）', () => {
   it('原来部署的工作台的公开商品在投影里', async () => {
     expect(await published()).toEqual([realItem]);
   });

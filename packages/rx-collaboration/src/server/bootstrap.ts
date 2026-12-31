@@ -30,8 +30,8 @@ import { servicePasswordStatement } from './service-role.js';
  *   从旧版平台升级时，重做日志碰到要人看过的内容会停下来、逐行列出，库里没有变化；看过之后只在下一次运行里设
  *   `ADMIN_INSTALL_CHANGE_LOG_CONFIRMED=on`（照数据库里现在的样子做）或 `ADMIN_INSTALL_CHANGE_LOG_FILL='<列>'`（把旧日志里的值填回这几列，照
  *   报错的提示写，整段用单引号包）。它确认过、填过、没带进新日志的内容写成提示（`rx:` 开头），照原样打印；
- *   `ADMIN_INSTALL_MODE=host` 装进已有业务的库（宿主模式，见 `install.ts`）：平台的日志同步 SQL 由宿主自己装，这里只装团队 SQL 与通用
- *   迁移，不装示例业务，核对只看协作包自己的对象；
+ *   `ADMIN_INSTALL_MODE=host` 装进已有业务的库（宿主模式，见 `install.ts`）：平台的日志同步 SQL 由宿主自己装，这里只装团队 SQL 与协作包的
+ *   迁移，核对只看协作包自己的对象；
  *   `ADMIN_INSTALL_APPLICATION=<目录>` 把应用自己的迁移与安装基线一起装、一起核对（见 `application.ts`），宿主模式不能给；目录缺文件或写法不对时
  *   在连接数据库之前就报错；
  * - `--verify-install`：只做安装集核对，逐条列出偏差；`note:` 开头的只是提示，不影响退出状态。安装时用了 `ADMIN_INSTALL_MODE=host` 或

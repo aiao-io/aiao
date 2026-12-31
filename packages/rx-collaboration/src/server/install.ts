@@ -23,9 +23,7 @@ import {
   memberGuardTriggersSql,
   packageOverride,
   platformTeamTriggers,
-  productOverrides,
   readInstallBaseline,
-  readPackageBaseline,
   requireMemberGuards,
   syncRegistrationsSql,
   teamClientAccessSql,
@@ -36,7 +34,7 @@ import {
   type InstallBaseline,
   type MemberGuardEntry
 } from './install-check.js';
-import { applyMigrations, exampleMigrations, repeatOnDeadlock, type Migration } from './migrate.js';
+import { applyMigrations, repeatOnDeadlock, type Migration } from './migrate.js';
 import { packageFiles } from './package-files.js';
 import {
   callerFunctionsScript,
@@ -52,6 +50,7 @@ import {
 } from './platform-sql.js';
 import { AmbiguousSqlError, topLevelStatements, transactionFrameProblem, type SqlStatement } from './sql-statements.js';
 
+export { readApplication } from './application.js';
 export { platformScripts, platformTables } from './platform-sql.js';
 
 /**
@@ -86,12 +85,12 @@ export { platformScripts, platformTables } from './platform-sql.js';
  *   一律停止并报告，不执行任何平台脚本（D-31：产品没有存量部署，从零重建）。
  *
  * **应用带自己的迁移**（{@link InstallOptions} 的 `application`，见 `application.ts`）：仍是独占一个库，协作包的迁移都执行完之后，再按文件名
- * 执行应用目录里的迁移，核对用协作包自己的基线加上应用的那一份。示例业务（{@link exampleMigrations}）这时不装，应用取代它。升级时要带着走过
- * 平台 SQL 的函数由同一份基线定：授权函数，加上应用换掉的那几个。库里登记过协作包与给出的应用都不认识的实体时停止（`unknown-application`）：
- * 多半是漏给或给错了应用目录，照装会把应用换掉的函数换成别的版本。一张表都没登记过的应用认不出来：漏给目录时示例业务照样装进它的库。
+ * 执行应用目录里的迁移，核对用协作包自己的基线加上应用的那一份；不给目录就只装协作包。升级时要带着走过平台 SQL 的函数由同一份基线定：授权
+ * 函数，加上应用换掉的那几个。库里登记过协作包与给出的应用都不认识的实体时停止（`unknown-application`）：多半是漏给或给错了应用目录，照装会把
+ * 应用换掉的函数换成别的版本。一张表都没登记过的应用认不出来：漏给目录时，它换掉的函数会回到平台默认。
  *
  * **宿主模式**（{@link InstallMode} 的 `host`）：装进已有业务的库。平台的日志同步 SQL 由宿主自己装、自己升级，这里不执行任何平台脚本（重放
- * 会把宿主改过的授权函数、分区函数换回平台默认），宿主的平台 SQL 还是旧版时停下来，写明先升级哪几份、按什么次序；只装团队 SQL 与通用的产品迁移，不装示例业务（{@link exampleMigrations}）。宿主原有的
+ * 会把宿主改过的授权函数、分区函数换回平台默认），宿主的平台 SQL 还是旧版时停下来，写明先升级哪几份、按什么次序；只装团队 SQL 与协作包的迁移，应用自己的迁移由宿主自己跑。宿主原有的
  * 对象里只有授权函数 `rx_caller_grants()` 换成产品的版本；宿主重放平台的工具函数脚本（04）会把它换回默认，所以每次升级平台 SQL 之后都要
  * 再跑一遍这里的安装。安装方式记在 `admin_private` 模式的注释里，之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
  *
@@ -623,7 +622,7 @@ const productEvidence = 'admin_private exists (product migrations installed)';
  *
  * @param connection - 迁移所有者的连接
  * @param mode - 安装方式，默认 `standalone`
- * @param baseline - 这次安装要核对的整份基线，默认读包里不带应用时的那一份：独占一个库时按它认登记过的实体，宿主模式首次安装时按它查同名。
+ * @param baseline - 这次安装要核对的整份基线，默认读协作包在这种安装方式下的那一份：独占一个库时按它认登记过的实体，宿主模式首次安装时按它查同名。
  * 服务端打成单个文件时要给出（{@link InstallOptions.baseline}）
  * @returns 起点与判定依据
  */
@@ -724,7 +723,7 @@ export class InstallRefused extends Error {
       : startPoint.kind === 'platform-outdated' ?
         `The platform log sync SQL in this database is an older version than this package: ${platformUpgradeAdvice.standalone}`
       : startPoint.kind === 'unknown-application' ?
-        'Going on could replace platform functions that belong to the application behind these entities. Give the application directory that declares them (ADMIN_INSTALL_APPLICATION, or the application option). If the database was installed without an application directory, leave the option out. If the tables were registered by hand, declare them in a migration and its install baseline. If they are not needed any more, drop them and delete their rows from public.rx_sync_entity first'
+        'Going on could replace platform functions that belong to the application behind these entities. Give the application directory that declares them (ADMIN_INSTALL_APPLICATION, or the application option). If the database was installed without an application directory, leave the option out. If the tables were registered by hand, declare them in a migration and its install baseline. If they are not needed any more, drop them and delete their rows from public.rx_sync_entity, public.rx_change and public.rx_change_history first. Up to 0.0.33 this package always installed its example shop: for such a database give the application directory of the shop, which is not part of this package any more. To remove the shop, install with that directory once and then follow its rollback notes'
       : startPoint.kind === 'host-occupied' ?
         'They belong to the host application, and the install would grant logged-in users access to them. Rename or move them, then install again'
       : startPoint.kind === 'host-ready' ?
@@ -776,7 +775,7 @@ export interface InstallOptions {
   /** 安装方式，默认 `standalone`；`host` 是装进已有业务的库（宿主模式，见文件说明）。 */
   mode?: InstallMode;
   /**
-   * 应用目录：`migrations/*.sql` 与 `install-baseline.json`（见 `application.ts`）。应用的迁移排在协作包的全部迁移之后，示例业务不装。只用于
+   * 应用目录：`migrations/*.sql` 与 `install-baseline.json`（见 `application.ts`）。应用的迁移排在协作包的全部迁移之后；不给时只装协作包。只用于
    * 独占一个库的安装，宿主模式给了就报错。以后每次安装与核对都要给同一个。
    */
   application?: string;
@@ -981,33 +980,22 @@ async function runTeamFile(
   }
 }
 
-/** 一次安装装什么：核对用的整份基线、跳过哪些协作包迁移、要带着走过平台 SQL 的函数与应用的迁移。 */
+/** 一次安装装什么：核对用的整份基线、要带着走过平台 SQL 的函数与应用的迁移。协作包的迁移每次都全部执行。 */
 interface InstallSet {
   readonly baseline: InstallBaseline;
-  readonly skip: readonly string[];
   readonly carried: readonly string[];
   readonly application: readonly Migration[];
 }
 
-/**
- * 按选项定下这次装什么。都在执行任何 SQL 之前：应用目录写法不对、应用改写了协作包的条目时，库里没有任何变化。
- *
- * @remarks
- * 不给应用目录时，独占一个库的安装照旧装上示例业务，它换掉的两个平台函数也照旧带着走。
- */
+/** 按选项定下这次装什么。都在执行任何 SQL 之前：应用目录写法不对、应用改写了协作包的条目时，库里没有任何变化。 */
 async function resolveInstallSet(options: InstallOptions): Promise<InstallSet> {
   requireOwnDatabase(options.mode, options.application);
   const application = options.application === undefined ? undefined : await readApplication(options.application);
-  const baseline = await installSetBaseline(options, application);
-  if (application)
-    return {
-      baseline,
-      skip: exampleMigrations,
-      carried: [packageOverride, ...Object.keys(application.baseline.overrides)],
-      application: application.migrations
-    };
-  const host = options.mode === 'host';
-  return { baseline, skip: host ? exampleMigrations : [], carried: host ? [] : productOverrides, application: [] };
+  return {
+    baseline: await installSetBaseline(options, application),
+    carried: [packageOverride, ...Object.keys(application?.baseline.overrides ?? {})],
+    application: application?.migrations ?? []
+  };
 }
 
 /**
@@ -1025,15 +1013,7 @@ async function resolveInstallSet(options: InstallOptions): Promise<InstallSet> {
  */
 export async function installAdmin(connection: SingleConnection, options: InstallOptions = {}): Promise<InstallReport> {
   requireSingleConnection(connection, 'installAdmin()');
-  return runInstall(connection, options, await resolveInstallSet(options));
-}
-
-/** {@link installAdmin} 里碰库的那一半。 */
-async function runInstall(
-  connection: SingleConnection,
-  options: InstallOptions,
-  set: InstallSet
-): Promise<InstallReport> {
+  const set = await resolveInstallSet(options);
   const log = options.log ?? (() => undefined);
   const startPoint = await detectStartPoint(connection, options.mode, set.baseline);
   log(`start point: ${startPoint.kind} (${startPoint.evidence.join('; ')})`);
@@ -1045,7 +1025,7 @@ async function runInstall(
     );
   const teamFiles = await readTeam(options);
   const pins = guardPins(set.baseline);
-  if (options.mode === 'host') return installIntoHost(connection, { options, set, startPoint, teamFiles, pins, log });
+  if (options.mode === 'host') return installIntoHost(connection, { options, startPoint, teamFiles, pins, log });
   const mode = startPoint.kind === 'empty' ? 'first' : 'upgrade';
   // 升级一个装过产品迁移的库：换掉的平台函数随平台脚本同一个事务按原样重建
   const carry = mode === 'upgrade' && startPoint.evidence.includes(productEvidence);
@@ -1060,59 +1040,37 @@ async function runInstall(
   log(
     `team SQL (one transaction per file, client-executable rx_team_* functions, member guard triggers and new client-accessible objects in public checked before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
   );
-  const migrations = await applyMigrations(connection, options.migrations, set.skip, options.log);
+  const migrations = await applyMigrations(connection, options.migrations, options.log);
   log(`product migrations: ${migrations.length} files`);
-  const application = await applyMigrations(connection, set.application, [], options.log);
+  const application = await applyMigrations(connection, set.application, options.log);
   if (application.length) log(`application migrations (${options.application}): ${application.join(', ')}`);
   return { startPoint, mode, platform: platform.scripts, team, migrations, application };
 }
 
 /**
  * 宿主模式的安装：先标记安装方式（建出 `admin_private` 模式并写上 {@link hostInstallMarker}，中途失败之后也不会被当成另一种方式的库），再逐个
- * 执行团队 SQL，最后执行通用的产品迁移。不执行任何平台脚本，重跑与首次安装是同一条路径。
+ * 执行团队 SQL，最后执行协作包的迁移。不执行任何平台脚本，重跑与首次安装是同一条路径。
  */
 async function installIntoHost(
   connection: InstallConnection,
   context: {
     readonly options: InstallOptions;
-    readonly set: InstallSet;
     readonly startPoint: StartPoint;
     readonly teamFiles: readonly TeamFile[];
     readonly pins: Readonly<Record<string, MemberGuardEntry>>;
     readonly log: (line: string) => void;
   }
 ): Promise<InstallReport> {
-  const { options, set, startPoint, teamFiles, pins, log } = context;
+  const { options, startPoint, teamFiles, pins, log } = context;
   await connection.query(
     `CREATE SCHEMA IF NOT EXISTS admin_private; COMMENT ON SCHEMA admin_private IS ${sqlLiteral(hostInstallMarker)};`
   );
   log('host mode: the platform log sync SQL belongs to the host application, no platform script is run');
   const team = await runTeam(connection, teamFiles, pins, options);
   log(`team SQL (one transaction per file, checked before each commit): ${team.join(', ')}`);
-  const migrations = await applyMigrations(connection, options.migrations, set.skip, options.log);
-  log(`product migrations: ${migrations.length} files, without the ${set.skip.length} example migrations`);
+  const migrations = await applyMigrations(connection, options.migrations, options.log);
+  log(`product migrations: ${migrations.length} files`);
   return { startPoint, mode: 'host', platform: [], team, migrations, application: [] };
-}
-
-/**
- * 只装协作包自己的那一份，不装示例业务，也不带应用：生成基线用。
- *
- * @param connection - 迁移所有者的单个连接
- * @param options - 安装的选项；`baseline` 是协作包自己的那一部分
- * @returns 安装的结果
- */
-export async function installPackageOnly(
-  connection: SingleConnection,
-  options: Omit<InstallOptions, 'mode' | 'application'> = {}
-): Promise<InstallReport> {
-  requireSingleConnection(connection, 'installPackageOnly()');
-  const baseline = options.baseline ?? (await readPackageBaseline());
-  return runInstall(connection, options, {
-    baseline,
-    skip: exampleMigrations,
-    carried: [packageOverride],
-    application: []
-  });
 }
 
 /** 生成的应用基线开头的说明。 */
@@ -1140,16 +1098,16 @@ export async function generateApplicationBaseline(
 ): Promise<ApplicationBaseline> {
   requireSingleConnection(connection, 'generateApplicationBaseline()');
   const files = await readApplicationMigrations(directory);
-  const own = options.baseline ?? (await readPackageBaseline());
+  const own = options.baseline ?? (await readInstallBaseline());
   const startPoint = await detectStartPoint(connection, 'standalone', own);
   if (startPoint.kind !== 'empty')
     throw new Error(
       `The application baseline is generated on an empty database, this one is "${startPoint.kind}" (${startPoint.evidence.join('; ')}): leftovers of earlier versions would end up in the baseline. Nothing was run`
     );
-  await installPackageOnly(connection, { ...options, baseline: own });
+  await installAdmin(connection, { ...options, baseline: own });
   const before = await captureInstallSet(connection);
   const definitions = await captureDefinitions(connection);
-  await applyMigrations(connection, files, [], options.log);
+  await applyMigrations(connection, files, options.log);
   const now = await captureDefinitions(connection);
   const rewritten = Object.keys(definitions).filter(key => now[key] !== definitions[key]);
   if (rewritten.length)
@@ -1188,8 +1146,5 @@ export async function rerunProductMigrations(
   if (startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
   const files = await readTeam({});
   await runTeam(connection, files, guardPins(set.baseline));
-  return [
-    ...(await applyMigrations(connection, directory, set.skip)),
-    ...(await applyMigrations(connection, set.application))
-  ];
+  return [...(await applyMigrations(connection, directory)), ...(await applyMigrations(connection, set.application))];
 }

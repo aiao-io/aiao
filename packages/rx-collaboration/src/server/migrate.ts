@@ -9,17 +9,11 @@ export interface Migration {
 }
 
 /**
- * 示例业务（商品目录、订单与商城）的迁移：装进别的应用时不装（`install.ts` 的宿主模式），应用带着自己的迁移来时也不装。它们把分区函数与变更历史的编辑判定换成示例业务的
- * 版本、只放行购物车的推送，会让宿主自己的数据推不上来。其余迁移不建也不读它们的表。
+ * 协作包里只给示例业务用、宿主模式不装的迁移。现在一份都没有：示例业务有了自己的应用目录，协作包的迁移每一份都要装。
+ *
+ * @deprecated 固定是空清单，只为引用它的使用方照常编译，下一个版本删掉。按它跳过文件的写法直接去掉即可。
  */
-export const exampleMigrations: readonly string[] = Object.freeze([
-  '202612130281_caller_buckets.sql',
-  '202612130282_public_catalog.sql',
-  '202612130284_orders.sql',
-  '202612130285_storefront_cart.sql',
-  '202612130286_storefront_checkout.sql',
-  '202612140288_order_emails.sql'
-]);
+export const exampleMigrations: readonly string[] = Object.freeze([]);
 
 /** 迁移目录 `supabase/migrations`，只在协作包自己的文件里找（{@link packageFiles}）。 */
 export async function migrationsDirectory(from?: string): Promise<string> {
@@ -71,22 +65,19 @@ export async function repeatOnDeadlock(
 }
 
 /**
- * 按文件名顺序在数据库上执行迁移（`skip` 里的除外）并返回已执行的文件名；每个迁移幂等，可重复执行，被当成死锁退掉的再执行一遍
+ * 按文件名顺序在数据库上执行迁移并返回已执行的文件名；每个迁移幂等，可重复执行，被当成死锁退掉的再执行一遍
  * （{@link repeatOnDeadlock}）。
  *
  * @param database - 执行它们的那个连接
  * @param source - 迁移目录，默认协作包自己的；应用的迁移传读好、核对过写法的那一份
- * @param skip - 不执行的文件名
  * @param log - 死锁之后重来时写一行
  */
 export async function applyMigrations(
   database: MigrationConnection,
   source?: string | readonly Migration[],
-  skip: readonly string[] = [],
   log?: (line: string) => void
 ): Promise<string[]> {
-  const files = source === undefined || typeof source === 'string' ? await readMigrations(source) : source;
-  const migrations = files.filter(migration => !skip.includes(migration.name));
+  const migrations = source === undefined || typeof source === 'string' ? await readMigrations(source) : source;
   for (const { name, sql } of migrations) await repeatOnDeadlock(database, name, () => database.query(sql), log);
   return migrations.map(migration => migration.name);
 }

@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emailConfirmation,
   fixtureService,
-  publishedCatalogRepair,
   teamAfterDeployed
   // @ts-expect-error 纯 JS 的 Node 脚本，没有类型声明
 } from '../scripts/e2e-fixtures.mjs';
@@ -14,8 +12,8 @@ import { rolePresets } from '../src/roles.js';
  * 全栈用例的夹具服务（`scripts/e2e-fixtures.mjs`）里与「部署的那一个工作台」有关的部分（ADMIN-US-282、ADMIN-US-286 的用例依赖它）：
  * - `?deployed=1` 让一个测试工作台成为栈上部署的那一个（商品只发布它的、用户下的订单落进它）。只有本机隔离栈给出接管用的连接；
  *   已部署目标不给，夹具拒绝，不接管真实部署的工作台。一个栈上同时只有一轮用例能接管（会话级咨询锁）。
- * - 接管之后与清理之后，公开投影按差集回到「部署的工作台主干上公开的商品」（与迁移 202612130282 的安装即修复同一组语句）；
- *   清理先把本轮团队的商品从公开投影撤下，不依赖清理时哪个测试团队恰好排第一。
+ * - 应用的扩展：接管之后、清理的前后各叫它一次，都在夹具服务开好的事务里；它的路由与夹具服务自己的走同一个入口。商城的那一份
+ *   见 `shop-fixtures.spec.ts`。
  * - 已部署目标新建的团队标识排在部署的工作台之后；邮箱验证的夹具经迁移所有者改认证服务的用户表。
  * - 成员与邀请（ADMIN-US-290 阶段 M）：夹具经 PostgREST 以账号本人的令牌调平台的 `rx_team_*` RPC，交给用例的令牌是服务端返回的那一个。
  */
@@ -25,7 +23,7 @@ interface Query {
   values?: unknown[];
 }
 /** 假的连接：按 SQL 的开头给出结果，记下每一条查询。 */
-function fakeClient(answers: { locked?: boolean; catalog?: boolean; first?: string | null } = {}) {
+function fakeClient(answers: { locked?: boolean; first?: string | null } = {}) {
   const queries: Query[] = [];
   const client = {
     queries,
@@ -33,7 +31,6 @@ function fakeClient(answers: { locked?: boolean; catalog?: boolean; first?: stri
     query: vi.fn(async (sql: string, values?: unknown[]) => {
       queries.push({ sql, values });
       if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: answers.locked ?? true }] };
-      if (sql.includes('to_regclass')) return { rows: [{ present: answers.catalog ?? true }] };
       if (sql.includes('FROM admin_private.workspaces'))
         return { rows: answers.first === null ? [] : [{ team_id: answers.first ?? 'admin-template-local' }] };
       return { rows: [], rowCount: 0 };
@@ -73,8 +70,6 @@ function service(extra: Record<string, unknown> = {}) {
   });
   return { fixtures, auth, repository };
 }
-/** 一组 SQL 的空白归一（比对迁移里的同一组语句）。 */
-const squash = (sql: string) => sql.replace(/\s+/g, ' ').trim();
 const index = (client: FakeClient, needle: string) => client.queries.findIndex(query => query.sql.includes(needle));
 
 /** 一次 RPC 调用：函数名、请求头与参数。 */
@@ -114,18 +109,35 @@ describe('`?deployed=1`：接管栈上部署的那一个工作台', () => {
     expect(repository.initialize).not.toHaveBeenCalled();
   });
 
-  it('本机隔离栈：先取得整个栈的接管锁，工作台排在最前，建好之后公开投影按差集对齐到它', async () => {
+  it('本机隔离栈：先取得整个栈的接管锁，工作台排在最前，建好之后在持有这把锁的连接上开事务交给应用', async () => {
     const client = fakeClient();
-    const { fixtures, repository } = service({ deployedTakeover: poolOf(client) });
+    const { fixtures, repository } = service({
+      deployedTakeover: poolOf(client),
+      extension: () => ({ afterTakeover: (lock: FakeClient) => lock.query('SELECT application takeover') })
+    });
     const result = await fixtures.roles('/__roles?deployed=1&protection=none');
     expect(result.workbench.teamId).toMatch(/^0000-deployed-\d{13}$/);
     expect(repository.initialize).toHaveBeenCalledWith(expect.objectContaining({ teamId: result.workbench.teamId }));
-    expect(index(client, 'pg_try_advisory_lock')).toBe(0);
-    const repair = publishedCatalogRepair.map((sql: string) => index(client, sql));
-    expect(repair.every((at: number) => at > 0)).toBe(true);
-    expect(index(client, 'BEGIN')).toBeLessThan(repair[0]);
-    expect(index(client, 'COMMIT')).toBeGreaterThan(repair[1]);
-    // 对齐在持有接管锁的连接上做；这条连接一直持有，到清理时才释放
+    expect(client.queries.map(({ sql }) => sql)).toEqual([
+      expect.stringContaining('pg_try_advisory_lock'),
+      'BEGIN',
+      'SELECT application takeover',
+      'COMMIT'
+    ]);
+    // 这条连接一直持有，到清理时才释放
+    expect(client.released).toBe(0);
+    await fixtures.roles('/__roles');
+    expect(client.queries, '没有接管的工作台不叫应用').toHaveLength(4);
+  });
+
+  it('应用的那一步失败：回滚，接管锁照旧持有', async () => {
+    const client = fakeClient();
+    const { fixtures } = service({
+      deployedTakeover: poolOf(client),
+      extension: () => ({ afterTakeover: async () => Promise.reject(new Error('application failed')) })
+    });
+    await expect(fixtures.roles('/__roles?deployed=1')).rejects.toThrow('application failed');
+    expect(client.queries.at(-1)?.sql).toBe('ROLLBACK');
     expect(client.released).toBe(0);
   });
 
@@ -136,62 +148,133 @@ describe('`?deployed=1`：接管栈上部署的那一个工作台', () => {
     expect(auth.auth.admin.createUser).not.toHaveBeenCalled();
     expect(client.released).toBe(1);
   });
-
-  it('修复语句与迁移 202612130282 末尾的安装即修复逐字相同（空白归一）', () => {
-    const migration = squash(
-      readFileSync(new URL('../supabase/migrations/202612130282_public_catalog.sql', import.meta.url), 'utf8')
-    );
-    expect(publishedCatalogRepair).toHaveLength(2);
-    for (const sql of publishedCatalogRepair as string[]) expect(migration).toContain(`${squash(sql)};`);
-  });
 });
 
 describe('清理（removeRows）', () => {
-  it('先把本轮团队主干上的商品从公开投影撤下再删主干记录，删完再对齐一次公开投影，随后释放接管锁', async () => {
+  it('同一个事务里删本轮团队的行，应用的清理在它前后，都拿到本轮的团队；随后释放接管锁', async () => {
     const lock = fakeClient();
-    const { fixtures } = service({ deployedTakeover: poolOf(lock) });
+    const { fixtures } = service({
+      deployedTakeover: poolOf(lock),
+      extension: () => ({
+        beforeRemoval: (client: FakeClient, teams: string[]) => client.query('SELECT application before', teams),
+        afterRemoval: (client: FakeClient, teams: string[]) => client.query('SELECT application after', teams)
+      })
+    });
     const { workbench } = await fixtures.roles('/__roles?deployed=1');
     const cleanup = fakeClient();
     await fixtures.removeRows(poolOf(cleanup));
-    const unpublish = index(cleanup, 'DELETE FROM public.published_catalog_items p USING rx_team.records s');
-    expect(unpublish).toBeGreaterThan(index(cleanup, 'BEGIN'));
-    // ADMIN-US-290 阶段 C：主干记录在平台的 rx_team.records，删工作区行时由 team_cleanup() 删掉
-    expect(unpublish).toBeLessThan(index(cleanup, 'DELETE FROM admin_private.workspaces'));
-    expect(cleanup.queries[unpublish].values).toEqual([[workbench.teamId]]);
-    const repair = publishedCatalogRepair.map((sql: string) =>
-      cleanup.queries.findLastIndex(query => query.sql === sql)
-    );
-    expect(repair[0]).toBeGreaterThan(index(cleanup, 'DELETE FROM admin_private.workspaces'));
-    expect(index(cleanup, 'COMMIT')).toBeGreaterThan(repair[1]);
+    const order = [
+      'BEGIN',
+      'application before',
+      'DELETE FROM admin_private.workspaces',
+      'application after',
+      'COMMIT'
+    ];
+    const at = order.map(needle => index(cleanup, needle));
+    expect(at.every(position => position >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    for (const hook of [at[1], at[3]]) expect(cleanup.queries[hook].values).toEqual([workbench.teamId]);
     // 团队私有频道 rx:team:<团队> 上的广播（ADMIN-US-290 阶段 E1 起含 Admin 的失效通知）随团队一起删
     const teamTopics = cleanup.queries.find(
       query => query.sql.startsWith('DELETE FROM realtime.messages') && query.sql.includes("'rx:team:'")
     );
     expect(teamTopics?.values).toEqual([[workbench.teamId]]);
-    expect(cleanup.queries.indexOf(teamTopics as Query)).toBeLessThan(index(cleanup, 'COMMIT'));
     expect(lock.queries.at(-1)?.sql).toContain('pg_advisory_unlock');
     expect(lock.released).toBe(1);
   });
 
-  it('没有接管过（已部署目标）：同样先撤本轮团队的商品、删完再对齐，没有接管锁要释放', async () => {
+  it('没有扩展、也没有接管过（协作包自己的用例）：只删团队的行，没有接管锁要释放', async () => {
     const { fixtures } = service();
     await fixtures.roles('/__roles');
     const cleanup = fakeClient();
     await fixtures.removeRows(poolOf(cleanup));
-    expect(index(cleanup, 'DELETE FROM public.published_catalog_items p USING')).toBeGreaterThan(0);
-    for (const sql of publishedCatalogRepair as string[])
-      expect(index(cleanup, sql)).toBeGreaterThan(index(cleanup, 'DELETE FROM admin_private.workspaces'));
-    expect(index(cleanup, 'pg_advisory_unlock')).toBe(-1);
+    expect(cleanup.queries[0].sql).toBe('BEGIN');
+    expect(cleanup.queries.at(-1)?.sql).toBe('COMMIT');
+    expect(cleanup.queries.slice(1, -1).every(({ sql }) => sql.startsWith('DELETE FROM '))).toBe(true);
   });
 
-  it('库里还没有公开投影（202612130282 之前的版本）：只删团队的行', async () => {
-    const { fixtures } = service();
-    await fixtures.roles('/__roles');
-    const cleanup = fakeClient({ catalog: false });
+  it('清理失败：写一行、回滚，接管锁照样释放', async () => {
+    const lock = fakeClient();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { fixtures } = service({
+      deployedTakeover: poolOf(lock),
+      extension: () => ({ beforeRemoval: async () => Promise.reject(new Error('application cleanup failed')) })
+    });
+    await fixtures.roles('/__roles?deployed=1');
+    const cleanup = fakeClient();
     await fixtures.removeRows(poolOf(cleanup));
-    expect(index(cleanup, 'published_catalog_items p')).toBe(-1);
-    expect(index(cleanup, 'DELETE FROM admin_private.workspaces')).toBeGreaterThan(0);
-    expect(index(cleanup, 'COMMIT')).toBeGreaterThan(0);
+    expect(cleanup.queries.map(({ sql }) => sql)).toEqual(['BEGIN', 'ROLLBACK']);
+    expect(logged).toHaveBeenCalledExactlyOnceWith('Fixture cleanup failed: application cleanup failed');
+    expect(lock.released).toBe(1);
+  });
+});
+
+/** 向夹具服务发一个请求，取回状态码与正文。 */
+const answerOf = (fixtures: { handle: (request: object, response: object) => void }, url: string) =>
+  new Promise<{ status: number; body: string }>(resolve => {
+    let status = 200;
+    const response = {
+      setHeader: () => response,
+      writeHead: (code: number) => {
+        status = code;
+        return response;
+      },
+      end: (body = '') => resolve({ status, body })
+    };
+    fixtures.handle({ url }, response);
+  });
+
+describe('应用的路由', () => {
+  it('按路径进到应用的处理函数，查询串已经解析好；给它的工具只认本轮建的团队与账号，已部署目标没有连接', async () => {
+    const owner = poolOf(fakeClient());
+    const seen: Record<string, unknown>[] = [];
+    const extension = (tools: Record<string, (value: string) => unknown>) => ({
+      routes: {
+        '/__application': async (query: URLSearchParams) => {
+          const [team, user] = [String(query.get('team')), String(query.get('user'))];
+          seen.push({ owner: tools['owner'], team: tools['ownsTeam'](team), user: tools['ownsUser'](user) });
+          tools['adoptUser']('adopted');
+          return { otp: await tools['newOtp']('someone@example.test') };
+        }
+      }
+    });
+    const { fixtures, auth } = service({ deployedTakeover: owner, extension });
+    const { workbench, accounts } = await fixtures.roles('/__roles');
+    const known = `/__application?team=${workbench.teamId}&user=${accounts.admin.id}`;
+    expect(await answerOf(fixtures, known)).toEqual({ status: 200, body: '{"otp":"123456"}' });
+    expect(await answerOf(fixtures, '/__application')).toEqual({ status: 200, body: '{"otp":"123456"}' });
+    expect(seen).toEqual([
+      { owner, team: true, user: true },
+      { owner, team: false, user: false }
+    ]);
+    // 认领过两次的账号只删一次
+    await fixtures.removeUsers();
+    expect(auth.auth.admin.deleteUser.mock.calls.filter(([id]: unknown[]) => id === 'adopted')).toHaveLength(1);
+
+    const deployed = service({ extension });
+    await answerOf(deployed.fixtures, '/__application');
+    expect(seen.at(-1)).toMatchObject({ owner: undefined });
+  });
+
+  it('没有这条路由：404；处理函数报错：500，正文是原因', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { fixtures } = service({
+      extension: () => ({
+        routes: {
+          '/__broken': () => {
+            throw new Error('not this one');
+          }
+        }
+      })
+    });
+    expect((await answerOf(fixtures, '/__application?x=1')).status).toBe(404);
+    expect((await answerOf(fixtures, '/__legacy-merge?teamId=x')).status).toBe(404);
+    expect(await answerOf(fixtures, '/__broken')).toEqual({ status: 500, body: 'not this one' });
+  });
+
+  it('与夹具服务自己的路由重名：启动时就报错，写明是哪几条', () => {
+    const redefine = (path: string) => () => service({ extension: () => ({ routes: { [path]: async () => null } }) });
+    for (const path of ['/__roles', '/__ready']) expect(redefine(path)).toThrow(`redefine built-in routes: ${path}`);
   });
 });
 

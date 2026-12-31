@@ -1,7 +1,7 @@
 /**
  * nx dev 的本地栈准备（`rx-admin-template:dev-stack`），每次启动都执行，全部幂等：
  * 1. 确认 Docker 在运行，起本地 Supabase 栈（与发布预演共用 `deploy/local/`，含 Studio；首次运行生成 `.env.local`）；
- * 2. 以迁移所有者按安装清单安装（ADMIN-US-281：平台的日志同步 SQL 同一个事务，再全部产品迁移，最后安装集核对）、设协作专用角色的口令，
+ * 2. 以迁移所有者按安装清单安装（ADMIN-US-281：平台的日志同步 SQL 同一个事务，再协作包与商城的迁移，最后安装集核对）、设协作专用角色的口令，
  *    等 PostgREST 读到协作的只读投影。平台 SQL 是旧版的本地栈，安装步骤一并升级、照业务表重做日志。ADMIN-US-281 之前建的本地栈
  *    只装了产品迁移，安装步骤会停止并提示从零重建（`pnpm nx run rx-admin-template:local-down -- --volumes`，或开发导航的「重置数据」）；
  * 3. 按稳定键初始化一个工作台（D-25：一个部署一个工作台；已有即返回），初始管理员是本地栈的初始管理员，主干保护为可信初始化的
@@ -23,7 +23,7 @@ import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { queryDocker } from '../../deploy/scripts/lib/docker.mjs';
 import { loadEnv, ownerDatabaseUrl } from '../../deploy/scripts/lib/env.mjs';
-import { deployedWorkspace, productRoot, schemaFile, stackFile } from '../../deploy/scripts/lib/paths.mjs';
+import { deployedWorkspace, productRoot, schemaFile, shopRoot, stackFile } from '../../deploy/scripts/lib/paths.mjs';
 import { request, run, waitFor } from '../../deploy/scripts/lib/process.mjs';
 import {
   developmentAccounts,
@@ -110,28 +110,31 @@ function waitForProjections(anonKey) {
 const rebuildFromScratch = ['InstallRefused', 'ChangeLogReview'];
 
 /**
- * 按安装清单安装并核对（与发布流水线第 1 步同一套）：{@link rebuildFromScratch} 的错误另提示从零重建；核对有偏差时逐条列出并失败。
+ * 按安装清单安装并核对（与发布流水线第 1 步同一套，商城的应用目录两处都给）：{@link rebuildFromScratch} 的错误另提示从零重建；核对有偏差时逐条列出并失败。
  *
  * @param {{ installAdmin: Function, verifyInstallSet: Function }} server 协作包的安装与核对，与部署用的是同一份
  * @param {import('pg').Pool} pool 迁移所有者的连接池
+ * @returns {Promise<string[]>} 执行过的迁移：协作包的在前，商城的在后
  */
 export async function installDevelopment(server, pool) {
   const client = await pool.connect();
   try {
-    const report = await server.installAdmin(client, { log: line => console.info(`安装：${line}`) }).catch(error => {
-      if (rebuildFromScratch.includes(error?.name))
-        throw new Error(
-          `${error.message}\n本地开发栈从零重建：pnpm nx run rx-admin-template:local-down -- --volumes，再 pnpm nx dev rx-admin-template（会清空本地数据）`,
-          { cause: error }
-        );
-      throw error;
-    });
-    const deviations = await server.verifyInstallSet(client);
+    const report = await server
+      .installAdmin(client, { application: shopRoot, log: line => console.info(`安装：${line}`) })
+      .catch(error => {
+        if (rebuildFromScratch.includes(error?.name))
+          throw new Error(
+            `${error.message}\n本地开发栈从零重建：pnpm nx run rx-admin-template:local-down -- --volumes，再 pnpm nx dev rx-admin-template（会清空本地数据）`,
+            { cause: error }
+          );
+        throw error;
+      });
+    const deviations = await server.verifyInstallSet(client, { application: shopRoot });
     if (deviations.length)
       throw new Error(
         `安装集核对失败（${deviations.length} 处）：\n${deviations.map(line => `  - ${line}`).join('\n')}`
       );
-    return report.migrations;
+    return [...report.migrations, ...report.application];
   } finally {
     client.release();
   }

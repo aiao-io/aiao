@@ -39,7 +39,7 @@ import {
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
-import { exampleMigrations, readMigrations } from './migrate.js';
+import { readMigrations } from './migrate.js';
 import { platformVersionMarkers } from './platform-sql.js';
 import { copySampleApplication, sampleApplication, sampleMigrations } from './sample-application.testing.js';
 import { topLevelStatements } from './sql-statements.js';
@@ -820,9 +820,8 @@ describe('带应用目录的安装（US-344）', () => {
     return { connection, received };
   };
 
-  it('应用的迁移按文件名排在协作包的全部迁移之后，每个文件原样执行；示例业务不装', async () => {
+  it('应用的迁移按文件名排在协作包的全部迁移之后，每个文件原样执行', async () => {
     const { directory, sql } = await productMigrations();
-    await writeFile(path.join(directory, exampleMigrations[0]), 'BEGIN; SELECT 2 AS example_migration; COMMIT;');
     // 文件名比应用的大，照样排在应用前面
     const late = 'BEGIN; SELECT 3 AS late_migration; COMMIT;';
     await writeFile(path.join(directory, '209901010001_late.sql'), late);
@@ -837,7 +836,6 @@ describe('带应用目录的安装（US-344）', () => {
     expect(report.migrations).toEqual(['202601010001_only.sql', '209901010001_late.sql']);
     expect(report.application).toEqual(sampleMigrations);
     expect(executed.slice(-4)).toEqual([sql, late, ...(await sampleBodies())]);
-    expect(executed.join('\n')).not.toContain('example_migration');
     expect(lines.at(-1)).toContain(sampleMigrations.join(', '));
     expect(lines.findIndex(line => line.startsWith('product migrations'))).toBeLessThan(
       lines.findIndex(line => line.startsWith('application migrations'))
@@ -856,11 +854,11 @@ describe('带应用目录的安装（US-344）', () => {
     expect(executed).toEqual([...(await teamSteps()), sql, ...(await sampleBodies())]);
   });
 
-  it('升级时要带着走过平台 SQL 的函数取自应用的基线：授权函数加上应用换掉的，没换的那个让平台换成新的默认；不带应用时照旧是三个', async () => {
+  it('升级时要带着走过平台 SQL 的函数取自应用的基线：授权函数加上应用换掉的，没换的那个让平台换成新的默认；不带应用时只有授权函数', async () => {
     const carried = async (application?: string) => {
       let names = '';
       const { connection } = fakeConnection(
-        inventoryRow({ admin: true, registrations: application ? ['public.SampleNote'] : ['public.CartItem'] })
+        inventoryRow({ admin: true, registrations: application ? ['public.SampleNote'] : [] })
       );
       const { query } = connection;
       connection.query = async sql => {
@@ -872,7 +870,7 @@ describe('带应用目录的安装（US-344）', () => {
       return names;
     };
     expect(await carried(sampleApplication)).toBe("'rx_caller_grants', 'rx_caller_buckets'");
-    expect(await carried()).toBe("'rx_caller_grants', 'rx_caller_buckets', 'rx_caller_can_edit'");
+    expect(await carried()).toBe("'rx_caller_grants'");
   });
 
   const withEntry = (section: string, key: string) => (content: string) => {
@@ -926,15 +924,12 @@ describe('带应用目录的安装（US-344）', () => {
     ['平台是旧版', olderPlatform()],
     ['团队 SQL 没装齐', { team: teamScripts.slice(0, 3) }]
   ])('库里登记过协作包与应用都不认识的实体（%s）：没有执行任何语句就停下，写明是哪几个、怎么办', async (_case, row) => {
+    const registrations = ['public.CartItem', 'public.SampleNote'];
     const cases = [
-      { application: undefined, registrations: ['public.CartItem', 'public.SampleNote'], unknown: 'public.SampleNote' },
-      {
-        application: sampleApplication,
-        registrations: ['public.CartItem', 'public.SampleNote'],
-        unknown: 'public.CartItem'
-      }
+      { application: undefined, unknown: 'public.CartItem, public.SampleNote' },
+      { application: sampleApplication, unknown: 'public.CartItem' }
     ];
-    for (const { application, registrations, unknown } of cases) {
+    for (const { application, unknown } of cases) {
       const { connection, executed } = fakeConnection(inventoryRow({ admin: true, registrations, ...row }));
       const refused = await installAdmin(connection, { application }).catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(InstallRefused);
@@ -942,7 +937,7 @@ describe('带应用目录的安装（US-344）', () => {
       expect((refused as InstallRefused).startPoint.evidence.at(-1)).toMatch(new RegExp(`: ${unknown}$`));
       // 只知道有不认识的登记，不知道这个库当初怎么装的：不能断定它带过应用目录
       expect((refused as Error).message).toMatch(
-        /Give the application directory that declares them \(ADMIN_INSTALL_APPLICATION.*installed without an application directory, leave the option out.*registered by hand.*public\.rx_sync_entity/
+        /Give the application directory that declares them \(ADMIN_INSTALL_APPLICATION.*installed without an application directory, leave the option out.*registered by hand.*public\.rx_sync_entity, public\.rx_change and public\.rx_change_history first.*Up to 0\.0\.33 .* always installed its example shop.*To remove the shop/
       );
       await expect(rerunProductMigrations(connection, undefined, application)).rejects.toBeInstanceOf(InstallRefused);
       expect(executed).toEqual([]);
