@@ -341,6 +341,13 @@ export async function channel(network, { owner, service }, runtime = {}, functio
   };
 }
 
+/** 发一个请求，非 200 时带上标签与结果报错：本脚本的请求都经它发，被限额杀掉的不会混进报告。 */
+async function required(measure, label, data) {
+  const sent = await measure.send(label, data);
+  if (sent.sample.status !== 200) throw new Error(`${label} failed: ${JSON.stringify(sent.result)}`);
+  return sent;
+}
+
 /** 一轮改动 `count` 条记录：新任务从共享头起步，上传、建 PR、生成候选、合并，四个请求都经 Edge Function。 */
 async function bulkRound(measure, state, count, round) {
   const taskId = `bulk-${count}-${round}`;
@@ -348,8 +355,7 @@ async function bulkRound(measure, state, count, round) {
   const commit = taskCommit(state.head, `批量改动 ${count}`, diffRecords(state.shared, after, namespaces));
   const samples = [];
   const step = async (label, data) => {
-    const { sample, result } = await measure.send(label, data);
-    if (sample.status !== 200) throw new Error(`${label} failed: ${JSON.stringify(result)}`);
+    const { sample, result } = await required(measure, label, data);
     samples.push(sample);
     return result;
   };
@@ -390,13 +396,6 @@ const judged = sample => ({
   limits: v6Limits,
   pass: sample.cpuMs <= v6Limits.cpuMs && sample.memoryTotalMb <= v6Limits.memoryMb
 });
-
-/** 发一个请求，非 200 时带上标签与结果报错（ADMIN-US-262 三档共用）。 */
-async function required(measure, label, data) {
-  const sent = await measure.send(label, data);
-  if (sent.sample.status !== 200) throw new Error(`${label} failed: ${JSON.stringify(sent.result)}`);
-  return sent;
-}
 
 /**
  * 一键合并到主干（ADMIN-US-262 步骤四）的一档：新分支从共享头起步、上传改动 `count` 条的版本（两个请求都不计入），再用正式命令
@@ -489,7 +488,7 @@ async function hundredCommits(measure, state) {
     content = next;
     parent = commits.at(-1).commitId;
   }
-  const { sample } = await measure.send('upload(100 commits)', {
+  const { sample } = await required(measure, 'upload(100 commits)', {
     type: 'upload',
     register: null,
     taskId: 'history',
@@ -499,6 +498,29 @@ async function hundredCommits(measure, state) {
   state.historyHead = parent;
   state.historyContent = content;
   return sample;
+}
+
+/**
+ * 线上限额下的全部测量：基线（最轻的命令）、各档改动条数的上传 / 候选 / 合并、100 个提交的上传，再在改动最多的一档测一键合并
+ * （ADMIN-US-262 步骤四）与送审、带审核中变更请求的上传（ADMIN-US-262「Edge 预算」）。有请求没返回 200 就报错，不出报告。
+ */
+export async function productionRun(measure, state) {
+  const { sample: baseline } = await required(measure, 'task(baseline)', {
+    type: 'task',
+    id: 'baseline',
+    name: '基线',
+    expectedHead: state.head
+  });
+  const rounds = {};
+  for (const count of bulkSizes) {
+    rounds[count] = [];
+    for (let round = 1; round <= roundCount; round++)
+      rounds[count].push(...(await bulkRound(measure, state, count, round)));
+  }
+  const hundred = await hundredCommits(measure, state);
+  const oneClick = await oneClickMerge(measure, state, Math.max(...bulkSizes));
+  const review = await reviewTiers(measure, state, Math.max(...bulkSizes));
+  return { baseline, rounds, hundred, oneClick, review };
 }
 
 async function main() {
@@ -522,23 +544,9 @@ async function main() {
       )
     ).rows[0];
 
-    // 线上限额：基线（最轻的命令）、各档改动条数的上传 / 候选 / 合并、100 个提交的上传
     const production = await channel(network, database);
     cleanups.unshift(() => production.edge.stop());
-    const baseline = (
-      await production.send('task(baseline)', { type: 'task', id: 'baseline', name: '基线', expectedHead: state.head })
-    ).sample;
-    const rounds = {};
-    for (const count of bulkSizes) {
-      rounds[count] = [];
-      for (let round = 1; round <= roundCount; round++)
-        rounds[count].push(...(await bulkRound(production, state, count, round)));
-    }
-    const hundred = await hundredCommits(production, state);
-    // 一键合并到主干（ADMIN-US-262 步骤四）：改动最多的一档，用正式命令 merge_branch
-    const oneClick = await oneClickMerge(production, state, Math.max(...bulkSizes));
-    // 送审与带审核中变更请求的上传（ADMIN-US-262「Edge 预算」）：同样是改动最多的一档
-    const review = await reviewTiers(production, state, Math.max(...bulkSizes));
+    const { baseline, rounds, hundred, oneClick, review } = await productionRun(production, state);
     await production.edge.stop();
     // 每个请求（按标签）在各轮里的 CPU 与内存：中位数与最大值
     const summary = {};
