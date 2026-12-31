@@ -51,15 +51,15 @@ overrides:
   '@codecov/bundler-plugin-core>zod': 4.6.6
   '@codemirror/view': 6.44.3
   'app-builder-lib>semver': ^7.8.6
-  'app-builder-lib>tar': 8.1.8
+  'app-builder-lib>tar': 8.2.3
   '@jimp/core>mkdirp': ^0.5.6
   '@jimp/core>phin': ^3.7.1
   '@jimp/jpeg>jpeg-js': ^0.4.4
   miniprogram-automator>debug: ^4.4.3
-  'node-gyp>tar': 8.1.8
+  'node-gyp>tar': 8.2.3
   '@lucide/angular': 1.91.0
   '@tarojs/helper>esbuild': ^0.25.12
-  '@tarojs/plugin-doctor>glob': ^10.5.0
+  '@tarojs/plugin-doctor>glob': ^15.0.20
   '@tarojs/plugin-framework-react>vite': 6.4.4
   '@tarojs/vite-runner>vite': 6.4.4
   '@tarojs/vite-runner>vite-plugin-static-copy': ^2.3.2
@@ -69,7 +69,8 @@ overrides:
   axios@1: ^1.20.0
   brace-expansion@1: ^1.1.21
   brace-expansion@2: ^2.1.7
-  brace-expansion@5: ^5.0.12
+  # 会盖掉各包自己的范围，下限要跟上 minimatch 11.0.31 要求的 ^5.1.6。
+  brace-expansion@5: ^5.1.6
   cacheable-request@2>http-cache-semantics: ^4.2.0
   compression@1: ^1.8.2
   # domutils 不能照此覆盖到 4.x：它不再导出 isTag，cheerio 与 css-select 4 / 5 一查询就报错。
@@ -80,7 +81,11 @@ overrides:
   fast-uri@3: ^3.1.8
   follow-redirects: ^1.16.2
   geojson-flatten>minimist: ^1.2.8
-  glob@13: ^14.0.9
+  # glob 10～14 都没有修复版。用到它们的 workbox-build、test-exclude、js-beautify 与 Jest 只调同步查找，15 仍提供。
+  glob@10: ^15.0.20
+  glob@11: ^15.0.20
+  glob@13: ^15.0.20
+  glob@14: ^15.0.20
   handlebars@4: ^4.7.10
   image-size@2: ^2.0.3
   joi@17: ^17.13.8
@@ -89,7 +94,12 @@ overrides:
   # package-json 7 是最后一个 CommonJS 版本，got 随之从 9 升到 11
   latest-version@5>package-json: ^7.0.0
   lodash-es: ^4.18.1
-  minimatch@11: ^11.0.13
+  # minimatch 9、10 没有修复版；用到它们的打包与文档工具只用 minimatch / Minimatch / escape，11 里没变。
+  minimatch@9: ^11.0.31
+  minimatch@10: ^11.0.31
+  minimatch@11: ^11.0.31
+  # nx 24.1.1 写死 1.1.0；它升到 1.1.11 以上后可删。
+  'nx>@isaacs/nonrecursive-glob-match': ^1.1.14
   postcss-selector-parser@6: ^7.1.6
   query-string>decode-uri-component: 0.5.1
   proxy-addr@2: ^2.0.8
@@ -107,14 +117,17 @@ overrides:
   tinypool@1: 2.2.0
   typescript: 6.0.3
   undici@7: ^7.29.1
-  vitest: 4.1.11
+  vitest: 4.1.12
   vue: ^3.5.47
   websocket-driver: ^0.8.3
+  ws@6: ^6.2.9
+  ws@7: ^7.5.16
+  ws@8: ^8.23.4
   yaml@1: ^1.10.3
 patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch
   '@tarojs/vite-runner@4.3.3': patches/@tarojs__vite-runner@4.3.3.patch
-  '@vitest/browser-playwright@4.1.11': patches/@vitest__browser-playwright@4.1.11.patch
+  '@vitest/browser-playwright@4.1.12': patches/@vitest__browser-playwright@4.1.12.patch
   typescript@6.0.3: patches/typescript@6.0.3.patch
 peerDependencyRules:
   allowedVersions:
