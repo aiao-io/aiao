@@ -115,7 +115,11 @@ describe('结果次序只由路径决定', () => {
   });
 
   it('多个模式仍按给出的先后，重复的文件留在第一次出现的位置', async () => {
-    const actual = await findFiles([path.join(directory, 'b/*.ts'), path.join(directory, '*.ts'), ...at('a/B.ts', 'c.ts')]);
+    const actual = await findFiles([
+      path.join(directory, 'b/*.ts'),
+      path.join(directory, '*.ts'),
+      ...at('a/B.ts', 'c.ts')
+    ]);
     expect(actual).toEqual(at('b/M.ts', 'B.ts', 'a.ts', 'c.ts', 'a/B.ts'));
   });
 });
