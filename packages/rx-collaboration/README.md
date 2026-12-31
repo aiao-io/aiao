@@ -26,6 +26,7 @@
 
 - 写成「C05 修订第 ① 项」的，在契约的那一节里按「修订第 ① 项」找。
 - `D-45` 第 1 项、`D-54` 第 1 与第 2 项、`D-55`、`D-56` 是原契约写成之后定的，原契约没有跟着改；现行契约已经照它们写，在 C03、C05、C09、C12 与 C14。
+- C14「授权与分区」还有三处与原契约不同：`rx_caller_buckets()` 由谁覆盖、产品迁移的先后、哪些表进分区日志由谁登记。它们出自 [US-344](../../requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md)：商城单独成了应用目录，协作包只装自己。
 - 写成「构建计划 C15」「判据 C24」的，以及同一处的 `X6`、`T13`、`S3`、`§6`，是 ADMIN-US-290（服务端迁到平台）的构建计划里的条目，与契约的 C01～C14 无关。阶段 E2 与 F 的计划是 [us290-e2-tasks.md](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/plans/us290-e2-tasks.md)；更早几个阶段的计划没有入库，做法与结论写在 [ADMIN-US-290](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 的验收证据里。
 
 协作包以后的故事用平台编号，归 [epic-019](../../requirements/epics/epic-019-collaboration-package-delivery.md)。
