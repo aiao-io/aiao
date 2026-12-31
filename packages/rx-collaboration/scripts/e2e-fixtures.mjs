@@ -482,7 +482,8 @@ export function fixtureService(options) {
       return;
     }
     const route = routes.get(request.url?.split('?', 1)[0]);
-    if (!route) {
+    // 按请求路径取出来的值先确认是函数再调用（CodeQL js/unvalidated-dynamic-method-call）。
+    if (typeof route !== 'function') {
       response.writeHead(404).end();
       return;
     }
