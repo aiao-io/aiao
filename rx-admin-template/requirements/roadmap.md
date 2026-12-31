@@ -17,7 +17,7 @@ Angular / React / Vue 三端模板现在在 aiao 仓库里，正在拆到自己�
 [ADMIN-EPIC-012](epics/ADMIN-EPIC-012.md) 的 2 条故事，按依赖顺序：
 
 1. [ADMIN-US-293](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)：商城的服务端归模板。前置是平台 [US-344](../../requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md)。
-2. [ADMIN-US-005](stories/platform/ADMIN-US-005-standalone-repository.md)：模板在自己的仓库里构建、测试与部署。前置是上一条与平台 [US-345](../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)、[US-605](../../requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md) 的 AC#1～AC#5（它的其余部分反过来等模板搬走）、[US-606](../../requirements/stories/tooling/US-606-downstream-verified-before-release.md)，其中「越界检查」等只动模板自己的部分可以先做。
+2. [ADMIN-US-005](stories/platform/ADMIN-US-005-standalone-repository.md)：模板在自己的仓库里构建、测试与部署。前置是上一条与平台 [US-345](../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)、[US-605](../../requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md) 的 AC#1～AC#5（它的其余部分反过来等模板搬走）、[US-606](../../requirements/stories/tooling/US-606-downstream-verified-before-release.md)，只动模板自己的部分不等这些前置，已经先做：越界检查、改用协作包的公开入口、需求检查除核对链接外不再读 aiao 的文件。
 
 39 个任务的先后、完成标准与删除条件见[拆分计划](plans/standalone-repository-tasks.md)。
 

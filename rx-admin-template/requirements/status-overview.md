@@ -9,13 +9,15 @@
 | 状态           | 数量 |
 | -------------- | ---: |
 | ✅ Done        |   91 |
-| 🚧 In Progress |    0 |
+| 🚧 In Progress |    1 |
 | 👀 In Review   |    0 |
-| 📝 Backlog     |    2 |
+| 📝 Backlog     |    1 |
 | 🚫 Blocked     |    0 |
 | **合计**       |   93 |
 
-## 进行中（0 条）
+## 进行中（1 条）
+
+- [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)（✅ 1 / ⚠️ 1 / ⬜ 8）：越界检查已交付，两道需求检查除核对链接外不再读 aiao 的文件；差独立安装检查与预演、建仓与切换，前置 ADMIN-US-293 还没有开始
 
 ## 待评审（0 条）
 
@@ -148,4 +150,4 @@
 ### ADMIN-EPIC-012 独立仓库
 
 - ⬜ [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)
-- ⬜ [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)
+- 🚧 [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)

@@ -9,20 +9,22 @@
 | 状态           | 数量 |
 | :------------- | :--- |
 | ✅ Done        | 185  |
-| 🚧 In Progress | 4    |
+| 🚧 In Progress | 6    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 18   |
+| 📝 Backlog     | 16   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 210  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（4 条）
+## 进行中（6 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 - [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)：未通过 AC#13、#16、#19、#20、#32、#33、#35（7/35）
+- [US-344 协作包的安装支持应用自己的迁移，不再认识商城](stories/collaboration/US-344-application-migrations-in-collaboration-install.md)：未通过 AC#4、#8～#10（4/10）
 - [US-345 协作包交付测试入口、全栈环境命令与 Edge 函数](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)：未通过 AC#1、#5～#7（4/7）
+- [US-605 Admin 模板搬走之后本仓库的检查与清理](stories/tooling/US-605-monorepo-after-admin-template-split.md)：未通过 AC#5～#8（4/8）
 - [US-606 发版前所有使用方升级到候选版并测试通过](stories/tooling/US-606-downstream-verified-before-release.md)：未通过 AC#8、#9（2/9）
 
 ## 待评审（3 条）
@@ -307,9 +309,9 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 ### [协作包独立交付](epics/epic-019-collaboration-package-delivery.md)
 
-- ⬜ [US-344 协作包的安装支持应用自己的迁移，不再认识商城](stories/collaboration/US-344-application-migrations-in-collaboration-install.md)
+- 🚧 [US-344 协作包的安装支持应用自己的迁移，不再认识商城](stories/collaboration/US-344-application-migrations-in-collaboration-install.md)
 - 🚧 [US-345 协作包交付测试入口、全栈环境命令与 Edge 函数](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)
-- ⬜ [US-605 Admin 模板搬走之后本仓库的检查与清理](stories/tooling/US-605-monorepo-after-admin-template-split.md)
+- 🚧 [US-605 Admin 模板搬走之后本仓库的检查与清理](stories/tooling/US-605-monorepo-after-admin-template-split.md)
 
 ## 前置阻塞（不体现在 Blocked 计数里）
 
