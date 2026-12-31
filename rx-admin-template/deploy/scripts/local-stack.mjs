@@ -18,7 +18,6 @@ import { publishedPorts } from './lib/docker.mjs';
 import { ensureEnvFile, loadEnv } from './lib/env.mjs';
 import { replaceGeneratedFile } from './lib/generated-files.mjs';
 import {
-  edgeMainRoot,
   local,
   localRoot,
   monitorRoot,
@@ -32,6 +31,7 @@ import {
 } from './lib/paths.mjs';
 import { compose, request, run, waitFor } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
+import { copyEdgeMainService } from './lib/stack.mjs';
 
 /** 函数链接还没指向任何发布时的空目录：函数容器照常启动，请求得到「函数不存在」。 */
 const emptyFunctions = path.join(stateRoot, 'site', 'empty', 'functions');
@@ -51,10 +51,7 @@ async function prepareState(secrets) {
   await mkdir(releasesRoot, { recursive: true });
   await mkdir(emptyFunctions, { recursive: true });
   await mkdir(monitorRoot, { recursive: true });
-  // 用到时才加载协作包的构建产物：停栈与看状态不必先构建
-  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
-  const { edgeMainService } = await deploymentFiles();
-  await cp(edgeMainService, edgeMainRoot, { recursive: true });
+  await copyEdgeMainService();
   await cp(path.join(localRoot, 'templates'), path.join(stateRoot, 'templates'), { recursive: true });
   await mkdir(privateRoot, { recursive: true, mode: 0o700 });
   await chmod(privateRoot, 0o700);

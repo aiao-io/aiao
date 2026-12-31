@@ -44,7 +44,7 @@ async function packageRoot(from: string): Promise<string> {
     if (await isOwnPackage(current)) return current;
     if (path.dirname(current) === current)
       throw new Error(
-        `Cannot find the ${packageName} package above ${from}: when the server is bundled into another file, pass the directories explicitly (migrations, platform, team and baseline of InstallOptions)`
+        `Cannot find the ${packageName} package above ${from}: when the server is bundled into another file, pass the directories explicitly (migrations, platform, team and baseline of InstallOptions). deploymentFiles() needs the installed package`
       );
   }
 }

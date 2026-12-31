@@ -15,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { buildEdge } from './build-edge.mjs';
 import { writeCaseList } from './case-list.mjs';
 import {
+  changedPlatformAdvice,
   contentVersion,
   deploymentFiles,
   edgeBundle,
@@ -29,7 +30,7 @@ import {
   unreleasedAdvice,
   unreleasedMark
 } from './package-manifest.mjs';
-import { unreleasedUses } from './released-platform.mjs';
+import { changedPlatform, unreleasedUses } from './released-platform.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspace = path.resolve(root, '../..');
@@ -81,7 +82,7 @@ await copy(path.join(root, 'supabase/migrations'), 'supabase/migrations');
 for (const file of [...installBaselines, ...deploymentFiles, ...packedFixtures])
   await copy(path.join(root, file), file);
 for (const script of packedPlatformSql) await copy(path.join(workspace, 'docker/sql', script), `docker/sql/${script}`);
-await buildEdge(path.join(staging, edgeBundle));
+const bundled = await buildEdge(path.join(staging, edgeBundle));
 const styles = await readFile(path.join(root, 'tailwind.css'), 'utf8');
 await writeFile(path.join(staging, 'tailwind.css'), packedStyles(styles));
 
@@ -104,3 +105,7 @@ execFileSync('npm', ['pack', '--silent', '--pack-destination', tarballs], { cwd:
 const tarball = `${manifest.name.replace('@', '').replace('/', '-')}-${version}.tgz`;
 console.info(`Packed ${manifest.name}@${version}: ${path.join(tarballs, tarball)}`);
 if (unreleased) console.warn(unreleasedAdvice(unreleased));
+else {
+  const changed = changedPlatform({ workspace, version: platformVersion, modules: bundled });
+  if (changed.length) console.warn(changedPlatformAdvice(platformVersion, changed));
+}

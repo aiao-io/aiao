@@ -64,7 +64,7 @@ tags: [collaboration, packaging, testing, deploy]
 - AC#6：代码做完了，等部署验收（CI 的 `admin-deploy-acceptance.yml`）整套跑过。打好的函数、本机主服务与回滚说明都随包交付，部署脚本从 `./server` 的 `deploymentFiles()` 取位置、只复制。守着它的检查：
   - 包里缺了哪份就打包失败（`packages/rx-collaboration/tests/package-manifest.spec.ts`「缺任何一份部署用的文件都报出」），装进仓库外的项目后都找得到（`pack-consumer`）；
   - 部署脚本、compose 文件再引用 `packages/` 下的目录或协作包的 Nx 任务，模板的越界检查就失败（`pnpm nx run rx-admin-template:boundary-check`，T16 的登记已清空）；
-  - 协作包还在本仓库里时，Nx 目标的 `dependsOn` 先构建它，漏了就查得出来（`rx-admin-template/deploy/scripts/build-prerequisites.spec.mjs`）。改用装好的包之后这几条依赖随 T32 去掉。
+  - 协作包还在本仓库里时，Nx 目标的 `dependsOn` 先构建它。脚本里常见的几种引用写法都认得，漏了依赖会报出（`rx-admin-template/deploy/scripts/build-prerequisites.spec.mjs`）。改用装好的包之后这几条依赖随 T32 去掉。
 - AC#7：还没有开始，由 T17 补。
 
 ## 技术笔记

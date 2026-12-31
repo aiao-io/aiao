@@ -22,6 +22,7 @@ const edgeBundle = path.join(here, '../supabase/functions/admin-collaboration/di
  * 把协作函数打成一个文件。
  *
  * @param {string} outfile 产物写到哪里
+ * @returns {Promise<string[]>} 打进去的每个文件的绝对路径
  */
 export async function buildEdge(outfile) {
   await mkdir(path.dirname(outfile), { recursive: true });
@@ -44,11 +45,13 @@ export async function buildEdge(outfile) {
     metafile: true,
     logLevel: 'warning'
   });
+  const modules = Object.keys(result.metafile.inputs);
   const bytes = Object.values(result.metafile.outputs).reduce((total, output) => total + output.bytes, 0);
   console.info(
     `Edge bundle: ${path.relative(process.cwd(), outfile)} (${(bytes / 1024).toFixed(0)} KiB, ` +
-      `${Object.keys(result.metafile.inputs).length} modules)`
+      `${modules.length} modules)`
   );
+  return modules.map(file => path.resolve(file));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await buildEdge(edgeBundle);

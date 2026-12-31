@@ -170,7 +170,7 @@ pnpm nx run rx-collaboration:pack
 | `edgeMainService` | `scripts/edge-runtime/main/`              | 本机 `supabase/edge-runtime` 容器的主服务；托管的 Supabase 用不到 |
 | `migrationNotes`  | `supabase/migrations.json`                | 每份迁移能不能回滚、出错怎样向前修                                |
 
-函数里带着打包那一刻的平台代码。应用把 `@aiao/*` 换成别的版本，网页跟着变，函数不变；要换就换协作包的 tgz。
+函数里带着打包那一刻的平台代码。应用把 `@aiao/*` 换成别的版本，网页跟着变，函数不变；要换就换协作包的 tgz。两次发布之间打的包，函数里的平台代码可能比声明的版本新：打进去的平台包发布之后改过源码时，打包会列出是哪些，但不停下。
 
 **打包时核对平台版本。** 文件包声明的 `@aiao/*` 版本取自 `packages/rx` 的版本号，`main` 在两次发布之间用的却是还没发布的平台源码。所以打包先拿发布标签 `v<平台版本>` 里的平台源码，对协作包做一次类型检查：用到了那个版本里没有的包、入口、导出、参数或字段就停下，逐条列出是哪个包、哪个导出、用在哪里。安装数据库用的 SQL（随包的平台 SQL，和从 `@aiao/rx-plugin-team` 读的 `rx_team` SQL）再逐份与标签里的比内容，改过或标签里没有的同样停下。
 

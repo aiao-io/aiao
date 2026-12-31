@@ -112,6 +112,19 @@ export function unreleasedAdvice({ platform, uses }) {
   ].join('\n');
 }
 
+/**
+ * 协作函数里带着发布之后改过的平台代码时提醒打包的人：类型没变，所以不拦。
+ *
+ * @param version 文件包声明的 `@aiao/*` 版本
+ * @param packages `changedPlatform()` 的结果
+ */
+export const changedPlatformAdvice = (version, packages) =>
+  [
+    `The Edge Function in this package contains platform code changed after v${version}, while the host uses @aiao/* ${version}:`,
+    ...packages.map(name => `  - ${name}`),
+    'The types still match, so this is not an error. Check that the function works with the released client packages.'
+  ].join('\n');
+
 /** 入口或命令指向的文件，相对包根。 */
 const filesOf = target =>
   [...new Set(typeof target === 'string' ? [target] : Object.values(target))].map(file => file.replace(/^\.\//, ''));
