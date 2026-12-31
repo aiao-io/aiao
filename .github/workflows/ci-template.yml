@@ -277,6 +277,11 @@ jobs:
       - name: Requirements consistency gate
         run: pnpm audit:requirements
 
+      # 协作包 README 里指向模板的链接固定在模板搬走之前的提交，上一步只查相对链接，查不到它们。
+      # 核对要读那次提交，只有本 job 检出了完整历史；单测任务只检出最新一次提交，会跳过这一条。
+      - name: Collaboration README pinned links gate
+        run: node packages/rx-collaboration/scripts/check-doc-links.mjs
+
       # 校验 **PR 标题**而不是分支上的中间提交：本仓库走 squash merge，
       # 落到 main 的只有 GitHub 用 PR 标题生成的那一条（`main` 上的
       # `feat(...): ... (#7)` 就是这么来的）。理由详见 scripts/commit-lint.mjs 头注释。
@@ -324,8 +329,8 @@ jobs:
           TARGETS=(
             lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-memory
             e2e e2e-remote cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
-            ai-example release-consumers headless-consumer search-ci bench-working-tree-ci bench-sortable-batch
-            test-sql
+            ai-example release-consumers headless-consumer pack-consumer search-ci bench-working-tree-ci
+            bench-sortable-batch test-sql
           )
           if [ "$RUN_MODE" = "affected" ]; then
             pnpm exec nx affected -t "${TARGETS[@]}" --base="$NX_BASE" --head="$NX_HEAD" --explain="$RUNNER_TEMP/affected.json"
@@ -381,6 +386,7 @@ jobs:
           AI_EXAMPLE_JSON=$(projects_json ai-example)
           RELEASE_CONSUMERS_JSON=$(projects_json release-consumers)
           HEADLESS_CONSUMER_JSON=$(projects_json headless-consumer)
+          PACK_CONSUMER_JSON=$(projects_json pack-consumer)
 
           # 桌面链路是否被本次 diff 触碰。路径清单与 release-desktop.yml 的
           # `on.pull_request.paths` 同源（少了 workflow 基建那几条：它们只用于触发，
@@ -449,7 +455,7 @@ jobs:
           INTEGRATION=$(jq -r 'sort | join(",")' <<<"$INTEGRATION_JSON")
           RUST=$(jq -r 'sort | join(",")' <<<"$RUST_JSON")
 
-          # extras：七个不属于常规 lane 的 target，共用一个 job。前三个此前完全没进过 CI。
+          # extras：八个不属于常规 lane 的 target，共用一个 job。前三个此前完全没进过 CI。
           #   check-doc-code     文档里的代码块能否编译（website）
           #   api-docs           TypeDoc 能否产出（website）—— 挂了等于发布日才发现文档站崩了
           #   audit-secrets      扫**已构建产物**里有没有泄漏的凭据（dev-rx-supabase）
@@ -460,12 +466,16 @@ jobs:
           #   release-consumers  发布 tarball 的隔离消费验证（@aiao/source，US-602 AC#8）
           #   headless-consumer  四个模型包 /headless 构建产物（US-403）与 PGlite 适配器 OPFS 模式的工作区外消费验证（@aiao/source）；
           #                      根 project.json 用 implicitDependencies 依赖这四个包，只改模型包也会让它进 affected
-          # 后五个都 dependsOn build；audit-secrets / audit-lazy-backend 是这一组里仅有的两道有安全/隐私含义的门禁 ——
+          #   pack-consumer      协作包打成 tgz、装进工作区外的两个空项目（应用、应用的测试）再逐个入口载入
+          #                      （rx-collaboration，US-605、US-345）；
+          #                      它的 inputs 是包的内容、依赖的平台包与随包的平台 SQL，只改用例或测试页不会选中
+          # 后六个都 dependsOn build；audit-secrets / audit-lazy-backend 是这一组里仅有的两道有安全/隐私含义的门禁 ——
           # 前者防凭据外泄，后者防桌面传输客户端代码进浏览器 bundle（US-505 AC#10）。
           # 并集只算这一次，下面的 summary 直接读它：两处各写一遍清单，加 target 时漏改一处就会表里不一。
           EXTRAS_JSON=$(jq -c -n --argjson a "$DOC_CODE_JSON" --argjson b "$API_DOCS_JSON" --argjson c "$AUDIT_SECRETS_JSON" \
             --argjson d "$LAZY_BACKEND_JSON" --argjson e "$AI_EXAMPLE_JSON" --argjson f "$RELEASE_CONSUMERS_JSON" \
-            --argjson g "$HEADLESS_CONSUMER_JSON" '($a + $b + $c + $d + $e + $f + $g) | unique')
+            --argjson g "$HEADLESS_CONSUMER_JSON" --argjson h "$PACK_CONSUMER_JSON" \
+            '($a + $b + $c + $d + $e + $f + $g + $h) | unique')
           EXTRAS=$(jq -r 'join(",")' <<<"$EXTRAS_JSON")
 
           # e2e 矩阵由 scripts/ci/plan-e2e-jobs.mjs 生成：短任务合并进同一个 job（省并发位，
@@ -1531,8 +1541,8 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('apps/dev-rx-tauri/src-tauri/Cargo.lock', 'packages/rx-adapter-tauri/rust/Cargo.lock') }}
 
   # ---------------------------------------------------------------------------
-  # extras：七个进不了别的 job 的 target，共用一个 job（各自单开要多交七次
-  # ~74s 的 checkout + pnpm install，还多占六个并发位）。
+  # extras：八个进不了别的 job 的 target，共用一个 job（各自单开要多交八次
+  # ~74s 的 checkout + pnpm install，还多占七个并发位）。
   #
   #   check-doc-code      文档里的代码块能否编译 —— 文档腐烂唯一的自动化防线
   #   api-docs            TypeDoc 能否产出；挂了会在发布文档站那天才暴露
@@ -1551,8 +1561,13 @@ jobs:
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
   #                       再用 PGlite 适配器的构建产物，在 Vite 开发与生产两种模式下于 chromium 里打开 OPFS 库、写入并重连读回。
   #                       同一目标还用 esbuild 打包四个模型包的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
+  #   pack-consumer       协作包以文件交给别的仓库安装，不发布 npm（US-605、US-345）：真实打包，和它要的平台包一起按隔离方式装进
+  #                       工作区外的两个空项目。应用不装可选 peer：正式入口逐个载入（命令服务的在 Node 里，浏览器的在 chromium 里）、
+  #                       两个命令各起一次，再核对生成的样式；应用的测试装上可选 peer，载入四个 ./testing* 入口。
+  #                       另外核对应用自己装着别的版本的可选 peer 时不冲突。
+  #                       打包脚本拿发布标签核对用没用没发布的平台能力，所以要先取标签。
   #
-  # 后五个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
+  # 后六个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
   extras:
     name: extras
     needs: setup
@@ -1572,8 +1587,15 @@ jobs:
           # 三个 Angular 生产构建，加上下面 TypeDoc 那 26 个包的产物。
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
-      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例，headless-consumer 在 chromium 里开 PGlite 的 OPFS 库
+      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例，headless-consumer 在 chromium 里开 PGlite 的 OPFS 库，
+      # pack-consumer 在 chromium 里载入协作包的浏览器入口
       - uses: ./.github/actions/playwright-chromium
+
+      # pack-consumer 打协作包时拿发布标签里的平台源码比对，浅克隆默认不带标签。
+      # --no-filter：checkout 的 `filter: tree:0` 会记在 origin 上，照它只取得到标签的提交；比对要读标签里约五千个文件，
+      # 与 HEAD 不同的会一个一个临时下载（离上次发布越远越多，隔一个版本就有约四百个），断一次整个 job 就红。
+      - name: Fetch release tags
+        run: git fetch --no-tags --no-filter --depth=1 origin '+refs/tags/v*:refs/tags/v*'
 
       # api-docs 的 TypeDoc 用**每个包自己的** tsconfig 编译 src/index.ts，跨包 import
       # 走 node_modules → workspace link → package.json exports → dist。没有产物就是
@@ -1593,7 +1615,7 @@ jobs:
           echo "typedoc packages: $TYPEDOC_PKGS"
           pnpm exec nx run-many -t build -p "$TYPEDOC_PKGS" --output-style=stream
 
-      # 不加 --nxBail：一轮看全五个的结果。
+      # 不加 --nxBail：一轮看全所有目标的结果。
       #
       # --parallel=1 是刻意的，不是保守：两道产物审计都声明 `dependsOn: ["build"]`，
       # 会把三个 demo 依赖的那批 @aiao 包全建一遍；而 api-docs 的 TypeDoc
@@ -1606,7 +1628,7 @@ jobs:
           PROJECTS: ${{ needs.setup.outputs.extras_projects }}
         run: |
           pnpm exec nx run-many -t check-doc-code api-docs audit-secrets audit-lazy-backend ai-example release-consumers \
-            headless-consumer -p "$PROJECTS" --output-style=stream --parallel=1
+            headless-consumer pack-consumer -p "$PROJECTS" --output-style=stream --parallel=1
 
   # ---------------------------------------------------------------------------
   # benchmarks/scripts/search-ci.mjs 自己起 vite dev server 再用 Playwright 驱动页面，

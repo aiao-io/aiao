@@ -2,13 +2,32 @@
 
 `@aiao/rx-collaboration` 是多人协作的完整实现：分支、版本、变更请求、审核、合并、推送与拉取，加上成员与权限、通知、讨论和审计。它包含浏览器里的协作界面（原生 DOM，不绑定框架）、本机库、命令服务（Node 或 Supabase Edge Function）和数据库的安装与核对。
 
-- **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](../../rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
+- **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为部署的发布清单按文件名和 sha256 登记每份迁移，改了内容就会被当成另一份。
-- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
-- **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
+- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、三份安装基线（协作包自己的、示例业务加在它上面的、宿主模式的）和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。每份迁移能不能回滚、怎样回滚、出错怎样向前修，登记在 `supabase/migrations.json`（不进 tgz）。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式与带应用目录的安装都不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；文件名、内容和顺序都没有变。安装没有账本，每次把全部幂等的迁移从头执行一遍。
+- **全栈浏览器用例不在这里。** 三端应用的在 [`rx-admin-template/apps/fullstack-e2e/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/apps/fullstack-e2e/)；本包自己的一组（不带框架的测试页，只跑中文）与技术验证在 [`apps/rx-collaboration-e2e/`](../../apps/rx-collaboration-e2e/)。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
+
+## 编号说明
+
+源码注释、迁移、用例与本文引用的编号，多数来自 Admin Template 的需求目录。模板要搬到自己的仓库，原来的需求作为历史随它走，代码里的编号不改。下面的链接固定在搬走之前的 `1196d0fb`，模板搬走之后照样打得开。
+
+| 编号                         | 指什么                                                                                                                 | 到哪里查                                                                                                                                                                                                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `C01`～`C14`                 | 协作契约：状态、并发、权限、推送与拉取的规则                                                                           | [docs/contract.md](docs/contract.md)（不随 tgz 交付），协作包的规则以它为准。旧的说法、每条归哪条故事，以及 C14 里凡是讲商品、订单、购物车与用户端的条文，在[原契约](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/collaboration-contract.md) |
+| `ADMIN-US-*`                 | Admin Template 的用户故事。`AC#3` 是那条故事「验收标准」表的第 3 行，「步骤三」「阶段 E2」是那条故事自己分的步骤与阶段 | [状态总览](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/status-overview.md)列出故事，点标题打开；撤回与归档的 7 条在[归档目录](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/requirements/archive/collaboration/)          |
+| `ADMIN-EPIC-*`               | 一组相关的故事                                                                                                         | [epics 目录](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/requirements/epics/)                                                                                                                                                                            |
+| `D-*`                        | 产品决策                                                                                                               | [decisions.md](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/decisions.md)，每条一节，标题以编号开头                                                                                                                                          |
+| `V1`～`V10`                  | ADMIN-US-226 的技术验证项                                                                                              | [验证记录](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/plans/sync-workbench-validation-verification.md)                                                                                                                                     |
+| `US-*`（没有 `ADMIN-` 前缀） | 平台的用户故事                                                                                                         | [平台的状态总览](../../requirements/status-overview.md)                                                                                                                                                                                                                      |
+
+- 写成「C05 修订第 ① 项」的，在契约的那一节里按「修订第 ① 项」找。
+- `D-45` 第 1 项、`D-54` 第 1 与第 2 项、`D-55`、`D-56` 是原契约写成之后定的，原契约没有跟着改；现行契约已经照它们写，在 C03、C05、C09、C12 与 C14。
+- 写成「构建计划 C15」「判据 C24」的，以及同一处的 `X6`、`T13`、`S3`、`§6`，是 ADMIN-US-290（服务端迁到平台）的构建计划里的条目，与契约的 C01～C14 无关。阶段 E2 与 F 的计划是 [us290-e2-tasks.md](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/plans/us290-e2-tasks.md)；更早几个阶段的计划没有入库，做法与结论写在 [ADMIN-US-290](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 的验收证据里。
+
+协作包以后的故事用平台编号，归 [epic-019](../../requirements/epics/epic-019-collaboration-package-delivery.md)。
 
 ## 运行方式
 
@@ -56,7 +75,7 @@ Edge Function 的三个身份校验变量用 `ADMIN_` 前缀：Supabase 不接�
 2. **账号删除后的残留窗口**：在 Auth 里删除账号不会让已签发的 access token 失效。它在过期前仍能通过本服务、PostgREST 与 Realtime 的本地验签，残留窗口最长等于 access token 有效期；缩短有效期即收窄窗口。需要立即切断时，先在工作台里撤销该成员（见下一条）。
 3. **工作台级撤权即时生效**：撤权命令的事务完成后，下一条命令的成员校验、PostgREST 的每次读取（投影条件按成员行判定）立即拒绝；同一事务广播撤权事件，其他成员的页面立即把他移出在线列表，他自己的页面立即锁定；他若绕过页面继续监听频道，Realtime 在他下次刷新令牌或重连时按 RLS 重新鉴权并关闭频道，最迟到令牌过期为止，期间频道里只有修订号、类别与标识，没有业务内容。
 
-安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
+安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。应用有自己的表时，用 `ADMIN_INSTALL_APPLICATION` 把它的迁移一起装上，见[带上应用自己的迁移](#带上应用自己的迁移)。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:install
@@ -90,7 +109,7 @@ NX_NO_CLOUD=true pnpm nx run rx-collaboration:serve-api
 
 命令入口打包成 Supabase Edge Function，与 Node 服务共用同一个处理函数、领域引擎与仓储（ADMIN-US-220）。`src/server/edge.ts` 是 Deno 入口，`nx run rx-collaboration:build-edge` 用 esbuild 把它连同所需的 `@aiao/rx`、`@aiao/rx-plugin-team/server`（平台的命令入口与引擎）、`@aiao/rx-plugin-working-tree/exchange`（交换格式的纯函数，见「版本协议与存储」）、`@aiao/supabase-jwt`、`@aiao/error-reporting` 与 `pg` 打成自包含的 ESM 产物 `supabase/functions/admin-collaboration/dist/collaboration.js`（约 0.7 MB，构建时打印大小），平台包都按包的 `exports` 解析到各自的 dist（不读 tsconfig 的 paths），函数目录的 `index.ts` 只导入它。产物不进仓库：随时可由构建重现，部署与本地起函数的 Nx 目标都先依赖构建，避免仓库里留一份与源码不一致的生成物。
 
-部署步骤（在仓库的 `packages/rx-collaboration/` 目录执行 Supabase CLI，在别的目录执行时加 `--workdir <仓库>/packages/rx-collaboration`：CLI 按当前目录下的 `supabase/functions/` 找函数，2026-12-24 之前要在 `rx-admin-template/` 执行；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](../../rx-admin-template/deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
+部署步骤（在仓库的 `packages/rx-collaboration/` 目录执行 Supabase CLI，在别的目录执行时加 `--workdir <仓库>/packages/rx-collaboration`：CLI 按当前目录下的 `supabase/functions/` 找函数，2026-12-24 之前要在 `rx-admin-template/` 执行；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
 
 1. **安装**：上文的 `rx-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。
 2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run rx-collaboration:service-role`。
@@ -121,7 +140,7 @@ NX_NO_CLOUD=true pnpm nx run rx-collaboration:serve-api
 |                                 5000 | 161 ms |       383 ms |  650 ms |                  13 MB |
 | 10000（全部主干记录，请求 1.44 MiB） | 453 ms |       859 ms | 1423 ms |                  48 MB |
 
-上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（当时整棵工作树总是形成一个版本，客户端不拆分）。交换格式下的复测（2026-11-18，[结果](../../rx-admin-template/requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
+上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（当时整棵工作树总是形成一个版本，客户端不拆分）。交换格式下的复测（2026-11-18，[结果](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
 
 ## 装进别的仓库
 
@@ -137,7 +156,7 @@ pnpm nx run rx-collaboration:pack
 { "dependencies": { "@aiao/rx-collaboration": "file:vendor/aiao-rx-collaboration-<版本>.tgz" } }
 ```
 
-`@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。
+`@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。只有测试入口要的几个库是可选 peer，应用不用测试入口就不必装；其中第三方的几个不限版本，不会和应用自己装着的冲突，见[测试支持](#测试支持)。
 
 **打包时核对平台版本。** 文件包声明的 `@aiao/*` 版本取自 `packages/rx` 的版本号，`main` 在两次发布之间用的却是还没发布的平台源码。所以打包先拿发布标签 `v<平台版本>` 里的平台源码，对协作包做一次类型检查：用到了那个版本里没有的包、入口、导出、参数或字段就停下，逐条列出是哪个包、哪个导出、用在哪里。安装数据库用的 SQL（随包的平台 SQL，和从 `@aiao/rx-plugin-team` 读的 `rx_team` SQL）再逐份与标签里的比内容，改过或标签里没有的同样停下。
 
@@ -151,29 +170,88 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 
 这样打出的版本是 `<平台版本>-unreleased.h<内容摘要>`，包里 `package.json` 的 `aiaoUnreleased` 记着缺哪些。列出的如果是 `@aiao/*` 的能力或 `rx_team` SQL，使用方必须同时装没发布的平台包，只装 npm 上的那个版本会在构建、装库或运行时失败；如果只是 `docker/sql/` 下的文件，它们已经随包带上，平台包照旧用 npm 上的版本，只是数据库会装上没发布的脚本（宿主模式升级旧库还要用到同一版的 `entityTablesSql()`，见[升级平台 SQL](#升级平台-sql)）。按 `-file.h` 认版本的检查（例如 aiao-media 的 `scripts/ci/rx-version.mjs`）会拒收它。平台发布之后重新打一份换上。没有缺的能力时，带不带开关打出的包相同。
 
-| 入口              | 内容                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                 |
-| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                          |
-| `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                           |
-| `./messages`      | 界面词条                                                                                                                                                                  |
-| `./page`          | 应用在工作台里放自己的页面时用的控件与判定，见「应用自己的页面与本机数据」                                                                                                |
-| `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                          |
-| `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
-| `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                       |
+**连平台包一起打。** 使用方要试没发布的平台时，在仓库根执行 `pnpm pack:platform --out=<目录>`：全部发布包与协作包一次打好，附一份 `manifest.json`，记着源码的 `commit`、平台版本与每个文件的 sha256。
+
+**试装。** `pnpm nx run rx-collaboration:pack-consumer` 打一个包，和它要的平台包一起装进仓库外的两个空项目。装之前先核对：应用自己装着别的版本的 TypeScript、Playwright 与 happy-dom，也不和协作包冲突。一个当作应用，不装可选 peer：正式入口逐个载入，两个命令各起一次，再核对 Tailwind 生成的样式里没有测试文件的类名。另一个当作应用的测试，装上可选 peer，载入四个测试入口。空项目里每个包只看得见自己声明的依赖，入口与命令用到却没声明的包在这里报错，只在类型声明里用到的也算。改到包的内容、它依赖的平台包或随包的平台 SQL 时，CI 会跑它。
+
+| 入口              | 内容                                                                                                                                                                                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                                                                                                                              |
+| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                                                                                                                                       |
+| `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                                                                                                                                        |
+| `./messages`      | 界面词条                                                                                                                                                                                                                                                                               |
+| `./page`          | 应用在工作台里放自己的页面时用的控件与判定，见「应用自己的页面与本机数据」                                                                                                                                                                                                             |
+| `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                                                                                                                                       |
+| `./server`        | 命令服务的装配、安装与核对，以及脚本要用的只读访问 `CollaborationReader`、发命令的翻译 `entryRequestOf()` / `adminReplyOf()` 与权限常量。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
+| `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                                                                                                                                    |
+| `./testing*`      | 四个入口，只给应用的测试用，见[测试支持](#测试支持)                                                                                                                                                                                                                                    |
+
+**在本仓库里。** 同一个入口有两份：Vite、Angular、vitest 与 tsc 用源码（前两个与 tsc 靠配置里的 `@aiao/source` 条件，vitest 靠 `scripts/source-alias.mjs`，按路径引用本包源码的 esbuild 打包脚本用它导出的插件）；普通 Node 脚本与 Playwright 用 `pnpm nx run rx-collaboration:build` 编译到 `dist/` 的那一份，布局与打出的包相同，另带脚本用的夹具。两个 e2e 项目的类型检查也读 `dist/` 里的类型声明，与 Playwright 加载的是同一份。用到 `dist/` 的 Nx 目标要依赖 `build`；不经 Nx 直接用 `node` 或 `tsc` 跑时先自己构建一次，改了源码再构建。`.` 与 `./testing` 引入表格库 VTable，它的产物普通 Node 加载不了，脚本用其余入口。
 
 **从带订单的旧包升级。** 订单原来在这个包里，现在是模板自己的业务。以前装的 tgz 如果用到下面这些，换包时要一起改；没用到就不用动：
 
-| 去掉的                                                                         | 改用                                                                                                                                  |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `.` 的订单导出（`OrderBook`、`mountOrderPage()`、`orderDatabaseOptions()` 等） | 从 [`rx-admin-template/packages/orders/`](../../rx-admin-template/packages/orders/) 复制源码，或自己写页面，控件取自 `/page`          |
-| `./auth` 的 `ORDER_PAGE`                                                       | 自己写一份 `WorkbenchPageEntry`                                                                                                       |
-| `mountAccount({ deviceData: { orderDatabase } })`                              | `registerAppLocalData()`                                                                                                              |
-| 功能权限表的 `orders-*` 四行                                                   | 自己的功能表，用 `appFeatureState()` 判定                                                                                             |
-| 订单的 141 条词条                                                              | `registerMessages()`，译文放进自己的翻译运行时                                                                                        |
-| 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面 |
+| 去掉的                                                                         | 改用                                                                                                                                                                 |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` 的订单导出（`OrderBook`、`mountOrderPage()`、`orderDatabaseOptions()` 等） | 从 [`rx-admin-template/packages/orders/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/packages/orders/) 复制源码，或自己写页面，控件取自 `/page` |
+| `./auth` 的 `ORDER_PAGE`                                                       | 自己写一份 `WorkbenchPageEntry`                                                                                                                                      |
+| `mountAccount({ deviceData: { orderDatabase } })`                              | `registerAppLocalData()`                                                                                                                                             |
+| 功能权限表的 `orders-*` 四行                                                   | 自己的功能表，用 `appFeatureState()` 判定                                                                                                                            |
+| 订单的 141 条词条                                                              | `registerMessages()`，译文放进自己的翻译运行时                                                                                                                       |
+| 商品的 7 条词条（4 个标签与合并被拒的 3 句说明）                               | 同上，写法见 [`rx-admin-template/packages/orders/src/messages.ts`](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/packages/orders/src/messages.ts)  |
+| 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面                                |
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
+
+### 带上应用自己的迁移
+
+库归应用独用，应用又有自己的表、函数或触发器时，把它们放进一个目录，和协作包一起装、一起核对：
+
+```text
+<应用目录>/
+  migrations/*.sql         应用的迁移
+  install-baseline.json    应用自己那部分安装基线，由下面的命令生成
+```
+
+```bash
+export ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_APPLICATION=/绝对路径/应用目录
+pnpm exec rx-admin-collaboration --install
+pnpm exec rx-admin-collaboration --verify-install
+```
+
+程序里对应 `installAdmin(connection, { application })` 与 `verifyInstallSet(connection, { application })`，`application` 是目录。本仓库的 `tests/fixtures/sample-application/` 是一个完整的例子，不进 tgz。
+
+- **次序。** 协作包的迁移全部执行完，再按文件名执行应用的。每次安装都从头执行一遍，所以应用的迁移也要能重复执行。这样安装时不装示例业务（商城）。
+- **每个迁移恰好一个事务**，`BEGIN;` 开头、`COMMIT;` 结尾，`COMMIT;` 前面紧挨着下面这一段。它找出读了成员数据却不核对邮箱验证的函数与视图，有就报错，整个文件回滚。少了这一段的目录，安装在动库之前就拒绝；装好以后再手工加进去的，`--verify-install` 会报出来。
+
+```sql
+DO $$
+DECLARE
+  v_paths text;
+BEGIN
+  SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
+  IF v_paths IS NOT NULL THEN
+    RAISE EXCEPTION 'read checks without email verification: %', v_paths
+      USING ERRCODE = '55000', HINT = 'Decide in a function with admin_private.can_read(), in a view or policy with admin_private.caller_can_read() plus admin_private.caller_verified(), or call admin_private.caller_verified() in the condition';
+  END IF;
+END $$;
+```
+
+- **可以换掉两个平台函数**：`rx_caller_buckets()`（能读哪些分区）与 `rx_caller_can_edit()`（能不能看一行的变更历史）。升级平台 SQL 时，安装在同一个事务里把应用的版本放回去，中途不会出现平台默认的版本。授权函数 `rx_caller_grants()` 归协作包，不能换。
+- **基线只写应用新增的东西**，加上换掉的那两个函数的摘要；挂在 `rx_team.records` 上的触发器也写在里面。改写了协作包的条目，或者带了角色、成员命令的守卫，安装在动库之前停下，逐条列出。
+- **协作包的其他函数与视图都不要改写**，`admin_private` 里的也一样，例如决定谁能读的 `can_read()`；应用自己的函数放进这个模式时，名字不要撞上。下面生成基线的命令会比对，改写或删掉了哪一个就报错，不写文件。安装与 `--verify-install` 多半认不出来，所以迁移每次改过都要重新生成基线。
+- **登记日志**用例子里的 `ensure_sync_registration()`：没登记过才登记，一致时什么都不做，有偏差就停下来写明是哪一项。协作包不替应用准备它，照抄进自己的迁移。
+- **以后每次安装与核对都给同一个目录。** 漏给或给错时，只要库里登记过日志的表有协作包和给出的应用都不认识的，安装就在执行平台脚本之前停下，写明是哪几个，库里没有变化。
+- **应用一张表都没登记过时认不出来。** 这时漏给目录，示例业务会装进应用的库：多出商城的表与触发器，上面那两个平台函数也换成商城的版本。之后再给对目录也会被拒绝，因为库里有商城登记的表。已经这样了，就恢复装之前的备份；或者照本仓库 `supabase/migrations.json`（不进 tgz）里那六份商城迁移的 `rollback`，从最后一份往前执行反引号里的语句，再带上目录装一次。
+
+迁移变了就重新生成基线。给一个空的 Supabase 库，只为生成用，用完删掉：
+
+```bash
+ADMIN_OWNER_DATABASE_URL=<空库> ADMIN_INSTALL_APPLICATION=/绝对路径/应用目录 pnpm exec rx-admin-collaboration --application-baseline
+```
+
+它装好协作包，执行应用的迁移，把多出来的写进 `install-baseline.json`。评审时逐行看差异：多出来的执行权与表权限，就是新开的口子。在本仓库里对应的是 `pnpm nx run rx-collaboration:application-baseline`。
+
+宿主模式不收应用目录：那种装法由应用自己执行迁移，见下一节。
 
 ### 装进已有业务的数据库
 
@@ -225,11 +303,15 @@ $$;
 
 命令服务以专用角色连库，那里没有 `auth.uid()`，这个函数管不到它：同一个判断要在下面的令牌校验里再做一次。
 
-**合并事务里的检查**：宿主的触发器可以拒绝一次合并，整笔回滚。用 SQLSTATE `ZA001`（`hostRefusalState`），消息原样显示给用户，`DETAIL` 是给程序看的原因，可以不给：
+**合并事务里的检查**：宿主的触发器可以拒绝一次合并，整笔回滚。用 SQLSTATE `ZA001`（`hostRefusalState`），消息原样显示给用户，`DETAIL` 是给程序看的原因，可以不给。[带应用目录](#带上应用自己的迁移)的安装也这样写：
 
 ```sql
-RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
+RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
 ```
+
+英文界面要显示译文时，做两件事：用 `registerMessages()` 登记同一句原文，再把这句的中英文都放进应用自己的翻译运行时，键是 `collaboration.<中文原文>`，见[「补词条」](#应用自己的页面与本机数据)。只登记、不放词条，中英文界面显示的都是这个键。译文按整句原文查找，所以消息要写成固定的一句：带取值的（例如写进模板名）找不到译文，哪种界面都显示原文，也不要登记。
+
+触发器往自己的表里写、又有唯一约束时，不要让唯一冲突自己报出来：命令服务只会把整笔重来几次，还不行就回服务错误。写成 `INSERT … ON CONFLICT DO NOTHING`，紧接着另起一条查询看这一行归谁，不是自己的就用 `ZA001` 拒绝。两次合并同时抢一个值时，后到的会等先到的结束，再得到准确的说明。
 
 #### 先记下自己的授权
 
@@ -830,7 +912,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 两个入口都有 `GET /health`（不要求令牌，`server/health.ts`）：并行探测数据库（以命令入口自己的连接池、专用角色读一行工作台行，连通、认证与授权都在其中）与 Auth（带公开 key 访问 `<SUPABASE_URL>/auth/v1/health`），每项 3 秒时限；全部可用回 200，任一不可用回 503。响应是 `{ status, entry, release, checks: { database, auth } }`，每项只有状态、耗时与可公开的原因（`timeout` / `error` / `status`，以及 SQLSTATE、系统错误码或 HTTP 状态），不带连接串、密钥、令牌或错误原文。
 
-未处理错误（请求处理中抛出的非业务错误，回 500 `internal`）与连接池里空闲连接的错误交给可插拔的上报器（公共包 `@aiao/error-reporting`，装配时可经 `collaborationRuntime(env, entry, { reporter })` 注入）：默认总是写一行 `AIAO_ERROR <JSON>` 到函数日志 / 标准错误，配置了 `ADMIN_ERROR_REPORT_URL` 时另 POST 给收集器（2 秒超时，投递失败只记一行原因）。报告只带时刻、入口、发布标识、来源、请求的方法与路径（不含查询串、请求头与请求体）、命令的操作 ID、错误名、消息、SQLSTATE、详情与堆栈，包装过的错误另带原错误的前四项，全部先脱敏：去掉 JWT、`Bearer` / `Basic` 凭据、Supabase API key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串与 6～10 位数字（验证码），保留 UUID 标识、SQLSTATE 与堆栈行列号；SQL 文本与绑定参数从不进入报告（脱敏负例在 `packages/error-reporting/src/reporting.spec.ts`）。部署、监控接入与演练见 [部署与运维手册](../../rx-admin-template/deploy/README.md)。
+未处理错误（请求处理中抛出的非业务错误，回 500 `internal`）与连接池里空闲连接的错误交给可插拔的上报器（公共包 `@aiao/error-reporting`，装配时可经 `collaborationRuntime(env, entry, { reporter })` 注入）：默认总是写一行 `AIAO_ERROR <JSON>` 到函数日志 / 标准错误，配置了 `ADMIN_ERROR_REPORT_URL` 时另 POST 给收集器（2 秒超时，投递失败只记一行原因）。报告只带时刻、入口、发布标识、来源、请求的方法与路径（不含查询串、请求头与请求体）、命令的操作 ID、错误名、消息、SQLSTATE、详情与堆栈，包装过的错误另带原错误的前四项，全部先脱敏：去掉 JWT、`Bearer` / `Basic` 凭据、Supabase API key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串与 6～10 位数字（验证码），保留 UUID 标识、SQLSTATE 与堆栈行列号；SQL 文本与绑定参数从不进入报告（脱敏负例在 `packages/error-reporting/src/reporting.spec.ts`）。部署、监控接入与演练见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)。
 
 浏览器端的 `CollaborationController` 按需读取并缓存这些内容：版本与合并预览不可变，按 ID 缓存；主干数据按工作台页的 `head` 缓存，`head` 变化即失效；版本历史（`commitHistory`，主干或变更请求的来源分支）按分支与头缓存已读的页，头变化即从第一页重读，`loadEarlierCommits` 读更早的一页；讨论线程的处理历史随工作台修订号失效；同一 ID 的并发读取只发一次请求。即时返回的读取接口（`commitContent`、`candidateContent`、`prDetail`、`sharedRecords`、`commitHistory`、`threadEvents`、`auditEvents`）未命中时返回 `undefined` 并在后台加载，加载完成后派发 `change`，界面先显示「正在加载」占位；打开分支、拉取与另存分叉不读版本内容，而是经平台的版本下载把版本导入工作台库（见「团队分支：工作台库与 working-tree」）；恢复到主干上的旧版本（ADMIN-US-258）是纯本机的：在本机主干头建一条仅在此设备的新分支，经平台 `tree.restore()` 把业务表恢复成目标版本，差异成为未推送的修改，不发云端命令。失败会提示一次，之后不自动重试，下一次刷新或用户操作再试。历史页（`/history`，ADMIN-US-258）按位置列出主干或任一条已登记分支的版本，新的在上、每页 50 个、末尾可加载更早的版本，每行另写改了几条记录（读取函数 `admin_commit_change_counts`）与来自哪条分支（合并预览 → 变更请求 → 分支），可任选两个版本对比净差异（`derive.ts` 的 `versionDiff()`）；变更请求的「版本」页签从新到旧分页列出来源分支的版本；每个版本、合并预览和审计时间线都只在 `<details>` 展开时才生成并加载内容，主干版本展开后另显示它的字段级变更表；尚未打开过的内容离线时不可用。
 
@@ -1041,17 +1123,42 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 ## 应用自己的页面与本机数据
 
-协作包的浏览器部分不认识任何业务（服务端还带着模板商城的示例迁移与订单命令，见开头）。应用要在工作台里放自己的页面、另开自己的本机库，用下面几个公开入口接进来，不改协作包的源码。例子是模板的订单包 [`rx-admin-template/packages/orders/`](../../rx-admin-template/packages/orders/)。不带框架怎样挂工作台本身，见 [`apps/rx-collaboration-e2e/page/`](../../apps/rx-collaboration-e2e/page/)；那一页没有登记自己的页面与数据。
+协作包的浏览器部分不认识任何业务（服务端还带着模板商城的示例迁移与订单命令，见开头）。应用要在工作台里放自己的页面、另开自己的本机库，用下面几个公开入口接进来，不改协作包的源码。例子是模板的订单包 [`rx-admin-template/packages/orders/`](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/packages/orders/)。不带框架怎样挂工作台本身，见 [`apps/rx-collaboration-e2e/page/`](../../apps/rx-collaboration-e2e/page/)；那一页没有登记自己的页面与数据。
 
 | 要做的事               | 入口                                                                                                                                                                                          |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 登记页面               | 一份 `WorkbenchPageEntry[]`，交给 `SpaceRouteBridge`、`spaceRouteOf()` 与菜单；`offlineShell: offlineShellFor(pages)` 让这些页面离线也打得开（页面的段写在离线外壳脚本地址的 `pages` 参数里） |
 | 登记另开的本机库       | `/auth` 的 `registerAppLocalData()`，在挂载账号菜单之前调用：它列进「此设备上的数据」，随工作台副本一起移除（必须给出库工厂 `database`），未推送的条数写进退出账号与退出工作台的确认框        |
-| 补词条                 | `/auth` 的 `registerMessages()`：登记之后 `tx()` 才把这些中文原文交给应用翻译；译文由应用放进自己的翻译运行时，键是 `collaboration.<中文原文>`                                                |
+| 补词条                 | `/auth` 的 `registerMessages()`：登记之后 `tx()` 才把这些中文原文交给应用翻译；中英文两份都由应用放进自己的翻译运行时，键是 `collaboration.<中文原文>`，缺了就显示这个键                      |
 | 判定自己的功能可不可用 | `/page` 的 `appFeatureState(feature, snapshotGrants(…))`：与内置功能同一套规则。界面不是安全边界，应用的服务端入口要自己判权限                                                                |
 | 用同一套控件画页面     | `/page`：对话框、按钮、表单控件、日期、图标、状态栏右侧的页面信息、未保存输入的登记、每个工作台的锁名与库名                                                                                   |
 
-**测试支持**（都不进 tgz）：`/testing` 是 Node 单测的夹具与三端契约断言；`/testing/source` 核对源码与文档（功能入口、权限组合、停用说法、安装入口、启用的主题，以及页面的词条、文字对比度、站内链接与命令去向）；`/testing/server` 是一次性 PostgreSQL 的集成用例夹具（要 Docker）；`/testing/e2e` 是 Playwright 用例的命令驱动与夹具服务客户端。全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
+## 测试支持
+
+四个入口随包交付，只给应用的测试用：
+
+| 入口               | 内容                                                                                                               | 在哪里用                                | 另外要装的                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------ |
+| `./testing`        | 本机库的 PGlite 夹具、三端契约断言、给控件用的 happy-dom 窗口                                                      | vitest                                  | `@aiao/rx-adapter-pglite`、`vitest`、`happy-dom` |
+| `./testing/source` | 核对源码与文档：功能入口、权限组合、停用说法、安装入口、启用的主题，以及页面的词条、文字对比度、站内链接与命令去向 | Node 里的单测                           | `typescript` 5 或 6                              |
+| `./testing/server` | 一次性 PostgreSQL 的集成用例夹具                                                                                   | Node 里的集成用例，要 Docker            | —                                                |
+| `./testing/e2e`    | 命令驱动与夹具服务的客户端                                                                                         | Playwright，先设好 `ADMIN_E2E_FIXTURES` | `@playwright/test`                               |
+
+- **不是稳定接口。** 换一个包就可能不兼容；不兼容的改动写进「装进别的仓库」里的升级表。
+- **不会进应用。** 正式入口或命令引用到测试助手、夹具，打包就停下，并写明是哪个入口、经过哪些文件。应用的 Tailwind 也不扫描它们（`@source not`，要 Tailwind 4.1 以上）。
+- **可选 peer 不限版本。** npm 与严格核对的 pnpm 拿可选 peer 的范围去比应用装着的那一份，不管它用不用测试入口，所以协作包不写范围，版本不合时安装不会提醒。`./testing/source` 要 TypeScript 5 或 6：7 的包根不再带编译器接口，载入不报错，调用才失败。`vitest` 另有限制：平台包（如 `@aiao/rx`）把自己的可选 peer `vitest` 钉在一个版本上，应用装着别的版本时仍会报冲突，那是和平台包的。
+- **与应用用同一份模块。** `installSyncWorkbench()` 这类助手改的是应用正在读的状态，所以放在同一个包里，不另外打一个。
+
+在别的仓库里用 `./testing`，要让 vitest 转换这几个包，不然它们由 Node 直接加载，而表格库的产物 Node 加载不了。`@ui-sdk/*` 也要：控件只在模块第一次载入时登记，转换之后 `installUiSdkDom()` 才能给每个新窗口再登记一次。
+
+```ts
+// vitest.config.ts
+export default defineConfig({
+  test: { server: { deps: { inline: ['@aiao/rx-collaboration', '@aiao/rx-model', /@ui-sdk/] } } }
+});
+```
+
+全栈用例的栈脚本（`scripts/e2e-own-stack.mjs`、`scripts/browser-server.mjs`）还不进 tgz。它们不写死应用，由环境变量 `ADMIN_E2E_APP` 指向的配置模块说明托管哪些产物、用哪份数据模式清单，形状见 `scripts/e2e-app.mjs`。
 
 ## 验证
 
@@ -1068,22 +1175,24 @@ NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 
 `test` 先扫一遍密钥（`rx-collaboration:secrets-check`）：本包与 `apps/rx-collaboration-e2e` 里被 git 跟踪的文件，只要有服务端角色的 JWT、`sb_secret_` 密钥、带口令的数据库连接串或私钥，就失败并写明文件与行号。用例要用假密钥时在运行时拼出来，不写成整段字面量。
 
-**已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](../../rx-admin-template/deploy/README.md)）。
+**已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)）。
 
 **三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.mjs`（编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、产品迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
 
 `test-integration` 里的命令契约测试（`contract.integration.spec.ts`）对 Node 入口与 Edge Function 入口各跑一遍同一套用例并要求结果逐项一致：两个入口都以专用角色经 transaction 模式的 PgBouncer 连一个干净的临时库，Edge Function 跑在按线上限额起的 `supabase/edge-runtime` 容器里。`e2e -c edge`（即 `ADMIN_E2E_COMMANDS=edge`）让三端的命令改打本机 Edge Function，不起任何 Node 协作服务。`test-deno` 把 `identity.spec.ts` 原样打包，先用 `deno test`、再在 Edge Runtime 的 worker 里各跑一遍。
 
-容量基准用同一镜像的临时 PostgreSQL，随版本数增长记录普通命令耗时、单次命令 WAL、工作台行与各行大小、工作台页（经只读投影读取，含各部分字节数）与版本历史页的体积，以及并发读取时写命令的等待；参数见 [脚本](scripts/workspace-growth-benchmark.mjs) 开头（`BENCH_SHARED=1` 先合并出 `BENCH_RECORDS` 条主干记录，`BENCH_COMMANDS` 选择要测的普通命令，`BENCH_BULK` 是每个测量点「上传一个改动多少条记录的版本」与「生成合并预览并合并这些改动」的改动条数，默认 100，结果在 `upload100Ms`、`candidateMerge100Ms` 与 `bulkChanges`），`BENCH_OUT` 指定结果文件，历次结果存于 [需求证据目录](../../rx-admin-template/requirements/plans/evidence/)：
+容量基准用同一镜像的临时 PostgreSQL，随版本数增长记录普通命令耗时、单次命令 WAL、工作台行与各行大小、工作台页（经只读投影读取，含各部分字节数）与版本历史页的体积，以及并发读取时写命令的等待；参数见 [脚本](scripts/workspace-growth-benchmark.mjs) 开头（`BENCH_SHARED=1` 先合并出 `BENCH_RECORDS` 条主干记录，`BENCH_COMMANDS` 选择要测的普通命令，`BENCH_BULK` 是每个测量点「上传一个改动多少条记录的版本」与「生成合并预览并合并这些改动」的改动条数，默认 100，结果在 `upload100Ms`、`candidateMerge100Ms` 与 `bulkChanges`），`BENCH_OUT` 指定结果文件，历次结果存于 [需求证据目录](https://github.com/aiao-io/aiao/tree/1196d0fb/rx-admin-template/requirements/plans/evidence/)：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:benchmark-growth
 ```
 
+这一项与上文「资源余量」的 `benchmark-edge` 在 CI 里由基准工作流 `.github/workflows/admin-benchmark.yml` 的 `collaboration` job 跑，手动触发时加 `-f job=collaboration` 就不起规模复测，两份报告在制品 `admin-collaboration-benchmark` 里。
+
 数据库集成测试使用临时 Docker PostgreSQL（`supabase/postgres` 镜像），先按本机隔离栈里 Realtime v2.102.3 建出的定义装上 `realtime.messages`、`realtime.topic()` 与 `realtime.send()`（`server/realtime-fixture.ts`），再执行全部迁移，验证 RLS 矩阵、广播、并发头比较与事务失败回滚；读取以 authenticated 角色加 JWT 声明经与 PostgREST 等价的读取源（`server/pg-read.ts`）走浏览器同一个 `CollaborationReader`。三端浏览器测试的拓扑与生产一致：命令入口（默认 Node 协作服务，`edge` 模式为 Edge Function 容器）以专用角色直接连这一轮的一次性 Supabase 栈自己的 PostgreSQL（迁移、专用角色口令与初始化由测试服务以迁移所有者执行），浏览器经该栈的 PostgREST 读取、经它的 Realtime 收私有频道的广播与在线状态，身份按该栈的 HS256 共享密钥本地验签。隔离栈的数据库端口没有发布到宿主机，测试服务在本机开一个 TCP 端口，经 `docker exec … nc` 原样转发字节（只是传输）。验证码由 Auth 的管理测试接口生成，再由真实 `verifyOtp` 验证，因此不代表生产 SMTP 投递已验收。每个用例的工作台标识 随机，结束时删除本轮建的工作台的全部行与测试账号；一次性栈在运行结束时整栈删除（见上文）。
 
-每次请求最多 4 MiB、单个分支最多 10000 条记录、单次最多 100 个版本、单个版本最多 10000 个单元。超限明确拒绝。这些是代码的硬上限；对外声明的合并规模是一次至多改动 5000 条记录，5001～10000 条不会被拒，只是不在声明之内（见[规模复测记录](../../rx-admin-template/requirements/plans/workbench-scale-verification.md#合并的总量上限)）。资产体量的记录改动一万条约 2.3 MiB，更宽的记录可能先撞到字节上限。Node 服务收完请求头最多等 10 秒、收完整个请求最多等 120 秒，超时返回 408 并断开连接；连接数上限、限流与 TLS 由部署环境的反向代理负责（Edge Function 由 Supabase 平台负责）。
+每次请求最多 4 MiB、单个分支最多 10000 条记录、单次最多 100 个版本、单个版本最多 10000 个单元。超限明确拒绝。这些是代码的硬上限；对外声明的合并规模是一次至多改动 5000 条记录，5001～10000 条不会被拒，只是不在声明之内（见[规模复测记录](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/plans/workbench-scale-verification.md#合并的总量上限)）。资产体量的记录改动一万条约 2.3 MiB，更宽的记录可能先撞到字节上限。Node 服务收完请求头最多等 10 秒、收完整个请求最多等 120 秒，超时返回 408 并断开连接；连接数上限、限流与 TLS 由部署环境的反向代理负责（Edge Function 由 Supabase 平台负责）。
 
-命令只加载、锁定并写回它涉及的行，单条命令的耗时与 WAL 不随工作台的历史长度增长；回执保留 30 天并在写事务中按批清理。审计只追加、不改写，热表 `public.admin_audit` 按策略归档（ADMIN-US-217 AC#6）：迁移所有者执行 `nx run rx-collaboration:audit-archive`（读 `ADMIN_OWNER_DATABASE_URL`），`ADMIN_AUDIT_ARCHIVE_AFTER_DAYS`（正整数天数）与 `ADMIN_AUDIT_KEEP_LATEST`（每个工作台热表保留的最新条数，0 为一条不留）至少给一个，满足任一条件的事件按 `seq` 从旧到新、每批至多 `ADMIN_AUDIT_ARCHIVE_BATCH`（默认 5000）行移入 `admin_private.audit_archive`，直到一批不满。每批是一次 `admin_private.archive_audit()` 调用：同一条语句里删除再插入，每一列（含原 `seq`）原样保留，跳过被其他事务锁住的行，重跑幂等，可定期执行（例如 pg_cron 每天一次）；归档函数只授予迁移所有者，客户端与专用角色都不能调用。只读投影 `admin_audit_events` 合并两张表，游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`：投影是 security_barrier 视图，排序与上限推不进 UNION ALL 的两支，经它分页每页都要读出游标之前的全部事件（部署预演在 5 万条审计上测得每页约 0.2 秒，随总量线性增长），读取函数让两张表各自按 `seq` 倒序、带上限地取再合并，每页读的行数只与页大小有关（`audit-archive.integration.spec.ts` 以 auto_explain 数出每页扫描的行数）。审计分页（含按变更请求、按线程筛选与游标）与最近一窗在归档前后读到相同的结果，审计总数（`audit_count`）不变。旧版前端只读热表，归档要在读这个投影的前端上线之后才启用。通知不修剪，按用户分页读取（工作台页只带最近 50 条与未读总数）；其余运维护栏由 [ADMIN-US-217](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-217-production-deployment-operations.md) 承接。
+命令只加载、锁定并写回它涉及的行，单条命令的耗时与 WAL 不随工作台的历史长度增长；回执保留 30 天并在写事务中按批清理。审计只追加、不改写，热表 `public.admin_audit` 按策略归档（ADMIN-US-217 AC#6）：迁移所有者执行 `nx run rx-collaboration:audit-archive`（读 `ADMIN_OWNER_DATABASE_URL`），`ADMIN_AUDIT_ARCHIVE_AFTER_DAYS`（正整数天数）与 `ADMIN_AUDIT_KEEP_LATEST`（每个工作台热表保留的最新条数，0 为一条不留）至少给一个，满足任一条件的事件按 `seq` 从旧到新、每批至多 `ADMIN_AUDIT_ARCHIVE_BATCH`（默认 5000）行移入 `admin_private.audit_archive`，直到一批不满。每批是一次 `admin_private.archive_audit()` 调用：同一条语句里删除再插入，每一列（含原 `seq`）原样保留，跳过被其他事务锁住的行，重跑幂等，可定期执行（例如 pg_cron 每天一次）；归档函数只授予迁移所有者，客户端与专用角色都不能调用。只读投影 `admin_audit_events` 合并两张表，游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`：投影是 security_barrier 视图，排序与上限推不进 UNION ALL 的两支，经它分页每页都要读出游标之前的全部事件（部署预演在 5 万条审计上测得每页约 0.2 秒，随总量线性增长），读取函数让两张表各自按 `seq` 倒序、带上限地取再合并，每页读的行数只与页大小有关（`audit-archive.integration.spec.ts` 以 auto_explain 数出每页扫描的行数）。审计分页（含按变更请求、按线程筛选与游标）与最近一窗在归档前后读到相同的结果，审计总数（`audit_count`）不变。旧版前端只读热表，归档要在读这个投影的前端上线之后才启用。通知不修剪，按用户分页读取（工作台页只带最近 50 条与未读总数）；其余运维护栏由 [ADMIN-US-217](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/stories/collaboration/ADMIN-US-217-production-deployment-operations.md) 承接。
 
-产品故事的状态与验收以 [状态总览](../../rx-admin-template/requirements/status-overview.md) 和各故事为准；[`collaboration-implementation.md`](../../rx-admin-template/requirements/plans/collaboration-implementation.md) 是首版实现与验收的历史记录，本包存在并不意味着所有 AC 已通过或功能已合入。
+产品故事的状态与验收以 [状态总览](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/status-overview.md) 和各故事为准；[`collaboration-implementation.md`](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/requirements/plans/collaboration-implementation.md) 是首版实现与验收的历史记录，本包存在并不意味着所有 AC 已通过或功能已合入。

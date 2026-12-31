@@ -3,7 +3,7 @@
  * 只持有审核权的成员刷新合并预览的限制（`server/team-rules.ts`），变更请求页与列表上的「预览待刷新」（`client/pr-view.ts`）用同一份口径。
  *
  * @remarks
- * 放在 `src/` 而不是 `client/`，做法同 `approval.ts`、`submission.ts`：服务端也引用它，所以在 `tsconfig.server.json` 的 `include` 里。
+ * 放在 `src/` 而不是 `client/`，做法同 `approval.ts`、`submission.ts`：服务端也引用它。
  * 「预览待刷新」是推导出来的，不加列，也不由主干前进主动写任何行：主干前进、主干保护或数据模式改了之后，预览记下的值与现值不同即是。
  */
 import type { PreviewStamp } from './model.js';

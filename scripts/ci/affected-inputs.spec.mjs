@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { test } from 'node:test';
+import { packedPlatformSql } from '../../packages/rx-collaboration/scripts/package-manifest.mjs';
 import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
@@ -8,6 +9,7 @@ const collaboration = 'rx-collaboration-e2e:e2e';
 const spec = 'packages/rx/src/__tests__/AiaoRx.config-freeze.spec.ts';
 const appSpec = 'rx-admin-template/apps/storefront/src/app/storefront.spec.ts';
 const roadmap = 'rx-admin-template/requirements/roadmap.md';
+const contract = 'packages/rx-collaboration/docs/contract.md';
 const runtime = [
   'packages/rx/src/index.ts',
   'rx-admin-template/apps/storefront/src/app/storefront.ts',
@@ -76,6 +78,16 @@ test('只改上游单测、管理台需求文档、越界检查或检查用的�
   assert.equal(tasks[fullstack], undefined);
 });
 
+test('只改协作包的规则文档，只跑单测：不构建、不打包，也不启动浏览器用例、集成用例与全栈 E2E', () => {
+  const targets = 'test test-browser test-integration build build-edge build-pages build-e2e pack-consumer e2e';
+  const tasks = Object.keys(affected([contract], targets));
+  assert.ok(tasks.includes('rx-collaboration:test'));
+  assert.deepEqual(
+    tasks.filter(task => !task.endsWith(':test')),
+    []
+  );
+});
+
 test('只改 rx-admin 三端共用的浏览器用例：只重跑三端的浏览器测试与类型检查，不重新构建三个包，也不启动全栈 E2E', () => {
   const shared = 'modules/admin-shell-cases/src/cases/tabs.ts';
   const tasks = Object.keys(affected([shared], 'build test test-browser e2e release-consumers headless-consumer'));
@@ -134,6 +146,34 @@ test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，�
     []
   );
   assert.equal(affected(runtime.filter(file => file.startsWith('rx-admin-template/')))[collaboration], undefined);
+});
+
+test('协作包的打包试装只在包的内容、它要的平台包或试装脚本变了时跑', () => {
+  const packed = [
+    'packages/rx-collaboration/package.json',
+    'packages/rx-collaboration/README.md',
+    'packages/rx-collaboration/scripts/package-manifest.mjs',
+    'packages/rx-collaboration/src/auth.ts',
+    'packages/rx-collaboration/src/server/test-database.testing.ts',
+    'packages/rx-collaboration/tests/fixtures/themes.css',
+    'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
+    ...packedPlatformSql.map(file => `docker/sql/${file}`),
+    'packages/rx-model/src/index.ts',
+    'packages/utils/src/index.ts',
+    'scripts/audit/collaboration-consumer.mjs',
+    'scripts/audit/lib/release-tarballs.mjs'
+  ];
+  const others = [
+    'packages/rx-collaboration/src/roles.spec.ts',
+    'packages/rx-collaboration/tests/package-manifest.spec.ts',
+    'packages/rx-admin/src/index.ts',
+    'apps/rx-collaboration-e2e/e2e/access.spec.ts',
+    'docker/docker-compose.ci.yml',
+    'rx-admin-template/apps/storefront/src/app/storefront.ts',
+    'scripts/audit/release-consumers.mjs'
+  ];
+  const reasons = affected([...packed, ...others], 'pack-consumer')['rx-collaboration:pack-consumer'];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), packed.toSorted());
 });
 
 test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {

@@ -7,8 +7,8 @@
     "@aiao/rx": "workspace:*",
     "@aiao/rx-admin-template-orders": "workspace:*",
     "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-model": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
-    "@supabase/supabase-js": "^2.120.0",
-    "rxjs": "^7.8.2"
+    "@supabase/supabase-js": "^2.120.0"
   }
 }

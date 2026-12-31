@@ -1,6 +1,7 @@
 import { disabledCase } from '@aiao/rx-collaboration/testing/source';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { caseMigrations, testIdMigrations } from '../e2e/migration-map.js';
@@ -12,38 +13,41 @@ import { caseMigrations, testIdMigrations } from '../e2e/migration-map.js';
 
 /** 全栈用例项目的根目录（本文件 → tests → fullstack-e2e）。 */
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
-/** 仓库根目录（fullstack-e2e → apps → 产品根 → 仓库根）。 */
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+/** 产品根（fullstack-e2e → apps → 产品根）。 */
+const productRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** 三端界面的源码：协作包与订单包的原生 DOM、三端应用、三端的实体列表组件（实体页上方的标识由它渲染）。 */
+/** 应用里装好的一个包的目录；四个包的 Tailwind 入口都在包根。 */
+const installed = (app: string, name: string) =>
+  dirname(createRequire(join(productRoot, 'apps', app, 'package.json')).resolve(`${name}/tailwind.css`));
+const angularList = installed('angular', '@aiao/rx-model-angular');
+/**
+ * 三端界面的代码：协作包与订单包的原生 DOM、三端应用、三端的实体列表组件（实体页上方的标识由它渲染）。协作包只交付编译产物；列表组件的
+ * React 与 Vue 包带着源码，Angular 包发布出来只有 `fesm2022`，在本仓库里装的是它的源码目录。
+ */
 const sourceRoots = [
-  'packages/rx-collaboration/src',
-  'rx-admin-template/packages/orders/src',
-  'rx-admin-template/apps/react/src',
-  'rx-admin-template/apps/angular/src',
-  'rx-admin-template/apps/vue/src',
-  'packages/rx-model-react/src',
-  'packages/rx-model-angular/src',
-  'packages/rx-model-vue/src'
+  join(installed('react', '@aiao/rx-collaboration'), 'dist'),
+  join(productRoot, 'packages/orders/src'),
+  ...['react', 'angular', 'vue'].map(app => join(productRoot, 'apps', app, 'src')),
+  join(installed('react', '@aiao/rx-model-react'), 'src'),
+  join(angularList, existsSync(join(angularList, 'fesm2022')) ? 'fesm2022' : 'src'),
+  join(installed('vue', '@aiao/rx-model-vue'), 'src')
 ];
 
-/** 列出目录下的文件（跳过测试、测试支撑与构建产物目录）。 */
+/** 列出目录下的文件（跳过测试、测试支撑、构建产物与打包的暂存目录）。 */
 function files(root: string, keep: (path: string) => boolean): string[] {
   const found: string[] = [];
   for (const name of readdirSync(root)) {
     const path = join(root, name);
     if (statSync(path).isDirectory()) {
-      if (!['node_modules', '__tests__', 'dist'].includes(name)) found.push(...files(path, keep));
+      if (!['node_modules', '__tests__', 'dist', 'package', 'tarball'].includes(name)) found.push(...files(path, keep));
     } else if (keep(path)) found.push(path);
   }
   return found;
 }
 
 const isSource = (path: string) =>
-  /\.(ts|tsx|vue|html)$/.test(path) && !/\.(spec|test|testing)\.tsx?$/.test(path) && !/\.d\.ts$/.test(path);
-const sources = sourceRoots
-  .flatMap(root => files(join(repoRoot, root), isSource))
-  .map(path => readFileSync(path, 'utf8'));
+  /\.(ts|tsx|vue|html|m?js)$/.test(path) && !/\.(spec|test|testing)\.(tsx?|js)$/.test(path) && !/\.d\.ts$/.test(path);
+const sources = sourceRoots.flatMap(root => files(root, isSource)).map(path => readFileSync(path, 'utf8'));
 const e2eDir = join(projectRoot, 'e2e');
 const e2eFiles = files(e2eDir, path => path.endsWith('.ts') && !path.endsWith('migration-map.ts'));
 const e2eTexts = e2eFiles.map(path => ({ path: relative(projectRoot, path), text: readFileSync(path, 'utf8') }));
@@ -55,10 +59,10 @@ function titlesOf(text: string): string[] {
 
 /**
  * 标识在源码里的写法：testid 原样出现；`data-*` 属性写成连字符，或经 `dataset` 写成驼峰。
- * 只认这几种上下文，不把同名的代码标识（如 `remoteHead` 字段）当成标识。
+ * 只认这几种上下文，不把同名的代码标识（如 `remoteHead` 字段）当成标识。Angular 的编译产物把模板写成字符串，里面的引号前面有反斜杠。
  */
 function mentions(text: string, id: string): boolean {
-  if (!id.startsWith('data-')) return new RegExp(`['"\`]${id}['"\`]`).test(text);
+  if (!id.startsWith('data-')) return new RegExp(`['"\`]${id}\\\\?['"\`]`).test(text);
   const camel = id.slice(5).replace(/-(\w)/g, (_match, letter: string) => letter.toUpperCase());
   return text.includes(id) || new RegExp(`dataset(\\['${camel}'\\]|\\.${camel}\\b)`).test(text);
 }

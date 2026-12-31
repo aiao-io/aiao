@@ -11,6 +11,7 @@ import {
   open,
   push,
   settled,
+  submitForReview,
   syncAction,
   syncGroup
 } from './support.js';
@@ -34,12 +35,7 @@ test('改动从分支经审核进入主干，另一名成员拉取后看到它',
   expect(await mainRecords(page, fixture, fixture.workbench)).not.toContain('办公家具');
   await push(page);
 
-  await branchChip(page).click();
-  await page.getByTestId('branch-main-action').click();
-  const dialog = page.getByTestId('submit-dialog');
-  await dialog.getByTestId('submit-dialog-title').fill('补录办公家具');
-  await dialog.getByTestId('submit-dialog-confirm').click();
-  await expect(page).toHaveURL(/\/pull\/[^/]+$/, settled);
+  await submitForReview(page, '补录办公家具');
 
   // 审核与合并都在变更请求页上完成
   const reviewer = await enterAs(browser, baseURL, fixture.accounts.merger);

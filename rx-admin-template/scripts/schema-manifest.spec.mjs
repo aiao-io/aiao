@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { runSchemaManifest, serialize } from './schema-manifest.mjs';
+import { loadDeclaration, runSchemaManifest, serialize } from './schema-manifest.mjs';
 
 /**
  * 数据模式清单的生成命令与门禁（ADMIN-US-246 AC#2 第四种、AC#10）：夹具是临时目录里的注册清单模块（与三端
@@ -266,5 +266,23 @@ test('注册清单过不了启动期校验（含提交通道放不下的字段�
     assert.equal(result.ok, false);
     assert.match(result.lines[0], /declaration-0\.ts: Workbench entity declaration is invalid/);
     assert.match(result.lines[0], /workbench entity "assets\/Asset" field "payload": value type "json"/);
+  });
+});
+
+test('注册清单按包名引用的协作包与生成函数是同一份模块：错误类与模块级的登记表两边通用', async () => {
+  await withWorkspace(async ({ declare }) => {
+    // 注册清单这一侧把它按包名引用到的交出来，与脚本装进同一份模块的生成函数逐个比；三端从 `./auth` 取启动期校验
+    const entry = await declare(`
+import { WorkbenchEntityError } from '@aiao/rx-collaboration/auth';
+import * as schema from '@aiao/rx-collaboration/schema';
+export const ENTITIES = [WorkbenchEntityError, schema];
+export const WORKBENCH_SCHEMA_VERSION = 1;
+`);
+    const { ENTITIES, WORKBENCH_SCHEMA_VERSION, ...tools } = await loadDeclaration(entry, path.dirname(entry), 0);
+    const [errorFromAuth, schema] = ENTITIES;
+    assert.equal(WORKBENCH_SCHEMA_VERSION, 1);
+    assert.equal(tools.WorkbenchEntityError, errorFromAuth, 'two copies of the collaboration package: ./auth');
+    for (const [name, tool] of Object.entries(tools))
+      assert.equal(tool, schema[name], `two copies of the collaboration package: ${name}`);
   });
 });

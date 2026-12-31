@@ -9,8 +9,9 @@ export function useTranslation(value: Translate | undefined): void {
   translate = value;
 }
 /**
- * 登记应用自己的词条：应用页面与登记的本机数据用 {@link tx} 显示的文案，不在协作包的词条表里，登记之后才交给应用翻译。应用另要把同一份
- * 词条以 `collaboration.<中文原文>` 为键放进自己的翻译运行时，做法同 `collaborationEnMessages`。
+ * 登记应用自己的词条：应用页面、登记的本机数据与应用触发器的拒绝，用 {@link tx} 显示的文案不在协作包的词条表里，登记之后才交给应用翻译。
+ * 应用另要把同一份词条的中英文都以 `collaboration.<中文原文>` 为键放进自己的翻译运行时，做法同 `collaborationZhMessages` 与
+ * `collaborationEnMessages`；只登记、不放词条，界面显示的就是这个键。
  *
  * @param messages - 中文原文到英文译文的词条，这里只用它的键
  */

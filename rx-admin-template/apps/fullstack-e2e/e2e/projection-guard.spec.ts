@@ -1,8 +1,10 @@
+import { migrationsDirectory, platformSqlDirectory, teamSqlDirectory } from '@aiao/rx-collaboration/server';
 import { roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 /**
  * ADMIN-US-279 AC#1～AC#3 在带 PostgREST 的一次性栈上以真实账号验证：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
@@ -25,9 +27,6 @@ test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行�
 const permissions = ['read', 'edit', 'comment', 'review', 'merge', 'manage'];
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 const readOnly = /admin projections are read-only/;
-const migrations = new URL('../../../../packages/rx-collaboration/supabase/migrations/', import.meta.url);
-const productionGrants = new URL('../../../../docker/sql/production/rx-change-grants.sql', import.meta.url);
-const teamSql = new URL('../../../../packages/rx-plugin-team/sql/', import.meta.url);
 
 /** 以迁移所有者在一次性栈的数据库容器里执行 SQL（标准输入传入），返回无格式输出。 */
 function psql(sql: string): Promise<string> {
@@ -86,13 +85,14 @@ const writeGrants = () =>
  * 文件自带事务且幂等。
  */
 async function rerunMigrations(): Promise<void> {
+  const productionGrants = join(await platformSqlDirectory(), 'production/rx-change-grants.sql');
   await psql(`BEGIN;\n${await readFile(productionGrants, 'utf8')}\nCOMMIT;`);
   for (const [directory, included] of [
-    [teamSql, /^0[1-7]-.*\.sql$/],
-    [migrations, /\.sql$/]
+    [join(await teamSqlDirectory(), 'sql'), /^0[1-7]-.*\.sql$/],
+    [await migrationsDirectory(), /\.sql$/]
   ] as const) {
     const names = (await readdir(directory)).filter(name => included.test(name)).sort();
-    for (const name of names) await psql(await readFile(new URL(name, directory), 'utf8'));
+    for (const name of names) await psql(await readFile(join(directory, name), 'utf8'));
   }
 }
 

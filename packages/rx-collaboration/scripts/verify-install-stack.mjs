@@ -4,11 +4,11 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { verifyInstallSet } from '../dist/server/server/install-check.js';
+import { verifyInstallSet } from '../dist/server/install-check.js';
 
 /**
  * 一次性栈跑完之后的安装集核对（ADMIN-US-281 AC#10，取代「public 里 AiaoRX 的对象只有授权函数」）：按
- * `supabase/install-baseline.json` 逐表、逐函数、逐角色比对，有偏差时逐条列出并以非零退出。
+ * 登记的基线（`supabase/install-baseline.json` 加上示例业务的那一份）逐表、逐函数、逐角色比对，有偏差时逐条列出并以非零退出。
  * 隔离栈的数据库端口不映射到宿主机，与 `browser-server.mjs` 一样经 `docker exec … nc` 转发；栈由 `SUPABASE_CI_ID` 指定。
  */
 const root = fileURLToPath(new URL('../../../', import.meta.url));

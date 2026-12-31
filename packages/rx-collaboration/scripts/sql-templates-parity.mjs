@@ -22,10 +22,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { installAdmin } from '../dist/server/server/install.js';
-import { migrationsDirectory } from '../dist/server/server/migrate.js';
-import { installRealtime } from '../dist/server/server/realtime-fixture.js';
-import { generatedMigrations } from '../dist/server/server/sql-templates.js';
+import { installAdmin } from '../dist/server/install.js';
+import { migrationsDirectory } from '../dist/server/migrate.js';
+import { installRealtime } from '../dist/server/realtime-fixture.js';
+import { generatedMigrations } from '../dist/server/sql-templates.js';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';

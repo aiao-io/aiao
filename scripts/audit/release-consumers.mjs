@@ -31,103 +31,17 @@
  * ```
  */
 
-import { globSync } from 'glob';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { auditHeadlessUiExamples } from './headless-ui-examples.mjs';
-import { linkReleasePeers } from './link-release-peers.mjs';
+import { install, packProject, resolveReleaseProjects, run, writePnpmWorkspace } from './lib/release-tarballs.mjs';
 
-const execFileAsync = promisify(execFile);
 const workspaceRoot = process.cwd();
 const workspacePackageJson = JSON.parse(await readFile(path.join(workspaceRoot, 'package.json'), 'utf8'));
-
-// pnpm 12 安装时不再读 .npmrc 里的 node-linker 等 pnpm 专属设置（实测按 isolated 装），
-// 所以和 overrides 一起写进 pnpm-workspace.yaml。
-// minimumReleaseAge: 0 与仓库主 workspace 决策一致：消费者项目的依赖按 registry 最新解析，
-// 24h 发布年龄门槛下 pnpm 会尝试把新发布版本写进单行 JSON 风格的 minimumReleaseAgeExclude，
-// 就地编辑不了直接 ERR_PNPM_WORKSPACE_MANIFEST_WRITER_UNSUPPORTED_INLINE_BLOCK。
-const writePnpmWorkspace = (root, overrides) =>
-  writeFile(
-    path.join(root, 'pnpm-workspace.yaml'),
-    `${JSON.stringify(
-      {
-        packages: [],
-        nodeLinker: 'hoisted',
-        minimumReleaseAge: 0,
-        autoInstallPeers: false,
-        strictPeerDependencies: true,
-        overrides
-      },
-      null,
-      2
-    )}\n`
-  );
-
-/**
- * 跑一条子命令；失败时一定把两个流都转出去（`tsc` 把诊断写在 stdout，
- * `npm` / `pnpm` 把 ERESOLVE / peer 冲突写在 stderr，丢了就只剩一行「命令失败了」）。
- */
-const run = async (command, args, cwd, forwardOutput = true) => {
-  try {
-    const { stdout, stderr } = await execFileAsync(command, args, {
-      cwd,
-      maxBuffer: 16 * 1024 * 1024
-    });
-    if (forwardOutput) {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
-    }
-    return { stdout, stderr };
-  } catch (error) {
-    const stdout = error.stdout ?? '';
-    const stderr = error.stderr ?? '';
-    if (forwardOutput) {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
-    }
-    error.output = `${stdout}\n${stderr}`;
-    throw error;
-  }
-};
-
-/**
- * 按 `nx.json` 的 `release.projects` 解析各项目的发布根。
- *
- * @remarks 与 `nx release publish` 一致：`nx-release-publish` 目标的
- * `options.packageRoot ?? projectConfig.root`。Angular 系发布
- * `dist/packages/<name>`（ng-packagr 产物），其余从源码根 pack（`files: ["dist", …]` 决定内容）。
- */
-function resolveReleaseProjects() {
-  const nx = JSON.parse(readFileSync(path.join(workspaceRoot, 'nx.json'), 'utf8'));
-  const patterns = nx.release?.projects ?? [];
-  assert.ok(patterns.length, 'nx.json 缺少 release.projects');
-  const directories = patterns
-    .flatMap(pattern => (pattern.includes('*') ? globSync(pattern, { cwd: workspaceRoot }) : [pattern]))
-    .filter(directory => existsSync(path.join(workspaceRoot, directory, 'package.json')))
-    .sort();
-  return directories.map(directory => {
-    const manifest = JSON.parse(readFileSync(path.join(workspaceRoot, directory, 'package.json'), 'utf8'));
-    const projectConfigPath = path.join(workspaceRoot, directory, 'project.json');
-    let packageRoot = directory;
-    if (existsSync(projectConfigPath)) {
-      const configured = JSON.parse(readFileSync(projectConfigPath, 'utf8')).targets?.['nx-release-publish']?.options
-        ?.packageRoot;
-      if (configured) packageRoot = configured.replaceAll('{projectRoot}', directory);
-    }
-    return {
-      directory,
-      name: manifest.name,
-      version: manifest.version,
-      packageRoot
-    };
-  });
-}
 
 /**
  * 用到 vitest 的发布包与它们的依赖闭包，外加一个能在 Node 里跑 SQLite 套件的后端（`rx-adapter-electron` 的
@@ -343,49 +257,6 @@ const COMBOS = [
     expectInstallFailure: true
   }
 ];
-
-/**
- * 同一批 tgz 分别用 npm 与 pnpm 安装（消费者不在工作区内，不经 workspace links / tsconfig paths）。
- * 成功返回 `{ failed: false }`；失败时返回非零退出与完整输出，由调用方按组合断言。
- */
-const install = async (manager, root) => {
-  const pnpm = ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile'];
-  const npm = ['install', '--no-audit', '--no-fund', '--ignore-scripts'];
-  const attempts =
-    manager === 'npm' ?
-      [npm, npm] // npm 不用 --prefer-offline：大 packument（@angular/*）的坏缓存会以「Found: X@undefined」的假冲突炸掉全新解析；失败重试一次。
-    : [pnpm];
-  for (let index = 0; index < attempts.length; index++) {
-    try {
-      await run(manager, attempts[index], root, false);
-      return { failed: false, output: '' };
-    } catch (error) {
-      if (index < attempts.length - 1) continue;
-      return {
-        failed: true,
-        output: error.output ?? `${error.stdout ?? ''}\n${error.stderr ?? ''}`
-      };
-    }
-  }
-};
-
-/**
- * 真实 `pnpm pack`（不是 dry-run）：`workspace:^` 只在 pack / publish 时改写，
- * 这里必须拿到改写后的 tgz。
- */
-const pack = async (packageRoot, destination) => {
-  const previous = new Set(await readdir(destination));
-  process.stdout.write(`packing ${path.basename(packageRoot)}\n`);
-  try {
-    await run('pnpm', ['pack', '--pack-destination', destination], packageRoot, false);
-  } catch (error) {
-    error.message = `pnpm pack 失败（cwd=${packageRoot}）：${error.message}`;
-    throw error;
-  }
-  const tarballs = (await readdir(destination)).filter(entry => entry.endsWith('.tgz') && !previous.has(entry));
-  assert.equal(tarballs.length, 1, `pnpm pack produced ${tarballs.length} new tarballs for ${packageRoot}`);
-  return path.join(destination, tarballs[0]);
-};
 
 /**
  * 从已打包的 tgz 重打一个抬过版本的副本（冲突用例用）：解包 → 改 version 并把
@@ -831,7 +702,7 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
 const selectedCombo = process.argv.find(argument => argument.startsWith('--combo='))?.slice('--combo='.length);
 const combos = selectedCombo ? COMBOS.filter(combo => combo.id === selectedCombo) : COMBOS;
 assert.ok(combos.length > 0, `没有名为 ${selectedCombo} 的消费组合`);
-const projects = resolveReleaseProjects();
+const projects = resolveReleaseProjects(workspaceRoot);
 const byDirectory = new Map(projects.map(project => [path.basename(project.directory), project]));
 const unionDirectories = [...new Set(combos.flatMap(combo => [...combo.directories, ...(combo.bumped ?? [])]))];
 for (const directory of unionDirectories) {
@@ -842,11 +713,7 @@ const tarballs = await mkdtemp(path.join(tmpdir(), 'release-consumers-pack-'));
 try {
   const packed = new Map();
   for (const directory of unionDirectories) {
-    const project = byDirectory.get(directory);
-    // 从 dist 发布的包（Angular 系）不是工作区成员，pnpm 改写 workspace:^ peer 时
-    // 要从包目录的 node_modules 读兄弟 manifest——先补齐链接（真实发布链也走同一脚本）。
-    if (project.packageRoot !== project.directory) linkReleasePeers(workspaceRoot, project.directory);
-    packed.set(directory, await pack(path.join(workspaceRoot, project.packageRoot), tarballs));
+    packed.set(directory, await packProject(workspaceRoot, byDirectory.get(directory), tarballs));
   }
   const versions = new Map(
     [...packed.keys()].map(directory => [`@aiao/${directory}`, byDirectory.get(directory).version])

@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { webBuilds } from '../../../deploy/scripts/lib/paths.mjs';
 
-const workspace = fileURLToPath(new URL('../../../../', import.meta.url));
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const engines = /(?:@subframe7536\/sqlite-wasm|rx-adapter-sqlite-wasm\/src\/(?:index|AiaoRxAdapterSqlite)\.)/;
 /** 同步工作台内核与顶栏同步组（ADMIN-US-227 AC#2）：外壳只经轻量入口的槽位按需导入它们，不得进首屏静态图。 */
 const syncWorkbench = /collaboration\/src\/client\/(?:sync-workbench|sync-group)\.ts$/;
 
-for (const framework of ['angular', 'react', 'vue']) {
-  const root = resolve(
-    workspace,
-    framework === 'angular' ? 'dist/apps/rx-admin-template-angular/browser' : `rx-admin-template/apps/${framework}/dist`
-  );
+for (const [framework, root] of Object.entries(webBuilds)) {
   const initial = new Set();
   let dashboard;
   let lazyBackend;

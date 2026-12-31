@@ -6,8 +6,9 @@ name: Admin deploy acceptance
 # 顺序照 rx-admin-template/deploy/README.md 的验收表（migration-check 必须在干净栈上第一个跑）。每一步都在前面失败时照跑，
 # 一次看全结果。全部通过后收集证据（collect-evidence 写到 $RUNNER_TEMP/admin-deploy-evidence，写完逐字节搜密钥原值），整个目录
 # 作为制品 admin-deploy-evidence 保留 30 天；失败时只上传 e2e 结果、.state/acceptance 与两份记录，不上传整个 .state（private/ 有密钥）。
+# 协作包自己的两项基准（容量与 Edge Function 资源，ADMIN-US-270 AC#7）不在这里，在 admin-benchmark.yml 里跑。
 # 用时：此前约 13 分钟。第 5 步改为三端协作 e2e 加 RLS（Playwright 单 worker；ADMIN-US-217 在 11-18、11-29 的预演证据里
-# 55～61 例用了 6～12 分钟，CI 上按两倍估约 25 分钟），加上第 10 步的备份演练（一两分钟），估计 40～45 分钟，90 分钟上限仍够。
+# 55～61 例用了 6～12 分钟，CI 上按两倍估约 25 分钟），加上第 9 步的备份演练（一两分钟），估计 40～45 分钟，90 分钟上限仍够。
 # 只在本文件自己变动时触发；要重跑把下面 rerun 的数字加一。
 # rerun: 5
 on:
@@ -74,18 +75,7 @@ jobs:
       - name: 8 rollback-drill
         if: ${{ !cancelled() }}
         run: pnpm exec nx run rx-admin-template:rollback-drill --output-style=stream
-      - name: 9 benchmark-growth 与 benchmark-edge
-        if: ${{ !cancelled() }}
-        # 报告写进 .state/acceptance（collect-evidence 从那里取、过密钥扫描），不直接写进证据目录：
-        # collect-evidence 拒绝往已有文件的 --out 目录里写
-        run: |
-          acceptance="$GITHUB_WORKSPACE/rx-admin-template/deploy/local/.state/acceptance"
-          mkdir -p "$acceptance"
-          BENCH_LABEL='admin-deploy-acceptance' BENCH_OUT="$acceptance/benchmark-growth-$(date -u +%Y%m%dT%H%M%S).json" \
-            pnpm exec nx run rx-collaboration:benchmark-growth --output-style=stream
-          BENCH_OUT="$acceptance/benchmark-edge-$(date -u +%Y%m%dT%H%M%S).json" \
-            pnpm exec nx run rx-collaboration:benchmark-edge --output-style=stream
-      - name: 10 backup-drill
+      - name: 9 backup-drill
         if: ${{ !cancelled() }}
         run: pnpm exec nx run rx-admin-template:backup-drill --output-style=stream
 

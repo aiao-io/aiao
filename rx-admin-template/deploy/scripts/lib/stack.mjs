@@ -10,12 +10,10 @@ import {
   collaborationRoot,
   frameworks,
   local,
-  migrationsRoot,
   productRoot,
   releasesRoot,
   siteRoot,
   storefrontPath,
-  teamSqlRoot,
   workspaceRoot
 } from './paths.mjs';
 import { compose, request, run, waitFor } from './process.mjs';
@@ -44,21 +42,16 @@ export async function gitState() {
   };
 }
 
-/**
- * 平台默认的授权函数（团队 SQL 的最后一个文件）：Admin 独占 `rx_caller_grants()`，安装清单不装它（D-42 第 3 项）。与
- * `@aiao/rx-plugin-team/server` 的 `teamDefaultGrantsFile` 相同，`migrations.spec.mjs` 核对 {@link teamSqlFiles} 与协作包的安装清单一致。
- */
-const teamDefaultGrants = 'sql/08-default-grants.sql';
 /** 迁移清单里团队 SQL 的名称前缀：`rx-plugin-team/sql/01-teams.sql`，与产品迁移的文件名分开。 */
 export const teamManifestPrefix = 'rx-plugin-team/';
 
-/** 安装清单装的团队 SQL（ADMIN-US-290 阶段 A）：包里 `sql/` 下的文件按名排序，去掉平台默认的授权函数；相对 {@link teamSqlRoot}。 */
+/**
+ * 安装清单装的团队 SQL（ADMIN-US-290 阶段 A）：平台的清单去掉平台默认的授权函数，Admin 独占 `rx_caller_grants()`（D-42 第 3 项）；相对
+ * `@aiao/rx-plugin-team` 的包根。`migrations.spec.mjs` 核对它与协作包的安装清单一致。
+ */
 export async function teamSqlFiles() {
-  return (await readdir(path.join(teamSqlRoot, 'sql')))
-    .filter(name => name.endsWith('.sql'))
-    .sort()
-    .map(name => `sql/${name}`)
-    .filter(file => file !== teamDefaultGrants);
+  const { teamDefaultGrantsFile, teamMigrationFiles } = await import('@aiao/rx-plugin-team/server');
+  return teamMigrationFiles.filter(file => file !== teamDefaultGrantsFile);
 }
 
 const sha256Of = async file =>
@@ -69,14 +62,18 @@ const sha256Of = async file =>
 /**
  * 发布第 1 步装进数据库的团队 SQL 与产品迁移：名称与文件，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带
  * {@link teamManifestPrefix}）、后产品迁移。平台 SQL 由协作包的安装命令自己找，不在这里。
+ *
+ * 目录问协作包要，用到时才加载它的构建产物：回滚也引用本文件，那时不必先构建。
  */
 export async function installedSql() {
+  const { migrationsDirectory, teamSqlDirectory } = await import('@aiao/rx-collaboration/server');
+  const [migrations, teamSql] = await Promise.all([migrationsDirectory(), teamSqlDirectory()]);
   const team = (await teamSqlFiles()).map(file => ({
     name: `${teamManifestPrefix}${file}`,
-    file: path.join(teamSqlRoot, file)
+    file: path.join(teamSql, file)
   }));
-  const names = (await readdir(migrationsRoot)).filter(name => name.endsWith('.sql')).sort();
-  return [...team, ...names.map(name => ({ name, file: path.join(migrationsRoot, name) }))];
+  const names = (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort();
+  return [...team, ...names.map(name => ({ name, file: path.join(migrations, name) }))];
 }
 
 /**

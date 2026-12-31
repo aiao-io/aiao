@@ -18,34 +18,35 @@
 
 ## 导航
 
-| 文档                                                   | 用途                               |
-| ------------------------------------------------------ | ---------------------------------- |
-| [CONVENTIONS.md](CONVENTIONS.md)                       | 编号段、引用规则与应用门禁         |
-| [status-overview.md](status-overview.md)               | 故事状态与统计                     |
-| [roadmap.md](roadmap.md)                               | 当前批次、协作闭环顺序与前置       |
-| [collaboration-contract.md](collaboration-contract.md) | 协作状态、并发、候选与审核共享规则 |
-| [decisions.md](decisions.md)                           | 生效决策与执行条件                 |
-| [capability-matrix.md](capability-matrix.md)           | 当前能力与未验边界                 |
-| [verification-report.md](verification-report.md)       | 本地验收证据与待验项               |
-| [ac-continuity.md](ac-continuity.md)                   | 旧 AC 去向与证据入口               |
-| [future-requirements.md](future-requirements.md)       | 长期目标与后续候选                 |
-| [epics/ADMIN-EPIC-001.md](epics/ADMIN-EPIC-001.md)     | 应用模板孵化范围                   |
-| [epics/ADMIN-EPIC-002.md](epics/ADMIN-EPIC-002.md)     | 认证与团队工作区                   |
-| [epics/ADMIN-EPIC-003.md](epics/ADMIN-EPIC-003.md)     | 数据变更中心与合并治理             |
-| [epics/ADMIN-EPIC-004.md](epics/ADMIN-EPIC-004.md)     | 协作后端收敛、部署与运维           |
-| [epics/ADMIN-EPIC-005.md](epics/ADMIN-EPIC-005.md)     | Supabase 接入标准化                |
-| [epics/ADMIN-EPIC-006.md](epics/ADMIN-EPIC-006.md)     | 显式同步与外壳同步工作台           |
-| [epics/ADMIN-EPIC-007.md](epics/ADMIN-EPIC-007.md)     | 工作台与按角色显隐                 |
-| [epics/ADMIN-EPIC-008.md](epics/ADMIN-EPIC-008.md)     | 分支与工作树                       |
-| [epics/ADMIN-EPIC-009.md](epics/ADMIN-EPIC-009.md)     | 主干保护与审核精简                 |
-| [epics/ADMIN-EPIC-010.md](epics/ADMIN-EPIC-010.md)     | 本机工作台库下线                   |
-| [epics/ADMIN-EPIC-011.md](epics/ADMIN-EPIC-011.md)     | 混合写入与访客读取                 |
-| [epics/ADMIN-EPIC-012.md](epics/ADMIN-EPIC-012.md)     | 独立仓库                           |
-| [stories/story.template.md](stories/story.template.md) | 新故事模板                         |
-| [stories/collaboration/](stories/collaboration)        | 认证、团队和数据协作故事           |
-| [plans/README.md](plans/README.md)                     | 实施计划与验收记录                 |
-| [reviews/README.md](reviews/README.md)                 | 待处理 review 工作集               |
-| [code-scanning/README.md](code-scanning/README.md)     | CodeQL 告警工作集                  |
+| 文档                                                             | 用途                                                      |
+| ---------------------------------------------------------------- | --------------------------------------------------------- |
+| [CONVENTIONS.md](CONVENTIONS.md)                                 | 编号段、引用规则与应用门禁                                |
+| [status-overview.md](status-overview.md)                         | 故事状态与统计                                            |
+| [roadmap.md](roadmap.md)                                         | 当前批次、协作闭环顺序与前置                              |
+| [协作包的契约](../../packages/rx-collaboration/docs/contract.md) | 协作包的现行规则：状态、并发、合并预览与审核              |
+| [collaboration-contract.md](collaboration-contract.md)           | 商品、订单、购物车与用户端的规则（C14）；协作包规则的历史 |
+| [decisions.md](decisions.md)                                     | 生效决策与执行条件                                        |
+| [capability-matrix.md](capability-matrix.md)                     | 当前能力与未验边界                                        |
+| [verification-report.md](verification-report.md)                 | 本地验收证据与待验项                                      |
+| [ac-continuity.md](ac-continuity.md)                             | 旧 AC 去向与证据入口                                      |
+| [future-requirements.md](future-requirements.md)                 | 长期目标与后续候选                                        |
+| [epics/ADMIN-EPIC-001.md](epics/ADMIN-EPIC-001.md)               | 应用模板孵化范围                                          |
+| [epics/ADMIN-EPIC-002.md](epics/ADMIN-EPIC-002.md)               | 认证与团队工作区                                          |
+| [epics/ADMIN-EPIC-003.md](epics/ADMIN-EPIC-003.md)               | 数据变更中心与合并治理                                    |
+| [epics/ADMIN-EPIC-004.md](epics/ADMIN-EPIC-004.md)               | 协作后端收敛、部署与运维                                  |
+| [epics/ADMIN-EPIC-005.md](epics/ADMIN-EPIC-005.md)               | Supabase 接入标准化                                       |
+| [epics/ADMIN-EPIC-006.md](epics/ADMIN-EPIC-006.md)               | 显式同步与外壳同步工作台                                  |
+| [epics/ADMIN-EPIC-007.md](epics/ADMIN-EPIC-007.md)               | 工作台与按角色显隐                                        |
+| [epics/ADMIN-EPIC-008.md](epics/ADMIN-EPIC-008.md)               | 分支与工作树                                              |
+| [epics/ADMIN-EPIC-009.md](epics/ADMIN-EPIC-009.md)               | 主干保护与审核精简                                        |
+| [epics/ADMIN-EPIC-010.md](epics/ADMIN-EPIC-010.md)               | 本机工作台库下线                                          |
+| [epics/ADMIN-EPIC-011.md](epics/ADMIN-EPIC-011.md)               | 混合写入与访客读取                                        |
+| [epics/ADMIN-EPIC-012.md](epics/ADMIN-EPIC-012.md)               | 独立仓库                                                  |
+| [stories/story.template.md](stories/story.template.md)           | 新故事模板                                                |
+| [stories/collaboration/](stories/collaboration)                  | 认证、团队和数据协作故事                                  |
+| [plans/README.md](plans/README.md)                               | 实施计划与验收记录                                        |
+| [reviews/README.md](reviews/README.md)                           | 待处理 review 工作集                                      |
+| [code-scanning/README.md](code-scanning/README.md)               | CodeQL 告警工作集                                         |
 
 ## 平台与应用
 

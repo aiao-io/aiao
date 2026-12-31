@@ -6,7 +6,7 @@
 // 另有两个只给本脚本的设置：EDGE_PORT（发布到 127.0.0.1 的端口，默认 54329）与 EDGE_NETWORK（要加入的 docker 网络，
 // 数据库在 docker 网络里时设置）。函数地址是 http://127.0.0.1:<EDGE_PORT>/admin-collaboration；
 // 开发代理用 ADMIN_API_URL=<函数地址> 即可让三端改打 Edge Function。Ctrl-C 停止并删除容器。
-import { startEdgeFunction } from '../dist/server/server/edge-fixture.js';
+import { startEdgeFunction } from '../dist/server/edge-fixture.js';
 
 const variables = [
   'SUPABASE_URL',

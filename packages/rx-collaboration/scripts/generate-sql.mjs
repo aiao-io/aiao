@@ -4,8 +4,8 @@
  */
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { migrationsDirectory } from '../dist/server/server/migrate.js';
-import { generatedMigrations } from '../dist/server/server/sql-templates.js';
+import { migrationsDirectory } from '../dist/server/migrate.js';
+import { generatedMigrations } from '../dist/server/sql-templates.js';
 
 const directory = await migrationsDirectory();
 for (const migration of generatedMigrations) {

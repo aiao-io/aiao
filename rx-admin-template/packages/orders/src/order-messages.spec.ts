@@ -1,6 +1,8 @@
 import { registerMessages } from '@aiao/rx-collaboration/auth';
 import { useTranslation } from '@aiao/rx-collaboration/page';
-import { readFileSync } from 'node:fs';
+import { migrationsDirectory } from '@aiao/rx-collaboration/server';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { orderEnglish, orderEnMessages } from './messages.js';
 import { orderMessage } from './order-messages.js';
@@ -42,11 +44,8 @@ describe('订单命令的被拒说明', () => {
     expect(orderMessage('一张订单至多 50 条订单项')).toBe('一张订单至多 50 条订单项');
   });
 
-  it('迁移里 order_reject() 带值的说明都有模式与英文模板：服务端的格式串换成 {v0}… 之后就是词条表的键', () => {
-    const migration = readFileSync(
-      new URL('../../../../packages/rx-collaboration/supabase/migrations/202612130284_orders.sql', import.meta.url),
-      'utf8'
-    );
+  it('迁移里 order_reject() 带值的说明都有模式与英文模板：服务端的格式串换成 {v0}… 之后就是词条表的键', async () => {
+    const migration = await readFile(join(await migrationsDirectory(), '202612130284_orders.sql'), 'utf8');
     const formats = [...migration.matchAll(/order_reject\(\s*'invalid',\s*pg_catalog\.format\('([^']+)'/g)].map(
       match => match[1]
     );

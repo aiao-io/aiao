@@ -1,4 +1,4 @@
-import type { Account } from '@aiao/rx-collaboration/testing/e2e';
+import { exchangeRows, rpc, state, type Account, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, type Browser, type Page } from '@playwright/test';
 
 /** 新设备第一次进入工作台要下载全部版本并建本机库：只放宽「等它打开」的时间。 */
@@ -43,6 +43,13 @@ export async function createBranch(page: Page, name: string): Promise<void> {
   await expect(branchChip(page)).toContainText(`分支：${name}`, firstOpen);
 }
 
+/** 经状态栏的分支菜单打开一条自己的分支。 */
+export async function openBranch(page: Page, name: string): Promise<void> {
+  await branchChip(page).click();
+  await page.getByTestId('branch-menu').getByTestId('branch-menu-item').filter({ hasText: name }).click();
+  await expect(branchChip(page)).toContainText(`分支：${name}`, settled);
+}
+
 /** 在实体页新建一条分类。 */
 export async function addCategory(page: Page, name: string): Promise<void> {
   await open(page, '资产分类');
@@ -51,13 +58,71 @@ export async function addCategory(page: Page, name: string): Promise<void> {
   await expect(categories(page).filter({ hasText: name })).toHaveCount(1);
 }
 
-/** 经顶栏把当前分支的修改推送到云端，等未推送数归零。 */
-export async function push(page: Page): Promise<void> {
+/** 在实体页把一条分类改名。 */
+export async function renameCategory(page: Page, from: string, to: string): Promise<void> {
+  await open(page, '资产分类');
+  await page.getByLabel('分类名').fill(to);
+  await categories(page).filter({ hasText: from }).getByRole('button', { name: '改名', exact: true }).click();
+  await expect(categories(page).filter({ hasText: to })).toHaveCount(1);
+}
+
+/** 经顶栏发起一轮推送，不等它结束，也不管成不成功。 */
+export async function startPush(page: Page): Promise<void> {
   await expect(syncAction(page)).toHaveAttribute('data-action', 'push');
   await syncAction(page).click();
   const dialog = page.getByTestId('push-dialog');
   await expect(dialog.getByTestId('my-changes-list')).toBeVisible();
   await dialog.getByTestId('my-changes-action').click();
   await expect(dialog).toHaveCount(0);
+}
+
+/** 经顶栏把当前分支的修改推送到云端，等未推送数归零。 */
+export async function push(page: Page): Promise<void> {
+  await startPush(page);
   await expect(page.getByTestId('branch-chip-unpushed')).toHaveCount(0, settled);
+}
+
+/** 主干不要求审核时，有合并权的成员经分支菜单把当前分支直接合并到主干。 */
+export async function mergeToMain(page: Page): Promise<void> {
+  await branchChip(page).click();
+  await page.getByTestId('branch-main-action').click();
+  const dialog = page.getByTestId('submit-dialog');
+  await expect(dialog).toHaveAttribute('data-mode', 'merge-to-main');
+  await dialog.getByTestId('submit-dialog-confirm').click();
+  await expect(page.getByTestId('merge-landing-result')).toBeVisible(settled);
+}
+
+/** 经分支菜单为当前分支建一条待审核的变更请求，停在它的详情页。 */
+export async function submitForReview(page: Page, title: string): Promise<void> {
+  await branchChip(page).click();
+  await page.getByTestId('branch-main-action').click();
+  const dialog = page.getByTestId('submit-dialog');
+  await dialog.getByTestId('submit-dialog-title').fill(title);
+  await dialog.getByTestId('submit-dialog-confirm').click();
+  await expect(page).toHaveURL(/\/pull\/[^/]+$/, settled);
+}
+
+/** 云端一条分支上的提交里写过的分类名，按提交先后。 */
+export async function pushedNames(page: Page, fixture: RoleFixture, branch: string): Promise<string[]> {
+  const { tasks } = await state(page, fixture, fixture.workbench);
+  const ref = `tasks/${tasks.find(task => task.name === branch)?.id}`;
+  const response = await exchangeRows(page, fixture, fixture.workbench, { ref, after: null, limit: 100 });
+  const { head, commits } = response.body as {
+    head: string | null;
+    commits: { units: { patch: { name?: string } | null }[] }[];
+  };
+  expect(head, `云端没有分支「${branch}」`).not.toBeNull();
+  return commits.flatMap(commit => commit.units.flatMap(unit => unit.patch?.name ?? []));
+}
+
+/** 云端主干上的分类名。 */
+export async function mainNames(page: Page, fixture: RoleFixture): Promise<string[]> {
+  const { teamId, appId } = fixture.workbench;
+  const response = await rpc(page, fixture, 'admin_shared_records', {
+    p_team_id: teamId,
+    p_app_id: appId,
+    p_record_ids: null
+  });
+  const { records } = response.body as { records: { fields: { name: string } }[] };
+  return records.map(record => record.fields.name).toSorted();
 }

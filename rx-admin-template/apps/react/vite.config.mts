@@ -2,29 +2,28 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 import { createBootstrapScript } from '../../../packages/rx-admin/src/bootstrap.ts';
 import { appHtmlPlugin } from './app-html-plugin.ts';
 
+/** 离线外壳的脚本，由安装好的协作包带着。用到时才去找：Nx 建项目图就会加载这份配置，那时不必已经装好或构建过。 */
+function offlineShellScript(): string {
+  const collaboration = dirname(createRequire(import.meta.url).resolve('@aiao/rx-collaboration/package.json'));
+  return readFileSync(join(collaboration, 'public/collaboration-sw.js'), 'utf8');
+}
+
 const offlineShell: Plugin = {
   name: 'collaboration-offline-shell',
   generateBundle() {
-    this.emitFile({
-      type: 'asset',
-      fileName: 'collaboration-sw.js',
-      source: readFileSync(
-        new URL('../../../packages/rx-collaboration/public/collaboration-sw.js', import.meta.url),
-        'utf8'
-      )
-    });
+    this.emitFile({ type: 'asset', fileName: 'collaboration-sw.js', source: offlineShellScript() });
   },
   configureServer(server) {
     server.middlewares.use('/collaboration-sw.js', (_request, response) => {
       response.setHeader('Content-Type', 'application/javascript');
-      response.end(
-        readFileSync(new URL('../../../packages/rx-collaboration/public/collaboration-sw.js', import.meta.url), 'utf8')
-      );
+      response.end(offlineShellScript());
     });
   }
 };

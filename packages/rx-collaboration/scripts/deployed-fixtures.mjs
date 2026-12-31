@@ -2,8 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import pg from 'pg';
-import { parseSchemaManifest } from '../dist/server/schema.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { parseSchemaManifest } from '../dist/schema.js';
+import { CollaborationRepository } from '../dist/server/repository.js';
 import { loadE2eApp } from './e2e-app.mjs';
 import { emailConfirmation, fixtureService, teamAfterDeployed } from './e2e-fixtures.mjs';
 

@@ -15,12 +15,15 @@ import {
   platformTeamTriggers,
   readInstallBaseline,
   requireMemberGuards,
-  teamClientAccessSql
+  syncRegistrationsSql,
+  teamClientAccessSql,
+  verifyInstallSet
 } from './install-check.js';
 import {
   ChangeLogReview,
   detectStartPoint,
   gatedPreviewSql,
+  generateApplicationBaseline,
   hostInstallMarker,
   InjectedInstallFailure,
   installAdmin,
@@ -36,8 +39,9 @@ import {
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
-import { readMigrations } from './migrate.js';
+import { exampleMigrations, readMigrations } from './migrate.js';
 import { platformVersionMarkers } from './platform-sql.js';
+import { copySampleApplication, sampleApplication, sampleMigrations } from './sample-application.testing.js';
 import { topLevelStatements } from './sql-statements.js';
 import { installOn, rerunProductMigrationsOn } from './test-database.testing.js';
 
@@ -73,8 +77,16 @@ function inventoryRow(overrides: Record<string, unknown> = {}): Record<string, u
     team: [...teamScripts],
     legacy_members: [],
     legacy_storage: [],
+    registrations: [],
     ...overrides
   };
+}
+
+/** 读目录的两条查询怎么答：起点判定的那一行，与登记过日志的实体（`registrations`，「命名空间.实体」）；别的语句不答。 */
+function catalogRows(sql: string, row: Record<string, unknown>): Record<string, unknown>[] | undefined {
+  if (sql.includes("to_regnamespace('admin_private')")) return [row];
+  if (sql === syncRegistrationsSql) return (row['registrations'] as string[]).map(key => ({ key }));
+  return undefined;
 }
 
 /** 假的连接：目录快照按给出的那一行回答，其余语句原样记下（按执行顺序）。 */
@@ -82,7 +94,8 @@ function fakeConnection(row: Record<string, unknown>) {
   const executed: string[] = [];
   const connection: InstallConnection = {
     query: async (sql: string) => {
-      if (sql.includes("to_regnamespace('admin_private')")) return { rows: [row] };
+      const catalog = catalogRows(sql, row);
+      if (catalog) return { rows: catalog };
       executed.push(sql);
       return { rows: [] };
     }
@@ -346,7 +359,8 @@ describe('平台事务：升级的次序、时限与重做日志的两个设置�
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [row] };
+        const catalog = catalogRows(sql, row);
+        if (catalog) return { rows: catalog };
         if (sql.includes('AS signature')) return { rows: overrides };
         if (sql.includes('::regprocedure')) return { rows: [{ executors: ['postgres', 'anon', 'authenticated'] }] };
         executed.push(sql);
@@ -489,7 +503,7 @@ describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
   it('从 @aiao/rx-plugin-team 解析包根（与平台日志同步 SQL 一样不复制文件）：源码与编译产物的位置解析到同一个包，七个文件都在，每个自带事务', async () => {
     const root = await teamSqlDirectory();
     expect(root).toBe(fileURLToPath(new URL('../../../rx-plugin-team', import.meta.url)));
-    expect(await teamSqlDirectory(fileURLToPath(new URL('../../dist/server/server', import.meta.url)))).toBe(root);
+    expect(await teamSqlDirectory(fileURLToPath(new URL('../../dist/server', import.meta.url)))).toBe(root);
     for (const [index, body] of (await teamBodies()).entries()) {
       expect(body, teamScripts[index]).toMatch(/^BEGIN;$/m);
       expect(body.trimEnd(), teamScripts[index]).toMatch(/COMMIT;$/);
@@ -730,6 +744,7 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     expect(report.platform).toEqual(platformScripts.first);
     expect(report.team).toEqual(teamScripts);
     expect(report.migrations).toEqual(['202601010001_only.sql']);
+    expect(report.application).toEqual([]);
     expect(executed).toEqual([
       'BEGIN',
       'SET LOCAL statement_timeout = 0',
@@ -779,6 +794,170 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     const half = fakeConnection(inventoryRow({ admin: true, team: teamScripts.slice(0, 4) }));
     await expect(rerunProductMigrations(half.connection, directory)).rejects.toBeInstanceOf(InstallRefused);
     expect(half.executed).toEqual([]);
+  });
+});
+
+describe('带应用目录的安装（US-344）', () => {
+  const empty = () => fakeConnection(inventoryRow({ tables: [], functions: [], team: [] }));
+  const sampleBodies = () =>
+    Promise.all(sampleMigrations.map(name => readFile(path.join(sampleApplication, 'migrations', name), 'utf8')));
+  /** 改过的示例应用，用例结束时删掉。 */
+  const changedApplication = async (file: string, change: (content: string) => string) => {
+    const application = await copySampleApplication();
+    created.push(application.directory);
+    await application.write(file, change(await readFile(path.join(application.directory, file), 'utf8')));
+    return application.directory;
+  };
+  /** 记下收到的每一条语句、一条都不答的连接：看得出拒绝之前有没有碰库。 */
+  const untouched = () => {
+    const received: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        received.push(sql);
+        throw new Error('the database must not be reached');
+      }
+    };
+    return { connection, received };
+  };
+
+  it('应用的迁移按文件名排在协作包的全部迁移之后，每个文件原样执行；示例业务不装', async () => {
+    const { directory, sql } = await productMigrations();
+    await writeFile(path.join(directory, exampleMigrations[0]), 'BEGIN; SELECT 2 AS example_migration; COMMIT;');
+    // 文件名比应用的大，照样排在应用前面
+    const late = 'BEGIN; SELECT 3 AS late_migration; COMMIT;';
+    await writeFile(path.join(directory, '209901010001_late.sql'), late);
+    const { connection, executed } = empty();
+    const lines: string[] = [];
+    const report = await installAdmin(connection, {
+      application: sampleApplication,
+      migrations: directory,
+      platform: await platformStubs(),
+      log: line => lines.push(line)
+    });
+    expect(report.migrations).toEqual(['202601010001_only.sql', '209901010001_late.sql']);
+    expect(report.application).toEqual(sampleMigrations);
+    expect(executed.slice(-4)).toEqual([sql, late, ...(await sampleBodies())]);
+    expect(executed.join('\n')).not.toContain('example_migration');
+    expect(lines.at(-1)).toContain(sampleMigrations.join(', '));
+    expect(lines.findIndex(line => line.startsWith('product migrations'))).toBeLessThan(
+      lines.findIndex(line => line.startsWith('application migrations'))
+    );
+  });
+
+  it('只重跑产品迁移时同样把应用的排在最后', async () => {
+    const { directory, sql } = await productMigrations();
+    const { connection, executed } = fakeConnection(
+      inventoryRow({ admin: true, registrations: ['public.SampleNote'] })
+    );
+    expect(await rerunProductMigrations(connection, directory, sampleApplication)).toEqual([
+      '202601010001_only.sql',
+      ...sampleMigrations
+    ]);
+    expect(executed).toEqual([...(await teamSteps()), sql, ...(await sampleBodies())]);
+  });
+
+  it('升级时要带着走过平台 SQL 的函数取自应用的基线：授权函数加上应用换掉的，没换的那个让平台换成新的默认；不带应用时照旧是三个', async () => {
+    const carried = async (application?: string) => {
+      let names = '';
+      const { connection } = fakeConnection(
+        inventoryRow({ admin: true, registrations: application ? ['public.SampleNote'] : ['public.CartItem'] })
+      );
+      const { query } = connection;
+      connection.query = async sql => {
+        names = /p\.proname IN \(('rx_caller_[^)]*)\)/.exec(sql)?.[1] ?? names;
+        return query(sql);
+      };
+      const migrations = (await productMigrations()).directory;
+      await installAdmin(connection, { application, migrations, platform: await platformStubs() });
+      return names;
+    };
+    expect(await carried(sampleApplication)).toBe("'rx_caller_grants', 'rx_caller_buckets'");
+    expect(await carried()).toBe("'rx_caller_grants', 'rx_caller_buckets', 'rx_caller_can_edit'");
+  });
+
+  const withEntry = (section: string, key: string) => (content: string) => {
+    const baseline = JSON.parse(content) as Record<string, Record<string, unknown>>;
+    baseline[section] = { ...baseline[section], [key]: {} };
+    return JSON.stringify(baseline);
+  };
+  it.each([
+    ['改写协作包的表', 'relations', 'admin_audit'],
+    ['改写协作包的函数', 'functions', 'rx_caller_grants()'],
+    ['换掉授权函数', 'overrides', 'rx_caller_grants()'],
+    ['带角色', 'roles', 'admin_collaboration'],
+    ['带成员守卫', 'memberGuards', 'admin_private.mask_email(text)']
+  ])('应用基线%s：安装、只重跑产品迁移与核对都一条 SQL 都不执行，写明是哪一条', async (_case, section, key) => {
+    const application = await changedApplication('install-baseline.json', withEntry(section, key));
+    const { connection, received } = untouched();
+    for (const run of [
+      () => installAdmin(connection, { application }),
+      () => rerunProductMigrations(connection, undefined, application),
+      () => verifyInstallSet(connection, { application })
+    ])
+      await expect(run()).rejects.toThrow(`${section} ${key}`);
+    expect(received).toEqual([]);
+  });
+
+  it('应用的迁移少了读取权限的核对：一条 SQL 都不执行，写明是哪个文件', async () => {
+    const application = await changedApplication(`migrations/${sampleMigrations[1]}`, body =>
+      body.replace(/DO \$\$\nDECLARE\n {2}v_paths[\s\S]*?END \$\$;/, '')
+    );
+    const { connection, received } = untouched();
+    await expect(installAdmin(connection, { application })).rejects.toThrow(
+      `${sampleMigrations[1]} does not end with the read check`
+    );
+    expect(received).toEqual([]);
+  });
+
+  it('宿主模式给了应用目录：安装与核对都在读目录、碰库之前拒绝', async () => {
+    const { connection, received } = untouched();
+    const options = { mode: 'host', application: '/no/such/directory' } as const;
+    await expect(installAdmin(connection, options)).rejects.toThrow(
+      'only works for a database installed in standalone'
+    );
+    await expect(verifyInstallSet(connection, options)).rejects.toThrow(
+      'only works for a database installed in standalone'
+    );
+    expect(received).toEqual([]);
+  });
+
+  it.each([
+    ['已装好', {}],
+    ['平台是旧版', olderPlatform()],
+    ['团队 SQL 没装齐', { team: teamScripts.slice(0, 3) }]
+  ])('库里登记过协作包与应用都不认识的实体（%s）：没有执行任何语句就停下，写明是哪几个、怎么办', async (_case, row) => {
+    const cases = [
+      { application: undefined, registrations: ['public.CartItem', 'public.SampleNote'], unknown: 'public.SampleNote' },
+      {
+        application: sampleApplication,
+        registrations: ['public.CartItem', 'public.SampleNote'],
+        unknown: 'public.CartItem'
+      }
+    ];
+    for (const { application, registrations, unknown } of cases) {
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true, registrations, ...row }));
+      const refused = await installAdmin(connection, { application }).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(InstallRefused);
+      expect((refused as InstallRefused).startPoint.kind).toBe('unknown-application');
+      expect((refused as InstallRefused).startPoint.evidence.at(-1)).toMatch(new RegExp(`: ${unknown}$`));
+      // 只知道有不认识的登记，不知道这个库当初怎么装的：不能断定它带过应用目录
+      expect((refused as Error).message).toMatch(
+        /Give the application directory that declares them \(ADMIN_INSTALL_APPLICATION.*installed without an application directory, leave the option out.*registered by hand.*public\.rx_sync_entity/
+      );
+      await expect(rerunProductMigrations(connection, undefined, application)).rejects.toBeInstanceOf(InstallRefused);
+      expect(executed).toEqual([]);
+    }
+  });
+
+  it('宿主模式不看登记：宿主自己登记过的实体本来就在库里', async () => {
+    const row = inventoryRow({ admin: true, host: true, workspaces: true, registrations: ['public.Work'] });
+    expect((await detectStartPoint(fakeConnection(row).connection, 'host')).kind).toBe('installed');
+  });
+
+  it('生成应用的基线：库不是空的就停下，不执行任何语句', async () => {
+    const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+    await expect(generateApplicationBaseline(connection, sampleApplication)).rejects.toThrow('on an empty database');
+    expect(executed).toEqual([]);
   });
 });
 
@@ -902,7 +1081,8 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        const catalog = catalogRows(sql, inventoryRow({ admin: true }));
+        if (catalog) return { rows: catalog };
         executed.push(sql);
         if (sql === publicObjectsSnapshotSql) return { rows: snapshot };
         return { rows: [] };
@@ -930,7 +1110,8 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        const catalog = catalogRows(sql, inventoryRow({ admin: true }));
+        if (catalog) return { rows: catalog };
         executed.push(sql);
         if (sql === memberGuardTriggersSql)
           return {
@@ -1012,7 +1193,8 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        const catalog = catalogRows(sql, inventoryRow({ admin: true }));
+        if (catalog) return { rows: catalog };
         executed.push(sql);
         return { rows: sql === gatedPreviewSql ? [{ definition }] : [] };
       }
@@ -1105,7 +1287,8 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        const catalog = catalogRows(sql, inventoryRow({ admin: true }));
+        if (catalog) return { rows: catalog };
         executed.push(sql);
         if (sql === failing && executed.length === 2 * stepsPerFile + guardStep + 1)
           throw new Error('unexpected client-executable team function');
@@ -1126,7 +1309,8 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        const catalog = catalogRows(sql, inventoryRow({ admin: true }));
+        if (catalog) return { rows: catalog };
         executed.push(sql);
         if (executed.length === failingAt + 1) throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
         return { rows: [] };
@@ -1161,7 +1345,8 @@ function fakePool(row: Record<string, unknown>) {
       executed: [],
       released: [],
       query: async (sql: string) => {
-        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [row] };
+        const catalog = catalogRows(sql, row);
+        if (catalog) return { rows: catalog };
         client.executed.push(sql);
         return { rows: [] };
       },

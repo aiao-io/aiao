@@ -615,7 +615,7 @@ describe('接线', () => {
   const productRoot = path.resolve(import.meta.dirname, '..');
   const script = fileURLToPath(new URL('./check-boundary.mjs', import.meta.url));
 
-  it('允许的入口取自协作包打包时的清单，另加四个测试入口', async () => {
+  it('允许的入口取自协作包打包之后的清单，四个测试入口也在内', async () => {
     const manifest = await readFile(path.join(productRoot, '../packages/rx-collaboration/package.json'), 'utf8');
     const available = allowedEntries(JSON.parse(manifest));
     for (const entry of [

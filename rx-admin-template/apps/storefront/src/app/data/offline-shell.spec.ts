@@ -1,16 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareStorefrontShell, shellRegistration, storefrontVersion } from './offline-shell';
 
 /** 两个外壳都是纯脚本：在带假全局对象的沙箱里加载，直接驱动它们注册的事件处理器。 */
 const storefrontScript = readFileSync(join(import.meta.dirname, '../../../public/storefront-sw.js'), 'utf8');
-/** 管理端的外壳（协作包），用来核对它不接管用户端的地址（ADMIN-US-283 AC#13）。 */
-const adminScript = readFileSync(
-  join(import.meta.dirname, '../../../../../../packages/rx-collaboration/public/collaboration-sw.js'),
-  'utf8'
+/** 用户端自己不依赖协作包，从产品根的依赖里找它。 */
+const collaboration = dirname(
+  createRequire(join(import.meta.dirname, '../../../../../package.json')).resolve('@aiao/rx-collaboration/package.json')
 );
+/** 管理端的外壳（协作包），用来核对它不接管用户端的地址（ADMIN-US-283 AC#13）。 */
+const adminScript = readFileSync(join(collaboration, 'public/collaboration-sw.js'), 'utf8');
 const origin = 'https://shop.example';
 type Handler = (event: unknown) => void;
 
