@@ -21,8 +21,9 @@ import { productRoot, workspaceRoot } from '../deploy/scripts/lib/paths.mjs';
 import { createReferenceScanner } from './boundary/references.mjs';
 
 const product = path.basename(productRoot);
-/** 需求、文档与部署证据是文字记录；检查自己的清单写着去处，用例写着反例。 */
-const unscanned = /^(requirements|deploy\/evidence|scripts\/boundary)\/.*|\.md$|^scripts\/check-boundary\.spec\.mjs$/;
+/** 需求、文档与部署证据是文字记录；检查自己的清单写着去处，用例写着反例；改写脚本写着改之前与改之后的路径。 */
+const unscanned =
+  /^(requirements|deploy\/evidence|scripts\/(?:boundary|standalone))\/.*|\.md$|^scripts\/check-boundary\.spec\.mjs$/;
 const switchTasks = ['T31', 'T32'];
 /** 从这个任务起，允许清单必须是空的。 */
 const rehearsal = 'T26';
@@ -33,8 +34,11 @@ const tracked = (cwd, ...patterns) =>
     .split('\0')
     .filter(file => file && statSync(path.join(cwd, file), { throwIfNoEntry: false })?.isFile());
 
+/** 这个文件要不要扫描，路径相对产品根。 */
+export const isScanned = file => !unscanned.test(file);
+
 /** 要扫描的文件，相对产品根：git 跟踪、工作区里还在的。 */
-export const scannedFiles = root => tracked(path.join(root, product), '.').filter(file => !unscanned.test(file));
+export const scannedFiles = root => tracked(path.join(root, product), '.').filter(isScanned);
 
 /**
  * 模板可以用的协作包入口：打包之后还在的。
@@ -47,7 +51,7 @@ export function allowedEntries(manifest) {
 }
 
 /** 模板之外的 Nx 项目：名称 → 相对仓库根的目录。 */
-const outsideProjects = root =>
+export const outsideProjects = root =>
   new Map(
     tracked(root, 'project.json', '*/project.json')
       .filter(file => !file.startsWith(`${product}/`))
@@ -61,19 +65,24 @@ const outsideProjects = root =>
  * @returns {{ file: string, line: number, kind: string, target: string }[]} 文件相对产品根，`kind` 是去处，`target` 是具体的路径或任务
  */
 export function findReferences({ workspaceRoot: root, entries }) {
-  const files = scannedFiles(root);
-  const texts = new Map(
-    files.map(file => [`${product}/${file}`, readFileSync(path.join(root, product, file), 'utf8')])
-  );
-  const scan = createReferenceScanner({
-    product,
-    entries,
-    outside: outsideProjects(root),
-    read: file => texts.get(file)
-  });
-  return [...texts.keys()].flatMap(file =>
-    scan(file).map(reference => ({ file: path.posix.relative(product, file), ...reference }))
-  );
+  const texts = new Map(scannedFiles(root).map(file => [file, readFileSync(path.join(root, product, file), 'utf8')]));
+  return referencesIn(texts, { entries, outside: outsideProjects(root) });
+}
+
+/**
+ * 一组文件里指向模板之外的引用。
+ *
+ * @param {Map<string, string>} texts 要扫描的文件：相对产品根的路径 → 内容
+ * @param {object} options
+ * @param {Set<string>} options.entries 允许的协作包入口
+ * @param {Map<string, string>} options.outside 模板之外的 Nx 项目：名称 → 目录
+ * @param {boolean} [options.hoisted] 产品根已经提到仓库根（独立安装检查的副本）
+ * @returns {{ file: string, line: number, kind: string, target: string }[]} 同 {@link findReferences}
+ */
+export function referencesIn(texts, { entries, outside, hoisted }) {
+  const read = file => texts.get(path.posix.relative(product, file));
+  const scan = createReferenceScanner({ product, entries, outside, read, hoisted });
+  return [...texts.keys()].flatMap(file => scan(`${product}/${file}`).map(reference => ({ file, ...reference })));
 }
 
 function entryProblem({ file, kind, count, task }, known, atSwitch) {
