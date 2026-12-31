@@ -4,10 +4,11 @@
  * 发布前的健康检查、迁移清单与 git 状态。
  */
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { cp, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   collaborationRoot,
+  edgeMainRoot,
   frameworks,
   local,
   productRoot,
@@ -70,7 +71,7 @@ async function migrationsIn(directory) {
  * 发布第 1 步装进数据库的迁移：名称与文件，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带 {@link teamManifestPrefix}）、再协作包的、最后
  * 商城的。平台 SQL 由协作包的安装命令自己找，不在这里。
  *
- * 目录问协作包要，用到时才加载它的构建产物：回滚也引用本文件，那时不必先构建。
+ * 目录问协作包要，用到时才加载它的构建产物：引用本文件的脚本不都要读迁移。
  */
 export async function installedSql() {
   const { migrationsDirectory, teamSqlDirectory } = await import('@aiao/rx-collaboration/server');
@@ -91,11 +92,11 @@ export async function migrationManifest() {
   return Promise.all(sql.map(async ({ name, file }) => ({ name, sha256: await sha256Of(file) })));
 }
 
-/** 登记回滚说明的两份文件，按安装顺序：团队 SQL 与协作包迁移的在前，商城的在后。 */
-const noteFiles = [path.join(collaborationRoot, 'supabase', 'migrations.json'), path.join(shopRoot, 'migrations.json')];
-
-/** 每个迁移的回滚说明，次序与 {@link installedSql} 相同。 */
+/** 每个迁移的回滚说明，次序与 {@link installedSql} 相同：团队 SQL 与协作包迁移的登记在协作包里，商城的登记在它的应用目录里。 */
 export async function readMigrationNotes() {
+  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
+  const { migrationNotes: ownNotes } = await deploymentFiles();
+  const noteFiles = [ownNotes, path.join(shopRoot, 'migrations.json')];
   const files = await Promise.all(noteFiles.map(file => readFile(file, 'utf8')));
   return files.flatMap(text => JSON.parse(text).migrations);
 }
@@ -122,6 +123,18 @@ export async function functionHealth() {
 }
 
 /**
+ * 把协作包里的本机主服务复制到函数容器挂载的目录。起栈与每次重建函数容器之前都做：由旧版本起的栈没有这个目录，Docker 会替它建一个空的，容器起不来。
+ *
+ * @param {string} [target] 复制到哪里，默认是 compose 文件挂载的那一处
+ */
+export async function copyEdgeMainService(target = edgeMainRoot) {
+  // 用到时才加载协作包的构建产物：停栈与看状态不必先构建
+  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
+  const { edgeMainService } = await deploymentFiles();
+  await cp(edgeMainService, target, { recursive: true });
+}
+
+/**
  * 让某个发布的函数上线：函数链接指向它（`null` 表示空函数目录），以它的发布 ID 重建函数容器，等健康检查报出这个 ID。
  * 生产对应 `supabase functions deploy`（加上 `supabase secrets set ADMIN_RELEASE=<发布 ID>`）。
  */
@@ -129,6 +142,7 @@ export async function activateFunction(secrets, id) {
   if (id) await pointToRelease(siteRoot, 'functions', id);
   else await pointLink(siteRoot, 'functions', 'empty/functions');
   const release = id ?? 'none';
+  await copyEdgeMainService();
   await compose(['up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '90', 'functions'], {
     secrets,
     release

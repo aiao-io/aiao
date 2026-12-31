@@ -70,17 +70,17 @@ const inviteLifetime = 7 * 86_400_000 - 3_600_000;
 
 /**
  * 平台成员与邀请 RPC 的调用方：{@link ensureMemberships} 用到其中的发邀请与接受两个。
- * @typedef {import('../../../packages/rx-collaboration/scripts/sql-team-members.mjs').TeamMembersPort} TeamMembersPort
+ * @typedef {import('@aiao/rx-collaboration/testing/server').SqlTeamMembers} SqlTeamMembers
  */
-/** 经迁移所有者的连接、以账号本人的身份调平台的成员与邀请 RPC：协作包的脚本。 */
-export { sqlTeamMembers } from '../../../packages/rx-collaboration/scripts/sql-team-members.mjs';
+/** 经迁移所有者的连接、以账号本人的身份调平台的成员与邀请 RPC：协作包给测试与开发用的入口。 */
+export { sqlTeamMembers } from '@aiao/rx-collaboration/testing/server';
 
 /**
  * 让测试账号成为团队的有效成员：不是的，由管理员发邀请、账号本人接受；已是有效成员的保持原样（包括在页面上改过的权限）。
  * 两步都是平台的成员与邀请 RPC（`rx_team_invite`、`rx_team_invitation_accept`，ADMIN-US-290 阶段 M），令牌由服务端生成、只在邀请的结果里出现。
  *
  * @param {object} options
- * @param {TeamMembersPort} options.teamMembers 平台成员与邀请 RPC 的调用方（{@link sqlTeamMembers}）
+ * @param {Pick<SqlTeamMembers, 'invite' | 'accept'>} options.teamMembers 平台成员与邀请 RPC 的调用方（{@link sqlTeamMembers}）
  * @param {{ teamId: string, appId: string }} options.workspace
  * @param {{ id: string, email: string, verified: true }} options.owner 发邀请的管理员
  * @param {Array<{ id: string, email: string, permissions: string[] }>} options.members

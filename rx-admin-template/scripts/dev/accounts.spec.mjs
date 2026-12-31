@@ -9,8 +9,7 @@ import {
   ensureMemberships,
   memberAccounts,
   ownerAccount,
-  rolePresets,
-  sqlTeamMembers
+  rolePresets
 } from './accounts.mjs';
 
 const supabaseUrl = 'http://127.0.0.1:4500';
@@ -168,100 +167,5 @@ describe('让测试账号成为团队成员', () => {
     });
     assert.deepEqual(added, []);
     assert.equal(teamMembers.calls.length, 0);
-  });
-});
-
-describe('经迁移所有者的连接以账号本人的身份调平台的成员与邀请 RPC（sqlTeamMembers）', () => {
-  /** 假连接池：记下每一条语句，调用函数时给出结果。 */
-  const fakePool = ({ fail } = {}) => {
-    const statements = [];
-    const client = {
-      released: 0,
-      query: async (sql, values) => {
-        statements.push({ sql, values });
-        if (fail && sql.startsWith('SELECT public.')) throw Object.assign(new Error('forbidden'), { code: 'P0001' });
-        if (sql.startsWith('SELECT public.rx_team_invite')) return { rows: [{ result: { token: 'f'.repeat(64) } }] };
-        if (sql.startsWith('SELECT public.')) return { rows: [{ result: { teamId: 't', userId: 'u' } }] };
-        return { rows: [] };
-      },
-      release: () => void client.released++
-    };
-    return { statements, client, pool: { connect: async () => client } };
-  };
-
-  it('邀请：一个事务里切到 authenticated、写入本人的 JWT 声明，按参数名调 rx_team_invite，提交后交回服务端令牌', async () => {
-    const { statements, client, pool } = fakePool();
-    const issued = await sqlTeamMembers(pool).invite({ id: 'owner-id', email: ownerEmail }, 'team', {
-      id: 'invite-1',
-      email: 'editor@admin-template.local',
-      permissions: ['read', 'edit', 'comment'],
-      expiresAt: 1,
-      expectedVersion: 0
-    });
-    assert.deepEqual(issued, { token: 'f'.repeat(64) });
-    assert.deepEqual(
-      statements.map(({ sql }) => sql),
-      [
-        'BEGIN',
-        'SET LOCAL ROLE authenticated',
-        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
-        'SELECT public.rx_team_invite(p_team_id => $1, p_invitation_id => $2, p_email => $3, p_permissions => $4, p_expires_at => $5, p_expected_version => $6) AS result',
-        'COMMIT'
-      ]
-    );
-    assert.deepEqual(JSON.parse(statements[2].values[0]), {
-      sub: 'owner-id',
-      role: 'authenticated',
-      aud: 'authenticated'
-    });
-    assert.equal(statements[2].values[1], 'owner-id');
-    assert.deepEqual(statements[3].values, [
-      'team',
-      'invite-1',
-      'editor@admin-template.local',
-      ['read', 'edit', 'comment'],
-      1,
-      0
-    ]);
-    assert.equal(client.released, 1);
-  });
-
-  it('调整权限：调 rx_team_set_permissions，交回平台的结果（基准脚本测调整权限用它）', async () => {
-    const { statements, pool } = fakePool();
-    const result = await sqlTeamMembers(pool).setPermissions(
-      { id: 'owner-id', email: ownerEmail },
-      'team',
-      'editor-id',
-      ['read'],
-      3
-    );
-    assert.deepEqual(result, { teamId: 't', userId: 'u' });
-    assert.equal(
-      statements[3].sql,
-      'SELECT public.rx_team_set_permissions(p_team_id => $1, p_user_id => $2, p_permissions => $3, p_expected_generation => $4) AS result'
-    );
-    assert.deepEqual(statements[3].values, ['team', 'editor-id', ['read'], 3]);
-  });
-
-  it('接受：调 rx_team_invitation_accept；失败时回滚、原样抛出数据库的错误，连接照样归还', async () => {
-    const ok = fakePool();
-    await sqlTeamMembers(ok.pool).accept(
-      { id: 'editor-id', email: 'editor@admin-template.local' },
-      'team',
-      'invite-1',
-      'tok'
-    );
-    assert.equal(
-      ok.statements[3].sql,
-      'SELECT public.rx_team_invitation_accept(p_team_id => $1, p_invitation_id => $2, p_token => $3) AS result'
-    );
-    assert.deepEqual(ok.statements[3].values, ['team', 'invite-1', 'tok']);
-    const failing = fakePool({ fail: true });
-    await assert.rejects(
-      sqlTeamMembers(failing.pool).accept({ id: 'editor-id', email: 'e' }, 'team', 'invite-1', 'tok'),
-      error => error.code === 'P0001' && error.message === 'forbidden'
-    );
-    assert.equal(failing.statements.at(-1).sql, 'ROLLBACK');
-    assert.equal(failing.client.released, 1);
   });
 });

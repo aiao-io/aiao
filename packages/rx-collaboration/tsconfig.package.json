@@ -10,5 +10,13 @@
   },
   "exclude": ["src/**/*.spec.ts", "src/**/*.testing.ts", "src/**/*-fixture.ts", "src/testing.ts"],
   "extends": "./tsconfig.lib.json",
-  "files": ["src/testing.ts", "src/e2e.testing.ts", "src/server.testing.ts", "src/source-checks.testing.ts"]
+  "files": [
+    "src/testing.ts",
+    "src/e2e.testing.ts",
+    "src/server.testing.ts",
+    "src/source-checks.testing.ts",
+    "src/server/edge-fixture.ts",
+    "src/server/legacy-audit-fixture.ts",
+    "src/server/legacy-shape-fixture.ts"
+  ]
 }

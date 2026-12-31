@@ -5,6 +5,8 @@
 // 安装数据库用的 SQL 不参与类型检查，逐份与标签里的比内容。
 //
 // 认得到：缺包、缺入口、缺导出、参数与字段等一切类型上的差异；安装用的 SQL 改过或新增。
+// 协作函数把平台代码打了进去，实现改了也会跟着变：打进去的平台包里哪些在发布之后改过，另由 `changedPlatform()` 列出，只提示、不拦。
+//
 // 认不到：类型没变、行为变了；经 any 或类型断言绕过的用法；样式的变化；npm 上的包与标签不一致。
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -249,4 +251,27 @@ export function unreleasedUses({ workspace, project, version, dependencies, sql 
     : []
   );
   return merged([...unpublished(release, dependencies), ...unreleasedSql(workspace, tag, sql), ...uses]);
+}
+
+/** 平台包 `src/` 里不进产物的：用例、测试助手与基准。 */
+const testSource = /\.(spec|test|testing|bench)\.[cm]?tsx?$/;
+
+/**
+ * 打进协作函数的平台包里，发布之后改过源码的：函数带的是打包那一刻的实现，网页用的是 npm 上那个版本的。
+ *
+ * @param options `workspace` 仓库根，`version` 文件包声明的 `@aiao/*` 版本（标签要在本地），`modules` 打进函数的文件的绝对路径
+ *   （`buildEdge()` 的返回值）
+ * @returns 包名，按名字排序；空数组表示都与发布时相同
+ */
+export function changedPlatform({ workspace, version, modules }) {
+  const { packages } = discoverRelease(workspace, `v${version}`);
+  const bundled = packages.filter(({ directory }) => modules.some(file => file.startsWith(directory + path.sep)));
+  return bundled
+    .filter(({ directory }) => {
+      const args = ['diff', '--name-only', '-z', `v${version}`, '--', path.join(directory, 'src')];
+      const files = execFileSync('git', args, { cwd: workspace, encoding: 'utf8' }).split('\0').filter(Boolean);
+      return files.some(file => !testSource.test(file));
+    })
+    .map(({ name }) => name)
+    .sort();
 }

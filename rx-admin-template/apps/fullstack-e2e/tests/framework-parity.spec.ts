@@ -162,7 +162,7 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
     ]);
   });
 
-  describe('命令行入口（scripts/e2e.mjs 与 CI 的三端比对都走它）', () => {
+  describe('命令行入口（全栈用例的完整入口与 CI 的三端比对都走它）', () => {
     const directory = mkdtempSync(join(tmpdir(), 'framework-parity-'));
     afterAll(() => rmSync(directory, { recursive: true, force: true }));
 

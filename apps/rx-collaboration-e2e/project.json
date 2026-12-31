@@ -34,7 +34,7 @@
       ],
       "options": {
         "cwd": "apps/rx-collaboration-e2e",
-        "command": "node ../../packages/rx-collaboration/scripts/e2e-own-stack.mjs",
+        "command": "rx-admin-collaboration-e2e run",
         "env": {
           "ADMIN_E2E_APP": "e2e-app.mjs"
         }
@@ -49,6 +49,23 @@
             "ADMIN_E2E_COMMANDS": "edge"
           }
         }
+      }
+    },
+    "e2e-packed": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": ["rx-collaboration"]
+        },
+        "build-pages"
+      ],
+      "options": {
+        "command": "node scripts/audit/collaboration-consumer.mjs --stack"
+      },
+      "metadata": {
+        "description": "US-345 AC#5: install the packed collaboration tgz in a project outside the repository and run the same suite with its own stack command, once with Node commands and once with the Edge Function; needs Docker, run by hand"
       }
     },
     "validation": {
@@ -67,7 +84,7 @@
       ],
       "options": {
         "cwd": "apps/rx-collaboration-e2e",
-        "command": "node ../../packages/rx-collaboration/scripts/e2e-own-stack.mjs --project=validation",
+        "command": "rx-admin-collaboration-e2e run --project=validation",
         "env": {
           "ADMIN_E2E_APP": "e2e-app.mjs",
           "ADMIN_E2E_VALIDATION": "1"

@@ -176,6 +176,12 @@
     "local-up": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "rx-admin-template",
         "command": "node deploy/scripts/local-stack.mjs up"
@@ -209,12 +215,22 @@
         {
           "projects": ["rx-collaboration"],
           "target": "build"
+        },
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build-edge"
         }
       ]
     },
     "rollback-local": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "rx-admin-template",
         "command": "node deploy/scripts/rollback-local.mjs"
@@ -265,6 +281,10 @@
         {
           "projects": ["rx-collaboration"],
           "target": "build"
+        },
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build-edge"
         }
       ],
       "options": {
@@ -336,6 +356,10 @@
         {
           "projects": ["rx-collaboration"],
           "target": "build"
+        },
+        {
+          "projects": ["rx-collaboration"],
+          "target": "build-edge"
         }
       ]
     },

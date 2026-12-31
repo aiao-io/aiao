@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { deploymentFiles } from './package-files.js';
 import { edgeFunctionName } from './runtime.js';
 
 /**
@@ -47,22 +47,14 @@ const absent = (error: unknown): undefined => {
 /** 路径是否存在：判定口径见 {@link absent}。 */
 export const exists = async (target: string): Promise<boolean> =>
   (await access(target).then(() => true, absent)) ?? false;
-/** 从本模块所在目录向上找到协作包的根（源码与编译产物都在包里，层级不同）。 */
-async function packageRoot(from: string = path.dirname(fileURLToPath(import.meta.url))): Promise<string> {
-  for (let current = from; ; current = path.dirname(current)) {
-    if (await exists(path.join(current, 'scripts', 'edge-runtime', 'main', 'index.ts'))) return current;
-    if (path.dirname(current) === current) throw new Error(`Cannot find the collaboration package above ${from}`);
-  }
-}
 /** 函数目录、主服务与事件 worker 的位置。 */
 export async function edgePaths() {
-  const root = await packageRoot();
-  const functions = path.join(root, 'supabase', 'functions');
+  const { edgeFunction, edgeMainService } = await deploymentFiles();
   return {
-    functions,
-    bundle: path.join(functions, edgeFunctionName, 'dist', 'collaboration.js'),
-    main: path.join(root, 'scripts', 'edge-runtime', 'main'),
-    events: path.join(root, 'scripts', 'edge-runtime', 'events')
+    functions: path.dirname(edgeFunction),
+    bundle: path.join(edgeFunction, 'dist', 'collaboration.js'),
+    main: edgeMainService,
+    events: path.join(path.dirname(edgeMainService), 'events')
   };
 }
 

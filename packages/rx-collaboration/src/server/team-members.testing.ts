@@ -212,3 +212,62 @@ export async function memberGeneration(pool: MemberPool, teamId: string, userId:
     client.release();
   }
 }
+
+/** 平台的成员与邀请 RPC，以 `actor` 本人的身份调用；见 {@link sqlTeamMembers}。 */
+export interface SqlTeamMembers {
+  /** 发邀请，交回服务端生成的令牌。 */
+  invite(
+    actor: { readonly id: string },
+    teamId: string,
+    invitation: {
+      readonly id: string;
+      readonly email: string;
+      readonly permissions: readonly Permission[];
+      readonly expiresAt: number;
+      readonly expectedVersion: number;
+    }
+  ): Promise<{ token: string }>;
+  /** 接受邀请。 */
+  accept(actor: { readonly id: string }, teamId: string, invitationId: string, token: string): Promise<unknown>;
+  /** 调整一名成员的权限；`expectedGeneration` 与库里的代次不同时平台拒绝。 */
+  setPermissions(
+    actor: { readonly id: string },
+    teamId: string,
+    userId: string,
+    permissions: readonly Permission[],
+    expectedGeneration: number
+  ): Promise<{ generation: number; previousPermissions: Permission[] }>;
+}
+
+/**
+ * 以迁移所有者的连接、按账号本人的身份调平台的成员与邀请 RPC。本地开发的种子数据用它：不必为每个账号签令牌，规则照样在平台的事务里裁决；
+ * 数据库的错误原样抛出。
+ *
+ * @param pool - 迁移所有者的连接池
+ */
+export function sqlTeamMembers(pool: MemberPool): SqlTeamMembers {
+  return {
+    invite: (actor, teamId, invitation) =>
+      asMember(pool, actor, 'rx_team_invite', {
+        p_team_id: teamId,
+        p_invitation_id: invitation.id,
+        p_email: invitation.email,
+        p_permissions: invitation.permissions,
+        p_expires_at: invitation.expiresAt,
+        p_expected_version: invitation.expectedVersion
+      }),
+    accept: (actor, teamId, invitationId, token) =>
+      asMember(pool, actor, 'rx_team_invitation_accept', {
+        p_team_id: teamId,
+        p_invitation_id: invitationId,
+        p_token: token
+      }),
+    setPermissions: (actor, teamId, userId, permissions, expectedGeneration) =>
+      asMember(pool, actor, 'rx_team_set_permissions', {
+        p_team_id: teamId,
+        p_user_id: userId,
+        p_permissions: permissions,
+        p_expected_generation: expectedGeneration
+      })
+  };
+}
