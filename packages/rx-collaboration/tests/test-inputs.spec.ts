@@ -44,6 +44,10 @@ const crossProjectReads: [string, string[]][] = [
   [
     '读发布标签的脚本（released-platform 导入 scripts/released-platform.mjs，它再导入这一份）',
     ['{workspaceRoot}/scripts/audit/lib/package-discovery.mjs']
+  ],
+  [
+    '算标题锚点的函数（doc-links 核对 README 的链接，与需求门禁用同一份）',
+    ['{workspaceRoot}/scripts/audit/requirements-consistency.mjs']
   ]
 ];
 

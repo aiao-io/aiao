@@ -62,7 +62,7 @@ Angular 与 Vue 的包没有在包内跑浏览器测试的先例。先各试一�
 ## 实现文件
 
 - `packages/rx-admin-{angular,react,vue}/`、`apps/rx-collaboration-e2e/`
-- `packages/rx-collaboration/project.json`、`packages/rx-collaboration/README.md`
+- `packages/rx-collaboration/project.json`、`packages/rx-collaboration/README.md`、`packages/rx-collaboration/docs/contract.md`
 - `.github/workflows/ci-template.yml`、`.github/workflows/admin-benchmark.yml`、`scripts/ci/`、`scripts/audit/`
 - `requirements/CONVENTIONS.md`、`requirements/application-governance.md`、`requirements/roadmap.md`
 

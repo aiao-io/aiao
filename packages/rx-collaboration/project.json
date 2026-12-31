@@ -36,7 +36,8 @@
         "{workspaceRoot}/packages/rx-admin/admin.css",
         "{workspaceRoot}/docker/docker-compose.ci.yml",
         "{workspaceRoot}/docker/supabase-ci-identity.sh",
-        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs"
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
+        "{workspaceRoot}/scripts/audit/requirements-consistency.mjs"
       ],
       "dependsOn": ["build", "secrets-check"]
     },
