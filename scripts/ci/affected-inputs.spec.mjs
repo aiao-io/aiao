@@ -41,6 +41,20 @@ test('只改上游单测或管理台需求文档仍跑各自的测试，不启�
   assert.equal(tasks[fullstack], undefined);
 });
 
+test('只改 rx-admin 三端共用的浏览器用例：只重跑三端的浏览器测试与类型检查，不重新构建三个包，也不启动全栈 E2E', () => {
+  const shared = 'modules/admin-shell-cases/src/cases/tabs.ts';
+  const tasks = Object.keys(affected([shared], 'build test test-browser e2e release-consumers headless-consumer'));
+  const browser = ['angular', 'react', 'vue'].map(framework => `rx-admin-${framework}:test-browser`);
+  assert.deepEqual(tasks.sort(), ['admin-shell-cases:build', ...browser]);
+
+  const types = affected([shared], 'typecheck');
+  for (const framework of ['angular', 'react', 'vue'])
+    assert.ok(types[`rx-admin-${framework}:typecheck`], `rx-admin-${framework}:typecheck 没有被选中`);
+
+  const core = affected(['packages/rx-admin/src/sortable/sortable-list.ts'], 'test-browser e2e');
+  for (const task of [...browser, fullstack]) assert.ok(core[task], `${task} 没有因核心包的改动被选中`);
+});
+
 test('管理台全栈 E2E 覆盖上游实现、外置用例、迁移、平台 SQL 和隔离栈', () => {
   const inputs = affected(runtime)[fullstack].map(reason => reason.file);
   assert.deepEqual(
