@@ -1,7 +1,7 @@
+import { roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,
@@ -894,8 +894,9 @@ test(
     const dialog = page.getByTestId('attention-fork-dialog');
     await dialog.getByTestId('attention-fork-name').fill('救回来');
     await dialog.getByTestId('attention-fork-confirm').click();
-    await expect(attentionItem(page, 'branch-deleted')).toHaveCount(0);
-    await expect(attentionItem(tab, 'branch-deleted')).toHaveCount(0);
+    // 另存是一串动作（发另存命令、在本机落地、原分支跟上云端、切到新分支），每段还要等另一个标签页跟上：整轮负载下会超过默认的 5 秒
+    await expect(attentionItem(page, 'branch-deleted')).toHaveCount(0, { timeout: 30_000 });
+    await expect(attentionItem(tab, 'branch-deleted')).toHaveCount(0, { timeout: 30_000 });
     await device.close();
   }
 );

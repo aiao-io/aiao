@@ -483,7 +483,8 @@ describe('读取量只与改动有关', () => {
     const few = await reads(2);
     expect(await reads(40)).toEqual(few);
     expect(few.records).toBe(1);
-  });
+    // 造 40 次合并单独跑就要十来秒；断言的是读取次数，不是耗时
+  }, 60_000);
 });
 
 describe('登记新的数据模式版本', () => {

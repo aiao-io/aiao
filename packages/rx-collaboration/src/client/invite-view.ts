@@ -25,6 +25,7 @@ import {
   section,
   select,
   textarea,
+  toned,
   type Perform
 } from './elements.js';
 import { dateTime } from './format.js';
@@ -351,13 +352,12 @@ export function inviteView(
     if (!grantable(id)) {
       const lacking = rolePresets[id].filter(permission => !held.includes(permission));
       item.append(
-        element(
+        toned(
           'span',
           tx('不能授予自己没有的权限：{v0}', {
             v0: lacking.map(permission => tx(rightNames[permission])).join(tx('、'))
           }),
-          'text-warning',
-          true
+          'warning'
         )
       );
     }
@@ -385,7 +385,7 @@ export function inviteView(
   defaultNote.dataset['defaultRole'] = choice.defaultRole;
   defaultNote.dataset['preselected'] = choice.role;
 
-  const offlineNote = element('p', offlineInviteReason, 'text-sm text-warning');
+  const offlineNote = toned('p', tx(offlineInviteReason), 'warning', 'text-sm');
   offlineNote.id = 'invite-offline-note';
   offlineNote.dataset['testid'] = 'invite-offline-note';
   offlineNote.hidden = !offline;

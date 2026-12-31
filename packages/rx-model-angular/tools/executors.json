@@ -1,0 +1,10 @@
+{
+  "$schema": "http://json-schema.org/schema",
+  "executors": {
+    "package": {
+      "implementation": "./package.executor.mjs",
+      "schema": "@nx/angular/src/executors/package/schema.json",
+      "description": "同 @nx/angular:package，主入口另按模块拆分，根入口只转出"
+    }
+  }
+}

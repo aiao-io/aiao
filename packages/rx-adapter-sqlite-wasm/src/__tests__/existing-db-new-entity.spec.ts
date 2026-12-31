@@ -28,6 +28,22 @@ class UpgradeNew extends EntityBase {
   title!: string;
 }
 
+/** `UpgradeOld` 的下一版：多一个可空字段、一个带默认值的字段 */
+@Entity({
+  name: 'UpgradeOld',
+  tableName: 'upgrade_old',
+  properties: [
+    { name: 'title', type: PropertyType.string },
+    { name: 'note', type: PropertyType.string, nullable: true },
+    { name: 'pinned', type: PropertyType.boolean, default: false }
+  ]
+})
+class UpgradeOldWithFields extends EntityBase {
+  title!: string;
+  note!: string | null;
+  pinned!: boolean;
+}
+
 interface OpenOptions {
   readonly entities: EntityType[];
   readonly migrations?: MigrationType[];
@@ -169,6 +185,40 @@ describe('既有库补建新实体表', () => {
     expect(changes.map(change => change.type)).toEqual(['INSERT']);
     const created = await second.entityManager.getRepository(New).create(Object.assign(new New(), { title: 'n' }));
     expect(created.id).toBeTruthy();
+  });
+});
+
+describe('既有库的实体多了字段（US-045）', () => {
+  afterEach(async () => {
+    const pending = databases.splice(0, databases.length);
+    await Promise.all(pending.map(database => database.disconnectAll().catch(() => undefined)));
+  });
+
+  it('不写迁移，connect() 就补上新列：旧行读得到默认值，新字段写得进去、也进变更日志', async () => {
+    const dbName = newDbName();
+    const [Old] = cloneEntityClasses([UpgradeOld]);
+    const first = await open({ entities: [Old] }, dbName);
+    await first.entityManager.getRepository(Old).create(Object.assign(new Old(), { title: 'old' }));
+    await first.disconnectAll();
+
+    const [Current] = cloneEntityClasses([UpgradeOldWithFields]);
+    const second = await open({ entities: [Current] }, dbName);
+    const repository = second.entityManager.getRepository(Current);
+    const [row] = await firstValueFrom(repository.findAll({ where: { combinator: 'and', rules: [] } }));
+    expect(row).toMatchObject({ title: 'old', note: null, pinned: false });
+
+    await repository.update(row, { note: 'added', pinned: true });
+
+    const changes = await firstValueFrom(
+      second.entityManager.getRepository(AiaoRxChange).find({
+        where: { combinator: 'and', rules: [{ field: 'type', operator: '=', value: 'UPDATE' }] }
+      })
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      patch: { note: 'added', pinned: true },
+      inversePatch: { note: null, pinned: false }
+    });
   });
 });
 

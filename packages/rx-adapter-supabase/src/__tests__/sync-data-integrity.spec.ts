@@ -416,7 +416,7 @@ describe('Pull/Push 数据完整性测试', () => {
   // 4. 变更压缩后的数据验证
   // ========================================
   describe('变更压缩后的数据验证', () => {
-    it('INSERT→UPDATE* 压缩实体写入并保留完整远程历史', async () => {
+    it('INSERT→UPDATE* 压缩成一次新建：远程一行，日志也只有一条，记最后的值', async () => {
       await rx.syncManager.push();
 
       const todo = new Todo();
@@ -439,9 +439,8 @@ describe('Pull/Push 数据完整性测试', () => {
         .eq('entityId', todo.id)
         .order('id', { ascending: true });
 
-      expect(remoteChanges).toHaveLength(3);
-      expect(remoteChanges?.map(change => change.type)).toEqual(['INSERT', 'UPDATE', 'UPDATE']);
-      expect(remoteChanges?.at(-1)?.patch?.title).toBe(`${testPrefix}-compact-3`);
+      expect(remoteChanges).toHaveLength(1);
+      expect(remoteChanges?.[0]).toMatchObject({ type: 'INSERT', patch: { title: `${testPrefix}-compact-3` } });
 
       const { data: remoteTodos } = await remoteAdapter.client.from('todos').select('*').eq('id', todo.id);
       expect(remoteTodos).toHaveLength(1);

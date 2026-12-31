@@ -76,7 +76,7 @@ capabilities: [rx:US-306, rx:US-314, rx:US-319, rx:US-302, rx:US-320, rx:US-217]
 
 验收证据：十项验证的结论、实测数据、复验命令与处置都在[阶段 0 技术验证记录](../../plans/sync-workbench-validation-verification.md)，原始数据在 `plans/evidence/sync-workbench-validation/`；结论为「不通过」的项按本表各行写明的处置落地，AC 判定的是「给出结论并执行处置」，不是「验证通过」。
 
-- 复验入口：浏览器层 `pnpm nx run rx-admin-template-fullstack-e2e:validation`（`apps/fullstack-e2e/e2e/validation/`，打测试专用页）；V1 随三端应用的 `test` 运行。
+- 复验入口：浏览器层 `pnpm nx run rx-collaboration-e2e:validation`（仓库根的 `apps/rx-collaboration-e2e/e2e/validation/`，打测试专用页，属于协作包自己的端到端项目）；V1 随三端应用的 `test` 运行。
 - AC#1（V1 通过，三端一致）：`apps/{react,angular,vue}/src/app/validation/space-rebind.validation.spec.*`；ADMIN-US-237、ADMIN-US-238 按原设计交付。
 - AC#2（V2 不通过，只是重建与重放超时）：`e2e/validation/v2-pull-latency.spec.ts`，数据 `v2-pull-latency.json`；按处置 ADMIN-US-230 的 AC#3 改为常驻提示加一键更新验收，照常交付。
 - AC#3（V3 加协调后通过）：`e2e/validation/v3-two-tabs.spec.ts`，数据 `v3-two-tabs.json`；Web Locks 互斥与广播后重读进 ADMIN-US-250。
@@ -106,7 +106,7 @@ AC#1～AC#10 依次对应 V1～V10，一项一行，各自的结论与处置互�
 
 - 不新增服务端命令与迁移，不依赖平台新能力。验证原型放测试与脚本目录，不接进三端应用的生产路由，也不给生产代码加调试开关。
 - 浏览器层验证跑在 [ADMIN-US-225](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md) 的一次性栈上，存储固定为 sqlite-wasm 主线程 + IndexedDB。需要直接驱动空间库的验证（V2、V3、V4、V7、V8、V9、V10 与 V5 的浏览器部分）用一张测试专用页打开团队库：`openTeamDatabase()` 加上与三端相同的 `teamDatabaseOptions()` 配置（`packages/rx-collaboration/src/client/team-database.ts`）；两个标签页用同一浏览器上下文的两个页面。测试专用页用 esbuild 打包（与 `scripts/build-edge.mjs` 同一个工具），只在验证项目运行时由 `scripts/browser-server.mjs` 另开端口托管，不进三端产物。
-- 验证用例放 `e2e/validation/`，在 `playwright.config.ts` 里单设一个项目；`react`、`angular`、`vue` 三个项目用 `testIgnore` 排除这个目录，ADMIN-US-225 的三端比对不受影响。
+- 验证用例放 `apps/rx-collaboration-e2e/e2e/validation/`，在那个项目的 `playwright.config.ts` 里单设一个 Playwright 项目；三端的用例不含它，ADMIN-US-225 的三端比对不受影响。
 - 阈值（V2 的 3 秒，V6 的 1.5 秒与 128 MB，V3、V4 的 200 轮）就是对应 AC 的通过口径，取值登记在计划「实施口径」的阈值一组；改判时同步改对应 AC，阶段 0 开工后不再调整。V2 只跑 10 轮，判的是最慢一轮，不按分位数统计。直接推送的单次上限默认 5000 条，以 V6 的结论为准，不达标时下调并回写 ADMIN-US-261 与契约 C10。V6 的口径沿用 [ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) AC#3：每个请求由新建的 worker 处理（含冷启动、建连与认证），限额与线上相同，再看余量。
 - 结论写进 `requirements/plans/sync-workbench-validation-verification.md`（新增），数据放 `requirements/plans/evidence/`。每项四栏：结论、数据、复验命令、处置。
 - 与框架有关的只有 V1。其余存储层与服务端验证与框架无关，只跑一份；各端的活动索引插件（`apps/*/src/app/rx/workbench-activity-index.ts`）三份内容相同，V8 取一份。
@@ -216,10 +216,10 @@ AC#1～AC#10 依次对应 V1～V10，一项一行，各自的结论与处置互�
 
 ## 实现文件
 
-- `rx-admin-template/apps/fullstack-e2e/e2e/validation/`（新增）—— 浏览器层验证用例与测试专用页：V2、V3、V4、V7、V8、V9、V10 与 V5 的浏览器部分，以及补充观测
-- `rx-admin-template/apps/fullstack-e2e/playwright.config.ts` —— 增加只跑验证用例的项目；三个框架项目以 `testIgnore` 排除验证目录
-- `packages/rx-collaboration/scripts/browser-server.mjs` —— 验证项目运行时另开端口托管测试专用页
-- `packages/rx-collaboration/scripts/build-validation-page.mjs`（新增）—— 用 esbuild 打包测试专用页
+- `apps/rx-collaboration-e2e/e2e/validation/`（新增）—— 浏览器层验证用例与测试专用页：V2、V3、V4、V7、V8、V9、V10 与 V5 的浏览器部分，以及补充观测
+- `apps/rx-collaboration-e2e/playwright.config.ts` —— 只跑验证用例的 Playwright 项目
+- `packages/rx-collaboration/scripts/browser-server.mjs` —— 按应用配置（`apps/rx-collaboration-e2e/e2e-app.mjs`）托管测试专用页
+- `apps/rx-collaboration-e2e/scripts/build-pages.mjs`（新增）—— 用 esbuild 打包测试专用页
 - `packages/rx-collaboration/src/client/team-exchange.integration.spec.ts` —— V5 的 Node 层对照沿用它的拓扑，新增重放对照用例与超限分批场景
 - `packages/rx-collaboration/src/server/history.testing.ts` —— V5 复用随机历史生成器，补五类定向场景
 - `packages/rx-collaboration/src/client/records-view.spec.ts` —— ADMIN-US-255 的补充观测：从 `@aiao/rx-model` 主入口加载 `formatEntityFieldValue()` 的用例

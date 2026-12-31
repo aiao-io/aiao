@@ -39,10 +39,12 @@ export const LANE_COUNT = 4;
  *
  * PGlite 一个包的 test 占 714~1200s（6 轮 main 实测，随 runner 波动），而其余最重的 lane 只要约 700s：
  * 它单独决定整个 test 阶段的墙钟。vitest 按文件分片，202 个文件拆两半，两条 lane 各跑约一半。
+ * Electron 的退回、补列用例逐条开关真实的库，两个 worker 跑了 1960s 还没跑完，
+ * 和别的包同一条 lane 超过 job 的 40 分钟上限，被掐断过。
  * 两片的覆盖率由 coverage job 用 scripts/merge-vitest-reports.mjs 合并回 `coverage/packages/<pkg>/`，
  * 所以这里登记的项目必须同时在 ci-template.yml 的 coverage job 里有对应的合并步骤（分片 lane 的覆盖率 artifact 叫 `coverage-shard-<项目>-<i>`，不进 `coverage-lane-*`）。
  */
-export const SHARD_PROJECTS = { 'rx-adapter-pglite': 2 };
+export const SHARD_PROJECTS = { 'rx-adapter-pglite': 2, 'rx-adapter-electron': 2 };
 
 /**
  * 需要本地 Supabase Docker 栈的项目。
@@ -80,6 +82,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template
  * 2026-12-05 按 main run 47496181842 与全量 run 47485484393 的均值更新了耗时变化超过 20% 的项目。
  * PR #228 的 48989478463、48998849905 两轮实测：校准 Admin 三端、协作包与低估超过一分钟的长任务。
  * main 49443395856 补入管理台治理任务组与用户端的耗时。
+ * PR #44 的 51705503080 补入 rx-admin-template-fullstack-e2e 的用例脚本自测。
  * 只量 Test step 内相邻串行任务的起始时间差；最后一个量到 Nx 完成行。
  * 排除缓存回放与 build/typecheck，项目内 test-node/test-env 的实测时间合并进 test 权重。
  * 分片项目（{@link SHARD_PROJECTS}）的权重不参与常规装箱，只用于 summary 与估算。
@@ -88,7 +91,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template
 export const WEIGHTS = {
   'rx-adapter-pglite': 996,
   'rx-collaboration': 658,
-  'rx-adapter-electron': 481,
+  'rx-adapter-electron': 1960,
   'dev-rx-angular': 420,
   'rx-adapter-sqliteai': 125,
   'rx-model-angular': 265,
@@ -133,6 +136,7 @@ export const WEIGHTS = {
   'rx-plugin-workspace': 7,
   'rx-test': 7,
   benchmarks: 6,
+  'rx-admin-template-fullstack-e2e': 6,
   'code-editor-angular': 6,
   'dev-rx-miniprogram-douyin-spike': 6,
   'rx-plugin-storage': 6,
@@ -166,6 +170,7 @@ export const WEIGHTS = {
   'rx-admin-react': 11,
   'rx-admin-template': 15,
   'rx-admin-template-angular': 181,
+  'rx-admin-template-orders': 30,
   'rx-admin-template-storefront': 22,
   'rx-admin-template-vue': 38,
   'rx-admin-vue': 13,

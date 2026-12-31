@@ -51,7 +51,7 @@ import {
 import { draftKey } from './conflict-plan.js';
 import { openConflictDialog } from './conflict-view.js';
 import { CollaborationController, updateFeature, type MergeLanding } from './controller.js';
-import { readableError } from './error-text.js';
+import { readableError, type ReadableError } from './error-text.js';
 import { personName, versionLabel, type VersionLabel } from './format.js';
 import {
   dismissedHints,
@@ -65,18 +65,18 @@ import {
 } from './hints.js';
 import { notifyWorkbenchLeaver, registerWorkbenchLeaver } from './leave-workbench-entry.js';
 import { startLeave } from './leave-workbench.js';
-import { localCopyActionBlocked, localCopyState, mergeLocalCopyItem } from './local-copy-repair.js';
+import {
+  localCopyActionBlocked,
+  localCopyError,
+  localCopyOf,
+  localCopyState,
+  mergeLocalCopyItem,
+  readCountedParts
+} from './local-copy-repair.js';
 import { mergedItems, mergedNotices, type MergedMovePlan } from './merged-branch.js';
 import { readPendingChanges } from './my-changes-data.js';
 import { commandName, operationIdOf, uncertainItem } from './pending-requests.js';
-import {
-  foldPending,
-  pendingAfter,
-  pendingUnits,
-  readPendingParts,
-  type PendingParts,
-  type PendingRow
-} from './pending-rows.js';
+import { foldPending, pendingAfter, pendingUnits, readPendingParts, type PendingRow } from './pending-rows.js';
 import type { PullSummary } from './pull-summary.js';
 import { batchCount, currentPushLimits, oversizeReason, refusedPush, type PushLimits } from './push-limits.js';
 import { pushSummary } from './push-records.js';
@@ -946,11 +946,11 @@ export class SyncWorkbench {
     const database = controller.teamDatabase();
     if (!database || !controller.task) return 'blocked';
     return this.#holding(async () => {
-      const rows = await this.#pushableRows(controller, database, request.message.trim());
-      if (!rows) return 'done';
-      if (!rows.length) return 'blocked';
-      const message = request.message.trim() || pushSummary(rows);
-      return (await this.#pushRound(controller, database, rows.length, message, request.captured)) ? 'stale' : 'done';
+      const list = await this.#pushList(controller, database, request.message.trim());
+      if (!list) return 'done';
+      if (!list.rows.length) return 'blocked';
+      const message = request.message.trim() || pushSummary(list.rows);
+      return (await this.#pushRound(controller, database, list, message, request.captured)) ? 'stale' : 'done';
     });
   }
 
@@ -1208,7 +1208,8 @@ export class SyncWorkbench {
     if (!branchId) throw new CollaborationError('invalid', '不支持的操作');
     if (action === attentionActions['move-resolve'].id) return this.#moveResolved(controller, item, branchId);
     if (action === 'move') {
-      const outcome = await controller.moveMerged(branchId);
+      // 搬的时候要切到这条分支、搬完再切回来，中途不能被自动清理抢了锁或清掉要切回来的那条
+      const outcome = await this.branchManagement(controller).uninterrupted(() => controller.moveMerged(branchId));
       return outcome.state === 'moved' ?
           tx('已把 {v0} 项修改搬到分支「{v1}」', { v0: outcome.count, v1: outcome.name })
         : tx('修改与主干新版本不一致，没有搬；需要处理里写明了是哪几项');
@@ -1356,8 +1357,8 @@ export class SyncWorkbench {
     if (main.action === 'merge-to-main') return this.#mergeOnce(controller, task, database, notice);
     const pushing = main.action === 'push-and-submit' || main.action === 'push-and-request-merge';
     const captured = await database.tree.status();
-    const rows = pushing ? await this.#pushableRows(controller, database) : [];
-    if (!rows) return submitStopped;
+    const list = pushing ? await this.#pushList(controller, database) : { rows: [], stored: false };
+    if (!list) return submitStopped;
     const draft = main.prId ? data.prs.find(pr => pr.id === main.prId) : undefined;
     const head = cloudHead(controller, task);
     this.#confirming = true;
@@ -1368,7 +1369,7 @@ export class SyncWorkbench {
       description: draft?.description ?? '',
       versions: task.commits.filter(commit => commit.synced).length,
       head,
-      rows,
+      rows: list.rows,
       unpushed: pushing ? 0 : this.#pushable,
       schema: controller.schema(),
       notice
@@ -1376,7 +1377,7 @@ export class SyncWorkbench {
     if (!answer) return submitStopped;
     // 送审的就是对话框写明的版本：只送审时是打开对话框之前取定的云端分支头，推送并送审时是这一轮推送确认的分支头。不在发送时重读
     // 团队页：期间别处推送了，交给服务端按 stale 拒绝，重读之后再确认（RV-01a238dd36927ab68efaeef2740a6f3b）
-    const expected = pushing ? await this.#pushFirst(controller, database, rows, captured) : head;
+    const expected = pushing ? await this.#pushFirst(controller, database, list, captured) : head;
     return typeof expected === 'string' ? this.#send(controller, main, answer, expected) : expected;
   }
 
@@ -1423,19 +1424,25 @@ export class SyncWorkbench {
 
   /**
    * 推送并送审的推送那一步（ADMIN-US-229 的同一轮推送，计一轮）：成功交回这一轮云端确认的分支头（送审的 `expectedSource`）；捕获位
-   * 过期交回 `again`，重读清单之后再确认；推送没有完成（失败或被停用原因拦下）停在原地，不发送审，原因写在这一轮的结果提示里。
+   * 过期交回 `again`，重读清单之后再确认；推送没有完成（失败或被停用原因拦下）停在原地，不发送审，原因写在这一轮的结果提示里；修改互相
+   * 抵消、没有要推送的内容时同样不发送审，另给一条提示。
    */
   async #pushFirst(
     controller: CollaborationController,
     database: TeamDatabase,
-    rows: readonly PendingRow[],
+    list: PushList,
     captured: TreeStatus
   ): Promise<string | SubmitAgain | SubmitOutcome> {
     const round = this.#round;
-    if (await this.#pushRound(controller, database, rows.length, pushSummary(rows), captured))
+    if (await this.#pushRound(controller, database, list, pushSummary(list.rows), captured))
       return { kind: 'again', notice: tx('修改在确认之后有变化，已按最新的修改重读，请再确认一次') };
     const result = this.#lastResult;
-    return this.#round > round && result?.kind === 'success' && result.branchHead ? result.branchHead : submitStopped;
+    if (this.#round === round || result?.kind !== 'success') return submitStopped;
+    if (result.branchHead) return result.branchHead;
+    // 没有要推送的内容：成功的推送不弹结果提示，对话框也已经关上，不写明就像已经送审了
+    controller.notify(tx('没有送审：{v0}', { v0: result.message }), 'warning');
+    controller.changed();
+    return submitStopped;
   }
 
   /**
@@ -1464,22 +1471,23 @@ export class SyncWorkbench {
   /**
    * 读推送清单。单条修改超过单个版本的上限而拆不开、或有服务端不收的文本时，在存版本之前交回原因（计一轮失败）。
    * @param message 版本的说明，它也占上限；没填时是清单的自动摘要
-   * @returns 待推送清单（一条记录一行）；被拦下或读取失败时为 undefined
+   * @returns 待推送清单；被拦下或读取失败时为 undefined
    */
-  async #pushableRows(
+  async #pushList(
     controller: CollaborationController,
     database: TeamDatabase,
     message = ''
-  ): Promise<PendingRow[] | undefined> {
+  ): Promise<PushList | undefined> {
     try {
       const { entries } = await database.tree.diff();
-      const rows = await readPending(controller);
+      const list = await readPending(controller);
+      const { rows } = list;
       const limits = this.#deps.limits ?? currentPushLimits();
       const text = message || pushSummary(rows);
       const refused =
         (await refusedPush(database, rows, text, controller.schema())) ?? oversizeReason(entries, limits, text);
       if (refused) throw new CollaborationError('limit', refused);
-      return rows;
+      return list;
     } catch (error) {
       await this.#run('push', () => Promise.reject(error));
       return undefined;
@@ -1495,10 +1503,11 @@ export class SyncWorkbench {
   async #pushRound(
     controller: CollaborationController,
     database: TeamDatabase,
-    records: number,
+    { rows, stored }: PushList,
     message: string,
     captured: TreeStatus
   ): Promise<boolean> {
+    const records = rows.length;
     const expired = controller.uploadExpired();
     let restart = false;
     await this.#run(
@@ -1509,12 +1518,16 @@ export class SyncWorkbench {
           await this.#registerDiverged(controller, null);
           throw new CollaborationError('diverged', '此分支已分叉，请另存为新分支');
         }
-        if ((await this.#noting(controller, () => controller.pushConfirmed(message, captured, expired))) === 'stale') {
+        // 读清单时已核对过收不下的文本（`#pushList`），捕获位取得更早，对得上就是同一份修改；有已存成的版本时还要看要不要放回
+        const outcome = await this.#noting(controller, () =>
+          controller.pushConfirmed(message, captured, expired, !stored)
+        );
+        if (outcome === 'stale') {
           restart = true;
           return 'restart';
         }
         database.resetSessionState();
-        return pushedOutcome(controller, records);
+        return outcome === 'empty' ? nothingPushed() : pushedOutcome(controller, records);
       },
       records
     );
@@ -1589,7 +1602,8 @@ export class SyncWorkbench {
     if (!controller || this.#state.pullDisabledReason || !(await this.#saved(controller))) return;
     const work = async (): Promise<RoundOutcome> => {
       await controller.refresh(true);
-      const summary = await controller.pullMain();
+      // 停在已合并的分支上时，落地之后会接着搬到新分支：同样等它做完才自动清理
+      const summary = await this.branchManagement(controller).uninterrupted(() => controller.pullMain());
       await this.#followBranch(controller);
       const landed = summary.versions.length;
       const message = landed ? tx('已拉取 {v0} 个主干版本', { v0: landed }) : tx('已是最新');
@@ -1694,6 +1708,8 @@ export class SyncWorkbench {
     const generation = this.#generation;
     const branch = this.#state.branch;
     this.#running = command;
+    // 上一轮（可能是别的分支的）停在一半的进度不算这一轮的：上传之前就被拒时，结果里不说已推送了几批
+    if (command === 'push') controller.uploadProgress = null;
     // 「上次没完成的上传」只在本页第一轮之前提示：本页自己的一轮开始了，它被拒时留下的上传由这一轮的结果说明，不再另计一轮
     this.#announced = true;
     this.#landing = null;
@@ -1721,7 +1737,12 @@ export class SyncWorkbench {
         : {
             command,
             kind: 'failure',
-            message: failureMessage(command, error, command === 'push' ? controller.uploadProgress : null),
+            message: failureMessage(
+              command,
+              readableError(error, controller.schema()),
+              reloadNeeded(error),
+              command === 'push' ? controller.uploadProgress : null
+            ),
             branchHead: null
           };
     } finally {
@@ -2424,7 +2445,11 @@ export class SyncWorkbench {
   /**
    * 导出工作台全部有未推送修改的分支（ADMIN-US-234 AC#1、AC#4）：一个文件，「分支」列区分各条分支。平台的 `diff()` 与
    * `exportCommits()` 只读激活分支，逐条切过去读（切换在 ADMIN-US-250 的独占段内），读完切回原位置；切换按 C07 清空撤销栈，这是唯一
-   * 的副作用，修改、版本与计数不变。分支取本机记录里记着未推送修改的那些，加上当前分支（↑N 现算）。
+   * 的副作用，修改、版本与计数不变。分支取本机记录里记着未推送修改的那些，加上当前分支（↑N 现算）。读完之前不自动清理已在别处删除的分支：
+   * 原位置可能就是其中一条（{@link BranchManagement.uninterrupted}）。
+   *
+   * 当前分支先读：它的本机副本损坏时整次失败，切走就回不来了。别的分支损坏、切不过去或读不出来时跳过它，写明是哪几条没有导出，并照平常登记
+   * 「本机副本需要修复」（ADMIN-US-236）。
    *
    * @returns 导出的分支条数；没有可导出的修改时为 0、不下载
    */
@@ -2432,19 +2457,38 @@ export class SyncWorkbench {
     const user = controller.user;
     demand(user && controller.workspace, 'locked', '先进入工作台');
     const origin = controller.task?.context.taskId ?? null;
-    const taskIds = new Set(unpushedBranches(this.#deps.storage, user.id).map(branch => branch.taskId));
-    if (origin && this.#pushable) taskIds.add(origin);
+    const noted = new Map(unpushedBranches(this.#deps.storage, user.id).map(branch => [branch.taskId, branch.name]));
+    const taskIds = new Set([...(origin && (this.#pushable || noted.has(origin)) ? [origin] : []), ...noted.keys()]);
     const branches: ExportBranch[] = [];
-    try {
-      for (const taskId of taskIds) {
-        if (controller.task?.context.taskId !== taskId) await controller.switchBranch(taskId);
-        const rows = (await readPendingChanges(controller))?.rows ?? [];
-        if (rows.length) branches.push({ name: controller.task?.name ?? '', rows });
+    const damaged: string[] = [];
+    /** 本机副本损坏、切不过去或读不出来的那条跳过；当前分支自己的、和别的原因的照常失败。 */
+    const skip = async (taskId: string, error: unknown): Promise<void> => {
+      const fault = localCopyOf(error);
+      if (fault?.subkind !== 'reload') throw error;
+      if (taskId === origin) throw localCopyError(fault);
+      await controller.failure(error);
+      damaged.push(noted.get(taskId) || tx('主干'));
+    };
+    const read = async (taskId: string): Promise<void> => {
+      if (controller.task?.context.taskId !== taskId) await controller.switchBranch(taskId);
+      const rows = (await readPendingChanges(controller))?.rows ?? [];
+      if (rows.length) branches.push({ name: controller.task?.name ?? '', rows });
+    };
+    await this.branchManagement(controller).uninterrupted(async () => {
+      try {
+        for (const taskId of taskIds) await read(taskId).catch((error: unknown) => skip(taskId, error));
+      } finally {
+        if ((controller.task?.context.taskId ?? null) !== origin) await controller.switchBranch(origin);
       }
-    } finally {
-      if ((controller.task?.context.taskId ?? null) !== origin) await controller.switchBranch(origin);
-    }
+    });
     if (branches.length) (this.#deps.download ?? downloadUnpushed)(branches, controller.schema());
+    if (damaged.length)
+      controller.notify(
+        tx('分支「{v0}」没有导出：它的本机副本已损坏，读不出来。先修复本机副本，再导出一次', {
+          v0: damaged.join(tx('、'))
+        }),
+        'warning'
+      );
     return branches.length;
   }
 
@@ -2674,16 +2718,16 @@ function uploadProgressOf(
  */
 function failureMessage(
   command: SyncCommand,
-  error: unknown,
-  progress: { readonly done: number; readonly total: number } | null = null
+  { code, message }: ReadableError,
+  reload: boolean,
+  progress: { readonly done: number; readonly total: number } | null
 ): string {
-  const { code, message } = readableError(error);
   const reason = tx(message);
-  // 分批推送到一半停下（ADMIN-US-229 AC#7）：写明已推送几批、还剩几批，已上传的批次不重复上传。后面的版本里有云端收不下的内容时与联网无关：
-  // 再推送时先把剩下的放回待推送的清单
+  // 分批推送到一半停下（ADMIN-US-229 AC#7）：写明已推送几批、还剩几批，已上传的批次不重复上传。后面的版本里有云端收不下的内容（过长的字段是
+  // `limit`，存不下的字符与过长的说明是 `invalid`）时与联网无关：再推送时先把剩下的放回待推送的清单
   if (progress && progress.done > 0 && progress.done < progress.total) {
     const counts = { v0: progress.done, v1: progress.total - progress.done, v2: reason };
-    if (code === 'limit')
+    if (code === 'limit' || code === 'invalid')
       return tx('推送没有完成：已推送 {v0} 批，还剩 {v1} 批（{v2}）。修改都在此设备，核对之后再推送一次', counts);
     return tx(
       '推送没有完成：已推送 {v0} 批，还剩 {v1} 批（{v2}）。修改都在此设备，联网后再点推送从剩下的批次继续',
@@ -2691,10 +2735,13 @@ function failureMessage(
     );
   }
   // 本机拒绝导入（ADMIN-US-230 AC#7，ADMIN-US-236）：拉取停用到修复为止，不写「再拉取一次」；修改与推送不受影响
-  if (command === 'pull' && reloadNeeded(error))
+  if (command === 'pull' && reload)
     return tx('拉取已停止：{v0}。修改都在此设备，仍可继续编辑与推送；在「我的修改」页的需要处理里修复本机副本', {
       v0: reason
     });
+  // 要写进本机的内容里有重复：原因里已写明再试没有用与下一步
+  if (code === 'duplicate')
+    return command === 'pull' ? tx('拉取没有完成：{v0}', { v0: reason }) : tx('没有完成：{v0}', { v0: reason });
   if (command === 'pull') return tx('拉取没有完成：{v0}。可以再拉取一次', { v0: reason });
   if (command === 'check') return tx('检查更新没有完成：{v0}。可以再检查一次', { v0: reason });
   if (code === 'limit') return reason;
@@ -3086,6 +3133,11 @@ function pushedOutcome(controller: CollaborationController, count: number): Excl
   };
 }
 
+/** 推不上去的版本放回之后一项修改也不剩的结果：什么都没发，没有分支头，推送并送审到这里停下。 */
+function nothingPushed(): RoundOutcome {
+  return { message: tx('这些修改已互相抵消，没有要推送的内容'), branchHead: null, count: 0 };
+}
+
 /** 重试时一批也没发的结果：上次没传完的版本已经在云端，由另一个标签页或这次发出前的核对确认。 */
 function alreadyPushed(controller: CollaborationController): RoundOutcome {
   return {
@@ -3202,27 +3254,27 @@ function reasonCommand(action: MainActionKind): SyncReasonCommand {
 
 /**
  * 待推送清单（ADMIN-US-229）：云端分支头之后的本机版本里的变更在前、工作树条目在后，按记录折成一行（{@link foldPending}）。
- * ↑N 是它的行数。
+ * ↑N 是它的行数。没有打开着的分支时为空。版本每次都读，不看手上的分支状态里有几个：另存、另一个标签页的推送存成版本之后，状态要过一会儿才换成
+ * 新的，照它跳过就只剩空的工作树，↑N 读成 0。
  */
-export async function readPending(controller: CollaborationController): Promise<PendingRow[]> {
-  const parts = await pendingParts(controller);
-  return parts ? foldPending(pendingUnits(parts)) : [];
-}
-
-/**
- * 读待推送的变更（{@link readPendingParts}）；没有打开着的分支时为 null。版本每次都读，不看手上的分支状态里有几个：另存、另一个标签页的推送存成版本之后，状态要过
- * 一会儿才换成新的，照它跳过就只剩空的工作树，↑N 读成 0。
- */
-async function pendingParts(controller: CollaborationController): Promise<PendingParts | null> {
+async function readPending(controller: CollaborationController): Promise<PushList> {
   const task = controller.task;
   const database = controller.teamDatabase();
-  if (!task || !database) return null;
-  return readPendingParts(database.tree, task.remoteHead);
+  if (!task || !database) return { rows: [], stored: false };
+  const parts = await readPendingParts(database.tree, task.remoteHead);
+  return { rows: foldPending(pendingUnits(parts)), stored: parts.commits.length > 0 };
+}
+/** 读出的待推送清单。 */
+interface PushList {
+  /** 一条记录一行 */
+  readonly rows: readonly PendingRow[];
+  /** 云端分支头之后已有存成的版本（上次没传完的，或别处存下的） */
+  readonly stored: boolean;
 }
 
 /** ↑N、按实体的未推送记录数与其中不在待确认上传里的记录数。 */
 interface PushableCounts {
-  /** 读的是哪条平台分支（{@link PendingParts.branchId}）；没有打开着的分支时没有 */
+  /** 读的是哪条平台分支（`PendingParts.branchId`）；没有打开着的分支时没有 */
   readonly readFrom?: string;
   readonly total: number;
   readonly byEntity: Readonly<Record<string, number>>;
@@ -3234,27 +3286,31 @@ const nothingPushable: PushableCounts = { total: 0, byEntity: noCounts, rest: 0 
 
 /**
  * ↑N 与按实体的未推送记录数（ADMIN-US-231）：云端分支头之后的本机版本里的变更与工作树条目，按「命名空间 + 实体 +
- * 记录标识」去重计数，口径同折叠函数 {@link foldPending}（一条记录一行）。
+ * 记录标识」去重计数，口径同折叠函数 {@link foldPending}（一条记录一行）。版本图损坏、版本读不出来时，本机记录里先前记下的与工作树里的取多的
+ * 那个（同 `TeamTasks.settleCount()`，ADMIN-US-236）：不记的话这时保存的修改就漏了，退出账号时不确认、直接清掉。
  */
 async function countPushable(controller: CollaborationController): Promise<PushableCounts> {
-  const parts = await pendingParts(controller);
-  if (!parts) return nothingPushable;
+  const task = controller.task;
+  const database = controller.teamDatabase();
+  if (!task || !database) return nothingPushable;
+  const { branchId, commits, entries } = await readCountedParts(database.tree, task.remoteHead);
   const seen = new Set<string>();
   const byEntity: Record<string, number> = {};
-  for (const unit of pendingUnits(parts)) {
+  for (const unit of pendingUnits({ commits: commits ?? [], entries })) {
     const key = JSON.stringify([unit.namespace, unit.entity, unit.entityId]);
     if (seen.has(key)) continue;
     seen.add(key);
     const entity = `${unit.namespace}/${unit.entity}`;
     byEntity[entity] = (byEntity[entity] ?? 0) + 1;
   }
-  const upload = controller.task?.uploads[0];
-  return {
-    readFrom: parts.branchId,
-    total: seen.size,
-    byEntity: seen.size ? Object.freeze(byEntity) : noCounts,
-    rest: upload ? pendingAfter(parts.commits, upload.head, parts.entries) : seen.size
-  };
+  const counted = { readFrom: branchId, byEntity: seen.size ? Object.freeze(byEntity) : noCounts };
+  if (!commits) {
+    const noted = controller.tasks.ledger.read(task.context);
+    const atLeast = (before = 0): number => Math.max(before, seen.size);
+    return { ...counted, total: atLeast(noted?.unpushed), rest: atLeast(noted?.unpushedSaved) };
+  }
+  const upload = task.uploads[0];
+  return { ...counted, total: seen.size, rest: upload ? pendingAfter(commits, upload.head, entries) : seen.size };
 }
 
 /** 两份按实体计数是否相同（键与数都一样）。 */

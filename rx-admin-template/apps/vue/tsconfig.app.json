@@ -32,22 +32,19 @@
   "include": ["app.config.json", "src/e2e-fixture/space-access.json", "src/**/*.ts", "src/**/*.vue"],
   "references": [
     {
+      "path": "../../packages/orders/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-vue/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-test/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-plugin-search-vue/tsconfig.lib.json"
+      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
@@ -63,9 +60,6 @@
     },
     {
       "path": "../../../packages/rx-i18n/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
     },
     {
       "path": "../../../packages/rx-admin-vue/tsconfig.lib.json"

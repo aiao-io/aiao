@@ -1,5 +1,6 @@
 /**
- * @fileoverview 分支命令与分支汇总的一致性套件：三端共用的命令层在真库上与 `VersionManager`、`status()` 读回的一致。
+ * @fileoverview 分支命令与分支汇总的一致性套件：三端共用的命令层在真库上与 `VersionManager`、`status()` 读回的一致；
+ * 两条分支都有未提交改动时来回切换，各回各的。
  *
  * @remarks
  * 命令层的接线（哪一格、谁之后重读）由本包的 `branch-commands.spec.ts` 用桩测；这里只问「真库上读回来的对不对」，
@@ -121,6 +122,69 @@ export const workingTreeBranchesConformanceSuite = (context: WorkingTreeConforma
 
       expect(states.removeBranchState.phase).toBe('error');
       expect(listedIds()).toEqual(await managerIds());
+    });
+  });
+
+  describe(`[${context.name}] 两条分支都有未提交的改动（US-308 US1-AC5）`, () => {
+    it('A → B → A → B：每次都回到那条分支自己的工作树与业务行，修订号不变', async () => {
+      const database = await context.createDatabase();
+      const adapter = await firstValueFrom(database.localAdapter$);
+      const readNotes = (): Promise<ConformanceNote[]> =>
+        adapter.getRepository(ConformanceNote).find({ where: { combinator: 'and', rules: [] } });
+      const create = async (title: string): Promise<void> => {
+        await database.entityManager.instantiate(ConformanceNote, { title, body: null }).save();
+      };
+      const noteOf = async (title: string): Promise<ConformanceNote> => {
+        const note = (await readNotes()).find(row => row.title === title);
+        if (!note) throw new Error(`没有标题是「${title}」的笔记`);
+        return note;
+      };
+      const rename = async (from: string, to: string): Promise<void> => {
+        const note = await noteOf(from);
+        note.title = to;
+        await note.save();
+      };
+      /** 激活修订号每切一次都推进，不参与比对 */
+      const snapshot = async () => {
+        const status = { ...(await database.workingTree.status()), activationRevision: undefined };
+        const { entries } = await database.workingTree.diff();
+        return {
+          status,
+          entries: [...entries].sort((left, right) => left.entityId.localeCompare(right.entityId)),
+          titles: (await readNotes()).map(({ title }) => title).sort()
+        };
+      };
+
+      await create('都改');
+      await create('只在 B 删');
+      const committed = await database.workingTree.commit('公共', await commitOptionsOf(database));
+      expect(committed.ok).toBe(true);
+      const a = (await database.workingTree.status()).branchId;
+      const b = 'conformance-both-dirty';
+      await database.versionManager.createBranch(b);
+
+      await rename('都改', 'A 改的');
+      await create('A 新建的');
+      const onA = await snapshot();
+      expect(onA).toMatchObject({
+        status: { branchId: a, entryCount: 2 },
+        titles: ['A 改的', 'A 新建的', '只在 B 删'].sort()
+      });
+
+      await database.versionManager.switchBranch(b);
+      expect(await snapshot()).toMatchObject({
+        status: { branchId: b, entryCount: 0 },
+        titles: ['都改', '只在 B 删'].sort()
+      });
+      await rename('都改', 'B 改的');
+      await (await noteOf('只在 B 删')).remove();
+      const onB = await snapshot();
+      expect(onB).toMatchObject({ status: { branchId: b, entryCount: 2 }, titles: ['B 改的'] });
+
+      await database.versionManager.switchBranch(a);
+      expect(await snapshot()).toEqual(onA);
+      await database.versionManager.switchBranch(b);
+      expect(await snapshot()).toEqual(onB);
     });
   });
 

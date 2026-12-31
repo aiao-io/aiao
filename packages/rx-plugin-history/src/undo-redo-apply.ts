@@ -3,19 +3,24 @@ import {
   type AiaoRxAdapterLocalBase,
   AiaoRxBranch,
   AiaoRxChange,
+  type AiaoRxChangeOrderByField,
   type AiaoRxChangeRuleGroup,
   AiaoRxError,
   AiaoRxSync,
   type AiaoRxSyncOrderByField,
   type AiaoRxSyncRuleGroup,
   buildPushableRepositoryRules,
+  changePositionOf,
   countAiaoRxChangeRecords,
+  type CountOptions,
   declareTrustedWrite,
   type FindOptions,
   type HistoryItem,
   type IRepository,
   isAdapterShutdownError,
+  LOCAL_ONLY_REMOTE_ID,
   type LocalAiaoRxBranchRepository,
+  type LocalAiaoRxChangeRepository,
   type RuleGroup,
   settleCommitted,
   type SwitchBranchPrepareContext,
@@ -32,6 +37,7 @@ import {
 } from './history-filters.js';
 import { convertChangesToHistories } from './history-item-builder.js';
 import type { ActiveUndoSession, UndoBoundary } from './history-undo-session.types.js';
+import { logs_every_cascade } from './logged-cascades.js';
 import { get_switch_version_actions } from './switch-branch-actions.js';
 type LocalAiaoRxSyncRepository = IRepository<typeof AiaoRxSync> & {
   find(options: FindOptions<typeof AiaoRxSync, AiaoRxSyncRuleGroup, AiaoRxSyncOrderByField>): Promise<AiaoRxSync[]>;
@@ -39,6 +45,26 @@ type LocalAiaoRxSyncRepository = IRepository<typeof AiaoRxSync> & {
 
 export const getLocalAiaoRxSyncRepository = (adapter: AiaoRxAdapterLocalBase): LocalAiaoRxSyncRepository =>
   adapter.getRepository<typeof AiaoRxSync, LocalAiaoRxSyncRepository>(AiaoRxSync);
+
+/** 待推条件由核心按仓库拼出来，类型是 `RuleGroup<AiaoRxChange>` */
+type PendingPushRepository = IRepository<typeof AiaoRxChange> & {
+  count(options: CountOptions<typeof AiaoRxChange, RuleGroup<AiaoRxChange>>): Promise<number>;
+  find(
+    options: FindOptions<typeof AiaoRxChange, RuleGroup<AiaoRxChange>, AiaoRxChangeOrderByField>
+  ): Promise<AiaoRxChange[]>;
+};
+
+/**
+ * 本地库的变更表仓库，待推数与待推清单都从这里读。
+ *
+ * @remarks
+ * 不经 `entityManager` 的活查询：同条件的活查询共用一次在途的 SQL，新写入之后的重算会搭上写入之前发出的
+ * 那条，又读到旧值。这里每次都单独查一遍，晚于写入发起的就读得到写入。
+ */
+export const getPendingPushRepository = async (rx: AiaoRx): Promise<PendingPushRepository> => {
+  const adapter = await firstValueFrom(rx.localAdapter$);
+  return adapter.getRepository<typeof AiaoRxChange, PendingPushRepository>(AiaoRxChange);
+};
 
 /**
  * undo / redo / pushableCount 所需的可变状态。
@@ -84,6 +110,83 @@ export async function fetchChildForks(
   return childForksOf(children, branchId);
 }
 
+/** 一条分支上每个仓库的「视同已推」水位线；在写事务里复核时传事务内的那一份同步记录 */
+const fetchLastPushedMap = async (
+  { rx }: Pick<UndoRedoApplyHost, 'rx'>,
+  syncRepository: LocalAiaoRxSyncRepository,
+  branchId: string
+): Promise<Map<string, number>> => {
+  const repoSyncs = await syncRepository.find({
+    where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: branchId }] }
+  });
+  // 带上在飞认领，查完水位线再取：远端往返途中的变更视同已推，否则这段窗口里的撤销与重做会造成永久分叉
+  return buildLastPushedMap(repoSyncs, rx.versionManager.pushInFlight.snapshot());
+};
+
+/** 查「推送有没有越过这些变更」要读的两张表；在写事务里复核时传事务内的那一份 */
+export interface PushProgressRepositories {
+  readonly syncRepository: LocalAiaoRxSyncRepository;
+  readonly changeRepository: LocalAiaoRxChangeRepository;
+}
+
+/**
+ * 撤销掉的变更里，推送已经越过、重做回来就推不上去的那些。
+ *
+ * @param host - 宿主，取在飞认领
+ * @param repositories - 见 {@link PushProgressRepositories}
+ * @param branchId - 当前分支
+ * @param changes - 撤销掉的变更，非空
+ * @returns 其中不能再重做的变更 id
+ *
+ * @remarks
+ * 重做沿用变更原来的编号，不产生新的变更，所以有两种情况过不去：
+ *
+ * - 水位线或在飞认领越过了它。推送只挑水位线之后的，重做回来的改动只留在本机，也不算待推。
+ * - 撤销之后推送被拒，又退回过远端。退回的那一步按当时的表算，表里没有它；重做之后它却排在退回的前面，切换分支照日志重放，
+ *   得出的是另一种结果。撤销标记取的是撤销那一刻的序号，与退回那条的编号一比就知道谁先谁后。退回之后才撤销的不受影响。
+ *
+ * 本标签页推送被拒时重做栈当场清空（`SyncHistoryBridge.clearRedoHistory`），第二种防的是别的标签页推的。
+ * 第二种不分是哪张表哪一行，与清空重做栈同一个范围；只比同一行不够：重做删掉的父行，会把刚退回它下面的子行一起删掉，
+ * 而这一步不进日志，切到别的分支那个子行就没了。
+ */
+export async function fetchPassedByPush(
+  host: Pick<UndoRedoApplyHost, 'rx'>,
+  { syncRepository, changeRepository }: PushProgressRepositories,
+  branchId: string,
+  changes: readonly AiaoRxChange[]
+): Promise<ReadonlySet<number>> {
+  const lastPushedMap = await fetchLastPushedMap(host, syncRepository, branchId);
+  const putBackSince = await fetchPutBackSince(changeRepository, branchId, changes);
+  const passed = changes.filter(change => isChangePushed(change, lastPushedMap) || putBackSince.has(change.id));
+  return new Set(passed.map(({ id }) => id));
+}
+
+/** 撤销之后，本分支又有被拒的退回过远端：这样的变更 id。给出的可能多于问的那几条 */
+const fetchPutBackSince = async (
+  changeRepository: LocalAiaoRxChangeRepository,
+  branchId: string,
+  changes: readonly AiaoRxChange[]
+): Promise<ReadonlySet<number>> => {
+  const onBranch = { field: 'branchId', operator: '=', value: branchId } as const;
+  const [lastPutBack] = await changeRepository.find({
+    where: { combinator: 'and', rules: [onBranch, { field: 'remoteId', operator: '=', value: LOCAL_ONLY_REMOTE_ID }] },
+    orderBy: [{ field: 'id', sort: 'desc' }],
+    limit: 1
+  });
+  if (lastPutBack === undefined) return new Set();
+  const undone = await changeRepository.find({
+    where: {
+      combinator: 'and',
+      rules: [
+        onBranch,
+        { field: 'id', operator: 'between', value: idRangeOf(changes) },
+        { field: 'revertChangeId', operator: '<', value: lastPutBack.id }
+      ]
+    }
+  });
+  return new Set(undone.map(({ id }) => id));
+};
+
 /** 绕过 Observable 缓存，直接查最新变更再转成历史项；子分支分叉点一并查出。 */
 export async function fetchLatestHistories(
   host: UndoRedoApplyHost,
@@ -102,16 +205,7 @@ export async function fetchLatestHistories(
   const forks = await fetchChildForks(branchRepository, branch.id);
 
   const localAdapter = await firstValueFrom(host.rx.localAdapter$);
-  const repoSyncRepo = getLocalAiaoRxSyncRepository(localAdapter);
-  const repoSyncs = await repoSyncRepo.find({
-    where: {
-      combinator: 'and',
-      rules: [{ field: 'branchId', operator: '=', value: branch.id }]
-    }
-  });
-
-  // 带上在飞认领：远端往返途中的变更视同已推，否则这段窗口里的 undo 会造成永久分叉
-  const lastPushedMap = buildLastPushedMap(repoSyncs, host.rx.versionManager.pushInFlight.snapshot());
+  const lastPushedMap = await fetchLastPushedMap(host, getLocalAiaoRxSyncRepository(localAdapter), branch.id);
 
   const rules: AiaoRxChangeRuleGroup['rules'] = [
     {
@@ -139,6 +233,19 @@ export async function fetchLatestHistories(
   return { histories: convertChangesToHistories(allChanges), lastPushedMap, forks };
 }
 
+/** 这批变更（非空）的编号从哪到哪；用区间查，不把每个编号都列进条件 */
+const idRangeOf = (changes: readonly AiaoRxChange[]): [number, number] =>
+  changes.reduce<[number, number]>(
+    ([least, most], { id }) => [Math.min(least, id), Math.max(most, id)],
+    [changes[0].id, changes[0].id]
+  );
+
+/** 写事务内的同步记录与变更表 */
+const progressRepositoriesIn = (executor: TransactionExecutor): PushProgressRepositories => ({
+  syncRepository: executor.getRepository(AiaoRxSync) as unknown as LocalAiaoRxSyncRepository,
+  changeRepository: executor.getRepository(AiaoRxChange) as unknown as LocalAiaoRxChangeRepository
+});
+
 /**
  * 写事务里复核：选取之后被 push 认领、或回执已落库的变更不能再撤销。
  *
@@ -156,12 +263,28 @@ const pushedSinceSelected = async (
   branchId: string,
   changes: readonly AiaoRxChange[]
 ): Promise<boolean> => {
-  const syncRepository = executor.getRepository(AiaoRxSync) as unknown as LocalAiaoRxSyncRepository;
-  const repoSyncs = await syncRepository.find({
-    where: { combinator: 'and', rules: [{ field: 'branchId', operator: '=', value: branchId }] }
+  const { syncRepository, changeRepository } = progressRepositoriesIn(executor);
+  const lastPushedMap = await fetchLastPushedMap(host, syncRepository, branchId);
+  if (changes.some(change => isChangePushed(change, lastPushedMap))) return true;
+  // 推到一半停下的：收下了回执，水位线还在它们前面
+  const answered = await changeRepository.find({
+    where: {
+      combinator: 'and',
+      rules: [
+        { field: 'id', operator: 'between', value: idRangeOf(changes) },
+        { field: 'branchId', operator: '=', value: branchId },
+        {
+          combinator: 'or',
+          rules: [
+            { field: 'remoteId', operator: '!=', value: null },
+            { field: 'rejectedAt', operator: '!=', value: null }
+          ]
+        }
+      ]
+    }
   });
-  const lastPushedMap = buildLastPushedMap(repoSyncs, host.rx.versionManager.pushInFlight.snapshot());
-  return changes.some(change => isChangePushed(change, lastPushedMap));
+  const selected = new Set(changes.map(({ id }) => id));
+  return answered.some(({ id }) => selected.has(id));
 };
 
 /**
@@ -184,13 +307,35 @@ const staleReasonOf = async (
   if (undoSession !== undefined && !host.isUndoSessionCurrent(undoSession)) {
     return 'the undo session changed since the histories were selected';
   }
-  if (changes.some(change => change.id <= floor)) {
+  if (changes.some(change => changePositionOf(change) <= floor)) {
     return 'the changes were inherited by a child branch since they were selected';
   }
   if (operation === 'undo' && (await pushedSinceSelected(host, executor, targetBranchId, changes))) {
     return 'the changes were claimed or pushed since they were selected';
   }
+  if (operation === 'redo') {
+    const passed = await fetchPassedByPush(host, progressRepositoriesIn(executor), targetBranchId, changes);
+    if (passed.size > 0) return 'a push has passed the changes since they were selected';
+  }
   return null;
+};
+
+/**
+ * 撤销 / 重做这一批，级联改动记齐了没有。
+ *
+ * @remarks
+ * 只有这几条后面的改动都撤销掉了，库才停在它们前后的那一刻，见 {@link logs_every_cascade}。
+ *
+ * 只认同一个事务里的：逐条保存的，SQLite 上被带动的下级自成一条，选几步撤销、重做时会漏掉它。
+ */
+const logsEveryCascade = async (executor: TransactionExecutor, changes: readonly AiaoRxChange[]): Promise<boolean> => {
+  const [{ branchId, transactionId }] = changes;
+  if (!transactionId || changes.some(change => change.transactionId !== transactionId)) return false;
+  const [fromId] = idRangeOf(changes);
+  return logs_every_cascade(
+    { changeRepository: executor.getRepository(AiaoRxChange), syncRepository: executor.getRepository(AiaoRxSync) },
+    { changes, ranges: [{ branchId: branchId!, fromId, stray: 'active' }] }
+  );
 };
 
 /**
@@ -203,6 +348,7 @@ const staleReasonOf = async (
  * 另一个标签页可能刚从本分支建出子分支，这批变更就成了被继承的。写事务的前置钩子按事务内读到的
  * 子分支再判一次，撞上就回滚：什么也不写、栈不动，与撤销 / 重做停在分叉点同一个结果，原因由
  * `undoBarrier$` / `redoBarrier$` 给出。建分支与这次写入同在写队列里，二者只能一先一后。
+ * 推送有没有越过这批变更同样再判一次（撤销见 {@link pushedSinceSelected}，重做见 {@link fetchPassedByPush}）。
  */
 export async function applyUndoRedoHistories(
   host: UndoRedoApplyHost,
@@ -218,12 +364,12 @@ export async function applyUndoRedoHistories(
       .flatMap(h => h.changes)
       .sort((a, b) => (operation === 'undo' ? b.id - a.id : a.id - b.id));
 
+    const { adapter } = await host.rx.versionManager.getLocalRepositories();
     const actions = get_switch_version_actions(changes, operation === 'redo');
     const stateUpdatedAt = host.getNextRevertStateUpdatedAt(changes);
     let redoInvalidationFloor: number | null = null;
 
     if (operation === 'undo') {
-      const { adapter } = await host.rx.versionManager.getLocalRepositories();
       const seq = await adapter.getAiaoRxChangeSequence();
       const revertChangedAt = new Date();
 
@@ -258,7 +404,6 @@ export async function applyUndoRedoHistories(
       });
     }
 
-    const { adapter } = await host.rx.versionManager.getLocalRepositories();
     if (undoSession !== undefined && !host.isUndoSessionCurrent(undoSession)) return;
     if (operation === 'undo' && undoSession === undefined) return;
     // undo/redo 是用户可感知的编辑，矩阵行 6 要求它**产生**单元（origin='undo_redo'）。
@@ -269,7 +414,7 @@ export async function applyUndoRedoHistories(
     });
     // 不传 branchId：回放只作用于当前分支。在事务外采样分支 id 会让这次写入在并发切换时
     // 把 activated 与全部触发器倒回旧分支（见 SwitchBranchOptions.branchId）。
-    // 分支一动不动，前置条件：这批变更仍属于当前分支、此刻还没被子分支继承，撤销的还没被推送认领或推上去。
+    // 分支一动不动，前置条件：这批变更仍属于当前分支、此刻还没被子分支继承，也没被推送认领或越过。
     // `targetBranchId` 就是当前分支（见 staleReasonOf）。
     // 回滚靠抛错，判没判中靠标志：适配器的事务包装层可能改写异常身份，不拿错误对象做比较。
     let stale = false;
@@ -277,9 +422,10 @@ export async function applyUndoRedoHistories(
       actions,
       prepare: async context => {
         const reason = await staleReasonOf(host, operation, changes, undoSession, context);
-        if (reason === null) return;
-        stale = true;
-        throw new AiaoRxError(`${operation} aborted: ${reason}`);
+        stale = reason !== null;
+        if (stale) throw new AiaoRxError(`${operation} aborted: ${reason}`);
+        // 在写事务里判断：选好候选到写入之间，另一个标签页可能刚拉取过
+        actions.includesCascades = await logsEveryCascade(context.executor, changes);
       }
     });
     const settle = (): void => {
@@ -317,7 +463,8 @@ export async function applyUndoRedoHistories(
  *
  * @remarks
  * `pushableCount$` 的计数与 `pushableHistories$` 的清单都用它（US-317）：口径只有这一处，
- * 各拼一份的那一刻就是两个数对不上的那一刻。被拒的变更推送时水位线已越过它们，不靠 `rejectedAt` 排除。
+ * 各拼一份的那一刻就是两个数对不上的那一刻。拿到回执的（`remoteId`、`rejectedAt`）要单独排除：推到一半停下时，
+ * 水位线还没越过它们。
  */
 export async function buildPendingPushWhere(rx: AiaoRx): Promise<RuleGroup<AiaoRxChange> | null> {
   const connected = await firstValueFrom(rx.connected$);
@@ -343,6 +490,7 @@ export async function buildPendingPushWhere(rx: AiaoRx): Promise<RuleGroup<AiaoR
       { field: 'branchId', operator: '=', value: branch.id },
       { field: 'revertChangeId', operator: '=', value: null },
       { field: 'remoteId', operator: '=', value: null },
+      { field: 'rejectedAt', operator: '=', value: null },
       { combinator: 'or', rules: repoRules }
     ]
   };
@@ -371,8 +519,8 @@ export async function updatePushableCount(host: UndoRedoApplyHost): Promise<void
       publish(0);
       return;
     }
-    const changeRepository = host.rx.entityManager.getRepository(AiaoRxChange);
-    const count = await countAiaoRxChangeRecords(options => firstValueFrom(changeRepository.count(options)), pending);
+    const changeRepository = await getPendingPushRepository(host.rx);
+    const count = await countAiaoRxChangeRecords(options => changeRepository.count(options), pending);
 
     publish(count);
   } catch (error) {

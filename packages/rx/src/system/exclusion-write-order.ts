@@ -19,10 +19,19 @@
  */
 
 import type { EntityType } from '../entity/entity.interface.js';
-import { compileExclusionConstraint, type CompiledExclusionConstraint } from '../entity/exclusion-constraint.js';
+import {
+  compileExclusionConstraint,
+  type CompiledExclusionColumn,
+  type CompiledExclusionConstraint,
+  type CompiledExclusionRange,
+  type ExclusionBounds
+} from '../entity/exclusion-constraint.js';
 import type { EntityMetadata } from '../entity/metadata.interface.js';
 import type { AiaoRxMutationsMap } from '../rx-adapter.js';
 import { getEntityMetadata, getEntityStatus } from '../rx-utils.js';
+import type { RowValues } from './current-rows.js';
+import { uniqueFieldsOf, type UniqueWrite } from './unique-handover.js';
+import { planUniqueWrites } from './unique-write-order.js';
 
 /**
  * 实体的写入是否按「删除 → 更新 → 插入」排（声明了区间排他即是）。
@@ -51,6 +60,40 @@ const compareEndpoint = (a: unknown, b: unknown): number | undefined => {
   if (typeof a === 'bigint' && typeof b === 'bigint') return a < b ? -1 : Number(a > b);
   if (typeof a === 'string' && typeof b === 'string') return a < b ? -1 : Number(a > b);
   return undefined;
+};
+
+/** 起点在终点之前；有一个是 NULL 就是那一侧无界，算在之前。类型对不上、比不出先后的也算 */
+const startsBefore = (from: unknown, to: unknown, bounds: ExclusionBounds): boolean => {
+  if (from == null || to == null) return true;
+  const order = compareEndpoint(from, to);
+  return order === undefined || (bounds === '[)' ? order < 0 : order <= 0);
+};
+
+/**
+ * 两行能不能一起在库里：撞上一条区间排他就不能，与两个后端的判法一致。
+ *
+ * @param exclusion - 编译后的区间排他，见 {@link compileExclusionConstraint}
+ * @param left - 一行，值是 JS 形态
+ * @param right - 另一行；不能是同一行
+ * @returns 相等列全部相等、每一维区间都相交时为 `true`；相等列有 NULL、区间为空或倒置时为 `false`
+ */
+export const breaksExclusion = (
+  { equal, ranges }: CompiledExclusionConstraint,
+  left: RowValues,
+  right: RowValues
+): boolean => {
+  const isEqual = ({ field }: CompiledExclusionColumn): boolean => {
+    const [one, other] = [left[field], right[field]];
+    return one != null && (Object.is(one, other) || compareEndpoint(one, other) === 0);
+  };
+  const intersects = ({ from, to, bounds }: CompiledExclusionRange): boolean =>
+    [
+      [left, left],
+      [right, right],
+      [left, right],
+      [right, left]
+    ].every(([start, end]) => startsBefore(start[from.field], end[to.field], bounds));
+  return equal.every(isEqual) && ranges.every(intersects);
 };
 
 /** 一个端点只缩不扩：起点不前移（NULL 起点即 −∞），终点不后移（NULL 终点即 +∞）。 */
@@ -144,6 +187,62 @@ const hasEntity = <T extends EntityType>(
   entity: InstanceType<T>
 ): boolean => map.get(EntityType)?.has(entity) === true;
 
+/** 只取 `fields` 里在实体上有的那几个 */
+const pickFields = (source: object, fields: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(fields.filter(field => field in source).map(field => [field, Reflect.get(source, field)]));
+
+/** 一条写入，连同它原来所在的那一步 */
+interface PlannedWrite<T extends EntityType> {
+  readonly step: EntityWriteStep<T>;
+  readonly entity: InstanceType<T>;
+}
+
+/** 相邻的同种写入并回一步 */
+const regroup = <T extends EntityType>(writes: readonly PlannedWrite<T>[]): EntityWriteStep<T>[] => {
+  const steps: EntityWriteStep<T>[] = [];
+  let source: EntityWriteStep<T> | undefined;
+  for (const { step, entity } of writes) {
+    if (step !== source) steps.push({ ...step, entities: [] });
+    source = step;
+    steps[steps.length - 1].entities.push(entity);
+  }
+  return steps;
+};
+
+/**
+ * 唯一值换手：让出旧值的更新提到接手它的写入之前（见 `unique-write-order.ts`）。
+ *
+ * @remarks
+ * 只调次序，不拆索引：这一批可能跑在调用方自己的事务里，索引拆掉之后同一事务里别的写入就没人查唯一了。
+ * 互换因此仍由数据库报唯一冲突。写入前的值取实体上记着的基线，不为排次序多读一次库。
+ *
+ * 删除不提前：删父行会按外键级联删掉同一批里正要改挂到别处的子行，而且不报错。
+ */
+const orderUniqueHandovers = <T extends EntityType>(steps: EntityWriteStep<T>[]): EntityWriteStep<T>[] => {
+  // 只有更新会让出旧值；新建的行同时又在更新里的，插入时写的就是最后的样子
+  const created = new Set(steps.filter(step => step.kind === 'create').flatMap(step => step.entities));
+  const writeOf = ({ step, entity }: PlannedWrite<T>): UniqueWrite | undefined => {
+    if (step.kind === 'remove' || (step.kind === 'update' && created.has(entity))) return undefined;
+    const metadata = getEntityMetadata(step.EntityType);
+    const fields = uniqueFieldsOf(metadata);
+    if (fields.length === 0) return undefined;
+    if (step.kind === 'create') return { metadata, id: entity.id, values: pickFields(entity, fields) };
+    const { origin, patch } = getEntityStatus<T>(entity);
+    return { metadata, id: entity.id, before: pickFields(origin, fields), values: pickFields(patch, fields) };
+  };
+  const writes = steps.flatMap(step => step.entities.map(entity => ({ step, entity })));
+  const { order } = planUniqueWrites(writes, writeOf, () => []);
+  // 插入不占任何旧值，没有谁要等它：整组留在一起，批量 INSERT 不被拆散
+  const isCreate = ({ step }: PlannedWrite<T>): boolean => step.kind === 'create';
+  const lastCreate = order.findLastIndex(isCreate);
+  const untilLastCreate = order.slice(0, lastCreate + 1);
+  return regroup([
+    ...untilLastCreate.filter(write => !isCreate(write)),
+    ...writes.filter(isCreate),
+    ...order.slice(lastCreate + 1)
+  ]);
+};
+
 /**
  * 给一次批量写入（`mutations`）排执行顺序。
  *
@@ -153,6 +252,8 @@ const hasEntity = <T extends EntityType>(
  * @remarks
  * 没有区间排他的实体维持原顺序：插入 → 更新 → 删除。声明了区间排他的实体，删除与更新提到
  * 全部插入之前（删除 → 更新 → 插入），更新内部收窄类在前（见本文件 @fileoverview）。
+ *
+ * 唯一值换手（改名后把旧名给另一条）时，让出旧值的更新再提到接手它的写入之前；互换排不出次序，由数据库报唯一冲突。
  *
  * 同一批里**既被创建、又被更新 / 删除**的同一个实例不提前——提前会改写它的语义
  * （先更新一行还不存在的行、再插入，终态就丢了那次更新）；它们留在原来的位置。
@@ -207,5 +308,6 @@ export const planMutationWrites = <T extends EntityType>(mutations: AiaoRxMutati
     EntityType,
     entities: Array.from(set)
   }));
-  return [...early, ...creates, ...lateUpdates, ...lateRemoves];
+  const steps = [...early, ...creates, ...lateUpdates, ...lateRemoves];
+  return mutations.update.size > 0 ? orderUniqueHandovers(steps) : steps;
 };

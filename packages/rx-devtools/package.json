@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-devtools",
-  "version": "0.0.31",
+  "version": "0.0.33",
   "description": "Runtime development tools for inspecting AiaoRX databases.",
   "homepage": "https://docs.aiao.io/docs/devtools",
   "bugs": {
@@ -64,7 +64,7 @@
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "^4.1.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "vitest": {

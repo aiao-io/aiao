@@ -1,8 +1,11 @@
+import { migrationsDirectory, platformSqlDirectory, teamSqlDirectory } from '@aiao/rx-collaboration/server';
+import { roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
-import { roleFixture, type RoleFixture } from './fixtures.js';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * ADMIN-US-279 AC#1～AC#3 在带 PostgREST 的一次性栈上以真实账号验证：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
@@ -17,7 +20,7 @@ import { roleFixture, type RoleFixture } from './fixtures.js';
  * 3. 经网关的 PostgREST 以只读成员与访客写：AC#1 成员行提权与降权，AC#2 每个 `admin_*` 视图与平台的分支头投影 `rx_team_refs`
  *    （ADMIN-US-290 阶段 E2 删掉 `shared_records` 与 `admin_shared` 之后主干头只经它对外可读，挂着同一个拒写触发器；Admin D-47 第 1 项、
  *    D-51 第 2 项），AC#3 三张产品表。
- * 4. 内容摘要前后相同；最后按部署手册的恢复顺序先重跑平台的生产权限脚本、再重跑 `rx_team` SQL 与全部产品迁移，`anon` 与
+ * 4. 内容摘要前后相同；最后按部署手册的恢复顺序先重跑平台的生产权限脚本、再重跑 `rx_team` SQL、协作包与商城的迁移，`anon` 与
  *    `authenticated` 对投影与产品表不再有写权限（整库授权同样落在平台的日志表上，由生产权限脚本收回，跑完的安装集核对把关）。
  */
 test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行：用例会对整个一次性栈做误授权');
@@ -25,14 +28,11 @@ test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行�
 const permissions = ['read', 'edit', 'comment', 'review', 'merge', 'manage'];
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 const readOnly = /admin projections are read-only/;
-const migrations = new URL('../../../../packages/rx-collaboration/supabase/migrations/', import.meta.url);
-const productionGrants = new URL('../../../../docker/sql/production/rx-change-grants.sql', import.meta.url);
-const teamSql = new URL('../../../../packages/rx-plugin-team/sql/', import.meta.url);
 
 /** 以迁移所有者在一次性栈的数据库容器里执行 SQL（标准输入传入），返回无格式输出。 */
 function psql(sql: string): Promise<string> {
   const id = process.env['SUPABASE_CI_ID'];
-  if (!id) throw new Error('SUPABASE_CI_ID is not set: run through scripts/e2e-own-stack.mjs');
+  if (!id) throw new Error('SUPABASE_CI_ID is not set: run through rx-admin-collaboration-e2e run');
   return new Promise((resolve, reject) => {
     const child = spawn('docker', [
       'exec',
@@ -80,19 +80,24 @@ const writeGrants = () =>
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'p')
       AND (c.relname LIKE 'admin\\_%' OR c.relname = 'rx_team_refs') AND has_table_privilege(g.grantee, c.oid, p.privilege);`);
 
+/** 商城的迁移：库里装着它，恢复时排在协作包的后面。 */
+const shopMigrations = fileURLToPath(new URL('../../../../packages/rx-collaboration/shop/migrations', import.meta.url));
+
 /**
  * 部署手册的恢复顺序（ADMIN-US-281）：先在一个事务里重跑平台的生产权限脚本（收回整库授权对平台日志表、分支表与远端身份表的放宽），
- * 再像安装的升级一样按文件名重跑 `rx_team` SQL 01～07（收回对 `rx_team_refs` 的放宽；不装平台默认的授权函数 08）与全部产品迁移，每个
- * 文件自带事务且幂等。
+ * 再像安装的升级一样按文件名重跑 `rx_team` SQL 01～07（收回对 `rx_team_refs` 的放宽；不装平台默认的授权函数 08）、协作包的迁移与商城的
+ * 迁移，每个文件自带事务且幂等。漏掉商城那一份，订单几张表的写权限就收不回来。
  */
 async function rerunMigrations(): Promise<void> {
+  const productionGrants = join(await platformSqlDirectory(), 'production/rx-change-grants.sql');
   await psql(`BEGIN;\n${await readFile(productionGrants, 'utf8')}\nCOMMIT;`);
   for (const [directory, included] of [
-    [teamSql, /^0[1-7]-.*\.sql$/],
-    [migrations, /\.sql$/]
+    [join(await teamSqlDirectory(), 'sql'), /^0[1-7]-.*\.sql$/],
+    [await migrationsDirectory(), /\.sql$/],
+    [shopMigrations, /\.sql$/]
   ] as const) {
     const names = (await readdir(directory)).filter(name => included.test(name)).sort();
-    for (const name of names) await psql(await readFile(new URL(name, directory), 'utf8'));
+    for (const name of names) await psql(await readFile(join(directory, name), 'utf8'));
   }
 }
 

@@ -1,4 +1,4 @@
-import { getEntityMetadata, type AiaoRx, type EntityType } from '@aiao/rx';
+import { AiaoRxUniqueViolationError, getEntityMetadata, type AiaoRx, type EntityType } from '@aiao/rx';
 import { TeamCommitError } from '@aiao/rx-plugin-team';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ import { openLockName, SpaceLock } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import { TaskLedger, uploadCommand, type Context } from './task-ledger.js';
 import { openTeamDatabase, type TeamDatabase, type TeamWorkingTree } from './team-database.js';
-import { assetEntities, manifestOf, planningEntities } from './team-entities.testing.js';
+import { assetEntities, assetEntitiesWith, manifestOf, planningEntities } from './team-entities.testing.js';
 import { grantsSession, pgliteTeamFactory, teamIdentity } from './team-fixture.testing.js';
 import { memoryCommand, memoryDownload } from './team-server.testing.js';
 import {
@@ -933,12 +933,31 @@ describe('提交重试与上传分批（内存团队库）', () => {
     expect(await tasks.reopenRefused(context, async () => assetSchema)).toEqual({ kind: 'none' });
     expect(tasks.ledger.read(context)).toMatchObject({ branchId });
   });
+  it('放回推不上去的版本时撞上几个字段合起来唯一的约束：写明是哪几个字段，回到原分支、本机记录不变（ADMIN-US-229 AC#7）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    const change = { operation: 'insert', entity: 'AssetCategory', id: 'c1' } as const;
+    const fields = { name: '办公', description: 'x'.repeat(10_001) };
+    await database.writeChanges([{ ...change, fields }], writeOrder(assetSchema));
+    await commitAnyway(tasks, '旧版本存下的');
+    await tasks.view(context);
+    const before = tasks.ledger.read(context)!;
+    vi.spyOn(database, 'writeChanges').mockRejectedValueOnce(
+      new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key'), ['name', 'categoryId'])
+    );
+    await expect(tasks.reopenRefused(context, async () => assetSchema)).rejects.toMatchObject({
+      code: 'limit',
+      message: expect.stringContaining('「Asset」的「名称、分类」与另一条记录重复')
+    });
+    expect(await database.currentBranch()).toBe(before.branchId);
+    expect(tasks.ledger.read(context)).toMatchObject({ branchId: before.branchId, uploads: [] });
+  });
   it.each([
     ['只在工作树里', ['a'], [], 1],
-    ['已存成版本、还没上传', [], ['a', 'b'], 2],
-    ['版本与工作树里都有，其中一条两处都改了', ['b', 'c'], ['a', 'b'], 3]
+    ['已存成版本、还没上传：至少 1 项', [], ['a', 'b'], 1],
+    ['版本与工作树里都有：至少是工作树里的', ['b', 'c'], ['a', 'b'], 2]
   ] as const)(
-    '自动清理已在别处删除的分支：本机记录写着 0、库里还有没推送的修改（旧版本漏记的，%s）时不删，把条数改对，停在原处；用户点的删除照删（ADMIN-US-253 AC#17、ADMIN-US-234）',
+    '自动清理已在别处删除的分支：本机记录写着 0、库里还有没推送的修改（旧版本漏记的，%s）时不删，记下条数，不切过去数——切换会让开着的表单存不进去；用户点的删除照删（ADMIN-US-253 AC#17、ADMIN-US-234）',
     async (_where, saved, stored, unpushed) => {
       const { database, tasks, remote, download, context } = await memoryDevice();
       await tasks.prepare(context, remote, download);
@@ -947,16 +966,28 @@ describe('提交重试与上传分批（内存团队库）', () => {
       await tasks.commit(context, '旧应用另存时存下的');
       saved.forEach(id => database.edit(id));
       await tasks.trunk(context);
-      const position = await database.currentBranch();
       tasks.record({ context, unpushed: 0 });
-      await tasks.removeLocal(context, { unattended: true });
+      const switched = vi.spyOn(database, 'switchBranch');
+      expect(await tasks.removeLocal(context, { unattended: true })).toBe(false);
+      expect(switched).not.toHaveBeenCalled();
       expect(tasks.ledger.read(context)).toMatchObject({ unpushed, unpushedSince: expect.any(Number) });
       expect(await database.branchIds()).toContain(branchId);
-      expect(await database.currentBranch()).toBe(position);
-      await tasks.removeLocal(context);
+      expect(await tasks.removeLocal(context)).toBe(true);
       expect(tasks.ledger.read(context)).toBeUndefined();
     }
   );
+  it('自动清理已在别处删除的分支：它自己的版本图损坏、切不过去，还有修改时照样留着并记下条数，退出账号会列出它（ADMIN-US-253 AC#17、ADMIN-US-236）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    const { branchId } = tasks.ledger.read(context)!;
+    database.edit('a');
+    await tasks.trunk(context);
+    tasks.record({ context, unpushed: 0 });
+    database.corrupt(branchId);
+    expect(await tasks.removeLocal(context, { unattended: true })).toBe(false);
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 1 });
+    expect(await database.branchIds()).toContain(branchId);
+  });
   it('自动清理已在别处删除的分支：修改都已另存出去、之后没有再改的照删，不切过去数（ADMIN-US-253 AC#17）', async () => {
     const { database, tasks, remote, download, context } = await memoryDevice();
     await tasks.prepare(context, remote, download);
@@ -3521,18 +3552,61 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
     const taken = await create(tasks, 'AssetCategory', { name: '办公' });
     await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
+    const cleared = vi.spyOn(tasks.database!, 'resetSessionState');
     const reopen = () => tasks.reopenRefused(branch, async () => assetSchema);
     await expect(reopen()).rejects.toMatchObject({
       code: 'limit',
       message: expect.stringContaining('「办公」的「分类名」用了这批修改里另一条记录让出来的取值')
     });
     expect(await snapshot(tasks, branch)).toEqual(before);
+    // 改名与新建照样撤销得了：最直接的改法就是撤销它
+    expect(cleared).not.toHaveBeenCalled();
     await update(tasks, 'AssetCategory', taken, { name: '新办公' });
     expect(await reopen()).toMatchObject({ kind: 'reopened', view: { saved: 4, unpushed: 0 } });
     expect(Object.keys(named(await rows(tasks, 'AssetCategory', ['name', 'description']))).sort()).toEqual(
       ['仓储', '旧办公', '新办公', '新增的', '已推送的'].sort()
     );
   });
+
+  it.each(['改了状态、再新建一条原来状态的', '互换状态'])(
+    '推不上去的版本要放回时，撞上几个字段合起来唯一的索引（%s）：离开原分支之前就拒绝并写明记录与字段，零变化；改开之后放得回（ADMIN-US-229 AC#7）',
+    async what => {
+      const { space, act, download } = await workspace();
+      const once = { name: 'category_status' as const, properties: ['categoryId', 'status'], unique: true };
+      const tasks = await device(assetEntitiesWith([], [], [once]));
+      const context = contextOf('t');
+      await tasks.prepare(context, await task(space, act, 't'), download);
+      const categoryId = await create(tasks, 'AssetCategory', { name: '办公', description: '短' });
+      const old = await create(tasks, 'Asset', { name: '旧电脑', status: '在用', categoryId });
+      const spare = await create(tasks, 'Asset', { name: '备用机', status: '停用', categoryId });
+      await sync(tasks, context, act, '起点');
+      await update(tasks, 'AssetCategory', categoryId, { description: 'x'.repeat(10_001) });
+      await commitAnyway(tasks, '旧应用存下的');
+      await update(tasks, 'AssetCategory', categoryId, { description: '改短了' });
+      await update(tasks, 'Asset', old, { status: '送修' });
+      const swapping = what === '互换状态';
+      const taken = swapping ? spare : await create(tasks, 'Asset', { name: '新电脑', status: '在用', categoryId });
+      if (swapping) {
+        await update(tasks, 'Asset', spare, { status: '在用' });
+        await update(tasks, 'Asset', old, { status: '停用' });
+      }
+      await recount(tasks, context);
+      const before = await snapshot(tasks, context);
+      const reopen = () => tasks.reopenRefused(context, async () => assetSchema);
+      const refused = await reopen().catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        code: 'limit',
+        message: expect.stringContaining('」的「分类、状态」用了这批修改里')
+      });
+      expect(await snapshot(tasks, context)).toEqual(before);
+      // 互换的两条都占着对方让出的取值，要都改开
+      if (swapping) await update(tasks, 'Asset', old, { status: '送修' });
+      await update(tasks, 'Asset', taken, { status: '借出' });
+      expect(await reopen()).toMatchObject({ kind: 'reopened', view: { unpushed: 0 } });
+      const statuses = (await rows(tasks, 'Asset', ['name', 'status'])).map(row => row['status']).sort();
+      expect(statuses).toEqual((swapping ? ['借出', '送修'] : ['借出', '停用', '送修']).sort());
+    }
+  );
 
   it('更新分支时字段过长：合并的结果同样要存成版本，取回主干之前就拒绝并写明记录与字段，零变化（ADMIN-US-229 AC#7）', async () => {
     const { tasks, branch, store, download } = await behindBranch({ pushed: true });

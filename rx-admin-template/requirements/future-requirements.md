@@ -78,7 +78,6 @@
 ## 后续候选
 
 - OAuth、企业 SSO 和更复杂的账号恢复：在邮箱验证码首版稳定且有明确身份提供方需求后，另建故事和验收环境。
-- 独立仓库启动模板：应用基线、真实业务扩展和协作闭环稳定且确有独立项目需要时，再评审工程边界、依赖与独立验收。
 - 桌面宿主、跨产品通知和合规审计导出：需要具体宿主和合规场景后另行立项。
 
 ### 2026-11-17 缺口分析登记的候选
@@ -171,4 +170,4 @@ Admin 模板通用能力：
 
 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 那一轮只以 React 端验收的 AC，已按 [D-40](decisions.md#d-40恢复三端放行) 第 1 项在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例，三端通过、三端比对（ADMIN-US-225 AC#7）通过，没有缺口，逐条见[验收台账](verification-report.md#三端补验d-40)。之后改协作包、三端宿主或全栈用例的 PR 按 D-40 第 2 项以 CI 三端分片与三端比对放行。ADMIN-US-242 AC#6 的夹具三端都有（`apps/<端>/src/e2e-fixture/` 加各端的 `build-e2e`），全栈入口托管三端的用例构建。
 
-剩下的只是文字：`e2e/shell/` 里部分用例的标题与注释仍写「按 D-30 只在 React 上验收」（如 `terms-walkthrough.spec.ts`、`team-branches.spec.ts`、`schema-rollout.spec.ts`、`space-access-declaration.spec.ts`），与现在的放行口径不符，随之后改这些文件的 PR 去掉；标题是三端比对的用例键，三端一起换，不影响比对。
+`e2e/shell/` 的用例标题与注释已去掉「按 D-30 只在 React 上验收」；故事里按 D-30 写下的证据照 D-40 第 1 项原样保留。

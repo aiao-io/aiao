@@ -51,6 +51,11 @@ import { dispatch_switch_events, execute_switch_actions } from '../../version/ex
 import type { SwitchVersionSqlResult } from '../../version/switch-result.interface.js';
 
 const metadata = getEntityMetadata(Todo);
+const target: SwitchVersionSqlResult['target'] = {
+  tableSet: WorktreeTableSet.MAIN,
+  includesCascades: false,
+  schema: () => [metadata]
+};
 
 /**
  * 分支表的物理名，向生产元数据现问。
@@ -152,7 +157,7 @@ describe('execute_switch_actions unit edges', () => {
     generateBranchTriggerSqlMock.mockReturnValue('CREATE TRIGGER...');
 
     const adapter = makeAdapter();
-    const switchAction: SwitchVersionSqlResult = { deletes: [], inserts: [], updates: [] };
+    const switchAction: SwitchVersionSqlResult = { target, deletes: [], inserts: [], updates: [] };
 
     await execute_switch_actions(adapter as never, switchAction, undefined, true);
 
@@ -174,7 +179,7 @@ describe('execute_switch_actions unit edges', () => {
     generateBranchTriggerSqlMock.mockReturnValue('CREATE TRIGGER...');
 
     const adapter = makeAdapter();
-    await execute_switch_actions(adapter as never, { deletes: [], inserts: [], updates: [] }, undefined, true);
+    await execute_switch_actions(adapter as never, { target, deletes: [], inserts: [], updates: [] }, undefined, true);
 
     // 两次：读分支 id + 重挂触发器。空的 DROP 一次都不该下发。
     expect(adapter.query).toHaveBeenCalledTimes(2);
@@ -194,7 +199,8 @@ describe('execute_switch_actions unit edges', () => {
       .mockResolvedValueOnce([{ id: 't1', updatedAt: new Date('2020-01-02') }]);
 
     const switchAction = {
-      deletes: [baseAction({ sql: 'DELETE FROM t', params: ['t1'] })],
+      target,
+      deletes: [baseAction({ sql: 'DELETE FROM t', params: [['t1']] })],
       inserts: [baseAction({ sql: 'INSERT INTO t' })],
       updates: [baseAction({ sql: 'UPDATE t' })]
     };
@@ -203,7 +209,7 @@ describe('execute_switch_actions unit edges', () => {
 
     // 走 runInTransaction：调用方已开事务时复用当前事务，否则它内部再开
     expect(adapter.runInTransaction).toHaveBeenCalled();
-    expect(adapter.query).toHaveBeenCalledWith('DELETE FROM t', ['t1']);
+    expect(adapter.query).toHaveBeenCalledWith('DELETE FROM t', [['t1']]);
     expect(adapter.query).toHaveBeenCalledWith('INSERT INTO t');
     expect(adapter.query).toHaveBeenCalledWith('UPDATE t');
     expect(adapter.rx.dispatchEvent).toHaveBeenCalledWith(expect.any(EntityLocalRemovedEvent));
@@ -211,19 +217,44 @@ describe('execute_switch_actions unit edges', () => {
     expect(adapter.rx.dispatchEvent).toHaveBeenCalledWith(expect.any(EntityLocalUpdatedEvent));
   });
 
-  it('dispatch delete events throw when change map misses id', async () => {
+  it('dispatch insert/update events throw when change map misses id', async () => {
+    const adapter = makeAdapter();
+    transactionPgliteResultMock.mockResolvedValue([{ id: 't1' }]);
+    const action = baseAction({ changes: new Map() }) as never;
+    for (const actions of [{ inserts: [action] }, { updates: [action] }]) {
+      await expect(
+        dispatch_switch_events(adapter as never, { target, deletes: [], inserts: [], updates: [], ...actions })
+      ).rejects.toThrow(/Missing switch change/);
+    }
+  });
+
+  it('dispatch delete skips ids that had no row in the database', async () => {
     getEntityObjectFromResultMock.mockResolvedValue({ id: 't1', title: 'from-db' });
     const adapter = makeAdapter();
-    const action = baseAction({
-      changes: new Map()
+    const absent = { patch: null, inversePatch: null };
+    const partly = baseAction({
+      ids: new Set(['gone', 't1']),
+      changes: new Map([
+        ['gone', absent],
+        ['t1', absent]
+      ])
     });
-    await expect(
-      dispatch_switch_events(adapter as never, {
-        deletes: [action as never],
-        inserts: [],
-        updates: []
-      })
-    ).rejects.toThrow(/Missing switch change/);
+    const wholly = baseAction({
+      ids: new Set(['gone']),
+      changes: new Map([['gone', { patch: null, inversePatch: { id: 'gone', title: 'from-history' } }]]),
+      successResults: { rows: [], affectedRows: 0, fields: [] }
+    });
+
+    await dispatch_switch_events(adapter as never, {
+      target,
+      deletes: [wholly as never, partly as never],
+      inserts: [],
+      updates: []
+    });
+
+    expect(removeEntityIdsFromCacheMock.mock.calls.map(([, , ids]) => ids)).toEqual([['t1']]);
+    const events = adapter.rx.dispatchEvent.mock.calls.map(([event]) => event as EntityLocalRemovedEvent);
+    expect(events.map(({ entities }) => entities.map(({ id }) => id))).toEqual([['t1']]);
   });
 
   it('dispatch delete events throw when inverse patch is missing', async () => {
@@ -235,6 +266,7 @@ describe('execute_switch_actions unit edges', () => {
     });
     await expect(
       dispatch_switch_events(adapter as never, {
+        target,
         deletes: [action as never],
         inserts: [],
         updates: []
@@ -253,6 +285,7 @@ describe('execute_switch_actions unit edges', () => {
     });
     const update = baseAction();
     await dispatch_switch_events(adapter as never, {
+      target,
       deletes: [],
       inserts: [insert as never],
       updates: [update as never]
@@ -263,6 +296,7 @@ describe('execute_switch_actions unit edges', () => {
 
     await expect(
       dispatch_switch_events(adapter as never, {
+        target,
         deletes: [baseAction({ successResults: undefined }) as never],
         inserts: [],
         updates: []
@@ -278,6 +312,7 @@ describe('execute_switch_actions unit edges', () => {
     });
 
     await dispatch_switch_events(adapter as never, {
+      target,
       deletes: [action as never],
       inserts: [],
       updates: []
@@ -295,6 +330,7 @@ describe('execute_switch_actions unit edges', () => {
     });
 
     await dispatch_switch_events(adapter as never, {
+      target,
       deletes: [action as never],
       inserts: [],
       updates: []
@@ -324,6 +360,7 @@ describe('execute_switch_actions unit edges', () => {
     });
 
     await dispatch_switch_events(adapter as never, {
+      target,
       deletes: [action as never],
       inserts: [],
       updates: []
@@ -360,6 +397,7 @@ describe('execute_switch_actions unit edges', () => {
     });
 
     await dispatch_switch_events(adapter as never, {
+      target,
       deletes: [],
       inserts: [insert as never],
       updates: [update as never]
@@ -386,6 +424,7 @@ describe('execute_switch_actions unit edges', () => {
 
     await expect(
       dispatch_switch_events(adapter as never, {
+        target,
         deletes: [],
         inserts: [
           baseAction({
@@ -398,6 +437,7 @@ describe('execute_switch_actions unit edges', () => {
 
     await expect(
       dispatch_switch_events(adapter as never, {
+        target,
         deletes: [],
         inserts: [],
         updates: [

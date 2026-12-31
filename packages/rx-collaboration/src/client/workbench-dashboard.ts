@@ -205,7 +205,7 @@ export function mountWorkbenchDashboard(host: HTMLElement, options: WorkbenchDas
   }
   function offline(data: WorkbenchDashboardData): HTMLElement[] {
     if (data.online) return [];
-    const badge = element('span', '离线', 'badge badge-sm badge-warning badge-soft w-fit');
+    const badge = element('span', '离线', 'badge badge-sm badge-warning badge-soft text-base-content w-fit');
     badge.dataset['testid'] = 'dashboard-offline';
     return [badge];
   }

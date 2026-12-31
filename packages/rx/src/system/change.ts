@@ -17,6 +17,38 @@ import { IAiaoRxChange } from './system.interface.js';
 import { AiaoRxChangeOrderByField, AiaoRxChangeRuleGroup, AiaoRxChangeStaticTypes } from './types.js';
 
 /**
+ * 一条变更远端没有、也不会有时，{@link AiaoRxChange.remoteId} 记的值。
+ *
+ * @remarks
+ * 本机为了和远端一致自己退回的那一步记这个值：切换分支照它重放，推送、撤销、待推计数按「远端号非空」把它排除。
+ * 远端的号从 1 起，不会撞上。拿远端号换算两端的位置时，它和没有远端号一样，表示远端不知道这一条。
+ *
+ * @internal
+ */
+export const LOCAL_ONLY_REMOTE_ID = 0;
+
+/**
+ * 拉取往本机日志里补记的一条，没有照抄哪一条、日志原来说的也没有错时，{@link AiaoRxChange.localId} 记的值。
+ *
+ * @internal
+ */
+export const RESTATED_LOCAL_ID = 0;
+
+/**
+ * 一条变更算在本机日志的哪个位置上
+ *
+ * @param change - 本机日志里的一条；远端日志的 `localId` 是另一回事，不能拿来问
+ * @returns 补记的是它照抄或者更正的那一条的位置，两样都不是的是 {@link RESTATED_LOCAL_ID}，比哪一条都早；其余的就是自己的 id
+ *
+ * @remarks
+ * 补记的只为了推送，排在日志末尾，业务行却没有在那一刻变过。切换、对比、合并分支照自己的 id 算，
+ * 会把一直都在的行当成那时才建的，切到更早分出的分支上就删掉了。
+ *
+ * @internal
+ */
+export const changePositionOf = ({ id, localId }: Pick<AiaoRxChange, 'id' | 'localId'>): number => localId ?? id;
+
+/**
  * 数据库变更记录
  *
  * 用于记录数据库中所有实体的更改历史
@@ -84,13 +116,11 @@ import { AiaoRxChangeOrderByField, AiaoRxChangeRuleGroup, AiaoRxChangeStaticType
     {
       name: 'inversePatch',
       type: PropertyType.json,
-      readonly: true,
       nullable: true
     },
     {
       name: 'patch',
       type: PropertyType.json,
-      readonly: true,
       nullable: true
     },
     {
@@ -146,8 +176,12 @@ export class AiaoRxChange implements IAiaoRxChange {
   id!: number;
 
   /**
-   * 远程变更 ID
-   * 说明这个变更是远程同步过来的
+   * 远程变更 ID：远端给这条变更编的号
+   *
+   * @remarks
+   * 本机变更日志里的行都是本机记下的，拉取落库不写日志。推送回执、拉回自己推过的变更、本机改动被远端改动盖过时
+   * 写下这一列；非空表示这条不再待推，不表示它是拉来的。
+   * {@link LOCAL_ONLY_REMOTE_ID} 表示远端没有这一条。
    */
   remoteId?: number | null;
 
@@ -198,7 +232,7 @@ export class AiaoRxChange implements IAiaoRxChange {
   transactionId?: UUID | null;
 
   /**
-   * 本地变更 ID（仅远程 rx_change 表使用）
+   * 本地变更 ID：远程 rx_change 表用；本机日志里只有拉取补记的几条有，见 {@link changePositionOf}
    *
    * 当本地 push 变更到远程时，记录本地的 changeId。
    * pull 时通过 clientId 识别自己 push 的变更（不依赖 localId，

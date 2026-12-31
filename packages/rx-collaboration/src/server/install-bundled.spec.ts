@@ -38,6 +38,7 @@ function hostDatabase(others: string[]) {
     ],
     unguarded: [],
     bucket_policy: true,
+    outdated: [],
     realtime: true,
     others,
     team: [],

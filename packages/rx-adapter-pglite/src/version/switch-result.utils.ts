@@ -27,14 +27,21 @@
  */
 import {
   AiaoRxEntityId,
+  type ColumnDefaults,
+  columnDefaultsKey,
+  type EntityColumnDefaults,
   EntityData,
   EntityMetadata,
+  fillReplayedValues,
+  getEntityMetadata,
+  lacksColumnValues,
+  NO_COLUMN_DEFAULTS,
   orderExclusionUpdates,
-  ordersWritesForExclusion,
   parseAiaoRxChangeKey,
   PropertyType,
   SwitchVersionActions,
-  type WorktreeTableSet
+  type WorktreeTableSet,
+  writesUpdatesBeforeInserts
 } from '@aiao/rx';
 
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
@@ -46,10 +53,11 @@ import {
   normalizeUpdateEntity,
   transformValuePGliteToJs
 } from '../pglite.utils.js';
-import { primaryKeyColumnSql, requireIdProperty } from '../primary-key-column.js';
+import { primaryKeyColumnSql, primaryKeyInArraySql, requireIdProperty } from '../primary-key-column.js';
 import { unenvelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
-import { SwitchVersionSqlResult } from './switch-result.interface.js';
+import { type SwitchVersionSqlResult, type SwitchWriteRow } from './switch-result.interface.js';
+import { uniqueWriteValuesOf } from './switch-writes.js';
 
 /**
  * FR-006 undo/redo 应用桥接：历史行对加密列存的是信封字符串，
@@ -156,6 +164,24 @@ const transformPatch = (patch: object | null, metadata: EntityMetadata): EntityD
 const hasNoWritableColumn = (metadata: EntityMetadata, patch: EntityData): boolean =>
   Object.keys(normalizeUpdateEntity(metadata, patch)).length === 0;
 
+/**
+ * 这批新增用得到的列默认值；每条都给全了字段就不去读表结构。
+ *
+ * 可写检出位与快照库的表按现在的声明新建，可空的字段在那里就是可空的，与主表的列是不是非空无关。
+ */
+const columnDefaultsFor = async (
+  adapter: AiaoRxAdapterPGlite,
+  metadata: EntityMetadata,
+  tableSet: WorktreeTableSet,
+  rows: readonly EntityData[],
+  given: EntityColumnDefaults | undefined
+): Promise<ColumnDefaults> => {
+  if (!rows.some(row => lacksColumnValues(metadata, row))) return NO_COLUMN_DEFAULTS;
+  const defaults =
+    given ? (given.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS) : await adapter.columnDefaults(metadata);
+  return given || !tableSet.isMain ? { ...defaults, notNull: NO_COLUMN_DEFAULTS.notNull } : defaults;
+};
+
 /** {@link convertSwitchResultToSql} 的选项。 */
 export interface SwitchSqlOptions {
   /**
@@ -172,6 +198,13 @@ export interface SwitchSqlOptions {
    * 给可写检出位播种时（US-314 B1.5）实例还挂在主表集上，增量要落进正在建的那套影子表。
    */
   readonly tableSet?: WorktreeTableSet;
+  /**
+   * 主库各表的列给旧行的值；不给就从 `adapter` 的主表读。
+   *
+   * @remarks
+   * 写进快照库时要给：那里的表按现在的声明新建，列上的默认值不是旧行当时得到的那个。
+   */
+  readonly columnDefaults?: EntityColumnDefaults;
 }
 
 export const convertSwitchResultToSql = async (
@@ -186,7 +219,14 @@ export const convertSwitchResultToSql = async (
   const prepareEntityData = async (metadata: EntityMetadata, entityData: EntityData): Promise<EntityData> =>
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
   const { deletes, inserts, updates } = actions;
-  const result: SwitchVersionSqlResult = { deletes: [], inserts: [], updates: [] };
+  const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
+  const includesCascades = actions.includesCascades === true;
+  const result: SwitchVersionSqlResult = {
+    target: { tableSet, schema, includesCascades },
+    deletes: [],
+    inserts: [],
+    updates: []
+  };
 
   /*
    * 处理删除操作
@@ -218,15 +258,10 @@ export const convertSwitchResultToSql = async (
   for (const [key, idSet] of needDeleteEntitiesMap) {
     const metadata = getGroupedMetadata(adapter, key);
     const tableName = getTableNameByMetadata(metadata, tableSet);
-    const idType = requireIdProperty(metadata).type;
-    const idColumn = primaryKeyColumnSql(metadata);
 
     // PostgreSQL 使用 = ANY($1) 语法，支持参数化数组
     const ids = Array.from(idSet);
-    const deleteSql =
-      idType === PropertyType.integer ? `DELETE FROM ${tableName} WHERE ${idColumn} = ANY($1::integer[]) RETURNING *;`
-      : idType === PropertyType.bigint ? `DELETE FROM ${tableName} WHERE ${idColumn} = ANY($1::bigint[]) RETURNING *;`
-      : `DELETE FROM ${tableName} WHERE ${idColumn} = ANY($1) RETURNING *;`;
+    const deleteSql = `DELETE FROM ${tableName} WHERE ${primaryKeyInArraySql(metadata)};`;
 
     result.deletes.push({
       metadata,
@@ -265,35 +300,43 @@ export const convertSwitchResultToSql = async (
     });
   }
 
+  const now = new Date();
   for (const [key, entityDataArray] of needInsertEntitiesMap) {
     const metadata = getGroupedMetadata(adapter, key);
 
     // PostgreSQL 使用 INSERT ... ON CONFLICT DO UPDATE 替代 INSERT OR REPLACE
     // 为了批量处理，合并所有 INSERT 语句，用 ---STATEMENT_SEPARATOR--- 分隔
     const sqlStatements: string[] = [];
+    const rows: SwitchWriteRow[] = [];
+    const columnDefaults = await columnDefaultsFor(
+      adapter,
+      metadata,
+      tableSet,
+      entityDataArray,
+      options.columnDefaults
+    );
     for (const entityDataRaw of entityDataArray) {
       // FR-006：写入钩子会再次加密，这里先把历史行里的信封字符串解回明文。
       const entityData = await prepareEntityData(metadata, entityDataRaw);
-      // 为缺失的必需字段添加默认值
-      for (const [propertyName, property] of metadata.propertyMap) {
-        if (entityData[propertyName] === undefined && property.default !== undefined) {
-          if (typeof property.default === 'function') {
-            entityData[propertyName] = property.default();
-          } else {
-            entityData[propertyName] = property.default;
-          }
-        }
-      }
+      // 缺的多半是写下记录之后才加的字段：补成给旧库补列时旧行得到的值
+      const { filled, kept } = fillReplayedValues(metadata, entityData, columnDefaults, now);
       const {
         columns: insertedColumns,
         sql: insertSql,
         params: insertParams
       } = await insert_sql(metadata, tableSet, entityData, {
         returning: false,
+        defaultsFilled: true,
+        keptColumns: kept,
         encryption
       });
-      const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns)} RETURNING *;`;
+      const upsertSql = `${insertSql.slice(0, -1)}${generateOnConflictClause(metadata, insertedColumns, filled)} RETURNING *;`;
       sqlStatements.push(getSqlWithParams(upsertSql, insertParams));
+      rows.push({
+        id: entityDataRaw['id'] as EntityId,
+        values: uniqueWriteValuesOf(metadata, entityData),
+        inserted: true
+      });
     }
     const combinedSql = sqlStatements.join('---STATEMENT_SEPARATOR---');
 
@@ -302,6 +345,7 @@ export const convertSwitchResultToSql = async (
       ids: new Set(entityDataArray.map(data => data['id']).filter(isEntityId)),
       sql: combinedSql,
       params: [], // 已经内联到 SQL 中
+      rows,
       changes: insertChangesMap.get(key)!
     });
   }
@@ -340,6 +384,7 @@ export const convertSwitchResultToSql = async (
     const metadata = getGroupedMetadata(adapter, key);
     const changesMap = updateChangesMap.get(key)!;
     const sqlStatements: string[] = [];
+    const rows: SwitchWriteRow[] = [];
     // 只收真正写过的 id：被跳过的行没落过写，它的 RETURNING 行自然也不存在，
     // 不该被当成「更新过」再发事件、再回填身份缓存。
     const writtenIds = new Set<AiaoRxEntityId>();
@@ -372,6 +417,7 @@ export const convertSwitchResultToSql = async (
       );
       sqlStatements.push(getSqlWithParams(updateSql, updateParams));
       writtenIds.add(id);
+      rows.push({ id, values: uniqueWriteValuesOf(metadata, updateData) });
     }
     if (sqlStatements.length === 0) continue;
 
@@ -380,16 +426,23 @@ export const convertSwitchResultToSql = async (
       ids: writtenIds,
       sql: sqlStatements.join('---STATEMENT_SEPARATOR---'),
       params: [], // 已经内联到 SQL 中
+      rows,
       changes: changesMap,
-      beforeInserts: ordersWritesForExclusion(metadata)
+      beforeInserts: writesUpdatesBeforeInserts(metadata)
     });
   }
 
   return result;
 };
 
-/** upsert 命中冲突时不得被覆盖的属性（创建信息属于原始行） */
-const IMMUTABLE_ON_CONFLICT_PROPERTIES = ['id', 'createdAt', 'createdBy'] as const;
+/**
+ * upsert 命中冲突时不得被覆盖的属性（创建时间属于原始行）
+ *
+ * @remarks
+ * 作者不在里面：一行被删掉、又由别人重新建到远端时，远端把它记在重新建的人名下，本地还留着这一行的也要跟着换。
+ * SQLite 那边同样会改写作者。
+ */
+const IMMUTABLE_ON_CONFLICT_PROPERTIES = ['id', 'createdAt'] as const;
 
 /**
  * 生成 PostgreSQL ON CONFLICT 子句
@@ -405,13 +458,18 @@ const IMMUTABLE_ON_CONFLICT_PROPERTIES = ['id', 'createdAt', 'createdBy'] as con
  *
  * @param metadata - 实体元数据，用于解析主键与不可变属性的列名
  * @param insertedColumns - 本次 INSERT 写入的物理列名
+ * @param filledColumns - 其中由平台补的，不是记录里的：已有的行上保持原样
  */
-const generateOnConflictClause = (metadata: EntityMetadata, insertedColumns: readonly string[]): string => {
+const generateOnConflictClause = (
+  metadata: EntityMetadata,
+  insertedColumns: readonly string[],
+  filledColumns: ReadonlySet<string>
+): string => {
   const immutableColumns = new Set(
     IMMUTABLE_ON_CONFLICT_PROPERTIES.map(name => metadata.propertyMap.get(name)?.columnName ?? name)
   );
   const updateColumns = insertedColumns
-    .filter(column => !immutableColumns.has(column))
+    .filter(column => !immutableColumns.has(column) && !filledColumns.has(column))
     .map(column => `"${column}" = EXCLUDED."${column}"`)
     .join(', ');
   const conflictTarget = `ON CONFLICT (${primaryKeyColumnSql(metadata)})`;

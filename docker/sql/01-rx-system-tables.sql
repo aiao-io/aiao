@@ -26,13 +26,17 @@ CREATE TABLE IF NOT EXISTS public.rx_change (
   "localId" integer,
   "clientId" varchar,
   "createdAt" timestamptz(3) NOT NULL DEFAULT now(),
-  "updatedAt" timestamptz(3) NOT NULL DEFAULT now()
+  "updatedAt" timestamptz(3) NOT NULL DEFAULT now(),
+  "columnTimes" jsonb
 );
 
 ALTER TABLE public.rx_change ADD COLUMN IF NOT EXISTS "bucket" varchar;
 ALTER TABLE public.rx_change ADD COLUMN IF NOT EXISTS "beforeData" jsonb;
 ALTER TABLE public.rx_change ADD COLUMN IF NOT EXISTS "afterData" jsonb;
 ALTER TABLE public.rx_change ADD COLUMN IF NOT EXISTS "snapshotComplete" boolean NOT NULL DEFAULT false;
+-- 每一列最后一次改的时间（US-250）：{列名: ISO 时间}。一次推送里同一条记录的几次修改合成一条日志，createdAt 是最后一次的；
+-- 有列比它早时才写这一项。整项为空、或没列出来的列，都是 createdAt 那一刻改的
+ALTER TABLE public.rx_change ADD COLUMN IF NOT EXISTS "columnTimes" jsonb;
 
 UPDATE public.rx_change
 SET
@@ -66,7 +70,8 @@ SET
 WHERE "bucket" IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_rx_change_entity ON public.rx_change(entity);
-CREATE INDEX IF NOT EXISTS idx_rx_change_entity_id ON public.rx_change("entityId");
+-- 从最近的往回找一条记录的日志。写成 id + 0，查询也这样写：只有这个索引对得上，规划器不会改用主键，把整张日志倒着翻一遍
+CREATE INDEX IF NOT EXISTS idx_rx_change_record ON public.rx_change("entityId", (id + 0));
 CREATE INDEX IF NOT EXISTS idx_rx_change_created_at ON public.rx_change("createdAt");
 CREATE INDEX IF NOT EXISTS idx_rx_change_branch_id ON public.rx_change("branchId");
 CREATE INDEX IF NOT EXISTS idx_rx_change_type ON public.rx_change(type);
@@ -171,8 +176,8 @@ ON CONFLICT (singleton) DO NOTHING;
 -- ============================================
 -- 每次生效的业务写入一条：完整的前后快照、操作者与来源。与同步日志 rx_change 分开存放：同步日志按区开放读取，
 -- 分区日志不带正文；历史只经读取 RPC rx_entity_history 按「调用者当前能否编辑这一行」与列权限开放。
--- 只经 SECURITY DEFINER 的写入点落库：直写时的同步触发器（source = trigger），推送的 rx_insert_changes
--- （push；被级联删除的子行为 cascade）。开 RLS 并 FORCE、不建任何策略：客户端即便经下文的整库授权拿到表权限，
+-- 只经 SECURITY DEFINER 的写入点落库：直写时的同步触发器（source = trigger），推送的 rx_write_changes
+-- （push；数据库随推送改到的其他行为 cascade）。开 RLS 并 FORCE、不建任何策略：客户端即便经下文的整库授权拿到表权限，
 -- 也读写不了任何一行；属主（BYPASSRLS）的 SECURITY DEFINER 函数照常写入。
 CREATE TABLE IF NOT EXISTS public.rx_change_history (
   id bigserial PRIMARY KEY,
@@ -200,6 +205,96 @@ ON public.rx_change_history(namespace, entity, "entityId", id);
 
 ALTER TABLE public.rx_change_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rx_change_history FORCE ROW LEVEL SECURITY;
+
+-- ============================================
+-- rx_change_pending 表（推送里收集到的行变化，US-250）
+-- ============================================
+-- 推送期间同步触发器把每一步行变化记在这里（见 02 的 rx_log_change_trigger），业务写全部做完之后由 rx_write_changes
+-- 合成日志与历史并删掉，所以别的事务永远看不到它的行。收集与业务写在同一个子事务里：写入回滚，收集到的跟着回滚。
+-- 不写 WAL（UNLOGGED）：行活不过一个事务，崩溃后清空正好；也因此不会被发布到逻辑复制的订阅方。
+-- 只经 SECURITY DEFINER 函数读写；开 RLS 且不建任何策略，客户端即便拿到表权限，也读写不了任何一行。
+CREATE UNLOGGED TABLE IF NOT EXISTS public.rx_change_pending (
+  "txId" xid8 NOT NULL DEFAULT pg_catalog.pg_current_xact_id(),
+  seq bigserial NOT NULL,
+  "tableId" oid NOT NULL,
+  namespace varchar NOT NULL,
+  entity varchar NOT NULL,
+  "entityId" varchar NOT NULL,
+  "beforeData" jsonb,
+  "afterData" jsonb,
+  actor uuid,
+  role varchar,
+  -- 推送方自己要写的行，先是设备改它的次序；排好先后以后是排第几
+  rank integer NOT NULL DEFAULT 0,
+  -- 引用的记录排在它后面才写：这几列先写成 later，排到 "laterRank" 再补上真的
+  later jsonb,
+  "laterRank" integer,
+  -- 原来引用的记录排在它前面就没了：排到 "emptiedRank" 先补一条，把这几列改成 emptied
+  emptied jsonb,
+  "emptiedRank" integer,
+  -- 只进日志、不进历史的行：不是谁改了数据，是升级脚本重做日志时替设备补的
+  correction boolean NOT NULL DEFAULT false,
+  -- 以下由 rx_compare_pushed_rows 填在推送方自己要写的行上；数据库顺带改的行都是空的
+  op varchar,
+  requested jsonb,
+  wanted jsonb,
+  texts text[],
+  times jsonb,
+  -- 推送的设备接着拉，会被早先的日志盖回旧值的那几列；要删的行会被带回来的，是空数组。没有就是空的
+  stale text[],
+  -- 要写的行会被早先的日志删掉
+  missing boolean,
+  "clientId" varchar,
+  "localId" integer,
+  "transactionId" uuid,
+  "createdAt" timestamptz,
+  PRIMARY KEY ("txId", seq)
+);
+
+ALTER TABLE public.rx_change_pending ENABLE ROW LEVEL SECURITY;
+
+-- ============================================
+-- rx_push_receipt 表（推送回执，US-250）
+-- ============================================
+-- 收下的每条源变更一行，按推送的账号分开记：设备没等到答复重推时靠它认出来，不写第二遍。
+-- fingerprint 由哪条记录、哪个分支、什么时候改的算出来（见 04 的 rx_change_fingerprint）；changeId 是答复过的日志号。
+-- type 与 entityId 照源变更记，部署方按账号统计推送（例如给删除限流）用得到。
+-- 清空日志表等于重建远端，回执跟着清空（见 02 的 rx_rotate_backend_id）。
+CREATE TABLE IF NOT EXISTS public.rx_push_receipt (
+  "ownerId" varchar NOT NULL,
+  "localId" integer NOT NULL,
+  fingerprint uuid NOT NULL,
+  "changeId" integer NOT NULL,
+  type varchar NOT NULL CHECK (type IN ('INSERT', 'UPDATE', 'DELETE')),
+  "entityId" varchar NOT NULL,
+  "createdAt" timestamptz(3) NOT NULL DEFAULT now(),
+  PRIMARY KEY ("ownerId", "localId", fingerprint)
+);
+
+ALTER TABLE public.rx_push_receipt ENABLE ROW LEVEL SECURITY;
+
+-- ============================================
+-- rx_push_client 表（客户端编号归属，US-250）
+-- ============================================
+-- 客户端编号按账号分开记：归第一个用它推送的账号，日志里的 clientId 只写推送账号自己名下的。清空日志表时留着。
+CREATE TABLE IF NOT EXISTS public.rx_push_client (
+  "clientId" varchar PRIMARY KEY,
+  "ownerId" varchar NOT NULL,
+  "createdAt" timestamptz(3) NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.rx_push_client ENABLE ROW LEVEL SECURITY;
+
+-- rx_change_before_rebuild 表：旧库升级时，重做日志的脚本把换下来的旧日志存在这里，并靠它认出已经重做过。
+-- 新库没有旧日志要重做，先建好空的
+DO $$
+BEGIN
+  IF pg_catalog.to_regclass('public.rx_change_before_rebuild') IS NULL AND NOT EXISTS (SELECT 1 FROM public.rx_change) THEN
+    CREATE TABLE public.rx_change_before_rebuild (LIKE public.rx_change);
+    ALTER TABLE public.rx_change_before_rebuild ENABLE ROW LEVEL SECURITY;
+  END IF;
+END
+$$;
 
 -- ============================================
 -- 自动更新 updatedAt 触发器

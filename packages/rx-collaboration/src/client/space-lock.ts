@@ -157,7 +157,8 @@ export class SpaceLock {
 
   /**
    * 排队的独占段（进入空间，ADMIN-US-250 AC#14）：另一页在独占段或推送段里时不按 `running` 拒绝，排队等它结束再执行——
-   * 两个标签页同时进入时首次载入只做一次、只建一条工作分支。其余同 {@link SpaceLock.exclusive}。
+   * 两个标签页同时进入时首次载入只做一次、只建一条工作分支。另存已被接受之后在本机落地的后两段同样排队（ADMIN-US-232 AC#11）：别的
+   * 标签页跟随上一段时也要拿这把锁。其余同 {@link SpaceLock.exclusive}。
    * @param onWait - 锁此刻被另一页占着、要排队时调用一次（ADMIN-US-239：等过的标签页不自己续传另一页中断的首次载入）
    * @param entered - 轮到本页、拿到锁时立即调用一次（同 {@link SpaceLock.exclusive}）：排队期间不调用
    */

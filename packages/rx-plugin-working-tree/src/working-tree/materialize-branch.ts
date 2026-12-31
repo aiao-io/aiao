@@ -46,6 +46,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxError,
+  AiaoRxSync,
   declareTrustedWrite,
   isDurabilityLostError,
   takeDeclaredWrite,
@@ -387,13 +388,19 @@ const applyMaterializedActions = async (
  * 前一页写过的库。
  */
 const materializePages = async (
+  rx: AiaoRx,
   source: BranchMaterializationSource,
   executor: TransactionExecutor,
   target: { readonly targetBranchId: string; readonly intent: BranchMaterializationIntent },
   pages: readonly BranchMaterializationPage[]
 ): Promise<void> => {
   const revert = await compute_switch_branch_actions(
-    { branchRepository: executor.getRepository(AiaoRxBranch), changeRepository: executor.getRepository(AiaoRxChange) },
+    {
+      branchRepository: executor.getRepository(AiaoRxBranch),
+      changeRepository: executor.getRepository(AiaoRxChange),
+      syncRepository: executor.getRepository(AiaoRxSync),
+      findMetadata: (entity, namespace) => rx.schemaManager.getEntityMetadata(entity, namespace)
+    },
     target.targetBranchId
   );
   const projected: SwitchVersionActions[] = [];
@@ -492,7 +499,7 @@ export const takeOverBranchSwitchWithMaterialization = async (
       frozenRemoteWatermark: cursor.intent.frozenRemoteWatermark,
       syncScope: cursor.intent.syncScope,
       resolveIntentDrift: executor => prelude.source.resolveIntentDrift({ ...target, executor }),
-      materialize: (pages, executor) => materializePages(prelude.source, executor, target, pages)
+      materialize: (pages, executor) => materializePages(rx, prelude.source, executor, target, pages)
     });
   });
   return 'switched';

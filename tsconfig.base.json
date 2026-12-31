@@ -126,6 +126,7 @@
       "@aiao/supabase-jwt": ["./packages/supabase-jwt/src/index.ts"],
       "@aiao/supabase-sql": ["./packages/supabase-sql/src/index.ts"],
       "@aiao/utils": ["./packages/utils/src/index.ts"],
+      "@modules/admin-shell-cases": ["./modules/admin-shell-cases/src/index.ts"],
       "@modules/angular": ["./modules/angular/src/index.ts"],
       "@modules/angular-todo": ["./modules/angular-todo/src/index.ts"],
       "@modules/angular-todo/todo-page": ["./modules/angular-todo/todo-page/index.ts"],

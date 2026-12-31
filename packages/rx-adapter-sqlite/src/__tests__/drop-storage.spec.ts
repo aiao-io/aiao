@@ -81,4 +81,20 @@ describe('AiaoRxAdapterSqlite.dropStorage', () => {
     expect(new AiaoRxAdapterSqlite(instance, {}).canDropStorage()).toBe(true);
     expect(new AiaoRxAdapterSqlite(instance, { opfs: true }).canDropStorage()).toBe(true);
   });
+
+  // US-009：别的标签页离开之后要不要重读。每个标签页各有一份的，重读会让转发来的行消失
+  it('seesPeerCommits：内存库读不到别的标签页提交的；开 OPFS 或走 SharedWorker 读得到；可能落到内存的按读不到算', () => {
+    const instance = new AiaoRx({
+      dbName: 'sees-peer-commits',
+      entities: [],
+      sync: { local: { adapter: 'sqlite' }, type: SyncType.None }
+    });
+    const seesPeerCommits = (options: ConstructorParameters<typeof AiaoRxAdapterSqlite>[1]) =>
+      new AiaoRxAdapterSqlite(instance, options).seesPeerCommits;
+    expect(seesPeerCommits({})).toBe(false);
+    expect(seesPeerCommits({ sharedWorker: true })).toBe(true);
+    expect(seesPeerCommits({ opfs: true })).toBe(true);
+    expect(seesPeerCommits({ opfs: true, opfsFallback: 'throw' })).toBe(true);
+    expect(seesPeerCommits({ opfs: true, opfsFallback: 'memory' })).toBe(false);
+  });
 });

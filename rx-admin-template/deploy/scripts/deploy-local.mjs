@@ -1,15 +1,16 @@
 /**
  * 发布流水线（ADMIN-US-217 AC#2），对本地预演栈按生产顺序执行 8 步（Nx 目标 `rx-admin-template:deploy-local`）：
  *
- * 1. 安装（ADMIN-US-281）：以迁移所有者连接按安装清单安装（`rx-collaboration:install`）：先判定库的起点，空库首次安装（平台的系统表、
- *    同步函数、工具函数与生产权限脚本同一个事务），已装好的库升级（平台增量脚本、同步函数、工具函数与生产权限脚本同一个事务，不重跑系统表
- *    脚本），只装了产品迁移或平台对象装到一半的库停止；之后全量执行 `supabase/migrations/`（每个文件幂等），最后做安装集核对，
- *    核对不通过即停在这一步，函数与三端产物都不发布；
- * 2. 专用角色口令：`rx-collaboration:service-role`（口令来自部署环境的 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
- * 3. 构建并部署函数：`rx-collaboration:build-edge`，产物拷进本次发布目录，函数链接指向它并重建函数容器（相当于
+ * 1. 安装（ADMIN-US-281）：以迁移所有者连接按安装清单安装（协作包的命令 `rx-admin-collaboration --install`）：先判定库的起点，空库首次安装（平台的系统表、
+ *    同步函数、工具函数与生产权限脚本同一个事务），已装好的库升级，平台 SQL 是旧版的也一样（平台增量脚本、同步函数、工具函数、重做日志与
+ *    生产权限脚本同一个事务，不重跑系统表脚本），只装了产品迁移或平台对象装到一半的库停止；之后全量执行协作包与商城的迁移
+ *    （每个文件幂等；商城的目录经 `ADMIN_INSTALL_APPLICATION` 给出），最后做安装集核对，核对不通过即停在这一步，函数与三端产物都不发布。重做日志停下来等人看时同样停在这一步，看过之后
+ *    带着 `ADMIN_INSTALL_CHANGE_LOG_FILL`、`ADMIN_INSTALL_CHANGE_LOG_CONFIRMED` 再发布一次（见 deploy/README.md）；
+ * 2. 专用角色口令：`rx-admin-collaboration --service-password`（口令来自部署环境的 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
+ * 3. 部署函数：协作包里打好的函数（`./server` 的 `deploymentFiles()`）拷进本次发布目录，函数链接指向它并重建函数容器（相当于
  *    `supabase functions deploy`，部署后即在线），等函数的健康检查报出本次发布 ID；
- * 4. 初始化（幂等）：`rx-collaboration:bootstrap`，稳定键与已有工作区一致时返回既有团队；随后数据模式先演练再登记
- *    （`rx-collaboration:schema-dry-run`、`schema-register`，ADMIN-US-246），不能升级时停在这里；
+ * 4. 初始化（幂等）：`rx-admin-collaboration`（不带参数），稳定键与已有工作区一致时返回既有团队；随后数据模式先演练再登记
+ *    （`--schema-dry-run`、`--schema-register`，ADMIN-US-246），不能升级时停在这里；
  * 5. 构建三端与用户端产物：三个管理端应用的 `build`，用户端（ADMIN-US-283）按子路径 `/shop/` 构建（`--baseHref=/shop/`，
  *    与管理端同源部署）；
  * 6. 发布新 release 目录：三端产物与用户端产物拷进 `releases/<发布 ID>/web/`（用户端在 `web/storefront/`），写清单 `release.json`，
@@ -20,6 +21,9 @@
  * 8. 原子切换 current：rename 覆盖链接，再核对三端当前版本与它们 `/shop/` 下的用户端送出的就是本次发布（用户端连同公开配置）、
  *    当前版本的三端产物里没有用户端的代码，最后撤掉 staged。
  *
+ * 协作包的命令与函数都用现成的产物，本脚本不构建。协作包还在同一个仓库里时由 Nx 目标先构建；不经 Nx 直接跑本脚本时要自己先跑它的
+ * `build` 与 `build-edge`，否则部署的是上一次打的函数。
+ *
  * 任一步失败即停止：后面的步骤不执行；第 3 步已经上线的新函数换回上一份产物，第 6 步建的 staged 链接撤掉，线上仍是上一个发布。
  * 第 8 步切换之前失败时 current 从未改动；切换开始之后失败（rename、核对三端与用户端、撤 staged）时 current 已经变过，这一步在切换前
  * 登记的补偿把它换回切换前的发布（先于上面两条补偿执行），所以 current 与函数一起回到上一个发布，不会停在「新网页 + 旧函数」。
@@ -29,6 +33,7 @@
  * `ADMIN_DEPLOY_FAIL_STEP=8 ADMIN_DEPLOY_FAIL_POINT=switched`（见 `lib/pipeline.mjs`）。
  * 每次运行在 `.state/deployments.jsonl` 追加一条发布记录（发布 ID、每一步的结果与耗时、失败的步骤与补偿），不含任何密钥。
  */
+import { deploymentFiles } from '@aiao/rx-collaboration/server';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deployedTarget, loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
@@ -36,17 +41,17 @@ import {
   deployedWorkspace,
   deploymentsFile,
   frameworks,
-  functionSource,
   local,
   releasesRoot,
   schemaFile,
+  shopRoot,
   siteRoot,
   stackFile,
   storefrontBuild,
   webBuilds
 } from './lib/paths.mjs';
 import { deployFailPoints, parseFailPoint, parseFailStep, runPipeline } from './lib/pipeline.mjs';
-import { nx, waitFor } from './lib/process.mjs';
+import { collaboration, nx, waitFor } from './lib/process.mjs';
 import {
   appendRecord,
   linkedRelease,
@@ -97,9 +102,9 @@ async function main() {
   const steps = [
     {
       n: 1,
-      name: '安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）',
+      name: '安装（平台日志 SQL、rx_team SQL、协作包与商城的迁移、安装集核对）',
       run: async context => {
-        await nx(['run', 'rx-collaboration:install'], ownerEnv);
+        await collaboration(['--install'], { ...ownerEnv, ADMIN_INSTALL_APPLICATION: shopRoot });
         await context.checkpoint();
       }
     },
@@ -107,7 +112,7 @@ async function main() {
       n: 2,
       name: '设专用角色口令',
       run: async context => {
-        await nx(['run', 'rx-collaboration:service-role'], {
+        await collaboration(['--service-password'], {
           ...ownerEnv,
           ADMIN_SERVICE_PASSWORD: secrets.ADMIN_SERVICE_PASSWORD
         });
@@ -116,13 +121,13 @@ async function main() {
     },
     {
       n: 3,
-      name: '构建并部署函数',
+      name: '部署函数',
       run: async context => {
-        await nx(['run', 'rx-collaboration:build-edge']);
+        const { edgeFunction } = await deploymentFiles();
         const functions = path.join(release, 'functions', 'admin-collaboration');
         await mkdir(functions, { recursive: true });
-        await cp(path.join(functionSource, 'index.ts'), path.join(functions, 'index.ts'));
-        await cp(path.join(functionSource, 'dist'), path.join(functions, 'dist'), { recursive: true });
+        await cp(path.join(edgeFunction, 'index.ts'), path.join(functions, 'index.ts'));
+        await cp(path.join(edgeFunction, 'dist'), path.join(functions, 'dist'), { recursive: true });
         context.onRollback(`函数换回上一份产物（${before.functions ?? '无'}）`, () =>
           activateFunction(secrets, before.functions)
         );
@@ -135,7 +140,7 @@ async function main() {
       n: 4,
       name: '初始化',
       run: async context => {
-        await nx(['run', 'rx-collaboration:bootstrap'], {
+        await collaboration([], {
           ...ownerEnv,
           ADMIN_INITIAL_USER_ID: stack.ownerId,
           ADMIN_TEAM_ID: deployedWorkspace.teamId,
@@ -153,8 +158,8 @@ async function main() {
           ADMIN_SCHEMA_FILE: schemaFile,
           ADMIN_RELEASE_ID: id
         };
-        await nx(['run', 'rx-collaboration:schema-dry-run'], schemaEnv);
-        await nx(['run', 'rx-collaboration:schema-register'], schemaEnv);
+        await collaboration(['--schema-dry-run'], schemaEnv);
+        await collaboration(['--schema-register'], schemaEnv);
         await context.checkpoint();
       }
     },

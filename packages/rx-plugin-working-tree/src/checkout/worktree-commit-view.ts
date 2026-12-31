@@ -26,8 +26,10 @@ import {
   toProjectionChange,
   type WorkingTreeProjectionUnit
 } from '../working-tree/projection-actions.js';
+import { recordedCascadesOf, undoesLast, type RecordedUnit } from '../working-tree/recorded-cascades.js';
 import { readActiveRestoreSession } from '../working-tree/restore-command.js';
 import { findFirstReplayIncompatibility } from '../working-tree/restore-precheck.js';
+import { undoneUnitOf } from '../working-tree/unit-order.js';
 import { WorkingTreeEntry } from '../working-tree/working-tree-entry.entity.js';
 import type { WorkingTreePatchCodecContext } from '../working-tree/working-tree-patch-codec.js';
 import { WorktreeUnavailableError } from './worktree-errors.js';
@@ -100,14 +102,20 @@ export const commitViewActions = async (
   codec: WorkingTreePatchCodecContext,
   plan: WorktreeCommitViewPlan
 ): Promise<SwitchVersionActions> => {
-  const units: WorkingTreeProjectionUnit[] = [];
+  const units: Array<WorkingTreeProjectionUnit & Pick<RecordedUnit, 'origin'>> = [];
+  const commits: CommitChangeSet[][] = [];
   // 按时间先后编号：路径上最老的提交在前，提交内按 sequence，工作树条目最新。逆向折叠按编号从大到小撤销
   for (const commitId of [...plan.path].reverse()) {
-    for (const row of await readChangeSetsOf(executor, commitId)) units.push(decodeCommitChangeSetUnit(codec, row));
+    const rows = await readChangeSetsOf(executor, commitId);
+    commits.push(rows);
+    for (const row of rows) units.push(decodeCommitChangeSetUnit(codec, row));
   }
-  for (const entry of await readEntriesOf(executor, plan.branchId))
-    units.push(decodeWorkingTreeEntryUnit(codec, entry));
-  return get_switch_version_actions(units.map(toProjectionChange), false);
+  for (const entry of await readEntriesOf(executor, plan.branchId)) {
+    units.push({ ...decodeWorkingTreeEntryUnit(codec, entry), origin: entry.origin });
+  }
+  const undone = units.map(undoneUnitOf);
+  const includesCascades = undoesLast(codec, commits) && (await recordedCascadesOf(executor, codec)(undone));
+  return { ...get_switch_version_actions(units.map(toProjectionChange), false), includesCascades };
 };
 
 /** 一个提交的全部变更单元，按 `sequence` 升序；排序在 JS 侧做，不依赖后端的返回顺序。 */

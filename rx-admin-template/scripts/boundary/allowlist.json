@@ -1,0 +1,86 @@
+[
+  {
+    "file": "apps/fullstack-e2e/e2e-app.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 2,
+    "task": "T14"
+  },
+  {
+    "file": "apps/fullstack-e2e/e2e/projection-guard.spec.ts",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 1,
+    "task": "T14"
+  },
+  {
+    "file": "apps/storefront/src/app/model/notices.spec.ts",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 2,
+    "task": "T14"
+  },
+  {
+    "file": "deploy/scripts/deploy-local.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 1,
+    "task": "T14"
+  },
+  {
+    "file": "deploy/scripts/lib/paths.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 1,
+    "task": "T14"
+  },
+  {
+    "file": "deploy/scripts/lib/stack.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 2,
+    "task": "T14"
+  },
+  {
+    "file": "deploy/scripts/migration-check.mjs",
+    "kind": "packages/rx-collaboration/dist",
+    "count": 3,
+    "task": "T17"
+  },
+  {
+    "file": "deploy/scripts/migration-check.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 3,
+    "task": "T14"
+  },
+  {
+    "file": "deploy/scripts/migrations.spec.mjs",
+    "kind": "packages/rx-collaboration/dist",
+    "count": 1,
+    "task": "T17"
+  },
+  {
+    "file": "deploy/scripts/migrations.spec.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 1,
+    "task": "T14"
+  },
+  {
+    "file": "packages/orders/src/order-book.integration.spec.ts",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 1,
+    "task": "T14"
+  },
+  {
+    "file": "packages/orders/src/shop.testing.ts",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 2,
+    "task": "T14"
+  },
+  {
+    "file": "scripts/dev/prepare.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 2,
+    "task": "T14"
+  },
+  {
+    "file": "scripts/dev/prepare.spec.mjs",
+    "kind": "packages/rx-collaboration/shop",
+    "count": 2,
+    "task": "T14"
+  }
+]

@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
+import { cartPayload, logLock, pushCart, queuedBehind } from './storefront-cart.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
@@ -147,7 +148,7 @@ async function inFlight(who: Identity) {
 }
 /** 以迁移所有者重跑一个迁移文件；任何一次等锁 2 秒就失败（重跑不该等在途事务持有的锁），返回 'rerun' 或错误码。 */
 async function rerunWithoutWaiting(name: string): Promise<string> {
-  const migration = (await readMigrations()).find(file => file.name === name);
+  const migration = (await readShopMigrations()).find(file => file.name === name);
   if (!migration) throw new Error(`no migration ${name}`);
   const client = await ownerClient();
   try {
@@ -171,7 +172,7 @@ const cancelSql = 'SELECT public.storefront_cancel_order($1::jsonb) AS receipt';
 const bulbLine = [{ productId: products.bulb, quantity: 1, unitPrice: 5 }];
 
 beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-storefront', poolSize: 8 });
+  db = await startTestDatabase({ name: 'admin-storefront', poolSize: 8, installOptions: withShop });
   await registerUsers(
     db,
     [admin, editor, reader, alice, bob].map(who => ({ ...who, verified: true }))
@@ -647,7 +648,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toHaveLength(
       1
     );
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await copies()).toEqual(expected);
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toEqual([]);
     expect(
@@ -664,7 +665,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       logs: (await db.pool.query(`SELECT t::text FROM public.rx_change t WHERE entity IN ${entities} ORDER BY id`)).rows
     });
     const steady = await snapshot();
-    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool, undefined, shopApplication);
     expect(await snapshot()).toEqual(steady);
   });
 });
@@ -691,6 +692,20 @@ describe('安全评审的回归', () => {
     await holder.end();
 
     expect(receipt(await placing)).toMatchObject({ status: 'applied' });
+    expect(await cartOf(who)).toEqual([]);
+  });
+
+  it('结算与推送购物车同时到：先到的结算做完，推送等它提交之后再写；要改的那一行已经随结算清掉，只有这一条被拒', async () => {
+    const who = await shopper('checkout-beside-push');
+    expect(rows(await addToCart(who, products.bulb, 1))).toHaveLength(1);
+    const id = cartRowId(await keyOf(who), products.bulb);
+    const edited = cartPayload(who, { updates: [{ id, quantity: 2 }] }, `beside-${who.id.slice(0, 8)}`);
+    const [placed, pushed] = await queuedBehind<unknown>(db.pool, logLock, [
+      () => place(who, bulbLine),
+      () => pushCart(db.pool, who, edited)
+    ]);
+    expect(receipt(placed as Outcome)).toMatchObject({ status: 'applied' });
+    expect(pushed).toMatchObject({ receipts: { [id]: { code: 'RX001' } } });
     expect(await cartOf(who)).toEqual([]);
   });
 
@@ -757,19 +772,19 @@ describe('安全评审的回归', () => {
     expect(JSON.stringify(history)).not.toContain(editor.id);
   });
 
-  it('日志只在主干上：往非主干分支写日志被拒（任何账号都不能借推送入口往 public 分区追加日志）', async () => {
-    const forged = await db.pool
+  it('日志只在主干上：往非主干分支写日志被拒', async () => {
+    const refused = await db.pool
       .query(
         `INSERT INTO public.rx_change (namespace, entity, "entityId", type, bucket, "branchId") VALUES ('public', 'PublishedCatalogItem', $1, 'DELETE', 'public', 'feature')`,
         [products.lamp]
       )
       .catch((error: Error) => error);
-    expect(forged).toBeInstanceOf(Error);
-    expect((forged as Error).message).toContain('log branches other than main');
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toContain('log branches other than main');
   });
 
-  it('推送期间写下的日志只收调用者自己的购物车：伪造公开商品、别人的购物车或工作台订单的删除日志被拒（安全评审复核）', async () => {
-    /** 在推送的事务上下文里（rx_mutations 设置 rx.sync_enabled）以某个账号写一条日志，与平台推送入口的落库路径相同。 */
+  it('推送期间写下的日志只收调用者自己的购物车：公开商品、别人的购物车与工作台订单的日志被拒', async () => {
+    /** 在推送的事务上下文里（rx_mutations 设置 rx.sync_enabled）以某个账号写一条日志：日志表自己再核对一次。 */
     const pushedLog = async (who: Identity, entity: string, bucket: string, entityId: string) => {
       const client = await db.pool.connect();
       try {

@@ -24,5 +24,15 @@
   ],
   "extends": "../../tsconfig.base.json",
   "include": ["src/**/*.ts"],
-  "references": []
+  "references": [
+    {
+      "path": "../rx-plugin-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-adapter-pglite/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    }
+  ]
 }

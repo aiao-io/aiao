@@ -1,3 +1,10 @@
+<script lang="ts">
+import { registerOrders } from '@aiao/rx-admin-template-orders/entry';
+
+// 订单库（ADMIN-US-284 AC#12）：列进「此设备上的数据」与退出确认，移除工作台副本时一起移除；工厂按需加载，不进首屏。
+// 写在这里是要随模块加载只登记一次，与另两端相同：<script setup> 里的语句到挂载才执行，偏好里关掉账号菜单就一直没有登记
+registerOrders(() => import('../rx/order-database').then(module => module.createOrderDatabase));
+</script>
 <script setup lang="ts">
 /** 外壳顶栏右侧的全局账号菜单（只显示头像，D-26）：邮箱与登录状态、「此设备上的数据」（ADMIN-US-234）与退出账号；本机工作台库已下线，没有本机数据的入口（ADMIN-US-267）。 */
 import { mountAccount } from '@aiao/rx-collaboration/auth';
@@ -25,9 +32,7 @@ const mount = (): void => {
       staleDays: appConfig.staleUnpushedDays,
       // 「此设备上的数据」（ADMIN-US-234）：工作台库的移除入口按需加载，不进首屏
       deviceData: {
-        teamDatabase: () => import('../rx/team-database').then(module => module.createTeamDatabase),
-        // 订单库（ADMIN-US-284 AC#12）：移除工作台副本时一起移除，同样按需加载
-        orderDatabase: () => import('../rx/order-database').then(module => module.createOrderDatabase)
+        teamDatabase: () => import('../rx/team-database').then(module => module.createTeamDatabase)
       }
     });
 };

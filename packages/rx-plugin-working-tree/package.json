@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-working-tree",
-  "version": "0.0.31",
+  "version": "0.0.33",
   "description": "Local working tree and commit history for AiaoRX: capture uncommitted edits, review diffs, and commit them onto a branch.",
   "homepage": "https://docs.aiao.io/docs/getting-started",
   "bugs": {
@@ -69,7 +69,7 @@
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "^4.1.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "vitest": {

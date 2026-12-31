@@ -23,6 +23,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityDetailComponent } from '../../entity-detail/entity-detail';
+import { acceptOuterDates } from '../testing/outer-date';
 
 vi.mock('@visactor/vtable', () => import('../testing/fake-vtable'));
 vi.mock('@visactor/vtable-editors', () => import('../testing/fake-vtable-editors'));
@@ -97,11 +98,7 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
   let rx: AiaoRx;
 
   beforeAll(async () => {
-    // Angular 包的用例跑在独立的 VM 上下文里，structuredClone 来自外层：它复制出的日期不是这里的 Date 的实例，
-    // PGlite 会拒收。浏览器里两者同源，没有这回事，所以按内部标签认日期
-    Object.defineProperty(Date, Symbol.hasInstance, {
-      value: (value: unknown) => Object.prototype.toString.call(value) === '[object Date]'
-    });
+    acceptOuterDates();
     rx = new AiaoRx({
       dbName: `field-errors-${crypto.randomUUID()}`,
       entities: [ASSET, PART],

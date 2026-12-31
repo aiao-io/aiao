@@ -13,9 +13,8 @@ import {
   type AiaoRxEvent,
   AiaoRxPartialSyncError,
   AiaoRxSync,
-  compactChanges,
+  type Conflict,
   declareTrustedWrite,
-  type EntityMetadata,
   type EntityType,
   getEntityMetadata,
   getOrCreateSyncRecord,
@@ -24,18 +23,16 @@ import {
   LWWConflictResolver,
   type PullRepositoryOptions,
   type PullRepositoryResult,
+  type PullResult,
   RemoteChange,
   type RepositoryIdentifier,
   repositoryKey,
   RepositorySyncBeginEvent,
   RepositorySyncCompleteEvent,
   RepositorySyncErrorEvent,
-  type RepositorySyncType,
   resolvePullIneligibility,
-  type RuleGroup,
   settleCommitted,
   type SyncFailure,
-  type SyncOptions,
   TrustedWriteIntent
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
@@ -45,32 +42,37 @@ import { findBlockingDependency } from './cascade-blocking.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph, type DependencyCycle, type DependencyGraph } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
+import { adoptOldForks, settleInheritedWatermarks } from './fork-watermark.js';
+import { entriesOverOwn, ownAmong, OwnChangeLookup, ownChangeReach } from './own-later-changes.js';
+import { takesWrittenAlong } from './pending-children.js';
+import { dropEchoes } from './pending-echoes.js';
+import { fitMerges } from './pending-fit.js';
+import { hasHeld } from './pending-held.js';
+import { OwnChanges } from './pending-log.js';
+import { announceConflicts, reportConflicts } from './pending-lost.js';
+import { declareRestatements, settleParents } from './pending-parents.js';
+import { PendingScope, roundOf } from './pending-scope.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import { pullBatch } from './pull-batch.js';
 import {
   countActions,
-  createConflictActionEntries,
-  createEmptyActions,
   markLocalChangesSuperseded,
-  queryPendingLocalChanges,
-  resolveConflictsAndBuildActions
+  resolveConflictsAndBuildActions,
+  rewritePendingChanges,
+  writesNothing
 } from './pull-conflict-utils.js';
+import { leavesOwnBehind, pageAttempt, rejoinPage, settlePage } from './pull-cut-page.js';
 import { cycleMemberPullDetail } from './pull-cycle.js';
+import { deletedParentSource, settleDeletedParents } from './pull-deleted-parents.js';
+import { findEndangeredRows } from './pull-departures.js';
+import { repeatDeletes } from './pull-returned-rows.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
 import type { ScopedSyncAdapter } from './scoped-sync.js';
+import { resolveCascadeFilter, resolveConfiguredFilter } from './sync-filter.js';
 import { assertPullLimit, assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { topologicalSortForPull } from './topological-sort.js';
-
-/**
- * 验证 RuleGroup 结构是否有效
- */
-function isValidRuleGroup(rg: unknown): rg is RuleGroup {
-  if (!rg || typeof rg !== 'object') return false;
-  const obj = rg as Record<string, unknown>;
-  return (obj['combinator'] === 'and' || obj['combinator'] === 'or') && Array.isArray(obj['rules']);
-}
 
 // 类型单一来源在 VersionManager.interface.ts（对外导出的那一份）；
 // 这里只做转发，避免两份定义各自漂移。
@@ -491,7 +493,7 @@ async function pullCascadeNode(
   const repoKey = repositoryKey(repo);
 
   // pull 只有一趟、且是父先子后，阻断关系恒定沿 `dependsOn`：父拉不下来，
-  // 子的外键就没有可指向的行。push 侧分两个相位，边随相位翻转（见
+  // 子的外键就没有可指向的行。push 侧删除与写入方向相反，边随动作翻转（见
   // findBlockingDependency 的 @remarks）。
   const blocked = findBlockingDependency(graph, repoKey, failedRepos, 'dependsOn');
   if (blocked) {
@@ -550,101 +552,47 @@ async function pullCascadeNode(
   }
 }
 
-/**
- * 实体配置的同步规则：`SyncType.Filter` 的 `remote.filter()` 的结果，其他同步类型没有规则
- *
- * @param rx - AiaoRx 实例
- * @param metadata - 实体元数据
- * @param syncType - 实体生效的同步类型
- * @returns 同步规则；不是 filter 同步或没配 filter 函数时为 `undefined`
- * @throws {@link AiaoRxError} filter 函数抛错，或返回的不是合法的 RuleGroup
- *
- * @remarks
- * 取生效配置而不是装饰器原值：实例覆盖可能换掉了 filter。`pull()` 与按区状态查询都用它，
- * 两处才会落在同一个规则指纹的分区进度上。
- *
- * @internal
- */
-export function resolveConfiguredFilter(
+/** 这一页的删除会不会连累还没离开的本地行 */
+const endangersLocalRows = async (
   rx: AiaoRx,
-  metadata: EntityMetadata,
-  syncType: RepositorySyncType
-): RuleGroup | undefined {
-  if (syncType !== 'filter') return undefined;
-  const syncConfig = getSyncConfig(metadata, rx.entitySync) as {
-    type: string;
-    remote?: { filter?: () => RuleGroup };
-  };
-  const filterFn = syncConfig?.remote?.filter;
-  if (!filterFn) return undefined;
-
-  const repoKey = `${metadata.namespace}:${metadata.name}`;
-  let filter: RuleGroup;
-  try {
-    filter = filterFn();
-  } catch (error) {
-    throw new AiaoRxError(
-      `Filter function failed for ${repoKey}: ${error instanceof Error ? error.message : String(error)}`
-    );
-  }
-  if (filter && !isValidRuleGroup(filter)) {
-    throw new AiaoRxError(
-      `Invalid RuleGroup returned by filter function for ${repoKey}: ` +
-        `RuleGroup must have 'combinator' ('and' | 'or') and 'rules' array properties.`
-    );
-  }
-  return filter;
-}
+  localAdapter: Awaited<ReturnType<SyncManager['getLocalRepositories']>>['adapter'],
+  changes: readonly RemoteChange[]
+): Promise<boolean> => {
+  const rows = await findEndangeredRows(
+    rx.config.entities,
+    EntityClass => localAdapter.getRepository(EntityClass),
+    changes
+  );
+  return rows.length > 0;
+};
 
 /**
- * 解析级联节点自己的 filter
+ * 用批量拉取走一轮：要离开的子行和父行的删除落在同一个事务里，截在了中间的一页连后面的一起写
  *
- * @param repoKey - 仓库键（`namespace:entity`），用于错误消息
- * @param repoSync - 该仓库的**生效**同步配置（`getSyncConfig(metadata, rx.entitySync)`）；
- *   不能传装饰器原值 `metadata.sync`：实例覆盖可能换掉了 filter，也可能把 Full 覆盖成 Filter
- * @param repoSyncType - 该仓库的有效同步类型
- * @param inheritedFilter - 调用方显式传入的 filter
- * @returns 该仓库实际生效的 filter
- * @throws {AiaoRxError} filter 函数抛错或返回非法 RuleGroup 时
- *
- * @remarks
- * fail-closed：filter 表达的是租户/用户数据边界，抛错或返回非法值一律终止本次同步。
- * 此前这里只 console.warn 再把 filter 置为 undefined —— 后续请求会拉取**全部**远端行，
- * 把一个配置错误变成过量数据落地。与单仓路径保持同一口径。
- *
- * @internal
+ * @param record - 收下这一轮的进度；提交了、没写进持久存储时照样先交给它，再抛错
  */
-export function resolveCascadeFilter(
-  repoKey: string,
-  repoSync: SyncOptions | undefined,
-  repoSyncType: RepositorySyncType,
-  inheritedFilter: RuleGroup | undefined
-): RuleGroup | undefined {
-  // T040: Full 同步类型不使用 filter（防止父实体 filter 传播）
-  if (repoSyncType === 'full') return undefined;
-  if (repoSyncType !== 'filter') return inheritedFilter;
-
-  const filterFn = (repoSync as { remote?: { filter?: () => RuleGroup } } | undefined)?.remote?.filter;
-  if (!filterFn) return inheritedFilter;
-
-  let extractedFilter: RuleGroup;
+const pullWithDepartures = async (
+  sm: SyncManager,
+  repository: RepositoryIdentifier,
+  options: typeof DEFAULT_PULL_REPOSITORY_OPTIONS,
+  record: (progress: PullResult) => void
+): Promise<PullResult> => {
+  const key = repositoryKey(repository);
   try {
-    extractedFilter = filterFn();
+    const round = await pullBatch(sm, {
+      limit: options.limit,
+      ...(options.conflictResolver ? { conflictResolver: options.conflictResolver } : {}),
+      onlyRepositories: new Set([key]),
+      ...(options.filter ? { filters: new Map([[key, options.filter]]) } : {})
+    });
+    record(round);
+    return round;
   } catch (error) {
-    throw new AiaoRxError(
-      `Filter function failed for ${repoKey}: ${error instanceof Error ? error.message : String(error)}`
-    );
+    if (!(error instanceof AiaoRxPartialSyncError)) throw error;
+    record(error.result as PullResult);
+    throw error.cause;
   }
-
-  if (!isValidRuleGroup(extractedFilter)) {
-    throw new AiaoRxError(
-      `Invalid RuleGroup returned by filter function for ${repoKey}: ` +
-        `RuleGroup must have 'combinator' ('and' | 'or') and 'rules' array properties.`
-    );
-  }
-
-  return extractedFilter;
-}
+};
 
 /**
  * 单仓库拉取（无级联）
@@ -668,6 +616,7 @@ async function pullSingleRepository(
 
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
   const { adapter: localAdapter } = await sm.getLocalRepositories();
+  await adoptOldForks(sm);
 
   // 获取当前分支。水位线记录仍按当前分支存（`${ns}:${entity}:${branch.id}`），
   // 但拉取范围要覆盖整条祖先链 —— 两者是不同的东西，不能混为一谈。
@@ -684,16 +633,8 @@ async function pullSingleRepository(
   const metadata = getEntityMetadata(EntityType!);
   const syncType = getSyncType(metadata, sm.rx.entitySync);
 
-  let repoSync = await getOrCreateSyncRecord(
-    repoSyncRepo,
-    {
-      namespace,
-      entity,
-      branchId: branch.id,
-      syncType
-    },
-    () => instantiateSyncRecord(sm)
-  );
+  const syncRecordKey = { namespace, entity, branchId: branch.id, syncType };
+  let repoSync = await getOrCreateSyncRecord(repoSyncRepo, syncRecordKey, () => instantiateSyncRecord(sm));
 
   const bucketedResult = await pullBucketedRepositoryIfSupported(
     sm,
@@ -710,6 +651,7 @@ async function pullSingleRepository(
   );
   if (bucketedResult) return bucketedResult;
 
+  [repoSync] = await settleInheritedWatermarks(sm, remoteAdapter, branch.id, [repoSync]);
   const lastPullRemoteChangeId: number | null = repoSync.lastPullRemoteChangeId;
 
   // 汇总结果
@@ -727,10 +669,47 @@ async function pullSingleRepository(
   let lastRemoteChange: RemoteChange | undefined;
   const conflictResolver = options.conflictResolver ?? new LWWConflictResolver();
 
+  const reach = await ownChangeReach(sm, branchIds);
+  const ownLookup = new OwnChangeLookup({
+    changeRepo: localAdapter.getRepository(AiaoRxChange),
+    clientId: rx.context.clientId,
+    branchIds,
+    readAfter: afterId =>
+      pullAncestorBranchChanges(remoteAdapter, { namespace, entity, sinceId: afterId, limit: options.limit }, branchIds)
+  });
+
+  const isHolding = await hasHeld(localAdapter.getRepository(AiaoRxChange), branch.id, { namespace, entity });
+
   // 使用最新值确定起始 ID
   let sinceId = lastPullRemoteChangeId ?? 0;
 
-  let localActions = createEmptyActions();
+  /** 见 {@link leavesOwnBehind} */
+  const leavesBehind = (changes: readonly RemoteChange[]): Promise<boolean> =>
+    leavesOwnBehind({
+      graph: buildDependencyGraph(rx.config.entities.map(entity => getEntityMetadata(entity))),
+      changes,
+      through: changes[changes.length - 1].id,
+      branchIds,
+      clientId: rx.context.clientId,
+      changeRepo: localAdapter.getRepository(AiaoRxChange),
+      // 会跟着一起没的，已经先看过了，一行都没有
+      endangered: async () => []
+    });
+
+  /** 改走批量拉取一轮；交回后面还有没有 */
+  const pullTogether = async (): Promise<boolean> => {
+    const round = await pullWithDepartures(sm, { namespace, entity }, options, progress => {
+      persistedProgress ||= progress.persistedProgress;
+      totalPulled += progress.pulled;
+      pulledRecords.addStandalone(progress.pulledRecords);
+      totalCompacted += progress.compacted;
+      totalApplied += progress.applied;
+      totalConflictsResolved += progress.conflictsResolved;
+    });
+    repoSync = await getOrCreateSyncRecord(repoSyncRepo, syncRecordKey, () => instantiateSyncRecord(sm));
+    sinceId = repoSync.lastPullRemoteChangeId ?? sinceId;
+    return round.hasMore;
+  };
 
   try {
     do {
@@ -738,16 +717,22 @@ async function pullSingleRepository(
       // 分支范围取整条祖先链，与 pullBatch / pushRepository 同口径：只传当前分支
       // 会让父分支上的变更永远拉不到（分支是 patch 模型，父分支的记录物理上仍归属父分支）。
       // 详见 pullAncestorBranchChanges 的 @remarks。
-      const remoteChanges = await pullAncestorBranchChanges(
+      const pulledChanges = await pullAncestorBranchChanges(
         remoteAdapter,
         { namespace, entity, sinceId, limit: options.limit, filter: options.filter },
         branchIds
       );
 
-      totalPulled += remoteChanges.length;
-      pulledRecords.add(remoteChanges);
-      hasMore = remoteChanges.length >= options.limit;
-      if (remoteChanges.length === 0) {
+      // 这一页要删的父行下面，本地还挂着别的行：它们可能在这条删除之前就挪走了，只是那个仓库还没拉到。
+      // 单独删父行会把它们级联带走，或者被外键挡住；这一轮改走批量拉取，由它把要离开的行带进同一个事务
+      // 有先放着没写的，拉不拉得到别人的改动都要再看一遍，批量拉取每次都看
+      if (isHolding || (await endangersLocalRows(rx, localAdapter, pulledChanges))) {
+        hasMore = await pullTogether();
+        continue;
+      }
+
+      hasMore = pulledChanges.length >= options.limit;
+      if (pulledChanges.length === 0) {
         // 即使没有拉取到变更，也要更新 lastPulledAt 时间戳
         // 这样可以正确记录同步尝试的时间
         await repoSyncRepo.update(repoSync, {
@@ -756,6 +741,21 @@ async function pullSingleRepository(
         });
         break;
       }
+      // 外键会置空的，上面不算连累：里面有本机推上去的，这一页也不能单独写
+      if (hasMore && (await leavesBehind(pulledChanges))) {
+        hasMore = await pullTogether();
+        continue;
+      }
+
+      // 本机对这一页里的行推过、而这一页里没有的变更：别人更早的值不能盖掉它们
+      const missing = await ownLookup.missingFrom(pulledChanges);
+      // 外键指向的父行已经删掉、远端把外键置空了的，照着置空（日志里没有这一笔）
+      const settled = await settleDeletedParents(deletedParentSource(sm, localAdapter, remoteAdapter), [
+        ...pulledChanges,
+        ...missing
+      ]);
+      const remoteChanges = pulledChanges.map(settled);
+      const missingOwn = missing.map(settled);
 
       // 入口那次核对之后可能已经隔了好几轮、好几个仓库：远端在这期间被重建，这一轮拉到的就是新库的一段，
       // 游标却按旧库的 id 往前推。落库之前再核对一次，对不上就停，这一轮一行不写、游标不动。
@@ -773,6 +773,9 @@ async function pullSingleRepository(
       // 注意：远端拉取（上面的 remoteAdapter.pullChanges）在事务之前就已完成，
       // 事务里只有本地写入，不会把网络往返圈进事务窗口。
       let roundApplied = 0;
+      let roundCompacted = 0;
+      let roundConflicts: readonly Conflict[] = [];
+      const attempt = pageAttempt(1);
       const transaction = localAdapter.transaction(async executor => {
         // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，游标也不动（US-314 B1.4）
         assertSyncOnMainCheckout(executor.tableSet, 'pullRepository');
@@ -784,42 +787,60 @@ async function pullSingleRepository(
 
         // 只对他人的变更执行压缩和应用
         if (otherChanges.length > 0) {
-          compactChanges(otherChanges, localActions);
+          const pendingScope = new PendingScope(rx, executor, reach);
+          pendingScope.arrivals.set(EntityType!, remoteChanges);
+          const own = new OwnChanges(pendingScope);
+          const actionEntries = await entriesOverOwn({
+            changeRepo: txChangeRepo,
+            EntityType: EntityType!,
+            rows: () => executor.getRepository(EntityType!),
+            changes: otherChanges,
+            foreign: otherChanges,
+            own: [...ownAmong(remoteChanges, otherChanges), ...missingOwn],
+            reach,
+            pending: own
+          });
+          roundCompacted = otherChanges.length - actionEntries.filter(entry => !writesNothing(entry)).length;
 
-          const effectiveCount = countActions(localActions);
-          totalCompacted += otherChanges.length - effectiveCount;
-
-          const actionEntries = createConflictActionEntries(otherChanges, localActions);
-          const pendingLocalChanges = await queryPendingLocalChanges(
-            txChangeRepo,
-            namespace,
-            entity,
-            branch.id,
-            repoSync.lastPushedChangeId,
-            [...new Set(actionEntries.map(entry => entry.entityId))]
+          await repeatDeletes(pendingScope, EntityType!, otherChanges);
+          const pendingLocalChanges = await own.against(
+            EntityType!,
+            actionEntries.map(entry => entry.entityId)
           );
+          const resolved = await resolveConflictsAndBuildActions(actionEntries, pendingLocalChanges, {
+            changeRepo: txChangeRepo,
+            conflictResolver,
+            dispatchEvent: (event: AiaoRxEvent) => rx.dispatchEvent(event),
+            repoLabel: `${namespace}:${entity}`,
+            // 推迟 supersession 标记，改由下面 `mergeChanges` 之后自己写。pull-batch 不传这一项、
+            // 走的是解冲突时就地标记——两条路径由此分叉，但分叉是**有意的**：本文件的写全在
+            // 一个事务里，把「这条本地变更已被远端取代」写在实体合并之后，失败回滚时二者同进同退。
+            //
+            // 作废不等于有要写的：两边都删了同一行、本机新建又删掉的，这里一行都不写也要标上，
+            // 所以标记在 `applyCount` 那道 `if` 外面。
+            deferLocalChangeSupersession: true,
+            localClientId: rx.context.clientId,
+            foreignChanges: options.conflictResolver ? undefined : otherChanges,
+            clearable: pendingScope.clearableOf(EntityType!),
+            reach,
+            fit: (merges, plain) =>
+              fitMerges(pendingScope, {
+                EntityClass: EntityType!,
+                entries: actionEntries,
+                merges,
+                batches: [plain],
+                pulled: otherChanges
+              })
+          });
+          const { applyActions, conflicts, localChangeSupersessions, pendingRewrites } = resolved;
+          reportConflicts(pendingScope, EntityType!, conflicts);
 
-          const { applyActions, conflictsResolved, localChangeSupersessions } = await resolveConflictsAndBuildActions(
-            actionEntries,
-            pendingLocalChanges,
-            {
-              changeRepo: txChangeRepo,
-              conflictResolver,
-              dispatchEvent: (event: AiaoRxEvent) => rx.dispatchEvent(event),
-              repoLabel: `${namespace}:${entity}`,
-              // 推迟 supersession 标记，改由下面 `mergeChanges` 之后自己写。pull-batch 不传这一项、
-              // 走的是解冲突时就地标记——两条路径由此分叉，但分叉是**有意的**：本文件的写全在
-              // 一个事务里，把「这条本地变更已被远端取代」写在实体合并之后，失败回滚时二者同进同退。
-              //
-              // 这个位置不会漏标：`localChangeSupersessions` 只在 KEEP_REMOTE 分支 push，而那一支
-              // 必定同时 `setAction`，于是非空的 supersession 蕴含 `applyCount > 0`，
-              // 下面那道 `if` 永远不会把它挡在外面。
-              deferLocalChangeSupersession: true,
-              localClientId: rx.context.clientId
-            }
-          );
-          totalConflictsResolved += conflictsResolved;
-
+          await rewritePendingChanges(txChangeRepo, pendingRewrites);
+          const superseded = await settleParents(pendingScope, applyActions);
+          roundConflicts = [...pendingScope.conflicts.values()];
+          if (hasMore && (await takesWrittenAlong(roundOf(pendingScope, applyActions)))) rejoinPage(attempt);
+          await markLocalChangesSuperseded(txChangeRepo, superseded, lastRemoteChange!.id);
+          await dropEchoes(pendingScope, applyActions);
           const applyCount = countActions(applyActions);
           if (applyCount > 0) {
             // 先将实体变更应用到本地数据库（在更新 AiaoRxSync 之前）
@@ -830,15 +851,14 @@ async function pullSingleRepository(
               symbol: 'pullSingleRepository',
               intent: TrustedWriteIntent.remote_sync
             });
+            attempt.cut = hasMore;
             await executor.mergeChanges(applyActions, undefined, true);
-            for (const supersession of localChangeSupersessions) {
-              await markLocalChangesSuperseded(txChangeRepo, supersession.localChanges, supersession.remoteId);
-            }
             roundApplied = applyCount;
           }
-
-          // 清除操作以便下一次迭代使用
-          localActions = createEmptyActions();
+          declareRestatements(pendingScope);
+          for (const supersession of localChangeSupersessions) {
+            await markLocalChangesSuperseded(txChangeRepo, supersession.localChanges, supersession.remoteId);
+          }
         }
 
         // 使用直接 SQL 更新 AiaoRxSync（避免实体缓存问题）
@@ -849,10 +869,22 @@ async function pullSingleRepository(
           updatedAt: new Date()
         });
       });
-      await settleCommitted(transaction, () => {
+      const written = settleCommitted(transaction, () => {
+        attempt.cut = false;
         persistedProgress = true;
+        totalPulled += pulledChanges.length;
+        pulledRecords.add(pulledChanges);
+        totalCompacted += roundCompacted;
         totalApplied += roundApplied;
+        totalConflictsResolved += roundConflicts.length;
+        announceConflicts(rx, roundConflicts);
       });
+      // 写不下去、可能只是截在了中间：批量拉取会连后面的一起写
+      const isWritten = await settlePage(
+        attempt,
+        written.then(() => true)
+      );
+      if (!isWritten) hasMore = await pullTogether();
     } while (hasMore && options.fetchAll);
   } catch (error) {
     // 跨多轮 fetchAll 时，前面几轮的事务已经真实提交；直接裸抛会让调用方

@@ -106,6 +106,9 @@
       "path": "./modules/angular"
     },
     {
+      "path": "./modules/admin-shell-cases"
+    },
+    {
       "path": "./benchmarks"
     },
     {
@@ -329,6 +332,9 @@
     },
     {
       "path": "./rx-admin-template/apps/storefront"
+    },
+    {
+      "path": "./rx-admin-template/packages/orders"
     },
     {
       "path": "./apps/dev-rx-miniprogram"

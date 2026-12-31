@@ -19,6 +19,8 @@
  *    npm 与 pnpm 都必须以清晰的 peer 冲突错误退出，而不是静默装成两份。
  * 5. **A1 样例源**：在消费端用 registry 的 TypeScript 编译 `scripts/examples/ai-local/main.ts` 并执行，
  *    跑通 `use → adapter → connect → CRUD → disconnect` 后正常退出。
+ * 6. **测试工具版本归使用方**：带 `/testing` 入口的包与别的版本的 vitest 在严格 peer 下装得上，
+ *    消费者里只有一份 vitest，各套件在那一份上收集、执行通过（`scripts/examples/testing-entries/`）。
  *
  * 组合差异集中在 {@link COMBOS} 一张表里；打包根按 `nx.json` 的 `release.projects`
  * 逐项目解析（`nx-release-publish` 的 `packageRoot`，缺省为项目根，与 nx release 一致）。
@@ -29,102 +31,49 @@
  * ```
  */
 
-import { globSync } from 'glob';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { auditHeadlessUiExamples } from './headless-ui-examples.mjs';
-import { linkReleasePeers } from './link-release-peers.mjs';
+import { install, packProject, resolveReleaseProjects, run, writePnpmWorkspace } from './lib/release-tarballs.mjs';
 
-const execFileAsync = promisify(execFile);
 const workspaceRoot = process.cwd();
 const workspacePackageJson = JSON.parse(await readFile(path.join(workspaceRoot, 'package.json'), 'utf8'));
 
-// pnpm 12 安装时不再读 .npmrc 里的 node-linker 等 pnpm 专属设置（实测按 isolated 装），
-// 所以和 overrides 一起写进 pnpm-workspace.yaml。
-// minimumReleaseAge: 0 与仓库主 workspace 决策一致：消费者项目的依赖按 registry 最新解析，
-// 24h 发布年龄门槛下 pnpm 会尝试把新发布版本写进单行 JSON 风格的 minimumReleaseAgeExclude，
-// 就地编辑不了直接 ERR_PNPM_WORKSPACE_MANIFEST_WRITER_UNSUPPORTED_INLINE_BLOCK。
-const writePnpmWorkspace = (root, overrides) =>
-  writeFile(
-    path.join(root, 'pnpm-workspace.yaml'),
-    `${JSON.stringify(
-      {
-        packages: [],
-        nodeLinker: 'hoisted',
-        minimumReleaseAge: 0,
-        autoInstallPeers: false,
-        strictPeerDependencies: true,
-        overrides
-      },
-      null,
-      2
-    )}\n`
-  );
+/**
+ * 用到 vitest 的发布包与它们的依赖闭包，外加一个能在 Node 里跑 SQLite 套件的后端（`rx-adapter-electron` 的
+ * host 用 `node:sqlite`，不需要 Electron）。
+ */
+const TESTING_DIRECTORIES = [
+  'utils',
+  'rx',
+  'rx-adapter-electron',
+  'rx-adapter-encrypted',
+  'rx-adapter-sqlite-core',
+  'rx-client-generator',
+  'rx-devtools',
+  'rx-plugin-history',
+  'rx-plugin-storage',
+  'rx-plugin-tree',
+  'rx-plugin-working-tree',
+  'rx-test'
+];
 
 /**
- * 跑一条子命令；失败时一定把两个流都转出去（`tsc` 把诊断写在 stdout，
- * `npm` / `pnpm` 把 ERESOLVE / peer 冲突写在 stderr，丢了就只剩一行「命令失败了」）。
+ * `/testing` 入口的组合：`vitest` 取声明范围的两端，都不是工作区自己装的版本。
+ * 各包声明的 vitest 范围变了，这里跟着改成新范围的两端。
  */
-const run = async (command, args, cwd, forwardOutput = true) => {
-  try {
-    const { stdout, stderr } = await execFileAsync(command, args, {
-      cwd,
-      maxBuffer: 16 * 1024 * 1024
-    });
-    if (forwardOutput) {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
-    }
-    return { stdout, stderr };
-  } catch (error) {
-    const stdout = error.stdout ?? '';
-    const stderr = error.stderr ?? '';
-    if (forwardOutput) {
-      process.stdout.write(stdout);
-      process.stderr.write(stderr);
-    }
-    error.output = `${stdout}\n${stderr}`;
-    throw error;
-  }
-};
-
-/**
- * 按 `nx.json` 的 `release.projects` 解析各项目的发布根。
- *
- * @remarks 与 `nx release publish` 一致：`nx-release-publish` 目标的
- * `options.packageRoot ?? projectConfig.root`。Angular 系发布
- * `dist/packages/<name>`（ng-packagr 产物），其余从源码根 pack（`files: ["dist", …]` 决定内容）。
- */
-function resolveReleaseProjects() {
-  const nx = JSON.parse(readFileSync(path.join(workspaceRoot, 'nx.json'), 'utf8'));
-  const patterns = nx.release?.projects ?? [];
-  assert.ok(patterns.length, 'nx.json 缺少 release.projects');
-  const directories = patterns
-    .flatMap(pattern => (pattern.includes('*') ? globSync(pattern, { cwd: workspaceRoot }) : [pattern]))
-    .filter(directory => existsSync(path.join(workspaceRoot, directory, 'package.json')))
-    .sort();
-  return directories.map(directory => {
-    const manifest = JSON.parse(readFileSync(path.join(workspaceRoot, directory, 'package.json'), 'utf8'));
-    const projectConfigPath = path.join(workspaceRoot, directory, 'project.json');
-    let packageRoot = directory;
-    if (existsSync(projectConfigPath)) {
-      const configured = JSON.parse(readFileSync(projectConfigPath, 'utf8')).targets?.['nx-release-publish']?.options
-        ?.packageRoot;
-      if (configured) packageRoot = configured.replaceAll('{projectRoot}', directory);
-    }
-    return {
-      directory,
-      name: manifest.name,
-      version: manifest.version,
-      packageRoot
-    };
-  });
-}
+const testingCombo = (major, vitest) => ({
+  id: `testing-vitest-${major}`,
+  directories: TESTING_DIRECTORIES,
+  testingEntries: true,
+  registryDependencies: { rxjs: '^7.8.2' },
+  // vite 是 vitest 5 的必装 peer
+  devDependencies: { vitest, vite: workspacePackageJson.devDependencies.vite }
+});
 
 /**
  * 代表组合。`directories` 是打包集，`registryDependencies` 是该组合里
@@ -298,6 +247,8 @@ const COMBOS = [
       '@types/emscripten': workspacePackageJson.devDependencies['@types/emscripten']
     }
   },
+  testingCombo(4, '4.1.0'),
+  testingCombo(5, '5.1.2'),
   {
     id: 'incompatible-core',
     directories: ['rx-adapter-encrypted'],
@@ -306,49 +257,6 @@ const COMBOS = [
     expectInstallFailure: true
   }
 ];
-
-/**
- * 同一批 tgz 分别用 npm 与 pnpm 安装（消费者不在工作区内，不经 workspace links / tsconfig paths）。
- * 成功返回 `{ failed: false }`；失败时返回非零退出与完整输出，由调用方按组合断言。
- */
-const install = async (manager, root) => {
-  const pnpm = ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile'];
-  const npm = ['install', '--no-audit', '--no-fund', '--ignore-scripts'];
-  const attempts =
-    manager === 'npm' ?
-      [npm, npm] // npm 不用 --prefer-offline：大 packument（@angular/*）的坏缓存会以「Found: X@undefined」的假冲突炸掉全新解析；失败重试一次。
-    : [pnpm];
-  for (let index = 0; index < attempts.length; index++) {
-    try {
-      await run(manager, attempts[index], root, false);
-      return { failed: false, output: '' };
-    } catch (error) {
-      if (index < attempts.length - 1) continue;
-      return {
-        failed: true,
-        output: error.output ?? `${error.stdout ?? ''}\n${error.stderr ?? ''}`
-      };
-    }
-  }
-};
-
-/**
- * 真实 `pnpm pack`（不是 dry-run）：`workspace:^` 只在 pack / publish 时改写，
- * 这里必须拿到改写后的 tgz。
- */
-const pack = async (packageRoot, destination) => {
-  const previous = new Set(await readdir(destination));
-  process.stdout.write(`packing ${path.basename(packageRoot)}\n`);
-  try {
-    await run('pnpm', ['pack', '--pack-destination', destination], packageRoot, false);
-  } catch (error) {
-    error.message = `pnpm pack 失败（cwd=${packageRoot}）：${error.message}`;
-    throw error;
-  }
-  const tarballs = (await readdir(destination)).filter(entry => entry.endsWith('.tgz') && !previous.has(entry));
-  assert.equal(tarballs.length, 1, `pnpm pack produced ${tarballs.length} new tarballs for ${packageRoot}`);
-  return path.join(destination, tarballs[0]);
-};
 
 /**
  * 从已打包的 tgz 重打一个抬过版本的副本（冲突用例用）：解包 → 改 version 并把
@@ -617,6 +525,29 @@ const writeSample = async root => {
   await cp(path.join(sampleRoot, 'tsconfig.json'), path.join(root, 'tsconfig.json'));
 };
 
+/** 从消费者与每个声明了 vitest 的包各自的位置解析 vitest，必须是同一份：多出来的那份收不到使用方的断言。 */
+const assertSingleVitest = (root, label) => {
+  const resolveFrom = directory =>
+    realpathSync(createRequire(path.join(directory, 'package.json')).resolve('vitest/package.json'));
+  const expected = resolveFrom(root);
+  for (const directory of TESTING_DIRECTORIES) {
+    const packageRoot = realpathSync(path.join(root, 'node_modules/@aiao', directory));
+    const manifest = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
+    if (!manifest.dependencies?.vitest && !manifest.peerDependencies?.vitest) continue;
+    assert.equal(resolveFrom(packageRoot), expected, `${label}: ${manifest.name} 用的不是消费者装的那份 vitest`);
+  }
+};
+
+/** 把 `/testing` 入口的示例拷进消费者，类型检查后用消费者装的 vitest 跑。 */
+const auditTestingEntries = async (root, label, tscPath) => {
+  assertSingleVitest(root, label);
+  const spec = 'testing-entries.spec.ts';
+  await cp(path.join(workspaceRoot, 'scripts/examples/testing-entries', spec), path.join(root, spec));
+  await writeTsconfig(root, [spec], 'Bundler');
+  await run(process.execPath, [tscPath, '--project', 'tsconfig.json', '--pretty', 'false'], root);
+  await run(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--testTimeout=60000'], root);
+};
+
 /** 一个组合 × 一个包管理器的一次完整消费验证。 */
 const auditConsumer = async (combo, manager, packed, bumped) => {
   const root = await mkdtemp(path.join(tmpdir(), `release-consumer-${combo.id}-${manager}-`));
@@ -751,6 +682,13 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
       process.stdout.write(`Published consumer passed: ${combo.id}/${manager} A1 样例编译、CRUD 断言与正常退出通过\n`);
       return;
     }
+    if (combo.testingEntries) {
+      await auditTestingEntries(root, `${combo.id}/${manager}`, tscPath);
+      process.stdout.write(
+        `Published consumer passed: ${combo.id}/${manager} vitest ${combo.devDependencies.vitest} 安装、类型检查与 /testing 套件通过\n`
+      );
+      return;
+    }
     writeTypecheckSource(root, packageNames);
     await writeTsconfig(root, ['consumer.ts']);
     await run(process.execPath, [tscPath, '--project', 'tsconfig.json', '--pretty', 'false'], root);
@@ -764,7 +702,7 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
 const selectedCombo = process.argv.find(argument => argument.startsWith('--combo='))?.slice('--combo='.length);
 const combos = selectedCombo ? COMBOS.filter(combo => combo.id === selectedCombo) : COMBOS;
 assert.ok(combos.length > 0, `没有名为 ${selectedCombo} 的消费组合`);
-const projects = resolveReleaseProjects();
+const projects = resolveReleaseProjects(workspaceRoot);
 const byDirectory = new Map(projects.map(project => [path.basename(project.directory), project]));
 const unionDirectories = [...new Set(combos.flatMap(combo => [...combo.directories, ...(combo.bumped ?? [])]))];
 for (const directory of unionDirectories) {
@@ -775,11 +713,7 @@ const tarballs = await mkdtemp(path.join(tmpdir(), 'release-consumers-pack-'));
 try {
   const packed = new Map();
   for (const directory of unionDirectories) {
-    const project = byDirectory.get(directory);
-    // 从 dist 发布的包（Angular 系）不是工作区成员，pnpm 改写 workspace:^ peer 时
-    // 要从包目录的 node_modules 读兄弟 manifest——先补齐链接（真实发布链也走同一脚本）。
-    if (project.packageRoot !== project.directory) linkReleasePeers(workspaceRoot, project.directory);
-    packed.set(directory, await pack(path.join(workspaceRoot, project.packageRoot), tarballs));
+    packed.set(directory, await packProject(workspaceRoot, byDirectory.get(directory), tarballs));
   }
   const versions = new Map(
     [...packed.keys()].map(directory => [`@aiao/${directory}`, byDirectory.get(directory).version])

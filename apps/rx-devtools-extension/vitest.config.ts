@@ -18,6 +18,9 @@ export default defineConfig({
     watch: false,
     globals: true,
     environment: 'happy-dom',
+    // 插件默认把池切到 vmThreads，该池里 CommonJS 包加载不了只有 ESM 的依赖：
+    // @crxjs/vite-plugin → css-select 5 → css-what 8 会报 Unexpected token 'export'。
+    pool: 'forks',
     setupFiles: ['src/test-setup.ts'],
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     reporters: ['default'],

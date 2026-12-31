@@ -1030,6 +1030,147 @@ export const worktreeConformanceSuite = (context: WorktreeConformanceSuiteContex
         expect(await branchIdsOf(database)).toEqual(branches);
       });
 
+      describe('提交时所在的分支后来被删了，提交还在别的分支的历史里', () => {
+        /**
+         * 在特性分支上提交 c1、c2，导入主线（快进），主线再往前走一段，然后删掉特性分支。
+         * 分叉点记的是提交时所在的分支，此后它指向一条不存在的分支。
+         */
+        const seedRemovedBranch = async () => {
+          const main = await activeBranchOf(database);
+          if (main === undefined) throw new Error('没有 active 分支');
+          const task = await save(database, WorktreeConformanceTask, {
+            title: '主线',
+            priority: 1,
+            dueAt: new Date('2026-01-02T03:04:05.000Z'),
+            meta: { from: 'main' }
+          });
+          const dropped = await save(database, WorktreeConformanceTask, { title: '会被删掉', done: true });
+          const secret = await save(database, WorktreeConformanceSecret, { title: '密文', note: '主线的秘密' });
+          const label = await save(database, WorktreeConformanceLabel, { name: '标签' });
+          const base = await commitAll(database, 'base');
+          await database.versionManager.createBranch(FEATURE);
+          await database.versionManager.switchBranch(FEATURE);
+          task.title = 'c1 改名';
+          task.done = true;
+          task.labels$.add(label);
+          await task.save();
+          await save(database, WorktreeConformanceTask, { title: 'c1 新建', priority: 5 });
+          const c1 = await commitAll(database, 'c1');
+          const atC1 = await tablesOf(database);
+          task.title = 'c2 改名';
+          task.meta = { from: 'c2' };
+          await task.save();
+          await dropped.remove();
+          const c2 = await commitAll(database, 'c2');
+          const atC2 = await tablesOf(database);
+          const { commits } = await database.workingTree.exportCommits({ afterCommitId: base });
+
+          await database.versionManager.switchBranch(main);
+          expect(await importInto(database, commits)).toMatchObject({ ok: true, headCommitId: c2 });
+          return { base, commits, main, task, secret, c1, c2, atC1, atC2 };
+        };
+
+        /** 主线在导入之后又提交两次（后一次只改密文），再留一条没提交的改动 */
+        const moveMainOn = async (task: WorktreeConformanceTask, secret: WorktreeConformanceSecret) => {
+          task.title = '主线后来改名';
+          await task.save();
+          await commitAll(database, '主线后来');
+          secret.note = '主线后来的秘密';
+          await secret.save();
+          await commitAll(database, '主线只改密文');
+          task.priority = 9;
+          await task.save();
+        };
+
+        const expectBranchHolds = async (branchId: string, commitId: string, tables: unknown) => {
+          const before = await activeBranchOf(database);
+          if (before === undefined) throw new Error('没有 active 分支');
+          await expect(database.workingTree.checkBranchFromCommit(commitId)).resolves.toEqual({ ok: true });
+          expect(await database.workingTree.createBranchFromCommit(branchId, commitId)).toMatchObject({ ok: true });
+          await database.versionManager.switchBranch(branchId);
+          expect(await tablesOf(database)).toEqual(tables);
+          expect((await database.workingTree.status()).entryCount).toBe(0);
+          expect((await historyOf(database))[0]).toBe(commitId);
+          await database.versionManager.switchBranch(before);
+        };
+
+        it('仍能从它建分支：读到的是那次提交的数据，主线一格不动', async () => {
+          const { task, secret, c1, c2, atC1, atC2 } = await seedRemovedBranch();
+          await moveMainOn(task, secret);
+          await database.versionManager.removeBranch(FEATURE);
+          const before = await mainStateOf(database);
+
+          await expectBranchHolds('from-c1', c1, atC1);
+          await expectBranchHolds('from-c2', c2, atC2);
+          expect(await tablesOf(database)).toEqual(before.tables);
+          expect((await database.workingTree.status()).entryCount).toBe(before.status.entryCount);
+        });
+
+        it('同名分支重建过：不会落到新的那条同名分支上，读到的仍是那次提交的数据', async () => {
+          const { main, c1, atC1 } = await seedRemovedBranch();
+          await database.versionManager.removeBranch(FEATURE);
+          await database.versionManager.createBranch(FEATURE);
+          await database.versionManager.switchBranch(FEATURE);
+          await save(database, WorktreeConformanceTask, { title: '新的同名分支上的' });
+          await commitAll(database, '新的同名分支');
+          await database.versionManager.switchBranch(main);
+
+          await expectBranchHolds('from-c1', c1, atC1);
+        });
+
+        it('主线上撤销过导入进来的变更：对不上那次提交的数据，拒绝而不是建出错的分支；重做之后又能建', async () => {
+          const { c1, atC1 } = await seedRemovedBranch();
+          await database.versionManager.removeBranch(FEATURE);
+          await database.versionManager.history().undo();
+          const branches = await branchIdsOf(database);
+
+          await expect(database.workingTree.createBranchFromCommit('undone', c1)).resolves.toEqual({
+            ok: false,
+            reason: 'history_rewritten'
+          });
+          expect(await branchIdsOf(database)).toEqual(branches);
+
+          await database.versionManager.history().redo();
+          await expectBranchHolds('redone', c1, atC1);
+        });
+
+        it('它之后导入进来的提交改过加密列：判不出密文是不是同一份，拒绝；不在它之后的照常能建', async () => {
+          const { main, c2, secret } = await seedRemovedBranch();
+          await database.versionManager.switchBranch(FEATURE);
+          secret.note = 'c3 的秘密';
+          await secret.save();
+          const c3 = await commitAll(database, 'c3');
+          const atC3 = await tablesOf(database);
+          const { commits } = await database.workingTree.exportCommits({ afterCommitId: c2 });
+          await database.versionManager.switchBranch(main);
+          expect(await importInto(database, commits)).toMatchObject({ ok: true, headCommitId: c3 });
+          await database.versionManager.removeBranch(FEATURE);
+
+          await expectBranchHolds('from-c3', c3, atC3);
+          await expect(database.workingTree.createBranchFromCommit('from-c2', c2)).resolves.toEqual({
+            ok: false,
+            reason: 'fork_point_unknown'
+          });
+        });
+
+        it('又把这个提交导入到另一条分支：分叉点改指到那条分支上，不沿用指空的旧记录', async () => {
+          const { base, commits, main, c1, atC1 } = await seedRemovedBranch();
+          await database.versionManager.removeBranch(FEATURE);
+          await database.workingTree.createBranchFromCommit('other', base);
+          await database.versionManager.switchBranch('other');
+          expect(await importInto(database, commits)).toMatchObject({ ok: true });
+
+          expect(await database.workingTree.createBranchFromCommit('from-other', c1)).toMatchObject({
+            ok: true,
+            branch: { parentId: 'other' }
+          });
+          await database.versionManager.switchBranch('from-other');
+          expect(await tablesOf(database)).toEqual(atC1);
+          await database.versionManager.switchBranch(main);
+          expect(await database.workingTree.checkBranchFromCommit(c1)).toEqual({ ok: true });
+        });
+      });
+
       it('不可达：unreachable_target；没有分叉点记录：fork_point_unknown；重名与 createBranch 同文案；都不建分支', async () => {
         const { featureCommitId } = await seedTwoBranches(database);
         const target = await commitAll(database, '目标提交');

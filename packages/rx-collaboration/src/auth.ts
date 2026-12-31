@@ -4,12 +4,17 @@
  */
 export { followSessionAccount, type AccountFollowHandlers, type FollowedSession } from './client/account-follow.js';
 export { mountAccount, type AccountMenuLink, type AccountMenuOptions } from './client/account-menu.js';
+export {
+  appLocalData,
+  registerAppLocalData,
+  type AppLocalCopy,
+  type AppLocalData,
+  type AppLocalDataTexts
+} from './client/app-local-data.js';
 export { routerPath, setBasePath, siteHref } from './client/base-path.js';
 export { carriesInvitation } from './client/invitation-link.js';
 export { mountLogin, type LoginPageOptions } from './client/login-page.js';
-// 订单页的登记（ADMIN-US-284）：三端 `space-pages.ts` 在首屏就读它
 export { loginUrl } from './client/login-url.js';
-export { ORDER_PAGE } from './client/order-page-entry.js';
 export { mountPushableBadge, type PushableBadgeModule, type PushableBadgeOptions } from './client/pushable-badge.js';
 export {
   recordFilterParam,
@@ -89,13 +94,15 @@ export {
   type SyncSlotModule,
   type SyncSlotOptions
 } from './client/sync-slot.js';
+// 应用自己的词条（页面与登记的本机数据用 `tx()` 显示的文案）
+export { registerMessages } from './client/translate.js';
 export { mountWorkbenchUnreachable, type WorkbenchUnreachableOptions } from './client/workbench-unreachable.js';
 // 注册实体进提交通道的启动期校验（ADMIN-US-246）：三端经 validateWorkbenchDeclarations() 调用，错误类型供测试与错误页识别
 export { WorkbenchEntityError, type ChannelEntityProblem, type ChannelEntityReason } from './channel-entities.js';
 export { invitationsEnabled, setInvitationsEnabled } from './invitations-switch.js';
 // 宿主自己的 `loadConfig` 用它报告服务暂不可用（见 AuthSessionOptions.loadConfig）
 export { CollaborationError } from './model.js';
-export { roleLabel, rolePresets, type Role, type RoleId } from './roles.js';
+export { roleIds, roleLabel, rolePresets, type Role, type RoleId } from './roles.js';
 export {
   noSpaceAccess,
   requiredRoles,

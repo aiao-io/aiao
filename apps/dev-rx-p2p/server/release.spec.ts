@@ -211,6 +211,20 @@ describe('supabase-setup-sql.mjs', () => {
     expect(sectionsOf(print().stdout)[0]).toBe('docker/sql/01-rx-system-tables.sql');
   });
 
+  it('rebuilds the change log of a live database once the application tables are in place, and never on a new one', () => {
+    expect(sectionsOf(print('--upgrade').stdout).slice(-3)).toEqual([
+      'apps/dev-rx-p2p/supabase/p2p-schema.sql',
+      'docker/sql/production/rx-change-log-rebuild.sql',
+      'docker/sql/production/rx-change-grants.sql'
+    ]);
+    expect(sectionsOf(print().stdout)).not.toContain('docker/sql/production/rx-change-log-rebuild.sql');
+  });
+
+  it('lifts the statement timeout before anything else in an upgrade: rebuilding the change log is one long statement', () => {
+    expect(print('--upgrade').stdout.split('\n').slice(0, 2)).toEqual(['BEGIN;', 'SET LOCAL statement_timeout = 0;']);
+    expect(print().stdout).not.toContain('statement_timeout = 0;');
+  });
+
   it('rejects an unknown option instead of printing the wrong script', () => {
     expect(print('--upgrde').status).not.toBe(0);
   });

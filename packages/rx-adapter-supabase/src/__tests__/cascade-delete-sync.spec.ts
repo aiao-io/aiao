@@ -162,7 +162,7 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('Supabase 级联删除同步（U
     expect(await remoteDeletes()).toHaveLength(3);
   });
 
-  it('同批新增和修改子行再删父行时，DELETE 排在源写入后且两端都不复活子行', async () => {
+  it('同批新增和修改子行再删父行时，日志只留子行随父行的那次删除，两端都不复活子行', async () => {
     const parent = clientA.rx.entityManager.instantiate(CascadeMenu, {
       id: mixedParentId,
       title: 'mixed-parent',
@@ -193,8 +193,9 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('Supabase 级联删除同步（U
     const mixedPush = await clientA.rx.syncManager.pushRepository('public', 'MenuLarge', {
       includeRelated: false
     });
-    expect(mixedPush).toMatchObject({ originalCount: 3, pushed: 3, failed: 0 });
-    expect(await localIds(clientA, mixedEntityIds)).toEqual([existingChildId, newChildId].sort());
+    // 新增的那条在同一次推送里又随父行没了，等于没建：回执报被拒，本机跟着去掉
+    expect(mixedPush).toMatchObject({ originalCount: 3, pushed: 2, rejected: 1, failed: 0 });
+    expect(await localIds(clientA, mixedEntityIds)).toEqual([existingChildId]);
 
     const { data: changes, error } = await clientA.remote.client
       .from('rx_change')
@@ -204,18 +205,16 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('Supabase 级联删除同步（U
       .in('entityId', mixedEntityIds)
       .order('id', { ascending: true });
     if (error) throw error;
-    expect(changes.filter(change => change.entityId === newChildId).map(change => change.type)).toEqual([
-      'INSERT',
-      'DELETE'
-    ]);
+    // 一次推送里同一条记录只留一条日志：改之前和最后的样子
+    expect(changes.filter(change => change.entityId === newChildId)).toEqual([]);
     expect(changes.filter(change => change.entityId === existingChildId).map(change => change.type)).toEqual([
       'INSERT',
-      'UPDATE',
       'DELETE'
     ]);
     const deletedChildren = changes.filter(change => change.type === 'DELETE' && change.entityId !== mixedParentId);
-    expect(deletedChildren).toHaveLength(2);
-    expect(deletedChildren.every(change => change.clientId === null && change.localId === null)).toBe(true);
+    expect(deletedChildren).toEqual([
+      expect.objectContaining({ entityId: existingChildId, clientId: null, localId: null })
+    ]);
 
     await clientB.rx.syncManager.pullRepository('public', 'MenuLarge');
     expect(await localIds(clientB, mixedEntityIds)).toEqual([]);

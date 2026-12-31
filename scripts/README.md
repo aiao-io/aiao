@@ -25,7 +25,10 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [check-doc-code.mjs](#check-doc-codemjs)                                    | 改 `website/docs/**` 后                      | 抽取文档代码块里的 `@aiao/*` import，验证指向真实包                                                           | `node scripts/check-doc-code.mjs [--strict]`                                  |
 | [check-externals.mjs](#check-externalsmjs)                                  | 新增/删除包依赖后                            | 检查 `vite.config.mts` 的 `external` 是否覆盖 `dependencies + peerDependencies`                               | `node scripts/check-externals.mjs`                                            |
 | [check-migration-release-gate.mjs](#check-migration-release-gatemjs)        | 发 bridge / migration release 前             | 校验 `requirements/migration-release.json` 字段语义                                                           | `pnpm check-migration-release-gate` / `check-migration-release-gate.spec.mjs` |
+| [publish-sequential.mjs](#publish-sequentialmjs)                            | 正式发布                                     | 查登录与终端、跑发布前置、逐包发布并等 registry 显示；失败时说明原因与下一步                                  | `pnpm run publish [--dry-run]`                                                |
 | [release-preflight.mjs](#release-preflightmjs)                              | 手工发布前                                   | 在当前干净提交上跑全量校验、迁移清单和包图门禁，并校验输入未漂移                                              | `pnpm run release:preflight`；发布入口自动调用                                |
+| [release-downstream-gate.mjs](#release-downstream-gatemjs)                  | 手工发布前；候选版发出之后看还差谁           | 核对 aiao-io 里的使用方都登记了、都升级到候选版并且 CI 全绿                                                   | `node scripts/release-downstream-gate.mjs`；发布前置自动调用                  |
+| [pack-platform.mjs](#pack-platformmjs)                                      | 发布之前要按打包产物验证时                   | 构建并打包全部发布包与协作包，放进一个目录，附提交号、平台版本与 sha256                                       | `pnpm pack:platform --out=<目录>`                                             |
 | [git-stats.mjs](#git-statsmjs)                                              | 统计代码归属                                 | 跑 `git blame` 汇总各项目 / 作者的代码 / 测试 / 注释 / 文档行数                                               | `node scripts/git-stats.mjs`                                                  |
 | [git-stats-worker.mjs](#git-stats-workermjs)                                | 同上                                         | 真正的 worker：解析 `git blame --line-porcelain` 并累加统计                                                   | 由 `git-stats.mjs` 通过 `worker_threads` 拉起                                 |
 | [git-stats-worker.test.mjs](#git-stats-worker-testmjs)                      | 改 worker 后                                 | Node test runner，覆盖 blame 解析逻辑                                                                         | `node --test scripts/git-stats-worker.test.mjs`                               |
@@ -41,6 +44,9 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [ci/plan-test-lanes.spec.mjs](#ciplan-test-lanesspecmjs)                    | 改分桶算法后                                 | Node test runner，覆盖不丢不重 / 可复现 / Supabase 独立 lane / 新包告警                                       | `node --test scripts/ci/plan-test-lanes.spec.mjs`                             |
 | [ci/plan-e2e-jobs.mjs](#ciplan-e2e-jobsmjs)                                 | CI `setup` job                               | 把 e2e / e2e-remote 任务分到 job：短任务按 `E2E_GROUPS` 合并，重任务独占，输出 `strategy.matrix` JSON         | `node scripts/ci/plan-e2e-jobs.mjs --local=a --remote=b --desktop=false`      |
 | [ci/plan-e2e-jobs.spec.mjs](#ciplan-e2e-jobsspecmjs)                        | 改 e2e 分组后                                | Node test runner，覆盖不丢不重 / 分组退化 / Electron 独占与桌面过滤 / CLI 参数校验                            | `node --test scripts/ci/plan-e2e-jobs.spec.mjs`                               |
+| [ci/flaky-tests.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)              | CI `e2e` 与 `gate` job                       | 在运行摘要里列出靠重试才通过的 e2e 用例，不影响红绿                                                           | 见脚本头注释                                                                  |
+| [ci/flaky-reporter.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)           | CI `e2e` job                                 | Playwright 报告器，记下每条用例的每次尝试，失败只留脱敏后的第一行                                             | 由 `PW_TEST_REPORTER` 附加                                                    |
+| [ci/flaky-*.spec.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)             | 改上面两个脚本、升级 Playwright 后           | Node test runner，真跑 Playwright（不开浏览器）/ 脱敏 / 跨遍累计次数 / 工作流接线                             | `node --test "scripts/ci/flaky-*.spec.mjs"`                                   |
 | [ci/probe-nx-cloud.mjs](#ciprobe-nx-cloudmjs)                               | 手动（CI 已下线，云关停中）                  | 探测 Nx Cloud `/nx-cloud/ping`，fail-closed 输出 `NX_NO_CLOUD`                                                | `node scripts/ci/probe-nx-cloud.mjs`                                          |
 | [ci/probe-nx-cloud.spec.mjs](#ciprobe-nx-cloudspecmjs)                      | 改 Cloud 探测分类后                          | Node test runner，覆盖 2xx / FREE plan / 401 / 超时 / 缺 id                                                   | `node --test scripts/ci/probe-nx-cloud.spec.mjs`                              |
 | [runner.mjs](#runnermjs)                                                    | 内部依赖                                     | `spawn` 封装：彩色错误打印、参数透传                                                                          | `import { run } from './runner.mjs'`                                          |
@@ -54,7 +60,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | `audit/requirements-consistency.spec.mjs`                                   | 改该门禁后                                   | 临时目录搭最小仓库，覆盖计数 / 符号 / epic 规则 / 死链 / --update                                             | `node --test scripts/audit/requirements-consistency.spec.mjs`                 |
 | [audit/coverage-check.mjs](#auditcoverage-checkmjs)                         | CI 门禁                                      | 聚合 `coverage-summary.json`，按核心 90% / 其余 80% 卡线                                                      | `pnpm audit:coverage` / `:update`                                             |
 | [audit/coverage-baseline.json](#auditcoverage-baselinejson)                 | 上次 `:update` 写入                          | 覆盖率历史趋势快照                                                                                            | 由 `coverage-check.mjs --update` 维护                                         |
-| `audit/subpath-build-entries.mjs`                                           | 全量 build 后 / 改 `exports` 后              | 把每个包 `exports` 的运行时子路径与 `dist/` 真实文件对账，揪出声明了但构建不产出的死链                        | `pnpm audit:build-entries`（CI build job 阻塞门禁）                           |
+| `audit/subpath-build-entries.mjs`                                           | 全量 build 后 / 改 `exports` 后              | 查 `exports` 声明了但构建不产出的死链，以及打进 `dist/` 的测试工具（vitest 等）                               | `pnpm audit:build-entries`（CI build job 阻塞门禁）                           |
 | `audit/desktop-lazy-backend.mjs`                                            | 改桌面 demo 后                               | 校验 electron/tauri 两个 demo 的本地后端两条分支各自成 chunk，且不在首屏加载图里（US-207 E11 / US-505 AC#10） | `pnpm audit:lazy-backend`（CI 桌面链路 nx target）                            |
 | `audit/working-tree-suite-callsites.mjs`                                    | 改工作树适配器后                             | 校验 6 个 v1 适配器包都在顶层调用三套工作树一致性套件（SC-006）                                               | `pnpm audit:suite-callsites`（CI 经 test-scripts 的真实仓库用例）             |
 | `audit/working-tree-callsite-drift.mjs`                                     | 改批量写调用点后                             | 仓库里每一处批量重写要么带登记在案的意图，要么报未知入口（R5 / SC-010）                                       | `pnpm audit:callsite-drift`                                                   |
@@ -72,6 +78,8 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | `audit/lib/package-*.mjs`                                                   | 内部依赖                                     | package-graph 的包扫描与发布发现、门禁规则、插件 `inject` 闭包、知识生成                                      | 由 `package-graph.mjs` / `api-surface.mjs` import                             |
 | `audit/ai-entry-docs.mjs`                                                   | 改核心入口 TSDoc 后                          | 入口 TSDoc 按符号与重载检查；适配器 `transaction` 覆写不得自带 TSDoc                                          | 由 `ai-example.mjs` import（`ai-entry-docs.spec.mjs`）                        |
 | `audit/ai-example.mjs`                                                      | 改核心 / PGlite / history / 样例后           | 真实 pack 核心查入口说明，再严格编译并执行 `examples/ai-local` 离线样例                                       | `pnpm verify:ai-example`（CI extras job）                                     |
+| `audit/collaboration-consumer.mjs`                                          | 改协作包的入口、依赖或打包规则后             | 协作包打成 tgz，装进两个空项目（应用、应用的测试），逐个入口载入，起两个命令，核对样式与 peer 冲突            | `pnpm nx run rx-collaboration:pack-consumer`（CI extras job）                 |
+| `audit/lib/release-tarballs.mjs`                                            | 内部依赖                                     | 解析发布项目、打 tgz、装进工作区外的消费者                                                                    | 由三个打包与试装的脚本 import                                                 |
 | `examples/ai-local/`                                                        | 改样例后                                     | 离线 AI 样例源、安装清单与编译选项：知识生成物与 `llms.txt` 样例的唯一输入                                    | 由 `package-graph.mjs` / `ai-example.mjs` 读取                                |
 | [ai-review/ai-review.mjs](#ai-reviewai-reviewmjs)                           | 执行 ai-code-review skill 时                 | 评审快照、项目归属、必审清单与覆盖登记（按内容寻址），问题 ID 与记录查找                                      | `node scripts/ai-review/ai-review.mjs <命令>`                                 |
 | `ai-review/ai-review.spec.mjs`                                              | 改评审记账后                                 | Node test runner，临时仓库覆盖快照、归属、覆盖失效规则、range=branch 与 CLI                                   | `pnpm nx run @aiao/source:test-scripts`                                       |
@@ -164,12 +172,34 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 
 ## 5. 同步与发布
 
+### `publish-sequential.mjs`
+
+- **触发**：`pnpm run publish`，`pnpm publish:sequential` 是同一条命令。
+- **做什么**：核对分发标签（候选版只能是 `next`，正式版只能是 `latest`）→ 确认 npm 登录与交互终端 → 查 registry 列出要发的包 → 确认当前提交就是远端标签 `v<版本>` 指向的提交 → 发布前置 → 按依赖顺序逐包 `pnpm publish` → 等 registry 能查到每个包（最多 15 分钟）。全部已发布时跳过前置，只确认上线。
+- **失败时**：打印 pnpm 的原始报错、原因、下一步与没发的包，退出码非 0；过程与发布提交记在 `tmp/publish/<时间>.log`。原因由 `publish-diagnosis.mjs` 按 pnpm 的错误输出判断，遇到新的报错就在那里加一条规则和对应用例。
+- **边界**：发到 npm 必须在交互终端里跑，2FA 由发布人在浏览器里确认；登录与终端只对 npm 官方 registry 检查。
+
 ### `release-preflight.mjs`
 
-- **触发**：`pnpm run release:preflight`，以及根 `publish` / `publish:sequential`（dry-run 除外）。
-- **做什么**：要求工作区干净，先禁用 Nx 构建缓存重建全部发布包，再运行全包校验、迁移发布清单门禁和包组合门禁；校验期间提交、版本、清单、发布项目配置或生成产物发生变化会直接停止。校验完成后从同一工作树继续发布，并在真正发布前再次复核输入和产物摘要。
-- **边界**：只约束仓库提供的两个手工发布入口；直接调用 `npm publish`、`pnpm publish` 或 `publish-local` 不在本故事范围内。不会自动决定版本、推 tag 或写 registry。发布入口的 dry-run 会跳过耗时门禁，但会把发布命令保持在 dry-run 模式。
-- **何时手动跑**：最终发布提交准备好、工作区干净且产物已由当前提交构建后，运行 `pnpm run release:preflight` 查看门禁结果；支持的发布入口会在真正发布前再次执行同一组门禁。
+- **触发**：`pnpm run release:preflight`，以及 `pnpm run publish`（dry-run 除外）。
+- **做什么**：要求工作区干净，依次运行迁移发布清单门禁、包组合门禁、[使用方检查](#release-downstream-gatemjs)，再禁用 Nx 构建缓存重建全部发布包并运行全包校验；校验期间提交、版本、清单、发布项目配置或生成产物发生变化会直接停止。校验完成后从同一工作树继续发布，并在真正发布前再次复核输入和产物摘要。门禁命令一律带 `CI=true`，用例上限与 CI 同一口径；随后的发布命令不带，网页 2FA 照常交互。
+- **边界**：只约束仓库提供的手工发布入口；直接调用 `npm publish`、`pnpm publish` 或 `publish-local` 不在本故事范围内。不会自动决定版本、推 tag 或写 registry。
+- **何时手动跑**：最终发布提交准备好、工作区干净且产物已由当前提交构建后，运行 `pnpm run release:preflight` 查看门禁结果；发布入口会在真正发布前再次执行同一组门禁。
+
+### `release-downstream-gate.mjs`
+
+- **触发**：`release-preflight.mjs` 在构建之前执行；候选版发出之后也可以单独运行 `node scripts/release-downstream-gate.mjs`，看还差哪个使用方。
+- **做什么**：扫描 aiao-io 每个没归档的仓库的 `package.json` 与 `Cargo.toml`，用到平台包却没登记就停下。候选版到此为止；正式版再核对远端最新的候选标签与当前提交只差版本号和文档，每个使用方的升级 PR 装的是候选版、PR 上每一项检查都成功、写死的提交对得上，以及平台自己在候选提交上的全量与部署验收。
+- **清单**：公开仓库在 `requirements/downstream-repositories.json`；闭源仓库在仓库外的一份 JSON，由 `AIAO_PRIVATE_DOWNSTREAM_LIST` 指定，读不到就停下。每个使用方写明哪个工作流必须跑过（`workflow`）、哪些任务必须在（`jobs`），以及写死的提交指向谁（`pins`）；清单没点名的任务、工作流与别的应用报的检查（例如 CodeQL），失败或被跳过同样会停下。
+- **边界**：只读，用本机 `gh` 的登录；读取出错重试三次，仍不行就算没通过，没有跳过的参数。不经 Nx 运行，发布记录里也只写「使用方检查失败」，闭源仓库的名字只出现在终端。
+- **代码**：各条规则在 `scripts/release-downstream/`，用例不联网。
+
+### `pack-platform.mjs`
+
+- **触发**：`pnpm pack:platform --out=<目录>`。目录要是空的或还不存在。
+- **做什么**：构建 `nx.json` 登记的全部发布包，连同协作包逐个打成 tgz，再写 `manifest.json`：打包所在的提交、平台版本，以及每个包的版本、文件名和 sha256。只打包，不发布。
+- **协作包**：一律带 `--allow-unreleased`，用到了没发布的平台能力时文件名里有 `-unreleased`。它要拿发布标签比对，本地没有标签就停下，先 `git fetch --tags`。
+- **边界**：工作区里有没提交的改动时照样打，`manifest.json` 的 `dirty` 为 `true`，这时只凭提交号重现不了同一批文件。任何一个包里还有 `workspace:` 就停下。
 
 ### `check-migration-release-gate.mjs`
 
@@ -183,7 +213,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   - `normal` 与 `bridge` 都禁止升级系统 schema / change codec；`normal` 额外要求 `bridge.tag` / `bridge.version` 为 null（不进入 bridge 链）；
   - migration 必须有 `bridge.tag`、bridge 与 release 的协议兼容性、bridge tag 必须存在且完整发布树出现在 release 的历史中、bridge tag 上的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 与 upgrade 布尔位吻合（声明升级则 bridge 严格更旧，未声明则必须相等）；
   - migration 还要求 `bridge.version` **严格大于** `LAST_INELIGIBLE_BRIDGE_VERSION`（当前 `0.0.25`）——`v0.0.24` 这类「是祖先但早于桥接改造」的空桥只有这条下限挡得住，上面的版本常量判据对它恒真；
-  - normal / bridge 的**候选发布**（`v<release.version>` 还没有 tag，即发版 PR）上的两个版本常量必须与上一个已发布 tag（完整发布树出现在 HEAD 历史中、严格更旧的最高 `v<semver>`）完全相等，任一轴不等即要求改走 migration——0.0.28 声明 normal 却把系统 schema 3→7 发了出去，就是因为此前只核升级位；已打 tag 且完整发布树出现在 HEAD 历史中的清单是历史记录，不再比对。历史重写后，只有完整树相同的提交能证明发布快照仍在历史中；
+  - normal / bridge 的**候选发布**（`v<release.version>` 还没有 tag，即发版 PR）上的两个版本常量必须与上一个已发布 tag（完整发布树出现在 HEAD 历史中、严格更旧的最高 `v<主>.<次>.<修订>`，不含候选标签）完全相等，任一轴不等即要求改走 migration——0.0.28 声明 normal 却把系统 schema 3→7 发了出去，就是因为此前只核升级位；已打 tag 且完整发布树出现在 HEAD 历史中的清单是历史记录，不再比对。历史重写后，只有完整树相同的提交能证明发布快照仍在历史中；
   - migration 的 `oldBundlePolicy.strategy` 必须取自 `force-update / cache-invalidation / server-version / database-namespace` 白名单，且 `enforced=true`、`minimumVersion` 不低于 `bridge.version`；
   - 通过注入 `bridgeTagExists / bridgeTagIsInHistory / bridgeTagSupportsProtocol / bridgeTagVersionConstants`、`releaseTagExists / releaseTagIsInHistory / previousReleaseTag / previousReleaseVersionConstants` 等钩子和 `packageVersion`，纯函数可在测试里无网络跑通。
 - **发版后必须打 `v<版本>` tag**：否则后续每个 PR 都会把这份清单当成未发布的候选，去和更早的 tag 比版本常量。
@@ -372,8 +402,24 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   `[{"runner":["self-hosted","macOS","X64"],"docker":true,"jobs":1},{"runner":["self-hosted","macOS","ARM64"],"docker":false,"jobs":3}]`。
   有 Docker 的池领最长的管理台分片，没有 Docker 的池领 angular / vue / react 的 e2e，每个池最多领 `jobs` 个；其余照旧用 GitHub 托管机器。
   - 只有本仓库自己的 PR 会用，fork、Dependabot 与 main 都不用。
+  - Mac 拉代码失败时，自己隔 2 分钟再试一次；再失败才判红。
+  - 一台 Mac 可以装几个 runner：管理台分片按 runner 名字末尾的编号各用一组端口（`mac-2` 从 8346 起，没有编号的从 8306 起），
+    所以同一台上的编号不能重复；演示应用的端口写死，同一个应用排队跑，最多等一小时。
   - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
   - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
+
+### 自有 Mac 跑桌面检查
+
+托管的 macOS 机器常常分不到，`release-desktop.yml` 里 macOS 的三项（`electron-smoke`、`tauri-smoke`、`backup-cross-os`）
+可以派给自有 Mac。仓库变量 `MAC_DESKTOP_RUNNER` 写要匹配的标签，例如 `["self-hosted","macOS","ARM64","desktop"]`。
+
+- 只有本仓库自己的 PR 会用。fork、Dependabot、发布和手动触发都用托管机器，**Re-run failed jobs** 也是。
+- 机器要满足：Apple 芯片；装了 Xcode 命令行工具（`xcode-select -p` 有输出）；测试服务在登录后的桌面会话里运行，因为用例要打开真实窗口。
+  Rust 和 Electron 由检查自己下载，放在 runner 的工具目录里，不动机器上已有的。
+- 满足条件的机器，在 GitHub 的 runner 设置里加上 `desktop` 标签。一台机器装了几个 runner 时只给其中一个加，窗口就不会互相挡住。
+- 跑的时候会弹出应用窗口。机器上正开着 `dev-rx-tauri` 的开发服务器（1420 端口）时，调试窗口那一项会失败。
+- 没有带这个标签的机器在线时，任务会一直等：取消这一轮，再点 **Re-run failed jobs**。
+- 停用：删掉变量 `MAC_DESKTOP_RUNNER`，不用改代码。
 
 ### `ci/plan-e2e-jobs.spec.mjs`
 
@@ -381,6 +427,19 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 - **做什么**：覆盖「每个 (项目, target) 恰好一个 job」「组内只剩一个时退化成单独 job」「Electron 独占与桌面过滤」
   「同输入同输出」「key 文件名安全」「`--desktop` 只收 true / false」「自有 Mac 只改派机器、不增减 job」。
 - **何时手动跑**：改了分组表、label 规则或 CLI 参数。
+
+### `ci/flaky-tests.mjs` 与 `ci/flaky-reporter.mjs`
+
+- **触发**：`.github/workflows/ci-template.yml` 的 `e2e` job（每个任务一份）与 `gate` job（整轮一处）。
+- **做什么**：在运行摘要里列出靠重试才通过的 e2e 用例：文件与行号、哪一端、第几次通过、前几次失败的第一行。
+  只是列出来，不改重试次数，也不影响红绿；脚本自己出错或报告没上传时写明「没有报告」。
+- **看哪里**：运行页面的 `gate` 摘要，每轮都有一句；单个任务只在有内容时才写（一轮 30 多个 e2e 任务，全写会把汇总淹没）。
+- **重试只有一层**：Playwright 的 `retries: 2`。`Run E2E` 只跑一遍，失败就判红，不再整组重跑。
+  报告仍放在 `round-1/` 下；脚本认得多遍，有多遍时次数跨遍累计。
+- **为什么不写进 `playwright.config.ts`**：`@nx/playwright/plugin` 会把配置里报告的输出路径记进任务的 outputs，
+  而这里的路径由 CI 在运行时给出，不该影响任务的缓存。`PW_TEST_REPORTER` 没有写进 Playwright 的文档，
+  由 `flaky-reporter.spec.mjs` 真跑一遍钉住，升级后失效会红在那里。
+- **脱敏**：仓库是公开的。报告器落盘之前就只留第一行、盖住口令、令牌、连接串与网址查询串，再截到 160 字。
 
 ### `ci/probe-nx-cloud.mjs`
 

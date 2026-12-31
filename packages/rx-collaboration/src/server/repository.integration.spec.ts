@@ -38,9 +38,7 @@ import {
   startTestDatabase,
   type TestDatabase
 } from './test-database.testing.js';
-const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
-  workspaceTables: string[];
-};
+import { workspaceTables } from './workspace-tables.testing.js';
 const admin: Identity = { id: randomUUID(), email: 'admin@example.test', verified: true };
 let db: TestDatabase;
 let pool: pg.Pool;
@@ -58,7 +56,7 @@ const input = {
 };
 /**
  * admin_private 下的全部表：普通登录用户一律不能读写。ADMIN-US-290 阶段 C 起提交、引用、PR、候选、审核、策略、数据模式与键索引搬进平台的
- * rx_team，Admin 留下附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`、`catalog_item_ids`）。
+ * rx_team，Admin 留下附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`）。
  */
 const privateTables = [
   'workspaces',
@@ -77,8 +75,7 @@ const privateTables = [
   'pull_meta',
   'candidate_meta',
   'review_meta',
-  'schema_meta',
-  'catalog_item_ids'
+  'schema_meta'
 ];
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 /** 一个新成员：邮箱带上标识的前缀（认证服务的邮箱唯一），在认证服务里登记为邮箱已验证。 */
@@ -787,7 +784,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
            ('admin_private','threads'),('admin_private','comments'),('admin_private','notifications'),
            ('admin_private','member_usage'),('admin_private','operations'),('admin_private','task_states'),
            ('admin_private','task_comparisons'),('admin_private','pull_meta'),('admin_private','candidate_meta'),
-           ('admin_private','review_meta'),('admin_private','schema_meta'),('admin_private','catalog_item_ids'),
+           ('admin_private','review_meta'),('admin_private','schema_meta'),
            ('public','admin_task_comparisons'),
            ('public','rx_team_refs'),('public','admin_audit'),
            ('public','admin_changes'),('public','admin_workspace_versions'),('public','admin_workspaces'),

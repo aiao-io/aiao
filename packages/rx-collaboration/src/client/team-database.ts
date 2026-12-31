@@ -11,6 +11,7 @@ import {
   isNetworkError,
   PropertyType,
   SyncType,
+  uniqueConstraintsOf,
   type AiaoRx,
   type AiaoRxIdentity,
   type AiaoRxMutationsMap,
@@ -241,7 +242,7 @@ const utf8 = new TextEncoder();
 /**
  * 工作台副本的存储代次：服务端的版本历史换了一套、本机副本与云端不再相通时加一。代次参与库名的散列（{@link teamDatabaseName}），
  * 换代之后同一作用域得到新库名；旧库不打开、不迁移、不删除（Admin D-11 第 4 条的做法）。第 2 代是 ADMIN-US-290 阶段 C：存储切到平台的
- * `rx_team`、预演栈从零重建（D-42 第 4 项）。订单库（服务端优先，D-37）不随它换代。
+ * `rx_team`、预演栈从零重建（D-42 第 4 项）。应用另开的本机库（例如服务端优先的业务库，D-37）不随它换代。
  */
 export const teamStorageGeneration = 2;
 
@@ -256,10 +257,10 @@ export const teamStorageGeneration = 2;
  * 前缀太长、放不下散列（三端的前缀至多 20 个字节，按 UTF-8 计）或含冒号时抛出 `configuration`。
  * @param prefix 应用给出的前缀，通常是它的本机库名；不能含冒号。
  * @param scope 用户 × 团队 × 应用。
- * @param kind 同一作用域下的另一种本机库（订单库，ADMIN-US-284）：参与散列、不加长库名，前缀的上限与工作台副本相同；不给时是工作台副本
+ * @param kind 同一作用域下应用另开的本机库（例如订单库 `orders`，ADMIN-US-284）：参与散列、不加长库名，前缀的上限与工作台副本相同；不给时是工作台副本
  */
-export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: 'orders'): string {
-  // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），订单库照旧带它的种类、不换代
+export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: string): string {
+  // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），应用另开的库带它的种类、不换代
   const parts = [scope.userId, scope.teamId, scope.appId, kind ?? `generation:${teamStorageGeneration}`];
   const name = `${prefix}-${shortHash(JSON.stringify(parts))}`;
   demand(
@@ -373,6 +374,14 @@ export interface LocalWrite {
   readonly id: string;
 }
 
+/** 本机库里的一条唯一约束（{@link TeamDatabase.uniqueRules}）。 */
+export interface UniqueRule {
+  /** 合起来不能重复的记录字段；关联写外键字段。 */
+  readonly fields: readonly string[];
+  /** 比较之前转成小写、没有取值的按空文本（索引的 `normalized`）；为 false 时有一个字段没有取值就不算重复。 */
+  readonly normalized: boolean;
+}
+
 /**
  * 协作对团队库的全部依赖：working-tree 的提交与工作树、history 的分支、按标识读与按变更写入、本地写入的通知与授权快照。
  * 生产里由 {@link openTeamDatabase} 包装真实的 AiaoRx，单测里换成内存桩（`team.testing.ts`）。
@@ -404,6 +413,11 @@ export interface TeamDatabase {
    * 字段记为 null，其余取值是实体读出的形态。不在当前分支上的记录不出现。
    */
   readRecords(entity: string, ids: readonly string[], fields: readonly string[]): Promise<Records>;
+  /**
+   * 本机库给这个实体建了哪些唯一约束（ADMIN-US-229 AC#7）：声明唯一的字段、一对一关联，以及几个字段合起来唯一的索引——最后一种不在
+   * 数据模式清单里。带条件的索引照样列出、不带条件；高级索引（表达式、限定后端的）说不出是哪些字段，不在其中。
+   */
+  uniqueRules(entity: string): readonly UniqueRule[];
   /**
    * 按变更写入当前分支（ADMIN-US-229 技术笔记「重放用的写入口」，ADMIN-US-273 首个交付）：新增、按字段修改与删除在同一个事务里
    * 写完，经 AiaoRx 写入因此进入工作树。`order` 给出实体的写入顺序（被引用的实体在前，删除按相反的顺序）。有变更的实体不在
@@ -761,6 +775,13 @@ function rxTeamDatabase(
     resetSessionState: () => rx.versionManager.resetSessionState(),
     async readRecords(entity, ids, fields) {
       return asRecords(entity, await findByIds(rx, entityType(rx, entity), ids), fields);
+    },
+    uniqueRules(entity) {
+      const metadata = getEntityMetadata(entityType(rx, entity));
+      return uniqueConstraintsOf(metadata).map(({ kind, name, fields }) => {
+        const index = kind === 'index' || kind === 'conditional' ? metadata.indexMap.get(name) : undefined;
+        return { fields, normalized: index?.normalized === true };
+      });
     },
     async writeChanges(changes, order, expected) {
       if (changes.length) assertCurrent();

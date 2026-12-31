@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-004-future-features
 created: 2026-11-24
-updated: 2026-12-18
+updated: 2026-12-26
 tags: [adapter, supabase, sync, pull, realtime, sql]
 ---
 
@@ -96,6 +96,8 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+AC#10 的「旧服务端照旧按行计」在 0.1.0 仍然有效。之后由 [US-250](./US-250-server-written-change-log.md) 阶段 D 接替：从带阶段 D 的之后的版本起（计划中，哪一版还没定），客户端连到没升级的服务端 SQL 就拒绝同步，不再按旧口径计数。
+
 验收证据：
 
 - 实现：参考 SQL 的 [`rx_insert_changes`](../../../docker/sql/04-rx-utils-functions.sql) 落库 `transactionId`（`(c->>'transactionId')::uuid`，行换区补的移除沿用原事务；`rx_mutations` 补的级联删除在整批源日志同属一个事务时记进它），`rx_server_protocol()` 声明 `pullRecordCount: 1`；[`rx_change_broadcast`](../../../docker/sql/02-rx-sync-functions.sql) 的通知多一个 `transactionId`，`rx_pending_change_counts` 按 `COUNT(DISTINCT COALESCE("transactionId"::text, id::text))` 数。适配器推送载荷带上本地变更的事务、连接时协商 `pullRecordCount`、声明了才把通知里的事务交给远端事件（核心远端事件实体多一个可选的 `transactionId`）。历史插件 `incrementPullableRecords()` 在一个结算窗口里按事务去重，结算与重置开启新窗口；同步插件的三条拉取路径（单仓、整库批量、分区）按事务累计 `pulledRecords`（`PullResult` / `PullRepositoryResult` 的新必填字段，跨页、跨实体、跨分区一起数），拉取没拉完时按它扣减。重算走的就是 `rx_pending_change_counts`（Supabase 实现了批量计数，`getChangeCount` 的行计数只用来取水位，不改）。迁移说明见 [supabase-pull-record-count](../../../website/docs/migration/supabase-pull-record-count.md)。
@@ -103,13 +105,13 @@ INVEST 检查清单:
 - AC#1～#7：真栈用例 [`pull-record-count.spec.ts`](../../../packages/rx-adapter-supabase/src/__tests__/pull-record-count.spec.ts)，两个客户端以同一身份各开一个本地库：A `saveMany` 10 条推送，远端 10 行的 `transactionId` 都等于 A 本地那条变更的事务（AC#1），B 的 `pullableCount$` 稳定在 1、`refreshPullableCount()` 重算也是 1（AC#2、#4）；一个事务 500 条（分成 200 + 200 + 100 三条广播）B 只加 1（AC#3）；三次单独 `save()` B 加 3、重算 3（AC#5）；直接写业务表、触发器记下的 2 条日志各算一条（AC#6）；每一步之后 B 拉取完整、计数归零（AC#7）。
 - AC#9：[`sync-counts.spec.ts`](../../../apps/dev-rx-supabase-e2e/src/sync-counts.spec.ts) 的「US-226 AC#9」：另一个浏览器上下文点「批量添加 → 添加 10 条」并推送，本页顶栏 ↓ 不刷新是 1、刷新之后按远端日志重算还是 1，拉取后归零；同文件的 AC#14～#16 照常通过。在本 checkout 的隔离栈上以 `REMOTE_E2E=true REMOTE_E2E_COUNTS=true` 跑。
 - AC#10：同一份真栈用例在服务端没有声明 `pullRecordCount` 时跑「旧服务端」那一条：把改动之前的 02、04 重放进栈里（`rx_server_protocol()` 没有 `pullRecordCount`），A 一个事务推 10 条，B 实时累加与重算都是 10，连接与同步不报错；之后换回新 SQL。适配器单测另钉协商（声明了才为 `true`）与解析（没声明时即使通知带了事务也不认）。
-- AC#11：Admin 协作包的安装集集成用例 [`install.integration.spec.ts`](../../../packages/rx-collaboration/src/server/install.integration.spec.ts) 26 项全部通过，含「安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交」与安装集核对（`rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 是产品迁移的版本）；改动没有新增或改签名的函数，[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)比对一致，不需要重新生成。
+- AC#11：Admin 协作包的安装集集成用例 [`install.integration.spec.ts`](../../../packages/rx-collaboration/src/server/install.integration.spec.ts) 26 项全部通过，含「安装步骤的升级：平台脚本与换掉的平台函数同一个事务提交……」与安装集核对（`rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 是产品迁移的版本）；改动没有新增或改签名的函数，[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)比对一致，不需要重新生成。
 - 单测：核心 `PullResult` 夹具补字段；[`change-record-tally.spec.ts`](../../../packages/rx-plugin-sync/src/__tests__/change-record-tally.spec.ts)、`pull-repository.spec.ts`「pulledRecords 按记录计」（同一事务跨页只算一条）、`sync-listeners.spec.ts`、`HistoryManager.spec.ts`（同一窗口同一事务只计一次、结算与重置开新窗口）、`sync-history-bridge.spec.ts`（结算按 `pulledRecords`）、`handle-supabase-change.spec.ts`、`merge-reconcile.spec.ts`（协商）、`merge-changes-transaction.spec.ts`（推送载荷）。
 
 ## 技术笔记
 
 - **旧服务端。** 新客户端连没跑升级脚本的服务端时，计数入口不存在。`rx_server_protocol()` 加一个能力位，沿用 `bucketExchange` / `pushBackendCheck` 的协商先例：服务端声明了才按记录计；没声明时实时累加与重算都照旧按行计，已部署的库行为不变（AC#10）。不走连接即报错：待拉数只是计数口径，不值得让只升客户端的部署连不上。
-- **Admin 的库。** 本故事改 02 与 04，Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见 [caller_buckets 覆盖迁移](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql)文件头）；升级走 Admin 的安装步骤，在同一事务里重建三个函数并同步 Admin 的[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)（AC#11）。
+- **Admin 的库。** 本故事改 02 与 04，Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见 [caller_buckets 覆盖迁移](../../../packages/rx-collaboration/shop/migrations/202612130281_caller_buckets.sql)文件头）；升级走 Admin 的安装步骤，在同一事务里重建三个函数并同步 Admin 的[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)（AC#11）。
 - **事务跨广播。** 广播按 bucket 每 200 条聚合一条（`rx_change_broadcast` 的 `/ 200 AS batch`），一个大事务会分成多条广播，去重不能只在单条广播内做。
 - **计数入口。** 候选是新 RPC（`SECURITY INVOKER`，与 `getChangeCount` 同口径的过滤 + `COUNT(DISTINCT COALESCE("transactionId"::text, id::text))`）；PostgREST 聚合需要部署方开 `db-aggregates-enabled`，不能作为默认路径。
 - **观察（未复验根因）：** dev-rx-supabase 里推送 10 条之后重新加载，本端的待拉数多出 10，疑似重算把本端自己推送的日志也数了进去。实现时一并核对 `getChangeCount` 的过滤。

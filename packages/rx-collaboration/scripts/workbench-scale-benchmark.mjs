@@ -25,14 +25,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
-import { sqlTeamMembers } from '../../../rx-admin-template/scripts/dev/accounts.mjs';
-import { diffRecords } from '../dist/server/changes.js';
-import { CollaborationReader } from '../dist/server/reader.js';
-import { rolePresets } from '../dist/server/roles.js';
-import { localCommands } from '../dist/server/server/local-commands.js';
-import { pgReadSource } from '../dist/server/server/pg-read.js';
-import { commitBytes } from '../dist/server/server/quota.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { diffRecords } from '../dist/changes.js';
+import { CollaborationReader } from '../dist/reader.js';
+import { rolePresets } from '../dist/roles.js';
+import { localCommands } from '../dist/server/local-commands.js';
+import { pgReadSource } from '../dist/server/pg-read.js';
+import { commitBytes } from '../dist/server/quota.js';
+import { CollaborationRepository } from '../dist/server/repository.js';
+import { sqlTeamMembers } from '../dist/server/team-members.testing.js';
 import {
   channel,
   seed as edgeSeed,

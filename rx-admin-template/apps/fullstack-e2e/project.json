@@ -18,7 +18,7 @@
       "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"],
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         },
         {
@@ -39,8 +39,11 @@
         }
       ],
       "options": {
-        "cwd": "packages/rx-collaboration",
-        "command": "node scripts/e2e-own-stack.mjs"
+        "cwd": "rx-admin-template/apps/fullstack-e2e",
+        "command": "rx-admin-collaboration-e2e run",
+        "env": {
+          "ADMIN_E2E_APP": "e2e-app.mjs"
+        }
       },
       "metadata": {
         "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rx-admin-template/apps/fullstack-e2e/e2e run against React, Angular and Vue (storefront specs in e2e/storefront run against the storefront app as the storefront / storefront-en projects, ADMIN-US-283/285/286) on a throwaway Supabase stack (never the shared per-checkout stack: its platform demo overrides rx_caller_grants()) that gets no platform reference SQL, test fixtures or demo; browser-server.mjs installs it through the install manifest (ADMIN-US-281): the platform log-sync SQL (docker/sql 01, 02, 04 and the production grants script, one transaction) first, then every product migration, then the install-set check; the three framework results must match (framework-parity.mjs)"
@@ -48,61 +51,27 @@
       "configurations": {
         "edge": {
           "env": {
+            "ADMIN_E2E_APP": "e2e-app.mjs",
             "ADMIN_E2E_COMMANDS": "edge"
           }
         },
         "react": {
-          "command": "node scripts/e2e-own-stack.mjs --project=react --project=react-en"
+          "command": "rx-admin-collaboration-e2e run --project=react --project=react-en"
         },
         "guard": {
           "env": {
+            "ADMIN_E2E_APP": "e2e-app.mjs",
             "ADMIN_E2E_GUARD": "1"
           },
-          "command": "node scripts/e2e-own-stack.mjs --project=guard"
+          "command": "rx-admin-collaboration-e2e run --project=guard"
         }
-      }
-    },
-    "validation": {
-      "executor": "nx:run-commands",
-      "cache": false,
-      "dependsOn": [
-        {
-          "target": "build-server",
-          "projects": ["rx-collaboration"]
-        },
-        {
-          "target": "build-edge",
-          "projects": ["rx-collaboration"]
-        },
-        {
-          "target": "build-e2e",
-          "projects": ["rx-admin-template-react"]
-        },
-        {
-          "target": "build-e2e",
-          "projects": ["rx-admin-template-angular", "rx-admin-template-vue"]
-        },
-        {
-          "target": "build-validation-page",
-          "projects": ["rx-collaboration"]
-        }
-      ],
-      "options": {
-        "cwd": "packages/rx-collaboration",
-        "command": "node scripts/e2e-own-stack.mjs --project=validation",
-        "env": {
-          "ADMIN_E2E_VALIDATION": "1"
-        }
-      },
-      "metadata": {
-        "description": "ADMIN-US-226 technical validations (e2e/validation/) against the test-only page on the same throwaway Supabase stack; not part of the three-framework comparison"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],
@@ -117,7 +86,7 @@
         "command": "tsc -p rx-admin-template/apps/fullstack-e2e/e2e/tsconfig.json --noEmit"
       },
       "metadata": {
-        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：e2e/ 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 rx-collaboration:build-server"
+        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：e2e/ 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 rx-collaboration:build"
       }
     },
     "lint": {
@@ -132,7 +101,7 @@
       "cache": true,
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],
@@ -143,6 +112,14 @@
         "{workspaceRoot}/rx-admin-template/apps/react/src/**/*",
         "{workspaceRoot}/rx-admin-template/apps/angular/src/**/*",
         "{workspaceRoot}/rx-admin-template/apps/vue/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/*/app.config.json",
+        "{workspaceRoot}/rx-admin-template/apps/*/README.md",
+        "{workspaceRoot}/rx-admin-template/README.md",
+        "{workspaceRoot}/rx-admin-template/deploy/README.md",
+        "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
+        "{workspaceRoot}/rx-admin-template/scripts/**/*",
+        "{workspaceRoot}/rx-admin-template/packages/orders/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/tests/fixtures/themes.css",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
         "{workspaceRoot}/packages/rx-model-vue/src/**/*"
@@ -161,7 +138,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "target": "build-server",
+          "target": "build",
           "projects": ["rx-collaboration"]
         }
       ],

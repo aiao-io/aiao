@@ -79,8 +79,8 @@ capabilities: []
 验收证据：
 
 - AC#1～AC#7、AC#9：三端全栈用例 `rx-admin-template/apps/fullstack-e2e/e2e/shell/members.spec.ts`，在 react、angular、vue 及带 `@bilingual` 标签的 `-en` 项目上均通过。复验命令：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- members.spec`。AC#1 对应在线、打开后断网、离线冷启动三条；AC#2 一条；AC#3 两个场景各一条；AC#4 一条；AC#5 三个场景各一条；AC#6、AC#7 各一条；AC#9 为三端同一份用例加英文项目的词条用例。
-- AC#8：单测 `packages/rx-collaboration/src/role-consistency.spec.ts`，在 `packages/rx-collaboration` 下运行 `npx vitest run src/role-consistency.spec.ts`，已实际跑过且通过。界面可否授予与服务端授予校验的一致性、初始管理员取自预设、种子预设与 `roles.ts` 逐项相同，这几项有证据，源码扫描与负例夹具也通过。
-- AC#8 ✅：五处都取自同一个导出——开发种子 `scripts/dev/accounts.mjs` 的 `allPermissions`、`rolePresets` 改为取自协作包服务端产物 `packages/rx-collaboration/dist/server/model.js` 的 `permissions` 与 `dist/server/roles.js` 的 `rolePresets`，E2E 夹具 `packages/rx-collaboration/scripts/e2e-fixtures.mjs` 里审核者的权限改为 `rolePresets.reviewer`，容量基准 `workspace-growth-benchmark.mjs` 的成员权限由 `rolePresets.reviewer` 得出；一致性测试的豁免清单删掉这三行（只剩技术验证页的授权桩，归 ADMIN-US-226）。构建次序：`rx-admin-template:dev-test` 与 `rx-collaboration:test` 都依赖 `rx-collaboration:build-server`，`dev-stack` 与三端全栈用例本来就依赖它。复验：在 `packages/rx-collaboration` 下 `npx vitest run src/role-consistency.spec.ts`，在产品根下 `node --test scripts/dev/*.spec.mjs`，均通过。
+- AC#8：单测 `packages/rx-collaboration/src/role-consistency.spec.ts`，在 `packages/rx-collaboration` 下运行 `npx vitest run src/role-consistency.spec.ts`，已实际跑过且通过：界面可否授予与服务端授予校验的一致性、初始管理员取自预设、协作包与它自己的全栈用例的源码扫描、负例夹具。种子预设与 `roles.ts` 逐项相同由 `rx-admin-template/scripts/dev/accounts.spec.mjs` 核对，三端应用、订单包、开发脚本与模板全栈用例的源码扫描在 `rx-admin-template/apps/fullstack-e2e/tests/role-entries.spec.ts`。
+- AC#8 ✅：五处都取自同一个导出——开发种子 `scripts/dev/accounts.mjs` 的 `allPermissions`、`rolePresets` 改为取自协作包构建产物 `packages/rx-collaboration/dist/model.js` 的 `permissions` 与 `dist/roles.js` 的 `rolePresets`，E2E 夹具 `packages/rx-collaboration/scripts/e2e-fixtures.mjs` 里审核者的权限改为 `rolePresets.reviewer`，容量基准 `workspace-growth-benchmark.mjs` 的成员权限由 `rolePresets.reviewer` 得出；一致性测试的豁免清单已删掉，技术验证页的授权桩也改为引用 `permissions`。构建次序：`rx-admin-template:dev-test` 与 `rx-collaboration:test` 都依赖 `rx-collaboration:build`，`dev-stack` 与三端全栈用例本来就依赖它。复验：在 `packages/rx-collaboration` 下 `npx vitest run src/role-consistency.spec.ts`，在 `rx-admin-template/apps/fullstack-e2e` 下 `npx vitest run tests/role-entries.spec.ts`，在产品根下 `node --test scripts/dev/*.spec.mjs`，均通过。
 - 保留说明：AC#3 里「以原会话直接调用」用的是建分支命令（需要编辑权）代替推送；AC#5 第二场景「同时互相降级」在浏览器用例里是先后执行，后到的一条在授权处被拒（403）。两处结论都符合预期，但不是字面同一条命令或真并发。AC#5 的并发保证（两条里只有先到的成功，工作台始终留有一名六项俱全的管理员）不由浏览器用例证明，证据要用服务端可控事务交错的集成用例：`src/server/repository.integration.spec.ts` 的「两名全权管理员同时把对方降为编辑者……」，真实 PostgreSQL 上先到的降级停在事务末尾、后到的等在治理行上，按提交后的成员关系裁决而被拒；复验命令在协作包目录运行 `npx vitest run -c vitest.integration.config.mts src/server/repository.integration.spec.ts`（需要 docker）。
 - 故事状态：AC 全部 ✅，硬依赖 ADMIN-US-227、ADMIN-US-237 都已 Done，故事 Done。
 
@@ -93,7 +93,7 @@ capabilities: []
 - `roles.ts` 由 ADMIN-US-227 新增，含五个预设与由权限集合反查角色的 `roleOf()`。本故事在它上面补四样：按操作者权限判断一组权限可否授予的纯函数（该组权限是操作者权限的子集）；按操作者权限判断某名成员可否调整或移除的纯函数（该成员当前的权限是操作者权限的子集，判定与「可否授予」同一个子集函数，入参不同）；判断一次成员变动之后工作台里是否仍有六项俱全的有效成员的纯函数（入参是成员清单与这次变动：调整、停用、移除或退出）；五个角色各一句说明的词条键。
 - 「可否授予」前后端用同一个函数：成员页用它决定下拉里哪些角色不可选；`server/membership.ts` 里三处内联的子集判断改为调用它：`member` 对新集合、`invite` 对邀请集合、`accept()` 对邀请人当下权限的复核。错误码与文案不变。ADMIN-US-245 的邀请表单判断「超出邀请人权限的角色不可选」时调用同一个函数，不另写。
 - 改为引用它的位置：`server/engine.ts` 的 `bootstrap()`（初始管理员今天写的是 `[...permissions]`）；`scripts/dev/accounts.mjs`（今天的 `allPermissions` 与三组成员权限都是手写数组，合并者由 ADMIN-US-225 补上）；`packages/rx-collaboration/scripts/e2e-fixtures.mjs` 的角色夹具（ADMIN-US-225 在这个已有文件里新增的路由，暂从 `accounts.mjs` 取）。
-- 种子与夹具是 `.mjs`，从协作包的服务端产物 `packages/rx-collaboration/dist/server/` 取常量：`scripts/dev/prepare.mjs` 的 `collaborationServer()` 已这样动态加载仓储，`dev-stack` 目标已依赖 `rx-collaboration:build-server`。要补的两处：`tsconfig.server.json` 的 `include` 是显式清单，把 `src/roles.ts` 加进去；`accounts.mjs` 被 `dashboard.mjs`、`prepare.mjs` 与 `scripts/dev/*.spec.mjs` 静态导入，产品根 `project.json` 的 `dev-test` 目标今天没有任何依赖，补上 `rx-collaboration:build-server`。`scripts/dev/accounts.spec.mjs` 里用正则对照 `model.ts` 的写法随之删除。
+- 种子与夹具是 `.mjs`，从协作包的构建产物 `packages/rx-collaboration/dist/` 取常量：`scripts/dev/prepare.mjs` 的 `collaborationServer()` 已这样动态加载仓储，`dev-stack` 目标已依赖 `rx-collaboration:build`。要补的一处：`accounts.mjs` 被 `dashboard.mjs`、`prepare.mjs` 与 `scripts/dev/*.spec.mjs` 静态导入，产品根 `project.json` 的 `dev-test` 目标今天没有任何依赖，补上 `rx-collaboration:build`。`scripts/dev/accounts.spec.mjs` 里用正则对照 `model.ts` 的写法随之删除。
 - 一致性测试用源码扫描（做法同 `domain-free.spec.ts`、`messages.spec.ts`）：协作包的 `src/`、`scripts/`、`e2e/`，产品根的 `scripts/dev/` 与三端应用里，不得出现由权限名组成的数组字面量；例外只有 `model.ts` 的权限全集，以及 `*.spec.*`、`*.testing.ts` 里的测试数据。今天会被扫到、本故事一并改为引用常量的：`client/admin-view.ts` 的 `inviteCard()` 默认勾选（read、edit、comment，即编辑者；ADMIN-US-245 交付前邀请仍按六项勾选，只换默认值的来源）、`packages/rx-collaboration/scripts/e2e-fixtures.mjs` 的 `/__fixture` 里审核者的权限、`packages/rx-collaboration/scripts/workspace-growth-benchmark.mjs` 的两处成员权限、`scripts/dev/accounts.mjs` 的四组。`server/pg-workspace.ts` 里的列类型元组不是权限组合，扫描按「数组元素全部是权限名」判定，不误报。
 - 不建角色表，成员行不存角色名。角色始终由权限集合反查，服务端继续按六项权限逐命令裁决（C08）。
 
@@ -160,8 +160,7 @@ capabilities: []
 - `packages/rx-collaboration/src/role-consistency.spec.ts`（新增）—— 五处引用同一导出的一致性测试与源码扫描的负例夹具
 - `packages/rx-collaboration/src/messages.ts` —— 页面、角色说明、确认框与拒绝原因的中英文词条
 - `rx-admin-template/apps/react/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/angular/src/app/i18n/domain-messages.ts`、`rx-admin-template/apps/vue/src/app/i18n/domain-messages.ts` —— 侧栏「设置」组的菜单项改称「成员与权限」
-- `packages/rx-collaboration/tsconfig.server.json` —— `include` 加上 `src/roles.ts`
-- `rx-admin-template/project.json` —— `dev-test` 目标依赖 `rx-collaboration:build-server`
+- `rx-admin-template/project.json` —— `dev-test` 目标依赖 `rx-collaboration:build`
 - `rx-admin-template/scripts/dev/accounts.mjs` —— 权限组合改为取自协作包的角色常量
 - `rx-admin-template/scripts/dev/accounts.spec.mjs` —— 删除正则对照，改为断言取自常量
 - `packages/rx-collaboration/scripts/e2e-fixtures.mjs` —— 角色夹具与 `/__fixture` 里审核者的权限改为取自角色常量

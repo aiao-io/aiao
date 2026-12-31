@@ -3,46 +3,84 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "import": "./src/index.ts",
-      "default": "./src/index.ts"
+      "@aiao/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./auth": {
-      "types": "./src/auth.ts",
-      "import": "./src/auth.ts",
-      "default": "./src/auth.ts"
+      "@aiao/source": "./src/auth.ts",
+      "types": "./dist/auth.d.ts",
+      "import": "./dist/auth.js",
+      "default": "./dist/auth.js"
+    },
+    "./page": {
+      "@aiao/source": "./src/page.ts",
+      "types": "./dist/page.d.ts",
+      "import": "./dist/page.js",
+      "default": "./dist/page.js"
     },
     "./offline-shell": {
-      "types": "./src/client/offline-shell.ts",
-      "import": "./src/client/offline-shell.ts",
-      "default": "./src/client/offline-shell.ts"
+      "@aiao/source": "./src/client/offline-shell.ts",
+      "types": "./dist/client/offline-shell.d.ts",
+      "import": "./dist/client/offline-shell.js",
+      "default": "./dist/client/offline-shell.js"
     },
     "./schema": {
-      "types": "./src/schema-tools.ts",
-      "import": "./src/schema-tools.ts",
-      "default": "./src/schema-tools.ts"
+      "@aiao/source": "./src/schema-tools.ts",
+      "types": "./dist/schema-tools.d.ts",
+      "import": "./dist/schema-tools.js",
+      "default": "./dist/schema-tools.js"
     },
     "./server": {
-      "types": "./src/server/index.ts",
-      "import": "./src/server/index.ts",
-      "default": "./src/server/index.ts"
+      "@aiao/source": "./src/server/index.ts",
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js",
+      "default": "./dist/server/index.js"
     },
     "./testing": {
-      "types": "./src/testing.ts",
-      "import": "./src/testing.ts",
-      "default": "./src/testing.ts"
+      "@aiao/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     },
+    "./testing/e2e": {
+      "@aiao/source": "./src/e2e.testing.ts",
+      "types": "./dist/e2e.testing.d.ts",
+      "import": "./dist/e2e.testing.js",
+      "default": "./dist/e2e.testing.js"
+    },
+    "./testing/server": {
+      "@aiao/source": "./src/server.testing.ts",
+      "types": "./dist/server.testing.d.ts",
+      "import": "./dist/server.testing.js",
+      "default": "./dist/server.testing.js"
+    },
+    "./testing/source": {
+      "@aiao/source": "./src/source-checks.testing.ts",
+      "types": "./dist/source-checks.testing.d.ts",
+      "import": "./dist/source-checks.testing.js",
+      "default": "./dist/source-checks.testing.js"
+    },
+    "./testing/cases.json": "./dist/cases.testing.json",
+    "./testing/stack": "./scripts/e2e.mjs",
     "./package.json": "./package.json",
     "./tailwind.css": "./tailwind.css",
     "./messages": {
-      "types": "./src/messages.ts",
-      "import": "./src/messages.ts",
-      "default": "./src/messages.ts"
+      "@aiao/source": "./src/messages.ts",
+      "types": "./dist/messages.d.ts",
+      "import": "./dist/messages.js",
+      "default": "./dist/messages.js"
     }
+  },
+  "bin": {
+    "rx-admin-collaboration": "./dist/server/bootstrap.js",
+    "rx-admin-collaboration-e2e": "./scripts/e2e.mjs",
+    "rx-admin-collaboration-serve": "./dist/server/main.js"
   },
   "dependencies": {
     "@aiao/error-reporting": "workspace:*",

@@ -692,6 +692,14 @@ CREATE TABLE IF NOT EXISTS public.rls_unique_probe (
     "updatedBy" varchar
 );
 
+-- 推送的表都要登记（US-250）：没登记的整批拒绝，到不了唯一键冲突那一步
+DO $$
+BEGIN
+  IF pg_catalog.to_regprocedure('public.rx_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
+    PERFORM public.rx_enable_sync_for_table('rls_unique_probe', 'public', 'UniqueProbe');
+  END IF;
+END $$;
+
 -- ============================================
 -- 11. 零散收尾项第 8 条：mutations() 直写路径 UPDATE 语义复现夹具表
 -- ============================================
@@ -871,3 +879,45 @@ GRANT SELECT (
 ) ON public.catalog_items TO anon;
 REVOKE ALL ON public.catalog_items_public FROM anon, authenticated;
 GRANT SELECT ON public.catalog_items_public TO anon, authenticated;
+
+-- ============================================
+-- 14. 数据库不报错、也没留下的写入夹具（silent_write_probe，US-250）
+-- ============================================
+-- 仅供 server-written-log.spec.ts 走真实链路。触发器看标题，三种都不报错：「丢掉」开头的新建和修改不落库；
+-- 改成「改回」开头的，落库的还是原来的标题；「拦下」开头的行删不掉。推送要把它们报成被拒，设备换回数据库里的样子。
+CREATE TABLE IF NOT EXISTS public.silent_write_probe (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    title varchar NOT NULL,
+    "createdAt" timestamptz(3) DEFAULT now(),
+    "updatedAt" timestamptz(3) DEFAULT now(),
+    "createdBy" varchar,
+    "updatedBy" varchar
+);
+
+CREATE OR REPLACE FUNCTION public.rx_test_silence_write()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.title LIKE '拦下%' THEN RETURN NULL; END IF;
+    RETURN OLD;
+  END IF;
+  IF NEW.title LIKE '丢掉%' THEN RETURN NULL; END IF;
+  IF TG_OP = 'UPDATE' AND NEW.title LIKE '改回%' THEN NEW.title := OLD.title; END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER silence_silent_write_probe
+  BEFORE INSERT OR UPDATE OR DELETE ON public.silent_write_probe
+  FOR EACH ROW EXECUTE FUNCTION public.rx_test_silence_write();
+
+CREATE OR REPLACE TRIGGER update_silent_write_probe_updated_at
+  BEFORE UPDATE ON public.silent_write_probe
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+SELECT public.rx_enable_sync_for_table('silent_write_probe', 'public', 'SilentWriteProbe');
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.silent_write_probe TO authenticated;

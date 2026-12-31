@@ -227,7 +227,7 @@ Returns a `SearchHandle`:
 
 ### Error types
 
-- **`SearchSchemaMismatchError`** — the FTS5 signature differs from the current schema; **never auto-drops**; manually clean the `_fts_<table>` and the corresponding migration records before remounting
+- **`SearchSchemaMismatchError`** — the signature of the index differs from the current searchable fields; the index is **never dropped automatically**; see [Schema drift handling](#schema-drift-handling) for how to recover
 - **`SearchExecutionError`** — a runtime execution error (SQL failure, etc.); recoverable through `retry()`; `cause` exposes the original exception
 - **`SearchUnsupportedAdapterError`** — an adapter outside the allowlist is in use; fails fast at plugin registration
 
@@ -243,26 +243,38 @@ The binding layer does not force a DOM, but the demos / docs follow one conventi
 
 ## Schema drift handling
 
-On first mount, the FTS5 table computes a signature from `(table, field-list, normalizer-version)` and writes it into an Aiao migration record (`fts5__<table>__v1__install__<signature>`). Later mounts compare the signature:
+When the plugin indexes a table for the first time, it computes a signature from `(table, searchable fields, tokenizer version)` and writes it into an Aiao migration record. Every later connection compares the signature:
 
-- **Signature matches**: reuse directly, `.search()` works immediately
-- **Signature differs**: throw `SearchSchemaMismatchError`, **never auto-DROP**
+- **Signature matches**: the index is reused, and `.search()` works immediately
+- **Signature differs**: `SearchSchemaMismatchError` is thrown; the index is **never dropped and rebuilt automatically**
 
-> Design intent: once created, an FTS5 external content table and its triggers are treated as user data; auto-rebuild would lose backfill duration and possibly the index consistency guarantee, so it fails fast.
+The signature changes when you add, remove, or rename a searchable field, or when the plugin moves to a new tokenizer version.
 
-Manual recovery path:
+> Design intent: once created, the index and its triggers are treated as user data. An automatic rebuild would scan the whole table again and could lose the consistency guarantee of the index, so the plugin stops and leaves the decision to the application.
+
+To recover, delete the old index, the triggers, and the installation records together. Put the statements into an [application migration](../../migration/schema.md), so that each user's database runs them once during the upgrade. If the migration also changes this table, run these statements first. The example uses the `article` table in the `public` namespace; replace both with your own. Pass one statement at a time to `executor.query()`.
+
+SQLite family, where the physical table name is `<namespace>$<table>`:
 
 ```sql
--- Migration record name = fts5__<table>__v1__<install|backfill>__<signature>;
--- the signature is a JSON [tokenizer version, [[field, isArray]...]] (array fields are 1)
-DROP TABLE IF EXISTS _fts_article;
-DELETE FROM rx_migration WHERE name IN (
-  'fts5__article__v1__install__["unicode61+cjk-unigram-bigram-v3",[["body",0],["status",0],["tags",1],["title",0]]]',
-  'fts5__article__v1__backfill__["unicode61+cjk-unigram-bigram-v3",[["body",0],["status",0],["tags",1],["title",0]]]'
-);
+DROP TRIGGER IF EXISTS "_fts_public$article_ai";
+DROP TRIGGER IF EXISTS "_fts_public$article_ad";
+DROP TRIGGER IF EXISTS "_fts_public$article_au";
+DROP TABLE IF EXISTS "_fts_public$article";
+DELETE FROM "rx$rx_migration" WHERE name GLOB 'fts5__public$article__v1__*';
 ```
 
-After cleanup, the next database connection runs install + backfill again against the current schema.
+PGlite:
+
+```sql
+SET CONSTRAINTS ALL IMMEDIATE;
+DROP TRIGGER IF EXISTS "article__fts_trg" ON "public"."article";
+ALTER TABLE IF EXISTS "public"."article" DROP COLUMN IF EXISTS "_fts";
+DELETE FROM "rx"."rx_migration" WHERE starts_with("name", 'pgfts__public$article__v1__');
+SET CONSTRAINTS ALL DEFERRED;
+```
+
+After the migration, the plugin rebuilds the index for the current fields during the same connection and fills it for the existing rows.
 
 ## Writable checkouts
 

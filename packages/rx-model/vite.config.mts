@@ -1,8 +1,9 @@
 /// <reference types='vitest' />
 import { codecovVitePlugin } from '@codecov/vite-plugin';
 import path from 'node:path';
-import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
+import { defineConfig, transformWithEsbuild } from 'vite';
 import dts from 'vite-plugin-dts';
+import { rootEntryReexports } from './tools/root-entry-reexports.mjs';
 
 const legacyDecoratorRE = /(?:^|\n)\s*@[A-Za-z_$][\w$]*(?:\s*\(|\s*\n|\s*$)/;
 
@@ -32,38 +33,13 @@ const legacyDecoratorTransform = () => ({
   }
 });
 
-/**
- * 把根入口的产物写回 `export *`。
- *
- * esbuild（Angular 的生产构建）按文件分包：入口只有 `export *` 时不算有内容，引用直接落到源模块。
- * rolldown 给 `export *` 生成的是「导入再具名导出」，入口因此有了内容，应用首屏只引用一条文案，
- * 也会沿它的每条导入带上整个包与 VTable。
- *
- * 各模块的导出合起来必须恰好等于入口的导出，对不上就让构建失败：根入口只能写 `export *`。
- */
-const starExportRootEntry = (): Plugin => ({
-  name: 'star-export-root-entry',
-  generateBundle(_options, bundle) {
-    const chunkOf = (file: string) => {
-      const output = bundle[file];
-      if (output?.type !== 'chunk') throw new Error(`根入口的产物引用了包外模块或缺失的文件：${file}`);
-      return output;
-    };
-    const entry = chunkOf('index.js');
-    const reexported = entry.imports.flatMap(file => chunkOf(file).exports);
-    if (reexported.toSorted().join() !== entry.exports.toSorted().join()) {
-      throw new Error('src/index.ts 只能写 `export *`：各模块的导出与根入口的导出不一致');
-    }
-    entry.code = entry.imports.map(file => `export * from './${file}';\n`).join('');
-  }
-});
-
 export default defineConfig(() => ({
   root: import.meta.dirname,
   cacheDir: '../../node_modules/.vite/packages/rx-model',
   plugins: [
     legacyDecoratorTransform(),
-    starExportRootEntry(),
+    rootEntryReexports('index.js'),
+    rootEntryReexports('headless.js'),
     dts({
       entryRoot: 'src',
       pathsToAliases: false,

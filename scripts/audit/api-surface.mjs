@@ -645,6 +645,28 @@ const NAMING = {
     'toEntityUniqueViolationError',
     'EntityUniqueConstraint',
     'UniqueConstraintKind',
+    // 唯一值换手：切换分支、合并、撤销重做、导入恢复与拉取重放一批时，几条记录之间交接同一个唯一值。`orderUniqueWrites`
+    // 从元数据与库里现在的值排次序，排不开或下级会被级联带歪的，交回 `VerifiedWritePlan`，由适配器给的 `UniqueWriteTarget`
+    // 边写边核对；`mergeRowChanges` 把经过的临时值从变更日志里并掉。SQLite 与 PGlite 适配器共用它们，各写一份就会对同一批
+    // 写出两种结果，所以住在核心、适配器必须能命名。`AiaoRxUniqueHandoverError` 是排不开时调用方接的错误，与
+    // `AiaoRxUniqueViolationError` 并列。它们是重放写入的契约，不只工作树用；叫 `Commit*` / `WorkingTree*` 等于宣称
+    // 切分支与拉取的写入次序是提交能力的一部分。
+    // 前十个随换手的头两次改动进的基线，当时漏了登记，这里补上。
+    'CurrentRowsReader',
+    'LiftedUniqueConstraint',
+    'opaqueUniqueIndexesOf',
+    'orderUniqueWrites',
+    'AiaoRxUniqueHandoverError',
+    'uniqueWriteFieldsOf',
+    'UniqueWritePlan',
+    'UniqueWriteRowPatch',
+    'UniqueWriteStep',
+    'writesUpdatesBeforeInserts',
+    'LoggedRowChange',
+    'MergedRowChanges',
+    'mergeRowChanges',
+    'UniqueWriteTarget',
+    'VerifiedWritePlan',
     // ADMIN-US-288 主干单分区批读（Storefront 同步优化计划 P5，`bucketExchange`）。同步插件的 `prefetchBuckets`
     // 一次合并多仓首页的读取请求，Supabase 远端适配器的 `readBucketPages` 用一次 `rx_sync_exchange` 交出各仓首页；
     // 两者互不依赖，请求、逐仓页（快照 / 增量 / 撤权 / 单仓错误）与「远端身份不匹配」的结果形状只能住在核心——
@@ -663,7 +685,81 @@ const NAMING = {
     'AiaoRxIdentityDataRemoval',
     'AiaoRxIdentityDataRemovalOptions',
     'AiaoRxPendingDatabase',
-    'AiaoRxStorageState'
+    'AiaoRxStorageState',
+    // 拉到的改动与本机没推的合成一行之后，同步插件要在写库之前判它落不落得下：满不满足检查规则、占的唯一值别的行有没有、
+    // 与别的行撞不撞区间排他。判错一次，整批拉取就撞上约束回滚，所以口径只能有一份：条件唯一索引的 `where`、
+    // 写入排序比的唯一值与区间端点，核心早就这样算。它们说的是实体声明的约束，理由与上面的 `uniqueConstraintsOf` 同族，
+    // 叫 `Commit*` / `WorkingTree*` 等于宣称约束是提交能力的一部分。
+    'matchCheckRuleGroup',
+    'uniqueKeyOf',
+    'breaksExclusion',
+    // 拉取往本机日志补记的一条算在哪个位置：同步插件写，历史插件切换、对比、合并分支时读。和 `LOCAL_ONLY_REMOTE_ID` 一样
+    // 是变更日志自己的记法，与提交能力无关；写和读各存一份口径，对不上就会把一直都在的行当成刚建的删掉。
+    'changePositionOf',
+    'RESTATED_LOCAL_ID',
+    // US-045 旧库自动补列。`MigrationExecutor` / `MigrationColumn` 是应用写迁移时 `up()` 收到的句柄与
+    // `addColumn` 的列定义，`AiaoRxColumnDrift*` 是应用接住补不了的列时要读的错误，都要能命名。
+    // 其余是判定原语：哪些列能补、缺列与多列怎么报、一次升级里迁移动过哪些表与列（`MigrationSchemaLog`）、
+    // 复合外键引用着的旧列上缺的唯一索引能不能补（`planReferencedIndexes`）、
+    // 建索引时名字还被旧的占着怎么让开、旧数据满不满足（`planIndexRebuild`、`assertUniqueValues`）、
+    // 迁移删列时跟着没了的索引有哪些（`lostIndexes`）、应用自己的哪些触发器与视图要先让开（`mentionsIdentifier`）、
+    // 重放旧的新增记录时缺值填什么（列上自己的默认值什么时候要读、怎么按表交接）、默认值算不算当前时刻、当前时刻存成什么。
+    // SQLite 系与 PGlite 的适配器、工作树插件的导入核对都要用同一份，各写一份就是两种「这一列能补」。
+    // 它们与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。逐名登记，不放宽成前缀。
+    'appObjectsReason',
+    'assertEntityColumns',
+    'assertIndexesReplaceable',
+    'assertUniqueValues',
+    'canRebuildIndex',
+    'changesTableStructure',
+    'ColumnDefaults',
+    'columnDefaultsKey',
+    'ColumnDriftStatements',
+    'CountDuplicates',
+    'currentTimestampValue',
+    'DanglingReferences',
+    'declaredColumnNames',
+    'EntityColumnDefaults',
+    'EntityTableColumns',
+    'fillReplayedValues',
+    'hasUniqueValues',
+    'isCurrentTimestampDefault',
+    'lacksColumnValues',
+    'lostIndexes',
+    'mentionsIdentifier',
+    'MigrationColumn',
+    'migrationColumnDefault',
+    'migrationColumnProperty',
+    'MigrationExecutor',
+    'MigrationSchemaLog',
+    'NO_COLUMN_DEFAULTS',
+    'plainIndexesUsing',
+    'planIndexRebuild',
+    'planReferencedIndexes',
+    'RebuildableIndex',
+    'RebuiltIndexes',
+    'referencedColumnReason',
+    'ReferencedColumns',
+    'referencedColumnsOf',
+    'ReferencedIndexBuild',
+    'ReferencedIndexDeclaration',
+    'ReferencedIndexPlan',
+    'ReferencedIndexReader',
+    'ReferencedKey',
+    'referencedKeyOf',
+    'replayedMissingValue',
+    'resolveSchemaEntities',
+    'sameColumns',
+    'SchemaEntities',
+    'StoredIndex',
+    'StoredNames',
+    'undroppableColumnError',
+    'UnindexedReason',
+    'UnindexedReference',
+    'AiaoRxColumnDrift',
+    'AiaoRxColumnDriftColumn',
+    'AiaoRxColumnDriftError',
+    'AiaoRxColumnDriftReason'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],

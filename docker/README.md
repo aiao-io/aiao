@@ -108,11 +108,31 @@ sql/
 
 `production/rx-change-grants.sql` 是生产权限脚本：客户端不能直写变更日志 `rx_change`，anon 退出日志同步协议，分支只经登记函数写入，实时通知频道只对 authenticated 开放。它必须最后加载：01 / 03 里的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把权限放宽回去。开发库因此与生产同口径，适配器测试以 authenticated 身份运行，对 `rx_change` 的预置与清理走 `service_role`。生产部署的用法见 [Supabase 适配器文档](../website/docs/adapters/supabase.md#日志同步只对已登录身份开放)。
 
-01 / 03 的整库授权只用于开发与测试库，会连同 public 下的业务表一起放宽，生产权限脚本只收回 AiaoRX 自己的对象。已有业务表的生产库升级时不重跑 01，改用 `production/rx-sync-access-upgrade.sql` 这类增量脚本，与 02、04、生产权限脚本在同一个事务里执行，见[迁移说明](../website/docs/migration/supabase-sync-access.md)。`init-db.sh` 不加载增量脚本。
+01 / 03 的整库授权只用于开发与测试库，会连同 public 下的业务表一起放宽，生产权限脚本只收回 AiaoRX 自己的对象。已有业务表的生产库升级时不重跑 01，改用 `production/rx-sync-access-upgrade.sql` 这类增量脚本，与 02、04、日志重做脚本、生产权限脚本在同一个事务里执行，命令在下面。`init-db.sh` 不加载增量脚本。
+
+已有的库升级到 0.1.0，在仓库根执行这一条命令，连接串用直连或会话模式的。先后次序、补齐脚本怎么生成、停下来怎么处理，见[升级 Supabase 服务端到 0.1.0](../website/docs/migration/supabase-server-change-log.md)。其中 `production/rx-change-log-rebuild.sql` 照业务表把旧日志重做一次：排在 02、04、自己的覆盖脚本与补齐脚本之后，生产权限脚本之前。做过一次的库再跑，它跟业务表核对一遍，对得上就什么都不变；误跑过旧的 02，或者自己动过表的，再重做一次。新库不用跑。
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statement_timeout = 0" \
+  -f docker/sql/production/rx-sync-access-upgrade.sql \
+  -f docker/sql/02-rx-sync-functions.sql \
+  -f docker/sql/04-rx-utils-functions.sql \
+  -f path/to/your-overrides.sql \
+  -f path/to/entity-tables.sql \
+  -f docker/sql/production/rx-change-log-rebuild.sql \
+  -f docker/sql/production/rx-change-grants.sql
+```
+
+- 0.0.29 及更早的库，最前面加上 `production/rx-rename-upgrade.sql`。
+- `your-overrides.sql` 是自己覆盖过的扩展点（`rx_caller_buckets` 等），没有就去掉这一行。
+- `entity-tables.sql` 由 `@aiao/supabase-sql` 的 `entityTablesSql()` 照应用的实体生成，缺的列和没登记的表一次补齐。
+- 有要人看过才能继续的，脚本列全再报错，这时什么都没改。看过没问题，在第一个 `-f` 前面加上 `-c "SET rx.change_log_confirmed = 'on'"` 再跑一遍。
+- 从开始到提交，`public` 里的表读和写都等着，在 Supabase 上登录和上传文件也等着，挑人少的时候跑。一直有人占着表，等满一分钟就停下来，什么都没改：结束那个会话再跑一遍。
+- 要退回旧版：同一个事务里依次执行旧版的 02、04、自己的覆盖、`production/rx-change-log-downgrade.sql`、旧版的生产权限脚本。业务数据不动，之后可以再升级。
 
 ### 0.0.30 的改名：新旧文件名对照
 
-0.0.30 把参考 SQL 里的对象从旧名 `rxdb_*` 改成了 `rx_*`（表、函数、触发器、策略、事务级设置与 Realtime 频道），文件名随之改了。按 v0.0.29 及更早版本写的部署脚本与 runbook 要改用新文件名；已部署的库先执行改名升级脚本，见[改名迁移说明](../website/docs/migration/persisted-identifiers.md)。
+0.0.30 把参考 SQL 里的对象从旧名 `rxdb_*` 改成了 `rx_*`（表、函数、触发器、策略、事务级设置与 Realtime 频道），文件名随之改了。按 v0.0.29 及更早版本写的部署脚本与 runbook 要改用新文件名；已部署的库把改名升级脚本放在上面那条升级命令的最前面，见[改名迁移说明](../website/docs/migration/persisted-identifiers.md)。
 
 | v0.0.29 及更早                                   | 现在                                                                                                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -122,7 +142,7 @@ sql/
 | `sql/production/rxdb-change-grants.sql`（旧名）  | `sql/production/rx-change-grants.sql`                                                                                                                            |
 | `sql/production/rxdb-sync-access-upgrade.sql`（旧名，0.0.29 新增）   | `sql/production/rx-sync-access-upgrade.sql`                                                                                                     |
 | `sql/production/rxdb-identity-grants-only.sql`（旧名，0.0.29 新增） | `sql/production/rx-identity-grants-only.sql`                                                                                                     |
-| —（0.0.30 新增）                                 | `sql/production/rx-rename-upgrade.sql`：把已部署库里的旧名对象原地改名，与 rx-sync-access-upgrade、02、04、生产权限脚本同在一个事务里执行；`init-db.sh` 不加载 |
+| —（0.0.30 新增）                                 | `sql/production/rx-rename-upgrade.sql`：把已部署库里的旧名对象原地改名，放在上面那条升级命令的最前面，同一个事务；`init-db.sh` 不加载 |
 
 `00-realtime-schema.sql` 与 `03-business-tables.sql` 的文件名没变。
 
@@ -242,8 +262,10 @@ docker/
 │   ├── 04-rx-utils-functions.sql
 │   └── production/
 │       ├── rx-change-grants.sql        # 生产权限，init-db.sh 最后加载
+│       ├── rx-change-log-downgrade.sql # 退回旧版时用，init-db.sh 不加载
+│       ├── rx-change-log-rebuild.sql   # 升级旧库时照业务表重做变更日志，init-db.sh 不加载
 │       ├── rx-rename-upgrade.sql       # 已部署库从 rxdb_* 旧名原地改名（0.0.30），init-db.sh 不加载
-│       └── rx-sync-access-upgrade.sql  # 生产库从 US-225 之前升级的增量脚本，init-db.sh 不加载
+│       └── rx-sync-access-upgrade.sql  # 已有的库每次升级都要跑的增量脚本，init-db.sh 不加载
 ├── tests/                         # 环境测试脚本
 ├── utils/                         # 密钥/升级工具脚本
 │   ├── add-new-auth-keys.sh

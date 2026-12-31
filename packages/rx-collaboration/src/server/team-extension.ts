@@ -9,7 +9,7 @@
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
  * - `afterCommand`：写 Admin 的附表（`team-side-data.ts`），再收尾（`team-finish.ts`：通知、审计、用量、版本行与广播），交回 Admin 的结果；
- * - `mapError`：宿主应用在合并事务里的检查（`ZA001`）、公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
+ * - `mapError`：应用自己的触发器在合并事务里的拒绝（`ZA001`）；`mergeMessage`：`Merge <标题>`。
  *
  * 不带 `meta.admin` 的平台调用不能走守卫与收尾，接替登记里的改指来源用 {@link adminTeamRules}。规则都调 `team-rules.ts`。拒绝经
  * `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与详情交出。
@@ -44,6 +44,7 @@ import {
   type SchemaManifest,
   type Workspace
 } from '../model.js';
+import { schemaModel, type EntityModel } from '../schema.js';
 import { editTask } from './access.js';
 import { demandUploadFields } from './input.js';
 import { quotaGuard } from './quota.js';
@@ -488,19 +489,25 @@ async function mergeBlockers(
   return found;
 }
 
+/** 实体有一对一关联：它的外键描述里没有声明唯一，照关联种类算唯一（{@link RecordField.unique}）。 */
+const hasOneToOne = (entity: EntityModel): boolean =>
+  entity.fields.some(field => field.unique && !field.descriptor.unique);
+
 /**
- * 当前预览的 Admin 检查：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。两种情形照写附表的同一份算法
+ * 当前预览的 Admin 检查：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。三种情形照写附表的同一份算法
  * 当场算：
  * - 同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并，X9）；
- * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算。
+ * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算；
+ * - 清单里有一对一关联：早先的版本不查它的唯一，升级之前生成、还是当前的预览存着的「通过」不作数。
  */
 async function adminChecksNow(
   { options, context: { reads, partition }, facts }: BlockerScope,
   { pullId, candidateId, schemaVersion }: TeamCandidate
 ): Promise<readonly Check[]> {
-  const stored = options.checks === undefined ? await facts.checks(candidateId) : null;
-  if (stored !== null) return stored;
   const schema = await facts.schema(schemaVersion);
+  const settled = options.checks === undefined && !schemaModel(schema).entities.some(hasOneToOne);
+  const stored = settled ? await facts.checks(candidateId) : null;
+  if (stored !== null) return stored;
   const delta = await reads.readCandidateDelta(partition, pullId, candidateId);
   return adminChecksOf(reads, partition, schema, delta, options.checks);
 }
@@ -579,32 +586,20 @@ async function finishOnPlatform(
 
 // ———————————————————————————————————————— mapError ————————————————————————————————————————
 
-/** 公开商品的发布触发器（`ZA282`）给出的原因，与现行的说明。 */
-const catalogMessages: Readonly<Record<string, string>> = {
-  'price-range': '公开商品的售价超出范围：最多 10 位整数、2 位小数',
-  'id-taken': '商品的记录标识已被别的工作台占用',
-  'invalid-id': '商品的记录标识必须是规范的小写 UUID'
-};
-
 /**
- * 宿主应用的触发器在合并（以及上传、审核等平台命令）的事务里拒绝时用的 SQLSTATE：
- * `RAISE EXCEPTION '商品「%」缺少封面', name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover'`。整笔命令回滚，消息原样显示给用户，
- * `DETAIL` 是给程序看的原因（可以不给）。消息由宿主写，不要放进内部细节。
+ * 应用自己的触发器在合并（以及上传、审核等平台命令）的事务里拒绝时用的 SQLSTATE，装进已有业务的库与带应用目录的安装都一样：
+ * `RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-cover'`。整笔命令回滚，不重试；消息原样显示给用户，`DETAIL` 是
+ * 给程序看的原因（可以不给）。消息由应用写，不要放进内部细节。英文界面要显示译文时，应用用 `registerMessages()` 登记同一句，并把它的中英文都以
+ * `collaboration.<中文原文>` 为键放进自己的翻译运行时，缺了就显示这个键；带取值的消息找不到译文，照原文显示。
  */
 export const hostRefusalState = 'ZA001';
 
-/**
- * 回滚之后的数据库错误（纯函数）：宿主应用的拒绝（{@link hostRefusalState}）与商品的发布触发器换成 Admin 的拒绝，跨工作台的商品标识冲突交给
- * 重试；别的不认。
- */
+/** 回滚之后的数据库错误（纯函数）：应用的拒绝（{@link hostRefusalState}）换成 Admin 的拒绝，别的不认。 */
 function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<AdminAppStore>['mapError']>> {
   if (!(error instanceof Error)) return null;
-  const { code, schema, table, detail } = error as Error & Record<'code' | 'schema' | 'table' | 'detail', unknown>;
-  if (code === '23505' && schema === 'admin_private' && table === 'catalog_item_ids') return 'transient';
-  if (code === hostRefusalState && error.message.trim())
-    return adminRefusal('invalid', error.message, typeof detail === 'string' ? { reason: detail } : {});
-  if (code !== 'ZA282' || typeof detail !== 'string' || !Object.hasOwn(catalogMessages, detail)) return null;
-  return adminRefusal('invalid', catalogMessages[detail], { reason: detail });
+  const { code, detail } = error as Error & Record<'code' | 'detail', unknown>;
+  if (code !== hostRefusalState || !error.message.trim()) return null;
+  return adminRefusal('invalid', error.message, typeof detail === 'string' ? { reason: detail } : {});
 }
 
 /** {@link adminTeamRules} 与 {@link adminTeamExtension} 共用的规则；`factsOf` 是从哪里取 Admin 的事实（`team-hook-facts.ts`）。 */

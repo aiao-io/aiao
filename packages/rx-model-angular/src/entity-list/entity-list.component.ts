@@ -917,6 +917,7 @@ export class EntityListComponent implements OnDestroy {
 
     const draftInst = this.#localDraftItems().find(i => i.id === id);
     if (draftInst) {
+      this.#unlinkDraft(draftInst);
       this.#localDraftItems.update(items => items.filter(i => i.id !== id));
       this.#afterRowRemoved();
       return;
@@ -1308,5 +1309,15 @@ export class EntityListComponent implements OnDestroy {
     void applyEntityRowChanges([{ record: draft, changes }], async () => {
       this.#localDraftItems.update(items => (items.includes(draft) ? [...items] : items));
     });
+  }
+
+  /**
+   * 移除草稿行时一并解除它与父实体的关系：加进来时已经登记到关系上，只从列表里去掉的话，保存父实体仍会把它写进库。
+   * 只断开关系，不删记录——多对多选进来的是已有的记录。
+   */
+  #unlinkDraft(draft: EntityInstance): void {
+    const relation = this.draftParentEntity()?.[this.parentRelationName() + '$'] as
+      { remove(child: EntityInstance): void } | undefined;
+    if (relation && typeof relation.remove === 'function') relation.remove(draft);
   }
 }

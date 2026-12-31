@@ -113,6 +113,7 @@ export type { EntityMetadata, EntityMetadataType } from './entity/metadata.inter
 // 见各文件 @fileoverview。
 export * from './entity/advanced-index.js';
 export * from './entity/check-constraint.js';
+export { matchCheckRuleGroup } from './entity/check-rule-match.js';
 export * from './entity/conditional-unique-index.js';
 export * from './entity/constraint-name.js';
 export * from './entity/exclusion-constraint.js';
@@ -132,6 +133,76 @@ export * from './system/exclusion-violation.js';
 export * from './system/unique-violation.js';
 // 声明了区间排他的实体在批量写入与切换重放里的执行顺序（删除 → 更新 → 插入，AC#14）。
 export * from './system/exclusion-write-order.js';
+// 重放次序（唯一值先让出、后接手；子行先离开、父行再删）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
+export { type CurrentRowsReader } from './system/current-rows.js';
+export { mergeRowChanges, type LoggedRowChange, type MergedRowChanges } from './system/replay-change-log.js';
+export { type UniqueWriteRowPatch, type UniqueWriteStep, type UniqueWriteTarget } from './system/temporary-handover.js';
+export {
+  opaqueUniqueIndexesOf,
+  uniqueKeyOf,
+  uniqueWriteFieldsOf,
+  writesUpdatesBeforeInserts,
+  type LiftedUniqueConstraint
+} from './system/unique-handover.js';
+export { orderUniqueWrites, type UniqueWritePlan, type VerifiedWritePlan } from './system/unique-write-order.js';
+// 旧库补列（US-045）的共享核心：两后端按同一口径判断哪些列能补、报错怎么写。
+export { appObjectsReason, mentionsIdentifier } from './system/app-objects.js';
+export {
+  assertEntityColumns,
+  currentTimestampValue,
+  declaredColumnNames,
+  isCurrentTimestampDefault,
+  migrationColumnDefault,
+  migrationColumnProperty,
+  plainIndexesUsing,
+  referencedColumnReason,
+  resolveSchemaEntities,
+  undroppableColumnError,
+  type ColumnDriftStatements,
+  type EntityTableColumns,
+  type SchemaEntities
+} from './system/column-drift.js';
+export { MigrationSchemaLog, type DanglingReferences } from './system/migration-schema-log.js';
+// 复合外键引用的唯一索引旧表上还没有：两后端按同一口径判断能不能补、报错怎么写（US-045）。
+export {
+  assertIndexesReplaceable,
+  planReferencedIndexes,
+  referencedColumnsOf,
+  referencedKeyOf,
+  sameColumns,
+  type ReferencedColumns,
+  type ReferencedIndexBuild,
+  type ReferencedIndexDeclaration,
+  type ReferencedIndexPlan,
+  type ReferencedIndexReader,
+  type ReferencedKey,
+  type UnindexedReason,
+  type UnindexedReference
+} from './system/referenced-index.js';
+// 旧表上建索引时名字还被旧的占着：两后端按同一口径让开或者报错（US-045）。
+export {
+  assertUniqueValues,
+  canRebuildIndex,
+  hasUniqueValues,
+  planIndexRebuild,
+  type CountDuplicates,
+  type RebuildableIndex,
+  type RebuiltIndexes,
+  type StoredIndex
+} from './system/index-rebuild.js';
+// 迁移跑完之后不见了的索引：两后端按同一口径找出来，在升级的事务里建回去（US-045）。
+export { lostIndexes, type StoredNames } from './system/lost-indexes.js';
+// 重放旧的新增记录时，记录里没有的字段写什么：两后端与 `@aiao/rx-plugin-working-tree` 的导入核对同一口径。
+export {
+  NO_COLUMN_DEFAULTS,
+  changesTableStructure,
+  columnDefaultsKey,
+  fillReplayedValues,
+  lacksColumnValues,
+  replayedMissingValue,
+  type ColumnDefaults,
+  type EntityColumnDefaults
+} from './system/replayed-defaults.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
 export * from './system/constraint-drift.js';
@@ -293,6 +364,8 @@ export {
   type AiaoRxPendingDatabase
 } from './device-data/remove-identity-data.js';
 export * from './system/migration.js';
+// 改绑水位：同步插件写，工作树插件读
+export { RX_REMOTE_REBIND_NAME, hasRemoteRebind, recordRemoteRebind } from './system/remote-rebind.js';
 // 内容寻址摘要。必须出现在公开面上：`@aiao/rx-plugin-working-tree` 在包外，它的变更单元
 // 指纹与提交幂等键都按它算，而这两个 hex 是**落库**的。插件自带一份实现不产生编译错误，
 // 只会让同一份数据在两处得出两个 id，症状要到下一次幂等本该命中却没命中时才显形。

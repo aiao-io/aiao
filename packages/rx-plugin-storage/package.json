@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-storage",
-  "version": "0.0.31",
+  "version": "0.0.33",
   "description": "File and quota storage plugin for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {
@@ -76,7 +76,7 @@
     "@aiao/rx": "workspace:^",
     "@aiao/rx-adapter-sqlite-core": "workspace:^",
     "@aiao/rx-devtools": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "^4.1.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-adapter-sqlite-core": {

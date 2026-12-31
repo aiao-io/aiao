@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "outDir": "dist"
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/*.testing.ts", "src/testing.ts"],
+  "extends": "./tsconfig.package.json"
+}

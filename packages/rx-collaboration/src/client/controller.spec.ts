@@ -1,3 +1,4 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
@@ -39,12 +40,12 @@ import { uncertainItem } from './pending-requests.js';
 import { memoryRepairStore } from './repair-store.js';
 import { ShellLocationSignal } from './shell-location.js';
 import { unpushedBranches } from './sign-out-confirm.js';
-import { SpaceLock } from './space-lock.js';
+import { SpaceLock, type SpaceLocks } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import type { SuccessorMovePlan } from './succeeded-branch.js';
 import { SyncWorkbench } from './sync-workbench.js';
 import { autoRetryWindowMs, pendingPrefix, TaskLedger, type Context } from './task-ledger.js';
-import type { TeamScope } from './team-database.js';
+import type { RecordChange, TeamScope } from './team-database.js';
 import { browserServer, memoryDownload, stackReads } from './team-server.testing.js';
 import { sharedBranchId, type SpaceCoordinator } from './team-tasks.js';
 import { accountHub, memoryStorage, MemoryTeamDatabase, seedTaskBranch } from './team.testing.js';
@@ -395,17 +396,34 @@ function slowCounts(database: MemoryTeamDatabase): void {
     return diff(options);
   });
 }
-/** 停在「Task」上的两个标签页，共用一个团队库与一份本机记录；第二个带着算 ↑N 的工作台。 */
-async function twoTabs() {
+/**
+ * 停在「Task」上的两个标签页，共用一个团队库与一份本机记录；第二个带着算 ↑N 的工作台。
+ * @param busy 第二个标签页每拿到一次共享锁（轮到它跟随）时问一次；答是时它正忙着重绘，过一会儿才执行、放开
+ */
+async function twoTabs(busy: () => boolean = () => false) {
   const locks = new MemoryLocks();
   const hub = new MemoryChannelHub();
+  const following: SpaceLocks = {
+    request: (name, options, callback) =>
+      locks.request(name, options, async lock => {
+        const turn = lock && options.mode === 'shared' && name.startsWith('admin-collaboration-space:');
+        if (turn && busy()) await new Promise(resolve => setTimeout(resolve, 40));
+        return callback(lock);
+      })
+  };
   const tab =
-    (id: string): SpaceCoordinator =>
+    (id: string, held: SpaceLocks = locks): SpaceCoordinator =>
     scope =>
-      new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), id, locks, hub.open());
+      new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), id, held, hub.open());
   const { controller: a, space, storage, databases, ledger } = await setup(tab('tab-a'));
   ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
-  const b = new CollaborationController('/test', databases.open, new TaskLedger(storage), undefined, tab('tab-b'));
+  const b = new CollaborationController(
+    '/test',
+    databases.open,
+    new TaskLedger(storage),
+    undefined,
+    tab('tab-b', following)
+  );
   controllers.push(b);
   b.user = alice;
   b.snapshot = teamSummary(space.state, alice);
@@ -1731,6 +1749,24 @@ describe('client concurrency and recovery', () => {
         workbench.dispose();
       }
     );
+    it.each([
+      ['先前没有', 0, 1],
+      ['先前记下的更多', 5, 5]
+    ])(
+      '当前分支的版本图损坏、没传完的版本读不出来：之后保存的照样计入 ↑N 与本机记录（%s，ADMIN-US-236）',
+      async (_what, noted, unpushed) => {
+        const { controller, database, ledger, storage } = await setup();
+        const workbench = workbenchOn(controller);
+        await settled();
+        database.corrupt(ledger.read(aliceTask)!.branchId);
+        controller.recordUnpushed(noted, noted);
+        database.edit('just-saved');
+        await settled();
+        expect(workbench.state.pushable).toBe(unpushed);
+        expect(unpushedBranches(storage, 'alice')).toMatchObject([{ name: 'Task', unpushed }]);
+        workbench.dispose();
+      }
+    );
     it('推送途中又改了同一条记录、回执丢失：总数没变也记下只在工作树里的条数，查到已被接受之后仍是 ↑1', async () => {
       const { controller, database, ledger, storage } = await setup();
       const workbench = workbenchOn(controller);
@@ -1752,6 +1788,33 @@ describe('client concurrency and recovery', () => {
       await controller.confirmRequest(request.operationId);
       expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 1, uploads: [], remoteHead: request.range!.head });
       expect(unpushedBranches(storage, 'alice')).toMatchObject([{ name: 'Task', unpushed: 1 }]);
+      workbench.dispose();
+    });
+    it('确认推送、页面写明正在推送之后马上又存了一条：确认过的那条照常推上去，后存的留作 ↑1，不按清单过期作废（ADMIN-US-229、ADMIN-US-237 AC#3）', async () => {
+      const { controller, database, ledger } = await setup();
+      const workbench = workbenchOn(controller);
+      const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => ({
+        head: command.type === 'upload' ? command.commits.at(-1)?.commitId : undefined
+      }));
+      database.edit('confirmed');
+      await settled();
+      const captured = await database.tree.status();
+      // 库的每次读取都要一点时间：正在推送之后、存成版本之前每多读一次，用户后存的那条就越可能赶在前面
+      const { diff, exportCommits } = database.tree;
+      const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+      vi.spyOn(database.tree, 'diff').mockImplementation(options => pause().then(() => diff(options)));
+      vi.spyOn(database.tree, 'exportCommits').mockImplementation(options =>
+        pause().then(() => exportCommits(options))
+      );
+      const pushing = workbench.pushWith({ message: '', captured });
+      await vi.waitFor(() => expect(workbench.state.running).toBe('push'), { interval: 1 });
+      await new Promise(resolve => setTimeout(resolve, 25));
+      database.edit('later');
+      expect(await pushing).toBe('done');
+      expect(send).toHaveBeenCalledTimes(1);
+      const { commits } = send.mock.calls[0]![1] as unknown as { commits: Commit[] };
+      expect(commits.flatMap(commit => commit.units.map(unit => unit.entityId))).toEqual(['confirmed']);
+      await vi.waitFor(() => expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 1, uploads: [] }));
       workbench.dispose();
     });
     it('推送回执丢失之后又存成了一个版本，离开之后才查到前一批已被接受：后一个版本里的修改仍算没推送', async () => {
@@ -1813,6 +1876,27 @@ describe('client concurrency and recovery', () => {
       expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 3 });
     });
   });
+  it('放弃已在别处删除的当前分支：页面在每次变化时自动清理，也不会在切到主干之后抢先占锁、把做成的放弃报成失败（ADMIN-US-253 AC#16）', async () => {
+    const locks = new MemoryLocks();
+    const hub = new MemoryChannelHub();
+    const { controller, space, database, ledger } = await setup(
+      scope => new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), 'tab-a', locks, hub.open())
+    );
+    ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
+    const workbench = workbenchOn(controller);
+    database.edit('unwanted');
+    await settled();
+    space.state.tasks['task'].deletedAt = 1;
+    controller.snapshot = teamSummary(space.state, alice);
+    const management = workbench.branchManagement(controller);
+    const failed = vi.fn();
+    controller.addEventListener('change', () => void management.sweep().catch(failed));
+    await management.attend('task', 'discard');
+    expect(ledger.read(aliceTask)).toBeUndefined();
+    expect(controller.task).toMatchObject({ nameSource: 'unnamed' });
+    expect(failed).not.toHaveBeenCalled();
+    workbench.dispose();
+  });
   it('删掉一条首次推送结果没确认的本机分支之后联网：查到已被接受也没有要记账的，后面几条照常确认（ADMIN-US-232、ADMIN-US-253）', async () => {
     const { controller, database, ledger } = await setup();
     vi.spyOn(controller.commands, 'send').mockRejectedValue(new TypeError('network'));
@@ -1835,13 +1919,12 @@ describe('client concurrency and recovery', () => {
     expect(ledger.read(aliceTask)).toMatchObject({ uploads: [] });
   });
   describe('存成了却推不上去的版本：旧应用没有核对，把过长的字段存进了版本（ADMIN-US-229 AC#7）', () => {
+    const long = { description: 'x'.repeat(10_001) };
+    const category = { entity: 'AssetCategory', id: 'c1' } as const;
+    const added: RecordChange = { ...category, operation: 'insert', fields: { name: '办公', ...long } };
     /** 像旧应用那样不核对就存成版本：「办公」的说明过长。交回版本 ID。 */
-    async function storeLong(database: MemoryTeamDatabase): Promise<string> {
-      const category = { name: '办公', description: 'x'.repeat(10_001) };
-      await database.writeChanges(
-        [{ operation: 'insert', entity: 'AssetCategory', id: 'c1', fields: category }],
-        writeOrder(assetSchema)
-      );
+    async function storeLong(database: MemoryTeamDatabase, change = added): Promise<string> {
+      await database.writeChanges([change], writeOrder(assetSchema));
       const status = await database.tree.status();
       const saved = await database.tree.commit('旧应用存下的', {
         expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
@@ -1853,6 +1936,12 @@ describe('client concurrency and recovery', () => {
       if (!saved.ok) throw new Error('没有存成版本');
       return saved.commitId;
     }
+    /** 服务端照单全收。 */
+    const accepting = (controller: CollaborationController) =>
+      vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => {
+        const { commits } = command as unknown as { commits: Commit[] };
+        return { head: commits.at(-1)!.commitId };
+      });
     /** 停在「Task」上，「办公」的说明过长，已存成版本、记成待确认的上传：原样重发永远不会被接受。 */
     async function stuck() {
       const scene = await setup();
@@ -1868,10 +1957,7 @@ describe('client concurrency and recovery', () => {
       };
       ledger.write(aliceTask, entry => ({ ...entry!, uploads: [upload], unpushed: 1 }));
       await controller.refreshTask();
-      const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => {
-        const { commits } = command as unknown as { commits: Commit[] };
-        return { head: commits.at(-1)!.commitId };
-      });
+      const send = accepting(controller);
       /** 把说明改短（桩不折叠同一条记录的条目，直接改这一条）。 */
       const shorten = () => {
         const entry = database.branch().entries[0]!;
@@ -1914,6 +2000,30 @@ describe('client concurrency and recovery', () => {
       expect(ledger.read(aliceTask)).toMatchObject({ uploads: [] });
       expect(controller.task).toMatchObject({ saved: 0, unpushed: 0 });
     });
+    it('推送：过长的那条是新增的、之后又删掉了，放回之后没有要推送的：交回 empty，一批也不发', async () => {
+      const { controller, database, ledger, send } = await stuck();
+      await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+      expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('empty');
+      expect(send).not.toHaveBeenCalled();
+      expect(controller.task).toMatchObject({ saved: 0, unpushed: 0, uploads: [] });
+      expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+    });
+    it('推送：过长的字段之后改回了云端原来的内容，同样交回 empty', async () => {
+      const { controller, database, ledger } = await setup();
+      vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
+      await controller.loadSchema();
+      const send = accepting(controller);
+      const write = (change: RecordChange) => database.writeChanges([change], writeOrder(assetSchema));
+      const original = { description: '原来的' };
+      await write({ ...category, operation: 'insert', fields: { name: '办公', ...original } });
+      expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('pushed');
+      send.mockClear();
+      await storeLong(database, { ...category, operation: 'update', fields: long });
+      await write({ ...category, operation: 'update', fields: original });
+      expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('empty');
+      expect(send).not.toHaveBeenCalled();
+      expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+    });
     it('推送：核对清单之后又保存过，交回 stale，版本先不放回', async () => {
       const { controller, database, ledger, send } = await stuck();
       const captured = await database.tree.status();
@@ -1946,6 +2056,28 @@ describe('client concurrency and recovery', () => {
       expect(controller.task).toMatchObject(back);
       expect(send).not.toHaveBeenCalled();
     });
+    it('重试上次没传完的：过长的那条之后又删掉了，放回之后一项也不剩：写明没有要推送的内容，不说改好之后再推送', async () => {
+      const { controller, database, send } = await stuck();
+      await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+      await expect(controller.uploadVersions()).rejects.toMatchObject({
+        code: 'limit',
+        message: '这些修改已互相抵消，没有要推送的内容'
+      });
+      expect(controller.task).toMatchObject({ saved: 0, unpushed: 0, uploads: [] });
+      expect(send).not.toHaveBeenCalled();
+    });
+    it.each(['推送', '重试'])(
+      '%s：放回之后一项也不剩，系统起名、从没推送过的分支回到主干，不留一条空分支（ADMIN-US-249 AC#5）',
+      async what => {
+        const { controller, database, ledger } = await stuck();
+        ledger.write(aliceTask, entry => ({ ...entry!, nameSource: 'system', registered: false }));
+        await controller.refreshTask();
+        await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+        if (what === '推送') expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('empty');
+        else await expect(controller.uploadVersions()).rejects.toMatchObject({ code: 'limit' });
+        expect(controller.task).toMatchObject({ nameSource: 'unnamed' });
+      }
+    );
     it('从需要处理里重试这一批：同样放回并写明，它的待确认记录一并清掉——原样重发永远不会被接受', async () => {
       const { controller, ledger, send } = await stuck();
       ledger.writePending(aliceTask, {
@@ -1982,6 +2114,21 @@ describe('client concurrency and recovery', () => {
       expect(controller.task).toMatchObject({ name: '另存', unpushed: 0, saved: 0 });
       expect(database.branch().entries).toEqual([]);
     });
+  });
+  it('上传途中同一页的另一轮推送清掉了进度：这一批照常记下已被接受（ADMIN-US-229 AC#7）', async () => {
+    const { controller, database, ledger } = await setup();
+    vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
+    await controller.loadSchema();
+    const change = { operation: 'insert', entity: 'AssetCategory', id: 'c1', fields: { name: '办公' } } as const;
+    await database.writeChanges([change], writeOrder(assetSchema));
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => {
+      controller.uploadProgress = null;
+      return { head: (command as unknown as { commits: Commit[] }).commits.at(-1)!.commitId };
+    });
+    expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('pushed');
+    expect(send).toHaveBeenCalledOnce();
+    expect(ledger.read(aliceTask)).toMatchObject({ uploads: [] });
+    expect(controller.uploadProgress).toEqual({ done: 1, total: 1 });
   });
   it('读到的 ↑N 作不作数：换了分支、本机记录改指了平台分支或云端头、读的是别的平台分支都不作数；没有本机记录、没有打开分支时照常（ADMIN-US-232 AC#11）', async () => {
     const { controller, ledger } = await setup();
@@ -2130,46 +2277,44 @@ describe('client concurrency and recovery', () => {
       expect(controller.task?.context.taskId).toBe('task');
     }
   );
-  it('另存落地时另一个标签页正跟随原分支跟上云端、重新进入工作台：切到新分支先等它那一段结束再切，不按「另一个标签页正在进入工作台」失败（ADMIN-US-232 AC#11）', async () => {
-    const { controller, space, database } = await setup();
-    database.edit('preserved');
-    const send = vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
-      const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
-      const head = fork.commits.at(-1)!.commitId;
-      space.state.tasks[fork.id] = {
-        id: fork.id,
-        name: fork.name,
-        ownerId: 'alice',
-        base: root,
-        head,
-        originTaskId: 'task',
-        succeededFrom: null,
-        originBase: null,
-        archivedAt: null,
-        deletedAt: null,
-        stateRevision: 0,
-        stateChangedAt: null,
-        stateChangedBy: null,
-        pastOwners: [],
-        versionAuthors: [],
-        transfer: null
-      };
-      return { taskId: fork.id, head };
-    });
-    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
-    const open = controller.openTask.bind(controller);
-    const opened = vi
-      .spyOn(controller, 'openTask')
-      .mockRejectedValueOnce(new CollaborationError('running', '另一个标签页正在进入工作台', { operation: 'enter' }))
-      .mockImplementation(open);
-    const waited = vi.spyOn(controller.tasks, 'waitTurn').mockResolvedValue(undefined);
-    await controller.fork('Saved fork');
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(waited).toHaveBeenCalledTimes(1);
-    expect(opened).toHaveBeenCalledTimes(2);
-    expect(controller.task?.context.taskId).toBe(opened.mock.calls[1][0]);
-    expect(controller.task?.name).toBe('Saved fork');
-  });
+  it.each([
+    ['原分支跟上云端', 1, 0],
+    ['切到新分支', 2, 0],
+    ['跟上之前又存了修改、再带一次', 2, 1]
+  ])(
+    '另存已被接受，本页「%s」时另一个标签页正在跟随、占着锁：排队等它，不按「另一个标签页正在切换分支」失败，两页都停到新分支，原分支不再有没推送的修改（ADMIN-US-232 AC#11，ADMIN-US-253 AC#16）',
+    async (_step, nth, later) => {
+      const held: string[] = [];
+      const { a, b, space, database, ledger, workbench } = await twoTabs(() => held.push('turn') >= nth);
+      const attention = workbenchOn(a);
+      database.edit('one');
+      database.edit('two');
+      await vi.waitFor(() => expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 2 }));
+      space.state.tasks['task'] = { ...space.state.tasks['task'], deletedAt: 1 };
+      const send = acceptFork(a, space);
+      vi.mocked(b.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+      await Promise.all([a.refresh(true), b.refresh(true)]);
+      const deleted = () =>
+        [attention.branchManagement(a), workbench.branchManagement(b)].map(management =>
+          management.deletedBranches().map(({ unpushed }) => unpushed)
+        );
+      expect(deleted()).toEqual([[2], [2]]);
+      const follow = a.tasks.followForked.bind(a.tasks);
+      vi.spyOn(a.tasks, 'followForked').mockImplementationOnce((...landing) => {
+        if (later) database.edit('later');
+        return follow(...landing);
+      });
+      held.length = 0;
+      await attention.branchManagement(a).attend('task', 'fork', '救回来');
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(a.task).toMatchObject({ name: '救回来', unpushed: later, saved: 0 });
+      await vi.waitFor(() => expect(b.task).toMatchObject({ name: '救回来' }));
+      expect(deleted()).toEqual([[0], [0]]);
+      expect(ledger.read(aliceTask)?.forkArchive).toBeUndefined();
+      attention.dispose();
+      workbench.dispose();
+    }
+  );
   it('刷新页面之后待确认的另存仍在（本机记录在 localStorage）：进入工作台后确认结果，原分支先解锁再落地新分支（ADMIN-US-232 AC#5）', async () => {
     const { controller, storage, space, database, databases } = await setup();
     database.edit('preserved');
@@ -3237,6 +3382,25 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
     expect(controller.task).toMatchObject({ branchId, saved: 1 });
     expect(exchange).not.toHaveBeenCalled();
   });
+  it('重开工作台副本、关库之前还在数条数时团队页重读：不去连马上要关掉的那个库，重读不报错，重开之后停回原来的分支（ADMIN-US-246 AC#6，ADMIN-US-234）', async () => {
+    const { controller, database, ledger } = await setup();
+    ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
+    database.edit('one');
+    const { diff } = database.tree;
+    const counting = Promise.withResolvers<void>();
+    const reading = vi
+      .spyOn(database.tree, 'diff')
+      .mockImplementationOnce(options => counting.promise.then(() => diff(options)));
+    const grants = vi.spyOn(database, 'refreshGrants');
+    const reopened = controller.reopenSpace();
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+    await controller.refresh(true);
+    expect(grants).not.toHaveBeenCalled();
+    counting.resolve();
+    await reopened;
+    expect(controller.task).toMatchObject({ name: 'Task' });
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 1 });
+  });
 
   describe('此设备上的副本由更新的应用可写地打开过（ADMIN-US-292 AC#8）', () => {
     const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
@@ -3427,6 +3591,43 @@ describe('首次载入的进度页状态（ADMIN-US-239 步骤一）', () => {
       reason: '此设备的存储空间不足，载入停在这里：释放此设备的存储空间后点「重试」，从已载入的版本继续'
     });
     expect(controller.spaceLoadFailed).toBe(true);
+  });
+
+  it('没有料到的失败：载入页与提示条写可读的原因，浏览器或数据库的英文原文只进技术详情；网络异常按已暂停写网络中断', async () => {
+    const { controller, exchange } = await setup();
+    exchange.mockRejectedValueOnce(new Error('relation "x" does not exist'));
+    await enterOther(controller);
+    const reason = '操作没有完成：发生了未预期的错误，可以再试一次';
+    expect(controller.spaceLoad).toMatchObject({ state: 'failed', reason });
+    expect(controller).toMatchObject({
+      message: reason,
+      messageTone: 'error',
+      messageDetail: { code: 'unknown', raw: 'Error: relation "x" does not exist' }
+    });
+    exchange.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await controller.retrySpaceLoad();
+    expect(controller.spaceLoad).toMatchObject({
+      state: 'paused',
+      reason: '网络中断：请求没有送到，联网后可以重试'
+    });
+    expect(controller.messageDetail).toEqual({ code: 'network', raw: 'TypeError: Failed to fetch' });
+  });
+
+  it('主干里有两条记录在唯一字段上重复，首次载入写不进此设备：写明是哪种记录的哪个字段，不说可以再试一次', async () => {
+    const { controller, exchange } = await setup();
+    exchange.mockRejectedValueOnce(
+      new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key value'))
+    );
+    await enterOther(controller);
+    expect(controller.spaceLoad).toMatchObject({
+      state: 'failed',
+      reason: expect.stringMatching(/^有两条「.+」的「.+」重复，没有写进此设备，再试一次也没有用/)
+    });
+    expect(controller.message).toBe(controller.spaceLoad?.reason);
+    expect(controller.messageDetail).toEqual({
+      code: 'duplicate',
+      raw: 'AiaoRxUniqueViolationError: duplicate key value'
+    });
   });
 
   it('提示条与载入页写同一个原因：本机存储写不下的同时浏览器已离线，两处都写存储空间不足（存储写不下优先于断网）', async () => {
@@ -5929,10 +6130,12 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     // 切回：本页把库切回自己的位置，打开着的表单按切回之后的位置重新记下预期分支，另一个标签页随之跟随
     vi.mocked(renewEntityWriteExpectations).mockClear();
     await b.resolveMoved('back');
-    expect(b.gate).toBeNull();
+    // `moved` 遮罩撤了；另一个标签页随即占住锁跟随，中间不留空当，所以这时本页已是它的 busy 遮罩，跟随完才撤
+    expect(b.gate).toMatchObject({ reason: 'busy', operation: 'enter', remote: true });
     expect(await databases.of().currentBranch()).toBe(b.task!.branchId);
     expect(renewEntityWriteExpectations).toHaveBeenCalledExactlyOnceWith(b.tasks.database!.rx, { anyBranch: true });
     await vi.waitFor(() => expect(a.task?.nameSource).toBe('unnamed'));
+    await vi.waitFor(() => expect(b.gate).toBeNull());
   });
   it('本页已起 misplaced 遮罩时另一个标签页开始独占段：遮罩不被 busy 盖掉，跟随完之后放回，写明哪条记录存到了哪条分支（ADMIN-US-250 AC#9）', async () => {
     const locks = new MemoryLocks();
@@ -5967,6 +6170,39 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     );
     expect(restock).not.toBe(own);
   });
+  it.each([
+    ['切回原来的分支', (tab: CollaborationController) => tab.switchBranch('task')],
+    [
+      '拉取',
+      async (tab: CollaborationController) => {
+        await tab.refresh(true);
+        await tab.pullMain();
+      }
+    ]
+  ])(
+    '本页切走分支之后马上「%s」：另一个标签页跟随时不先读一遍库再起遮罩，本页要么被遮罩挡住、要么拿得到锁，不会点得到却按「另一个标签页正在进入工作台」失败（ADMIN-US-250 AC#1、AC#10）',
+    async (_step, next) => {
+      const { a, b, space, database, workbench } = await twoTabs();
+      await settled();
+      // 库的每次读取都要一点时间：数条数、定位置都是
+      const { diff, status } = database.tree;
+      const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+      vi.spyOn(database.tree, 'diff').mockImplementation(options => pause().then(() => diff(options)));
+      vi.spyOn(database.tree, 'status').mockImplementation(() => pause().then(() => status()));
+      // 点下之后先读团队页、再拿锁：点的时候没有遮罩，拿锁时另一页可能已经占着
+      vi.mocked(a.reader.team).mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 75));
+        return teamPageOf(teamSummary(space.state, alice));
+      });
+      await a.switchBranch(null);
+      // 用户点得到才点：等遮罩（有的话）撤掉
+      await settled();
+      await vi.waitFor(() => expect(a.gate).toBeNull());
+      await expect(next(a)).resolves.toBeUndefined();
+      await vi.waitFor(() => expect(b.task?.branchId).toBe(a.task!.branchId));
+      workbench.dispose();
+    }
+  );
   it('另一个标签页切走、本页有未保存的输入而没跟过去：不把那边的修改数记成这条分支的，退出确认照样列出它；切回之后照常重算（ADMIN-US-250，ADMIN-US-234）', async () => {
     const { a, b, database, ledger, storage, workbench } = await twoTabs();
     database.edit('one');

@@ -137,6 +137,17 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('Supabase 双向一对一的推�
     return { user: user && { idCardId: user.idCardId }, card: card && { ownerId: card.ownerId } };
   }
 
+  /** 服务端给这一对写下的日志，按写下的次序 */
+  async function logOf(...ids: string[]): Promise<string[]> {
+    const { data, error } = await getSupabaseServiceRoleClient()
+      .from('rx_change')
+      .select('type, entity')
+      .in('entityId', ids)
+      .order('id');
+    if (error) throw error;
+    return data.map(({ type, entity }) => `${type} ${entity}`);
+  }
+
   async function pushClean(rx: AiaoRx, pushed?: number): Promise<void> {
     const result = await rx.syncManager.push();
     expect(result).toMatchObject({ rejected: 0, failed: 0, failures: [], ...(pushed === undefined ? {} : { pushed }) });
@@ -225,5 +236,36 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('Supabase 双向一对一的推�
     expect(await remoteRow('user', userId)).toBeUndefined();
     expect(await remoteRow('id_card', cardId)).toBeUndefined();
     expect(await local(bob, userId, cardId)).toEqual({ user: undefined, card: undefined });
+  });
+
+  it('US-250 AC#7：外键置空的那一行有日志、排在删除之前，全新设备首次同步成功，删除的设备接着同步', async () => {
+    const { userId, cardId } = await savePair(alice, 3);
+    await pushClean(alice, 2);
+    const before = (await logOf(userId, cardId)).length;
+
+    await (await firstValueFrom(alice.entityManager.getRepository(ShopIdCard).get(cardId as never))).remove();
+    await pushClean(alice);
+
+    // 数据库置空的那条在前。客户端随后又推上自己那边的置空，那几条不看
+    expect((await logOf(userId, cardId)).slice(before, before + 2)).toEqual(['UPDATE User', 'DELETE IdCard']);
+    const fresh = await openClient();
+    await pullClean(fresh);
+    expect(await local(fresh, userId, cardId)).toEqual({ user: { idCardId: null }, card: undefined });
+
+    // 删除的设备接着写：给同一个用户再办一张
+    const nextId = crypto.randomUUID();
+    cardIds.push(nextId);
+    const user = await firstValueFrom(alice.entityManager.getRepository(ShopUser).get(userId as never));
+    const next = { id: nextId as never, code: `us038-${runId}-4`, ownerId: userId };
+    await alice.entityManager.saveMany([
+      alice.entityManager.instantiate(ShopIdCard, next),
+      Object.assign(user, { idCardId: nextId })
+    ]);
+    await pushClean(alice, 2);
+    await pullClean(alice);
+    await pullClean(fresh);
+    const expected = { user: { idCardId: nextId }, card: { ownerId: userId } };
+    expect(await local(alice, userId, nextId)).toEqual(expected);
+    expect(await local(fresh, userId, nextId)).toEqual(expected);
   });
 });

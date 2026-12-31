@@ -76,7 +76,7 @@ admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants
 - 验收方式沿用仓库 SQL 验收脚本先例（临时库执行迁移 + 用例断言）；并发类断言（归档重叠执行、邀请并发接受、配额并发计量）要多连接，所以验收脚本是 Node + `pg`，不是逐条 psql 用例
 - 模板参数化用占位符约定（`{{名称}}` 与 `-- {{#名称}}` / `-- {{^名称}}` 块），包内 README 附生成示例；渲染函数负责校验标识符与转义字面量，模板正文不拼接调用方输入
 - 模板按 Admin 的数据模型泛化：成员表形状（分区列、`user_id`、`email`、`permissions`、`generation`、`active`、生成列 `can_read`）三套模板共用；每套模板分成几部分（`parts`），Admin 已有的表由它自己的早期迁移建，生成时只取它需要的部分（授权快照只要函数，审计只要归档表与归档函数，邀请只要状态约束与预览，配额只要三组列与授权）
-- Admin 的四份迁移里有模板之外的产品内容：通知的类别与详情（原在邀请那一份）、配额用量的存量回填与工作区投影（原在配额那一份）。它们原样拆到紧随其后的两份手写迁移 `202612020245_notification_kinds.sql`、`202612070248_quota_usage_backfill.sql`（文件名排在原文件之后、下一份之前，与原文件的语句之间没有依赖），登记进 `deploy/migrations.json`。生成物开头注明来源，不手改
+- Admin 的四份迁移里有模板之外的产品内容：通知的类别与详情（原在邀请那一份）、配额用量的存量回填与工作区投影（原在配额那一份）。它们原样拆到紧随其后的两份手写迁移 `202612020245_notification_kinds.sql`、`202612070248_quota_usage_backfill.sql`（文件名排在原文件之后、下一份之前，与原文件的语句之间没有依赖），登记进 `supabase/migrations.json`。生成物开头注明来源，不手改
 - 邀请的命令（创建与重发、撤销、接受、拒绝）在 Admin 由领域引擎执行（epic-017 决策 1：TypeScript 引擎），所以 Admin 只取预览；模板里的命令函数给只用 SQL 的部署（平台参考实现 US-239）。令牌入参两种：`token`（函数里算摘要，默认）与 `hash`（调用方传摘要，Admin 引擎的口径）
 - AC#6 的比对口径（`rx-collaboration:sql-templates-parity`）：两边都经安装清单从空库装到底，比对最终目录——四份涉及的对象在后续迁移里没有被重新定义，所以比最终状态即可。函数比签名、语言、易变性、定义者与否、`search_path` 等配置、返回类型、参数（含默认值）、anon / authenticated / service_role / admin_collaboration / PUBLIC 的执行权，以及去掉 `--` 注释与空白差异之后的函数体；表、视图与序列比类型、行级安全开关、列（顺序、类型、非空、默认值、生成与自增）、约束、索引、各角色的表权限与列权限、视图定义；另比触发器（函数、时机、是否生效）与行级策略（`public`、`admin_private` 与 Realtime 消息表上的，比命令、角色与条件）。注释与空白不算差异（生成物的注释来自模板），其余一处不同即失败
 
@@ -84,7 +84,7 @@ admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants
 
 - `packages/supabase-sql/` — 新包：四套模板（`templates/`）、渲染函数（`src/`）与验收用例（`scripts/acceptance.mjs`）
 - `packages/rx-collaboration/src/server/sql-templates.ts`、`sql-templates.spec.ts`、`scripts/generate-sql.mjs`、`scripts/sql-templates-parity.mjs` — Admin 的模板参数、生成物核对、重新生成与语义比对
-- `packages/rx-collaboration/supabase/migrations/` — 四份改为生成物，拆出 `202612020245_notification_kinds.sql`、`202612070248_quota_usage_backfill.sql`；`supabase/install-baseline.json`、`deploy/migrations.json` 随之更新
+- `packages/rx-collaboration/supabase/migrations/` — 四份改为生成物，拆出 `202612020245_notification_kinds.sql`、`202612070248_quota_usage_backfill.sql`；`supabase/install-baseline.json`、`supabase/migrations.json` 随之更新
 
 ## References
 

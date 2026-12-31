@@ -34,14 +34,16 @@
 
 库里和线上约定的名字一并从 `rxdb` 改成 `rx`。**本地库在新版本第一次 `connect()` 时自动升级**，应用代码不需要为它写迁移；服务端要按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)执行一次升级脚本。
 
-| 对象                 | 旧                                                                                                   | 新                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 系统表与物理名       | `rxdb_change`、`rxdb_branch`、`rxdb_migration` 等，SQLite 物理名 `rxdb$rxdb_*`，PGlite schema `rxdb` | `rx_*`、`rx$rx_*`、schema `rx`                                |
-| 实体名字符串         | `'RxDBChange'`、`'RxDBBranch'`、`'RxDBSync'`、`'RxDBMigration'`、`'RxDBGrantState'`                  | `'AiaoRxChange'` 等                                           |
-| 迁移表行名           | `__rxdb_system_schema__:` 等                                                                         | `__rx_system_schema__:` 等                                    |
-| 服务端表、函数、频道 | `rxdb_mutations`、`rxdb_change`、`rxdb:changes` 等                                                   | `rx_*`、`rx:changes` 等（执行升级脚本）                       |
-| 桌面目录与临时文件   | `rxdb-data`、`rxdb-files`、`.rxdb-tmp` 等                                                            | `rx-data`、`rx-files`、`.rx-tmp` 等（宿主首次启动时自动改名） |
-| 备份归档             | 格式 `rxdb-backup`、manifest 键 `rxdb`                                                               | `rx-backup`、`rx`；新版本仍能读旧归档                         |
+| 对象                 | 旧                                                                                                   | 新                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| 系统表与物理名       | `rxdb_change`、`rxdb_branch`、`rxdb_migration` 等，SQLite 物理名 `rxdb$rxdb_*`，PGlite schema `rxdb` | `rx_*`、`rx$rx_*`、schema `rx`                        |
+| 实体名字符串         | `'RxDBChange'`、`'RxDBBranch'`、`'RxDBSync'`、`'RxDBMigration'`、`'RxDBGrantState'`                  | `'AiaoRxChange'` 等                                   |
+| 迁移表行名           | `__rxdb_system_schema__:` 等                                                                         | `__rx_system_schema__:` 等                            |
+| 服务端表、函数、频道 | `rxdb_mutations`、`rxdb_change`、`rxdb:changes` 等                                                   | `rx_*`、`rx:changes` 等（执行升级脚本）               |
+| 桌面目录与临时文件   | `rxdb-data`、`rxdb-files`、`.rxdb-tmp` 等                                                            | `rx-data`、`rx-files`、`.rx-tmp` 等（目录见表后说明） |
+| 备份归档             | 格式 `rxdb-backup`、manifest 键 `rxdb`                                                               | `rx-backup`、`rx`；新版本仍能读旧归档                 |
+
+**桌面应用的目录**：Tauri 宿主首次启动时自动把旧目录改成新名。Electron 的目录由应用自己的主进程决定，适配器不改目录名：保留旧名，或者在打开任何库之前自己把磁盘上的目录改名。只改代码里的名字会打开一个空库，而且不报错，见[落盘与跨进程标识符改名](/migration/persisted-identifiers.md#本地库打开时自动升级)。
 
 **刻意不改**（它们参与哈希、内容寻址或落盘编码，改名就会破坏已有数据）：变更行的 `__rxdb_change_id__:` 前缀、值信封键 `$rxdbChangeValue`、提交指纹的哈希域 `rxdb.commit.*` 与 `rxdb.working-tree.*`、备份归档文件头的魔数 `RXDBBAK`。
 

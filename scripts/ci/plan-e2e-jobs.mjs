@@ -66,8 +66,8 @@ const ADMIN_FULLSTACK_PROJECT = 'rx-admin-template-fullstack-e2e';
 const ADMIN_FULLSTACK_FRAMEWORKS = ['react', 'angular', 'vue'];
 
 /**
- * 三端中文项目的分片数。串行（`--workers=1`）一片 35～51 分钟（2026-12-15 main 一次完整运行实测，angular 与 vue 的最慢片 50、51 分钟），
- * 整轮 CI 的墙钟时间由最慢片决定；排成五片后每片的用例少约五分之一，最慢片预计降到 40 分钟上下。
+ * 三端中文项目的分片数，整轮 CI 的墙钟时间由最慢片决定。一个 worker 时五片平均 36 分钟、最长 47～53 分钟（2026-12-23～24 五轮实测）；
+ * 两个 worker 的用时还没有在中文项目上量过，先不减片数。
  * `framework-parity.mjs` 按用例合并所有报告再比对，不依赖分片数。
  */
 const ADMIN_ZH_SHARDS = 5;
@@ -82,15 +82,19 @@ const ADMIN_EN_SHARDS = 3;
 const ADMIN_STOREFRONT_SHARDS = { storefront: 3, 'storefront-en': 2 };
 
 /**
- * 管理端三端各配同一个用户端的全流程（ADMIN-US-286 AC#18）：Playwright 项目 `fullflow-<端>`，同一个全栈入口。
- * 一端只有一组串行的用例（后一步接着前一步的数据），一端一片；三端的结果另成一组比对（framework-parity.mjs）。
+ * 三端中英文分片用两个 worker 按文件并行，只跑可并行的用例（工作流按 `tests` 加 `--grep-invert=@exclusive`）。
+ * 依据是英文项目：同一轮里同名的 1221 条用例，两个 worker 时单条慢 1.26～1.48 倍，一片的墙钟仍快 1.3～1.5 倍
+ * （main run 51335121524、PR run 51476424068）。
  */
-const ADMIN_FULLFLOW_SHARDS = Object.fromEntries(
-  ADMIN_FULLSTACK_FRAMEWORKS.map(framework => [`fullflow-${framework}`, 1])
-);
+const PARALLEL = { workers: 2, tests: 'parallel' };
+/**
+ * 独占用例（`@exclusive`：接管部署的工作台、调低订单上限）改的是整个栈共用的状态，只能一个 worker。每端合计一两分钟，
+ * 单开一个 job 光构建和起栈就更久，所以搭在本来就是一个 worker 的全流程 job 里。
+ */
+const EXCLUSIVE = { workers: 1, tests: 'exclusive' };
 
-/** 中文管理端的商品和网关用例、用户端与全流程都要独占部署工作台。只有三端英文项目可以按文件并行。 */
-const adminShards = (playwrightProject, total, workers = 1) =>
+/** 用户端的用例全部要独占部署的工作台：整个项目一个 worker，不分两组。 */
+const adminShards = (playwrightProject, total, options = { workers: 1 }) =>
   Array.from({ length: total }, (_, offset) => ({
     key: `admin-fullstack-${playwrightProject}-${offset + 1}`,
     label: `admin ${playwrightProject} ${offset + 1}/${total}`,
@@ -98,22 +102,34 @@ const adminShards = (playwrightProject, total, workers = 1) =>
     target: 'e2e',
     supabase: false,
     playwrightProject,
-    workers,
+    ...options,
     shard: `${offset + 1}/${total}`
   }));
 
+/**
+ * 管理端一端配同一个用户端的全流程（ADMIN-US-286 AC#18，Playwright 项目 `fullflow-<端>`）：一组串行的用例（后一步接着前一步的数据），
+ * 不拆片；三端的结果另成一组比对（framework-parity.mjs）。`projects` 是这一端本次在跑的中英文项目，它们的独占用例由这个 job 接着跑。
+ */
+const fullflowJob = (framework, projects) => {
+  const [job] = adminShards(`fullflow-${framework}`, 1, EXCLUSIVE);
+  return { ...job, playwrightProject: [job.playwrightProject, ...projects].join(',') };
+};
+
 const adminFullstackJobs = scope => {
   const english = scope !== 'no-en';
+  const shards = scope === 'storefront' ? {} : { '': ADMIN_ZH_SHARDS, ...(english ? { '-en': ADMIN_EN_SHARDS } : {}) };
   return [
-    ...(scope === 'storefront' ? [] : ADMIN_FULLSTACK_FRAMEWORKS).flatMap(framework => [
-      ...adminShards(framework, ADMIN_ZH_SHARDS),
-      ...(english ? adminShards(`${framework}-en`, ADMIN_EN_SHARDS, 2) : [])
-    ]),
+    ...ADMIN_FULLSTACK_FRAMEWORKS.flatMap(framework =>
+      Object.entries(shards).flatMap(([suffix, total]) => adminShards(`${framework}${suffix}`, total, PARALLEL))
+    ),
     ...Object.entries(ADMIN_STOREFRONT_SHARDS)
       .filter(([playwrightProject]) => english || !playwrightProject.endsWith('-en'))
       .flatMap(([playwrightProject, total]) => adminShards(playwrightProject, total)),
-    ...Object.entries(ADMIN_FULLFLOW_SHARDS).flatMap(([playwrightProject, total]) =>
-      adminShards(playwrightProject, total)
+    ...ADMIN_FULLSTACK_FRAMEWORKS.map(framework =>
+      fullflowJob(
+        framework,
+        Object.keys(shards).map(suffix => `${framework}${suffix}`)
+      )
     )
   ];
 };
@@ -122,19 +138,20 @@ const TARGETS = ['e2e', 'e2e-remote'];
 
 /**
  * 派给有 Docker 的自有 Mac 的管理台分片，最长的在前。
- * 依据是 PR run 51476424068 的实测（分钟）：53、51、50、44、43、39、38、37，其余都在 35 以内。
+ * 顺序是估算：按 2026-12-23～24 三轮单 worker 的逐条实测时长加总，再折成两个 worker（分钟）：33、31、29、28、27、26、26、25，
+ * 其余都在 22 以内。有了两个 worker 的实测之后按实测重排。
  * 2026-12-24 试跑：同一片在两台 Mac 上与 GitHub 托管机器用时相当（22 条用例 3.0、3.2 分钟对 3.2 分钟），
  * 省下的是排队时间，所以先派决定整轮时长的长分片。
  */
 export const MAC_DOCKER_JOBS = [
   'admin-fullstack-react-3',
-  'admin-fullstack-angular-3',
   'admin-fullstack-vue-3',
-  'admin-fullstack-vue-4',
-  'admin-fullstack-angular-4',
-  'admin-fullstack-angular-5',
+  'admin-fullstack-angular-2',
+  'admin-fullstack-angular-3',
+  'admin-fullstack-react-4',
   'admin-fullstack-react-2',
-  'admin-fullstack-react-4'
+  'admin-fullstack-vue-2',
+  'admin-fullstack-angular-4'
 ];
 
 /** 派给没有 Docker 的自有 Mac 的 e2e：不起 Supabase 栈，各约 15 分钟。 */

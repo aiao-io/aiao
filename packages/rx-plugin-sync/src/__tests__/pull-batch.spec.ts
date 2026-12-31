@@ -23,6 +23,8 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import { pullBatch } from '../pull-batch.js';
+import { type CutPage, leavesOwnBehind } from '../pull-cut-page.js';
+import { rowKey } from '../pull-cycle.js';
 import { RemoteBackendMismatchError } from '../remote-backend.js';
 import type { SyncManager } from '../SyncManager.js';
 import { createRacingBranchLog } from './fixtures/racing-branch-log.js';
@@ -251,7 +253,8 @@ function createSyncRecord(
   record.syncType = 'full';
   record.lastPushedChangeId = lastPushedChangeId;
   record.lastPushedAt = null;
-  record.lastPulledAt = null;
+  // 子分支上有水位、没有拉取时间，说的是「分出来时接过来的、自己还没拉过」；这里要的是拉过的分支
+  record.lastPulledAt = branchId === 'main' || lastPullRemoteChangeId === null ? null : new Date(0);
   record.lastPullRemoteChangeId = lastPullRemoteChangeId;
   record.enabled = true;
   record.createdAt = new Date('2026-01-01T00:00:00.000Z');
@@ -323,13 +326,23 @@ function createHarness(options: HarnessOptions) {
     if (EntityClass === AiaoRxBranch) return branchRepository;
     const rows = options.entityRows?.get(EntityClass as EntityType);
     if (rows) return createRepository(rows);
+    // 有删除时会看本地还有没有行挂在下面：没列出来的业务表当作空表
+    if (options.entities.includes(EntityClass as EntityType)) return createRepository([]);
     throw new Error('Unexpected local repository request');
   });
-  // 直通替身：只记录调用与嵌套深度，真正的回滚语义由适配器套件的集成测试覆盖
+  // 直通替身：只记录调用与嵌套深度，失败时把水位线放回去；真正的回滚语义由适配器套件的集成测试覆盖
   // C2：事务回调收到 executor；替身把 getRepository / mergeChanges 转发回本 mock 适配器
-  const transaction = vi.fn(async (fun: (executor: never) => Promise<unknown>) =>
-    fun(createTransactionExecutorStub({ getRepository, mergeChanges, tableSet: options.tableSet }) as never)
-  );
+  const transaction = vi.fn(async (fun: (executor: never) => Promise<unknown>) => {
+    const marks = syncRecords.map(({ lastPullRemoteChangeId }) => lastPullRemoteChangeId);
+    try {
+      return await fun(
+        createTransactionExecutorStub({ getRepository, mergeChanges, tableSet: options.tableSet }) as never
+      );
+    } catch (error) {
+      marks.forEach((mark, index) => (syncRecords[index].lastPullRemoteChangeId = mark));
+      throw error;
+    }
+  });
   const localAdapter = {
     getRepository,
     mergeChanges,
@@ -541,8 +554,8 @@ describe('pullBatch 生产路径', () => {
   /**
    * 批量拉取此前写死 `new LWWConflictResolver()`，调用方给的解决器完全够不着 ——
    * 同一个自定义策略走 `pullRepository` 生效、走 `pull()` 默认的批量路径静默失效。
-   * 上一个用例是 LWW 的基线（同样的冲突判 KEEP_REMOTE，`applied: 1`），
-   * 这里换成 KEEP_LOCAL，结果必须跟着变。
+   * 上一个用例是不给裁决器的基线：逐个字段合并。这里换成 KEEP_LOCAL，裁决器必须被问到，结果跟着变：
+   * 本机没推的都留着，别人改过、本机没动过的字段照样落库——水位越过去之后不会再交来第二次。
    */
   it('批量拉取使用调用方传入的冲突解决器，而不是写死的 LWW', async () => {
     const childSync = createSyncRecord('PullBatchChild', 'main', 20, 100);
@@ -566,9 +579,11 @@ describe('pullBatch 生产路径', () => {
     const result = await pullBatch(harness.vm, { limit: 4, conflictResolver: { resolve } });
 
     expect(resolve).toHaveBeenCalledTimes(1);
-    // KEEP_LOCAL：冲突算解决了，但远端那条不落库
-    expect(result).toMatchObject({ pulled: 1, applied: 0, conflictsResolved: 1 });
-    expect(harness.mergeChanges).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ pulled: 1, applied: 1, conflictsResolved: 1 });
+    expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+    const [actions] = harness.mergeChanges.mock.calls[0];
+    expect([...actions.updates.values()].map(({ patch }) => patch)).toEqual([{ status: 'done' }]);
+    expect(childPending).toMatchObject({ remoteId: null, revertChangeId: null });
   });
 
   it('keeps same-named entities isolated by namespace', async () => {
@@ -604,8 +619,7 @@ describe('pullBatch 生产路径', () => {
       'tenant:PullBatchParent:main'
     ]);
     expect(harness.mergeChanges.mock.calls.map(([actions]) => [...actions.updates.keys()])).toEqual([
-      [getAiaoRxChangeKey(batchChanges[0]!)],
-      [getAiaoRxChangeKey(batchChanges[1]!)]
+      [getAiaoRxChangeKey(batchChanges[0]!), getAiaoRxChangeKey(batchChanges[1]!)]
     ]);
   });
 
@@ -652,7 +666,8 @@ describe('pullBatch 生产路径', () => {
       1000,
       ['main']
     );
-    expect(harness.changeRepository.find).toHaveBeenCalledTimes(1);
+    // 一次认自己推的，一次看有没有先放着没写的
+    expect(harness.changeRepository.find).toHaveBeenCalledTimes(2);
     expect(harness.changeRepository.update).not.toHaveBeenCalled();
     expect(harness.mergeChanges).not.toHaveBeenCalled();
     expect(harness.syncRecords[0]?.lastPullRemoteChangeId).toBe(2);
@@ -734,7 +749,8 @@ describe('pullBatch 生产路径', () => {
       [7, 2, ['public:PullBatchChild'], undefined, 'feature'],
       [7, 2, ['public:PullBatchChild'], undefined, 'main']
     ]);
-    expect(harness.branchRepository.find).toHaveBeenCalledTimes(2);
+    // 血缘逐级读两次，一次看有没有旧版本建的、没接过进度的分支，一次读分叉点
+    expect(harness.branchRepository.find).toHaveBeenCalledTimes(4);
     expect(result).toEqual({
       pulled: 0,
       pulledRecords: 0,
@@ -823,6 +839,108 @@ describe('pullBatch 生产路径', () => {
       harness.mergeChanges.mockRejectedValue(boom);
 
       await expect(pullBatch(harness.vm, { limit: 1, fetchAll: true })).rejects.toBe(boom);
+      expect(harness.syncRecords[0]?.lastPullRemoteChangeId).toBe(0);
+    });
+
+    describe('一页截在了几条变更中间，写不下去', () => {
+      /** 每次向远端要几条 */
+      const limitsOf = (harness: ReturnType<typeof createHarness>): number[] =>
+        harness.pullChangesBatch.mock.calls.map(([, limit]) => limit);
+
+      it('连后面的一起拉、一起写，每次加倍', async () => {
+        const harness = createPagedHarness(4);
+        harness.mergeChanges.mockImplementation(async ({ updates }) => {
+          if (updates.size < 3) throw new Error('FOREIGN KEY constraint failed');
+        });
+
+        const result = await pullBatch(harness.vm, { limit: 1 });
+
+        expect(limitsOf(harness)).toEqual([1, 2, 4]);
+        expect(result).toMatchObject({ pulled: 4, applied: 4, hasMore: true });
+        expect(harness.syncRecords[0]?.lastPullRemoteChangeId).toBe(4);
+      });
+
+      it('后面没有了：不再拉，原样抛出', async () => {
+        const harness = createPagedHarness(3);
+        const boom = new Error('CHECK constraint failed');
+        harness.mergeChanges.mockRejectedValue(boom);
+
+        await expect(pullBatch(harness.vm, { limit: 5 })).rejects.toBe(boom);
+        expect(limitsOf(harness)).toEqual([5]);
+      });
+
+      it('并到 16 页还写不下去：原样抛出', async () => {
+        const harness = createPagedHarness(100);
+        const boom = new Error('CHECK constraint failed');
+        harness.mergeChanges.mockRejectedValue(boom);
+
+        await expect(pullBatch(harness.vm, { limit: 1 })).rejects.toBe(boom);
+        expect(limitsOf(harness)).toEqual([1, 2, 4, 8, 16]);
+      });
+
+      it('提交了、只是没写进持久存储：不重来', async () => {
+        const harness = createPagedHarness(3);
+        const lost = Object.assign(new Error('quota'), { code: 'DURABILITY_LOST' });
+        const run = harness.transaction.getMockImplementation()!;
+        harness.transaction.mockImplementation(async fun => {
+          await run(fun);
+          throw lost;
+        });
+
+        const error = await pullBatch(harness.vm, { limit: 1 }).catch((e: unknown) => e);
+
+        expect((error as AiaoRxPartialSyncError<PullResult>).cause).toBe(lost);
+        expect((error as AiaoRxPartialSyncError<PullResult>).result).toMatchObject({ pulled: 1, applied: 1 });
+        expect(limitsOf(harness)).toEqual([1]);
+      });
+    });
+
+    // 别人删了父行，本机重新建过它、往里放了东西，都推上去了：删除在这一页，重新建的在下一页。
+    // 单独写这一页，自己放的东西在本地跟着没了；自己推的拉到了也不写，就再也回不来
+    it('要删的父行里有本机推上去的东西、还排在后面：连后面的一起写', async () => {
+      const mine = Object.assign(createLocalChange(7, 'PullBatchChild', 'mine', new Date()), {
+        type: 'INSERT',
+        patch: { parentId: 'parent' },
+        remoteId: 4
+      });
+      const harness = createHarness({
+        entities: [PullBatchParent, PullBatchChild],
+        syncRecords: [createSyncRecord('PullBatchParent', 'main', 0), createSyncRecord('PullBatchChild', 'main', 0)],
+        branches: [createBranch('main', null)],
+        localChanges: [mine]
+      });
+      const parent = { entity: 'PullBatchParent', entityId: 'parent' };
+      const all = [
+        createRemoteChange({ id: 1, entity: 'PullBatchParent', entityId: 'other' }),
+        createRemoteChange({ id: 2, ...parent, type: 'DELETE', patch: null, inversePatch: { value: 'v' } }),
+        createRemoteChange({ id: 3, ...parent, type: 'INSERT', patch: { value: 'v' }, inversePatch: null }),
+        createRemoteChange({ id: 4, entity: 'PullBatchChild', entityId: 'mine', clientId: 'local-client', localId: 7 })
+      ];
+      harness.pullChangesBatch.mockImplementation(async ([{ sinceId }], limit) =>
+        all.filter(change => change.id > sinceId).slice(0, limit)
+      );
+
+      await pullBatch(harness.vm, { limit: 1 });
+
+      expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+      const [actions] = harness.mergeChanges.mock.calls[0];
+      expect(actions.deletes.size).toBe(0);
+      expect(harness.syncRecords.map(({ lastPullRemoteChangeId }) => lastPullRemoteChangeId)).toEqual([3, 4]);
+    });
+
+    it('父行是按值找到的、变更里看不出是哪一行：本机推上去的那一行自己要跟着没了，也连后面的一起写', async () => {
+      const mine = createLocalChange(7, 'PullBatchChild', 'mine', new Date());
+      const page: CutPage = {
+        graph: new Map(),
+        changes: [createRemoteChange({ id: 2, entity: 'PullBatchParent', entityId: 'old', type: 'DELETE' })],
+        through: 2,
+        branchIds: ['main'],
+        clientId: 'local-client',
+        changeRepo: { find: async () => [mine] },
+        endangered: async () => [{ key: rowKey('public', 'PullBatchChild', 'mine') }]
+      };
+      expect(await leavesOwnBehind(page)).toBe(true);
+      expect(await leavesOwnBehind({ ...page, endangered: async () => [] })).toBe(false);
     });
 
     // 入口只核对一次：远端在第一轮之后被重建，第二轮拉到的是新库的一段，水位线却按旧库的 id 推进。
@@ -976,8 +1094,33 @@ describe('pullBatch 生产路径', () => {
       await pullBatch(harness.vm, { limit: 10 });
 
       expect(harness.transaction).toHaveBeenCalledTimes(1);
-      expect(depthAtEachMerge.length).toBeGreaterThan(1);
-      expect(depthAtEachMerge.every(d => d === 1)).toBe(true);
+      expect(depthAtEachMerge).toEqual([1]);
+    });
+
+    /** 父表与子表分两次写，删旧父行会把还没挪走的子行级联带走；交给适配器的必须是一整批 */
+    it('旧父行的删除与子行的改挂一次交给适配器', async () => {
+      const removed = createRemoteChange({
+        id: 1,
+        entity: 'PullBatchParent',
+        entityId: 'parent-old',
+        type: 'DELETE',
+        patch: null
+      });
+      const moved = createRemoteChange({ id: 2, entity: 'PullBatchChild', entityId: 'child-1' });
+      const harness = createHarness({
+        entities: [PullBatchParent, PullBatchChild],
+        syncRecords: [createSyncRecord('PullBatchParent', 'main', 0), createSyncRecord('PullBatchChild', 'main', 0)],
+        branches: [createBranch('main', null)],
+        batchChanges: [removed, moved]
+      });
+
+      const result = await pullBatch(harness.vm, { limit: 10 });
+
+      expect(result.applied).toBe(2);
+      expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+      const [actions] = harness.mergeChanges.mock.calls[0];
+      expect([...actions.deletes.keys()]).toEqual([getAiaoRxChangeKey(removed)]);
+      expect([...actions.updates.keys()]).toEqual([getAiaoRxChangeKey(moved)]);
     });
 
     it('远端拉取发生在事务之外，不把网络往返圈进事务窗口', async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { deployedWorkspace, ownerEmail } from '../../deploy/scripts/lib/paths.mjs';
+import { deployedWorkspace, ownerEmail, shopRoot } from '../../deploy/scripts/lib/paths.mjs';
 import { memberAccounts } from './accounts.mjs';
 import { developmentSpaces, installDevelopment, prepareDevelopment } from './prepare.mjs';
 
@@ -160,12 +160,48 @@ describe('本地开发的安装步骤（ADMIN-US-281）', () => {
     await assert.rejects(installDevelopment(server, pool), /local-down -- --volumes/);
     assert.equal(verified, false);
   });
-  it('安装之后核对有偏差：逐条列出并失败；没有偏差时返回执行过的产品迁移', async () => {
+  it('旧版平台的本地栈升级时停在重做日志：列出的内容原样带上，提示从零重建', async () => {
+    const review = Object.assign(new Error('public.todos, column color, 3 rows'), { name: 'ChangeLogReview' });
     const server = {
-      installAdmin: async () => ({ migrations: ['a.sql'] }),
-      verifyInstallSet: async () => ['row level security disabled on rx_change']
+      installAdmin: async () => {
+        throw review;
+      },
+      verifyInstallSet: async () => []
+    };
+    await assert.rejects(installDevelopment(server, pool), error => {
+      assert.match(error.message, /^public\.todos, column color, 3 rows\n/);
+      assert.match(error.message, /local-down -- --volumes/);
+      assert.equal(error.cause, review);
+      return true;
+    });
+  });
+  it('安装出了别的错误：原样抛出，不提从零重建', async () => {
+    const failure = new Error('connection terminated');
+    const server = {
+      installAdmin: async () => {
+        throw failure;
+      },
+      verifyInstallSet: async () => []
+    };
+    await assert.rejects(installDevelopment(server, pool), error => error === failure);
+  });
+  it('安装与核对都带着商城的应用目录；核对有偏差时逐条列出并失败，没有偏差时返回执行过的协作包迁移与商城迁移', async () => {
+    const given = [];
+    const server = {
+      installAdmin: async (_client, { application }) => {
+        given.push(application);
+        return { migrations: ['a.sql'], application: ['shop.sql'] };
+      },
+      verifyInstallSet: async (_client, { application }) => {
+        given.push(application);
+        return ['row level security disabled on rx_change'];
+      }
     };
     await assert.rejects(installDevelopment(server, pool), /row level security disabled/);
-    assert.deepEqual(await installDevelopment({ ...server, verifyInstallSet: async () => [] }, pool), ['a.sql']);
+    assert.deepEqual(given, [shopRoot, shopRoot]);
+    assert.deepEqual(await installDevelopment({ ...server, verifyInstallSet: async () => [] }, pool), [
+      'a.sql',
+      'shop.sql'
+    ]);
   });
 });

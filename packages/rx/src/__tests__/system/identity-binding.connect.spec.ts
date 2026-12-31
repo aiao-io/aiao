@@ -19,7 +19,7 @@ import { Entity } from '../../entity/entity.decorator.js';
 import type { EntityType } from '../../entity/entity.interface.js';
 import { PropertyType, SyncType } from '../../entity/metadata-options.interface.js';
 import type { IRepository } from '../../repository/repository.interface.js';
-import type { IAiaoRxAdapter } from '../../rx-adapter.js';
+import { AiaoRxAdapterLocalBase, type IAiaoRxAdapter } from '../../rx-adapter.js';
 import {
   AiaoRxIdentityMismatchError,
   getAiaoRxIdentityKey,
@@ -30,6 +30,7 @@ import {
   type AiaoRxIdentity
 } from '../../system/identity-binding.js';
 import { AiaoRxMigration } from '../../system/migration.js';
+import { fakeTableRef } from '../fixtures/fake-table-ref.js';
 
 /** 上一个身份留在库里的业务行：被拒之后绝不能经任何仓储读出来 */
 const LEFTOVER_ROW = { id: 'row-left-by-the-previous-identity', title: 'secret' };
@@ -97,6 +98,11 @@ class MemoryLocalAdapter implements IAiaoRxAdapter {
     // no-op
   }
 
+  /** 取基类的默认实现：分步跑迁移、补缺表 */
+  upgradeEntityTables(...args: Parameters<AiaoRxAdapterLocalBase['upgradeEntityTables']>): Promise<void> {
+    return AiaoRxAdapterLocalBase.prototype.upgradeEntityTables.apply(this as unknown as AiaoRxAdapterLocalBase, args);
+  }
+
   async connect(): Promise<IAiaoRxAdapter> {
     return this;
   }
@@ -149,6 +155,7 @@ class MemoryLocalAdapter implements IAiaoRxAdapter {
       id: 'identity-binding-bootstrap',
       state: 'active',
       query: async () => ({ rowsAffected: 0, rows: [], columns: [] }),
+      tableRef: fakeTableRef,
       mutations: async () => [],
       getRepository: (EntityType: unknown) => this.#repositoryFor(EntityType),
       saveMany: async (entities: InstanceType<EntityType>[]) => entities,

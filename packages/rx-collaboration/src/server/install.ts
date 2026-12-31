@@ -4,31 +4,61 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  applicationOverrides,
+  mergeApplicationBaseline,
+  readApplication,
+  readApplicationMigrations,
+  requireOwnDatabase,
+  type ApplicationBaseline
+} from './application.js';
+import {
+  applicationPart,
+  captureDefinitions,
+  captureInstallSet,
   captureTeamGuardTriggers,
   clientTeamFunctions,
   clientTeamPublicObjects,
+  installSetBaseline,
   memberGuardTriggers,
   memberGuardTriggersSql,
+  packageOverride,
   platformTeamTriggers,
-  productOverrides,
   readInstallBaseline,
   requireMemberGuards,
+  syncRegistrationsSql,
   teamClientAccessSql,
+  verifyAgainst,
   type AdminTeamTrigger,
   type AdminTeamTriggerRow,
   type ClientPublicObject,
   type InstallBaseline,
   type MemberGuardEntry
 } from './install-check.js';
-import { applyMigrations, exampleMigrations } from './migrate.js';
+import { applyMigrations, repeatOnDeadlock, type Migration } from './migrate.js';
 import { packageFiles } from './package-files.js';
-import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlStatement } from './sql-statements.js';
+import {
+  callerFunctionsScript,
+  platformMarkers,
+  platformScripts,
+  platformSequences,
+  platformState,
+  platformStateColumns,
+  platformTables,
+  platformUpgradeAdvice,
+  platformVerdict,
+  type PlatformState
+} from './platform-sql.js';
+import { AmbiguousSqlError, topLevelStatements, transactionFrameProblem, type SqlStatement } from './sql-statements.js';
+
+export { readApplication } from './application.js';
+export { platformScripts, platformTables } from './platform-sql.js';
 
 /**
  * Admin 的安装清单（ADMIN-US-281、ADMIN-US-290 阶段 A）：一个部署只有一种安装集，按固定顺序装——平台的日志同步 SQL 在前，
  * 平台的团队 SQL 居中，产品迁移在后。
  *
- * - 平台 SQL 直接读仓库根 `docker/sql` 里的同一份文件，不复制；不装测试夹具（03）与任何 demo 的 SQL，也不用 `docker/init-db.sh`。
+ * - 平台 SQL 直接读仓库根 `docker/sql` 里的同一份文件，不复制；不装测试夹具（03）与任何 demo 的 SQL，也不用 `docker/init-db.sh`。两条路径
+ *   各执行哪几份、怎么认版本，登记在 `platform-sql.ts`。
  * - 团队 SQL 直接读 `@aiao/rx-plugin-team` 随包发布的参考 SQL（{@link teamScripts}，01～07），同样不复制。每个文件自带事务，
  *   逐个执行、各自提交；平台默认的授权函数（`08-default-grants.sql`）不装：`rx_caller_grants()` 由 Admin 独占（D-42 第 3 项，
  *   平台 US-335），在产品迁移里同时给出 `team:<团队>` 与 `team:<团队>:app:<应用>`。团队 SQL 不创建、不替换授权函数，重跑它
@@ -42,15 +72,25 @@ import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlSt
  *   一次这一版的。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
- * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
- *   平台脚本会把产品覆盖的三个函数（授权函数、分区函数与变更历史的编辑判定）换回平台默认，而平台默认的授权函数不核对邮箱验证、
- *   编辑判定把订单副本的变更历史交给用户：所以同一个事务在平台脚本之后按原样重建这三个函数与它们的执行权，提交之后的任何时刻
- *   都是产品的版本。之后紧接着全量重跑产品迁移。
+ * - 已按本安装集装好的库走升级，平台 SQL 是这一版还是更早的一版都一样：平台的增量脚本、同步函数、工具函数、重做日志与生产权限脚本同一个
+ *   事务（平台的升级指引，不重跑系统表脚本）。工具函数脚本会把产品覆盖的三个函数（授权函数、分区函数与变更历史的编辑判定）换回平台默认，而
+ *   平台默认的授权函数不核对邮箱验证、编辑判定把订单副本的变更历史交给用户：所以执行完它就按原样重建这三个函数，再重做日志；权限脚本之后再把
+ *   它们的执行权换回原样，提交之后的任何时刻都是产品的版本。之后紧接着全量重跑产品迁移。
+ * - 平台 SQL 是更早的一版、又误跑过系统表脚本的库也走升级：表对客户端敞着的那一段由最后的权限脚本收回。这一版的权限脚本单独在旧版平台上
+ *   跑不了，所以不让人先跑它。
+ * - 平台 SQL 是更早的一版时（平台 US-250 之前），升级里的重做日志照业务表把推送日志重做一次；做过的不再做，除非日志又跟业务表对不上。它要多久看日志有多大，所以平台事务
+ *   开头关掉连接的语句时限。它碰到要人看过才能往下走的内容会停下来、全部列出，整个事务回滚（{@link ChangeLogReview}）；安装不替人确认，
+ *   看过之后用 {@link InstallOptions} 的 `changeLogConfirmed` 或 `changeLogFill` 再跑一次。
  * - 只装了产品迁移的库、平台对象装到一半的库，以及 `public` 里有安装集之外的对象的库（别的应用、平台的测试夹具或 demo 的 SQL）
  *   一律停止并报告，不执行任何平台脚本（D-31：产品没有存量部署，从零重建）。
  *
+ * **应用带自己的迁移**（{@link InstallOptions} 的 `application`，见 `application.ts`）：仍是独占一个库，协作包的迁移都执行完之后，再按文件名
+ * 执行应用目录里的迁移，核对用协作包自己的基线加上应用的那一份；不给目录就只装协作包。升级时要带着走过平台 SQL 的函数由同一份基线定：授权
+ * 函数，加上应用换掉的那几个。库里登记过协作包与给出的应用都不认识的实体时停止（`unknown-application`）：多半是漏给或给错了应用目录，照装会把
+ * 应用换掉的函数换成别的版本。一张表都没登记过的应用认不出来：漏给目录时，它换掉的函数会回到平台默认。
+ *
  * **宿主模式**（{@link InstallMode} 的 `host`）：装进已有业务的库。平台的日志同步 SQL 由宿主自己装、自己升级，这里不执行任何平台脚本（重放
- * 会把宿主改过的授权函数、分区函数换回平台默认）；只装团队 SQL 与通用的产品迁移，不装示例业务（{@link exampleMigrations}）。宿主原有的
+ * 会把宿主改过的授权函数、分区函数换回平台默认），宿主的平台 SQL 还是旧版时停下来，写明先升级哪几份、按什么次序；只装团队 SQL 与协作包的迁移，应用自己的迁移由宿主自己跑。宿主原有的
  * 对象里只有授权函数 `rx_caller_grants()` 换成产品的版本；宿主重放平台的工具函数脚本（04）会把它换回默认，所以每次升级平台 SQL 之后都要
  * 再跑一遍这里的安装。安装方式记在 `admin_private` 模式的注释里，之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
  *
@@ -85,24 +125,6 @@ function requireSingleConnection(connection: SingleConnection, entry: string): v
 export type InstallMode = 'standalone' | 'host';
 /** 宿主模式装过的库在 `admin_private` 模式上的注释：起点判定按它认安装方式。 */
 export const hostInstallMarker = 'aiao admin collaboration: installed in host mode';
-
-/** 平台的日志同步 SQL，路径相对仓库根的 `docker/sql`。 */
-export const platformScripts = Object.freeze({
-  /** 首次安装（空库）：四份脚本同一个事务。 */
-  first: Object.freeze([
-    '01-rx-system-tables.sql',
-    '02-rx-sync-functions.sql',
-    '04-rx-utils-functions.sql',
-    'production/rx-change-grants.sql'
-  ]),
-  /** 升级（已按本安装集装好的库）：平台的升级指引，不重跑系统表脚本。 */
-  upgrade: Object.freeze([
-    'production/rx-sync-access-upgrade.sql',
-    '02-rx-sync-functions.sql',
-    '04-rx-utils-functions.sql',
-    'production/rx-change-grants.sql'
-  ])
-});
 
 /**
  * 团队 SQL：`@aiao/rx-plugin-team` 随包发布的参考 SQL，相对包根（{@link teamSqlDirectory}），按顺序装（每个文件自带事务、可以重复执行）。
@@ -378,9 +400,6 @@ function guardPins(baseline: InstallBaseline): Readonly<Record<string, MemberGua
   return pins;
 }
 
-/** 团队 SQL 的事务外框：第一条语句是 `BEGIN`、最后一条是 `COMMIT`（不区分大小写，不带别的写法）。 */
-const frameBegin = /^BEGIN$/i;
-const frameCommit = /^COMMIT$/i;
 /** 拒绝团队 SQL 文件时的说法（文件与原因由调用处补上）。 */
 const teamFrameHint =
   'install.ts checks the client-executable rx_team_* functions, client access to rx_team, the member command guard triggers and the client-accessible objects the file creates or changes in public inside each team SQL transaction before its own COMMIT, so a team SQL file must be exactly one transaction: BEGIN; as its first statement, COMMIT; as its last, and no other transaction control (COMMIT, END, ROLLBACK, ABORT, BEGIN, START TRANSACTION, SAVEPOINT, RELEASE, PREPARE TRANSACTION) anywhere in between; the file was refused before any SQL ran, update it together with the platform SQL';
@@ -410,21 +429,13 @@ function openTeamTransaction(script: string, body: string): TeamFile {
       cause: error
     });
   }
-  const first = statements.at(0);
-  const second = statements.at(1);
-  const last = statements.at(-1);
-  const framed = !!first && !!last && first !== last && frameBegin.test(first.text) && frameCommit.test(last.text);
-  const stray = statements.filter(
-    statement => isTransactionControl(statement) && !(framed && (statement === first || statement === last))
-  );
-  if (!framed || stray.length > 0 || !second || !last) {
-    const found =
-      stray.map(statement => `line ${statement.line}: ${statement.text.split('\n')[0].slice(0, 60)}`).join('; ') ||
-      `line ${first?.line ?? 1}: the file does not start with BEGIN; and end with COMMIT;`;
+  const found = transactionFrameProblem(statements);
+  if (found)
     throw new Error(
       `Team SQL ${script} has transaction control outside its BEGIN/COMMIT frame (${found}); ${teamFrameHint}`
     );
-  }
+  const second = statements[1];
+  const last = statements[statements.length - 1];
   // 在第二条语句的起点分开（BEGIN; 与它之后的注释归第一段）；只去掉 COMMIT 本身与它前面的那一个换行，之间的内容原样执行
   return { begin: body.slice(0, second.start), rest: body.slice(second.start, last.start).replace(/\n$/, '') };
 }
@@ -438,27 +449,6 @@ function teamMarkerSql(): string {
   });
   return `ARRAY(SELECT m.script FROM (VALUES ${rows.join(', ')}) AS m(script, present) WHERE m.present ORDER BY 1)`;
 }
-
-/** 平台的系统表（01）：判定起点与安装集核对都按这六张。 */
-export const platformTables = Object.freeze([
-  'rx_change',
-  'rx_branch',
-  'rx_branch_owner',
-  'rx_sync_entity',
-  'rx_backend',
-  'rx_change_history'
-]);
-/** 判定平台函数是否装齐用的标志函数：同步函数脚本（02）与工具函数脚本（04）各取三个只由它们定义的函数。 */
-const platformMarkers = Object.freeze([
-  'rx_log_change_trigger',
-  'rx_enable_sync_for_table',
-  'rx_pull_bucket_changes',
-  'rx_existing_ids',
-  'rx_mutations',
-  'rx_caller_scopes'
-]);
-/** 生产权限脚本开着行级安全的平台表（01 末尾只给测试环境的那一段会把它们关掉）。 */
-const guardedPlatformTables = Object.freeze(['rx_change', 'rx_branch', 'rx_backend']);
 
 /** 平台 SQL 的目录：仓库根的 `docker/sql`，打包后是包里自带的那一份（{@link packageFiles}）。 */
 export async function platformSqlDirectory(from?: string): Promise<string> {
@@ -478,9 +468,10 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
 }
 
 /**
- * 库的起点。宿主模式：平台的日志同步 SQL 没装齐（`host-no-platform`）、协作包要用的名字被宿主的对象占着（`host-occupied`）、可以装或没装完
- * （`host-ready`）、已装好（`installed`）。两种方式都有的：
- * 这个库是用另一种方式装的（`other-mode`）。独占一个库时：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
+ * 库的起点。宿主模式：平台的日志同步 SQL 没装齐（`host-no-platform`）、装齐了但是旧版（`host-platform-outdated`）、协作包要用的名字被宿主的
+ * 对象占着（`host-occupied`）、可以装或没装完（`host-ready`）、已装好（`installed`）。两种方式都有的：
+ * 这个库是用另一种方式装的（`other-mode`）。独占一个库时：空库、已按本安装集装好、平台对象齐全但是旧版（`platform-outdated`，平台 US-250，误跑过系统表脚本的也算）、
+ * 平台登记表里有协作包与给出的应用都不认识的实体（`unknown-application`）、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
  * 还是表或还有 `admin_private.invitations`，ADMIN-US-290 阶段 M）、阶段 C 之前装的库（还有任何一张搬进 `rx_team` 的存储表，
  * ADMIN-US-290 阶段 C）、只装了产品迁移、平台对象装到一半，或 `public` 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到
  * 它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数的覆盖换掉）。
@@ -488,6 +479,8 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
 export type StartPointKind =
   | 'empty'
   | 'installed'
+  | 'platform-outdated'
+  | 'unknown-application'
   | 'team-partial'
   | 'pre-team-members'
   | 'pre-team-storage'
@@ -496,6 +489,7 @@ export type StartPointKind =
   | 'occupied'
   | 'other-mode'
   | 'host-no-platform'
+  | 'host-platform-outdated'
   | 'host-occupied'
   | 'host-ready';
 
@@ -529,10 +523,7 @@ interface Inventory {
   host: boolean;
   /** 产品迁移建过工作区表。 */
   workspaces: boolean;
-  tables: string[];
-  functions: string[];
-  unguarded: string[];
-  bucketPolicy: boolean;
+  platform: PlatformState;
   realtime: boolean;
   /** `public` 里不属于扩展、也不是平台系统表或团队 SQL 的对象（表、视图、序列与函数）。 */
   others: string[];
@@ -550,21 +541,12 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     SELECT
       pg_catalog.to_regnamespace('admin_private') IS NOT NULL AS admin,
       coalesce(pg_catalog.obj_description(pg_catalog.to_regnamespace('admin_private')::oid, 'pg_namespace') = ${sqlLiteral(hostInstallMarker)}, false) AS host,
-      pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS workspaces,
-      ARRAY(SELECT t FROM pg_catalog.unnest(ARRAY[${quote(platformTables)}]) AS t
-        WHERE pg_catalog.to_regclass('public.' || t) IS NOT NULL ORDER BY 1) AS tables,
-      ARRAY(SELECT DISTINCT p.proname::text FROM pg_catalog.pg_proc p
-        WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (${quote(platformMarkers)}) ORDER BY 1) AS functions,
-      ARRAY(SELECT c.relname::text FROM pg_catalog.pg_class c
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN (${quote(guardedPlatformTables)})
-          AND NOT c.relrowsecurity ORDER BY 1) AS unguarded,
-      EXISTS (SELECT 1 FROM pg_catalog.pg_policies
-        WHERE schemaname = 'public' AND tablename = 'rx_change' AND policyname = 'rx_change_read_by_bucket') AS bucket_policy,
+      pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS workspaces,${platformStateColumns},
       pg_catalog.to_regclass('realtime.messages') IS NOT NULL AS realtime,
       ARRAY(
         SELECT c.relname::text FROM pg_catalog.pg_class c
         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p', 'S', 'f')
-          AND c.relname NOT IN (${quote(platformTables)}, ${quote(teamPublicRelations)}, 'rx_change_id_seq', 'rx_change_history_id_seq')
+          AND c.relname NOT IN (${quote([...platformTables, ...platformSequences, ...teamPublicRelations])})
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
         UNION ALL
         SELECT p.proname::text || '()' FROM pg_catalog.pg_proc p
@@ -587,10 +569,6 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     admin: boolean;
     host: boolean;
     workspaces: boolean;
-    tables: string[];
-    functions: string[];
-    unguarded: string[];
-    bucket_policy: boolean;
     realtime: boolean;
     others: string[];
     team: string[];
@@ -601,33 +579,13 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     admin: row.admin,
     host: row.host,
     workspaces: row.workspaces,
-    tables: row.tables,
-    functions: row.functions,
-    unguarded: row.unguarded,
-    bucketPolicy: row.bucket_policy,
+    platform: platformState(rows[0]),
     realtime: row.realtime,
     others: row.others,
     team: row.team,
     legacyMembers: row.legacy_members,
     legacyStorage: row.legacy_storage
   };
-}
-
-/** 平台的日志同步 SQL 还缺什么，逐条写成判定依据；装齐了时为空。 */
-function platformGaps(
-  found: Pick<Inventory, 'unguarded' | 'bucketPolicy'>,
-  missingTables: readonly string[],
-  missingFunctions: readonly string[]
-): string[] {
-  const gaps: string[] = [];
-  if (missingTables.length) gaps.push(`missing platform tables: ${missingTables.join(', ')}`);
-  if (missingFunctions.length) gaps.push(`missing platform functions: ${missingFunctions.join(', ')}`);
-  if (found.unguarded.length)
-    gaps.push(
-      `row level security disabled on: ${found.unguarded.join(', ')} (the production grants never ran, or the system tables script ran again)`
-    );
-  if (!found.bucketPolicy) gaps.push('rx_change has no bucket read policy (the production grants never ran)');
-  return gaps;
 }
 
 /**
@@ -643,20 +601,29 @@ async function hostPublicNames(baseline: InstallBaseline | undefined): Promise<S
   return new Set([...Object.keys(relations), ...Object.keys(functions).map(key => key.replace(/\(.*$/s, '()'))]);
 }
 
+/** 平台登记表里基线不认识的实体（「命名空间.实体」）。 */
+async function unknownRegistrations(connection: InstallConnection, baseline: InstallBaseline): Promise<string[]> {
+  const { rows } = await connection.query(syncRegistrationsSql);
+  return rows.map(row => String(row['key'])).filter(key => !Object.hasOwn(baseline.registrations, key));
+}
+
 /** 起点判定依据里「装过产品迁移」的那一条。 */
 const productEvidence = 'admin_private exists (product migrations installed)';
 
 /**
- * 判定库的起点（ADMIN-US-281 AC#11，ADMIN-US-290 阶段 A）：空库走首次安装，已按本安装集装好的库走升级；平台对象齐全而团队 SQL
- * 没装齐（0～6 个文件：首次安装在平台事务提交之后、团队阶段中途中断，或阶段 A 之前装的库）接着装，同样走升级；只装了产品迁移的库、
+ * 判定库的起点（ADMIN-US-281 AC#11，ADMIN-US-290 阶段 A）：空库走首次安装，已按本安装集装好的库走升级；平台对象齐全但是旧版的库（团队 SQL
+ * 装没装齐都算，误跑过系统表脚本、表对客户端敞着的也算）同样走升级，升级脚本自己补齐这一版加的表、换上新函数、重做日志、收回客户端的
+ * 权限；平台对象齐全、登记表里却有 `baseline` 不认识的实体时停止；平台对象齐全而团队 SQL 没装齐（0～6 个文件：首次安装在平台事务提交之后、团队阶段中途中断，或阶段 A 之前装的库）接着装，也走
+ * 升级；平台是这一版、行级安全却关着的库停止（先跑生产权限脚本，日志不用重做），只装了产品迁移的库、
  * 平台对象装到一半的库与 `public` 里有安装集之外的对象的库停止。还没有 `admin_private` 时，`public` 里除了平台对象与团队 SQL 的
  * 对象不能有别的对象：首次安装中途失败留下的库照常接着装；按平台的整套初始化链（含测试夹具与 demo）装过的库、别的应用在用的库都停止。
- * 宿主模式要求平台的日志同步 SQL 已经装齐，首次安装时 `public` 里还不能有协作包要用的名字：迁移会对这些名字授权、建策略，而各文件分开
+ * 宿主模式要求平台的日志同步 SQL 已经装齐、是这一版，首次安装时 `public` 里还不能有协作包要用的名字：迁移会对这些名字授权、建策略，而各文件分开
  * 提交，等到后面的文件报错，宿主那张表可能已经对登录账号可读。宿主的其他对象不看。用另一种方式装过的库一律停止。只读目录，不改库。
  *
  * @param connection - 迁移所有者的连接
  * @param mode - 安装方式，默认 `standalone`
- * @param baseline - 宿主模式首次安装时查同名用的基线，默认读包里的那一份；服务端打成单个文件时要给出（{@link InstallOptions.baseline}）
+ * @param baseline - 这次安装要核对的整份基线，默认读协作包在这种安装方式下的那一份：独占一个库时按它认登记过的实体，宿主模式首次安装时按它查同名。
+ * 服务端打成单个文件时要给出（{@link InstallOptions.baseline}）
  * @returns 起点与判定依据
  */
 export async function detectStartPoint(
@@ -665,14 +632,13 @@ export async function detectStartPoint(
   baseline?: InstallBaseline
 ): Promise<StartPoint> {
   const found = await inventory(connection);
-  const missingTables = platformTables.filter(name => !found.tables.includes(name));
-  const missingFunctions = platformMarkers.filter(name => !found.functions.includes(name));
+  const { tables, functions } = found.platform;
   const missingTeam = teamScripts.filter(script => !found.team.includes(script));
   const evidence = [
     found.admin ? productEvidence : 'no admin_private',
-    found.tables.length ? `platform tables ${found.tables.length}/${platformTables.length}` : 'no platform tables',
-    found.functions.length ?
-      `platform marker functions ${found.functions.length}/${platformMarkers.length}`
+    tables.length ? `platform tables ${tables.length}/${platformTables.length}` : 'no platform tables',
+    functions.length ?
+      `platform marker functions ${functions.length}/${platformMarkers.length}`
     : 'no platform functions',
     found.team.length ? `team SQL ${found.team.length}/${teamScripts.length}` : 'no team SQL'
   ];
@@ -680,10 +646,11 @@ export async function detectStartPoint(
     evidence.push(`this database was installed in ${found.host ? 'host' : 'standalone'} mode, not ${mode}`);
     return { kind: 'other-mode', evidence };
   }
-  const complete = !missingTables.length && !missingFunctions.length && !found.unguarded.length && found.bucketPolicy;
+  const platform = platformVerdict(found.platform);
   if (mode === 'host') {
-    evidence.push(...platformGaps(found, missingTables, missingFunctions));
-    if (!complete) return { kind: 'host-no-platform', evidence };
+    evidence.push(...platform.evidence);
+    if (platform.kind === 'incomplete') return { kind: 'host-no-platform', evidence };
+    if (platform.kind === 'outdated') return { kind: 'host-platform-outdated', evidence };
     // 有安装标记时这些名字是上次安装自己建的
     const names = found.admin ? new Set<string>() : await hostPublicNames(baseline);
     const taken = found.others.filter(name => names.has(name));
@@ -694,14 +661,14 @@ export async function detectStartPoint(
     if (missingTeam.length) evidence.push(`missing team SQL: ${missingTeam.join(', ')}`);
     return { kind: !missingTeam.length && found.workspaces ? 'installed' : 'host-ready', evidence };
   }
-  if (!found.admin && !found.tables.length && !found.functions.length && !found.team.length) {
+  if (!found.admin && !tables.length && !functions.length && !found.team.length) {
     if (!found.others.length) return { kind: 'empty', evidence };
     evidence.push(
       `public already has other objects: ${found.others.slice(0, 10).join(', ')}${found.others.length > 10 ? ', …' : ''}`
     );
     return { kind: 'occupied', evidence };
   }
-  if (found.admin && !found.tables.length && !found.functions.length && !found.team.length)
+  if (found.admin && !tables.length && !functions.length && !found.team.length)
     return { kind: 'product-only', evidence };
   if (found.admin && found.legacyMembers.length) {
     evidence.push(`member tables from before ADMIN-US-290 phase M: ${found.legacyMembers.join(', ')}`);
@@ -717,18 +684,31 @@ export async function detectStartPoint(
     );
     return { kind: 'occupied', evidence };
   }
-  evidence.push(...platformGaps(found, missingTables, missingFunctions));
+  evidence.push(...platform.evidence);
   if (found.team.length && missingTeam.length) evidence.push(`missing team SQL: ${missingTeam.join(', ')}`);
-  if (!complete) return { kind: 'partial', evidence };
+  if (platform.kind === 'incomplete') return { kind: 'partial', evidence };
+  const unknown = await unknownRegistrations(connection, baseline ?? (await readInstallBaseline()));
+  if (unknown.length) {
+    evidence.push(
+      `registered for log sync, but unknown to this package and the given application: ${unknown.join(', ')}`
+    );
+    return { kind: 'unknown-application', evidence };
+  }
+  if (platform.kind === 'outdated') return { kind: 'platform-outdated', evidence };
   return { kind: missingTeam.length ? 'team-partial' : 'installed', evidence };
 }
 
 /**
- * 起点允许安装：空库首次安装；已装好的库、团队 SQL 没装齐的库升级（团队 SQL 每个文件都可以重复执行，重跑全部就接着装完）；宿主模式下平台的
- * 日志同步 SQL 已装齐的库。
+ * 起点允许安装：空库首次安装；已装好的库、平台 SQL 是旧版的库、团队 SQL 没装齐的库升级（平台的升级脚本与团队 SQL 每个文件都可以重复执行，重跑
+ * 全部就接着装完）；宿主模式下平台的日志同步 SQL 已装齐、是这一版的库。
  */
-const installable = (kind: StartPointKind) =>
-  kind === 'empty' || kind === 'installed' || kind === 'team-partial' || kind === 'host-ready';
+const installableKinds: readonly StartPointKind[] = [
+  'empty',
+  'installed',
+  'platform-outdated',
+  'team-partial',
+  'host-ready'
+];
 
 /** 起点不允许安装时抛出：带着判定依据与处置办法，库里没有任何变化。 */
 export class InstallRefused extends Error {
@@ -737,7 +717,13 @@ export class InstallRefused extends Error {
       startPoint.kind === 'other-mode' ?
         'Run the install and the check with the mode the database was installed in (ADMIN_INSTALL_MODE, or the mode option): the standalone mode runs the platform scripts again and would replace the caller functions of a host application'
       : startPoint.kind === 'host-no-platform' ?
-        'In host mode the host application installs and upgrades the platform log sync SQL itself: run 01, 02, 04 and production/rx-change-grants.sql (docker/sql in this package) first, then install again. 01 grants every table and sequence in public to anon and authenticated, and rx-change-grants.sql takes back only the platform objects: record the grants of your own tables and sequences before 01, restore them after the four scripts and compare. The README of this package has the statements for it; see also website/docs/adapters/supabase.md'
+        'In host mode the host application installs and upgrades the platform log sync SQL itself. Installed, and only row level security or the read policy is reported above: run production/rx-change-grants.sql alone, then restore the grants of your own tables and sequences if 01 ran again. Not installed yet: run 01, 02, 04 and production/rx-change-grants.sql (docker/sql in this package) first, then install again. 01 grants every table and sequence in public to anon and authenticated, and rx-change-grants.sql takes back only the platform objects: record the grants of your own tables and sequences before 01, restore them after the four scripts and compare. The README of this package has the statements for it; see also website/docs/adapters/supabase.md'
+      : startPoint.kind === 'host-platform-outdated' ?
+        `The platform log sync SQL in this database is an older version than this package: ${platformUpgradeAdvice.host}`
+      : startPoint.kind === 'platform-outdated' ?
+        `The platform log sync SQL in this database is an older version than this package: ${platformUpgradeAdvice.standalone}`
+      : startPoint.kind === 'unknown-application' ?
+        'Going on could replace platform functions that belong to the application behind these entities. Give the application directory that declares them (ADMIN_INSTALL_APPLICATION, or the application option). If the database was installed without an application directory, leave the option out. If the tables were registered by hand, declare them in a migration and its install baseline. If they are not needed any more, drop them and delete their rows from public.rx_sync_entity, public.rx_change and public.rx_change_history first. Up to 0.0.33 this package always installed its example shop: for such a database give the application directory of the shop, which is not part of this package any more. To remove the shop, install with that directory once and then follow its rollback notes'
       : startPoint.kind === 'host-occupied' ?
         'They belong to the host application, and the install would grant logged-in users access to them. Rename or move them, then install again'
       : startPoint.kind === 'host-ready' ?
@@ -760,10 +746,39 @@ export class InstallRefused extends Error {
   }
 }
 
+/** 重做日志的两个设置在安装里的写法：平台脚本认的名字、安装选项与命令行的环境变量。 */
+const changeLogSettings = /rx\.change_log_(?:confirmed|fill)/;
+
+/**
+ * 平台升级停在重做日志那一步，要人先看过它列出来的内容（平台 US-250）：整个平台事务已回滚，库里没有任何变化。脚本的报错与提示原样写进消息，
+ * 原来的错误在 `cause` 里。看过之后按消息里写的选项（命令行是环境变量）再装一次；安装不替人确认：没有分区、又限制了谁能读的表，确认之后
+ * 每一行都会写进所有登录账号都读得到的日志。
+ */
+export class ChangeLogReview extends Error {
+  constructor(cause: Error, hint: string) {
+    super(
+      `The platform upgrade stopped before the change log was rebuilt, nothing in the database has changed.\n${cause.message}\nHint: ${hint}\nRead every line before going on. For the install step the two settings are ADMIN_INSTALL_CHANGE_LOG_FILL (option changeLogFill), with the columns named exactly as in the hint and separated by commas, and ADMIN_INSTALL_CHANGE_LOG_CONFIRMED=on (option changeLogConfirmed), when every line is fine as the database has it; set them for this one run only. In a shell put the columns in single quotes, so that the double quotes around names such as "giftNote" stay: ADMIN_INSTALL_CHANGE_LOG_FILL='public.items."giftNote",public.items.size'`,
+      { cause }
+    );
+    this.name = 'ChangeLogReview';
+  }
+}
+
+/** 平台事务里的错误是重做日志停下来等人看（提示里点名了 {@link changeLogSettings}）时，换成 {@link ChangeLogReview}；别的原样返回。 */
+function reviewed(error: unknown): unknown {
+  const hint = error instanceof Error && 'hint' in error ? error.hint : undefined;
+  return typeof hint === 'string' && changeLogSettings.test(hint) ? new ChangeLogReview(error as Error, hint) : error;
+}
+
 /** 安装的选项。 */
 export interface InstallOptions {
   /** 安装方式，默认 `standalone`；`host` 是装进已有业务的库（宿主模式，见文件说明）。 */
   mode?: InstallMode;
+  /**
+   * 应用目录：`migrations/*.sql` 与 `install-baseline.json`（见 `application.ts`）。应用的迁移排在协作包的全部迁移之后；不给时只装协作包。只用于
+   * 独占一个库的安装，宿主模式给了就报错。以后每次安装与核对都要给同一个。
+   */
+  application?: string;
   /** 产品迁移目录，默认 `supabase/migrations`（测试夹具用临时目录）。 */
   migrations?: string;
   /** 平台 SQL 目录，默认仓库根 `docker/sql`。 */
@@ -772,7 +787,8 @@ export interface InstallOptions {
   team?: string;
   /**
    * 安装集的基线：团队 SQL 的事务里按它的 `memberGuards` 核对守卫触发器的含义（ADMIN-US-290 阶段 M 复核），宿主模式首次安装还按它
-   * 查 `public` 里有没有同名的对象。默认读这种安装方式的那一份（与安装集核对同一份）。重新生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
+   * 查 `public` 里有没有同名的对象。默认读这种安装方式的那一份（与安装集核对同一份）；带应用目录时它是协作包自己的那一部分，应用的加在上面。重新
+   * 生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
    */
   baseline?: InstallBaseline;
   /**
@@ -780,6 +796,17 @@ export interface InstallOptions {
    * 之前的文件已各自提交，之后的文件与产品迁移都不执行。
    */
   failAfter?: string;
+  /**
+   * 重做日志停下来列出的内容都看过了，照数据库里现在的样子做（平台设置 `rx.change_log_confirmed`，{@link ChangeLogReview}）。只对这一次的平台
+   * 事务有效，只在从旧版平台升级时用得到；宿主模式不执行平台脚本，由宿主写进自己的升级事务。
+   */
+  changeLogConfirmed?: boolean;
+  /**
+   * 点名把旧日志里的值填回去的列（平台设置 `rx.change_log_fill`），照报错的提示写，逗号隔开：`public.items."giftNote", public.items.size`。
+   * 生效的范围与 {@link InstallOptions.changeLogConfirmed} 相同。
+   */
+  changeLogFill?: string;
+  /** 每一步写一行：判定的起点与依据、装了哪些文件，还有哪个文件因为死锁又执行了一遍。不给就不写。 */
   log?: (line: string) => void;
 }
 
@@ -792,6 +819,8 @@ export interface InstallReport {
   /** 执行的团队 SQL（ADMIN-US-290），按执行顺序。 */
   team: string[];
   migrations: string[];
+  /** 执行的应用迁移，按执行顺序；没有给应用目录时为空。 */
+  application: string[];
 }
 
 /** 注入的失败（AC#12）：与真实失败走同一条回滚路径，消息里标明是注入的。 */
@@ -818,15 +847,15 @@ const executorsSql = `
     FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner)))
       WITH ORDINALITY AS a(grantor, grantee, privilege_type, is_grantable, position)
     WHERE a.privilege_type = 'EXECUTE' ORDER BY a.position)`;
-const overrideNames = productOverrides.map(signature => `'${signature.slice(0, signature.indexOf('('))}'`).join(', ');
 
-/** 读出产品覆盖的三个函数现在的定义与执行权（升级事务里、平台脚本之前）。 */
-async function readOverrides(connection: InstallConnection): Promise<CarriedOverride[]> {
+/** 读出换掉的平台函数（`signatures`，带参数名的签名）现在的定义与执行权（升级事务里、平台脚本之前）。 */
+async function readOverrides(connection: InstallConnection, signatures: readonly string[]): Promise<CarriedOverride[]> {
+  const names = signatures.map(signature => sqlLiteral(signature.slice(0, signature.indexOf('(')))).join(', ');
   const { rows } = await connection.query(`
     SELECT pg_catalog.format('public.%I(%s)', p.proname, pg_catalog.oidvectortypes(p.proargtypes)) AS signature,
       pg_catalog.pg_get_functiondef(p.oid) AS definition, ${executorsSql} AS executors
     FROM pg_catalog.pg_proc p
-    WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (${overrideNames})
+    WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (${names})
     ORDER BY 1`);
   return rows.map(row => ({
     signature: String(row['signature']),
@@ -835,10 +864,14 @@ async function readOverrides(connection: InstallConnection): Promise<CarriedOver
   }));
 }
 
-/** 平台脚本之后按原样重建产品覆盖的函数，执行权换回升级之前的那一份。 */
+/** 工具函数脚本之后按原样重建产品覆盖的函数。 */
 async function restoreOverrides(connection: InstallConnection, overrides: readonly CarriedOverride[]): Promise<void> {
+  for (const override of overrides) await connection.query(override.definition);
+}
+
+/** 权限脚本之后把产品覆盖的函数的执行权换回升级之前的那一份。 */
+async function restoreExecutors(connection: InstallConnection, overrides: readonly CarriedOverride[]): Promise<void> {
   for (const override of overrides) {
-    await connection.query(override.definition);
     const { rows } = await connection.query(`
       SELECT ${executorsSql} AS executors FROM pg_catalog.pg_proc p
       WHERE p.oid = '${override.signature.replaceAll("'", "''")}'::regprocedure`);
@@ -851,30 +884,36 @@ async function restoreOverrides(connection: InstallConnection, overrides: readon
 }
 
 /**
- * 在同一个事务里依次执行平台脚本：任一份失败（含注入的失败）整体回滚，库里没有任何平台对象。`carryOverrides` 为 true 时
- * （升级已装过产品迁移的库）先读出产品覆盖的三个函数，平台脚本之后在同一个事务里按原样重建。
+ * 在同一个事务里依次执行平台脚本：任一份失败（含注入的失败）整体回滚，库里没有任何变化。事务开头关掉语句时限（重做日志是一整条语句，要多久看
+ * 日志有多大），给了重做日志的两个设置时一并写上，都只对这个事务有效。`carried` 是要带着走的函数（升级已装过产品迁移的库时才有）：先读出它们，
+ * 工具函数脚本之后按原样重建，权限脚本之后再把执行权换回原样。
  */
 async function runPlatform(
   connection: InstallConnection,
   scripts: readonly string[],
   options: InstallOptions,
-  carryOverrides: boolean
+  carried: readonly string[]
 ): Promise<{ scripts: string[]; carried: string[] }> {
   const directory = options.platform ?? (await platformSqlDirectory());
   const bodies = await Promise.all(scripts.map(script => readFile(path.join(directory, script), 'utf8')));
   await connection.query('BEGIN');
   try {
-    const overrides = carryOverrides ? await readOverrides(connection) : [];
+    await connection.query('SET LOCAL statement_timeout = 0');
+    if (options.changeLogConfirmed) await connection.query("SET LOCAL rx.change_log_confirmed = 'on'");
+    if (options.changeLogFill)
+      await connection.query(`SET LOCAL rx.change_log_fill = ${sqlLiteral(options.changeLogFill)}`);
+    const overrides = carried.length ? await readOverrides(connection, carried) : [];
     for (const [index, script] of scripts.entries()) {
       await connection.query(bodies[index]);
       if (options.failAfter === script) throw new InjectedInstallFailure(script);
+      if (script === callerFunctionsScript) await restoreOverrides(connection, overrides);
     }
-    await restoreOverrides(connection, overrides);
+    await restoreExecutors(connection, overrides);
     await connection.query('COMMIT');
     return { scripts: [...scripts], carried: overrides.map(override => override.signature) };
   } catch (error) {
     await connection.query('ROLLBACK');
-    throw error;
+    throw reviewed(error);
   }
 }
 
@@ -903,82 +942,114 @@ export const gatedPreviewSql = `
  * 守卫触发器（含按安装基线核对定义与调用的函数）与这个文件在 `public` 里建出或改动的、客户端能访问的对象（{@link teamClientGuardSql}，最后
  * 一个文件另要求允许的函数都在），再提交」：有偏差时这个文件不提交。平台的邀请预览原来带着准入（{@link gatedPreviewSql}）的，提交之前按原样
  * 换回来：重装的任何时刻，宿主不放行的人都看不到邀请。某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队
- * SQL 没装齐，重走安装步骤接着装。
+ * SQL 没装齐，重走安装步骤接着装；被数据库当成死锁退掉的，只把这个文件从头再执行一遍（{@link repeatOnDeadlock}）。
  */
 async function runTeam(
   connection: InstallConnection,
   files: readonly TeamFile[],
   pins: Readonly<Record<string, MemberGuardEntry>>,
-  failAfter: string | undefined
+  { failAfter, log }: Pick<InstallOptions, 'failAfter' | 'log'> = {}
 ): Promise<string[]> {
   for (const [index, script] of teamScripts.entries()) {
-    try {
-      await connection.query(resetTeamSessionSql);
-      await connection.query(files[index].begin);
-      const triggers = guardTriggersAfter(index, await captureTeamGuardTriggers(connection), pins);
-      const snapshot = await capturePublicObjects(connection);
-      const { rows: previews } = await connection.query(gatedPreviewSql);
-      await connection.query(files[index].rest);
-      for (const preview of previews) await connection.query(String(preview['definition']));
-      await connection.query(teamClientGuardSql({ complete: index === teamScripts.length - 1, triggers, snapshot }));
-      await connection.query('COMMIT');
-    } catch (error) {
-      await connection.query('ROLLBACK');
-      throw error;
-    }
+    await repeatOnDeadlock(connection, script, () => runTeamFile(connection, files[index], index, pins), log);
     if (failAfter === script) throw new InjectedInstallFailure(script);
   }
   return [...teamScripts];
 }
 
+/** 执行一个团队 SQL 文件：它自己的事务，提交之前核对，失败时回滚再抛出（见 {@link runTeam}）。 */
+async function runTeamFile(
+  connection: InstallConnection,
+  { begin, rest }: TeamFile,
+  index: number,
+  pins: Readonly<Record<string, MemberGuardEntry>>
+): Promise<void> {
+  try {
+    await connection.query(resetTeamSessionSql);
+    await connection.query(begin);
+    const triggers = guardTriggersAfter(index, await captureTeamGuardTriggers(connection), pins);
+    const snapshot = await capturePublicObjects(connection);
+    const { rows: previews } = await connection.query(gatedPreviewSql);
+    await connection.query(rest);
+    for (const preview of previews) await connection.query(String(preview['definition']));
+    await connection.query(teamClientGuardSql({ complete: index === teamScripts.length - 1, triggers, snapshot }));
+    await connection.query('COMMIT');
+  } catch (error) {
+    await connection.query('ROLLBACK');
+    throw error;
+  }
+}
+
+/** 一次安装装什么：核对用的整份基线、要带着走过平台 SQL 的函数与应用的迁移。协作包的迁移每次都全部执行。 */
+interface InstallSet {
+  readonly baseline: InstallBaseline;
+  readonly carried: readonly string[];
+  readonly application: readonly Migration[];
+}
+
+/** 按选项定下这次装什么。都在执行任何 SQL 之前：应用目录写法不对、应用改写了协作包的条目时，库里没有任何变化。 */
+async function resolveInstallSet(options: InstallOptions): Promise<InstallSet> {
+  requireOwnDatabase(options.mode, options.application);
+  const application = options.application === undefined ? undefined : await readApplication(options.application);
+  return {
+    baseline: await installSetBaseline(options, application),
+    carried: [packageOverride, ...Object.keys(application?.baseline.overrides ?? {})],
+    application: application?.migrations ?? []
+  };
+}
+
 /**
- * 按安装清单安装或升级（ADMIN-US-281 AC#1、AC#5、AC#11、AC#12，ADMIN-US-290 AC#1）：先判定起点，空库走首次安装，已装好的库与
- * 团队 SQL 没装齐的库走升级，其余停止；平台脚本同一个事务，提交之后逐个执行团队 SQL（每个文件各自的事务），最后全量执行产品迁移
- * （每个迁移文件自带事务，不能再包一层）。
+ * 按安装清单安装或升级（ADMIN-US-281 AC#1、AC#5、AC#11、AC#12，ADMIN-US-290 AC#1）：先判定起点，空库走首次安装，已装好的库、平台 SQL 是
+ * 旧版的库与团队 SQL 没装齐的库走升级，其余停止；平台脚本同一个事务，提交之后逐个执行团队 SQL（每个文件各自的事务），再全量执行产品迁移
+ * （每个迁移文件自带事务，不能再包一层），最后是应用的迁移（给了应用目录时）。
  * 生产权限脚本在 Realtime 的消息表上建频道策略，所以要等 Realtime 建好 `realtime.messages` 之后才能安装。
  *
  * @param connection - 迁移所有者（Supabase 的 postgres 角色）的单个连接（{@link SingleConnection}，传连接池时报错）
- * @returns 起点、模式、执行的平台脚本、团队 SQL 与产品迁移
- * @throws InstallRefused 起点是阶段 M 或阶段 C 之前装的库、只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象；宿主模式下是
- * 平台的日志同步 SQL 没装齐，或协作包要用的名字被宿主占着
+ * @returns 起点、模式、执行的平台脚本、团队 SQL、产品迁移与应用的迁移
+ * @throws InstallRefused 起点是阶段 M 或阶段 C 之前装的库、只装了产品迁移、平台对象装到一半、`public` 里有安装集之外的对象，或登记过协作包与
+ * 给出的应用都不认识的实体；宿主模式下是平台的日志同步 SQL 没装齐或是旧版，或协作包要用的名字被宿主占着
+ * @throws ChangeLogReview 从旧版平台升级时，重做日志停下来等人看过再定
+ * @throws Error 宿主模式给了应用目录、应用目录写法不对，或应用基线改写了协作包的条目：一条 SQL 都没有执行
  */
 export async function installAdmin(connection: SingleConnection, options: InstallOptions = {}): Promise<InstallReport> {
   requireSingleConnection(connection, 'installAdmin()');
+  const set = await resolveInstallSet(options);
   const log = options.log ?? (() => undefined);
-  const host = options.mode === 'host';
-  const startPoint = await detectStartPoint(connection, options.mode, options.baseline);
+  const startPoint = await detectStartPoint(connection, options.mode, set.baseline);
   log(`start point: ${startPoint.kind} (${startPoint.evidence.join('; ')})`);
-  if (!installable(startPoint.kind)) throw new InstallRefused(startPoint);
+  if (!installableKinds.includes(startPoint.kind)) throw new InstallRefused(startPoint);
   const { realtime } = await inventory(connection);
   if (!realtime)
     throw new Error(
       'Realtime has not created realtime.messages yet: the production grants add channel policies on it, install once Realtime is ready'
     );
   const teamFiles = await readTeam(options);
-  const pins = guardPins(options.baseline ?? (await readInstallBaseline(undefined, options.mode)));
-  if (host) return installIntoHost(connection, { options, startPoint, teamFiles, pins, log });
+  const pins = guardPins(set.baseline);
+  if (options.mode === 'host') return installIntoHost(connection, { options, startPoint, teamFiles, pins, log });
   const mode = startPoint.kind === 'empty' ? 'first' : 'upgrade';
-  // 升级一个装过产品迁移的库：产品覆盖的三个函数随平台脚本同一个事务按原样重建
+  // 升级一个装过产品迁移的库：换掉的平台函数随平台脚本同一个事务按原样重建
   const carry = mode === 'upgrade' && startPoint.evidence.includes(productEvidence);
-  const platform = await runPlatform(connection, platformScripts[mode], options, carry);
+  const platform = await runPlatform(connection, platformScripts[mode], options, carry ? set.carried : []);
   log(
     `platform SQL (${mode === 'first' ? 'first install' : 'upgrade'}, one transaction): ${platform.scripts.join(', ')}` +
       (platform.carried.length ?
         `; product overrides kept in the same transaction: ${platform.carried.join(', ')}`
       : '')
   );
-  const team = await runTeam(connection, teamFiles, pins, options.failAfter);
+  const team = await runTeam(connection, teamFiles, pins, options);
   log(
     `team SQL (one transaction per file, client-executable rx_team_* functions, member guard triggers and new client-accessible objects in public checked before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
   );
-  const migrations = await applyMigrations(connection, options.migrations);
+  const migrations = await applyMigrations(connection, options.migrations, options.log);
   log(`product migrations: ${migrations.length} files`);
-  return { startPoint, mode, platform: platform.scripts, team, migrations };
+  const application = await applyMigrations(connection, set.application, options.log);
+  if (application.length) log(`application migrations (${options.application}): ${application.join(', ')}`);
+  return { startPoint, mode, platform: platform.scripts, team, migrations, application };
 }
 
 /**
  * 宿主模式的安装：先标记安装方式（建出 `admin_private` 模式并写上 {@link hostInstallMarker}，中途失败之后也不会被当成另一种方式的库），再逐个
- * 执行团队 SQL，最后执行通用的产品迁移。不执行任何平台脚本，重跑与首次安装是同一条路径。
+ * 执行团队 SQL，最后执行协作包的迁移。不执行任何平台脚本，重跑与首次安装是同一条路径。
  */
 async function installIntoHost(
   connection: InstallConnection,
@@ -995,29 +1066,85 @@ async function installIntoHost(
     `CREATE SCHEMA IF NOT EXISTS admin_private; COMMENT ON SCHEMA admin_private IS ${sqlLiteral(hostInstallMarker)};`
   );
   log('host mode: the platform log sync SQL belongs to the host application, no platform script is run');
-  const team = await runTeam(connection, teamFiles, pins, options.failAfter);
+  const team = await runTeam(connection, teamFiles, pins, options);
   log(`team SQL (one transaction per file, checked before each commit): ${team.join(', ')}`);
-  const migrations = await applyMigrations(connection, options.migrations, exampleMigrations);
-  log(`product migrations: ${migrations.length} files, without the ${exampleMigrations.length} example migrations`);
-  return { startPoint, mode: 'host', platform: [], team, migrations };
+  const migrations = await applyMigrations(connection, options.migrations, options.log);
+  log(`product migrations: ${migrations.length} files`);
+  return { startPoint, mode: 'host', platform: [], team, migrations, application: [] };
+}
+
+/** 生成的应用基线开头的说明。 */
+const applicationComment =
+  "The application's own part of the install baseline: what its migrations add to a database that only has the collaboration package. Generated by rx-admin-collaboration --application-baseline; review every changed line";
+
+/**
+ * 生成应用自己的那部分安装基线（应用目录的 `install-baseline.json`）：在一个空库上装好协作包，记下快照，执行应用的迁移，再记一次，两份的差就是
+ * 应用的部分。不读目录里现有的那一份，第一次生成时它可以还不在。只算不写文件；库留着装好的样子，用完由调用方删掉。
+ *
+ * @remarks
+ * 应用改写协作包的函数与视图，只有这里比得出来：`public`、`rx_team` 与 `admin_private` 三个模式里的定义在应用的迁移前后各记一次
+ * （{@link captureDefinitions}）。安装与核对只比基线里记着的，所以应用的迁移每次改过都要重新生成。`admin_private` 里的表不在比较范围内。
+ *
+ * @param connection - 空库的迁移所有者的单个连接
+ * @param directory - 应用目录，这时只要有 `migrations/*.sql`
+ * @param options - 安装的选项里与装哪一份有关的几项
+ * @returns 应用的基线
+ * @throws Error 应用的迁移写法不对、库不是空的，应用改写或删掉了协作包的函数与视图，或改动了协作包基线里的条目：基线装不下这种改动
+ */
+export async function generateApplicationBaseline(
+  connection: SingleConnection,
+  directory: string,
+  options: Pick<InstallOptions, 'platform' | 'team' | 'migrations' | 'baseline' | 'log'> = {}
+): Promise<ApplicationBaseline> {
+  requireSingleConnection(connection, 'generateApplicationBaseline()');
+  const files = await readApplicationMigrations(directory);
+  const own = options.baseline ?? (await readInstallBaseline());
+  const startPoint = await detectStartPoint(connection, 'standalone', own);
+  if (startPoint.kind !== 'empty')
+    throw new Error(
+      `The application baseline is generated on an empty database, this one is "${startPoint.kind}" (${startPoint.evidence.join('; ')}): leftovers of earlier versions would end up in the baseline. Nothing was run`
+    );
+  await installAdmin(connection, { ...options, baseline: own });
+  const before = await captureInstallSet(connection);
+  const definitions = await captureDefinitions(connection);
+  await applyMigrations(connection, files, options.log);
+  const now = await captureDefinitions(connection);
+  const rewritten = Object.keys(definitions).filter(key => now[key] !== definitions[key]);
+  if (rewritten.length)
+    throw new Error(
+      `The application migrations rewrite or drop functions and views of the collaboration package: ${rewritten.join('; ')}. The only ones an application may replace are ${applicationOverrides.join(' and ')}; give its own functions and views other names`
+    );
+  const part = applicationPart(before, await captureInstallSet(connection), applicationComment);
+  const deviations = await verifyAgainst(connection, mergeApplicationBaseline(own, part), {});
+  if (deviations.length)
+    throw new Error(
+      `The application migrations change objects of the collaboration package, no baseline can hold that: ${deviations.join('; ')}`
+    );
+  return part;
 }
 
 /**
  * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
  * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里做同样的核对，守卫触发器按登记的安装基线）：起点不是「已装好」时拒绝，所以
- * 不能用它在空库、团队 SQL 没装齐、阶段 M 或阶段 C 之前装的、只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「开头到 BEGIN、快照、
+ * 不能用它在空库、平台 SQL 是旧版、团队 SQL 没装齐、阶段 M 或阶段 C 之前装的、只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「开头到 BEGIN、快照、
  * 其余部分、核对、提交」是几条消息，要落在同一个连接上：只收单个连接（{@link SingleConnection}），传连接池时在发出任何语句之前报错；
  * 集成用例经 `test-database.testing.ts` 的 `rerunProductMigrationsOn()` 借出连接再调。
  *
  * @param connection - 迁移所有者的单个连接
  * @param directory - 产品迁移目录，默认 `supabase/migrations`
- * @returns 执行的产品迁移
+ * @param application - 应用目录，与安装时给的一致；它的迁移排在最后
+ * @returns 执行的产品迁移与应用的迁移
  */
-export async function rerunProductMigrations(connection: SingleConnection, directory?: string): Promise<string[]> {
+export async function rerunProductMigrations(
+  connection: SingleConnection,
+  directory?: string,
+  application?: string
+): Promise<string[]> {
   requireSingleConnection(connection, 'rerunProductMigrations()');
-  const startPoint = await detectStartPoint(connection);
+  const set = await resolveInstallSet({ application });
+  const startPoint = await detectStartPoint(connection, 'standalone', set.baseline);
   if (startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
   const files = await readTeam({});
-  await runTeam(connection, files, guardPins(await readInstallBaseline()), undefined);
-  return applyMigrations(connection, directory);
+  await runTeam(connection, files, guardPins(set.baseline));
+  return [...(await applyMigrations(connection, directory)), ...(await applyMigrations(connection, set.application))];
 }

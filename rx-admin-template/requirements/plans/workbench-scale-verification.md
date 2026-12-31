@@ -6,7 +6,7 @@
 - 上一次结果：运行 47676757675（提交 `0fe4fd8b4`，团队页三个窗口改经读取函数之后、合并读取的改动之前），起点落后 100 个版本的合并服务端 p95 超标；定位用的诊断运行 47683429520 与 47686188581 见下文处置一节。再上一次：运行 47668393572（提交 `0b339c1f3`），团队页体积超标与读取耗时随历史增长两项见下文「团队页的两项处置」；改动之前团队页的响应体另在运行 47675812786（提交 `a3b2b5f99`，1000 个版本、小样本，只为量体积）测得。
 - 栈：一次性的 `supabase/postgres:17.6.1.136` 容器（与集成测试、e2e 栈同一镜像）加 `supabase/edge-runtime:v1.74.0` 容器，主服务的限额与线上相同（CPU 软限 1 秒、硬限 2 秒，内存 256 MB）。被测命令全部经 Edge Function；下发、首次载入与团队页是浏览器经 PostgREST 读的只读投影与函数，这里以登录成员的身份直连数据库调用（与 PostgREST 同一个事务形态，`server/pg-read.ts`），不含 HTTP。
 - 脚本：`packages/rx-collaboration/scripts/workbench-scale-benchmark.mjs`（`pnpm nx run rx-collaboration:benchmark-scale`），门槛判定与对照表 `scripts/workbench-scale-report.mjs`。原始数据：[5 万个版本](evidence/workbench-scale-50000-run-47688812552.json)、[1000 个版本](evidence/workbench-scale-1000-run-47688812552.json)；上一次运行（47676757675）的两份见 [5 万](evidence/workbench-scale-50000-run-47676757675.json)、[1000](evidence/workbench-scale-1000-run-47676757675.json)，再上一次（47668393572）见 [5 万](evidence/workbench-scale-50000-2026-12-06.json)、[1000](evidence/workbench-scale-1000-2026-12-06.json)，[改动之前的团队页](evidence/workbench-scale-team-page-before-run-47675812786.json)。
-- 复验：`gh workflow run admin-benchmark.yml --ref <分支>`（本文件合入默认分支之后；输入 `versions`、`samples`、`cap_tiers`、`cap_samples`），结果在运行摘要与 artifact `admin-scale-benchmark`。
+- 复验：`gh workflow run admin-benchmark.yml --ref <分支> -f job=scale`（本文件合入默认分支之后；输入 `versions`、`samples`、`cap_tiers`、`cap_samples`），结果在运行摘要与 artifact `admin-scale-benchmark`。
 
 ## 规模与方法
 

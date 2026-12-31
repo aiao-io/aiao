@@ -27,15 +27,15 @@ import {
 import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
 
-/** 走平台的命令的金样里守卫之外给出的拒绝，写成 `<命令>/<错误码>/<说明>`：平台那一步（生成预览之后）、目录触发器，与发送之前的翻译。 */
+/** 走平台的命令的金样里守卫之外给出的拒绝，写成 `<命令>/<错误码>/<说明>`：平台那一步（生成预览之后）、应用的触发器，与发送之前的翻译。 */
 export const afterGuards: readonly string[] = [
   'candidate/conflict/还有未解决的冲突',
   'candidate/stale/冲突位置已变化，请刷新预览',
   'merge_branch/conflict/与主干有同字段冲突：先更新分支，再合并到主干',
   'merge_branch/checks/合并之后有检查不通过：修改后再推送，或先更新分支',
   'merge_branch/empty/分支上的修改已全部在主干上，没有可合并的修改',
-  'merge_branch/invalid/公开商品的售价超出范围：最多 10 位整数、2 位小数',
-  'merge_branch/invalid/商品的记录标识必须是规范的小写 UUID'
+  'merge_branch/invalid/里程碑「坏标识」的记录标识必须是小写',
+  'merge_branch/invalid/里程碑「超额」的点数超出范围：最多 100 点'
 ];
 
 /** 平台客户端的每个方法对应的平台命令名与请求体的解析。 */

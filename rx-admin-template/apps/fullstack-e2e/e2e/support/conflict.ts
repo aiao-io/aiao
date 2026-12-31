@@ -1,8 +1,6 @@
+import type { Records, StackKeys, WorkspaceKey } from '@aiao/rx-collaboration/testing/e2e';
+import { act, diffRecords, exchangeCommit, state } from '@aiao/rx-collaboration/testing/e2e';
 import type { Page } from '@playwright/test';
-import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
-import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
-import { act, exchangeCommit, state } from './api.js';
-import type { StackKeys, WorkspaceKey } from './types.js';
 
 /** 冲突基线里的一个参与者：页面里登录的账号。 */
 interface Actor {

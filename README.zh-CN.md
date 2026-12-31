@@ -41,7 +41,7 @@
 | 运行时 | 浏览器 (OPFS/IDB) + Node 26+ + Electron + Tauri               |
 
 > [!NOTE]
-> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [183/202 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
+> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [185/210 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
 支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/aiao/issues/new?template=question.yml)。
 
@@ -211,7 +211,7 @@ aiao/
 ### 阶段 1 → 1.0 发布
 
 - **API 与质量门禁**：对外类型冻结，核心包覆盖率 ≥ 90%、其余包 ≥ 80%，保持 Angular / React / Vue 的能力与 API 对称。
-- **发布**：已发布 `v0.0.31` 的系统 schema 为 10，当前源码同为 10；下一次发布的版本与范围由 owner 决定，执行条件见[发布计划](requirements/release-plan.md)。
+- **发布**：已发布 `v0.0.33` 的系统 schema 为 10，当前源码同为 10；下一次发布的版本与范围由 owner 决定，执行条件见[发布计划](requirements/release-plan.md)。
 - **文档与消费验证**：随发布更新 API 参考、迁移指南、兼容矩阵和包组合登记；工作区实现与发布产物分别验证。
 
 ### 1.0 之后

@@ -2,8 +2,17 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { roleIds, rolePresets } from '../roles.js';
+import {
+  applicationOverrides,
+  mergeApplicationBaseline,
+  readApplication,
+  requireOwnDatabase,
+  type ApplicationBaseline,
+  type InstallApplication
+} from './application.js';
 import type { InstallConnection, InstallMode } from './install.js';
 import { packageFiles } from './package-files.js';
+import { platformUpgradeAdvice, platformVerdict, readPlatformState } from './platform-sql.js';
 
 /**
  * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9，ADMIN-US-290 AC#1），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
@@ -21,17 +30,21 @@ import { packageFiles } from './package-files.js';
  *   访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
  *   有工作区的团队在团队行上存着 Admin 的成员规则（最后一名管理员持有六项权限、邀请只能授予五个角色预设）；成员命令开着而守卫有偏差时
  *   另报一条「成员命令开着却没有 Admin 的守卫」；
- * - 存储在 `rx_team`（ADMIN-US-290 阶段 C 的 AC#12）：退役的 Admin 表一张都不在，Admin 的表引用平台存储的外键齐全，`rx_team.records` 上
- *   目录的两个触发器对普通会话生效，Admin 工作台的每个 PR 都有 `pull_meta`（{@link compareTeamStorage}）；
- * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
- *   与触发时机不变；
+ * - 存储在 `rx_team`（ADMIN-US-290 阶段 C 的 AC#12）：退役的 Admin 表一张都不在，Admin 的表引用平台存储的外键齐全，Admin 工作台的每个
+ *   PR 都有 `pull_meta`（{@link compareTeamStorage}）；
+ * - 每张表与视图上的触发器（含挂在平台日志表与 `rx_team.records` 上的）在、对普通会话生效、调用的函数与触发时机不变；
+ * - 独占一个库时，没有函数或视图读了成员数据却不核对邮箱验证（迁移 `202612130280` 的 `unverified_read_paths()`）：应用在两次安装之间手工
+ *   加的也报出来；
  * - 每张表的行级安全开关与策略（含 Realtime 消息表上的频道策略）与基线一致；
  * - 安装集建的两个角色（ADMIN-US-290）：协作专用角色与平台命令入口的角色在、继承与绕过行级安全的属性不变，专用角色经继承的
  *   成员资格加入平台命令入口的角色（登录权由部署步骤设置，不核对）；
  * - 种子数据（AC#2）：平台登记表 `rx_sync_entity` 里的同步登记与基线一致，多出来的登记（测试夹具与 demo 的 SQL 登记的实体）
  *   逐个报出；没被安装集登记的实体在平台日志表与变更历史表里留下的行（demo 的种子数据经同步触发器写进去的）逐表、逐实体报出行数。
  *   夹具与 demo 的表删掉之后这些行仍在平台的系统表里，所以单独核对。这一类偏差以 `seed ` 开头。
- * 有偏差时逐表、逐函数、逐角色指出；空列表才算通过。
+ * 有偏差时逐表、逐函数、逐角色指出；空列表才算通过。平台的日志同步 SQL 齐全但是旧版时（平台 US-250）不往下比：只报这一条，写明旧在哪里、
+ * 去跑安装。退回旧版再升级之后留底的旧日志，客户端碰不到就只提示一句，不算偏差（{@link keptChangeLogs}）。
+ *
+ * 独占一个库、应用带着自己迁移的（`application`，见 `application.ts`），按协作包自己的基线加上应用的那一份核对。
  *
  * 装进别的应用的库（宿主模式，见 `install.ts`）按另一份基线核对（`supabase/install-baseline-host.json`：协作包装上之后多出来或改掉的那些
  * 对象），只看协作包自己的对象（{@link ownSnapshot}）：宿主自己的表、函数、策略、触发器、同步登记与日志都不算偏差，平台的日志同步
@@ -50,12 +63,13 @@ const checkedSchemas = Object.freeze(['public', 'rx_team']);
 /** 模式里对象的键：`public` 的照旧不带模式名，其余带 `<模式>.` 前缀（`n` 是 pg_namespace 的别名）。 */
 const schemaPrefix = "CASE WHEN n.nspname = 'public' THEN '' ELSE n.nspname || '.' END";
 const schemaList = checkedSchemas.map(schema => `'${schema}'`).join(', ');
-/** 产品迁移覆盖的平台函数：核对它们的定义是产品的版本（授权函数、分区函数与变更历史的编辑判定）。 */
-export const productOverrides = Object.freeze([
-  'rx_caller_grants()',
-  'rx_caller_buckets()',
-  'rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)'
-]);
+/** 授权函数：协作包换掉的平台函数，应用不能再换。 */
+export const packageOverride = 'rx_caller_grants()';
+/**
+ * 平台留给部署方换掉的三个函数：授权函数归协作包，分区函数与变更历史的编辑判定归应用（{@link applicationOverrides}）。核对它们的定义摘要；
+ * 应用没有换的，基线里记的是平台默认的那一份。
+ */
+export const productOverrides: readonly string[] = Object.freeze([packageOverride, ...applicationOverrides]);
 /**
  * 产品迁移覆盖的平台团队函数（ADMIN-US-291）：团队 SQL 03 每次执行都把邀请预览建回没有准入的版本，随后的 `202612020245` 再加上宿主应用的
  * 准入。与 {@link productOverrides} 分开：那三个安装时要带着走过平台 SQL，这一个由紧跟着的迁移写回，只核对定义。
@@ -231,40 +245,25 @@ export const teamStorageForeignKeys: readonly StorageForeignKey[] = Object.freez
     references: 'rx_team.candidates'
   }
 ]);
-/**
- * Admin 挂在平台主干内容表 `rx_team.records` 上的目录触发器（ADMIN-US-290 阶段 C 的 AC#11，构建计划 C15，迁移
- * `202612130282_public_catalog.sql`）：校验并认领商品的记录标识（BEFORE），公开商品随合并发布、删掉的商品释放标识（AFTER）。它们必须对普通
- * 会话生效（`tgenabled = 'O'`）：只在复制会话里触发或停用时，合并照样写主干，公开目录却不跟着变、标识也不再跨工作台唯一。
- */
-export const teamStorageTriggers: readonly AdminTeamTrigger[] = Object.freeze([
-  { key: 'rx_team.records.check_catalog_item', function: 'admin_private.check_catalog_item()' },
-  { key: 'rx_team.records.publish_catalog_item', function: 'admin_private.publish_catalog_item()' }
-]);
 /** 存储切到 `rx_team` 之后安装集核对读的事实（{@link captureTeamStorage}）。 */
 export interface TeamStorageFacts {
   /** 还是表的退役表（{@link retiredAdminTables}） */
   readonly retired: readonly string[];
   /** `admin_private` 的表引用 `rx_team` 的外键 */
   readonly foreignKeys: readonly StorageForeignKey[];
-  /** `rx_team.records` 上的目录触发器：键、调用的函数与 `tgenabled` */
-  readonly triggers: readonly (AdminTeamTrigger & { readonly enabled: string })[];
   /** Admin 工作台里没有 `pull_meta` 的 PR（「团队/应用/PR」） */
   readonly pullsWithoutMeta: readonly string[];
 }
 
 /**
  * 存储切到 `rx_team` 之后的核对（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §10.2）：teamStorageOnly（退役的表一张都不在）、
- * teamStorageForeignKeys（{@link teamStorageForeignKeys} 都在，列与被引用的表一致）、目录的两个触发器（{@link teamStorageTriggers}）
- * 在、调用的函数不变、对普通会话生效，以及 pullMetaComplete（Admin 工作台的每个 PR 都有 `pull_meta`）。
+ * teamStorageForeignKeys（{@link teamStorageForeignKeys} 都在，列与被引用的表一致）与 pullMetaComplete（Admin 工作台的每个 PR 都有
+ * `pull_meta`）。挂在 `rx_team.records` 上的触发器记在基线里，与别的触发器一样核对。
  *
  * @param facts - 库里读出的事实
- * @param triggers - 该有的触发器，默认 {@link teamStorageTriggers}；宿主模式不装示例业务，没有目录的触发器，传空数组
  * @returns 逐条偏差；空数组表示通过
  */
-export function compareTeamStorage(
-  facts: TeamStorageFacts,
-  triggers: readonly AdminTeamTrigger[] = teamStorageTriggers
-): string[] {
+export function compareTeamStorage(facts: TeamStorageFacts): string[] {
   const out = facts.retired.map(
     table => `retired table ${table} is still installed (ADMIN-US-290 phase C keeps this data in rx_team)`
   );
@@ -277,19 +276,6 @@ export function compareTeamStorage(
     );
     if (!found)
       out.push(`missing foreign key ${expected.table} (${expected.columns.join(', ')}) -> ${expected.references}`);
-  }
-  for (const expected of triggers) {
-    const found = facts.triggers.find(trigger => trigger.key === expected.key);
-    if (found === undefined) {
-      out.push(`missing team storage trigger ${expected.key} (${expected.function})`);
-      continue;
-    }
-    if (found.function !== expected.function)
-      out.push(`team storage trigger ${expected.key} calls ${found.function} instead of ${expected.function}`);
-    if (found.enabled !== 'O')
-      out.push(
-        `team storage trigger ${expected.key} is not enabled for ordinary sessions (tgenabled ${found.enabled})`
-      );
   }
   for (const pull of facts.pullsWithoutMeta)
     out.push(`pull ${pull} has no pull_meta (every rx_team.pulls row of an Admin workbench needs one)`);
@@ -401,7 +387,7 @@ export interface RoleEntry {
   superuser: boolean;
   memberOf: string[];
 }
-/** 一个触发器：调用的函数、触发时机（`pg_trigger.tgtype`）与是否生效。 */
+/** 一个触发器：调用的函数、触发时机（`pg_trigger.tgtype`）与是否对普通会话生效（停用的、只在复制会话里触发的都不算）。 */
 export interface TriggerEntry {
   function: string;
   type: number;
@@ -478,6 +464,11 @@ async function platformTable(connection: InstallConnection, table: string): Prom
   );
   return rows[0]?.['present'] === true;
 }
+/** 读平台登记表 `rx_sync_entity` 里的同步登记，键是「命名空间.实体」；这张表要已经在。 */
+export const syncRegistrationsSql = `
+      SELECT e.namespace || '.' || e.entity AS key, e.namespace || '.' || e."tableName" AS "table", e."bucketColumn" AS bucket,
+        to_jsonb(e)->>'bucketScope' AS scope
+      FROM public.rx_sync_entity e ORDER BY 1`;
 /** 按实体记行的平台表：同步日志与远端变更历史。 */
 const entityRowTables = Object.freeze(['rx_change', 'rx_change_history']);
 
@@ -523,7 +514,7 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   const triggers: Record<string, TriggerEntry> = {};
   const triggerRows = await connection.query(`
     SELECT ${schemaPrefix} || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function, t.tgtype AS type,
-      t.tgenabled <> 'D' AS enabled
+      t.tgenabled IN ('O', 'A') AS enabled
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname IN (${schemaList}) AND NOT t.tgisinternal`);
@@ -561,10 +552,7 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   for (const row of overrideRows.rows) overrides[String(row['signature'])] = String(row['digest']);
   const registrations: Record<string, RegistrationEntry> = {};
   if (await platformTable(connection, 'rx_sync_entity')) {
-    const registrationRows = await connection.query(`
-      SELECT e.namespace || '.' || e.entity AS key, e.namespace || '.' || e."tableName" AS "table", e."bucketColumn" AS bucket,
-        to_jsonb(e)->>'bucketScope' AS scope
-      FROM public.rx_sync_entity e`);
+    const registrationRows = await connection.query(syncRegistrationsSql);
     for (const row of registrationRows.rows)
       registrations[String(row['key'])] = {
         table: String(row['table']),
@@ -701,6 +689,38 @@ function compareFunctions(baseline: InstallSnapshot, actual: InstallSnapshot, ou
   }
 }
 
+/** 退回旧版再升级（或者没跑退回脚本就换回旧版）之后，上一次换下来的旧日志改成这个名字留底。 */
+const keptChangeLog = /^rx_change_before_rebuild_\d+$/;
+/** 一张表对客户端敞着的地方：行级安全关着，或者核对的哪个角色有哪几项权限；碰不到时为空。 */
+const openTo = ({ rls, privileges }: RelationEntry): string[] => [
+  ...(rls ? [] : ['row level security disabled']),
+  ...Object.entries(privileges).flatMap(([role, names]) => (names.length ? [`${role} [${names.join(', ')}]`] : []))
+];
+
+/**
+ * 留底的旧日志里客户端碰不到的几张，按名称排序：安装集之外的表，却不算偏差，由 {@link verifyInstallSet} 提示一句。平台以后再升级时要从里面取值，不要删。
+ *
+ * @param snapshot - 库里的快照
+ * @returns `public` 里的表名
+ */
+export function keptChangeLogs(snapshot: InstallSnapshot): string[] {
+  return Object.entries(snapshot.relations)
+    .filter(([name, entry]) => keptChangeLog.test(name) && !openTo(entry).length)
+    .map(([name]) => name)
+    .sort();
+}
+
+/** 安装集之外的一张表、视图或序列怎么报；留底的旧日志客户端碰不到时不报。 */
+function extraRelation(name: string, entry: RelationEntry): string[] {
+  if (!keptChangeLog.test(name))
+    return [`extra table or view ${name} (not in the install set: test fixtures, demo SQL or made by hand)`];
+  const open = openTo(entry);
+  if (!open.length) return [];
+  return [
+    `old change log ${name} is open to clients (${open.join(', ')}): run REVOKE ALL ON public.${name} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${name} ENABLE ROW LEVEL SECURITY`
+  ];
+}
+
 function compareRelations(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
   for (const [name, expected] of Object.entries(baseline.relations)) {
     const found = actual.relations[name];
@@ -719,9 +739,8 @@ function compareRelations(baseline: InstallSnapshot, actual: InstallSnapshot, ou
       if (lost.length) out.push(`${role} lost ${lost.join(', ')} on ${name}`);
     }
   }
-  for (const name of Object.keys(actual.relations))
-    if (!baseline.relations[name])
-      out.push(`extra table or view ${name} (not in the install set: test fixtures, demo SQL or made by hand)`);
+  for (const [name, entry] of Object.entries(actual.relations))
+    if (!baseline.relations[name]) out.push(...extraRelation(name, entry));
 }
 
 function compareTriggers(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
@@ -1054,8 +1073,8 @@ export async function verifyTeamMemberGuards(
 }
 
 /**
- * 读存储切到 `rx_team` 之后的事实（{@link compareTeamStorage}）：退役的表、`admin_private` 引用 `rx_team` 的外键、`rx_team.records` 上的
- * 目录触发器，以及 Admin 工作台里没有 `pull_meta` 的 PR（至多 100 个；附表或平台的 PR 表还不在时没有）。只读目录与这两张表，不改库。
+ * 读存储切到 `rx_team` 之后的事实（{@link compareTeamStorage}）：退役的表、`admin_private` 引用 `rx_team` 的外键，以及 Admin 工作台里没有
+ * `pull_meta` 的 PR（至多 100 个；附表或平台的 PR 表还不在时没有）。只读目录与这两张表，不改库。
  *
  * @param connection - 迁移所有者的连接
  * @returns 库里的事实
@@ -1075,14 +1094,6 @@ export async function captureTeamStorage(connection: InstallConnection): Promise
       JOIN pg_catalog.pg_class rc ON rc.oid = k.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid = rc.relnamespace
     WHERE k.contype = 'f' AND n.nspname = 'admin_private' AND rn.nspname = 'rx_team'
     ORDER BY 1, 3, 2`);
-  const triggers = await connection.query(`
-    SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
-      t.tgenabled::text AS enabled
-    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'rx_team' AND c.relname = 'records' AND NOT t.tgisinternal
-      AND t.tgname = ANY (ARRAY[${teamStorageTriggers.map(trigger => literal(trigger.key.slice(trigger.key.lastIndexOf('.') + 1))).join(', ')}]::text[])
-    ORDER BY 1`);
   const { rows: present } = await connection.query(
     `SELECT pg_catalog.to_regclass('admin_private.pull_meta') IS NOT NULL AND pg_catalog.to_regclass('rx_team.pulls') IS NOT NULL
        AND pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS present`
@@ -1105,11 +1116,6 @@ export async function captureTeamStorage(connection: InstallConnection): Promise
       columns: row['columns'] as string[],
       references: String(row['references'])
     })),
-    triggers: triggers.rows.map(row => ({
-      key: String(row['key']),
-      function: String(row['function']),
-      enabled: String(row['enabled'])
-    })),
     pullsWithoutMeta: pulls.map(row => String(row['pull']))
   };
 }
@@ -1124,9 +1130,25 @@ export async function installBaselineFile(from?: string, mode: InstallMode = 'st
   return path.join((await packageFiles(from)).supabase, baselineFiles[mode]);
 }
 
-/** 读取登记的基线：给出文件时读它，否则读这种安装方式的那一份。 */
+/** 读取登记的基线：给出文件时读它，否则读协作包在这种安装方式下的那一份。带应用目录安装时，应用的那一份加在它上面。 */
 export async function readInstallBaseline(file?: string, mode: InstallMode = 'standalone'): Promise<InstallBaseline> {
   return JSON.parse(await readFile(file ?? (await installBaselineFile(undefined, mode)), 'utf8')) as InstallBaseline;
+}
+
+/**
+ * 一次安装要核对的基线：没有应用时是这种安装方式登记的那一份；带应用目录时是协作包自己的那一份加上应用的。
+ *
+ * @param options - 安装方式；`baseline` 给出时代替登记的那一份（带应用目录时它是协作包自己的部分）
+ * @param application - 读好的应用目录
+ * @returns 合起来的基线
+ * @throws Error 应用改写了协作包的条目
+ */
+export async function installSetBaseline(
+  { mode, baseline }: Pick<VerifyInstallOptions, 'mode' | 'baseline'>,
+  application: InstallApplication | undefined
+): Promise<InstallBaseline> {
+  const own = baseline ?? (await readInstallBaseline(undefined, mode));
+  return application ? mergeApplicationBaseline(own, application.baseline) : own;
 }
 
 /** 快照里按名字登记的几节。 */
@@ -1161,6 +1183,43 @@ export function snapshotDelta(before: InstallSnapshot, after: InstallSnapshot): 
 }
 
 /**
+ * 应用自己的那部分基线：执行应用的迁移之前与之后两份快照的差，不带角色与成员命令的守卫。
+ *
+ * @param before - 只装了协作包的快照
+ * @param after - 再执行应用迁移之后的快照
+ * @param comment - 写在开头的说明
+ * @returns 应用目录里 `install-baseline.json` 的内容
+ */
+export function applicationPart(before: InstallSnapshot, after: InstallSnapshot, comment: string): ApplicationBaseline {
+  const { functions, relations, triggers, policies, overrides, registrations } = snapshotDelta(before, after);
+  return { $comment: comment, functions, relations, triggers, policies, overrides, registrations };
+}
+
+/**
+ * 协作包用到的三个模式里每个函数与视图的定义摘要，键带类别与模式名。快照（{@link captureInstallSet}）只给少数几个函数记摘要，别的只记谁能用，
+ * `admin_private` 的多数对象根本不看：应用把读取判定 `can_read()` 换成恒真，它认不出来。生成应用基线时在应用的迁移前后各取一份来比。
+ *
+ * @param connection - 迁移所有者的连接，只读
+ * @returns 摘要；不含应用可以换掉的两个平台函数（{@link applicationOverrides}）
+ */
+export async function captureDefinitions(connection: InstallConnection): Promise<Record<string, string>> {
+  const { rows } = await connection.query(`
+    WITH area AS (SELECT oid, nspname FROM pg_catalog.pg_namespace WHERE nspname IN (${schemaList}, 'admin_private'))
+    SELECT d.key, d.digest FROM (
+      SELECT 'function ' || area.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS key,
+        pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS digest
+      FROM pg_catalog.pg_proc p JOIN area ON area.oid = p.pronamespace WHERE p.prokind <> 'a'
+      UNION ALL
+      SELECT 'view ' || area.nspname || '.' || c.relname,
+        pg_catalog.md5(pg_catalog.pg_get_viewdef(c.oid) || coalesce(c.reloptions::text, ''))
+      FROM pg_catalog.pg_class c JOIN area ON area.oid = c.relnamespace WHERE c.relkind = 'v'
+    ) d
+    WHERE d.key <> ALL (ARRAY[${applicationOverrides.map(signature => literal(`function public.${signature}`)).join(', ')}])
+    ORDER BY d.key COLLATE "C"`);
+  return Object.fromEntries(rows.map(row => [String(row['key']), String(row['digest'])]));
+}
+
+/**
  * 宿主模式核对时只看协作包自己的对象：基线里登记的，加上 `rx_team` 模式里的函数与表（这个模式归协作包，多出来的照样报出）。宿主可以在
  * `rx_team` 的表上挂自己的触发器与策略（名字不要以 `admin_` 开头），它们不算偏差。
  *
@@ -1185,26 +1244,80 @@ export function ownSnapshot(baseline: InstallSnapshot, actual: InstallSnapshot):
 export interface VerifyInstallOptions {
   /** 安装方式，默认 `standalone`；与安装时用的一致。 */
   readonly mode?: InstallMode;
-  /** 登记的基线，默认读这种安装方式的那一份。 */
+  /** 应用目录（`application.ts`）；与安装时用的一致。宿主模式不能给。 */
+  readonly application?: string;
+  /** 登记的基线，默认读这种安装方式的那一份；带应用目录时是协作包自己的那一部分。 */
   readonly baseline?: InstallBaseline;
+  /** 逐行收提示：不算偏差、部署方该知道的事（{@link keptChangeLogs}）。不给时不提示。 */
+  readonly log?: (line: string) => void;
+}
+
+/** 核对读取权限的函数（迁移 `202612130280_read_policy_verified.sql`）。 */
+const readCheckFunction = 'admin_private.unverified_read_paths()';
+
+/**
+ * 读了成员数据却不核对邮箱验证的函数与视图，逐条报成偏差。安装时每份迁移自己核对过，这里抓的是之后手工加进去或改过的。
+ */
+async function unverifiedReads(connection: InstallConnection): Promise<string[]> {
+  const { rows: present } = await connection.query(
+    `SELECT pg_catalog.to_regprocedure('${readCheckFunction}') IS NOT NULL AS present`
+  );
+  if (present[0]?.['present'] !== true) return [`missing function ${readCheckFunction}`];
+  const { rows } = await connection.query(`SELECT path FROM ${readCheckFunction} AS path`);
+  return rows.map(row => `${String(row['path'])} reads member data without checking email verification`);
 }
 
 /**
- * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}）与存储在 `rx_team`
- * （{@link compareTeamStorage}），返回逐条偏差（空数组表示通过）。宿主模式只看协作包自己的对象（{@link ownSnapshot}），也不看种子数据。
+ * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}）、存储在 `rx_team`
+ * （{@link compareTeamStorage}）与读取权限，返回逐条偏差（空数组表示通过）。宿主模式只看协作包自己的对象（{@link ownSnapshot}），不看种子
+ * 数据，也不核对宿主的读取权限。平台的日志同步 SQL 齐全但是旧版时只返回一条：要先升级，逐个对象的偏差都由它来。
+ *
+ * @param connection - 迁移所有者的连接，只读
+ * @param options - 安装方式、应用目录、基线与收提示的函数
+ * @returns 逐条偏差；留底的旧日志这类提示不在里面，经 `options.log` 交出
+ * @throws Error 宿主模式给了应用目录、应用目录写法不对，或应用改写了协作包的条目：都在读库之前
  */
 export async function verifyInstallSet(
   connection: InstallConnection,
   options: VerifyInstallOptions = {}
 ): Promise<string[]> {
-  const host = options.mode === 'host';
-  const expected = options.baseline ?? (await readInstallBaseline(undefined, options.mode));
+  const { mode, application, log } = options;
+  requireOwnDatabase(mode, application);
+  const loaded = application === undefined ? undefined : await readApplication(application);
+  return verifyAgainst(connection, await installSetBaseline(options, loaded), { mode, log });
+}
+
+/**
+ * {@link verifyInstallSet} 里读库的那一半：按给出的整份基线核对。
+ *
+ * @param connection - 迁移所有者的连接，只读
+ * @param expected - 合起来的基线（{@link installSetBaseline}）
+ * @param options - 安装方式与收提示的函数
+ * @returns 逐条偏差
+ */
+export async function verifyAgainst(
+  connection: InstallConnection,
+  expected: InstallBaseline,
+  { mode, log }: Pick<VerifyInstallOptions, 'mode' | 'log'>
+): Promise<string[]> {
+  const host = mode === 'host';
   const pins = requireMemberGuards(expected);
-  const actual = await captureInstallSet(connection);
+  const platform = platformVerdict(await readPlatformState(connection));
+  if (platform.kind === 'outdated')
+    return [
+      `the platform log sync SQL is an older version than this package (${platform.evidence.join('; ')}): ${platformUpgradeAdvice[host ? 'host' : 'standalone']}`
+    ];
+  const captured = await captureInstallSet(connection);
+  const actual = host ? ownSnapshot(expected, captured) : captured;
+  for (const name of keptChangeLogs(actual))
+    log?.(
+      `note: public.${name} keeps the change log an earlier upgrade replaced, clients cannot read it; keep it, a later platform upgrade takes values from it`
+    );
   const seeds = host ? [] : await captureSeedRows(connection, Object.keys(expected.registrations));
   return [
-    ...compareInstallSet(expected, host ? ownSnapshot(expected, actual) : actual, seeds),
-    ...(await verifyTeamMemberGuards(connection, actual, pins)),
-    ...compareTeamStorage(await captureTeamStorage(connection), host ? [] : teamStorageTriggers)
+    ...compareInstallSet(expected, actual, seeds),
+    ...(await verifyTeamMemberGuards(connection, captured, pins)),
+    ...compareTeamStorage(await captureTeamStorage(connection)),
+    ...(host ? [] : await unverifiedReads(connection))
   ];
 }

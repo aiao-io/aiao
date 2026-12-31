@@ -12,6 +12,7 @@ import {
   updateProblems,
   type UpdateCopyInput
 } from './branch-update.js';
+import { twinSchema } from './team-entities.testing.js';
 
 /** 一条分类记录（落库形态之外的系统字段按需带上）。 */
 const category = (name: string, description: string | null = null, extra: Record<string, string> = {}) => ({
@@ -232,6 +233,29 @@ describe('更新前的定向检查（ADMIN-US-256 AC#6）', () => {
         label: '分类名',
         message: '名称必须唯一',
         other: { recordId: 'theirs', name: '电脑' }
+      }
+    ]);
+  });
+
+  it('我的与主干的两条记录一对一关联了同一条：同样写明是哪两条、哪个字段', () => {
+    const asset = (name: string, twinId: string | null) => ({
+      entity: 'Asset',
+      fields: { name, categoryId: 'c', twinId }
+    });
+    const problems = updateProblems(twinSchema, {
+      merged: { mine: asset('我的', 'spare'), theirs: asset('主干的', 'spare') },
+      touched: ['mine', 'theirs'],
+      related: { c: category('电脑', null), spare: asset('备机', null) },
+      known: ['c', 'spare'],
+      mine: new Set(['mine'])
+    });
+    expect(problems).toMatchObject([
+      {
+        recordId: 'mine',
+        field: 'twinId',
+        label: '备机',
+        message: '取值必须唯一',
+        other: { recordId: 'theirs', name: '主干的' }
       }
     ]);
   });

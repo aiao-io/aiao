@@ -17,6 +17,23 @@ DO $$ BEGIN RAISE EXCEPTION 'missing -v sql_dir (run via run-supabase-sql-securi
 
 BEGIN;
 
+-- 全部用例共用一个事务，先独占升级脚本要独占的那些表：前面的用例改过某张表的权限之后，自动清理再碰上这张表就会一直等
+-- 这个事务，后面升级脚本要独占它时两边互相等死。已经锁着的表，自动清理会跳过
+DO $$
+BEGIN
+  EXECUTE (
+    SELECT 'LOCK TABLE ' || pg_catalog.string_agg(rel.oid::regclass::text, ', ') || ' IN ACCESS EXCLUSIVE MODE'
+    FROM pg_catalog.pg_class AS rel
+    WHERE rel.relkind IN ('r', 'p') AND pg_catalog.pg_has_role(rel.relowner, 'USAGE') AND (
+      rel.relnamespace = 'public'::regnamespace
+      OR rel.oid IN (
+        SELECT tgrelid FROM pg_catalog.pg_trigger WHERE tgfoid = pg_catalog.to_regprocedure('public.rx_log_change_trigger()')
+      )
+    )
+  );
+END;
+$$;
+
 DROP SCHEMA IF EXISTS rx_sql_regression CASCADE;
 DROP SCHEMA IF EXISTS rx_sql_function_shadow CASCADE;
 DROP SCHEMA IF EXISTS rx_sql_catalog_shadow CASCADE;
@@ -374,6 +391,9 @@ VALUES ('open-1', 'original'), ('open-deletable-1', 'original');
 
 SELECT public.rx_enable_sync_for_table('rls_hidden_ids', 'rx_sql_regression', 'RlsHiddenId');
 SELECT public.rx_enable_sync_for_table('push_open_ids', 'rx_sql_regression', 'PushOpen');
+SELECT public.rx_enable_sync_for_table('text_ids', 'rx_sql_regression', 'TextEntity');
+CREATE TABLE rx_sql_regression.unsynced_ids (id text PRIMARY KEY, value text);
+GRANT ALL ON rx_sql_regression.unsynced_ids TO authenticated;
 
 -- UPDATE 推送语义（US-220）的夹具：owner 型 RLS、共享编辑型 RLS、三种被拒形态、全可空列表
 CREATE TABLE rx_sql_regression.rls_update_owner (
@@ -504,6 +524,7 @@ BEGIN
 END;
 $$;
 
+SELECT public.rx_enable_sync_for_table('idempotency_probe', 'rx_sql_regression', 'IdempotencyProbe');
 CREATE TRIGGER count_idempotency_effect
 AFTER INSERT OR UPDATE ON rx_sql_regression.idempotency_probe
 FOR EACH ROW EXECUTE FUNCTION rx_sql_regression.count_idempotency_effect();
@@ -549,6 +570,7 @@ CREATE TABLE rx_sql_regression.unique_conflict_ids (
   unique_value text NOT NULL UNIQUE
 );
 
+SELECT public.rx_enable_sync_for_table('unique_conflict_ids', 'rx_sql_regression', 'UniqueConflict');
 INSERT INTO rx_sql_regression.unique_conflict_ids (id, unique_value)
 VALUES ('unique-conflict-seed', 'taken');
 
@@ -1421,7 +1443,7 @@ BEGIN
       '[{"schema":"rx_sql_regression","table":"rls_owned_ids","ids":["owned-by-b"]}]'::jsonb,
       '[{
         "namespace":"rx_sql_regression",
-        "entity":"RlsOwnedProbe",
+        "entity":"RlsOwnedId",
         "schema":"rx_sql_regression",
         "table":"rls_owned_ids",
         "entityId":"owned-by-b",
@@ -1561,8 +1583,9 @@ BEGIN
   );
   PERFORM rx_sql_regression.assert_true(mutation_result->>'deleted' = '0', 'gone delete must report deleted = 0');
   PERFORM rx_sql_regression.assert_true(
-    (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = 'sql-delete-gone-client') = 1,
-    'gone delete must still log the DELETE'
+    (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = 'sql-delete-gone-client') = 0
+      AND mutation_result->'change_id_mapping'->0->>'localId' = '750001',
+    'gone delete must not log anything but still get a receipt'
   );
 
   -- ② 一条真删、一条已不存在：部分零行同样幂等成功
@@ -1602,20 +1625,21 @@ BEGIN
     'partially gone delete must still delete the existing row'
   );
   PERFORM rx_sql_regression.assert_true(
-    (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = 'sql-delete-gone-client') = 3,
-    'partially gone delete must log both DELETEs'
+    (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = 'sql-delete-gone-client') = 1
+      AND pg_catalog.jsonb_array_length(mutation_result->'change_id_mapping') = 2,
+    'partially gone delete must log only the real DELETE and receipt both'
   );
 
   -- ③ 非同步表上的零行删除：探针拒绝判定，整批失败
   BEGIN
     PERFORM public.rx_mutations(
       '[]'::jsonb,
-      '[{"schema":"rx_sql_regression","table":"text_ids","ids":["text-gone-1"]}]'::jsonb,
+      '[{"schema":"rx_sql_regression","table":"unsynced_ids","ids":["text-gone-1"]}]'::jsonb,
       '[{
         "namespace":"rx_sql_regression",
-        "entity":"TextEntity",
+        "entity":"UnsyncedEntity",
         "schema":"rx_sql_regression",
-        "table":"text_ids",
+        "table":"unsynced_ids",
         "entityId":"text-gone-1",
         "type":"DELETE",
         "inversePatch":{"id":"text-gone-1","value":"gone"},
@@ -1626,12 +1650,12 @@ BEGIN
       true
     );
   EXCEPTION
-    WHEN invalid_parameter_value THEN
+    WHEN SQLSTATE 'RX002' THEN
       probe_rejected := true;
   END;
   PERFORM rx_sql_regression.assert_true(
     probe_rejected,
-    'zero-row delete on a non-sync table must raise 22023 from the existence probe'
+    'a push to a table that is not registered for sync must raise RX002'
   );
   PERFORM rx_sql_regression.assert_true(
     NOT EXISTS (SELECT 1 FROM public.rx_change WHERE "clientId" = 'sql-delete-gone-client' AND "localId" = 750004),
@@ -1834,7 +1858,10 @@ BEGIN
     ),
     true
   );
-  PERFORM rx_sql_regression.assert_true(mutation_result->>'changes' = '3', 'compacted push must log all three changes');
+  PERFORM rx_sql_regression.assert_true(
+    mutation_result->>'changes' = '1' AND pg_catalog.jsonb_array_length(mutation_result->'change_id_mapping') = 3,
+    'compacted push must log one net change and receipt all three'
+  );
   PERFORM rx_sql_regression.assert_true(
     EXISTS (SELECT 1 FROM rx_sql_regression.push_open_ids WHERE id = 'open-int-5' AND value = 'compacted'),
     'compacted push must apply the single write'
@@ -2748,23 +2775,24 @@ DECLARE
   v_result jsonb;
   v_user jsonb;
   v_card jsonb;
-  v_previous_captured text := COALESCE(pg_catalog.current_setting('rx.captured_deletes', true), '');
+  v_logged bigint;
+  v_previous_push text := COALESCE(pg_catalog.current_setting('rx.push', true), '');
 BEGIN
   PERFORM rx_sql_regression.clear_change_log(ARRAY['sql-deferred-cycle-client']);
 
-  -- 实现前核实：子事务回滚时，rx.captured_deletes 的事务级设置一起撤销（补写失败整轮回滚靠它不留脏的删除捕获）
-  PERFORM pg_catalog.set_config('rx.captured_deletes', '{}', true);
+  -- 实现前核实：子事务回滚时，rx.push 的事务级设置一起撤销（推送中途失败，后面的直写照样当场写日志）
+  PERFORM pg_catalog.set_config('rx.push', '', true);
   BEGIN
-    PERFORM pg_catalog.set_config('rx.captured_deletes', '{"leaked":true}', true);
+    PERFORM pg_catalog.set_config('rx.push', 'on', true);
     RAISE EXCEPTION USING ERRCODE = 'RX004', MESSAGE = 'probe';
   EXCEPTION
     WHEN SQLSTATE 'RX004' THEN NULL;
   END;
   PERFORM rx_sql_regression.assert_true(
-    pg_catalog.current_setting('rx.captured_deletes', true) = '{}',
-    'deferred-cycle: a rolled-back subtransaction must also roll back rx.captured_deletes'
+    pg_catalog.current_setting('rx.push', true) = '',
+    'deferred-cycle: a rolled-back subtransaction must also roll back rx.push'
   );
-  PERFORM pg_catalog.set_config('rx.captured_deletes', v_previous_captured, true);
+  PERFORM pg_catalog.set_config('rx.push', v_previous_push, true);
 
   -- AC#6：一次调用里互相引用的用户与证件，带延迟列：两行都写入，复合外键成立，日志的 afterData 是最终值
   v_pair_upserts := '[
@@ -2795,13 +2823,14 @@ BEGIN
   );
 
   -- AC#10：同一次调用重复执行：幂等，没有重复写入与重复日志
+  SELECT pg_catalog.count(*) INTO v_logged FROM public.rx_change WHERE "clientId" = 'sql-deferred-cycle-client';
   v_result := public.rx_mutations(
     p_upserts => v_pair_upserts, p_changes => v_pair_changes, p_skip_sync => true, p_receipts => true,
     p_deferred_columns => v_deferred
   );
   PERFORM rx_sql_regression.assert_true(
     (SELECT pg_catalog.bool_and(value->>'status' = 'applied') FROM pg_catalog.jsonb_array_elements(v_result->'entity_results'))
-      AND (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = 'sql-deferred-cycle-client') = 2
+      AND (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = 'sql-deferred-cycle-client') = v_logged
       AND (SELECT pg_catalog.count(*) FROM rx_sql_regression.cycle_users WHERE id = 'cu-1') = 1,
     pg_catalog.format('deferred-cycle: replaying the call must be idempotent: %s', v_result)
   );
@@ -3541,7 +3570,7 @@ DECLARE
   suffix text;
   deletes jsonb;
   previous_sync text := COALESCE(pg_catalog.current_setting('rx.sync_enabled', true), '');
-  previous_deletes text := COALESCE(pg_catalog.current_setting('rx.captured_deletes', true), '');
+  previous_push text := COALESCE(pg_catalog.current_setting('rx.push', true), '');
 BEGIN
   FOREACH parent_first IN ARRAY ARRAY[true, false] LOOP
     suffix := CASE WHEN parent_first THEN 'parent-first' ELSE 'child-first' END;
@@ -3572,7 +3601,7 @@ BEGIN
   END LOOP;
   PERFORM rx_sql_regression.assert_true(
     COALESCE(pg_catalog.current_setting('rx.sync_enabled', true), '') = previous_sync
-      AND COALESCE(pg_catalog.current_setting('rx.captured_deletes', true), '') = previous_deletes,
+      AND COALESCE(pg_catalog.current_setting('rx.push', true), '') = previous_push,
     'mutation context must be restored before the next call in the same transaction'
   );
   INSERT INTO rx_sql_regression.cascade_parent_ids (id, value) VALUES ('after-cascade-push', 'native');
@@ -3625,9 +3654,9 @@ BEGIN
   PERFORM rx_sql_regression.assert_true(
     (SELECT pg_catalog.count(*) FROM public.rx_change
       WHERE entity = 'CascadeUuidNode' AND type = 'DELETE'
-        AND "entityId" IN ('FEDCBA00-0000-4000-8000-000000000001', 'FEDCBA00-0000-4000-8000-000000000002')
+        AND "entityId" IN ('fedcba00-0000-4000-8000-000000000001', 'fedcba00-0000-4000-8000-000000000002')
         AND "clientId" IS NOT NULL AND "snapshotComplete"
-        AND "beforeData"->>'id' = pg_catalog.lower("entityId")) = 2,
+        AND "beforeData"->>'id' = "entityId") = 2,
     'uppercase UUID cascade replay must preserve both source mappings and complete snapshots without duplicate logs'
   );
 END;
@@ -3666,9 +3695,12 @@ BEGIN
   );
   FOREACH row_id IN ARRAY ARRAY['mixed-created-child', 'mixed-updated-child'] LOOP
     PERFORM rx_sql_regression.assert_true(
-      (SELECT pg_catalog.min(id) FILTER (WHERE type = 'DELETE') > pg_catalog.max(id) FILTER (WHERE type != 'DELETE')
-       FROM public.rx_change WHERE namespace = 'rx_sql_regression' AND entity = 'CascadeChild' AND "entityId" = row_id),
-      row_id || ': the final implicit DELETE must follow every source INSERT/UPDATE'
+      -- 同一次推送里建了又随父行没了的，等于没建：不写日志，回执报被拒
+      (SELECT pg_catalog.count(*) = CASE row_id WHEN 'mixed-created-child' THEN 0 ELSE 1 END
+          AND COALESCE(pg_catalog.bool_and(type = 'DELETE' AND "clientId" IS NULL), true)
+       FROM public.rx_change WHERE namespace = 'rx_sql_regression' AND entity = 'CascadeChild' AND "entityId" = row_id
+         AND NOT (row_id = 'mixed-updated-child' AND type = 'INSERT')),
+      row_id || ': only the final implicit DELETE may be logged by the push'
     );
   END LOOP;
 END;
@@ -3768,7 +3800,7 @@ END;
 $$;
 
 -- 隐藏子行带 inversePatch 时，它被允许的父删除级联删掉，最终 DELETE 快照必须是服务端真实 OLD（含 id）。
--- 只靠客户端 inversePatch 拼出的快照缺 id，按 id 过滤的拉取会漏掉这条删除。
+-- 只靠客户端 inversePatch 拼出的快照缺 id，按 id 过滤的拉取会当它不符合条件，给出的删除不带内容。
 CREATE FUNCTION rx_sql_regression.test_cascade_hidden_inverse_patch()
 RETURNS void
 LANGUAGE plpgsql
@@ -3814,8 +3846,8 @@ BEGIN
     (SELECT pg_catalog.count(*) FROM public.rx_pull_changes(
       0, 100, 'rx_sql_regression', 'CascadeHiddenChild', 'main',
       '{"combinator":"and","rules":[{"field":"id","operator":"=","value":"hidden-inverse-child"}]}'
-    ) WHERE type = 'DELETE') = 1,
-    'filtered pull by id must return the hidden child DELETE'
+    ) WHERE type = 'DELETE' AND "beforeData"->>'id' = 'hidden-inverse-child') = 1,
+    'filtered pull by id must return the hidden child DELETE with its content'
   );
 END;
 $$;
@@ -3946,16 +3978,16 @@ BEGIN
   END;
   PERFORM rx_sql_regression.assert_true(direct_insert_denied, 'production-change-grants: direct INSERT into rx_change must raise 42501');
 
-  -- 2. 客户端直调 rx_insert_changes → 42501（守卫未开）
+  -- 2. 客户端直调内部函数 rx_finish_push → 42501，它只由 rx_mutations 调用
   BEGIN
-    PERFORM public.rx_insert_changes('[]'::jsonb);
+    PERFORM public.rx_finish_push('[]'::jsonb, '{}'::jsonb, '[]'::jsonb, '{}'::jsonb, true);
   EXCEPTION
     WHEN insufficient_privilege THEN
       GET STACKED DIAGNOSTICS helper_denied_message = MESSAGE_TEXT;
   END;
   PERFORM rx_sql_regression.assert_true(
-    helper_denied_message = 'rx: rx_insert_changes may only be called by rx_mutations',
-    pg_catalog.format('production-change-grants: direct rx_insert_changes call must raise the guard 42501: %s', helper_denied_message)
+    helper_denied_message = 'rx: rx_finish_push may only be called by rx_mutations',
+    pg_catalog.format('production-change-grants: a direct rx_finish_push call must raise 42501: %s', helper_denied_message)
   );
 
   -- 3. 推送非 main 分支日志 → 成功，日志 +1（AC#18）
@@ -4071,10 +4103,10 @@ BEGIN
   SELECT p.prosecdef, 'search_path=pg_catalog, pg_temp' = ANY(p.proconfig)
   INTO helper_definer, helper_search_path_pinned
   FROM pg_catalog.pg_proc AS p
-  WHERE p.oid = pg_catalog.to_regprocedure('public.rx_insert_changes(jsonb)');
+  WHERE p.oid = pg_catalog.to_regprocedure('public.rx_finish_push(jsonb, jsonb, jsonb, jsonb, boolean)');
   PERFORM rx_sql_regression.assert_true(trigger_definer, 'production-change-grants: rx_log_change_trigger must be SECURITY DEFINER');
-  PERFORM rx_sql_regression.assert_true(helper_definer, 'production-change-grants: rx_insert_changes must be SECURITY DEFINER');
-  PERFORM rx_sql_regression.assert_true(helper_search_path_pinned, 'production-change-grants: rx_insert_changes must pin search_path');
+  PERFORM rx_sql_regression.assert_true(helper_definer, 'production-change-grants: rx_finish_push must be SECURITY DEFINER');
+  PERFORM rx_sql_regression.assert_true(helper_search_path_pinned, 'production-change-grants: rx_finish_push must pin search_path');
 END;
 $$;
 
@@ -6183,7 +6215,11 @@ BEGIN
       'public.rx_jsonb_matches_filter(jsonb, jsonb)'::regprocedure,
       'public.rx_selectable_columns(text, text)'::regprocedure,
       'public.rx_assert_snapshot_filter_columns(jsonb, text[])'::regprocedure,
-      'public.rx_selectable_row_expression(text[])'::regprocedure
+      'public.rx_selectable_row_expression(text[])'::regprocedure,
+      -- 分区拉取以调用者身份换时间的写法（US-250）：只读系统目录，不读业务表
+      'public.rx_time_columns(oid)'::regprocedure,
+      'public.rx_mark_utc(jsonb, text[])'::regprocedure,
+      'public.rx_utc_time(jsonb)'::regprocedure
     )
     AND pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE');
   PERFORM rx_sql_regression.assert_true(

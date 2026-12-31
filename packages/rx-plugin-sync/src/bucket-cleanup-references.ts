@@ -10,14 +10,14 @@ import {
 } from '@aiao/rx';
 
 /** 一次查询最多带多少个被引用的值：SQLite 的绑定参数有上限 */
-const REFERENCE_QUERY_CHUNK = 500;
+export const REFERENCE_QUERY_CHUNK = 500;
 
 /**
- * 指向某个实体、删被引用行时会失败的一条外键
+ * 指向某个实体的一条外键
  *
  * @internal
  */
-export interface BlockingForeignKey {
+export interface ReferencingForeignKey {
   /** 持有外键的实体 */
   readonly EntityType: EntityType;
   /** 持有外键的仓库 */
@@ -26,7 +26,14 @@ export interface BlockingForeignKey {
   readonly properties: readonly string[];
   /** 被引用实体上对应的属性 */
   readonly mappedProperties: readonly string[];
+  /** 删被引用行时的动作；实体级外键没写时为 `undefined` */
+  readonly onDelete: string | undefined;
+  /** 改被引用列时的动作；实体级外键没写时为 `undefined` */
+  readonly onUpdate: string | undefined;
 }
+
+/** 读出靠一条外键引用着这些行的行 */
+export type ReferencingReader = (foreignKey: ReferencingForeignKey, parents: readonly object[]) => Promise<object[]>;
 
 /** 一行要删的本地行：映射表里存的实体身份与本地实体 */
 export interface CleanupCandidate {
@@ -60,29 +67,48 @@ const holdsForeignKey = (relation: EntityRelationMetadata): boolean =>
 export function blockingForeignKeysTo(
   entities: readonly EntityType[],
   target: RepositoryIdentifier
-): BlockingForeignKey[] {
+): ReferencingForeignKey[] {
+  return foreignKeysTo(entities, target, blocksDelete);
+}
+
+/**
+ * 指向 `target`、删除动作符合要求的外键
+ *
+ * @param entities - 本实例的全部实体
+ * @param target - 被引用的仓库
+ * @param accepts - 要哪些删除动作；实体级外键没写动作时传入 `undefined`
+ *
+ * @internal
+ */
+export function foreignKeysTo(
+  entities: readonly EntityType[],
+  target: RepositoryIdentifier,
+  accepts: (action: string | undefined) => boolean
+): ReferencingForeignKey[] {
   return entities.flatMap(EntityType => {
     const metadata = getEntityMetadata(EntityType);
     const repository = { namespace: metadata.namespace, entity: metadata.name };
     const pointsAtTarget = (mapped: { mappedEntity: string; mappedNamespace?: string }): boolean =>
       mapped.mappedEntity === target.entity && (mapped.mappedNamespace || metadata.namespace) === target.namespace;
     const relations = [...metadata.relationMap]
-      .filter(
-        ([, relation]) => holdsForeignKey(relation) && pointsAtTarget(relation) && blocksDelete(relation.onDelete)
-      )
-      .map(([relationName]) => ({
+      .filter(([, relation]) => holdsForeignKey(relation) && pointsAtTarget(relation) && accepts(relation.onDelete))
+      .map(([relationName, relation]) => ({
         EntityType,
         repository,
         properties: [`${relationName}Id`],
-        mappedProperties: ['id']
+        mappedProperties: ['id'],
+        onDelete: relation.onDelete,
+        onUpdate: relation.onUpdate
       }));
     const composites = metadata.foreignKeys
-      .filter(foreignKey => pointsAtTarget(foreignKey) && blocksDelete(foreignKey.onDelete))
+      .filter(foreignKey => pointsAtTarget(foreignKey) && accepts(foreignKey.onDelete))
       .map(foreignKey => ({
         EntityType,
         repository,
         properties: foreignKey.properties,
-        mappedProperties: foreignKey.mappedProperties
+        mappedProperties: foreignKey.mappedProperties,
+        onDelete: foreignKey.onDelete,
+        onUpdate: foreignKey.onUpdate
       }));
     return [...relations, ...composites];
   });
@@ -95,6 +121,7 @@ export function blockingForeignKeysTo(
  * @param target - 要删行的仓库
  * @param foreignKeys - {@link blockingForeignKeysTo} 的结果
  * @param candidates - 要删的行
+ * @param read - 引用方从哪读；不给就是库里现在的样子
  * @returns 行身份 → 引用它的仓库；没被引用的行不在里面
  *
  * @remarks
@@ -106,14 +133,15 @@ export function blockingForeignKeysTo(
 export async function findBlockingReferences(
   executor: TransactionExecutor,
   target: RepositoryIdentifier,
-  foreignKeys: readonly BlockingForeignKey[],
-  candidates: readonly CleanupCandidate[]
+  foreignKeys: readonly ReferencingForeignKey[],
+  candidates: readonly CleanupCandidate[],
+  read: ReferencingReader = storedReferences(executor)
 ): Promise<Map<string, RepositoryIdentifier[]>> {
   const blocked = new Map<string, RepositoryIdentifier[]>();
   for (const foreignKey of foreignKeys) {
     for (let start = 0; start < candidates.length; start += REFERENCE_QUERY_CHUNK) {
       const chunk = candidates.slice(start, start + REFERENCE_QUERY_CHUNK);
-      for (const entityId of await referencedCandidates(executor, target, foreignKey, chunk)) {
+      for (const entityId of await referencedCandidates(read, target, foreignKey, chunk)) {
         blocked.set(entityId, [...(blocked.get(entityId) ?? []), foreignKey.repository]);
       }
     }
@@ -121,11 +149,19 @@ export async function findBlockingReferences(
   return blocked;
 }
 
+/** 库里现在引用着的行 */
+const storedReferences =
+  (executor: TransactionExecutor): ReferencingReader =>
+  async (foreignKey, parents) =>
+    (await executor
+      .getRepository(foreignKey.EntityType)
+      .find({ where: referencingWhere(foreignKey, parents) })) as object[];
+
 /** 一批候选里被这条外键引用着的那些行的身份 */
 async function referencedCandidates(
-  executor: TransactionExecutor,
+  read: ReferencingReader,
   target: RepositoryIdentifier,
-  foreignKey: BlockingForeignKey,
+  foreignKey: ReferencingForeignKey,
   candidates: readonly CleanupCandidate[]
 ): Promise<string[]> {
   const byValues = new Map<string, CleanupCandidate[]>();
@@ -137,12 +173,10 @@ async function referencedCandidates(
   }
   if (byValues.size === 0) return [];
 
-  const referencing = (await executor.getRepository(foreignKey.EntityType).find({
-    where: referencingWhere(
-      foreignKey,
-      [...byValues.values()].map(group => group[0].entity)
-    )
-  })) as object[];
+  const referencing = await read(
+    foreignKey,
+    [...byValues.values()].map(group => group[0].entity)
+  );
   const referenced = new Set<string>();
   for (const row of referencing) {
     const parents = byValues.get(valuesKey(foreignKey.properties.map(property => Reflect.get(row, property)))) ?? [];
@@ -154,7 +188,10 @@ async function referencedCandidates(
 }
 
 /** 引用这些父行的行：单列外键用 `in`，复合外键逐行按列相等 */
-function referencingWhere(foreignKey: BlockingForeignKey, parents: readonly object[]): RuleGroup<object> {
+export function referencingWhere(
+  foreignKey: Pick<ReferencingForeignKey, 'properties' | 'mappedProperties'>,
+  parents: readonly object[]
+): RuleGroup<object> {
   const valuesOf = (parent: object) => foreignKey.mappedProperties.map(property => Reflect.get(parent, property));
   if (foreignKey.properties.length === 1) {
     return {

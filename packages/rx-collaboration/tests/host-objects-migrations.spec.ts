@@ -3,7 +3,6 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { exampleMigrations } from '../src/server/migrate.js';
 
 const migrations = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
 
@@ -87,8 +86,8 @@ describe('按名单认自己的对象：宿主的库里还有别人的视图与�
     expect(names).toEqual(sorted(created));
   });
 
-  it('own_read_paths() 恰好是宿主模式装的迁移建出的函数、其余视图与客户端的行级策略：漏了名单，宿主模式就不核对它', async () => {
-    const files = (await statements()).filter(({ name }) => !exampleMigrations.includes(name));
+  it('own_read_paths() 恰好是协作包的迁移建出的函数、其余视图与客户端的行级策略：漏了名单，宿主模式就不核对它', async () => {
+    const files = await statements();
     const named = (kind: string, pattern: RegExp) =>
       files.flatMap(({ sql }) => [...sql.matchAll(pattern)].map(([, name]) => `${kind} ${name}`));
     const created = [

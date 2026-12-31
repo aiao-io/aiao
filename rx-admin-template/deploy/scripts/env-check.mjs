@@ -2,9 +2,9 @@
  * 密钥与部署环境核对（ADMIN-US-217 AC#3），Nx 目标 `rx-admin-template:env-check`，对本地预演栈当前在线的发布执行：
  *
  * 1. 部署出去的三端与用户端产物（`current` 指向的发布，用户端在 `web/storefront`）：用 `scripts/check-secrets.mjs` 的产物规则扫（服务端角色 JWT、`sb_secret_`、
- *    带口令的连接串、PEM 私钥、服务端变量名），再逐字节搜 `.env.local` 里每一个密钥的原值；函数产物也搜原值（它是服务端代码，
- *    可以出现变量名，但不能把任何密钥打进产物）；
- * 2. 产品根里会被提交的文件（已跟踪的加上未忽略的新文件）：值规则 + 密钥原值；
+ *    带口令的连接串、PEM 私钥、服务端变量名），再逐字节搜 `.env.local` 里每一个密钥的原值；函数产物与装进数据库的团队 SQL、产品迁移
+ *    用值规则扫，也搜原值（它们只在服务端用，可以出现变量名，不能带任何密钥）。协作包的代码在这里扫到；
+ * 2. 产品根里会被提交的文件（已跟踪的加上未忽略的新文件）：值规则 + 密钥原值。协作包其余的源码由它自己的 `test` 扫，只用值规则；
  * 3. 部署环境：逐个容器读环境变量（docker inspect），确认服务端密钥只出现在需要它的服务端容器里、函数容器的连接串与密钥都来自
  *    `.env.local`，静态站点容器没有任何密钥（以 `--studio` 起栈时 meta、studio 容器同样核对，没带时它们不存在、跳过；
  *    容器矩阵见 `lib/container-secrets.mjs`）；三端经 `/collaboration-api/config` 下发的只有公开地址与 anon key；
@@ -20,9 +20,9 @@
  * 报告只写变量名、文件、规则与公开的配置值（算法、kid、地址、数字），不写任何密钥的值与令牌。
  * 结果写到 `.state/acceptance/env-check-<时刻>.json`。
  */
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { scanArtifacts, scanFiles } from '../../scripts/check-secrets.mjs';
+import { scanFiles } from '../../scripts/check-secrets.mjs';
 import {
   evaluateAccessToken,
   evaluateCommandEntry,
@@ -45,43 +45,25 @@ import {
   local,
   ownerEmail,
   productRoot,
-  productSources,
   releasesRoot,
   siteRoot,
   stateRoot
 } from './lib/paths.mjs';
 import { request, run } from './lib/process.mjs';
+import { findValues, scanRelease } from './lib/release-secrets.mjs';
 import { linkedRelease } from './lib/releases.mjs';
+import { installedSql } from './lib/stack.mjs';
 
-async function filesUnder(root) {
-  const entries = await readdir(root, { withFileTypes: true, recursive: true });
-  return entries.filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
-}
-/** 在一组文件里逐字节找密钥原值；返回「文件 → 命中的变量名」。 */
-async function findValues(files, values) {
-  const hits = [];
-  for (const file of files) {
-    const content = await readFile(file).catch(() => undefined);
-    if (!content) continue;
-    for (const [name, value] of values) if (value.length >= 8 && content.includes(value)) hits.push({ file, name });
-  }
-  return hits;
-}
-/** 产品源码目录里会被提交的文件：已跟踪的加上未忽略的新文件。 */
+/** 产品根里会被提交的文件：已跟踪的加上未忽略的新文件。 */
 async function committableFiles() {
-  const listed = await Promise.all(
-    productSources.map(async root => {
-      const output = await run('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-        cwd: root,
-        capture: true
-      });
-      return output
-        .split('\0')
-        .filter(Boolean)
-        .map(file => path.join(root, file));
-    })
-  );
-  const files = listed.flat();
+  const output = await run('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: productRoot,
+    capture: true
+  });
+  const files = output
+    .split('\0')
+    .filter(Boolean)
+    .map(file => path.join(productRoot, file));
   const existing = [];
   for (const file of files) if ((await stat(file).catch(() => undefined))?.isFile()) existing.push(file);
   return existing;
@@ -131,16 +113,13 @@ async function main() {
   const values = secretValues(env);
   const release = await linkedRelease(siteRoot, 'current');
   if (!release) throw new Error('还没有在线的发布：先 deploy-local');
-  const web = [...frameworks, 'storefront'].map(name => path.join(releasesRoot, release, 'web', name));
   const problems = [];
   const relative = file => path.relative(productRoot, file);
 
-  const artifactFindings = await scanArtifacts(web);
-  for (const finding of artifactFindings)
-    problems.push(`前端产物 ${relative(finding.file)}:${finding.line} ${finding.rule}`);
-  const releaseFiles = await filesUnder(path.join(releasesRoot, release));
-  for (const hit of await findValues(releaseFiles, values))
-    problems.push(`发布产物 ${relative(hit.file)} 含 ${hit.name} 的值`);
+  const sql = (await installedSql()).map(({ file }) => file);
+  const { files: releaseFiles, findings, hits } = await scanRelease(path.join(releasesRoot, release), sql, values);
+  for (const finding of findings) problems.push(`发布内容 ${relative(finding.file)}:${finding.line} ${finding.rule}`);
+  for (const hit of hits) problems.push(`发布内容 ${relative(hit.file)} 含 ${hit.name} 的值`);
   const anonInArtifacts = (await findValues(releaseFiles, new Map([['ANON_KEY', env.ANON_KEY]]))).length;
 
   const committable = await committableFiles();
@@ -201,10 +180,11 @@ async function main() {
     release,
     scanned: {
       artifactFiles: releaseFiles.length,
+      sqlFiles: sql.length,
       committableFiles: committable.length,
       secretValues: [...values.keys()]
     },
-    artifactFindings: artifactFindings.length,
+    artifactFindings: findings.length,
     anonKeyInArtifacts: anonInArtifacts,
     containers,
     functionEnvironment: derived,
@@ -219,7 +199,7 @@ async function main() {
   // codeql[js/http-to-file-access]
   await writeFile(file, `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
   console.info(
-    `扫描：发布 ${release} 的 ${releaseFiles.length} 个产物文件、${committable.length} 个仓库文件，${values.size} 个密钥原值`
+    `扫描：发布 ${release} 的 ${releaseFiles.length} 个产物文件、${sql.length} 个安装的 SQL、${committable.length} 个仓库文件，${values.size} 个密钥原值`
   );
   for (const [service, info] of Object.entries(containers))
     console.info(`  ${service.padEnd(9)} 密钥：${info.secrets.length ? info.secrets.join('、') : '无'}`);

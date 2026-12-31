@@ -59,13 +59,20 @@ const reason = computed(() =>
     pullDisabledReason: pullDisabledReason.value
   })
 );
-/** 同步按钮的可访问名称：动作名加带单位的待推送与待拉取。 */
+/** 带单位的待推送与待拉取：拉取时先写待拉取的数。 */
+const counts = computed(() => {
+  const values = { v0: pushable.value, v1: pullable.value };
+  if (pullable.value === null) return label('待推送 {v0} 条记录，待拉取尚未检查', { v0: pushable.value });
+  if (action.value === 'pull') return label('待拉取 {v1} 个版本，待推送 {v0} 条记录', values);
+  return label('待推送 {v0} 条记录，待拉取 {v1} 个版本', values);
+});
+/**
+ * 同步按钮的可访问名称：动作名加带单位的待推送与待拉取。两个徽标都在时，看得见的「拉取 ↓M ↑N」整段写在开头
+ * （WCAG 2.5.3 标签在名称里）。
+ */
 const name = computed(() => {
-  const counts =
-    pullable.value === null ?
-      label('待推送 {v0} 条记录，待拉取尚未检查', { v0: pushable.value })
-    : label('待推送 {v0} 条记录，待拉取 {v1} 个版本', { v0: pushable.value, v1: pullable.value });
-  return label('{v0}：{v1}', { v0: label(face.value.text), v1: counts });
+  const badges = pullable.value && pushable.value ? ` ↓${pullable.value} ↑${pushable.value}` : '';
+  return label('{v0}：{v1}', { v0: `${label(face.value.text)}${badges}`, v1: counts.value });
 });
 /** 本轮的结果提示：保留到下一轮开始或被关闭。 */
 const result = computed(() => {

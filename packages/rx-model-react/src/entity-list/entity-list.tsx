@@ -957,6 +957,19 @@ export function EntityList({
     queryTableRef.current?.restoreRowFocus();
   }, []);
 
+  /**
+   * 移除草稿行时一并解除它与父实体的关系：加进来时已经登记到关系上，只从列表里去掉的话，保存父实体仍会把它写进库。
+   * 只断开关系，不删记录——多对多选进来的是已有的记录。
+   */
+  const unlinkDraft = useCallback(
+    (draft: EntityInstance): void => {
+      const relation = draftParentEntity?.[parentRelationName + '$'] as
+        { remove(child: EntityInstance): void } | undefined;
+      if (relation && typeof relation.remove === 'function') relation.remove(draft);
+    },
+    [draftParentEntity, parentRelationName]
+  );
+
   /** 确认弹层里的删除执行（与删除图标同一条路径）。 */
   const confirmDelete = useCallback(async (): Promise<void> => {
     const record = deleteConfirm;
@@ -968,6 +981,7 @@ export function EntityList({
 
     const draftInst = localDraftItemsRef.current.find(i => i.id === id);
     if (draftInst) {
+      unlinkDraft(draftInst);
       setLocalDraftItems(items => items.filter(i => i.id !== id));
       afterRowRemoved();
       return;
@@ -988,7 +1002,7 @@ export function EntityList({
       queryTableRef.current?.restoreRowFocus();
       console.error(error);
     }
-  }, [deleteConfirm, afterRowRemoved, dataSource, list]);
+  }, [deleteConfirm, unlinkDraft, afterRowRemoved, dataSource, list]);
 
   const onRowDeleted = useCallback(
     async (record: EntityTableRecord): Promise<void> => {

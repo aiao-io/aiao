@@ -34,17 +34,17 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { sqlTeamMembers } from '../../../rx-admin-template/scripts/dev/accounts.mjs';
-import { diffRecords } from '../dist/server/changes.js';
-import { uuidv7, withFingerprint } from '../dist/server/commit.js';
-import { CollaborationReader } from '../dist/server/reader.js';
-import { rolePresets } from '../dist/server/roles.js';
-import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
-import { installAdmin } from '../dist/server/server/install.js';
-import { localCommands } from '../dist/server/server/local-commands.js';
-import { pgReadSource } from '../dist/server/server/pg-read.js';
-import { installRealtime } from '../dist/server/server/realtime-fixture.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { diffRecords } from '../dist/changes.js';
+import { uuidv7, withFingerprint } from '../dist/commit.js';
+import { CollaborationReader } from '../dist/reader.js';
+import { rolePresets } from '../dist/roles.js';
+import { namespaceOf, parseSchemaManifest } from '../dist/schema.js';
+import { installAdmin } from '../dist/server/install.js';
+import { localCommands } from '../dist/server/local-commands.js';
+import { pgReadSource } from '../dist/server/pg-read.js';
+import { installRealtime } from '../dist/server/realtime-fixture.js';
+import { CollaborationRepository } from '../dist/server/repository.js';
+import { sqlTeamMembers } from '../dist/server/team-members.testing.js';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -66,9 +66,7 @@ const vacuumBeforeMeasure = process.env['BENCH_VACUUM'] === '1';
 
 // 产品的数据模式清单：工作区初始化时登记，上传、候选与合并都按它校验
 const schema = parseSchemaManifest(
-  JSON.parse(
-    await readFile(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
-  )
+  JSON.parse(await readFile(new URL('../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
 );
 const namespaces = namespaceOf(schema);
 const admin = { id: randomUUID(), email: 'bench@example.test', verified: true };
@@ -295,7 +293,7 @@ async function startDatabase(cleanups) {
   } finally {
     await superuser.end();
   }
-  // 安装在同一个连接上开事务，不能直接传连接池
+  // 安装在同一个连接上开事务，不能直接传连接池。量的是协作包自己，不给应用目录：商城挂在主干记录上的触发器不在测量里
   const client = await pool.connect();
   try {
     await installAdmin(client);

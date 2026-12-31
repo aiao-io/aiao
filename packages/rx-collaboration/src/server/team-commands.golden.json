@@ -1630,512 +1630,6 @@
       }
     }
   ],
-  "catalog: catalog: a merge publishes public products in the merge transaction; bad ids and prices are readable refusals (AC#11)": [
-    {
-      "step": "a merge publishes a public product",
-      "actor": "<admin>",
-      "command": "merge_branch",
-      "status": 200,
-      "body": {
-        "candidateId": "<candidate:1>",
-        "head": "<commit:1>",
-        "policy": {
-          "stages": [],
-          "version": 1
-        },
-        "prId": "<pr:1>",
-        "source": "catalog-pub-1",
-        "taskId": "catalog-pub"
-      },
-      "revision": 1,
-      "auditCount": 1,
-      "receipts": 1,
-      "audit": [
-        {
-          "action": "merge_branch",
-          "actor": "<admin>",
-          "event": {
-            "action": "merge_branch",
-            "actorId": "<admin>",
-            "at": "<at>",
-            "details": {
-              "expectedSource": "catalog-pub-1",
-              "operationId": "catalog-op3",
-              "result": {
-                "candidateId": "<candidate:1>",
-                "head": "<commit:1>",
-                "policy": {
-                  "stages": [],
-                  "version": 1
-                },
-                "prId": "<pr:1>",
-                "source": "catalog-pub-1",
-                "taskId": "catalog-pub"
-              },
-              "snapshot": {
-                "actor": "a***@example.test",
-                "branch": "pub",
-                "request": "publish"
-              },
-              "taskId": "catalog-pub",
-              "title": "publish",
-              "type": "merge_branch"
-            },
-            "id": "<event>",
-            "operationId": "catalog-op3"
-          },
-          "prId": "<pr:1>",
-          "threadId": null
-        }
-      ],
-      "broadcasts": [
-        {
-          "event": "changed",
-          "payload": {
-            "kinds": ["prs", "details", "shared", "audit"],
-            "noticeUserIds": [],
-            "prIds": ["<pr:1>"],
-            "revision": 1
-          }
-        }
-      ],
-      "rows": {
-        "admin_workspaces": {
-          "changed": [
-            {
-              "key": "<team>",
-              "set": {
-                "head": "<commit:1>",
-                "mainline_versions": "1",
-                "storage_bytes": "1210"
-              }
-            }
-          ]
-        },
-        "admin_tasks": {
-          "changed": [
-            {
-              "key": "catalog-pub",
-              "set": {
-                "in_archive": true
-              }
-            }
-          ]
-        },
-        "admin_prs": {
-          "added": [
-            {
-              "app_id": "assets",
-              "author_id": "<admin>",
-              "auto_merge_by": null,
-              "auto_merge_generation": null,
-              "auto_merge_source": null,
-              "candidate_id": "<candidate:1>",
-              "description": "",
-              "id": "<pr:1>",
-              "revision": 1,
-              "seq": "<seq>",
-              "status": "merged",
-              "subscribers": ["<admin>"],
-              "target": "shared",
-              "task_id": "catalog-pub",
-              "team_id": "<team>",
-              "title": "publish"
-            }
-          ]
-        },
-        "admin_candidates": {
-          "added": [
-            {
-              "actor_id": "<admin>",
-              "app_id": "assets",
-              "approval_base_id": null,
-              "at": "<at>",
-              "base": "<root>",
-              "changes": [
-                {
-                  "entity": "CatalogItem",
-                  "entityId": "<rec:lamp>",
-                  "inversePatch": null,
-                  "namespace": "catalog",
-                  "operation": "insert",
-                  "patch": {
-                    "category": "家居",
-                    "cost": 40,
-                    "name": "台灯",
-                    "price": 99,
-                    "visibility": "public"
-                  }
-                },
-                {
-                  "entity": "CatalogItem",
-                  "entityId": "<rec:sample>",
-                  "inversePatch": null,
-                  "namespace": "catalog",
-                  "operation": "insert",
-                  "patch": {
-                    "category": "家居",
-                    "cost": 3,
-                    "name": "样品",
-                    "price": 10,
-                    "visibility": "internal"
-                  }
-                }
-              ],
-              "checks": [],
-              "conflicts": [],
-              "id": "<candidate:1>",
-              "overrides": [],
-              "policy_version": 1,
-              "pr_id": "<pr:1>",
-              "resolutions": [],
-              "schema_version": 3,
-              "seq": "<seq>",
-              "source": "catalog-pub-1",
-              "target": "<root>",
-              "team_id": "<team>"
-            }
-          ]
-        },
-        "admin_commits": {
-          "added": [
-            {
-              "app_id": "assets",
-              "author_id": "<admin>",
-              "candidate_id": "<candidate:1>",
-              "created_at": "<time>",
-              "id": "<commit:1>",
-              "kind": "normal",
-              "message": "Merge publish",
-              "parent_ids": ["<root>"],
-              "seq": "<seq>",
-              "team_id": "<team>"
-            }
-          ]
-        },
-        "shared_records": {
-          "added": [
-            {
-              "entity": "CatalogItem",
-              "fields": {
-                "category": "家居",
-                "cost": 40,
-                "name": "台灯",
-                "price": 99,
-                "visibility": "public"
-              },
-              "record_id": "<rec:lamp>"
-            },
-            {
-              "entity": "CatalogItem",
-              "fields": {
-                "category": "家居",
-                "cost": 3,
-                "name": "样品",
-                "price": 10,
-                "visibility": "internal"
-              },
-              "record_id": "<rec:sample>"
-            }
-          ]
-        },
-        "admin_changes": {
-          "added": [
-            {
-              "after_data": {
-                "entity": "CatalogItem",
-                "fields": {
-                  "category": "家居",
-                  "cost": 40,
-                  "name": "台灯",
-                  "price": 99,
-                  "visibility": "public"
-                }
-              },
-              "app_id": "assets",
-              "before_data": null,
-              "merge_id": "<commit:1>",
-              "record_id": "<rec:lamp>",
-              "team_id": "<team>"
-            },
-            {
-              "after_data": {
-                "entity": "CatalogItem",
-                "fields": {
-                  "category": "家居",
-                  "cost": 3,
-                  "name": "样品",
-                  "price": 10,
-                  "visibility": "internal"
-                }
-              },
-              "app_id": "assets",
-              "before_data": null,
-              "merge_id": "<commit:1>",
-              "record_id": "<rec:sample>",
-              "team_id": "<team>"
-            }
-          ]
-        },
-        "published_catalog_items": {
-          "added": [
-            {
-              "category": "家居",
-              "createdBy": null,
-              "id": "<rec:lamp>",
-              "name": "台灯",
-              "price": "99.00",
-              "rx_bucket": "public",
-              "updatedBy": null
-            }
-          ]
-        }
-      }
-    },
-    {
-      "step": "a merge of a product whose id is not a lowercase UUID",
-      "actor": "<admin>",
-      "command": "merge_branch",
-      "status": 409,
-      "body": {
-        "details": {
-          "reason": "invalid-id"
-        },
-        "error": "invalid",
-        "message": "商品的记录标识必须是规范的小写 UUID"
-      }
-    },
-    {
-      "step": "a merge of a product whose price is out of range",
-      "actor": "<admin>",
-      "command": "merge_branch",
-      "status": 409,
-      "body": {
-        "details": {
-          "reason": "price-range"
-        },
-        "error": "invalid",
-        "message": "公开商品的售价超出范围：最多 10 位整数、2 位小数"
-      }
-    },
-    {
-      "step": "a merge that makes a product internal unpublishes it",
-      "actor": "<admin>",
-      "command": "merge_branch",
-      "status": 200,
-      "body": {
-        "candidateId": "<candidate:2>",
-        "head": "<commit:2>",
-        "policy": {
-          "stages": [],
-          "version": 1
-        },
-        "prId": "<pr:2>",
-        "source": "catalog-hide-1",
-        "taskId": "catalog-hide"
-      },
-      "revision": 1,
-      "auditCount": 1,
-      "receipts": 1,
-      "audit": [
-        {
-          "action": "merge_branch",
-          "actor": "<admin>",
-          "event": {
-            "action": "merge_branch",
-            "actorId": "<admin>",
-            "at": "<at>",
-            "details": {
-              "expectedSource": "catalog-hide-1",
-              "operationId": "catalog-op12",
-              "result": {
-                "candidateId": "<candidate:2>",
-                "head": "<commit:2>",
-                "policy": {
-                  "stages": [],
-                  "version": 1
-                },
-                "prId": "<pr:2>",
-                "source": "catalog-hide-1",
-                "taskId": "catalog-hide"
-              },
-              "snapshot": {
-                "actor": "a***@example.test",
-                "branch": "hide",
-                "request": "hide"
-              },
-              "taskId": "catalog-hide",
-              "title": "hide",
-              "type": "merge_branch"
-            },
-            "id": "<event>",
-            "operationId": "catalog-op12"
-          },
-          "prId": "<pr:2>",
-          "threadId": null
-        }
-      ],
-      "broadcasts": [
-        {
-          "event": "changed",
-          "payload": {
-            "kinds": ["prs", "details", "shared", "audit"],
-            "noticeUserIds": [],
-            "prIds": ["<pr:2>"],
-            "revision": 1
-          }
-        }
-      ],
-      "rows": {
-        "admin_workspaces": {
-          "changed": [
-            {
-              "key": "<team>",
-              "set": {
-                "head": "<commit:2>",
-                "mainline_versions": "2",
-                "storage_bytes": "2319"
-              }
-            }
-          ]
-        },
-        "admin_tasks": {
-          "changed": [
-            {
-              "key": "catalog-hide",
-              "set": {
-                "in_archive": true
-              }
-            }
-          ]
-        },
-        "admin_prs": {
-          "added": [
-            {
-              "app_id": "assets",
-              "author_id": "<admin>",
-              "auto_merge_by": null,
-              "auto_merge_generation": null,
-              "auto_merge_source": null,
-              "candidate_id": "<candidate:2>",
-              "description": "",
-              "id": "<pr:2>",
-              "revision": 1,
-              "seq": "<seq>",
-              "status": "merged",
-              "subscribers": ["<admin>"],
-              "target": "shared",
-              "task_id": "catalog-hide",
-              "team_id": "<team>",
-              "title": "hide"
-            }
-          ]
-        },
-        "admin_candidates": {
-          "added": [
-            {
-              "actor_id": "<admin>",
-              "app_id": "assets",
-              "approval_base_id": null,
-              "at": "<at>",
-              "base": "<commit:1>",
-              "changes": [
-                {
-                  "entity": "CatalogItem",
-                  "entityId": "<rec:lamp>",
-                  "inversePatch": {
-                    "visibility": "public"
-                  },
-                  "namespace": "catalog",
-                  "operation": "update",
-                  "patch": {
-                    "visibility": "internal"
-                  }
-                }
-              ],
-              "checks": [],
-              "conflicts": [],
-              "id": "<candidate:2>",
-              "overrides": [],
-              "policy_version": 1,
-              "pr_id": "<pr:2>",
-              "resolutions": [],
-              "schema_version": 3,
-              "seq": "<seq>",
-              "source": "catalog-hide-1",
-              "target": "<commit:1>",
-              "team_id": "<team>"
-            }
-          ]
-        },
-        "admin_commits": {
-          "added": [
-            {
-              "app_id": "assets",
-              "author_id": "<admin>",
-              "candidate_id": "<candidate:2>",
-              "created_at": "<time>",
-              "id": "<commit:2>",
-              "kind": "normal",
-              "message": "Merge hide",
-              "parent_ids": ["<commit:1>"],
-              "seq": "<seq>",
-              "team_id": "<team>"
-            }
-          ]
-        },
-        "shared_records": {
-          "changed": [
-            {
-              "key": "<rec:lamp>",
-              "set": {
-                "fields": {
-                  "category": "家居",
-                  "cost": 40,
-                  "name": "台灯",
-                  "price": 99,
-                  "visibility": "internal"
-                }
-              }
-            }
-          ]
-        },
-        "admin_changes": {
-          "added": [
-            {
-              "after_data": {
-                "entity": "CatalogItem",
-                "fields": {
-                  "category": "家居",
-                  "cost": 40,
-                  "name": "台灯",
-                  "price": 99,
-                  "visibility": "internal"
-                }
-              },
-              "app_id": "assets",
-              "before_data": {
-                "entity": "CatalogItem",
-                "fields": {
-                  "category": "家居",
-                  "cost": 40,
-                  "name": "台灯",
-                  "price": 99,
-                  "visibility": "public"
-                }
-              },
-              "merge_id": "<commit:2>",
-              "record_id": "<rec:lamp>",
-              "team_id": "<team>"
-            }
-          ]
-        },
-        "published_catalog_items": {
-          "removed": ["<rec:lamp>"]
-        }
-      }
-    }
-  ],
   "dismiss: dismiss: branch-wide on a closed change request, and the refusals (C05)": [
     {
       "step": "dismiss without a reason",
@@ -2273,6 +1767,520 @@
       }
     }
   ],
+  "host: host: triggers of the application write in the merge transaction; their refusals (ZA001) reach the user word for word": [
+    {
+      "step": "a merge publishes a milestone through the host triggers",
+      "actor": "<admin>",
+      "command": "merge_branch",
+      "status": 200,
+      "body": {
+        "candidateId": "<candidate:1>",
+        "head": "<commit:1>",
+        "policy": {
+          "stages": [],
+          "version": 1
+        },
+        "prId": "<pr:1>",
+        "source": "host-pub-1",
+        "taskId": "host-pub"
+      },
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "action": "merge_branch",
+          "actor": "<admin>",
+          "event": {
+            "action": "merge_branch",
+            "actorId": "<admin>",
+            "at": "<at>",
+            "details": {
+              "expectedSource": "host-pub-1",
+              "operationId": "host-op3",
+              "result": {
+                "candidateId": "<candidate:1>",
+                "head": "<commit:1>",
+                "policy": {
+                  "stages": [],
+                  "version": 1
+                },
+                "prId": "<pr:1>",
+                "source": "host-pub-1",
+                "taskId": "host-pub"
+              },
+              "snapshot": {
+                "actor": "a***@example.test",
+                "branch": "pub",
+                "request": "publish"
+              },
+              "taskId": "host-pub",
+              "title": "publish",
+              "type": "merge_branch"
+            },
+            "id": "<event>",
+            "operationId": "host-op3"
+          },
+          "prId": "<pr:1>",
+          "threadId": null
+        }
+      ],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["prs", "details", "shared", "audit"],
+            "noticeUserIds": [],
+            "prIds": ["<pr:1>"],
+            "revision": 1
+          }
+        }
+      ],
+      "rows": {
+        "admin_workspaces": {
+          "changed": [
+            {
+              "key": "<team>",
+              "set": {
+                "head": "<commit:1>",
+                "mainline_versions": "1",
+                "storage_bytes": "1676"
+              }
+            }
+          ]
+        },
+        "admin_tasks": {
+          "changed": [
+            {
+              "key": "host-pub",
+              "set": {
+                "in_archive": true
+              }
+            }
+          ]
+        },
+        "admin_prs": {
+          "added": [
+            {
+              "app_id": "assets",
+              "author_id": "<admin>",
+              "auto_merge_by": null,
+              "auto_merge_generation": null,
+              "auto_merge_source": null,
+              "candidate_id": "<candidate:1>",
+              "description": "",
+              "id": "<pr:1>",
+              "revision": 1,
+              "seq": "<seq>",
+              "status": "merged",
+              "subscribers": ["<admin>"],
+              "target": "shared",
+              "task_id": "host-pub",
+              "team_id": "<team>",
+              "title": "publish"
+            }
+          ]
+        },
+        "admin_candidates": {
+          "added": [
+            {
+              "actor_id": "<admin>",
+              "app_id": "assets",
+              "approval_base_id": null,
+              "at": "<at>",
+              "base": "<root>",
+              "changes": [
+                {
+                  "entity": "Milestone",
+                  "entityId": "<rec:beta>",
+                  "inversePatch": null,
+                  "namespace": "planning",
+                  "operation": "insert",
+                  "patch": {
+                    "name": "公测",
+                    "points": 99,
+                    "projectId": "<rec:plan>"
+                  }
+                },
+                {
+                  "entity": "Project",
+                  "entityId": "<rec:plan>",
+                  "inversePatch": null,
+                  "namespace": "planning",
+                  "operation": "insert",
+                  "patch": {
+                    "name": "发布计划"
+                  }
+                },
+                {
+                  "entity": "Milestone",
+                  "entityId": "<rec:draft>",
+                  "inversePatch": null,
+                  "namespace": "planning",
+                  "operation": "insert",
+                  "patch": {
+                    "name": "草稿",
+                    "points": 0,
+                    "projectId": "<rec:plan>"
+                  }
+                }
+              ],
+              "checks": [],
+              "conflicts": [],
+              "id": "<candidate:1>",
+              "overrides": [],
+              "policy_version": 1,
+              "pr_id": "<pr:1>",
+              "resolutions": [],
+              "schema_version": 3,
+              "seq": "<seq>",
+              "source": "host-pub-1",
+              "target": "<root>",
+              "team_id": "<team>"
+            }
+          ]
+        },
+        "admin_commits": {
+          "added": [
+            {
+              "app_id": "assets",
+              "author_id": "<admin>",
+              "candidate_id": "<candidate:1>",
+              "created_at": "<time>",
+              "id": "<commit:1>",
+              "kind": "normal",
+              "message": "Merge publish",
+              "parent_ids": ["<root>"],
+              "seq": "<seq>",
+              "team_id": "<team>"
+            }
+          ]
+        },
+        "shared_records": {
+          "added": [
+            {
+              "entity": "Milestone",
+              "fields": {
+                "name": "公测",
+                "points": 99,
+                "projectId": "<rec:plan>"
+              },
+              "record_id": "<rec:beta>"
+            },
+            {
+              "entity": "Project",
+              "fields": {
+                "name": "发布计划"
+              },
+              "record_id": "<rec:plan>"
+            },
+            {
+              "entity": "Milestone",
+              "fields": {
+                "name": "草稿",
+                "points": 0,
+                "projectId": "<rec:plan>"
+              },
+              "record_id": "<rec:draft>"
+            }
+          ]
+        },
+        "admin_changes": {
+          "added": [
+            {
+              "after_data": {
+                "entity": "Milestone",
+                "fields": {
+                  "name": "公测",
+                  "points": 99,
+                  "projectId": "<rec:plan>"
+                }
+              },
+              "app_id": "assets",
+              "before_data": null,
+              "merge_id": "<commit:1>",
+              "record_id": "<rec:beta>",
+              "team_id": "<team>"
+            },
+            {
+              "after_data": {
+                "entity": "Project",
+                "fields": {
+                  "name": "发布计划"
+                }
+              },
+              "app_id": "assets",
+              "before_data": null,
+              "merge_id": "<commit:1>",
+              "record_id": "<rec:plan>",
+              "team_id": "<team>"
+            },
+            {
+              "after_data": {
+                "entity": "Milestone",
+                "fields": {
+                  "name": "草稿",
+                  "points": 0,
+                  "projectId": "<rec:plan>"
+                }
+              },
+              "app_id": "assets",
+              "before_data": null,
+              "merge_id": "<commit:1>",
+              "record_id": "<rec:draft>",
+              "team_id": "<team>"
+            }
+          ]
+        },
+        "published_milestones": {
+          "added": [
+            {
+              "id": "<rec:beta>",
+              "name": "公测",
+              "points": 99
+            }
+          ]
+        }
+      }
+    },
+    {
+      "step": "a merge refused by the host before the record is written",
+      "actor": "<admin>",
+      "command": "merge_branch",
+      "status": 409,
+      "body": {
+        "details": {
+          "reason": "invalid-id"
+        },
+        "error": "invalid",
+        "message": "里程碑「坏标识」的记录标识必须是小写"
+      }
+    },
+    {
+      "step": "a merge refused by the host after its own write",
+      "actor": "<admin>",
+      "command": "merge_branch",
+      "status": 409,
+      "body": {
+        "details": {
+          "reason": "points-range"
+        },
+        "error": "invalid",
+        "message": "里程碑「超额」的点数超出范围：最多 100 点"
+      }
+    },
+    {
+      "step": "a merge that takes a milestone back unpublishes it",
+      "actor": "<admin>",
+      "command": "merge_branch",
+      "status": 200,
+      "body": {
+        "candidateId": "<candidate:2>",
+        "head": "<commit:2>",
+        "policy": {
+          "stages": [],
+          "version": 1
+        },
+        "prId": "<pr:2>",
+        "source": "host-hide-1",
+        "taskId": "host-hide"
+      },
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "action": "merge_branch",
+          "actor": "<admin>",
+          "event": {
+            "action": "merge_branch",
+            "actorId": "<admin>",
+            "at": "<at>",
+            "details": {
+              "expectedSource": "host-hide-1",
+              "operationId": "host-op12",
+              "result": {
+                "candidateId": "<candidate:2>",
+                "head": "<commit:2>",
+                "policy": {
+                  "stages": [],
+                  "version": 1
+                },
+                "prId": "<pr:2>",
+                "source": "host-hide-1",
+                "taskId": "host-hide"
+              },
+              "snapshot": {
+                "actor": "a***@example.test",
+                "branch": "hide",
+                "request": "hide"
+              },
+              "taskId": "host-hide",
+              "title": "hide",
+              "type": "merge_branch"
+            },
+            "id": "<event>",
+            "operationId": "host-op12"
+          },
+          "prId": "<pr:2>",
+          "threadId": null
+        }
+      ],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["prs", "details", "shared", "audit"],
+            "noticeUserIds": [],
+            "prIds": ["<pr:2>"],
+            "revision": 1
+          }
+        }
+      ],
+      "rows": {
+        "admin_workspaces": {
+          "changed": [
+            {
+              "key": "<team>",
+              "set": {
+                "head": "<commit:2>",
+                "mainline_versions": "2",
+                "storage_bytes": "2739"
+              }
+            }
+          ]
+        },
+        "admin_tasks": {
+          "changed": [
+            {
+              "key": "host-hide",
+              "set": {
+                "in_archive": true
+              }
+            }
+          ]
+        },
+        "admin_prs": {
+          "added": [
+            {
+              "app_id": "assets",
+              "author_id": "<admin>",
+              "auto_merge_by": null,
+              "auto_merge_generation": null,
+              "auto_merge_source": null,
+              "candidate_id": "<candidate:2>",
+              "description": "",
+              "id": "<pr:2>",
+              "revision": 1,
+              "seq": "<seq>",
+              "status": "merged",
+              "subscribers": ["<admin>"],
+              "target": "shared",
+              "task_id": "host-hide",
+              "team_id": "<team>",
+              "title": "hide"
+            }
+          ]
+        },
+        "admin_candidates": {
+          "added": [
+            {
+              "actor_id": "<admin>",
+              "app_id": "assets",
+              "approval_base_id": null,
+              "at": "<at>",
+              "base": "<commit:1>",
+              "changes": [
+                {
+                  "entity": "Milestone",
+                  "entityId": "<rec:beta>",
+                  "inversePatch": {
+                    "points": 99
+                  },
+                  "namespace": "planning",
+                  "operation": "update",
+                  "patch": {
+                    "points": 0
+                  }
+                }
+              ],
+              "checks": [],
+              "conflicts": [],
+              "id": "<candidate:2>",
+              "overrides": [],
+              "policy_version": 1,
+              "pr_id": "<pr:2>",
+              "resolutions": [],
+              "schema_version": 3,
+              "seq": "<seq>",
+              "source": "host-hide-1",
+              "target": "<commit:1>",
+              "team_id": "<team>"
+            }
+          ]
+        },
+        "admin_commits": {
+          "added": [
+            {
+              "app_id": "assets",
+              "author_id": "<admin>",
+              "candidate_id": "<candidate:2>",
+              "created_at": "<time>",
+              "id": "<commit:2>",
+              "kind": "normal",
+              "message": "Merge hide",
+              "parent_ids": ["<commit:1>"],
+              "seq": "<seq>",
+              "team_id": "<team>"
+            }
+          ]
+        },
+        "shared_records": {
+          "changed": [
+            {
+              "key": "<rec:beta>",
+              "set": {
+                "fields": {
+                  "name": "公测",
+                  "points": 0,
+                  "projectId": "<rec:plan>"
+                }
+              }
+            }
+          ]
+        },
+        "admin_changes": {
+          "added": [
+            {
+              "after_data": {
+                "entity": "Milestone",
+                "fields": {
+                  "name": "公测",
+                  "points": 0,
+                  "projectId": "<rec:plan>"
+                }
+              },
+              "app_id": "assets",
+              "before_data": {
+                "entity": "Milestone",
+                "fields": {
+                  "name": "公测",
+                  "points": 99,
+                  "projectId": "<rec:plan>"
+                }
+              },
+              "merge_id": "<commit:2>",
+              "record_id": "<rec:beta>",
+              "team_id": "<team>"
+            }
+          ]
+        },
+        "published_milestones": {
+          "removed": ["<rec:beta>"]
+        }
+      }
+    }
+  ],
   "init: initialise: the root, the shared ref, policy v1 and the bootstrap audit": [
     {
       "step": "initialise",
@@ -2346,8 +2354,7 @@
           }
         ],
         "shared_records": [],
-        "admin_changes": [],
-        "published_catalog_items": []
+        "admin_changes": []
       }
     }
   ],

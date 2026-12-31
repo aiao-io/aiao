@@ -37,8 +37,8 @@ async function latest() {
 const versionOf = value =>
   typeof value === 'string' && /^[\w-]{1,64}$/.test(value) ? `${PREFIX}:${value}` : undefined;
 /**
- * 工作台路由的第一级段：与 client/space-directory.ts 的路由清单一致（单测逐段核对），外加工作台页面的地址与三端登记进工作台的页面
- * （client/order-page-entry.ts 的订单页）。
+ * 工作台路由的第一级段：与 client/space-directory.ts 的路由清单一致（单测逐段核对），外加工作台页面的地址，以及应用登记进工作台的页面
+ * （注册地址的 `pages` 参数，逗号分隔，由 client/offline-shell.ts 的 `offlineShellFor()` 拼上）。
  */
 const workbenchSegments = [
   'entities',
@@ -56,7 +56,7 @@ const workbenchSegments = [
   'dashboard',
   'search',
   'usage',
-  'orders'
+  ...(new URL(self.location.href).searchParams.get('pages') ?? '').split(',').filter(Boolean)
 ];
 const under = (pathname, root) => pathname === root || pathname.startsWith(`${root}/`);
 const navigable = url =>

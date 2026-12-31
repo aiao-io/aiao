@@ -1,9 +1,14 @@
+import {
+  auditActionsOf,
+  auditCategories,
+  roleFixture,
+  rolePresets,
+  setQuota,
+  workbenchPath,
+  type RoleFixture
+} from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { auditActionsOf, auditCategories } from '../../../../../packages/rx-collaboration/src/client/audit-text.js';
-import { workbenchPath } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
-import { rolePresets } from '../../../../../packages/rx-collaboration/src/roles.js';
-import { roleFixture, setQuota, type RoleFixture } from '../fixtures.js';
 import {
   auditDays,
   auditEntries,

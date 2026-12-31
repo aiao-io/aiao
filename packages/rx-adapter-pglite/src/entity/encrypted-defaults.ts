@@ -1,15 +1,5 @@
-import { PropertyType, type EntityMetadata } from '@aiao/rx';
+import { currentTimestampValue, isCurrentTimestampDefault, PropertyType, type EntityMetadata } from '@aiao/rx';
 import { isFunction } from '@aiao/utils';
-
-/**
- * 默认值是否是数据库侧的「当前时刻」：`CURRENT_TIMESTAMP` 与 `now()` 两种写法。
- *
- * @remarks
- * 建表 DDL 把两种写法都写成 `DEFAULT now()`（见 `create_table_sql`）；加密列没有 DDL 默认值，
- * {@link fillEncryptedDefaults} 要认同一组写法，两处共用这一个判据才不会漂移。
- */
-export const isCurrentTimestampDefault = (value: unknown): boolean =>
-  value === 'CURRENT_TIMESTAMP' || value === 'now()';
 
 /**
  * 补上缺省的加密列默认值。
@@ -29,6 +19,25 @@ export const fillEncryptedDefaults = (metadata: EntityMetadata, columns: Record<
     if (property.encrypted !== true || columns[property.columnName] !== undefined) continue;
     const value = property.default;
     if (value === undefined || isFunction(value) || property.type === PropertyType.binary) continue;
-    columns[property.columnName] = isCurrentTimestampDefault(value) ? now : value;
+    columns[property.columnName] = isCurrentTimestampDefault(value) ? currentTimestampValue(property, now) : value;
+  }
+};
+
+/**
+ * 新增一行之前，补上不能留给库的默认值：缺省的加密列，以及默认值是当前时刻的列。
+ *
+ * @param metadata - 实体元数据
+ * @param columns - 以物理列名为键的待写入字段（`normalizeCreateEntity` 的产物），就地补齐
+ * @param now - 本次写入的时刻
+ *
+ * @remarks
+ * 当前时刻不能只靠列的默认值：字段早就有、后来才把默认值改成当前时刻的，旧库的列上没有这个默认值，
+ * 或者还是以前的常量。给了值（含 `null`）的列不动。
+ */
+export const fillInsertDefaults = (metadata: EntityMetadata, columns: Record<string, unknown>, now: Date): void => {
+  fillEncryptedDefaults(metadata, columns, now);
+  for (const property of metadata.propertyMap.values()) {
+    if (columns[property.columnName] !== undefined || !isCurrentTimestampDefault(property.default)) continue;
+    columns[property.columnName] = currentTimestampValue(property, now);
   }
 };

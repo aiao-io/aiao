@@ -144,7 +144,8 @@ enum LegacyDirectoryStep {
 /// 2. 只有现名，或两者都没有：什么都不做（幂等）；
 /// 3. 两者都在且旧名是空目录：删掉空的旧目录（它不承载任何数据）；
 /// 4. 两者都在且旧名非空：拒绝启动并报告，交人工处理，不择一；
-/// 5. rename 或删除失败（如 Windows 上目录被占用）：原样报错，不降级成复制。
+/// 5. rename 或删除失败（如 Windows 上目录被占用）：原样报错，不降级成复制；
+/// 6. 旧名处是普通文件：它不是平台写的（平台只在这里建过目录），当作没有旧名，不动它、照常启动。
 ///
 /// 全部目录先探测一遍，确认没有第 4 种情形之后才动手：冲突时一个目录都不动。
 ///
@@ -173,10 +174,11 @@ fn plan_legacy_directory(
     legacy: &'static str,
     current: &'static str,
 ) -> HostResult<Option<LegacyDirectoryStep>> {
-    if !entry_exists(&app_data_dir.join(legacy), legacy)? {
-        return Ok(None);
+    match entry_at(&app_data_dir.join(legacy), legacy)? {
+        Some(entry) if !entry.is_file() => {}
+        _ => return Ok(None),
     }
-    if !entry_exists(&app_data_dir.join(current), current)? {
+    if entry_at(&app_data_dir.join(current), current)?.is_none() {
         return Ok(Some(LegacyDirectoryStep::Rename(legacy, current)));
     }
     // 读目录出错的条目也算「有东西」：判空宁可保守，判错的代价只是交人工
@@ -201,11 +203,11 @@ fn run_legacy_directory_step(app_data_dir: &Path, step: LegacyDirectoryStep) -> 
     }
 }
 
-/// 条目在不在，不跟随符号链接；不存在以外的错误原样上报。
-fn entry_exists(path: &Path, name: &str) -> HostResult<bool> {
+/// 条目本身的信息，不跟随符号链接；没有时为 `None`，不存在以外的错误原样上报。
+fn entry_at(path: &Path, name: &str) -> HostResult<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(entry) => Ok(Some(entry)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(legacy_directory_error(name, &error)),
     }
 }
@@ -413,6 +415,61 @@ mod tests {
 
         assert!(!app.has(OLD_STORAGE_DIRECTORY));
         assert_eq!(app.read(&format!("{STORAGE_DIRECTORY}/a.txt")), "body");
+    }
+
+    /// 只有旧名、而且是空目录：照样改名，不因为它空就跳过。
+    #[test]
+    fn renames_an_empty_legacy_directory_when_the_current_one_is_missing() {
+        let app = AppData::new();
+        fs::create_dir(app.0.join(OLD_STORAGE_DIRECTORY)).unwrap();
+
+        upgrade_legacy_directories(&app.0).unwrap();
+
+        assert!(!app.has(OLD_STORAGE_DIRECTORY));
+        assert!(app.0.join(STORAGE_DIRECTORY).is_dir());
+    }
+
+    /// 旧名处是普通文件、现名还没有：文件不是平台写的，不能改名成现名——否则后面建目录会失败。另一对照常升级。
+    #[test]
+    fn leaves_a_plain_file_at_the_legacy_name_when_the_current_one_is_missing() {
+        let app = AppData::new();
+        app.write(OLD_DATABASE_DIRECTORY, "marker");
+        app.write(&format!("{OLD_STORAGE_DIRECTORY}/a.txt"), "body");
+
+        upgrade_legacy_directories(&app.0).unwrap();
+
+        assert_eq!(app.read(OLD_DATABASE_DIRECTORY), "marker");
+        assert!(!app.has(DATABASE_DIRECTORY));
+        assert_eq!(app.read(&format!("{STORAGE_DIRECTORY}/a.txt")), "body");
+        resolve_database_path(&app.0, "app.sqlite3").unwrap();
+        assert!(app.0.join(DATABASE_DIRECTORY).is_dir());
+    }
+
+    /// 旧名处是普通文件、现名已在：不算两代都有数据，照常启动，两边都不动。
+    #[test]
+    fn leaves_a_plain_file_at_the_legacy_name_next_to_the_current_directory() {
+        let app = AppData::new();
+        app.write(OLD_DATABASE_DIRECTORY, "marker");
+        app.write(&format!("{DATABASE_DIRECTORY}/app.sqlite3"), "current");
+
+        upgrade_legacy_directories(&app.0).unwrap();
+
+        assert_eq!(app.read(OLD_DATABASE_DIRECTORY), "marker");
+        assert_eq!(app.read(&format!("{DATABASE_DIRECTORY}/app.sqlite3")), "current");
+    }
+
+    /// 看的是旧名处的条目本身：指向文件的符号链接不算普通文件，照旧改名。
+    #[cfg(unix)]
+    #[test]
+    fn does_not_follow_a_symlink_when_telling_a_plain_file_apart() {
+        let app = AppData::new();
+        app.write("elsewhere", "body");
+        std::os::unix::fs::symlink(app.0.join("elsewhere"), app.0.join(OLD_STORAGE_DIRECTORY)).unwrap();
+
+        upgrade_legacy_directories(&app.0).unwrap();
+
+        assert!(!app.has(OLD_STORAGE_DIRECTORY));
+        assert!(fs::symlink_metadata(app.0.join(STORAGE_DIRECTORY)).unwrap().is_symlink());
     }
 
     /// 改名本身失败（Windows 上目录被占用是同一类）时原样报错，不降级成复制，旧目录完好。

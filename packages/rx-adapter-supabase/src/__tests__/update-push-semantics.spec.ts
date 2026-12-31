@@ -22,8 +22,10 @@ import { asyncWasmPath } from './wa-sqlite-wasm.js';
 const SUPABASE_URL = import.meta.env['VITE_SUPABASE_URL'] || '';
 const SUPABASE_KEY = import.meta.env['VITE_SUPABASE_KEY'] || '';
 const TEST_USER_ID = '00000000-0000-0000-0000-000000000220';
-/** 宪法 IV 数据库操作预算（SC-006） */
+/** 数据库操作的耗时预算：项目宪法 IV（`.specify/memory/constitution.md`）的默认值，US-220 没有另定 */
 const PUSH_BUDGET_MS = 100;
+/** 量几次推送：单次往返会撞上 CI 机器的停顿（见过 368 毫秒，平时不到 10 毫秒），取中位数才量得出推送本身 */
+const PUSH_SAMPLES = 9;
 
 describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('UPDATE 推送语义（US-220）', () => {
   const testPrefix = `update-push-${Date.now()}`;
@@ -94,11 +96,7 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('UPDATE 推送语义（US-220）
 
     todo.completed = true;
     await todo.save();
-    mergeDurations.length = 0;
     await rx.syncManager.push();
-
-    const pushDuration = mergeDurations.at(-1);
-    console.info(`[US-220 SC-006] 单条修改推送耗时 ${pushDuration?.toFixed(1)} ms`);
 
     expect(await readLastPushedChangeId()).toBeGreaterThan(watermarkAfterInsert);
 
@@ -112,8 +110,26 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('UPDATE 推送语义（US-220）
       .eq('entityId', todo.id)
       .eq('type', 'UPDATE');
     expect(updates?.some(change => (change.patch as { completed?: boolean } | null)?.completed === true)).toBe(true);
+  });
 
-    expect(pushDuration).toBeDefined();
-    expect(pushDuration).toBeLessThan(PUSH_BUDGET_MS);
+  it(`推送一条只改 completed 的修改：${PUSH_SAMPLES} 次往返的中位数小于 ${PUSH_BUDGET_MS} 毫秒`, async () => {
+    const todo = new Todo();
+    todo.title = `${testPrefix}-budget`;
+    todo.completed = false;
+    await todo.save();
+    await rx.syncManager.push();
+
+    mergeDurations.length = 0;
+    for (let sample = 1; sample <= PUSH_SAMPLES; sample++) {
+      todo.completed = !todo.completed;
+      await todo.save();
+      await rx.syncManager.push();
+      // 每次推送恰好一次往返：少一次说明没推，多一次说明这里量的不再是单条修改
+      expect(mergeDurations).toHaveLength(sample);
+    }
+    const sorted = mergeDurations.toSorted((a, b) => a - b);
+    const median = sorted[(PUSH_SAMPLES - 1) / 2];
+    console.info(`[US-220] 单条修改推送耗时（毫秒，升序） ${sorted.map(ms => ms.toFixed(1)).join(' ')}`);
+    expect(median).toBeLessThan(PUSH_BUDGET_MS);
   });
 });

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cartRejectionNotice, operationRejectionNotice, rejectedProductName } from './notices';
 import type { OperationRecord } from './operation-queue';
@@ -20,6 +22,21 @@ const op = (overrides: Partial<OperationRecord>): OperationRecord => ({
   ...overrides
 });
 
+/** 商城的迁移：购物车的上限由里面的触发器拒绝。 */
+const migrations = join(import.meta.dirname, '../../../../../../packages/rx-collaboration/shop/migrations');
+/** 不会按记录退回用户端的一条：写同步日志时才报，整批推送失败，走的是推送失败的提示。 */
+const wholePush = 'cart deletes of missing rows are limited to % per minute';
+
+/** 迁移里带上限值的购物车拒绝消息（`RAISE EXCEPTION 'cart … % …'`），去重。 */
+function cartLimitMessages(): string[] {
+  const sql = readdirSync(migrations)
+    .filter(name => name.endsWith('.sql'))
+    .map(name => readFileSync(join(migrations, name), 'utf8'))
+    .join('\n');
+  const found = [...sql.matchAll(/RAISE EXCEPTION '(cart [^'%]*%[^']*)'/g)].map(match => match[1]);
+  return [...new Set(found)].filter(message => message !== wholePush).sort();
+}
+
 describe('被拒时的一句提示（ADMIN-US-285 AC#7、AC#18，ADMIN-US-286）', () => {
   it('购物车上限按服务端的消息原文认出是哪一种、取出上限值', () => {
     expect(
@@ -34,6 +51,18 @@ describe('被拒时的一句提示（ADMIN-US-285 AC#7、AC#18，ADMIN-US-286）
         null
       )
     ).toEqual({ key: 'notice.cart.rate', params: { name: '', limit: 60 } });
+  });
+
+  it('服务端迁移里每一条带上限值的拒绝消息都认得出是哪一种：迁移改了消息原文，这里就对不上', () => {
+    const recognised = cartLimitMessages().map(message => [
+      message,
+      cartRejectionNotice({ code: '42501', reason: 'denied', message: message.replaceAll('%', '7') }, '甲')
+    ]);
+    expect(recognised).toEqual([
+      ['cart can hold at most % items', { key: 'notice.cart.rows', params: { name: '甲', limit: 7 } }],
+      ['cart quantity must be between 1 and %', { key: 'notice.cart.quantity', params: { name: '甲', limit: 7 } }],
+      ['cart writes are limited to % per minute', { key: 'notice.cart.rate', params: { name: '甲', limit: 7 } }]
+    ]);
   });
 
   it('行级策略的拒绝与行已不存在各有一句', () => {

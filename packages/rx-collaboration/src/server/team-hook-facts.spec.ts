@@ -207,6 +207,7 @@ describe('从守卫读过的状态里取的事实，与另去读一遍的相同'
     expect(taken()).toEqual(['schema', 'task', 'threads']);
   });
 
+  // 合并之前总要取清单：里面有一对一关联时，存下的检查不作数，要重算
   it('退回修改之后再批准、合并：审核时的分支头、拦截项（连这条命令里刚写的批准）与存下的检查', async () => {
     const { branch, submit, review, merge, approveMerge, space } = bench();
     await branch('a', { x: category('显示器') });
@@ -216,7 +217,7 @@ describe('从守卫读过的状态里取的事实，与另去读一遍的相同'
     expect(taken()).toEqual(['head', 'task']);
     await review('pr-a', reviewer, 'approve');
     await merge('pr-a');
-    expect(taken()).toEqual(['checks', 'head', 'lineage', 'task']);
+    expect(taken()).toEqual(['checks', 'head', 'lineage', 'schema', 'task']);
     // 批准并合并：他之前的退回修改由同一条命令里的批准解除
     await branch('b', { ...(await recordsNow(space)), y: category('键盘') });
     await submit('pr-b', 'b');
@@ -225,7 +226,7 @@ describe('从守卫读过的状态里取的事实，与另去读一遍的相同'
     taken();
     await approveMerge('pr-b');
     expect(space.state.prs['pr-b'].status).toBe('merged');
-    expect(taken()).toEqual(['checks', 'head', 'lineage', 'task']);
+    expect(taken()).toEqual(['checks', 'head', 'lineage', 'schema', 'task']);
   });
 
   it('自动合并由批准触发、一键合并一条另存出的分支：来源链上的拦截项', async () => {
@@ -237,7 +238,7 @@ describe('从守卫读过的状态里取的事实，与另去读一遍的相同'
     taken();
     await review('pr-a', reviewer, 'approve');
     expect(space.state.prs['pr-a'].status).toBe('merged');
-    expect(taken()).toEqual(['checks', 'head', 'lineage', 'task']);
+    expect(taken()).toEqual(['checks', 'head', 'lineage', 'schema', 'task']);
     await send(admin, { type: 'policy', stages: [], expectedVersion: space.state.policy.version });
     await branch('c', { ...(await recordsNow(space)), z: category('鼠标') });
     await fork('c', 'd', { ...(await recordsNow(space)), z: category('鼠标垫') });

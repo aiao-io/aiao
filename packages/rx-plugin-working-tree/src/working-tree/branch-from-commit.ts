@@ -13,16 +13,22 @@
  * 从提交建分支不撤销任何东西，数据由那个提交自己记下的分叉点给出。合并进来的侧枝上的提交只要有分叉点
  * （它是在本库某条分支上提交的），建出来的分支照样读到它刚提交时的数据；导入进来、从没在本库落过业务表的侧枝提交
  * 没有分叉点，落在 `fork_point_unknown` 上。
+ *
+ * 提交时所在的分支后来可能删掉了，而提交已经导入到源分支上：记下的分叉点指空，改在源分支的变更日志上按数据找回那个位置
+ * （`commit-position.ts`），建分支时一并写回。这一步放在用到的时候做，而不是删分支的时候：删的时候要替每一个提交、
+ * 每一条够得到它的分支各找一遍，绝大多数永远用不上；也只有放在这里，早先已经指空的库才同样好用。
  */
 
 import type { TransactionExecutor } from '@aiao/rx';
 import { AiaoRxBranch, AiaoRxError } from '@aiao/rx';
 import { isBeyondShallowBoundary, isCommitReachable } from '../commit/commit-ancestry.js';
 import type { CommitForkPoint } from '../commit/commit-fork-point.entity.js';
-import { isForkPointLineageRewritten, readCommitForkPoint } from '../commit/commit-fork-point.js';
+import type { LineagePosition } from '../commit/commit-fork-point.js';
+import { isForkPointDangling, isForkPointLineageRewritten, readCommitForkPoint } from '../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../commit/commit-graph-guard.js';
 import { readCommitBranchRef } from '../commit/list-commits.js';
 import { readActiveBranchToken } from './capture-runtime.js';
+import { locateCommitPosition, type CommitPositionScope } from './commit-position.js';
 
 /**
  * 一个提交不能拿来建分支的成因
@@ -32,6 +38,8 @@ import { readActiveBranchToken } from './capture-runtime.js';
  * - `beyond_shallow_boundary`：本库没有这个提交，而当前分支的历史截在浅边界上——它在还没下载的更早历史里（US-329）；
  * - `fork_point_unknown`：这个提交没有记下分叉点——分叉点表出现之前的提交、metadata-only 分支首次物化写下的基线，
  *   或导入进来、只作为合并侧枝入库的提交（US-319：它的 ChangeSet 从没在本库落过业务表）；
+ *   提交时所在的分支已经删掉时，位置要在源分支的变更日志上按数据找回，两种情形找不回也是它：提交只经合并侧枝可达
+ *   （日志上从没有过只含它的那一点）；它之后导入进来的提交改过加密列（落库时重新加密过，不解密就判不出是不是同一个值）；
  * - `history_rewritten`：提交之后有过撤销或重做，改动了新分支要继承的那段变更日志，切过去读到的已经不是那次提交时的数据。
  *
  * @public
@@ -90,16 +98,23 @@ export interface WorkingTreeBranchFromCommitOptions {
 
 /** 判定通过时交回的分叉点；被拒时同 {@link WorkingTreeBranchFromCommitCheck}。 */
 type BranchFromCommitPlan =
-  | { readonly ok: true; readonly forkPoint: CommitForkPoint }
+  | {
+      readonly ok: true;
+      /** 新分支在变更日志上分叉的位置 */
+      readonly position: LineagePosition;
+      /** 记下的分叉点指空了，`position` 是重新找到的：建分支之前要先把这一行改指过去 */
+      readonly dangling?: CommitForkPoint;
+    }
   | { readonly ok: false; readonly reason: WorkingTreeBranchFromCommitRejection };
 
 /**
  * 判一个提交能不能拿来建分支。
  *
- * @param executor - 受管事务的执行器
+ * @param executor - 受管事务的执行器；只读
+ * @param scope - 分叉点指空、要按数据找回位置时用，见 {@link CommitPositionScope}
  * @param commitId - 目标提交
  * @param options - 见 {@link WorkingTreeBranchFromCommitOptions}
- * @returns 能建时交回它的分叉点，否则交回成因
+ * @returns 能建时交回它在变更日志上的位置，否则交回成因
  * @throws CommitGraphCorruptedError 源分支（缺省为当前分支）的提交图已损坏（FR-051）
  * @throws {@link AiaoRxError} 源分支不存在时
  *
@@ -108,6 +123,7 @@ type BranchFromCommitPlan =
  */
 export const planBranchFromCommit = async (
   executor: TransactionExecutor,
+  scope: CommitPositionScope,
   commitId: string,
   options: WorkingTreeBranchFromCommitOptions = {}
 ): Promise<BranchFromCommitPlan> => {
@@ -120,8 +136,13 @@ export const planBranchFromCommit = async (
   }
   const forkPoint = await readCommitForkPoint(executor, commitId);
   if (!forkPoint) return { ok: false, reason: 'fork_point_unknown' };
+  if (await isForkPointDangling(executor, forkPoint)) {
+    const located = await locateCommitPosition(executor, scope, { branchId, headCommitId, commitId });
+    if (located.kind === 'found') return { ok: true, position: located.position, dangling: forkPoint };
+    return { ok: false, reason: located.kind === 'rewritten' ? 'history_rewritten' : 'fork_point_unknown' };
+  }
   if (await isForkPointLineageRewritten(executor, forkPoint)) return { ok: false, reason: 'history_rewritten' };
-  return { ok: true, forkPoint };
+  return { ok: true, position: { branchId: forkPoint.branchId, changeId: forkPoint.changeId } };
 };
 
 /**

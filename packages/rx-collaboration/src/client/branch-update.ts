@@ -323,7 +323,7 @@ export function updateProblems(schema: SchemaManifest, input: UpdateCheckInput):
   for (const [id, row] of Object.entries(input.merged)) {
     const entity = model.entity(row.entity);
     demand(entity, 'invalid', '实体不受支持');
-    for (const field of entity.fields.filter(item => item.descriptor.unique)) {
+    for (const field of entity.fields.filter(item => item.unique)) {
       const key = uniqueKey(entity.entity, field, row.fields[field.name] ?? null);
       holders[key] = [];
       byKey.set(key, [...(byKey.get(key) ?? []), id]);
@@ -341,7 +341,7 @@ export function updateProblems(schema: SchemaManifest, input: UpdateCheckInput):
     const row = input.merged[check.recordId]!;
     const entity = model.entity(row.entity)!;
     const field = entity.field(check.field);
-    const key = field?.descriptor.unique ? uniqueKey(entity.entity, field, row.fields[check.field] ?? null) : null;
+    const key = field?.unique ? uniqueKey(entity.entity, field, row.fields[check.field] ?? null) : null;
     const peers = key ? (byKey.get(key) ?? []).filter(id => id !== check.recordId) : [];
     const pair = orient(check.recordId, peers[0], input.mine);
     const problem: UpdateProblem = {

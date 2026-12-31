@@ -58,15 +58,23 @@ function cycleEdges(graph: DependencyGraph): ResolvableEdge[] {
   return edges;
 }
 
-const rowKey = (namespace: string, entity: string, id: string): string => `${namespace}:${entity}:${id}`;
+/** 一行的键：`namespace:entity:id` */
+export const rowKey = (namespace: string, entity: string, id: string): string => `${namespace}:${entity}:${id}`;
+
+/** 一行在这一轮里最后的样子 */
+export interface FinalRow {
+  deleted: boolean;
+  /** 这一轮写过的属性 → 最后写下的值 */
+  values: Map<string, unknown>;
+}
 
 /**
  * 这一轮拉到的行最后的样子：每行最后一次写下的外键值，删掉的行标为删除
  *
  * @returns 行键 → 外键属性 → 值；删除的行没有值、`deleted` 为 `true`
  */
-function finalRows(changes: readonly RemoteChange[]): Map<string, { deleted: boolean; values: Map<string, unknown> }> {
-  const rows = new Map<string, { deleted: boolean; values: Map<string, unknown> }>();
+export function finalRows(changes: readonly RemoteChange[]): Map<string, FinalRow> {
+  const rows = new Map<string, FinalRow>();
   for (const change of [...changes].sort((a, b) => a.id - b.id)) {
     const key = rowKey(change.namespace, change.entity, String(change.entityId));
     const row = rows.get(key) ?? { deleted: false, values: new Map<string, unknown>() };

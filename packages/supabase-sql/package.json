@@ -1,7 +1,7 @@
 {
   "name": "@aiao/supabase-sql",
-  "version": "0.0.31",
-  "description": "Parameterised Supabase SQL templates verified on a clean database: caller grant snapshot (rx_caller_grants), audit archive (hot table, batched archive_audit, merged read-only projection, pg_cron schedule), invitations (token hash only, atomic one-time consumption, verified email) and quotas (usage + limits, atomic metering).",
+  "version": "0.0.33",
+  "description": "Parameterised Supabase SQL templates verified on a clean database: caller grant snapshot (rx_caller_grants), audit archive (hot table, batched archive_audit, merged read-only projection, pg_cron schedule), invitations (token hash only, atomic one-time consumption, verified email), quotas (usage + limits, atomic metering) and an upgrade script that completes the server tables from the app's entity definitions.",
   "homepage": "https://docs.aiao.io/docs/",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"

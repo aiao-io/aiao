@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-015-identity-scoped-sync
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-26
 tags: [adapter, supabase, sync, push, concurrency, performance]
 ---
 
@@ -78,6 +78,8 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+AC#3 里「远端不能写入并读取、不能批读」是没升级的服务端 SQL 才有的情形，在 0.1.0 仍然先拉后推。之后由 [US-250](./US-250-server-written-change-log.md) 阶段 D 接替：从带阶段 D 的之后的版本起（计划中，哪一版还没定），客户端连到它就拒绝同步。其余几种照旧先拉后推。
+
 验收证据：
 
 - AC#1～AC#5：`packages/rx-plugin-sync/src/__tests__/SyncManager.orchestration.spec.ts`「条件推送（US-247）」逐条对应；`push-repository.spec.ts`「条件推送（US-247）」（写入带着游标与条件、没写时水位不动、做不了时交回 `ineligible`、多批只有第一批带条件）。`pnpm nx test rx-plugin-sync`。
@@ -104,7 +106,7 @@ INVEST 检查清单:
 - `packages/rx/src/sync-contract/VersionManager.interface.ts` — `PushRepositoryOptions.conditional`
 - `packages/rx-plugin-sync/src/push-repository.ts` — 条件读取范围、按批带条件、`remote` / `ineligible`
 - `packages/rx-plugin-sync/src/SyncManager.ts` — 冲突之后的拉取与重推
-- `packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql` — 结算取本人分区的锁
+- `packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql` — 结算取本人分区的锁
 - `rx-admin-template/apps/storefront/src/app/storefront.ts` — 购物车改用条件推送
 - `website/docs/adapters/supabase.md`、`website/docs/collaboration/sync.md`、`packages/rx-plugin-sync/README.md`、`packages/rx-adapter-supabase/README.md` — 文档
 

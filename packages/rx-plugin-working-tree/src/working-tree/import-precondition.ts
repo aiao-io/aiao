@@ -37,15 +37,26 @@
  * 不必猜一个字符串是 JSON 文本还是 JSON 里的字符串。
  */
 
-import type { AiaoRxEntityId, EntityMetadata, SwitchVersionActions, TransactionExecutor } from '@aiao/rx';
+import type {
+  AiaoRxEntityId,
+  ColumnDefaults,
+  EntityColumnDefaults,
+  EntityMetadata,
+  EntityPropertyMetadata,
+  SwitchVersionActions,
+  TransactionExecutor
+} from '@aiao/rx';
 import {
   AiaoRxError,
+  columnDefaultsKey,
   decodeAiaoRxChangeEntityId,
   getEntityColumnName,
   getEntityType,
+  NO_COLUMN_DEFAULTS,
   parseAiaoRxChangeKey,
   PropertyType,
   quoteSqlIdentifier,
+  replayedMissingValue,
   sqlIntegerLiteral,
   sqlStringLiteral
 } from '@aiao/rx';
@@ -54,6 +65,7 @@ import type { CommitChangeUnitContent, CommitChangeUnitOperation } from '../comm
 import { decodeCommitChangeSetUnit } from '../commit/commit-codec.js';
 import type { CommitWriteContext } from '../commit/commit-context.js';
 import { chunksOf } from '../commit/list-commits.js';
+import { columnDefaultsOf, type InsertedRow } from './column-defaults.js';
 import type { VersionedDomain } from './versioned-domain.js';
 import { decodeWorkingTreePatch, type WorkingTreePatchCodecContext } from './working-tree-patch-codec.js';
 
@@ -125,7 +137,7 @@ export type PreImageField =
 export type PreImageCompareField = Extract<PreImageField, { kind: 'compare' }>;
 
 /** 外键列的类型：对端实体主键的类型（与捕获触发器给外键列定类型的口径一致）。 */
-const foreignKeyTypeOf = (
+export const foreignKeyTypeOf = (
   codec: WorkingTreePatchCodecContext,
   metadata: EntityMetadata,
   field: string
@@ -374,7 +386,7 @@ const idLiteralOf = (id: AiaoRxEntityId): string => {
 };
 
 /** 选择列表里的一项：JSON 一族转成文本读，其余原样。 */
-const selectItemOf = (field: PreImageCompareField): string => {
+export const selectItemOf = (field: Pick<PreImageCompareField, 'column' | 'type'>): string => {
   const column = quoteSqlIdentifier(field.column);
   return JSON_TEXT_TYPES.has(field.type) ? `CAST(${column} AS TEXT)` : column;
 };
@@ -454,11 +466,22 @@ const fieldTypeOf = (
   field: string
 ): PreImageColumnType | undefined => metadata.propertyMap.get(field)?.type ?? foreignKeyTypeOf(codec, metadata, field);
 
+/** 补丁里没给的列，写完之后是什么值；写入时才求值的给一个与任何值都不等的 `Symbol`。 */
+const unwrittenValueOf = (property: EntityPropertyMetadata, columnDefaults: ColumnDefaults): unknown => {
+  const value = replayedMissingValue(property, columnDefaults, () => Symbol('default-evaluated-at-write'));
+  // 键值字段的默认值里可以有 `Date`，前像里是写进库之后的样子：文本
+  const stored =
+    JSON_TEXT_TYPES.has(property.type) && typeof value === 'object' ? parsedJsonOf(JSON.stringify(value)) : value;
+  return comparablePreImageValue(property.type, stored, 'unit');
+};
+
 /**
  * 批内插入的一行写完之后的样子：补丁里有的列取补丁的值，没给的列按 `mergeChanges` 补默认值的口径。
  *
  * @remarks
- * 适配器插入时给没给值的列补上属性的默认值；默认值是函数的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
+ * 适配器插入时按 {@link replayedMissingValue} 补没给值的列：列上有默认值的按它，没有的可空字段留空；
+ * 字段后来改成可空、这个库里的列还是非空的，取现在声明的默认值。
+ * 必填字段的默认值是函数或当前时刻的（如时间戳、id）在写入那一刻才求值，这里不知道它会是什么，
  * 记一个与任何值都不等的 `Symbol`——之后真有单元拿它核对，就判成对不上，而不是猜一个值放过去。外键列没有默认值，没给即 `null`。
  * 补丁里认不出的列不记：之后拿它核对的单元在 {@link preImageFieldOf} 那一步就判成 `unknown` 了。
  *
@@ -467,18 +490,17 @@ const fieldTypeOf = (
  */
 const insertedValuesOf = (
   codec: WorkingTreePatchCodecContext,
-  metadata: EntityMetadata,
-  patch: Readonly<Record<string, unknown>>
+  { metadata, values: patch }: InsertedRow,
+  defaults: EntityColumnDefaults
 ): Map<string, unknown> => {
   const values = new Map<string, unknown>();
+  const columnDefaults = defaults.get(columnDefaultsKey(metadata)) ?? NO_COLUMN_DEFAULTS;
   for (const [name, property] of metadata.propertyMap) {
-    const unwritten =
-      typeof property.default === 'function' ?
-        Symbol('default-evaluated-at-write')
-      : comparablePreImageValue(property.type, property.default, 'unit');
     values.set(
       name,
-      Object.hasOwn(patch, name) ? comparablePreImageValue(property.type, patch[name], 'unit') : unwritten
+      Object.hasOwn(patch, name) ?
+        comparablePreImageValue(property.type, patch[name], 'unit')
+      : unwrittenValueOf(property, columnDefaults)
     );
   }
   for (const name of metadata.foreignKeyRelationMap.keys()) {
@@ -513,11 +535,18 @@ const preImageHolds = (
 };
 
 /** 叠完这个单元之后这一行的样子。 */
-const stateAfter = (codec: WorkingTreePatchCodecContext, unit: PlannedUnit, state: RowState): RowState => {
+const stateAfter = (
+  codec: WorkingTreePatchCodecContext,
+  unit: PlannedUnit,
+  state: RowState,
+  defaults: EntityColumnDefaults
+): RowState => {
   const { operation } = unit.decoded;
   if (operation === 'delete') return { exists: false, values: new Map() };
   const patch = patchOf(unit, 'patch');
-  if (operation === 'insert') return { exists: true, values: insertedValuesOf(codec, unit.metadata, patch) };
+  if (operation === 'insert') {
+    return { exists: true, values: insertedValuesOf(codec, { metadata: unit.metadata, values: patch }, defaults) };
+  }
   const values = new Map(state.values);
   for (const [field, value] of Object.entries(patch)) {
     values.set(field, comparablePreImageValue(fieldTypeOf(codec, unit.metadata, field), value, 'unit'));
@@ -547,29 +576,49 @@ const overlayRowsOf = (
     };
   });
 
+/** 解码之后的切换增量。 */
+type OverlayRows = Readonly<Record<'deletes' | 'inserts' | 'updates', readonly OverlayRow[]>>;
+
+const decodedOverlayOf = (codec: WorkingTreePatchCodecContext, overlay: SwitchVersionActions): OverlayRows => ({
+  deletes: overlayRowsOf(codec, overlay.deletes),
+  inserts: overlayRowsOf(codec, overlay.inserts),
+  updates: overlayRowsOf(codec, overlay.updates)
+});
+
+/** 走这一遍会遇到的全部新增：批次里的，与切换增量里的。 */
+const insertedRowsOf = (planned: readonly PlannedUnit[], overlay: OverlayRows | undefined): InsertedRow[] => [
+  ...planned
+    .filter(({ decoded }) => decoded.operation === 'insert')
+    .map(unit => ({ metadata: unit.metadata, values: patchOf(unit, 'patch') })),
+  ...(overlay?.inserts ?? []).flatMap(({ metadata, patch }) => (metadata && patch ? [{ metadata, values: patch }] : []))
+];
+
 /**
  * 把业务表上读到的行换算成另一条分支上的行：叠上「从当前分支切到那条分支」要落的增删改（US-332）。
  *
  * @param codec - 解码上下文
  * @param overlay - 切换增量（当前分支 → 目标分支）
  * @param states - 业务表上读到的行；只改其中已有的键，就地改
+ * @param defaults - 主表各列给旧行的值，补增量里没给的列
  *
  * @remarks
  * 导入到非激活分支时业务表是当前分支的数据，目标分支的那一行要靠切换增量算出来；只换算要核对的那些行，增量里别的行不读。
  */
 const applyOverlay = (
   codec: WorkingTreePatchCodecContext,
-  overlay: SwitchVersionActions,
-  states: Map<string, RowState>
+  overlay: OverlayRows,
+  states: Map<string, RowState>,
+  defaults: EntityColumnDefaults
 ): void => {
-  for (const row of overlayRowsOf(codec, overlay.deletes)) {
+  for (const row of overlay.deletes) {
     if (states.has(row.key)) states.set(row.key, { exists: false, values: new Map() });
   }
-  for (const row of overlayRowsOf(codec, overlay.inserts)) {
+  for (const row of overlay.inserts) {
     if (!states.has(row.key) || !row.metadata || !row.patch) continue;
-    states.set(row.key, { exists: true, values: insertedValuesOf(codec, row.metadata, row.patch) });
+    const inserted = { metadata: row.metadata, values: row.patch };
+    states.set(row.key, { exists: true, values: insertedValuesOf(codec, inserted, defaults) });
   }
-  for (const row of overlayRowsOf(codec, overlay.updates)) {
+  for (const row of overlay.updates) {
     const state = states.get(row.key);
     if (!state || !row.metadata || !row.patch) continue;
     const values = new Map(state.values);
@@ -612,12 +661,14 @@ export const findImportPreconditionMismatch = async (
 ): Promise<CommitImportPreconditionMismatch | undefined> => {
   const planned = plannedUnitsOf(context, applying);
   const states = await readCurrentRows(executor, entityReadsOf(domain, context.codec, planned));
-  if (overlay) applyOverlay(context.codec, overlay, states);
+  const switched = overlay && decodedOverlayOf(context.codec, overlay);
+  const defaults = await columnDefaultsOf(executor, insertedRowsOf(planned, switched));
+  if (switched) applyOverlay(context.codec, switched, states, defaults);
   for (const unit of planned) {
     const state = states.get(unit.key);
     invariant(state, `没有读过行 ${unit.key}`);
     if (!preImageHolds(domain, context.codec, unit, state)) return mismatchOf(unit);
-    states.set(unit.key, stateAfter(context.codec, unit, state));
+    states.set(unit.key, stateAfter(context.codec, unit, state, defaults));
   }
   return undefined;
 };

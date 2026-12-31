@@ -4,18 +4,18 @@
  * 发布前的健康检查、迁移清单与 git 状态。
  */
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { cp, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   collaborationRoot,
+  edgeMainRoot,
   frameworks,
   local,
-  migrationsRoot,
   productRoot,
   releasesRoot,
+  shopRoot,
   siteRoot,
   storefrontPath,
-  teamSqlRoot,
   workspaceRoot
 } from './paths.mjs';
 import { compose, request, run, waitFor } from './process.mjs';
@@ -44,21 +44,16 @@ export async function gitState() {
   };
 }
 
-/**
- * 平台默认的授权函数（团队 SQL 的最后一个文件）：Admin 独占 `rx_caller_grants()`，安装清单不装它（D-42 第 3 项）。与
- * `@aiao/rx-plugin-team/server` 的 `teamDefaultGrantsFile` 相同，协作包的 `install.spec.ts` 核对 {@link teamSqlFiles} 与安装清单一致。
- */
-const teamDefaultGrants = 'sql/08-default-grants.sql';
 /** 迁移清单里团队 SQL 的名称前缀：`rx-plugin-team/sql/01-teams.sql`，与产品迁移的文件名分开。 */
 export const teamManifestPrefix = 'rx-plugin-team/';
 
-/** 安装清单装的团队 SQL（ADMIN-US-290 阶段 A）：包里 `sql/` 下的文件按名排序，去掉平台默认的授权函数；相对 {@link teamSqlRoot}。 */
+/**
+ * 安装清单装的团队 SQL（ADMIN-US-290 阶段 A）：平台的清单去掉平台默认的授权函数，Admin 独占 `rx_caller_grants()`（D-42 第 3 项）；相对
+ * `@aiao/rx-plugin-team` 的包根。`migrations.spec.mjs` 核对它与协作包的安装清单一致。
+ */
 export async function teamSqlFiles() {
-  return (await readdir(path.join(teamSqlRoot, 'sql')))
-    .filter(name => name.endsWith('.sql'))
-    .sort()
-    .map(name => `sql/${name}`)
-    .filter(file => file !== teamDefaultGrants);
+  const { teamDefaultGrantsFile, teamMigrationFiles } = await import('@aiao/rx-plugin-team/server');
+  return teamMigrationFiles.filter(file => file !== teamDefaultGrantsFile);
 }
 
 const sha256Of = async file =>
@@ -66,26 +61,52 @@ const sha256Of = async file =>
     .update(await readFile(file))
     .digest('hex');
 
+/** 一个目录里的迁移：名称与文件，按执行的次序（文件名）。 */
+async function migrationsIn(directory) {
+  const names = (await readdir(directory)).filter(name => name.endsWith('.sql')).sort();
+  return names.map(name => ({ name, file: path.join(directory, name) }));
+}
+
 /**
- * 迁移的清单：名称与 sha256，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带 {@link teamManifestPrefix}）、后产品迁移；
- * 记进发布清单与迁移核对的摘要，回滚时据此判断哪些迁移比目标发布新，结构基线据此核对所用的安装集。
+ * 发布第 1 步装进数据库的迁移：名称与文件，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带 {@link teamManifestPrefix}）、再协作包的、最后
+ * 商城的。平台 SQL 由协作包的安装命令自己找，不在这里。
+ *
+ * 目录问协作包要，用到时才加载它的构建产物：引用本文件的脚本不都要读迁移。
+ */
+export async function installedSql() {
+  const { migrationsDirectory, teamSqlDirectory } = await import('@aiao/rx-collaboration/server');
+  const [own, teamSql] = await Promise.all([migrationsDirectory(), teamSqlDirectory()]);
+  const team = (await teamSqlFiles()).map(file => ({
+    name: `${teamManifestPrefix}${file}`,
+    file: path.join(teamSql, file)
+  }));
+  return [...team, ...(await migrationsIn(own)), ...(await migrationsIn(path.join(shopRoot, 'migrations')))];
+}
+
+/**
+ * 迁移的清单：{@link installedSql} 每一项的名称与 sha256。记进发布清单与迁移核对的摘要，回滚时据此判断哪些迁移比目标发布新，
+ * 结构基线据此核对所用的安装集。
  */
 export async function migrationManifest() {
-  const team = (await teamSqlFiles()).map(async file => ({
-    name: `${teamManifestPrefix}${file}`,
-    sha256: await sha256Of(path.join(teamSqlRoot, file))
-  }));
-  const names = (await readdir(migrationsRoot)).filter(name => name.endsWith('.sql')).sort();
-  const product = names.map(async name => ({ name, sha256: await sha256Of(path.join(migrationsRoot, name)) }));
-  return Promise.all([...team, ...product]);
+  const sql = await installedSql();
+  return Promise.all(sql.map(async ({ name, file }) => ({ name, sha256: await sha256Of(file) })));
+}
+
+/** 每个迁移的回滚说明，次序与 {@link installedSql} 相同：团队 SQL 与协作包迁移的登记在协作包里，商城的登记在它的应用目录里。 */
+export async function readMigrationNotes() {
+  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
+  const { migrationNotes: ownNotes } = await deploymentFiles();
+  const noteFiles = [ownNotes, path.join(shopRoot, 'migrations.json')];
+  const files = await Promise.all(noteFiles.map(file => readFile(file, 'utf8')));
+  return files.flatMap(text => JSON.parse(text).migrations);
 }
 
 /**
  * 当前发布执行过、而目标发布没有执行过的迁移：目标发布里没有这个文件，或者同名文件的内容不同（sha256 不一致）。
- * 它们都保留不回退，连同 `deploy/migrations.json` 里的回滚与前向修复说明一起列出；两个发布执行的迁移逐个相同时为空。
+ * 它们都保留不回退，连同登记的回滚与前向修复说明（{@link readMigrationNotes}）一起列出；两个发布执行的迁移逐个相同时为空。
  */
-export async function migrationNotes(current, target, notesFile = path.join(productRoot, 'deploy', 'migrations.json')) {
-  const notes = JSON.parse(await readFile(notesFile, 'utf8')).migrations;
+export async function migrationNotes(current, target) {
+  const notes = await readMigrationNotes();
   const known = new Map((target?.migrations ?? []).map(migration => [migration.name, migration.sha256]));
   return (current?.migrations ?? [])
     .filter(migration => known.get(migration.name) !== migration.sha256)
@@ -102,6 +123,18 @@ export async function functionHealth() {
 }
 
 /**
+ * 把协作包里的本机主服务复制到函数容器挂载的目录。起栈与每次重建函数容器之前都做：由旧版本起的栈没有这个目录，Docker 会替它建一个空的，容器起不来。
+ *
+ * @param {string} [target] 复制到哪里，默认是 compose 文件挂载的那一处
+ */
+export async function copyEdgeMainService(target = edgeMainRoot) {
+  // 用到时才加载协作包的构建产物：停栈与看状态不必先构建
+  const { deploymentFiles } = await import('@aiao/rx-collaboration/server');
+  const { edgeMainService } = await deploymentFiles();
+  await cp(edgeMainService, target, { recursive: true });
+}
+
+/**
  * 让某个发布的函数上线：函数链接指向它（`null` 表示空函数目录），以它的发布 ID 重建函数容器，等健康检查报出这个 ID。
  * 生产对应 `supabase functions deploy`（加上 `supabase secrets set ADMIN_RELEASE=<发布 ID>`）。
  */
@@ -109,6 +142,7 @@ export async function activateFunction(secrets, id) {
   if (id) await pointToRelease(siteRoot, 'functions', id);
   else await pointLink(siteRoot, 'functions', 'empty/functions');
   const release = id ?? 'none';
+  await copyEdgeMainService();
   await compose(['up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '90', 'functions'], {
     secrets,
     release

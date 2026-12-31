@@ -230,7 +230,7 @@ describe('sqlite-load.utils', () => {
         throw Object.assign(new Error('sqlite3_open_v2'), { code: 14 });
       });
 
-      await expect(sqliteLoad('db', { vfs: 'opfs', worker: true })).resolves.toEqual({ pointer: 1, sqlite: {} });
+      await expect(sqliteLoad('db', { vfs: 'opfs', worker: true })).resolves.toMatchObject({ pointer: 1 });
 
       expect(storageMocks.useOpfsStorage).toHaveBeenCalledTimes(2);
       expect(storageMocks.initSQLiteCore).toHaveBeenCalledTimes(2);

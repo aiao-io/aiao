@@ -6,13 +6,8 @@ import {
   type AiaoRx,
   type AiaoRxIdentity
 } from '@aiao/rx';
-import {
-  ORDER_REMOTE_ADAPTER,
-  orderDatabaseName,
-  teamAccessScope,
-  teamDatabaseName,
-  type TeamScope
-} from '@aiao/rx-collaboration';
+import { ORDER_REMOTE_ADAPTER, orderDatabaseName } from '@aiao/rx-admin-template-orders';
+import { teamAccessScope, teamDatabaseName, type TeamScope } from '@aiao/rx-collaboration';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appConfig } from '../app-config';
 import { createOrderDatabase } from './order-database';

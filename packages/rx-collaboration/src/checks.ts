@@ -178,7 +178,7 @@ function recordChecks(model: SchemaModel, id: string, row: DataRow, lookup: Look
       add(field, 'required');
   for (const field of entity.fields) {
     const value = row.fields[field.name];
-    if (!field.descriptor.unique || !comparable(field, value)) continue;
+    if (!field.unique || !comparable(field, value)) continue;
     if (lookup.holders(uniqueKey(entity.entity, field, value))[0] !== id) add(field, 'unique');
   }
   for (const field of entity.fields) {
@@ -216,7 +216,7 @@ export function holdersOf(model: SchemaModel, records: Records): Map<string, Uni
     const { entity, fields } = fitRow(model, records[id]);
     for (const field of fields) {
       const value = records[id].fields[field.name];
-      if (!field.descriptor.unique || !comparable(field, value)) continue;
+      if (!field.unique || !comparable(field, value)) continue;
       const key = uniqueKey(entity, field, value);
       holders.set(key, { entity, field: field.name, ids: [...(holders.get(key)?.ids ?? []), id] });
     }

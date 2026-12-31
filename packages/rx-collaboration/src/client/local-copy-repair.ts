@@ -12,7 +12,7 @@ import { CollaborationError, demand, type CommitPage, type Records, type SchemaM
 import { schemaModel } from '../schema.js';
 import { attentionActions, type AttentionItem } from './attention.js';
 import type { ReloadPackage } from './local-copy-reload.js';
-import { foldPending, type PendingUnit } from './pending-rows.js';
+import { foldPending, readPendingParts, type PendingParts, type PendingUnit } from './pending-rows.js';
 import { recordName } from './pending-text.js';
 import type { RecordChange, TeamWorkingTree, TreeStatus } from './team-database.js';
 
@@ -130,6 +130,26 @@ export function localCopyOf(error: unknown): LocalCopyFault | null {
     commitId: text(Reflect.get(error, 'commitId')),
     entryCount: null
   };
+}
+
+/**
+ * 同 {@link readPendingParts}，只用来数有几条：版本图损坏时没传上去的版本读不出来，`commits` 为 null，工作树条目照样读得到（ADMIN-US-236）；
+ * 别的读库错误照常抛出。数的一方拿先前记下的与工作树里的取多的那个，修改还在的分支不会数成 0。
+ *
+ * @param tree - 团队库的工作树
+ * @param after - 从哪个版本之后读起
+ */
+export async function readCountedParts(
+  tree: Pick<TeamWorkingTree, 'diff' | 'exportCommits'>,
+  after: string
+): Promise<Omit<PendingParts, 'commits'> & { readonly commits: PendingParts['commits'] | null }> {
+  try {
+    return await readPendingParts(tree, after);
+  } catch (error) {
+    if (!localCopyOf(error)) throw error;
+    const { branchId, entries } = await tree.diff();
+    return { branchId, commits: null, entries };
+  }
 }
 
 /** 本机副本错误的 `details` 读回这处问题。 */

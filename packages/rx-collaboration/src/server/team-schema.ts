@@ -89,7 +89,12 @@ function unknownFormat(format: never): never {
   throw new Error(`unknown field format ${JSON.stringify(format)}`);
 }
 
-/** 单值关联的外键字段：非空取值指向目标实体的记录；不可空（或必填）时必须有值。 */
+/**
+ * 单值关联的外键字段：非空取值指向目标实体的记录；不可空（或必填）时必须有值。
+ *
+ * 唯一只照抄描述里声明的：一对一关联没有声明时不标，由 Admin 的检查拦（`RecordField.unique`、`ext:checks`）。平台按编号存这份清单、
+ * 同一编号的内容不能变，这里标上之后，同一编号的工作台会因登记的先后存着两种平台清单。
+ */
 function relationOf(model: SchemaModel, field: RecordField, target: string): TeamSchemaField {
   const entity = model.entity(target);
   if (entity === undefined) throw new Error(`relation ${field.name} targets ${target}, which is not in the manifest`);

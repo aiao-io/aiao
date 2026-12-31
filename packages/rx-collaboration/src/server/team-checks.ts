@@ -35,7 +35,7 @@ function needsOf(model: SchemaModel, rows: readonly DataRow[]): RowNeeds {
   const unique = new Map<string, UniqueLookup>();
   const targets = new Map<string, TeamRecordKey>();
   const collect = (entity: EntityModel, field: RecordField, value: Value) => {
-    if (field.descriptor.unique) {
+    if (field.unique) {
       const where = JSON.stringify([entity.entity, field.name]);
       const lookup = unique.get(where) ?? { entity, field, values: new Map<string, Value>() };
       unique.set(where, lookup);
@@ -63,7 +63,7 @@ function keptHolders(model: SchemaModel, { updates }: TeamRecordDelta): Record<s
   const holders: Record<string, string[]> = {};
   for (const { before, after } of updates) {
     const fields = model.entity(after.entity)?.fields ?? [];
-    for (const field of fields.filter(item => item.descriptor.unique)) {
+    for (const field of fields.filter(item => item.unique)) {
       const [was, is] = [before, after].map(record => record.fields[field.name] as Value | undefined);
       if (isMissing(was) || isMissing(is)) continue;
       const key = uniqueKey(after.entity, field, is!);

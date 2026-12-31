@@ -4,11 +4,13 @@ import type {
   AiaoRxBackupResult,
   AiaoRxRestoreResult,
   AiaoRxStorageState,
+  ColumnDefaults,
   EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
   IRepository,
   LocalAiaoRxAdapter,
+  MigrationExecutor,
   TransactionExecutor,
   WorktreeSnapshotCursor,
   WorktreeSnapshotImport,
@@ -95,7 +97,7 @@ import { generate_sql } from './query/query_sql.js';
 import { SqliteRepository } from './repository/SqliteRepository.js';
 import { SqliteTreeRepository } from './repository/SqliteTreeRepository.js';
 import { SQLiteChangeType } from './sqlite-backend.interface.js';
-import { isSqliteBusy, openingReader, PRELUDE_BUSY_BACKOFF_MS, retryWhileSqliteBusy } from './sqlite-busy.js';
+import { isSqliteBusy, openingReader, retryWhileSqliteBusy, SqliteBusyBackoff } from './sqlite-busy.js';
 import type {
   RowId,
   SqliteChangeErrorEvent,
@@ -128,8 +130,12 @@ import {
 } from './table-name-resolver.js';
 import { check_entity_constraints_sqlite } from './table/check-entity-constraints.js';
 import { create_tables_sql } from './table/create_tables_sql.js';
+import { find_change_triggers } from './table/find-change-triggers.js';
+import { read_column_defaults } from './table/read-column-defaults.js';
+import { read_entity_columns } from './table/read-entity-columns.js';
 import { remove_all_triggers_sql } from './table/remove_trigger_sql.js';
 import { generate_table_set_trigger_sql, generate_table_trigger_sql } from './table/trigger_sql.js';
+import { upgrade_entity_tables } from './table/upgrade-entity-tables.js';
 import { SqliteTransactionExecutor } from './transaction/SqliteTransactionExecutor.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from './transaction_sqlite_result.js';
 import { applySwitchActions, execute_switch_actions } from './version/execute_switch_actions.js';
@@ -199,6 +205,17 @@ const readActiveBranchIdOrMain = async (tx: SqlExecutor): Promise<string> => {
  * 延迟事务在 `BEGIN;` 时什么锁都不拿。不先读一次，撞锁就会落进事务体，而事务体不能重跑。
  */
 const OPEN_SNAPSHOT_SQL = 'PRAGMA schema_version;';
+
+/**
+ * 升级业务表的事务在事务体之前拿写锁：一行都不改的写。
+ *
+ * @remarks
+ * 延迟事务要到第一次写才拿写锁。升级先读「缺哪些列」再改表，两个标签页同时打开时会各自读到旧结构，
+ * 后写的那个撞锁，而事务体不能重跑。
+ */
+const TAKE_WRITE_LOCK_SQL = `UPDATE ${quote_sql_identifier(
+  get_table_name_by_metadata(getEntityMetadata(AiaoRxMigration), WorktreeTableSet.MAIN)
+)} SET "name" = "name" WHERE 0;`;
 
 /** `ROLLBACK` 报没有进行中的事务：读盘出错这类失败，SQLite 已经自己回滚。 */
 const isAlreadyRolledBack = (error: unknown): boolean =>
@@ -386,22 +403,21 @@ const rebuildWorktreeTableSetTriggers = async (
       throw new AiaoRxAdapterSqliteError(`分支 ${String(branchId)} 上的持有键 ${String(holderKey)} 认不出是哪一套表`);
     }
     const candidates = WorktreeTableSet.of(suffix, adapter.rx.config.entities);
-    const members: EntityType[] = [];
-    for (const EntityType of adapter.rx.config.entities) {
-      const metadata = getEntityMetadata(EntityType);
-      if (metadata.log === false) continue;
-      const memberResult = await client.execute(
-        `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1`,
-        [get_table_name_by_metadata(metadata, candidates)]
-      );
-      if (memberResult.results.some(result => result.rows.length > 0)) members.push(EntityType);
-    }
-    const rebuildTriggers = generate_table_set_trigger_sql(
-      adapter,
-      WorktreeTableSet.of(suffix, members),
-      String(branchId)
+    const logged = adapter.rx.config.entities
+      .map(EntityType => getEntityMetadata(EntityType))
+      .filter(({ log }) => log !== false);
+    // 这套表还是旧结构：新版本才声明的列不写进触发器，数据也可能还是旧类型
+    const members = (await read_entity_columns(client, candidates, logged)).filter(columns => columns !== undefined);
+    const rebuildTriggers = members.map(({ metadata, missing }) =>
+      generate_table_trigger_sql(metadata, {
+        branchId: String(branchId),
+        tableSet: candidates,
+        missingColumns: missing,
+        duringMigration: true,
+        resolveEntityMetadata: adapter.encryptionContext.resolveEntityMetadata
+      })
     );
-    if (rebuildTriggers) await client.execute(rebuildTriggers);
+    if (rebuildTriggers.length > 0) await client.execute(rebuildTriggers.join('\n'));
   }
 };
 
@@ -722,7 +738,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
         'importWorktreeSnapshot: 装着捕获运行时的库不能导入快照，快照写不进受信写矩阵'
       );
     }
-    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, { envelopePassthrough: true });
+    const switchAction = await convertSwitchResultToSql(this, snapshot.actions, {
+      envelopePassthrough: true,
+      columnDefaults: snapshot.columnDefaults
+    });
     await this.transaction(async executor => {
       for (const table of snapshot.tables) await importSnapshotTable(executor, table);
       await applySwitchActions(executor, switchAction);
@@ -877,6 +896,65 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
         ),
       false
     );
+  }
+
+  /**
+   * 打开旧库时，把业务表升级到实体现在的结构（契约见 {@link AiaoRxAdapterLocalBase.upgradeEntityTables}）。
+   *
+   * @remarks
+   * 一个事务，开头就拿写锁：两个标签页同时打开时，后拿到锁的那个读到的是已经升级好的表。
+   */
+  override async upgradeEntityTables(
+    EntityTypes: EntityType[],
+    migrate: (executor: MigrationExecutor) => Promise<void>
+  ): Promise<void> {
+    if (this.#is_disconnected) {
+      throw new AiaoRxAdapterSqliteError('Adapter is disconnected', { code: 'adapter_disconnected' });
+    }
+    await this.#enqueue(() =>
+      this.#run_transaction(
+        (executor: SqliteTransactionExecutor) => upgrade_entity_tables(this, executor, EntityTypes, migrate),
+        false,
+        'upgrade'
+      )
+    );
+  }
+
+  /**
+   * 按实体现在的结构重建主表集的变更触发器（契约见 {@link AiaoRxAdapterLocalBase.rebuildChangeTriggers}）。
+   *
+   * @remarks
+   * 记日志的事务首尾本来就重挂触发器，但单条保存不开那种事务：迁移改完表之后只有单条保存的话，一直用着旧触发器。
+   *
+   * 迁移进行到一半时，后来版本才加的列还不在表里，触发器先不写它们；数据也可能还是旧类型，所以另外说明
+   * `duringMigration`。收尾再调用一次时列与类型都已经是新的。
+   */
+  override async rebuildChangeTriggers(
+    EntityTypes: EntityType[],
+    transaction: TransactionExecutor,
+    options: { readonly duringMigration?: boolean } = {}
+  ): Promise<void> {
+    const executor = transaction as SqliteTransactionExecutor;
+    const logged = EntityTypes.map(EntityType => getEntityMetadata(EntityType)).filter(({ log }) => log !== false);
+    const tables = await read_entity_columns(executor, WorktreeTableSet.MAIN, logged);
+    const outdated = await find_change_triggers(
+      executor,
+      EntityTypes.map(EntityType => get_table_name_by_entity_type(EntityType, WorktreeTableSet.MAIN))
+    );
+    const branchId = await readActiveBranchIdOrMain(executor);
+    const statements = [
+      ...outdated.map(trigger => `DROP TRIGGER ${quote_sql_identifier(trigger)};`),
+      ...logged.map((metadata, index) =>
+        generate_table_trigger_sql(metadata, {
+          branchId,
+          tableSet: WorktreeTableSet.MAIN,
+          missingColumns: tables[index]?.missing,
+          duringMigration: options.duringMigration,
+          resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
+        })
+      )
+    ];
+    if (statements.length > 0) await executor.execute(statements.join('\n'));
   }
 
   public async disconnect() {
@@ -1200,11 +1278,15 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           const migrationBranchId = await readActiveBranchIdOrMain(client);
           const removeTriggersSql = remove_all_triggers_sql(this, WorktreeTableSet.MAIN);
           if (removeTriggersSql) await client.execute(removeTriggersSql);
-          for (const metadata of existingLoggedMetadata) {
+          // 业务表这时还没升级：新版本才声明的列不写进触发器，换过类型的列照旧数据记，否则应用迁移一写这张表就报错
+          const tables = await read_entity_columns(client, WorktreeTableSet.MAIN, existingLoggedMetadata);
+          for (const [index, metadata] of existingLoggedMetadata.entries()) {
             await client.execute(
               generate_table_trigger_sql(metadata, {
                 branchId: migrationBranchId,
                 tableSet: WorktreeTableSet.MAIN,
+                missingColumns: tables[index]?.missing,
+                duringMigration: true,
                 resolveEntityMetadata: this.encryptionContext.resolveEntityMetadata
               })
             );
@@ -1273,6 +1355,17 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
 
   async switchBranch(options: SwitchBranchOptions): Promise<void> {
     return switch_branch(this, options);
+  }
+
+  /**
+   * 主表各列给旧行的值；在事务里经门面调用时每张表只读一次。
+   *
+   * @param metadata - 实体元数据
+   *
+   * @internal
+   */
+  columnDefaults(metadata: EntityMetadata): Promise<ColumnDefaults> {
+    return read_column_defaults(this, metadata);
   }
 
   async mergeChanges(
@@ -2217,7 +2310,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    *
    * @param client - 当前客户端
    * @param work - 事务里要做的事
-   * @throws {@link AiaoRxSystemMigrationLockError} 退避用尽仍拿不到独占锁时（一行未动）
+   * @throws {@link AiaoRxSystemMigrationLockError} 退避用尽或到总时限仍拿不到独占锁时（一行未动）
    *
    * @remarks
    * 每次开库都要走这里，开事务撞上别的连接占着的锁时退避重来（US-249）：`BEGIN EXCLUSIVE` 没拿到锁就没有事务，重发即可。
@@ -2311,14 +2404,14 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       throw new AiaoRxAdapterSqliteError('Adapter is disconnected', { code: 'adapter_disconnected' });
     }
     await this.ready(); // 与 transaction() 同口径：就绪等待必须在入队之前
-    return this.#enqueue(() => this.#run_transaction(fun, false, true));
+    return this.#enqueue(() => this.#run_transaction(fun, false, 'read'));
   }
 
   // transaction() 与 runInReadTransaction() 的实际执行体，由 #queue 串行调度（见 transaction() 注释）。
   async #run_transaction<T extends TransactionFun>(
     transactionFun: T,
     transactionLog: boolean,
-    readOnly = false
+    mode: 'write' | 'read' | 'upgrade' = 'write'
   ): Promise<Awaited<ReturnType<T>>> {
     if (this.#is_disconnected) {
       throw new AiaoRxAdapterSqliteError('Adapter is disconnected', { code: 'adapter_disconnected' });
@@ -2342,21 +2435,24 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       executor = new SqliteTransactionExecutor(this, client, uuid());
 
       // 只读的事务与封成只读之后（只读检出位，US-313）开延迟事务：`BEGIN IMMEDIATE` 要拿写锁，`query_only` 下连读事务都开不了
-      const deferred = readOnly || this.#read_only_sealed;
+      const deferred = mode === 'read' || this.#read_only_sealed;
       const beginSql = deferred ? 'BEGIN;' : ((await client.beginTransactionSql?.()) ?? 'BEGIN;');
-      // 序幕撞上同一个库文件另一条连接的写锁时回滚、退避重来（见 PRELUDE_BUSY_BACKOFF_MS）：此刻事务体还没执行、一行没写
-      for (let attempt = 0; ; attempt++) {
+      // 序幕撞上同一个库文件另一条连接的写锁时回滚、退避重来（见 SqliteBusyBackoff）：此刻事务体还没执行、一行没写
+      const backoff = new SqliteBusyBackoff();
+      for (;;) {
+        backoff.begin();
         try {
           await client.execute(beginSql);
           transactionMayBeActive = true;
-          await client.execute(readOnly ? OPEN_SNAPSHOT_SQL : 'PRAGMA defer_foreign_keys = ON;');
+          await client.execute(mode === 'read' ? OPEN_SNAPSHOT_SQL : 'PRAGMA defer_foreign_keys = ON;');
+          if (mode === 'upgrade') await client.execute(TAKE_WRITE_LOCK_SQL);
           const triggers = await this.#transaction_log_triggers(executor, transactionLog);
           log_commit = triggers.log_commit;
           if (triggers.log_begin) await client.execute(triggers.log_begin);
           break;
         } catch (error: unknown) {
-          const delay = PRELUDE_BUSY_BACKOFF_MS[attempt];
           if (!isSqliteBusy(error)) throw error;
+          const delay = backoff.next(error);
           if (delay === undefined) throw this.transactionBusyError(error);
           if (transactionMayBeActive) await client.execute('ROLLBACK');
           transactionMayBeActive = false;
@@ -2434,10 +2530,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
   }
 
   /**
-   * 提交写事务；撞上写锁（`SQLITE_BUSY`）时按 {@link PRELUDE_BUSY_BACKOFF_MS} 退避，只重发 `COMMIT`（US-249）。
+   * 提交写事务；撞上写锁（`SQLITE_BUSY`）时用 {@link retryWhileSqliteBusy} 退避，只重发 `COMMIT`（US-249）。
    *
    * @param client - 事务所在的客户端（事务已开、事务体与收尾触发器都已执行）
-   * @throws 退避用尽时抛 {@link AiaoRxAdapterSqliteBase.transactionBusyError} 交回的错误；不是忙的错误原样抛出
+   * @throws 退避用尽或到总时限时抛 {@link AiaoRxAdapterSqliteBase.transactionBusyError} 交回的错误；不是忙的错误原样抛出
    *
    * @remarks
    * SQLite 的 `COMMIT` 报 `SQLITE_BUSY` 时事务仍开着，重发 `COMMIT` 即可，事务体不重跑。

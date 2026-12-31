@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-workspace",
-  "version": "0.0.31",
+  "version": "0.0.33",
   "description": "Staging, commit, and restore workflows for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/collaboration",
   "bugs": {
@@ -56,7 +56,9 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@aiao/rx-adapter-wa-sqlite": "workspace:*"
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*"
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^"

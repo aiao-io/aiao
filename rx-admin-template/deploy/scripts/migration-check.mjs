@@ -1,15 +1,15 @@
 /**
  * 迁移幂等验收（ADMIN-US-217 AC#1、ADMIN-US-281 AC#8），Nx 目标 `rx-admin-template:migration-check`：在**干净的**本地预演栈上
- * 按安装清单连续安装两次（第一次是首次安装：平台的日志同步 SQL 再产品迁移；第二次走升级：平台的增量脚本与同步、工具函数、生产权限脚本，
- * 再全量重跑产品迁移），断言第二次不报错、不产生任何变更。
+ * 按安装清单连续安装两次，都带着商城的应用目录（第一次是首次安装：平台的日志同步 SQL 再产品迁移；第二次走升级：平台的增量脚本、同步与工具函数、重做日志、
+ * 生产权限脚本，再全量重跑产品迁移），断言第二次不报错、不产生任何变更。首次安装的库没有旧日志，第二次执行重做日志时它什么都不做。
  *
  * 1. 前提：库是空库（没有 `admin_private`，也没有任何平台对象，即干净的 Supabase 项目）；否则提示先 `local-down -- --volumes` 再 `local-up`；
- * 2. 第一次安装（与发布流水线第 1 步同一个命令 `rx-collaboration:install`，迁移所有者连接；安装集核对不通过时这一步就失败）；
+ * 2. 第一次安装（与发布流水线第 1 步同一个命令 `rx-admin-collaboration --install`，迁移所有者连接；安装集核对不通过时这一步就失败）；
  * 3. 导出结构 A：`pg_dump --schema-only` 整库（含 RLS 策略、授权、函数、Realtime publication；去掉 Realtime 按天建的消息分区，
  *    它们由 Realtime 的定时任务增删，与迁移无关），以及只含产品对象的导出（`public`、`admin_private`、团队 SQL 的 `rx_team` 与 `realtime.messages`
  *    上的策略），另查目录得到 RLS 开关、策略、授权、publication 成员与专用角色属性；
  * 4. 写入一份数据（初始化一个工作区，与流水线第 4 步相同；初始管理员再经订单命令建一张订单，日志表里因此有这个工作台分区的日志行，
- *    后面的比对比的是真的日志而不是两张空表），记下产品各表与平台的同步登记表、日志表、远端身份表的行数与内容摘要（含时间戳）；
+ *    后面的比对比的是真的日志而不是两张空表），记下产品各表与平台的数据表（{@link platformDataTables}）的行数与内容摘要（含时间戳）；
  * 5. 第二次安装；导出结构 B 与数据摘要；
  * 6. 断言：两次导出逐字节相同、目录查询结果相同、数据摘要相同；产品表全部开着 RLS，产品表都不在 publication 里（失效通知走 Broadcast）；
  *    `public` 里每个 `admin_*` 视图恰好有一个生效的拒写触发器（ADMIN-US-279），否则列出视图名。
@@ -30,12 +30,13 @@
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
  * - AC#12：第一次安装之前，在平台四份脚本的每一份之后注入失败（`ADMIN_INSTALL_FAIL_AFTER`），断言整个事务回滚、库仍是空库、
  *   访客与登录角色在 `public` 里没有多出表权限、产品迁移没有执行；
- * - AC#5：第二次安装之后只执行平台升级的那一半（增量脚本、同步函数、工具函数与生产权限脚本同一个事务），断言安装集核对失败并指出
+ * - AC#5：第二次安装之后只执行平台升级的那一半（增量脚本、同步与工具函数、重做日志、生产权限脚本同一个事务），断言安装集核对失败并指出
  *   三个覆盖（授权函数、分区函数、变更历史的编辑判定）都不是产品的版本；再走一遍安装步骤，核对通过；
  * - AC#6：误跑平台的系统表脚本，断言核对逐表指出行级安全被关掉与多出的表权限；按手册先重跑生产权限脚本、再走安装步骤，
  *   核对通过、数据（日志行不计更新时间）与误操作之前相同；访客与登录的非成员读不到那几条工作台分区的日志、改不了远端身份。
  * 结果写到 `.state/acceptance/migration-check-<时刻>/`（两份导出、产品导出与 summary.json），不含任何密钥。
  */
+import { migrationsDirectory, teamSqlDirectory } from '@aiao/rx-collaboration/server';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -46,14 +47,13 @@ import {
   collaborationRoot,
   deployedWorkspace,
   local,
-  migrationsRoot,
   schemaFile,
+  shopRoot,
   siteRoot,
   stackFile,
-  stateRoot,
-  teamSqlRoot
+  stateRoot
 } from './lib/paths.mjs';
-import { compose, nx } from './lib/process.mjs';
+import { collaboration, compose } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
 import { migrationManifest } from './lib/stack.mjs';
 import { productSchemaFromDumps } from './migration-schema-check.mjs';
@@ -98,7 +98,8 @@ const catalogQueries = {
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal
       AND (c.relname LIKE 'admin\\_%' OR c.relname LIKE 'storefront\\_%'
-        OR c.relname IN ('rx_team_refs', 'published_catalog_items', 'rx_change')) ORDER BY 1, 2`,
+        OR c.relname IN ('rx_team_refs', 'published_catalog_items', 'rx_change', 'rx_push_receipt', 'rx_push_client'))
+    ORDER BY 1, 2`,
   /**
    * 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。这里的库只装 Admin，名单
    * own_projections() 之外的 admin_* 视图也报出。
@@ -120,16 +121,23 @@ async function catalog(owner) {
   for (const [name, sql] of Object.entries(catalogQueries)) snapshot[name] = (await owner.query(sql)).rows;
   return snapshot;
 }
-/** 平台的同步登记表、日志表与远端身份表（ADMIN-US-281 AC#8）：重跑不能改写已有日志的内容与时间戳。 */
-const platformDataTables = ['rx_sync_entity', 'rx_change', 'rx_change_history', 'rx_branch', 'rx_backend'].map(
-  name => ({
-    schema: 'public',
-    name
-  })
-);
 /**
- * 产品各表、团队 SQL 的表（ADMIN-US-290：团队与成员的镜像、团队修订号）与平台登记表、日志表的行数与内容摘要（按整行文本排序后取 md5，
- * 含时间戳），用来证明第二次安装不改数据。
+ * 平台的同步登记表、日志表（含换下来的旧日志）、推送回执、客户端编号归属、分支表与远端身份表（ADMIN-US-281 AC#8）：重跑不能改写已有
+ * 日志的内容与时间戳。
+ */
+const platformDataTables = [
+  'rx_sync_entity',
+  'rx_change',
+  'rx_change_history',
+  'rx_change_before_rebuild',
+  'rx_push_receipt',
+  'rx_push_client',
+  'rx_branch',
+  'rx_backend'
+].map(name => ({ schema: 'public', name }));
+/**
+ * 产品各表、团队 SQL 的表（ADMIN-US-290：团队与成员的镜像、团队修订号）与平台的数据表（{@link platformDataTables}）的行数与内容摘要
+ * （按整行文本排序后取 md5，含时间戳），用来证明第二次安装不改数据。
  */
 async function dataDigest(owner) {
   const tables = [
@@ -174,12 +182,14 @@ async function productDump(secrets, release) {
   return productSchemaFromDumps(schemas, messages);
 }
 
-/** 协作包的服务端产物（`install` 目标先构建它）：安装清单与安装集核对，与流水线第 1 步是同一份。 */
+/** 协作包的服务端产物（本目标先构建它）：安装清单与安装集核对，与流水线第 1 步是同一份。用到的多数没有从 `./server` 导出，按路径取。 */
 const server = async () => {
-  const load = module => import(pathToFileURL(path.join(collaborationRoot, 'dist/server/server', module)).href);
+  const load = module => import(pathToFileURL(path.join(collaborationRoot, 'dist/server', module)).href);
   const [install, check] = await Promise.all([load('install.js'), load('install-check.js')]);
   return { ...install, ...check };
 };
+/** 安装集核对，基线是协作包的加上商城的。 */
+const verifyInstall = (installer, owner) => installer.verifyInstallSet(owner, { application: shopRoot });
 /** 在一个事务里执行几份平台脚本（演练里模拟只做一半的升级、误操作之后的恢复）。 */
 async function platformTransaction(owner, directory, scripts) {
   const client = await owner.connect();
@@ -279,7 +289,7 @@ async function seedWorkspaceLogs(owner, ownerId) {
 }
 
 /** 团队 SQL 的一个文件（相对 `@aiao/rx-plugin-team` 的包根）。 */
-const teamSql = script => readFile(path.join(teamSqlRoot, script), 'utf8');
+const teamSql = async script => readFile(path.join(await teamSqlDirectory(), script), 'utf8');
 /** 授权函数此刻的定义：OID、定义的摘要与执行权。 */
 const grantsDefinition = async owner =>
   (
@@ -602,11 +612,11 @@ async function memberCommandsAudited(owner, secrets, ownerEmail, ownerId) {
 async function teamSqlDrill(owner, ownerEnv, installer) {
   const before = await grantsDefinition(owner);
   for (const script of installer.teamScripts) await owner.query(await teamSql(script));
-  const afterRerun = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  const afterRerun = { definition: await grantsDefinition(owner), deviations: await verifyInstall(installer, owner) };
   await owner.query(await teamSql('sql/08-default-grants.sql'));
-  const tampered = await installer.verifyInstallSet(owner);
-  await nx(['run', 'rx-collaboration:install'], ownerEnv);
-  const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  const tampered = await verifyInstall(installer, owner);
+  await collaboration(['--install'], ownerEnv);
+  const restored = { definition: await grantsDefinition(owner), deviations: await verifyInstall(installer, owner) };
   return {
     rerunKeepsAdminGrants:
       JSON.stringify(afterRerun.definition) === JSON.stringify(before) &&
@@ -645,7 +655,7 @@ async function injectedFailures(owner, ownerEnv, scripts) {
   const leaks = [];
   for (const script of scripts) {
     console.info(`注入失败：平台脚本 ${script} 之后`);
-    const failed = await nx(['run', 'rx-collaboration:install'], {
+    const failed = await collaboration(['--install'], {
       ...ownerEnv,
       ADMIN_INSTALL_FAIL_AFTER: script
     }).then(
@@ -666,7 +676,7 @@ async function main() {
   const release = (await linkedRelease(siteRoot, 'functions')) ?? 'none';
   // 第二次安装期间同时有两个查询循环（读订单、查成员命令的守卫），各占一个连接
   const owner = new pg.Pool({ connectionString: ownerDatabaseUrl(secrets), max: 3 });
-  const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets) };
+  const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets), ADMIN_INSTALL_APPLICATION: shopRoot };
   try {
     const { rows } = await owner.query(
       "SELECT 1 FROM pg_namespace WHERE nspname IN ('admin_private', 'rx_team') UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname LIKE 'rx\\_%'"
@@ -680,14 +690,14 @@ async function main() {
     const directory = path.join(stateRoot, 'acceptance', `migration-check-${stamp}`);
     await mkdir(directory, { recursive: true });
 
-    // 演练要直接调用安装清单与安装集核对：先构建协作包的服务端产物（干净的环境里还没有 dist）
-    await nx(['run', 'rx-collaboration:build-server']);
     const installer = await server();
     const platformDirectory = await installer.platformSqlDirectory();
     const injectionLeaks = await injectedFailures(owner, ownerEnv, installer.platformScripts.first);
-    console.info(`第一次安装（平台的日志同步 SQL，再 ${migrations.length} 个产品迁移，最后安装集核对）`);
+    console.info(
+      `第一次安装（平台的日志同步 SQL，再 ${migrations.length} 份团队 SQL、协作包与商城的迁移，最后安装集核对）`
+    );
     const firstInstallGuards = await pollMemberGuardsDuring(owner, installer, () =>
-      nx(['run', 'rx-collaboration:install'], ownerEnv)
+      collaboration(['--install'], ownerEnv)
     );
     const firstClients = await memberCommandsOpen(owner, installer);
     const firstDump = await fullDump(secrets, release);
@@ -695,7 +705,7 @@ async function main() {
     const firstCatalog = await catalog(owner);
     console.info('写入一份数据：初始化预演工作区');
     const stack = JSON.parse(await readFile(stackFile, 'utf8'));
-    await nx(['run', 'rx-collaboration:bootstrap'], {
+    await collaboration([], {
       ...ownerEnv,
       ADMIN_INITIAL_USER_ID: stack.ownerId,
       ADMIN_TEAM_ID: deployedWorkspace.teamId,
@@ -706,7 +716,8 @@ async function main() {
     });
     console.info('写入一份数据：初始管理员经订单命令建一张订单（工作台分区的日志）');
     const { logIds: seededLogs, orderId } = await seedWorkspaceLogs(owner, stack.ownerId);
-    const firstStart = await installer.detectStartPoint(owner);
+    const installed = await installer.installSetBaseline({}, await installer.readApplication(shopRoot));
+    const firstStart = await installer.detectStartPoint(owner, 'standalone', installed);
     const access = await ownerAccess(owner, stack.ownerId, orderId);
     const rules = await teamMemberRulesAdmin(owner, installer);
     const dataBefore = await dataDigest(owner);
@@ -718,7 +729,7 @@ async function main() {
     const upgradeReads = await pollOrdersDuring(owner, stack.ownerId, orderId, async () => {
       upgradeGuards = await pollMemberGuardsDuring(owner, installer, async () => {
         try {
-          await nx(['run', 'rx-collaboration:install'], ownerEnv);
+          await collaboration(['--install'], ownerEnv);
         } catch (error) {
           secondRun = error.message;
         }
@@ -734,16 +745,16 @@ async function main() {
     const teamDrill = await teamSqlDrill(owner, ownerEnv, installer);
     console.info('演练：只执行平台升级的那一半（ADMIN-US-281 AC#5）');
     await platformTransaction(owner, platformDirectory, installer.platformScripts.upgrade);
-    const halfUpgrade = await installer.verifyInstallSet(owner);
-    await nx(['run', 'rx-collaboration:install'], ownerEnv);
-    const afterHalfUpgrade = await installer.verifyInstallSet(owner);
+    const halfUpgrade = await verifyInstall(installer, owner);
+    await collaboration(['--install'], ownerEnv);
+    const afterHalfUpgrade = await verifyInstall(installer, owner);
     console.info('演练：误跑平台的系统表脚本，再按手册恢复（ADMIN-US-281 AC#6）');
     const beforeMistake = await dataDigestWithoutLogTimes(owner);
     await platformTransaction(owner, platformDirectory, [installer.platformScripts.first[0]]);
-    const mistaken = await installer.verifyInstallSet(owner);
+    const mistaken = await verifyInstall(installer, owner);
     await platformTransaction(owner, platformDirectory, ['production/rx-change-grants.sql']);
-    await nx(['run', 'rx-collaboration:install'], ownerEnv);
-    const recovered = await installer.verifyInstallSet(owner);
+    await collaboration(['--install'], ownerEnv);
+    const recovered = await verifyInstall(installer, owner);
     const afterRecovery = await dataDigestWithoutLogTimes(owner);
     const outsiderLeaks = await outsidersShutOut(owner, seededLogs);
     console.info('演练：经 PostgREST 走一遍成员与邀请命令，核对 Admin 的审计、通知与修订号（ADMIN-US-290 阶段 M）');
@@ -864,7 +875,7 @@ async function main() {
       },
       data: dataAfter,
       directory: path.relative(stateRoot, directory),
-      migrationsRoot: path.relative(path.dirname(stateRoot), migrationsRoot)
+      migrationsRoot: path.relative(path.dirname(stateRoot), await migrationsDirectory())
     };
     await writeFile(path.join(directory, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
     await writeFile(path.join(directory, 'catalog.json'), `${JSON.stringify(firstCatalog, null, 2)}\n`);

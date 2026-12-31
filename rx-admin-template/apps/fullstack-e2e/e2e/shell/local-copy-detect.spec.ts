@@ -1,8 +1,6 @@
+import { localCopyItem, roleFixture, testPointsKey, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { localCopyItem } from '../../../../../packages/rx-collaboration/src/client/local-copy-item.js';
-import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
-import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   bilingual,
   blocked,
@@ -41,7 +39,7 @@ import {
 
 /**
  * 本机副本自检（ADMIN-US-236 步骤一）的浏览器用例：拉取时发现主干镜像上有本机修改（误写）与「搬到新分支」（AC#1、AC#2），三种需要
- * 重新载入的情形的检测与停用原因（AC#3），以及读不出的分支停在导出一步（AC#7）。按 D-30 只在 React（`react`、`react-en`）上验收。
+ * 重新载入的情形的检测与停用原因（AC#3），以及读不出的分支停在导出一步（AC#7）。三端各跑一遍。
  *
  * 注入：误写在拉取停在落地注入点（`pull-landing`）时经 `write-mirror` 注入点写进主干镜像两条（拉取落地不切到镜像，US-332；同 ADMIN-US-250
  * AC#7）；导入时改前值

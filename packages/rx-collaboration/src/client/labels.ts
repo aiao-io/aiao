@@ -41,6 +41,19 @@ export function declaredFieldText(entity: string, field: string, declared: strin
   return labels ? labels.field(entity, field, declared) : declared;
 }
 
+/**
+ * 几个字段的标签，已翻译，用顿号连起来（唯一约束涉及的字段）。
+ *
+ * @param schema - 数据模式清单；还没有读到时按字段名取宿主的标签
+ * @param entity - 实体名
+ * @param fields - 字段名
+ * @returns 已翻译的标签
+ */
+export function fieldTexts(schema: SchemaManifest | undefined, entity: string, fields: readonly string[]): string {
+  const text = (field: string) => (schema ? fieldText(schema, entity, field) : declaredFieldText(entity, field, field));
+  return fields.map(field => tx(text(field))).join(tx('、'));
+}
+
 /** 只显示日期的日期字段：清单里取值类型是日期、格式是 `dateTime` 且 `display: 'date'`（资产的购入日期、维护记录的日期）。 */
 export function isDateOnly(field: RecordField | undefined): boolean {
   if (!field || field.target !== undefined || field.descriptor.valueType !== 'date') return false;

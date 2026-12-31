@@ -19,6 +19,7 @@ import {
   workbench,
   type BenchOptions,
   type GoldenContext,
+  type HostTriggers,
   type StepRecord
 } from './command-golden.testing.js';
 import { setTeamMember } from './team-members.testing.js';
@@ -26,6 +27,9 @@ import { setTeamMember } from './team-members.testing.js';
 /**
  * ADMIN-US-290 走平台的命令的金样场景表（阶段 C 构建计划 S0 的 T1，阶段 E2 从录金样的用例里原样搬出，标题、步骤与先后都不变）：每个场景在自己的工作台上走一串命令，由 `command-golden.testing.ts` 的 {@link Session} 逐步录下。金样按
  * `<标识前缀>: <标题>` 存，同一张表可以经不同的执行路径重放，与同一份金样比对。
+ *
+ * 其中 `host` 一场（应用自己的触发器）原是商城的商品目录，US-344 把它换成中性的例子。它的金样没有重录：把原来录下的实体、字段、说明与
+ * 表名逐处改名得来，存储字节按 `quota.ts` 的算法重算（同一算法算原来的场景，正是当时录下的数），合并的分支里另多一条所属项目。
  *
  * 一条执行路径的用例写四步：上下文的 `senderOf` 按命令类型给出怎么发（`CommandSender`）；{@link replayScenarios} 重放；
  * {@link withGoldenDeltas} 把这条路径写明的差异换进金样，再整体比对；{@link assertMergeStorage} 核对存储差异确有其事。
@@ -39,12 +43,47 @@ export interface Scenario {
   readonly run: (s: Session) => Promise<void>;
 }
 
-/** 产品的数据模式清单（含 planning 与 catalog）：公开商品的场景要它。 */
+/** 自带的整份数据模式清单（资产之外还有别的命名空间）：应用触发器的场景要它。 */
 const productSchema: SchemaManifest = parseSchemaManifest(
-  JSON.parse(
-    readFileSync(new URL('../../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
-  )
+  JSON.parse(readFileSync(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
 );
+
+/**
+ * 一个应用挂在主干记录上的两个触发器（US-344 AC#7）：有点数的里程碑写进应用自己的表，点数清零就撤下。写之前拒绝大写的记录标识，写了自己的
+ * 表之后再拒绝超出上限的点数，两种都用 `ZA001`。引擎不认识这张表、这个实体与这两句话。
+ */
+const milestoneTriggers: HostTriggers = {
+  sql: `
+    CREATE SCHEMA golden_host;
+    CREATE TABLE golden_host.published_milestones (id uuid PRIMARY KEY, name text NOT NULL, points integer NOT NULL);
+    CREATE FUNCTION golden_host.check_milestone() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+    BEGIN
+      IF NEW.entity_id <> lower(NEW.entity_id) THEN
+        RAISE EXCEPTION '里程碑「%」的记录标识必须是小写', NEW.fields ->> 'name' USING ERRCODE = 'ZA001', DETAIL = 'invalid-id';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE FUNCTION golden_host.publish_milestone() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+    DECLARE
+      v_points integer := (NEW.fields ->> 'points')::integer;
+    BEGIN
+      IF v_points = 0 THEN
+        DELETE FROM golden_host.published_milestones WHERE id = NEW.entity_id::uuid;
+        RETURN NULL;
+      END IF;
+      INSERT INTO golden_host.published_milestones (id, name, points) VALUES (NEW.entity_id::uuid, NEW.fields ->> 'name', v_points)
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, points = EXCLUDED.points;
+      IF v_points > 100 THEN
+        RAISE EXCEPTION '里程碑「%」的点数超出范围：最多 100 点', NEW.fields ->> 'name' USING ERRCODE = 'ZA001', DETAIL = 'points-range';
+      END IF;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER golden_check_milestone BEFORE INSERT OR UPDATE ON rx_team.records
+      FOR EACH ROW WHEN (NEW.entity = 'Milestone') EXECUTE FUNCTION golden_host.check_milestone();
+    CREATE TRIGGER golden_publish_milestone AFTER INSERT OR UPDATE ON rx_team.records
+      FOR EACH ROW WHEN (NEW.entity = 'Milestone') EXECUTE FUNCTION golden_host.publish_milestone();`,
+  table: ['published_milestones', ['id'], 'SELECT id::text AS id, name, points FROM golden_host.published_milestones']
+};
 
 /** 常用的一组人：两名编辑者、两名审核者、两名合并者、一名查看者与一名非成员。 */
 const crew: NonNullable<BenchOptions['people']> = [
@@ -1444,17 +1483,18 @@ const governanceScenarios: Scenario[] = [
     }
   },
   {
-    slug: 'catalog',
+    slug: 'host',
     title:
-      'catalog: a merge publishes public products in the merge transaction; bad ids and prices are readable refusals (AC#11)',
-    bench: { protection: 'none', teamId: '0-lifted-catalog', schema: productSchema, people: crew },
+      'host: triggers of the application write in the merge transaction; their refusals (ZA001) reach the user word for word',
+    bench: { protection: 'none', schema: productSchema, people: crew, host: milestoneTriggers },
     run: async s => {
-      const item = (name: string, fields: Record<string, string | number>, id = recordId(s.bench, name)): Records => {
+      const projectId = recordId(s.bench, 'plan');
+      s.bench.labels.set(projectId, '<rec:plan>');
+      const plan: Records = { [projectId]: { entity: 'Project', fields: { name: '发布计划' } } };
+      const milestone = (name: string, label: string, points: number, id = recordId(s.bench, name)): Records => {
         s.bench.labels.set(id, `<rec:${name}>`);
-        return { [id]: { entity: 'CatalogItem', fields } };
+        return { [id]: { entity: 'Milestone', fields: { name: label, points, projectId } } };
       };
-      const lamp = item('lamp', { name: '台灯', category: '家居', price: 99, cost: 40, visibility: 'public' });
-      const sample = item('sample', { name: '样品', category: '家居', price: 10, cost: 3, visibility: 'internal' });
       const oneStep = async (taskId: string, title: string) => ({
         type: 'merge_branch',
         taskId,
@@ -1462,33 +1502,16 @@ const governanceScenarios: Scenario[] = [
         description: '',
         expectedSource: await s.head(taskId)
       });
-      const pub = await branch(s, 'admin', 'pub', join(lamp, sample));
-      await s.step('a merge publishes a public product', 'admin', await oneStep(pub, 'publish'));
+      const beta = milestone('beta', '公测', 99);
+      const pub = await branch(s, 'admin', 'pub', join(plan, beta, milestone('draft', '草稿', 0)));
+      await s.step('a merge publishes a milestone through the host triggers', 'admin', await oneStep(pub, 'publish'));
       const upper = recordId(s.bench, 'upper').toUpperCase();
-      const bad = await branch(
-        s,
-        'admin',
-        'bad',
-        item('upper', { name: '坏标识', category: '杂货', price: 1, visibility: 'public' }, upper)
-      );
-      await s.step('a merge of a product whose id is not a lowercase UUID', 'admin', await oneStep(bad, 'bad id'));
-      const dear = await branch(
-        s,
-        'admin',
-        'dear',
-        item('dear', { name: '天价', category: '杂货', price: 1e11, visibility: 'public' })
-      );
-      await s.step('a merge of a product whose price is out of range', 'admin', await oneStep(dear, 'dear'));
-      const hide = await branch(
-        s,
-        'admin',
-        'hide',
-        item('lamp', { name: '台灯', category: '家居', price: 99, cost: 40, visibility: 'internal' }),
-        {
-          before: lamp
-        }
-      );
-      await s.step('a merge that makes a product internal unpublishes it', 'admin', await oneStep(hide, 'hide'));
+      const bad = await branch(s, 'admin', 'bad', milestone('upper', '坏标识', 1, upper));
+      await s.step('a merge refused by the host before the record is written', 'admin', await oneStep(bad, 'bad id'));
+      const heavy = await branch(s, 'admin', 'heavy', milestone('heavy', '超额', 1000));
+      await s.step('a merge refused by the host after its own write', 'admin', await oneStep(heavy, 'heavy'));
+      const hide = await branch(s, 'admin', 'hide', milestone('beta', '公测', 0), { before: beta });
+      await s.step('a merge that takes a milestone back unpublishes it', 'admin', await oneStep(hide, 'hide'));
     }
   }
 ];
@@ -1603,8 +1626,8 @@ const f3Storage = (scenario: string, step: string, golden: string, now: string):
 export const mergeStorageDeltas: readonly GoldenDelta[] = [
   f3Storage('mb', 'one-step merge into the trunk', '1396', '1464'),
   f3Storage('merge', 'merge', '5566', '5634'),
-  f3Storage('catalog', 'a merge publishes a public product', '1210', '1278'),
-  f3Storage('catalog', 'a merge that makes a product internal unpublishes it', '2319', '2387')
+  f3Storage('host', 'a merge publishes a milestone through the host triggers', '1676', '1778'),
+  f3Storage('host', 'a merge that takes a milestone back unpublishes it', '2739', '2841')
 ];
 
 /**

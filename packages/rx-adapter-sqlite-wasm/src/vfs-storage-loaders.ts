@@ -31,6 +31,7 @@ import { useFsHandleStorage } from '@subframe7536/sqlite-wasm/fs-handle';
 import { useIdbStorage } from '@subframe7536/sqlite-wasm/idb';
 import { useIdbMemoryStorage } from '@subframe7536/sqlite-wasm/idb-memory';
 import { useOpfsStorage } from '@subframe7536/sqlite-wasm/opfs';
+import { bindEmptyBlobs } from './empty-blob.js';
 import { AiaoRxIdbVfs } from './idb-vfs.js';
 import type { LoadModuleOptions } from './sqlite.interface.js';
 
@@ -117,10 +118,17 @@ const openOpfsOnce = async (storage: InitSQLiteOptions, fileName: string): Promi
   }
 };
 
-/** 在实际持有连接的线程里打开所选 VFS。 */
-export const openSqlite = async (dbName: string, options: LoadModuleOptions): Promise<SQLiteDBCore> => {
+/** 按所选 VFS 打开连接：`opfs` 撞上句柄占用时退避重试，其余只打开一次。 */
+const openStorage = async (dbName: string, options: LoadModuleOptions): Promise<SQLiteDBCore> => {
   if ((options.vfs ?? 'idb') !== 'opfs') return initSQLiteCore(await buildStorageOptions(dbName, options));
   const fileName = sqliteFileName(dbName);
   const open = async () => openOpfsOnce(await buildStorageOptions(dbName, options), fileName);
   return openOpfsWithRetry(open, { fileName, isAccessHandleBusy: () => isOpfsAccessHandleBusy(fileName) });
+};
+
+/** 在实际持有连接的线程里打开所选 VFS。 */
+export const openSqlite = async (dbName: string, options: LoadModuleOptions): Promise<SQLiteDBCore> => {
+  const core = await openStorage(dbName, options);
+  bindEmptyBlobs(core.sqlite, core.sqliteModule);
+  return core;
 };

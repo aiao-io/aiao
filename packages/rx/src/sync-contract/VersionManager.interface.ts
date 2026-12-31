@@ -1,4 +1,4 @@
-import { Observable } from 'rxjs';
+import type { Observable, ObservedValueOf } from 'rxjs';
 import { AiaoRxEntityId, EntityType, UUID } from '../entity/entity.interface.js';
 import type { RuleGroup } from '../repository/query.interface.js';
 import { AiaoRxChange } from '../system/change.js';
@@ -108,10 +108,11 @@ export interface PushResult {
   pushed: number;
 
   /**
-   * 被远端拒绝并已在本地落标记的变更数量（压缩后，与 `pushed` 同口径）
+   * 被远端拒绝的变更数量（压缩后，与 `pushed` 同口径）
    *
    * @remarks
-   * 被拒是终态：这些变更越过了水位线，不会再推；详情见 `SyncState.lastRejections`。
+   * 多数是终态：已在本地落标记、越过了水位线，不会再推。推送途中同一行又改过的、因为引用那一行而被拒的，以及推到一半停下时
+   * 退回本机就要删掉的，这次先不标记，下一次推送再推一遍，仍被拒才是终态。详情见 `SyncState.lastRejections`。
    */
   rejected: number;
 
@@ -188,7 +189,7 @@ export interface PullOptions {
    * 冲突解决器
    *
    * 拉取时检测到本地未同步变更与远端变更针对同一实体即调用。
-   * 不传则用 {@link LWWConflictResolver}。
+   * 传了就整行按它的结果取舍；不传时逐个字段合并，两边都改过的字段后改的算数。
    *
    * @remarks
    * 批量路径与逐仓库路径都会透传，两条路径对同一份冲突给出同样的结果。
@@ -273,8 +274,22 @@ export interface HistoryScopeAPI {
     /** 继承了下一步的子分支 id，按 id 升序 */
     readonly branchIds: readonly string[];
   } | null>;
-  /** 重做栈停在哪儿的原因，口径同 {@link HistoryScopeAPI.undoBarrier$} */
-  redoBarrier$: HistoryScopeAPI['undoBarrier$'];
+  /**
+   * 重做栈停在哪儿的原因：再重做一步就碰到下面两种变更之一时给出，否则 `null`。
+   *
+   * @remarks
+   * - `inherited_by_branch`：已被子分支继承，口径同 {@link HistoryScopeAPI.undoBarrier$}。
+   * - `passed_by_push`：撤销之后推送过。要么推送已经越过了它：重做沿用变更原来的编号，推送不会再回头看，重做回来的改动只会留在本机；
+   *   要么有改动被拒、退回了远端的内容，这之前撤销的都不能再重做。要把它改回来，重新改一次。
+   *   推送还在途中时，调用过一次 `redo()` 才给出这个原因；推送没成功就随之解除。
+   */
+  redoBarrier$: Observable<
+    | ObservedValueOf<HistoryScopeAPI['undoBarrier$']>
+    | {
+        /** 撤销之后推送过，下一步不能再重做 */
+        readonly reason: 'passed_by_push';
+      }
+  >;
 
   /** 撤销操作；撤到 {@link HistoryScopeAPI.undoBarrier$} 拦住的那一步时什么也不做 */
   undo(step?: number): Promise<void>;
@@ -383,6 +398,20 @@ export interface SwitchVersionActions<T extends EntityType = EntityType> {
    * local only, 不会同步到远程
    */
   updateAiaoRxChangeSequence?: number;
+
+  /**
+   * 数据库的级联改动是不是也都记在这一批里；不给等于没有记齐
+   *
+   * @remarks
+   * 本机的触发器连级联改动一起记，这时下级写着的外键就是最后的值。下面几种没有记齐，下级写着的可能是上级改号之前的旧号：
+   * 拉取、推送被拒绝之后改回来的、撤销过的、从没落到业务表上的，以及合并时目标在分叉之后也改过的。
+   * 所以要逐批证明，证明得了才写 `true`。
+   *
+   * 几条记录换手被引用的唯一值时，靠它判断下级写的是哪一个：为 `true` 就照写下的核对、对不上就改到对；
+   * 否则原来就挂在换号的上级下面、写的正是它新号的，照写下的核对；其余的下级跟着原来的上级走，互换时说不准的拒绝整批。
+   * 写成 `true` 而其实没记齐，会把挂对了的下级改错。
+   */
+  includesCascades?: boolean;
 }
 
 /**
@@ -617,10 +646,10 @@ export interface PushRepositoryResult {
   pushed: number;
 
   /**
-   * 被远端拒绝并已在本地落标记的变更数量（压缩后，与 `pushed` 同口径）
+   * 被远端拒绝的变更数量（压缩后，与 `pushed` 同口径）
    *
    * @remarks
-   * 只在回执与水位线一起落库成功时计入；未落库（某批失败、本地提交失败、被依赖阻断）时为 0，
+   * 含这次先不落标记、下次再推的（见 {@link PushResult.rejected}）。只在回执与水位线一起落库成功时计入；未落库（某批失败、本地提交失败、被依赖阻断）时为 0，
    * 那些条目算进 `failed`，下一轮会原样重推。
    */
   rejected: number;
@@ -717,13 +746,14 @@ export interface MergeBranchResult {
   sourceDeleted: boolean;
 
   /**
-   * 删除源分支时的错误（仅当 `deleteSource: true` 且删除报错时存在）
+   * 没有删掉源分支的原因，或删除时的错误（仅当 `deleteSource: true` 时存在）
    *
    * @remarks
    * 删源分支是合并落库之后的收尾动作，失败不会让合并回滚，也不会让 `mergeBranch()` 抛错 ——
    * 否则调用方会以为没合并而重试，normal 策略下就是二次合并。
    * 合并成果照常由 `merged` 反映，这里只如实报告收尾没做成及其原因。
    * 删没删成看 `sourceDeleted`：已经删掉、只是没写进持久存储时它是 `true`，这里同时带着那个错误。
+   * 有行因为缺上级没有合进来时不删源分支：那几行只剩源分支上有，见 `previewMerge()` 的 `missing_parent`。
    */
   sourceDeleteError?: Error;
 }

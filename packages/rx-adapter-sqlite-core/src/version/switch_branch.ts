@@ -4,6 +4,8 @@ import {
   AiaoRxChange,
   AiaoRxEntityLocalUpdatedEventData,
   AiaoRxError,
+  AiaoRxUniqueHandoverError,
+  AiaoRxUniqueViolationError,
   EntityLocalUpdatedEvent,
   EntityMetadata,
   getEntityMetadata,
@@ -347,6 +349,8 @@ export const switch_branch = async (adapter: AiaoRxAdapterSqliteBase, options: S
     // 这类判断随之全部失效——而这条路径上一行都没动过，本来就不是适配器的故障。
     // 目标分支被可写检出位持有同理。
     if (preflightRejected || error instanceof WorktreeBranchHeldError) throw error;
+    // 唯一值真的重复、或换手排不开，说的是数据而不是适配器：调用方要按实体与字段提示用户
+    if (error instanceof AiaoRxUniqueViolationError || error instanceof AiaoRxUniqueHandoverError) throw error;
     throw new AiaoRxAdapterSqliteError(`switch branch ${targetBranchId ?? '<current>'} failed`, { cause: error });
   }
 };

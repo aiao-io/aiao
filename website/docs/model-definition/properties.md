@@ -164,6 +164,10 @@ export class Product extends EntityBase {}
 }
 ```
 
+空的 `Uint8Array` 存成零长度的字节，与 `null`（没有值）是两回事，读回来仍是空的 `Uint8Array`。
+0.0.32 及更早的 wa-sqlite、sqlite-wasm 与小程序适配器会把它存成 `NULL`：可空字段变成没有值，非空字段保存时报
+约束错误。0.0.33 起按上面存；以前已经存成 `NULL` 的认不回来，读到的仍是 `null`，需要时重新赋值保存。
+
 `Uint8Array` 的原地修改不会触发实体变更追踪。修改字节后必须重新赋值，再调用 `save()`：
 
 ```ts
@@ -200,6 +204,6 @@ computedProperties: [
 ## 建议
 
 - 单字段唯一直接用 `unique: true`
-- 需要兼容旧库列名时使用 `columnName`
+- 本地库要兼容旧列名时使用 `columnName`；它不改 Supabase 远端的列名，那边的列名就是属性名，见[声明业务表分区](../adapters/supabase.md#声明业务表分区)
 - 动态结构优先区分 `keyValue` 和 `json`，不要混用
 - 需要排序的字段再开启 `sortable`

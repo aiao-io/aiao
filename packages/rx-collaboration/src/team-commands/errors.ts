@@ -734,14 +734,11 @@ const extensionRules: Readonly<Record<string, ExtensionAdminCode>> = {
   admin_meta: 'invalid',
   admin_path: 'forbidden'
 };
-/** 公开商品的发布触发器给出的拒绝：`catalog_` 加原因。 */
-const catalogPrefix = 'catalog_';
 
 /** 扩展的拒绝在 Admin 里的错误码；认不得的名字按内部错误抛出。 */
 function extensionCodeOf(name: string): ExtensionAdminCode {
   if (isExtensionAdminCode(name)) return name;
   if (Object.hasOwn(extensionRules, name)) return extensionRules[name];
-  if (name.startsWith(catalogPrefix)) return 'invalid';
   throw new Error(`unknown extension refusal ext:${name}`);
 }
 

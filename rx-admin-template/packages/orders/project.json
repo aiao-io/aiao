@@ -1,0 +1,52 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-admin-template-orders",
+  "projectType": "library",
+  "sourceRoot": "rx-admin-template/packages/orders/src",
+  "tags": ["product:admin-template", "scope:admin-template", "type:lib", "layer:ui"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rx-admin-template/packages/orders",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rx-admin-template/packages/orders",
+        "command": "vitest run"
+      },
+      "cache": true,
+      "dependsOn": ["^build"],
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rx-admin-template/apps/react/src/app/rx/order-database*.ts",
+        "{workspaceRoot}/rx-admin-template/apps/angular/src/app/rx/order-database*.ts",
+        "{workspaceRoot}/rx-admin-template/apps/vue/src/app/rx/order-database*.ts",
+        "{workspaceRoot}/packages/rx-collaboration/shop/migrations/**/*"
+      ]
+    },
+    "test-integration": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/packages/rx-collaboration/src/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/supabase/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/shop/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/tests/fixtures/**/*",
+        "{workspaceRoot}/docker/sql/**/*"
+      ],
+      "options": {
+        "cwd": "rx-admin-template/packages/orders",
+        "command": "vitest run --config vitest.integration.config.mts"
+      }
+    }
+  }
+}

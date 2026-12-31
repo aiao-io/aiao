@@ -22,6 +22,13 @@ type Column = Record<string, unknown>;
 /** VTable 事件处理器。 */
 type Handler = (...args: never[]) => void;
 
+/** 尚未 release 的表格实例（一个页面同时渲染多张表时，按容器定位用）。 */
+const liveInstances = new Set<FakeListTable>();
+
+/** 取渲染在 `root` 之内、尚未 release 的 {@link FakeListTable} 实例。 */
+export const getListTablesIn = (root: Element): FakeListTable[] =>
+  [...liveInstances].filter(table => root.contains(table.container));
+
 /**
  * 打桩版 ListTable。
  *
@@ -77,6 +84,7 @@ export class FakeListTable {
   ) {
     this.#records = (options['records'] as RecordRow[]) ?? [];
     this.#columns = (options['columns'] as Column[]) ?? [];
+    liveInstances.add(this);
   }
 
   /** 注册事件监听（真实 VTable 同签名）。 */
@@ -172,6 +180,7 @@ export class FakeListTable {
 
   release(): void {
     this.#released = true;
+    liveInstances.delete(this);
   }
 
   /** 当前选中单元格（keydown 删除路径读它；测试经 selectedCellInfos 字段配置）。 */

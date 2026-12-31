@@ -1,16 +1,25 @@
 name: Admin scale benchmark
 
-# 工作台目标规模复测（ADMIN-US-248 AC#1），只手动运行：规模基准要起数据库与 Edge Runtime 容器、批量造 5 万个主干版本，
-# 不在多人共用的开发机上跑。两个规模在一个 job 里先后跑，各起一个一次性的 supabase/postgres 容器（与集成测试、e2e 栈同一镜像）
-# 与 supabase/edge-runtime 容器（与线上同限额），被测命令全部经 Edge Function；脚本见
-# packages/rx-collaboration/scripts/workbench-scale-benchmark.mjs。
-# 最后一步把目标规模与 1000 个版本的结果并排写进运行摘要，门槛项有超标时失败；两份结果 JSON 与摘要都作为 artifact 保留。
+# 协作包的基准，只手动运行。两个 job 互不依赖，都要起数据库与 Edge Runtime 容器：
+# - scale：工作台目标规模复测（ADMIN-US-248 AC#1），批量造 5 万个主干版本，不在多人共用的开发机上跑。两个规模在一个 job 里
+#   先后跑，各起一个一次性的 supabase/postgres 容器（与集成测试、e2e 栈同一镜像）与 supabase/edge-runtime 容器（与线上同限额），
+#   被测命令全部经 Edge Function；脚本见 packages/rx-collaboration/scripts/workbench-scale-benchmark.mjs。最后一步把目标规模与
+#   1000 个版本的结果并排写进运行摘要，门槛项有超标时失败；两份结果 JSON 与摘要都作为 artifact 保留。
+# - collaboration：容量随版本数的增长（ADMIN-US-218 AC#1）与 Edge Function 在线上限额下的资源用量（ADMIN-US-220 AC#3、
+#   ADMIN-US-270 AC#7），几分钟跑完，两份报告作为 artifact 保留。线上限额下有请求没返回 200 就失败，读数不设门槛。
 #
-# 触发：gh workflow run admin-benchmark.yml --ref <分支> [-f samples=200] [-f cap_tiers=10000,5000]
+# 触发：gh workflow run admin-benchmark.yml --ref <分支> [-f job=scale|collaboration] [-f samples=200] [-f cap_tiers=10000,5000]，
+# 不给 job 时两个都跑，其余输入只作用于 scale。同一分支上以同一个 job 值再触发，会取消前一次没跑完的；值不同互不影响。
 # workflow_dispatch 要求默认分支上有本文件：合入默认分支之前在工作分支上验证时，临时加一个只针对该分支的 push 触发。
 on:
   workflow_dispatch:
     inputs:
+      job:
+        description: 跑哪个 job：scale 造 5 万个版本，用时长；collaboration 几分钟
+        required: false
+        type: choice
+        default: all
+        options: [all, scale, collaboration]
       versions:
         description: 目标规模的主干版本数
         required: false
@@ -32,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.job }}
   cancel-in-progress: true
 
 env:
@@ -44,6 +53,7 @@ env:
 jobs:
   scale:
     name: scale benchmark
+    if: ${{ inputs.job != 'collaboration' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
@@ -96,3 +106,45 @@ jobs:
             scale-summary.md
           retention-days: 30
           if-no-files-found: warn
+
+  collaboration:
+    name: collaboration benchmark
+    if: ${{ inputs.job != 'scale' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BENCH_LABEL: ${{ github.sha }} run ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+
+      - name: Pull images
+        run: |
+          docker pull -q supabase/postgres:17.6.1.136
+          docker pull -q supabase/edge-runtime:v1.74.0
+
+      - name: Run growth benchmark
+        env:
+          BENCH_OUT: ${{ github.workspace }}/benchmark-growth.json
+        run: pnpm exec nx run rx-collaboration:benchmark-growth --output-style=stream
+
+      - name: Run edge resource benchmark
+        if: ${{ !cancelled() }}
+        env:
+          BENCH_OUT: ${{ github.workspace }}/benchmark-edge.json
+        run: pnpm exec nx run rx-collaboration:benchmark-edge --output-style=stream
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: admin-collaboration-benchmark
+          path: |
+            benchmark-growth.json
+            benchmark-edge.json
+          retention-days: 30
+          if-no-files-found: error

@@ -4,50 +4,54 @@ import {
   AiaoRxEntityLocalCreatedEventData,
   AiaoRxEntityLocalRemovedEventData,
   AiaoRxEntityLocalUpdatedEventData,
+  encodeAiaoRxChangeEntityId,
+  encodeAiaoRxChangePatch,
   EntityData,
   EntityLocalCreatedEvent,
   EntityLocalRemovedEvent,
   EntityLocalUpdatedEvent,
   getEntityMetadata,
   getEntityType,
-  toStorageConstraintViolationError,
   WorktreeTableSet
 } from '@aiao/rx';
+import { isEnvelope } from '@aiao/rx-adapter-encrypted';
+import { chunk } from '@aiao/utils';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
 import { get_sql_value, getEntityObjectFromResult, quote_sql_identifier } from '../sqlite-core.utils.js';
-import { envelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from '../transaction_sqlite_result.js';
-import {
-  executeSqliteSelectStatements,
-  executeSqliteStatements,
-  type SqlStatementSink
-} from './execute-sql-statements.js';
+import type { SqlStatementSink } from './execute-sql-statements.js';
 import type { SwitchVersionSqlItem, SwitchVersionSqlResult } from './switch-result.utils.js';
+import { applySwitchWrites } from './switch-writes.js';
 import { withTriggersDisabled } from './with_triggers_disabled.js';
 
 /**
- * 执行一项插入 / 更新并回填 SELECT 结果；存储约束违约归一后原样上抛。
+ * 这一批真的删掉的行，按主键索引；清单里有、库里本来就没有的不在其中。
  *
- * @remarks
- * 同步拉取遇本地约束拒绝远端行时，归一后的错误（CHECK / 区间排他）不被吞，消息点名实体与
- * 约束名（US-030「与既有写入路径的交互」）。冲突值取自本项的 patch。
+ * @throws 没读过库，或读到了行却认不出主键时：发不出删除事件，不能当成没有这一行
  */
-async function applySwitchWrite(tx: SqlStatementSink, action: SwitchVersionSqlItem): Promise<void> {
-  try {
-    await executeSqliteStatements(tx, action.statements);
-  } catch (error) {
-    throw toStorageConstraintViolationError(
-      error,
-      action.metadata,
-      Array.from(action.changes.values()).map(change => change.patch ?? {})
-    );
+const removedRowsOf = async (
+  adapter: AiaoRxAdapterSqliteBase,
+  { metadata, successResults }: SwitchVersionSqlItem
+): Promise<Map<AiaoRxEntityId, EntityData>> => {
+  const label = `${metadata.namespace}.${metadata.name}`;
+  if (!successResults) throw new TypeError(`Switch SQL for ${label} has not been executed`);
+  const removed = new Map<AiaoRxEntityId, EntityData>();
+  for (const { columns, rows } of successResults.results) {
+    for (const values of rows) {
+      const row = await getEntityObjectFromResult<EntityData>(metadata, columns, values, adapter.encryptionContext);
+      const id = row['id'] as AiaoRxEntityId | null | undefined;
+      if (id === undefined || id === null) {
+        throw new TypeError(`Missing DELETE inverse patch: row without id in ${label}`);
+      }
+      removed.set(id, row);
+    }
   }
-  action.successResults = await executeSqliteSelectStatements(tx, action.selectStatements);
-}
+  return removed;
+};
 
 /**
- * 按 删除 → 插入 → 更新 的顺序应用一组 SQL 操作，并回填各自的 SELECT 结果。
+ * 按 删除 → 插入 → 更新 的顺序应用一组 SQL 操作，并回填各自的 SELECT 结果；有先后要求的几条另排。
  *
  * @param tx - 当前事务的执行器
  * @param switchAction - 已转换的 SQL 操作集合；`successResults` 就地写回
@@ -55,25 +59,18 @@ async function applySwitchWrite(tx: SqlStatementSink, action: SwitchVersionSqlIt
  * @remarks
  * 声明了区间排他的实体，其更新项（`beforeInserts`）提到全部插入之前：「截止旧行 + 新开一行」
  * 一起重放时，先插新行就会经过重叠的中间态（US-030 AC#14，见核心 `exclusion-write-order`）。
+ * 唯一值换手的几条、以及下面有子行要挪走的删除，再单独排先后，见 {@link applySwitchWrites}。
+ *
+ * 同步拉取遇本地约束拒绝远端行时，归一后的错误（唯一、CHECK、区间排他）不被吞，消息点名实体与约束。
  *
  * 抽成独立函数是为了让触发器三明治（{@link withTriggersDisabled}）能整段包住它 ——
  * 内联在事务回调里会把嵌套顶到四层；切分支（`switch_branch`）也走这一份，顺序只写一次。
  */
 export async function applySwitchActions(tx: SqlStatementSink, switchAction: SwitchVersionSqlResult): Promise<void> {
-  for (const deleteAction of switchAction.deletes) {
-    // 删除事件要用删除时行的真实状态（见 dispatch_switch_events）：在 DELETE 之前读回行。
-    deleteAction.successResults = await executeSqliteSelectStatements(tx, deleteAction.selectStatements);
-    await executeSqliteStatements(tx, deleteAction.statements);
-  }
-  for (const updateAction of switchAction.updates.filter(action => action.beforeInserts)) {
-    await applySwitchWrite(tx, updateAction);
-  }
-  for (const insertAction of switchAction.inserts) {
-    await applySwitchWrite(tx, insertAction);
-  }
-  for (const updateAction of switchAction.updates.filter(action => !action.beforeInserts)) {
-    await applySwitchWrite(tx, updateAction);
-  }
+  const { deletes, inserts, updates, target } = switchAction;
+  const early = updates.filter(action => action.beforeInserts);
+  const late = updates.filter(action => !action.beforeInserts);
+  await applySwitchWrites(tx, deletes, [...early, ...inserts, ...late], target);
 }
 
 /**
@@ -82,7 +79,7 @@ export async function applySwitchActions(tx: SqlStatementSink, switchAction: Swi
  * @param adapter - SQLite adapter 实例
  * @param switchAction - 已转换的 SQL 操作集合
  * @param disableTriggers - 是否禁用触发器（用于 pull 等操作，避免创建 AiaoRxChange）
- * @param localChanges - pull 场景下需要记录到 AiaoRxChange 表的变更
+ * @param localChanges - 禁用触发器时，同一笔事务里写进变更日志的记录，见 {@link buildLocalChangesSql}
  */
 export async function execute_switch_actions(
   adapter: AiaoRxAdapterSqliteBase,
@@ -99,17 +96,12 @@ export async function execute_switch_actions(
   //    （见 readCurrentBranchId 注释）。
   await adapter.runInTransaction(async tx => {
     const applyActions = () => applySwitchActions(tx, switchAction);
-    if (!disableTriggers) {
-      await applyActions();
-      return;
+    // 触发器开着时它自己会记，再写一份就重了
+    if (!disableTriggers) return applyActions();
+    await withTriggersDisabled(adapter, tx, applyActions);
+    for (const changes of chunk(localChanges ?? [], LOCAL_CHANGES_PER_STATEMENT)) {
+      await tx.execute(buildLocalChangesSql(adapter, changes));
     }
-    await withTriggersDisabled(adapter, tx, async () => {
-      await applyActions();
-      // 触发器被禁用时，pull 带进来的变更由调用方显式给出，手动补写 AiaoRxChange 记录
-      if (localChanges?.length) {
-        await tx.execute(await buildLocalChangesSql(adapter, localChanges));
-      }
-    });
   }, false);
 
   // 2. 发事件通知 UI 更新。
@@ -144,39 +136,25 @@ export async function dispatch_switch_events(
 ): Promise<void> {
   // DELETE 事件
   for (const deleteAction of switchAction.deletes) {
+    // 清单说删、库里本来就没有的行什么也没发生：不动缓存，不发事件。
+    // 服务端级联补的删除日志就会这样：推的那台设备会拉到自己早已删掉的行
+    const removed = await removedRowsOf(adapter, deleteAction);
+    if (removed.size === 0) continue;
     const entityType = getEntityType(deleteAction.metadata);
-    remove_entity_ids_from_cache(adapter, entityType, Array.from(deleteAction.ids));
+    remove_entity_ids_from_cache(adapter, entityType, [...removed.keys()]);
 
     const metadata = deleteAction.metadata;
-    // 删除前读回的行（applySwitchActions 在 DELETE 之前执行的 capture SELECT）：
-    // 事件 inversePatch 用它——删除时行的真实状态，而不是历史的陈旧折叠快照。
-    // switch 重写不回写历史（getSwitchUpdatedAt），历史 updatedAt 可能早于实际行，
-    // 核心陈旧守卫（isStaleEntityRemoveEvent）会把带着旧快照的新鲜删除误判成乱序旧事件拦掉，
-    // 活查询视图因此留下已从库里删掉的行。读不回行（动作是手工构造的、行本来就不在）时退回历史快照。
-    const capturedById = new Map<AiaoRxEntityId, EntityData>();
-    if (deleteAction.successResults) {
-      for (const { columns, rows } of deleteAction.successResults.results) {
-        for (const row of rows) {
-          const captured = await getEntityObjectFromResult<EntityData>(
-            metadata,
-            columns,
-            row,
-            adapter.encryptionContext
-          );
-          const capturedId = captured['id'] as AiaoRxEntityId | undefined;
-          if (capturedId !== undefined && capturedId !== null) capturedById.set(capturedId, captured);
-        }
-      }
-    }
-    const events: AiaoRxEntityLocalRemovedEventData[] = Array.from(deleteAction.ids).map(id => {
-      const change = deleteAction.changes.get(id);
+    const events = Array.from(removed, ([id, row]): AiaoRxEntityLocalRemovedEventData => {
       return {
         namespace: metadata.namespace,
         entity: metadata.name,
         type: 'DELETE',
         id,
         patch: null,
-        inversePatch: capturedById.get(id) ?? change?.inversePatch ?? {},
+        // 用删之前库里的行，而不是历史的陈旧折叠快照：switch 重写不回写历史（getSwitchUpdatedAt），
+        // 历史 updatedAt 可能早于实际行，核心陈旧守卫（isStaleEntityRemoveEvent）会把带着旧快照的
+        // 新鲜删除误判成乱序旧事件拦掉，活查询视图因此留下已从库里删掉的行。
+        inversePatch: row,
         recordAt: new Date(),
         ...tableSet.eventTagOf(metadata)
       };
@@ -238,23 +216,50 @@ export async function dispatch_switch_events(
   }
 }
 
+/** 一条语句写几条变更：每条都内联进 SQL，不分批的话一次几千条会顶到语句长度上限 */
+const LOCAL_CHANGES_PER_STATEMENT = 200;
+
 /**
- * 构建插入 AiaoRxChange 记录的 SQL
+ * 一个补丁在变更日志里的样子，与触发器记下的能一样读回来。
  *
- * FR-006: sync-pull 带进来的 patch 是明文，写入 rx_change 之前必须封装加密
- * 后才能落盘，避免在历史表中泄露明文。
+ * @remarks
+ * 加密列收的是信封，原样写下，与 `mergeChanges` 的动作同一种形式：再封一层的话，读回来解出的是信封串而不是原值。
+ *
+ * @throws TypeError 加密列给的不是信封：写下去明文就进了历史表（FR-006）
  */
-async function buildLocalChangesSql(
+const loggedPatchOf = (
   adapter: AiaoRxAdapterSqliteBase,
-  localChanges: Omit<AiaoRxChange, 'id'>[]
-): Promise<string> {
-  const aiaoRxChangeMetadata = getEntityMetadata(AiaoRxChange);
-  const tableName = get_table_name_by_metadata(aiaoRxChangeMetadata, WorktreeTableSet.MAIN);
+  { namespace, entity }: Omit<AiaoRxChange, 'id'>,
+  patch: object | null | undefined
+): string | null => {
+  if (patch == null) return null;
+  const metadata = adapter.rx.schemaManager.getEntityMetadata(entity, namespace);
+  if (!metadata) return JSON.stringify(patch);
+  for (const [field, { columnName }] of metadata.encryptedPropertyMap) {
+    const value: unknown = Reflect.get(patch, field);
+    if (value == null || isEnvelope(value)) continue;
+    throw new TypeError(`${metadata.tableName}.${columnName} 要原样写下信封，拿到的却是明文`);
+  }
+  return JSON.stringify(
+    encodeAiaoRxChangePatch(metadata, { ...patch }, adapter.encryptionContext.resolveEntityMetadata)
+  );
+};
+
+/**
+ * 把几条变更写进变更日志的语句。
+ *
+ * @param adapter - 适配器：取实体元数据
+ * @param localChanges - 要写的变更，值与从仓库读出来的变更一样：主键、bigint、二进制是解码后的，加密列是信封
+ * @returns 一条 INSERT，次序与入参一致
+ */
+function buildLocalChangesSql(adapter: AiaoRxAdapterSqliteBase, localChanges: Omit<AiaoRxChange, 'id'>[]): string {
+  const tableName = get_table_name_by_metadata(getEntityMetadata(AiaoRxChange), WorktreeTableSet.MAIN);
   const columns = [
     'type',
     'namespace',
     'entity',
     'branchId',
+    'tableSetSuffix',
     'transactionId',
     'entityId',
     'remoteId',
@@ -263,47 +268,22 @@ async function buildLocalChangesSql(
   ]
     .map(quote_sql_identifier)
     .join(', ');
-  const { keyring } = adapter.encryptionContext;
 
   const values: string[] = [];
   for (const change of localChanges) {
-    let patchPayload = change.patch as Record<string, unknown> | null | undefined;
-    let inversePayload = change.inversePatch as Record<string, unknown> | null | undefined;
-    if (keyring) {
-      const meta = adapter.rx.schemaManager.getEntityMetadata(change.entity, change.namespace);
-      if (meta?.encryptedPropertyMap?.size) {
-        const primaryKey = change.entityId;
-        if (patchPayload != null) {
-          patchPayload = await envelopePlaintextPatches({
-            entity: meta,
-            primaryKeyString: primaryKey,
-            patch: patchPayload,
-            keyring
-          });
-        }
-        if (inversePayload != null) {
-          inversePayload = await envelopePlaintextPatches({
-            entity: meta,
-            primaryKeyString: primaryKey,
-            patch: inversePayload,
-            keyring
-          });
-        }
-      }
-    }
-
-    const type = get_sql_value(change.type);
-    const namespace = get_sql_value(change.namespace);
-    const entity = get_sql_value(change.entity);
-    const branchId = get_sql_value(change.branchId);
-    const transactionId = get_sql_value(change.transactionId ?? null);
-    const entityId = get_sql_value(change.entityId);
-    const remoteId = get_sql_value(change.remoteId ?? null);
-    const inversePatch = inversePayload != null ? get_sql_value(JSON.stringify(inversePayload)) : 'NULL';
-    const patch = patchPayload != null ? get_sql_value(JSON.stringify(patchPayload)) : 'NULL';
-    values.push(
-      `(${type},${namespace},${entity},${branchId},${transactionId},${entityId},${remoteId},${inversePatch},${patch})`
-    );
+    const row = [
+      get_sql_value(change.type),
+      get_sql_value(change.namespace),
+      get_sql_value(change.entity),
+      get_sql_value(change.branchId),
+      get_sql_value(change.tableSetSuffix ?? null),
+      get_sql_value(change.transactionId ?? null),
+      get_sql_value(encodeAiaoRxChangeEntityId(change.entityId)),
+      get_sql_value(change.remoteId ?? null),
+      get_sql_value(loggedPatchOf(adapter, change, change.inversePatch)),
+      get_sql_value(loggedPatchOf(adapter, change, change.patch))
+    ];
+    values.push(`(${row.join(',')})`);
   }
 
   return `INSERT INTO ${quote_sql_identifier(tableName)} (${columns}) VALUES ${values.join(',\n')};`;

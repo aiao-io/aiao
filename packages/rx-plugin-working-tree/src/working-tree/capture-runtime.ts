@@ -18,6 +18,7 @@
 import type { EntityManager, TransactionExecutor } from '@aiao/rx';
 import { AiaoRxBranch, AiaoRxError, assertSingleActiveBranch, uuid } from '@aiao/rx';
 import { readWorkingTreeActivationState } from './activation-state.js';
+import { patchCodecOf, storedPatchOf } from './stored-patch.js';
 import { WorkingTreeEntry } from './working-tree-entry.entity.js';
 import { WorkingTreeState } from './working-tree-state.entity.js';
 import type { WriteEntryOrigin } from './write-entry-matrix.js';
@@ -130,7 +131,7 @@ export const fingerprintOf = (operation: WorkingTreeEntryOperation, patch: Recor
 /**
  * 把一条变更日志折成一次待捕获的写
  *
- * @param change - 变更日志列集
+ * @param change - 变更日志列集；两份补丁要已经是落库形态，见 {@link captureChanges}
  * @param unitId - 本次原子边界的单元 id；整事务共用同一个
  * @param origin - 该写的来源
  * @returns {@link CapturedWrite}
@@ -259,14 +260,14 @@ export const readBranchEntries = (executor: TransactionExecutor, branchId: strin
 /** 按 `(branchId, namespace, entity, entityId)` 唯一索引取单元。 */
 const findEntry = (
   executor: TransactionExecutor,
-  token: ActiveBranchToken,
+  branchId: string,
   key: WorkingTreeEntryKey
 ): Promise<WorkingTreeEntry[]> =>
   executor.getRepository(WorkingTreeEntry).find({
     where: {
       combinator: 'and',
       rules: [
-        { field: 'branchId', operator: '=', value: token.branchId },
+        { field: 'branchId', operator: '=', value: branchId },
         { field: 'namespace', operator: '=', value: key.namespace },
         { field: 'entity', operator: '=', value: key.entity },
         { field: 'entityId', operator: '=', value: key.entityId }
@@ -339,16 +340,19 @@ interface PendingWorkingTreeState {
  * @param executor - 业务写所在的那个事务
  * @param host - 造实例用的实体管理器宿主
  * @param token - 本批写持有的 active 分支令牌
+ * @param branchId - 单元记到哪条分支，缺省是令牌里那一条
  * @returns 批上下文
  *
  * @remarks
  * 端口**认领令牌里的 `branchId`**，不自己再查一次 active 分支：再查一次就等于允许
- * 「令牌说 A、落库落到 B」这种组合，而令牌校验的全部意义正是排除它。
+ * 「令牌说 A、落库落到 B」这种组合，而令牌校验的全部意义正是排除它。只有变更本来就记在别的分支名下时才另给一条
+ * （推送被拒，没停在上面的分支也要退回远端），令牌照样核对。
  */
 export const createWorkingTreeCaptureBatch = (
   executor: TransactionExecutor,
   host: WorkingTreeCaptureHost,
-  token: ActiveBranchToken
+  token: ActiveBranchToken,
+  branchId: string = token.branchId
 ): WorkingTreeCaptureBatch => {
   // 记的是 Promise 不是值：并发两次调用时第二次等在同一次读上，而不是再发一条查询。
   let tokenRead: Promise<ActiveBranchToken> | undefined;
@@ -357,14 +361,14 @@ export const createWorkingTreeCaptureBatch = (
   const readToken = (): Promise<ActiveBranchToken> => (tokenRead ??= readActiveBranchToken(executor));
 
   const readPending = (): Promise<PendingWorkingTreeState> =>
-    (pendingRead ??= readWorkingTreeStateRow(executor, token.branchId).then(row => ({
+    (pendingRead ??= readWorkingTreeStateRow(executor, branchId).then(row => ({
       row,
       revision: row.workingTreeRevision,
       entryCount: row.entryCount
     })));
 
   return {
-    portFor: key => createBatchPort({ executor, host, token, key, readToken, readPending }),
+    portFor: key => createBatchPort({ executor, host, branchId, key, readToken, readPending }),
 
     async flush(): Promise<void> {
       if (!pendingRead) return;
@@ -383,8 +387,8 @@ interface BatchPortContext {
   readonly executor: TransactionExecutor;
   /** 造实例用的实体管理器宿主 */
   readonly host: WorkingTreeCaptureHost;
-  /** 本批写持有的 active 分支令牌 */
-  readonly token: ActiveBranchToken;
+  /** 单元记到哪条分支的工作树 */
+  readonly branchId: string;
   /** 本条变更的实体身份 */
   readonly key: WorkingTreeEntryKey;
   /** 批级令牌读器 */
@@ -409,14 +413,10 @@ interface BatchPortContext {
  * 不复用 `unitId`：整个事务的全部实体共享同一个 unitId（adapter-contract.md §5），
  * 拿它当主键的话，一次事务写两个实体时第二行直接撞主键。
  */
-const newEntryOf = (
-  host: WorkingTreeCaptureHost,
-  token: ActiveBranchToken,
-  row: WorkingTreeEntryRow
-): WorkingTreeEntry => {
+const newEntryOf = (host: WorkingTreeCaptureHost, branchId: string, row: WorkingTreeEntryRow): WorkingTreeEntry => {
   const entry = host.entityManager.instantiate(WorkingTreeEntry);
   entry.id = uuid();
-  entry.branchId = token.branchId;
+  entry.branchId = branchId;
   entry.unitId = row.unitId;
   entry.transactionId = row.transactionId;
   entry.namespace = row.namespace;
@@ -448,7 +448,7 @@ const newEntryOf = (
  * 而「端口自己悄悄读一遍」会让「readEntry 说有、库里其实没有」这种不自洽的组合继续无声通过。
  */
 const createBatchPort = (context: BatchPortContext): WorkingTreeCapturePort => {
-  const { executor, host, token, key, readToken, readPending } = context;
+  const { executor, host, branchId, key, readToken, readPending } = context;
   const identity = `${key.namespace}.${key.entity}#${key.entityId}`;
   // `undefined` = 还没读过；`{ row: undefined }` = 读过了，库里没有。两者不是一回事。
   let seen: { readonly row: WorkingTreeEntry | undefined } | undefined;
@@ -468,7 +468,7 @@ const createBatchPort = (context: BatchPortContext): WorkingTreeCapturePort => {
     // 形参 `key` 由 `WorkingTreeCapturePort` 的签名带来，这里认的是构造时绑定的那个身份：
     // 端口只服务一条变更，两者永远是同一个。
     readEntry: async () => {
-      const [row] = await findEntry(executor, token, key);
+      const [row] = await findEntry(executor, branchId, key);
       seen = { row };
       return row;
     },
@@ -485,7 +485,7 @@ const createBatchPort = (context: BatchPortContext): WorkingTreeCapturePort => {
         return;
       }
       if (!existing) {
-        await repository.create(newEntryOf(host, token, row));
+        await repository.create(newEntryOf(host, branchId, row));
         return;
       }
       await repository.update(existing, {
@@ -568,6 +568,8 @@ export const captureChanges = async (
   options: {
     /** 本次写持有的 active 分支令牌 */
     readonly token: ActiveBranchToken;
+    /** 单元记到哪条分支的工作树，缺省是当前分支；推送被拒时，没停在上面的分支也有要退的 */
+    readonly branchId?: string;
     /** 整批共享的单元 id */
     readonly unitId: string;
     /** 单元来源 */
@@ -578,11 +580,18 @@ export const captureChanges = async (
     readonly shouldCapture: (change: ChangeCaptureSource) => boolean;
   }
 ): Promise<number> => {
-  const batch = createWorkingTreeCaptureBatch(executor, host, options.token);
+  const batch = createWorkingTreeCaptureBatch(executor, host, options.token, options.branchId);
+  const codec = patchCodecOf(host.entityManager.rx.schemaManager);
   let captured = 0;
   for (const change of options.changes) {
     if (!options.shouldCapture(change)) continue;
-    const write = toCapturedWrite(change, options.unitId, options.origin);
+    // 指纹与条目都用落库形态：`bigint` 进不了 JSON，字节不包信封会存成 `{"0":9,…}`
+    const stored = {
+      ...change,
+      patch: storedPatchOf(codec, change, change.patch),
+      inversePatch: storedPatchOf(codec, change, change.inversePatch)
+    };
+    const write = toCapturedWrite(stored, options.unitId, options.origin);
     const port = batch.portFor({ namespace: write.namespace, entity: write.entity, entityId: write.entityId });
     await captureCrudWrite(port, options.token, write, async () => undefined);
     captured += 1;

@@ -115,13 +115,13 @@ capabilities: [rx:US-319, rx:US-306]
 
 ## 技术笔记
 
-- 载入途中断网时读取源报的是请求没有送到（`unavailable`），不一定是网络错误：停下时以浏览器此刻的网络状态为准，已离线就按已暂停、写明网络中断（AC#2）。提示条与载入页用同一套判定写同一个原因，本机存储写不下优先于断网。
+- 载入途中断网时读取源报的是请求没有送到（`unavailable`），不一定是网络错误：停下时以浏览器此刻的网络状态为准，已离线就按已暂停、写明网络中断（AC#2）。提示条与载入页用同一套判定写同一个原因，本机存储写不下优先于断网。别的原因同样写可读的说法（ADMIN-US-232 的错误文案），原文只进技术详情；浏览器还报在线、请求却没有送到时也按已暂停、写明网络中断。单测 `src/client/controller.spec.ts`「首次载入的进度页状态」。
   本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/rx-collaboration/src/client/`。
 
 **服务端：下发函数给出剩余版本数**
 
 - `public.admin_commit_exchange()`（`supabase/migrations/202611180002_exchange_commits.sql`）新增返回字段：从 `p_known` 之后到分支头还要下发多少个版本（含本页），即第一父链上的版本加上合并带进来的侧枝版本。函数里的 `numbered` 已经列出全部待下发的版本，现有的 `more` 就是拿它的行数与本页比，新增字段不增加扫描量。口径与 ↓N 不同：↓N 按第一父链计、一次合并计 1 个；进度按实际下载的版本计，因为下发按页、每页最多 100 个版本，一次合并带进几百个分支版本时，按第一父链计的进度会在这些页里不动，像卡住了。[ADMIN-US-275](ADMIN-US-275-squash-merge-single-parent-main.md) 交付后新的合并版本只有一个父、不再带进分支版本，只有压缩合并之前写入的合并还带；两种形状下 m 都是实际要下载的版本数，口径不用改。
-- 用一条新迁移 `CREATE OR REPLACE` 这个函数，签名不变，保留末尾的 `admin_private.can_read()` 判定（不可读返回 NULL）与现有的收回、授予语句：剩余版本数会透露工作台的规模，只对可读成员返回。迁移登记进 `deploy/migrations.json`，按 [ADMIN-US-217](ADMIN-US-217-production-deployment-operations.md) 复验迁移幂等与目录快照。读取函数只读、不加锁，Node 与 Edge 两种命令入口都不涉及。AC#10 的非成员负例对真实库直接调用这个函数。
+- 用一条新迁移 `CREATE OR REPLACE` 这个函数，签名不变，保留末尾的 `admin_private.can_read()` 判定（不可读返回 NULL）与现有的收回、授予语句：剩余版本数会透露工作台的规模，只对可读成员返回。迁移登记进 `supabase/migrations.json`，按 [ADMIN-US-217](ADMIN-US-217-production-deployment-operations.md) 复验迁移幂等与目录快照。读取函数只读、不加锁，Node 与 Edge 两种命令入口都不涉及。AC#10 的非成员负例对真实库直接调用这个函数。
 - 客户端：`reader.ts` 的 `exchange()` 与 `model.ts` 的 `CommitExchangePage` 带上这个字段。m = 已载入的版本数 + 本页返回的剩余数，每页重算，所以载入途中主干前进时 m 会变大（AC#3）。ADMIN-US-248 把下发改成按主干位置增量读取时保留这个字段。
 
 **首次载入**
@@ -182,7 +182,7 @@ capabilities: [rx:US-319, rx:US-306]
 ## 实现文件
 
 - `packages/rx-collaboration/supabase/migrations/`（新增一条迁移）—— `admin_commit_exchange()` 返回剩余要下发的版本数。
-- `rx-admin-template/deploy/migrations.json` —— 登记新迁移。
+- `packages/rx-collaboration/supabase/migrations.json` —— 登记新迁移。
 - `packages/rx-collaboration/src/reader.ts`、`packages/rx-collaboration/src/model.ts` —— 下发结果带上剩余版本数。
 - `packages/rx-collaboration/src/client/team-tasks.ts` —— `pull()` 报告进度；首次载入的状态机与续传。
 - `packages/rx-collaboration/src/client/task-ledger.ts` —— 工作台级记录增加载入状态。

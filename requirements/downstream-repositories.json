@@ -1,0 +1,58 @@
+{
+  "$schemaVersion": 1,
+  "consumers": [
+    { "repository": "aiao-media", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] },
+    { "repository": "aiao-vscode", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] },
+    {
+      "repository": "aiao-desktop",
+      "checks": [
+        {
+          "workflow": "ci.yml",
+          "jobs": [
+            "lint / typecheck / test / build",
+            "e2e (desktop smoke)",
+            "gateway (browser)",
+            "e2e (aiao code)",
+            "tauri (rust)"
+          ]
+        },
+        {
+          "workflow": "aiao-desktop-engine-check.yml",
+          "jobs": [
+            "engine-check (macos-latest)",
+            "engine-check (windows-latest)",
+            "windows-lifecycle",
+            "windows-recovery"
+          ]
+        }
+      ],
+      "pins": [{ "repository": "aiao-vscode", "file": ".github/workflows/ci.yml", "key": "AIAO_VSCODE_SHA" }]
+    },
+    { "repository": "aiao-model-design", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] },
+    { "repository": "aiao-bom", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] },
+    { "repository": "rxdb-todo-react", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] },
+    { "repository": "rxdb-todo-vue", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] },
+    { "repository": "rxdb-todo-angular", "checks": [{ "workflow": "ci.yml", "jobs": ["gate"] }] }
+  ],
+  "excluded": [
+    {
+      "repository": "rxdb",
+      "reason": "unmaintained",
+      "note": "平台改名前的旧仓库，只留作历史"
+    }
+  ],
+  "organization": "aiao-io",
+  "platform": {
+    "repository": "aiao",
+    "checks": [
+      {
+        "workflow": "main.yml",
+        "event": "workflow_dispatch",
+        "jobs": ["ci / gate"],
+        "skippable": ["ci / benchmarks", "website-build", "deploy-website"]
+      },
+      { "workflow": "admin-deploy-acceptance.yml", "jobs": ["deploy acceptance"] },
+      { "workflow": "admin-benchmark.yml", "jobs": ["collaboration benchmark"], "skippable": ["scale benchmark"] }
+    ]
+  }
+}

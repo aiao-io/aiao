@@ -7,8 +7,9 @@
  * {@link e2eFixtureMarker}；正式构建里出现这个键，说明夹具漏进了生产包。构建产物不存在时直接失败（先构建），不放过。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { webBuilds } from '../deploy/scripts/lib/paths.mjs';
 
 /** 示例根元素上的标记。 */
 export const exampleMarker = 'data-example="sync-group-example"';
@@ -46,20 +47,12 @@ export function leaks(dir) {
   });
 }
 
-/** 三端生产构建产物目录（仓库根起算）。 */
-export const outputs = {
-  angular: 'dist/apps/rx-admin-template-angular/browser',
-  react: 'rx-admin-template/apps/react/dist',
-  vue: 'rx-admin-template/apps/vue/dist'
-};
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = fileURLToPath(new URL('../../', import.meta.url));
   let failed = false;
-  for (const [framework, dir] of Object.entries(outputs)) {
+  for (const [framework, dir] of Object.entries(webBuilds)) {
     let found;
     try {
-      found = leaks(resolve(root, dir));
+      found = leaks(dir);
     } catch (error) {
       console.error(`✖ ${framework}：${error.message}`);
       failed = true;

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 /**
- * `test-integration`（要 Docker 的集成用例，目前只有 rx-collaboration）进 PR CI 的接线：setup 按任务级 affected 算出项目集，
+ * `test-integration`（要 Docker 的集成用例：rx-collaboration 与模板的订单包）进 PR CI 的接线：setup 按任务级 affected 算出项目集，
  * 单开的 integration job 跑它，gate 把它算进必过项。此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
  */
 const workflowFile = new URL('../../.github/workflows/ci-template.yml', import.meta.url);
@@ -49,7 +49,7 @@ test('setup 按任务级 affected 算出有 test-integration 的项目，作为 
   assert.match(plan, /\| test-integration \| \$\(jq -r 'length' <<<"\$INTEGRATION_JSON"\) \| \\`\$INTEGRATION\\` \|/);
 });
 
-test('integration job 在有 Docker 的 runner 上先建前置、预拉夹具镜像，再串行跑 test-integration', async () => {
+test('integration job 在有 Docker 的 runner 上先取发布标签、建前置、预拉夹具镜像，再串行跑 test-integration', async () => {
   const workflow = await readFile(workflowFile, 'utf8');
   const job = jobBlock(workflow, 'integration');
   assert.match(job, /^ {4}needs: setup$/m);
@@ -64,28 +64,33 @@ test('integration job 在有 Docker 的 runner 上先建前置、预拉夹具镜
   const pull = stepWith(job, 'docker pull');
   for (const image of await fixtureImages()) assert.ok(pull.includes(`docker pull -q ${image}`), `没有预拉 ${image}`);
 
+  // 升级的用例从已发布的版本起步，那时的脚本从发布标签里取
+  const tags = stepWith(job, 'git fetch');
+  assert.match(tags, /git fetch --no-tags --depth=1 origin '\+refs\/tags\/v\*:refs\/tags\/v\*'$/m);
+
   const run = stepWith(job, 'run-many -t test-integration');
   assert.match(run, /PROJECTS: \$\{\{ needs\.setup\.outputs\.integration_projects \}\}/);
   assert.match(run, /pnpm exec nx run-many -t test-integration -p "\$PROJECTS" --output-style=stream --parallel=1$/m);
   assert.ok(
-    job.indexOf('build-task-prerequisites') < job.indexOf('docker pull') &&
+    job.indexOf('git fetch') < job.indexOf('run-many -t test-integration') &&
+      job.indexOf('build-task-prerequisites') < job.indexOf('docker pull') &&
       job.indexOf('docker pull') < job.indexOf('run-many -t test-integration'),
-    '顺序应是：建前置 → 拉镜像 → 跑用例'
+    '顺序应是：取标签、建前置 → 拉镜像 → 跑用例'
   );
 });
 
-test('test-integration 依赖 Edge Function 产物与服务端产物：契约用例起的函数容器加载前者，夹具脚本经开发种子导入后者', async () => {
+test('test-integration 依赖 Edge Function 产物与协作包的构建产物：契约用例起的函数容器加载前者，夹具脚本经开发种子导入后者', async () => {
   const project = JSON.parse(await readFile(new URL('project.json', collaboration), 'utf8'));
-  assert.deepEqual(project.targets['test-integration'].dependsOn, ['build-edge', 'build-server']);
+  assert.deepEqual(project.targets['test-integration'].dependsOn, ['build-edge', 'build']);
   assert.deepEqual(project.targets['build-edge'].dependsOn, ['^build']);
-  assert.deepEqual(project.targets['build-server'].dependsOn, ['^build']);
+  assert.deepEqual(project.targets['build'].dependsOn, ['^build']);
 });
 
 test('gate 把 integration 算进必过项：needs、结果断言、全量模式的 has_* 与改了代码却没测的兜底断言', async () => {
   const workflow = await readFile(workflowFile, 'utf8');
   const gate = jobBlock(workflow, 'gate');
   const needs = gate
-    .match(/^ {4}needs: \[([^\]]+)\]$/m)?.[1]
+    .match(/^ {4}needs:\s+\[([^\]]+)\]$/m)?.[1]
     .split(',')
     .map(name => name.trim());
   assert.ok(needs?.includes('integration'), 'gate 的 needs 里没有 integration');

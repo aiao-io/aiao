@@ -94,7 +94,7 @@ rx.adapter(
 
 ### 阶段二 · 通用离线命令队列
 
-- [ ] 从 [管理端订单](../../../packages/rx-collaboration/src/client/order-book.ts) 与 [用户端结算和取消](../../apps/storefront/src/app/storefront.ts) 提取共同协议，另立平台故事。支持管理端显式推送与用户端自动提交两种调度。
+- [ ] 从 [管理端订单](../../packages/orders/src/order-book.ts) 与 [用户端结算和取消](../../apps/storefront/src/app/storefront.ts) 提取共同协议，另立平台故事。支持管理端显式推送与用户端自动提交两种调度。
 - [ ] 持久化操作、发起人、作用域、顺序、幂等键与结果。结果未知时核对原回执，重试使用原键。拒绝后保留原因和重新编辑入口。应用负责价格、上下架、限额及订单状态校验。
 - [ ] 验收离线重启、先加购后结算、同键不同参数、服务端已提交但响应丢失、换号、撤权和多标签页并发。一次操作只能生效一次，不能由新账号重放旧操作。
 
@@ -138,7 +138,7 @@ rx.adapter(
 
 [加购](../../apps/storefront/src/app/storefront.ts#L271)先写本机。[自动同步](../../apps/storefront/src/app/sync/auto-sync.ts#L130)已有 800 ms 去抖，普通用户快速连点三次实测合成一轮、一次写入。[触发器接线](../../apps/storefront/src/app/storefront.ts#L249)只区分是否恢复联网，导致本机改购物车也执行[完整同步](../../apps/storefront/src/app/storefront.ts#L584)。成员这一轮分为公开商品拉取 5 次、购物车推前拉取 7 次、推送 3 次、购物车和个人订单一起拉取 13 次。
 
-[分区函数](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql#L20)给登录用户返回公开区、个人区和有读取权限的工作台区。[分区拉取](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166)逐个遍历。购物车与个人订单只存在于个人区，每多一个可读工作台，当前单页场景就多出三次空查。访客库的公开商品只有公开区。
+[分区函数](../../../packages/rx-collaboration/shop/migrations/202612130281_caller_buckets.sql#L21)给登录用户返回公开区、个人区和有读取权限的工作台区。[分区拉取](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166)逐个遍历。购物车与个人订单只存在于个人区，每多一个可读工作台，当前单页场景就多出三次空查。访客库的公开商品只有公开区。
 
 ### 对照实验与建议顺序
 

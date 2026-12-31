@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -19,6 +20,7 @@ const DOCKER_FILES = [
   'reset.sh',
   'supabase-ci-up.sh',
   'supabase-ci-down.sh',
+  'supabase-ci-url.sh',
   'supabase-ci-compose.sh',
   'supabase-ci-identity.sh',
   'supabase-ci-isolation-regression.sh',
@@ -72,6 +74,7 @@ if (process.argv.includes('-w')) process.stdout.write('200');
 const INHERITED_IDENTITY = [
   'SUPABASE_CI_ID',
   'SUPABASE_CI_PROJECT_NAME',
+  'SUPABASE_CI_STATE_DIR',
   'SUPABASE_PUBLIC_URL',
   'COMPOSE_PROJECT_NAME',
   'COMPOSE_FILE'
@@ -105,6 +108,12 @@ async function createHarness(t) {
   await writeFile(join(bin, 'curl'), FAKE_CURL, { mode: 0o755 });
   const log = join(root, 'docker-calls.jsonl');
 
+  /** 最近一次运行里的 docker 调用；脚本失败时也读得到。 */
+  const calls = async () =>
+    (await readFile(log, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map(line => JSON.parse(line));
   const run = async (script, env = {}, args = []) => {
     await writeFile(log, '');
     const childEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DOCKER_LOG: log, ...env };
@@ -114,14 +123,10 @@ async function createHarness(t) {
       env: childEnv,
       timeout: 60_000
     });
-    const calls = (await readFile(log, 'utf8'))
-      .split('\n')
-      .filter(Boolean)
-      .map(line => JSON.parse(line));
-    return { ...result, calls };
+    return { ...result, calls: await calls() };
   };
 
-  return { dockerDir, run };
+  return { dockerDir, run, calls };
 }
 
 /**
@@ -233,6 +238,44 @@ test('supabase-ci-compose.sh 把 test-env 落盘的 Kong 端口交给 Studio 作
   assert.equal(calls[0].publicUrl, `http://localhost:${state.SUPABASE_CI_KONG_PORT}`);
 });
 
+test('状态文件默认写在脚本旁边；SUPABASE_CI_STATE_DIR 换一个目录，起栈、取地址与删栈都用那里的，脚本旁边不留文件', async t => {
+  const harness = await createHarness(t);
+  const stateDir = await mkdtemp(join(tmpdir(), 'supabase-ci-state-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const name = '.supabase-ci-state.spec-isolated.env';
+  const [beside, elsewhere] = [harness.dockerDir, stateDir].map(directory => join(directory, name));
+
+  const byDefault = { SUPABASE_CI_ID: 'spec-isolated' };
+  await harness.run('supabase-ci-up.sh', byDefault);
+  assert.ok(existsSync(beside));
+  await harness.run('supabase-ci-down.sh', byDefault);
+  assert.ok(!existsSync(beside));
+
+  const env = { ...byDefault, SUPABASE_CI_STATE_DIR: stateDir };
+  await harness.run('supabase-ci-up.sh', env);
+  assert.ok(existsSync(elsewhere));
+  assert.ok(!existsSync(beside));
+  const { SUPABASE_CI_KONG_PORT: port } = parseEnv(await readFile(elsewhere, 'utf8'));
+  const { stdout } = await harness.run('supabase-ci-url.sh', env);
+  assert.equal(stdout.trim(), `http://localhost:${port}`);
+  await harness.run('supabase-ci-down.sh', env);
+  assert.ok(!existsSync(elsewhere));
+});
+
+for (const [label, stateDir] of [
+  ['相对路径', 'state'],
+  ['不存在的目录', '/nonexistent/supabase-ci-state']
+]) {
+  test(`SUPABASE_CI_STATE_DIR 是${label}时报错，栈还没有起`, async t => {
+    const harness = await createHarness(t);
+    await assert.rejects(harness.run('supabase-ci-up.sh', { SUPABASE_CI_STATE_DIR: stateDir }), error => {
+      assert.match(String(error.stderr), /SUPABASE_CI_STATE_DIR/);
+      return true;
+    });
+    assert.deepEqual(await harness.calls(), []);
+  });
+}
+
 test('Studio 的 API 地址在配置里也不编造：没有回退值，缺了就让 compose 当场报错', async () => {
   // 经 supabase-ci-compose.sh 的栈 Kong 端口总是动态分配的（supabase-ci-identity.sh 置 SUPABASE_KONG_PORT=0），
   // 回退到默认栈的 54331 永远不对：Studio 的直连请求要么全部失败，要么打到机器上另一套默认栈
@@ -309,18 +352,24 @@ test('supabase-ci-up.sh 在 Kong 一直不健康时报错退出，不把端口�
 });
 
 // Kong 复用到 PostgREST 的连接，自己空闲 60 秒才丢；PostgREST 空闲 30 秒起就会关。关的那一刻正好有 POST 走这条连接时，Kong 不能重发
-// （POST 不是幂等的），浏览器与夹具收到 502「An invalid response was received from the upstream server」。Kong 必须先丢。
+// （POST 不是幂等的），浏览器与夹具收到 502「An invalid response was received from the upstream server」。
+const kongService = async file => {
+  const compose = await readFile(join(repoRoot, file), 'utf8');
+  return compose.split(/^(?= {2}[\w-]+:$)/m).find(service => service.startsWith('  kong:\n'));
+};
+
+// CI 栈把空闲超时设成 20 秒后，自有 Mac 上仍在 16 秒内断过两次，所以干脆不复用：每个请求新开连接。
+test('docker/docker-compose.ci.yml 的 Kong 不复用到上游的连接，POST 不会撞上正在关闭的连接', async () => {
+  const kong = await kongService('docker/docker-compose.ci.yml');
+  const [, size] = kong.match(/^ {6}KONG_UPSTREAM_KEEPALIVE_POOL_SIZE: (\d+)$/m) ?? [];
+  assert.equal(size, '0', 'Kong 仍会复用到上游的连接');
+});
+
 const POSTGREST_IDLE_SECONDS = 30;
-for (const file of ['docker/docker-compose.ci.yml', 'rx-admin-template/deploy/local/docker-compose.yml']) {
-  test(`${file} 的 Kong 先于 PostgREST 丢掉空闲连接，POST 不会撞上正在关闭的连接`, async () => {
-    const compose = await readFile(join(repoRoot, file), 'utf8');
-    const kong = compose.split(/^(?= {2}[\w-]+:$)/m).find(service => service.startsWith('  kong:\n'));
-    const [, seconds] = kong.match(/^ {6}KONG_UPSTREAM_KEEPALIVE_IDLE_TIMEOUT: (\d+)$/m) ?? [];
-    assert.ok(seconds, 'Kong 没有设空闲超时，沿用默认的 60 秒');
-    assert.ok(Number(seconds) > 0, '0 表示永不丢弃');
-    assert.ok(
-      Number(seconds) < POSTGREST_IDLE_SECONDS,
-      `${seconds} 秒不早于 PostgREST 的 ${POSTGREST_IDLE_SECONDS} 秒`
-    );
-  });
-}
+test('rx-admin-template/deploy/local/docker-compose.yml 的 Kong 先于 PostgREST 丢掉空闲连接', async () => {
+  const kong = await kongService('rx-admin-template/deploy/local/docker-compose.yml');
+  const [, seconds] = kong.match(/^ {6}KONG_UPSTREAM_KEEPALIVE_IDLE_TIMEOUT: (\d+)$/m) ?? [];
+  assert.ok(seconds, 'Kong 没有设空闲超时，沿用默认的 60 秒');
+  assert.ok(Number(seconds) > 0, '0 表示永不丢弃');
+  assert.ok(Number(seconds) < POSTGREST_IDLE_SECONDS, `${seconds} 秒不早于 PostgREST 的 ${POSTGREST_IDLE_SECONDS} 秒`);
+});

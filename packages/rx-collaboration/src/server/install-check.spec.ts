@@ -13,6 +13,7 @@ import {
   compareTeamStorage,
   gateFunctions,
   installRoles,
+  keptChangeLogs,
   memberGuardDeviations,
   memberGuardFunctions,
   memberGuardFunctionsSql,
@@ -25,15 +26,17 @@ import {
   retiredAdminTables,
   teamClientAccessSql,
   teamStorageForeignKeys,
-  teamStorageTriggers,
+  verifyInstallSet,
   type InstallBaseline,
   type InstallSnapshot,
   type MemberGuardEntry,
   type RegistrationEntry,
+  type RelationEntry,
   type RoleEntry,
   type TeamStorageFacts
 } from './install-check.js';
 import { readMigrations } from './migrate.js';
+import { platformMarkers, platformTables } from './platform-sql.js';
 
 /**
  * 安装集核对里不碰库的那一半（ADMIN-US-281 AC#2）：平台登记表里的同步登记与基线比对，没被安装集登记的实体在平台日志表与
@@ -493,14 +496,104 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
   });
 });
 
+describe('安装集核对：平台 SQL 是旧版（平台 US-250）', () => {
+  /** 只答平台现状那一条查询的连接；再往下读就报错，看得出核对停在哪里。 */
+  const platform = (row: Record<string, unknown>) => ({
+    query: async (sql: string) => {
+      if (!sql.includes('AS outdated')) throw new Error('reads the whole install set');
+      return {
+        rows: [{ tables: platformTables, functions: platformMarkers, unguarded: [], bucket_policy: true, ...row }]
+      };
+    }
+  });
+  const older = { tables: platformTables.slice(0, 6), outdated: ['02-rx-sync-functions.sql'] };
+
+  it('只报一条：旧在哪里、去跑安装；宿主模式写宿主自己要跑的脚本', async () => {
+    const [deviation, ...rest] = await verifyInstallSet(platform(older));
+    expect(rest).toEqual([]);
+    for (const part of [
+      'rx_push_receipt',
+      '02-rx-sync-functions.sql',
+      'run the install step (rx-collaboration:install)'
+    ])
+      expect(deviation).toContain(part);
+    const [host, ...others] = await verifyInstallSet(platform(older), { mode: 'host' });
+    expect(others).toEqual([]);
+    expect(host).toContain('production/rx-change-log-rebuild.sql, production/rx-change-grants.sql');
+  });
+
+  it('旧版平台的表还对客户端敞着（误跑过系统表脚本）：同样只报这一条，去跑安装', async () => {
+    const [deviation, ...rest] = await verifyInstallSet(
+      platform({ ...older, unguarded: ['rx_change'], bucket_policy: false })
+    );
+    expect(rest).toEqual([]);
+    expect(deviation).toContain('is an older version than this package');
+    expect(deviation).toContain('row level security disabled on: rx_change');
+    expect(deviation).toContain('run the install step (rx-collaboration:install)');
+  });
+
+  it('平台是这一版（对客户端敞着的也一样），或者平台没装齐：照常往下逐个对象核对', async () => {
+    for (const row of [{ outdated: [] }, { outdated: [], unguarded: ['rx_change'] }, { ...older, tables: [] }])
+      await expect(verifyInstallSet(platform(row))).rejects.toThrow('reads the whole install set');
+  });
+});
+
+describe('安装集核对：留底的旧日志（平台 US-250）', () => {
+  const kept = 'rx_change_before_rebuild_20261226033705450474';
+  const closed: RelationEntry = { kind: 'r', rls: true, privileges: { anon: [], authenticated: [] } };
+  const holding = (relations: Record<string, RelationEntry>): InstallSnapshot => ({ ...snapshot(product), relations });
+
+  it('退回旧版再升级之后留下的那张，客户端碰不到：不算偏差，另列出来提示', () => {
+    const actual = holding({ [kept]: closed });
+    expect(compareInstallSet(snapshot(product), actual, [])).toEqual([]);
+    expect(keptChangeLogs(actual)).toEqual([kept]);
+  });
+
+  it('客户端碰得到（行级安全关着，或者有任何一项权限）：是偏差，写明是哪一样、怎么收回', () => {
+    const open: [RelationEntry, string][] = [
+      [{ ...closed, rls: false }, 'row level security disabled'],
+      [{ ...closed, privileges: { anon: [], authenticated: ['SELECT', 'INSERT'] } }, 'authenticated [SELECT, INSERT]']
+    ];
+    for (const [entry, reason] of open) {
+      const actual = holding({ [kept]: entry });
+      expect(compareInstallSet(snapshot(product), actual, [])).toEqual([
+        `old change log ${kept} is open to clients (${reason}): run REVOKE ALL ON public.${kept} FROM PUBLIC, anon, authenticated and ALTER TABLE public.${kept} ENABLE ROW LEVEL SECURITY`
+      ]);
+      expect(keptChangeLogs(actual)).toEqual([]);
+    }
+  });
+
+  it('名字不是这个写法的表照旧报成多出来的', () => {
+    const names = ['my_rx_change_before_rebuild_1', 'rx_change_before_rebuild_copy'];
+    const actual = holding(Object.fromEntries(names.map(name => [name, closed])));
+    expect(compareInstallSet(snapshot(product), actual, [])).toEqual(
+      names.map(name => `extra table or view ${name} ${origin}`)
+    );
+    expect(keptChangeLogs(actual)).toEqual([]);
+  });
+});
+
 describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）', () => {
-  /** 阶段 C 装好的库读出来的事实：没有退役的表，外键齐全，目录的两个触发器对普通会话生效，每个 PR 都有 pull_meta。 */
+  /** 阶段 C 装好的库读出来的事实：没有退役的表，外键齐全，每个 PR 都有 pull_meta。 */
   const installed = (): TeamStorageFacts => ({
     retired: [],
     foreignKeys: teamStorageForeignKeys.map(key => ({ ...key, columns: [...key.columns] })),
-    triggers: teamStorageTriggers.map(trigger => ({ ...trigger, enabled: 'O' })),
     pullsWithoutMeta: []
   });
+
+  /** 应用挂在主干记录上的两个触发器（构建计划 C15），拿商城的当例子：7 是逐行 BEFORE INSERT，加 16 是 UPDATE，加 8 是 DELETE。 */
+  const catalogTriggers: InstallSnapshot['triggers'] = {
+    'rx_team.records.check_catalog_item': {
+      function: 'admin_private.check_catalog_item()',
+      type: 23,
+      enabled: true
+    },
+    'rx_team.records.publish_catalog_item': {
+      function: 'admin_private.publish_catalog_item()',
+      type: 29,
+      enabled: true
+    }
+  };
 
   it('退役的表：阶段 C 搬进 rx_team 的九张 Admin 表与 public.shared_records，加上阶段 M 退役的成员表与邀请表', () => {
     expect([...retiredAdminTables].sort()).toEqual(
@@ -556,28 +649,19 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('目录的两个触发器挂在 rx_team.records 上（构建计划 C15）：缺了、调用的函数不对、不是 O（只在 replica 下触发或停用）都报出', () => {
-    expect(teamStorageTriggers).toEqual([
-      { key: 'rx_team.records.check_catalog_item', function: 'admin_private.check_catalog_item()' },
-      { key: 'rx_team.records.publish_catalog_item', function: 'admin_private.publish_catalog_item()' }
-    ]);
-    const [check, publish] = installed().triggers;
-    expect(compareTeamStorage({ ...installed(), triggers: [{ ...publish, enabled: 'R' }] })).toEqual([
-      'missing team storage trigger rx_team.records.check_catalog_item (admin_private.check_catalog_item())',
-      'team storage trigger rx_team.records.publish_catalog_item is not enabled for ordinary sessions (tgenabled R)'
+  it('挂在 rx_team.records 上的触发器记在基线里，与别的触发器一样核对：缺了、调用的函数不对、不对普通会话生效都报出', () => {
+    const [check, publish] = Object.keys(catalogTriggers);
+    const expected = { ...snapshot({}), triggers: catalogTriggers };
+    const found = (triggers: InstallSnapshot['triggers']) =>
+      compareInstallSet(expected, { ...snapshot({}), triggers }).sort();
+    expect(found(catalogTriggers)).toEqual([]);
+    expect(found({ [publish]: { ...catalogTriggers[publish], enabled: false } })).toEqual([
+      `missing trigger ${check}`,
+      `trigger ${publish} is disabled`
     ]);
     expect(
-      compareTeamStorage({
-        ...installed(),
-        triggers: [
-          { ...check, function: 'admin_private.other()' },
-          { ...publish, enabled: 'D' }
-        ]
-      })
-    ).toEqual([
-      'team storage trigger rx_team.records.check_catalog_item calls admin_private.other() instead of admin_private.check_catalog_item()',
-      'team storage trigger rx_team.records.publish_catalog_item is not enabled for ordinary sessions (tgenabled D)'
-    ]);
+      found({ ...catalogTriggers, [check]: { ...catalogTriggers[check], function: 'admin_private.other()' } })
+    ).toEqual([`trigger ${check} differs from the baseline`]);
   });
 
   it('Admin 工作台的每个 PR 都有 pull_meta（pullMetaComplete）：缺的逐个报出', () => {
@@ -586,16 +670,12 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('登记的基线：兼容视图 admin_shared、shared_records 与下发函数 admin_commit_exchange() 随阶段 E2 都不在了，连同它们的拒写触发器；目录的两个触发器在 rx_team.records 上', async () => {
+  it('登记的基线：兼容视图 admin_shared、shared_records 与下发函数 admin_commit_exchange() 随阶段 E2 都不在了，连同它们的拒写触发器', async () => {
     const baseline = await readInstallBaseline();
     for (const view of ['admin_shared', 'shared_records']) {
       expect(baseline.relations[view], view).toBeUndefined();
       expect(baseline.triggers[`${view}.reject_write`], view).toBeUndefined();
     }
     expect(Object.keys(baseline.functions).filter(name => name.startsWith('admin_commit_exchange('))).toEqual([]);
-    for (const trigger of teamStorageTriggers)
-      expect(baseline.triggers[trigger.key], trigger.key).toEqual(
-        expect.objectContaining({ function: trigger.function, enabled: true })
-      );
   });
 });

@@ -29,8 +29,9 @@ import {
   teamScripts,
   type InstallOptions
 } from './install.js';
-import { exampleMigrations, readMigrations } from './migrate.js';
+import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { sampleApplication } from './sample-application.testing.js';
 import { platformPreviewSql } from './sql-templates.js';
 import { asMember } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -188,7 +189,7 @@ const addMember = (who: Identity, role: 'admin' | 'editor' | 'viewer', runId = '
 function initialise(userId: string, teamId: string) {
   const { host: address, port, password, database } = db.connection;
   const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
-  return promisify(execFile)(process.execPath, [file('../../dist/server/server/bootstrap.js')], {
+  return promisify(execFile)(process.execPath, [file('../../dist/server/bootstrap.js')], {
     env: {
       PATH: process.env['PATH'],
       ADMIN_OWNER_DATABASE_URL: `postgresql://supabase_admin:${password}@${address}:${port}/${database}`,
@@ -198,7 +199,7 @@ function initialise(userId: string, teamId: string) {
       ADMIN_APP_ID: space.appId,
       ADMIN_TEAM_NAME: '命令建的工作台',
       ADMIN_BOOTSTRAP_KEY: 'first-install',
-      ADMIN_SCHEMA_FILE: file('../../../../rx-admin-template/schema/collaboration-schema.json')
+      ADMIN_SCHEMA_FILE: file('../../tests/fixtures/collaboration-schema.json')
     }
   });
 }
@@ -237,7 +238,7 @@ async function hostGrants(): Promise<string[]> {
     ORDER BY 1`);
   return rows.map(row => row.item);
 }
-/** 访客与登录账号在平台六张系统表上有的权限。 */
+/** 访客与登录账号在平台的系统表上有的权限。 */
 const platformGrants = async (client: pg.PoolClient): Promise<string[]> =>
   (
     await client.query<{ item: string }>(
@@ -420,14 +421,12 @@ describe('宿主已有同名的对象', () => {
 });
 
 describe('安装、核对与重装', () => {
-  it('装上团队 SQL 与通用迁移：不执行平台脚本、不装示例业务，宿主的数据、权限、登记、日志与改过的函数都不变，核对通过', async () => {
+  it('装上团队 SQL 与协作包的每一份迁移：不执行平台脚本，宿主的数据、权限、登记、日志与改过的函数都不变，核对通过', async () => {
     const updating = !!process.env['ADMIN_UPDATE_INSTALL_BASELINE'];
     const [before, state] = [await snapshotBefore(), await hostState()];
     const report = await install(updating ? { baseline: await readInstallBaseline() } : {});
     expect(report).toMatchObject({ mode: 'host', platform: [], team: teamScripts });
-    expect(report.migrations).toEqual(
-      (await readMigrations()).map(migration => migration.name).filter(name => !exampleMigrations.includes(name))
-    );
+    expect(report.migrations).toEqual((await readMigrations()).map(migration => migration.name));
     if (updating) {
       const baseline: InstallBaseline = {
         $comment:
@@ -441,7 +440,7 @@ describe('安装、核对与重装', () => {
     expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 
-  it('基线里换掉的平台函数只有授权函数与邀请预览，另记两道准入；示例业务的对象一个都没有', async () => {
+  it('基线里换掉的平台函数只有授权函数与邀请预览，另记两道准入；商城的对象一个都没有', async () => {
     const [own, full] = [await readInstallBaseline(undefined, 'host'), await readInstallBaseline()];
     expect(Object.keys(own.overrides).sort()).toEqual([
       'admin_private.caller_verified()',
@@ -471,6 +470,19 @@ describe('安装、核对与重装', () => {
     expect(refused).toBeInstanceOf(InstallRefused);
     expect((refused as Error).message).toContain('installed in host mode, not standalone');
     expect(await hostState()).toEqual(state);
+  });
+
+  it('宿主自己登记过实体的库（US-344）：给了应用目录就拒绝安装与核对，库里没有变化；不给时照常装上、核对通过，不管那几个登记', async () => {
+    const [items, state] = [await structure(), await hostState()];
+    expect(state.registrations).toEqual([expect.objectContaining({ entity: 'Work' })]);
+    const refusal = 'only works for a database installed in standalone mode';
+    await expect(install({ application: sampleApplication })).rejects.toThrow(refusal);
+    await expect(verifyInstallSet(host, { mode: 'host', application: sampleApplication })).rejects.toThrow(refusal);
+    expect(await structure()).toEqual(items);
+    expect(await hostState()).toEqual(state);
+    expect(await install()).toMatchObject({ startPoint: { kind: 'installed' }, mode: 'host', application: [] });
+    expect(await hostState()).toEqual(state);
+    expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 
   it('在团队 SQL 中途中断之后再装就接着装完', async () => {
@@ -519,8 +531,8 @@ describe('安装、核对与重装', () => {
 });
 
 describe('装回上一版', () => {
-  it('照 deploy/migrations.json 的回滚说明先授回审计表序列的权限：上一版的安装集核对不再报它；再升回来时重新收回', async () => {
-    const file = new URL('../../../../rx-admin-template/deploy/migrations.json', import.meta.url);
+  it('照 supabase/migrations.json 的回滚说明先授回审计表序列的权限：上一版的安装集核对不再报它；再升回来时重新收回', async () => {
+    const file = new URL('../../supabase/migrations.json', import.meta.url);
     const { migrations } = JSON.parse(await readFile(file, 'utf8')) as {
       migrations: { name: string; rollback: string }[];
     };

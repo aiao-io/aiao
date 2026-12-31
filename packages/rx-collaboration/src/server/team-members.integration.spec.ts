@@ -29,10 +29,7 @@ import {
 import { sideDataExtension } from './team-side-data.testing.js';
 import { onPlatform, TeamBench } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
-
-const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
-  workspaceTables: string[];
-};
+import { workspaceTables } from './workspace-tables.testing.js';
 
 /**
  * 成员与邀请改走平台 SQL 之后的规则（ADMIN-US-290 阶段 M，AC#3；构建计划 T4，移植自 `invitations.spec.ts`、`invitation-preview.spec.ts`、

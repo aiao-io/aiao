@@ -7,7 +7,7 @@
  * 「我的修改」页的条目或 `repairing` 遮罩上的「继续修复」打开，开始之前本页已没有打开着的表单（导出要卸载编辑界面）。
  */
 import type { SchemaManifest } from '../model.js';
-import { button, element, modal, modalActions, userElement, withUserContent } from './elements.js';
+import { button, element, modal, modalActions, toned, userElement, withUserContent } from './elements.js';
 import { readableError } from './error-text.js';
 import { dateTime } from './format.js';
 import { entityText, fieldText } from './labels.js';
@@ -63,7 +63,7 @@ export function mirrorMoveConfirm(options: MirrorMoveConfirm): HTMLElement[] {
   text.dataset['testid'] = 'mirror-move-confirm';
   const parts: HTMLElement[] = [text];
   if (options.unsaved) {
-    const unsaved = element('p', '表单里未保存的输入将被放弃，不能恢复', 'text-sm text-warning');
+    const unsaved = toned('p', tx('表单里未保存的输入将被放弃，不能恢复'), 'warning', 'text-sm');
     unsaved.dataset['testid'] = 'mirror-move-unsaved';
     parts.push(unsaved);
   }
@@ -148,7 +148,7 @@ export function openReloadDialog(options: ReloadDialogOptions): Promise<void> {
     );
   const failure = (error: unknown) => {
     running = false;
-    const text = element('p', readableError(error).message, 'text-sm text-error');
+    const text = toned('p', tx(readableError(error).message), 'error', 'text-sm');
     text.dataset['testid'] = 'repair-failure';
     const again = button('继续修复', () => execute(), false, { tone: 'primary', testid: 'repair-resume' });
     const later = button('稍后再修', async () => close(), false, { tone: 'ghost', testid: 'repair-later' });
@@ -171,7 +171,7 @@ export function openReloadDialog(options: ReloadDialogOptions): Promise<void> {
     if (stage.kind === 'unreadable') return show(null, ...unreadable(stage));
     if (stage.kind === 'forbidden') return show(null, ...forbidden(stage.records, false));
     if (stage.kind === 'ready') return show(null, ...confirm(stage));
-    const reason = element('p', tx(stage.reason, stage.values), 'text-sm text-warning', true);
+    const reason = toned('p', tx(stage.reason, stage.values), 'warning', 'text-sm');
     reason.dataset['testid'] = 'repair-blocked';
     const again = button('再试一次', () => prepare(), false, { tone: 'primary', testid: 'repair-precheck-retry' });
     show(null, reason, element('p', '本机副本没有被移除。', 'text-sm'), modalActions(cancel(), again));
@@ -214,11 +214,11 @@ export function openReloadDialog(options: ReloadDialogOptions): Promise<void> {
       });
       return [text, modalActions(cancel(), next)];
     }
-    const sure = element(
+    const sure = toned(
       'p',
       tx('确认放弃这 {v0} 项修改？放弃之后不能恢复，只能凭清单文件人工补回', { v0: records }),
-      'text-sm text-warning',
-      true
+      'warning',
+      'text-sm'
     );
     const accept = button('确认放弃', () => reload.abandon().then(() => prepare()), false, {
       tone: 'danger',
@@ -285,7 +285,7 @@ export function openReloadDialog(options: ReloadDialogOptions): Promise<void> {
   const checklist = (outcome: ReloadOutcome) => {
     const parts: HTMLElement[] = [];
     if (outcome.kind === 'done') {
-      const done = element('p', '本机副本已修复，已回到修复前的位置', 'font-medium text-success');
+      const done = toned('p', tx('本机副本已修复，已回到修复前的位置'), 'success', 'font-medium');
       done.dataset['testid'] = 'repair-done';
       parts.push(done);
     } else parts.push(element('p', '还有需要核对的修改：逐条核对之后修复才完成', 'font-medium'));

@@ -17,7 +17,7 @@ export interface CheckConstraintSuiteDatabaseOptions {
    * 是否在 `connect()` 之前安装历史插件（`@aiao/rx-plugin-history`）。
    *
    * @remarks
-   * 区间排他的 AC#14 要走 undo / redo 与切分支重放。`@aiao/rx-test` 不依赖插件包，由 runner 安装。
+   * 区间排他的 AC#14 与唯一约束的重放次序要走 undo / redo、切分支与合并。`@aiao/rx-test` 不依赖插件包，由 runner 安装。
    */
   readonly history?: boolean;
 }
@@ -33,6 +33,7 @@ export interface CheckConstraintSuiteDatabaseOptions {
 export interface CheckConstraintSuiteVersionManager {
   createBranch(branchId: string): Promise<unknown>;
   switchBranch(branchId: string): Promise<void>;
+  mergeBranch(sourceBranchId: string, options: { strategy: 'squash' | 'normal' }): Promise<unknown>;
   history(): {
     undo(steps?: number): Promise<void>;
     redo(steps?: number): Promise<void>;

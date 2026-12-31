@@ -59,6 +59,8 @@ describe('AiaoRxAdapterTauri', () => {
     const adapter = new AiaoRxAdapterTauri(instanceOf('tauri-adapter-spec'), { transport, databaseName: 'drop-me.db' });
 
     expect(adapter.canDropStorage()).toBe(true);
+    // US-009：几个窗口打开的是宿主上同一个库文件，别的窗口离开之后重读得到它写的行
+    expect(adapter.seesPeerCommits).toBe(true);
     await expect(adapter.dropStorage()).resolves.toBeUndefined();
     expect(requests).toEqual([
       { kind: 'handshake' },

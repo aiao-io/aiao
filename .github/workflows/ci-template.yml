@@ -17,6 +17,7 @@ name: CI Template (Reusable)
 #          ├─ acceptance ───────┘               ├─ gate
 #          ├─ e2e (每个 app / target 一个 job) ─┤
 #          ├─ integration (Docker 集成用例) ────┤
+#          ├─ sql (真 PostgreSQL 15 / 17) ──────┤
 #          ├─ rust (clippy + test + 一致性) ────┤
 #          ├─ extras (文档 / 密钥 / AI 样例) ───┤
 #          └─ benchmark ────────────────────────┘
@@ -134,6 +135,7 @@ jobs:
       has_test_browser: ${{ steps.plan.outputs.has_test_browser }}
       has_acceptance: ${{ steps.plan.outputs.has_acceptance }}
       has_integration: ${{ steps.plan.outputs.has_integration }}
+      has_sql: ${{ steps.plan.outputs.has_sql }}
       has_e2e: ${{ steps.plan.outputs.has_e2e }}
       e2e_verified: ${{ steps.plan.outputs.e2e_verified }}
       e2e_verified_name: ${{ steps.plan.outputs.e2e_verified_name }}
@@ -275,6 +277,11 @@ jobs:
       - name: Requirements consistency gate
         run: pnpm audit:requirements
 
+      # 协作包 README 里指向模板的链接固定在模板搬走之前的提交，上一步只查相对链接，查不到它们。
+      # 核对要读那次提交，只有本 job 检出了完整历史；单测任务只检出最新一次提交，会跳过这一条。
+      - name: Collaboration README pinned links gate
+        run: node packages/rx-collaboration/scripts/check-doc-links.mjs
+
       # 校验 **PR 标题**而不是分支上的中间提交：本仓库走 squash merge，
       # 落到 main 的只有 GitHub 用 PR 标题生成的那一条（`main` 上的
       # `feat(...): ... (#7)` 就是这么来的）。理由详见 scripts/commit-lint.mjs 头注释。
@@ -322,7 +329,8 @@ jobs:
           TARGETS=(
             lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-memory
             e2e e2e-remote cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
-            ai-example release-consumers headless-consumer search-ci bench-working-tree-ci bench-sortable-batch
+            ai-example release-consumers headless-consumer pack-consumer search-ci bench-working-tree-ci
+            bench-sortable-batch test-sql
           )
           if [ "$RUN_MODE" = "affected" ]; then
             pnpm exec nx affected -t "${TARGETS[@]}" --base="$NX_BASE" --head="$NX_HEAD" --explain="$RUNNER_TEMP/affected.json"
@@ -366,6 +374,8 @@ jobs:
           # 要 Docker 的集成用例（*.integration.spec.ts，见 integration job）。它的 inputs 列全了用例读的包外文件
           # （产品迁移、平台 SQL、安装集基线、数据模式），只改迁移的 PR 也会选中它。
           INTEGRATION_JSON=$(projects_json test-integration)
+          # docker/sql 的用例要不要在真 PostgreSQL 上再跑一遍（见 sql job）：只认脚本和这些用例自己
+          SQL_JSON=$(projects_json test-sql)
           E2E_JSON=$(projects_json e2e)
           E2E_REMOTE_JSON=$(projects_json e2e-remote)
           RUST_JSON=$(projects_json cargo-test)
@@ -376,6 +386,7 @@ jobs:
           AI_EXAMPLE_JSON=$(projects_json ai-example)
           RELEASE_CONSUMERS_JSON=$(projects_json release-consumers)
           HEADLESS_CONSUMER_JSON=$(projects_json headless-consumer)
+          PACK_CONSUMER_JSON=$(projects_json pack-consumer)
 
           # 桌面链路是否被本次 diff 触碰。路径清单与 release-desktop.yml 的
           # `on.pull_request.paths` 同源（少了 workflow 基建那几条：它们只用于触发，
@@ -444,7 +455,7 @@ jobs:
           INTEGRATION=$(jq -r 'sort | join(",")' <<<"$INTEGRATION_JSON")
           RUST=$(jq -r 'sort | join(",")' <<<"$RUST_JSON")
 
-          # extras：七个不属于常规 lane 的 target，共用一个 job。前三个此前完全没进过 CI。
+          # extras：八个不属于常规 lane 的 target，共用一个 job。前三个此前完全没进过 CI。
           #   check-doc-code     文档里的代码块能否编译（website）
           #   api-docs           TypeDoc 能否产出（website）—— 挂了等于发布日才发现文档站崩了
           #   audit-secrets      扫**已构建产物**里有没有泄漏的凭据（dev-rx-supabase）
@@ -455,12 +466,16 @@ jobs:
           #   release-consumers  发布 tarball 的隔离消费验证（@aiao/source，US-602 AC#8）
           #   headless-consumer  四个模型包 /headless 构建产物（US-403）与 PGlite 适配器 OPFS 模式的工作区外消费验证（@aiao/source）；
           #                      根 project.json 用 implicitDependencies 依赖这四个包，只改模型包也会让它进 affected
-          # 后五个都 dependsOn build；audit-secrets / audit-lazy-backend 是这一组里仅有的两道有安全/隐私含义的门禁 ——
+          #   pack-consumer      协作包打成 tgz、装进工作区外的两个空项目（应用、应用的测试）再逐个入口载入
+          #                      （rx-collaboration，US-605、US-345）；
+          #                      它的 inputs 是包的内容、依赖的平台包与随包的平台 SQL，只改用例或测试页不会选中
+          # 后六个都 dependsOn build；audit-secrets / audit-lazy-backend 是这一组里仅有的两道有安全/隐私含义的门禁 ——
           # 前者防凭据外泄，后者防桌面传输客户端代码进浏览器 bundle（US-505 AC#10）。
           # 并集只算这一次，下面的 summary 直接读它：两处各写一遍清单，加 target 时漏改一处就会表里不一。
           EXTRAS_JSON=$(jq -c -n --argjson a "$DOC_CODE_JSON" --argjson b "$API_DOCS_JSON" --argjson c "$AUDIT_SECRETS_JSON" \
             --argjson d "$LAZY_BACKEND_JSON" --argjson e "$AI_EXAMPLE_JSON" --argjson f "$RELEASE_CONSUMERS_JSON" \
-            --argjson g "$HEADLESS_CONSUMER_JSON" '($a + $b + $c + $d + $e + $f + $g) | unique')
+            --argjson g "$HEADLESS_CONSUMER_JSON" --argjson h "$PACK_CONSUMER_JSON" \
+            '($a + $b + $c + $d + $e + $f + $g + $h) | unique')
           EXTRAS=$(jq -r 'join(",")' <<<"$EXTRAS_JSON")
 
           # e2e 矩阵由 scripts/ci/plan-e2e-jobs.mjs 生成：短任务合并进同一个 job（省并发位，
@@ -535,6 +550,7 @@ jobs:
             echo "has_test_browser=$(nonempty "$TEST_BROWSER")"
             echo "has_acceptance=$(nonempty "$ACCEPTANCE")"
             echo "has_integration=$(nonempty "$INTEGRATION")"
+            echo "has_sql=$(jq -r 'length > 0' <<<"$SQL_JSON")"
             echo "has_e2e=$(jq -r '.include | length > 0' <<<"$E2E_MATRIX")"
             echo "e2e_verified=$E2E_VERIFIED"
             echo "e2e_verified_name=$E2E_VERIFIED_NAME"
@@ -566,6 +582,7 @@ jobs:
             echo "| test-browser | $(jq -r 'length' <<<"$TEST_BROWSER_JSON") | \`$TEST_BROWSER\` |"
             echo "| coverage-acceptance | $(jq -r 'length' <<<"$ACCEPTANCE_JSON") | \`$ACCEPTANCE\` |"
             echo "| test-integration | $(jq -r 'length' <<<"$INTEGRATION_JSON") | \`$INTEGRATION\` |"
+            echo "| test-sql | $(jq -r 'length' <<<"$SQL_JSON") | \`$(jq -r 'join(",")' <<<"$SQL_JSON")\` |"
             echo "| e2e | $(jq -r '.include | length' <<<"$E2E_MATRIX") | \`$(jq -r '.include | map(.projects + ":" + .target) | join(", ")' <<<"$E2E_MATRIX")\` |"
             echo "| rust | $(jq -r 'length' <<<"$RUST_JSON") | \`$RUST\` |"
             echo "| extras | $(jq -r 'length' <<<"$EXTRAS_JSON") | \`$EXTRAS\` |"
@@ -747,6 +764,9 @@ jobs:
         with:
           # Supabase lane 要拉 Docker 镜像，其余 lane 没必要开删除开关。
           free-disk: ${{ matrix.supabase }}
+      # 真客户端的升级用例（rx-adapter-electron）从已发布的脚本起步：从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
       - uses: ./.github/actions/nx-cache-restore
       - uses: ./.github/actions/playwright-chromium
 
@@ -946,10 +966,10 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # test-integration：要 Docker 的集成用例。目前只有 rx-collaboration 有这个 target：每个 *.integration.spec.ts
+  # test-integration：要 Docker 的集成用例。rx-collaboration 与模板的订单包有这个 target：每个 *.integration.spec.ts
   # 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与产品迁移；命令契约用例另起 PgBouncer 与加载
   # Edge Function 产物的 supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
-  # 协作包的 vitest.config 把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
+  # 两个包的 vitest.config 都把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
   #
   # 单开 job 而不是并进 test lane：ubuntu-latest 自带 Docker，但镜像要先拉（supabase/postgres 一份就近 1 GB），
   # 用例按文件串行（vitest.integration.config.mts 的 fileParallelism: false），装进 LPT 装箱只会拖长某条 lane。
@@ -977,6 +997,10 @@ jobs:
           targets: test-integration
           projects: ${{ needs.setup.outputs.integration_projects }}
 
+      # 升级的用例从已发布的版本起步：那时的平台脚本从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
       # 先把测试夹具用的镜像拉下来：用例里 `docker run` 会顺带拉，但拉取时间会算进第一个起容器的钩子或用例
       # （有的用例在 it 里起库，超时 20 秒）。镜像与夹具里的常量一致（test-database.testing.ts、edge-fixture.ts、
       # contract-stack.testing.ts），scripts/ci/integration-job.spec.mjs 核对这一点。
@@ -992,6 +1016,57 @@ jobs:
         env:
           PROJECTS: ${{ needs.setup.outputs.integration_projects }}
         run: pnpm exec nx run-many -t test-integration -p "$PROJECTS" --output-style=stream --parallel=1
+
+  # ---------------------------------------------------------------------------
+  # docker/sql 的用例（scripts/supabase-*.spec.mjs）在真 PostgreSQL 上再跑一遍。lint job 的 pnpm test-scripts 用 PGlite
+  # 跑同一批，但 PGlite 只有一个大版本，Supabase 的项目还有 15 与 17；要两条连接的用例也只有这里跑得了。
+  # 两个版本放在同一个 job 里先后跑：各跑一两分钟，分成两个 job 只会多占一个并发位、多装一次依赖。
+  sql:
+    name: test (sql)
+    needs: setup
+    if: needs.setup.outputs.has_sql == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
+    services:
+      # 健康检查走 TCP：镜像初始化时先起一个只听本地套接字的临时实例，查套接字会提前判定就绪
+      postgres-15:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5415:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      postgres-17:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5417:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+
+      # 升级的用例从已发布的版本起步：那时的脚本从发布标签里取，浅克隆默认不带标签
+      - name: Fetch release tags
+        run: git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      - name: Test on PostgreSQL 15
+        env:
+          RX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5415/postgres
+        run: pnpm exec nx run @aiao/source:test-sql
+
+      - name: Test on PostgreSQL 17
+        if: success() || failure()
+        env:
+          RX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5417/postgres
+        run: pnpm exec nx run @aiao/source:test-sql
 
   # ---------------------------------------------------------------------------
   # E2E：矩阵由 setup 里的 scripts/ci/plan-e2e-jobs.mjs 生成。重任务每个 (应用, target) 一个 job，
@@ -1012,8 +1087,8 @@ jobs:
     # `matrix.runner` 只有派给自有 Mac 的 job 才有（plan-e2e-jobs.mjs 的 assignMacPools）。
     # 只在第一次运行时用 Mac：Mac 离线或出错时，取消本轮再点 Re-run failed jobs，就会换成 GitHub 托管机器。
     runs-on: ${{ github.run_attempt == 1 && matrix.runner || 'ubuntu-latest' }}
-    # e2e 带重试（Run E2E 最多尝试 3 次），上限要容得下三次尝试，否则会在后一次中途把 job 杀掉（表现为 cancelled）。
     # admin 全栈分片（matrix.playwrightProject 非空）取 90 分钟，其余 job 取 150。
+    # 150 是 `Run E2E` 还会整组重跑时按三遍定的；现在只跑一遍，用不到这么多，没有重新量过，先不收紧。
     # `-en` 原先分两片时，没有缓存可复用的全量 PR（如整体改名）里 1/2 片实测 59～61 分钟、加上构建约 65 分钟，
     # 65 分钟上限会在用例全过之后把 job 取消（`Run admin fullstack E2E shard` 被 cancelled）；现在 `-en` 已分三片，90 分钟留作全量 PR 的余量。
     timeout-minutes: ${{ matrix.playwrightProject != '' && 90 || 150 }}
@@ -1023,10 +1098,28 @@ jobs:
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:
+      # 自有 Mac 多是笔记本，没人用时会睡着：run 51724976782 里两台各停了 7～8 分钟，用例超时，其中一台随后掉线。
+      # 只在这个 job 期间挡住闲置睡眠（上限等于最长的 job 时限），job 结束时由 runner 收掉；合盖睡眠挡不住。
+      - name: Keep the Mac awake (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && runner.os == 'macOS' }}
+        run: nohup caffeinate -is -t 9000 > /dev/null 2>&1 &
+      # 自有 Mac 有时几分钟连不上 github.com（run 51668181862：checkout 自带的 3 次重试在 4 分钟内全失败，用例没跑就判红），
+      # 所以第一次失败先不判红，隔 2 分钟再拉一次；再失败才算失败。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         with:
           filter: tree:0
           persist-credentials: ${{ runner.environment != 'self-hosted' }}
+      - name: Wait before retrying checkout (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && steps.checkout.outcome == 'failure' }}
+        run: sleep 120
+      - name: Retry checkout (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+          persist-credentials: false
       - uses: ./.github/actions/setup-workspace
         with:
           free-disk: 'true'
@@ -1150,11 +1243,20 @@ jobs:
       # 一个 `&` 都没有，非交互 bash 的 job control 默认也是关的 —— 每次都输出空。
       # 真正的清理由 Playwright 的 webServer 生命周期负责（进程组随 nx 退出一起收），
       # 而且 step 结束后整个 runner 就销毁了。留着只会让人以为这里有防线。
+      #
+      # `PW_TEST_REPORTER` 给每次 Playwright 运行附加一个报告器，记下每条用例的每次尝试，供后面列出靠重试才通过的用例。
+      #
+      # 只跑一遍，失败就判红；重试只有 Playwright 自己的 `retries: 2`。以前失败后整组再跑、最多三遍：
+      # 2026-12-17 到 12-24 的 366 次里触发 8 次，多花约 144 分钟，只救回 2 次，都是同一条用例撞上产品缺陷
+      # （React 列表重排后闪回旧顺序，65df27e0 已修）。
       - name: Run E2E
         if: matrix.playwrightProject == ''
+        id: run_e2e
         env:
           PROJECTS: ${{ matrix.projects }}
           TARGET: ${{ matrix.target }}
+          PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
+          E2E_REPORT_DIR: ${{ runner.temp }}/e2e-reports/round-1
           # dev-rx-electron-e2e 的 21 个依赖任务已在上面全部建完，这里必须排除任务依赖：
           # 不排除的话 electron-package-dir 会重跑，把刚配好的 SUID 助手连同整个
           # linux-unpacked/ 一起覆盖（见上面 Build E2E dependencies 的注释）。
@@ -1162,24 +1264,94 @@ jobs:
           EXCLUDE_DEPS: ${{ matrix.projects == 'dev-rx-electron-e2e' && '--excludeTaskDependencies' || '' }}
         run: |
           set -euo pipefail
-          # 各项目串行运行。runner 时序漂移会影响多套 E2E，失败时最多尝试三次。
+          # 各项目串行运行。
           args=(exec nx run-many -t "$TARGET" -p "$PROJECTS" --output-style=stream --parallel=1)
           if [ -n "$EXCLUDE_DEPS" ]; then
             args+=("$EXCLUDE_DEPS")
           fi
-          pnpm "${args[@]}" || pnpm "${args[@]}" || pnpm "${args[@]}"
+          # 演示应用的端口写死（Angular 按 8200 切换数据库，不能换），一台 Mac 上装了几个 runner 时，
+          # 同一个应用要等另一个 runner 跑完。锁随进程结束自动放开，被取消的 job 不会留下死锁。
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            exec 9> "/tmp/aiao-e2e-$PROJECTS.lock"
+            lockf -t 3600 9
+          fi
+          mkdir -p "$E2E_REPORT_DIR"
+          pnpm "${args[@]}"
+
+      # 一台 Mac 上可以装几个 runner，同时各跑一片。用例默认占用 8306～8313，两片撞上会报
+      # `8306 is already used`（run 51961797819），所以按 runner 名字末尾的编号各用一组；没有编号的用默认那组。
+      - name: Give this runner its own admin E2E ports (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && matrix.playwrightProject != '' }}
+        run: |
+          number="${RUNNER_NAME##*-}"
+          if [[ "$number" =~ ^[1-9][0-9]?$ ]]; then
+            echo "ADMIN_E2E_PORT_BASE=$((8306 + number * 20))" >> "$GITHUB_ENV"
+          fi
 
       - name: Run admin fullstack E2E shard
         if: matrix.playwrightProject != ''
+        id: run_admin
         env:
           PROJECT: ${{ matrix.projects }}
           PLAYWRIGHT_PROJECT: ${{ matrix.playwrightProject }}
           SHARD: ${{ matrix.shard }}
           ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
           ADMIN_E2E_WORKERS: ${{ matrix.workers }}
+          TESTS: ${{ matrix.tests }}
+          PW_TEST_REPORTER: ${{ github.workspace }}/scripts/ci/flaky-reporter.mjs
+          E2E_REPORT_DIR: ${{ runner.temp }}/e2e-reports/round-1
         run: |
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
-          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
+          IFS=, read -r -a projects <<< "$PLAYWRIGHT_PROJECT"
+          args=(--shard="$SHARD" "${projects[@]/#/--project=}")
+          # 改整个栈共用状态的用例带 @exclusive，只在一个 worker 的任务里跑（见 plan-e2e-jobs.mjs）。
+          case "$TESTS" in
+            parallel) args+=(--grep-invert=@exclusive) ;;
+            exclusive) args+=(--grep=@exclusive) ;;
+          esac
+          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- "${args[@]}"
+
+      # 失败那一刻的页面内容打进日志，不下载报告也能看出停在哪一屏；内容与报告里的 error-context.md 相同。
+      # 行首加 `| `：页面文字里碰巧有 `::` 开头的行，不会被当成工作流命令。
+      - name: Print page snapshots of failed admin E2E tests
+        if: ${{ failure() && matrix.playwrightProject != '' }}
+        working-directory: rx-admin-template/apps/fullstack-e2e
+        run: |
+          [ -d test-results ] || exit 0
+          printed=0
+          while IFS= read -r file; do
+            [ "$printed" -lt 5 ] || break
+            printed=$((printed + 1))
+            echo "::group::$file"
+            awk '/^# Test source/ || lines == 300 { exit } lines || /^# Page snapshot/ { lines++; print "| " $0 }' "$file"
+            echo '::endgroup::'
+          done < <(find test-results -name error-context.md | sort)
+
+      # 只列出来，不影响红绿：脚本跑不起来（代码没拉下来、依赖没装上）时也写一句，不判红。
+      - name: List tests that passed only on retry
+        if: ${{ !cancelled() }}
+        env:
+          KEY: ${{ matrix.key }}
+          LABEL: ${{ matrix.label }}
+          PROJECTS: ${{ matrix.projects }}
+          OUTCOME: ${{ matrix.playwrightProject != '' && steps.run_admin.outcome || steps.run_e2e.outcome }}
+          REPORTS: ${{ runner.temp }}/e2e-reports
+          OUT: ${{ runner.temp }}/e2e-retries/${{ matrix.key }}.json
+        run: |
+          node scripts/ci/flaky-tests.mjs job --key="$KEY" --label="$LABEL" --projects="$PROJECTS" --outcome="$OUTCOME" \
+            --reports="$REPORTS" --out="$OUT" --summary="$GITHUB_STEP_SUMMARY" ||
+            printf '%s\n\n%s\n' '### 靠重试才通过的用例' '没有报告：任务断得太早，或统计脚本自己出错（见这一步的日志）。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload retry summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: retries-${{ matrix.key }}
+          path: ${{ runner.temp }}/e2e-retries/${{ matrix.key }}.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
       - name: Upload admin fullstack E2E result
         if: ${{ !cancelled() && matrix.playwrightProject != '' }}
@@ -1369,8 +1541,8 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('apps/dev-rx-tauri/src-tauri/Cargo.lock', 'packages/rx-adapter-tauri/rust/Cargo.lock') }}
 
   # ---------------------------------------------------------------------------
-  # extras：七个进不了别的 job 的 target，共用一个 job（各自单开要多交七次
-  # ~74s 的 checkout + pnpm install，还多占六个并发位）。
+  # extras：八个进不了别的 job 的 target，共用一个 job（各自单开要多交八次
+  # ~74s 的 checkout + pnpm install，还多占七个并发位）。
   #
   #   check-doc-code      文档里的代码块能否编译 —— 文档腐烂唯一的自动化防线
   #   api-docs            TypeDoc 能否产出；挂了会在发布文档站那天才暴露
@@ -1388,9 +1560,14 @@ jobs:
   #   headless-consumer   四个模型包 /headless 构建产物的工作区外消费验证（US-403）：exports 目标与 .d.ts 存在、
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
   #                       再用 PGlite 适配器的构建产物，在 Vite 开发与生产两种模式下于 chromium 里打开 OPFS 库、写入并重连读回。
-  #                       同一目标还用 esbuild 打包 rx-model 的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
+  #                       同一目标还用 esbuild 打包四个模型包的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
+  #   pack-consumer       协作包以文件交给别的仓库安装，不发布 npm（US-605、US-345）：真实打包，和它要的平台包一起按隔离方式装进
+  #                       工作区外的两个空项目。应用不装可选 peer：正式入口逐个载入（命令服务的在 Node 里，浏览器的在 chromium 里）、
+  #                       每个命令各起一次，再核对生成的样式；应用的测试装上可选 peer，载入四个 ./testing* 入口。
+  #                       另外核对应用自己装着别的版本的可选 peer 时不冲突。
+  #                       打包脚本拿发布标签核对用没用没发布的平台能力，所以要先取标签。
   #
-  # 后五个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
+  # 后六个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
   extras:
     name: extras
     needs: setup
@@ -1410,8 +1587,15 @@ jobs:
           # 三个 Angular 生产构建，加上下面 TypeDoc 那 26 个包的产物。
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
-      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例，headless-consumer 在 chromium 里开 PGlite 的 OPFS 库
+      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例，headless-consumer 在 chromium 里开 PGlite 的 OPFS 库，
+      # pack-consumer 在 chromium 里载入协作包的浏览器入口
       - uses: ./.github/actions/playwright-chromium
+
+      # pack-consumer 打协作包时拿发布标签里的平台源码比对，浅克隆默认不带标签。
+      # --no-filter：checkout 的 `filter: tree:0` 会记在 origin 上，照它只取得到标签的提交；比对要读标签里约五千个文件，
+      # 与 HEAD 不同的会一个一个临时下载（离上次发布越远越多，隔一个版本就有约四百个），断一次整个 job 就红。
+      - name: Fetch release tags
+        run: git fetch --no-tags --no-filter --depth=1 origin '+refs/tags/v*:refs/tags/v*'
 
       # api-docs 的 TypeDoc 用**每个包自己的** tsconfig 编译 src/index.ts，跨包 import
       # 走 node_modules → workspace link → package.json exports → dist。没有产物就是
@@ -1431,7 +1615,7 @@ jobs:
           echo "typedoc packages: $TYPEDOC_PKGS"
           pnpm exec nx run-many -t build -p "$TYPEDOC_PKGS" --output-style=stream
 
-      # 不加 --nxBail：一轮看全五个的结果。
+      # 不加 --nxBail：一轮看全所有目标的结果。
       #
       # --parallel=1 是刻意的，不是保守：两道产物审计都声明 `dependsOn: ["build"]`，
       # 会把三个 demo 依赖的那批 @aiao 包全建一遍；而 api-docs 的 TypeDoc
@@ -1444,7 +1628,7 @@ jobs:
           PROJECTS: ${{ needs.setup.outputs.extras_projects }}
         run: |
           pnpm exec nx run-many -t check-doc-code api-docs audit-secrets audit-lazy-backend ai-example release-consumers \
-            headless-consumer -p "$PROJECTS" --output-style=stream --parallel=1
+            headless-consumer pack-consumer -p "$PROJECTS" --output-style=stream --parallel=1
 
   # ---------------------------------------------------------------------------
   # benchmarks/scripts/search-ci.mjs 自己起 vite dev server 再用 Playwright 驱动页面，
@@ -1629,8 +1813,9 @@ jobs:
       # 下列 Codecov 步骤是全仓唯一同时拿到 CODECOV_TOKEN 和 id-token 的地方，
       # 所以更要遵守文件头那条「第三方 action 一律钉 commit SHA」——
       # 之前挂在可变 tag `v7` 上，上游 tag 被强推就等于把 secret 和 OIDC 一起交出去。
+      # 只在本仓库发：fork 没在 Codecov 登记，发通知那一步必红。覆盖率门禁在上一步，fork 里照样拦。
       - name: Upload coverage to Codecov
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1639,7 +1824,7 @@ jobs:
           codecov_yml_path: .github/codecov.yml
 
       - name: Upload test results to Codecov
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1649,7 +1834,7 @@ jobs:
           report_type: test_results
 
       - name: Send Codecov notifications after all uploads
-        if: success()
+        if: success() && github.repository == 'aiao-io/aiao'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -1664,7 +1849,8 @@ jobs:
   # 新增 job 时必须同步加进 needs 和下面的断言列表 —— 漏加 = 那个门禁不再拦任何东西。
   gate:
     name: gate
-    needs: [setup, lint, build, test, test-browser, acceptance, integration, e2e, rust, extras, benchmark, coverage]
+    needs:
+      [setup, lint, build, test, test-browser, acceptance, integration, sql, e2e, rust, extras, benchmark, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1692,6 +1878,7 @@ jobs:
           check test-browser "${{ needs.test-browser.result }}"
           check acceptance   "${{ needs.acceptance.result }}"
           check integration  "${{ needs.integration.result }}"
+          check sql          "${{ needs.sql.result }}"
           check e2e          "${{ needs.e2e.result }}"
           check rust         "${{ needs.rust.result }}"
           check extras       "${{ needs.extras.result }}"
@@ -1713,7 +1900,7 @@ jobs:
           # run-many 模式（手动或强制全量）下，每一类 job 都必然有项目可跑。
           # 任何一个 has_* 为 false 都只可能是项目图或过滤条件出了问题。
           if [ "${{ needs.setup.outputs.run_mode }}" = "run-many" ]; then
-            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_e2e has_rust has_extras; do
+            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_sql has_e2e has_rust has_extras; do
               case "$flag" in
                 has_checks) value="${{ needs.setup.outputs.has_checks }}" ;;
                 has_builds) value="${{ needs.setup.outputs.has_builds }}" ;;
@@ -1721,6 +1908,7 @@ jobs:
                 has_test_browser) value="${{ needs.setup.outputs.has_test_browser }}" ;;
                 has_acceptance) value="${{ needs.setup.outputs.has_acceptance }}" ;;
                 has_integration) value="${{ needs.setup.outputs.has_integration }}" ;;
+                has_sql) value="${{ needs.setup.outputs.has_sql }}" ;;
                 has_e2e) value="${{ needs.setup.outputs.has_e2e }}" ;;
                 has_rust) value="${{ needs.setup.outputs.has_rust }}" ;;
                 has_extras) value="${{ needs.setup.outputs.has_extras }}" ;;
@@ -1779,7 +1967,7 @@ jobs:
           for key in $keys; do
             reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
           done
-          node packages/rx-collaboration/scripts/framework-parity.mjs "${reports[@]}"
+          node rx-admin-template/scripts/framework-parity.mjs "${reports[@]}"
 
       # 前面的断言与三端比对都通过才留。内容与基线写在名字里，main 按名字查（scripts/ci/verified-e2e.mjs），文件本身不读。
       - name: Record the verified content
@@ -1796,3 +1984,28 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+
+      # 整轮一处看完靠重试才通过的 e2e 用例。放在最后、出错不判红：只是列出来，不参与上面的把关。
+      # 单独拉一份脚本到子目录，不碰上面三端比对用的检出；`!cancelled()` 让前面判红时也照样列。
+      - name: Check out the summary script
+        if: ${{ !cancelled() && needs.setup.outputs.has_e2e == 'true' }}
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: retry-summary
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Download retry summaries
+        if: ${{ !cancelled() && needs.setup.outputs.has_e2e == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: retries-*
+          path: ${{ runner.temp }}/e2e-retries
+          merge-multiple: true
+      - name: List tests that passed only on retry
+        if: ${{ !cancelled() && needs.setup.outputs.has_e2e == 'true' }}
+        continue-on-error: true
+        env:
+          E2E_MATRIX: ${{ needs.setup.outputs.e2e_matrix }}
+        run: node retry-summary/scripts/ci/flaky-tests.mjs run --dir="$RUNNER_TEMP/e2e-retries" --summary="$GITHUB_STEP_SUMMARY"

@@ -71,7 +71,7 @@ export interface CollaborationRuntime {
  * 装配时的扩展：引擎扩展（特殊业务检查，交给平台事务里的 Admin 扩展）、取 JWKS、探测 Auth、读公开目录与投递错误报告用的 fetch（测试注入），
  * 以及错误上报器。
  * `verifier` 是宿主自己的令牌校验：给了就由它校验两侧的每个请求，不读也不要求签名密钥与签发者的环境变量。
- * `catalog` 给 `false` 时没有商品目录的两个接口（`GET /catalog/*`）：它们读示例业务的公开投影，没装示例迁移的库上没有。
+ * `catalog` 给 `false` 时没有商品目录的两个接口（`GET /catalog/*`）：它们读商城的公开投影，没装商城的库上没有。
  * 不给 `reporter` 时按环境建（`@aiao/error-reporting` 的 `createErrorReporter`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {

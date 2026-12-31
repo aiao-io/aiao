@@ -8,13 +8,7 @@ import { emptyState } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import { joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
-
-/**
- * 夹具服务里按外键从叶到根排的工作区表（纯 JS 的 Node 脚本，没有类型声明）：清理一个团队的全部行用的就是这一张清单。
- */
-const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
-  workspaceTables: string[];
-};
+import { workspaceTables } from './workspace-tables.testing.js';
 
 /**
  * ADMIN-US-224 AC#7：团队库的授权快照来源 `public.rx_caller_grants()` 与领域引擎的 `authorize()` 同口径。

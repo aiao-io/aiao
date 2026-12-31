@@ -24,7 +24,7 @@ Electron 请改用 [`@aiao/rx-adapter-electron`](https://www.npmjs.com/package/@
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.31" }
+aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.33" }
 ```
 
 限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-tauri/rust/README.md)。
@@ -87,7 +87,7 @@ tauri::Builder::default()
 
 库与文件分别落在 `app_data_dir` 下的 `rx-data/`、`rx-files/`（与 Electron 宿主的布局逐字相同）。0.0.29 及更早版本写的是
 改名前的 `rxdb-data/`、`rxdb-files/`：`DesktopHost::new` 在打开任何库之前把它们同级改名过来；两代目录都有数据时返回 `Err`、
-不择一，交人工处理；旧目录为空则直接删掉。改名前的宿主崩溃留下的 `.rxdb-tmp` 临时产物随目录搬进来，由文件宿主的启动清扫回收。
+不择一，交人工处理；旧目录为空则直接删掉。旧名处若是普通文件，它不是平台写的，原样留着、照常启动。改名前的宿主崩溃留下的 `.rxdb-tmp` 临时产物随目录搬进来，由文件宿主的启动清扫回收。
 宿主应用若自己另有同名目录常量（比如产品的工作区根），在打开它们之前先调一次 `aiao_rx_tauri::paths::upgrade_legacy_directories`。
 
 白名单没有默认值、也不可省略。应用自有命令对**每一个** webview 开放（下一段说明为什么），
@@ -187,6 +187,8 @@ Electron 那侧的 IPC 是结构化克隆，搬得动非有限数，因此同样
 | `transaction_unavailable`    | 等待开启事务超时，另一个事务正占着连接；库无损，重试即可               |
 
 后六个只出现在文件存储（`@aiao/rx-plugin-storage` 的桌面后端）与事务这两条路径上。
+
+写事务撞锁时，宿主用 `PRAGMA busy_timeout` 等 5 秒；适配器把这段时间算进自己的重试时限（8 秒），装不下再等一遍就直接交回 `database_busy`。
 
 `AiaoRxAdapterDesktopErrorCode` 里另有五个码——`restore_in_progress` / `restore_incomplete` / `target_not_empty` / `cleanup_pending` / `unsupported_operation`——只属于 Electron 的 PGlite host（US-217），Rust 宿主从不发出。Tauri 这边备份与恢复的失败一律是 `AiaoRxBackupError`，见「备份与恢复」。
 

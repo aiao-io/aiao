@@ -25,7 +25,6 @@ import {
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
 import { batchesOf, countLogOthers, ownRemoteIdsAfter, unlessBucketRevoked } from './check-repository-updates.js';
-import { resolveConfiguredFilter } from './pull-repository.js';
 import { assertRemoteBackend } from './remote-backend.js';
 import { AiaoRxSyncBucketProgress } from './scoped-sync.entity.js';
 import {
@@ -38,6 +37,7 @@ import {
   type ScopedStatusAdapter,
   scopedStatusAdapterOf
 } from './scoped-sync.js';
+import { resolveConfiguredFilter } from './sync-filter.js';
 
 /** 适配器不能一次数完时，逐个探针最多同时问几个 */
 const PROBE_CONCURRENCY = 4;

@@ -3,7 +3,8 @@
 -- ============================================
 -- 用途:
 --   1. 撤销客户端角色（anon / authenticated）对变更日志表与远端身份表的直接写权限，日志只能经
---      rx_mutations → rx_insert_changes 与同步触发器（均为 SECURITY DEFINER）写入。
+--      rx_mutations → rx_finish_push 与同步触发器（均为 SECURITY DEFINER）写入。推送里收集到的行变化、推送回执与
+--      客户端编号归属三张表（US-250），客户端不读不写。
 --   2. anon 只能读取分区日志中 caller buckets 默认公开的 public 区，不能调用拉取、推送、分支登记与存在性探针；
 --      只保留连接时调用的 rx_server_version / rx_server_protocol / rx_backend_id / rx_check_rls。anon 仍可按业务表
 --      自己的 GRANT 与 RLS 直接读写。推送对「被 RLS 拒绝」与「已不存在」分别报错，本身就是存在性信号，
@@ -76,6 +77,10 @@ REVOKE ALL ON SEQUENCE public.rx_change_history_id_seq FROM PUBLIC, anon, authen
 ALTER TABLE public.rx_change_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rx_change_history FORCE ROW LEVEL SECURITY;
 
+-- 推送里收集到的行变化、推送回执、客户端编号归属（US-250）：只由 SECURITY DEFINER 函数读写（表上还开着 RLS 且没有策略，见 01）
+REVOKE ALL ON public.rx_change_pending, public.rx_push_receipt, public.rx_push_client FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON SEQUENCE public.rx_change_pending_seq_seq FROM PUBLIC, anon, authenticated;
+
 -- 2. 分支：authenticated 可读；登记与改写只经 rx_enable_sync_for_branch（校验所有者）
 REVOKE ALL ON public.rx_branch FROM PUBLIC, anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.rx_branch FROM authenticated;
@@ -142,7 +147,14 @@ BEGIN
     'public.rx_mutations_apply_group(text, text, text, jsonb, boolean)',
     'public.rx_mutations_depends_on(text, text, text, jsonb)',
     'public.rx_mutations_replay_group(text, text, text, jsonb, boolean)',
-    'public.rx_insert_changes(jsonb)',
+    'public.rx_known_changes(jsonb)',
+    'public.rx_unsent_groups(jsonb, jsonb, jsonb)',
+    'public.rx_branch_snapshots(jsonb)',
+    'public.rx_removed_in_push(regclass, text[])',
+    'public.rx_finish_push(jsonb, jsonb, jsonb, jsonb, boolean)',
+    'public.rx_synced_entity(oid)',
+    'public.rx_known_row(jsonb, jsonb, text, text, text)',
+    'public.rx_is_follow_up_change(integer)',
     'public.rx_batch_upsert(text, text, jsonb)',
     'public.rx_execute_batch_update(text, text, jsonb, boolean)',
     'public.rx_batch_update_rows(text, text, jsonb)',
@@ -177,6 +189,10 @@ GRANT EXECUTE ON FUNCTION public.rx_jsonb_matches_filter(jsonb, jsonb) TO anon, 
 GRANT EXECUTE ON FUNCTION public.rx_selectable_columns(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_assert_snapshot_filter_columns(jsonb, text[]) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_selectable_row_expression(text[]) TO anon, authenticated;
+-- 分区拉取与推到分支以调用者身份换时间的写法
+GRANT EXECUTE ON FUNCTION public.rx_time_columns(oid) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_mark_utc(jsonb, text[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rx_utc_time(jsonb) TO anon, authenticated;
 
 -- 部署时调用的建表辅助函数不对 anon 开放
 REVOKE ALL ON FUNCTION public.rx_enable_sync_for_table(text, text, text) FROM PUBLIC, anon;
@@ -191,6 +207,27 @@ REVOKE ALL ON FUNCTION public.rx_record_change_history(
 REVOKE ALL ON FUNCTION public.rx_caller_can_edit(text, text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_caller_can_edit_default(text, text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rx_jsonb_pick(jsonb, text[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_kept_change_logs() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_merge_pending_changes() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_walk_needs(integer, integer[], integer[], boolean[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_order_by_needs(integer, integer[], integer[], integer[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_index_columns(oid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_unique_values(oid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_excluded_rows() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_order_pending_changes() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_compare_pushed_rows(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_write_changes(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_edit_time(timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_wanted_row(jsonb, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_hidden_columns(oid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_old_values_differ(regclass, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_text_numbers(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_log_row_change(oid, text, text, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_push_requests(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_insert_branch_changes(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_push_owner() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_change_fingerprint(text, text, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rx_change_fingerprint(jsonb) FROM PUBLIC, anon, authenticated;
 
 -- 4. 实时变更通知：Realtime 在加入私有频道时以登录用户身份试读 realtime.messages，有 SELECT 策略才放行。
 -- 只建 SELECT 策略、不建 INSERT 策略：广播只由日志插入触发器经 realtime.send 写入，客户端发不了伪造通知。
@@ -226,3 +263,37 @@ BEGIN
     );
   END IF;
 END $$;
+
+-- 5. 从旧版升级的库要把升级之前的日志照业务表重做一次（US-250），新设备首次同步才跟数据库一致。
+-- rx_change_before_rebuild 在就是重做过（新库由 01 建好空的）；补齐脚本留着 rx.completed_tables，是它改了表、后面却没跟着重做；
+-- 有分区的表还有没写分区的日志，是升级途中才声明的分区，那些日志要等重做时移走。
+-- 没重做也照常推拉，只提醒。要重跑整条命令：单独补跑重做那一份，不知道补齐脚本改过什么
+DO $$
+BEGIN
+  IF pg_catalog.to_regclass('public.rx_change_before_rebuild') IS NULL
+    OR COALESCE(NULLIF(pg_catalog.current_setting('rx.completed_tables', true), ''), '[]') <> '[]'
+    OR EXISTS (
+      SELECT FROM public.rx_sync_entity AS listed
+      JOIN pg_catalog.pg_attribute AS held ON held.attrelid = pg_catalog.to_regclass(pg_catalog.format('%I.%I', listed.namespace, listed."tableName"))
+        AND held.attname IN ('rx_bucket', 'rxdb_bucket') AND NOT held.attisdropped
+      JOIN public.rx_change AS log ON log.namespace = listed.namespace AND log.entity = listed.entity AND log.bucket IS NULL
+    ) THEN
+    RAISE WARNING 'rx: the change log written before this upgrade has not been rebuilt yet'
+      USING HINT = 'run the whole upgrade again, with every script in one transaction: the script of entityTablesSql() before production/rx-change-log-rebuild.sql';
+  END IF;
+END
+$$;
+
+-- 换下来的旧日志（更早的几份名字带时间）客户端都碰不到。01 又跑过一遍的库，它的整库授权也落在这几张表上
+DO $$
+DECLARE
+  v_table text;
+BEGIN
+  FOR v_table IN
+    SELECT relname FROM pg_catalog.pg_class
+    WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname ~ '^rx_change_before_rebuild(_[0-9]+)?$'
+  LOOP
+    EXECUTE pg_catalog.format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', v_table);
+  END LOOP;
+END
+$$;

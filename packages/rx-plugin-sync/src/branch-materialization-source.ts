@@ -42,8 +42,8 @@ import {
 import { ancestorBranchIdsFrom, type BranchLineageReader } from './branch-utils.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
-import { resolveCascadeFilter } from './pull-repository.js';
 import { assertRemoteBackendIs, instantiateSyncRecord } from './remote-backend.js';
+import { resolveCascadeFilter } from './sync-filter.js';
 import type { SyncManager } from './SyncManager.js';
 import { topologicalSortForPull } from './topological-sort.js';
 

@@ -7,7 +7,7 @@
  * 真后端上的端到端判定在适配器的分支套件里（PGlite `undo_inherited_change.spec.ts`、SQLite 共享分支套件）；
  * 这里钉住纯函数的口径，以及「选候选之后才建出子分支」那个只能在写事务里判的竞态。
  */
-import { AiaoRxBranch, AiaoRxSync, type AiaoRx, type AiaoRxChange, type UUID } from '@aiao/rx';
+import { AiaoRxBranch, AiaoRxChange, AiaoRxSync, type AiaoRx, type UUID } from '@aiao/rx';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -93,6 +93,14 @@ describe('撤销候选', () => {
     expect(ids(filterUndoableHistories(histories, new Map(), 0, null, 4))).toEqual([6, 5]);
   });
 
+  it('拉取照抄的一条按原来那条的位置算：原来被继承了、或在撤销边界之前，照抄之后仍撤不了', () => {
+    const copied = history(change(9, { localId: 3 }));
+    expect(partitionUndoableHistories([copied], new Map(), 0, null, 4)).toEqual({ undoable: [], inherited: [copied] });
+    expect(partitionUndoableHistories([copied], new Map(), 3)).toEqual({ undoable: [], inherited: [] });
+    expect(ids(filterUndoableHistories([copied], new Map(), 2, null, 2))).toEqual([9]);
+    expect(historyBarrierOf(copied, [{ branchId: 'work', fromChangeId: 4 }]).branchIds).toEqual(['work']);
+  });
+
   it('因别的原因撤销不了的（已推送、已撤销）不算被继承，免得把原因说错', () => {
     const pushed = history(change(2));
     const reverted = { ...history(change(1)), reverted: true };
@@ -116,23 +124,44 @@ describe('撤销候选', () => {
 
 describe('重做候选', () => {
   const database = { type: 'database' } as const;
+  const limits = (fromChangeId: number, ...passed: number[]) => ({
+    forks: [{ branchId: 'feature', fromChangeId }],
+    passedByPush: new Set(passed)
+  });
+  const inherited = { reason: 'inherited_by_branch', branchIds: ['feature'] };
 
   it('截在第一项被继承的之前，不跳过它去重做后面的', () => {
     // 栈顶在前：最后撤的是最早的那条
     const stack = [history(change(1)), history(change(3))];
-    expect(splitRedoableHistories(stack, database, 2)).toEqual({ redoable: [], blockedBy: stack[0] });
+    expect(splitRedoableHistories(stack, database, limits(2))).toEqual({ redoable: [], barrier: inherited });
   });
 
   it('分叉点之后撤销的照常重做', () => {
     const stack = [history(change(5)), history(change(6))];
-    expect(splitRedoableHistories(stack, database, 4)).toEqual({ redoable: stack, blockedBy: null });
+    expect(splitRedoableHistories(stack, database, limits(4))).toEqual({ redoable: stack, barrier: null });
   });
 
   it('作用域外的被继承项不拦作用域内的重做', () => {
     const other = history(change(1, { entityId: 'other' as UUID }));
     const mine = history(change(6, { entityId: 'mine' as UUID }));
     const scope = { type: 'entity', namespace: 'public', entity: 'Todo', entityId: 'mine' } as const;
-    expect(splitRedoableHistories([other, mine], scope, 4)).toEqual({ redoable: [mine], blockedBy: null });
+    expect(splitRedoableHistories([other, mine], scope, limits(4))).toEqual({ redoable: [mine], barrier: null });
+    expect(splitRedoableHistories([other, mine], scope, limits(0, 1))).toEqual({ redoable: [mine], barrier: null });
+  });
+
+  it('截在第一项被推送越过的之前；事务里有一条被越过，整条事务都重做不了', () => {
+    const transactionId = 'tx-1' as UUID;
+    const stack = [history(change(7)), history(change(6, { transactionId }), change(5, { transactionId }))];
+    expect(splitRedoableHistories(stack, database, limits(0, 5))).toEqual({
+      redoable: [stack[0]],
+      barrier: { reason: 'passed_by_push' }
+    });
+  });
+
+  it('既被子分支继承、又被推送越过：先说推送，删掉子分支解除不了它', () => {
+    expect(splitRedoableHistories([history(change(3))], database, limits(4, 3)).barrier).toEqual({
+      reason: 'passed_by_push'
+    });
   });
 });
 
@@ -141,14 +170,14 @@ describe('写事务里复核分叉点（选候选之后才建出子分支）', (
 
   /**
    * switchBranch 照适配器的义务在事务里调 prepare；事务内读到的子分支由 `children` 给出。
-   * undo 另在事务里读一次推送水位线（这里没有任何仓库推过），见 `undo-push-claim-recheck.spec.ts`。
+   * 两者另在事务里读推送水位线与变更表（这里没有任何仓库推过），见 `undo-push-claim-recheck.spec.ts`。
    */
   const createHarness = (children: Array<{ id: string; fromChangeId: number | null }>, targetBranchId = 'main') => {
     const find = vi.fn().mockResolvedValue(children);
     const executor = {
       getRepository: (entity: unknown) => {
-        if (entity === AiaoRxSync) return { find: vi.fn().mockResolvedValue([]) };
-        if (entity !== AiaoRxBranch) throw new Error('只该查分支表与推送水位线');
+        if (entity === AiaoRxSync || entity === AiaoRxChange) return { find: vi.fn().mockResolvedValue([]) };
+        if (entity !== AiaoRxBranch) throw new Error('只该查分支表、推送水位线与变更表');
         return { find };
       }
     };

@@ -1,6 +1,9 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "rx-collaboration",
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "!{projectRoot}/docs/**/*", "sharedGlobals"]
+  },
   "projectType": "library",
   "sourceRoot": "packages/rx-collaboration/src",
   "tags": ["js-lib", "layer:domain", "scope:private"],
@@ -23,39 +26,68 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/apps/react/src/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/angular/src/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/vue/src/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/**/*",
-        "{workspaceRoot}/rx-admin-template/apps/react/app.config.json",
-        "{workspaceRoot}/rx-admin-template/apps/angular/app.config.json",
-        "{workspaceRoot}/rx-admin-template/apps/vue/app.config.json",
-        "{workspaceRoot}/rx-admin-template/apps/react/README.md",
-        "{workspaceRoot}/rx-admin-template/apps/angular/README.md",
-        "{workspaceRoot}/rx-admin-template/apps/vue/README.md",
-        "{workspaceRoot}/rx-admin-template/apps/storefront/README.md",
-        "{workspaceRoot}/rx-admin-template/README.md",
-        "{workspaceRoot}/rx-admin-template/deploy/README.md",
-        "{workspaceRoot}/rx-admin-template/scripts/dev/**/*",
-        "{workspaceRoot}/rx-admin-template/scripts/**/*",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
-        "{workspaceRoot}/rx-admin-template/schema/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/docs/**/*",
+        "{workspaceRoot}/apps/rx-collaboration-e2e/**/*",
+        "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
+        "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
+        "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-grants.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-log-rebuild.sql",
+        "{workspaceRoot}/docker/sql/production/rx-sync-access-upgrade.sql",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
         "{workspaceRoot}/packages/rx-model-vue/src/**/*",
+        "{workspaceRoot}/packages/rx-admin/admin.css",
         "{workspaceRoot}/docker/docker-compose.ci.yml",
-        "{workspaceRoot}/docker/supabase-ci-identity.sh"
+        "{workspaceRoot}/docker/ci/kong.yml",
+        "{workspaceRoot}/docker/ci/roles.sql",
+        "{workspaceRoot}/docker/sql/00-realtime-schema.sql",
+        "{workspaceRoot}/docker/supabase-ci-identity.sh",
+        "{workspaceRoot}/docker/supabase-ci-up.sh",
+        "{workspaceRoot}/docker/supabase-ci-url.sh",
+        "{workspaceRoot}/docker/supabase-ci-down.sh",
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
+        "{workspaceRoot}/scripts/audit/requirements-consistency.mjs"
       ],
-      "dependsOn": ["build-server"]
+      "dependsOn": ["build", "secrets-check"]
     },
-    "build-server": {
+    "secrets-check": {
       "executor": "nx:run-commands",
-      "dependsOn": ["^build"],
+      "cache": false,
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "tsc -p tsconfig.server.json"
+        "command": "node scripts/check-secrets.mjs . ../../apps/rx-collaboration-e2e"
+      },
+      "metadata": {
+        "description": "密钥扫描：协作包与它自己的全栈用例项目里被 git 跟踪的文件不许出现密钥的值；`test` 先跑它，`test` 的 inputs 因此要覆盖这两个目录"
       }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/packages/error-reporting/**/*"
+      ],
+      "outputs": [
+        "{projectRoot}/dist/**/*.{js,d.ts}",
+        "{projectRoot}/dist/cases.testing.json",
+        "!{projectRoot}/dist/package",
+        "!{projectRoot}/dist/tarball"
+      ],
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node scripts/build.mjs"
+      },
+      "metadata": {
+        "description": "编译到 dist/，布局与 pack 打出的 tgz 相同，另带脚本用的夹具：普通 Node 脚本与 Playwright 按包名加载的就是它，两个 e2e 项目的类型检查也读它的类型声明；Vite、Angular、vitest 与其余的 tsc 仍用源码。随包的用例清单（入口 ./testing/cases.json）也由它从协作包与错误上报包的用例生成，所以 inputs 含两个包的用例文件"
+      }
+    },
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
     },
     "build-edge": {
       "executor": "nx:run-commands",
@@ -77,34 +109,53 @@
         "command": "node scripts/pack.mjs"
       },
       "metadata": {
-        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用法见 README「装进别的仓库」"
+        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口、./testing* 入口、安装数据库用的 SQL、从源码现打的协作函数与部署用的文件，以及在一次性栈上跑全栈用例的命令），不发布 npm；正式入口或命令引用到测试文件时停下；用到声明的平台版本里没有的能力时停下，--allow-unreleased 放行并在版本里留痕；用法见 README「装进别的仓库」"
       }
     },
-    "build-validation-page": {
+    "pack-consumer": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
       "cache": true,
       "inputs": [
-        "default",
+        "production",
+        "!{projectRoot}/shop/**/*",
         "^production",
-        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/validation/page/**/*"
+        "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
+        "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
+        "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-grants.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-log-rebuild.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-log-downgrade.sql",
+        "{workspaceRoot}/docker/sql/production/rx-sync-access-upgrade.sql",
+        "{workspaceRoot}/docker/docker-compose.ci.yml",
+        "{workspaceRoot}/docker/ci/kong.yml",
+        "{workspaceRoot}/docker/ci/roles.sql",
+        "{workspaceRoot}/docker/sql/00-realtime-schema.sql",
+        "{workspaceRoot}/docker/supabase-ci-identity.sh",
+        "{workspaceRoot}/docker/supabase-ci-up.sh",
+        "{workspaceRoot}/docker/supabase-ci-url.sh",
+        "{workspaceRoot}/docker/supabase-ci-down.sh",
+        "{workspaceRoot}/nx.json",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/scripts/audit/collaboration-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/lib/release-tarballs.mjs",
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
+        "{workspaceRoot}/scripts/audit/link-release-peers.mjs"
       ],
-      "outputs": ["{projectRoot}/dist/validation-page"],
       "options": {
-        "cwd": "packages/rx-collaboration",
-        "command": "node scripts/build-validation-page.mjs"
+        "command": "node scripts/audit/collaboration-consumer.mjs"
       },
       "metadata": {
-        "description": "ADMIN-US-226 test-only page (esbuild): opens a space database on sqlite-wasm main thread + IndexedDB for the technical validations; served only by the validation entry, never part of the three app builds"
+        "description": "把协作包打成 tgz，和它要的平台包一起装进工作区外的两个空项目：先核对应用自己装着别的版本的可选 peer 时不冲突；应用不装可选 peer，正式入口逐个载入、每个命令各起一次、部署用的文件都在、核对生成的样式；应用的测试装上它们，载入四个 ./testing* 入口；要本地有发布标签与 Playwright 的 chromium。CI 的 extras job 跑它"
       }
     },
     "serve-api": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/main.js"
+        "command": "node dist/server/main.js"
       },
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "continuous": true
     },
     "serve-edge": {
@@ -113,51 +164,63 @@
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/serve-edge.mjs"
       },
-      "dependsOn": ["build-server", "build-edge"],
+      "dependsOn": ["build", "build-edge"],
       "continuous": true
     },
     "install": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --install"
+        "command": "node dist/server/bootstrap.js --install"
       },
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "metadata": {
-        "description": "ADMIN-US-281：按安装清单安装（平台的日志同步 SQL 同一个事务，再全量产品迁移）并做安装集核对；需要 ADMIN_OWNER_DATABASE_URL"
+        "description": "ADMIN-US-281：按安装清单安装（平台的日志同步 SQL 同一个事务，再全量产品迁移）并做安装集核对；需要 ADMIN_OWNER_DATABASE_URL。只装协作包；应用自己的迁移由 ADMIN_INSTALL_APPLICATION（应用目录，绝对路径）给出"
       }
     },
     "verify-install": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --verify-install"
+        "command": "node dist/server/bootstrap.js --verify-install"
       },
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "metadata": {
-        "description": "ADMIN-US-281：只做安装集核对，按 supabase/install-baseline.json 逐表、逐函数、逐角色列出偏差；需要 ADMIN_OWNER_DATABASE_URL"
+        "description": "ADMIN-US-281：只做安装集核对，按 supabase/install-baseline.json 逐表、逐函数、逐角色列出偏差；需要 ADMIN_OWNER_DATABASE_URL，安装时给了 ADMIN_INSTALL_APPLICATION 的这里也要给"
+      }
+    },
+    "application-baseline": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "packages/rx-collaboration",
+        "command": "node dist/server/bootstrap.js --application-baseline"
+      },
+      "dependsOn": ["build"],
+      "metadata": {
+        "description": "US-344：在一个空库上装好协作包，再执行 ADMIN_INSTALL_APPLICATION（应用目录，绝对路径）的迁移，把应用自己的那部分安装基线写进这个目录的 install-baseline.json；需要 ADMIN_OWNER_DATABASE_URL"
       }
     },
     "service-role": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --service-password"
+        "command": "node dist/server/bootstrap.js --service-password"
       },
-      "dependsOn": ["build-server"]
+      "dependsOn": ["build"]
     },
     "bootstrap": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js"
+        "command": "node dist/server/bootstrap.js"
       },
-      "dependsOn": ["build-server"]
+      "dependsOn": ["build"]
     },
     "generate-sql": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/generate-sql.mjs"
@@ -169,7 +232,7 @@
     "sql-templates-parity": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/sql-templates-parity.mjs"
@@ -182,9 +245,9 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --archive-audit"
+        "command": "node dist/server/bootstrap.js --archive-audit"
       },
-      "dependsOn": ["build-server"]
+      "dependsOn": ["build"]
     },
     "test-integration": {
       "executor": "nx:run-commands",
@@ -192,17 +255,14 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/schema/**/*",
         "{workspaceRoot}/docker/sql/**/*",
-        "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*",
-        "{workspaceRoot}/rx-admin-template/scripts/dev/**/*",
-        "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs"
+        "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*"
       ],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "vitest run --config vitest.integration.config.mts"
       },
-      "dependsOn": ["build-edge", "build-server"]
+      "dependsOn": ["build-edge", "build"]
     },
     "test-browser": {
       "executor": "nx:run-commands",
@@ -218,7 +278,7 @@
     "test-deno": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/deno-identity.mjs"
@@ -227,7 +287,7 @@
     "benchmark-growth": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/workspace-growth-benchmark.mjs"
@@ -236,7 +296,7 @@
     "benchmark-edge": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server", "build-edge"],
+      "dependsOn": ["build", "build-edge"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/edge-resource-benchmark.mjs"
@@ -245,7 +305,7 @@
     "benchmark-scale": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server", "build-edge"],
+      "dependsOn": ["build", "build-edge"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/workbench-scale-benchmark.mjs"
@@ -257,7 +317,7 @@
     "benchmark-direct-push": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/direct-push-benchmark.mjs"
@@ -281,10 +341,10 @@
     "schema-dry-run": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --schema-dry-run"
+        "command": "node dist/server/bootstrap.js --schema-dry-run"
       },
       "metadata": {
         "description": "ADMIN-US-246 步骤三：部署时演练（dry-run）或登记（register）数据模式，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_SCHEMA_FILE、ADMIN_TEAM_ID、ADMIN_APP_ID、ADMIN_RELEASE_ID"
@@ -293,10 +353,10 @@
     "schema-register": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --schema-register"
+        "command": "node dist/server/bootstrap.js --schema-register"
       },
       "metadata": {
         "description": "ADMIN-US-246 步骤三：部署时演练（dry-run）或登记（register）数据模式，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_SCHEMA_FILE、ADMIN_TEAM_ID、ADMIN_APP_ID、ADMIN_RELEASE_ID"
@@ -305,10 +365,10 @@
     "set-quota": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --set-quota"
+        "command": "node dist/server/bootstrap.js --set-quota"
       },
       "metadata": {
         "description": "ADMIN-US-248：部署方设置工作台的配额覆盖值，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_APP_ID，可选 ADMIN_QUOTA_MAIN_VERSIONS、ADMIN_QUOTA_STORAGE_BYTES（空即取部署级默认值）与 ADMIN_RELEASE_ID"
@@ -317,10 +377,10 @@
     "add-member": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": ["build-server"],
+      "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",
-        "command": "node dist/server/server/bootstrap.js --add-member"
+        "command": "node dist/server/bootstrap.js --add-member"
       },
       "metadata": {
         "description": "部署方把认证服务里已有的账号直接加为成员，不经邀请，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_MEMBER_USER_ID、ADMIN_MEMBER_ROLE（admin、merger、editor、reviewer、viewer 之一），可选 ADMIN_RELEASE_ID"

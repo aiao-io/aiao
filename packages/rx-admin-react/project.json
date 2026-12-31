@@ -7,6 +7,17 @@
   "targets": {
     "typecheck": {
       "dependsOn": ["build", "^typecheck"]
+    },
+    "test-browser": {
+      "executor": "nx:run-commands",
+      "inputs": ["default", "^production", { "input": "default", "projects": ["admin-shell-cases"] }],
+      "options": {
+        "cwd": "packages/rx-admin-react",
+        "command": "vitest run --config vitest.browser.config.mts"
+      },
+      "metadata": {
+        "description": "US-605：真实 Chromium 里的 *.browser.spec.*，用例本体在 modules/admin-shell-cases，三端同一组标题；test 不含它们"
+      }
     }
   }
 }

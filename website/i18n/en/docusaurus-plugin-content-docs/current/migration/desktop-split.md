@@ -1,21 +1,28 @@
 # Desktop adapter split: `rxdb-adapter-desktop` → `-electron` / `-tauri`
 
-`@aiao/rxdb-adapter-desktop` has been split into two packages by runtime, **effective from the next published version**:
+`@aiao/rxdb-adapter-desktop` was split into two packages by runtime in 0.0.26, and the [package rename](/migration/package-rename.md) in 0.0.30 gave them their current names:
 
-| Old                                       | New                         |
-| ----------------------------------------- | --------------------------- |
-| `@aiao/rxdb-adapter-desktop`              | `@aiao/rx-adapter-electron` |
-| `@aiao/rxdb-adapter-desktop` (Tauri half) | `@aiao/rx-adapter-tauri`    |
+| Runtime  | 0.0.25                       | 0.0.26 to 0.0.29              | Since 0.0.30                |
+| -------- | ---------------------------- | ----------------------------- | --------------------------- |
+| Electron | `@aiao/rxdb-adapter-desktop` | `@aiao/rxdb-adapter-electron` | `@aiao/rx-adapter-electron` |
+| Tauri    | `@aiao/rxdb-adapter-desktop` | `@aiao/rxdb-adapter-tauri`    | `@aiao/rx-adapter-tauri`    |
 
-The latest version published under the old package name is `0.0.25`. It will not be retracted and will **not be marked `deprecated`** — the old package stays on the registry and may keep receiving updates, so there will be no "deprecation warning at install time". Existing installs keep working; this guide, not registry metadata, drives the migration. Under the [versioning and API stability policy](/versioning.md), breaking changes are allowed in minor versions during 0.x.
+This guide is for apps that still use `@aiao/rxdb-adapter-desktop`, whose only version on npm is `0.0.25`. If you already use `@aiao/rxdb-adapter-electron` or `@aiao/rxdb-adapter-tauri`, you only need the [package rename](/migration/package-rename.md).
 
-**No data migration is involved.** The database files on disk, the logical database name derivation rule (`${dbName}.sqlite3`), the wire protocol version (`1`), the global key used for preload injection (`__aiaoRxDesktopHost__`), and all error codes — none of them changed. Only import paths, five symbol names, and the adapter registration name changed.
+The old package will not be retracted and will **not be marked `deprecated`**: it stays on the registry and may keep receiving updates, so installing it prints no deprecation warning. Existing installs keep working, and this guide drives the migration. Under the [versioning and API stability policy](/versioning.md), breaking changes are allowed in minor versions during 0.x.
+
+**You do not have to move any data yourself.** A database is still a single SQLite file, the rule that derives the logical database name (`${dbName}.sqlite3`) has not changed, and every 0.0.25 error code still exists. Besides the import paths, symbol names and adapter registration name covered below, going straight from 0.0.25 to a current version needs attention in four places:
+
+- **The preload global key**: `__aiaoRxdbDesktopHost__` became `__aiaoRxDesktopHost__`. The key is written in your own preload script, so change it there too; otherwise connecting fails with `host_unavailable`.
+- **Your main process decides the database directory**: the adapter package neither reads nor renames it. The 0.0.25 example used `rxdb-data`, the current example uses `rx-data`. An app that shipped with the old example can simply keep the old directory name. To switch to the new name, rename the directory yourself before opening any database, see [Persisted and cross-process identifier rename](/migration/persisted-identifiers.md#local-databases-upgrade-when-opened). If you change only the string in the code and not the directory, the app opens an empty database without any error.
+- **The wire protocol version**: it went from `1` to `2` (since 0.0.28). The main process and the renderer must come from the same package version and ship together.
+- **System tables inside the database**: a new client upgrades them the first time it opens the database, and there is no way back. A 0.0.25 database is at system schema 3, while this upgrade has only been tested with databases from 0.0.28 and later (schema 7 and up). Before upgrading, quit the app and copy the database file together with the `-wal` and `-shm` files of the same name.
 
 ## Why split
 
-One package carried the pieces of two runtimes: the host on the Electron side is written with `node:sqlite`, and the host on the Tauri side is Rust. As a result, a Tauri app that installed the package downloaded a Node host implementation it would never use, and an Electron app downloaded the Tauri transport; the release cadence of the two runtimes also dragged on each other.
+The privileged sides of the two runtimes are different things: the host on the Electron side is written with `node:sqlite`, and the host on the Tauri side is Rust. In a single package, a Tauri app downloads a Node host it never uses, an Electron app downloads the Tauri transport, and the release cadence of each side holds the other back.
 
-The shared layer — the wire protocol, the renderer client, the storage configuration union, and the error types — moved down into `@aiao/rx-adapter-sqlite-core/desktop-host`, and both new packages re-export it unchanged. **Symbols imported by name therefore keep their import lines; only the package name changes.** Only when you write your own host or transport is there a reason to import that subpath directly.
+The shared layer (the wire protocol, the renderer client, the storage configuration union and the error types) moved down into `@aiao/rx-adapter-sqlite-core/desktop-host`, and both new packages re-export it unchanged. Apart from the symbols listed in [section 3](#3-removed-and-renamed-symbols), named imports therefore only need the new package name. Only when you write your own host or transport is there a reason to import that subpath directly.
 
 ## 1. Swap the package
 
@@ -29,7 +36,9 @@ pnpm remove @aiao/rxdb-adapter-desktop
 pnpm add @aiao/rx-adapter-tauri
 ```
 
-The entry-point split is unchanged; only the package names changed:
+Other packages such as `@aiao/rxdb` move to `@aiao/rx*` at the same time, and public identifiers such as `RxDB` become `AiaoRx`, see [package rename](/migration/package-rename.md).
+
+The existing entry points are split the same way; only the package names changed:
 
 | Purpose                             | Old                               | New                              |
 | ----------------------------------- | --------------------------------- | -------------------------------- |
@@ -37,22 +46,18 @@ The entry-point split is unchanged; only the package names changed:
 | Electron main process / its workers | `@aiao/rxdb-adapter-desktop/host` | `@aiao/rx-adapter-electron/host` |
 | Tauri WebView                       | `@aiao/rxdb-adapter-desktop`      | `@aiao/rx-adapter-tauri`         |
 
-`@aiao/rx-adapter-tauri` has **no** `./host` subpath: that side is Rust, ships with the application binary, and is not distributed through npm.
+`@aiao/rx-adapter-tauri` has **no** `./host` subpath: that side is Rust, ships with the application binary, and is not distributed through npm. `@aiao/rx-adapter-electron` also gained `./pglite` and `./pglite-host` for PGlite; apps that only use SQLite can ignore them, see [Electron adapter](/adapters/electron.md).
 
 ## 2. The adapter registration name goes from one to two
 
-This is the only runtime-visible breaking change.
+The old package registered as `'desktop'` (the constant `DESKTOP_ADAPTER_NAME`) with the adapter class `RxDBAdapterDesktop`. Now each runtime has its own pair:
 
 ```ts
-// Old
-import { DESKTOP_ADAPTER_NAME, AiaoRxAdapterDesktop } from '@aiao/rxdb-adapter-desktop';
-// DESKTOP_ADAPTER_NAME === 'desktop'
-
-// New (Electron)
+// Electron
 import { ELECTRON_ADAPTER_NAME, AiaoRxAdapterElectron } from '@aiao/rx-adapter-electron';
 // ELECTRON_ADAPTER_NAME === 'sqlite-electron'
 
-// New (Tauri)
+// Tauri
 import { AiaoRxAdapterTauri, TAURI_ADAPTER_NAME } from '@aiao/rx-adapter-tauri';
 // TAURI_ADAPTER_NAME === 'sqlite-tauri'
 ```
@@ -82,13 +87,14 @@ Main entry (renderer / WebView):
 | Old                                               | New                                            | Notes                                                                                 |
 | ------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `DESKTOP_ADAPTER_NAME`                            | `ELECTRON_ADAPTER_NAME` / `TAURI_ADAPTER_NAME` | The value changed too, see the previous section                                       |
-| `AiaoRxAdapterDesktop`                            | `AiaoRxAdapterElectron` / `AiaoRxAdapterTauri` | One class split into two, each bound to one runtime                                   |
+| `RxDBAdapterDesktop`                              | `AiaoRxAdapterElectron` / `AiaoRxAdapterTauri` | One class split into two, each bound to one runtime                                   |
+| `RxDBAdapterDesktopError`                         | `AiaoRxAdapterDesktopError`                    | Renamed with the brand; still the same class                                          |
+| `RxDBAdapterDesktopErrorCode`                     | `AiaoRxAdapterDesktopErrorCode`                | Renamed with the brand; all old values remain and new ones were added                 |
 | `assertSupportedDesktopStorage(runtime, storage)` | `assertDesktopSqliteStorage(storage)`          | One parameter fewer; the return type is an assertion signature that narrows the input |
 | `DesktopRuntime`                                  | Removed                                        | The runtime is now determined by which package you import                             |
 | `SupportedDesktopStorage<TRuntime>`               | Removed                                        | Same reason: the generic parameter has no values left                                 |
-| `DesktopOptions.runtime`                          | Removed                                        | See the next section                                                                  |
 
-The other 46 exports **keep their names unchanged**, of which 6 Tauri-only symbols (`createTauriHostTransport`, `TAURI_DESKTOP_REQUEST_COMMAND`, `TAURI_DESKTOP_CHANGE_EVENT`, `TauriHostTransportOptions`, `encodeDesktopJsonPayload`, `decodeDesktopJsonPayload`) exist only in the `-tauri` package. The `Desktop*` prefix on shared symbols is **deliberately kept** — they are the layer shared by both runtimes, and renaming them to `Electron*` would be inaccurate.
+All other exports **keep their names**. The `Desktop*` prefix on shared symbols is **deliberately kept**: they are the layer shared by both runtimes, and renaming them to `Electron*` would be inaccurate.
 
 `./host` entry (Electron only):
 
@@ -96,56 +102,45 @@ The other 46 exports **keep their names unchanged**, of which 6 Tauri-only symbo
 | ------------------------------------------------ | -------------------------------------------------- |
 | `createDesktopSqliteHost`                        | `createElectronSqliteHost`                         |
 | `DesktopSqliteHost` / `DesktopSqliteHostOptions` | `ElectronSqliteHost` / `ElectronSqliteHostOptions` |
-| `createDesktopFileHost`                          | `createElectronFileHost`                           |
-| `DesktopFileHost` / `DesktopFileHostOptions`     | `ElectronFileHost` / `ElectronFileHostOptions`     |
+| `RxDBAdapterDesktopError`                        | `AiaoRxAdapterDesktopError`                        |
+| `RxDBAdapterDesktopErrorCode`                    | `AiaoRxAdapterDesktopErrorCode`                    |
 | `assertSupportedDesktopStorage`                  | `assertDesktopSqliteStorage`                       |
 | `DesktopRuntime`                                 | Removed                                            |
 
-`NodeSqliteEngine`, `AiaoRxAdapterDesktopError`, the protocol constants, and the protocol types keep their names in `./host`.
+All other exports keep their names, including `NodeSqliteEngine`, the protocol constants and the protocol types.
 
-## 4. The `runtime` option is removed
+## 4. Tauri users: the host is a Rust crate, not distributed through npm
 
-```ts
-// Old
-new AiaoRxAdapterDesktop(database, { runtime: 'electron', databaseName: 'app.sqlite3' });
+0.0.25 had neither a transport nor a host for Tauri, so you had to write both yourself. Now both halves exist:
 
-// New
-new AiaoRxAdapterElectron(database, { databaseName: 'app.sqlite3' });
-```
+- The WebView side is in `@aiao/rx-adapter-tauri`: `createTauriHostTransport` connects `invoke` / `listen` to the protocol. The `transport` option of `AiaoRxAdapterTauri` is **required**: Tauri has no preload layer, so there is no global key the adapter could read by itself.
+- The `rusqlite` host that actually opens the database (the `rx_desktop_request` command, the engine, the session table) is the crate `aiao-rx-tauri` in the repository. It is not published to crates.io yet; reference it as a git dependency as shown in [Tauri adapter](/adapters/tauri.md).
 
-That field only ever affected the wording of the pre-connect capability matrix check: hosts never read it, since every host implementation is bound to one runtime. Removing it also removes a second source of truth — `runtime: 'tauri'` with an Electron host was a combination you could write but that meant nothing.
+**Upgrade the JS package and the Rust host together.** The renderer sends a side-effect-free `handshake` **before** `open` to verify the protocol version, so a version mismatch does not leave an empty database file on disk. An old host that does not recognize this request replies `protocol_violation: unknown request kind handshake`; the adapter rethrows it to the caller and does **not** fall back to a direct `open`, because the whole point of a version number is to forbid downgrades. Electron users usually never see this: both sides come from the same package version, unless your app bundles an older main-process build.
 
-The Tauri side also tightened: `TauriOptions.transport` went from optional to **required**. Electron can omit it (preload uses `contextBridge` to hang the transport on a global key, and the adapter fetches it itself); Tauri has no preload layer, so that global key never exists. Under the old signature, omitting it cost a runtime `host_unavailable`, and only on the first query; now the same mistake surfaces at compile time.
-
-## 5. Tauri users: the Rust host still does not ship with the package
-
-`@aiao/rx-adapter-tauri` provides only `createTauriHostTransport` — a pipe connecting `invoke` / `listen` to the protocol. The `rusqlite` host on the other end of that pipe (the `rx_desktop_request` command, the engine, the session table) is **not in this npm package**; a Tauri app that installs the package must supply its own Rust host. This was true before the split and remains true after it; moving the Rust host into a publishable crate is separate work that has not started.
-
-**When you upgrade the JS package, update your Rust host at the same time.** The renderer now sends a side-effect-free `handshake` **before** `open` to verify the protocol version (so a version mismatch does not leave an empty database file on disk). An old host that does not recognize this request replies `protocol_violation: unknown request kind handshake`; the adapter rethrows it to the caller and does **not** fall back to a direct `open` — the whole point of a version number is to forbid downgrades. Electron users usually never see this: both sides come from the same package version, unless your app bundles an older main-process build.
-
-## 6. One-shot replacement
+## 5. One-shot replacement
 
 The changes are mechanical. Run a bulk replacement first, then let the type checker find the rest:
 
 ```bash
 # Electron side. Use perl, not sed: `\b` and `-i` behave differently between GNU and BSD sed.
-rg -l '@aiao/rxdb-adapter-desktop|Desktop(SqliteHost|FileHost)|AiaoRxAdapterDesktop\b' src/ \
+rg -l '@aiao/rxdb-adapter-desktop|DESKTOP_ADAPTER_NAME|DesktopSqliteHost|RxDBAdapterDesktop|assertSupportedDesktopStorage|__aiaoRxdbDesktopHost__' src/ \
   | xargs perl -pi \
     -e 's#\@aiao/rxdb-adapter-desktop/host#\@aiao/rx-adapter-electron/host#g;' \
     -e 's#\@aiao/rxdb-adapter-desktop#\@aiao/rx-adapter-electron#g;' \
     -e 's#\bDESKTOP_ADAPTER_NAME\b#ELECTRON_ADAPTER_NAME#g;' \
-    -e 's#\bAiaoRxAdapterDesktop\b#AiaoRxAdapterElectron#g;' \
+    -e 's#\bRxDBAdapterDesktop\b#AiaoRxAdapterElectron#g;' \
+    -e 's#\bRxDBAdapterDesktopError(Code)?\b#AiaoRxAdapterDesktopError$1#g;' \
     -e 's#\bcreateDesktopSqliteHost\b#createElectronSqliteHost#g;' \
     -e 's#\bDesktopSqliteHost(Options)?\b#ElectronSqliteHost$1#g;' \
-    -e 's#\bcreateDesktopFileHost\b#createElectronFileHost#g;' \
-    -e 's#\bDesktopFileHost(Options)?\b#ElectronFileHost$1#g;' \
-    -e 's#\bassertSupportedDesktopStorage\b#assertDesktopSqliteStorage#g;'
+    -e 's#\bassertSupportedDesktopStorage\b#assertDesktopSqliteStorage#g;' \
+    -e 's#\b__aiaoRxdbDesktopHost__\b#__aiaoRxDesktopHost__#g;'
 
-# The compiler finds the rest: the runtime option, 'desktop' strings, the assertDesktopSqliteStorage parameter count
+# The compiler finds the rest: 'desktop' strings, the assertDesktopSqliteStorage parameter count, renames in other packages
 pnpm tsc --noEmit
 ```
 
-Do not replace `AiaoRxAdapterDesktopError` in the same pass — it was not renamed. The `\bAiaoRxAdapterDesktop\b` word boundary above already shields it (the `E` that follows is also a word character, so no boundary forms), but widening the pattern would hit it.
+`RxDBAdapterDesktopError` must not become `AiaoRxAdapterElectronError`; it was only renamed with the brand, so it has a line of its own. The word boundary in `\bRxDBAdapterDesktop\b` already shields it (the `E` that follows is also a word character, so no boundary forms), but widening the pattern would hit it.
 
 ## See also
 

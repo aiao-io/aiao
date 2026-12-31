@@ -1,5 +1,5 @@
+import { fixtures } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test } from '@playwright/test';
-import { fixtures } from './fixtures.js';
 import { enterWorkbench, entityTab, listRecords } from './support/index.js';
 
 /**

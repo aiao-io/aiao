@@ -59,6 +59,8 @@ export default defineConfig(({ command }) => ({
     globals: true,
     environment: 'happy-dom',
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    // 真实浏览器的用例由 vitest.browser.config.mts 跑
+    exclude: ['src/**/*.browser.spec.{ts,tsx}'],
     reporters: ['default'],
     coverage: {
       enabled: true,

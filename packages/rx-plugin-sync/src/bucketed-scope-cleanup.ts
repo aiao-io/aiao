@@ -1,6 +1,4 @@
 import {
-  AiaoRxChange,
-  AiaoRxSync,
   declareTrustedWrite,
   getAiaoRxEntityIdentityKey,
   parseAiaoRxEntityIdentityKey,
@@ -13,9 +11,17 @@ import {
   type TransactionExecutor
 } from '@aiao/rx';
 import { AiaoRxBucketCleanupBlockedError } from './bucket-cleanup-blocked-error.js';
-import { blockingForeignKeysTo, findBlockingReferences, type CleanupCandidate } from './bucket-cleanup-references.js';
+import {
+  blockingForeignKeysTo,
+  findBlockingReferences,
+  type CleanupCandidate,
+  type ReferencingReader
+} from './bucket-cleanup-references.js';
 import { commitAndRecord } from './committed-transaction.js';
-import { createEmptyActions, queryPendingLocalChanges } from './pull-conflict-utils.js';
+import { localIdCandidates } from './entity-id-candidates.js';
+import { readReach } from './pending-branches.js';
+import { OwnChanges } from './pending-log.js';
+import { createEmptyActions } from './pull-conflict-utils.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from './scoped-sync.entity.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 
@@ -44,14 +50,13 @@ export async function removeBucketScope(
   localAdapter: AiaoRxAdapterLocalBase,
   entities: readonly EntityType[],
   EntityType: EntityType,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress,
   record: (removal: BucketScopeRemoval) => void
 ): Promise<BucketScopeRemoval> {
   return commitAndRecord(
     localAdapter,
-    executor => removeBucketScopeInTransaction(executor, entities, EntityType, repoSync, scope, progress),
+    executor => removeBucketScopeInTransaction(executor, entities, EntityType, scope, progress),
     record
   );
 }
@@ -62,7 +67,6 @@ export async function removeBucketScope(
  * @param executor - 所在事务
  * @param entities - 本实例的全部实体：找出还引用着要删的行的那些
  * @param EntityType - 作用域的实体；本实例已经不认识它时为 `undefined`，只删映射与进度
- * @param repoSync - 仓库的同步记录：推送水位决定哪些本地变更还没推
  * @param scope - 要删的作用域
  * @param progress - 它的进度行
  * @returns 删掉了几行本地业务行，以及还被本地别的行引用、这次删不掉的行
@@ -75,7 +79,6 @@ export async function removeBucketScopeInTransaction(
   executor: TransactionExecutor,
   entities: readonly EntityType[],
   EntityType: EntityType | undefined,
-  repoSync: AiaoRxSync,
   scope: BucketScope,
   progress: AiaoRxSyncBucketProgress
 ): Promise<BucketScopeRemoval> {
@@ -91,7 +94,7 @@ export async function removeBucketScopeInTransaction(
         EntityType,
         scope,
         rows.map(row => row.entityId),
-        repoSync.lastPushedChangeId
+        new OwnChanges({ executor, reach: await readReach(executor, scope.branchId) })
       )
     : EMPTY_CLEANUP_PLAN;
   for (const row of rows.filter(row => !plan.retained.has(row.entityId))) await rowRepository.remove(row);
@@ -132,7 +135,8 @@ const EMPTY_CLEANUP_PLAN: RowCleanupPlan = { deletable: [], retained: new Set(),
  * @param EntityType - 作用域的实体
  * @param scope - 行要离开的作用域；它自己的映射不算「还有别的分区在同步这行」
  * @param entityIds - 离开的行（映射表里存的实体身份）
- * @param lastPushedChangeId - 推送水位：之后的本地变更还没推
+ * @param own - 没推的改动
+ * @param references - 引用方从哪读；不给就是库里现在的样子
  * @returns 只由这个作用域同步来、没有待推变更的行里，没被引用的删、被引用的留
  *
  * @remarks
@@ -145,28 +149,30 @@ export async function planRowCleanup(
   EntityType: EntityType,
   scope: BucketScope,
   entityIds: Iterable<string>,
-  lastPushedChangeId: number | null
+  own: OwnChanges,
+  references?: ReferencingReader
 ): Promise<RowCleanupPlan> {
   const candidates = await findRowsWithoutMappings(
     executor.getRepository(AiaoRxSyncBucketRow),
     executor.getRepository(EntityType),
-    executor.getRepository(AiaoRxChange),
+    EntityType,
     scope,
     entityIds,
-    lastPushedChangeId
+    own
   );
   const target = { namespace: scope.namespace, entity: scope.entity };
-  const references = await findBlockingReferences(
+  const blocking = await findBlockingReferences(
     executor,
     target,
     blockingForeignKeysTo(entities, target),
-    candidates
+    candidates,
+    references
   );
-  if (references.size === 0) {
+  if (blocking.size === 0) {
     return { deletable: candidates.map(candidate => candidate.entityId), retained: new Set(), blocked: undefined };
   }
-  const retained = new Set(references.keys());
-  const referencedBy = [...new Map([...references.values()].flat().map(repo => [repositoryKey(repo), repo])).values()];
+  const retained = new Set(blocking.keys());
+  const referencedBy = [...new Map([...blocking.values()].flat().map(repo => [repositoryKey(repo), repo])).values()];
   return {
     deletable: candidates.map(candidate => candidate.entityId).filter(entityId => !retained.has(entityId)),
     retained,
@@ -190,21 +196,17 @@ export async function planRowCleanup(
 export async function findRowsWithoutMappings(
   rowRepository: IRepository<typeof AiaoRxSyncBucketRow>,
   entityRepository: IRepository<EntityType>,
-  changeRepository: IRepository<typeof AiaoRxChange>,
+  EntityType: EntityType,
   scope: BucketScope,
   entityIds: Iterable<string>,
-  lastPushedChangeId: number | null
+  own: OwnChanges
 ): Promise<CleanupCandidate[]> {
   const result: CleanupCandidate[] = [];
   const ids = [...new Set(entityIds)];
   if (ids.length === 0) return result;
-  const pending = await queryPendingLocalChanges(
-    changeRepository,
-    scope.namespace,
-    scope.entity,
-    scope.branchId,
-    lastPushedChangeId,
-    ids.flatMap(localIdCandidatesFromStoredIdentity)
+  const pending = await own.against(
+    EntityType,
+    ids.map(entityId => localIdCandidatesFromStoredIdentity(entityId)[0])
   );
   for (const entityId of ids) {
     const remaining = (await findRowsByEntityId(rowRepository, scope, entityId)).filter(row => !isInScope(row, scope));
@@ -231,15 +233,6 @@ async function findLocalEntity(
     if (rows[0]) return rows[0];
   }
   return null;
-}
-
-export function localIdCandidates(entityId: AiaoRxEntityId): AiaoRxEntityId[] {
-  const result: AiaoRxEntityId[] = [entityId];
-  if (typeof entityId === 'string' && /^-?(?:0|[1-9]\d*)$/.test(entityId)) {
-    const number = Number(entityId);
-    if (Number.isSafeInteger(number)) result.push(number);
-  }
-  return result;
 }
 
 export function localIdCandidatesFromStoredIdentity(entityIdentity: string): AiaoRxEntityId[] {
@@ -286,6 +279,22 @@ async function findRowsByEntityId(
       ]
     }
   });
+}
+
+/**
+ * 删掉一行在别的分区里的映射：它现在在这个分区里，一行只在一个分区里
+ *
+ * @param rowRepository - 映射表
+ * @param scope - 这一行现在所在的作用域
+ * @param entityId - 映射表里存的实体身份
+ */
+export async function removeMappingsElsewhere(
+  rowRepository: IRepository<typeof AiaoRxSyncBucketRow>,
+  scope: BucketScope,
+  entityId: string
+): Promise<void> {
+  for (const row of await findRowsByEntityId(rowRepository, scope, entityId))
+    if (row.bucket !== scope.bucket) await rowRepository.remove(row);
 }
 
 export function entityIdentityKey(entityId: AiaoRxEntityId): string {

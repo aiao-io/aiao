@@ -13,11 +13,12 @@
  *    `.state/acceptance.jsonl` 的那一条记录：没有失败、没有跳过、至少一例通过、运行前后核对的都是发布 A（`lib/e2e-run.mjs` 的 `smokeOutcome`）。
  * 结果写到 `.state/acceptance/rollback-drill-<时刻>.json`；结束时删除演练团队和临时账号（`--keep` 保留）。
  */
+import { CollaborationRepository, parseSchemaManifest } from '@aiao/rx-collaboration/server';
+import { workspaceTables } from '@aiao/rx-collaboration/testing/server';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
-import { workspaceTables } from '../../../packages/rx-collaboration/scripts/e2e-fixtures.mjs';
 import { adminClient, readerFor, signIn, taskCommit, teamCommand } from './lib/clients.mjs';
 import { smokeOutcome } from './lib/e2e-run.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
@@ -54,9 +55,6 @@ async function main() {
   const workspace = { teamId: `rollback-${Date.now()}`, appId: 'assets', name: `回滚演练-${randomUUID().slice(0, 6)}` };
   const email = `rollback-${randomUUID()}@example.test`;
   const auth = adminClient(secrets).auth.admin;
-  const { CollaborationRepository } =
-    await import('../../../packages/rx-collaboration/dist/server/server/repository.js');
-  const { parseSchemaManifest } = await import('../../../packages/rx-collaboration/dist/server/schema.js');
   const schema = parseSchemaManifest(JSON.parse(await readFile(schemaFile, 'utf8')));
   const result = { kind: 'rollback-drill', at: new Date().toISOString(), releaseA, workspace: workspace.teamId };
   let accountId;

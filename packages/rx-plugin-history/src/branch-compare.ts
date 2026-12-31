@@ -19,18 +19,15 @@ import {
 } from '@aiao/rx';
 import { isEqual } from '@aiao/utils';
 import { find_branch_path_to_root, forkPointOf } from './find-switch-branch-step.js';
-import {
-  branch_not_found_error,
-  find_source_changes,
-  merge_into_itself_error,
-  squash_source_changes
-} from './merge-branch.js';
+import { branch_not_found_error, merge_into_itself_error, squash_source_changes } from './merge-branch.js';
+import type { MergeReaders } from './merge-placement.js';
+import { read_merge_source } from './merge-source.js';
 import {
   branch_tip_point,
   compute_branch_transition_actions,
   get_switch_version_actions,
   type BranchPoint,
-  type SwitchBranchActionReaders
+  type BranchReaders
 } from './switch-branch-actions.js';
 import type { ChangeInTableSet } from './table-set-scope.js';
 
@@ -77,10 +74,10 @@ export interface BranchComparison {
 }
 
 /**
- * 一次合并撞上目标分支分叉以来改动的四种情形。
+ * 合并一个实体要留意的五种情形：撞上目标分支分叉以来的改动，或者缺上级。
  *
  * @remarks
- * 合并是单向覆盖：UPDATE 只写补丁里的字段、INSERT 走 `INSERT OR REPLACE`、DELETE 按主键删。
+ * 合并是单向覆盖：UPDATE 只写补丁里的字段、INSERT 遇到同主键的行就改写它、DELETE 按主键删。
  * 「分叉以来」指两条线分开以来：基准是源 tip 与目标 tip 的最近公共祖先点（merge base），不是源分支自己的
  * 分叉点——目标是源的后代、比源分叉得更早、或与源隔着中间分支时，两者不是同一点。
  *
@@ -88,15 +85,20 @@ export interface BranchComparison {
  * - `delete_edited`：源删了这个实体，目标分叉以来改过它；`fields` 是目标改过的业务字段，会随实体一起没了
  * - `update_deleted`：源改了这个实体，目标里却没有这一行——目标分叉以来删了它，或者它是两边分开之后
  *   由源的上游分支建的（合并只搬源分支自有的变更，建它的那一条带不过去）；UPDATE 找不到行，这次更新落空
- * - `revive_deleted`：源删后重建了这个实体，目标分叉以来删了它；合并会把它重新建出来
+ * - `revive_deleted`：源删后重建了这个实体，目标分叉以来删了它；合并会把它重新建出来。推送被拒、目标上已经退掉的
+ *   新行，源还写着它或者往它下面放了东西时，合并把它整行带回来，也算这一种
+ * - `missing_parent`：它引用的上级目标里没有，合并也带不过去——被别人删掉了，或者上级自己也缺上级。这个实体不合，
+ *   `merged` 不数它，其余的照常；`fields` 是引用不到上级的外键字段。只在合并牵涉到推送被拒、目标上已经退掉的行时才有，
+ *   别的合并缺上级时照旧由外键约束拦下
  */
 export type MergePreviewConflict =
   | { readonly kind: 'overwrite'; readonly fields: readonly string[] }
   | { readonly kind: 'delete_edited'; readonly fields: readonly string[] }
   | { readonly kind: 'update_deleted' }
-  | { readonly kind: 'revive_deleted' };
+  | { readonly kind: 'revive_deleted' }
+  | { readonly kind: 'missing_parent'; readonly fields: readonly string[] };
 
-/** 一次合并会落在目标分支上的一个实体。 */
+/** 一次合并会落在目标分支上的一个实体；标着 `missing_parent` 的是要落而落不下的。 */
 export interface MergePreviewEntry {
   /** 实体命名空间 */
   readonly namespace: string;
@@ -118,7 +120,7 @@ export interface MergePreviewEntry {
    */
   readonly inversePatch: Record<string, unknown> | null;
 
-  /** 撞上目标分叉以来的改动时的标注；没撞上为 `null` */
+  /** 撞上目标分叉以来的改动、或者缺上级时的标注；都没有为 `null` */
   readonly conflict: MergePreviewConflict | null;
 }
 
@@ -143,7 +145,7 @@ export interface MergePreview {
   /** 预览所按的策略 */
   readonly strategy: MergeStrategy;
 
-  /** 与随后 `mergeBranch()` 返回的 `merged` 一致：压缩为净操作数，逐条为源分支变更条数 */
+  /** 与随后 `mergeBranch()` 返回的 `merged` 一致：压缩为净操作数，逐条为源分支变更条数加整行带过去的行数 */
   readonly merged: number;
 
   /**
@@ -204,7 +206,7 @@ const branchOf = (branches: readonly AiaoRxBranch[], branchId: string): AiaoRxBr
   return branch;
 };
 
-const allBranches = (readers: SwitchBranchActionReaders): Promise<AiaoRxBranch[]> =>
+const allBranches = (readers: BranchReaders): Promise<AiaoRxBranch[]> =>
   readers.branchRepository.find({ where: { combinator: 'and', rules: [] }, limit: Number.MAX_SAFE_INTEGER });
 
 /** 一个实体在起点、终点各自的值，折成一条差异；两侧一样时没有条目。 */
@@ -221,7 +223,7 @@ const diffEntry = (key: string, before: Row | undefined, after: Row | undefined)
 /**
  * 两条分支当前状态之间的实体差异。
  *
- * @param readers - 见 {@link SwitchBranchActionReaders}
+ * @param readers - 见 {@link BranchReaders}
  * @param fromBranchId - 起点分支
  * @param toBranchId - 终点分支
  * @param inTableSet - 只对比落在挂着那套表里的实体，与 `previewMerge()` 传同一份判定；缺省全比
@@ -239,7 +241,7 @@ const diffEntry = (key: string, before: Row | undefined, after: Row | undefined)
  * @internal
  */
 export const compare_branches = async (
-  readers: SwitchBranchActionReaders,
+  readers: BranchReaders,
   fromBranchId: string,
   toBranchId: string,
   inTableSet: ChangeInTableSet = () => true
@@ -411,10 +413,17 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
   };
 };
 
+/** 要落的，连同缺上级、落不下的 */
+const withLeftRows = (incoming: SwitchVersionActions, left: SwitchVersionActions): SwitchVersionActions => ({
+  deletes: incoming.deletes,
+  updates: new Map([...incoming.updates, ...left.updates]),
+  inserts: new Map([...incoming.inserts, ...left.inserts])
+});
+
 /**
  * 预览把一条分支合并进另一条会落什么。
  *
- * @param readers - 见 {@link SwitchBranchActionReaders}
+ * @param readers - 见 {@link MergeReaders}
  * @param sourceBranchId - 源分支
  * @param targetBranchId - 目标分支（`VersionManager.previewMerge()` 传当前 active 分支）
  * @param options - 见 {@link MergePreviewOptions}
@@ -423,7 +432,7 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
  * @throws {@link AiaoRxError} 合并进自己、或任一分支不存在时，与 `mergeBranch()` 同一句报错
  *
  * @remarks
- * 源分支的改动与合并取法相同（{@link find_source_changes}）。压缩策略复用 {@link squash_source_changes}；
+ * 源分支的改动与合并取法相同（{@link read_merge_source}）。压缩策略复用 {@link squash_source_changes}；
  * 逐条策略保留最终删除，仅在目标当前也不存在时滤掉幽灵条目，实际重放的变更仍全部计入 `merged`。
  *
  * 基准是源 tip 与目标 tip 的最近公共祖先点（merge base）：目标「分叉以来的改动」是基准到目标 tip 的增量，
@@ -439,34 +448,46 @@ const mergeBasePoint = (branches: readonly AiaoRxBranch[], source: BranchPoint, 
  * @internal
  */
 export const preview_merge = async (
-  readers: SwitchBranchActionReaders,
+  readers: MergeReaders,
   sourceBranchId: string,
   targetBranchId: string,
   options?: MergePreviewOptions,
-  inTableSet?: ChangeInTableSet
+  inTableSet: ChangeInTableSet = () => true
 ): Promise<MergePreview> => {
   const strategy = options?.strategy ?? 'squash';
   if (sourceBranchId === targetBranchId) throw merge_into_itself_error(sourceBranchId);
   const branches = await allBranches(readers);
   const source = branchOf(branches, sourceBranchId);
   const targetBranch = branchOf(branches, targetBranchId);
-  const sourceChanges = await find_source_changes(readers.changeRepository, source, inTableSet);
+  const { restored, changes, left } = await read_merge_source(readers, {
+    sourceBranch: source,
+    targetBranchId,
+    inTableSet
+  });
+  const sourceChanges = [...restored, ...changes];
   const squashed = squash_source_changes(sourceChanges);
   const incoming = strategy === 'normal' ? get_switch_version_actions(sourceChanges, true) : squashed;
   const netCount = incoming.inserts.size + incoming.updates.size + incoming.deletes.size;
   const merged = strategy === 'normal' ? sourceChanges.length : netCount;
-  if (netCount === 0) return { sourceBranchId, targetBranchId, strategy, merged, entries: [] };
+  if (netCount === 0 && left.fields.size === 0) {
+    return { sourceBranchId, targetBranchId, strategy, merged, entries: [] };
+  }
 
   const sourceTip = await branch_tip_point(readers.changeRepository, source);
   const targetTip = await branch_tip_point(readers.changeRepository, targetBranch);
   const mergeBase = mergeBasePoint(branches, sourceTip, targetTip);
+  const shown = withLeftRows(incoming, get_switch_version_actions([...left.changes], true));
   const sides: MergeSides = {
-    incoming,
+    incoming: shown,
     base: await compute_branch_transition_actions(readers.changeRepository, branches, sourceTip, mergeBase),
     target: await compute_branch_transition_actions(readers.changeRepository, branches, mergeBase, targetTip)
   };
-  const entries = touchedKeys(incoming).flatMap(key => {
+  const entries = touchedKeys(shown).flatMap(key => {
+    const fields = left.fields.get(key);
     const entry = previewEntry(sides, key);
+    if (fields && entry.conflict?.kind !== 'update_deleted') {
+      return [{ ...entry, conflict: { kind: 'missing_parent' as const, fields } }];
+    }
     return entry.operation === 'DELETE' && entry.inversePatch === null && !squashed.deletes.has(key) ? [] : [entry];
   });
   return { sourceBranchId, targetBranchId, strategy, merged, entries };

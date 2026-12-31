@@ -123,7 +123,7 @@ capabilities: []
 - `packages/rx-collaboration/scripts/browser-server.mjs` —— 接入角色夹具路由，拓扑不变
 - `rx-admin-template/apps/fullstack-e2e/playwright.config.ts` —— 三个项目纳入外壳用例目录；输出供三端比对的报告
 - `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 私有助手移出，断言不改
-- `rx-admin-template/apps/fullstack-e2e/e2e/fixtures.ts` —— 增加角色夹具与追加账号的类型与取用函数
+- `packages/rx-collaboration/src/e2e/fixtures.testing.ts` —— 增加角色夹具与追加账号的类型与取用函数
 - `rx-admin-template/apps/fullstack-e2e/e2e/support/`（新增）—— 共享助手：登录、双账号、第二标签页、断网、让命令入口返回错误、绕过界面的命令与读取、负例断言
 - `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（新增）—— 三端共用的外壳用例目录；首批放助手自检、非零冲突合并、绕过界面负例
 - `rx-admin-template/apps/fullstack-e2e/project.json`（新增）—— 全栈用例项目 `rx-admin-template-fullstack-e2e`：`implicitDependencies` 为三端应用与 `admin-collaboration`，`e2e` 目标（含 `edge` 配置）从协作包搬来，说明写明它是三端全栈用例入口

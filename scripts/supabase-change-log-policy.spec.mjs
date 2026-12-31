@@ -1,11 +1,11 @@
-import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
+import { createTestDatabase, supabaseRoles } from './test-database.testkit.mjs';
 
 // 变更日志两条读取策略的回归（docker/sql/production/rx-change-grants.sql 的 rx_change_read_by_bucket 与
 // rx_changes_receive）：读取权限每条语句只判一次，不随行数增长；可见的行与逐行判定的旧写法完全相同。
-// 在 PGlite 上装真实的参考 SQL，Supabase 托管对象（角色、auth.*、realtime.messages）用最小桩代替。
+// 在测试库上装真实的参考 SQL，Supabase 托管对象（角色、auth.*、realtime.messages）用最小桩代替。
 
 const sqlFile = path => readFile(new URL(`../docker/sql/${path}`, import.meta.url), 'utf8');
 const productionGrants = await sqlFile('production/rx-change-grants.sql');
@@ -35,15 +35,16 @@ const perRowPolicies = `
   );
 `;
 
-/** @type {PGlite} */
+/** @type {Awaited<ReturnType<typeof createTestDatabase>>} */
 let db;
 
 before(async () => {
-  db = await PGlite.create();
-  await db.exec(`
-    CREATE ROLE anon;
-    CREATE ROLE authenticated;
-    CREATE ROLE service_role BYPASSRLS;
+  db = await createTestDatabase();
+  await db.exec(`${supabaseRoles}
+    -- Supabase 的默认权限：public 里新建的表、函数与序列都授给客户端角色
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
     CREATE SCHEMA auth;
     CREATE SEQUENCE auth.role_calls;
     CREATE SEQUENCE auth.bucket_calls;
@@ -268,4 +269,45 @@ test('已部署的库重跑生产权限脚本就换成新策略，再跑一遍�
   assert.deepEqual(await policies(), created, '新建与改写两个分支的条件必须一致');
   await db.exec(productionGrants);
   assert.deepEqual(await policies(), created);
+});
+
+test('整体授权之后重跑生产权限脚本，客户端角色的权限与干净安装时相同', async () => {
+  // 只看平台自己的函数、表与序列；业务表的权限由部署方管
+  const privileges = async () =>
+    (
+      await db.query(
+        `SELECT role || ' ' || held.what AS line
+         FROM pg_catalog.unnest(ARRAY['anon', 'authenticated']) AS role
+         CROSS JOIN LATERAL (
+           SELECT 'EXECUTE ' || fn.oid::regprocedure
+           FROM pg_catalog.pg_proc AS fn
+           WHERE fn.pronamespace = 'public'::regnamespace AND fn.proname LIKE 'rx\\_%'
+             AND pg_catalog.has_function_privilege(role, fn.oid, 'EXECUTE')
+           UNION ALL
+           SELECT action || ' ' || rel.oid::regclass
+           FROM pg_catalog.pg_class AS rel
+           CROSS JOIN pg_catalog.unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS action
+           WHERE rel.relnamespace = 'public'::regnamespace AND rel.relname LIKE 'rx\\_%' AND rel.relkind = 'r'
+             AND pg_catalog.has_table_privilege(role, rel.oid, action)
+           UNION ALL
+           SELECT action || ' ' || rel.oid::regclass
+           FROM pg_catalog.pg_class AS rel
+           CROSS JOIN pg_catalog.unnest(ARRAY['SELECT', 'USAGE', 'UPDATE']) AS action
+           WHERE rel.relnamespace = 'public'::regnamespace AND rel.relname LIKE 'rx\\_%' AND rel.relkind = 'S'
+             AND pg_catalog.has_sequence_privilege(role, rel.oid, action)
+         ) AS held(what)
+         ORDER BY 1`
+      )
+    ).rows.map(row => row.line);
+  const installed = await privileges();
+  assert.ok(installed.length > 0);
+
+  // 演示表脚本（03）的结尾也这样整体授权：内部函数要靠最后跑的生产权限脚本收回，漏写一个就对客户端开着
+  await db.exec(`
+    GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+    GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+    GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+  `);
+  await db.exec(productionGrants);
+  assert.deepEqual(await privileges(), installed);
 });

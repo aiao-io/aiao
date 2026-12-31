@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-005-type-system-evolution
 created: 2026-07-30
-updated: 2026-08-01
+updated: 2026-12-26
 tags: [adapter, sqlite, pglite, type-mapping, query]
 ---
 
@@ -96,6 +96,7 @@ INVEST 检查清单:
 | 9   | bigint 常量默认值                | 省略字段后创建实体或直接 INSERT | 两条路径结果均为 bigint 且值一致             | ✅   |
 | 10  | binary 常量或工厂默认值          | 连续创建两个实体                | 每个实体独立解析；DDL 不固化工厂的第一次结果 | ✅   |
 | 11  | 未知 PropertyType                | 生成 schema                     | 抛错，不回退 TEXT/text                       | ✅   |
+| 24  | 零长度 Uint8Array                | 五个本地 adapter 写入并读取     | 读回零长度字节，不变成 NULL；非空列能保存    | ✅   |
 
 ### 查询、索引与关系
 
@@ -125,6 +126,7 @@ INVEST 检查清单:
 
 - SQLite 四个具体 adapter 必须跑共享 round-trip 套件，不能只测 sqlite-core
 - SQLite 驱动绑定能力必须分别验证 bigint 边界和 Uint8Array 视图，不能只验证公共类型声明
+- wa-sqlite 驱动的 `bind_blob` 把零长度绑成 NULL；wa-sqlite、sqlite-wasm 与小程序三个适配器加载驱动时改写它，零长度走 `bind_zeroblob`（AC#24）。0.0.32 及更早已存成 NULL 的空字节认不回来
 - binary 查询的相等语义是值相等，不是 JavaScript 引用相等
 - PGlite 不得基于过时的“bigint 返回 string”假设增加 fallback
 - Supabase 校验读取解析后的 entity sync 配置，不扫描后无条件拒绝全部实体

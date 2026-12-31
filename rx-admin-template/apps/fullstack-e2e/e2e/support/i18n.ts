@@ -1,18 +1,21 @@
+import { orderEnglish } from '@aiao/rx-admin-template-orders/messages';
+import { collaborationEnglish } from '@aiao/rx-collaboration/testing/e2e';
+import { modelEnMessages, modelMessages } from '@aiao/rx-model/headless';
 import { test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { collaborationEnglish } from '../../../../../packages/rx-collaboration/src/messages.js';
 
 /**
  * 三端全栈用例的双语运行（各故事 AC 里的「界面语言中文与英文各一遍」）：中文项目（`react`、`angular`、`vue`）跑全部用例，
  * 英文项目（`react-en`、`angular-en`、`vue-en`，浏览器语言 en-US）只跑带 `@bilingual` 标签的用例。用例里按界面文案定位或断言时
- * 写中文原文并经 {@link t} 取当前项目语言的文案：协作界面的词条取协作包的英文目录，外壳、页面与实体的显示名取应用的中英文
+ * 写中文原文并经 {@link t} 取当前项目语言的文案：协作界面的词条取协作包的英文目录，订单页的取订单包的，外壳、页面与实体的显示名取应用的中英文
  * 目录（三端目录内容相同，取 React 的），列表与表单的固定文案取 rx-model 的目录。testid 与用户录入的内容不经翻译。
  *
- * 应用与 rx-model 的目录在运行时按路径读源文件解析，不静态导入应用的源码。目录都是「键: '文案'」的对象字面量，解析不到某条时 {@link t} 直接报错，不会静默落空。
+ * 应用的目录在运行时按路径读源文件解析，不静态导入应用的源码。目录都是「键: '文案'」的对象字面量，解析不到某条时 {@link t} 直接报错，不会静默落空。
+ * rx-model 的取自它的 `./headless` 入口：包根引入表格库，Playwright 所在的 Node 加载不了。
  */
 
-/** 用例在英文项目里也跑一遍（三端比对按语言分组，见协作包的 `scripts/framework-parity.mjs`）。 */
+/** 用例在英文项目里也跑一遍（三端比对按语言分组，见 `rx-admin-template/scripts/framework-parity.mjs`）。 */
 export const bilingual = { tag: '@bilingual' } as const;
 
 /** 当前 Playwright 项目的界面语言。 */
@@ -20,12 +23,9 @@ export function uiLanguage(): 'zh' | 'en' {
   return (test.info().project.use.locale ?? 'zh-CN').startsWith('en') ? 'en' : 'zh';
 }
 
-/**
- * 仓库里的源文件，路径相对仓库根（本文件往上：support → e2e → fullstack-e2e → apps → 产品根 → 仓库根）：应用的目录在产品根下，
- * rx-model 的目录在仓库根的 `packages/` 下。
- */
-const source = (path: string) =>
-  readFileSync(fileURLToPath(new URL(`../../../../../${path}`, import.meta.url)), 'utf8');
+/** React 应用里的词条源文件（本文件往上：support → e2e → fullstack-e2e → apps）。 */
+const source = (name: string) =>
+  readFileSync(fileURLToPath(new URL(`../../../react/src/app/i18n/${name}`, import.meta.url)), 'utf8');
 
 /**
  * 从源文件里取一个导出的对象字面量：`export const <name>…= {` 到行首的 `}`（`};`、`} as const;`、`} satisfies …;`），解析成
@@ -45,23 +45,27 @@ function catalog(text: string, name: string): Map<string, string> {
 }
 
 /** 中文目录与英文目录按键配对：中文文案 → 英文文案。 */
-function pairs(text: string, zh: string, en: string): [string, string][] {
-  const english = catalog(text, en);
-  return [...catalog(text, zh)].flatMap(([key, value]) => (english.has(key) ? [[value, english.get(key)!]] : []));
+const pairs = (zh: ReadonlyMap<string, string>, en: ReadonlyMap<string, string>): [string, string][] =>
+  [...zh].flatMap(([key, value]) => (en.has(key) ? [[value, en.get(key)!]] : []));
+
+/** rx-model 的中文目录：随包登记的唯一一份，英文目录另外导出。 */
+function modelZhMessages(): Readonly<Record<string, string>> {
+  const found = modelMessages.find(({ locale }) => locale === 'zh-Hans');
+  if (!found) throw new Error('rx-model 没有中文目录');
+  return found.messages;
 }
 
 let appEnglish: ReadonlyMap<string, string> | undefined;
-/** 应用目录（外壳、页面与实体显示名）与 rx-model 目录的中文文案 → 英文，第一次用到时读源文件。 */
+/** 应用目录（外壳、页面与实体显示名）与 rx-model 目录的中文文案 → 英文，第一次用到时读应用的源文件。 */
 function appCatalog(): ReadonlyMap<string, string> {
   if (appEnglish) return appEnglish;
-  const domain = source('rx-admin-template/apps/react/src/app/i18n/domain-messages.ts');
-  const page = source('rx-admin-template/apps/react/src/app/i18n/page-messages.ts');
-  const model = source('packages/rx-model/src/messages.ts');
+  const domain = source('domain-messages.ts');
+  const page = source('page-messages.ts');
   appEnglish = new Map([
-    ...pairs(model, 'modelZhHansMessages', 'modelEnMessages'),
-    ...pairs(page, 'pageZhMessages', 'pageEnMessages'),
-    ...pairs(domain, 'domainModelZhMessages', 'domainModelEnMessages'),
-    ...pairs(domain, 'domainZhMessages', 'domainEnMessages')
+    ...pairs(new Map(Object.entries(modelZhMessages())), new Map(Object.entries(modelEnMessages))),
+    ...pairs(catalog(page, 'pageZhMessages'), catalog(page, 'pageEnMessages')),
+    ...pairs(catalog(domain, 'domainModelZhMessages'), catalog(domain, 'domainModelEnMessages')),
+    ...pairs(catalog(domain, 'domainZhMessages'), catalog(domain, 'domainEnMessages'))
   ]);
   return appEnglish;
 }
@@ -70,7 +74,7 @@ let entityEnglish: ReadonlyMap<string, string> | undefined;
 /** 实体显示名（只取 `*.displayName` 词条）的中文 → 英文，第一次用到时读源文件。 */
 function entityNames(): ReadonlyMap<string, string> {
   if (entityEnglish) return entityEnglish;
-  const domain = source('rx-admin-template/apps/react/src/app/i18n/domain-messages.ts');
+  const domain = source('domain-messages.ts');
   const english = catalog(domain, 'domainModelEnMessages');
   entityEnglish = new Map(
     [...catalog(domain, 'domainModelZhMessages')].flatMap(([key, value]) =>
@@ -104,7 +108,7 @@ export function entityName(zh: string): string {
  * @returns 当前语言的文案
  */
 export function t(zh: string, values: Record<string, string | number> = {}): string {
-  const template = uiLanguage() === 'zh' ? zh : (collaborationEnglish[zh] ?? appCatalog().get(zh));
+  const template = uiLanguage() === 'zh' ? zh : (collaborationEnglish[zh] ?? orderEnglish[zh] ?? appCatalog().get(zh));
   if (template === undefined) throw new Error(`没有英文词条：${zh}`);
   return template.replace(/\{(v\d+)\}/g, (match, key: string) =>
     Object.hasOwn(values, key) ? String(values[key]) : match

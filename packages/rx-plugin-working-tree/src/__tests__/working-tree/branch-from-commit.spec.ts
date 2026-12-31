@@ -11,11 +11,16 @@ import { AiaoRxError } from '@aiao/rx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isBeyondShallowBoundary, isCommitReachable } from '../../commit/commit-ancestry.js';
 import type { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
-import { isForkPointLineageRewritten, readCommitForkPoint } from '../../commit/commit-fork-point.js';
+import {
+  isForkPointDangling,
+  isForkPointLineageRewritten,
+  readCommitForkPoint
+} from '../../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../../commit/commit-graph-guard.js';
 import { readCommitBranchRef } from '../../commit/list-commits.js';
 import { assertBranchIdFreeLocally, planBranchFromCommit } from '../../working-tree/branch-from-commit.js';
 import { readActiveBranchToken } from '../../working-tree/capture-runtime.js';
+import { locateCommitPosition, type CommitPositionScope } from '../../working-tree/commit-position.js';
 
 vi.mock('../../working-tree/capture-runtime.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../working-tree/capture-runtime.js')>()),
@@ -38,8 +43,11 @@ vi.mock('../../commit/commit-ancestry.js', async importOriginal => ({
 vi.mock('../../commit/commit-fork-point.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../commit/commit-fork-point.js')>()),
   readCommitForkPoint: vi.fn(),
+  isForkPointDangling: vi.fn(),
   isForkPointLineageRewritten: vi.fn()
 }));
+
+vi.mock('../../working-tree/commit-position.js', () => ({ locateCommitPosition: vi.fn() }));
 
 const FORK_POINT = {
   id: 'c1',
@@ -48,6 +56,11 @@ const FORK_POINT = {
   revertedCount: 0,
   maxRevertChangeId: null
 } as unknown as CommitForkPoint;
+
+const POSITION = { branchId: 'main', changeId: 7 };
+
+/** 只在分叉点指空时交给位置查找，这里原样传下去 */
+const SCOPE = { name: 'scope' } as unknown as CommitPositionScope;
 
 /** 判定只经替身读库；本地查重那条用自己的执行器。 */
 const executor = {} as TransactionExecutor;
@@ -59,6 +72,7 @@ beforeEach(() => {
   vi.mocked(isCommitReachable).mockResolvedValue(true);
   vi.mocked(isBeyondShallowBoundary).mockResolvedValue(false);
   vi.mocked(readCommitForkPoint).mockResolvedValue(FORK_POINT);
+  vi.mocked(isForkPointDangling).mockResolvedValue(false);
   vi.mocked(isForkPointLineageRewritten).mockResolvedValue(false);
 });
 
@@ -66,16 +80,16 @@ afterEach(() => vi.clearAllMocks());
 
 describe('planBranchFromCommit', () => {
   it('可达、有分叉点、谱系没被改过：交回分叉点', async () => {
-    await expect(planBranchFromCommit(executor, 'c1')).resolves.toEqual({ ok: true, forkPoint: FORK_POINT });
+    await expect(planBranchFromCommit(executor, SCOPE, 'c1')).resolves.toEqual({ ok: true, position: POSITION });
     expect(vi.mocked(isCommitReachable)).toHaveBeenCalledWith(executor, 'c3', 'c1');
   });
 
   it('指定源分支（US-332）：损坏守卫、读头与可达性都落在源分支上，不读激活分支', async () => {
     vi.mocked(readCommitBranchRef).mockResolvedValue({ headCommitId: 'm5' } as never);
 
-    await expect(planBranchFromCommit(executor, 'm5', { sourceBranchId: 'mirror' })).resolves.toEqual({
+    await expect(planBranchFromCommit(executor, SCOPE, 'm5', { sourceBranchId: 'mirror' })).resolves.toEqual({
       ok: true,
-      forkPoint: FORK_POINT
+      position: POSITION
     });
     expect(vi.mocked(readActiveBranchToken)).not.toHaveBeenCalled();
     expect(vi.mocked(assertCommitGraphIntact)).toHaveBeenCalledWith(executor, 'mirror');
@@ -84,7 +98,7 @@ describe('planBranchFromCommit', () => {
   });
 
   it('不给源分支：判定落在激活分支上', async () => {
-    await planBranchFromCommit(executor, 'c1');
+    await planBranchFromCommit(executor, SCOPE, 'c1');
 
     expect(vi.mocked(assertCommitGraphIntact)).toHaveBeenCalledWith(executor, 'main');
     expect(vi.mocked(readCommitBranchRef)).toHaveBeenCalledWith(executor, 'main');
@@ -93,7 +107,10 @@ describe('planBranchFromCommit', () => {
   it('不在 HEAD 可达父链上：unreachable_target，不读分叉点', async () => {
     vi.mocked(isCommitReachable).mockResolvedValue(false);
 
-    await expect(planBranchFromCommit(executor, 'c1')).resolves.toEqual({ ok: false, reason: 'unreachable_target' });
+    await expect(planBranchFromCommit(executor, SCOPE, 'c1')).resolves.toEqual({
+      ok: false,
+      reason: 'unreachable_target'
+    });
     expect(vi.mocked(readCommitForkPoint)).not.toHaveBeenCalled();
   });
 
@@ -101,7 +118,7 @@ describe('planBranchFromCommit', () => {
     vi.mocked(isCommitReachable).mockResolvedValue(false);
     vi.mocked(isBeyondShallowBoundary).mockResolvedValue(true);
 
-    await expect(planBranchFromCommit(executor, 'c0')).resolves.toEqual({
+    await expect(planBranchFromCommit(executor, SCOPE, 'c0')).resolves.toEqual({
       ok: false,
       reason: 'beyond_shallow_boundary'
     });
@@ -112,21 +129,58 @@ describe('planBranchFromCommit', () => {
   it('提交没有分叉点记录：fork_point_unknown', async () => {
     vi.mocked(readCommitForkPoint).mockResolvedValue(undefined);
 
-    await expect(planBranchFromCommit(executor, 'c1')).resolves.toEqual({ ok: false, reason: 'fork_point_unknown' });
+    await expect(planBranchFromCommit(executor, SCOPE, 'c1')).resolves.toEqual({
+      ok: false,
+      reason: 'fork_point_unknown'
+    });
     expect(vi.mocked(isForkPointLineageRewritten)).not.toHaveBeenCalled();
   });
 
   it('提交之后的撤销 / 重做改过那段谱系：history_rewritten', async () => {
     vi.mocked(isForkPointLineageRewritten).mockResolvedValue(true);
 
-    await expect(planBranchFromCommit(executor, 'c1')).resolves.toEqual({ ok: false, reason: 'history_rewritten' });
+    await expect(planBranchFromCommit(executor, SCOPE, 'c1')).resolves.toEqual({
+      ok: false,
+      reason: 'history_rewritten'
+    });
+  });
+
+  describe('提交时所在的分支已经删掉，记下的分叉点指空', () => {
+    beforeEach(() => vi.mocked(isForkPointDangling).mockResolvedValue(true));
+
+    it('在源分支上按数据找回位置：交回新位置与要改指的那一行，不再拿旧记录核对回滚状态', async () => {
+      const position = { branchId: 'mirror', changeId: 21 };
+      vi.mocked(locateCommitPosition).mockResolvedValue({ kind: 'found', position });
+
+      await expect(planBranchFromCommit(executor, SCOPE, 'c1', { sourceBranchId: 'mirror' })).resolves.toEqual({
+        ok: true,
+        position,
+        dangling: FORK_POINT
+      });
+      expect(vi.mocked(locateCommitPosition)).toHaveBeenCalledWith(executor, SCOPE, {
+        branchId: 'mirror',
+        headCommitId: 'c3',
+        commitId: 'c1'
+      });
+      expect(vi.mocked(isForkPointLineageRewritten)).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['rewritten', 'history_rewritten'],
+      ['never_applied', 'fork_point_unknown'],
+      ['undecidable', 'fork_point_unknown']
+    ] as const)('找不回来（%s）：%s，不建', async (kind, reason) => {
+      vi.mocked(locateCommitPosition).mockResolvedValue({ kind });
+
+      await expect(planBranchFromCommit(executor, SCOPE, 'c1')).resolves.toEqual({ ok: false, reason });
+    });
   });
 
   it('当前分支的提交图已损坏：照原样抛，不判可达', async () => {
     const corrupted = new AiaoRxError('graph corrupted');
     vi.mocked(assertCommitGraphIntact).mockRejectedValue(corrupted);
 
-    await expect(planBranchFromCommit(executor, 'c1')).rejects.toBe(corrupted);
+    await expect(planBranchFromCommit(executor, SCOPE, 'c1')).rejects.toBe(corrupted);
     expect(vi.mocked(isCommitReachable)).not.toHaveBeenCalled();
   });
 });

@@ -237,18 +237,15 @@ describe('多次 Pull/Push 操作测试', () => {
       todo.title = `${testPrefix}-pushable-count-1`;
       await todo.save();
 
-      // push 前检查
-      await new Promise(resolve => setTimeout(resolve, 50));
-      const countBefore = await firstValueFrom(rx.versionManager.pushableCount$);
-      expect(countBefore).toBeGreaterThan(0);
+      // push 前检查：写入之后隔一小段时间才重算，轮询到收敛
+      const pushableCount = () => firstValueFrom(rx.versionManager.pushableCount$);
+      await expect.poll(pushableCount, { timeout: 5000 }).toBeGreaterThan(0);
 
       // 推送。
       await rx.syncManager.push();
 
       // push 后检查
-      await new Promise(resolve => setTimeout(resolve, 50));
-      const countAfter = await firstValueFrom(rx.versionManager.pushableCount$);
-      expect(countAfter).toBe(0);
+      await expect.poll(pushableCount, { timeout: 5000 }).toBe(0);
     });
   });
 

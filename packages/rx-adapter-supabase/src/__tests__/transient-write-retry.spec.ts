@@ -327,6 +327,24 @@ describe('Supabase 写路径的错误分类（RV-001）', () => {
     expect(isNetworkError(error)).toBe(false);
   });
 
+  // US-250：服务端没登记这张表、缺这一列时，报错说得出是哪张表哪一列、该怎么办，应用拿到的要一字不少
+  it('推送内容跟服务端的表对不上（RX002）：表名、列名与处理办法原样抛出，不重试也不算离线', async () => {
+    const message = 'rx: push integrity violation (unknown_column): public.todo.color id=t1';
+    const hint = 'run the upgrade script generated from your entities: it adds the column; or stop sending it';
+    const details =
+      '{"op": "UPDATE", "table": "todo", "column": "color", "reason": "unknown_column", "schema": "public", "entityId": "t1"}';
+    const { adapter, rpc } = createRpcAdapter([
+      { data: null, error: { message, code: 'RX002', details, hint }, status: 400 }
+    ]);
+    const error = await adapter.mergeChanges(emptyActions()).catch((e: unknown) => e);
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(error).toBeInstanceOf(SupabaseDataError);
+    expect(error).toMatchObject({ code: 'RX002', details });
+    expect((error as Error).message).toBe(`Failed to merge changes: ${message} (hint: ${hint})`);
+    expect(isNetworkError(error)).toBe(false);
+  });
+
   it('重试过后按最后一次响应的 code 抛出，不沿用前几次的', async () => {
     const { adapter, rpc } = createRpcAdapter([
       { data: null, error: { ...TRANSIENT_ERROR, code: 'PGRST000' }, status: 502 },

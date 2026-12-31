@@ -120,3 +120,25 @@ export async function pullAncestorBranchChanges(
     branchIds
   );
 }
+
+/**
+ * 从 `sinceId` 之后逐页拉到 `throughId` 为止（含）。
+ *
+ * @param pullPage - 读下一页
+ * @param range - 起止 id 与页长
+ * @returns 这一段的全部变更，按 id 递增
+ */
+export async function pullThrough(
+  pullPage: (afterId: number) => Promise<RemoteChange[]>,
+  range: { readonly sinceId: number; readonly throughId: number; readonly limit: number }
+): Promise<RemoteChange[]> {
+  const collected: RemoteChange[] = [];
+  let afterId = range.sinceId;
+  for (;;) {
+    const page = await pullPage(afterId);
+    collected.push(...page.filter(change => change.id <= range.throughId));
+    const last = page.at(-1)?.id;
+    if (last === undefined || page.length < range.limit || last >= range.throughId) return collected;
+    afterId = last;
+  }
+}

@@ -376,8 +376,8 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 变成噪音源。符号取**实际发起该次批量重写的最内层具名函数**，不是把调用委托出去的公开门面方法——门面方法
 本身不出现在扫描结果里，用它当键会让漂移门禁永远匹配不上。
 
-文件一列只写**基名**：#1~#6 在 `@aiao/rx-plugin-history/src/`，#7~#9、#12~#14 在 `@aiao/rx-plugin-sync/src/`，#10 / #11 与 #15~#17 在
-`@aiao/rx-plugin-working-tree/src/`；登记键必须跨包搬迁存活，所以不含目录。登记表本身在
+文件一列只写**基名**：#1~#6 在 `@aiao/rx-plugin-history/src/`，#7~#9、#12~#14 与 #18 在 `@aiao/rx-plugin-sync/src/`，
+#10 / #11 与 #15~#17 在 `@aiao/rx-plugin-working-tree/src/`；登记键必须跨包搬迁存活，所以不含目录。登记表本身在
 [trusted-write-intent.ts](../../packages/rx/src/trusted-write/trusted-write-intent.ts)——它是 `declareTrustedWrite()`
 的准入名单，而那道门禁在核心。下表按符号登记，与代码实际调用点一一对应：
 
@@ -385,21 +385,22 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | --- | --------------------------- | -------------------------------- | --------------------------------- | ---- | ------------- | -------------- |
 | 1   | `VersionManager.ts`         | `#switch_once`                   | `adapter.switchBranch`            | 733  | 分支物化      | **不产生**     |
 | 2   | `restore-entity.ts`         | `restore_entity`                 | `executor.mergeChanges(…, false)` | 99   | 实体恢复      | **必须产生**   |
-| 3   | `HistoryManager.ts`         | `invalidateRedoStack`            | `adapter.switchBranch`            | 788  | redo 失效标记 | **不产生**     |
-| 4   | `undo-redo-apply.ts`        | `applyUndoRedoHistories`         | `adapter.switchBranch`            | 264  | 撤销 / 重做   | **必须产生**   |
-| 5   | `merge-branch.ts`           | `merge_branch`（逐条分支）       | `executor.mergeChanges(…, false)` | 239  | 逐条合并      | **必须产生**   |
-| 6   | `merge-branch.ts`           | `merge_branch`（压缩分支）       | `executor.mergeChanges(…, false)` | 280  | 压缩合并      | **必须产生**   |
-| 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 415  | `remote_sync` | **必须产生**   |
-| 8   | `pull-repository.ts`        | `pullSingleRepository`           | `executor.mergeChanges(…, true)`  | 828  | `remote_sync` | **必须产生**   |
+| 3   | `HistoryManager.ts`         | `invalidateRedoStack`            | `adapter.switchBranch`            | 840  | redo 失效标记 | **不产生**     |
+| 4   | `undo-redo-apply.ts`        | `applyUndoRedoHistories`         | `adapter.switchBranch`            | 389  | 撤销 / 重做   | **必须产生**   |
+| 5   | `merge-branch.ts`           | `merge_branch`（逐条分支）       | `executor.mergeChanges(…, false)` | 285  | 逐条合并      | **必须产生**   |
+| 6   | `merge-branch.ts`           | `merge_branch`（压缩分支）       | `executor.mergeChanges(…, false)` | 328  | 压缩合并      | **必须产生**   |
+| 7   | `pull-batch.ts`             | `pullBatchOnce`                  | `executor.mergeChanges(…, true)`  | 571  | `remote_sync` | **必须产生**   |
+| 8   | `pull-repository.ts`        | `pullSingleRepository`           | `executor.mergeChanges(…, true)`  | 842  | `remote_sync` | **必须产生**   |
 | 9   | `cleanup-expired.ts`        | `cleanupExpired`                 | `executor.mergeChanges(…, true)`  | 217  | `remote_sync` | **必须产生**   |
 | 10  | `materialize-branch.ts`     | `switchWithMaterialization`      | `adapter.switchBranch`            | 322  | 分支物化      | **不产生**     |
 | 11  | `materialize-branch.ts`     | `applyMaterializedActions`       | `executor.mergeChanges(…, true)`  | 369  | 分支物化      | **不产生**     |
-| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 1840 | `remote_sync` | **必须产生**   |
-| 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 741  | `remote_sync` | **必须产生**   |
-| 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 104  | `remote_sync` | **必须产生**   |
+| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 2472 | `remote_sync` | **必须产生**   |
+| 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 856  | `remote_sync` | **必须产生**   |
+| 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 110  | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |
 | 16  | `restore-command.ts`        | `rewriteProjectionToTarget`      | `executor.mergeChanges(…, false)` | 415  | 工作树投影    | **不产生**     |
 | 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 693  | 远端提交导入  | **不产生**     |
+| 18  | `pending-parents.ts`        | `declareRestatements`            | `adapter.transaction`             | 758  | 变更日志补记  | **不产生**     |
 
 同一文件里语义不同的两个策略分支（#5 / #6）各占一行，合并成一行会让其中一条策略失去登记；同理
 `pull-batch.ts`、`pull-repository.ts`、`bucketed-pull.ts` 与 `bucketed-scope-cleanup.ts` 是不同文件里的独立调用点，不得合并成一行。
@@ -434,6 +435,14 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
   打空的 UPDATE / DELETE 静默落空。所以 `mergeChanges` 之前，第一父链上每个单元写之前的那一行都要与叠到它时的业务行对得上，
   对不上即零写入的 `precondition_mismatch`（规则见 `import-precondition.ts`）。
 
+**#18 是拉取往变更日志里补记。** 别人的改动遇上本机没推的，两边都留。别人删了文件夹、本机往里面放了还没推的文件：文件夹留着，日志里补一条新建等着推；
+别人重建的行，唯一值在本机已经给了别的行：照旧删着，日志里补一条删除。两处裁决：
+
+- **入口是投影重写，不产生单元**：业务行一列都没动，行本来就在（或本来就不在）HEAD 里。不自报的话，挂载点 1 把补的那条当成用户刚写的，
+  工作树多出一条与 HEAD 对不上的条目，放弃改动会把文件夹删掉。
+- **声明挂在整笔事务上，写在最后一次 `mergeChanges` 之后**：#7 / #8 / #13 在同一个事务里各自取走自己的声明，剩下的变更行只有补记的。
+  写在前面会先被 `mergeChanges` 取走。
+
 **restore 那一行的文件是 `restore-entity.ts` 而不是 `VersionManager.ts`，写原语是 `mergeChanges` 而不是
 `adapter.switchBranch`**：`VersionManager.restoreEntity()` 只是把调用委托给 `restore_entity()`，而后者
 [明确不能走 `switchBranch`](../../packages/rx-plugin-history/src/restore-entity.ts)——各适配器 `switch_branch` 的第一步
@@ -443,12 +452,12 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
 `undo-redo-apply.ts · applyUndoRedoHistories`，而不是 `HistoryManager.ts · #apply_undo_redo_histories`——后者只是委托门面，
 真正的 `adapter.switchBranch` 在前者内。
 
-**登记表跨两个写原语**：#1 / #3 / #4 / #10 走 `switchBranch`，其余走 `mergeChanges`。**只在 `mergeChanges` 上挂门禁会
+**批量重写跨两个写原语**：#1 / #3 / #4 / #10 走 `switchBranch`，其余走 `mergeChanges`（#18 不是批量重写，见上）。**只在 `mergeChanges` 上挂门禁会
 整体漏掉撤销与分支物化面。** metadata-only 接管路径两边各占一行：它自己发起一次 `adapter.switchBranch()`（#10），
 把物化屏障放进那次切换的 `prepare`，物化与切 active 同一个事务；屏障里落投影的 `executor.mergeChanges` 另登 #11。
 挂载点 3 在调 `prepare` 之前同步取走 #10 的声明，屏障里每一批 #11 再由挂载点 2 各自取走，两张声明互不相碰。
-`adapter.transaction` 仍是登记表认得的原语（没声明的 `transaction()` 是普通 CRUD，只在自报了意图时才进本表），
-但登记表里没有一行用它。
+`adapter.transaction` 也是登记表认得的原语（没声明的 `transaction()` 是普通 CRUD，只在自报了意图时才进本表），
+用它的只有 #18：一笔事务报了意图，里面剩下的变更行就都照它判，所以只给除了补记之外不写别的变更的事务用。
 
 **`mergeChanges` 那 13 行全部绑在事务执行器上，没有一行绑适配器实例。** 声明存在一个 WeakMap 里，每个作用域只存一条；
 而工作树的 `interceptMergeChanges()` 是排队拿到事务之后才取声明的。绑适配器实例时两个并发的 `mergeChanges` 会互相覆盖——
@@ -461,7 +470,7 @@ ChangeSet 是相对第一父的增量，侧枝对这条线的影响已经折进�
 与本表的「行」一起刷新。40 行够一次重构在函数内挪位置，不够它挪出一个函数。
 
 **静态扫描跑在 `pnpm audit:callsite-drift`（[working-tree-callsite-drift.mjs](../../scripts/audit/working-tree-callsite-drift.mjs)）里**，
-扫的是整个 `packages/`——17 处声明与 8 处 QueryCache 批量写分散在 rx / rx-plugin-history / rx-plugin-sync /
+扫的是整个 `packages/`——18 处声明与 8 处 QueryCache 批量写分散在 rx / rx-plugin-history / rx-plugin-sync /
 rx-plugin-working-tree / rx-plugin-querycache 五个包里，只扫单个包的门禁会全绿地什么都看不见。本表前 6 列由
 [trusted-callsite-registry.spec.ts](../../packages/rx/src/__tests__/trusted-write/trusted-callsite-registry.spec.ts) 与登记表逐格比对
 （它另外断言核心自身零受信写、零批量写），第 7 列由 [trusted-callsite-capture.spec.ts](../../packages/rx-plugin-working-tree/src/__tests__/working-tree/trusted-callsite-capture.spec.ts)
@@ -883,7 +892,7 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
     HEAD + WorkingTreeEntry 重放。意图标记登记表与代码实际调用点一致——存在未登记的
     `adapter.switchBranch` / **本地重载 `mergeChanges` 的任意调用点**（`adapter.` 与 `executor.` 两种接收者，
     `disableTriggers` 真假**都算**）/ `upsertMany` / `deleteByIds` 调用点即门禁失败。
-    `disableTriggers` 在登记表里是**分类依据**，不是扫描的筛选条件：17 行登记里有 6 行是 trigger 开启的
+    `disableTriggers` 在登记表里是**分类依据**，不是扫描的筛选条件：18 行登记里有 6 行是 trigger 开启的
     `mergeChanges(…, false)`（`merge_branch` 的两个策略分支、`restore_entity`、discard / restore 的回写与远端提交导入），按 `disableTriggers` 过滤
     会让门禁漏验这 6 行。后两个方法的登记项以**目标实体的 `sync.type`** 为准：
     QueryCache 实体登记为放行，版本化实体登记为拒绝；漂移扫描 MUST 能报出「调用 `upsertMany`
@@ -895,27 +904,29 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
 
 ### 门禁现状
 
-以代码快照 `892c8a67` 与 CI 运行 51514695151（提交 `1c865503`）、51376704295（`main` 的 `595bb8c7`）、51532508524（提交 `326469b6`，只取其中六后端套件与基准的任务）为准。
+以代码快照 `892c8a67` 与 CI 运行 51514695151（提交 `1c865503`）、51376704295（`main` 的 `595bb8c7`）、51532508524（提交 `326469b6`，只取其中六后端套件与基准的任务）为准；
+门禁 3、5、12 另以运行 51668181862（提交 `61f1de7e`）为准。
 「满足」的条目在发布提交上仍要有一次全绿。有一条不满足，本 Epic 就不关闭。
 
-| 门禁 | 结论     | 已有证据                                                                                                                                                                      | 还缺什么                                                                                                                                                                                                                                                                                                                  |
-| ---- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | 部分满足 | 两条判据、上一 tag 比对与 CI 接线都在，用例逐条通过；0.0.29 对真实 `v0.0.28` 走通迁移门禁（改名前仓库的运行 49292828620）。清单为 `normal` 时 `bridge.tag` 为 null 是规则本身 | [迁移发布的关闭条件](../release-plan.md#迁移发布的关闭条件)里旧 bundle 策略、真实旧库升级两行没有验收记录；0.0.30 的 9→10 没有单独的验收记录                                                                                                                                                                              |
-| 2    | 部分满足 | 四个故事都是 Done，边界表逐条有归属，三端 API 对称、双标签页用例通过                                                                                                          | US-308 US1-AC12「拉取 → 刷新 → 切走再切回 → `status()` / `diff()`」全链路用例；US1-AC5 两条分支都有改动的 A→B→A→B；US-305 US2-AC6 草稿隔离用例；纯键盘恢复、冲突与分支过期的读屏播报、放弃（discard）菜单项的键盘走查                                                                                                     |
-| 3    | 部分满足 | 六个后端都有回滚用例，半个 commit、半个事务、半清空的工作树都不出现；刷新后未提交修改与历史仍在；真的关页、恢复后刷新见[补的用例](#补的用例)                                  | [补的用例](#补的用例)在 CI 上的一次全绿                                                                                                                                                                                                                                                                                   |
-| 4    | 满足     | 六个后端的两个套件在两个提交上都全过、没有跳过（capture 45 条、commit 93 条）                                                                                                 | 无                                                                                                                                                                                                                                                                                                                        |
-| 5    | 部分满足 | 点名的用例在 `commit.suite.ts`，返回 `CommitConflict` 且零落地；双页面切换竞争在 Web Locks 协调下 200 次切换、200 次保存无写错；两条真实连接见[补的用例](#补的用例)           | [补的用例](#补的用例)在 CI 上的一次全绿；`enable()` 返回到另一连接装上钩子之间的写入不会被捕获，是已知窗口                                                                                                                                                                                                                |
-| 6    | 不满足   | 单元测试与「加密列出现明文就拒绝提交」的运行时断言。没有发现泄漏                                                                                                              | 在真实加密后端上导出 commit、working-tree、restore 三处的系统表并扫描明文哨兵；`scanForPlaintext()` 目前没有工作树用例调用，`commit-encryption.spec.ts` 与 `entry-encryption.spec.ts` 文件头写的「由它做」与代码不符                                                                                                      |
-| 7    | 不满足   | 相对回归在普通 CI 通过                                                                                                                                                        | 绝对 p95 从没有评估过：CI 固定带 `--no-gate`，没有任何入口传 `--release`，没有指定固定性能机，`evaluateAbsoluteGate` 没有单测                                                                                                                                                                                             |
-| 8    | 不满足   | 框架包负向规则、不复活旧导出、没有 `Index*` 都成立，`audit:api-surface` 每轮 CI 都跑                                                                                          | 插件包主入口 237 个导出里 136 个没有 `Commit*` / `WorkingTree*` 前缀，门禁脚本也明确不管插件包；核心的 `TrustedWriteIntent`、`TRUSTED_CALLSITE_REGISTRY`、`declareTrustedWrite`、`installWorkingTreeCapture` 等既无前缀也没登记例外。条文与现状二选一，待 owner 定，见[路线图](../roadmap.md#epic-006-发布门禁还缺的证据) |
-| 9    | 满足     | 中文六项与 `origin=remote_sync` 齐全；英文工作树指南与中文对齐，写明恢复与放弃会改写业务表、`target.entities` 的现行含义与全部拒绝原因；33 篇迁移页都有英文版                 | 无                                                                                                                                                                                                                                                                                                                        |
-| 10   | 部分满足 | 登记表 17 行与代码一致，漂移扫描与六后端套件通过                                                                                                                              | 启用工作树后调用真实的 `pull()`、autoSync、`pullRepository()`、`bulkSync()`、`cleanupExpired()` 再核对条目与重放的用例；现有用例只声明意图、直接调写原语                                                                                                                                                                  |
-| 11   | 满足     | 分支基数、首次物化、恢复预检的用例在两个提交上都通过                                                                                                                          | 无                                                                                                                                                                                                                                                                                                                        |
-| 12   | 部分满足 | 三条入口都有用例，HEAD 损坏在六个后端都拒绝，不改指针、不删记录；孤立损坏能单独隔离；`restore()` 遇到祖先损坏见[补的用例](#补的用例)                                          | [补的用例](#补的用例)在 CI 上的一次全绿                                                                                                                                                                                                                                                                                   |
+| 门禁 | 结论     | 已有证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 还缺什么                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | 部分满足 | 两条判据、上一 tag 比对与 CI 接线都在，用例逐条通过；0.0.29 对真实 `v0.0.28` 走通迁移门禁（改名前仓库的运行 49292828620）。清单为 `normal` 时 `bridge.tag` 为 null 是规则本身                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | [迁移发布的关闭条件](../release-plan.md#迁移发布的关闭条件)里旧 bundle 策略、真实旧库升级两行没有验收记录；0.0.30 的 9→10 没有单独的验收记录                                                                                                                                                                                                                                                                           |
+| 2    | 部分满足 | 四个故事都是 Done，边界表逐条有归属，三端 API 对称、双标签页用例通过；US-308 US1-AC12 的往返半边（拉取 → 刷新 → 切走 → 切回，条目、来源、修订号与业务行不变）见 [branch-materialization-sync.spec.ts](../../packages/rx-adapter-sqlite-wasm/src/__tests__/branch-materialization-sync.spec.ts)；US1-AC5 的 A → B → A → B 在六后端共用的[分支套件](../../packages/rx-plugin-working-tree/src/working-tree/testing/branches.suite.ts)；US-305 US2-AC6 草稿隔离见 [workspace.browser.spec.ts](../../packages/rx-plugin-workspace/src/__tests__/workspace.browser.spec.ts)；纯键盘恢复与放弃、冲突、分支过期和会话分叉的播报，用例在三份 `working-tree.a11y.spec.ts` | **已写明的限制，与 US-308 US1-AC12 的关系待用户决定**：`main` 拉取之后切到另一条分支，拉来的改动留在业务表里，而那边的工作树是干净的（同一文件里用 `it.fails` 标住），见[拉来的内容切分支后带过去](#拉来的内容切分支后带过去)；真人听读屏（待人工）；分支行的右键菜单（复制分支名、在新工作树检出、删除分支）在 macOS 上用键盘打不开，其中删除分支和复制分支名没有别的键盘入口，Angular 工作树行右键里的复制名称也一样 |
+| 3    | 满足     | 六个后端都有回滚用例，半个 commit、半个事务、半清空的工作树都不出现；刷新后未提交修改与历史仍在；真的关页、恢复后刷新见[补的用例](#补的用例)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 无                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 4    | 满足     | 六个后端的两个套件在两个提交上都全过、没有跳过（capture 45 条、commit 93 条）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 无                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 5    | 满足     | 点名的用例在 `commit.suite.ts`，返回 `CommitConflict` 且零落地；双页面切换竞争在 Web Locks 协调下 200 次切换、200 次保存无写错；两条真实连接见[补的用例](#补的用例)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 无；`enable()` 返回到另一连接装上钩子之间的写入不会被捕获，是已知窗口                                                                                                                                                                                                                                                                                                                                                  |
+| 6    | 不满足   | 单元测试与「加密列出现明文就拒绝提交」的运行时断言。没有发现泄漏                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 在真实加密后端上导出 commit、working-tree、restore 三处的系统表并扫描明文哨兵；`scanForPlaintext()` 目前没有工作树用例调用，`commit-encryption.spec.ts` 与 `entry-encryption.spec.ts` 文件头写的「由它做」与代码不符                                                                                                                                                                                                   |
+| 7    | 不满足   | 相对回归在普通 CI 通过                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 绝对 p95 从没有评估过：CI 固定带 `--no-gate`，没有任何入口传 `--release`，没有指定固定性能机，`evaluateAbsoluteGate` 没有单测                                                                                                                                                                                                                                                                                          |
+| 8    | 不满足   | 框架包负向规则、不复活旧导出、没有 `Index*` 都成立，`audit:api-surface` 每轮 CI 都跑                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 插件包主入口 237 个导出里 136 个没有 `Commit*` / `WorkingTree*` 前缀，门禁脚本也明确不管插件包；核心的 `TrustedWriteIntent`、`TRUSTED_CALLSITE_REGISTRY`、`declareTrustedWrite`、`installWorkingTreeCapture` 等既无前缀也没登记例外。条文与现状二选一，待 owner 定，见[路线图](../roadmap.md#epic-006-发布门禁还缺的证据)                                                                                              |
+| 9    | 满足     | 中文六项与 `origin=remote_sync` 齐全；英文工作树指南与中文对齐，写明恢复与放弃会改写业务表、`target.entities` 的现行含义与全部拒绝原因；33 篇迁移页都有英文版                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 无                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 10   | 部分满足 | 登记表 18 行与代码一致，漂移扫描与六后端套件通过；启用工作树后经公开入口调 `pull()`（含 `repositoryFilter`）、`pullRepository()`、`sync()`、`syncRepository()`、`bulkSync()`、`cleanupExpired()`，条目、来源、计数与重放都对得上，见 [working-tree-sync-entries.spec.ts](../../packages/rx-adapter-pglite/src/__tests__/working-tree-sync-entries.spec.ts)（PGlite）；从已提交的分支分出来、第一次在上面拉取的那几条另在 [branch-materialization-sync.spec.ts](../../packages/rx-adapter-sqlite-wasm/src/__tests__/branch-materialization-sync.spec.ts)（sqlite-wasm）上跑。代码里没有 autoSync 入口：远端实时事件只累计待拉数，不写业务表，用例钉住这一点       | 拉取之后切走，业务表与 HEAD 加条目对不上，是已写明的限制，待用户决定，见门禁 2；**已知缺陷**：按分区同步的仓库，新分支第一次拉取仍从快照开始，读代码看会把已有的行记成 `insert`，没有实测                                                                                                                                                                                                                              |
+| 11   | 满足     | 分支基数、首次物化、恢复预检的用例在两个提交上都通过                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 无                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 12   | 满足     | 三条入口都有用例，HEAD 损坏在六个后端都拒绝，不改指针、不删记录；孤立损坏能单独隔离；`restore()` 遇到祖先损坏见[补的用例](#补的用例)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 无                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 #### 补的用例
 
-门禁 3、5、12 在 2026-12-24 补的用例。只在本机逐文件跑过，还没有 CI 运行，所以上表的结论先不改。
+门禁 3、5、12 补的用例，在 CI 运行 51668181862 上全部通过：六个后端的 `worktree-conformance.spec.ts` 各 72 条，
+`working-tree-closing-page.spec.ts` 与 `working-tree-cross-connection.spec.ts` 各 5 条，没有跳过。
 
 - **`restore()` 遇到祖先损坏（门禁 12）**：[worktree.suite.ts](../../packages/rx-plugin-working-tree/src/working-tree/testing/worktree.suite.ts)
   「restore()：目标健康、更早的祖先损坏时拒绝——不建会话、不改数据，分支落成 corrupted_read_only」，六个后端都跑这个套件。
@@ -929,6 +940,21 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
 - **两条连接的提交冲突（门禁 5）**：[working-tree-cross-connection.spec.ts](../../packages/rx-adapter-wa-sqlite/src/__tests__/working-tree-cross-connection.spec.ts)
   「另一条连接在 status() 与 commit() 之间写入」下的两条：B 只保存、B 保存并提交，A 都收到 `CommitConflict`、什么都没落库，重读后能再提交。
   两条连接是同一个页面里的两个实例，各开各的 SQLite 连接，不是两个页面。
+
+#### 拉来的内容切分支后带过去
+
+切换只按变更日志算增量，拉取落下的行不进日志，所以切走时不撤掉，另一条分支的业务表里也有它们，那边的工作树却是干净的。
+[工作树文档](../../website/docs/plugins/rx-plugin-working-tree/README.md)从 `0.0.30` 起就写明「不进变更日志的写会被带上」，
+没启用工作树的项目也一样。**改不改由用户定**，定之前不动代码。下面的修法只读过代码，没有试写。
+
+- **倾向的修法**：拉取落库的同一个事务里，把应用的内容也记进变更日志，带上远端 id、算已推送。切换照现有的折叠就能撤掉、再放回来，
+  没启用工作树的项目一起修好。
+- **要不要改表结构**：不要，也不动 schema 版本与持久化标识；变的是变更日志里会有哪些行。
+- **影响面**：变更日志变大；撤销栈、待推数、过期清理、合并与分支对比要逐处确认不把这些行当成本地改动；
+  从历史变更或历史提交建的分支，接过来的拉取进度要改成分叉点那一刻的（现在接的是父分支此刻的进度，见 `fork-watermark.ts`）；
+  上面那段文档与 [epic-012](epic-012-p2p-lan-collaboration.md) 的「拉到他人的变更时不写本地变更日志」要改。
+- **旧库**：升级前已经拉下来的内容没有记录，分不清是哪条分支拉的，只能照旧带着。
+- **没选的修法**：只在启用工作树时按「提交加未提交条目」算两条分支的差。不动变更日志，但没启用的项目修不到，切换也会变慢。
 
 ## 与既有 Epic 的边界
 

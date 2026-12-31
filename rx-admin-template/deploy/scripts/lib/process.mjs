@@ -1,8 +1,10 @@
 /**
- * 子进程与 HTTP 的小工具：本地预演的脚本用它们调用 docker compose、Nx 目标与栈里的各个接口。
+ * 子进程与 HTTP 的小工具：本地预演的脚本用它们调用 docker compose、协作包的命令、Nx 目标与栈里的各个接口。
  * 子进程的环境显式传入；失败时只报命令名与退出码，不把环境变量（含密钥）写进错误消息。
  */
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { composeFile, composeProject, envFile, workspaceRoot } from './paths.mjs';
 
 /**
@@ -77,6 +79,22 @@ export function nx(args, env = {}) {
   return run('pnpm', ['nx', ...args], {
     env: { ...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_TUI: 'false', ...env }
   });
+}
+
+const require = createRequire(import.meta.url);
+const collaborationManifest = '@aiao/rx-collaboration/package.json';
+
+/**
+ * 运行协作包的命令 `rx-admin-collaboration`（安装、初始化、登记数据模式等部署期的一次性任务），位置取自安装好的包声明的 `bin`。它跑的是
+ * 构建产物：在本仓库里，用到它的 Nx 目标要依赖 `rx-collaboration:build`。
+ * @param {string[]} args 任务的参数，例如 `['--install']`；空数组是初始化
+ * @param {Record<string, string>} [env] 任务要的环境变量，见协作包 README
+ * @param {{ quiet?: boolean }} [options] `quiet` 见 {@link run}
+ */
+export function collaboration(args, env = {}, options = {}) {
+  const { bin } = require(collaborationManifest);
+  const command = path.resolve(path.dirname(require.resolve(collaborationManifest)), bin['rx-admin-collaboration']);
+  return run(process.execPath, [command, ...args], { ...options, env: { ...process.env, ...env } });
 }
 
 /** 带超时的 fetch：本机接口都应在几秒内应答。 */

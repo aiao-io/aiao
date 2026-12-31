@@ -42,6 +42,30 @@
         "kind": "value"
       },
       {
+        "name": "EntityTableMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityTableProperty",
+        "kind": "type"
+      },
+      {
+        "name": "EntityTableRelation",
+        "kind": "type"
+      },
+      {
+        "name": "EntityTablesOptions",
+        "kind": "type"
+      },
+      {
+        "name": "entityTablesSql",
+        "kind": "value"
+      },
+      {
+        "name": "EntityTableSync",
+        "kind": "type"
+      },
+      {
         "name": "InvitationsOptions",
         "kind": "type"
       },

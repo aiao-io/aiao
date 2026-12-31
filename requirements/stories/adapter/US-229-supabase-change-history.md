@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-12-26
 tags: [adapter, supabase, sql, history, audit, security]
 ---
 
@@ -85,6 +85,8 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+AC#2、AC#14 的粒度由 [US-250](./US-250-server-written-change-log.md) 接替：一次推送里同一条记录改几次，历史合成一条，快照取自真正落库的行；没有改到行就没有历史。
+
 验收证据：
 
 | AC         | 证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -115,7 +117,7 @@ INVEST 检查清单:
 
 - **索引**按 `(namespace, entity, "entityId", id)`：读取按 `id` 升序翻页，`id` 即写入顺序，不用 `createdAt`。
 - **写入点**：直写在 `rx_log_change_trigger` 里每写一条日志就经 `rx_record_change_history` 记一条（diff 在换区分支之前算好，换区记成新区的 UPDATE）。推送与级联在 `rx_insert_changes` 里：日志仍是一条集合式 `INSERT … RETURNING`（实时通知按语句聚合，逐行插会把 200 条一批的通知拆散），历史随后按 `(clientId, localId)`、隐式日志按 `(namespace, entity, entityId, type)` 与返回的日志 id 配对，一次插入。`rxHistory` / `rxHistoryType` / `rxHistorySource` 只由函数自己打，载荷带进来的一律摘掉。只记 main：非 main 推送只写日志。
-- **粒度**：历史跟源变更一一对应，与日志同口径。一次推送里同一实体的多条变更（新建之后又改）各记一条；业务表收到的是本机压缩后的一次写，历史记的是逻辑上的每次修改。AC#2 的「每个生效的实体一条」按「每条生效的源变更一条」实现。
+- **粒度**（0.1.0 之前，之后见上面的 US-250）：历史跟源变更一一对应，与日志同口径。一次推送里同一实体的多条变更（新建之后又改）各记一条；业务表收到的是本机压缩后的一次写，历史记的是逻辑上的每次修改。AC#2 的「每个生效的实体一条」按「每条生效的源变更一条」实现。
 - **快照**：推送的前后快照取 `rx_mutations` 已经固化的 `beforeData` / `afterData`；JSON 的 `null` 正文存成 SQL `NULL`。`actor` 取 `auth.uid()`，`role` 取 `auth.role()`；`service_role` 与没有会话的直连 `actor` 为 `NULL`。
 - **平台默认判定** `rx_caller_can_edit_default`：未分区实体按表级 `UPDATE`；分区实体只认调用者自己的 `user:<auth.uid()>` 区。caller buckets 是「读得到的区」，不等于「能编辑的区」，所以不拿它做默认。未分区实体的默认比按行的 RLS 宽，文档提示按行限制编辑的表要覆盖。
 - **demo 覆盖**在 `catalog-demo.sql`：`CatalogItem` 按 `demo_tenant_members` 判定，其余交回默认。重新执行 04 会把判定恢复成默认，demo 与部署方都要在升级之后重新加载覆盖（迁移文档第 2 步）。

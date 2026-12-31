@@ -108,6 +108,8 @@ INVEST 检查清单:
 
 `createBranchFromCommit(branchId, commitId)` 使用提交时冻结的 `CommitForkPoint`，共享该提交之前的历史，创建空工作树而不自动切换。
 `checkBranchFromCommit()` 返回预检结果：`unreachable_target`、`fork_point_unknown` 或 `history_rewritten`；不从提交单元猜测日志分叉点。
+提交时所在的分支已删除、提交仍在源分支历史里时，记下的分叉点指空：改在源分支的变更日志上找数据与该提交逐字段相同的位置，
+建分支时把记录改指过去；找不到就按上面的成因拒绝（[`commit-position.ts`](../../../packages/rx-plugin-working-tree/src/working-tree/commit-position.ts)）。
 普通 `createBranch()` 仍复制当前工作树，两者不同。提交后不进日志的拉取/清理会影响物化起点；继承历史的撤销边界按
 [US-315](US-315-undo-inherited-change-switch-corruption.md) 执行，不再允许任意改写子分支已继承的历史。
 

@@ -6,7 +6,8 @@ import {
   PropertyType,
   SyncType,
   type EntitySyncOverride,
-  type EntityType
+  type EntityType,
+  type UUID
 } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
@@ -14,6 +15,9 @@ import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type pg from 'pg';
+import { firstValueFrom } from 'rxjs';
+import { expect } from 'vitest';
+import type { Identity } from '../model.js';
 
 /**
  * 用户端的一台设备，在 Node 里对着临时库跑平台真实的日志同步（ADMIN-US-285 AC#4、AC#7）：本机库是 PGlite 内存库，装 history 与 sync
@@ -303,4 +307,41 @@ export async function openStorefrontDevice(caller: GatewayCaller): Promise<Store
   );
   await rx.connect('pglite');
   return { rx, CartItem: cart };
+}
+
+/** 一台设备本机的购物车：商品 → 数量。 */
+export const quantities = async ({ rx, CartItem }: StorefrontDevice): Promise<Record<string, number>> =>
+  Object.fromEntries(
+    (
+      await firstValueFrom(
+        rx.entityManager.getRepository(CartItem).findAll({ where: { combinator: 'and', rules: [] } })
+      )
+    ).map(row => [row.productId, row.quantity])
+  );
+
+/** 在一台设备上改一行的数量（没有就加入），与用户端的加入与改数量相同：按行标识找到那一行，改了再保存。 */
+export async function edit(
+  { rx, CartItem }: StorefrontDevice,
+  who: Identity,
+  id: string,
+  productId: string,
+  quantity: number
+): Promise<void> {
+  const existing = await firstValueFrom(
+    rx.entityManager
+      .getRepository(CartItem)
+      .findOne({ where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: id as UUID }] } })
+  );
+  const row = existing ?? rx.entityManager.instantiate(CartItem, { id: id as UUID, userId: who.id, productId });
+  row.quantity = quantity;
+  await row.save();
+}
+
+/** 用户端一轮里的同步：连上远端，先拉取购物车、再推送购物车，最后拉取个人分区；每一步都不该有失败或被拒。 */
+export async function round({ rx }: StorefrontDevice): Promise<void> {
+  const { syncManager } = rx;
+  await rx.connect('supabase');
+  expect((await syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
+  expect(await syncManager.pushRepository('public', 'CartItem')).toMatchObject({ rejected: 0, failures: [] });
+  expect((await syncManager.pull({ fetchAll: true })).failures).toEqual([]);
 }

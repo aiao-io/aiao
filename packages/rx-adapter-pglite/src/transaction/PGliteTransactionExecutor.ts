@@ -2,6 +2,8 @@ import type {
   AiaoRxChange,
   AiaoRxEvent,
   AiaoRxMutationsMap,
+  ColumnDefaults,
+  EntityMetadata,
   EntityType,
   IRepository,
   RawQueryResult,
@@ -10,12 +12,13 @@ import type {
   TransactionExecutorState,
   WorktreeTableSet
 } from '@aiao/rx';
-import { getEntityMetadata, getEntityMutations } from '@aiao/rx';
+import { changesTableStructure, columnDefaultsKey, getEntityMetadata, getEntityMutations } from '@aiao/rx';
 import type { Results, Transaction } from '@electric-sql/pglite';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { AiaoRxAdapterPGliteError } from '../pglite.utils.js';
 import rx_adapter_mutations from '../rx_adapter_mutations.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
+import { readColumnDefaults } from '../table/read-column-defaults.js';
 
 /**
  * 把适配器包装成「所有 `query()` 都落在指定事务里」的门面。
@@ -57,6 +60,12 @@ const createExecutorAdapterFacade = (
         // 事务里派的事件挂到本事务上：提交后才派、回滚丢弃（INC-002）
         return (event: AiaoRxEvent): void => executor.dispatchAfterCommit(event);
       }
+      if (property === 'runBeforeCommit') {
+        return (step: () => Promise<void>): void => executor.runBeforeCommit(step);
+      }
+      if (property === 'columnDefaults') {
+        return (metadata: EntityMetadata): Promise<ColumnDefaults> => executor.columnDefaults(metadata);
+      }
       if (property === 'mergeChanges') {
         // `this` 必须绑到门面，否则内部 helper 的 query 走队列 —— 翻转后即自锁
         const mergeChanges = Reflect.get(target, property, target) as (...args: unknown[]) => unknown;
@@ -82,7 +91,10 @@ export class PGliteTransactionExecutor implements TransactionExecutor {
   readonly #tx: Transaction;
   readonly #facade: AiaoRxAdapterPGlite;
   readonly #repositories = new Map<EntityType, unknown>();
+  /** 本事务里读过的列默认值；改过表结构就清掉 */
+  readonly #columnDefaults = new Map<string, ColumnDefaults>();
   readonly #committedEvents: AiaoRxEvent[] = [];
+  readonly #commitSteps: Array<() => Promise<void>> = [];
 
   readonly id: string;
 
@@ -120,6 +132,7 @@ export class PGliteTransactionExecutor implements TransactionExecutor {
   async queryRaw<T = Record<string, unknown>>(sql: string, bindings?: unknown[]): Promise<Results<T>> {
     // 必须是 async：声明返回 Promise 的方法同步抛错会绕过调用方的 .catch()
     this.#assertActive('query');
+    if (this.#columnDefaults.size > 0 && changesTableStructure(sql)) this.#columnDefaults.clear();
     return this.#tx.query<T>(sql, bindings);
   }
 
@@ -179,6 +192,17 @@ export class PGliteTransactionExecutor implements TransactionExecutor {
     await this.#adapter.mergeChanges.call(this.#facade, actions, localChanges, disableTriggers);
   }
 
+  /** 主表各列给旧行的值（契约见 {@link TransactionExecutor.columnDefaults}）。 */
+  async columnDefaults(metadata: EntityMetadata): Promise<ColumnDefaults> {
+    this.#assertActive('columnDefaults');
+    const key = columnDefaultsKey(metadata);
+    const known = this.#columnDefaults.get(key);
+    if (known) return known;
+    const defaults = await readColumnDefaults(this.#facade, metadata);
+    this.#columnDefaults.set(key, defaults);
+    return defaults;
+  }
+
   async run<T>(fun: (executor: TransactionExecutor) => Promise<T>): Promise<T> {
     this.#assertActive('run');
     return fun(this);
@@ -205,6 +229,27 @@ export class PGliteTransactionExecutor implements TransactionExecutor {
    */
   takeCommittedEvents(): AiaoRxEvent[] {
     return this.#committedEvents.splice(0);
+  }
+
+  /**
+   * 在本事务上登记一步，事务函数返回之后、提交之前执行；抛错即整个事务回滚。
+   *
+   * @param step - 要执行的一步；经本事务的门面读写
+   *
+   * @internal
+   */
+  runBeforeCommit(step: () => Promise<void>): void {
+    this.#assertActive('runBeforeCommit');
+    this.#commitSteps.push(step);
+  }
+
+  /**
+   * 按登记的先后执行 {@link runBeforeCommit} 的各步。只允许适配器的事务执行体在提交之前调用。
+   *
+   * @internal
+   */
+  async settleBeforeCommit(): Promise<void> {
+    for (const step of this.#commitSteps.splice(0)) await step();
   }
 
   /**

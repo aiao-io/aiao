@@ -1,4 +1,4 @@
-// 三端协作 E2E 在一次性 Supabase 栈上跑（负责人 2026-11-29 定，ADMIN-US-224）。起栈、按步骤执行与删栈的编排是
+// 协作的全栈用例在一次性 Supabase 栈上跑（负责人 2026-11-29 定，ADMIN-US-224）。起栈、按步骤执行与删栈的编排是
 // `@aiao/supabase-dev` 的 `runIsolatedStack`（US-916）：成功、失败与收到 SIGINT / SIGTERM 时都只删一次自己起的栈，不碰别的栈。
 //
 // 产品迁移覆盖了平台的 public.rx_caller_grants() 与 rx_caller_buckets()，而本 checkout 的共享测试栈上，平台演示
@@ -8,35 +8,36 @@
 //   - PostgREST 配置里暴露、由平台参考 SQL 建的 shop / p2p 两个空 schema（缺了 PostgREST 加载不了 schema 缓存）；
 //   - 等 Realtime 服务建好 realtime.messages 与 realtime.send（平台生产权限脚本与产品迁移的频道授权建在它们上面）。
 // 真实的空 Supabase 项目本来就有这些。安装由 scripts/browser-server.mjs 在启动时按安装清单执行（ADMIN-US-281）：平台的日志同步 SQL
-// （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
+// （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，应用登记了应用目录的再装它的，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
 //
-// 三端全栈用例入口（ADMIN-US-225）：外壳用例（rx-admin-template/apps/fullstack-e2e/e2e/shell/）与协作用例三端各跑一遍，跑完按 JSON 报告比对三端的用例文件、
-// 标题与结果（scripts/framework-parity.mjs），某端缺用例、独有用例、按端跳过或结果不一致都算失败。
+// 跑哪个应用的用例由 `ADMIN_E2E_APP` 给出（见 e2e-app.mjs）；应用登记了报告的核对脚本时，跑完再读 JSON 报告核对一遍（管理端模板用它比对三端的
+// 用例文件、标题与结果，ADMIN-US-225）。
 //
-// 用法：pnpm nx run rx-admin-template-fullstack-e2e:e2e [-- <playwright 参数>]；
-// Edge 命令入口：rx-admin-template-fullstack-e2e:e2e:edge。
+// 用法：ADMIN_E2E_APP=<配置模块> rx-admin-collaboration-e2e run [<playwright 参数>]（见 e2e.mjs）；ADMIN_E2E_COMMANDS=edge 时用 Edge 命令入口。
 // 退出码非 0 = 用例或核对失败。
 import { runIsolatedStack } from '@aiao/supabase-dev';
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { isolatedStackNames } from './isolated-stack.mjs';
+import { loadE2eApp } from './e2e-app.mjs';
+import { gatewayFailures, isolatedStackNames } from './isolated-stack.mjs';
+import { stackDirectory } from './stack-directory.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const packageDir = path.resolve(here, '..');
-const workspace = path.resolve(packageDir, '../..');
-const dockerDir = path.join(workspace, 'docker');
-/** 用例与 playwright.config.ts 在三端全栈用例项目里，不在本包。 */
-const e2eDir = path.join(workspace, 'rx-admin-template/apps/fullstack-e2e');
-const args = process.argv.slice(2);
+/** 用例、playwright.config.ts 与报告的核对都是被测应用的（`ADMIN_E2E_APP`，见 e2e-app.mjs），不在本包。 */
+const app = await loadE2eApp();
+/** 子命令 `run` 之后的参数原样交给 Playwright。 */
+const args = process.argv.slice(3);
 
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
 process.env['SUPABASE_CI_ID'] = `admin-e2e-${process.pid}`;
 process.env['SUPABASE_CI_INIT'] = 'none';
-/** 本栈的 compose 项目名与数据库容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
+// 栈的状态文件与默认的报告写在这一轮自己的临时目录里，不写在脚本旁边（装好的包里那是 node_modules）；删掉栈之后一起删
+const temporary = await mkdtemp(path.join(tmpdir(), 'admin-e2e-'));
+process.env['SUPABASE_CI_STATE_DIR'] = temporary;
+/** 本栈的 compose 项目名与容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
 const stack = isolatedStackNames(process.env['SUPABASE_CI_ID']);
 
 /** 运行一个命令（输出直接写到终端），退出码非 0 时抛错。 */
@@ -45,10 +46,14 @@ function run(command, commandArgs, options = {}) {
     const child = spawn(command, commandArgs, { stdio: 'inherit', ...options });
     child.once('error', reject);
     child.once('exit', code =>
-      code === 0 ? resolve() : reject(new Error(`${path.basename(command)} 退出码 ${code ?? 'signal'}`))
+      code === 0 ? resolve() : (
+        reject(new Error(`${path.basename(command)} ${path.basename(commandArgs[0])} 退出码 ${code ?? 'signal'}`))
+      )
     );
   });
 }
+/** 栈目录里的一个脚本，经 bash 执行：打成包再装出来，文件不一定还带着可执行位。 */
+const stackScript = name => ['bash', [path.join(stackDirectory, name)]];
 /** 运行一个命令并取标准输出（参数数组直接交给 execFile，不经 shell），退出码非 0 时抛错。 */
 const capture = async (command, commandArgs) => (await promisify(execFile)(command, commandArgs)).stdout.trim();
 
@@ -89,38 +94,64 @@ async function infrastructure() {
   }
   // PostgREST 可能在 schema 建好之前就启动了：让它重载，产品迁移之后 browser-server.mjs 再等投影可见
   await psql("NOTIFY pgrst, 'reload schema'");
-  console.info(`✅ 一次性栈就绪：${await capture(path.join(dockerDir, 'supabase-ci-url.sh'), [])}（${stack.project}）`);
+  console.info(`✅ 一次性栈就绪：${await capture(...stackScript('supabase-ci-url.sh'))}（${stack.project}）`);
 }
 
-// 三端比对读 JSON 报告：调用方没指定报告位置时写到临时目录
-process.env['ADMIN_E2E_REPORT'] ??= path.join(await mkdtemp(path.join(tmpdir(), 'admin-e2e-')), 'fullstack-e2e.json');
-// 只调试一端（参数里带 --project）时没有可比的另两端，跳过比对并写明；完整入口始终比对
+/** 一个容器的全部日志：`docker logs` 把容器的标准输出与标准错误分开给出，这里接在一起。 */
+async function containerLog(container) {
+  const { stdout, stderr } = await promisify(execFile)('docker', ['logs', container], { maxBuffer: 256 * 1024 * 1024 });
+  return `${stdout}\n${stderr}`;
+}
+/** 用例失败时打印网关与 PostgREST 的错误：栈随后就删，夹具报错里的 `request_id` 只有在这里才查得到原因。 */
+async function printServiceErrors() {
+  const gateway = gatewayFailures(await containerLog(stack.gateway));
+  const rest = (await containerLog(stack.rest)).trim().split('\n');
+  console.error(`🔎 网关日志里的错误与 5xx（${gateway.length} 行，至多打印最后 200 行）`);
+  console.error(gateway.slice(-200).join('\n'));
+  console.error(`🔎 PostgREST 的日志（${rest.length} 行，至多打印最后 200 行）`);
+  console.error(rest.slice(-200).join('\n'));
+}
+
+// 核对脚本读 JSON 报告：调用方没指定报告位置时写到临时目录
+process.env['ADMIN_E2E_REPORT'] ??= path.join(temporary, 'fullstack-e2e.json');
+// 只跑部分项目（参数里带 --project）时报告不全，跳过核对并写明；完整入口始终核对
 const onlyProject = args.some(argument => argument === '--project' || argument.startsWith('--project='));
 
 const result = await runIsolatedStack({
-  up: () => run(path.join(dockerDir, 'supabase-ci-up.sh'), []),
-  down: () => run(path.join(dockerDir, 'supabase-ci-down.sh'), [], { stdio: 'ignore' }),
+  up: () => run(...stackScript('supabase-ci-up.sh')),
+  down: async () => {
+    await run(...stackScript('supabase-ci-down.sh'), { stdio: 'ignore' });
+    await rm(temporary, { recursive: true });
+  },
   steps: [
     { name: 'infrastructure', required: true, run: infrastructure },
     {
       name: 'playwright',
       run: () =>
-        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: e2eDir })
+        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], {
+          cwd: app.directory
+        }).catch(async error => {
+          // 取日志失败只写一行：结果仍是用例失败，不换成取日志的报错
+          await printServiceErrors().catch(cause => console.error(`🔴 取不到服务的日志：${cause.message}`));
+          throw error;
+        })
     },
     {
-      name: 'framework-parity',
+      name: 'report-check',
       run: async () => {
+        if (!app.reportCheck) return;
         if (onlyProject)
-          return console.info('⚠️ 指定了 --project：只跑了部分端，跳过三端比对（完整入口不带 --project）');
-        console.info('🔎 核对：三端执行的用例文件、标题与结果一致（ADMIN-US-225 AC#7）');
-        await run(process.execPath, [path.join(here, 'framework-parity.mjs'), process.env['ADMIN_E2E_REPORT']]);
+          return console.info('⚠️ 指定了 --project：只跑了部分项目，跳过报告的核对（完整入口不带 --project）');
+        console.info(`🔎 核对：${path.basename(app.reportCheck)} 读这一轮的 JSON 报告`);
+        await run(process.execPath, [app.reportCheck, process.env['ADMIN_E2E_REPORT']]);
       }
     },
     {
       name: 'verify-install',
       run: async () => {
         console.info('🔎 核对：安装集与登记的基线一致（ADMIN-US-281 AC#10，取代只有授权函数的核对）');
-        await run(process.execPath, [path.join(here, 'verify-install-stack.mjs')], { cwd: packageDir });
+        // 工作目录不变：ADMIN_E2E_APP 可以是相对路径
+        await run(process.execPath, [fileURLToPath(new URL('verify-install-stack.mjs', import.meta.url))]);
       }
     }
   ]

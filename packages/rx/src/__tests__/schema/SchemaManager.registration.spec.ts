@@ -28,7 +28,7 @@ import {
 } from '../../entity/metadata-options.interface.js';
 import type { EntityMetadata } from '../../entity/metadata.interface.js';
 import type { IRepository } from '../../repository/repository.interface.js';
-import type { IAiaoRxAdapter } from '../../rx-adapter.js';
+import { AiaoRxAdapterLocalBase, type IAiaoRxAdapter } from '../../rx-adapter.js';
 import type { AiaoRxSystemContribution } from '../../rx-plugin-system.js';
 import type { Plugin } from '../../rx-plugin.js';
 import { getEntityMetadata } from '../../rx-utils.js';
@@ -36,6 +36,7 @@ import type { MigrationType } from '../../rx.interface.js';
 import { AiaoRxBranch } from '../../system/branch.js';
 import { capabilityWatermarkName } from '../../system/capability-watermark.js';
 import { AiaoRxMigration } from '../../system/migration.js';
+import { fakeTableRef } from '../fixtures/fake-table-ref.js';
 
 interface CreateTablesCall {
   entityTypes: EntityType[];
@@ -142,6 +143,11 @@ class TestLocalAdapter implements IAiaoRxAdapter {
     // no-op：这个测试替身没有引导窗
   }
 
+  /** 取基类的默认实现：分步跑迁移、补缺表 */
+  upgradeEntityTables(...args: Parameters<AiaoRxAdapterLocalBase['upgradeEntityTables']>): Promise<void> {
+    return AiaoRxAdapterLocalBase.prototype.upgradeEntityTables.apply(this as unknown as AiaoRxAdapterLocalBase, args);
+  }
+
   async connect(): Promise<IAiaoRxAdapter> {
     this.connectCalls += 1;
     const error = this.#connectErrors.shift();
@@ -203,6 +209,7 @@ class TestLocalAdapter implements IAiaoRxAdapter {
       id: 'schema-manager-registration-bootstrap',
       state: 'active',
       query: async () => ({ rowsAffected: 0, rows: [], columns: [] }),
+      tableRef: fakeTableRef,
       mutations: async () => [],
       getRepository: () => createRepository(),
       saveMany: async (entities: InstanceType<EntityType>[]) => entities,

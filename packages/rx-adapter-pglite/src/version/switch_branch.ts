@@ -3,6 +3,8 @@ import {
   AiaoRxBranch,
   AiaoRxEntityLocalUpdatedEventData,
   AiaoRxError,
+  AiaoRxUniqueHandoverError,
+  AiaoRxUniqueViolationError,
   EntityLocalUpdatedEvent,
   EntityMetadata,
   EntityType,
@@ -67,6 +69,7 @@ export const generateBranchTriggerSql = (
  * @param adapter - AiaoRx PGlite 适配器实例
  * @param branchId - 触发器要写入的目标分支 ID
  * @param EntityTypes - 要重挂的实体；只有 `log !== false` 的会产出语句
+ * @param missingColumns - 声明了、表里还没有的列；库正在升级时才会有
  * @returns SQL 语句字符串，用 ---STATEMENT_SEPARATOR--- 分隔；无可挂载实体时为空串
  *
  * @remarks
@@ -79,7 +82,8 @@ export const generateBranchTriggerSqlFor = (
   adapter: AiaoRxAdapterPGlite,
   tableSet: WorktreeTableSet,
   branchId: string,
-  EntityTypes: readonly EntityType[]
+  EntityTypes: readonly EntityType[],
+  missingColumns?: (metadata: EntityMetadata) => readonly string[] | undefined
 ): string => {
   const sqlParts: string[] = [];
 
@@ -91,6 +95,7 @@ export const generateBranchTriggerSqlFor = (
       const triggerSql = generate_trigger_sql(metadata, {
         branchId,
         tableSet,
+        missingColumns: missingColumns?.(metadata),
         resolveEntityMetadata: adapter.encryptionContext.resolveEntityMetadata
       });
       if (triggerSql.trim()) {
@@ -366,6 +371,8 @@ export const switch_branch = async (
     // 包进 AiaoRxAdapterPGliteError 会把类型抹平成「适配器出错」，`instanceof WorkingTreeDirtyError`
     // 这类判断随之全部失效——而这条路径上一行都没动过，本来就不是适配器的故障。
     // 目标分支被可写检出位持有同理。
+    // 唯一值真的重复、或换手排不开，说的是数据而不是适配器：调用方要按实体与字段提示用户。
+    if (cause instanceof AiaoRxUniqueViolationError || cause instanceof AiaoRxUniqueHandoverError) throw cause;
     // 落盘失败也原样抛：分支已经切过去了，包成「switch branch failed」会丢掉错误码、把它说成没切成。
     // 写不进去被拒绝同理：调用方靠错误码知道腾出空间再切一次就行。
     if (preflightRejected || cause instanceof WorktreeBranchHeldError) throw cause;

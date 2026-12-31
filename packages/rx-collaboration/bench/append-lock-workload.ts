@@ -198,7 +198,7 @@ function cartPayload(pusher: Pusher, batch: CartBatch): string[] {
   const inserts = (batch.inserts ?? []).map(item => ({ ...item, ...owned }));
   const updates = (batch.updates ?? []).map(item => ({ ...item, updatedAt: at, updatedBy: who.id }));
   const deletes = batch.deletes ?? [];
-  // 删除的前快照带分区列：行已经不在服务端时（空删除），平台按它给日志定分区
+  // 删除的前快照是本机删掉的那一行，与用户端相同
   const deleted = { userId: who.id, quantity: 1, rx_bucket: `user:${who.id}` };
   const changes = [
     ...inserts.map(item => change(item.id, 'INSERT', { patch: item, inversePatch: null })),

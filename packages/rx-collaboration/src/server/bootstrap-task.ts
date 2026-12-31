@@ -1,16 +1,19 @@
+import path from 'node:path';
 import type { ProtectionLevel } from '../protection.js';
 import { roleIds, type RoleId } from '../roles.js';
+import { requireOwnDatabase } from './application.js';
 import type { InstallMode } from './install.js';
 import type { SchemaRegistration } from './repository.js';
 
 /**
- * 部署命令行（`bootstrap.ts`）的任务：按安装清单安装（平台的日志同步 SQL 与产品迁移，ADMIN-US-281）、只做安装集核对、
+ * 部署命令行（`bootstrap.ts`）的任务：按安装清单安装（平台的日志同步 SQL 与产品迁移，ADMIN-US-281）、只做安装集核对、生成应用的安装基线、
  * 设置专用角色口令、把已有账号加为成员、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区（连同平台团队上 Admin 的成员规则，
  * ADMIN-US-290 阶段 M）。
  */
 export type BootstrapTask =
   | 'install'
   | 'verify-install'
+  | 'application-baseline'
   | 'service-password'
   | 'archive-audit'
   | 'schema-dry-run'
@@ -47,6 +50,33 @@ export function installMode(value: string | undefined): InstallMode {
 }
 
 /**
+ * 解析应用目录（环境变量 `ADMIN_INSTALL_APPLICATION`）：不给或给空串是没有应用自己的迁移；相对路径从当前目录算起。
+ *
+ * @param value - 环境变量的取值
+ * @param mode - 安装方式
+ * @returns 应用目录的绝对路径；没有给时为 undefined
+ * @throws Error 宿主模式给了应用目录：在连接数据库之前就拒绝
+ */
+export function installApplication(value: string | undefined, mode: InstallMode): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  requireOwnDatabase(mode, value);
+  return path.resolve(value);
+}
+
+/**
+ * 解析「重做日志列出来的都看过了」（环境变量 `ADMIN_INSTALL_CHANGE_LOG_CONFIRMED`，平台 US-250）：不给或给空串是没有确认，`on` 是逐行看过、照
+ * 数据库里现在的样子重做。其余取值直接报错：确认会放过平台脚本停下来问的内容，拼错时既不能当成确认，也不能让人以为已经确认了。
+ *
+ * @param value - 环境变量的取值
+ * @returns 确认过没有
+ */
+export function changeLogConfirmed(value: string | undefined): boolean {
+  if (value === undefined || value === '') return false;
+  if (value === 'on') return true;
+  throw new Error(`ADMIN_INSTALL_CHANGE_LOG_CONFIRMED must be on, or not set, got: ${value}`);
+}
+
+/**
  * 解析加为成员的角色（环境变量 `ADMIN_MEMBER_ROLE`）：五个角色预设之一。
  *
  * @param value - 环境变量的取值
@@ -61,6 +91,7 @@ export function memberRole(value: string | undefined): RoleId {
 const flags: Readonly<Record<string, Exclude<BootstrapTask, 'initialize'>>> = {
   '--install': 'install',
   '--verify-install': 'verify-install',
+  '--application-baseline': 'application-baseline',
   '--service-password': 'service-password',
   '--archive-audit': 'archive-audit',
   '--schema-dry-run': 'schema-dry-run',

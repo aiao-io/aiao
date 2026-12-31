@@ -3,3 +3,5 @@ examples/*
 # 收进图里（2026-08-15 实测：fixture 的 `apf` 变成了一个真会被 `nx affected -t build`
 # 调度的项目，且必然失败）。这些目录只该被 `node --test` 读，不该进项目图。
 scripts/audit/__fixtures__/*
+# 根 .gitignore 忽略全部 .env*，Nx 不看下级 .gitignore 里的例外。这份示例入库，只改它时产品根的 test 也要跑
+!rx-admin-template/deploy/local/.env.example

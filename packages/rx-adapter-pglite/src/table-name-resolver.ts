@@ -16,20 +16,9 @@
 
 import { hashConstraintDefinition, WorktreeTableSet, type EntityMetadata } from '@aiao/rx';
 import { quoteIdentifier } from './pglite.utils.js';
+import { MAX_IDENTIFIER_BYTES, truncateIdentifier } from './stored-identifier.js';
 
-const MAX_IDENTIFIER_BYTES = 63;
 const utf8 = new TextEncoder();
-
-const truncateIdentifier = (value: string, maxBytes: number): string => {
-  let result = '';
-  let bytes = 0;
-  for (const character of value) {
-    bytes += utf8.encode(character).length;
-    if (bytes > maxBytes) break;
-    result += character;
-  }
-  return result;
-};
 
 const shadowSchemaName = (namespace: string, suffix: string): string => {
   const ending = `$${suffix}`;

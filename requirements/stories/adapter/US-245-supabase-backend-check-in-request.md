@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-015-identity-scoped-sync
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-26
 tags: [adapter, supabase, sync, remote-backend, performance]
 ---
 
@@ -100,6 +100,8 @@ P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+AC#6 的「新客户端连旧服务端照旧」在 0.1.0 仍然有效。之后由 [US-250](./US-250-server-written-change-log.md) 阶段 D 接替：从带阶段 D 的之后的版本起（计划中，哪一版还没定），客户端连到没升级的服务端 SQL 就拒绝同步，不再逐项协商。
+
 验收证据：
 
 - AC#1：`packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`「有 %i 个可读工作台的账号只拉本人分区，共 3 次，只有一次写入（US-245 AC#1）」，`pnpm nx run rx-collaboration:test-integration`。
@@ -111,7 +113,7 @@ P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次
 - AC#7：SQL 回归 `push-backend-check` 第 3 段；`push-backend-check.spec.ts`「不带预期身份：请求与从前逐字相同」；Admin 集成用例里按位置调用 `rx_mutations` 的旧写法照常通过。
 - AC#8：`push-repository.spec.ts`「有被拒的行：对齐要读远端当前行，那次读取不在请求里核对，落库之前照旧问一次」。
 - AC#9：`SyncManager.orchestration.spec.ts`（`pushRepository` 推迟时不调 `bindRemoteBackend`）与 `push-repository.spec.ts`「没有待推送变更时不核对」。
-- AC#10：`packages/rx-collaboration/src/server/install.integration.spec.ts`（安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，核对通过）；基线 [`install-baseline.json`](../../../packages/rx-collaboration/supabase/install-baseline.json)。
+- AC#10：`packages/rx-collaboration/src/server/install.integration.spec.ts`（「安装步骤的升级：平台脚本与换掉的平台函数同一个事务提交……」）；基线 [`install-baseline.json`](../../../packages/rx-collaboration/supabase/install-baseline.json)。
 - AC#11：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」与其余结算、购物车用例（`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --project=storefront-en e2e/storefront/checkout.spec.ts e2e/storefront/cart.spec.ts`）。
 - AC#12：[验收记录](US-245-evidence.md#独立安全评审)，评审结论与五条发现的处置。
 

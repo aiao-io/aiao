@@ -54,6 +54,7 @@ The core fields that `EntityIndexMetadataOptions` currently supports are:
 - `displayName`: a display name, optional
 - `unique`: whether the index enforces uniqueness
 - `properties`: the array of fields
+- `normalized`: makes a unique index ignore case and treat empty values as equal. Use it together with `unique: true` and always write `properties`, even for a single field; otherwise the SQLite family builds an ordinary unique index
 
 The most important part is the order of `properties`. A composite index is not a set; it is an ordered prefix of columns.
 
