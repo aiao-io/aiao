@@ -11,8 +11,11 @@ import { productRoot } from './lib/paths.mjs';
  * 用到它们的 Nx 目标都要先构建；当子进程跑的脚本也算，演练就是这样跑发布流水线的。
  */
 const { targets } = JSON.parse(readFileSync(path.join(productRoot, 'project.json'), 'utf8'));
-/** 脚本里有加载协作包的代码，这几个目标却走不到那里。 */
-const withoutBuild = ['local-down', 'local-status', 'e2e-local'];
+/**
+ * 脚本里有加载协作包的代码，这几个目标却走不到那里。`standalone-check` 与 `standalone-test` 不同：它们只在改写规则和样例里写到包名，
+ * 协作包从打好的 tgz 安装。
+ */
+const withoutBuild = ['local-down', 'local-status', 'e2e-local', 'standalone-check', 'standalone-test'];
 
 /** 语法树里的全部标识符、直接调用的函数名与字符串（含模板字符串的每一段）；注释里的不算。 */
 function wordsOf(node, found = { names: new Set(), calls: new Set(), strings: new Set() }) {
