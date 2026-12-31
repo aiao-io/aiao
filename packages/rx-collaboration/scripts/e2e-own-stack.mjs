@@ -34,9 +34,9 @@ const args = process.argv.slice(3);
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
 process.env['SUPABASE_CI_ID'] = `admin-e2e-${process.pid}`;
 process.env['SUPABASE_CI_INIT'] = 'none';
-// 状态文件不写在脚本旁边：装好的包里那是 node_modules
-const stateDirectory = await mkdtemp(path.join(tmpdir(), 'admin-e2e-stack-'));
-process.env['SUPABASE_CI_STATE_DIR'] = stateDirectory;
+// 栈的状态文件与默认的报告写在这一轮自己的临时目录里，不写在脚本旁边（装好的包里那是 node_modules）；删掉栈之后一起删
+const temporary = await mkdtemp(path.join(tmpdir(), 'admin-e2e-'));
+process.env['SUPABASE_CI_STATE_DIR'] = temporary;
 /** 本栈的 compose 项目名与容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
 const stack = isolatedStackNames(process.env['SUPABASE_CI_ID']);
 
@@ -113,7 +113,7 @@ async function printServiceErrors() {
 }
 
 // 核对脚本读 JSON 报告：调用方没指定报告位置时写到临时目录
-process.env['ADMIN_E2E_REPORT'] ??= path.join(await mkdtemp(path.join(tmpdir(), 'admin-e2e-')), 'fullstack-e2e.json');
+process.env['ADMIN_E2E_REPORT'] ??= path.join(temporary, 'fullstack-e2e.json');
 // 只跑部分项目（参数里带 --project）时报告不全，跳过核对并写明；完整入口始终核对
 const onlyProject = args.some(argument => argument === '--project' || argument.startsWith('--project='));
 
@@ -121,7 +121,7 @@ const result = await runIsolatedStack({
   up: () => run(...stackScript('supabase-ci-up.sh')),
   down: async () => {
     await run(...stackScript('supabase-ci-down.sh'), { stdio: 'ignore' });
-    await rm(stateDirectory, { recursive: true });
+    await rm(temporary, { recursive: true });
   },
   steps: [
     { name: 'infrastructure', required: true, run: infrastructure },

@@ -62,31 +62,42 @@ describe('命令 rx-admin-collaboration-e2e', () => {
     ['verify-install', 'SUPABASE_CI_ID is required']
   ];
 
-  it('装成包之后用包自带的栈文件，不用宿主仓库里同名的 docker 目录；每个子命令都载入得了', async () => {
-    const host = await realpath(await mkdtemp(path.join(tmpdir(), 'collaboration-stack-')));
-    created.push(host);
-    const installed = path.join(host, 'node_modules/@aiao/rx-collaboration');
-    await mkdir(path.join(host, 'docker'), { recursive: true });
-    await writeFile(path.join(host, 'docker/supabase-ci-url.sh'), 'echo host-file; exit 1\n');
-    await mkdir(installed, { recursive: true });
-    await writeFile(path.join(host, 'package.json'), JSON.stringify({ name: 'host' }));
-    for (const file of ['package.json', 'dist', ...packedScripts])
-      await cp(path.join(root, file), path.join(installed, file), { recursive: true });
-    for (const file of ['sql/01-rx-system-tables.sql', ...packedStackFiles])
-      await cp(path.join(docker, file), path.join(installed, 'docker', file));
-    await symlink(path.join(root, 'node_modules'), path.join(installed, 'node_modules'));
-    // 指向一个没有起过的栈：状态文件不存在，取地址那一步停下，报错里带着它找的位置
-    const state = path.join(host, 'state');
-    await mkdir(state);
-    for (const [name, reason] of stops) {
-      const output = start(path.join(installed, 'scripts/e2e.mjs'), [name], { SUPABASE_CI_STATE_DIR: state });
-      expect(output, name).toContain(reason);
-      expect(output, name).not.toContain('ERR_MODULE_NOT_FOUND');
-      if (name === 'serve') {
-        expect(output).toContain(path.join(installed, 'docker/supabase-ci-url.sh'));
-        expect(output).toContain(`${state}/.supabase-ci-state.`);
-        expect(output).not.toContain('host-file');
+  // Windows 上跳过：栈脚本由 bash 执行，状态目录只认以 / 开头的绝对路径
+  const installs = it.skipIf(process.platform === 'win32');
+  installs(
+    '装成包之后用包自带的栈文件，不用宿主仓库里同名的 docker 目录；每个子命令都载入得了',
+    async () => {
+      const host = await realpath(await mkdtemp(path.join(tmpdir(), 'collaboration-stack-')));
+      created.push(host);
+      const installed = path.join(host, 'node_modules/@aiao/rx-collaboration');
+      await mkdir(path.join(host, 'docker'), { recursive: true });
+      await writeFile(path.join(host, 'docker/supabase-ci-url.sh'), 'echo host-file; exit 1\n');
+      await mkdir(installed, { recursive: true });
+      await writeFile(path.join(host, 'package.json'), JSON.stringify({ name: 'host' }));
+      // dist 里还放着打包的暂存目录与打好的包，同时有人打包时它们会变，不复制
+      const packing = ['package', 'tarball'].map(name => path.join(root, 'dist', name));
+      for (const file of ['package.json', 'dist', ...packedScripts])
+        await cp(path.join(root, file), path.join(installed, file), {
+          recursive: true,
+          filter: source => !packing.includes(source)
+        });
+      for (const file of ['sql/01-rx-system-tables.sql', ...packedStackFiles])
+        await cp(path.join(docker, file), path.join(installed, 'docker', file));
+      await symlink(path.join(root, 'node_modules'), path.join(installed, 'node_modules'));
+      // 指向一个没有起过的栈：状态文件不存在，取地址那一步停下，报错里带着它找的位置
+      const state = path.join(host, 'state');
+      await mkdir(state);
+      for (const [name, reason] of stops) {
+        const output = start(path.join(installed, 'scripts/e2e.mjs'), [name], { SUPABASE_CI_STATE_DIR: state });
+        expect(output, name).toContain(reason);
+        expect(output, name).not.toContain('ERR_MODULE_NOT_FOUND');
+        if (name === 'serve') {
+          expect(output).toContain(path.join(installed, 'docker/supabase-ci-url.sh'));
+          expect(output).toContain(`${state}/.supabase-ci-state.`);
+          expect(output).not.toContain('host-file');
+        }
       }
-    }
-  });
+    },
+    60_000
+  );
 });

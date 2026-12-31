@@ -4,6 +4,9 @@ import ts from 'typescript';
 
 const literal = node => (node && ts.isStringLiteralLike(node) ? node.text : undefined);
 const isImportMetaUrl = node => ts.isPropertyAccessExpression(node) && node.getText() === 'import.meta.url';
+/** `import(…)`，或只取路径不载入的 `import.meta.resolve(…)`。 */
+const isImportCall = ({ expression }) =>
+  expression.kind === ts.SyntaxKind.ImportKeyword || expression.getText() === 'import.meta.resolve';
 /** 带协议或从根写起的地址，不是相对当前文件的。 */
 const absolute = /^([a-z][a-z\d+.-]*:|\/)/i;
 
@@ -13,12 +16,11 @@ function besideFile(node) {
   return target === undefined || absolute.test(target) ? undefined : `./${target}`;
 }
 
-/** 一个节点引用的东西，写法照源码：静态与按需的引入、类型里的 `import('…')`、按 `new URL('…', import.meta.url)` 读的文件。 */
+/** 一个节点引用的东西，写法照源码：静态与按需的引入、`import.meta.resolve('…')`、类型里的 `import('…')`、按 `new URL('…', import.meta.url)` 读的文件。 */
 function targetOf(node) {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return literal(node.moduleSpecifier);
   if (ts.isImportTypeNode(node)) return literal(node.argument.literal);
-  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
-    return literal(node.arguments[0]);
+  if (ts.isCallExpression(node) && isImportCall(node)) return literal(node.arguments[0]);
   if (ts.isNewExpression(node) && node.arguments?.[1] && isImportMetaUrl(node.arguments[1]))
     return besideFile(node.arguments[0]);
   return undefined;

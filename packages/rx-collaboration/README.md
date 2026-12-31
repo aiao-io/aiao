@@ -1212,6 +1212,8 @@ export default {
 
 应用有自己的迁移与夹具时，另给应用目录 `application` 与夹具模块 `fixtures`；完整的形状见包里 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。应用自己的服务还不能由它起。
 
+Playwright 的配置用到 `import.meta`，项目的 `package.json` 要写 `"type": "module"`：
+
 ```ts
 // playwright.config.ts
 import { defineConfig } from '@playwright/test';
@@ -1228,7 +1230,8 @@ export default defineConfig({
   webServer: {
     command: `node "${stackCommand}" serve`, // 不经 pnpm exec：停服务的信号要直接送到它，它才来得及清理
     url: `http://127.0.0.1:${port}`,
-    gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 }
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 },
+    timeout: 90000 // 装库与起命令入口的时间；Edge 模式第一次还要拉 supabase/edge-runtime 镜像，网慢时先 docker pull
   }
 });
 ```
@@ -1238,7 +1241,9 @@ ADMIN_E2E_APP=e2e-app.mjs pnpm exec rx-admin-collaboration-e2e run
 ADMIN_E2E_APP=e2e-app.mjs ADMIN_E2E_COMMANDS=edge pnpm exec rx-admin-collaboration-e2e run   # 命令改由 Edge Function 处理
 ```
 
-`run` 把栈的状态文件写进系统的临时目录，跑完删掉，不写进 `node_modules`。直接用包里 `docker/` 下的脚本起停栈时，用 `SUPABASE_CI_STATE_DIR` 指定一个已有目录的绝对路径；不指定时写在脚本旁边。
+`run` 把栈的状态文件写进系统的临时目录，跑完删掉，不写进 `node_modules`。
+
+也可以直接用包里 `docker/` 下的 `supabase-ci-up.sh` 与 `supabase-ci-down.sh` 起停栈，两个脚本要用同样的环境变量：`SUPABASE_CI_STATE_DIR` 指定状态文件放在哪里（一个已有目录的绝对路径，不指定时写在脚本旁边），`SUPABASE_CI_INIT=none` 必须写上——平台自己的初始化不随包，不写就在起了容器之后报错。
 
 ## 验证
 

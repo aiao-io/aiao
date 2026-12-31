@@ -37,6 +37,7 @@ import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, realpathSync } from 'node:fs';
 import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -384,7 +385,9 @@ async function snapshot(directory) {
 async function checkStack(root, store, packed) {
   const application = path.join(workspaceRoot, 'apps/rx-collaboration-e2e');
   const fixtures = path.join(workspaceRoot, 'packages/rx-collaboration/tests/fixtures');
-  await writeConsumer(root, store, packed, { testing: true });
+  // 与仓库装着的同一个版本：浏览器是按 Playwright 的版本装在本机的，不为这个空项目另外下载
+  const { version } = createRequire(import.meta.url)('@playwright/test/package.json');
+  await writeConsumer(root, store, packed, { testing: true, own: { '@playwright/test': version } });
   await installConsumer(root);
   for (const file of ['playwright.config.ts', 'e2e', 'dist/workbench'])
     await cp(path.join(application, file), path.join(root, file), { recursive: true });
@@ -413,8 +416,8 @@ export default {
     const [code] = await once(child, 'exit');
     assert.equal(code, 0, `${stackCommand} run（${mode}）没有通过`);
     assert.deepEqual(await snapshot(installed), before, `${mode}：跑全栈用例改动了装好的包`);
-    const left = (await readdir(temporary, { recursive: true })).filter(file => file.includes('supabase-ci-state'));
-    assert.deepEqual(left, [], `${mode}：栈的状态文件没有删掉`);
+    const left = (await readdir(temporary)).filter(file => file.startsWith('admin-e2e-'));
+    assert.deepEqual(left, [], `${mode}：这一轮的临时目录（栈的状态文件与报告）没有删掉`);
     console.log(`✅ ${packed.get(name).manifest.version} 在仓库外起全栈环境并跑通浏览器用例（命令入口：${mode}）`);
   }
 }

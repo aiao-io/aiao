@@ -267,6 +267,14 @@ describe('测试助手与夹具只能从 ./testing* 入口走到', () => {
       './server reaches a test file: dist/server/index.js -> scripts/e2e.mjs'
     ],
     [
+      '正式入口取起栈命令入口的路径，不载入它',
+      {
+        'scripts/e2e.mjs': '',
+        'dist/server/index.js': "const command = import.meta.resolve('@aiao/rx-collaboration/testing/stack');"
+      },
+      './server reaches a test file: dist/server/index.js -> scripts/e2e.mjs'
+    ],
+    [
       '正式入口引用只有起栈命令用的夹具',
       {
         'scripts/e2e.mjs': "import '../dist/server/edge-fixture.js';",
