@@ -301,6 +301,20 @@ describe('不碰库就停下', () => {
     );
   });
 
+  it('手工建的表登记过日志：停下来点名；不要它了，照报错里写的删表、再删掉它在那几张平台表里的行，之后照常装完、核对通过', async () => {
+    await db.pool.query(`CREATE TABLE public.hand_made (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), note text);
+      SELECT public.rx_enable_sync_for_table('hand_made', 'public', 'HandMade');
+      INSERT INTO public.hand_made (note) VALUES ('临时记的')`);
+    const refused = await installOn(db.pool, { application: sampleApplication }).catch((error: unknown) => error);
+    expect((refused as InstallRefused).startPoint.evidence.at(-1)).toMatch(/: public\.HandMade$/);
+    const [, tables = ''] = /drop them and delete their rows from (.+?) first/.exec((refused as Error).message) ?? [];
+    await db.pool.query('DROP TABLE public.hand_made');
+    for (const table of tables.split(/, | and /))
+      await db.pool.query(`DELETE FROM ${table} WHERE namespace = 'public' AND entity = 'HandMade'`);
+    expect((await installOn(db.pool, { application: sampleApplication })).mode).toBe('upgrade');
+    expect(await verifyInstallSet(db.pool, { application: sampleApplication })).toEqual([]);
+  }, 60_000);
+
   it('命令行：宿主模式给了应用目录（AC#5）、目录不在或写法不对，都在连接数据库之前报错', async () => {
     // 没有人在听的端口：连过去的话，报的是连不上
     const nowhere = 'postgresql://postgres@127.0.0.1:1/postgres';

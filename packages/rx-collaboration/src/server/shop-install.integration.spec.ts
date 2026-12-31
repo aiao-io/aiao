@@ -1,15 +1,34 @@
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Identity } from '../model.js';
+import { assetSchema } from '../schema.testing.js';
 import { applicationBaselineFile } from './application.js';
 import { productOverrides, verifyInstallSet } from './install-check.js';
 import { digestOf } from './install-digest.testing.js';
-import { generateApplicationBaseline, InstallRefused, platformScripts, platformSqlDirectory } from './install.js';
+import { generateApplicationBaseline, InstallRefused, platformScripts } from './install.js';
 import { readMigrations } from './migrate.js';
 import { platformTables } from './platform-sql.js';
+import { CollaborationRepository } from './repository.js';
 import { sampleApplication } from './sample-application.testing.js';
-import { shopApplication, shopEntities, shopMigrations, withShop } from './shop-application.testing.js';
-import { installOn, rerunProductMigrationsOn, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  rollBackShop,
+  runPlatformScripts,
+  shopApplication,
+  shopEntities,
+  shopLogRows,
+  shopMigrations,
+  withShop
+} from './shop-application.testing.js';
+import { asCaller, cartPayload, cartRowId, pushCart } from './storefront-cart.testing.js';
+import {
+  installOn,
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * 商城当成应用装进库里（US-344 AC#10）：不给它的目录就只装协作包；给了就排在协作包之后装上。旧版装的带商城的库怎么升级，见
@@ -33,17 +52,6 @@ const shopTables = async () =>
       [shopEntities.map(([table]) => table)]
     )
   ).rows.map(({ name }) => name);
-/** 在一个事务里执行几份平台脚本。 */
-async function runPlatformScripts(scripts: readonly string[]): Promise<void> {
-  const directory = await platformSqlDirectory();
-  const bodies = await Promise.all(scripts.map(script => readFile(path.join(directory, script), 'utf8')));
-  const client = await db.pool.connect();
-  try {
-    await client.query(['BEGIN;', ...bodies, 'COMMIT;'].join('\n'));
-  } finally {
-    client.release(true);
-  }
-}
 const notProductVersion = (signature: string) =>
   `${signature} is not the product migration version (platform SQL ran again without the product migrations?)`;
 
@@ -130,7 +138,7 @@ describe('给了商城的目录', () => {
   }, 60_000);
 
   it('手工只执行平台升级的那一半：核对指出三个平台函数都不是换掉之后的版本；重跑迁移后恢复', async () => {
-    await runPlatformScripts(platformScripts.upgrade);
+    await runPlatformScripts(db.pool, platformScripts.upgrade);
     expect(await verify()).toEqual(expect.arrayContaining(productOverrides.map(notProductVersion)));
     await rerun();
     expect(await verify()).toEqual([]);
@@ -149,20 +157,56 @@ describe('给了商城的目录', () => {
   }, 120_000);
 });
 
+/** 商城的夹具（纯 JS，没有类型声明）：按地址动态导入，与 `e2e-fixtures.integration.spec.ts` 相同。 */
+const { default: shopFixtures } = (await import(new URL('../../shop/fixtures.mjs', import.meta.url).href)) as {
+  default: (tools: { owner: pg.Pool; ownsTeam: () => boolean }) => {
+    routes: Record<string, (query: URLSearchParams) => Promise<unknown>>;
+  };
+};
+
 describe('按回滚说明撤掉商城（评审：回滚要连同日志登记一起删）', () => {
-  it('从最后一份往前执行回滚语句与平台脚本：日志登记与平台表上的触发器都不留；之后不带目录安装就是只有协作包的库，认领商品标识的表还在', async () => {
-    const { migrations } = JSON.parse(await readFile(path.join(shopApplication, 'migrations.json'), 'utf8')) as {
-      migrations: { name: string; rollback: string }[];
+  const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
+  const [admin, shopper] = [person('shop-admin'), person('shop-customer')];
+  const workspace = { teamId: randomUUID(), appId: 'assets' };
+  const lamp = randomUUID();
+
+  it('先营业过：上架一件商品，用户下了一张订单，购物车里也有一件；五个实体在同步日志与变更历史里都留下了行', async () => {
+    await registerUsers(db, [admin, shopper]);
+    await new CollaborationRepository(db.pool).initialize({
+      ...workspace,
+      name: '商城',
+      bootstrapKey: randomUUID(),
+      admin,
+      schema: assetSchema
+    });
+    const { routes } = shopFixtures({ owner: db.pool, ownsTeam: () => true });
+    const product = { id: lamp, name: '台灯', category: '家居', price: '89' };
+    await routes['/__storefront-product'](new URLSearchParams({ ...workspace, ...product }));
+    const order = {
+      id: randomUUID(),
+      number: 'C-1',
+      amount: 89,
+      status: 'pending',
+      note: '放前台',
+      customerId: shopper.id,
+      customerEmail: 's***@example.test',
+      items: [{ id: randomUUID(), name: '台灯', unitPrice: 89, quantity: 1 }]
     };
-    for (const { name, rollback } of [...migrations].reverse()) {
-      // 说明里用反引号括起来的那一段语句，可以有多条。放在一条消息里执行，任一条失败整体回滚
-      const sql = /`([^`]+)`/.exec(rollback)?.[1];
-      if (!sql) throw new Error(`${name} 的回滚说明里没有可执行的语句`);
-      await db.pool.query(sql);
-    }
-    // 202612130281 的说明：最后在一个事务里重跑平台的同步函数脚本与生产权限脚本
-    await runPlatformScripts(['02-rx-sync-functions.sql', 'production/rx-change-grants.sql']);
+    await routes['/__customer-orders'](new URLSearchParams({ ...workspace, orders: JSON.stringify([order]) }));
+    const key = await asCaller(db.pool, shopper, 'SELECT public.storefront_cart_key() AS key');
+    if ('error' in key) throw new Error(key.error);
+    const id = cartRowId(String(key.rows[0]['key']), lamp);
+    const payload = cartPayload(shopper, { inserts: [{ id, productId: lamp, quantity: 2 }] }, `phone-${shopper.id}`);
+    expect(await pushCart(db.pool, shopper, payload)).toEqual({ receipts: { [id]: 'applied' } });
+
+    for (const { entity, log, history } of await shopLogRows(db.pool))
+      expect([log > 0, history > 0], entity).toEqual([true, true]);
+  });
+
+  it('从最后一份往前执行回滚语句与平台脚本：日志登记、日志与变更历史里的行、平台表上的触发器都不留；之后不带目录安装就是只有协作包的库，认领商品标识的表还在', async () => {
+    await rollBackShop(db.pool);
     expect(await shopTables()).toEqual([]);
+    expect((await shopLogRows(db.pool)).filter(({ log, history }) => log + history > 0)).toEqual([]);
     const { rows } = await db.pool.query(
       `SELECT (SELECT count(*)::int FROM public.rx_sync_entity) AS registrations,
          (SELECT count(*)::int FROM pg_trigger WHERE tgrelid::regclass::text = ANY ($1) AND tgname LIKE 'admin\\_%') AS triggers`,
@@ -173,9 +217,11 @@ describe('按回滚说明撤掉商城（评审：回滚要连同日志登记一�
     expect(await installOn(db.pool)).toMatchObject({ mode: 'upgrade', application: [] });
     expect(await verifyInstallSet(db.pool)).toEqual([]);
     const { rows: kept } = await db.pool.query(
-      "SELECT to_regclass('admin_private.catalog_item_ids') IS NOT NULL AS claims, to_regprocedure('admin_private.mask_email(text)') IS NOT NULL AS mask"
+      `SELECT (SELECT array_agg(entity_id) FROM admin_private.catalog_item_ids) AS claims,
+         (SELECT array_agg(entity_id) FROM rx_team.records WHERE entity = 'CatalogItem') AS trunk,
+         to_regprocedure('admin_private.mask_email(text)') IS NOT NULL AS mask`
     );
-    expect(kept).toEqual([{ claims: true, mask: true }]);
+    expect(kept).toEqual([{ claims: [lamp], trunk: [lamp], mask: true }]);
   }, 120_000);
 
   it('再带上目录安装：核对通过，每张登记日志的表都一致', async () => {
@@ -188,5 +234,7 @@ describe('按回滚说明撤掉商城（评审：回滚要连同日志登记一�
       ]);
       expect(rows, entity).toEqual([{ state: 'unchanged' }]);
     }
+    const { rows: published } = await db.pool.query('SELECT id FROM public.published_catalog_items');
+    expect(published).toEqual([{ id: lamp }]);
   }, 120_000);
 });

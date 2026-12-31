@@ -24,7 +24,7 @@ import {
 import { readMigrations } from './migrate.js';
 import { releasedInstall } from './released-install.testing.js';
 import { CollaborationRepository } from './repository.js';
-import { shopApplication, shopEntities, withShop } from './shop-application.testing.js';
+import { rollBackShop, shopApplication, shopEntities, shopLogRows, withShop } from './shop-application.testing.js';
 import {
   asCaller,
   cartPayload,
@@ -59,7 +59,8 @@ import {
  * - 旧日志里有表里对不上的内容：停下来逐条列出，部署方看过之后用两个设置之一放行。
  * - 退回旧版再升级，或者没跑退回脚本就换回了旧版：都是再装一次就好，几段时间里推过的照样认得出来。
  * - 商品迁移的新写法（US-344）盖在旧版上：只换掉两个触发器函数的定义。
- * - 旧版总是把商城一起装上：升级时要给出商城的应用目录（`shop/`），漏给就在动库之前停下（US-344 AC#4、AC#8）。
+ * - 旧版总是把商城一起装上：升级时要给出商城的应用目录（`shop/`），漏给就在动库之前停下（US-344 AC#4、AC#8）。升级之后不想要它了，照它的回滚
+ *   说明撤掉，以后不带目录安装。
  * - 宿主模式不执行平台脚本：写明宿主先升级哪几份、按什么次序。
  */
 const tag = 'v0.0.31';
@@ -708,6 +709,23 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
     expect(await cartOf(db.pool, bob)).toEqual({ [products.lamp]: 9, [products.fan]: 1, [products.bulb]: 2 });
     expect(await cartOf(db.pool, carol)).toEqual({ [products.fan]: 1 });
     expect(await cartOf(db.pool, alice)).toEqual({});
+  }, 120_000);
+
+  it('不想要商城了：照它的回滚说明撤掉，再不带目录安装，核对通过；日志、变更历史与几份换下来的旧日志里都没有它的行', async () => {
+    const left = (rows: Awaited<ReturnType<typeof shopLogRows>>) => rows.filter(row => row.log + row.history > 0);
+    expect(left(await shopLogRows(db.pool))).toHaveLength(shopEntities.length);
+    await rollBackShop(db.pool);
+    expect(left(await shopLogRows(db.pool))).toEqual([]);
+    // 商城的表都有分区，升级时日志留在原处，不搬进这几份；里面只有退回旧版时补的空记号（rx:void）
+    const { rows: kept } = await db.pool.query<{ name: string }>(
+      "SELECT relname AS name FROM pg_class WHERE relname ~ '^rx_change_before_rebuild(_[0-9]+)?$'"
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    for (const { name } of kept)
+      expect(await countOf(db.pool, `public.${name} WHERE namespace = 'public'`), name).toBe(0);
+
+    expect(await installOn(db.pool)).toMatchObject({ startPoint: { kind: 'installed' }, application: [] });
+    expect(await verifyInstallSet(db.pool)).toEqual([]);
   }, 120_000);
 });
 
