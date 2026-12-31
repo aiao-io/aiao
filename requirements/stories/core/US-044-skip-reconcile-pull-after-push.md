@@ -84,7 +84,7 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-AC#5 里「服务端没声明 `mutationsReconcile`」的一半由 [US-250](../adapter/US-250-server-written-change-log.md) 接替：从 0.1.0 起（计划中），客户端连到没升级的服务端 SQL 就拒绝同步。
+AC#5 里「服务端没声明 `mutationsReconcile`」的一半在 0.1.0 仍然有效。之后由 [US-250](../adapter/US-250-server-written-change-log.md) 阶段 D 接替：从带阶段 D 的之后的版本起（计划中，哪一版还没定），客户端连到没升级的服务端 SQL 就拒绝同步。
 
 验收证据：
 

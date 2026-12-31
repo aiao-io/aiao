@@ -139,6 +139,7 @@ Epic：
 - [epic-016 本机修改工作台：推送、拉取、撤销与历史的统一交互](epics/epic-016-local-change-workbench.md)
 - [epic-017 仅经 PR 的团队数据：Supabase 上的提交图交换、数据 PR 与团队协作](epics/epic-017-pr-only-team-data.md)
 - [epic-018 服务端公共包（open-core 上游）](epics/epic-018-server-public-packages.md)
+- [epic-019 协作包独立交付](epics/epic-019-collaboration-package-delivery.md)
 
 视图：
 

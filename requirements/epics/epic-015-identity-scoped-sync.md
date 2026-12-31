@@ -113,7 +113,7 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 - [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](../stories/adapter/US-246-subscription-check-settled-by-exchange.md) (Medium) — Storefront 计划 §3.3
 - [US-247 条件写入代替推前读取：远端在本机游标之后有别的客户端的改动时一行不写、交回那一段，本机裁决之后再推](../stories/adapter/US-247-conditional-push-replaces-pre-pull.md) (Medium) — Storefront 计划 P7
 - [US-248 公开目录按版本共享快照：访客先看版本清单，本机已是最新就不发请求，第一次打开取能被 CDN 缓存的快照](../stories/adapter/US-248-public-snapshot-by-version.md) (Medium) — Storefront 计划 P8
-- [US-250 推送日志由服务端按真正落库的行产生](../stories/adapter/US-250-server-written-change-log.md) (High) — A 服务端脚本 → B 升级、退回与文档 → C Admin → D 0.1.0 的客户端
+- [US-250 推送日志由服务端按真正落库的行产生](../stories/adapter/US-250-server-written-change-log.md) (High) — A 服务端脚本 → B 升级、退回与文档 → C Admin → D 客户端（不随 0.1.0，放在之后的版本）
 
 US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，改公共包与平台 SQL，所以登记在平台、不挂 Admin（Admin 的 ADMIN-EPIC-011 不改公共包）。三条共用一个基线：Admin 购物车集成用例里 ADMIN-US-288 AC#8 的请求预算。立项时只改了购物车的一轮普通用户 16 次、有一个可读工作台的成员 18 次；US-245 之后两类账号都是 3 次，US-044 与 US-247 之后是 1 次。
 

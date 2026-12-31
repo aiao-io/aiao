@@ -28,7 +28,7 @@ US-226 让对端的待拉数（`pullableCount$`、顶栏的 ↓N）与本端的�
 
 ### 2. 升级客户端
 
-这一项先后不限，但还是先升级服务端：[计划中的 0.1.0 客户端](/migration/supabase-server-change-log.md#010-的客户端计划中)连到没升级的服务端会拒绝同步。0.0.33 及更早的客户端连到没升级的服务端时，`rx_server_protocol()` 里没有 `pullRecordCount`，实时累加与按水位线重算都照旧按行计（批量添加 10 条，对端 ↓10），连接与同步不报错。
+这一项先后不限，但还是先升级服务端：[之后的版本（计划中）](/migration/supabase-server-change-log.md#之后的客户端计划中)连到没升级的服务端会拒绝同步。0.1.0 及更早的客户端连到没升级的服务端时，`rx_server_protocol()` 里没有 `pullRecordCount`，实时累加与按水位线重算都照旧按行计（批量添加 10 条，对端 ↓10），连接与同步不报错。
 
 `PullResult` / `PullRepositoryResult` 多了必填的 `pulledRecords`：自己构造这两个结果对象的代码（测试替身、自定义同步编排）要补上这一项：同一事务的变更算一条，不在事务里的各算一条。
 

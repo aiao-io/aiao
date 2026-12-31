@@ -4,7 +4,7 @@
 
 - [包改名迁移](/migration/package-rename.md)：`@aiao/rxdb-*` → `@aiao/rx-*`，公开标识符 `RxDB` → `AiaoRx`
 - [落盘与跨进程标识符迁移](/migration/persisted-identifiers.md)：系统表、Supabase 参考 SQL、频道、备份键与桌面目录里的 `rxdb` 改成 `rx`；本地库打开时自动升级，Supabase 服务端先执行升级命令（最前面加上 `rx-rename-upgrade.sql`），再升级客户端
-- [升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md)：一条命令升好，在一个事务里；同步日志改由服务端照真正落库的行写。先升级库，再上线用 0.1.0 客户端的版本。下面各条里说「升级服务端」的，都是这一条命令
+- [升级 Supabase 服务端到 0.1.0](/migration/supabase-server-change-log.md)：一条命令升好，在一个事务里；同步日志改由服务端照真正落库的行写。建议先升级库，再上线 0.1.0 的客户端；0.0.29 及更早的库必须先升级，之后的版本会一律要求先升级。下面各条里说「升级服务端」的，都是这一条命令
 - [v0 → 1.0 升级](/migration/v1.md)：破坏性变更清单与升级步骤
 - [框架绑定迁移](/migration/frameworks.md)：Angular / React / Vue 之间或版本升级
 - [适配器切换与数据迁移](/migration/adapters.md)：更换存储后端

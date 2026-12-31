@@ -43,7 +43,7 @@ candidate_acs: [1, 3]
 
 - 从 schema 自动生成整个应用源码（首版不承诺）
 - 用总代码量直接比较最小 CRUD 页面与完整工作台的接入收益
-- 当前应用孵化批次不实施独立复制或仓外工程；AC#1 / #3 属候选范围，按交付阶段的准入条件解锁
+- 模板搬到自己的仓库：归 [ADMIN-EPIC-012](../../../rx-admin-template/requirements/epics/ADMIN-EPIC-012.md)。搬过去之后协作包仍是私有的文件包，所以不解锁 AC#1 / #3，它们仍属候选范围，按交付阶段的准入条件解锁
 - 市场推广材料
 
 ## 验收标准
@@ -90,8 +90,8 @@ AC#1 / #3 仍缺证据，不能由这两者关闭。
 ## 价值待证
 
 本故事的长期目标已获 [epic-010 授权](../../epics/epic-010-model-driven-admin-framework.md#价值待证整个-epic)，
-不新增引擎抽象的首版范围沿用 owner 豁免。当前按 [应用孵化决策](../../../rx-admin-template/requirements/decisions.md)
-模板仅在仓库内推进。实际接入成本已由 AC#2 测得；独立消费留在候选范围，进入实施前需明确公开的发布产物与试用者。
+不新增引擎抽象的首版范围沿用 owner 豁免。模板正在搬到自己的仓库
+（[D-60](../../../rx-admin-template/requirements/decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)），搬走之前仍在本仓库推进。实际接入成本已由 AC#2 测得；独立消费留在候选范围，进入实施前需明确公开的发布产物与试用者。
 
 ## 实现文件
 

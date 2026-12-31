@@ -2,7 +2,7 @@
 
 `rx-admin-template-react` 在当前 Nx 仓库内孵化为可复用的 Admin 应用模板。它同时承担后台框架的贯穿验证：默认资产样例提供分类、资产和维护记录，保留录入、编辑、筛选、搜索与持久化闭环；数据在共享工作台的工作台副本里，可在账号菜单的「此设备上的数据」中导出未推送修改，副本移除后可从云端重新载入（ADMIN-US-268）。
 
-当前交付范围以[产品需求](../../requirements/README.md)为准。独立仓库模板是长期目标；当前启动和验证均使用本仓库，不提供复制或导出流程。
+当前交付范围以[产品需求](../../requirements/README.md)为准。模板正在拆到自己的仓库（[D-60](../../requirements/decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)）；搬走之前，启动和验证都在本仓库里做。
 
 产品根目录见 [rx-admin-template](../../README.md)。同功能版本：[Angular](../angular/README.md)（端口 4207）与 [Vue](../vue/README.md)（端口 4208）。三端共用浏览器验收场景，默认数据库与偏好存储分别隔离。
 

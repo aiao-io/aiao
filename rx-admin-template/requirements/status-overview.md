@@ -11,9 +11,9 @@
 | ✅ Done        |   91 |
 | 🚧 In Progress |    0 |
 | 👀 In Review   |    0 |
-| 📝 Backlog     |    0 |
+| 📝 Backlog     |    2 |
 | 🚫 Blocked     |    0 |
-| **合计**       |   91 |
+| **合计**       |   93 |
 
 ## 进行中（0 条）
 
@@ -144,3 +144,8 @@
 - ✅ [ADMIN-US-286 用户端下单与我的订单：结算是服务端命令、离线也能发起，订单进工作台由成员处理，结果自动回到用户端](stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md)
 - ✅ [ADMIN-US-289 独立订单库复用资产页的实体管理交互](stories/collaboration/ADMIN-US-289-orders-entity-list.md)
 - ✅ [ADMIN-US-288 用户端按时机选同步范围：只改了购物车时这一轮只同步购物车](stories/collaboration/ADMIN-US-288-storefront-scoped-auto-sync.md)
+
+### ADMIN-EPIC-012 独立仓库
+
+- ⬜ [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)
+- ⬜ [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)

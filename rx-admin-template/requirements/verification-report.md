@@ -73,7 +73,8 @@ ADMIN-US-264 的最终回归通过 3,015 项协作单测、15 项 PostgreSQL 集
 
 ## 尚未证明
 
-- 独立复制、仓外安装、正式部署或发行；当前继续在本仓库孵化。
+- 仓外安装与独立仓库里的运行：已立项，未验收（[D-60](decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)，[ADMIN-US-005](stories/platform/ADMIN-US-005-standalone-repository.md)）。
+- 正式部署或发行。
 - 托管 Supabase 上的生产 SMTP 投递、发件域名、监控告警与备份 PITR：按 D-12 与 D-39 不是任何故事的关闭条件，留在部署手册第 10 节的上线清单；本地自托管 Supabase 预演栈已验证真实 Auth 会话、邮件投递、RLS、双设备协作、PostgreSQL 原子合并、发布与回滚。
 
 ## 混合写入与访客读取

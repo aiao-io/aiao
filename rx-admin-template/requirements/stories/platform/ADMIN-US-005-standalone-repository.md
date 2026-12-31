@@ -1,0 +1,70 @@
+---
+id: ADMIN-US-005
+title: 模板在自己的仓库里构建、测试与部署
+status: Backlog
+priority: High
+epic: ADMIN-EPIC-012
+created: 2026-12-31
+updated: 2026-12-31
+tags: [admin, repository, ci, nx]
+dependsOn: [ADMIN-US-004, ADMIN-US-293]
+capabilities: [rx:US-345, rx:US-605, rx:US-606]
+---
+
+# 用户故事：模板在自己的仓库里构建、测试与部署
+
+## 作为/我想要/以便
+
+**作为** 想用这个模板的外部开发者
+**我想要** 克隆 aiao-admin-template 就能安装、开发、测试和部署
+**以便** 不用先弄懂 aiao 这个大仓库，也不用在它里面开发自己的产品
+
+## 范围边界
+
+### In Scope
+
+- 模板只经协作包与平台包的公开入口取用能力，有检查守着
+- 需求门禁、AC 对照表与只看模板的检查，不依赖旁边的 aiao 检出
+- 仓库外的独立安装检查与一次完整预演
+- 新仓库：公开，MIT，一次导入提交写明来源，产品根提到仓库根
+- 新仓库的 CI、版本检查、部署验收，以及每天对着 aiao `main` 的平台回归
+
+### Out of Scope
+
+- 协作包交付什么：归平台 [US-345](../../../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)
+- aiao 仓库里的清理：归平台 [US-605](../../../../requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md)
+- 平台 [US-528](../../../../requirements/stories/domain/US-528-admin-consumer-example.md) 的候选 AC：它要求只用公开发布的包，协作包还不是
+
+## 验收标准
+
+| #   | 前置条件                                                   | 操作                                                              | 预期结果                                                                           | 状态 |
+| --- | ---------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---- |
+| 1   | 模板还在 aiao 里                                           | 新加一条指向协作包源码的引用                                      | 产品检查变红，指出文件                                                             | ⬜   |
+| 2   | 模板的副本，旁边没有 aiao                                  | 用打包产物安装，跑 lint、类型检查、单测、集成用例、构建与全栈冒烟 | 全绿，没有路径指回 aiao                                                            | ⬜   |
+| 3   | 一台没有 aiao 的机器                                       | 克隆新仓库，按 README 安装并启动                                  | 三端、用户端与协作服务都能用，测试账号能登录                                       | ⬜   |
+| 4   | 新仓库的 `main`                                            | 看 CI                                                             | 32 个 e2e 任务全绿，三端比对一致；集成与浏览器用例数和冻结时相同，单测的增减有说明 | ⬜   |
+| 5   | 一个检查没过的 PR                                          | 合并                                                              | 合不进去                                                                           | ⬜   |
+| 6   | 混用两个平台版本，或换上未发布的协作包                     | 开 PR                                                             | 版本检查变红                                                                       | ⬜   |
+| 7   | 新仓库                                                     | 跑部署验收                                                        | 全绿，包含误授权演练                                                               | ⬜   |
+| 8   | aiao 的 `main` 有新提交；另一次在分支上故意改坏 `rx-admin` | 跑平台回归                                                        | 前者绿；后者变红；`main` 没变化时跳过                                              | ⬜   |
+| 9   | 新仓库，旁边没有 aiao                                      | 跑需求检查与 AC 对照检查                                          | 通过；协作包去掉一条被引用的用例时变红                                             | ⬜   |
+| 10  | aiao 里的模板目录删除之前                                  | 逐项核对拆分计划的删除条件                                        | 全部满足                                                                           | ⬜   |
+
+状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+## 技术笔记
+
+做法、先后、冻结规则、删除条件与退回办法见[拆分计划](../../plans/standalone-repository-tasks.md)。仓库的名字与可见性由 [D-60](../../decisions.md#d-60模板拆到自己的仓库-aiao-admin-template) 定。Nx 项目名 `rx-admin-template-*` 不变。
+
+平台 US-605 只有 AC#1～AC#5 是本故事的前置，AC#6～AC#8 反过来等模板搬走。
+
+## 实现文件
+
+- `rx-admin-template/scripts/` — 越界检查、需求门禁、独立安装检查
+- `rx-admin-template/project.json` 与 `apps/*/project.json`
+- 新仓库的 `.github/workflows/`、`scripts/ci/` 与 `vendor/`
+
+## References
+
+- [D-60](../../decisions.md#d-60模板拆到自己的仓库-aiao-admin-template)
+- [ADMIN-EPIC-012](../../epics/ADMIN-EPIC-012.md)
