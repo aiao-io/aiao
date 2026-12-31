@@ -76,9 +76,11 @@ Edge Function 的三个身份校验变量用 `ADMIN_` 前缀：Supabase 不接�
 2. **账号删除后的残留窗口**：在 Auth 里删除账号不会让已签发的 access token 失效。它在过期前仍能通过本服务、PostgREST 与 Realtime 的本地验签，残留窗口最长等于 access token 有效期；缩短有效期即收窄窗口。需要立即切断时，先在工作台里撤销该成员（见下一条）。
 3. **工作台级撤权即时生效**：撤权命令的事务完成后，下一条命令的成员校验、PostgREST 的每次读取（投影条件按成员行判定）立即拒绝；同一事务广播撤权事件，其他成员的页面立即把他移出在线列表，他自己的页面立即锁定；他若绕过页面继续监听频道，Realtime 在他下次刷新令牌或重连时按 RLS 重新鉴权并关闭频道，最迟到令牌过期为止，期间频道里只有修订号、类别与标识，没有业务内容。
 
-安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。应用有自己的表时，用 `ADMIN_INSTALL_APPLICATION` 把它的迁移一起装上，见[带上应用自己的迁移](#带上应用自己的迁移)。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
+安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级（平台的日志 SQL 是旧版的也一样）。平台的日志 SQL 同一个事务：首次安装是仓库根 `docker/sql` 的 01、02、04 与生产权限脚本，升级是增量脚本、02、04、重做日志与生产权限脚本。再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。应用有自己的表时，用 `ADMIN_INSTALL_APPLICATION` 把它的迁移一起装上，见[带上应用自己的迁移](#带上应用自己的迁移)。Admin Template 就是这样的应用：给它用的库，安装与核对都要先设这个变量，值是商城目录 `packages/rx-collaboration/shop` 的绝对路径。新库漏设时安装和核对照样通过，只是没有商品目录、订单与购物车的表。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)。链接里的手册写在商城单独成目录之前，没有提这个变量；照它安装、核对或恢复 Admin Template 的库时一样要设：
 
 ```bash
+# 在仓库根执行。库不是给 Admin Template 用的，换成自己的应用目录；没有应用目录就不设
+export ADMIN_INSTALL_APPLICATION="$PWD/packages/rx-collaboration/shop"
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:install
 # 只做安装集核对
 NX_NO_CLOUD=true pnpm nx run rx-collaboration:verify-install
@@ -112,7 +114,7 @@ NX_NO_CLOUD=true pnpm nx run rx-collaboration:serve-api
 
 部署步骤（在仓库的 `packages/rx-collaboration/` 目录执行 Supabase CLI，在别的目录执行时加 `--workdir <仓库>/packages/rx-collaboration`：CLI 按当前目录下的 `supabase/functions/` 找函数，2026-12-24 之前要在 `rx-admin-template/` 执行；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
 
-1. **安装**：上文的 `rx-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。
+1. **安装**：上文的 `rx-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。给 Admin Template 用的库，这一步与单独的 `verify-install` 都要先设 `ADMIN_INSTALL_APPLICATION`，值是 `packages/rx-collaboration/shop` 的绝对路径，商城的表才会装上。
 2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run rx-collaboration:service-role`。
 3. **构建并部署函数**：`pnpm nx run rx-collaboration:build-edge`，然后 `supabase functions deploy admin-collaboration --no-verify-jwt --project-ref <ref>`。不在网关校验 JWT：`GET /config` 不带令牌，命令入口自己按 JWKS 本地验签（比网关多校验 `role` 与 `aud`），预检请求也直接交给函数。
 4. **函数密钥**：`supabase secrets set --project-ref <ref> ADMIN_DATABASE_URL='postgres://admin_collaboration.<ref>:<口令>@<Supavisor 主机>:6543/postgres' ADMIN_JWKS_URL=https://<ref>.supabase.co/auth/v1/.well-known/jwks.json ADMIN_JWT_ISSUER=https://<ref>.supabase.co/auth/v1 ADMIN_ALLOWED_ORIGINS=https://<工作台域名>`。`SUPABASE_URL` 与 `SUPABASE_ANON_KEY` 由平台注入，不用设置。
