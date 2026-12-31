@@ -91,6 +91,34 @@
         "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用到声明的平台版本里没有的能力时停下，--allow-unreleased 放行并在版本里留痕；用法见 README「装进别的仓库」"
       }
     },
+    "pack-consumer": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
+        "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
+        "{workspaceRoot}/docker/sql/04-rx-utils-functions.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-grants.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-log-rebuild.sql",
+        "{workspaceRoot}/docker/sql/production/rx-change-log-downgrade.sql",
+        "{workspaceRoot}/docker/sql/production/rx-sync-access-upgrade.sql",
+        "{workspaceRoot}/nx.json",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/scripts/audit/collaboration-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/lib/release-tarballs.mjs",
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
+        "{workspaceRoot}/scripts/audit/link-release-peers.mjs"
+      ],
+      "options": {
+        "command": "node scripts/audit/collaboration-consumer.mjs"
+      },
+      "metadata": {
+        "description": "把协作包打成 tgz，和它要的平台包一起装进工作区外的空项目，逐个入口载入、两个命令各起一次；要本地有发布标签与 Playwright 的 chromium。CI 的 extras job 跑它"
+      }
+    },
     "serve-api": {
       "executor": "nx:run-commands",
       "options": {

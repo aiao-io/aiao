@@ -21,6 +21,7 @@ import type { Workspace } from '../model.js';
 import { RetryCommand } from './scope.js';
 import type { AdminAppStore, TxScratch } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
+import { hostRefusalState } from './team-extension.js';
 import { priceUnit } from './team-server.testing.js';
 
 /** 一条借出的连接：发过的语句与参数，与归还时交给连接池的错误（未归还为 null，正常归还为 'pooled'）。 */
@@ -60,7 +61,6 @@ function fakePool(answer: Answer = () => undefined) {
 /** pg 的 DatabaseError：带严重级别与 SQLSTATE。 */
 const pgError = (code: string, fields: Record<string, unknown> = {}) =>
   Object.assign(new Error(`database error ${code}`), { code, severity: 'ERROR', ...fields });
-const catalogClash = () => pgError('23505', { schema: 'admin_private', table: 'catalog_item_ids' });
 const partition = { teamId: 'team', appId: 'app' };
 const isTrunkRead = (sql: string) => sql.startsWith('SELECT trunk');
 /** 事务体：读一次主干名。 */
@@ -127,8 +127,7 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     ['序列化失败', () => pgError('40001')],
     ['死锁', () => pgError('40P01')],
     ['平台的表上并发插入同一主键', () => pgError('23505', { schema: 'rx_team', table: 'commits' })],
-    ['Admin 的表上并发插入同一主键', () => pgError('23505', { schema: 'admin_private', table: 'tasks' })],
-    ['跨工作台的商品标识冲突', catalogClash]
+    ['Admin 的表上并发插入同一主键', () => pgError('23505', { schema: 'admin_private', table: 'tasks' })]
   ])('%s：整笔回滚，换一条连接从头再执行，至多四次', async (_name, failure) => {
     const { pool, connections } = fakePool((sql, connection) => {
       if (!isTrunkRead(sql)) return undefined;
@@ -261,32 +260,17 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     expect(error).toMatchObject({ code: 'unavailable', details: { reason: 'conflict', sqlstate: null } });
   });
 
-  it('商品标识冲突用尽四次：invalid「商品的记录标识已被别的工作台占用」（id-taken）', async () => {
-    const { pool, connections } = fakePool(sql => {
-      if (isTrunkRead(sql)) throw catalogClash();
-      return undefined;
-    });
-    const error = await failureOf(readTrunk(adminTeamDatabase(pool)));
-    expect(connections).toHaveLength(4);
-    expect(error).toBeInstanceOf(TeamCommitError);
-    expect(error).toMatchObject({
-      code: 'invalid',
-      message: '商品的记录标识已被别的工作台占用',
-      details: { reason: 'id-taken', problem: 'ext:invalid' }
-    });
-  });
-
-  it('重试时对方已提交、触发器报已被占用（ZA282）：不再重试，原样交给扩展的 mapError', async () => {
-    const taken = pgError('ZA282', { detail: 'id-taken' });
+  it('应用的触发器在重试时拒绝（ZA001）：不再重试，原样交给扩展的 mapError', async () => {
+    const refused = pgError(hostRefusalState, { detail: 'id-taken' });
     const { pool, connections } = fakePool((sql, connection) => {
       if (!isTrunkRead(sql)) return undefined;
-      throw connection.index === 1 ? catalogClash() : taken;
+      throw connection.index === 1 ? pgError('40001', { schema: 'rx_team' }) : refused;
     });
-    expect(await failureOf(readTrunk(adminTeamDatabase(pool)))).toBe(taken);
+    expect(await failureOf(readTrunk(adminTeamDatabase(pool)))).toBe(refused);
     expect(connections).toHaveLength(2);
   });
 
-  it('Admin 别的表上的唯一冲突用尽四次：不是并发，按原错误交出（入口回 500）', async () => {
+  it('Admin 的表上的唯一冲突用尽四次：不是并发，按原错误交出（入口回 500）', async () => {
     const clash = pgError('23505', { schema: 'admin_private', table: 'tasks' });
     const { pool, connections } = fakePool(sql => {
       if (isTrunkRead(sql)) throw clash;

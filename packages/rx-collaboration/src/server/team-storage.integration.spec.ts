@@ -18,6 +18,7 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { stateChanges, type AuditEntry } from './state-changes.js';
 import { pgAdminAppStore, type AdminAppStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
+import { hostRefusalState } from './team-extension.js';
 import { writeInSteps, type AccruedUsage, type FinishWrites, type FreshRows } from './team-finish-writes.js';
 import { noUsage } from './team-finish.js';
 import { commitMetaOf } from './team-hook-reads.js';
@@ -33,8 +34,8 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  *   工作台，再写 Admin 的工作区行、数据模式描述、版本行与初始化审计；同样的参数重跑什么都不改；搬走的表一张都不在；
  * - 附表与只读投影（T14）：平台的引擎函数以协作专用角色执行，Admin 的常设扩展经 PostgreSQL Admin 存储写附表（不经现行的命令入口、
  *   不写裸 SQL），投影与读取函数读出原来的形状；
- * - 目录触发器挂在 `rx_team.records` 上（T15）：在合并的事务里发布；标识不规范以 ZA282 拒绝；跨工作台的标识冲突撞上
- *   `admin_private.catalog_item_ids` 的 23505（模式是 admin_private，平台不当成自己的可重试冲突）；
+ * - 目录触发器挂在 `rx_team.records` 上（T15）：在合并的事务里发布；标识不规范与跨工作台的标识冲突都以 ZA001 拒绝，两个工作台同时认领
+ *   时后到的一方等到先到的结束再判；
  * - 平台的两个客户端读取路径（C23）与读取路径核对的扩展；
  * - 阶段 E2 的 Admin 存储写法（X20、X27，T17）：`pull_meta` 的原子写法在并发下不丢订阅者、比较交换只有一方成功，通知、审计、讨论与版本行
  *   连同广播在一个事务里一起提交、一起回滚；
@@ -534,7 +535,7 @@ describe('目录触发器挂在 rx_team.records 上（构建计划 C15，T15）'
     expect(rows).toEqual([{ name: '笔记本', price: '12.50', team_id: own.teamId }]);
   });
 
-  it('商品标识不是规范的小写 UUID：合并以 ZA282 invalid-id 拒绝（扩展把它换成 Admin 的 invalid），主干与公开投影都不动', async () => {
+  it('商品标识不是规范的小写 UUID：合并以 ZA001 invalid-id 拒绝（扩展把它换成 Admin 的 invalid），主干与公开投影都不动', async () => {
     const bench = new TeamBench(service, own);
     await bench.register(editor.id, 'bad-id', [catalogItem('NOT-A-UUID', '坏标识')]);
     const { candidate } = await bench.submit(editor.id, 'bad-id', 'draft-bad-id');
@@ -542,20 +543,20 @@ describe('目录触发器挂在 rx_team.records 上（构建计划 C15，T15）'
     const before = await bench.head(adminTrunk);
     const refused = await bench.merge(merger.id, 'draft-bad-id', candidate).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(TeamCommitError);
-    expect(refused).toMatchObject({ code: 'invalid', details: { problem: 'ext:invalid', reason: 'invalid-id' } });
+    expect(refused).toMatchObject({
+      code: 'invalid',
+      message: '商品的记录标识必须是规范的小写 UUID',
+      details: { problem: 'ext:invalid', reason: 'invalid-id' }
+    });
     expect(await bench.head(adminTrunk)).toBe(before);
   });
 
-  it('跨工作台的商品标识冲突：先提交的认领赢，后到的一方撞上 admin_private.catalog_item_ids 的 23505（不是平台的可重试冲突）；对方提交之后触发器报 id-taken', async () => {
-    const bench = new TeamBench(service, own);
-    await new CollaborationRepository(db.pool).initialize({
-      ...other,
-      name: '另一个',
-      bootstrapKey: randomUUID(),
-      admin,
-      schema: catalogSchema
-    });
-    const id = randomUUID();
+  /**
+   * 两个工作台的事务写同一个标识的商品：`own` 先写、还没有提交，`other` 接着写，等它排在认领的主键上，再让 `own` 以 `finish` 结束。
+   *
+   * @returns `other` 那条语句的错误；写成了为 undefined。两个事务都已结束，`other` 的一律回滚
+   */
+  async function raceForId(id: string, finish: 'COMMIT' | 'ROLLBACK'): Promise<pg.DatabaseError | undefined> {
     const first = await db.pool.connect();
     const second = await db.pool.connect();
     const write = (client: pg.PoolClient, workspace: typeof own) =>
@@ -569,8 +570,11 @@ describe('目录触发器挂在 rx_team.records 上（构建计划 C15，T15）'
       await second.query('BEGIN');
       await write(first, own);
       const { rows: backend } = await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
-      const clash = write(second, other).catch((error: unknown) => error);
-      // 等后到的一方在认领的主键上排队（它看不到对方未提交的认领），再提交先到的一方
+      const late = write(second, other).then(
+        () => undefined,
+        (error: unknown) => error as pg.DatabaseError
+      );
+      // 后到的一方看不到对方未提交的认领，只能等
       for (let waiting = false; !waiting;) {
         const { rows } = await db.pool.query<{ waiting: boolean }>(
           "SELECT wait_event_type = 'Lock' AS waiting FROM pg_stat_activity WHERE pid = $1",
@@ -578,31 +582,40 @@ describe('目录触发器挂在 rx_team.records 上（构建计划 C15，T15）'
         );
         waiting = rows[0]?.waiting === true;
       }
-      await first.query('COMMIT');
-      const error = (await clash) as Error & { code?: string; schema?: string; table?: string };
-      expect({ code: error.code, schema: error.schema, table: error.table }).toEqual({
-        code: '23505',
-        schema: 'admin_private',
-        table: 'catalog_item_ids'
-      });
-      await second.query('ROLLBACK');
-      await second.query('BEGIN');
-      const taken = (await write(second, other).catch((caught: unknown) => caught)) as Error & {
-        code?: string;
-        detail?: string;
-      };
-      expect({ code: taken.code, detail: taken.detail }).toEqual({ code: 'ZA282', detail: 'id-taken' });
-      await second.query('ROLLBACK');
+      await first.query(finish);
+      return await late;
     } finally {
       await first.query('ROLLBACK').catch(() => undefined);
       await second.query('ROLLBACK').catch(() => undefined);
       first.release();
       second.release();
     }
+  }
+  const claimsOf = async (id: string) =>
+    (await db.pool.query('SELECT team_id FROM admin_private.catalog_item_ids WHERE entity_id = $1', [id])).rows;
+
+  it('跨工作台的商品标识冲突：后到的一方等先到的结束。先到的提交，同一条语句就报 id-taken，不用重来；先到的回滚，后到的照常写成', async () => {
+    const bench = new TeamBench(service, own);
+    await new CollaborationRepository(db.pool).initialize({
+      ...other,
+      name: '另一个',
+      bootstrapKey: randomUUID(),
+      admin,
+      schema: catalogSchema
+    });
+    const id = randomUUID();
+    expect(await raceForId(id, 'ROLLBACK')).toBeUndefined();
+    expect(await claimsOf(id)).toEqual([]);
+    const taken = await raceForId(id, 'COMMIT');
+    expect({ code: taken?.code, message: taken?.message, detail: taken?.detail }).toEqual({
+      code: hostRefusalState,
+      message: '商品的记录标识已被别的工作台占用',
+      detail: 'id-taken'
+    });
+    expect(await claimsOf(id)).toEqual([{ team_id: own.teamId }]);
     // 清掉这条直接写进去的主干记录：删掉主干上的商品释放它的标识
     await db.pool.query('DELETE FROM rx_team.records WHERE team_id = $1 AND entity_id = $2', [own.teamId, id]);
-    const { rows } = await db.pool.query('SELECT 1 FROM admin_private.catalog_item_ids WHERE entity_id = $1', [id]);
-    expect(rows).toEqual([]);
+    expect(await claimsOf(id)).toEqual([]);
     expect(await bench.head(adminTrunk)).not.toBeNull();
   });
 });
@@ -1735,7 +1748,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect((await bench.view(editor, 'kept')).pull).toMatchObject({ state: 'merged', sourceRef: 'tasks/kept' });
   });
 
-  it('两个工作台同时合并同一个商品标识：后到的等在标识的唯一索引上，撞上之后整笔重来一次，以 invalid、id-taken 被拒，主干不动', async () => {
+  it('两个工作台同时合并同一个商品标识：后到的等在标识的唯一索引上，对方提交之后当场以 invalid、id-taken 被拒，不用重来，主干不动', async () => {
     const [leading, trailing] = [await raceBench('catalog-leading'), await raceBench('catalog-trailing')];
     const id = randomUUID();
     const claim = await approved(leading, 'pr', catalogItem(id, '先到的扳手'));
@@ -1755,7 +1768,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
       message: '商品的记录标识已被别的工作台占用',
       details: { reason: 'id-taken' }
     });
-    expect(trailing.attempts.length - before).toBe(2);
+    expect(trailing.attempts.length - before).toBe(1);
     expect(await headOf(trailing, adminTrunk)).toBe(late.expectedTarget);
     const { rows } = await db.pool.query('SELECT team_id FROM admin_private.catalog_item_ids WHERE entity_id = $1', [
       id

@@ -12,20 +12,13 @@ import { unavailable, unavailableReason } from './availability.js';
 import { attempts, commandTransaction, retried, type CommandTransactionOptions } from './repository.js';
 import { RetryCommand } from './scope.js';
 import { freshScratch, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
-import { adminRefusal, teamUnavailableReason } from './team-errors.js';
+import { teamUnavailableReason } from './team-errors.js';
 
 /** {@link adminTeamDatabase} 的选项：事务的时限、连接断开时的上报与尝试次数，都默认同 Admin 的命令入口。 */
 export interface AdminTeamDatabaseOptions extends CommandTransactionOptions {
   /** 一条命令最多执行的次数，默认 {@link attempts} */
   readonly attempts?: number;
 }
-
-/** 数据库错误里归类要用的字段（pg 的 DatabaseError 与套接字错误）。 */
-type ErrorFields = Readonly<Record<'code' | 'schema' | 'table', unknown>>;
-
-/** 跨工作台的商品标识冲突：两个合并同时认领同一个标识，后到的一方撞上 `admin_private.catalog_item_ids` 的主键。 */
-const isCatalogClash = ({ code, schema, table }: ErrorFields) =>
-  code === '23505' && schema === 'admin_private' && table === 'catalog_item_ids';
 
 /**
  * 平台一步里的 `unavailable` 只带 SQLSTATE：补上 Admin 的原因，与开事务、取连接、提交时的失败同一个形状。SQLSTATE 认不得的按内部错误抛出
@@ -35,19 +28,18 @@ const withReason = ({ message, details }: TeamCommitError) =>
   new TeamCommitError('unavailable', message, { ...details, reason: teamUnavailableReason(details['sqlstate']) });
 
 /**
- * 重试用尽或不能重试的失败换成平台认得的错误：平台的拒绝原样，平台的 `unavailable` 补上原因（{@link withReason}）；商品标识冲突（对方
- * 一直没有提交完）按已被占用拒绝；提交、开事务与取连接时的连接池、连接、超时与并发类失败，以及钩子要求重来的 {@link RetryCommand}，
- * 换成平台的 `unavailable`（入口回 503 加 Retry-After）；其余原样，由平台交给扩展的 `mapError`，认不得即 500。
+ * 重试用尽或不能重试的失败换成平台认得的错误：平台的拒绝原样，平台的 `unavailable` 补上原因（{@link withReason}）；提交、开事务
+ * 与取连接时的连接池、连接、超时与并发类失败，以及钩子要求重来的 {@link RetryCommand}，换成平台的 `unavailable`（入口回 503 加
+ * Retry-After）；其余原样，由平台交给扩展的 `mapError`，认不得即 500。
  */
 function platformError(error: unknown): unknown {
   if (error instanceof TeamCommitError) return error.code === 'unavailable' ? withReason(error) : error;
   if (!(error instanceof Error)) return error;
-  const fields = error as Error & ErrorFields;
-  if (isCatalogClash(fields))
-    return adminRefusal('invalid', '商品的记录标识已被别的工作台占用', { reason: 'id-taken' });
   const reason = error instanceof RetryCommand ? 'conflict' : unavailableReason(error);
   if (reason === undefined) return error;
-  const sqlstate = typeof fields.code === 'string' ? fields.code : null;
+  // pg 的 DatabaseError 与套接字错误都带 `code`
+  const { code } = error as Error & Readonly<Record<'code', unknown>>;
+  const sqlstate = typeof code === 'string' ? code : null;
   return new TeamCommitError('unavailable', unavailable(reason).message, { reason, sqlstate });
 }
 

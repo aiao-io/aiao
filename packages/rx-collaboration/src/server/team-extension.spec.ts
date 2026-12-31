@@ -572,38 +572,20 @@ describe('mapError 与 mergeMessage（T12）', () => {
   const extension = adminTeamRules({ quota: settings });
   const pgError = (fields: Record<string, unknown>) => Object.assign(new Error('pg'), fields);
 
-  it('公开商品的发布触发器（ZA282）：ext:invalid，说明与原因同现行', () => {
-    const mapped = extension.mapError?.(pgError({ code: 'ZA282', detail: 'price-range' }));
-    expect(mapped).toBeInstanceOf(TeamCommitError);
-    expect(refusal(mapped as TeamCommitError)).toEqual({
-      code: 'invalid',
-      problem: 'ext:invalid',
-      message: '公开商品的售价超出范围：最多 10 位整数、2 位小数'
-    });
-    expect((mapped as TeamCommitError).details['reason']).toBe('price-range');
-    expect(
-      refusal(extension.mapError?.(pgError({ code: 'ZA282', detail: 'invalid-id' })) as TeamCommitError).message
-    ).toBe('商品的记录标识必须是规范的小写 UUID');
-    expect(
-      refusal(extension.mapError?.(pgError({ code: 'ZA282', detail: 'id-taken' })) as TeamCommitError).message
-    ).toBe('商品的记录标识已被别的工作台占用');
-  });
-
   it('宿主应用在合并事务里的检查（ZA001）：ext:invalid，说明与原因是宿主写的；说明为空时不认', () => {
-    const host = (fields: Record<string, unknown>, message = '商品「台灯」缺少封面') =>
+    const host = (fields: Record<string, unknown>, message = '模板「海报」缺少封面') =>
       Object.assign(new Error(message), { code: 'ZA001', ...fields });
     const mapped = extension.mapError?.(host({ detail: 'missing-cover' })) as TeamCommitError;
-    expect(refusal(mapped)).toEqual({ code: 'invalid', problem: 'ext:invalid', message: '商品「台灯」缺少封面' });
+    expect(mapped).toBeInstanceOf(TeamCommitError);
+    expect(refusal(mapped)).toEqual({ code: 'invalid', problem: 'ext:invalid', message: '模板「海报」缺少封面' });
     expect(mapped.details['reason']).toBe('missing-cover');
     expect((extension.mapError?.(host({})) as TeamCommitError).details).not.toHaveProperty('reason');
     expect(extension.mapError?.(host({}, ' '))).toBeNull();
   });
 
-  it('跨工作台的商品标识唯一冲突（admin_private.catalog_item_ids）是 transient；别的错误不认', () => {
-    expect(extension.mapError?.(pgError({ code: '23505', schema: 'admin_private', table: 'catalog_item_ids' }))).toBe(
-      'transient'
-    );
-    expect(extension.mapError?.(pgError({ code: '23505', schema: 'admin_private', table: 'tasks' }))).toBeNull();
+  it('应用另起的错误码与应用自己的表上的唯一冲突都不认：引擎不认识应用的任何一条规则（US-344 AC#7）', () => {
+    expect(extension.mapError?.(pgError({ code: 'ZA002', detail: 'price-range' }))).toBeNull();
+    expect(extension.mapError?.(pgError({ code: '23505', schema: 'admin_private', table: 'app_ids' }))).toBeNull();
     expect(extension.mapError?.(new Error('boom'))).toBeNull();
   });
 

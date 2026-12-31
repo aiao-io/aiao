@@ -86,6 +86,9 @@
       "cache": true,
       "inputs": [
         "{workspaceRoot}/scripts/audit/release-consumers.mjs",
+        "{workspaceRoot}/scripts/audit/lib/release-tarballs.mjs",
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
+        "{workspaceRoot}/scripts/audit/link-release-peers.mjs",
         "{workspaceRoot}/scripts/examples/ai-local/**/*",
         "{workspaceRoot}/scripts/audit/headless-ui-examples.mjs",
         "{workspaceRoot}/scripts/examples/headless-ui/**/*",

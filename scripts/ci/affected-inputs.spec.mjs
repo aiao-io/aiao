@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { test } from 'node:test';
+import { packedPlatformSql } from '../../packages/rx-collaboration/scripts/package-manifest.mjs';
 import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
@@ -134,6 +135,32 @@ test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，�
     []
   );
   assert.equal(affected(runtime.filter(file => file.startsWith('rx-admin-template/')))[collaboration], undefined);
+});
+
+test('协作包的打包试装只在包的内容、它要的平台包或试装脚本变了时跑', () => {
+  const packed = [
+    'packages/rx-collaboration/package.json',
+    'packages/rx-collaboration/README.md',
+    'packages/rx-collaboration/scripts/package-manifest.mjs',
+    'packages/rx-collaboration/src/auth.ts',
+    'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
+    ...packedPlatformSql.map(file => `docker/sql/${file}`),
+    'packages/rx-model/src/index.ts',
+    'packages/utils/src/index.ts',
+    'scripts/audit/collaboration-consumer.mjs',
+    'scripts/audit/lib/release-tarballs.mjs'
+  ];
+  const others = [
+    'packages/rx-collaboration/src/roles.spec.ts',
+    'packages/rx-collaboration/tests/package-manifest.spec.ts',
+    'packages/rx-admin/src/index.ts',
+    'apps/rx-collaboration-e2e/e2e/access.spec.ts',
+    'docker/docker-compose.ci.yml',
+    'rx-admin-template/apps/storefront/src/app/storefront.ts',
+    'scripts/audit/release-consumers.mjs'
+  ];
+  const reasons = affected([...packed, ...others], 'pack-consumer')['rx-collaboration:pack-consumer'];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), packed.toSorted());
 });
 
 test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {

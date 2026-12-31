@@ -151,6 +151,10 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 
 这样打出的版本是 `<平台版本>-unreleased.h<内容摘要>`，包里 `package.json` 的 `aiaoUnreleased` 记着缺哪些。列出的如果是 `@aiao/*` 的能力或 `rx_team` SQL，使用方必须同时装没发布的平台包，只装 npm 上的那个版本会在构建、装库或运行时失败；如果只是 `docker/sql/` 下的文件，它们已经随包带上，平台包照旧用 npm 上的版本，只是数据库会装上没发布的脚本（宿主模式升级旧库还要用到同一版的 `entityTablesSql()`，见[升级平台 SQL](#升级平台-sql)）。按 `-file.h` 认版本的检查（例如 aiao-media 的 `scripts/ci/rx-version.mjs`）会拒收它。平台发布之后重新打一份换上。没有缺的能力时，带不带开关打出的包相同。
 
+**连平台包一起打。** 使用方要试没发布的平台时，在仓库根执行 `pnpm pack:platform --out=<目录>`：全部发布包与协作包一次打好，附一份 `manifest.json`，记着源码的 `commit`、平台版本与每个文件的 sha256。
+
+**试装。** `pnpm nx run rx-collaboration:pack-consumer` 打一个包，和它要的平台包一起装进仓库外的空项目，再逐个入口载入，两个命令各起一次。空项目里每个包只看得见自己声明的依赖，入口与命令用到却没声明的包在这里报错，只在类型声明里用到的也算。改到包的内容、它依赖的平台包或随包的平台 SQL 时，CI 会跑它。
+
 | 入口              | 内容                                                                                                                                                                                                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                                                                                                                              |
@@ -173,6 +177,7 @@ pnpm nx run rx-collaboration:pack --allow-unreleased
 | `mountAccount({ deviceData: { orderDatabase } })`                              | `registerAppLocalData()`                                                                                                              |
 | 功能权限表的 `orders-*` 四行                                                   | 自己的功能表，用 `appFeatureState()` 判定                                                                                             |
 | 订单的 141 条词条                                                              | `registerMessages()`，译文放进自己的翻译运行时                                                                                        |
+| 商品的 7 条词条（4 个标签与合并被拒的 3 句说明）                               | 同上，写法见 [`rx-admin-template/packages/orders/src/messages.ts`](../../rx-admin-template/packages/orders/src/messages.ts)           |
 | 离线脚本默认应答 `/orders`                                                     | `offlineShell: offlineShellFor(pages)`；已装过旧版的浏览器要联网打开一次，换成带 `pages` 的脚本地址之后，离线时才能直接打开自己的页面 |
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
@@ -278,11 +283,15 @@ $$;
 
 命令服务以专用角色连库，那里没有 `auth.uid()`，这个函数管不到它：同一个判断要在下面的令牌校验里再做一次。
 
-**合并事务里的检查**：宿主的触发器可以拒绝一次合并，整笔回滚。用 SQLSTATE `ZA001`（`hostRefusalState`），消息原样显示给用户，`DETAIL` 是给程序看的原因，可以不给：
+**合并事务里的检查**：宿主的触发器可以拒绝一次合并，整笔回滚。用 SQLSTATE `ZA001`（`hostRefusalState`），消息原样显示给用户，`DETAIL` 是给程序看的原因，可以不给。[带应用目录](#带上应用自己的迁移)的安装也这样写：
 
 ```sql
-RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
+RAISE EXCEPTION '模板缺少封面' USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
 ```
+
+英文界面要显示译文时，做两件事：用 `registerMessages()` 登记同一句原文，再把这句的中英文都放进应用自己的翻译运行时，键是 `collaboration.<中文原文>`，见[「补词条」](#应用自己的页面与本机数据)。只登记、不放词条，中英文界面显示的都是这个键。译文按整句原文查找，所以消息要写成固定的一句：带取值的（例如写进模板名）找不到译文，哪种界面都显示原文，也不要登记。
+
+触发器往自己的表里写、又有唯一约束时，不要让唯一冲突自己报出来：命令服务只会把整笔重来几次，还不行就回服务错误。写成 `INSERT … ON CONFLICT DO NOTHING`，紧接着另起一条查询看这一行归谁，不是自己的就用 `ZA001` 拒绝。两次合并同时抢一个值时，后到的会等先到的结束，再得到准确的说明。
 
 #### 先记下自己的授权
 
@@ -1100,7 +1109,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 登记页面               | 一份 `WorkbenchPageEntry[]`，交给 `SpaceRouteBridge`、`spaceRouteOf()` 与菜单；`offlineShell: offlineShellFor(pages)` 让这些页面离线也打得开（页面的段写在离线外壳脚本地址的 `pages` 参数里） |
 | 登记另开的本机库       | `/auth` 的 `registerAppLocalData()`，在挂载账号菜单之前调用：它列进「此设备上的数据」，随工作台副本一起移除（必须给出库工厂 `database`），未推送的条数写进退出账号与退出工作台的确认框        |
-| 补词条                 | `/auth` 的 `registerMessages()`：登记之后 `tx()` 才把这些中文原文交给应用翻译；译文由应用放进自己的翻译运行时，键是 `collaboration.<中文原文>`                                                |
+| 补词条                 | `/auth` 的 `registerMessages()`：登记之后 `tx()` 才把这些中文原文交给应用翻译；中英文两份都由应用放进自己的翻译运行时，键是 `collaboration.<中文原文>`，缺了就显示这个键                      |
 | 判定自己的功能可不可用 | `/page` 的 `appFeatureState(feature, snapshotGrants(…))`：与内置功能同一套规则。界面不是安全边界，应用的服务端入口要自己判权限                                                                |
 | 用同一套控件画页面     | `/page`：对话框、按钮、表单控件、日期、图标、状态栏右侧的页面信息、未保存输入的登记、每个工作台的锁名与库名                                                                                   |
 

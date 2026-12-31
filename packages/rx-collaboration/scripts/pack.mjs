@@ -1,4 +1,4 @@
-// 把协作包打成可以用 file: 安装的 tgz，不发布 npm。产物在 dist/tarball，用法见 README「装进别的仓库」。
+// 把协作包打成可以用 file: 安装的 tgz，不发布 npm。产物在 dist/tarball（`--pack-destination=<目录>` 换一处），用法见 README「装进别的仓库」。
 // - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含测试与夹具；
 // - 安装数据库用的迁移与安装基线来自本包的 supabase/，平台 SQL 从仓库根的 docker/sql 复制进包，包因此不依赖仓库的目录结构；
 // - 版本号取自内容（package-manifest.mjs 的 contentVersion）：内容不变重打得到同一个版本，变了就是新版本；以前打出的 tgz 留着，正在用的
@@ -25,9 +25,11 @@ import { unreleasedUses } from './released-platform.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspace = path.resolve(root, '../..');
 const staging = path.join(root, 'dist/package');
-const tarballs = path.join(root, 'dist/tarball');
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
-const { values: flags } = parseArgs({ options: { 'allow-unreleased': { type: 'boolean', default: false } } });
+const { values: flags } = parseArgs({
+  options: { 'allow-unreleased': { type: 'boolean', default: false }, 'pack-destination': { type: 'string' } }
+});
+const tarballs = path.resolve(flags['pack-destination'] ?? path.join(root, 'dist/tarball'));
 
 /** 目录下的全部文件，相对这个目录，按名字排序。 */
 async function filesOf(directory) {
