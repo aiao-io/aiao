@@ -60,10 +60,18 @@ test('编号与文件名不符、缺标题、两条故事同一个编号时报�
   assert.throws(() => platformStories(twice.checkout, 'HEAD'), /US-201-x\.md.*US-201-y\.md/);
 });
 
-test('提交进来的清单由一个提交生成，每条的地址都固定在那个提交', async () => {
+// 平台仓库不在旁边时没法重新生成来比对，手改或合并冲突改坏的清单只有这里拦得住
+test('提交进来的清单：编号与文件名一致且不重复，每条的地址都固定在同一个提交', async () => {
   const file = path.join(import.meta.dirname, '../requirements/external/rx-platform-stories.json');
   const stories = JSON.parse(await readFile(file, 'utf8'));
   const [commit] = /[0-9a-f]{40}/.exec(stories[0].url);
-  for (const { path: target, url } of stories)
+  for (const { id, path: target, url } of stories) {
+    assert.equal(id, path.posix.basename(target).slice(0, 'US-000'.length));
     assert.equal(url, `https://github.com/aiao-io/aiao/blob/${commit}/${target}`);
+  }
+  const ids = stories.map(({ id }) => id);
+  assert.deepEqual(
+    ids.filter((id, index) => ids.indexOf(id) !== index),
+    []
+  );
 });
