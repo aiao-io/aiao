@@ -19,6 +19,8 @@
  *    npm 与 pnpm 都必须以清晰的 peer 冲突错误退出，而不是静默装成两份。
  * 5. **A1 样例源**：在消费端用 registry 的 TypeScript 编译 `scripts/examples/ai-local/main.ts` 并执行，
  *    跑通 `use → adapter → connect → CRUD → disconnect` 后正常退出。
+ * 6. **测试工具版本归使用方**：带 `/testing` 入口的包与别的版本的 vitest 在严格 peer 下装得上，
+ *    消费者里只有一份 vitest，各套件在那一份上收集、执行通过（`scripts/examples/testing-entries/`）。
  *
  * 组合差异集中在 {@link COMBOS} 一张表里；打包根按 `nx.json` 的 `release.projects`
  * 逐项目解析（`nx-release-publish` 的 `packageRoot`，缺省为项目根，与 nx release 一致）。
@@ -32,8 +34,9 @@
 import { globSync } from 'glob';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -125,6 +128,38 @@ function resolveReleaseProjects() {
     };
   });
 }
+
+/**
+ * 用到 vitest 的发布包与它们的依赖闭包，外加一个能在 Node 里跑 SQLite 套件的后端（`rx-adapter-electron` 的
+ * host 用 `node:sqlite`，不需要 Electron）。
+ */
+const TESTING_DIRECTORIES = [
+  'utils',
+  'rx',
+  'rx-adapter-electron',
+  'rx-adapter-encrypted',
+  'rx-adapter-sqlite-core',
+  'rx-client-generator',
+  'rx-devtools',
+  'rx-plugin-history',
+  'rx-plugin-storage',
+  'rx-plugin-tree',
+  'rx-plugin-working-tree',
+  'rx-test'
+];
+
+/**
+ * `/testing` 入口的组合：`vitest` 取声明范围的两端，都不是工作区自己装的版本。
+ * 各包声明的 vitest 范围变了，这里跟着改成新范围的两端。
+ */
+const testingCombo = (major, vitest) => ({
+  id: `testing-vitest-${major}`,
+  directories: TESTING_DIRECTORIES,
+  testingEntries: true,
+  registryDependencies: { rxjs: '^7.8.2' },
+  // vite 是 vitest 5 的必装 peer
+  devDependencies: { vitest, vite: workspacePackageJson.devDependencies.vite }
+});
 
 /**
  * 代表组合。`directories` 是打包集，`registryDependencies` 是该组合里
@@ -298,6 +333,8 @@ const COMBOS = [
       '@types/emscripten': workspacePackageJson.devDependencies['@types/emscripten']
     }
   },
+  testingCombo(4, '4.1.0'),
+  testingCombo(5, '5.1.2'),
   {
     id: 'incompatible-core',
     directories: ['rx-adapter-encrypted'],
@@ -617,6 +654,29 @@ const writeSample = async root => {
   await cp(path.join(sampleRoot, 'tsconfig.json'), path.join(root, 'tsconfig.json'));
 };
 
+/** 从消费者与每个声明了 vitest 的包各自的位置解析 vitest，必须是同一份：多出来的那份收不到使用方的断言。 */
+const assertSingleVitest = (root, label) => {
+  const resolveFrom = directory =>
+    realpathSync(createRequire(path.join(directory, 'package.json')).resolve('vitest/package.json'));
+  const expected = resolveFrom(root);
+  for (const directory of TESTING_DIRECTORIES) {
+    const packageRoot = realpathSync(path.join(root, 'node_modules/@aiao', directory));
+    const manifest = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
+    if (!manifest.dependencies?.vitest && !manifest.peerDependencies?.vitest) continue;
+    assert.equal(resolveFrom(packageRoot), expected, `${label}: ${manifest.name} 用的不是消费者装的那份 vitest`);
+  }
+};
+
+/** 把 `/testing` 入口的示例拷进消费者，类型检查后用消费者装的 vitest 跑。 */
+const auditTestingEntries = async (root, label, tscPath) => {
+  assertSingleVitest(root, label);
+  const spec = 'testing-entries.spec.ts';
+  await cp(path.join(workspaceRoot, 'scripts/examples/testing-entries', spec), path.join(root, spec));
+  await writeTsconfig(root, [spec], 'Bundler');
+  await run(process.execPath, [tscPath, '--project', 'tsconfig.json', '--pretty', 'false'], root);
+  await run(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--testTimeout=60000'], root);
+};
+
 /** 一个组合 × 一个包管理器的一次完整消费验证。 */
 const auditConsumer = async (combo, manager, packed, bumped) => {
   const root = await mkdtemp(path.join(tmpdir(), `release-consumer-${combo.id}-${manager}-`));
@@ -749,6 +809,13 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
       await run(process.execPath, [tscPath, '--project', 'tsconfig.json', '--pretty', 'false'], root);
       await run(process.execPath, ['main.js'], root);
       process.stdout.write(`Published consumer passed: ${combo.id}/${manager} A1 样例编译、CRUD 断言与正常退出通过\n`);
+      return;
+    }
+    if (combo.testingEntries) {
+      await auditTestingEntries(root, `${combo.id}/${manager}`, tscPath);
+      process.stdout.write(
+        `Published consumer passed: ${combo.id}/${manager} vitest ${combo.devDependencies.vitest} 安装、类型检查与 /testing 套件通过\n`
+      );
       return;
     }
     writeTypecheckSource(root, packageNames);
