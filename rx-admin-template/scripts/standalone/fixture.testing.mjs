@@ -245,8 +245,8 @@ const hint = '见 [D-01](../../decisions.md#d-01)';
   'dev-ports',
   { projects: ['rx-collaboration'], target: 'build' }
 ]);
-const production = ['@aiao/source', 'module', 'production'];
 `,
+      'scripts/dev/collaboration-source.spec.mjs': "const production = ['@aiao/source', 'module', 'production'];\n",
       'scripts/standalone/check.mjs': "const root = 'rx-admin-template/';\n"
     })
   );

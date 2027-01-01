@@ -66,8 +66,8 @@
     },
     {
       "target": "rx-admin-template:migration-check",
-      "task": "T17",
-      "reason": "直接引用协作包的 dist/server/install.js；商城的迁移等 T14"
+      "task": "T14",
+      "reason": "要在干净的栈上装两遍商城的迁移，不随包发布"
     },
     {
       "target": "rx-admin-template:retention-check",

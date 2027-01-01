@@ -38,7 +38,7 @@ describe('断开平台源码（T32）', () => {
 
   it('只在本仓库有用的检查、清单与改写脚本不带走，目标与依赖一起去掉', () => {
     assert.deepEqual(
-      [...files.keys()].filter(file => /boundary|standalone|build-prerequisites/.test(file)),
+      [...files.keys()].filter(file => /boundary|standalone|build-prerequisites|collaboration-source/.test(file)),
       []
     );
     const { targets, namedInputs } = read('project.json');

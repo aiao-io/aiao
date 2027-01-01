@@ -126,6 +126,11 @@ const rulesFor = ({ outside, packages }) => [
     edit: () => undefined
   },
   {
+    reason: '协作包装的是构建产物，没有源码可核对',
+    files: ['scripts/dev/collaboration-source.spec.mjs'],
+    edit: () => undefined
+  },
+  {
     reason: '平台包没有工程可以引用',
     files: /(?:^|\/)tsconfig[^/]*\.json$/,
     edit: editJson(detachTsconfig)
@@ -147,7 +152,7 @@ const rulesFor = ({ outside, packages }) => [
   },
   {
     reason: '平台包装的是构建产物，不打开源码条件',
-    files: ['apps/react/vite.config.mts', 'apps/vue/vite.config.mts', 'scripts/dev/services.spec.mjs'],
+    files: ['apps/react/vite.config.mts', 'apps/vue/vite.config.mts'],
     edit: replaceEach([[`'${sourceCondition}', `, '']])
   },
   {
