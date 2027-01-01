@@ -18,6 +18,7 @@ import { forkDialog } from './fork-dialog.js';
 import { icon } from './icons.js';
 import { mainActionLabels, mainActionReasonText, runMainAction } from './main-action.js';
 import { startNewRequest } from './new-request.js';
+import { steadyPaint } from './press-hold.js';
 import { workbenchPath } from './space-directory.js';
 import { focusOpenForm } from './space-leave.js';
 import type { SpaceAccessState, SyncBranch, SyncBranchState, SyncMainAction, SyncWorkbench } from './sync-workbench.js';
@@ -70,7 +71,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
   const { workbench } = options;
   let disposed = false;
   let open = false;
-  const render = () => {
+  const draw = () => {
     if (disposed) return;
     const branch = workbench.state.branch;
     const focused =
@@ -79,6 +80,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
     placeMenu();
     if (focused) host.querySelector<HTMLElement>(`[data-menu-key="${focused}"]`)?.focus();
   };
+  const paint = steadyPaint(draw, host);
   /**
    * 下拉里的动作结束后焦点回到芯片（AC#13）：动作期间芯片会消失又重绘、本页的遮罩会盖住它，所以隔一会儿再试，直到芯片拿到焦点、
    * 用户把焦点移到了别处、或试满为止。
@@ -107,7 +109,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
   };
   const toggle = (next: boolean, focusChip = false) => {
     open = next;
-    render();
+    paint.now();
     if (open) host.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
     else if (focusChip) {
       refocus = 60;
@@ -253,9 +255,8 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
         item('加载更早的分支', 'earlier', '', false, '', () => act(c => c.loadEarlierTasks()), 'branch-earlier')
       );
     if (workbench.access?.feature('create-branch').state === 'available')
-      list.append(item('新建分支…', 'new', '', false, busy, () => newBranchDialog(branch, controller), 'branch-new'));
-    if (branch.state === 'local')
-      list.append(item('改名…', 'rename', '', false, busy, () => renameDialog(branch), 'branch-rename'));
+      list.append(item('新建分支…', 'new', '', false, busy, () => newBranchDialog(controller), 'branch-new'));
+    if (branch.state === 'local') list.append(item('改名…', 'rename', '', false, busy, renameDialog, 'branch-rename'));
     const prior = priorHistoryItem(branch, controller);
     if (prior) list.append(prior);
     // 已合并、还留着未推送修改（ADMIN-US-249 AC#17）：另存为新分支，原来在实体页上方的操作条里（D-28）
@@ -413,14 +414,18 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
     li.append(action);
     return li;
   }
-  /** 改名对话框（只对仅在此设备的分支）：重名或空白时写明原因、对话框保留。 */
-  function renameDialog(branch: SyncBranch): void {
+  /** 改名对话框（只对仅在此设备的分支）：重名或空白时写明原因、对话框保留。下拉里的动作点的时候再读当前分支：指针按着时下拉不跟着变化重画。 */
+  function renameDialog(): void {
+    const { branch } = workbench.state;
+    if (!branch) return;
     act(async controller => {
       await ask('改名', branch.name, null, async (value: string) => controller.renameBranch(value));
     });
   }
   /** 新建分支对话框：当前位置有未推送修改时要求在两种处置里选一种，没有默认选中项（AC#20～#24）。 */
-  function newBranchDialog(branch: SyncBranch, controller: CollaborationController): void {
+  function newBranchDialog(controller: CollaborationController): void {
+    const { branch } = workbench.state;
+    if (!branch) return;
     // 有未保存的输入时不打开对话框：与切换同样拦下，焦点回到表单（AC#19）
     if (controller.unsavedInput) {
       act(async current => current.ensureSaved());
@@ -433,11 +438,12 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
       create: (value, mode) => controller.createBranch(value, mode)
     }).catch((error: unknown) => controller.failure(error));
   }
-  const unsubscribe = workbench.subscribe(render);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
-  render();
+  const unsubscribe = workbench.subscribe(paint.follow);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
+  paint.now();
   return () => {
     disposed = true;
+    paint.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
     document.removeEventListener('click', outside);

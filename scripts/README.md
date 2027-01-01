@@ -59,7 +59,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [audit/package-api-docs.mjs](#auditpackage-apidocsmjs)                      | 受保护包的 build                             | TS 编译器检查根 export；`--members` 递归检查公开成员                                                          | storage / encrypted / sqlite / sqliteai `:build`                                        |
 | `audit/package-api-docs.spec.mjs`                                           | 改公开 API 文档门禁后                        | pass/fail fixture 验证成员路径、非零退出及排除规则                                                            | `node --test scripts/audit/package-api-docs.spec.mjs`                                   |
 | [audit/package-runtime-conditions.mjs](#auditpackage-runtime-conditionsmjs) | 改包 `exports` 后                            | 静态扫 `packages/*/package.json`，揪出指向源码的非可执行 export condition                                     | `pnpm audit:conditions`                                                                 |
-| [audit/wa-sqlite-integrity.mjs](#auditwa-sqlite-integritymjs)               | 同上 / `preinstall`                          | 锁仓库 `wa-sqlite` 到固定 commit + SHA-512，并校验小程序 vendored WASM/CJS 资产                               | `preinstall` / `audit:wa-sqlite`                                                        |
+| [audit/wa-sqlite-integrity.mjs](#auditwa-sqlite-integritymjs)               | 同上 / `preinstall`                          | 锁仓库 `wa-sqlite` 到固定 commit + SHA-512，并核对小程序适配器的 `sqlite-wasm` 版本                           | `preinstall` / `audit:wa-sqlite`                                                        |
 | [audit/requirements-consistency.mjs](#auditrequirements-consistencymjs)     | PR 改动 `requirements/` / README             | story YAML 是真相源，校验并回写派生视图（计数、生成段落、epic status、N/M、死链、表格、证据区存量）           | `audit:requirements` / `audit:requirements:update`                                      |
 | `audit/requirements-consistency.spec.mjs`                                   | 改该门禁后                                   | 临时目录搭最小仓库，覆盖计数 / 符号 / epic 规则 / 死链 / --update                                             | `node --test scripts/audit/requirements-consistency.spec.mjs`                           |
 | [audit/coverage-check.mjs](#auditcoverage-checkmjs)                         | CI 门禁                                      | 聚合 `coverage-summary.json`，按核心 90% / 其余 80% 卡线                                                      | `pnpm audit:coverage` / `:update`                                                       |
@@ -70,6 +70,8 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | `audit/working-tree-callsite-drift.mjs`                                     | 改批量写调用点后                             | 仓库里每一处批量重写要么带登记在案的意图，要么报未知入口（R5 / SC-010）                                       | `pnpm audit:callsite-drift`                                                             |
 | `audit/core-plugin-boundary.mjs`                                            | 改 `packages/rx/src` 或框架绑定包后          | 核心对 `commit/`、`working-tree/` 的依赖须登记；`rx-{angular,react,vue}` 不许依赖 `@aiao/rx-plugin-*`         | `pnpm audit:core-boundary`                                                              |
 | `audit/docs-plugin-surface.mjs`                                             | 改 `website/docs` 后                         | 文档与插件运行期面一致性：移走的方法不得再挂 `versionManager`、示例装包要装齐                                 | `pnpm audit:docs-plugins`（CI setup job）                                               |
+| `audit/wa-sqlite-bundle.mjs`                                                | 改 wa-sqlite 或小程序适配器的构建后          | 产物里的 wa-sqlite 文件齐全、哈希对得上、没有包名引用与内联 wasm，两份许可证都在                              | 两个包的 `build` 自带；`release-consumers.mjs` 查 tgz                                   |
+| `audit/registry-dependencies.mjs`                                           | 改包的依赖后                                 | 使用方要装的依赖只能来自 registry：npm 12、pnpm 11 起默认拒装网址与 git 依赖                                  | `pnpm audit:registry-dependencies`；包组合门禁与打包也查                                |
 | `audit/workspace-patches.mjs`                                               | 改 `pnpm-workspace.yaml` 的补丁后            | `patchedDependencies` 不得覆盖可发布包的运行时依赖（补丁不随包发出，npm 用户拿到的是原包）                    | `pnpm audit:workspace-patches`（CI setup job 阻塞门禁）                                 |
 | `vitest-mock-interception.spec.mjs`                                         | 升级 vitest / Playwright 后                  | Node test runner，看住 vitest 的补丁：浏览器模式的 `vi.mock` 等测试页换上拦截通道才算注册完                   | `node --test scripts/vitest-mock-interception.spec.mjs`                                 |
 | `audit/workflow-action-pins.mjs`                                            | 改 workflow 后                               | 第三方 action 钉 40 位 commit SHA，拒绝任何可变引用（tag / 分支 / 短 SHA）                                    | `pnpm audit:action-pins`（CI setup job 阻塞门禁）                                       |
@@ -104,7 +106,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 
 - **触发**：`package.json#preinstall` 第一段（包管理器解析前硬失败）；也可手动 `pnpm audit:wa-sqlite`。CI 上同样会跑（无 CI 跳过逻辑）。
 - **做什么**：
-  1. 读 `package.json / benchmarks/package.json / packages/rx-adapter-wa-sqlite/package.json / packages/rx-adapter-miniprogram/package.json`，断言 `dependencies.wa-sqlite` 都锁定到 `https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994`；
+  1. 读 `package.json / benchmarks/package.json / packages/rx-adapter-wa-sqlite/package.json / packages/rx-adapter-miniprogram/package.json`，断言各自的 `wa-sqlite`（两个适配器写在 `devDependencies`，根与基准写在 `dependencies`）都锁定到 `https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994`；
   2. 解析 `pnpm-lock.yaml` 中 `wa-sqlite@<url>` 段，断言 `tarball / integrity` 字段与上面的固定值一致，并扫掉任何 `codeload.github.com/.../refs/tags/`（即可变 tag URL）形态的残留；
   3. 断言 `packages/rx-adapter-miniprogram` 的 `dependencies['@subframe7536/sqlite-wasm']`（编入 FTS5 的 glue + wasm）是**精确版本**而非 `^`/`~`，在 `pnpm-lock.yaml` 里核对该版本的 SHA-512 integrity，并检查 [`subframe-glue.ts`](../packages/rx-adapter-miniprogram/src/subframe-glue.ts) import 的 glue 文件名与该版本配对。glue 只在 `./dist/*` 暴露且文件名带内容哈希，一次小版本升级就会让 import 指向不存在的文件——所以版本号与文件名必须成对更新，否则只能到运行时才炸；
   4. 传 `--archive <path-to-tgz>` 时，对下载的本地 tarball 再算一次 `sha512-<base64>`，与上面硬编码的完整性指纹对齐。
@@ -192,7 +194,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 ### `release-pack.mjs`
 
 - **触发**：`publish.yml` 的打包任务。目录要是空的或还不存在。
-- **做什么**：跑迁移发布清单与包组合两道门禁，禁用 Nx 缓存重建全部发布包，再按依赖顺序打成 tgz，写 `release-manifest.json`：版本、分发标签、提交，以及每个包的文件名与 sha512，排列顺序就是发布顺序。产物里还有 `workspace:` 就停下。重建与打包期间源码、版本或产物变了也停下。
+- **做什么**：跑迁移发布清单与包组合两道门禁，禁用 Nx 缓存重建全部发布包，再按依赖顺序打成 tgz，写 `release-manifest.json`：版本、分发标签、提交，以及每个包的文件名与 sha512，排列顺序就是发布顺序。产物里还有 `workspace:`，或者有不能从 registry 装的依赖，就停下。重建与打包期间源码、版本或产物变了也停下。
 - **与 `pack-platform.mjs` 的区别**：那个给使用方提前试用，连协作包一起打，允许没提交的改动；这个只打要发到 npm 的包。
 - **边界**：不需要凭据，不发布。
 

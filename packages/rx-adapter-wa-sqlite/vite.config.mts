@@ -5,18 +5,7 @@ import { playwright } from '@vitest/browser-playwright';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
-
-const waSqliteVfsModules = [
-  'wa-sqlite/src/examples/AccessHandlePoolVFS.js',
-  'wa-sqlite/src/examples/IDBBatchAtomicVFS.js',
-  'wa-sqlite/src/examples/IDBMirrorVFS.js',
-  'wa-sqlite/src/examples/MemoryAsyncVFS.js',
-  'wa-sqlite/src/examples/MemoryVFS.js',
-  'wa-sqlite/src/examples/OPFSAdaptiveVFS.js',
-  'wa-sqlite/src/examples/OPFSAnyContextVFS.js',
-  'wa-sqlite/src/examples/OPFSCoopSyncVFS.js',
-  'wa-sqlite/src/examples/OPFSWriteAheadVFS.js'
-] as const;
+import { VENDORED_PATHS, vendorWaSqlite, WA_SQLITE_SUBPATHS } from './vendor-wa-sqlite.mjs';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
@@ -30,6 +19,7 @@ export default defineConfig(() => ({
       pathsToAliases: false,
       tsconfigPath: path.join(import.meta.dirname, 'tsconfig.lib.json')
     }),
+    vendorWaSqlite(),
     // Codecov Bundle Analysis - 仅在 CI 环境中启用
     ...(process.env.CI === 'true' && process.env.CODECOV_TOKEN ?
       [
@@ -79,10 +69,9 @@ export default defineConfig(() => ({
         'rxjs',
         '@sqlite.org/sqlite-wasm',
         'wa-sqlite',
-        'wa-sqlite/dist/wa-sqlite-async.mjs',
-        'wa-sqlite/dist/wa-sqlite.mjs',
-        ...waSqliteVfsModules
-      ]
+        ...WA_SQLITE_SUBPATHS
+      ],
+      output: { paths: VENDORED_PATHS }
     }
   },
   server: {
@@ -108,9 +97,7 @@ export default defineConfig(() => ({
       'rxjs',
       '@sqlite.org/sqlite-wasm',
       'wa-sqlite',
-      'wa-sqlite/dist/wa-sqlite-async.mjs',
-      'wa-sqlite/dist/wa-sqlite.mjs',
-      ...waSqliteVfsModules
+      ...WA_SQLITE_SUBPATHS
     ]
   },
   test: {

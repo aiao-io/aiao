@@ -55,6 +55,7 @@ import {
   type OfflineShellLocation
 } from './offline-shell.js';
 import { PullRequestView } from './pr-view.js';
+import { pressHold } from './press-hold.js';
 import { protectionView } from './protection-view.js';
 import { openPushDialog } from './push-dialog.js';
 import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-dialog.js';
@@ -700,18 +701,6 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   /** 打字期间或指针按着时收到变化、跳过了重绘：焦点离开输入控件、指针松开之后补上，免得面板停在过期的画面上。 */
   let stale = false;
   /**
-   * 按着的指针（没有按着时为 null）：这期间的重绘等点击落定再做。按下与松开之间换掉按钮，浏览器就不派发点击，用户点了没有反应。
-   * 只记最近按下的那个：两个手指同时按着时浏览器不派发点击。
-   */
-  let pressed: number | null = null;
-  /** 松开之后等点击落定的定时器。 */
-  let settling: ReturnType<typeof setTimeout> | undefined;
-  /**
-   * 触屏与手写笔抬起之后最多等点击这么久（毫秒）。真实 Chromium 里触屏的点击在 pointerup 之后另派一个任务，重绘抢在前面的话，点击会落在
-   * 新换上的按钮上，带的就是用户没看过的数据。划过一段才抬起这类没有点击的，等满为止。
-   */
-  const tapWait = 1000;
-  /**
    * 上一次画出来的控制器快照修订号与内容代次：修订前进（广播、checkUpdates 的刷新采纳了新修订）或内容缓存交付了新数据（详情重读完成等）时，
    * 打字也照常重绘，免得把数据变化一起冻住；两者都没变的纯提示噪音仍推迟（协作:81）。指针按着时推迟的也记在这里，由 `urgent` 补画。
    */
@@ -727,7 +716,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
    * @returns 推迟了；false 时由调用方照常画
    */
   const holdForPress = (fresh = false) => {
-    if (pressed === null || !controller.snapshot || contextKey() !== renderedContext) return false;
+    if (!press.held || !controller.snapshot || contextKey() !== renderedContext) return false;
     stale = true;
     urgent ||= fresh || busy > 0;
     renderGate();
@@ -751,47 +740,11 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   };
   /** 补上推迟的重绘；还在打字时只补 `urgent` 的，与 {@link change} 同一个口径。 */
   const catchUp = () => {
-    if (stale && pressed === null && (urgent || !typing())) render();
+    if (stale && !press.held && (urgent || !typing())) render();
   };
+  const press = pressHold(catchUp, host);
   // 失焦时焦点还没落到下一个控件上：等这一轮事件处理完再看
   const leaveInput = () => setTimeout(catchUp);
-  /**
-   * 左键（触摸、笔尖）按下，或中键（在新标签页打开链接）按下；右键弹出菜单，不推迟。上一次松开还没落定时一并作废，等这一次松开。
-   */
-  const press = ({ button, pointerId }: PointerEvent) => {
-    if (button > 1) return;
-    clearTimeout(settling);
-    settling = undefined;
-    pressed = pointerId;
-  };
-  /** 已松开：等 `wait` 毫秒补上推迟的重绘；不写时是下一个任务，点击已经落定。 */
-  const settle = (wait = 0) => {
-    if (pressed === null) return;
-    clearTimeout(settling);
-    settling = setTimeout(() => {
-      settling = undefined;
-      pressed = null;
-      catchUp();
-    }, wait);
-  };
-  /** 指针抬起：鼠标的 click 与 pointerup 在同一个任务里派发；触屏与手写笔等点击到了再算（{@link tapWait}）。 */
-  const lift = ({ pointerId, pointerType }: PointerEvent) => {
-    if (pointerId === pressed) settle(pointerType === 'touch' || pointerType === 'pen' ? tapWait : 0);
-  };
-  /** 抬起之后等的点击到了。 */
-  const tapped = () => {
-    if (settling !== undefined) settle();
-  };
-  /** 指针被取消（开始滚动、原生拖放）：不会再有点击。 */
-  const cancel = ({ pointerId }: PointerEvent) => {
-    if (pointerId === pressed) settle();
-  };
-  /** 弹出系统菜单、切走窗口：松开不一定送到本页。 */
-  const interrupt = () => settle();
-  /** 按着的指针移动时已没有键按下：松开没有送到本页，按已松开算，免得页面一直不刷新。 */
-  const move = ({ pointerId, buttons }: PointerEvent) => {
-    if (pointerId === pressed && buttons === 0 && settling === undefined) settle();
-  };
   controller.addEventListener('change', change);
   // 首次保存的说明出现与关闭只改同步状态、控制器不派发变化（ADMIN-US-240 AC#6）：说明换了才重绘，打字时照旧推迟（AC#7）
   // 变更请求页的「本机还有 N 项未推送」读本机分支的 ↑N（ADMIN-US-262 AC#5）：推送让它归零同样只改同步状态，
@@ -822,13 +775,6 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
       .catch((error: unknown) => controller.failure(error));
   controller.addEventListener('change', sweepBranches);
   host.addEventListener('focusout', leaveInput);
-  host.addEventListener('pointerdown', press);
-  document.addEventListener('pointerup', lift);
-  document.addEventListener('pointermove', move);
-  document.addEventListener('click', tapped, true);
-  document.addEventListener('pointercancel', cancel);
-  document.addEventListener('contextmenu', interrupt);
-  window.addEventListener('blur', interrupt);
   /** 点在下拉之外即收起（团队切换、在线成员）。 */
   const closeMenus = (event: Event) => {
     for (const menu of host.querySelectorAll<HTMLDetailsElement>('details.dropdown[open]'))
@@ -1644,14 +1590,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     controller.removeEventListener('change', change);
     unsubscribeHint();
     host.removeEventListener('focusout', leaveInput);
-    host.removeEventListener('pointerdown', press);
-    clearTimeout(settling);
-    document.removeEventListener('pointerup', lift);
-    document.removeEventListener('pointermove', move);
-    document.removeEventListener('click', tapped, true);
-    document.removeEventListener('pointercancel', cancel);
-    document.removeEventListener('contextmenu', interrupt);
-    window.removeEventListener('blur', interrupt);
+    press.dispose();
     host.removeEventListener('input', formDrafts.remember);
     host.removeEventListener('change', formDrafts.remember);
     // 撤下离开提示与未保存输入的接收：协作界面整个卸载了

@@ -11,9 +11,10 @@
  */
 import type { Task } from '../model.js';
 import type { CollaborationController } from './controller.js';
-import type { Disclosures } from './disclosure.js';
+import { OpenDisclosures, type Disclosures } from './disclosure.js';
 import { button, element, focusKeyIn, loading, modal, modalActions, refocus, withUserContent } from './elements.js';
 import { versionRow, type HistoryRowSource } from './history-view.js';
+import { steadyPaint } from './press-hold.js';
 
 /** 「更新前的历史」用到的控制器成员。 */
 export type PriorHistorySource = HistoryRowSource &
@@ -41,54 +42,40 @@ export interface PriorHistoryDialog {
  * @returns 句柄
  */
 export function priorHistoryDialog(source: PriorHistorySource, taskId: string): PriorHistoryDialog {
-  const {
-    dialog,
-    box,
-    close: remove
-  } = modal('更新前的历史', {
+  const { dialog, box, close } = modal('更新前的历史', {
     icon: 'history',
     wide: true,
     description: '这条分支更新之前的版本，只读；展开一行可以查看那个版本的改动'
   });
   dialog.dataset['testid'] = 'prior-history-dialog';
-  const opened = new Set<string>();
   let shown = taskId;
   const body = element('div', '', 'space-y-3');
-  const render = () => {
+  const opened = new OpenDisclosures(body);
+  const draw = () => {
     dialog.dataset['taskId'] = shown;
     const focus = focusKeyIn(body);
+    opened.remember();
     body.replaceChildren(
       ...content(source, shown, disclosures, earlier => {
         shown = earlier;
-        render();
+        paint.now();
       })
     );
+    opened.restore();
     refocus(body, focus, { preventScroll: true });
   };
-  const disclosures: Disclosures = { isOpen: key => opened.has(key), reveal: () => queueMicrotask(render) };
-  // 展开与收起在捕获阶段记下：行自己的「首次展开」通知会在目标之后的监听之前就重绘（同「我的修改」页的历史页签）
-  body.addEventListener(
-    'toggle',
-    event => {
-      const details = event.target as HTMLDetailsElement | null;
-      const key = details?.dataset['disclosureKey'];
-      if (!key) return;
-      if (details.open) opened.add(key);
-      else opened.delete(key);
-    },
-    true
-  );
-  const changed = () => render();
-  source.addEventListener('change', changed);
-  const close = () => {
-    source.removeEventListener('change', changed);
-    remove();
-  };
-  dialog.addEventListener('cancel', () => source.removeEventListener('change', changed));
+  const paint = steadyPaint(draw, body);
+  const disclosures: Disclosures = { isOpen: key => opened.isOpen(key), reveal: () => queueMicrotask(paint.now) };
+  source.addEventListener('change', paint.follow);
+  // 每条关闭的途径都派发 close：「关闭」按钮、标题栏的叉、Esc，以及协作界面卸载时的 closeModals()
+  dialog.addEventListener('close', () => {
+    source.removeEventListener('change', paint.follow);
+    paint.dispose();
+  });
   const done = button('关闭', close, false, { tone: 'ghost' });
   done.dataset['testid'] = 'prior-history-close';
   box.append(body, modalActions(done));
-  render();
+  paint.now();
   dialog.showModal();
   return { close };
 }

@@ -2,6 +2,7 @@ import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Identity } from '../model.js';
 import { mountLogin } from './login-page.js';
+import { press } from './press.testing.js';
 import type { AuthSession } from './session.js';
 
 let window: Window;
@@ -74,6 +75,24 @@ describe('全局登录页', () => {
     fake.changed();
     await Promise.resolve();
     expect(signedIn).toHaveBeenCalledTimes(1);
+  });
+  it('按住「发送验证码」时会话来了刷新：照常发送，松开之后重绘', async () => {
+    const { host, fake, button, field, dispose } = setup();
+    await vi.waitFor(() => expect(fake.initialize).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    field('邮箱').value = 'alice@example.test';
+    field('邮箱').dispatchEvent(new window.Event('input') as unknown as Event);
+    press(
+      () => button('发送验证码'),
+      '发送验证码',
+      () => {
+        fake.notify('网络不稳定');
+        fake.changed();
+      }
+    );
+    expect(fake.sendCode).toHaveBeenCalledWith('alice@example.test');
+    await vi.waitFor(() => expect(host.textContent).toContain('验证码已发送，请检查邮箱'));
+    dispose();
   });
   it('打开时已经登录：直接交给应用跳转', async () => {
     const fake = new FakeSession();

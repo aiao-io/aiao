@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import {
   accountContext,
   bilingual,
+  edge,
   enterWorkbench,
   login,
   openPr,
@@ -27,7 +28,7 @@ const progress = (approved: number, done: boolean) =>
 
 test(
   '非零冲突合并：作者逐项选择冲突取值生成合并预览，审核者批准、合并者合并，共享数据取所选的值且双方各自的修改都保留（ADMIN-US-225 AC#4，承载 ADMIN-US-211 AC#3）',
-  bilingual,
+  { tag: [bilingual.tag, edge.tag] },
   async ({ page, browser, baseURL, request }) => {
     const fixture = await roleFixture(request);
     const space = fixture.workbench;

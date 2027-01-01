@@ -5,6 +5,7 @@ import { roleIds, rolePresets } from '../roles.js';
 import { spaceFeatureState, type SpaceFeatureKey } from '../space-features.js';
 import type { CollaborationController, ReviewInbox } from './controller.js';
 import { mountNotifications, noticeDestination, shownNotices } from './notification-bell.js';
+import { press, pressDown } from './press.testing.js';
 import { useTranslation } from './translate.js';
 
 let window: Window;
@@ -257,6 +258,50 @@ describe('顶栏通知铃铛（ADMIN-US-265 AC#1、AC#7）', () => {
     rows[1].click();
     expect(view.navigate).toHaveBeenCalledWith('/pull/pr-1');
   });
+  it('按住面板里的一条通知时来了新通知：照常到达去向；铃铛上的未读数不等松开，面板松开之后换上新的', async () => {
+    const controller = stub([sample('change-request', 'n1')]);
+    const { bell, all, navigate, publish, unmount } = mount(controller);
+    bell().click();
+    const row = () => all('[data-testid="notification-row"]').at(-1);
+    press(row, '通知', () => {
+      controller.snapshot!.notifications.push(sample('change-request', 'n2'));
+      controller.snapshot!.unread = 2;
+      publish();
+      expect(bell().dataset['unread']).toBe('2');
+      expect(all('[data-testid="notification-row"]')).toHaveLength(1);
+    });
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    await settle();
+    bell().click();
+    expect(all('[data-testid="notification-row"]')).toHaveLength(2);
+    unmount();
+  });
+
+  it('按住面板里的内容时换了账号：马上换成新账号的通知，不等松开', () => {
+    const first = stub([sample('change-request', 'n1')]);
+    const second = stub([]);
+    let current = first;
+    let changed: () => void = () => undefined;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const unmount = mountNotifications(host, {
+      workbench: {
+        controller: () => current,
+        subscribe: listener => {
+          changed = listener;
+          return () => undefined;
+        }
+      }
+    });
+    host.querySelector<HTMLElement>('[data-testid="shell-notifications"]')!.click();
+    const row = () => host.querySelector<HTMLElement>('[data-testid="notification-row"]');
+    pressDown(row, '通知');
+    current = second;
+    changed();
+    expect(row()).toBeNull();
+    unmount();
+  });
+
   it('内核与控制器的发布不重建铃铛：仍是原来的按钮，未读数就地更新；按下与松开之间的发布不吞掉点击', async () => {
     const controller = stub([sample('mentioned', 'm'), sample('review-requested', 'r')]);
     const view = mount(controller);

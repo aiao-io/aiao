@@ -103,22 +103,19 @@ export const syncGroup = (page: Page) => page.getByTestId('workbench-sync-group'
 export const syncAction = (page: Page) => syncGroup(page).getByTestId('sync-action');
 export const syncCheckedAt = (page: Page) => page.getByTestId('sync-checked-at');
 /**
- * 点一下原生 DOM 渲染的停用控件（`aria-disabled`），证明点了不动：Playwright 把 `aria-disabled` 看作不可用，只能强制点。
- * @remarks
- * 同步组与「我的修改」页每次内核发布都整块重建，按钮随之换成新的。强制点击不等待，定位到按钮之后、取点击位置之前按钮恰好被换掉时，
- * Playwright 报「Element is not visible」且不再重试；这时还没有发出点击，重新定位再点一次。其余错误照常抛出。
+ * 点一下原生 DOM 渲染的停用控件（`aria-disabled`），证明点了不动。Playwright 把它看作不可用，`click()` 会一直等；强制点击（`force`）分开定位与
+ * 取坐标，页面刷新恰好在两步之间把它换成新的时报「Element is not visible」且不重试。直接派发点击时，定位与派发在页面里同一步完成，走的是
+ * 控件自己的点击处理；它不挪焦点，要核对焦点去向的用例先把焦点放到控件上。
  * @param control - 停用的控件
  */
 export async function clickDisabled(control: Locator): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await control.click({ force: true });
-      return;
-    } catch (error) {
-      if (attempt >= 5 || !(error instanceof Error) || !error.message.includes('Element is not visible')) throw error;
-    }
-  }
+  await control.dispatchEvent('click');
 }
+/**
+ * 离线时命令真的执行了才有的失败提示。离线时命令自己也不发请求，「没有请求」证明不了按钮点了不动：点完停用的按钮要核对没有出现它。
+ */
+export const offlineRefusal = (page: Page) =>
+  page.getByText(t('当前离线：联网后再试，离线时不会发出请求'), { exact: true });
 /** 主动核对远端状态。测试入口也能在主按钮显示推送或拉取时刷新元数据。 */
 export async function checkUpdates(page: Page) {
   const group = syncGroup(page);
@@ -149,9 +146,8 @@ export const pushBoxAction = (page: Page) => pushDialog(page).getByTestId('my-ch
  * （有待拉取的版本时按钮先是拉取，调用方先拉取）。
  */
 export async function openPushBox(page: Page) {
-  const push = syncAction(page);
-  await expect(push).toHaveAttribute('data-action', 'push');
-  await expect(push).not.toHaveAttribute('aria-disabled', 'true');
+  // 上一轮刚结束时按钮会接连变成「正在推送」「检查更新」「推送」，分几步核对再点会点在中间那个状态上，所以定位时就只认可用的「推送」
+  const push = syncAction(page).and(page.locator('[data-action="push"]:not([aria-disabled="true"])'));
   // 打开推送弹窗要读出待推送的清单，整轮负载下页面主线程可能忙上十几秒，点击要等派发完成才返回：与本文件里其余等待一样给足 30 秒
   await push.click({ timeout: 30_000 });
   await expect(pushDialog(page)).toBeVisible();
@@ -165,8 +161,9 @@ export async function openPushBox(page: Page) {
  */
 export async function pushRound(page: Page, message?: string) {
   const group = syncGroup(page);
-  const round = Number(await group.getAttribute('data-sync-round'));
   await openPushBox(page);
+  // 弹窗打开时上一轮已经结束，这时读到的才是这一轮之前的轮次号
+  const round = Number(await group.getAttribute('data-sync-round'));
   if (message !== undefined) await fillSettled(pushBox(page), message);
   await pushBoxAction(page).click();
   await expect(pushDialog(page)).toHaveCount(0);

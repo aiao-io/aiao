@@ -57,7 +57,8 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
     return {
       webServer: {
         command: `node "${stackCommand}" serve`,
-        // 测试服务只打印就绪行（含命令入口的运行模式与地址，见 ADMIN_E2E_COMMANDS）与错误，进测试日志便于核对跑的是哪个入口
+        // 测试服务只打印就绪行（含命令入口的运行模式与地址，见 ADMIN_E2E_COMMANDS）、错误与停下时的函数日志（Edge 模式），
+        // 进测试日志便于核对跑的是哪个入口、查命令失败的原因
         stdout: 'pipe',
         url: local(0),
         reuseExistingServer: false,

@@ -1,0 +1,144 @@
+{
+  "excluded": [
+    {
+      "targets": [
+        "serve",
+        "serve-static",
+        "preview",
+        "dev",
+        "dev-api",
+        "dev-dashboard",
+        "dev-ports",
+        "build-deps",
+        "watch-deps",
+        "schema-manifest",
+        "local-status",
+        "local-down"
+      ],
+      "reason": "启动、停止与生成用的命令，不是检查"
+    },
+    {
+      "targets": ["build-e2e", "build-e2e-shop", "e2e-ci*"],
+      "reason": "全栈冒烟用的构建与 Playwright 插件推断出的分片，随全栈冒烟在 T26 的第二个 PR 里接"
+    },
+    {
+      "targets": [
+        "local-up",
+        "rollback-local",
+        "e2e-local",
+        "e2e-hosted",
+        "migration-schema-check",
+        "failure-drill",
+        "env-check",
+        "hosted-secrets-check",
+        "monitor-drill",
+        "backup-drill",
+        "collect-evidence"
+      ],
+      "reason": "起本机部署栈、要在上面先发布一次，或对着部署好的地址跑，归 T27 的整体预演"
+    }
+  ],
+  "targets": [
+    {
+      "target": "rx-admin-template-orders:test-integration",
+      "task": "T14",
+      "reason": "要在数据库里装商城的表"
+    },
+    {
+      "target": "rx-admin-template-fullstack-e2e:e2e",
+      "task": "T14",
+      "reason": "e2e-app.mjs 装商城的迁移、用它的夹具，都还在协作包的 shop/ 里，不随包发布；起栈的命令已经在包里，商城搬来之后在 T26 的第二个 PR 里接"
+    },
+    {
+      "target": "rx-admin-template-fullstack-e2e:e2e-edge",
+      "task": "T14",
+      "reason": "与 e2e 同一套环境：装商城的迁移、用它的夹具，都还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "target": "rx-admin-template-fullstack-e2e:e2e-deployed",
+      "task": "T14",
+      "reason": "夹具服务照 e2e-app.mjs 起，读商城的 shop/，不随包发布；另外要对着部署好的地址跑"
+    },
+    {
+      "target": "rx-admin-template:dev-stack",
+      "task": "T14",
+      "reason": "装库时要带商城的 shop/，不随包发布；dev、dev-api、dev-dashboard 都先跑它"
+    },
+    {
+      "target": "rx-admin-template:deploy-local",
+      "task": "T14",
+      "reason": "装库时要带商城的 shop/，不随包发布；要部署的协作函数已经在包里"
+    },
+    {
+      "target": "rx-admin-template:migration-check",
+      "task": "T14",
+      "reason": "要在干净的栈上装两遍商城的迁移，不随包发布"
+    },
+    {
+      "target": "rx-admin-template:retention-check",
+      "task": "T14",
+      "reason": "要先发布一次（deploy-local），发布要装商城的迁移"
+    },
+    {
+      "target": "rx-admin-template:rollback-drill",
+      "task": "T14",
+      "reason": "要先发布一次，演练里还要再发布一次（deploy-local），发布要装商城的迁移"
+    }
+  ],
+  "tests": [
+    {
+      "file": "packages/orders/src/entry.spec.ts",
+      "test": "迁移里用 ZA001 拒绝的每一句说明都有英文词条",
+      "task": "T14",
+      "reason": "读商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "packages/orders/src/order-messages.spec.ts",
+      "test": "迁移里 order_reject() 带值的说明都有模式与英文模板",
+      "task": "T14",
+      "reason": "读商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "apps/storefront/src/app/model/notices.spec.ts",
+      "test": "服务端迁移里每一条带上限值的拒绝消息都认得出是哪一种",
+      "task": "T14",
+      "reason": "读商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "按安装顺序列出",
+      "task": "T14",
+      "reason": "要列出商城的迁移，它们还在协作包的 shop/ 里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "份迁移都有完整的说明",
+      "task": "T14",
+      "reason": "读商城的 shop/migrations.json，它还在协作包里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "目标发布没有的迁移与同名但内容不同的迁移都列出",
+      "task": "T14",
+      "reason": "读商城的 shop/migrations.json，它还在协作包里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/migrations.spec.mjs",
+      "test": "商城的迁移同样附上它自己目录里的说明",
+      "task": "T14",
+      "reason": "读商城的 shop/migrations.json，它还在协作包里，不随包发布"
+    },
+    {
+      "file": "deploy/scripts/hosted-secrets-check.spec.mjs",
+      "test": "检查三端与函数的产物、匿名 GET 配置",
+      "task": "T14",
+      "reason": "扫描要安装的 SQL，商城的迁移不随包发布，读不到就不算通过"
+    },
+    {
+      "file": "deploy/scripts/hosted-secrets-check.spec.mjs",
+      "test": "CLI 在公开配置、函数产物或真实的迁移命中时返回失败状态",
+      "task": "T14",
+      "reason": "扫描要安装的 SQL，商城的迁移不随包发布，读不到就不算通过"
+    }
+  ]
+}

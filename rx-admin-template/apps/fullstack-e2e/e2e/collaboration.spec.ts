@@ -26,6 +26,7 @@ import {
   createRecord,
   createTask,
   deleteRecord,
+  edge,
   editor,
   editRecord,
   enterWorkbench,
@@ -85,7 +86,7 @@ async function landed(page: Page, head: string) {
   await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'trunk');
 }
 
-test('真实身份、分支保存、推送、非作者审批与原子合并', async ({ page, request, browser, baseURL }) => {
+test('真实身份、分支保存、推送、非作者审批与原子合并', edge, async ({ page, request, browser, baseURL }) => {
   const fixture = (await (await request.get(`${fixtures}/__fixture`)).json()) as Fixture;
   await login(page, fixture.admin);
   await enterWorkbench(page);

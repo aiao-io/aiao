@@ -35,6 +35,7 @@ import type { AttentionAction, AttentionItem } from './attention.js';
 import { routerPath, siteHref, trimTrailingSlashes } from './base-path.js';
 import { changeRequestPath, changeRequestsPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
+import { OpenDisclosures } from './disclosure.js';
 import {
   adopt,
   badge,
@@ -105,6 +106,7 @@ import { changeNodes, entityTotals } from './my-changes-tree.js';
 import { commandName, operationIdOf, versionedCommands } from './pending-requests.js';
 import { isSameRow, type PendingRow } from './pending-rows.js';
 import { recordName } from './pending-text.js';
+import { steadyPaint } from './press-hold.js';
 import { pushSummary } from './push-records.js';
 import { recordListSearch } from './record-filter.js';
 import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-dialog.js';
@@ -322,6 +324,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   const root = element('section', '', '');
   root.dataset['testid'] = 'my-changes';
   const top = element('div', '', 'flex min-w-0 flex-col');
+  /** 条目卡片上展开着的技术详情：卡片每次重绘都换成新的。 */
+  const details = new OpenDisclosures(top);
   const sidebarTop = element('div', '', 'flex min-w-0 shrink-0 flex-col');
   // 列表收缩包裹（不撑满左栏）：提交没几条时高度跟随真实条数、推送框紧贴内容；多时收缩到可用空间、内部滚动，推送框仍贴底
   const sidebarList = element('div', '', 'min-h-0 min-w-0 shrink overflow-y-auto');
@@ -337,7 +341,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   const filter = element('input', '', 'grow');
   filter.type = 'search';
   filter.dataset['testid'] = 'my-changes-filter';
-  filter.addEventListener('input', () => render());
+  filter.addEventListener('input', () => paint.now());
   const filterField = element(
     'label',
     '',
@@ -379,7 +383,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   mainActions.dataset['testid'] = 'my-changes-main-actions';
   const unmountMainActions = options.mainActions?.(mainActions);
 
-  const render = () => {
+  const draw = () => {
     if (disposed || (settling && workbench.state.running !== 'push')) return;
     const state = workbench.state;
     const focus = focusKeyIn(root);
@@ -393,7 +397,9 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     sidebarList.classList.toggle('overscroll-y-contain', splitHistory);
     main.classList.toggle('overscroll-y-contain', splitHistory);
     const attention = embedded ? null : attentionView(state);
+    details.remember();
     top.replaceChildren(...(attention ? [attention] : []));
+    details.restore();
     columns.className =
       narrow ?
         'flex min-w-0 flex-col border-t border-base-300'
@@ -412,6 +418,11 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     // 重绘不是使用者移动焦点：不把页面滚回有焦点的那一处
     refocus(root, focus, { preventScroll: true });
   };
+  /**
+   * 需要处理的卡片、清单、详情与筛选栏的工具每次重绘都换成新的：指针按在这几处上时推迟到松开。页签与推送框就地更新，按在它们上面
+   * 不推迟——推送框按的那份清单变了要马上换掉按钮（见 `footerRow`）。
+   */
+  const paint = steadyPaint(draw, top, main, sidebarList, filterActions);
 
   // —— 需要处理（ADMIN-US-232）——
   /**
@@ -539,12 +550,12 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   const runAttend = async (item: AttentionItem, action: AttentionAction, input: { name?: string } = {}) => {
     view.attending = item.id;
     view.attentionResult = null;
-    render();
+    paint.now();
     const outcome = await workbench.attend(item, action.id, input);
     if (disposed) return;
     view.attending = null;
     view.attentionResult = outcome;
-    render();
+    paint.now();
     root.querySelector<HTMLElement>('[data-testid="attention-result"]')?.focus();
   };
   /**
@@ -767,7 +778,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       view.detailOpen = false;
       options.selectTab?.(tab);
     }
-    render();
+    paint.now();
     if (focus) refocus(root, `tab:${tab}`);
   };
   /**
@@ -823,9 +834,9 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     if (!data?.rows.length) return [];
     return [
       // 只有还没存成版本的修改才有可放弃的
-      ...(data.worktree.length ? [discardButton(data)] : []),
+      ...(data.worktree.length ? [discardButton()] : []),
       ...(compact() ? [hideSameToggle()] : []),
-      changesViewToggle(view.list, render)
+      changesViewToggle(view.list, paint.now)
     ];
   };
   /**
@@ -843,7 +854,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     control.addEventListener('change', () => {
       view.hideSame = control.checked;
       rememberHideSame(view.hideSame);
-      render();
+      paint.now();
     });
     node.append(element('span', '隐藏相同项'), control);
     return node;
@@ -969,7 +980,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
    * 选中之后窄屏进了详情时焦点到「返回列表」。
    */
   const listHandlers = changesListHandlers(view.list, {
-    redraw: () => render(),
+    redraw: () => paint.now(),
     selected: (_key, open) => {
       view.fullData = false;
       if (open && compact()) view.detailOpen = true;
@@ -986,7 +997,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   ];
   const toggleFullData = () => {
     view.fullData = !view.fullData;
-    render();
+    paint.now();
   };
   /** 「完整数据」的内存：云端基线版本与清单没变时不重算（筛选框每输入一个字都会重绘）。 */
   let working: { readonly base: Records; readonly data: PendingChanges; readonly records: Records } | null = null;
@@ -1164,7 +1175,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   };
   const back = () => {
     view.detailOpen = false;
-    render();
+    paint.now();
     refocus(root, view.tab === 'changes' ? `row:${view.list.selected}` : `version:${view.history.selected}`);
   };
   /** 上次未完成上传的版本：说明、存成时间与所含记录数；「重试」按原幂等键重发，停用原因同推送。 */
@@ -1191,8 +1202,12 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     return node;
   };
   /** 「放弃修改」图标按钮（筛选框右边，与筛选框同高）：点了先确认，确认框逐条列出会丢掉修改的记录。 */
-  const discardButton = (data: PendingChanges): HTMLElement => {
-    const node = button('放弃修改', () => confirmDiscard(data), false, {
+  const discardButton = (): HTMLElement => {
+    // 点的时候再读清单：确认框列出的要是放弃时真的会丢掉的修改
+    const open = () => {
+      if (view.changes?.worktree.length) confirmDiscard(view.changes);
+    };
+    const node = button('放弃修改', open, false, {
       tone: 'ghost',
       icon: 'undo-2',
       size: 'sm',
@@ -1295,7 +1310,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     incomingRead: view.incomingRead,
     id,
     perform: options.perform,
-    redraw: render,
+    redraw: paint.now,
     focus: focusKey => refocus(root, focusKey),
     select: selectVersion,
     moreIncoming: () => void moreIncoming(),
@@ -1305,7 +1320,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   const selectVersion = (versionId: string, open: boolean) => {
     view.history.selected = versionId;
     if (open && compact()) view.detailOpen = true;
-    render();
+    paint.now();
     focusSelection(`version:${versionId}`);
   };
 
@@ -1392,6 +1407,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   /** 点推送框的按钮：拉取走内核的拉取；推送用说明框与渲染清单时的捕获位，清单已变时重读并提示再点一次。 */
   const act = async () => {
     const state = workbench.state;
+    // 清单那边还按着、重绘推迟着时清单已经变了：先画出来，不替用户推送没核对过的清单
+    if (footerAction?.subject !== actionSubject(state)) return paint.now();
     if (pulling(state)) {
       if (!state.pullDisabledReason) await state.pull();
       return;
@@ -1408,7 +1425,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     view.stale = outcome === 'stale';
     if (outcome === 'done') edited = false;
     if (view.stale) await reloadChanges();
-    render();
+    paint.follow();
   };
 
   // —— 读取 ——
@@ -1449,7 +1466,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     }
     settling = false;
     view.changesRead = true;
-    render();
+    paint.follow();
   });
   const reloadIncoming = serialReader(async () => {
     try {
@@ -1460,7 +1477,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       if (!disposed) await controller.failure(error);
     }
     view.incomingRead = true;
-    render();
+    paint.follow();
   });
   const moreIncoming = async () => {
     const data = view.incoming;
@@ -1473,7 +1490,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     } catch (error) {
       if (!disposed) await controller.failure(error);
     }
-    render();
+    paint.follow();
   };
   /** 清单的依据：分支、工作树条目数、未上传的版本、↑N 与轮次；变了才重读。 */
   const changesKey = () => {
@@ -1535,11 +1552,11 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       readIncomingKey = incoming;
       void reloadIncoming();
     }
-    render();
+    paint.follow();
   };
   const followMobile = () => {
     if (!compact()) view.detailOpen = false;
-    render();
+    paint.follow();
   };
   /** 浏览器前进后退或站内跳转换了页签（路径）或查询参数：跟着换页签与历史页签里选中的版本。 */
   const followAddress = (tab: MyChangesTab, search: string) => {
@@ -1555,7 +1572,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     }
     if (relocated) view.history.located = version;
     view.detailOpen = moved && compact();
-    render();
+    paint.follow();
   };
 
   // 地址的来源：给了路由桥时跟它（它也转达浏览器的前进后退），只跟本页的位置——离开本页之后、卸载之前它还会通知一次；没给时跟 popstate
@@ -1573,11 +1590,12 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
 
   const unsubscribe = workbench.subscribe(follow);
   const unsubscribeMobile = options.mobile?.subscribe(followMobile);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
   controller.addEventListener('change', follow);
   follow();
   return () => {
     disposed = true;
+    paint.dispose();
     unsubscribe();
     unsubscribeMobile?.();
     unsubscribeLanguage?.();

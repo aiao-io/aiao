@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/nx/schemas/project-schema.json",
-  "// implicitDependencies": "headless-consumer 读这四个包的构建产物，根 package.json 却不依赖它们：缺了这条边，只改模型包的 PR 不会让根项目进 affected，CI extras 也就不跑这道门禁。target 的 inputs 只管缓存哈希，不参与 affected 判定。",
-  "implicitDependencies": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"],
+  "// implicitDependencies": "headless-consumer 读四个模型包的构建产物，release-consumers 装小程序适配器，根 package.json 却不依赖它们：缺了这条边，只改这些包的 PR 不会让根项目进 affected，CI extras 也就不跑这两道门禁。target 的 inputs 只管缓存哈希，不参与 affected 判定。",
+  "implicitDependencies": ["rx-adapter-miniprogram", "rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"],
   "name": "@aiao/source",
   "targets": {
     "local-registry": {
@@ -91,6 +91,8 @@
         "{workspaceRoot}/scripts/audit/link-release-peers.mjs",
         "{workspaceRoot}/scripts/examples/ai-local/**/*",
         "{workspaceRoot}/scripts/audit/headless-ui-examples.mjs",
+        "{workspaceRoot}/scripts/audit/wa-sqlite-bundle.mjs",
+        "{workspaceRoot}/scripts/audit/wa-sqlite-integrity.mjs",
         "{workspaceRoot}/scripts/examples/headless-ui/**/*",
         "{workspaceRoot}/scripts/examples/testing-entries/**/*",
         "{workspaceRoot}/nx.json",
@@ -120,6 +122,8 @@
             "rx-vue",
             "rx-adapter-pglite",
             "rx-adapter-sqlite-wasm",
+            "rx-adapter-wa-sqlite",
+            "rx-adapter-miniprogram",
             "rx-plugin-replay",
             "rx-plugin-search",
             "rx-plugin-board",

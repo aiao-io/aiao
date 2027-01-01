@@ -51,7 +51,8 @@ const row = (patch: Partial<BranchRow>): BranchRow => ({
   ...patch
 });
 /** 宽屏里留空位、窄屏里不占位的空单元格。 */
-const isPlaceholder = (node: HTMLElement) => node.childElementCount === 0 && node.className === 'hidden @4xl:block';
+const isPlaceholder = (node: HTMLElement) =>
+  node.childElementCount === 0 && node.className === 'hidden @min-[57rem]:block';
 
 describe('分支页的单元格（照 GitHub 的 branches 页）', () => {
   it('状态徽标：文字只有状态词，前面一个对读屏隐藏的小圆点，按状态着色，已合并是合并紫', () => {

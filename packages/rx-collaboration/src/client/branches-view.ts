@@ -62,6 +62,7 @@ import {
 } from './elements.js';
 import { dateTime } from './format.js';
 import { icon, type IconName } from './icons.js';
+import { steadyPaint } from './press-hold.js';
 import { focusOpenForm } from './space-leave.js';
 import type { MobileSignal } from './sync-group.js';
 import { tx, useTranslation, type Translate } from './translate.js';
@@ -145,7 +146,7 @@ const boxClass = 'overflow-hidden rounded-box border border-base-300 bg-base-100
 
 /** 一行的样式：窄屏是卡片（名称一行、数字一行、动作一行），宽屏是网格里的一行。 */
 const rowClass = [
-  'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-base-200/50 focus-within:bg-base-200/50 data-[current=true]:bg-primary/5 @4xl:min-h-12 @4xl:py-2',
+  'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-base-200/50 focus-within:bg-base-200/50 data-[current=true]:bg-primary/5 @min-[57rem]:min-h-12 @min-[57rem]:py-2',
   tableColumns
 ].join(' ');
 
@@ -190,7 +191,8 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   );
   header.append(titleHost, searchHost, createHost);
   const tabsHost = element('div', '', 'border-b border-base-300');
-  const panel = element('div', '', 'flex flex-col gap-4');
+  // 分区自己是容器：一行放不放得下表格的各列，量的是这一栏，不是连同左侧页签的整页
+  const panel = element('div', '', '@container flex min-w-0 flex-col gap-4');
   panel.id = 'branches-panel';
   panel.setAttribute('role', 'tabpanel');
   // 大屏：页签（竖排菜单，吸顶）在左侧栏，分区内容在右侧；窄屏：单列排布，页签、内容依次往下
@@ -202,7 +204,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   host.replaceChildren(page);
 
   const matches = (name: string) => !query || name.toLowerCase().includes(query);
-  const render = () => {
+  const draw = () => {
     if (disposed) return;
     const focused = focusedKey();
     const wide = !options.mobile?.value;
@@ -251,7 +253,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
       tab,
       (id, focus) => {
         tab = id;
-        render();
+        paint.now();
         if (focus) tabsHost.querySelector<HTMLElement>(`[data-tab="${id}"]`)?.focus();
       },
       wide
@@ -393,7 +395,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
         label,
         () => {
           archivedFilter = value;
-          render();
+          paint.now();
         },
         false,
         { tone: archivedFilter === value ? 'primary' : 'ghost', size: 'xs' }
@@ -438,7 +440,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   /** 「分支」一列：名称胶囊、当前所在、状态、未推送；下面一行小字是所有者（团队分支）、移交的标注。 */
   function nameCell(row: BranchRow): HTMLElement {
     const team = row.partition === 'team' || row.partition === 'team-archived';
-    const cell = element('div', '', 'flex min-w-0 basis-full flex-col gap-1 @4xl:basis-auto');
+    const cell = element('div', '', 'flex min-w-0 basis-full flex-col gap-1 @min-[57rem]:basis-auto');
     const line = element('div', '', 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1');
     line.append(namePill(row.name, `copy:${row.id}`));
     if (row.current) line.append(currentMark('branch-row-current'));
@@ -447,7 +449,12 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
     cell.append(line);
     const notes = [team ? ownerNote(row) : null, ...handoverNotes(row), pendingNote(row)].filter(note => note !== null);
     if (!notes.length) return cell;
-    const meta = element('div', '', 'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-base-content/70');
+    // 标注里的邮箱可能比这一列还长：在邮箱中间折行，不伸到旁边的列
+    const meta = element(
+      'div',
+      '',
+      'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-base-content/70 wrap-anywhere'
+    );
     meta.append(...notes);
     cell.append(meta);
     return cell;
@@ -480,22 +487,23 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
     node.dataset['testid'] = 'branch-row-transfer-state';
     return node;
   }
-  /** 同事分支的所有者（ADMIN-US-254 AC#1）：小头像加「所有者：邮箱」，已离开的成员写明。 */
+  /** 同事分支的所有者（ADMIN-US-254 AC#1）：小头像加「所有者：邮箱」，已离开的成员写明；这一列放不下时截断，悬停读到全文。 */
   function ownerNote(row: BranchRow): HTMLElement {
     const name = source.personName(row.ownerId);
-    const owner = withUserContent('所有者：{v0}', { v0: name }, 'v0', 'whitespace-nowrap');
+    const owner = withUserContent('所有者：{v0}', { v0: name }, 'v0', 'truncate');
     owner.dataset['testid'] = 'branch-row-owner';
-    const node = element('span', '', 'inline-flex items-center gap-1');
+    owner.title = owner.textContent;
+    const node = element('span', '', 'inline-flex max-w-full min-w-0 items-center gap-1');
     node.append(smallAvatar(name, 'sm'), owner);
     return node;
   }
   /** 行尾的动作：图标按钮，窄屏里单独一行靠左，宽屏里靠右。 */
   function actionsCell(row: BranchRow): HTMLElement {
-    if (!row.actions.length) return element('div', '', 'hidden @4xl:block');
+    if (!row.actions.length) return element('div', '', 'hidden @min-[57rem]:block');
     const cell = element(
       'div',
       '',
-      'flex basis-full flex-wrap items-center justify-start gap-1 @4xl:basis-auto @4xl:justify-end'
+      'flex basis-full flex-wrap items-center justify-start gap-1 @min-[57rem]:basis-auto @min-[57rem]:justify-end'
     );
     cell.append(...row.actions.map(entry => actionButton(row, entry)));
     return cell;
@@ -602,13 +610,16 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
     dialog.showModal();
     cancel.focus();
   }
-  const unsubscribe = source.subscribe(render);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
-  const unsubscribeMobile = options.mobile?.subscribe(render);
-  render();
+  // 各行随每次变化换成新的元素：指针按着时推迟到松开，不吞掉这次点击
+  const paint = steadyPaint(draw, host);
+  const unsubscribe = source.subscribe(paint.follow);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
+  const unsubscribeMobile = options.mobile?.subscribe(paint.follow);
+  paint.now();
   void perform(() => source.refreshOverview());
   return () => {
     disposed = true;
+    paint.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
     unsubscribeMobile?.();
@@ -648,7 +659,7 @@ function boxHeader(
     : 'flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 bg-base-200 px-4 py-2 text-xs font-medium text-base-content/70'
   );
   const heading = element('div', '', 'flex min-w-0 items-center gap-2');
-  const name = element('h2', title, 'text-sm font-semibold text-base-content');
+  const name = element('h2', title, 'text-sm font-semibold whitespace-nowrap text-base-content');
   name.id = `${testid}-title`;
   heading.append(name);
   if (options.count !== null)
@@ -658,9 +669,9 @@ function boxHeader(
   header.append(heading);
   if (options.columns) {
     for (const [text, className] of [
-      ['更新', 'hidden @4xl:block'],
-      ['落后 | 领先', 'hidden text-center @4xl:block'],
-      ['变更请求', 'hidden @4xl:block']
+      ['更新', 'hidden @min-[57rem]:block'],
+      ['落后 | 领先', 'hidden text-center @min-[57rem]:block'],
+      ['变更请求', 'hidden @min-[57rem]:block']
     ]) {
       const column = element('span', text, className);
       column.setAttribute('aria-hidden', 'true');

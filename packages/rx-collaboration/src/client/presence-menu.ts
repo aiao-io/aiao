@@ -2,6 +2,7 @@ import type { Presence } from '../model.js';
 import type { CollaborationController } from './controller.js';
 import { avatar, dropdown, element, replaceChanged } from './elements.js';
 import { personName } from './format.js';
+import { steadyPaint } from './press-hold.js';
 import type { MobileSignal } from './sync-group.js';
 import { tx, useTranslation, type Translate } from './translate.js';
 
@@ -27,7 +28,7 @@ export function mountPresence(host: HTMLElement, options: PresenceOptions): () =
   const { controller, mobile, translate, subscribeLanguage } = options;
   const doc = host.ownerDocument;
   let menu: HTMLDetailsElement | undefined;
-  const render = () => {
+  const draw = () => {
     useTranslation(translate);
     const focused = menu?.querySelector('summary') === doc.activeElement;
     const next = controller.snapshot ? presenceMenu(controller, { compact: mobile?.value }) : undefined;
@@ -44,14 +45,16 @@ export function mountPresence(host: HTMLElement, options: PresenceOptions): () =
     menu.open = false;
     menu.querySelector('summary')?.focus();
   };
-  controller.addEventListener('change', render);
+  const paint = steadyPaint(draw, host);
+  controller.addEventListener('change', paint.follow);
   doc.addEventListener('click', outside);
   host.addEventListener('keydown', escape);
-  const unsubscribeMobile = mobile?.subscribe(render);
-  const unsubscribeLanguage = subscribeLanguage?.(render);
-  render();
+  const unsubscribeMobile = mobile?.subscribe(paint.follow);
+  const unsubscribeLanguage = subscribeLanguage?.(paint.follow);
+  paint.now();
   return () => {
-    controller.removeEventListener('change', render);
+    paint.dispose();
+    controller.removeEventListener('change', paint.follow);
     doc.removeEventListener('click', outside);
     host.removeEventListener('keydown', escape);
     unsubscribeMobile?.();

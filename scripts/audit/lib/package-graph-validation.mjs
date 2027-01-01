@@ -3,7 +3,8 @@
  *
  * @remarks
  * 校验登记完整（工作区非 private 包全部登记、无删包残留与重复）、字段与角色 / 槽位合法、
- * 情景无悬空引用、`@aiao/*` 依赖不成环、情景的必需插件对 `inject` 闭合。错误指向事实源路径、包名与字段。
+ * 情景无悬空引用、`@aiao/*` 依赖不成环、情景的必需插件对 `inject` 闭合、使用方要装的依赖都来自 registry。
+ * 错误指向事实源路径、包名与字段。
  *
  * 已发布的包删目录时，条目标 `retired: true` 保留：它仍在登记的发布里、仍可安装。
  * `release` 切到不含它的标签后，知识生成会要求删掉条目（见 `package-knowledge.mjs`）。
@@ -11,6 +12,7 @@
 
 import { dependencyEdges, toCurrentName } from './package-discovery.mjs';
 import { collectPlugins, resolveScenario } from './package-plugins.mjs';
+import { nonRegistryDependencies } from './package-registry.mjs';
 
 const roles = new Set([
   'core',
@@ -157,6 +159,13 @@ function validatePeerConventions(records, releaseRecords) {
   return errors;
 }
 
+const registryErrors = records =>
+  records.flatMap(({ source, manifest }) =>
+    nonRegistryDependencies(manifest).map(
+      entry => `${source}: ${entry} 不能从 registry 装，npm 12 与 pnpm 11 起默认拒装`
+    )
+  );
+
 function registrationErrors(facts, records, factsPath) {
   const errors = facts.packages.flatMap(validateFact).map(error => `${factsPath}: ${error}`);
   if (typeof facts.release !== 'string' || !releaseTag.test(facts.release))
@@ -212,6 +221,8 @@ export function analyzePackageGraph(facts, records, factsPath = 'requirements/pa
   if (registration.length) return result(registration);
   const peerConventions = validatePeerConventions(records, releaseRecords);
   if (peerConventions.length) return result(peerConventions);
+  const registry = registryErrors(records);
+  if (registry.length) return result(registry);
   const scenarios = scenarioErrors(facts, factsPath);
   if (scenarios.length) return result(scenarios);
   const { plugins, errors } = collectPlugins(facts, records);

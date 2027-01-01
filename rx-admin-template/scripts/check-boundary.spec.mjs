@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { allowedEntries, boundaryProblems, findReferences, scannedFiles } from './check-boundary.mjs';
+import { allowedEntries, boundaryProblems, findReferences, referencesIn, scannedFiles } from './check-boundary.mjs';
 
 /** 一个最小的仓库：两个平台包、协作包自己的全栈用例、带一个私有包的模板，和模板集中放路径的模块。 */
 const skeleton = {
@@ -545,7 +545,7 @@ function load() {
   });
 });
 
-it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、部署证据，也不看检查自己的清单与反例', async () => {
+it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、部署证据，也不看检查自己的清单与反例、改写脚本', async () => {
   const outside = "import '../../../../docker/a.js';";
   const files = {
     'rx-admin-template/apps/react/a.ts': outside,
@@ -554,12 +554,65 @@ it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、
     'rx-admin-template/requirements/a.json': '{ "a": "../../docker/a" }',
     'rx-admin-template/deploy/evidence/2026/a.json': '{ "a": "../../../docker/a" }',
     'rx-admin-template/scripts/check-boundary.spec.mjs': outside,
-    'rx-admin-template/scripts/boundary/allowlist.json': '[{ "kind": "docker/sql" }]'
+    'rx-admin-template/scripts/boundary/allowlist.json': '[{ "kind": "docker/sql" }]',
+    'rx-admin-template/scripts/standalone/a.mjs': outside
   };
   await withRepository(files, async root => {
     await rm(path.join(root, 'rx-admin-template/apps/react/gone.ts'));
     await writeFile(path.join(root, 'rx-admin-template/apps/react/untracked.ts'), outside);
     assert.deepEqual(scannedFiles(root), ['apps/react/a.ts', 'packages/orders/project.json', 'project.json']);
+  });
+});
+
+it('产品还在平台仓库里时，经 node_modules 指到协作包没有公开的文件，照样报出来', () => {
+  const outside = new Map([['rx-collaboration', 'packages/rx-collaboration']]);
+  const shop = '@aiao/rx-collaboration/shop/migrations';
+  for (const written of [`node_modules/${shop}`, `../../node_modules/${shop}`]) {
+    const found = referencesIn(new Map([['scripts/a.mjs', `read('${written}');`]]), { entries, outside });
+    assert.ok(
+      found.some(({ kind }) => kind === shop),
+      written
+    );
+  }
+});
+
+describe('产品根提到仓库根之后', () => {
+  const outside = new Map([
+    ['rx-admin', 'packages/rx-admin'],
+    ['rx-collaboration', 'packages/rx-collaboration']
+  ]);
+  const kinds = (file, content) =>
+    referencesIn(new Map([[file, content]]), { entries, outside, hoisted: true }).map(({ kind }) => kind);
+
+  it('仓库根的产物与配置就在产品里，`{workspaceRoot}` 就是产品根', () => {
+    const project = `{
+  "inputs": ["{workspaceRoot}/apps/**/*", "{workspaceRoot}/packages/orders/**/*"],
+  "outputPath": "dist/apps/react",
+  "command": "node ../../node_modules/vite/bin/vite.js --outDir ../../dist/apps/react"
+}`;
+    assert.deepEqual(kinds('apps/react/project.json', project), []);
+    assert.deepEqual(kinds('apps/react/eslint.config.mjs', "import base from '../../eslint.config.mjs';"), []);
+  });
+
+  it('留着旧的层数、平台源码与平台项目，照样认得出', () => {
+    assert.deepEqual(kinds('apps/react/a.mjs', "import base from '../../../eslint.config.mjs';"), [
+      'eslint.config.mjs'
+    ]);
+    assert.deepEqual(kinds('apps/react/a.mjs', "import '../../../packages/rx-admin/src/a.ts';"), ['packages/*']);
+    assert.deepEqual(kinds('apps/react/project.json', '{ "inputs": ["{workspaceRoot}/docker/**/*"] }'), ['inputs']);
+    assert.deepEqual(kinds('project.json', '{ "dependsOn": ["rx-collaboration:build"] }'), ['dependsOn']);
+  });
+
+  it('往装好的平台包里拼路径，与直接指向它的源码一样算；只给出包的目录、或给人看的 README 不算', () => {
+    const source = `import path from 'node:path';
+const collaborationRoot = path.resolve(import.meta.dirname, '../node_modules/@aiao/rx-collaboration');
+const shopRoot = path.join(collaborationRoot, 'shop');
+const functions = path.join(collaborationRoot, 'supabase', 'functions');`;
+    assert.deepEqual(kinds('scripts/a.mjs', source), [
+      'packages/rx-collaboration/shop',
+      'packages/rx-collaboration/supabase/functions'
+    ]);
+    assert.deepEqual(kinds('scripts/a.html', '<a href="{{ ROOT }}node_modules/@aiao/rx-collaboration/README.md">'), []);
   });
 });
 

@@ -17,7 +17,7 @@
 
 ## 进行中（1 条）
 
-- [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)（✅ 1 / ⚠️ 1 / ⬜ 8）：越界检查已交付，两道需求检查除核对链接外不再读 aiao 的文件；差独立安装检查与预演、建仓与切换，前置 ADMIN-US-293 还没有开始
+- [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)（✅ 1 / ⚠️ 2 / ⬜ 7）：越界检查已交付，两道需求检查除核对链接外不再读 aiao 的文件，独立安装检查跑得通 lint、类型检查、构建与单测；差其中的集成与全栈用例、整体预演、建仓与切换，前置 ADMIN-US-293 还没有开始
 
 ## 待评审（0 条）
 
