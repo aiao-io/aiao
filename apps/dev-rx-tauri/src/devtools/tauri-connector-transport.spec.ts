@@ -9,8 +9,15 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 // 桩跟着真实调用面走，否则单测会把一条已经修掉的缺陷继续当成正确行为钉住。
 const listenMock = vi.fn();
 vi.mock('@tauri-apps/api/webviewWindow', () => ({
-  getCurrentWebviewWindow: vi.fn(() => ({ listen: listenMock }))
+  getCurrentWebviewWindow: vi.fn(() => ({ label: 'main', listen: listenMock }))
 }));
+const emitToMock = vi.fn();
+vi.mock('@tauri-apps/api/event', () => ({ emitTo: (...args: unknown[]) => emitToMock(...args) }));
+/** 真实运行时会把 `emitTo(自己)` 送回本窗口已登记的监听；桩照做，transport 才认得出监听已经收得到。 */
+const echoToSelf = (_label: string, event: string, payload: unknown): Promise<void> => {
+  for (const [name, handler] of listenMock.mock.calls) if (name === event) handler({ payload });
+  return Promise.resolve();
+};
 
 const invokeMock = vi.mocked(invoke);
 
@@ -19,6 +26,8 @@ describe('createTauriConnectorTransport', () => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue(undefined);
     listenMock.mockReset();
+    emitToMock.mockReset();
+    emitToMock.mockImplementation(echoToSelf);
   });
 
   /**
@@ -64,6 +73,29 @@ describe('createTauriConnectorTransport', () => {
 
     resolvers.get('devtools:message')?.(() => undefined);
     resolvers.get('devtools:peer-gone')?.(() => undefined);
+    await vi.waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('devtools_message', { payload: JSON.stringify(handshake) })
+    );
+  });
+
+  /**
+   * 登记落定只说明 Rust 侧有了这一行，接事件的脚本可能还在等主线程空闲。
+   * 次序与后果见 `tauri-handshake-replay.spec.ts`。
+   */
+  it('登记落定但还没证实收得到时，仍然一帧都不出门', async () => {
+    listenMock.mockResolvedValue(() => undefined);
+    emitToMock.mockResolvedValue(undefined);
+
+    const transport = createTauriConnectorTransport();
+    transport.subscribe(() => undefined);
+    const handshake = { protocol: 1, type: 'HANDSHAKE', payload: null };
+    transport.send(handshake as unknown as DevToolsConnectorNegotiationMessage);
+
+    await vi.waitFor(() => expect(emitToMock).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(invokeMock, 'eager 握手抢在监听装好之前出门了').not.toHaveBeenCalled();
+
+    for (const call of emitToMock.mock.calls) void echoToSelf(call[0], call[1], call[2]);
     await vi.waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('devtools_message', { payload: JSON.stringify(handshake) })
     );

@@ -98,8 +98,13 @@
       "executor": "nx:run-commands",
       "dependsOn": [
         "^build",
+        "^typecheck",
         {
           "target": "build",
+          "projects": ["rx-collaboration"]
+        },
+        {
+          "target": "typecheck",
           "projects": ["rx-collaboration"]
         }
       ],

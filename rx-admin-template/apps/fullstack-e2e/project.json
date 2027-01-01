@@ -107,6 +107,10 @@
         {
           "target": "build",
           "projects": ["rx-collaboration"]
+        },
+        {
+          "target": "typecheck",
+          "projects": ["rx-collaboration"]
         }
       ],
       "inputs": [
