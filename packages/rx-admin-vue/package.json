@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-admin-vue",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "Vue bindings for the AiaoRX admin shell: layout, preferences drawer, tab bar, command palette and lock screen.",
   "homepage": "https://docs.aiao.io/docs",
   "bugs": {

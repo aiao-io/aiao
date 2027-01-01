@@ -10,13 +10,13 @@
 | 状态           | 数量   |
 | :------------- | :----- |
 | ✅ Done        | 185    |
-| 🚧 In Progress | 6      |
+| 🚧 In Progress | 7      |
 | 👀 In Review   | 3      |
 | 📝 Backlog     | 16     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **25** |
+| **未完成合计** | **26** |
 
-仓库还剩 **25 条**未关闭故事（6 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
+仓库还剩 **26 条**未关闭故事（7 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -36,6 +36,7 @@
 | 5    | [US-606](stories/tooling/US-606-downstream-verified-before-release.md)                                                                                                               | 🚧 In Progress                | 脚本、清单与发布入口的核对已完成；差三个 todo 示例的浏览器用例（AC#8）、各使用方的准备，与 0.1.0 的真实发布（AC#9）                                                                                                                                                          | 0.1.0 的发布前置；aiao-media 的数据库升级可以先开工                                                      |
 | 6    | [US-344](stories/collaboration/US-344-application-migrations-in-collaboration-install.md) / [US-345](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md) | 🚧 In Progress                | 安装已支持应用自己的迁移，商城在协作包里单独成了应用目录，测试入口已随包交付。US-344 差旧库升级的证明与包里 `exampleMigrations` 的核对（AC#8～#10）；US-345 差全栈环境命令、Edge 函数与部署核对的归属（AC#5～#7）。US-344 AC#4、US-345 AC#1 改标准还是改做法，待产品负责人定 | 按[拆分计划](../rx-admin-template/requirements/plans/standalone-repository-tasks.md)的顺序，先于模板搬走 |
 | 7    | [US-605](stories/tooling/US-605-monorepo-after-admin-template-split.md)                                                                                                              | 🚧 In Progress                | 模板搬走之前要补的检查已有四项（AC#1～#4）；打包整个平台的命令还没有在 CI 上整条跑过（AC#5），搬走之后再收口规则文档、清理与改规则（AC#6～#8）                                                                                                                               | AC#5 随拆分计划的 T26；AC#6～#8 等新仓库全绿                                                             |
+| 8    | [US-607](stories/tooling/US-607-publish-from-github-actions.md)                                                                                                                      | 🚧 In Progress                | 流水线、登记脚本与文档已写好；差 GitHub 上的一次演练（AC#8）与第一次真实发布（AC#9）                                                                                                                                                                                         | `npm` 环境已设好；owner 在第一次正式发布的前一刻登记；没做完时 0.1.0 仍可手工发布                        |
 
 ### 立项池（待 owner 决策，未进任何批次）
 

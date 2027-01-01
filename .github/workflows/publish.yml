@@ -1,0 +1,175 @@
+name: publish
+
+# 把 `packages/*` 的公开包发到 npm，凭据由 npm trusted publishing 现场换取，仓库里没有 npm 令牌。
+# 在标签上手动运行，默认只演练：
+#
+#   gh workflow run publish.yml --ref v0.1.0                    # 演练：检查、全量校验、打包、列出计划
+#   gh workflow run publish.yml --ref v0.1.0 -f dry-run=false   # 发布，到 npm 环境的审批人点同意才开始
+#
+# 中途失败：在这次运行的页面点「Re-run failed jobs」，用同一批文件续发，已发布的包自动跳过。
+# 不要重新触发一次，也不要点「Re-run all jobs」：重新构建的文件与已发布的不一样时，流水线会停下。点过 Re-run all jobs
+# 之后，原来那批文件也用不上了（再点 Re-run failed jobs 会先重新打包），只能换新版本号。
+#
+# 有 npm 上还没有的新包时，这个版本不能用流水线发，要整批手工发。
+#
+# npm 上的登记写着这个文件名和 `npm` 环境：改名、换环境都要重新登记全部包（`pnpm release:trust --recreate --all`）。
+# 流程、首次设置与应急办法见 CONTRIBUTING.zh-CN.md 的「版本发布」。
+
+run-name: ${{ inputs.dry-run && '演练' || '发布' }} ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 只演练，不发布
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# 同一时刻只有一次发布；后来的排队，不打断正在发的。
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+jobs:
+  # 装依赖、跑全量之前先确认这次运行有资格往下走，几十秒出结果。
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # 读 npm 环境的规则
+      contents: read
+      statuses: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      dist-tag: ${{ steps.tag.outputs.dist-tag }}
+    steps:
+      - name: Require a version tag
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "::error::只能在 v* 标签上运行，现在是 $GITHUB_REF。运行：gh workflow run publish.yml --ref v<版本>"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 要判断提交在不在 main 上
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Check tag, version and commit
+        id: tag
+        run: node scripts/release-check.mjs tag
+
+      # 演练时下面两项只提示：登记与使用方检查可以在演练之后才做。
+      - name: Check downstream status
+        continue-on-error: ${{ inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-check.mjs downstream
+
+      - name: Check npm environment rules
+        continue-on-error: ${{ inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-check.mjs environment
+
+  # 与 main 手动运行时同一套全量 CI，覆盖 `pnpm test-packages` 的全部目标。
+  # id-token 只是给被调用 workflow 的上限：里面只有 coverage 声明它（Codecov OIDC），不给的话整个 workflow 启动不了。
+  # 它换不到 npm 凭据：npm 的登记限定了 `npm` 环境，这里没有任何任务进入那个环境。
+  verify:
+    needs: check
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/ci-template.yml
+    with:
+      run_mode: run-many
+      is_pr: false
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+
+  # 重建并打包。会执行仓库与依赖里的代码，所以没有任何凭据；也不恢复 Nx 缓存。
+  pack:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+      NX_DAEMON: false
+      NX_NO_CLOUD: true
+      NX_TUI: false
+    outputs:
+      manifest-sha256: ${{ steps.pack.outputs.manifest-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 迁移清单门禁要读历史标签
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+
+      - name: Build and pack
+        id: pack
+        run: node scripts/release-pack.mjs --out="$RUNNER_TEMP/release"
+
+      # 有新包、或线上已有不同内容时停在这里，不用等到审批之后。
+      # 不复用上一次尝试留下的文件：同一次运行里跑测试的任务也能覆盖产物，照它重算摘要，发布任务的核对就没有意义了。
+      - name: Show publish plan
+        env:
+          MANIFEST_SHA256: ${{ steps.pack.outputs.manifest-sha256 }}
+        run: node scripts/publish-tarballs.mjs --dir="$RUNNER_TEMP/release" --manifest-sha256="$MANIFEST_SHA256" --dry-run
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          include-hidden-files: true # 多出的隐藏文件要带到发布任务，由那里的核对拦下
+          overwrite: true
+          retention-days: 30 # 等审批、续发都用这一批文件
+
+  # 唯一能换到 npm 凭据的任务：不安装依赖，不构建，只发上面打好的文件。
+  publish:
+    name: publish ${{ needs.check.outputs.version }} (${{ needs.check.outputs.dist-tag }})
+    needs: [check, verify, pack]
+    if: ${{ !inputs.dry-run && github.repository == 'aiao-io/aiao' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/
+            /.nvmrc
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/release
+
+      - name: Publish
+        env:
+          MANIFEST_SHA256: ${{ needs.pack.outputs.manifest-sha256 }}
+        run: node scripts/publish-tarballs.mjs --dir="$RUNNER_TEMP/release" --manifest-sha256="$MANIFEST_SHA256"

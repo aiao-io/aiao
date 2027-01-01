@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import semver from 'semver';
 import { linkReleasePeers, resolvePackageRoot } from '../link-release-peers.mjs';
 import { dependencyEdges, discoverRelease } from './package-discovery.mjs';
 
@@ -80,6 +81,20 @@ export function resolveReleaseProjects(workspaceRoot) {
       const { name, version } = readJson(path.join(workspaceRoot, directory, 'package.json'));
       return { directory, name, version, packageRoot: resolvePackageRoot(workspaceRoot, directory) };
     });
+}
+
+/**
+ * 第一个装不进 `^<version>` 的正式版：发布时兄弟包的范围都写成 `^<version>`，拿它冒充不兼容的核心。
+ *
+ * 不能一律抬补丁位：`^0.0.33` 不收 `0.0.34`，`^0.1.0` 却收 `0.1.1`。
+ *
+ * @param {string} version 正式版或候选版
+ * @returns {string}
+ */
+export function firstIncompatibleVersion(version) {
+  const [[, upperBound]] = new semver.Range(`^${version}`).set;
+  const { major, minor, patch } = upperBound.semver;
+  return `${major}.${minor}.${patch}`;
 }
 
 /**

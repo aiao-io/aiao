@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-search-vue",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "Vue bindings for the AiaoRX full-text search plugin.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {

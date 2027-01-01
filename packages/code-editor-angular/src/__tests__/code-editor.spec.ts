@@ -11,6 +11,7 @@ import { defaultHighlightStyle, indentUnit as indentUnitFacet, syntaxHighlightin
 import { Facet, StateEffect, Transaction } from '@codemirror/state';
 import { EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import { readFileSync } from 'node:fs';
+import { gte, minVersion, validRange } from 'semver';
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { CodeEditor } from '../code-editor';
 import type { CodeEditorSetup, CodeEditorTheme } from '../index';
@@ -59,17 +60,6 @@ const findViewPluginLike = (extension: unknown): unknown => {
   if (typeof extension !== 'object' || extension === null) return null;
   if (extension.constructor.name.endsWith('ViewPlugin')) return extension;
   return 'inner' in extension ? findViewPluginLike(extension.inner) : null;
-};
-
-/** 比较两个 `x.y.z`；左 > 右 返回正数，相等返回 0。 */
-const compareSemver = (left: string, right: string): number => {
-  const leftParts = left.split('.').map(Number);
-  const rightParts = right.split('.').map(Number);
-  for (let index = 0; index < 3; index++) {
-    const delta = leftParts[index] - rightParts[index];
-    if (delta !== 0) return delta;
-  }
-  return 0;
 };
 
 interface EditorHarness {
@@ -737,15 +727,11 @@ describe('CodeEditor', () => {
       };
       const core = JSON.parse(readFileSync('../code-editor/package.json', 'utf8')) as { version: string };
       const range = own.peerDependencies['@aiao/code-editor'];
-      // US-602 A2 起 peer 统一为 `workspace:^`，发布时改写为 `^<该包工作区版本>`；
-      // 0.x 下 `^0.0.x` 只含这一版，下界即该版本本身（比 `>=x.y.z` 更严）。
-      // 语义断言按改写后的范围算，而不是拿正则直接解析 `workspace:^`。
+      // US-602 A2 起 peer 统一为 `workspace:^`，发布时改写为 `^<该包工作区版本>`，语义断言按改写后的范围算。
       const publishedRange = range === 'workspace:^' ? `^${core.version}` : range;
-      const lowerBound =
-        /^>=\s*(\d+\.\d+\.\d+)$/.exec(publishedRange)?.[1] ?? /^\^\s*(\d+\.\d+\.\d+)$/.exec(publishedRange)?.[1];
 
-      expect(lowerBound, `peer 范围必须写成 "workspace:^" 或 ">=x.y.z"，当前是 "${range}"`).toBeDefined();
-      expect(compareSemver(lowerBound!, core.version)).toBeGreaterThanOrEqual(0);
+      expect(validRange(publishedRange), `peer 范围不是合法的 semver 范围："${range}"`).not.toBeNull();
+      expect(gte(minVersion(publishedRange)!, core.version)).toBe(true);
     });
 
     it('不覆盖 lineWrapping 并保留可见焦点环', () => {
