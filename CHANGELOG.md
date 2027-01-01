@@ -52,6 +52,8 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 - **Supabase 参考 SQL（按条件同步的表）:** 改了之后才符合条件的记录，别的设备拉到的是整行。记录离开条件之后才删掉的，设备也收到删除；以前收不到，等它的上级也删掉、它的名字给了别人，那台设备就再也拉不动。
 - **rx / rx-adapter-sqlite-core / rx-devtools / rx-plugin-storage / rx-plugin-working-tree / rx-test（vitest 版本）:** 声明的 vitest 范围从只认 4.1.11 改成 `^4.1.0 || ^5.0.0`。以前应用装着别的版本，npm 和开了严格 peer 检查的 pnpm 都报冲突、装不上，没用过 `/testing` 入口的也一样；`rx-test` 还会另装一份 4.1.11，连带同一个文件里别的套件也断言失败。共享测试套件在 Node 里用 4.1.0、4.1.12、5.0.0、5.1.2 跑过，备份峰值内存、wasm 客户端选项和存储检查三组除外；浏览器里只用 4.1.11 跑过。
 - **rx-adapter-sqlite / rx-adapter-sqlite-wasm / rx-adapter-sqliteai（`/testing` 入口）:** 不再夹带一份 vitest 4.1.11 的代码。
+- **rx-collaboration（界面）:** 按住按钮还没松开时，页面恰好刷新，这次点击不再丢失。分支页、「我的修改」、概览、搜索、登录页，和顶栏、状态栏里的菜单与提示都是这样。
+- **rx-collaboration（分支页）:** 窗口宽 1160～1360 像素时，分支名被挤得看不见、分区标题折行并压到旁边的列。现在放不下整张表时，每条分支排成一张卡片，名称看得见。
 
 ### 🚧 Known Issues
 
