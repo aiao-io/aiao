@@ -15,6 +15,7 @@ import {
   act,
   api,
   bilingual,
+  clickDisabled,
   countCommands,
   digestOf,
   enterWorkbench,
@@ -1105,7 +1106,7 @@ test(
       t('离线时不能创建、重发与撤销邀请，联网后可用')
     );
     await fillSettled(admin.getByTestId('invite-email'), 'nobody@example.test');
-    await create.click({ force: true });
+    await clickDisabled(create);
     await openView(admin, '邀请记录');
     await expect(admin.getByTestId('invitations-offline-note')).toBeVisible();
     await expect(admin.getByTestId('invitations-offline-note')).toContainText(
@@ -1116,7 +1117,7 @@ test(
     await expect(line.getByTestId('invitation-revoke')).toHaveAttribute('aria-disabled', 'true');
     for (const entry of ['invitation-resend', 'invitation-revoke'])
       await expect(line.getByTestId(entry), entry).toHaveAttribute('aria-describedby', 'invitations-offline-note');
-    await line.getByTestId('invitation-revoke').click({ force: true });
+    await clickDisabled(line.getByTestId('invitation-revoke'));
     expect(commands()).toBe(0);
     await adminContext.setOffline(false);
     await guest.context.close();

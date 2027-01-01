@@ -13,6 +13,7 @@ import {
   act,
   api,
   bilingual,
+  clickDisabled,
   countCommands,
   enterWorkbench,
   exchangeCommit,
@@ -316,14 +317,16 @@ test(
       const note = page.getByTestId('pr-offline');
       await expect(note).toHaveText(t('当前离线：联网后再试，离线时不会发出请求'), live);
       const noteId = (await note.getAttribute('id'))!;
-      // 停用的入口是 aria-disabled（保留、可聚焦），Playwright 的 click() 会一直等它可用：照样点下去（force），只把焦点移到离线说明，
-      // 不发命令（联网后核对一条都没有发出）。离线说明在页头，三个页签都有；改动行上的评论在改动页签
+      // 停用的入口保留、可聚焦：焦点先放上去，点了只把焦点移到离线说明、不发命令（联网后核对一条都没有发出）。离线说明在页头，
+      // 三个页签都有；改动行上的评论在改动页签
       const offlineEntry = async (testid: string) => {
         const entry = page.getByTestId(testid).first();
         await expect(entry, testid).toHaveAttribute('aria-disabled', 'true');
         await expect(entry, testid).toHaveAttribute('data-disabled-reason', 'offline');
         await expect(entry, testid).toHaveAttribute('aria-describedby', noteId);
-        await entry.click({ force: true });
+        await entry.focus();
+        await expect(entry, testid).toBeFocused();
+        await clickDisabled(entry);
         await expect(note, testid).toBeFocused();
       };
       for (const testid of ['pr-approve', 'pr-request-changes', 'pr-merge', 'pr-comment']) await offlineEntry(testid);

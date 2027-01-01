@@ -103,21 +103,13 @@ export const syncGroup = (page: Page) => page.getByTestId('workbench-sync-group'
 export const syncAction = (page: Page) => syncGroup(page).getByTestId('sync-action');
 export const syncCheckedAt = (page: Page) => page.getByTestId('sync-checked-at');
 /**
- * 点一下原生 DOM 渲染的停用控件（`aria-disabled`），证明点了不动：Playwright 把 `aria-disabled` 看作不可用，只能强制点。
- * @remarks
- * 同步组与「我的修改」页每次内核发布都整块重建，按钮随之换成新的。强制点击不等待，定位到按钮之后、取点击位置之前按钮恰好被换掉时，
- * Playwright 报「Element is not visible」且不再重试；这时还没有发出点击，重新定位再点一次。其余错误照常抛出。
+ * 点一下原生 DOM 渲染的停用控件（`aria-disabled`），证明点了不动。Playwright 把它看作不可用，`click()` 会一直等；强制点击（`force`）分开定位与
+ * 取坐标，页面刷新恰好在两步之间把它换成新的时报「Element is not visible」且不重试。直接派发点击时，定位与派发在页面里同一步完成，走的是
+ * 控件自己的点击处理；它不挪焦点，要核对焦点去向的用例先把焦点放到控件上。
  * @param control - 停用的控件
  */
 export async function clickDisabled(control: Locator): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await control.click({ force: true });
-      return;
-    } catch (error) {
-      if (attempt >= 5 || !(error instanceof Error) || !error.message.includes('Element is not visible')) throw error;
-    }
-  }
+  await control.dispatchEvent('click');
 }
 /** 主动核对远端状态。测试入口也能在主按钮显示推送或拉取时刷新元数据。 */
 export async function checkUpdates(page: Page) {

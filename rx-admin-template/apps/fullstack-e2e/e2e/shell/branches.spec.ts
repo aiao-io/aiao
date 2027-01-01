@@ -9,6 +9,7 @@ import {
   api,
   bilingual,
   branchChip,
+  clickDisabled,
   createRecord,
   createTask,
   enterWorkbench,
@@ -1028,9 +1029,7 @@ test(
     await whileOffline(page, async () => {
       await expect(entry('C')).toHaveAttribute('aria-disabled', 'true');
       await expect(entry('C')).toHaveAttribute('aria-description', t('需要联网：恢复联网后可用'));
-      // 停用的入口 Playwright 不点（aria-disabled）。分支页每次刷新都把各行换成新的元素，离线之后的刷新落在强制点击定位与取坐标之间时，
-      // 它报「Element is not visible」且不重试；直接派发点击时，定位与派发在页面里同一步完成，走真实的点击处理，证明它不打开对话框
-      await entry('C').dispatchEvent('click');
+      await clickDisabled(entry('C'));
       await expect(page.getByTestId('submit-dialog')).toHaveCount(0);
     });
     await peer.context.close();
