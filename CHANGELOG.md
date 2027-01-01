@@ -59,6 +59,8 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 - **rx / rx-adapter-sqlite-core / rx-devtools / rx-plugin-storage / rx-plugin-working-tree / rx-test（vitest 版本）:** 声明的 vitest 范围从只认 4.1.11 改成 `^4.1.0 || ^5.0.0`。以前应用装着别的版本，npm 和开了严格 peer 检查的 pnpm 都报冲突、装不上，没用过 `/testing` 入口的也一样；`rx-test` 还会另装一份 4.1.11，连带同一个文件里别的套件也断言失败。共享测试套件在 Node 里用 4.1.0、4.1.12、5.0.0、5.1.2 跑过，备份峰值内存、wasm 客户端选项和存储检查三组除外；浏览器里只用 4.1.11 跑过。
 - **rx-adapter-sqlite / rx-adapter-sqlite-wasm / rx-adapter-sqliteai（`/testing` 入口）:** 不再夹带一份 vitest 4.1.11 的代码。
 - **rx-client-generator（生成次序）:** 一个 `entities` 模式匹配到的文件改为按路径排序，生成的文件不再随 `glob` 的版本变化。提交了生成文件的项目，升级后重新生成一次，实体的先后会变，内容不变。`glob` 同时升到 `^15.0.20`，带上上游的安全修复。
+- **rx-collaboration（界面）:** 按住按钮还没松开时，页面恰好刷新，这次点击不再丢失。分支页、「更新前的历史」、「我的修改」、概览、搜索、登录页，和顶栏、状态栏里的菜单与提示都是这样。「我的修改」里展开着的技术详情，刷新后不再自己收起。
+- **rx-collaboration（分支页）:** 窗口窄一些时（左侧导航展开着，约 1140～1360 像素宽），分支名被挤得看不见、分区标题折行并压到旁边的列。现在放不下整张表时，每条分支排成一张卡片，名称看得见。团队分支所有者的邮箱太长时截断，不再压到旁边的列，鼠标停在上面看全文。
 
 ### 🚧 Known Issues
 

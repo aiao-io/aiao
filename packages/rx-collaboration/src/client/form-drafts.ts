@@ -1,3 +1,4 @@
+import { OpenDisclosures } from './disclosure.js';
 import type { CheckControl, SelectControl } from './elements.js';
 
 /** 表单草稿管理的控件：输入框、多行文本框、下拉选择（ui-sdk 的 `ui-select`，取值是字符串）与复选框 / 开关（`ui-checkbox`、`ui-switch`，只有勾选状态）。 */
@@ -76,12 +77,14 @@ function savedDrafts(keyName: string): [string, Draft][] {
  */
 export class FormDrafts {
   private context = '';
-  private readonly disclosures = new Map<string, boolean>();
+  private readonly disclosures: OpenDisclosures;
   private readonly values = new Map<string, Draft>();
   private keyName = '';
   private persistentContext = '';
   private readonly persistent = new Map<string, Draft>();
-  constructor(private readonly host: HTMLElement) {}
+  constructor(private readonly host: HTMLElement) {
+    this.disclosures = new OpenDisclosures(host);
+  }
   remember = (event: Event): void => {
     const control = draftControlOf(event.target);
     if (!control?.dataset['formKey']) return;
@@ -97,12 +100,11 @@ export class FormDrafts {
     }
   };
   rememberDisclosures(): void {
-    for (const details of this.host.querySelectorAll<HTMLDetailsElement>('details[data-disclosure-key]'))
-      this.disclosures.set(details.dataset['disclosureKey']!, details.open);
+    this.disclosures.remember();
   }
   /** 该键的 details 在上一次重绘前是否展开；内容较大的 details 据此决定重绘时要不要生成并加载内容。 */
   isOpen(key: string): boolean {
-    return this.disclosures.get(key) === true;
+    return this.disclosures.isOpen(key);
   }
   /** 键盘焦点正落在哪个 details 的 summary 上（返回该 details 的键）；重绘前读取，重绘后交给 `focusDisclosure`。 */
   focusedDisclosure(): string | undefined {
@@ -128,8 +130,7 @@ export class FormDrafts {
       this.disclosures.clear();
     }
     this.context = context;
-    for (const details of this.host.querySelectorAll<HTMLDetailsElement>('details[data-disclosure-key]'))
-      details.open = this.disclosures.get(details.dataset['disclosureKey']!) === true;
+    this.disclosures.restore();
     for (const control of this.controls()) {
       const key = this.key(control);
       const draft = control.dataset['persistentDraft'] ? this.persistent.get(key) : this.values.get(key);

@@ -2,6 +2,7 @@ import { Window } from 'happy-dom';
 import { BehaviorSubject, type Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLabels } from './labels.js';
+import { press } from './press.testing.js';
 import { assetEntities } from './team-entities.testing.js';
 import { mountWorkbenchDashboard, type WorkbenchDashboardData } from './workbench-dashboard.js';
 import { visibleWorkbenchEntities, type WorkbenchEntity } from './workbench-overview.js';
@@ -190,5 +191,31 @@ describe('工作台的概览 /dashboard（ADMIN-US-247）', () => {
     page.dispose();
     expect(subject.observed).toBe(false);
     expect(page.host.childElementCount).toBe(0);
+  });
+});
+
+describe('按下与松开之间来了刷新（每次刷新整页换成新的元素）', () => {
+  it('按住分支状态的一项、按住统计卡时来了刷新：照常跳转，松开之后换上新的数', async () => {
+    const page = mount();
+    press(
+      () => page.item('pushable'),
+      '未推送',
+      () => {
+        page.state.data = { ...page.state.data, pushable: 5 };
+        page.changed();
+      }
+    );
+    expect(page.navigate).toHaveBeenLastCalledWith('/my-changes');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(page.item('pushable')?.dataset['value']).toBe('5');
+    press(
+      () => page.card('Asset'),
+      '资产',
+      () => page.counts.get('Asset')!.next(8)
+    );
+    expect(page.navigate).toHaveBeenLastCalledWith('/entities/assets/Asset');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(page.card('Asset')?.dataset['count']).toBe('8');
+    page.dispose();
   });
 });

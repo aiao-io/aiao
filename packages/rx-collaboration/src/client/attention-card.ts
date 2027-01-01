@@ -149,11 +149,14 @@ function actionButton(
   return [node, described];
 }
 
-/** 技术详情：默认折叠，展开后逐行列出标签与原样的值。 */
+/** 技术详情：默认折叠，展开后逐行列出标签与原样的值；带折叠项与焦点的键，页面重绘时据此保持展开、留住焦点。 */
 function detailsView(item: AttentionItem): HTMLElement {
   const details = element('details', '', 'text-xs text-base-content/70');
   details.dataset['testid'] = 'attention-details';
-  details.append(element('summary', '技术详情', 'cursor-pointer select-none'));
+  details.dataset['disclosureKey'] = `attention-details:${item.id}`;
+  const summary = element('summary', '技术详情', 'cursor-pointer select-none');
+  summary.dataset['focusKey'] = `attention:${item.id}:details`;
+  details.append(summary);
   const list = element('dl', '', 'mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5');
   for (const detail of item.details) {
     list.append(element('dt', detail.label), element('dd', detail.value, 'break-all font-mono', true));

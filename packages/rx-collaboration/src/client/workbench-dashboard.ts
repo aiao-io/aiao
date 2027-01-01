@@ -17,6 +17,7 @@ import { element, userElement } from './elements.js';
 import { dateTime } from './format.js';
 import { entityText } from './labels.js';
 import { myChangesPath } from './my-changes.js';
+import { steadyPaint } from './press-hold.js';
 import { tx, useTranslation, type Translate } from './translate.js';
 import { entityPagePath, type WorkbenchEntity } from './workbench-overview.js';
 
@@ -72,6 +73,7 @@ export function mountWorkbenchDashboard(host: HTMLElement, options: WorkbenchDas
   let counting = new Subscription();
   subscription.add(() => counting.unsubscribe());
   let disposed = false;
+  const paint = steadyPaint(draw, host);
 
   /** 实体或位置变了：退订旧的计数，按此刻的实体重新订阅（同步推送的初值落进这一轮）。 */
   const watch = () => {
@@ -86,11 +88,11 @@ export function mountWorkbenchDashboard(host: HTMLElement, options: WorkbenchDas
       counting.add(
         options.count(entity).subscribe(value => {
           counts.set(keyOf(entity), value);
-          render();
+          paint.follow();
         })
       );
   };
-  function render(): void {
+  function draw(): void {
     if (disposed) return;
     const data = options.data();
     const focused = host.querySelector<HTMLElement>(':focus')?.dataset['focusKey'];
@@ -227,14 +229,15 @@ export function mountWorkbenchDashboard(host: HTMLElement, options: WorkbenchDas
     return node;
   }
   watch();
-  render();
+  paint.now();
   const unsubscribe = options.subscribe(() => {
     watch();
-    render();
+    paint.follow();
   });
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
   return () => {
     disposed = true;
+    paint.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
     subscription.unsubscribe();

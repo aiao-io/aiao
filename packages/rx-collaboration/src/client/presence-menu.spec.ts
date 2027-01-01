@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Presence, WorkspaceSummary } from '../model.js';
 import type { CollaborationController } from './controller.js';
 import { mountPresence, onlineMembers, presenceAvatarLimit, presenceMenu } from './presence-menu.js';
+import { press } from './press.testing.js';
 import { useTranslation } from './translate.js';
 
 beforeEach(() => {
@@ -166,6 +167,19 @@ describe('顶栏在线入口的挂载', () => {
     dispose();
     update(controllerOf([session('me')]));
     expect(host.childElementCount).toBe(0);
+  });
+
+  it('按住在线人数时有人上线：点击照常到达，松开之后换上新的人数', async () => {
+    const { controller, host, update, summary } = setup();
+    const dispose = mountPresence(host, { controller });
+    update(controllerOf([session('me')]));
+    const clicked = vi.fn();
+    summary().addEventListener('click', clicked);
+    press(summary, '在线人数', () => update(controllerOf([session('me'), session('a')])));
+    expect(clicked).toHaveBeenCalledOnce();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(summary().textContent).toContain('2 人在线');
+    dispose();
   });
 
   it('跟随移动端判定与语言，Escape 或点击外部时收起', () => {

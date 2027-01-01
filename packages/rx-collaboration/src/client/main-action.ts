@@ -11,6 +11,7 @@ import type { MainActionKind } from '../submission.js';
 import { changeRequestPath } from './change-request-path.js';
 import { element } from './elements.js';
 import { icon, type IconName } from './icons.js';
+import { steadyPaint } from './press-hold.js';
 import type { SubmitOutcome } from './submit-command.js';
 import type { SyncDisabledReason } from './sync-reasons.js';
 import type { SyncMainAction, SyncWorkbench } from './sync-workbench.js';
@@ -98,17 +99,19 @@ export function mainActionReasonText(reason: SyncDisabledReason): string {
 export function mountMainAction(host: HTMLElement, options: MainActionOptions): () => void {
   useTranslation(options.translate);
   const reasonId = `main-action-reason-${++sequence}`;
-  const render = () => {
+  const draw = () => {
     const main = options.workbench.state.mainAction;
     const shown = main && !options.exclude?.includes(main.action) ? main : null;
     const focused = host.contains(host.ownerDocument.activeElement);
     host.replaceChildren(...(shown ? actionButton(shown, options, reasonId) : []));
     if (focused) host.querySelector<HTMLElement>('button')?.focus();
   };
-  const unsubscribe = options.workbench.subscribe(render);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
-  render();
+  const paint = steadyPaint(draw, host);
+  const unsubscribe = options.workbench.subscribe(paint.follow);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
+  paint.now();
   return () => {
+    paint.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
     host.replaceChildren();

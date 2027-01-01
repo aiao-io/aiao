@@ -27,6 +27,7 @@ import {
 } from './elements.js';
 import { timeElement, versionTitle } from './format.js';
 import type { IconName } from './icons.js';
+import { steadyPaint } from './press-hold.js';
 import { updatesPath } from './pull-summary.js';
 import { quotaContactNode } from './quota-refusal.js';
 import { recordListSearch } from './record-filter.js';
@@ -211,15 +212,26 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     const link = attentionLink(state);
     if (link) adopt(attention, link);
     keepChildren(group, [action, ...(reasonFace ? [reason] : []), ...(link ? [attention] : [])]);
-    const notices = [updateNotice(state) ?? landingNotice(state) ?? resultNotice(state), reconnectNotice(state)].filter(
-      (node): node is HTMLElement => !!node
-    );
-    // 提示的内容没变时不重建：其中的动作与关闭按钮同样不在按下与松开之间被换掉
-    replaceChanged(stack, notices);
-    keepChildren(box, notices.length ? [group, stack] : [group]);
     if (!sameChildren(host, [box])) host.replaceChildren(box);
     if (keepFocus) host.querySelector<HTMLElement>(`[data-testid="${keepFocus}"]`)?.focus();
+    notices.follow();
   };
+  /** 提示上次画出来时的现场：关闭按钮只收起用户看见的那几条，按着它时新到的提示照常显示。 */
+  let noticed = workbench.state;
+  /** 同步组下方的结果提示：内容没变时不重建；变了就整条换掉，其中的动作与关闭按钮正被按着时推迟到松开。 */
+  const drawNotices = () => {
+    if (disposed) return;
+    const state = workbench.state;
+    noticed = state;
+    const nodes = [updateNotice(state) ?? landingNotice(state) ?? resultNotice(state), reconnectNotice(state)].filter(
+      (node): node is HTMLElement => !!node
+    );
+    const keepFocus = focusedTestId(host);
+    replaceChanged(stack, nodes);
+    keepChildren(box, nodes.length ? [group, stack] : [group]);
+    if (keepFocus) host.querySelector<HTMLElement>(`[data-testid="${keepFocus}"]`)?.focus();
+  };
+  const notices = steadyPaint(drawNotices, stack);
 
   /** 点同步按钮：再按原因表判一次，被拦下不调用命令。 */
   const run = () => {
@@ -305,7 +317,7 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     if (!showsSyncRoundResult(result)) return undefined;
     const node = floatingNotice(result.kind, [element('p', result.message, '', true)], () => {
       dismissedRound = result.round;
-      render();
+      notices.now();
     });
     if (result.pull) node.firstElementChild!.append(...pullDetail(result.pull, options.navigate));
     // 超过配额或本人份额被拒（ADMIN-US-248 AC#5、AC#7）：按角色给出的联系对象
@@ -320,7 +332,7 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
       timers.add(
         setTimeout(() => {
           dismissedRound = Math.max(dismissedRound, result.round);
-          render();
+          notices.follow();
         }, resultDismissMs)
       );
     }
@@ -335,12 +347,11 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     const landing = state.landing;
     if (!landing || landing === dismissedLanding) return undefined;
     const body = [element('p', landing.message, '', true), ...pullDetail(landing.pull, options.navigate)];
-    // 关闭时读那一刻的现场：内容没变的提示不重建，建它时的快照可能已旧
+    // 内容没变的提示不重建，建它时的快照可能已旧：关闭时读上次画出来的现场
     const node = floatingNotice('success', body, () => {
-      const current = workbench.state;
-      dismissedLanding = current.landing;
-      dismissedRound = current.round;
-      render();
+      dismissedLanding = noticed.landing;
+      dismissedRound = noticed.round;
+      notices.now();
     });
     node.dataset['testid'] = 'merge-landing-result';
     node.dataset['mainHead'] = landing.mainHead;
@@ -350,7 +361,7 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
         setTimeout(() => {
           dismissedLanding = landing;
           dismissedRound = state.round;
-          render();
+          notices.follow();
         }, resultDismissMs)
       );
     }
@@ -369,16 +380,15 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     const navigate = options.navigate;
     const gotoRecord = navigate && ((problem: UpdateProblem) => goToRecord(problem, navigate));
     const priorHistory = options.workbench.priorHistory?.bind(options.workbench);
-    // 关闭时读那一刻的现场：内容没变的提示不重建，建它时的快照可能已旧
+    // 内容没变的提示不重建，建它时的快照可能已旧：关闭时读上次画出来的现场
     return floatingNotice(
       result.outcome === 'done' ? 'success' : 'failure',
       [branchUpdateResult(result, { gotoRecord, priorHistory })],
       () => {
-        const current = workbench.state;
-        dismissedUpdate = current.branchUpdate;
-        dismissedLanding = current.landing;
-        dismissedRound = current.round;
-        render();
+        dismissedUpdate = noticed.branchUpdate;
+        dismissedLanding = noticed.landing;
+        dismissedRound = noticed.round;
+        notices.now();
       }
     );
   };
@@ -452,6 +462,7 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
   render();
   return () => {
     disposed = true;
+    notices.dispose();
     detachSyncCheck();
     for (const timer of timers) clearTimeout(timer);
     timers.clear();

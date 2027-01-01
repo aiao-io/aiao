@@ -15,6 +15,7 @@ import {
   bilingual,
   branchChip,
   branchMenuNames,
+  clickDisabled,
   closeBranchMenu,
   createRecord,
   createTask,
@@ -317,8 +318,9 @@ test(
     await expect(ding).toHaveText('丁');
     await expect(ding).toHaveAttribute('aria-disabled', 'true');
     await expect(ding).toHaveAttribute('aria-description', t('需要联网才能取回这条分支'));
-    // 停用的一项（`aria-disabled`）在 Playwright 看来不可用：强制点一下，证明点了不切换、仍停在主干
-    await ding.click({ force: true });
+    // 点了不切换：菜单不收起、仍停在主干
+    await clickDisabled(ding);
+    await expect(branchMenu(offline)).toBeVisible();
     await expect(branchChip(offline)).toHaveAttribute('data-branch-state', 'trunk');
     await closeBranchMenu(offline);
     // 新建「盘点」：数据是此设备上次拉取到的主干

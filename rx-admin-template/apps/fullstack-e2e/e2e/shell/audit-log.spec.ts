@@ -35,6 +35,7 @@ import {
   act,
   api,
   bilingual,
+  clickDisabled,
   editor,
   enterWorkbench,
   exchangeCommit,
@@ -43,6 +44,7 @@ import {
   issueInvitation,
   login,
   mergedElsewhere,
+  offlineRefusal,
   openView,
   prepareConflict,
   pushedElsewhere,
@@ -294,8 +296,8 @@ test(
     for (const tab of await page.locator('[data-testid="audit-category-tab"]').all())
       await expect(tab).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getByTestId('audit-filter-reason')).toHaveText(t('需要联网'));
-    // 停用的按钮带 aria-disabled，Playwright 不认为它可点：强制点一下，确认什么也不发生
-    await more.click({ force: true });
+    await clickDisabled(more);
+    await expect(offlineRefusal(page)).toHaveCount(0);
     await expect(auditEntries(page)).toHaveCount(100);
     expect(cloud).toEqual([]);
     await page.context().setOffline(false);

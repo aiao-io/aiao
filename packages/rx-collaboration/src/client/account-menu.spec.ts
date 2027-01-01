@@ -10,6 +10,7 @@ import { workbenchDropper } from './device-copy.js';
 import { deviceDataLogout } from './device-data-entry.js';
 import type { ModalDialog } from './elements.js';
 import { registerWorkbenchLeaver } from './leave-workbench-entry.js';
+import { press, pressDown } from './press.testing.js';
 import type { AuthSession } from './session.js';
 import { ShellLocationSignal, type ShellLocation } from './shell-location.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
@@ -77,6 +78,29 @@ describe('顶栏账号菜单', () => {
     expect(details()).toBeNull();
     item('登录').click();
     expect(navigate).toHaveBeenCalledWith('/login?redirect=%2Fdashboard%3Ftab%3D1#top');
+  });
+  it('按住菜单里的一项时来了刷新：点击照常到达，松开之后换上新的内容', async () => {
+    const { fake, host, details, dispose } = setup();
+    details()!.open = true;
+    const entry = () => host.querySelector<HTMLElement>('[data-testid="account-device-data"]');
+    press(entry, '此设备上的数据', () => {
+      fake.online = false;
+      fake.dispatchEvent(new RuntimeEvent('change'));
+      expect(details()!.textContent).toContain('已登录');
+    });
+    // 点到了：它先收起菜单
+    expect(details()!.open).toBe(false);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(details()!.textContent).toContain('离线');
+    dispose();
+  });
+  it('按住菜单项时换了账号：马上换成新账号的菜单，不把这次点击落到新账号上', () => {
+    const { fake, item, details, dispose } = setup();
+    pressDown(() => item('退出账号'), '退出账号');
+    fake.user = { id: 'bob', email: 'bob@example.test', verified: true };
+    fake.dispatchEvent(new RuntimeEvent('change'));
+    expect(details()!.querySelector('summary')!.title).toBe('bob@example.test');
+    dispose();
   });
   it('当前地址带邀请片段时点「登录」：令牌只在登录页地址的片段里，不进查询参数（ADMIN-US-245，RV-01a2355815957495acce9fc833226e2d）', () => {
     const fake = new FakeSession();
