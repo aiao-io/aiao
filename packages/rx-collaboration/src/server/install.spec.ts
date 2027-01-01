@@ -359,10 +359,12 @@ describe('起点判定：平台 SQL 是旧版（平台 US-250）', () => {
     expect(places.every(place => place >= 0)).toBe(true);
     expect([...places].sort((a, b) => a - b)).toEqual(places);
     expect(message).toContain('if your own tables are registered for log sync');
-    // 报错里点名的那一节真的在 README 里：改了标题，这里会红
-    const [, section] = /the README of this package has these steps \(section (.+?)\)/.exec(message) ?? [];
+    // 报错是英文的，说的那一节在中文的 README 里：改了标题，这里会红
+    expect(message).toContain(
+      'the README of this package has these steps, in its section about upgrading the platform SQL'
+    );
     const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
-    expect(readme).toContain(`#### ${section}\n`);
+    expect(readme).toContain('#### 升级平台 SQL\n');
   });
 
   it('宿主模式还没有平台 SQL：首次安装也写明放进宿主自己的迁移', async () => {
