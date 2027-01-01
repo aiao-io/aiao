@@ -22,6 +22,8 @@ export const productRoot = path.join(workspaceRoot, 'rx-admin-template');
 export const localRoot = path.join(productRoot, 'deploy', 'local');
 export const composeFile = path.join(localRoot, 'docker-compose.yml');
 export const envFile = path.join(localRoot, '.env.local');
+/** 静态站点的 nginx 配置，挂进 `web` 容器。 */
+export const nginxConf = path.join(localRoot, 'nginx.conf');
 export const stateRoot = path.join(localRoot, '.state');
 export const siteRoot = path.join(stateRoot, 'site');
 export const releasesRoot = path.join(siteRoot, 'releases');

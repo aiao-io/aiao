@@ -293,7 +293,9 @@ export async function checkStorefront({ origin, release, supabaseUrl, anonKey },
   const manifestUrl = new URL(`${catalogPath}/manifest`, site).href;
   const manifest = await fetcher(manifestUrl);
   if (!(await servesCatalog(manifest)))
-    throw new Error(`用户端经 ${manifestUrl} 取不到公开目录的版本清单：${manifest.status}`);
+    throw new Error(
+      `用户端经 ${manifestUrl} 取不到公开目录的版本清单：${manifest.status} ${manifest.headers.get('content-type')}`
+    );
   return { site, index: 'ok', base: 'ok', route: 'ok', script, serviceWorker: 'ok', config: 'ok', catalog: 'ok' };
 }
 

@@ -293,6 +293,9 @@ services:
     # 三端静态站点：current（4510～4512）与发布预览 staged（4513～4515），/collaboration-api/* 与 /shop-api/* 改写到函数网关
     image: nginx:1.28-alpine
     restart: unless-stopped
+    labels:
+      # nginx 只在启动时读配置，而 compose 不看挂载文件的内容：摘要由部署脚本算出，配置变了标签就变，下一次 up 重建这个容器
+      admin-template.nginx-conf: ${ADMIN_NGINX_CONF_SHA256:-none}
     ports:
       - '127.0.0.1:4510:4510'
       - '127.0.0.1:4511:4511'

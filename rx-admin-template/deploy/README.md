@@ -19,7 +19,7 @@ pnpm nx run rx-admin-template:local-down -- --volumes  # 连数据卷与 .state/
 pnpm nx run rx-admin-template:local-up -- --studio     # 另起 Studio（4503）
 ```
 
-`deploy-local` 依赖 `local-up`，所以停栈之后一条 `pnpm nx run rx-admin-template:deploy-local` 就能把栈拉起并发布；`local-down -- --volumes` 之后再执行同一条命令即从零重建。看 Nx 目标的完整输出加 `--output-style=stream`。
+`deploy-local` 依赖 `local-up`，所以停栈之后一条 `pnpm nx run rx-admin-template:deploy-local` 就能把栈拉起并发布；`local-down -- --volumes` 之后再执行同一条命令即从零重建。栈已在运行时，`local-up` 会让改过的配置生效，不用先停栈：`deploy/local/nginx.conf` 变了（自己改的，或拉到了新的一版）重建静态站点的容器，Kong 的配置变了重启 Kong。看 Nx 目标的完整输出加 `--output-style=stream`。
 
 本地开发（`pnpm nx dev rx-admin-template`，见[产品 README](../README.md#本地整套开发环境)）复用同一套栈：以 `local-up -- --studio` 起栈，再执行迁移、设专用角色口令、按同一稳定键初始化发布预演的工作台（一个部署只有这一个工作台，D-25）并预置测试账号，三端开发服务器（4206～4208）直连网关，命令经本机 Node 协作服务（8088）。网关 CORS 因此另外放行这三个开发来源。做 AC#1 等需要干净栈的验收前，先 `local-down -- --volumes`。
 
@@ -583,6 +583,8 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e:guard  # 误授权演练，另�
 9. 在 staging 上实际演练一次「发布新版 → 回滚」，并确认平台的每日备份与按时间点恢复（预演栈上的回滚与整库备份恢复是 ADMIN-US-270 AC#10、AC#11）。
 10. 上线用户端（ADMIN-US-283、285、286）。两种部署选一种：
     - **单独一个源**（例如 `shop.example.com`）：按默认的 base href 构建（`nx run rx-admin-template-storefront:build:production`，不加 `--baseHref`）。这个源上同样要配 `/collaboration-api/* <函数地址>/:splat 200` 改写：用户端的 `configPath` 是同源的绝对路径 `/collaboration-api/config`，没有改写就读不到公开配置；公开目录的 `catalogPath` 是 `/shop-api/catalog`，同样要配 `/shop-api/* <商城函数地址>/:splat 200`，没有它，访客读不到商品。不要让浏览器跨源直连函数：带 `Origin` 的请求不在 `ADMIN_ALLOWED_ORIGINS` 里时，函数一律拒绝。
-    - **管理端站点的子路径**（与本地预演相同）：`--baseHref=/shop/` 构建，产物放到站点的 `/shop/` 下。`/shop/` 下没有对应文件的地址回 `/shop/index.html`，不能落到管理端的 `/index.html` 回退；子路径不能与工作台的路由同名。公开配置用管理端站点已有的改写。
+    - **管理端站点的子路径**（与本地预演相同）：`--baseHref=/shop/` 构建，产物放到站点的 `/shop/` 下。`/shop/` 下没有对应文件的地址回 `/shop/index.html`，不能落到管理端的 `/index.html` 回退；子路径不能与工作台的路由同名。公开配置用管理端站点已有的 `/collaboration-api/*` 改写；公开目录要在管理端站点上另加 `/shop-api/* <商城函数地址>/:splat 200`，没有它，`/shop-api/catalog/manifest` 会落到管理端的首页，答 200 却是 HTML，访客读不到商品。
 
-    两种都要核对离线外壳：`storefront-sw.js` 按 JavaScript 下发，不能被改写成 HTML 回退；它的 scope 是用户端所在的目录（单独一个源时是 `/`，子路径时是 `/shop/`），缓存前缀与管理端不同。子路径部署时管理端外壳的 Service Worker（scope `/`）也在同一个源上：它只拦截、缓存管理端产物位置上的资源与工作台的路由，`/shop/` 下的资源与页面一律不碰；用户端的 Service Worker 注册之后，`/shop/` 下的页面归 scope 更长的用户端。首页与 `storefront-sw.js` 不设长期缓存（本地预演是 `Cache-Control: no-cache`）。用户端用邮箱验证码登录，不经跳转，Auth 的 Site URL / Redirect URLs 不用为它加地址。上传前用产物规则扫一遍用户端产物（第 4 条的 `hosted-secrets-check` 只管三端）：从仓库根执行 `node rx-admin-template/scripts/check-secrets.mjs --artifact <用户端产物目录>`。上线后对线上地址按第 3 节第 7 步的用户端核对做一遍：首页、base href、子路径的回退、脚本、Service Worker 与公开配置。
+    线上已有读协作函数目录（`/collaboration-api/catalog`）的旧版用户端时，按这个次序换：先部署 `admin-shop` 函数（带 `--no-verify-jwt`），再给站点加 `/shop-api/*` 改写，确认 `/shop-api/catalog/manifest` 读得到，最后才发布新的用户端。次序反了，中间这段时间访客读不到商品。要退回旧版用户端，协作函数也得是还带这两个目录接口的版本，按第 4 节一起回到目标发布；`admin-shop` 与改写可以留着。
+
+    两种都要核对离线外壳：`storefront-sw.js` 按 JavaScript 下发，不能被改写成 HTML 回退；它的 scope 是用户端所在的目录（单独一个源时是 `/`，子路径时是 `/shop/`），缓存前缀与管理端不同。子路径部署时管理端外壳的 Service Worker（scope `/`）也在同一个源上：它只拦截、缓存管理端产物位置上的资源与工作台的路由，`/shop/` 下的资源与页面一律不碰；用户端的 Service Worker 注册之后，`/shop/` 下的页面归 scope 更长的用户端。首页与 `storefront-sw.js` 不设长期缓存（本地预演是 `Cache-Control: no-cache`）。用户端用邮箱验证码登录，不经跳转，Auth 的 Site URL / Redirect URLs 不用为它加地址。上传前用产物规则扫一遍用户端产物（第 4 条的 `hosted-secrets-check` 只管三端）：从仓库根执行 `node rx-admin-template/scripts/check-secrets.mjs --artifact <用户端产物目录>`。上线后对线上地址按第 3 节第 7 步的用户端核对做一遍：首页、base href、子路径的回退、脚本、Service Worker、公开配置，以及公开目录的清单 `/shop-api/catalog/manifest`：内容是 JSON，有远端身份 `backendId` 与 `versions`，响应头 `Cache-Control` 带 `s-maxage`。

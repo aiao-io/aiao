@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { frameworks, localRoot, ports, productRoot, shopFunction, storefrontPath } from './lib/paths.mjs';
+import { frameworks, nginxConf, ports, productRoot, shopFunction, storefrontPath } from './lib/paths.mjs';
 import { checkStorefront, storefrontBuildCommand, storefrontServiceWorker } from './lib/stack.mjs';
 
 const supabaseUrl = 'http://127.0.0.1:4500';
@@ -134,6 +134,11 @@ describe('用户端在静态站点子路径下的核对（第 7 步对预览、�
         checkStorefront({ origin, release, supabaseUrl, anonKey }, site({ manifest })),
         /用户端经 .*\/shop-api\/catalog\/manifest 取不到公开目录的版本清单/
       );
+    // 站点没有这条改写时答的是页面：200，看内容类型才认得出
+    await assert.rejects(
+      checkStorefront({ origin, release, supabaseUrl, anonKey }, site({ manifest: () => html(adminShell) })),
+      /版本清单：200 text\/html$/
+    );
   });
 });
 
@@ -147,7 +152,7 @@ describe('子路径、构建、站点配置与用户端源码一致', () => {
   });
 
   it('nginx 在三端的每个端口上把子路径交给同一状态（current / staged）的 web/storefront', async () => {
-    const conf = await readFile(path.join(localRoot, 'nginx.conf'), 'utf8');
+    const conf = await readFile(nginxConf, 'utf8');
     const state = conf.match(/map \$server_port \$release_state \{([^}]*)\}/)?.[1];
     assert.ok(state, '缺少端口到发布状态的映射');
     for (const framework of frameworks) {
@@ -168,7 +173,7 @@ describe('子路径、构建、站点配置与用户端源码一致', () => {
   });
 
   it('nginx 把 /collaboration-api/ 与 /shop-api/ 改写到各自的函数，去掉站点的前缀', async () => {
-    const conf = await readFile(path.join(localRoot, 'nginx.conf'), 'utf8');
+    const conf = await readFile(nginxConf, 'utf8');
     for (const [prefix, name] of [
       ['/collaboration-api/', 'admin-collaboration'],
       ['/shop-api/', path.basename(shopFunction)]
