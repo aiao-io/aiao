@@ -1,6 +1,7 @@
 import { element, type Perform } from './elements.js';
 import { icon } from './icons.js';
 import { loginView, type LoginDraft } from './login-view.js';
+import { steadyPaint } from './press-hold.js';
 import { authSession, type AuthSession } from './session.js';
 import { useTranslation, type Translate } from './translate.js';
 
@@ -38,6 +39,7 @@ export function mountLogin(host: HTMLElement, options: LoginPageOptions): () => 
   const draft: LoginDraft = { email: '', token: '' };
   let disposed = false;
   let left = false;
+  const paint = steadyPaint(draw, host);
   const perform: Perform = async work => {
     host.setAttribute('aria-busy', 'true');
     try {
@@ -47,18 +49,18 @@ export function mountLogin(host: HTMLElement, options: LoginPageOptions): () => 
       session.changed();
     } finally {
       host.setAttribute('aria-busy', 'false');
-      render();
+      paint.follow();
     }
   };
   const dismiss = () => {
     session.notify('');
-    render();
+    paint.follow();
   };
   /** 正在建立会话（读公开配置、恢复本机会话）：期间按钮旁转圈；失败后给出「重试」，联网时自动重试。 */
   let connecting = false;
   const connect = () => {
     connecting = true;
-    render();
+    paint.follow();
     void perform(async () => {
       try {
         await session.initialize();
@@ -75,9 +77,9 @@ export function mountLogin(host: HTMLElement, options: LoginPageOptions): () => 
   /** 联网、断网：会话还没建起来且没在连时重新连接，其余只重绘。 */
   const connectivity = () => {
     if (navigator.onLine && !session.auth && !connecting) retry();
-    else render();
+    else paint.follow();
   };
-  function render() {
+  function draw() {
     if (disposed) return;
     if (session.user) {
       if (left) return;
@@ -117,14 +119,15 @@ export function mountLogin(host: HTMLElement, options: LoginPageOptions): () => 
       if (node.getAttribute('aria-label') === focused) node.focus({ preventScroll: true });
   }
   host.className = 'collaboration-login page-host overflow-auto';
-  session.addEventListener('change', render);
+  session.addEventListener('change', paint.follow);
   window.addEventListener('online', connectivity);
   window.addEventListener('offline', connectivity);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
   connect();
   return () => {
     disposed = true;
-    session.removeEventListener('change', render);
+    paint.dispose();
+    session.removeEventListener('change', paint.follow);
     window.removeEventListener('online', connectivity);
     window.removeEventListener('offline', connectivity);
     unsubscribeLanguage?.();

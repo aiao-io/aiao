@@ -14,6 +14,7 @@ import type { CollaborationController } from './controller.js';
 import type { Disclosures } from './disclosure.js';
 import { button, element, focusKeyIn, loading, modal, modalActions, refocus, withUserContent } from './elements.js';
 import { versionRow, type HistoryRowSource } from './history-view.js';
+import { steadyPaint } from './press-hold.js';
 
 /** 「更新前的历史」用到的控制器成员。 */
 export type PriorHistorySource = HistoryRowSource &
@@ -54,18 +55,19 @@ export function priorHistoryDialog(source: PriorHistorySource, taskId: string): 
   const opened = new Set<string>();
   let shown = taskId;
   const body = element('div', '', 'space-y-3');
-  const render = () => {
+  const draw = () => {
     dialog.dataset['taskId'] = shown;
     const focus = focusKeyIn(body);
     body.replaceChildren(
       ...content(source, shown, disclosures, earlier => {
         shown = earlier;
-        render();
+        paint.now();
       })
     );
     refocus(body, focus, { preventScroll: true });
   };
-  const disclosures: Disclosures = { isOpen: key => opened.has(key), reveal: () => queueMicrotask(render) };
+  const paint = steadyPaint(draw, body);
+  const disclosures: Disclosures = { isOpen: key => opened.has(key), reveal: () => queueMicrotask(paint.now) };
   // 展开与收起在捕获阶段记下：行自己的「首次展开」通知会在目标之后的监听之前就重绘（同「我的修改」页的历史页签）
   body.addEventListener(
     'toggle',
@@ -78,17 +80,21 @@ export function priorHistoryDialog(source: PriorHistorySource, taskId: string): 
     },
     true
   );
-  const changed = () => render();
-  source.addEventListener('change', changed);
+  source.addEventListener('change', paint.follow);
+  /** 不再跟随控制器的变化。 */
+  const leave = () => {
+    source.removeEventListener('change', paint.follow);
+    paint.dispose();
+  };
   const close = () => {
-    source.removeEventListener('change', changed);
+    leave();
     remove();
   };
-  dialog.addEventListener('cancel', () => source.removeEventListener('change', changed));
+  dialog.addEventListener('cancel', leave);
   const done = button('关闭', close, false, { tone: 'ghost' });
   done.dataset['testid'] = 'prior-history-close';
   box.append(body, modalActions(done));
-  render();
+  paint.now();
   dialog.showModal();
   return { close };
 }

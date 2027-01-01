@@ -12,6 +12,7 @@ import { getEntityMetadata } from '@aiao/rx';
 import type { Observable, Subscription } from 'rxjs';
 import { button, element, userElement } from './elements.js';
 import { declaredFieldText, entityText } from './labels.js';
+import { steadyPaint } from './press-hold.js';
 import { tx, useTranslation, type Translate } from './translate.js';
 import type { WorkbenchEntity } from './workbench-overview.js';
 
@@ -118,6 +119,9 @@ export function mountWorkbenchSearch(host: HTMLElement, options: WorkbenchSearch
   let phase: SearchPhase = 'idle';
   let failure: Error | undefined;
   let hasMore = false;
+  // 「重试」与「加载更多」随每次变化换成新的：指针按着时推迟到松开
+  const statics = steadyPaint(renderStatic, notice);
+  const results = steadyPaint(renderResults, more);
 
   const drop = () => {
     live?.subscription.unsubscribe();
@@ -133,24 +137,24 @@ export function mountWorkbenchSearch(host: HTMLElement, options: WorkbenchSearch
     const handle = engine.search('', { debounce: 300, pageSize, snippetLength: 64 });
     const subscription = handle.results$.subscribe(next => {
       hits = next;
-      renderResults();
+      results.follow();
     });
     subscription.add(
       handle.state$.subscribe(next => {
         phase = next;
-        renderResults();
+        results.follow();
       })
     );
     subscription.add(
       handle.error$.subscribe(next => {
         failure = next;
-        renderResults();
+        results.follow();
       })
     );
     subscription.add(
       handle.hasMore$.subscribe(next => {
         hasMore = next;
-        renderResults();
+        results.follow();
       })
     );
     live = { handle, engine, position, subscription };
@@ -163,13 +167,13 @@ export function mountWorkbenchSearch(host: HTMLElement, options: WorkbenchSearch
     // 每页条数并进位置：偏好变了同样换一个句柄、按同一关键词重查
     const position = engine ? `${options.position()}|${options.pageSize?.() ?? defaultPageSize}` : '';
     if (live?.engine === engine && live?.position === position) {
-      renderStatic();
+      statics.follow();
       return;
     }
     drop();
     if (engine) attach(engine, position);
-    renderStatic();
-    renderResults();
+    statics.follow();
+    results.follow();
   };
   function renderStatic(): void {
     const availability = options.availability();
@@ -234,10 +238,12 @@ export function mountWorkbenchSearch(host: HTMLElement, options: WorkbenchSearch
   follow();
   const unsubscribe = options.subscribe(follow);
   const unsubscribeLanguage = options.subscribeLanguage?.(() => {
-    renderStatic();
-    renderResults();
+    statics.follow();
+    results.follow();
   });
   return () => {
+    statics.dispose();
+    results.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
     drop();

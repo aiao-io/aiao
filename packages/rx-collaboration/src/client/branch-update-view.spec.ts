@@ -7,6 +7,7 @@ import { assetSchema } from '../schema.testing.js';
 import { priorHistoryDialog, type PriorHistorySource } from './branch-update-view.js';
 import type { HistoryBranch } from './commit-history.js';
 import type { ModalDialog } from './elements.js';
+import { press, pressDown } from './press.testing.js';
 import { useTranslation } from './translate.js';
 import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
 
@@ -104,6 +105,22 @@ function setup(options: { readonly online?: boolean; readonly earlier?: boolean 
 }
 
 describe('更新前的历史（ADMIN-US-256 步骤三，AC#3）', () => {
+  it('按住「更早」时控制器来了变化：照常翻到更早的分支；按住时关掉对话框之后不再重绘', async () => {
+    const { source, dialog } = setup();
+    const { close } = priorHistoryDialog(source, 't1');
+    const earlier = () => dialog()?.querySelector<HTMLElement>('[data-testid="prior-history-earlier"]');
+    press(earlier, '更早', () => source.dispatchEvent(changed()));
+    expect(dialog()!.dataset['taskId']).toBe('t0');
+    const row = () => dialog()?.querySelector<HTMLElement>('[data-testid="history-row"]');
+    pressDown(row, '版本');
+    source.dispatchEvent(changed());
+    const reads = vi.mocked(source.commitHistory).mock.calls.length;
+    close();
+    document.dispatchEvent(new window.PointerEvent('pointerup') as unknown as globalThis.Event);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(source.commitHistory).toHaveBeenCalledTimes(reads);
+  });
+
   it('更新前的历史只读，没有恢复或编辑入口，可沿接替关系往前翻', async () => {
     const { source, dialog } = setup();
     priorHistoryDialog(source, 't1');

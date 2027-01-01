@@ -626,6 +626,68 @@ describe('标题逐级往下：外壳给页面一级标题，页里的区块从�
   });
 });
 
+describe('按下与松开之间来了刷新：清单、详情、筛选栏与需要处理每次重绘都换成新的', () => {
+  const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('按住清单里的一条：照常选中；松开之后整页照新的现场补画', async () => {
+    const page = setup();
+    await page.settle();
+    const row = () => page.all('my-changes-row')[1];
+    const pressed = row();
+    pressAcross(row, '第二条', () => page.set({ online: false }));
+    expect(row()?.getAttribute('aria-selected')).toBe('true');
+    await nextTask();
+    expect(row()).not.toBe(pressed);
+    expect(page.q('my-changes-action')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('按住详情里的记录链接：照常跳转', async () => {
+    const page = setup();
+    await page.settle();
+    pressAcross(page.q, 'my-changes-open', () => page.set({ online: false }));
+    expect(page.navigate).toHaveBeenCalledOnce();
+    await nextTask();
+  });
+
+  it('按住「放弃修改」时清单换成了新的：确认框列出的是此刻会丢掉的修改', async () => {
+    const page = setup({ entries: threeChanges().slice(0, 1) });
+    await page.settle();
+    const release = pressDown(page.q, 'my-changes-discard');
+    page.controller.database.branches.get('main')!.entries.push(...threeChanges().slice(1, 2));
+    page.set({ pushable: 2 });
+    await vi.waitFor(() =>
+      expect(page.q('my-changes-message')).toHaveProperty('value', expect.stringContaining('修改'))
+    );
+    release();
+    const dialog = document.querySelector('[data-testid="my-changes-discard-dialog"]');
+    expect(dialog?.textContent).toContain('笔记本');
+    expect(dialog?.textContent).toContain('显示器 27 寸');
+    await nextTask();
+  });
+
+  it('触屏划过清单、抬起后还在等点击时清单换成了新的：点推送先画出新的清单，不推送没核对过的；再点一次才推送', async () => {
+    const page = setup();
+    await page.settle();
+    const row = page.all('my-changes-row')[0]!;
+    const touch = { bubbles: true, pointerType: 'touch' };
+    row.dispatchEvent(new window.PointerEvent('pointerdown', touch) as unknown as Event);
+    row.dispatchEvent(new window.PointerEvent('pointerup', touch) as unknown as Event);
+    page.controller.database.branches
+      .get('main')!
+      .entries.push(entry('Asset', 'a3', 'insert', { name: '键盘', purchasePrice: 200 }, null));
+    page.set({ pushable: 4 });
+    await vi.waitFor(() =>
+      expect(page.q('my-changes-message')).toHaveProperty('value', expect.stringContaining('新增 2'))
+    );
+    expect(page.all('my-changes-row')).toHaveLength(3);
+    page.q('my-changes-action')!.click();
+    expect(page.workbench.pushWith).not.toHaveBeenCalled();
+    expect(page.all('my-changes-row')).toHaveLength(4);
+    page.q('my-changes-action')!.click();
+    await vi.waitFor(() => expect(page.workbench.pushWith).toHaveBeenCalledOnce());
+  });
+});
+
 describe('左列表右详情（AC#11、AC#12）', () => {
   it('点修改那一行：右侧列出两个字段的标签与改前→改后，这一行标为选中，不跳转；点删除那一行：列出删除前的值，显示名不是链接（AC#11）', async () => {
     const { q, all, navigate, settle } = setup();

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describe as describeBranch, mountBranchChip, openNewBranchDialog } from './branch-chip.js';
 import { carryRefusal } from './carry.js';
 import type { ModalDialog } from './elements.js';
+import { press } from './press.testing.js';
 import type { SubmitOutcome } from './submit-command.js';
 import type { SyncBranch, SyncMainAction } from './sync-workbench.js';
 import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
@@ -130,9 +131,13 @@ describe('芯片下拉（ADMIN-US-249 阶段 B、C）', () => {
           throw Object.assign(new Error('先在编辑界面里保存或取消未保存的输入'), { code: 'unsaved' });
       })
     };
+    const listeners = new Set<() => void>();
     const workbench = {
       state: { branch, running, online },
-      subscribe: () => () => undefined,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
       controller: () => controller,
       // 新建分支查功能权限表（ADMIN-US-242）
       access: {
@@ -143,9 +148,37 @@ describe('芯片下拉（ADMIN-US-249 阶段 B、C）', () => {
     const host = document.createElement('div');
     document.body.append(host);
     mountBranchChip(host, { workbench: workbench as never, ...(navigate && { navigate }) });
+    /** 内核发布一次：当前分支换成给定的样子。 */
+    const publish = (next: SyncBranch) => {
+      workbench.state = { ...workbench.state, branch: next };
+      listeners.forEach(listener => listener());
+    };
     const open = () => host.querySelector<HTMLElement>('[data-testid="branch-chip"]')!.click();
-    return { host, controller, open };
+    return { host, controller, open, publish };
   }
+
+  it('按下与松开之间内核发布了新的数：芯片、下拉里的分支与「新建分支…」都收得到这次点击，松开之后换上新的数', async () => {
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+    const { host, controller, publish } = withController({ ...local, unpushed: 0 });
+    const q = (testid: string) => host.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+    press(q, 'branch-chip', () => publish({ ...local, unpushed: 1 }));
+    expect(q('branch-menu')).not.toBeNull();
+    press(
+      () => host.querySelector<HTMLElement>('[data-branch-id="d"]'),
+      '丁',
+      () => publish({ ...local, unpushed: 2 })
+    );
+    expect(controller.switchBranch).toHaveBeenCalledWith('d');
+    await settle();
+    expect(q('branch-chip-unpushed')?.textContent).toBe(' · 未推送 2');
+    // 对话框按松开那一刻的现场问未推送修改的去向，不用按下之前画的那份
+    Object.assign(controller, { carryBlocker: () => null });
+    publish({ ...local, unpushed: 0 });
+    q('branch-chip')!.click();
+    press(q, 'branch-new', () => publish({ ...local, unpushed: 3 }));
+    expect(document.querySelector('[data-testid="branch-dialog"]')?.textContent).toContain('3');
+    await settle();
+  });
 
   it('有未保存的输入时「新建分支…」不打开对话框：交给控制器提示，焦点回到打开着的表单（AC#19）', async () => {
     const { host, controller, open } = withController(local);

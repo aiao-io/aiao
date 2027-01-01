@@ -9,6 +9,7 @@ import { alert, avatar, button, dropdown, element, plainClick, statusDot } from 
 import { icon } from './icons.js';
 import { leaveWorkbenchItem, subscribeWorkbenchLeaver, workbenchLeaver } from './leave-workbench-entry.js';
 import { loginUrl } from './login-url.js';
+import { steadyPaint } from './press-hold.js';
 import { authSession, type AuthSession } from './session.js';
 import { shellLocation, type ShellLocationSignal } from './shell-location.js';
 import { confirmSignOut, requestGotoPush, unpushedBranches } from './sign-out-confirm.js';
@@ -103,8 +104,17 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   /** 打开应用时的长期未推送提醒条（每次打开应用至多一次）；没弹或已收起时为 undefined */
   let reminder: { readonly node: HTMLElement; readonly dispose: () => void } | undefined;
   let reminded = false;
-  function render() {
+  /** 画出来的是哪个账号的菜单（未登录时为 undefined）。 */
+  let drawnUser: string | undefined;
+  const paint = steadyPaint(draw, host);
+  /** 换了账号马上重画：按着的菜单项是上一个账号的，不能落到新账号上；其余变化等指针松开。 */
+  const refresh = () => {
+    if (session.user?.id === drawnUser) paint.follow();
+    else paint.now();
+  };
+  function draw() {
     if (disposed) return;
+    drawnUser = session.user?.id;
     const open = host.querySelector<HTMLDetailsElement>('details')?.open ?? false;
     const focused = host.contains(document.activeElement);
     host.replaceChildren(session.user ? menu(open) : signIn());
@@ -143,14 +153,16 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       });
     const holder = element('div', '', 'fixed inset-x-4 top-16 z-50 mx-auto max-w-3xl shadow-lg');
     holder.dataset['placement'] = 'banner';
-    holder.append(build());
+    const banner = steadyPaint(() => holder.replaceChildren(build()), holder);
+    banner.now();
     // 内核登记导出函数之后换上可用的导出按钮
-    const unsubscribe = subscribeUnpushedExporter(() => holder.replaceChildren(build()));
+    const unsubscribe = subscribeUnpushedExporter(banner.follow);
     document.body.append(holder);
     reminder = {
       node: holder,
       dispose: () => {
         unsubscribe();
+        banner.dispose();
         holder.remove();
       }
     };
@@ -270,7 +282,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   /** 在菜单里写明为什么没做成；等待期间菜单可能已经收起，重新展开才看得到。 */
   function report(reason: string): void {
     failure = reason;
-    render();
+    paint.now();
     const details = host.querySelector('details');
     if (details) details.open = true;
   }
@@ -415,14 +427,14 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   host.addEventListener('keydown', trackTab);
   host.addEventListener('keyup', trackTab);
   host.addEventListener('focusout', leaveByTab);
-  session.addEventListener('change', render);
-  const unsubscribeLocation = where.subscribe(render);
+  session.addEventListener('change', refresh);
+  const unsubscribeLocation = where.subscribe(refresh);
   document.addEventListener('click', close);
   document.addEventListener('keydown', escape);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
-  const unsubscribeDisplayName = options.subscribeDisplayName?.(render);
+  const unsubscribeLanguage = options.subscribeLanguage?.(refresh);
+  const unsubscribeDisplayName = options.subscribeDisplayName?.(refresh);
   // 内核登记或撤销退出流程时重绘：菜单早于内核挂载（ADMIN-US-272）
-  const unsubscribeLeaver = subscribeWorkbenchLeaver(render);
+  const unsubscribeLeaver = subscribeWorkbenchLeaver(refresh);
   // 无权访问页上的「此设备上的数据」入口经这里打开同一个对话框（ADMIN-US-233 AC#4）
   const unregisterOpener = registerDeviceDataOpener(() => void openDeviceData());
   const unregisterLogout = registerDeviceDataLogout(signOut);
@@ -440,9 +452,10 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   // 首屏之后预取对话框的代码，让它进离线外壳的缓存：离线时也能打开「此设备上的数据」并移除副本（AC#6）。预取失败不影响什么，
   // 点开时会再加载一次并写明结果
   const preload = setTimeout(() => void import('./device-data.js').catch(() => undefined), 0);
-  render();
+  paint.now();
   return () => {
     disposed = true;
+    paint.dispose();
     clearTimeout(preload);
     unregisterOpener();
     unregisterLogout();
@@ -451,7 +464,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     host.removeEventListener('keydown', trackTab);
     host.removeEventListener('keyup', trackTab);
     host.removeEventListener('focusout', leaveByTab);
-    session.removeEventListener('change', render);
+    session.removeEventListener('change', refresh);
     unsubscribeLocation();
     document.removeEventListener('click', close);
     document.removeEventListener('keydown', escape);
