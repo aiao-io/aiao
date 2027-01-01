@@ -152,7 +152,69 @@ pnpm test-all --skip-nx-cache
 
 ### 正式发布入口
 
-发布由 owner 手工执行，版本与时点见[发布计划](requirements/release-plan.md)。在系统终端或编辑器的集成终端里运行：
+平时由 GitHub Actions 发布（`.github/workflows/publish.yml`），用 npm 的 trusted publishing 换取凭据，仓库里没有 npm 令牌。什么时候发、发哪个版本由 owner 决定，见[发布计划](requirements/release-plan.md)。第一次用之前先做[首次设置](#首次设置自动发布)。
+
+版本号改好、合入 `main` 之后：
+
+```sh
+git fetch origin main && git tag -a v0.1.0 -m v0.1.0 origin/main
+git push origin v0.1.0
+git switch --detach v0.1.0
+node scripts/release-downstream-gate.mjs --report          # 使用方检查，结论写到这个提交上
+gh workflow run publish.yml --ref v0.1.0                   # 演练：检查、全量校验、打包、列出计划，不发布
+gh workflow run publish.yml --ref v0.1.0 -f dry-run=false  # 发布，到运行页面点同意才开始发
+```
+
+流水线只能在 `v*` 标签上运行，依次做这几步，任一步失败就停下，说明原因与下一步：
+
+1. 核对标签名与包版本一致，远端标签就指向这个提交，提交在 `main` 上；再核对[使用方检查](#使用方先升级并测试通过)已经通过、`npm` 环境的规则齐全（演练时这两项只提示）。
+2. 同时跑两件事：全量 CI；不用缓存重建全部发布包，按依赖顺序打成 tgz，列出要发与已发的包。
+3. 等 `npm` 环境的审批人同意，再逐个发布上一步打好的文件。候选版发到 `next`，正式版发到 `latest`，由版本号决定，不用自己选。
+4. 等 registry 能查到每个包，并核对线上的内容与打好的文件相同。
+
+- **中途失败**：处理好原因，在这次运行的页面点 **Re-run failed jobs**。它用同一批文件续发，已发布的包自动跳过。不要重新触发一次，也不要点 Re-run all jobs：重新打的文件可能和已发布的不同，流水线会停下。误触发了新的一次，回到原来那次续发就行；误点了 Re-run all jobs，原来那批文件就用不上了，只能换一个新版本号发。文件保留 30 天。
+- **使用方检查为什么在本机跑**：它要读闭源仓库，而本仓库的 Actions 日志是公开的。`--report` 把结论写成提交上的一条状态（`release / downstream`），里面只有版本号与通过与否。
+- **这条状态防不住故意造假**：有写权限的人都能写。它防的是忘了跑检查；谁能发布，由 `npm` 环境的审批人、「只有 `v*` 标签能部署」与「管理员不能跳过审批」这三条规则决定；仓库管理员仍然能改这些规则。
+
+### 首次设置自动发布
+
+由 owner 做一次。
+
+1. 在 GitHub 上建 `npm` 环境，指定审批人，只允许 `v*` 标签部署。可以在仓库的 Settings → Environments 里点，也可以用命令：
+
+   ```sh
+   gh api --method PUT repos/aiao-io/aiao/environments/npm --input - <<JSON
+   {
+     "reviewers": [{ "type": "User", "id": $(gh api user --jq .id) }],
+     "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+   }
+   JSON
+   gh api --method POST repos/aiao-io/aiao/environments/npm/deployment-branch-policies -f name='v*' -f type=tag
+   ```
+
+   再到 [Settings → Environments → npm](https://github.com/aiao-io/aiao/settings/environments) 取消勾选「Allow administrators to bypass configured protection rules」并保存。GitHub 默认勾选它，任何管理员都能不经审批人同意直接放行。
+
+   不建环境的话，GitHub 会自动建一个没有规则的同名环境，所以流水线会先查这三条规则，不齐就停。
+
+2. 先演练一次，跑绿再往下走。
+3. 第一次正式发布的前一刻，在交互终端里给全部公开包登记：
+
+   ```sh
+   npm install -g npm@^11.15.0    # npm trust 要这个版本；已经够新就不用装
+   npm login                      # 账号要开 2FA
+   pnpm release:trust --dry-run   # 只列出命令
+   pnpm release:trust             # 逐个登记；第一次弹出 2FA 时勾选「5 分钟内不再验证」
+   ```
+
+   **登记之后 2 天内要发布成功一次，否则失效**，所以不要提前做。中途断了重跑同一条命令，已登记的会跳过。失效的登记在列表里看不出来，发布时会报没有凭据，用 `pnpm release:trust --recreate <包名…>` 重建。
+
+   一个包可以同时有几条登记，每一条都能换到发布凭据。脚本发现有一条不是上面这样写的就停下，列出删掉它的命令。
+
+以后新加的包 npm 上还没有，登记不了，流水线遇到它就停下，一个包也不发。含新包的那个版本（一般是候选版）要**整批**用下面的手工发布发；之后的版本再用流水线，发布的前一刻运行 `pnpm release:trust` 给新包登记。改 `publish.yml` 的文件名、`npm` 环境的名字或仓库名，都要重新登记全部包（`pnpm release:trust --recreate --all`）。
+
+### 手工发布
+
+流水线或 GitHub 不可用、这个版本里有 npm 上还没有的新包，或发到本地 Verdaccio 时用。在系统终端或编辑器的集成终端里运行：
 
 ```sh
 npm login                     # 登录只有约 2 小时有效，发布前先登录
@@ -160,6 +222,8 @@ pnpm run publish --dry-run    # 看这次会发哪些包，不发布
 pnpm run publish              # 正式发布；pnpm publish:sequential 是同一条命令
 pnpm run publish --tag=next   # 发候选版 x.y.z-rc.N
 ```
+
+手工发布会重新构建，同一个版本用流水线发到一半时不要换成手工续发，反过来也一样。
 
 `pnpm run publish`（`scripts/publish-sequential.mjs`）依次做这几步，任一步失败就停下，说明原因与下一步：
 
@@ -181,14 +245,14 @@ pnpm run publish --tag=next   # 发候选版 x.y.z-rc.N
 
 ### 使用方先升级并测试通过
 
-发正式版之前，aiao-io 里每个在维护、用到平台包的仓库都要先升级到候选版，自己的 CI 全绿。发布前置里的 `scripts/release-downstream-gate.mjs` 在耗时的构建之前核对这件事，没有跳过它的参数。
+发正式版之前，aiao-io 里每个在维护、用到平台包的仓库都要先升级到候选版，自己的 CI 全绿。`scripts/release-downstream-gate.mjs` 核对这件事，没有跳过它的参数：用流水线发布时先在本机加 `--report` 跑一遍，手工发布时发布前置会自己跑。
 
-1. 版本号改成 `x.y.z-rc.N`，把标签 `vx.y.z-rc.N` 推到远端，用 `--tag=next` 发布。候选版只扫描：有仓库用到平台包却没登记，就停下。
+1. 版本号改成 `x.y.z-rc.N`，把标签 `vx.y.z-rc.N` 推到远端再发布，发到 `next`。候选版只扫描：有仓库用到平台包却没登记，就停下。参考 SQL 里的发布号直接写 `x.y.z`；安装说明里的版本号不改，等改成正式版本号时再改。
 2. 每个使用方开一个从 `chore/aiao-rx-x.y.z` 到默认分支的 PR，装上这个候选版，跑绿自己的 CI。没有锁文件的仓库要写死候选版的版本号，不能写范围，也不能用别名或覆盖项。
 3. 在候选标签上手动运行 `main.yml`、`admin-deploy-acceptance.yml` 与 `admin-benchmark.yml`（`job` 选 `collaboration`）。
 4. 版本号改成 `x.y.z`，把标签 `vx.y.z` 推到远端再发布。下面任何一种情况都会停下：没有升级 PR 或 PR 有冲突；PR 上有任何一项检查失败、被跳过、被取消或还没跑完，清单没点名的工作流与 CodeQL 告警也算；锁文件里混着别的平台版本；写死的提交对不上；候选版之后除了版本号和文档还改了别的。最后一种要再出一个候选版，使用方重跑。
 
-想看还差谁，单独运行 `node scripts/release-downstream-gate.mjs`。它只读 GitHub，用本机 `gh` 的登录，这个登录要看得到 aiao-io 的全部仓库；读取出错也算没通过。
+想看还差谁，单独运行 `node scripts/release-downstream-gate.mjs`。检查只读 GitHub，用本机 `gh` 的登录，这个登录要看得到 aiao-io 的全部仓库；读取出错也算没通过。
 
 公开仓库登记在 [`requirements/downstream-repositories.json`](requirements/downstream-repositories.json)。本仓库是公开的，闭源仓库写在仓库外的一份 JSON 里，同样是 `consumers` 与 `excluded` 两个数组，用环境变量 `AIAO_PRIVATE_DOWNSTREAM_LIST` 指到它；没有闭源使用方就写两个空数组。排除一个仓库只有两种理由：已停止维护（`unmaintained`），或只是名字匹配、并不使用平台包（`name-match-only`），都要在 `note` 里写明情况。
 

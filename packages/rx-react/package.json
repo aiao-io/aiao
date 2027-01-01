@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-react",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "React integration for AiaoRX reactive data.",
   "homepage": "https://docs.aiao.io/docs/frameworks/react",
   "bugs": {

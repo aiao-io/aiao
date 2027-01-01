@@ -1,6 +1,6 @@
 {
   "name": "@aiao/code-editor",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "CodeMirror 6 editor core for Aiao applications.",
   "homepage": "https://docs.aiao.io/docs/code-editor",
   "bugs": {

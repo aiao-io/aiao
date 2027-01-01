@@ -88,7 +88,7 @@ Public types additionally have compile-time contract tests (e.g. `@aiao/rx`'s `p
 ## How a version level is decided
 
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/zh-hans/): `fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE:` → major.
-- Releases are performed manually by maintainers; the version number is specified explicitly during 0.x (Nx downgrades `feat:` to patch while major is 0).
+- Maintainers start a release by hand on a version tag, and GitHub Actions publishes it after approval; the version number is specified explicitly during 0.x (Nx downgrades `feat:` to patch while major is 0).
 - A breaking diff in the API baseline fails the PR check; breaking changes must be declared truthfully in the changelog with a migration page, regardless of whether the commit is marked breaking.
 
 Versions that touch the system schema or the change codec must also pass the migration release manifest and gate:
