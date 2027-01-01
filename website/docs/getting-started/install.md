@@ -167,7 +167,7 @@ public/
     wa-sqlite-async.wasm     # 用于 IDB
 ```
 
-两个文件都随适配器发布。它们与适配器里的 loader 出自同一次构建，不能换成上游 release 的文件。在应用根目录存成 `copy-wa-sqlite.mjs`，运行 `node copy-wa-sqlite.mjs`：
+两个文件都随适配器发布。它们与适配器里的 loader 出自同一次构建，不能换成上游 release 的文件。在应用根目录存成 `copy-wa-sqlite.mjs`，运行 `node copy-wa-sqlite.mjs`；Yarn 的 PnP 模式用 `yarn node copy-wa-sqlite.mjs`：
 
 ```javascript
 import { copyFileSync, mkdirSync } from 'node:fs';

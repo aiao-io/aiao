@@ -18,7 +18,7 @@ The adapter determines how the local database is executed and persisted.
 npm install @aiao/rx-adapter-wa-sqlite
 ```
 
-The adapter ships the `wa-sqlite` JavaScript loader together with its WASM binaries, `wa-sqlite-async.wasm` for the asynchronous VFS options and `wa-sqlite.wasm` for the synchronous ones. The loader and the binary must come from the same build, so copy the binary from the adapter you installed and do not mix in one from an upstream release. Save this as `copy-wa-sqlite.mjs` and run `node copy-wa-sqlite.mjs` from the app root.
+The adapter ships the `wa-sqlite` JavaScript loader together with its WASM binaries, `wa-sqlite-async.wasm` for the asynchronous VFS options and `wa-sqlite.wasm` for the synchronous ones. The loader and the binary must come from the same build, so copy the binary from the adapter you installed and do not mix in one from an upstream release. Save this as `copy-wa-sqlite.mjs` and run `node copy-wa-sqlite.mjs` from the app root. With Yarn Plug’n’Play, run `yarn node copy-wa-sqlite.mjs` instead.
 
 ```javascript
 import { copyFileSync, mkdirSync } from 'node:fs';
