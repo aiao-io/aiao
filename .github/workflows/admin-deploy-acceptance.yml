@@ -1,6 +1,12 @@
 name: Admin deploy acceptance
 
-# 本地预演栈上的部署验收：ADMIN-US-217 与 ADMIN-US-270（D-12；D-39 把 ADMIN-US-270 的上线复验改为在本地预演栈上验证，
+# 两个 job 互不依赖，各用一台 runner：deploy 是部署验收，guard 是误授权演练。
+# 触发：gh workflow run admin-deploy-acceptance.yml --ref <分支> [-f job=deploy|guard]，不给 job 时两个都跑，发版检查两个都要。
+# 同一分支上以同一个 job 值再触发，会取消前一次没跑完的；值不同互不影响。
+#
+# guard：ADMIN-US-279 的误授权演练，自己起一次性栈，跑完删栈。它对整个栈误授权，不能与别的用例同栈，PR 的 CI 里没有它。
+#
+# deploy：本地预演栈上的部署验收，ADMIN-US-217 与 ADMIN-US-270（D-12；D-39 把 ADMIN-US-270 的上线复验改为在本地预演栈上验证，
 # 这个工作流在全新的预演栈上全部通过即可关闭它）。部署层与演练类入口会替换预演栈上在线的发布、清空数据卷，不在开发机上跑，
 # 交给 CI 的全新环境。
 # 顺序照 rx-admin-template/deploy/README.md 的验收表（migration-check 必须在干净栈上第一个跑）。每一步都在前面失败时照跑，
@@ -17,12 +23,19 @@ on:
     paths:
       - .github/workflows/admin-deploy-acceptance.yml
   workflow_dispatch:
+    inputs:
+      job:
+        description: 跑哪个 job：deploy 是部署验收，guard 是误授权演练
+        required: false
+        type: choice
+        default: all
+        options: [all, deploy, guard]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.job }}
   cancel-in-progress: true
 
 env:
@@ -34,6 +47,7 @@ env:
 jobs:
   deploy:
     name: deploy acceptance
+    if: ${{ inputs.job != 'guard' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -105,3 +119,31 @@ jobs:
       - name: Stack logs on failure
         if: ${{ failure() }}
         run: docker ps -a; docker compose -f rx-admin-template/deploy/local/docker-compose.yml logs --tail=200 2>&1 | tail -400 || true
+
+  guard:
+    name: guard drill
+    if: ${{ inputs.job != 'deploy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+      - uses: ./.github/actions/playwright-chromium
+
+      # 失败时入口脚本自己把网关与 PostgREST 的错误打进日志，栈随后就删
+      - name: Run guard drill
+        run: pnpm exec nx run rx-admin-template-fullstack-e2e:e2e:guard --output-style=stream
+
+      - name: Upload results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guard-drill-e2e
+          path: rx-admin-template/apps/fullstack-e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore

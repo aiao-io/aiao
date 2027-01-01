@@ -5,6 +5,7 @@ import { test } from 'node:test';
 /**
  * `test-integration`（要 Docker 的集成用例：rx-collaboration 与模板的订单包）进 PR CI 的接线：setup 按任务级 affected 算出项目集，
  * 单开的 integration job 跑它，gate 把它算进必过项。此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
+ * 协作包的 `test-deno`（身份核对的用例在 Deno 与 Edge Runtime 里各跑一遍）也在这个 job 里：它要的镜像这里本来就拉。
  */
 const workflowFile = new URL('../../.github/workflows/ci-template.yml', import.meta.url);
 const collaboration = new URL('../../packages/rx-collaboration/', import.meta.url);
@@ -36,20 +37,26 @@ const fixtureImages = async () => {
   return [...new Set(images)];
 };
 
-test('setup 按任务级 affected 算出有 test-integration 的项目，作为 job 输出与运行摘要', async () => {
+/** `supabase/edge-runtime` 镜像里的 Deno 版本：该仓库同一个标签的 `.env` 里的 `DENO_VERSION`。换镜像时重新查，两个一起改。 */
+const edgeDeno = { image: 'supabase/edge-runtime:v1.74.0', version: '2.1.4' };
+
+test('setup 按任务级 affected 算出有 test-integration 或 test-deno 的项目，作为 job 输出与运行摘要', async () => {
   const workflow = await readFile(workflowFile, 'utf8');
   const setup = jobBlock(workflow, 'setup');
   assert.match(setup, /^ {6}integration_projects: \$\{\{ steps\.plan\.outputs\.integration_projects \}\}$/m);
   assert.match(setup, /^ {6}has_integration: \$\{\{ steps\.plan\.outputs\.has_integration \}\}$/m);
   const plan = stepWith(setup, 'id: plan');
-  assert.match(plan, /INTEGRATION_JSON=\$\(projects_json test-integration\)/);
+  assert.match(plan, /INTEGRATION_JSON=\$\(projects_json test-integration,test-deno\)/);
   assert.match(plan, /INTEGRATION=\$\(jq -r 'sort \| join\(","\)' <<<"\$INTEGRATION_JSON"\)/);
   assert.match(plan, /echo "integration_projects=\$INTEGRATION"/);
   assert.match(plan, /echo "has_integration=\$\(nonempty "\$INTEGRATION"\)"/);
-  assert.match(plan, /\| test-integration \| \$\(jq -r 'length' <<<"\$INTEGRATION_JSON"\) \| \\`\$INTEGRATION\\` \|/);
+  assert.match(
+    plan,
+    /\| test-integration \/ test-deno \| \$\(jq -r 'length' <<<"\$INTEGRATION_JSON"\) \| \\`\$INTEGRATION\\` \|/
+  );
 });
 
-test('integration job 在有 Docker 的 runner 上先取发布标签、建前置、预拉夹具镜像，再串行跑 test-integration', async () => {
+test('integration job 在有 Docker 的 runner 上先取发布标签、建前置、预拉夹具镜像，再串行跑 test-integration 与 test-deno', async () => {
   const workflow = await readFile(workflowFile, 'utf8');
   const job = jobBlock(workflow, 'integration');
   assert.match(job, /^ {4}needs: setup$/m);
@@ -58,7 +65,7 @@ test('integration job 在有 Docker 的 runner 上先取发布标签、建前置
   assert.match(job, /^ {6}NX_NO_CLOUD: \$\{\{ needs\.setup\.outputs\.nx_no_cloud \}\}$/m);
 
   const prerequisites = stepWith(job, './.github/actions/build-task-prerequisites');
-  assert.match(prerequisites, /targets: test-integration$/m);
+  assert.match(prerequisites, /targets: test-integration,test-deno$/m);
   assert.match(prerequisites, /projects: \$\{\{ needs\.setup\.outputs\.integration_projects \}\}$/m);
 
   const pull = stepWith(job, 'docker pull');
@@ -70,13 +77,27 @@ test('integration job 在有 Docker 的 runner 上先取发布标签、建前置
 
   const run = stepWith(job, 'run-many -t test-integration');
   assert.match(run, /PROJECTS: \$\{\{ needs\.setup\.outputs\.integration_projects \}\}/);
-  assert.match(run, /pnpm exec nx run-many -t test-integration -p "\$PROJECTS" --output-style=stream --parallel=1$/m);
+  assert.match(
+    run,
+    /pnpm exec nx run-many -t test-integration test-deno -p "\$PROJECTS" --output-style=stream --parallel=1$/m
+  );
   assert.ok(
     job.indexOf('git fetch') < job.indexOf('run-many -t test-integration') &&
       job.indexOf('build-task-prerequisites') < job.indexOf('docker pull') &&
       job.indexOf('docker pull') < job.indexOf('run-many -t test-integration'),
     '顺序应是：取标签、建前置 → 拉镜像 → 跑用例'
   );
+});
+
+test('integration job 装的 Deno 固定在 Edge Runtime 镜像里的那个版本', async () => {
+  assert.ok(
+    (await fixtureImages()).includes(edgeDeno.image),
+    `夹具换了 Edge Runtime 镜像：查它的 Deno 版本，改 edgeDeno`
+  );
+  const job = jobBlock(await readFile(workflowFile, 'utf8'), 'integration');
+  const setup = stepWith(job, 'denoland/setup-deno@');
+  assert.equal(setup.match(/^ {10}deno-version: (.+)$/m)?.[1], edgeDeno.version);
+  assert.ok(job.indexOf('denoland/setup-deno@') < job.indexOf('run-many -t test-integration'), '跑用例之前要装好');
 });
 
 test('test-integration 依赖 Edge Function 产物与协作包的构建产物：契约用例起的函数容器加载前者，夹具脚本经开发种子导入后者', async () => {

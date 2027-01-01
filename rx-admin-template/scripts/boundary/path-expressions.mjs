@@ -139,10 +139,11 @@ function declaredIn(scope) {
 
 /**
  * @param {object} options
+ * @param {string} options.root 名叫 `workspaceRoot`、取值在文件里看不到时，它指的目录
  * @param {(specifier: string, from: string) => ts.SourceFile | undefined} options.moduleOf 相对导入指向的源文件
  * @param {(value: { anchored: boolean, path: string }, file: string) => string[]} options.targetsOf 一个路径越界的目标
  */
-export function createPathEvaluator({ moduleOf, targetsOf }) {
+export function createPathEvaluator({ root, moduleOf, targetsOf }) {
   const scopes = new WeakMap();
   const values = new Map();
 
@@ -220,7 +221,7 @@ export function createPathEvaluator({ moduleOf, targetsOf }) {
     const value = constantValue(identifier);
     if (value) return value;
     // 函数参数与 `@nx/devkit` 给的仓库根，取值在这个文件里看不到，按名字认
-    return identifier.text === 'workspaceRoot' ? { anchored: true, path: '.', counted: [workspace] } : undefined;
+    return identifier.text === 'workspaceRoot' ? { anchored: true, path: root, counted: [workspace] } : undefined;
   };
 
   const propertyValue = node => {

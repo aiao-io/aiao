@@ -82,6 +82,13 @@ if [ -z "$pr" ]; then
   upstream=$(gh pr list -R "$repo" --head "$branch" --json title,url --jq '.[0] // empty | "\(.url)\t\(.title)"' 2>/dev/null)
   title=${upstream#*$'\t'}
   [ -n "$title" ] || title=$(git log -1 --format=%s)
+  # CI 读的是开 PR 那一刻的标题：不合规会停在第一步，事后改标题也要关掉再打开才生效。
+  if [ -f scripts/commit-lint.mjs ] && ! node scripts/commit-lint.mjs --message="$title" >/dev/null 2>&1; then
+    title=$(git log --no-merges --format=%s origin/main..HEAD | while IFS= read -r subject; do
+      if node scripts/commit-lint.mjs --message="$subject" >/dev/null 2>&1; then echo "$subject"; break; fi
+    done)
+    [ -n "$title" ] || die '没有一条提交的标题合规，先用 scripts/commit-lint.mjs --message="…" 校验后再提交'
+  fi
   body="只用来跑 CI，不在这里合并。上游：${upstream%%$'\t'*}"
   [ -n "$upstream" ] || body='只用来跑 CI，不在这里合并。跑绿以后再推到上游开 PR。'
   gh pr create -R "$fork" --base main --head "$branch" --draft --title "$title" --body "$body" >/dev/null 2>&1 ||

@@ -11,6 +11,7 @@ import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
 const collaboration = 'rx-collaboration-e2e:e2e';
+const edge = 'rx-admin-template-fullstack-e2e:e2e-edge';
 const spec = 'packages/rx/src/__tests__/AiaoRx.config-freeze.spec.ts';
 const appSpec = 'rx-admin-template/apps/storefront/src/app/storefront.spec.ts';
 const roadmap = 'rx-admin-template/requirements/roadmap.md';
@@ -76,6 +77,8 @@ test('只改上游单测、管理台需求文档、越界检查或需求检查�
     'boundary/references.mjs',
     'check-boundary.mjs',
     'check-boundary.spec.mjs',
+    'standalone/check.mjs',
+    'standalone/pending.json',
     'mirror-rx-platform-stories.mjs',
     'requirements-consistency.mjs',
     'requirements-evidence-baseline.json'
@@ -201,6 +204,37 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
   assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), packed.toSorted());
 });
 
+test('模板的独立安装检查：模板、它用到的平台包、打包与改写的脚本变了才跑；需求文档、别的包与用例不算', () => {
+  const checked = [
+    'rx-admin-template/apps/react/src/main.tsx',
+    'rx-admin-template/packages/orders/src/order-list.ts',
+    'rx-admin-template/apps/storefront/src/app/storefront.spec.ts',
+    'rx-admin-template/deploy/scripts/lib/paths.mjs',
+    'rx-admin-template/scripts/standalone/hoist.mjs',
+    'rx-admin-template/scripts/boundary/allowlist.json',
+    'rx-admin-template/scripts/check-boundary.mjs',
+    'packages/rx/src/index.ts',
+    'packages/rx-admin-vue/src/index.ts',
+    'packages/rx-collaboration/src/auth.ts',
+    'packages/rx-collaboration/scripts/package-manifest.mjs',
+    ...[...packedPlatformSql.map(file => `sql/${file}`), ...packedStackFiles].map(file => `docker/${file}`),
+    'scripts/pack-platform.mjs',
+    'scripts/audit/lib/package-discovery.mjs',
+    'scripts/audit/link-release-peers.mjs'
+  ];
+  const others = [
+    roadmap,
+    spec,
+    contract,
+    'packages/code-editor/src/index.ts',
+    'apps/rx-collaboration-e2e/e2e/access.spec.ts',
+    'docker/docker-compose.ci-studio.yml',
+    'docker/init-db.sh'
+  ];
+  const reasons = affected([...checked, ...others], 'standalone-check')['rx-admin-template:standalone-check'];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), checked.toSorted());
+});
+
 test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {
   const businessTables = 'docker/sql/03-business-tables.sql';
   const grants = 'docker/sql/production/rx-change-grants.sql';
@@ -220,6 +254,59 @@ test('只改平台 SQL 或 CI 栈时，连真实 Supabase 的 e2e-remote 都被�
       assert.deepEqual(files, [file], `${project} 没有因 ${file} 被选中`);
     }
   }
+});
+
+test('协作包、它依赖的平台包、平台 SQL 或 React 一端变了，就用 Edge 模式跑一组全栈用例；另外两端、用户端、文档、别的包与它不跑的用例不算', () => {
+  const selected = [
+    'packages/rx-collaboration/src/server/handler.ts',
+    'packages/rx-collaboration/src/server/edge-fixture.ts',
+    'packages/rx-collaboration/supabase/functions/admin-collaboration/index.ts',
+    'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
+    'packages/rx-collaboration/scripts/browser-server.mjs',
+    'packages/supabase-jwt/src/index.ts',
+    'packages/rx-plugin-team/src/index.ts',
+    'packages/error-reporting/src/reporters.ts',
+    'docker/sql/02-rx-sync-functions.sql',
+    'docker/docker-compose.ci.yml',
+    'rx-admin-template/schema/collaboration-schema.json',
+    'rx-admin-template/apps/react/src/app/shell/sync-workbench.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/storefront/support.ts'
+  ];
+  const others = [
+    roadmap,
+    contract,
+    spec,
+    appSpec,
+    'rx-admin-template/apps/angular/src/main.ts',
+    'rx-admin-template/apps/vue/src/main.ts',
+    'rx-admin-template/apps/storefront/src/app/storefront.ts',
+    'packages/code-editor/src/index.ts',
+    'website/docs/adapters/supabase.md',
+    'packages/rx-collaboration/src/server/identity.spec.ts',
+    'packages/rx-collaboration/src/server/contract.integration.spec.ts',
+    'packages/rx-collaboration/tests/case-list.spec.ts',
+    'packages/error-reporting/src/reporting.spec.ts',
+    'rx-admin-template/apps/fullstack-e2e/tests/i18n.spec.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/storefront/cart.spec.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/fullflow/storefront-admin.spec.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/deployed-rls.spec.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/projection-guard.spec.ts'
+  ];
+  const reasons = affected([...selected, ...others], 'e2e-edge')[edge];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), selected.toSorted());
+});
+
+test('协作包或它依赖的平台包变了才跑 test-deno；它的规则文档、管理台与平台 SQL 不算', () => {
+  const deno = 'rx-collaboration:test-deno';
+  const files = [
+    'packages/rx-collaboration/scripts/deno-identity.mjs',
+    'packages/rx-collaboration/src/server/identity.spec.ts',
+    'packages/supabase-jwt/src/index.ts'
+  ];
+  const others = [contract, roadmap, 'docker/sql/02-rx-sync-functions.sql'];
+  const reasons = affected([...files, ...others], 'test-deno')[deno];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), files);
 });
 
 test('docker/sql 或它的用例变了，才在真 PostgreSQL 上再跑一遍；别的脚本与文档不算', () => {

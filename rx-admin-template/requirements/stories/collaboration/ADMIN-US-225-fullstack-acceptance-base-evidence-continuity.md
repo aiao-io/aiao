@@ -84,7 +84,7 @@ capabilities: []
 - `packages/rx-collaboration/scripts/browser-server.mjs` 今天执行迁移、设专用角色口令、按 `ADMIN_E2E_COMMANDS` 起 Node 或 Edge 命令入口、起夹具服务（8309）并托管三端产物（React 8306、Angular 8307、Vue 8308，`/collaboration-api` 反代到命令入口）。拓扑不改，只接入新的夹具路由。
 - `apps/fullstack-e2e/playwright.config.ts` 今天 `testDir: './e2e'`，`react`、`angular`、`vue` 三个项目各指一端。外壳用例放 `e2e/shell/`（新增），仍由这三个项目运行；已部署目标（`ADMIN_E2E_TARGET=deployed`，经 `rx-admin-template:e2e-local` → `rx-admin-template-fullstack-e2e:e2e-deployed` 运行）用同一份文件。
 - affected 接线：新建产品成员项目 `rx-admin-template-fullstack-e2e`（`apps/fullstack-e2e/project.json`，当时只有项目配置，用例仍在协作包的 `e2e/`；2026-12-24 起用例与 `e2e-deployed` 也搬进这个项目，协作包改名 `rx-collaboration`），`implicitDependencies` 为三端应用与 `admin-collaboration`，所以改动任一端应用或协作包时 affected 都选中它。今天 `admin-collaboration` 的 `e2e` 目标（含 `edge` 配置与对三端 `build` 的依赖）原样搬到这个项目，`cwd` 仍是协作包；协作包不再保留 `e2e`，`e2e-deployed` 留在原处。三个应用用例项目的 `e2e` 不依赖它：只跑本机数据用例时不起一次性栈。CI 按「每个 (项目, target) 一个 e2e job」生成矩阵（仓库根 `.github/workflows/ci-template.yml`），全栈入口只有这一个项目、一个 job，不会在三个应用 e2e job 里各起一次栈。新成员登记进 `rx-admin-template/AGENTS.md` 的产品成员与 `scripts/check-requirements.mjs` 的 `PRODUCT_MEMBERS`（先补门禁夹具）。AC#6 以 `nx affected -t e2e --graph` 或试运行列出的任务判定。后续在外壳写真实后端用例的故事（ADMIN-US-227、ADMIN-US-237、ADMIN-US-238、ADMIN-US-242 等）都经这个入口运行。
-- 两种运行模式：AC#4、AC#5 在 Node（默认）与 Edge（`edge` 配置，`ADMIN_E2E_COMMANDS=edge`）下各跑一遍；其余外壳用例平时只跑 Node，Edge 一遍随阶段出口复验。
+- 两种运行模式：AC#4、AC#5 在 Node（默认）与 Edge（`edge` 配置，`ADMIN_E2E_COMMANDS=edge`）下各跑一遍；其余外壳用例平时只跑 Node，Edge 一遍随阶段出口复验。2027-01-01 起 PR 的 CI 也用 Edge 模式跑一组：这两条与另外三条，只跑 React 一端（Nx 目标 `e2e-edge`）。
 
 **角色夹具与种子**
 

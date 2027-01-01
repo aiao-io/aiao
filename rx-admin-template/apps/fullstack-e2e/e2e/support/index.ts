@@ -6,6 +6,7 @@ export * from '@aiao/rx-collaboration/testing/e2e';
 export * from './branch-update.js';
 export * from './collaboration.js';
 export * from './conflict.js';
+export * from './edge.js';
 export * from './editor.js';
 export * from './elsewhere.js';
 export * from './i18n.js';

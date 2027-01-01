@@ -20,6 +20,7 @@ import { collaborationService } from '../dist/server/start.js';
 import { composeFixtures } from './compose-fixtures.mjs';
 import { loadE2eApp, loadFixtures, reservedPorts } from './e2e-app.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
+import { printFunctionLog } from './isolated-stack.mjs';
 import { waitForProjections } from './projections-ready.mjs';
 import { stackDirectory } from './stack-directory.mjs';
 
@@ -145,6 +146,8 @@ async function stop() {
         })
     )
   );
+  // 先打印再清理：清理可能用完 Playwright 给的宽限期，容器删掉之后就查不到了
+  if (edge) await printFunctionLog(edge);
   await fixtures?.removeRows(owner);
   await service?.pool.end().catch(() => undefined);
   await edge?.stop().catch(() => undefined);
