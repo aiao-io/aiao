@@ -300,11 +300,12 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 顺序是：平台 SQL → 这里的安装 → 宿主自己的 SQL。安装可以重复执行；宿主重放平台的 04 会把 `rx_caller_grants()` 换回平台默认，重放 `rx_team` 的 03 会去掉平台那个邀请预览的准入，所以每次升级平台 SQL 之后都要再装一次。
 
-**调用安装之前，宿主自己先核对是不是那个库。** 安装只认得平台 SQL、协作包自己的对象和重名，不知道宿主该有哪些表。连错了库，那个库的平台 SQL 又恰好是这一版，整套协作包会照样装进去，核对也通过。所以在宿主的部署脚本里先查一张自己的表，挑安装之前就该有的：
+**调用安装之前，宿主自己先核对是不是那个库。** 安装只认得平台 SQL、协作包自己的对象和重名，不知道宿主该有哪些表。连错了库，那个库的平台 SQL 又恰好是这一版，整套协作包会照样装进去，核对也通过。所以在宿主的部署脚本里先查一张自己的表，挑安装之前就该有的。新库第一次部署时，这张表要建在安装之前的迁移里；用到协作包对象的迁移仍排在安装之后：
 
 ```ts
 const { rows } = await connection.query("SELECT to_regclass('my_app.documents') IS NOT NULL AS found");
-if (!rows[0].found) throw new Error('库里没有 my_app.documents：检查连接地址，或者先执行应用自己的迁移');
+if (!rows[0].found)
+  throw new Error('库里没有 my_app.documents：检查连接地址，或者先执行应用里排在安装之前的迁移（含平台 SQL）');
 await installAdmin(connection, { mode: 'host' });
 ```
 

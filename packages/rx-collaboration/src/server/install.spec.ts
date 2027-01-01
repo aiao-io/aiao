@@ -350,6 +350,28 @@ describe('起点判定：平台 SQL 是旧版（平台 US-250）', () => {
     expect(message).toContain("this package's rx_caller_grants() if it is already installed");
   });
 
+  it('宿主模式遇到旧版平台：自己也有登记了日志的表时，重做日志之前先执行补齐脚本；完整的步骤在包里的 README', async () => {
+    const { connection } = fakeConnection(inventoryRow({ ...olderPlatform(), others: ['admin_notifications'] }));
+    const refused = await installAdmin(connection, { mode: 'host' }).catch((error: unknown) => error);
+    const { message } = refused as Error;
+    const steps = ["this package's rx_caller_grants()", 'entityTablesSql()', 'production/rx-change-log-rebuild.sql'];
+    const places = steps.map(step => message.indexOf(step));
+    expect(places.every(place => place >= 0)).toBe(true);
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+    expect(message).toContain('if your own tables are registered for log sync');
+    // 报错里点名的那一节真的在 README 里：改了标题，这里会红
+    const [, section] = /the README of this package has these steps \(section (.+?)\)/.exec(message) ?? [];
+    const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+    expect(readme).toContain(`#### ${section}\n`);
+  });
+
+  it('宿主模式还没有平台 SQL：首次安装也写明放进宿主自己的迁移', async () => {
+    const row = inventoryRow({ tables: [], functions: [], unguarded: [], bucket_policy: false, team: [] });
+    const refused = await installAdmin(fakeConnection(row).connection, { mode: 'host' }).catch((e: unknown) => e);
+    expect((refused as InstallRefused).startPoint.kind).toBe('host-no-platform');
+    expect((refused as Error).message).toContain('in a migration of its own');
+  });
+
   it('宿主模式：平台 SQL 没装齐时照旧先说没装齐', async () => {
     const row = inventoryRow({ ...olderPlatform(), functions: ['rx_mutations'], bucket_policy: false });
     const point = await detectStartPoint(fakeConnection(row).connection, 'host');
