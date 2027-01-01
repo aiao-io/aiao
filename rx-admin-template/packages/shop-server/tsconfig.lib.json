@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "out-tsc/lib",
+    "tsBuildInfoFile": "out-tsc/lib/tsconfig.lib.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "types": ["node"]
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/*.testing.ts"],
+  "extends": "../../../tsconfig.base.json",
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../../packages/supabase-jwt/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/error-reporting/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
+    }
+  ]
+}

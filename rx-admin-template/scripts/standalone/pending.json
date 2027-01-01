@@ -8,6 +8,7 @@
         "dev",
         "dev-api",
         "dev-dashboard",
+        "dev-shop",
         "dev-ports",
         "build-deps",
         "watch-deps",
@@ -62,7 +63,7 @@
     {
       "target": "rx-admin-template:dev-stack",
       "task": "T14",
-      "reason": "装库时要带商城的 shop/，不随包发布；dev、dev-api、dev-dashboard 都先跑它"
+      "reason": "装库时要带商城的 shop/，不随包发布；dev、dev-api、dev-shop、dev-dashboard 都先跑它"
     },
     {
       "target": "rx-admin-template:deploy-local",
@@ -130,7 +131,7 @@
     },
     {
       "file": "deploy/scripts/hosted-secrets-check.spec.mjs",
-      "test": "检查三端与函数的产物、匿名 GET 配置",
+      "test": "检查三端与两个函数的产物、匿名 GET 配置",
       "task": "T14",
       "reason": "扫描要安装的 SQL，商城的迁移不随包发布，读不到就不算通过"
     },

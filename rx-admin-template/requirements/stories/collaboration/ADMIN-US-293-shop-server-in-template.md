@@ -1,11 +1,11 @@
 ---
 id: ADMIN-US-293
 title: 商城的服务端归模板
-status: Backlog
+status: In Progress
 priority: High
 epic: ADMIN-EPIC-012
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [admin, storefront, orders, install, packaging]
 dependsOn: [ADMIN-US-291]
 capabilities: [rx:US-344]
@@ -37,7 +37,7 @@ capabilities: [rx:US-344]
 
 | #   | 前置条件                          | 操作                                           | 预期结果                                                                       | 状态 |
 | --- | --------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ | ---- |
-| 1   | 用户端已部署，Node 与 Edge 各一次 | 访问商品目录的清单与快照                       | 状态码、内容与响应头和搬家前一样；协作包的入口对原来的地址答 404               | ⬜   |
+| 1   | 用户端已部署，Node 与 Edge 各一次 | 访问商品目录的清单与快照                       | 状态码、内容与响应头和搬家前一样；协作包的入口对原来的地址答 404               | ⚠️   |
 | 2   | 搬家前后的用例清单                | 逐条比对标题                                   | 一条不少；改名、拆分的在 PR 里列出                                             | ⬜   |
 | 3   | 没有任何 git 标签的检出           | 跑商城的升级用例                               | 全部执行，没有跳过；故意漏掉一个函数替换时变红                                 | ⬜   |
 | 4   | 改动一份商城迁移                  | 部署，再做回滚演练                             | 发布清单是 7 份团队 SQL、21 份协作包迁移、6 份商城迁移；回滚时列出改过的那一份 | ⬜   |
@@ -46,14 +46,29 @@ capabilities: [rx:US-344]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+验收证据：
+
+- AC#1（⚠️，前半句做完，后半句留给下一个 PR）：目录服务搬进了 [`packages/shop-server`](../../../packages/shop-server/src/service.ts)，用户端、开发环境、全栈用例与部署脚本都改用它。
+  - 与搬家前一样：[`parity.spec.ts`](../../../packages/shop-server/src/parity.spec.ts) 把同一个请求同时交给协作包原来的接口与新服务，逐项比对状态、内容与响应头，Node 与 Edge 两个入口各一遍。协作包的接口删掉时这份用例一起删。
+  - 每种状态与缓存头：[`service.spec.ts`](../../../packages/shop-server/src/service.spec.ts)，两个入口各跑一遍 US-248 的全部用例。Node 入口经真实 HTTP 的在 [`server.spec.ts`](../../../packages/shop-server/src/server.spec.ts)，打好的两份产物在 [`edge.spec.ts`](../../../packages/shop-server/src/edge.spec.ts)。
+  - 在 Edge Runtime 里经站点的地址访问：[`shop-service.spec.ts`](../../../apps/fullstack-e2e/e2e/shell/shop-service.spec.ts)，带 `@edge`：PR 的 CI 在 `e2e-edge` 里跑，部署验收经 nginx 再跑一遍。要 Docker。
+  - 复验：`pnpm nx run rx-admin-template-shop-server:test`。
+
+还没做的：
+
+- AC#1 的后半句：协作包的两条路由下一个 PR 才删。删掉之后，协作服务把它们当成不认识的地址，没带令牌答 401，带了令牌答 409，不是标准里写的 404；标准怎么写，删之前要先定。
+- AC#2～AC#6 归拆分计划的 T14。
+
 ## 技术笔记
 
 做法见[拆分计划](../../plans/standalone-repository-tasks.md)的 T11 与 T14。搬走的用例只经协作包的测试入口引用它的内部函数，不新增相对路径。
 
 ## 实现文件
 
-- `rx-admin-template/packages/` — 新包 `shop-server`（暂名）与现有的 `orders`
-- `rx-admin-template/apps/storefront/app.config.json` — 目录服务的地址
+- `rx-admin-template/packages/shop-server/` — 目录服务：`src/catalog.ts` 读公开目录，`src/handler.ts` 两个接口，`src/service.ts` 按环境装配，`src/server.ts` 与 `src/edge.ts` 两个入口
+- `rx-admin-template/packages/orders/` — 订单包
+- `rx-admin-template/apps/storefront/app.config.json`、`proxy.conf.cjs` — 目录服务的地址与开发代理
+- `rx-admin-template/scripts/dev/shop.mjs` — 本地开发的目录服务
 - `rx-admin-template/deploy/` — 部署、发布清单与回滚
 - `packages/rx-collaboration/` — 搬走的源文件
 

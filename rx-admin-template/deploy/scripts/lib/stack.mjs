@@ -238,10 +238,18 @@ export const storefrontBuildCommand = [
   `--baseHref=${storefrontPath}`
 ];
 
-/** 用户端读公开配置的地址：`apps/storefront/app.config.json` 的 `configPath`（同源的绝对路径）。 */
-async function storefrontConfigPath() {
+/** 用户端用到的接口地址：`apps/storefront/app.config.json` 的 `configPath`（公开配置）与 `catalogPath`（公开目录），都是同源的绝对路径。 */
+async function storefrontPaths() {
   const file = path.join(productRoot, 'apps', 'storefront', 'app.config.json');
-  return JSON.parse(await readFile(file, 'utf8')).configPath;
+  const { configPath, catalogPath } = JSON.parse(await readFile(file, 'utf8'));
+  return { configPath, catalogPath };
+}
+
+/** 公开目录的版本清单：有远端身份与至少一个实体的水位，并允许共享缓存——网关或改写规则丢掉缓存头时，访客每一轮都会打到函数。 */
+async function servesCatalog(response) {
+  if (!response.ok || !/\bs-maxage=\d+/.test(response.headers.get('cache-control') ?? '')) return false;
+  const manifest = await response.json().catch(() => null);
+  return Boolean(manifest?.backendId) && Object.values(manifest.versions ?? {}).some(Number.isSafeInteger);
 }
 
 /** 一个页面的 base href。 */
@@ -253,7 +261,8 @@ const servesScript = response => response.ok && (response.headers.get('content-t
 /**
  * 用户端在某个站点子路径下的核对（第 7 步对发布预览、第 8 步对切换后的当前版本）：首页就是发布目录里的那一份（逐字节相同）；
  * 产物按子路径构建（base href）；子路径下没有对应文件的地址回到用户端的首页，不落到管理端的外壳；脚本与离线外壳的 Service Worker
- * 按 JavaScript 下发；经同一个源的改写取到的公开配置指向本栈的 Supabase 与 anon key。任一项不过即抛错。
+ * 按 JavaScript 下发；经同一个源的改写取到的公开配置指向本栈的 Supabase 与 anon key，公开目录的版本清单读得到（商城服务的函数在线）。
+ * 任一项不过即抛错。
  * @param {{ origin: string, release: string, supabaseUrl: string, anonKey: string }} target 站点的源、发布目录与预期的公开配置
  * @param {(url: string) => Promise<Response>} [fetcher]
  */
@@ -275,12 +284,17 @@ export async function checkStorefront({ origin, release, supabaseUrl, anonKey },
   const worker = await fetcher(new URL(storefrontServiceWorker, site).href);
   if (!servesScript(worker))
     throw new Error(`用户端离线外壳的 Service Worker 不可用：${worker.status} ${worker.headers.get('content-type')}`);
-  const configUrl = new URL(await storefrontConfigPath(), site).href;
+  const { configPath, catalogPath } = await storefrontPaths();
+  const configUrl = new URL(configPath, site).href;
   const response = await fetcher(configUrl);
   const config = response.ok ? await response.json() : null;
   if (config?.supabaseUrl !== supabaseUrl || config?.supabaseKey !== anonKey)
     throw new Error(`用户端经 ${configUrl} 取到的公开配置不对：${response.status}`);
-  return { site, index: 'ok', base: 'ok', route: 'ok', script, serviceWorker: 'ok', config: 'ok' };
+  const manifestUrl = new URL(`${catalogPath}/manifest`, site).href;
+  const manifest = await fetcher(manifestUrl);
+  if (!(await servesCatalog(manifest)))
+    throw new Error(`用户端经 ${manifestUrl} 取不到公开目录的版本清单：${manifest.status}`);
+  return { site, index: 'ok', base: 'ok', route: 'ok', script, serviceWorker: 'ok', config: 'ok', catalog: 'ok' };
 }
 
 /** 核对某个地址送出的首页就是某个发布目录里的那一份（逐字节相同）。 */

@@ -7,7 +7,7 @@ import ts from 'typescript';
 import { productRoot } from './lib/paths.mjs';
 
 /**
- * 脚本用的是协作包构建好的东西：按包名加载的是它的编译产物，部署的是打好的协作函数。产物不在时脚本报错，是旧的时照样跑、结果却不对。
+ * 脚本用的是构建好的东西：按包名加载的是协作包与商城服务的编译产物，部署的是打好的两个函数。产物不在时脚本报错，是旧的时照样跑、结果却不对。
  * 用到它们的 Nx 目标都要先构建；当子进程跑的脚本也算，演练就是这样跑发布流水线的。
  */
 const { targets } = JSON.parse(readFileSync(path.join(productRoot, 'project.json'), 'utf8'));
@@ -45,7 +45,7 @@ function scriptOf(file) {
   const spawned = strings
     .map(string => productScripts.get(path.basename(/^node (\S+)/.exec(string)?.[1] ?? string)))
     .filter(Boolean);
-  return { ...words, strings, scripts: [...imported, ...spawned] };
+  return { ...words, file, strings, scripts: [...imported, ...spawned] };
 }
 /** 从一个脚本出发，走不走得到满足条件的脚本。 */
 function reaches(file, matches, seen = new Set()) {
@@ -62,6 +62,10 @@ const loadsCollaboration = ({ calls, strings }) =>
   calls.has('collaboration') || strings.some(string => /@aiao\/rx-collaboration(?![\w-]|\/package\.json)/.test(string));
 /** 用协作包 `deploymentFiles()` 给的函数目录。 */
 const deploysFunction = ({ names, strings }) => names.has('edgeFunction') || strings.includes('edgeFunction');
+/** 按包名加载商城服务，或用它的函数目录（`lib/paths.mjs` 的 `shopFunction`，定义它的那个文件自己不算）。 */
+const usesShopServer = ({ file, names, strings }) =>
+  strings.includes('@aiao/rx-admin-template-shop-server') ||
+  (names.has('shopFunction') && path.basename(file) !== 'paths.mjs');
 
 /** 目标的命令运行的脚本。写法有两种：在产品根里运行，或从仓库根写全路径。 */
 const scriptsOf = ({ options }) =>
@@ -71,13 +75,14 @@ const scriptsOf = ({ options }) =>
 const targetsThat = matches =>
   Object.keys(targets).filter(name => scriptsOf(targets[name]).some(script => reaches(script, matches)));
 
-/** 目标自己，或它依赖的本项目目标，先跑协作包的这个任务。 */
-const runsFirst = (task, { dependsOn = [] }) =>
+/** 目标自己，或它依赖的本项目目标，先跑另一个项目的这个任务。 */
+const runsFirst = (task, project, { dependsOn = [] }) =>
   dependsOn.some(item => {
-    if (typeof item === 'string') return targets[item] !== undefined && runsFirst(task, targets[item]);
-    return item.target === task && item.projects?.includes('rx-collaboration');
+    if (typeof item === 'string') return targets[item] !== undefined && runsFirst(task, project, targets[item]);
+    return item.target === task && item.projects?.includes(project);
   });
-const withoutTask = (task, names) => names.filter(name => !runsFirst(task, targets[name]));
+const withoutTask = (task, names, project = 'rx-collaboration') =>
+  names.filter(name => !runsFirst(task, project, targets[name]));
 
 it('脚本要加载协作包的目标都先构建它', () => {
   const needed = targetsThat(loadsCollaboration);
@@ -90,6 +95,13 @@ it('会部署协作函数的目标都先打好函数：部署只复制，漏了�
   const needed = targetsThat(deploysFunction);
   assert.deepEqual(needed.sort(), ['deploy-local', 'failure-drill', 'rollback-drill']);
   assert.deepEqual(withoutTask('build-edge', needed), []);
+});
+
+it('会部署或启动商城服务的目标都先构建它', () => {
+  // `deploy-test` 只用函数目录的名字核对 nginx，不读里面的产物
+  const needed = targetsThat(usesShopServer).filter(name => name !== 'deploy-test');
+  assert.deepEqual(needed.sort(), ['deploy-local', 'dev-shop', 'failure-drill', 'rollback-drill']);
+  assert.deepEqual(withoutTask('build', needed, 'rx-admin-template-shop-server'), []);
 });
 
 it('引用的写法换一种也认得出：跑协作包的命令、require、生成的代码、插值与整条命令里的脚本名', t => {

@@ -3,7 +3,7 @@
  *
  * 目录约定（`deploy/local/.state/` 不进仓库）：
  * - `site/`：静态站点与函数共用的发布状态，挂进 nginx（只读）与函数容器——
- *   `releases/<发布 ID>/{web/{react,angular,vue,storefront},functions/admin-collaboration,release.json}`、
+ *   `releases/<发布 ID>/{web/{react,angular,vue,storefront},functions/{admin-collaboration,admin-shop},release.json}`、
  *   `current`（当前版本）、`staged`（正在发布的预览）与 `functions`（当前在线的函数）三个相对符号链接；
  * - `private/`（700）：生成的 Kong 声明式配置与 PgBouncer 口令文件，含密钥；
  * - `edge-runtime/main/`：函数容器的主服务，`local-up` 从协作包复制；
@@ -39,6 +39,8 @@ export const collaborationRoot = path.join(workspaceRoot, 'packages', 'rx-collab
  * 的夹具。库里装着商城，所以每次安装、核对都要给出它，漏给会在动库之前被拒绝。
  */
 export const shopRoot = path.join(collaborationRoot, 'shop');
+/** 商城服务的函数目录（ADMIN-US-293）：产物由 `rx-admin-template-shop-server:build` 打好，目录名就是函数名。 */
+export const shopFunction = path.join(productRoot, 'packages', 'shop-server', 'supabase', 'functions', 'admin-shop');
 export const schemaFile = path.join(productRoot, 'schema', 'collaboration-schema.json');
 /** 三端的构建产物目录（Nx 目标 `build` 的输出）。 */
 export const webBuilds = {
@@ -54,7 +56,7 @@ export const storefrontBuild = path.join(workspaceRoot, 'dist', 'apps', 'rx-admi
 /**
  * 用户端在静态站点上的子路径（与管理端同源部署）：第 5 步构建的 base href、`deploy/local/nginx.conf` 的 location 与第 7、8 步的
  * 核对共用这一个值。挂在三端每个站点下（当前版本 4510～4512、发布预览 4513～4515），送出同一状态（current / staged）的
- * `web/storefront`；用户端的公开配置走同一个源的 `/collaboration-api/config`，离线外壳的 scope 就是这个子路径。
+ * `web/storefront`；用户端的公开配置走同一个源的 `/collaboration-api/config`，公开目录走 `/shop-api/catalog`，离线外壳的 scope 就是这个子路径。
  * 子路径不能与工作台的路由同名。
  */
 export const storefrontPath = '/shop/';

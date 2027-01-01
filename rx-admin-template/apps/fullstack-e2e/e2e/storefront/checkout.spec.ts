@@ -94,8 +94,8 @@ for (const [role, delay] of [
       if (frame === page.mainFrame()) calls.length = 0;
     });
     page.on('request', req => {
-      // 公开目录的版本清单与共享快照（US-248）也记下：它们经协作服务读，不是浏览器发给 Supabase 的 RPC
-      if (req.url().includes('/collaboration-api/catalog/')) {
+      // 公开目录的版本清单与共享快照（US-248）也记下：它们经商城服务读，不是浏览器发给 Supabase 的 RPC
+      if (req.url().includes('/shop-api/catalog/')) {
         calls.push(`catalog:${new URL(req.url()).pathname.split('/').at(-1)!}`);
         return;
       }

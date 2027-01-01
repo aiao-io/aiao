@@ -68,12 +68,13 @@ describe('开发种子与角色夹具的权限组合与角色常量逐项相同�
   });
 });
 
-/** 扫描范围（相对产品根）：全栈用例、开发脚本、三端应用与订单包。 */
+/** 扫描范围（相对产品根）：全栈用例、开发脚本、三端应用、订单包与商城服务。 */
 const roots = [
   'apps/fullstack-e2e/e2e',
   'scripts/dev',
   ...frameworks.map(app => `apps/${app}/src`),
-  'packages/orders/src'
+  'packages/orders/src',
+  'packages/shop-server/src'
 ];
 /** 应用自己的功能权限表：`requires` 写的是每项功能所需的权限，不是角色的权限组合；协作包的那张表在它自己的源码里，同样不扫。 */
 const featureTables = ['packages/orders/src/order-features.ts'];

@@ -220,7 +220,8 @@ services:
 
   functions:
     # 托管 Supabase Edge Functions 的本地对应：主服务按线上限额（每个请求 CPU 软限 1 秒、硬限 2 秒，内存 256 MB）
-    # 起用户 worker；函数目录 .state/site/functions 是指向当前在线发布的符号链接，发布与回滚换链接后重建本容器
+    # 起用户 worker；函数目录 .state/site/functions（协作服务与商城服务各一个）是指向当前在线发布的符号链接，发布与回滚换链接后重建本容器。
+    # 环境变量和托管上一样两个函数共用；商城服务只读公开的那几个
     image: supabase/edge-runtime:v1.74.0
     restart: unless-stopped
     depends_on:
@@ -289,7 +290,7 @@ services:
       retries: 20
 
   web:
-    # 三端静态站点：current（4510～4512）与发布预览 staged（4513～4515），/collaboration-api/* 改写到函数网关
+    # 三端静态站点：current（4510～4512）与发布预览 staged（4513～4515），/collaboration-api/* 与 /shop-api/* 改写到函数网关
     image: nginx:1.28-alpine
     restart: unless-stopped
     ports:
