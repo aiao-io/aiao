@@ -1,23 +1,44 @@
 import type pg from 'pg';
 
-/** 安装的集成用例共用：把一个库的全部结构与数据压成摘要，前后比一比，证明什么都没变。 */
+/** 安装的集成用例共用：把库里归安装管的结构与数据压成摘要，前后比一比，证明什么都没变。 */
 
-/** 库的摘要：函数、触发器与策略的定义，每张表的授权与每一行（含时间戳），实时消息的条数。两次相同，就是什么都没变。 */
-export async function digestOf(pool: pg.Pool): Promise<Record<string, string>> {
-  const { rows } = await pool.query<{ item: string; digest: string }>(`
-    WITH area AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('public', 'admin_private', 'rx_team'))
+/**
+ * 库的摘要，两次相同就是什么都没变。一个对象一条：
+ * - 函数、触发器、策略、视图与索引的定义，连同函数、视图与序列的授权；实时消息表不归安装管，但它的策略由平台 SQL 建，也在内。
+ * - 每张表的授权、行级安全开关、列、约束与每一行（含时间戳）。
+ * - 实时消息的条数。
+ *
+ * @param db - 连接池，或正开着事务的那条连接
+ * @returns 「类别 + 名字」→ 摘要
+ */
+export async function digestOf(db: pg.Pool | pg.PoolClient): Promise<Record<string, string>> {
+  const { rows } = await db.query<{ item: string; digest: string }>(`
+    WITH area AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('public', 'admin_private', 'rx_team')),
+      rel AS (SELECT c.* FROM pg_class c JOIN area ON area.oid = c.relnamespace)
     SELECT 'function ' || p.oid::regprocedure AS item, md5(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '')) AS digest
       FROM pg_proc p JOIN area ON area.oid = p.pronamespace WHERE p.prokind = 'f'
     UNION ALL
     SELECT 'trigger ' || t.tgrelid::regclass || '.' || t.tgname, md5(pg_get_triggerdef(t.oid) || t.tgenabled::text)
-      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN area ON area.oid = c.relnamespace WHERE NOT t.tgisinternal
+      FROM pg_trigger t JOIN rel ON rel.oid = t.tgrelid WHERE NOT t.tgisinternal
     UNION ALL
     SELECT 'policy ' || p.schemaname || '.' || p.tablename || '.' || p.policyname, md5(p::text)
-      FROM pg_policies p JOIN area ON area.nspname = p.schemaname
+      FROM pg_policies p WHERE p.schemaname IN (SELECT nspname FROM area) OR (p.schemaname, p.tablename) = ('realtime', 'messages')
     UNION ALL
-    SELECT 'table ' || c.oid::regclass, md5(coalesce(c.relacl::text, '') || query_to_xml(
-        'SELECT t::text AS "row" FROM ' || c.oid::regclass || ' AS t ORDER BY 1', true, false, '')::text)
-      FROM pg_class c JOIN area ON area.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')
+    SELECT 'view ' || rel.oid::regclass, md5(pg_get_viewdef(rel.oid) || coalesce(rel.reloptions::text, '') || coalesce(rel.relacl::text, ''))
+      FROM rel WHERE rel.relkind = 'v'
+    UNION ALL
+    SELECT 'index ' || i.indexrelid::regclass, md5(pg_get_indexdef(i.indexrelid)) FROM pg_index i JOIN rel ON rel.oid = i.indrelid
+    UNION ALL
+    SELECT 'sequence ' || rel.oid::regclass, md5(coalesce(rel.relacl::text, '')) FROM rel WHERE rel.relkind = 'S'
+    UNION ALL
+    SELECT 'table ' || rel.oid::regclass, md5(concat_ws('|', rel.relacl, rel.relrowsecurity, rel.relforcerowsecurity,
+        (SELECT string_agg(concat_ws(' ', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
+            a.attacl, pg_get_expr(d.adbin, d.adrelid)), ',' ORDER BY a.attnum)
+          FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+          WHERE a.attrelid = rel.oid AND a.attnum > 0 AND NOT a.attisdropped),
+        (SELECT string_agg(k.conname || ' ' || pg_get_constraintdef(k.oid), ',' ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid = rel.oid),
+        query_to_xml('SELECT t::text AS "row" FROM ' || rel.oid::regclass || ' AS t ORDER BY 1', true, false, '')))
+      FROM rel WHERE rel.relkind IN ('r', 'p')
     UNION ALL
     SELECT 'realtime messages', count(*)::text FROM realtime.messages`);
   return Object.fromEntries(rows.map(row => [row.item, row.digest]));

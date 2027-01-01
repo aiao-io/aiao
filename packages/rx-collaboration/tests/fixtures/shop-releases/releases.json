@@ -82,7 +82,7 @@
       }
     },
     "before-split": {
-      "commit": "a3178e5d5bf00ffe0497a14c4c45596b4007625d",
+      "commit": "ad105860df8175fd201e0e1f7dc8622128b240da",
       "sources": {
         "platform": "docker/sql",
         "migrations": "packages/rx-collaboration/supabase/migrations"
@@ -111,14 +111,14 @@
         "migrations/202612120279_read_only_projections.sql": "cf12ebc2ad51ec70190bab8492cd7470deaa554c4c86d3c2ad53b551a088e5e9",
         "migrations/202612130280_read_policy_verified.sql": "3dcbfb571107bc7cc4c5589442068922dde42cfd3f84d1ae5bf23899f19204b6",
         "migrations/202612130281_caller_buckets.sql": "bcf703a9c7ec47c976c2e1caaba8add9373259745ca8ccc903c9364b4f69fcda",
-        "migrations/202612130282_public_catalog.sql": "5e46f4e1923090f81e99dfddcf297ee016dbafc6577f1c4a2c468c6f49bc4d67",
+        "migrations/202612130282_public_catalog.sql": "29c6412230acb176473c532d569342185ee716f4c52c34ecfac40878b4508958",
         "migrations/202612130284_orders.sql": "58a5c6c93dbc8d65749905deee3ac457b7722ed4383e149781f94e6d8c2bbad7",
         "migrations/202612130285_storefront_cart.sql": "541557d4938d27fd796ba24bcca112281319143223e7a6ae3ee14149294ca525",
         "migrations/202612130286_storefront_checkout.sql": "64b4a7c82cc1331a443c1dd7eed1e0ea188925dc706ba4adef21f4dd4f369246",
         "migrations/202612140288_order_emails.sql": "8346e695e9af664e649b8b9e8b8ea42c397d7a1194e69602206ec8bc87024e09",
         "migrations/202612190290_member_roles.sql": "f89bf2d11716ccc5c6e2ff9079347539dd8225293471e054276091e3eec44967",
         "migrations/202612190290_team_member_events.sql": "ded20c1dfa3b86d5462ceb9053ab6d7f5d75c3ccda8b249bf39266135e188f8e",
-        "migrations/202612200290_team_storage.sql": "8e623bffeef098a3759c128ee86732abe808fb0b3f898b39c8b617b96882cdd9"
+        "migrations/202612200290_team_storage.sql": "82af192f047e602dca6cddcd7eda983b7793e14c10fc06cf239c488aa454e9bc"
       }
     }
   },

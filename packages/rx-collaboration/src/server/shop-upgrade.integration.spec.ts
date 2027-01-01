@@ -34,23 +34,23 @@ import { installWatchingOverrides, person, serverLogUpgrade } from './upgrade.te
 /**
  * 带商城的旧库升级之后，逐行比较（US-344 AC#8）。旧库用存下来的旧版安装文件造（`shop-releases.testing.ts`），不读 git 标签。
  * - 拆分前最后一版、v0.0.33、v0.0.31 装的库各升级一次，再连装两遍。订单回执、结算记录、变更日志、推送回执、同步登记和别的每一张表，原来就有的行
- *   一行不变（含时间）；函数、触发器、策略只有下面写明的有差异。
+ *   一行不变（含时间）；函数、触发器、策略、视图、索引、序列与表的定义和授权（{@link digestOf}）只有下面写明的有差异。
  * - 这一版装的库带着数据连装三遍，什么都不变。
- * - 反例：应用基线漏掉一个函数替换，平台事务提交时那个函数就是平台的默认，上面的比较认得出来。
+ * - 反例：应用基线漏掉一个函数替换，平台事务提交时那个函数就是平台的默认；视图、策略、索引、序列、表各改一处。上面的比较都认得出来。
  *
  * 有人在用时升级、退回、撤掉商城这些情形见 `install-upgrade.integration.spec.ts`。
  */
 const unchanged: ContentChange = { tables: [], columns: {}, rows: {} };
 
-/** 拆分时改的：商品的两个触发器函数改用通用的拒绝写法；平台的协议标记跟着版本走。 */
-const sinceSplit = [
-  'function admin_private.check_catalog_item()',
-  'function admin_private.publish_catalog_item()',
-  'function rx_server_protocol()'
-];
-/** v0.0.33 之后改的：日志改由服务端写（平台 US-250），购物车的计数跟着挪到推送回执上，下单与推送先拿同一把购物车锁。 */
+/** 商城分出去之后改的：只有平台的协议标记，它跟着版本走。商城的迁移换了目录、补了核对，装出来的与分出去之前一样。 */
+const sinceSplit = ['function rx_server_protocol()'];
+/**
+ * v0.0.33 之后、商城分出去之前改的：日志改由服务端写（平台 US-250），购物车的计数跟着挪到推送回执上，下单与推送先拿同一把购物车锁；
+ * 商品的两个触发器函数改用通用的拒绝写法。
+ */
 const since0033 = [
   // 商城
+  'function admin_private.check_catalog_item()',
   'function admin_private.count_cart_delete()',
   'function admin_private.count_cart_push()',
   'function admin_private.count_cart_write()',
@@ -58,6 +58,7 @@ const since0033 = [
   'function admin_private.lock_cart_push()',
   'function admin_private.note_cart_client()',
   'function admin_private.note_cart_row(uuid)',
+  'function admin_private.publish_catalog_item()',
   'function storefront_place_order(jsonb)',
   'trigger rx_push_client.admin_lock_cart_client',
   'trigger rx_push_client.admin_note_cart_client',
@@ -110,13 +111,22 @@ const since0033 = [
   'function rx_walk_needs(integer,integer[],integer[],boolean[])',
   'function rx_wanted_row(jsonb,jsonb,jsonb)',
   'function rx_write_changes(jsonb)',
+  'index idx_rx_change_entity_id',
+  'index idx_rx_change_record',
+  'index rx_change_pending_pkey',
+  'index rx_push_client_pkey',
+  'index rx_push_receipt_pkey',
+  'sequence rx_change_pending_seq_seq',
   'table rx_change',
   'table rx_change_before_rebuild',
   'table rx_change_pending',
   'table rx_push_client',
   'table rx_push_receipt'
 ];
-/** v0.0.31 之后、v0.0.33 之前改的：读取判定核对邮箱验证、宿主模式的准入、邀请的预览与拒绝。 */
+/**
+ * v0.0.31 之后、v0.0.33 之前改的：读取判定核对邮箱验证，工作台的 15 个视图与几条策略（含谁能收日志频道）一条语句只判定一次；宿主模式的准入；
+ * 邀请的预览与拒绝；访客与登录账号不再有审计序列的权限。
+ */
 const since0031 = [
   'function admin_invitation_preview(text,text,text)',
   'function admin_private.add_member(text,text,text[],text)',
@@ -148,7 +158,24 @@ const since0031 = [
   'policy public.admin_audit.admin_audit_read',
   'policy public.admin_changes.admin_changes_read',
   'policy public.admin_workspace_versions.admin_workspace_versions_read',
-  'policy public.rx_change.rx_change_read_by_bucket'
+  'policy public.rx_change.rx_change_read_by_bucket',
+  'policy realtime.messages.rx_changes_receive',
+  'sequence admin_audit_seq_seq',
+  'view admin_audit_events',
+  'view admin_candidates',
+  'view admin_comments',
+  'view admin_commits',
+  'view admin_invitations',
+  'view admin_members',
+  'view admin_notifications',
+  'view admin_prs',
+  'view admin_receipts',
+  'view admin_reviews',
+  'view admin_schemas',
+  'view admin_task_comparisons',
+  'view admin_tasks',
+  'view admin_threads',
+  'view admin_workspaces'
 ];
 /** 每一版升级之后允许有差异的条目（{@link digestOf}）与内容。 */
 const allowed: Record<ShopRelease, { readonly items: readonly string[]; readonly content: ContentChange }> = {
@@ -282,7 +309,7 @@ describe.each(shopReleases)('%s 装的带商城的库', release => {
   }, 240_000);
   afterAll(() => db?.stop());
 
-  it('升级：原来就有的每一行都不变，只有写明的函数、触发器与策略有差异；平台事务提交时三个覆盖函数已经是原来的版本', async () => {
+  it('升级：原来就有的每一行都不变，定义与授权只有写明的有差异；平台事务提交时三个覆盖函数已经是原来的版本', async () => {
     const [items, content, overrides] = [await digestOf(db.pool), await contentOf(db.pool), await overridesOf(db.pool)];
     const { report, committed } = await installWatchingOverrides(db.pool, withShop);
     expect(report).toMatchObject({ mode: 'upgrade', platform: platformScripts.upgrade });
@@ -343,4 +370,28 @@ describe('这一版装的带商城的库', () => {
     }
     expect(await overridesOf(db.pool)).toEqual(overrides);
   }, 180_000);
+
+  it('视图、实时消息的策略、索引、序列的授权、表的行级安全各改一处：摘要都认得出来是哪一个', async () => {
+    const before = await digestOf(db.pool);
+    const changes = {
+      'view admin_notifications': `DO $$ BEGIN EXECUTE 'CREATE OR REPLACE VIEW public.admin_notifications WITH (security_barrier = true) AS '
+        || rtrim(pg_get_viewdef('public.admin_notifications'::regclass), ';') || ' LIMIT 1'; END $$`,
+      'policy realtime.messages.rx_changes_receive':
+        'ALTER POLICY rx_changes_receive ON realtime.messages USING (true)',
+      'index idx_rx_change_record': 'DROP INDEX public.idx_rx_change_record',
+      'sequence admin_audit_seq_seq': 'GRANT USAGE ON SEQUENCE public.admin_audit_seq_seq TO anon',
+      'table admin_orders': 'ALTER TABLE public.admin_orders DISABLE ROW LEVEL SECURITY'
+    };
+    const client = await db.pool.connect();
+    try {
+      for (const [item, change] of Object.entries(changes)) {
+        await client.query('BEGIN');
+        await client.query(change);
+        expect(changedItems(before, await digestOf(client))).toEqual([item]);
+        await client.query('ROLLBACK');
+      }
+    } finally {
+      client.release(true);
+    }
+  }, 60_000);
 });
