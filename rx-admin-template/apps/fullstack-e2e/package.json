@@ -6,6 +6,7 @@
   "devDependencies": {
     "@aiao/rx": "workspace:*",
     "@aiao/rx-admin-template-orders": "workspace:*",
+    "@aiao/rx-admin-template-shop-server": "workspace:*",
     "@aiao/rx-collaboration": "workspace:*",
     "@aiao/rx-model": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",

@@ -21,6 +21,7 @@ const runtime = [
   'rx-admin-template/apps/storefront/src/app/storefront.ts',
   'rx-admin-template/apps/fullstack-e2e/e2e/app/list-view.spec.ts',
   'rx-admin-template/packages/orders/src/order-list.ts',
+  'rx-admin-template/packages/shop-server/src/handler.ts',
   'packages/rx-collaboration/src/e2e/fixtures.testing.ts',
   'packages/rx-collaboration/scripts/browser-server.mjs',
   'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
@@ -208,6 +209,7 @@ test('模板的独立安装检查：模板、它用到的平台包、打包与�
   const checked = [
     'rx-admin-template/apps/react/src/main.tsx',
     'rx-admin-template/packages/orders/src/order-list.ts',
+    'rx-admin-template/packages/shop-server/src/handler.ts',
     'rx-admin-template/apps/storefront/src/app/storefront.spec.ts',
     'rx-admin-template/deploy/scripts/lib/paths.mjs',
     'rx-admin-template/scripts/standalone/hoist.mjs',
@@ -256,7 +258,7 @@ test('只改平台 SQL 或 CI 栈时，连真实 Supabase 的 e2e-remote 都被�
   }
 });
 
-test('协作包、它依赖的平台包、平台 SQL 或 React 一端变了，就用 Edge 模式跑一组全栈用例；另外两端、用户端、文档、别的包与它不跑的用例不算', () => {
+test('协作包、它依赖的平台包、平台 SQL、商城服务或 React 一端变了，就用 Edge 模式跑一组全栈用例；另外两端、用户端、文档、别的包与它不跑的用例不算', () => {
   const selected = [
     'packages/rx-collaboration/src/server/handler.ts',
     'packages/rx-collaboration/src/server/edge-fixture.ts',
@@ -269,6 +271,8 @@ test('协作包、它依赖的平台包、平台 SQL 或 React 一端变了，�
     'docker/sql/02-rx-sync-functions.sql',
     'docker/docker-compose.ci.yml',
     'rx-admin-template/schema/collaboration-schema.json',
+    'rx-admin-template/packages/shop-server/src/handler.ts',
+    'rx-admin-template/packages/shop-server/supabase/functions/admin-shop/index.ts',
     'rx-admin-template/apps/react/src/app/shell/sync-workbench.ts',
     'rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts',
     'rx-admin-template/apps/fullstack-e2e/e2e/storefront/support.ts'
@@ -287,6 +291,7 @@ test('协作包、它依赖的平台包、平台 SQL 或 React 一端变了，�
     'packages/rx-collaboration/src/server/contract.integration.spec.ts',
     'packages/rx-collaboration/tests/case-list.spec.ts',
     'packages/error-reporting/src/reporting.spec.ts',
+    'rx-admin-template/packages/shop-server/src/service.spec.ts',
     'rx-admin-template/apps/fullstack-e2e/tests/i18n.spec.ts',
     'rx-admin-template/apps/fullstack-e2e/e2e/storefront/cart.spec.ts',
     'rx-admin-template/apps/fullstack-e2e/e2e/fullflow/storefront-admin.spec.ts',

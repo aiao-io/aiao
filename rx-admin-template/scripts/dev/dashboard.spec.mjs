@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { deployedWorkspace } from '../../deploy/scripts/lib/paths.mjs';
 import { developmentAccounts } from './accounts.mjs';
 import { accountCodes, dashboardValues, renderDashboard, serviceStatus } from './dashboard.mjs';
-import { apiUrl, apps, stack } from './services.mjs';
+import { apiUrl, apps, shopUrl, stack } from './services.mjs';
 
 const secrets = {
   POSTGRES_PASSWORD: 'superuser-password-value',
@@ -26,7 +26,13 @@ describe('开发导航页', () => {
       assert.ok(html.includes(`href="http://127.0.0.1:${app.port}/"`), app.id);
       assert.ok(!html.includes(`href="http://127.0.0.1:${app.port}/local"`), app.id);
     }
-    for (const href of [`${apiUrl}/health`, stack.studio, stack.mail, `${stack.collector}/events`])
+    for (const href of [
+      `${apiUrl}/health`,
+      `${shopUrl}/catalog/manifest`,
+      stack.studio,
+      stack.mail,
+      `${stack.collector}/events`
+    ])
       assert.ok(html.includes(`href="${href}`), href);
     for (const command of [
       'pnpm nx run rx-admin-template:local-down',
@@ -98,7 +104,7 @@ describe('开发导航页', () => {
 });
 
 describe('服务状态探测', () => {
-  it('汇总三端、用户端、协作命令服务、网关、Studio、收件服务、收集器、数据库与连接池', async () => {
+  it('汇总三端、用户端、协作命令服务、商城服务、网关、Studio、收件服务、收集器、数据库与连接池', async () => {
     const seen = [];
     const http = async (url, options = {}) => {
       seen.push({ url, headers: options.headers });
@@ -112,6 +118,7 @@ describe('服务状态探测', () => {
       'vue',
       'storefront',
       'api',
+      'shop',
       'gateway',
       'studio',
       'mail',
@@ -124,6 +131,7 @@ describe('服务状态探测', () => {
     const gateway = seen.find(item => item.url === `${stack.gateway}/auth/v1/health`);
     assert.equal(gateway.headers.apikey, secrets.ANON_KEY);
     assert.ok(seen.some(item => item.url === `${apiUrl}/health`));
+    assert.ok(seen.some(item => item.url === `${shopUrl}/catalog/manifest`));
   });
 });
 

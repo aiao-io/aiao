@@ -10,6 +10,7 @@
 | 用户端         | [`rx-admin-template-storefront`](apps/storefront/README.md) |
 | 三端浏览器验收 | `rx-admin-template-fullstack-e2e`                           |
 | 订单（业务包） | `rx-admin-template-orders`（`packages/orders/`）            |
+| 商城服务       | `rx-admin-template-shop-server`（`packages/shop-server/`）  |
 
 ## 产品目录
 
@@ -21,7 +22,8 @@ rx-admin-template/
 ├── requirements/          # 产品级需求唯一真相源，统一 ADMIN-* 编号
 ├── scripts/               # 产品需求校验
 ├── packages/
-│   └── orders/            # 订单页与订单库：三端共用，经协作包的公开接口登记进工作台
+│   ├── orders/            # 订单页与订单库：三端共用，经协作包的公开接口登记进工作台
+│   └── shop-server/       # 商城服务：用户端读的公开目录，有 Node 与 Edge Function 两个入口
 └── apps/
     ├── angular/
     ├── react/
@@ -40,7 +42,7 @@ rx-admin-template/
 pnpm nx dev rx-admin-template
 ```
 
-一条命令依次完成：检查固定端口 → 起本地 Supabase 栈（与[发布预演](deploy/README.md)共用，含 Studio 与本地收件服务）→ 按安装清单安装（平台的日志 SQL 在前、产品迁移在后，装完安装集核对）、设协作专用角色口令、按稳定键初始化一个工作台（主干保护为需要审核）并预置测试账号 → 起协作命令服务与三端开发服务器 → 全部就绪后自动打开[开发导航](http://127.0.0.1:4209/)。每一步都幂等，再次启动保留已有数据。
+一条命令依次完成：检查固定端口 → 起本地 Supabase 栈（与[发布预演](deploy/README.md)共用，含 Studio 与本地收件服务）→ 按安装清单安装（平台的日志 SQL 在前、产品迁移在后，装完安装集核对）、设协作专用角色口令、按稳定键初始化一个工作台（主干保护为需要审核）并预置测试账号 → 起协作命令服务、商城服务、三端与用户端的开发服务器 → 全部就绪后自动打开[开发导航](http://127.0.0.1:4209/)。每一步都幂等，再次启动保留已有数据。
 
 开发导航集中展示各服务的入口与运行状态、测试账号与每个账号收到的最新验证码、数据库连接信息、常用命令与文档入口，只监听 `127.0.0.1`，不进入任何构建产物。登录是邮箱验证码，没有密码；验证码邮件发到本地收件服务，不会发出真实邮件：
 
@@ -58,6 +60,7 @@ pnpm nx dev rx-admin-template
 | 开发导航               | <http://127.0.0.1:4209/>                                                  |
 | 用户端                 | <http://127.0.0.1:4210>                                                   |
 | 协作命令服务（Node）   | <http://127.0.0.1:8088/health>                                            |
+| 商城服务（Node）       | <http://127.0.0.1:8089/catalog/manifest>                                  |
 | Supabase 网关          | <http://127.0.0.1:4500>                                                   |
 | Supabase Studio        | <http://127.0.0.1:4503>                                                   |
 | 本地收件服务           | <http://127.0.0.1:4502>                                                   |
@@ -65,7 +68,7 @@ pnpm nx dev rx-admin-template
 
 在开发导航点击「重置数据」并确认，会清空本地数据库、认证账号和测试邮件。导航会按安装清单重新安装，初始化默认工作台和测试账号。ADMIN-US-281 之前建的本地栈只装了产品迁移，安装步骤会停止并提示从零重建：点「重置数据」，或 `pnpm nx run rx-admin-template:local-down -- --volumes` 之后再 `pnpm nx dev rx-admin-template`。完成后请重新登录工作台。
 
-端口固定，被占用时直接报错、不换号，登记在 [scripts/dev/services.mjs](scripts/dev/services.mjs)，测试账号定义在 [scripts/dev/accounts.mjs](scripts/dev/accounts.mjs)。Ctrl-C 停止三端、协作命令服务与开发导航，Docker 容器继续运行并保留数据；停栈用 `pnpm nx run rx-admin-template:local-down`，加 `-- --volumes` 连数据一起清空。`AIAO_DEV_OPEN=false` 不自动打开浏览器，`--tui=false` 输出普通日志。改了协作包的服务端代码（`packages/rx-collaboration/src/server`）要重启。
+端口固定，被占用时直接报错、不换号，登记在 [scripts/dev/services.mjs](scripts/dev/services.mjs)，测试账号定义在 [scripts/dev/accounts.mjs](scripts/dev/accounts.mjs)。Ctrl-C 停止三端、用户端、协作命令服务、商城服务与开发导航，Docker 容器继续运行并保留数据；停栈用 `pnpm nx run rx-admin-template:local-down`，加 `-- --volumes` 连数据一起清空。`AIAO_DEV_OPEN=false` 不自动打开浏览器，`--tui=false` 输出普通日志。改了协作包的服务端代码（`packages/rx-collaboration/src/server`）或商城服务（`packages/shop-server/src`）要重启。
 
 ## 启动与验证
 

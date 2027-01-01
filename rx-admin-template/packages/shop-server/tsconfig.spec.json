@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "outDir": "./out-tsc/vitest",
+    "types": ["vitest/globals", "vitest/importMeta", "node"]
+  },
+  "extends": "../../../tsconfig.base.json",
+  "include": ["vitest.config.mts", "scripts/**/*.mjs", "src/**/*.spec.ts", "src/**/*.testing.ts"],
+  "references": [
+    {
+      "path": "./tsconfig.lib.json"
+    }
+  ]
+}
