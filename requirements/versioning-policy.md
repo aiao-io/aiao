@@ -93,7 +93,7 @@
 
 | 能力                                                          | 为什么是实验性                                                                                                           |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `@aiao/rx-adapter-miniprogram` 整包                           | 微信 / 抖音 / 支付宝逻辑层（抖音与支付宝 Android 真机未验证，US-211）、强制单连接、不保证崩溃恢复（US-209）              |
+| `@aiao/rx-adapter-miniprogram` 整包                           | 微信 / 抖音 / 支付宝逻辑层（抖音与支付宝 Android 真机未验证，将由 US-251 移除）、强制单连接、不保证崩溃恢复（US-209）    |
 | `@aiao/rx-taro` 整包                                          | 依赖 Taro 未文档化的 `modifyRunnerOpts` 配置形状，只承诺 Taro 4.3.x；`./vite` 的支付宝组装只覆盖一部分构建前提（US-219） |
 | `@aiao/rx-adapter-http` 的 `changeFeed`（SSE 变更通知）       | 缺省关闭；协议只有参考后端一个实现                                                                                       |
 | `@aiao/rx-plugin-search` 在 `wa-sqlite` / 小程序上的 FTS      | backend-registry 登记为 `unverified`，抛 `SearchUnsupportedAdapterError`，转正要重编 wasm 或真机实测                     |

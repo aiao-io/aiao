@@ -23,6 +23,7 @@ owner: jimmy
 - [x] Supabase 对实际绑定远端的新类型实体 fail-fast
 - [x] 字段元数据区分底层值类型、业务格式、单值/多值和字段来源，并提供版本化前端通信 DTO
 - [x] 生成器把 `default` 确定性还原成源码字面量，不支持的值显式失败，杜绝静默丢失
+- [ ] 十进制小数与只有年月日的类型，`bigint` / `binary` 能远端同步（[US-047](../stories/core/US-047-business-value-types.md)，立项池）
 
 ## 支持边界
 
@@ -88,6 +89,7 @@ US-018（生成器 `default` 序列化）是第三条轨道，处理的是生成
 - [US-303 bigint/binary change codec 与系统迁移](../stories/collaboration/US-303-bigint-binary-change-codec.md) (High)
 - [US-804 加密字段支持 bigint/binary](../stories/future/US-804-bigint-binary-encryption.md) (High)
 - [US-903 DevTools 展示 bigint/binary](../stories/future/US-903-bigint-binary-devtools.md) (Medium)
+- [US-047 金额与日期有自己的类型，大整数与二进制能同步](../stories/core/US-047-business-value-types.md) (Medium) — 立项池，不影响本 Epic 已关闭
 
 ## 非目标
 
