@@ -14,8 +14,17 @@ import {
   type SyncStateHub
 } from '@aiao/rx';
 import { isIgnorableDetachedVersionEventError } from '@aiao/rx-plugin-history';
-import { combineLatest, merge, type Observable, Subscription } from 'rxjs';
-import { distinctUntilChanged, exhaustMap, filter, map, withLatestFrom } from 'rxjs/operators';
+import {
+  combineLatest,
+  distinctUntilChanged,
+  exhaustMap,
+  filter,
+  map,
+  merge,
+  type Observable,
+  Subscription,
+  withLatestFrom
+} from 'rxjs';
 import { countQueryCacheOutbox, flushQueryCacheOutbox } from './query-cache-outbox.js';
 import type { SyncManager } from './SyncManager.js';
 

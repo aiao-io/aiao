@@ -76,6 +76,11 @@ export default [
             }
           ]
         }
+      ],
+      // 多数包的构建只把 'rxjs' 列为外部依赖：从 'rxjs/operators' 导入，RxJS 的代码就会打进产物，使用方装出两份
+      'no-restricted-imports': [
+        'error',
+        { paths: [{ name: 'rxjs/operators', message: "从 'rxjs' 导入，否则 RxJS 的代码会打进构建产物。" }] }
       ]
     }
   },

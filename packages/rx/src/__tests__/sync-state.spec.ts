@@ -1,5 +1,4 @@
-import { BehaviorSubject, firstValueFrom, Subject } from 'rxjs';
-import { take, toArray } from 'rxjs/operators';
+import { BehaviorSubject, firstValueFrom, Subject, take, toArray } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncStateHub, type SyncRejection, type SyncState } from '../sync-state.js';
 
