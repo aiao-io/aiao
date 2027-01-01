@@ -100,7 +100,7 @@ it('会部署协作函数的目标都先打好函数：部署只复制，漏了�
 it('会部署或启动商城服务的目标都先构建它', () => {
   // `deploy-test` 只用函数目录的名字核对 nginx，不读里面的产物
   const needed = targetsThat(usesShopServer).filter(name => name !== 'deploy-test');
-  assert.deepEqual(needed.sort(), ['deploy-local', 'dev-shop', 'failure-drill', 'rollback-drill']);
+  assert.deepEqual(needed.sort(), ['deploy-local', 'dev-shop', 'dev-test', 'failure-drill', 'rollback-drill']);
   assert.deepEqual(withoutTask('build', needed, 'rx-admin-template-shop-server'), []);
 });
 

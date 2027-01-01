@@ -4,7 +4,7 @@
     "types": ["vitest/globals", "vitest/importMeta", "node"]
   },
   "extends": "../../../tsconfig.base.json",
-  "include": ["vitest.config.mts", "src/**/*.spec.ts", "src/**/*.testing.ts"],
+  "include": ["vitest.config.mts", "scripts/**/*.mjs", "src/**/*.spec.ts", "src/**/*.testing.ts"],
   "references": [
     {
       "path": "./tsconfig.lib.json"

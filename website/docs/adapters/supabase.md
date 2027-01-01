@@ -733,7 +733,7 @@ interface SupabasePublicSnapshotSource {
 - 清单的形状不对（没有远端身份或版本表、版本不是非负整数）：报 `SupabaseDataError`，不当成「没有变化」；
 - 清单或快照取不到：错误原样抛出，这一轮按暂时连不上处理，不换成别的读法。
 
-共享快照是匿名调用者看到的那一份，登录的调用者照常按自己的身份批读。两个地址要以公开密钥经 PostgREST 读（与访客自己读到的行与列相同），不要用服务端密钥生成。快照超过一页时，续页照常经 `rx_pull_bucket_snapshot` 拉取。Admin 模板的协作服务提供了这两个地址（`GET /catalog/manifest`、`GET /catalog/snapshot?backend=&version=&limit=`）。
+共享快照是匿名调用者看到的那一份，登录的调用者照常按自己的身份批读。两个地址要以公开密钥经 PostgREST 读（与访客自己读到的行与列相同），不要用服务端密钥生成。快照超过一页时，续页照常经 `rx_pull_bucket_snapshot` 拉取。Admin 模板的商城服务提供了这两个地址（`GET /catalog/manifest`、`GET /catalog/snapshot?backend=&version=&limit=`）。
 
 ## 实时同步
 

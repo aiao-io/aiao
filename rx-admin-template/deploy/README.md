@@ -6,7 +6,7 @@
 
 ## 最小部署面（ADMIN-US-267）
 
-本机工作台库下线之后，三端应用没有可以脱离协作后端运行的页面：登录与全部数据都在共享工作台里。模板的最小部署面因此是**安装集加命令入口**——Supabase（Auth、PostgREST、Realtime）上按安装清单先装平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本），再装平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，ADMIN-US-290 阶段 A），最后装产品迁移（协作包的 `packages/rx-collaboration/supabase/migrations/`，再是商城的 `packages/rx-collaboration/shop/migrations/`），装完安装集核对通过（ADMIN-US-281，见下文「安装清单、升级顺序与安装集核对」）；部署协作命令入口（Edge Function），再发布三端静态产物；只发静态产物而不部署这两项时登录不进去。命令入口只有一个函数、一个地址：`/collaboration-api/teams/…` 之下是平台的命令入口（推送、变更请求、审核、合并与主干保护），其余是 Admin 的接口（Admin 专属命令、公开配置、健康检查与公开目录），由函数按路径分发（ADMIN-US-290 阶段 E2），不另外部署平台的命令入口，静态站点的改写规则与环境变量也不变。一个 Admin 部署只有这一种安装集，不再有「只装产品迁移」的部署形态。
+本机工作台库下线之后，三端应用没有可以脱离协作后端运行的页面：登录与全部数据都在共享工作台里。模板的最小部署面因此是**安装集加命令入口**——Supabase（Auth、PostgREST、Realtime）上按安装清单先装平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本），再装平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，ADMIN-US-290 阶段 A），最后装产品迁移（协作包的 `packages/rx-collaboration/supabase/migrations/`，再是商城的 `packages/rx-collaboration/shop/migrations/`），装完安装集核对通过（ADMIN-US-281，见下文「安装清单、升级顺序与安装集核对」）；部署协作命令入口（Edge Function），再发布三端静态产物；只发静态产物而不部署这两项时登录不进去。命令入口只有一个函数、一个地址：`/collaboration-api/teams/…` 之下是平台的命令入口（推送、变更请求、审核、合并与主干保护），其余是 Admin 的接口（Admin 专属命令、公开配置与健康检查），由函数按路径分发（ADMIN-US-290 阶段 E2），不另外部署平台的命令入口，静态站点的改写规则与环境变量也不变。用户端另要一个函数：商城服务（`admin-shop`，地址 `/shop-api/…`，ADMIN-US-293），访客由它读公开目录；不部署它，管理端照常，访客读不到商品。一个 Admin 部署只有这一种安装集，不再有「只装产品迁移」的部署形态。
 
 ## 1. 本地预演栈
 
