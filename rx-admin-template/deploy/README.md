@@ -117,7 +117,7 @@ pnpm -C rx-admin-template exec rx-admin-collaboration --install
 
 **任一步失败即停止**：后面的步骤不执行；第 3 步已上线的新函数换回上一份产物（重建函数容器，等健康检查报出上一个发布 ID），第 6 步建的 `staged` 链接撤掉，线上仍是上一个发布。第 8 步切换之前失败时 `current` 从未改动；切换开始之后失败（rename、核对三端与用户端、撤 `staged`）时，这一步在切换前登记的补偿把 `current` 换回切换前的发布（先于上面两条补偿执行），`current` 与函数因此一起回到上一个发布，不会停在「新网页 + 旧函数」。迁移只向前、不回退（第 5 节）。
 
-- **发布 ID**：`r<UTC 日期>-<时刻>-<提交前 7 位>`，例如 `r20261118-062816-121bbf2`；本地有未纳入 git 历史的改动时清单里 `git.dirty` 为 true。
+- **发布 ID**：`r<UTC 日期>-<时刻>-<提交前 7 位>`，例如 `r20261118-062816-121bbf2`；本地有未纳入 git 历史的改动时清单里 `git.dirty` 为 true。托管平台上，健康检查报出的 ID 取自全项目共用的密钥 `ADMIN_RELEASE`，[改了立刻生效，不用重新部署](https://supabase.com/docs/guides/functions/secrets)：还没换的旧函数也会报新的 ID，单凭它不能认定协作函数已经换版。`admin-collaboration` 留到最后部署时，按第 10 节第 10 条的办法确认。
 - **发布记录** `.state/deployments.jsonl`：发布 ID、开始与结束时间、每一步的状态与耗时、失败的步骤与原因（是否注入）、补偿动作及结果、发布前后的 current 与函数、失败时线上是否回到发布前的状态（`restored`，补偿没做完时为 false，终端报错也会如实写明）、健康检查结果，不含任何密钥。
 - **历史发布**：保留最近 5 个上线过的发布，当前、上一个在线与函数正在用的发布从不删除；失败的发布目录在下一次成功发布时删除。
 - **失败注入**：`ADMIN_DEPLOY_FAIL_STEP=<N>` 让第 N 步在它的注入点失败（第 1～7 步在这一步的工作做完之后，第 8 步在 rename 之前）；第 8 步另有 rename 之后、核对三端之前的注入点：`ADMIN_DEPLOY_FAIL_STEP=8 ADMIN_DEPLOY_FAIL_POINT=switched`。`pnpm nx run rx-admin-template:failure-drill` 依次注入 1～8 步与 `8:switched`（`-- --steps 3,8:switched` 可指定），每次断言：非 0 退出、记录里是这一步、后面的步骤都跳过、补偿成功、`current` 不变、`staged` 已撤、函数健康检查报出旧发布、三端仍送出旧发布的页面；`8:switched` 另断言第 8 步登记的补偿把 `current` 换回了旧发布。
@@ -590,7 +590,10 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e:guard  # 误授权演练，另�
     2. 给站点加 `/shop-api/*` 改写，确认 `/shop-api/catalog/manifest` 读得到；
     3. 发布新的用户端；
     4. 等旧页面换完：网关或函数的访问日志里不再有 `/catalog/manifest` 发到协作函数。开着的旧页面不会自己换成新版，要用户重新打开或刷新；标签页在前台时每分钟问一次；
-    5. 部署现在的 `admin-collaboration` 函数。
+    5. 部署现在的 `admin-collaboration` 函数；
+    6. 确认它真的换上了：不带令牌请求 `<函数地址>/catalog/manifest`，答 401、内容里是 `"error":"unauthenticated"`，才是现在的版本。答 200 是旧版本还在，回到第 5 步；答别的都不算确认，先查清。要直接问函数地址：经站点的改写去问，代理可能把旧的 200 再留 30 秒。
+
+    第 6 步不能用健康检查代替：第 3 节第 3 步一设好 `ADMIN_RELEASE`，没换的旧函数也报新的发布 ID。第 6 步通过之前，第 3 节第 7 步和本节第 6 条的 `e2e-hosted` 就算通过，也不说明协作函数已经换版。
 
     第 3 步提前，访客读不到商品。第 5 步提前，还开着的旧页面读不到新的目录：
     - 打开过的设备：已有的商品照常显示，但停在上一次同步的内容，页面写「暂时连不上，会自动重试」。登录的用户照常同步购物车、下单与看订单；售价已经变了的商品，下单会被服务端拒绝，写明价格已变。
