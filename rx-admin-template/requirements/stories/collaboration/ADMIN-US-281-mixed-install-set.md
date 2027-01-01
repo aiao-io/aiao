@@ -146,7 +146,7 @@ AC#3 的措辞随 [ADMIN-US-285](ADMIN-US-285-storefront-login-cart.md) 修订�
     - 重做日志碰到要人看过的内容会停下来（`ChangeLogReview`），平台事务整体回滚。看过之后由安装选项 `changeLogFill`、`changeLogConfirmed`（命令行是 `ADMIN_INSTALL_CHANGE_LOG_FILL`、`ADMIN_INSTALL_CHANGE_LOG_CONFIRMED`）传进去，安装不替人确认。
     - 安装集核对多一种提示（`note:` 开头），不算偏差：退回旧版之后又升级的库里，更早换下来的旧日志 `rx_change_before_rebuild_<时间>` 留着、客户端读不到，不再需要就删。客户端读得到的照旧是偏差。
     - 重跑 `202611170004` 不再碰 `realtime.messages` 与 `auth.users`：两条旧频道策略有才删。原来每次发布都执行两句 `DROP POLICY IF EXISTS`，在 Supabase 上策略不存在也要独占这两张表，与正在进行的推送互相等。
-    - 从已发布的版本升级由 `install-upgrade.integration.spec.ts` 把关：旧库由发布标签里的平台脚本与产品迁移装出来，取不到标签时本机跳过、CI 上失败。
+    - 从已发布的版本升级由 `install-upgrade.integration.spec.ts` 把关：旧库由存在 `packages/rx-collaboration/tests/fixtures/shop-releases/` 里的旧版平台脚本与产品迁移装出来，不读发布标签。升级前后逐行比较见 `shop-upgrade.integration.spec.ts`（平台 US-344 AC#8）。
   - 部署验收工作流只在它自己的文件改动或手动触发时运行，PR CI 不跑它。最终提交 `8458ed322` 上已跑（49111420981），AC#1、AC#2、AC#5、AC#6、AC#8、AC#12 的干净栈一半与新的结构基线都取自这一次；之后再改安装集、迁移或部署脚本时要重跑（手动触发，或把它的 `# rerun:` 计数加一）。
 
 ## 实现文件
@@ -162,7 +162,7 @@ AC#3 的措辞随 [ADMIN-US-285](ADMIN-US-285-storefront-login-cart.md) 修订�
 - `packages/rx-collaboration/scripts/e2e-own-stack.sh`、`browser-server.mjs`、`verify-install-stack.mjs` — 一次性栈的安装顺序与跑完的核对
 - `packages/rx-collaboration/src/server/test-database.testing.ts`、`contract-stack.testing.ts`，`src/server/`、`src/client/` 的集成用例，`scripts/edge-resource-benchmark.mjs`、`workspace-growth-benchmark.mjs` — 改经共用的安装夹具
 - `packages/rx-collaboration/src/server/install.integration.spec.ts`、`tests/install-entries.spec.ts` — AC#2～AC#6、AC#8、AC#9、AC#11、AC#12、AC#14 的数据库层，与 AC#13 的入口核对；`src/server/shop-install.integration.spec.ts` — 带着商城安装，按回滚说明撤销之后重新部署
-- `packages/rx-collaboration/src/server/install-upgrade.integration.spec.ts`、`released-install.testing.ts` — 从已发布版本装的库升级（途中有人推购物车、下单）、之后重跑产品迁移时有人在用（与推送互不等待，被当成死锁退掉的文件只重来那一个）、退回旧版平台 SQL 之后再升级、旧库误跑过系统表脚本再升级
+- `packages/rx-collaboration/src/server/install-upgrade.integration.spec.ts`、`shop-releases.testing.ts` — 从已发布版本装的库升级（途中有人推购物车、下单）、之后重跑产品迁移时有人在用（与推送互不等待，被当成死锁退掉的文件只重来那一个）、退回旧版平台 SQL 之后再升级、旧库误跑过系统表脚本再升级
 - `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts`、`e2e/shell/mixed-write-gateway.spec.ts` — AC#7 的三端用例，AC#3、AC#4 的网关一侧（AC#3 逐角色经 `rpc/rx_caller_buckets` 与 `rpc/rx_caller_grants`）
 - `.github/workflows/ci-template.yml`（「test (integration)」任务与全栈 e2e 分片、gate 里的三端比对）与 `.github/workflows/admin-deploy-acceptance.yml`（干净栈与部署验收，手动触发）
 - `rx-admin-template/deploy/README.md`、`rx-admin-template/README.md`、`packages/rx-collaboration/README.md` — 最小部署面、升级顺序与一次性栈的说明

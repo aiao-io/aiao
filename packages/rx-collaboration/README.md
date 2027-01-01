@@ -1303,6 +1303,8 @@ NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 
 `sql-templates-parity` 核对生成的迁移与原来手写的装出来是不是同一个库，起两个临时容器。手写的原文只在标签 `v0.0.30` 里，所以要带 `--base v0.0.30`，本地没有这个标签时先 `git fetch --tags`；不带会找不到文件。
 
+`test-integration` 里旧版装的库怎么升级分两份。不带商城的（`released-upgrade`）从发布标签 `v0.0.31`、`v0.0.33` 取旧版的安装文件，本地没有标签时跳过并写明原因，CI 上没有就失败。带商城的（`install-upgrade`、`shop-upgrade`）用 `tests/fixtures/shop-releases/` 里存下来的，不要标签；每个文件取自哪里与 sha256 写在同目录的 `releases.json`，`node tests/fixtures/shop-releases/build.mjs --check` 拿它们和 git 历史比对。
+
 `e2e-packed` 把协作包打成 tgz、装进仓库外的项目，再用包里的命令跑同一组全栈用例，Node 与 Edge 两种命令入口各一遍（US-345 AC#5）。CI 不跑它，改了随包的栈脚本时手动跑一次。
 
 **已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起测试服务，只起夹具服务（`rx-admin-collaboration-e2e fixtures`）：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](https://github.com/aiao-io/aiao/blob/1196d0fb/rx-admin-template/deploy/README.md)）。
