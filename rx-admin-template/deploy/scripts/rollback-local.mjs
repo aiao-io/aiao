@@ -1,7 +1,7 @@
 /**
  * 回滚（ADMIN-US-217 AC#8），Nx 目标 `rx-admin-template:rollback-local`（可加 `-- --to <发布 ID>`）：
  *
- * 1. 定目标：`--to` 指定的发布，或发布记录里当前发布之前最近一次上线的发布；目标目录与清单必须还在；
+ * 1. 定目标：`--to` 指定的发布，或发布记录里当前发布之前最近一次上线的发布；目标目录与清单必须还在。第 4 步要说明的迁移也在动线上之前读好；
  * 2. 函数回到目标发布的产物：函数链接指向它，以它的发布 ID 重建函数容器，等健康检查报出目标 ID；
  * 3. 三端切回：current 原子地指向目标发布，核对三端送出的就是目标发布的页面；
  * 4. 迁移不回退：列出当前发布有、目标发布没有的迁移，以及它们的回滚与前向修复说明（协作包的 `supabase/migrations.json` 与商城的
@@ -40,6 +40,7 @@ async function main() {
   if (target === current) throw new Error(`目标 ${target} 就是当前发布`);
   const manifest = await readManifest(releasesRoot, target);
   if (!manifest) throw new Error(`发布目录 ${target} 已被清理，无法回滚到它`);
+  const migrations = await migrationNotes(current ? await readManifest(releasesRoot, current) : null, manifest);
   const startedAt = new Date().toISOString();
   const before = { current, functions: await linkedRelease(siteRoot, 'functions') };
   console.info(`回滚：${current ?? '无'} → ${target}`);
@@ -56,7 +57,6 @@ async function main() {
   const health = await functionHealth();
   if (health.status !== 200 || health.body?.status !== 'ok' || health.body?.release !== target)
     throw new Error(`回滚后的健康检查未通过：${health.status} ${JSON.stringify(health.body)}`);
-  const migrations = await migrationNotes(current ? await readManifest(releasesRoot, current) : null, manifest);
   if (migrations.length) {
     console.info('  以下迁移比目标发布新，保留不回退（对上一版代码兼容），回滚与前向修复说明：');
     for (const note of migrations)

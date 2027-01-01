@@ -132,7 +132,7 @@
     "count": 1,
     "task": "T32"
   },
-  { "file": "project.json", "kind": "dependsOn", "count": 19, "task": "T32" },
+  { "file": "project.json", "kind": "dependsOn", "count": 24, "task": "T32" },
   { "file": "project.json", "kind": "dist", "count": 1, "task": "T31" },
   { "file": "project.json", "kind": "inputs", "count": 3, "task": "T32" },
   { "file": "project.json", "kind": "node_modules", "count": 1, "task": "T31" },

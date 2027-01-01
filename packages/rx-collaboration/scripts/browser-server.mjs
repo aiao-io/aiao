@@ -5,7 +5,6 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import pg from 'pg';
 import { parseSchemaManifest } from '../dist/schema.js';
@@ -22,6 +21,7 @@ import { composeFixtures } from './compose-fixtures.mjs';
 import { loadE2eApp, loadFixtures, reservedPorts } from './e2e-app.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
 import { waitForProjections } from './projections-ready.mjs';
+import { stackDirectory } from './stack-directory.mjs';
 
 /**
  * 三端协作 E2E 的测试服务，拓扑与生产一致：命令入口直接连本机隔离 Supabase 栈自己的 PostgreSQL（与 Auth、PostgREST、
@@ -39,7 +39,6 @@ import { waitForProjections } from './projections-ready.mjs';
  *   与对已部署目标跑的 `deployed-fixtures.mjs` 共用）。
  */
 const exec = promisify(execFile);
-const root = fileURLToPath(new URL('../../../', import.meta.url));
 function localSupabaseUrl(raw) {
   const url = new URL(raw);
   const port = Number(url.port);
@@ -59,16 +58,16 @@ function localSupabaseUrl(raw) {
   return url.origin;
 }
 /** 隔离栈 compose 文件里的四个夹具取值：只认白名单里的变量，逐个按形状校验（见 `compose-fixtures.mjs`）。 */
-const fixtureValues = composeFixtures(await readFile(path.join(root, 'docker/docker-compose.ci.yml'), 'utf8'));
+const fixtureValues = composeFixtures(await readFile(path.join(stackDirectory, 'docker-compose.ci.yml'), 'utf8'));
 const supabaseUrl = localSupabaseUrl(
-  (await exec('bash', [path.join(root, 'docker/supabase-ci-url.sh')])).stdout.trim()
+  (await exec('bash', [path.join(stackDirectory, 'supabase-ci-url.sh')])).stdout.trim()
 );
 const supabaseKey = fixtureValues.anonKey;
 const auth = createClient(supabaseUrl, fixtureValues.serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 const stackId =
-  process.env['SUPABASE_CI_ID'] ?? createHash('sha256').update(path.resolve(root)).digest('hex').slice(0, 10);
+  process.env['SUPABASE_CI_ID'] ?? createHash('sha256').update(path.dirname(stackDirectory)).digest('hex').slice(0, 10);
 const stackDatabase = `rx-supabase-db-${stackId}`;
 const stackGateway = `rx-supabase-kong-${stackId}`;
 const mode = process.env['ADMIN_E2E_COMMANDS'] ?? 'node';

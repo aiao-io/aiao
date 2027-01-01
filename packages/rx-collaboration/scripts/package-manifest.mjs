@@ -5,8 +5,10 @@ import { packageReferences, pathTo, reachableFiles } from './package-references.
 
 /** 仓库里的一个 package.json，路径相对仓库根。 */
 const manifestOf = file => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8'));
-/** 只给测试用的入口：`./testing` 与它下面的各个入口。 */
-const isTesting = entry => entry === './testing' || entry.startsWith('./testing/');
+/** 只给测试用的命令：在一次性栈上跑全栈用例。 */
+const testCommands = ['rx-admin-collaboration-e2e'];
+/** 只给测试用的入口与命令：`./testing`、它下面的各个入口，与 {@link testCommands}。 */
+const isTesting = entry => entry === './testing' || entry.startsWith('./testing/') || testCommands.includes(entry);
 /** 由使用方提供的依赖：各装一份会得到两套实体登记、两个会话客户端或两份 RxJS。`@aiao/*` 全部属于这一类。 */
 const hostDependencies = ['@supabase/supabase-js', 'rxjs'];
 /** 平台包 `@aiao/rx-model` 的包根要用的表格库：它在 rx-model 里是可选 peer，协作包从包根引入，所以必须有。 */
@@ -112,6 +114,19 @@ export function unreleasedAdvice({ platform, uses }) {
   ].join('\n');
 }
 
+/**
+ * 协作函数里带着发布之后改过的平台代码时提醒打包的人：类型没变，所以不拦。
+ *
+ * @param version 文件包声明的 `@aiao/*` 版本
+ * @param packages `changedPlatform()` 的结果
+ */
+export const changedPlatformAdvice = (version, packages) =>
+  [
+    `The Edge Function in this package contains platform code changed after v${version}, while the host uses @aiao/* ${version}:`,
+    ...packages.map(name => `  - ${name}`),
+    'The types still match, so this is not an error. Check that the function works with the released client packages.'
+  ].join('\n');
+
 /** 入口或命令指向的文件，相对包根。 */
 const filesOf = target =>
   [...new Set(typeof target === 'string' ? [target] : Object.values(target))].map(file => file.replace(/^\.\//, ''));
@@ -130,23 +145,58 @@ export const installBaselines = Object.freeze([
   'supabase/install-baseline.json',
   'supabase/install-baseline-host.json'
 ]);
+/** 部署时从包里复制的文件，相对包根：协作函数的入口、在本机运行它的主服务，与每个迁移的回滚说明。 */
+export const deploymentFiles = Object.freeze([
+  'supabase/functions/admin-collaboration/index.ts',
+  'scripts/edge-runtime/main/index.ts',
+  'supabase/migrations.json'
+]);
+/** 打好的协作函数，相对包根。打包时从源码现打：工作区里的那一份可能没有，也可能是旧的。 */
+export const edgeBundle = 'supabase/functions/admin-collaboration/dist/collaboration.js';
 /** 测试入口要读的夹具，相对包根；`dist/` 与 `src/` 同级，两边用同一个相对路径读它们。 */
 export const packedFixtures = Object.freeze(['tests/fixtures/collaboration-schema.json', 'tests/fixtures/themes.css']);
+/** 一次性栈的 compose 文件、它挂载的文件与起停脚本，相对 `docker`；命令 `rx-admin-collaboration-e2e` 用。 */
+export const packedStackFiles = Object.freeze([
+  'docker-compose.ci.yml',
+  'ci/kong.yml',
+  'ci/roles.sql',
+  'sql/00-realtime-schema.sql',
+  'supabase-ci-identity.sh',
+  'supabase-ci-up.sh',
+  'supabase-ci-url.sh',
+  'supabase-ci-down.sh'
+]);
+/** 命令 `rx-admin-collaboration-e2e` 的脚本，相对包根。 */
+export const packedScripts = Object.freeze(
+  [
+    'browser-server',
+    'compose-fixtures',
+    'deployed-fixtures',
+    'e2e',
+    'e2e-app',
+    'e2e-fixtures',
+    'e2e-own-stack',
+    'isolated-stack',
+    'projections-ready',
+    'stack-directory',
+    'verify-install-stack'
+  ].map(name => `scripts/${name}.mjs`)
+);
 /** 不该在包里的：用例、源码、依赖，与商城的应用目录 `shop/`（它不归协作包交付）。 */
 const unexpected = /(\.(spec|test|bench)\.|\.golden\.json$|^(src|shop)\/|(^|\/)node_modules\/)/;
-/** 只给测试用的文件：测试助手、夹具，与 `./testing` 入口自己。 */
-const testOnly = /(\.testing\.|-fixture\.|^tests\/|^dist\/testing\.)/;
+/** 只给测试用的文件：测试助手、夹具、起栈命令的脚本，与 `./testing` 入口自己。 */
+const testOnly = /(\.testing\.|-fixture\.|^tests\/|^dist\/testing\.|^scripts\/[^/]+\.mjs$)/;
 
 /**
- * 测试助手与夹具只能从 `./testing*` 入口走到：正式入口或命令引用到就报出，没有一个测试入口用到的也不该在包里。
+ * 测试助手、夹具与起栈的脚本只能从 `./testing*` 入口或测试用的命令走到：正式入口或命令引用到就报出，没有一处测试用到的也不该在包里。
  * 类型声明也查，使用方的类型检查会顺着它读到测试文件。
  */
 function testFileProblems(manifest, files, references) {
-  const exported = Object.entries(manifest.exports);
-  const testing = exported.filter(([entry]) => isTesting(entry)).flatMap(([, target]) => filesOf(target));
+  const named = [...Object.entries(manifest.exports), ...Object.entries(manifest.bin)];
+  const testing = named.filter(([entry]) => isTesting(entry)).flatMap(([, target]) => filesOf(target));
   // 编译产物与它的类型声明算一个：只在实现里引入的，没有声明引用它
   const used = new Set([...reachableFiles(testing, references).keys()].map(moduleOf));
-  const production = [...exported.filter(([entry]) => !isTesting(entry)), ...Object.entries(manifest.bin)];
+  const production = named.filter(([entry]) => !isTesting(entry));
   const reached = production.flatMap(([entry, target]) => {
     const found = reachableFiles(filesOf(target), references);
     // 只报从正式文件跨进测试文件的那一处，不列测试文件自己又引用了谁
@@ -158,7 +208,8 @@ function testFileProblems(manifest, files, references) {
 }
 
 /**
- * 核对要交付的文件：入口、命令与它们引用的文件都在，安装数据库的文件齐全，没有用例、源码与商城的文件，正式入口与命令用不到测试助手和夹具。
+ * 核对要交付的文件：入口、命令与它们引用的文件都在，安装数据库、部署函数与起一次性栈的文件齐全，没有用例、源码与商城的文件，正式入口与命令用不到
+ * 测试助手、夹具和起栈的脚本。
  *
  * @param manifest 随包的 package.json
  * @param contents 包里的文件与内容，文件相对包根
@@ -177,8 +228,11 @@ export function packageProblems(manifest, contents, migrations) {
     'README.md',
     'public/collaboration-sw.js',
     ...installBaselines,
+    ...deploymentFiles,
+    edgeBundle,
     ...migrations.map(name => `supabase/migrations/${name}`),
-    ...platformSql.map(name => `docker/sql/${name}`)
+    ...platformSql.map(name => `docker/sql/${name}`),
+    ...packedStackFiles.map(name => `docker/${name}`)
   ];
   const absent = file => !contents.has(file);
   return [

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { packedStackFiles } from '../scripts/package-manifest.mjs';
 import { platformScripts } from '../src/server/platform-sql.js';
 
 /**
@@ -32,12 +33,8 @@ const crossProjectReads: [string, string[]][] = [
     ['react', 'angular', 'vue'].map(app => `{workspaceRoot}/packages/rx-model-${app}/src/**/*`)
   ],
   [
-    '隔离栈的 compose 文件（compose-fixtures 校验仓库里那份的夹具取值）',
-    ['{workspaceRoot}/docker/docker-compose.ci.yml']
-  ],
-  [
-    '隔离栈的身份脚本（isolated-stack 与 docker/supabase-ci-identity.sh 的推导逐字比对）',
-    ['{workspaceRoot}/docker/supabase-ci-identity.sh']
+    '一次性栈的 compose 文件、它挂载的文件与起停脚本（stack-command 核对清单并照装好的包起命令，compose-fixtures 校验夹具取值，isolated-stack 与身份脚本的推导逐字比对）',
+    packedStackFiles.map(file => `{workspaceRoot}/docker/${file}`)
   ],
   ['外壳自带主题的色值（theme-contrast 按每个主题算对比度）', ['{workspaceRoot}/packages/rx-admin/admin.css']],
   [

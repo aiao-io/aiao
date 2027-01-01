@@ -38,9 +38,7 @@ import {
   startTestDatabase,
   type TestDatabase
 } from './test-database.testing.js';
-const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
-  workspaceTables: string[];
-};
+import { workspaceTables } from './workspace-tables.testing.js';
 const admin: Identity = { id: randomUUID(), email: 'admin@example.test', verified: true };
 let db: TestDatabase;
 let pool: pg.Pool;
