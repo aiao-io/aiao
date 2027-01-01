@@ -339,6 +339,17 @@ describe('起点判定：平台 SQL 是旧版（平台 US-250）', () => {
     }
   });
 
+  it('宿主模式遇到旧版平台：写明放进宿主自己的迁移、不要逐个手工执行，协作包的授权函数也要在同一个事务里放回去', async () => {
+    const { connection } = fakeConnection(
+      inventoryRow({ ...olderPlatform(), admin: true, host: true, workspaces: true })
+    );
+    const refused = await installAdmin(connection, { mode: 'host' }).catch((error: unknown) => error);
+    const { message } = refused as Error;
+    expect(message).toContain('in a migration of its own');
+    expect(message).toContain('do not run the scripts one by one by hand');
+    expect(message).toContain("this package's rx_caller_grants() if it is already installed");
+  });
+
   it('宿主模式：平台 SQL 没装齐时照旧先说没装齐', async () => {
     const row = inventoryRow({ ...olderPlatform(), functions: ['rx_mutations'], bucket_policy: false });
     const point = await detectStartPoint(fakeConnection(row).connection, 'host');
