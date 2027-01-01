@@ -1,6 +1,7 @@
 # 小程序平台可行性矩阵
 
-[US-211](./US-211-multi-miniprogram-platforms.md) 阶段 A 的附件，不是新的用户故事。
+[US-211](../../archive/adapter/US-211-multi-miniprogram-platforms.md) 阶段 A 的附件，不是新的用户故事。US-211 已归档：小程序只支持微信，抖音与支付宝的代码由
+[US-251](./US-251-miniprogram-wechat-only.md) 移除；在它做完之前，下面的判定仍与代码对应。
 阶段 B / C 只认本文件里的 `decision: supported`；`unknown` 不是可以开工的绿灯。
 
 ## 改判标准

@@ -60,6 +60,12 @@ Admin 同步工作台暴露的平台缺口（Admin [ADMIN-US-226](../../rx-admin
 - [x] 工作树状态随写入更新，一次读出全部分支的汇总（[US-330](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)）
 - [x] 三端绑定包装建分支、删分支、对比分支与分支列表（[US-106](../stories/framework/US-106-tri-framework-branch-hooks.md)）
 
+长期使用与收口：
+
+- [ ] 提交、恢复、切换分支与增量导出的时间不随历史变长（[US-348](../stories/collaboration/US-348-commit-graph-verified-watermark.md)）
+- [ ] 分支、合并与撤销在 PGlite 与 SQLite 上由同一套用例守着（[US-253](../stories/adapter/US-253-shared-branch-switch-suite.md)）
+- [ ] 不满足的发布门禁 6、7、8 有证据或改对条文（[US-608](../stories/tooling/US-608-commit-release-gates-evidence.md)）
+
 ## 术语（与既有 Workspace 插件的命名冲突处置）
 
 `Workspace` 前缀**已经被占用**：`@aiao/rx-plugin-workspace` 的 NEW 草稿缓存在 api-baseline 中导出了 `WorkspaceCacheEntry`、`WorkspaceCacheId`、`WorkspaceCorruptedEntry`、`WorkspaceFlushError`（见 [rx-plugin-workspace.json](../api-baseline/rx-plugin-workspace.json)）。若 Git working tree 也叫 workspace 并导出 `WorkspaceState` / `WorkspaceConflict`，同一个前缀就承载两个毫不相干的概念。因此禁止范围不止「与已删除导出同名同签名」，还包括「同前缀不同义」——后者才是真正会让读者读错代码的部分。
@@ -736,6 +742,9 @@ raw 写路径，先补一条能证明身份的传递通道，判据见 `git show
 - [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收](../stories/collaboration/US-326-working-tree-search-index-acceptance.md) (Low) — 立项池；Admin 已在用这个组合，平台套件未建
 - [US-330 工作树变更流与全部分支的汇总](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) (High)
 - [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](../stories/framework/US-106-tri-framework-branch-hooks.md) (High)
+- [US-348 提交、恢复与切换分支不再每次重查整段历史](../stories/collaboration/US-348-commit-graph-verified-watermark.md) (Medium) — 要先改 US-305 的 FR-051 与发布门禁 12
+- [US-253 PGlite 与 SQLite 的分支、合并与撤销共用一套用例](../stories/adapter/US-253-shared-branch-switch-suite.md) (Medium)
+- [US-608 补齐工作树与提交历史的发布门禁证据](../stories/tooling/US-608-commit-release-gates-evidence.md) (Medium)
 
 ## 撤回的故事
 

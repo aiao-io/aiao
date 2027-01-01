@@ -9,18 +9,17 @@
 | 状态           | 数量 |
 | :------------- | :--- |
 | ✅ Done        | 185  |
-| 🚧 In Progress | 7    |
+| 🚧 In Progress | 6    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 16   |
+| 📝 Backlog     | 28   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 211  |
+| **合计**       | 222  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（7 条）
+## 进行中（6 条）
 
-- [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 - [US-250 推送日志由服务端按真正落库的行产生](stories/adapter/US-250-server-written-change-log.md)：未通过 AC#13、#16、#19、#20、#32、#33、#35（7/35）
 - [US-344 协作包的安装支持应用自己的迁移，不再认识商城](stories/collaboration/US-344-application-migrations-in-collaboration-install.md)：未通过 AC#8～#10（3/10）
 - [US-345 协作包交付测试入口、全栈环境命令与 Edge 函数](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)：未通过 AC#5（1/7）
@@ -104,7 +103,6 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-208 Electron PGlite 数据目录与事务宿主](stories/adapter/US-208-electron-pglite-data-directory.md)
 - ✅ [US-209 微信小程序 wa-sqlite 适配器](stories/adapter/US-209-miniprogram-adapter.md)
 - ✅ [US-210 Tauri 连接应用作用域 SQLite 文件](stories/adapter/US-210-tauri-sqlite-local-database.md)
-- 🚧 [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)
 - ✅ [US-212 HTTP 远程适配器](stories/adapter/US-212-http-adapter.md)
 - ✅ [US-213 HTTP 适配器 wire 级端到端集成测试（真实 node 后端）](stories/adapter/US-213-http-wire-integration-test.md)
 - ✅ [US-214 HTTP 适配器浏览器端到端 demo（Angular 前端 + AiaoRX/PGlite 参考后端）](stories/adapter/US-214-http-browser-demo.md)
@@ -121,6 +119,9 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-226 Supabase 待拉数按记录计：一个事务一条](stories/adapter/US-226-supabase-pull-count-records.md)
 - ✅ [US-227 dev-rx-supabase 关系数据的推拉同步演示与端到端验收](stories/adapter/US-227-supabase-relational-sync-demo.md)
 - ✅ [US-228 多对多关联在 Supabase 上可同步：中间表按实体形状建表，关联行 id 由两端确定](stories/adapter/US-228-supabase-many-to-many-sync.md)
+- ⬜ [US-251 小程序只支持微信：移除抖音与支付宝宿主](stories/adapter/US-251-miniprogram-wechat-only.md)
+- ⬜ [US-252 默认推荐的浏览器适配器从 wa-sqlite 换成 sqlite-wasm](stories/adapter/US-252-default-adapter-sqlite-wasm.md)
+- ⬜ [US-255 Electron 与 Tauri 桌面数据库支持全文搜索](stories/adapter/US-255-desktop-full-text-search.md)
 - ✅ [US-504 Electron 本地文件存储](stories/plugin/US-504-electron-local-file-storage.md)
 - ✅ [US-505 Tauri 本地文件存储](stories/plugin/US-505-tauri-local-file-storage.md)
 - ✅ [US-506 website 插件文档补齐（history / sync / querycache）](stories/plugin/US-506-website-plugin-docs.md)
@@ -136,6 +137,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-012 扩展字段语义与前端通信契约](stories/core/US-012-field-semantic-metadata.md)
 - ✅ [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)
 - ✅ [US-019 拒绝重复声明的 URL scheme](stories/core/US-019-url-scheme-duplicate-rejection.md)
+- ⬜ [US-047 金额与日期有自己的类型，大整数与二进制能同步](stories/core/US-047-business-value-types.md)
 - ✅ [US-206 本地适配器持久化与查询 bigint/binary](stories/adapter/US-206-bigint-binary-adapter.md)
 - ✅ [US-303 bigint/binary change codec 与系统迁移](stories/collaboration/US-303-bigint-binary-change-codec.md)
 - ✅ [US-804 加密字段支持 bigint/binary](stories/future/US-804-bigint-binary-encryption.md)
@@ -147,6 +149,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-222 删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件](stories/adapter/US-222-unlogged-entity-delete-live-query.md)
 - ✅ [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md)
 - ✅ [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)
+- ⬜ [US-253 PGlite 与 SQLite 的分支、合并与撤销共用一套用例](stories/adapter/US-253-shared-branch-switch-suite.md)
 - ✅ [US-305 提交图与 HEAD 持久化](stories/collaboration/US-305-commit-graph-head.md)
 - ✅ [US-306 工作树与提交操作](stories/collaboration/US-306-working-tree-commits.md)
 - ✅ [US-307 历史恢复会话](stories/collaboration/US-307-restore-session.md)
@@ -163,6 +166,8 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)
 - ✅ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
 - ✅ [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)
+- ⬜ [US-348 提交、恢复与切换分支不再每次重查整段历史](stories/collaboration/US-348-commit-graph-verified-watermark.md)
+- ⬜ [US-608 补齐工作树与提交历史的发布门禁证据](stories/tooling/US-608-commit-release-gates-evidence.md)
 
 ### [公开 API 门禁](epics/epic-007-public-api-gates.md)
 
@@ -313,7 +318,15 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 - 🚧 [US-344 协作包的安装支持应用自己的迁移，不再认识商城](stories/collaboration/US-344-application-migrations-in-collaboration-install.md)
 - 🚧 [US-345 协作包交付测试入口、全栈环境命令与 Edge 函数](stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)
+- ⬜ [US-349 协作包分清服务端、客户端数据与界面的边界](stories/collaboration/US-349-collaboration-package-boundaries.md)
 - 🚧 [US-605 Admin 模板搬走之后本仓库的检查与清理](stories/tooling/US-605-monorepo-after-admin-template-split.md)
+
+### [同步数据长期可靠](epics/epic-020-sync-reliability.md)
+
+- ⬜ [US-254 同步协议写成规范，配一套远端适配器都要过的用例](stories/adapter/US-254-sync-protocol-spec-and-conformance.md)
+- ⬜ [US-346 同步冲突存得下来，由用户逐条裁决](stories/collaboration/US-346-pending-conflicts-manual-resolution.md)
+- ⬜ [US-347 变更日志与历史能清理，不再只增不减](stories/collaboration/US-347-change-log-and-history-cleanup.md)
+- ⬜ [US-918 加密字段也能同步，换设备之后解得开](stories/future/US-918-field-encryption-with-sync.md)
 
 ## 前置阻塞（不体现在 Blocked 计数里）
 
@@ -321,5 +334,5 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - 成员权限（批次 11）：US-029 阶段 C 以 US-234 阶段 A 为前置；US-234 的演示部分排在 epic-016 的页面骨架（US-230 阶段 A、US-231 阶段 A、US-232）之后。
 - P2P（epic-013）只剩 US-714：要 Electron 与 Tauri 宿主，协议层的内存测试与浏览器半边的证据都不替代它的验收。
 - epic-012（US-709 / US-710 / US-711 / US-712）价值待证，留在立项池，以 US-708 会话层为共同前置。
-- US-910/911的最小能力验证、US-211/219的真实宿主证据、US-528的仓外消费均不能由源码单测替代。
+- US-910/911的最小能力验证、US-219的真实宿主证据、US-528的仓外消费均不能由源码单测替代。
 - Epic关闭还须满足其当前承诺目标和实际发布验收，不能只看所属故事的Done数量。
