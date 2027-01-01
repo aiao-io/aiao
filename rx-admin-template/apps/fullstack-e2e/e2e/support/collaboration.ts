@@ -146,9 +146,8 @@ export const pushBoxAction = (page: Page) => pushDialog(page).getByTestId('my-ch
  * （有待拉取的版本时按钮先是拉取，调用方先拉取）。
  */
 export async function openPushBox(page: Page) {
-  const push = syncAction(page);
-  await expect(push).toHaveAttribute('data-action', 'push');
-  await expect(push).not.toHaveAttribute('aria-disabled', 'true');
+  // 上一轮刚结束时按钮会接连变成「正在推送」「检查更新」「推送」，分几步核对再点会点在中间那个状态上，所以定位时就只认可用的「推送」
+  const push = syncAction(page).and(page.locator('[data-action="push"]:not([aria-disabled="true"])'));
   // 打开推送弹窗要读出待推送的清单，整轮负载下页面主线程可能忙上十几秒，点击要等派发完成才返回：与本文件里其余等待一样给足 30 秒
   await push.click({ timeout: 30_000 });
   await expect(pushDialog(page)).toBeVisible();
@@ -162,8 +161,9 @@ export async function openPushBox(page: Page) {
  */
 export async function pushRound(page: Page, message?: string) {
   const group = syncGroup(page);
-  const round = Number(await group.getAttribute('data-sync-round'));
   await openPushBox(page);
+  // 弹窗打开时上一轮已经结束，这时读到的才是这一轮之前的轮次号
+  const round = Number(await group.getAttribute('data-sync-round'));
   if (message !== undefined) await fillSettled(pushBox(page), message);
   await pushBoxAction(page).click();
   await expect(pushDialog(page)).toHaveCount(0);
