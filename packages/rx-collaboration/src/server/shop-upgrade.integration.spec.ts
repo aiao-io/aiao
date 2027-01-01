@@ -292,9 +292,9 @@ describe.each(shopReleases)('%s 装的带商城的库', release => {
     expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
   }, 120_000);
 
-  it('推送回执一条不少：推过的每一处改动各有一条；旧库里没有回执、升级时从日志补出来的，时间就是那条日志的时间', async () => {
+  it('推送回执一条不少：推过的每一处改动各有一条；旧库里没有回执、升级时从日志补出来的，时间就是那条日志的更新时间', async () => {
     const { rows } = await db.pool.query<{ log: string; receipt: string }>(
-      `SELECT c."createdAt"::text AS log, r."createdAt"::text AS receipt
+      `SELECT c."updatedAt"::text AS log, r."createdAt"::text AS receipt
        FROM public.rx_push_receipt r JOIN public.rx_change c ON c.id = r."changeId"`
     );
     expect(rows).toHaveLength(pushed.flatMap(({ receipts }) => Object.keys(receipts)).length);

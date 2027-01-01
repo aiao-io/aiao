@@ -7,6 +7,7 @@ import { readApplication } from './application.js';
 import { installSetBaseline, verifyInstallSet } from './install-check.js';
 import { contentChange, contentOf, digestOf, overridesOf } from './install-digest.testing.js';
 import { detectStartPoint, InstallRefused, platformScripts, platformSqlDirectory } from './install.js';
+import { readMigrations } from './migrate.js';
 import { releasedInstall } from './released-install.testing.js';
 import { CollaborationRepository } from './repository.js';
 import {
@@ -126,7 +127,8 @@ for (const { tag, released, reason } of installs)
 
     it('旧库照常使用：应用的迁移装在协作包之后，没有商城；几个账号推上来增、改、删，应用的触发器管着主干记录', async () => {
       expect(db.install?.application).toEqual(sampleMigrations);
-      expect(db.install?.migrations.filter(name => /catalog|orders|storefront/.test(name))).toEqual([]);
+      const own = (await readMigrations()).map(({ name }) => name);
+      expect(db.install?.migrations.filter(name => !own.includes(name))).toEqual([]);
       await push(alice, { inserts: [first, second] });
       await push(alice, { updates: [{ id: first.id, title: '改过的第一条' }], deletes: [second] });
       await push(bob, { inserts: [other] });
