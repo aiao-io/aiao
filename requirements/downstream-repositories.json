@@ -51,7 +51,7 @@
         "jobs": ["ci / gate"],
         "skippable": ["ci / benchmarks", "website-build", "deploy-website"]
       },
-      { "workflow": "admin-deploy-acceptance.yml", "jobs": ["deploy acceptance"] },
+      { "workflow": "admin-deploy-acceptance.yml", "jobs": ["deploy acceptance", "guard drill"] },
       { "workflow": "admin-benchmark.yml", "jobs": ["collaboration benchmark"], "skippable": ["scale benchmark"] }
     ]
   }
