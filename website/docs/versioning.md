@@ -89,7 +89,7 @@ export const REMOTE_CHANGES_PENDING_EVENT = 'REMOTE_CHANGES_PENDING' as const;
 ## 版本级别如何决定
 
 - 提交遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：`fix:` → 补丁，`feat:` → 次版本，`feat!:` / `BREAKING CHANGE:` → 主版本。
-- 发布由维护者手工执行，版本号在 0.x 阶段显式指定（Nx 在 major 为 0 时会把 `feat:` 降为补丁）。
+- 发布由维护者在版本标签上手动触发，审批后由 GitHub Actions 执行；版本号在 0.x 阶段显式指定（Nx 在 major 为 0 时会把 `feat:` 降为补丁）。
 - API 基线出现破坏性 diff 时 PR 检查失败；破坏性改动须在 changelog 如实声明并附迁移页，不依赖提交是否标注 breaking。
 
 涉及系统 schema 或 change codec 的版本还要通过迁移发布清单和门禁：

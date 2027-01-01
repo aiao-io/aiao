@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rx-plugin-tree",
-  "version": "0.0.33",
+  "version": "0.1.0-rc.1",
   "description": "Tree entities, hierarchy queries and incremental merge for AiaoRX.",
   "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {
