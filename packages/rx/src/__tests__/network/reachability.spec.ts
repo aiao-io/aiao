@@ -7,8 +7,7 @@
  * 除此之外（4xx / 业务错误 / 退避节拍）一律不动状态。
  */
 
-import { firstValueFrom, toArray } from 'rxjs';
-import { take } from 'rxjs/operators';
+import { firstValueFrom, take, toArray } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NetworkOfflineError } from '../../AiaoRxError.js';
 import { ReachabilityMonitor, type ReachabilityOptions } from '../../network/reachability.js';

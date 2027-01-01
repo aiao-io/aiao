@@ -41,6 +41,13 @@ export interface WaSqliteVfsConfig {
   readonly jsContext: boolean;
   /** 是否支持多个连接共享同一存储。 */
   readonly multipleConnections: boolean;
+  /**
+   * 写事务必须用 `BEGIN IMMEDIATE` 开始，先读后写的延迟事务（`BEGIN`）会失败。
+   *
+   * @remarks
+   * `OPFSWriteAheadVFS` 的读与写各用一把锁，第一次取锁时就定下拿哪一把，之后不能从读换成写。
+   */
+  readonly requiresImmediateWrite?: boolean;
 }
 
 function freezeVfsConfig(config: WaSqliteVfsConfig): WaSqliteVfsConfig {
@@ -207,7 +214,8 @@ const VFS_CONFIGS = [
     worker: true,
     sharedWorker: false,
     jsContext: false,
-    multipleConnections: true
+    multipleConnections: true,
+    requiresImmediateWrite: true
   }
 ] satisfies readonly WaSqliteVfsConfig[];
 
@@ -303,6 +311,8 @@ export interface LoadedSqlite {
   vfs: SQLiteVFS;
   /** VFS 的锁策略（如 `shared+hint`），供客户端决定是否需要在 BEGIN 前发送 `PRAGMA write_hint;`。 */
   lockPolicy?: string;
+  /** 写事务必须用 `BEGIN IMMEDIATE` 开始，见 {@link WaSqliteVfsConfig.requiresImmediateWrite}。 */
+  requiresImmediateWrite?: boolean;
 }
 
 /**
@@ -364,5 +374,6 @@ export const waSqliteLoad = async (options: LoadModuleOptions): Promise<LoadedSq
   bindEmptyBlobs(sqlite3, module);
   const vfs = await vfsFactory.create(vfsConfig.name, module, vfsConfig.vfsOptions);
   sqlite3.vfs_register(vfs, true);
-  return { sqlite3, vfs, lockPolicy: vfsConfig.vfsOptions?.lockPolicy };
+  const { vfsOptions, requiresImmediateWrite } = vfsConfig;
+  return { sqlite3, vfs, lockPolicy: vfsOptions?.lockPolicy, requiresImmediateWrite };
 };

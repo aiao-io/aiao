@@ -92,7 +92,22 @@ await rx.connect('wa-sqlite');
 | `OPFSAdaptiveVFS`     | 实验性   | 仅 dedicated Worker                                                 |
 | `OPFSAnyContextVFS`   | 实验性   | 支持 Window、dedicated Worker、SharedWorker；只建议只读或近只读负载 |
 | `OPFSCoopSyncVFS`     | 实验性   | 仅 dedicated Worker；不要求 SharedArrayBuffer                       |
-| `OPFSWriteAheadVFS`   | 实验性   | 仅 dedicated Worker；升级前需重新验证恢复与并发行为                 |
+| `OPFSWriteAheadVFS`   | 实验性   | 仅 dedicated Worker，仅 Chromium；升级前需重新验证恢复与并发行为    |
+
+`OPFSWriteAheadVFS` 的读和写各用一把锁，事务开头就要定下拿哪一把：先读后写的 `BEGIN` 会报 `disk I/O error`。适配器的写事务在
+这个 VFS 上用 `BEGIN IMMEDIATE` 开始；直接用 `WaSqliteClient` 自己开事务的，用 `beginTransactionSql()` 给的语句。另一个标签页刚提交的内容，
+读到的时间可能稍晚一点；写事务总是从最新的内容开始。
+
+另一个标签页的写事务没结束时，这个 VFS 上的写会一直等，不报忙；默认的 `IDBBatchAtomicVFS` 约 20 秒后报 `database is locked`。
+想让它也报忙，每次连接之后发一次 `PRAGMA busy_timeout`，单位是毫秒：
+
+```typescript
+const adapter = await rx.getAdapter('wa-sqlite');
+await adapter.query('PRAGMA busy_timeout = 1000');
+```
+
+设成 1000，对方一直不放锁时，适配器反复重试，约 8 秒后报 `database is locked`；对方放锁之后照常能写。数值要大于 0：写成 0，
+报的是 `disk I/O error`，认不出是锁被占着。
 
 `worker` 必须与 `workerInstance` 成对提供，`sharedWorker` 必须与 `sharedWorkerInstance` 成对提供，
 两种 transport 互斥。Worker/SharedWorker 由调用方创建并持有；适配器不会替调用方 `terminate()`。

@@ -13,8 +13,7 @@
  * `offlineFallback` 的读路径与这里的写/重放路径上是同一份定义。
  */
 
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
-import { distinctUntilChanged } from 'rxjs/operators';
+import { BehaviorSubject, distinctUntilChanged, Observable, Subject } from 'rxjs';
 import { isNetworkError } from '../repository/network-error.js';
 
 /** 退避起始间隔（毫秒） */
