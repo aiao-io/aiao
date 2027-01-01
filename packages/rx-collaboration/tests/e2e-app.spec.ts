@@ -55,7 +55,7 @@ describe('全栈用例的应用配置', () => {
   });
 
   it('应用没有自己的服务时可以不写', () => {
-    const { services: _services, ...rest } = app;
+    const rest = Object.fromEntries(Object.entries(app).filter(([key]) => key !== 'services'));
     expect(checkE2eApp(rest as never)).toEqual(rest);
   });
 
