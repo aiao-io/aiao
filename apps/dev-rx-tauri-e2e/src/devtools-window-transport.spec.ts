@@ -608,15 +608,18 @@ const AUTHORIZED_ENV: Readonly<Record<string, string>> = Object.freeze({
  *
  * @remarks
  * **`native` 一个人不够。** `sessionSeen: false` 只说明驱动没等到 session，而它没等到的原因
- * 全在另外三格里，且各种真因的签名互不相同：
+ * 全在另外三格里。除了「只有一轮」，各种真因的签名互不相同：
  *
  * - `panelFrameTypes: []` —— 调试窗口一帧都没发出来（没建起来 / 面板没 bootstrap / 404）；
  * - `['PROTOCOL_HELLO', 'HANDSHAKE_ACK']` + `sessionIds: []` —— 面板发了 HELLO 却没等到 v2
  *   要约，1,000 ms 决策窗口到期退回 v1 facade（那条 `HANDSHAKE_ACK` 是 legacy 的，不带 session）；
  * - `sessionIds` 有三轮却仍 `sessionSeen: false` —— 首轮协商成立了，断在驱动自己那一段；
- * - `sessionIds` **只有一轮**且 `sessionSeen: false` —— 首轮没握上，与上面第二种同因。报告由主窗口
- *   刷新前后两段合成：首轮没握上时探针跳过重开、直接刷新，这个 id 是刷新之后才有的，
- *   `handshakeCompleted: true` 说的也是刷新之后，而驱动只看首轮。
+ * - `sessionIds` 有两轮且 `sessionSeen: false` —— 首轮同样成立了，断的也是驱动；另外，重开与刷新里
+ *   还有一次没握上。首轮没握上时探针会跳过重开、直接刷新，那样最多只有一轮；
+ * - `sessionIds` **只有一轮**且 `sessionSeen: false` —— 多半是首轮没握上，与上面第二种同因。报告由
+ *   主窗口刷新前后两段合成：这个 id 是刷新之后才有的，`handshakeCompleted: true` 说的也是刷新之后，
+ *   而驱动只看首轮。例外是首轮成立、重开与刷新都没握上，那时断的是驱动。两者要看 stderr 时间线：
+ *   主窗口第二次 `page-load-started` 之前，有没有调试窗口发出的 `protocol: 2` 的 `HANDSHAKE_ACK`。
  *
  * 少了这三格，CI 上的一条红只剩「expected null to be true」，与真因隔着一整轮本地复现——
  * 而这条用例本身在开发机上不复现（真因是竞态）。2026-09-09 的那条 CI 红就卡在这里。

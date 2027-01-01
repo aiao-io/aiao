@@ -46,14 +46,15 @@ export function createTauriConnectorTransport(): DevToolsConnectorTransport {
      *
      * 入站监听装进页面**之前**，Rust 侧 `emit_to("main", …)` 投来的帧就地丢掉——Tauri 的
      * 事件不重放。`listen()` resolve 还不算装好，见 {@link listenWhenLive}：闸门只等到那一步时，
-     * 主线程正忙仍会丢掉面板的两条 HELLO，次序见 `tauri-handshake-replay.spec.ts`。
+     * 主线程正忙仍会丢掉面板补发的那条 HELLO，次序见 `tauri-handshake-replay.spec.ts`。
+     * 面板刚就绪时发的第一条 HELLO 不归闸门管：它可能比本端订阅还早，补发就是为它准备的。
      *
      * connector 的第一条出站帧是 eager legacy `HANDSHAKE`，而它触发的正是对端的应答：
      * 面板收到握手就补发 `PROTOCOL_HELLO` 并开启 1,000 ms 决策窗口。所以不设闸门时，
      * 「握手已出门、监听还没装好」这段空窗里到达的那条 HELLO 会被丢掉，connector 于是
-     * 永远不发 v2 要约，面板窗口到期落进**终态** `v1-facade`——两端就此各说各话：
-     * connector 停在 `offered` 等一条永不到来的 ACK，面板走 v1 车道，v2 数据面（`files` /
-     * `database` / 传输）全线不可用，且一个进程内不再有任何恢复路径。
+     * 不会发 v2 要约，面板窗口到期落进**终态** `v1-facade`——两端就此各说各话：
+     * connector 停在 `announced` 等一条不会再来的 HELLO，面板走 v1 车道，v2 数据面（`files` /
+     * `database` / 传输）全线不可用，要等主窗口刷新或调试窗口重开才重新协商。
      *
      * 空窗有多宽由**对端**的往返决定，不由本端：面板那条应答走的是「Rust → 面板窗口 →
      * 面板 JS → Rust → 本窗口」，与本端装监听是两条互不相干的赛道。开发机上

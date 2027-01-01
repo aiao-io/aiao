@@ -85,7 +85,7 @@ export class TauriTransportService implements DevToolsTransport, OnDestroy {
   private async connect(): Promise<void> {
     try {
       // 一置 `connected`，面板端点就发出 `PROTOCOL_HELLO`，所以监听要先收得到：connector 对每条
-      // HELLO 只回一次要约，丢了它，面板就一直停在 `idle`，连退回 v1 的计时都不会开始。
+      // HELLO 只回一次要约，丢了它，这一轮面板就停在 `idle`，连退回 v1 的计时都不会开始。
       this.unlisten = await listenWhenLive('devtools:message', payload => {
         const frame = JSON.parse(payload) as unknown;
         this.notifyFrameListeners(frame);

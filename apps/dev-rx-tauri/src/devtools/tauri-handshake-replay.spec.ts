@@ -1,22 +1,29 @@
 /**
- * @fileoverview 不开窗口，把 `devtools-smoke` 在 macOS 上偶发红的那次握手按原来的先后次序重放。
+ * @fileoverview 不开窗口，按 `devtools-smoke` 在 macOS 上偶发红的那次中继次序重放握手。
  *
  * @remarks
- * # 红的那一次发生了什么
+ * # 红日志里看得到的
  *
  * 中继时间线是 `PROTOCOL_HELLO`（面板）→ `HANDSHAKE`（主窗口，旧式）→ `PROTOCOL_HELLO`（面板补发），
- * 两条 HELLO 在 Rust 侧都记成「已投递」。断言消息里的时间线到这里就截断了，但调试窗口里的驱动
- * 此后 15 秒没看到任何 v2 帧：connector 从未发出要约，也就是两条 HELLO 它都没收到。
+ * 之后只剩面板的一条 `GET_BRANCHES`，到 2,324 ms 那一行被断言消息截断。两条 HELLO 在 Rust 侧都记成
+ * 「已投递」。调试窗口里的驱动听到了 connector 的第一帧，此后 15 秒却没看到任何 v2 帧：要约一直没来。
  *
- * # 为什么会收不到
+ * # 源码里查得到的：`listen()` resolve 之后仍有一段收不到
  *
- * `listen()` resolve 只说明 Rust 侧登记好了。真正接事件的那段脚本要另外送进页面：
+ * 它只说明 Rust 侧登记好了。真正接事件的那段脚本要另外送进页面（以下按 tauri 2.13.0、
+ * tao 0.38.0、wry 0.58.2 的源码）：
  *
  * - `plugin:event|listen` 是异步命令，在工作线程上跑。它把装监听的脚本排进事件循环队列，
  *   macOS 上这条队列要等主线程空闲才处理；它的应答不经过这条队列，所以可以先到页面。
  * - `devtools_message` 是同步命令，在主线程上跑，`emit_to` 当场执行，不排队。
  *
  * 主线程正忙时，后者就会越过前者：页面里还没有监听，那一帧直接消失，事件也不重放。
+ *
+ * # 只是推断的：那一次红就是这样来的
+ *
+ * 没有直接看到 HELLO 被丢掉，依据只有「要约一直没来」。监听登记直接失败也会是同样的表现：那时
+ * transport 只打一条错误日志，握手照样出门。红日志被截断，这一种没能排除。
+ * 所以下面的用例守的是「有这个次序，也要握得上 v2」，不证明那一次的成因。
  *
  * {@link FakeTauri} 只建模这一条性质，其余全是产品代码：两侧 transport、面板端点服务、connector 端点。
  */
@@ -168,7 +175,7 @@ describe('握手重放：监听脚本还没装进页面时的先后次序', () =
     vi.useRealTimers();
   });
 
-  it('红日志的次序：面板先就绪，主窗口登记监听时主线程正忙，两端仍然协商到 v2', async () => {
+  it('红日志的中继次序，假定主窗口登记监听时主线程正忙：两端仍然协商到 v2', async () => {
     const panel = openPanel();
     await settle();
     expect(tauri.relayed, '面板就绪后的第一条 HELLO').toEqual(['rx-devtools:PROTOCOL_HELLO']);
