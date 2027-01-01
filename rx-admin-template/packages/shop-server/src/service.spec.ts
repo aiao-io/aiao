@@ -34,20 +34,44 @@ const publicCall = {
   abortable: true
 };
 const snapshotPath = (query = `backend=${backendId}&version=42&limit=1000`) => `/catalog/snapshot?${query}`;
+const origin = 'https://shop.example';
+/** 来源在白名单里时，答复另带的跨源许可。 */
+const crossOrigin = {
+  'access-control-allow-origin': origin,
+  'access-control-expose-headers': 'Retry-After, Server-Timing',
+  vary: 'Origin'
+};
+/** 一个答复的全部响应头，多一个少一个都算不对：每个答复都带的，加上这一种另带的或改写的。耗时每次不同，只核对形状。 */
+const headersWith = (own: Record<string, string>): Record<string, unknown> => ({
+  'cache-control': 'no-store',
+  'content-type': 'application/json; charset=utf-8',
+  'server-timing': expect.stringMatching(/^app;dur=\d+\.\d$/),
+  'x-content-type-options': 'nosniff',
+  ...own
+});
+/** 一个答复里看得见的全部：状态、响应头与内容。 */
+const answerOf = async (response: Response) => ({
+  status: response.status,
+  headers: Object.fromEntries(response.headers),
+  body: response.status === 204 ? await response.text() : ((await response.json()) as unknown)
+});
+const manifestHeaders = { 'cache-control': 'public, max-age=0, s-maxage=30', vary: 'Origin' };
+const manifestBody = { backendId, versions: { 'public:PublishedCatalogItem': 42 } };
+const snapshotHeaders = { 'cache-control': 'public, max-age=31536000, s-maxage=3600, immutable', vary: 'Origin' };
+/** 出错时的内容。 */
+const unavailable = { error: 'unavailable', message: '公开目录暂时读不到，请稍后重试', details: { retryAfter: 1 } };
+const internal = { error: 'internal', message: '服务暂时不可用，请稍后按原请求重试', details: {} };
+const wrongSnapshot = { error: 'invalid', message: '快照的版本不对', details: {} };
 
 describe.each(entries)('公开目录的版本清单与共享快照（US-248），%s 入口', (_name, entry) => {
   it('GET /catalog/manifest 不要求令牌：远端身份与公开目录的日志水位，共享缓存存 30 秒、浏览器每次重新验证', async () => {
     const { calls, send } = setup(entry);
     const response = await send('/catalog/manifest');
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ backendId, versions: { 'public:PublishedCatalogItem': 42 } });
-    expect(Object.fromEntries(response.headers)).toEqual({
-      'cache-control': 'public, max-age=0, s-maxage=30',
-      'content-type': 'application/json; charset=utf-8',
-      'server-timing': expect.stringMatching(/^app;dur=\d+\.\d$/),
-      vary: 'Origin',
-      'x-content-type-options': 'nosniff'
+    expect(await answerOf(response)).toEqual({
+      status: 200,
+      headers: headersWith(manifestHeaders),
+      body: manifestBody
     });
     const catalog = { p_namespace: 'public', p_entity: 'PublishedCatalogItem', p_bucket: 'public' };
     expect(calls).toEqual([
@@ -56,14 +80,24 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     ]);
   });
 
+  it('清单的地址带着多余的参数：照样答清单', async () => {
+    const { send } = setup(entry);
+    expect(await answerOf(await send('/catalog/manifest?x=1'))).toEqual({
+      status: 200,
+      headers: headersWith(manifestHeaders),
+      body: manifestBody
+    });
+  });
+
   it('GET /catalog/snapshot：带着请求里的远端身份批读快照首页（一次请求）；版本相同时按版本缓存', async () => {
     const { calls, send } = setup(entry);
     const response = await send(snapshotPath());
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ backendId, version: 42, page });
-    expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, s-maxage=3600, immutable');
-    expect(response.headers.get('Vary')).toBe('Origin');
+    expect(await answerOf(response)).toEqual({
+      status: 200,
+      headers: headersWith(snapshotHeaders),
+      body: { backendId, version: 42, page }
+    });
     const body = {
       p_backend_id: backendId,
       p_requests: [{ namespace: 'public', entity: 'PublishedCatalogItem', bucket: 'public', cursor: null }],
@@ -79,18 +113,29 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
   });
 
   it('请求的版本之后又发布过：交回现在的快照与它的版本，不缓存', async () => {
-    const { send } = setup(entry, { rx_sync_exchange: exchange({ ...page, point: 50 }) });
-    const response = await send(snapshotPath());
-    expect(await response.json()).toMatchObject({ version: 50 });
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const current = { ...page, point: 50 };
+    const { send } = setup(entry, { rx_sync_exchange: exchange(current) });
+    expect(await answerOf(await send(snapshotPath()))).toEqual({
+      status: 200,
+      headers: headersWith({ vary: 'Origin' }),
+      body: { backendId, version: 50, page: current }
+    });
   });
 
-  it('请求里的远端身份不是现在的（清单来自重建之前）：回 409，不读快照、不缓存', async () => {
-    const { send } = setup(entry, { rx_sync_exchange: { backendId: '8b0f4cbe-5d1c-4c35-9a1e-6a9b6e1a0002' } });
-    const response = await send(snapshotPath());
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'invalid', message: '快照的远端身份不对', details: {} });
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  it.each([
+    {
+      title: '请求里的远端身份不是现在的，清单来自重建之前',
+      answer: { backendId: '8b0f4cbe-5d1c-4c35-9a1e-6a9b6e1a0002' }
+    },
+    { title: '批读没有答出远端身份', answer: null }
+  ])('$title：回 409，只批读这一次、不缓存', async ({ answer }) => {
+    const { calls, send } = setup(entry, { rx_sync_exchange: answer });
+    expect(await answerOf(await send(snapshotPath()))).toEqual({
+      status: 409,
+      headers: headersWith({ vary: 'Origin' }),
+      body: { error: 'invalid', message: '快照的远端身份不对', details: {} }
+    });
+    expect(calls.map(call => call.name)).toEqual(['rx_sync_exchange']);
   });
 
   it.each([
@@ -99,6 +144,7 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     { title: '版本带空格', query: `backend=${backendId}&version=%205&limit=1000` },
     { title: '版本前导零', query: `backend=${backendId}&version=042&limit=1000` },
     { title: '版本超出安全整数', query: `backend=${backendId}&version=9999999999999999&limit=1000` },
+    { title: '一个参数都没带', query: '' },
     { title: '缺版本', query: `backend=${backendId}&limit=1000` },
     { title: '每页行数为 0', query: `backend=${backendId}&version=42&limit=0` },
     { title: '每页行数超过 1000', query: `backend=${backendId}&version=42&limit=1001` },
@@ -108,23 +154,27 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     { title: '同一个参数带了两次', query: `backend=${backendId}&version=42&limit=1000&limit=1000` }
   ])('快照地址不合规（$title）：回 409，不发请求、不缓存', async ({ query }) => {
     const { calls, send } = setup(entry);
-    const response = await send(snapshotPath(query));
-    expect(response.status).toBe(409);
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(await answerOf(await send(snapshotPath(query)))).toEqual({
+      status: 409,
+      headers: headersWith({ vary: 'Origin' }),
+      body: wrongSnapshot
+    });
     expect(calls).toEqual([]);
   });
 
   it.each([
-    { title: '上游 500', answer: new Upstream(500) },
-    { title: '上游 503', answer: new Upstream(503) },
-    { title: '上游 429', answer: new Upstream(429) },
-    { title: '连不上上游', answer: new TypeError('fetch failed') }
-  ])('$title：回 503 与 Retry-After，不缓存，不上报', async ({ answer }) => {
-    const { report, send } = setup(entry, { ...healthy, rx_backend_id: answer });
-    const response = await send('/catalog/manifest');
-    expect(response.status).toBe(503);
-    expect(response.headers.get('Retry-After')).toBe('1');
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    { title: '上游 500', answers: { rx_backend_id: new Upstream(500) } },
+    { title: '上游 503', answers: { rx_backend_id: new Upstream(503) } },
+    { title: '上游 429', answers: { rx_backend_id: new Upstream(429) } },
+    { title: '只有读水位的那次答 429', answers: { rx_bucket_snapshot_point: new Upstream(429) } },
+    { title: '连不上上游', answers: { rx_backend_id: new TypeError('fetch failed') } }
+  ])('$title：回 503 与 Retry-After，不缓存，不上报', async ({ answers }) => {
+    const { report, send } = setup(entry, { ...healthy, ...answers });
+    expect(await answerOf(await send('/catalog/manifest'))).toEqual({
+      status: 503,
+      headers: headersWith({ 'retry-after': '1', vary: 'Origin' }),
+      body: unavailable
+    });
     expect(report).not.toHaveBeenCalled();
   });
 
@@ -139,24 +189,29 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     expect(report).not.toHaveBeenCalled();
   });
 
-  it.each([401, 404])(
-    '上游答 %i（公开密钥不对、函数没部署）：按内部错误回 500 并上报，不让访客反复重试掩盖配置问题',
-    async status => {
-      const { report, send } = setup(entry, { ...healthy, rx_backend_id: new Upstream(status) });
-      const response = await send('/catalog/manifest');
-      expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({
-        error: 'internal',
-        message: '服务暂时不可用，请稍后按原请求重试',
-        details: {}
+  it.each([
+    { title: '清单，上游答 401', path: '/catalog/manifest', name: 'rx_backend_id', status: 401 },
+    { title: '清单，上游答 404', path: '/catalog/manifest', name: 'rx_backend_id', status: 404 },
+    { title: '快照，上游答 404', path: snapshotPath(), name: 'rx_sync_exchange', status: 404 }
+  ])(
+    '$title（公开密钥不对、函数没部署）：按内部错误回 500 并上报，不让访客反复重试掩盖配置问题',
+    async ({ path, name, status }) => {
+      const { report, send } = setup(entry, { ...healthy, [name]: new Upstream(status) });
+      expect(await answerOf(await send(path))).toEqual({
+        status: 500,
+        headers: headersWith({ vary: 'Origin' }),
+        body: internal
       });
-      expect(response.headers.get('Cache-Control')).toBe('no-store');
       expect(report).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           entry: entry.name,
           release: 'r1',
           source: 'request',
-          request: { method: 'GET', path: `${entry.basePath}/catalog/manifest` }
+          request: { method: 'GET', path: `${entry.basePath}${path.split('?')[0]}` },
+          error: expect.objectContaining({
+            name: 'Error',
+            message: `Public catalog: PostgREST ${name} answered ${status}`
+          }) as unknown
         })
       );
     }
@@ -178,6 +233,7 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
   it.each([
     { title: '清单的水位超出安全整数', path: '/catalog/manifest', answers: { rx_bucket_snapshot_point: 2 ** 53 } },
     { title: '清单的水位是小数', path: '/catalog/manifest', answers: { rx_bucket_snapshot_point: 42.5 } },
+    { title: '清单没有水位', path: '/catalog/manifest', answers: { rx_bucket_snapshot_point: null } },
     { title: '清单的远端身份是空串', path: '/catalog/manifest', answers: { rx_backend_id: '' } },
     {
       title: '快照页是别的实体',
@@ -206,9 +262,11 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     }
   ])('上游答的形状不对（$title）：回 503，不缓存', async ({ path, answers }) => {
     const { send } = setup(entry, { ...healthy, ...answers });
-    const response = await send(path);
-    expect(response.status).toBe(503);
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(await answerOf(await send(path))).toEqual({
+      status: 503,
+      headers: headersWith({ 'retry-after': '1', vary: 'Origin' }),
+      body: unavailable
+    });
   });
 
   it('批读答的不是快照、清单的水位不是整数：回 503，不缓存', async () => {
@@ -224,23 +282,68 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     }
   });
 
-  it('来源在白名单里才放行，并暴露 Retry-After 与 Server-Timing；预检照常应答；别的来源 403，不读目录', async () => {
+  it('来源在白名单里才放行，并暴露 Retry-After 与 Server-Timing；出错的答复同样带跨源许可，浏览器才读得到状态与重试等待', async () => {
+    const ask = async (path: string, from = healthy) =>
+      answerOf(await setup(entry, from).send(path, { headers: { origin } }));
+
+    expect(await ask('/catalog/manifest')).toEqual({
+      status: 200,
+      headers: headersWith({ ...crossOrigin, ...manifestHeaders }),
+      body: manifestBody
+    });
+    expect(await ask(snapshotPath())).toEqual({
+      status: 200,
+      headers: headersWith({ ...crossOrigin, ...snapshotHeaders }),
+      body: { backendId, version: 42, page }
+    });
+    expect(await ask('/catalog/manifest', { ...healthy, rx_backend_id: new Upstream(503) })).toEqual({
+      status: 503,
+      headers: headersWith({ ...crossOrigin, 'retry-after': '1' }),
+      body: unavailable
+    });
+    expect(await ask('/catalog/manifest', { ...healthy, rx_backend_id: new Upstream(401) })).toEqual({
+      status: 500,
+      headers: headersWith(crossOrigin),
+      body: internal
+    });
+    expect(await ask(snapshotPath(''))).toEqual({
+      status: 409,
+      headers: headersWith(crossOrigin),
+      body: wrongSnapshot
+    });
+  });
+
+  it('预检一律应答，不带来源的也应答，不看地址，也不读目录', async () => {
     const { calls, send } = setup(entry);
-    const allowed = await send('/catalog/manifest', { headers: { origin: 'https://shop.example' } });
-    expect(allowed.status).toBe(200);
-    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe('https://shop.example');
-    expect(allowed.headers.get('Access-Control-Expose-Headers')).toBe('Retry-After, Server-Timing');
-    expect(allowed.headers.get('Vary')).toBe('Origin');
+    const allowed = {
+      'access-control-allow-headers': 'Authorization, Content-Type',
+      'access-control-allow-methods': 'GET, POST, OPTIONS'
+    };
+    for (const path of ['/catalog/manifest', snapshotPath(), '/config']) {
+      expect(await answerOf(await send(path, { method: 'OPTIONS', headers: { origin } })), path).toEqual({
+        status: 204,
+        headers: headersWith({ ...crossOrigin, ...allowed }),
+        body: ''
+      });
+      expect(await answerOf(await send(path, { method: 'OPTIONS' })), path).toEqual({
+        status: 204,
+        headers: headersWith(allowed),
+        body: ''
+      });
+    }
+    expect(calls).toEqual([]);
+  });
 
-    const preflight = await send(snapshotPath(), { method: 'OPTIONS', headers: { origin: 'https://shop.example' } });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get('Access-Control-Allow-Headers')).toBe('Authorization, Content-Type');
-    expect(preflight.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS');
-
-    calls.length = 0;
-    const foreign = await send('/catalog/manifest', { headers: { origin: 'https://evil.example' } });
-    expect(foreign.status).toBe(403);
-    expect(foreign.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  it('来源不在白名单里：读取与预检都是 403，没有跨源许可，不读目录', async () => {
+    const { calls, send } = setup(entry);
+    for (const method of ['GET', 'OPTIONS']) {
+      const response = await send('/catalog/manifest', { method, headers: { origin: 'https://evil.example' } });
+      expect(await answerOf(response), method).toEqual({
+        status: 403,
+        headers: headersWith({}),
+        body: { error: 'forbidden', message: '来源未获授权', details: {} }
+      });
+    }
     expect(calls).toEqual([]);
   });
 
@@ -248,16 +351,19 @@ describe.each(entries)('公开目录的版本清单与共享快照（US-248）�
     ['GET', '/'],
     ['GET', '/catalog'],
     ['GET', '/catalog/manifest/'],
+    ['GET', '/catalog/%6Danifest'],
     ['GET', '/config'],
     ['GET', '/collaboration-api/catalog/manifest'],
     ['HEAD', '/catalog/manifest'],
-    ['POST', '/catalog/manifest']
-  ])('只有这两个接口：%s %s 回 404，不读目录', async (method, path) => {
+    ['POST', '/catalog/manifest'],
+    ['DELETE', '/catalog/manifest']
+  ])('只有这两个接口，只认 GET，地址逐字匹配：%s %s 回 404，不读目录', async (method, path) => {
     const { calls, report, send } = setup(entry);
-    const response = await send(path, { method });
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'not_found', message: '接口不存在', details: {} });
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(await answerOf(await send(path, { method }))).toEqual({
+      status: 404,
+      headers: headersWith({}),
+      body: { error: 'not_found', message: '接口不存在', details: {} }
+    });
     expect(calls).toEqual([]);
     expect(report).not.toHaveBeenCalled();
   });
