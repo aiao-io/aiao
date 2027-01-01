@@ -10,8 +10,15 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 // 桩跟着真实调用面走，否则单测会把一条已经修掉的缺陷继续当成正确行为钉住。
 const listenMock = vi.fn();
 vi.mock('@tauri-apps/api/webviewWindow', () => ({
-  getCurrentWebviewWindow: vi.fn(() => ({ listen: listenMock }))
+  getCurrentWebviewWindow: vi.fn(() => ({ label: 'rx-devtools', listen: listenMock }))
 }));
+const emitToMock = vi.fn();
+vi.mock('@tauri-apps/api/event', () => ({ emitTo: (...args: unknown[]) => emitToMock(...args) }));
+/** 真实运行时会把 `emitTo(自己)` 送回本窗口已登记的监听；桩照做，transport 才认得出监听已经收得到。 */
+const echoToSelf = (_label: string, event: string, payload: unknown): Promise<void> => {
+  for (const [name, handler] of listenMock.mock.calls) if (name === event) handler({ payload });
+  return Promise.resolve();
+};
 
 const invokeMock = vi.mocked(invoke);
 
@@ -34,6 +41,8 @@ describe('TauriTransportService', () => {
     listenMock.mockReset();
     unlisten = vi.fn();
     listenMock.mockResolvedValue(unlisten);
+    emitToMock.mockReset();
+    emitToMock.mockImplementation(echoToSelf);
   });
 
   afterEach(() => {
@@ -46,7 +55,7 @@ describe('TauriTransportService', () => {
     onFrame: (payload: string) => void;
   }> => {
     const service = new TauriTransportService();
-    await vi.waitFor(() => expect(listenMock).toHaveBeenCalledWith('devtools:message', expect.any(Function)));
+    await vi.waitFor(() => expect(service.connected()).toBe(true));
     const callback = listenMock.mock.calls[0][1] as (event: { payload: string }) => void;
     return { service, onFrame: payload => callback({ payload }) };
   };
@@ -59,6 +68,21 @@ describe('TauriTransportService', () => {
     const { service } = await connectAndGrabListener();
     expect(listenMock).toHaveBeenCalledWith('devtools:message', expect.any(Function));
     expect(service.connected()).toBe(true);
+    expect(service.connectionEpoch()).toBe(1);
+  });
+
+  /** 一置 `connected` 面板就发 HELLO；那时监听若还没装进页面，connector 的要约会被丢掉。 */
+  it('登记落定但还没证实收得到时，不算已连接', async () => {
+    emitToMock.mockResolvedValue(undefined);
+    const service = new TauriTransportService();
+    await vi.waitFor(() => expect(emitToMock).toHaveBeenCalledTimes(1));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(service.connected()).toBe(false);
+    expect(service.connectionEpoch()).toBe(0);
+
+    const [label, event, payload] = emitToMock.mock.calls[0];
+    void echoToSelf(label, event, payload);
+    await vi.waitFor(() => expect(service.connected()).toBe(true));
     expect(service.connectionEpoch()).toBe(1);
   });
 
