@@ -147,4 +147,5 @@ npm `wa-sqlite` 的预编译 wasm 没有编进 FTS5，库里不会有 FTS5 虚�
 
 ## 完整示例
 
-参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的集成示例。
+参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的集成示例。它的 `assets` 从仓库自己的开发依赖
+`node_modules/wa-sqlite/dist` 取 wasm，应用里没有这个包，要换成 `node_modules/@aiao/rx-adapter-wa-sqlite/dist/wa-sqlite/dist`。

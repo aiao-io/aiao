@@ -237,6 +237,8 @@ Cross-Origin-Embedder-Policy: require-corp
 - `apps/dev-rx-react`
 - `apps/dev-rx-vue`
 
+演示里的 wa-sqlite 配置从仓库自己的开发依赖 `wa-sqlite` 取 wasm，应用里没有这个包，不要照抄 `wa-sqlite/dist` 这个路径，按上面的 [WASM 文件](#wasm-文件)取。
+
 ## 下一步
 
 - [模型定义](../model-definition/) — 实体、字段、关系与索引
