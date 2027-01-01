@@ -118,8 +118,8 @@ new AiaoRxAdapterWaSqlite(db, {
 ## wa-sqlite 供应链
 
 npm registry 没有本包所需的 wa-sqlite（那里的 `wa-sqlite` 是别人发布的另一份构建），使用方又不能依赖一个网址：npm 12 与
-pnpm 11 起默认拒装。所以它只是本包的开发依赖，构建时把用到的文件原样收进 `dist/wa-sqlite/`，上游的 MIT 许可证写在包根的
-`LICENSE` 里。
+pnpm 11 起默认拒装。所以它只是本包的开发依赖，构建时把用到的文件原样收进 `dist/wa-sqlite/`，上游与 Emscripten 的许可证写在
+包根的 `LICENSE` 里。
 
 来源固定到上游不可变 commit `2bf1c59d89eb6497535a4217bc62fec68a0bb994`（上游 `v1.1.2` release；其 `package.json`
 的 `version` 字段仍写作 `1.1.1`，上游未随 tag 升位），`pnpm-lock.yaml` 同时固定归档 SHA-512。`pnpm audit:wa-sqlite`
