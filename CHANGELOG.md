@@ -52,6 +52,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 ### 🩹 Fixes
 
 - **rx-adapter-wa-sqlite / rx-adapter-miniprogram（安装失败）:** npm 12 与 pnpm 11 起的默认设置下装得上了。以前依赖一个网址，报 `EALLOWREMOTE` 或 `ERR_PNPM_EXOTIC_SUBDEP`。
+- **rx-adapter-wa-sqlite（`OPFSWriteAheadVFS`）:** 这个实验性的 VFS 现在能用了。以前第一次连接、建表时就报 `disk I/O error`：它不支持先读后写的 `BEGIN`，写事务改成用 `BEGIN IMMEDIATE` 开始。别的 VFS 不变。
 - **随包附上第三方许可证:** `rx`、`rx-plugin-querycache`、`rx-plugin-sync`、`rx-admin-react`、`rx-adapter-sqlite`、`rx-adapter-sqliteai`、`rx-adapter-sqlite-wasm` 与 `rx-adapter-miniprogram` 的产物里带着第三方代码，包根的 `LICENSE` 现在附上对方的许可证全文。
 - **Supabase 参考 SQL（实体里没声明的列）:** 新建时由数据库填默认值，以前存成空的。
 - **Supabase 参考 SQL（按授权分区同步的表）:** 要删的那条远端已经没有时，推送不再以 `23502` 停住：两台设备先后删掉同一条、自己删成了却没收到答复、推送之前删掉又用原来的 id 恢复，都推得上去。以前停在这里的，服务端升级之后再推送一次就好。在子分支上新建的记录仍推不上去，合并回 `main` 再推送；在子分支上改过或删过、`main` 上已经先删掉并推送的记录，子分支也仍推不上去，见 [推送顺序](https://docs.aiao.io/docs/collaboration/sync#推送顺序)。

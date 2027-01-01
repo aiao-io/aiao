@@ -34,6 +34,8 @@ export interface LoadedWaSqliteClientRuntime {
   readonly sqlite3: SQLiteAPI;
   readonly vfs: SQLiteVFS;
   readonly lockPolicy?: string;
+  /** 写事务必须在开头就拿写锁：VFS 不支持先读后写的延迟事务（`OPFSWriteAheadVFS`）。 */
+  readonly requiresImmediateWrite?: boolean;
   readonly finalizeOpenStatements?: (database: number) => Promise<void>;
 }
 
@@ -68,6 +70,7 @@ export interface WaSqliteClientRuntime<TOptions extends object> {
 }
 
 const SHARED_HINT_LOCK_POLICY = 'shared+hint';
+const IMMEDIATE_BEGIN_SQL = 'BEGIN IMMEDIATE;';
 const WRITE_HINT_BEGIN_SQL = 'PRAGMA write_hint;\nBEGIN IMMEDIATE;';
 const WRITE_HINT_SYSTEM_MIGRATION_BEGIN_SQL = 'PRAGMA write_hint;\nBEGIN EXCLUSIVE;';
 
@@ -76,6 +79,7 @@ interface SQLiteConnection {
   readonly db: number;
   readonly vfs: SQLiteVFS;
   readonly lockPolicy?: string;
+  readonly requiresImmediateWrite?: boolean;
   readonly finalizeOpenStatements?: (database: number) => Promise<void>;
 }
 
@@ -224,13 +228,16 @@ export class WaSqliteClientBase<TOptions extends object> extends EventDispatcher
     this.#changeEventsMuted = muted;
   }
 
-  /** 获取当前 VFS 所需的事务开始语句。 */
+  /**
+   * 获取当前 VFS 所需的事务开始语句。
+   *
+   * @returns `shared+hint` 锁策略先发写提示再 `BEGIN IMMEDIATE`；不支持延迟写事务的 VFS 用 `BEGIN IMMEDIATE`；其余 `BEGIN`
+   */
   beginTransactionSql(): string {
     const state = this.#state;
-    if (state.status === 'ready' && state.connection.lockPolicy === SHARED_HINT_LOCK_POLICY) {
-      return WRITE_HINT_BEGIN_SQL;
-    }
-    return 'BEGIN;';
+    if (state.status !== 'ready') return 'BEGIN;';
+    if (state.connection.lockPolicy === SHARED_HINT_LOCK_POLICY) return WRITE_HINT_BEGIN_SQL;
+    return state.connection.requiresImmediateWrite ? IMMEDIATE_BEGIN_SQL : 'BEGIN;';
   }
 
   /** 获取系统迁移事务所需的最高强度锁语句。 */
@@ -334,7 +341,8 @@ export class WaSqliteClientBase<TOptions extends object> extends EventDispatcher
   }
 
   async #openConnection(dbName: string, options: TOptions, cacheSize: number): Promise<SQLiteConnection> {
-    const { sqlite3: sqlite, vfs, lockPolicy, finalizeOpenStatements } = await this.runtime.load(dbName, options);
+    const runtime = await this.runtime.load(dbName, options);
+    const { sqlite3: sqlite, vfs, lockPolicy, requiresImmediateWrite, finalizeOpenStatements } = runtime;
     const disposers: Array<() => Promise<void>> = [async () => vfs.close()];
     const dispose = async (cause: unknown): Promise<never> => {
       for (const disposer of disposers.reverse()) {
@@ -373,7 +381,7 @@ export class WaSqliteClientBase<TOptions extends object> extends EventDispatcher
         this.#pendingEvents.push({ type, dbName: databaseName, tableName, rowId: normalizeRowId(rowId) });
         this.#scheduleBatch();
       });
-      return { sqlite, db, vfs, lockPolicy, finalizeOpenStatements };
+      return { sqlite, db, vfs, lockPolicy, requiresImmediateWrite, finalizeOpenStatements };
     } catch (error) {
       return dispose(error);
     }
