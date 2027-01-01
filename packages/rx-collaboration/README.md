@@ -954,7 +954,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 - PostgREST 的 `max-rows` 不得小于 500（Supabase 默认 1000）：读取按 500 行一页，不足一页即认为读完。
 - 读取全部不加锁、不写库：投影与读取函数都是 STABLE 的只读查询。PostgREST 或 Realtime 暂不可用时，已解锁的分支照常本地编辑与排队，推送在读取失败时停止并提示，不伪报成功；恢复后按修订号补齐。
 
-Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）、`GET /catalog/manifest` 与 `GET /catalog/snapshot`（公开目录的版本清单与共享快照，根 US-248）与 `POST /workspaces/:teamId/:appId/commands`（Admin 专属命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。同一个地址的 `/teams/:teamId/apps/:appId` 之下是平台的命令入口（ADMIN-US-290 阶段 E2）：推送是 `commits`，变更请求的命令在 `pulls` 之下，主干保护是 `workbench/policy`，回执是 `receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。两侧由 `server/composite-handler.ts` 按路径分发。常设扩展只收带 Admin 信息（`meta.admin`）的命令：缺了它的请求，以及 Admin 没有的平台命令（单独改标题、改状态与改指来源的 `edit`、`draft`、`close`、`reopen`、`retarget`）一律被拒绝。
+Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）、`GET /catalog/manifest` 与 `GET /catalog/snapshot`（公开目录的版本清单与共享快照，根 US-248；Admin 模板已经改用自己的商城服务，这两个之后会删掉，`catalog: false` 照常能写）与 `POST /workspaces/:teamId/:appId/commands`（Admin 专属命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。同一个地址的 `/teams/:teamId/apps/:appId` 之下是平台的命令入口（ADMIN-US-290 阶段 E2）：推送是 `commits`，变更请求的命令在 `pulls` 之下，主干保护是 `workbench/policy`，回执是 `receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。两侧由 `server/composite-handler.ts` 按路径分发。常设扩展只收带 Admin 信息（`meta.admin`）的命令：缺了它的请求，以及 Admin 没有的平台命令（单独改标题、改状态与改指来源的 `edit`、`draft`、`close`、`reopen`、`retarget`）一律被拒绝。
 
 ### 健康检查与错误监控
 
@@ -1233,7 +1233,22 @@ export default {
 };
 ```
 
-应用有自己的迁移与夹具时，另给应用目录 `application` 与夹具模块 `fixtures`；完整的形状见包里 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。应用自己的服务还不能由它起。
+应用有自己的迁移与夹具时，另给应用目录 `application` 与夹具模块 `fixtures`；完整的形状见包里 `scripts/e2e-app.mjs` 与 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`。
+
+应用有自己的服务时登记在 `services`，它和协作服务一起起，运行模式也跟着 `ADMIN_E2E_COMMANDS`：
+
+```js
+services: [
+  {
+    name: 'my-service', // Edge Function 的函数名
+    prefix: '/my-api', // 每个产物所在的源上的地址前缀，转发时去掉
+    server: env => createMyServer(env), // Node 模式：交回还没有监听的 http.Server
+    functions: path.join(directory, 'supabase/functions') // Edge 模式：函数目录，构建好之后再起
+  }
+];
+```
+
+服务只拿到 `SUPABASE_URL`、`SUPABASE_ANON_KEY` 与 `ADMIN_ALLOWED_ORIGINS`，拿不到数据库口令与签名密钥；Edge 模式下每个服务单独一个容器。
 
 Playwright 的配置用到 `import.meta`，项目的 `package.json` 要写 `"type": "module"`：
 

@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { local, ports } from '../../deploy/scripts/lib/paths.mjs';
-import { api, apiUrl, apps, dashboard, dashboardUrl, devOrigins, host, stack, storefront } from './services.mjs';
+import {
+  api,
+  apiUrl,
+  apps,
+  dashboard,
+  dashboardUrl,
+  devOrigins,
+  host,
+  shop,
+  shopUrl,
+  stack,
+  storefront
+} from './services.mjs';
 
 const product = path.resolve(import.meta.dirname, '../..');
 const read = relative => readFile(path.join(product, relative), 'utf8');
@@ -50,8 +63,14 @@ describe('本地开发的固定入口', () => {
     for (const file of configs) assert.ok((await read(file)).includes(`?? '${apiUrl}'`), file);
   });
 
+  it('用户端开发服务器的 /shop-api 去掉前缀代理到商城服务，与部署的改写规则相同', () => {
+    const proxy = createRequire(import.meta.url)(path.join(product, 'apps/storefront/proxy.conf.cjs'))['/shop-api/**'];
+    assert.equal(proxy.target, shopUrl);
+    assert.deepEqual(proxy.pathRewrite, { '^/shop-api': '' });
+  });
+
   it('固定端口互不冲突，也不落在本地栈独占的 4500～4529', () => {
-    const fixed = [...apps.map(app => app.port), storefront.port, api.port, dashboard.port];
+    const fixed = [...apps.map(app => app.port), storefront.port, api.port, shop.port, dashboard.port];
     assert.equal(new Set(fixed).size, fixed.length);
     for (const port of fixed) assert.ok(port < 4500 || port > 4529, String(port));
   });
@@ -81,22 +100,27 @@ describe('本地开发的固定入口', () => {
 });
 
 describe('产品根 dev 目标的接线', () => {
-  it('等开发导航、协作命令服务、三端与用户端都就绪后再打开导航', async () => {
+  it('等开发导航、协作命令服务、商城服务、三端与用户端都就绪后再打开导航', async () => {
     const { targets } = await project('.');
     assert.deepEqual(targets.dev.dependsOn, [
       { target: 'dev-dashboard', waitFor: 'ready' },
       { target: 'dev-api', waitFor: 'ready' },
+      { target: 'dev-shop', waitFor: 'ready' },
       ...[...apps, storefront].map(app => ({ projects: [app.project], target: 'serve', waitFor: 'ready' }))
     ]);
   });
 
-  it('先查端口、构建协作包，再起本地栈；导航与命令服务都排在本地栈之后', async () => {
+  it('先查端口、构建协作包，再起本地栈；导航与两个服务都排在本地栈之后', async () => {
     const { targets } = await project('.');
     assert.deepEqual(targets['dev-stack'].dependsOn, [
       'dev-ports',
       { projects: ['rx-collaboration'], target: 'build' }
     ]);
     assert.deepEqual(targets['dev-api'].dependsOn, ['dev-stack']);
+    assert.deepEqual(targets['dev-shop'].dependsOn, [
+      'dev-stack',
+      { projects: ['rx-admin-template-shop-server'], target: 'build' }
+    ]);
     assert.deepEqual(targets['dev-dashboard'].dependsOn, ['dev-stack']);
   });
 
@@ -104,7 +128,8 @@ describe('产品根 dev 目标的接线', () => {
     const { targets } = await project('.');
     assert.deepEqual(targets['dev-dashboard'].readyWhen, { url: dashboardUrl });
     assert.deepEqual(targets['dev-api'].readyWhen, { url: `${apiUrl}/health` });
-    for (const name of ['dev', 'dev-dashboard', 'dev-api']) {
+    assert.deepEqual(targets['dev-shop'].readyWhen, { url: `${shopUrl}/catalog/manifest` });
+    for (const name of ['dev', 'dev-dashboard', 'dev-api', 'dev-shop']) {
       assert.equal(targets[name].continuous, true, name);
       assert.equal(targets[name].cache, false, name);
       assert.equal(targets[name].options.readyWhen, undefined, name);

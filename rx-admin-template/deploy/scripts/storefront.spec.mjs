@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { frameworks, localRoot, ports, productRoot, storefrontPath } from './lib/paths.mjs';
+import { frameworks, nginxConf, ports, productRoot, shopFunction, storefrontPath } from './lib/paths.mjs';
 import { checkStorefront, storefrontBuildCommand, storefrontServiceWorker } from './lib/stack.mjs';
 
 const supabaseUrl = 'http://127.0.0.1:4500';
@@ -24,9 +24,11 @@ async function releaseFixture(t, base = storefrontPath) {
 
 const html = body => new Response(body, { headers: { 'content-type': 'text/html' } });
 const script = () => new Response('export {};', { headers: { 'content-type': 'application/javascript' } });
+const shared = { 'cache-control': 'public, max-age=0, s-maxage=30' };
+const catalog = { backendId: '8b0f4cbe-5d1c-4c35-9a1e-6a9b6e1a0001', versions: { 'public:PublishedCatalogItem': 0 } };
 
 /**
- * 静态站点的替身：子路径下的首页、脚本、离线外壳的 Service Worker 与同源的公开配置；子路径下没有对应文件的地址回到 `route` 给的页面，
+ * 静态站点的替身：子路径下的首页、脚本、离线外壳的 Service Worker，同源的公开配置与公开目录的版本清单；子路径下没有对应文件的地址回到 `route` 给的页面，
  * 子路径之外是管理端的外壳。
  */
 const site =
@@ -34,7 +36,8 @@ const site =
     index = shell(storefrontPath),
     route = shell(storefrontPath),
     worker = script,
-    config = { supabaseUrl, supabaseKey: anonKey }
+    config = { supabaseUrl, supabaseKey: anonKey },
+    manifest = () => Response.json(catalog, { headers: shared })
   } = {}) =>
   async input => {
     const url = new URL(input);
@@ -43,12 +46,13 @@ const site =
     if (url.pathname === `${storefrontPath}main-ABC.js`) return script();
     if (url.pathname === `${storefrontPath}${storefrontServiceWorker}`) return worker();
     if (url.pathname === '/collaboration-api/config') return Response.json(config);
+    if (url.pathname === '/shop-api/catalog/manifest') return manifest();
     if (url.pathname.startsWith(storefrontPath)) return html(route);
     return html(adminShell);
   };
 
 describe('用户端在静态站点子路径下的核对（第 7 步对预览、第 8 步对当前版本）', () => {
-  it('首页是本次发布的、按子路径构建、子路径下的地址回到用户端、脚本与离线外壳按 JavaScript 下发、同源公开配置正确', async t => {
+  it('首页是本次发布的、按子路径构建、子路径下的地址回到用户端、脚本与离线外壳按 JavaScript 下发、同源的公开配置与公开目录正确', async t => {
     const release = await releaseFixture(t);
     const requested = [];
     const fetcher = site();
@@ -63,9 +67,11 @@ describe('用户端在静态站点子路径下的核对（第 7 步对预览、�
       route: 'ok',
       script: 'main-ABC.js',
       serviceWorker: 'ok',
-      config: 'ok'
+      config: 'ok',
+      catalog: 'ok'
     });
     assert.ok(requested.includes('/collaboration-api/config'), '公开配置要经同一个源的改写取');
+    assert.ok(requested.includes('/shop-api/catalog/manifest'), '公开目录要经同一个源的改写取');
     assert.ok(requested.includes(`${storefrontPath}${storefrontServiceWorker}`));
   });
 
@@ -112,6 +118,28 @@ describe('用户端在静态站点子路径下的核对（第 7 步对预览、�
         /用户端经 .* 取到的公开配置不对/
       );
   });
+
+  it('公开目录的版本清单读不到、落到了页面的回退、内容不对，或丢了共享缓存的头：失败并写明地址', async t => {
+    const release = await releaseFixture(t);
+    const broken = [
+      () => Response.json({ code: 'BOOT_ERROR' }, { status: 503 }),
+      () => html(adminShell),
+      () => new Response('<html>', { headers: shared }),
+      () => Response.json({ ...catalog, versions: {} }, { headers: shared }),
+      () => Response.json({ ...catalog, backendId: '' }, { headers: shared }),
+      () => Response.json(catalog)
+    ];
+    for (const manifest of broken)
+      await assert.rejects(
+        checkStorefront({ origin, release, supabaseUrl, anonKey }, site({ manifest })),
+        /用户端经 .*\/shop-api\/catalog\/manifest 取不到公开目录的版本清单/
+      );
+    // 站点没有这条改写时答的是页面：200，看内容类型才认得出
+    await assert.rejects(
+      checkStorefront({ origin, release, supabaseUrl, anonKey }, site({ manifest: () => html(adminShell) })),
+      /版本清单：200 text\/html$/
+    );
+  });
 });
 
 describe('子路径、构建、站点配置与用户端源码一致', () => {
@@ -124,7 +152,7 @@ describe('子路径、构建、站点配置与用户端源码一致', () => {
   });
 
   it('nginx 在三端的每个端口上把子路径交给同一状态（current / staged）的 web/storefront', async () => {
-    const conf = await readFile(path.join(localRoot, 'nginx.conf'), 'utf8');
+    const conf = await readFile(nginxConf, 'utf8');
     const state = conf.match(/map \$server_port \$release_state \{([^}]*)\}/)?.[1];
     assert.ok(state, '缺少端口到发布状态的映射');
     for (const framework of frameworks) {
@@ -144,12 +172,26 @@ describe('子路径、构建、站点配置与用户端源码一致', () => {
     assert.match(internal, /try_files \$uri \$uri\/ \/storefront\/index\.html;/);
   });
 
-  it('用户端注册的离线外壳脚本与核对的是同一个文件，公开配置是同源的绝对路径', async () => {
+  it('nginx 把 /collaboration-api/ 与 /shop-api/ 改写到各自的函数，去掉站点的前缀', async () => {
+    const conf = await readFile(nginxConf, 'utf8');
+    for (const [prefix, name] of [
+      ['/collaboration-api/', 'admin-collaboration'],
+      ['/shop-api/', path.basename(shopFunction)]
+    ]) {
+      const location = conf.match(new RegExp(`location ${prefix} \\{([^}]*)\\}`))?.[1];
+      assert.ok(location, `缺少 ${prefix} 的 location`);
+      assert.ok(location.includes(`rewrite ^${prefix}(.*)$ /functions/v1/${name}/$1 break;`), prefix);
+      assert.match(location, /proxy_pass \$gateway;/);
+    }
+  });
+
+  it('用户端注册的离线外壳脚本与核对的是同一个文件，公开配置与公开目录是同源的绝对路径', async () => {
     const storefront = path.join(productRoot, 'apps', 'storefront');
     const shellSource = await readFile(path.join(storefront, 'src', 'app', 'data', 'offline-shell.ts'), 'utf8');
     assert.ok(shellSource.includes(`'${storefrontServiceWorker}'`));
     await readFile(path.join(storefront, 'public', storefrontServiceWorker));
-    const { configPath } = JSON.parse(await readFile(path.join(storefront, 'app.config.json'), 'utf8'));
-    assert.match(configPath, /^\/collaboration-api\//);
+    const config = JSON.parse(await readFile(path.join(storefront, 'app.config.json'), 'utf8'));
+    assert.match(config.configPath, /^\/collaboration-api\//);
+    assert.match(config.catalogPath, /^\/shop-api\//);
   });
 });

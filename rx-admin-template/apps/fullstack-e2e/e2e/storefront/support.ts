@@ -477,7 +477,7 @@ export async function autoSyncEvery(page: Page, seconds: number): Promise<void> 
 }
 
 /**
- * 让服务端对这一页不可达：Supabase 的全部请求失败，协作服务上公开目录的版本清单与共享快照（US-248）也失败。
+ * 让服务端对这一页不可达：Supabase 的全部请求失败，商城服务上公开目录的版本清单与共享快照（US-248）也失败。
  *
  * @remarks
  * 访客库同步过之后先看版本清单，清单说本机已是最新就不碰 Supabase；只挡 Supabase 时访客那一轮照样成功，模拟不出服务端不可达。
@@ -485,7 +485,7 @@ export async function autoSyncEvery(page: Page, seconds: number): Promise<void> 
  * @returns 恢复
  */
 export async function blockServer(page: Page, shop: Shop): Promise<() => Promise<void>> {
-  const patterns = [`${shop.fixture.supabaseUrl}/**`, '**/collaboration-api/catalog/**'];
+  const patterns = [`${shop.fixture.supabaseUrl}/**`, '**/shop-api/catalog/**'];
   const handler = (route: Parameters<Parameters<Page['route']>[1]>[0]) => route.abort('connectionrefused');
   for (const pattern of patterns) await page.route(pattern, handler);
   return async () => {

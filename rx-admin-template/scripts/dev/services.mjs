@@ -16,7 +16,8 @@ export const apps = [
 ];
 
 /**
- * 用户端（ADMIN-US-283）的开发服务器：Angular 一个页面，`/collaboration-api` 同样代理到协作命令服务（只读公开配置）。
+ * 用户端（ADMIN-US-283）的开发服务器：Angular 一个页面，`/collaboration-api` 同样代理到协作命令服务（只读公开配置），`/shop-api` 代理到
+ * 商城服务（公开目录）。
  * 4209 是开发导航，用户端用 4210。
  */
 export const storefront = {
@@ -29,14 +30,18 @@ export const storefront = {
 /** 协作命令服务（Node 入口），三端开发服务器 `/collaboration-api` 的默认代理目标。 */
 export const api = { name: '协作命令服务', port: 8088 };
 
+/** 商城服务（ADMIN-US-293，Node 入口），用户端开发服务器 `/shop-api` 的默认代理目标。 */
+export const shop = { name: '商城服务', port: 8089 };
+
 /** 开发导航：服务入口、测试账号与验证码、连接信息和常用命令。 */
 export const dashboard = { name: '开发导航', port: 4209 };
 
 export const appUrl = app => `http://${host}:${app.port}`;
 export const apiUrl = `http://${host}:${api.port}`;
+export const shopUrl = `http://${host}:${shop.port}`;
 export const dashboardUrl = `http://${host}:${dashboard.port}/`;
 
-/** 浏览器打开三端与用户端开发服务器时的来源：网关 CORS 与协作命令服务都按这一份放行。 */
+/** 浏览器打开三端与用户端开发服务器时的来源：网关 CORS、协作命令服务与商城服务都按这一份放行。 */
 export const devOrigins = [...apps, storefront].flatMap(app => [
   `http://127.0.0.1:${app.port}`,
   `http://localhost:${app.port}`

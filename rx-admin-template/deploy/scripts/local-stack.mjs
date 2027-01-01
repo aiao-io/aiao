@@ -8,6 +8,7 @@
  *    （密钥文件放在 700 的 private/）；
  * 3. 检查 4500～4515 没有被别的进程占用（本栈自己发布的端口除外）；
  * 4. 先起数据库与收件服务，按 `.env.local` 同步 Supabase 内置角色的口令（数据卷来自上一次时也对得上），再起其余服务并等待健康；
+ *    栈已在运行时，Kong 的配置变了就重启它，`nginx.conf` 变了静态站点的容器会重建（见 `lib/process.mjs` 的 `compose`）；
  * 5. 在 Auth 里建好初始管理员（已验证邮箱），ID 记进 `.state/stack.json`，供发布流水线的初始化步骤使用。
  * `up --reset-data` 在启动前删除本栈的数据卷并重建收件容器。
  * down：`docker compose down`，保留数据卷与 `.state/`；`--volumes` 连数据卷与 `.state/` 一起删除（`.env.local` 保留）。
