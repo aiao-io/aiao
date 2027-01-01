@@ -2297,6 +2297,21 @@ describe('需要处理的条目卡片与动作（ADMIN-US-232）', () => {
     expect(q('attention-details')).not.toBeNull();
   });
 
+  it('展开着的技术详情在刷新之后仍展开，收起之后仍收起，焦点留在它上面', async () => {
+    const { q, set, settle } = setup({ scene: { attention: [divergedItem()], diverged: true } });
+    await settle();
+    const details = () => q('attention-details') as HTMLDetailsElement;
+    for (const open of [true, false]) {
+      const before = details();
+      before.open = open;
+      before.querySelector('summary')!.focus();
+      set({ online: !open });
+      expect(details()).not.toBe(before);
+      expect(details().open).toBe(open);
+      expect(document.activeElement).toBe(details().querySelector('summary'));
+    }
+  });
+
   it('另存为新分支：确认框写明会上传的修改项数与谁能看到，名称默认「原分支名（分叉）」；取消不执行，确认后交给内核并写出结果（AC#2）', async () => {
     const { host, q, workbench, settle } = setup({
       scene: { attention: [divergedItem()], diverged: true, pushable: 3 }

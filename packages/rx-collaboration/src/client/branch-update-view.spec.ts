@@ -6,7 +6,7 @@ import type { CommitContent, CommitSummary } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { priorHistoryDialog, type PriorHistorySource } from './branch-update-view.js';
 import type { HistoryBranch } from './commit-history.js';
-import type { ModalDialog } from './elements.js';
+import { closeModals, type ModalDialog } from './elements.js';
 import { press, pressDown } from './press.testing.js';
 import { useTranslation } from './translate.js';
 import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
@@ -121,6 +121,19 @@ describe('更新前的历史（ADMIN-US-256 步骤三，AC#3）', () => {
     expect(source.commitHistory).toHaveBeenCalledTimes(reads);
   });
 
+  it('点标题栏的叉，或协作界面卸载时一并关掉：控制器再来变化不再读历史', () => {
+    const { source, dialog } = setup();
+    const cross = () => dialog()!.querySelector<HTMLButtonElement>('[data-testid="dialog-close"]')!.click();
+    for (const shut of [cross, closeModals]) {
+      priorHistoryDialog(source, 't1');
+      shut();
+      expect(dialog()).toBeNull();
+      const reads = vi.mocked(source.commitHistory).mock.calls.length;
+      source.dispatchEvent(changed());
+      expect(source.commitHistory).toHaveBeenCalledTimes(reads);
+    }
+  });
+
   it('更新前的历史只读，没有恢复或编辑入口，可沿接替关系往前翻', async () => {
     const { source, dialog } = setup();
     priorHistoryDialog(source, 't1');
@@ -182,6 +195,8 @@ describe('更新前的历史（ADMIN-US-256 步骤三，AC#3）', () => {
       source.dispatchEvent(changed());
       expect(frames()[index]).not.toBe(before);
       expect(document.activeElement).toBe(frames()[index]);
+      // 展开着的完整数据重绘之后仍展开，不是内容在、却收着
+      expect(frames()[1]!.closest('details')!.open).toBe(true);
     }
   });
 

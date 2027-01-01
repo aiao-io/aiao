@@ -35,6 +35,7 @@ import type { AttentionAction, AttentionItem } from './attention.js';
 import { routerPath, siteHref, trimTrailingSlashes } from './base-path.js';
 import { changeRequestPath, changeRequestsPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
+import { OpenDisclosures } from './disclosure.js';
 import {
   adopt,
   badge,
@@ -323,6 +324,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   const root = element('section', '', '');
   root.dataset['testid'] = 'my-changes';
   const top = element('div', '', 'flex min-w-0 flex-col');
+  /** 条目卡片上展开着的技术详情：卡片每次重绘都换成新的。 */
+  const details = new OpenDisclosures(top);
   const sidebarTop = element('div', '', 'flex min-w-0 shrink-0 flex-col');
   // 列表收缩包裹（不撑满左栏）：提交没几条时高度跟随真实条数、推送框紧贴内容；多时收缩到可用空间、内部滚动，推送框仍贴底
   const sidebarList = element('div', '', 'min-h-0 min-w-0 shrink overflow-y-auto');
@@ -394,7 +397,9 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     sidebarList.classList.toggle('overscroll-y-contain', splitHistory);
     main.classList.toggle('overscroll-y-contain', splitHistory);
     const attention = embedded ? null : attentionView(state);
+    details.remember();
     top.replaceChildren(...(attention ? [attention] : []));
+    details.restore();
     columns.className =
       narrow ?
         'flex min-w-0 flex-col border-t border-base-300'
