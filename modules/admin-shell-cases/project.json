@@ -10,7 +10,14 @@
   "tags": ["js-lib"],
   "targets": {
     "build": {
-      "inputs": ["default", "^production"]
+      "// command": "自动推断的 tsc --build 会顺着 references 重写 rx-admin、rx、utils 的 dist，别的项目这时在构建就会读到写了一半的声明文件。",
+      "executor": "nx:run-commands",
+      "inputs": ["default", "^production"],
+      "outputs": ["{projectRoot}/dist", "{projectRoot}/out-tsc/tsconfig.lib.tsbuildinfo"],
+      "options": {
+        "cwd": "modules/admin-shell-cases",
+        "command": "tsc -p tsconfig.lib.json"
+      }
     }
   }
 }
