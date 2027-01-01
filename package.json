@@ -51,6 +51,7 @@
     "publish-local": "nx release publish --registry=http://localhost:4873",
     "publish:sequential": "node scripts/publish-sequential.mjs",
     "release:preflight": "node scripts/release-preflight.mjs",
+    "release:trust": "node scripts/npm-trust.mjs",
     "reset": "nx reset",
     "test-all": "node scripts/test-all.mjs affected -t lint typecheck test test-memory test-browser build audit-lazy-backend e2e --output-style=static --skipRemoteCache --nxBail",
     "test-all:log": "node ./scripts/test-all-log.mjs",

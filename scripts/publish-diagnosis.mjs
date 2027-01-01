@@ -1,5 +1,5 @@
 /**
- * 把 `pnpm publish` 的报错翻译成「原因 + 下一步」。
+ * 把 `pnpm publish`（本机）与 `npm publish`（发布流水线）的报错翻译成「原因 + 下一步」。
  *
  * npm 的报错常常不指向真因：登录失效时回的是 404，2FA 过不去时只说「需要额外验证」。
  * 规则按顺序匹配，先命中先用；认不出的直说认不出，不猜。
@@ -67,4 +67,37 @@ export function explainPublishFailure({ stderr, queryLogin }) {
   const rule = RULES.find(([pattern]) => pattern.test(text));
   if (!rule) return { alreadyPublished: false, reason: '没有识别出原因。', next: '看 pnpm 的原始报错。' };
   return { alreadyPublished: false, reason: rule[1], next: rule[2] };
+}
+
+const RERUN_JOB = '到这次运行的页面点 Re-run failed jobs，已发布的包会自动跳过。';
+
+const NOT_TRUSTED = {
+  reason:
+    'npm 没有认这次运行。常见的几种：没有登记；登记后 2 天内没有发布成功，失效了；登记里的仓库、publish.yml 或 npm 环境与这次运行不一致；登记没有带发布权限。',
+  next: `在本机运行 pnpm release:trust --recreate <没发的包>，再${RERUN_JOB}`
+};
+
+const PIPELINE_RULES = [
+  [/code (ENEEDAUTH|E401|E403|E404)\b/, NOT_TRUSTED.reason, NOT_TRUSTED.next],
+  [/code E409\b/, 'registry 还在处理这个包的上一次发布。', `等几分钟，${RERUN_JOB}`],
+  [/code E413\b/, '包的体积超过了 registry 的上限。', '用 pnpm pack 看包里有什么，去掉不该发布的文件。'],
+  [/code E429\b/, '请求太频繁，被 registry 限流。', `等几分钟，${RERUN_JOB}`],
+  [/code E5\d\d\b/, 'registry 服务异常。', `稍后${RERUN_JOB}npm 的状态见 https://status.npmjs.org`],
+  [/code (ECONN\w+|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/, '连不上 registry。', RERUN_JOB]
+];
+
+/**
+ * 解释发布流水线里一次失败的 `npm publish`。那里没有登录，凭据由 npm 按 trusted publishing 的登记现场换取。
+ *
+ * @param {string} stderr npm 的错误输出，要带 `--loglevel=verbose`：换凭据失败的原因只在这一级
+ * @returns {{ alreadyPublished: boolean, reason: string, next: string }}
+ */
+export function explainPipelineFailure(stderr) {
+  if (ALREADY_PUBLISHED.test(stderr)) {
+    return { alreadyPublished: true, reason: 'registry 上已有这个版本。', next: '不用重发。' };
+  }
+  const rule = PIPELINE_RULES.find(([pattern]) => pattern.test(stderr));
+  if (!rule) return { alreadyPublished: false, reason: '没有识别出原因。', next: '看 npm 的原始报错。' };
+  const refused = /oidc (Fail.*)/.exec(stderr)?.[1];
+  return { alreadyPublished: false, reason: refused ? `${rule[1]}npm 说：${refused}` : rule[1], next: rule[2] };
 }

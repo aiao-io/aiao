@@ -1,11 +1,10 @@
-import { migrationsDirectory, teamSqlDirectory } from '@aiao/rx-collaboration/server';
+import { migrationsDirectory, teamScripts, teamSqlDirectory } from '@aiao/rx-collaboration/server';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { collaborationRoot, shopRoot } from './lib/paths.mjs';
+import { shopRoot } from './lib/paths.mjs';
 import {
   installedSql,
   migrationManifest,
@@ -55,8 +54,6 @@ describe('迁移清单（ADMIN-US-290 AC#1）', () => {
   });
 
   it('清单里的团队 SQL 就是协作包的安装清单装的那七个文件', async () => {
-    const installer = path.join(collaborationRoot, 'dist', 'server', 'install.js');
-    const { teamScripts } = await import(pathToFileURL(installer).href);
     assert.deepEqual(await teamSqlFiles(), teamScripts);
   });
 });

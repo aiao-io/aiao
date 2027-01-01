@@ -20,7 +20,9 @@ owner: jimmy
 - [x] Electron 主进程托管 PGlite data directory 与跨 IPC 事务
 - [x] `rx-plugin-storage` 文件内容落入桌面应用数据目录（Electron 先行，Tauri 随 US-210）
 - [x] 微信小程序逻辑层的实验性 wa-sqlite 路径纳入门禁与公开能力矩阵
-- [ ] 多端小程序宿主：先抽平台无关 host，再按可行性门禁放行支付宝 / 抖音 / 百度 / QQ
+- [ ] 小程序只支持微信，移除抖音与支付宝宿主（[US-251](../stories/adapter/US-251-miniprogram-wechat-only.md)）；构建配置一行接入，在微信开发者工具里走查通过（[US-219](../stories/adapter/US-219-taro-plugin.md)）
+- [ ] 默认推荐的浏览器适配器自带全文搜索（[US-252](../stories/adapter/US-252-default-adapter-sqlite-wasm.md)）
+- [ ] Electron 与 Tauri 的本地数据库支持全文搜索（[US-255](../stories/adapter/US-255-desktop-full-text-search.md)，立项池）
 - [x] QueryCache 生产路径：`getRepository` / EntityManager 在 `SyncType.QueryCache` 时走 `QueryCacheEngine`（`@aiao/rx-plugin-querycache`，需同时装 history / sync 两个插件；远端权威 + sqlite 行缓存）
 - [x] HTTP 远程适配器：已有 REST API 可挂 `adapter:remote`，本地 sqlite 独立注册为行缓存
 - [x] HTTP 协议文档的可执行验收：参考后端 + 真实 fetch 证明 `http-protocol.md` 可互通
@@ -52,8 +54,10 @@ owner: jimmy
 - [US-208 Electron PGlite 数据目录与事务宿主](../stories/adapter/US-208-electron-pglite-data-directory.md) — 从 US-207 拆出，依赖其抽出的 host 契约；不含 Tauri
 - [US-210 Tauri 连接应用作用域 SQLite 文件](../stories/adapter/US-210-tauri-sqlite-local-database.md) — 桌面本地 SQLite 的 Tauri 半边：自写 Rust command 持有 `rusqlite::Connection`
 - [US-209 微信小程序 wa-sqlite 适配器](../stories/adapter/US-209-miniprogram-adapter.md) — 实验性平台扩展，仅微信逻辑层
-- [US-211 多端小程序宿主](../stories/adapter/US-211-multi-miniprogram-platforms.md) — US-209 的后续：抽 host 后按可行性门禁逐个放行非微信平台
-- [US-219 Taro 插件一行接入小程序 adapter 的构建配置](../stories/adapter/US-219-taro-plugin.md) — US-209 / US-211 的接入面：demo 里的构建前提搬进 `@aiao/rx-taro`，不扩大平台支持面
+- [US-219 Taro 插件一行接入小程序 adapter 的构建配置](../stories/adapter/US-219-taro-plugin.md) — US-209 的接入面：demo 里的构建前提搬进 `@aiao/rx-taro`，不扩大平台支持面
+- [US-251 小程序只支持微信](../stories/adapter/US-251-miniprogram-wechat-only.md) — 移除抖音、支付宝宿主与专用应用；破坏性改动，随 0.1.0
+- [US-252 默认推荐的浏览器适配器换成 sqlite-wasm](../stories/adapter/US-252-default-adapter-sqlite-wasm.md) — 先量体积与打开时间再换；不弃用任何适配器
+- [US-255 桌面数据库支持全文搜索](../stories/adapter/US-255-desktop-full-text-search.md) — 宿主注册中文分词函数后放行；立项池
 - [US-504 Electron 本地文件存储](../stories/plugin/US-504-electron-local-file-storage.md) — 文件内容落 `userData/rx-files`，与桌面 SQLite 同一备份域；窄接口 `StorageFilesystem` + host 侧仲裁路径锁 + `StorageBackendError { code }`
 - [US-505 Tauri 本地文件存储](../stories/plugin/US-505-tauri-local-file-storage.md) — US-504 的 Tauri 半边；被 US-210 门禁的只有 AC#1 / #7，其余可独立交付
 - [US-020 将 QueryCache 接入统一 Repository](../stories/core/US-020-querycache-repository.md) — 让 `SyncType.QueryCache` 从空操作变成生产真；两阶段（接线 → 缓存质量）；不 inherit US-203 AC#6
@@ -100,3 +104,11 @@ owner: jimmy
 > US-030 归本 Epic 而非 epic-001 / epic-005：那两个 Epic 都已 `Done`，不得持有未完成故事；
 > 它从 BOM 领域 Epic（原 epic-009，已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)）拆出，因为这四类约束能力与 BOM 场景无关，
 > 埋在 BOM Epic 里会让它只能等 BOM 的驱动场景。
+
+## 撤回的故事
+
+owner 2026-12-31 决定小程序只支持微信，撤回一条并归档，编号不再复用，正文保留在 `requirements/archive/`：
+
+- [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](../archive/adapter/US-211-multi-miniprogram-platforms.md)：抖音与支付宝做到了开发者工具与 iOS 真机，Android 一直没有验证，仓库里没有登记使用方；继续维护要为每个平台单独准备设备与走查。它抽出的平台无关宿主契约留给微信继续用；两个平台的代码由 [US-251](../stories/adapter/US-251-miniprogram-wechat-only.md) 移除，在那之前的发布版本里仍然能用。重新立项的条件：有具名的使用方要上线某个平台，并能提供 Android 与 iOS 真机。
+
+重新立项时新开编号，不把归档文件移回 `stories/`。

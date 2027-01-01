@@ -72,8 +72,8 @@
 ## 5. 版本级别决策
 
 - 提交遵循 [Conventional Commits](https://www.conventionalcommits.org/)：`fix:`→补丁，`feat:`→次版本，`feat!:` / `BREAKING CHANGE:`→主版本。
-- 版本号由 Nx Release 推算（`nx.json` › `release.version.conventionalCommits`），**发布本身由 owner 手工执行**，
-  不进 CI，也没有自动发布 workflow（见 [release-plan](release-plan.md)）。
+- 版本号由 Nx Release 推算（`nx.json` › `release.version.conventionalCommits`），**什么时候发由 owner 决定**：
+  在发布标签上手动运行 `publish.yml`，审批之后才发布（见 [release-plan](release-plan.md)）。
   **0.x 例外**：nx 的 `adjustSemverBumpsForZeroMajorVersion` 默认为 `true`，major 为 0 时 `feat:` 实际落 patch，
   推算结果可能撞上已发布版本，所以 0.0.x 阶段版本号由 owner 显式指定（0.0.26 即如此）；
   改该开关是全仓库版本策略决定，不随发布顺手做。
@@ -93,7 +93,7 @@
 
 | 能力                                                          | 为什么是实验性                                                                                                           |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `@aiao/rx-adapter-miniprogram` 整包                           | 微信 / 抖音 / 支付宝逻辑层（抖音与支付宝 Android 真机未验证，US-211）、强制单连接、不保证崩溃恢复（US-209）              |
+| `@aiao/rx-adapter-miniprogram` 整包                           | 微信 / 抖音 / 支付宝逻辑层（抖音与支付宝 Android 真机未验证，将由 US-251 移除）、强制单连接、不保证崩溃恢复（US-209）    |
 | `@aiao/rx-taro` 整包                                          | 依赖 Taro 未文档化的 `modifyRunnerOpts` 配置形状，只承诺 Taro 4.3.x；`./vite` 的支付宝组装只覆盖一部分构建前提（US-219） |
 | `@aiao/rx-adapter-http` 的 `changeFeed`（SSE 变更通知）       | 缺省关闭；协议只有参考后端一个实现                                                                                       |
 | `@aiao/rx-plugin-search` 在 `wa-sqlite` / 小程序上的 FTS      | backend-registry 登记为 `unverified`，抛 `SearchUnsupportedAdapterError`，转正要重编 wasm 或真机实测                     |

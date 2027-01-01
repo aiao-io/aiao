@@ -593,8 +593,9 @@ test('每次都列出排除了哪些仓库与理由，候选版也列', async ()
 });
 
 test('没有跳过检查的参数', () => {
-  assert.deepEqual(parseArgs([]), { help: false });
+  assert.deepEqual(parseArgs([]), { help: false, report: false });
   assert.equal(parseArgs(['--help']).help, true);
+  assert.deepEqual(parseArgs(['--report']), { help: false, report: true });
   for (const argument of ['--skip', '--force', '--scan', '--allow-missing=app']) {
     assert.throws(() => parseArgs([argument]), /未知参数/);
   }

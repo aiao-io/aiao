@@ -41,7 +41,7 @@
 | 运行时 | 浏览器 (OPFS/IDB) + Node 26+ + Electron + Tauri               |
 
 > [!NOTE]
-> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [185/210 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
+> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [185/222 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
 支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/aiao/issues/new?template=question.yml)。
 
@@ -189,10 +189,10 @@ aiao/
 
 ### 实现与验收中的范围
 
-| 范围                                                                                                                                                                  | 当前状态                                                              |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [P2P 文件共享](requirements/epics/epic-013-p2p-file-share.md)                                                                                                         | 浏览器协议、会话与参考应用已验收；Electron / Tauri 宿主接入尚未开工。 |
-| [多端小程序（US-211）](requirements/stories/adapter/US-211-multi-miniprogram-platforms.md)与[Taro 插件（US-219）](requirements/stories/adapter/US-219-taro-plugin.md) | 实验性支持，设备证据与当前 Taro 版本的外部安装验收仍待补齐。          |
+| 范围                                                                                                                                                                    | 当前状态                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [P2P 文件共享](requirements/epics/epic-013-p2p-file-share.md)                                                                                                           | 浏览器协议、会话与参考应用已验收；Electron / Tauri 宿主接入尚未开工。                                        |
+| [小程序只支持微信（US-251）](requirements/stories/adapter/US-251-miniprogram-wechat-only.md)与[Taro 插件（US-219）](requirements/stories/adapter/US-219-taro-plugin.md) | 微信为实验性支持；已发布的抖音与支付宝宿主计划在 0.1.0 移除。Taro 插件还差微信开发者工具走查与外部安装验收。 |
 
 ## 基于 AiaoRX 的应用
 
