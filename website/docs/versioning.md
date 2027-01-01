@@ -49,7 +49,10 @@ npm install --save-exact @aiao/rx
 **把用到的 `@aiao/*` 全部钉在同一个精确版本，升级时一起改。** 不要靠包管理器发现混用：
 
 - **插件比核心新**（或不在同一段范围里）：npm 报 `ERESOLVE`，装不上；pnpm 默认只给一行警告，照样装完。要让 pnpm 也停下，在 `pnpm-workspace.yaml` 写 `strictPeerDependencies: true`，这时报 `ERR_PNPM_PEER_DEP_ISSUES`。
+- **核心是候选版时，pnpm 会漏报。** 它安装时判 peer，结果相当于把核心的 `-rc.N` 去掉再比。核心 `0.1.0-rc.1` 配插件 `0.1.0-rc.2` 或 `0.1.0`，照上表不放行，pnpm 却没有警告，写了 `strictPeerDependencies: true` 也照样装完；npm 仍报 `ERESOLVE`。
 - **核心比插件新，但还在范围里**（例如核心 `0.1.1`、插件 `0.1.0`）：npm 与 pnpm 都不提示。
+
+这是 npm 11 与 pnpm 12 的表现。`pnpm peers check` 能查出上面候选版的那两种；核心 `0.1.1` 或 `0.1.1-rc.1` 配插件 `0.1.0`，它也查不出。要确认没有混用，照下面第 2 步看版本号是不是全相同。
 
 **没有写进 `package.json` 的包，钉不住。** 例如只钉了 `@aiao/rx` 与插件，它们带进来的 `@aiao/utils` 仍按 `^` 解析；`0.1.x` 与候选版的包，重新解析时它可能换成后面的版本。做法是：
 

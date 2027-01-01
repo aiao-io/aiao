@@ -49,7 +49,10 @@ A `0.0.x` package therefore accepts only its own version. Packages from `0.1.x` 
 **Pin every `@aiao/*` package you use to the same exact version, and change them all together when you upgrade.** Do not rely on the package manager to notice a mix:
 
 - **A plugin newer than core** (or in a different range): npm stops with `ERESOLVE`. pnpm prints one warning by default and finishes the install. To make pnpm stop too, set `strictPeerDependencies: true` in `pnpm-workspace.yaml`; it then fails with `ERR_PNPM_PEER_DEP_ISSUES`.
+- **When core is a release candidate, pnpm can miss a mix.** During an install it checks peers as if the `-rc.N` of core were not there. Core `0.1.0-rc.1` with a plugin at `0.1.0-rc.2` or `0.1.0` is outside the range in the table above, yet pnpm prints no warning, and the install finishes even with `strictPeerDependencies: true`. npm still stops with `ERESOLVE`.
 - **Core newer than a plugin but still in range** (for example core `0.1.1` with a plugin at `0.1.0`): neither npm nor pnpm says anything.
+
+This is how npm 11 and pnpm 12 behave. `pnpm peers check` finds the two release candidate cases above, but not core `0.1.1` or `0.1.1-rc.1` with a plugin at `0.1.0`. To be sure nothing is mixed, compare the version numbers as in step 2 below.
 
 **Packages that are not in your `package.json` are not pinned.** If you pin only `@aiao/rx` and a plugin, the `@aiao/utils` they bring in is still resolved through `^`. With `0.1.x` and release candidates, it can move to a later version whenever dependencies are resolved again. To avoid that:
 
