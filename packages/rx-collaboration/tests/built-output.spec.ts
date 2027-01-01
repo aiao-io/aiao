@@ -130,4 +130,8 @@ describe('普通 Node 按包名加载脚本与 Playwright 用的入口', () => {
       ])
     );
   });
+
+  it('./server 带着安装清单的团队 SQL 与它的根目录：应用拿自己记进发布清单的那份与它比对，不按路径载入构建产物里的文件', async () => {
+    expect(await exportsOf('./server')).toEqual(expect.arrayContaining(['teamScripts', 'teamSqlDirectory']));
+  });
 });
