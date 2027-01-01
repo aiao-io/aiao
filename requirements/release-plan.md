@@ -133,7 +133,7 @@ owner 2026-12-31 定：不等[模板拆分](../rx-admin-template/requirements/pl
 
 三个图 hook 从 `@aiao/rx-{angular,react,vue}` 搬进 `@aiao/rx-plugin-graph-{angular,react,vue}`，框架包不再要求安装 `@aiao/rx-plugin-graph`（[US-503](stories/plugin/US-503-graph-data.md) AC#7）。这是破坏性改动，换线步骤见[图绑定拆包](../website/docs/migration/graph-bindings-split.md)。
 
-- **首发 3 个包**：`@aiao/rx-plugin-graph-angular`、`@aiao/rx-plugin-graph-react`、`@aiao/rx-plugin-graph-vue`。npm 只能给已有的包登记自动发布，[#98](https://github.com/aiao-io/aiao/pull/98) 的流水线遇到 npm 上没有的包会整批停下。所以第一个带上它们的候选版整批手工发，再给这 3 个包登记，之后的版本才能走流水线。
+- **首发 3 个包**：`@aiao/rx-plugin-graph-angular`、`@aiao/rx-plugin-graph-react`、`@aiao/rx-plugin-graph-vue`。npm 只能给已有的包登记自动发布，`publish.yml` 遇到 npm 上没有的包会整批停下（[US-607](stories/tooling/US-607-publish-from-github-actions.md)）。所以第一个带上它们的候选版整批手工发，再给这 3 个包登记，之后的版本才能走流水线。
 - **合并次序**：`0.1.0-rc.1` 用来走通流水线，不能带新包，要等它发出去再合入这一项。
 - **使用方**：只为满足 peer 才装 `@aiao/rx-plugin-graph` 的，升级时可以卸掉。
 
