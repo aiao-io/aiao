@@ -23,10 +23,13 @@ The adapter ships the `wa-sqlite` JavaScript loader together with its WASM binar
 ```javascript
 import { copyFileSync, mkdirSync } from 'node:fs';
 
-const wasm = new URL(import.meta.resolve('@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm'));
 mkdirSync('public/wa-sqlite', { recursive: true });
-copyFileSync(wasm, 'public/wa-sqlite/wa-sqlite-async.wasm');
+for (const file of ['wa-sqlite-async.wasm', 'wa-sqlite.wasm']) {
+  copyFileSync(new URL(import.meta.resolve(`@aiao/rx-adapter-wa-sqlite/${file}`)), `public/wa-sqlite/${file}`);
+}
 ```
+
+If you only use IndexedDB, `wa-sqlite-async.wasm` is enough.
 
 With Vite you can skip the copy: `import wasmPath from '@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm?url'` gives you the URL to pass as `wasmPath`.
 
