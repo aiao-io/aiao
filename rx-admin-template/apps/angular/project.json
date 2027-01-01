@@ -256,7 +256,7 @@
     },
     "typecheck": {
       "executor": "nx:run-commands",
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "^typecheck"],
       "options": {
         "command": "tsc --build tsconfig.app.json tsconfig.spec.json --emitDeclarationOnly",
         "cwd": "rx-admin-template/apps/angular"
