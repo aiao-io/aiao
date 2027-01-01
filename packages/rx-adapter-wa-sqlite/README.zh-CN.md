@@ -98,6 +98,17 @@ await rx.connect('wa-sqlite');
 这个 VFS 上用 `BEGIN IMMEDIATE` 开始；直接用 `WaSqliteClient` 自己开事务的，用 `beginTransactionSql()` 给的语句。另一个标签页刚提交的内容，
 读到的时间可能稍晚一点；写事务总是从最新的内容开始。
 
+另一个标签页的写事务没结束时，这个 VFS 上的写会一直等，不报忙；默认的 `IDBBatchAtomicVFS` 约 20 秒后报 `database is locked`。
+想让它也报忙，每次连接之后发一次 `PRAGMA busy_timeout`，单位是毫秒：
+
+```typescript
+const adapter = await rx.getAdapter('wa-sqlite');
+await adapter.query('PRAGMA busy_timeout = 1000');
+```
+
+设成 1000，对方一直不放锁时，适配器反复重试，约 8 秒后报 `database is locked`；对方放锁之后照常能写。数值要大于 0：写成 0，
+报的是 `disk I/O error`，认不出是锁被占着。
+
 `worker` 必须与 `workerInstance` 成对提供，`sharedWorker` 必须与 `sharedWorkerInstance` 成对提供，
 两种 transport 互斥。Worker/SharedWorker 由调用方创建并持有；适配器不会替调用方 `terminate()`。
 

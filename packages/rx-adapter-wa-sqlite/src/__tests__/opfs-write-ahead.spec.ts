@@ -1,6 +1,7 @@
 import { AiaoRx, SyncType, type TransactionExecutor, uuid } from '@aiao/rx';
 import type { SqliteClientLike } from '@aiao/rx-adapter-sqlite-core';
 import { ConformanceNote } from '@aiao/rx-plugin-working-tree/testing';
+import { sleep } from '@aiao/utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { AiaoRxAdapterWaSqlite } from '../AiaoRxAdapterSqlite.js';
@@ -28,6 +29,9 @@ const spawnClientWorker = (): Worker => {
   liveWorkers.push(worker);
   return worker;
 };
+
+/** 每条用例一个库。取 uuid 的末段：开头 8 位是时间戳，约一分钟才变一次；整段又超过 VFS 的库名长度上限。 */
+const uniqueDbName = (): string => `write-ahead-${uuid().slice(-12)}`;
 
 const writeAheadOptions = (): WaSqliteOptions => ({
   vfs: 'OPFSWriteAheadVFS',
@@ -94,7 +98,7 @@ afterEach(async () => {
 
 describe('OPFSWriteAheadVFS · 经适配器', () => {
   it('建库、写入、断开之后重开：表建得出，数据还在，存储删得掉', async () => {
-    const dbName = `write-ahead-${uuid().slice(0, 8)}`;
+    const dbName = uniqueDbName();
     const first = await openDatabase(dbName);
     await createNote(first, 'a');
     await createNote(first, 'b');
@@ -112,7 +116,7 @@ describe('OPFSWriteAheadVFS · 经适配器', () => {
   });
 
   it('事务体抛错：整笔回滚，连接照常可用，重开之后也没有那笔数据', async () => {
-    const dbName = `write-ahead-${uuid().slice(0, 8)}`;
+    const dbName = uniqueDbName();
     const first = await openDatabase(dbName);
     await createNote(first, 'kept');
     const failure = new Error('事务体失败');
@@ -132,7 +136,7 @@ describe('OPFSWriteAheadVFS · 经适配器', () => {
 
 describe('OPFSWriteAheadVFS · 单个客户端', () => {
   it('改动多到缓存放不下、提前写出去的事务也能回滚，库没有损坏', async () => {
-    const dbName = `write-ahead-${uuid().slice(0, 8)}`;
+    const dbName = uniqueDbName();
     const client = await openClient(dbName, { ...writeAheadOptions(), cacheSizeKb: 64 });
     await client.execute('CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB)');
     const fill = `WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 400)
@@ -154,7 +158,7 @@ describe('OPFSWriteAheadVFS · 单个客户端', () => {
   });
 
   it('没断开 Worker 就没了（整页刷新、崩溃）：提交过的还在，写到一半的不在', async () => {
-    const dbName = `write-ahead-${uuid().slice(0, 8)}`;
+    const dbName = uniqueDbName();
     const options = writeAheadOptions();
     const crashed = await createSqliteClient(dbName, options);
     await crashed.execute('CREATE TABLE t (v TEXT)');
@@ -169,7 +173,7 @@ describe('OPFSWriteAheadVFS · 单个客户端', () => {
   });
 
   it('两条连接同时跑先读后写的事务：在开头排队，一次加一都不丢', async () => {
-    const dbName = `write-ahead-${uuid().slice(0, 8)}`;
+    const dbName = uniqueDbName();
     const a = await openClient(dbName);
     await a.execute('CREATE TABLE counter (n INTEGER)');
     await a.execute('INSERT INTO counter VALUES (0)');
@@ -180,6 +184,31 @@ describe('OPFSWriteAheadVFS · 单个客户端', () => {
     // 读看到的是已经收到的提交，对方刚提交的那一笔靠广播送来，可能晚一点
     await expect.poll(() => scalar(a, 'SELECT n FROM counter')).toBe(40);
     await expect.poll(() => scalar(b, 'SELECT n FROM counter')).toBe(40);
+  });
+
+  it('另一条连接的写事务没结束：默认一直等；设了 busy_timeout 就报忙，对方结束之后照常写', async () => {
+    const dbName = uniqueDbName();
+    const holder = await openClient(dbName);
+    await holder.execute('CREATE TABLE counter (n INTEGER)');
+    await holder.execute('INSERT INTO counter VALUES (0)');
+    const waiter = await openClient(dbName);
+
+    // -1 是上游的初值，意思是不设时限；升级后变了，README 里「一直等」那句也要跟着改
+    expect(await scalar(waiter, 'PRAGMA busy_timeout')).toBe('-1');
+    await holder.execute('BEGIN IMMEDIATE;');
+    let settled = false;
+    const waiting = increment(waiter).finally(() => (settled = true));
+    await sleep(500);
+    expect(settled).toBe(false);
+    await holder.execute('COMMIT;');
+    await waiting;
+
+    await waiter.execute('PRAGMA busy_timeout = 50');
+    await holder.execute('BEGIN IMMEDIATE;');
+    await expect(increment(waiter)).rejects.toThrow('database is locked');
+    await holder.execute('COMMIT;');
+    await increment(waiter);
+    expect(await scalar(waiter, 'SELECT n FROM counter')).toBe(2);
   });
 });
 
@@ -199,7 +228,7 @@ const WRITE_BEGIN_SQL: Readonly<Record<SupportVFS, string>> = {
 describe('开写事务的语句', () => {
   it.each(Object.entries(WRITE_BEGIN_SQL) as Array<[SupportVFS, string]>)('%s：%j', async (vfs, sql) => {
     const { useAsync } = checkVFSConfig({ vfs, worker: true });
-    const client = await openClient(`begin-sql-${uuid().slice(0, 8)}`, {
+    const client = await openClient(uniqueDbName(), {
       vfs,
       wasmPath: useAsync ? asyncWasmPath : syncWasmPath,
       worker: true,
