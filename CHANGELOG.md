@@ -74,6 +74,8 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 - **wa-sqlite:** 安装页的复制脚本改成从适配器取文件。
 - **Supabase:** 新增升级到 0.1.0 的一页。以前各篇迁移指南里分开写的升级步骤，都改成这一条命令；要升到 0.0.32、0.0.33 的，照那一版的步骤。
+- **版本策略:** 写明 `@aiao/*` 之间的依赖发布后是 `^<版本>`、各版本号下放行多大的范围，以及怎样把全部 `@aiao/*` 钉在同一版本、一起升。更正 v1 迁移页：核心的版本不在插件声明的范围里时，npm 报错，pnpm 默认只警告。→ [包之间的依赖](https://docs.aiao.io/docs/versioning#包之间的依赖)
+- **rx-collaboration:** 说明书补上装进已有业务的数据库时要知道的事：平台 SQL 由应用自己的迁移升级，安装之前先核对连的是哪个库，新包没装上时怎样只退应用，`admin_private.catalog_item_ids` 能不能删，包里哪些是测试支持文件。
 
 ## 0.0.33 (2026-12-29)
 

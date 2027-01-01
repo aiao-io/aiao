@@ -30,6 +30,41 @@ The public API is not frozen during `0.x`, so a minor version may contain breaki
 
 All published `@aiao/*` packages form a **fixed release group** and share one version number. Upgrade them together; do not mix versions.
 
+### Dependencies between the packages
+
+The core package `@aiao/rx` is always a peer dependency of the other packages: your project installs it, and there is one copy of it. The other `@aiao/*` packages are peers in some places and regular dependencies in others; regular dependencies are installed for you.
+
+In the repository all of these are written as `workspace:^`. Packing rewrites them to `^<the version being released>`. For example, `@aiao/rx-plugin-history@0.0.33` declares `"@aiao/rx": "^0.0.33"` (peer) and `"@aiao/utils": "^0.0.33"` (regular dependency).
+
+How much `^` allows depends on the version number:
+
+| Range         | Allows                                                                               | Does not allow                                      |
+| ------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `^0.0.33`     | only `0.0.33`                                                                        | `0.0.34`, `0.1.0`                                   |
+| `^0.1.0-rc.1` | `0.1.0-rc.1`, later candidates of it (`0.1.0-rc.2`), and every final `0.1.x` release | `0.1.1-rc.1`, `0.2.0-rc.1`, `0.2.0`                 |
+| `^0.1.0`      | every final `0.1.x` release                                                          | any release candidate such as `0.1.0-rc.1`; `0.2.0` |
+
+A `0.0.x` package therefore accepts only its own version. Packages from `0.1.x` and release candidates accept later versions.
+
+**Pin every `@aiao/*` package you use to the same exact version, and change them all together when you upgrade.** Do not rely on the package manager to notice a mix:
+
+- **A plugin newer than core** (or in a different range): npm stops with `ERESOLVE`. pnpm prints one warning by default and finishes the install. To make pnpm stop too, set `strictPeerDependencies: true` in `pnpm-workspace.yaml`; it then fails with `ERR_PNPM_PEER_DEP_ISSUES`.
+- **Core newer than a plugin but still in range** (for example core `0.1.1` with a plugin at `0.1.0`): neither npm nor pnpm says anything.
+
+**Packages that are not in your `package.json` are not pinned.** If you pin only `@aiao/rx` and a plugin, the `@aiao/utils` they bring in is still resolved through `^`. With `0.1.x` and release candidates, it can move to a later version whenever dependencies are resolved again. To avoid that:
+
+1. Commit the lockfile. With a lockfile, a reinstall does not change versions.
+2. After an upgrade, check which versions were installed. They should all be the same: `pnpm list "@aiao/*" --depth Infinity` or `npm ls --all`.
+3. To hold the version, set it with `overrides`. npm reads it from `package.json`, pnpm from `pnpm-workspace.yaml`:
+
+```yaml
+# pnpm-workspace.yaml
+overrides:
+  '@aiao/utils': 0.0.33
+```
+
+When you upgrade, change the version in `overrides` too.
+
 ## The public API surface
 
 "Public API" = the symbols exported from each package's `src/index.ts` (and its declared subpath entries) that are not marked `@internal`.
