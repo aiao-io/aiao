@@ -2451,11 +2451,7 @@ export const collaborationEnglish: Record<string, string> = {
   '{v0} 批准了': '{v0} approved',
   '{v0} 撤销了 {v1} 的阻塞意见': "{v0} dismissed {v1}'s blocking review",
   // 「此设备上的数据」里应用自己的本机数据（ADMIN-US-284 AC#12）
-  移除工作台副本时一起移除: 'Removed together with the workbench copy',
-  // 公开目录的版本清单与共享快照（US-248，server/catalog-snapshot.ts）
-  '公开目录暂时读不到，请稍后重试': 'The public catalog cannot be read right now. Try again later',
-  快照的版本不对: 'The snapshot version is not valid',
-  快照的远端身份不对: 'The snapshot belongs to another backend'
+  移除工作台副本时一起移除: 'Removed together with the workbench copy'
 };
 /** 中文消息表，供应用的 i18n 运行时注册：消息键为 `collaboration.<中文原文>`，值就是中文原文。 */
 export const collaborationZhMessages = Object.fromEntries(

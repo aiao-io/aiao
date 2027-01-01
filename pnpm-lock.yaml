@@ -3576,10 +3576,6 @@ importers:
       '@aiao/supabase-jwt':
         specifier: workspace:*
         version: link:../../../packages/supabase-jwt
-    devDependencies:
-      '@aiao/rx-collaboration':
-        specifier: workspace:*
-        version: link:../../../packages/rx-collaboration
 
   website:
     dependencies:

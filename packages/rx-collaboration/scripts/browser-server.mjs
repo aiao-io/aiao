@@ -31,7 +31,7 @@ import { stackDirectory } from './stack-directory.mjs';
  * - 命令入口有两种运行模式，由 `ADMIN_E2E_COMMANDS` 显式选择（ADMIN-US-220）：
  *   - `node`（默认）：本进程里的 Node 协作服务；
  *   - `edge`：本机 `supabase/edge-runtime` 容器里的 Edge Function（esbuild 产物，限额同线上），加入隔离栈的 docker 网络直连数据库，
- *     经隔离栈的网关探测 Auth、读公开目录；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
+ *     经隔离栈的网关探测 Auth；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
  *   两种模式下入口都以协作专用数据库角色连库（口令每轮随机，由迁移所有者在迁移之后设置），身份按隔离栈的 HS256 共享密钥本地验签。
  * - 应用自己的服务（`E2eApp.services`）用同一种运行模式起，只拿到公开的配置；产物所在的源上按它登记的前缀转发过去（`e2e-services.mjs`）。
  * - 迁移、初始化工作区（部署期的初始化步骤）与结束时的清理以迁移所有者（postgres）执行；夹具里的邀请与接受经隔离栈的 PostgREST 调平台的

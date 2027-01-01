@@ -137,12 +137,6 @@
   { "file": "packages/shop-server/project.json", "kind": "node_modules", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.lib.json", "kind": "packages/*", "count": 2, "task": "T32" },
-  {
-    "file": "packages/shop-server/tsconfig.lib.json",
-    "kind": "packages/rx-collaboration/tsconfig.lib.json",
-    "count": 1,
-    "task": "T32"
-  },
   { "file": "packages/shop-server/tsconfig.lib.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.spec.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },

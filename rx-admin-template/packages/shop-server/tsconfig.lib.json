@@ -15,9 +15,6 @@
     },
     {
       "path": "../../../packages/error-reporting/tsconfig.lib.json"
-    },
-    {
-      "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
     }
   ]
 }
