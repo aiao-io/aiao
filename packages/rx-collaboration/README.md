@@ -1288,7 +1288,7 @@ NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 
 `sql-templates-parity` 核对生成的迁移与原来手写的装出来是不是同一个库，起两个临时容器。手写的原文只在标签 `v0.0.30` 里，所以要带 `--base v0.0.30`，本地没有这个标签时先 `git fetch --tags`；不带会找不到文件。
 
-`test-integration` 里旧版装的库怎么升级分两份。不带商城的（`released-upgrade`）从发布标签 `v0.0.31`、`v0.0.33` 取旧版的安装文件，本地没有标签时跳过并写明原因，CI 上没有就失败。带商城的（`install-upgrade`、`shop-upgrade`）用 `tests/fixtures/shop-releases/` 里存下来的，不要标签；来源提交与 sha256 写在同目录的 `releases.json`，`node tests/fixtures/shop-releases/build.mjs --check` 拿它们和 git 历史比对。
+`test-integration` 里旧版装的库怎么升级分两份。不带商城的（`released-upgrade`）从发布标签 `v0.0.31`、`v0.0.33` 取旧版的安装文件，本地没有标签时跳过并写明原因，CI 上没有就失败。带商城的（`install-upgrade`、`shop-upgrade`）用 `tests/fixtures/shop-releases/` 里存下来的，不要标签；每个文件取自哪里与 sha256 写在同目录的 `releases.json`，`node tests/fixtures/shop-releases/build.mjs --check` 拿它们和 git 历史比对。
 
 `e2e-packed` 把协作包打成 tgz、装进仓库外的项目，再用包里的命令跑同一组全栈用例，Node 与 Edge 两种命令入口各一遍（US-345 AC#5）。CI 不跑它，改了随包的栈脚本时手动跑一次。
 
