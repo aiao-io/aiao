@@ -44,6 +44,7 @@ import {
   issueInvitation,
   login,
   mergedElsewhere,
+  offlineRefusal,
   openView,
   prepareConflict,
   pushedElsewhere,
@@ -296,6 +297,7 @@ test(
       await expect(tab).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getByTestId('audit-filter-reason')).toHaveText(t('需要联网'));
     await clickDisabled(more);
+    await expect(offlineRefusal(page)).toHaveCount(0);
     await expect(auditEntries(page)).toHaveCount(100);
     expect(cloud).toEqual([]);
     await page.context().setOffline(false);

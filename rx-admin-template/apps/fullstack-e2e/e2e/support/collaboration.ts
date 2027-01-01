@@ -111,6 +111,11 @@ export const syncCheckedAt = (page: Page) => page.getByTestId('sync-checked-at')
 export async function clickDisabled(control: Locator): Promise<void> {
   await control.dispatchEvent('click');
 }
+/**
+ * 离线时命令真的执行了才有的失败提示。离线时命令自己也不发请求，「没有请求」证明不了按钮点了不动：点完停用的按钮要核对没有出现它。
+ */
+export const offlineRefusal = (page: Page) =>
+  page.getByText(t('当前离线：联网后再试，离线时不会发出请求'), { exact: true });
 /** 主动核对远端状态。测试入口也能在主按钮显示推送或拉取时刷新元数据。 */
 export async function checkUpdates(page: Page) {
   const group = syncGroup(page);

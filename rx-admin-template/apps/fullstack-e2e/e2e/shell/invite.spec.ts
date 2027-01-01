@@ -33,6 +33,7 @@ import {
   loseReceipts,
   memberCommandOf,
   memberResponse,
+  offlineRefusal,
   openView,
   pasteInvitation,
   rows,
@@ -1107,6 +1108,7 @@ test(
     );
     await fillSettled(admin.getByTestId('invite-email'), 'nobody@example.test');
     await clickDisabled(create);
+    await expect(offlineRefusal(admin)).toHaveCount(0);
     await openView(admin, '邀请记录');
     await expect(admin.getByTestId('invitations-offline-note')).toBeVisible();
     await expect(admin.getByTestId('invitations-offline-note')).toContainText(
@@ -1118,6 +1120,7 @@ test(
     for (const entry of ['invitation-resend', 'invitation-revoke'])
       await expect(line.getByTestId(entry), entry).toHaveAttribute('aria-describedby', 'invitations-offline-note');
     await clickDisabled(line.getByTestId('invitation-revoke'));
+    await expect(offlineRefusal(admin)).toHaveCount(0);
     expect(commands()).toBe(0);
     await adminContext.setOffline(false);
     await guest.context.close();
