@@ -6,6 +6,7 @@ import {
   accountContext,
   act,
   bilingual,
+  edge,
   enterWorkbench,
   exchangeCommit,
   login,
@@ -193,7 +194,7 @@ test(
 
 test(
   '超过 500 条记录时分页（AC#1）：600 条新增每页 500 条，写明当前范围与总数，条数按全部计；翻到下一页是其余 100 条',
-  bilingual,
+  { tag: [bilingual.tag, edge.tag] },
   async ({ page }) => {
     const fixture = await roleFixture(page.request, 0, 'none');
     const many: Records = Object.fromEntries(

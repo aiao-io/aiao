@@ -11,6 +11,7 @@ import { projectsByTarget } from './projects-by-target.mjs';
 
 const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
 const collaboration = 'rx-collaboration-e2e:e2e';
+const edge = 'rx-admin-template-fullstack-e2e:e2e-edge';
 const spec = 'packages/rx/src/__tests__/AiaoRx.config-freeze.spec.ts';
 const appSpec = 'rx-admin-template/apps/storefront/src/app/storefront.spec.ts';
 const roadmap = 'rx-admin-template/requirements/roadmap.md';
@@ -44,8 +45,8 @@ function batchesOf(files, limit = 6000) {
   return batches;
 }
 
-/** 让 Nx 展开真实任务图，检查每个文件命中的任务，包含隐式依赖与包外用例；默认查 `test` 与 `e2e`。 */
-function affected(files, targets = 'test e2e') {
+/** 让 Nx 展开真实任务图，说明每个文件命中哪些任务：`affected` 是查询的目标，`upstream` 是它们的前置任务。 */
+function explain(files, targets) {
   const env = { ...process.env, NX_TUI: 'false' };
   delete env.NX_BASE;
   delete env.NX_HEAD;
@@ -54,8 +55,11 @@ function affected(files, targets = 'test e2e') {
     env,
     maxBuffer: 64 * 1024 * 1024
   });
-  return JSON.parse(output).affected;
+  return JSON.parse(output);
 }
+
+/** 每个文件命中的任务，包含隐式依赖与包外用例；默认查 `test` 与 `e2e`。 */
+const affected = (files, targets = 'test e2e') => explain(files, targets).affected;
 
 const trackedFiles = (...directories) =>
   execSync(`git ls-files -z ${directories.join(' ')}`, { encoding: 'utf8' })
@@ -253,6 +257,55 @@ test('只改平台 SQL 或 CI 栈时，连真实 Supabase 的 e2e-remote 都被�
       assert.deepEqual(files, [file], `${project} 没有因 ${file} 被选中`);
     }
   }
+});
+
+test('协作包、它依赖的平台包、平台 SQL 或 React 一端变了，就用 Edge 模式跑一组全栈用例；另外两端、用户端、文档与别的包不算', () => {
+  const selected = [
+    'packages/rx-collaboration/src/server/handler.ts',
+    'packages/rx-collaboration/src/server/edge-fixture.ts',
+    'packages/rx-collaboration/supabase/functions/admin-collaboration/index.ts',
+    'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
+    'packages/rx-collaboration/scripts/browser-server.mjs',
+    'packages/supabase-jwt/src/index.ts',
+    'packages/rx-plugin-team/src/index.ts',
+    'docker/sql/02-rx-sync-functions.sql',
+    'docker/docker-compose.ci.yml',
+    'rx-admin-template/schema/collaboration-schema.json',
+    'rx-admin-template/apps/react/src/app/shell/sync-workbench.ts',
+    'rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts'
+  ];
+  // 它的 inputs 用前置构建的产物，命中的文件记在那几个构建上
+  const { affected: tasks, upstream } = explain(selected, 'e2e-edge');
+  const reasons = tasks[edge].flatMap(reason => (reason.producer ? upstream[reason.producer] : [reason]));
+  const files = new Set(reasons.map(reason => reason.file));
+  assert.deepEqual(
+    selected.filter(file => !files.has(file)),
+    []
+  );
+  const others = [
+    roadmap,
+    contract,
+    spec,
+    appSpec,
+    'rx-admin-template/apps/angular/src/main.ts',
+    'rx-admin-template/apps/vue/src/main.ts',
+    'rx-admin-template/apps/storefront/src/app/storefront.ts',
+    'packages/code-editor/src/index.ts',
+    'website/docs/adapters/supabase.md'
+  ];
+  assert.deepEqual(affected(others, 'e2e-edge'), {});
+});
+
+test('协作包或它依赖的平台包变了才跑 test-deno；它的规则文档、管理台与平台 SQL 不算', () => {
+  const deno = 'rx-collaboration:test-deno';
+  const files = [
+    'packages/rx-collaboration/scripts/deno-identity.mjs',
+    'packages/rx-collaboration/src/server/identity.spec.ts',
+    'packages/supabase-jwt/src/index.ts'
+  ];
+  const others = [contract, roadmap, 'docker/sql/02-rx-sync-functions.sql'];
+  const reasons = affected([...files, ...others], 'test-deno')[deno];
+  assert.deepEqual([...new Set(reasons.map(reason => reason.file))].sort(), files);
 });
 
 test('docker/sql 或它的用例变了，才在真 PostgreSQL 上再跑一遍；别的脚本与文档不算', () => {

@@ -16,6 +16,7 @@ name: CI Template (Reusable)
 #          ├─ test-browser ─────┼─ coverage ────┤
 #          ├─ acceptance ───────┘               ├─ gate
 #          ├─ e2e (每个 app / target 一个 job) ─┤
+#          ├─ admin-edge (全栈用例, Edge 模式) ─┤
 #          ├─ integration (Docker 集成用例) ────┤
 #          ├─ sql (真 PostgreSQL 15 / 17) ──────┤
 #          ├─ rust (clippy + test + 一致性) ────┤
@@ -139,6 +140,7 @@ jobs:
       has_integration: ${{ steps.plan.outputs.has_integration }}
       has_sql: ${{ steps.plan.outputs.has_sql }}
       has_e2e: ${{ steps.plan.outputs.has_e2e }}
+      has_admin_edge: ${{ steps.plan.outputs.has_admin_edge }}
       e2e_verified: ${{ steps.plan.outputs.e2e_verified }}
       e2e_verified_name: ${{ steps.plan.outputs.e2e_verified_name }}
       has_admin_e2e_shards: ${{ steps.plan.outputs.has_admin_e2e_shards }}
@@ -330,8 +332,8 @@ jobs:
           ADMIN_SCOPE=$(jq -er '.admin' <<<"$SCOPE")
           # 一次展开所有目标，避免对同一批文件反复启动 Nx。分组前只保留 affected，不把依赖当成变更。
           TARGETS=(
-            lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-memory
-            e2e e2e-remote cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
+            lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-deno test-memory
+            e2e e2e-remote e2e-edge cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
             ai-example release-consumers headless-consumer pack-consumer search-ci bench-working-tree-ci
             bench-sortable-batch test-sql standalone-check
           )
@@ -375,12 +377,14 @@ jobs:
           TEST_BROWSER_JSON=$(projects_json test-browser)
           ACCEPTANCE_JSON=$(projects_json coverage-acceptance)
           # 要 Docker 的集成用例（*.integration.spec.ts，见 integration job）。它的 inputs 列全了用例读的包外文件
-          # （产品迁移、平台 SQL、安装集基线、数据模式），只改迁移的 PR 也会选中它。
-          INTEGRATION_JSON=$(projects_json test-integration)
+          # （产品迁移、平台 SQL、安装集基线、数据模式），只改迁移的 PR 也会选中它。协作包的 test-deno 同在这个 job 里跑。
+          INTEGRATION_JSON=$(projects_json test-integration,test-deno)
           # docker/sql 的用例要不要在真 PostgreSQL 上再跑一遍（见 sql job）：只认脚本和这些用例自己
           SQL_JSON=$(projects_json test-sql)
           E2E_JSON=$(projects_json e2e)
           E2E_REMOTE_JSON=$(projects_json e2e-remote)
+          # 管理端全栈用例的 Edge 模式（见 admin-edge job）
+          ADMIN_EDGE_JSON=$(projects_json e2e-edge)
           RUST_JSON=$(projects_json cargo-test)
           DOC_CODE_JSON=$(projects_json check-doc-code)
           API_DOCS_JSON=$(projects_json api-docs)
@@ -435,6 +439,7 @@ jobs:
           fi
           if [ "$E2E_VERIFIED" = "true" ]; then
             E2E_REMOTE_JSON='[]'
+            ADMIN_EDGE_JSON='[]'
             if [ -n "$(git diff --name-only "$NX_BASE" HEAD -- "${DESKTOP_PATHS[@]}")" ]; then
               E2E_JSON='[]'
             else
@@ -556,6 +561,7 @@ jobs:
             echo "has_integration=$(nonempty "$INTEGRATION")"
             echo "has_sql=$(jq -r 'length > 0' <<<"$SQL_JSON")"
             echo "has_e2e=$(jq -r '.include | length > 0' <<<"$E2E_MATRIX")"
+            echo "has_admin_edge=$(jq -r 'length > 0' <<<"$ADMIN_EDGE_JSON")"
             echo "e2e_verified=$E2E_VERIFIED"
             echo "e2e_verified_name=$E2E_VERIFIED_NAME"
             echo "has_admin_e2e_shards=$(jq -r 'any(.include[]; .playwrightProject != null)' <<<"$E2E_MATRIX")"
@@ -586,9 +592,10 @@ jobs:
             echo "| test | $(jq -r 'length' <<<"$TEST_JSON") | \`$TEST\` |"
             echo "| test-browser | $(jq -r 'length' <<<"$TEST_BROWSER_JSON") | \`$TEST_BROWSER\` |"
             echo "| coverage-acceptance | $(jq -r 'length' <<<"$ACCEPTANCE_JSON") | \`$ACCEPTANCE\` |"
-            echo "| test-integration | $(jq -r 'length' <<<"$INTEGRATION_JSON") | \`$INTEGRATION\` |"
+            echo "| test-integration / test-deno | $(jq -r 'length' <<<"$INTEGRATION_JSON") | \`$INTEGRATION\` |"
             echo "| test-sql | $(jq -r 'length' <<<"$SQL_JSON") | \`$(jq -r 'join(",")' <<<"$SQL_JSON")\` |"
             echo "| e2e | $(jq -r '.include | length' <<<"$E2E_MATRIX") | \`$(jq -r '.include | map(.projects + ":" + .target) | join(", ")' <<<"$E2E_MATRIX")\` |"
+            echo "| e2e-edge | $(jq -r 'length' <<<"$ADMIN_EDGE_JSON") | \`$(jq -r 'join(",")' <<<"$ADMIN_EDGE_JSON")\` |"
             echo "| rust | $(jq -r 'length' <<<"$RUST_JSON") | \`$RUST\` |"
             echo "| extras | $(jq -r 'length' <<<"$EXTRAS_JSON") | \`$EXTRAS\` |"
             echo "| standalone-check | $(jq -r 'length' <<<"$STANDALONE_JSON") | \`$(jq -r 'join(",")' <<<"$STANDALONE_JSON")\` |"
@@ -980,6 +987,8 @@ jobs:
   # 单开 job 而不是并进 test lane：ubuntu-latest 自带 Docker，但镜像要先拉（supabase/postgres 一份就近 1 GB），
   # 用例按文件串行（vitest.integration.config.mts 的 fileParallelism: false），装进 LPT 装箱只会拖长某条 lane。
   # 不产覆盖率，不进 coverage job。
+  #
+  # 协作包的 test-deno 也在这里跑：身份核对的用例先用 `deno test`、再在 Edge Runtime 容器里各跑一遍，镜像与构建产物这里都已备好。
   integration:
     name: test (integration)
     needs: setup
@@ -1000,7 +1009,7 @@ jobs:
 
       - uses: ./.github/actions/build-task-prerequisites
         with:
-          targets: test-integration
+          targets: test-integration,test-deno
           projects: ${{ needs.setup.outputs.integration_projects }}
 
       # 升级的用例从已发布的版本起步：那时的平台脚本从发布标签里取，浅克隆默认不带标签
@@ -1017,11 +1026,17 @@ jobs:
           docker pull -q supabase/edge-runtime:v1.74.0
           docker pull -q edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
 
+      # 与 supabase/edge-runtime:v1.74.0 里的 Deno 同一版本：该仓库 v1.74.0 标签的 .env 写着 DENO_VERSION=2.1.4。
+      # 换镜像时两个一起改，scripts/ci/integration-job.spec.mjs 核对。
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.1.4
+
       # --parallel=1：用例自己起容器，多个项目并行只会在 4 vCPU 上互相抢；Edge Function 的构建由 nx 按 dependsOn 补齐。
       - name: Run integration tests
         env:
           PROJECTS: ${{ needs.setup.outputs.integration_projects }}
-        run: pnpm exec nx run-many -t test-integration -p "$PROJECTS" --output-style=stream --parallel=1
+        run: pnpm exec nx run-many -t test-integration test-deno -p "$PROJECTS" --output-style=stream --parallel=1
 
   # ---------------------------------------------------------------------------
   # docker/sql 的用例（scripts/supabase-*.spec.mjs）在真 PostgreSQL 上再跑一遍。lint job 的 pnpm test-scripts 用 PGlite
@@ -1436,6 +1451,51 @@ jobs:
               echo "删除残留的栈：$project"
               docker compose -p "$project" -f docker-compose.ci.yml down -v --remove-orphans
             done
+
+  # ---------------------------------------------------------------------------
+  # 管理端全栈用例的 Edge 模式：命令由 supabase/edge-runtime 容器里的函数产物处理，每个请求的 CPU 与内存限额同线上。
+  # 只跑 React 一端、带 @edge 标签的几条，覆盖命令的主路径（名单与理由见 rx-admin-template/apps/fullstack-e2e/e2e/support/edge.ts）；
+  # 其余用例在上面的矩阵里用 Node 模式跑。单开 job 而不放进那个矩阵：矩阵里的管理端分片要做三端比对，这一组只有一端。
+  # 误授权演练不在这里，仍由 admin-deploy-acceptance.yml 手动触发。
+  admin-edge:
+    name: e2e (admin edge)
+    needs: setup
+    if: needs.setup.outputs.has_admin_edge == 'true'
+    runs-on: ubuntu-latest
+    # 有构建缓存时估计 8 分钟左右：准备约 4 分钟，用例约 3 分钟。没有缓存的全量 PR 要多建几分钟
+    timeout-minutes: 30
+    env:
+      NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+      - uses: ./.github/actions/playwright-chromium
+
+      - uses: ./.github/actions/build-task-prerequisites
+        with:
+          targets: e2e-edge
+          projects: rx-admin-template-fullstack-e2e
+
+      # 测试服务要在 90 秒内就绪，拉镜像的时间不能算进去
+      - name: Pull Edge Runtime image
+        run: docker pull -q supabase/edge-runtime:v1.74.0
+
+      - name: Run admin fullstack E2E in Edge mode
+        run: pnpm exec nx run rx-admin-template-fullstack-e2e:e2e-edge --output-style=stream
+
+      - name: Upload results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: admin-edge-e2e
+          path: rx-admin-template/apps/fullstack-e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
   # Rust 侧的门禁。`lint` / `test` 两个 job 走的都是 `nx run-many -t lint test`，
@@ -1893,7 +1953,22 @@ jobs:
   gate:
     name: gate
     needs:
-      [setup, lint, build, test, test-browser, acceptance, integration, sql, e2e, rust, extras, benchmark, coverage]
+      [
+        setup,
+        lint,
+        build,
+        test,
+        test-browser,
+        acceptance,
+        integration,
+        sql,
+        e2e,
+        admin-edge,
+        rust,
+        extras,
+        benchmark,
+        coverage
+      ]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1903,7 +1978,13 @@ jobs:
           set -uo pipefail
 
           failed=()
+          # 第三个参数是 setup 算出的「这一轮要跑」：要跑的 job 跳过了，也算没有通过。
           check() {
+            if [ "$2" = skipped ] && [ "${3:-}" = true ]; then
+              printf '  %-22s 该跑却跳过了  ⟵\n' "$1"
+              failed+=("$1")
+              return
+            fi
             case "$2" in
               success | skipped) printf '  %-22s %s\n' "$1" "$2" ;;
               *)
@@ -1920,9 +2001,10 @@ jobs:
           check test         "${{ needs.test.result }}"
           check test-browser "${{ needs.test-browser.result }}"
           check acceptance   "${{ needs.acceptance.result }}"
-          check integration  "${{ needs.integration.result }}"
+          check integration  "${{ needs.integration.result }}" "${{ needs.setup.outputs.has_integration }}"
           check sql          "${{ needs.sql.result }}"
           check e2e          "${{ needs.e2e.result }}"
+          check admin-edge   "${{ needs.admin-edge.result }}" "${{ needs.setup.outputs.has_admin_edge }}"
           check rust         "${{ needs.rust.result }}"
           check extras       "${{ needs.extras.result }}"
           check benchmark    "${{ needs.benchmark.result }}"
@@ -1943,7 +2025,7 @@ jobs:
           # run-many 模式（手动或强制全量）下，每一类 job 都必然有项目可跑。
           # 任何一个 has_* 为 false 都只可能是项目图或过滤条件出了问题。
           if [ "${{ needs.setup.outputs.run_mode }}" = "run-many" ]; then
-            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_sql has_e2e has_rust has_extras; do
+            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_sql has_e2e has_admin_edge has_rust has_extras; do
               case "$flag" in
                 has_checks) value="${{ needs.setup.outputs.has_checks }}" ;;
                 has_builds) value="${{ needs.setup.outputs.has_builds }}" ;;
@@ -1953,6 +2035,7 @@ jobs:
                 has_integration) value="${{ needs.setup.outputs.has_integration }}" ;;
                 has_sql) value="${{ needs.setup.outputs.has_sql }}" ;;
                 has_e2e) value="${{ needs.setup.outputs.has_e2e }}" ;;
+                has_admin_edge) value="${{ needs.setup.outputs.has_admin_edge }}" ;;
                 has_rust) value="${{ needs.setup.outputs.has_rust }}" ;;
                 has_extras) value="${{ needs.setup.outputs.has_extras }}" ;;
               esac
@@ -1966,15 +2049,16 @@ jobs:
           # affected 模式：改了 packages/ apps/ modules/ rx-admin-template/ 下的源码，却一个测试项目
           # 都没被算进来，说明 nx-set-shas 的 base/head 或项目图坏了。
           # 只改 docs/ 或根配置时 code_changed=false，此时 has_tests=false 是正常的。
-          # 五类测试任一有项目即可：只改 apps/*-e2e 时没有 test target，只有 e2e 矩阵。
+          # 六类测试任一有项目即可：只改 apps/*-e2e 时没有 test target，只有 e2e 矩阵。
           if [ "${{ needs.setup.outputs.code_changed }}" = "true" ] \
             && [ "${{ needs.setup.outputs.has_tests }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_test_browser }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_acceptance }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_integration }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_e2e }}" != "true" ] \
+            && [ "${{ needs.setup.outputs.has_admin_edge }}" != "true" ] \
             && [ "${{ needs.setup.outputs.e2e_verified }}" != "true" ]; then
-            echo "❌ 本次改动落在 packages/ apps/ modules/ rx-admin-template/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / integration / e2e）。"
+            echo "❌ 本次改动落在 packages/ apps/ modules/ rx-admin-template/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / integration / e2e / e2e-edge）。"
             echo "   多半是 nx-set-shas 的 base/head 没解析对（浅克隆？base 分支没 fetch？），"
             echo "   或者项目图坏了。这类情况会让 CI 一片绿却什么都没测，必须拦住。"
             exit 1

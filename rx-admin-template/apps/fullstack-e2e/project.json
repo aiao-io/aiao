@@ -67,6 +67,27 @@
         }
       }
     },
+    "e2e-edge": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": ["default", { "dependentTasksOutputFiles": "**/*" }, "{workspaceRoot}/docker/**/*"],
+      "dependsOn": [
+        { "target": "build", "projects": ["rx-collaboration"] },
+        { "target": "build-edge", "projects": ["rx-collaboration"] },
+        { "target": "build-e2e", "projects": ["rx-admin-template-react"] }
+      ],
+      "options": {
+        "cwd": "rx-admin-template/apps/fullstack-e2e",
+        "command": "rx-admin-collaboration-e2e run --project=react --grep=@edge",
+        "env": {
+          "ADMIN_E2E_APP": "e2e-app.mjs",
+          "ADMIN_E2E_COMMANDS": "edge"
+        }
+      },
+      "metadata": {
+        "description": "PR 的 CI 跑的那一组 Edge 模式用例：只有 React 一端、带 @edge 标签的几条（见 e2e/support/edge.ts），整套用 `e2e -c edge`。inputs 取三个前置构建的产物，所以只改 Angular、Vue 或用户端时 CI 不会选中它"
+      }
+    },
     "typecheck": {
       "executor": "nx:run-commands",
       "dependsOn": [

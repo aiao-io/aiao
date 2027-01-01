@@ -50,6 +50,11 @@
       "reason": "e2e-app.mjs 装商城的迁移、用它的夹具，都还在协作包的 shop/ 里，不随包发布；起栈的命令已经在包里，商城搬来之后在 T26 的第二个 PR 里接"
     },
     {
+      "target": "rx-admin-template-fullstack-e2e:e2e-edge",
+      "task": "T14",
+      "reason": "与 e2e 同一套环境：装商城的迁移、用它的夹具，都还在协作包的 shop/ 里，不随包发布"
+    },
+    {
       "target": "rx-admin-template-fullstack-e2e:e2e-deployed",
       "task": "T14",
       "reason": "夹具服务照 e2e-app.mjs 起，读商城的 shop/，不随包发布；另外要对着部署好的地址跑"
