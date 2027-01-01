@@ -47,8 +47,8 @@ vben admin / ng-alain / Ant Design Pro（框架模板系）；Airtable（数据�
   dev-rx-tauri demo 已跑通（devtools-smoke / desktop-smoke）
 - **桌面（Electron 备选）**：SQLite（node:sqlite host）与 PGlite 双路线均已交付
   （[US-207](../stories/adapter/US-207-desktop-local-database.md) · [US-208](../stories/adapter/US-208-electron-pglite-data-directory.md)）
-- **小程序（实验性）**：微信 / 抖音 / 支付宝逻辑层（[US-209](../stories/adapter/US-209-miniprogram-adapter.md) ·
-  [US-211](../stories/adapter/US-211-multi-miniprogram-platforms.md)），Taro 构建插件
+- **小程序（实验性）**：微信逻辑层（[US-209](../stories/adapter/US-209-miniprogram-adapter.md)；抖音与支付宝由
+  [US-251](../stories/adapter/US-251-miniprogram-wechat-only.md) 移除），Taro 构建插件
   （[US-219](../stories/adapter/US-219-taro-plugin.md)）；DOM / VTable UI 不在上述验证范围
 
 ## 引擎缺口

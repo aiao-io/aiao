@@ -27,6 +27,7 @@ owner: jimmy
 - [ ] 安装程序支持应用自己的迁移，协作包不再认识商城（[US-344](../stories/collaboration/US-344-application-migrations-in-collaboration-install.md)）
 - [ ] 协作包交付测试入口、全栈环境命令与 Edge 函数（[US-345](../stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)）
 - [ ] 模板搬走之后，本仓库自己的检查齐全，指向模板的内容清理干净（[US-605](../stories/tooling/US-605-monorepo-after-admin-template-split.md)）
+- [ ] 服务端、客户端数据与界面的边界由规则守住，应用可以只用其中一部分（[US-349](../stories/collaboration/US-349-collaboration-package-boundaries.md)，模板搬走之后）
 
 ## 故事
 
@@ -35,6 +36,7 @@ owner: jimmy
 - [US-344 协作包的安装支持应用自己的迁移，不再认识商城](../stories/collaboration/US-344-application-migrations-in-collaboration-install.md) (High)
 - [US-345 协作包交付测试入口、全栈环境命令与 Edge 函数](../stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md) (High)
 - [US-605 Admin 模板搬走之后本仓库的检查与清理](../stories/tooling/US-605-monorepo-after-admin-template-split.md) (High)
+- [US-349 协作包分清服务端、客户端数据与界面的边界](../stories/collaboration/US-349-collaboration-package-boundaries.md) (Medium)
 
 ## 非目标
 

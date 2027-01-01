@@ -5,7 +5,7 @@ status: In Review
 priority: Medium
 epic: epic-004-future-features
 created: 2026-10-04
-updated: 2026-11-16
+updated: 2026-12-31
 tags: [adapter, miniprogram, taro, build, vite, wechat, douyin, alipay, experimental]
 ---
 
@@ -21,8 +21,11 @@ INVEST 检查清单:
 
 # 用户故事：Taro 插件一行接入小程序 adapter 的构建配置
 
-> 本故事**不扩大支持面**。平台口径继承 [US-209](./US-209-miniprogram-adapter.md) 与
-> [US-211](./US-211-multi-miniprogram-platforms.md)：adapter 现登记微信、抖音与支付宝（抖音、支付宝实验性，Android 未验证），单连接、无崩溃恢复。
+> 本故事**不扩大支持面**。平台口径继承 [US-209](./US-209-miniprogram-adapter.md)：单连接、无崩溃恢复。
+> owner 2026-12-31 决定小程序只支持微信（[US-211](../../archive/adapter/US-211-multi-miniprogram-platforms.md) 已归档），所以还没关闭的 AC#9、#10、#17 只验微信；
+> 抖音与支付宝的构建由 [US-251](./US-251-miniprogram-wechat-only.md) 移除，下面关于它们的描述与已通过的 AC 到那时一并失效。
+>
+> 在移除之前，adapter 登记微信、抖音与支付宝（抖音、支付宝实验性，Android 未验证）。
 > Taro 插件（一行接入）只开微信与抖音；支付宝的构建前提只有一部分进包（`@aiao/rx-taro/vite` 的 realm 与资产，实验性），
 > 懒加载分包、标签 `var` 提升与支付宝项目配置仍留在 demo（见 Out of Scope）；`es2018` 构建目标由 `./vite` 提供。
 
@@ -140,21 +143,21 @@ demo 的 [`noBabelVitePlugin()`](../../../apps/dev-rx-miniprogram/config/no-babe
 AC#1～3、AC#5 在 demo 产物上由 `dev-rx-miniprogram:verify-dist` 断言（demo 其余插件不碰 wasm、`import.meta` 与 realm）；
 「无其他 AiaoRX 相关配置」的干净项目由 AC#10 覆盖。
 
-| #   | 前置条件                                                                                       | 操作                                                                                 | 预期结果                                                                                                                                                                            | 状态 |
-| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | Taro 4.3.0 vite 项目，`plugins` 含 `'@aiao/rx-taro'`                                           | `taro build --type weapp`                                                            | 产物根有 `wa-sqlite/wa-sqlite.wasm`，字节与 adapter 依赖的 `@subframe7536/sqlite-wasm/wasm` 相同                                                                                    | ✅   |
-| 2   | 同上，`outputRoot: 'dist-tt'`                                                                  | `taro build --type tt`                                                               | wasm 落在 `dist-tt/wa-sqlite/wa-sqlite.wasm`，不出现 `dist-tt/dist/`                                                                                                                | ✅   |
-| 3   | 同 #1、#2                                                                                      | 扫描产物所有 `.js`                                                                   | 不含 `import.meta`；不含 wasm 的 base64 内联（无 `AGFzbQ` 开头的长串）                                                                                                              | ✅   |
-| 4   | 构建目标仍是 Taro 写死的 `es6` / 用户经 `compiler.vitePlugins` 设了别的值                      | 单测检查插件返回的 vite 插件；构建 demo 产物                                         | `es6` 时抬到 es2020（weapp / tt）/ es2018（alipay），其余值不动；外部官方模板只加本插件的完整验收单独由 AC#10 负责                                                                  | ✅   |
-| 5   | 同 #2                                                                                          | 构建 tt                                                                              | 与改前 `realmVitePlugin('tt')` 产物等价：产物有 `rx-realm.js`，`app.js` 开头登记 realm，其余用到的 chunk 开头取 realm，产物里没有自由的 `globalThis`                                | ✅   |
-| 6   | `TARO_ENV` 为 `alipay` / `swan` / `qq` / `jd` / `h5` / `rn` / `harmony-hybrid`                 | 构建                                                                                 | 构建期报错，列出支持的 `weapp` / `tt` 并指向可行性矩阵；`alipay` 另指向 `@aiao/rx-taro/vite`；不存在「什么都不做继续构建」的分支                                                    | ✅   |
-| 7   | `compiler: 'webpack5'`（或缺省即 webpack5）                                                    | 构建                                                                                 | 构建期报错，说明只支持 vite 编译器                                                                                                                                                  | ✅   |
-| 8   | `plugins` 里本插件排在一个带异步 `modifyViteConfig` 的插件之后                                 | 构建 weapp                                                                           | #1～#3 结果不变（证明走的是被 await 的 `modifyRunnerOpts`）。单测钉住「只注册 `modifyRunnerOpts`」，真实构建做一次并记进技术笔记                                                    | ✅   |
-| 9   | demo 改用插件                                                                                  | `pnpm nx run dev-rx-miniprogram:build`（带起 `verify-dist`）                         | 三个平台构建与产物断言绿；`config/` 里被搬走的插件已删除；微信、抖音、支付宝开发者工具走查结果与改前一致（CRUD、重连、启动持久化自检全部 passed）                                   | ⚠️   |
-| 10  | `local-registry` 起 verdaccio 并发布本仓库包；`taro init` 新建 React 与 Vue 两个 vite 模板项目 | 只经 npm 安装 `@aiao/rx`、adapter、`@aiao/rx-taro`，按 README 接入，构建 weapp 与 tt | 两个项目在微信与抖音开发者工具里建库、读写、重开通过。若因类私有成员失败，插件补上对 `@aiao/*` 产物的转换并在技术笔记写明原因；若不需要，在技术笔记写明「npm 路径不需要」及复验方式 | ⚠️   |
-| 11  | —                                                                                              | `pnpm nx run-many -t lint test build --projects=rx-taro`                             | 零警告；单测用伪 `ctx` 覆盖 #4、#6、#7、#8 与钩子注册，覆盖率 ≥ 80%；公开导出全部有 TSDoc                                                                                           | ✅   |
-| 12  | `./vite` 子路径                                                                                | 单测 `miniProgramVitePlugins` 三个平台                                               | weapp：glue + 构建目标 + 资产；tt / alipay：再加 realm；alipay 资产（另发 base64 副本与 Worker）；本包常量与 adapter 对拍一致                                                       | ✅   |
-| 13  | 发布产物                                                                                       | `node -e "require('@aiao/rx-taro')"` 于 Node 20.19+；读 README                       | 拿到的命名空间 `__esModule` 为真、`default` 是函数；adapter README「抖音」「打包器注意事项」不再指向 `apps/`，「支付宝」的 realm 与资产指向 `./vite`                                | ✅   |
+| #   | 前置条件                                                                                       | 操作                                                                           | 预期结果                                                                                                                                                                      | 状态 |
+| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | Taro 4.3.0 vite 项目，`plugins` 含 `'@aiao/rx-taro'`                                           | `taro build --type weapp`                                                      | 产物根有 `wa-sqlite/wa-sqlite.wasm`，字节与 adapter 依赖的 `@subframe7536/sqlite-wasm/wasm` 相同                                                                              | ✅   |
+| 2   | 同上，`outputRoot: 'dist-tt'`                                                                  | `taro build --type tt`                                                         | wasm 落在 `dist-tt/wa-sqlite/wa-sqlite.wasm`，不出现 `dist-tt/dist/`                                                                                                          | ✅   |
+| 3   | 同 #1、#2                                                                                      | 扫描产物所有 `.js`                                                             | 不含 `import.meta`；不含 wasm 的 base64 内联（无 `AGFzbQ` 开头的长串）                                                                                                        | ✅   |
+| 4   | 构建目标仍是 Taro 写死的 `es6` / 用户经 `compiler.vitePlugins` 设了别的值                      | 单测检查插件返回的 vite 插件；构建 demo 产物                                   | `es6` 时抬到 es2020（weapp / tt）/ es2018（alipay），其余值不动；外部官方模板只加本插件的完整验收单独由 AC#10 负责                                                            | ✅   |
+| 5   | 同 #2                                                                                          | 构建 tt                                                                        | 与改前 `realmVitePlugin('tt')` 产物等价：产物有 `rx-realm.js`，`app.js` 开头登记 realm，其余用到的 chunk 开头取 realm，产物里没有自由的 `globalThis`                          | ✅   |
+| 6   | `TARO_ENV` 为 `alipay` / `swan` / `qq` / `jd` / `h5` / `rn` / `harmony-hybrid`                 | 构建                                                                           | 构建期报错，列出支持的 `weapp` / `tt` 并指向可行性矩阵；`alipay` 另指向 `@aiao/rx-taro/vite`；不存在「什么都不做继续构建」的分支                                              | ✅   |
+| 7   | `compiler: 'webpack5'`（或缺省即 webpack5）                                                    | 构建                                                                           | 构建期报错，说明只支持 vite 编译器                                                                                                                                            | ✅   |
+| 8   | `plugins` 里本插件排在一个带异步 `modifyViteConfig` 的插件之后                                 | 构建 weapp                                                                     | #1～#3 结果不变（证明走的是被 await 的 `modifyRunnerOpts`）。单测钉住「只注册 `modifyRunnerOpts`」，真实构建做一次并记进技术笔记                                              | ✅   |
+| 9   | demo 改用插件                                                                                  | `pnpm nx run dev-rx-miniprogram:build`（带起 `verify-dist`）                   | weapp 构建与产物断言绿；`config/` 里被搬走的插件已删除；微信开发者工具走查结果与改前一致（CRUD、重连、启动持久化自检全部 passed）                                             | ⚠️   |
+| 10  | `local-registry` 起 verdaccio 并发布本仓库包；`taro init` 新建 React 与 Vue 两个 vite 模板项目 | 只经 npm 安装 `@aiao/rx`、adapter、`@aiao/rx-taro`，按 README 接入，构建 weapp | 两个项目在微信开发者工具里建库、读写、重开通过。若因类私有成员失败，插件补上对 `@aiao/*` 产物的转换并在技术笔记写明原因；若不需要，在技术笔记写明「npm 路径不需要」及复验方式 | ⚠️   |
+| 11  | —                                                                                              | `pnpm nx run-many -t lint test build --projects=rx-taro`                       | 零警告；单测用伪 `ctx` 覆盖 #4、#6、#7、#8 与钩子注册，覆盖率 ≥ 80%；公开导出全部有 TSDoc                                                                                     | ✅   |
+| 12  | `./vite` 子路径                                                                                | 单测 `miniProgramVitePlugins` 三个平台                                         | weapp：glue + 构建目标 + 资产；tt / alipay：再加 realm；alipay 资产（另发 base64 副本与 Worker）；本包常量与 adapter 对拍一致                                                 | ✅   |
+| 13  | 发布产物                                                                                       | `node -e "require('@aiao/rx-taro')"` 于 Node 20.19+；读 README                 | 拿到的命名空间 `__esModule` 为真、`default` 是函数；adapter README「抖音」「打包器注意事项」不再指向 `apps/`，「支付宝」的 realm 与资产指向 `./vite`                          | ✅   |
 
 ### 阶段 B — 运行时入口
 
@@ -266,7 +269,8 @@ weapp 产物 `dist/common.js` 就带抖音、支付宝宿主工厂的字符串�
 ## References
 
 - [US-209 微信小程序 wa-sqlite 适配器](./US-209-miniprogram-adapter.md)
-- [US-211 多端小程序宿主](./US-211-multi-miniprogram-platforms.md)
+- [US-211 多端小程序宿主（已归档）](../../archive/adapter/US-211-multi-miniprogram-platforms.md)
+- [US-251 小程序只支持微信](./US-251-miniprogram-wechat-only.md)
 - [小程序平台可行性矩阵](./miniprogram-platform-feasibility.md)
 - [Taro 插件功能](https://docs.taro.zone/docs/plugin)
 - [Taro 插件 API（编译阶段钩子）](https://docs.taro.zone/docs/plugin-custom)

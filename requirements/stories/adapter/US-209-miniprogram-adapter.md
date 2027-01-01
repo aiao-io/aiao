@@ -19,7 +19,7 @@ INVEST 检查清单:
 - [x] Testable (可测试): 每条 AC 都对应一条可执行的门禁命令或可 diff 的文档位置
 
 本 story 是为已发布的包补写的：`@aiao/rx-adapter-miniprogram` 自 0.0.24 起已发布。
-本文的范围声明（仅微信）是 US-209 交付时的口径；抖音与支付宝的支持范围见 [US-211](./US-211-multi-miniprogram-platforms.md)。
+本文的范围声明（仅微信）是 US-209 交付时的口径；后来加上的抖音与支付宝见已归档的 [US-211](../../archive/adapter/US-211-multi-miniprogram-platforms.md)，由 [US-251](./US-251-miniprogram-wechat-only.md) 移除。
 -->
 
 # 用户故事：微信小程序 wa-sqlite 适配器
@@ -43,7 +43,7 @@ INVEST 检查清单:
 
 ### Out of Scope
 
-- 微信以外的小程序平台：本故事只覆盖微信逻辑层；抖音与支付宝由 [US-211](./US-211-multi-miniprogram-platforms.md) 交付，百度 / QQ 判 `unsupported`
+- 微信以外的小程序平台：本故事只覆盖微信逻辑层；抖音与支付宝见已归档的 [US-211](../../archive/adapter/US-211-multi-miniprogram-platforms.md)，百度 / QQ 判 `unsupported`
 - WAL 模式、Worker / SharedWorker、多页面并发连接
 - 崩溃恢复保证（微信文件 API 无可靠 `fsync`、文件锁与原子 rename）
 - 大数据量场景（整库缓冲在内存，仅适用于 ~10MB 级兼容性验证）
