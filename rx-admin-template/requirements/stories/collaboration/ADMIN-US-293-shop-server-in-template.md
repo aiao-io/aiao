@@ -48,7 +48,7 @@ capabilities: [rx:US-344]
 
 验收证据：
 
-- AC#1（⚠️，前半句做完，后半句留给下一个 PR）：目录服务搬进了 [`packages/shop-server`](../../../packages/shop-server/src/service.ts)，用户端、开发环境、全栈用例与部署脚本都改用它。
+- AC#1（⚠️，前半句的代码做完，部署之后的验收还没跑；后半句留给下一个 PR）：目录服务搬进了 [`packages/shop-server`](../../../packages/shop-server/src/service.ts)，用户端、开发环境、全栈用例与部署脚本都改用它。
   - 与搬家前一样：[`parity.spec.ts`](../../../packages/shop-server/src/parity.spec.ts) 把同一个请求同时交给协作包原来的接口与新服务，逐项比对状态、内容与响应头，Node 与 Edge 两个入口各一遍。协作包的接口删掉时这份用例一起删。
   - 每种状态与缓存头：[`service.spec.ts`](../../../packages/shop-server/src/service.spec.ts)，两个入口各跑一遍 US-248 的全部用例。Node 入口经真实 HTTP 的在 [`server.spec.ts`](../../../packages/shop-server/src/server.spec.ts)，打好的两份产物在 [`edge.spec.ts`](../../../packages/shop-server/src/edge.spec.ts)。
   - 在 Edge Runtime 里经站点的地址访问：[`shop-service.spec.ts`](../../../apps/fullstack-e2e/e2e/shell/shop-service.spec.ts)，带 `@edge`，PR 的 CI 在 `e2e-edge` 里跑，要 Docker。部署流水线在切换前后经 nginx 取一次清单，取不到或丢了共享缓存的头就失败（`checkStorefront`，[`storefront.spec.mjs`](../../../deploy/scripts/storefront.spec.mjs)）；整条流水线由手动触发的部署验收跑。
@@ -56,6 +56,7 @@ capabilities: [rx:US-344]
 
 还没做的：
 
+- AC#1 的前半句：用户端部署之后 Node 与 Edge 各验一次。现在的证据是单元用例与打好的产物，部署验收还没有跑过带商城服务的一遍。
 - AC#1 的后半句：协作包的两条路由下一个 PR 才删。删掉之后，协作服务把它们当成不认识的地址，没带令牌答 401，带了令牌答 409，不是标准里写的 404；标准怎么写，删之前要先定。
 - AC#2～AC#6 归拆分计划的 T14。
 
