@@ -47,7 +47,7 @@ tags: [collaboration, packaging, testing, deploy]
 | 4   | 应用换用带测试入口的包               | 构建应用                             | 产物里没有测试代码，样式体积不变                                            | ✅   |
 | 5   | 仓库外的应用，机器上有 Docker        | 用包里的命令起全栈环境并跑浏览器用例 | Node 与 Edge 两种模式都通过；状态文件不写进 `node_modules`                  | ⚠️   |
 | 6   | 部署演练                             | 部署协作函数                         | 只复制包里构建好的文件，不调用本仓库的 Nx 任务，不挂载 `packages/` 下的目录 | ✅   |
-| 7   | 部署核对原有的 31 项检查             | 逐项对照                             | 每一项都有归属：留在应用的只用公开入口，移走的写明新位置且仍在运行          | ⬜   |
+| 7   | 部署核对原有的 31 项检查             | 逐项对照                             | 每一项都有归属：留在应用的只用公开入口，移走的写明新位置且仍在运行          | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -60,16 +60,43 @@ tags: [collaboration, packaging, testing, deploy]
   - 包里缺了哪份就打包失败（`packages/rx-collaboration/tests/package-manifest.spec.ts`「缺任何一份部署用的文件都报出」），装进仓库外的项目后都找得到（`pack-consumer`）；
   - 部署脚本、compose 文件再引用 `packages/` 下的目录或协作包的 Nx 任务，模板的越界检查就失败（`pnpm nx run rx-admin-template:boundary-check`，T16 的登记已清空）；
   - 协作包还在本仓库里时，Nx 目标的 `dependsOn` 先构建它。脚本里常见的几种引用写法都认得，漏了依赖会报出（`rx-admin-template/deploy/scripts/build-prerequisites.spec.mjs`）。改用装好的包之后这几条依赖随 T32 去掉。
+- AC#7：31 项都有归属，见下面的「部署核对的 31 项检查」。留在模板的 18 项与新加的 `installSetVerified`，在干净的预演栈上逐项通过（部署验收 `admin-deploy-acceptance.yml`，[运行 53002148096](https://github.com/onemoon/aiao/actions/runs/53002148096)，九步全过）；移走的 13 项由协作包与订单包的集成用例接着跑。
 
 还没通过的：
 
-- AC#1：加载成功有用例，见 `packages/rx-collaboration/tests/built-output.spec.ts`「普通 Node 按包名加载脚本与 Playwright 用的入口」（`pnpm nx test rx-collaboration`，CI 的 test job 跑它）。三端的页面与单测都取源码，但**「e2e 照旧用源码」不成立**：Playwright 用例按包名引用的 `./testing/e2e` 取的是 `dist`，README「[装进别的仓库](../../../packages/rx-collaboration/README.md#装进别的仓库)」写明了哪边用哪一份。「取源码」也只有 Angular 的三种构建有检查（`rx-admin-template/scripts/dev/services.spec.mjs`「Angular 的每种构建都用协作包的源码」那一条），React、Vue 的构建配置与三端的单测配置没有。拆分计划里没有剩下的任务补它；改标准还是改 e2e 的取法，要产品负责人在关闭本故事之前定，两种做法写在计划的[阶段 9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#阶段-9收尾)。
+- AC#1：加载成功有用例，见 `packages/rx-collaboration/tests/built-output.spec.ts`「普通 Node 按包名加载脚本与 Playwright 用的入口」（`pnpm nx test rx-collaboration`，CI 的 test job 跑它）。三端的页面与单测都取源码，但**「e2e 照旧用源码」不成立**：Playwright 用例按包名引用的 `./testing/e2e` 取的是 `dist`，README「[装进别的仓库](../../../packages/rx-collaboration/README.md#装进别的仓库)」写明了哪边用哪一份。「取源码」的一半都有检查，在 `rx-admin-template/scripts/dev/services.spec.mjs`（`pnpm nx run rx-admin-template:dev-test`）：「Angular 的每种构建都用协作包的源码」「React、Vue 的开发服务器、正式构建与用例构建都用协作包的源码」「三端的单测都用协作包的源码」。剩下的只有 e2e 这一处：改标准还是改 e2e 的取法，要产品负责人在关闭本故事之前定，两种做法写在计划的[阶段 9](../../../rx-admin-template/requirements/plans/standalone-repository-tasks.md#阶段-9收尾)。
 - AC#5：命令做完了，**应用自己的服务还不能由它起**：范围里写的「应用可以传入自己的安装目录、夹具与服务」只差服务这一项，它的字段由 T11 定义，等 T11 合入后补，补上之前这一条不算满足。已经做到的：
   - 命令 `rx-admin-collaboration-e2e` 随包交付，带着栈的 compose 文件与脚本；用法见 README「[在一次性栈上跑全栈用例](../../../packages/rx-collaboration/README.md#在一次性栈上跑全栈用例)」。
   - 仓库外的项目装上 tgz，用它起全栈环境跑协作包自己的浏览器用例，Node 与 Edge 两种命令入口都通过；跑完装好的包一个文件都没变，栈的状态文件写在临时目录并已删掉。复验：`pnpm nx run rx-collaboration-e2e:e2e-packed`，要 Docker，CI 不跑。
   - 包里的命令缺了文件、装好之后去找宿主仓库的 `docker/`，都会报出：`packages/rx-collaboration/tests/stack-command.spec.ts`（`pnpm nx test rx-collaboration`）与 `pack-consumer`。
   - 本仓库的两个 e2e 项目也用这个命令；模板再引用协作包的 `scripts/`，越界检查就失败（T15 的登记已清空）。
-- AC#7：还没有开始，由 T17 补。
+
+## 部署核对的 31 项检查
+
+原来都在 `rx-admin-template/deploy/scripts/migration-check.mjs`。判断去留只看一条：不起整套预演栈、只用一个临时库就能查的，是协作包自己的安装过程，移走；要整库导出、Auth、PostgREST，或查的是这一次部署装出来的库，留下。
+
+**留在模板的 18 项**：`secondRunSucceeded`、`teamRoleInherited`、`callerGrantsBothScopes`、`ordersAndCartReadable`、`teamReadsReadable`、`noOrderDenialDuringUpgrade`、`memberCommandsAudited`、`workspaceLogsSeeded`、`fullDumpIdentical`、`productDumpIdentical`、`catalogIdentical`、`dataUnchanged`、`rlsOnEveryProductTable`、`noProductTableInRealtimePublication`、`realtimeMessagePolicies`、`readChecksVerifyEmail`、`readOnlyGuardOnEveryProjection`、`serviceRoleIsRestricted`。脚本只引用公开入口 `@aiao/rx-collaboration/server`。另加一项 `installSetVerified`：两次安装之后各跑一遍公开的 `verifyInstallSet()`，都没有偏差。
+
+为此 `@aiao/rx-collaboration/server` 多公开了 `teamScripts`，即安装时执行的团队 SQL 清单。模板的发布清单自己从平台的清单推出要装哪几份团队 SQL，有一条用例核对它与协作包真正执行的那份一致；协作包的那份原来是按路径载入构建产物拿到的。不公开它，这条用例就只能把同一条规则再推一遍，两边不一致时查不出来。
+
+**移走的 13 项**。CI 的「test (integration)」任务跑这些用例，本机用 `pnpm nx run rx-collaboration:test-integration`、`pnpm nx run rx-admin-template-orders:test-integration`。表里「窗口」是协作包的 `src/server/install-window.integration.spec.ts`，走部署命令；「安装」是同目录的 `install.integration.spec.ts`；「商城」是模板的 `packages/orders/src/shop-recovery.integration.spec.ts`。
+
+| 原来的检查                                                                                                               | 新位置                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `injectedFailuresRolledBack`                                                                                             | 窗口「安装命令在 %s 之后注入失败」，新写：看命令的退出状态。直接调函数的在安装「在 %s 之后注入失败」                              |
+| `teamSqlInstalled`                                                                                                       | 窗口「整次首次安装期间不停查」的后半：团队 SQL 七个文件都在                                                                       |
+| `memberCommandsGuardedDuringInstall`                                                                                     | 窗口「整次首次安装期间不停查」「整次升级期间不停查」，新写。只数安装的 SQL 执行期间查的次数。「这个轮询报得出缺口」证明它不是空过 |
+| `teamMemberRulesAdmin`                                                                                                   | 窗口「初始化建出的团队存着 Admin 的成员规则」；`verifyInstallSet()` 也查                                                          |
+| `memberCommandsOpen`                                                                                                     | 安装「已装好的库再走安装步骤、在每个团队 SQL 文件提交之后中断」；`verifyInstallSet()` 也查                                        |
+| `teamSqlRerunKeepsAdminGrants`、`teamTamperDetectedAndRestored`                                                          | 安装「重跑团队 SQL 01～07」，商城「直接重跑团队 SQL」（新写）                                                                     |
+| `upgradeHalfDetected`、`installSetAfterUpgradeHalf`                                                                      | 窗口「手工只执行平台升级的那一半」，商城「平台升级只做了一半」。原有的用例只重跑迁移，这两条重走整个安装步骤                      |
+| `systemTablesRerunDetected`、`installSetAfterRecovery`、`dataUnchangedAfterRecovery`、`workspaceLogsHiddenAfterRecovery` | 窗口「误跑平台的系统表脚本」，商城「误跑系统表脚本」，同上                                                                        |
+
+首次安装的那次轮询原来就看不到东西：团队要等安装完、初始化工作台时才有，所以没有守卫可查。新用例把这一点写成断言，不当成「守卫一直都在」。
+
+轮询看得见持续到下一次查询（几毫秒）的缺口，例如一份迁移删掉触发器、后面另一份才建回；同一份文件里提交之后马上建回的看不见。原来的检查也是这样。
+
+移走之后少了一层：这些演练不再对着连着 PostgREST、Realtime 的整套栈做，预演栈上只剩首次安装与一次升级。
 
 ## 技术笔记
 
@@ -83,6 +110,7 @@ tags: [collaboration, packaging, testing, deploy]
 
 - `packages/rx-collaboration/package.json`、`project.json`、`tsconfig.package.json`、`scripts/package-manifest.mjs`、`scripts/package-references.mjs`、`scripts/pack.mjs`
 - `scripts/audit/collaboration-consumer.mjs`
+- `packages/rx-collaboration/src/server/install-window.integration.spec.ts`、`rx-admin-template/packages/orders/src/shop-recovery.integration.spec.ts`、`rx-admin-template/deploy/scripts/migration-check.mjs`、`rx-admin-template/scripts/dev/services.spec.mjs`
 - `packages/rx-collaboration/src/server/package-files.ts`、`packages/rx-collaboration/supabase/functions/admin-collaboration/`
 - `packages/rx-collaboration/scripts/`：`build-edge.mjs`、`e2e.mjs`、`e2e-own-stack.mjs`、`browser-server.mjs`、`e2e-fixtures.mjs`、`stack-directory.mjs`、`edge-runtime/`
 - `packages/rx-collaboration/src/server.testing.ts`、`apps/rx-collaboration-e2e/`、`rx-admin-template/apps/fullstack-e2e/`
