@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type pg from 'pg';
 import type { Identity } from '../model.js';
+import { asCaller } from './as-caller.testing.js';
 import { overridesOf, type ContentChange } from './install-digest.testing.js';
 import { installAdmin, type InstallConnection, type InstallOptions, type InstallReport } from './install.js';
-import { asCaller } from './storefront-cart.testing.js';
 import type { TestUser } from './test-database.testing.js';
 
 /** 升级的集成用例共用的写法：执行平台脚本、在安装途中停一下，按分区拉取再与业务表比。商城与示例应用的两套用例都用。 */

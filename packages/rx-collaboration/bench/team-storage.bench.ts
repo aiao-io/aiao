@@ -21,7 +21,7 @@ import {
 import { compositeGoldenContext } from '../src/server/team-golden-path.testing.js';
 import { setTeamMember } from '../src/server/team-members.testing.js';
 import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
-import { percentile, round } from './append-lock-stats.js';
+import { percentile, round } from './measure.js';
 import {
   statementShares,
   statementSummary,

@@ -1,5 +1,5 @@
 // 把协作包打成可以用 file: 安装的 tgz，不发布 npm。产物在 dist/tarball（`--pack-destination=<目录>` 换一处），用法见 README「装进别的仓库」。
-// - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含用例；测试助手与夹具只有四个 `./testing*` 入口与起栈命令用到的，
+// - 编译产物与类型声明由 tsc 按 tsconfig.package.json 生成，不含用例；测试助手与夹具只有五个 `./testing*` 入口与起栈命令用到的，
 //   正式入口或命令引用到它们就停下；用例不进包，另带一份从源码生成的用例清单（case-list.mjs）；
 // - 在一次性 Supabase 栈上跑全栈用例的命令（scripts/e2e.mjs）连同它的脚本、夹具、仓库 docker/ 下的 compose 文件与起停脚本一起进包，只给测试用；
 // - 安装数据库用的迁移与安装基线来自本包的 supabase/，平台 SQL 从仓库根的 docker/sql 复制进包，包因此不依赖仓库的目录结构；

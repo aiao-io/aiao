@@ -24,7 +24,13 @@ import { writeInSteps, type AccruedUsage, type FinishWrites, type FreshRows } fr
 import { noUsage } from './team-finish.js';
 import { commitMetaOf } from './team-hook-reads.js';
 import { joinTeam } from './team-members.testing.js';
-import { RaceBench, withPause, type AdminOrder, type PausePoint, type PlatformOrder } from './team-race.testing.js';
+import {
+  RaceBench,
+  withPause,
+  type AdminEntryCommand,
+  type PausePoint,
+  type PlatformEntryCommand
+} from './team-race.testing.js';
 import { teamSchemaOf } from './team-schema.js';
 import { TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -1308,7 +1314,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     taskCommit({ id: randomUUID(), parent, authorId: author.id, message: '改动', changes: [item as ChangeSet] });
 
   /** 发一条命令的办法，缺省就是 {@link RaceBench.platform}。 */
-  type Run = (caller: Identity, order: PlatformOrder) => Promise<unknown>;
+  type Run = (caller: Identity, order: PlatformEntryCommand) => Promise<unknown>;
 
   /** 编辑者登记一条带一个版本的分支；交回它的头。 */
   async function registered(
@@ -1507,7 +1513,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
         expectedRevision: 0
       })
     ).rejects.toMatchObject({ code: 'stale' });
-    const regenerate: PlatformOrder = { type: 'candidate', prId: 'pr', expectedRevision: 3, resolutions: [] };
+    const regenerate: PlatformEntryCommand = { type: 'candidate', prId: 'pr', expectedRevision: 3, resolutions: [] };
     const fresh = await bench.platform(editor, regenerate);
     expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 4, candidate_id: fresh['candidateId'] });
     expect(await bench.view(editor, 'pr')).toMatchObject({
@@ -1673,7 +1679,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   it('发起必须处理的讨论（只走 Admin 的命令入口）与合并并发：都等在变更请求那一行上；讨论先到时合并被它拦住，合并先到时讨论被拒、什么都不留下', async () => {
     const bench = await raceBench('thread');
     const merge = await approved(bench, 'pr');
-    const thread = (id: string): AdminOrder => ({
+    const thread = (id: string): AdminEntryCommand => ({
       type: 'thread',
       id,
       prId: 'pr',
@@ -1717,7 +1723,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   it('接替登记（只走 Admin 的命令入口）与合并并发：都等在团队行上；接替先到时变更请求已改指接替分支，合并以 stale 被拒，合并先到时接替以 state 被拒', async () => {
     const bench = await raceBench('succeed');
     const [moved, kept] = [await approved(bench, 'moved'), await approved(bench, 'kept')];
-    const succeed = ({ prId, expectedSource, expectedTarget }: typeof moved): AdminOrder => ({
+    const succeed = ({ prId, expectedSource, expectedTarget }: typeof moved): AdminEntryCommand => ({
       type: 'succeed',
       id: `${prId}-next`,
       taskId: prId,
@@ -1980,7 +1986,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     const bench = await raceBench('admin-statements');
     const { merge } = await submitted(bench, 'pr');
     const counts: Record<string, number> = {};
-    const send = async (caller: Identity, order: AdminOrder) => {
+    const send = async (caller: Identity, order: AdminEntryCommand) => {
       const before = bench.attempts.length;
       await bench.admin(caller, order);
       expect(bench.attempts.length - before, order.type).toBe(1);
@@ -2006,7 +2012,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     await registered(bench, 'spare');
     await bench.platform(editor, await pushOf(bench, 'spare'));
     const opened = commandsOf(bench).length;
-    const thread: AdminOrder = {
+    const thread: AdminEntryCommand = {
       type: 'thread',
       id: 'asked',
       prId: 'pr',
@@ -2054,7 +2060,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   it('订阅与接替登记并发：订阅者还在', async () => {
     const bench = await raceBench('succeed-subscribe');
     const { merge } = await submitted(bench, 'pr');
-    const succeed: AdminOrder = {
+    const succeed: AdminEntryCommand = {
       type: 'succeed',
       id: 'next',
       taskId: 'pr',

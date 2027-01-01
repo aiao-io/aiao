@@ -99,10 +99,20 @@ describe('用到 build 产物的地方', () => {
 /** 不含 `.` 与 `./testing`：它们引入表格库 VTable，它的 ESM 产物漏写扩展名，普通 Node 加载不了（打出的 tgz 也一样），只在浏览器与 vitest 里用。 */
 describe('普通 Node 按包名加载脚本与 Playwright 用的入口', () => {
   const run = promisify(execFile);
-  /** 从包目录里起一个不带任何加载条件的 Node 进程，按包名引入入口，返回它的导出名。 */
-  async function exportsOf(entry: string): Promise<string[]> {
+  /** 从包目录里起一个不带任何加载条件的 Node 进程，按包名引入入口，返回它的导出名。`missing` 里的包当成没有装，引到就报错。 */
+  async function exportsOf(entry: string, missing: readonly string[] = []): Promise<string[]> {
     const specifier = `@aiao/rx-collaboration${entry.slice(1)}`;
-    const code = `console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(specifier)}))))`;
+    const code = `
+      import { registerHooks } from 'node:module';
+      const missing = ${JSON.stringify(missing)};
+      registerHooks({
+        resolve(name, context, next) {
+          const found = missing.find(one => name === one || name.startsWith(one + '/'));
+          if (found) throw new Error('optional peer: ' + found);
+          return next(name, context);
+        }
+      });
+      console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(specifier)}))));`;
     const { stdout } = await run(process.execPath, ['--input-type=module', '-e', code], {
       cwd: root,
       env: { ...process.env, NODE_OPTIONS: '', ADMIN_E2E_FIXTURES: 'http://127.0.0.1:1' }
@@ -116,6 +126,7 @@ describe('普通 Node 按包名加载脚本与 Playwright 用的入口', () => {
     ['./messages', 'collaborationEnglish'],
     ['./testing/e2e', 'mainRecords'],
     ['./testing/server', 'startTestDatabase'],
+    ['./testing/fixtures', 'fixtureService'],
     ['./testing/source', 'findBypasses']
   ])('%s', async (entry, name) => {
     expect(await exportsOf(entry)).toContain(name);
@@ -134,4 +145,23 @@ describe('普通 Node 按包名加载脚本与 Playwright 用的入口', () => {
   it('./server 带着安装清单的团队 SQL 与它的根目录：应用拿自己记进发布清单的那份与它比对，不按路径载入构建产物里的文件', async () => {
     expect(await exportsOf('./server')).toEqual(expect.arrayContaining(['teamScripts', 'teamSqlDirectory']));
   });
+
+  it('./testing/server 带着应用给自己的迁移写安装、升级与命令用例要用的助手：应用只从这里取，不按路径引用', async () => {
+    expect(await exportsOf('./testing/server')).toEqual(
+      expect.arrayContaining([
+        ...['installOn', 'rerunProductMigrationsOn', 'installWatchingOverrides', 'digestOf', 'contentChange', 'pull'],
+        ...['asCaller', 'entryCommands', 'localCommands', 'taskCommit', 'TeamBench', 'RaceBench', 'withPause'],
+        ...['productOverrides', 'mergeApplicationBaseline', 'platformScripts', 'InjectedInstallFailure']
+      ])
+    );
+  });
+
+  it.each(['./testing/server', './testing/fixtures'])(
+    '%s 不用任何可选 peer：部署与演练的脚本在普通 Node 里载入它，应用没装 vitest 也起得来',
+    async entry => {
+      const optional = ['@aiao/rx-adapter-pglite', '@playwright/test', 'happy-dom', 'typescript', 'vitest'];
+      expect(await exportsOf(entry, optional)).not.toEqual([]);
+      await expect(exportsOf('./testing/source', optional)).rejects.toThrow('optional peer: typescript');
+    }
+  );
 });

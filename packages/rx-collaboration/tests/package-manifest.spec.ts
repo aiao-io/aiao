@@ -69,12 +69,13 @@ describe('打包后的 package.json', () => {
     expect(manifest.types).toBe('./dist/index.d.ts');
   });
 
-  it('入口一个不少，四个测试入口、用例清单与起栈命令的脚本也在内；带三个命令', () => {
+  it('入口一个不少，五个测试入口、用例清单与起栈命令的脚本也在内；带三个命令', () => {
     expect(Object.keys(manifest.exports)).toEqual(Object.keys(source.exports));
     expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([
       './testing',
       './testing/e2e',
       './testing/server',
+      './testing/fixtures',
       './testing/source',
       './testing/cases.json',
       './testing/stack'

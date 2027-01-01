@@ -17,7 +17,7 @@
  *   表格库产物漏写扩展名，普通 Node 加载不了）。每个命令各起一次，停在缺配置上，说明它们的整棵引用都在；起一次性栈的命令按每个子命令各起
  *   一次。部署协作函数用的文件按 `./server` 给的位置都找得到；停用的 `exampleMigrations` 还在，是空清单。再用应用的 Tailwind 生成样式，核对
  *   测试助手里的类名不在其中。
- * - **应用的测试**，装上可选 peer，载入四个 `./testing*` 入口与用例清单 `./testing/cases.json`：`./testing` 在 vitest 里，其余在普通 Node 里。
+ * - **应用的测试**，装上可选 peer，载入五个 `./testing*` 入口与用例清单 `./testing/cases.json`：`./testing` 在 vitest 里，其余在普通 Node 里。
  *   `./testing/stack` 是起栈命令的脚本，不载入，只核对指向的就是那个命令。
  *
  * 入口取自装好的 package.json，新加的自动算进来。
@@ -364,7 +364,7 @@ async function checkApplication(root, store, packed) {
   );
 }
 
-/** 应用的测试：装上可选 peer，四个测试入口与用例清单都能用。 */
+/** 应用的测试：装上可选 peer，五个测试入口与用例清单都能用。 */
 async function checkTesting(root, store, packed) {
   await writeConsumer(root, store, packed, { testing: true });
   await installConsumer(root);

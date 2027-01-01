@@ -14,7 +14,7 @@ import { CollaborationRepository } from './repository.js';
 import { pgAdminAppStore } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
-import { RaceBench, type PlatformOrder } from './team-race.testing.js';
+import { RaceBench, type PlatformEntryCommand } from './team-race.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -1173,7 +1173,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     await turn('cr-a', 'review');
     await expect(mergeCurrent('cr-a')).rejects.toThrow('存在未解除的退回修改');
     const { candidate } = await bench.view(reviewer, 'cr-a');
-    const approval: PlatformOrder = {
+    const approval: PlatformEntryCommand = {
       type: 'review',
       prId: 'cr-a',
       candidateId: candidate!.candidateId,

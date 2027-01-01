@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { applicationBaselineFile, type ApplicationBaseline } from './application.js';
+import { asCaller } from './as-caller.testing.js';
 import { verifyInstallSet } from './install-check.js';
 import {
   changedItems,
@@ -20,7 +21,6 @@ import { CollaborationRepository } from './repository.js';
 import { shopApplication, withShop } from './shop-application.testing.js';
 import { shopReleases, unpackShopRelease, type ShopRelease } from './shop-releases.testing.js';
 import {
-  asCaller,
   cartPayload,
   cartRowId,
   pushCart,

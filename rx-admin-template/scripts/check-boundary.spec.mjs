@@ -348,7 +348,7 @@ describe('每一种越界的写法都查得出来，并指出行号与去处', (
 
 const allowed = [
   [
-    '公开入口与四个测试入口',
+    '公开入口与五个测试入口',
     'apps/react/src/a.ts',
     `import '@aiao/rx-collaboration';
 import '@aiao/rx-collaboration/auth';
@@ -668,7 +668,7 @@ describe('接线', () => {
   const productRoot = path.resolve(import.meta.dirname, '..');
   const script = fileURLToPath(new URL('./check-boundary.mjs', import.meta.url));
 
-  it('允许的入口取自协作包打包之后的清单，四个测试入口也在内', async () => {
+  it('允许的入口取自协作包打包之后的清单，五个测试入口也在内', async () => {
     const manifest = await readFile(path.join(productRoot, '../packages/rx-collaboration/package.json'), 'utf8');
     const available = allowedEntries(JSON.parse(manifest));
     for (const entry of [
@@ -678,6 +678,7 @@ describe('接线', () => {
       './testing',
       './testing/e2e',
       './testing/server',
+      './testing/fixtures',
       './testing/source'
     ])
       assert.ok(available.has(entry), entry);

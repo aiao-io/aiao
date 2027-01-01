@@ -7,11 +7,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { teamAccessScope, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
+import { asCaller, type Outcome } from './as-caller.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
 import {
-  asCaller,
   cartPayload,
   cartRowId,
   cartTable,
@@ -22,8 +22,7 @@ import {
   pushCart,
   queuedBehind,
   type CartBatch,
-  type CartPayload,
-  type Outcome
+  type CartPayload
 } from './storefront-cart.testing.js';
 import { edit, openStorefrontDevice, quantities, round, type StorefrontDevice } from './storefront-device.testing.js';
 import { joinTeam } from './team-members.testing.js';

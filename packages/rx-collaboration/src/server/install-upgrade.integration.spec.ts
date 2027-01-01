@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { teamAccessScope, type Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { readApplication } from './application.js';
+import { asCaller } from './as-caller.testing.js';
 import { installSetBaseline, verifyInstallSet } from './install-check.js';
 import { changedItems, digestOf, overridesOf } from './install-digest.testing.js';
 import {
@@ -24,7 +25,6 @@ import { CollaborationRepository } from './repository.js';
 import { rollBackShop, shopApplication, shopEntities, shopLogRows, withShop } from './shop-application.testing.js';
 import { unpackShopRelease } from './shop-releases.testing.js';
 import {
-  asCaller,
   cartPayload,
   cartRowId,
   cartWritesOf,

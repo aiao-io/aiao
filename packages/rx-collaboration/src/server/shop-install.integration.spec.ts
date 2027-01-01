@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { applicationBaselineFile } from './application.js';
+import { asCaller } from './as-caller.testing.js';
 import { productOverrides, verifyInstallSet } from './install-check.js';
 import { digestOf } from './install-digest.testing.js';
 import { generateApplicationBaseline, InstallRefused, platformScripts } from './install.js';
@@ -21,7 +22,7 @@ import {
   shopMigrations,
   withShop
 } from './shop-application.testing.js';
-import { asCaller, cartPayload, cartRowId, pushCart } from './storefront-cart.testing.js';
+import { cartPayload, cartRowId, pushCart } from './storefront-cart.testing.js';
 import {
   installOn,
   registerUsers,
