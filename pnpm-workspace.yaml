@@ -128,6 +128,8 @@ patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch
   '@tarojs/vite-runner@4.3.3': patches/@tarojs__vite-runner@4.3.3.patch
   '@vitest/browser-playwright@4.1.12': patches/@vitest__browser-playwright@4.1.12.patch
+  # typedoc 用 minimatch 没公开的 matchOne 判断要不要进目录，11.0.31 起这个方法没有了。换成公开的 match，上游改了就删。
+  typedoc@0.28.20: patches/typedoc@0.28.20.patch
   typescript@6.0.3: patches/typescript@6.0.3.patch
 peerDependencyRules:
   allowedVersions:
