@@ -150,12 +150,27 @@ test('少了文件：清单报缺，引用它的文件也报', () => {
   ]);
 });
 
-test('四个引擎文件改了任何一个都报', () => {
-  for (const file of Object.keys(WA_SQLITE_ENGINE_SHA256)) {
-    fixture('rx-adapter-wa-sqlite');
-    appendFileSync(join(root, 'dist/wa-sqlite', file), '\n');
+test('随包文件改了任何一个都报', () => {
+  fixture('rx-adapter-wa-sqlite');
+  for (const file of VENDORED_FILES) {
+    const target = join(root, 'dist/wa-sqlite', file);
+    const original = readFileSync(target);
+    appendFileSync(target, '\n');
     assert.deepEqual(auditWaSqliteBundle(root), [`dist/wa-sqlite/${file} 与固定的上游提交不一致`]);
+    writeFileSync(target, original);
   }
+});
+
+test('引擎文件比的是固定的哈希：装着的那份跟着一起变了也报', () => {
+  fixture('rx-adapter-wa-sqlite');
+  const engines = Object.keys(WA_SQLITE_ENGINE_SHA256);
+  for (const file of engines) appendFileSync(join(root, 'dist/wa-sqlite', file), '\n');
+  const installed = join(root, 'installed');
+  cpSync(join(root, 'dist/wa-sqlite'), installed, { recursive: true });
+  assert.deepEqual(
+    auditWaSqliteBundle(root, installed).sort(),
+    engines.map(file => `dist/wa-sqlite/${file} 与固定的上游提交不一致`).sort()
+  );
 });
 
 test('Windows 列出的路径是反斜杠，报错里照样写正斜杠', t => {
@@ -186,9 +201,11 @@ test('产物里不许有 wa-sqlite 的包名引用：静态、动态、只取类
 
   write('static.js', "import { Factory } from 'wa-sqlite';\n");
   write('chunks/dynamic.js', "export const load = () => import('wa-sqlite/dist/wa-sqlite.mjs');\n");
+  write('glue.mjs', "export { default } from 'wa-sqlite/dist/wa-sqlite.mjs';\n");
   write('types.d.ts', "export type A = import('wa-sqlite').Factory;\n");
   assert.deepEqual(auditWaSqliteBundle(root).sort(), [
     'dist/chunks/dynamic.js 引用了 wa-sqlite/dist/wa-sqlite.mjs，使用方没有装这个包',
+    'dist/glue.mjs 引用了 wa-sqlite/dist/wa-sqlite.mjs，使用方没有装这个包',
     'dist/static.js 引用了 wa-sqlite，使用方没有装这个包',
     'dist/types.d.ts 引用了 wa-sqlite，使用方没有装这个包'
   ]);
@@ -199,8 +216,11 @@ test('wasm 只能是文件，不能内联进产物；/testing 入口例外', () 
   const inlined = 'export default "data:application/wasm;base64,AGFzbQ";\n';
   writeFileSync(join(root, 'dist/testing.js'), inlined);
   assert.deepEqual(auditWaSqliteBundle(root), []);
-  writeFileSync(join(root, 'dist/wa-sqlite-async.js'), inlined);
-  assert.deepEqual(auditWaSqliteBundle(root), ['dist/wa-sqlite-async.js 里内联了 wasm']);
+  for (const file of ['wa-sqlite-async.js', 'wa-sqlite-async.mjs']) writeFileSync(join(root, 'dist', file), inlined);
+  assert.deepEqual(auditWaSqliteBundle(root).sort(), [
+    'dist/wa-sqlite-async.js 里内联了 wasm',
+    'dist/wa-sqlite-async.mjs 里内联了 wasm'
+  ]);
 });
 
 test('两份许可证缺一不可，上游的那份包根与 dist/wa-sqlite/ 都要有', () => {

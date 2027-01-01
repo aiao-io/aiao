@@ -30,10 +30,10 @@ export const BUNDLED_FILES = new Map([
 
 const sha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-function auditFile(packageRoot, file) {
+function auditFile(packageRoot, installed, file) {
   const target = join(packageRoot, 'dist/wa-sqlite', file);
   if (!existsSync(target)) return [`缺少 dist/wa-sqlite/${file}`];
-  const expected = WA_SQLITE_ENGINE_SHA256[file] ?? sha256(join(WA_SQLITE_ROOT, file));
+  const expected = WA_SQLITE_ENGINE_SHA256[file] ?? sha256(join(installed, file));
   return sha256(target) === expected ? [] : [`dist/wa-sqlite/${file} 与固定的上游提交不一致`];
 }
 
@@ -61,8 +61,8 @@ function auditSource(packageRoot, file) {
   return [...auditImports(packageRoot, file, source), ...auditInlinedWasm(file, source)];
 }
 
-function auditLicense(packageRoot) {
-  const upstream = readFileSync(join(WA_SQLITE_ROOT, 'LICENSE'), 'utf8').trim();
+function auditLicense(packageRoot, installed) {
+  const upstream = readFileSync(join(installed, 'LICENSE'), 'utf8').trim();
   const license = readFileSync(join(packageRoot, 'LICENSE'), 'utf8');
   return [
     ...(license.includes('Aiao Team') ? [] : ['包根的 LICENSE 缺少本仓库自己的许可证']),
@@ -72,17 +72,18 @@ function auditLicense(packageRoot) {
 
 /**
  * @param {string} packageRoot 构建过的包目录，或解包后的 tgz 根目录
+ * @param {string} [installed] 拿来比对的 wa-sqlite 包根，默认是仓库里装的那份；用例会换成改过的副本
  * @returns {string[]} 问题列表，空数组即通过
  */
-export function auditWaSqliteBundle(packageRoot) {
+export function auditWaSqliteBundle(packageRoot, installed = WA_SQLITE_ROOT) {
   const { name } = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
   const sources = readdirSync(join(packageRoot, 'dist'), { recursive: true })
     .map(file => file.replaceAll('\\', '/'))
     .filter(file => /\.(?:m?js|d\.ts)$/.test(file));
   return [
-    ...BUNDLED_FILES.get(name).flatMap(file => auditFile(packageRoot, file)),
+    ...BUNDLED_FILES.get(name).flatMap(file => auditFile(packageRoot, installed, file)),
     ...sources.flatMap(file => auditSource(packageRoot, file)),
-    ...auditLicense(packageRoot)
+    ...auditLicense(packageRoot, installed)
   ];
 }
 
