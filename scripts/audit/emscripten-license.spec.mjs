@@ -32,6 +32,6 @@ test('rx-adapter-sqliteai 的 LICENSE 里有上游写在文件头的声明', () 
   );
   const source = readFileSync(join(dirname(manifest), 'sqlite-wasm/jswasm/sqlite3-bundler-friendly.mjs'), 'utf8');
   const notice = /^\/\*[^]*?\*\//.exec(source)[0];
-  assert.match(notice, /emscripten\.org/);
+  assert.match(notice, /Emscripten "glue code"/);
   assert.ok(licenseOf('rx-adapter-sqliteai').includes(notice));
 });
