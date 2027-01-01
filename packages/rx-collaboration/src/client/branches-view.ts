@@ -62,6 +62,7 @@ import {
 } from './elements.js';
 import { dateTime } from './format.js';
 import { icon, type IconName } from './icons.js';
+import { steadyPaint } from './press-hold.js';
 import { focusOpenForm } from './space-leave.js';
 import type { MobileSignal } from './sync-group.js';
 import { tx, useTranslation, type Translate } from './translate.js';
@@ -203,7 +204,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   host.replaceChildren(page);
 
   const matches = (name: string) => !query || name.toLowerCase().includes(query);
-  const render = () => {
+  const draw = () => {
     if (disposed) return;
     const focused = focusedKey();
     const wide = !options.mobile?.value;
@@ -252,7 +253,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
       tab,
       (id, focus) => {
         tab = id;
-        render();
+        paint.now();
         if (focus) tabsHost.querySelector<HTMLElement>(`[data-tab="${id}"]`)?.focus();
       },
       wide
@@ -394,7 +395,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
         label,
         () => {
           archivedFilter = value;
-          render();
+          paint.now();
         },
         false,
         { tone: archivedFilter === value ? 'primary' : 'ghost', size: 'xs' }
@@ -603,13 +604,16 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
     dialog.showModal();
     cancel.focus();
   }
-  const unsubscribe = source.subscribe(render);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
-  const unsubscribeMobile = options.mobile?.subscribe(render);
-  render();
+  // 各行随每次变化换成新的元素：指针按着时推迟到松开，不吞掉这次点击
+  const paint = steadyPaint(draw, host);
+  const unsubscribe = source.subscribe(paint.follow);
+  const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
+  const unsubscribeMobile = options.mobile?.subscribe(paint.follow);
+  paint.now();
   void perform(() => source.refreshOverview());
   return () => {
     disposed = true;
+    paint.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
     unsubscribeMobile?.();

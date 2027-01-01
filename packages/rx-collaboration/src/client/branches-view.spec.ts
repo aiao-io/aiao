@@ -6,7 +6,7 @@ import type { BranchRow } from './branch-list.js';
 import type { BranchCreation, BranchesSource } from './branch-management.js';
 import { mountBranches } from './branches-view.js';
 import { dangerIconClass, type ModalDialog } from './elements.js';
-import { press } from './press.testing.js';
+import { press, pressDown } from './press.testing.js';
 import { disposeUiSdkDom, installUiSdkDom, selectOptions } from './ui-sdk-dom.testing.js';
 
 let window: Window;
@@ -1148,6 +1148,85 @@ describe('页签与搜索（照 GitHub 的 branches 页）', () => {
     const columns = [...header.querySelectorAll('[aria-hidden="true"]')];
     expect(columns.map(item => item.textContent)).toEqual(['更新', '落后 | 领先', '变更请求']);
     expect(columns.every(item => item.className.includes('hidden'))).toBe(true);
+  });
+});
+
+describe('按下与松开之间来了刷新（各行随每次变化换成新的元素，按下的按钮被换掉时浏览器不派发点击）', () => {
+  const rename = { action: 'rename', blocked: null } as const;
+  const dialog = () => document.querySelector('[data-testid="branch-row-dialog"]');
+  /** 我的分支里一行「甲」；`refresh()` 是一次刷新，又多一行。 */
+  function page() {
+    const mine = [row({ id: 'a', name: '甲', actions: [rename] })];
+    const { source, set } = stub({ mine, archived: [] });
+    const node = attached();
+    const dispose = mountBranches(node, { source, navigate: () => undefined });
+    const refresh = (id: string) => {
+      mine.push(row({ id, name: id, actions: [rename] }));
+      set({ mine, archived: [] });
+    };
+    return { node, refresh, dispose, button: () => action(node, 'a', 'rename') };
+  }
+
+  it('按住「改名…」时来了两次刷新：点击照常到达、对话框打开；松开之后补画最新的一次', async () => {
+    const { node, refresh, button } = page();
+    press(button, '改名', () => {
+      refresh('乙');
+      refresh('丙');
+    });
+    expect(dialog()).not.toBeNull();
+    await settle();
+    expect(idsOf(node, 'branches-mine')).toEqual(['a', '乙', '丙']);
+  });
+
+  it('按住时没有刷新：松开不重画，行还是原来的元素', async () => {
+    const { button } = page();
+    const pressed = button();
+    press(button, '改名', () => undefined);
+    await settle();
+    expect(button()).toBe(pressed);
+  });
+
+  it.each<[string, () => void]>([
+    ['指针被取消', () => document.dispatchEvent(new window.PointerEvent('pointercancel') as unknown as Event)],
+    ['切走窗口', () => void window.dispatchEvent(new window.Event('blur'))],
+    [
+      '在窗口外松开后移回来',
+      () => document.dispatchEvent(new window.PointerEvent('pointermove', { buttons: 0 }) as unknown as Event)
+    ],
+    ['在页面别处松开', () => document.dispatchEvent(new window.PointerEvent('pointerup') as unknown as Event)]
+  ])('按下之后%s：推迟的刷新补上，之后的刷新马上画', async (_name, end) => {
+    const { node, refresh, button } = page();
+    pressDown(button, '改名');
+    refresh('乙');
+    await settle();
+    expect(idsOf(node, 'branches-mine')).toEqual(['a']);
+    end();
+    await settle();
+    expect(idsOf(node, 'branches-mine')).toEqual(['a', '乙']);
+    refresh('丙');
+    expect(idsOf(node, 'branches-mine')).toEqual(['a', '乙', '丙']);
+  });
+
+  it('按下时焦点落在按钮上：补画换上新的按钮之后，焦点仍在它上面', async () => {
+    const { refresh, button } = page();
+    const pressed = button();
+    pressDown(button, '改名');
+    pressed.focus();
+    refresh('乙');
+    document.dispatchEvent(new window.PointerEvent('pointercancel') as unknown as Event);
+    await settle();
+    expect(button()).not.toBe(pressed);
+    expect(document.activeElement).toBe(button());
+  });
+
+  it('按着时卸载：不再画', async () => {
+    const { node, refresh, dispose, button } = page();
+    const release = pressDown(button, '改名');
+    refresh('乙');
+    release();
+    dispose();
+    await settle();
+    expect(node.childElementCount).toBe(0);
   });
 });
 

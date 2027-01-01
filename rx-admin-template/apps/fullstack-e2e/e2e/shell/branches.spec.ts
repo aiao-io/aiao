@@ -22,6 +22,7 @@ import {
   mergedElsewhere,
   openBranch,
   openView,
+  pressAcross,
   prShown,
   pullBranch,
   pushBranch,
@@ -317,6 +318,29 @@ test(
     await peer.context.close();
   }
 );
+
+test('状态刷新落在按下与松开之间不吞掉点击：按住「改名…」时断网，松开后改名对话框照常打开，各行随后换成离线的样子', async ({
+  page,
+  context
+}) => {
+  const fixture = await roleFixture(page.request);
+  await login(page, fixture.accounts.editor);
+  await enterWorkbench(page);
+  await createTask(page, 'A');
+  await createRecord(page, '资产分类', { 分类名: 'A 的修改' });
+  await openBranches(page);
+  await expect(syncAction(page)).not.toHaveAttribute('aria-disabled');
+  const offline = page.getByTestId('branches-team-offline');
+  await pressAcross(page, actionOf(rowOf(page, 'A'), 'rename'), async () => {
+    await context.setOffline(true);
+    // 顶栏的同步按钮就地更新、不等松开：它停用了，断网的变化已经发给这一页
+    await expect(syncAction(page)).toHaveAttribute('aria-disabled', 'true');
+    await expect(offline).toHaveCount(0);
+  });
+  await expect(page.getByTestId('branch-row-dialog')).toBeVisible();
+  await expect(offline).toHaveCount(1);
+  await context.setOffline(false);
+});
 
 test(
   '仅在此设备的分支改名：芯片、分支菜单与分支页立即显示新名称、不发云端请求，刷新后仍在，第二个标签页不刷新即跟上；空白与重名被拒并写明原因（AC#2）',
