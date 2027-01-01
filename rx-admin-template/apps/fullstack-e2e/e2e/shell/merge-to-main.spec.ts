@@ -14,6 +14,7 @@ import {
   commandTypeOf,
   createRecord,
   createTask,
+  edge,
   editRecord,
   enterWorkbench,
   expectForbidden,
@@ -414,7 +415,7 @@ test(
 
 test(
   '绕过界面、幂等与响应丢失（AC#12）：编辑者对自己的分支、合并者对别人的分支直接发一键合并都被拒，云端不变；同一幂等键连发两次只产生 1 个主干版本与 1 条变更请求，第二次返回原回执；响应丢失时页面不显示已合并，确认之前推送与「合并到主干」都停用并写明先确认结果，确认之后为已合并，主干只多 1 个版本',
-  bilingual,
+  { tag: [bilingual.tag, edge.tag] },
   async ({ page, browser, baseURL }) => {
     const fixture = await roleFixture(page.request, 0, 'none');
     const space = fixture.workbench;

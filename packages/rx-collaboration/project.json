@@ -278,6 +278,7 @@
     "test-deno": {
       "executor": "nx:run-commands",
       "cache": false,
+      "inputs": ["default", "^production"],
       "dependsOn": ["build"],
       "options": {
         "cwd": "packages/rx-collaboration",

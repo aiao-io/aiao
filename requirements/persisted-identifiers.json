@@ -332,7 +332,7 @@
     }
   ],
   "legacyNameGate": {
-    "$comment": "旧名闸门（scripts/audit/legacy-names.mjs）：旧品牌名只许出现在这里登记过的地方。冻结值取自上面 state=frozen 的条目。exemptLinePatterns 里的 aiao-io/rxdb 只放行指向旧仓库某个 PR / issue / CI 运行的引用（#N、/pull/N、/issues/N、/actions/runs/N）：这些编号只存在于迁仓前的旧仓库，改成 aiao-io/aiao 就成了错链；裸仓库名与代码链接仍须改成现名。requirements/downstream-repositories.json 写的是 GitHub 上现存仓库的名字，扫描按名字比对，不能改写。",
+    "$comment": "旧名闸门（scripts/audit/legacy-names.mjs）：旧品牌名只许出现在这里登记过的地方。冻结值取自上面 state=frozen 的条目。exemptLinePatterns 里的 aiao-io/rxdb 只放行指向旧仓库某个 PR / issue / CI 运行的引用（#N、/pull/N、/issues/N、/actions/runs/N）：这些编号只存在于迁仓前的旧仓库，改成 aiao-io/aiao 就成了错链；裸仓库名与代码链接仍须改成现名。三个示例仓库 rxdb-todo-* 在 GitHub 上现在就叫这个名字，同样只放行指向 PR / issue / CI 运行的链接。requirements/downstream-repositories.json 写的是 GitHub 上现存仓库的名字，扫描按名字比对，不能改写。",
     "exemptPaths": [
       "**/evidence/**",
       "CHANGELOG.md",
@@ -385,6 +385,7 @@
       "(?:idb|opfs)://rxdb-",
       "blob/[0-9a-f]{7,40}/\\S*",
       "aiao-io/rxdb(?:#\\d+|/(?:pull|issues)/\\d+|/actions/runs/\\d+)",
+      "aiao-io/rxdb-todo-(?:react|vue|angular)/(?:(?:pull|issues)/\\d+|actions/runs/\\d+)",
       "UnsupportedRxDBSystemVersionError",
       ".*\\b(?:LEGACY|OLD)_[A-Z_]+.*",
       ".*[Ll]egacy.*",

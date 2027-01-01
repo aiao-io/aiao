@@ -10,7 +10,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { createPathEvaluator, isUse, partsOf, workspace } from './path-expressions.mjs';
 
-const { join, normalize } = path.posix;
+const { join, normalize, relative } = path.posix;
 const collaboration = 'rx-collaboration';
 const scriptKinds = {
   '.ts': ts.ScriptKind.TS,
@@ -105,10 +105,23 @@ function isNxCommand(tokens, node) {
  * @param {Set<string>} options.entries 协作包允许使用的入口
  * @param {Map<string, string>} options.outside 模板之外的 Nx 项目：名称 → 目录
  * @param {(file: string) => string | undefined} options.read 读模板里一个被扫描的文件，路径相对仓库根
+ * @param {boolean} [options.hoisted] 模板已经提到仓库根：`{workspaceRoot}` 就是模板，平台包装在它的 `node_modules` 里
  */
-export function createReferenceScanner({ product, entries, outside, read }) {
+export function createReferenceScanner({ product, entries, outside, read, hoisted = false }) {
   const roots = new Set(outside.values());
   const isInside = target => target === product || target.startsWith(`${product}/`);
+  /** 提到仓库根之后，还指着平台的路径：平台自己的目录，与装好的平台包里面的文件（README 是给人看的，不算）。 */
+  const platformPath = local => {
+    const [, name, inner] = /^node_modules\/@aiao\/([^/]+)\/(.+)$/.exec(local) ?? [];
+    if (name) return inner === 'README.md' ? undefined : `packages/${name}/${inner}`;
+    const [top, directory] = local.split('/');
+    return (top === 'docker' && directory) || roots.has(`${top}/${directory}`) ? local : undefined;
+  };
+  /** 相对仓库根的一个路径在模板之外时，它指向哪里；在模板里时为 undefined。 */
+  const outsideTarget = resolved => {
+    if (!isInside(resolved)) return resolved;
+    return hoisted ? platformPath(relative(product, resolved)) : undefined;
+  };
   /** 相对仓库根的一个路径写成引用；`path` 留着给路径函数填实参用。 */
   const reference = resolved => {
     const target = resolved.replace(/\/$/, '');
@@ -130,22 +143,28 @@ export function createReferenceScanner({ product, entries, outside, read }) {
   const pathReference = (text, directory) => {
     const rooted = /\{workspaceRoot\}\/(.*)$/.exec(text)?.[1];
     if (rooted !== undefined) {
-      const found = reference(normalize(rooted));
-      return isInside(found.path) ? undefined : found;
+      const target = outsideTarget(hoisted && !isInside(rooted) ? join(product, rooted) : normalize(rooted));
+      return target && reference(target);
     }
     const written = text
       .replace(/^(\}\}\/|[!}]+)/, '')
       .replace('{projectRoot}', '.')
       .replace(unknownStart, '');
-    const resolved = normalize(join(directory, written));
-    if (/^\.\.?(\/|$)/.test(written) && !isInside(resolved)) return reference(resolved);
+    const target = /^\.\.?(\/|$)/.test(written) && outsideTarget(join(directory, written));
+    if (target) return reference(target);
     // 起点不明的相对路径（`path.join(product, '../packages/…')`）：去掉开头的 `../` 再认
     const bare = written.replace(/^(\.\.?\/)+/, '');
+    if (hoisted) return platformPath(bare) && reference(platformPath(bare));
     return isRootPath(bare) ? reference(bare) : undefined;
   };
 
+  /** 按包名用的入口。提到仓库根之后，`node_modules/` 后面的按路径归类；在那之前按包名报，不然两头都不算。 */
+  const entryPattern = new RegExp(
+    `${hoisted ? '(?<!node_modules/)' : ''}@aiao/${collaboration}((?:/[\\w*-]+(?:\\.\\w+)*)*)`,
+    'g'
+  );
   const entryReferences = text =>
-    [...text.matchAll(/@aiao\/rx-collaboration((?:\/[\w*-]+(?:\.\w+)*)*)/g)]
+    [...text.matchAll(entryPattern)]
       .filter(([, entry]) => !entries.has(`.${entry}`))
       .map(([name]) => ({ kind: name, target: name }));
 
@@ -169,7 +188,8 @@ export function createReferenceScanner({ product, entries, outside, read }) {
 
   const valueReferences = (value, file, node) => {
     if (!value.anchored) return textReferences(value.path, path.posix.dirname(file), node);
-    return isInside(value.path) ? [] : [reference(value.path)];
+    const target = outsideTarget(value.path);
+    return target ? [reference(target)] : [];
   };
 
   const sourceOf = file => {
@@ -189,6 +209,7 @@ export function createReferenceScanner({ product, entries, outside, read }) {
   };
 
   const { evaluate, fill, helperOf, usesParameter } = createPathEvaluator({
+    root: hoisted ? product : '.',
     moduleOf,
     targetsOf: (value, file) => valueReferences(value, file).map(({ target }) => target)
   });

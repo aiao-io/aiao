@@ -121,10 +121,10 @@ pnpm nx run rx-admin-template-vue:requirements-check
 
 ## 共享工作台
 
-一个部署一个共享工作台（[D-25](requirements/decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)）：登录后直接进入，工作台占用站点根下的业务路由——实体页 `/entities/:namespace/:name`、变更请求 `/pulls` 与 `/pull/:id`、「我的修改」与历史 `/my-changes`（历史是它的历史页签 `/my-changes/history`，与修改页签共用页签栏里的一个页签，旧地址 `/history` 转到它，[D-32](requirements/decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches)）、审计 `/audit`、分支 `/branches`、成员 `/members`，段名来自协作包的路由清单（`client/space-directory.ts`），三端同一份；通知收在顶栏铃铛（ADMIN-US-265，旧地址 `/notifications` 转到 `/pulls`）；站点根落到概览 `/dashboard`（ADMIN-US-247），另有搜索 `/search`。旧地址 `/s`、`/s/:空间/<段>`、`/collaboration` 与已下线的本机数据子树 `/local`、`/local/<段>` 重定向到同名页面，保留查询参数与邀请片段。不是成员的账号登录后只看到「还不是成员」页，可以从邀请链接加入；管理员生成的邀请链接是站点根加邀请片段。工作台由部署方经可信初始化建立（[协作包运行说明](packages/rx-collaboration/README.md)），本地开发环境里就是开发导航列出的那一个。
+一个部署一个共享工作台（[D-25](requirements/decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)）：登录后直接进入，工作台占用站点根下的业务路由——实体页 `/entities/:namespace/:name`、变更请求 `/pulls` 与 `/pull/:id`、「我的修改」与历史 `/my-changes`（历史是它的历史页签 `/my-changes/history`，与修改页签共用页签栏里的一个页签，旧地址 `/history` 转到它，[D-32](requirements/decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches)）、审计 `/audit`、分支 `/branches`、成员 `/members`，段名来自协作包的路由清单（`client/space-directory.ts`），三端同一份；通知收在顶栏铃铛（ADMIN-US-265，旧地址 `/notifications` 转到 `/pulls`）；站点根落到概览 `/dashboard`（ADMIN-US-247），另有搜索 `/search`。旧地址 `/s`、`/s/:空间/<段>`、`/collaboration` 与已下线的本机数据子树 `/local`、`/local/<段>` 重定向到同名页面，保留查询参数与邀请片段。不是成员的账号登录后只看到「还不是成员」页，可以从邀请链接加入；管理员生成的邀请链接是站点根加邀请片段。工作台由部署方经可信初始化建立（[协作包运行说明](../packages/rx-collaboration/README.md)），本地开发环境里就是开发导航列出的那一个。
 
 三个应用的工作台页面使用同一个产品私有包，支持按角色邀请、在分支上修改、双设备分叉恢复、变更请求、字段讨论、合并预览审批和原子合并。登录是全局的：全局登录页、路由守卫与外壳顶栏的账号菜单（只显示头像）共用协作包的全局会话（`@aiao/rx-collaboration/auth`），工作台只跟随它的身份。
 
 本机工作台库已下线（[ADMIN-US-267](requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)）：外壳不再创建、打开或探测本机库，`/local/…` 子树、账号菜单里的本机数据入口与「此设备上的数据」里的本机数据一行都已删去，每个人只面对共享工作台这一份数据。模板因此必须部署安装集（平台的日志 SQL 与产品迁移）与命令入口才能使用，最小部署面见[部署手册](deploy/README.md)。
 
-协作 API 需要 Supabase Auth 与 PostgreSQL。服务配置、迁移、可信初始化、测试入口和当前容量边界见 [协作包运行说明](packages/rx-collaboration/README.md)，首版实现与验收的历史记录见 [协作记录](requirements/plans/collaboration-implementation.md)，现行边界以协作包运行说明为准。
+协作 API 需要 Supabase Auth 与 PostgreSQL。服务配置、迁移、可信初始化、测试入口和当前容量边界见 [协作包运行说明](../packages/rx-collaboration/README.md)，首版实现与验收的历史记录见 [协作记录](requirements/plans/collaboration-implementation.md)，现行边界以协作包运行说明为准。

@@ -8,6 +8,7 @@
       "!{projectRoot}/requirements/external/**/*",
       "!{projectRoot}/scripts/boundary/**/*",
       "!{projectRoot}/scripts/check-boundary*.mjs",
+      "!{projectRoot}/scripts/standalone/**/*",
       "!{projectRoot}/scripts/mirror-rx-platform-stories*",
       "!{projectRoot}/scripts/requirements-*"
     ]
@@ -160,6 +161,107 @@
       "options": {
         "cwd": "rx-admin-template",
         "command": "node --test scripts/check-boundary.spec.mjs"
+      }
+    },
+    "standalone-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": [
+        "production",
+        "{workspaceRoot}/rx-admin-template/apps/**/*",
+        "{workspaceRoot}/rx-admin-template/packages/**/*",
+        "{workspaceRoot}/rx-admin-template/scripts/standalone/**/*",
+        "{workspaceRoot}/rx-admin-template/scripts/boundary/**/*",
+        "{workspaceRoot}/rx-admin-template/scripts/check-boundary.mjs",
+        "{workspaceRoot}/rx-admin-template/scripts/requirements-consistency.mjs",
+        {
+          "projects": [
+            "error-reporting",
+            "rx",
+            "rx-adapter-encrypted",
+            "rx-adapter-pglite",
+            "rx-adapter-sqlite-core",
+            "rx-adapter-sqlite-wasm",
+            "rx-adapter-supabase",
+            "rx-admin",
+            "rx-admin-angular",
+            "rx-admin-react",
+            "rx-admin-vue",
+            "rx-angular",
+            "rx-client-generator",
+            "rx-collaboration",
+            "rx-devtools",
+            "rx-i18n",
+            "rx-i18n-angular",
+            "rx-i18n-react",
+            "rx-i18n-vue",
+            "rx-model",
+            "rx-model-angular",
+            "rx-model-react",
+            "rx-model-vue",
+            "rx-plugin-graph",
+            "rx-plugin-history",
+            "rx-plugin-search",
+            "rx-plugin-sync",
+            "rx-plugin-team",
+            "rx-plugin-tree",
+            "rx-plugin-working-tree",
+            "rx-react",
+            "rx-test",
+            "rx-vue",
+            "supabase-dev",
+            "supabase-jwt",
+            "supabase-sql",
+            "utils"
+          ],
+          "input": "production"
+        },
+        "{workspaceRoot}/packages/rx-collaboration/scripts/package-manifest.mjs",
+        "{workspaceRoot}/docker/ci/kong.yml",
+        "{workspaceRoot}/docker/ci/roles.sql",
+        "{workspaceRoot}/docker/docker-compose.ci.yml",
+        "{workspaceRoot}/docker/sql/**/*",
+        "{workspaceRoot}/docker/supabase-ci-down.sh",
+        "{workspaceRoot}/docker/supabase-ci-identity.sh",
+        "{workspaceRoot}/docker/supabase-ci-up.sh",
+        "{workspaceRoot}/docker/supabase-ci-url.sh",
+        "{workspaceRoot}/scripts/pack-platform.mjs",
+        "{workspaceRoot}/scripts/audit/lib/package-discovery.mjs",
+        "{workspaceRoot}/scripts/audit/lib/release-tarballs.mjs",
+        "{workspaceRoot}/scripts/audit/link-release-peers.mjs",
+        "{workspaceRoot}/.editorconfig",
+        "{workspaceRoot}/.gitattributes",
+        "{workspaceRoot}/.gitignore",
+        "{workspaceRoot}/.nvmrc",
+        "{workspaceRoot}/.nxignore",
+        "{workspaceRoot}/.prettierignore",
+        "{workspaceRoot}/.prettierrc",
+        "{workspaceRoot}/LICENSE",
+        "{workspaceRoot}/eslint.config.mjs",
+        "{workspaceRoot}/nx.json",
+        "{workspaceRoot}/package.json",
+        "{workspaceRoot}/patches/typescript@6.0.3.patch",
+        "{workspaceRoot}/pnpm-lock.yaml",
+        "{workspaceRoot}/pnpm-workspace.yaml",
+        "{workspaceRoot}/tools/eslint/react-flat-config.mjs",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/tsconfig.json",
+        "{workspaceRoot}/vitest.config.mts"
+      ],
+      "options": {
+        "cwd": "rx-admin-template",
+        "command": "node scripts/standalone/check.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-005: rehearses moving the template to its own repository. Copies the committed files to a temporary directory outside this repository, rewrites the paths, installs every @aiao package from the tarballs of pnpm pack:platform, then runs lint, typecheck, build and unit tests there. Checks that wait for other split-plan tasks are listed in scripts/standalone/pending.json and printed at the end"
+      }
+    },
+    "standalone-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rx-admin-template",
+        "command": "node --test scripts/standalone/*.spec.mjs"
       }
     },
     "config-test": {
@@ -528,6 +630,7 @@
         "secrets-check-tracked",
         "boundary-check",
         "boundary-test",
+        "standalone-test",
         "config-test",
         "schema-manifest-test",
         "schema-manifest-check",

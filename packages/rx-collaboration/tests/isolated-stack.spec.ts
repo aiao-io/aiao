@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error 纯 JS 的 Node 脚本，没有类型声明
-import { gatewayFailures, isolatedStackNames } from '../scripts/isolated-stack.mjs';
+import { gatewayFailures, isolatedStackNames, printFunctionLog } from '../scripts/isolated-stack.mjs';
 
 /**
  * 全栈用例的编排脚本（`scripts/e2e-own-stack.mjs`）按一次性栈的标识推出 compose 项目名与数据库容器名，不再经 `bash -c` 去 source
@@ -17,6 +18,7 @@ const names = isolatedStackNames as (id: string | undefined) => {
   rest: string;
 };
 const failures = gatewayFailures as (log: string) => string[];
+const print = printFunctionLog as (edge: { container: string; logs(): Promise<string> }) => Promise<void>;
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 describe('一次性栈的 compose 项目名与容器名', () => {
@@ -64,5 +66,36 @@ describe('用例失败后从网关日志里挑出的行', () => {
       ''
     ].join('\n');
     expect(failures(log)).toEqual([error, answered]);
+  });
+});
+
+describe('停函数容器之前打印它的日志', () => {
+  beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => undefined));
+  afterEach(() => void vi.restoreAllMocks());
+  const output = () => vi.mocked(console.error).mock.calls.flat().join('\n');
+
+  it('原样打印最后 200 行，写明容器名与总行数：500 与资源超限的原因只写在这里', async () => {
+    const lines = Array.from({ length: 250 }, (_, index) => `line ${index}`);
+    const report = 'AIAO_ERROR {"error":{"name":"TypeError"}}';
+    await print({ container: 'admin-edge-1a2b3c4d', logs: async () => `${[...lines, report].join('\n')}\n` });
+    const [title, ...rest] = output().split('\n');
+    expect(title).toContain('admin-edge-1a2b3c4d');
+    expect(title).toContain('251');
+    expect(rest).toEqual([...lines.slice(-199), report]);
+  });
+
+  it('取日志失败只写一条，不抛错，后面的清理照常做', async () => {
+    const logs = () => Promise.reject(new Error('No such container: admin-edge-1a2b3c4d'));
+    await print({ container: 'admin-edge-1a2b3c4d', logs });
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(output()).toContain('No such container: admin-edge-1a2b3c4d');
+  });
+
+  it('测试服务停下时先打印，再删本轮的数据与容器：删数据可能用完 Playwright 给的宽限期', () => {
+    const server = readFileSync(new URL('../scripts/browser-server.mjs', import.meta.url), 'utf8');
+    const stop = /^async function stop\(\) \{\n([\s\S]*?)^\}/m.exec(server)?.[1] ?? '';
+    const steps = ['printFunctionLog(edge)', 'removeRows(owner)', 'edge?.stop()'].map(step => stop.indexOf(step));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual(steps.toSorted((a, b) => a - b));
   });
 });

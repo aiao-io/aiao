@@ -1,0 +1,99 @@
+/** 在临时目录里跑命令：不带会把它引回本仓库的环境变量，副本自己是一个 git 仓库。 */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
+/** git 会照着写到别的仓库，nx 会照着找别的工作区，npm 与 pnpm 会照着用别的设置。 */
+const inherited = /^(?!PNPM_HOME$)(?:GIT|NX|npm|pnpm)_|^(?:NODE_PATH|INIT_CWD|VITEST\w*)$/i;
+
+/**
+ * 核对一个目录不在别的仓库里、上级目录里也没有装着的依赖。
+ *
+ * @param {string} directory 可以还没建
+ * @throws 在的话，副本里装不到的包会往上找到它，git 与 Nx 也可能认错仓库
+ */
+export function assertStandalone(directory) {
+  const parts = path.resolve(directory).split(path.sep);
+  const found = parts
+    .map((_, index) => parts.slice(0, index + 1).join(path.sep) || path.sep)
+    .flatMap(parent => ['.git', 'node_modules'].map(marker => path.join(parent, marker)))
+    .find(marker => existsSync(marker));
+  if (found) throw new Error(`${directory} 不能放副本：上级目录里有 ${found}，换一个仓库外面的目录`);
+}
+
+/**
+ * @param {string} repository 本仓库的根
+ * @param {string} copy 副本的根
+ * @param {NodeJS.ProcessEnv} environment
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function cleanEnvironment(repository, copy, environment) {
+  const kept = Object.entries(environment).filter(([name]) => !inherited.test(name));
+  const directories = (environment.PATH ?? '').split(path.delimiter);
+  const isOutside = directory => directory !== repository && !directory.startsWith(`${repository}${path.sep}`);
+  return {
+    ...Object.fromEntries(kept),
+    PATH: directories.filter(isOutside).join(path.delimiter),
+    // 副本里的 .git 不在了也只在副本里找，不会一路往上找到别的仓库
+    GIT_CEILING_DIRECTORIES: path.dirname(copy),
+    NX_DAEMON: 'false',
+    NX_NO_CLOUD: 'true',
+    NX_TUI: 'false'
+  };
+}
+
+const gitIn =
+  (copy, env) =>
+  (...args) =>
+    execFileSync('git', args, { cwd: copy, env, encoding: 'utf8' }).trim();
+
+/**
+ * 在副本里建 git 仓库并提交全部文件：有几个脚本要调用 git，Nx 也靠它找文件。
+ *
+ * @param {string} copy
+ * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
+ * @throws git 认出的仓库不是副本自己
+ */
+export function createRepository(copy, env) {
+  const git = gitIn(copy, env);
+  git('init', '--quiet', '--initial-branch=main');
+  const top = git('rev-parse', '--show-toplevel');
+  if (top !== copy) throw new Error(`git 认出的仓库是 ${top}，不是副本 ${copy}`);
+  for (const [key, value] of [
+    ['user.name', 'standalone-check'],
+    ['user.email', 'standalone-check@localhost'],
+    ['commit.gpgsign', 'false'],
+    ['core.hooksPath', '/dev/null']
+  ])
+    git('config', key, value);
+  git('add', '--all', '--force');
+  git('commit', '--quiet', '--message', '改写后的模板');
+}
+
+/**
+ * 提交副本里后来的改动，忽略规则盖住的不算。
+ *
+ * @param {string} copy
+ * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
+ * @param {string} message
+ */
+export function commitAll(copy, env, message) {
+  const git = gitIn(copy, env);
+  git('add', '--all');
+  git('commit', '--quiet', '--message', message);
+}
+
+/**
+ * 跑一条命令，输出直接给终端。
+ *
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{ cwd: string, env: NodeJS.ProcessEnv }} options
+ * @returns {boolean} 有没有成功
+ */
+export function run(command, args, options) {
+  console.log(`\n▶ ${command} ${args.join(' ')}`);
+  const { status, error } = spawnSync(command, args, { ...options, stdio: 'inherit' });
+  if (error) throw error;
+  return status === 0;
+}

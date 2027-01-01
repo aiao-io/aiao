@@ -28,3 +28,18 @@ export function isolatedStackNames(id) {
 export function gatewayFailures(log) {
   return log.split('\n').filter(line => /\[(?:error|crit|alert|emerg)\]|HTTP\/[\d.]+" 5\d\d /.test(line));
 }
+
+/**
+ * 停函数容器之前把它的日志（至多最后 200 行）写到标准错误：未处理的错误、启动失败与超出资源限额的原因只在那里，浏览器收到的是不带原因的
+ * 500、503 或 546。测试服务不知道用例的成败，所以每次都写。取日志失败只写一条，不抛错：后面还要清理。
+ * @param {{ container: string, logs(): Promise<string> }} edge `startEdgeFunction` 起的函数容器
+ */
+export async function printFunctionLog(edge) {
+  try {
+    const lines = (await edge.logs()).trim().split('\n');
+    console.error(`🔎 函数容器 ${edge.container} 的日志（${lines.length} 行，至多打印最后 200 行）`);
+    console.error(lines.slice(-200).join('\n'));
+  } catch (cause) {
+    console.error(`🔴 取不到函数容器的日志：${cause.message}`);
+  }
+}
