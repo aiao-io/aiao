@@ -1,0 +1,4 @@
+/* 真实浏览器里量版式的用例用：照三端应用的样式入口生成协作界面的样式，只扫描协作包的源码。 */
+@import 'tailwindcss' source(none);
+@import '../../tailwind.css';
+@plugin 'daisyui';

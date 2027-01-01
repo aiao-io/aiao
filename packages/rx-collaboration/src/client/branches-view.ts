@@ -190,7 +190,8 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   );
   header.append(titleHost, searchHost, createHost);
   const tabsHost = element('div', '', 'border-b border-base-300');
-  const panel = element('div', '', 'flex flex-col gap-4');
+  // 分区自己是容器：一行放不放得下表格的各列，量的是这一栏，不是连同左侧页签的整页
+  const panel = element('div', '', '@container flex min-w-0 flex-col gap-4');
   panel.id = 'branches-panel';
   panel.setAttribute('role', 'tabpanel');
   // 大屏：页签（竖排菜单，吸顶）在左侧栏，分区内容在右侧；窄屏：单列排布，页签、内容依次往下

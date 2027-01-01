@@ -224,7 +224,7 @@ test(
   bilingual,
   async ({ page, browser, baseURL }) => {
     test.setTimeout(240_000);
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 900 });
     const fixture = await roleFixture(page.request, 0, 'none');
     const account = fixture.accounts.editor;
     await login(page, account);
@@ -265,9 +265,18 @@ test(
         .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')));
     expect(await sections()).toEqual(['branches-trunk', 'branches-mine', 'branches-team', 'branches-archived']);
     // 宽屏是一张表：表头写明各列；行内操作是图标按钮，可访问名称是动作名
-    for (const column of ['更新', '落后 | 领先', '变更请求'])
-      await expect(page.getByTestId('branches-mine').getByText(t(column), { exact: true })).toBeVisible();
+    const column = (title: string) => page.getByTestId('branches-mine').getByText(t(title), { exact: true });
+    for (const title of ['更新', '落后 | 领先', '变更请求']) await expect(column(title)).toBeVisible();
     const b = rowOf(page, 'B');
+    // 窗口收到 1280：左侧导航与页签之外放不下这张表，列标题收起、每行折成卡片，分支名完整可读（量的那一刻行可能刚被换下，量不到就再量）
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const title of ['更新', '落后 | 领先', '变更请求']) await expect(column(title)).toBeHidden();
+    const name = b.locator('[data-user-content]').first();
+    await expect
+      .poll(() => name.evaluate(node => node.clientWidth > 0 && node.clientWidth >= node.scrollWidth))
+      .toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(column('更新')).toBeVisible();
     for (const [action, name] of [
       ['switch', '切换'],
       ['rename', '改名…'],
