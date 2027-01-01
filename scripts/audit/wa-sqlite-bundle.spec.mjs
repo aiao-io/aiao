@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {
+import fs, {
   appendFileSync,
   cpSync,
   mkdirSync,
@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -155,6 +156,20 @@ test('四个引擎文件改了任何一个都报', () => {
     appendFileSync(join(root, 'dist/wa-sqlite', file), '\n');
     assert.deepEqual(auditWaSqliteBundle(root), [`dist/wa-sqlite/${file} 与固定的上游提交不一致`]);
   }
+});
+
+test('Windows 列出的路径是反斜杠，报错里照样写正斜杠', t => {
+  fixture('rx-adapter-wa-sqlite');
+  mkdirSync(join(root, 'dist/chunks'));
+  writeFileSync(join(root, 'dist/chunks/dynamic.js'), "export const load = () => import('wa-sqlite');\n");
+  const original = fs.readdirSync;
+  fs.readdirSync = (...args) => original(...args).map(file => file.replaceAll('/', '\\'));
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.readdirSync = original;
+    syncBuiltinESMExports();
+  });
+  assert.deepEqual(auditWaSqliteBundle(root), ['dist/chunks/dynamic.js 引用了 wa-sqlite，使用方没有装这个包']);
 });
 
 test('产物里不许有 wa-sqlite 的包名引用：静态、动态、只取类型的都算；注释、字符串和适配器自己的名字不算', () => {

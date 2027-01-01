@@ -76,9 +76,9 @@ function auditLicense(packageRoot) {
  */
 export function auditWaSqliteBundle(packageRoot) {
   const { name } = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
-  const sources = readdirSync(join(packageRoot, 'dist'), { recursive: true }).filter(file =>
-    /\.(?:m?js|d\.ts)$/.test(file)
-  );
+  const sources = readdirSync(join(packageRoot, 'dist'), { recursive: true })
+    .map(file => file.replaceAll('\\', '/'))
+    .filter(file => /\.(?:m?js|d\.ts)$/.test(file));
   return [
     ...BUNDLED_FILES.get(name).flatMap(file => auditFile(packageRoot, file)),
     ...sources.flatMap(file => auditSource(packageRoot, file)),
