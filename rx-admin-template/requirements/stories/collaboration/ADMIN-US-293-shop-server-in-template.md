@@ -48,22 +48,22 @@ capabilities: [rx:US-344]
 
 验收证据：
 
-- AC#1（⚠️，前半句的代码做完，部署之后的验收还没跑；后半句留给下一个 PR）：目录服务搬进了 [`packages/shop-server`](../../../packages/shop-server/src/service.ts)，用户端、开发环境、全栈用例与部署脚本都改用它。
-  - 与搬家前一样：[`parity.spec.ts`](../../../packages/shop-server/src/parity.spec.ts) 把同一个请求同时交给协作包原来的接口与新服务，逐项比对状态、内容、响应头与发给上游的请求，Node 与 Edge 两个入口各一遍。协作包的接口删掉时这份用例一起删。
-  - 与搬家前不同、有意收紧的，列在同一份用例里：地址逐字匹配，末尾多斜杠或写成百分号编码的从 200 改为 404；GET 与预检之外的方法（HEAD、POST、DELETE）不带令牌时从 401 改为 404。
-  - 每种状态与缓存头：[`service.spec.ts`](../../../packages/shop-server/src/service.spec.ts)，两个入口各跑一遍 US-248 的全部用例。Node 入口经真实 HTTP 的在 [`server.spec.ts`](../../../packages/shop-server/src/server.spec.ts)，打好的两份产物在 [`edge.spec.ts`](../../../packages/shop-server/src/edge.spec.ts)。
+- AC#1（⚠️，代码两半都做完，部署之后的验收还没跑）：目录服务搬进了 [`packages/shop-server`](../../../packages/shop-server/src/service.ts)，用户端、开发环境、全栈用例与部署脚本都改用它；协作包里的两个接口已经删掉。
+  - 与搬家前一样：[`service.spec.ts`](../../../packages/shop-server/src/service.spec.ts) 写死每种答复的状态、内容与全部响应头，两个入口各跑一遍 US-248 的全部用例。两边都还在的时候，另有一份用例把同一个请求同时交给旧接口与新服务逐项比对，除下一条列出的收紧之外全部一致；它随旧接口删掉，守着的行为先补进了 `service.spec.ts`。
+  - 与搬家前不同、有意收紧的，也在 `service.spec.ts`：地址逐字匹配，末尾多斜杠或写成百分号编码的从 200 改为 404；GET 与预检之外的方法（HEAD、POST、DELETE）不带令牌时从 401 改为 404。
+  - 协作包的入口对原来的地址：[`runtime.spec.ts`](../../../../packages/rx-collaboration/src/server/runtime.spec.ts)「商城的目录不归协作服务」，和不认识的地址逐项相同，没带令牌 401、带了令牌 409，也不去读目录。Node、Edge 与还写着 `catalog: false` 的各一遍。
+  - Node 入口经真实 HTTP 的在 [`server.spec.ts`](../../../packages/shop-server/src/server.spec.ts)，打好的两份产物在 [`edge.spec.ts`](../../../packages/shop-server/src/edge.spec.ts)。
   - 在 Edge Runtime 里经站点的地址访问：[`shop-service.spec.ts`](../../../apps/fullstack-e2e/e2e/shell/shop-service.spec.ts)，带 `@edge`，PR 的 CI 在 `e2e-edge` 里跑，要 Docker。部署流水线在切换前后经 nginx 取一次清单，取不到或丢了共享缓存的头就失败（`checkStorefront`，[`storefront.spec.mjs`](../../../deploy/scripts/storefront.spec.mjs)）；整条流水线由手动触发的部署验收跑。
-  - 复验：`pnpm nx run rx-admin-template-shop-server:test`。
+  - 复验：`pnpm nx run rx-admin-template-shop-server:test`、`pnpm nx run rx-collaboration:test`。
 
 还没做的：
 
-- AC#1 的前半句：用户端部署之后 Node 与 Edge 各验一次。现在的证据是单元用例与打好的产物，部署验收还没有跑过带商城服务的一遍。
-- AC#1 的后半句：协作包的两条路由下一个 PR 才删。标准原来写的是答 404，已改定：协作服务对不认识的地址一向没带令牌答 401、带了令牌答 409，不为这两个地址单独破例。
+- AC#1 的前半句：用户端部署之后 Node 与 Edge 各验一次。现在的证据是单元用例与打好的产物，部署验收还没有跑过带商城服务的一遍。线上有旧版用户端时，协作函数要最后换，次序见[部署手册第 10 节](../../../deploy/README.md)。
 - AC#2～AC#6 归拆分计划的 T14。
 
 ## 技术笔记
 
-做法见[拆分计划](../../plans/standalone-repository-tasks.md)的 T11 与 T14。搬走的用例只经协作包的测试入口引用它的内部函数，不新增相对路径。
+做法见[拆分计划](../../plans/standalone-repository-tasks.md)的 T11 与 T14。AC#1 的后半句原来写的是答 404，已改定：协作服务对不认识的地址一向没带令牌答 401、带了令牌答 409，不为这两个地址单独破例。搬走的用例只经协作包的测试入口引用它的内部函数，不新增相对路径。
 
 ## 实现文件
 
