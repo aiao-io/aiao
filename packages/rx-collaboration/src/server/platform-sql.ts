@@ -181,9 +181,9 @@ export function platformVerdict(found: PlatformState): PlatformVerdict {
 const beforeOverrides = platformScripts.upgrade.slice(0, platformScripts.upgrade.indexOf(callerFunctionsScript) + 1);
 const afterOverrides = platformScripts.upgrade.slice(beforeOverrides.length);
 
-/** 平台 SQL 是旧版时怎么升级：独占一个库的由安装步骤升级，宿主模式由宿主自己按次序执行。 */
+/** 平台 SQL 是旧版时怎么升级：独占一个库的由安装步骤升级；宿主模式由宿主放进自己的迁移，按次序执行。 */
 export const platformUpgradeAdvice: Readonly<Record<InstallMode, string>> = Object.freeze({
   standalone:
     'run the install step (rx-collaboration:install): it upgrades the platform SQL in one transaction, then runs the team SQL and the product migrations again',
-  host: `in host mode the host application upgrades the platform log sync SQL itself: run ${beforeOverrides.join(', ')}, then your own versions of the functions these scripts define (rx_caller_buckets(), rx_caller_can_edit() and any other), then ${afterOverrides.join(', ')} (docker/sql in this package), in this order and in one transaction with SET LOCAL statement_timeout = 0 at its start, then install again. These scripts close only the platform objects: if 01 ran again on this database, also restore the grants of your own tables and sequences; see also website/docs/adapters/supabase.md`
+  host: `in host mode the host application upgrades the platform log sync SQL itself, in a migration of its own; do not run the scripts one by one by hand. In that migration run ${beforeOverrides.join(', ')}, then your own versions of the functions these scripts define (rx_caller_buckets(), rx_caller_can_edit() and any other) and this package's rx_caller_grants() if it is already installed, then the script of entityTablesSql() (@aiao/supabase-sql) if your own tables are registered for log sync, then ${afterOverrides.join(', ')} (docker/sql in this package), in this order and in one transaction with SET LOCAL statement_timeout = 0 at its start, then install again. These scripts close only the platform objects: if 01 ran again on this database, also restore the grants of your own tables and sequences; the README of this package has these steps (section 升级平台 SQL); see also website/docs/adapters/supabase.md in the aiao repository`
 });
