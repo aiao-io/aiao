@@ -32,6 +32,17 @@ const requests: [string, string, RequestInit, Record<string, unknown>][] = [
   ['快照，多带了参数', `${snapshot}&x=1`, {}, healthy]
 ];
 
+/**
+ * 与原来不同的请求，都是有意收紧的：地址逐字匹配，末尾多斜杠或百分号编码的不再认；GET 与预检之外的方法原来要先登录。
+ */
+const differences: [string, string, number][] = [
+  ['GET', '/catalog/manifest/', 200],
+  ['GET', '/catalog/%6Danifest', 200],
+  ['HEAD', '/catalog/manifest', 401],
+  ['POST', '/catalog/manifest', 401],
+  ['DELETE', '/catalog/manifest', 401]
+];
+
 /** 耗时每次不同，只留形状。 */
 const comparable = (headers: Headers) => ({
   ...Object.fromEntries(headers),
@@ -77,5 +88,10 @@ describe.each([
 
   it.each(requests)('%s', async (_case, path, init, answers) => {
     expect(await observe(false, path, init, answers)).toEqual(await observe(true, path, init, answers));
+  });
+
+  it.each(differences)('不同的只有这些：%s %s，原来答 %i，现在 404', async (method, path, previous) => {
+    const statuses = [await observe(true, path, { method }, healthy), await observe(false, path, { method }, healthy)];
+    expect(statuses.map(({ status }) => status)).toEqual([previous, 404]);
   });
 });

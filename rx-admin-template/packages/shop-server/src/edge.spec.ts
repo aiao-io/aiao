@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -62,9 +62,17 @@ describe('商城服务的产物', () => {
 
 describe('Node 进程', () => {
   const upstreams: Server[] = [];
-  afterEach(() => {
+  const children: ChildProcess[] = [];
+  afterEach(async () => {
+    await Promise.all(children.splice(0).map(stop));
     for (const server of upstreams.splice(0)) server.close();
   });
+  /** 强制停掉还没退出的子进程：用例中途失败时没人给它发 SIGTERM，它会一直监听下去。 */
+  async function stop(child: ChildProcess): Promise<void> {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill('SIGKILL');
+    await once(child, 'exit');
+  }
   /** 监听本机的随机端口，返回端口号。 */
   async function listen(server: Server): Promise<number> {
     server.listen(0, '127.0.0.1');
@@ -93,6 +101,7 @@ describe('Node 进程', () => {
       env: { ...environment, SUPABASE_URL: supabase, ADMIN_SHOP_PORT: String(port), ADMIN_SHOP_HOST: '127.0.0.1' },
       stdio: ['ignore', 'pipe', 'inherit']
     });
+    children.push(child);
     const exited = once(child, 'exit');
     const [line] = (await once(child.stdout, 'data')) as [Buffer];
     expect(line.toString()).toContain(`127.0.0.1:${port}`);

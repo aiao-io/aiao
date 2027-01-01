@@ -40,16 +40,28 @@ export class Upstream {
   constructor(readonly status: number) {}
 }
 
-/** 发给 PostgREST 的一次调用。 */
+/** 上游一直不答，直到这次请求被它自己的 `signal` 中止；没有带 `signal` 的请求就一直等着。 */
+export const silent = Symbol('silent');
+const untilAborted = (signal?: AbortSignal | null) =>
+  new Promise<never>((_resolve, reject) =>
+    signal?.addEventListener('abort', () => reject(signal.reason as Error), { once: true })
+  );
+
+/** 发给上游的一次调用。 */
 export interface Call {
   origin: string;
   name: string;
-  apikey: string | null;
+  method?: string;
+  /** 全部请求头，名字小写。 */
+  headers: Record<string, string>;
+  /** 带了 `signal`：上游卡住时会中止。 */
+  abortable: boolean;
   body: unknown;
 }
 
 /**
- * 假的 PostgREST：记下每次调用，按函数名作答。答案可以是内容、上游的状态码（{@link Upstream}）或抛出的错误（连不上）；没给答案的函数答 404。
+ * 假的 PostgREST：记下每次调用，按函数名作答。答案可以是内容、上游的状态码（{@link Upstream}）、抛出的错误（连不上）或一直不答
+ * （{@link silent}）；没给答案的函数答 404。
  *
  * @param answers - 各函数的回答
  */
@@ -58,9 +70,16 @@ export function postgrest(answers: Record<string, unknown>) {
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const name = url.pathname.replace('/rest/v1/rpc/', '');
-    const apikey = new Headers(init?.headers).get('apikey');
-    calls.push({ origin: url.origin, name, apikey, body: JSON.parse(String(init?.body ?? '{}')) });
+    calls.push({
+      origin: url.origin,
+      name,
+      method: init?.method,
+      headers: Object.fromEntries(new Headers(init?.headers)),
+      abortable: init?.signal instanceof AbortSignal,
+      body: JSON.parse(String(init?.body ?? '{}'))
+    });
     const answer = answers[name];
+    if (answer === silent) return untilAborted(init?.signal);
     if (answer instanceof Error) throw answer;
     if (answer instanceof Upstream) return new Response('{}', { status: answer.status });
     if (answer === undefined) return new Response('{}', { status: 404 });
