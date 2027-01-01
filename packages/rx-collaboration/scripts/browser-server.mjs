@@ -20,6 +20,7 @@ import { collaborationService } from '../dist/server/start.js';
 import { composeFixtures } from './compose-fixtures.mjs';
 import { loadE2eApp, loadFixtures, reservedPorts } from './e2e-app.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
+import { forward, serviceUrl, startService } from './e2e-services.mjs';
 import { printFunctionLog } from './isolated-stack.mjs';
 import { waitForProjections } from './projections-ready.mjs';
 import { stackDirectory } from './stack-directory.mjs';
@@ -32,6 +33,7 @@ import { stackDirectory } from './stack-directory.mjs';
  *   - `edge`：本机 `supabase/edge-runtime` 容器里的 Edge Function（esbuild 产物，限额同线上），加入隔离栈的 docker 网络直连数据库，
  *     经隔离栈的网关探测 Auth、读公开目录；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
  *   两种模式下入口都以协作专用数据库角色连库（口令每轮随机，由迁移所有者在迁移之后设置），身份按隔离栈的 HS256 共享密钥本地验签。
+ * - 应用自己的服务（`E2eApp.services`）用同一种运行模式起，只拿到公开的配置；产物所在的源上按它登记的前缀转发过去（`e2e-services.mjs`）。
  * - 迁移、初始化工作区（部署期的初始化步骤）与结束时的清理以迁移所有者（postgres）执行；夹具里的邀请与接受经隔离栈的 PostgREST 调平台的
  *   成员与邀请 RPC（ADMIN-US-290 阶段 M），与页面同一条写路径。
  * - 隔离栈的数据库端口没有发布到宿主机（docker/docker-compose.ci.yml 共用，不改），这里在本机开一个 TCP 端口，
@@ -132,6 +134,8 @@ let relay;
 let owner;
 let service;
 let edge;
+/** 应用自己的服务，起一个记一个，中途失败也停得掉。 */
+const services = [];
 /** 测试夹具（建账号、工作区与邀请，签验证码，结束时清理）。 */
 let fixtures;
 /** 命令入口的地址：Node 模式是本进程的协作服务，Edge 模式是函数地址；三端静态服务器把 /collaboration-api 转发到这里。 */
@@ -148,9 +152,11 @@ async function stop() {
   );
   // 先打印再清理：清理可能用完 Playwright 给的宽限期，容器删掉之后就查不到了
   if (edge) await printFunctionLog(edge);
+  for (const item of services) await item.printLog();
   await fixtures?.removeRows(owner);
   await service?.pool.end().catch(() => undefined);
   await edge?.stop().catch(() => undefined);
+  await Promise.allSettled(services.map(item => item.stop()));
   await owner?.end().catch(() => undefined);
   await new Promise(resolve => (relay ? relay.close(resolve) : resolve()));
   // 删测试账号最慢（一轮上百个），放在最后：函数容器与连接都已释放，宽限期用尽也不会留下它们
@@ -186,28 +192,32 @@ try {
   const servicePassword = randomUUID();
   await owner.query(await servicePasswordStatement(servicePassword));
   await waitForProjections(supabaseUrl, supabaseKey);
+  const network = mode === 'edge' ? await containerNetwork(stackDatabase) : undefined;
+  // 函数经隔离栈的网关（docker 网络内）访问 Supabase；浏览器拿到的公开地址仍是宿主机上的网关端口
+  const publicEnv = {
+    SUPABASE_URL: mode === 'edge' ? `http://${stackGateway}:8000` : supabaseUrl,
+    SUPABASE_ANON_KEY: supabaseKey,
+    ADMIN_ALLOWED_ORIGINS: origins
+  };
+  for (const item of app.services ?? [])
+    services.push(await startService(item, { mode, network, env: publicEnv, startFunction: startEdgeFunction }));
   if (mode === 'edge') {
     edge = await startEdgeFunction({
-      network: await containerNetwork(stackDatabase),
+      network,
       env: {
-        // 函数经隔离栈的网关（docker 网络内）探测 Auth、读公开目录；浏览器拿到的公开地址仍是宿主机上的网关端口
-        SUPABASE_URL: `http://${stackGateway}:8000`,
+        ...publicEnv,
         ADMIN_PUBLIC_SUPABASE_URL: supabaseUrl,
-        SUPABASE_ANON_KEY: supabaseKey,
         ADMIN_JWT_SECRET: fixtureValues.jwtSecret,
-        ADMIN_DATABASE_URL: databaseUrl(stackDatabase, 5432, serviceRole, servicePassword),
-        ADMIN_ALLOWED_ORIGINS: origins
+        ADMIN_DATABASE_URL: databaseUrl(stackDatabase, 5432, serviceRole, servicePassword)
       }
     });
     commandBase = edge.url;
   } else {
     service = collaborationService(
       {
-        SUPABASE_URL: supabaseUrl,
-        SUPABASE_ANON_KEY: supabaseKey,
+        ...publicEnv,
         SUPABASE_JWT_SECRET: fixtureValues.jwtSecret,
-        ADMIN_DATABASE_URL: databaseUrl('127.0.0.1', relayPort, serviceRole, servicePassword),
-        ADMIN_ALLOWED_ORIGINS: origins
+        ADMIN_DATABASE_URL: databaseUrl('127.0.0.1', relayPort, serviceRole, servicePassword)
       }
       // 内部错误由默认的上报器脱敏后写标准错误（AIAO_ERROR <JSON>），进测试日志
     );
@@ -247,6 +257,7 @@ try {
     servers.push(server);
     await listen(server, portBase + site.port);
   }
+  for (const { prefix, base } of services) console.info(`App service ${prefix}: ${mode} at ${base}`);
   console.info(`Collaboration browser fixtures ready (commands: ${mode} at ${commandBase})`);
 } catch (error) {
   console.error(error.message);
@@ -258,7 +269,7 @@ function listen(server, port) {
 }
 /**
  * 一个端口的产物。登记了子路径（`mount`）时两份产物共用一个源：`/shop` 跳到 `/shop/`（外壳的 scope 以 `/` 结尾），`/shop/…` 去掉前缀之后按
- * 子路径那份产物的根解析（只有静态文件，它读公开配置用的是站点根的 `/collaboration-api`），其余地址（含 `/collaboration-api`）交给站点根的产物。
+ * 子路径那份产物的根解析（只有静态文件，它用的接口都在站点根：`/collaboration-api` 与应用自己的服务），其余地址交给站点根的产物。
  * @param {import('node:http').IncomingMessage} request
  * @param {import('node:http').ServerResponse} response
  * @param {import('./e2e-app.mjs').E2eSite} site
@@ -272,32 +283,21 @@ async function serveSite(request, response, { directory, mount }) {
   }
   if (!pathname.startsWith(`${mount.prefix}/`)) return serve(request, response, directory);
   const rest = request.url.slice(mount.prefix.length);
-  if (rest.startsWith('/collaboration-api')) {
+  if (upstreamOf(rest)) {
     response.writeHead(404).end();
     return;
   }
   // 子路径下不转发：serve() 只读到地址（静态文件那一支）
   await serve({ url: rest }, response, mount.directory);
 }
+/** 接口的地址转发到哪里：协作服务认得自己的前缀，整个地址传过去；应用自己的服务去掉前缀。不是接口时为 undefined。 */
+function upstreamOf(url) {
+  return url.startsWith('/collaboration-api') ? `${commandBase}${url}` : serviceUrl(services, url);
+}
 async function serve(request, response, directory) {
   try {
-    if (request.url.startsWith('/collaboration-api')) {
-      const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const upstream = await fetch(`${commandBase}${request.url}`, {
-        method: request.method,
-        headers: Object.fromEntries(
-          Object.entries(request.headers).filter(([key]) => !['host', 'connection', 'content-length'].includes(key))
-        ),
-        body: ['GET', 'HEAD'].includes(request.method) ? undefined : Buffer.concat(chunks)
-      });
-      response.writeHead(upstream.status, {
-        'content-type': upstream.headers.get('content-type') ?? 'application/json',
-        ...(upstream.headers.has('retry-after') ? { 'retry-after': upstream.headers.get('retry-after') } : {})
-      });
-      response.end(Buffer.from(await upstream.arrayBuffer()));
-      return;
-    }
+    const upstream = upstreamOf(request.url);
+    if (upstream) return await forward(request, response, upstream);
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     const file = path.resolve(directory, `.${pathname}`);
     if (!file.startsWith(directory + path.sep) && file !== directory) {

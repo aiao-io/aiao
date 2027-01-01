@@ -1,7 +1,5 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type pg from 'pg';
@@ -10,7 +8,7 @@ import { teamAccessScope, type Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { readApplication } from './application.js';
 import { installSetBaseline, verifyInstallSet } from './install-check.js';
-import { digestOf, overridesOf } from './install-digest.testing.js';
+import { changedItems, digestOf, overridesOf } from './install-digest.testing.js';
 import {
   detectStartPoint,
   InjectedInstallFailure,
@@ -22,9 +20,9 @@ import {
   type InstallConnection
 } from './install.js';
 import { readMigrations } from './migrate.js';
-import { releasedInstall } from './released-install.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { rollBackShop, shopApplication, shopEntities, shopLogRows, withShop } from './shop-application.testing.js';
+import { unpackShopRelease } from './shop-releases.testing.js';
 import {
   asCaller,
   cartPayload,
@@ -43,13 +41,26 @@ import {
   registerUsers,
   rerunProductMigrationsOn,
   startTestDatabase,
-  type TestDatabase,
-  type TestUser
+  type TestDatabase
 } from './test-database.testing.js';
+import {
+  backToPlatform,
+  countOf,
+  inLogTimes,
+  inOneTransaction,
+  openPlatformTables,
+  person,
+  pull,
+  scriptsIn,
+  stoppingAfter,
+  storedIn,
+  type Held,
+  type Partition
+} from './upgrade.testing.js';
 
 /**
- * 从已发布的版本升级（平台 US-250，ADMIN-US-281 AC#5、AC#11、AC#12）。平台的日志同步 SQL 与产品迁移都取自发布标签 v0.0.31：装一个那时的库，
- * 照那时的样子写进商品、购物车与订单，再跑一次现在的安装步骤。
+ * 从已发布的版本升级（平台 US-250，ADMIN-US-281 AC#5、AC#11、AC#12）。平台的日志同步 SQL 与产品迁移是 v0.0.31 的，取自存下来的旧版安装文件
+ * （`shop-releases.testing.ts`），不读 git 标签：装一个那时的库，照那时的样子写进商品、购物车与订单，再跑一次现在的安装步骤。
  * - 重跑一次安装就升好：起点认得出「平台齐全，但是旧版」，不要求从空库重建；只重跑产品迁移与安装集核对遇到它就停下，写明去跑安装步骤。
  *   误跑过系统表脚本的旧库也一样，直接安装。
  * - 有人在用也升得成：升级途中推购物车、下单的请求等到平台事务提交，之后都成功；之后每次发布重跑产品迁移，某个文件被数据库当成死锁
@@ -61,110 +72,31 @@ import {
  * - 商品迁移的新写法（US-344）盖在旧版上：只换掉两个触发器函数的定义。
  * - 旧版总是把商城一起装上：升级时要给出商城的应用目录（`shop/`），漏给就在动库之前停下（US-344 AC#4、AC#8）。升级之后不想要它了，照它的回滚
  *   说明撤掉，以后不带目录安装。
- * - 宿主模式不执行平台脚本：写明宿主先升级哪几份、按什么次序。
+ *
+ * 另两个旧版本装的库升级之后逐行比较，见 `shop-upgrade.integration.spec.ts`；不带商城的旧库与宿主模式见 `released-upgrade.integration.spec.ts`。
  */
-const tag = 'v0.0.31';
-const released = await releasedInstall(tag);
-afterAll(() => released?.remove());
-/** 没有标签时跳过，原因写在用例名里（CI 上没有就报错，见 {@link releasedInstall}）。 */
-const reason = released ? '' : `（跳过：git 里没有 ${tag} 标签，先取来发布标签）`;
+const version = 'v0.0.31';
+const released = await unpackShopRelease(version);
+afterAll(() => released.remove());
 
 /** 用那个版本的安装文件装一个库：那时商城的迁移与协作包的在同一个目录里，一起装上。 */
-function releasedDatabase(name: string): Promise<TestDatabase> {
-  if (!released) throw new Error(`git has no tag ${tag}`);
-  const { platform, migrations } = released;
-  return startTestDatabase({ name, poolSize: 8, installOptions: { platform, migrations } });
-}
+const releasedDatabase = (name: string): Promise<TestDatabase> =>
+  startTestDatabase({
+    name,
+    poolSize: 8,
+    installOptions: { platform: released.platform, migrations: released.migrations }
+  });
 
 /** 按协作包加商城的基线判定起点。 */
 const startPointOf = async (pool: pg.Pool) =>
   detectStartPoint(pool, 'standalone', await installSetBaseline({}, await readApplication(shopApplication)));
 const rerunMigrations = (pool: pg.Pool) => rerunProductMigrationsOn(pool, undefined, shopApplication);
 
-/** 一个目录下的几份平台脚本，按给出的次序。 */
-const scriptsIn = (directory: string, scripts: readonly string[]) =>
-  Promise.all(scripts.map(script => readFile(path.join(directory, script), 'utf8')));
-/** 手工升级、退回时的做法：几份脚本依次放进同一个事务，语句时限关掉。 */
-async function inOneTransaction(pool: pg.Pool, scripts: readonly string[]): Promise<void> {
-  const client = await pool.connect();
-  try {
-    await client.query(['BEGIN; SET LOCAL statement_timeout = 0;', ...scripts, 'COMMIT;'].join('\n'));
-  } finally {
-    client.release(true);
-  }
-}
-
-/** 同一条连接，执行完 `stops` 里的语句之后停一下：先等那件事办完，再往下执行。 */
-const stoppingAfter = (client: pg.PoolClient, stops: ReadonlyMap<string, () => Promise<void>>): InstallConnection => ({
-  query: async (sql: string) => {
-    const result = await client.query(sql);
-    await stops.get(sql)?.();
-    return result;
-  }
-});
 /** 这个库里有几个会话在等锁。 */
 const waitingForLocks = (pool: pg.Pool) =>
   countOf(pool, "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
 
-const person = (name: string): Identity & TestUser => ({
-  id: randomUUID(),
-  email: `${name}@example.test`,
-  verified: true
-});
 const products = { lamp: randomUUID(), bulb: randomUUID(), fan: randomUUID(), shade: randomUUID() };
-
-/** 一张表（可以带条件）有几行。 */
-const countOf = async (pool: pg.Pool, table: string) =>
-  Number((await pool.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
-
-/** 一台设备手里的一个分区：行标识 → 整行，和拉到了哪一条日志。 */
-interface Held {
-  readonly rows: Record<string, unknown>;
-  readonly since: number;
-}
-/** 一个分区：实体、表、分区键，和由谁来拉。 */
-interface Partition {
-  readonly entity: string;
-  readonly table: string;
-  readonly bucket: string;
-  readonly reader: Identity;
-}
-/** 按区拉取：从手里的日志编号往后，逐条照做到手里的这一份上。 */
-async function pull(pool: pg.Pool, partition: Partition, held: Held = { rows: {}, since: 0 }): Promise<Held> {
-  const { entity, bucket, reader } = partition;
-  const outcome = await asCaller(
-    pool,
-    reader,
-    `SELECT id, type, "entityId", patch FROM public.rx_pull_bucket_changes($1, 1000, 'public', $2, $3)`,
-    [held.since, entity, bucket]
-  );
-  if ('error' in outcome) throw new Error(outcome.error);
-  const rows = new Map(Object.entries(held.rows));
-  for (const { type, entityId, patch } of outcome.rows) {
-    if (type === 'DELETE') rows.delete(String(entityId));
-    else rows.set(String(entityId), patch);
-  }
-  return { rows: Object.fromEntries(rows), since: Number(outcome.rows.at(-1)?.['id'] ?? held.since) };
-}
-/** 数据库的时间写法（UTC 会话下的 `to_jsonb`）换成日志里的写法（毫秒、带 Z）；别的值原样。 */
-const logTime = (value: unknown) =>
-  typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+\+00:00$/.test(value) ? new Date(value).toISOString() : value;
-/** 几行里的时间列都换成日志里的写法。 */
-const inLogTimes = (rows: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(rows).map(([id, row]) => [
-      id,
-      Object.fromEntries(Object.entries(row as Record<string, unknown>).map(([name, value]) => [name, logTime(value)]))
-    ])
-  );
-/** 业务表里这个分区的行：行标识 → 整行。时间列按日志的写法给，才能跟拉到的逐字比。 */
-async function storedIn(pool: pg.Pool, { table, bucket }: Partition): Promise<Record<string, unknown>> {
-  const { rows } = await pool.query<{ id: string; row: unknown }>(
-    `SELECT id::text, to_jsonb(t) AS row FROM public.${table} t WHERE rx_bucket = $1`,
-    [bucket]
-  );
-  return inLogTimes(Object.fromEntries(rows.map(({ id, row }) => [id, row])));
-}
 
 /** 一个账号的购物车分区。 */
 const cartPartition = (reader: Identity): Partition => ({
@@ -173,18 +105,6 @@ const cartPartition = (reader: Identity): Partition => ({
   bucket: `user:${reader.id}`,
   reader
 });
-/** 访客写得了，或者没开行级安全、访客读得到的平台表。 */
-const openPlatformTables = async (pool: pg.Pool) =>
-  (
-    await pool.query<{ name: string }>(
-      `SELECT relname AS name FROM pg_class
-       WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname LIKE 'rx\\_%'
-         AND (has_table_privilege('anon', oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
-           OR (NOT relrowsecurity AND has_table_privilege('anon', oid, 'SELECT')))
-       ORDER BY 1`
-    )
-  ).rows.map(({ name }) => name);
-
 /** 一个账号自己的购物车密钥，行标识由它派生。 */
 async function cartKeyOf(pool: pg.Pool, who: Identity): Promise<string> {
   const outcome = await asCaller(pool, who, 'SELECT public.storefront_cart_key() AS key');
@@ -202,7 +122,7 @@ const cartOf = async (pool: pg.Pool, who: Identity): Promise<Record<string, numb
     ).rows.map(row => [row.productId, row.quantity])
   );
 
-describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
+describe(`从 ${version} 装的库升级`, () => {
   const [admin, alice, bob, carol, dave, erin] = ['admin', 'alice', 'bob', 'carol', 'dave', 'erin'].map(person);
   const shoppers = [alice, bob, carol, dave, erin];
   const workspace = { teamId: randomUUID(), appId: 'assets' };
@@ -295,20 +215,9 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
       expect((await pull(db.pool, partition)).rows, label).toEqual(stored);
     }
   }
-  /**
-   * 照部署手册的次序，在一个事务里把平台 SQL 换回旧版：旧版的 02、04、产品的三个覆盖、`extra`、旧版的权限脚本。旧版的权限脚本把授权函数授给了
-   * 访客，跑完收回。
-   */
+  /** 照部署手册把平台 SQL 换回旧版。 */
   async function backToReleased(extra: readonly string[] = []): Promise<void> {
-    if (!released) throw new Error(`git has no tag ${tag}`);
-    const [sync, utils, grants] = await scriptsIn(released.platform, [
-      '02-rx-sync-functions.sql',
-      '04-rx-utils-functions.sql',
-      'production/rx-change-grants.sql'
-    ]);
-    const overrides = (await overridesOf(db.pool)).map(({ definition }) => `${definition};`);
-    const revoke = 'REVOKE ALL ON FUNCTION public.rx_caller_grants() FROM PUBLIC, anon;';
-    await inOneTransaction(db.pool, [sync, utils, ...overrides, ...extra, grants, revoke]);
+    await backToPlatform(db.pool, released.platform, extra);
     expect((await startPointOf(db.pool)).kind).toBe('platform-outdated');
   }
 
@@ -729,9 +638,9 @@ describe.skipIf(!released)(`从 ${tag} 装的库升级${reason}`, () => {
   }, 120_000);
 });
 
-describe.skipIf(!released)(`旧库误跑过系统表脚本${reason}`, () => {
+describe('旧库误跑过系统表脚本', () => {
   it.each([
-    ['旧版的', () => released?.platform],
+    ['旧版的', () => released.platform],
     ['这一版的', () => platformSqlDirectory()]
   ])(
     '%s 01 又跑了一遍，平台的表对客户端敞着：照旧是「平台齐全，但是旧版」，直接安装，核对通过，推过的改动认得出来、拉得到',
@@ -779,7 +688,7 @@ describe.skipIf(!released)(`旧库误跑过系统表脚本${reason}`, () => {
   );
 });
 
-describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7）${reason}`, () => {
+describe(`库里的商品迁移还是 ${version} 的（US-344 AC#7）`, () => {
   const file = '202612130282_public_catalog.sql';
   const replaced = ['function admin_private.check_catalog_item()', 'function admin_private.publish_catalog_item()'];
 
@@ -794,7 +703,7 @@ describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7
         const workspace = { teamId, appId: 'assets', name: '商品', bootstrapKey: randomUUID() };
         await new CollaborationRepository(db.pool).initialize({ ...workspace, admin, schema: assetSchema });
       }
-      await db.pool.query((await scriptsIn(String(released?.migrations), [file]))[0]);
+      await db.pool.query((await scriptsIn(released.migrations, [file]))[0]);
       const write = (teamId: string, id: string, price: number, visibility: string) =>
         db.pool.query(
           `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
@@ -816,8 +725,7 @@ describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7
       const before = await digestOf(db.pool);
       await installOn(db.pool, withShop);
       const after = await digestOf(db.pool);
-      const items = [...new Set([...Object.keys(before), ...Object.keys(after)])];
-      expect(items.filter(item => after[item] !== before[item]).sort()).toEqual(replaced);
+      expect(changedItems(before, after)).toEqual(replaced);
       expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
       await installOn(db.pool, withShop);
       expect(await digestOf(db.pool)).toEqual(after);
@@ -837,7 +745,7 @@ describe.skipIf(!released)(`库里的商品迁移还是 ${tag} 的（US-344 AC#7
   }, 240_000);
 });
 
-describe.skipIf(!released)(`旧日志里有表里对不上的内容：安装停下来等人看过${reason}`, () => {
+describe('旧日志里有表里对不上的内容：安装停下来等人看过', () => {
   let db: TestDatabase;
   const shopper = person('note');
   let id: string;
@@ -930,41 +838,4 @@ describe.skipIf(!released)(`旧日志里有表里对不上的内容：安装停�
       expect(stdout).toContain('Install set check passed');
     }
   }, 60_000);
-});
-
-describe.skipIf(!released)(`宿主模式：宿主的平台 SQL 还是 ${tag} 的${reason}`, () => {
-  it.each([
-    ['照常装好的', false],
-    ['误跑过 01、平台的表对客户端敞着的', true]
-  ])(
-    '%s：安装停下来，按次序写出宿主要执行的五份脚本，库里没有任何变化；照着升级之后装得上，平台的表不对客户端敞着',
-    async (_state, rerun) => {
-      const db = await startTestDatabase({ name: 'admin-install-host-upgrade', install: false });
-      try {
-        const scripts = await scriptsIn(String(released?.platform), platformScripts.first);
-        await inOneTransaction(db.pool, scripts);
-        if (rerun) await inOneTransaction(db.pool, scripts.slice(0, 1));
-        expect((await openPlatformTables(db.pool)).includes('rx_change')).toBe(rerun);
-
-        const before = await digestOf(db.pool);
-        const refused = await installOn(db.pool, { mode: 'host' }).catch((error: unknown) => error);
-        expect(refused).toBeInstanceOf(InstallRefused);
-        const { startPoint, message } = refused as InstallRefused;
-        expect(startPoint.kind).toBe('host-platform-outdated');
-        expect(startPoint.evidence.some(line => line.includes('row level security disabled on'))).toBe(rerun);
-        const advice = message.slice(message.indexOf('the host application upgrades'));
-        expect(advice.match(/(?:production\/)?[\w-]+\.sql/g)).toEqual([...platformScripts.upgrade]);
-        expect(await digestOf(db.pool)).toEqual(before);
-
-        await inOneTransaction(db.pool, await scriptsIn(await platformSqlDirectory(), platformScripts.upgrade));
-        expect(await openPlatformTables(db.pool)).toEqual([]);
-        expect((await detectStartPoint(db.pool, 'host')).kind).toBe('host-ready');
-        expect(await installOn(db.pool, { mode: 'host' })).toMatchObject({ mode: 'host', platform: [] });
-        expect(await verifyInstallSet(db.pool, { mode: 'host' })).toEqual([]);
-      } finally {
-        await db.stop();
-      }
-    },
-    240_000
-  );
 });

@@ -1,0 +1,41 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-admin-template-shop-server",
+  "projectType": "library",
+  "sourceRoot": "rx-admin-template/packages/shop-server/src",
+  "tags": ["product:admin-template", "scope:admin-template", "type:lib", "layer:server"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rx-admin-template/packages/shop-server",
+        "command": "node scripts/build.mjs"
+      },
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{projectRoot}/dist", "{projectRoot}/supabase/functions/admin-shop/dist"],
+      "metadata": {
+        "description": "Bundle the shop service into self-contained files: dist/index.js (library) and dist/main.js (Node process), plus the Supabase Edge Function bundle under supabase/functions/admin-shop/dist"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rx-admin-template/packages/shop-server",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rx-admin-template/packages/shop-server",
+        "command": "vitest run"
+      },
+      "cache": true,
+      "dependsOn": ["^build"],
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
+      "inputs": ["default", "^production"]
+    }
+  }
+}

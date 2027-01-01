@@ -3238,6 +3238,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../packages/rx
+      '@aiao/rx-admin-template-shop-server':
+        specifier: workspace:*
+        version: link:packages/shop-server
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../packages/rx-collaboration
@@ -3341,6 +3344,9 @@ importers:
       '@aiao/rx-admin-template-orders':
         specifier: workspace:*
         version: link:../../packages/orders
+      '@aiao/rx-admin-template-shop-server':
+        specifier: workspace:*
+        version: link:../../packages/shop-server
       '@aiao/rx-collaboration':
         specifier: workspace:*
         version: link:../../../packages/rx-collaboration
@@ -3561,6 +3567,19 @@ importers:
       '@aiao/rx-adapter-pglite':
         specifier: workspace:*
         version: link:../../../packages/rx-adapter-pglite
+
+  rx-admin-template/packages/shop-server:
+    dependencies:
+      '@aiao/error-reporting':
+        specifier: workspace:*
+        version: link:../../../packages/error-reporting
+      '@aiao/supabase-jwt':
+        specifier: workspace:*
+        version: link:../../../packages/supabase-jwt
+    devDependencies:
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../../../packages/rx-collaboration
 
   website:
     dependencies:

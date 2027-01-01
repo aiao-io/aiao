@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-015-identity-scoped-sync
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2027-01-01
 tags: [adapter, supabase, sync, cache, performance]
 ---
 
@@ -48,7 +48,8 @@ INVEST 检查清单:
   - `GET /catalog/manifest`：`{ backendId, versions: { 'public:PublishedCatalogItem': <水位> } }`，`Cache-Control: public, max-age=0, s-maxage=30`。
   - `GET /catalog/snapshot?backend=<远端身份>&version=<水位>&limit=<每页行数>`：带着请求里的远端身份批读快照首页（一次请求），答 `{ backendId, version, page }`。地址里有远端身份，远端重建之后同一个版本号是另一个地址。版本与请求的相同时 `public, max-age=31536000, s-maxage=3600, immutable`；请求之后又发布过时交回更新的快照、不缓存（`no-store`）；远端身份不是现在的回 409；参数缺了、多了、写法不规范（版本只认十进制规范写法）或超出范围回 409；上游 5xx、429、连不上或超时（10 秒）回 503 与 `Retry-After: 1`；上游答别的非 2xx（公开密钥不对、函数没部署）按内部错误回 500 并上报。错误都不缓存。
   - 两个地址都带 `Vary: Origin`：共享缓存按来源分开存，不带 Origin 的请求存下的那一份不会交给跨源的浏览器。
-- **用户端**：`app.config.json` 的 `catalogPath`（`/collaboration-api/catalog`，与公开配置同一个源），访客库的适配器配上 `catalogSnapshotSource(catalogPath)`。离线外壳不接管这两个地址，由 HTTP 缓存处理。
+- **模板的商城服务**（2027-01-01 起）：Admin 模板把这两个接口搬进了自己的 `packages/shop-server`（[ADMIN-US-293](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-293-shop-server-in-template.md)），状态、内容与响应头和上面写的一样。Admin 命令入口里的两个留到下一个 PR 删。
+- **用户端**：`app.config.json` 的 `catalogPath`（`/shop-api/catalog`，与公开配置同一个源），访客库的适配器配上 `catalogSnapshotSource(catalogPath)`。离线外壳不接管这两个地址，由 HTTP 缓存处理。
 
 **陈旧与清除。** 清单在 CDN 上最多 30 秒，加上访客自己的定时（60 秒），新上架与改价最晚约 90 秒出现在已打开的页面上；结算由服务端按当前售价裁决，不受影响。同一个版本的快照内容不会变，浏览器可以一直用；共享缓存只存 1 小时，商品下架之后，旧版本的快照地址在 CDN 上最多还能取到 1 小时。快照只有匿名调用者读得到的行与列：PostgREST 按 `anon` 的行级安全与列权限读出，不含内部价格、成员或个人数据。
 
@@ -88,6 +89,7 @@ INVEST 检查清单:
 
 - AC#1～AC#5、AC#11：`packages/rx-adapter-supabase/src/__tests__/public-snapshot.spec.ts`「公开分区按版本共享快照（US-248）」逐条对应。`pnpm nx run rx-adapter-supabase:test`。
 - AC#6～AC#8：`packages/rx-collaboration/src/server/handler.spec.ts`「公开目录的版本清单与共享快照（US-248）」。`pnpm nx run rx-collaboration:test`。
+- AC#6、AC#7 在商城服务上：`rx-admin-template/packages/shop-server/src/service.spec.ts`「公开目录的版本清单与共享快照（US-248）」，Node 与 Edge 两个入口各一遍。命令入口的接口删掉之后，这两条与 AC#8 由它接替。`pnpm nx run rx-admin-template-shop-server:test`。
 - 用户端的读取来源：`rx-admin-template/apps/storefront/src/app/data/catalog-snapshot.spec.ts`；访客库配上它：`storefront.spec.ts`；离线外壳不接管：`offline-shell.spec.ts`。`pnpm nx run rx-admin-template-storefront:test`。
 - AC#9：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`「同步请求预算 · 访客首次打开与重载」。
 - AC#10：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」。
@@ -104,6 +106,7 @@ INVEST 检查清单:
 
 - `packages/rx-adapter-supabase/src/supabase.interface.ts`、`AiaoRxAdapterSupabase.ts` — 选项与读取前的分支
 - `packages/rx-collaboration/src/server/catalog-snapshot.ts`、`handler.ts`、`runtime.ts`、`src/messages.ts` — 两个接口、装配与英文词条
+- `rx-admin-template/packages/shop-server/src/` — 模板自己的两个接口
 - `rx-admin-template/apps/storefront/src/app/data/catalog-snapshot.ts`、`databases.ts`、`storefront.ts`、`app.config.json`、`app-config.types.ts` — 用户端
 - `rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`、`checkout.spec.ts` — 请求预算
 

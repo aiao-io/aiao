@@ -34,7 +34,12 @@ test('e2e-edge 只用 React 一端、带 @edge 的用例，命令入口是 Edge�
   assert.deepEqual(options.env, { ADMIN_E2E_APP: 'e2e-app.mjs', ADMIN_E2E_COMMANDS: 'edge' });
   assert.deepEqual(
     dependsOn.map(({ target, projects }) => `${projects}:${target}`),
-    ['rx-collaboration:build', 'rx-collaboration:build-edge', 'rx-admin-template-react:build-e2e']
+    [
+      'rx-collaboration:build',
+      'rx-collaboration:build-edge',
+      'rx-admin-template-shop-server:build',
+      'rx-admin-template-react:build-e2e'
+    ]
   );
 });
 

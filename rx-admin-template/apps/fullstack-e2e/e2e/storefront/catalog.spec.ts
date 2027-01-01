@@ -31,9 +31,10 @@ test(
     const lamp = await putProduct(request, shop, '台灯', 129.5);
     const chair = await putProduct(request, shop, '椅子', 399);
     const secret = await putProduct(request, shop, '内部样品', 1, 'internal');
-    // 发往 Supabase 与公开配置的请求（地址与请求体）和它们的响应体：读响应体是异步的，先记下取值的 Promise，断言之前一并等完
+    // 发往 Supabase、公开配置与公开目录的请求（地址与请求体）和它们的响应体：读响应体是异步的，先记下取值的 Promise，断言之前一并等完
     const traffic: Promise<string>[] = [];
-    const watched = (url: string) => url.startsWith(shop.fixture.supabaseUrl) || url.includes('/collaboration-api/');
+    const watched = (url: string) =>
+      url.startsWith(shop.fixture.supabaseUrl) || /\/(collaboration|shop)-api\//.test(url);
     page.on('request', item => {
       if (watched(item.url())) traffic.push(Promise.resolve(`${item.url()}\n${item.postData() ?? ''}`));
     });
@@ -56,6 +57,7 @@ test(
     await expect(page.getByTestId('status-unreachable')).toHaveCount(0);
     const seen = (await Promise.all(traffic)).join('\n');
     expect(seen).toContain('/collaboration-api/config');
+    expect(seen).toContain('/shop-api/catalog/manifest');
     expect(seen).not.toContain('"cost"');
     expect(seen).not.toContain(shop.fixture.workbench.teamId);
     expect(seen).not.toContain(secret.id);
@@ -76,8 +78,8 @@ test('同步请求预算 · 访客首次打开与重载：首次取公开目录�
     if (frame === page.mainFrame()) calls.length = 0;
   });
   page.on('request', item => {
-    // 公开目录的版本清单与共享快照经协作服务读（US-248）：记下来，与发给 Supabase 的 RPC 分开
-    if (item.url().includes('/collaboration-api/catalog/'))
+    // 公开目录的版本清单与共享快照经商城服务读（US-248）：记下来，与发给 Supabase 的 RPC 分开
+    if (item.url().includes('/shop-api/catalog/'))
       calls.push(`catalog:${new URL(item.url()).pathname.split('/').at(-1)!}`);
     if (item.method() === 'POST' && item.url().includes('/rest/v1/rpc/')) calls.push(item.url().split('/').at(-1)!);
   });

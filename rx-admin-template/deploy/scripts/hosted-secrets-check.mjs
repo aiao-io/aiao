@@ -11,7 +11,15 @@ const configFields = ['supabaseUrl', 'supabaseKey', 'quota'];
 const quotaFields = ['versions', 'storage', 'share', 'historyHint'];
 /** 要逐字节比对原值的服务端变量：与仓库侧扫描的服务端变量名清单同一份（测试侧连接串、部署环境密钥都已在其中）。 */
 const secretEnvironmentVariables = SERVER_ONLY_VARIABLES;
-const flags = [...frameworks.flatMap(name => [`${name}-artifact`, `${name}-origin`]), 'function-artifact'];
+/** 部署的两个函数：报告里的计数项、命令行参数与构建好的标志文件。 */
+const functions = [
+  { finding: 'functionFindings', target: 'function', flag: 'function-artifact', entry: 'dist/collaboration.js' },
+  { finding: 'shopFunctionFindings', target: 'shopFunction', flag: 'shop-function-artifact', entry: 'dist/shop.js' }
+];
+const flags = [
+  ...frameworks.flatMap(name => [`${name}-artifact`, `${name}-origin`]),
+  ...functions.map(({ flag }) => flag)
+];
 
 function publicOrigin(value, allowLoopback) {
   if (typeof value !== 'string') return null;
@@ -82,7 +90,7 @@ async function countExactMatches(files, secretValues) {
 
 /** 部署出去的两种目录：构建好的标志文件，以及用哪种规则扫。函数是服务端代码，可以出现服务端变量名，只查值。 */
 const pageArtifact = { entry: 'index.html', scan: directory => scanArtifacts([directory]) };
-const functionArtifact = { entry: 'dist/collaboration.js', scan: (_directory, files) => scanFiles(files) };
+const functionArtifact = entry => ({ entry, scan: (_directory, files) => scanFiles(files) });
 
 async function artifactFindings(directory, { entry, scan }, secretValues) {
   try {
@@ -120,7 +128,7 @@ async function sourceFindings(listFiles, secretValues) {
 }
 
 /**
- * 核对实际发布的三端静态产物、函数产物与公开配置，装进数据库的团队 SQL 与产品迁移，以及产品根里跟踪的文件。
+ * 核对实际发布的三端静态产物、两个函数的产物与公开配置，装进数据库的团队 SQL 与产品迁移，以及产品根里跟踪的文件。
  * 只返回计数和固定的失败位置。
  */
 export async function checkHostedSecrets(
@@ -138,11 +146,17 @@ export async function checkHostedSecrets(
       return [name, { artifactFindings: findings, configIssue: issue }];
     })
   );
+  const functionFindings = await Promise.all(
+    functions.map(async ({ finding, target, entry }) => [
+      finding,
+      await artifactFindings(targets[target].artifact, functionArtifact(entry), secretValues)
+    ])
+  );
   return {
     exactSecretValuesChecked: secretValues.length,
     repositoryFindings: await sourceFindings(() => trackedFiles(repositoryRoot), secretValues),
     sqlFindings: await sourceFindings(async () => (await listSql()).map(({ file }) => file), secretValues),
-    functionFindings: await artifactFindings(targets.function.artifact, functionArtifact, secretValues),
+    ...Object.fromEntries(functionFindings),
     frontends: Object.fromEntries(frontends)
   };
 }
@@ -158,7 +172,8 @@ function readTargets(argv) {
       name,
       { artifact: values[`${name}-artifact`], origin: values[`${name}-origin`] }
     ]);
-    return { ...Object.fromEntries(frontends), function: { artifact: values['function-artifact'] } };
+    const deployed = functions.map(({ target, flag }) => [target, { artifact: values[flag] }]);
+    return Object.fromEntries([...frontends, ...deployed]);
   } catch {
     return null;
   }
@@ -178,7 +193,7 @@ async function main() {
   const frontendFailed = Object.values(report.frontends).some(
     ({ artifactFindings, configIssue }) => artifactFindings !== 0 || configIssue !== null
   );
-  const counts = [report.repositoryFindings, report.sqlFindings, report.functionFindings];
+  const counts = [report.repositoryFindings, report.sqlFindings, ...functions.map(({ finding }) => report[finding])];
   if (counts.some(count => count !== 0) || frontendFailed) process.exitCode = 1;
 }
 

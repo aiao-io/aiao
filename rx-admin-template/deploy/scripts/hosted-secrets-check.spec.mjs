@@ -37,10 +37,14 @@ async function fixture(t) {
   await mkdir(path.join(targets.function.artifact, 'dist'), { recursive: true });
   await writeFile(path.join(targets.function.artifact, 'index.ts'), "import './dist/collaboration.js';");
   await writeFile(path.join(targets.function.artifact, 'dist/collaboration.js'), 'Deno.env.get("ADMIN_DATABASE_URL");');
+  targets.shopFunction = { artifact: path.join(root, 'shop-function') };
+  await mkdir(path.join(targets.shopFunction.artifact, 'dist'), { recursive: true });
+  await writeFile(path.join(targets.shopFunction.artifact, 'index.ts'), "import './dist/shop.js';");
+  await writeFile(path.join(targets.shopFunction.artifact, 'dist/shop.js'), 'Deno.env.get("ADMIN_ALLOWED_ORIGINS");');
   return { targets, repositoryRoot };
 }
 
-it('检查三端与函数的产物、匿名 GET 配置，接受 publishable key、旧式 anon JWT 与函数里的服务端变量名', async t => {
+it('检查三端与两个函数的产物、匿名 GET 配置，接受 publishable key、旧式 anon JWT 与函数里的服务端变量名', async t => {
   const { targets, repositoryRoot } = await fixture(t);
   const requests = [];
   const report = await checkHostedSecrets(targets, {
@@ -60,6 +64,7 @@ it('检查三端与函数的产物、匿名 GET 配置，接受 publishable key�
     repositoryFindings: 0,
     sqlFindings: 0,
     functionFindings: 0,
+    shopFunctionFindings: 0,
     frontends: Object.fromEntries(names.map(name => [name, { artifactFindings: 0, configIssue: null }]))
   });
 });
@@ -96,8 +101,14 @@ it('函数产物按值规则与原值扫描：协作包的源码不在产品根�
   const report = await check();
   assert.equal(report.functionFindings, 2);
   assert.equal(JSON.stringify(report).includes(marker), false);
+  assert.equal(report.shopFunctionFindings, 0);
   await rm(bundle);
   assert.equal((await check()).functionFindings, null, '函数还没有构建时不能算通过');
+  const shopBundle = path.join(targets.shopFunction.artifact, 'dist/shop.js');
+  await writeFile(shopBundle, `const key = "${secret}"; const text = "${raw}";`);
+  assert.equal((await check()).shopFunctionFindings, 2);
+  await rm(shopBundle);
+  assert.equal((await check()).shopFunctionFindings, null, '商城服务的函数还没有构建时不能算通过');
 });
 
 it('安装的 SQL 按值规则与原值扫描：协作包自己的扫描只认得出有固定形状的密钥，认不出这次部署的口令', async t => {
@@ -216,12 +227,13 @@ it('允许已有回环预演的公开 GET，拒绝向其他 HTTP 站点发请求
   assert.equal(report.frontends.vue.configIssue, 'origin');
 });
 
-it('CLI 要求提供三端与函数的输入，参数错误时不回显输入', () => {
+it('CLI 要求提供三端与两个函数的输入，参数错误时不回显输入', () => {
   const script = fileURLToPath(new URL('./hosted-secrets-check.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [script, '--angular-artifact', marker], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /--angular-origin/);
   assert.match(result.stderr, /--function-artifact/);
+  assert.match(result.stderr, /--shop-function-artifact/);
   assert.equal(`${result.stdout}${result.stderr}`.includes(marker), false);
 });
 
@@ -236,6 +248,7 @@ it('CLI 在公开配置、函数产物或真实的迁移命中时返回失败状
     targets[name].origin
   ]);
   args.push('--function-artifact', targets.function.artifact);
+  args.push('--shop-function-artifact', targets.shopFunction.artifact);
   const run = (publicConfig, env = {}) => {
     const result = spawnSync(process.execPath, ['--import', stub, script, ...args], {
       encoding: 'utf8',

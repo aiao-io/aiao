@@ -176,6 +176,7 @@ export const packedScripts = Object.freeze(
     'e2e-app',
     'e2e-fixtures',
     'e2e-own-stack',
+    'e2e-services',
     'isolated-stack',
     'projections-ready',
     'stack-directory',

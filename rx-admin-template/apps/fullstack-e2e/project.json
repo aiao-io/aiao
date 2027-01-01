@@ -5,6 +5,7 @@
     "rx-admin-template-angular",
     "rx-admin-template-vue",
     "rx-admin-template-storefront",
+    "rx-admin-template-shop-server",
     "rx-collaboration"
   ],
   "name": "rx-admin-template-fullstack-e2e",
@@ -19,7 +20,7 @@
       "dependsOn": [
         {
           "target": "build",
-          "projects": ["rx-collaboration"]
+          "projects": ["rx-collaboration", "rx-admin-template-shop-server"]
         },
         {
           "target": "build-edge",
@@ -79,11 +80,13 @@
         "!{projectRoot}/e2e/fullflow/**/*.spec.ts",
         { "input": "production", "projects": ["rx-admin-template-react"] },
         { "input": "production", "projects": ["rx-admin-template-react"], "dependencies": true },
+        { "input": "production", "projects": ["rx-admin-template-shop-server"] },
         "{workspaceRoot}/docker/**/*"
       ],
       "dependsOn": [
         { "target": "build", "projects": ["rx-collaboration"] },
         { "target": "build-edge", "projects": ["rx-collaboration"] },
+        { "target": "build", "projects": ["rx-admin-template-shop-server"] },
         { "target": "build-e2e", "projects": ["rx-admin-template-react"] }
       ],
       "options": {
@@ -95,7 +98,7 @@
         }
       },
       "metadata": {
-        "description": "PR 的 CI 跑的那一组 Edge 模式用例：只有 React 一端、带 @edge 标签的几条（见 e2e/support/edge.ts），整套用 `e2e -c edge`。inputs 取 React 一端和它的全部依赖（协作包与平台包在内）的非测试文件，所以只改 Angular、Vue、用户端、任何包的单测或 React 项目不跑的用例（与 playwright.config.ts 的 testIgnore 相同）时 CI 不会选中它"
+        "description": "PR 的 CI 跑的那一组 Edge 模式用例：只有 React 一端、带 @edge 标签的几条（见 e2e/support/edge.ts），整套用 `e2e -c edge`。inputs 取 React 一端和它的全部依赖（协作包与平台包在内）以及商城服务的非测试文件，所以只改 Angular、Vue、用户端、任何包的单测或 React 项目不跑的用例（与 playwright.config.ts 的 testIgnore 相同）时 CI 不会选中它"
       }
     },
     "typecheck": {
@@ -154,6 +157,7 @@
         "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
         "{workspaceRoot}/rx-admin-template/scripts/**/*",
         "{workspaceRoot}/rx-admin-template/packages/orders/**/*",
+        "{workspaceRoot}/rx-admin-template/packages/shop-server/**/*",
         "{workspaceRoot}/packages/rx-collaboration/tests/fixtures/themes.css",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
@@ -174,7 +178,7 @@
       "dependsOn": [
         {
           "target": "build",
-          "projects": ["rx-collaboration"]
+          "projects": ["rx-collaboration", "rx-admin-template-shop-server"]
         }
       ],
       "options": {

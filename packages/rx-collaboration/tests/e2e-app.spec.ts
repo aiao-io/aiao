@@ -10,8 +10,10 @@ const app = {
     { port: 0, directory: '/app/dist/admin' },
     { port: 5, directory: '/app/dist/shop', mount: { prefix: '/shop', directory: '/app/dist/shop' } }
   ],
+  services: [{ name: 'admin-shop', prefix: '/shop-api', server: () => undefined, functions: '/app/functions' }],
   reportCheck: '/app/check.mjs'
 };
+const [service] = app.services;
 
 describe('全栈用例的应用配置', () => {
   it('合格的配置原样返回', () => {
@@ -35,9 +37,26 @@ describe('全栈用例的应用配置', () => {
       '子路径不以斜杠开头',
       { ...app, sites: [{ port: 0, directory: '/a', mount: { prefix: 'shop', directory: '/b' } }] },
       /mount prefix/
-    ]
+    ],
+    ['服务名不能作函数名', { ...app, services: [{ ...service, name: 'Shop' }] }, /service name Shop/],
+    ['服务名与协作服务的函数同名', { ...app, services: [{ ...service, name: 'admin-collaboration' }] }, /service name/],
+    ['服务的前缀不以斜杠开头', { ...app, services: [{ ...service, prefix: 'shop-api' }] }, /prefix shop-api/],
+    ['服务占用协作服务的前缀', { ...app, services: [{ ...service, prefix: '/collaboration-api' }] }, /prefix/],
+    ['服务与子路径的产物同一个前缀', { ...app, services: [{ ...service, prefix: '/shop' }] }, /prefix \/shop is taken/],
+    [
+      '两个服务同一个前缀',
+      { ...app, services: [service, { ...service, name: 'other' }] },
+      /prefix \/shop-api is taken/
+    ],
+    ['服务没有建服务器的函数', { ...app, services: [{ ...service, server: './server.js' }] }, /admin-shop server/],
+    ['函数目录是相对路径', { ...app, services: [{ ...service, functions: './functions' }] }, /admin-shop functions/]
   ])('%s：报错并写明是哪一项', (_case, value, message) => {
     expect(() => checkE2eApp(value as never)).toThrow(message);
+  });
+
+  it('应用没有自己的服务时可以不写', () => {
+    const rest = Object.fromEntries(Object.entries(app).filter(([key]) => key !== 'services'));
+    expect(checkE2eApp(rest as never)).toEqual(rest);
   });
 
   it('没有给出配置模块时直接报错，不猜默认的应用', async () => {
