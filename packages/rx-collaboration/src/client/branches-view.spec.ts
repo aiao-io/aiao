@@ -176,7 +176,9 @@ describe('团队分支与移交（ADMIN-US-254）', () => {
     const team = host.querySelector('[data-testid="branches-team"]')!;
     const peer = team.querySelector<HTMLElement>('[data-testid="branch-row"]')!;
     expect(peer.dataset['ownerId']).toBe('jia');
-    expect(peer.querySelector('[data-testid="branch-row-owner"]')!.textContent).toBe('所有者：jia@example.test');
+    const owner = peer.querySelector<HTMLElement>('[data-testid="branch-row-owner"]')!;
+    expect(owner.textContent).toBe('所有者：jia@example.test');
+    expect(owner.title).toBe('所有者：jia@example.test');
     expect([...peer.querySelectorAll<HTMLElement>('[data-action]')].map(node => node.dataset['action'])).toEqual([
       'changes'
     ]);
@@ -410,7 +412,7 @@ describe('分支页（ADMIN-US-253）', () => {
     expect(request('r')?.dataset['requestStatus']).toBe('review');
     expect(request('r')?.querySelector('svg')?.getAttribute('class')).toContain('text-success');
     expect(request('m')?.querySelector('svg')?.getAttribute('class')).toContain('text-[#8957e5]');
-    expect(request('r')?.querySelector('span.\\@4xl\\:sr-only')?.textContent).toBe('变更请求：');
+    expect(request('r')?.querySelector('span[class$=":sr-only"]')?.textContent).toBe('变更请求：');
     // 升级前遗留的未送审：一句说明，不是按钮
     expect(request('d')?.textContent).toBe('变更请求：未送审');
     expect(request('d')?.tagName).toBe('SPAN');

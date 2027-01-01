@@ -146,7 +146,7 @@ const boxClass = 'overflow-hidden rounded-box border border-base-300 bg-base-100
 
 /** 一行的样式：窄屏是卡片（名称一行、数字一行、动作一行），宽屏是网格里的一行。 */
 const rowClass = [
-  'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-base-200/50 focus-within:bg-base-200/50 data-[current=true]:bg-primary/5 @4xl:min-h-12 @4xl:py-2',
+  'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-base-200/50 focus-within:bg-base-200/50 data-[current=true]:bg-primary/5 @min-[57rem]:min-h-12 @min-[57rem]:py-2',
   tableColumns
 ].join(' ');
 
@@ -440,7 +440,7 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
   /** 「分支」一列：名称胶囊、当前所在、状态、未推送；下面一行小字是所有者（团队分支）、移交的标注。 */
   function nameCell(row: BranchRow): HTMLElement {
     const team = row.partition === 'team' || row.partition === 'team-archived';
-    const cell = element('div', '', 'flex min-w-0 basis-full flex-col gap-1 @4xl:basis-auto');
+    const cell = element('div', '', 'flex min-w-0 basis-full flex-col gap-1 @min-[57rem]:basis-auto');
     const line = element('div', '', 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1');
     line.append(namePill(row.name, `copy:${row.id}`));
     if (row.current) line.append(currentMark('branch-row-current'));
@@ -449,7 +449,12 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
     cell.append(line);
     const notes = [team ? ownerNote(row) : null, ...handoverNotes(row), pendingNote(row)].filter(note => note !== null);
     if (!notes.length) return cell;
-    const meta = element('div', '', 'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-base-content/70');
+    // 标注里的邮箱可能比这一列还长：在邮箱中间折行，不伸到旁边的列
+    const meta = element(
+      'div',
+      '',
+      'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-base-content/70 wrap-anywhere'
+    );
     meta.append(...notes);
     cell.append(meta);
     return cell;
@@ -482,22 +487,23 @@ export function mountBranches(host: HTMLElement, options: BranchesViewOptions): 
     node.dataset['testid'] = 'branch-row-transfer-state';
     return node;
   }
-  /** 同事分支的所有者（ADMIN-US-254 AC#1）：小头像加「所有者：邮箱」，已离开的成员写明。 */
+  /** 同事分支的所有者（ADMIN-US-254 AC#1）：小头像加「所有者：邮箱」，已离开的成员写明；这一列放不下时截断，悬停读到全文。 */
   function ownerNote(row: BranchRow): HTMLElement {
     const name = source.personName(row.ownerId);
-    const owner = withUserContent('所有者：{v0}', { v0: name }, 'v0', 'whitespace-nowrap');
+    const owner = withUserContent('所有者：{v0}', { v0: name }, 'v0', 'truncate');
     owner.dataset['testid'] = 'branch-row-owner';
-    const node = element('span', '', 'inline-flex items-center gap-1');
+    owner.title = owner.textContent;
+    const node = element('span', '', 'inline-flex max-w-full min-w-0 items-center gap-1');
     node.append(smallAvatar(name, 'sm'), owner);
     return node;
   }
   /** 行尾的动作：图标按钮，窄屏里单独一行靠左，宽屏里靠右。 */
   function actionsCell(row: BranchRow): HTMLElement {
-    if (!row.actions.length) return element('div', '', 'hidden @4xl:block');
+    if (!row.actions.length) return element('div', '', 'hidden @min-[57rem]:block');
     const cell = element(
       'div',
       '',
-      'flex basis-full flex-wrap items-center justify-start gap-1 @4xl:basis-auto @4xl:justify-end'
+      'flex basis-full flex-wrap items-center justify-start gap-1 @min-[57rem]:basis-auto @min-[57rem]:justify-end'
     );
     cell.append(...row.actions.map(entry => actionButton(row, entry)));
     return cell;
@@ -653,7 +659,7 @@ function boxHeader(
     : 'flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 bg-base-200 px-4 py-2 text-xs font-medium text-base-content/70'
   );
   const heading = element('div', '', 'flex min-w-0 items-center gap-2');
-  const name = element('h2', title, 'text-sm font-semibold text-base-content');
+  const name = element('h2', title, 'text-sm font-semibold whitespace-nowrap text-base-content');
   name.id = `${testid}-title`;
   heading.append(name);
   if (options.count !== null)
@@ -663,9 +669,9 @@ function boxHeader(
   header.append(heading);
   if (options.columns) {
     for (const [text, className] of [
-      ['更新', 'hidden @4xl:block'],
-      ['落后 | 领先', 'hidden text-center @4xl:block'],
-      ['变更请求', 'hidden @4xl:block']
+      ['更新', 'hidden @min-[57rem]:block'],
+      ['落后 | 领先', 'hidden text-center @min-[57rem]:block'],
+      ['变更请求', 'hidden @min-[57rem]:block']
     ]) {
       const column = element('span', text, className);
       column.setAttribute('aria-hidden', 'true');

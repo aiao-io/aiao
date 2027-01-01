@@ -1,13 +1,15 @@
 /**
  * 分支页在真实浏览器里的版式与点击：列宽、断点与「按下的元素被换掉就不派发点击」都由浏览器决定，happy-dom 里测不出来。
  */
-/// <reference types="@vitest/browser-playwright" />
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cdp, page } from 'vitest/browser';
+import { page } from 'vitest/browser';
+import { collaborationEnglish } from '../messages.js';
 import './app-styles.testing.css';
 import type { BranchRow } from './branch-list.js';
 import type { BranchesSource } from './branch-management.js';
 import { mountBranches } from './branches-view.js';
+import { centerOf, holdMouse } from './real-mouse.testing.js';
+import type { Translate } from './translate.js';
 import './ui-sdk-elements.js';
 
 /** 应用左侧导航的宽度：分支页只占窗口里它右边的部分。 */
@@ -46,8 +48,8 @@ const branch = (patch: Partial<BranchRow> & Pick<BranchRow, 'id' | 'name'>): Bra
 const actions = (...names: BranchRow['actions'][number]['action'][]) =>
   names.map(action => ({ action, blocked: null }));
 
-/** 各列都有内容的几行：当前所在的、已推送的、名称很长的。 */
-const rows = (): BranchRow[] => [
+/** 我的分支，各列都有内容的几行：当前所在的、已推送的、名称很长的。 */
+const mineRows = (): BranchRow[] => [
   branch({
     id: 'current',
     name: '秋季调价',
@@ -70,8 +72,59 @@ const rows = (): BranchRow[] => [
   branch({ id: 'long', name: '二〇二六年第四季度华东仓库盘点差异调整与补录', actions: actions('switch', 'rename') })
 ];
 
+/** 同事的分支：名称一列里另有所有者的邮箱，一长一短；邮箱长的那条待我接收。 */
+const teamRows = (): BranchRow[] => [
+  branch({
+    id: 'team',
+    name: '门店调拨',
+    state: 'pushed',
+    partition: 'team',
+    registered: true,
+    ownerId: 'zhang.wei',
+    ahead: 120,
+    behind: 120,
+    pushedAt: '2026-12-31T08:00:00.000Z',
+    actions: actions('changes')
+  }),
+  branch({
+    id: 'incoming',
+    name: '退货核对',
+    state: 'in-review',
+    partition: 'team',
+    registered: true,
+    ownerId: 'christopher.montgomery',
+    transferPending: 'incoming',
+    transferTo: 'me',
+    ahead: 1,
+    behind: 0,
+    pushedAt: '2026-12-31T08:00:00.000Z',
+    request: { id: 'pr-1', status: 'review' } as BranchRow['request'],
+    actions: actions('changes', 'transfer-accept', 'transfer-decline')
+  })
+];
+
+/** 移交过的分支：名称一列里另有写着邮箱的两句标注。 */
+const archivedRows = (): BranchRow[] => [
+  branch({
+    id: 'handed',
+    name: '年终盘点',
+    state: 'archived',
+    partition: 'archived',
+    registered: true,
+    transferredFrom: 'christopher.montgomery',
+    transferPending: 'outgoing',
+    transferTo: 'christopher.montgomery',
+    actions: actions('restore', 'delete')
+  })
+];
+
+const english: Translate = (key, values) =>
+  collaborationEnglish[key.replace('collaboration.', '')]!.replace(/\{(v\d+)\}/g, (_match, name: string) =>
+    String(values?.[name])
+  );
+
 /** 照应用的布局挂上分支页：左边留出导航的宽度，窄到移动端时导航收起。`refresh()` 是一次数据刷新。 */
-function open() {
+function open(translate?: Translate) {
   const host = document.createElement('div');
   document.body.style.margin = '0';
   document.body.append(host);
@@ -86,9 +139,9 @@ function open() {
       return () => resized.delete(listener);
     }
   };
-  const mine = rows();
+  const rows = { mine: mineRows(), team: teamRows(), archived: archivedRows(), teamArchived: [] };
   const source = {
-    rows: () => ({ mine, team: [], archived: [], teamArchived: [] }),
+    rows: () => rows,
     subscribe: (listener: () => void) => {
       changed.add(listener);
       return () => changed.delete(listener);
@@ -96,12 +149,12 @@ function open() {
     refreshOverview: async () => undefined,
     trunk: () => ({ current: false }),
     newBranch: () => null,
-    requestPath: () => null,
+    requestPath: (row: BranchRow) => (row.request ? '/pull/1' : null),
     teamReadAt: () => null,
     online: () => true,
-    personName: (id: string) => `${id}@example.test`
+    personName: (id: string) => `${id}@company.com`
   } as unknown as BranchesSource;
-  disposers.push(mountBranches(host, { source, navigate: () => undefined, mobile }));
+  disposers.push(mountBranches(host, { source, navigate: () => undefined, mobile, ...(translate && { translate }) }));
   return {
     host,
     refresh: () => changed.forEach(listener => listener()),
@@ -125,28 +178,56 @@ const columnTitles = (host: HTMLElement) =>
     .filter(node => node.offsetWidth > 0)
     .map(node => node.textContent);
 
-describe('分支名始终看得见', () => {
-  it('窗口从 1920 收到 360：短名称不截断，长名称至少露出 80 像素，分区标题不折行、不与旁边的列重叠，内容不横向溢出', async () => {
-    const { host, resize } = open();
-    const broken: string[] = [];
-    for (let width = 1920; width >= 360; width -= 40) {
-      await resize(width);
-      for (const id of ['current', 'pushed']) {
-        const name = nameOf(host, id);
-        if (name.clientWidth < name.scrollWidth) broken.push(`${width}：「${name.textContent}」被截断`);
-      }
-      if (nameOf(host, 'long').clientWidth < 80)
-        broken.push(`${width}：长名称只剩 ${nameOf(host, 'long').clientWidth}`);
-      const title = q(host, '#branches-mine-title');
-      if (title.getClientRects().length !== 1 || title.offsetHeight > 24) broken.push(`${width}：分区标题折行`);
-      const heading = title.parentElement!;
-      const next = heading.nextElementSibling as HTMLElement;
-      if (next.offsetWidth && heading.scrollWidth > heading.clientWidth) broken.push(`${width}：分区标题压到旁边的列`);
-      const panel = q(host, '[role="tabpanel"]');
-      if (panel.scrollWidth > panel.clientWidth) broken.push(`${width}：内容横向溢出`);
+/** 此刻版式上的毛病，一处一句；没有时是空数组。 */
+function faults(host: HTMLElement): string[] {
+  const found: string[] = [];
+  for (const section of host.querySelectorAll<HTMLElement>('[role="tabpanel"] > section')) {
+    const { testid } = section.dataset;
+    // 分区自己裁掉伸出去的部分，外面量不出来，要逐个分区量
+    if (section.scrollWidth > section.clientWidth) found.push(`${testid} 里的内容被裁掉`);
+    const title = q(section, 'h2');
+    if (title.offsetHeight > 24) found.push(`${testid} 的标题折行`);
+    for (const cell of section.querySelectorAll<HTMLElement>('header > *, [data-testid="branch-row"] > *')) {
+      const over = cell.scrollWidth - cell.clientWidth;
+      // 行里的名称一列一点也不许伸出去；别处（英文的 Behind 100+ 比它的一格宽 2 像素）只要不越过列间距
+      const strict = cell.matches('[data-testid="branch-row"] > :first-child');
+      const room = strict ? 0 : parseFloat(getComputedStyle(cell.parentElement!).columnGap);
+      if (over > room) found.push(`${testid} 的「${cell.textContent}」伸到旁边 ${over} 像素`);
     }
-    expect(broken).toEqual([]);
-  });
+  }
+  for (const id of ['current', 'pushed', 'team', 'incoming', 'handed']) {
+    const name = nameOf(host, id);
+    if (name.clientWidth < name.scrollWidth) found.push(`「${name.textContent}」被截断`);
+  }
+  const long = nameOf(host, 'long');
+  if (long.clientWidth < 80) found.push(`长名称只剩 ${long.clientWidth} 像素`);
+  return found;
+}
+
+describe('分支名始终看得见', () => {
+  it.each([
+    ['中文', undefined],
+    ['英文', english]
+  ])(
+    '%s界面，窗口从 1920 收到 360，含刚放得下表格的那一档：短名称不截断，长名称至少露出 80 像素，标题不折行，哪一列都不伸到旁边，内容不被裁掉',
+    async (_language, translate) => {
+      const { host, resize } = open(translate);
+      const broken: string[] = [];
+      const check = async (width: number) => {
+        await resize(width);
+        broken.push(...faults(host).map(fault => `${width}：${fault}`));
+      };
+      for (let width = 1920; width >= 360; width -= 40) await check(width);
+      // 表格最紧的是刚放得下的那一档：从放得下的宽度逐像素收，到列标题收起为止
+      let tightest = 1440;
+      await resize(tightest);
+      while (columnTitles(host).length) await resize(--tightest);
+      await check(tightest);
+      await check(tightest + 1);
+      expect(columnTitles(host)).not.toEqual([]);
+      expect(broken).toEqual([]);
+    }
+  );
 
   it('放得下时是一张表，放不下时收起列标题、每行折成卡片', async () => {
     const { host, resize } = open();
@@ -161,34 +242,15 @@ describe('分支名始终看得见', () => {
 });
 
 describe('真实鼠标：按下与松开之间来了刷新', () => {
-  /** 发一个真实的鼠标事件；用例跑在 iframe 里（窗口放不下时按比例缩小），坐标换算成外层页面的。 */
-  async function mouse(type: 'mousePressed' | 'mouseReleased' | 'mouseMoved', x: number, y: number, held: boolean) {
-    const frame = window.frameElement!.getBoundingClientRect();
-    const scale = frame.width / window.innerWidth;
-    await cdp().send('Input.dispatchMouseEvent', {
-      type,
-      x: frame.left + x * scale,
-      y: frame.top + y * scale,
-      button: type === 'mouseMoved' ? 'none' : 'left',
-      buttons: held ? 1 : 0,
-      clickCount: type === 'mouseMoved' ? 0 : 1
-    });
-  }
-  const centerOf = (node: HTMLElement) => {
-    const box = node.getBoundingClientRect();
-    return [box.left + box.width / 2, box.top + box.height / 2] as const;
-  };
   const rename = (host: HTMLElement) => q(host, '[data-branch-id="current"] [data-testid="branch-row-rename"]');
 
   it('按住「改名…」、刷新、松开：对话框打开，松开之后补画', async () => {
     const { host, refresh, resize } = open();
     await resize(1440);
     const pressed = rename(host);
-    const [x, y] = centerOf(pressed);
-    await mouse('mouseMoved', x, y, false);
-    await mouse('mousePressed', x, y, true);
+    const mouse = await holdMouse(pressed);
     refresh();
-    await mouse('mouseReleased', x, y, false);
+    await mouse.release();
     await vi.waitFor(() => expect(document.querySelector('[data-testid="branch-row-dialog"]')).not.toBeNull());
     await vi.waitFor(() => expect(rename(host)).not.toBe(pressed));
   });
@@ -198,13 +260,12 @@ describe('真实鼠标：按下与松开之间来了刷新', () => {
     await resize(1440);
     const pressed = rename(host);
     const [x, y] = centerOf(pressed);
-    await mouse('mouseMoved', x, y, false);
-    await mouse('mousePressed', x, y, true);
-    await mouse('mouseMoved', x - 100, y, true);
+    const mouse = await holdMouse(pressed);
+    await mouse.moveTo(x - 100, y);
     refresh();
     expect(rename(host)).toBe(pressed);
-    await mouse('mouseMoved', -50, -50, true);
-    await mouse('mouseReleased', -50, -50, false);
+    await mouse.moveTo(-50, -50);
+    await mouse.release(-50, -50);
     await vi.waitFor(() => expect(rename(host)).not.toBe(pressed));
     expect(document.querySelector('[data-testid="branch-row-dialog"]')).toBeNull();
   });

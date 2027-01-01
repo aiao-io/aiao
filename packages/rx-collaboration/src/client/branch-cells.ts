@@ -3,7 +3,7 @@
  * 与「新建变更请求」入口（D-33）。都是纯 DOM 构造，不读数据来源；testid 与读屏文字沿用原来的分支页（`branch-row-*`）。
  *
  * @remarks
- * 版式用容器查询（`@4xl`）而不是视口断点：分支页在应用侧栏右边、大屏时自己左边还有一栏页签，量的是分区内容那一栏的宽度。那一栏够宽时
+ * 版式用容器查询（`@min-[57rem]`）而不是视口断点：分支页在应用侧栏右边、大屏时自己左边还有一栏页签，量的是分区内容那一栏的宽度。那一栏够宽时
  * 每个分区是一张网格表（列：分支、更新、落后与领先、变更请求、行内动作），窄时每行折成卡片——名称一行、数字一行、动作一行。没有内容的列在宽屏里
  * 留一个空位保持对齐，窄屏里不占位。
  * 变更请求一列的宽度按「新建变更请求」中英文按钮的实际宽度留（英文 New change request 比中文宽），放不下状态链接加按钮时折行，不撑出横向滚动。
@@ -54,13 +54,15 @@ const requestLooks: Readonly<
 
 /**
  * 宽屏时每个分区表头与每一行共用的列：分支、更新、落后与领先、变更请求、行内动作。变更请求一列 9.5rem：「新建变更请求」按钮中文约 104 像素、
- * 英文 New change request 约 148 像素（量过），留出余量；放不下状态链接加按钮时折行。分支一列至少 8rem（名称露出七个汉字）：后四列、列间距与
- * 内边距共 47.5rem，加上它正好落在 `@4xl`（56rem）以内，给某一列加宽时断点要跟着放大。
+ * 英文 New change request 约 148 像素（量过），留出余量；放不下状态链接加按钮时折行。分支一列至少 9rem：放得下英文的状态徽标 Only on this device
+ * 与分区标题 Team branches 加数量（约 142 像素，中文更短）。后四列、列间距与内边距共 47.5rem，加上它是 56.5rem，连边框落在 57rem 以内：
+ * 给某一列加宽时，本文件与 `branches-view.ts` 里的 `@min-[57rem]` 要一起放大。
  */
-export const tableColumns = '@4xl:grid @4xl:grid-cols-[minmax(8rem,1fr)_7rem_15.5rem_9.5rem_10.5rem] @4xl:gap-x-3';
+export const tableColumns =
+  '@min-[57rem]:grid @min-[57rem]:grid-cols-[minmax(9rem,1fr)_7rem_15.5rem_9.5rem_10.5rem] @min-[57rem]:gap-x-3';
 
 /** 宽屏里留空位、窄屏里不占位的列（这一行没有这项内容时）。 */
-const emptyColumn = 'hidden @4xl:block';
+const emptyColumn = 'hidden @min-[57rem]:block';
 
 /** 名称胶囊的样式：主色的浅底、正文色、等宽字体（GitHub 的分支名）。主干一行的名称沿用它。 */
 export const pillClass =
@@ -200,7 +202,9 @@ function bar(count: number | null, side: 'behind' | 'ahead'): HTMLElement {
   const track = element(
     'span',
     '',
-    side === 'behind' ? 'flex h-1.5 w-8 justify-end @4xl:w-12' : 'flex h-1.5 w-8 justify-start @4xl:w-12'
+    side === 'behind' ?
+      'flex h-1.5 w-8 justify-end @min-[57rem]:w-12'
+    : 'flex h-1.5 w-8 justify-start @min-[57rem]:w-12'
   );
   track.setAttribute('aria-hidden', 'true');
   const width = count === null ? 0 : divergenceWidth(count);
@@ -214,7 +218,7 @@ function bar(count: number | null, side: 'behind' | 'ahead'): HTMLElement {
 /** 一边的数字（`branch-row-behind` 或 `branch-row-ahead`）：没有数据时留一个等宽的空位。 */
 function divergenceFact(side: 'behind' | 'ahead', count: number | null): HTMLElement {
   if (count === null) {
-    const spacer = element('span', '', 'hidden shrink-0 @4xl:block @4xl:w-[4.25rem]');
+    const spacer = element('span', '', 'hidden shrink-0 @min-[57rem]:block @min-[57rem]:w-[4.25rem]');
     spacer.setAttribute('aria-hidden', 'true');
     return spacer;
   }
@@ -225,7 +229,7 @@ function divergenceFact(side: 'behind' | 'ahead', count: number | null): HTMLEle
     text,
     behind ? behindLabel(count) : aheadLabel(count),
     [
-      'shrink-0 text-xs tabular-nums @4xl:w-[4.25rem]',
+      'shrink-0 text-xs tabular-nums @min-[57rem]:w-[4.25rem]',
       behind ? 'text-end' : 'text-start',
       count ? '' : 'text-base-content/70'
     ].join(' ')
@@ -242,7 +246,7 @@ function divergenceFact(side: 'behind' | 'ahead', count: number | null): HTMLEle
  */
 export function divergenceCell(ahead: number | null, behind: number | null): HTMLElement {
   if (ahead === null && behind === null) return element('div', '', emptyColumn);
-  const cell = element('div', '', 'flex items-center gap-1 @4xl:justify-center');
+  const cell = element('div', '', 'flex items-center gap-1 @min-[57rem]:justify-center');
   const divider = element('span', '', 'h-4 w-px shrink-0 bg-base-300');
   divider.setAttribute('aria-hidden', 'true');
   cell.append(
@@ -260,7 +264,7 @@ function requestContent(status: keyof typeof requestLooks): Node[] {
   const look = requestLooks[status];
   return [
     icon(look.icon, `size-4 ${look.color}`),
-    element('span', tx('变更请求：{v0}', { v0: '' }), '@4xl:sr-only', true),
+    element('span', tx('变更请求：{v0}', { v0: '' }), '@min-[57rem]:sr-only', true),
     element('span', look.label)
   ];
 }
