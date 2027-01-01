@@ -14,7 +14,7 @@
 npm install --save-exact @aiao/rx @aiao/rx-adapter-sqliteai @sqliteai/sqlite-wasm@3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6 comlink
 ```
 
-- `@sqliteai/sqlite-wasm` is a required peer. Your project installs it, and it must be the version above. The adapter is tested only with that version, and the peer is declared as that exact version: every version it publishes is a prerelease, and a range cannot order them reliably. Without a version you get a newer one, and the package manager reports a peer conflict. `--save-exact` records this exact version in your `package.json`; by default npm records it with a `^`.
+- `@sqliteai/sqlite-wasm` is a required peer. Your project installs it, and it must be the version above. The adapter is tested only with that version, and the peer is declared as that exact version: every version it publishes is a prerelease, and a range cannot order them reliably. Without a version, pnpm installs a newer one and warns about the peer conflict. npm picks the version the peer asks for on the first install and prints nothing; if you later install the package again on its own, npm installs a newer one with the same warning. `--save-exact` records this exact version in your `package.json`; by default npm records it with a `^`.
 - `comlink` is needed only by the Worker file below. Leave it out if you do not use a Worker.
 
 npm and pnpm install missing peers for you by default, so it ends up in your project even if you leave it out of the command. Listing it keeps its version and license visible.
@@ -40,7 +40,7 @@ export default defineConfig({
 });
 ```
 
-On Vite 6 the database does not open without `optimizeDeps.exclude`. On Vite 8 it works either way.
+On Vite 5, 6, and 7 the development server cannot open the database without `optimizeDeps.exclude`; production builds are not affected. Vite 8 works either way.
 
 ### Angular, or hosting the files yourself
 

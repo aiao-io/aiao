@@ -14,7 +14,7 @@
 npm install --save-exact @aiao/rx @aiao/rx-adapter-sqliteai @sqliteai/sqlite-wasm@3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6 comlink
 ```
 
-- `@sqliteai/sqlite-wasm` 是必装的 peer，由你的项目安装，要装上面这一版。适配器只用这一版测过，peer 写的也是这个精确版本：它发布的全是预发布版本号，写成范围排不出可靠的先后。不写版本会装到更新的一版，包管理器会提示 peer 冲突。`--save-exact` 让 `package.json` 里记下的也是这一版，npm 默认会记成 `^`。
+- `@sqliteai/sqlite-wasm` 是必装的 peer，由你的项目安装，要装上面这一版。适配器只用这一版测过，peer 写的也是这个精确版本：它发布的全是预发布版本号，写成范围排不出可靠的先后。不写版本时，pnpm 会装到更新的一版，并警告 peer 冲突；npm 第一次安装会自动选中 peer 要的那一版，没有提示，以后单独再装它一次，才会装到更新的一版并给出同样的警告。`--save-exact` 让 `package.json` 里记下的也是这一版，npm 默认会记成 `^`。
 - `comlink` 只有下面的 Worker 文件用得到，不用 Worker 就不装。
 
 npm 与 pnpm 默认会自动补装缺少的 peer，所以不写这一行，它也会进到你的项目里。写出来是为了让版本与许可都看得见。
@@ -40,7 +40,7 @@ export default defineConfig({
 });
 ```
 
-`optimizeDeps.exclude` 在 Vite 6 里不写就打不开库，Vite 8 里写不写都行。
+Vite 5、6、7 的开发服务器里，不写 `optimizeDeps.exclude` 就打不开库，生产构建不受影响。Vite 8 写不写都行。
 
 ### Angular 与自己托管文件
 
