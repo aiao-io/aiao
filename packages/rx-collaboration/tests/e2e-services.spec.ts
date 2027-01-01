@@ -17,7 +17,12 @@ const echo = (received: Record<string, string>): Server =>
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
       const { method, url, headers } = request;
-      response.writeHead(203, { 'cache-control': 'public, s-maxage=30', vary: 'Origin', 'x-entry': 'echo' });
+      response.writeHead(203, {
+        'content-type': 'application/json',
+        'cache-control': 'public, s-maxage=30',
+        vary: 'Origin',
+        'x-entry': 'echo'
+      });
       response.end(
         JSON.stringify({ method, url, token: headers.authorization, body: `${Buffer.concat(chunks)}`, received })
       );
@@ -82,6 +87,7 @@ describe('应用自己的服务', () => {
     expect(response.status).toBe(203);
     expect(response.headers.get('cache-control')).toBe('public, s-maxage=30');
     expect(response.headers.get('vary')).toBe('Origin');
+    expect(response.headers.get('content-type')).toBe('application/json');
     expect(await response.json()).toMatchObject({ method: 'POST', url: '/a?b=1', token: 'Bearer t', body: 'hello' });
   });
 });
