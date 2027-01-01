@@ -1,7 +1,7 @@
 /**
  * @fileoverview `@aiao/rx-adapter-wa-sqlite` 包入口。
  *
- * 浏览器侧 wa-sqlite（nicolo-ribaudo/wa-sqlite）适配器；同时承担 sqlite-wasm
+ * 浏览器侧 wa-sqlite（rhashimoto/wa-sqlite）适配器；同时承担 sqlite-wasm
  * 适配器的**基线实现** —— 两者继承同一 `AiaoRxAdapterSqliteBase`，通过不同的
  * `createSqliteClient` / VFS 加载逻辑派生。
  *

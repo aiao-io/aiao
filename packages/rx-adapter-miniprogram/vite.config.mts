@@ -3,6 +3,7 @@ import { codecovVitePlugin } from '@codecov/vite-plugin';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import dts from 'vite-plugin-dts';
+import { vendorWaSqlite } from '../rx-adapter-wa-sqlite/vendor-wa-sqlite.mjs';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
@@ -16,6 +17,8 @@ export default defineConfig(() => ({
       pathsToAliases: false,
       tsconfigPath: path.join(import.meta.dirname, 'tsconfig.lib.json')
     }),
+    // 只用到 wa-sqlite 的纯 JS API，直接打进产物；许可证要跟着走
+    vendorWaSqlite({ files: ['LICENSE'] }),
     ...(process.env.CI === 'true' && process.env.CODECOV_TOKEN ?
       [
         codecovVitePlugin({
@@ -49,7 +52,6 @@ export default defineConfig(() => ({
         '@aiao/rx-adapter-sqlite-core',
         '@aiao/rx-adapter-wa-sqlite',
         '@aiao/rx-adapter-wa-sqlite/client',
-        'wa-sqlite',
         // Emscripten glue 必须保持外部依赖：它内部有 `new URL('wa-sqlite.wasm', import.meta.url)`，
         // 一旦打进 dist，vite 就把它当资产引用，把 727 KB 的 wasm 以 base64 内联进产物
         // （dist 凭空多出约 1 MB 死代码，小程序主包直接超限）。留在外部则由宿主应用自行

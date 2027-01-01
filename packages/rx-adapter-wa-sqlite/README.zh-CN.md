@@ -35,6 +35,19 @@ npm install @aiao/rx @aiao/rx-adapter-wa-sqlite
 pnpm add @aiao/rx @aiao/rx-adapter-wa-sqlite
 ```
 
+包里带着 wa-sqlite 的 loader 与两个 WASM 文件，两者必须出自同一次构建，不要换成上游 release 的文件。把异步版复制到静态资源目录：
+
+```javascript
+import { copyFileSync, mkdirSync } from 'node:fs';
+
+const wasm = new URL(import.meta.resolve('@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm'));
+mkdirSync('public/wa-sqlite', { recursive: true });
+copyFileSync(wasm, 'public/wa-sqlite/wa-sqlite-async.wasm');
+```
+
+用同步 VFS 的换成 `@aiao/rx-adapter-wa-sqlite/wa-sqlite.wasm`。Vite 不用复制：
+`import wasmPath from '@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm?url'`，再把 `wasmPath` 传给适配器。
+
 ## 使用
 
 ```typescript
@@ -104,11 +117,19 @@ new AiaoRxAdapterWaSqlite(db, {
 
 ## wa-sqlite 供应链
 
-npm registry 没有本包所需的 wa-sqlite，因此依赖固定到上游不可变 commit
-`2bf1c59d89eb6497535a4217bc62fec68a0bb994`（上游 `v1.1.2` release；其 `package.json`
-的 `version` 字段仍写作 `1.1.1`，上游未随 tag 升位），`pnpm-lock.yaml` 同时固定归档 SHA-512。
-`pnpm audit:wa-sqlite` 会校验所有直接消费者、commit URL 与 lockfile integrity；升级 commit 时必须
-重新审计 `src/examples/*` 的 9 个 VFS 内部路径和能力矩阵。
+npm registry 没有本包所需的 wa-sqlite（那里的 `wa-sqlite` 是别人发布的另一份构建），使用方又不能依赖一个网址：npm 12 与
+pnpm 11 起默认拒装。所以它只是本包的开发依赖，构建时把用到的文件原样收进 `dist/wa-sqlite/`，上游与 Emscripten 的许可证写在
+包根的 `LICENSE` 里。
+
+来源固定到上游不可变 commit `2bf1c59d89eb6497535a4217bc62fec68a0bb994`（上游 `v1.1.2` release；其 `package.json`
+的 `version` 字段仍写作 `1.1.1`，上游未随 tag 升位），`pnpm-lock.yaml` 同时固定归档 SHA-512。`pnpm audit:wa-sqlite`
+校验仓库里的每一处引用、commit URL 与 lockfile integrity；构建之后 `scripts/audit/wa-sqlite-bundle.mjs` 核对产物里的文件。
+
+升级 commit 时：
+
+1. 改 `scripts/audit/wa-sqlite-integrity.mjs` 里的 commit、归档 SHA-512 与四个引擎文件的 SHA-256，各处 `package.json` 与锁文件跟着改。
+2. 运行 `node packages/rx-adapter-wa-sqlite/vendor-wa-sqlite.mjs`，重新生成 `src/wa-sqlite-types.ts`。
+3. 核对 `vendor-wa-sqlite.mjs` 的文件清单，重新审计 `src/examples/*` 的 9 个 VFS 和能力矩阵。
 
 ## 备份与恢复
 
@@ -126,4 +147,5 @@ npm `wa-sqlite` 的预编译 wasm 没有编进 FTS5，库里不会有 FTS5 虚�
 
 ## 完整示例
 
-参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的集成示例。
+参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的集成示例。它的 `assets` 从仓库自己的开发依赖
+`node_modules/wa-sqlite/dist` 取 wasm，应用里没有这个包，要换成 `node_modules/@aiao/rx-adapter-wa-sqlite/dist/wa-sqlite/dist`。

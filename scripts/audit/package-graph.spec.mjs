@@ -202,6 +202,15 @@ test('留在 dependencies 的 @aiao/* 兄弟边不是 workspace:^ 被拒绝', ()
   );
 });
 
+test('要发布的包依赖一个网址被拒绝，指明文件与依赖', () => {
+  const changed = structuredClone(records);
+  const target = changed.find(p => p.name === '@aiao/rx-adapter-wa-sqlite');
+  target.manifest.dependencies['wa-sqlite'] = 'https://example.com/wa-sqlite.tgz';
+  assert.deepEqual(auditPackageGraph(copy(), changed), [
+    `${target.source}: dependencies.wa-sqlite: https://example.com/wa-sqlite.tgz 不能从 registry 装，npm 12 与 pnpm 11 起默认拒装`
+  ]);
+});
+
 test('发布标签树标过的 optional peer 被删即失败，保留则通过（AC#4 正反例）', () => {
   const baseline = structuredClone(records);
   const deleted = structuredClone(records);

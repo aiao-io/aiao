@@ -3,6 +3,17 @@
   "name": "rx-adapter-wa-sqlite",
   "tags": ["js-lib"],
   "targets": {
+    "build": {
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/scripts/audit/wa-sqlite-bundle.mjs",
+        "{workspaceRoot}/scripts/audit/wa-sqlite-integrity.mjs"
+      ],
+      "options": {
+        "command": "vite build && node ../../scripts/audit/wa-sqlite-bundle.mjs ."
+      }
+    },
     "typecheck": {
       "dependsOn": ["build", "^typecheck"]
     },

@@ -14,6 +14,7 @@ import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { scanPackages } from './audit/lib/package-discovery.mjs';
+import { nonRegistryDependencies } from './audit/lib/package-registry.mjs';
 import { packedManifest, packProject, resolveReleaseProjects } from './audit/lib/release-tarballs.mjs';
 import { prepareOut } from './pack-platform.mjs';
 import { distTagFor, label, releaseVersion, topologicalOrder } from './publish-sequential.mjs';
@@ -34,6 +35,8 @@ export async function describeRelease(tarball, { name, version }) {
   }
   if (packed.private) throw new Error(`${label(packed)} 标着 private，不能发布`);
   if (JSON.stringify(packed).includes('workspace:')) throw new Error(`${label(packed)} 的产物里还有 workspace:`);
+  const foreign = nonRegistryDependencies(packed);
+  if (foreign.length > 0) throw new Error(`${label(packed)} 有不能从 registry 装的依赖：${foreign.join('、')}`);
   return { name, version, file: basename(tarball), integrity: integrityOf(tarball) };
 }
 

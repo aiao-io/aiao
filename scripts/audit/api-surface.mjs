@@ -76,6 +76,9 @@ const EXCLUDED = new Set(['rx-test']);
  * `./alipay-random-worker.js`：支付宝小程序 Worker 脚本，手写 ES5、无 import / export，
  * 由应用作为 Worker 文件加载（协议见 `src/hosts/alipay-random.ts`），无 TS 导出表面。
  *
+ * `rx-adapter-wa-sqlite` 的两个 wasm 是随包分发的 wa-sqlite 引擎，来源与产物里的哈希分别由
+ * `wa-sqlite-integrity.mjs`、`wa-sqlite-bundle.mjs` 核对。
+ *
  * `@aiao/rx-test/*`（全部子路径）不在此列——整包已由 EXCLUDED 排除，非产品 API。
  * 三个 model 绑定包的 CSS 资产入口同理：三包的 `tailwind.css`（Tailwind `@source` 注册）与
  * `rx-model-react` / `rx-model-vue` 的 `index.css`（vite 抽出的编译后组件样式 bundle）
@@ -86,6 +89,7 @@ const EXCLUDED = new Set(['rx-test']);
  */
 const ASSET_SUBPATHS = new Map([
   ['rx-adapter-miniprogram', ['./alipay-random-worker.js']],
+  ['rx-adapter-wa-sqlite', ['./wa-sqlite-async.wasm', './wa-sqlite.wasm']],
   ['rx-admin', ['./admin.css']],
   ['rx-admin-angular', ['./tailwind.css']],
   ['rx-admin-react', ['./tailwind.css']],
