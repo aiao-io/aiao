@@ -51,8 +51,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@aiao/rx-i18n": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx-i18n": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/web": "0.1.0-beta.25",
     "clsx": "^2.1.1",
@@ -60,10 +60,10 @@
     "uuid": "^14.0.3"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
+    "@aiao/rx": "workspace:*",
     "@visactor/vtable": "~1.26.9",
     "@visactor/vtable-editors": "~1.26.9",
-    "@aiao/rx-plugin-working-tree": "workspace:^"
+    "@aiao/rx-plugin-working-tree": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@visactor/vtable": {

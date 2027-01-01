@@ -69,12 +69,12 @@
     ]
   },
   "dependencies": {
-    "@aiao/utils": "workspace:^",
+    "@aiao/utils": "workspace:*",
     "glob": "^15.0.20",
     "jiti": "^2.7.0",
     "ts-morph": "^28.0.0"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

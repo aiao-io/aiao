@@ -7,7 +7,7 @@
  * 文档站只读提交的生成物、构建期不碰 git，因此生成物是包组合知识唯一的投递源；
  * 改了事实源、manifest、插件源码、模板或样例之后跑 `--update` 重新生成，与改动一起提交。
  *
- * A2 起还校验 `@aiao/*` 安装边写法（核心一律 peer `workspace:^`、其余 peer 与兄弟依赖同写 `workspace:^`、
+ * A2 起还校验 `@aiao/*` 安装边写法（核心一律放 peer；`@aiao/*` 之间的安装边都写 `workspace:*`，发布出去是精确版本；
  * 发布标签树里标过的 optional peer 不得删掉 optional 语义），并以标签树 manifest 为 optional 保留基线。
  *
  * @example

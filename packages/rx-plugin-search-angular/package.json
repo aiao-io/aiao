@@ -22,8 +22,8 @@
   },
   "type": "module",
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-search": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
     "@angular/core": "^22.3.3",
     "rxjs": "^7.8.2"
   },

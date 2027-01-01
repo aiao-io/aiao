@@ -52,10 +52,10 @@
     "./tailwind.css": "./tailwind.css"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-model": "workspace:^",
-    "@aiao/rx-plugin-history": "workspace:^",
-    "@aiao/rx-vue": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-model": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-vue": "workspace:*",
     "@lucide/vue": "^1.91.0",
     "@visactor/vtable": "~1.26.9",
     "rxjs": "^7.8.2",
@@ -81,7 +81,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@aiao/rx-i18n-vue": "workspace:^",
+    "@aiao/rx-i18n-vue": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/vue": "0.1.0-beta.25"
   }

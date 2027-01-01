@@ -30,11 +30,11 @@
     "./tailwind.css": "./tailwind.css"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-angular": "workspace:^",
-    "@aiao/rx-i18n-angular": "workspace:^",
-    "@aiao/rx-model": "workspace:^",
-    "@aiao/rx-plugin-history": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-angular": "workspace:*",
+    "@aiao/rx-i18n-angular": "workspace:*",
+    "@aiao/rx-model": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
     "@angular/cdk": "^22.3.3",
     "@angular/common": "^22.3.3",
     "@angular/core": "^22.3.3",

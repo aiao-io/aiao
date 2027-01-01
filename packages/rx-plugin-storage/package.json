@@ -69,13 +69,13 @@
     "access": "public"
   },
   "dependencies": {
-    "@aiao/utils": "workspace:^",
+    "@aiao/utils": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-adapter-sqlite-core": "workspace:^",
-    "@aiao/rx-devtools": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
     "vitest": "^4.1.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {

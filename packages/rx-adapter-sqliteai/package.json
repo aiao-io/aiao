@@ -57,7 +57,7 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-sqlite-core": "workspace:^",
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
     "@sqliteai/sqlite-wasm": "3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6"
   },
   "devDependencies": {
@@ -70,6 +70,6 @@
     "ms": "^2.1.3"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

@@ -53,8 +53,8 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-sqlite-core": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
@@ -65,9 +65,9 @@
     "@aiao/rx-adapter-wa-sqlite": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx-adapter-pglite": "workspace:^",
-    "@aiao/rx-adapter-sqlite-wasm": "workspace:^",
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
+    "@aiao/rx": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-adapter-pglite": {

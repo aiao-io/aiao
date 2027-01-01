@@ -29,10 +29,13 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 **4. 升好之后，先拉再推。** `sync()` 就是这个次序；只调用 `push()` 的应用，先拉一次。没有分区的表，每台设备第一次拉取时整份重新下载一次，撤销记录清空一次，没推的修改留着。
 
+**所有 `@aiao/*` 一起升级到同一个版本。** 它们之间从这一版起只认同一个精确版本，只升其中几个会提示版本冲突。→ [平台包之间只认同一个版本](https://docs.aiao.io/docs/migration/v1#平台包之间只认同一个版本)
+
 **用 wa-sqlite 适配器的：改取 wasm 的路径。** 应用里从 `wa-sqlite/dist/…` 取文件的（Vite 的 `?url` 导入、复制脚本、Angular 的 `assets`），换成 `@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm` 与 `@aiao/rx-adapter-wa-sqlite/wa-sqlite.wasm`；`package.json` 里直接写着 `wa-sqlite` 的，删掉那一行。锁文件是 pnpm 10 生成的，又要换到 pnpm 11 或更高的，先处理锁文件。→ [wa-sqlite 的文件随适配器发布](https://docs.aiao.io/docs/migration/v1#wa-sqlite-的文件随适配器发布)
 
 ### ⚠️ Breaking Changes
 
+- **全部 `@aiao/*`（互相只认同一个版本）:** 它们之间的 `dependencies` 与 `peerDependencies` 从 `^<版本>` 改成精确版本，第三方依赖不变。以前从 `0.1.x` 起会新旧混装，核心比插件新时包管理器也不提示；现在版本不一致时，npm 第一次安装报 `ERESOLVE`，pnpm 给出 peer 警告。
 - **rx-adapter-wa-sqlite / rx-adapter-miniprogram（不再装 `wa-sqlite`）:** 引擎文件随适配器发布，安装适配器不会再带上 `wa-sqlite` 这个包，从它里面取文件的旧写法失效。引擎的版本与文件内容没有变，数据库不用动。
 - **Supabase 参考 SQL（推送前多查几样）:** 对不上的整批拒绝，错误码 `RX002`，报错说出表名和列名：表没有登记同步，给了表里没有的列（值是空的不算），新建的编号是大写的 uuid，源变更的实体和这张表登记的不是同一个，源变更的类型不是新增、修改、删除。修改留在设备上，处理好之后自动接着推；大写 uuid 的新建要在设备上删掉重建。前两种，跑过补齐脚本就不会碰到。→ [推送报 RX002](https://docs.aiao.io/docs/adapters/supabase#推送报-rx002)
 - **Supabase 参考 SQL（没留下来的写入报被拒）:** 新建被触发器丢掉、修改被改回原样、删除被拦下，推送结果里报被拒，`reason` 是 `denied`，设备换回数据库里的那一条；以前报成功。
@@ -76,7 +79,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction -c "SET statemen
 
 - **wa-sqlite:** 安装页的复制脚本改成从适配器取文件。
 - **Supabase:** 新增升级到 0.1.0 的一页。以前各篇迁移指南里分开写的升级步骤，都改成这一条命令；要升到 0.0.32、0.0.33 的，照那一版的步骤。
-- **版本策略:** 写明 `@aiao/*` 之间的依赖发布后是 `^<版本>`、各版本号下放行多大的范围，以及怎样把全部 `@aiao/*` 钉在同一版本、一起升。更正 v1 迁移页：核心的版本不在插件声明的范围里时，npm 报错，pnpm 默认不会停下；核心是候选版时，pnpm 可能连警告也没有。→ [包之间的依赖](https://docs.aiao.io/docs/versioning#包之间的依赖)
+- **版本策略:** 写明 `@aiao/*` 之间的依赖是精确版本，怎样把全部 `@aiao/*` 一起升，以及版本不一致时 npm 与 pnpm 各会怎么提示。→ [包之间的依赖](https://docs.aiao.io/docs/versioning#包之间的依赖)
 - **rx-collaboration:** 说明书补上装进已有业务的数据库时要知道的事：平台 SQL 由应用自己的迁移升级，安装之前先核对连的是哪个库，新包没装上时怎样只退应用，`admin_private.catalog_item_ids` 能不能删，包里哪些是测试支持文件。
 
 ## 0.0.33 (2026-12-29)

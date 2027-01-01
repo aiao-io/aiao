@@ -42,8 +42,8 @@
     }
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-search": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
     "rxjs": "^7.8.2",
     "vue": "^3.5.43"
   },

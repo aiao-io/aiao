@@ -106,7 +106,7 @@ describe('testing subpath', () => {
     // 只被 `./testing` 用到。本断言是这条约定唯一的守卫：tarball 层的 production
     // 场景验证随手工发布改造一并移除了。
     expect(packageJson.dependencies).not.toHaveProperty('@aiao/rx-test');
-    expect(packageJson.peerDependencies).toHaveProperty('@aiao/rx-test', 'workspace:^');
+    expect(packageJson.peerDependencies).toHaveProperty('@aiao/rx-test', 'workspace:*');
     expect(packageJson.peerDependenciesMeta).toHaveProperty('@aiao/rx-test.optional', true);
     // 本地 build / typecheck 仍要解析得到它。
     expect(packageJson.devDependencies).toHaveProperty('@aiao/rx-test', 'workspace:*');

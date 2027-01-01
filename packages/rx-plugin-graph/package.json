@@ -61,15 +61,15 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-sqlite-core": "workspace:^",
-    "@aiao/rx-client-generator": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
+    "@aiao/rx-client-generator": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@aiao/rx-adapter-wa-sqlite": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

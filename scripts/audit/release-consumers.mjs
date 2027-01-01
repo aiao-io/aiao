@@ -6,7 +6,7 @@
  * 不经 workspace links、不经 tsconfig paths，验证的是发布产物本身。
  *
  * 守的性质：
- * 1. **发布依赖写法**：每个 tgz 的 manifest 里 `@aiao/*` 安装边全部改写为 `^<版本>`，
+ * 1. **发布依赖写法**：每个 tgz 的 manifest 里 `@aiao/*` 安装边全部改写为精确版本，
  *    不残留 `workspace:` 协议；核心只在 peerDependencies；入口与 `.d.ts` 齐全。
  * 2. **代表组合可装配**：本地 QueryCache 链（adapter + 三个插件）、三框架绑定、
  *    optional peer 缺口（未发布的可选 peer 缺失不炸安装）分别经 npm 与 pnpm 安装并类型检查 / 最小构建；
@@ -15,7 +15,7 @@
  *    见 `headless-ui-examples.mjs`）。
  * 3. **核心单实例**：同一消费者里从不同包的上下文解析 `@aiao/rx` 得到同一物理路径，
  *    `node_modules` 里只有一份核心目录。
- * 4. **核心版本冲突明确失败**：核心与 utils 的 tgz 抬到插件的 peer 范围之外，再与插件同装，
+ * 4. **核心版本冲突明确失败**：核心与 utils 的 tgz 抬到紧挨着的下一个版本（只差一个补丁号或候选号），再与插件同装，
  *    npm 与 pnpm 都必须以清晰的 peer 冲突错误退出，而不是静默装成两份。
  * 5. **A1 样例源**：在消费端用 registry 的 TypeScript 编译 `scripts/examples/ai-local/main.ts` 并执行，
  *    跑通 `use → adapter → connect → CRUD → disconnect` 后正常退出。
@@ -42,8 +42,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { auditHeadlessUiExamples } from './headless-ui-examples.mjs';
 import {
-  firstIncompatibleVersion,
+  inexactSiblings,
   install,
+  nextVersion,
   packProject,
   resolveReleaseProjects,
   run,
@@ -298,7 +299,7 @@ const rebump = async (tgzPath, bumpedVersions, destination) => {
     manifest.version = bumpedVersions.get(manifest.name);
     for (const field of ['dependencies', 'peerDependencies']) {
       for (const name of Object.keys(manifest[field] ?? {})) {
-        if (name.startsWith('@aiao/')) manifest[field][name] = `^${bumpedVersions.get(name)}`;
+        if (name.startsWith('@aiao/')) manifest[field][name] = bumpedVersions.get(name);
       }
     }
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
@@ -321,30 +322,20 @@ const auditPackedManifest = async (tgzPath, versions, destination) => {
     const serialized = JSON.stringify(manifest);
     assert.ok(!serialized.includes('workspace:'), `${label}: 发布产物残留 workspace: 协议`);
 
-    // 依赖写法：核心只在 peer；每个 @aiao/* 安装边必须是 ^<该包版本>。
-    // 未发布的可选 peer（如 rx-plugin-tree）允许不在本批打包集里。
+    // 依赖写法：核心只在 peer；每个 @aiao/* 安装边必须是本次发布的精确版本。
+    // 可选 peer（如 rx-plugin-tree）允许不在本批打包集里。
     assert.equal(manifest.dependencies?.['@aiao/rx'], undefined, `${label}: @aiao/rx 必须在 peerDependencies`);
+    assert.deepEqual(inexactSiblings(manifest), [], `${label}: @aiao/* 的安装边不是精确版本`);
     const optionalPeers = new Set(
       Object.entries(manifest.peerDependenciesMeta ?? {})
         .filter(([, meta]) => meta?.optional === true)
         .map(([name]) => name)
     );
-    for (const [field, entries] of [
-      ['dependencies', manifest.dependencies ?? {}],
-      ['peerDependencies', manifest.peerDependencies ?? {}]
-    ]) {
-      for (const [name, range] of Object.entries(entries)) {
-        if (!name.startsWith('@aiao/')) continue;
-        const optional = field === 'peerDependencies' && optionalPeers.has(name);
-        if (optional && !versions.has(name)) continue;
-        assert.ok(versions.has(name), `${label}: ${field} 边 ${name} 不在本批打包集`);
-        assert.equal(
-          range,
-          `^${versions.get(name)}`,
-          `${label}: ${field} ${name} 应为 ^${versions.get(name)}（现为 ${range}）`
-        );
-      }
-    }
+    const required = [
+      ...Object.keys(manifest.dependencies ?? {}),
+      ...Object.keys(manifest.peerDependencies ?? {}).filter(name => !optionalPeers.has(name))
+    ].filter(name => name.startsWith('@aiao/'));
+    for (const name of required) assert.ok(versions.has(name), `${label}: ${name} 不在本批打包集`);
 
     // 入口与类型文件齐全：exports 的 types / import / default / require 目标都必须真在 tgz 里。
     for (const [entry, target] of Object.entries(manifest.exports ?? {})) {
@@ -746,11 +737,11 @@ try {
     [...packed.keys()].map(directory => [`@aiao/${directory}`, byDirectory.get(directory).version])
   );
 
-  // 冲突副本：核心与 utils 抬到 `^<版本>` 收不下的第一个版本，其余不动。
+  // 冲突副本：核心与 utils 抬到紧挨着的下一个版本，其余不动。
   const bumpedVersions = new Map();
   for (const combo of combos) {
     for (const directory of combo.bumped ?? []) {
-      bumpedVersions.set(`@aiao/${directory}`, firstIncompatibleVersion(versions.get(`@aiao/${directory}`)));
+      bumpedVersions.set(`@aiao/${directory}`, nextVersion(versions.get(`@aiao/${directory}`)));
     }
   }
   const bumped = new Map();
