@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mainActionLabels, mountMainAction, runMainAction, type MainActionHost } from './main-action.js';
+import { press } from './press.testing.js';
 import type { SubmitOutcome } from './submit-command.js';
 import type { SyncMainAction } from './sync-workbench.js';
 
@@ -67,6 +68,20 @@ describe('主动作入口（ADMIN-US-262）', () => {
     expect(button()).toBeNull();
     unmount();
     expect(host.childElementCount).toBe(0);
+  });
+
+  it('按下与松开之间来了刷新：点击照常到达；松开之后换上新的按钮', async () => {
+    const fake = fakeWorkbench({ action: 'push-and-submit', prId: null, disabledReason: null });
+    const host = document.createElement('div') as unknown as HTMLElement;
+    document.body.append(host as never);
+    mountMainAction(host, { workbench: fake.workbench, navigate: vi.fn(), testid: 'main' });
+    const button = () => host.querySelector<HTMLButtonElement>('button')!;
+    const pressed = button();
+    press(button, '主动作', () => fake.set({ action: 'submit', prId: null, disabledReason: null }));
+    expect(fake.workbench.submit).toHaveBeenCalledOnce();
+    expect(button()).toBe(pressed);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(button().dataset['action']).toBe('submit');
   });
 
   it('执行：查看变更请求直接打开它；送审类送出去或已有那一条时打开它，没有送出时不导航；停用时什么都不做', async () => {

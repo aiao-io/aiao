@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
@@ -8,6 +9,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   root: import.meta.dirname,
   cacheDir: '../../node_modules/.vite/packages/rx-collaboration-browser',
+  // 量版式的用例要真的样式：照三端应用的写法生成（`src/client/app-styles.testing.css`）
+  plugins: [tailwindcss()],
   // 预打包会把工作区包与 sqlite-wasm 各建一份副本，端口登记表与实体登记随之分家；与 sqlite-wasm 适配器自己的浏览器用例同一份排除
   optimizeDeps: {
     include: ['fastest-levenshtein', 'ms', 'uuid'],

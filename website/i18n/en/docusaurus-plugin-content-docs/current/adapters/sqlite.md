@@ -203,7 +203,7 @@ export default defineConfig({
 
 ### Static assets
 
-Copy the WASM from the same wa-sqlite build the adapter actually depends on into `public`; do not mix in the latest upstream release. See [installation and initialization](/getting-started/install.md) for where the assets come from.
+The WASM files ship with the adapter. Copy `@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm` and `@aiao/rx-adapter-wa-sqlite/wa-sqlite.wasm` into `public`; do not mix in files from an upstream release. See [installation and initialization](/getting-started/install.md#sqlite) for the copy script.
 
 ```text
 public/

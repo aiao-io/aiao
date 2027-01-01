@@ -641,6 +641,59 @@ describe('发布落在按下与松开之间不吞掉点击（usage.spec.ts react
   });
 });
 
+describe('按住结果提示里的按钮时提示换了内容', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const failed = (round: number) => ({
+    round,
+    lastResult: {
+      round,
+      command: 'push' as const,
+      kind: 'failure' as const,
+      message: `第 ${round} 轮没有推送`,
+      branchHead: null
+    }
+  });
+  const shown = (q: (testid: string) => HTMLElement | null) => q('sync-result')?.textContent;
+
+  it('按住「关闭」时又来了一轮的结果：只收起按下时看见的那条，新的照常显示；同步按钮不等松开', async () => {
+    const { q, workbench, dispose } = mount();
+    workbench.fake.set({}, failed(1));
+    const close = () => q('sync-result')?.querySelector('button');
+    press(close, '关闭', () => {
+      workbench.fake.set({ pushable: 7 }, failed(2));
+      expect(shown(q)).toContain('第 1 轮');
+      expect(q('sync-pushable-count')?.textContent).toBe('7');
+    });
+    await settle();
+    expect(shown(q)).toContain('第 2 轮');
+    close()!.click();
+    expect(q('sync-result')).toBeNull();
+    dispose();
+  });
+
+  it('按住合并落地提示的「关闭」时换成了另一次落地：同样只收起看见的那条', async () => {
+    const { q, workbench, dispose } = mount();
+    const landing = (mainHead: string) => ({
+      landing: {
+        mainHead,
+        message: `已合并到 ${mainHead}`,
+        pull: { versions: [], more: 0, added: 1, modified: 0, removed: 0, updated: new Map() }
+      }
+    });
+    const notice = () => q('merge-landing-result');
+    workbench.fake.set({}, landing('head-1'));
+    press(
+      () => notice()?.querySelector('button[aria-label="关闭"]'),
+      '关闭',
+      () => workbench.fake.set({}, landing('head-2'))
+    );
+    expect(notice()).not.toBeNull();
+    await settle();
+    expect(notice()?.dataset['mainHead']).toBe('head-2');
+    dispose();
+  });
+});
+
 describe('更新分支的结果提示（ADMIN-US-256）', () => {
   const done: BranchUpdateResult = {
     outcome: 'done',
@@ -825,7 +878,7 @@ describe('联网提示（ADMIN-US-252）', () => {
       current = null;
       workbench.fake.emit();
     });
-    mountSyncGroup(host, {
+    const dispose = mountSyncGroup(host, {
       workbench: {
         get state() {
           return workbench.fake.state;
@@ -838,7 +891,7 @@ describe('联网提示（ADMIN-US-252）', () => {
       }
     });
     const q = (testid: string) => host.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
-    return { q, workbench, dismissReconnect };
+    return { q, workbench, dismissReconnect, dispose };
   }
 
   it('写明当前分支待推送的项数；主干有新版本时再写一句，「拉取」排在「推送」之前；点推送打开确认条（交给内核的推送），不计轮次（AC#3、AC#4）', () => {
@@ -913,7 +966,7 @@ describe('联网提示（ADMIN-US-252）', () => {
   });
 
   it('提示内容没变的发布不重建提示：动作仍是原来的元素，按下与松开之间的发布不吞掉点击', () => {
-    const { q, workbench } = mountWithNotice(
+    const { q, workbench, dispose } = mountWithNotice(
       { pushable: 2 },
       { branch: '盘点', local: true, pushable: 2, pullable: 1 }
     );
@@ -925,6 +978,7 @@ describe('联网提示（ADMIN-US-252）', () => {
     expect(q('sync-reconnect-dismiss')).toBe(dismiss);
     press(q, 'sync-reconnect-pull', () => workbench.fake.emit());
     expect(workbench.pull).toHaveBeenCalledOnce();
+    dispose();
   });
 
   it('关闭：交给内核记下，提示收起', () => {

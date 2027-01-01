@@ -7,6 +7,7 @@ import { adopt, element, keepChildren, sameChildren, steadyButton, userElement, 
 import { dateTime, personName, shortId } from './format.js';
 import { icon } from './icons.js';
 import { noticeRow } from './notifications-view.js';
+import { steadyPaint } from './press-hold.js';
 import { protectionLevelNames } from './protection-view.js';
 import { tx, useTranslation, type Translate } from './translate.js';
 
@@ -149,7 +150,7 @@ export interface NotificationBellOptions {
  * 渲染（`notification-row`，`data-notice-kind`、`data-unread`）：点一条先标为已读，再到达去向（{@link noticeDestination}）——无权跳转的
  * 在面板里展开详情。离线时显示上次读到的列表并写明读取时间，点开不标为已读；离线冷启动没有团队页时不显示数字、写明联网后显示。
  * 未读数变化经不打断的读屏区域读出。Esc 收起面板、焦点回到按钮；点在面板外收起。只挂在工作台的页面上（宿主槽位按位置信号挂卸）。
- * 铃铛与读屏区域常驻、随每次发布就地更新，不在按下与松开之间被换掉；面板仍随每次发布重建。
+ * 铃铛与读屏区域常驻、随每次发布就地更新，不在按下与松开之间被换掉；面板随每次发布重建，指针按着时推迟到松开。
  *
  * @param host - 容器元素（外壳顶栏 `headerEnd`，同步组之后、账号菜单之前）
  * @param options - 内核、翻译、语言订阅与导航
@@ -195,25 +196,41 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
     render();
   };
 
+  /** 用户在这里的动作：铃铛与面板马上画。 */
   const render = () => {
     if (disposed) return;
+    drawBell();
+    panels.now();
+  };
+  /** 数据、联网或语言变了：铃铛就地更新；面板整块重建，指针按着时推迟到松开。换了控制器（换账号）时不推迟，上一个账号的通知不留在面板里。 */
+  const refresh = () => {
+    if (disposed) return;
+    const known = controller;
+    drawBell();
+    if (controller === known) panels.follow();
+    else panels.now();
+  };
+  const drawBell = () => {
+    const shown = shownNotices(attach());
+    const unread = shown?.unread ?? null;
+    announce(unread);
+    adopt(bell, bellButton(unread));
+  };
+  const drawPanel = () => {
     const current = attach();
-    const shown = shownNotices(current);
-    const unread = shown?.unread ?? 0;
-    announce(shown ? unread : null);
-    adopt(bell, bellButton(shown ? unread : null));
     const focused = (host.ownerDocument.activeElement as HTMLElement | null)?.dataset?.['focusKey'];
-    keepChildren(wrapper, open ? [bell, panel(current, shown)] : [bell]);
+    keepChildren(wrapper, open ? [bell, panel(current, shownNotices(current))] : [bell]);
     if (!sameChildren(host, [wrapper, live])) host.replaceChildren(wrapper, live);
     if (focused) host.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
   };
+  const panels = steadyPaint(drawPanel, wrapper);
   /** 跟上内核持有的控制器：换了控制器（换账号）时改听新的那个。 */
   const attach = (): CollaborationController => {
     const next = workbench.controller();
     if (next !== controller) {
-      controller?.removeEventListener('change', render);
+      controller?.removeEventListener('change', refresh);
       controller = next;
-      controller.addEventListener('change', render);
+      controller.addEventListener('change', refresh);
     }
     return next;
   };
@@ -400,17 +417,18 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
     open = false;
     render();
   };
-  const unsubscribe = workbench.subscribe(render);
-  const unsubscribeLanguage = options.subscribeLanguage?.(render);
+  const unsubscribe = workbench.subscribe(refresh);
+  const unsubscribeLanguage = options.subscribeLanguage?.(refresh);
   host.addEventListener('keydown', keys);
   host.addEventListener('click', markInside, true);
   host.ownerDocument.addEventListener('click', outside);
   render();
   return () => {
     disposed = true;
+    panels.dispose();
     unsubscribe();
     unsubscribeLanguage?.();
-    controller?.removeEventListener('change', render);
+    controller?.removeEventListener('change', refresh);
     host.removeEventListener('keydown', keys);
     host.removeEventListener('click', markInside, true);
     host.ownerDocument.removeEventListener('click', outside);

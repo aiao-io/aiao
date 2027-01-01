@@ -91,3 +91,35 @@ describe('实体模式使用完整 glob 语法（RV-064）', () => {
     expect(getGlobWatchRoot(literalPath)).toBe(path.normalize(literalPath));
   });
 });
+
+describe('结果次序只由路径决定', () => {
+  let directory: string;
+  const at = (...names: string[]) => names.map(name => path.join(directory, ...name.split('/')));
+
+  beforeEach(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'find-files-order-'));
+    await Promise.all(['b', 'a/z', 'a/c'].map(dir => mkdir(path.join(directory, dir), { recursive: true })));
+    // 逐个写，建立次序与字母次序相反：不排序时，结果跟着 glob 的版本与文件系统走
+    for (const file of at('b/M.ts', 'a/z/D.ts', 'a/c/Z.ts', 'a/B.ts', 'c.ts', 'a.ts', 'B.ts')) {
+      await writeFile(file, 'export {};');
+    }
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('一个模式匹配到的文件按路径排序，不受目录深浅与建立先后影响', async () => {
+    const actual = await findFiles([path.join(directory, '**/*.ts')]);
+    expect(actual).toEqual(at('B.ts', 'a.ts', 'a/B.ts', 'a/c/Z.ts', 'a/z/D.ts', 'b/M.ts', 'c.ts'));
+  });
+
+  it('多个模式仍按给出的先后，重复的文件留在第一次出现的位置', async () => {
+    const actual = await findFiles([
+      path.join(directory, 'b/*.ts'),
+      path.join(directory, '*.ts'),
+      ...at('a/B.ts', 'c.ts')
+    ]);
+    expect(actual).toEqual(at('b/M.ts', 'B.ts', 'a.ts', 'c.ts', 'a/B.ts'));
+  });
+});

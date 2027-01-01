@@ -1,7 +1,7 @@
 /**
  * scripts/vitest-mock-interception.spec.mjs
  *
- * 看住 `patches/@vitest__browser-playwright@4.1.11.patch`：浏览器模式下，`vi.mock` 要等测试页真的换上
+ * 看住 `patches/@vitest__browser-playwright@4.1.12.patch`：浏览器模式下，`vi.mock` 要等测试页真的换上
  * 拦截通道才算注册完。
  *
  * Chromium 应答 `Fetch.enable` 时，换加载通道的消息可能还没送到页面（两者走不同的队列）。原版 provider 一收到

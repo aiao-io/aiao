@@ -2,6 +2,7 @@ import { Window } from 'happy-dom';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLabels } from './labels.js';
+import { press } from './press.testing.js';
 import { assetEntities } from './team-entities.testing.js';
 import { visibleWorkbenchEntities } from './workbench-overview.js';
 import {
@@ -239,5 +240,42 @@ describe('工作台的搜索页 /search（ADMIN-US-247）', () => {
   it('副本还没打开：写明正在打开，不出现空白页', () => {
     const page = mount({ availability: { state: 'opening' } });
     expect(page.host.querySelector('[data-testid="search-opening"]')).not.toBeNull();
+  });
+});
+
+describe('按下与松开之间来了刷新（「重试」与「加载更多」每次换成新的）', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const button = (host: HTMLElement, testid: string) => host.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+
+  it('按住「加载更多」时搜索句柄推了一次新结果：照常加载，松开之后列出新结果', async () => {
+    const page = mount({ query: '办公' });
+    const handle = page.engine.last();
+    handle.settle([hit('Asset', 'a1', '办公桌')]);
+    handle.hasMore$.next(true);
+    press(
+      () => button(page.host, 'search-load-more'),
+      '加载更多',
+      () => handle.settle([hit('Asset', 'a1', '办公桌'), hit('Asset', 'a2', '办公椅')])
+    );
+    expect(handle.loadMore).toHaveBeenCalledOnce();
+    await settle();
+    expect(page.results()).toHaveLength(2);
+    page.dispose();
+  });
+
+  it('按住「重试」时来了刷新：照常重试，松开之后换上新的原因', async () => {
+    const page = mount({ availability: { state: 'unavailable', reason: '空间不足' } });
+    press(
+      () => button(page.host, 'search-retry'),
+      '重试',
+      () => {
+        page.state.availability = { state: 'unavailable', reason: '文件损坏' };
+        page.changed();
+      }
+    );
+    expect(page.retry).toHaveBeenCalledOnce();
+    await settle();
+    expect(button(page.host, 'search-unavailable')?.textContent).toContain('文件损坏');
+    page.dispose();
   });
 });

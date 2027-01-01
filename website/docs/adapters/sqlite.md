@@ -203,7 +203,7 @@ export default defineConfig({
 
 ### 静态资源配置
 
-从适配器实际依赖的同一份 wa-sqlite 构建复制 WASM 到 `public`，不能混用上游最新 release。资源来源见[安装与初始化](/getting-started/install.md)。
+WASM 文件随适配器发布，把 `@aiao/rx-adapter-wa-sqlite/wa-sqlite-async.wasm` 与 `@aiao/rx-adapter-wa-sqlite/wa-sqlite.wasm` 复制到 `public`，不能换成上游 release 的文件。复制脚本见[安装与初始化](/getting-started/install.md#wasm-文件)。
 
 ```text
 public/

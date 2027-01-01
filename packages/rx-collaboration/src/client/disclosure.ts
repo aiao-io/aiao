@@ -12,6 +12,41 @@ export interface Disclosures {
 }
 
 /**
+ * 重绘会换掉内容的视图记着哪些折叠项展开着：换掉之前 `remember()`，换完 `restore()`（或用 `isOpen()` 照原样生成）。
+ * 读的是页面上此刻的 `open`，不等 `toggle`：浏览器另派一个任务才派发它，松开之后的补画可能赶在它前面，那时旧元素已经离开文档。
+ */
+export class OpenDisclosures {
+  readonly #open = new Set<string>();
+  /** @param host - 会被换掉的折叠项在它里面，带 `data-disclosure-key` 的才管 */
+  constructor(private readonly host: Element) {}
+  /** 换掉内容之前：照页面记下每个折叠项展开着没有。 */
+  remember(): void {
+    for (const { key, details } of this.#keyed()) {
+      if (details.open) this.#open.add(key);
+      else this.#open.delete(key);
+    }
+  }
+  /** 换上新内容之后：照记下的展开或收起。 */
+  restore(): void {
+    for (const { key, details } of this.#keyed()) details.open = this.#open.has(key);
+  }
+  /** 上一次记下时这个键的折叠项是否展开着。 */
+  isOpen(key: string): boolean {
+    return this.#open.has(key);
+  }
+  /** 全部忘掉。 */
+  clear(): void {
+    this.#open.clear();
+  }
+  #keyed(): { key: string; details: HTMLDetailsElement }[] {
+    return [...this.host.querySelectorAll<HTMLDetailsElement>('details[data-disclosure-key]')].map(details => ({
+      key: details.dataset['disclosureKey']!,
+      details
+    }));
+  }
+}
+
+/**
  * 节点是不是 `<details>`，并据此把类型收窄到 `HTMLDetailsElement`（才能读写 `open`）。
  * 按标签名判断，不用 `instanceof HTMLDetailsElement`：挂载点所在的文档不一定是全局 `window` 的那一份，构造器对不上时会误判为否。
  */

@@ -61,10 +61,10 @@
 > [api-surface.mjs](../scripts/audit/api-surface.mjs) 的 `ASSET_SUBPATHS` 白名单里显式跳过，
 > 内容交由供应链审计守护。白名单双向核对：登记了包里已不存在的入口、或登记的包已退出扫描范围，同样门禁红。
 >
-> **该白名单当前登记 4 个包的 6 个入口**（见 `ASSET_SUBPATHS`）：`rx-adapter-miniprogram` 的
-> `./alipay-random-worker.js`、`rx-model-angular` 的 `./tailwind.css`、`rx-model-{react,vue}` 的
-> `./index.css` 与 `./tailwind.css`。均为无导出表面的资产入口，内容由供应链审计守护
-> （小程序 wasm 另见 [wa-sqlite-integrity.mjs](../scripts/audit/wa-sqlite-integrity.mjs)）。
+> 登记的有三类：各包的样式文件、`rx-adapter-miniprogram` 的 `./alipay-random-worker.js`、
+> `rx-adapter-wa-sqlite` 的 `./wa-sqlite-async.wasm` 与 `./wa-sqlite.wasm`。完整清单以 `ASSET_SUBPATHS` 为准，这里不另抄。
+> 两个 wasm 的来源由 [wa-sqlite-integrity.mjs](../scripts/audit/wa-sqlite-integrity.mjs) 钉死，
+> 产物里的文件由 [wa-sqlite-bundle.mjs](../scripts/audit/wa-sqlite-bundle.mjs) 核对哈希。
 >
 > `@aiao/rx-test` 的子路径不在此列——整包已排除，非产品 API。
 > 对外呈现见 [website/docs/versioning.md](../website/docs/versioning.md)。

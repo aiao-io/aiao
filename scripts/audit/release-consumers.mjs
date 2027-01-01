@@ -19,7 +19,10 @@
  *    npm 与 pnpm 都必须以清晰的 peer 冲突错误退出，而不是静默装成两份。
  * 5. **A1 样例源**：在消费端用 registry 的 TypeScript 编译 `scripts/examples/ai-local/main.ts` 并执行，
  *    跑通 `use → adapter → connect → CRUD → disconnect` 后正常退出。
- * 6. **测试工具版本归使用方**：带 `/testing` 入口的包与别的版本的 vitest 在严格 peer 下装得上，
+ * 6. **只从 registry 就装得齐**：npm 一律加上 npm 12 默认的 `--allow-remote=none --allow-git=none`，CI 上的 npm 11 才会同样
+ *    拒绝网址与 git 依赖；pnpm 12 默认就拒绝。`engine` 组合装的是自带 wa-sqlite 引擎文件的两个适配器，解包后的 tgz 另外
+ *    过一遍 `wa-sqlite-bundle.mjs`。
+ * 7. **测试工具版本归使用方**：带 `/testing` 入口的包与别的版本的 vitest 在严格 peer 下装得上，
  *    消费者里只有一份 vitest，各套件在那一份上收集、执行通过（`scripts/examples/testing-entries/`）。
  *
  * 组合差异集中在 {@link COMBOS} 一张表里；打包根按 `nx.json` 的 `release.projects`
@@ -46,9 +49,13 @@ import {
   run,
   writePnpmWorkspace
 } from './lib/release-tarballs.mjs';
+import { auditWaSqliteBundle, BUNDLED_FILES } from './wa-sqlite-bundle.mjs';
 
 const workspaceRoot = process.cwd();
 const workspacePackageJson = JSON.parse(await readFile(path.join(workspaceRoot, 'package.json'), 'utf8'));
+
+/** npm 12 的默认值；npm 11 默认放行，不写就验不出来。 */
+const NPM_REGISTRY_ONLY = ['--allow-remote=none', '--allow-git=none'];
 
 /**
  * 用到 vitest 的发布包与它们的依赖闭包，外加一个能在 Node 里跑 SQLite 套件的后端（`rx-adapter-electron` 的
@@ -99,6 +106,18 @@ const COMBOS = [
       'rx-plugin-history',
       'rx-plugin-querycache',
       'rx-plugin-sync'
+    ],
+    registryDependencies: { rxjs: '^7.8.2' }
+  },
+  {
+    id: 'engine',
+    directories: [
+      'utils',
+      'rx',
+      'rx-adapter-sqlite-core',
+      'rx-adapter-encrypted',
+      'rx-adapter-wa-sqlite',
+      'rx-adapter-miniprogram'
     ],
     registryDependencies: { rxjs: '^7.8.2' }
   },
@@ -344,6 +363,7 @@ const auditPackedManifest = async (tgzPath, versions, destination) => {
     const mainTypes = typeof mainEntry === 'object' ? mainEntry.types : manifest.types;
     assert.ok(mainTypes && mainTypes.endsWith('.d.ts'), `${label}: 主入口缺少 .d.ts 类型声明`);
     assert.ok(existsSync(path.join(root, mainTypes)), `${label}: 主入口类型文件 ${mainTypes} 不在 tgz 里`);
+    if (BUNDLED_FILES.has(manifest.name)) assert.deepEqual(auditWaSqliteBundle(root), [], label);
   } finally {
     await rm(work, { force: true, recursive: true });
   }
@@ -588,7 +608,7 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
     };
     await writeFile(path.join(root, 'package.json'), JSON.stringify(manifest, null, 2));
     if (manager === 'pnpm') await writePnpmWorkspace(root, overrides);
-    const result = await install(manager, root);
+    const result = await install(manager, root, manager === 'npm' ? NPM_REGISTRY_ONLY : []);
     if (combo.expectInstallFailure) {
       assert.ok(result.failed, `${combo.id}/${manager}: 核心版本不兼容必须安装失败，却成功了`);
       assert.match(

@@ -24,7 +24,8 @@ import {
  * 窄屏下侧栏收进抽屉：每页先在宽屏经侧栏打开，再收窄视口。分支与审计两页大屏时左侧菜单吸顶（不随右侧内容滚动），收窄后回到单列。
  */
 
-const wide = { width: 1280, height: 900 };
+/** 宽屏：分支页除去左侧导航与页签之后放得下整张表（1280 时放不下，见 branches.spec.ts AC#7）。 */
+const wide = { width: 1440, height: 900 };
 /** 页面没有横向滚动。 */
 const noPageScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 

@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { press } from './press.testing.js';
 import { mountPushableBadge, type PushableBadgeModule } from './pushable-badge.js';
 import { ShellLocationSignal } from './shell-location.js';
 import type { SyncWorkbench } from './sync-workbench.js';
@@ -70,6 +71,22 @@ describe('侧栏菜单上的未推送条数（ADMIN-US-231 AC#1、AC#3）', () =
     expect(host.querySelector('.sr-only')?.textContent).toBe('未推送 3 条记录');
     set({ pushable: 0, pushableByEntity: {} });
     expect(host.children).toHaveLength(0);
+  });
+
+  it('按在菜单项的徽标上时来了刷新：菜单项照常收到点击，松开之后换上新的数', async () => {
+    const { signal, host, set } = setup();
+    const entry = document.createElement('a');
+    const open = vi.fn();
+    entry.addEventListener('click', open);
+    entry.append(host as never);
+    document.body.append(entry);
+    signal.set(space);
+    await flush();
+    const count = () => host.querySelector<HTMLElement>('[data-testid="my-changes-nav-count"]');
+    press(count, '未推送数', () => set({ pushable: 4 }));
+    expect(open).toHaveBeenCalledOnce();
+    await flush();
+    expect(count()?.textContent).toBe('4');
   });
 
   it('实体菜单：显示该实体的未推送数（menu-pushable-count，带 data-entity），各实体之和等于 ↑N；没有修改的实体不渲染', async () => {

@@ -11,6 +11,7 @@
  * 读同步工作台内核（写法同同步部件的槽位）；位置变回本机数据或变为载入中时卸载。三端的薄宿主挂在根 `AdminLayout` 的菜单附加内容
  * 上——侧栏在工作台的 Provider 之外渲染，不能经库取数。
  */
+import { steadyPaint } from './press-hold.js';
 import { shellLocation, showsSyncGroup, type ShellLocationSignal } from './shell-location.js';
 import type { SyncWorkbench } from './sync-workbench.js';
 import { tx, useTranslation, type Translate } from './translate.js';
@@ -54,7 +55,7 @@ export function mountPushableBadge(host: HTMLElement, options: PushableBadgeOpti
     host.replaceChildren();
   };
   const attach = (workbench: Pick<SyncWorkbench, 'state' | 'subscribe'>) => {
-    const render = () =>
+    const draw = () =>
       host.replaceChildren(
         ...(options.usage ?
           nearLimitMarker(workbench.state.quotaNearLimit)
@@ -63,10 +64,13 @@ export function mountPushableBadge(host: HTMLElement, options: PushableBadgeOpti
             ...(options.entity === undefined ? attentionBadge(workbench.state.attention.length) : [])
           ])
       );
-    const unsubscribe = workbench.subscribe(render);
-    const unsubscribeLanguage = options.subscribeLanguage?.(render);
-    render();
+    // 徽标在菜单项里：按在徽标上时它被换掉，菜单项同样收不到这次点击
+    const paint = steadyPaint(draw, host);
+    const unsubscribe = workbench.subscribe(paint.follow);
+    const unsubscribeLanguage = options.subscribeLanguage?.(paint.follow);
+    paint.now();
     attached = () => {
+      paint.dispose();
       unsubscribe();
       unsubscribeLanguage?.();
     };
