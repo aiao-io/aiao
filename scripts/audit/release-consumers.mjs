@@ -21,7 +21,8 @@
  *    跑通 `use → adapter → connect → CRUD → disconnect` 后正常退出。
  * 6. **只从 registry 就装得齐**：npm 一律加上 npm 12 默认的 `--allow-remote=none --allow-git=none`，CI 上的 npm 11 才会同样
  *    拒绝网址与 git 依赖；pnpm 12 默认就拒绝。`engine` 组合装的是自带 wa-sqlite 引擎文件的两个适配器，解包后的 tgz 另外
- *    过一遍 `wa-sqlite-bundle.mjs`。
+ *    过一遍 `wa-sqlite-bundle.mjs`。`sqliteai` 组合由使用方自己装 `@sqliteai/sqlite-wasm`，解包后的 tgz 过一遍
+ *    `sqliteai-bundle.mjs`：里面没有它的代码与 wasm。
  * 7. **测试工具版本归使用方**：带 `/testing` 入口的包与别的版本的 vitest 在严格 peer 下装得上，
  *    消费者里只有一份 vitest，各套件在那一份上收集、执行通过（`scripts/examples/testing-entries/`）。
  *
@@ -50,6 +51,7 @@ import {
   run,
   writePnpmWorkspace
 } from './lib/release-tarballs.mjs';
+import { auditSqliteaiBundle, UPSTREAM as SQLITEAI, ADAPTER as SQLITEAI_ADAPTER } from './sqliteai-bundle.mjs';
 import { auditWaSqliteBundle, BUNDLED_FILES } from './wa-sqlite-bundle.mjs';
 
 const workspaceRoot = process.cwd();
@@ -121,6 +123,11 @@ const COMBOS = [
       'rx-adapter-miniprogram'
     ],
     registryDependencies: { rxjs: '^7.8.2' }
+  },
+  {
+    id: 'sqliteai',
+    directories: ['utils', 'rx', 'rx-adapter-sqlite-core', 'rx-adapter-encrypted', 'rx-adapter-sqliteai'],
+    registryDependencies: { rxjs: '^7.8.2', [SQLITEAI]: workspacePackageJson.dependencies[SQLITEAI] }
   },
   {
     id: 'bindings',
@@ -355,6 +362,7 @@ const auditPackedManifest = async (tgzPath, versions, destination) => {
     assert.ok(mainTypes && mainTypes.endsWith('.d.ts'), `${label}: 主入口缺少 .d.ts 类型声明`);
     assert.ok(existsSync(path.join(root, mainTypes)), `${label}: 主入口类型文件 ${mainTypes} 不在 tgz 里`);
     if (BUNDLED_FILES.has(manifest.name)) assert.deepEqual(auditWaSqliteBundle(root), [], label);
+    if (manifest.name === SQLITEAI_ADAPTER) assert.deepEqual(auditSqliteaiBundle(root), [], label);
   } finally {
     await rm(work, { force: true, recursive: true });
   }

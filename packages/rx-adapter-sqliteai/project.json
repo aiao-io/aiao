@@ -7,8 +7,9 @@
       "dependsOn": ["build", "^typecheck"]
     },
     "build": {
+      "inputs": ["production", "^production", "{workspaceRoot}/scripts/audit/sqliteai-bundle.mjs"],
       "options": {
-        "command": "vite build && node ../../scripts/audit/package-api-docs.mjs . && node scripts/verify-public-contract.mjs && tsc --build tsconfig.publish.json"
+        "command": "vite build && node ../../scripts/audit/sqliteai-bundle.mjs . && node ../../scripts/audit/package-api-docs.mjs . && node scripts/verify-public-contract.mjs && tsc --build tsconfig.publish.json"
       }
     },
     "lint": {

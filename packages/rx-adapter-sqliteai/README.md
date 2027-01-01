@@ -1,12 +1,26 @@
 # @aiao/rx-adapter-sqliteai
 
+> **许可说明：本适配器用到的 `@sqliteai/sqlite-wasm` 有单独的许可证，闭源或商业使用要自己向对方取得许可。**
+>
+> - 它随 npm 包发布的许可文件 [LICENSE.md](https://github.com/sqliteai/sqlite-wasm/blob/main/sqlite-wasm/LICENSE.md) 是修改过的 Elastic License 2.0：开源项目可以免费使用；非开源项目或商业生产环境，要向 SQLite Cloud, Inc. 取得商业许可。
+> - 它的 `package.json` 与 GitHub 仓库根目录的 `LICENSE` 写的是 Apache-2.0，与上面的许可文件不一致。
+> - `@aiao/rx-adapter-sqliteai` 自己是 MIT，不含它的代码和 WASM。它由你安装到自己的项目里，使用前请先读它的许可文件（装好之后在 `node_modules/@sqliteai/sqlite-wasm/LICENSE.md`）。
+
+> **License notice: `@sqliteai/sqlite-wasm`, which this adapter uses, has its own license. For closed-source or commercial use, you need to get a license from its owner yourself.**
+>
+> - The license file published in its npm package, [LICENSE.md](https://github.com/sqliteai/sqlite-wasm/blob/main/sqlite-wasm/LICENSE.md), is a modified Elastic License 2.0: open-source projects may use it for free; other projects and commercial production use need a commercial license from SQLite Cloud, Inc.
+> - Its `package.json` and the `LICENSE` at the root of its GitHub repository say Apache-2.0, which does not match that file.
+> - `@aiao/rx-adapter-sqliteai` itself is MIT and contains none of its code or WASM. You install it in your own project. Read its license file before you use it (after installation it is at `node_modules/@sqliteai/sqlite-wasm/LICENSE.md`).
+
 `@aiao/rx` 的 [sqliteai](https://github.com/sqliteai) 存储适配器，为核心引擎提供基于 sqliteai 运行时的 SQLite 后端。
 
 ## 安装
 
 ```bash
-pnpm add @aiao/rx @aiao/rx-adapter-sqliteai rxjs
+pnpm add --save-exact @aiao/rx @aiao/rx-adapter-sqliteai rxjs @sqliteai/sqlite-wasm@3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
 ```
+
+`@sqliteai/sqlite-wasm` 是必装的 peer，要装上面这一版：适配器只用这一版测过，peer 写的也是这个精确版本。打包工具从你装的那一份里取引擎代码与 `sqlite3.wasm`，Vite 的写法与 Worker 文件见[使用文档](https://docs.aiao.io/docs/adapters/sqliteai)。
 
 ## 用法
 

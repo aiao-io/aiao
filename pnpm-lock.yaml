@@ -1356,6 +1356,9 @@ importers:
       '@modules/orbit':
         specifier: workspace:*
         version: link:../modules/orbit
+      '@sqliteai/sqlite-wasm':
+        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
+        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -1840,9 +1843,6 @@ importers:
       '@aiao/rx-adapter-sqlite-core':
         specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
-      '@sqliteai/sqlite-wasm':
-        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
-        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
     devDependencies:
       '@aiao/rx-plugin-history':
         specifier: workspace:*
@@ -1859,6 +1859,9 @@ importers:
       '@aiao/rx-test':
         specifier: workspace:*
         version: link:../rx-test
+      '@sqliteai/sqlite-wasm':
+        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
+        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
       comlink:
         specifier: ^4.4.2
         version: 4.4.2
@@ -2732,6 +2735,9 @@ importers:
       '@aiao/rx-adapter-wa-sqlite':
         specifier: workspace:*
         version: link:../rx-adapter-wa-sqlite
+      '@sqliteai/sqlite-wasm':
+        specifier: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
+        version: 3.50.4-wasm.1.0.0-sync.1.2.4-vector.1.2.0-memory.1.3.6
 
   packages/rx-plugin-search-angular:
     dependencies:
