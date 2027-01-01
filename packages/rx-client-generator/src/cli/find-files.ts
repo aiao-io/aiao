@@ -53,11 +53,24 @@ export const getGlobWatchRoot = (pattern: string): string => {
   return normalize(join(...rest.reduce(sharedPrefix, first)));
 };
 
+const toPosix = (path: string): string => path.replaceAll('\\', '/');
+
+/**
+ * 按路径的字符编码比较，分隔符一律当作 `/`，各系统上次序相同。
+ *
+ * @remarks
+ * 生成的客户端按这个次序写出实体，而 glob 不承诺返回次序：14 与 15 给出的就不一样，不排序的话升级 glob 会改动生成的文件。
+ */
+const comparePaths = (left: string, right: string): number => {
+  const [a, b] = [toPosix(left), toPosix(right)];
+  return Number(a > b) - Number(a < b);
+};
+
 /**
  * 查找匹配的文件
  * @param filePaths - 文件路径数组，支持 glob 模式
  * @param options - 查找选项
- * @returns 规范化后的绝对路径数组
+ * @returns 规范化后的绝对路径数组：模式之间按给出的先后，同一个模式匹配到的按路径排序
  * @throws {Error} 某个 glob 模式零匹配且未开启 `allowEmpty`
  */
 export default async (filePaths: string[], options: FindFilesOptions = {}): Promise<string[]> => {
@@ -91,7 +104,7 @@ export default async (filePaths: string[], options: FindFilesOptions = {}): Prom
       throw new Error(`No files matched the entity pattern: ${filePath}`);
     }
     // 规范化所有找到的文件路径
-    allFiles.push(...files.map(f => normalize(f)));
+    allFiles.push(...files.map(f => normalize(f)).sort(comparePaths));
   }
 
   // 去重并返回
