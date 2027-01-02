@@ -124,7 +124,7 @@ const DOCS = {
       SQLite:
         'SQLite 3.53 and later (the versions bundled with `rx-adapter-wa-sqlite`, `rx-adapter-sqlite-wasm`, `rx-adapter-sqlite` and the Mini Program adapter are recent enough; on Electron, check with `SELECT sqlite_version()` first):',
       'SQLite 低于 3.53':
-        'Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:'
+        'Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` uses 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:'
     }
   }
 } as const;

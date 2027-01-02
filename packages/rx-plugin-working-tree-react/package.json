@@ -43,9 +43,9 @@
     }
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-working-tree": "workspace:^",
-    "@aiao/rx-react": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/rx-react": "workspace:*",
     "react": "^19.3.0",
     "rxjs": "^7.8.2"
   },

@@ -34,11 +34,11 @@
     }
   },
   "dependencies": {
-    "@aiao/utils": "workspace:^"
+    "@aiao/utils": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-graph": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-graph": "workspace:*",
     "rxjs": "^7.8.0",
     "vue": "^3.5.43"
   },

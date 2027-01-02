@@ -25,8 +25,8 @@
     "./board-view.css": "./board-view.css"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-board": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-board": "workspace:*",
     "@angular/common": "^22.3.3",
     "@angular/core": "^22.3.3",
     "@angular/forms": "^22.3.3",

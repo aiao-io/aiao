@@ -163,14 +163,14 @@ test('manifest 安装边循环与未知兄弟包均被拒绝', () => {
 test('@aiao/rx 放 dependencies / optionalDependencies 均被拒绝', () => {
   const changed = structuredClone(records);
   const target = changed.find(p => p.name === '@aiao/rx-plugin-history');
-  target.manifest.dependencies = { '@aiao/rx': 'workspace:^' };
+  target.manifest.dependencies = { '@aiao/rx': 'workspace:*' };
   const inDeps = auditPackageGraph(copy(), changed);
   assert.ok(
     inDeps.some(error => error.includes('dependencies') && error.includes('@aiao/rx')),
     inDeps.join('\n')
   );
   delete target.manifest.dependencies['@aiao/rx'];
-  target.manifest.optionalDependencies = { '@aiao/rx': 'workspace:^' };
+  target.manifest.optionalDependencies = { '@aiao/rx': 'workspace:*' };
   const inOptional = auditPackageGraph(copy(), changed);
   assert.ok(
     inOptional.some(error => error.includes('optionalDependencies') && error.includes('@aiao/rx')),
@@ -178,28 +178,26 @@ test('@aiao/rx 放 dependencies / optionalDependencies 均被拒绝', () => {
   );
 });
 
-for (const range of ['*', 'workspace:*', '>=1.2.3', '^1.2.3']) {
-  test(`@aiao/* peer 写成 ${range} 被拒绝`, () => {
-    const changed = structuredClone(records);
-    const target = changed.find(p => p.name === '@aiao/rx-adapter-http');
-    target.manifest.peerDependencies['@aiao/rx'] = range;
-    const errors = auditPackageGraph(copy(), changed);
-    assert.ok(
-      errors.some(error => error.includes('peer @aiao/rx') && error.includes('workspace:^') && error.includes(range)),
-      errors.join('\n')
-    );
-  });
+// `workspace:*` 打包时换成精确版本，别的写法都会放行另一个版本（`workspace:^` 在 0.1.x 收后面的补丁版）或发布后不随版本走。
+for (const range of ['*', 'workspace:^', 'workspace:~', '>=1.2.3', '^1.2.3', '1.2.3']) {
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    test(`${field} 里的 @aiao/* 写成 ${range} 被拒绝：发布后不是精确版本`, () => {
+      const changed = structuredClone(records);
+      const target = changed.find(p => p.name === '@aiao/rx-adapter-wa-sqlite');
+      target.manifest[field] = { ...target.manifest[field], '@aiao/rx-adapter-sqlite-core': range };
+      assert.deepEqual(auditPackageGraph(copy(), changed), [
+        `${target.source}: ${field} 里的 @aiao/rx-adapter-sqlite-core 必须是 workspace:*，打包时换成精确版本（现为 ${range}）`
+      ]);
+    });
+  }
 }
 
-test('留在 dependencies 的 @aiao/* 兄弟边不是 workspace:^ 被拒绝', () => {
+test('只在本仓库里用的 devDependencies 不管写法，第三方依赖的范围也不管', () => {
   const changed = structuredClone(records);
-  const target = changed.find(p => p.name === '@aiao/rx-adapter-wa-sqlite');
-  target.manifest.dependencies['@aiao/rx-adapter-sqlite-core'] = 'workspace:*';
-  const errors = auditPackageGraph(copy(), changed);
-  assert.ok(
-    errors.some(error => error.includes('兄弟依赖 @aiao/rx-adapter-sqlite-core') && error.includes('workspace:*')),
-    errors.join('\n')
-  );
+  const { manifest } = changed.find(p => p.name === '@aiao/rx-adapter-wa-sqlite');
+  manifest.devDependencies = { '@aiao/rx-test': 'workspace:^' };
+  manifest.peerDependencies.rxjs = '^7.8.2';
+  assert.deepEqual(auditPackageGraph(copy(), changed), []);
 });
 
 test('要发布的包依赖一个网址被拒绝，指明文件与依赖', () => {
@@ -361,6 +359,10 @@ test('退役包仍在 packages/、被情景引用或 retired 非 true 都失败'
   const invalid = copy();
   invalid.packages[0].retired = false;
   assert.ok(auditPackageGraph(invalid, records).some(error => error.includes('retired')));
+});
+
+test('样例的安装命令写精确版本：给范围的话，几个包先后装会装到不同版本', () => {
+  assert.equal(build().sample.install, 'pnpm add --save-exact @aiao/rx@1.2.3 @aiao/rx-adapter-pglite@1.2.3');
 });
 
 test('样例 import 的包必须都在安装清单里', () => {

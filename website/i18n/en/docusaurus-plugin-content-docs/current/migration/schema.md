@@ -489,7 +489,7 @@ SQLite 3.53 and later (the versions bundled with `rx-adapter-wa-sqlite`, `rx-ada
 }
 ```
 
-Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` bundles 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:
+Earlier SQLite versions do not have this statement (`rx-adapter-sqliteai` uses 3.50.4, `rx-adapter-tauri` 3.48.0). Replace the column with a new one instead:
 
 ```typescript
 {

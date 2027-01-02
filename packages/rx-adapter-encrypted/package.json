@@ -57,7 +57,7 @@
     ]
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
+    "@aiao/rx": "workspace:*",
     "rxjs": "^7.8.0"
   }
 }

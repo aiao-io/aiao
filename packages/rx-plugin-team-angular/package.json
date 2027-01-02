@@ -23,7 +23,7 @@
   },
   "type": "module",
   "peerDependencies": {
-    "@aiao/rx-plugin-team": "workspace:^",
+    "@aiao/rx-plugin-team": "workspace:*",
     "@angular/core": "^22.3.3",
     "rxjs": "^7.8.2"
   },

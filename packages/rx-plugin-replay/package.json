@@ -57,7 +57,7 @@
     ]
   },
   "dependencies": {
-    "@aiao/utils": "workspace:^",
+    "@aiao/utils": "workspace:*",
     "@rrweb/types": "2.4.0",
     "rrweb": "2.4.0",
     "rxjs": "^7.8.2"
@@ -67,8 +67,8 @@
     "@aiao/rx-plugin-working-tree": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-working-tree": "workspace:^"
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-plugin-working-tree": {

@@ -65,8 +65,8 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-sqlite-core": "workspace:^",
-    "@aiao/utils": "workspace:^"
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
+    "@aiao/utils": "workspace:*"
   },
   "devDependencies": {
     "@aiao/rx-plugin-history": "workspace:*",
@@ -78,6 +78,6 @@
     "wa-sqlite": "https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

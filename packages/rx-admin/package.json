@@ -55,7 +55,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@aiao/rx-i18n": "workspace:^",
+    "@aiao/rx-i18n": "workspace:*",
     "rxjs": "^7.8.2"
   }
 }

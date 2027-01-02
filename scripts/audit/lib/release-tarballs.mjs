@@ -84,18 +84,25 @@ export function resolveReleaseProjects(workspaceRoot) {
 }
 
 /**
- * 第一个装不进 `^<version>` 的正式版：发布时兄弟包的范围都写成 `^<version>`，拿它冒充不兼容的核心。
- *
- * 不能一律抬补丁位：`^0.0.33` 不收 `0.0.34`，`^0.1.0` 却收 `0.1.1`。
+ * 紧挨着的下一个版本：候选版加候选号，正式版加补丁号。拿它冒充没有一起升级的核心，差得最小，也就最容易漏过去。
  *
  * @param {string} version 正式版或候选版
  * @returns {string}
  */
-export function firstIncompatibleVersion(version) {
-  const [[, upperBound]] = new semver.Range(`^${version}`).set;
-  const { major, minor, patch } = upperBound.semver;
-  return `${major}.${minor}.${patch}`;
-}
+export const nextVersion = version => semver.inc(version, semver.prerelease(version) ? 'prerelease' : 'patch');
+
+/**
+ * 产物里不是本次发布精确版本的 `@aiao/*` 安装边。全部平台包同号发布，写成范围就会收下别的版本，没有锁文件的项目会新旧混装。
+ *
+ * @param {object} manifest 产物里的 package.json，`workspace:` 已经改写过
+ * @returns {string[]} 每条一句「字段.包名: 写法」，空数组即通过
+ */
+export const inexactSiblings = manifest =>
+  ['dependencies', 'optionalDependencies', 'peerDependencies'].flatMap(field =>
+    Object.entries(manifest[field] ?? {})
+      .filter(([name, range]) => name.startsWith('@aiao/') && range !== manifest.version)
+      .map(([name, range]) => `${field}.${name}: ${range}`)
+  );
 
 /**
  * 装这几个平台包要一起装的全部平台包：沿 `dependencies` 与必需的 `peerDependencies` 走到底，含它们自己。
@@ -132,7 +139,7 @@ async function packInto(destination, label, pack) {
 }
 
 /**
- * 打一个发布包。真实 `pnpm pack`（不是 dry-run）：`workspace:^` 只在 pack / publish 时改写，
+ * 打一个发布包。真实 `pnpm pack`（不是 dry-run）：`workspace:*` 只在 pack / publish 时改写，
  * 这里必须拿到改写后的 tgz。
  *
  * @param {string} workspaceRoot
@@ -141,7 +148,7 @@ async function packInto(destination, label, pack) {
  * @returns {Promise<string>} tgz 的路径
  */
 export function packProject(workspaceRoot, project, destination) {
-  // 从 dist 发布的包（Angular 系）不是工作区成员，pnpm 改写 workspace:^ peer 时
+  // 从 dist 发布的包（Angular 系）不是工作区成员，pnpm 改写 workspace:* peer 时
   // 要从包目录的 node_modules 读兄弟 manifest——先补齐链接（真实发布链也走同一脚本）。
   linkReleasePeers(workspaceRoot, project.directory);
   return packInto(destination, project.directory, () =>

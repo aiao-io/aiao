@@ -102,7 +102,7 @@ export function buildKnowledge(graph, release, input) {
   const installation = input.install.map(name => {
     const record = release.packages.find(record => record.name === name);
     if (!record) throw new Error(`${release.tag}: 样例包 ${name} 未发布`);
-    return `${name}@^${record.manifest.version}`;
+    return `${name}@${record.manifest.version}`;
   });
   const digest = createHash('sha256')
     .update(
@@ -125,7 +125,7 @@ export function buildKnowledge(graph, release, input) {
     development,
     delivery,
     sample: {
-      install: `pnpm add ${installation.join(' ')}`,
+      install: `pnpm add --save-exact ${installation.join(' ')}`,
       devInstall: `pnpm add -D ${Object.entries(input.compilerDependencies)
         .map(([name, range]) => `${name}@${range}`)
         .join(' ')}`,

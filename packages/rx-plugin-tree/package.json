@@ -56,11 +56,11 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-client-generator": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx-client-generator": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

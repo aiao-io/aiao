@@ -13,12 +13,12 @@ const angularManifest = manifestOf('rx-model-angular');
 const bindingManifest = manifestOf('rx-angular');
 
 /**
- * US-602 A2 之后 `@aiao/*` peer 统一为 `workspace:^`，发布时改写成 `^<该包工作区版本>`。
- * 语义断言按改写后的范围算，而不是拿 semver 直接解析 `workspace:^`。
+ * `@aiao/*` peer 统一写 `workspace:*`（US-602 A2），发布时改写成该包的精确版本。
+ * 语义断言按改写后的范围算，而不是拿 semver 直接解析 `workspace:*`。
  */
 const peerRange = (manifest, name) => {
   const range = manifest.peerDependencies[name];
-  return range === 'workspace:^' ? `^${manifestOf(name.replace('@aiao/', '')).version}` : range;
+  return range === 'workspace:*' ? manifestOf(name.replace('@aiao/', '')).version : range;
 };
 
 test('Angular model 的 APF 入口由 ng-packagr 生成，不能保留不存在的 dist/index.js 条件', () => {

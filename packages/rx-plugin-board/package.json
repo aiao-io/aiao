@@ -60,13 +60,13 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-i18n": "workspace:^",
-    "@aiao/rx-plugin-search": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx-i18n": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "rxjs": "^7.8.2"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   },
   "devDependencies": {
     "@aiao/rx": "workspace:*",

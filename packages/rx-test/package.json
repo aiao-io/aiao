@@ -102,8 +102,8 @@
     "@aiao/rx-client-generator": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-tree": "workspace:^"
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-plugin-tree": {

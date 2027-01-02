@@ -51,7 +51,7 @@
     ]
   },
   "dependencies": {
-    "@aiao/utils": "workspace:^",
+    "@aiao/utils": "workspace:*",
     "idb-keyval": "^6.3.0",
     "rxjs": "^7.8.2"
   },
@@ -61,6 +61,6 @@
     "@aiao/rx-plugin-working-tree": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

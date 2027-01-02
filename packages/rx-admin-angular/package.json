@@ -27,7 +27,7 @@
     "./tailwind.css": "./tailwind.css"
   },
   "peerDependencies": {
-    "@aiao/rx-admin": "workspace:^",
+    "@aiao/rx-admin": "workspace:*",
     "@angular/common": "^22.3.3",
     "@angular/core": "^22.3.3",
     "@angular/platform-browser": "^22.3.3",
