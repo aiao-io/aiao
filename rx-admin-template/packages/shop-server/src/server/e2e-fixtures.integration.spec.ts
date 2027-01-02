@@ -1,12 +1,10 @@
+import { CollaborationRepository, parseSchemaManifest, type SchemaManifest } from '@aiao/rx-collaboration/server';
+import { registerUsers, startTestDatabase, type TestDatabase } from '@aiao/rx-collaboration/testing/server';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SchemaManifest } from '../model.js';
-import { parseSchemaManifest } from '../schema.js';
-import { CollaborationRepository } from './repository.js';
 import { withShop } from './shop-application.testing.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 全栈用例的夹具服务带着商城的扩展（`shop/fixtures.mjs`）接管「部署的那一个工作台」（`/__roles?deployed=1`，ADMIN-US-282、ADMIN-US-286 的
@@ -52,11 +50,8 @@ interface FixtureRun {
   removeRows(pool: Pool): Promise<void>;
 }
 
-/**
- * 夹具服务（纯 JS 的 Node 脚本，没有类型声明）：按地址动态导入，与 `role-consistency.spec.ts` 导入开发种子相同，不把脚本及其导入的
- * 包外文件拉进类型检查。
- */
-const { fixtureService } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
+/** 夹具服务与商城的扩展都是纯 JS 的 Node 脚本，没有类型声明：按地址动态导入，不拉进类型检查。 */
+const { fixtureService } = (await import(import.meta.resolve('@aiao/rx-collaboration/testing/fixtures'))) as {
   fixtureService: (options: Record<string, unknown>) => FixtureRun;
 };
 const { default: extension } = (await import(new URL('../../shop/fixtures.mjs', import.meta.url).href)) as {
@@ -91,7 +86,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-e2e-fixtures', poolSize: 8, installOptions: withShop });
   await registerUsers(db, [owner]);
   schema = parseSchemaManifest(
-    JSON.parse(await readFile(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
+    JSON.parse(await readFile(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   repository = new CollaborationRepository(db.pool);
   await repository.initialize({ ...real, name: '本地预演团队', bootstrapKey: randomUUID(), admin: owner, schema });

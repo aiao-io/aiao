@@ -1,12 +1,18 @@
+import { diffRecords, type Identity } from '@aiao/rx-collaboration/server';
+import {
+  localCommands,
+  taskCommit,
+  type AdminAppStore,
+  type Command,
+  type CommandExecutor,
+  type LocalCommands,
+  type Records,
+  type TestDatabase,
+  type Value
+} from '@aiao/rx-collaboration/testing/server';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import pg from 'pg';
-import { diffRecords } from '../src/changes.js';
-import { taskCommit } from '../src/commit.testing.js';
-import type { Command, Identity, Records, Value } from '../src/model.js';
-import { localCommands, type CommandExecutor, type LocalCommands } from '../src/server/local-commands.js';
-import type { AdminAppStore } from '../src/server/team-app-store.js';
-import type { TestDatabase } from '../src/server/test-database.testing.js';
 import { newOp, type OpRecord, type Role } from './append-lock-stats.js';
 
 /**

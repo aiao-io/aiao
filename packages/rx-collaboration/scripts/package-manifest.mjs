@@ -183,7 +183,7 @@ export const packedScripts = Object.freeze(
     'verify-install-stack'
   ].map(name => `scripts/${name}.mjs`)
 );
-/** 不该在包里的：用例、源码、依赖，与商城的应用目录 `shop/`（它不归协作包交付）。 */
+/** 不该在包里的：用例、源码、依赖，与应用的目录 `shop/`（管理台模板的商城原来放在这里，它不归协作包交付）。 */
 const unexpected = /(\.(spec|test|bench)\.|\.golden\.json$|^(src|shop)\/|(^|\/)node_modules\/)/;
 /** 只给测试用的文件：测试助手、夹具、起栈命令的脚本，与 `./testing` 入口自己。 */
 const testOnly = /(\.testing\.|-fixture\.|^tests\/|^dist\/testing\.|^scripts\/[^/]+\.mjs$)/;

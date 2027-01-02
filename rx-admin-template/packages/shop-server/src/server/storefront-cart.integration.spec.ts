@@ -1,15 +1,21 @@
 import { junctionEntityId, type SyncRejection } from '@aiao/rx';
+import { CollaborationRepository, readMigrations, rolePresets, type Identity } from '@aiao/rx-collaboration/server';
+import {
+  asCaller,
+  assetSchema,
+  joinTeam,
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  teamAccessScope,
+  type Outcome,
+  type TestDatabase
+} from '@aiao/rx-collaboration/testing/server';
 import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { distinctUntilChanged, map, skip } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { teamAccessScope, type Identity } from '../model.js';
-import { rolePresets } from '../roles.js';
-import { assetSchema } from '../schema.testing.js';
-import { asCaller, type Outcome } from './as-caller.testing.js';
-import { readMigrations } from './migrate.js';
-import { CollaborationRepository } from './repository.js';
 import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
 import {
   cartPayload,
@@ -25,13 +31,6 @@ import {
   type CartPayload
 } from './storefront-cart.testing.js';
 import { edit, openStorefrontDevice, quantities, round, type StorefrontDevice } from './storefront-device.testing.js';
-import { joinTeam } from './team-members.testing.js';
-import {
-  registerUsers,
-  rerunProductMigrationsOn,
-  startTestDatabase,
-  type TestDatabase
-} from './test-database.testing.js';
 
 /**
  * ADMIN-US-285 的购物车经平台的推送入口写入：用户端调用 `rx_mutations(p_skip_sync = true, p_receipts = true)`（与

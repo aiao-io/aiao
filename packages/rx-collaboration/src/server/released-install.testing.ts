@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 /**
  * 造旧库用的安装文件（ADMIN-US-281、平台 US-250）：从发布标签里取，仓库里不另存一份。拿它们经现在的安装步骤装一个空库，得到的就是那个版本
- * 装出来的库。带商城的旧库不从这里造，见 `shop-releases.testing.ts`。
+ * 装出来的库。带商城的旧库不从这里造，在管理台模板的 `packages/shop-server`。
  */
 const run = promisify(execFile);
 const workspace = fileURLToPath(new URL('../../../../', import.meta.url));

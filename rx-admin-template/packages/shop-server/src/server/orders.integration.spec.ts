@@ -1,18 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../model.js';
-import { rolePresets } from '../roles.js';
-import { assetSchema } from '../schema.testing.js';
-import { CollaborationRepository } from './repository.js';
-import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
-import { joinTeam } from './team-members.testing.js';
+import { CollaborationRepository, rolePresets, type Identity } from '@aiao/rx-collaboration/server';
 import {
+  assetSchema,
+  joinTeam,
   registerUsers,
   rerunProductMigrationsOn,
   startTestDatabase,
   type TestDatabase
-} from './test-database.testing.js';
+} from '@aiao/rx-collaboration/testing/server';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
 
 /**
  * ADMIN-US-284：订单服务端优先（迁移 202612130284）。订单与订单项只经 `public.admin_order_command()` 写入，按工作台分区，对登录角色只读。

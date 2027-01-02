@@ -21,9 +21,12 @@ import { productRoot, workspaceRoot } from '../deploy/scripts/lib/paths.mjs';
 import { createReferenceScanner } from './boundary/references.mjs';
 
 const product = path.basename(productRoot);
-/** 需求、文档与部署证据是文字记录；检查自己的清单写着去处，用例写着反例；改写脚本写着改之前与改之后的路径。 */
+/**
+ * 需求、文档与部署证据是文字记录，商城旧版安装文件的来源也是：它写着那些文件在旧提交里的路径，改了就和历史对不上。检查自己的清单写着去处，
+ * 用例写着反例；改写脚本写着改之前与改之后的路径。
+ */
 const unscanned =
-  /^(requirements|deploy\/evidence|scripts\/(?:boundary|standalone))\/.*|\.md$|^scripts\/check-boundary\.spec\.mjs$/;
+  /^(requirements|deploy\/evidence|packages\/shop-server\/tests\/fixtures\/shop-releases|scripts\/(?:boundary|standalone))\/.*|\.md$|^scripts\/check-boundary\.spec\.mjs$/;
 const switchTasks = ['T31', 'T32'];
 /** 从这个任务起，允许清单必须是空的。 */
 const rehearsal = 'T26';

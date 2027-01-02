@@ -106,7 +106,7 @@
   { "file": "deploy/scripts/lib/stack.mjs", "kind": "packages/rx-collaboration", "count": 1, "task": "T31" },
   { "file": "packages/orders/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "packages/orders/project.json", "kind": "coverage", "count": 1, "task": "T31" },
-  { "file": "packages/orders/project.json", "kind": "inputs", "count": 6, "task": "T32" },
+  { "file": "packages/orders/project.json", "kind": "inputs", "count": 4, "task": "T32" },
   { "file": "packages/orders/project.json", "kind": "node_modules", "count": 1, "task": "T31" },
   { "file": "packages/orders/tsconfig.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/orders/tsconfig.lib.json", "kind": "packages/*", "count": 6, "task": "T32" },
@@ -134,13 +134,38 @@
   },
   { "file": "packages/shop-server/eslint.config.mjs", "kind": "eslint.config.mjs", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/project.json", "kind": "coverage", "count": 1, "task": "T31" },
+  { "file": "packages/shop-server/project.json", "kind": "inputs", "count": 4, "task": "T32" },
   { "file": "packages/shop-server/project.json", "kind": "node_modules", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
-  { "file": "packages/shop-server/tsconfig.lib.json", "kind": "packages/*", "count": 2, "task": "T32" },
+  { "file": "packages/shop-server/tsconfig.lib.json", "kind": "packages/*", "count": 8, "task": "T32" },
+  {
+    "file": "packages/shop-server/tsconfig.lib.json",
+    "kind": "packages/rx-collaboration/tsconfig.lib.json",
+    "count": 1,
+    "task": "T32"
+  },
   { "file": "packages/shop-server/tsconfig.lib.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/tsconfig.spec.json", "kind": "tsconfig.base.json", "count": 1, "task": "T31" },
+  {
+    "file": "packages/shop-server/vitest.bench.config.mts",
+    "kind": "packages/rx-collaboration/scripts",
+    "count": 1,
+    "task": "T32"
+  },
   { "file": "packages/shop-server/vitest.config.mts", "kind": "coverage", "count": 1, "task": "T31" },
   { "file": "packages/shop-server/vitest.config.mts", "kind": "node_modules", "count": 1, "task": "T31" },
+  {
+    "file": "packages/shop-server/vitest.config.mts",
+    "kind": "packages/rx-collaboration/scripts",
+    "count": 1,
+    "task": "T32"
+  },
+  {
+    "file": "packages/shop-server/vitest.integration.config.mts",
+    "kind": "packages/rx-collaboration/scripts",
+    "count": 1,
+    "task": "T32"
+  },
   { "file": "project.json", "kind": "dependsOn", "count": 24, "task": "T32" },
   { "file": "project.json", "kind": "dist", "count": 1, "task": "T31" },
   { "file": "project.json", "kind": "inputs", "count": 34, "task": "T32" },

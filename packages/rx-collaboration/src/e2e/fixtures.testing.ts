@@ -12,13 +12,18 @@ function fixturesUrl(): string {
 export const fixtures = fixturesUrl();
 
 /**
- * 独占用例的标签：会改整个栈共用的状态（接管部署的工作台、调低订单上限），同一个栈上不能有别的用例同时在跑。
+ * 独占用例的标签：会改整个栈共用的状态（接管部署的工作台、调低应用的上限），同一个栈上不能有别的用例同时在跑。
  * CI 里带它的用例与三端全流程排在同一个任务、单个 worker 跑，其余的三端用例用两个 worker（`scripts/ci/plan-e2e-jobs.mjs`）；
  * 本机默认就是单个 worker，不受影响。
  */
 export const exclusive = '@exclusive';
-/** 改全栈状态之前先确认是单个 worker：漏标 {@link exclusive} 的用例在两个 worker 的任务里当场报错，不去干扰别的用例。 */
-function requireSingleWorker(what: string): void {
+/**
+ * 改全栈状态之前先确认是单个 worker：漏标 {@link exclusive} 的用例在两个 worker 的任务里当场报错，不去干扰别的用例。应用自己的夹具改整个栈
+ * 共用的状态时也先调用它。
+ *
+ * @param what - 在改什么，写进报错
+ */
+export function requireSingleWorker(what: string): void {
   if (test.info().config.workers !== 1)
     throw new Error(
       `${what} changes state shared by the whole stack: tag the test ${exclusive} and run it with workers: 1`
@@ -121,55 +126,4 @@ export async function setQuota(
   });
   const response = await request.get(`${fixtures}/__set-quota?${query.toString()}`, { timeout: 60_000 });
   await expectAnswer(response, 'Set quota');
-}
-
-/** 夹具写入的一张用户订单（ADMIN-US-287）。 */
-export interface CustomerOrderFixture {
-  id: string;
-  number: string;
-  amount: number;
-  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
-  note?: string;
-  /** 下单人：一个真实账号（角色夹具的 `extra`，不是工作台成员） */
-  customerId: string;
-  /** 下单人的脱敏邮箱 */
-  customerEmail: string;
-  items: { id: string; name: string; unitPrice: number; quantity: number }[];
-}
-
-/**
- * 以服务端身份写入用户下的订单（`/__customer-orders`，ADMIN-US-287 的夹具）：管理端的订单命令不接受来源与下单人，用户端的下单命令归
- * ADMIN-US-286，用例借它造出带下单人的订单。只有本机隔离栈提供。
- */
-export async function customerOrders(
-  request: FixtureRequest,
-  workbench: RoleSpace,
-  orders: readonly CustomerOrderFixture[]
-): Promise<void> {
-  const query = new URLSearchParams({
-    teamId: workbench.teamId,
-    appId: workbench.appId,
-    orders: JSON.stringify(orders)
-  });
-  const response = await request.get(`${fixtures}/__customer-orders?${query.toString()}`, { timeout: 60_000 });
-  await expectAnswer(response, 'Customer orders');
-}
-
-/** 订单命令的上限（ADMIN-US-284 AC#23）：一张订单至多几条订单项、单行数量的上限。 */
-export interface OrderLimits {
-  items?: number;
-  quantity?: number;
-}
-
-/**
- * 调整订单命令的上限（`/__order-limits`，ADMIN-US-284 AC#23 的夹具）：没给的一项取默认值，不给参数即恢复默认（一张订单至多 20 条订单项、
- * 单行数量至多 999）。整个栈共用一份，调低的用例带 {@link exclusive}、在 `finally` 里恢复默认。只有本机隔离栈提供。
- */
-export async function orderLimits(request: FixtureRequest, limits: OrderLimits = {}): Promise<void> {
-  requireSingleWorker('Changing the order limits');
-  const query = new URLSearchParams(
-    Object.entries(limits).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
-  );
-  const response = await request.get(`${fixtures}/__order-limits?${query.toString()}`, { timeout: 60_000 });
-  await expectAnswer(response, 'Order limits');
 }

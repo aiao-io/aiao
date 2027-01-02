@@ -545,7 +545,7 @@ function load() {
   });
 });
 
-it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、部署证据，也不看检查自己的清单与反例、改写脚本', async () => {
+it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、部署证据、商城旧版文件的来源，也不看检查自己的清单与反例、改写脚本', async () => {
   const outside = "import '../../../../docker/a.js';";
   const files = {
     'rx-admin-template/apps/react/a.ts': outside,
@@ -553,6 +553,9 @@ it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、
     'rx-admin-template/README.md': '[a](../docker/README.md)',
     'rx-admin-template/requirements/a.json': '{ "a": "../../docker/a" }',
     'rx-admin-template/deploy/evidence/2026/a.json': '{ "a": "../../../docker/a" }',
+    'rx-admin-template/packages/shop-server/tests/fixtures/shop-releases/build.mjs':
+      "const files = ['docker/sql/a.sql'];",
+    'rx-admin-template/packages/shop-server/tests/fixtures/other.mjs': outside,
     'rx-admin-template/scripts/check-boundary.spec.mjs': outside,
     'rx-admin-template/scripts/boundary/allowlist.json': '[{ "kind": "docker/sql" }]',
     'rx-admin-template/scripts/standalone/a.mjs': outside
@@ -560,7 +563,12 @@ it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、
   await withRepository(files, async root => {
     await rm(path.join(root, 'rx-admin-template/apps/react/gone.ts'));
     await writeFile(path.join(root, 'rx-admin-template/apps/react/untracked.ts'), outside);
-    assert.deepEqual(scannedFiles(root), ['apps/react/a.ts', 'packages/orders/project.json', 'project.json']);
+    assert.deepEqual(scannedFiles(root), [
+      'apps/react/a.ts',
+      'packages/orders/project.json',
+      'packages/shop-server/tests/fixtures/other.mjs',
+      'project.json'
+    ]);
   });
 });
 

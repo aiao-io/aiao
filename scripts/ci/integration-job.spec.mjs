@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 /**
- * `test-integration`（要 Docker 的集成用例：rx-collaboration 与模板的订单包）进 PR CI 的接线：setup 按任务级 affected 算出项目集，
+ * `test-integration`（要 Docker 的集成用例：rx-collaboration 与模板的订单包、商城服务）进 PR CI 的接线：setup 按任务级 affected 算出项目集，
  * 单开的 integration job 跑它，gate 把它算进必过项。此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
  * 协作包的 `test-deno`（身份核对的用例在 Deno 与 Edge Runtime 里各跑一遍）也在这个 job 里：它要的镜像这里本来就拉。
  */

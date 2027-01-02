@@ -23,7 +23,7 @@ const op = (overrides: Partial<OperationRecord>): OperationRecord => ({
 });
 
 /** 商城的迁移：购物车的上限由里面的触发器拒绝。 */
-const migrations = join(import.meta.dirname, '../../../../../../packages/rx-collaboration/shop/migrations');
+const migrations = join(import.meta.dirname, '../../../../../packages/shop-server/shop/migrations');
 /** 不会按记录退回用户端的一条：写同步日志时才报，整批推送失败，走的是推送失败的提示。 */
 const wholePush = 'cart deletes of missing rows are limited to % per minute';
 

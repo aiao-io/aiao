@@ -12,6 +12,9 @@ describe('入口核对：没有任何入口绕过安装清单（ADMIN-US-281 AC#
       'packages/orders/src',
       'packages/orders/tests',
       'packages/shop-server/src',
+      'packages/shop-server/shop',
+      'packages/shop-server/tests',
+      'packages/shop-server/bench',
       'scripts',
       'deploy/scripts'
     ];

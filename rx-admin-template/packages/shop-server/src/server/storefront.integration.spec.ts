@@ -1,20 +1,18 @@
 import { junctionEntityId } from '@aiao/rx';
-import { createHash, randomUUID } from 'node:crypto';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../model.js';
-import { rolePresets } from '../roles.js';
-import { assetSchema } from '../schema.testing.js';
-import { CollaborationRepository } from './repository.js';
-import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
-import { cartPayload, logLock, pushCart, queuedBehind } from './storefront-cart.testing.js';
-import { joinTeam } from './team-members.testing.js';
+import { CollaborationRepository, rolePresets, type Identity } from '@aiao/rx-collaboration/server';
 import {
+  assetSchema,
+  joinTeam,
   registerUsers,
   rerunProductMigrationsOn,
   startTestDatabase,
   type TestDatabase
-} from './test-database.testing.js';
+} from '@aiao/rx-collaboration/testing/server';
+import { createHash, randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readShopMigrations, shopApplication, withShop } from './shop-application.testing.js';
+import { cartPayload, logLock, pushCart, queuedBehind } from './storefront-cart.testing.js';
 
 /**
  * ADMIN-US-285 / ADMIN-US-286 的服务端：购物车直写在个人分区（迁移 202612130285），下单与取消是服务端命令、订单副本回到个人分区

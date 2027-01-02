@@ -69,11 +69,12 @@ describe('产品根提到仓库根（T31）', () => {
     assert.equal(read(files, 'apps/angular/project.json').sourceRoot, 'apps/angular/src');
   });
 
-  it('文档与部署证据不在这一步改，只在本仓库有用的检查也不改', () => {
+  it('文档、部署证据与商城旧版文件的来源不在这一步改，只在本仓库有用的检查也不改', () => {
     const [before, after] = [product(), hoist(product())];
     for (const file of [
       'README.md',
       'deploy/evidence/2026/run.json',
+      'packages/shop-server/tests/fixtures/shop-releases/releases.json',
       'scripts/check-boundary.mjs',
       'scripts/standalone/check.mjs'
     ])

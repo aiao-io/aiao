@@ -104,14 +104,10 @@ const templateReads = (path: string, source: string): string[] =>
 describe('协作包不读管理端模板的文件：模板依赖协作包，不反过来', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   /** 从 git 历史取手写迁移和旧版的安装文件，或写明它们的来源，路径以当时的仓库为准。 */
-  const history = [
-    'scripts/sql-templates-parity.mjs',
-    'src/server/released-install.testing.ts',
-    'tests/fixtures/shop-releases/releases.json'
-  ];
+  const history = ['scripts/sql-templates-parity.mjs', 'src/server/released-install.testing.ts'];
 
   it('源码、脚本、用例与项目配置里都没有指向模板目录的路径', () => {
-    const files = ['src', 'scripts', 'shop', 'tests', 'bench'].flatMap(directory =>
+    const files = ['src', 'scripts', 'tests', 'bench'].flatMap(directory =>
       readdirSync(`${root}${directory}`, { recursive: true, encoding: 'utf8' })
         .map(path => `${directory}/${path.replaceAll('\\', '/')}`)
         .filter(path => /\.(?:ts|mts|mjs|js|json)$/.test(path) && path !== 'tests/test-inputs.spec.ts')

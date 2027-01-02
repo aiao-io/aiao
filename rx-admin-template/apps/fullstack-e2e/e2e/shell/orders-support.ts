@@ -1,4 +1,4 @@
-import type { Permission, RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
+import { fixtures, requireSingleWorker, type Permission, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, type APIRequestContext, type Browser, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { expectActionIcon } from '../app/app-support.js';
@@ -22,6 +22,57 @@ import {
  * 订单页使用三端 EntityList，订单操作由协作包提供；订单只经服务端的订单命令 `admin_order_command()` 写入，
  * 服务端的订单与日志以页面里的会话经 PostgREST 读（读按工作台分区）。
  */
+
+/** 夹具写入的一张用户订单（ADMIN-US-287）。 */
+export interface CustomerOrderFixture {
+  id: string;
+  number: string;
+  amount: number;
+  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
+  note?: string;
+  /** 下单人：一个真实账号（角色夹具的 `extra`，不是工作台成员） */
+  customerId: string;
+  /** 下单人的脱敏邮箱 */
+  customerEmail: string;
+  items: { id: string; name: string; unitPrice: number; quantity: number }[];
+}
+
+/**
+ * 以服务端身份写入用户下的订单（`/__customer-orders`，ADMIN-US-287 的夹具）：管理端的订单命令不接受来源与下单人，用户端的下单命令归
+ * ADMIN-US-286，用例借它造出带下单人的订单。只有本机隔离栈提供。
+ */
+export async function customerOrders(
+  request: APIRequestContext,
+  workbench: RoleFixture['workbench'],
+  orders: readonly CustomerOrderFixture[]
+): Promise<void> {
+  const query = new URLSearchParams({
+    teamId: workbench.teamId,
+    appId: workbench.appId,
+    orders: JSON.stringify(orders)
+  });
+  const response = await request.get(`${fixtures}/__customer-orders?${query.toString()}`, { timeout: 60_000 });
+  expect(response.ok(), `Customer orders: ${response.status()} ${await response.text()}`).toBe(true);
+}
+
+/** 订单命令的上限（ADMIN-US-284 AC#23）：一张订单至多几条订单项、单行数量的上限。 */
+interface OrderLimits {
+  items?: number;
+  quantity?: number;
+}
+
+/**
+ * 调整订单命令的上限（`/__order-limits`，ADMIN-US-284 AC#23 的夹具）：没给的一项取默认值，不给参数即恢复默认（一张订单至多 20 条订单项、
+ * 单行数量至多 999）。整个栈共用一份，调低的用例带 `exclusive` 标签、在 `finally` 里恢复默认。只有本机隔离栈提供。
+ */
+export async function orderLimits(request: APIRequestContext, limits: OrderLimits = {}): Promise<void> {
+  requireSingleWorker('Changing the order limits');
+  const query = new URLSearchParams(
+    Object.entries(limits).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
+  );
+  const response = await request.get(`${fixtures}/__order-limits?${query.toString()}`, { timeout: 60_000 });
+  expect(response.ok(), `Order limits: ${response.status()} ${await response.text()}`).toBe(true);
+}
 
 export const ordersPage = (page: Page) => page.getByTestId('orders-page');
 

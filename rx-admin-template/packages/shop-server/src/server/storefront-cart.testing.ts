@@ -1,8 +1,8 @@
+import { type Identity } from '@aiao/rx-collaboration/server';
+import { asCaller, type Outcome } from '@aiao/rx-collaboration/testing/server';
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { expect, vi } from 'vitest';
-import type { Identity } from '../model.js';
-import { asCaller, type Outcome } from './as-caller.testing.js';
 
 /**
  * 购物车集成用例共用的写法（ADMIN-US-285）：按用户端的样子拼一批购物车改动，再经平台的推送入口推上去。

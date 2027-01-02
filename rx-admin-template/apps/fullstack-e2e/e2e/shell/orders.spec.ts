@@ -1,4 +1,4 @@
-import { customerOrders, exclusive, orderLimits, roleFixture } from '@aiao/rx-collaboration/testing/e2e';
+import { exclusive, roleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
@@ -28,6 +28,7 @@ import {
   cell,
   count,
   createOrder,
+  customerOrders,
   detailItems,
   editOrder,
   historyButton,
@@ -36,6 +37,7 @@ import {
   openDetail,
   openOrders,
   orderCommand,
+  orderLimits,
   orderLog,
   ordersPage,
   pullOrders,

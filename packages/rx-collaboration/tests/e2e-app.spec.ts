@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import { checkE2eApp, loadE2eApp, loadFixtures } from '../scripts/e2e-app.mjs';
-import { shopApplication } from '../src/server/shop-application.testing.js';
 
 /** 全栈用例的应用配置（`scripts/e2e-app.mjs`）：写错的一项在起栈之前就报出来，不等到用例打不开页面。 */
 const app = {
@@ -14,6 +16,8 @@ const app = {
   reportCheck: '/app/check.mjs'
 };
 const [service] = app.services;
+const scratch = await mkdtemp(path.join(tmpdir(), 'collaboration-e2e-app-'));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 describe('全栈用例的应用配置', () => {
   it('合格的配置原样返回', () => {
@@ -72,7 +76,9 @@ describe('全栈用例的应用配置', () => {
   });
 
   it('应用的夹具：载入登记的模块，取它默认导出的函数；导出的不是函数时报错', async () => {
-    expect(await loadFixtures({ ...app, fixtures: `${shopApplication}/fixtures.mjs` })).toBeTypeOf('function');
+    const fixtures = path.join(scratch, 'fixtures.mjs');
+    await writeFile(fixtures, 'export default () => ({ routes: {} });\n');
+    expect(await loadFixtures({ ...app, fixtures })).toBeTypeOf('function');
     const other = new URL('../../../apps/rx-collaboration-e2e/e2e-app.mjs', import.meta.url).pathname;
     await expect(loadFixtures({ ...app, fixtures: other })).rejects.toThrow(/default export .* must be a function/);
   });

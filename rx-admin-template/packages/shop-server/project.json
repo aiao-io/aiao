@@ -13,7 +13,16 @@
       },
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["production", "^production"],
+      "inputs": [
+        "production",
+        "^production",
+        "!{projectRoot}/shop/**/*",
+        "!{projectRoot}/src/server/**/*",
+        "!{projectRoot}/src/**/*.testing.ts",
+        "!{projectRoot}/tests/**/*",
+        "!{projectRoot}/bench/**/*",
+        "!{projectRoot}/vitest*.config.mts"
+      ],
       "outputs": ["{projectRoot}/dist", "{projectRoot}/supabase/functions/admin-shop/dist"],
       "metadata": {
         "description": "Bundle the shop service into self-contained files: dist/index.js (library) and dist/main.js (Node process), plus the Supabase Edge Function bundle under supabase/functions/admin-shop/dist"
@@ -36,6 +45,39 @@
       "dependsOn": ["^build"],
       "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
       "inputs": ["default", "^production"]
+    },
+    "test-integration": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rx-admin-template/schema/collaboration-schema.json",
+        "{workspaceRoot}/packages/rx-collaboration/src/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/scripts/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/supabase/**/*",
+        "{workspaceRoot}/docker/sql/**/*"
+      ],
+      "options": {
+        "cwd": "rx-admin-template/packages/shop-server",
+        "command": "vitest run --config vitest.integration.config.mts"
+      },
+      "metadata": {
+        "description": "商城的迁移、购物车、订单、结算与公开目录在真正的 PostgreSQL 上的用例（要 Docker），连同从 0.0.32、0.0.33 装过商城的库升级"
+      }
+    },
+    "benchmark-append-lock": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "rx-admin-template/packages/shop-server",
+        "command": "vitest run --config vitest.bench.config.mts"
+      },
+      "metadata": {
+        "description": "根 roadmap 批次 23 副线「全库咨询锁的并发基准」：一次性库上并发跑购物车推送、结算与取消、成员建单与发布合并，按并发数逐档记吞吐、耗时分位与排日志锁（rx_change_serialize_append）的时间；参数见 bench/append-lock.bench.ts，不进 test / test-integration"
+      }
     }
   }
 }

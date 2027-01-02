@@ -1,9 +1,8 @@
+import { platformSqlDirectory, readMigrations } from '@aiao/rx-collaboration/server';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
-import { platformSqlDirectory } from './install.js';
-import { readMigrations } from './migrate.js';
 
 /** 商城的应用目录：商品目录、订单与购物车的迁移、安装基线与回滚说明。要商城的用例安装与核对时都显式给出它。 */
 export const shopApplication = fileURLToPath(new URL('../../shop', import.meta.url));

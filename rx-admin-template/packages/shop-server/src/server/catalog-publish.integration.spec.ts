@@ -1,30 +1,30 @@
-import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { diffRecords } from '../changes.js';
-import { taskCommit } from '../commit.testing.js';
 import {
   CollaborationError,
-  type Command,
-  type DataRow,
+  CollaborationRepository,
+  diffRecords,
+  parseSchemaManifest,
+  rolePresets,
   type Identity,
-  type Records,
-  type SchemaManifest,
-  type Value
-} from '../model.js';
-import { rolePresets } from '../roles.js';
-import { parseSchemaManifest } from '../schema.js';
-import { entryCommands } from './entry-commands.testing.js';
-import type { CommandExecutor } from './local-commands.js';
-import { CollaborationRepository } from './repository.js';
-import { shopApplication, withShop } from './shop-application.testing.js';
-import { joinTeam } from './team-members.testing.js';
+  type SchemaManifest
+} from '@aiao/rx-collaboration/server';
 import {
+  entryCommands,
+  joinTeam,
   registerUsers,
   rerunProductMigrationsOn,
   startTestDatabase,
-  type TestDatabase
-} from './test-database.testing.js';
+  taskCommit,
+  type Command,
+  type CommandExecutor,
+  type DataRow,
+  type Records,
+  type TestDatabase,
+  type Value
+} from '@aiao/rx-collaboration/testing/server';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { shopApplication, withShop } from './shop-application.testing.js';
 
 /**
  * ADMIN-US-282：商品仅经变更请求进主干，公开商品随合并发布到只读的公开投影（迁移 202612130282）。合并都经协作引擎以真实命令执行。
@@ -200,7 +200,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-catalog-publish', poolSize: 8, installOptions: withShop });
   await registerUsers(db, [admin, editor, reviewer, merger, viewer, outsider]);
   schema = parseSchemaManifest(
-    JSON.parse(await readFile(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
+    JSON.parse(await readFile(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   repository = new CollaborationRepository(db.pool);
   commands = entryCommands(db.pool);

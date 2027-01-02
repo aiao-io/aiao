@@ -54,8 +54,8 @@ const snapshot = (registrations: Record<string, RegistrationEntry>): InstallSnap
   memberGuards: {}
 });
 const product = {
-  'public.CartItem': { table: 'public.storefront_cart_items', bucketColumn: 'rx_bucket' },
-  'public.PublishedCatalogItem': { table: 'public.published_catalog_items', bucketColumn: 'rx_bucket' }
+  'public.SampleNote': { table: 'public.sample_notes', bucketColumn: 'rx_bucket' },
+  'public.SampleComment': { table: 'public.sample_comments', bucketColumn: 'rx_bucket' }
 };
 
 describe('安装集核对：同步登记与种子数据（AC#2）', () => {
@@ -76,20 +76,18 @@ describe('安装集核对：同步登记与种子数据（AC#2）', () => {
   });
 
   it('登记的分区范围不一致时同时指出实际与预期范围', () => {
-    const registration = product['public.CartItem'];
-    const scoped = (bucketScope: string) => snapshot({ 'public.CartItem': { ...registration, bucketScope } });
+    const registration = product['public.SampleNote'];
+    const scoped = (bucketScope: string) => snapshot({ 'public.SampleNote': { ...registration, bucketScope } });
     expect(compareInstallSet(scoped('user'), scoped('public'), [])).toEqual([
-      expect.stringContaining(
-        'scope public instead of table public.storefront_cart_items, bucket column rx_bucket, scope user'
-      )
+      expect.stringContaining('scope public instead of table public.sample_notes, bucket column rx_bucket, scope user')
     ]);
   });
 
   it('安装集的登记缺了或改了表与分区列：逐个指出', () => {
-    const actual = snapshot({ 'public.CartItem': { table: 'public.storefront_cart_items', bucketColumn: null } });
+    const actual = snapshot({ 'public.SampleNote': { table: 'public.sample_notes', bucketColumn: null } });
     expect(compareInstallSet(snapshot(product), actual, [])).toEqual([
-      'sync registration public.CartItem differs from the baseline (table public.storefront_cart_items, bucket column none instead of table public.storefront_cart_items, bucket column rx_bucket)',
-      'missing sync registration public.PublishedCatalogItem on table public.published_catalog_items'
+      'sync registration public.SampleNote differs from the baseline (table public.sample_notes, bucket column none instead of table public.sample_notes, bucket column rx_bucket)',
+      'missing sync registration public.SampleComment on table public.sample_comments'
     ]);
   });
 
@@ -581,15 +579,15 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     pullsWithoutMeta: []
   });
 
-  /** 应用挂在主干记录上的两个触发器（构建计划 C15），拿商城的当例子：7 是逐行 BEFORE INSERT，加 16 是 UPDATE，加 8 是 DELETE。 */
-  const catalogTriggers: InstallSnapshot['triggers'] = {
-    'rx_team.records.check_catalog_item': {
-      function: 'admin_private.check_catalog_item()',
+  /** 应用挂在主干记录上的两个触发器（构建计划 C15）：7 是逐行 BEFORE INSERT，加 16 是 UPDATE，加 8 是 DELETE。 */
+  const applicationTriggers: InstallSnapshot['triggers'] = {
+    'rx_team.records.check_sample_item': {
+      function: 'admin_private.check_sample_item()',
       type: 23,
       enabled: true
     },
-    'rx_team.records.publish_catalog_item': {
-      function: 'admin_private.publish_catalog_item()',
+    'rx_team.records.publish_sample_item': {
+      function: 'admin_private.publish_sample_item()',
       type: 29,
       enabled: true
     }
@@ -650,17 +648,17 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
   });
 
   it('挂在 rx_team.records 上的触发器记在基线里，与别的触发器一样核对：缺了、调用的函数不对、不对普通会话生效都报出', () => {
-    const [check, publish] = Object.keys(catalogTriggers);
-    const expected = { ...snapshot({}), triggers: catalogTriggers };
+    const [check, publish] = Object.keys(applicationTriggers);
+    const expected = { ...snapshot({}), triggers: applicationTriggers };
     const found = (triggers: InstallSnapshot['triggers']) =>
       compareInstallSet(expected, { ...snapshot({}), triggers }).sort();
-    expect(found(catalogTriggers)).toEqual([]);
-    expect(found({ [publish]: { ...catalogTriggers[publish], enabled: false } })).toEqual([
+    expect(found(applicationTriggers)).toEqual([]);
+    expect(found({ [publish]: { ...applicationTriggers[publish], enabled: false } })).toEqual([
       `missing trigger ${check}`,
       `trigger ${publish} is disabled`
     ]);
     expect(
-      found({ ...catalogTriggers, [check]: { ...catalogTriggers[check], function: 'admin_private.other()' } })
+      found({ ...applicationTriggers, [check]: { ...applicationTriggers[check], function: 'admin_private.other()' } })
     ).toEqual([`trigger ${check} differs from the baseline`]);
   });
 

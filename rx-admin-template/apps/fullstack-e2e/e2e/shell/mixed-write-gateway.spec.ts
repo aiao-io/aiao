@@ -21,7 +21,7 @@ import { createHash, randomUUID } from 'node:crypto';
 /**
  * 混合写入（ADMIN-EPIC-011）各故事里「绕过界面」的验收：在全栈用例的一次性栈上，以真实账号经网关直接请求 PostgREST
  * （GoTrue 签发的令牌；访客只带公开密钥），裁决全部来自产品迁移 202612130281～202612130286 的行级安全、授权函数与服务端命令，
- * 与 `src/server/{catalog-publish,orders,storefront}.integration.spec.ts` 在数据库层验过的规则同口径。
+ * 与商城服务的 `src/server/{catalog-publish,orders,storefront}.integration.spec.ts` 在数据库层验过的规则同口径。
  * - 数据都经真实的写路径准备：商品经命令入口的合并发布（任务、提交、变更请求、候选、合并），成员的订单经 `admin_order_command`，
  *   用户的购物车经 REST 直写、下单经 `storefront_place_order`。要公开商品或用户订单的用例用栈上部署的那一个工作台（角色夹具
  *   `deployed`），品名各轮不同，用完再经合并撤下，公开投影里不留本轮的商品。

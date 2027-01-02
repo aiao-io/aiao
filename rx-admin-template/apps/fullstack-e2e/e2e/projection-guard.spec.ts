@@ -81,7 +81,7 @@ const writeGrants = () =>
       AND (c.relname LIKE 'admin\\_%' OR c.relname = 'rx_team_refs') AND has_table_privilege(g.grantee, c.oid, p.privilege);`);
 
 /** 商城的迁移：库里装着它，恢复时排在协作包的后面。 */
-const shopMigrations = fileURLToPath(new URL('../../../../packages/rx-collaboration/shop/migrations', import.meta.url));
+const shopMigrations = fileURLToPath(new URL('../../../packages/shop-server/shop/migrations', import.meta.url));
 
 /**
  * 部署手册的恢复顺序（ADMIN-US-281）：先在一个事务里重跑平台的生产权限脚本（收回整库授权对平台日志表、分支表与远端身份表的放宽），

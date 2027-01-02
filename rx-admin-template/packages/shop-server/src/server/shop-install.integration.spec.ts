@@ -1,18 +1,31 @@
+import {
+  CollaborationRepository,
+  generateApplicationBaseline,
+  InstallRefused,
+  readMigrations,
+  verifyInstallSet,
+  type Identity
+} from '@aiao/rx-collaboration/server';
+import {
+  applicationBaselineFile,
+  asCaller,
+  assetSchema,
+  digestOf,
+  installOn,
+  platformScripts,
+  platformTables,
+  productOverrides,
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from '@aiao/rx-collaboration/testing/server';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../model.js';
-import { assetSchema } from '../schema.testing.js';
-import { applicationBaselineFile } from './application.js';
-import { asCaller } from './as-caller.testing.js';
-import { productOverrides, verifyInstallSet } from './install-check.js';
-import { digestOf } from './install-digest.testing.js';
-import { generateApplicationBaseline, InstallRefused, platformScripts } from './install.js';
-import { readMigrations } from './migrate.js';
-import { platformTables } from './platform-sql.js';
-import { CollaborationRepository } from './repository.js';
-import { sampleApplication } from './sample-application.testing.js';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import {
   rollBackShop,
   runPlatformScripts,
@@ -23,13 +36,6 @@ import {
   withShop
 } from './shop-application.testing.js';
 import { cartPayload, cartRowId, pushCart } from './storefront-cart.testing.js';
-import {
-  installOn,
-  registerUsers,
-  rerunProductMigrationsOn,
-  startTestDatabase,
-  type TestDatabase
-} from './test-database.testing.js';
 
 /**
  * 商城当成应用装进库里（US-344 AC#10）：不给它的目录就只装协作包；给了就排在协作包之后装上。旧版装的带商城的库怎么升级，见
@@ -53,6 +59,16 @@ const shopTables = async () =>
       [shopEntities.map(([table]) => table)]
     )
   ).rows.map(({ name }) => name);
+/** 另一个应用的目录：写法合格，登记的实体里没有商城的任何一个。建在临时目录里，由调用者删。 */
+async function otherApplication(): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'other-application-'));
+  const migration = path.join('migrations', shopMigrations[0]);
+  await cp(path.join(shopApplication, migration), path.join(directory, migration));
+  const baseline = JSON.parse(await readFile(applicationBaselineFile(shopApplication), 'utf8')) as object;
+  const empty = Object.fromEntries(Object.keys(baseline).map(section => [section, {}]));
+  await writeFile(applicationBaselineFile(directory), JSON.stringify(empty));
+  return directory;
+}
 const notProductVersion = (signature: string) =>
   `${signature} is not the product migration version (platform SQL ran again without the product migrations?)`;
 
@@ -127,8 +143,10 @@ describe('给了商城的目录', () => {
   }, 180_000);
 
   it('漏给目录、给了别的应用的目录：在执行任何平台脚本之前停止，写明登记过的是哪几个实体，库里没有任何变化', async () => {
+    const other = await otherApplication();
+    onTestFinished(() => rm(other, { recursive: true, force: true }));
     const before = await digestOf(db.pool);
-    for (const options of [{}, { application: sampleApplication }]) {
+    for (const options of [{}, { application: other }]) {
       const refused = await installOn(db.pool, options).catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(InstallRefused);
       expect((refused as InstallRefused).startPoint.kind).toBe('unknown-application');

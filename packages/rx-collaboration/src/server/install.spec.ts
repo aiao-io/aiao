@@ -959,10 +959,10 @@ describe('带应用目录的安装（US-344）', () => {
     ['平台是旧版', olderPlatform()],
     ['团队 SQL 没装齐', { team: teamScripts.slice(0, 3) }]
   ])('库里登记过协作包与应用都不认识的实体（%s）：没有执行任何语句就停下，写明是哪几个、怎么办', async (_case, row) => {
-    const registrations = ['public.CartItem', 'public.SampleNote'];
+    const registrations = ['public.OtherEntity', 'public.SampleNote'];
     const cases = [
-      { application: undefined, unknown: 'public.CartItem, public.SampleNote' },
-      { application: sampleApplication, unknown: 'public.CartItem' }
+      { application: undefined, unknown: 'public.OtherEntity, public.SampleNote' },
+      { application: sampleApplication, unknown: 'public.OtherEntity' }
     ];
     for (const { application, unknown } of cases) {
       const { connection, executed } = fakeConnection(inventoryRow({ admin: true, registrations, ...row }));
