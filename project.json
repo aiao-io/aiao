@@ -1,7 +1,14 @@
 {
   "$schema": "node_modules/nx/schemas/project-schema.json",
-  "// implicitDependencies": "headless-consumer 读四个模型包的构建产物，release-consumers 装小程序适配器，根 package.json 却不依赖它们：缺了这条边，只改这些包的 PR 不会让根项目进 affected，CI extras 也就不跑这两道门禁。target 的 inputs 只管缓存哈希，不参与 affected 判定。",
-  "implicitDependencies": ["rx-adapter-miniprogram", "rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"],
+  "// implicitDependencies": "headless-consumer 读四个模型包与 SQLiteAI 适配器的构建产物，release-consumers 装小程序适配器，根 package.json 却不依赖它们：缺了这条边，只改这些包的 PR 不会让根项目进 affected，CI extras 也就不跑这两道门禁。target 的 inputs 只管缓存哈希，不参与 affected 判定。",
+  "implicitDependencies": [
+    "rx-adapter-miniprogram",
+    "rx-adapter-sqliteai",
+    "rx-model",
+    "rx-model-angular",
+    "rx-model-react",
+    "rx-model-vue"
+  ],
   "name": "@aiao/source",
   "targets": {
     "local-registry": {
@@ -91,6 +98,7 @@
         "{workspaceRoot}/scripts/audit/link-release-peers.mjs",
         "{workspaceRoot}/scripts/examples/ai-local/**/*",
         "{workspaceRoot}/scripts/audit/headless-ui-examples.mjs",
+        "{workspaceRoot}/scripts/audit/sqliteai-bundle.mjs",
         "{workspaceRoot}/scripts/audit/wa-sqlite-bundle.mjs",
         "{workspaceRoot}/scripts/audit/wa-sqlite-integrity.mjs",
         "{workspaceRoot}/scripts/examples/headless-ui/**/*",
@@ -119,6 +127,7 @@
             "rx-vue",
             "rx-adapter-pglite",
             "rx-adapter-sqlite-wasm",
+            "rx-adapter-sqliteai",
             "rx-adapter-wa-sqlite",
             "rx-adapter-miniprogram",
             "rx-plugin-replay",
@@ -153,26 +162,36 @@
       }
     },
     "headless-consumer": {
-      "// cache": "在工作区外用构建产物查三件事：四个 headless 入口的 exports、类型文件和无 VTable 导入；PGlite 适配器的 OPFS 模式在 Vite 开发与生产两种模式下真能打开库；用 esbuild 打包四个模型包的根入口，首屏不带 VTable。",
+      "// cache": "在工作区外用构建产物查四件事：四个 headless 入口的 exports、类型文件和无 VTable 导入；PGlite 适配器的 OPFS 模式在 Vite 开发与生产两种模式下真能打开库；SQLiteAI 适配器用应用自己装的 @sqliteai/sqlite-wasm 同样能打开库；用 esbuild 打包四个模型包的根入口，首屏不带 VTable。",
       "executor": "nx:run-commands",
       "cache": false,
       "inputs": [
         "{workspaceRoot}/scripts/audit/headless-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/lib/vite-consumer.mjs",
         "{workspaceRoot}/scripts/audit/pglite-opfs-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/sqliteai-worker-consumer.mjs",
         "{workspaceRoot}/scripts/audit/model-initial-chunk.mjs",
         "^production"
       ],
       "dependsOn": [
         {
           "target": "build",
-          "projects": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue", "rx-adapter-pglite"]
+          "projects": [
+            "rx-model",
+            "rx-model-angular",
+            "rx-model-react",
+            "rx-model-vue",
+            "rx-adapter-pglite",
+            "rx-adapter-sqliteai"
+          ]
         }
       ],
       "options": {
         "commands": [
           "node scripts/audit/headless-consumer.mjs",
           "node scripts/audit/model-initial-chunk.mjs",
-          "node scripts/audit/pglite-opfs-consumer.mjs"
+          "node scripts/audit/pglite-opfs-consumer.mjs",
+          "node scripts/audit/sqliteai-worker-consumer.mjs"
         ],
         "parallel": false
       }

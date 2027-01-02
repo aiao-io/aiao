@@ -43,7 +43,7 @@
   "peerDependencies": {
     "react": "^19.3.0",
     "rxjs": "^7.8.2",
-    "@aiao/rx-i18n": "workspace:^"
+    "@aiao/rx-i18n": "workspace:*"
   },
   "devDependencies": {
     "react": "^19.3.1",

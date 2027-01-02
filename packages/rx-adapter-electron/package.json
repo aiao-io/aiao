@@ -69,12 +69,12 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-sqlite-core": "workspace:^",
-    "@aiao/utils": "workspace:^"
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
+    "@aiao/utils": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-adapter-pglite": "workspace:^",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
     "@electric-sql/pglite": "0.5.12"
   },
   "peerDependenciesMeta": {

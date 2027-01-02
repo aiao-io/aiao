@@ -7,7 +7,7 @@
 遵循 [semver 2.0](https://semver.org/)。当前处于 `0.x`，公开 API 尚未冻结。已发布版本与下一次迁移基线统一见 [release-plan](release-plan.md)，不在策略文档重复维护。1.0 发布即进入稳定维护。
 
 所有 `@aiao/*` 采用 Nx **fixed release group**，工作区内同号（`nx.json` › `release.projects: ["packages/*"]`）。
-包之间的依赖写 `workspace:^`，`pnpm pack` / `pnpm publish` 时改写成 `^<版本>`；核心 `@aiao/rx` 一律放 peer。各版本号下 `^` 放行的范围、使用方怎么装和升级，见[对外页「包之间的依赖」](../website/docs/versioning.md#包之间的依赖)。
+包之间的依赖写 `workspace:*`，`pnpm pack` / `pnpm publish` 时改写成精确版本（owner 2027-01-01 定，此前是 `workspace:^`；理由见 [US-602 依赖写法](stories/tooling/US-602-ai-comprehensible-artifacts.md#技术笔记)）；核心 `@aiao/rx` 一律放 peer。源码写法由 `pnpm audit:package-graph` 守，产物由 `release-pack` 与 `release-consumers` 守。第三方依赖不受这条约束。使用方怎么装和升级，见[对外页「包之间的依赖」](../website/docs/versioning.md#包之间的依赖)。
 同号不等于所有包的每个历史版本都已发布；产物与登记偏差见 [release-plan 开项：版本漂移](release-plan.md#开项版本漂移)。
 
 ## 2. 公开 API 范围

@@ -77,8 +77,8 @@
     ]
   },
   "dependencies": {
-    "@aiao/rx-adapter-encrypted": "workspace:^",
-    "@aiao/utils": "workspace:^",
+    "@aiao/rx-adapter-encrypted": "workspace:*",
+    "@aiao/utils": "workspace:*",
     "@electric-sql/pglite": "0.5.12",
     "rxjs": "^7.8.2",
     "type-fest": "^5.10.0"
@@ -92,8 +92,8 @@
     "@aiao/rx-test": "workspace:*"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^",
-    "@aiao/rx-plugin-tree": "workspace:^"
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-plugin-tree": {

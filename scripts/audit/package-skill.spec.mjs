@@ -134,7 +134,7 @@ function releaseScaleKnowledge() {
     ].includes(scenario.id)
   );
   value.sample = {
-    install: 'pnpm add @aiao/rx@^0.0.28 @aiao/rx-adapter-pglite@^0.0.28 @aiao/rx-plugin-history@^0.0.28',
+    install: 'pnpm add --save-exact @aiao/rx@0.0.28 @aiao/rx-adapter-pglite@0.0.28 @aiao/rx-plugin-history@0.0.28',
     devInstall: 'pnpm add -D typescript@~6.0.3 @types/node@^26.0.0 @types/emscripten@^1.41.6',
     compilerOptions: {
       target: 'ES2022',

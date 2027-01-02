@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import semver from 'semver';
 import { scanPackages } from './package-discovery.mjs';
 import {
-  firstIncompatibleVersion,
+  inexactSiblings,
   install,
+  nextVersion,
   platformClosure,
   resolveReleaseProjects,
   run,
@@ -67,11 +67,11 @@ test('平台闭包沿依赖与必需的 peer 走到底，可选 peer 不算', as
     'packages/a/package.json': {
       name: '@aiao/a',
       version: '1.0.0',
-      dependencies: { '@aiao/b': 'workspace:^', pg: '^8.0.0' },
-      peerDependencies: { '@aiao/c': 'workspace:^', '@aiao/d': 'workspace:^', rxjs: '^7.0.0' },
+      dependencies: { '@aiao/b': 'workspace:*', pg: '^8.0.0' },
+      peerDependencies: { '@aiao/c': 'workspace:*', '@aiao/d': 'workspace:*', rxjs: '^7.0.0' },
       peerDependenciesMeta: { '@aiao/d': { optional: true } }
     },
-    'packages/b/package.json': { name: '@aiao/b', version: '1.0.0', peerDependencies: { '@aiao/c': 'workspace:^' } },
+    'packages/b/package.json': { name: '@aiao/b', version: '1.0.0', peerDependencies: { '@aiao/c': 'workspace:*' } },
     'packages/c/package.json': { name: '@aiao/c', version: '1.0.0' },
     'packages/d/package.json': { name: '@aiao/d', version: '1.0.0' }
   });
@@ -80,18 +80,24 @@ test('平台闭包沿依赖与必需的 peer 走到底，可选 peer 不算', as
   assert.throws(() => names(['@aiao/missing']), /@aiao\/missing/);
 });
 
-test('不兼容的核心版本落在 `^<版本>` 之外，候选版也算得出来', () => {
-  const expected = {
-    '0.0.33': '0.0.34',
-    '0.0.34-rc.1': '0.0.35',
-    '0.1.0-rc.1': '0.2.0',
-    '0.1.0': '0.2.0',
-    '1.2.3': '2.0.0'
+test('紧挨着的下一个版本：候选版加候选号，正式版加补丁号', () => {
+  const expected = { '0.0.33': '0.0.34', '0.1.0-rc.1': '0.1.0-rc.2', '0.1.0': '0.1.1', '1.2.3': '1.2.4' };
+  for (const [version, next] of Object.entries(expected)) assert.equal(nextVersion(version), next, version);
+});
+
+test('产物里 @aiao/* 的安装边只认本次发布的精确版本，第三方依赖与开发依赖不管', () => {
+  const manifest = {
+    name: '@aiao/a',
+    version: '0.1.0',
+    dependencies: { '@aiao/b': '0.1.0', pg: '^8.0.0' },
+    optionalDependencies: { '@aiao/c': '0.1.0' },
+    peerDependencies: { '@aiao/rx': '0.1.0', rxjs: '^7.0.0' },
+    devDependencies: { '@aiao/rx-test': '^0.0.1' }
   };
-  for (const [version, incompatible] of Object.entries(expected)) {
-    assert.equal(firstIncompatibleVersion(version), incompatible, version);
-    assert.ok(!semver.satisfies(incompatible, `^${version}`), version);
-  }
+  assert.deepEqual(inexactSiblings(manifest), []);
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
+    for (const range of ['^0.1.0', '~0.1.0', '>=0.1.0', '*', '0.1.1'])
+      assert.deepEqual(inexactSiblings({ ...manifest, [field]: { '@aiao/d': range } }), [`${field}.@aiao/d: ${range}`]);
 });
 
 /** 打一个最小的包：`source` 是它唯一的模块。 */

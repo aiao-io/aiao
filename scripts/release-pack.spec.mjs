@@ -23,7 +23,7 @@ function tarballOf(manifest) {
 }
 
 test('清单里的一项：名字、版本、文件名与 sha512', async () => {
-  const file = tarballOf({ ...source, dependencies: { '@aiao/utils': '^0.1.0' } });
+  const file = tarballOf({ ...source, dependencies: { '@aiao/utils': '0.1.0' } });
   assert.deepEqual(await describeRelease(file, source), {
     ...source,
     file: 'aiao-rx-0.1.0.tgz',
@@ -31,11 +31,15 @@ test('清单里的一项：名字、版本、文件名与 sha512', async () => {
   });
 });
 
-test('产物里还有 workspace:、版本不对、标着 private、有不来自 registry 的依赖：都停下', async () => {
+test('产物里还有 workspace:、版本不对、标着 private、兄弟包不是精确版本、有不来自 registry 的依赖：都停下', async () => {
   for (const [change, message] of [
     [{ peerDependencies: { '@aiao/utils': 'workspace:^' } }, /还有 workspace:/],
     [{ version: '0.0.9' }, /里是 @aiao\/rx@0\.0\.9，应当是 @aiao\/rx@0\.1\.0/],
     [{ private: true }, /标着 private/],
+    [
+      { dependencies: { '@aiao/utils': '^0.1.0' }, peerDependencies: { '@aiao/rx-plugin-tree': '0.1.1' } },
+      /@aiao\/rx@0\.1\.0 依赖的平台包不是精确的 0\.1\.0：dependencies\.@aiao\/utils: \^0\.1\.0、peerDependencies\.@aiao\/rx-plugin-tree: 0\.1\.1/
+    ],
     [
       { dependencies: { foo: 'https://example.com/foo.tgz' } },
       /@aiao\/rx@0\.1\.0 有不能从 registry 装的依赖：dependencies\.foo: https:\/\/example\.com\/foo\.tgz/

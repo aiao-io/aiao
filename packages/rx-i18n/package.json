@@ -67,6 +67,6 @@
     "vitest": "4.1.12"
   },
   "peerDependencies": {
-    "@aiao/rx": "workspace:^"
+    "@aiao/rx": "workspace:*"
   }
 }

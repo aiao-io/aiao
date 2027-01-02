@@ -68,15 +68,15 @@ test('parseArgs：未知参数抛错', () => {
 });
 
 test('topologicalOrder：依赖先于依赖者', () => {
-  const packages = [record('@aiao/rx', { dependencies: { '@aiao/utils': 'workspace:^' } }), record('@aiao/utils', {})];
+  const packages = [record('@aiao/rx', { dependencies: { '@aiao/utils': 'workspace:*' } }), record('@aiao/utils', {})];
   const names = topologicalOrder(packages).map(pkg => pkg.name);
   assert.ok(names.indexOf('@aiao/utils') < names.indexOf('@aiao/rx'));
 });
 
 test('topologicalOrder：跨层依赖深度优先展开', () => {
   const packages = [
-    record('@aiao/rx-angular', { peerDependencies: { '@aiao/rx': 'workspace:^' } }),
-    record('@aiao/rx', { dependencies: { '@aiao/utils': 'workspace:^' } }),
+    record('@aiao/rx-angular', { peerDependencies: { '@aiao/rx': 'workspace:*' } }),
+    record('@aiao/rx', { dependencies: { '@aiao/utils': 'workspace:*' } }),
     record('@aiao/utils', {})
   ];
   const names = topologicalOrder(packages).map(pkg => pkg.name);
@@ -323,8 +323,8 @@ async function runPublish({
     const commitVersion = value => {
       const dependencies = {
         utils: {},
-        rx: { '@aiao/utils': 'workspace:^' },
-        'rx-angular': { '@aiao/rx': 'workspace:^' }
+        rx: { '@aiao/utils': 'workspace:*' },
+        'rx-angular': { '@aiao/rx': 'workspace:*' }
       };
       for (const [name, edges] of Object.entries(dependencies)) {
         const manifest = { name: `@aiao/${name}`, version: value, dependencies: edges };

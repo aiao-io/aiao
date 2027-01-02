@@ -42,7 +42,7 @@
     }
   },
   "peerDependencies": {
-    "@aiao/rx-plugin-replay": "workspace:^",
+    "@aiao/rx-plugin-replay": "workspace:*",
     "react": "^19.3.0"
   },
   "devDependencies": {
