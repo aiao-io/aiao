@@ -51,7 +51,7 @@ CI 的 `lint + typecheck` job 每轮都会执行。表格里各 spec 那一行�
 | [ci/flaky-tests.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)              | CI `e2e` 与 `gate` job                       | 在运行摘要里列出靠重试才通过的 e2e 用例，不影响红绿                                                           | 见脚本头注释                                                                            |
 | [ci/flaky-reporter.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)           | CI `e2e` job                                 | Playwright 报告器，记下每条用例的每次尝试，失败只留脱敏后的第一行                                             | 由 `PW_TEST_REPORTER` 附加                                                              |
 | [ci/flaky-*.spec.mjs](#ciflaky-testsmjs-与-ciflaky-reportermjs)             | 改上面两个脚本、升级 Playwright 后           | Node test runner，真跑 Playwright（不开浏览器）/ 脱敏 / 跨遍累计次数 / 工作流接线                             | `node --test "scripts/ci/flaky-*.spec.mjs"`                                             |
-| `ci/template-root-files.mjs`                                                | 在仓库根、`scripts/`、`.github/` 新增文件时  | 管理台模板搬到自己的仓库时，模板目录之外的每个文件去哪里；没登记的由 `pnpm test-scripts` 报出来               | 往 `notCarried` 加一行，见脚本头注释                                                    |
+| [ci/template-root-files.mjs](#citemplate-root-filesmjs)                     | 在仓库根、`scripts/`、`.github/` 等处加文件  | 管理台模板搬到自己的仓库时，模板目录之外的每个文件去哪里；没登记的由 `pnpm test-scripts` 报出来               | 往 `notCarried` 加一行，见下文                                                          |
 | [ci/probe-nx-cloud.mjs](#ciprobe-nx-cloudmjs)                               | 手动（CI 已下线，云关停中）                  | 探测 Nx Cloud `/nx-cloud/ping`，fail-closed 输出 `NX_NO_CLOUD`                                                | `node scripts/ci/probe-nx-cloud.mjs`                                                    |
 | [ci/probe-nx-cloud.spec.mjs](#ciprobe-nx-cloudspecmjs)                      | 改 Cloud 探测分类后                          | Node test runner，覆盖 2xx / FREE plan / 401 / 超时 / 缺 id                                                   | `node --test scripts/ci/probe-nx-cloud.spec.mjs`                                        |
 | [runner.mjs](#runnermjs)                                                    | 内部依赖                                     | `spawn` 封装：彩色错误打印、参数透传                                                                          | `import { run } from './runner.mjs'`                                                    |
@@ -476,6 +476,15 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   而这里的路径由 CI 在运行时给出，不该影响任务的缓存。`PW_TEST_REPORTER` 没有写进 Playwright 的文档，
   由 `flaky-reporter.spec.mjs` 真跑一遍钉住，升级后失效会红在那里。
 - **脱敏**：仓库是公开的。报告器落盘之前就只留第一行、盖住口令、令牌、连接串与网址查询串，再截到 160 字。
+
+### `ci/template-root-files.mjs`
+
+管理台模板（`rx-admin-template/`）要搬到自己的仓库，模板目录之外的每个文件到时去哪里，都登记在这里。
+报错里写着要加哪一行：多半和模板无关，加到 `notCarried`；模板用得到的另有两处，照报错里的说明选。
+
+- 新增了会报的：仓库根、`scripts/`、`scripts/ci/`、`.github/`、`patches/`、`tools/`。
+- 新增了不会报的：登记成一整个目录、或者结尾是 `*` 的。`scripts/audit/`、`.github/workflows/`、`.github/actions/` 都是整个登记的，
+  给模板的 CI 加在这三处的文件，要自己登记到 `writtenLater`。
 
 ### `ci/probe-nx-cloud.mjs`
 

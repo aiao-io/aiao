@@ -22,14 +22,31 @@ const files = [
   'scripts/release-downstream/github.mjs'
 ];
 
-test('管理台模板之外的每个已提交文件都写明了模板搬走时的去向，清单里没有过时的路径', () => {
-  const tracked = execFileSync('git', ['ls-files', '-z', '--', '.', ':(exclude)rx-admin-template'], {
+/** 模板目录之外的全部已提交文件。 */
+const tracked = () =>
+  execFileSync('git', ['ls-files', '-z', '--', '.', ':(exclude)rx-admin-template'], {
     cwd: fileURLToPath(root),
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024
-  });
-  const problems = rootFileProblems(tracked.split('\0').filter(Boolean));
+  })
+    .split('\0')
+    .filter(Boolean);
+
+test('管理台模板之外的每个已提交文件都写明了模板搬走时的去向，清单里没有过时的路径', () => {
+  const problems = rootFileProblems(tracked());
   assert.equal(problems.length, 0, problems.join('\n\n'));
+});
+
+test('补丁、ESLint 配置与 CI 脚本里常有模板要用的：新增的逐个点名，不会归进一整个目录里', () => {
+  const added = ['patches/vite@8.4.2.patch', 'scripts/ci/template-e2e-shards.mjs', 'tools/eslint/vue-flat-config.mjs'];
+  const problems = rootFileProblems([...tracked(), ...added]);
+  assert.equal(problems.length, 1, problems.join('\n\n'));
+  for (const file of added) assert.ok(problems[0].includes(`'${file}'`), problems[0]);
+});
+
+test('新仓库的 CI 要照着写的用例归 T34：集成任务的接线，与改哪些文件会选中哪些任务', () => {
+  for (const name of ['integration-job', 'affected-inputs'])
+    assert.equal(destinations.find(({ path }) => path === `scripts/ci/${name}.spec.mjs`)?.task, 'T34', name);
 });
 
 test('每条都写了原因；留给后面任务写的，任务号在拆分计划里有', async () => {
@@ -47,13 +64,18 @@ test('写得更深的一条优先，结尾的 * 管同一开头的一批', () =>
   assert.deepEqual(rootFileProblems(files, listed), []);
 });
 
-test('多一个没登记的根文件：点名它，写出要加哪一行、加到哪个文件', () => {
+test('多一个没登记的根文件：点名它，写出要加哪一行、加到哪个文件；模板用得到的另有两处', () => {
   const added = ['.npmrc', 'examples/a.ts', 'examples/b/c.ts', 'scripts/new.mjs'];
   const problems = rootFileProblems([...files, ...added], listed);
   assert.equal(problems.length, 1);
   assert.ok(problems[0].includes("{ paths: ['.npmrc', 'examples', 'scripts/new.mjs'], reason: '"), problems[0]);
   assert.match(problems[0], /scripts\/ci\/template-root-files\.mjs 的 notCarried/);
   assert.match(problems[0], /root-config\.mjs 的 carriedFiles/);
+  assert.match(problems[0], /CI.*scripts\/ci\/template-root-files\.mjs 的 writtenLater/);
+  assert.ok(
+    problems[0].includes("{ task: 'T34', paths: ['.npmrc', 'examples', 'scripts/new.mjs'], reason: '"),
+    problems[0]
+  );
 });
 
 test('登记的路径已经没有了，或者里面的文件都另有更深的一条管着：报出它写在哪份清单里', () => {

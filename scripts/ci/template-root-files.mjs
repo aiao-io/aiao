@@ -2,10 +2,14 @@
  * 管理台模板（`rx-admin-template/`）要搬到自己的仓库，模板目录之外的每个已提交文件到时去哪里，都写在这里：带走、照着改写、留给后面的任务在
  * 新仓库里写，或者不带。少登记一个，搬完才发现新仓库缺东西。任务号见 `rx-admin-template/requirements/plans/standalone-repository-tasks.md`。
  *
- * **在仓库根、`scripts/` 或 `.github/` 新增文件时**，多半和模板无关，在 {@link notCarried} 里加一行，写明它是做什么的。
+ * **在仓库根、`scripts/`、`scripts/ci/`、`.github/`、`patches/` 或 `tools/` 新增文件时**，没登记的会报出来。多半和模板无关，在
+ * {@link notCarried} 里加一行，写明它是做什么的。
+ *
+ * 登记的是一整个目录、或者结尾是 `*` 的，里面新增的不会报。`scripts/audit/`、`.github/workflows/` 与 `.github/actions/` 都是整个登记的：
+ * 给模板的 CI 加在这三处的文件，要自己登记到 {@link writtenLater}。
  *
  * 清单放在 `scripts/` 而不是模板目录里：加一行不用跑模板的检查，冻结模板（T30）之后别处也照样能加文件。核对由 `pnpm test-scripts` 跑，
- * 每个 PR 都有，新增的文件当场就会报出来。
+ * 每个 PR 都有，没登记的当场就会报出来。
  */
 import { carriedFiles, rootConfigFiles } from '../../rx-admin-template/scripts/standalone/root-config.mjs';
 
@@ -57,6 +61,11 @@ const writtenLater = [
   },
   {
     task: 'T34',
+    paths: ['scripts/ci/integration-job.spec.mjs'],
+    reason: '集成用例的任务的接线用例：夹具镜像都预先拉好，并入 gate'
+  },
+  {
+    task: 'T34',
     paths: [
       '.github/dependabot.yml',
       '.github/workflows/codeql.yml',
@@ -68,6 +77,7 @@ const writtenLater = [
   {
     task: 'T34',
     paths: [
+      'scripts/ci/affected-inputs.spec.mjs',
       'scripts/ci/plan-e2e-jobs*',
       'scripts/ci/projects-by-target.mjs',
       'scripts/ci/select-run-mode*',
@@ -117,9 +127,22 @@ const notCarried = [
   { paths: ['.vscode'], reason: '编辑器的推荐扩展与调试配置，已经拆出去的几个仓库都没有带' },
   { paths: ['.husky'], reason: '本地提交钩子，现在不校验任何分支；新仓库由 CI 查 PR 标题' },
   { paths: ['.dockerignore'], reason: '构建镜像时跳过的文件，模板不构建镜像' },
-  { paths: ['patches', 'tools'], reason: '模板用不到的补丁、ESLint 配置与升级工具时的说明；用到的已经单独带走' },
+  {
+    paths: [
+      'patches/@easyops-cn__docusaurus-search-local@*',
+      'patches/@tarojs__vite-runner@*',
+      'patches/@vitest__browser-playwright@*',
+      'patches/typedoc@*'
+    ],
+    reason: '官网、小程序、浏览器模式的单测与 API 文档用的补丁，模板用不到'
+  },
+  { paths: ['tools/ai-migrations'], reason: '升级 Nx 时的说明' },
   { paths: ['migrations.json'], reason: '升级 Nx 时自动生成的迁移清单' },
-  { paths: ['project.json'], reason: '本仓库根项目的目标；模板产品根的 project.json 就是新仓库根上的那一份' },
+  {
+    paths: ['project.json'],
+    reason:
+      '本仓库根项目的目标；模板产品根的 project.json 就是新仓库根上的那一份，跑 scripts/ 里用例的 test-scripts 由 T34 在那里另写一个'
+  },
   { paths: ['tsconfig.typedoc.json', 'tsdoc.json'], reason: '公共包的 API 文档' },
   { paths: ['vitest.workspace.ts'], reason: 'Vitest 旧版的写法，内容与带走的 vitest.config.mts 相同' },
   {
@@ -128,7 +151,31 @@ const notCarried = [
   },
   { paths: ['.github/codecov.yml'], reason: '只统计公共包的覆盖率' },
   { paths: ['scripts/README.md'], reason: 'scripts/ 的索引' },
-  { paths: ['scripts/audit', 'scripts/ci'], reason: '平台的门禁与 CI 脚本；模板要用的几个单独登记' },
+  { paths: ['scripts/audit'], reason: '平台的门禁脚本；模板要用的单独登记' },
+  {
+    paths: [
+      'scripts/ci/build-writes-own-dist.spec.mjs',
+      'scripts/ci/plan-test-lanes*',
+      'scripts/ci/run-coverage-suites.spec.mjs',
+      'scripts/ci/run-test-lane*',
+      'scripts/ci/spec-typecheck-dependencies.spec.mjs'
+    ],
+    reason: '单测按耗时分组、公共包的覆盖率，和构建与类型检查不互相重写 dist/ 的核对，都按本仓库的包写的'
+  },
+  {
+    paths: [
+      'scripts/ci/benchmark-isolation.spec.mjs',
+      'scripts/ci/collaboration-benchmark.spec.mjs',
+      'scripts/ci/extras-job.spec.mjs',
+      'scripts/ci/publish-workflow.spec.mjs',
+      'scripts/ci/sql-job.spec.mjs',
+      'scripts/ci/standalone-job.spec.mjs',
+      'scripts/ci/website-pages.spec.mjs'
+    ],
+    reason: '基准、文档与产物、发布、平台 SQL、独立安装检查、官网这几个任务的接线用例，任务本身只在本仓库跑'
+  },
+  { paths: ['scripts/ci/probe-nx-cloud*'], reason: '探测 Nx Cloud，新仓库不连' },
+  { paths: ['scripts/ci/template-root-files*'], reason: '这份清单与它的用例' },
   {
     paths: [
       '.verdaccio',
@@ -218,10 +265,14 @@ function unlistedPath(file, listed) {
 
 function missingProblem(files, listed) {
   const paths = [...new Set(files.map(file => unlistedPath(file, listed)))];
+  const entry = `paths: [${paths.map(path => `'${path}'`).join(', ')}], reason: '写它是做什么的'`;
   return [
-    `没有写明管理台模板搬到自己的仓库时，${paths.join('、')} 去哪里。多半和模板无关，在 ${listFile} 的 notCarried 里加一行：`,
-    `  { paths: [${paths.map(path => `'${path}'`).join(', ')}], reason: '写它是做什么的' }`,
-    `模板自己的构建或检查要用到它时，改为登记在 ${carriedFile} 的 carriedFiles。`
+    `管理台模板（rx-admin-template/）要搬到自己的仓库，没有写明 ${paths.join('、')} 到时去哪里。`,
+    `多半和模板无关，在 ${listFile} 的 notCarried 里加一行：`,
+    `  { ${entry} }`,
+    `模板自己的构建或检查要用到它时（补丁看模板用不用它改的那个包），改为登记在 ${carriedFile} 的 carriedFiles，一个文件一条。`,
+    `只有模板的 CI 要用到它时，登记在 ${listFile} 的 writtenLater，T34 是在新仓库里写 CI 的那个任务：`,
+    `  { task: 'T34', ${entry} }`
   ].join('\n');
 }
 
