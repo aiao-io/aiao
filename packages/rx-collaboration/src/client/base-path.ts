@@ -2,8 +2,9 @@
  * 应用所在的子路径：应用不占站点根（例如部署在 `/admin/`）时，由宿主在启动时登记一次。
  *
  * @remarks
- * 协作包里的站内地址都是路由器用的路径（以 `/` 开头、不带子路径），交给 `navigate` 的也是它。只有两处与浏览器的地址打交道：写进链接、
- * 剪贴板的地址经 {@link siteHref} 补上子路径，从 `location.pathname` 读到的经 {@link routerPath} 去掉子路径。
+ * 协作包里的站内地址都是路由器用的路径（以 `/` 开头、不带子路径），交给 `navigate` 的也是它。只有三处与浏览器的地址打交道：写进链接、
+ * 剪贴板的地址经 {@link siteHref} 补上子路径，从 `location.pathname` 读到的经 {@link routerPath} 去掉子路径，{@link isCurrentAddress} 比较
+ * 要去的地址与浏览器现在的地址。
  * 单独成一个模块、只导入去斜杠的函数：首屏入口与协作界面读到的是同一份登记。
  */
 import { trimTrailingSlashes } from '../trailing-slashes.js';
@@ -42,4 +43,14 @@ export function siteHref(path: string): string {
 export function routerPath(pathname: string): string {
   if (pathname === prefix) return '/';
   return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : pathname;
+}
+
+/**
+ * 浏览器现在是不是就在这个站内地址上：路径、查询与片段都相同，没编码的字符按浏览器写进地址栏的样子比。
+ *
+ * @param path - 以 `/` 开头的路由路径，可带查询与片段
+ * @returns 是否同一个地址；去同一个地址时应替换当前这一条历史，不新增
+ */
+export function isCurrentAddress(path: string): boolean {
+  return new URL(siteHref(path), location.href).href === location.href;
 }

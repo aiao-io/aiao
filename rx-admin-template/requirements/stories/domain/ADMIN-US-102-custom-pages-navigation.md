@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-001
 created: 2026-11-06
-updated: 2026-11-30
+updated: 2027-01-02
 tags: [admin, routing, navigation, customization]
 dependsOn: [ADMIN-US-002]
 capabilities: [rx:US-531, rx:US-532]
@@ -44,7 +44,7 @@ capabilities: [rx:US-531, rx:US-532]
 验收证据（以真实 Dashboard 为验收实例，三端共用的浏览器用例，按用例标题对应）：
 
 - #1：[`dashboard.spec.ts`](../../../apps/fullstack-e2e/e2e/app/dashboard.spec.ts)「移动菜单进入 Dashboard 自动收起，深链刷新后仍可进入实体页」。
-- #2：`dashboard.spec.ts`「桌面菜单、页签、面包屑和命令面板共用 Dashboard 路由」。
+- #2：`dashboard.spec.ts`「桌面菜单、页签、面包屑和命令面板共用 Dashboard 路由」。再点当前这一页的菜单项、页签，或在概览上点品牌，不新增历史：[`admin-shell.spec.ts`](../../../apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)「再点当前这一页的菜单项、页签……」；React 的接线见 `router-navigator.spec.ts`，命令面板选中的记录见三端 `space-page.spec` 同名用例「命令面板选中的记录就在现在这一页……」。
 - #3：[`admin-shell.spec.ts`](../../../apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)「拓展：搜索每页条数即时生效、按应用前缀持久化，刷新保留且可恢复默认」；三端 `app-config.spec.ts` 验证自定义前缀与默认前缀互不覆盖。
 - 复验：`pnpm nx run rx-admin-template-<angular|react|vue>-e2e:e2e`。
 

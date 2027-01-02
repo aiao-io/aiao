@@ -11,7 +11,7 @@ export {
   type AppLocalData,
   type AppLocalDataTexts
 } from './client/app-local-data.js';
-export { routerPath, setBasePath, siteHref } from './client/base-path.js';
+export { isCurrentAddress, routerPath, setBasePath, siteHref } from './client/base-path.js';
 export { carriesInvitation } from './client/invitation-link.js';
 export { mountLogin, type LoginPageOptions } from './client/login-page.js';
 export { loginUrl } from './client/login-url.js';

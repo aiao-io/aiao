@@ -1,6 +1,7 @@
 import { AiaoRx, SyncType } from '@aiao/rx';
 import {
   spaceAccessOf,
+  type bindWorkbenchRecordSource,
   type CollaborationOptions,
   type mountCollaboration,
   type TeamDatabaseFactory
@@ -11,7 +12,7 @@ import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
 import { BrowserPlatformLocation, PlatformLocation } from '@angular/common';
 import { Component, inject, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { NavigationEnd, NavigationSkipped, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationLabels } from '../entities/collaboration-labels';
@@ -38,13 +39,17 @@ const mocks = vi.hoisted(() => ({
   },
   dispose: vi.fn<() => void>(),
   mount: vi.fn<typeof mountCollaboration>(),
+  /** 命令面板记录来源的接线：照常执行，另记下页面交出的导航函数。 */
+  bindRecords: vi.fn<typeof bindWorkbenchRecordSource>(),
   createTeamDatabase: vi.fn<TeamDatabaseFactory>()
 }));
 
 vi.mock('@aiao/rx-collaboration', async importOriginal => {
   const original = await importOriginal<typeof import('@aiao/rx-collaboration')>();
+  mocks.bindRecords.mockImplementation(original.bindWorkbenchRecordSource);
   return {
     ...original,
+    bindWorkbenchRecordSource: mocks.bindRecords,
     mountCollaboration: mocks.mount,
     // 同步工作台内核的替身：还没进空间，没有空间库；订阅者交出来由用例通知
     defaultSyncWorkbench: () => ({
@@ -382,6 +387,61 @@ describe('工作台布局接线（ADMIN-US-237）', () => {
     route.navigate('/branches');
     await vi.waitFor(() => expect(router.url).toBe('/branches'));
     expect(route.current().section).toBe('branches');
+  });
+
+  it('离开邀请（ADMIN-US-245）：先改浏览器的地址、再经应用的路由替换，历史不新增；之后去别处再后退回来，地址里也没有令牌（三端同名用例）', async () => {
+    // 测试模块默认用假的浏览器地址；这里要真的地址与历史
+    TestBed.configureTestingModule({ providers: [{ provide: PlatformLocation, useClass: BrowserPlatformLocation }] });
+    window.history.replaceState(null, '', '/dashboard#join=ticket');
+    const router = TestBed.inject(Router);
+    const push = vi.spyOn(window.history, 'pushState');
+    try {
+      router.initialNavigation();
+      await vi.waitFor(() => expect(router.url).toBe('/dashboard#join=ticket'));
+      await renderPage();
+      const { route } = lastMount().options;
+      window.history.replaceState(window.history.state, '', '/dashboard');
+      route.replace('/dashboard');
+      await vi.waitFor(() => expect(router.url).toBe('/dashboard'));
+      expect(push).not.toHaveBeenCalled();
+      route.navigate('/pulls');
+      await vi.waitFor(() => expect(route.current().section).toBe('pulls'));
+      expect(push).toHaveBeenCalledTimes(1);
+      window.history.back();
+      await vi.waitFor(() => expect(route.current().section).toBe('dashboard'));
+      expect(window.location.pathname + window.location.hash).toBe('/dashboard');
+    } finally {
+      push.mockRestore();
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('命令面板选中的记录就在现在这一页：不新增历史，后退一次就离开这一页（三端同名用例）', async () => {
+    TestBed.configureTestingModule({ providers: [{ provide: PlatformLocation, useClass: BrowserPlatformLocation }] });
+    window.history.replaceState(null, '', '/pulls');
+    const router = TestBed.inject(Router);
+    const push = vi.spyOn(window.history, 'pushState');
+    try {
+      router.initialNavigation();
+      await vi.waitFor(() => expect(router.url).toBe('/pulls'));
+      await renderPage();
+      const open = mocks.bindRecords.mock.lastCall![3];
+      const { route } = lastMount().options;
+      open('/entities/assets/Asset');
+      await vi.waitFor(() => expect(route.current().section).toBe('entities'));
+      expect(push).toHaveBeenCalledTimes(1);
+      const skipped = vi.fn();
+      const sub = router.events.subscribe(event => event instanceof NavigationSkipped && skipped());
+      open('/entities/assets/Asset');
+      await vi.waitFor(() => expect(skipped).toHaveBeenCalledTimes(1));
+      sub.unsubscribe();
+      expect(push).toHaveBeenCalledTimes(1);
+      window.history.back();
+      await vi.waitFor(() => expect(route.current().section).toBe('pulls'));
+    } finally {
+      push.mockRestore();
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('路由到了新地址、还没告诉协作界面时又请求一次同一个地址：历史只多一条，后退一次就回到原来的页签（三端同名用例）', async () => {

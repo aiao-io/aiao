@@ -4,6 +4,7 @@ import { CollaborationError, demand } from '../model.js';
 import { quotaLimits } from '../quota-limits.js';
 import { noSpaceAccess } from '../space-features.js';
 import { auditView } from './audit-view.js';
+import { routerPath } from './base-path.js';
 import { mountBranches } from './branches-view.js';
 import {
   changeRequestGroupOf,
@@ -62,7 +63,14 @@ import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-di
 import { appSchemaVersion, reloadPage, schemaNotice, schemaReloadPrompt, supersededNotice } from './schema-gate.js';
 import { authSession, type AuthSession } from './session.js';
 import { unpushedBranches } from './sign-out-confirm.js';
-import { encodeSpaceId, sameSpace, spaceRouteGate, workbenchPath, type SpaceSection } from './space-directory.js';
+import {
+  encodeSpaceId,
+  sameSpace,
+  spaceRouteGate,
+  workbenchHome,
+  workbenchPath,
+  type SpaceSection
+} from './space-directory.js';
 import { focusOpenForm, registerSpaceLeaveGuard, registerSpaceUnsavedSink, spaceUnsavedPath } from './space-leave.js';
 import { spaceLoadingPage } from './space-loading.js';
 import type { SpaceOperation } from './space-lock.js';
@@ -150,6 +158,8 @@ export interface CollaborationRoute {
   readonly current: () => SpaceRouteState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly navigate: (path: string) => void;
+  /** 替换导航：换掉当前这一条历史，不新增。 */
+  readonly replace: (path: string) => void;
 }
 
 /** 遮罩上写明的动作名（ADMIN-US-250 占用表）。 */
@@ -380,12 +390,28 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   let renderedContext = '';
   /** 正在加入工作台：控制器随之进入工作台，这期间清单还没重读，不能因此判为不是成员（见 {@link enterRoute}）。 */
   let accepting = false;
-  /** 加入成功之后（命令已生效、控制器已进入工作台）：回到工作区，去掉地址里的邀请片段，提示并导航。 */
+  /**
+   * 到工作台的概览，换掉邀请这一条历史。只用一次替换导航：先替换、紧接着又新增时前一次还没完成就被取代，路由器仍按自己记着的旧地址
+   * 补写上一条历史，令牌又回到历史里（vue-router）。
+   */
+  const enterHome = () => {
+    options.route.replace(workbenchHome);
+    render();
+  };
+  /** 加入成功之后（命令已生效、控制器已进入工作台）：去掉地址里的邀请片段，提示并到概览。 */
   const afterJoin = () => {
     leaveInvitationInAddress();
     controller.notify('邀请已接受', 'success');
-    options.route.navigate('/');
-    render();
+    enterHome();
+  };
+  /**
+   * 离开邀请、留在原来的页面（拒绝、关闭卡片）：先去掉浏览器地址里的邀请片段，再让应用的路由替换成同一个地址。两步都要：路由器自己也
+   * 记着地址，只改浏览器的，之后它会把带令牌的旧地址写回历史；粘贴进来的邀请路由器并不知道，只让它替换则地址不动。
+   */
+  const leaveInvitation = () => {
+    if (!carriesInvitation(location.href)) return;
+    leaveInvitationInAddress();
+    options.route.replace(routerPath(location.pathname) + location.search);
   };
   /**
    * 平台确定失败的拒绝（`failed`：函数没有执行权等，ADMIN-US-290 阶段 M）照实提示：卡片随后重读预览换呈现，提示写明这次没有完成。
@@ -421,16 +447,13 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
       afterJoin();
       return true;
     },
-    enter: () => {
-      options.route.navigate('/');
-      render();
-    },
+    enter: enterHome,
     switchAccount: async () => {
       const logout = deviceDataLogout();
       demand(logout, 'configuration', '账号清理入口尚未就绪');
       await logout();
     },
-    leave: leaveInvitationInAddress,
+    leave: leaveInvitation,
     online: () => navigator.onLine,
     changed: render
   };

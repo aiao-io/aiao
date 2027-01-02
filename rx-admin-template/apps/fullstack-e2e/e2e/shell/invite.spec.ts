@@ -311,10 +311,17 @@ test(
     expect(preview.length).toBeGreaterThan(0);
     for (const { body } of preview) expect(body).not.toContain(issued.token);
     expect(await storageLeaks(guest.page, issued.token)).toEqual([]);
+    const entries = await guest.page.evaluate(() => history.length);
     await joinFromCard(guest.page);
     await enterWorkbench(guest.page);
     expect(guest.page.url()).not.toContain('join');
     expect(guest.page.url()).not.toContain(issued.token);
+    // 进入工作台换掉邀请这一条历史，不新增；去别的页面再后退回来，地址与路由器写在历史里的状态都没有令牌
+    expect(await guest.page.evaluate(() => history.length)).toBe(entries);
+    await openView(guest.page, '变更请求');
+    await guest.page.goBack();
+    await expect(guest.page).toHaveURL(new RegExp(`${workbenchHome}$`));
+    expect(await guest.page.evaluate(() => JSON.stringify(history.state))).not.toContain(issued.token);
     await accountMenu(guest.page).click();
     await expect(guest.page.getByTestId('account-role')).toContainText(t('编辑者'));
     // 管理员不刷新：邀请记录变为已接受，成员表新增受邀人（界面上与投影里）
