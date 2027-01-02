@@ -24,7 +24,8 @@ import { fileURLToPath } from 'node:url';
  * 4. 内容摘要前后相同；最后按部署手册的恢复顺序先重跑平台的生产权限脚本、再重跑 `rx_team` SQL、协作包与商城的迁移，`anon` 与
  *    `authenticated` 对投影与产品表不再有写权限（整库授权同样落在平台的日志表上，由生产权限脚本收回，跑完的安装集核对把关）。
  *
- * 第二条用例（ADMIN-US-293 AC#5）在第一条恢复之后再来一遍，写的是商城的五张表；恢复之后逐条比对 `public` 里全部授权，与误授权之前相同。
+ * 第二条用例（ADMIN-US-293 AC#5）在第一条恢复之后再来一遍，写的是商城的五张表；恢复之后逐条比对 `public` 里表、视图与序列授给访客、
+ * 登录账号与所有人的权限，与误授权之前相同。
  */
 test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行：用例会对整个一次性栈做误授权');
 
@@ -147,7 +148,12 @@ async function session(fixture: RoleFixture, role: 'admin' | 'viewer') {
   return { id: account.id, token: data.session.access_token };
 }
 
-/** 经网关的 PostgREST 发请求；`token` 为 `null` 时是访客。 */
+/**
+ * 经网关的 PostgREST 发请求；`token` 为 `null` 时是访客。
+ *
+ * 插入不要求返回新行：要求返回时，数据库连读策略一起检查，读不到那一行也报同一句 `new row violates row-level security policy`，
+ * 插入策略放开了也看不出来。更新与删除要返回，才数得出命中几行。
+ */
 const restOf =
   (fixture: RoleFixture) =>
   async (token: string | null, pathname: string, init: { method?: string; body?: unknown } = {}): Promise<Response> => {
@@ -157,7 +163,7 @@ const restOf =
         apikey: fixture.supabaseKey,
         authorization: `Bearer ${token ?? fixture.supabaseKey}`,
         'content-type': 'application/json',
-        prefer: 'return=representation'
+        prefer: init.method === 'POST' ? 'return=minimal' : 'return=representation'
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body)
     });
