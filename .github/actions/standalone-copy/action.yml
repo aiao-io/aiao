@@ -1,0 +1,27 @@
+name: Prepare standalone copy
+description: 用打好的平台包，把管理台模板照建新仓库的几步写成一个仓库、克隆并装好。要先 checkout 与 setup-workspace。
+
+# 只给模板搬家的预演用（standalone-rehearsal.yml）。平台包由它的 platform 任务打一次，这里按制品名下载：清单里只有文件名，
+# 副本用相对路径找到包，所以换一台机器照样装得上。
+#
+# 副本放在哪里由调用方给，不作为输出：任务级的 defaults.run 与 env 读不到步骤的输出，而部署验收的十几个步骤都靠它们换目录。
+
+inputs:
+  directory:
+    description: 副本的绝对路径，以 /copy 结尾：检查脚本把克隆放在给它的空目录下的 copy/ 里。上级目录要在仓库外面，还没有内容。
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Download platform packages
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: standalone-platform
+        path: ${{ runner.temp }}/platform
+
+    - name: Write, clone and install the template
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+      run: pnpm exec nx run rx-admin-template:standalone-check --platform="$RUNNER_TEMP/platform" --prepare="$(dirname "$DIRECTORY")"

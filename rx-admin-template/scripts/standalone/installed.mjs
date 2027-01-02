@@ -61,6 +61,37 @@ export async function installedProblems(root) {
   ];
 }
 
+/** 一个应用用到的平台包里，给应用引入的样式有哪些没有引入。 */
+async function missingStyles(root, app) {
+  const { dependencies } = JSON.parse(await readFile(path.join(app, 'package.json'), 'utf8'));
+  const names = Object.keys(dependencies).filter(name => name.startsWith(platformScope));
+  const sheetsOf = async name => {
+    const { exports } = JSON.parse(await readFile(path.join(app, 'node_modules', name, 'package.json'), 'utf8'));
+    return Object.keys(exports)
+      .filter(entry => entry.endsWith('.css'))
+      .map(entry => path.posix.join(name, entry));
+  };
+  const sheets = (await Promise.all(names.map(sheetsOf))).flat();
+  const entries = await list(path.join(app, 'src/{main.ts,main.tsx,styles.css}'));
+  const imported = (await Promise.all(entries.map(file => readFile(file, 'utf8')))).join('\n');
+  const directory = path.relative(root, app);
+  return sheets
+    .filter(sheet => !imported.includes(`'${sheet}'`))
+    .map(sheet => `${directory} 没有引入 ${sheet}：包的构建产物不引用它，界面会错位`);
+}
+
+/**
+ * 核对有界面的应用都引入了平台包带的样式。在本仓库里组件取源码，自己把样式带进来，少引入一份看不出来。
+ *
+ * @param {string} root 副本的真实路径
+ * @returns {Promise<string[]>}
+ */
+export async function styleProblems(root) {
+  const apps = (await list(path.join(root, 'apps/*/src/styles.css'))).map(file => path.resolve(file, '../..'));
+  if (apps.length === 0) return ['没有找到应用的样式入口 src/styles.css，平台包的样式有没有引入没有核对到'];
+  return (await Promise.all(apps.map(app => missingStyles(root, app)))).flat();
+}
+
 /**
  * 核对类型检查读过的文件：编译器的增量记录里，每个文件都要在副本里。
  *

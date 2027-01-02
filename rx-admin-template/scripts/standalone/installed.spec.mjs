@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { packages } from './fixture.testing.mjs';
-import { compiledProblems, installedProblems, lockProblems } from './installed.mjs';
+import { compiledProblems, installedProblems, lockProblems, styleProblems } from './installed.mjs';
 
 const lock = (...keys) => `---
 lockfileVersion: "9.0"
@@ -80,6 +80,25 @@ describe('装好的副本', () => {
     assert.equal(problems.length, 2, problems.join('\n'));
     assert.match(problems[0], /@aiao\/rx 装了 2 份/);
     assert.match(problems[1], /node_modules\/@aiao\/rx-admin 指到副本外面.*packages\/rx-admin/);
+  });
+
+  it('应用用到的平台包带着样式而应用没有引入，报出来：构建产物里不引用它，界面会错位，别的检查都看不出', async () => {
+    const copy = path.join(directory, 'styled');
+    const write = async (file, content) => {
+      await mkdir(path.dirname(path.join(copy, file)), { recursive: true });
+      await writeFile(path.join(copy, file), typeof content === 'string' ? content : JSON.stringify(content));
+    };
+    const exported = { '.': './dist/index.js', './index.css': './dist/index.css', './tailwind.css': './tailwind.css' };
+    await write('apps/react/package.json', { dependencies: { '@aiao/rx-model-react': '1.0.0', react: '19.0.0' } });
+    await write('apps/react/node_modules/@aiao/rx-model-react/package.json', { exports: exported });
+    await write('apps/react/src/main.tsx', "import './styles.css';\n");
+    await write('apps/react/src/styles.css', "@import '@aiao/rx-model-react/tailwind.css';\n");
+    const [missing, ...others] = await styleProblems(copy);
+    assert.match(missing, /^apps\/react 没有引入 @aiao\/rx-model-react\/index\.css/);
+    assert.deepEqual(others, []);
+
+    await write('apps/react/src/main.tsx', "import '@aiao/rx-model-react/index.css';\nimport './styles.css';\n");
+    assert.deepEqual(await styleProblems(copy), []);
   });
 
   it('类型检查读到了副本外面的文件，报出来；一份记录都没有时不当成通过', async () => {

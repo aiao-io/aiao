@@ -149,6 +149,10 @@ const notCarried = [
     paths: ['.github/actions', '.github/workflows'],
     reason: '发布、官网、桌面、基准与 Windows 的工作流，只负责触发的 main.yml 与 pr.yml，和只给它们用的组合动作'
   },
+  {
+    paths: ['.github/actions/standalone-copy', '.github/workflows/standalone-rehearsal.yml', 'scripts/ci/standalone-*'],
+    reason: '搬走之前在仓库外的副本里做的检查与整体预演，搬完就用不到，随模板一起删'
+  },
   { paths: ['.github/codecov.yml'], reason: '只统计公共包的覆盖率' },
   { paths: ['scripts/README.md'], reason: 'scripts/ 的索引' },
   { paths: ['scripts/audit'], reason: '平台的门禁脚本；模板要用的单独登记' },
@@ -169,10 +173,9 @@ const notCarried = [
       'scripts/ci/extras-job.spec.mjs',
       'scripts/ci/publish-workflow.spec.mjs',
       'scripts/ci/sql-job.spec.mjs',
-      'scripts/ci/standalone-job.spec.mjs',
       'scripts/ci/website-pages.spec.mjs'
     ],
-    reason: '基准、文档与产物、发布、平台 SQL、独立安装检查、官网这几个任务的接线用例，任务本身只在本仓库跑'
+    reason: '基准、文档与产物、发布、平台 SQL、官网这几个任务的接线用例，任务本身只在本仓库跑'
   },
   { paths: ['scripts/ci/probe-nx-cloud*'], reason: '探测 Nx Cloud，新仓库不连' },
   { paths: ['scripts/ci/template-root-files*'], reason: '这份清单与它的用例' },

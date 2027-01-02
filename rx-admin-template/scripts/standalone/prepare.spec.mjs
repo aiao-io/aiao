@@ -12,8 +12,10 @@ import { readDirectory, writeTree } from './tree.mjs';
 
 const inProduct = files => new Map([...files].map(([file, content]) => [`${product}/${file}`, content]));
 const original = new Map([
-  ['.gitignore', '.env*\n!.env.example\n'],
+  ['.gitignore', 'node_modules\n.env*\n!.env.example\n'],
   ['apps/a.mjs', 'export const a = 1;\n'],
+  ['apps/web/package.json', '{ "dependencies": { "@aiao/rx": "0.0.33" } }\n'],
+  ['apps/web/src/styles.css', "@import 'tailwindcss';\n"],
   ['logo.bin', Buffer.from([0, 13, 10, 255])]
 ]);
 const steps = [
@@ -52,7 +54,7 @@ describe('把改写的每一步写成一个提交', () => {
       assert.equal(trees[0], trees[1]);
       assert.match(git('work/a', 'log', '--format=%b'), /来源：某次提交/);
       assert.equal(git('work/a', 'rev-parse', `HEAD~1:${product}`), tree);
-      assert.equal(git('work/a', 'ls-files'), ['.gitignore', 'apps/a.mjs', 'logo.bin', 'pnpm-lock.yaml'].join('\n'));
+      assert.deepEqual(git('work/a', 'ls-files').split('\n'), [...steps[1].files.keys()].sort());
       assert.equal(existsSync(path.join(work, 'a', product)), false, '提升之后不留空目录');
     }));
 
@@ -97,9 +99,10 @@ describe('写出给建新仓库用的那一份', () => {
 });
 
 describe('写出仓库、裁锁文件、克隆、在克隆里装', () => {
+  const rxManifest = 'apps/web/node_modules/@aiao/rx/package.json';
   const locked = `packages:\n\n  '@aiao/rx@${packages.get('@aiao/rx').spec}':\n    resolution: {}\n\nsnapshots: {}\n`;
   /**
-   * 用假的 pnpm 走一遍：裁锁文件就是写一份新的，安装就是建出存放目录，再做 `onInstall` 要做的。
+   * 用假的 pnpm 走一遍：裁锁文件就是写一份新的，安装就是建出存放目录与应用用到的那个包，再做 `onInstall` 要做的。
    *
    * @returns 查出的问题，与依次在哪个目录跑了什么
    */
@@ -111,6 +114,8 @@ describe('写出仓库、裁锁文件、克隆、在克隆里装', () => {
       if (args.includes('--lockfile-only')) writeFileSync(path.join(cwd, 'pnpm-lock.yaml'), locked);
       else {
         mkdirSync(path.join(cwd, 'node_modules/.pnpm'), { recursive: true });
+        mkdirSync(path.join(cwd, 'apps/web/node_modules/@aiao/rx'), { recursive: true });
+        writeFileSync(path.join(cwd, rxManifest), '{ "exports": { ".": "./dist/index.js" } }');
         onInstall?.(cwd);
       }
       return true;
@@ -147,5 +152,14 @@ describe('写出仓库、裁锁文件、克隆、在克隆里装', () => {
       const { problems } = await prepare(context, { onInstall });
       assert.equal(problems.length, 1, problems.join('\n'));
       assert.match(problems[0], /安装改动了入库的文件[\s\S]*apps\/a\.mjs/);
+    }));
+
+  it('装好的包带着样式而应用没有引入，报出来', () =>
+    withSource(async context => {
+      const onInstall = copy =>
+        writeFileSync(path.join(copy, rxManifest), '{ "exports": { "./index.css": "./dist/index.css" } }');
+      const { problems } = await prepare(context, { onInstall });
+      assert.equal(problems.length, 1, problems.join('\n'));
+      assert.match(problems[0], /^apps\/web 没有引入 @aiao\/rx\/index\.css/);
     }));
 });

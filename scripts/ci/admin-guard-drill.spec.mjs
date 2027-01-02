@@ -16,13 +16,41 @@ const jobBlock = name => {
   return block;
 };
 const jobName = name => jobBlock(name).match(/^ {4}name: (.+)$/m)?.[1];
+/** 一种触发方式收哪些输入。 */
+const inputsOf = event => {
+  const [, inputs] = workflow.match(new RegExp(`^ {2}${event}:\\n {4}inputs:\\n((?: {6}.*\\n)+)`, 'm'));
+  return [...inputs.matchAll(/^ {6}(\w+):$/gm)].map(([, name]) => name);
+};
+const jobs = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^ {2}([\w-]+):$/gm)].map(([, name]) => name);
 
 test('部署验收工作流有一个单独的 job 跑误授权演练，失败时留下用例结果', () => {
   const steps = jobBlock('guard').split(/^ {6}- /m);
   assert.ok(steps.some(step => step.includes('nx run rx-admin-template-fullstack-e2e:e2e:guard ')));
   const upload = steps.find(step => step.includes('actions/upload-artifact@'));
   assert.match(upload, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
-  assert.match(upload, /^ {10}path: rx-admin-template\/apps\/fullstack-e2e\/test-results$/m);
+  assert.match(upload, /^ {10}path: \$\{\{ env\.TEMPLATE_DIR \}\}\/apps\/fullstack-e2e\/test-results$/m);
+});
+
+test('手动触发照旧：只有这两个 job，命令在本仓库里跑，不准备副本', () => {
+  assert.deepEqual(jobs, ['deploy', 'guard'], '发版检查要求这个工作流的每个 job 都成功，多一个就多一项要登记');
+  assert.deepEqual(inputsOf('workflow_dispatch'), ['job'], '手动触发不能指定副本目录');
+  assert.match(workflow, /^ {2}TEMPLATE_DIR: \$\{\{ inputs\.directory \|\| 'rx-admin-template' \}\}$/m);
+});
+
+test('别的工作流给了副本目录时，同样的步骤在副本里跑：先准备好它，再跑第一条命令', () => {
+  assert.deepEqual(inputsOf('workflow_call'), ['job', 'directory']);
+  for (const name of jobs) {
+    const [settings, ...steps] = jobBlock(name).split(/^ {6}- /m);
+    assert.match(
+      settings,
+      /^ {4}defaults:\n {6}run:\n {8}working-directory: \$\{\{ inputs\.directory \|\| github\.workspace \}\}$/m
+    );
+    const copy = steps.findIndex(step => step.startsWith('uses: ./.github/actions/standalone-copy\n'));
+    assert.match(steps[copy], /^ {8}if: \$\{\{ inputs\.directory \}\}$/m);
+    assert.match(steps[copy], /^ {10}directory: \$\{\{ inputs\.directory \}\}$/m);
+    assert.ok(copy < steps.findIndex(step => step.includes('\n        run: ')), `${name} 在准备副本之前就跑了命令`);
+    assert.doesNotMatch(jobBlock(name), /\brx-admin-template\//, '写死的产品目录在副本里不存在，用 TEMPLATE_DIR');
+  }
 });
 
 test('演练与部署验收各用各的 runner，谁也不等谁', () => {

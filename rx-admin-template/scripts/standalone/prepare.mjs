@@ -6,7 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { title } from './convert.mjs';
 import { product } from './hoist.mjs';
-import { installedProblems, lockProblems } from './installed.mjs';
+import { installedProblems, lockProblems, styleProblems } from './installed.mjs';
 import { cloneRepository, commitAll, createRepository, dropSettings, gitIn } from './sandbox.mjs';
 import { replaceTree } from './tree.mjs';
 
@@ -61,7 +61,8 @@ async function copyProblems(copy, { env, packages, rootLock }) {
   return [
     ...lockProblems(lock, { packages, root: rootLock }),
     ...(changed ? [`安装改动了入库的文件：\n${changed}`] : []),
-    ...(await installedProblems(copy))
+    ...(await installedProblems(copy)),
+    ...(await styleProblems(copy))
   ];
 }
 

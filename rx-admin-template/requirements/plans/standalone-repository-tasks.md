@@ -323,11 +323,13 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T27 完整预演一次**
 
 - 在临时的 git 仓库里走一遍 T31～T33，不推到新仓库；再用装好的克隆跑部署验收、误授权演练、一端的全栈用例与开发环境。后面这几项要 Docker，在本仓库的 Actions 上跑，不在开发机上跑。0.1.0 还没发布，平台包用 T23 打出的 tgz。目的是找出漏掉的文件与配置。
+- 要 Docker 的几项由 [standalone-rehearsal.yml](../../../.github/workflows/standalone-rehearsal.yml) 跑。推送 `rehearse/**` 分支就全部都跑，不用先合入 `main`，在复刻里也行；手动触发时用 `part` 只跑部署验收、误授权演练、React 分片或开发环境中的一类。平台包打一次，每个任务各自写出、克隆、装好一份副本。部署验收与误授权演练直接调用它们自己的工作流，React 的分片与命令和 PR 上的是同一份。开发环境由 [dev-smoke.mjs](../../scripts/standalone/dev-smoke.mjs) 照新仓库的 README 起一次：三端以管理员登录进工作台、打开本地库，访客在用户端看到公开商品，四个页面的控制台都没有错误，最后停下启动命令；容器留着，由工作流的下一步停。要托管环境的三个目标不在里面，原因写在 `scripts/standalone/pending.json`。
 - T26 的脚本照建仓的几步走。`check.mjs --out=<空目录>` 写出一个 git 仓库，导入、提升、断开平台源码、文档与链接各一个提交。这几个提交记在跑脚本的人的 git 身份名下，没有设置就停下：合进新仓库之后不许强推，作者改不掉。`--prepare=<空目录>` 再把锁文件按新仓库的依赖裁好、单独提交，克隆到旁边，用冻结的锁文件装好留下，别的演练在克隆里接着跑。独立安装检查走同一条路，所以碰模板的 PR 都会验证克隆之后装得上。
 - 协作包的 tgz 已经照 T32 的做法放在 `vendor/` 里提交，`vendor/README.md` 记着来源提交与 sha256。其余 `@aiao/*` 在预演里指到仓库旁边的 `platform/`，换成 npm 上的正式版是 T32 的事。
 - README 与 AGENTS 的成品写给新仓库的读者，放在 `scripts/standalone/added/`，由脚本写入。旁边登记着它们照着哪一版写的，源文件变了而成品没有更新，脚本停下，`standalone-test` 也变红。部署手册、用户端说明、需求约定与自定义页面计划现在还照着做，里面的产品目录名与 `pnpm -C` 由规则去掉，留下一处就报出。`requirements/` 里的历史记录写的是当时的路径，不改；代码扫描登记的说明与它的规则一起留给 T33。
 - `check-boundary.mjs` 在新仓库里只查有没有路径离开仓库，代码、配置与 Markdown 链接都查，链接的目标恰好存在也算。精简版同样放在 `added/`，扫描代码的 `boundary/references.mjs` 与 `boundary/path-expressions.mjs` 原样带走，两份清单不带；`boundary-check`、`boundary-test` 两个目标还在根项目的 `test` 里。
 - 模板目录之外的每个文件都写明了去向。带走的与照着改写的在 `scripts/standalone/root-config.mjs`；留给 T29、T33、T34 在新仓库里写的，和不带的连同原因，在本仓库的 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs)。没登记的文件、已经没有文件的条目都报错；登记成一整个目录的，里面新增的不报，`scripts/audit`、工作流与组合动作就是这样，给模板的 CI 加在那里的要自己登记。核对由每个 PR 都跑的 `pnpm test-scripts` 做，不放在独立安装检查里：加一个根文件选不中那道检查，要到下一个碰模板的 PR 才会红。
+- 结果：部署验收、误授权演练与开发环境都在副本里跑绿。全栈用例的三端与用户端、中英文也都跑过，与 `main` 全量的同名报告逐条对过，用例与结果都相同。工作流平时只排 React 一端，那一次临时去掉了筛选：样式的问题 React 与 Vue 都有，只跑一端看不出 Vue 修好没有。查出的问题都改在脚本里，重跑就带上，最要紧的一处是 React 与 Vue 没有引入组件包自己的样式（见 T32）。
 - 完成标准：至少一端的全栈用例全绿；需要从根目录带走的文件清单齐全；[附录](#附录路径改写)里的改写都能由脚本重复执行。
 
 ### 阶段 6：发布 0.1.0
@@ -355,10 +357,10 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T30 冻结**
 
 - 冻结提交优先取 `v0.1.0` 所在的提交。取更晚的提交时，它到标签之间，`packages/`、`docker/sql`、`apps/rx-collaboration-e2e` 只允许有发布登记生成的文件，否则模板对着的是没发布的平台代码。
-- 在这个提交上跑绿 `main` 全量、部署验收与误授权演练。记下 Nx 项目与目标清单、依赖图，以及单测、集成、各 Playwright 项目的用例数与跳过数，存成新仓库的 `requirements/plans/evidence/split-baseline-<日期>.json`，随 T31～T34 的 PR 提交。
+- 在这个提交上跑绿 `main` 全量、部署验收与误授权演练。再从它推一条 `rehearse/**` 分支，跑绿整体预演（见 T27）：T27 之后模板还在改，部署与开发环境搬成仓库根之后能不能用，只有它查，不能拿 T27 那次的结果代替。记下 Nx 项目与目标清单、依赖图，以及单测、集成、各 Playwright 项目的用例数与跳过数，存成新仓库的 `requirements/plans/evidence/split-baseline-<日期>.json`，随 T31～T34 的 PR 提交。
 - 宣布冻结：之后不再合入改动 `rx-admin-template/` 的 PR。非修不可的，先在本仓库修，再重新选冻结提交。
 - 处理没合并的分支：`wip/admin-us-290-phase-e2` 与 `backup/lifted-commands-golden` 有没进 `main` 的内容，也没有 PR，由产品负责人决定留不留。
-- 完成标准：对照数据已保存，冻结提交上三套检查都绿。
+- 完成标准：对照数据已保存，冻结提交上三套检查与整体预演都绿。
 
 **T31 导入**
 
@@ -374,10 +376,11 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
   - 删掉指向平台包的 `tsconfig` 引用、`@aiao/source` 条件与测试别名，构建配置改用 `@aiao/rx-admin` 的 `createBootstrapScript`；`workspace:*` 换成确切版本。
   - 协作包换成 `vendor/` 里的文件，登记由打包的 `manifest.json` 生成。
   - 删掉指向留在本仓库的项目的 Nx 依赖，与 `inputs` 里指向 `packages/` 平台包、`docker/` 的路径，平台那一侧改由锁文件与 `vendor/` 里的协作包文件触发；sqlite-wasm 的资源目录从装好的依赖里取。
+  - React 与 Vue 的入口引入 `@aiao/rx-model-react`、`@aiao/rx-model-vue` 的 `index.css`。组件自己的样式在这两个包里单独打成一份，构建产物不引用它；在本仓库里组件取源码，样式自己带进来，所以一直没有引入也看不出来，T27 的预演里弹窗因此错位。装好之后还会核对：有界面的应用用到的平台包带着样式的，都要引入。
   - 去掉只在本仓库有用的 `standalone-check`、改写脚本和两份清单；`check-boundary.mjs` 只留「不许离开仓库」这一项。
 - 还要做的：`@aiao/*` 从预演用的 tgz 换成 npm 上的 0.1.0，去掉它们的 override，重新裁锁文件。协作包从发布标签打，不能带没提交的改动。
 - 点名的 Nx 依赖在不在，不能靠 Nx 自己报。`implicitDependencies` 指着不存在的项目，它直接报错；`dependsOn` 指着不存在的，它多半只警告，点名几个项目的只要还剩一个，连警告都没有，前置任务会无声消失。独立安装检查按副本的项目图逐条核对，点名的项目与目标少一个就报出；它不带走，新仓库的 CI 要有同样的核对，归 T34。
-- 协作包文件变化必须让测试缓存失效。从 Nx 给各个目标算出的输入看会失效，还没有实测：换一份协作包重装，订单包与商城服务的 `test` 不该命中缓存，换回来应当命中。
+- 协作包文件变化必须让测试缓存失效。在装好的副本里实测过：照 `vendor/README.md` 换一份协作包重装，订单包与商城服务的 `test` 都重跑；换回来，两个都命中缓存。
 - 完成标准：Nx 列出的项目与目标和 T30 里模板那部分一致，去掉的写明原因；在没有本仓库的机器上克隆后，安装、lint、类型检查、集成用例、构建都通过。单测依赖需求门禁，和 T33 一起验收。
 
 **T33 文档与链接**
@@ -394,7 +397,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T34 CI、版本检查与部署验收**
 
 - 保留现有的 32 个 e2e 分片、三端比对与重试报告，也要带上「只跑受影响的」那套选择逻辑和「PR 已跑过同样内容就跳过」的判断，否则每个 PR 与每次合并都要跑 700 多分钟。`ci.yml` 照着 `ci-template.yml` 里模板用到的几段另写，不从它裁剪。
-- 要照着写的文件都登记在 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs) 里归 T34 的几组：五个组合动作、部署验收、Edge 模式的一组用例与它们的接线用例，集成任务的接线用例，CodeQL、依赖审查、Dependabot 与动作固定到提交号的检查，issue 与 PR 的模板，`scripts/ci` 里分片、选择、复用结果与重试报告的脚本，和改哪些文件会选中哪些任务的用例。重试报告的用例要跑 `scripts/ci/__fixtures__/flaky-e2e` 里的假用例，最容易漏。
+- 要照着写的文件都登记在 [template-root-files.mjs](../../../scripts/ci/template-root-files.mjs) 里归 T34 的几组：五个组合动作、部署验收、Edge 模式的一组用例与它们的接线用例，集成任务的接线用例，CodeQL、依赖审查、Dependabot 与动作固定到提交号的检查，issue 与 PR 的模板，`scripts/ci` 里分片、选择、复用结果与重试报告的脚本，和改哪些文件会选中哪些任务的用例。部署验收里只给预演用的 `workflow_call` 与副本目录不带。重试报告的用例要跑 `scripts/ci/__fixtures__/flaky-e2e` 里的假用例，最容易漏。
 - 搬的时候要改的几处，前两处漏了不报错：
   - `select-run-mode.mjs` 的几条正则把目录写成 `rx-admin-template\/`，搜 `rx-admin-template/` 找不到它们。漏改的话，改界面的 PR 会悄悄跳过英文分片。`englishRelevant` 里按 `packages/rx-collaboration`、`packages/rx-admin*` 等源码路径判断的两条在新仓库永远命中不到，换成 `vendor/` 里的协作包文件（如 `/^vendor\/.+\.tgz$/`）；漏改的话，升级平台包的 PR 会悄悄跳过英文分片。
   - `verified-e2e.mjs` 按工作流的文件名 `pr.yml` 找 PR 上的运行，换了文件名就永远找不到可以复用的结果。
@@ -444,7 +447,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T38 删除模板**
 
 - 先给删除前的最后一个提交打标签 `admin-template-final`，历史链接都指向它。
-- 一个 PR 删掉目录，并清理：CI 工作流里模板专用的步骤，`scripts/ci` 的分片、选择与权重，登记根目录文件去向的 `template-root-files.mjs` 与它的用例，`scripts/` 里读模板文件的用例，根 `package.json`、`pnpm-workspace.yaml`、`tsconfig.json`、`project.json`、`.claude/launch.json`，以及只有模板用的依赖。
+- 一个 PR 删掉目录，并清理：CI 工作流里模板专用的步骤，`scripts/ci` 的分片、选择与权重，登记根目录文件去向的 `template-root-files.mjs` 与它的用例，预演用的 `standalone-rehearsal.yml`、`standalone-copy` 动作与它们的用例，`scripts/` 里读模板文件的用例，根 `package.json`、`pnpm-workspace.yaml`、`tsconfig.json`、`project.json`、`.claude/launch.json`，以及只有模板用的依赖。
 - 指向模板的约 340 条链接：历史引用指向标签，入口性质的指向新仓库。需求检查不看外部链接，写错了不会变红，转换时要用 git 逐条核对路径与锚点。
 - 用普通提交删除，不改写历史：协作包的升级用例要从旧标签读旧迁移。
 - 完成标准：`pnpm audit:requirements`、`pnpm audit:i18n`、`pnpm test-scripts` 通过；手动触发的 `main` 全量全绿；搜 `rx-admin-template` 只剩固定链接、新仓库地址、历史说明与读旧标签的路径。US-605 关闭。
@@ -522,10 +525,10 @@ US-344 AC#4、US-345 AC#1 原来的写法与现在的做法不完全相符，产
 
 本计划来自读代码、查提交与 CI 记录，只实测了三处：T02 的打包检查、T05 的入口加载、T31 的项目图。没有构建、安装或跑过测试。下面几项要在对应任务里先试：
 
-- 模板对着 npm 上的包能不能通过类型检查与构建。只核对过入口都存在，没有核对类型（T26）。
-- 装在 `node_modules` 里的脚本与 docker 文件，在 Linux 上能否正常挂载（T15、T16）。T26 的独立安装检查在 CI 的 Linux 上从装好的包起栈，它跑绿就有答案。
-- Nx 能不能在新布局里列出全部项目。复核时在临时副本里试过：原样复制时读不出项目图，改掉 T31 写的两处之后能列出 7 个（T27 走完整流程）。
-- 产品根提到仓库根之后，改工作流会不会算成影响全部应用。在没有装依赖的临时仓库里用 `nx affected` 算过：加上附录里的排除项，改工作流、根目录的 README 与 AGENTS、`vendor/README.md`、`scripts/ci/` 都不选中全栈用例。还要在真的安装里复核，并核对换协作包文件会选中（T27）。
+- 模板对着 npm 上的包能不能通过类型检查与构建。T26 用平台打出来的 tgz 跑通了，换成 npm 上的正式版之后还要再跑一遍（T32）。
+- 装在 `node_modules` 里的脚本与 docker 文件，在 Linux 上能否正常挂载（T15、T16）。能：T26 的独立安装检查与 T27 的部署验收都在 Linux 上从装好的包起栈，都跑绿了。
+- Nx 能不能在新布局里列出全部项目。复核时在临时副本里试过：原样复制时读不出项目图，改掉 T31 写的两处之后能列出。T27 走完整流程，装好的副本里列出全部 8 个，T14 之后多了商城服务。
+- 产品根提到仓库根之后，改工作流会不会算成影响全部应用。在没有装依赖的临时仓库里用 `nx affected` 算过：加上附录里的排除项，改工作流、根目录的 README 与 AGENTS、`vendor/README.md`、`scripts/ci/` 都不选中全栈用例。T27 在装好的副本里复核过：改工作流、根 README 不选中，换协作包选中全栈用例与全部项目的单测。
 - 本仓库的 5 个复刻里有没有只存在于那里的模板改动（T30）。
 
 ## 附录：路径改写
