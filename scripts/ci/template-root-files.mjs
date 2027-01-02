@@ -173,10 +173,9 @@ const notCarried = [
       'scripts/ci/extras-job.spec.mjs',
       'scripts/ci/publish-workflow.spec.mjs',
       'scripts/ci/sql-job.spec.mjs',
-      'scripts/ci/standalone-job.spec.mjs',
       'scripts/ci/website-pages.spec.mjs'
     ],
-    reason: '基准、文档与产物、发布、平台 SQL、独立安装检查、官网这几个任务的接线用例，任务本身只在本仓库跑'
+    reason: '基准、文档与产物、发布、平台 SQL、官网这几个任务的接线用例，任务本身只在本仓库跑'
   },
   { paths: ['scripts/ci/probe-nx-cloud*'], reason: '探测 Nx Cloud，新仓库不连' },
   { paths: ['scripts/ci/template-root-files*'], reason: '这份清单与它的用例' },

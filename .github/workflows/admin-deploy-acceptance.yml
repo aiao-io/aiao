@@ -138,7 +138,7 @@ jobs:
           if-no-files-found: ignore
       - name: Stack logs on failure
         if: ${{ failure() }}
-        run: docker ps -a; docker compose -f "$TEMPLATE_DIR/deploy/local/docker-compose.yml" logs --tail=200 2>&1 | tail -400 || true
+        run: docker ps -a; docker compose -p admin-template-local logs --tail=200
 
   guard:
     name: guard drill

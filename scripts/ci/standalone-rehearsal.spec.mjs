@@ -220,18 +220,24 @@ test('开发环境：脚本在副本里照 README 起它、用它，停栈的命
   assert.ok(dev.indexOf(start) < dev.indexOf(stop));
 });
 
-test('开发环境没起来或用不了时，留下那几页的 trace 与各容器的日志', () => {
+test('开发环境没起来或用不了时，留下那几页的 trace，停栈与上传都跑得到', () => {
   const dev = jobBlock(rehearsal, 'dev');
   const results = stepNamed(dev, 'Upload results on failure');
   assert.match(results, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
   assert.match(results, /^ {10}path: \$\{\{ runner\.temp \}\}\/dev-smoke$/m);
-  const logs = stepNamed(dev, 'Stack logs on failure');
-  assert.match(logs, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
-  // 给了 -f 就要解析 compose 文件，里面必填的变量在这一步里没有
-  assert.ok(logs.includes(`docker compose -p ${composeProject} logs `));
   // 卡住时由步骤的时限收掉，这两步才跑得到；到了任务的时限，它们不会跑
   const limitOf = (text, indent) => Number(text.match(new RegExp(`^ {${indent}}timeout-minutes: (\\d+)$`, 'm'))[1]);
   assert.ok(limitOf(stepNamed(dev, devStart), 8) < limitOf(dev, 4));
+});
+
+test('部署验收与开发环境失败时打印各容器的日志', () => {
+  for (const block of [jobBlock(acceptance, 'deploy'), jobBlock(rehearsal, 'dev')]) {
+    const logs = stepNamed(block, 'Stack logs on failure');
+    assert.match(logs, /^ {8}if: \$\{\{ failure\(\) \}\}$/m);
+    // 给了 -f 就要解析 compose 文件，里面必填的变量在这一步里没有，只会报错
+    assert.ok(logs.includes(`docker compose -p ${composeProject} logs --tail=200`));
+    assert.ok(!logs.includes('|| true'), '取不到日志时要看得出来');
+  }
 });
 
 /** 模板产品根上的一个目标，连同它依赖的、也在产品根上的目标；应用的 `serve` 在别的项目里，只记名字。 */
