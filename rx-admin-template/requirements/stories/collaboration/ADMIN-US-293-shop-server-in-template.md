@@ -5,7 +5,7 @@ status: In Progress
 priority: High
 epic: ADMIN-EPIC-012
 created: 2026-12-31
-updated: 2027-01-01
+updated: 2027-01-02
 tags: [admin, storefront, orders, install, packaging]
 dependsOn: [ADMIN-US-291]
 capabilities: [rx:US-344]
@@ -38,9 +38,9 @@ capabilities: [rx:US-344]
 | #   | 前置条件                          | 操作                                           | 预期结果                                                                                                           | 状态 |
 | --- | --------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---- |
 | 1   | 用户端已部署，Node 与 Edge 各一次 | 访问商品目录的清单与快照                       | 状态码、内容与响应头和搬家前一样；协作包的入口对原来的地址和对任何不认识的地址一样答复：没带令牌 401，带了令牌 409 | ⚠️   |
-| 2   | 搬家前后的用例清单                | 逐条比对标题                                   | 一条不少；改名、拆分的在 PR 里列出                                                                                 | ⬜   |
-| 3   | 没有任何 git 标签的检出           | 跑商城的升级用例                               | 全部执行，没有跳过；故意漏掉一个函数替换时变红                                                                     | ⬜   |
-| 4   | 改动一份商城迁移                  | 部署，再做回滚演练                             | 发布清单是 7 份团队 SQL、21 份协作包迁移、6 份商城迁移；回滚时列出改过的那一份                                     | ⬜   |
+| 2   | 搬家前后的用例清单                | 逐条比对标题                                   | 一条不少；改名、拆分的在 PR 里列出                                                                                 | ✅   |
+| 3   | 没有任何 git 标签的检出           | 跑商城的升级用例                               | 全部执行，没有跳过；故意漏掉一个函数替换时变红                                                                     | ⚠️   |
+| 4   | 改动一份商城迁移                  | 部署，再做回滚演练                             | 发布清单是 7 份团队 SQL、21 份协作包迁移、6 份商城迁移；回滚时列出改过的那一份                                     | ⚠️   |
 | 5   | 订单表被误授权                    | 跑误授权演练                                   | 只读成员与访客写不进；按部署手册恢复之后，误授的权限全部收回                                                       | ⬜   |
 | 6   | 干净环境                          | 跑三端全栈（含英文）、用户端、全流程与部署验收 | 全绿                                                                                                               | ⬜   |
 
@@ -55,11 +55,18 @@ capabilities: [rx:US-344]
   - Node 入口经真实 HTTP 的在 [`server.spec.ts`](../../../packages/shop-server/src/server.spec.ts)，打好的两份产物在 [`edge.spec.ts`](../../../packages/shop-server/src/edge.spec.ts)。
   - 在 Edge Runtime 里经站点的地址访问：[`shop-service.spec.ts`](../../../apps/fullstack-e2e/e2e/shell/shop-service.spec.ts)，带 `@edge`，PR 的 CI 在 `e2e-edge` 里跑，要 Docker。部署流水线在切换前后经 nginx 取一次清单，取不到或丢了共享缓存的头就失败（`checkStorefront`，[`storefront.spec.mjs`](../../../deploy/scripts/storefront.spec.mjs)）；整条流水线由手动触发的部署验收跑。
   - 复验：`pnpm nx run rx-admin-template-shop-server:test`、`pnpm nx run rx-collaboration:test`。
+- AC#2（✅）：搬家前后各用 `vitest list` 列出协作包与商城服务的全部用例标题再比对。搬走 210 条，其中集成 181、单元 20、基准 9，标题都没变；改名两条、换掉一条，连同核对办法写在 PR 里。整个搬走的有 11 个用例文件，另有基准的 2 个；协作包 `team-storage.integration.spec.ts` 里只讲商城触发器的四条拆进 [`catalog-triggers.integration.spec.ts`](../../../packages/shop-server/src/server/catalog-triggers.integration.spec.ts)。
+- AC#3（⚠️，要 Docker 的一遍归 CI 的 integration job）：造旧库的文件随用例搬来，存在 `packages/shop-server/tests/fixtures/shop-releases/`，不读 git 标签，由 [`shop-releases.spec.ts`](../../../packages/shop-server/src/server/shop-releases.spec.ts) 核对内容。升级用例是 [`shop-upgrade.integration.spec.ts`](../../../packages/shop-server/src/server/shop-upgrade.integration.spec.ts) 与 [`install-upgrade.integration.spec.ts`](../../../packages/shop-server/src/server/install-upgrade.integration.spec.ts)；漏掉函数替换的反例是前者的「应用基线漏掉一个函数替换…」。
+- AC#4（⚠️，部署与回滚演练还没跑）：发布清单的数量与次序写死在 [`migrations.spec.mjs`](../../../deploy/scripts/migrations.spec.mjs)「按安装顺序列出」那一条，改过的迁移会列出来见同一文件「目标发布没有的迁移与同名但内容不同的迁移都列出」那一条。六份 SQL 与安装基线搬家时一字未改。
+- 守着「协作包不留副本」的有两条，各管一半：协作包按写死的名单扫自己整个包（[`domain-free.spec.ts`](../../../../packages/rx-collaboration/src/domain-free.spec.ts)），商城服务从自己的基线与迁移里读出表名、实体名与错误码，到装着的协作包里找（[`collaboration-package.spec.ts`](../../../packages/shop-server/tests/collaboration-package.spec.ts)）。
+- 平台 SQL、协作包或自己的迁移变了，CI 会选中商城服务的集成用例：`scripts/ci/affected-inputs.spec.mjs`。复验：`pnpm nx run rx-admin-template-shop-server:test-integration`，要 Docker。
 
 还没做的：
 
 - AC#1 的前半句：用户端部署之后 Node 与 Edge 各验一次。现在的证据是单元用例与打好的产物，部署验收还没有跑过带商城服务的一遍。线上有旧版用户端时，协作函数要最后换，次序见[部署手册第 10 节](../../../deploy/README.md)。
-- AC#2～AC#6 归拆分计划的 T14。
+- AC#3 与 AC#4 的后半：集成用例要在 CI 的真库上跑过，部署与回滚演练要在预演栈上跑过。
+- AC#5：误授权演练还没有带着新位置跑过。
+- AC#6：三端全栈、用户端、全流程与部署验收还没有跑过。
 
 ## 技术笔记
 
@@ -67,12 +74,14 @@ capabilities: [rx:US-344]
 
 ## 实现文件
 
+- `rx-admin-template/packages/shop-server/shop/` — 商城的应用目录：六份迁移、安装基线、回滚说明与全栈夹具
+- `rx-admin-template/packages/shop-server/src/server/`、`tests/`、`bench/` — 商城的集成用例、旧版的安装文件与排日志锁的基准
 - `rx-admin-template/packages/shop-server/` — 目录服务：`src/catalog.ts` 读公开目录，`src/handler.ts` 两个接口，`src/service.ts` 按环境装配，`src/server.ts` 与 `src/edge.ts` 两个入口
 - `rx-admin-template/packages/orders/` — 订单包
 - `rx-admin-template/apps/storefront/app.config.json`、`proxy.conf.cjs` — 目录服务的地址与开发代理
 - `rx-admin-template/scripts/dev/shop.mjs` — 本地开发的目录服务
 - `rx-admin-template/deploy/` — 部署、发布清单与回滚
-- `packages/rx-collaboration/` — 搬走的源文件
+- `packages/rx-collaboration/` — 搬走的源文件；测试入口 `./testing/server`、`./testing/fixtures`（平台 [US-345](../../../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)）
 
 ## References
 

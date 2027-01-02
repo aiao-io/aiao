@@ -6,7 +6,7 @@
 
 - **本仓库**是 aiao-io/aiao，**新仓库**是 Admin 模板将来的仓库 aiao-io/aiao-admin-template。
 - **协作包**是 [`packages/rx-collaboration`](../../../packages/rx-collaboration/README.md)。**平台**指本仓库的其他公共包与 `docker/sql`。
-- **商城**是协作包里的示例业务：商品目录、订单、购物车、用户端。
+- **商城**是模板自带的示例业务，T14 之前服务端在协作包里：商品目录、订单、购物车、用户端。
 - **[aiao-media](https://github.com/aiao-io/aiao-media)** 是已经拆出去的产品，也以文件（tgz）安装协作包。它用的是**宿主模式**：装进应用自己已有业务表的数据库。
 - **安装基线**是 `install-baseline.json`，列出安装后库里该有的对象，安装核对按它比较。
 - **契约**是 [collaboration-contract.md](../collaboration-contract.md)，**AC 对照表**是 [ac-continuity.md](../ac-continuity.md)。
@@ -134,7 +134,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 
 **T04 越界检查**
 
-- 新增 `rx-admin-template/scripts/check-boundary.mjs`，接进产品根的 `test`。拦下：离开产品根的相对路径、打包后不存在的协作包入口、`rx-collaboration:<任务>`、写成字符串的 `packages/…` 与 `docker/…`，以及脚本里以仓库根拼出来的路径（例如 `path.join(workspaceRoot, 'packages', …)` 和经 `collaborationRoot`、`teamSqlRoot` 拼的）。四个 `./testing*` 入口由 T13 放进包里，不算越界。
+- 新增 `rx-admin-template/scripts/check-boundary.mjs`，接进产品根的 `test`。拦下：离开产品根的相对路径、打包后不存在的协作包入口、`rx-collaboration:<任务>`、写成字符串的 `packages/…` 与 `docker/…`，以及脚本里以仓库根拼出来的路径（例如 `path.join(workspaceRoot, 'packages', …)` 和经 `collaborationRoot`、`teamSqlRoot` 拼的）。`./testing*` 入口由 T13 放进包里，不算越界。
 - 现有的越界写进按文件计数的**允许清单**，每条注明由哪个任务消掉，只许减少。唯一的例外是 T10 引入的商城目录引用，登记为临时条目，由 T14 消掉。
 - 下面两类引用另列一份**「切换时改」清单**，由 T31、T32 消掉。本文说的「允许清单清空」不含这一份：
   - `tsconfig`、`eslint`、`vite.config`、`vitest.config` 里指向上级目录或平台源码的引用；
@@ -222,7 +222,7 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 - 协作包另写一份用示例应用的升级用例，先看它通过，再在 T14 搬走商城那份：它是 US-250 的验收证据，也保护留在本仓库的平台 SQL。它照旧读标签，助手补上 `v0.0.32` 起迁移的新位置，造旧库时跳过标签里那 6 份商城迁移，换上示例应用的：旧库里要是留着商城的登记，T08 的检查会在升级开始前就停下。
 - 给 `rx-collaboration:pack-consumer` 加一条核对：从装好的包里载入 `./server`，`exampleMigrations` 还在，是空清单。US-344 AC#10 只差这一条。
 - 完成标准：全部通过；在没有任何 git 标签的检出里，商城的升级用例照样全部执行，没有跳过；故意漏掉一个函数替换，用例会变红；包里的 `./server` 不再导出 `exampleMigrations`，`pack-consumer` 会变红。
-- 已做完，US-344 随之关闭。商城三版的安装文件在 `packages/rx-collaboration/tests/fixtures/shop-releases/`（56 份 SQL，压缩后 138 KB），T14 随 `shop-upgrade`、`install-upgrade` 两份用例与 `shop-releases.testing.ts` 一起搬；示例应用的那份是 `released-upgrade.integration.spec.ts`，留在协作包。「拆分前最后一版」取 `ad105860d`，商城分出去（PR #95）之前 `main` 上的最后一个提交。两边共用的助手在 `upgrade.testing.ts` 与 `install-digest.testing.ts`，T14 要经 `./testing/server` 给出去。
+- 已做完，US-344 随之关闭。商城三版的安装文件在 `rx-admin-template/packages/shop-server/tests/fixtures/shop-releases/`（56 份 SQL，压缩后 138 KB），T14 已随 `shop-upgrade`、`install-upgrade` 两份用例与 `shop-releases.testing.ts` 一起搬来；示例应用的那份是 `released-upgrade.integration.spec.ts`，留在协作包。「拆分前最后一版」取 `ad105860d`，商城分出去（PR #95）之前 `main` 上的最后一个提交。两边共用的助手在 `upgrade.testing.ts` 与 `install-digest.testing.ts`，经 `./testing/server` 给出去。
 
 **T13 测试入口进包**
 
@@ -232,10 +232,11 @@ T02 归 US-250：它要认出的未发布 SQL 就是 US-250 带进来的。T24 �
 **T14 整体搬到模板**
 
 - 一个 PR 搬完商城目录、集成用例、夹具和锁竞争基准（`append-lock`），协作包里不留副本。
-- 搬走的用例要用不少协作包内部函数，`./testing/server` 现在只导出 7 个名字。同一个 PR 把它扩充到够用，模板只经这个入口引用，不新增相对路径。
+- 搬走的用例要用不少协作包内部函数，`./testing/server` 当时只导出 10 个名字。同一个 PR 把它扩充到够用，模板只经这个入口引用，不新增相对路径。
 - `shop-server` 要有 `test-integration` 目标，`inputs` 列上平台 SQL、协作包与自己的迁移，保证那两边改动时 CI 仍会选中它；这些 `inputs` 记进「切换时改」清单。
 - 加一条守卫：协作包里再出现商城的表名、实体名就变红。`src` 里的错误码与表名已经由 `domain-free.spec.ts` 拦下，这里扩到整个协作包，并加上实体名；它的名单是拿 `shop/` 的迁移核对的，商城搬走时一并改。
 - 完成标准：搬迁前后的用例标题逐条对得上，改名或拆分的列在 PR 里；三端全栈（含英文）、用户端、全流程、部署验收与误授权演练全绿。
+- 代码已搬完，全栈、部署验收与误授权演练还没有跑，归 ADMIN-US-293 的 AC#4～AC#6。实际搬的比「约 5 个」多：8 个集成用例文件整个搬走，协作包的 `team-storage` 里只讲商城触发器的 4 条拆成 `catalog-triggers`。`./testing/server` 补到够用之外，另开一个入口 `./testing/fixtures` 给夹具服务。两条守卫各管一半：协作包按写死的名单扫自己整个包，商城服务从自己的基线与迁移里读出名字，到装着的协作包里找。
 
 ### 阶段 3：协作包交付部署件，门禁能独立跑
 
@@ -435,12 +436,12 @@ US-344 AC#4、US-345 AC#1 原来的写法与现在的做法不完全相符，产
 
 现在模板的全栈用例同时在替平台把关。拆走后本仓库失去的：
 
-| 对象                                        | 本仓库还剩什么                                                                      | 怎么补                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
-| `rx-admin` 与三个框架包                     | 只有模拟环境的单测                                                                  | T21、每天的平台回归      |
-| 协作包                                      | 约 26 个集成用例文件（现有 31 个，T14 搬走 5 个）、2 个浏览器用例文件、3 条全栈用例 | T12、T22、每天的平台回归 |
-| 协作包的密钥扫描                            | 没有                                                                                | T20                      |
-| `rx-model`、`rx-i18n`、搜索、sqlite-wasm 等 | 各自的浏览器用例与 `dev-rx-*` 的 e2e                                                | 不用另补                 |
+| 对象                                        | 本仓库还剩什么                                                       | 怎么补                   |
+| ------------------------------------------- | -------------------------------------------------------------------- | ------------------------ |
+| `rx-admin` 与三个框架包                     | 只有模拟环境的单测                                                   | T21、每天的平台回归      |
+| 协作包                                      | 28 个集成用例文件（T14 搬走 8 个）、2 个浏览器用例文件、3 条全栈用例 | T12、T22、每天的平台回归 |
+| 协作包的密钥扫描                            | 没有                                                                 | T20                      |
+| `rx-model`、`rx-i18n`、搜索、sqlite-wasm 等 | 各自的浏览器用例与 `dev-rx-*` 的 e2e                                 | 不用另补                 |
 
 **每天的平台回归**（在新仓库）
 

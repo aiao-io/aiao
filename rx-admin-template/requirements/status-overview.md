@@ -18,7 +18,7 @@
 ## 进行中（2 条）
 
 - [ADMIN-US-005 模板在自己的仓库里构建、测试与部署](stories/platform/ADMIN-US-005-standalone-repository.md)（✅ 1 / ⚠️ 2 / ⬜ 7）：越界检查已交付，两道需求检查除核对链接外不再读 aiao 的文件，独立安装检查跑得通 lint、类型检查、构建与单测；差其中的集成与全栈用例、整体预演、建仓与切换，前置 ADMIN-US-293 在进行中
-- [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)（✅ 0 / ⚠️ 1 / ⬜ 5）：目录服务已经是模板自己的 `packages/shop-server`，协作包里的旧路由已删；差部署之后的验收，以及迁移、夹具与用例的搬迁
+- [ADMIN-US-293 商城的服务端归模板](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)（✅ 1 / ⚠️ 3 / ⬜ 2）：目录服务、迁移、夹具、集成用例与基准都在模板自己的 `packages/shop-server`，协作包不留副本；差 CI 上的集成用例、部署与回滚、误授权演练，以及三端全栈
 
 ## 待评审（0 条）
 

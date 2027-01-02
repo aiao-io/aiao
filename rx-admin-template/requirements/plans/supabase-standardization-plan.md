@@ -138,7 +138,7 @@ rx.adapter(
 
 [加购](../../apps/storefront/src/app/storefront.ts#L271)先写本机。[自动同步](../../apps/storefront/src/app/sync/auto-sync.ts#L130)已有 800 ms 去抖，普通用户快速连点三次实测合成一轮、一次写入。[触发器接线](../../apps/storefront/src/app/storefront.ts#L249)只区分是否恢复联网，导致本机改购物车也执行[完整同步](../../apps/storefront/src/app/storefront.ts#L584)。成员这一轮分为公开商品拉取 5 次、购物车推前拉取 7 次、推送 3 次、购物车和个人订单一起拉取 13 次。
 
-[分区函数](../../../packages/rx-collaboration/shop/migrations/202612130281_caller_buckets.sql#L21)给登录用户返回公开区、个人区和有读取权限的工作台区。[分区拉取](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166)逐个遍历。购物车与个人订单只存在于个人区，每多一个可读工作台，当前单页场景就多出三次空查。访客库的公开商品只有公开区。
+[分区函数](../../packages/shop-server/shop/migrations/202612130281_caller_buckets.sql#L21)给登录用户返回公开区、个人区和有读取权限的工作台区。[分区拉取](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166)逐个遍历。购物车与个人订单只存在于个人区，每多一个可读工作台，当前单页场景就多出三次空查。访客库的公开商品只有公开区。
 
 ### 对照实验与建议顺序
 
@@ -229,5 +229,5 @@ HAR 没有调度器内部日志。按事件顺序离线模拟已复现五轮调�
 - [x] [离线外壳](../../apps/storefront/public/storefront-sw.js#L68)在网络优先加载后又执行 `cache.addAll()`。开发版 `main.js` 有两笔约 7.5 MB 的传输。按版本补齐缓存缺项，检验同版本重开、升级失败和离线重开。用生产构建另测传输量。
 - [x] [会话初始化与认证事件](../../../packages/rx-adapter-supabase/src/session/supabase-session.ts#L319)相隔约 1 ms 各发起一次用户确认。仅复用同一会话、同一令牌正在进行的请求，验证令牌刷新、退出及换号不会接受迟到结果。以上两项单独计量，不计入 RPC 预算。
 - [x] 重跑普通用户、单工作台及多工作台成员的首次和再次打开。保持前台可见，分别测单次加购、800 ms 内连点、等同步结束再结算和立即结算。在本地与固定延迟网络下记录每轮 RPC、预检、空拉次数、同步耗时和结算入口停用时间。
-- [x] 在[请求预算集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)、[购物车全栈用例](../../apps/fullstack-e2e/e2e/storefront/cart.spec.ts)和[结算全栈用例](../../apps/fullstack-e2e/e2e/storefront/checkout.spec.ts)分别验证请求与最终状态。覆盖拒绝回退、离线冲突、重连、回执丢失和订单幂等。正常路径仅提交一次加购和一次下单，另一设备也能看到订单与清空后的购物车。
+- [x] 在[请求预算集成用例](../../packages/shop-server/src/server/storefront-cart.integration.spec.ts)、[购物车全栈用例](../../apps/fullstack-e2e/e2e/storefront/cart.spec.ts)和[结算全栈用例](../../apps/fullstack-e2e/e2e/storefront/checkout.spec.ts)分别验证请求与最终状态。覆盖拒绝回退、离线冲突、重连、回执丢失和订单幂等。正常路径仅提交一次加购和一次下单，另一设备也能看到订单与清空后的购物车。
 - [ ] 各阶段通过 Nx 运行用户端单测、协作包集成测试和 `storefront`、`storefront-en` 全栈用例。涉及公共包时补齐对应包的覆盖率和管理端三框架回归。按第 4 节执行合入门禁，复测数据写回对应故事。

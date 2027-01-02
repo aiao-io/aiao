@@ -6,7 +6,7 @@
 
 ## 最小部署面（ADMIN-US-267）
 
-本机工作台库下线之后，三端应用没有可以脱离协作后端运行的页面：登录与全部数据都在共享工作台里。模板的最小部署面因此是**安装集加命令入口**——Supabase（Auth、PostgREST、Realtime）上按安装清单先装平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本），再装平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，ADMIN-US-290 阶段 A），最后装产品迁移（协作包的 `packages/rx-collaboration/supabase/migrations/`，再是商城的 `packages/rx-collaboration/shop/migrations/`），装完安装集核对通过（ADMIN-US-281，见下文「安装清单、升级顺序与安装集核对」）；部署协作命令入口（Edge Function），再发布三端静态产物；只发静态产物而不部署这两项时登录不进去。命令入口只有一个函数、一个地址：`/collaboration-api/teams/…` 之下是平台的命令入口（推送、变更请求、审核、合并与主干保护），其余是 Admin 的接口（Admin 专属命令、公开配置与健康检查），由函数按路径分发（ADMIN-US-290 阶段 E2），不另外部署平台的命令入口，静态站点的改写规则与环境变量也不变。用户端另要一个函数：商城服务（`admin-shop`，地址 `/shop-api/…`，ADMIN-US-293），访客由它读公开目录；不部署它，管理端照常，访客读不到商品。一个 Admin 部署只有这一种安装集，不再有「只装产品迁移」的部署形态。
+本机工作台库下线之后，三端应用没有可以脱离协作后端运行的页面：登录与全部数据都在共享工作台里。模板的最小部署面因此是**安装集加命令入口**——Supabase（Auth、PostgREST、Realtime）上按安装清单先装平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本），再装平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，ADMIN-US-290 阶段 A），最后装产品迁移（协作包的 `packages/rx-collaboration/supabase/migrations/`，再是商城的 `rx-admin-template/packages/shop-server/shop/migrations/`），装完安装集核对通过（ADMIN-US-281，见下文「安装清单、升级顺序与安装集核对」）；部署协作命令入口（Edge Function），再发布三端静态产物；只发静态产物而不部署这两项时登录不进去。命令入口只有一个函数、一个地址：`/collaboration-api/teams/…` 之下是平台的命令入口（推送、变更请求、审核、合并与主干保护），其余是 Admin 的接口（Admin 专属命令、公开配置与健康检查），由函数按路径分发（ADMIN-US-290 阶段 E2），不另外部署平台的命令入口，静态站点的改写规则与环境变量也不变。用户端另要一个函数：商城服务（`admin-shop`，地址 `/shop-api/…`，ADMIN-US-293），访客由它读公开目录；不部署它，管理端照常，访客读不到商品。一个 Admin 部署只有这一种安装集，不再有「只装产品迁移」的部署形态。
 
 ## 1. 本地预演栈
 
@@ -59,23 +59,23 @@ compose 项目名 `admin-template-local`：容器、网络与卷都带这个前�
 
 服务端密钥**只来自部署环境**。本地预演里它就是 `deploy/local/.env.local`：`local-up` 第一次运行时用随机数生成，权限 600，被 `deploy/local/.gitignore` 忽略，已存在时绝不覆盖；仓库里只有不含任何值的 [`.env.example`](local/.env.example)。前端产物不含任何服务端密钥：三端在运行时经 `GET /collaboration-api/config` 取公开地址与 anon key。
 
-| 变量                                                           | 用途                                                                     | 本地预演                          | 生产（托管 Supabase）                                                   |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------- | ----------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`                                            | 数据库超级用户与 Supabase 内置角色的口令；迁移所有者连接 `postgres` 用它 | `.env.local`                      | 项目数据库口令（控制台），只在可信的部署环境里                          |
-| `JWT_SECRET`                                                   | 旧式 HS256 共享密钥：签 anon / service role API key                      | `.env.local`                      | 托管项目的 JWT secret（迁到新 API key 后停用）                          |
-| `ANON_KEY`                                                     | 公开 anon key：浏览器与命令入口的公开配置                                | `.env.local`                      | 控制台的 anon / publishable key                                         |
-| `SERVICE_ROLE_KEY`                                             | service role key：预演栈在 Auth 里建初始管理员、e2e 夹具；初始化不用它   | `.env.local`                      | 控制台的 service role / secret key，只给部署与测试环境                  |
-| `JWT_KEYS` / `JWT_JWKS`                                        | GoTrue 的 ES256 签名私钥；PostgREST 与 Realtime 校验用的公开 JWKS        | `.env.local`                      | 控制台启用非对称签名密钥即可，平台自管                                  |
-| `REALTIME_DB_ENC_KEY`、`SECRET_KEY_BASE`、`PG_META_CRYPTO_KEY` | Realtime 与 Studio 的内部密钥                                            | `.env.local`                      | 平台自管                                                                |
-| `ADMIN_SERVICE_PASSWORD`                                       | 协作专用角色 `admin_collaboration` 的口令（流水线第 2 步设置）           | `.env.local`                      | 部署环境的密钥，同时出现在函数密钥 `ADMIN_DATABASE_URL` 里              |
-| `ADMIN_BOOTSTRAP_KEY`                                          | 初始化的稳定键（初始化幂等）                                             | `.env.local`                      | 部署环境的密钥                                                          |
-| `ADMIN_OWNER_DATABASE_URL`                                     | 迁移所有者的连接：迁移、口令、初始化、归档                               | 由 `POSTGRES_PASSWORD` 拼出       | 直连或 session 模式的连接串，只在部署环境                               |
-| `ADMIN_INSTALL_APPLICATION`                                    | 商城的应用目录，不是密钥：安装与核对时给出                               | `deploy-local` 自己设             | 流水线里设成检出目录下 `packages/rx-collaboration/shop` 的绝对路径      |
-| `ADMIN_DATABASE_URL`                                           | 命令入口以专用角色连库                                                   | `pooler:6432`（compose 内）       | `supabase secrets set`：`admin_collaboration.<ref>@<Supavisor>:6543`    |
-| `ADMIN_JWKS_URL` / `ADMIN_JWT_ISSUER`                          | 命令入口本地验签                                                         | `http://kong:8000/...` / 网关地址 | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` / `…/auth/v1` |
-| `ADMIN_ALLOWED_ORIGINS`                                        | 允许的工作台与用户端来源                                                 | 4510～4515                        | 三端的正式域名                                                          |
-| `ADMIN_ERROR_REPORT_URL`                                       | 错误收集器地址（可选，见第 6 节）                                        | `http://collector:9000/ingest`    | 监控服务的 HTTP 接入地址（可能带它自己的密钥，按密钥对待）              |
-| `ADMIN_RELEASE`                                                | 发布标识：出现在健康检查与错误报告里，不是密钥                           | 流水线重建函数容器时传入          | `supabase secrets set ADMIN_RELEASE=<发布 ID>`（随函数部署更新）        |
+| 变量                                                           | 用途                                                                     | 本地预演                          | 生产（托管 Supabase）                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                                            | 数据库超级用户与 Supabase 内置角色的口令；迁移所有者连接 `postgres` 用它 | `.env.local`                      | 项目数据库口令（控制台），只在可信的部署环境里                                  |
+| `JWT_SECRET`                                                   | 旧式 HS256 共享密钥：签 anon / service role API key                      | `.env.local`                      | 托管项目的 JWT secret（迁到新 API key 后停用）                                  |
+| `ANON_KEY`                                                     | 公开 anon key：浏览器与命令入口的公开配置                                | `.env.local`                      | 控制台的 anon / publishable key                                                 |
+| `SERVICE_ROLE_KEY`                                             | service role key：预演栈在 Auth 里建初始管理员、e2e 夹具；初始化不用它   | `.env.local`                      | 控制台的 service role / secret key，只给部署与测试环境                          |
+| `JWT_KEYS` / `JWT_JWKS`                                        | GoTrue 的 ES256 签名私钥；PostgREST 与 Realtime 校验用的公开 JWKS        | `.env.local`                      | 控制台启用非对称签名密钥即可，平台自管                                          |
+| `REALTIME_DB_ENC_KEY`、`SECRET_KEY_BASE`、`PG_META_CRYPTO_KEY` | Realtime 与 Studio 的内部密钥                                            | `.env.local`                      | 平台自管                                                                        |
+| `ADMIN_SERVICE_PASSWORD`                                       | 协作专用角色 `admin_collaboration` 的口令（流水线第 2 步设置）           | `.env.local`                      | 部署环境的密钥，同时出现在函数密钥 `ADMIN_DATABASE_URL` 里                      |
+| `ADMIN_BOOTSTRAP_KEY`                                          | 初始化的稳定键（初始化幂等）                                             | `.env.local`                      | 部署环境的密钥                                                                  |
+| `ADMIN_OWNER_DATABASE_URL`                                     | 迁移所有者的连接：迁移、口令、初始化、归档                               | 由 `POSTGRES_PASSWORD` 拼出       | 直连或 session 模式的连接串，只在部署环境                                       |
+| `ADMIN_INSTALL_APPLICATION`                                    | 商城的应用目录，不是密钥：安装与核对时给出                               | `deploy-local` 自己设             | 流水线里设成检出目录下 `rx-admin-template/packages/shop-server/shop` 的绝对路径 |
+| `ADMIN_DATABASE_URL`                                           | 命令入口以专用角色连库                                                   | `pooler:6432`（compose 内）       | `supabase secrets set`：`admin_collaboration.<ref>@<Supavisor>:6543`            |
+| `ADMIN_JWKS_URL` / `ADMIN_JWT_ISSUER`                          | 命令入口本地验签                                                         | `http://kong:8000/...` / 网关地址 | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` / `…/auth/v1`         |
+| `ADMIN_ALLOWED_ORIGINS`                                        | 允许的工作台与用户端来源                                                 | 4510～4515                        | 三端的正式域名                                                                  |
+| `ADMIN_ERROR_REPORT_URL`                                       | 错误收集器地址（可选，见第 6 节）                                        | `http://collector:9000/ingest`    | 监控服务的 HTTP 接入地址（可能带它自己的密钥，按密钥对待）                      |
+| `ADMIN_RELEASE`                                                | 发布标识：出现在健康检查与错误报告里，不是密钥                           | 流水线重建函数容器时传入          | `supabase secrets set ADMIN_RELEASE=<发布 ID>`（随函数部署更新）                |
 
 托管平台会给函数注入 `SUPABASE_SERVICE_ROLE_KEY` 与 `SUPABASE_DB_URL`；本地预演照样注入，命令入口从不读取它们（`runtime.spec.ts` 以环境访问记录证明）。
 
@@ -93,10 +93,10 @@ pnpm nx run rx-admin-template:deploy-local --output-style=stream
 
 协作包现在还和模板在同一个仓库里，命令与函数要先构建才有：模板的 Nx 目标会先做；手工执行或接进生产流水线时，自己先跑 `pnpm nx run-many -t build build-edge -p rx-collaboration`，改了它的源码要重跑。商城服务（`packages/shop-server/`，ADMIN-US-293）同样先构建才有函数：`pnpm nx run rx-admin-template-shop-server:build`。跑过一次 `deploy-local` 就都构建过了。
 
-**安装与核对每次都要给出商城的目录。** 协作包的安装只装它自己；商品目录、订单与购物车的迁移、安装基线与回滚说明在商城的应用目录 [`packages/rx-collaboration/shop/`](../../packages/rx-collaboration/shop/) 里，由 `ADMIN_INSTALL_APPLICATION`（绝对路径）交给安装与核对（[协作包 README](../../packages/rx-collaboration/README.md#带上应用自己的迁移)）。`deploy-local`、本地开发、全栈用例与 `migration-check` 都已经带上；生产流水线与手工执行要自己设，下文凡是 `--install` 与 `--verify-install` 都要：
+**安装与核对每次都要给出商城的目录。** 协作包的安装只装它自己；商品目录、订单与购物车的迁移、安装基线与回滚说明在商城的应用目录 [`rx-admin-template/packages/shop-server/shop/`](../packages/shop-server/shop/) 里，由 `ADMIN_INSTALL_APPLICATION`（绝对路径）交给安装与核对（[协作包 README](../../packages/rx-collaboration/README.md#带上应用自己的迁移)）。`deploy-local`、本地开发、全栈用例与 `migration-check` 都已经带上；生产流水线与手工执行要自己设，下文凡是 `--install` 与 `--verify-install` 都要：
 
 ```bash
-export ADMIN_INSTALL_APPLICATION="$PWD/packages/rx-collaboration/shop"   # 在仓库根
+export ADMIN_INSTALL_APPLICATION="$PWD/rx-admin-template/packages/shop-server/shop"   # 在仓库根
 pnpm -C rx-admin-template exec rx-admin-collaboration --install
 ```
 
@@ -136,7 +136,7 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 1. 定目标（发布记录里当前之前最近一次上线的发布，或 `--to`），目标的发布目录与清单必须还在；
 2. **函数回到目标发布的产物**：函数链接指向它，以它的发布 ID 重建函数容器，等健康检查报出目标 ID（生产：把目标发布里保存的 `functions/` 下的每个函数放回一个目录的 `supabase/functions/` 下，以它为 `--workdir` 逐个重新部署：`supabase functions deploy <函数名> --no-verify-jwt --project-ref <ref> --workdir <目录>`；回到还没有商城服务的发布时没有 `admin-shop`，那时的用户端读协作函数上的目录，并 `supabase secrets set --project-ref <ref> ADMIN_RELEASE=<目标 ID>`）；
 3. **三端切回**：`current` 原子地指向目标发布，核对三端送出目标发布的页面（生产：静态托管回滚到上一个部署）；
-4. **迁移不回退**：列出当前发布有、目标发布没有的迁移，以及它们的回滚与前向修复说明（协作包的 [`supabase/migrations.json`](../../packages/rx-collaboration/supabase/migrations.json) 与商城的 [`shop/migrations.json`](../../packages/rx-collaboration/shop/migrations.json)）；
+4. **迁移不回退**：列出当前发布有、目标发布没有的迁移，以及它们的回滚与前向修复说明（协作包的 [`supabase/migrations.json`](../../packages/rx-collaboration/supabase/migrations.json) 与商城的 [`shop/migrations.json`](../packages/shop-server/shop/migrations.json)）；
 5. 健康检查通过后写发布记录（`result: rolled_back`）。
 
 工作台的数据（主干、分支、变更请求与审计）都在数据库里，回滚应用不动它们。前提是每个迁移对上一版代码兼容（只增不删、不改语义）；做不到的迁移必须拆成「先加、再切代码、最后删」几次发布。
@@ -167,9 +167,9 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 
 ### 各迁移的回滚说明
 
-完整内容（含 SQL）写在两份文件里：`rx_team` SQL 与协作包迁移的在 [`supabase/migrations.json`](../../packages/rx-collaboration/supabase/migrations.json)，商城迁移的在 [`shop/migrations.json`](../../packages/rx-collaboration/shop/migrations.json)。新增迁移必须在自己那一份里登记，`deploy-test` 核对每个迁移文件都有完整的说明。各条能不能撤销、对数据的影响与前向修复都以它们为准，这里不另抄一份表。只看 `reversible` 不够，动手之前先读那一条的 `rollback`（语句、前提与先后）与 `dataImpact`：标 `true` 的撤销时也可能丢数据，例如 `202612020245_notification_kinds.sql` 的回滚删掉没有变更请求的通知，以及通知的 `kind`、`details` 两列；标 `false` 的有几条在同一阶段之内仍可以撤销，例如 `202612130282_public_catalog.sql`，语句同样写在 `rollback` 里。`rollback` 写明不回滚又没有给出撤销语句的（`rx_team` SQL 都是），出错时按 `forwardFix` 前向修复。
+完整内容（含 SQL）写在两份文件里：`rx_team` SQL 与协作包迁移的在 [`supabase/migrations.json`](../../packages/rx-collaboration/supabase/migrations.json)，商城迁移的在 [`shop/migrations.json`](../packages/shop-server/shop/migrations.json)。新增迁移必须在自己那一份里登记，`deploy-test` 核对每个迁移文件都有完整的说明。各条能不能撤销、对数据的影响与前向修复都以它们为准，这里不另抄一份表。只看 `reversible` 不够，动手之前先读那一条的 `rollback`（语句、前提与先后）与 `dataImpact`：标 `true` 的撤销时也可能丢数据，例如 `202612020245_notification_kinds.sql` 的回滚删掉没有变更请求的通知，以及通知的 `kind`、`details` 两列；标 `false` 的有几条在同一阶段之内仍可以撤销，例如 `202612130282_public_catalog.sql`，语句同样写在 `rollback` 里。`rollback` 写明不回滚又没有给出撤销语句的（`rx_team` SQL 都是），出错时按 `forwardFix` 前向修复。
 
-**回滚登记了日志的表**（`202612130282`、`202612130284`、`202612130285`、`202612130286`）：删表的同时要删掉它在 `public.rx_sync_entity` 里的登记，以及它在 `public.rx_change` 与 `public.rx_change_history` 里的行，`shop/migrations.json` 里这几条的回滚语句已经包含这两步。订单、购物车连同变更历史因此找不回来，要留的先备份。只删表不删登记时，下一次部署重建的表没有日志触发器，登记的辅助步骤 `ensure_sync_registration()` 报偏差，提示的 `repair_sync_registration()` 也救不回来（表只存在于失败的迁移事务里），安装步骤一直停在第 1 步。删掉登记之后重新部署按「没登记过」重新登记；已经拉取过的副本留着旧行，直到这些行再有变化。只留下日志与历史里的行时，重新部署不受影响，但以后不带商城的目录安装，核对会把它们报成 `seed rows`，安装以非零退出，订单的内容也还读得到。升级时换下来的旧日志（`rx_change_before_rebuild`）不用管：商城的表都有分区，它们的日志不搬进那里。几条之间有依赖，按倒序回滚：先 `202612130286`，再 `202612130285`、`202612130284`、`202612130282`，`202612130281` 最后（通常不回滚）。以后都不要商城了，撤完紧接着不带 `ADMIN_INSTALL_APPLICATION` 安装一次。协作包的集成用例 `shop-install.integration.spec.ts` 在有商品、订单与购物车的库上照这些语句倒序回滚，不带目录、再带上目录各装一遍，核对都通过；`install-upgrade.integration.spec.ts` 从 v0.0.31 装的库升级上来，同样照做一遍。
+**回滚登记了日志的表**（`202612130282`、`202612130284`、`202612130285`、`202612130286`）：删表的同时要删掉它在 `public.rx_sync_entity` 里的登记，以及它在 `public.rx_change` 与 `public.rx_change_history` 里的行，`shop/migrations.json` 里这几条的回滚语句已经包含这两步。订单、购物车连同变更历史因此找不回来，要留的先备份。只删表不删登记时，下一次部署重建的表没有日志触发器，登记的辅助步骤 `ensure_sync_registration()` 报偏差，提示的 `repair_sync_registration()` 也救不回来（表只存在于失败的迁移事务里），安装步骤一直停在第 1 步。删掉登记之后重新部署按「没登记过」重新登记；已经拉取过的副本留着旧行，直到这些行再有变化。只留下日志与历史里的行时，重新部署不受影响，但以后不带商城的目录安装，核对会把它们报成 `seed rows`，安装以非零退出，订单的内容也还读得到。升级时换下来的旧日志（`rx_change_before_rebuild`）不用管：商城的表都有分区，它们的日志不搬进那里。几条之间有依赖，按倒序回滚：先 `202612130286`，再 `202612130285`、`202612130284`、`202612130282`，`202612130281` 最后（通常不回滚）。以后都不要商城了，撤完紧接着不带 `ADMIN_INSTALL_APPLICATION` 安装一次。商城服务的集成用例 `shop-install.integration.spec.ts` 在有商品、订单与购物车的库上照这些语句倒序回滚，不带目录、再带上目录各装一遍，核对都通过；`install-upgrade.integration.spec.ts` 从 v0.0.31 装的库升级上来，同样照做一遍。
 
 ## 5. 迁移
 
@@ -220,12 +220,12 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 
 **装进已有业务的库**（宿主模式，`ADMIN_INSTALL_MODE=host`）：上表的判定只用于库归后台独用的安装。装进别的应用的库时平台的日志 SQL 由宿主自己装、自己升级（是旧版时安装停下来，写出宿主先按什么次序执行哪几份；执行时宿主自己的表也会锁住，同样当成停机来安排），只装 `rx_team` SQL 与协作包的迁移，核对用另一份基线 [`supabase/install-baseline-host.json`](../../packages/rx-collaboration/supabase/install-baseline-host.json)，步骤见[协作包 README](../../packages/rx-collaboration/README.md#装进已有业务的数据库)。它由 `install-host.integration.spec.ts` 带同一个变量生成；下面这份基线变了时两份一起重新生成。
 
-**安装集核对**（`pnpm -C rx-admin-template exec rx-admin-collaboration --verify-install`，`--install` 装完自动做一次）把库里的 `public` 与 `rx_team` SQL 的 `rx_team` 模式同登记的基线逐项比对（协作包的 [`supabase/install-baseline.json`](../../packages/rx-collaboration/supabase/install-baseline.json) 加上商城的 [`shop/install-baseline.json`](../../packages/rx-collaboration/shop/install-baseline.json)），有偏差时逐表、逐函数、逐角色指出：平台对象与 `rx_team` SQL 的对象是否齐全、有没有多出来的表与函数（测试夹具、demo 的 SQL）；四个覆盖是不是产品迁移的版本（装了平台默认的授权函数 08 时指出授权函数不是产品的版本，单独重跑 03 时指出平台的邀请预览又没有准入了）；读取判定与邀请预览都问的两道准入（`admin_private.caller_verified()`、`admin_private.invitation_preview_admitted()`）在不在、定义是不是产品迁移的版本；访客（`anon`）、登录账号（`authenticated`）、专用角色（`admin_collaboration`）与平台命令入口的角色（`rx_team_commands`）能执行的函数、对每张表与视图的权限（客户端能执行的 `rx_team_*` 函数按允许名单逐个报出多出来的、缺了的与访客能执行的；Admin 挂在平台成员表与邀请表上的五个触发器与平台的邀请组合触发器 `invitations_permission_sets` 缺了、调用的函数不对、不对普通会话生效，或定义（时机、事件、`WHEN` 条件）、调用的函数的定义与基线的 `memberGuards` 不同，这些函数再依靠的协作包函数（例如 `admin_private.host_owned_team()`）缺了或定义不同，访客或登录账号对 `rx_team` 模式与它的表有任何访问（模式的 USAGE、表与序列的权限、列权限），以及有工作台的 `team_id` 在 `rx_team.teams` 上存的成员规则不是 Admin 的版本，都逐条报出；六个成员与邀请命令开着而这些守卫有偏差时另报一条 `member commands open without Admin guards`）；安装集建的两个角色在不在、继承与绕过行级安全的属性、专用角色加入 `rx_team_commands` 的成员资格是否带继承；每张表与视图上的触发器在不在、是否生效、调用的函数与时机（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`，挂在推送回执与客户端编号两张表上的 `admin_count_cart_push`、`admin_lock_cart_client`、`admin_note_cart_client`）；每张表的行级安全开关与策略（含 `realtime.messages` 上的频道策略）。平台 SQL 是旧版时只报这一条、写明旧在哪里，升级之后再逐项核对。`note:` 开头的是提示，不算偏差。基线随安装集变化（新增迁移、平台 SQL 升级），重新生成：
+**安装集核对**（`pnpm -C rx-admin-template exec rx-admin-collaboration --verify-install`，`--install` 装完自动做一次）把库里的 `public` 与 `rx_team` SQL 的 `rx_team` 模式同登记的基线逐项比对（协作包的 [`supabase/install-baseline.json`](../../packages/rx-collaboration/supabase/install-baseline.json) 加上商城的 [`shop/install-baseline.json`](../packages/shop-server/shop/install-baseline.json)），有偏差时逐表、逐函数、逐角色指出：平台对象与 `rx_team` SQL 的对象是否齐全、有没有多出来的表与函数（测试夹具、demo 的 SQL）；四个覆盖是不是产品迁移的版本（装了平台默认的授权函数 08 时指出授权函数不是产品的版本，单独重跑 03 时指出平台的邀请预览又没有准入了）；读取判定与邀请预览都问的两道准入（`admin_private.caller_verified()`、`admin_private.invitation_preview_admitted()`）在不在、定义是不是产品迁移的版本；访客（`anon`）、登录账号（`authenticated`）、专用角色（`admin_collaboration`）与平台命令入口的角色（`rx_team_commands`）能执行的函数、对每张表与视图的权限（客户端能执行的 `rx_team_*` 函数按允许名单逐个报出多出来的、缺了的与访客能执行的；Admin 挂在平台成员表与邀请表上的五个触发器与平台的邀请组合触发器 `invitations_permission_sets` 缺了、调用的函数不对、不对普通会话生效，或定义（时机、事件、`WHEN` 条件）、调用的函数的定义与基线的 `memberGuards` 不同，这些函数再依靠的协作包函数（例如 `admin_private.host_owned_team()`）缺了或定义不同，访客或登录账号对 `rx_team` 模式与它的表有任何访问（模式的 USAGE、表与序列的权限、列权限），以及有工作台的 `team_id` 在 `rx_team.teams` 上存的成员规则不是 Admin 的版本，都逐条报出；六个成员与邀请命令开着而这些守卫有偏差时另报一条 `member commands open without Admin guards`）；安装集建的两个角色在不在、继承与绕过行级安全的属性、专用角色加入 `rx_team_commands` 的成员资格是否带继承；每张表与视图上的触发器在不在、是否生效、调用的函数与时机（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`，挂在推送回执与客户端编号两张表上的 `admin_count_cart_push`、`admin_lock_cart_client`、`admin_note_cart_client`）；每张表的行级安全开关与策略（含 `realtime.messages` 上的频道策略）。平台 SQL 是旧版时只报这一条、写明旧在哪里，升级之后再逐项核对。`note:` 开头的是提示，不算偏差。基线随安装集变化（新增迁移、平台 SQL 升级），重新生成：
 
 ```bash
-cd packages/rx-collaboration
-ADMIN_UPDATE_INSTALL_BASELINE=1 pnpm exec vitest run --config vitest.integration.config.mts src/server/install.integration.spec.ts
-ADMIN_UPDATE_INSTALL_BASELINE=1 pnpm exec vitest run --config vitest.integration.config.mts src/server/shop-install.integration.spec.ts
+# 在仓库根。两条都先建平台包：用例读它们的 SQL 与构建产物
+(cd packages/rx-collaboration && ADMIN_UPDATE_INSTALL_BASELINE=1 pnpm exec vitest run --config vitest.integration.config.mts src/server/install.integration.spec.ts)
+(cd rx-admin-template/packages/shop-server && ADMIN_UPDATE_INSTALL_BASELINE=1 pnpm exec vitest run --config vitest.integration.config.mts src/server/shop-install.integration.spec.ts)
 ```
 
 第一条重写协作包自己的那一份，第二条重写商城的。只改了商城的迁移时跑第二条就行。评审时逐行看基线的差异：多出来的执行权与表权限就是新开的口子，`memberGuards` 里触发器的定义或函数摘要（含它们依靠的函数）变了就是成员命令守卫的含义变了。平台改了 04 的邀请组合触发器或它的函数时，安装在 04 的事务里按旧的基线报错；重新生成的那次运行先在一个回滚的事务里按 `rx_team` SQL 现在的样子读出平台建的触发器的定义，再安装、再写基线。

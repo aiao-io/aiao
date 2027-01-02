@@ -111,7 +111,7 @@ AC#10 的「旧服务端照旧按行计」在 0.1.0 仍然有效。之后由 [US
 ## 技术笔记
 
 - **旧服务端。** 新客户端连没跑升级脚本的服务端时，计数入口不存在。`rx_server_protocol()` 加一个能力位，沿用 `bucketExchange` / `pushBackendCheck` 的协商先例：服务端声明了才按记录计；没声明时实时累加与重算都照旧按行计，已部署的库行为不变（AC#10）。不走连接即报错：待拉数只是计数口径，不值得让只升客户端的部署连不上。
-- **Admin 的库。** 本故事改 02 与 04，Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见 [caller_buckets 覆盖迁移](../../../packages/rx-collaboration/shop/migrations/202612130281_caller_buckets.sql)文件头）；升级走 Admin 的安装步骤，在同一事务里重建三个函数并同步 Admin 的[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)（AC#11）。
+- **Admin 的库。** 本故事改 02 与 04，Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见 [caller_buckets 覆盖迁移](../../../rx-admin-template/packages/shop-server/shop/migrations/202612130281_caller_buckets.sql)文件头）；升级走 Admin 的安装步骤，在同一事务里重建三个函数并同步 Admin 的[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)（AC#11）。
 - **事务跨广播。** 广播按 bucket 每 200 条聚合一条（`rx_change_broadcast` 的 `/ 200 AS batch`），一个大事务会分成多条广播，去重不能只在单条广播内做。
 - **计数入口。** 候选是新 RPC（`SECURITY INVOKER`，与 `getChangeCount` 同口径的过滤 + `COUNT(DISTINCT COALESCE("transactionId"::text, id::text))`）；PostgREST 聚合需要部署方开 `db-aggregates-enabled`，不能作为默认路径。
 - **观察（未复验根因）：** dev-rx-supabase 里推送 10 条之后重新加载，本端的待拉数多出 10，疑似重算把本端自己推送的日志也数了进去。实现时一并核对 `getChangeCount` 的过滤。

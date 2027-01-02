@@ -23,7 +23,7 @@ rx-admin-template/
 ├── scripts/               # 产品需求校验
 ├── packages/
 │   ├── orders/            # 订单页与订单库：三端共用，经协作包的公开接口登记进工作台
-│   └── shop-server/       # 商城服务：用户端读的公开目录，有 Node 与 Edge Function 两个入口
+│   └── shop-server/       # 商城的服务端：公开目录的服务（Node 与 Edge Function 两个入口），shop/ 里的迁移、安装基线与夹具，连同它们的集成用例
 └── apps/
     ├── angular/
     ├── react/
@@ -32,7 +32,7 @@ rx-admin-template/
     └── fullstack-e2e/     # 三端全栈用例：Nx 入口、用例（e2e/）与支撑层的单测（tests/）
 ```
 
-本产品目录位于仓库根，与根 `apps/`、`packages/`、`requirements/` 同级。本产品使用仓库现有的唯一 Nx workspace；产品内不另建 `nx.json` 或包管理器锁文件。三端协作功能共用 [`@aiao/rx-collaboration`](../packages/rx-collaboration/README.md)。它原来在本产品的 `packages/collaboration/`，2026-12-24 移到仓库根的 `packages/rx-collaboration/`：别的产品（Aiao Media）也在用它，它也不依赖本模板的应用。仓库根的 `packages/` 里其余的包都发布到 npm，它是唯一的例外，仍是 `private: true`，别的仓库以 tgz 文件安装。它安装用的迁移、安装基线与边缘函数也在那个包的 `supabase/` 里；商城（商品目录、订单与购物车）的迁移与基线单独在它的 `shop/` 里，安装时要显式给出。
+本产品目录位于仓库根，与根 `apps/`、`packages/`、`requirements/` 同级。本产品使用仓库现有的唯一 Nx workspace；产品内不另建 `nx.json` 或包管理器锁文件。三端协作功能共用 [`@aiao/rx-collaboration`](../packages/rx-collaboration/README.md)。它原来在本产品的 `packages/collaboration/`，2026-12-24 移到仓库根的 `packages/rx-collaboration/`：别的产品（Aiao Media）也在用它，它也不依赖本模板的应用。仓库根的 `packages/` 里其余的包都发布到 npm，它是唯一的例外，仍是 `private: true`，别的仓库以 tgz 文件安装。它安装用的迁移、安装基线与边缘函数也在那个包的 `supabase/` 里；商城（商品目录、订单与购物车）的迁移、基线与用例在本产品的 [`packages/shop-server/`](packages/shop-server/shop/)，安装时要显式给出。
 
 ## 本地整套开发环境
 
