@@ -27,6 +27,18 @@ npm install @aiao/rx @aiao/rx-plugin-graph
 - Plain associations are enough: prefer the relation definitions in the core package.
 - You need neighbor queries, path search, edge weights, or edge properties: add `@aiao/rx-plugin-graph`.
 
+## Framework bindings
+
+The three graph query hooks live in their framework packages, with the same names and shapes across all three:
+
+| Framework | Package                         | Entry points                                                |
+| :-------- | :------------------------------ | :---------------------------------------------------------- |
+| Angular   | `@aiao/rx-plugin-graph-angular` | `useGraphNeighbors` / `useCountNeighbors` / `useGraphPaths` |
+| React     | `@aiao/rx-plugin-graph-react`   | Same as above                                               |
+| Vue       | `@aiao/rx-plugin-graph-vue`     | Same as above                                               |
+
+Plugin installation still happens on the database side (`rx.use(aiaoRxPluginGraph)`); the binding packages only handle subscriptions and state containers. In 0.0.33 and earlier, `@aiao/rx-{angular,react,vue}` exported these hooks. See [Graph bindings split](/migration/graph-bindings-split.md).
+
 ## Further reading
 
 - [GraphEntity and graph modeling](/plugins/rx-plugin-graph/graph-entity.md)

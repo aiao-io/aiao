@@ -68,11 +68,10 @@ const hasProvider = useHasAiaoRxProvider(); // 只回答有没有 Provider，与
 - `useFindByCursor`
 - `useFindAll`
 - `useCount`
-- `useGraphNeighbors`
-- `useCountNeighbors`
-- `useGraphPaths`
 
 树查询 hooks（`useFindDescendants`、`useCountDescendants`、`useFindAncestors`、`useCountAncestors`）不在本包，由 [`@aiao/rx-plugin-tree-react`](../rx-plugin-tree-react/README.md) 提供。
+
+图查询 hooks（`useGraphNeighbors`、`useCountNeighbors`、`useGraphPaths`）不在本包，由 [`@aiao/rx-plugin-graph-react`](../rx-plugin-graph-react/README.md) 提供。
 
 查询失败采用 stale-while-error 语义：`value` 保留最后一次成功值，`error` 保存原始 `Error`，`hasValue` 变为 `false`，`isEmpty` 变为 `undefined`。
 

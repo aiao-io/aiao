@@ -14,24 +14,12 @@
         "kind": "type"
       },
       {
-        "name": "GraphPath",
-        "kind": "type"
-      },
-      {
-        "name": "GraphQueryResult",
-        "kind": "type"
-      },
-      {
         "name": "InfiniteScrollResource",
         "kind": "type"
       },
       {
         "name": "makeAiaoRxProvider",
         "kind": "value"
-      },
-      {
-        "name": "NeighborResult",
-        "kind": "type"
       },
       {
         "name": "PersistedState",
@@ -74,10 +62,6 @@
         "kind": "value"
       },
       {
-        "name": "useCountNeighbors",
-        "kind": "value"
-      },
-      {
         "name": "useEntityChange",
         "kind": "value"
       },
@@ -103,14 +87,6 @@
       },
       {
         "name": "useGet",
-        "kind": "value"
-      },
-      {
-        "name": "useGraphNeighbors",
-        "kind": "value"
-      },
-      {
-        "name": "useGraphPaths",
         "kind": "value"
       },
       {

@@ -576,6 +576,8 @@ const { value: level } = toRefs(useCountAncestors(Menu, () => ({ entityId: props
 
 用于查询图形结构的实体（使用 `@GraphEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
+> 这三个来自独立包 `@aiao/rx-plugin-graph-vue`，不在 `@aiao/rx-vue` 里。库侧还需 `rx.use(aiaoRxPluginGraph)`，见[图绑定拆包](../migration/graph-bindings-split.md)。
+
 #### useGraphNeighbors
 
 查找图结构中的邻接节点：
@@ -583,7 +585,7 @@ const { value: level } = toRefs(useCountAncestors(Menu, () => ({ entityId: props
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useGraphNeighbors } from '@aiao/rx-vue';
+import { useGraphNeighbors } from '@aiao/rx-plugin-graph-vue';
 import { UserNode } from './entities/UserNode';
 
 const props = defineProps<{ userId: UserNode['id'] }>();
@@ -617,7 +619,7 @@ const {
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useCountNeighbors } from '@aiao/rx-vue';
+import { useCountNeighbors } from '@aiao/rx-plugin-graph-vue';
 import { UserNode } from './entities/UserNode';
 
 const props = defineProps<{ id: UserNode['id'] }>();
@@ -643,7 +645,7 @@ const { value: count } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useGraphPaths } from '@aiao/rx-vue';
+import { useGraphPaths } from '@aiao/rx-plugin-graph-vue';
 import { UserNode } from './entities/UserNode';
 
 const props = defineProps<{ fromId: UserNode['id']; toId: UserNode['id'] }>();

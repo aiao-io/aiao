@@ -5,7 +5,7 @@ Angular 框架集成库，为 Angular 应用提供 AiaoRX 支持。基于 Angula
 ## 功能特性
 
 - **Angular Signals 集成**: 查询结果以 Signal 暴露，天然融入 Angular 响应式渲染
-- **响应式查询 Hooks**: `useGet` / `useFind` / `useFindByCursor` 等，覆盖基础/树/图仓库查询
+- **响应式查询 Hooks**: `useGet` / `useFind` / `useFindByCursor` 等，覆盖基础仓库查询；树查询见 [`@aiao/rx-plugin-tree-angular`](../rx-plugin-tree-angular/README.md)，图查询见 [`@aiao/rx-plugin-graph-angular`](../rx-plugin-graph-angular/README.md)
 - **无限滚动**: `useInfiniteScroll` 返回 signal 资源（与 React/Vue 同名同形），底层类 `InfiniteScrollingList` 亦可直接使用
 - **变更检测指令**: `AiaoRxEntityChangeDirective` 在 OnPush 下实时反映实体编辑
 - **依赖注入**: 通过 `provideAiaoRx` 完全接入 Angular 依赖注入系统

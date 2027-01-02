@@ -38,14 +38,12 @@
   },
   "devDependencies": {
     "@aiao/rx-adapter-wa-sqlite": "workspace:*",
-    "@aiao/rx-plugin-graph": "workspace:*",
     "@aiao/rx-test": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:*",
-    "@aiao/rx-plugin-graph": "workspace:*",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "rxjs": "^7.8.0"

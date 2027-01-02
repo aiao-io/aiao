@@ -129,6 +129,14 @@ owner 2026-12-31 定：不等[模板拆分](../rx-admin-template/requirements/pl
 - **不再有的限制**：按区同步的表，要删的记录远端已经没有时，这张表后面的改动都推不上去：换上 `0.1.0` 的服务端脚本之后没有了，再推送一次就好。
 - **要人留意的**：没有分区的表，每台设备升级后第一次拉取重新下载一遍，撤销记录清空一次，没推的修改留着；`0.0.31`～`0.1.0` 的客户端照常用，几处看得出不同，写在迁移页。
 
+### 0.1.0：图绑定拆包
+
+三个图 hook 从 `@aiao/rx-{angular,react,vue}` 搬进 `@aiao/rx-plugin-graph-{angular,react,vue}`，框架包不再要求安装 `@aiao/rx-plugin-graph`（[US-503](stories/plugin/US-503-graph-data.md) AC#7）。这是破坏性改动，换线步骤见[图绑定拆包](../website/docs/migration/graph-bindings-split.md)。
+
+- **首发 3 个包**：`@aiao/rx-plugin-graph-angular`、`@aiao/rx-plugin-graph-react`、`@aiao/rx-plugin-graph-vue`。npm 只能给已有的包登记自动发布，`publish.yml` 遇到 npm 上没有的包会整批停下（[US-607](stories/tooling/US-607-publish-from-github-actions.md)）。所以第一个带上它们的候选版整批手工发，再给这 3 个包登记，之后的版本才能走流水线。
+- **合并次序**：`0.1.0-rc.1` 用来走通流水线，没有带新包，已经发到 npm 的 `next`。合入这一项之后，下一个候选版就是上面说的「第一个带上它们的候选版」，要手工发；还想让下一个候选版走流水线，就先发它再合入。
+- **使用方**：只为满足 peer 才装 `@aiao/rx-plugin-graph` 的，升级时可以卸掉。
+
 ## 包组合知识随发布更新（US-602）
 
 投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.33**，投递 73 个包。`SKILL.md` 的上限是 10240 字节（`SKILL_MAX_BYTES`），这一版用掉 9939 字节，再首发几个新包就会超出，要先压缩说明或调上限。工作区新增能力只属于 development，不能自动当作已发布能力。

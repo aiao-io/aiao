@@ -1,10 +1,4 @@
 import { ENTITY_STATIC_TYPES } from '@aiao/rx';
-import {
-  createGraphQueryResult,
-  type GraphPath,
-  type GraphQueryResult,
-  type NeighborResult
-} from '@aiao/rx-plugin-graph';
 import { mount } from '@vue/test-utils';
 import { EMPTY, Observable, Subject, of, throwError, type Observer, type Subscription } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,15 +16,12 @@ import {
 } from 'vue';
 import {
   useCount,
-  useCountNeighbors,
   useFind,
   useFindAll,
   useFindByCursor,
   useFindOne,
   useFindOneOrFail,
   useGet,
-  useGraphNeighbors,
-  useGraphPaths,
   type AiaoRxResource
 } from '../hooks';
 
@@ -58,8 +49,6 @@ interface TestEntityStaticTypes {
   findByCursorOptions: CursorOptions;
   findAllOptions: QueryOptions;
   countOptions: QueryOptions;
-  findNeighborsOptions: QueryOptions;
-  findPathsOptions: QueryOptions;
 }
 
 const queryMocks = {
@@ -69,10 +58,7 @@ const queryMocks = {
   find: vi.fn<(options: QueryOptions) => Observable<TestEntity[]>>(),
   findByCursor: vi.fn<(options: CursorOptions) => Observable<TestEntity[]>>(),
   findAll: vi.fn<(options: QueryOptions) => Observable<TestEntity[]>>(),
-  count: vi.fn<(options: QueryOptions) => Observable<number>>(),
-  findNeighbors$: vi.fn<(options: QueryOptions) => Observable<GraphQueryResult<NeighborResult<typeof TestEntity>>>>(),
-  countNeighbors$: vi.fn<(options: QueryOptions) => Observable<number>>(),
-  findPaths$: vi.fn<(options: QueryOptions) => Observable<GraphQueryResult<GraphPath<typeof TestEntity>>>>()
+  count: vi.fn<(options: QueryOptions) => Observable<number>>()
 };
 
 class TestEntity {
@@ -84,15 +70,8 @@ class TestEntity {
     findOptions: { key: '' },
     findByCursorOptions: { key: '' },
     findAllOptions: { key: '' },
-    countOptions: { key: '' },
-    findNeighborsOptions: { key: '' },
-    findPathsOptions: { key: '' }
+    countOptions: { key: '' }
   };
-
-  // RAN-014：图 hooks 已收紧到 GraphEntityType，
-  // 实例必须满足 IEntity（id + createdAt + updatedAt）才能作为它们的实参
-  readonly createdAt = new Date(0);
-  readonly updatedAt = new Date(0);
 
   constructor(
     readonly id = 'entity',
@@ -125,18 +104,6 @@ class TestEntity {
 
   static count(options: QueryOptions): Observable<number> {
     return queryMocks.count(options);
-  }
-
-  static findNeighbors$(options: QueryOptions): Observable<GraphQueryResult<NeighborResult<typeof TestEntity>>> {
-    return queryMocks.findNeighbors$(options);
-  }
-
-  static countNeighbors$(options: QueryOptions): Observable<number> {
-    return queryMocks.countNeighbors$(options);
-  }
-
-  static findPaths$(options: QueryOptions): Observable<GraphQueryResult<GraphPath<typeof TestEntity>>> {
-    return queryMocks.findPaths$(options);
   }
 }
 
@@ -182,35 +149,6 @@ const resetQueryMocks = (): void => {
   queryMocks.findByCursor.mockReturnValue(of([new TestEntity('cursor')]));
   queryMocks.findAll.mockReturnValue(of([new TestEntity('find-all')]));
   queryMocks.count.mockReturnValue(of(7));
-  queryMocks.findNeighbors$.mockReturnValue(
-    of(
-      createGraphQueryResult(
-        [
-          {
-            node: new TestEntity('neighbor'),
-            edge: { sourceId: 'source', targetId: 'neighbor', direction: 'out' as const },
-            level: 1
-          }
-        ],
-        false
-      )
-    )
-  );
-  queryMocks.countNeighbors$.mockReturnValue(of(3));
-  queryMocks.findPaths$.mockReturnValue(
-    of(
-      createGraphQueryResult(
-        [
-          {
-            nodes: [new TestEntity('from'), new TestEntity('to')],
-            edges: [{ sourceId: 'from', targetId: 'to' }],
-            length: 1
-          }
-        ],
-        false
-      )
-    )
-  );
 };
 
 describe('AiaoRX Vue repository hooks', () => {
@@ -421,59 +359,15 @@ describe('AiaoRX Vue repository hooks', () => {
     const resources = inScope(() => ({
       findOneOrFail: useFindOneOrFail(TestEntity, { key: 'find-one-or-fail' }),
       findByCursor: useFindByCursor(TestEntity, { key: 'cursor', limit: 10 }),
-      findAll: useFindAll(TestEntity, { key: 'find-all' }),
-      neighbors: useGraphNeighbors(TestEntity, { key: 'neighbors' }),
-      neighborCount: useCountNeighbors(TestEntity, { key: 'neighbor-count' }),
-      paths: useGraphPaths(TestEntity, { key: 'paths' })
+      findAll: useFindAll(TestEntity, { key: 'find-all' })
     }));
 
     expect(resources.findOneOrFail.value?.id).toBe('find-one-or-fail');
     expect(resources.findByCursor.value[0]?.id).toBe('cursor');
     expect(resources.findAll.value[0]?.id).toBe('find-all');
-    expect(resources.neighbors.value[0]?.node.id).toBe('neighbor');
-    expect(resources.neighborCount.value).toBe(3);
-    expect(resources.paths.value).toHaveLength(1);
     expect(queryMocks.findOneOrFail).toHaveBeenCalledOnce();
     expect(queryMocks.findByCursor).toHaveBeenCalledOnce();
     expect(queryMocks.findAll).toHaveBeenCalledOnce();
-    expect(queryMocks.findNeighbors$).toHaveBeenCalledOnce();
-    expect(queryMocks.countNeighbors$).toHaveBeenCalledOnce();
-    expect(queryMocks.findPaths$).toHaveBeenCalledOnce();
-  });
-
-  it('保留图结果结构与 truncated 状态', () => {
-    const neighbors = createGraphQueryResult(
-      [
-        {
-          node: new TestEntity('neighbor'),
-          edge: { sourceId: 'source', targetId: 'neighbor', direction: 'out' as const },
-          level: 1
-        }
-      ],
-      true
-    );
-    const paths = createGraphQueryResult(
-      [
-        {
-          nodes: [new TestEntity('from'), new TestEntity('to')],
-          edges: [{ sourceId: 'from', targetId: 'to' }],
-          length: 1
-        }
-      ],
-      true
-    );
-    queryMocks.findNeighbors$.mockReturnValue(of(neighbors));
-    queryMocks.findPaths$.mockReturnValue(of(paths));
-
-    const resources = inScope(() => ({
-      neighbors: useGraphNeighbors(TestEntity, { key: 'neighbors' }),
-      paths: useGraphPaths(TestEntity, { key: 'paths' })
-    }));
-
-    expect(resources.neighbors.value.truncated).toBe(true);
-    expect(resources.neighbors.value[0]?.node.id).toBe('neighbor');
-    expect(resources.paths.value.truncated).toBe(true);
-    expect(resources.paths.value[0]?.nodes.map(node => node.id)).toEqual(['from', 'to']);
   });
 
   // RVU-002：watch 的第三个源原先只是 `getOptionsValue`，一个字段都不读；

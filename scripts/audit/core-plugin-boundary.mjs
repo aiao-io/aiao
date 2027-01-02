@@ -5,6 +5,9 @@
  * `commit/` 与 `working-tree/` 这两个即将成为 `@aiao/rx-plugin-working-tree` 的目录，
  * 只能有**登记在案**的依赖。
  *
+ * 同一道门禁还查框架绑定包（`rx-angular` / `rx-react` / `rx-vue`）不依赖任何 `@aiao/rx-plugin-*`，
+ * 见 {@link auditFrameworkBindings}。
+ *
  * 触发路径：`pnpm audit:core-boundary`。
  *
  * 为什么要机械门禁，而不是抽包那天再一次性 grep：抽包是分阶段做的（先在核心内部把边界
@@ -182,7 +185,74 @@ export const auditBoundary = async ({ coreRoot, registry = PENDING_BOUNDARY_CROS
   };
 };
 
+/** 框架绑定包，相对仓库根；它们只认核心，插件的 hooks 住在各自的 `rx-plugin-*-<框架>` 包里。 */
+export const FRAMEWORK_BINDING_PACKAGES = Object.freeze([
+  'packages/rx-angular',
+  'packages/rx-react',
+  'packages/rx-vue'
+]);
+
+/** 插件包名前缀。 */
+const PLUGIN_PACKAGE_PREFIX = '@aiao/rx-plugin-';
+
+/** 会让安装方、或本包的测试拿到插件的全部依赖字段。 */
+const DEPENDENCY_FIELDS = Object.freeze([
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies'
+]);
+
+const collectBindingSources = async (packageDir, relDir = 'src') => {
+  const entries = await readdir(path.join(packageDir, relDir), { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const rel = path.posix.join(relDir, entry.name);
+    if (entry.isDirectory()) files.push(...(await collectBindingSources(packageDir, rel)));
+    else if (/\.tsx?$/.test(entry.name)) files.push(rel);
+  }
+  return files;
+};
+
+const auditBindingPackage = async (root, packagePath) => {
+  const packageDir = path.join(root, packagePath);
+  const manifest = JSON.parse(await readFile(path.join(packageDir, 'package.json'), 'utf8'));
+  const found = DEPENDENCY_FIELDS.flatMap(field =>
+    Object.keys(manifest[field] ?? {})
+      .filter(name => name.startsWith(PLUGIN_PACKAGE_PREFIX))
+      .map(name => `${packagePath}/package.json·${field}·${name}`)
+  );
+  for (const file of await collectBindingSources(packageDir)) {
+    const specifiers = findSpecifiers(await readFile(path.join(packageDir, file), 'utf8'));
+    for (const specifier of specifiers) {
+      if (specifier.startsWith(PLUGIN_PACKAGE_PREFIX)) found.push(`${packagePath}/${file}·import·${specifier}`);
+    }
+  }
+  return found;
+};
+
+/**
+ * 查框架绑定包有没有依赖插件
+ *
+ * @param options.root - 仓库根的绝对路径
+ * @param options.packages - 要查的包目录；缺省即 {@link FRAMEWORK_BINDING_PACKAGES}
+ * @returns 去重后的违规键 `文件·字段或 import·插件说明符`，按字典序；空即通过
+ *
+ * @remarks
+ * 绑定包只要有一条插件 peer，每个用绑定的应用就都得装上那个插件，用不用都一样。图插件曾经如此
+ * （0.1.0 拆成 `rx-plugin-graph-{angular,react,vue}`）。这里**没有**登记表：正确的动作只有一个，
+ * 把那组 hooks 放进插件自己的绑定包。
+ *
+ * 与核心边界不同，`__tests__/` 也扫：测试替插件背书，就得在 devDependencies 里留着它。
+ */
+export const auditFrameworkBindings = async ({ root, packages = FRAMEWORK_BINDING_PACKAGES }) => {
+  const found = [];
+  for (const packagePath of packages) found.push(...(await auditBindingPackage(root, packagePath)));
+  return [...new Set(found)].sort();
+};
+
 const main = async () => {
+  const bindings = await auditFrameworkBindings({ root: path.resolve('.') });
   const { unregistered, stale } = await auditBoundary({ coreRoot: path.resolve(CORE_SOURCE_ROOT) });
 
   if (unregistered.length > 0) {
@@ -198,8 +268,16 @@ const main = async () => {
     for (const key of stale) console.error(`  ✗ ${key.replace('·', '  →  ')}`);
     console.error('\n依赖已拆除，把对应条目从登记表里删掉——留着它等于谎报「还剩几条」。\n');
   }
-  if (unregistered.length > 0 || stale.length > 0) process.exitCode = 1;
-  else console.log(`核心↔插件边界通过：${Object.keys(PENDING_BOUNDARY_CROSSINGS).length} 条待拆依赖，全部登记在案。`);
+  if (bindings.length > 0) {
+    console.error(`\n框架绑定包里有 ${bindings.length} 条插件依赖：\n`);
+    for (const key of bindings) console.error(`  ✗ ${key.replaceAll('·', '  →  ')}`);
+    console.error('\n把这组 hooks 放进插件自己的绑定包（rx-plugin-<名字>-<框架>），绑定包只依赖核心。\n');
+  }
+  if (unregistered.length > 0 || stale.length > 0 || bindings.length > 0) process.exitCode = 1;
+  else {
+    console.log(`核心↔插件边界通过：${Object.keys(PENDING_BOUNDARY_CROSSINGS).length} 条待拆依赖，全部登记在案。`);
+    console.log(`框架绑定↔插件边界通过：${FRAMEWORK_BINDING_PACKAGES.length} 个绑定包都不依赖插件。`);
+  }
 };
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

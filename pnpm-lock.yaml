@@ -2064,9 +2064,6 @@ importers:
         specifier: ^7.8.2
         version: 7.8.2
     devDependencies:
-      '@aiao/rx-plugin-graph':
-        specifier: workspace:*
-        version: link:../rx-plugin-graph
       '@aiao/rx-test':
         specifier: workspace:*
         version: link:../rx-test
@@ -2597,6 +2594,75 @@ importers:
       '@aiao/rx-adapter-wa-sqlite':
         specifier: workspace:*
         version: link:../rx-adapter-wa-sqlite
+
+  packages/rx-plugin-graph-angular:
+    dependencies:
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../rx
+      '@aiao/rx-angular':
+        specifier: workspace:*
+        version: link:../rx-angular
+      '@aiao/rx-plugin-graph':
+        specifier: workspace:*
+        version: link:../rx-plugin-graph
+      '@angular/common':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2)
+      '@angular/compiler':
+        specifier: 22.3.3
+        version: 22.3.3
+      '@angular/core':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)
+      '@angular/platform-browser':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-istanbul@4.1.12)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@22.1.0(supports-color@8.1.1))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
+
+  packages/rx-plugin-graph-react:
+    dependencies:
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../rx
+      '@aiao/rx-plugin-graph':
+        specifier: workspace:*
+        version: link:../rx-plugin-graph
+      '@aiao/rx-react':
+        specifier: workspace:*
+        version: link:../rx-react
+      react:
+        specifier: ^19.3.0
+        version: 19.3.1
+
+  packages/rx-plugin-graph-vue:
+    dependencies:
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../rx
+      '@aiao/rx-plugin-graph':
+        specifier: workspace:*
+        version: link:../rx-plugin-graph
+      '@aiao/rx-vue':
+        specifier: workspace:*
+        version: link:../rx-vue
+      vue:
+        specifier: ^3.5.47
+        version: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
   packages/rx-plugin-history:
     dependencies:
@@ -3148,9 +3214,6 @@ importers:
       '@aiao/rx-adapter-wa-sqlite':
         specifier: workspace:*
         version: link:../rx-adapter-wa-sqlite
-      '@aiao/rx-plugin-graph':
-        specifier: workspace:*
-        version: link:../rx-plugin-graph
       '@aiao/rx-test':
         specifier: workspace:*
         version: link:../rx-test
@@ -3205,9 +3268,6 @@ importers:
         specifier: ^7.8.0
         version: 7.8.2
     devDependencies:
-      '@aiao/rx-plugin-graph':
-        specifier: workspace:*
-        version: link:../rx-plugin-graph
       '@aiao/rx-test':
         specifier: workspace:*
         version: link:../rx-test

@@ -305,6 +305,30 @@
       }
     },
     {
+      "name": "@aiao/rx-plugin-graph-angular",
+      "description": "@aiao/rx-plugin-graph-angular",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "angular"
+    },
+    {
+      "name": "@aiao/rx-plugin-graph-react",
+      "description": "@aiao/rx-plugin-graph-react",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "react"
+    },
+    {
+      "name": "@aiao/rx-plugin-graph-vue",
+      "description": "@aiao/rx-plugin-graph-vue",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "vue"
+    },
+    {
       "name": "@aiao/rx-plugin-history",
       "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
       "role": "plugin",

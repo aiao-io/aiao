@@ -467,8 +467,6 @@ describe('RRE-009 真实 Entity / Repository 集成', () => {
         findByCursorOptions: ProbeOptions;
         findAllOptions: ProbeOptions;
         countOptions: ProbeOptions;
-        findNeighborsOptions: ProbeOptions;
-        findPathsOptions: ProbeOptions;
       } = {
         idType: '',
         getOptions: { seq: 0 },
@@ -477,9 +475,7 @@ describe('RRE-009 真实 Entity / Repository 集成', () => {
         findOptions: { seq: 0 },
         findByCursorOptions: { seq: 0 },
         findAllOptions: { seq: 0 },
-        countOptions: { seq: 0 },
-        findNeighborsOptions: { seq: 0 },
-        findPathsOptions: { seq: 0 }
+        countOptions: { seq: 0 }
       };
 
       static find(options: ProbeOptions): Observable<NoteLike[]> {

@@ -33,7 +33,7 @@ provideAiaoRx(database);
 - `useFindByCursor` reads a page.
 - `useCount` counts matching rows.
 
-Graph API: `useGraphNeighbors`, `useCountNeighbors`, and `useGraphPaths` query entities configured with the graph plugin.
+Graph queries (`useGraphNeighbors`, `useCountNeighbors`, `useGraphPaths`) are not part of this package; [`@aiao/rx-plugin-graph-vue`](../rx-plugin-graph-vue/README.md) provides them. Tree queries come from [`@aiao/rx-plugin-tree-vue`](../rx-plugin-tree-vue/README.md).
 
 ```ts
 import { useCount, useFind, useGet } from '@aiao/rx-vue';

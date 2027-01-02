@@ -19,10 +19,10 @@ const listedHooks = (markdown: string): string[] =>
     .flatMap(line => [...line.matchAll(/`(use\w+)`/g)].map(match => match[1]));
 
 describe('README 查询 API 清单', () => {
-  it.each(['README.md', 'README.zh-CN.md'])('%s 的清单覆盖基础与图查询，并与包入口一致', filename => {
+  it.each(['README.md', 'README.zh-CN.md'])('%s 的清单覆盖基础查询，并与包入口一致', filename => {
     const readme = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..', filename), 'utf8');
     const listed = listedHooks(readme);
-    expect(listed).toEqual(expect.arrayContaining(['useFind', 'useFindOneOrFail', 'useCount', 'useGraphPaths']));
+    expect(listed).toEqual(expect.arrayContaining(['useFind', 'useFindOneOrFail', 'useFindByCursor', 'useCount']));
     expect(listed.filter(name => !(name in api))).toEqual([]);
   });
 });

@@ -23,7 +23,6 @@
   "type": "module",
   "peerDependencies": {
     "@aiao/rx": "workspace:*",
-    "@aiao/rx-plugin-graph": "workspace:*",
     "@aiao/utils": "workspace:*",
     "@angular/core": "^22.3.3",
     "@angular/platform-browser": "^22.3.3",
@@ -31,7 +30,6 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@aiao/rx-plugin-graph": "workspace:*",
     "@aiao/rx-test": "workspace:*",
     "@angular/compiler": "22.3.3",
     "vitest": "4.1.12"

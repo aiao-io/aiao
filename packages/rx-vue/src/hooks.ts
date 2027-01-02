@@ -1,6 +1,4 @@
 import { EntityStaticType, EntityType } from '@aiao/rx';
-import type { GraphPath, GraphQueryResult, NeighborResult } from '@aiao/rx-plugin-graph';
-import { GraphEntityType } from '@aiao/rx-plugin-graph';
 import { createQueryOptionsKey, getRepositoryMethod, isFunction } from '@aiao/utils';
 import { Subscription } from 'rxjs';
 import { ComputedRef, isRef, markRaw, onScopeDispose, reactive, ref, Ref, type UnwrapRef, watch } from 'vue';
@@ -371,78 +369,3 @@ export const useCount = <T extends EntityType>(
   options: UseOptions<EntityStaticType<T, 'countOptions'>>
 ): AiaoRxResource<number> =>
   useRepositoryQuery<T, EntityStaticType<T, 'countOptions'>, number>(EntityType, 'count', 0, options);
-
-/*
- * Graph Repository Hooks（图仓库 hooks）
- */
-
-/**
- * 查找图结构中的邻居实体
- *
- * @param EntityType 实体类
- * @param options 图查询选项（entityId、direction、level 等）
- * @returns 包含邻居实体的响应式资源对象
- *
- * @example
- * ```typescript
- * // 整体持有：resource 是 reactive 对象，解构会拿到一次性快照（见 AiaoRxResource）
- * const friends = useGraphNeighbors(User, {
- *   entityId: 'user-1',
- *   direction: 'out',
- *   level: 1
- * });
- * // 模板里用 friends.value / friends.isLoading
- * ```
- */
-export const useGraphNeighbors = <T extends GraphEntityType>(
-  EntityType: T,
-  options: UseOptions<EntityStaticType<T, 'findNeighborsOptions'>>
-): AiaoRxResource<GraphQueryResult<NeighborResult<T>>> =>
-  useRepositoryQuery<T, EntityStaticType<T, 'findNeighborsOptions'>, GraphQueryResult<NeighborResult<T>>>(
-    EntityType,
-    'findNeighbors$',
-    [],
-    options
-  );
-
-/**
- * 统计图结构中的邻居实体数
- *
- * @param EntityType 实体类
- * @param options 图查询选项
- * @returns 包含统计数的响应式资源对象
- */
-export const useCountNeighbors = <T extends GraphEntityType>(
-  EntityType: T,
-  options: UseOptions<EntityStaticType<T, 'findNeighborsOptions'>>
-): AiaoRxResource<number> =>
-  useRepositoryQuery<T, EntityStaticType<T, 'findNeighborsOptions'>, number>(EntityType, 'countNeighbors$', 0, options);
-
-/**
- * 查找图中两个实体之间的路径
- *
- * @param EntityType 实体类
- * @param options 路径查询选项（fromId、toId、maxDepth 等）
- * @returns 包含路径的响应式资源对象
- *
- * @example
- * ```typescript
- * // 整体持有：resource 是 reactive 对象，解构会拿到一次性快照（见 AiaoRxResource）
- * const paths = useGraphPaths(User, {
- *   fromId: 'user-1',
- *   toId: 'user-2',
- *   maxDepth: 5
- * });
- * // 模板里用 paths.value / paths.isLoading
- * ```
- */
-export const useGraphPaths = <T extends GraphEntityType>(
-  EntityType: T,
-  options: UseOptions<EntityStaticType<T, 'findPathsOptions'>>
-): AiaoRxResource<GraphQueryResult<GraphPath<T>>> =>
-  useRepositoryQuery<T, EntityStaticType<T, 'findPathsOptions'>, GraphQueryResult<GraphPath<T>>>(
-    EntityType,
-    'findPaths$',
-    [],
-    options
-  );

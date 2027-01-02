@@ -6,8 +6,7 @@
  * @module @aiao/rx-vue
  */
 
-/** 实体、图和查询的响应式组合式函数。 */
-export type { GraphPath, GraphQueryResult, NeighborResult } from '@aiao/rx-plugin-graph';
+/** 实体和查询的响应式组合式函数。 */
 export * from './hooks';
 
 /** Vue 数据库注入与集成组件。 */
