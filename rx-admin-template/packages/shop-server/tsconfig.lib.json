@@ -15,6 +15,27 @@
     },
     {
       "path": "../../../packages/error-reporting/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-team/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-adapter-supabase/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-adapter-pglite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-collaboration/tsconfig.lib.json"
     }
   ]
 }

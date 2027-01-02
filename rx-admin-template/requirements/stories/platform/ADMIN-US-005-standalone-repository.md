@@ -59,7 +59,7 @@ capabilities: [rx:US-345, rx:US-605, rx:US-606]
 还没通过的（任务编号见[拆分计划](../../plans/standalone-repository-tasks.md)）：
 
 - AC#9：除了核对链接，两道检查都不再读 aiao 的文件。平台故事只认提交进来的清单（`scripts/check-requirements.spec.mjs`「平台故事只认清单里有的编号」那一条），平台包的用例只认随协作包交付的清单，少了被引用的一条就变红（`scripts/check-ac-continuity.spec.mjs`「平台包的用例、文件与 Nx 目标只认随协作包交付的清单」那一条）。差的是需求检查：文档里还有指向 aiao 的相对链接，旁边没有 aiao 时会逐条报错；T33 改完之后在新仓库里验。
-- AC#2：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../scripts/standalone/check.mjs)）把模板已提交的文件复制到仓库外，改写路径，用平台打出来的 tgz 安装，再跑 lint、类型检查、构建与单测；CI 的 standalone job 跑它，还不是必过项。装好之后核对每个平台包都来自 tgz、只有一份，类型检查读到的文件都在副本里；`scripts/standalone/installed.spec.mjs`「同号的平台包从 npm 装到、或者装的是另一份 tgz，都报出来」「同一个平台包装出两份、有链接指到副本外面，都报出来」核对这些断言会变红。差的是：模板还有引用指着协作包没有交付的文件（[allowlist.json](../../../scripts/boundary/allowlist.json)），用到它们的用例与目标逐条列在 [pending.json](../../../scripts/standalone/pending.json)，等 T14 合入；集成用例与全栈冒烟随后接上；整体预演归 T27。
+- AC#2：`pnpm nx run rx-admin-template:standalone-check`（[check.mjs](../../../scripts/standalone/check.mjs)）把模板已提交的文件复制到仓库外，改写路径，用平台打出来的 tgz 安装，再跑 lint、类型检查、构建与单测；CI 的 standalone job 跑它，还不是必过项。装好之后核对每个平台包都来自 tgz、只有一份，类型检查读到的文件都在副本里；`scripts/standalone/installed.spec.mjs`「同号的平台包从 npm 装到、或者装的是另一份 tgz，都报出来」「同一个平台包装出两份、有链接指到副本外面，都报出来」核对这些断言会变红。模板不再引用协作包没有交付的文件（[allowlist.json](../../../scripts/boundary/allowlist.json) 已清空）。差的是：要 Docker 的集成用例与全栈冒烟还不在这道检查里（[pending.json](../../../scripts/standalone/pending.json) 逐条列着），在 T26 的第二个 PR 里接；整体预演归 T27。
 - 其余还没有开始：AC#3 由 T31～T33 补，AC#4、AC#6、AC#7 由 T34 补，AC#5 由 T29 补，AC#8 由 T35 补，AC#10 在 T38 删除模板之前核对。
 
 ## 技术笔记

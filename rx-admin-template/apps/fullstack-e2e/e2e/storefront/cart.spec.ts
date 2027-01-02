@@ -188,7 +188,7 @@ test('实时通知：第二台设备的定时调成 10 分钟，第一台加入�
 
 /**
  * AC#4 的两种联网次序：第一台设备先改（加入丙、改成 4，另把甲改成 2），第二台设备后改（加入丙、改成 7）。用户端每一轮先拉取购物车、
- * 再推送，平台按编辑时刻取舍本机还没推上去的改动（集成用例 `src/server/storefront-cart.integration.spec.ts` 的 AC#4）：丙取后改的
+ * 再推送，平台按编辑时刻取舍本机还没推上去的改动（商城服务的集成用例 `src/server/storefront-cart.integration.spec.ts` 的 AC#4）：丙取后改的
  * 那一次，与联网的先后无关。
  */
 const reconnectOrders = [

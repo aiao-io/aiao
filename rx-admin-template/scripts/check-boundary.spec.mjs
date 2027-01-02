@@ -348,7 +348,7 @@ describe('每一种越界的写法都查得出来，并指出行号与去处', (
 
 const allowed = [
   [
-    '公开入口与四个测试入口',
+    '公开入口与五个测试入口',
     'apps/react/src/a.ts',
     `import '@aiao/rx-collaboration';
 import '@aiao/rx-collaboration/auth';
@@ -545,7 +545,7 @@ function load() {
   });
 });
 
-it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、部署证据，也不看检查自己的清单与反例、改写脚本', async () => {
+it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、部署证据、商城旧版文件的来源，也不看检查自己的清单与反例、改写脚本', async () => {
   const outside = "import '../../../../docker/a.js';";
   const files = {
     'rx-admin-template/apps/react/a.ts': outside,
@@ -553,6 +553,9 @@ it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、
     'rx-admin-template/README.md': '[a](../docker/README.md)',
     'rx-admin-template/requirements/a.json': '{ "a": "../../docker/a" }',
     'rx-admin-template/deploy/evidence/2026/a.json': '{ "a": "../../../docker/a" }',
+    'rx-admin-template/packages/shop-server/tests/fixtures/shop-releases/build.mjs':
+      "const files = ['docker/sql/a.sql'];",
+    'rx-admin-template/packages/shop-server/tests/fixtures/other.mjs': outside,
     'rx-admin-template/scripts/check-boundary.spec.mjs': outside,
     'rx-admin-template/scripts/boundary/allowlist.json': '[{ "kind": "docker/sql" }]',
     'rx-admin-template/scripts/standalone/a.mjs': outside
@@ -560,7 +563,12 @@ it('只看 git 跟踪、工作区里还在的文件，不看需求、Markdown、
   await withRepository(files, async root => {
     await rm(path.join(root, 'rx-admin-template/apps/react/gone.ts'));
     await writeFile(path.join(root, 'rx-admin-template/apps/react/untracked.ts'), outside);
-    assert.deepEqual(scannedFiles(root), ['apps/react/a.ts', 'packages/orders/project.json', 'project.json']);
+    assert.deepEqual(scannedFiles(root), [
+      'apps/react/a.ts',
+      'packages/orders/project.json',
+      'packages/shop-server/tests/fixtures/other.mjs',
+      'project.json'
+    ]);
   });
 });
 
@@ -668,7 +676,7 @@ describe('接线', () => {
   const productRoot = path.resolve(import.meta.dirname, '..');
   const script = fileURLToPath(new URL('./check-boundary.mjs', import.meta.url));
 
-  it('允许的入口取自协作包打包之后的清单，四个测试入口也在内', async () => {
+  it('允许的入口取自协作包打包之后的清单，五个测试入口也在内', async () => {
     const manifest = await readFile(path.join(productRoot, '../packages/rx-collaboration/package.json'), 'utf8');
     const available = allowedEntries(JSON.parse(manifest));
     for (const entry of [
@@ -678,6 +686,7 @@ describe('接线', () => {
       './testing',
       './testing/e2e',
       './testing/server',
+      './testing/fixtures',
       './testing/source'
     ])
       assert.ok(available.has(entry), entry);

@@ -69,12 +69,13 @@ describe('打包后的 package.json', () => {
     expect(manifest.types).toBe('./dist/index.d.ts');
   });
 
-  it('入口一个不少，四个测试入口、用例清单与起栈命令的脚本也在内；带三个命令', () => {
+  it('入口一个不少，五个测试入口、用例清单与起栈命令的脚本也在内；带三个命令', () => {
     expect(Object.keys(manifest.exports)).toEqual(Object.keys(source.exports));
     expect(Object.keys(manifest.exports).filter(entry => entry.startsWith('./testing'))).toEqual([
       './testing',
       './testing/e2e',
       './testing/server',
+      './testing/fixtures',
       './testing/source',
       './testing/cases.json',
       './testing/stack'
@@ -229,6 +230,17 @@ describe('测试助手与夹具只能从 ./testing* 入口走到', () => {
     ).toEqual([]);
   });
 
+  it('只在实现里引入的助手，它的类型声明引用的助手也算用到：两个文件一起编译、一起随包', () => {
+    expect(
+      problems({
+        'dist/server.testing.js': "import './server/a.testing.js';",
+        'dist/server/a.testing.js': '',
+        'dist/server/a.testing.d.ts': "import type { Summary } from './summary.testing.js';",
+        'dist/server/summary.testing.js': '',
+        'dist/server/summary.testing.d.ts': ''
+      })
+    ).toEqual([]);
+  });
   const helper = { 'dist/testing.js': "import './a.testing.js';", 'dist/a.testing.js': '' };
   it('起栈命令是测试用的：它与它的入口走得到脚本和夹具，不算正式命令用到了测试文件', () => {
     expect(

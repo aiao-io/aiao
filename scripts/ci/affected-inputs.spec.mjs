@@ -25,7 +25,7 @@ const runtime = [
   'packages/rx-collaboration/src/e2e/fixtures.testing.ts',
   'packages/rx-collaboration/scripts/browser-server.mjs',
   'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
-  'packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql',
+  'rx-admin-template/packages/shop-server/shop/migrations/202612130286_storefront_checkout.sql',
   'docker/sql/02-rx-sync-functions.sql',
   'docker/docker-compose.ci.yml',
   'docker/supabase-ci-up.sh'
@@ -139,6 +139,11 @@ test('协作包与它自己的全栈用例项目里跟踪的每个文件都选�
   assert.deepEqual(unselected(files, 'rx-collaboration:test'), []);
 });
 
+test('协作包里跟踪的每个文件都选中商城服务的 test：它拿商城现在的表名、实体名与函数名查整个协作包', () => {
+  const files = trackedFiles('packages/rx-collaboration');
+  assert.deepEqual(unselected(files, 'rx-admin-template-shop-server:test'), []);
+});
+
 test('只改平台包的用例时，管理台产品根的 test 照样跑：AC 对照表核对那些用例的标题', () => {
   const evidence = [
     'packages/rx-collaboration/src/server/repository.integration.spec.ts',
@@ -171,6 +176,29 @@ test('协作包自己的全栈用例覆盖协作包、测试页与隔离栈，�
   assert.equal(affected(runtime.filter(file => file.startsWith('rx-admin-template/')))[collaboration], undefined);
 });
 
+test('协作包、平台 SQL、商城的迁移或表结构清单变了，商城服务的集成用例都跑；商城的迁移变了，订单包的集成用例也跑', () => {
+  const shop = 'rx-admin-template/packages/shop-server/shop/migrations/202612130286_storefront_checkout.sql';
+  const files = [
+    'packages/rx-collaboration/src/server/install.ts',
+    'packages/rx-collaboration/src/server/test-database.testing.ts',
+    'packages/rx-collaboration/scripts/e2e-fixtures.mjs',
+    'packages/rx-collaboration/supabase/migrations/202612200290_team_storage.sql',
+    'packages/rx-plugin-team/sql/06-commits.sql',
+    'docker/sql/02-rx-sync-functions.sql',
+    'docker/sql/production/rx-change-grants.sql',
+    'rx-admin-template/schema/collaboration-schema.json',
+    'rx-admin-template/packages/shop-server/src/server/orders.integration.spec.ts',
+    'rx-admin-template/packages/shop-server/tests/fixtures/shop-releases/sql.json.br',
+    shop
+  ];
+  const others = [roadmap, contract, 'rx-admin-template/apps/storefront/src/app/storefront.ts'];
+  const tasks = affected([...files, ...others], 'test-integration');
+  const filesOf = task => [...new Set((tasks[task] ?? []).map(reason => reason.file))].sort();
+  assert.deepEqual(filesOf('rx-admin-template-shop-server:test-integration'), files.toSorted());
+  assert.ok(filesOf('rx-admin-template-orders:test-integration').includes(shop));
+  assert.ok(!filesOf('rx-collaboration:test-integration').includes(shop));
+});
+
 test('协作包的打包试装只在包的内容、它要的平台包或试装脚本变了时跑', () => {
   const packed = [
     'packages/rx-collaboration/package.json',
@@ -192,7 +220,7 @@ test('协作包的打包试装只在包的内容、它要的平台包或试装�
   ];
   const others = [
     'packages/rx-collaboration/src/roles.spec.ts',
-    'packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql',
+    'rx-admin-template/packages/shop-server/shop/migrations/202612130286_storefront_checkout.sql',
     'packages/rx-collaboration/tests/package-manifest.spec.ts',
     'packages/rx-admin/src/index.ts',
     'apps/rx-collaboration-e2e/e2e/access.spec.ts',

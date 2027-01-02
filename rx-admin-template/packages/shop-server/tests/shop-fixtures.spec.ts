@@ -1,17 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import shopFixtures, {
-  orderDefaultLimits,
-  publishedCatalogRepair,
-  storefrontDefaultLimits
-  // @ts-expect-error 纯 JS 的 Node 脚本，没有类型声明
-} from '../shop/fixtures.mjs';
 
 /**
  * 商城给全栈夹具服务的扩展（`shop/fixtures.mjs`）：接管与清理前后让公开投影跟上部署的那一个工作台（ADMIN-US-282），路由只在一次性栈上有、
  * 只动本轮建的团队与账号。真库上的接管与清理见 `src/server/e2e-fixtures.integration.spec.ts`。
  */
+interface Extension {
+  readonly routes: Readonly<Record<string, (query: URLSearchParams) => Promise<unknown>>>;
+  afterTakeover(pool: unknown): Promise<void>;
+  beforeRemoval(pool: unknown, teams: readonly string[]): Promise<void>;
+  afterRemoval(pool: unknown, teams: readonly string[]): Promise<void>;
+}
+/** 纯 JS 的 Node 脚本，没有类型声明：按地址动态导入，不拉进类型检查，用到的那几处写在这里。 */
+const {
+  default: shopFixtures,
+  orderDefaultLimits,
+  publishedCatalogRepair,
+  storefrontDefaultLimits
+} = (await import(new URL('../shop/fixtures.mjs', import.meta.url).href)) as {
+  default: (tools: object) => Extension;
+  orderDefaultLimits: Readonly<Record<string, number>>;
+  publishedCatalogRepair: readonly string[];
+  storefrontDefaultLimits: Readonly<Record<string, number>>;
+};
 interface Query {
   sql: string;
   values?: unknown[];
@@ -46,7 +58,7 @@ const migration = (name: string) =>
 describe('公开投影跟着部署的那一个工作台', () => {
   it('修复语句与迁移 202612130282 末尾的安装即修复逐字相同（空白归一）', () => {
     expect(publishedCatalogRepair).toHaveLength(2);
-    for (const sql of publishedCatalogRepair as string[])
+    for (const sql of publishedCatalogRepair)
       expect(migration('202612130282_public_catalog')).toContain(`${squash(sql)};`);
   });
 

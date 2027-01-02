@@ -9,7 +9,8 @@ import { applyRules, editJson, replaceEach } from './rules.mjs';
 export const product = 'rx-admin-template';
 /** 只在本仓库有用、不带走的检查与脚本。 */
 export const leftBehind = /^scripts\/(?:standalone|boundary)\/|^scripts\/check-boundary\b/;
-const documents = /^requirements\/|^deploy\/evidence\/|\.md$/;
+/** 文字记录：需求、文档、部署证据，与商城旧版安装文件的来源（它写着文件在旧提交里的路径）。 */
+const documents = /^requirements\/|^deploy\/evidence\/|^packages\/shop-server\/tests\/fixtures\/shop-releases\/|\.md$/;
 /** 要改的文件：不是文档，也不是留下的检查。 */
 const sources = { test: file => !documents.test(file) && !leftBehind.test(file), toString: () => '模板的源码与配置' };
 /** 从仓库根带走的，与各处的构建产物：相对路径指向它们时少爬一层。 */

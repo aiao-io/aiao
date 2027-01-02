@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { shopNamesIn } from '../shop-names.testing.js';
 import { applyMigrations, exampleMigrations, migrationsDirectory, readMigrations } from './migrate.js';
 
 const created: string[] = [];
@@ -51,9 +52,11 @@ describe('读取与执行迁移', () => {
   it('协作包的迁移不建也不读商城的表，也不带登记同步的辅助函数；`exampleMigrations` 只剩一份空清单（US-344 AC#10）', async () => {
     expect(exampleMigrations).toEqual([]);
     const statements = (sql: string) => sql.replaceAll(/--.*$/gm, '');
-    const shop =
-      /admin_orders|admin_order_items|published_catalog_items|storefront_|catalog_item_ids|(?:ensure|repair)_sync_registration/;
-    const naming = (await readMigrations()).filter(({ sql }) => shop.test(statements(sql))).map(({ name }) => name);
+    const helpers = /(?:ensure|repair)_sync_registration/;
+    const naming = (await readMigrations())
+      .map(({ name, sql }) => ({ name, code: statements(sql) }))
+      .filter(({ code }) => helpers.test(code) || shopNamesIn(code).length > 0)
+      .map(({ name }) => name);
     expect(naming).toEqual([]);
   });
   it('按顺序逐个执行，返回执行过的文件名；某个迁移失败时不再执行后面的', async () => {

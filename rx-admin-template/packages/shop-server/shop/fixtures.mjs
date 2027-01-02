@@ -1,11 +1,11 @@
 /**
  * 商城的全栈夹具：主干上的商品、购物车与下单的上限、用户下的订单、订单命令的上限，以及接管部署的工作台与清理时的公开投影。经夹具服务的
- * 扩展点登记（协作包 `scripts/e2e-fixtures.mjs` 的 `FixtureExtension`），应用的 e2e 配置以 `fixtures` 指向本文件。
+ * 扩展点登记（协作包 `./testing/fixtures` 的 `FixtureExtension`），应用的 e2e 配置以 `fixtures` 指向本文件。
  *
  * 路由只在一次性栈上有：它们以迁移所有者的身份写库，已部署目标不给连接。每条都只动本轮建的工作台与账号。
  *
- * @typedef {import('../scripts/e2e-fixtures.mjs').FixtureTools} FixtureTools
- * @typedef {import('../scripts/e2e-fixtures.mjs').FixtureExtension} FixtureExtension
+ * @typedef {import('@aiao/rx-collaboration/testing/fixtures').FixtureTools} FixtureTools
+ * @typedef {import('@aiao/rx-collaboration/testing/fixtures').FixtureExtension} FixtureExtension
  */
 
 /** 购物车与下单的默认上限（迁移 202612130285、202612130286 的默认值）。 */
@@ -16,7 +16,7 @@ export const orderDefaultLimits = { items: 20, quantity: 999 };
 
 /**
  * 公开投影（ADMIN-US-282）按差集回到「部署的那一个工作台主干上可见范围为公开的商品」：与迁移 202612130282 末尾的安装即修复是同一组语句
- * （协作包 `tests/shop-fixtures.spec.ts` 逐字核对），本来一致时不写任何东西。接管部署的工作台之后与清理之后各执行一次：发布触发器只跟着
+ * （`tests/shop-fixtures.spec.ts` 逐字核对），本来一致时不写任何东西。接管部署的工作台之后与清理之后各执行一次：发布触发器只跟着
  * 当时排第一的工作台，换了部署的那一个时没有谁让投影跟上。
  */
 export const publishedCatalogRepair = [

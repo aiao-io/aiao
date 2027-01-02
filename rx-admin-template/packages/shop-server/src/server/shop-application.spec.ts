@@ -1,9 +1,8 @@
+import { deploymentFiles, readApplication, readInstallBaseline, readMigrations } from '@aiao/rx-collaboration/server';
+import { applicationOverrides, mergeApplicationBaseline } from '@aiao/rx-collaboration/testing/server';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applicationOverrides, mergeApplicationBaseline, readApplication } from './application.js';
-import { readInstallBaseline } from './install-check.js';
-import { readMigrations } from './migrate.js';
 import { shopApplication, shopEntities, shopMigrations } from './shop-application.testing.js';
 
 /** 商城的应用目录（US-344 AC#10）：不碰库就看得出的几件事。装进库里的见 `shop-install.integration.spec.ts`。 */
@@ -32,7 +31,7 @@ describe('商城的应用目录', () => {
   it('自带回滚说明，与它的迁移逐份对应；协作包的那一份里没有它们', async () => {
     const own = await notesIn(path.join(shopApplication, 'migrations.json'));
     expect(own.map(({ name }) => name)).toEqual(shopMigrations);
-    const collaboration = await notesIn(path.join(shopApplication, '..', 'supabase', 'migrations.json'));
+    const collaboration = await notesIn((await deploymentFiles()).migrationNotes);
     expect(collaboration.filter(({ name }) => shopMigrations.includes(name))).toEqual([]);
   });
 

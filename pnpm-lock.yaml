@@ -3636,6 +3636,40 @@ importers:
       '@aiao/supabase-jwt':
         specifier: workspace:*
         version: link:../../../packages/supabase-jwt
+    devDependencies:
+      '@aiao/rx':
+        specifier: workspace:*
+        version: link:../../../packages/rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../../../packages/rx-adapter-pglite
+      '@aiao/rx-adapter-supabase':
+        specifier: workspace:*
+        version: link:../../../packages/rx-adapter-supabase
+      '@aiao/rx-collaboration':
+        specifier: workspace:*
+        version: link:../../../packages/rx-collaboration
+      '@aiao/rx-plugin-history':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-history
+      '@aiao/rx-plugin-sync':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-sync
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-team
+      '@supabase/supabase-js':
+        specifier: ^2.120.0
+        version: 2.120.0(@opentelemetry/api@1.10.0)
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
 
   website:
     dependencies:

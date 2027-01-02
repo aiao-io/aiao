@@ -1,5 +1,5 @@
 {
-  "$comment": "协作包安装集里每个迁移的回滚说明（ADMIN-US-217 AC#8）：团队 SQL 01～07（ADMIN-US-290 阶段 A，名称带 rx-plugin-team/ 前缀，按安装顺序排在前面）与每个产品迁移：能否回滚、对数据的影响与前向修复办法。商城的那几份写在它自己的目录里（shop/migrations.json）。新增迁移必须在这里登记，deploy-test 会核对；回滚脚本按发布清单列出目标发布之后新加的迁移与这里的说明。迁移只向前执行，不在回滚时撤销。",
+  "$comment": "协作包安装集里每个迁移的回滚说明（ADMIN-US-217 AC#8）：团队 SQL 01～07（ADMIN-US-290 阶段 A，名称带 rx-plugin-team/ 前缀，按安装顺序排在前面）与每个产品迁移：能否回滚、对数据的影响与前向修复办法。应用的迁移写在应用自己的目录里（migrations.json）。新增迁移必须在这里登记，deploy-test 会核对；回滚脚本按发布清单列出目标发布之后新加的迁移与这里的说明。迁移只向前执行，不在回滚时撤销。",
   "migrations": [
     {
       "name": "rx-plugin-team/sql/01-teams.sql",

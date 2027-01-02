@@ -9,8 +9,7 @@ import { parseSchemaManifest } from '../src/schema.js';
 import { CollaborationRepository } from '../src/server/repository.js';
 import { joinTeam, setTeamMember } from '../src/server/team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
-import { percentile, round } from './append-lock-stats.js';
-import { operation, person } from './append-lock-workload.js';
+import { operation, percentile, person, round } from './measure.js';
 
 /**
  * 成员行锁的基准（ADMIN-US-290 阶段 M 的 T14 建，阶段 C 的 S4 按平台的锁顺序重量，D-43 第 5 项）。

@@ -1,4 +1,4 @@
-import { pgTeamBoundDatabase, pgTeamStore, TeamCommitError, type TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
+import { pgTeamBoundDatabase, pgTeamStore, type TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -15,16 +15,20 @@ import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { adminTrunk, bootstrapDeployId, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
-import { withShop } from './shop-application.testing.js';
 import { stateChanges, type AuditEntry } from './state-changes.js';
 import { pgAdminAppStore, type AdminAppStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
-import { hostRefusalState } from './team-extension.js';
 import { writeInSteps, type AccruedUsage, type FinishWrites, type FreshRows } from './team-finish-writes.js';
 import { noUsage } from './team-finish.js';
 import { commitMetaOf } from './team-hook-reads.js';
 import { joinTeam } from './team-members.testing.js';
-import { RaceBench, withPause, type AdminOrder, type PausePoint, type PlatformOrder } from './team-race.testing.js';
+import {
+  RaceBench,
+  withPause,
+  type AdminEntryCommand,
+  type PausePoint,
+  type PlatformEntryCommand
+} from './team-race.testing.js';
 import { teamSchemaOf } from './team-schema.js';
 import { TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -35,8 +39,6 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  *   工作台，再写 Admin 的工作区行、数据模式描述、版本行与初始化审计；同样的参数重跑什么都不改；搬走的表一张都不在；
  * - 附表与只读投影（T14）：平台的引擎函数以协作专用角色执行，Admin 的常设扩展经 PostgreSQL Admin 存储写附表（不经现行的命令入口、
  *   不写裸 SQL），投影与读取函数读出原来的形状；
- * - 目录触发器挂在 `rx_team.records` 上（T15）：在合并的事务里发布；标识不规范与跨工作台的标识冲突都以 ZA001 拒绝，两个工作台同时认领
- *   时后到的一方等到先到的结束再判；
  * - 平台的两个客户端读取路径（C23）与读取路径核对的扩展；
  * - 阶段 E2 的 Admin 存储写法（X20、X27，T17）：`pull_meta` 的原子写法在并发下不丢订阅者、比较交换只有一方成功，通知、审计、讨论与版本行
  *   连同广播在一个事务里一起提交、一起回滚；
@@ -63,7 +65,7 @@ const unverified = person('storage-unverified');
 const outsider = person('storage-outsider');
 const people = [admin, editor, reviewer, merger, viewer, noRead, unverified, outsider];
 
-/** 产品清单里资产与商品两个命名空间（编号 1）：商品的目录触发器要有 CatalogItem。 */
+/** 样例清单里资产与商品两个命名空间（编号 1）：一次合并可以跨命名空间。 */
 const product = JSON.parse(
   readFileSync(new URL('../../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8')
 ) as { entities: { namespace: string }[] };
@@ -72,9 +74,7 @@ const catalogSchema = parseSchemaManifest({
   entities: product.entities.filter(entity => entity.namespace === 'assets' || entity.namespace === 'catalog')
 });
 
-/** 部署的工作台按团队标识排第一（目录只发布它的商品），另一个工作台在别的团队里。 */
 const own = { teamId: `aaaa-${randomUUID()}`, appId: 'assets' };
-const other = { teamId: `zzzz-${randomUUID()}`, appId: 'assets' };
 const ownBootstrap = { ...own, name: '存储', bootstrapKey: randomUUID(), admin, schema: catalogSchema };
 
 const category = (entityId: string, name: string): BenchUnit => ({
@@ -88,14 +88,14 @@ const category = (entityId: string, name: string): BenchUnit => ({
   inversePatch: null,
   origin: 'local'
 });
-const catalogItem = (entityId: string, name: string, visibility: 'public' | 'internal' = 'public'): BenchUnit => ({
+const catalogItem = (entityId: string, name: string): BenchUnit => ({
   unitId: randomUUID(),
   transactionId: null,
   namespace: 'catalog',
   entity: 'CatalogItem',
   entityId,
   operation: 'insert',
-  patch: { name, category: '耗材', price: 12.5, cost: 3, visibility },
+  patch: { name, category: '耗材', price: 12.5, cost: 3, visibility: 'public' },
   inversePatch: null,
   origin: 'local'
 });
@@ -118,8 +118,7 @@ async function readAs<T extends pg.QueryResultRow>(who: Identity, sql: string, v
 }
 
 beforeAll(async () => {
-  // 数据里有商品，商品标识与公开投影的几条用例要商城的触发器
-  db = await startTestDatabase({ name: 'admin-team-storage', poolSize: 6, installOptions: withShop });
+  db = await startTestDatabase({ name: 'admin-team-storage', poolSize: 6 });
   await registerUsers(
     db,
     people.map(who => ({ ...who, verified: true }))
@@ -262,7 +261,7 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     expect(await snapshot()).toEqual(before);
   });
 
-  it('搬进 rx_team 的表一张都不在（只剩成员表是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、商城的触发器与 pullMetaComplete）', async () => {
+  it('搬进 rx_team 的表一张都不在（只剩成员表是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键与 pullMetaComplete）', async () => {
     const { rows } = await db.pool.query<{ name: string; kind: string }>(
       `SELECT l.t AS name, c.relkind::text AS kind FROM unnest($1::text[]) WITH ORDINALITY AS l(t, position)
        JOIN pg_class c ON c.oid = to_regclass(l.t) ORDER BY l.position`,
@@ -270,7 +269,7 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     );
     // 主干记录的同名兼容视图随阶段 E2 删掉，只剩成员的那一个
     expect(rows).toEqual([{ name: 'admin_private.memberships', kind: 'v' }]);
-    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
+    expect(await verifyInstallSet(db.pool)).toEqual([]);
   });
 });
 
@@ -523,102 +522,7 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
   });
 
   it('pullMetaComplete：平台的每个 PR 都有 Admin 的修订号行；安装集核对仍然通过', async () => {
-    expect(await verifyInstallSet(db.pool, withShop)).toEqual([]);
-  });
-});
-
-describe('目录触发器挂在 rx_team.records 上（构建计划 C15，T15）', () => {
-  it('合并含公开商品的变更请求：公开投影在合并的事务里写进这件商品，标识认领在 catalog_item_ids', async () => {
-    const { rows } = await db.pool.query(
-      `SELECT p.name, p.price::text AS price, c.team_id
-       FROM public.published_catalog_items p
-       JOIN admin_private.catalog_item_ids c ON c.entity_id = p.id::text`
-    );
-    expect(rows).toEqual([{ name: '笔记本', price: '12.50', team_id: own.teamId }]);
-  });
-
-  it('商品标识不是规范的小写 UUID：合并以 ZA001 invalid-id 拒绝（扩展把它换成 Admin 的 invalid），主干与公开投影都不动', async () => {
-    const bench = new TeamBench(service, own);
-    await bench.register(editor.id, 'bad-id', [catalogItem('NOT-A-UUID', '坏标识')]);
-    const { candidate } = await bench.submit(editor.id, 'bad-id', 'draft-bad-id');
-    await bench.approve(reviewer.id, 'draft-bad-id', candidate.candidateId);
-    const before = await bench.head(adminTrunk);
-    const refused = await bench.merge(merger.id, 'draft-bad-id', candidate).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(TeamCommitError);
-    expect(refused).toMatchObject({
-      code: 'invalid',
-      message: '商品的记录标识必须是规范的小写 UUID',
-      details: { problem: 'ext:invalid', reason: 'invalid-id' }
-    });
-    expect(await bench.head(adminTrunk)).toBe(before);
-  });
-
-  /**
-   * 两个工作台的事务写同一个标识的商品：`own` 先写、还没有提交，`other` 接着写，等它排在认领的主键上，再让 `own` 以 `finish` 结束。
-   *
-   * @returns `other` 那条语句的错误；写成了为 undefined。两个事务都已结束，`other` 的一律回滚
-   */
-  async function raceForId(id: string, finish: 'COMMIT' | 'ROLLBACK'): Promise<pg.DatabaseError | undefined> {
-    const first = await db.pool.connect();
-    const second = await db.pool.connect();
-    const write = (client: pg.PoolClient, workspace: typeof own) =>
-      client.query(
-        `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
-         VALUES ($1, $2, 'catalog', 'CatalogItem', $3, '{"name":"冲突","category":"耗材","price":1,"visibility":"public"}')`,
-        [workspace.teamId, workspace.appId, id]
-      );
-    try {
-      await first.query('BEGIN');
-      await second.query('BEGIN');
-      await write(first, own);
-      const { rows: backend } = await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
-      const late = write(second, other).then(
-        () => undefined,
-        (error: unknown) => error as pg.DatabaseError
-      );
-      // 后到的一方看不到对方未提交的认领，只能等
-      for (let waiting = false; !waiting;) {
-        const { rows } = await db.pool.query<{ waiting: boolean }>(
-          "SELECT wait_event_type = 'Lock' AS waiting FROM pg_stat_activity WHERE pid = $1",
-          [backend[0].pid]
-        );
-        waiting = rows[0]?.waiting === true;
-      }
-      await first.query(finish);
-      return await late;
-    } finally {
-      await first.query('ROLLBACK').catch(() => undefined);
-      await second.query('ROLLBACK').catch(() => undefined);
-      first.release();
-      second.release();
-    }
-  }
-  const claimsOf = async (id: string) =>
-    (await db.pool.query('SELECT team_id FROM admin_private.catalog_item_ids WHERE entity_id = $1', [id])).rows;
-
-  it('跨工作台的商品标识冲突：后到的一方等先到的结束。先到的提交，同一条语句就报 id-taken，不用重来；先到的回滚，后到的照常写成', async () => {
-    const bench = new TeamBench(service, own);
-    await new CollaborationRepository(db.pool).initialize({
-      ...other,
-      name: '另一个',
-      bootstrapKey: randomUUID(),
-      admin,
-      schema: catalogSchema
-    });
-    const id = randomUUID();
-    expect(await raceForId(id, 'ROLLBACK')).toBeUndefined();
-    expect(await claimsOf(id)).toEqual([]);
-    const taken = await raceForId(id, 'COMMIT');
-    expect({ code: taken?.code, message: taken?.message, detail: taken?.detail }).toEqual({
-      code: hostRefusalState,
-      message: '商品的记录标识已被别的工作台占用',
-      detail: 'id-taken'
-    });
-    expect(await claimsOf(id)).toEqual([{ team_id: own.teamId }]);
-    // 清掉这条直接写进去的主干记录：删掉主干上的商品释放它的标识
-    await db.pool.query('DELETE FROM rx_team.records WHERE team_id = $1 AND entity_id = $2', [own.teamId, id]);
-    expect(await claimsOf(id)).toEqual([]);
-    expect(await bench.head(adminTrunk)).not.toBeNull();
+    expect(await verifyInstallSet(db.pool)).toEqual([]);
   });
 });
 
@@ -1308,7 +1212,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     taskCommit({ id: randomUUID(), parent, authorId: author.id, message: '改动', changes: [item as ChangeSet] });
 
   /** 发一条命令的办法，缺省就是 {@link RaceBench.platform}。 */
-  type Run = (caller: Identity, order: PlatformOrder) => Promise<unknown>;
+  type Run = (caller: Identity, order: PlatformEntryCommand) => Promise<unknown>;
 
   /** 编辑者登记一条带一个版本的分支；交回它的头。 */
   async function registered(
@@ -1507,7 +1411,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
         expectedRevision: 0
       })
     ).rejects.toMatchObject({ code: 'stale' });
-    const regenerate: PlatformOrder = { type: 'candidate', prId: 'pr', expectedRevision: 3, resolutions: [] };
+    const regenerate: PlatformEntryCommand = { type: 'candidate', prId: 'pr', expectedRevision: 3, resolutions: [] };
     const fresh = await bench.platform(editor, regenerate);
     expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 4, candidate_id: fresh['candidateId'] });
     expect(await bench.view(editor, 'pr')).toMatchObject({
@@ -1673,7 +1577,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   it('发起必须处理的讨论（只走 Admin 的命令入口）与合并并发：都等在变更请求那一行上；讨论先到时合并被它拦住，合并先到时讨论被拒、什么都不留下', async () => {
     const bench = await raceBench('thread');
     const merge = await approved(bench, 'pr');
-    const thread = (id: string): AdminOrder => ({
+    const thread = (id: string): AdminEntryCommand => ({
       type: 'thread',
       id,
       prId: 'pr',
@@ -1717,7 +1621,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   it('接替登记（只走 Admin 的命令入口）与合并并发：都等在团队行上；接替先到时变更请求已改指接替分支，合并以 stale 被拒，合并先到时接替以 state 被拒', async () => {
     const bench = await raceBench('succeed');
     const [moved, kept] = [await approved(bench, 'moved'), await approved(bench, 'kept')];
-    const succeed = ({ prId, expectedSource, expectedTarget }: typeof moved): AdminOrder => ({
+    const succeed = ({ prId, expectedSource, expectedTarget }: typeof moved): AdminEntryCommand => ({
       type: 'succeed',
       id: `${prId}-next`,
       taskId: prId,
@@ -1748,34 +1652,6 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     await expect(merged.leading).resolves.toMatchObject({ prId: 'kept' });
     await expect(merged.trailing).rejects.toMatchObject({ code: 'state', message: '此分支已合并，请新建分支' });
     expect((await bench.view(editor, 'kept')).pull).toMatchObject({ state: 'merged', sourceRef: 'tasks/kept' });
-  });
-
-  it('两个工作台同时合并同一个商品标识：后到的等在标识的唯一索引上，对方提交之后当场以 invalid、id-taken 被拒，不用重来，主干不动', async () => {
-    const [leading, trailing] = [await raceBench('catalog-leading'), await raceBench('catalog-trailing')];
-    const id = randomUUID();
-    const claim = await approved(leading, 'pr', catalogItem(id, '先到的扳手'));
-    const late = await approved(trailing, 'pr', catalogItem(id, '后到的扳手'));
-    const request = await trailing.prepare(merger, late);
-    const before = trailing.attempts.length;
-    const race = await raced(
-      atAudit(leading, 'merge'),
-      () => leading.platform(merger, claim),
-      () => trailing.send(merger, request)
-    );
-    // 等的是还没提交的那个事务：唯一索引上没有可以锁的行
-    expect(race.waitedFor).toBe('transactionid');
-    await expect(race.leading).resolves.toMatchObject({ prId: 'pr' });
-    await expect(race.trailing).rejects.toMatchObject({
-      code: 'invalid',
-      message: '商品的记录标识已被别的工作台占用',
-      details: { reason: 'id-taken' }
-    });
-    expect(trailing.attempts.length - before).toBe(1);
-    expect(await headOf(trailing, adminTrunk)).toBe(late.expectedTarget);
-    const { rows } = await db.pool.query('SELECT team_id FROM admin_private.catalog_item_ids WHERE entity_id = $1', [
-      id
-    ]);
-    expect(rows).toEqual([{ team_id: leading.partition.teamId }]);
   });
 
   it('版本行最后才锁：合并停在写审计时，团队行、变更请求与 pull_meta 都在它手里，版本行还没有人拿着，别的分支上的推送照样提交，修订号按提交的先后接着编', async () => {
@@ -1980,7 +1856,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     const bench = await raceBench('admin-statements');
     const { merge } = await submitted(bench, 'pr');
     const counts: Record<string, number> = {};
-    const send = async (caller: Identity, order: AdminOrder) => {
+    const send = async (caller: Identity, order: AdminEntryCommand) => {
       const before = bench.attempts.length;
       await bench.admin(caller, order);
       expect(bench.attempts.length - before, order.type).toBe(1);
@@ -2006,7 +1882,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     await registered(bench, 'spare');
     await bench.platform(editor, await pushOf(bench, 'spare'));
     const opened = commandsOf(bench).length;
-    const thread: AdminOrder = {
+    const thread: AdminEntryCommand = {
       type: 'thread',
       id: 'asked',
       prId: 'pr',
@@ -2054,7 +1930,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   it('订阅与接替登记并发：订阅者还在', async () => {
     const bench = await raceBench('succeed-subscribe');
     const { merge } = await submitted(bench, 'pr');
-    const succeed: AdminOrder = {
+    const succeed: AdminEntryCommand = {
       type: 'succeed',
       id: 'next',
       taskId: 'pr',

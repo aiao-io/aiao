@@ -1,3 +1,18 @@
+import {
+  CollaborationRepository,
+  parseSchemaManifest,
+  rolePresets,
+  type Identity
+} from '@aiao/rx-collaboration/server';
+import {
+  joinTeam,
+  localCommands,
+  postgresImage,
+  registerUsers,
+  type AdminAppStore,
+  type LocalCommands,
+  type TestDatabase
+} from '@aiao/rx-collaboration/testing/server';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -5,14 +20,6 @@ import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import type { Identity } from '../src/model.js';
-import { rolePresets } from '../src/roles.js';
-import { parseSchemaManifest } from '../src/schema.js';
-import { localCommands, type LocalCommands } from '../src/server/local-commands.js';
-import { CollaborationRepository } from '../src/server/repository.js';
-import type { AdminAppStore } from '../src/server/team-app-store.js';
-import { joinTeam } from '../src/server/team-members.testing.js';
-import { postgresImage, registerUsers, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round, type Role } from './append-lock-stats.js';
 import {
   asUser,
@@ -103,7 +110,7 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
   await db.pool.query('UPDATE admin_private.cart_limits SET max_writes_per_minute = 1000000000');
   await db.pool.query('UPDATE admin_private.checkout_limits SET max_pending = 1000000000, max_daily = 1000000000');
   const schema = parseSchemaManifest(
-    JSON.parse(await readFile(new URL('../tests/fixtures/collaboration-schema.json', import.meta.url), 'utf8'))
+    JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
   const deployed = { ...workspace, name: 'append-lock', bootstrapKey: randomUUID(), admin, schema };

@@ -45,7 +45,7 @@ import {
  * - 退回旧版的平台 SQL 用了一阵，再升级也一样。
  * - 宿主模式不执行平台脚本：写明宿主先升级哪几份、按什么次序。
  *
- * 带商城的旧库见 `install-upgrade.integration.spec.ts` 与 `shop-upgrade.integration.spec.ts`。
+ * 带商城的旧库怎么升级在管理台模板的 `packages/shop-server`。
  */
 const installs = await Promise.all(
   ['v0.0.31', 'v0.0.33'].map(async tag => {

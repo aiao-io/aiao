@@ -11,13 +11,13 @@ import {
 } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+import { type Identity } from '@aiao/rx-collaboration/server';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type pg from 'pg';
 import { firstValueFrom } from 'rxjs';
 import { expect } from 'vitest';
-import type { Identity } from '../model.js';
 
 /**
  * 用户端的一台设备，在 Node 里对着临时库跑平台真实的日志同步（ADMIN-US-285 AC#4、AC#7）：本机库是 PGlite 内存库，装 history 与 sync

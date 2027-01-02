@@ -1,30 +1,56 @@
+import {
+  CollaborationRepository,
+  detectStartPoint,
+  hostRefusalState,
+  installAdmin,
+  InstallRefused,
+  platformSqlDirectory,
+  readApplication,
+  readMigrations,
+  teamScripts,
+  verifyInstallSet,
+  type Identity,
+  type InstallConnection
+} from '@aiao/rx-collaboration/server';
+import {
+  asCaller,
+  assetSchema,
+  backToPlatform,
+  changedItems,
+  countOf,
+  digestOf,
+  InjectedInstallFailure,
+  inLogTimes,
+  inOneTransaction,
+  installOn,
+  installSetBaseline,
+  openPlatformTables,
+  overridesOf,
+  person,
+  platformScripts,
+  pull,
+  registerUsers,
+  rerunProductMigrationsOn,
+  scriptsIn,
+  startTestDatabase,
+  stoppingAfter,
+  storedIn,
+  teamAccessScope,
+  type Held,
+  type Partition,
+  type TestDatabase
+} from '@aiao/rx-collaboration/testing/server';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { teamAccessScope, type Identity } from '../model.js';
-import { assetSchema } from '../schema.testing.js';
-import { readApplication } from './application.js';
-import { installSetBaseline, verifyInstallSet } from './install-check.js';
-import { changedItems, digestOf, overridesOf } from './install-digest.testing.js';
-import {
-  detectStartPoint,
-  InjectedInstallFailure,
-  installAdmin,
-  InstallRefused,
-  platformScripts,
-  platformSqlDirectory,
-  teamScripts,
-  type InstallConnection
-} from './install.js';
-import { readMigrations } from './migrate.js';
-import { CollaborationRepository } from './repository.js';
 import { rollBackShop, shopApplication, shopEntities, shopLogRows, withShop } from './shop-application.testing.js';
 import { unpackShopRelease } from './shop-releases.testing.js';
 import {
-  asCaller,
   cartPayload,
   cartRowId,
   cartWritesOf,
@@ -35,28 +61,6 @@ import {
   type CartReceipt
 } from './storefront-cart.testing.js';
 import { edit, openStorefrontDevice, quantities, round, type StorefrontDevice } from './storefront-device.testing.js';
-import { hostRefusalState } from './team-extension.js';
-import {
-  installOn,
-  registerUsers,
-  rerunProductMigrationsOn,
-  startTestDatabase,
-  type TestDatabase
-} from './test-database.testing.js';
-import {
-  backToPlatform,
-  countOf,
-  inLogTimes,
-  inOneTransaction,
-  openPlatformTables,
-  person,
-  pull,
-  scriptsIn,
-  stoppingAfter,
-  storedIn,
-  type Held,
-  type Partition
-} from './upgrade.testing.js';
 
 /**
  * 从已发布的版本升级（平台 US-250，ADMIN-US-281 AC#5、AC#11、AC#12）。平台的日志同步 SQL 与产品迁移是 v0.0.31 的，取自存下来的旧版安装文件
@@ -91,6 +95,9 @@ const releasedDatabase = (name: string): Promise<TestDatabase> =>
 const startPointOf = async (pool: pg.Pool) =>
   detectStartPoint(pool, 'standalone', await installSetBaseline({}, await readApplication(shopApplication)));
 const rerunMigrations = (pool: pg.Pool) => rerunProductMigrationsOn(pool, undefined, shopApplication);
+
+/** 让人去跑安装步骤的提示，括号里要写明命令；整句由协作包的 `install.spec.ts` 与 `install-check.spec.ts` 逐字核对。 */
+const installStep = /run the install step \([\w:-]+\)/;
 
 /** 这个库里有几个会话在等锁。 */
 const waitingForLocks = (pool: pg.Pool) =>
@@ -337,11 +344,11 @@ describe(`从 ${version} 装的库升级`, () => {
     );
     const refused = await rerunMigrations(db.pool).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(InstallRefused);
-    expect((refused as Error).message).toContain('run the install step (rx-collaboration:install)');
+    expect((refused as Error).message).toMatch(installStep);
     const deviations = await verifyInstallSet(db.pool, withShop);
     expect(deviations).toHaveLength(1);
     expect(deviations[0]).toContain('is an older version than this package');
-    expect(deviations[0]).toContain('run the install step (rx-collaboration:install)');
+    expect(deviations[0]).toMatch(installStep);
     expect(await digestOf(db.pool)).toEqual(before);
   });
 
@@ -752,10 +759,16 @@ describe('旧日志里有表里对不上的内容：安装停下来等人看过'
   let held: Held;
   const cart = cartPartition(shopper);
 
-  /** 以部署命令安装（`bootstrap.js --install`），另给这几个变量；返回两路输出与退出状态。 */
+  /** 部署用的命令 `rx-admin-collaboration`，位置取自包声明的 `bin`。 */
+  async function installCommand(): Promise<string> {
+    const manifest = fileURLToPath(import.meta.resolve('@aiao/rx-collaboration/package.json'));
+    const { bin } = JSON.parse(await readFile(manifest, 'utf8')) as { bin: Record<string, string> };
+    return path.resolve(path.dirname(manifest), bin['rx-admin-collaboration']);
+  }
+  /** 以部署命令安装（`rx-admin-collaboration --install`），另给这几个变量；返回两路输出与退出状态。 */
   async function install(env: Record<string, string> = {}) {
     const { host, port, password, database } = db.connection;
-    const command = fileURLToPath(new URL('../../dist/server/bootstrap.js', import.meta.url));
+    const command = await installCommand();
     const owner = `postgresql://postgres:${password}@${host}:${port}/${database}`;
     try {
       const { stdout, stderr } = await promisify(execFile)(process.execPath, [command, '--install'], {

@@ -170,6 +170,8 @@ export default defineConfig({
         "const wasm = resolve(workspace, 'packages/rx-adapter-sqlite-wasm/node_modules/@subframe7536/a.wasm');\n",
       'deploy/README.md': '# 部署\n\n回到[模板](../README.md)，源码见[目录](../../packages/rx)。\n',
       'deploy/evidence/2026/run.json': '{ "command": "node rx-admin-template/deploy/scripts/a.mjs" }\n',
+      'packages/shop-server/tests/fixtures/shop-releases/releases.json':
+        '{ "moved": ["rx-admin-template/supabase/migrations/1_a.sql"] }\n',
       'deploy/scripts/build-prerequisites.spec.mjs': "it('脚本要加载协作包的目标都先构建它', () => {});\n",
       'deploy/scripts/evidence-target.spec.mjs': "const evidenceRoot = '/repo/rx-admin-template/deploy/evidence';\n",
       'deploy/scripts/lib/paths.mjs': `import path from 'node:path';

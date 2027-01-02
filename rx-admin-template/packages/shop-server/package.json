@@ -16,5 +16,18 @@
   "dependencies": {
     "@aiao/error-reporting": "workspace:*",
     "@aiao/supabase-jwt": "workspace:*"
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-adapter-supabase": "workspace:*",
+    "@aiao/rx-collaboration": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-plugin-team": "workspace:*",
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "rxjs": "^7.8.2"
   }
 }

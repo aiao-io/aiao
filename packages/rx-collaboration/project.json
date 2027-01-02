@@ -118,7 +118,6 @@
       "cache": true,
       "inputs": [
         "production",
-        "!{projectRoot}/shop/**/*",
         "^production",
         "{workspaceRoot}/docker/sql/01-rx-system-tables.sql",
         "{workspaceRoot}/docker/sql/02-rx-sync-functions.sql",
@@ -146,7 +145,7 @@
         "command": "node scripts/audit/collaboration-consumer.mjs"
       },
       "metadata": {
-        "description": "把协作包打成 tgz，和它要的平台包一起装进工作区外的两个空项目：先核对应用自己装着别的版本的可选 peer 时不冲突；应用不装可选 peer，正式入口逐个载入、每个命令各起一次、部署用的文件都在、`./server` 的 exampleMigrations 还在且是空清单、核对生成的样式；应用的测试装上它们，载入四个 ./testing* 入口；要本地有发布标签与 Playwright 的 chromium。CI 的 extras job 跑它"
+        "description": "把协作包打成 tgz，和它要的平台包一起装进工作区外的两个空项目：先核对应用自己装着别的版本的可选 peer 时不冲突；应用不装可选 peer，正式入口逐个载入、每个命令各起一次、部署用的文件都在、`./server` 的 exampleMigrations 还在且是空清单、核对生成的样式；应用的测试装上它们，载入五个 ./testing* 入口；要本地有发布标签与 Playwright 的 chromium。CI 的 extras job 跑它"
       }
     },
     "serve-api": {
@@ -327,7 +326,7 @@
         "description": "ADMIN-US-226 V6: direct-push composite command (branch, upload, change request, preview with checks, merge) inside one Edge Function request on 10k records / 1000 commits, measured with a measurement-only entry"
       }
     },
-    "benchmark-append-lock": {
+    "benchmark-locks": {
       "executor": "nx:run-commands",
       "cache": false,
       "dependsOn": ["^build"],
@@ -336,7 +335,7 @@
         "command": "vitest run --config vitest.bench.config.mts"
       },
       "metadata": {
-        "description": "根 roadmap 批次 23 副线「全库咨询锁的并发基准」：一次性库上并发跑购物车推送、结算与取消、成员建单与发布合并，按并发数逐档记吞吐、耗时分位与排日志锁（rx_change_serialize_append）的时间；参数见 bench/append-lock.bench.ts，不进 test / test-integration"
+        "description": "成员行锁（member-lock）与变更请求生命周期（team-storage）的并发基准，各在一次性库上跑，记各命令的吞吐与耗时分位；参数见 bench/ 下各文件的说明，不进 test / test-integration。排日志锁的那一项随商城在管理台模板的 packages/shop-server"
       }
     },
     "schema-dry-run": {

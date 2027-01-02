@@ -1,26 +1,36 @@
+import {
+  CollaborationRepository,
+  verifyInstallSet,
+  type ApplicationBaseline,
+  type Identity
+} from '@aiao/rx-collaboration/server';
+import {
+  applicationBaselineFile,
+  asCaller,
+  assetSchema,
+  changedItems,
+  contentChange,
+  contentOf,
+  digestOf,
+  installOn,
+  installWatchingOverrides,
+  overridesOf,
+  person,
+  platformScripts,
+  registerUsers,
+  serverLogUpgrade,
+  startTestDatabase,
+  type ContentChange,
+  type TestDatabase
+} from '@aiao/rx-collaboration/testing/server';
 import { randomUUID } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../model.js';
-import { assetSchema } from '../schema.testing.js';
-import { applicationBaselineFile, type ApplicationBaseline } from './application.js';
-import { verifyInstallSet } from './install-check.js';
-import {
-  changedItems,
-  contentChange,
-  contentOf,
-  digestOf,
-  overridesOf,
-  type ContentChange
-} from './install-digest.testing.js';
-import { platformScripts } from './install.js';
-import { CollaborationRepository } from './repository.js';
 import { shopApplication, withShop } from './shop-application.testing.js';
 import { shopReleases, unpackShopRelease, type ShopRelease } from './shop-releases.testing.js';
 import {
-  asCaller,
   cartPayload,
   cartRowId,
   pushCart,
@@ -28,8 +38,6 @@ import {
   type CartPayload,
   type CartReceipt
 } from './storefront-cart.testing.js';
-import { installOn, registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
-import { installWatchingOverrides, person, serverLogUpgrade } from './upgrade.testing.js';
 
 /**
  * 带商城的旧库升级之后，逐行比较（US-344 AC#8）。旧库用存下来的旧版安装文件造（`shop-releases.testing.ts`），不读 git 标签。

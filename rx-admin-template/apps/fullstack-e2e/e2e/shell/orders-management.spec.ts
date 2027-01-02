@@ -1,11 +1,5 @@
 import type { Records, Value } from '@aiao/rx-collaboration/testing/e2e';
-import {
-  customerOrders,
-  diffRecords,
-  roleFixture,
-  type CustomerOrderFixture,
-  type RoleFixture
-} from '@aiao/rx-collaboration/testing/e2e';
+import { diffRecords, roleFixture, type RoleFixture } from '@aiao/rx-collaboration/testing/e2e';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { serverOrders as customerCopies } from '../storefront/support.js';
@@ -47,6 +41,7 @@ import {
   cell,
   count,
   createOrder,
+  customerOrders,
   detailItems,
   openDetail,
   openOrders,
@@ -63,7 +58,8 @@ import {
   serverOrders,
   setPermissions,
   trunkItem,
-  unsavedNotice
+  unsavedNotice,
+  type CustomerOrderFixture
 } from './orders-support.js';
 
 /**

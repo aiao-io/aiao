@@ -60,6 +60,7 @@
       "import": "./dist/server.testing.js",
       "default": "./dist/server.testing.js"
     },
+    "./testing/fixtures": "./scripts/e2e-fixtures.mjs",
     "./testing/source": {
       "@aiao/source": "./src/source-checks.testing.ts",
       "types": "./dist/source-checks.testing.d.ts",

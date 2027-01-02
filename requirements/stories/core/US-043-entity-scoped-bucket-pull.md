@@ -32,13 +32,13 @@ admission: pending
 const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
 ```
 
-行落在哪个分区由服务端的生成列决定，一个实体的行只会落进一类分区。Admin 用户端的 `CartItem` 是 `rx_bucket text GENERATED ALWAYS AS ('user:' || "userId"::text) STORED`（[storefront_cart 迁移](../../../packages/rx-collaboration/shop/migrations/202612130285_storefront_cart.sql)），`MyOrder` 同样落在 `user:<id>`（[storefront_checkout 迁移](../../../packages/rx-collaboration/shop/migrations/202612130286_storefront_checkout.sql)），`PublishedCatalogItem` 是 `'public'`（[public_catalog 迁移](../../../packages/rx-collaboration/shop/migrations/202612130282_public_catalog.sql)）。
+行落在哪个分区由服务端的生成列决定，一个实体的行只会落进一类分区。Admin 用户端的 `CartItem` 是 `rx_bucket text GENERATED ALWAYS AS ('user:' || "userId"::text) STORED`（[storefront_cart 迁移](../../../rx-admin-template/packages/shop-server/shop/migrations/202612130285_storefront_cart.sql)），`MyOrder` 同样落在 `user:<id>`（[storefront_checkout 迁移](../../../rx-admin-template/packages/shop-server/shop/migrations/202612130286_storefront_checkout.sql)），`PublishedCatalogItem` 是 `'public'`（[public_catalog 迁移](../../../rx-admin-template/packages/shop-server/shop/migrations/202612130282_public_catalog.sql)）。
 
 所以普通用户（可读 `public` 与 `user:<id>`）拉购物车时，`public` 那一次是空查；有一个可读工作台的成员再多一次。成员每多一个可读工作台，每个分区实体的每次拉取就多一次空查。
 
 ## 基线
 
-[购物车集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，其中 `rx_pull_bucket_changes` 各 4 次、6 次。[US-245](../adapter/US-245-supabase-backend-check-in-request.md) 与 [US-247](../adapter/US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
+[购物车集成用例](../../../rx-admin-template/packages/shop-server/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，其中 `rx_pull_bucket_changes` 各 4 次、6 次。[US-245](../adapter/US-245-supabase-backend-check-in-request.md) 与 [US-247](../adapter/US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
 
 - 有 0 / 1 / 3 个可读工作台的账号都只拉本人分区，一轮 3 次（`rx_sync_exchange` 2 次、`rx_mutations` 1 次）；
 - 条件推送的一轮只有 1 次（`rx_mutations_reconcile`）。
@@ -88,7 +88,7 @@ for (const progress of existingProgress) {
 
 ### 不改全局分区函数
 
-`rx_caller_buckets()` 为库里的所有应用判定分区：分区日志的读策略、快照与私有频道都按它。Admin 覆盖了它，加上成员可读的工作台分区（[caller_buckets 覆盖迁移](../../../packages/rx-collaboration/shop/migrations/202612130281_caller_buckets.sql)）。为用户端去掉工作台分区而改它，管理端的成员就丢了工作台的读取。范围只在客户端按实体取交集，不缩小授权本身。
+`rx_caller_buckets()` 为库里的所有应用判定分区：分区日志的读策略、快照与私有频道都按它。Admin 覆盖了它，加上成员可读的工作台分区（[caller_buckets 覆盖迁移](../../../rx-admin-template/packages/shop-server/shop/migrations/202612130281_caller_buckets.sql)）。为用户端去掉工作台分区而改它，管理端的成员就丢了工作台的读取。范围只在客户端按实体取交集，不缩小授权本身。
 
 ### 登记不是授权
 
@@ -157,7 +157,7 @@ for (const progress of existingProgress) {
 - `packages/rx-plugin-sync/src/pending-counts.ts`、`check-repository-updates.ts` — 待拉数按交集
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts` — 解析实体登记里的分区
 - `docker/sql/02-rx-sync-functions.sql` — 登记列与登记函数
-- `packages/rx-collaboration/supabase/migrations/` 与 `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — Admin 的登记与请求预算
+- `packages/rx-collaboration/supabase/migrations/` 与 `rx-admin-template/packages/shop-server/src/server/storefront-cart.integration.spec.ts` — Admin 的登记与请求预算
 
 ## References
 

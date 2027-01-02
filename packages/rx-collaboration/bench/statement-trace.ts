@@ -5,7 +5,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
 import type { Pool, PoolClient } from 'pg';
-import { percentile, round } from './append-lock-stats.js';
+import { percentile, round } from './measure.js';
 
 /** 发出的一条语句：文本，发出与答复的时间（`performance.now()`）。 */
 export interface StatementSpan {

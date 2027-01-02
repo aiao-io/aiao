@@ -1,10 +1,11 @@
+import { teamScripts, teamSqlDirectory } from '@aiao/rx-collaboration/server';
+import { platformScripts } from '@aiao/rx-collaboration/testing/server';
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { platformScripts, teamScripts, teamSqlDirectory } from './install.js';
 import { shopMigrations } from './shop-application.testing.js';
 import { readShopReleases, sha256, shopReleases, unpackShopRelease } from './shop-releases.testing.js';
 

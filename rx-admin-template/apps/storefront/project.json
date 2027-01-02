@@ -206,6 +206,7 @@
         "{workspaceRoot}/rx-admin-template/apps/react/**/*",
         "{workspaceRoot}/rx-admin-template/apps/vue/**/*",
         "{workspaceRoot}/rx-admin-template/packages/orders/**/*",
+        "{workspaceRoot}/rx-admin-template/packages/shop-server/shop/migrations/**/*",
         "{workspaceRoot}/packages/rx-collaboration/**/*"
       ],
       "options": {

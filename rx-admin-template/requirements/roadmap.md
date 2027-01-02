@@ -16,7 +16,7 @@ Angular / React / Vue 三端模板现在在 aiao 仓库里，正在拆到自己�
 
 [ADMIN-EPIC-012](epics/ADMIN-EPIC-012.md) 的 2 条故事，按依赖顺序：
 
-1. [ADMIN-US-293](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)：商城的服务端归模板。前置是平台 [US-344](../../requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md)。
+1. [ADMIN-US-293](stories/collaboration/ADMIN-US-293-shop-server-in-template.md)：商城的服务端归模板，已交付。前置是平台 [US-344](../../requirements/stories/collaboration/US-344-application-migrations-in-collaboration-install.md)。
 2. [ADMIN-US-005](stories/platform/ADMIN-US-005-standalone-repository.md)：模板在自己的仓库里构建、测试与部署。前置是上一条与平台 [US-345](../../requirements/stories/collaboration/US-345-collaboration-package-test-and-deploy-delivery.md)、[US-605](../../requirements/stories/tooling/US-605-monorepo-after-admin-template-split.md) 的 AC#1～AC#5（它的其余部分反过来等模板搬走）、[US-606](../../requirements/stories/tooling/US-606-downstream-verified-before-release.md)，只动模板自己的部分不等这些前置，已经先做：越界检查、改用协作包的公开入口、需求检查除核对链接外不再读 aiao 的文件。
 
 39 个任务的先后、完成标准与删除条件见[拆分计划](plans/standalone-repository-tasks.md)。
@@ -283,7 +283,7 @@ P6～P8 不阻挡已交付的用户端和 Admin 功能。只有达到各阶段�
 
 平台的分区同步以日志 id 为拉取游标（`id > 上次拉到的 id`）；id 在写入时分配、提交时才可见，为了不漏掉先拿 id、后提交的事务，所有写日志的事务排同一把全库咨询锁（[02-rx-sync-functions.sql](../../docker/sql/02-rx-sync-functions.sql) 的 `rx_change_serialize_append()`），从写第一条日志一直持有到提交。购物车的推送、下单与取消、订单的写入、发布公开商品的合并都排这一把锁，它是整套设计吞吐的上限。
 
-1. 验证（结论与数据见[并发基准记录](plans/append-lock-benchmark-verification.md)，复验 `pnpm nx run rx-collaboration:benchmark-append-lock`）：锁罩住每个写事务从写日志到提交的尾段，一个不停写入的客户端就让锁约三成的时间被占（26%～39%，视操作而定），再多的并发也只能把吞吐提到单连接的约两倍。混合负载（购物车、结算、成员建单，另有每秒一次的发布合并）下 3～4 个同时在途的写事务就饱和：本机 560～660 次写入/秒，每次写入平均占锁 1.5～1.8 毫秒，再加并发吞吐不升反略降，每多一个在途事务就多等约 1.7 毫秒（64 个时 p95 150 毫秒、排锁占耗时 96%）；瓶颈是这把锁，库只用了 8 核里的不到 2 核。一次改 20 件公开商品的发布合并持锁约 12 毫秒（锁里 11 次往返）。这个饱和点相当于几千到上万个同时在改购物车的用户，Admin 模板面向的部署（一个用户端、一个团队）到不了；线上的 WAL 落盘与 Edge Function 到库的往返比本机慢，饱和点会更低（推断）。
+1. 验证（结论与数据见[并发基准记录](plans/append-lock-benchmark-verification.md)，复验 `pnpm nx run rx-admin-template-shop-server:benchmark-append-lock`）：锁罩住每个写事务从写日志到提交的尾段，一个不停写入的客户端就让锁约三成的时间被占（26%～39%，视操作而定），再多的并发也只能把吞吐提到单连接的约两倍。混合负载（购物车、结算、成员建单，另有每秒一次的发布合并）下 3～4 个同时在途的写事务就饱和：本机 560～660 次写入/秒，每次写入平均占锁 1.5～1.8 毫秒，再加并发吞吐不升反略降，每多一个在途事务就多等约 1.7 毫秒（64 个时 p95 150 毫秒、排锁占耗时 96%）；瓶颈是这把锁，库只用了 8 核里的不到 2 核。一次改 20 件公开商品的发布合并持锁约 12 毫秒（锁里 11 次往返）。这个饱和点相当于几千到上万个同时在改购物车的用户，Admin 模板面向的部署（一个用户端、一个团队）到不了；线上的 WAL 落盘与 Edge Function 到库的往返比本机慢，饱和点会更低（推断）。
 2. 优化（未立项）：在平台层缩小锁的范围。拉取游标本来按实体与分区分开（`rx_pull_bucket_changes` 每次只取一个实体、一个分区的日志），顺序只需在同一个实体、同一个分区里成立，锁可以按分区加，一个事务写多个分区时按固定顺序加锁以免死锁；另一种做法是拉取只读到最老的未提交事务之前，写入方不再排队。两种都改平台 SQL。线上写日志的事务长期超过每秒一两百次、发布合并变得频繁或很大、或要承接集中下单时，在根 requirements 立项；候选登记在[后续方向](future-requirements.md#平台能力候选来自混合写入)。
 
 ## 模板扩展（已交付）

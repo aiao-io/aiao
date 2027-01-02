@@ -16,7 +16,7 @@ import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CollaborationError, demand } from '../model.js';
 import { readFailure } from '../read-source.js';
-import { localCopyError } from './local-copy-repair.js';
+import { localCopyError } from './local-copy-error.js';
 
 /** 下载要读的分支：共享分支（主干），或某个任务分支。 */
 export type ExchangeBranch = { readonly branch: 'shared' } | { readonly taskId: string };

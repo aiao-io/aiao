@@ -40,7 +40,7 @@ export const collaborationRoot = path.join(workspaceRoot, 'packages', 'rx-collab
  * 商城的应用目录：商品目录、订单与购物车的迁移、安装基线（安装与核对时交给协作包，见它的 README「带上应用自己的迁移」）与回滚说明，另有全栈用例
  * 的夹具。库里装着商城，所以每次安装、核对都要给出它，漏给会在动库之前被拒绝。
  */
-export const shopRoot = path.join(collaborationRoot, 'shop');
+export const shopRoot = path.join(productRoot, 'packages', 'shop-server', 'shop');
 /** 商城服务的函数目录（ADMIN-US-293）：产物由 `rx-admin-template-shop-server:build` 打好，目录名就是函数名。 */
 export const shopFunction = path.join(productRoot, 'packages', 'shop-server', 'supabase', 'functions', 'admin-shop');
 export const schemaFile = path.join(productRoot, 'schema', 'collaboration-schema.json');

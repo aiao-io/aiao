@@ -17,7 +17,7 @@ export const orderFeatures: Readonly<Record<OrderFeatureKey, OrderFeature>> = Ob
   // 侧栏「订单」、订单页与「拉取订单」：订单是服务端优先的实体，副本按工作台分区拉取（读要 read）
   'orders-browse': { requires: [['read']], denied: { kind: 'workbench' }, entries: ['space-orders', 'orders-pull'] },
   // 写入口与推送：新建、修改、删除成员建的订单、确认完成取消与处理备注、撤销重做只在有 edit 时出现，「推送订单」保留并停用。
-  // 绕过界面的负例在 `apps/fullstack-e2e/e2e/shell/orders.spec.ts` 与协作包的 `server/orders.integration.spec.ts`
+  // 绕过界面的负例在 `apps/fullstack-e2e/e2e/shell/orders.spec.ts` 与 `packages/shop-server/src/server/orders.integration.spec.ts`
   'orders-write': {
     requires: [['read', 'edit']],
     denied: { kind: 'disabled', code: 'no-edit' },

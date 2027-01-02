@@ -1,3 +1,4 @@
+import { startTestDatabase, type TestDatabase } from '@aiao/rx-collaboration/testing/server';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -7,7 +8,6 @@ import { promisify } from 'node:util';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { withShop } from '../src/server/shop-application.testing.js';
-import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { environment, prepareStack } from './append-lock-stack.js';
 import {
   assignRoles,

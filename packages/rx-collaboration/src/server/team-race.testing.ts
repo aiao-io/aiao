@@ -65,9 +65,9 @@ export function tracedPool(pool: Pool): TracedPool {
 
 type WithoutOperation<C> = C extends unknown ? Omit<C, 'operationId'> : never;
 /** 走平台的一条命令，幂等键由驾驶补上。 */
-export type PlatformOrder = WithoutOperation<TeamCommand>;
+export type PlatformEntryCommand = WithoutOperation<TeamCommand>;
 /** 走 Admin 命令入口的一条命令，幂等键由驾驶补上。 */
-export type AdminOrder = WithoutOperation<AdminCommand>;
+export type AdminEntryCommand = WithoutOperation<AdminCommand>;
 
 type Caller = Pick<Identity, 'id'>;
 
@@ -107,7 +107,7 @@ export class RaceBench {
    *
    * @returns 平台请求，交给 {@link send}
    */
-  async prepare(caller: Caller, order: PlatformOrder): Promise<TeamCommandRequest> {
+  async prepare(caller: Caller, order: PlatformEntryCommand): Promise<TeamCommandRequest> {
     const command = { ...order, operationId: randomUUID() } as TeamCommand;
     const facts: TeamRequestFacts = {
       refHead: null,
@@ -130,12 +130,12 @@ export class RaceBench {
   }
 
   /** 经平台的命令入口执行一条命令：先翻译、再发。 */
-  async platform(caller: Caller, order: PlatformOrder): Promise<Record<string, unknown>> {
+  async platform(caller: Caller, order: PlatformEntryCommand): Promise<Record<string, unknown>> {
     return this.send(caller, await this.prepare(caller, order));
   }
 
   /** 经 Admin 的命令入口执行一条命令。 */
-  async admin(caller: Identity, order: AdminOrder): Promise<Record<string, unknown>> {
+  async admin(caller: Identity, order: AdminEntryCommand): Promise<Record<string, unknown>> {
     const command = { ...order, operationId: randomUUID() } as AdminCommand;
     const { teamId, appId } = this.partition;
     return (await this.#repository.operation(caller, teamId, appId, command)) as Record<string, unknown>;
