@@ -11,6 +11,7 @@ import {
   commitAll,
   createRepository,
   emptyDirectory,
+  ownIdentity,
   run
 } from './sandbox.mjs';
 import { temporary } from './temporary.testing.mjs';
@@ -75,6 +76,14 @@ describe('副本与本仓库隔开', () => {
       await assert.rejects(emptyDirectory(made), /不是空目录/);
       await mkdir(path.join(directory, 'real/.git'));
       await assert.rejects(emptyDirectory(path.join(directory, 'real/c')), /\.git/);
+      await mkdir(path.join(directory, 'real/inner'));
+      await symlink(path.join(directory, 'real/inner'), path.join(directory, 'outside'));
+      for (const name of ['outside', 'outside/c'])
+        await assert.rejects(
+          emptyDirectory(path.join(directory, name)),
+          /real\/\.git/,
+          '软链在外面，落进别的仓库里也一样'
+        );
     }));
 
   it('建的仓库与它的克隆都是自己的 git 仓库，提交不靠这台机器上的身份、钩子与忽略规则', () =>
@@ -106,6 +115,23 @@ describe('副本与本仓库隔开', () => {
       commitAll(copy, environment, '跳过用例');
       assert.equal(git(copy, 'log', '--format=%s'), '跳过用例\n导入');
       assert.equal(git(copy, 'status', '--porcelain'), '');
+    }));
+
+  it('本人的身份照这台机器上的 git 设置，没有设置就停下，说明缺哪一项', () =>
+    temporary(async home => {
+      const environment = cleanEnvironment('/repo', home, { PATH: process.env.PATH, HOME: home });
+      const identity = async settings => {
+        await writeFile(path.join(home, '.gitconfig'), `[user]\n${settings}`);
+        return ownIdentity(home, environment);
+      };
+      await assert.rejects(identity(''), /user\.name/);
+      await assert.rejects(identity('name = 本人\n'), /user\.email/);
+      assert.deepEqual(await identity('name = 本人\nemail = me@example.com\n'), {
+        GIT_AUTHOR_NAME: '本人',
+        GIT_AUTHOR_EMAIL: 'me@example.com',
+        GIT_COMMITTER_NAME: '本人',
+        GIT_COMMITTER_EMAIL: 'me@example.com'
+      });
     }));
 
   it('命令失败时返回 false，不中断后面的检查', () => {

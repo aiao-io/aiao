@@ -10,7 +10,7 @@
  * node rx-admin-template/scripts/standalone/check.mjs --results=<目录>         # 冒烟的用例结果（失败的截图与 trace）留在这里
  * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录> --keep # 留着副本，方便查问题
  * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录> --prepare=<空目录> # 只写出、克隆、装好，留在 copy/，不跑检查
- * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录> --out=<空目录>     # 只写出改写的那几个提交，不安装
+ * node rx-admin-template/scripts/standalone/check.mjs --platform=<目录> --out=<空目录>     # 只写出改写的那几个提交，记在本人的 git 身份名下，不安装
  * ```
  *
  * 复制的是 `HEAD` 里的文件，没提交的改动不在内。没有写 `--prepare` 与 `--out` 时都建在系统的临时目录里，跑完删掉。
@@ -29,11 +29,11 @@ import { product } from './hoist.mjs';
 import { compiledProblems } from './installed.mjs';
 import { applyPending, describePending, evidenceGates, pendingProblems } from './pending.mjs';
 import { platformPackages, vendoredFiles } from './platform.mjs';
-import { prepareCopy, writeRepository } from './prepare.mjs';
+import { prepareCopy, writeOwnRepository } from './prepare.mjs';
 import { assertReady, probes } from './prerequisites.mjs';
 import { switchProblems, treeProblems } from './problems.mjs';
 import { describeResult } from './report.mjs';
-import { assertStandalone, cleanEnvironment, commitAll, emptyDirectory, run } from './sandbox.mjs';
+import { assertStandalone, cleanEnvironment, commitAll, emptyDirectory, ownIdentity, run } from './sandbox.mjs';
 import {
   checks,
   dockerStages,
@@ -172,8 +172,9 @@ async function rehearse(directory, given, pending) {
 }
 
 /** 只写出改写的那几个提交，给建新仓库的那几步用。 */
-async function writeOnly(out, rehearsal) {
-  await writeRepository(out, { ...rehearsal, env: cleanEnvironment(workspaceRoot, out, process.env) });
+async function writeOnly(out, identity, rehearsal) {
+  const env = cleanEnvironment(workspaceRoot, out, process.env);
+  await writeOwnRepository(out, { ...rehearsal, env }, identity);
   console.log(`改写好的模板写到了 ${out}，一步一个提交`);
   if (rehearsal.problems.length) process.exitCode = 1;
 }
@@ -236,12 +237,14 @@ async function main() {
     const directory = await emptyDirectory(values.prepare);
     return prepareOnly(directory, await rehearse(directory, values.platform, pending));
   }
+  // 打平台包要几分钟，没有身份先停下
+  const identity = values.out && ownIdentity(workspaceRoot, process.env);
   const out = values.out && (await emptyDirectory(values.out));
   const docker = !values['without-docker'];
   if (docker && !out) await assertReady(probes);
   return inTemporary(values.keep, async directory => {
     const rehearsal = await rehearse(directory, values.platform, pending);
-    if (out) return writeOnly(out, rehearsal);
+    if (out) return writeOnly(out, identity, rehearsal);
     const results = values.results ? path.resolve(values.results) : path.join(directory, 'results');
     return checkAll(directory, rehearsal, { pending, docker, results });
   });

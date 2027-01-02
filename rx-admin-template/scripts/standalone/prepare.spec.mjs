@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { packages } from './fixture.testing.mjs';
 import { product } from './hoist.mjs';
-import { prepareCopy, writeRepository } from './prepare.mjs';
-import { cleanEnvironment, commitAll, createRepository, gitIn } from './sandbox.mjs';
+import { prepareCopy, writeOwnRepository, writeRepository } from './prepare.mjs';
+import { cleanEnvironment, commitAll, createRepository, gitIn, ownIdentity } from './sandbox.mjs';
 import { temporary } from './temporary.testing.mjs';
 import { readDirectory, writeTree } from './tree.mjs';
 
@@ -68,6 +68,31 @@ describe('把改写的每一步写成一个提交', () => {
     withSource(async ({ work, env, tree }) => {
       const hidden = [steps[0], { ...steps[1], files: new Map(steps[1].files).set('deploy/.env.local', '') }];
       await assert.rejects(writeRepository(work, { steps: hidden, tree, env }), /deploy\/\.env\.local/);
+    }));
+});
+
+describe('写出给建新仓库用的那一份', () => {
+  it('提交记在本人名下；仓库里不留脚本自己的设置，接着手工提交的也是本人', () =>
+    withSource(async ({ directory, work, tree }) => {
+      const [home, fresh] = ['home', 'fresh'].map(name => path.join(directory, name));
+      await mkdir(home);
+      await mkdir(fresh);
+      await writeFile(path.join(home, '.gitconfig'), '[user]\nname = 本人\nemail = me@example.com\n');
+      const env = cleanEnvironment('/repo', work, { PATH: process.env.PATH, HOME: home });
+      await writeOwnRepository(work, { steps, tree, env }, ownIdentity(home, env));
+
+      const git = gitIn(work, env);
+      await writeFile(path.join(work, '手工改的'), '');
+      git('add', '--all');
+      git('commit', '--quiet', '--message', '手工提交');
+      const own = '本人 <me@example.com> 本人 <me@example.com>';
+      assert.equal(
+        git('log', '--format=%s %an <%ae> %cn <%ce>'),
+        ['手工提交', '提升', '导入'].map(subject => `${subject} ${own}`).join('\n')
+      );
+      gitIn(fresh, env)('init', '--quiet');
+      const config = repository => readFileSync(path.join(repository, '.git/config'), 'utf8');
+      assert.equal(config(work), config(fresh), '和刚建好的仓库一样');
     }));
 });
 

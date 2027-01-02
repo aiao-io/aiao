@@ -6,6 +6,7 @@
 import path from 'node:path';
 import { aiaoRepository, isAddress, linksIn, parseAiaoAddress, unpinnedProblem } from '../requirements-consistency.mjs';
 import { product } from './hoist.mjs';
+import { carriedFiles, rootConfigFiles } from './root-config.mjs';
 
 const { dirname, join, relative } = path.posix;
 const isDocument = ([file, content]) => file.endsWith('.md') && typeof content === 'string';
@@ -31,6 +32,9 @@ export const holds = (files, target) =>
  * @property {(path: string) => 'blob' | 'tree' | undefined} typeOf 提交里有没有这个路径
  */
 
+/** 从仓库根带到新仓库根上的文件。README 与 AGENTS 两边同名而内容不同，不在里面。 */
+const atRoot = new Set([...carriedFiles.map(({ file }) => file), ...rootConfigFiles]);
+
 /** 一条相对链接改成什么；不用改时是 `undefined`。来源提交里也没有的原样留着，由 {@link linkProblems} 报出来。 */
 function pinnedLink(link, file, files, { commit, typeOf }) {
   const [target, anchor] = splitAnchor(link);
@@ -39,6 +43,7 @@ function pinnedLink(link, file, files, { commit, typeOf }) {
   const leaves = inProduct.startsWith('..');
   if (!leaves && holds(files, inProduct))
     return target.includes(`${product}/`) ? `${relative(dirname(file), inProduct) || '.'}${anchor}` : undefined;
+  if (atRoot.has(inRepository)) return `${relative(dirname(file), inRepository)}${anchor}`;
   const type = typeOf(inRepository);
   return type && `${aiaoRepository}/${type}/${commit}/${encodeURI(inRepository)}${anchor}`;
 }

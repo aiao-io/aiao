@@ -46,6 +46,7 @@ describe('现在还照着做的文档', () => {
   it('部署手册：平台 SQL、命令与函数来自装好的协作包，重新生成的只有商城的基线', () => {
     const text = rewriteDocuments(product(), finished).get(handbook);
     assert.match(text, /协作包自带的 `docker\/sql`/);
+    assert.match(text, /重跑 `node_modules\/@aiao\/rx-collaboration\/docker\/sql\/production\/rx-change-grants\.sql`/);
     assert.match(text, /`node_modules\/@aiao\/rx-collaboration\/supabase\/migrations\/`/);
     assert.match(text, /^# 在仓库根，要 Docker\n\(cd packages\/shop-server && pnpm exec vitest run\)$/m);
     assert.doesNotMatch(text, /build-edge|仓库根 `docker|cd packages\/rx-collaboration|第二条/);

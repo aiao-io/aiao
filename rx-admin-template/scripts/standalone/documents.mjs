@@ -47,6 +47,7 @@ const installedCollaboration = replaceEach([
   ['（仓库根 `docker/sql` 的', '（协作包自带的 `docker/sql` 的'],
   ['`packages/rx-collaboration/supabase/migrations/`', '`node_modules/@aiao/rx-collaboration/supabase/migrations/`'],
   ['平台 SQL 直接读仓库根 `docker/sql` 里的同一份文件，不复制', '平台 SQL 用协作包自带的 `docker/sql`'],
+  ['`docker/sql/', '`node_modules/@aiao/rx-collaboration/docker/sql/'],
   [
     /^协作包现在还和模板在同一个仓库里.*$/m,
     '协作包的命令与函数随包带来，装好就有。商城服务（`packages/shop-server/`，ADMIN-US-293）要先构建才有函数：模板的 Nx 目标会先做；手工执行或接进生产流水线时，自己先跑 `pnpm nx run rx-admin-template-shop-server:build`，改了它的源码要重跑。'

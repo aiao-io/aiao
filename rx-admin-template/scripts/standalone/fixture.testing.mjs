@@ -77,7 +77,7 @@ const handbook = `# 部署
 
 协作包现在还和模板在同一个仓库里，先跑 \`pnpm nx run-many -t build build-edge -p rx-collaboration\`。
 
-平台 SQL 直接读仓库根 \`docker/sql\` 里的同一份文件，不复制；不装测试夹具。
+平台 SQL 直接读仓库根 \`docker/sql\` 里的同一份文件，不复制；不装测试夹具。误授权之后先重跑 \`docker/sql/production/rx-change-grants.sql\`。
 
 \`\`\`bash
 export A="$PWD/rx-admin-template/packages/shop-server/shop"
@@ -340,6 +340,8 @@ const hint = '见 [D-01](../../decisions.md#d-01)';
   );
 
 const commitFiles = [
+  'README.md',
+  'package.json',
   'packages/rx/src/index.ts',
   'packages/rx-collaboration/README.md',
   'requirements/README.md',

@@ -13,8 +13,8 @@ import { isAddress, linksIn } from './requirements-consistency.mjs';
 
 const { dirname, join, relative } = path.posix;
 /**
- * 不按代码扫的：需求与部署证据是当时的记录；用例写着反例；补丁与 vendor/ 是别人的文件；pnpm 的配置与锁文件写着包从哪里装，指错了安装就会
- * 失败。
+ * 不按代码扫的：需求与部署证据是当时的记录；用例写着反例；补丁与 vendor/ 是别人的文件；pnpm 的配置与锁文件写着包从哪里装，指错了安装或
+ * 构建就会失败。
  */
 const unscanned =
   /^(?:requirements|deploy\/evidence|patches|vendor)\/|^pnpm-(?:lock|workspace)\.yaml$|^scripts\/check-boundary\.spec\.mjs$/;

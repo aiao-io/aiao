@@ -7,7 +7,7 @@ import path from 'node:path';
 import { title } from './convert.mjs';
 import { product } from './hoist.mjs';
 import { installedProblems, lockProblems } from './installed.mjs';
-import { cloneRepository, commitAll, createRepository, gitIn } from './sandbox.mjs';
+import { cloneRepository, commitAll, createRepository, dropSettings, gitIn } from './sandbox.mjs';
 import { replaceTree } from './tree.mjs';
 
 /**
@@ -40,6 +40,18 @@ export async function writeRepository(directory, { steps, tree, env }) {
   const written = gitIn(directory, env)('rev-parse', `HEAD:${product}`);
   if (written !== tree) throw new Error(`导入的 ${product}/ 是 ${written}，和来源提交里的 ${tree} 不同`);
   for (const step of rewritten) await commitStep(directory, env, step);
+}
+
+/**
+ * 写出建新仓库用的那一份，提交记在本人名下：合进去之后不许强推，作者改不掉。
+ *
+ * @param {string} directory 真实路径
+ * @param {History} history
+ * @param {ReturnType<typeof import('./sandbox.mjs').ownIdentity>} identity
+ */
+export async function writeOwnRepository(directory, { steps, tree, env }, identity) {
+  await writeRepository(directory, { steps, tree, env: { ...env, ...identity } });
+  dropSettings(directory, env);
 }
 
 /** 核对装的就是要查的那一份。 */

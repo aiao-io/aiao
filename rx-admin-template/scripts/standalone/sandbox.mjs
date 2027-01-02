@@ -37,7 +37,10 @@ export async function emptyDirectory(directory) {
   assertStandalone(directory);
   await mkdir(directory, { recursive: true });
   if ((await readdir(directory)).length) throw new Error(`${directory} 不是空目录`);
-  return realpath(directory);
+  const real = await realpath(directory);
+  // 软链在仓库外面，指到的地方可以在别的仓库里
+  assertStandalone(real);
+  return real;
 }
 
 /**
@@ -75,6 +78,23 @@ export const gitIn =
   (...args) =>
     execFileSync('git', args, { cwd: directory, env, encoding: 'utf8' }).trim();
 
+/**
+ * 本人提交时用的 git 身份。
+ *
+ * @param {string} directory 身份按在这个目录里提交时的算
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {Record<string, string>} git 提交时认的环境变量，盖过仓库自己的设置
+ * @throws 没有设置：放着不管，git 会拿登录名与主机名拼一个
+ */
+export function ownIdentity(directory, env) {
+  const [name, email] = ['user.name', 'user.email'].map(key => {
+    const value = gitIn(directory, env)('config', '--default', '', '--get', key);
+    if (!value) throw new Error(`没有设置 git 的 ${key}，提交要记在本人名下：先跑 git config --global ${key} <值>`);
+    return value;
+  });
+  return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+}
+
 /** 写在仓库自己的设置里：提交不靠这台机器上的身份与签名，不跑它的钩子，也不受它的忽略规则影响。克隆不会带上，要再写一遍。 */
 const settings = [
   ['user.name', 'standalone-check'],
@@ -90,6 +110,17 @@ function configure(directory, env) {
   const top = git('rev-parse', '--show-toplevel');
   if (top !== directory) throw new Error(`git 认出的仓库是 ${top}，不是 ${directory}`);
   for (const setting of settings) git('config', ...setting);
+}
+
+/**
+ * 去掉脚本写进仓库的设置：仓库留给人接着用时，要照他自己的身份、签名、钩子与忽略规则来。
+ *
+ * @param {string} directory
+ * @param {NodeJS.ProcessEnv} env {@link cleanEnvironment} 的结果
+ */
+export function dropSettings(directory, env) {
+  const git = gitIn(directory, env);
+  for (const [name] of settings) git('config', '--unset', name);
 }
 
 /**

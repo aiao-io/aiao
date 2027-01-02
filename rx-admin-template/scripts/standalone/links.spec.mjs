@@ -58,6 +58,18 @@ describe('指向本仓库的链接改成固定提交的地址（T33）', () => {
       assert.equal(pinned('requirements/a.md', kept, 'deploy/README.md'), kept);
   });
 
+  it('根上的配置带到了新仓库的根上，链接指向那里；两边同名而内容不同的 README 仍固定到来源提交', () => {
+    assert.equal(
+      pinned(
+        'apps/react/README.md',
+        '[a](../../../package.json#L3) [b](../../../README.md)',
+        'package.json',
+        'README.md'
+      ),
+      `[a](../../package.json#L3) [b](${github}/blob/${commit}/README.md)`
+    );
+  });
+
   it('只改 Markdown', () => {
     const files = documents('a.json', '[a](../requirements/README.md)');
     assert.deepEqual(pinLinks(files, source), files);
