@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { convert, convertSteps } from './convert.mjs';
-import { allowlist, commit, entries, outside, packages, product, typeOf, vendored } from './fixture.testing.mjs';
+import {
+  allowlist,
+  commit,
+  entries,
+  finished,
+  outside,
+  packages,
+  product,
+  typeOf,
+  vendored
+} from './fixture.testing.mjs';
 import { switchProblems, treeProblems } from './problems.mjs';
 
 /** 仓库根的配置，只留改写用得到的几项。 */
@@ -48,7 +58,7 @@ const carried = ['.nxignore', '.prettierrc', 'patches/typescript@6.0.3.patch', '
   reason: '新仓库也要用'
 }));
 const source = { commit, typeOf };
-const options = { root: file => root[file], outside, packages, vendored, source, tools, carried };
+const options = { root: file => root[file], outside, packages, vendored, source, finished, tools, carried };
 const context = { outside, packages, source, entries, allowlist };
 const converted = () => convert(product(), options);
 const problems = (files, extra = {}) => treeProblems(files, { ...context, ...extra });
@@ -144,7 +154,7 @@ describe('分步改写，一步一个提交', () => {
     assert.equal(hoisted.get('README.md'), product().get('README.md'));
   });
 
-  it('第三步断开平台源码，文档链接留给最后一步；最后一步就是 convert() 的结果', () => {
+  it('第三步断开平台源码，文档留给最后一步：换成新仓库的说法，再固定链接；最后一步就是 convert() 的结果', () => {
     for (const [name, { spec }] of packages)
       assert.ok(detached.get('pnpm-workspace.yaml').includes(`  '${name}': ${spec}\n`), name);
     assert.match(detached.get('deploy/scripts/lib/paths.mjs'), /'node_modules', '@aiao', 'rx-collaboration'/);
@@ -154,7 +164,9 @@ describe('分步改写，一步一个提交', () => {
     }
     assert.ok(!detached.has('scripts/standalone/check.mjs'));
     assert.equal(detached.get('README.md'), product().get('README.md'));
+    assert.match(documented.get('README.md'), /^# 新仓库$/m);
     assert.ok(documented.get('README.md').includes(`/blob/${commit}/packages/rx-collaboration/README.md`));
+    assert.doesNotMatch(documented.get('deploy/README.md'), /-C rx-admin-template/);
     assert.deepEqual(documented, converted());
     assert.equal(steps().length, 4);
   });
@@ -213,6 +225,20 @@ describe('反例：每一种都要变红', () => {
     const found = problems(converted().set('AGENTS.md', '[规则](../AGENTS.md)'));
     assert.equal(found.length, 1);
     assert.match(found[0], /AGENTS\.md：.*离开仓库/);
+  });
+
+  it('现行文档里留着产品目录名的路径，或者 pnpm 的 -C 写法；历史记录不算', () => {
+    const cases = [
+      ['deploy/README.md', '$PWD/packages', '$PWD/rx-admin-template/packages', /README\.md：路径里还有原来的目录名/],
+      ['deploy/README.md', 'pnpm exec rx', 'pnpm -C rx-admin-template exec rx', /README\.md：.*-C rx-admin-template/],
+      ['AGENTS.md', '就是仓库根', '在 rx-admin-template/apps', /AGENTS\.md：路径里还有原来的目录名/]
+    ];
+    for (const [file, from, to, pattern] of cases) {
+      const found = problems(edited(file, from, to));
+      assert.equal(found.length, 1, `${file}：${found.join('；')}`);
+      assert.match(found[0], pattern);
+    }
+    assert.deepEqual(problems(converted().set('requirements/archive/a.md', 'rx-admin-template/apps\n')), []);
   });
 
   it('命令里打开 @aiao/source 条件，不带引号也算', () => {

@@ -1,7 +1,7 @@
 /**
  * 把产品根提到仓库根（拆分计划 T31）：去掉路径里的产品目录名，爬到仓库根的相对路径少爬一层，几处按目录名写的代码逐个改。
  *
- * 指向平台源码的引用这一步不碰，由 `detach.mjs`（T32）去掉。文档里的链接由 `links.mjs`（T33）改；部署证据是当时的记录，不改。
+ * 指向平台源码的引用这一步不碰，由 `detach.mjs`（T32）去掉。文档由 `documents.mjs` 与 `links.mjs`（T33）改；部署证据是当时的记录，不改。
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,12 @@ import { applyRules, editJson, replaceEach } from './rules.mjs';
 
 /** 产品目录名，相对现在的仓库根。 */
 export const product = 'rx-admin-template';
-/** 提上去之后才成立的文件，内容在 `added/` 的同一位置，多一个 `.txt` 后缀：它在这里加载不了，不能让按后缀找脚本的检查找到。 */
+/**
+ * 搬走之后才成立的文件，内容放在 `added/` 的同一位置，多一个 `.txt` 后缀：它在这里加载不了、链接也不通，不能让按后缀找文件的检查找到。
+ *
+ * @param {string} file
+ */
+export const addedText = file => readFileSync(path.join(import.meta.dirname, 'added', `${file}.txt`), 'utf8');
 const added = ['deploy/scripts/git-state.spec.mjs'];
 /** 只在本仓库有用、不带走的检查与脚本。 */
 export const leftBehind = /^scripts\/(?:standalone|boundary)\/|^scripts\/check-boundary\b/;
@@ -107,7 +112,6 @@ const rules = [
  */
 export function hoist(files) {
   const hoisted = applyRules(files, rules);
-  for (const file of added)
-    hoisted.set(file, readFileSync(path.join(import.meta.dirname, 'added', `${file}.txt`), 'utf8'));
+  for (const file of added) hoisted.set(file, addedText(file));
   return hoisted;
 }
